@@ -299,6 +299,8 @@ export function createToolTurnContext({
       try { return await pending; }
       catch (error) { if (snapshots.get(key) === snapshot) snapshots.delete(key); throw error; }
     },
+    /** Kart okuması son doğrulamanın bellekteki yetkisini kullanır. */
+    loadedScope() { return state.current?.scope ?? null; },
     authorizationEpoch() { return state.epoch; },
     evidenceAuthorization(args, envelope, projectIds) { return scopedEvidenceAuthorization(state.current.auth, state.current.scope, args, envelope, projectIds); },
     /**

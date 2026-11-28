@@ -1,4 +1,5 @@
 import 'server-only';
+import { entityKind } from '../../../domain/ai/evidenceBindings.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
 import {
   EVIDENCE_CARD_LIMITS,
@@ -135,11 +136,11 @@ function valueAt(payload, field) {
 
 /** Satır yolunun (ör. `data.groups.2.open`) satırı ve kimliği; satır yolu yoksa `null`. */
 function rowOf(payload, field) {
-  const match = /^(data\.(?:groups|people|projects)\.\d+)(?:\.|$)/.exec(String(field));
+  const match = /^(data\.(?:groups|people|projects|nodes|checks)\.\d+)(?:\.|$)/.exec(String(field));
   if (!match) return null;
   const row = valueAt(payload, match[1]);
   if (!row || typeof row !== 'object') return null;
-  const key = row.projectId ?? row.sicil ?? row.key ?? null;
+  const key = row.projectId ?? row.sicil ?? row.key ?? row.wbsId ?? row.id ?? null;
   return { path: match[1], row, key: key == null ? null : String(key) };
 }
 
@@ -167,6 +168,8 @@ const EXCLUSIVE_GROUP_BY = new Set(['status', 'priority', 'project', 'deadline',
 function unionSet(entry, fields, count) {
   if (entry?.tool !== 'rota_task_analytics' || !EXCLUSIVE_GROUP_BY.has(entry.payload?.data?.groupBy) || !Array.isArray(fields) || fields.length < 2
     || new Set(fields).size !== fields.length || !fields.every((field) => /^data\.groups\.\d+\.(?:count|open|overdue|done)$/.test(field))) return null;
+  const groups = fields.map((field) => rowOf(entry.payload, field));
+  if (groups.some(group => !group?.key) || new Set(groups.map(group => group.key)).size !== groups.length) return null;
   const parts = fields.map((field) => ({ field, value: valueAt(entry.payload, field) }));
   if (parts.some((part) => !Number.isSafeInteger(part.value) || part.value < 0) || parts.reduce((sum, part) => sum + part.value, 0) !== count || count < 1) return null;
   const rows = [];
@@ -232,6 +235,12 @@ const ENTITY_TOOLS = Object.freeze({
 });
 const ENTITY_LIST_LABELS = Object.freeze({ overdue: 'Gecikmiş görevler', openTasks: 'Açık görevler', open: 'Açık görevler', count: 'Görevler',
   'tasks.overdue': 'Gecikmiş görevler', 'tasks.open': 'Açık görevler' });
+const EN_ENTITY_LABELS = Object.freeze({
+  'Açık görev': 'Open tasks', 'Açık': 'Open', 'Devam eden': 'In progress', 'Gecikmiş': 'Overdue', '7 gün içinde terminli': 'Due within 7 days',
+  '7 gün': '7 days', 'Görev': 'Tasks', 'Tamamlanan': 'Completed', 'Tamam.': 'Done', 'Gecikmiş görevler': 'Overdue tasks',
+  'Açık görevler': 'Open tasks', 'Görevler': 'Tasks'
+});
+const entityLabel = (label, locale) => locale === 'en' ? EN_ENTITY_LABELS[label] || label : label;
 const ENTITY_KIND = Object.freeze({ person: 'person', project: 'project', department: 'unit', unit: 'unit' });
 const COLLECTION_KIND = Object.freeze({ person: 'people', project: 'projects', department: 'units', unit: 'units' });
 const ENTITY_TONE = Object.freeze({ person: 'neutral', project: 'neutral', department: 'neutral', unit: 'neutral' });
@@ -249,15 +258,15 @@ function entityRow(entry, path) {
   if (!name || key == null || ['other', 'unassigned', 'unresolved', 'undisclosed', 'none', 'no_unit'].includes(String(key))) return null;
   const metrics = spec.metrics.map(([field, label]) => ({ field, label, value: valueAt(entry.payload, `${path}.${field}`) }))
     .filter((metric) => Number.isSafeInteger(metric.value) && metric.value >= 0);
-  return metrics.length ? { spec, row, name, metrics } : null;
+  return metrics.length ? { spec, key: String(key), name, metrics } : null;
 }
 
-const formatInt = (value) => new Intl.NumberFormat('tr-TR').format(value);
+const formatInt = (value, locale = 'tr') => new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR').format(value);
 
-function entityCard(base, bind, entry, budget) {
+function entityCard(base, bind, entry, budget, locale) {
   const found = entityRow(entry, bind.row);
   const kind = ENTITY_KIND[bind.entity];
-  if (!found || !kind) return null;
+  if (!found || !kind || entityKind(entry.tool, entry.payload?.data?.groupBy) !== bind.entity) return null;
   // Önizleme: gecikmiş işi varsa gecikmiş görevler, yoksa açık görevler (aynı satırın kayıtlı nüfusu).
   let items = [];
   let total = 0;
@@ -267,22 +276,22 @@ function entityCard(base, bind, entry, budget) {
     if (!Number.isSafeInteger(value) || value < 1) continue;
     const set = registeredSet(entry, `${bind.row}.${field}`, value);
     const card = set && budget > 0 ? taskCollection(base, set, value, { title: found.name }, budget) : null;
-    if (card) { items = card.items; total = value; listLabel = ENTITY_LIST_LABELS[field]; }
+    if (card) { items = card.items; total = value; listLabel = entityLabel(ENTITY_LIST_LABELS[field], locale); }
     break;
   }
   return { ...base, kind, title: found.name, tone: ENTITY_TONE[bind.entity] || 'neutral',
-    metrics: found.metrics.slice(0, EVIDENCE_CARD_LIMITS.maxMetrics).map((metric) => ({ label: metric.label, value: formatInt(metric.value) })),
+    metrics: found.metrics.slice(0, EVIDENCE_CARD_LIMITS.maxMetrics).map((metric) => ({ label: entityLabel(metric.label, locale), value: formatInt(metric.value, locale) })),
     total, items, ...(listLabel ? { listLabel } : {}) };
 }
 
-function collectionCard(base, bind, entry, budget) {
+function collectionCard(base, bind, entry, budget, locale) {
   const kind = COLLECTION_KIND[bind.entity];
-  if (!kind || !Array.isArray(bind.rows) || bind.rows.length !== bind.count || bind.count < 1 || new Set(bind.rows).size !== bind.rows.length) return null;
+  if (!kind || entityKind(entry.tool, entry.payload?.data?.groupBy) !== bind.entity || !Array.isArray(bind.rows) || bind.rows.length !== bind.count || bind.count < 1 || new Set(bind.rows).size !== bind.rows.length) return null;
   const found = bind.rows.map((path) => entityRow(entry, path));
-  if (found.some((row) => !row)) return null;
+  if (found.some(row => !row) || new Set(found.map(row => row.key)).size !== found.length) return null;
   const columns = found[0].spec.metrics.slice(0, EVIDENCE_CARD_LIMITS.maxEntityColumns);
   // Koleksiyon tablosu dar kartta okunur kalsın diye kısa sütun adları (tekil kartın ölçü adları uzundur).
-  return { ...base, kind, title: cleanText(bind.title) || 'Kayıtlar', tone: bind.tone || 'neutral', total: bind.count, columns: columns.map(([, label, short]) => short || label),
+  return { ...base, kind, title: cleanText(bind.title) || (locale === 'en' ? 'Records' : 'Kayıtlar'), tone: bind.tone || 'neutral', total: bind.count, columns: columns.map(([, label, short]) => entityLabel(short || label, locale)),
     rows: found.slice(0, Math.min(budget, EVIDENCE_CARD_LIMITS.maxEntityRows)).map((row, index) => ({ name: row.name,
       values: columns.map(([field]) => { const value = valueAt(entry.payload, `${bind.rows[index]}.${field}`); return Number.isSafeInteger(value) && value >= 0 ? value : null; }) })) };
 }
@@ -328,42 +337,64 @@ export function evidencePercent(numerator, denominator, rule) {
 }
 
 /** Yanıttaki yüzde biçimi: küçük kesir üç anlamlı basamak, çoğunluk ondalığı olduğu gibi, diğerleri tam sayı. */
-const percentText = (value) => `%${new Intl.NumberFormat('tr-TR', value > 0 && value < 1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 6 }).format(value)}`;
+const percentText = (value, locale, useGrouping = true) => {
+  const en = locale === 'en';
+  const precision = value > 0 && value < 1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 6 };
+  const text = new Intl.NumberFormat(en ? 'en-US' : 'tr-TR', { ...precision, useGrouping }).format(value);
+  return en ? `${text}%` : `%${text}`;
+};
 
-function calcCard(base, bind, entries) {
+function anchorMatchesPercentage(bind, text, locale) {
+  const value = bind.type === 'calc' ? bind.shown : bind.type === 'compare' ? bind.rate : null;
+  if (value == null) return true;
+  if (!Number.isFinite(value)) return false;
+  const visible = text.replace(/['’]\p{L}+$/u, '');
+  return visible === percentText(value, locale) || visible === percentText(value, locale, false);
+}
+
+function calcCard(base, bind, entries, locale) {
   const numerator = operandValue(bind.numerator, entries);
   const denominator = operandValue(bind.denominator, entries);
   const shown = evidencePercent(numerator, denominator, bind.rule);
   // Yanıtta gösterilen yüzde sunucunun yeniden hesabıyla birebir aynı değilse kart yoktur.
   if (shown == null || shown !== bind.shown) return null;
   const raw = (numerator / denominator) * 100;
-  const result = percentText(shown);
+  const en = locale === 'en';
+  const result = percentText(shown, locale);
+  const number = (value) => formatInt(value, locale);
   // Eşitlik, ekranda gösterilen ondalık değer için tam sayı aritmetiğiyle denetlenir.
-  const [whole, fraction = ''] = result.slice(1).split(',');
+  const [whole, fraction = ''] = percentText(shown, 'tr', false).slice(1).split(',');
   const exact = BigInt(numerator) * 100n * 10n ** BigInt(fraction.length) === BigInt(whole + fraction) * BigInt(denominator);
   const clamped = bind.rule === 'round' && shown !== Math.round(raw);
   const note = clamped ? 'Yuvarlama sonrası %0 ve %100 yalnızca hiçbiri ve tamamı için gösterilir. Ara değerler %1–%99 ile sınırlanır.'
     : bind.rule === 'round' ? 'Sonuç tam sayıya yuvarlanmıştır.'
       : bind.rule === 'majority' && Math.round(raw) === 50 ? 'Çoğunluğu göstermek için %50’yi aşan ilk ondalık basamak kullanılır.'
         : 'Sonuç yuvarlanmıştır; sıfır ya da tamamı olmayan pay %0 veya %100 gösterilmez.';
-  return { ...base, kind: 'calc', title: cleanText(bind.title) || 'Hesaplama', tone: bind.tone || 'neutral',
-    metrics: [{ label: cleanText(bind.numerator.label) || 'Pay', value: formatInt(numerator) }, { label: cleanText(bind.denominator.label) || 'Payda', value: formatInt(denominator) }],
-    result, formula: `${formatInt(numerator)} / ${formatInt(denominator)} × 100 ${clamped ? `≈ ${percentText(raw)} →` : exact ? '=' : '≈'} ${result}`,
-    ...(!exact ? { note } : {}) };
+  const englishNote = clamped ? 'Only none and all are shown as 0% and 100%. Other values are limited to 1%–99%.'
+    : bind.rule === 'round' ? 'The result is rounded to a whole percent.'
+      : bind.rule === 'majority' && Math.round(raw) === 50 ? 'The first decimal place above 50% is used to show the majority.'
+        : 'The result is rounded. A share between none and all is shown as neither 0% nor 100%.';
+  return { ...base, kind: 'calc', title: cleanText(bind.title) || (en ? 'Calculation' : 'Hesaplama'), tone: bind.tone || 'neutral',
+    metrics: [{ label: cleanText(bind.numerator.label) || (en ? 'Numerator' : 'Pay'), value: number(numerator) }, { label: cleanText(bind.denominator.label) || (en ? 'Denominator' : 'Payda'), value: number(denominator) }],
+    result, formula: `${number(numerator)} / ${number(denominator)} × 100 ${clamped ? `≈ ${percentText(raw, locale)} →` : exact ? '=' : '≈'} ${result}`,
+    ...(!exact ? { note: en ? englishNote : note } : {}) };
 }
 
-function compareCard(base, bind, entries) {
+function compareCard(base, bind, entries, locale) {
   if (!Array.isArray(bind.items) || bind.items.length !== 2) return null;
   const values = bind.items.map((item) => operandValue(item, entries));
   if (values.some((value) => value == null)) return null;
   const gap = values[1] - values[0];
   // Değişim oranı yalnızca yanıt yazdıysa ve sunucunun kuralıyla (|fark| / önceki × 100, yuvarlanmış) birebir aynıysa gösterilir.
   if (bind.rate != null && (values[0] <= 0 || Math.round((Math.abs(gap) / values[0]) * 100) !== bind.rate)) return null;
-  const change = bind.rate != null ? `${gap > 0 ? 'artış' : 'azalış'} %${formatInt(bind.rate)}` : null;
-  return { ...base, kind: 'compare', title: cleanText(bind.title) || 'Karşılaştırma', tone: bind.tone || 'neutral',
-    metrics: bind.items.map((item, index) => ({ label: cleanText(item.label) || `Değer ${index + 1}`, value: formatInt(values[index]) })),
-    result: gap === 0 ? 'Fark yok' : `Fark: ${gap > 0 ? '+' : '−'}${formatInt(Math.abs(gap))}${change ? ` (${change})` : ''}`,
-    ...(change ? { formula: `|${formatInt(values[1])} − ${formatInt(values[0])}| / ${formatInt(values[0])} × 100 ≈ %${formatInt(bind.rate)}` } : {}) };
+  const en = locale === 'en';
+  const number = (value) => formatInt(value, locale);
+  const rate = bind.rate != null ? percentText(bind.rate, locale) : null;
+  const change = rate == null ? null : en ? `${rate} ${gap > 0 ? 'increase' : 'decrease'}` : `${gap > 0 ? 'artış' : 'azalış'} ${rate}`;
+  return { ...base, kind: 'compare', title: cleanText(bind.title) || (en ? 'Comparison' : 'Karşılaştırma'), tone: bind.tone || 'neutral',
+    metrics: bind.items.map((item, index) => ({ label: cleanText(item.label) || `${en ? 'Value' : 'Değer'} ${index + 1}`, value: number(values[index]) })),
+    result: gap === 0 ? (en ? 'No difference' : 'Fark yok') : `${en ? 'Difference' : 'Fark'}: ${gap > 0 ? '+' : '−'}${number(Math.abs(gap))}${change ? ` (${change})` : ''}`,
+    ...(change ? { formula: `|${number(values[1])} − ${number(values[0])}| / ${number(values[0])} × 100 ≈ ${rate}` } : {}) };
 }
 
 /** Bağın dayandığı kanıt kimlikleri (hesap ve karşılaştırma birden çok kanıta dayanabilir). */
@@ -373,25 +404,33 @@ function bindEvidence(bind) {
   return [bind.evidenceId];
 }
 
+export function cardPopulationSources({ anchors, bindings }, citedIds) {
+  const cited = new Set(citedIds);
+  return [...new Set(anchors.map(({ key }) => bindings[key - 1]).filter(bind => bind?.type === 'entity'
+    || bind?.type === 'tasks' && (Array.isArray(bind.fields) || bind.field && bind.field !== 'returnedCount'))
+    .map(bind => bind.evidenceId).filter(id => cited.has(id)))];
+}
+
 /**
  * Bağın kartı; kanıtla tutarsız bağ `null`. Görev koleksiyonu kartının nüfusu aynı kanıtın görev arama satırlarıdır:
  * sayı kanıtın kesin toplamına eşit olmalı ya da kanıt tam ve satır sayısı sayıya eşit olmalıdır; satır sayısı sayıyı
  * aşamaz. Satırlar sayıdan azsa kart kısmi önizlemedir (tarayıcı bunu açıkça yazar). ICE-2 bağları (alan yolu, açık alt küme,
  * varlık, hesap, karşılaştırma) aynı kapalı ret kuralıyla yükten ve canlı nüfus kaydından doğrulanır.
  */
-function cardFor(bind, entries, summaries, budget = EVIDENCE_CARD_LIMITS.maxItemsPerCard) {
+function cardFor(bind, entries, summaries, locale, budget = EVIDENCE_CARD_LIMITS.maxItemsPerCard) {
   const evidenceIds = bindEvidence(bind);
   if (!evidenceIds.length || evidenceIds.some((id) => !entries.has(id) || typeof summaries.get(id)?.generatedAt !== 'string')) return null;
   const summary = summaries.get(evidenceIds[0]);
   const base = { generatedAt: summary.generatedAt, scopePartial: evidenceIds.some((id) => summaries.get(id).partial === true) };
-  if (bind.type === 'calc') return calcCard(base, bind, entries);
-  if (bind.type === 'compare') return compareCard(base, bind, entries);
+  if (bind.type === 'calc') return calcCard(base, bind, entries, locale);
+  if (bind.type === 'compare') return compareCard(base, bind, entries, locale);
   const entry = entries.get(bind.evidenceId);
   if (!entry?.payload || typeof entry.payload !== 'object' || entry.payload.tool !== entry.tool) return null;
-  if (bind.type === 'entity') return entityCard(base, bind, entry, budget);
+  if (bind.type === 'entity') return entityCard(base, bind, entry, budget, locale);
   if (budget < 1) return null;
-  if (bind.type === 'entities') return collectionCard(base, bind, entry, budget);
+  if (bind.type === 'entities') return collectionCard(base, bind, entry, budget, locale);
   if (bind.type === 'tasks' && bind.field) {
+    if (bind.field === 'returnedCount') return searchCard(bind, entry, base, budget);
     const set = registeredSet(entry, bind.field, bind.count);
     return set ? taskCollection(base, set, bind.count, bind, budget) : null;
   }
@@ -418,8 +457,9 @@ function searchCard(bind, entry, base, budget = EVIDENCE_CARD_LIMITS.maxItemsPer
   if (bind.type === 'tasks') {
     const { count } = bind;
     if (!Number.isSafeInteger(count) || count < 1 || rows.length > count) return null;
-    const exact = Number.isSafeInteger(payload.totalCount) && payload.totalCount === count;
-    if (!exact && !(payload.complete === true && payload.truncated !== true && rows.length === count)) return null;
+    if (bind.field === 'returnedCount') {
+      if (payload.returnedCount !== count || rows.length !== count) return null;
+    } else if (payload.totalCount !== count && !(payload.complete === true && payload.truncated !== true && rows.length === count)) return null;
     const projected = rows.slice(0, Math.min(budget, EVIDENCE_CARD_LIMITS.maxItemsPerCard)).map((row) => projectTask(row, entry.cardAssignments?.get(row?.taskId)));
     if (!projected.length || projected.some((row) => !row)) return null;
     const items = projected.map((row) => row.item);
@@ -473,7 +513,7 @@ function previewRequirements(card, entry) {
  * (sonraki adımlar yalnızca sona ekler). Her bağ son metnin çözümünde yeniden doğrulanır.
  * @returns {{ descriptor: object, evidenceIds: string[], requirements: Map } | null}
  */
-export function buildEvidenceCards({ evidenceBindings, finalText, entries = [], summaries = [], citedIds = [] }) {
+export function buildEvidenceCards({ evidenceBindings, finalText, entries = [], summaries = [], citedIds = [], locale = 'tr' }) {
   if (!evidenceBindings || typeof finalText !== 'string' || !finalText.startsWith(evidenceBindings.text.trimEnd())) return null;
   const finalStrong = strongTexts(finalText);
   const cited = new Set(citedIds);
@@ -486,14 +526,15 @@ export function buildEvidenceCards({ evidenceBindings, finalText, entries = [], 
   for (const anchor of evidenceBindings.anchors) {
     if (anchors.length >= EVIDENCE_CARD_LIMITS.maxAnchors) break;
     const bind = evidenceBindings.bindings[anchor.key - 1];
-    if (!bind || typeof bind !== 'object' || finalStrong[anchor.strong] !== anchor.text || seen.has(anchor.strong)) continue;
+    if (!bind || typeof bind !== 'object' || finalStrong[anchor.strong] !== anchor.text || seen.has(anchor.strong)
+      || !anchorMatchesPercentage(bind, anchor.text, locale)) continue;
     const key = bindKey(bind);
     if (!key || rejected.has(key)) continue;
     let candidate = candidates.get(key);
     if (!candidate) {
       if (candidates.size >= EVIDENCE_CARD_LIMITS.maxCards) continue;
       const id = `c${candidates.size + 1}`;
-      const card = cardFor(bind, entryById, summaryById);
+      const card = cardFor(bind, entryById, summaryById, locale);
       const valid = card && normalizeEvidenceCards({ v: EVIDENCE_CARD_VERSION, cards: [{ id, ...card }],
         anchors: [{ strong: anchor.strong, text: anchor.text, card: id }] });
       if (!valid) { rejected.add(key); continue; }
@@ -518,7 +559,7 @@ export function buildEvidenceCards({ evidenceBindings, finalText, entries = [], 
   const cardEvidence = new Map();
   const cards = [...candidates.values()].map(({ id, bind, card, rows, allotted }) => {
     cardEvidence.set(id, bindEvidence(bind));
-    return { id, ...(allotted === rows ? card : cardFor(bind, entryById, summaryById, allotted)) };
+    return { id, ...(allotted === rows ? card : cardFor(bind, entryById, summaryById, locale, allotted)) };
   });
   // Boyut bütçesi: sondaki kartlar (ve bağları) düşer; yanıt metni değişmez.
   let descriptor = { v: EVIDENCE_CARD_VERSION, cards, anchors };

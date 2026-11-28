@@ -47,7 +47,7 @@ const COMPLETED_AUDIT_STATUSES_SQL = Object.entries(PERSISTED_TASK_STATUSES)
 const RESULT_TOO_LARGE = `BEGIN
     DROP TABLE IF EXISTS #AiScopeProjects, #AiScopeTaskIds, #AiScopeTasks, #AiTaskFilter, #AiProjectFilter, #AiAssigneeFilter, #AiTasks, #AiProjectTaskSnapshot,
       #AiAssignments, #AiResolvedPeople, #AiAssignmentFacts, #AiAssignees, #AiDirectory, #AiFacts,
-      #AiProjectMatches, #AiWbsFocus, #AiRequiredWbs, #AiDependencies, #AiRosterStart, #AiRosterEnd, #AiPostCutoffGrants;
+      #AiProjectMatches, #AiWbsFocus, #AiRequiredWbs, #AiWbsTaskSnapshot, #AiDependencies, #AiRosterStart, #AiRosterEnd, #AiPostCutoffGrants;
     THROW 51001, 'AI_TOOL_RESULT_TOO_LARGE', 1;
   END`;
 
@@ -929,7 +929,7 @@ ${PROJECT_TASK_SNAPSHOT}
     MIN(CASE WHEN ${STATUS_SQL} <> 'done' AND t.TargetFinish >= @today THEN t.TargetFinish END) AS NextTargetFinish,
     MAX(t.UpdatedAt) AS LastTaskUpdateAt
   FROM #AiProjectTaskSnapshot t;
-  SELECT TaskId, ProjectId FROM #AiProjectTaskSnapshot;
+  SELECT TaskId, ProjectId, Status, TargetFinish, IsMilestone FROM #AiProjectTaskSnapshot;
 
   DROP TABLE #AiProjectTaskSnapshot, #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
 
@@ -1037,21 +1037,25 @@ ${visibleTasks("@wbsId IS NULL OR EXISTS (SELECT 1 FROM #AiWbsFocus focus WHERE 
       OR EXISTS (SELECT 1 FROM #AiRequiredWbs r WHERE r.WbsId = w.WbsId))
   ORDER BY w.ParentWbsId, w.SortOrder, w.Code, w.WbsId;
 
+  DROP TABLE IF EXISTS #AiWbsTaskSnapshot;
+  SELECT t.TaskId, t.ProjectId, t.WbsId, t.Status, t.TargetFinish
+  INTO #AiWbsTaskSnapshot
+  FROM #AiTasks visible JOIN dbo.MR_Tasks t ON t.TaskId = visible.TaskId AND t.ProjectId = visible.ProjectId
+  WHERE visible.ProjectId = @projectId;
+
   SELECT t.WbsId,
     COUNT(*) AS TaskCount,
     SUM(CASE WHEN ${STATUS_SQL} = 'done' THEN 1 ELSE 0 END) AS DoneCount,
     SUM(CASE WHEN ${STATUS_SQL} <> 'done' AND t.TargetFinish < @today THEN 1 ELSE 0 END) AS OverdueCount
-  FROM #AiTasks visible
-  JOIN dbo.MR_Tasks t ON t.TaskId = visible.TaskId
-  WHERE visible.ProjectId = @projectId
+  FROM #AiWbsTaskSnapshot t
   GROUP BY t.WbsId;
 
   SELECT p.ProjectId, p.ProjectName, p.ProjectCode, v.AccessLevel, v.HasReadGrant, v.IsTaskScoped
   FROM #AiScopeProjects v JOIN dbo.MR_Projects p ON p.ProjectId = v.ProjectId
   WHERE v.ProjectId = @projectId;
-  SELECT visible.TaskId, visible.ProjectId FROM #AiTasks visible WHERE visible.ProjectId = @projectId;
+  SELECT TaskId, ProjectId, WbsId, Status, TargetFinish FROM #AiWbsTaskSnapshot;
 
-  DROP TABLE #AiWbsFocus, #AiRequiredWbs, #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
+  DROP TABLE #AiWbsTaskSnapshot, #AiWbsFocus, #AiRequiredWbs, #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
 
 /**
  * Bağımlılık ilişkileri — yalnızca FULL projede (anlık görüntüyle aynı).

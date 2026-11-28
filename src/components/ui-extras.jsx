@@ -832,7 +832,7 @@ export function HoverListCard({
     openNow();
   };
 
-  useEx(() => {
+  useLx(() => {
     if (!show) {
       setPos((previous) => previous.ready ? { ...previous, ready: false } : previous);
       return undefined;

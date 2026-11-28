@@ -112,6 +112,30 @@ export function renderedCharts(content) {
   return extract(parseAssistantMarkdown(content, { rotaData: true }));
 }
 
+/** Sorunun altın planındaki kapsamlar sentetik dizin kimlikleriyle çözülür. */
+export function expectedAnalysisLayers(plan, seed) {
+  const problems = [];
+  const unique = (rows, predicate, message) => {
+    const matches = rows.filter(predicate);
+    if (matches.length === 1) return matches[0];
+    problems.push(message);
+    return null;
+  };
+  const project = name => unique(seed.projects, row => row.ProjectName === name || row.ProjectCode === name
+    || `${row.ProjectCode} · ${row.ProjectName}` === name, `beklenen proje tekil değil: ${name}`);
+  const layers = [plan, ...(plan.also || []), ...(plan.withSelf ? [{ ...plan, scope: 'self', names: [] }] : [])].flatMap(layer => {
+    const focus = layer.focus || plan.focus || [];
+    const within = layer.within ? project(layer.within)?.ProjectId : null;
+    const common = { level: layer.level, focus, ...(within ? { projectId: within } : {}) };
+    if (!['person', 'project'].includes(layer.scope)) return [{ ...common, scope: layer.scope }];
+    if (!layer.names?.length) problems.push(`beklenen katmanda ad yok: ${layer.scope}`);
+    return (layer.names || []).map(name => ({ ...common, scope: layer.scope, names: [name],
+      ...(layer.scope === 'project' ? { projectId: project(name)?.ProjectId }
+        : { sicil: unique(seed.people, row => row.DisplayName === name, `beklenen kişi tekil değil: ${name}`)?.Sicil }) }));
+  });
+  return { layers, problems };
+}
+
 /**
  * Turun araç düzeyindeki beklentileri; ihlal listesi döner (boş: geçti). `live`: canlı modelin seçtiği yön tek satırlık
  * kanıt verdiyse grafik adayı yoktur ve sunucunun kısa açıklaması kabul edilir (deterministik sınamada grafik zorunlu).
@@ -171,9 +195,10 @@ export function turnViolations(result, expect, { live = false } = {}) {
       return row.params.projectId ? `project|${String(row.params.projectId).toLowerCase()}` : 'all|';
     };
     const matches = (layer, key) => {
-      if (layer.scope === 'self') return key === 'me|';
-      if (layer.scope === 'team') return key === `team|${level(layer)}`;
-      if (layer.scope === 'person') return layer.sicil != null ? key === `person|${layer.sicil}` : key.startsWith('person|');
+      const project = layer.projectId ? `|project:${String(layer.projectId).toLowerCase()}` : '';
+      if (layer.scope === 'self') return key === `me|${project}`;
+      if (layer.scope === 'team') return key === `team|${level(layer)}${project}`;
+      if (layer.scope === 'person') return layer.sicil != null ? key === `person|${layer.sicil}${project}` : key.startsWith('person|');
       if (layer.scope === 'project') return layer.projectId != null ? key === `project|${String(layer.projectId).toLowerCase()}` : key.startsWith('project|');
       return key === 'all|';
     };
@@ -192,9 +217,10 @@ export function turnViolations(result, expect, { live = false } = {}) {
     // Kanıtın kapsam imzası okumanınkiyle aynıdır (adlı kişi ve proje dahil): yetkisiz adlı kapsamın kanıtı da yakalanır.
     const evidenceKey = (row) => {
       const filters = row.data?.filters || {};
-      if (filters.assignee === 'team') return `team|${String(filters.teamLevel || '').toUpperCase()}`;
-      if (filters.assignee === 'me') return 'me|';
-      if (filters.assignee === 'person' && filters.personSicil != null) return `person|${filters.personSicil}`;
+      const project = filters.projectId ? `|project:${String(filters.projectId).toLowerCase()}` : '';
+      if (filters.assignee === 'team') return `team|${String(filters.teamLevel || '').toUpperCase()}${project}`;
+      if (filters.assignee === 'me') return `me|${project}`;
+      if (filters.assignee === 'person' && filters.personSicil != null) return `person|${filters.personSicil}${project}`;
       if (filters.projectId != null) return `project|${String(filters.projectId).toLowerCase()}`;
       return null;
     };
@@ -225,7 +251,7 @@ export function turnViolations(result, expect, { live = false } = {}) {
   // okuma düzeyindeki denetimler (sorumlu, kişi kümesi, proje kimlikleri, portföy) sınar. Özet bağlamı varsa kapsamı beklenendir.
   // Belirlenimci sınamada altın plan özettir: bağlamın yokluğu da ihlaldir.
   if (expect.scope && (live && !result.analysisContext ? false : result.analysisContext?.scope !== expect.scope)) problems.push('analiz kapsamı beklenenle aynı değil');
-  if (expect.scope === 'all' && !expect.project && !expect.projectIds?.length && (reads.length ? !every((row) =>
+  if (expect.scope === 'all' && !expect.layers && !expect.project && !expect.projectIds?.length && (reads.length ? !every((row) =>
     !row.params.projectId && (!row.params.assigneeMode || row.params.assigneeMode === 'any') && !row.params.personSicil && !row.params.teamLevel)
     : !result.log.some((row) => row.query === 'portfolio'))) problems.push('tüm kapsam okumada daraltıldı');
   if (expect.projectIds && JSON.stringify([...new Set(reads.map((row) => row.params.projectId).filter(Boolean))].sort()) !== JSON.stringify([...expect.projectIds].sort())) problems.push('proje kimliği kümesi beklenenle aynı değil');

@@ -93,6 +93,7 @@ const workloadSummary = {
         if (fact.plannedHours != null) {
           hoursByPerson.set(person.sicil, (hoursByPerson.get(person.sicil) ?? 0n) + scaledDecimal(fact.plannedHours, 2));
           entry.tasksWithPlannedHours += 1;
+          memberOf(person.sicil, 'tasksWithPlannedHours', fact);
         }
       }
     }
@@ -121,7 +122,7 @@ const workloadSummary = {
     // Sayıların nüfusunu belirleyen seçiciler olgunun niteleyicisidir (proje ve kişi adıyla).
     const projectName = filters.project || null;
     const personName = filters.person || null;
-    const cardPopulation = await buildCardPopulation(call, scope, {
+    const cardPopulation = (optionalSql, cardScope) => buildCardPopulation(optionalSql, cardScope, {
       sets: [['data.openTaskCount', facts], ...Object.entries(members.get('') || {}).map(([metric, list]) => [`data.${metric}`, list]),
         ...page.flatMap((person, index) => Object.entries(members.get(person.sicil) || {}).map(([metric, list]) => [`data.people.${index}.${metric}`, list, person.sicil]))],
       projects, assignees, today: call.today

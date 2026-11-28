@@ -221,6 +221,7 @@ export async function readProjectDetail(executor, scope, { projectId, today, soo
     countsOverLimit,
     tags: tagRows.slice(0, TOOL_LIMITS.maxAnalyzedTasks).map((row) => String(row.TagName)),
     totals: totals || null,
+    snapshot: populationRows,
     population: populationOf(populationRows)
   };
 }
@@ -249,7 +250,7 @@ export async function readWbs(executor, scope, { projectId, wbsId = null, today,
   request.input('maxRows', sql.Int, maxRows + 1);
   const [nodeRows = [], countRows = [], projectRows = [], populationRows = []] = recordsets(await request.query(AI_TOOL_WBS_SQL));
   const { rows, truncated } = capped(nodeRows, maxRows);
-  return { nodes: rows, truncated, counts: countRows, project: projectRows[0] || null, population: populationOf(populationRows) };
+  return { nodes: rows, truncated, counts: countRows, project: projectRows[0] || null, snapshot: populationRows, population: populationOf(populationRows) };
 }
 
 export async function readDependencies(executor, scope, { projectId, focusTaskId = null, maxRows }) {

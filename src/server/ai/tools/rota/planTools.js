@@ -7,6 +7,7 @@ import { TOOL_LIMITS } from '../toolLimits.js';
 import { TOOL_ERROR_CODES, ToolError } from '../toolErrors.js';
 import { describeTaskScope, projectAccess } from './rotaScope.js';
 import { readBaseline, readCalendar, readDependencies, readTaskFacts } from './rotaToolStore.js';
+import { buildCardPopulation } from './cardPopulation.js';
 import {
   DATE_PROPERTY,
   dataText,
@@ -93,6 +94,7 @@ const baselineCompare = {
     const counts = { snapshotTasks: result.snapshots.length, compared: 0, finishSlipped: 0, finishEarlier: 0, finishUnchanged: 0,
       startSlipped: 0, missingDates: 0, removedSinceBaseline: 0, addedSinceBaseline: result.addedSinceBaseline };
     const variances = [];
+    const baselineMembers = { compared: [], finishSlipped: [], finishEarlier: [], finishUnchanged: [], startSlipped: [], missingDates: [] };
     for (const row of result.snapshots) {
       if (!row.TaskExists) {
         counts.removedSinceBaseline += 1;
@@ -102,16 +104,23 @@ const baselineCompare = {
       const currentFinish = sqlDay(row.PlannedFinish);
       const baselineStart = sqlDay(row.BaselineStart);
       const currentStart = sqlDay(row.PlannedStart);
-      if (baselineStart && currentStart && daysBetween(baselineStart, currentStart) > 0) counts.startSlipped += 1;
+      const fact = { id: canonicalActualId(row.TaskId), projectId: args.projectId, title: row.Title, status: taskStatus(row.Status),
+        plannedStart: currentStart, plannedFinish: currentFinish, targetFinish: sqlDay(row.TargetFinish) };
+      if (baselineStart && currentStart && daysBetween(baselineStart, currentStart) > 0) {
+        counts.startSlipped += 1;
+        baselineMembers.startSlipped.push(fact);
+      }
       if (!baselineFinish || !currentFinish) {
         counts.missingDates += 1;
+        baselineMembers.missingDates.push(fact);
         continue;
       }
       counts.compared += 1;
       const variance = daysBetween(baselineFinish, currentFinish);
-      if (variance > 0) counts.finishSlipped += 1;
-      else if (variance < 0) counts.finishEarlier += 1;
-      else counts.finishUnchanged += 1;
+      baselineMembers.compared.push(fact);
+      const metric = variance > 0 ? 'finishSlipped' : variance < 0 ? 'finishEarlier' : 'finishUnchanged';
+      counts[metric] += 1;
+      baselineMembers[metric].push(fact);
       variances.push({
         taskId: canonicalActualId(row.TaskId),
         title: dataText(row.Title, 160),
@@ -129,6 +138,11 @@ const baselineCompare = {
       .map((item) => ({ ...item, statusLabel: statusLabelOf(item.status) }));
     const project = projectAccess(scope, args.projectId);
     return {
+      cardPopulation: (optionalSql, cardScope) => buildCardPopulation(optionalSql, cardScope, {
+        sets: Object.entries(baselineMembers).map(([field, facts]) => [`data.counts.${field}`, facts]),
+        projects: new Map([[args.projectId, { name: projectName }]]), today: call.today,
+        snapshotFields: ['status', 'plannedStart', 'plannedFinish', 'targetFinish']
+      }),
       ...(slipped.length < orderedSlipped.length ? { rankingBoundary: {
         collection: 'mostSlipped', metric: 'task.varianceDays', order: 'desc', returnedCount: slipped.length,
         nextValue: orderedSlipped[slipped.length].varianceDays
@@ -275,7 +289,22 @@ const dependencyInspect = {
       .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
     const mostConnected = orderedConnections.slice(0, 5)
       .map(([taskId, count]) => ({ taskId, title: dataText(tasks.get(taskId)?.Title, 160), relationCount: count }));
+    const coverageFacts = [...tasks.entries()].map(([id, row]) => ({ id, projectId, title: row.Title, status: taskStatus(row.Status),
+      targetFinish: sqlDay(row.TargetFinish), milestone: Boolean(row.IsMilestone) }));
+    const coverageConsistent = coverageFacts.length === taskCount && coverageFacts.every(fact => fact.id)
+      && result.population.length === taskCount && result.population.every(row => tasks.has(row.taskId))
+      && [...connected].every(id => tasks.has(id));
     return {
+      ...(coverageConsistent ? { cardPopulation: (optionalSql, cardScope) => buildCardPopulation(optionalSql, cardScope, {
+        sets: [
+          ['data.coverage.taskCount', coverageFacts],
+          ['data.coverage.tasksWithPredecessor', coverageFacts.filter(fact => withPredecessor.has(fact.id))],
+          ['data.coverage.tasksWithSuccessor', coverageFacts.filter(fact => withSuccessor.has(fact.id))],
+          ['data.coverage.tasksWithoutAnyDependency', coverageFacts.filter(fact => !connected.has(fact.id))]
+        ],
+        projects: new Map([[projectId, { name: projectName }]]), today: call.today,
+        snapshotFields: ['status', 'targetFinish', 'milestone']
+      }) } : {}),
       ...(mostConnected.length < orderedConnections.length ? { rankingBoundary: {
         collection: 'mostConnected', metric: 'dependencies.relationCount', order: 'desc', returnedCount: mostConnected.length,
         nextValue: orderedConnections[mostConnected.length][1]
@@ -312,19 +341,22 @@ const dependencyInspect = {
 
 /* ── rota_recurrence_inspect ──────────────────────────────── */
 
-function seriesSummary(occurrences, today) {
+function seriesSummary(occurrences, today, members) {
   const ordered = [...occurrences].sort((left, right) => String(left.recurrenceOccurrenceDate || '').localeCompare(String(right.recurrenceOccurrenceDate || '')));
   const upcoming = ordered.filter((fact) => fact.status !== 'done' && (fact.recurrenceOccurrenceDate || '') >= today);
   const completed = occurrences.filter((fact) => fact.status === 'done');
+  const open = occurrences.filter(fact => fact.status !== 'done');
+  const overdue = open.filter(fact => isOverdue(fact, today));
+  Object.assign(members, { visibleOccurrences: occurrences, open, done: completed, overdue, upcomingCount: upcoming });
   const completionDatesComplete = completed.every((fact) => Boolean(fact.actualFinish));
   const lastDone = completed.filter((fact) => fact.actualFinish).sort((left, right) => right.actualFinish.localeCompare(left.actualFinish) || right.id.localeCompare(left.id))[0] || null;
   const previewLimit = 3;
   return {
     visibleOccurrences: occurrences.length,
     completionDatesComplete,
-    open: occurrences.filter((fact) => fact.status !== 'done').length,
-    done: occurrences.filter((fact) => fact.status === 'done').length,
-    overdue: occurrences.filter((fact) => isOverdue(fact, today)).length,
+    open: open.length,
+    done: completed.length,
+    overdue: overdue.length,
     upcomingCount: upcoming.length,
     nextTruncated: upcoming.length > previewLimit,
     next: upcoming.slice(0, previewLimit).map((fact) => ({
@@ -354,7 +386,7 @@ const recurrenceInspect = {
     const limit = args.limit ?? 10;
     const { scope } = await call.authorization();
     if (args.taskId) {
-      const { fact } = await visibleTask(call, scope, args.taskId);
+      const { fact, projects } = await visibleTask(call, scope, args.taskId);
       if (args.projectId && args.projectId !== fact.projectId) throw notFound();
       const seriesId = fact.recurrenceRule ? fact.id : fact.recurrenceParentId;
       if (!seriesId) {
@@ -376,9 +408,13 @@ const recurrenceInspect = {
       const occurrences = template ? result.facts.filter((item) => item.recurrenceParentId === seriesId) : [fact];
       call.notePopulation?.(factPopulation(template ? result.facts : [fact]));
       const access = projectAccess(scope, fact.projectId);
-      const summary = seriesSummary(occurrences, call.today);
+      const members = {};
+      const summary = seriesSummary(occurrences, call.today, members);
       const evidenceTask = template || fact;
       return {
+        cardPopulation: (optionalSql, cardScope) => buildCardPopulation(optionalSql, cardScope, {
+          sets: Object.entries(members).map(([metric, facts]) => [`data.series.${metric}`, facts]), projects, today: call.today
+        }),
         data: {
           series: {
             ...(template ? { templateTaskId: template.id } : {}),
@@ -424,15 +460,19 @@ const recurrenceInspect = {
       if (fact.id === seriesId && fact.recurrenceRule) entry.template = fact;
       else entry.occurrences.push(fact);
     }
-    const list = [...series.entries()].map(([seriesId, entry]) => {
+    const bySummary = new Map();
+    const list = [...series.values()].map((entry) => {
       const title = entry.template?.title || entry.occurrences[0]?.title || 'Seri';
-      return {
+      const members = {};
+      const summary = {
         ...(entry.template ? { templateTaskId: entry.template.id } : {}),
         title: dataText(title, 160),
         project: projects.get(entry.projectId)?.name || null,
         ...(entry.template ? { ruleDescription: describeRecurrenceRule(entry.template.recurrenceRule) } : {}),
-        ...seriesSummary(entry.occurrences, call.today)
+        ...seriesSummary(entry.occurrences, call.today, members)
       };
+      bySummary.set(summary, members);
+      return summary;
     }).sort((left, right) => right.open - left.open || left.title.localeCompare(right.title, 'tr'));
     const page = list.slice(0, limit);
     const previewTruncated = page.some((item) => item.nextTruncated);
@@ -441,6 +481,10 @@ const recurrenceInspect = {
       ? describeTaskScope([projectAccess(scope, args.projectId)])
       : describeTaskScope(scope.isAdmin ? [] : [...scope.projects.values()]);
     return {
+      cardPopulation: (optionalSql, cardScope) => buildCardPopulation(optionalSql, cardScope, {
+        sets: page.flatMap((summary, index) => Object.entries(bySummary.get(summary)).map(([metric, facts]) => [`data.series.${index}.${metric}`, facts])),
+        projects, today: call.today
+      }),
       data: { filters: args.projectId ? { projectId: args.projectId, project: projectName || 'Seçilen proje' } : {}, visibleEntryCount: list.length, series: page, notes: ['Sayılar yalnızca görünür görevler üzerindedir.'] },
       scope: descriptor,
       complete: page.length === list.length && !previewTruncated && !datesIncomplete,

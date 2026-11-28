@@ -175,7 +175,8 @@ function totalsSentences(entries, { scope, locale, qualifiers, singular = false,
   const total = [byKey.get('total'), byKey.get('tasks')].find((fact) => fact && isCount(fact));
   const parts = TOTAL_KEYS.filter((key) => byKey.has(key) && isCount(byKey.get(key)));
   const rate = byKey.get('completionRatePercent');
-  const rateText = rate && isCount(rate) ? strongFact(rate, locale, mark) : null;
+  const hasRate = rate && isCount(rate);
+  const rateText = () => strongFact(rate, locale, mark);
   const sentences = [];
   const has = locale === 'en' && (singular || /^(the |your (team|unit|department|directorate)$)/.test(scope)) ? 'has' : 'have';
   if (total) {
@@ -201,10 +202,10 @@ function totalsSentences(entries, { scope, locale, qualifiers, singular = false,
         : `hiçbiri ${none.map((key) => TOTAL_PREDICATES[key][0]).join(' ya da ')} değil`) : '';
       // Hiçbiri tamamlanmamışsa "%0" oranı aynı olguyu yineler.
       // Oran, dökümün açıklayıcı ekidir: aynı cümlede ikinci noktalı virgül yerine parantez içinde.
-      const rateClause = rateText && !(none.includes('done') && rate.value === 0) ? (locale === 'en' ? ` (completion rate ${rateText})` : ` (tamamlanma oranı ${rateText})`) : '';
+      const rateClause = hasRate && !(none.includes('done') && rate.value === 0) ? (locale === 'en' ? ` (completion rate ${rateText()})` : ` (tamamlanma oranı ${rateText()})`) : '';
       const body = [clauses.length ? joinList(clauses, locale) : '', negative].filter(Boolean).join(', ');
       extend(`${locale === 'en' ? 'of these, ' : 'bunların '}${body}${rateClause}`);
-    } else if (rateText && total.value !== 0) extend(locale === 'en' ? `the completion rate is ${rateText}` : `tamamlanma oranı ${rateText}`);
+    } else if (hasRate && total.value !== 0) extend(locale === 'en' ? `the completion rate is ${rateText()}` : `tamamlanma oranı ${rateText()}`);
     // Aşama G: görevi olmayan nüfusta tamamlanma oranı tanımsızdır ("%0" uydurulmaz); kişide görünür görevin olmaması boşta
     // olduğunu göstermez (Rota kapasite ya da Rota dışındaki işi tutmaz).
     const assignee = total.semantic?.filters?.assignee;
@@ -224,7 +225,7 @@ function totalsSentences(entries, { scope, locale, qualifiers, singular = false,
     // Tek ölçü sıfırsa "**0** … görev bulunuyor" yerine doğal olumsuz cümle (değer aynı olgudur).
     sentences.push(locale === 'en' ? `${capitalize(scope)} ${has} no ${TOTAL_ADJECTIVES[parts[0]][lang]} tasks${qualifiers}.`
       : `${capitalize(scope)} ${TOTAL_ADJECTIVES[parts[0]][lang]} görev yok${qualifiers}.`);
-    if (rateText && !(parts[0] === 'done' && rate.value === 0)) sentences.push(locale === 'en' ? `The completion rate is ${rateText}.` : `Tamamlanma oranı ${rateText}.`);
+    if (hasRate && !(parts[0] === 'done' && rate.value === 0)) sentences.push(locale === 'en' ? `The completion rate is ${rateText()}.` : `Tamamlanma oranı ${rateText()}.`);
   } else if (parts.length) {
     // Aşama F: sıfır bölümler "**0** tamamlanmış" diye sayılmaz; ayrı olumsuz yan cümlede söylenir ("… görev yok").
     const counted = parts.filter((key) => byKey.get(key).value !== 0);
@@ -237,9 +238,9 @@ function totalsSentences(entries, { scope, locale, qualifiers, singular = false,
         : `${capitalize(scope)} ${none.map((key) => TOTAL_ADJECTIVES[key][lang]).join(' ya da ')} görev yok${qualifiers}.`)
       : locale === 'en' ? `${capitalize(scope)} ${has} ${joinList(phrases, locale)} tasks${qualifiers}${negative}.`
         : `${capitalize(scope)} ${joinList(phrases, locale)} görev bulunuyor${qualifiers}${negative}.`);
-    if (rateText) sentences.push(locale === 'en' ? `The completion rate is ${rateText}.` : `Tamamlanma oranı ${rateText}.`);
-  } else if (rateText) {
-    sentences.push(locale === 'en' ? `The completion rate is ${rateText}${qualifiers}.` : `Tamamlanma oranı ${rateText}${qualifiers}.`);
+    if (hasRate) sentences.push(locale === 'en' ? `The completion rate is ${rateText()}.` : `Tamamlanma oranı ${rateText()}.`);
+  } else if (hasRate) {
+    sentences.push(locale === 'en' ? `The completion rate is ${rateText()}${qualifiers}.` : `Tamamlanma oranı ${rateText()}${qualifiers}.`);
   }
   // Bilinmeyen (null) sayılar sıfır gibi yazılmaz.
   for (const entry of entries.filter(({ fact }) => !isCount(fact))) sentences.push(`${capitalize(labelOf(entry.fact, locale))}: ${narrativeValue(entry.fact, locale)}.`);
@@ -327,8 +328,12 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
   const codeEntry = take((rel) => rel === 'code')[0];
   const rawSubject = record.row && record.entries[0]?.fact ? canonicalGroupLabel(record.entries[0].fact, record.subject, locale) : record.subject;
   const subjectText = record.row ? escapedFactText(rawSubject) : nameEntry ? narrativeValue(nameEntry.fact, locale) : escapedFactText(record.subject);
-  const subjectMark = record.tool === 'rota_workload_summary' && record.kind === 'person' ? mark?.(nameEntry?.fact, 'title', record) || '' : '';
-  const subject = `${strong(`${subjectMark}${subjectText}`)}${codeEntry ? ` (${narrativeValue(codeEntry.fact, locale)})` : ''}`;
+  const bindSubject = record.tool === 'rota_workload_summary' && record.kind === 'person'
+    || record.tool === 'rota_task_search' && record.kind === 'task';
+  const subject = () => {
+    const marker = bindSubject ? mark?.(nameEntry?.fact, 'title', record) || '' : '';
+    return `${strong(`${marker}${subjectText}`)}${codeEntry ? ` (${narrativeValue(codeEntry.fact, locale)})` : ''}`;
+  };
   const qualifiers = qualifierText(record.entries, locale);
   // Proje adı zaten özne olarak yazıldığında ölçütte yinelenmez.
   const unnamedProjectQualifiers = qualifierText(record.entries, locale, { omit: ['project'] });
@@ -354,10 +359,10 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
     const projectName = projectEntry ? strongFact(projectEntry.fact, locale, mark) : null;
     if (locale === 'en') {
       const noun = { task: ' task', project: ' project', person: '' }[record.kind] ?? '';
-      sentences.push(`${projectName ? `The ${subject} task in the ${projectName} project` : `The ${subject}${noun}`} has ${joinList(pairs, locale)}${qualify()}.`);
+      sentences.push(`${projectName ? `The ${subject()} task in the ${projectName} project` : `The ${subject()}${noun}`} has ${joinList(pairs, locale)}${qualify()}.`);
     } else {
       const noun = { task: ' görevinin', project: ' projesinin', person: ' kişisinin' }[record.kind] ?? ' için';
-      sentences.push(`${projectName ? `${projectName} projesindeki ${subject} görevinin` : `${subject}${noun}`} ${joinList(pairs, locale)}${qualify()}.`);
+      sentences.push(`${projectName ? `${projectName} projesindeki ${subject()} görevinin` : `${subject()}${noun}`} ${joinList(pairs, locale)}${qualify()}.`);
     }
   } else if (projectEntry) {
     const project = strongFact(projectEntry.fact, locale, mark);
@@ -366,11 +371,11 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
     if (late) {
       // Proje ve gecikme tek cümlede: "**P** projesindeki **X** **15** gündür gecikmiş."
       used.add(late);
-      sentences.push(locale === 'en' ? `The ${subject} task in the ${project} project is ${strongFact(late.fact, locale, mark)} ${late.fact.value === 1 ? 'day' : 'days'} overdue.`
-        : `${project} projesindeki ${subject} ${strongFact(late.fact, locale, mark)} gündür gecikmiş.`);
+      sentences.push(locale === 'en' ? `The ${subject()} task in the ${project} project is ${strongFact(late.fact, locale, mark)} ${late.fact.value === 1 ? 'day' : 'days'} overdue.`
+        : `${project} projesindeki ${subject()} ${strongFact(late.fact, locale, mark)} gündür gecikmiş.`);
     } else {
-      sentences.push(locale === 'en' ? `${named ? `The ${subject} task` : 'The task'} belongs to the ${project} project.`
-        : `${named ? `${subject} görevi` : 'Görev'} ${project} projesindedir.`);
+      sentences.push(locale === 'en' ? `${named ? `The ${subject()} task` : 'The task'} belongs to the ${project} project.`
+        : `${named ? `${subject()} görevi` : 'Görev'} ${project} projesindedir.`);
     }
   }
 
@@ -459,12 +464,12 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
       : `${strongFact(entry.fact, locale, mark)}${turkishPossessiveSuffix(entry.fact.value)} ${tr}`));
     const open = strongFact(openEntry.fact, locale, mark);
     sentences.push(locale === 'en'
-      ? `${subject} has ${open} open ${openEntry.fact.value === 1 ? 'task' : 'tasks'}${clauses.length ? `; of these, ${joinList(clauses, locale)}` : ''}${qualify()}.`
-      : `${subject} üzerinde ${open} açık görev var${clauses.length ? `; bunların ${joinList(clauses, locale)}` : ''}${qualify()}.`);
+      ? `${subject()} has ${open} open ${openEntry.fact.value === 1 ? 'task' : 'tasks'}${clauses.length ? `; of these, ${joinList(clauses, locale)}` : ''}${qualify()}.`
+      : `${subject()} üzerinde ${open} açık görev var${clauses.length ? `; bunların ${joinList(clauses, locale)}` : ''}${qualify()}.`);
   }
 
   // Kaydın ilk cümlesi kaydını adlandırır: komşu kaydın ölçüsü onunla karışmaz.
-  const lead = () => (sentences.length || (!nameEntry && !record.row && (record.anonymous || record.kind === 'generic')) ? '' : `${subject}${qualify()} — `);
+  const lead = () => (sentences.length || (!nameEntry && !record.row && (record.anonymous || record.kind === 'generic')) ? '' : `${subject()}${qualify()} — `);
 
   // Çok değerli alanlar (sorumlular, WBS yolu, etiketler); her değer kendi etiketiyle (ör. değişen alan) gruplanır.
   const multi = new Map();
@@ -497,7 +502,7 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
     const pairs = rest.map(({ fact }) => `${labelOf(fact, locale)}: ${strongFact(fact, locale, mark)}`);
     sentences.push(`${lead()}${capitalize(pairs.join('; '))}${qualify()}.`);
   } else if (!sentences.length && (nameEntry || codeEntry)) {
-    sentences.push(`${subject}${qualify()}.`);
+    sentences.push(`${subject()}${qualify()}.`);
   }
   const teamFilters = completeness?.fact.semantic?.filters || {};
   // "Tablo bütün kişileri içeriyor" yalnızca gösterilen satırlar kaynağın bütün satırlarıysa söylenir; sıralama başı ya da seçilmiş
@@ -840,8 +845,8 @@ function groupSentences(group, { locale, layout, empty, lead = null, mark = null
  * Kanıt grubunun yalnızca zarf cümleleri (`only` verilirse yalnızca o alanların). Boş sonucun "bulunmadı"
  * cümlesi grubun BÜTÜN zarf olgularına göre karar verir; alan süzgeci anlamı değiştirmez.
  */
-export function renderEnvelopeSentences(group, { locale = 'tr', empty = [], only = null } = {}) {
-  return envelopeSentences(group.envelope, { tool: group.tool, locale, empty: empty.includes(group.evidenceId), only });
+export function renderEnvelopeSentences(group, { locale = 'tr', empty = [], only = null, mark = null } = {}) {
+  return envelopeSentences(group.envelope, { tool: group.tool, locale, empty: empty.includes(group.evidenceId), only, mark });
 }
 
 /** Grubun anlatımı yalnızca zarf sayılarından mı oluşur (kayıt cümlesi ya da tek satırlı koleksiyon yok)? */

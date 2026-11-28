@@ -228,3 +228,24 @@ test('denetim karakterlerinden oluşan ad kartta görünür sayılmaz ve model k
   assert.deepEqual(row.assignees, []);
   assert.doesNotMatch(JSON.stringify(stack.db.aiMessageEvidence), /cardAssignments|hiddenCount/);
 });
+
+for (const totalSelected of [true, false]) {
+  test(`ölçütlü görev sayımı aynı nüfusu teslimde kanıta bağlar (${totalSelected ? 'seçili toplam' : 'tam görev listesi'})`, async (t) => {
+    const seed = rotaToolSeed();
+    const matching = [TASKS.OVERDUE, TASKS.DUE_SOON];
+    for (const task of seed.tasks.filter(task => matching.includes(task.TaskId))) task.Title = `Eşleşen kayıt · ${task.Title}`;
+    const stack = stackFor(t, { seed });
+    stack.provider.enqueue(plan({ operation: 'list', metrics: [...(totalSelected ? ['tasks.total'] : []), 'task.title', 'task.targetFinish'],
+      population: { tool: 'rota_task_search', collection: 'tasks', sort: 'target_finish_asc' }, layout: 'table',
+      filters: { text: 'Eşleşen kayıt' } }), composer(coveringBlocks));
+    const done = doneOf(await sendTurn({ turnId: randomUUID(), message: 'Eşleşen kayıt içeren görevleri tabloyla göster.' }));
+    const content = done.assistantMessage.content;
+    assert.match(content, /eşleşen \*\*2\*\* görev bulundu.*ölçüt/iu);
+    const descriptor = normalizeEvidenceCards(done.evidenceCards);
+    const anchor = descriptor?.anchors.find(item => item.text === '2');
+    assert.ok(anchor, content);
+    const card = descriptor.cards.find(item => item.id === anchor.card);
+    assert.equal(card.total, 2);
+    assert.deepEqual(new Set(card.items.map(item => item.id)), new Set(matching.map(id => id.toLowerCase())));
+  });
+}

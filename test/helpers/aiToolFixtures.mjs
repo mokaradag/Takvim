@@ -203,6 +203,7 @@ export async function callRotaTools(stack, sicil, calls, { now = NOW, limits, si
     name,
     arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {})
   })));
+  await executor.loadCardPopulations(ledger.ids());
   return { results: messages.map((message) => JSON.parse(message.content)), messages, ledger, context, executor };
 }
 

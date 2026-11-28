@@ -191,8 +191,12 @@ test('kipli kart Tab sınırında pencereye döner ve ilk Esc yalnız kartı kap
     assert.equal(key('Tab', rows[0]).defaultPrevented, false);
     assert.equal(key('Tab', rows[0], { shiftKey: true }).defaultPrevented, false);
     act(() => chips.focus());
-    assert.equal(key('Tab', chips, { shiftKey: true }).defaultPrevented, true);
-    assert.equal(document.activeElement, trigger);
+    assert.equal(key('Tab', chips, { shiftKey: true }).defaultPrevented, false);
+    const body = cardNode().querySelector('[role=region]');
+    assert.ok(body, 'kaydırma gövdesi ilk klavye durağı olmalı');
+    act(() => body.focus());
+    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, true);
+    assert.ok(document.activeElement === trigger, 'odak kart tetikleyicisine dönmeli');
     assert.equal(cardNode(), null);
     key('Enter', trigger);
     assert.equal(key('Tab', cardNode().querySelectorAll('button')[2]).defaultPrevented, false);
@@ -308,7 +312,7 @@ test('fareyle sabitlenen kart tetikleyiciden başka öğeye odak gidince kapanı
   }
 });
 
-test('salt okunur kartın kökü odaklanabilir ve ters Tab ile tetikleyiciye dönülür', () => {
+test('salt okunur kartın kaydırma gövdesi odaklanır ve ters Tab ile tetikleyiciye dönülür', () => {
   const singleCard = normalizeEvidenceCards({
     v: EVIDENCE_CARD_VERSION,
     cards: [{ id: 'c1', kind: 'task', title: 'Tekil görev', tone: 'neutral', generatedAt: '2026-11-27T08:00:00.000Z',
@@ -333,8 +337,9 @@ test('salt okunur kartın kökü odaklanabilir ve ters Tab ile tetikleyiciye dö
     const dialog = cardNode();
     assert.ok(dialog);
     assert.equal(dialog.getAttribute('tabindex'), '-1');
-    assert.equal(document.activeElement, dialog, 'alt öğe yoksa odak diyalog köküne yerleşmeli');
-    assert.equal(key('Tab', dialog, { shiftKey: true }).defaultPrevented, true);
+    const body = dialog.querySelector('[role=region]');
+    assert.ok(body && document.activeElement === body, 'odak kaydırma gövdesine yerleşmeli');
+    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, true);
     assert.equal(cardNode(), null);
     assert.equal(document.activeElement, trigger);
   } finally {

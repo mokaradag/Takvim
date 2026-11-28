@@ -1,7 +1,7 @@
 import 'server-only';
 import { cleanEvidenceCardText } from '../../../../domain/ai/evidenceCards.js';
 import { readTaskFacts } from './rotaToolStore.js';
-import { taskItem } from './rotaToolSupport.js';
+import { projectIndex, taskItem } from './rotaToolSupport.js';
 import { sortFacts } from './taskFacts.js';
 import { isTurnFatal } from '../toolErrors.js';
 
@@ -74,8 +74,9 @@ export function cardAssignmentsFor(facts, assignees) {
  * olguların sorumlu izdüşümü zaten okunduysa verilir; verilmezse önizleme birleşimi için tek okuma yapılır.
  * @returns {Promise<{ sets: Map<string, { size: number, ids: string[] }>, rows: Map<string, object>, assignments: Map<string, object> } | null>}
  */
-export async function buildCardPopulation(call, scope, { sets, projects, assignees = null, today }) {
-  const usable = (sets || []).filter(([path, facts]) => typeof path === 'string' && Array.isArray(facts)).slice(0, CARD_POPULATION_LIMITS.maxSets);
+export async function buildCardPopulation(optionalSql, scope, { sets, projects, assignees = null, today, assigneeScope = null, snapshotFields = null }) {
+  const usable = (sets || []).filter(([path, facts]) => typeof path === 'string' && facts?.length
+    && Array.isArray(facts) && new Set(facts.map(fact => fact.id)).size === facts.length).slice(0, CARD_POPULATION_LIMITS.maxSets);
   if (!usable.length) return null;
   // Sıralama nüfusun birleşimi için sıra başına bir kez yapılır; her kümenin önizlemesi sayısal sıra değeriyle seçilir (küme başına
   // karşılaştırıcılı sıralama yapılmaz). En kötü durum: 20.000 olgu × 3 sıra + küme üyelerinin sayısal sıralaması.
@@ -108,23 +109,38 @@ export async function buildCardPopulation(call, scope, { sets, projects, assigne
     }
     return [path, Object.freeze({ size, ids: Object.freeze(ids), ...(rowKey != null ? { rowKey: String(rowKey) } : {}) })];
   }));
-  const previewFacts = [...preview.values()];
+  let previewFacts = [...preview.values()];
   let people = assignees;
+  let rowProjects = projects;
   if (!people && previewFacts.length) {
     // Kart zenginleştirmesi isteğe bağlıdır: okuma hatası (zaman aşımı, sınır, veri kaynağı) aracın sonucunu bozmaz, yalnızca kart
     // nüfusu kaydedilmez. İptal, oturum ve yetki hataları (tur düzeyinde) olduğu gibi yayılır.
     try {
-      const read = await (call.optionalSql ?? call.sql)((executor) => readTaskFacts(executor, scope, {
-        taskIds: previewFacts.map((fact) => fact.id), withAssignees: true, maxRows: previewFacts.length
+      const read = await optionalSql((executor) => readTaskFacts(executor, scope, {
+        taskIds: previewFacts.map((fact) => fact.id), withAssignees: true, maxRows: previewFacts.length,
+        ...(assigneeScope?.mode === 'team' ? { assigneeMode: 'team', teamLevel: assigneeScope.level } : {})
       }));
-      if (!read || read.truncated) return null;
+      if (!read || read.truncated || read.facts.length !== previewFacts.length) return null;
+      const current = new Map(read.facts.map(fact => [fact.id, fact]));
+      const fields = snapshotFields || ['status', 'targetFinish', 'milestone', 'disclosedAssigneeCount'];
+      if (current.size !== previewFacts.length || previewFacts.some(fact => {
+        const latest = current.get(fact.id);
+        if (!latest || latest.projectId !== fact.projectId || fields.some(field => latest[field] !== fact[field])) return true;
+        const people = read.assignees.get(fact.id) || [];
+        if (assigneeScope?.mode === 'me') return !latest.isOwnAssignee || !people.some(person => person.sicil === assigneeScope.sicil);
+        return assigneeScope?.mode === 'team' && (!latest.isTeamTask || !people.some(person => person.teamMember));
+      })) return null;
       people = read.assignees;
+      if (snapshotFields) {
+        previewFacts = previewFacts.map(fact => current.get(fact.id));
+        rowProjects = projectIndex(read.projects);
+      }
     } catch (error) {
       if (isTurnFatal(error)) throw error;
       return null;
     }
   }
   people ||= new Map();
-  const rows = new Map(previewFacts.map((fact) => [fact.id, taskItem(fact, { projects, assignees: people, today })]));
+  const rows = new Map(previewFacts.map((fact) => [fact.id, taskItem(fact, { projects: rowProjects, assignees: people, today })]));
   return Object.freeze({ sets: result, rows, assignments: cardAssignmentsFor(previewFacts, people) });
 }

@@ -74,7 +74,7 @@ ICE-1 dışı (bilinçli olarak):
 
 ## ICE-2 — Gelişmiş Analitik ve Zamansal Kanıt Zekâsı
 
-**Durum: DOĞRULANDI** (28.11.2026; zorunlu kapılar kabul matrisinde kanıtlı, istisnalar orada yazılı. Birleştirme sonrası TAMAMLANDI olur.)
+**Durum: KISMEN DOĞRULANDI** (28.11.2026; kanıt kapsamı, canlı model ve gerçek SQL Server ölçümünün durumu kabul matrisinde izlenir.)
 
 Birinci zorunlu hedef — **kapsamlı görev sayısı kanıtı.** ICE-1'den sonra karmaşık analitik yanıtlardaki görev sayılarının
 çoğu bağsızdı (sahibinin kıyas kümesinde kalın görev sayılarının ~%9'u). Kök nedenler ve giderimleri mimari §9'dadır: bağ

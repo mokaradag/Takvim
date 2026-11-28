@@ -457,7 +457,7 @@ function comparisonSentences(finding, locale) {
     const place = [...placeFor(pair), lang ? ', ' : ' '];
     const pairStates = [pair.earlier, pair.later].flatMap((read) => states(read.evidenceId, spec.states || ACTIVITY_STATES));
     // Eşit değerde iki ayrı cümle yerine tek doğal cümle ("İki dönemde de …").
-    if (a === b) {
+    if (a === b && eligible) {
       // Eşit iki sayı iki ayrı nüfustur: tek değer karşılaştırma kartına bağlanır (dönemlerin ikisi de kartta).
       const sameBind = items ? compareBind({ items, title: en(locale) ? 'Period comparison' : 'Dönem karşılaştırması' }) : null;
       out.push({ ...factSentence(lang ? ['In both periods (', rangeLabel(earlier, locale), ' and ', rangeLabel(later, locale), '), ', ...place, ...(a === 0 ? [spec.none[1]] : [`${spec.count} totalled `, n(a, locale, sameBind)]), '.']
@@ -482,7 +482,7 @@ function comparisonSentences(finding, locale) {
           : [upper(adverb(earlier, 0), locale), ' ', ...place, 'bitiş tarihi kayıtlı ', n(a, locale, readBind(pair.earlier, 'total', a, locale, `${rangeLabel(earlier, locale)} · tamamlanan görevler`)), ' görev tamamlanmıştı; ', adverb(later, 1, { open }), ' ', n(b, locale, readBind(pair.later, 'total', b, locale, `${rangeLabel(later, locale)} · tamamlanan görevler`)),
             ' görev tamamlandı. Bitiş tarihi eksik tamamlanmış görevlerin sayısı bilinmediğinden bu fark yorumlanmadı.']),
         states: [pair.earlier, pair.later].flatMap((read) => states(read.evidenceId, ['tasks.total'])) });
-      } else if (a === b) {
+      } else if (a === b && eligible) {
         out.push({ ...factSentence(lang
           ? ['In both periods (', rangeLabel(earlier, locale), ' and ', rangeLabel(later, locale), '), ', ...place,
             ...(a === 0 ? [noDatedCompletion(locale)] : ['dated completed tasks totalled ', n(a, locale, items0(pair, locale))]), '.']
@@ -1135,8 +1135,10 @@ export function noteListLead(locale = 'tr', { shown = null, total = null, eviden
   const lang = en(locale) ? 1 : 0;
   if (total != null && shown != null && shown < total) {
     const bind = shownTaskBind(evidenceId, taskIds, shown, lang ? 'Tasks whose notes are shown' : 'Notu gösterilen görevler');
-    return factSentence(lang ? ['Of ', n(total, locale), ' open tasks with descriptions, the ', n(shown, locale, bind), shown === 1 ? ' returned note is quoted as recorded.' : ' returned notes are quoted as recorded.']
-      : ['Açıklaması olan ', n(total, locale), ' açık görevden dönen ', n(shown, locale, bind), ' not kayıtlardaki hâliyle aşağıdadır.']);
+    const totalBind = evidenceId && total > 0 ? { type: 'tasks', evidenceId, count: total,
+      title: lang ? 'Open tasks with descriptions' : 'Açıklaması olan açık görevler', tone: 'neutral' } : null;
+    return factSentence(lang ? ['Of ', n(total, locale, totalBind), ' open tasks with descriptions, the ', n(shown, locale, bind), shown === 1 ? ' returned note is quoted as recorded.' : ' returned notes are quoted as recorded.']
+      : ['Açıklaması olan ', n(total, locale, totalBind), ' açık görevden dönen ', n(shown, locale, bind), ' not kayıtlardaki hâliyle aşağıdadır.']);
   }
   return factSentence(lang ? ['The notes are quoted as recorded.'] : ['Notlar kayıtlardaki hâliyle aşağıdadır.']);
 }

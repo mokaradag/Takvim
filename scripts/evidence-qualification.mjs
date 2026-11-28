@@ -23,7 +23,7 @@ import { executiveBenchmarkSeed, EXEC_PROFILES } from '../test/helpers/executive
 import { temporalBenchmarkSeed, TEMPORAL_PROFILES } from '../test/helpers/temporalBenchmarkSeed.mjs';
 import { accountAnswer, claimNumber, descriptorProblems, fixtureTaskExpectation, selectEvidenceCases } from '../test/helpers/evidenceCoverage.mjs';
 import { temporalViolations, temporalPopulationViolations } from '../test/helpers/temporalScenario.mjs';
-import { phase4eConversation, turnViolations } from '../test/helpers/phase4eScenario.mjs';
+import { expectedAnalysisLayers, phase4eConversation, turnViolations } from '../test/helpers/phase4eScenario.mjs';
 import { qualificationProvider } from './answer-composition-qualification.mjs';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../test/fixtures/${name}`, import.meta.url), 'utf8'));
@@ -95,17 +95,11 @@ for (const [index, item] of selected.entries()) {
       if (item.data === 'temporal') problems.push(...temporalViolations(result, expected, { includeText: item.includeText === true }),
         ...temporalPopulationViolations(result, analysisPlan, seed, expected));
       else {
-        const layers = analysisPlan && [analysisPlan, ...(analysisPlan.also || [])].flatMap(layer => {
-          const focus = layer.focus || analysisPlan.focus || [];
-          if (!['person', 'project'].includes(layer.scope)) return [{ scope: layer.scope, level: layer.level, focus }];
-          return (layer.names || []).map(name => {
-            const sicil = layer.scope === 'person' ? seed.people.find(person => person.DisplayName === name)?.Sicil : null;
-            const projectId = layer.scope === 'project' ? seed.projects.find(project => project.ProjectName === name)?.ProjectId : null;
-            if (!sicil && !projectId) problems.push('beklenen kişi veya proje kimliği bulunamadı');
-            return { scope: layer.scope, names: [name], ...(sicil ? { sicil } : { projectId }), focus };
-          });
-        });
-        problems.push(...turnViolations(result, { ...(layers?.length && finish === 'stop' ? { layers } : {}), ...expected }, { live: true }));
+        const planned = analysisPlan && finish === 'stop' ? expectedAnalysisLayers(analysisPlan, seed) : null;
+        if (planned) problems.push(...planned.problems);
+        problems.push(...turnViolations(result, {
+          ...(planned ? { scope: analysisPlan.scope, layers: planned.layers } : {}), ...expected
+        }, { live: true }));
       }
       if (item.direct && finish === 'stop') {
         const wanted = item.direct === 'own-overdue' ? 'me' : 'team';
@@ -117,11 +111,11 @@ for (const [index, item] of selected.entries()) {
       }
       const directClaim = claim => expectedIds && claim.category === 'taskCount'
         && (item.direct === 'own-overdue' ? /gecikmiş/i : /tamamlanmış|tamamlandı/i).test(`${claim.before}${claim.after}`);
-      const fromFixture = fixtureTaskExpectation({ evidence: result.evidence, tasks: seed.tasks, today });
+      const fromFixture = fixtureTaskExpectation({ evidence: result.evidence, seed, sicil, today });
       const claims = accountAnswer({ content, cards, finish, names,
-        expectedClaim: claim => directClaim(claim) && expectedIds.length ? { kind: 'tasks', taskIds: expectedIds } : fromFixture(claim) });
+        expectedClaim: claim => directClaim(claim) ? { taskIds: expectedIds } : fromFixture(claim) });
       if (expectedIds && !claims.some(claim => directClaim(claim) && claimNumber(claim.text) === expectedIds.length
-        && (expectedIds.length === 0 ? !claim.bound : claim.bound))) problems.push('istenen görev sayısı ve üyeliği doğrulanmadı');
+        && (expectedIds.length === 0 ? !claim.bound : claim.identityVerified))) problems.push('istenen görev sayısı ve üyeliği doğrulanmadı');
       if (finish === 'stop' && (!content.trim() || !result.evidence.length || !/【R\d+】/u.test(content))) problems.push('kanıtlı yanıt yok');
       if (finish === 'stop' && !claims.some(claim => ['taskCount', 'entityCount', 'percent'].includes(claim.category))) problems.push('beklenen sayısal iddia eksik');
       const trace = consoleLines.map(line => { try { return JSON.parse(line); } catch { return null; } })

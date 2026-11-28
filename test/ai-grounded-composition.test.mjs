@@ -768,3 +768,15 @@ test('açık düşünme izni nitelendirme raporunda görünür ve varsayılan ko
   writer.mock.restore();
   assert.deepEqual(logs.map(row => [row.thinkingAllowed, row.usage.thinking]), [[false, 2], [true, 2]]);
 });
+test('Claude dışındaki sağlayıcı açık izinle düşünme kısıtlamasını aşamaz', async (t) => {
+  const { finalizeCompositionQualification } = await import('../scripts/answer-composition-qualification.mjs');
+  const previous = process.env.PLANNER_CLAUDE_THINKING;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PLANNER_CLAUDE_THINKING;
+    else process.env.PLANNER_CLAUDE_THINKING = previous;
+  });
+  process.env.PLANNER_CLAUDE_THINKING = 'allow';
+  t.mock.method(process.stderr, 'write', () => true);
+  const report = { provider: 'live', cases: 1, passed: 1, results: [], usage: { thinking: 1 }, calls: 1, escalations: 0 };
+  assert.throws(() => finalizeCompositionQualification(report), /COMPOSITION_THINKING_FORBIDDEN/u);
+});

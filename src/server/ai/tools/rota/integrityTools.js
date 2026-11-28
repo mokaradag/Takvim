@@ -6,6 +6,7 @@ import { TOOL_ERROR_CODES, ToolError } from '../toolErrors.js';
 import { readOutlook, readTaskFacts } from './rotaToolStore.js';
 import { currentUserScope, dataText, ID_PROPERTY, LIMIT_PROPERTY, notFound, searchedScope } from './rotaToolSupport.js';
 import { loadFilteredFacts } from './taskTools.js';
+import { buildCardPopulation } from './cardPopulation.js';
 import { assignmentState, normalizeTaskFilters, sqlDay, sqlInstant } from './taskFacts.js';
 
 /* ── rota_outlook_status ──────────────────────────────────── */
@@ -147,13 +148,15 @@ const dataQuality = {
     const examplesPerCheck = args.limit ?? 3;
     const filters = normalizeTaskFilters({ projectId: args.projectId });
     const { scope } = await call.authorization();
-    const { facts, projects } = await loadFilteredFacts(call, scope, filters, { withAssignees: true });
+    const { facts, projects, assignees } = await loadFilteredFacts(call, scope, filters, { withAssignees: true });
     const open = facts.filter((fact) => fact.status !== 'done');
     const flagged = new Set();
+    const members = [];
     const example = (fact) => ({ taskId: fact.id, title: dataText(fact.title, 160), project: projects.get(fact.projectId)?.name || null });
     const checks = PLAN_HYGIENE_CHECKS.map((check) => {
       const items = open.filter((fact) => missing(check.id, fact));
       items.forEach((fact) => flagged.add(fact.id));
+      members.push(items);
       return {
         id: check.id,
         label: check.label,
@@ -164,12 +167,17 @@ const dataQuality = {
     });
     const unresolved = open.filter((fact) => assignmentState(fact) === 'unresolved');
     unresolved.forEach((fact) => flagged.add(fact.id));
+    members.push(unresolved);
     checks.push({ id: 'unresolvedAssignee', label: 'Sorumlu kaydı çözülemiyor', explain: 'Atama var, ancak kişi dizininde çözülemiyor.', count: unresolved.length, examples: unresolved.slice(0, examplesPerCheck).map(example) });
     const doneWithoutActual = facts.filter((fact) => fact.status === 'done' && !fact.actualFinish);
     const examplesTruncated = checks.some((check) => check.examples.length < check.count) || doneWithoutActual.length > examplesPerCheck;
     const descriptor = searchedScope(scope, filters.projectId);
     const projectName = filters.projectId ? projects.get(filters.projectId)?.name || null : null;
     return {
+      cardPopulation: (optionalSql, cardScope) => buildCardPopulation(optionalSql, cardScope, { projects, assignees, today: call.today, sets: [
+        ['data.openTaskCount', open], ['data.cleanOpenTaskCount', open.filter(fact => !flagged.has(fact.id))],
+        ['data.completedWithoutActualFinish.count', doneWithoutActual], ...members.map((items, index) => [`data.checks.${index}.count`, items, checks[index].id])
+      ] }),
       data: {
         filters: filters.projectId ? { projectId: filters.projectId, ...(projectName ? { project: projectName } : {}) } : {},
         openTaskCount: open.length,

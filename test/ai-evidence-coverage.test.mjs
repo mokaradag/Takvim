@@ -59,9 +59,8 @@ for (const scenario of SCENARIOS) {
     const lateMilestone = item.id === 'g45' ? seed.tasks.filter(task => task.IsMilestone && task.Status !== 'done'
       && task.TargetFinish && String(task.TargetFinish).slice(0, 10) < scenario.today
       && seed.projects.some(project => project.ProjectId === task.ProjectId && project.ProjectName === 'Mevzuat Uyum')).map(task => task.TaskId) : null;
-    const fromFixture = fixtureTaskExpectation({ evidence: result.evidence, tasks: seed.tasks, today: scenario.today });
-    const expectedClaim = claim => lateMilestone && claimNumber(claim.text) === lateMilestone.length
-      && claim.before.endsWith('kilometre taşından ') && /^ gecikmiş/u.test(claim.after) ? { kind: 'tasks', taskIds: lateMilestone } : fromFixture(claim);
+    const fromFixture = fixtureTaskExpectation({ evidence: result.evidence, seed, sicil: scenario.sicil, today: scenario.today });
+    const expectedClaim = claim => lateMilestone && claim.before.endsWith('kilometre taşından ') && /^ gecikmiş/u.test(claim.after) ? { kind: 'tasks', taskIds: lateMilestone } : fromFixture(claim);
     const claims = accountAnswer({ content, cards, finish: result.answer.finishReason, names, expectedClaim });
     if (lateMilestone) assert.ok(claims.some(claim => claim.identityVerified), 'gecikmiş kilometre taşı kimlikleri bağımsız olarak doğrulanmalı');
     const expect = item.expect || {};
@@ -129,4 +128,51 @@ test('hesap sonucu doğru yazılsa bile çelişkili işlenenler reddedilir', () 
   assert.match(incorrectBinding(claim, card(50)), /işlenenlerden/);
   assert.match(incorrectBinding(claim, card(0)), /formülü/);
   assert.match(incorrectBinding(claim, { ...card(40), formula: '12 / 40 × 100 = %35' }), /formüldeki/);
+});
+
+test('ölçü etiketi ve niteleme sayının iki yanında da kart üyeliğini sınar', () => {
+  const item = { id: 'a', overdue: false, status: 'done' };
+  const single = { kind: 'task', items: [item] };
+  const overdue = { category: 'taskCount', text: '1', before: 'Gecikmiş ', after: ' görev' };
+  assert.match(incorrectBinding(overdue, single), /gecikmiş/u);
+  assert.equal(incorrectBinding(overdue, { ...single, items: [{ ...item, overdue: true, status: 'todo' }] }), null);
+  assert.equal(claimCategory({ text: '2', before: 'Gecikmiş görev: ', after: '' }), 'taskCount');
+  assert.equal(claimCategory({ text: '%30', before: '', after: '' }, new Set(['%30'])), 'name');
+  const entity = { text: '3', before: '', after: ' active people with overdue tasks' };
+  assert.equal(claimCategory(entity), 'entityCount');
+  assert.match(incorrectBinding({ ...entity, category: 'entityCount' }, { kind: 'projects', total: 3 }), /varlık türü/u);
+});
+
+test('bağımsız görev ve varlık nüfusları kırpılmış önizlemede yinelenemez', () => {
+  const claim = { category: 'taskCount', text: '3', before: '', after: ' görev' };
+  const taskIds = ['a', 'b', 'c'];
+  const preview = { kind: 'tasks', total: 3, items: [{ id: 'a' }, { id: 'b' }] };
+  assert.equal(incorrectBinding(claim, preview, { taskIds }), null);
+  assert.match(incorrectBinding(claim, { ...preview, items: [{ id: 'a' }, { id: 'a' }] }, { taskIds }), /kimlikleri/u);
+  const entities = { category: 'entityCount', text: '3', before: '', after: ' proje' };
+  const projects = { kind: 'projects', total: 3, rows: [{ name: 'A' }, { name: 'A' }] };
+  assert.match(incorrectBinding(entities, projects, { entityNames: new Set(['A', 'B', 'C']) }), /varlıkları/u);
+  const taskName = { category: 'name', text: 'Aynı ad', before: '', after: '' };
+  assert.match(incorrectBinding(taskName, { kind: 'task', title: 'Aynı ad', items: [{ id: 'b' }] }, { kind: 'task', taskIds: ['a'] }), /kimlikleri/u);
+  assert.equal(incorrectBinding(taskName, { kind: 'task', title: 'Aynı ad', items: [{ id: 'a' }] }, { kind: 'task', taskIds: ['a'] }), null);
+});
+
+test('Türkçe dönem farkında yön de büyüklük kadar doğrulanır', () => {
+  const card = { kind: 'compare', metrics: [{ value: '8' }, { value: '6' }] };
+  const claim = { category: 'taskCount', text: '2', before: '(' };
+  assert.equal(incorrectBinding({ ...claim, after: ' görev az' }, card), null);
+  assert.match(incorrectBinding({ ...claim, after: ' görev fazla' }, card), /yönü/u);
+  assert.match(incorrectBinding({ ...claim, text: '6', after: ' görev az' }, card), /ilgili alan/u);
+});
+
+test('sayım uyuşmadığında sentetik nüfus beklentisi korunur', () => {
+  const seed = { projects: [{ ProjectId: 'p', SourceType: 'MANUAL', LeadSicil: 1 }], people: [], executiveScope: [],
+    taskAssignees: [{ TaskId: 'a', Sicil: 1 }, { TaskId: 'b', Sicil: 1 }, { TaskId: 'c', Sicil: 2 }],
+    tasks: ['a', 'b', 'c'].map(TaskId => ({ TaskId, ProjectId: 'p', Status: 'planned', TargetFinish: '2026-09-20' })) };
+  const expectation = fixtureTaskExpectation({ evidence: [{ evidenceId: 'R1', tool: 'rota_task_analytics',
+    totalCount: 1, data: { filters: { assignee: 'me' } } }], seed, sicil: 1, today: '2026-09-30' });
+  const claim = { category: 'taskCount', text: '1', before: '', after: ' gecikmiş görev', evidenceIds: ['R1'] };
+  const expected = expectation(claim);
+  assert.deepEqual(expected, { taskIds: ['a', 'b'] });
+  assert.match(incorrectBinding(claim, { kind: 'tasks', total: 1, items: [{ id: 'a', overdue: true }] }, expected), /kimlikleri/u);
 });

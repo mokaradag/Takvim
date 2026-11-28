@@ -408,10 +408,14 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
     for (const group of narrativeGroups(shown)) {
       // Yalnızca zarf sayısından oluşan ayrıntının sayımı bir önermedir; önerme söylenirse ayrıntı yinelenmez.
       const totalFact = group.envelope.find((fact) => fact.field === 'totalCount');
-      const countFallback = () => {
-        const text = renderEnvelopeSentences(group, { locale, empty: presentation.empty || [], only: ['totalCount'] }).join(' ');
-        return text ? { markdown: text, plain: markdownPlainText(text) } : null;
+      const envelopeFallback = (source, bind) => {
+        const options = { locale, empty: presentation.empty || [], only: ['totalCount'] };
+        const render = (mark = null) => renderEnvelopeSentences(source, { ...options, mark }).join(' ');
+        const markdown = render();
+        return markdown ? { markdown, plain: markdownPlainText(markdown),
+          ...(bind ? { renderMarked: (mark) => render(() => mark(bind)) } : {}) } : null;
       };
+      const countFallback = (bind) => envelopeFallback(group, bind);
       const covered = temporalCover.get(group.evidenceId) || null;
       // Dizi kapsaması yalnızca diziyi anlatan bölümde geçerlidir (aynı kanıtı yeniden kullanan sıralama bölümü onu devralmaz).
       const cover = covered && (covered.part == null || covered.part === ordinal) ? covered : null;
@@ -431,7 +435,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
         : cover?.kind === 'notes' && shownRows > 1 && noteRows.length > 0
           ? propose(ordinal, { kind: 'count', tone: 'info', evidenceId: group.evidenceId, ...noteListLead(locale, { shown: noteRows.length, total: cover.total, evidenceId: group.evidenceId, taskIds: noteTaskIds }) })
         : !cover && envelopeOnlyGroup(group, presentation.layout)
-          ? propose(ordinal, countProposition(group, totalFact, locale, totalFact ? countFallback() : null)) : null;
+          ? propose(ordinal, countProposition(group, totalFact, locale, countFallback)) : null;
       if (totalFact) entitle(ordinal, group, [totalFact]);
       const multi = new Set(narrativeRowCollections(group, presentation.layout));
       for (const collection of multi) {
@@ -456,11 +460,10 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
         const population = populations.get(group.evidenceId) ?? null;
         if (!cover && !countId && !totalFact && population === described.rows.length) {
           // Doğal betim süzgeçlerin tamamını ifade edemezse sayım, aynı süzgeçlerin ölçütlü belirlenimci cümlesidir.
-          const fallback = (filters) => {
+          const fallback = (filters, bind) => {
             const subject = filters.projectId && typeof filters.project === 'string' ? filters.project : 'Rota';
             const fact = Object.freeze({ field: 'totalCount', value: population, subject, semantic: Object.freeze({ filters, complete: true }) });
-            const text = renderEnvelopeSentences({ ...group, envelope: [fact] }, { locale, only: ['totalCount'] }).join(' ');
-            return text ? { markdown: text, plain: markdownPlainText(text) } : null;
+            return envelopeFallback({ ...group, envelope: [fact] }, bind);
           };
           propose(ordinal, populationProposition({ group, described, size: population, locale, fallback }), { table: id });
         }
@@ -584,9 +587,12 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
         const id = `D${details.size + 1}`;
         const ownedTables = [...tables.values()].filter((table) => table.group === group);
         // Sayım önermesinin yerine geçtiği ayrıntıda zorunlu zarf notları (gösterilen kısım, eksiklik) önermeyle birlikte çizilir.
-        const notices = countId ? renderEnvelopeSentences(group, { locale, empty: presentation.empty || [], only: ['returnedCount', 'complete', 'truncated'] }) : [];
+        const renderNotices = countId ? (mark = null) => renderEnvelopeSentences(group, {
+          locale, empty: presentation.empty || [], only: ['returnedCount', 'complete', 'truncated'], mark
+        }) : null;
+        const notices = renderNotices?.() || [];
         // Aşama H: boş not okumasının yokluğunu giriş cümlesi söyler; giriş bu kanıtı anıyorsa ayrıntı yeniden yazılmaz.
-        details.set(id, Object.freeze({ id, part: ordinal, evidenceId: group.evidenceId, text: detailText, covers: countId, notices: Object.freeze(notices),
+        details.set(id, Object.freeze({ id, part: ordinal, evidenceId: group.evidenceId, text: detailText, covers: countId, notices: Object.freeze(notices), renderNotices,
           ...(cover?.kind === 'notes' && shownRows === 0 ? { silent: true } : {}),
           source: Object.freeze({ group, empty: presentation.empty || [], layout: presentation.layout, lead, subsetLead, criteriaStated }) }));
         for (const table of ownedTables) tables.set(table.id, Object.freeze({ ...table, detail: id }));
@@ -1567,7 +1573,9 @@ export function renderComposition(composition, validated, { bind = false } = {})
       const label = count ? canonicalGroupLabel(count, row?.subject || count.semantic?.group?.label || '', locale) : null;
       return count ? factTaskBind(count, { locale, scope: label }) : null;
     }
-    if (fact.field === 'totalCount' && group.tool === 'rota_task_search' && Number.isSafeInteger(fact.value)) return taskCountBind(group, fact.semantic?.filters, fact.value, locale);
+    if (group.tool === 'rota_task_search' && ['totalCount', 'returnedCount'].includes(fact.field)) {
+      return taskCountBind(group, fact.semantic?.filters, fact.value, locale, fact.field);
+    }
     const evidenceId = factEvidenceId(fact);
     // Tamamlanma oranı: aynı kaydın tamamlanan ve toplam görev alanlarından sunucunun yuvarlama kuralıyla doğrulanan hesap kartı.
     if (/(^|\.)completionRatePercent$/.test(fact.field) && Number.isSafeInteger(fact.value) && evidenceId) {
@@ -1641,6 +1649,19 @@ export function renderComposition(composition, validated, { bind = false } = {})
     if (stripBindingMarks(candidate) !== block.markdown) return block.markdown;
     bindings.push(...staged);
     return candidate;
+  };
+  const noticeEntries = (detail) => {
+    if (!detail?.notices?.length) return [];
+    const plain = detail.notices.join(' ');
+    if (!mark) return [{ text: plain }];
+    const { staged, local } = stagedMarker();
+    const candidate = detail.renderNotices(fact => {
+      const bind = detailBind(detail.source.group, fact, 'value');
+      return bind ? local(bind) : '';
+    }).join(' ');
+    if (stripBindingMarks(candidate) !== plain) return [{ text: plain }];
+    bindings.push(...staged);
+    return [{ text: candidate }];
   };
   const pending = [];
   const showDetail = (id, place = true) => {
@@ -1761,7 +1782,7 @@ export function renderComposition(composition, validated, { bind = false } = {})
         if (proposition?.kind === 'breakdown' && proposition.table && drawnTables.has(proposition.table)
           && block.items.some((other) => other !== id && render.propositions?.has(other) && render.propositions.get(other).kind !== 'breakdown')) continue;
         if (proposition) {
-          entries.push({ proposition }, ...(coveredBy.get(id)?.notices || []).map((text) => ({ text })));
+          entries.push({ proposition }, ...noticeEntries(coveredBy.get(id)));
         } else if (render.tables.has(id)) {
           if (!speaks || !adjacent(id)) entries.push({ text: tableLead(render.tables.get(id), rowStyles.get(id)) });
         } else if (fences.has(id)) {
@@ -1785,7 +1806,7 @@ export function renderComposition(composition, validated, { bind = false } = {})
       const tones = new Set(items.map((item) => item.tone || 'info'));
       const tone = tones.size === 1 ? [...tones][0] : 'info';
       const emitted = [];
-      const sentence = fluentParagraph(items.flatMap((item) => [{ proposition: item }, ...(coveredBy.get(item.id)?.notices || []).map((text) => ({ text }))]), locale, discourse, emitted, mark);
+      const sentence = fluentParagraph(items.flatMap((item) => [{ proposition: item }, ...noticeEntries(coveredBy.get(item.id))]), locale, discourse, emitted, mark);
       if (!sentence) continue;
       const sources = emitted.map((item) => item.evidenceId);
       said += emitted.length;

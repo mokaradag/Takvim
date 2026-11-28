@@ -12,9 +12,14 @@
  * koleksiyonu bağı kurulmaz: kart kurulamayacak bağ bağ bütçesini tüketmez.
  */
 const TASK_SET_PATHS = Object.freeze({
+  rota_wbs_inspect: /^data\.(?:nodes\.\d+\.(?:directTasks|subtreeTasks|subtreeOpen|subtreeOverdue)|tasksWithoutWbs\.(?:tasks|done|overdue))$/,
+  rota_data_quality: /^data\.(?:openTaskCount|cleanOpenTaskCount|checks\.\d+\.count|completedWithoutActualFinish\.count)$/,
+  rota_dependency_inspect: /^data\.coverage\.(?:taskCount|tasksWithPredecessor|tasksWithSuccessor|tasksWithoutAnyDependency)$/,
+  rota_baseline_compare: /^data\.counts\.(?:compared|finishSlipped|finishEarlier|finishUnchanged|startSlipped|missingDates)$/,
+  rota_recurrence_inspect: /^data\.series\.(?:\d+\.)?(?:visibleOccurrences|open|done|overdue|upcomingCount)$/,
   rota_task_analytics: /^(?:totalCount|data\.history\.undatedDone|data\.totals\.(?:total|todo|inProgress|done|open|overdue|dueToday|dueNext7Days|openWithoutTargetFinish|doneWithoutActualFinish|milestonesOpen)|data\.groups\.\d+\.(?:count|open|overdue|done)|data\.overdueAging\.buckets\.\d+\.count|data\.hours\.(?:taskCount|(?:plannedHours|actualHours|budget|spent)\.tasks(?:With|Without)Value))$/,
-  rota_project_detail: /^data\.visibleTasks\.total$/,
-  rota_workload_summary: /^data\.(?:openTaskCount|unassignedOpenTasks|unrepresentedOpenTasks|people\.\d+\.(?:openTasks|inProgress|overdue|dueNext7Days))$/,
+  rota_project_detail: /^data\.visibleTasks\.(?:total|todo|inProgress|done|open|overdue|dueNext7Days|openWithoutTargetFinish|milestonesOpen)$/,
+  rota_workload_summary: /^data\.(?:openTaskCount|unassignedOpenTasks|unrepresentedOpenTasks|people\.\d+\.(?:openTasks|inProgress|overdue|dueNext7Days|tasksWithPlannedHours))$/,
   rota_portfolio_summary: /^data\.(?:totals\.(?:tasks|open|done|overdue|dueNext7Days|openWithoutTargetFinish)|projects\.\d+\.tasks\.(?:total|todo|inProgress|done|open|overdue|dueNext7Days|openWithoutTargetFinish|milestonesOpen))$/
 });
 
@@ -33,6 +38,16 @@ const METRIC_TITLES = Object.freeze({
   done: ['Tamamlanan görevler', 'Completed tasks'], inProgress: ['Devam eden görevler', 'In-progress tasks'], todo: ['Yapılacak görevler', 'To-do tasks'],
   dueNext7Days: ['7 gün içinde terminli görevler', 'Tasks due within 7 days'], dueToday: ['Bugün terminli görevler', 'Tasks due today'],
   openWithoutTargetFinish: ['Terminsiz açık görevler', 'Open tasks without a deadline'], doneWithoutActualFinish: ['Bitiş tarihi kayıtsız tamamlanan görevler', 'Completed tasks without a finish date'],
+  tasksWithPlannedHours: ['Planlanan saati girilmiş görevler', 'Tasks with planned hours'],
+  cleanOpenTaskCount: ['Denetimden geçen açık görevler', 'Open tasks passing checks'],
+  tasksWithPredecessor: ['Öncülü olan görevler', 'Tasks with predecessors'],
+  tasksWithSuccessor: ['Ardılı olan görevler', 'Tasks with successors'],
+  tasksWithoutAnyDependency: ['Bağımlılık ilişkisi olmayan görevler', 'Tasks without any dependency'],
+  compared: ['Baz planla karşılaştırılan görevler', 'Tasks compared to the baseline'],
+  finishSlipped: ['Planlanan bitişi kayan görevler', 'Tasks finishing later than planned'],
+  finishEarlier: ['Planlanan bitişi öne alınan görevler', 'Tasks finishing earlier than planned'],
+  finishUnchanged: ['Planlanan bitişi değişmeyen görevler', 'Tasks with unchanged planned finish'],
+  visibleOccurrences: ['Görünür yinelemeler', 'Visible occurrences'], upcomingCount: ['Yaklaşan yinelemeler', 'Upcoming occurrences'],
   milestonesOpen: ['Açık kilometre taşları', 'Open milestones'], unassignedOpenTasks: ['Sorumlusuz açık görevler', 'Unassigned open tasks'],
   unrepresentedOpenTasks: ['Kişi satırlarında temsil edilemeyen açık görevler', 'Open tasks not represented in the person rows'],
   undatedDone: ['Gerçekleşen bitiş tarihi kayıtlı olmayan tamamlanmış görevler', 'Completed tasks without a recorded finish date'],

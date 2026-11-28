@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAiStack } from './helpers/aiStack.mjs';
-import { ALI_1, AYSE, TASKS, ZEYNEP, callRotaTool, rotaToolSeed } from './helpers/aiToolFixtures.mjs';
+import { ALI_1, AYSE, PROJECTS, TASKS, WBS, ZEYNEP, callRotaTool, callRotaTools, rotaToolSeed } from './helpers/aiToolFixtures.mjs';
 
 const { EVIDENCE_CARD_LIMITS, EVIDENCE_CARD_VERSION, bindingMark, normalizeEvidenceCards } = await import('../src/domain/ai/evidenceCards.js');
 const { buildEvidenceCards, evidencePercent, settleEvidenceBindings } = await import('../src/server/ai/assistant/evidenceCards.js');
@@ -39,11 +39,11 @@ function analyticsEntry(id, { totals = { overdue: 3, open: 5, done: 2, total: 7 
 }
 
 /** Bağları işaretli metinden çıkarıp kart kurucusuna verir (yanıt düzeninin yaptığı gibi). */
-function build(parts, entries) {
+function build(parts, entries, locale) {
   const list = parts.map(([, bind]) => bind);
   const text = parts.map(([shown], index) => `**${bindingMark(index + 1)}${shown}**`).join(' ve ');
   const settled = settleEvidenceBindings({ normalized: `${text}.` }, list);
-  return buildEvidenceCards({ evidenceBindings: settled.evidenceBindings, finalText: settled.normalized, entries, summaries: entries.map((entry) => summary(entry.id)), citedIds: entries.map((entry) => entry.id) });
+  return buildEvidenceCards({ evidenceBindings: settled.evidenceBindings, finalText: settled.normalized, entries, summaries: entries.map((entry) => summary(entry.id)), citedIds: entries.map((entry) => entry.id), locale });
 }
 
 const set = (ids, extra = {}) => ({ size: ids.length, ids: ids.map(taskId), ...extra });
@@ -295,6 +295,11 @@ test('ICE-2 görev özeti kaydı her toplam ve grup sayısıyla birebir eşittir
     const [entry] = ledger.requestEntries({ forCards: true });
     const population = entry.cardPopulation;
     assert.ok(population, 'canlı nüfus kaydı olmalı');
+    const positiveFields = (prefix, group, keys) => keys.filter(key => group[key] > 0).map(key => `${prefix}.${key}`);
+    const requiredFields = ['totalCount', 'data.hours.taskCount', ...positiveFields('data.totals', result.data.totals,
+      ['total', 'todo', 'inProgress', 'done', 'open', 'overdue', 'dueToday', 'dueNext7Days', 'openWithoutTargetFinish', 'doneWithoutActualFinish', 'milestonesOpen']),
+    ...(result.data.groups || []).flatMap((group, index) => positiveFields(`data.groups.${index}`, group, ['count', 'open', 'overdue', 'done']))];
+    for (const field of requiredFields) assert.ok(population.sets.has(field), `${groupBy}:${field} için küme olmalı`);
     for (const [field, item] of population.sets) {
       const value = field === 'totalCount' ? entry.payload.totalCount : field.split('.').reduce((node, key) => node?.[key], entry.payload);
       assert.equal(item.size, value, `${groupBy}:${field}`);
@@ -317,7 +322,7 @@ test('ICE-2 iş yükü kaydı kişi satırlarının açık, gecikmiş ve yakın 
   const people = entry.payload.data.people;
   assert.ok(people.length >= 2);
   for (const [index, person] of people.entries()) {
-    for (const metric of ['openTasks', 'inProgress', 'overdue', 'dueNext7Days']) {
+    for (const metric of ['openTasks', 'inProgress', 'overdue', 'dueNext7Days', 'tasksWithPlannedHours']) {
       const item = entry.cardPopulation?.sets.get(`data.people.${index}.${metric}`);
       assert.equal(item?.size ?? 0, person[metric], `${person.name}:${metric}`);
     }
@@ -413,4 +418,93 @@ test('İngilizce not girişi gerçekten dönen tek notu tekil olarak bildirir', 
   const { noteListLead } = await import('../src/domain/ai/temporalFindings.js');
   assert.match(noteListLead('en', { shown: 1, total: 3 }).plain, /1 returned note is quoted/u);
   assert.match(noteListLead('en', { shown: 2, total: 3 }).plain, /2 returned notes are quoted/u);
+});
+
+test('yüzde çapası yeniden hesaplanan oranla aynı değeri göstermeli', () => {
+  const entry = analyticsEntry('R1', { totals: { overdue: 12, open: 40 } });
+  const calc = bindings.calcBind({ numerator: bindings.operand({ evidenceId: 'R1', field: 'data.totals.overdue', value: 12 }),
+    denominator: bindings.operand({ evidenceId: 'R1', field: 'data.totals.open', value: 40 }), shown: 30 });
+  const built = build([['%31', calc], ['%30', calc]], [entry]);
+  assert.deepEqual(built.descriptor.anchors.map(anchor => anchor.text), ['%30']);
+  const english = build([['30%', calc]], [entry], 'en').descriptor.cards[0];
+  assert.equal(english.result, '30%');
+  assert.equal(english.formula, '12 / 40 × 100 = 30%');
+  assert.equal(english.metrics[0].label, 'Numerator');
+});
+
+test('aynı grup satırının ayrık görünen önizlemeleri birleşim için yeterli değildir', () => {
+  const fields = ['data.groups.0.count', 'data.groups.0.open'];
+  const entry = analyticsEntry('R1', { groupBy: 'status', groups: [{ key: 'todo', count: 31, open: 1 }],
+    sets: { [fields[0]]: set([1], { size: 31, rowKey: 'todo' }), [fields[1]]: set([2], { rowKey: 'todo' }) },
+    rows: overdueRows });
+  const binding = { type: 'tasks', evidenceId: 'R1', fields, count: 32, title: 'Görevler' };
+  assert.equal(build([['32', binding]], [entry]), null);
+});
+
+test('portföyün birinci sayfası toplam görev nüfusunu daraltmaz', async (t) => {
+  const stack = stackFor(t);
+  const { result, ledger } = await callRotaTool(stack, AYSE, 'rota_portfolio_summary', { limit: 1 });
+  const population = ledger.requestEntries({ forCards: true })[0].cardPopulation;
+  assert.equal(result.data.projects.length, 1);
+  assert.ok(result.data.totals.tasks > result.data.projects[0].tasks.total);
+  assert.equal(population.sets.get('data.totals.tasks').size, result.data.totals.tasks);
+  assert.ok(population.sets.get('data.totals.tasks').ids.some(id => !population.sets.get('data.projects.0.tasks.total').ids.includes(id)));
+});
+
+test('ayrıntı araçlarının görev kümeleri hesaplandıkları ölçünün kimliklerini korur', async (t) => {
+  const stack = stackFor(t);
+  const cases = [
+    ['rota_project_detail', { projectId: PROJECTS.FULL }, 'data.visibleTasks.overdue', TASKS.OVERDUE],
+    ['rota_data_quality', { projectId: PROJECTS.FULL }, 'data.openTaskCount', TASKS.OVERDUE],
+    ['rota_dependency_inspect', { projectId: PROJECTS.FULL }, 'data.coverage.tasksWithPredecessor', TASKS.DUE_SOON],
+    ['rota_baseline_compare', { projectId: PROJECTS.FULL }, 'data.counts.finishSlipped', TASKS.OVERDUE],
+    ['rota_recurrence_inspect', { taskId: TASKS.SERIES }, 'data.series.done', TASKS.OCCURRENCE_DONE]
+  ];
+  for (const [tool, args, field, id] of cases) {
+    const { result, ledger } = await callRotaTool(stack, AYSE, tool, args);
+    const set = ledger.requestEntries({ forCards: true })[0]?.cardPopulation?.sets.get(field);
+    assert.ok(result.ok && set, tool);
+    const answerCount = field.split('.').reduce((value, key) => value[key], result);
+    assert.equal(set.size, answerCount, field);
+    assert.ok(set.ids.includes(id.toLowerCase()), field);
+  }
+  const { result, ledger } = await callRotaTool(stack, AYSE, 'rota_wbs_inspect', { projectId: PROJECTS.FULL });
+  const design = result.data.nodes.findIndex(node => node.wbsId === WBS.FULL_DESIGN.toLowerCase());
+  assert.ok(design >= 0);
+  const sets = ledger.requestEntries({ forCards: true })[0].cardPopulation.sets;
+  assert.deepEqual(sets.get(`data.nodes.${design}.directTasks`).ids, [TASKS.OVERDUE.toLowerCase()]);
+  assert.ok(sets.get(`data.nodes.${design}.subtreeTasks`).ids.includes(TASKS.DUE_SOON.toLowerCase()));
+});
+
+test('isteğe bağlı kanıt okuması zorunlu araç okumalarından sonra başlar', async (t) => {
+  const stack = stackFor(t);
+  const { results } = await callRotaTools(stack, AYSE, [
+    ['rota_task_analytics', { assignee: 'me' }],
+    ['rota_task_analytics', { projectId: PROJECTS.FULL, groupBy: 'status' }]
+  ]);
+  assert.ok(results.every(result => result.ok));
+  const reads = stack.db.aiToolLog.filter(row => row.query === 'task-facts');
+  assert.ok(reads.length >= 3);
+  assert.deepEqual(reads.map(row => Boolean(row.params.taskIds)).slice(0, 3), [false, false, true]);
+});
+
+test('dönen sayfa yalnız sayfanın kesin kimliklerini açar', () => {
+  const entry = { id: 'R1', tool: 'rota_task_search',
+    payload: { tool: 'rota_task_search', data: { tasks: overdueRows }, returnedCount: 3, totalCount: 8, complete: false, truncated: true } };
+  const page = { type: 'tasks', evidenceId: 'R1', field: 'returnedCount', count: 3, title: 'Dönen görevler' };
+  const card = build([['3', page]], [entry]).descriptor.cards[0];
+  assert.equal(card.total, 3);
+  assert.deepEqual(card.items.map(item => item.id), overdueRows.map(item => item.taskId));
+  assert.equal(build([['3', page]], [{ ...entry, payload: { ...entry.payload, data: { tasks: overdueRows.slice(0, 2) } } }]), null);
+});
+
+test('kısmi not tablosu kesin toplamı ve gösterilen görevleri ayrı nüfuslara bağlar', async () => {
+  const { noteListLead } = await import('../src/domain/ai/temporalFindings.js');
+  const taskIds = [taskId(1), taskId(2)];
+  const lead = noteListLead('tr', { shown: 2, total: 4, evidenceId: 'R1', taskIds });
+  const [total, subset] = lead.parts.filter(part => part.bind).map(part => part.bind);
+  assert.equal(total.count, 4);
+  assert.equal(total.evidenceId, 'R1');
+  assert.equal(total.taskIds, undefined);
+  assert.deepEqual(subset.taskIds, taskIds);
 });

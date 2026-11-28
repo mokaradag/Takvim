@@ -4,7 +4,7 @@ Bu belge ICE artımlarının zorunlu kabul kapılarını, her kapının kanıtı
 [yol haritasında](BILGIN-ETKILESIMLI-KANIT-YOL-HARITASI.md), tasarım
 [mimaride](BILGIN-ETKILESIMLI-KANIT-MIMARISI.md) bulunur. Bir kapı yalnızca gerçek kanıtla **KARŞILANDI** yazılır.
 
-## ICE-1 kapıları
+## ICE-1 kapıları (tarihsel)
 
 Doğrulama tarihi: 27.11.2026 · Temel: `main` @ `afd602a` · Ortam: Linux kapsayıcı, Node 22, Chromium (Playwright),
 bellek içi SQL Server ikizi ve sentetik veri (`scripts/ui-acceptance/uiSeed.mjs`).
@@ -47,18 +47,23 @@ bellek içi SQL Server ikizi, yalnızca sentetik veri (kıyas kümelerinin tohum
 
 | Kapı | Durum | Kanıt |
 | --- | --- | --- |
-| A — Görev sayısı kapsamı (birinci hedef) | KISMEN DOĞRULANDI | Düzeltilmiş belirlenimci koşuda 165/165 senaryo geçti. 666 görev sayısı geçerli çapaya bağlı, 142 bağsız sayı gerekçeli ve başarısız ya da kapsam dışı yanıtlardaki 12 sayı ölçüm dışında. Kimlik üyeliği 50 bağda sentetik veriye karşı ayrıca doğrulandı. |
+| A — Görev sayısı kapsamı (birinci hedef) | KISMEN DOĞRULANDI | Düzeltilmiş belirlenimci koşuda 165/165 senaryo geçti. 667 görev sayısı geçerli çapaya bağlı. Bunların 73’ünde kimlik üyeliği bağımsız sentetik veriye karşı doğrulandı, 594’ünde biçim ve olgu denetlendi. 142 bağsız sayı gerekçeli ve başarısız ya da kapsam dışı yanıtlardaki 12 sayı ölçüm dışında. |
 | B — Olgusal doğruluk | KISMEN DOĞRULANDI | Kapsam koşusunda yanlış bağ veya beklenmedik eksik bağ bulunmadı. Portföyde aynı sayılı üyelik değişimi, etkilenen ve etkilenmeyen projeler, teslimde yetki daralması ve bağımsız nüfus kontrolü hedefli sınamalardan geçti. Bütün birleşik iddiaların üyelikleri bağımsız biçimde ölçülmedi. |
-| C — Kişi, proje, hesap, karşılaştırma, dönem ve risk kanıtı | KISMEN DOĞRULANDI | Belirlenimci koşuda 166 yüzde, 219 varlık sayısı ve 614 ad bağı denetlendi. Fark yüzdesi iki dönemin işlenenleriyle doğrulanır. Tarihsel özetin iki ayrı kaynaktan gelen ortak sayısı ve gelecek terminleriyle güncel gecikmeleri birleştiren iddialar tek bir nüfusa bağlanmaz. |
+| C — Kişi, proje, hesap, karşılaştırma, dönem ve risk kanıtı | KISMEN DOĞRULANDI | Belirlenimci koşuda 166 yüzde, 219 varlık sayısı ve 629 ad bağı denetlendi. 64 ad bağı bağımsız görev kimliğiyle doğrulandı. Fark yüzdesi iki dönemin işlenenleriyle doğrulanır. Tarihsel özetin iki ayrı kaynaktan gelen ortak sayısı ve gelecek terminleriyle güncel gecikmeleri birleştiren iddialar tek bir nüfusa bağlanmaz. |
 | D — Güvenlik ve yetki | SINAMALAR GEÇTİ | Canlı kayıt model zarfı, kalıcı kanıt ve günlük dışında kalır. Sayısal kanıtın yanında geçici önizleme alanları da teslim anında doğrulanır. Yetkisi daralan kart düşerken yanıt ve etkilenmeyen kart korunur. SQL doğrulaması bellek içi SQL Server ikiziyle yapıldı. |
 | E — Model bağımsızlığı | KARŞILANDI | Ek model çağrısı, araç, yönerge ya da önerme yok; `assistantPrompt.js` ve `groundedPrompt.js` değişmedi. Uçtan uca sınamada model düzeni kapalı yapılandırmada sunucu düzeni kart taşır ve düzen çağrısı 0'dır (`test/ai-evidence-cards-e2e.test.mjs`). |
-| F — Görsel kalite ve etkileşim | KOLEKSİYON SENARYOSU GEÇTİ | Gerçek uygulamada sentetik veri ve betikli model ucu ile 1440 px, 1080 px + %125 ölçek, 390 px dokunma ve 667 × 300 koyu tema sınandı. 18 uzun adlı satırın bulunduğu koleksiyonun kaydırma alanı klavyeyle sona indi. Escape tetikleyicinin odağını geri verdi. Kart açma ve incelemede ağ isteği gözlenmedi. |
+| F — Görsel kalite ve etkileşim | KISMEN DOĞRULANDI | İlk ICE-2 koşusunda gerçek uygulamada sentetik veri ve betikli model ucu ile 1440 px, 1080 px + %125 ölçek, 390 px dokunma ve 667 × 300 koyu tema sınandı. 18 uzun adlı satırın bulunduğu koleksiyonun kaydırma alanı klavyeyle sona indi. Escape tetikleyicinin odağını geri verdi. Güncel düzeltmede Chromium ile KAP TOOL senaryosunda 7 çapa klavyeyle açıldı, 2 kart 667 × 300 görünümde kaydırıldı, hover ve 390 × 844 dokunma doğrulandı. Etkileşimde AI isteği gözlenmedi. |
 | G — Yaşam döngüsü | KARŞILANDI | ICE-1 kuralları değişmedi: yalnızca yeni, başarılı yanıt; 15 dakika; en yeni 6 yanıt; oturum hatasında temizleme; geri yükleme ve yeniden oynatmada kart yok (mevcut sınamalar geçer). |
-| H — Başarım | KARŞILANDI | Aynı sentetik turlarda tam tur (12 tekrar, ilk 2 atılır): g31 214 → 262 ms, g05 185 → 243 ms, g45 değişmedi; ek SQL okuması tur başına 1–4, hepsi kimlikle sınırlı. Tanımlayıcı g31'de 87 KB. Kayıt kurulumu en kötü durumda (20.000 görev, 107 küme) ~112 ms. Tarayıcıda tıklamadan görünür karta medyan 17,0 ms, p95 21,7 ms (45 örnek); kart açma ve incelemede ağ isteği yok (görülen tek istek uygulamanın 60 saniyelik anlık görüntü yenilemesidir; etkileşimsiz ölçümle doğrulandı). |
+| H — Başarım | KISMEN DOĞRULANDI | İsteğe bağlı kart okumaları zorunlu araç okumalarından sonra kalan bütçeyi kullanır. Gerçek SQL Server ölçümü açık. İlk ICE-2 koşusunda aynı sentetik turlarda tam tur (12 tekrar, ilk 2 atılır): g31 214 → 262 ms, g05 185 → 243 ms, g45 değişmedi; ek SQL okuması tur başına 1–4, hepsi kimlikle sınırlı. Tanımlayıcı g31'de 87 KB. Kayıt kurulumu en kötü durumda (20.000 görev, 107 küme) ~112 ms. Tarayıcıda tıklamadan görünür karta medyan 17,0 ms, p95 21,7 ms (45 örnek); kart açma ve incelemede ağ isteği yok (görülen tek istek uygulamanın 60 saniyelik anlık görüntü yenilemesidir; etkileşimsiz ölçümle doğrulandı). |
 | I — Canlı model nitelendirmesi | YENİDEN KOŞULMADI | Tarihsel 114/114 ölçümü güncel kabul kanıtı sayılmaz. Nitelendirme şimdi bitişi, soru kapsamını, kullanıcıya görünen çapayı ve koşunun bütünlüğünü denetler. Model düzeni ile sunucu anlatımı ayrı raporlanır. |
-| J — Gerileme ve mimari bütünlük | KARŞILANDI | Tam takım, lint ve derleme aşağıda. Yeni HTTP ucu, tablo, geçiş, zamanlanmış/arka plan işi, küresel değişken durum ya da bağımlılık yok. Yönetici raporu modülleri (`src/server/ai/report`, `src/domain/ai/report`) değiştirilmedi ve yeni modüllere bağımlı değildir. |
+| J — Gerileme ve mimari bütünlük | KISMEN DOĞRULANDI | Güncel yerel koşuda 7.103/7.103 sınama, lint ve üretim derlemesi geçti. GitHub CI ayrıca izlenir. Yeni HTTP ucu, tablo, geçiş, zamanlanmış/arka plan işi, küresel değişken durum ya da bağımlılık yok. Yönetici raporu modülleri (`src/server/ai/report`, `src/domain/ai/report`) değiştirilmedi ve yeni modüllere bağımlı değildir. |
 
-### Tam takım, lint ve derleme (ICE-2)
+### Güncel gerileme koşusu (ICE-2)
+
+Linux, Node 24 ve sentetik veriyle `npm test -- --test-concurrency=2` 7.103/7.103, `npm run lint` ve
+`npm run build` başarılı. Model ve gerçek SQL Server kabulü ayrı ölçümlerdir.
+
+### Tarihsel tam takım, lint ve derleme (ICE-2)
 
 | Denetim | Sonuç |
 | --- | --- |

@@ -290,8 +290,10 @@ export function majorityValue(value, total) {
  */
 export function countProposition(group, fact, locale, fallback) {
   if (!fact || !Number.isSafeInteger(fact.value) || fact.value < 0) return null;
-  const natural = TASK_TOOLS.has(group.tool) ? taskCountSentence(fact.semantic?.filters, fact.value, locale, { bind: taskCollectionBind(group, fact.semantic?.filters, fact.value, locale) }) : null;
-  const realized = natural || (fallback ? { markdown: fallback.markdown, plain: fallback.plain } : null);
+  const filters = fact.semantic?.filters;
+  const bind = taskCollectionBind(group, filters, fact.value, locale);
+  const natural = TASK_TOOLS.has(group.tool) ? taskCountSentence(filters, fact.value, locale, { bind }) : null;
+  const realized = natural || (typeof fallback === 'function' ? fallback(bind) : fallback) || null;
   return realized ? { kind: 'count', tone: countTone(fact.semantic?.filters, fact.value), evidenceId: group.evidenceId, ...realized, fluent: Object.freeze({ count: fact.value }) } : null;
 }
 
@@ -315,7 +317,8 @@ function taskCollectionBind(group, filters, count, locale, field = 'totalCount')
     const bind = taskSetBind({ tool: group.tool, evidenceId: group.evidenceId, field, count, title, locale });
     return bind ? { ...bind, tone: field === 'totalCount' ? tone : bind.tone } : null;
   }
-  return { type: 'tasks', evidenceId: group.evidenceId, count, title, tone };
+  return { type: 'tasks', evidenceId: group.evidenceId, count, title, tone,
+    ...(field === 'returnedCount' ? { field } : {}) };
 }
 
 /** Grup satırının görünen adı (kart başlığının kapsamı). */
@@ -382,7 +385,7 @@ export function populationScope(described) {
  * Sayım ölçüsü seçilmemiş görev listesinin sayımı: sunucu, atfedilen kanıtın nüfusun tamamı olduğunu (tam,
  * kesilmemiş, imleçsiz, döndürülen = kesin toplam) doğruladıysa ve tablo o nüfusun bütün satırlarını taşıyorsa.
  * Tek görevlik tam nüfus da sayımdır.
- * `fallback(scoped)`: doğal betim süzgeçlerin tamamını ifade edemezse sunucunun ölçütlü belirlenimci cümlesi
+ * `fallback(scoped, bind)`: doğal betim süzgeçlerin tamamını ifade edemezse sunucunun ölçütlü belirlenimci cümlesi
  * (ör. kilometre taşı süzgeci); sayım hiçbir zaman süzgeçleri düşürülmüş daha geniş bir nüfusa yazılmaz.
  */
 export function populationProposition({ group, described, size, locale, fallback = null }) {
@@ -390,9 +393,9 @@ export function populationProposition({ group, described, size, locale, fallback
   const facts = described.rows.flatMap((row) => row.entries.map(({ fact }) => fact));
   if (!facts.every((fact) => fact.semantic?.complete === true)) return null;
   const scoped = populationScope(described);
-  const realized = taskCountSentence(scoped, size, locale, { bind: taskCollectionBind(group, scoped, size, locale) }) || fallback?.(scoped) || null;
-  return realized ? { kind: 'count', tone: countTone(scoped, size), evidenceId: group.evidenceId, markdown: realized.markdown, plain: realized.plain,
-    ...(realized.parts ? { parts: realized.parts } : {}), fluent: Object.freeze({ count: size }) } : null;
+  const bind = taskCollectionBind(group, scoped, size, locale);
+  const realized = taskCountSentence(scoped, size, locale, { bind }) || fallback?.(scoped, bind) || null;
+  return realized ? { kind: 'count', tone: countTone(scoped, size), evidenceId: group.evidenceId, ...realized, fluent: Object.freeze({ count: size }) } : null;
 }
 
 /** Tek değerli sayısal ya da tarih sütunu; değerler satır sırasıyla. */
@@ -681,7 +684,7 @@ function entityLead(described, noun, locale, add, allowLead = true) {
   const tool = overdue?.facts[0]?.semantic?.provenance?.tool || counts[0]?.facts[0]?.semantic?.provenance?.tool || null;
   const evidenceId = factEvidenceId(described.rows[0]?.entries[0]?.fact);
   const rowPaths = (facts) => facts.map((fact) => fact.semantic?.row?.path);
-  const collection = (facts, title) => (evidenceId && facts.length ? entitiesBind({ tool, evidenceId, rows: rowPaths(facts), title, locale }) : null);
+  const collection = (facts, title) => (evidenceId && facts.length ? entitiesBind({ tool, evidenceId, rows: rowPaths(facts), groupBy: facts[0].semantic?.groupBy, title, locale }) : null);
   if (overdue && (noun === 'project' || allowLead)) {
     const lateFacts = overdue.facts.filter((fact) => fact.value > 0);
     const late = lateFacts.length;
@@ -1274,7 +1277,9 @@ export function fluentParagraph(entries, locale = 'tr', memory = null, emitted =
   }
   // `mark` (yalnızca yanıt düzeni): bağlı kalın değerlere konum işareti; işaretsiz biçim önerme metniyle birebir aynıdır.
   const marked = (proposition) => {
-    if (!mark || !proposition.parts?.some((part) => part?.bind)) return proposition.markdown;
+    if (!mark) return proposition.markdown;
+    if (proposition.renderMarked && proposition.renderMarked(() => '') === proposition.markdown) return proposition.renderMarked(mark);
+    if (!proposition.parts?.some((part) => part?.bind)) return proposition.markdown;
     // İşaretleyici çağrılmadan önce işaretsiz parçaların önerme metniyle eşleştiği doğrulanır; hayalet bağ ayrılmaz.
     if (sentence(proposition.parts).markdown !== proposition.markdown) return proposition.markdown;
     return sentence(proposition.parts, mark).markdown;

@@ -386,7 +386,7 @@ test('yeni ekip analizi önceki bölüm düzeyini devralmaz', async (t) => {
 });
 
 test('proje satırı takibi üst nüfusu ve tek proje sınırlamasını korur', async (t) => {
-  const { AYSE } = await import('./helpers/aiToolFixtures.mjs');
+  const { AYSE, PROJECTS } = await import('./helpers/aiToolFixtures.mjs');
   const { phase4eConversation } = await import('./helpers/phase4eScenario.mjs');
   const { ask, stack } = phase4eConversation(t);
   const first = await ask({ text: 'İşlerimin projelere dağılımı', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['projects'] } } });
@@ -399,9 +399,9 @@ test('proje satırı takibi üst nüfusu ve tek proje sınırlamasını korur', 
   const reads = next.log.filter((row) => row.query === 'task-facts');
   // ICE-2: nüfus okumaları kapsamı korur; kanıt kartı önizlemesinin sorumlu okuması yalnızca o nüfustan seçilen kimliklerle sınırlıdır.
   const population = reads.filter((row) => !String(row.params.taskIds || ''));
-  assert.ok(population.length && population.every((row) => row.params.assigneeMode === 'me' && row.params.projectId));
+  const project = PROJECTS.FULL.toLowerCase();
+  assert.ok(population.length && population.every(row => row.params.assigneeMode === 'me' && row.params.projectId?.toLowerCase() === project));
   const previews = reads.filter(row => !population.includes(row));
-  const project = String(population[0].params.projectId).toLowerCase();
   const own = new Set(stack.db.taskAssignees.filter(row => row.Sicil === AYSE).map(row => row.TaskId.toLowerCase()));
   const expected = new Set(stack.db.tasks.filter(task => task.ProjectId.toLowerCase() === project && own.has(task.TaskId.toLowerCase()))
     .map(task => task.TaskId.toLowerCase()));
@@ -858,4 +858,25 @@ test('nitelendirme belgesi iki kısmi koşuyu aynı yöntemle toplar; eksik kaps
   assert.ok(document.includes(`Toplam ≈${total.toFixed(1).replace('.', ',')}/135`));
   assert.match(document, /tamamlanmış bir 135 vakalık son-kod ölçümü değildir/);
   assert.match(document, /G hedefli kümede gerileme dışlanamaz/);
+});
+
+test('nitelendirme her katmanın istenen kişi, proje ve örgüt düzeyini bağımsız denetler', async () => {
+  const { expectedAnalysisLayers, turnViolations } = await import('./helpers/phase4eScenario.mjs');
+  const plan = { scope: 'self', focus: ['overview'], also: [
+    { scope: 'team', level: 'department' }, { scope: 'project', names: ['Kılavuz'] }, { scope: 'person', names: ['Deniz'] }
+  ] };
+  const expected = expectedAnalysisLayers(plan, { projects: [{ ProjectId: 'abc', ProjectName: 'Kılavuz' }], people: [{ Sicil: 123, DisplayName: 'Deniz' }] });
+  assert.deepEqual(expected.problems, []);
+  const read = (assigneeMode, extra = {}) => ({ query: 'task-facts', ok: true, params: { assigneeMode, ...extra } });
+  const correct = { answer: { finishReason: 'stop' }, analysisContext: { scope: 'self' }, evidence: [], log: [
+    read('me'), read('team', { teamLevel: 'DEPARTMENT' }), read('any', { projectId: 'abc' }), read('person', { personSicil: 123 })
+  ] };
+  const expect = { scope: plan.scope, layers: expected.layers.map(({focus, ...layer}) => layer) };
+  assert.deepEqual(turnViolations(correct, expect, { live: true }), []);
+  const wrong = { ...correct, analysisContext: { scope: 'team' }, log: [
+    read('team'), read('team', { teamLevel: 'UNIT' }), read('any', { projectId: 'yanlış' }), read('person', { personSicil: 456 })
+  ] };
+  const violations = turnViolations(wrong, expect, { live: true });
+  assert.ok(violations.includes('analiz kapsamı beklenenle aynı değil'));
+  for (const scope of ['self', 'team/department', 'project', 'person']) assert.ok(violations.includes(`kapsam okunmadı: ${scope}`));
 });

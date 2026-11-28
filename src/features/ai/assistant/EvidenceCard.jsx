@@ -299,7 +299,7 @@ export function EvidenceReference({ card, receivedAt, expiresAt, focusFallbackRe
       wrapperStyle={{ display: 'inline' }}
       cardClass={`ice-card${single || fact ? ' is-single' : ''}${collection ? ' is-table' : ''}`}
       cardLabel={label}
-      scrollLabel={collection ? `${card.title} tablosu ve kapsamı` : undefined}
+      scrollLabel={collection ? `${card.title} tablosu ve kapsamı` : `${card.title} kanıt içeriği`}
       triggerLabel={`${text} — ${label}. Kayıtları göster`}
       manageFocus
       focusFallbackRef={focusFallbackRef}

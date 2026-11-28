@@ -57,6 +57,9 @@ test('ICE-2 hesap kartı klavyeyle açılır; pay, payda, işlem ve sonuç tanı
     const dialog = cardNode();
     assert.ok(dialog);
     assert.equal(dialog.getAttribute('aria-label'), 'Açık işlerde gecikme oranı: %30');
+    const scrollBody = dialog.querySelector('[role=region]');
+    assert.equal(scrollBody?.tabIndex, 0);
+    assert.equal(document.activeElement, scrollBody);
     assert.match(dialog.textContent, /Gecikmiş görev\s*12/);
     assert.match(dialog.textContent, /Açık görev\s*40/);
     assert.match(dialog.textContent, /12 \/ 40 × 100 = %30/);

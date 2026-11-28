@@ -693,6 +693,11 @@ function aggregate(tasks, params) {
   };
 }
 
+function projectTaskSnapshot(tasks, { withWbs = false } = {}) {
+  return tasks.map(task => ({ TaskId: upper(task.TaskId), ProjectId: upper(task.ProjectId), Status: task.Status,
+    TargetFinish: task.TargetFinish, IsMilestone: task.IsMilestone, ...(withWbs ? { WbsId: task.WbsId } : {}) }));
+}
+
 function portfolio(db, params) {
   const scope = scopeOf(db, params);
   const rows = [...scope.projects.entries()].map(([id, access]) => {
@@ -703,10 +708,7 @@ function portfolio(db, params) {
       LeadSicil: project.LeadSicil, CalendarId: project.CalendarId, ...access, ...aggregate(tasks, params)
     };
   });
-  return [rows, [...scope.visible.values()].map(({ task }) => ({
-    TaskId: upper(task.TaskId), ProjectId: upper(task.ProjectId), Status: task.Status,
-    TargetFinish: task.TargetFinish, IsMilestone: task.IsMilestone
-  }))];
+  return [rows, projectTaskSnapshot([...scope.visible.values()].map(({ task }) => task))];
 }
 
 function projectDetail(db, params) {
@@ -731,7 +733,7 @@ function projectDetail(db, params) {
     }],
     db.projectTags.filter((tag) => same(tag.ProjectId, project.ProjectId)).map((tag) => ({ TagName: tag.TagName })),
     [aggregate(tasks, params)],
-    populationRows([...scope.visible.values()])
+    projectTaskSnapshot(tasks)
   ];
 }
 
@@ -766,7 +768,7 @@ function wbs(db, params) {
   }
   const project = projectRow(db, params.projectId);
   const counted = [...scope.visible.values()].filter(({ task }) => same(task.ProjectId, params.projectId) && (!focused || focused.has(upper(task.WbsId))));
-  return [nodes, [...counts.values()], [{ ProjectId: project.ProjectId, ProjectName: project.ProjectName, ProjectCode: project.ProjectCode, ...access }], populationRows(counted)];
+  return [nodes, [...counts.values()], [{ ProjectId: project.ProjectId, ProjectName: project.ProjectName, ProjectCode: project.ProjectCode, ...access }], projectTaskSnapshot(counted.map(({ task }) => task), { withWbs: true })];
 }
 
 function dependencies(db, params) {

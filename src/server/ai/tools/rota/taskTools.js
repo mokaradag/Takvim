@@ -698,11 +698,12 @@ const taskAnalytics = {
     const aging = overdueAging(facts, call.today, metricMembers);
     const hours = hoursCoverage(facts, metricMembers);
     const descriptor = searchedScope(scope, filters.projectId);
-    const cardPopulation = await buildCardPopulation(call, scope, {
+    const cardPopulation = (optionalSql, cardScope) => buildCardPopulation(optionalSql, cardScope, {
       sets: [['totalCount', facts], ['data.hours.taskCount', facts], ...metricMembers, ...Object.entries(totalMembers).map(([key, list]) => [`data.totals.${key}`, list]),
         ...(Array.isArray(undatedFacts) ? [['data.history.undatedDone', undatedFacts]] : []),
         ...groupMembers.flatMap((sets, index) => Object.entries(sets).map(([metric, list]) => [`data.groups.${index}.${metric}`, list, groups[index].key]))],
-      projects, assignees: groupBy === 'assignee' || ORGANIZATION_GROUP_BY.includes(groupBy) || filters.assignee === 'person' ? assignees : null, today: call.today
+      projects, assignees: groupBy === 'assignee' || ORGANIZATION_GROUP_BY.includes(groupBy) || filters.assignee === 'person' ? assignees : null,
+      today: call.today, assigneeScope: { mode: filters.assignee, sicil: call.sicil, level: TEAM_LEVELS[filters.teamLevel] }
     });
     return {
       ...(cardPopulation ? { cardPopulation } : {}),

@@ -213,7 +213,7 @@ satırda toplanır (`statusTotals(facts, today, members)`, grup döngüleri, ki�
 
 | Bağ | Kurulduğu yer | Kart kurucusunun doğrulaması (kapalı ret) |
 | --- | --- | --- |
-| `tasks` + `field` | Kayıtlı alanın sayısı | Yükteki değer = bağın sayısı = kayıt büyüklüğü; satır kimliği aynı; önizleme satırları kayıtta. |
+| `tasks` + `field` | Kayıtlı alanın sayısı veya görev arama sayfası | Kayıtlı alanda sayılar ve satır kimliği eşleşir. Sayfa için `returnedCount`, yükteki satır adedi ve bağ aynı olmalıdır. |
 | `tasks` + `fields` | Ayrık grupların birleşimi (teslim ufku birikimleri, eğilim aralıkları) | Gruplama birbirini dışlar; grup değerlerinin toplamı = sayı; her grup kayıtlı; yinelenen satır yok. |
 | `tasks` + `taskIds` | Görev listesinin adlandırılmış satırları | Her kimlik yük satırlarında tek; sayı = kimlik sayısı. |
 | `tasks` + `predicate` | Tam görev listesinde koşullu alt küme (gecikmiş, terminsiz) | Bütün nüfus yükte (tam, kesilmemiş, satır = kesin toplam); koşula uyan satır sayısı = sayı. |
@@ -248,9 +248,9 @@ vurgusuzdur ve bağlanmaz (satırlar zaten görünür). Model düzeni kapalıyke
 
 - Ek model çağrısı, araç, yönerge ya da önerme yoktur; modele giden önerme metni (`plain`) ve görünüm değişmedi. Kişi ve proje
   kartları mevcut cümlelerdeki adlara bağlanır.
-- Aynı sentetik turlarda (bellek içi SQL ikizi) tam tur süresi: g31 214 → 262 ms, g05 185 → 243 ms, g45 değişmedi; ek SQL
-  okuması tur başına 1–4 (kimlikle sınırlı önizleme sorumlu okumaları ve portföy olgu okuması). Canlı turda (saniyeler) ek yük
-  küçüktür; gerçek SQL Server'da ölçülmedi.
+- İlk ICE-2 koşusunda aynı sentetik turlarda (bellek içi SQL ikizi) tam tur süresi: g31 214 → 262 ms, g05 185 → 243 ms, g45 değişmedi; ek SQL
+  okuması tur başına 1–4. Güncel düzende isteğe bağlı kimlik okuması, zorunlu okumalardan sonra ortak SQL ve araç süresinin
+  kalan kısmını kullanır. Gerçek SQL Server süresi henüz ölçülmedi.
 - Kayıt kurulumu en kötü durumda (20.000 görev, 107 küme) ~112 ms (gecikme günü sıralama öncesinde bir kez hesaplanır).
 - Tarayıcıda tıklamadan görünür karta medyan 17,0 ms, p95 21,7 ms; kart açma ve incelemede ağ isteği yoktur.
 

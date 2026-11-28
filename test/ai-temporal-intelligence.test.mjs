@@ -4215,3 +4215,21 @@ test('çizgi grafiği başlığındaki ekip kapsamı kişisel kanıtın değerle
   assert.deepEqual(check(chartFor(team, 'Ekibiniz')), []);
   assert.ok(check(chartFor(own, 'Ekibiniz')).includes('çizgi grafik noktaları kova kanıtıyla eşleşmiyor'));
 });
+
+test('karşılaştırılamayan dönemlerin eşit sayıları kendi kanıtını korur', () => {
+  const august = { dateFrom: '2026-08-01', dateTo: '2026-08-28' };
+  const september = { dateFrom: '2026-09-01', dateTo: '2026-09-07' };
+  const read = (id, period) => {
+    const item = completedRead(id, period, 6);
+    item.facts[0].factId = `0123456789abcdef_${id}:data.totals.total`;
+    return item;
+  };
+  const pair = temporalFindings([read('R1', august), read('R2', september)]).filter(item => item.kind === 'periodComparison');
+  const sentences = temporalSentences(pair, 'tr');
+  assert.match(sentences.map(item => item.plain).join(' '), /gözlem süreleri farklı/u);
+  assert.doesNotMatch(sentences.map(item => item.plain).join(' '), /fark yok|değişmedi/u);
+  const found = sentences.flatMap(item => item.parts || []).map(part => part.bind).filter(Boolean);
+  assert.deepEqual(found.map(bind => [bind.type, bind.evidenceId]), [['tasks', 'R1'], ['tasks', 'R2']]);
+  const equalPeriods = temporalFindings([read('R1', august), read('R2', { ...september, dateTo: '2026-09-28' })]);
+  assert.ok(temporalSentences(equalPeriods, 'tr').some(item => item.parts?.some(part => part.bind?.type === 'compare')));
+});

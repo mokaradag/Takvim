@@ -146,6 +146,16 @@ export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceO
       }
       entry.taskReferences = [...references.values()];
     },
+    async loadCardPopulations(ids, load) {
+      const wanted = new Set(ids);
+      for (const entry of entries) {
+        if (!entry.valid || !wanted.has(entry.id) || typeof entry.cardPopulation !== 'function') continue;
+        const pending = entry.cardPopulation;
+        entry.cardPopulation = null;
+        const population = await load(pending);
+        if (entry.valid) entry.cardPopulation = population;
+      }
+    },
     invalidateAuthorization(epoch, validate = null) {
       for (const entry of entries) if (validate ? !validate(entry) : entry.authorizationEpoch !== epoch) invalidate(entry);
     },
@@ -180,7 +190,7 @@ export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceO
         try { payload = JSON.parse(entry.payload); } catch { /* Bozuk yük kanıt değildir. */ }
         return { id: entry.id, tool: entry.tool, args: entry.args, round: entry.round, payload,
           ...(forCards && entry.cardAssignments ? { cardAssignments: entry.cardAssignments } : {}),
-          ...(forCards && entry.cardPopulation ? { cardPopulation: entry.cardPopulation } : {}) };
+          ...(forCards && entry.cardPopulation && typeof entry.cardPopulation !== 'function' ? { cardPopulation: entry.cardPopulation } : {}) };
       });
     },
     /** Verilen kimliklerin özetleri, kanıt sırasına göre. */

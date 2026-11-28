@@ -97,21 +97,6 @@ export function createToolExecutor({
         signal: deadline.signal,
         authorization: () => context.authorization(deadline.signal),
         sql: (work) => context.sql(deadline.signal, work),
-        optionalSql: async (work) => {
-          deadline.signal.throwIfAborted();
-          // Araç yanıtının hazırlanması için kalan sürenin son 100 ms'si isteğe bağlı sorguya verilmez.
-          const budget = deadline.remainingMs() - 100;
-          if (budget < 100) return null;
-          const optional = createAiDeadline({ timeoutMs: budget, parentSignal: deadline.signal, now: clock });
-          try {
-            return await raceWithAbort(() => context.sql(optional.signal, work), optional.signal);
-          } catch (error) {
-            if (optional.failure()?.code === AI_ERROR_CODES.AI_TIMEOUT) return null;
-            throw error;
-          } finally {
-            optional.dispose();
-          }
-        },
         snapshot: (key, cursor, load) => context.snapshot(key, cursor, load),
         notePopulation: (references) => { populationNoted = true; for (const reference of references) population.set(JSON.stringify([reference.taskId, reference.projectId]), reference); },
         noteProjects: (projectIds) => { projectPopulation.push(...projectIds); }
@@ -299,8 +284,32 @@ export function createToolExecutor({
     }
   }
 
+  // Kanıt okumaları yalnızca araç planı tamamlandıktan sonra kalan araç ve SQL bütçesini kullanır.
+  async function loadCardPopulations(ids, { parentSignal = typeof signal === 'function' ? signal() : signal, remainingMs = () => Infinity } = {}) {
+    await ledger.loadCardPopulations(ids, async (load) => {
+      parentSignal?.throwIfAborted();
+      const scope = context.loadedScope?.();
+      if (!scope) return null;
+      const budget = Math.min(limits.callTimeoutMs, phaseRemainingMs(), remainingMs());
+      if (budget < 100) return null;
+      const started = clock();
+      const deadline = createAiDeadline({ timeoutMs: budget, parentSignal, now: clock });
+      try {
+        return await raceWithAbort(() => load(work => context.sql(deadline.signal, work), scope), deadline.signal);
+      } catch (error) {
+        if (isTurnFatal(error) && !deadline.failure()) throw error;
+        parentSignal?.throwIfAborted();
+        return null;
+      } finally {
+        state.toolMs += Math.max(0, clock() - started);
+        deadline.dispose();
+      }
+    });
+  }
+
   return Object.freeze({
     runRound,
+    loadCardPopulations,
     /** Araç evresinde harcanan süre (temiz yeniden planlamanın ortak bütçesi için). */
     phaseSpentMs() {
       return limits.maxToolPhaseMs - phaseRemainingMs();

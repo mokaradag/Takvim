@@ -41,7 +41,7 @@ import { ANALYSIS_CONTEXT_VERSION, analysisContextSummary, normalizeAnalysisCont
 import { composeGroundedAnswer, compositionWindowMs } from './answerComposition.js';
 import { plannerCandidateNote } from './groundedPrompt.js';
 import { addDays } from '../tools/rota/taskFacts.js';
-import { buildEvidenceCards, settleEvidenceBindings } from './evidenceCards.js';
+import { buildEvidenceCards, cardPopulationSources, settleEvidenceBindings } from './evidenceCards.js';
 
 /**
  * Rota verisine dayanan yanıtın SINIRLI döngüsü.
@@ -2126,8 +2126,12 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
   // konmadıysa) atfedilen kanıtlardan geçici kart tanımlayıcısı kurulur. Kart isteğe bağlıdır: hata yanıtı etkilemez.
   let evidenceCards = null;
   if (verdict.kind === 'grounded' && verdict.evidenceBindings && !bounded.overflow && !bounded.exhausted && !ledger.revoked()) {
+    await turn.executor.loadCardPopulations(cardPopulationSources(verdict.evidenceBindings, verdict.citedIds), {
+      parentSignal: disclosureSignal,
+      remainingMs: () => (turn.session.remainingMs?.() ?? Infinity) - turn.limits.callTimeoutMs
+    });
     try {
-      evidenceCards = buildEvidenceCards({ evidenceBindings: verdict.evidenceBindings, finalText, entries: ledger.requestEntries({ forCards: true }), summaries: cited, citedIds: verdict.citedIds });
+      evidenceCards = buildEvidenceCards({ evidenceBindings: verdict.evidenceBindings, finalText, entries: ledger.requestEntries({ forCards: true }), summaries: cited, citedIds: verdict.citedIds, locale });
     } catch {
       evidenceCards = null;
     }
