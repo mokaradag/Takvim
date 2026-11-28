@@ -180,6 +180,8 @@ test('görev nitelemesi etikette ve addan sonra da aynı cümlede doğrulanır',
   for (const [content, status, expected] of [
     ['Open tasks: **2**', 'done', /açık/u],
     ['Gecikmiş görevler: **2**', 'todo', /gecikmiş/u],
+    ['Gecikmiş: **2** görev', 'todo', /gecikmiş/u],
+    ['Tamamlanmış (**2** görev)', 'todo', /tamamlanmış/u],
     ['**2** tasks completed.', 'todo', /tamamlanmış/u],
     ['**2** tasks. Completed today: the report.', 'todo', null]
   ]) {

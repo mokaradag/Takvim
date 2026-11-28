@@ -158,7 +158,7 @@ const TASK_QUALIFIERS = Object.freeze([
 
 function taskQualifier({ before, after }) {
   const label = TASK_LABEL.exec(before)?.[1]?.toLocaleLowerCase('tr-TR');
-  const preceding = before.toLocaleLowerCase('tr-TR').trimEnd();
+  const preceding = before.toLocaleLowerCase('tr-TR').trimEnd().replace(/[:(]$/u, '').trimEnd();
   const [first, second] = after.toLocaleLowerCase('tr-TR').replace(/^['’]\p{L}+/u, '')
     .trimStart().split(/[.;:!?()]/u, 1)[0].match(/[\p{L}-]+/gu) || [];
   return TASK_QUALIFIERS.find(([forms]) => forms.some(form =>

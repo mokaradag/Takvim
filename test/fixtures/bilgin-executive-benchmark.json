@@ -1359,9 +1359,9 @@
    "expect": {
     "taskCount": true,
     "taskPopulations": [
-     {"key": "mevzuat-açık-kilometre-taşı", "before": "açık ", "after": " kilometre taşından ", "metric": "open", "filters": {"project": "Mevzuat Uyum", "milestone": true}},
+     {"key": "mevzuat-açık-kilometre-taşı", "before": "açık ", "after": " kilometre taşından ", "metric": "open", "filters": {"project": "Mevzuat Uyum", "milestone": true}, "required": true},
      {"key": "mevzuat-gecikmiş-kilometre-taşı", "before": "kilometre taşından ", "after": " gecikmiş", "metric": "overdue", "filters": {"project": "Mevzuat Uyum", "milestone": true}, "required": true},
-     {"key": "mevzuat-terminsiz-kilometre-taşı", "before": "termini olmayan ", "after": " açık kilometre taşı ", "metric": "undated", "filters": {"project": "Mevzuat Uyum", "milestone": true}}
+     {"key": "mevzuat-terminsiz-kilometre-taşı", "before": "termini olmayan ", "after": " açık kilometre taşı ", "metric": "undated", "filters": {"project": "Mevzuat Uyum", "milestone": true}, "required": true}
     ],
     "mustNot": [
      "hiçbiri gecikmiş değil"

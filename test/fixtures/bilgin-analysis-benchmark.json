@@ -36,8 +36,8 @@
    "expect": {
     "taskCount": true,
     "taskPopulations": [
-     {"key": "müşteri-portalı-açık", "before": "müşteri portalı projesinde ", "after": " açık görev var", "metric": "open", "filters": {"project": "Müşteri Portalı"}},
-     {"key": "kap-gecikmiş", "before": "varken ", "after": " gecikmiş görev bulunuyor", "metric": "overdue", "filters": {"project": "KAP TOOL"}}
+     {"key": "müşteri-portalı-açık", "before": "müşteri portalı projesinde ", "after": " açık görev var", "metric": "open", "filters": {"project": "Müşteri Portalı"}, "required": true},
+     {"key": "kap-gecikmiş", "before": "varken ", "after": " gecikmiş görev bulunuyor", "metric": "overdue", "filters": {"project": "KAP TOOL"}, "required": true}
     ],
     "findings": [
      "attentionLeader"
