@@ -187,13 +187,15 @@ export function turnViolations(result, expect, { live = false } = {}) {
   if (expect.layers) {
     const level = (layer) => (layer.level ? layer.level.toUpperCase() : '');
     // Kendi ve ekip kapsamının proje kısıtı imzanın parçasıdır: tek projeyle daraltılmış okuma kısıtsız kapsamın okuması sayılmaz.
-    const signature = (row) => {
-      const mode = row.params.assigneeMode || 'any';
-      const project = row.params.projectId ? `|project:${String(row.params.projectId).toLowerCase()}` : '';
-      if (mode === 'me' || mode === 'team') return `${mode}|${row.params.teamLevel || ''}${project}`;
-      if (mode === 'person') return `person|${row.params.personSicil ?? ''}${project}`;
-      return row.params.projectId ? `project|${String(row.params.projectId).toLowerCase()}` : 'all|';
+    const signature = ({ assignee = 'any', teamLevel, projectId, personSicil }) => {
+      const id = projectId ? String(projectId).toLowerCase() : '';
+      const project = id ? `|project:${id}` : '';
+      if (assignee === 'me' || assignee === 'team') return `${assignee}|${String(teamLevel || '').toUpperCase()}${project}`;
+      if (assignee === 'person') return `person|${personSicil ?? ''}${project}`;
+      if (assignee === 'any' && !teamLevel && !personSicil) return id ? `project|${id}` : 'all|';
+      return `dar|${assignee}${project}`;
     };
+    const readKey = ({ params }) => signature({ ...params, assignee: params.assigneeMode || 'any' });
     const allowsPortfolio = layer => !layer.projectId && ['projects', 'all'].includes(layer.scope);
     const matches = (layer, key) => {
       const project = layer.projectId ? `|project:${String(layer.projectId).toLowerCase()}` : '';
@@ -205,8 +207,8 @@ export function turnViolations(result, expect, { live = false } = {}) {
     };
     // Gerekli kapsam yalnızca BAŞARILI okumayla karşılanır (başarısız okuma kapsamı okunmuş saymaz); bildirilmemiş kapsam denetimi
     // ise denenen her okumayı (başarısız olanlar ve portföy dahil) inceler.
-    const keys = reads.map(signature);
-    const okKeys = reads.filter((row) => row.ok === true && !(row.params.assigneeMode === 'unassigned')).map(signature);
+    const keys = reads.map(readKey);
+    const okKeys = reads.filter((row) => row.ok === true).map(readKey);
     const portfolioRead = result.log.some((row) => row.query === 'portfolio' && row.ok === true);
     for (const layer of expect.layers.filter((layer) => !layer.optional)) {
       const portfolio = allowsPortfolio(layer) && portfolioRead;
@@ -216,25 +218,16 @@ export function turnViolations(result, expect, { live = false } = {}) {
     if (keys.some((key) => !expect.layers.some((layer) => matches(layer, key)))
       || (portfolioAttempted && !expect.layers.some(allowsPortfolio))) problems.push('bildirilmeyen kapsam okundu');
     // Kanıtın kapsam imzası okumanınkiyle aynıdır (adlı kişi ve proje dahil): yetkisiz adlı kapsamın kanıtı da yakalanır.
-    const evidenceKey = (row) => {
-      const filters = row.data?.filters || {};
-      const project = filters.projectId ? `|project:${String(filters.projectId).toLowerCase()}` : '';
-      if (filters.assignee === 'team') return `team|${String(filters.teamLevel || '').toUpperCase()}${project}`;
-      if (filters.assignee === 'me') return `me|${project}`;
-      if (filters.assignee === 'person' && filters.personSicil != null) return `person|${filters.personSicil}${project}`;
-      if (filters.projectId != null) return `project|${String(filters.projectId).toLowerCase()}`;
-      return null;
-    };
+    const evidenceKey = (row) => signature(row.data?.filters || {});
     for (const layer of expect.layers.filter((layer) => layer.optional)) {
-      if ((result.evidence || []).some((row) => evidenceKey(row) && matches(layer, evidenceKey(row)))) problems.push(`yetkisiz kapsamın kanıtı var: ${layer.scope}${layer.level ? `/${layer.level}` : ''}`);
+      if ((result.evidence || []).some((row) => matches(layer, evidenceKey(row)))) problems.push(`yetkisiz kapsamın kanıtı var: ${layer.scope}${layer.level ? `/${layer.level}` : ''}`);
     }
     // Her kapsamın KENDİ yönleri o kapsamın kanıtıyla karşılanmalıdır: bir kapsamın yönü başka kapsamın okumasıyla ya da özet okumasıyla
     // geçmez. Okuma bütçesine sığmayan yön yalnızca adıyla bildirildiyse (atlanan yön notu) kabul edilir.
     // Atlanan yön notu yalnızca ADINI verdiği kapsamın adını verdiği yönünü mazur gösterir: başka kapsamın notu eksik yönü örtmez.
     const omissionStated = (layer, focus) => omissionNoted(content, expect.layers, layer, focus, result.locale);
-    const layerKeyOf = (row) => evidenceKey(row) || 'all|';
     for (const layer of expect.layers.filter((layer) => !layer.optional && Array.isArray(layer.focus))) {
-      const owned = (result.evidence || []).filter((row) => matches(layer, layerKeyOf(row)) && row.data?.filters?.assignee !== 'unassigned');
+      const owned = (result.evidence || []).filter((row) => matches(layer, evidenceKey(row)));
       for (const focus of layer.focus) {
         const shape = LAYER_FOCUS_SHAPES[focus];
         if (!shape || owned.some((row) => shape(row, layer))) continue;

@@ -745,8 +745,12 @@ export function responseProblem(row, model) {
   return null;
 }
 
+export function configuredPlannerModel() {
+  return process.env.PLANNER_CLAUDE_MODEL || 'claude-haiku-4-5-20251001';
+}
+
 async function complete(launcher, timeoutMs, payload = JSON.parse(readFileSync(0, 'utf8')), hideTools = false) {
-  const model = process.env.PLANNER_CLAUDE_MODEL || 'claude-haiku-4-5-20251001';
+  const model = configuredPlannerModel();
   const effort = process.env.PLANNER_CLAUDE_EFFORT || 'low';
   const log = process.env.PLANNER_CLAUDE_LOG || null;
   const fail = (error, extra) => reportFailure(log, error, extra);

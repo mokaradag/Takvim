@@ -83,6 +83,35 @@ for (const composition of [false, true]) {
   });
 }
 
+test('üst düzey tablo isteği model düzeni kapalıyken sayımı iki yetkili göreve bağlar', async (t) => {
+  const matching = [TASKS.OVERDUE, TASKS.DUE_SOON];
+  const seed = rotaToolSeed({ taskAssignees: matching.map(TaskId => ({ TaskId, Sicil: AYSE })) });
+  seed.tasks.find(task => task.TaskId === TASKS.DUE_SOON).TargetFinish = '2026-09-28';
+  const stack = stackFor(t, { composition: false, seed });
+  const request = { ...OVERDUE_LIST, metrics: [...OVERDUE_LIST.metrics, 'task.title'], layout: 'table' };
+  for (const table of [true, false]) {
+    const declaration = JSON.parse(declared(request, { language: 'tr' }));
+    if (table) declaration.arguments.table = true;
+    stack.provider.enqueue({ type: 'tool-calls', preface: [JSON.stringify(declaration)], calls: [] });
+    const done = doneOf(await sendTurn({ turnId: randomUUID(), message: 'Geciken görevlerimi tabloyla göster.' }));
+    assert.equal(hasBindingMarks(done.assistantMessage.content), false);
+    if (!table) {
+      assert.equal(done.evidenceCards, undefined);
+      continue;
+    }
+    const descriptor = normalizeEvidenceCards(done.evidenceCards);
+    const strong = strongTexts(done.assistantMessage.content);
+    const anchor = descriptor?.anchors.find(item => item.text === '2');
+    assert.ok(anchor, done.assistantMessage.content);
+    assert.equal(strong[anchor.strong], '2');
+    const card = descriptor.cards.find(item => item.id === anchor.card);
+    assert.equal(card.total, 2);
+    assert.deepEqual(new Set(card.items.map(item => item.id)), new Set(matching.map(id => id.toLowerCase())));
+  }
+  assert.equal(stack.provider.calls.length, 2);
+  assert.equal(stack.provider.calls.some(isCompositionCall), false);
+});
+
 test('ICE-2: grafik isteği model düzeni kapalıyken sunucu düzeniyle karşılanır; doğrulanmış sayı ek model çağrısı olmadan karta bağlanır', async (t) => {
   const stack = stackFor(t, { composition: false });
   const declaration = JSON.parse(declared(OVERDUE_LIST, { language: 'tr' }));

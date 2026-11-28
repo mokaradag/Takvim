@@ -29,6 +29,7 @@
  * yanıtlanır (üretimin güvenli geri dönüşü). İlk altyapı hatasında kalan vakalar çalıştırılmaz.
  * COMPOSITION_QUALIFICATION_CASE=<vaka>[,<vaka>…] yalnızca o vakaları koşturur.
  */
+import { configuredPlannerModel } from './planner-model-adapter.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, realpathSync } from 'node:fs';
@@ -47,7 +48,7 @@ const { createOpenAiCompatibleProvider } = await import('../src/server/ai/provid
 const PROVIDER = process.env.COMPOSITION_QUALIFICATION_PROVIDER || 'dry';
 const STAGE = process.env.COMPOSITION_QUALIFICATION_STAGE || 'smoke';
 const OUT = process.env.COMPOSITION_QUALIFICATION_OUT || null;
-const EXPECTED_MODEL = process.env.PLANNER_CLAUDE_MODEL || 'claude-haiku-4-5-20251001';
+const EXPECTED_MODEL = configuredPlannerModel();
 const STAGES = Object.freeze(['smoke', 'targeted', 'broad']);
 const SPECIAL_STAGES = Object.freeze(['phase4d']);
 const LIVE_ENV = Object.freeze(['MERGEN_ROTA_AI_BASE_URL', 'MERGEN_ROTA_AI_DEFAULT_API_KEY', 'MERGEN_ROTA_AI_MODEL_REGISTRY_PATH']);
@@ -129,7 +130,7 @@ const usageOf = (reply) => ({
 });
 
 /** Planlama betikli, düzen turu seçilen sağlayıcıda; her düzen turunun ölçümü `rounds` listesine yazılır. */
-export function qualificationProvider(rounds, { provider = PROVIDER, completeRound = completeModelRound, expectedModel = EXPECTED_MODEL, liveProvider = null, routing = null } = {}) {
+export function qualificationProvider(rounds, { provider = PROVIDER, completeRound = completeModelRound, expectedModel = configuredPlannerModel(), liveProvider = null, routing = null } = {}) {
   const fake = createFakeAiProvider({ semanticQueue: false, respond: (call) => (['embeddings', 'rerank'].includes(call.kind) ? { type: 'status', status: 503 } : null) });
   const live = provider === 'live' ? liveProvider || createOpenAiCompatibleProvider() : null;
   let standard = null;

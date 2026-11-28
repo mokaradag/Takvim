@@ -11,6 +11,7 @@
  * modele devir modele gitmez ve başarısızlık sayılır. EVIDENCE_QUALIFICATION_CASES=id,… alt küme seçer. Kayıt dosyası canlı
  * yanıtları (yalnızca sentetik veri) görsel kabul ve gerileme için yeniden oynatmaya saklar; depoya eklenmez.
  */
+import { configuredPlannerModel } from './planner-model-adapter.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -21,7 +22,7 @@ import { NOW } from '../test/helpers/aiToolFixtures.mjs';
 import { analysisBenchmarkSeed, BENCH_PROFILES } from '../test/helpers/analysisBenchmarkSeed.mjs';
 import { executiveBenchmarkSeed, EXEC_PROFILES } from '../test/helpers/executiveBenchmarkSeed.mjs';
 import { temporalBenchmarkSeed, TEMPORAL_PROFILES } from '../test/helpers/temporalBenchmarkSeed.mjs';
-import { accountAnswer, claimNumber, descriptorProblems, fixtureTaskExpectation, selectEvidenceCases } from '../test/helpers/evidenceCoverage.mjs';
+import { accountAnswer, claimNumber, descriptorProblems, fixtureTaskExpectation, selectEvidenceCases, taskClaimProblems } from '../test/helpers/evidenceCoverage.mjs';
 import { temporalViolations, temporalPopulationViolations } from '../test/helpers/temporalScenario.mjs';
 import { expectedAnalysisLayers, phase4eConversation, turnViolations } from '../test/helpers/phase4eScenario.mjs';
 import { qualificationProvider } from './answer-composition-qualification.mjs';
@@ -52,7 +53,7 @@ export const LIVE_CASES = Object.freeze([
 ]);
 
 const selected = selectEvidenceCases(LIVE_CASES, process.env.EVIDENCE_QUALIFICATION_CASES);
-const summary = { model: process.env.PLANNER_CLAUDE_MODEL || null, effort: process.env.PLANNER_CLAUDE_EFFORT || null,
+const summary = { model: configuredPlannerModel(), effort: process.env.PLANNER_CLAUDE_EFFORT || null,
   thinkingAllowed: process.env.PLANNER_CLAUDE_THINKING === 'allow',
   expected: selected.length, attempted: 0, passed: 0, failed: 0, skipped: 0, rounds: 0, escalations: 0,
   results: selected.map(item => ({ id: item.id, status: 'koşulmadı' })) };
@@ -111,11 +112,12 @@ for (const [index, item] of selected.entries()) {
       }
       const directClaim = claim => expectedIds && claim.category === 'taskCount'
         && (item.direct === 'own-overdue' ? /gecikmiş/i : /tamamlanmış|tamamlandı/i).test(`${claim.before}${claim.after}`);
-      const fromFixture = fixtureTaskExpectation({ evidence: result.evidence, seed, sicil, today });
+      const fromFixture = fixtureTaskExpectation({ evidence: result.evidence, seed, sicil, today, taskPopulations: expected.taskPopulations });
       const claims = accountAnswer({ content, cards, finish, names,
         expectedClaim: claim => directClaim(claim) ? { taskIds: expectedIds } : fromFixture(claim) });
       if (expectedIds && !claims.some(claim => directClaim(claim) && claimNumber(claim.text) === expectedIds.length
         && (expectedIds.length === 0 ? !claim.bound : claim.identityVerified))) problems.push('istenen görev sayısı ve üyeliği doğrulanmadı');
+      if (finish === 'stop') problems.push(...taskClaimProblems(claims, expected));
       if (finish === 'stop' && (!content.trim() || !result.evidence.length || !/【R\d+】/u.test(content))) problems.push('kanıtlı yanıt yok');
       if (finish === 'stop' && !claims.some(claim => ['taskCount', 'entityCount', 'percent'].includes(claim.category))) problems.push('beklenen sayısal iddia eksik');
       const trace = consoleLines.map(line => { try { return JSON.parse(line); } catch { return null; } })

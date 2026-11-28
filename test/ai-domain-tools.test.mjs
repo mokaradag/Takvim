@@ -365,7 +365,7 @@ test('tanınmayan araç denemeleri toplam çağrı sınırını tüketir', async
   const { executor, results } = await callRotaTools(stack, AYSE, [
     ['rota_bilinmeyen_bir', {}],
     ['rota_bilinmeyen_iki', {}]
-  ], { limits });
+  ], { limits, finalize: false });
   assert.deepEqual(results.map((result) => result.error.code), ['UNKNOWN_TOOL', 'UNKNOWN_TOOL']);
   const [message] = await executor.runRound([{
     id: 'call_3',
@@ -384,7 +384,7 @@ test('tur sınırını aşan çağrılar sonraki turların toplam çağrı büt�
     ['rota_task_search', { projectId: PROJECTS.FULL, limit: 1 }],
     ['rota_task_search', { projectId: PROJECTS.FULL, limit: 1 }],
     ['rota_task_search', { projectId: PROJECTS.FULL, limit: 1 }]
-  ], { limits });
+  ], { limits, finalize: false });
   assert.equal(results[2].error.code, 'LIMIT_EXCEEDED');
   const [message] = await executor.runRound([{
     id: 'call_4',
@@ -393,6 +393,22 @@ test('tur sınırını aşan çağrılar sonraki turların toplam çağrı büt�
   }]);
   const next = JSON.parse(message.content);
   assert.equal(next.ok, true, JSON.stringify(next));
+});
+
+test('isteğe bağlı önizleme gerekli araç turlarından sonra yüklenir', async (t) => {
+  const stack = stackFor(t);
+  const { results, executor, ledger, context } = await callRotaTools(stack, AYSE,
+    [['rota_task_analytics', { assignee: 'me' }]], { finalize: false });
+  const firstId = ledger.ids()[0];
+  assert.equal(results[0].ok, true);
+  assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, undefined);
+  const [message] = await executor.runRound([{ id: 'sonraki', name: 'rota_task_search', arguments: '{"assignee":"me"}' }]);
+  assert.equal(JSON.parse(message.content).ok, true);
+  assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, undefined);
+  const queryCount = context.stats().queries;
+  await executor.loadCardPopulations([firstId]);
+  assert.ok(ledger.requestEntries({ forCards: true })[0].cardPopulation?.rows.size > 0);
+  assert.ok(context.stats().queries > queryCount);
 });
 
 test('SQL enjeksiyonu ve joker karakterler yalnızca veridir; SQL metni hiçbir zaman birleştirilmez', async (t) => {

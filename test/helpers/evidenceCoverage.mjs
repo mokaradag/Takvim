@@ -19,7 +19,9 @@ const TASK_NOUN = /^\s*(?:[^\s.;:!?()]+\s+){0,5}?(?:görev|kilometre taşı|task
 const ENTITY_NOUN = /^\s*(?:[^\s.;:!?()]+\s+){0,2}?(?:proje|kişi|bölüm|birim|projects?\b|people\b|persons?\b|departments?\b|units?\b)/iu;
 const ENTITY_LOCATIVE = /(?:projenin|kişinin|bölümün|birimin|projects|people)\s*$/iu;
 const ENTITY_LABEL = /(?:görebildiğiniz proje sayısı|gecikmiş görevi olan proje sayısı|number of (?:visible projects|projects with overdue tasks))\s*:?\s*$/iu;
-const TASK_LABEL = /(?:^|[—·;,(]\s*)(?:(?:açık|gecikmiş|tamamlanmış|yapılacak|devam eden|toplam) görev(?:ler)?|(?:open|overdue|completed|to-do|in-progress|all) tasks?)\s*:\s*$/iu;
+const TASK_LABEL = /(?:^|[—·;,(]\s*)(açık|gecikmiş|tamamlanmış|yapılacak|devam eden|toplam|open|overdue|completed|to-do|in-progress|all) (?:görev(?:ler)?|tasks?)\s*:\s*$/iu;
+const TEMPORAL_TASK_TOTAL = /(?:completed tasks|newly created tasks still present today) totalled |dated tasks were completed/u;
+const ENGLISH_DIFFERENCE = /^\s+(?:more|fewer)(?=[,)])/u;
 
 function entityCountKind({ before, after }) {
   const noun = ENTITY_NOUN.exec(after)?.[0].trim().split(/\s+/u).at(-1)?.toLocaleLowerCase('tr-TR');
@@ -92,13 +94,22 @@ export function extractClaims(content) {
   return claims.map((claim, strong) => ({ ...claim, strong }));
 }
 
+function englishTemporalCount({ before, after, sentence = '' }) {
+  if (TEMPORAL_TASK_TOTAL.test(before.slice(-45)) && before.endsWith(' totalled ')) return true;
+  // İngilizce farkta görev adı tekrarlanmaz; önceki işlenenleri tanıtan ölçü aynı cümlede yer alır.
+  return TEMPORAL_TASK_TOTAL.test(sentence) && (
+    before.endsWith('(') && ENGLISH_DIFFERENCE.test(after)
+    || before.endsWith(', ') && /^\s*(?:\(\d[\d.,]* (?:more|fewer)\b|[.\s]*$)/u.test(after)
+  );
+}
+
 /** İddianın anlam sınıfı (bağdan bağımsız). */
 export function claimCategory(claim, names = new Set()) {
   const value = claimNumber(claim.text);
   if (value != null && ENTITY_LABEL.test(claim.before)) return 'entityCount';
   if (value != null && ENTITY_LOCATIVE.test(claim.before) && /^['’]/u.test(claim.after)) return 'entityCount';
   if (value != null && TIME_FIRST.test(claim.after)) return 'other';
-  if (value != null && TASK_LABEL.test(claim.before)) return 'taskCount';
+  if (value != null && (TASK_LABEL.test(claim.before) || englishTemporalCount(claim))) return 'taskCount';
   if (value != null) {
     const task = TASK_NOUN.exec(claim.after)?.[0];
     const entity = ENTITY_NOUN.exec(claim.after)?.[0];
@@ -127,7 +138,11 @@ export function unboundReason(claim, { finish }) {
   if (/her iki okumada da|in both readings/iu.test(claim.before)
     && /gerçekleşen bitiş tarihi kayıtlı|recorded actual finish date/iu.test(claim.after)) return 'iki-ayrı-okuma';
   if (/\((?:en az|at least)\s*$/iu.test(claim.before) && /açık görevi olanlar|open tasks\)/iu.test(claim.after)) return 'eşik-sabiti';
-  if (/(?:ikisinde|üçünde|hepsinde) de\s*$|each\)?\s*$/iu.test(claim.before) || /^\s*[^.]*\beach\b/iu.test(claim.after.slice(0, 30))) return 'eşitlik';
+  if (/\b(?:and|ve)\b/iu.test(claim.sentence || '') && (
+    /(?:ikisinde|üçünde|hepsinde) de\s*$/iu.test(claim.before)
+    || /\(each:\s*$/iu.test(claim.before)
+    || /^\s+(?:open |overdue |completed )?tasks? each(?=[.;),]|\s*$)/iu.test(claim.after)
+  )) return 'eşitlik';
   if (/(?:^|\s)(?:en az|at least)\s*$/iu.test(claim.before)) return 'alt-sınır';
   return null;
 }
@@ -142,14 +157,14 @@ const TASK_QUALIFIERS = Object.freeze([
 ]);
 
 function taskQualifier({ before, after }) {
-  const preceding = before.toLocaleLowerCase('tr-TR').trimEnd().replace(/[:(]$/u, '').trimEnd();
-  const following = after.toLocaleLowerCase('tr-TR').replace(/^['’]\p{L}+/u, '').trimStart();
-  const words = following.split(/[^\p{L}-]+/u).slice(0, 3);
+  const label = TASK_LABEL.exec(before)?.[1]?.toLocaleLowerCase('tr-TR');
+  const preceding = before.toLocaleLowerCase('tr-TR').trimEnd();
+  const [first, second] = after.toLocaleLowerCase('tr-TR').replace(/^['’]\p{L}+/u, '')
+    .trimStart().split(/[.;:!?()]/u, 1)[0].match(/[\p{L}-]+/gu) || [];
   return TASK_QUALIFIERS.find(([forms]) => forms.some(form =>
-    preceding === form || preceding.endsWith(` ${form}`)
-    || TASK_LABEL.test(before) && preceding.endsWith(`${form} görev`)
-    || words[0] === form || words.slice(0, 2).join(' ') === form
-    || words[1] === form && !['ve', 'and', 'görev', 'task', 'tasks'].includes(words[0])));
+    label === form || preceding === form || preceding.endsWith(` ${form}`)
+    || first === form || first && second && `${first} ${second}` === form
+    || second === form && ['task', 'tasks', 'görev'].includes(first)));
 }
 
 function comparisonDirection(after) {
@@ -182,6 +197,8 @@ export function incorrectBinding(claim, card, expected = null) {
   }
   if (category === 'taskCount') {
     const value = claimNumber(claim.text);
+    const direction = comparisonDirection(claim.after);
+    if (direction && card.kind !== 'compare') return 'dönem farkı karşılaştırma kartı gerektirir';
     if (card.kind === 'tasks' || card.kind === 'task') {
       const total = card.kind === 'task' ? 1 : card.total;
       if (total !== value) return `sayı ${value}, kart toplamı ${total}`;
@@ -193,7 +210,6 @@ export function incorrectBinding(claim, card, expected = null) {
       const values = card.metrics.map((metric) => claimNumber(metric.value));
       if (values.length !== 2 || values.some(item => item == null)) return 'karşılaştırma işlenenleri geçersiz';
       const gap = Math.abs(values[1] - values[0]);
-      const direction = comparisonDirection(claim.after);
       if (direction && direction !== Math.sign(values[1] - values[0])) return 'karşılaştırmanın yönü yanlış';
       const difference = direction !== 0 || /(?:fark|difference)(?:\s*[:=])?\s*$/iu.test(claim.before);
       const wanted = expected?.comparisonField;
@@ -269,19 +285,35 @@ export function accountAnswer({ content, cards, finish, names, expectedClaim = n
     const card = byStrong.get(claim.strong) || null;
     const enriched = { ...claim, category };
     if (finish !== 'stop' && !card) return { ...enriched, bound: false, result: 'ölçüm-dışı' };
+    const expected = expectedClaim?.(enriched);
+    const population = expected?.population;
     if (card) {
-      const expected = expectedClaim?.(enriched);
       const wrong = incorrectBinding(enriched, card, expected);
       const identityVerified = !wrong && Boolean(expected?.taskIds || expected?.entityNames);
       const needsIdentity = ['taskCount', 'name', 'entityCount'].includes(category);
-      return { ...enriched, bound: true, card: card.kind,
+      return { ...enriched, population, bound: true, card: card.kind,
         result: wrong ? 'yanlış-bağlı' : needsIdentity && !identityVerified ? 'biçim-doğrulandı' : 'doğru-bağlı',
         ...(identityVerified ? { identityVerified } : {}), ...(wrong ? { reason: wrong } : {}) };
     }
     if (category !== 'taskCount') return { ...enriched, bound: false, result: 'bağsız' };
     const reason = unboundReason(enriched, { finish });
-    return { ...enriched, bound: false, result: reason ? 'gerekçeli-bağsız' : 'beklenmedik-bağsız', ...(reason ? { reason } : {}) };
+    return { ...enriched, population, bound: false, result: reason ? 'gerekçeli-bağsız' : 'beklenmedik-bağsız', ...(reason ? { reason } : {}) };
   });
+}
+
+export function taskClaimProblems(claims, { taskCount, taskPopulations = [], measures = [], request } = {}) {
+  const problems = [];
+  const counts = claims.filter(claim => claim.category === 'taskCount');
+  const requiresCount = taskCount ?? (!request && measures.some(measure => ['completed', 'created', 'trend'].includes(measure)));
+  if (requiresCount && !counts.some(claim => claim.bound || claim.reason === 'sıfır-nüfus')) {
+    problems.push('beklenen görev sayısı yanıtta bulunmadı');
+  }
+  for (const spec of taskPopulations.filter(spec => spec.required)) {
+    if (!counts.some(claim => claim.population === spec.key && claim.identityVerified)) {
+      problems.push(`beklenen görev nüfusu doğrulanmadı: ${spec.key}`);
+    }
+  }
+  return problems;
 }
 
 /** İstemcide açılmayan bağ, kapsam sonuçlarından ayrıca hata olarak raporlanır. */
@@ -303,7 +335,7 @@ export function selectEvidenceCases(cases, requested) {
 }
 
 /** Sentetik veri ve kullanıcı yetkisi üzerinden bağımsız kimlik beklentileri. */
-export function fixtureTaskExpectation({ evidence, seed, sicil, today }) {
+export function fixtureTaskExpectation({ evidence, seed, sicil, today, taskPopulations = [] }) {
   const byId = new Map(evidence.map(row => [row.evidenceId, row]));
   const projects = new Map(seed.projects.map(project => [project.ProjectId, project]));
   const management = seed.executiveScope.filter(row => row.ManagerSicil === sicil && row.EmployeeSicil !== sicil);
@@ -313,7 +345,8 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today }) {
     if (!assignments.has(row.TaskId)) assignments.set(row.TaskId, new Set());
     assignments.get(row.TaskId).add(row.Sicil);
   }
-  const grants = new Set((seed.projectAccess || []).filter(row => row.IsActive !== false && row.Sicil === sicil
+  const isActive = row => row.IsActive === undefined || row.IsActive === true || row.IsActive === 1;
+  const grants = new Set((seed.projectAccess || []).filter(row => isActive(row) && row.Sicil === sicil
     && ['FULL', 'READ'].includes(row.AccessLevel)).map(row => row.ProjectId));
   const corporate = new Set((seed.corporateProjectAccess || []).filter(row => row.Sicil === sicil).map(row => row.ProjectCode));
   const canReadProject = project => seed.systemAdminSicils?.includes(sicil) || grants.has(project.ProjectId)
@@ -322,7 +355,7 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today }) {
   const visible = seed.tasks.filter(task => {
     const project = projects.get(task.ProjectId);
     const people = assignments.get(task.TaskId) || new Set();
-    return project && project.IsActive !== false && (canReadProject(project) || task.CreatedBySicil === sicil
+    return project && isActive(project) && (canReadProject(project) || task.CreatedBySicil === sicil
       || people.has(sicil) || [...people].some(person => managed.has(person)));
   });
   const byTitle = new Map();
@@ -332,51 +365,97 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today }) {
   }
   const candidates = new Map();
   const last = new Date(Date.parse(today) + 6 * 86400000).toISOString().slice(0, 10);
+  const dateField = { targetFinish: 'TargetFinish', actualFinish: 'ActualFinish' };
+  const statusLabels = new Map([['Yapılacak', 'todo'], ['To do', 'todo'], ['Devam ediyor', 'in_progress'], ['In progress', 'in_progress'],
+    ['Tamamlandı', 'done'], ['Done', 'done']]);
+  const population = (filters, metric) => {
+    const level = filters.teamLevel && String(filters.teamLevel).toUpperCase();
+    const team = new Set(management.filter(person => !level || (person.ScopeType || 'UNIT') === level).map(person => person.EmployeeSicil));
+    return visible.filter(task => {
+      const people = assignments.get(task.TaskId) || new Set();
+      const project = projects.get(task.ProjectId);
+      if (filters.projectId && task.ProjectId.toLowerCase() !== filters.projectId.toLowerCase()
+        || filters.createdByMe && task.CreatedBySicil !== sicil
+        || filters.milestone != null && Boolean(task.IsMilestone) !== filters.milestone) return false;
+      if (filters.assignee === 'me' && !people.has(sicil) || filters.assignee === 'team' && ![...people].some(person => team.has(person))) return false;
+      if (filters.personSicil != null && (!people.has(filters.personSicil)
+        || !(canReadProject(project) || task.CreatedBySicil === sicil || filters.personSicil === sicil || managed.has(filters.personSicil)))) return false;
+      const status = task.Status === 'done' ? 'done' : ['in-progress', 'in_progress'].includes(task.Status) ? 'in_progress' : 'todo';
+      if (filters.statuses?.length && !filters.statuses.includes(status)) return false;
+      const target = String(task.TargetFinish || '').slice(0, 10);
+      const overdue = status !== 'done' && target && target < today;
+      const dueSoon = status !== 'done' && target >= today && target <= last;
+      if (filters.deadline === 'overdue' && !overdue || filters.deadline === 'due_next_7_days' && !dueSoon
+        || filters.deadline === 'due_today' && (!dueSoon || target !== today)) return false;
+      if (filters.dateField) {
+        const day = String(task[dateField[filters.dateField]] || '').slice(0, 10);
+        if (!day || filters.dateField === 'actualFinish' && day > today
+          || filters.dateFrom && day < filters.dateFrom || filters.dateTo && day > filters.dateTo) return false;
+      }
+      if (metric === 'done' || metric === 'todo' || metric === 'in_progress') return status === metric;
+      if (metric === 'open') return status !== 'done';
+      if (metric === 'overdue') return overdue;
+      if (metric === 'dueSoon') return dueSoon;
+      if (metric === 'undated') return status !== 'done' && !target;
+      return true;
+    }).map(task => task.TaskId);
+  };
+  const declared = taskPopulations.map(spec => {
+    const { project, person, ...filters } = spec.filters || {};
+    const projectIds = seed.projects.filter(row => row.ProjectName === project).map(row => row.ProjectId);
+    const people = (seed.people || []).filter(row => row.DisplayName === person).map(row => row.Sicil);
+    if (project && projectIds.length !== 1 || person && people.length !== 1) {
+      throw new Error(`beklenen görev nüfusunun kapsamı tekil değil: ${spec.key}`);
+    }
+    const taskIds = population({ ...filters, projectId: projectIds[0], personSicil: people[0] }, spec.metric);
+    return { ...spec, expected: { kind: 'tasks', taskIds, population: spec.key } };
+  });
   return claim => {
     if (claim.category === 'name') {
       const [id, ...others] = byTitle.get(claim.text) || [];
       return id && !others.length ? { kind: 'task', taskIds: [id] } : null;
     }
-    if (claim.category !== 'taskCount' || claim.evidenceIds.length !== 1 || claimNumber(claim.text) === 0) return null;
+    if (claim.category !== 'taskCount') return null;
+    // Birleşik iddianın ölçüsü ve kapsamı vaka tarafından belirlenir; okuma veya kart bu seçimi yapmaz.
+    const spec = declared.find(spec => (!spec.before || claim.before.toLocaleLowerCase('tr-TR').endsWith(spec.before))
+      && (!spec.after || claim.after.toLocaleLowerCase('tr-TR').startsWith(spec.after)));
+    if (spec) return spec.expected;
+    if (claim.evidenceIds.length !== 1 || claimNumber(claim.text) === 0) return null;
     const id = claim.evidenceIds[0];
     const row = byId.get(id);
     const filters = row?.data?.filters || {};
-    if (!['rota_task_search', 'rota_task_analytics'].includes(row?.tool) || row.data?.groupBy || row.data?.history
-      || filters.hasDescription || filters.dateField || filters.dateFrom || filters.dateTo || filters.text || filters.wbsId
-      || filters.previousResult || filters.priorities?.length || filters.assignee === 'unassigned'
+    if (!['rota_task_search', 'rota_task_analytics'].includes(row?.tool)
+      || filters.hasDescription || (filters.dateField || filters.dateFrom || filters.dateTo) && !Object.hasOwn(dateField, filters.dateField)
+      || filters.text || filters.wbsId || filters.previousResult || filters.priorities?.length || filters.assignee === 'unassigned'
       || filters.deadline && !['overdue', 'due_today', 'due_next_7_days'].includes(filters.deadline)) return null;
-    // Dökümün zamirli, birleşik veya gösterilen satır sayıları için ayrı beklenti gerekir.
-    const match = /^\s+(gecikmiş|overdue|açık|open|tamamlanmış|completed)\s+(?:görev(?:iniz|inizin|in|i)?|tasks?)\b/iu.exec(claim.after);
-    if (!match || /(?:gösterilen|dönen|shown|returned|en az|at least)\s+$/iu.test(claim.before)) return null;
-    const rule = match[1].toLocaleLowerCase('tr-TR');
-    const dueThisWeek = /(?:yedi günlük dönemde|seven.day window)(?: de)?\s*$/iu.test(claim.before) && /(?:termini var|due)/iu.test(claim.after);
-    const key = `${id}:${rule}:${dueThisWeek}`;
-    if (!candidates.has(key)) {
-      const level = filters.teamLevel && String(filters.teamLevel).toUpperCase();
-      const team = new Set(management.filter(person => !level || (person.ScopeType || 'UNIT') === level).map(person => person.EmployeeSicil));
-      const matching = visible.filter(task => {
-        const people = assignments.get(task.TaskId) || new Set();
-        const project = projects.get(task.ProjectId);
-        if (filters.projectId && task.ProjectId.toLowerCase() !== filters.projectId.toLowerCase()
-          || filters.createdByMe && task.CreatedBySicil !== sicil
-          || filters.milestone != null && Boolean(task.IsMilestone) !== filters.milestone) return false;
-        if (filters.assignee === 'me' && !people.has(sicil) || filters.assignee === 'team' && ![...people].some(person => team.has(person))) return false;
-        if (filters.assignee === 'person' && (!people.has(filters.personSicil)
-          || !(canReadProject(project) || task.CreatedBySicil === sicil || filters.personSicil === sicil || managed.has(filters.personSicil)))) return false;
-        const status = task.Status === 'done' ? 'done' : ['in-progress', 'in_progress'].includes(task.Status) ? 'in_progress' : 'todo';
-        if (filters.statuses?.length && !filters.statuses.includes(status)) return false;
-        const target = String(task.TargetFinish || '').slice(0, 10);
-        const overdue = status !== 'done' && target && target < today;
-        const dueSoon = status !== 'done' && target >= today && target <= last;
-        if (filters.deadline === 'overdue' && !overdue || filters.deadline === 'due_next_7_days' && !dueSoon
-          || filters.deadline === 'due_today' && (!dueSoon || target !== today)) return false;
-        if (rule === 'completed' || rule === 'tamamlanmış') return status === 'done';
-        if (dueThisWeek) return dueSoon;
-        if (rule === 'open' || rule === 'açık') return status !== 'done';
-        return overdue;
-      });
-      candidates.set(key, matching.map(task => task.TaskId));
+    // Kaynağı tek olan yalın ölçüler değerlendirilir; gösterilen satır sayısı kesin nüfus değildir.
+    const label = TASK_LABEL.exec(claim.before)?.[1]?.toLocaleLowerCase('tr-TR');
+    if (!label && !/^\s+(?:(?:gecikmiş|overdue|açık|open|tamamlanmış|completed)\s+)?(?:görev(?:iniz|inizin|in|i)?|tasks?)\b/iu.test(claim.after)
+      || /(?:gösterilen|dönen|shown|returned|en az|at least)\s+$/iu.test(claim.before)) return null;
+    const groupBy = row.data?.groupBy;
+    const groupLabel = claim.before.trimEnd().endsWith('—') ? claim.before.trimEnd().slice(0, -1).trim() : null;
+    let group = null;
+    if (groupBy === 'status' && statusLabels.has(groupLabel)) {
+      const status = statusLabels.get(groupLabel);
+      if (filters.statuses?.length && !filters.statuses.includes(status)) return { taskIds: [] };
+      group = { statuses: [status] };
+    } else if (groupBy === 'assignee' && groupLabel) {
+      const matching = (seed.people || []).filter(person => person.DisplayName === groupLabel);
+      if (matching.length === 1 && (filters.personSicil == null || filters.personSicil === matching[0].Sicil)) group = { personSicil: matching[0].Sicil };
+    } else if (groupBy === 'project' && groupLabel) {
+      const matching = seed.projects.filter(project => project.ProjectName === groupLabel
+        || `${project.ProjectCode} · ${project.ProjectName}` === groupLabel);
+      if (matching.length === 1 && (!filters.projectId || filters.projectId === matching[0].ProjectId)) group = { projectId: matching[0].ProjectId };
     }
+    if (groupBy && !group || row.data?.history && !group) return null;
+    const qualifier = taskQualifier(claim)?.[2];
+    const dueThisWeek = /(?:yedi günlük dönemde|seven.day window)(?: de)?\s*$/iu.test(claim.before) && /(?:termini var|due)/iu.test(claim.after);
+    const explicitTotal = label === 'toplam' || label === 'all' || /(?:^|\s)toplam\s+$/iu.test(claim.before);
+    const metric = dueThisWeek ? 'dueSoon' : explicitTotal || group ? 'total'
+      : ({ açık: 'open', gecikmiş: 'overdue', tamamlanmış: 'done', yapılacak: 'todo', 'devam eden': 'in_progress' })[qualifier];
+    if (!metric) return null;
+    const key = `${id}:${metric}:${groupLabel || ''}`;
+    if (!candidates.has(key)) candidates.set(key, population({ ...filters, ...group }, metric));
     return { taskIds: candidates.get(key) };
   };
 }

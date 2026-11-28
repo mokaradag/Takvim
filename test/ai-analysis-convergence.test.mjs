@@ -893,3 +893,14 @@ test('projeyle daraltılmış tüm görevler katmanı yalnız istenen proje okum
   assert.ok(turnViolations({ ...result, log: [{ query: 'portfolio', ok: true, params: {} }] }, expect, { live: true }).includes('bildirilmeyen kapsam okundu'));
   assert.ok(turnViolations({ ...result, log: [{ ...read, params: { ...read.params, projectId: 'yanlış' } }] }, expect, { live: true }).includes('bildirilmeyen kapsam okundu'));
 });
+
+test('katmanlı tüm kapsam ek bir sorumlusuz okumayı reddeder', async () => {
+  const { turnViolations } = await import('./helpers/phase4eScenario.mjs');
+  const expect = { scope: 'all', layers: [{ scope: 'all' }] };
+  const read = (assigneeMode) => ({ query: 'task-facts', ok: true, params: { assigneeMode } });
+  const result = { analysisContext: { scope: 'all' }, log: [read('any')], evidence: [] };
+  assert.deepEqual(turnViolations(result, expect), []);
+  assert.deepEqual(turnViolations({ ...result, log: [read('any'), read('unassigned')] }, expect), ['bildirilmeyen kapsam okundu']);
+  assert.deepEqual(turnViolations({ ...result, log: [read('unassigned')] }, expect),
+    ['kapsam okunmadı: all', 'bildirilmeyen kapsam okundu']);
+});

@@ -22,9 +22,9 @@ import { NOW } from './helpers/aiToolFixtures.mjs';
 import { businessDate } from '../src/domain/calendar/businessDate.js';
 import { uiRunDay } from '../scripts/ui-acceptance/uiSeed.mjs';
 import { temporalViolations, temporalPopulationViolations, resolveDays } from './helpers/temporalScenario.mjs';
-import { accountAnswer, claimCategory, claimNumber, claimPercent, descriptorProblems, fixtureTaskExpectation, incorrectBinding, selectEvidenceCases } from './helpers/evidenceCoverage.mjs';
+import { accountAnswer, claimCategory, claimNumber, claimPercent, descriptorProblems, fixtureTaskExpectation, incorrectBinding, selectEvidenceCases, taskClaimProblems } from './helpers/evidenceCoverage.mjs';
 
-const { normalizeEvidenceCards, hasBindingMarks } = await import('../src/domain/ai/evidenceCards.js');
+const { EVIDENCE_CARD_VERSION, normalizeEvidenceCards, hasBindingMarks } = await import('../src/domain/ai/evidenceCards.js');
 const { strongTexts } = await import('../src/features/ai/assistant/evidenceCardAnchors.js');
 
 const load = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
@@ -56,14 +56,10 @@ for (const scenario of SCENARIOS) {
     if (result.done.evidenceCards) assert.ok(cards, 'tanımlayıcı istemcinin katı doğrulamasından geçmeli');
     const strong = strongTexts(content);
     for (const anchor of cards?.anchors || []) assert.equal(strong[anchor.strong], anchor.text, 'bağ aynı kalın düğüme işaret etmeli');
-    const lateMilestone = item.id === 'g45' ? seed.tasks.filter(task => task.IsMilestone && task.Status !== 'done'
-      && task.TargetFinish && String(task.TargetFinish).slice(0, 10) < scenario.today
-      && seed.projects.some(project => project.ProjectId === task.ProjectId && project.ProjectName === 'Mevzuat Uyum')).map(task => task.TaskId) : null;
-    const fromFixture = fixtureTaskExpectation({ evidence: result.evidence, seed, sicil: scenario.sicil, today: scenario.today });
-    const expectedClaim = claim => lateMilestone && claim.before.endsWith('kilometre taşından ') && /^ gecikmiş/u.test(claim.after) ? { kind: 'tasks', taskIds: lateMilestone } : fromFixture(claim);
-    const claims = accountAnswer({ content, cards, finish: result.answer.finishReason, names, expectedClaim });
-    if (lateMilestone) assert.ok(claims.some(claim => claim.identityVerified), 'gecikmiş kilometre taşı kimlikleri bağımsız olarak doğrulanmalı');
     const expect = item.expect || {};
+    const expectedClaim = fixtureTaskExpectation({ evidence: result.evidence, seed, sicil: scenario.sicil, today: scenario.today,
+      taskPopulations: expect.taskPopulations });
+    const claims = accountAnswer({ content, cards, finish: result.answer.finishReason, names, expectedClaim });
     const finish = expect.finish || (expect.finishNot === 'stop' ? null : 'stop');
     const problems = descriptorProblems(content, result.done.evidenceCards);
     if (finish && result.answer.finishReason !== finish) problems.push(`beklenen bitiş: ${finish}`);
@@ -75,7 +71,10 @@ for (const scenario of SCENARIOS) {
     } else {
       problems.push(...turnViolations(result, expect));
     }
-    if (result.answer.finishReason === 'stop' && (!result.evidence.length || !/【R\d+】/u.test(content))) problems.push('kanıtlı yanıt yok');
+    if (result.answer.finishReason === 'stop') {
+      if (!result.evidence.length || !/【R\d+】/u.test(content)) problems.push('kanıtlı yanıt yok');
+      problems.push(...taskClaimProblems(claims, expect));
+    }
     report.push({ id: `${scenario.set}:${item.id}`, finish: result.answer.finishReason, problems, cards: cards?.cards.length || 0, ...(process.env.EVIDENCE_COVERAGE_TEXT ? { content } : {}),
       claims: claims.map(({ text, category, bound, card, result: outcome, reason, sentence, identityVerified }) => ({ text, category, bound, ...(identityVerified ? { identityVerified } : {}), ...(card ? { card } : {}), result: outcome, ...(reason ? { reason } : {}), ...(process.env.EVIDENCE_COVERAGE_TEXT ? { sentence } : {}) })) });
     assert.deepEqual(problems, [], 'vakanın beklenen sonucu ve kapsamı doğrulanmalı');
@@ -175,4 +174,93 @@ test('sayım uyuşmadığında sentetik nüfus beklentisi korunur', () => {
   const expected = expectation(claim);
   assert.deepEqual(expected, { taskIds: ['a', 'b'] });
   assert.match(incorrectBinding(claim, { kind: 'tasks', total: 1, items: [{ id: 'a', overdue: true }] }, expected), /kimlikleri/u);
+});
+
+test('görev nitelemesi etikette ve addan sonra da aynı cümlede doğrulanır', () => {
+  for (const [content, status, expected] of [
+    ['Open tasks: **2**', 'done', /açık/u],
+    ['Gecikmiş görevler: **2**', 'todo', /gecikmiş/u],
+    ['**2** tasks completed.', 'todo', /tamamlanmış/u],
+    ['**2** tasks. Completed today: the report.', 'todo', null]
+  ]) {
+    const [claim] = accountAnswer({ content, finish: 'stop' });
+    assert.equal(claim.category, 'taskCount');
+    const card = { kind: 'tasks', total: 2, items: [{ status }, { status }] };
+    const issue = incorrectBinding(claim, card);
+    if (expected) assert.match(issue, expected);
+    else assert.equal(issue, null);
+  }
+});
+
+test('tek nüfusun her görevi gecikmişse eşitlik muafiyeti uygulanmaz', () => {
+  const [single] = accountAnswer({ content: 'There are **5** tasks, each overdue.', finish: 'stop' });
+  assert.equal(single.result, 'beklenmedik-bağsız');
+  const [comparison] = accountAnswer({ content: 'The most overdue work is in Project A and Project B (**5** overdue tasks each).', finish: 'stop' });
+  assert.equal(comparison.reason, 'eşitlik');
+});
+
+test('İngilizce dönem farkı yalnız görev ölçüsünde karşılaştırma olarak doğrulanır', () => {
+  for (const [word, earlier, later] of [['fewer', 8, 6], ['more', 6, 8]]) {
+    const claims = accountAnswer({ content: `Last month, completed tasks totalled **${earlier}**; this month, **${later}** (**2** ${word}).`, finish: 'stop' });
+    assert.deepEqual(claims.map(claim => claim.category), ['taskCount', 'taskCount', 'taskCount']);
+    const diff = claims.at(-1);
+    const metrics = [earlier, later].map(value => ({ value: String(value) }));
+    assert.equal(incorrectBinding(diff, { kind: 'compare', metrics }), null);
+    assert.match(incorrectBinding(diff, { kind: 'compare', metrics: [...metrics].reverse() }), /yönü/u);
+    assert.match(incorrectBinding(diff, { kind: 'tasks', total: 2, items: [{}, {}] }), /karşılaştırma/u);
+    const activity = accountAnswer({ content: `Last month, recorded activity events totalled **${earlier}**; this month, **${later}** (**2** ${word}).`, finish: 'stop' });
+    assert.deepEqual(activity.map(claim => claim.category), ['other', 'other', 'other']);
+  }
+});
+
+test('görev sayısı beklenen bir yanıt yalnız alıntı, oran veya muafiyetle geçmez', () => {
+  for (const content of ['İşler gözden geçirildi. 【R1】', 'Oran **%50**. 【R1】', '**3** görev. 【R1】',
+    'The most overdue work is in Project A and Project B (**5** overdue tasks each). 【R1】']) {
+    const claims = accountAnswer({ content, finish: 'stop' });
+    assert.deepEqual(taskClaimProblems(claims), []);
+    assert.deepEqual(taskClaimProblems(claims, { taskCount: true }), ['beklenen görev sayısı yanıtta bulunmadı']);
+  }
+  const zero = accountAnswer({ content: '**0** açık görev. 【R1】', finish: 'stop' });
+  assert.deepEqual(taskClaimProblems(zero, { taskCount: true }), []);
+});
+
+test('sentetik nüfus yalnız etkin projeleri ve izinli atamaları kapsar', () => {
+  const seed = { projects: [0, false, 1, true, undefined].map((IsActive, index) => ({ ProjectId: `p${index}`, IsActive })),
+    executiveScope: [], taskAssignees: [0, 1, 2, 3, 4].map(index => ({ TaskId: `g${index}`, Sicil: 1 })),
+    tasks: [0, 1, 2, 3, 4, 5].map(index => ({ TaskId: `g${index}`, ProjectId: `p${index % 5}`, TargetFinish: '2026-09-15' })) };
+  const expected = fixtureTaskExpectation({
+    evidence: [{ evidenceId: 'R1', tool: 'rota_task_analytics', data: { filters: { assignee: 'me' } } }], seed, sicil: 1, today: '2026-09-30'
+  });
+  assert.deepEqual(expected({ category: 'taskCount', text: '3', before: '', after: ' gecikmiş görev', evidenceIds: ['R1'] }),
+    { taskIds: ['g2', 'g3', 'g4'] });
+});
+
+test('birleşik iddiada proje ve dönem nüfusları eşit toplamla yer değiştiremez', () => {
+  const day = '2026-09-15';
+  const taskId = id => `21000000-0000-4000-8000-${String(id).padStart(12, '0')}`;
+  const numbers = [1, 2, 3, 4, 5];
+  const seed = { projects: ['A', 'B'].map(ProjectName => ({ ProjectId: ProjectName, ProjectName, SourceType: 'MANUAL', LeadSicil: 1 })),
+    executiveScope: [], people: [{ DisplayName: 'Ayşe', Sicil: 1 }],
+    taskAssignees: numbers.map(id => ({ TaskId: taskId(id), Sicil: 1 })),
+    tasks: numbers.map(id => ({ TaskId: taskId(id), ProjectId: id < 4 ? 'A' : 'B',
+      Status: 'done', ActualFinish: id === 3 ? '2026-09-16' : day })) };
+  const taskPopulations = ['A', 'B'].map(project => ({
+    key: project, before: `proje ${project.toLowerCase()}: `, metric: 'done', required: true,
+    filters: { project, person: 'Ayşe', dateField: 'actualFinish', dateFrom: day, dateTo: day }
+  }));
+  const expectedClaim = fixtureTaskExpectation({ evidence: [], seed, sicil: 1, today: '2026-09-30', taskPopulations });
+  const content = 'Proje A: **2** tamamlanmış görev; proje B: **2** tamamlanmış görev. 【R1】【R2】';
+  const cards = [[1, 2], [4, 5]].map((ids, index) => ({
+    id: `c${index + 1}`, kind: 'tasks', total: 2, title: 'Tamamlanan görevler', tone: 'neutral', scopePartial: false,
+    generatedAt: '2026-09-30T09:00:00.000Z', unassigned: 0, undisclosed: 0, people: [], items: ids.map(id => ({ id: taskId(id), title: `Görev ${id}`,
+      project: id < 4 ? 'A' : 'B', status: 'done', overdue: false, hiddenAssignees: 0, assignment: 'visible', assignees: ['Ayşe'] }))
+  }));
+  const account = (anchors) => accountAnswer({ content, finish: 'stop', expectedClaim,
+    cards: { v: EVIDENCE_CARD_VERSION, cards, anchors: anchors.map((card, strong) => ({ card, strong, text: '2' })) } });
+  const correct = account(['c1', 'c2']);
+  assert.deepEqual(correct.map(claim => claim.result), ['doğru-bağlı', 'doğru-bağlı']);
+  assert.deepEqual(taskClaimProblems(correct, { taskPopulations }), []);
+  const swapped = account(['c2', 'c1']);
+  assert.deepEqual(swapped.map(claim => claim.result), ['yanlış-bağlı', 'yanlış-bağlı']);
+  assert.equal(taskClaimProblems(swapped, { taskPopulations }).length, 2);
 });

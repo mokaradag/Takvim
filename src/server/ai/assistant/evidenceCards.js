@@ -236,7 +236,7 @@ const ENTITY_TOOLS = Object.freeze({
 const ENTITY_LIST_LABELS = Object.freeze({ overdue: 'Gecikmiş görevler', openTasks: 'Açık görevler', open: 'Açık görevler', count: 'Görevler',
   'tasks.overdue': 'Gecikmiş görevler', 'tasks.open': 'Açık görevler' });
 const EN_ENTITY_LABELS = Object.freeze({
-  'Açık görev': 'Open tasks', 'Açık': 'Open', 'Devam eden': 'In progress', 'Gecikmiş': 'Overdue', '7 gün içinde terminli': 'Due within 7 days',
+  'Açık görev': 'Open tasks', 'Açık': 'Open', 'Devam eden': 'In progress', Devam: 'In progress', 'Gecikmiş': 'Overdue', '7 gün içinde terminli': 'Due within 7 days',
   '7 gün': '7 days', 'Görev': 'Tasks', 'Tamamlanan': 'Completed', 'Tamam.': 'Done', 'Gecikmiş görevler': 'Overdue tasks',
   'Açık görevler': 'Open tasks', 'Görevler': 'Tasks'
 });

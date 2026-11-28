@@ -147,6 +147,17 @@ test('ICE-2 kişi kartı doğrulanmış ölçüleri ve kişinin kayıtlı gecikm
   assert.doesNotMatch(JSON.stringify(card), /900100|sicil/i);
 });
 
+test('iş yükü koleksiyonunun devam sütunu yanıt diline uyar', () => {
+  const entry = workloadEntry([{ sicil: 900100, name: 'Ayşe Demir', openTasks: 4, inProgress: 1, overdue: 2, dueNext7Days: 1 }]);
+  for (const [locale, label] of [['en', 'In progress'], ['tr', 'Devam']]) {
+    const binding = bindings.entitiesBind({ tool: entry.tool, evidenceId: 'R2', rows: ['data.people.0'], locale });
+    const { cards: [card] } = build([['1', binding]], [entry], locale).descriptor;
+    assert.equal(card.kind, 'people');
+    assert.equal(card.columns[1], label);
+    assert.equal(card.rows[0].values[1], 1);
+  }
+});
+
 test('ICE-2 varlık olmayan satır (sorumlusuz, diğer) ve yolu bozuk satır varlık kartı üretmez', () => {
   const groups = [{ key: 'unassigned', label: 'Sorumlusuz', count: 2, open: 2, overdue: 1, done: 0 }];
   const entry = analyticsEntry('R1', { groupBy: 'project', groups });
