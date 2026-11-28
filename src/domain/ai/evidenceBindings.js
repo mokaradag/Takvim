@@ -47,6 +47,12 @@ const METRIC_TITLES = Object.freeze({
   finishSlipped: ['Planlanan bitişi kayan görevler', 'Tasks finishing later than planned'],
   finishEarlier: ['Planlanan bitişi öne alınan görevler', 'Tasks finishing earlier than planned'],
   finishUnchanged: ['Planlanan bitişi değişmeyen görevler', 'Tasks with unchanged planned finish'],
+  startSlipped: ['Planlanan başlangıcı kayan görevler', 'Tasks starting later than planned'],
+  missingDates: ['Baz ya da güncel plan bitişi eksik görevler', 'Tasks missing a baseline or current planned finish'],
+  directTasks: ['Düğüme doğrudan bağlı görevler', 'Tasks assigned directly to this node'],
+  subtreeTasks: ['Alt ağaçtaki görevler', 'Tasks in this subtree'],
+  subtreeOpen: ['Alt ağaçtaki açık görevler', 'Open tasks in this subtree'],
+  subtreeOverdue: ['Alt ağaçtaki gecikmiş görevler', 'Overdue tasks in this subtree'],
   visibleOccurrences: ['Görünür yinelemeler', 'Visible occurrences'], upcomingCount: ['Yaklaşan yinelemeler', 'Upcoming occurrences'],
   milestonesOpen: ['Açık kilometre taşları', 'Open milestones'], unassignedOpenTasks: ['Sorumlusuz açık görevler', 'Unassigned open tasks'],
   unrepresentedOpenTasks: ['Kişi satırlarında temsil edilemeyen açık görevler', 'Open tasks not represented in the person rows'],
@@ -66,7 +72,7 @@ export function factEvidenceId(fact) {
 /** Ölçünün kart tonu (yalnızca kartın vurgu rengi; olgu değildir). */
 export function metricTone(field) {
   const leaf = leafOf(field);
-  if (leaf === 'overdue') return 'overdue';
+  if (leaf === 'overdue' || leaf === 'subtreeOverdue') return 'overdue';
   if (leaf === 'done') return 'done';
   if (leaf === 'inProgress') return 'progress';
   if (leaf === 'dueNext7Days' || leaf === 'dueToday') return 'due';

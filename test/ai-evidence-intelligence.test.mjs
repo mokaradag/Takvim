@@ -508,3 +508,11 @@ test('kısmi not tablosu kesin toplamı ve gösterilen görevleri ayrı nüfusla
   assert.equal(total.taskIds, undefined);
   assert.deepEqual(subset.taskIds, taskIds);
 });
+
+test('iş ağacı ve baz plan kartları ilgili ölçüyü iki dilde adlandırır', () => {
+  const overdue = bindings.taskSetBind({ tool: 'rota_wbs_inspect', evidenceId: 'R1', field: 'data.nodes.0.subtreeOverdue', count: 2 });
+  assert.equal(overdue.title, 'Alt ağaçtaki gecikmiş görevler');
+  assert.equal(overdue.tone, 'overdue');
+  const delayed = bindings.taskSetBind({ tool: 'rota_baseline_compare', evidenceId: 'R1', field: 'data.counts.startSlipped', count: 2, locale: 'en' });
+  assert.equal(delayed.title, 'Tasks starting later than planned');
+});

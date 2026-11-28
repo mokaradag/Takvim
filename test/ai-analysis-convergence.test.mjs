@@ -880,3 +880,16 @@ test('nitelendirme her katmanın istenen kişi, proje ve örgüt düzeyini bağ�
   assert.ok(violations.includes('analiz kapsamı beklenenle aynı değil'));
   for (const scope of ['self', 'team/department', 'project', 'person']) assert.ok(violations.includes(`kapsam okunmadı: ${scope}`));
 });
+
+test('projeyle daraltılmış tüm görevler katmanı yalnız istenen proje okumasını kabul eder', async () => {
+  const { expectedAnalysisLayers, turnViolations } = await import('./helpers/phase4eScenario.mjs');
+  const plan = { scope: 'all', within: 'Kılavuz' };
+  const expected = expectedAnalysisLayers(plan, { projects: [{ ProjectId: 'abc', ProjectName: 'Kılavuz' }], people: [] });
+  assert.deepEqual(expected.problems, []);
+  const expect = { scope: plan.scope, layers: expected.layers };
+  const read = { query: 'task-facts', ok: true, params: { assigneeMode: 'any', projectId: 'abc' } };
+  const result = { analysisContext: { scope: 'all' }, log: [read], evidence: [] };
+  assert.deepEqual(turnViolations(result, expect, { live: true }), []);
+  assert.ok(turnViolations({ ...result, log: [{ query: 'portfolio', ok: true, params: {} }] }, expect, { live: true }).includes('bildirilmeyen kapsam okundu'));
+  assert.ok(turnViolations({ ...result, log: [{ ...read, params: { ...read.params, projectId: 'yanlış' } }] }, expect, { live: true }).includes('bildirilmeyen kapsam okundu'));
+});

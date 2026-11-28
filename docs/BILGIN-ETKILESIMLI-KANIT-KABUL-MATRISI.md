@@ -42,8 +42,9 @@ bellek içi SQL Server ikizi ve sentetik veri (`scripts/ui-acceptance/uiSeed.mjs
 
 ## ICE-2 kapıları
 
-Doğrulama tarihi: 28.11.2026 · Temel: `main` @ `72a04ca` (PR #126 birleşmiş) · Ortam: Linux kapsayıcı, Node 22, Chromium (Playwright),
-bellek içi SQL Server ikizi, yalnızca sentetik veri (kıyas kümelerinin tohumları ve `scripts/ui-acceptance` tohumları).
+Doğrulama tarihi: 28.11.2026 · Temel: `main` @ `72a04ca` (PR #126 birleşmiş).
+İlk ICE-2 koşusu Linux ve Node 22 ile, güncel yerel koşu Linux ve Node 24 ile yapıldı.
+İki koşu da sentetik veri ve bellek içi SQL Server ikizi kullandı. Tarayıcı denetimlerinde Chromium kullanıldı.
 
 | Kapı | Durum | Kanıt |
 | --- | --- | --- |
@@ -56,11 +57,11 @@ bellek içi SQL Server ikizi, yalnızca sentetik veri (kıyas kümelerinin tohum
 | G — Yaşam döngüsü | KARŞILANDI | ICE-1 kuralları değişmedi: yalnızca yeni, başarılı yanıt; 15 dakika; en yeni 6 yanıt; oturum hatasında temizleme; geri yükleme ve yeniden oynatmada kart yok (mevcut sınamalar geçer). |
 | H — Başarım | KISMEN DOĞRULANDI | İsteğe bağlı kart okumaları zorunlu araç okumalarından sonra kalan bütçeyi kullanır. Gerçek SQL Server ölçümü açık. İlk ICE-2 koşusunda aynı sentetik turlarda tam tur (12 tekrar, ilk 2 atılır): g31 214 → 262 ms, g05 185 → 243 ms, g45 değişmedi; ek SQL okuması tur başına 1–4, hepsi kimlikle sınırlı. Tanımlayıcı g31'de 87 KB. Kayıt kurulumu en kötü durumda (20.000 görev, 107 küme) ~112 ms. Tarayıcıda tıklamadan görünür karta medyan 17,0 ms, p95 21,7 ms (45 örnek); kart açma ve incelemede ağ isteği yok (görülen tek istek uygulamanın 60 saniyelik anlık görüntü yenilemesidir; etkileşimsiz ölçümle doğrulandı). |
 | I — Canlı model nitelendirmesi | YENİDEN KOŞULMADI | Tarihsel 114/114 ölçümü güncel kabul kanıtı sayılmaz. Nitelendirme şimdi bitişi, soru kapsamını, kullanıcıya görünen çapayı ve koşunun bütünlüğünü denetler. Model düzeni ile sunucu anlatımı ayrı raporlanır. |
-| J — Gerileme ve mimari bütünlük | KISMEN DOĞRULANDI | Güncel yerel koşuda 7.103/7.103 sınama, lint ve üretim derlemesi geçti. GitHub CI ayrıca izlenir. Yeni HTTP ucu, tablo, geçiş, zamanlanmış/arka plan işi, küresel değişken durum ya da bağımlılık yok. Yönetici raporu modülleri (`src/server/ai/report`, `src/domain/ai/report`) değiştirilmedi ve yeni modüllere bağımlı değildir. |
+| J — Gerileme ve mimari bütünlük | KISMEN DOĞRULANDI | Güncel yerel koşuda 7.105/7.105 sınama, lint ve üretim derlemesi geçti. GitHub CI ayrıca izlenir. Yeni HTTP ucu, tablo, geçiş, zamanlanmış/arka plan işi, küresel değişken durum ya da bağımlılık yok. Yönetici raporu modülleri (`src/server/ai/report`, `src/domain/ai/report`) değiştirilmedi ve yeni modüllere bağımlı değildir. |
 
 ### Güncel gerileme koşusu (ICE-2)
 
-Linux, Node 24 ve sentetik veriyle `npm test -- --test-concurrency=2` 7.103/7.103, `npm run lint` ve
+Linux, Node 24 ve sentetik veriyle `npm test` 7.105/7.105, `npm run lint` ve
 `npm run build` başarılı. Model ve gerçek SQL Server kabulü ayrı ölçümlerdir.
 
 ### Tarihsel tam takım, lint ve derleme (ICE-2)

@@ -250,9 +250,9 @@ vurgusuzdur ve bağlanmaz (satırlar zaten görünür). Model düzeni kapalıyke
   kartları mevcut cümlelerdeki adlara bağlanır.
 - İlk ICE-2 koşusunda aynı sentetik turlarda (bellek içi SQL ikizi) tam tur süresi: g31 214 → 262 ms, g05 185 → 243 ms, g45 değişmedi; ek SQL
   okuması tur başına 1–4. Güncel düzende isteğe bağlı kimlik okuması, zorunlu okumalardan sonra ortak SQL ve araç süresinin
-  kalan kısmını kullanır. Gerçek SQL Server süresi henüz ölçülmedi.
-- Kayıt kurulumu en kötü durumda (20.000 görev, 107 küme) ~112 ms (gecikme günü sıralama öncesinde bir kez hesaplanır).
-- Tarayıcıda tıklamadan görünür karta medyan 17,0 ms, p95 21,7 ms; kart açma ve incelemede ağ isteği yoktur.
+  kalan kısmını kullanır. Güncel düzende ek okuma sayısı ve ek süre henüz ölçülmedi. Gerçek SQL Server ölçümü de açık.
+- İlk ICE-2 koşusunda kayıt kurulumu en kötü durumda (20.000 görev, 107 küme) ~112 ms (gecikme günü sıralama öncesinde bir kez hesaplanır).
+- İlk ICE-2 koşusunda tarayıcıda tıklamadan görünür karta medyan 17,0 ms, p95 21,7 ms; kart açma ve incelemede ağ isteği yoktur.
 
 ## 14. Dosya haritası
 

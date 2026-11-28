@@ -150,7 +150,7 @@ test("aynı yanıttaki genel yol bildirimi de araç turunu açmaz", async (t) =>
   const { result, stack, inputs } = await turn(t, [
     general,
     (_input, rejectedStack) => {
-      rejectedReadCount = (rejectedStack.db.aiToolLog || []).filter(entry => entry.query === 'task-facts').length;
+      rejectedReadCount = (rejectedStack.db.aiToolLog || []).length;
       return { text: declared({ ...inProject(['tasks.total']), population: { tool: 'rota_task_analytics' }, fields: [{ metric: 'tasks.total', tool: 'rota_task_analytics', path: 'data.totals.total' }] }), toolCalls: [call('rota_task_analytics', { projectId: PROJECTS.FULL })] };
     }
   ], { user: `Radar projesinde kaç görev var? ${PROJECTS.FULL}` });

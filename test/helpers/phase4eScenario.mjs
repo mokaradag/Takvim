@@ -194,13 +194,14 @@ export function turnViolations(result, expect, { live = false } = {}) {
       if (mode === 'person') return `person|${row.params.personSicil ?? ''}${project}`;
       return row.params.projectId ? `project|${String(row.params.projectId).toLowerCase()}` : 'all|';
     };
+    const allowsPortfolio = layer => !layer.projectId && ['projects', 'all'].includes(layer.scope);
     const matches = (layer, key) => {
       const project = layer.projectId ? `|project:${String(layer.projectId).toLowerCase()}` : '';
       if (layer.scope === 'self') return key === `me|${project}`;
       if (layer.scope === 'team') return key === `team|${level(layer)}${project}`;
       if (layer.scope === 'person') return layer.sicil != null ? key === `person|${layer.sicil}${project}` : key.startsWith('person|');
       if (layer.scope === 'project') return layer.projectId != null ? key === `project|${String(layer.projectId).toLowerCase()}` : key.startsWith('project|');
-      return key === 'all|';
+      return key === (layer.projectId ? `project|${String(layer.projectId).toLowerCase()}` : 'all|');
     };
     // Gerekli kapsam yalnızca BAŞARILI okumayla karşılanır (başarısız okuma kapsamı okunmuş saymaz); bildirilmemiş kapsam denetimi
     // ise denenen her okumayı (başarısız olanlar ve portföy dahil) inceler.
@@ -208,12 +209,12 @@ export function turnViolations(result, expect, { live = false } = {}) {
     const okKeys = reads.filter((row) => row.ok === true && !(row.params.assigneeMode === 'unassigned')).map(signature);
     const portfolioRead = result.log.some((row) => row.query === 'portfolio' && row.ok === true);
     for (const layer of expect.layers.filter((layer) => !layer.optional)) {
-      const portfolio = ['projects', 'all'].includes(layer.scope) && portfolioRead;
+      const portfolio = allowsPortfolio(layer) && portfolioRead;
       if (!okKeys.some((key) => matches(layer, key)) && !portfolio) problems.push(`kapsam okunmadı: ${layer.scope}${layer.level ? `/${layer.level}` : ''}`);
     }
     const portfolioAttempted = result.log.some((row) => row.query === 'portfolio');
     if (keys.some((key) => !expect.layers.some((layer) => matches(layer, key)))
-      || (portfolioAttempted && !expect.layers.some((layer) => ['projects', 'all'].includes(layer.scope)))) problems.push('bildirilmeyen kapsam okundu');
+      || (portfolioAttempted && !expect.layers.some(allowsPortfolio))) problems.push('bildirilmeyen kapsam okundu');
     // Kanıtın kapsam imzası okumanınkiyle aynıdır (adlı kişi ve proje dahil): yetkisiz adlı kapsamın kanıtı da yakalanır.
     const evidenceKey = (row) => {
       const filters = row.data?.filters || {};

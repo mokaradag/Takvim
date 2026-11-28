@@ -22,6 +22,7 @@ görev sayısı bağlanır; kurulamıyorsa gerekçesi kabul matrisinde yazılıd
 | PLANLANDI | Kapsamı tanımlı, uygulama başlamadı. |
 | SÜRÜYOR | Uygulama ya da doğrulama devam ediyor. |
 | ENGELLİ | Dış bir engel nedeniyle ilerleyemiyor; engel kayıtlıdır. |
+| KISMEN DOĞRULANDI | Kabul kapılarının bir kısmı kanıtlandı; açık ölçümler kabul matrisinde izlenir. |
 | DOĞRULANDI | Kabul matrisindeki zorunlu kapılar gerçek kanıtla karşılandı; birleştirme bekliyor. |
 | TAMAMLANDI | Doğrulanmış artım ana dala birleştirildi. |
 
@@ -74,7 +75,7 @@ ICE-1 dışı (bilinçli olarak):
 
 ## ICE-2 — Gelişmiş Analitik ve Zamansal Kanıt Zekâsı
 
-**Durum: KISMEN DOĞRULANDI** (28.11.2026; kanıt kapsamı, canlı model ve gerçek SQL Server ölçümünün durumu kabul matrisinde izlenir.)
+**Durum: KISMEN DOĞRULANDI** (28.11.2026; kanıt kapsamı, canlı model ve gerçek SQL Server ölçümünün durumu kabul matrisinde izlenir. Zorunlu kapılar karşılanıp artım ana dala birleştirildiğinde TAMAMLANDI olur.)
 
 Birinci zorunlu hedef — **kapsamlı görev sayısı kanıtı.** ICE-1'den sonra karmaşık analitik yanıtlardaki görev sayılarının
 çoğu bağsızdı (sahibinin kıyas kümesinde kalın görev sayılarının ~%9'u). Kök nedenler ve giderimleri mimari §9'dadır: bağ
