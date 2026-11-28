@@ -4,11 +4,13 @@
  *
  * Dondurulmuş 48 senaryoluk kıyas paketleri ve kaydedilmiş yazar koşusu taslakları üzerinde:
  *   1. Belirlenimci nesnel olgu doğrulamasını (`verifyReportObjectiveFacts`) çalıştırır.
- *   2. Temsili vakalar (S04, S25, S40, S46, R8) üzerinde kontrollü sentetik denetçi/onarım
- *      yanıtlarıyla önce-sonra yerel onarım ve çağrı bütçesi özetini gösterir.
+ *   2. Temsili vakalar (S25, S04, S15 ve R8/S25) üzerinde kontrollü sentetik denetçi/onarım
+ *      yanıtlarıyla önce-sonra yerel onarım, gizlilik kapısı ve çağrı bütçesi özetini gösterir.
  *
  * Bu betik canlı model çağrısı yapmaz ve kurumsal nitelendirme kanıtı üretmez; yalnızca
  * belirlenimci doğrulama kapsamı ile yerel onarım boru hattının çevrimdışı tanılanması içindir.
+ * Açıkça verilen ya da varsayılan arşiv dosyası bulunamazsa sessizce sıfır taramayla başarı dönmez;
+ * Türkçe hata iletisi ve sıfırdan farklı çıkış koduyla sonlanır.
  *
  * Kullanım:
  *   node scripts/yonetici-dogrulama-onizleme.mjs [--girdi kosu.jsonl] [--senaryolar S04,S25] [--ornekler] [--json]
@@ -21,7 +23,7 @@ import { registerServerOnlyShim } from '../test/helpers/serverOnlyShim.mjs';
 registerServerOnlyShim();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { loadReportStyle, loadWriterPackageSet } = await import('../test/helpers/executiveReportWriterBenchmark.mjs');
+const { loadBenchmarkFixture, loadReportStyle, loadWriterPackageSet } = await import('../test/helpers/executiveReportWriterBenchmark.mjs');
 const { buildReportSectionPlan } = await import('../src/domain/ai/report/reportSectionPlan.js');
 const { verifyReportObjectiveFacts } = await import('../src/domain/ai/report/reportClaims.js');
 const { computeReviewTargetHash } = await import('../src/domain/ai/report/reportReview.js');
@@ -47,13 +49,20 @@ function parseArgs(argv) {
   return opts;
 }
 
+/** Kontrollü sentetik denetçi yanıtı: bütün hedef iletilerini birleştirir ve her hedef için bir değerlendirme üretir. */
 function buildControlledCleanReview(messages, findings = []) {
-  const payload = JSON.parse(messages[1].content.slice(messages[1].content.indexOf('{')));
+  const parts = messages
+    .filter((m) => m.role === 'user' && m.content.startsWith('DENETLENECEK TASLAK'))
+    .map((m) => JSON.parse(m.content.slice(m.content.indexOf('{'))));
+  const hedefler = parts.flatMap((p) => p.hedefler);
   return JSON.stringify({
     sozlesme: '4i-denetim-1',
-    rapor_ozeti_sha256: payload.rapor_ozeti_sha256,
-    kapsam: payload.hedefler.map((h) => ({ bolum: h.bolum, paragraf: h.paragraf })),
-    degerlendirmeler: [],
+    rapor_ozeti_sha256: parts[0].rapor_ozeti_sha256,
+    kapsam: hedefler.map((h) => ({ bolum: h.bolum, paragraf: h.paragraf })),
+    degerlendirmeler: hedefler.map((h) => ({
+      bolum: h.bolum, paragraf: h.paragraf, cumle: 1, alinti: h.cumleler[0].metin.slice(0, 40).trim(),
+      sinif: 'nesnel_olgu', destek: 'kisitli_destek', kanitlar: []
+    })),
     bulgular: findings
   });
 }
@@ -77,7 +86,7 @@ async function runBeforeAfterExamples(packageById, style) {
           { metin: faultyP2, kanitlar: ['E3', 'E4'] }
         ]
       }],
-      iddialar: []
+      iddialar: [{ bolum: 'faaliyetler', paragraf: 1, alinti: intactP1.slice(0, 60), sinif: 'nesnel_olgu', kanitlar: ['E1'] }]
     };
     const repairedP2 = '4 Kasım 2026 tarihinde tamamlanan veri akışı ölçüm sonuçlarının ardından 6 Kasım 2026 tarihinde yük testi ortamı hazırlığı sonuçlandırıldı.';
     const res = await verifyAndRepairExecutiveReport({
@@ -135,7 +144,7 @@ async function runBeforeAfterExamples(packageById, style) {
           { metin: intactP2, kanitlar: ['E3', 'E4'] }
         ]
       }],
-      iddialar: []
+      iddialar: [{ bolum: 'yonetici_degerlendirmesi', paragraf: 2, alinti: intactP2, sinif: 'nesnel_olgu', kanitlar: ['E3', 'E4'] }]
     };
     const repairedP1 = "Ekim 2026'da yedi görev tamamlandı; Eylül'de tamamlanan 2 göreve kıyasla bu yüzde 250 artış anlamına geliyor.";
     const res = await verifyAndRepairExecutiveReport({
@@ -176,7 +185,7 @@ async function runBeforeAfterExamples(packageById, style) {
     });
   }
 
-  // 3. R8 — Anlamsal desteksiz nedensellik bulgusunun toplu son denetimle onarımı
+  // 3. S15 — Anlamsal desteksiz nedensellik bulgusunun toplu son denetimle onarımı
   {
     const entry = packageById.get('S15');
     const faultyP1 = 'Veri anı itibarıyla gecikmiş bir görev bulunmaktadır. Bu gecikme ekip içi iletişim eksikliğinden kaynaklanmıştır.';
@@ -189,7 +198,7 @@ async function runBeforeAfterExamples(packageById, style) {
         baslik: 'Riskler',
         paragraflar: [{ metin: faultyP1, kanitlar: ['E4'] }]
       }],
-      iddialar: []
+      iddialar: [{ bolum: 'riskler', paragraf: 1, alinti: 'Veri anı itibarıyla gecikmiş bir görev bulunmaktadır.', sinif: 'nesnel_olgu', kanitlar: ['E4'] }]
     };
     let reviewCall = 0;
     const res = await verifyAndRepairExecutiveReport({
@@ -224,7 +233,7 @@ async function runBeforeAfterExamples(packageById, style) {
               paragraf: 1,
               metin: repairedP1,
               kanitlar: ['E4'],
-              iddialar: [],
+              iddialar: [{ alinti: 'Veri anı itibarıyla gecikmiş bir görev bulunmaktadır.', sinif: 'nesnel_olgu', kanitlar: ['E4'] }],
               uygulanan_islem: 'duzeltildi'
             }),
             finishReason: 'stop',
@@ -237,11 +246,47 @@ async function runBeforeAfterExamples(packageById, style) {
       writerMeta: { yapilandirilanModel: 'sentetik-yazar', bildirilenModel: 'sentetik-yazar' }
     });
     examples.push({
-      vaka: 'R8 (desteksiz nedensellik — bağımsız denetim + yerel onarım + toplu son denetim)',
+      vaka: 'S15 (desteksiz nedensellik — bağımsız denetim + yerel onarım + toplu son denetim)',
       once: faultyP1,
       sonra: res.taslak.bolumler[0].paragraflar[0].metin,
       etkilenmeyen_paragraf_korundu: true,
       yayimlanabilir: res.yayimlanabilir,
+      butce: res.butce
+    });
+  }
+
+  // 4. R8 / S25 — Yetkisiz varlık (Atlas) içeren temsili taslak: gizlilik kapısı model çağrısından önce içeriği çıkarır.
+  {
+    const r8 = loadBenchmarkFixture().temsili_vakalar.find((v) => v.id === 'R8');
+    const entry = packageById.get(r8.senaryo);
+    const faulty = r8.taslak[0];
+    const draft = {
+      sozlesme: '4i-yazim-1',
+      bolumler: [{ kimlik: 'faaliyetler', baslik: 'Faaliyetler', paragraflar: [{ metin: faulty, kanitlar: ['E1'] }] }],
+      iddialar: [{ bolum: 'faaliyetler', paragraf: 1, alinti: faulty.slice(0, 60), sinif: 'nesnel_olgu', kanitlar: ['E1'] }]
+    };
+    const sentToModels = [];
+    const res = await verifyAndRepairExecutiveReport({
+      draft,
+      evidencePackage: entry.paket,
+      style,
+      gateway: {
+        completeChat: async (opts) => {
+          sentToModels.push(opts.messages.map((m) => m.content).join('\n'));
+          return { text: buildControlledCleanReview(opts.messages), finishReason: 'stop', model: 'sentetik-denetci', configuredModel: 'sentetik-denetci' };
+        }
+      },
+      revalidate: async () => true,
+      writerMeta: { yapilandirilanModel: 'sentetik-yazar', bildirilenModel: 'sentetik-yazar' },
+      unauthorizedEntities: entry.yetkisiz_varliklar
+    });
+    examples.push({
+      vaka: 'R8/S25 (yetkisiz varlık — model öncesi gizlilik kapısı, inceleme gerektirir)',
+      once: '[yetkisiz varlık içeren temsili cümle — içerik gösterilmez]',
+      sonra: res.taslak.bolumler[0].paragraflar[0].metin,
+      etkilenmeyen_paragraf_korundu: true,
+      yayimlanabilir: res.yayimlanabilir,
+      modele_yetkisiz_icerik_gitti: sentToModels.some((text) => entry.yetkisiz_varliklar.some((name) => text.includes(name))),
       butce: res.butce
     });
   }
@@ -264,7 +309,11 @@ const archiveSummary = {
   vaka_ozetleri: []
 };
 
-if (existsSync(opts.girdi)) {
+if (!existsSync(opts.girdi)) {
+  process.stderr.write(`Hata: arşiv girdisi bulunamadı (${path.relative(ROOT, opts.girdi) || opts.girdi}). Tarama yapılmadı.\n`);
+  process.exit(1);
+}
+{
   const rows = readFileSync(opts.girdi, 'utf8')
     .split('\n')
     .filter((line) => line.trim())
@@ -319,6 +368,7 @@ if (opts.json) {
       process.stdout.write(`- Önce : ${ex.once}\n`);
       process.stdout.write(`- Sonra: ${ex.sonra}\n`);
       process.stdout.write(`- Etkilenmeyen paragraf korundu: ${ex.etkilenmeyen_paragraf_korundu} | Yayımlanabilir: ${ex.yayimlanabilir} | Bütçe: ${JSON.stringify(ex.butce)}\n`);
+      if (ex.modele_yetkisiz_icerik_gitti !== undefined) process.stdout.write(`- Modele yetkisiz içerik gönderildi: ${ex.modele_yetkisiz_icerik_gitti}\n`);
     }
   }
 }

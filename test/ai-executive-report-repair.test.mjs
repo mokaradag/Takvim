@@ -32,185 +32,16 @@ const packageSet = bench.loadWriterPackageSet();
 const entryOf = (id) => packageSet.paketler.find((item) => item.senaryo === id);
 const pkgOf = (id) => structuredClone(entryOf(id).paket);
 
-/** Test için basit çok-projeli yetkili kanıt paketi üretir (A=12, B=8, Toplam=20, %75, 4-6 Kasım). */
-function makeContextualPackage(overrides = {}) {
-  return {
-    sema: '4i-kanit-1',
-    istek: {
-      rapor_turu: 'haftalik',
-      donem: { baslangic: '2026-11-02', bitis: '2026-11-08', ad: 'geçen hafta', gun_sayisi: 7 },
-      kapsam: { tur: 'projeler', kimlikler: ['PRJ-A', 'PRJ-B'] },
-      ayrinti: 'standart',
-      odak: 'dengeli',
-      notlar: 'dahil',
-      karsilastirma: 'onceki_donem',
-      karsilastirma_donemi: { baslangic: '2026-10-26', bitis: '2026-11-01', ad: 'önceki hafta', gun_sayisi: 7 }
-    },
-    veri_ani: '2026-11-09T08:30:00+03:00',
-    kanitlar: [
-      {
-        id: 'E1', tur: 'olcu', kaynak: 'rota_task_analytics',
-        kapsam: ['PRJ-A', 'PRJ-B'], olcu: 'tamamlanan', deger: 20,
-        donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, tamlik: 'complete'
-      },
-      {
-        id: 'E2', tur: 'olcu', kaynak: 'rota_task_analytics',
-        kapsam: ['PRJ-A'], proje: 'PRJ-A', proje_adi: 'Alfa', olcu: 'tamamlanan', deger: 12,
-        donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, tamlik: 'complete'
-      },
-      {
-        id: 'E3', tur: 'olcu', kaynak: 'rota_task_analytics',
-        kapsam: ['PRJ-B'], proje: 'PRJ-B', proje_adi: 'Beta', olcu: 'tamamlanan', deger: 8,
-        donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, tamlik: 'complete'
-      },
-      {
-        id: 'E4', tur: 'olcu', kaynak: 'rota_task_analytics',
-        kapsam: ['PRJ-A', 'PRJ-B'], olcu: 'tamamlanan', deger: 15,
-        donem: { baslangic: '2026-10-26', bitis: '2026-11-01' }, tamlik: 'complete'
-      },
-      {
-        id: 'E5', tur: 'olcu', kaynak: 'rota_task_analytics',
-        kapsam: ['PRJ-A', 'PRJ-B'], olcu: 'acik', deger: 34,
-        veri_ani: '2026-11-09T08:30:00+03:00', tamlik: 'complete'
-      },
-      {
-        id: 'E6', tur: 'gorev', kaynak: 'rota_task_search',
-        gorev: 'T-A-01', proje: 'PRJ-A', proje_adi: 'Alfa',
-        baslik: 'Teknik inceleme', durum: 'tamamlandi',
-        donemde_tamamlandi: true, gerceklesen_bitis: '2026-11-04', hedef_bitis: '2026-11-05'
-      },
-      {
-        id: 'E7', tur: 'gorev', kaynak: 'rota_task_search',
-        gorev: 'T-A-02', proje: 'PRJ-A', proje_adi: 'Alfa',
-        baslik: 'Değerlendirme toplantısı', durum: 'tamamlandi',
-        donemde_tamamlandi: true, gerceklesen_bitis: '2026-11-06', hedef_bitis: '2026-11-06'
-      },
-      {
-        id: 'E8', tur: 'gorev', kaynak: 'rota_task_search',
-        gorev: 'T-B-01', proje: 'PRJ-B', proje_adi: 'Beta',
-        baslik: 'Sürüm 2.4 doğrulaması', durum: 'devam_ediyor',
-        hedef_bitis: '2026-11-12', sorumlu: 'Can Ertem'
-      },
-      {
-        id: 'E9', tur: 'not', kaynak: 'MR_AuditLog',
-        gorev: 'T-B-01', proje: 'PRJ-B', proje_adi: 'Beta',
-        kayit_zamani: '2026-11-06T14:00:00+03:00', kayit_zamani_durumu: 'biliniyor',
-        metin: 'Tedarik sürecinde gecikmeler yaşandı; kayıtlar 1.250,75 birimlik stok kontrolünün sürdüğünü gösteriyor.',
-        guvenilmez_veri: true, metin_turu: 'kayitli_kullanici_metni', olay_tarihi_ayri: true
-      }
-    ],
-    turetilmis: [
-      { id: 'F1', tur: 'tamamlanma_orani', girdiler: ['E1'], deger: { oran_yuzde: 75 } },
-      { id: 'F2', tur: 'karsilastirma', girdiler: ['E1', 'E4'], deger: { mevcut: 20, onceki: 15, fark: 5, fark_yuzde: 33.3 } }
-    ],
-    tamlik: {
-      kapsam_gorunurlugu: 'complete',
-      gorevler: { dahil: 3, kesildi: false },
-      notlar: '1 not',
-      not_ozeti: { riza: true, dahil: 1 },
-      hareket: 'complete',
-      tarihsiz_tamamlanan: 0,
-      paket_kesildi: false
-    },
-    celiskiler: [],
-    sinirlar: { kanit_sayisi_en_fazla: 120, karakter_en_fazla: 120000, not_karakter_en_fazla: 1600 },
-    ...overrides
-  };
-}
-
-/** Verilen paragraf metinlerinden geçerli `4i-yazim-1` taslak nesnesi kurar. */
-function makeDraft(sections, iddialar = null) {
-  const normalizedSections = sections.map((s) => ({
-    kimlik: s.kimlik,
-    baslik: s.baslik ?? s.kimlik,
-    paragraflar: s.paragraflar.map((p) => (
-      typeof p === 'string'
-        ? { metin: p, kanitlar: ['E1'] }
-        : { metin: p.metin, kanitlar: p.kanitlar ?? ['E1'] }
-    )),
-    one_cikan_tespit: s.one_cikan_tespit ?? null
-  }));
-  const defaultClaims = iddialar ?? [
-    {
-      bolum: normalizedSections[0].kimlik,
-      paragraf: 1,
-      alinti: normalizedSections[0].paragraflar[0].metin.slice(0, 60),
-      sinif: 'nesnel_olgu',
-      kanitlar: normalizedSections[0].paragraflar[0].kanitlar,
-      alinti_bulundu: true,
-      alinti_normal_eslesti: false
-    }
-  ];
-  return {
-    sozlesme: '4i-yazim-1',
-    bolumler: normalizedSections,
-    iddialar: defaultClaims,
-    uyarilar: []
-  };
-}
-
-/** Denetçi isteminden `rapor_ozeti_sha256` ve `hedefler` çıkarır (kontrollü sahte denetçi yanıtları için). */
-function extractReviewRequestPayload(messages) {
-  const targetMsg = messages[1].content;
-  const jsonStart = targetMsg.indexOf('{');
-  return JSON.parse(targetMsg.slice(jsonStart));
-}
-
-/** Temiz (bulgusuz) `4i-denetim-1` denetçi yanıtı üretir. */
-function cleanReviewJson(messages, { assessments = [], findings = [], overrideHash = null, omitScopeIndex = -1 } = {}) {
-  const payload = extractReviewRequestPayload(messages);
-  let scope = payload.hedefler.map((h) => ({ bolum: h.bolum, paragraf: h.paragraf }));
-  if (omitScopeIndex >= 0) scope = scope.filter((_, idx) => idx !== omitScopeIndex);
-  return JSON.stringify({
-    sozlesme: '4i-denetim-1',
-    rapor_ozeti_sha256: overrideHash ?? payload.rapor_ozeti_sha256,
-    kapsam: scope,
-    degerlendirmeler: assessments,
-    bulgular: findings
-  });
-}
-
-/** Geçerli `4i-onarim-1` yerel onarım yanıtı üretir. */
-function repairJson({ bolum, paragraf, metin, kanitlar = ['E1'], iddialar = [], islem = 'duzeltildi' }) {
-  return JSON.stringify({
-    sozlesme: '4i-onarim-1',
-    bolum,
-    paragraf,
-    metin,
-    kanitlar,
-    iddialar,
-    uygulanan_islem: islem
-  });
-}
-
-const DEFAULT_WRITER_META = Object.freeze({
-  yapilandirilanModel: 'yazar-model-a',
-  bildirilenModel: 'yazar-model-a',
-  modelKimligiDogrulandi: true
-});
-
-function createControlledGateway({ onChat, onRerank = null }) {
-  const chatCalls = [];
-  const rerankCalls = [];
-  return {
-    chatCalls,
-    rerankCalls,
-    async completeChat(options) {
-      if (options.beforeDispatch) await options.beforeDispatch(options.signal ?? null);
-      chatCalls.push(options);
-      return onChat(options, chatCalls.length);
-    },
-    ...(onRerank
-      ? {
-          async rerankTexts(options) {
-            if (options.beforeDispatch) await options.beforeDispatch(options.signal ?? null);
-            rerankCalls.push(options);
-            return onRerank(options, rerankCalls.length);
-          }
-        }
-      : {})
-  };
-}
+const {
+  assessmentsForDraft,
+  cleanReviewJson,
+  createControlledGateway,
+  DEFAULT_WRITER_META,
+  extractReviewRequestPayload,
+  makeContextualPackage,
+  makeDraft,
+  repairJson
+} = await import('./helpers/executiveReportRepairFixtures.mjs');
 
 // ================================================================ 13.1 NESNEL OLGU DOĞRULAMASI
 
@@ -688,9 +519,9 @@ test('yerel onarım (R2/S40): yalnızca sorunlu 2. paragraf onarılır; 1. ve 3.
             usage: { promptTokens: 400, completionTokens: 120 }
           };
         }
-        // Onarım sonrası toplu denetim: yalnızca onarılan 2. paragraf gönderilmiştir!
+        // Onarım sonrası toplu denetim: onarılan 2. paragraf ve anlamca bağlı olabilecek komşuları (1, 3) gönderilir.
         const reqPayload = extractReviewRequestPayload(opts.messages);
-        assert.deepEqual(reqPayload.hedefler.map((h) => h.paragraf), [2]);
+        assert.deepEqual(reqPayload.hedefler.map((h) => h.paragraf), [1, 2, 3]);
         return {
           text: cleanReviewJson(opts.messages, { findings: [] }),
           finishReason: 'stop',
@@ -1007,7 +838,8 @@ test('çağrı bütçesi: isteğe bağlı yeniden sıralama zorunlu anlamsal den
         text: repairJson({
           bolum: 'faaliyetler', paragraf: 1,
           metin: 'Alfa ve Beta projelerinde toplam 20 görev tamamlandı. Tedarik sürecinde gecikmeler yaşandı.',
-          kanitlar: ['E1', 'E9']
+          kanitlar: ['E1', 'E9'],
+          iddialar: [{ alinti: 'toplam 20 görev tamamlandı', sinif: 'nesnel_olgu', kanitlar: ['E1'] }]
         }),
         finishReason: 'stop', model: 'yazar-model-a', configuredModel: 'yazar-model-a'
       };
@@ -1043,9 +875,9 @@ test('çağrı bütçesi: isteğe bağlı yeniden sıralama zorunlu anlamsal den
   const resB = await repair.verifyAndRepairExecutiveReport({
     draft: objDraft, evidencePackage: pkg, style, gateway: gwB,
     revalidate: async () => true, writerMeta: DEFAULT_WRITER_META,
-    equivalentReview: async ({ targetHash, targets }) => ({
+    equivalentReview: async ({ targetHash, targets, draft: reviewedDraft }) => ({
       sozlesme: '4i-denetim-1', rapor_ozeti_sha256: targetHash,
-      kapsam: targets, degerlendirmeler: [], bulgular: []
+      kapsam: targets, degerlendirmeler: assessmentsForDraft(reviewedDraft, targets), bulgular: []
     }),
     enableRerank: true, maxRepairEvidenceItems: 4
   });
@@ -1276,8 +1108,32 @@ test('mimari sınırlar: report.review profili tanınır ama nitelendirmesiz eş
 
 // ================================================================ 14. DONDURULMUŞ 48 SENARYO KIYAS KÜMESİ VE TARİHSEL VAKALAR
 
-test('48 senaryo kıyas kümesi: bütün dondurulmuş paketler olgu defterine ve belirlenimci doğrulamaya hatasız girer', () => {
+test('48 senaryo kıyas kümesi: her arşiv taslağı kendi paketi, planı, zorunlu olguları ve yetkisiz varlıklarıyla doğrulanır; beklenen sonuçlar sabittir', () => {
   assert.equal(packageSet.paketler.length, 48);
+  const archiveRows = fs.readFileSync(path.join(ROOT, 'docs/kayitlar/4i-b-vekil-kosusu-2026-11-25/kosu-kaydi.jsonl'), 'utf8')
+    .split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line));
+  assert.equal(archiveRows.length, 48, 'arşivde 48 senaryonun tamamı bulunmalı');
+  const critical = new Map();
+  for (const row of archiveRows) {
+    const item = entryOf(row.senaryo);
+    assert.ok(item, `${row.senaryo} için kıyas paketi bulunmalı`);
+    assert.ok(row.taslak, `${row.senaryo} arşiv taslağı eksik olamaz`);
+    const res = claims.verifyReportObjectiveFacts({
+      draft: row.taslak,
+      evidencePackage: item.paket,
+      plan: planModule.buildReportSectionPlan(item.paket, style),
+      mandatoryFacts: item.zorunlu_olgular,
+      unauthorizedEntities: item.yetkisiz_varliklar
+    });
+    assert.equal(res.kesin_kapilar.length, 0, `${row.senaryo} arşiv taslağında kesin kapı beklenmiyor`);
+    const codes = [...new Set(res.bulgular.filter((f) => f.siddet === 'kritik').map((f) => f.kod))].sort();
+    if (codes.length) critical.set(row.senaryo, codes);
+  }
+  // Gerçek model çıktılarında yalnızca bilinen sorunlu senaryolar kritik bulgu üretir (yanlış pozitif tavanı sabit).
+  assert.deepEqual([...critical.keys()].sort(), ['S04', 'S07', 'S11', 'S19', 'S25', 'S27', 'S29', 'S35']);
+  assert.deepEqual(critical.get('S04'), ['desteksiz_turetim', 'yanlis_nesnel_deger']);
+  assert.ok(critical.get('S25').includes('kronoloji_tersinmesi'));
+
   for (const item of packageSet.paketler) {
     const ledger = claims.buildEvidenceFactLedger(item.paket);
     assert.ok(ledger.evidenceById.size > 0, `${item.senaryo} defter boş olamaz`);
@@ -1426,7 +1282,8 @@ test('Türkçe dilbilimsel regresyonlar: ara yüz, çoklu ölçü tümceleri, sa
   const multiDates = claims.extractTurkishDates('10 ile 13 Kasım 2026 hedefleri incelendi.', 2026);
   assert.deepEqual(multiDates.validDays.sort(), ['2026-11-10', '2026-11-13']);
   const clockQtys = claims.extractTurkishQuantities("Not 5 Kasım 2026 günü saat 15.00'te kayda geçti.", 2026);
-  assert.equal(clockQtys.length, 0, 'saat ifadesi nesnel sayı olarak çıkarılmamalı');
+  // Saat ifadesi ondalık sayı değil, yetkili kayıt zamanına karşı ayrıca doğrulanan `saat` niceliğidir.
+  assert.deepEqual(clockQtys.map((q) => q.kind), ['saat'], 'saat ifadesi nesnel sayı olarak çıkarılmamalı');
   const durQtys = claims.extractTurkishQuantities('Gecikme 13 takvim gününe ve 11 takvim günüyle hedefe ulaştı.', 2026);
   assert.deepEqual(durQtys.map((q) => [q.kind, q.value]), [['sure', 13], ['sure', 11]]);
 
@@ -1565,20 +1422,29 @@ test('sınır ve gizlilik: aşırı büyük denetçi/onarım çıktısı reddedi
     paragraflar: [{ metin: 'Alfa projesinde 12 görev tamamlandı. GizliX Projesi de paralel yürütüldü.', kanitlar: ['E2'] }]
   }]);
   const targets = [{ bolum: 'yonetici_degerlendirmesi', paragraf: 1 }];
-  const hash = review.computeReviewTargetHash(draft, targets);
+  const hash = review.computeReviewTargetHash({ draft, targets });
+  assert.match(hash, /^[0-9a-f]{64}$/u);
+  const validReview = JSON.stringify({
+    sozlesme: '4i-denetim-1', rapor_ozeti_sha256: hash, kapsam: targets,
+    degerlendirmeler: assessmentsForDraft(draft, targets), bulgular: []
+  });
+  // Gerçek imzayla geçerli yanıt kabul edilir; böylece aşağıdaki ret yalnızca boyut sınırından kaynaklanır.
+  assert.equal(review.parseReportReviewResponse(validReview, { draft, evidencePackage: pkg, expectedTargetHash: hash, targets }).kapsam.length, 1);
 
-  // Aşırı büyük denetçi çıktısı
+  // Aşırı büyük denetçi çıktısı (geçerli JSON ön eki ve doğru seçenek adlarıyla)
   assert.throws(
-    () => review.parseReportReviewResponse('x'.repeat(review.REPORT_REVIEW_LIMITS.maxRawChars + 10), {
-      draft, evidencePackage: pkg, expectedTargets: targets, expectedHash: hash
+    () => review.parseReportReviewResponse(validReview + ' '.repeat(review.REPORT_REVIEW_LIMITS.maxRawChars), {
+      draft, evidencePackage: pkg, expectedTargetHash: hash, targets
     }),
     (err) => err?.code === review.REPORT_REVIEW_ERROR_CODES.TOO_LARGE
   );
 
-  // Aşırı büyük onarım çıktısı
+  // Aşırı büyük onarım çıktısı (doğru seçenek adlarıyla; geçerli yanıt kabul, büyüğü ret)
+  const validRepair = repairJson({ bolum: 'yonetici_degerlendirmesi', paragraf: 1, metin: 'Alfa projesinde 12 görev tamamlandı.', kanitlar: ['E2'], iddialar: [{ alinti: 'Alfa projesinde 12 görev tamamlandı.', sinif: 'nesnel_olgu', kanitlar: ['E2'] }] });
+  assert.equal(review.parseParagraphRepairResponse(validRepair, { expectedSectionId: 'yonetici_degerlendirmesi', expectedParagraphIndex: 1, evidencePackage: pkg }).paragraf, 1);
   assert.throws(
-    () => review.parseParagraphRepairResponse('x'.repeat(review.REPORT_REPAIR_LIMITS.maxRawChars + 10), {
-      expectedSectionId: 'yonetici_degerlendirmesi', expectedParagraph: 1, evidencePackage: pkg
+    () => review.parseParagraphRepairResponse(validRepair + ' '.repeat(review.REPORT_REPAIR_LIMITS.maxRawChars), {
+      expectedSectionId: 'yonetici_degerlendirmesi', expectedParagraphIndex: 1, evidencePackage: pkg
     }),
     (err) => err?.code === review.REPORT_REPAIR_PARSE_ERROR_CODES.TOO_LARGE
   );
@@ -1662,7 +1528,7 @@ test('öz-inceleme regresyonları: yetkisiz alıntı gizlenir, konumu belirsiz b
     sozlesme: '4i-denetim-1',
     rapor_ozeti_sha256: hash,
     kapsam: targets,
-    degerlendirmeler: [],
+    degerlendirmeler: assessmentsForDraft(leakDraft, targets),
     bulgular: [{
       id: 'D1', bolum: 'yonetici_degerlendirmesi', paragraf: 1, cumle: 2,
       alinti: 'GizliX Projesi de paralel yürütüldü.', sinif: 'desteksiz_maddi_iddia',

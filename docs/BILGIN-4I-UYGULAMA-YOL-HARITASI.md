@@ -600,3 +600,28 @@ yeniden sıralamada `allowRetry` denetimi (`src/server/ai/aiGateway.js`), geliş
   süre ölçümü.
 - **Sonraki giriş noktası:** Kurum içi canlı 4I-B + 4I-C nitelendirmesi; kabul kapıları kapandıktan sonra 4I-D (kurumsal
   DOCX üretimi).
+
+### 2026-11-28 — Aşama 4I-C kök neden düzeltme ve yakınsama turu
+
+PR inceleme bulguları (127 satır içi dizi) ortak kök nedenlere indirgenerek giderildi; mimari, sözleşme kimlikleri
+(`4i-kanit-1`, `4i-yazim-1`, `4i-denetim-1`, `4i-onarim-1`), çağrı tavanı (`1 + ≤ 8 + ≤ 2 = ≤ 11`, anlamsal paragraf
+için ≤ 1 deneme) ve ileti sınırları (32 KiB) değiştirilmedi; yeni bağımlılık, uç, tablo veya arka plan işi eklenmedi.
+
+- **Türkçe metin işleme:** `src/domain/ai/report/reportTurkishText.js` — NFC + `tr-TR` katlama, kaynak konumlu belirteçler,
+  kapalı çekim eki zinciri, belirteç dizisiyle varlık/görev adı eşlemesi (yetkisiz/kanıt adlarından dinamik düzenli ifade
+  kurulmaz), belirteç tabanlı sayı sözcüğü çevirisi (`onu` zamiri, `yalnızca bir`, `sekize`, `on ikiye`) ve kip/olumsuzluk
+  ayrımlı tamamlanma yüklemi.
+- **Nesnel doğrulama:** ortak kapsam/ölçü/dönem/aralık çözümleyicisi (karşılaştırma işleçleri, çok varlıklı toplam türetimi ve
+  sınır akıl yürütmesi, görev kayıtlarından türetilen sayımlar), kaynak niteliği ayrı olgu defteri (not/belge sayıları,
+  proje sayıları, yüzdeler, kayıt saatleri, oran çiftleri), yüzde puanı/sonek yüzde/sıfır payda/çeyrek/saat türleri, olay
+  rolü tarihleri ve gecikme hesabı, yıl sınırı ve günsüz ay, cümle arası kronoloji, paragraf içi dönem taşıma, olumsuzlanan
+  açıklama ve paragrafa bağlı zorunlu olgu anahtarları.
+- **Güvenlik ve yayımlama:** model öncesi gizlilik arındırması (paragraf + iddia eki), denetçi çıktısında yetkisiz ad
+  taraması, doğrulanmış yazar/onarım/denetçi kimliği, hedef başına değerlendirme ve olumsuz değerlendirme–bulgu tutarlılığı,
+  gönderilen kanıt kimliği ve kanıt içeriğine bağlı özet, bayat bulgu geçersizleştirme, komşu paragraf son denetimi, son
+  çare sonrası anlamsal bağlam engeli, yetki kaynağı istisnalarının yutulmaması, teslim sonrası iptal ve dondurulmuş taslak.
+- **Sınama:** `test/ai-executive-report-repair.test.mjs` (32) ve yeni `test/yonetici-raporu-gerileme.test.mjs` (41) iki yönlü
+  (yanlış reddedilir / doğru kabul edilir) gerileme sınamaları; 48 arşiv taslağı kendi paket/plan/zorunlu olgu/yetkisiz varlık
+  girdileriyle doğrulanır (temiz 40, kritik bulgulu 8, kesin kapı 0; önceki tarama 30/18).
+- **Canlı model ve insan değerlendirmesi:** bu turda da canlı model koşusu, kurum içi nitelendirme ya da kör insan puanlaması
+  yapılmadı; sahte ağ geçidi sonuçları nitelendirme yerine geçmez.

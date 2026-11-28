@@ -1,10 +1,14 @@
 import 'server-only';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_PROFILES, AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
+import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import { validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
 import { requireWriterStyle } from '../../../domain/ai/report/reportSectionPlan.js';
 import {
   buildEvidenceFactLedger,
+  collectProtectedParagraphFacts,
+  createUnauthorizedEntityMatcher,
+  paragraphPreservesFacts,
   REPORT_CLAIM_CLASSES,
   REPORT_FINDING_SEVERITIES,
   REPORT_OBJECTIVE_FINDING_CODES,
@@ -16,17 +20,20 @@ import {
   buildParagraphRepairMessages,
   buildReportReviewMessages,
   computeReviewTargetHash,
+  deepFreezeDraft,
   getDraftBlock,
   listDraftTargets,
   paragraphLocationKey,
   parseParagraphRepairResponse,
   parseReportReviewResponse,
+  reconcileClaimAppendix,
   replaceDraftParagraph,
   REPORT_REPAIR_CONTRACT,
   REPORT_REVIEW_CONTRACT,
   REPORT_REVIEW_MODES,
   ReportRepairParseError,
-  ReportReviewError
+  ReportReviewError,
+  sanitizeDraftForModels
 } from '../../../domain/ai/report/reportReview.js';
 import { ServerPersistenceError } from '../../errors.js';
 import { AiError, isAiError } from '../aiErrors.js';
@@ -43,11 +50,12 @@ import {
  *
  * Akış:
  *   4I-A kanıt paketi → 4I-B anlatı taslağı (1 çağrı) → belirlenimci nesnel olgu denetimi (0 çağrı)
+ *   → gizlilik/güvenlik kapısına takılan içeriğin BÜTÜN temsillerden model öncesi çıkarılması
  *   → zorunlu bağımsız anlamsal destek denetimi (en çok 1 ilk çağrı) → sorunların konumlandırılması
  *   → gerektiğinde yerel paragraf onarımı (paragraf başına ≤ 2, anlamsal gerektirenlerde ≤ 1,
  *     rapor başına ≤ 8) → her onarımın belirlenimci yeniden doğrulanması (0 çağrı)
- *   → gerektiğinde toplu onarım sonrası anlamsal denetim (en çok 1 çağrı)
- *   → bütçe tükendiğinde belirlenimci çıkar/işaretle → güncel yetki ve rıza doğrulaması
+ *   → onarılan paragraflar ve anlamca bağlı komşuları için toplu onarım sonrası denetim (en çok 1 çağrı)
+ *   → bütçe tükendiğinde belirlenimci çıkar/işaretle → güncel yetki, rıza ve iptal doğrulaması
  *   → yayımlanabilir rapor veya inceleme gerektiren güvenli taslak.
  *
  * Toplam çağrı tavanı rapor başına kesin olarak 11'dir (1 yazım + 8 onarım + denetim/yeniden
@@ -76,6 +84,7 @@ export const REPORT_SEMANTIC_REVIEW_STATUS = Object.freeze({
   VERIFIED_EQUIVALENT: 'esdeger_denetim_dogrulandi',
   UNAVAILABLE: 'denetci_kullanilamiyor',
   NOT_INDEPENDENT: 'bagimsiz_model_degil',
+  IDENTITY_UNVERIFIED: 'model_kimligi_dogrulanamadi',
   INVALID_OUTPUT: 'gecersiz_denetci_ciktisi',
   POST_REPAIR_INCOMPLETE: 'onarim_sonrasi_denetim_eksik'
 });
@@ -165,6 +174,18 @@ async function assertStillAuthorized(revalidate, signal, timeoutMs, stage) {
       'Rapor doğrulama veya onarım sırasında yetki/rıza kapsamı değiştiği için içerik döndürülmedi.'
     );
   }
+}
+
+/**
+ * İptal, yetki/rıza değişimi, yetki doğrulama zaman aşımı ve yetki kaynağından gelen her sunucu hatası
+ * olağan model hatası gibi yutulmaz; kapalı başarısızlıkla yukarı iletilir.
+ */
+function isLifecycleError(error, signal) {
+  if (signal?.aborted) return true;
+  if (isAiError(error) && error.code === AI_ERROR_CODES.AI_CANCELLED) return true;
+  if (isAiError(error) && error.details?.reason === 'REPORT_REPAIR_REVALIDATION_TIMEOUT') return true;
+  // `AiError` de `ServerPersistenceError` türevidir; olağan model/sağlayıcı hatası yaşam döngüsü hatası sayılmaz.
+  return error instanceof ServerPersistenceError && !isAiError(error);
 }
 
 /**
@@ -297,41 +318,56 @@ export function createReportCallBudget({ initialWriterCalls = 0 } = {}) {
   });
 }
 
-/**
- * Bağımsız denetçinin fiilî yazardan gerçekten farklı bir model olduğunu doğrular.
- * Yalnızca profil adının farklı olması yetmez; hem yapılandırılan hem sağlayıcının bildirdiği
- * model kimlikleri karşılaştırılır.
- */
-export function assessIndependentReviewerIdentity({ writerIdentity, reviewerIdentity }) {
-  const reviewerConfigured = typeof reviewerIdentity?.configured === 'string' && reviewerIdentity.configured.trim()
-    ? reviewerIdentity.configured.trim() : null;
-  const reviewerReported = typeof reviewerIdentity?.reported === 'string' && reviewerIdentity.reported.trim()
-    ? reviewerIdentity.reported.trim() : null;
+/** Model kimliğini karşılaştırma için kanonikleştirir (harf düzeyi, sağlayıcı öneki ve `:etiket` farkı eşdeğer sayılır). */
+function canonicalModelIdentity(id) {
+  if (typeof id !== 'string' || !id.trim()) return null;
+  const lastSegment = id.trim().toLowerCase().split('/').at(-1);
+  return lastSegment.split(':')[0] || null;
+}
 
-  if (reviewerReported && reviewerConfigured && reviewerReported !== reviewerConfigured) {
-    return Object.freeze({ ok: false, reason: 'REPORT_REVIEW_MODEL_MISMATCH', configured: reviewerConfigured, reported: reviewerReported });
+function verifiedIdentity(identity) {
+  const configured = canonicalModelIdentity(identity?.configured);
+  const reported = canonicalModelIdentity(identity?.reported);
+  return { configured, reported, verified: Boolean(configured && reported && configured === reported) };
+}
+
+/**
+ * Bağımsız denetçinin fiilî yazardan VE kabul edilen her yerel onarım modelinden gerçekten farklı bir
+ * model olduğunu doğrular. Yapılandırma dizgisi gözlenen kimlik yerine geçmez: denetçinin ve her yazarın
+ * sağlayıcıca bildirilen kimliği bulunmalı ve yapılandırılanla eşleşmelidir. Eşdeğer takma adlar
+ * (harf düzeyi, sağlayıcı öneki, sürüm etiketi) aynı model sayılır.
+ */
+export function assessIndependentReviewerIdentity({ writerIdentity = null, authorIdentities = null, reviewerIdentity }) {
+  const reviewer = verifiedIdentity(reviewerIdentity);
+  const rawConfigured = typeof reviewerIdentity?.configured === 'string' && reviewerIdentity.configured.trim() ? reviewerIdentity.configured.trim() : null;
+  const rawReported = typeof reviewerIdentity?.reported === 'string' && reviewerIdentity.reported.trim() ? reviewerIdentity.reported.trim() : null;
+  const base = { configured: rawConfigured, reported: rawReported };
+  if (reviewer.configured && reviewer.reported && reviewer.configured !== reviewer.reported) {
+    return Object.freeze({ ok: false, reason: 'REPORT_REVIEW_MODEL_MISMATCH', ...base });
   }
-  const writerIds = new Set(
-    [writerIdentity?.configured, writerIdentity?.reported]
-      .filter((id) => typeof id === 'string' && id.trim())
-      .map((id) => id.trim())
-  );
-  const reviewerIds = new Set([reviewerConfigured, reviewerReported].filter(Boolean));
-  if (!writerIds.size || !reviewerIds.size) {
-    return Object.freeze({ ok: false, reason: 'MODEL_IDENTITY_UNVERIFIED', configured: reviewerConfigured, reported: reviewerReported });
+  const authors = (Array.isArray(authorIdentities) ? authorIdentities : [writerIdentity]).filter(Boolean);
+  const authorIds = new Set();
+  for (const author of authors) {
+    const a = verifiedIdentity(author);
+    if (a.configured) authorIds.add(a.configured);
+    if (a.reported) authorIds.add(a.reported);
   }
-  for (const id of reviewerIds) {
-    if (writerIds.has(id)) {
-      return Object.freeze({ ok: false, reason: 'REVIEWER_SAME_AS_WRITER', configured: reviewerConfigured, reported: reviewerReported });
-    }
+  for (const id of [reviewer.configured, reviewer.reported]) {
+    if (id && authorIds.has(id)) return Object.freeze({ ok: false, reason: 'REVIEWER_SAME_AS_WRITER', ...base });
   }
-  return Object.freeze({
-    ok: true,
-    reason: null,
-    configured: reviewerConfigured,
-    reported: reviewerReported,
-    verified: Boolean(reviewerReported && reviewerConfigured && reviewerReported === reviewerConfigured)
-  });
+  if (!reviewer.verified) {
+    return Object.freeze({ ok: false, reason: 'MODEL_IDENTITY_UNVERIFIED', ...base });
+  }
+  if (!authors.length || authors.some((author) => !verifiedIdentity(author).verified)) {
+    return Object.freeze({ ok: false, reason: 'AUTHOR_IDENTITY_UNVERIFIED', ...base });
+  }
+  return Object.freeze({ ok: true, reason: null, ...base, verified: true });
+}
+
+function identityStatus(reason) {
+  if (reason === 'REVIEWER_SAME_AS_WRITER') return REPORT_SEMANTIC_REVIEW_STATUS.NOT_INDEPENDENT;
+  if (reason === 'MODEL_IDENTITY_UNVERIFIED' || reason === 'AUTHOR_IDENTITY_UNVERIFIED') return REPORT_SEMANTIC_REVIEW_STATUS.IDENTITY_UNVERIFIED;
+  return REPORT_SEMANTIC_REVIEW_STATUS.INVALID_OUTPUT;
 }
 
 function addTokenUsage(acc, usage) {
@@ -362,6 +398,22 @@ function applySafeRerankOrder(relevantEvidence, scores) {
     ...relevantEvidence,
     kanitlar: Object.freeze(reordered)
   });
+}
+
+/** Onarılan paragrafların aynı bölümdeki komşularını (anlamca bağımlı olabilecek bağlam) hedefe ekler. */
+function expandWithNeighbors(draft, targets) {
+  const out = new Map();
+  for (const t of targets) {
+    out.set(paragraphLocationKey(t.bolum, t.paragraf), { bolum: t.bolum, paragraf: t.paragraf });
+    if (!Number.isSafeInteger(t.paragraf)) continue;
+    for (const neighbor of [t.paragraf - 1, t.paragraf + 1]) {
+      if (getDraftBlock(draft, t.bolum, neighbor)) out.set(paragraphLocationKey(t.bolum, neighbor), { bolum: t.bolum, paragraf: neighbor });
+    }
+  }
+  const order = new Map(listDraftTargets(draft).map((t, idx) => [paragraphLocationKey(t.bolum, t.paragraf), idx]));
+  return Object.freeze([...out.entries()]
+    .sort((a, b) => (order.get(a[0]) ?? 0) - (order.get(b[0]) ?? 0))
+    .map(([, t]) => Object.freeze(t)));
 }
 
 /**
@@ -450,18 +502,21 @@ export async function verifyAndRepairExecutiveReport({
   if (!workingDraft || !Array.isArray(workingDraft.bolumler) || workingDraft.bolumler.length === 0) {
     throw repairFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_DRAFT_MISSING');
   }
+  if (!Array.isArray(workingDraft.iddialar)) workingDraft.iddialar = [];
   const writerStyle = requireWriterStyle(style);
+  const originalDraft = structuredClone(workingDraft);
 
   // Yaşam döngüsü sınırı 1: Başlangıç yetki ve rıza doğrulaması
   await assertStillAuthorized(revalidate, signal, boundedTimeoutMs, 'baslangic');
 
   const ledger = buildEvidenceFactLedger(evidenceSnapshot, { documentPlan });
-  const writerIdentity = {
+  const isUnauthorized = createUnauthorizedEntityMatcher(unauthorizedEntities);
+  // Denetçinin bağımsızlığı yazar VE kabul edilen her onarım modeline karşı sınanır.
+  const authorIdentities = [{
     configured: writerMeta?.yapilandirilanModel ?? null,
     reported: writerMeta?.bildirilenModel ?? null
-  };
+  }];
 
-  // Yardımcı: nesnel doğrulama
   const runObjectiveCheck = (targetDraft) => verifyReportObjectiveFacts({
     draft: targetDraft,
     evidencePackage: evidenceSnapshot,
@@ -476,33 +531,80 @@ export async function verifyAndRepairExecutiveReport({
   // 1. Belirlenimci nesnel olgu denetimi (0 model çağrısı)
   let objectiveResult = runObjectiveCheck(workingDraft);
 
+  // 1b. Gizlilik/güvenlik kapısı: yasak içerik HERHANGİ bir model çağrısından önce bütün temsillerden çıkarılır.
+  const sanitized = sanitizeDraftForModels(workingDraft, objectiveResult.bulgular, { isUnauthorized });
+  const confidentialityGateTriggered = sanitized.triggered;
+  const sanitizeMarkers = sanitized.markers;
+  if (sanitized.draft !== workingDraft) {
+    workingDraft = sanitized.draft;
+    objectiveResult = runObjectiveCheck(workingDraft);
+  }
+
   // 2. Zorunlu bağımsız anlamsal destek denetimi (ilk taslak — en çok 1 model çağrısı)
   const semanticState = {
     status: REPORT_SEMANTIC_REVIEW_STATUS.UNAVAILABLE,
     completed: false,
     independentModel: false,
-    configuredModel: null,
-    reportedModel: null,
     usingEquivalent: false,
     findings: [],
-    assessments: []
+    assessments: [],
+    reviewers: [],
+    verifiedTexts: new Map()
+  };
+
+  /** Model çağrısını yapar; yetki doğrulama kancasından gelen her hatayı yakalayıp özgün biçimiyle yukarı iletir. */
+  const callModel = async (options, stage) => {
+    const lifecycle = { error: null };
+    try {
+      return await gateway.completeChat({
+        ...options,
+        signal,
+        requireText: true,
+        callerInput: false,
+        allowRetry: false,
+        beforeDispatch: async (dispatchSignal) => {
+          try {
+            await assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedTimeoutMs, stage);
+          } catch (error) {
+            lifecycle.error = error;
+            throw error;
+          }
+        }
+      });
+    } catch (error) {
+      if (lifecycle.error) throw lifecycle.error;
+      if (isLifecycleError(error, signal)) throw error;
+      return { failed: true, reason: error?.code ?? 'MODEL_CALL_FAILED' };
+    }
   };
 
   const invokeModelReview = async ({ targetDraft, targets, mode, selectedEvidenceIds = null, isPostRepair = false }) => {
     cancelled(signal);
-    // Kayıt verilmişse sağlayıcı çağrısından ÖNCE bağımsızlık ve profil ön denetimi yap (gereksiz çağrıyı önle).
+    // Yazarın (ve onarım modellerinin) gerçek kimliği doğrulanmamışsa bağımsızlık kanıtlanamaz; çağrı yapılmaz.
+    if (authorIdentities.some((a) => !verifiedIdentity(a).verified)) {
+      return { ok: false, status: REPORT_SEMANTIC_REVIEW_STATUS.IDENTITY_UNVERIFIED, reason: 'AUTHOR_IDENTITY_UNVERIFIED' };
+    }
     if (registry) {
       const resolved = resolveModelProfile(registry, AI_REPORT_PROFILES.REVIEW);
       if (!resolved.ok) {
         return { ok: false, status: REPORT_SEMANTIC_REVIEW_STATUS.UNAVAILABLE, reason: resolved.reason };
       }
       const precheck = assessIndependentReviewerIdentity({
-        writerIdentity,
+        authorIdentities,
         reviewerIdentity: { configured: resolved.route.model, reported: null }
       });
       if (!precheck.ok && precheck.reason === 'REVIEWER_SAME_AS_WRITER') {
         return { ok: false, status: REPORT_SEMANTIC_REVIEW_STATUS.NOT_INDEPENDENT, reason: precheck.reason, configured: resolved.route.model };
       }
+    }
+
+    // İstem bütçe ayrılmadan ÖNCE ve hata sınırı içinde kurulur; sığmayan istek güvenli inceleme durumuna döner.
+    let built;
+    try {
+      built = buildReportReviewMessages({ draft: targetDraft, evidencePackage: evidenceSnapshot, style: writerStyle, targets, mode, selectedEvidenceIds, plan });
+    } catch (error) {
+      if (error instanceof ReportReviewError) return { ok: false, status: REPORT_SEMANTIC_REVIEW_STATUS.UNAVAILABLE, reason: error.code };
+      throw error;
     }
 
     if (isPostRepair) {
@@ -517,88 +619,41 @@ export async function verifyAndRepairExecutiveReport({
       callBudget.reserveInitialReview();
     }
 
-    const built = buildReportReviewMessages({
-      draft: targetDraft,
-      evidencePackage: evidenceSnapshot,
-      style: writerStyle,
-      targets,
-      mode,
-      selectedEvidenceIds
-    });
-
-    let result;
-    try {
-      result = await gateway.completeChat({
-        profile: AI_REPORT_PROFILES.REVIEW,
-        messages: built.messages,
-        maxOutputTokens: REVIEW_MAX_OUTPUT_TOKENS,
-        sampling: REPORT_REVIEW_SAMPLING,
-        signal,
-        requireText: true,
-        callerInput: false,
-        allowRetry: false,
-        beforeDispatch: (dispatchSignal) => assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedTimeoutMs, isPostRepair ? 'onarim_sonrasi_denetim_gonderim' : 'ilk_denetim_gonderim')
-      });
-    } catch (error) {
-      if (signal?.aborted || (isAiError(error) && error.code === AI_ERROR_CODES.AI_CANCELLED)) throw error;
-      if (error instanceof ServerPersistenceError && error.code === 'AUTHORIZATION_CHANGED') throw error;
-      if (isAiError(error) && error.details?.reason === 'REPORT_REPAIR_REVALIDATION_TIMEOUT') throw error;
-      return { ok: false, status: REPORT_SEMANTIC_REVIEW_STATUS.UNAVAILABLE, reason: error?.code ?? 'REVIEWER_CALL_FAILED' };
-    }
+    const result = await callModel({
+      profile: AI_REPORT_PROFILES.REVIEW,
+      messages: built.messages,
+      maxOutputTokens: REVIEW_MAX_OUTPUT_TOKENS,
+      sampling: REPORT_REVIEW_SAMPLING
+    }, isPostRepair ? 'onarim_sonrasi_denetim_gonderim' : 'ilk_denetim_gonderim');
+    if (result?.failed) return { ok: false, status: REPORT_SEMANTIC_REVIEW_STATUS.UNAVAILABLE, reason: result.reason };
 
     addTokenUsage(tokenUsage, result?.usage);
     cancelled(signal);
     await assertStillAuthorized(revalidate, signal, boundedTimeoutMs, isPostRepair ? 'onarim_sonrasi_denetim_sonrasi' : 'ilk_denetim_sonrasi');
 
     const identity = assessIndependentReviewerIdentity({
-      writerIdentity,
+      authorIdentities,
       reviewerIdentity: { configured: result?.configuredModel ?? null, reported: result?.model ?? null }
     });
     if (!identity.ok) {
-      return {
-        ok: false,
-        status: identity.reason === 'REVIEWER_SAME_AS_WRITER'
-          ? REPORT_SEMANTIC_REVIEW_STATUS.NOT_INDEPENDENT
-          : REPORT_SEMANTIC_REVIEW_STATUS.INVALID_OUTPUT,
-        reason: identity.reason,
-        configured: identity.configured,
-        reported: identity.reported
-      };
+      return { ok: false, status: identityStatus(identity.reason), reason: identity.reason, configured: identity.configured, reported: identity.reported };
     }
-
     if (isAbnormalFinishReason(result?.finishReason)) {
-      return {
-        ok: false,
-        status: REPORT_SEMANTIC_REVIEW_STATUS.INVALID_OUTPUT,
-        reason: 'REVIEW_TRUNCATED',
-        configured: identity.configured,
-        reported: identity.reported
-      };
+      return { ok: false, status: REPORT_SEMANTIC_REVIEW_STATUS.INVALID_OUTPUT, reason: 'REVIEW_TRUNCATED', configured: identity.configured, reported: identity.reported };
     }
-
     try {
       const parsed = parseReportReviewResponse(result.text, {
         draft: targetDraft,
         evidencePackage: evidenceSnapshot,
         expectedTargetHash: built.targetHash,
-        targets: built.targets
+        targets: built.targets,
+        knownEvidenceIds: built.evidenceIds,
+        isUnauthorized
       });
-      return {
-        ok: true,
-        status: REPORT_SEMANTIC_REVIEW_STATUS.VERIFIED_INDEPENDENT,
-        configured: identity.configured,
-        reported: identity.reported,
-        parsed
-      };
+      return { ok: true, status: REPORT_SEMANTIC_REVIEW_STATUS.VERIFIED_INDEPENDENT, configured: identity.configured, reported: identity.reported, parsed, targets: built.targets };
     } catch (error) {
       if (error instanceof ReportReviewError) {
-        return {
-          ok: false,
-          status: REPORT_SEMANTIC_REVIEW_STATUS.INVALID_OUTPUT,
-          reason: error.code,
-          configured: identity.configured,
-          reported: identity.reported
-        };
+        return { ok: false, status: REPORT_SEMANTIC_REVIEW_STATUS.INVALID_OUTPUT, reason: error.code, configured: identity.configured, reported: identity.reported };
       }
       throw error;
     }
@@ -606,27 +661,37 @@ export async function verifyAndRepairExecutiveReport({
 
   const invokeEquivalentReview = async ({ targetDraft, targets, mode }) => {
     cancelled(signal);
+    // Kanca hedefleri değiştirse bile özet, kanca girdisi, kapsam doğrulaması ve sonuç döngüsü aynı değişmez anlık görüntüyü kullanır.
+    const frozenTargets = Object.freeze(targets.map((t) => Object.freeze({ bolum: t.bolum, paragraf: t.paragraf })));
+    const context = { mod: mode, esdeger_denetim: true };
+    const targetHash = computeReviewTargetHash({ draft: targetDraft, targets: frozenTargets, context });
     await assertStillAuthorized(revalidate, signal, boundedTimeoutMs, 'esdeger_denetim');
-    const targetHash = computeReviewTargetHash({ draft: targetDraft, targets });
-    const raw = await equivalentReview({
-      draft: structuredClone(targetDraft),
-      targets,
-      mode,
-      targetHash,
-      evidencePackage: structuredClone(evidenceSnapshot),
-      signal
-    });
+    let text;
+    try {
+      const raw = await raceWithCancel(() => equivalentReview({
+        draft: structuredClone(targetDraft),
+        targets: structuredClone(frozenTargets),
+        mode,
+        targetHash,
+        evidencePackage: structuredClone(evidenceSnapshot),
+        signal
+      }), signal, null);
+      text = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    } catch (error) {
+      if (isLifecycleError(error, signal)) throw error;
+      return { ok: false, status: REPORT_SEMANTIC_REVIEW_STATUS.UNAVAILABLE, reason: 'EQUIVALENT_REVIEW_FAILED' };
+    }
     cancelled(signal);
     await assertStillAuthorized(revalidate, signal, boundedTimeoutMs, 'esdeger_denetim_sonrasi');
-    const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
     try {
       const parsed = parseReportReviewResponse(text, {
         draft: targetDraft,
         evidencePackage: evidenceSnapshot,
         expectedTargetHash: targetHash,
-        targets
+        targets: frozenTargets,
+        isUnauthorized
       });
-      return { ok: true, status: REPORT_SEMANTIC_REVIEW_STATUS.VERIFIED_EQUIVALENT, parsed };
+      return { ok: true, status: REPORT_SEMANTIC_REVIEW_STATUS.VERIFIED_EQUIVALENT, parsed, targets: frozenTargets };
     } catch (error) {
       if (error instanceof ReportReviewError) {
         return { ok: false, status: REPORT_SEMANTIC_REVIEW_STATUS.INVALID_OUTPUT, reason: error.code };
@@ -635,56 +700,51 @@ export async function verifyAndRepairExecutiveReport({
     }
   };
 
+  const recordReview = (res, stage) => {
+    semanticState.reviewers.push(Object.freeze({
+      asama: stage,
+      durum: res.status,
+      yapilandirilan_model: res.configured ?? null,
+      bildirilen_model: res.reported ?? null,
+      degerlendirme_sayisi: res.parsed?.degerlendirmeler?.length ?? 0
+    }));
+    if (res.ok) {
+      for (const t of res.targets) {
+        semanticState.verifiedTexts.set(paragraphLocationKey(t.bolum, t.paragraf), getDraftBlock(workingDraft, t.bolum, t.paragraf)?.metin ?? null);
+      }
+    }
+  };
+
   const allInitialTargets = listDraftTargets(workingDraft);
-  if (typeof equivalentReview === 'function') {
-    const eqRes = await invokeEquivalentReview({
-      targetDraft: workingDraft,
-      targets: allInitialTargets,
-      mode: REPORT_REVIEW_MODES.INITIAL
-    });
-    semanticState.usingEquivalent = true;
-    semanticState.status = eqRes.status;
-    if (eqRes.ok) {
-      semanticState.completed = true;
-      semanticState.findings = [...eqRes.parsed.bulgular];
-      semanticState.assessments = [...eqRes.parsed.degerlendirmeler];
-    }
-  } else {
-    const modelRes = await invokeModelReview({
-      targetDraft: workingDraft,
-      targets: allInitialTargets,
-      mode: REPORT_REVIEW_MODES.INITIAL,
-      isPostRepair: false
-    });
-    semanticState.status = modelRes.status;
-    semanticState.configuredModel = modelRes.configured ?? null;
-    semanticState.reportedModel = modelRes.reported ?? null;
-    if (modelRes.ok) {
-      semanticState.completed = true;
-      semanticState.independentModel = true;
-      semanticState.findings = [...modelRes.parsed.bulgular];
-      semanticState.assessments = [...modelRes.parsed.degerlendirmeler];
-    }
+  const initialRes = typeof equivalentReview === 'function'
+    ? await invokeEquivalentReview({ targetDraft: workingDraft, targets: allInitialTargets, mode: REPORT_REVIEW_MODES.INITIAL })
+    : await invokeModelReview({ targetDraft: workingDraft, targets: allInitialTargets, mode: REPORT_REVIEW_MODES.INITIAL });
+  semanticState.usingEquivalent = typeof equivalentReview === 'function';
+  semanticState.status = initialRes.status;
+  recordReview(initialRes, REPORT_REVIEW_MODES.INITIAL);
+  if (initialRes.ok) {
+    semanticState.completed = true;
+    semanticState.independentModel = !semanticState.usingEquivalent;
+    semanticState.findings = [...initialRes.parsed.bulgular];
+    semanticState.assessments = [...initialRes.parsed.degerlendirmeler];
   }
 
   // 3. Sorunları paragraf bazında konumlandır ve grupla
-  const actionableFindingsOf = (objRes, semFindings) => {
+  const actionableFindingsOf = (objRes, semFindings, { forRepair }) => {
     const list = [];
     for (const f of objRes.bulgular) {
-      if (f.siddet === REPORT_FINDING_SEVERITIES.WARNING) continue;
+      if (f.siddet === REPORT_FINDING_SEVERITIES.WARNING || f.iddia_eki) continue;
+      // İddia eki tutarsızlığı ekin sorunudur; son çarede doğrulanmış düzyazıyı maskeleme gerekçesi olamaz.
+      if (!forRepair && f.kod === REPORT_OBJECTIVE_FINDING_CODES.APPENDIX_INCONSISTENCY && !Number.isSafeInteger(f.cumle)) continue;
       if (f.paragraf !== null) {
         list.push(f);
-      } else if (f.kod === REPORT_OBJECTIVE_FINDING_CODES.MISSING_MANDATORY_FACT) {
-        // Bölüm/rapor düzeyi eksik zorunlu olguyu ilgili bölümün son paragrafına bağla.
-        const sec = workingDraft.bolumler.find((s) => s.kimlik === f.bolum) ?? workingDraft.bolumler[0];
-        if (sec && sec.paragraflar.length > 0) {
-          list.push(Object.freeze({ ...f, bolum: sec.kimlik, paragraf: sec.paragraflar.length }));
-        }
+      } else if (forRepair && f.kod === REPORT_OBJECTIVE_FINDING_CODES.MISSING_MANDATORY_FACT) {
+        // Bölüm düzeyi eksik zorunlu olgu yalnızca onarımda (olguyu eklemek için) son paragrafa yöneltilir; asla maskeleme gerekçesi olmaz.
+        const sec = workingDraft.bolumler.find((s) => s.kimlik === f.bolum);
+        if (sec && sec.paragraflar.length > 0) list.push(Object.freeze({ ...f, paragraf: sec.paragraflar.length }));
       }
     }
-    for (const sf of semFindings) {
-      list.push(sf);
-    }
+    list.push(...semFindings);
     return list;
   };
 
@@ -692,12 +752,9 @@ export async function verifyAndRepairExecutiveReport({
     const groups = new Map();
     for (const f of findingsList) {
       const key = paragraphLocationKey(f.bolum, f.paragraf);
-      if (!groups.has(key)) {
-        groups.set(key, { key, bolum: f.bolum, paragraf: f.paragraf, findings: [] });
-      }
+      if (!groups.has(key)) groups.set(key, { key, bolum: f.bolum, paragraf: f.paragraf, findings: [] });
       groups.get(key).findings.push(f);
     }
-    // Önce kesin kapı ve kritik sorunlu paragraflar sıralanır, ardından belge sırası korunur.
     const order = new Map(allInitialTargets.map((t, idx) => [paragraphLocationKey(t.bolum, t.paragraf), idx]));
     return [...groups.values()].sort((a, b) => {
       const aHard = a.findings.some((f) => f.kesin_kapi) ? 0 : 1;
@@ -710,8 +767,7 @@ export async function verifyAndRepairExecutiveReport({
     });
   };
 
-  const initialActionable = actionableFindingsOf(objectiveResult, semanticState.findings);
-  const paragraphGroups = groupFindingsByParagraph(initialActionable);
+  const paragraphGroups = groupFindingsByParagraph(actionableFindingsOf(objectiveResult, semanticState.findings, { forRepair: true }));
   const repairTrail = [];
   const repairedTargetsMap = new Map();
   const repairedEvidenceIds = new Set();
@@ -722,20 +778,17 @@ export async function verifyAndRepairExecutiveReport({
     semanticFindingsByParagraph.get(key).push(sf);
   }
 
-  // İsteğe bağlı yeniden sıralama için zorunlu onarım sonrası toplu anlamsal denetim payını ÖNCE ayır.
-  const willNeedPostRepairModelReview = semanticState.completed && !semanticState.usingEquivalent
-    && paragraphGroups.length > 0;
+  const willNeedPostRepairModelReview = semanticState.completed && !semanticState.usingEquivalent && paragraphGroups.length > 0;
   let rerankUsed = false;
   let rerankSkippedReason = null;
 
   // 4. Yerel paragraf onarım döngüsü (etkilenmeyen paragraflara hiç dokunulmaz)
   for (const group of paragraphGroups) {
     cancelled(signal);
-    const requiresSemanticReview = semanticState.completed
-      && group.findings.some((f) => f.kaynak === 'anlamsal_denetci' || f.kod === REPORT_OBJECTIVE_FINDING_CODES.AMBIGUOUS_OBJECTIVE_STATEMENT);
-
+    // Deneme sınıfı bulgunun anlamsal denetim gereksiniminden türetilir; denetçinin erişilebilirliğine bağlı değildir.
+    const requiresSemanticReview = group.findings.some((f) => f.kaynak === 'anlamsal_denetci' || f.kod === REPORT_OBJECTIVE_FINDING_CODES.AMBIGUOUS_OBJECTIVE_STATEMENT);
     const baselineMandatoryCovered = new Set(objectiveResult.zorunlu_olgu_kapsami.filter((m) => m.yer_aliyor).map((m) => m.id));
-    const baselineDisclosuresCovered = new Set(objectiveResult.zorunlu_aciklama_kapsami.filter((d) => d.yer_aliyor).map((d) => `${d.bolum}:${d.kimlik}`));
+    const baselineDisclosuresCovered = new Set(objectiveResult.zorunlu_aciklama_kapsami.filter((d) => d.yer_aliyor === true).map((d) => `${d.bolum}:${d.kimlik}`));
     let resolvedInLoop = false;
     let lastRejectReason = null;
     const attemptsBefore = callBudget.paragraphAttempts(group.key);
@@ -744,6 +797,7 @@ export async function verifyAndRepairExecutiveReport({
       cancelled(signal);
       const currentBlock = getDraftBlock(workingDraft, group.bolum, group.paragraf);
       if (!currentBlock) break;
+      const protectedFacts = collectProtectedParagraphFacts(currentBlock.metin, group.findings, ledger);
 
       let relevantEvidence = selectRelevantEvidenceForParagraph({
         paragraph: currentBlock,
@@ -754,16 +808,14 @@ export async function verifyAndRepairExecutiveReport({
         maxItems: maxRepairEvidenceItems
       });
 
-      // İsteğe bağlı yeniden sıralama: yalnızca büyük kanıtta, tek kez ve anlamsal denetim payı korunduktan sonra!
       if (enableRerank && !rerankUsed && typeof gateway.rerankTexts === 'function'
         && (evidenceSnapshot.kanitlar?.length ?? 0) > maxRepairEvidenceItems) {
-        const reserved = callBudget.reserveRerank({
-          reservePostRepairReviewCalls: willNeedPostRepairModelReview ? 1 : 0
-        });
+        const reserved = callBudget.reserveRerank({ reservePostRepairReviewCalls: willNeedPostRepairModelReview ? 1 : 0 });
         if (!reserved) {
           rerankSkippedReason = 'DENETIM_BUTCESI_KORUNDU';
         } else {
           rerankUsed = true;
+          const lifecycle = { error: null };
           try {
             const docs = relevantEvidence.kanitlar.map((item) => JSON.stringify(item).slice(0, 1200));
             const rerankRes = await gateway.rerankTexts({
@@ -772,23 +824,25 @@ export async function verifyAndRepairExecutiveReport({
               documents: docs,
               signal,
               allowRetry: false,
-              beforeDispatch: (dispatchSignal) => assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedTimeoutMs, 'yeniden_siralama_gonderim')
+              beforeDispatch: async (dispatchSignal) => {
+                try {
+                  await assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedTimeoutMs, 'yeniden_siralama_gonderim');
+                } catch (error) {
+                  lifecycle.error = error;
+                  throw error;
+                }
+              }
             });
             cancelled(signal);
             await assertStillAuthorized(revalidate, signal, boundedTimeoutMs, 'yeniden_siralama_sonrasi');
             relevantEvidence = applySafeRerankOrder(relevantEvidence, rerankRes?.scores);
           } catch (error) {
-            if (signal?.aborted || (isAiError(error) && error.code === AI_ERROR_CODES.AI_CANCELLED)) throw error;
-            if (error instanceof ServerPersistenceError && error.code === 'AUTHORIZATION_CHANGED') throw error;
-            if (isAiError(error) && error.details?.reason === 'REPORT_REPAIR_REVALIDATION_TIMEOUT') throw error;
+            if (lifecycle.error) throw lifecycle.error;
+            if (isLifecycleError(error, signal)) throw error;
             // Yeniden sıralama hatası yerel onarımı durdurmaz; belirlenimci seçimle devam edilir (çağrı bütçeden düşmüştür).
           }
         }
       }
-
-      // Onarım çağrısını eşzamanlı ve geri alınamaz biçimde ayır.
-      const reservedRepair = callBudget.reserveRepair(group.key, { requiresSemanticReview });
-      if (!reservedRepair) break;
 
       const mandatoryHints = mandatoryFacts
         .filter((f) => !f.bolum || f.bolum === group.bolum)
@@ -796,36 +850,39 @@ export async function verifyAndRepairExecutiveReport({
         .filter(Boolean)
         .slice(0, 4);
 
-      const repairReq = buildParagraphRepairMessages({
-        draft: workingDraft,
-        sectionId: group.bolum,
-        paragraphIndex: group.paragraf,
-        findings: group.findings,
-        relevantEvidence,
-        evidencePackage: evidenceSnapshot,
-        plan,
-        style: writerStyle,
-        mandatoryHints
-      });
-
-      let repairResult;
+      // İstem bütçe ayrılmadan ve hata sınırı içinde kurulur; sığmayan paragraf belirlenimci son çareye kalır.
+      let repairReq;
       try {
-        repairResult = await gateway.completeChat({
-          profile: repairProfile,
-          messages: repairReq.messages,
-          maxOutputTokens: REPAIR_MAX_OUTPUT_TOKENS,
-          sampling: REPORT_REPAIR_SAMPLING,
-          signal,
-          requireText: true,
-          callerInput: false,
-          allowRetry: false,
-          beforeDispatch: (dispatchSignal) => assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedTimeoutMs, 'onarim_gonderim')
+        repairReq = buildParagraphRepairMessages({
+          draft: workingDraft,
+          sectionId: group.bolum,
+          paragraphIndex: group.paragraf,
+          findings: group.findings,
+          relevantEvidence,
+          evidencePackage: evidenceSnapshot,
+          plan,
+          style: writerStyle,
+          mandatoryHints
         });
       } catch (error) {
-        if (signal?.aborted || (isAiError(error) && error.code === AI_ERROR_CODES.AI_CANCELLED)) throw error;
-        if (error instanceof ServerPersistenceError && error.code === 'AUTHORIZATION_CHANGED') throw error;
-        if (isAiError(error) && error.details?.reason === 'REPORT_REPAIR_REVALIDATION_TIMEOUT') throw error;
-        lastRejectReason = error?.code ?? 'REPAIR_CALL_FAILED';
+        if (error instanceof ReportRepairParseError) {
+          lastRejectReason = error.code;
+          break;
+        }
+        throw error;
+      }
+
+      const reservedRepair = callBudget.reserveRepair(group.key, { requiresSemanticReview });
+      if (!reservedRepair) break;
+
+      const repairResult = await callModel({
+        profile: repairProfile,
+        messages: repairReq.messages,
+        maxOutputTokens: REPAIR_MAX_OUTPUT_TOKENS,
+        sampling: REPORT_REPAIR_SAMPLING
+      }, 'onarim_gonderim');
+      if (repairResult?.failed) {
+        lastRejectReason = repairResult.reason;
         continue;
       }
 
@@ -833,8 +890,9 @@ export async function verifyAndRepairExecutiveReport({
       cancelled(signal);
       await assertStillAuthorized(revalidate, signal, boundedTimeoutMs, 'onarim_sonrasi');
 
+      let repairIdentity;
       try {
-        assessReportWriterModelIdentity(repairResult);
+        repairIdentity = assessReportWriterModelIdentity(repairResult);
       } catch {
         lastRejectReason = 'REPAIR_MODEL_MISMATCH';
         continue;
@@ -849,7 +907,9 @@ export async function verifyAndRepairExecutiveReport({
         parsedRepair = parseParagraphRepairResponse(repairResult.text, {
           expectedSectionId: group.bolum,
           expectedParagraphIndex: group.paragraf,
-          evidencePackage: evidenceSnapshot
+          evidencePackage: evidenceSnapshot,
+          // Yalnızca istemde gerçekten gönderilen kanıtlar ile paragrafın mevcut göndergeleri kullanılabilir.
+          allowedEvidenceIds: new Set([...repairReq.evidenceIds, ...(currentBlock.kanitlar ?? [])])
         });
       } catch (error) {
         if (error instanceof ReportRepairParseError) {
@@ -872,21 +932,30 @@ export async function verifyAndRepairExecutiveReport({
         kanitlar: parsedRepair.kanitlar,
         iddialar: parsedRepair.iddialar
       });
+      if (candidateDraft.iddialar.length === 0 || candidateDraft.iddialar.length > REPORT_DRAFT_LIMITS.maxClaims) {
+        lastRejectReason = 'CLAIM_APPENDIX_LIMIT';
+        continue;
+      }
+      if (isUnauthorized(parsedRepair.metin) || parsedRepair.iddialar.some((c) => isUnauthorized(c.alinti))) {
+        lastRejectReason = 'OBJECTIVE_REGRESSION:yetkisiz_aciklama';
+        continue;
+      }
+      // Sorun taşımayan cümlelerdeki doğrulanmış olgular geçerli neden olmadan kaybolamaz.
+      if (!paragraphPreservesFacts(parsedRepair.metin, protectedFacts, ledger)) {
+        lastRejectReason = 'VERIFIED_FACT_LOSS';
+        continue;
+      }
 
-      // Her onarım denemesi sonrası belirlenimci yeniden doğrulama (0 model çağrısı).
       const candidateObjective = runObjectiveCheck(candidateDraft);
       const paragraphObjCriticals = candidateObjective.bulgular.filter(
         (f) => f.bolum === group.bolum && f.paragraf === group.paragraf && f.siddet === REPORT_FINDING_SEVERITIES.CRITICAL
       );
-      const lostMandatory = candidateObjective.zorunlu_olgu_kapsami.some(
-        (m) => baselineMandatoryCovered.has(m.id) && !m.yer_aliyor
-      );
+      const lostMandatory = candidateObjective.zorunlu_olgu_kapsami.some((m) => baselineMandatoryCovered.has(m.id) && !m.yer_aliyor);
       const lostDisclosure = candidateObjective.zorunlu_aciklama_kapsami.some(
-        (d) => baselineDisclosuresCovered.has(`${d.bolum}:${d.kimlik}`) && !d.yer_aliyor
+        (d) => baselineDisclosuresCovered.has(`${d.bolum}:${d.kimlik}`) && d.yer_aliyor === false
       );
       const sectionMissingMandatory = group.findings.some((f) => f.kod === REPORT_OBJECTIVE_FINDING_CODES.MISSING_MANDATORY_FACT)
         && candidateObjective.bulgular.some((f) => f.kod === REPORT_OBJECTIVE_FINDING_CODES.MISSING_MANDATORY_FACT && f.bolum === group.bolum);
-
       if (paragraphObjCriticals.length > 0) {
         lastRejectReason = `OBJECTIVE_REGRESSION:${paragraphObjCriticals[0].kod}`;
         continue;
@@ -896,10 +965,13 @@ export async function verifyAndRepairExecutiveReport({
         continue;
       }
 
-      // Onarım kabul edildi!
+      // Onarım kabul edildi: bu paragrafa ait eski anlamsal bulgular eski metni tanımlar, artık geçersizdir.
       workingDraft = candidateDraft;
       objectiveResult = candidateObjective;
       resolvedInLoop = true;
+      semanticFindingsByParagraph.delete(group.key);
+      semanticState.verifiedTexts.delete(group.key);
+      authorIdentities.push({ configured: repairIdentity.configured ?? repairResult?.configuredModel ?? null, reported: repairIdentity.reported });
       repairedTargetsMap.set(group.key, Object.freeze({ bolum: group.bolum, paragraf: group.paragraf }));
       for (const id of relevantEvidence.kanit_kimlikleri) repairedEvidenceIds.add(id);
       for (const id of parsedRepair.kanitlar) repairedEvidenceIds.add(id);
@@ -916,37 +988,26 @@ export async function verifyAndRepairExecutiveReport({
     }));
   }
 
-  // 5. Onarılan paragraflar için toplu onarım sonrası anlamsal yeniden denetim (en çok 1 çağrı)
+  // 5. Onarılan paragraflar ve anlamca bağlı komşuları için toplu onarım sonrası anlamsal yeniden denetim (en çok 1 çağrı)
   const repairedTargets = [...repairedTargetsMap.values()];
-  if (repairedTargets.length > 0 && semanticState.completed) {
-    if (semanticState.usingEquivalent) {
-      const postEq = await invokeEquivalentReview({
-        targetDraft: workingDraft,
-        targets: repairedTargets,
-        mode: REPORT_REVIEW_MODES.POST_REPAIR_BATCH
-      });
-      if (postEq.ok) {
-        for (const t of repairedTargets) semanticFindingsByParagraph.delete(paragraphLocationKey(t.bolum, t.paragraf));
-        for (const sf of postEq.parsed.bulgular) {
-          const key = paragraphLocationKey(sf.bolum, sf.paragraf);
-          if (!semanticFindingsByParagraph.has(key)) semanticFindingsByParagraph.set(key, []);
-          semanticFindingsByParagraph.get(key).push(sf);
-        }
-      } else {
-        semanticState.completed = false;
-        semanticState.status = REPORT_SEMANTIC_REVIEW_STATUS.POST_REPAIR_INCOMPLETE;
-      }
-    } else {
-      const postModel = await invokeModelReview({
-        targetDraft: workingDraft,
-        targets: repairedTargets,
-        mode: REPORT_REVIEW_MODES.POST_REPAIR_BATCH,
-        selectedEvidenceIds: repairedEvidenceIds.size > 0 ? [...repairedEvidenceIds] : null,
-        isPostRepair: true
-      });
-      if (postModel.ok) {
-        for (const t of repairedTargets) semanticFindingsByParagraph.delete(paragraphLocationKey(t.bolum, t.paragraf));
-        for (const sf of postModel.parsed.bulgular) {
+  if (repairedTargets.length > 0) {
+    if (semanticState.completed) {
+      const postTargets = expandWithNeighbors(workingDraft, repairedTargets);
+      const postEvidence = new Set(repairedEvidenceIds);
+      for (const t of postTargets) for (const id of getDraftBlock(workingDraft, t.bolum, t.paragraf)?.kanitlar ?? []) postEvidence.add(id);
+      const postRes = semanticState.usingEquivalent
+        ? await invokeEquivalentReview({ targetDraft: workingDraft, targets: postTargets, mode: REPORT_REVIEW_MODES.POST_REPAIR_BATCH })
+        : await invokeModelReview({
+          targetDraft: workingDraft,
+          targets: postTargets,
+          mode: REPORT_REVIEW_MODES.POST_REPAIR_BATCH,
+          selectedEvidenceIds: postEvidence.size > 0 ? [...postEvidence] : null,
+          isPostRepair: true
+        });
+      recordReview(postRes, REPORT_REVIEW_MODES.POST_REPAIR_BATCH);
+      if (postRes.ok) {
+        for (const t of postRes.targets) semanticFindingsByParagraph.delete(paragraphLocationKey(t.bolum, t.paragraf));
+        for (const sf of postRes.parsed.bulgular) {
           const key = paragraphLocationKey(sf.bolum, sf.paragraf);
           if (!semanticFindingsByParagraph.has(key)) semanticFindingsByParagraph.set(key, []);
           semanticFindingsByParagraph.get(key).push(sf);
@@ -961,10 +1022,11 @@ export async function verifyAndRepairExecutiveReport({
   // 6. Bütçe tükendiyse veya çözülemeyen bulgu kaldıysa belirlenimci son çare (çıkar / inceleme işareti)
   objectiveResult = runObjectiveCheck(workingDraft);
   const remainingSemanticFindings = [...semanticFindingsByParagraph.values()].flat();
-  const unresolvedBeforeFallback = actionableFindingsOf(objectiveResult, remainingSemanticFindings);
+  const unresolvedBeforeFallback = actionableFindingsOf(objectiveResult, remainingSemanticFindings, { forRepair: false });
 
-  // Bağımsız anlamsal denetim tamamlanamadıysa, belirlenimci denetimin tek başına doğrulayamadığı
-  // yorum/maddi ifadeler (ör. `desteklenen_yorum` beyanları) önizlemede inceleme işaretiyle maskelenir.
+  // Anlamsal denetim tamamlanamadıysa: yazarın yorum beyanları önizlemede gizlenir; ekten bağımsız olarak
+  // her paragraf açıkça "anlamsal denetim bekliyor" diye işaretlenir ve rapor insan incelemesine yönlendirilir.
+  const pendingReviewMarkers = [];
   if (!semanticState.completed) {
     for (const claim of workingDraft.iddialar || []) {
       if (claim.sinif === REPORT_CLAIM_CLASSES.SUPPORTED_INTERPRETATION) {
@@ -982,12 +1044,18 @@ export async function verifyAndRepairExecutiveReport({
         }));
       }
     }
+    for (const t of listDraftTargets(workingDraft)) {
+      const key = paragraphLocationKey(t.bolum, t.paragraf);
+      if (semanticState.verifiedTexts.get(key) !== getDraftBlock(workingDraft, t.bolum, t.paragraf)?.metin) {
+        pendingReviewMarkers.push(Object.freeze({ bolum: t.bolum, paragraf: t.paragraf, cumle: null, islem: 'anlamsal_denetim_bekliyor' }));
+      }
+    }
   }
 
   const fallbackGroups = groupFindingsByParagraph(unresolvedBeforeFallback);
-
-  const markers = [];
+  const markers = [...sanitizeMarkers];
   let fallbackCriticalReviewRequired = false;
+  let semanticContextChanged = false;
   let deliverableDraft = workingDraft;
 
   for (const group of fallbackGroups) {
@@ -1006,58 +1074,69 @@ export async function verifyAndRepairExecutiveReport({
         metin: fb.metin,
         kanitlar: fb.kanitlar
       });
+      // Çıkarılan cümle kalan metnin anlamını değiştirebilir; önceki anlamsal onay bu metni tanımlamaz.
+      semanticContextChanged = true;
     }
     if (fb.kritik_inceleme_gerekli) fallbackCriticalReviewRequired = true;
     markers.push(...fb.isaretler);
-    // Çözülen anlamsal bulguları yalnızca temiz cümle çıkarımı sonrası düş; kritik inceleme gerektirenleri koru.
-    if (!fb.kritik_inceleme_gerekli && fb.cikarilan_cumle_sayisi > 0) {
-      semanticFindingsByParagraph.delete(group.key);
-    }
+    if (!fb.kritik_inceleme_gerekli && fb.cikarilan_cumle_sayisi > 0) semanticFindingsByParagraph.delete(group.key);
   }
+  markers.push(...pendingReviewMarkers);
 
-  // Bağımsız anlamsal denetim tamamlanamadıysa maddi iddia desteği doğrulanmamış kabul edilir (kapalı güvenli).
-  if (!semanticState.completed) {
-    fallbackCriticalReviewRequired = true;
-  }
+  // İddia eki son düzyazıyla tutarlı kılınır (gizlenen/çıkarılan cümlelerin alıntıları ve yetkisiz içerik kalmaz).
+  deliverableDraft = reconcileClaimAppendix(deliverableDraft, { isUnauthorized }).draft;
 
   // Son çare sonrası yeniden belirlenimci doğrulama (çıkarma zorunlu olgu kaybettirdiyse kesinlikle yakalanır).
   const finalObjective = runObjectiveCheck(deliverableDraft);
   const finalRemainingSemantic = [...semanticFindingsByParagraph.values()].flat();
 
   const blockingReasons = [];
-  if (finalObjective.kesin_kapilar.length > 0) blockingReasons.push('kesin_kapi_ihlali');
+  if (finalObjective.kesin_kapilar.length > 0 || confidentialityGateTriggered) blockingReasons.push('kesin_kapi_ihlali');
   if (finalObjective.kritik_bulgu_sayisi > 0) blockingReasons.push('cozulmemis_nesnel_hata');
-  if (finalObjective.zorunlu_olgu_kapsami.some((m) => !m.yer_aliyor) || finalObjective.zorunlu_aciklama_kapsami.some((d) => !d.yer_aliyor)) {
+  if (finalObjective.zorunlu_olgu_kapsami.some((m) => !m.yer_aliyor) || finalObjective.zorunlu_aciklama_kapsami.some((d) => d.yer_aliyor === false)) {
     blockingReasons.push('eksik_zorunlu_olgu');
   }
   if (!semanticState.completed) blockingReasons.push(`anlamsal_denetim_eksik:${semanticState.status}`);
   if (finalRemainingSemantic.length > 0) blockingReasons.push('cozulmemis_anlamsal_bulgu');
-  if (fallbackCriticalReviewRequired) blockingReasons.push('insan_incelemesi_gerekli');
+  if (semanticContextChanged) blockingReasons.push('anlamsal_baglam_degisti');
+  if (fallbackCriticalReviewRequired || !semanticState.completed || confidentialityGateTriggered) blockingReasons.push('insan_incelemesi_gerekli');
 
   const uniqueBlockingReasons = [...new Set(blockingReasons)];
   const publishable = uniqueBlockingReasons.length === 0;
 
-  // Yaşam döngüsü sınırı son: teslimden hemen önce güncel yetki ve rıza yeniden doğrulaması
+  // Yaşam döngüsü sınırı son: teslimden hemen önce güncel yetki/rıza ve iptal yeniden doğrulaması
   cancelled(signal);
   await assertStillAuthorized(revalidate, signal, boundedTimeoutMs, 'teslim_oncesi');
+  cancelled(signal);
 
-  // Etkilenmeyen paragraf bütünlüğü ölçümü
+  // Etkilenmeyen ve anlamsal olarak son biçimiyle doğrulanmış paragraf ölçümü
   let untouchedCount = 0;
-  for (const t of allInitialTargets) {
-    const before = getDraftBlock(draft, t.bolum, t.paragraf);
+  let semanticallyVerifiedCount = 0;
+  const finalTargets = listDraftTargets(deliverableDraft);
+  const flaggedKeys = new Set([
+    ...finalObjective.bulgular.filter((f) => f.siddet !== REPORT_FINDING_SEVERITIES.WARNING && f.paragraf !== null).map((f) => paragraphLocationKey(f.bolum, f.paragraf)),
+    ...finalRemainingSemantic.map((f) => paragraphLocationKey(f.bolum, f.paragraf))
+  ]);
+  for (const t of finalTargets) {
+    const key = paragraphLocationKey(t.bolum, t.paragraf);
+    const before = getDraftBlock(originalDraft, t.bolum, t.paragraf);
     const after = getDraftBlock(deliverableDraft, t.bolum, t.paragraf);
     if (before && after && before.metin === after.metin) untouchedCount += 1;
+    if (semanticState.completed && !flaggedKeys.has(key) && semanticState.verifiedTexts.get(key) === after?.metin) semanticallyVerifiedCount += 1;
   }
+  const finalReviewer = [...semanticState.reviewers].reverse().find((r) => r.durum === REPORT_SEMANTIC_REVIEW_STATUS.VERIFIED_INDEPENDENT || r.durum === REPORT_SEMANTIC_REVIEW_STATUS.VERIFIED_EQUIVALENT) ?? semanticState.reviewers.at(-1) ?? null;
 
   return Object.freeze({
     sozlesme: REPORT_REPAIR_CONTRACT,
     durum: publishable ? REPORT_PUBLICATION_STATUS.PUBLISHABLE : REPORT_PUBLICATION_STATUS.REVIEW_REQUIRED,
     yayimlanabilir: publishable,
     sonlandirilabilir: publishable,
-    taslak: deliverableDraft,
+    // Doğrulanan taslak derinlemesine dondurulur; teslimden sonra değiştirilip yayımlama kararını geçersiz kılamaz.
+    taslak: deepFreezeDraft(structuredClone(deliverableDraft)),
     korunan_taslak_durumu: Object.freeze({
       taslak_korundu: true,
-      dogrulanmis_paragraf_sayisi: Math.max(0, allInitialTargets.length - fallbackGroups.length),
+      dogrulanmis_paragraf_sayisi: semanticallyVerifiedCount,
+      dogrulanmamis_paragraf_sayisi: Math.max(0, finalTargets.length - semanticallyVerifiedCount),
       isaretlenen_ifade_sayisi: markers.length,
       sonlandirma_engelli: !publishable
     }),
@@ -1075,11 +1154,12 @@ export async function verifyAndRepairExecutiveReport({
       sozlesme: REPORT_REVIEW_CONTRACT,
       durum: semanticState.status,
       tamamlandi: semanticState.completed,
-      model_bagimsiz: semanticState.independentModel,
+      model_bagimsiz: semanticState.independentModel && semanticState.completed,
       esdeger_denetim: semanticState.usingEquivalent,
-      yapilandirilan_model: semanticState.configuredModel,
-      bildirilen_model: semanticState.reportedModel,
-      degerlendirme_sayisi: semanticState.assessments.length
+      yapilandirilan_model: finalReviewer?.yapilandirilan_model ?? null,
+      bildirilen_model: finalReviewer?.bildirilen_model ?? null,
+      degerlendirme_sayisi: finalReviewer?.degerlendirme_sayisi ?? 0,
+      denetimler: Object.freeze([...semanticState.reviewers])
     }),
     butce: callBudget.snapshot(),
     meta: Object.freeze({
@@ -1099,7 +1179,8 @@ export async function verifyAndRepairExecutiveReport({
  *
  * Tek çağrılık 4I-B yazar sözleşmesini (`writeExecutiveReportDraft`) koruyarak ortak 11 çağrılık
  * bütçe içinde önce ilk anlatı taslağını üretir, ardından 4I-C orantılı doğrulama, bağımsız
- * anlamsal denetim ve yerel onarım hattını çalıştırır.
+ * anlamsal denetim ve yerel onarım hattını çalıştırır. Yazar, doğrulayıcı ve onarım aynı özel kanıt
+ * anlık görüntüsünü kullanır; yazım sırasında dış paket değişse bile aşamalar farklı kanıt görmez.
  */
 export async function generateVerifiedExecutiveReport({
   evidencePackage,
@@ -1120,11 +1201,17 @@ export async function generateVerifiedExecutiveReport({
   now = () => performance.now()
 }) {
   cancelled(signal);
+  let evidenceSnapshot;
+  try {
+    evidenceSnapshot = deepFreezeDraft(structuredClone(evidencePackage));
+  } catch {
+    throw repairFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_EVIDENCE_INVALID', { problemCount: 1 });
+  }
   const budget = createReportCallBudget({ initialWriterCalls: 0 });
   // 4I-B yazar çağrısı ortak 11 çağrılık bütçeden 1 çağrı ayırır.
   budget.reserveWriter();
   const writerResult = await writeExecutiveReportDraft({
-    evidencePackage,
+    evidencePackage: evidenceSnapshot,
     style,
     gateway,
     revalidate,
@@ -1137,7 +1224,7 @@ export async function generateVerifiedExecutiveReport({
   const verified = await verifyAndRepairExecutiveReport({
     draft: writerResult.draft,
     plan: writerResult.plan,
-    evidencePackage,
+    evidencePackage: evidenceSnapshot,
     style,
     gateway,
     revalidate,
@@ -1155,6 +1242,7 @@ export async function generateVerifiedExecutiveReport({
     revalidationTimeoutMs,
     now
   });
+  cancelled(signal);
   return Object.freeze({
     ...verified,
     plan: writerResult.plan,

@@ -246,6 +246,45 @@ function hasInlineMarkdownLink(text) {
   return false;
 }
 
+/**
+ * Düzyazıdaki biçim kusuru kodları (madde işareti, Markdown, kanıt kimliği, ISO tarih, iç tanımlayıcı, paragraf içi
+ * satır sonu). 4I-C yerel onarım ayrıştırıcısı aynı algılayıcıyı kullanır; ikinci ve daha zayıf bir kopya tutulmaz.
+ *
+ * @param {string} text - Paragraf metni.
+ * @returns {string[]} Biçim uyarısı kodları.
+ */
+export function reportProseStyleWarningCodes(text) {
+  return styleWarnings(String(text ?? ''), '').map((w) => w.kod);
+}
+
+/**
+ * İddia eki uyarılarını (`$.iddialar[i]` yollarıyla) taslağın güncel paragraflarına göre yeniden üretir.
+ * Yerel onarımdan sonra iddia sırası değiştiğinde eski yol göstergeleri başka iddiaya kaymaz.
+ *
+ * @param {object[]} claims - İddia eki.
+ * @param {object[]} sections - Taslak bölümleri.
+ * @returns {{ kod: string, yol: string }[]} İddia uyarıları.
+ */
+export function reportClaimWarnings(claims, sections) {
+  const bySection = new Map((sections || []).map((section) => [section.kimlik, section]));
+  const warnings = [];
+  (claims || []).forEach((claim, claimIndex) => {
+    const warningPath = `$.iddialar[${claimIndex}]`;
+    const section = bySection.get(claim.bolum);
+    const targetBlock = claim.paragraf === HIGHLIGHT_CLAIM_LOCATION ? section?.one_cikan_tespit : section?.paragraflar?.[claim.paragraf - 1];
+    const targetText = typeof targetBlock?.metin === 'string' ? targetBlock.metin : '';
+    const verbatimFound = targetText.includes(claim.alinti);
+    const normalizedFound = !verbatimFound && normalizeForQuote(targetText).includes(normalizeForQuote(claim.alinti));
+    if (!verbatimFound) {
+      warnings.push({ kod: normalizedFound ? 'iddia_alintisi_birebir_degil' : 'iddia_alintisi_paragrafta_yok', yol: warningPath });
+    }
+    if (claim.sinif === 'desteksiz_maddi_iddia') warnings.push({ kod: 'yazar_desteksiz_iddia_beyan_etti', yol: warningPath });
+    if (claim.sinif === 'nesnel_olgu' && claim.kanitlar.length === 0) warnings.push({ kod: 'nesnel_iddia_kanitsiz', yol: warningPath });
+    if (claim.sinif === 'desteklenen_yorum' && claim.kanitlar.length === 0) warnings.push({ kod: 'desteklenen_yorum_kanitsiz', yol: warningPath });
+  });
+  return warnings;
+}
+
 /** Düzyazıdaki dikkat gerektiren biçim kusurları; yapısal hata değildir, editoryal değerlendirmeye uyarı olarak gider. */
 function styleWarnings(text, path) {
   const warnings = [];
@@ -374,16 +413,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage }) {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.kanitlar`, 'claim_ref_not_in_paragraph');
     }
     const targetText = targetBlock.metin;
-    // İddia uyarıları, aynı paragrafı paylaşan iddiaları ayırt edebilmek için iddianın kendi yolunu taşır.
-    const warningPath = path;
     const verbatimFound = targetText.includes(alinti);
     const normalizedFound = !verbatimFound && normalizeForQuote(targetText).includes(normalizeForQuote(alinti));
-    if (!verbatimFound) {
-      warnings.push({ kod: normalizedFound ? 'iddia_alintisi_birebir_degil' : 'iddia_alintisi_paragrafta_yok', yol: warningPath });
-    }
-    if (claim.sinif === 'desteksiz_maddi_iddia') warnings.push({ kod: 'yazar_desteksiz_iddia_beyan_etti', yol: warningPath });
-    if (claim.sinif === 'nesnel_olgu' && kanitlar.length === 0) warnings.push({ kod: 'nesnel_iddia_kanitsiz', yol: warningPath });
-    if (claim.sinif === 'desteklenen_yorum' && kanitlar.length === 0) warnings.push({ kod: 'desteklenen_yorum_kanitsiz', yol: warningPath });
     return Object.freeze({
       bolum: claim.bolum,
       paragraf: claim.paragraf,
@@ -394,6 +425,9 @@ export function parseReportDraft(rawText, { plan, evidencePackage }) {
       alinti_normal_eslesti: normalizedFound
     });
   });
+
+  // İddia uyarıları, aynı paragrafı paylaşan iddiaları ayırt edebilmek için iddianın kendi yolunu taşır.
+  warnings.push(...reportClaimWarnings(claims, ordered));
 
   return Object.freeze({
     sozlesme: REPORT_WRITING_CONTRACT,
