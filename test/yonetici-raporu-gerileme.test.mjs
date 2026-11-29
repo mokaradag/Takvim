@@ -683,15 +683,17 @@ test('çekişmeli matris: gösterilebilir çelişki onaylayan denetçiye rağmen
 
 // ================================================================ L — sadeleştirme sonrası inceleme bulguları
 
-test('çerçeve: olumsuz, koşullu ve soru biçimli nicelik belirlenimci çelişki sayılmaz; olumlu tümce sonu yüklemi çelişkiyi korur', () => {
+test('çerçeve: olumsuz, koşullu, soru biçimli ya da tümcesi süren nicelik belirlenimci çelişki sayılmaz; olumlu cümle sonu yüklemi çelişkiyi korur', () => {
   const run = (text) => claims.verifyReportObjectiveFacts({ draft: makeDraft([{ kimlik: 'faaliyetler', paragraflar: [{ metin: text, kanitlar: ['E2'] }] }]), evidencePackage: makeContextualPackage() });
   for (const text of [
     'Alfa projesinde 13 tamamlanan görev bulunmuyor.',
     'Alfa projesinde 13 tamamlanan görev bulunursa hedef aşılır.',
     'Alfa projesinde 13 tamamlanan görev bulunuyor mu?',
-    'Alfa projesinde 13 tamamlanan görev mevcut değil.'
+    'Alfa projesinde 13 tamamlanan görev mevcut değil.',
+    'Alfa projesinde 13 tamamlanan görev bulunmaktadır, ancak bu sayı doğrulanmadı.',
+    'Alfa projesinde 13 tamamlanan görev bulunmaktadır; takip sürüyor.'
   ]) assertAccepted(run(text), text);
-  for (const text of ['Alfa projesinde 13 tamamlanan görev bulunuyor.', 'Alfa projesinde 13 tamamlanan görev var.', 'Alfa projesinde 13 tamamlanan görev bulunmaktadır; takip sürüyor.']) {
+  for (const text of ['Alfa projesinde 13 tamamlanan görev bulunuyor.', 'Alfa projesinde 13 tamamlanan görev var.', 'Alfa projesinde 13 tamamlanan görev bulunmaktadır!']) {
     assertRejected(run(text), C.WRONG_OBJECTIVE_VALUE, text);
   }
 });

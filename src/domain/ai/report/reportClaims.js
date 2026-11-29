@@ -293,10 +293,11 @@ export function containsEmbeddedInstruction(text) {
 
 /**
  * Nicelikten sonra `<ölçü etiketi> <görev|iş> <olumlu varoluş yüklemi>` gelip tümce bitiyorsa ölçü anahtarını döndürür.
- * Olumsuzluk (`bulunmuyor`), koşul (`bulunursa`), soru ya da ek yüklem çerçeveyi bozar; ifade anlamsal denetime kalır.
+ * Cümle burada bitmelidir: olumsuzluk (`bulunmuyor`), koşul (`bulunursa`), soru, ek yüklem ya da virgül/noktalı virgülle
+ * süren tümce çerçeveyi bozar; ifade anlamsal denetime kalır.
  */
 function affirmedMetricAfter(rest) {
-  const m = /^\s*([\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*)\s+([\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*)\s+(\p{L}+)\s*(?:[.,;:!]|$)/u.exec(rest);
+  const m = /^\s*([\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*)\s+([\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*)\s+(\p{L}+)\s*[.!]?[»”"')]*\s*$/u.exec(rest);
   if (!m || !AFFIRMATIVE_PREDICATES.has(m[3])) return null;
   const [label, head] = tokenizeTurkish(`${m[1]} ${m[2]}`);
   return HEAD_NOUNS.some((stem) => tokenMatchesStem(head, stem)) ? metricLabelOf(label) : null;

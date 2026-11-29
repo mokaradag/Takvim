@@ -617,7 +617,7 @@ test('yerel onarım: zorunlu olguyu silen, başka paragrafa başvuran veya biçi
     {
       kimlik: 'yonetici_degerlendirmesi',
       paragraflar: [
-        { metin: 'Alfa ve Beta projelerinde 28 tamamlanan görev bulunuyor; Alfa payı 12 görevdir.', kanitlar: ['E1', 'E2'] }
+        { metin: 'Alfa ve Beta projelerinde 28 tamamlanan görev bulunuyor. Alfa payı 12 görevdir.', kanitlar: ['E1', 'E2'] }
       ]
     }
   ]);
@@ -885,7 +885,7 @@ test('uçtan uca yürütücü (4I-B + 4I-C): 1 yazım + doğrulama + yerel onar�
               kimlik: s.kimlik,
               paragraflar: [{
                 metin: idx === 0
-                  ? 'Alfa ve Beta projelerinde 28 tamamlanan görev bulunuyor; Alfa payı 12, Beta payı 8 görevdir.'
+                  ? 'Alfa ve Beta projelerinde 28 tamamlanan görev bulunuyor. Alfa payı 12, Beta payı 8 görevdir.'
                   : 'Alfa ve Beta projelerinde çalışmalar planlı akışında ilerledi.',
                 kanitlar: ['E1', 'E2', 'E3']
               }]

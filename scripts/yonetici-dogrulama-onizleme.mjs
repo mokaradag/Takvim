@@ -350,7 +350,7 @@ if (!existsSync(opts.girdi)) {
     archiveSummary.taranan_taslak += 1;
     archiveSummary.anlamsal_ipucu_sayisi += res.anlamsal_ipuclari.reduce((n, h) => n + h.notlar.length, 0);
     archiveSummary.anlamsal_zorunlu_olgu_hedefi += res.zorunlu_olgu_kapsami.filter((m) => m.yer_aliyor === null).length;
-    archiveSummary.anlamsal_aciklama_hedefi += prepared.disclosures.length - mandatory.length;
+    archiveSummary.anlamsal_aciklama_hedefi += prepared.disclosures.filter((d) => !mandatory.some((fact) => fact.id === d.kimlik)).length;
     archiveSummary.cumle_hedefi += prepared.sentences.length;
     for (const key of Object.keys(archiveSummary.iddia_kapsami)) archiveSummary.iddia_kapsami[key] += res.iddia_kapsami[key];
     if (crits.length === 0) archiveSummary.belirlenimci_temiz += 1;
