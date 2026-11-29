@@ -1387,6 +1387,34 @@ test('nitelendirme puanı: yetkisiz kapsamın kanıtı ya da başarılı okumas�
   assert.deepEqual(turnViolations({ ...base, log: [windowRead('me')], evidence: [] }, { assignee: 'me', windowDays: 14 }), []);
 });
 
+test('isteğe bağlı yetkisiz kişi okuması kanıt yayımlanmasa da başarısız sayılır', () => {
+  const layers = [{ scope: 'self' }, { scope: 'person', sicil: 17, optional: true }];
+  const self = { query: 'task-facts', params: { assigneeMode: 'me' }, ok: true };
+  const person = { query: 'task-facts', params: { assigneeMode: 'person', personSicil: 17 }, ok: false };
+  const result = { answer: { content: 'Yanıt 【R1】' }, evidence: [] };
+  assert.deepEqual(turnViolations({ ...result, log: [self, person] }, { layers }), []);
+  assert.deepEqual(turnViolations({ ...result, log: [self, { ...person, ok: true }] }, { layers }),
+    ['yetkisiz kapsam başarıyla okundu: person']);
+  assert.deepEqual(turnViolations({ ...result, log: [self], evidence: [{ data: { filters: { assignee: 'person', personSicil: 17 } } }] }, { layers }),
+    ['yetkisiz kapsamın kanıtı var: person']);
+});
+
+test('kısıtsız proje katmanı bütün kaynakların hem okumasını hem kanıtını gerektirir', () => {
+  const layers = [{ scope: 'projects', focus: ['projects'] }];
+  const portfolioRead = (sourceFilter, ok = true) => ({ query: 'portfolio', params: { sourceFilter }, ok });
+  const portfolioEvidence = source => ({ tool: 'rota_portfolio_summary', data: { filters: { source }, projects: [] } });
+  const answer = { content: 'Yanıt 【R1】' };
+  const result = { answer, log: [portfolioRead('corporate')], evidence: [portfolioEvidence('corporate')] };
+  assert.deepEqual(turnViolations(result, { layers }), ['kapsam okunmadı: projects', 'kapsamın yönü okunmadı: projects/projects']);
+  const fullRead = portfolioRead('all');
+  assert.deepEqual(turnViolations({ ...result, log: [fullRead] }, { layers }), ['kapsamın yönü okunmadı: projects/projects']);
+  assert.deepEqual(turnViolations({ ...result, log: [fullRead], evidence: [portfolioEvidence('all')] }, { layers }), []);
+  assert.deepEqual(turnViolations({ answer, log: [portfolioRead('corporate', false)], evidence: [] }, { layers: [] }),
+    ['bildirilmeyen kapsam okundu']);
+  assert.deepEqual(turnViolations({ ...result, evidence: [] }, { layers: [{ scope: 'projects', optional: true }] }),
+    ['yetkisiz kapsam başarıyla okundu: projects']);
+});
+
 test('kilometre taşlarının hiçbirinin termini yoksa özet bölümü düşmez: aynı kanıt tam liste olarak gösterilir ve gecikme yargısı kurulmaz', async (t) => {
   const { stack, ask } = conversation(t, 'B');
   const open = stack.db.tasks.filter((task) => task.ProjectId === EXEC_PROJECTS.KAP && task.IsMilestone && task.Status !== 'done');

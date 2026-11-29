@@ -146,13 +146,19 @@ test("kabul edilmiş isteksiz araç çağrısı SQL çalıştırmaz ve ret sın�
 
 test("aynı yanıttaki genel yol bildirimi de araç turunu açmaz", async (t) => {
   const general = { text: JSON.stringify({ kind: 'route', intent: 'general', language: 'tr' }), toolCalls: [call('rota_task_search', { projectId: PROJECTS.FULL })] };
+  let rejectedReadCount = null;
   const { result, stack, inputs } = await turn(t, [
     general,
-    nativeDeclaration({ text: declared({ ...inProject(['tasks.total']), population: { tool: 'rota_task_analytics' }, fields: [{ metric: 'tasks.total', tool: 'rota_task_analytics', path: 'data.totals.total' }] }), toolCalls: [call('rota_task_analytics', { projectId: PROJECTS.FULL })] })
+    (_input, rejectedStack) => {
+      rejectedReadCount = (rejectedStack.db.aiToolLog || []).length;
+      return { text: declared({ ...inProject(['tasks.total']), population: { tool: 'rota_task_analytics' }, fields: [{ metric: 'tasks.total', tool: 'rota_task_analytics', path: 'data.totals.total' }] }), toolCalls: [call('rota_task_analytics', { projectId: PROJECTS.FULL })] };
+    }
   ], { user: `Radar projesinde kaç görev var? ${PROJECTS.FULL}` });
+  assert.equal(rejectedReadCount, 0, 'ret edilen bildirim kimlikle sınırlı okuma dahil hiç SQL çalıştırmadı');
   assert.ok(onlyRefusals(inputs[1]), 'istek bildirilmeden araç çalışmaz');
   assert.match(systemText(inputs[1].messages), /Araç çağrıları çalıştırılmadı/);
-  assert.equal(stack.db.aiToolLog.filter((entry) => entry.query === 'task-facts').length, 1, 'yalnızca bildirimli tur SQL çalıştırdı');
+  // ICE-2: bildirimli turun tek nüfus okuması; kart önizlemesinin sorumlu okuması yalnızca kimlikle sınırlıdır ve aynı turdadır.
+  assert.equal(stack.db.aiToolLog.filter((entry) => entry.query === 'task-facts' && !String(entry.params.taskIds || '')).length, 1, 'yalnızca bildirimli tur SQL çalıştırdı');
   assert.equal(result.outcome, 'grounded');
 });
 

@@ -41,7 +41,7 @@ import { ANALYSIS_CONTEXT_VERSION, analysisContextSummary, normalizeAnalysisCont
 import { composeGroundedAnswer, compositionWindowMs } from './answerComposition.js';
 import { plannerCandidateNote } from './groundedPrompt.js';
 import { addDays } from '../tools/rota/taskFacts.js';
-import { buildEvidenceCards, settleEvidenceBindings } from './evidenceCards.js';
+import { buildEvidenceCards, cardPopulationSources, settleEvidenceBindings } from './evidenceCards.js';
 
 /**
  * Rota verisine dayanan yanıtın SINIRLI döngüsü.
@@ -1576,8 +1576,8 @@ function verdictInput(turn) {
  * Çizimden hemen önce güncel yetki ve kanıt yeniden doğrulanır. Yetki ya da
  * kanıt okunamazsa bütün kanıt geçersizdir ve `true` (kullanılamıyor) döner.
  */
-async function revalidate(turn, disclosureSignal = turn.session.signal) {
-  const { ledger, context, limits } = turn;
+async function revalidate(turn, disclosureSignal = turn.session.signal, context = turn.context) {
+  const { ledger, limits } = turn;
   if (!ledger.ids().length || !context.authorizationEpoch) return false;
   const startedAt = Date.now();
   let unavailable = false;
@@ -1945,7 +1945,8 @@ export async function presentVerdict(turn, verdict, compose) {
       const bound = narrative ? settleEvidenceBindings({ ...verdict, normalized: narrative.text }, narrative.bindings) : verdict;
       return visual ? withChartNote(turn, bound) : bound;
     }
-    const rendered = renderComposition(composition, validated, { bind: turn.composeAnswers });
+    // ICE-2: konum işaretleri belirlenimcidir ve modele gitmez; model düzeni kapalı yapılandırmada da sunucu düzeni bağları taşır.
+    const rendered = renderComposition(composition, validated, { bind: true });
     if (!rendered.citedIds.every((id) => verdict.citedIds.includes(id))) {
       turn.trace.presentation = { mode: 'narrative', reason: 'CITATION_SCOPE' };
       return visual ? withChartNote(turn, verdict) : verdict;
@@ -2125,8 +2126,12 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
   // konmadıysa) atfedilen kanıtlardan geçici kart tanımlayıcısı kurulur. Kart isteğe bağlıdır: hata yanıtı etkilemez.
   let evidenceCards = null;
   if (verdict.kind === 'grounded' && verdict.evidenceBindings && !bounded.overflow && !bounded.exhausted && !ledger.revoked()) {
+    await turn.executor.loadCardPopulations(cardPopulationSources(verdict.evidenceBindings, verdict.citedIds), {
+      parentSignal: disclosureSignal,
+      remainingMs: () => (turn.session.remainingMs?.() ?? Infinity) - turn.limits.callTimeoutMs
+    });
     try {
-      evidenceCards = buildEvidenceCards({ evidenceBindings: verdict.evidenceBindings, finalText, entries: ledger.requestEntries({ forCards: true }), summaries: cited, citedIds: verdict.citedIds });
+      evidenceCards = buildEvidenceCards({ evidenceBindings: verdict.evidenceBindings, finalText, entries: ledger.requestEntries({ forCards: true }), summaries: cited, citedIds: verdict.citedIds, locale });
     } catch {
       evidenceCards = null;
     }
@@ -2170,7 +2175,7 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
     models: [...turn.models],
     stats: stats(turn),
     completeDisclosure,
-    guardDisclosure: async (signal) => !(await revalidate(turn, signal)) && !turn.ledger.revoked()
+    guardDisclosure: async (signal, context) => !(await revalidate(turn, signal, context)) && !turn.ledger.revoked()
   };
 }
 

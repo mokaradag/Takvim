@@ -34,6 +34,11 @@
     }
    },
    "expect": {
+    "taskCount": true,
+    "taskPopulations": [
+     {"key": "müşteri-portalı-açık", "before": "müşteri portalı projesinde ", "after": " açık görev var", "metric": "open", "filters": {"project": "Müşteri Portalı"}, "required": true},
+     {"key": "kap-gecikmiş", "before": "varken ", "after": " gecikmiş görev bulunuyor", "metric": "overdue", "filters": {"project": "KAP TOOL"}, "required": true}
+    ],
     "findings": [
      "attentionLeader"
     ]
@@ -67,6 +72,7 @@
     }
    },
    "expect": {
+    "taskCount": true,
     "capacityCaveat": true,
     "findings": [
      "workloadSpread"
@@ -100,6 +106,7 @@
     }
    },
    "expect": {
+    "taskCount": true,
     "findings": [
      "windowPressure"
     ],
@@ -198,6 +205,7 @@
     }
    },
    "expect": {
+    "taskCount": true,
     "capacityCaveat": true,
     "findings": [
      "workloadSpread",
@@ -274,6 +282,7 @@
     }
    },
    "expect": {
+    "taskCount": true,
     "capacityCaveat": true,
     "findings": [
      "workloadSpread"
@@ -340,6 +349,7 @@
     }
    },
    "expect": {
+    "taskCount": true,
     "findings": [
      "subjectComparison"
     ]
@@ -374,7 +384,7 @@
      ]
     }
    },
-   "expect": {},
+   "expect": {"taskCount": true},
    "textEntities": [
     "BGS Şube Çalışmaları"
    ]
@@ -402,6 +412,7 @@
     }
    },
    "expect": {
+    "taskCount": true,
     "findings": [
      "volumeVsDelay"
     ]
@@ -431,6 +442,7 @@
     }
    },
    "expect": {
+    "taskCount": true,
     "capacityCaveat": true,
     "findings": [
      "overdueLeader"
@@ -492,6 +504,7 @@
     }
    },
    "expect": {
+    "taskCount": true,
     "findings": [
      "windowPressure"
     ],
@@ -594,6 +607,7 @@
     }
    },
    "expect": {
+    "taskCount": true,
     "findings": [
      "levelComparison"
     ]
@@ -749,6 +763,7 @@
     "chart": "timeline"
    },
    "expect": {
+    "taskCount": true,
     "chartTypes": [
      "timeline"
     ],
@@ -882,6 +897,7 @@
     "table": true
    },
    "expect": {
+    "taskCount": true,
     "chartTypes": [
      "bar"
     ]
@@ -942,6 +958,7 @@
     "visual": true
    },
    "expect": {
+    "taskCount": true,
     "chart": true
    },
    "textEntities": []
@@ -1003,6 +1020,7 @@
     "chart": "donut"
    },
    "expect": {
+    "taskCount": true,
     "chartTypes": [
      "donut"
     ]
@@ -1132,6 +1150,7 @@
     "chart": "kpi"
    },
    "expect": {
+    "taskCount": true,
     "chartTypes": [
      "kpi"
     ],
@@ -1165,6 +1184,7 @@
     "visual": true
    },
    "expect": {
+    "taskCount": true,
     "chart": true
    },
    "textEntities": []
@@ -1228,6 +1248,7 @@
     "visual": true
    },
    "expect": {
+    "taskCount": true,
     "chart": true
    },
    "textEntities": []

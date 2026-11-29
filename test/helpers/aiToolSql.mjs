@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { parseIsoTimestampNanos } from '../../src/domain/ai/report/reportRequest.js';
 
-const canonicalStatus = (value) => ['done', 'completed', 'cancelled'].includes(value) ? 'done'
+export const canonicalStatus = (value) => ['done', 'completed', 'cancelled'].includes(value) ? 'done'
   : ['in-progress', 'in_progress', 'blocked'].includes(value) ? 'in_progress' : 'todo';
 
 const DONE_AUDIT_STATUS_ALIASES = new Set(['done', 'completed', 'cancelled']);
@@ -694,6 +694,11 @@ function aggregate(tasks, params) {
   };
 }
 
+function projectTaskSnapshot(tasks, { withWbs = false } = {}) {
+  return tasks.map(task => ({ TaskId: upper(task.TaskId), ProjectId: upper(task.ProjectId), Status: task.Status,
+    TargetFinish: task.TargetFinish, IsMilestone: task.IsMilestone, ...(withWbs ? { WbsId: task.WbsId } : {}) }));
+}
+
 function portfolio(db, params) {
   const scope = scopeOf(db, params);
   const rows = [...scope.projects.entries()].map(([id, access]) => {
@@ -704,7 +709,7 @@ function portfolio(db, params) {
       LeadSicil: project.LeadSicil, CalendarId: project.CalendarId, ...access, ...aggregate(tasks, params)
     };
   });
-  return [rows, populationRows([...scope.visible.values()])];
+  return [rows, projectTaskSnapshot([...scope.visible.values()].map(({ task }) => task))];
 }
 
 function projectDetail(db, params) {
@@ -729,7 +734,7 @@ function projectDetail(db, params) {
     }],
     db.projectTags.filter((tag) => same(tag.ProjectId, project.ProjectId)).map((tag) => ({ TagName: tag.TagName })),
     [aggregate(tasks, params)],
-    populationRows([...scope.visible.values()])
+    projectTaskSnapshot(tasks)
   ];
 }
 
@@ -764,7 +769,7 @@ function wbs(db, params) {
   }
   const project = projectRow(db, params.projectId);
   const counted = [...scope.visible.values()].filter(({ task }) => same(task.ProjectId, params.projectId) && (!focused || focused.has(upper(task.WbsId))));
-  return [nodes, [...counts.values()], [{ ProjectId: project.ProjectId, ProjectName: project.ProjectName, ProjectCode: project.ProjectCode, ...access }], populationRows(counted)];
+  return [nodes, [...counts.values()], [{ ProjectId: project.ProjectId, ProjectName: project.ProjectName, ProjectCode: project.ProjectCode, ...access }], projectTaskSnapshot(counted.map(({ task }) => task), { withWbs: true })];
 }
 
 function dependencies(db, params) {
@@ -809,15 +814,15 @@ function baseline(db, params) {
     })
     : [];
   const added = selected
-    ? db.tasks.filter((task) => same(task.ProjectId, params.projectId)
-      && !snapshotIds.has(upper(task.TaskId))).length
-    : 0;
+    ? [...scope.visible.values()].map(({ task }) => task).filter(task => same(task.ProjectId, params.projectId)
+      && !snapshotIds.has(upper(task.TaskId)))
+    : [];
   return [
     ordered.slice(0, 10).map((row) => ({ BaselineId: row.BaselineId, Name: row.Name, CreatedAt: row.CreatedAt, IsPrimary: row.IsPrimary ? 1 : 0,
       SnapshotCount: (() => { const count = db.taskBaselineSnapshots.filter((snapshot) => same(snapshot.BaselineId, row.BaselineId)).length; return count >= Number(params.analysisMaxRows) ? null : count; })() })),
     [{ ProjectFull: full ? 1 : 0, SelectedBaselineId: selected?.BaselineId ?? null, BaselineTotal: ordered.length }],
     snapshots,
-    [{ AddedSinceBaseline: added }],
+    added,
     selected ? populationRows([...scope.visible.values()]) : []
   ];
 }

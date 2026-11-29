@@ -193,7 +193,7 @@ const { createEvidenceLedger } = await import('../../src/server/ai/tools/evidenc
  * Araçları gerçek yetki bağlamı, gerçek kapı ve gerçek yürütücüyle çalıştırır;
  * her çağrı modelin göndereceği biçimde (JSON metni) verilir.
  */
-export async function callRotaTools(stack, sicil, calls, { now = NOW, limits, signal = new AbortController().signal } = {}) {
+export async function callRotaTools(stack, sicil, calls, { now = NOW, limits, signal = new AbortController().signal, finalize = true } = {}) {
   stack.useSicil(sicil);
   const context = createToolTurnContext({ sicil, now, ...(limits ? { limits } : {}) });
   const ledger = createEvidenceLedger();
@@ -203,6 +203,7 @@ export async function callRotaTools(stack, sicil, calls, { now = NOW, limits, si
     name,
     arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {})
   })));
+  if (finalize) await executor.loadCardPopulations(ledger.ids());
   return { results: messages.map((message) => JSON.parse(message.content)), messages, ledger, context, executor };
 }
 

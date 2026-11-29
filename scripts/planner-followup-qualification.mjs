@@ -19,14 +19,14 @@ import { createAiStack, sendTurn } from '../test/helpers/aiStack.mjs';
 import { createFakeAiProvider } from '../test/helpers/fakeAiProvider.mjs';
 import { ALI_2, AYSE, MEHMET, NOW, TASKS, ZEYNEP, rotaToolSeed } from '../test/helpers/aiToolFixtures.mjs';
 import { verifyCompletion } from './planner-evaluation.mjs';
-import { modelCommandTimeoutMs, spawnModelCommand, terminateModelCommand } from './planner-model-adapter.mjs';
+import { configuredPlannerModel, modelCommandTimeoutMs, spawnModelCommand, terminateModelCommand } from './planner-model-adapter.mjs';
 import { AI_ERROR_CODES } from '../src/domain/ai/aiErrorCatalog.js';
 
 const { AiError } = await import('../src/server/ai/aiErrors.js');
 
 const ADAPTER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'planner-model-adapter.mjs');
 const OUT = process.env.PLANNER_FOLLOWUP_OUT || null;
-const EXPECTED_MODEL = process.env.PLANNER_CLAUDE_MODEL || 'claude-haiku-4-5-20251001';
+const EXPECTED_MODEL = configuredPlannerModel();
 const summary = { chains: 0, turns: 0, passed: 0, failed: [], modelCalls: 0, escalations: 0, models: new Set() };
 
 /** Tek model turu bağdaştırıcı komutuyla; doğal yanıt düzeni nitelendirmesi de aynı yolu kullanır. */

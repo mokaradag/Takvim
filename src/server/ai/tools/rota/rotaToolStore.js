@@ -201,7 +201,8 @@ export async function readPortfolio(executor, scope, { today, soonEnd, source = 
   request.input('today', sql.Date, today);
   request.input('soonEnd', sql.Date, soonEnd);
   const [rows = [], populationRows = []] = recordsets(await request.query(AI_TOOL_PORTFOLIO_SQL));
-  return { rows, population: populationOf(populationRows) };
+  // Durum, termin ve kilometre taşı alanları yalnızca sayım üyeliğini doğrulamak içindir.
+  return { rows, population: populationOf(populationRows), snapshot: populationRows };
 }
 
 export async function readProjectDetail(executor, scope, { projectId, today, soonEnd }) {
@@ -220,6 +221,7 @@ export async function readProjectDetail(executor, scope, { projectId, today, soo
     countsOverLimit,
     tags: tagRows.slice(0, TOOL_LIMITS.maxAnalyzedTasks).map((row) => String(row.TagName)),
     totals: totals || null,
+    snapshot: populationRows,
     population: populationOf(populationRows)
   };
 }
@@ -248,7 +250,7 @@ export async function readWbs(executor, scope, { projectId, wbsId = null, today,
   request.input('maxRows', sql.Int, maxRows + 1);
   const [nodeRows = [], countRows = [], projectRows = [], populationRows = []] = recordsets(await request.query(AI_TOOL_WBS_SQL));
   const { rows, truncated } = capped(nodeRows, maxRows);
-  return { nodes: rows, truncated, counts: countRows, project: projectRows[0] || null, population: populationOf(populationRows) };
+  return { nodes: rows, truncated, counts: countRows, project: projectRows[0] || null, snapshot: populationRows, population: populationOf(populationRows) };
 }
 
 export async function readDependencies(executor, scope, { projectId, focusTaskId = null, maxRows }) {
@@ -264,7 +266,7 @@ export async function readBaseline(executor, scope, { projectId, baselineId = nu
   const request = scoped(executor, scope, { projectId });
   request.input('baselineId', sql.UniqueIdentifier, baselineId);
   request.input('maxRows', sql.Int, maxRows + 1);
-  const [baselineRows = [], [selection] = [], snapshotRows = [], [added] = [], populationRows = []] = recordsets(await request.query(AI_TOOL_BASELINE_SQL));
+  const [baselineRows = [], [selection] = [], snapshotRows = [], addedRows = [], populationRows = []] = recordsets(await request.query(AI_TOOL_BASELINE_SQL));
   if (Number(selection?.BaselineTotal) > TOOL_LIMITS.maxAnalyzedTasks) throw new ToolError(TOOL_ERROR_CODES.RESULT_TOO_LARGE);
   const { rows, truncated } = capped(snapshotRows, maxRows);
   return {
@@ -274,7 +276,7 @@ export async function readBaseline(executor, scope, { projectId, baselineId = nu
     baselinesTruncated: Number(selection?.BaselineTotal || 0) > baselineRows.length,
     snapshots: rows,
     truncated,
-    addedSinceBaseline: Number(added?.AddedSinceBaseline || 0),
+    added: addedRows,
     population: populationOf(populationRows)
   };
 }

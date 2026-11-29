@@ -29,6 +29,7 @@
  * yanıtlanır (üretimin güvenli geri dönüşü). İlk altyapı hatasında kalan vakalar çalıştırılmaz.
  * COMPOSITION_QUALIFICATION_CASE=<vaka>[,<vaka>…] yalnızca o vakaları koşturur.
  */
+import { configuredPlannerModel } from './planner-model-adapter.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, realpathSync } from 'node:fs';
@@ -47,7 +48,7 @@ const { createOpenAiCompatibleProvider } = await import('../src/server/ai/provid
 const PROVIDER = process.env.COMPOSITION_QUALIFICATION_PROVIDER || 'dry';
 const STAGE = process.env.COMPOSITION_QUALIFICATION_STAGE || 'smoke';
 const OUT = process.env.COMPOSITION_QUALIFICATION_OUT || null;
-const EXPECTED_MODEL = process.env.PLANNER_CLAUDE_MODEL || 'claude-haiku-4-5-20251001';
+const EXPECTED_MODEL = configuredPlannerModel();
 const STAGES = Object.freeze(['smoke', 'targeted', 'broad']);
 const SPECIAL_STAGES = Object.freeze(['phase4d']);
 const LIVE_ENV = Object.freeze(['MERGEN_ROTA_AI_BASE_URL', 'MERGEN_ROTA_AI_DEFAULT_API_KEY', 'MERGEN_ROTA_AI_MODEL_REGISTRY_PATH']);
@@ -129,7 +130,7 @@ const usageOf = (reply) => ({
 });
 
 /** Planlama betikli, düzen turu seçilen sağlayıcıda; her düzen turunun ölçümü `rounds` listesine yazılır. */
-export function qualificationProvider(rounds, { provider = PROVIDER, completeRound = completeModelRound, expectedModel = EXPECTED_MODEL, liveProvider = null, routing = null } = {}) {
+export function qualificationProvider(rounds, { provider = PROVIDER, completeRound = completeModelRound, expectedModel = configuredPlannerModel(), liveProvider = null, routing = null } = {}) {
   const fake = createFakeAiProvider({ semanticQueue: false, respond: (call) => (['embeddings', 'rerank'].includes(call.kind) ? { type: 'status', status: 503 } : null) });
   const live = provider === 'live' ? liveProvider || createOpenAiCompatibleProvider() : null;
   let standard = null;
@@ -206,7 +207,8 @@ export function qualificationProvider(rounds, { provider = PROVIDER, completeRou
       if (!reply || typeof reply !== 'object' || Array.isArray(reply) || typeof reply.text !== 'string'
         || !Array.isArray(reply.toolCalls) || (composing && reply.toolCalls.length) || !Array.isArray(reply.models)) throw infrastructure('ADAPTER_OUTPUT_INVALID');
       if (!reply.models.length || reply.models.some((model) => model !== expectedModel)) throw infrastructure('PLANNER_MODEL_UNVERIFIED');
-      if (reply.thinking !== 'off' || usageOf(reply).thinking !== 0) throw infrastructure('COMPOSITION_THINKING_FORBIDDEN');
+      // Düşünmesi kapatılamayan model yalnızca bağdaştırıcının açık izniyle (PLANNER_CLAUDE_THINKING=allow) kabul edilir; düşünme kayda geçer.
+      if ((reply.thinking !== 'off' || usageOf(reply).thinking !== 0) && process.env.PLANNER_CLAUDE_THINKING !== 'allow') throw infrastructure('COMPOSITION_THINKING_FORBIDDEN');
       if (!Object.values(usageOf(reply)).every((value) => Number.isSafeInteger(value) && value >= 0)) throw infrastructure('ADAPTER_USAGE_INVALID');
       verifyCompletion(reply.finishReason);
       Object.assign(measured, { models: reply.models, thinking: reply.thinking, finish: reply.finishReason, usage: usageOf(reply) });
@@ -324,8 +326,10 @@ export function selectQualificationCases(stage, requested = null) {
 }
 
 export function finalizeCompositionQualification(report) {
-  process.stderr.write(`${JSON.stringify(report)}\n`);
-  if (OUT) appendFileSync(OUT, `${JSON.stringify(report)}\n`);
+  const thinkingAllowed = report.provider === 'claude' && process.env.PLANNER_CLAUDE_THINKING === 'allow';
+  const serialized = JSON.stringify({ ...report, thinkingAllowed });
+  process.stderr.write(`${serialized}\n`);
+  if (OUT) appendFileSync(OUT, `${serialized}\n`);
   assert.deepEqual(report.results.filter((row) => row.failures.length).map((row) => `${row.id}#${row.turn}`), [], 'COMPOSITION_CHECKS_FAILED');
   if (['live', 'claude'].includes(report.provider)) assert.ok(report.calls > 0, 'COMPOSITION_NO_MODEL_CALLS');
   // Hiç vaka koşmayan kapı başarı değildir (seçilen her vaka koşmuş ve geçmiş olmalı).
@@ -333,7 +337,9 @@ export function finalizeCompositionQualification(report) {
   if (Number.isInteger(report.selected)) assert.equal(report.cases, report.selected, 'COMPOSITION_CASES_NOT_RUN');
   assert.equal(report.passed, report.cases, 'COMPOSITION_CASES_FAILED');
   assert.equal(report.escalations, 0, 'COMPOSITION_ESCALATION_FORBIDDEN');
-  assert.equal(report.usage.thinking, 0, 'COMPOSITION_THINKING_FORBIDDEN');
+  if (!thinkingAllowed) {
+    assert.equal(report.usage.thinking, 0, 'COMPOSITION_THINKING_FORBIDDEN');
+  }
 }
 
 const direct = (() => {

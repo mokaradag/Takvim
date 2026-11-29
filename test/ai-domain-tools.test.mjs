@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import test from 'node:test';
 import { createAiStack } from './helpers/aiStack.mjs';
 import {
@@ -365,7 +366,7 @@ test('tanınmayan araç denemeleri toplam çağrı sınırını tüketir', async
   const { executor, results } = await callRotaTools(stack, AYSE, [
     ['rota_bilinmeyen_bir', {}],
     ['rota_bilinmeyen_iki', {}]
-  ], { limits });
+  ], { limits, finalize: false });
   assert.deepEqual(results.map((result) => result.error.code), ['UNKNOWN_TOOL', 'UNKNOWN_TOOL']);
   const [message] = await executor.runRound([{
     id: 'call_3',
@@ -384,7 +385,7 @@ test('tur sınırını aşan çağrılar sonraki turların toplam çağrı büt�
     ['rota_task_search', { projectId: PROJECTS.FULL, limit: 1 }],
     ['rota_task_search', { projectId: PROJECTS.FULL, limit: 1 }],
     ['rota_task_search', { projectId: PROJECTS.FULL, limit: 1 }]
-  ], { limits });
+  ], { limits, finalize: false });
   assert.equal(results[2].error.code, 'LIMIT_EXCEEDED');
   const [message] = await executor.runRound([{
     id: 'call_4',
@@ -393,6 +394,81 @@ test('tur sınırını aşan çağrılar sonraki turların toplam çağrı büt�
   }]);
   const next = JSON.parse(message.content);
   assert.equal(next.ok, true, JSON.stringify(next));
+});
+
+test('isteğe bağlı önizleme gerekli araç turlarından sonra yüklenir', async (t) => {
+  const stack = stackFor(t);
+  const { results, executor, ledger, context } = await callRotaTools(stack, AYSE,
+    [['rota_task_analytics', { assignee: 'me' }]], { finalize: false });
+  const firstId = ledger.ids()[0];
+  assert.equal(results[0].ok, true);
+  assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, undefined);
+  const [message] = await executor.runRound([{ id: 'sonraki', name: 'rota_task_search', arguments: '{"assignee":"me"}' }]);
+  assert.equal(JSON.parse(message.content).ok, true);
+  assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, undefined);
+  const queryCount = context.stats().queries;
+  await executor.loadCardPopulations([firstId]);
+  assert.ok(ledger.requestEntries({ forCards: true })[0].cardPopulation?.rows.size > 0);
+  assert.ok(context.stats().queries > queryCount);
+});
+
+test('önizleme yüklenirken iptal sınıflandırılır, süre dolunca yalnız önizleme atlanır', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const scenario of ['önce', 'sorguda', 'sorgudan sonra', 'önizleme süresi']) {
+    const cancel = new AbortController();
+    const ledger = createEvidenceLedger();
+    const entered = Promise.withResolvers();
+    const preview = Promise.withResolvers();
+    const calls = [];
+    const first = { sets: new Map(), rows: new Map() };
+    const context = { loadedScope: () => ({}), sql: (signal, work) => work(signal) };
+    const observedLedger = {
+      ...ledger,
+      loadCardPopulations: (ids, load, assertActive) => ledger.loadCardPopulations(ids, async read => {
+        const population = await load(read);
+        // Yürütücü ikinci sonucu aldıktan sonra, defter kartları yayımlamadan hemen önce iptal et.
+        if (scenario === 'sorgudan sonra' && calls.length === 2) cancel.abort();
+        return population;
+      }, assertActive)
+    };
+    const executor = createToolExecutor({ context, ledger: observedLedger, signal: cancel.signal });
+    for (const label of ['İlk', 'İkinci']) {
+      const id = ledger.register({ tool: 'rota_task_analytics', kind: 'task-analytics', label,
+        generatedAt: NOW.toISOString(), complete: true, counts: { returned: 0, total: 0 }, populationReferences: [] });
+      assert.ok(id);
+      ledger.attachPayload(id, JSON.stringify({}), null, sql => sql(signal => {
+        calls.push(label);
+        if (label === 'İlk') return first;
+        entered.resolve(signal);
+        return preview.promise;
+      }));
+    }
+    if (scenario === 'önce') cancel.abort();
+    const pending = executor.loadCardPopulations(ledger.ids(), { remainingMs: () => 100 });
+    if (scenario === 'önce') {
+      await assert.rejects(pending, { code: 'AI_CANCELLED' });
+      assert.deepEqual(calls, []);
+    } else {
+      const previewSignal = await entered.promise;
+      assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, undefined);
+      if (scenario === 'önizleme süresi') {
+        t.mock.timers.tick(100);
+        await pending;
+        assert.equal(previewSignal.reason.code, 'AI_TIMEOUT');
+        assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, first);
+      } else {
+        if (scenario === 'sorgudan sonra') preview.resolve(first);
+        else cancel.abort();
+        await assert.rejects(pending, { code: 'AI_CANCELLED' });
+        assert.equal(previewSignal.aborted, scenario === 'sorguda');
+        assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, undefined);
+      }
+      assert.equal(getEventListeners(previewSignal, 'abort').length, 0);
+    }
+    preview.resolve(first);
+    assert.equal(ledger.requestEntries({ forCards: true })[1].cardPopulation, undefined);
+    assert.equal(getEventListeners(cancel.signal, 'abort').length, 0);
+  }
 });
 
 test('SQL enjeksiyonu ve joker karakterler yalnızca veridir; SQL metni hiçbir zaman birleştirilmez', async (t) => {
@@ -837,11 +913,13 @@ test('çağrı sınırları: turda en fazla beş çağrı yürütülür; tanınm
   assert.deepEqual(ledger.ids(), ['R1', 'R2'], 'kanıt kimlikleri çağrı sırasıyla verilir');
   const factReads = stack.db.aiToolLog.filter((entry) => entry.query === 'task-facts');
   assert.equal(factReads.filter((entry) => !entry.params.taskIds).length, 1, 'liste ve toplam aynı olgu okumasından gelir; yinelenen çağrı yeniden çalışmaz');
-  assert.equal(factReads.length, 2, 'nüfus ve sayfa izdüşümü ayrı okunur; yineleme ikisini de yeniden okumaz');
+  // ICE-2: portföy kanıt kartı nüfusu için yalnızca kimlikle sınırlı iki okuma eklenir (katkıda bulunan olgular ve önizleme sorumluları).
+  assert.equal(factReads.length, 4, 'nüfus ve sayfa izdüşümü ayrı okunur; yineleme ikisini de yeniden okumaz; portföy kartı iki sınırlı okuma ekler');
   assert.equal(factReads[0].params.withAssignees, 0);
   assert.equal(factReads[0].params.taskIds, '');
   assert.equal(factReads[1].params.withAssignees, 1);
   assert.ok(factReads[1].params.taskIds);
+  assert.ok(factReads.slice(2).every((entry) => entry.params.taskIds), 'portföy kartı okumaları yalnızca kimlikle sınırlıdır');
   const oversize = await callRotaTools(stack, AYSE, [['rota_task_search', JSON.stringify({ text: 'a', filler: 'x'.repeat(9000) })]]);
   assert.equal(oversize.results[0].error.code, 'INVALID_ARGUMENTS');
   assert.deepEqual(oversize.results[0].error.details, ['$:tooLarge']);

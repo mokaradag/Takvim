@@ -351,7 +351,7 @@ test("iş akışı sayfası canlı kayıtlar değişirken tur görüntüsünde i
     const stack = createAiStack(t, { sicil: AYSE, seed: rotaToolSeed({ auditLog: [activityEvent(1), activityEvent(2), activityEvent(3)],
       taskScheduleChangeRequests: requests, taskAssignmentCoordinations: requests }) });
     const args = { limit: 1, ...(tool === 'rota_activity_search' ? { period: 'custom', dateFrom: '2026-09-29' } : {}) };
-    const { results: first, executor } = await callRotaTools(stack, AYSE, [[tool, args]]);
+    const { results: first, executor } = await callRotaTools(stack, AYSE, [[tool, args]], { finalize: false });
     assert.equal(first[0].totalCount, 3, tool);
     assert.ok(first[0].nextCursor, tool);
     stack.db.auditLog.splice(1);

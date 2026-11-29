@@ -6,7 +6,8 @@ import { canonicalActualId } from '../../../../domain/identity/actualId.js';
 import { TOOL_LIMITS } from '../toolLimits.js';
 import { TOOL_ERROR_CODES, ToolError } from '../toolErrors.js';
 import { describeTaskScope, isCompleteTaskView } from './rotaScope.js';
-import { readPortfolio, readProjectDetail, readProjectSearch, readWbs } from './rotaToolStore.js';
+import { readPortfolio, readProjectDetail, readProjectSearch, readTaskFacts, readWbs } from './rotaToolStore.js';
+import { buildCardPopulation } from './cardPopulation.js';
 import {
   accessExplanation,
   accessLevelOf,
@@ -14,9 +15,10 @@ import {
   ID_PROPERTY,
   LIMIT_PROPERTY,
   notFound,
+  projectIndex,
   requireVisibleProject
 } from './rotaToolSupport.js';
-import { addDays, DUE_SOON_DAYS, sqlDay, sqlInstant } from './taskFacts.js';
+import { addDays, DUE_SOON_DAYS, isOverdue, sqlDay, sqlInstant, statusTotals, taskStatus } from './taskFacts.js';
 
 function sourceLabel(sourceType) {
   return sourceType === 'CORPORATE' ? 'Kurumsal (CN43N)' : 'Manuel';
@@ -128,6 +130,17 @@ function taskTotals(row) {
 
 /* ── rota_project_detail ──────────────────────────────────── */
 
+async function detailCardPopulation(call, optionalSql, scope, snapshot, projectId, totals) {
+  const taskIds = snapshot.map(row => canonicalActualId(row.TaskId));
+  if (!taskIds.length || taskIds.length !== totals.total || taskIds.some(id => !id) || new Set(taskIds).size !== taskIds.length) return null;
+  const read = await optionalSql(executor => readTaskFacts(executor, scope, { projectId, taskIds, maxRows: taskIds.length }));
+  if (!read || read.truncated || !read.facts.every(fact => fact.projectId === projectId)) return null;
+  const members = verifiedSnapshotMembers(snapshot.map(snapshotFact), read.facts, totals, call.today);
+  if (!members) return null;
+  const sets = PORTFOLIO_METRICS.map(metric => [`data.visibleTasks.${metric}`, members[metric] || []]);
+  return buildCardPopulation(optionalSql, scope, { sets, projects: projectIndex(read.projects), today: call.today });
+}
+
 const projectDetail = {
   name: 'rota_project_detail',
   version: 1,
@@ -158,7 +171,9 @@ const projectDetail = {
     const tags = detail.tags.slice(0, 20).map((tag) => dataText(tag, 60));
     const overLimit = { DependencyCount: 'dependencyCount', BaselineCount: 'baselineCount', WbsNodeCount: 'wbsNodeCount', TagCount: 'tagCount' };
     const countsOverLimit = detail.countsOverLimit.map((column) => overLimit[column]);
+    const cardPopulation = (optionalSql, cardScope) => detailCardPopulation(call, optionalSql, cardScope, detail.snapshot, canonicalActualId(row.ProjectId), totals);
     return {
+      ...(cardPopulation ? { cardPopulation } : {}),
       data: {
         project: {
           projectId: canonicalActualId(row.ProjectId),
@@ -205,6 +220,69 @@ const PORTFOLIO_SORTS = Object.freeze({
   name_asc: () => 0
 });
 
+/** Portföy satırı toplamlarının görev olgusu karşılıkları (SQL tanımlarıyla aynı koşullar; bkz. AI_TOOL_PORTFOLIO_SQL). */
+const PORTFOLIO_METRICS = Object.freeze(['total', 'todo', 'inProgress', 'done', 'open', 'overdue', 'dueNext7Days', 'openWithoutTargetFinish', 'milestonesOpen']);
+const PORTFOLIO_TOTALS = Object.freeze({ tasks: 'total', open: 'open', done: 'done', overdue: 'overdue', dueNext7Days: 'dueNext7Days', openWithoutTargetFinish: 'openWithoutTargetFinish' });
+
+function snapshotFact(row) {
+  return { id: canonicalActualId(row.TaskId), status: taskStatus(row.Status), targetFinish: sqlDay(row.TargetFinish),
+    milestone: Boolean(row.IsMilestone) };
+}
+
+/** İkinci okumanın her ölçü için sayım anındaki görev kimliklerini koruduğu doğrulanır. */
+function verifiedSnapshotMembers(snapshot, facts, totals, today) {
+  const original = {};
+  const members = {};
+  const counted = statusTotals(snapshot, today, original);
+  const recounted = statusTotals(facts, today, members);
+  return PORTFOLIO_METRICS.every(metric => {
+    const ids = new Set((original[metric] || []).map(({ id }) => id));
+    const current = new Set((members[metric] || []).map(({ id }) => id));
+    return ids.size === counted[metric] && current.size === recounted[metric] && ids.size === totals[metric]
+      && ids.size === current.size && [...current].every(id => ids.has(id));
+  }) ? members : null;
+}
+
+/** Portföyün bütün görünür projeleri toplamı, yalnızca sayfadaki projeler satırları besler. */
+async function portfolioCardPopulation(call, optionalSql, scope, { page, projects, snapshot, totals }) {
+  const wanted = new Set(projects.map(({ projectId }) => projectId));
+  if (wanted.has(null) || wanted.size !== projects.length) return null;
+  const snapshotByProject = new Map();
+  for (const row of snapshot) {
+    const projectId = canonicalActualId(row.ProjectId);
+    if (!wanted.has(projectId)) continue;
+    const fact = snapshotFact(row);
+    if (!fact.id) return null;
+    if (!snapshotByProject.has(projectId)) snapshotByProject.set(projectId, []);
+    snapshotByProject.get(projectId).push(fact);
+  }
+  const taskIds = [...new Set([...snapshotByProject.values()].flatMap(facts => facts.map(({ id }) => id)))];
+  if (!taskIds.length || taskIds.length > TOOL_LIMITS.maxAnalyzedTasks) return null;
+  const read = await optionalSql(executor => readTaskFacts(executor, scope, { taskIds, withAssignees: false, maxRows: taskIds.length }));
+  if (!read || read.truncated) return null;
+  const byProject = new Map();
+  for (const fact of read.facts) {
+    if (!byProject.has(fact.projectId)) byProject.set(fact.projectId, []);
+    byProject.get(fact.projectId).push(fact);
+  }
+  const verified = new Map();
+  for (const project of projects) {
+    const members = verifiedSnapshotMembers(snapshotByProject.get(project.projectId) || [], byProject.get(project.projectId) || [], project.tasks, call.today);
+    if (members) verified.set(project.projectId, members);
+  }
+  const sets = page.flatMap((project, index) => {
+    const members = verified.get(project.projectId);
+    return members ? PORTFOLIO_METRICS.map(metric => [`data.projects.${index}.tasks.${metric}`, members[metric] || [], project.projectId]) : [];
+  });
+  if (verified.size === projects.length) {
+    for (const [field, metric] of Object.entries(PORTFOLIO_TOTALS)) {
+      const list = [...verified.values()].flatMap((members) => members[metric] || []);
+      if (list.length === totals[field]) sets.push([`data.totals.${field}`, list]);
+    }
+  }
+  return buildCardPopulation(optionalSql, scope, { sets, projects: projectIndex(read.projects || []), today: call.today });
+}
+
 const portfolioSummary = {
   name: 'rota_portfolio_summary',
   version: 1,
@@ -228,7 +306,7 @@ const portfolioSummary = {
     const source = args.source || 'all';
     const { scope } = await call.authorization();
     const soonEnd = addDays(call.today, DUE_SOON_DAYS - 1);
-    const { rows, population } = await call.sql((executor) => readPortfolio(executor, scope, { today: call.today, soonEnd, source }));
+    const { rows, population, snapshot } = await call.sql((executor) => readPortfolio(executor, scope, { today: call.today, soonEnd, source }));
     call.notePopulation?.(population);
     const filteredRows = rows
       .filter((row) => source === 'all' || (source === 'corporate') === (row.SourceType === 'CORPORATE'))
@@ -242,7 +320,7 @@ const portfolioSummary = {
       tasks: taskTotals(row)
     }));
     const compare = PORTFOLIO_SORTS[sort];
-    projects.sort((left, right) => compare(left, right) || left.name.localeCompare(right.name, 'tr') || left.projectId.localeCompare(right.projectId));
+    projects.sort((left, right) => compare(left, right) || left.name.localeCompare(right.name, 'tr') || String(left.projectId ?? '').localeCompare(String(right.projectId ?? '')));
     call.noteProjects?.(filteredRows.map((row) => canonicalActualId(row.ProjectId)));
     const totals = projects.reduce((sum, project) => ({
       projects: sum.projects + 1,
@@ -257,7 +335,9 @@ const portfolioSummary = {
     const descriptor = describeTaskScope(filteredRows.map(scopeAccess));
     const page = projects.slice(0, limit);
     const rankField = { overdue_desc: 'overdue', open_desc: 'open', due_soon_desc: 'dueNext7Days' }[sort];
+    const cardPopulation = (optionalSql, cardScope) => portfolioCardPopulation(call, optionalSql, cardScope, { page, projects, snapshot, totals });
     return {
+      ...(cardPopulation ? { cardPopulation } : {}),
       ...(rankField && projects.length > page.length ? { rankingBoundary: {
         collection: 'projects', metric: `tasks.${rankField}`, order: 'desc', returnedCount: page.length,
         nextValue: projects[page.length].tasks[rankField]
@@ -430,7 +510,35 @@ const wbsInspect = {
     start.forEach((node) => count(node, 0));
     const catalogVisible = result.nodes.some((row) => Boolean(row.CatalogVisible)) || access.accessLevel === 'FULL' || access.readGrant || access.ownScoped;
     const descriptor = describeTaskScope([access]);
+    const cardPopulation = (optionalSql, cardScope) => {
+      const directFacts = new Map();
+      for (const row of result.snapshot) {
+        const wbsId = canonicalActualId(row.WbsId);
+        const key = nodes.has(wbsId) ? wbsId : null;
+        const fact = { ...snapshotFact(row), projectId: canonicalActualId(row.ProjectId), wbsId };
+        if (!fact.id || fact.projectId !== args.projectId) return null;
+        if (!directFacts.has(key)) directFacts.set(key, []);
+        directFacts.get(key).push(fact);
+      }
+      const factsAt = id => directFacts.get(id) || [];
+      const descend = node => [factsAt(node.id), ...node.children.flatMap(descend)];
+      const addStats = (path, facts) => [
+        [`${path}.tasks`, facts], [`${path}.done`, facts.filter(fact => fact.status === 'done')],
+        [`${path}.overdue`, facts.filter(fact => isOverdue(fact, call.today))]
+      ];
+      const sets = listed.flatMap((row, index) => {
+        const path = `data.nodes.${index}`;
+        const direct = [[`${path}.directTasks`, factsAt(row.wbsId), row.wbsId]];
+        if (row.malformedCycle) return direct;
+        const subtree = descend(nodes.get(row.wbsId)).flat();
+        return [...direct, [`${path}.subtreeTasks`, subtree, row.wbsId], [`${path}.subtreeOpen`, subtree.filter(fact => fact.status !== 'done'), row.wbsId],
+          [`${path}.subtreeOverdue`, subtree.filter(fact => isOverdue(fact, call.today)), row.wbsId]];
+      });
+      if (!args.wbsId) sets.push(...addStats('data.tasksWithoutWbs', factsAt(null)));
+      return buildCardPopulation(optionalSql, cardScope, { sets, today: call.today, snapshotFields: ['wbsId', 'status', 'targetFinish'] });
+    };
     return {
+      cardPopulation,
       data: {
         project: { projectId: canonicalActualId(args.projectId), name: result.project ? dataText(result.project.ProjectName, 160) : null },
         catalogVisibility: catalogVisible ? 'full-catalog' : 'ancestor-chain-of-visible-tasks',

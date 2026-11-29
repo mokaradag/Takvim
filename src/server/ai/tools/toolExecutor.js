@@ -1,6 +1,7 @@
 import 'server-only';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { createAiDeadline, raceWithAbort } from '../aiDeadline.js';
+import { AiError } from '../aiErrors.js';
 import { recordAiToolCall } from '../aiTelemetry.js';
 import { parseToolArguments } from './toolArguments.js';
 import { isTurnFatal, TOOL_ERROR_CODES, ToolError, toToolError } from './toolErrors.js';
@@ -253,7 +254,7 @@ export function createToolExecutor({
             round: state.rounds
           });
           content = JSON.stringify({ ...shrunk, evidenceId: id });
-          if (id) ledger.attachPayload(id, content, result.outcome.cardAssignments);
+          if (id) ledger.attachPayload(id, content, result.outcome.cardAssignments, result.outcome.cardPopulation);
           else {
             // Dolu defter sınırdır; eksik ya da tutarsız köken sunucu sözleşme hatasıdır: model düzeltemez, boyut hatası değildir.
             code = ledger.full() ? TOOL_ERROR_CODES.LIMIT_EXCEEDED : TOOL_ERROR_CODES.INTERNAL;
@@ -284,8 +285,43 @@ export function createToolExecutor({
     }
   }
 
+  // Kanıt okumaları yalnızca araç planı tamamlandıktan sonra kalan araç ve SQL bütçesini kullanır.
+  async function loadCardPopulations(ids, { parentSignal = typeof signal === 'function' ? signal() : signal, remainingMs = () => Infinity } = {}) {
+    const assertActive = () => {
+      if (parentSignal?.aborted) throw new AiError(AI_ERROR_CODES.AI_CANCELLED);
+    };
+    assertActive();
+    await ledger.loadCardPopulations(ids, async (load) => {
+      assertActive();
+      const scope = context.loadedScope?.();
+      if (!scope) return null;
+      const budget = Math.min(limits.callTimeoutMs, phaseRemainingMs(), remainingMs());
+      if (budget < 100) return null;
+      const started = clock();
+      const deadline = createAiDeadline({ timeoutMs: budget, parentSignal, now: clock });
+      try {
+        const population = await raceWithAbort(() => {
+          deadline.signal.throwIfAborted();
+          return load(work => context.sql(deadline.signal, work), scope);
+        }, deadline.signal);
+        assertActive();
+        return population;
+      } catch (error) {
+        const failure = deadline.failure();
+        if (failure?.code === AI_ERROR_CODES.AI_CANCELLED) throw failure;
+        assertActive();
+        if (isTurnFatal(error)) throw error;
+        return null;
+      } finally {
+        state.toolMs += Math.max(0, clock() - started);
+        deadline.dispose();
+      }
+    }, assertActive);
+  }
+
   return Object.freeze({
     runRound,
+    loadCardPopulations,
     /** Araç evresinde harcanan süre (temiz yeniden planlamanın ortak bütçesi için). */
     phaseSpentMs() {
       return limits.maxToolPhaseMs - phaseRemainingMs();

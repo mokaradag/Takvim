@@ -750,3 +750,61 @@ test('sıralanmış dağılım yalnız bütün gruplar gösterildiğinde halka o
     } else assert.equal(validation.issues[0], 'STYLE_INVALID');
   }
 });
+
+test('açık düşünme izni nitelendirme raporunda görünür ve varsayılan koşul korunur', async (t) => {
+  const { finalizeCompositionQualification } = await import('../scripts/answer-composition-qualification.mjs');
+  const previous = process.env.PLANNER_CLAUDE_THINKING;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PLANNER_CLAUDE_THINKING;
+    else process.env.PLANNER_CLAUDE_THINKING = previous;
+  });
+  const logs = [];
+  const writer = t.mock.method(process.stderr, 'write', chunk => { logs.push(JSON.parse(chunk)); return true; });
+  const report = { provider: 'claude', cases: 1, passed: 1, results: [], usage: { thinking: 2 }, calls: 1, escalations: 0 };
+  delete process.env.PLANNER_CLAUDE_THINKING;
+  assert.throws(() => finalizeCompositionQualification(report), /COMPOSITION_THINKING_FORBIDDEN/u);
+  process.env.PLANNER_CLAUDE_THINKING = 'allow';
+  assert.doesNotThrow(() => finalizeCompositionQualification(report));
+  writer.mock.restore();
+  assert.deepEqual(logs.map(row => [row.thinkingAllowed, row.usage.thinking]), [[false, 2], [true, 2]]);
+});
+test('Claude dışındaki sağlayıcı açık izinle düşünme kısıtlamasını aşamaz', async (t) => {
+  const { finalizeCompositionQualification } = await import('../scripts/answer-composition-qualification.mjs');
+  const previous = process.env.PLANNER_CLAUDE_THINKING;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PLANNER_CLAUDE_THINKING;
+    else process.env.PLANNER_CLAUDE_THINKING = previous;
+  });
+  process.env.PLANNER_CLAUDE_THINKING = 'allow';
+  t.mock.method(process.stderr, 'write', () => true);
+  const report = { provider: 'live', cases: 1, passed: 1, results: [], usage: { thinking: 1 }, calls: 1, escalations: 0 };
+  assert.throws(() => finalizeCompositionQualification(report), /COMPOSITION_THINKING_FORBIDDEN/u);
+});
+
+test('nitelendirme varsayılan ve açık seçilmiş modeli aynı katı kimlik denetiminden geçirir', async (t) => {
+  const { configuredPlannerModel } = await import('../scripts/planner-model-adapter.mjs');
+  const { qualificationProvider } = await import('../scripts/answer-composition-qualification.mjs');
+  const previous = process.env.PLANNER_CLAUDE_MODEL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PLANNER_CLAUDE_MODEL;
+    else process.env.PLANNER_CLAUDE_MODEL = previous;
+  });
+  const input = { model: 'sınama', messages: [], tools: [], toolChoice: 'auto' };
+  for (const [setting, model] of [[undefined, 'claude-haiku-4-5-20251001'], ['', 'claude-haiku-4-5-20251001'], ['özel-model', 'özel-model']]) {
+    if (setting === undefined) delete process.env.PLANNER_CLAUDE_MODEL;
+    else process.env.PLANNER_CLAUDE_MODEL = setting;
+    assert.equal(configuredPlannerModel(), model);
+    for (const models of [[model], [], ['başka-model'], [model, 'başka-model']]) {
+      const rounds = [];
+      const provider = qualificationProvider(rounds, { provider: 'claude', routing: { planner: true, escalations: 0 },
+        completeRound: async () => ({ text: 'Hazır', toolCalls: [], models, thinking: 'off', finishReason: 'stop',
+          usage: { input_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1, output_tokens_details: { thinking_tokens: 0 } } }) });
+      if (models.length === 1 && models[0] === model) {
+        await provider.streamToolCompletion(input);
+        assert.deepEqual(rounds[0].models, models);
+      } else {
+        await assert.rejects(provider.streamToolCompletion(input), /PLANNER_MODEL_UNVERIFIED/u);
+      }
+    }
+  }
+});

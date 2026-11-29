@@ -45,9 +45,9 @@ const COMPLETED_AUDIT_STATUSES_SQL = Object.entries(PERSISTED_TASK_STATUSES)
  * kurduğu bütün geçici tablolar düşürülür, henüz kurulmamış olanlar atlanır.
  */
 const RESULT_TOO_LARGE = `BEGIN
-    DROP TABLE IF EXISTS #AiScopeProjects, #AiScopeTaskIds, #AiScopeTasks, #AiTaskFilter, #AiProjectFilter, #AiAssigneeFilter, #AiTasks,
+    DROP TABLE IF EXISTS #AiScopeProjects, #AiScopeTaskIds, #AiScopeTasks, #AiTaskFilter, #AiProjectFilter, #AiAssigneeFilter, #AiTasks, #AiProjectTaskSnapshot,
       #AiAssignments, #AiResolvedPeople, #AiAssignmentFacts, #AiAssignees, #AiDirectory, #AiFacts,
-      #AiProjectMatches, #AiWbsFocus, #AiRequiredWbs, #AiDependencies, #AiRosterStart, #AiRosterEnd, #AiPostCutoffGrants;
+      #AiProjectMatches, #AiWbsFocus, #AiRequiredWbs, #AiWbsTaskSnapshot, #AiDependencies, #AiRosterStart, #AiRosterEnd, #AiPostCutoffGrants;
     THROW 51001, 'AI_TOOL_RESULT_TOO_LARGE', 1;
   END`;
 
@@ -843,6 +843,15 @@ ${SCOPE_PROJECTS}
   SELECT ProjectId FROM #AiProjectMatches;
   DROP TABLE #AiProjectMatches, #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
 
+// Sayımlar ve kart üyeliği, aynı sorguda yakalanan sınırlı görev görüntüsünü paylaşır.
+const PROJECT_TASK_SNAPSHOT = `
+  DROP TABLE IF EXISTS #AiProjectTaskSnapshot;
+  SELECT visible.TaskId, visible.ProjectId, t.Status, t.TargetFinish, t.IsMilestone, t.UpdatedAt
+  INTO #AiProjectTaskSnapshot
+  FROM #AiTasks visible
+  JOIN dbo.MR_Tasks t ON t.TaskId = visible.TaskId AND t.ProjectId = visible.ProjectId;
+`;
+
 /**
  * Proje başına görünür görev toplamları. Sayılar yalnızca görünür görevler
  * üzerindedir; kısmi projede proje bütününü temsil etmez (kapsam künyesi
@@ -852,6 +861,7 @@ ${SCOPE_PROJECTS}
 export const AI_TOOL_PORTFOLIO_SQL = `/* rota-ai-tool:portfolio */
 ${SCOPE_PROJECTS}
 ${visibleTasks()}
+${PROJECT_TASK_SNAPSHOT}
   SELECT v.ProjectId, p.ProjectName, p.ProjectCode, p.SourceType, p.LeadSicil, p.CalendarId,
     v.AccessLevel, v.HasReadGrant, v.IsTaskScoped,
     COUNT(t.TaskId) AS TaskCount,
@@ -866,13 +876,12 @@ ${visibleTasks()}
     MAX(t.UpdatedAt) AS LastTaskUpdateAt
   FROM #AiScopeProjects v
   JOIN dbo.MR_Projects p ON p.ProjectId = v.ProjectId
-  LEFT JOIN #AiTasks visible ON visible.ProjectId = v.ProjectId
-  LEFT JOIN dbo.MR_Tasks t ON t.TaskId = visible.TaskId
+  LEFT JOIN #AiProjectTaskSnapshot t ON t.ProjectId = v.ProjectId
   GROUP BY v.ProjectId, p.ProjectName, p.ProjectCode, p.SourceType, p.LeadSicil, p.CalendarId,
     v.AccessLevel, v.HasReadGrant, v.IsTaskScoped;
-  SELECT visible.TaskId, visible.ProjectId FROM #AiTasks visible;
+  SELECT TaskId, ProjectId, Status, TargetFinish, IsMilestone FROM #AiProjectTaskSnapshot;
 
-  DROP TABLE #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
+  DROP TABLE #AiProjectTaskSnapshot, #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
 
 /**
  * Tek proje künyesi: proje satırı, etiketler, takvim ve lider adı, görünür
@@ -881,6 +890,7 @@ ${visibleTasks()}
 export const AI_TOOL_PROJECT_DETAIL_SQL = `/* rota-ai-tool:project-detail */
 ${SCOPE_PROJECTS}
 ${visibleTasks()}
+${PROJECT_TASK_SNAPSHOT}
   SELECT v.ProjectId, p.ProjectName, p.ProjectCode, p.SourceType, p.ProjectTypeName, p.LeadSicil, p.DataDate,
     v.AccessLevel, v.HasReadGrant, v.IsTaskScoped,
     NULLIF(LTRIM(RTRIM(lead.DisplayName)), N'') AS LeadName,
@@ -918,11 +928,10 @@ ${visibleTasks()}
     COALESCE(SUM(CASE WHEN ${STATUS_SQL} <> 'done' AND t.IsMilestone = 1 THEN 1 ELSE 0 END), 0) AS OpenMilestoneCount,
     MIN(CASE WHEN ${STATUS_SQL} <> 'done' AND t.TargetFinish >= @today THEN t.TargetFinish END) AS NextTargetFinish,
     MAX(t.UpdatedAt) AS LastTaskUpdateAt
-  FROM #AiTasks visible
-  JOIN dbo.MR_Tasks t ON t.TaskId = visible.TaskId;
-  SELECT visible.TaskId, visible.ProjectId FROM #AiTasks visible;
+  FROM #AiProjectTaskSnapshot t;
+  SELECT TaskId, ProjectId, Status, TargetFinish, IsMilestone FROM #AiProjectTaskSnapshot;
 
-  DROP TABLE #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
+  DROP TABLE #AiProjectTaskSnapshot, #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
 
 export const AI_TOOL_WBS_SELECTOR_SQL = `/* rota-ai-tool:wbs-selector */
   DECLARE @selectedProjectId uniqueidentifier = (SELECT ProjectId FROM dbo.MR_WBS WHERE WbsId = @wbsId);
@@ -1028,21 +1037,25 @@ ${visibleTasks("@wbsId IS NULL OR EXISTS (SELECT 1 FROM #AiWbsFocus focus WHERE 
       OR EXISTS (SELECT 1 FROM #AiRequiredWbs r WHERE r.WbsId = w.WbsId))
   ORDER BY w.ParentWbsId, w.SortOrder, w.Code, w.WbsId;
 
+  DROP TABLE IF EXISTS #AiWbsTaskSnapshot;
+  SELECT t.TaskId, t.ProjectId, t.WbsId, t.Status, t.TargetFinish
+  INTO #AiWbsTaskSnapshot
+  FROM #AiTasks visible JOIN dbo.MR_Tasks t ON t.TaskId = visible.TaskId AND t.ProjectId = visible.ProjectId
+  WHERE visible.ProjectId = @projectId;
+
   SELECT t.WbsId,
     COUNT(*) AS TaskCount,
     SUM(CASE WHEN ${STATUS_SQL} = 'done' THEN 1 ELSE 0 END) AS DoneCount,
     SUM(CASE WHEN ${STATUS_SQL} <> 'done' AND t.TargetFinish < @today THEN 1 ELSE 0 END) AS OverdueCount
-  FROM #AiTasks visible
-  JOIN dbo.MR_Tasks t ON t.TaskId = visible.TaskId
-  WHERE visible.ProjectId = @projectId
+  FROM #AiWbsTaskSnapshot t
   GROUP BY t.WbsId;
 
   SELECT p.ProjectId, p.ProjectName, p.ProjectCode, v.AccessLevel, v.HasReadGrant, v.IsTaskScoped
   FROM #AiScopeProjects v JOIN dbo.MR_Projects p ON p.ProjectId = v.ProjectId
   WHERE v.ProjectId = @projectId;
-  SELECT visible.TaskId, visible.ProjectId FROM #AiTasks visible WHERE visible.ProjectId = @projectId;
+  SELECT TaskId, ProjectId, WbsId, Status, TargetFinish FROM #AiWbsTaskSnapshot;
 
-  DROP TABLE #AiWbsFocus, #AiRequiredWbs, #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
+  DROP TABLE #AiWbsTaskSnapshot, #AiWbsFocus, #AiRequiredWbs, #AiTasks, #AiTaskFilter, #AiProjectFilter, #AiScopeTasks, #AiScopeTaskIds, #AiScopeProjects;`;
 
 /**
  * Bağımlılık ilişkileri — yalnızca FULL projede (anlık görüntüyle aynı).
@@ -1129,10 +1142,10 @@ ${visibleTasks()}
   WHERE @selectedBaseline IS NOT NULL AND s.BaselineId = @selectedBaseline
   ORDER BY s.TaskId;
 
-  SELECT COUNT(*) AS AddedSinceBaseline
+  SELECT t.TaskId, t.Title, t.Status, t.PlannedStart, t.PlannedFinish, t.TargetFinish
   FROM #AiTasks visible
   JOIN dbo.MR_Tasks t ON t.TaskId = visible.TaskId
-  WHERE @selectedBaseline IS NOT NULL AND t.ProjectId = @projectId
+  WHERE t.ProjectId = @projectId AND visible.AccessLevel = 'FULL'
     AND NOT EXISTS (
       SELECT 1 FROM dbo.MR_TaskBaselineSnapshots s
       WHERE s.BaselineId = @selectedBaseline AND s.TaskId = t.TaskId
@@ -1143,7 +1156,7 @@ ${visibleTasks()}
   ELSE
   BEGIN
     SELECT CAST(NULL AS uniqueidentifier) AS TaskId WHERE 1 = 0;
-    SELECT 0 AS AddedSinceBaseline;
+    SELECT CAST(NULL AS uniqueidentifier) AS TaskId WHERE 1 = 0;
     SELECT CAST(NULL AS uniqueidentifier) AS TaskId, CAST(NULL AS uniqueidentifier) AS ProjectId WHERE 1 = 0;
   END
 

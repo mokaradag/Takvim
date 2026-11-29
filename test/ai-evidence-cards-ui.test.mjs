@@ -18,12 +18,12 @@ const { RotaAssistantPanel } = await import('../src/features/ai/assistant/RotaAs
 const { createAssistantController } = await import('../src/features/ai/assistant/assistantController.js');
 const { useModalFocusTrap } = await import('../src/hooks/useModalFocusTrap.js');
 const { HoverListCard } = await import('../src/components/ui-extras.jsx');
-const { EVIDENCE_CARD_LIMITS, normalizeEvidenceCards } = await import('../src/domain/ai/evidenceCards.js');
+const { EVIDENCE_CARD_LIMITS, EVIDENCE_CARD_VERSION, normalizeEvidenceCards } = await import('../src/domain/ai/evidenceCards.js');
 
 const taskId = (n) => `21000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const item = (n, overrides = {}) => ({ id: taskId(n), title: `Görev ${n}`, project: 'Altyapı', status: 'in_progress', overdue: true, overdueDays: 10 + n, due: '2026-11-10',
   finished: null, progress: 30, assignees: ['Ayşe Demir'], hiddenAssignees: 0, assignment: 'visible', ...overrides });
-const descriptor = normalizeEvidenceCards({ v: 1, cards: [{ id: 'c1', kind: 'tasks', title: 'Gecikmiş görevleriniz', tone: 'overdue', generatedAt: '2026-11-27T08:00:00.000Z',
+const descriptor = normalizeEvidenceCards({ v: EVIDENCE_CARD_VERSION, cards: [{ id: 'c1', kind: 'tasks', title: 'Gecikmiş görevleriniz', tone: 'overdue', generatedAt: '2026-11-27T08:00:00.000Z',
   total: 12, scopePartial: true, items: [item(1), item(2), item(3, { assignees: [], assignment: 'unassigned' })], people: [{ name: 'Ayşe Demir', tasks: 2 }], unassigned: 1, undisclosed: 0 }],
 anchors: [{ strong: 0, text: '12', card: 'c1' }] });
 const [card] = descriptor.cards;
@@ -191,8 +191,12 @@ test('kipli kart Tab sınırında pencereye döner ve ilk Esc yalnız kartı kap
     assert.equal(key('Tab', rows[0]).defaultPrevented, false);
     assert.equal(key('Tab', rows[0], { shiftKey: true }).defaultPrevented, false);
     act(() => chips.focus());
-    assert.equal(key('Tab', chips, { shiftKey: true }).defaultPrevented, true);
-    assert.equal(document.activeElement, trigger);
+    assert.equal(key('Tab', chips, { shiftKey: true }).defaultPrevented, false);
+    const body = cardNode().querySelector('[role=region]');
+    assert.ok(body, 'kaydırma gövdesi ilk klavye durağı olmalı');
+    act(() => body.focus());
+    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, true);
+    assert.ok(document.activeElement === trigger, 'odak kart tetikleyicisine dönmeli');
     assert.equal(cardNode(), null);
     key('Enter', trigger);
     assert.equal(key('Tab', cardNode().querySelectorAll('button')[2]).defaultPrevented, false);
@@ -308,9 +312,9 @@ test('fareyle sabitlenen kart tetikleyiciden başka öğeye odak gidince kapanı
   }
 });
 
-test('salt okunur kartın kökü odaklanabilir ve ters Tab ile tetikleyiciye dönülür', () => {
+test('salt okunur kartın kaydırma gövdesi odaklanır ve ters Tab ile tetikleyiciye dönülür', () => {
   const singleCard = normalizeEvidenceCards({
-    v: 1,
+    v: EVIDENCE_CARD_VERSION,
     cards: [{ id: 'c1', kind: 'task', title: 'Tekil görev', tone: 'neutral', generatedAt: '2026-11-27T08:00:00.000Z',
       total: 1, scopePartial: false, items: [item(1)], people: [{ name: 'Ayşe Demir', tasks: 1 }], unassigned: 0, undisclosed: 0 }],
     anchors: [{ strong: 0, text: 'Tekil görev', card: 'c1' }]
@@ -333,8 +337,9 @@ test('salt okunur kartın kökü odaklanabilir ve ters Tab ile tetikleyiciye dö
     const dialog = cardNode();
     assert.ok(dialog);
     assert.equal(dialog.getAttribute('tabindex'), '-1');
-    assert.equal(document.activeElement, dialog, 'alt öğe yoksa odak diyalog köküne yerleşmeli');
-    assert.equal(key('Tab', dialog, { shiftKey: true }).defaultPrevented, true);
+    const body = dialog.querySelector('[role=region]');
+    assert.ok(body && document.activeElement === body, 'odak kaydırma gövdesine yerleşmeli');
+    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, true);
     assert.equal(cardNode(), null);
     assert.equal(document.activeElement, trigger);
   } finally {
