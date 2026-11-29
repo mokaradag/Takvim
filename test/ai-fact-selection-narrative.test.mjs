@@ -264,3 +264,47 @@ test("İngilizce açıklama kanonik adayı İngilizce çizer; Türkçe etiketini
   assert.match(renderClarification({ evidenceId: 'R1', candidates: task, locale: 'en' }), /To do/);
   assert.match(renderClarification({ evidenceId: 'R1', candidates: task, locale: 'tr' }), /Yapılacak/);
 });
+
+test("tek sorumlu grubu kendi kişi ölçütünü yinelemez; ekip, eş sorumlu ve kişisiz grup ölçütünü korur", () => {
+  const render = ({ filters, key = `sicil:${AYSE}`, label = 'Ayşe Yılmaz', collectionSize = 1, locale = 'tr' }) =>
+    renderVerifiedNarrative([{
+      evidenceId: 'R1',
+      fact: {
+        tool: 'rota_task_analytics',
+        field: 'data.groups.0.open',
+        value: 2,
+        subject: label,
+        semantic: {
+          metric: 'tasks.open',
+          groupBy: 'assignee',
+          group: { key, label },
+          filters,
+          row: { index: 0, collectionSize, name: label },
+          provenance: { tool: 'rota_task_analytics' },
+          complete: true
+        }
+      }
+    }], { locale });
+
+  const selfTr = render({ filters: { assignee: 'me' } });
+  assert.equal(selfTr, '**Ayşe Yılmaz** üzerinde **2** açık görev bulunuyor. 【R1】');
+  assert.equal(render({ filters: { assignee: 'me' }, locale: 'en' }), 'The assignee **Ayşe Yılmaz** has **2** open tasks. 【R1】');
+
+  const selfWithProject = render({ filters: { assignee: 'me', projectId: PROJECTS.FULL, project: 'Radar Modernizasyonu' } });
+  assert.equal(selfWithProject, '**Ayşe Yılmaz** üzerinde **2** açık görev bulunuyor (ölçüt: Proje: Radar Modernizasyonu). 【R1】');
+
+  const matchingPerson = render({ filters: { assignee: 'person', personSicil: AYSE, person: 'Ayşe Yılmaz' } });
+  assert.equal(matchingPerson, '**Ayşe Yılmaz** üzerinde **2** açık görev bulunuyor. 【R1】');
+
+  const coAssigneeForPerson = render({ filters: { assignee: 'person', personSicil: AYSE, person: 'Ayşe Yılmaz' }, key: 'sicil:9999', label: 'Mehmet Demir', collectionSize: 2 });
+  assert.match(coAssigneeForPerson, /\*\*Mehmet Demir\*\* üzerinde \*\*2\*\* açık görev bulunuyor \(ölçüt: .*Ayşe Yılmaz/);
+
+  const coAssigneeForMe = render({ filters: { assignee: 'me' }, key: 'sicil:9999', label: 'Mehmet Demir', collectionSize: 2 });
+  assert.equal(coAssigneeForMe, '**Mehmet Demir** üzerinde **2** açık görev bulunuyor (ölçüt: Sorumlu: Ben). 【R1】');
+
+  const teamScoped = render({ filters: { assignee: 'team', teamLevel: 'unit' } });
+  assert.equal(teamScoped, '**Ayşe Yılmaz** üzerinde **2** açık görev bulunuyor (ölçüt: Sorumlu: Ekibiniz; Ekip düzeyi: Birim). 【R1】');
+
+  const nonEntity = render({ filters: { assignee: 'me' }, key: 'unresolved', label: 'Çözümlenemeyen' });
+  assert.match(nonEntity, /grubunda \*\*2\*\* açık görev bulunuyor \(ölçüt: Sorumlu: Ben\)\. 【R1】/);
+});

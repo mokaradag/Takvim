@@ -273,6 +273,20 @@ function projectSubject(record) {
 /** Atama durumunu gösteren grup anahtarları (atamasız, açıklanamayan, birimi belirsiz): örgütsel birim değildir. */
 const NON_ENTITY_GROUPS = new Set(['other', 'unassigned', 'unresolved', 'undisclosed', 'none', 'no_unit']);
 
+function assigneeGroupNamesFilter(record, filters) {
+  if (groupDimension(record) !== 'assignee') return false;
+  const key = String(record.entries.find(({ fact }) => fact.semantic?.group)?.fact.semantic.group.key ?? '');
+  if (!key || NON_ENTITY_GROUPS.has(key)) return false;
+  if (filters?.assignee === 'person') {
+    return Boolean(resolvedPerson(filters)) && (key === `sicil:${filters.personSicil}` || key === String(filters.personSicil));
+  }
+  if (filters?.assignee === 'me') {
+    const sizes = record.entries.map(({ fact }) => fact.semantic?.row?.collectionSize).filter(Number.isSafeInteger);
+    return !sizes.length || sizes.every((size) => size === 1);
+  }
+  return false;
+}
+
 function analyticsTitleMark(record, mark) {
   if (!mark || !record.row || record.tool !== 'rota_task_analytics') return '';
   const fact = record.entries[0]?.fact;
@@ -411,7 +425,9 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
     const assigneeFilters = record.entries.find(({ fact }) => fact.semantic?.filters?.assignee)?.fact.semantic.filters;
     const usesAssigneeFilterSubject = record.kind !== 'group' && record.tool !== 'rota_portfolio_summary' && !projectNamed;
     const personScoped = usesAssigneeFilterSubject && Boolean(resolvedPerson(assigneeFilters));
-    const assigneeScoped = usesAssigneeFilterSubject && (['me', 'team'].includes(assigneeFilters?.assignee) || personScoped);
+    const assigneeScoped = usesAssigneeFilterSubject
+      ? (['me', 'team'].includes(assigneeFilters?.assignee) || personScoped)
+      : assigneeGroupNamesFilter(record, assigneeFilters);
     const scopedQualifiers = assigneeScoped && !qualified
       ? (qualified = true, qualifierText(record.entries, locale, { omit: ['assignee', 'teamLevel', 'person', 'personSicil'] })) : null;
     sentences.push(...totalsSentences(totals, { scope, locale, qualifiers: scopedQualifiers ?? qualify(projectNamed), singular: personScoped, mark }));
