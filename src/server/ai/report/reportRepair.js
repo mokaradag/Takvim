@@ -55,7 +55,7 @@ import {
  *   → zorunlu bağımsız anlamsal destek denetimi (en çok 1 ilk çağrı) → sorunların konumlandırılması
  *   → gerektiğinde yerel paragraf onarımı (paragraf başına ≤ 2, anlamsal gerektirenlerde ≤ 1,
  *     rapor başına ≤ 8) → her onarımın belirlenimci yeniden doğrulanması (0 çağrı)
- *   → onarılan paragraflar ve anlamca bağlı komşuları için toplu onarım sonrası denetim (en çok 1 çağrı)
+ *   → onarılan paragrafların bölümlerinin tamamı için toplu onarım sonrası denetim (en çok 1 çağrı)
  *   → bütçe tükendiğinde belirlenimci çıkar/işaretle → güncel yetki, rıza ve iptal doğrulaması
  *   → yayımlanabilir rapor veya inceleme gerektiren güvenli taslak.
  *
@@ -395,26 +395,22 @@ function applySafeRerankOrder(relevantEvidence, scores) {
     .map((item, idx) => ({ item, idx, score: scoreByIndex.get(idx) ?? -Infinity }))
     .sort((a, b) => b.score - a.score || a.idx - b.idx)
     .map((entry) => entry.item);
+  // Sıralama istem paketlemesine kimlik sırasıyla taşınır; aksi hâlde çağrı bütçe tüketip istemi değiştirmezdi.
+  const rankedIds = reordered.map((item) => item.id);
   return Object.freeze({
     ...relevantEvidence,
-    kanitlar: Object.freeze(reordered)
+    kanitlar: Object.freeze(reordered),
+    kanit_kimlikleri: Object.freeze([...rankedIds, ...(relevantEvidence.kanit_kimlikleri || []).filter((id) => !rankedIds.includes(id))])
   });
 }
 
-/** Onarılan paragrafların aynı bölümdeki komşularını (anlamca bağımlı olabilecek bağlam) hedefe ekler. */
-function expandWithNeighbors(draft, targets) {
-  const out = new Map();
-  for (const t of targets) {
-    out.set(paragraphLocationKey(t.bolum, t.paragraf), { bolum: t.bolum, paragraf: t.paragraf });
-    if (!Number.isSafeInteger(t.paragraf)) continue;
-    for (const neighbor of [t.paragraf - 1, t.paragraf + 1]) {
-      if (getDraftBlock(draft, t.bolum, neighbor)) out.set(paragraphLocationKey(t.bolum, neighbor), { bolum: t.bolum, paragraf: neighbor });
-    }
-  }
-  const order = new Map(listDraftTargets(draft).map((t, idx) => [paragraphLocationKey(t.bolum, t.paragraf), idx]));
-  return Object.freeze([...out.entries()]
-    .sort((a, b) => (order.get(a[0]) ?? 0) - (order.get(b[0]) ?? 0))
-    .map(([, t]) => Object.freeze(t)));
+/**
+ * Onarım sonrası denetim kapsamı: onarılan paragrafların bölümlerinin TAMAMI (komşular dâhil); bölümsüz zorunlu olgu
+ * hedefi varsa bütün rapor. Böylece `A#` hedefleri kapsamlarının tam metniyle yeniden değerlendirilir.
+ */
+function postRepairScope(draft, targets, wholeReport) {
+  const sections = new Set(targets.map((t) => t.bolum));
+  return Object.freeze(listDraftTargets(draft).filter((t) => wholeReport || sections.has(t.bolum)));
 }
 
 /**
@@ -996,11 +992,12 @@ export async function verifyAndRepairExecutiveReport({
     }));
   }
 
-  // 5. Onarılan paragraflar ve anlamca bağlı komşuları için toplu onarım sonrası anlamsal yeniden denetim (en çok 1 çağrı)
+  // 5. Onarılan paragrafların bölümleri (bölümsüz zorunlu olguda bütün rapor) için toplu onarım sonrası anlamsal denetim (en çok 1 çağrı)
   const repairedTargets = [...repairedTargetsMap.values()];
   if (repairedTargets.length > 0) {
     if (semanticState.completed) {
-      const postTargets = expandWithNeighbors(workingDraft, repairedTargets);
+      const postContext = reviewContext(objectiveResult);
+      const postTargets = postRepairScope(workingDraft, repairedTargets, postContext.mandatory.some((f) => !f.bolum));
       const postSections = new Set(postTargets.map((t) => t.bolum));
       const postEvidence = new Set(repairedEvidenceIds);
       for (const t of postTargets) for (const id of getDraftBlock(workingDraft, t.bolum, t.paragraf)?.kanitlar ?? []) postEvidence.add(id);
@@ -1008,7 +1005,7 @@ export async function verifyAndRepairExecutiveReport({
         if (!postSections.has(section.kimlik)) continue;
         for (const d of section.zorunlu_aciklamalar || []) for (const id of d?.kanitlar || []) postEvidence.add(id);
       }
-      const postInput = { targetDraft: workingDraft, targets: postTargets, mode: REPORT_REVIEW_MODES.POST_REPAIR_BATCH, ...reviewContext(objectiveResult) };
+      const postInput = { targetDraft: workingDraft, targets: postTargets, mode: REPORT_REVIEW_MODES.POST_REPAIR_BATCH, ...postContext };
       const postRes = semanticState.usingEquivalent
         ? await invokeEquivalentReview(postInput)
         : await invokeModelReview({ ...postInput, selectedEvidenceIds: postEvidence.size > 0 ? [...postEvidence] : null, isPostRepair: true });

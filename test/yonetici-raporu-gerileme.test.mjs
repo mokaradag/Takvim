@@ -17,6 +17,7 @@ registerServerOnlyShim();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bench = await import('./helpers/executiveReportWriterBenchmark.mjs');
 const claims = await import('../src/domain/ai/report/reportClaims.js');
+const text = await import('../src/domain/ai/report/reportTurkishText.js');
 const review = await import('../src/domain/ai/report/reportReview.js');
 const repair = await import('../src/server/ai/report/reportRepair.js');
 const { ServerPersistenceError } = await import('../src/server/errors.js');
@@ -678,4 +679,75 @@ test('çekişmeli matris: gösterilebilir çelişki onaylayan denetçiye rağmen
     assert.equal(oracle.publishable, false, `${caseItem.ad}: bozuk içerik zorunlu denetimle engellenmeli`);
     if (caseItem.belirlenimci) assert.equal(approveAll.publishable, false, `${caseItem.ad}: onaylayan denetçi çelişkiyi açamaz`);
   }
+});
+
+// ================================================================ L — sadeleştirme sonrası inceleme bulguları
+
+test('çerçeve: olumsuz, koşullu ve soru biçimli nicelik belirlenimci çelişki sayılmaz; olumlu tümce sonu yüklemi çelişkiyi korur', () => {
+  const run = (text) => claims.verifyReportObjectiveFacts({ draft: makeDraft([{ kimlik: 'faaliyetler', paragraflar: [{ metin: text, kanitlar: ['E2'] }] }]), evidencePackage: makeContextualPackage() });
+  for (const text of [
+    'Alfa projesinde 13 tamamlanan görev bulunmuyor.',
+    'Alfa projesinde 13 tamamlanan görev bulunursa hedef aşılır.',
+    'Alfa projesinde 13 tamamlanan görev bulunuyor mu?',
+    'Alfa projesinde 13 tamamlanan görev mevcut değil.'
+  ]) assertAccepted(run(text), text);
+  for (const text of ['Alfa projesinde 13 tamamlanan görev bulunuyor.', 'Alfa projesinde 13 tamamlanan görev var.', 'Alfa projesinde 13 tamamlanan görev bulunmaktadır; takip sürüyor.']) {
+    assertRejected(run(text), C.WRONG_OBJECTIVE_VALUE, text);
+  }
+});
+
+test('zorunlu olgu: anahtarlar farklı cümlelerde geçiyorsa olgu doğrulanmış sayılmaz ve anlamsal hedef olur', () => {
+  const fact = [{ id: 'Z_ALFA', olgu: 'Alfa projesinde bu dönemde 12 görev tamamlandı.', anahtarlar: [['Alfa'], ['12'], ['tamamlandı']] }];
+  const split = verify('Alfa projesinde teknik inceleme tamamlandı. Beta projesinde 12 açık görev bulunmaktadır.', { mandatoryFacts: fact });
+  assert.equal(split.zorunlu_olgu_kapsami[0].yer_aliyor, null);
+  assert.equal(verify('Alfa projesinde bu dönemde 12 görev tamamlandı.', { mandatoryFacts: fact }).zorunlu_olgu_kapsami[0].yer_aliyor, true);
+});
+
+test('açıklama ve olgu hedefleri: kapsamın tam metni denetimde değilse eklenmez; onarım sonrası denetim bölümün tamamını kapsar', async () => {
+  const plan = { bolumler: [{ kimlik: 'faaliyetler', zorunlu_aciklamalar: [{ kimlik: 'kismi_gorunurluk', yonerge: 'Kısmi görünürlüğü belirt.', kanitlar: [] }] }] };
+  const p1 = 'Bu rapor yalnızca yetkili görünen görevleri kapsadığından görünürlük kısmidir.';
+  const p2 = 'Alfa ve Beta projelerinde çalışmalar planlı akışında ilerledi.';
+  const p3 = 'Alfa ve Beta projelerinde 28 tamamlanan görev bulunuyor.';
+  const draft = makeDraft([{ kimlik: 'faaliyetler', paragraflar: [p1, p2, { metin: p3, kanitlar: ['E1'] }] }, { kimlik: 'riskler', paragraflar: ['Risk düzeyi izleniyor.'] }]);
+  const mandatory = [{ id: 'Z_RAPOR', bolum: null, olgu: 'Toplam 20 görev tamamlandı.' }];
+  const partial = review.prepareReviewTargets({ draft, plan, mandatory, targets: [{ bolum: 'faaliyetler', paragraf: 3 }] });
+  assert.equal(partial.disclosures.length, 0, 'bölümün kısmi metniyle açıklama/olgu değerlendirilmez');
+  const section = review.prepareReviewTargets({ draft, plan, mandatory, targets: [1, 2, 3].map((n) => ({ bolum: 'faaliyetler', paragraf: n })) });
+  assert.deepEqual(section.disclosures.map((d) => d.kimlik), ['kismi_gorunurluk'], 'bölümsüz olgu yalnızca bütün raporla');
+  assert.deepEqual(review.prepareReviewTargets({ draft, plan, mandatory }).disclosures.map((d) => d.kimlik), ['kismi_gorunurluk', 'Z_RAPOR']);
+
+  const repaired = 'Alfa ve Beta projelerinde 20 tamamlanan görev bulunuyor.';
+  const gateway = createControlledGateway({
+    onChat: (opts) => (opts.profile === 'report.review'
+      ? { text: cleanReviewJson(opts.messages), finishReason: 'stop', model: 'denetci-b', configuredModel: 'denetci-b' }
+      : { text: repairJson({ bolum: 'faaliyetler', paragraf: 3, metin: repaired, kanitlar: ['E1'], iddialar: [{ alinti: repaired, sinif: 'nesnel_olgu', kanitlar: ['E1'] }] }), finishReason: 'stop', model: 'yazar-model-a', configuredModel: 'yazar-model-a' })
+  });
+  const res = await repair.verifyAndRepairExecutiveReport({ draft, plan, evidencePackage: makeContextualPackage(), style, gateway, writerMeta: DEFAULT_WRITER_META, revalidate: async () => true });
+  assert.equal(res.yayimlanabilir, true, JSON.stringify(res.engelleme_nedenleri));
+  const post = extractReviewRequestPayload(gateway.chatCalls.at(-1).messages);
+  assert.deepEqual(post.hedefler.map((h) => [h.bolum, h.paragraf]), [['faaliyetler', 1], ['faaliyetler', 2], ['faaliyetler', 3]], 'onarılan bölümün tamamı yeniden denetlenir');
+  assert.equal(post.aciklama_hedefleri[0].bolum, 'faaliyetler');
+  assert.ok(post.cumle_hedefleri.some((h) => h.metin === p1), 'açıklamayı karşılayan paragraf denetçiye gönderilir');
+});
+
+test('nicelik sınırı: harfe bitişik rakam ve güvenli aralığı aşan sayı nicelik üretmez', () => {
+  assert.deepEqual(text.extractTurkishQuantities('Hat 60km uzadı; kod 12abc değişti.'), []);
+  assert.deepEqual(text.extractTurkishQuantities("Alfa'nın 12'si ve %20 oranı.").map((q) => q.value), [12, 20]);
+  assert.equal(text.parseTurkishNumber('9'.repeat(400)), null);
+  assert.equal(text.parseTurkishNumber('9007199254740993'), null);
+  assert.equal(text.parseTurkishNumber('1.250,75'), 1250.75);
+});
+
+test('yeniden sıralama: sıralanan kanıt sırası onarım istemine taşınır', () => {
+  const pkg = makeContextualPackage();
+  const draft = makeDraft([{ kimlik: 'faaliyetler', paragraflar: [{ metin: 'Alfa projesinde 12 görev tamamlandı.', kanitlar: ['E1', 'E2', 'E3'] }] }]);
+  const build = (ids) => review.buildParagraphRepairMessages({ draft, sectionId: 'faaliyetler', paragraphIndex: 1, findings: [], relevantEvidence: { kanit_kimlikleri: ids }, evidencePackage: pkg, style })
+    .messages.slice(2, -1).map((m) => m.content).join('\n');
+  const forward = build(['E1', 'E2', 'E3']);
+  const reversed = build(['E3', 'E2', 'E1']);
+  assert.notEqual(forward, reversed, 'sıra değişikliği istemi değiştirmelidir');
+  assert.ok(reversed.indexOf('"E3"') < reversed.indexOf('"E1"'));
+  assert.ok(forward.indexOf('"E1"') < forward.indexOf('"E3"'));
+  const selected = claims.selectRelevantEvidenceForParagraph({ paragraph: draft.bolumler[0].paragraflar[0], sectionId: 'faaliyetler', evidencePackage: pkg, maxItems: 3 });
+  assert.deepEqual([...selected.kanit_kimlikleri], selected.kanitlar.map((k) => k.id).concat(selected.turetilmis.map((k) => k.id)), 'belirlenimci seçim paket sırasını korur');
 });

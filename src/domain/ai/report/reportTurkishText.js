@@ -148,13 +148,17 @@ export function splitTurkishSentences(text) {
   return sentences;
 }
 
-/** Türkçe rakam biçimlerini (`1.250`, `1.250,75`, `3,5`, `−12`) güvenli sayıya çevirir. */
+/**
+ * Türkçe rakam biçimlerini (`1.250`, `1.250,75`, `3,5`, `−12`) güvenli sayıya çevirir. Sonlu olmayan ya da güvenli
+ * tamsayı aralığını aşan değerler çözülmemiş sayılır (`null`).
+ */
 export function parseTurkishNumber(raw) {
   const normalized = String(raw ?? '').trim().replace(/^[−–]/u, '-').replace(/^\+/u, '');
-  if (!normalized) return null;
-  if (/^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/u.test(normalized)) return Number(normalized.replace(/\./gu, '').replace(',', '.'));
-  if (/^-?\d+(?:,\d+)?$/u.test(normalized)) return Number(normalized.replace(',', '.'));
-  return null;
+  let value = null;
+  if (/^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/u.test(normalized)) value = Number(normalized.replace(/\./gu, '').replace(',', '.'));
+  else if (/^-?\d+(?:,\d+)?$/u.test(normalized)) value = Number(normalized.replace(',', '.'));
+  if (value === null || !Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) return null;
+  return value;
 }
 
 function isValidGregorianDate(y, m, d) {
@@ -225,10 +229,11 @@ export function extractTurkishDates(text, { defaultYear = 2026, resolveYear = nu
 /**
  * Düzyazıdaki rakamla yazılmış nicelikleri çıkarır. Tarihler, saatler (`14:00`), Şekil/Tablo numaraları,
  * proje/görev kodları, sıra sayıları (`4. çeyrek`), noktalı sürüm/kısa tarih biçimleri (`2.4`, `04.11`), yıllar ve
- * rakam içeren yetkili adlar sayılmaz. Her nicelik, ardından gelen en çok iki sözcük belirteci (`sonraki`) ve
- * kendisinden önceki maskelenmiş metinle (`onceki`) döner; ölçü çerçevesi bu yapısal bilgiyle sınanır.
+ * rakam içeren yetkili adlar sayılmaz; harfe bitişik rakam (`60km`, `12abc`) birim/kimlik sayılır, nicelik değildir.
+ * Her nicelik, kendisinden önceki (`onceki`) ve sonraki (`sonraki`) maskelenmiş katlanmış metinle döner; ölçü çerçevesi
+ * bu yapısal bilgiyle sınanır.
  *
- * @returns {{ value: number, percent: boolean, display: string, sonraki: object[], onceki: string }[]} Nicelikler.
+ * @returns {{ value: number, percent: boolean, display: string, onceki: string, sonraki: string }[]} Nicelikler.
  */
 export function extractTurkishQuantities(text, { maskLiterals = [], defaultYear = 2026, resolveYear = null } = {}) {
   const working = normalizeTurkishText(text).split('');
@@ -242,18 +247,16 @@ export function extractTurkishQuantities(text, { maskLiterals = [], defaultYear 
   consume(working, /(?<![\d.,])(?:19|20)\d{2}(?![\d.,%])/gu, () => {});
   const masked = working.join('');
   const out = [];
-  for (const m of masked.matchAll(/(?<![\p{L}\p{N}.,])(?:(%)\s?|(yüzde)\s+)?([-−+]?\d{1,3}(?:\.\d{3})+(?:,\d+)?|[-−+]?\d+(?:,\d+)?)(?![\d.,]\d)(\s?%)?/gu)) {
+  for (const m of masked.matchAll(/(?<![\p{L}\p{N}.,])(?:(%)\s?|(yüzde)\s+)?([-−+]?\d{1,3}(?:\.\d{3})+(?:,\d+)?|[-−+]?\d+(?:,\d+)?)(?![\d.,]\d)(?![\p{L}\d])(\s?%)?/gu)) {
     const value = parseTurkishNumber(m[3]);
     if (value === null) continue;
-    let rest = masked.slice(m.index + m[0].length);
-    if (rest.startsWith("'")) rest = rest.replace(/^'\p{L}*/u, '');
-    const following = /^\s*([\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*)(?:\s+([\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*))?/u.exec(rest);
+    const rest = masked.slice(m.index + m[0].length);
     out.push({
       value,
       percent: Boolean(m[1] || m[2] || m[4]),
       display: m[0].trim(),
-      sonraki: following ? tokenizeTurkish(following.slice(1).filter(Boolean).join(' ')) : [],
-      onceki: masked.slice(0, m.index)
+      onceki: masked.slice(0, m.index),
+      sonraki: rest.startsWith("'") ? rest.replace(/^'\p{L}*/u, '') : rest
     });
   }
   return out;

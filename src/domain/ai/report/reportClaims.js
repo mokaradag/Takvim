@@ -26,7 +26,9 @@ export { normalizeTurkishText, splitTurkishSentences };
  * Bu modül Türkçe dilbilgisini çözümlemeye çalışmaz. Üç sonuç ayrımı uygular:
  *   - ÇELİŞKİ (bulgu): uyumlu yetkili kanıt ifadeyi gösterilebilir biçimde yalanlıyor. Tek nicel çelişki kuralı,
  *     dar ve denetlenebilir bir yapısal çerçevedir: `[cümle/tümce sınırı | yetkili proje anması] N <kapalı ölçü
- *     etiketi> görev|iş` (ör. "Alfa projesinde 12 açık görev"). Anlamsal denetçi bu bulguyu geçersiz kılamaz.
+ *     etiketi> görev|iş <olumlu varoluş yüklemi>` ve tümce burada biter (ör. "Alfa projesinde 12 açık görev
+ *     bulunmaktadır."). Olumsuz, koşullu, soru ya da başka yüklemli biçimler belirlenimci kesinleştirilmez.
+ *     Anlamsal denetçi bu bulguyu geçersiz kılamaz.
  *   - ANLAMSAL DENETİM GEREKİR (ipucu): atıf yapılan kanıtta bulunamayan değer/tarih ya da kurulamayan ölçü,
  *     varlık veya dönem ilişkisi. Cümle zaten zorunlu denetim hedefidir; ipucu denetçiye açıkça iletilir.
  *   - Destekli: değer uyumlu kanıtta ya da bağımsız olarak geçerli bir türetimde (toplam, fark, oran, atıf yapılan
@@ -93,6 +95,8 @@ const METRIC_LABELS = Object.freeze([
   ['history.undatedDone', ['tarihsiz']]
 ]);
 const HEAD_NOUNS = Object.freeze(['görev', 'iş']);
+/** Çerçeveyi olumlu varoluş iddiası yapan, tümceyi bitiren kapalı yüklem biçimleri (karşılaştırma anahtarında). */
+const AFFIRMATIVE_PREDICATES = new Set(['var', 'vardir', 'bulunuyor', 'bulunmaktadir', 'bulunmakta', 'mevcut', 'mevcuttur', 'kaydedildi']);
 const HAREKET_SUMMARY_METRICS = Object.freeze({ toplam_hareket: 'hareket', etkilenen_gorev: 'etkilenen' });
 const PERCENT_KEYS = new Set(['oran_yuzde', 'fark_yuzde', 'yuzde_degisim', 'yuzde']);
 const MAX_DERIVATION_VALUES = 48;
@@ -287,6 +291,17 @@ export function containsEmbeddedInstruction(text) {
 
 // ---------------------------------------------------------------- atıf temelli nicel doğrulama
 
+/**
+ * Nicelikten sonra `<ölçü etiketi> <görev|iş> <olumlu varoluş yüklemi>` gelip tümce bitiyorsa ölçü anahtarını döndürür.
+ * Olumsuzluk (`bulunmuyor`), koşul (`bulunursa`), soru ya da ek yüklem çerçeveyi bozar; ifade anlamsal denetime kalır.
+ */
+function affirmedMetricAfter(rest) {
+  const m = /^\s*([\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*)\s+([\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*)\s+(\p{L}+)\s*(?:[.,;:!]|$)/u.exec(rest);
+  if (!m || !AFFIRMATIVE_PREDICATES.has(m[3])) return null;
+  const [label, head] = tokenizeTurkish(`${m[1]} ${m[2]}`);
+  return HEAD_NOUNS.some((stem) => tokenMatchesStem(head, stem)) ? metricLabelOf(label) : null;
+}
+
 function metricLabelOf(token) {
   if (!token) return null;
   for (const [metric, stems] of METRIC_LABELS) {
@@ -387,9 +402,8 @@ function assessSentenceValues(sentenceText, sentenceTokens, anchorIds, ledger) {
   const notes = [];
 
   for (const q of quantities) {
-    const metric = q.percent ? null : metricLabelOf(q.sonraki[0]);
-    const headNoun = q.sonraki[1] && HEAD_NOUNS.some((stem) => tokenMatchesStem(q.sonraki[1], stem));
-    if (metric && headNoun) {
+    const metric = q.percent ? null : affirmedMetricAfter(q.sonraki);
+    if (metric) {
       const prefix = q.onceki.trimEnd();
       const prefixTokens = tokenizeTurkish(prefix);
       // Çerçeve konumu: cümle/tümce sınırı ya da hemen önceki yetkili proje anması. Kapsam ise cümlede anılan
@@ -439,11 +453,10 @@ function containsBounded(text, needle) {
 }
 
 /**
- * Sürümlü zorunlu olguları, olgu kaydının kendi `anahtarlar` (VE-of-VEYA) gruplarıyla denetler. Metinsel gruplar
- * kapsamdaki bloklarda, sayı/tarih grupları ise olguyu tanımlayan metinsel grupla AYNI blokta karşılanmalıdır.
- * Anahtar eşleşmesi olguyu doğrular; eşleşmeme yanlışlık değildir (eşanlamlı, sayı sözcüğü, farklı dizim): olgu
- * sunucu kimlikli zorunlu anlamsal hedefe döner (`yer_aliyor: null`). Yalnızca bölümün taslakta hiç bulunmaması
- * belirlenimci eksikliktir.
+ * Sürümlü zorunlu olguları, olgu kaydının kendi `anahtarlar` (VE-of-VEYA) gruplarıyla denetler. Bütün gruplar TEK
+ * cümlede karşılanırsa olgu belirlenimci olarak doğrulanır; farklı cümlelerdeki anahtarların birlikte geçmesi olguyu
+ * kanıtlamaz. Eşleşmeme yanlışlık değildir (eşanlamlı, sayı sözcüğü, farklı dizim): olgu sunucu kimlikli zorunlu
+ * anlamsal hedefe döner (`yer_aliyor: null`). Yalnızca bölümün taslakta hiç bulunmaması belirlenimci eksikliktir.
  */
 function evaluateMandatoryFacts(draft, mandatoryFacts, ledger) {
   if (!Array.isArray(mandatoryFacts) || !mandatoryFacts.length) return [];
@@ -453,11 +466,11 @@ function evaluateMandatoryFacts(draft, mandatoryFacts, ledger) {
     numbers: extractTurkishQuantities(text, options).map((q) => q.value),
     dates: new Set(extractTurkishDates(text, options).valid)
   });
-  const windowsBySection = new Map((draft?.bolumler || []).map((section) => [section.kimlik, [
-    ...(section.one_cikan_tespit?.metin ? [analyze(section.one_cikan_tespit.metin)] : []),
-    ...(section.paragraflar || []).map((p) => analyze(p.metin))
-  ]]));
-  const allWindows = [...windowsBySection.values()].flat();
+  const sentencesBySection = new Map((draft?.bolumler || []).map((section) => [section.kimlik,
+    [section.one_cikan_tespit?.metin, ...(section.paragraflar || []).map((p) => p.metin)]
+      .filter(Boolean)
+      .flatMap((text) => splitTurkishSentences(text).map((s) => analyze(s.text)))]));
+  const allSentences = [...sentencesBySection.values()].flat();
   const altMatches = (target, alt) => {
     const dates = extractTurkishDates(alt, options);
     if (dates.valid.length && !dates.masked.join('').trim()) return dates.valid.every((day) => target.dates.has(day));
@@ -466,17 +479,11 @@ function evaluateMandatoryFacts(draft, mandatoryFacts, ledger) {
     if (number !== null) return target.numbers.some((n) => approxEqual(n, number));
     return containsBounded(target.norm, needle);
   };
-  const isNumericGroup = (alternatives) => alternatives.every((alt) => typeof alt === 'string' && /\d/u.test(alt));
   return mandatoryFacts.map((fact) => {
-    const windows = fact.bolum ? (windowsBySection.get(fact.bolum) ?? []) : allWindows;
+    const sentences = fact.bolum ? (sentencesBySection.get(fact.bolum) ?? []) : allSentences;
     const groups = (Array.isArray(fact.anahtarlar) ? fact.anahtarlar : []).filter(Array.isArray);
-    const hit = (target, alternatives) => alternatives.some((alt) => typeof alt === 'string' && altMatches(target, alt));
-    const textual = groups.filter((g) => !isNumericGroup(g));
-    const numeric = groups.filter(isNumericGroup);
-    const matched = groups.length > 0
-      && textual.every((g) => windows.some((target) => hit(target, g)))
-      && numeric.every((g) => windows.some((target) => hit(target, g) && (textual.length === 0 || textual.some((tg) => hit(target, tg)))));
-    const sectionMissing = Boolean(fact.bolum) && !windowsBySection.has(fact.bolum);
+    const matched = groups.length > 0 && sentences.some((target) => groups.every((alternatives) => alternatives.some((alt) => typeof alt === 'string' && altMatches(target, alt))));
+    const sectionMissing = Boolean(fact.bolum) && !sentencesBySection.has(fact.bolum);
     return Object.freeze({
       id: fact.id,
       bolum: fact.bolum ?? null,
@@ -749,6 +756,6 @@ export function selectRelevantEvidenceForParagraph({ paragraph, sectionId, findi
     kanitlar: Object.freeze(projected.kanitlar.filter((item) => selectedIds.has(item?.id))),
     turetilmis: Object.freeze(projected.turetilmis.filter((item) => selectedIds.has(item?.id))),
     celiskiler: Object.freeze(projected.celiskiler.filter((c) => Array.isArray(c?.kanitlar) && c.kanitlar.some((id) => selectedIds.has(id)))),
-    kanit_kimlikleri: Object.freeze([...selectedIds])
+    kanit_kimlikleri: Object.freeze(orderedIds.filter((id) => selectedIds.has(id)))
   });
 }

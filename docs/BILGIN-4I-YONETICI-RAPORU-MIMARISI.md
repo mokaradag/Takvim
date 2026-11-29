@@ -369,7 +369,8 @@ Bağlayıcı kurallar:
    Türkçe dilbilgisini yorumlamaz, yalnızca gösterilebilir olanı karara bağlar: yetkisiz varlık, gömülü yönerge,
    pakette olmayan proje/görev kodu ve bilinen paket dışı varlık, geçersiz takvim tarihi (**kesin kapılar**); plan
    dışı "Şekil N"/"Tablo N" göndermesi; dar yapısal ölçü çerçevesinde (`[sınır | yetkili proje anması] N <kapalı ölçü
-   etiketi> görev|iş`) uyumlu yetkili kanıtla çelişen değer. Atıfta bulunamayan değer/tarih, kurulamayan ölçü/varlık/
+   etiketi> görev|iş <olumlu varoluş yüklemi>` ve tümce sonu; olumsuz, koşullu ya da soru biçimi çerçeve dışıdır)
+   uyumlu yetkili kanıtla çelişen değer. Atıfta bulunamayan değer/tarih, kurulamayan ölçü/varlık/
    dönem ilişkisi, olumsuzluk, kip, sayı sözcükleri, görev durumu ve kronoloji belirlenimci olarak kesinleştirilmez;
    bu cümleler zaten zorunlu anlamsal hedeftir ve sunucu ipucuyla denetçiye açıkça iletilir.
 2. **Anlamsal destek denetimi (zorunlu):** Her maddi ifadenin yetkili kanıtla ilişkisi doğrulanır. Nitelikli
@@ -431,9 +432,11 @@ koşulda başarılı doğrulama sayılmaz.
   denetçi onayı geçersiz kılamaz); *anlamsal denetim gerekir* (ilişki belirlenimci kurulamıyor → cümle zorunlu hedef,
   değer ipucu olarak iletilir; olumsuz, eksik ya da başarısız denetim yayımlamayı engeller); *destekli* (değer
   uyumlu kanıtta ya da bağımsız olarak geçerli türetimde: aynı ölçünün toplamı/farkı, oran, atıf yapılan kayıt sayısı,
-  dönem uzunluğu, işaretli yüzdenin büyüklüğü). Destekli olmak cümleyi anlamsal denetimden muaf tutmaz.
+  dönem uzunluğu, işaretli yüzdenin büyüklüğü). Çerçeve yalnızca olumlu ve tümceyi bitiren varoluş yüklemiyle
+  belirlenimcidir; olumsuz, koşullu ya da soru biçimi anlamsal denetime gider. Destekli olmak cümleyi anlamsal denetimden muaf tutmaz.
 - **Anlatı kapsamı:** Denetim hedefleri yazarın iddia ekinden değil gerçek anlatıdan sunucuda kurulur: her cümle `H#`;
-  plandaki her bütünlük açıklaması ve belirlenimci olarak eşleşmeyen her zorunlu olgu `A#`. Her hedef tam olarak bir
+  plandaki her bütünlük açıklaması ve anahtar grupları tek cümlede karşılanmayan her zorunlu olgu `A#`; `A#`
+  hedefi yalnızca kapsamının (bölüm ya da bütün rapor) tam metniyle değerlendirilir. Her hedef tam olarak bir
   değerlendirme almalıdır; ekte olmayan cümle doğrulama dışında kalamaz.
 - **Bağımsız anlamsal denetim (`4i-denetim-1`):** Kapalı şema `{sozlesme, rapor_ozeti_sha256, degerlendirmeler[{hedef,
   sinif, destek, kanitlar}], bulgular[{id, hedef, alinti?, sinif, sorun_turu, siddet, neden, kanitlar, onerilen_islem}]}`.
@@ -444,14 +447,14 @@ koşulda başarılı doğrulama sayılmaz.
   edilen her onarım modelinin ve denetçinin sağlayıcıca bildirilen kimliğiyle (eşdeğer takma adlar aynı sayılır) sınanır.
 - **Yerel onarım ve yayımlama değişmezleri:** Etkilenmeyen paragraflar bayt bayt korunur; sorun taşımayan cümlelerdeki
   sayı/tarihler onarımda kaybolamaz; kabul edilen onarım o paragrafın (ve açıklama hedefleri yeniden değerlendirilen
-  bölümün) eski anlamsal bulgularını geçersiz kılar; toplu son denetim onarılan paragrafları, komşularını ve ilgili
-  bölümlerin `A#` hedeflerini kapsar; son çarenin cümle çıkarması `anlamsal_baglam_degisti` ile yayımlamayı engeller;
+  bölümün) eski anlamsal bulgularını geçersiz kılar; toplu son denetim onarılan paragrafların bölümlerinin tamamını (bölümsüz zorunlu olgu hedefi varsa bütün raporu)
+  kapsar ve `A#` hedefleri yalnızca kapsamlarının tam metniyle değerlendirilir; son çarenin cümle çıkarması `anlamsal_baglam_degisti` ile yayımlamayı engeller;
   bölüm düzeyi eksiklik doğru düzyazıyı maskelemez; iddia eki son düzyazıyla uzlaştırılır; teslim edilen taslak
   derinlemesine dondurulur ve yayımlama kararı bu son taslağa uygulanır.
 - **Çağrı tavanları:** Rapor başına kesin `≤ 11` (`1` yazım + `≤ 8` onarım + denetim/yeniden sıralama için ortak `≤ 2`;
   paragraf başına `≤ 2`, anlamsal gerektirende `≤ 1`). Cümle düzeyi hedefler yeni çağrı açmaz: hedefler 32 KiB'lık
   iletilere kayıpsız bölünür ve tek denetim çağrısında gönderilir; 80 paragraf veya 400 hedef aşımı sessizce
-  kesilmez, güvenli inceleme durumuna döner. 48 arşiv taslağında en çok 59 hedef ve 4 ileti ölçülmüştür.
+  kesilmez, güvenli inceleme durumuna döner. 48 arşiv taslağında en çok 57 hedef ve 4 ileti ölçülmüştür.
 - **İsteğe bağlı yeniden sıralama:** Mevcut `rerankTexts` (`allowRetry: false`) yalnızca zorunlu ilk ve onarım
   sonrası denetim payı ayrıldıktan sonra kalan bütçeyle onarım kanıtını sıralar; ilgililik puanı olgusal doğruluk,
   kimlik, yetki ya da yayımlama uygunluğu kanıtı değildir.

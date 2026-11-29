@@ -312,7 +312,7 @@ export function paragraphLocationKey(bolum, paragraf) {
 /**
  * Denetim hedeflerini sunucu tarafında kimliklendirir: verilen paragrafların her cümlesi `H#`; bu paragrafların
  * bölümlerine ait plandaki her kaldırılamaz bütünlük açıklaması ile belirlenimci olarak eşleşmeyen her zorunlu olgu
- * (`mandatory`; bölümsüz olgu her zaman) `A#` olur. Kimlikler kanonik sıradan türetilir; yazarın ya da denetçinin
+ * (`mandatory`) `A#` olur; `A#` yalnızca kapsamının bütün paragrafları denetimdeyse eklenir. Kimlikler kanonik sıradan türetilir; yazarın ya da denetçinin
  * kendi kapsamını belirlemesine izin verilmez. Belirlenimci ipuçları (`hints`) cümle hedefine `notlar` olarak eklenir.
  *
  * @param {{ draft: object, targets?: object[]|null, plan?: object|null, hints?: object[]|null, mandatory?: object[]|null }} input - Girdiler.
@@ -338,17 +338,22 @@ export function prepareReviewTargets({ draft, targets = null, plan = null, hints
       }));
     }
   }
-  const disclosures = [];
+  // `A#` hedefi yalnızca kapsamının (bölüm; bölümsüz olguda bütün rapor) TAM metni denetimdeyse eklenir.
+  const included = new Set(paragraphs.map((p) => paragraphLocationKey(p.bolum, p.paragraf)));
   const sections = new Set(paragraphs.map((p) => p.bolum));
+  const covers = (bolum) => listDraftTargets(draft).filter((t) => bolum === null || t.bolum === bolum)
+    .every((t) => included.has(paragraphLocationKey(t.bolum, t.paragraf)));
+  const disclosures = [];
   for (const section of plan?.bolumler || []) {
-    if (!sections.has(section.kimlik)) continue;
+    if (!sections.has(section.kimlik) || !covers(section.kimlik)) continue;
     for (const d of section.zorunlu_aciklamalar || []) {
       if (!d || typeof d.kimlik !== 'string' || typeof d.yonerge !== 'string') continue;
       disclosures.push(Object.freeze({ hedef: `A${disclosures.length + 1}`, bolum: section.kimlik, kimlik: d.kimlik, yonerge: d.yonerge.slice(0, 600) }));
     }
   }
   for (const fact of Array.isArray(mandatory) ? mandatory : []) {
-    if (!fact || typeof fact.id !== 'string' || (fact.bolum && !sections.has(fact.bolum))) continue;
+    if (!fact || typeof fact.id !== 'string') continue;
+    if (fact.bolum ? !(sections.has(fact.bolum) && covers(fact.bolum)) : !covers(null)) continue;
     const bolum = fact.bolum || paragraphs[0]?.bolum;
     if (!bolum) continue;
     const yonerge = `Zorunlu olgu raporda yer almalıdır: ${String(fact.olgu ?? fact.id).slice(0, 560)}`;
@@ -429,7 +434,12 @@ export function buildReportReviewSystemPrompt(style) {
  */
 function buildBoundedEvidenceMessages(evidencePackage, selectedIds, ErrorCtor, tooLargeCode) {
   const selected = selectedIds ? new Set(selectedIds) : null;
-  const pick = (list) => (Array.isArray(list) ? list : []).filter((item) => !selected || selected.has(item?.id));
+  // Seçim sırası (ör. isteğe bağlı yeniden sıralama sonucu) paketlemeye taşınır.
+  const order = selectedIds ? new Map([...selected].map((id, idx) => [id, idx])) : null;
+  const pick = (list) => {
+    const items = (Array.isArray(list) ? list : []).filter((item) => !selected || selected.has(item?.id));
+    return order ? items.sort((a, b) => order.get(a.id) - order.get(b.id)) : items;
+  };
   const subset = {
     ...evidencePackage,
     kanitlar: pick(evidencePackage?.kanitlar),
