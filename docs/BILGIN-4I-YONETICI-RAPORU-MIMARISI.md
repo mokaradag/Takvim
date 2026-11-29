@@ -482,11 +482,13 @@ korur). Hangi modelin "en yetenekli" olduğu ölçülmeden söylenmez.
   Nexa kurulu olmayan hedef Word ortamında açılış ve sayfalama doğrulanırsa tema üzerinden seçilebilir.
   Bu koşullardan biri sağlanana kadar Calibri kullanılır.
 - **Kapak:** iki varyant tek stil sözleşmesindedir (`gorseller.kapak_varyantlari`). Varsayılan **koyu** kapak:
-  lacivert zemin ve sağ altta kırpılmış yedigen çizgileri. **Açık** kapak: aynı yedigen geometrisi beyaz zeminde;
+  lacivert zemin ve sağ alt köşede yalnızca **sol üst çeyreği** görünen yedigen çizgileri (merkez sayfanın sağ alt
+  köşesinin hemen dışında; her çizgi alt ve sağ kenarı birer kez keser; kurumsal referans kapakla aynı kırpma).
+  **Açık** kapak: aynı yedigen geometrisi beyaz zeminde;
   kapak yazıları lacivert/nötr (stil renk eşlemesi yalnızca üretilen belgede uygulanır). Yedigen, `src/components/ui.jsx`
   içindeki `HEPT_PATHS` yollarından **aynen** üretilmiştir (renk eşlemesi: teal → `#077780`, orange → `#FF5620`;
   kullanıcının sağladığı `Yedigen.txt` ile aynı yollar); şablonda her varyant için vektör SVG ve aynı görüntünün PNG
-  yedeği bulunur (açık PNG, aynı SVG'nin 1654 × 2339 piksel çizimidir). Resmî logo taklit edilmez (§11).
+  yedeği bulunur (her iki PNG de kendi SVG'sinin 1654 × 2339 piksel çizimidir). Resmî logo taklit edilmez (§11).
 - **Bölümler (sabit sıra):** 01 Yönetici Değerlendirmesi · 02 Dönemin Öne Çıkan Gelişmeleri · 03 Proje Faaliyetleri
   ve İlerleme · 04 Riskler, Engeller ve Bağımlılıklar · 05 Önümüzdeki Dönem Öncelikleri · 06 Genel Sonuç ve
   Değerlendirme · Kaynak ve Yöntem Notu (kaldırılamaz) · Ekler (isteğe bağlı).

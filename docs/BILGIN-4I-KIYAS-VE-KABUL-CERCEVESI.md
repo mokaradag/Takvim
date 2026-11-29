@@ -342,7 +342,11 @@ yedigen çizgilerine taşıyordu → şablonda kapak notu sağ girintisi 3000 �
 (2) tek kategorisi dolu grafik dağılım göstermiyordu → Şekil 1 en az iki dolu kategori ister; (3) grafik yüksekliği ve
 çubuk aralığı ayarlandı; (4) ek tablosunda görev sütununun kalın yazımı 60 satırda ağırdı ve "Durum" hücresi iki satıra
 kırılıyordu → normal ağırlık ve ayrı "Gecikme" sütunu; (5) ek tablosunda görev adları sözlük düzenindeydi ("kalem 1,
-kalem 10, kalem 2") → doğal sayı sıralaması. Logo yerleşimi, kurumsal olmayan sentetik geometrik görsellerle yalnızca
+kalem 10, kalem 2") → doğal sayı sıralaması; (6) yedigenin yarısına yakını görünüyordu, kurumsal referans kapakta
+yalnızca sol üst çeyrek görünür → yollar değiştirilmeden dönüşüm matrisi referans kapaktaki kenar kesişimlerine
+oturtuldu (ölçek 0,666; alt kenar 128–185 mm, sağ kenar 199–251 mm; çizgi kalınlığı turuncu ≈ 0,61 mm, camgöbeği
+≈ 0,41 mm), iki kapak varyantının SVG ve PNG yedeği yeniden üretildi. Referanstaki şekil içi koyu lacivert geçiş
+paletteki renklerden olmadığı için alınmadı. Logo yerleşimi, kurumsal olmayan sentetik geometrik görsellerle yalnızca
 yerel olarak (teslim edilmeyen belgelerde) denetlendi: koyu kapakta sağ üst, açık kapakta sağ üst, iç sayfa üst
 bilgisinde sağda; oran korunuyor. Son durum: taşma, kırpılma, çakışma, yetim başlık ve gereksiz
 boş sayfa yok; başlık satırı ek tablosunda her sayfada yineleniyor; Türkçe karakterler (Ç, Ğ, İ, ı, Ö, Ş, Ü) bütün

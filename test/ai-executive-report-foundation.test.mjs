@@ -981,8 +981,10 @@ test('şablon: sürüm ve kimlik belge özellikleri stil belgesiyle aynıdır', 
 
 const APPROVED_COVER_DIMENSIONS = { width: '210mm', height: '297mm' };
 const APPROVED_COVER_VIEWBOX = [0, 0, 210, 297];
-const APPROVED_COVER_MATRIX = [0.62, 0, 0, 0.62, 191.652, 180.493];
-const APPROVED_COVER_STROKE_WIDTHS = { teal: 0.887, orange: 1.129 };
+// Yedigenin merkezi sayfanın sağ alt köşesinin hemen dışındadır; kurumsal referans kapaktaki gibi yalnızca sol üst çeyreği
+// görünür (her çizgi alt ve sağ kenarı birer kez keser). Çizgi kalınlığı sayfada turuncu ≈ 0,61 mm, camgöbeği ≈ 0,41 mm.
+const APPROVED_COVER_MATRIX = [0.666, 0, 0, 0.666, 225.938, 193.562];
+const APPROVED_COVER_STROKE_WIDTHS = { teal: 0.616, orange: 0.916 };
 const APPROVED_COVER_EXTENT_EMU = { cx: 210 * 36000, cy: 297 * 36000 };
 
 /** Yetkili kaynak dosyadan HEPT_PATHS dizisini biçimlendirmeden bağımsız olarak ayıklar. */
@@ -2321,7 +2323,7 @@ test('şablon: bölüm, sayfalama, ayar, renk, yazı boyutu, tablo, kapak, numar
     /SVG yol çizgi kalınlığı onaylı değerle eşleşmelidir/);
 
   const shiftedSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
-  all(shiftedSvg, 'svg:g')[0].setAttribute('transform', 'matrix(0.62,0,0,0.62,500,500)');
+  all(shiftedSvg, 'svg:g')[0].setAttribute('transform', 'matrix(0.666,0,0,0.666,500,500)');
   assert.throws(() => checkCoverSvg(shiftedSvg, expectedPaths, expectedBg),
     /kapak SVG yedigen yerleşimi onaylı konumdan sapamaz/);
 
