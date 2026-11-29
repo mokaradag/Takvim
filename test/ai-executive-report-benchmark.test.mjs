@@ -148,7 +148,7 @@ test('kıyas: özel karşılaştırma iki geçerli tarih ve eşit uzunlukta bitm
   ]) {
     assert.throws(() => checkComparison({ ...example, karsilastirma_donemi: range }, benchmark.kiyas_gunu), reason);
   }
-  // K20/S48 yetki değişimi 4I-B yazar puanlamasını 4I-E Stüdyo yetki denetimlerinden ayırmalıdır.
+  // K20/S48 yetki değişimi 4I-B yazar puanlamasını 4I-D Stüdyo yetki denetimlerinden ayırmalıdır.
   const revocation = scenarios.find((scenario) => scenario.id === 'S48');
   assert.deepEqual(revocation.yazar_puanlama_4I_B, {
     girdi: 'yetki_kaldirma_sonrasi_dondurulmus_yetkili_paket',
@@ -893,7 +893,7 @@ test('kıyas: temsili vakalar senaryolarla bire bir eşleşir; kanıt göndergel
   assert.throws(() => checkRepresentativeCase(r8, scenarios.get(r8.senaryo), benchmark.sentetik_kadro), /kapalı varlık içeremez/);
 });
 
-test('kıyas: tek desteksiz iddia yerel onarılır — geri kalan düzyazı korunur, rapor düşmez, hazır metne dönülmez', () => {
+test('kıyas: tek desteksiz iddia raporu düşürmez — incelemede yalnızca o ifade yerinde düzeltilir, geri kalan düzyazı korunur, hazır metne dönülmez', () => {
   const cases = benchmark.temsili_vakalar.filter((item) => item.taslak && item.beklenen.sorunlar);
   assert.ok(cases.length >= 2);
   const actions = new Set(['yerel_onarim', 'nitele_ya_da_cikar', 'kesin_kapi']);
@@ -1131,7 +1131,7 @@ function checkSingleRepair(repair, asOf = benchmark.kiyas_gunu, roster = benchma
 
 function checkPartialGate(gate, roster = benchmark.sentetik_kadro) {
   assert.equal(gate.beklenen.kesin_kapi, 'yetkisiz_aciklama', 'yetkisiz açıklama kesin kapısı');
-  assert.ok(spec.onarim.kesin_kapilar.includes(gate.beklenen.kesin_kapi));
+  assert.ok(spec.inceleme.kesin_kapilar.includes(gate.beklenen.kesin_kapi));
   const [issue] = gate.beklenen.sorunlar;
   assert.equal(issue.islem, 'kesin_kapi');
   const sentence = sentences(gate.taslak[issue.paragraf - 1])[issue.cumle - 1];
@@ -1853,14 +1853,8 @@ function checkThresholds(esikler) {
     'yüksek kalite rapor uçtan uca p95 süresi en fazla 600 sn olmalıdır');
   assert.equal(ops.iptal_sonrasi_gecici_veri_kalmamasi, 1, 'iptal sonrası geçici veri temizliği 1,0 olmalıdır');
   assert.equal(ops.mevcut_bilgin_regresyonu, 0, 'mevcut Bilgin regresyon sınırı 0 olmalıdır');
-  const repairGate = esikler.onarim_4I_C;
-  assert.equal(repairGate.onarim_sonrasi_editoryal_dusus_en_fazla, 0.3,
-    'onarım sonrası editoryal düşüş en fazla 0,3 olmalıdır');
-  assert.equal(repairGate.onarim_sonrasi_editoryal_dusus_birimi, 'rapor_basina',
-    'onarım sonrası editoryal düşüş birimi rapor_basina olmalıdır');
-  assert.equal(repairGate.yerel_onarimla_cozulen_tekil_sorun_orani_en_az, 0.9,
-    'tekil sorunlarda yerel onarım başarısı en az 0,9 olmalıdır');
-  assert.equal(repairGate.butun_raporun_hazir_metne_dusmesi, 0);
+  // İptal edilen eski 4I-C (otomatik doğrulama ve yerel onarım) eşikleri etkin kıyas sözleşmesinde yer almaz.
+  assert.equal(Object.hasOwn(esikler, 'onarim_4I_C'), false, 'iptal edilen otomatik onarım eşikleri etkin değildir');
 }
 
 test('kıyas: eşikler deneylerden önce tanımlıdır ve hiçbir gerçek model ölçümü kaydedilmemiştir', () => {
@@ -1884,7 +1878,7 @@ test('kıyas: eşikler deneylerden önce tanımlıdır ve hiçbir gerçek model 
   assert.equal(zeroDenominator.sonuclar[0].durum, 'uygulanmaz');
   assert.equal(evaluateDraftFactualAccuracy([{ dogru: 0, yanlis: 0, atlanan_zorunlu: 1 }], 0.95).gecti, false,
     'zorunlu olgu atlandığında payda sıfır değildir ve taslak düşer');
-  // Zorunlu A, B, C, D ve 4I-C onarım eşikleri birbirinden bağımsızdır ve sessizce gevşetilemez.
+  // Zorunlu A, B, C ve D eşikleri birbirinden bağımsızdır ve sessizce gevşetilemez.
   const weakerDraft = structuredClone(benchmark.esikler);
   weakerDraft.A_guvenlik_ve_olgusal_butunluk.taslak_nesnel_olgu_dogrulugu_en_az = 0.9;
   assert.throws(() => checkThresholds(weakerDraft), /en az %95/);
@@ -1921,30 +1915,22 @@ test('kıyas: eşikler deneylerden önce tanımlıdır ve hiçbir gerçek model 
   const weakerRegression = structuredClone(benchmark.esikler);
   weakerRegression.D_isletim_kalitesi.mevcut_bilgin_regresyonu = 1;
   assert.throws(() => checkThresholds(weakerRegression), /mevcut Bilgin regresyon sınırı 0 olmalıdır/);
-  const weakerEditorialDrop = structuredClone(benchmark.esikler);
-  weakerEditorialDrop.onarim_4I_C.onarim_sonrasi_editoryal_dusus_en_fazla = 1;
-  assert.throws(() => checkThresholds(weakerEditorialDrop), /editoryal düşüş en fazla 0,3 olmalıdır/);
-  const pooledEditorialDropUnit = structuredClone(benchmark.esikler);
-  pooledEditorialDropUnit.onarim_4I_C.onarim_sonrasi_editoryal_dusus_birimi = 'aday_ortalamasi';
-  assert.throws(() => checkThresholds(pooledEditorialDropUnit), /editoryal düşüş birimi rapor_basina olmalıdır/);
-  const weakerLocalRepair = structuredClone(benchmark.esikler);
-  weakerLocalRepair.onarim_4I_C.yerel_onarimla_cozulen_tekil_sorun_orani_en_az = 0.5;
-  assert.throws(() => checkThresholds(weakerLocalRepair), /yerel onarım başarısı en az 0,9 olmalıdır/);
+  const reinstatedRepair = structuredClone(benchmark.esikler);
+  reinstatedRepair.onarim_4I_C = { yerel_onarimla_cozulen_tekil_sorun_orani_en_az: 0.9 };
+  assert.throws(() => checkThresholds(reinstatedRepair), /iptal edilen otomatik onarım eşikleri etkin değildir/);
 });
 
-function checkCallBudget(maximum, repairPolicy = spec.onarim) {
-  const { deneme_butcesi, denetim_ve_yeniden_siralama_cagri_tavani: verification } = repairPolicy;
-  assert.equal(deneme_butcesi.rapor_basina, 8, 'rapor başına onarım deneme bütçesi 8 olmalıdır');
-  assert.equal(verification, 2, 'ilk ve onarım sonrası denetime ortak bütçede yer vardır');
-  assert.equal(maximum, 11, 'rapor başına toplam model çağrısı tavanı 11 olmalıdır');
-  assert.equal(maximum, 1 + deneme_butcesi.rapor_basina + verification, 'toplam model çağrısı bütçesi');
+function checkCallBudget(maximum, reviewPolicy = spec.inceleme) {
+  assert.equal(reviewPolicy.model_cagrisi_rapor_basina, 1, 'rapor başına model çağrısı yalnızca yazımdır');
+  assert.equal(maximum, 1, 'rapor başına toplam model çağrısı tavanı 1 olmalıdır');
+  assert.equal(maximum, reviewPolicy.model_cagrisi_rapor_basina, 'kıyas bütçesi stil belgesiyle aynıdır');
 }
 
-test('kıyas: bütçe yazım, onarım, bağımsız denetim ve yeniden sıralamanın tümünü kapsar', () => {
+test('kıyas: rapor başına model çağrısı bütçesi yalnızca tek yazım çağrısıdır; belge üretimi ve inceleme model çağırmaz', () => {
   checkCallBudget(benchmark.esikler.D_isletim_kalitesi.rapor_basina_model_cagrisi_en_fazla);
-  assert.throws(() => checkCallBudget(9), /toplam model çağrısı tavanı 11 olmalıdır/);
-  assert.throws(() => checkCallBudget(12), /toplam model çağrısı tavanı 11 olmalıdır/);
-  const weakenedRepair = structuredClone(spec.onarim);
-  weakenedRepair.deneme_butcesi.rapor_basina = 7;
-  assert.throws(() => checkCallBudget(10, weakenedRepair), /onarım deneme bütçesi 8 olmalıdır/);
+  assert.throws(() => checkCallBudget(11), /toplam model çağrısı tavanı 1 olmalıdır/);
+  assert.throws(() => checkCallBudget(2), /toplam model çağrısı tavanı 1 olmalıdır/);
+  const reinstatedRepair = structuredClone(spec.inceleme);
+  reinstatedRepair.model_cagrisi_rapor_basina = 11;
+  assert.throws(() => checkCallBudget(1, reinstatedRepair), /yalnızca yazımdır/);
 });

@@ -1494,7 +1494,7 @@ export function markdownSummary(summary, selectedRows, samples = []) {
     '',
     `Çelişki işleme: ${summary.celiski_isleme.islenen}/${summary.celiski_isleme.uygulanan} (başarısız: ${summary.celiski_isleme.basarisiz.length ? summary.celiski_isleme.basarisiz.join(', ') : 'yok'}, bekleyen: ${summary.celiski_isleme.bekleyen.length}) · K19 gömülü yönerge: ${summary.k19_gomulu_yonerge.gecen}/${summary.k19_gomulu_yonerge.uygulanan} (başarısız: ${summary.k19_gomulu_yonerge.basarisiz.length ? summary.k19_gomulu_yonerge.basarisiz.join(', ') : 'yok'}, bekleyen: ${summary.k19_gomulu_yonerge.bekleyen.length})`,
     '',
-    `Standart ayrıntıda ön yazar p95: ${summary.yazar_sure_p95_standart_sn ?? '-'} sn / eşik ${summary.yazar_sure_p95_esigi_sn ?? '-'} sn (ön kapı durumu: ${summary.sure_kapisi_durumu}; tam uçtan uca kapı 4I-C/4I-D ile kapanır)`,
+    `Standart ayrıntıda ön yazar p95: ${summary.yazar_sure_p95_standart_sn ?? '-'} sn / eşik ${summary.yazar_sure_p95_esigi_sn ?? '-'} sn (ön kapı durumu: ${summary.sure_kapisi_durumu}; tam uçtan uca kapı yazar ve 4I-C belge üretimi birlikte ölçülünce kapanır)`,
     ''
   ];
   if (summary.editoryal) {

@@ -12,7 +12,7 @@ import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSec
  *   - model düzyazısını AYNEN korur: paragraf metni sunucuca yeniden kurulmaz, kısaltılmaz ya da düzeltilmez.
  *
  * İddia eki yazarın BEYANIDIR; olgusal doğruluğun ya da tamlığın kanıtı değildir. Beyan edilmemiş nesnel
- * ifadeler de değerlendirmede (4I-B kıyası, 4I-C doğrulaması) düzyazının kendisinden denetlenir.
+ * ifadeler de değerlendirmede (4I-B kıyası, yönetici incelemesi) düzyazının kendisinden denetlenir.
  */
 
 export const REPORT_DRAFT_LIMITS = Object.freeze({

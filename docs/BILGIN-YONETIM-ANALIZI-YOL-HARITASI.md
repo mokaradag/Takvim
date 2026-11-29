@@ -11,7 +11,7 @@ oturumu sohbet geçmişine dayanmadan bu belgeden devam edebilmelidir.
 | Anlamsal katman, planlayıcı, 4A–4E, nitelendirme kapıları | [AI Anlamsal Katmanı](YAPAY-ZEKA-ANLAMSAL-KATMAN.md) |
 | Yetki modeli | [Yetkilendirme Modeli](YETKILENDIRME-MODELI.md) |
 | Bu girişimin 40 soruluk kabul matrisi, Aşama G ve H kıyas kümeleri ve nitelendirme kayıtları | [Bilgin Analiz Kabul Matrisi](BILGIN-ANALIZ-KABUL-MATRISI.md) |
-| Aşama I (4I-0 – 4I-F) ayrıntılı uygulama yol haritası, mimarisi ve kabul çerçevesi | [4I Uygulama Yol Haritası](BILGIN-4I-UYGULAMA-YOL-HARITASI.md), [4I Mimarisi](BILGIN-4I-YONETICI-RAPORU-MIMARISI.md), [4I Kıyas ve Kabul](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md) |
+| Aşama I (4I-0 – 4I-E) ayrıntılı uygulama yol haritası, mimarisi ve kabul çerçevesi | [4I Uygulama Yol Haritası](BILGIN-4I-UYGULAMA-YOL-HARITASI.md), [4I Mimarisi](BILGIN-4I-YONETICI-RAPORU-MIMARISI.md), [4I Kıyas ve Kabul](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md) |
 
 Bu belge yukarıdaki belgelerin sözleşmelerini yinelemez; onlara bağlanır. Çelişki varsa güvenlik ve yetki
 sözleşmesi o belgelerdedir; bu belge kapsam, sıra, kabul kapıları ve ilerleme kaydının sahibidir.
@@ -508,19 +508,21 @@ okunur (yanıt kapsamı adlandırır). Haiku 4.5 yalnızca vekildir; gerçek Qwe
 
 ## 8. AŞAMA I — Profesyonel yönetim raporu üretimi
 
-**Durum: SÜRÜYOR** (4I-0 temeli DOĞRULANDI; 4I-A…4I-F PLANLANDI). Güncel ve ayrıntılı plan, artım başına kapsam,
+**Durum: SÜRÜYOR** (4I-0 ve 4I-A DOĞRULANDI; 4I-B uygulaması birleştirildi, kurum içi nitelendirme bekliyor; 4I-C DOCX
+üretimi SÜRÜYOR; 4I-D ve 4I-E PLANLANDI). Güncel ve ayrıntılı plan, artım başına kapsam,
 kabul kapıları, 4J sınırı ve ilerleme kaydı **[4I Uygulama Yol Haritası](BILGIN-4I-UYGULAMA-YOL-HARITASI.md)**'ndadır;
 mimari ve sözleşmeler [4I Mimarisi](BILGIN-4I-YONETICI-RAPORU-MIMARISI.md), değerlendirme
 [4I Kıyas ve Kabul Çerçevesi](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md)'ndedir. Artımlar: 4I-0 mimari ve kabul temeli ·
-4I-A yönetici kanıt zekâsı · 4I-B insan kalitesinde anlatı · 4I-C orantılı doğrulama ve yerel onarım · 4I-D kurumsal
-DOCX · 4I-E Yönetici Rapor Stüdyosu · 4I-F isteğe bağlı geçici belge zenginleştirme. 4I-B ve 4I-C belirleyici kalite
-kapılarıdır.
+4I-A yönetici kanıt zekâsı · 4I-B insan kalitesinde anlatı · 4I-C profesyonel kurumsal DOCX üretimi · 4I-D Yönetici
+Rapor Stüdyosu · 4I-E isteğe bağlı geçici belge zenginleştirme. 4I-B belirleyici kalite kapısıdır. İlk plandaki
+"4I-C orantılı doğrulama ve yerel onarım" 29.11.2026'da iptal edildi (PR #128 birleştirilmedi); güvence kanıta
+dayalı yazım, sözleşme doğrulaması, sunucunun yetkili verisi ve yetkili yönetici incelemesiyle sağlanır.
 
 Aşağıdaki maddeler **7 Kasım 2026 tarihli ilk plan** olarak tarihsel kayıttır ve yerinde bırakıldı. Ayrıntılı yol
 haritası şu noktalarda onların yerine geçer: madde 5'teki "aynı kanıt ve atıf sözleşmesi" yerine rapor, sohbetin
-kapalı yuva düzyazısını kullanmayan ayrı bir anlatı ve orantılı doğrulama sözleşmesi kullanır (dil modeli düzyazıyı
-yazar; olgular sunucunundur); madde 3'teki DOCX bağımlılık seçimi ve madde 9'daki arayüz sırasıyla 4I-D ve 4I-E'de
-kesinleşir; J sınırı değişmedi.
+kapalı yuva düzyazısını kullanmayan ayrı bir anlatı sözleşmesi kullanır (dil modeli düzyazıyı yazar; olgular
+sunucunundur; yönetici onaylar); madde 3'teki DOCX bağımlılık seçimi 4I-C'de kesinleşti (yeni bağımlılık yok) ve
+madde 9'daki arayüz 4I-D'de kesinleşir; J sınırı değişmedi.
 
 1. **Amaç:** "Haftalık Faaliyet Raporu", aylık ve keyfî başlangıç/bitiş tarihli raporlar; kişi, proje, ekip, birim,
    bölüm, direktörlük ve diğer yetkili kapsamlar; düzenlenebilir profesyonel Microsoft Word **DOCX**; yönetici
@@ -664,6 +666,7 @@ Gerçek Qwen/Gemma kabulü bu geliştirme ortamında yapılamaz. VM'de:
 | 2026-11-16 | Anlatılacak önerme kalmadıysa düzen sunucunundur (model çağrısı yok) | Zayıf model önermesiz sayfada düzen yerine açıklama yazıyordu; çağrı da tasarruf edilir |
 | 2026-11-16 | F `h05/h08/h22` ve G `x12` beklentisi "Rota dışı" yerine geçmiş dönem okuyan plan | Aşama H bu soruları yanıtlanabilir yaptı; güncel durum planı yine geçmez |
 | 2026-11-21 | Aşama I artımlara bölündü (4I-0 – 4I-F); ayrıntı ve 4I karar günlüğü ayrı belgede | Rapor girişimi çok oturumlu; kararlar oturumlar arasında kaybolmasın |
+| 2026-11-29 | Eski 4I-C (doğrulama ve onarım) iptal; yeniden numaralandırma 4I-0 – 4I-E (4I-C DOCX, 4I-D Stüdyo, 4I-E belge zenginleştirme) | Orantısız karmaşıklık; somut kullanıcı değerine odak (4I karar günlüğü) |
 | 2026-11-21 | Rapor düzyazısını dil modeli yazar; sohbetin kapalı yuva sözleşmesi rapor için kullanılmaz ve değiştirilmez | Sunucu cümlelerinden kurulan rapor mekanik dökümdür; sohbet güvenliği korunur |
 
 ---

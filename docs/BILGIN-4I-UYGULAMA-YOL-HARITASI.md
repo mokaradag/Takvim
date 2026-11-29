@@ -1,4 +1,4 @@
-# Bilgin Aşama 4I Uygulama Yol Haritası (4I-0 – 4I-F)
+# Bilgin Aşama 4I Uygulama Yol Haritası (4I-0 – 4I-E)
 
 Bu belge **Aşama 4I — Profesyonel Yönetici Raporu** için ayrıntılı, sürüm denetimli ve tek yetkili uygulama yol
 haritasıdır. Gelecekteki her Claude Code ya da Codex oturumu, sohbet geçmişine dayanmadan bu belgeden devam
@@ -7,7 +7,7 @@ edebilmelidir. Üst program ve F–K aşamaları: [Bilgin Yönetim Analizi Yol H
 
 | Konu | Yetkili belge / dosya |
 | --- | --- |
-| Mimari, sorumluluk sınırları, kanıt paketi, not zenginleştirmesi, yazım ve onarım sözleşmeleri, model rolleri, logo, geçici belgeler, Stüdyo | [Yönetici Raporu Mimarisi](BILGIN-4I-YONETICI-RAPORU-MIMARISI.md) |
+| Mimari, sorumluluk sınırları, kanıt paketi, not zenginleştirmesi, yazım sözleşmesi, güvence ve insan incelemesi, belge üretimi, model rolleri, logo, geçici belgeler, Stüdyo | [Yönetici Raporu Mimarisi](BILGIN-4I-YONETICI-RAPORU-MIMARISI.md) |
 | Kıyas kümesi, insan editoryal ölçütü, önceden tanımlanmış eşikler, nitelendirme protokolü | [Kıyas ve Kabul Çerçevesi](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md) |
 | Kurumsal stil (makinece okunur tek kaynak) | [`config/ai/bilgin_rapor_stili.yaml`](../config/ai/bilgin_rapor_stili.yaml) |
 | Kanonik düzenlenebilir Word şablonu | [`config/ai/bilgin_kurumsal_rapor_sablonu.docx`](../config/ai/bilgin_kurumsal_rapor_sablonu.docx) |
@@ -29,8 +29,11 @@ yapılmaz.
    bağlantılı Türkçe düzyazıyla anlatır. Aşama 4I **veritabanından Word'e mekanik bir döküm aracı değildir.**
 2. **Düzyazıyı dil modeli yazar.** Olgular, hesaplar, yetki, tablolar, grafikler ve belge biçimi sunucunundur.
    Sohbetin kapalı yuva sözleşmesi (`groundedProse.js`) rapor için kullanılmaz ve değiştirilmez.
-3. **Doğrulama orantılı ve yereldir.** Tek bir desteklenmeyen ifade bütün raporu düşürmez; ifade yerinde onarılır,
-   nitelenir ya da çıkarılır. Güvenlik ihlali, yetkisiz açıklama ve çözülemeyen kritik olgu hatası kesin kapıdır.
+3. **Güvence kanıta dayalı yazım, sözleşme doğrulaması ve yetkili insan incelemesiyle sağlanır.** Sunucu kanıtı,
+   yetkiyi, hesapları, tabloları, grafikleri ve belge biçimini sahiplenir; dil modeli anlatıyı yazar; yetkili yönetici
+   raporu inceler ve onaylar. Otomatik olgu doğrulama ve otomatik anlatı onarımı yoktur (iptal edilen eski 4I-C, karar
+   günlüğü 2026-11-29). Tek bir desteklenmeyen ifade bütün raporu düşürmez; yönetici yalnızca o ifadeyi düzeltir.
+   Güvenlik ihlali, yetkisiz açıklama ve çözülemeyen kritik olgu hatası kesin kapıdır.
 4. **Görev notları birinci sınıf kanıttır;** kanıtın ötesine geçmeden profesyonel dile çevrilir.
 5. **Kurumsal tutarlılık aynı biçimdir, aynı cümleler değil.**
 6. **Yetki ve gizlilik pazarlık edilemez;** mevcut F–H güvenlik sözleşmeleri aynen geçerlidir.
@@ -73,33 +76,38 @@ gösterilmez. Kurumsal kimlik içeren görüntüler depoya konmaz (sürüm denet
 ## 2. Sıra ve kapılar
 
 ```
-4I-0  Mimari, sözleşmeler, model kaydı, kabul temeli           ← bu artım
+4I-0  Mimari, sözleşmeler, model kaydı, kabul temeli           (birleştirildi)
   │
-4I-A  Yönetici kanıt zekâsı (yetkili kanıt paketi, zengin notlar)
+4I-A  Yönetici kanıt zekâsı (yetkili kanıt paketi, zengin notlar)   (birleştirildi)
   │
-4I-B  İnsan kalitesinde anlatı üretimi        ◆ belirleyici kalite kapısı
+4I-B  İnsan kalitesinde anlatı üretimi        ◆ belirleyici kalite kapısı (uygulama birleştirildi; kurum içi nitelendirme bekliyor)
   │
-4I-C  Orantılı doğrulama ve yerel onarım      ◆ belirleyici kalite kapısı
+4I-C  Profesyonel kurumsal DOCX üretimi       ← bu artım (eski numarası 4I-D)
   │
-4I-D  Profesyonel kurumsal DOCX üretimi
+4I-D  Yönetici Rapor Stüdyosu                 (eski numarası 4I-E)
   │
-4I-E  Yönetici Rapor Stüdyosu
-  │
-4I-F  İsteğe bağlı geçici belge zenginleştirme
+4I-E  İsteğe bağlı geçici belge zenginleştirme (eski numarası 4I-F)
   ┆
 4J    Kalıcı arka plan raporlama ve teslim (bu yol haritasının dışında)
 ```
 
-**4I-B ve 4I-C belirleyici kalite kapılarıdır.** 4I-B'de çıktı hâlâ veritabanı dökümü gibi okunuyorsa artım,
-olgusal doğruluktan bağımsız olarak başarısızdır; 4I-C'de hem olgusal bütünlük hem anlatı kalitesi doğrulamadan
-sağ çıkmalıdır. Sonraki artım, öncekinin kapıları geçmeden başlamaz (4I-D'nin şablon doldurma iskeleti, sentetik
-taslaklarla 4I-C'ye paralel denenebilir ama kabulü 4I-C'ye bağlıdır).
+**Yeniden numaralandırma (2026-11-29).** İlk plandaki "4I-C — Orantılı doğrulama ve yerel onarım" artımı **iptal
+edildi**; uygulaması (PR #128) birleştirilmeden kapatıldı ve hiçbir kodu `main`'e alınmadı. Etkin aktif 4I-F yoktur.
+Bu belgede "4I-C" artık yalnızca **profesyonel kurumsal DOCX üretimi** anlamına gelir; eski anlam yalnızca karar
+günlüğü ve oturum devri kayıtlarında "iptal edilen eski 4I-C" olarak geçer. 21–25 Kasım tarihli tarihsel kayıtlardaki
+4I-D/4I-E/4I-F göndermeleri o günkü numaralandırmayla okunur (yeni karşılıkları: 4I-C/4I-D/4I-E).
+
+**4I-B belirleyici kalite kapısıdır.** 4I-B'de çıktı hâlâ veritabanı dökümü gibi okunuyorsa artım, olgusal
+doğruluktan bağımsız olarak başarısızdır. Otomatik doğrulama ve onarım katmanı olmadığından yayımlanacak maddi
+iddiaların kanıta uygunluğu yetkili yönetici incelemesiyle güvenceye alınır (Stüdyo, 4I-D). 4I-C belge üretimi kurum
+içi model nitelendirmesinden bağımsız olarak sentetik taslaklarla mühendislik ve görsel kabulden geçebilir; üretim
+kabulü 4I-B nitelendirmesine ve kurum içi Microsoft Word kabulüne bağlıdır.
 
 ---
 
 ## 4I-0 — Mimari, sözleşmeler, model kaydı ve kabul temeli
 
-1. **Amaç ve kullanıcı değeri** — 4I-A…4I-F'nin mimari kararlarını, editoryal standartlarını ve güvenlik
+1. **Amaç ve kullanıcı değeri** — 4I-A…4I-E'nin (ilk planda 4I-A…4I-F) mimari kararlarını, editoryal standartlarını ve güvenlik
    sınırlarını oturumlar arasında kaybolmayacak biçimde depoya yazmak; rapor motoru olmadan kanonik stil,
    şablon, model kaydı ve kabul çerçevesini hazırlamak.
 2. **İşlevsel kapsam** — Yol haritası (bu belge); mimari ve sözleşmeler; kanonik YAML stil belgesi; kanonik DOCX
@@ -260,10 +268,10 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
 14. **Riskler ve geri alma** — `rapor_yazari_otomatik` için hiçbir aday A, B ve p95 ≤ 240 sn eşiklerini geçmezse
     4I-B kabulü **ENGELLİ** olur (eşik gevşetilmez). İskeletsiz istem sürümlerinde vekil modelin sözleşme dışı yanıtları
     (%4–15, tamamına yakını düşünmesiz yanıtlar) üretimde tek çağrı bütçesiyle raporun düşmesi demektir; kurum içi
-    adaylarda bu oran ayrıca ölçülmeli, 4I-C onarım tasarımı bunu dikkate almalıdır. Geri alma: rapor profilleri
+    adaylarda bu oran ayrıca ölçülmelidir (otomatik onarım katmanı yoktur; sözleşme dışı yanıt raporu üretmez). Geri alma: rapor profilleri
     eşlemesiz olduğundan çalışma zamanına etkisi yoktur; modüller ve araçlar dal geri alınarak kaldırılır.
-15. **Kapsam dışı** — Onarım döngüsü ve üretim nesnel doğrulayıcısı (4I-C), DOCX (4I-D), arayüz ve uçlar (4I-E),
-    gerçek belge yükleme (4I-F).
+15. **Kapsam dışı** — DOCX (4I-C), arayüz ve uçlar (4I-D), gerçek belge yükleme (4I-E). Onarım döngüsü ve üretim
+    nesnel doğrulayıcısı ilk planda 4I-C idi; o artım iptal edildi (karar günlüğü 2026-11-29).
 16. **Durum ve doğrulama kanıtı** — Ayrı durumlar: (1) mühendislik uygulaması **TAMAMLANDI**; (2) belirlenimci
     doğrulama **DOĞRULANDI**; (3) vekil canlı doğrulama **YAPILDI** (vekil model, nitelendirme değildir); (4) kör insan
     editoryal puanlaması **BEKLİYOR** (paket hazır); (5) kurum içi DeepSeek/Qwen/taban nitelendirmesi **BEKLİYOR**
@@ -271,92 +279,87 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
 
 ---
 
-## 4I-C — Orantılı doğrulama ve yerel onarım
+## 4I-C — Profesyonel kurumsal DOCX üretimi
 
-**Durum: PLANLANDI.**
+**Durum: SÜRÜYOR.** Mühendislik uygulaması, belirlenimci sınamalar ve LibreOffice ile sentetik görsel kabul bu dalda
+tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıklarıyla markalı kabul ve PR incelemesi
+**bekliyor** (kabul koşulları karşılanmadan TAMAMLANDI yapılmaz). Eski numarası 4I-D'dir.
 
-1. **Amaç ve kullanıcı değeri** — Olgusal hataları, iyi yazılmış düzyazıyı yok etmeden yerinde düzeltmek.
-2. **İşlevsel kapsam** — Nesnel olgu doğrulaması (sayı, tarih, kimlik, durum; biçim normalleştirme); desteklenen
-   zorunlu anlamsal destek denetimi (bağımsız denetçi veya eşdeğer inceleme, isteğe bağlı yeniden sıralama); paragraf/cümle düzeyinde yerel onarım;
-   sınırlı deneme (paragraf başına 2, rapor başına 8); nitele ya da çıkar; kritik hata ve insan incelemesi politikası.
-3. **Yeniden kullanılan altyapı** — Kanıt paketi (`E#`/`F#`), sayı ve tarih biçimleme yardımcıları, anlamsal
-   katmanın yeniden sıralama profili, ağ geçidi.
-4. **Mimari sınırlar** — Birebir cümle eşleşmesi aranmaz; paragraf hazır sunucu metniyle değiştirilmez; bütün rapor
-   tek ifade için reddedilmez; kesin kapılar onarılamazsa rapor yayımlanmaz ama taslak korunur.
-5. **Beklenen dosya ve bileşenler** — `reportClaims.js` (nesnel çıkarım ve defter eşleşmesi), `reportReview.js`
-   (denetçi çıktısı), `reportRepair.js` (döngü ve bütçe), `test/ai-executive-report-repair.test.mjs`.
-6. **Gözlenebilir çıktılar** — Önce/sonra raporları: tekil olgusal sorunlar (R2, S41) düzeltilmiş, çevredeki düzyazı
-   korunmuş; işaretlenen nitelemeler; inceleme gerektiren kritik vakalar.
-7. **Gerekli referans görüntüleri ve varlıklar** — Gerekmez.
-8. **İşlevsel ve işlevsel olmayan kabul ölçütleri** — Kabul çerçevesi §5 onarım eşikleri (editoryal düşüş ≤ 0,3;
-   tekil sorunların ≥ %90'ı yerel çözülür; hazır metne düşme 0). **Kritik kapı:** hem olgusal bütünlük hem anlatı
-   kalitesi doğrulamadan sağ çıkmalıdır.
-9. **Güvenlik ve yetki sınamaları** — Kapalı/uydurma varlık kesin kapısı; yetkisiz açıklama sıfır; onarım isteğine
-   yalnızca ilgili yetkili kanıt gider; denetçi çıktısı yapılandırılmış ve doğrulanmış.
-10. **Doğal dil kalite gereksinimleri** — Onarılan paragraf çevresiyle doğal biçimde bağlanır; nitelemeler ölçülü;
-    çıkarma sonrası paragraf bütünlüğü korunur.
-11. **Regresyon gereksinimleri** — 4I-B kalite puanları onarımla anlamlı düşmez; sohbet doğrulayıcıları değişmez.
-12. **Başarım ve kaynak** — Rapor başına en çok 11 model çağrısı (1 yazım, 8 onarım, denetim ve yeniden sıralama
-    için ortak 2 çağrı). Onarım isteği yalnızca ilgili paragrafı ve kanıtı taşır.
-13. **Bağımlılıklar** — 4I-B. Model kullanıldığında denetçi ve yeniden sıralayıcı rolleri nitelendirilir.
-14. **Riskler ve geri alma** — Denetçinin aşırı katılığı (yorumu reddetmesi) → eşik ve insan kalibrasyonu;
-    denetçi kararının yayın kararı sayılmaması. Denetçi geri alınırsa belirlenimci nesnel denetim korunur ve
-    maddi iddia desteği eşdeğer incelemeyle doğrulanır. Doğrulanamayan içerik ve kritik sorunlar için mimari §8.2 uygulanır.
-15. **Kapsam dışı** — Stüdyo'daki kullanıcı düzenlemeleri (4I-E) ve DOCX (4I-D).
-16. **Durum ve doğrulama kanıtı** — Henüz uygulanmadı.
-
----
-
-## 4I-D — Profesyonel kurumsal DOCX üretimi
-
-**Durum: PLANLANDI.**
-
-1. **Amaç ve kullanıcı değeri** — Doğrulanmış taslağı kanonik şablonla tamamen düzenlenebilir, kurumsal görünümlü
-   bir Word belgesine çevirmek.
-2. **İşlevsel kapsam** — Şablon doldurma (yer tutucular, satır şablonu çoğaltma, isteğe bağlı bölümlerin temiz
-   kaldırılması); sunucu tabloları, grafikleri ve gösterge kartları; logo politikası (koyu zemin varyantı kapakta;
-   beyaz zemin varyantı sağlanınca); belge özellikleri (sürüm, model, veri anı, doğrulama, logo durumu).
-3. **Yeniden kullanılan altyapı** — Kanonik şablon ve stil belgesi, grafik dilbilgisi (`answerChart.js`) ilkeleri,
-   `companyLogo.js` kaynak çözümü (yalnızca yol biçimi), `test/helpers/docxPackage.mjs`, `test/helpers/docxXml.mjs`,
-   `test/helpers/coverPng.mjs`.
-4. **Mimari sınırlar** — Ağsız, sunucu tarafı üretim; yeni logo ucu yok; yeni bağımlılık ancak gerekçeyle; model sayı
-   ya da çizim üretmez; şablon ve stil belgesi aynı commit'te değişir.
-5. **Beklenen dosya ve bileşenler** — `reportDocx.js` (doldurma), `reportCharts.js`, `reportAssets.js` (logo
-   doğrulama/SVG temizliği), `test/ai-executive-report-docx.test.mjs`, görsel kabul betiği (LibreOffice/Word çizimi).
-6. **Gözlenebilir çıktılar** — Profesyonel biçimli Word raporları; bütün sayfaların görsel doğrulaması.
-7. **Gerekli referans görüntüleri ve varlıklar** — Kurumsal kapaklar, tipografi, renkler ve yedigen (59593–59598);
-   resmî beyaz zemin logosu (nihai markalı kabul için; sağlanana dek onaylı boş bırakma davranışı).
-8. **İşlevsel ve işlevsel olmayan kabul ölçütleri** — Word onarım istemeden açar; A4, stil adları ve özellikleri stil
-   belgesiyle aynı; Türkçe karakterler; standart ayrıntıda 2–3 sayfa; okunur grafik; yetim başlık ve taşma yok.
-9. **Güvenlik ve yetki sınamaları** — Makro, gömülü nesne, dış bağlantı yok; logo yalnızca izinli mutlak yoldan,
-   ≤ 1 MiB, temizlenmiş SVG; yol tarayıcıya gitmez; belge içeriği günlüğe girmez.
-10. **Doğal dil kalite gereksinimleri** — Doldurma metni değiştirmez; paragraf bölünmesi ve listeler korunur.
-11. **Regresyon gereksinimleri** — Açılış ekranı logosu değişmez; stil ↔ şablon sınaması geçer.
-12. **Başarım ve kaynak** — Belge üretimi bellek içinde, saniyeler mertebesinde; boyut sınırı.
-13. **Bağımlılıklar** — 4I-C; beyaz zemin logosu (nihai kabul için).
-14. **Riskler ve geri alma** — Word/LibreOffice çizim farkları (her ikisinde görsel kabul); yazı tipi ikamesi
-   (tema yazı tipi denetimi); geri alma: belge üretimi bağımsız modüldür.
-15. **Kapsam dışı** — Kalıcı saklama, e-posta, zamanlama (4J); PDF dışa aktarımı (gerekirse ayrıca değerlendirilir).
-16. **Durum ve doğrulama kanıtı** — Henüz uygulanmadı.
+1. **Amaç ve kullanıcı değeri** — Kanıt paketi ve yazar taslağından, kanonik şablonla tamamen düzenlenebilir,
+   kurumsal görünümlü ve yöneticinin Word'de açıp okuyabileceği, düzenleyebileceği bir rapor belgesi üretmek.
+2. **İşlevsel kapsam** — Belirlenimci DOCX üreticisi (`renderExecutiveReportDocx`): şablon bloklarının doldurulması
+   (anlatı aynen; kapak künyesi; üst bilgi), isteğe bağlı bölümlerin başlığıyla temiz kaldırılması, gösterge kartları
+   (en çok dört; değeri olmayan ölçü kart olmaz), Tablo 1 (proje bazında dönem tamamlamaları; yalnızca çok projeli
+   kapsamda), Şekil 1 (açık görevlerin termin dağılımı; yerel Word grafiği ve gömülü veri çalışma kitabı), ayrıntılı
+   görsel tercihinde ya da kapsamlı ayrıntıda Ekler'de kanıt paketindeki görevlerin tablosu, Kaynak ve Yöntem Notu
+   (yapay zekâ bildirimi ve kanıt sınırları), iki kapak varyantı (koyu varsayılan, açık), ortam tabanlı güvenli logo
+   seçimi, belge özellikleri; sentetik önizleme betiği ve görsel kabul.
+3. **Yeniden kullanılan altyapı** — Kanonik şablon ve stil belgesi (tek stil sözleşmesi), 4I-A kanıt sözleşmesi
+   (`validateEvidencePackageContract`), 4I-B bölüm planı ve taslak ayrıştırıcısı, `companyLogo.js` kaynak çözümü,
+   onaylı yedigen geometrisi (`HEPT_PATHS`), arşivlenmiş 4I-B vekil taslakları, `test/helpers/docxPackage.mjs`,
+   `test/helpers/docxXml.mjs`, `test/helpers/coverPng.mjs`.
+4. **Mimari sınırlar** — Ağsız, sunucu tarafı, belirlenimci üretim; rapor başına ek model çağrısı **0** (gömme ve
+   yeniden sıralama da yok); model sayı, düzen, XML ya da çizim üretmez; anlatı yeniden yazılmaz, özetlenmez, cümle
+   çıkarılmaz; yeni bağımlılık, HTTP ucu, kalıcı tablo, arka plan işi, önbellek ya da yapılandırma bayrağı yok; logo
+   yalnızca ortam ayarındaki yerel dosyadan; şablon ve stil belgesi aynı commit'te değişir; üretici yetki vermez
+   (teslim anındaki yeniden yetki denetimi 4I-D'dedir).
+5. **Beklenen dosya ve bileşenler** — `src/server/ai/report/reportDocx.js` (üretici), `src/server/ai/report/ooxmlPackage.js`
+   (sınırlı ZIP/OPC okuma-yazma), `src/server/branding/reportLogoAssets.js` (logo doğrulama ve yükleme),
+   `scripts/yonetici-belgesi-onizleme.mjs` (sentetik önizleme), `test/ai-executive-report-docx.test.mjs`; güncellenen
+   `config/ai/bilgin_rapor_stili.yaml` ve `config/ai/bilgin_kurumsal_rapor_sablonu.docx` (sürüm 1.1.0), `.env.example`.
+6. **Gözlenebilir çıktılar** — Logosuz, sentetik altı temsilî Word raporu (bireysel, direktörlük, üç proje + ek,
+   görselsiz, kapsamlı açık kapak, isteğe bağlı bölümsüz açık kapak) ve bütün sayfalarının görsel kabul kaydı.
+7. **Gerekli referans görüntüleri ve varlıklar** — Kurumsal kapak, tipografi, renk ve yedigen görüntüleri
+   (59593–59598); kurumsal şablon ve insan dili rapor örneği (`Bilgin_4I_Kurumsal_Rapor_Sablonu.docx`,
+   `Bilgin_4I_Insan_Dili_Rapor_Ornegi.docx`, 29.11.2026'da incelendi; depoya konmadı); resmî logo varlıkları
+   (yalnızca dağıtım ortamında; nihai markalı kabul için).
+8. **İşlevsel ve işlevsel olmayan kabul ölçütleri** — Kabul çerçevesi §5 C eşikleri: Word onarım istemeden açar;
+   A4, stil adları ve özellikleri stil belgesiyle aynı; Türkçe karakterler; standart ayrıntıda gövde 2–3 sayfa
+   (kapak ve ekler hariç); okunur grafik; yetim başlık, taşma ve gereksiz boş sayfa yok; bütün sayfalar görsel
+   incelenir.
+9. **Güvenlik ve yetki sınamaları** — Makro, gömülü OLE nesnesi, ActiveX, dış ilişki, DDE/alan enjeksiyonu yok;
+   anlatı XML olarak kaçışlanır; yalnızca şekil/tablo sayaçları ve sayfa alanları; logo yalnızca mutlak yerel SVG +
+   aynı adlı PNG yedeği, ≤ 1 MiB, etkin içeriksiz; URL indirilmez; yol, ayar adı ya da ham kanıt belgeye ve günlüğe
+   girmez; mevcut logo ucu değişmez.
+10. **Doğal dil kalite gereksinimleri** — Üretici metni değiştirmez; paragraf sırası ve paragraf içi satır sonu
+    korunur; sunucu metinleri (künye, kart açıklaması, tablo notu, kaynak notu) sade ve ölçülü Türkçedir ve olgusal
+    doğrulama iddia etmez.
+11. **Regresyon gereksinimleri** — 4I-0, 4I-A ve 4I-B sözleşmeleri ve kıyas paketleri değişmez; açılış ekranı logo
+    davranışı değişmez; stil ↔ şablon sınaması geçer; sohbet ve ICE işlevleri etkilenmez.
+12. **Başarım ve kaynak** — Bellek içi üretim (temsilî belge < 0,2 sn); belge ≤ 16 MiB (temsilî belgeler 100–170 KiB);
+    kanıt ve tablo sınırları 4I-A sınırlarıyla aynı.
+13. **Bağımlılıklar** — 4I-B taslak sözleşmesi (birleştirildi); kurum içi Word ortamı ve resmî logo varlıkları
+    (nihai kabul için); Nexa yazı tipi dağıtımı ya da lisanslı gömme (yalnızca Nexa profili için).
+14. **Riskler ve geri alma** — Word/LibreOffice çizim farkları (LibreOffice kabulü yapıldı, Word kabulü bekliyor);
+    yazı tipi ikamesi (Calibri yoksa Carlito/benzeri; tema yazı tipi); proje kırılımı ölçülerinin paket bütçesinde
+    düşmesi (tablo notuyla açıklanır). Geri alma: belge üretimi bağımsız modüldür; çalışma zamanına bağlı uç yoktur.
+15. **Kapsam dışı** — Stüdyo arayüzü ve HTTP uçları (4I-D), kalıcı saklama, e-posta ve zamanlama (4J), son kullanıcıya
+    PDF ya da Excel dışa aktarımı (PDF yalnızca yerel görsel inceleme aracıdır; grafiğin gömülü çalışma kitabı dışa
+    aktarım değildir), keyfi şablon, otomatik doğrulama ve onarım.
+16. **Durum ve doğrulama kanıtı** — Ayrı durumlar: (1) mühendislik uygulaması **TAMAMLANDI** (bu dal); (2) belirlenimci
+    sınamalar **DOĞRULANDI**; (3) LibreOffice ile sentetik görsel kabul **TAMAMLANDI** (6 belge, bütün sayfalar);
+    (4) Microsoft Word görsel kabulü **BEKLİYOR**; (5) resmî logo ve kurum yazı tipiyle markalı kabul **BEKLİYOR**;
+    (6) kurum içi model nitelendirmesi (4I-B) **BEKLİYOR**. Sayılar §Oturum devri'ndedir.
 
 ---
 
-## 4I-E — Yönetici Rapor Stüdyosu
+## 4I-D — Yönetici Rapor Stüdyosu
 
-**Durum: PLANLANDI.**
+**Durum: PLANLANDI.** Eski numarası 4I-E'dir.
 
 1. **Amaç ve kullanıcı değeri** — Yöneticinin geliştirici yardımı olmadan rapor oluşturması, düzeltmesi,
    sonlandırması ve indirmesi.
 2. **İşlevsel kapsam** — Varsayılan görünüm (tür, dönem, kapsam, ayrıntı, Rapor Oluştur); gelişmiş panel (odak,
-   bölümler, notlar, karşılaştırma, görseller, nitelikli model; belge zenginleştirme seçeneği 4I-E'de yer almaz,
-   4I-F'te eklenir); ilerleme ve iptal; önizleme; bölüm düzeltme isteği; metin düzenleme; sonlandırma; DOCX indirme.
+   bölümler, notlar, karşılaştırma, görseller, nitelikli model; belge zenginleştirme seçeneği 4I-D'de yer almaz,
+   4I-E'de eklenir); ilerleme ve iptal; önizleme; maddi iddiaların yönetici incelemesi; bölüm düzeltme isteği; metin
+   düzenleme; sonlandırma; 4I-C üreticisiyle DOCX indirme.
 3. **Yeniden kullanılan altyapı** — Uygulama tasarım değişkenleri ve bileşenleri, kimlik/oturum, mevcut rapor
    modülü gezinmesi, ağ geçidi iptali, yetki yeniden denetimi.
 4. **Mimari sınırlar** — Kalıcı saklama yok; taslak durumu bellekte süre sınırlı ya da imzalı/şifreli zarfla
-   (4I-E'de gerekçelendirilir); tablo ve grafikler sonlandırmada aynı dondurulmuş sunucu kanıt paketi sürümünden
-   (güncel yetki/rıza yeniden denetimiyle) üretilir; paket sürümü veya alttaki yetkili veri özeti değişmişse taslak
-   geçersiz kılınıp etkilenen paragraflar 4I-C'den geçirilir; bütünlük açıklamaları kapatılamaz; teknik model ayarı
-   gösterilmez.
+   (4I-D'de gerekçelendirilir); tablo ve grafikler sonlandırmada aynı dondurulmuş sunucu kanıt paketi sürümünden
+   (güncel yetki/rıza yeniden denetimiyle) 4I-C üreticisiyle üretilir; paket sürümü veya alttaki yetkili veri özeti
+   değişmişse taslak geçersiz kılınır, yeniden üretilir ve yönetici incelemesine yeniden sunulur; bütünlük
+   açıklamaları kapatılamaz; teknik model ayarı gösterilmez.
 5. **Beklenen dosya ve bileşenler** — `src/features/reports/executive/*` (arayüz), rapor uçları (`/api/mergen-rota/
    reports/executive/*`; bu artımda gerekçesiyle eklenir), `test/executive-report-studio-*.test.mjs`, arayüz kabul
    betiği.
@@ -371,28 +374,29 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
    indirme öncesi güncel yetki/rıza denetimi (K20/S48), oturumlar arası yalıtım, CSRF ve mevcut uç güvenliği;
    önizleme ile sonlandırma arasında veri değişimi sınaması.
    Elle düzenlenen metin de maddi iddia desteği ve yetki koşullarını karşılar.
-10. **Doğal dil kalite gereksinimleri** — Bölüm düzeltme isteği yerel yeniden yazımdır (4I-C kurallarıyla);
-    arayüz metinleri sade Türkçe.
+10. **Doğal dil kalite gereksinimleri** — Bölüm düzeltme isteği yalnızca o bölümün yerel yeniden yazımıdır ve
+    yazım sözleşmesinin (4I-B) kurallarıyla sınırlıdır; arayüz metinleri sade Türkçe.
 11. **Regresyon gereksinimleri** — Mevcut Raporlar sekmeleri, sohbet ve gezinme değişmez.
 12. **Başarım ve kaynak** — Kullanıcı başına eşzamanlı rapor sınırı; iptalde model ve SQL işi durur.
-13. **Bağımlılıklar** — 4I-D.
+13. **Bağımlılıklar** — 4I-C.
 14. **Riskler ve geri alma** — Taslak durumunun çok örnekli dağıtımda kaybı (tasarım kararı); özellik bayrağıyla
    kapatma.
-15. **Kapsam dışı** — Zamanlanmış rapor, e-posta, kalıcı rapor arşivi (4J); belge yükleme (4I-F).
+15. **Kapsam dışı** — Zamanlanmış rapor, e-posta, kalıcı rapor arşivi (4J); belge yükleme (4I-E).
 16. **Durum ve doğrulama kanıtı** — Henüz uygulanmadı.
 
 ---
 
-## 4I-F — İsteğe bağlı geçici belge zenginleştirme
+## 4I-E — İsteğe bağlı geçici belge zenginleştirme
 
-**Durum: PLANLANDI.**
+**Durum: PLANLANDI.** Eski numarası 4I-F'dir.
 
 1. **Amaç ve kullanıcı değeri** — Yöneticinin kayıtlarda olmayan bilgiyi yalnızca o rapor için ekleyerek anlatıyı
    zenginleştirmesi.
 2. **İşlevsel kapsam** — Sırasıyla: ek bilgi metin alanı; geçici DOCX; metin tabanlı PDF; gerekçeli olduğunda
    sınırlı XLSX çıkarımı. Köken ve çelişki işleme; güvenli geçici işleme ve silme. Taranmış PDF yalnızca ayrıca
    gerekçelendirilirse.
-3. **Yeniden kullanılan altyapı** — Kanıt paketi (`belge` türü), 4I-C doğrulaması, Stüdyo.
+3. **Yeniden kullanılan altyapı** — Kanıt paketi (`belge` türü), yazar sözleşmesi, 4I-C belge üreticisi, Stüdyo (4I-D)
+   ve yönetici incelemesi.
 4. **Mimari sınırlar** — Kalıcı belge yönetimi, dizinleme ya da gömme saklama yok; dış hizmet yok; ayrıştırma
    yalıtılmış ve sınırlı; içerik günlüğe girmez; süre sınırlı güvenli silme.
 5. **Beklenen dosya ve bileşenler** — `reportUploads.js` (tür/boyut/imza denetimi), ayrıştırıcı işçileri, temizlik
@@ -407,7 +411,7 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
 10. **Doğal dil kalite gereksinimleri** — Belge bilgisi anlatıya doğal katılır; kaynak türü gerektiğinde anılır.
 11. **Regresyon gereksinimleri** — Belgesiz raporlar değişmez.
 12. **Başarım ve kaynak** — Dosya ve işlem süresi sınırları; ayrıştırma bellek sınırı.
-13. **Bağımlılıklar** — Çekirdek rapor motoru ve iş akışı kararlı (4I-E).
+13. **Bağımlılıklar** — Çekirdek rapor motoru ve iş akışı kararlı (4I-D).
 14. **Riskler ve geri alma** — Ayrıştırıcı güvenlik açıkları (yalıtım, sınırlar, bağımlılık incelemesi); özellik
    bayrağıyla kapatma.
 15. **Kapsam dışı** — Kalıcı belge arşivi, kurum geneli arama, OCR (ayrı gerekçe olmadan).
@@ -449,6 +453,15 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-11-25 | Gecikme günü sunucu izdüşümünde (`veri_anina_gore_gecikme_takvim_gunu`) | Vekil koşuda model 31 kez kendi gün aritmetiğini yaptı; aritmetik sunucunundur |
 | 2026-11-25 | Yazar ayrıştırılmış stili parametre alır; YAML çalışma zamanı okuması 4I-D/E'ye | Yeni bağımlılık ve uç olmadan; 4I-0 sınırı korunur |
 | 2026-11-25 | R3/R5/R7 gün sonu veri anı işareti sarma katmanında eşdeğer kapanış anına eşlenir | Fikstür ve 4I-A sözleşmesi gevşetilmeden tutarlılık |
+| 2026-11-29 | Eski 4I-C (orantılı doğrulama ve yerel onarım) **iptal edildi**; PR #128 birleştirilmeden kapatıldı, kodu içe alınmadı ve başka adla yeniden kurulmaz | Türkçe dilbilgisi sezgileri, doğal dilden olgu çıkarımı, zorunlu bağımsız anlamsal denetçi, otomatik onarım ve çağrı düzenlemesi orantısız karmaşıklık ve yanlış pozitif riski getirdi; iyi düzyazıyı bozma riski vardı |
+| 2026-11-29 | Yeniden numaralandırma: 4I-C = DOCX (eski 4I-D), 4I-D = Stüdyo (eski 4I-E), 4I-E = belge zenginleştirme (eski 4I-F); etkin 4I-F yok; 4J değişmedi | Somut kullanıcı değerine odaklanma; eski 4I-C'ye bağımlılık kalmadı |
+| 2026-11-29 | Güvence modeli: kanıt, yetki, hesap, tablo, grafik ve biçim sunucunun; anlatı modelin; onay yetkili yöneticinin. Rapor başına model çağrısı 1 (yalnızca yazım); `onarim_4I_C` eşikleri, 11 çağrılık bütçe, `bagimsiz_denetci` ve `kanit_yeniden_siralama` rolleri, `4i-denetim-1` ve `4i-onarim-1` sözleşmeleri etkin değildir | Eşikler deney başlamadan iptal edildi; 4I-B yazar eşikleri (A, B, D süre) aynen korunur |
+| 2026-11-29 | DOCX üretimi el yazımı en küçük OOXML alt kümesi + kanonik şablon doldurma; yeni bağımlılık yok (sınırlı ZIP okuma-yazma ve CRC32 depoda) | Ağsız, denetlenebilir, küçük yüzey; genel OOXML çatısı kurulmadı |
+| 2026-11-29 | Şekil 1: yerel DrawingML çubuk grafiği + gömülü tek sayfalık veri çalışma kitabı; yalnızca aynı açık görev nüfusunun ayrık termin kümeleri, en az iki dolu kategoriyle | Düzenlenebilir grafik; dönem akışı ile veri anı stoku aynı paydada birleştirilmez |
+| 2026-11-29 | Tablo 1 sütunları "Proje · Dönemde Tamamlanan · Veri Kapsamı"; kapsam toplamı çekirdek ölçü | Pakette proje başına yalnızca tamamlama ölçüsü var; `4i-yazim-1` satır özeti üretmez; ikinci yazar ya da sayımla nüfus uydurulmaz |
+| 2026-11-29 | Açık kapak varyantı aynı stil sözleşmesinde (aynı yedigen geometrisi, beyaz zemin, lacivert kapak yazısı); varsayılan koyu kapak | Referanslardaki iki kapak dili; ikinci şablon ya da motor yok |
+| 2026-11-29 | Logo: koyu kapak `MERGEN_ROTA_COMPANY_LOGO_PATH`, açık kapak ve üst bilgi `MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH`; Word yedeği aynı adlı PNG; eksik ya da uyumsuz varyantta alan boş | Logo taklit edilmez, yeniden renklendirilmez, ağdan indirilmez; yeni uç yok |
+| 2026-11-29 | Görsel tercihi `temel` (varsayılan: kartlar, Tablo 1, Şekil 1), `ayrintili` (+ Ekler'de görev tablosu), `duzyazi_agirlikli` (görselsiz) | Stil belgesindeki seçeneklerin belge karşılığı kesinleşti; istek sözleşmesi değişmedi |
 
 ---
 
@@ -541,3 +554,29 @@ dondurulmuş sentetik kanıt paketi kümesi ve nitelendirme/vekil/önizleme ara�
   modellerle 48 senaryonun koşulması (`node scripts/report-writer-qualification.mjs kosu --tasiyici kurum-ici --model <katalog_kimliği> --dagitim-ortami <ortam> --dusunme-kipi <ör. kapali> --nicemleme <ör. fp8> --cikti <kosu.jsonl>`, doğrulanan her aday için ayrı; bu üç üst veri bayrağından herhangi biri verilmezse `ozet` süre kapısını `eksik_ayar_bekliyor` olarak bırakır); iki kör insan
   puanlayıcı; kurum içi p95; nitelikli model çıkarsa `report.writer` eşlemesi ve stil belgesinde rol kaydı.
 - **Sonraki giriş noktası:** 4I-B nitelendirmesi (kurum içi). 4I-C, 4I-B kabulünden sonra başlar.
+  _(Not, 2026-11-29: bu satırdaki "4I-C" iptal edilen eski 4I-C'dir; yeni 4I-C belge üretimi 4I-B kabulünü
+  beklemeden sentetik taslaklarla uygulandı, üretim kabulü 4I-B nitelendirmesine bağlıdır.)_
+
+### 2026-11-29 — Yeniden numaralandırma ve Aşama 4I-C kurumsal DOCX üretimi
+
+Taban: `main` `33fe2cc` (PR #127 birleştirmesi). PR #128 (eski 4I-C doğrulama ve onarım) **birleştirilmeden kapatıldı**;
+bu daldaki uygulama ondan kod içermez. Taban tam paket `npm test -- --test-concurrency=4` **7211/7211**.
+
+Uygulandı: yol haritasının yeniden numaralandırılması ve eski 4I-C'nin etkin gereksinimlerinin kaldırılması (stil
+belgesinde `onarim` → `inceleme`, denetçi ve yeniden sıralayıcı rolleri, kıyas fikstüründe `onarim_4I_C` ve 11 çağrılık
+bütçe); belirlenimci DOCX üreticisi (`src/server/ai/report/reportDocx.js`, `ooxmlPackage.js`); güvenli logo yükleyici
+(`src/server/branding/reportLogoAssets.js`, `MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH`); şablon ve stil belgesi
+1.1.0 (Tablo 1 yetkili sütunları, açık kapak varyantı medyası, kapak notu ve künye genişliği); sentetik önizleme betiği
+(`scripts/yonetici-belgesi-onizleme.mjs`); `test/ai-executive-report-docx.test.mjs`. Yeni bağımlılık, HTTP ucu, tablo,
+arka plan işi ya da yapılandırma bayrağı yoktur; belge üretimi model çağırmaz.
+
+- **Model ekonomisi:** yeni anlatı üretilmedi; görsel kabul külliyatı arşivlenmiş 4I-B vekil taslaklarından kuruldu.
+  Arşivdeki 48 kaydın 35'i güncel paket özeti ve güncel ayrıştırıcıyla eşleşti; eşleşmeyen 13 kayıt (7 paket özeti
+  uyuşmazlığı, 6 güncel sözleşme uyuşmazlığı) kullanılmadı.
+- **Görsel kabul:** LibreOffice 24.2 ile 6 belge / 24 sayfa çizildi ve sayfa sayfa incelendi; bulunan kusurlar ve
+  düzeltmeler kabul çerçevesi §11'dedir. **Microsoft Word kabulü bekliyor.**
+- **Bekleyen dış ön koşullar:** kurum içi Microsoft Word'de açılış ve görsel kabul; resmî logo varlıkları (koyu ve açık
+  zemin SVG + aynı adlı PNG) ile markalı kabul; Nexa yazı tipi dağıtımı ya da lisanslı gömme (yalnızca Nexa profili
+  için); 4I-B kurum içi model nitelendirmesi.
+- **Sonraki giriş noktası:** 4I-B kurum içi nitelendirmesi ve 4I-D Yönetici Rapor Stüdyosu (teslim anında yetki
+  yeniden denetimi, yönetici incelemesi ve onayı, 4I-C üreticisiyle indirme).

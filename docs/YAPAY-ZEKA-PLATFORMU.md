@@ -351,6 +351,11 @@ profil kullanılamaz kalır: ağ geçidi `AI_CONFIGURATION_ERROR` hata kodunu f�
 Nitelikli model belirlendiğinde eşleme yalnızca kayıt verisine eklenir; `maxOutputTokens` akıl yürüten
 modellerin düşünme payını da karşılamalı, `timeoutMs` ise rolün süre kapısıyla (240 sn / 600 sn) uyumlu olmalıdır.
 
+Aşama 4I-C (29.11.2026) kurumsal DOCX belgesini **model çağırmadan**, belirlenimci olarak üretir; rapor başına model
+çağrısı yalnızca yazımdır (1). İlk planda öngörülen `report.review` profili ile bağımsız denetçi ve kanıt yeniden
+sıralama rolleri eski 4I-C (otomatik doğrulama ve onarım) ile birlikte iptal edildi; eklenmeyecektir. Gömme ve yeniden
+sıralama çağrıları rapor üretimine girmez (bkz. [4I Yol Haritası](BILGIN-4I-UYGULAMA-YOL-HARITASI.md)).
+
 Varsayılan eşleme `src/server/ai/defaultModelRegistry.js` dosyasındadır. Depoda
 ayrıca **mevcut kurum içi sunucu kataloğunun operasyonel anlık görüntüsü**
 `config/ai-model-registry.onprem.json` olarak tutulur. Üretimde bu dosyanın

@@ -1,0 +1,981 @@
+import 'server-only';
+import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
+import { validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
+import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSectionPlan.js';
+import { readOoxmlPackage, writeOoxmlPackage } from './ooxmlPackage.js';
+
+/**
+ * Bilgin Aşama 4I-C — kurumsal yönetici raporu DOCX üreticisi (belirlenimci, ağsız, model çağrısız).
+ *
+ * Girdi: kanonik Word şablonu (bayt), ayrıştırılmış kanonik stil belgesi, yetkili `4i-kanit-1` kanıt paketi, aynı paketten
+ * kurulmuş `4i-yazim-1` bölüm planı ve ayrıştırıcıdan geçmiş taslak. Çıktı: düzenlenebilir Word belgesi.
+ *
+ * Sorumluluk ayrımı:
+ *   - Anlatı modelindir ve AYNEN yerleştirilir: özetlenmez, düzeltilmez, cümle çıkarılmaz; yalnızca XML olarak kaçışlanır.
+ *   - Sayılar, tablolar, grafik verisi, şekil/tablo numaraları, künye, kaynak notu ve logo seçimi sunucunundur ve
+ *     yalnızca yapılandırılmış kanıt alanlarından okunur; düzyazıdan sayı türetilmez, eksik değer sıfır yazılmaz.
+ *   - Belge biçimi şablon ve stil belgesindedir; bu modül yeni stil tanımlamaz, yalnızca şablon bloklarını doldurur.
+ * Bu modül yetki vermez ve yetki denetimi yapmaz: kanıtın yetkili toplanması 4I-A'nın, teslim anındaki yeniden
+ * denetim Rapor Stüdyosu'nun (4I-D) sorumluluğudur. Belge içeriği günlüğe yazılmaz.
+ */
+
+export const REPORT_DOCX_ERROR_CODES = Object.freeze({
+  INPUT: 'REPORT_DOCX_INPUT_INVALID',
+  STYLE: 'REPORT_DOCX_STYLE_INVALID',
+  TEMPLATE: 'REPORT_DOCX_TEMPLATE_INVALID',
+  EVIDENCE: 'REPORT_DOCX_EVIDENCE_INVALID',
+  DRAFT: 'REPORT_DOCX_DRAFT_MISMATCH',
+  TEXT: 'REPORT_DOCX_TEXT_INVALID',
+  TOO_LARGE: 'REPORT_DOCX_TOO_LARGE'
+});
+
+/** Üretilen belge için üst boyut sınırı (bayt). */
+const REPORT_DOCX_MAX_BYTES = 16 * 1024 * 1024;
+
+/** Belge üretim hatası: kararlı kod ve sabit neden taşır; anlatı, kanıt ya da dosya yolu yansıtmaz. */
+export class ReportDocxError extends Error {
+  constructor(code, reason = null) {
+    super('Yönetici raporu Word belgesi üretilemedi.');
+    this.name = 'ReportDocxError';
+    this.code = code;
+    this.reason = reason;
+  }
+}
+
+const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const REL_IMAGE = `${NS_R}/image`;
+const REL_CHART = `${NS_R}/chart`;
+const REL_PACKAGE = `${NS_R}/package`;
+const TEXT_WIDTH_EMU = 5731510;
+const CHART_HEIGHT_EMU = 1764000;
+const MM_EMU = 36000;
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const REPORT_TYPE_LABELS = Object.freeze({ haftalik: 'Haftalık Faaliyet Raporu', aylik: 'Aylık Faaliyet Raporu', ozel: 'Dönemsel Faaliyet Raporu' });
+const STATUS_LABELS = Object.freeze({
+  tamamlandi: 'Tamamlandı', devam_ediyor: 'Devam ediyor', baslamadi: 'Başlamadı', beklemede: 'Beklemede', engelli: 'Engelli', acik: 'Açık'
+});
+const DEFAULT_TITLE = 'Yönetici Değerlendirmesi ve Dönem Özeti';
+const DEFAULT_COVER_NOTE = 'Bu belge yapay zekâ desteğiyle hazırlanmış bir taslaktır; yetkili yönetici incelemesi ve onayı gerektirir.';
+const NARRATIVE_PLACEHOLDERS = Object.freeze({
+  YONETICI_DEGERLENDIRMESI: 'yonetici_degerlendirmesi',
+  ONE_CIKAN_GELISMELER: 'one_cikan_gelismeler',
+  PROJE_FAALIYETLERI: 'faaliyetler',
+  RISKLER: 'riskler',
+  ONCELIKLER: 'oncelikler',
+  GENEL_SONUC: 'genel_sonuc'
+});
+/** Gösterge kartları: şablondaki G1…G4 sırası ve kart üst çizgi renkleri (lacivert, camgöbeği, turuncu, lacivert) korunur. */
+const CARD_DEFINITIONS = Object.freeze([
+  { olcu: 'tamamlanan', etiket: 'Tamamlanan Görev' },
+  { olcu: 'acik', etiket: 'Açık Görev' },
+  { olcu: 'geciken', etiket: 'Geciken Görev' },
+  { olcu: 'yaklasan_7_gun', etiket: 'Yaklaşan Termin' }
+]);
+const XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/u;
+const LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/u;
+const INPUT_TEXT_FORBIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/u;
+
+// ------------------------------------------------------------------ metin ve biçim
+
+function fail(code, reason) {
+  throw new ReportDocxError(code, reason);
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Güvenilmez ya da sunucu metnini XML metin düğümü için kaçışlar; XML 1.0'da geçersiz karakter varsa reddeder. */
+function xmlText(value) {
+  const text = String(value);
+  if (!text.isWellFormed() || XML_ILLEGAL.test(text)) fail(REPORT_DOCX_ERROR_CODES.TEXT, 'xml_karakteri');
+  return text.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
+}
+
+/** Metni Word metin parçasına çevirir; satır sonları yumuşak satır sonu olarak korunur. */
+function textRun(text, rPr = '') {
+  const lines = String(text).split(LINE_BREAK);
+  const body = lines.map((line) => `<w:t xml:space="preserve">${xmlText(line)}</w:t>`).join('<w:br/>');
+  return `<w:r>${rPr}${body}</w:r>`;
+}
+
+function formatDay(isoDay) {
+  const [year, month, day] = isoDay.split('-').map(Number);
+  return `${day} ${MONTHS[month - 1]} ${year}`;
+}
+
+/** Türkçe dönem aralığı: "2–8 Kasım 2026", "28 Ekim – 3 Kasım 2026" ya da yıl aşan tam biçim. */
+function formatRange(start, end) {
+  if (start === end) return formatDay(start);
+  const [y1, m1, d1] = start.split('-').map(Number);
+  const [y2, m2, d2] = end.split('-').map(Number);
+  if (y1 === y2 && m1 === m2) return `${d1}–${d2} ${MONTHS[m2 - 1]} ${y2}`;
+  if (y1 === y2) return `${d1} ${MONTHS[m1 - 1]} – ${d2} ${MONTHS[m2 - 1]} ${y2}`;
+  return `${formatDay(start)} – ${formatDay(end)}`;
+}
+
+const ISTANBUL = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
+
+function istanbulParts(date) {
+  return Object.fromEntries(ISTANBUL.formatToParts(date).filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
+}
+
+function formatInstant(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) fail(REPORT_DOCX_ERROR_CODES.EVIDENCE, 'veri_ani');
+  const p = istanbulParts(date);
+  return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]} ${p.year}, ${p.hour}:${p.minute}`;
+}
+
+function formatIstanbulDay(date) {
+  const p = istanbulParts(date);
+  return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]} ${p.year}`;
+}
+
+function formatShortDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/u.test(value)) return '—';
+  const [year, month, day] = value.slice(0, 10).split('-');
+  return `${day}.${month}.${year}`;
+}
+
+const NUMBER = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
+const PERCENT = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
+const LIST = new Intl.ListFormat('tr-TR', { style: 'long', type: 'conjunction' });
+
+function upperTr(text) {
+  return text.toLocaleUpperCase('tr-TR');
+}
+
+function requireInputText(value, maxLength, { optional = false } = {}) {
+  if (value === undefined || value === null || value === '') {
+    if (optional) return null;
+    fail(REPORT_DOCX_ERROR_CODES.INPUT, 'zorunlu_kunye');
+  }
+  if (typeof value !== 'string' || !value.trim() || value.length > maxLength || INPUT_TEXT_FORBIDDEN.test(value) || !value.isWellFormed()) {
+    fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye_metni');
+  }
+  return value.trim();
+}
+
+// ------------------------------------------------------------------ yetkili kanıt izdüşümü
+
+function isCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+/** Proje kodu → kanıttaki görünen proje adı (görev kanıtlarından); ad yoksa kod kullanılır. */
+function projectNames(pkg) {
+  const names = new Map();
+  for (const item of pkg.kanitlar) {
+    if (item?.tur === 'gorev' && typeof item.proje === 'string' && typeof item.proje_adi === 'string' && item.proje_adi.trim()
+      && !names.has(item.proje)) names.set(item.proje, item.proje_adi.trim());
+  }
+  return names;
+}
+
+function scopeLabel(pkg, names) {
+  const { tur, kimlikler } = pkg.istek.kapsam;
+  const label = (code) => names.get(code) ?? code;
+  if (tur === 'proje') return `${label(kimlikler[0])} Projesi`;
+  if (tur === 'projeler') return `${LIST.format(kimlikler.map(label))} Projeleri`;
+  // Kişi, ekip ve örgüt birimlerinde kanıttaki model güvenli görünen ad kullanılır.
+  const key = { kisi: 'sorumlu', ekip: 'ekip' }[tur] ?? tur;
+  const fromEvidence = pkg.kanitlar.find((item) => item?.tur === 'olcu' && typeof item[key] === 'string' && item[key].trim())?.[key];
+  const name = (fromEvidence ?? kimlikler[0]).trim();
+  return tur === 'kisi' ? `${name} (bireysel)` : name;
+}
+
+/** Veri anındaki tek anlık durum ölçüsü; birden çok ya da geçersiz değer belirsizdir ve kullanılmaz. */
+function snapshotMeasure(pkg, name) {
+  const items = pkg.kanitlar.filter((item) => item?.tur === 'olcu' && item.olcu === name && item.veri_ani === pkg.veri_ani);
+  return items.length === 1 && isCount(items[0].deger) ? items[0] : null;
+}
+
+/**
+ * Dönem tamamlama ölçüleri: 4I-A paket sırasında çekirdek toplam ölçü ilk dönem tamamlama kaydıdır; sonraki tek
+ * projeli kayıtlar proje kırılımıdır. Biçim beklenenden saparsa kırılım kullanılmaz (kapalı başarısızlık).
+ */
+function periodCompletions(pkg) {
+  const { baslangic, bitis } = pkg.istek.donem;
+  const items = pkg.kanitlar.filter((item) => item?.tur === 'olcu' && item.olcu === 'tamamlanan'
+    && item.donem?.baslangic === baslangic && item.donem?.bitis === bitis);
+  if (!items.length) return { total: null, projects: [] };
+  const [total, ...rest] = items;
+  const codes = rest.map((item) => (Array.isArray(item.kapsam) && item.kapsam.length === 1 && typeof item.kapsam[0] === 'string' ? item.kapsam[0] : null));
+  const wellFormed = codes.every(Boolean) && new Set(codes).size === codes.length && rest.every((item) => isCount(item.deger));
+  return { total: isCount(total.deger) ? total : null, projects: wellFormed ? rest : [] };
+}
+
+function derived(pkg, type) {
+  const matches = (pkg.turetilmis || []).filter((item) => item?.tur === type && isPlainObject(item.deger));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function completenessLabel(item) {
+  return item?.tamlik === 'complete' ? 'Tam' : 'Kısmi';
+}
+
+function buildFacts(pkg) {
+  const names = projectNames(pkg);
+  const completions = periodCompletions(pkg);
+  const open = snapshotMeasure(pkg, 'acik');
+  const overdue = snapshotMeasure(pkg, 'geciken');
+  const dueSoon = snapshotMeasure(pkg, 'yaklasan_7_gun');
+  const comparison = derived(pkg, 'karsilastirma');
+  const overdueShare = derived(pkg, 'gecikme_payi');
+  return { names, completions, open, overdue, dueSoon, comparison, overdueShare };
+}
+
+// ------------------------------------------------------------------ girdi doğrulaması
+
+function requireStyle(style) {
+  const sections = style?.yapi?.bolumler;
+  const palette = style?.palet;
+  if (!isPlainObject(style) || style.sema !== 'bilgin-rapor-stili' || !Array.isArray(sections) || !isPlainObject(palette)
+    || !isPlainObject(style.sablon?.belge_ozellikleri) || !isPlainObject(style.gorseller?.kapak_varyantlari)
+    || !Array.isArray(style.ozellestirme?.serbest?.gorseller) || !Array.isArray(style.ozellestirme?.serbest?.bolumler)
+    || !isPlainObject(style.logo?.yerlesim)) {
+    fail(REPORT_DOCX_ERROR_CODES.STYLE, 'stil_belgesi');
+  }
+  return style;
+}
+
+function paletteHex(style, key) {
+  const palette = style.palet;
+  const value = palette[key] ?? palette.destek?.[key] ?? palette.notr?.[key]
+    ?? (key.includes('_') ? palette.tonlar?.[key.split('_')[0]]?.[key.split('_')[1]] : undefined);
+  if (typeof value !== 'string' || !/^[0-9A-F]{6}$/iu.test(value)) fail(REPORT_DOCX_ERROR_CODES.STYLE, 'renk');
+  return value.toUpperCase();
+}
+
+function requirePlanAndDraft(plan, draft, style, pkg) {
+  if (!isPlainObject(plan) || plan.sozlesme !== REPORT_WRITING_CONTRACT || !Array.isArray(plan.bolumler) || !plan.bolumler.length) {
+    fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'plan');
+  }
+  const styleSections = new Map(style.yapi.bolumler.filter((entry) => entry.sahip === 'model').map((entry) => [entry.kimlik, entry]));
+  const personScope = pkg.istek.kapsam.tur === 'kisi';
+  for (const section of plan.bolumler) {
+    const declared = styleSections.get(section?.kimlik);
+    const expectedTitle = personScope && declared?.baslik_kisi ? declared.baslik_kisi : declared?.baslik;
+    if (!declared || section.baslik !== expectedTitle || typeof section.zorunlu !== 'boolean') fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'plan_bolumu');
+  }
+  if (!isPlainObject(draft) || draft.sozlesme !== REPORT_WRITING_CONTRACT || !Array.isArray(draft.bolumler) || !draft.bolumler.length) {
+    fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'taslak');
+  }
+  const planIds = plan.bolumler.map((section) => section.kimlik);
+  let previous = -1;
+  const written = new Map();
+  for (const section of draft.bolumler) {
+    const index = planIds.indexOf(section?.kimlik);
+    // Taslak yalnızca plandaki bölümleri, plan sırasıyla ve en çok bir kez taşıyabilir.
+    if (index <= previous || !Array.isArray(section.paragraflar) || !section.paragraflar.length
+      || section.paragraflar.length > REPORT_DRAFT_LIMITS.maxParagraphsPerSection) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'taslak_bolumu');
+    previous = index;
+    for (const paragraph of section.paragraflar) {
+      if (typeof paragraph?.metin !== 'string' || !paragraph.metin.trim() || Array.from(paragraph.metin).length > REPORT_DRAFT_LIMITS.maxParagraphChars) {
+        fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'paragraf');
+      }
+    }
+    const highlight = section.one_cikan_tespit;
+    if (highlight !== null && highlight !== undefined && (section.kimlik !== 'yonetici_degerlendirmesi' || typeof highlight.metin !== 'string'
+      || !highlight.metin.trim() || Array.from(highlight.metin).length > REPORT_DRAFT_LIMITS.maxHighlightChars)) {
+      fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'one_cikan_tespit');
+    }
+    written.set(section.kimlik, section);
+  }
+  if (plan.bolumler.some((section) => section.zorunlu && !written.has(section.kimlik))) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'zorunlu_bolum');
+  return written;
+}
+
+function requireOptions(options, style, plan) {
+  const raw = options ?? {};
+  if (!isPlainObject(raw)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'secenekler');
+  const variants = style.gorseller.kapak_varyantlari;
+  const defaultCover = Object.keys(variants).find((key) => variants[key]?.varsayilan === true);
+  const kapak = raw.kapak ?? defaultCover;
+  if (!Object.hasOwn(variants, kapak)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kapak');
+  const gorseller = raw.gorseller ?? style.ozellestirme.varsayilanlar?.gorseller;
+  if (!style.ozellestirme.serbest.gorseller.includes(gorseller)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'gorseller');
+  const closed = raw.kapaliBolumler ?? [];
+  if (!Array.isArray(closed) || closed.some((id) => !style.ozellestirme.serbest.bolumler.includes(id))) {
+    fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kapali_bolumler');
+  }
+  // Riskler ve öncelikler kapatma tercihi yazar planına işlenmiştir; belge aşaması bu tercihi değiştiremez.
+  const planClosed = new Set(plan.kapali_bolumler ?? []);
+  for (const id of ['riskler', 'oncelikler']) {
+    if (closed.includes(id) !== planClosed.has(id)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kapali_bolum_plan_uyumsuz');
+  }
+  return { kapak, gorseller, ekleriKapat: closed.includes('ekler') };
+}
+
+// ------------------------------------------------------------------ şablon blokları
+
+/** `w:body` içindeki üst düzey paragraf, tablo ve bölüm ayarı bloklarını sırasıyla döndürür (güvenilir kanonik şablon). */
+function topLevelBlocks(body) {
+  const blocks = [];
+  const tag = /<(\/?)w:(p|tbl|sectPr)(?=[\s>/])[^>]*?(\/?)>/gu;
+  let depth = 0;
+  let start = 0;
+  for (const match of body.matchAll(tag)) {
+    const [, closing, , selfClosing] = match;
+    if (!closing && !selfClosing) {
+      if (depth === 0) start = match.index;
+      depth += 1;
+    } else if (closing) {
+      depth -= 1;
+      if (depth === 0) blocks.push(body.slice(start, match.index + match[0].length));
+    } else if (depth === 0) {
+      blocks.push(match[0]);
+    }
+  }
+  if (depth !== 0) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'govde');
+  return blocks;
+}
+
+const placeholdersOf = (xml) => [...xml.matchAll(/\{\{([A-Z0-9_]+)\}\}/gu)].map((match) => match[1]);
+const styleOf = (xml) => /^<w:p(?:\s[^>]*)?><w:pPr><w:pStyle w:val="([^"]+)"\/>/u.exec(xml)?.[1] ?? null;
+const paragraphProperties = (xml) => /<w:pPr>[\s\S]*?<\/w:pPr>/u.exec(xml)?.[0] ?? '';
+const unescapeXml = (text) => text.replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&quot;/gu, '"').replace(/&amp;/gu, '&');
+const visibleText = (xml) => unescapeXml([...xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/gu)].map((match) => match[1]).join(''));
+
+function fill(xml, name, value) {
+  const token = `{{${name}}}`;
+  if (!xml.includes(token)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `yer_tutucu:${name}`);
+  return xml.split(token).join(xmlText(value));
+}
+
+/** Yer tutucuyu taşıyan metin parçasını (w:r) verilen XML ile değiştirir. */
+function replaceRun(xml, name, replacement) {
+  const pattern = new RegExp(`<w:r>(?:(?!</w:r>)[\\s\\S])*?\\{\\{${name}\\}\\}(?:(?!</w:r>)[\\s\\S])*?</w:r>`, 'u');
+  if (!pattern.test(xml)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `yer_tutucu:${name}`);
+  return xml.replace(pattern, () => replacement);
+}
+
+/** Narrative paragrafı şablon paragraf özellikleriyle çoğaltır; dul/yetim satır denetimi açıkça etkinleştirilir. */
+function narrativeParagraphs(templateBlock, paragraphs, pPrOverride = null) {
+  const pPr = (pPrOverride ?? paragraphProperties(templateBlock)).replace(/(<w:pStyle w:val="[^"]+"\/>)(?!<w:keepNext|<w:keepLines|<w:pageBreakBefore)/u, '$1<w:widowControl/>');
+  return paragraphs.map((text) => `<w:p>${pPr}${textRun(text)}</w:p>`).join('');
+}
+
+function relationshipsOf(xml) {
+  return [...xml.matchAll(/<Relationship\s([^>]*?)\/>/gu)].map((match) => {
+    const attrs = Object.fromEntries([...match[1].matchAll(/(\w+)="([^"]*)"/gu)].map((pair) => [pair[1], pair[2]]));
+    return { id: attrs.Id, type: attrs.Type, target: attrs.Target, mode: attrs.TargetMode ?? null };
+  });
+}
+
+function relationshipsXml(rows) {
+  const body = rows.map((row) => `<Relationship Id="${row.id}" Type="${row.type}" Target="${row.target}"/>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${body}</Relationships>`;
+}
+
+// ------------------------------------------------------------------ görseller
+
+function fitExtent(widthPx, heightPx, box) {
+  const ratio = widthPx / heightPx;
+  let width = box.genislik;
+  let height = width / ratio;
+  if (height > box.yukseklik) {
+    height = box.yukseklik;
+    width = height * ratio;
+  }
+  return { cx: Math.round(width * MM_EMU), cy: Math.round(height * MM_EMU) };
+}
+
+function pictureRun({ id, name, pngRel, svgRel, extent, descr }) {
+  return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
+    + `<wp:extent cx="${extent.cx}" cy="${extent.cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
+    + `<wp:docPr id="${id}" name="${name}" descr="${xmlText(descr)}"/>`
+    + '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'
+    + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>'
+    + `<pic:nvPicPr><pic:cNvPr id="${id}" name="${name}.png"/><pic:cNvPicPr/></pic:nvPicPr>`
+    + `<pic:blipFill><a:blip r:embed="${pngRel}"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">`
+    + `<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${svgRel}"/></a:ext></a:extLst></a:blip>`
+    + '<a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+    + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${extent.cx}" cy="${extent.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>`
+    + '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+}
+
+function chartRun(relId, descr) {
+  return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
+    + `<wp:extent cx="${TEXT_WIDTH_EMU}" cy="${CHART_HEIGHT_EMU}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
+    + `<wp:docPr id="3" name="Şekil 1" descr="${xmlText(descr)}"/><wp:cNvGraphicFramePr/>`
+    + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+    + `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${relId}"/>`
+    + '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+}
+
+/**
+ * Açık görevlerin termin dağılımı: geciken (hedef < veri günü) ve 7 gün içinde terminli (veri günü … +6) aynı açık
+ * görev nüfusunun ayrık alt kümeleridir (4I-A `isOverdue` / `isDueWithin`); kalan "daha ileri tarihli ya da terminsiz"
+ * açık görevlerdir. Üç ölçü aynı kapsam, veri anı ve tamlıkta değilse grafik çizilmez. Yalnızca tek kategori doluysa
+ * dağılım yoktur ve grafik yönetsel bilgi taşımadığı için çizilmez.
+ */
+function openTaskChartData(facts) {
+  const { open, overdue, dueSoon } = facts;
+  if (!open || !overdue || !dueSoon || open.deger === 0) return null;
+  const sameScope = JSON.stringify(open.kapsam ?? null) === JSON.stringify(overdue.kapsam ?? null)
+    && JSON.stringify(open.kapsam ?? null) === JSON.stringify(dueSoon.kapsam ?? null);
+  const sameCompleteness = open.tamlik === overdue.tamlik && open.tamlik === dueSoon.tamlik;
+  if (!sameScope || !sameCompleteness || overdue.deger + dueSoon.deger > open.deger) return null;
+  const later = open.deger - overdue.deger - dueSoon.deger;
+  if ([overdue.deger, dueSoon.deger, later].filter((value) => value > 0).length < 2) return null;
+  return {
+    toplam: open.deger,
+    kismi: open.tamlik !== 'complete',
+    noktalar: [
+      { etiket: 'Geciken', deger: overdue.deger, renk: 'vurgu_turuncu' },
+      { etiket: '7 gün içinde terminli', deger: dueSoon.deger, renk: 'camgobegi' },
+      { etiket: 'Daha ileri tarihli ya da terminsiz', deger: later, renk: 'ana_lacivert' }
+    ]
+  };
+}
+
+function chartXml(data, style) {
+  const text = (size, colour, bold = false) => `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="${bold ? 1 : 0}">`
+    + `<a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:latin typeface="+mn-lt"/><a:cs typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="tr-TR"/></a:p></c:txPr>`;
+  const points = data.noktalar;
+  const dPts = points.map((point, index) => `<c:dPt><c:idx val="${index}"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/>`
+    + `<c:spPr><a:solidFill><a:srgbClr val="${paletteHex(style, point.renk)}"/></a:solidFill></c:spPr></c:dPt>`).join('');
+  const cats = points.map((point, index) => `<c:pt idx="${index}"><c:v>${xmlText(point.etiket)}</c:v></c:pt>`).join('');
+  const vals = points.map((point, index) => `<c:pt idx="${index}"><c:v>${point.deger}</c:v></c:pt>`).join('');
+  const neutral = paletteHex(style, 'metin');
+  const rule = paletteHex(style, 'lacivert_20');
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    + '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    + '<c:date1904 val="0"/><c:lang val="tr-TR"/><c:roundedCorners val="0"/>'
+    + '<c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>'
+    + '<c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/><c:varyColors val="0"/>'
+    + '<c:ser><c:idx val="0"/><c:order val="0"/>'
+    + '<c:tx><c:strRef><c:f>Veri!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Görev sayısı</c:v></c:pt></c:strCache></c:strRef></c:tx>'
+    + `<c:spPr><a:solidFill><a:srgbClr val="${paletteHex(style, 'ana_lacivert')}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>${dPts}`
+    + `<c:dLbls><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text(900, neutral, true)}<c:dLblPos val="outEnd"/>`
+    + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>'
+    + `<c:cat><c:strRef><c:f>Veri!$A$2:$A$${points.length + 1}</c:f><c:strCache><c:ptCount val="${points.length}"/>${cats}</c:strCache></c:strRef></c:cat>`
+    + `<c:val><c:numRef><c:f>Veri!$B$2:$B$${points.length + 1}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${points.length}"/>${vals}</c:numCache></c:numRef></c:val>`
+    + '</c:ser><c:gapWidth val="70"/><c:axId val="1001"/><c:axId val="1002"/></c:barChart>'
+    + '<c:catAx><c:axId val="1001"/><c:scaling><c:orientation val="maxMin"/></c:scaling><c:delete val="0"/><c:axPos val="l"/>'
+    + '<c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+    + `<c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="${rule}"/></a:solidFill></a:ln></c:spPr>${text(900, neutral)}`
+    + '<c:crossAx val="1002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
+    + '<c:valAx><c:axId val="1002"/><c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling><c:delete val="1"/><c:axPos val="t"/>'
+    + '<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+    + '<c:crossAx val="1001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>'
+    + '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
+    + '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+    + `${text(900, neutral)}<c:externalData r:id="rIdVeri"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+}
+
+/** Grafiğin düzenlenebilir veri kaynağı: tek sayfalık, makrosuz, dış bağlantısız en küçük çalışma kitabı. */
+function chartWorkbook(data) {
+  const cell = (ref, value) => (typeof value === 'number'
+    ? `<c r="${ref}"><v>${value}</v></c>`
+    : `<c r="${ref}" t="inlineStr"><is><t>${xmlText(value)}</t></is></c>`);
+  const rows = [['', 'Görev sayısı'], ...data.noktalar.map((point) => [point.etiket, point.deger])]
+    .map((row, index) => `<row r="${index + 1}">${cell(`A${index + 1}`, row[0])}${cell(`B${index + 1}`, row[1])}</row>`).join('');
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  return writeOoxmlPackage([
+    ['[Content_Types].xml', Buffer.from(`${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
+      + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+      + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')],
+    ['_rels/.rels', Buffer.from(relationshipsXml([{ id: 'rId1', type: `${NS_R}/officeDocument`, target: 'xl/workbook.xml' }]))],
+    ['xl/workbook.xml', Buffer.from(`${head}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${NS_R}">`
+      + '<sheets><sheet name="Veri" sheetId="1" r:id="rId1"/></sheets></workbook>')],
+    ['xl/_rels/workbook.xml.rels', Buffer.from(relationshipsXml([{ id: 'rId1', type: `${NS_R}/worksheet`, target: 'worksheets/sheet1.xml' }]))],
+    ['xl/worksheets/sheet1.xml', Buffer.from(`${head}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`)]
+  ]);
+}
+
+// ------------------------------------------------------------------ tablolar ve kartlar
+
+function cardsXml(templateTable, facts, period, style) {
+  const cells = [...templateTable.matchAll(/<w:tc>[\s\S]*?<\/w:tc>/gu)].map((match) => match[0]);
+  const cardCells = cells.filter((cell) => cell.includes('_DEGER}}'));
+  const spacer = cells.find((cell) => !cell.includes('{{'));
+  if (cardCells.length !== CARD_DEFINITIONS.length || !spacer) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
+  const measures = {
+    tamamlanan: facts.completions.total, acik: facts.open, geciken: facts.overdue, yaklasan_7_gun: facts.dueSoon
+  };
+  const describe = (name, item) => {
+    if (item.tamlik !== 'complete') return 'Yalnızca görünür görevler';
+    if (name === 'tamamlanan') {
+      const previous = facts.comparison?.deger?.onceki;
+      return isCount(previous) ? `Önceki dönem: ${NUMBER.format(previous)}` : formatRange(period.baslangic, period.bitis);
+    }
+    if (name === 'acik') return 'Veri anı itibarıyla';
+    if (name === 'geciken') {
+      const share = facts.overdueShare?.deger?.oran_yuzde;
+      return Number.isFinite(share) && facts.overdueShare.deger.geciken === item.deger ? `Açık görevlerdeki payı %${PERCENT.format(share)}` : 'Hedef tarihi geçmiş';
+    }
+    return 'Önümüzdeki 7 gün içinde';
+  };
+  const cards = [];
+  CARD_DEFINITIONS.forEach((definition, index) => {
+    const item = measures[definition.olcu];
+    // Değeri olmayan ölçü sıfır gösterilmez; kart hiç oluşturulmaz.
+    if (!item) return;
+    const accent = /<w:top w:val="single" w:sz="18" w:space="0" w:color="([0-9A-F]{6})"\/>/u.exec(cardCells[index])?.[1] ?? paletteHex(style, 'ana_lacivert');
+    let cell = cardCells[index]
+      .replace(/\{\{G\d_DEGER\}\}/u, xmlText(NUMBER.format(item.deger)))
+      .replace(/\{\{G\d_ETIKET\}\}/u, xmlText(definition.etiket))
+      .replace(/\{\{G\d_ACIKLAMA\}\}/u, xmlText(describe(definition.olcu, item)));
+    // Değer rengi kartın üst çizgi rengini izler (lacivert, camgöbeği, turuncu); turuncu yalnız gecikme dikkatidir.
+    cell = cell.replace(/(<w:pStyle w:val="BilginGostergeDegeri"\/><\/w:pPr><w:r>)/u, `$1<w:rPr><w:color w:val="${accent}"/></w:rPr>`);
+    cards.push(cell);
+  });
+  if (!cards.length) return '';
+  const gap = 120;
+  const width = Math.floor((9026 - gap * (cards.length - 1)) / cards.length);
+  const last = 9026 - gap * (cards.length - 1) - width * (cards.length - 1);
+  const resized = cards.map((cell, index) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u, `<w:tcW w:w="${index === cards.length - 1 ? last : width}" w:type="dxa"/>`));
+  const grid = resized.map((_cell, index) => `<w:gridCol w:w="${index === cards.length - 1 ? last : width}"/>`)
+    .join(`<w:gridCol w:w="${gap}"/>`);
+  const tblPr = /<w:tblPr>[\s\S]*?<\/w:tblPr>/u.exec(templateTable)[0];
+  const trPr = /<w:trPr>[\s\S]*?<\/w:trPr>/u.exec(templateTable)?.[0] ?? '';
+  return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid><w:tr>${trPr}${resized.join(spacer)}</w:tr></w:tbl>`;
+}
+
+/** Tablo 1: proje bazında dönemde tamamlanan görevler; şablon veri satırı her proje için çoğaltılır. */
+function projectTableXml(templateTable, facts) {
+  const rows = [...templateTable.matchAll(/<w:tr>[\s\S]*?<\/w:tr>/gu)].map((match) => match[0]);
+  const header = rows.find((row) => row.includes('<w:tblHeader/>'));
+  const dataRow = rows.find((row) => row.includes('{{SATIR_PROJE}}'));
+  const totalRow = rows.find((row) => row.includes('{{TOPLAM_TAM}}'));
+  if (!header || !dataRow || !totalRow) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozet_tablosu');
+  const label = (code) => facts.names.get(code) ?? code;
+  const ordered = [...facts.completions.projects]
+    .sort((a, b) => b.deger - a.deger || label(a.kapsam[0]).localeCompare(label(b.kapsam[0]), 'tr-TR'));
+  const body = ordered.map((item) => fill(fill(fill(dataRow, 'SATIR_PROJE', label(item.kapsam[0])),
+    'SATIR_TAM', NUMBER.format(item.deger)), 'SATIR_KAPSAM', completenessLabel(item))).join('');
+  const total = facts.completions.total;
+  const totalXml = fill(fill(totalRow, 'TOPLAM_TAM', total ? NUMBER.format(total.deger) : '—'), 'TOPLAM_KAPSAM', total ? completenessLabel(total) : '—');
+  const start = templateTable.indexOf('<w:tr>');
+  const end = templateTable.lastIndexOf('</w:tr>') + '</w:tr>'.length;
+  return templateTable.slice(0, start) + header + body + totalXml + templateTable.slice(end);
+}
+
+function genericTable(columns, rows, tblPr) {
+  const grid = columns.map((column) => `<w:gridCol w:w="${column.genislik}"/>`).join('');
+  const cell = (column, value, kind) => {
+    const shade = kind === 'baslik' ? '<w:shd w:val="clear" w:color="auto" w:fill="003087"/>' : '';
+    const align = column.hiza === 'orta' ? '<w:jc w:val="center"/>' : '';
+    const pStyle = kind === 'baslik' ? 'BilginTabloBasligi' : 'BilginTabloMetni';
+    return `<w:tc><w:tcPr><w:tcW w:w="${column.genislik}" w:type="dxa"/>${shade}<w:vAlign w:val="center"/></w:tcPr>`
+      + `<w:p><w:pPr><w:pStyle w:val="${pStyle}"/>${align}</w:pPr>${textRun(value)}</w:p></w:tc>`;
+  };
+  const head = `<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>${columns.map((column) => cell(column, column.baslik, 'baslik')).join('')}</w:tr>`;
+  const body = rows.map((row) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${row.map((value, index) => cell(columns[index], value, 'veri')).join('')}</w:tr>`).join('');
+  return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid>${head}${body}</w:tbl>`;
+}
+
+/** Ek görev tablosu: kanıt paketine alınan görevler; kesit sonrası değişen görevin canlı alanları gösterilmez. */
+function appendixTaskRows(pkg, facts) {
+  const tasks = pkg.kanitlar.filter((item) => item?.tur === 'gorev' && item.kesit_sonrasi_degisti !== true && typeof item.baslik === 'string');
+  const label = (item) => (typeof item.proje === 'string' ? facts.names.get(item.proje) ?? item.proje : '—');
+  const status = (item) => STATUS_LABELS[item.durum] ?? 'Belirtilmemiş';
+  // Gecikme günü yalnızca sunucu izdüşümünden (veri anına göre takvim günü) okunur; burada hesaplanmaz.
+  const delay = (item) => (isCount(item.geciken_gun) && item.geciken_gun > 0 ? `${NUMBER.format(item.geciken_gun)} gün` : '—');
+  const sorted = [...tasks].sort((a, b) => label(a).localeCompare(label(b), 'tr-TR')
+    || String(a.hedef_bitis ?? '9999').localeCompare(String(b.hedef_bitis ?? '9999'))
+    || a.baslik.localeCompare(b.baslik, 'tr-TR', { numeric: true }));
+  return {
+    rows: sorted.map((item) => [item.baslik, label(item), status(item), delay(item), formatShortDay(item.hedef_bitis), formatShortDay(item.gerceklesen_bitis)]),
+    excludedSnapshot: pkg.kanitlar.filter((item) => item?.tur === 'gorev' && item.kesit_sonrasi_degisti === true).length
+  };
+}
+
+// ------------------------------------------------------------------ kaynak notu
+
+function sourceNote(pkg, facts) {
+  const sentences = [];
+  const notes = pkg.istek.notlar === 'dahil';
+  sentences.push(`Bu rapor, ${formatInstant(pkg.veri_ani)} veri anı itibarıyla yetkili görev kayıtları, görev hareketleri${notes ? ' ve rapor için açık rızayla okunan görev notları' : ''} kullanılarak hazırlanmıştır.`);
+  if (!notes) sentences.push('Görev notları bu rapora dahil edilmemiştir.');
+  sentences.push('Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanmıştır; anlatı metni yapay zekâ desteğiyle yazılmış bir taslaktır ve yetkili yönetici incelemesi ve onayı olmadan kesinleşmiş değerlendirme sayılmaz.');
+  const tamlik = isPlainObject(pkg.tamlik) ? pkg.tamlik : {};
+  if (tamlik.kapsam_gorunurlugu === 'partial') sentences.push('Bazı projelerde yalnızca yetkili ve görünür görevler sayılmıştır.');
+  if (tamlik.hareket === 'partial') sentences.push('Görev hareketi kayıtlarının kapsamı kısmidir.');
+  if (tamlik.paket_kesildi === true && isCount(tamlik.disarida_kalan_kanit) && tamlik.disarida_kalan_kanit > 0) {
+    sentences.push(`Kanıt paketi boyut sınırı nedeniyle ${NUMBER.format(tamlik.disarida_kalan_kanit)} kanıt rapora alınmamıştır.`);
+  }
+  if (isCount(tamlik.tarihsiz_tamamlanan) && tamlik.tarihsiz_tamamlanan > 0) {
+    sentences.push(`${NUMBER.format(tamlik.tarihsiz_tamamlanan)} tamamlanmış görevin gerçekleşen bitiş tarihi kayıtlı değildir.`);
+  }
+  const comparisonPeriod = pkg.istek.karsilastirma_donemi;
+  if (facts.comparison && isPlainObject(comparisonPeriod)) {
+    sentences.push(`Karşılaştırma dönemi: ${formatRange(comparisonPeriod.baslangic, comparisonPeriod.bitis)}.`);
+  }
+  return sentences.join(' ');
+}
+
+// ------------------------------------------------------------------ belge özellikleri
+
+function corePropertiesXml(title, creator, created) {
+  const stamp = `${created.toISOString().slice(0, 19)}Z`;
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+    + `<dc:title>${xmlText(title)}</dc:title><dc:creator>${xmlText(creator)}</dc:creator><cp:lastModifiedBy></cp:lastModifiedBy><cp:revision>1</cp:revision>`
+    + `<dc:language>tr-TR</dc:language><dcterms:created xsi:type="dcterms:W3CDTF">${stamp}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${stamp}</dcterms:modified></cp:coreProperties>`;
+}
+
+function customPropertiesXml(entries) {
+  const body = entries.map(([name, value], index) => `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${index + 2}" name="${name}"><vt:lpwstr>${xmlText(value)}</vt:lpwstr></property>`).join('');
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">${body}</Properties>`;
+}
+
+function applyCoverStyleColours(stylesXml, variant, style) {
+  let out = stylesXml;
+  for (const [styleId, colourKey] of Object.entries(variant.stil_renkleri ?? {})) {
+    const pattern = new RegExp(`(<w:style [^>]*w:styleId="${styleId}">[\\s\\S]*?<w:color w:val=")[0-9A-F]{6}("/>)`, 'u');
+    if (!pattern.test(out)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_stili');
+    out = out.replace(pattern, `$1${paletteHex(style, colourKey)}$2`);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ ana giriş noktası
+
+/**
+ * Yönetici raporu Word belgesini üretir.
+ *
+ * @param {object} input
+ * @param {Buffer} input.template - Kanonik Word şablonunun baytları.
+ * @param {object} input.style - Ayrıştırılmış kanonik stil belgesi.
+ * @param {object} input.evidencePackage - Yetkili `4i-kanit-1` kanıt paketi.
+ * @param {object} input.plan - Aynı paketten kurulmuş `4i-yazim-1` bölüm planı.
+ * @param {object} input.draft - `parseReportDraft` çıktısı (model düzyazısı aynen yerleştirilir).
+ * @param {{ baslik?: string, altBaslik?: string, hazirlayan: string, birim?: string, hazirlanmaAni?: Date|string,
+ *           yazarModeli?: string, kapakNotu?: string }} input.kunye - Sunucu ve yönetici künyesi.
+ * @param {{ kapak?: string, gorseller?: string, kapaliBolumler?: string[] }} [input.secenekler] - Sunum seçenekleri.
+ * @param {{ koyuZemin?: object|null, acikZemin?: object|null }} [input.logolar] - `loadReportLogoAssets` çıktısı.
+ * @returns {{ buffer: Buffer, ozet: object }} Word belgesi ve içeriksiz özet.
+ */
+export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {} }) {
+  requireStyle(style);
+  if (!Buffer.isBuffer(template)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon');
+  const contract = validateEvidencePackageContract(evidencePackage);
+  if (!contract.ok) fail(REPORT_DOCX_ERROR_CODES.EVIDENCE, 'kanit_paketi');
+  const pkg = evidencePackage;
+  const written = requirePlanAndDraft(plan, draft, style, pkg);
+  const options = requireOptions(secenekler, style, plan);
+  if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
+  const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
+  const facts = buildFacts(pkg);
+  const scope = scopeLabel(pkg, facts.names);
+  const subtitle = requireInputText(kunye.altBaslik ?? scope, 200);
+  const preparer = requireInputText(kunye.hazirlayan, 160);
+  const unit = requireInputText(kunye.birim, 200, { optional: true });
+  const coverNote = requireInputText(kunye.kapakNotu ?? DEFAULT_COVER_NOTE, 400);
+  const writerModel = requireInputText(kunye.yazarModeli, 160, { optional: true });
+  const created = kunye.hazirlanmaAni === undefined ? new Date() : new Date(kunye.hazirlanmaAni);
+  if (Number.isNaN(created.getTime())) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'hazirlanma_ani');
+
+  let entries;
+  try {
+    entries = readOoxmlPackage(template);
+  } catch {
+    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'paket');
+  }
+  const textPart = (name) => {
+    if (!entries.has(name)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `parca:${name}`);
+    return entries.get(name).toString('utf8');
+  };
+  const templateProps = textPart('docProps/custom.xml');
+  for (const [name, value] of Object.entries(style.sablon.belge_ozellikleri)) {
+    if (!templateProps.includes(`name="${name}"><vt:lpwstr>${value}</vt:lpwstr>`)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon_surumu');
+  }
+
+  const period = pkg.istek.donem;
+  const periodLabel = formatRange(period.baslangic, period.bitis);
+  const reportType = REPORT_TYPE_LABELS[pkg.istek.rapor_turu];
+  const visualsEnabled = options.gorseller !== 'duzyazi_agirlikli';
+  const variant = style.gorseller.kapak_varyantlari[options.kapak];
+  // Kapak varyantı hangi logo varyantını kullanacağını stil belgesinde ilan eder; uyumsuz varyant ikame edilmez.
+  const coverLogo = { koyu_zemin: logolar?.koyuZemin, acik_zemin: logolar?.acikZemin }[variant.logo_varyanti] ?? null;
+  const headerLogo = logolar?.acikZemin ?? null;
+
+  // ---- ilişkiler
+  const documentRels = relationshipsOf(textPart('word/_rels/document.xml.rels'));
+  if (documentRels.some((row) => row.mode && row.mode !== 'Internal')) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'dis_iliski');
+  const coverMedia = new Map();
+  for (const [key, value] of Object.entries(style.gorseller.kapak_varyantlari)) {
+    const [svgPath, pngPath] = value.medya ?? [];
+    const relFor = (mediaPath) => documentRels.find((row) => row.type === REL_IMAGE && `word/${row.target}` === mediaPath);
+    const svgRel = relFor(svgPath);
+    const pngRel = relFor(pngPath);
+    if (!svgRel || !pngRel || !entries.has(svgPath) || !entries.has(pngPath)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
+    coverMedia.set(key, { svgRel, pngRel, svgPath, pngPath });
+  }
+  const chosenCover = coverMedia.get(options.kapak);
+  const unusedCover = [...coverMedia.entries()].filter(([key]) => key !== options.kapak).map(([, value]) => value);
+  const outputRels = documentRels.filter((row) => !unusedCover.some((media) => media.svgRel.id === row.id || media.pngRel.id === row.id));
+  const extraParts = [];
+  const extraTypes = [];
+
+  // ---- gövde
+  const documentXml = textPart('word/document.xml');
+  const bodyStart = documentXml.indexOf('<w:body>') + '<w:body>'.length;
+  const bodyEnd = documentXml.lastIndexOf('</w:body>');
+  if (bodyStart < 8 || bodyEnd < bodyStart) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'govde');
+  const blocks = topLevelBlocks(documentXml.slice(bodyStart, bodyEnd));
+  const titleToSection = new Map(style.yapi.bolumler.filter((entry) => entry.baslik).map((entry) => [entry.baslik, entry.kimlik]));
+  const planById = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
+  const grouped = [];
+  for (const block of blocks) {
+    const blockStyle = styleOf(block);
+    if (blockStyle === 'Heading1' || blockStyle === 'BilginEkBasligi') {
+      const id = titleToSection.get(visibleText(block));
+      if (!id) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_basligi');
+      grouped.push({ id, heading: block, blocks: [] });
+    } else if (blockStyle === 'BilginKaynakNotu') {
+      grouped.push({ id: 'kaynak_ve_yontem', heading: null, blocks: [block] });
+    } else if (block.startsWith('<w:sectPr')) {
+      grouped.push({ id: 'bolum_ayarlari', heading: null, blocks: [block] });
+    } else {
+      if (!grouped.length) grouped.push({ id: 'kapak', heading: null, blocks: [] });
+      grouped.at(-1).blocks.push(block);
+    }
+  }
+
+  let tableNumber = 0;
+  let figureNumber = 0;
+  let cardCount = 0;
+  const renderedSections = [];
+  const out = [];
+  const tablePr = /<w:tblPr><w:tblStyle w:val="BilginTablo"\/>[\s\S]*?<\/w:tblPr>/u.exec(documentXml)?.[0];
+  const tableCaption = blocks.find((block) => block.includes('{{TABLO_1_BASLIGI}}'));
+  if (!tablePr || !tableCaption) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'tablo_sablonu');
+  const caption = (number, text) => fill(tableCaption, 'TABLO_1_BASLIGI', text)
+    .replace(/(<w:fldSimple w:instr=" SEQ Tablo \\\* ARABIC "><w:r><w:t>)\d+(<\/w:t>)/u, `$1${number}$2`);
+
+  // Ek görev tablosu: ayrıntılı görsel tercihi ya da kapsamlı ayrıntı; düzyazı ağırlıklı tercihte ve kapatılmışsa yoktur.
+  const appendix = visualsEnabled && !options.ekleriKapat && (options.gorseller === 'ayrintili' || pkg.istek.ayrinti === 'kapsamli')
+    ? appendixTaskRows(pkg, facts) : null;
+  const hasAppendix = Boolean(appendix?.rows.length);
+
+  for (const group of grouped) {
+    if (group.id === 'bolum_ayarlari') {
+      out.push(group.blocks[0]);
+      continue;
+    }
+    if (Object.values(NARRATIVE_PLACEHOLDERS).includes(group.id) && !written.has(group.id)) continue;
+    if (group.id === 'ekler' && !hasAppendix) continue;
+    if (group.heading) {
+      const planned = planById.get(group.id);
+      out.push(planned ? group.heading.replace(/(<w:t(?:\s[^>]*)?>)[^<]*(<\/w:t>)/u, (_match, open, close) => `${open}${xmlText(planned.baslik)}${close}`) : group.heading);
+      renderedSections.push(group.id);
+    }
+    let droppedTable = false;
+    for (const block of group.blocks) {
+      const names = placeholdersOf(block);
+      const name = names[0];
+      if (!names.length) {
+        // Tablodan sonraki boşluk paragrafı, tablo yoksa kaldırılır; kapak zemini seçilen kapak varyantını gösterir.
+        if (droppedTable && styleOf(block) === null && !block.includes('<w:r>')) continue;
+        const templateCover = block.includes('<wp:anchor')
+          ? [...coverMedia.values()].find((media) => block.includes(`r:embed="${media.pngRel.id}"`)) : null;
+        out.push(templateCover
+          ? block.replace(`r:embed="${templateCover.pngRel.id}"`, `r:embed="${chosenCover.pngRel.id}"`)
+            .replace(`r:embed="${templateCover.svgRel.id}"`, `r:embed="${chosenCover.svgRel.id}"`)
+          : block);
+        continue;
+      }
+      if (Object.hasOwn(NARRATIVE_PLACEHOLDERS, name)) {
+        const section = written.get(NARRATIVE_PLACEHOLDERS[name]);
+        const texts = section.paragraflar.map((paragraph) => paragraph.metin);
+        // Öncelikler tek paragraf olduğunda madde imi kullanılmaz; birden çok paragraf şablondaki liste biçimini alır.
+        const pPr = name === 'ONCELIKLER' && texts.length < 2 ? '<w:pPr><w:pStyle w:val="BilginGovde"/></w:pPr>' : null;
+        out.push(narrativeParagraphs(block, texts, pPr));
+        continue;
+      }
+      switch (name) {
+        case 'KURUM_LOGOSU': {
+          const run = coverLogo
+            ? pictureRun({ id: 2, name: 'Kurum logosu', pngRel: 'rIdLogoKapakPng', svgRel: 'rIdLogoKapakSvg', extent: fitExtent(coverLogo.genislik, coverLogo.yukseklik, style.logo.yerlesim.en_buyuk_mm), descr: 'Kurum logosu' })
+            : '';
+          if (coverLogo) {
+            outputRels.push({ id: 'rIdLogoKapakPng', type: REL_IMAGE, target: 'media/logo-kapak.png' }, { id: 'rIdLogoKapakSvg', type: REL_IMAGE, target: 'media/logo-kapak.svg' });
+            extraParts.push(['word/media/logo-kapak.png', coverLogo.png], ['word/media/logo-kapak.svg', coverLogo.svg]);
+          }
+          out.push(replaceRun(block, name, run));
+          break;
+        }
+        case 'RAPOR_TURU':
+          out.push(fill(block, name, upperTr(reportType)));
+          break;
+        case 'RAPOR_BASLIGI':
+          out.push(fill(block, name, title));
+          break;
+        case 'RAPOR_ALT_BASLIGI':
+          out.push(fill(block, name, subtitle));
+          break;
+        case 'DONEM': {
+          let table = block.replace(/<w:tr>(?:(?!<\/w:tr>)[\s\S])*?\{\{BIRIM\}\}[\s\S]*?<\/w:tr>/u, (row) => (unit ? fill(row, 'BIRIM', unit) : ''));
+          table = fill(table, 'DONEM', periodLabel);
+          table = fill(table, 'KAPSAM', scope);
+          table = fill(table, 'HAZIRLAYAN', preparer);
+          table = fill(table, 'HAZIRLANMA_TARIHI', formatIstanbulDay(created));
+          table = fill(table, 'VERI_ANI', formatInstant(pkg.veri_ani));
+          out.push(table);
+          break;
+        }
+        case 'KAPAK_NOTU':
+          out.push(fill(block, name, coverNote));
+          break;
+        case 'G1_DEGER': {
+          const cards = visualsEnabled ? cardsXml(block, facts, period, style) : '';
+          cardCount = (cards.match(/BilginGostergeDegeri/gu) || []).length;
+          out.push(cards);
+          break;
+        }
+        case 'ONE_CIKAN_TESPIT': {
+          const highlight = written.get('yonetici_degerlendirmesi')?.one_cikan_tespit;
+          if (highlight) out.push(replaceRun(block, name, textRun(highlight.metin)));
+          break;
+        }
+        case 'SEKIL_1': {
+          const data = visualsEnabled ? openTaskChartData(facts) : null;
+          if (!data) break;
+          figureNumber += 1;
+          const descr = `Açık görevlerin termin durumu: ${data.noktalar.map((point) => `${point.etiket} ${point.deger}`).join(', ')}`;
+          out.push(replaceRun(block, name, chartRun('rIdSekil1', descr)));
+          outputRels.push({ id: 'rIdSekil1', type: REL_CHART, target: 'charts/chart1.xml' });
+          extraParts.push(['word/charts/chart1.xml', Buffer.from(chartXml(data, style))],
+            ['word/charts/_rels/chart1.xml.rels', Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: '../embeddings/sekil-1-verisi.xlsx' }]))],
+            ['word/embeddings/sekil-1-verisi.xlsx', chartWorkbook(data)]);
+          extraTypes.push('<Override PartName="/word/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>',
+            '<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>');
+          group.chart = data;
+          break;
+        }
+        case 'SEKIL_1_BASLIGI': {
+          if (!group.chart) break;
+          const partial = group.chart.kismi ? '; yalnızca görünür görevler' : '';
+          out.push(fill(block, name, `Açık görevlerin termin durumu (veri anı: ${formatInstant(pkg.veri_ani)}; toplam ${NUMBER.format(group.chart.toplam)} açık görev${partial})`)
+            .replace(/(<w:fldSimple w:instr=" SEQ Şekil \\\* ARABIC "><w:r><w:t>)\d+(<\/w:t>)/u, `$1${figureNumber}$2`));
+          break;
+        }
+        case 'TABLO_1_BASLIGI':
+          // Tablo başlığı, tablo üretildiğinde tabloyla birlikte yazılır (SATIR_PROJE); tablo yoksa başlık da kalkar.
+          break;
+        case 'SATIR_PROJE': {
+          if (!visualsEnabled || facts.completions.projects.length < 2) {
+            droppedTable = true;
+            break;
+          }
+          tableNumber += 1;
+          out.push(caption(tableNumber, `Proje bazında dönemde tamamlanan görevler (${periodLabel})`));
+          out.push(projectTableXml(block, facts));
+          const total = facts.completions.total;
+          const sum = facts.completions.projects.reduce((acc, item) => acc + item.deger, 0);
+          const notes = [];
+          if (total && sum !== total.deger) notes.push('Kapsam toplamı tekil görev sayısıdır; proje satırlarının toplamından farklı olabilir.');
+          if (facts.completions.projects.some((item) => item.tamlik !== 'complete') || total?.tamlik !== 'complete') {
+            notes.push('“Kısmi” satırlar yetki, kayıt kapsamı ya da veri tutarlılığı nedeniyle eksik olabilecek sayıları gösterir.');
+          }
+          if (pkg.tamlik?.paket_kesildi === true && pkg.istek.kapsam.tur !== 'projeler') {
+            notes.push('Kanıt paketi boyut sınırı nedeniyle proje kırılımı eksik olabilir.');
+          }
+          if (notes.length) out.push(`<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(notes.join(' '))}</w:p>`);
+          break;
+        }
+        case 'KAYNAK_VE_YONTEM_NOTU':
+          out.push(fill(block, name, sourceNote(pkg, facts)));
+          renderedSections.push('kaynak_ve_yontem');
+          break;
+        case 'EKLER': {
+          tableNumber += 1;
+          const columns = [
+            { baslik: 'Görev', genislik: 2926 },
+            { baslik: 'Proje', genislik: 1150 },
+            { baslik: 'Durum', genislik: 1550 },
+            { baslik: 'Gecikme', genislik: 900, hiza: 'orta' },
+            { baslik: 'Hedef Bitiş', genislik: 1250, hiza: 'orta' },
+            { baslik: 'Gerçekleşen Bitiş', genislik: 1250, hiza: 'orta' }
+          ];
+          const omitted = isCount(pkg.tamlik?.gorevler?.disarida_kalan) ? pkg.tamlik.gorevler.disarida_kalan : 0;
+          const intro = ['Bu ek, rapor kanıt paketine alınan görevleri listeler; liste kapsamın bütün görevlerini içermeyebilir.'];
+          if (omitted > 0) intro.push(`Paket seçim sınırı nedeniyle ${NUMBER.format(omitted)} görev listede yer almaz.`);
+          if (appendix.excludedSnapshot > 0) intro.push(`Veri anından sonra değişen ${NUMBER.format(appendix.excludedSnapshot)} görev, kesit anını yansıtmadığı için listelenmemiştir.`);
+          out.push(`<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>${textRun('Ek A. Kanıt paketindeki görevler')}</w:p>`);
+          out.push(narrativeParagraphs(block, [intro.join(' ')]));
+          out.push(caption(tableNumber, `Kanıt paketindeki görevler (${NUMBER.format(appendix.rows.length)} görev; veri anı ${formatInstant(pkg.veri_ani)})`));
+          out.push(genericTable(columns, appendix.rows, tablePr.replace(/w:lastRow="1"/u, 'w:lastRow="0"').replace(/w:val="0060"/u, 'w:val="0020"')));
+          break;
+        }
+        default:
+          fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `beklenmeyen_yer_tutucu:${name}`);
+      }
+    }
+  }
+  const finalDocument = documentXml.slice(0, bodyStart) + out.join('') + documentXml.slice(bodyEnd);
+  if (/\{\{[A-Z0-9_]+\}\}/u.test(finalDocument)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kalan_yer_tutucu');
+
+  // ---- üst bilgi
+  let header = textPart('word/header1.xml');
+  header = fill(header, 'RAPOR_TURU', upperTr(reportType));
+  const headerRels = [];
+  if (headerLogo) {
+    header = replaceRun(header, 'DONEM', `${textRun(`  ·  ${periodLabel}`, '<w:rPr><w:color w:val="595959"/></w:rPr>')}`);
+    header = header.replace('<w:r><w:tab/></w:r>', '');
+    header = header.replace('</w:p></w:hdr>', `<w:r><w:tab/></w:r>${pictureRun({ id: 4, name: 'Kurum logosu üst bilgi', pngRel: 'rIdLogoUstPng', svgRel: 'rIdLogoUstSvg', extent: fitExtent(headerLogo.genislik, headerLogo.yukseklik, style.logo.ust_bilgi_en_buyuk_mm), descr: 'Kurum logosu' })}</w:p></w:hdr>`);
+    headerRels.push({ id: 'rIdLogoUstPng', type: REL_IMAGE, target: 'media/logo-ust-bilgi.png' }, { id: 'rIdLogoUstSvg', type: REL_IMAGE, target: 'media/logo-ust-bilgi.svg' });
+    extraParts.push(['word/media/logo-ust-bilgi.png', headerLogo.png], ['word/media/logo-ust-bilgi.svg', headerLogo.svg]);
+  } else {
+    header = fill(header, 'DONEM', periodLabel);
+  }
+
+  // ---- paket
+  const types = textPart('[Content_Types].xml').replace('</Types>', `${[...new Set(extraTypes)].join('')}</Types>`);
+  const stylesXml = applyCoverStyleColours(textPart('word/styles.xml'), variant, style);
+  const logoStatus = { kapak: coverLogo ? 'var' : 'yok', ustBilgi: headerLogo ? 'var' : 'yok' };
+  const properties = [
+    ...Object.entries(style.sablon.belge_ozellikleri),
+    ['BilginYazimSozlesmesiSurumu', REPORT_WRITING_CONTRACT],
+    ['BilginKanitPaketiSemaSurumu', pkg.sema],
+    ['BilginYazarModeli', writerModel ?? 'bildirilmedi'],
+    ['BilginVeriAni', pkg.veri_ani],
+    ['BilginOnayDurumu', 'taslak'],
+    ['BilginLogoDurumu', `kapak=${logoStatus.kapak};ust_bilgi=${logoStatus.ustBilgi}`],
+    ['BilginDuzenlenenBolumler', 'yok'],
+    ['BilginKapakVaryanti', options.kapak],
+    ['BilginGorselTercihi', options.gorseller]
+  ];
+  const replaced = new Map([
+    ['[Content_Types].xml', Buffer.from(types)],
+    ['docProps/core.xml', Buffer.from(corePropertiesXml(title, style.sablon.cekirdek?.olusturan ?? 'Bilgin Rapor Sistemi', created))],
+    ['docProps/custom.xml', Buffer.from(customPropertiesXml(properties))],
+    ['word/document.xml', Buffer.from(finalDocument)],
+    ['word/_rels/document.xml.rels', Buffer.from(relationshipsXml(outputRels))],
+    ['word/styles.xml', Buffer.from(stylesXml)],
+    ['word/header1.xml', Buffer.from(header)]
+  ]);
+  const dropped = new Set(unusedCover.flatMap((media) => [media.svgPath, media.pngPath]));
+  const output = [];
+  for (const [name, content] of entries) {
+    if (dropped.has(name)) continue;
+    output.push([name, replaced.get(name) ?? content]);
+  }
+  if (headerRels.length) output.push(['word/_rels/header1.xml.rels', Buffer.from(relationshipsXml(headerRels))]);
+  output.push(...extraParts);
+  const buffer = writeOoxmlPackage(output);
+  if (buffer.length > REPORT_DOCX_MAX_BYTES) fail(REPORT_DOCX_ERROR_CODES.TOO_LARGE, 'boyut');
+  return {
+    buffer,
+    ozet: Object.freeze({
+      kapak: options.kapak,
+      gorseller: options.gorseller,
+      bolumler: Object.freeze(renderedSections),
+      gostergeKartlari: cardCount,
+      tablolar: tableNumber,
+      sekiller: figureNumber,
+      ekler: hasAppendix,
+      logo: Object.freeze(logoStatus),
+      boyut: buffer.length
+    })
+  };
+}

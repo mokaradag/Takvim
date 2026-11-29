@@ -9,28 +9,29 @@
 # Renkler başında # olmadan altı haneli onaltılık değerdir ve TIRNAK içinde yazılır (003087 sayı değildir).
 
 sema: bilgin-rapor-stili
-surum: "1.0.0"
-durum: temel_onayli          # 4I-0 temeli; rapor motoru henüz yok (4I-A…4I-F PLANLANDI)
-tarih: "2026-11-21"
+surum: "1.1.0"
+durum: belge_uretimi          # 4I-C: belirlenimci DOCX üreticisi bu stil ve şablonla çalışır (4I-D Stüdyo, 4I-E belge zenginleştirme PLANLANDI)
+tarih: "2026-11-29"
 
 ilkeler:
   - "Olgusal doğruluk yazımı sınırlar; yazımın yerine geçmez."
   - "Düzyazıyı dil modeli yazar; olgular, hesaplar, yetki, tablolar, grafikler ve belge biçimi sunucunundur."
   - "Kurumsal tutarlılık aynı biçim demektir; aynı cümleler demek değildir."
-  - "Tek bir desteklenmeyen ifade bütün raporu düşürmez; sorun yerinde onarılır, nitelenir ya da çıkarılır."
+  - "Tek bir desteklenmeyen ifade bütün raporu düşürmez; yetkili yönetici incelemede yalnızca o ifadeyi düzeltir, niteler ya da çıkarır."
+  - "Otomatik olgu doğrulama ve otomatik anlatı onarımı yoktur; anlatı, onaylanana dek yapay zekâ destekli taslaktır."
   - "Güvenlik ihlali, yetkisiz açıklama ve çözülemeyen kritik olgu hatası kesin kapıdır."
   - "Belgelerde kurum adı yazılmaz; resmî logo uydurulmaz ya da taklit edilmez."
 
 sablon:
   kimlik: bilgin-kurumsal-rapor
   dosya: config/ai/bilgin_kurumsal_rapor_sablonu.docx
-  surum: "1.0.0"
+  surum: "1.1.0"
   # Şablonun docProps/custom.xml özellikleri bu değerleri taşır (sürüm uyumu sınanır).
   belge_ozellikleri:
     BilginSablonKimligi: bilgin-kurumsal-rapor
-    BilginSablonSurumu: "1.0.0"
+    BilginSablonSurumu: "1.1.0"
     BilginStilSemasi: bilgin-rapor-stili
-    BilginStilSurumu: "1.0.0"
+    BilginStilSurumu: "1.1.0"
   cekirdek:
     baslik: "Bilgin Kurumsal Yönetici Raporu Şablonu"
     olusturan: "Bilgin Rapor Sistemi"
@@ -143,8 +144,7 @@ yapi:
       numarali: true
       zorunlu: true
       sahip: model
-      yer_tutucular: [PROJE_FAALIYETLERI, TABLO_1_BASLIGI, SATIR_PROJE, SATIR_TAM, SATIR_ACIK, SATIR_YAK, SATIR_OZET,
-                      TOPLAM_TAM, TOPLAM_ACIK, TOPLAM_YAK, TOPLAM_OZET]
+      yer_tutucular: [PROJE_FAALIYETLERI, TABLO_1_BASLIGI, SATIR_PROJE, SATIR_TAM, SATIR_KAPSAM, TOPLAM_TAM, TOPLAM_KAPSAM]
     - { kimlik: riskler, baslik: "Riskler, Engeller ve Bağımlılıklar", numarali: true, zorunlu: false, sahip: model, yer_tutucular: [RISKLER] }
     - { kimlik: oncelikler, baslik: "Önümüzdeki Dönem Öncelikleri", numarali: true, zorunlu: false, sahip: model, yer_tutucular: [ONCELIKLER] }
     - { kimlik: genel_sonuc, baslik: "Genel Sonuç ve Değerlendirme", numarali: true, zorunlu: true, sahip: model, yer_tutucular: [GENEL_SONUC] }
@@ -197,13 +197,9 @@ yer_tutucular:
   TABLO_1_BASLIGI:          { sahip: sunucu, tur: satir, zorunlu: false }
   SATIR_PROJE:              { sahip: sunucu, tur: tablo_satiri, zorunlu: false }
   SATIR_TAM:                { sahip: sunucu, tur: tablo_satiri, zorunlu: false }
-  SATIR_ACIK:               { sahip: sunucu, tur: tablo_satiri, zorunlu: false }
-  SATIR_YAK:                { sahip: sunucu, tur: tablo_satiri, zorunlu: false }
-  SATIR_OZET:               { sahip: model, tur: kisa_metin, zorunlu: false }
+  SATIR_KAPSAM:             { sahip: sunucu, tur: tablo_satiri, zorunlu: false }
   TOPLAM_TAM:               { sahip: sunucu, tur: tablo_satiri, zorunlu: false }
-  TOPLAM_ACIK:              { sahip: sunucu, tur: tablo_satiri, zorunlu: false }
-  TOPLAM_YAK:               { sahip: sunucu, tur: tablo_satiri, zorunlu: false }
-  TOPLAM_OZET:              { sahip: model, tur: kisa_metin, zorunlu: false }
+  TOPLAM_KAPSAM:            { sahip: sunucu, tur: tablo_satiri, zorunlu: false }
   RISKLER:                  { sahip: model, tur: anlati, zorunlu: false }
   ONCELIKLER:               { sahip: model, tur: anlati, zorunlu: false }
   GENEL_SONUC:              { sahip: model, tur: anlati, zorunlu: true }
@@ -213,31 +209,64 @@ yer_tutucular:
 # Şablonda yer tutucu dışında görünen BÜTÜN metinler (başka metin bulunmaz; kurum adı da yoktur).
 sabit_metinler:
   kapak: ["YÖNETİM RAPORU", "■", "Rapor Dönemi", "Kapsam", "Hazırlayan", "Birim / Müdürlük", "Hazırlanma Tarihi", "Veri Anı", "Sınıflandırma", "Kurum İçi"]
-  govde: ["Öne Çıkan Tespit:", "Şekil", "Tablo", ":", "Proje", "Tamamlanan", "Açık (Geciken)", "Yaklaşan", "Güncel Durum Özeti", "Toplam", "Kaynak ve Yöntem Notu:"]
+  govde: ["Öne Çıkan Tespit:", "Şekil", "Tablo", ":", "Proje", "Dönemde Tamamlanan", "Veri Kapsamı", "Kapsam Toplamı", "Kaynak ve Yöntem Notu:"]
   ust_bilgi: ["■"]
   alt_bilgi: ["Kurum İçi Yönetim Raporu", "Sayfa", "/"]
 
 tablolar:
   donem_gorev_ozeti:
     stil: BilginTablo
-    sutunlar: ["Proje", "Tamamlanan", "Açık (Geciken)", "Yaklaşan", "Güncel Durum Özeti"]
+    sutunlar: ["Proje", "Dönemde Tamamlanan", "Veri Kapsamı"]
     satir_sablonu: true      # SATIR_* satırı her proje için çoğaltılır; şablondaki satır çıktıda kalmaz
     toplam_satiri: true
-    kural: "Sayılar sunucu olgusudur; 'Güncel Durum Özeti' doğrulanan kısa model metnidir."
+    kural: >-
+      Bütün hücreler sunucu olgusudur: proje başına dönem tamamlama ölçüsü (4i-kanit-1 proje kırılımı) ve tamlığı (Tam/Kısmi).
+      Kapsam toplamı çekirdek tekil görev ölçüsüdür; proje satırları toplanarak hesaplanmaz. Kanıt paketinde proje başına
+      açık/geciken/yaklaşan ölçüsü ve yazım sözleşmesinde satır özeti olmadığından bu sütunlar yoktur.
+    yalnizca_cok_projeli: true   # kırılım en az iki proje taşımıyorsa tablo ve başlığı bütünüyle kaldırılır
 
 gorseller:
   sahip: sunucu
-  grafik_tercihi: yerel_word_grafigi   # önbellekli veriyle DrawingML; seçim ve gerekçe 4I-D'de kesinleşir
+  grafik_tercihi: yerel_word_grafigi   # önbellekli veriyle DrawingML + gömülü tek sayfalık veri çalışma kitabı (dış bağlantı yok)
   kurallar:
     - "Grafik ve tablo aynı yetkili olgu kümesinden üretilir; model sayı ya da çizim üretmez."
     - "Her şekil ve tablo numaralı başlık ve dönem taşır; eksik nüfus etiketlenir."
     - "Türkçe karakterler korunur; dar sayfa genişliğinde okunabilirlik zorunludur."
     - "Gösterge kartı en fazla dört adettir ve yalnızca anlamlı ölçüler için kullanılır; rapor sayı dökümüne dönüşmez."
+    - "Değeri olmayan ölçü sıfır gösterilmez: kart, satır ya da grafik noktası oluşturulmaz."
+    - "Farklı nüfus ya da zaman tabanındaki ölçüler (dönem akışı ile veri anı stoku) aynı paydada birleştirilmez."
+  gosterge_kartlari: [tamamlanan, acik, geciken, yaklasan_7_gun]   # G1…G4 sırası; geciken kartı turuncu dikkat rengindedir
+  sekil_1:
+    olcu: acik_gorev_termin_dagilimi
+    tanim: >-
+      Veri anındaki açık görevler; geciken (hedef tarihi geçmiş) ve 7 gün içinde terminli ayrık alt kümeler ile kalan
+      "daha ileri tarihli ya da terminsiz" görevler. Üç ölçü aynı kapsam, veri anı ve tamlıkta değilse şekil çizilmez.
+    renkler: { geciken: vurgu_turuncu, yaklasan: camgobegi, diger: ana_lacivert }
   kapak_yedigeni:
     kaynak: src/components/ui.jsx   # HEPT_PATHS — uygulamadaki yetkili yedigen yolları aynen kullanılır
     renk_eslemesi: { teal: camgobegi, orange: vurgu_turuncu }
     zemin: ana_lacivert
     medya: [word/media/kapak-yedigen.svg, word/media/kapak-yedigen.png]
+  # Tek stil sözleşmesi içinde iki dar kapak varyantı: yedigen geometrisi aynıdır, yalnızca zemin ve kapak yazı renkleri değişir.
+  kapak_varyantlari:
+    koyu:
+      varsayilan: true
+      zemin: ana_lacivert
+      medya: [word/media/kapak-yedigen.svg, word/media/kapak-yedigen.png]
+      logo_varyanti: koyu_zemin
+    acik:
+      zemin: zemin
+      medya: [word/media/kapak-yedigen-acik.svg, word/media/kapak-yedigen-acik.png]
+      logo_varyanti: acik_zemin
+      # Açık zeminde kapak stillerinin yazı renkleri (yalnızca üretilen belgede); şablon koyu varyantı taşır.
+      stil_renkleri:
+        BilginKapakEtiketi: ana_lacivert
+        BilginKapakTuru: ana_lacivert
+        BilginKapakBasligi: ana_lacivert
+        BilginKapakAltBasligi: ikincil_metin
+        BilginKapakMetaEtiketi: ana_lacivert
+        BilginKapakMetaDegeri: metin
+        BilginKapakNotu: ikincil_metin
 
 logo:
   uydurma_yasak: true
@@ -245,27 +274,31 @@ logo:
     koyu_zemin:
       kaynak_ayari: MERGEN_ROTA_COMPANY_LOGO_PATH       # mevcut açık renkli logo (açılış ekranı); lacivert kapakta kullanılır
       durum: mevcut
-      kullanim: [kapak]
+      kullanim: [koyu_kapak]
     acik_zemin:
       kaynak_ayari: MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH   # beyaz zemin logosu; dosya henüz sağlanmadı
       durum: bekleniyor
-      kullanim: [acik_zeminli_kapak, ust_bilgi]
+      kullanim: [acik_kapak, ust_bilgi]
   kaynak_kurallari:
     yalnizca_sunucu: true
     kaynak: mutlak_dosya_yolu
     dosya_turu: olagan_dosya
     uzanti: [".svg"]
+    png_yedegi: "Aynı klasörde aynı adlı .png zorunludur (Word yedeği); SVG sunucuda rasterleştirilmez."
     en_buyuk_bayt: 1048576
+    en_buyuk_piksel_kenari: 4096
     url_kaynagi: yasak          # rapor üreticisi ağdan logo indirmez
     tarayiciya_yol_gonderilmez: true
     yeni_uc: yok
     svg_temizligi: "script, foreignObject, olay öznitelikleri ve dış başvurular reddedilir"
   yerlesim: { yer_tutucu: KURUM_LOGOSU, alan: kapak_sag_ust, en_buyuk_mm: { genislik: 55, yukseklik: 16 }, oran_korunur: true }
+  ust_bilgi_en_buyuk_mm: { genislik: 30, yukseklik: 8 }   # yalnızca açık zemin logosu; iç sayfa üst bilgisinin sağında
   eksik_logo:
     davranis: alan_bos_birakilir
     yer_tutucu_metni: yasak
     ikame_gorsel: yasak
-    kayit: "Belge özelliklerinde logo durumu 'yok' olarak yazılır."
+    kayit: "Belge özelliklerinde logo durumu 'yok' olarak yazılır (BilginLogoDurumu)."
+    uyumsuz_varyant: "Koyu zemin logosu beyaz zemine, açık zemin logosu lacivert zemine konmaz; logo yeniden renklendirilmez."
     kabul: "Nihai markalı belge kabulü beyaz zemin logosu sağlanınca yapılır."
 
 anlati:
@@ -331,30 +364,22 @@ kanit:
     kalici_dizin_ya_da_gomme: yok
     gunluge_icerik: yok
 
-onarim:
-  ilke: "Yerel ve orantılı: doğrulanmış düzyazı korunur, yalnızca sorunlu ifade yeniden yazılır."
-  birim: paragraf
-  adimlar: [tespit_et, yerini_belirle, kanitla_yeniden_yazdir, yeniden_dogrula, nitele_ya_da_cikar, inceleme_iste]
-  deneme_butcesi: { paragraf_basina: 2, anlamsal_denetim_paragraf_basina: 1, rapor_basina: 8 }
-  denetim_ve_yeniden_siralama_cagri_tavani: 2
-  anlamsal_denetim: >-
-    Maddi iddiaların kanıt desteği doğrulanır. Belirlenimci denetim her onarım denemesinden sonra çağrı harcamadan
-    çalışır; belirlenimci olarak doğrulanabilen paragraflarda en çok 2, model tabanlı anlamsal denetim gerektiren
-    paragraflarda ise ortak 2 çağrı tavanı içinde en çok 1 yeniden yazım yapılır. Bağımsız model denetçisi 2 çağrılık
-    ortak tavan içinde ilk taslak için en çok 1 çağrı ve onarılan paragrafların tamamı için toplu 1 onarım sonrası
-    çağrı kullanır. Ortak 2 çağrı tavanı dolduğunda belirlenimci olarak çözülemeyen anlamsal sorunlarda yeni yeniden
-    yazım denenmez; doğrudan nitele_ya_da_cikar (kritik sorunda inceleme_iste) uygulanır. Bağımsız denetçi yoksa ve
-    belirlenimci denetim maddi bir iddiayı doğrulayamıyorsa eşdeğer kanıta dayalı denetim veya yetkili insan
-    incelemesi gerekir; inceleme tamamlanana kadar önizlemede doğrulanamayan maddi iddianın yerine satır içi inceleme
-    işareti gösterilir, taslağın geri kalanı görünür kalır ve iddia yalnızca doğrulama ya da kanıta dayalı niteleme
-    sonrasında gösterilir; çözülemeyen kritik sorun sonlandırmayı engeller.
+inceleme:
+  # 4I-C (yeni): otomatik olgu doğrulama, bağımsız anlamsal denetçi ve otomatik anlatı onarımı YOKTUR (iptal edilen eski
+  # 4I-C; karar günlüğü 2026-11-29). Güvence; kanıta dayalı yazım, mevcut belirlenimci girdi/çıktı sözleşme doğrulaması,
+  # sunucunun yetkili sayıları, saydam kanıt sınırları ve yetkili yönetici incelemesiyle sağlanır.
+  ilke: "Anlatı yapay zekâ destekli taslaktır; sayılar, tablolar ve grafikler sunucunundur; rapor yetkili yöneticinin onayıyla kesinleşir."
+  belirlenimci_denetimler:
+    - "Kanıt paketi sözleşmesi (4i-kanit-1) ve yazar çıktısının kapalı şeması (4i-yazim-1) doğrulanır."
+    - "Taslağın her kanıt göndergesi pakette bulunur; plan dışı bölüm kabul edilmez."
+    - "Belge üreticisi düzyazıyı değiştirmez; yalnızca XML olarak kaçışlar."
+  model_cagrisi_rapor_basina: 1     # yalnızca yazım; belge üretimi ve inceleme model çağırmaz
+  kesin_kapilar: [yetkisiz_aciklama, guvenlik_ihlali, cozulemeyen_kritik_olgu_hatasi]
   yasaklar:
     - butun_raporu_tek_ifade_icin_reddetmek
     - paragrafi_hazir_sunucu_metniyle_degistirmek
     - akicilik_icin_uydurma_olguya_izin_vermek
-    - birebir_cumle_eslesmesi_aramak
-  kesin_kapilar: [yetkisiz_aciklama, guvenlik_ihlali, cozulemeyen_kritik_olgu_hatasi]
-  kritik_hata: "Geçerli taslak korunur, sorunlu yer işaretlenir; rapor inceleme gerektirir ve bilinen yanlışla sonlandırılamaz."
+    - otomatik_olgu_dogrulamasi_iddia_etmek
 
 ozellestirme:
   serbest:
@@ -368,6 +393,14 @@ ozellestirme:
     destekleyici_belgeler: [yok, var]
     gorseller: [temel, ayrintili, duzyazi_agirlikli]
     model: [otomatik, nitelikli_model]
+  varsayilanlar:
+    gorseller: temel
+  # Görsel tercihinin belge karşılığı (4I-C). Kurumsal biçim bu tercihten bağımsızdır.
+  gorsel_tercihleri:
+    temel: "Gösterge kartları, çok projeli kapsamda Tablo 1 ve verisi geçerliyse Şekil 1."
+    ayrintili: "Temel görseller ve Ekler'de kanıt paketindeki görevlerin tablosu (Ekler kapatılmadıysa)."
+    duzyazi_agirlikli: "Kart, tablo ve grafik yoktur; anlatı ve Kaynak ve Yöntem Notu kalır."
+  kapsamli_ekler: "Kapsamlı ayrıntıda, düzyazı ağırlıklı değilse ve Ekler kapatılmadıysa görev tablosu Ekler'e alınır."
   ozel_karsilastirma_donemi:
     istek_alani: karsilastirma_donemi
     zorunlu_alanlar: [baslangic, bitis]
@@ -414,35 +447,25 @@ model_politikasi:
       adaylar: [DeepSeek-V4.1-Flash-1017, Qwen3.8-Flash-Next-FP8, gemma-4-31B-it, openai/gpt-oss-120b, Qwen3-Next-80B-A3B-Instruct]
       nitelikli_modeller: []
       secili: null
-    kanit_yeniden_siralama:
-      amac: "Doğrulamada cümleye en ilgili yetkili kanıtı öne alma"
-      gerekli_yetenekler: [rerank]
-      en_az_baglam: 8192
-      adaylar: [Qwen3-Reranker-8B, bge-reranker-v2-m3]
-      nitelikli_modeller: []
-      secili: null
-    bagimsiz_denetci:
-      amac: "Bağımsız iddia denetçisi, kullanıldığında fiilî yazardan farklı model olmalıdır"
-      gerekli_yetenekler: [chat]
-      en_az_baglam: 131072
-      adaylar: [DeepSeek-V4.1-Flash-1017, Qwen3.8-Flash-Next-FP8, gemma-4-31B-it, openai/gpt-oss-120b, Qwen3-Next-80B-A3B-Instruct]
-      nitelikli_modeller: []
-      secili: null
   # 21.11.2026 katalog görüntülerinde görünmeyen modeller kayıtta kalır ama aday olamaz.
   katalogda_gorulmeyen: [Qwen3.8-27B, Qwen3.6-35B-A3B]
   canli_dogrulama_bekleyen: [DeepSeek-V4.1-Flash-1017, Qwen3.8-Flash-Next-FP8, Qwen3.8-27B, Qwen3.6-35B-A3B]
 
 surumleme:
-  rapor_belge_ozellikleri:   # 4I-D'nin ürettiği her raporda docProps/custom.xml içine yazılır
+  rapor_belge_ozellikleri:   # 4I-C belge üreticisinin her raporda docProps/custom.xml içine yazdığı özellikler
+    - BilginSablonKimligi
     - BilginSablonSurumu
+    - BilginStilSemasi
     - BilginStilSurumu
     - BilginYazimSozlesmesiSurumu
     - BilginKanitPaketiSemaSurumu
-    - BilginYazarModeli          # uçun yanıtta bildirdiği model kimliği
+    - BilginYazarModeli          # uçun yanıtta bildirdiği model kimliği (bildirilmediyse "bildirilmedi")
     - BilginVeriAni
-    - BilginDogrulamaDurumu
+    - BilginOnayDurumu           # 4I-C her zaman "taslak"; onay Rapor Stüdyosu'nda (4I-D) verilir
     - BilginLogoDurumu
     - BilginDuzenlenenBolumler
+    - BilginKapakVaryanti
+    - BilginGorselTercihi
   yazim_sozlesmesi_surumu: "4i-yazim-1"
   kanit_paketi_sema_surumu: "4i-kanit-1"
 
@@ -459,18 +482,20 @@ guvenlik:
   korunan_metin: "Görev notu, iletiler, değişiklik metinleri ve belgeler yalnızca rapor başına açık rızayla okunur; rıza başka rapora taşınmaz."
   gunluk: "Rapor, not ve belge içeriği uygulama günlüğüne yazılmaz; yalnızca içeriksiz telemetri tutulur."
   saklama: "4I'de rapor sunucuda kalıcı saklanmaz; kalıcı saklama ve teslim Aşama 4J'dir."
-  yuzey: "4I-0 yeni uç, kalıcı tablo, arka plan işi ya da zamanlanmış görev eklemez."
+  yuzey: "4I-0 ve 4I-C yeni uç, kalıcı tablo, arka plan işi ya da zamanlanmış görev eklemez; belge üreticisi ağa çıkmaz."
 
 insan_incelemesi:
   taslak: "Rapor yönetici sonlandırana dek taslaktır."
   sonlandirma_kosullari:
     - cozulmemis_kritik_sorun_yok
-    - yayimlanacak_maddi_iddialarin_kanit_destegi_dogrulandi
-    - nitelenen_ya_da_cikarilan_ifadelerin_isaretleri_onizlemede_gorunur
+    - yetki_ve_riza_teslim_aninda_yeniden_dogrulandi
+    - yonetici_maddi_iddialari_inceledi_ve_onayladi
+    - kanit_sinirlari_kaynak_notunda_gorunur
     - yapay_zeka_destegi_bildirimi_kaynak_notunda
   kullanici_duzenlemesi: >-
     Yöneticinin değiştirdiği bölümler belge özelliklerinde kaydedilir. Yöneticinin metin üzerindeki sorumluluğu,
-    yayımlama öncesinde yetki ve maddi iddia desteğinin doğrulanması koşullarını kaldırmaz.
+    yayımlama öncesinde yetki ve rıza yeniden denetimi koşulunu kaldırmaz. Başarıyla üretilmiş bir belge olgusal
+    doğruluğun kanıtı değildir; maddi iddiaların incelenmesi yöneticinin sorumluluğundadır.
 
 belge_kabulu:
   - "Word uyarı ya da onarım istemeden açar; bütün metin düzenlenebilir."

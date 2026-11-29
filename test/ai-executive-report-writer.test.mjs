@@ -524,7 +524,10 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da y
     'src/domain/ai/report/reportSectionPlan.js',
     'src/domain/ai/report/reportWriterPrompt.js',
     'src/domain/ai/report/reportDraft.js',
-    'src/server/ai/report/reportWriter.js'
+    'src/server/ai/report/reportWriter.js',
+    // 4I-C belge üreticisi yalnızca taslak sözleşmesinin sabitlerini (sözleşme sürümü, taslak sınırları) okur; uç değildir
+    // ve yazarı çağırmaz.
+    'src/server/ai/report/reportDocx.js'
   ]);
   // Ayrıştırıcılar doğrudan bildirilmediğinden, onları bildiren paketlerin (eslint, eslint-config-next) kendi
   // çözümleme bağlamından yüklenir; iç içe npm kurulumunda da kök düzeye taşınmaya güvenilmez.
