@@ -422,7 +422,16 @@ test('önizleme yüklenirken iptal sınıflandırılır, süre dolunca yalnız �
     const calls = [];
     const first = { sets: new Map(), rows: new Map() };
     const context = { loadedScope: () => ({}), sql: (signal, work) => work(signal) };
-    const executor = createToolExecutor({ context, ledger, signal: cancel.signal });
+    const observedLedger = {
+      ...ledger,
+      loadCardPopulations: (ids, load, assertActive) => ledger.loadCardPopulations(ids, async read => {
+        const population = await load(read);
+        // Yürütücü ikinci sonucu aldıktan sonra, defter kartları yayımlamadan hemen önce iptal et.
+        if (scenario === 'sorgudan sonra' && calls.length === 2) cancel.abort();
+        return population;
+      }, assertActive)
+    };
+    const executor = createToolExecutor({ context, ledger: observedLedger, signal: cancel.signal });
     for (const label of ['İlk', 'İkinci']) {
       const id = ledger.register({ tool: 'rota_task_analytics', kind: 'task-analytics', label,
         generatedAt: NOW.toISOString(), complete: true, counts: { returned: 0, total: 0 }, populationReferences: [] });
@@ -449,8 +458,9 @@ test('önizleme yüklenirken iptal sınıflandırılır, süre dolunca yalnız �
         assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, first);
       } else {
         if (scenario === 'sorgudan sonra') preview.resolve(first);
-        cancel.abort();
+        else cancel.abort();
         await assert.rejects(pending, { code: 'AI_CANCELLED' });
+        assert.equal(previewSignal.aborted, scenario === 'sorguda');
         assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, undefined);
       }
       assert.equal(getEventListeners(previewSignal, 'abort').length, 0);
