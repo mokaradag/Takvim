@@ -119,46 +119,54 @@ export function makeDraft(sections, iddialar = null) {
   };
 }
 
-/** Denetçi isteminin bütün hedef iletilerinden `rapor_ozeti_sha256` ve `hedefler` çıkarır (kontrollü sahte denetçi yanıtları için). */
+/**
+ * Denetçi isteminin bütün hedef iletilerinden `rapor_ozeti_sha256`, paragraf kayıtlarını, düz cümle hedeflerini
+ * (`H#`) ve açıklama hedeflerini (`A#`) çıkarır (kontrollü sahte denetçi yanıtları için).
+ */
 export function extractReviewRequestPayload(messages) {
-  const targetMessages = messages.filter((m) => m.role === 'user' && m.content.startsWith('DENETLENECEK TASLAK'));
-  const parts = targetMessages.map((m) => JSON.parse(m.content.slice(m.content.indexOf('{'))));
-  return { ...parts[0], hedefler: parts.flatMap((p) => p.hedefler) };
+  const parts = messages
+    .filter((m) => m.role === 'user' && m.content.startsWith('DENETLENECEK TASLAK'))
+    .map((m) => JSON.parse(m.content.slice(m.content.indexOf('{'))));
+  const hedefler = parts.flatMap((p) => p.hedefler);
+  return {
+    ...parts[0],
+    hedefler,
+    cumle_hedefleri: hedefler.flatMap((h) => h.cumleler.map((c, idx) => ({ ...c, bolum: h.bolum, paragraf: h.paragraf, cumle: idx + 1 }))),
+    aciklama_hedefleri: parts[0]?.aciklama_hedefleri ?? []
+  };
 }
 
-/** Her hedef için ilk cümleden kısıtlı destekli bir değerlendirme üretir (kapsam-yalnız yanıt artık tamamlanmış sayılmaz). */
-export function defaultAssessments(payload) {
-  return payload.hedefler.map((h) => ({
-    bolum: h.bolum,
-    paragraf: h.paragraf,
-    cumle: 1,
-    alinti: h.cumleler[0].metin.slice(0, 40).trim(),
-    sinif: 'nesnel_olgu',
-    destek: 'kisitli_destek',
-    kanitlar: []
-  }));
+/** Cümle ve açıklama hedefleri için değerlendirme üretir (cümle: kısıtlı destekli; açıklama: karşılandı). */
+export function assessmentsForTargets({ cumle_hedefleri: sentences = [], aciklama_hedefleri: disclosures = [] }, overrides = {}) {
+  return [
+    ...sentences.map((h) => ({ hedef: h.hedef, sinif: 'nesnel_olgu', destek: 'kisitli_destek', kanitlar: [], ...(overrides[h.hedef] ?? {}) })),
+    ...disclosures.map((a) => ({ hedef: a.hedef, sinif: 'nesnel_olgu', destek: 'destekli', kanitlar: [], ...(overrides[a.hedef] ?? {}) }))
+  ];
 }
 
-/** Eşdeğer inceleme kancaları ve doğrudan ayrıştırıcı sınamaları için taslaktan hedef başına değerlendirme üretir. */
-export function assessmentsForDraft(draft, targets) {
-  return targets.map((t) => {
-    const section = draft.bolumler.find((b) => b.kimlik === t.bolum);
-    const block = t.paragraf === 'one_cikan_tespit' ? section.one_cikan_tespit : section.paragraflar[t.paragraf - 1];
-    return { bolum: t.bolum, paragraf: t.paragraf, cumle: 1, alinti: block.metin.slice(0, 30).trim(), sinif: 'nesnel_olgu', destek: 'kisitli_destek', kanitlar: [] };
-  });
+/** Eşdeğer inceleme kancası girdisini (`hedefler`, `aciklama_hedefleri`) değerlendirme üreticisinin biçimine çevirir. */
+export function hookTargets(args) {
+  return { cumle_hedefleri: args.hedefler, aciklama_hedefleri: args.aciklama_hedefleri };
 }
 
-/** Temiz (bulgusuz) `4i-denetim-1` denetçi yanıtı üretir. */
-export function cleanReviewJson(messages, { assessments = null, findings = [], overrideHash = null, omitScopeIndex = -1 } = {}) {
+/** Konumla (`bolum`, `paragraf`, `cumle`) verilen sınama bulgusunu sunucu hedef kimliğine bağlar. */
+export function bindFinding(payload, finding) {
+  if (finding.hedef) return finding;
+  const { bolum, paragraf, cumle = 1, ...rest } = finding;
+  const target = payload.cumle_hedefleri.find((h) => h.bolum === bolum && h.paragraf === paragraf && h.cumle === (cumle ?? 1));
+  return { ...rest, hedef: target?.hedef ?? 'H999' };
+}
+
+/** `4i-denetim-1` denetçi yanıtı üretir; bulgular konumla verilebilir, değerlendirme kipi `destek` ile ezilebilir. */
+export function cleanReviewJson(messages, { assessments = null, findings = [], overrideHash = null, omitTargetIndex = -1, overrides = {} } = {}) {
   const payload = extractReviewRequestPayload(messages);
-  let scope = payload.hedefler.map((h) => ({ bolum: h.bolum, paragraf: h.paragraf }));
-  if (omitScopeIndex >= 0) scope = scope.filter((_, idx) => idx !== omitScopeIndex);
+  let list = assessments ?? assessmentsForTargets(payload, overrides);
+  if (omitTargetIndex >= 0) list = list.filter((_, idx) => idx !== omitTargetIndex);
   return JSON.stringify({
     sozlesme: '4i-denetim-1',
     rapor_ozeti_sha256: overrideHash ?? payload.rapor_ozeti_sha256,
-    kapsam: scope,
-    degerlendirmeler: assessments ?? defaultAssessments(payload),
-    bulgular: findings
+    degerlendirmeler: list,
+    bulgular: findings.map((f) => bindFinding(payload, f))
   });
 }
 

@@ -365,11 +365,13 @@ Bağlayıcı kurallar:
 
 ### 8.2 Denetim katmanları
 
-1. **Belirlenimci nesnel denetim (her zaman):** düzyazıdan sayı, yüzde, tarih/aralık, proje ve kişi adları, durum
-   sözcükleri çıkarılır; her biri kanıt defterindeki bir değere ya da türetime bağlanmalıdır. "Şekil 1" veya
-   "Tablo 1" gibi görsel/tablo göndermelerindeki sıra numaraları kanıt defteri yerine sunucunun belge/şekil planına
-   karşı doğrulanır (planda olmayan uydurma şekil/tablo göndermesi yine reddedilir). Kanıt paketinde bulunmayan
-   proje/kişi adı **kesin kapıdır** (uydurma ya da yetkisiz varlık).
+1. **Atıf temelli belirlenimci denetim (her zaman, 0 çağrı):** Yapılandırılmış kanıt otoritedir; belirlenimci katman
+   Türkçe dilbilgisini yorumlamaz, yalnızca gösterilebilir olanı karara bağlar: yetkisiz varlık, gömülü yönerge,
+   pakette olmayan proje/görev kodu ve bilinen paket dışı varlık, geçersiz takvim tarihi (**kesin kapılar**); plan
+   dışı "Şekil N"/"Tablo N" göndermesi; dar yapısal ölçü çerçevesinde (`[sınır | yetkili proje anması] N <kapalı ölçü
+   etiketi> görev|iş`) uyumlu yetkili kanıtla çelişen değer. Atıfta bulunamayan değer/tarih, kurulamayan ölçü/varlık/
+   dönem ilişkisi, olumsuzluk, kip, sayı sözcükleri, görev durumu ve kronoloji belirlenimci olarak kesinleştirilmez;
+   bu cümleler zaten zorunlu anlamsal hedeftir ve sunucu ipucuyla denetçiye açıkça iletilir.
 2. **Anlamsal destek denetimi (zorunlu):** Her maddi ifadenin yetkili kanıtla ilişkisi doğrulanır. Nitelikli
    bağımsız denetçi kullanıldığında model fiilî yazardan farklıdır. Denetçi dört iddia sınıfını ve kanıt
    göndergelerini döndürür. Sunucu bu çıktıyı doğrular ve onarım sinyali olarak kullanır. Kanıt seçimi için
@@ -405,16 +407,69 @@ yayımlanamaz ama taslak kaybolmaz.
 
 ### 8.4 Uygulama özeti (4I-C)
 
-- **Modüller:** `src/domain/ai/report/reportClaims.js` (Türkçe dilbilimsel normalleştirme, yetkili `4i-kanit-1` olgu defteri `buildEvidenceFactLedger`, bağlamsal nesnel olgu doğrulaması `verifyReportObjectiveFacts`, belirlenimci paragraf kanıt seçici `selectRelevantEvidenceForParagraph`); `src/domain/ai/report/reportReview.js` (bağımsız anlamsal denetim sözleşmesi `4i-denetim-1` ve yerel onarım sözleşmesi `4i-onarim-1` istem kurucuları, kapalı şema ayrıştırıcılar, kriptografik `rapor_ozeti_sha256` bağlaması, tek-paragraf değiştirici `replaceDraftParagraph` ve belirlenimci son çare `applyDeterministicParagraphFallback`); `src/server/ai/report/reportRepair.js` (`import 'server-only'`; katı çağrı bütçesi `createReportCallBudget`, bağımsız denetçi kimlik doğrulaması `assessIndependentReviewerIdentity`, `verifyAndRepairExecutiveReport` ve uçtan uca `generateVerifiedExecutiveReport`).
-- **Bağlamsal nesnel doğrulama:** Değer düzeyinde defter varlığı tek başına yeterli sayılmaz; sayılar, yüzdeler (negatif yönlü değişim dâhil), oranlar, süreler, tarihler/aralıklar, görev durumları, kesit sonrası değişim kısıtları, tarihsiz tamamlanan görev gecikme yasağı, kronoloji tersinmesi, bilinmeyen (`null`) değerin sıfır yazılması, planlı `Şekil`/`Tablo` göndermeleri, zorunlu olgu/bütünlük açıklamaları ve yazar iddia eki tutarsızlıkları varlık, ölçü ve dönem bağlamında belirlenimci olarak denetlenir. Yazarın `iddialar` eki doğrulama kapsamını asla daraltmaz.
-- **Bağımsız anlamsal denetim (`4i-denetim-1`):** `AI_REPORT_PROFILES.REVIEW` (`report.review`) profili sohbet profillerinden ayrı tanımlıdır ve nitelendirme tamamlanana kadar hiçbir üretim model kaydında eşlenmez. Denetçi çıktısı güvenilmez girdidir: yinelenen JSON anahtarı, prototip anahtarları, uyumsuz `rapor_ozeti_sha256`, eksik hedef kapsamı, paragrafta bulunmayan alıntı, yetkisiz `E#`/`F#` göndergesi ve çelişkili bulgular reddedilir. Denetçinin fiilî yazarla aynı model kimliği (yapılandırılan veya sağlayıcıca bildirilen) olması bağımsız sayılmaz; bağımsız denetçi erişilemediğinde eşdeğer kanıta dayalı inceleme veya insan incelemesi zorunlu tutulur ve doğrulanamayan maddi iddialar önizlemede güvenli inceleme işaretiyle gizlenir.
-- **Yerel onarım (`4i-onarim-1`) ve çağrı bütçesi:** Onarım istemi tüm raporu değil yalnızca hedef paragrafı, en çok birer komşu geçiş cümlesini ve belirlenimci seçilen ilgili yetkili kanıt alt kümesini taşır. Etkilenmeyen paragraflar bayt bayt korunur. Sunucu bütçesi eşzamanlı ve geri alınamaz biçimde `toplam ≤ 11` (`1` yazım + `≤ 8` onarım + denetim/yeniden sıralama için ortak `≤ 2`; paragraf başına `≤ 2`, anlamsal denetim gerektiren paragrafta `≤ 1`) olarak uygulanır; başarısız, zaman aşımına uğrayan veya bozuk yanıtlı çağrılar bütçeden düşer. İsteğe bağlı `rerankTexts` çağrısı (`allowRetry: false`) zorunlu ilk ve onarım sonrası toplu anlamsal denetim payı ayrıldıktan sonra kalan bütçe varsa çalışır.
-- **Yaşam döngüsü güvenliği ve gizlilik:** Başlangıçta, her model/yeniden sıralama çağrısı öncesinde (`beforeDispatch`) ve sonrasında, teslimden hemen önce ve teslim sonrasında `revalidate`/iptal denetimi yapılır; yetki/rıza değişimi `AUTHORIZATION_CHANGED`, yetki kaynağının kendi hatası (ör. `DATABASE_UNAVAILABLE`) özgün koduyla, doğrulama zaman aşımı `AI_TIMEOUT`, istemci iptali `AI_CANCELLED` ile kapalı başarısız olur; bu hatalar olağan model hatası gibi yutulmaz.
-- **Gizlilik kapısının kapsamı (uygulanan sınır):** Yetkisiz varlık adı (harf düzeyi, kesme ve çekim ekinden bağımsız belirteç eşlemesiyle) veya gömülü yönerge yankısı taşıyan cümleler ve iddia eki girdileri, HERHANGİ bir denetçi/onarım çağrısından önce taslağın bütün temsillerinden (paragraf, öne çıkan tespit, `iddialar`) çıkarılır; yasak metin bir modele "temizlemesi için" gönderilmez. Böyle bir rapor içerik çıkarılmış olsa da `kesin_kapi_ihlali` ile insan incelemesine kalır. Belirlenimci bulgularda yetkisiz ad geçen cümlenin bütün bulgu alıntıları boşaltılır; denetçi çıktısındaki alıntı/gerekçe de aynı eşleyiciyle taranır ve yetkisiz ad taşıyan bulgu, alıntısı ve gerekçesi verilmeden kesin kapıya çevrilir. Yetkisiz adların bilinmediği (listeye girmemiş) içerik için bu güvence verilemez; sınır yetkisiz varlık listesinin doğruluğudur.
-- **Denetim tamlığı ve bağımsızlık (uygulanan sınır):** Hedefler sessizce kesilmez (80 hedef aşımı güvenli inceleme durumudur); yalnızca kapsam listeleyen yanıt tamamlanmış sayılmaz (her hedef en az bir değerlendirme taşımalıdır); olumsuz değerlendirmenin aynı konumda bulgusu olmalıdır; alıntı bildirilen cümleye bağlanır; yalnızca istemde gerçekten gönderilen `E#`/`F#` kimlikleri kabul edilir; `rapor_ozeti_sha256` hedef metinlerini, yazar göndergelerini, gönderilen kanıt iletilerinin özetini ve denetim kipini bağlar. Bağımsızlık; yazarın, kabul edilen her yerel onarım modelinin ve denetçinin sağlayıcıca bildirilen kimliği doğrulanmış olarak ve eşdeğer takma adlar (harf düzeyi, sağlayıcı öneki, sürüm etiketi) aynı model sayılarak sınanır.
-- **Onarım bütünlüğü:** Kabul edilen onarım o paragrafın eski anlamsal bulgularını geçersiz kılar; toplu son denetim onarılan paragrafları ve aynı bölümdeki komşularını kapsar; sorun taşımayan cümlelerdeki doğrulanmış sayı/tarihleri silen onarım reddedilir; belirlenimci son çarenin cümle çıkarması anlamsal bağlamı değiştirdiği için (`anlamsal_baglam_degisti`) yayımlamayı engeller; bölüm düzeyi eksik zorunlu olgu ve iddia eki tutarsızlığı doğru paragrafı maskelemez; teslim edilen taslak derinlemesine dondurulur.
+**İlke.** Kanıt otoritedir; yazar düzyazı üretir; atıflar aday desteği gösterir; belirlenimci kod nesnel olguyu
+kanıtlar; anlamı bağımsız denetçi yorumlar; yayımlamayı sunucu denetler. Eksik ya da tamamlanmamış doğrulama hiçbir
+koşulda başarılı doğrulama sayılmaz.
 
----
+- **Modüller:** `src/domain/ai/report/reportTurkishText.js` (NFC + `tr-TR` karşılaştırma katlaması, belirteçler,
+  kapalı çekim eki zinciriyle sınırlı ad eşlemesi, cümle bölme, rakam ve kararlı tarih biçimleri);
+  `src/domain/ai/report/reportClaims.js` (yetkili kanıt dizini `buildEvidenceFactLedger`, atıf temelli doğrulama
+  `verifyReportObjectiveFacts`, güvenlik/kimlik kapıları, zorunlu olgu anahtarları, yerel onarım yardımcıları);
+  `src/domain/ai/report/reportReview.js` (`4i-denetim-1` hedef hazırlama `prepareReviewTargets`, istem, kapalı şema
+  ayrıştırıcı, `4i-onarim-1`, belirlenimci son çare, model öncesi gizlilik arındırması);
+  `src/server/ai/report/reportRepair.js` (`import 'server-only'`; çağrı bütçesi, bağımsız kimlik, yaşam döngüsü,
+  yerel onarım ve yayımlama kapısı).
+- **Neden kapsamlı Türkçe sezgiseller kaldırıldı:** Önceki çekirdek; köprü sözcük, fiil kökü, dönem tümceciği, alt
+  küme, ölçü ipucu ve sayı sözcüğü listeleriyle Türkçe ifadeleri belirlenimci yorumlamaya çalışıyordu. Her yeni
+  ifade yeni bir düzenli ifade/sözcük girdisi gerektiriyor, olumsuzluk/kip/serbest dizimde yanlış kesinlik
+  üretiyordu (ör. "onu" → 10, "tamamlanmadı" → tamamlandı). Bu yorumlar artık zorunlu anlamsal denetimdedir; yeni bir
+  eşanlamlı ya da çekim kaynak kod değişikliği gerektirmez.
+- **Neden yalnızca atıf eşleşmesi yetmez:** Atıf yapılan kayıtta bir sayının geçmesi destek değildir ("Alfa'da 12
+  açık görev", kayıtta 12 tamamlanan ve 8 açık görev varken yanlıştır). Yazarın iddia eki de eksiktir (arşivde
+  sayısal cümlelerin önemli bir bölümü ekte yoktur) ve güvenilmez meta veridir.
+- **Üç yollu karar:** *Çelişki* (uyumlu yetkili kanıt gösterilebilir biçimde yalanlıyor → belirlenimci bulgu;
+  denetçi onayı geçersiz kılamaz); *anlamsal denetim gerekir* (ilişki belirlenimci kurulamıyor → cümle zorunlu hedef,
+  değer ipucu olarak iletilir; olumsuz, eksik ya da başarısız denetim yayımlamayı engeller); *destekli* (değer
+  uyumlu kanıtta ya da bağımsız olarak geçerli türetimde: aynı ölçünün toplamı/farkı, oran, atıf yapılan kayıt sayısı,
+  dönem uzunluğu, işaretli yüzdenin büyüklüğü). Destekli olmak cümleyi anlamsal denetimden muaf tutmaz.
+- **Anlatı kapsamı:** Denetim hedefleri yazarın iddia ekinden değil gerçek anlatıdan sunucuda kurulur: her cümle `H#`;
+  plandaki her bütünlük açıklaması ve belirlenimci olarak eşleşmeyen her zorunlu olgu `A#`. Her hedef tam olarak bir
+  değerlendirme almalıdır; ekte olmayan cümle doğrulama dışında kalamaz.
+- **Bağımsız anlamsal denetim (`4i-denetim-1`):** Kapalı şema `{sozlesme, rapor_ozeti_sha256, degerlendirmeler[{hedef,
+  sinif, destek, kanitlar}], bulgular[{id, hedef, alinti?, sinif, sorun_turu, siddet, neden, kanitlar, onerilen_islem}]}`.
+  Bilinmeyen/yinelenen hedef, eksik değerlendirme, gönderilmeyen kanıt kimliği, hedef cümlede olmayan alıntı, bulgusuz
+  olumsuz değerlendirme ve "destekli" hedefe bulgu reddedilir. `rapor_ozeti_sha256`; paragraf metinlerini, yazar
+  göndergelerini, hedef kimliklerini, ipuçlarını, gönderilen kanıt iletilerinin özetini ve denetim kipini bağlar.
+  `report.review` profili nitelendirme tamamlanana kadar eşlenmez; bağımsızlık profil adıyla değil, yazarın, kabul
+  edilen her onarım modelinin ve denetçinin sağlayıcıca bildirilen kimliğiyle (eşdeğer takma adlar aynı sayılır) sınanır.
+- **Yerel onarım ve yayımlama değişmezleri:** Etkilenmeyen paragraflar bayt bayt korunur; sorun taşımayan cümlelerdeki
+  sayı/tarihler onarımda kaybolamaz; kabul edilen onarım o paragrafın (ve açıklama hedefleri yeniden değerlendirilen
+  bölümün) eski anlamsal bulgularını geçersiz kılar; toplu son denetim onarılan paragrafları, komşularını ve ilgili
+  bölümlerin `A#` hedeflerini kapsar; son çarenin cümle çıkarması `anlamsal_baglam_degisti` ile yayımlamayı engeller;
+  bölüm düzeyi eksiklik doğru düzyazıyı maskelemez; iddia eki son düzyazıyla uzlaştırılır; teslim edilen taslak
+  derinlemesine dondurulur ve yayımlama kararı bu son taslağa uygulanır.
+- **Çağrı tavanları:** Rapor başına kesin `≤ 11` (`1` yazım + `≤ 8` onarım + denetim/yeniden sıralama için ortak `≤ 2`;
+  paragraf başına `≤ 2`, anlamsal gerektirende `≤ 1`). Cümle düzeyi hedefler yeni çağrı açmaz: hedefler 32 KiB'lık
+  iletilere kayıpsız bölünür ve tek denetim çağrısında gönderilir; 80 paragraf veya 400 hedef aşımı sessizce
+  kesilmez, güvenli inceleme durumuna döner. 48 arşiv taslağında en çok 59 hedef ve 4 ileti ölçülmüştür.
+- **İsteğe bağlı yeniden sıralama:** Mevcut `rerankTexts` (`allowRetry: false`) yalnızca zorunlu ilk ve onarım
+  sonrası denetim payı ayrıldıktan sonra kalan bütçeyle onarım kanıtını sıralar; ilgililik puanı olgusal doğruluk,
+  kimlik, yetki ya da yayımlama uygunluğu kanıtı değildir.
+- **Neden ek üretim gömmesi ertelendi:** Ek gömme çağrısı 11 çağrılık tavanın dışında kalır, yeni dizin/önbellek
+  gerektirir ve anlamsal benzerlik olgusal desteği kanıtlamaz; mevcut gömme altyapısı değiştirilmedi.
+- **Gizlilik kapısının kapsamı (uygulanan sınır):** Yetkisiz varlık adı (harf düzeyi, kesme ve kapalı çekim
+  ekinden bağımsız; yetkisiz koddan türetilen görünür ad dâhil) veya gömülü yönerge taşıyan cümleler ve iddia eki
+  girdileri, HERHANGİ bir denetçi/onarım çağrısından önce taslağın bütün temsillerinden çıkarılır; yasak metin bir
+  modele "temizlemesi için" gönderilmez ve rapor `kesin_kapi_ihlali` ile insan incelemesine kalır. Denetçi çıktısındaki
+  alıntı/gerekçe aynı eşleyiciyle taranır. Listeye girmemiş yetkisiz adlar için bu güvence verilemez.
+- **Yaşam döngüsü:** Başlangıçta, her model/yeniden sıralama çağrısı öncesinde (`beforeDispatch`) ve sonrasında ve
+  teslimden hemen önce `revalidate` yapılır; teslimden sonra yalnızca iptal denetlenir. Yetki/rıza değişimi
+  `AUTHORIZATION_CHANGED`, yetki kaynağı hatası özgün koduyla, doğrulama zaman aşımı `AI_TIMEOUT`, istemci iptali
+  `AI_CANCELLED` ile kapalı başarısız olur; bu hatalar olağan model hatası gibi yutulmaz.
+- **Doğrulama durumu:** Belirlenimci kapılar, şema/tamlık denetimleri, bütçe ve yerel onarım değişmezleri
+  kontrollü sahte ağ geçidiyle **doğrulandı**; anlatı kapsamı ve üç yollu karar simüle denetçiyle **kısmen
+  doğrulandı** (simülasyon gerçek model davranışı değildir); gerçek denetçi kalitesi, kurum içi DeepSeek/Qwen
+  nitelendirmesi ve kör insan değerlendirmesi **doğrulanmadı**.
 
 ## 9. Model rolleri ve nitelendirme politikası
 

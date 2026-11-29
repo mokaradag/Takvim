@@ -278,21 +278,23 @@ model nitelendirmesi, bağımsız denetçi / yeniden sıralayıcı canlı kalibr
 **bekliyor** (kabul koşulları karşılanmadan TAMAMLANDI yapılmaz).
 
 1. **Amaç ve kullanıcı değeri** — Olgusal hataları, iyi yazılmış düzyazıyı yok etmeden yerinde düzeltmek.
-2. **İşlevsel kapsam** — Bağlamsal nesnel olgu doğrulaması (sayı, yüzde, oran, süre, tarih/aralık, görev durumu, kesit
-   sonrası değişim, tarihsiz tamamlanma gecikme yasağı, kronoloji tersinmesi, bilinmeyen-sıfır ayrımı, planlı
-   Şekil/Tablo göndermeleri, zorunlu olgu/bütünlük açıklamaları, yazar iddia eki çapraz denetimi; Türkçe dilbilimsel
-   normalleştirme); zorunlu bağımsız anlamsal destek denetimi (`4i-denetim-1`, bağımsız model kimlik doğrulaması veya
-   eşdeğer inceleme, bütçe korumalı isteğe bağlı yeniden sıralama); paragraf/cümle düzeyinde yerel onarım
-   (`4i-onarim-1`); sınırlı deneme (paragraf başına ≤ 2, anlamsal gerektirenlerde ≤ 1, rapor başına ≤ 8); belirlenimci
-   son çare (çıkar/inceleme işareti); kritik hata ve insan incelemesi politikası.
+2. **İşlevsel kapsam** — Atıf temelli belirlenimci doğrulama (gizlilik/güvenlik kesin kapıları, uydurma kod/varlık,
+   geçersiz takvim tarihi, planlı Şekil/Tablo göndermeleri, dar yapısal ölçü çerçevesinde gösterilebilir çelişki,
+   bilinmeyen-sıfır ayrımı, zorunlu olgu anahtarları; desteklenmeyen değer ve kurulamayan ilişkiler anlamsal
+   ipucu); gerçek anlatı üzerinde sunucu kimlikli cümle (`H#`) ve açıklama/olgu (`A#`) hedefleriyle zorunlu bağımsız
+   anlamsal destek denetimi (`4i-denetim-1`, bağımsız model kimlik doğrulaması veya eşdeğer inceleme, bütçe korumalı
+   isteğe bağlı yeniden sıralama); paragraf/cümle düzeyinde yerel onarım (`4i-onarim-1`); sınırlı deneme (paragraf
+   başına ≤ 2, anlamsal gerektirenlerde ≤ 1, rapor başına ≤ 8); belirlenimci son çare (çıkar/inceleme işareti);
+   kritik hata ve insan incelemesi politikası.
 3. **Yeniden kullanılan altyapı** — 4I-A kanıt paketi (`4i-kanit-1`, `E#`/`F#`), 4I-B bölüm planı/yazar izdüşümü ve
    `writeExecutiveReportDraft`, anlamsal katmanın `AI_PROFILES.RERANK` profili, `aiGateway.js`, `aiModelRegistry.js`.
 4. **Mimari sınırlar** — Birebir cümle eşleşmesi aranmaz; paragraf hazır sunucu metniyle değiştirilmez; bütün rapor
    tek ifade için reddedilmez; etkilenmeyen paragraflar bayt bayt korunur; kesin kapılar onarılamazsa rapor
    yayımlanmaz ama taslak korunur; model adı iş kodunda geçmez; yeni HTTP ucu, kalıcı tablo, işçi veya bağımlılık yok.
-5. **Beklenen dosya ve bileşenler** — `src/domain/ai/report/reportClaims.js` (Türkçe normalleştirme, olgu defteri,
-   bağlamsal nesnel doğrulama ve belirlenimci kanıt seçici), `src/domain/ai/report/reportReview.js` (`4i-denetim-1` ve
-   `4i-onarim-1` istem/ayrıştırıcı ve belirlenimci son çare), `src/server/ai/report/reportRepair.js` (bütçe, bağımsız
+5. **Beklenen dosya ve bileşenler** — `src/domain/ai/report/reportTurkishText.js` (karşılaştırma katlaması, belirteç,
+   cümle, rakam ve kararlı tarih biçimleri), `src/domain/ai/report/reportClaims.js` (yetkili kanıt dizini, atıf temelli
+   doğrulama, güvenlik kapıları ve belirlenimci kanıt seçici), `src/domain/ai/report/reportReview.js` (`4i-denetim-1`
+   hedef hazırlama, istem/ayrıştırıcı, `4i-onarim-1` ve belirlenimci son çare), `src/server/ai/report/reportRepair.js` (bütçe, bağımsız
    kimlik denetimi, yaşam döngüsü yetki doğrulaması ve uçtan uca yürütücü), `src/domain/ai/aiModelRegistry.js`
    (`AI_REPORT_PROFILES.REVIEW = 'report.review'`, eşlemesiz), `src/server/ai/aiGateway.js` (`allowRetry` denetimi),
    `scripts/yonetici-dogrulama-onizleme.mjs`, `test/ai-executive-report-repair.test.mjs`.
@@ -475,7 +477,8 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-11-25 | R3/R5/R7 gün sonu veri anı işareti sarma katmanında eşdeğer kapanış anına eşlenir | Fikstür ve 4I-A sözleşmesi gevşetilmeden tutarlılık |
 | 2026-11-28 | Bağımsız denetçi profili (`report.review`) `AI_REPORT_PROFILES` içine eşlemesiz eklendi; bağımsızlık profil adıyla değil yapılandırılan ve bildirilen model kimliğiyle sınanır | Yazarla aynı modele yönlendirilmiş denetçi bağımsız sayılamaz; nitelendirmesiz profil kapalı kalır |
 | 2026-11-28 | 4I-C bütçesi sunucuda eşzamanlı ve geri alınamaz sayaçla (`1 + ≤8 + ≤2 = ≤11`) uygulanır; isteğe bağlı yeniden sıralama zorunlu anlamsal denetim payını tüketemez | Başarısız/zaman aşımı çağrıları ve paralel istekler bütçeyi aşamaz; son denetim korunur |
-| 2026-11-28 | Nesnel doğrulama değer varlığıyla yetinmez; Türkçe Unicode sözcük sınırlarıyla yerel ölçü, varlık ve dönem bağlamında eşleme yapar; yetkisiz varlık adları bulgu/alıntı/hata çıktısına yansıtılmaz | Doğru sayının yanlış varlığa/döneme yazılmasını engeller; kapalı varlık sızıntısını önler |
+| 2026-11-28 | Nesnel doğrulama değer varlığıyla yetinmez; yetkisiz varlık adları bulgu/alıntı/hata çıktısına yansıtılmaz | Doğru sayının yanlış varlığa/ölçüye yazılmasını engeller; kapalı varlık sızıntısını önler |
+| 2026-11-29 | Kapsamlı Türkçe sezgisel çözümleyici kaldırıldı: belirlenimci katman yalnızca gösterilebilir çelişki ve kesin kapıları karara bağlar; yorum gerektiren ilişkiler sunucu kimlikli cümle/açıklama hedefleriyle zorunlu anlamsal denetime gider; ek üretim gömme çağrısı eklenmedi | Sözcük listesi birikimi yanlış kesinlik ve sürekli yeni bulgu üretiyordu; tavan (`≤ 11`) ve ileti sınırları değişmeden tam anlatı kapsamı |
 
 ---
 
@@ -625,3 +628,24 @@ için ≤ 1 deneme) ve ileti sınırları (32 KiB) değiştirilmedi; yeni bağı
   girdileriyle doğrulanır (temiz 40, kritik bulgulu 8, kesin kapı 0; önceki tarama 30/18).
 - **Canlı model ve insan değerlendirmesi:** bu turda da canlı model koşusu, kurum içi nitelendirme ya da kör insan puanlaması
   yapılmadı; sahte ağ geçidi sonuçları nitelendirme yerine geçmez.
+
+### 2026-11-29 — Aşama 4I-C mimari sadeleştirme (atıf temelli doğrulama ve anlatı kapsamı)
+
+Onaylanan B seçeneğiyle PR korunarak Türkçe iddia doğrulama çekirdeği değiştirildi; sözleşme kimlikleri (`4i-kanit-1`,
+`4i-yazim-1`, `4i-onarim-1`), çağrı tavanı (`1 + ≤ 8 + ≤ 2 = ≤ 11`), 32 KiB ileti sınırı ve 4I-B yazar sözleşmesi
+değiştirilmedi; birleştirilmemiş `4i-denetim-1` sözleşmesi sunucu kimlikli hedeflere daraltıldı. Önceki turda eklenen
+köprü sözcük, fiil kökü, dönem tümceciği, alt küme, ölçü ipucu, sayı sözcüğü ve tamamlanma yüklemi sınıflandırıcıları
+(yukarıdaki 2026-11-28 kaydında anılan) **kaldırıldı**.
+
+- **Belirlenimci katman:** gizlilik/güvenlik kesin kapıları, uydurma kod/varlık, geçersiz takvim tarihi, plan dışı
+  Şekil/Tablo, dar yapısal ölçü çerçevesinde gösterilebilir çelişki ve bilinmeyen-sıfır ayrımı; desteklenmeyen
+  değer/tarih anlamsal ipucu olur. Yetkisiz koddan (`PRJ-ATLAS`) görünür ad (`Atlas`) da yasaklanır.
+- **Anlatı kapsamı:** her cümle `H#`, her bütünlük açıklaması ve belirlenimci eşleşmeyen her zorunlu olgu `A#`; her
+  hedef tam olarak bir değerlendirme almalıdır; ekte olmayan cümle doğrulama dışında kalamaz.
+- **Ölçüm (üretim kodu, `reportClaims.js` + `reportTurkishText.js` + `reportReview.js` + `reportRepair.js`):** satır
+  5.751 → 3.438; düzenli ifade 119 → 59; sabitten kurulan dinamik düzenli ifade 16 → 0; sözcük listesi girdisi 540 → 172.
+- **Arşiv (48 taslak, sentetik denetçisiz belirlenimci tarama):** kesin kapı 0, belirlenimci kritik bulgu 0; 1.411 cümle
+  hedefi, 51 açıklama hedefi, 5 anlamsal zorunlu olgu hedefi. Temiz tarama doğruluk kanıtı değildir.
+- **Çekişmeli matris (23 vaka, simüle denetçi):** belirlenimci katman 6/16 bozulmayı tek başına engeller, 10/16'sını
+  zorunlu anlamsal denetime yönlendirir; doğru 7 vakada yanlış pozitif yok. Gerçek denetçi kalitesi ölçülmedi.
+- **Canlı model ve insan değerlendirmesi:** yapılmadı; kurum içi nitelendirme ve kör insan puanlaması bekliyor.

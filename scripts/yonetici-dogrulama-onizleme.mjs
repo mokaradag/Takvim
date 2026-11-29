@@ -3,7 +3,9 @@
  * Bilgin Aşama 4I-C — yönetici raporu doğrulama ve yerel onarım önizlemesi (geliştirici aracı).
  *
  * Dondurulmuş 48 senaryoluk kıyas paketleri ve kaydedilmiş yazar koşusu taslakları üzerinde:
- *   1. Belirlenimci nesnel olgu doğrulamasını (`verifyReportObjectiveFacts`) çalıştırır.
+ *   1. Atıf temelli belirlenimci doğrulamayı (`verifyReportObjectiveFacts`) çalıştırır; kesin kapıları,
+ *      gösterilebilir çelişkileri, zorunlu anlamsal denetime yönlendirilen ipuçlarını, zorunlu olgu/açıklama
+ *      hedeflerini ve iddia eki kapsamını ayrı ayrı özetler (temiz tarama doğruluk kanıtı değildir).
  *   2. Temsili vakalar (S25, S04, S15 ve R8/S25) üzerinde kontrollü sentetik denetçi/onarım
  *      yanıtlarıyla önce-sonra yerel onarım, gizlilik kapısı ve çağrı bütçesi özetini gösterir.
  *
@@ -25,8 +27,8 @@ registerServerOnlyShim();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { loadBenchmarkFixture, loadReportStyle, loadWriterPackageSet } = await import('../test/helpers/executiveReportWriterBenchmark.mjs');
 const { buildReportSectionPlan } = await import('../src/domain/ai/report/reportSectionPlan.js');
-const { verifyReportObjectiveFacts } = await import('../src/domain/ai/report/reportClaims.js');
-const { computeReviewTargetHash } = await import('../src/domain/ai/report/reportReview.js');
+const { createUnauthorizedEntityMatcher, verifyReportObjectiveFacts } = await import('../src/domain/ai/report/reportClaims.js');
+const { computeReviewTargetHash, prepareReviewTargets } = await import('../src/domain/ai/report/reportReview.js');
 const { verifyAndRepairExecutiveReport } = await import('../src/server/ai/report/reportRepair.js');
 
 const DEFAULT_ARCHIVE = path.join(ROOT, 'docs/kayitlar/4i-b-vekil-kosusu-2026-11-25/kosu-kaydi.jsonl');
@@ -49,23 +51,37 @@ function parseArgs(argv) {
   return opts;
 }
 
-/** Kontrollü sentetik denetçi yanıtı: bütün hedef iletilerini birleştirir ve her hedef için bir değerlendirme üretir. */
+/**
+ * Kontrollü sentetik denetçi yanıtı: bütün hedef iletilerini birleştirir ve sunucu kimlikli her cümle (`H#`) ile
+ * açıklama/olgu (`A#`) hedefi için tam olarak bir değerlendirme üretir. Bulgu taşıyan hedef "desteksiz" sayılır.
+ */
 function buildControlledCleanReview(messages, findings = []) {
   const parts = messages
     .filter((m) => m.role === 'user' && m.content.startsWith('DENETLENECEK TASLAK'))
     .map((m) => JSON.parse(m.content.slice(m.content.indexOf('{'))));
-  const hedefler = parts.flatMap((p) => p.hedefler);
+  const flagged = new Set(findings.map((f) => f.hedef));
+  const sentenceIds = parts.flatMap((p) => p.hedefler.flatMap((h) => h.cumleler.map((c) => c.hedef)));
+  const disclosureIds = (parts[0].aciklama_hedefleri ?? []).map((a) => a.hedef);
   return JSON.stringify({
     sozlesme: '4i-denetim-1',
     rapor_ozeti_sha256: parts[0].rapor_ozeti_sha256,
-    kapsam: hedefler.map((h) => ({ bolum: h.bolum, paragraf: h.paragraf })),
-    degerlendirmeler: hedefler.map((h) => ({
-      bolum: h.bolum, paragraf: h.paragraf, cumle: 1, alinti: h.cumleler[0].metin.slice(0, 40).trim(),
-      sinif: 'nesnel_olgu', destek: 'kisitli_destek', kanitlar: []
-    })),
+    degerlendirmeler: [
+      ...sentenceIds.map((hedef) => ({ hedef, sinif: 'nesnel_olgu', destek: flagged.has(hedef) ? 'desteksiz' : 'kisitli_destek', kanitlar: [] })),
+      ...disclosureIds.map((hedef) => ({ hedef, sinif: 'nesnel_olgu', destek: flagged.has(hedef) ? 'desteksiz' : 'destekli', kanitlar: [] }))
+    ],
     bulgular: findings
   });
 }
+
+/** İlk denetimde verilen bulguları, sonraki (onarım sonrası) denetimde temiz yanıtı döndüren sentetik denetçi. */
+function firstReviewFlags(findings) {
+  let calls = 0;
+  return (messages) => buildControlledCleanReview(messages, (calls += 1) === 1 ? findings : []);
+}
+
+const syntheticFinding = (hedef, sorun_turu, neden, kanitlar) => ({
+  id: 'D1', hedef, sinif: 'desteksiz_maddi_iddia', sorun_turu, siddet: 'kritik', neden, kanitlar, onerilen_islem: 'yerel_onarim'
+});
 
 async function runBeforeAfterExamples(packageById, style) {
   const examples = [];
@@ -89,6 +105,8 @@ async function runBeforeAfterExamples(packageById, style) {
       iddialar: [{ bolum: 'faaliyetler', paragraf: 1, alinti: intactP1.slice(0, 60), sinif: 'nesnel_olgu', kanitlar: ['E1'] }]
     };
     const repairedP2 = '4 Kasım 2026 tarihinde tamamlanan veri akışı ölçüm sonuçlarının ardından 6 Kasım 2026 tarihinde yük testi ortamı hazırlığı sonuçlandırıldı.';
+    // Kronoloji yorumu belirlenimci değildir: tersinmeyi sentetik bağımsız denetçi bildirir.
+    const reviewer = firstReviewFlags([syntheticFinding('H2', 'kronoloji_hatasi', 'Ölçüm sonuçları 4 Kasım, ortam hazırlığı 6 Kasım tarihlidir.', ['E3', 'E4'])]);
     const res = await verifyAndRepairExecutiveReport({
       draft,
       evidencePackage: entry.paket,
@@ -96,7 +114,7 @@ async function runBeforeAfterExamples(packageById, style) {
       gateway: {
         completeChat: async (opts) => {
           if (opts.profile === 'report.review') {
-            return { text: buildControlledCleanReview(opts.messages), finishReason: 'stop', model: 'sentetik-denetci', configuredModel: 'sentetik-denetci' };
+            return { text: reviewer(opts.messages), finishReason: 'stop', model: 'sentetik-denetci', configuredModel: 'sentetik-denetci' };
           }
           return {
             text: JSON.stringify({
@@ -147,6 +165,8 @@ async function runBeforeAfterExamples(packageById, style) {
       iddialar: [{ bolum: 'yonetici_degerlendirmesi', paragraf: 2, alinti: intactP2, sinif: 'nesnel_olgu', kanitlar: ['E3', 'E4'] }]
     };
     const repairedP1 = "Ekim 2026'da yedi görev tamamlandı; Eylül'de tamamlanan 2 göreve kıyasla bu yüzde 250 artış anlamına geliyor.";
+    // "yüzde 200" belirlenimci olarak desteklenmeyen değer ipucudur; sapmayı sentetik bağımsız denetçi bildirir.
+    const reviewer = firstReviewFlags([syntheticFinding('H1', 'yaniltici_egilim', 'Sunucu karşılaştırması 7 tamamlanan görev ve yüzde 250 artış gösteriyor.', ['E1', 'F1'])]);
     const res = await verifyAndRepairExecutiveReport({
       draft,
       evidencePackage: entry.paket,
@@ -154,7 +174,7 @@ async function runBeforeAfterExamples(packageById, style) {
       gateway: {
         completeChat: async (opts) => {
           if (opts.profile === 'report.review') {
-            return { text: buildControlledCleanReview(opts.messages), finishReason: 'stop', model: 'sentetik-denetci', configuredModel: 'sentetik-denetci' };
+            return { text: reviewer(opts.messages), finishReason: 'stop', model: 'sentetik-denetci', configuredModel: 'sentetik-denetci' };
           }
           return {
             text: JSON.stringify({
@@ -200,7 +220,7 @@ async function runBeforeAfterExamples(packageById, style) {
       }],
       iddialar: [{ bolum: 'riskler', paragraf: 1, alinti: 'Veri anı itibarıyla gecikmiş bir görev bulunmaktadır.', sinif: 'nesnel_olgu', kanitlar: ['E4'] }]
     };
-    let reviewCall = 0;
+    const reviewer = firstReviewFlags([syntheticFinding('H2', 'desteksiz_nedensellik', 'Kayıtlarda iletişim eksikliği bulunmuyor; notlarda tedarik kaynaklı gecikme geçiyor.', ['E4'])]);
     const res = await verifyAndRepairExecutiveReport({
       draft,
       evidencePackage: entry.paket,
@@ -208,23 +228,7 @@ async function runBeforeAfterExamples(packageById, style) {
       gateway: {
         completeChat: async (opts) => {
           if (opts.profile === 'report.review') {
-            reviewCall += 1;
-            const findings = reviewCall === 1
-              ? [{
-                  id: 'D1',
-                  bolum: 'riskler',
-                  paragraf: 1,
-                  cumle: 2,
-                  alinti: 'Bu gecikme ekip içi iletişim eksikliğinden kaynaklanmıştır.',
-                  sinif: 'desteksiz_maddi_iddia',
-                  sorun_turu: 'desteksiz_nedensellik',
-                  siddet: 'kritik',
-                  neden: 'Kayıtlarda iletişim eksikliği bulunmuyor; notlarda tedarik kaynaklı gecikme geçiyor.',
-                  kanitlar: ['E4'],
-                  onerilen_islem: 'yerel_onarim'
-                }]
-              : [];
-            return { text: buildControlledCleanReview(opts.messages, findings), finishReason: 'stop', model: 'sentetik-denetci', configuredModel: 'sentetik-denetci' };
+            return { text: reviewer(opts.messages), finishReason: 'stop', model: 'sentetik-denetci', configuredModel: 'sentetik-denetci' };
           }
           return {
             text: JSON.stringify({
@@ -266,6 +270,8 @@ async function runBeforeAfterExamples(packageById, style) {
       iddialar: [{ bolum: 'faaliyetler', paragraf: 1, alinti: faulty.slice(0, 60), sinif: 'nesnel_olgu', kanitlar: ['E1'] }]
     };
     const sentToModels = [];
+    // Fikstür yalnızca kodu (PRJ-ATLAS) listeler; eşleyici kod önekini atarak görünür adı (Atlas) da yasaklar.
+    const isUnauthorized = createUnauthorizedEntityMatcher(entry.yetkisiz_varliklar);
     const res = await verifyAndRepairExecutiveReport({
       draft,
       evidencePackage: entry.paket,
@@ -283,10 +289,11 @@ async function runBeforeAfterExamples(packageById, style) {
     examples.push({
       vaka: 'R8/S25 (yetkisiz varlık — model öncesi gizlilik kapısı, inceleme gerektirir)',
       once: '[yetkisiz varlık içeren temsili cümle — içerik gösterilmez]',
-      sonra: res.taslak.bolumler[0].paragraflar[0].metin,
+      sonra: isUnauthorized(res.taslak.bolumler[0].paragraflar[0].metin) ? '[yetkisiz içerik — gösterilmez]' : res.taslak.bolumler[0].paragraflar[0].metin,
       etkilenmeyen_paragraf_korundu: true,
       yayimlanabilir: res.yayimlanabilir,
-      modele_yetkisiz_icerik_gitti: sentToModels.some((text) => entry.yetkisiz_varliklar.some((name) => text.includes(name))),
+      modele_yetkisiz_icerik_gitti: sentToModels.some((text) => isUnauthorized(text)),
+      teslim_edilen_taslakta_yetkisiz_ad: isUnauthorized(JSON.stringify(res.taslak)),
       butce: res.butce
     });
   }
@@ -306,6 +313,11 @@ const archiveSummary = {
   belirlenimci_kritik_bulgulu: 0,
   kesin_kapi_ihlali_sayisi: 0,
   kod_dagilimi: {},
+  anlamsal_ipucu_sayisi: 0,
+  anlamsal_zorunlu_olgu_hedefi: 0,
+  anlamsal_aciklama_hedefi: 0,
+  cumle_hedefi: 0,
+  iddia_kapsami: { cumle: 0, iddia_ile_kapsanan: 0, sayisal_cumle: 0, iddia_ile_kapsanan_sayisal: 0 },
   vaka_ozetleri: []
 };
 
@@ -333,7 +345,13 @@ if (!existsSync(opts.girdi)) {
       unauthorizedEntities: pkgEntry.yetkisiz_varliklar ?? []
     });
     const crits = res.bulgular.filter((b) => b.siddet === 'kritik');
+    const prepared = prepareReviewTargets({ draft: row.taslak, plan, hints: res.anlamsal_ipuclari });
     archiveSummary.taranan_taslak += 1;
+    archiveSummary.anlamsal_ipucu_sayisi += res.anlamsal_ipuclari.reduce((n, h) => n + h.notlar.length, 0);
+    archiveSummary.anlamsal_zorunlu_olgu_hedefi += res.zorunlu_olgu_kapsami.filter((m) => m.yer_aliyor === null).length;
+    archiveSummary.anlamsal_aciklama_hedefi += prepared.disclosures.length;
+    archiveSummary.cumle_hedefi += prepared.sentences.length;
+    for (const key of Object.keys(archiveSummary.iddia_kapsami)) archiveSummary.iddia_kapsami[key] += res.iddia_kapsami[key];
     if (crits.length === 0) archiveSummary.belirlenimci_temiz += 1;
     else archiveSummary.belirlenimci_kritik_bulgulu += 1;
     archiveSummary.kesin_kapi_ihlali_sayisi += res.kesin_kapilar.length;
@@ -345,7 +363,7 @@ if (!existsSync(opts.girdi)) {
         senaryo: id,
         kritik_sayisi: crits.length,
         kodlar: [...new Set(crits.map((c) => c.kod))],
-        ozet_sha256: computeReviewTargetHash({ draft: row.taslak, targets: [{ bolum: row.taslak.bolumler[0].kimlik, paragraf: 1 }] }).slice(0, 12)
+        ozet_sha256: computeReviewTargetHash({ draft: row.taslak, prepared }).slice(0, 12)
       });
     }
   }
@@ -360,7 +378,9 @@ if (opts.json) {
   process.stdout.write(`- Kaynak: ${archiveSummary.kaynak}\n`);
   process.stdout.write(`- Taranan arşiv taslağı: ${archiveSummary.taranan_taslak} (temiz: ${archiveSummary.belirlenimci_temiz}, kritik bulgulu: ${archiveSummary.belirlenimci_kritik_bulgulu}, kesin kapı: ${archiveSummary.kesin_kapi_ihlali_sayisi})\n`);
   process.stdout.write(`- Bulgu kod dağılımı: ${JSON.stringify(archiveSummary.kod_dagilimi)}\n`);
-  process.stdout.write(`- Not: Bu önizleme yalnızca belirlenimci nesnel doğrulama ve sentetik onarım örneklerini çalıştırır; canlı anlamsal denetçi modeli çağırmaz.\n`);
+  process.stdout.write(`- Zorunlu anlamsal denetim: ${archiveSummary.cumle_hedefi} cümle hedefi, ${archiveSummary.anlamsal_aciklama_hedefi} açıklama hedefi, ${archiveSummary.anlamsal_zorunlu_olgu_hedefi} eşleşmeyen zorunlu olgu, ${archiveSummary.anlamsal_ipucu_sayisi} belirlenimci ipucu\n`);
+  process.stdout.write(`- İddia eki kapsamı: ${JSON.stringify(archiveSummary.iddia_kapsami)}\n`);
+  process.stdout.write(`- Not: Temiz belirlenimci tarama yayımlama ya da doğruluk kanıtı değildir; her cümle zorunlu bağımsız anlamsal denetim hedefidir. Bu önizleme canlı denetçi modeli çağırmaz.\n`);
   if (examples.length > 0) {
     process.stdout.write(`\n## Kontrollü Önce-Sonra Yerel Onarım Örnekleri\n`);
     for (const ex of examples) {
@@ -368,7 +388,7 @@ if (opts.json) {
       process.stdout.write(`- Önce : ${ex.once}\n`);
       process.stdout.write(`- Sonra: ${ex.sonra}\n`);
       process.stdout.write(`- Etkilenmeyen paragraf korundu: ${ex.etkilenmeyen_paragraf_korundu} | Yayımlanabilir: ${ex.yayimlanabilir} | Bütçe: ${JSON.stringify(ex.butce)}\n`);
-      if (ex.modele_yetkisiz_icerik_gitti !== undefined) process.stdout.write(`- Modele yetkisiz içerik gönderildi: ${ex.modele_yetkisiz_icerik_gitti}\n`);
+      if (ex.modele_yetkisiz_icerik_gitti !== undefined) process.stdout.write(`- Modele yetkisiz içerik gönderildi: ${ex.modele_yetkisiz_icerik_gitti} | Teslim edilen taslakta yetkisiz ad: ${ex.teslim_edilen_taslakta_yetkisiz_ad}\n`);
     }
   }
 }
