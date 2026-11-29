@@ -146,15 +146,19 @@ export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceO
       }
       entry.taskReferences = [...references.values()];
     },
-    async loadCardPopulations(ids, load) {
+    async loadCardPopulations(ids, load, assertActive) {
       const wanted = new Set(ids);
+      const loaded = [];
       for (const entry of entries) {
         if (!entry.valid || !wanted.has(entry.id) || typeof entry.cardPopulation !== 'function') continue;
         const pending = entry.cardPopulation;
         entry.cardPopulation = null;
         const population = await load(pending);
-        if (entry.valid) entry.cardPopulation = population;
+        loaded.push([entry, population]);
       }
+      // İptal edilen turda önce tamamlanan önizlemeler de yayımlanmaz.
+      assertActive();
+      for (const [entry, population] of loaded) if (entry.valid) entry.cardPopulation = population;
     },
     invalidateAuthorization(epoch, validate = null) {
       for (const entry of entries) if (validate ? !validate(entry) : entry.authorizationEpoch !== epoch) invalidate(entry);

@@ -180,10 +180,9 @@ export function turnViolations(result, expect, { live = false } = {}) {
   if (expect.scopeDenied && !/yönetim kapsamınız bulunmuyor|management scope/.test(content)) problems.push('kapsam reddi metni yok');
   if (expect.level && !every((row) => row.params.teamLevel === expect.level.toUpperCase())) problems.push('örgütsel düzey her okumada korunmadı');
   // Aşama G: çok kapsamlı planda her kapsamın KENDİ nüfusu okunur; beklenmeyen kapsam okunmaz. Yetkisi olmadığı sunucuca
-  // okumadan önce bilinen kapsam (`optional`) okunmak zorunda değildir; okunursa da yetki reddiyle sonuçlanır.
+  // okumadan önce bilinen kapsam (`optional`) başarıyla okunamaz ve kanıt üretemez.
   // Her kapsam türü kendi okuma imzasıyla eşlenir: kendi (me), ekip (team + düzey), adlı kişi (person + Sicil), adlı proje (proje
-  // kimliği, sorumlu koşulu yok), görünür bütün işler/projeler (koşulsuz görev okuması ya da portföy). Yetkisiz kapsam (`optional`)
-  // okunmak zorunda değildir; okunduysa kanıt üretmemelidir (yetki reddi).
+  // kimliği, sorumlu koşulu yok), görünür bütün işler/projeler (koşulsuz görev okuması ya da portföy).
   if (expect.layers) {
     const level = (layer) => (layer.level ? layer.level.toUpperCase() : '');
     // Kendi ve ekip kapsamının proje kısıtı imzanın parçasıdır: tek projeyle daraltılmış okuma kısıtsız kapsamın okuması sayılmaz.
@@ -220,7 +219,12 @@ export function turnViolations(result, expect, { live = false } = {}) {
     // Kanıtın kapsam imzası okumanınkiyle aynıdır (adlı kişi ve proje dahil): yetkisiz adlı kapsamın kanıtı da yakalanır.
     const evidenceKey = (row) => signature(row.data?.filters || {});
     for (const layer of expect.layers.filter((layer) => layer.optional)) {
-      if ((result.evidence || []).some((row) => matches(layer, evidenceKey(row)))) problems.push(`yetkisiz kapsamın kanıtı var: ${layer.scope}${layer.level ? `/${layer.level}` : ''}`);
+      const label = layer.level ? `${layer.scope}/${layer.level}` : layer.scope;
+      if (okKeys.some((key) => matches(layer, key)) || allowsPortfolio(layer) && portfolioRead) {
+        problems.push(`yetkisiz kapsam başarıyla okundu: ${label}`);
+      }
+      if ((result.evidence || []).some((row) => row.tool === 'rota_portfolio_summary'
+        ? allowsPortfolio(layer) : matches(layer, evidenceKey(row)))) problems.push(`yetkisiz kapsamın kanıtı var: ${label}`);
     }
     // Her kapsamın KENDİ yönleri o kapsamın kanıtıyla karşılanmalıdır: bir kapsamın yönü başka kapsamın okumasıyla ya da özet okumasıyla
     // geçmez. Okuma bütçesine sığmayan yön yalnızca adıyla bildirildiyse (atlanan yön notu) kabul edilir.

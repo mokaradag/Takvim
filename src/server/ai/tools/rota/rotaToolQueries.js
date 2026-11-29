@@ -1142,10 +1142,10 @@ ${visibleTasks()}
   WHERE @selectedBaseline IS NOT NULL AND s.BaselineId = @selectedBaseline
   ORDER BY s.TaskId;
 
-  SELECT COUNT(*) AS AddedSinceBaseline
+  SELECT t.TaskId, t.Title, t.Status, t.PlannedStart, t.PlannedFinish, t.TargetFinish
   FROM #AiTasks visible
   JOIN dbo.MR_Tasks t ON t.TaskId = visible.TaskId
-  WHERE @selectedBaseline IS NOT NULL AND t.ProjectId = @projectId
+  WHERE t.ProjectId = @projectId AND visible.AccessLevel = 'FULL'
     AND NOT EXISTS (
       SELECT 1 FROM dbo.MR_TaskBaselineSnapshots s
       WHERE s.BaselineId = @selectedBaseline AND s.TaskId = t.TaskId
@@ -1156,7 +1156,7 @@ ${visibleTasks()}
   ELSE
   BEGIN
     SELECT CAST(NULL AS uniqueidentifier) AS TaskId WHERE 1 = 0;
-    SELECT 0 AS AddedSinceBaseline;
+    SELECT CAST(NULL AS uniqueidentifier) AS TaskId WHERE 1 = 0;
     SELECT CAST(NULL AS uniqueidentifier) AS TaskId, CAST(NULL AS uniqueidentifier) AS ProjectId WHERE 1 = 0;
   END
 

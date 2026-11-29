@@ -266,7 +266,7 @@ export async function readBaseline(executor, scope, { projectId, baselineId = nu
   const request = scoped(executor, scope, { projectId });
   request.input('baselineId', sql.UniqueIdentifier, baselineId);
   request.input('maxRows', sql.Int, maxRows + 1);
-  const [baselineRows = [], [selection] = [], snapshotRows = [], [added] = [], populationRows = []] = recordsets(await request.query(AI_TOOL_BASELINE_SQL));
+  const [baselineRows = [], [selection] = [], snapshotRows = [], addedRows = [], populationRows = []] = recordsets(await request.query(AI_TOOL_BASELINE_SQL));
   if (Number(selection?.BaselineTotal) > TOOL_LIMITS.maxAnalyzedTasks) throw new ToolError(TOOL_ERROR_CODES.RESULT_TOO_LARGE);
   const { rows, truncated } = capped(snapshotRows, maxRows);
   return {
@@ -276,7 +276,7 @@ export async function readBaseline(executor, scope, { projectId, baselineId = nu
     baselinesTruncated: Number(selection?.BaselineTotal || 0) > baselineRows.length,
     snapshots: rows,
     truncated,
-    addedSinceBaseline: Number(added?.AddedSinceBaseline || 0),
+    added: addedRows,
     population: populationOf(populationRows)
   };
 }

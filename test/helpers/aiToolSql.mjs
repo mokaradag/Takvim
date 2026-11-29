@@ -813,15 +813,15 @@ function baseline(db, params) {
     })
     : [];
   const added = selected
-    ? db.tasks.filter((task) => same(task.ProjectId, params.projectId)
-      && !snapshotIds.has(upper(task.TaskId))).length
-    : 0;
+    ? [...scope.visible.values()].map(({ task }) => task).filter(task => same(task.ProjectId, params.projectId)
+      && !snapshotIds.has(upper(task.TaskId)))
+    : [];
   return [
     ordered.slice(0, 10).map((row) => ({ BaselineId: row.BaselineId, Name: row.Name, CreatedAt: row.CreatedAt, IsPrimary: row.IsPrimary ? 1 : 0,
       SnapshotCount: (() => { const count = db.taskBaselineSnapshots.filter((snapshot) => same(snapshot.BaselineId, row.BaselineId)).length; return count >= Number(params.analysisMaxRows) ? null : count; })() })),
     [{ ProjectFull: full ? 1 : 0, SelectedBaselineId: selected?.BaselineId ?? null, BaselineTotal: ordered.length }],
     snapshots,
-    [{ AddedSinceBaseline: added }],
+    added,
     selected ? populationRows([...scope.visible.values()]) : []
   ];
 }

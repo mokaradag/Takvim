@@ -278,3 +278,40 @@ for (const totalSelected of [true, false]) {
     assert.deepEqual(new Set(card.items.map(item => item.id)), new Set(matching.map(id => id.toLowerCase())));
   });
 }
+
+for (const accessLost of [false, true]) {
+  test(`baz plandan sonra eklenen görev sayımı yalnızca eklenenleri açar (${accessLost ? 'teslim yetkisi daraldı' : 'tam erişim'})`, async (t) => {
+    const seed = rotaToolSeed();
+    const existing = [TASKS.OVERDUE, TASKS.DUE_SOON];
+    const added = [TASKS.DONE, TASKS.UNASSIGNED];
+    seed.tasks = seed.tasks.filter(task => task.ProjectId !== PROJECTS.FULL || [...existing, ...added].includes(task.TaskId));
+    seed.taskBaselineSnapshots = seed.taskBaselineSnapshots.filter(row => [...existing, TASKS.DELETED_BASELINE].includes(row.TaskId));
+    const stack = stackFor(t, { seed });
+    const request = { operation: 'value', metrics: ['baseline.addedSinceBaseline', 'baseline.compared'],
+      population: { tool: 'rota_baseline_compare' },
+      entities: [{ type: 'project', text: 'Radar Modernizasyonu' }] };
+    const declaration = JSON.parse(declared(request, { language: 'tr' }));
+    declaration.arguments.table = true;
+    stack.provider.enqueue({ type: 'tool-calls', preface: [JSON.stringify(declaration)], calls: [] }, composer(coveringBlocks));
+    if (accessLost) {
+      const { AI_CONVERSATION_APPEND_GROUNDED_ANSWER_SQL: writeAnswer } = await import('../src/server/ai/assistant/conversationQueries.js');
+      stack.db.queryBarrier = { entered: 0, released: Promise.resolve(), match(sql) {
+        if (sql === writeAnswer) stack.db.projects.find(row => row.ProjectId === PROJECTS.FULL).LeadSicil = null;
+        return false;
+      } };
+    }
+    const done = doneOf(await sendTurn({ turnId: randomUUID(), message: 'Radar Modernizasyonu projesinde baz plandan sonra eklenen ve karşılaştırılan görevlerin sayılarını tabloyla göster.' }));
+    if (accessLost) {
+      assert.equal(done.assistantMessage.finishReason, 'not_found');
+      assert.equal(done.evidenceCards, undefined);
+      return;
+    }
+    const content = done.assistantMessage.content;
+    const descriptor = normalizeEvidenceCards(done.evidenceCards);
+    const card = descriptor?.cards.find(item => item.title === 'Baz plandan sonra eklenen görevler');
+    const anchor = descriptor?.anchors.find(item => item.text === '2' && item.card === card?.id);
+    assert.ok(anchor, content);
+    assert.equal(card.total, 2);
+    assert.deepEqual(new Set(card.items.map(item => item.id)), new Set(added));
+  });
+}

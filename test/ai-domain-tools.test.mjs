@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import test from 'node:test';
 import { createAiStack } from './helpers/aiStack.mjs';
 import {
@@ -409,6 +410,55 @@ test('isteğe bağlı önizleme gerekli araç turlarından sonra yüklenir', asy
   await executor.loadCardPopulations([firstId]);
   assert.ok(ledger.requestEntries({ forCards: true })[0].cardPopulation?.rows.size > 0);
   assert.ok(context.stats().queries > queryCount);
+});
+
+test('önizleme yüklenirken iptal sınıflandırılır, süre dolunca yalnız önizleme atlanır', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const scenario of ['önce', 'sorguda', 'sorgudan sonra', 'önizleme süresi']) {
+    const cancel = new AbortController();
+    const ledger = createEvidenceLedger();
+    const entered = Promise.withResolvers();
+    const preview = Promise.withResolvers();
+    const calls = [];
+    const first = { sets: new Map(), rows: new Map() };
+    const context = { loadedScope: () => ({}), sql: (signal, work) => work(signal) };
+    const executor = createToolExecutor({ context, ledger, signal: cancel.signal });
+    for (const label of ['İlk', 'İkinci']) {
+      const id = ledger.register({ tool: 'rota_task_analytics', kind: 'task-analytics', label,
+        generatedAt: NOW.toISOString(), complete: true, counts: { returned: 0, total: 0 }, populationReferences: [] });
+      assert.ok(id);
+      ledger.attachPayload(id, JSON.stringify({}), null, sql => sql(signal => {
+        calls.push(label);
+        if (label === 'İlk') return first;
+        entered.resolve(signal);
+        return preview.promise;
+      }));
+    }
+    if (scenario === 'önce') cancel.abort();
+    const pending = executor.loadCardPopulations(ledger.ids(), { remainingMs: () => 100 });
+    if (scenario === 'önce') {
+      await assert.rejects(pending, { code: 'AI_CANCELLED' });
+      assert.deepEqual(calls, []);
+    } else {
+      const previewSignal = await entered.promise;
+      assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, undefined);
+      if (scenario === 'önizleme süresi') {
+        t.mock.timers.tick(100);
+        await pending;
+        assert.equal(previewSignal.reason.code, 'AI_TIMEOUT');
+        assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, first);
+      } else {
+        if (scenario === 'sorgudan sonra') preview.resolve(first);
+        cancel.abort();
+        await assert.rejects(pending, { code: 'AI_CANCELLED' });
+        assert.equal(ledger.requestEntries({ forCards: true })[0].cardPopulation, undefined);
+      }
+      assert.equal(getEventListeners(previewSignal, 'abort').length, 0);
+    }
+    preview.resolve(first);
+    assert.equal(ledger.requestEntries({ forCards: true })[1].cardPopulation, undefined);
+    assert.equal(getEventListeners(cancel.signal, 'abort').length, 0);
+  }
 });
 
 test('SQL enjeksiyonu ve joker karakterler yalnızca veridir; SQL metni hiçbir zaman birleştirilmez', async (t) => {

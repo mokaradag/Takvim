@@ -128,7 +128,9 @@ for (const [index, item] of selected.entries()) {
       Object.assign(entry, { finish, presentation, compositionRejected: Boolean(trace?.presentation?.rejected?.length
         || trace?.presentation?.reason === 'MODEL_LAYOUT_REPLACED' || rounds.some(round => round.purpose === 'compose' && round.infrastructure)),
       cards: cards?.cards.length || 0, anchors: cards?.anchors.length || 0, problems,
-      taskCounts: { identityVerified: claims.filter(claim => claim.category === 'taskCount' && claim.identityVerified).length, bound: claims.filter(claim => claim.category === 'taskCount' && ['doğru-bağlı', 'biçim-doğrulandı'].includes(claim.result)).length,
+      taskCounts: { identityVerified: claims.filter(claim => claim.category === 'taskCount' && claim.membership === 'tam').length,
+        previewIdentityVerified: claims.filter(claim => claim.category === 'taskCount' && claim.membership === 'önizleme').length,
+        bound: claims.filter(claim => claim.category === 'taskCount' && ['doğru-bağlı', 'biçim-doğrulandı'].includes(claim.result)).length,
         shapeOnly: claims.filter(claim => claim.category === 'taskCount' && claim.result === 'biçim-doğrulandı').length,
         justified: claims.filter(claim => claim.category === 'taskCount' && claim.result === 'gerekçeli-bağsız').length,
         missing: claims.filter(claim => claim.category === 'taskCount' && claim.result === 'beklenmedik-bağsız').length },

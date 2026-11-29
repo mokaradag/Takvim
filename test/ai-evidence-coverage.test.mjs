@@ -76,7 +76,7 @@ for (const scenario of SCENARIOS) {
       problems.push(...taskClaimProblems(claims, expect));
     }
     report.push({ id: `${scenario.set}:${item.id}`, finish: result.answer.finishReason, problems, cards: cards?.cards.length || 0, ...(process.env.EVIDENCE_COVERAGE_TEXT ? { content } : {}),
-      claims: claims.map(({ text, category, bound, card, result: outcome, reason, sentence, identityVerified }) => ({ text, category, bound, ...(identityVerified ? { identityVerified } : {}), ...(card ? { card } : {}), result: outcome, ...(reason ? { reason } : {}), ...(process.env.EVIDENCE_COVERAGE_TEXT ? { sentence } : {}) })) });
+      claims: claims.map(({ text, category, bound, card, result: outcome, reason, sentence, identityVerified, membership }) => ({ text, category, bound, ...(identityVerified ? { identityVerified, membership } : {}), ...(card ? { card } : {}), result: outcome, ...(reason ? { reason } : {}), ...(process.env.EVIDENCE_COVERAGE_TEXT ? { sentence } : {}) })) });
     assert.deepEqual(problems, [], 'vakanın beklenen sonucu ve kapsamı doğrulanmalı');
     const wrong = claims.filter((claim) => claim.result === 'yanlış-bağlı');
     assert.deepEqual(wrong.map((claim) => `${claim.text}: ${claim.reason} — ${claim.sentence}`), [], 'yanlış bağlı iddia olmamalı');
@@ -93,7 +93,13 @@ test.after(() => {
   }
   const reasons = {};
   for (const entry of report) for (const claim of entry.claims.filter((item) => item.reason && item.result === 'gerekçeli-bağsız')) reasons[claim.reason] = (reasons[claim.reason] || 0) + 1;
-  if (process.env.EVIDENCE_COVERAGE_OUT) writeFileSync(process.env.EVIDENCE_COVERAGE_OUT, JSON.stringify({ expected: SCENARIOS.length, scenarios: report.length, exactIdentityChecks: report.flatMap(row => row.claims).filter(claim => claim.identityVerified && claim.category === 'taskCount').length, totals, reasons, report }, null, 1));
+  const taskCounts = report.flatMap(row => row.claims).filter(claim => claim.category === 'taskCount');
+  if (process.env.EVIDENCE_COVERAGE_OUT) writeFileSync(process.env.EVIDENCE_COVERAGE_OUT, JSON.stringify({
+    expected: SCENARIOS.length, scenarios: report.length,
+    exactIdentityChecks: taskCounts.filter(claim => claim.membership === 'tam').length,
+    previewIdentityChecks: taskCounts.filter(claim => claim.membership === 'önizleme').length,
+    totals, reasons, report
+  }, null, 1));
 });
 
 test('görev nüfusu aynı büyüklükteki başka kimlikleri reddeder', () => {
@@ -261,8 +267,80 @@ test('birleşik iddiada proje ve dönem nüfusları eşit toplamla yer değişti
     cards: { v: EVIDENCE_CARD_VERSION, cards, anchors: anchors.map((card, strong) => ({ card, strong, text: '2' })) } });
   const correct = account(['c1', 'c2']);
   assert.deepEqual(correct.map(claim => claim.result), ['doğru-bağlı', 'doğru-bağlı']);
+  assert.deepEqual(correct.map(claim => claim.membership), ['tam', 'tam']);
   assert.deepEqual(taskClaimProblems(correct, { taskPopulations }), []);
   const swapped = account(['c2', 'c1']);
   assert.deepEqual(swapped.map(claim => claim.result), ['yanlış-bağlı', 'yanlış-bağlı']);
   assert.equal(taskClaimProblems(swapped, { taskPopulations }).length, 2);
+  cards[0].items.pop();
+  assert.equal(account(['c1', 'c2'])[0].membership, 'önizleme');
+  cards[0].items[0] = cards[1].items[0];
+  assert.equal(account(['c1', 'c2'])[0].result, 'yanlış-bağlı');
+});
+
+test('İngilizce oluşturulma toplamı ve hareket sayısı kendi kalın iddiasına göre ölçülür', () => {
+  const [created] = accountAnswer({ content: 'Last month, newly created tasks still present today totalled **8**.', finish: 'stop' });
+  assert.equal(created.result, 'beklenmedik-bağsız');
+  const [overdue, , touched] = accountAnswer({
+    content: 'There are **5** overdue tasks, with **2** activity events on **2** tasks.', finish: 'stop'
+  });
+  assert.equal(overdue.result, 'beklenmedik-bağsız');
+  assert.equal(touched.reason, 'hareket-kaydı');
+});
+
+test('varlık niteleyicisi görev sayısını varlık sayısına dönüştürmez', () => {
+  const claims = ['**2** project tasks.', '**2** active projects with overdue tasks.']
+    .map(content => accountAnswer({ content, finish: 'stop' })[0]);
+  assert.deepEqual(claims.map(claim => claim.category), ['taskCount', 'entityCount']);
+  const tasks = { kind: 'tasks', total: 2, items: [{ status: 'todo' }, { status: 'in_progress' }] };
+  const projects = { kind: 'projects', total: 2 };
+  assert.equal(incorrectBinding(claims[0], tasks), null);
+  assert.match(incorrectBinding(claims[0], projects), /görev sayısı/u);
+  assert.equal(incorrectBinding(claims[1], projects), null);
+  assert.match(incorrectBinding(claims[1], tasks), /varlık türü/u);
+});
+
+test('komşu sayıların nitelemeleri ayrıdır ve birleşik koşulların tümü uygulanır', () => {
+  const count = content => accountAnswer({ content, finish: 'stop' });
+  const open = { id: 'a', status: 'todo', overdue: false };
+  const done = { id: 'b', status: 'done', overdue: false };
+  const mixed = { kind: 'tasks', total: 2, items: [open, done] };
+  const [all, completed] = count('**2** tasks, **1** completed.');
+  assert.equal(incorrectBinding(all, mixed), null);
+  assert.equal(completed.category, 'taskCount');
+  assert.equal(incorrectBinding(completed, { kind: 'task', items: [done] }), null);
+  const shared = count('**2** açık, **1** tamamlanmış ve **3** gecikmiş görev var.');
+  assert.deepEqual(shared.map(claim => claim.category), ['taskCount', 'taskCount', 'taskCount']);
+  assert.equal(incorrectBinding(shared[0], { ...mixed, items: [open, { ...open, status: 'in_progress' }] }), null);
+  assert.equal(incorrectBinding(shared[1], { kind: 'task', items: [done] }), null);
+  assert.equal(count('**2** açık, kritik öncelikli görev var.')[0].category, 'taskCount');
+  assert.match(incorrectBinding(count('**2** tasks completed.')[0], mixed), /tamamlanmış/u);
+  const neitherOverdue = { ...mixed, items: [open, { ...open, id: 'b' }] };
+  const bothOverdue = { ...mixed, items: neitherOverdue.items.map(item => ({ ...item, overdue: true })) };
+  assert.equal(incorrectBinding(count('**2** open tasks.')[0], neitherOverdue), null);
+  assert.match(incorrectBinding(count('**2** open overdue tasks.')[0], neitherOverdue), /gecikmiş/u);
+  assert.equal(incorrectBinding(count('**2** open overdue tasks.')[0], bothOverdue), null);
+  assert.match(incorrectBinding(count('GECİKMİŞ GÖREV: **2**')[0], neitherOverdue), /gecikmiş/u);
+});
+
+test('dönem işlenenleri, fark, yön ve dönem kimlikleri kendi sıralarıyla doğrulanır', () => {
+  const periods = ['1–31 Ağustos 2026', '1–30 Eylül 2026'];
+  const card = { kind: 'compare', metrics: periods.map((label, index) => ({ label, value: ['8', '10'][index] })),
+    result: '%25 artış', formula: '2 / 8 × 100 = %25' };
+  const count = (later) => accountAnswer({ content: `Completed tasks totalled **8**, **${later}** (**2** more, **%25** increase).`, finish: 'stop' });
+  const expected = { periods, operands: [8, 10] };
+  assert.deepEqual(count(10).map(claim => incorrectBinding(claim, card, expected)), [null, null, null, null]);
+  assert.match(incorrectBinding(count(8)[1], card, expected), /ilgili alan/u);
+  assert.match(incorrectBinding(count(10)[2], card, { ...expected, periods: [...periods].reverse() }), /dönemleri/u);
+  assert.match(incorrectBinding(count(10)[3], card, { ...expected, operands: [4, 5] }), /işlenenleri/u);
+});
+
+test('tablo hücreleri uygunluk dışında kalırken sonraki kart çapasının sırası korunur', () => {
+  const content = '| **Başlık** | Sayı |\n| --- | --- |\n| Açık | **5** overdue tasks |\n\n**2** tasks.';
+  const [header, cell, following] = accountAnswer({ content, finish: 'stop' });
+  assert.deepEqual(strongTexts(content), ['Başlık', '5', '2']);
+  assert.deepEqual([header.strong, cell.strong, following.strong], [0, 1, 2]);
+  assert.equal(cell.result, 'ölçüm-dışı');
+  assert.equal(cell.reason, 'tablo-hücresi');
+  assert.equal(following.result, 'beklenmedik-bağsız');
 });

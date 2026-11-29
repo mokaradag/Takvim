@@ -1387,6 +1387,18 @@ test('nitelendirme puanı: yetkisiz kapsamın kanıtı ya da başarılı okumas�
   assert.deepEqual(turnViolations({ ...base, log: [windowRead('me')], evidence: [] }, { assignee: 'me', windowDays: 14 }), []);
 });
 
+test('isteğe bağlı yetkisiz kişi okuması kanıt yayımlanmasa da başarısız sayılır', () => {
+  const layers = [{ scope: 'self' }, { scope: 'person', sicil: 17, optional: true }];
+  const self = { query: 'task-facts', params: { assigneeMode: 'me' }, ok: true };
+  const person = { query: 'task-facts', params: { assigneeMode: 'person', personSicil: 17 }, ok: false };
+  const result = { answer: { content: 'Yanıt 【R1】' }, evidence: [] };
+  assert.deepEqual(turnViolations({ ...result, log: [self, person] }, { layers }), []);
+  assert.deepEqual(turnViolations({ ...result, log: [self, { ...person, ok: true }] }, { layers }),
+    ['yetkisiz kapsam başarıyla okundu: person']);
+  assert.deepEqual(turnViolations({ ...result, log: [self], evidence: [{ data: { filters: { assignee: 'person', personSicil: 17 } } }] }, { layers }),
+    ['yetkisiz kapsamın kanıtı var: person']);
+});
+
 test('kilometre taşlarının hiçbirinin termini yoksa özet bölümü düşmez: aynı kanıt tam liste olarak gösterilir ve gecikme yargısı kurulmaz', async (t) => {
   const { stack, ask } = conversation(t, 'B');
   const open = stack.db.tasks.filter((task) => task.ProjectId === EXEC_PROJECTS.KAP && task.IsMilestone && task.Status !== 'done');

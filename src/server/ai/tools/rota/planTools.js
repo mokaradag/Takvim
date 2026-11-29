@@ -91,21 +91,23 @@ const baselineCompare = {
         evidence: { label: 'Baz plan karşılaştırması · baz plan yok', entity: { type: 'project', id: args.projectId, name: projectName }, highlights: ['Baz plan yok'] }
       };
     }
+    const currentTask = row => ({ id: canonicalActualId(row.TaskId), projectId: args.projectId, title: row.Title,
+      status: taskStatus(row.Status), plannedStart: sqlDay(row.PlannedStart), plannedFinish: sqlDay(row.PlannedFinish),
+      targetFinish: sqlDay(row.TargetFinish) });
     const counts = { snapshotTasks: result.snapshots.length, compared: 0, finishSlipped: 0, finishEarlier: 0, finishUnchanged: 0,
-      startSlipped: 0, missingDates: 0, removedSinceBaseline: 0, addedSinceBaseline: result.addedSinceBaseline };
+      startSlipped: 0, missingDates: 0, removedSinceBaseline: 0, addedSinceBaseline: result.added.length };
     const variances = [];
-    const baselineMembers = { compared: [], finishSlipped: [], finishEarlier: [], finishUnchanged: [], startSlipped: [], missingDates: [] };
+    const baselineMembers = { compared: [], finishSlipped: [], finishEarlier: [], finishUnchanged: [], startSlipped: [],
+      missingDates: [], addedSinceBaseline: result.added.map(currentTask) };
     for (const row of result.snapshots) {
       if (!row.TaskExists) {
         counts.removedSinceBaseline += 1;
         continue;
       }
       const baselineFinish = sqlDay(row.BaselineFinish);
-      const currentFinish = sqlDay(row.PlannedFinish);
       const baselineStart = sqlDay(row.BaselineStart);
-      const currentStart = sqlDay(row.PlannedStart);
-      const fact = { id: canonicalActualId(row.TaskId), projectId: args.projectId, title: row.Title, status: taskStatus(row.Status),
-        plannedStart: currentStart, plannedFinish: currentFinish, targetFinish: sqlDay(row.TargetFinish) };
+      const fact = currentTask(row);
+      const { plannedStart: currentStart, plannedFinish: currentFinish } = fact;
       if (baselineStart && currentStart && daysBetween(baselineStart, currentStart) > 0) {
         counts.startSlipped += 1;
         baselineMembers.startSlipped.push(fact);
@@ -122,13 +124,13 @@ const baselineCompare = {
       counts[metric] += 1;
       baselineMembers[metric].push(fact);
       variances.push({
-        taskId: canonicalActualId(row.TaskId),
+        taskId: fact.id,
         title: dataText(row.Title, 160),
-        status: taskStatus(row.Status),
+        status: fact.status,
         baselineFinish,
         plannedFinish: currentFinish,
         varianceDays: variance,
-        ...(sqlDay(row.TargetFinish) ? { targetFinish: sqlDay(row.TargetFinish) } : {})
+        ...(fact.targetFinish ? { targetFinish: fact.targetFinish } : {})
       });
     }
     const total = variances.reduce((sum, item) => sum + item.varianceDays, 0);
