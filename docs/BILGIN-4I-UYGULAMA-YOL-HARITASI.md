@@ -642,8 +642,8 @@ köprü sözcük, fiil kökü, dönem tümceciği, alt küme, ölçü ipucu, say
   değer/tarih anlamsal ipucu olur. Yetkisiz koddan (`PRJ-ATLAS`) görünür ad (`Atlas`) da yasaklanır.
 - **Anlatı kapsamı:** her cümle `H#`, her bütünlük açıklaması ve belirlenimci eşleşmeyen her zorunlu olgu `A#`; her
   hedef tam olarak bir değerlendirme almalıdır; ekte olmayan cümle doğrulama dışında kalamaz.
-- **Ölçüm (üretim kodu, `reportClaims.js` + `reportTurkishText.js` + `reportReview.js` + `reportRepair.js`):** satır
-  5.751 → 3.459; düzenli ifade 119 → 58; sabitten kurulan dinamik düzenli ifade 16 → 0; sözcük listesi girdisi 540 → 180.
+- **Ölçüm (üretim kodu, `reportClaims.js` + `reportTurkishText.js` + `reportReview.js` + `reportRepair.js`; satır `wc -l`):** satır
+  5.747 → 3.455; düzenli ifade 119 → 58; sabitten kurulan dinamik düzenli ifade 16 → 0; sözcük listesi girdisi 540 → 180.
 - **Arşiv (48 taslak, sentetik denetçisiz belirlenimci tarama):** kesin kapı 0, belirlenimci kritik bulgu 0; 1.411 cümle
   hedefi, 51 açıklama hedefi, 19 anlamsal zorunlu olgu hedefi (anahtarlar tek cümlede karşılanmazsa). Temiz tarama doğruluk kanıtı değildir.
 - **Çekişmeli matris (23 vaka, simüle denetçi):** belirlenimci katman 6/16 bozulmayı tek başına engeller, 10/16'sını
