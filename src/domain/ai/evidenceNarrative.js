@@ -250,16 +250,24 @@ function totalsSentences(entries, { scope, locale, qualifiers, singular = false,
 
 /** Örgütsel (bölüm/birim) grup satırının gruplaması; değilse `null`. */
 function organizationGroup(record) {
-  if (record.kind !== 'group') return null;
-  const groupBy = record.entries.find(({ fact }) => fact.semantic?.groupBy)?.fact.semantic.groupBy;
+  const groupBy = groupDimension(record);
   return ['department', 'unit'].includes(groupBy) ? groupBy : null;
 }
 
 /** Dönem kovası (ay/hafta) grup satırının gruplaması; değilse `null`. */
 function temporalGroup(record) {
-  if (record.kind !== 'group') return null;
-  const groupBy = record.entries.find(({ fact }) => fact.semantic?.groupBy)?.fact.semantic.groupBy;
+  const groupBy = groupDimension(record);
   return ['target_month', 'date_week', 'date_month'].includes(groupBy) ? groupBy : null;
+}
+
+function groupDimension(record) {
+  return record.kind === 'group' ? record.entries.find(({ fact }) => fact.semantic?.groupBy)?.fact.semantic.groupBy : null;
+}
+
+function projectSubject(record) {
+  if (record.tool === 'rota_portfolio_summary') return false;
+  if (record.kind === 'group') return groupDimension(record) === 'project';
+  return record.kind === 'project' || record.entries.some(({ fact }) => fact.semantic?.filters?.projectId);
 }
 
 /** Atama durumunu gösteren grup anahtarları (atamasız, açıklanamayan, birimi belirsiz): örgütsel birim değildir. */
@@ -290,16 +298,14 @@ function scopePhrase(record, locale, { named = false, projects = null, mark = nu
   }
   // Aşama H: proje süzgeçli dönem kovası bir zaman aralığıdır; adı proje adı sayılmaz (seçilen proje ölçütte kalır).
   if (temporalGroup(record)) return locale === 'en' ? `in ${name()}` : `${name()} döneminde`;
-  if (record.kind === 'project' || record.entries.some(({ fact }) => fact.semantic?.filters?.projectId)) {
-    if (named) return locale === 'en' ? 'the project' : 'projede';
+  const groupBy = groupDimension(record);
+  if (projectSubject(record)) {
+    if (named && groupBy !== 'project') return locale === 'en' ? 'the project' : 'projede';
     return locale === 'en' ? `the ${name()} project` : `${name()} projesinde`;
   }
   if (record.kind === 'person') return locale === 'en' ? name() : `${name()} için`;
-  // Aşama F: projeye göre grubun satırı bir projedir ("**X** projesinde"), "grubunda" değil.
-  const groupBy = record.entries.find(({ fact }) => fact.semantic?.groupBy)?.fact.semantic.groupBy;
-  if (record.kind === 'group' && groupBy === 'project') return locale === 'en' ? `the ${name()} project` : `${name()} projesinde`;
   // Sorumluya göre grubun satırı bir kişidir ("**X** üzerinde"), "grubunda" değil; sorumlusuz/çözülemeyen satır kişi değildir.
-  if (record.kind === 'group' && groupBy === 'assignee') {
+  if (groupBy === 'assignee') {
     const key = String(record.entries.find(({ fact }) => fact.semantic?.group)?.fact.semantic.group.key ?? '');
     if (!NON_ENTITY_GROUPS.has(key)) return locale === 'en' ? `the assignee ${name()}` : `${name()} üzerinde`;
   }
@@ -398,18 +404,16 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
   }).map(({ rel, fact }) => ({ key: rel.split('.').at(-1), fact }));
   const projectCount = totals.length ? take((rel, fact) => rel === 'totals.projects' && isCount(fact))[0] : null;
   if (totals.length) {
-    // Örgütsel ya da dönem kovası grup satırında proje özne değildir: seçilen proje ölçütte ayrı niteleyici olarak kalır.
-    const nonProjectGroup = Boolean(organizationGroup(record) || temporalGroup(record));
-    const projectNamed = !nonProjectGroup && (record.kind === 'project' || record.entries.some(({ fact }) => fact.semantic?.filters?.projectId));
+    // Grup satırı kendi öznesini taşır; özneye dönüşmeyen süzgeçler ölçütte kalır.
+    const projectNamed = projectSubject(record);
     const scopeMark = totals.some(({ key, fact }) => key !== 'completionRatePercent' && isCount(fact)) ? mark : null;
     const scope = scopePhrase(record, locale, { named: sentences.length > 0, projects: projectCount?.fact, mark: scopeMark });
     const assigneeFilters = record.entries.find(({ fact }) => fact.semantic?.filters?.assignee)?.fact.semantic.filters;
-    const personScoped = Boolean(resolvedPerson(assigneeFilters)) && record.tool !== 'rota_portfolio_summary' && !projectNamed;
-    // Örgütsel ya da dönem kovası grup satırında sorumlu kapsamı özneyle söylenmediğinden ölçütte kalır.
-    const assigneeScoped = (['me', 'team'].includes(assigneeFilters?.assignee) || personScoped) && !nonProjectGroup
-      && record.tool !== 'rota_portfolio_summary' && !(record.kind === 'project' || record.entries.some(({ fact }) => fact.semantic?.filters?.projectId));
+    const usesAssigneeFilterSubject = record.kind !== 'group' && record.tool !== 'rota_portfolio_summary' && !projectNamed;
+    const personScoped = usesAssigneeFilterSubject && Boolean(resolvedPerson(assigneeFilters));
+    const assigneeScoped = usesAssigneeFilterSubject && (['me', 'team'].includes(assigneeFilters?.assignee) || personScoped);
     const scopedQualifiers = assigneeScoped && !qualified
-      ? (qualified = true, qualifierText(record.entries, locale, { omit: ['assignee', 'teamLevel', 'person', 'personSicil', ...(projectNamed ? ['project'] : [])] })) : null;
+      ? (qualified = true, qualifierText(record.entries, locale, { omit: ['assignee', 'teamLevel', 'person', 'personSicil'] })) : null;
     sentences.push(...totalsSentences(totals, { scope, locale, qualifiers: scopedQualifiers ?? qualify(projectNamed), singular: personScoped, mark }));
   }
 

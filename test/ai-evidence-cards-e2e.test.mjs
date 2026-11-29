@@ -215,6 +215,27 @@ test('termin süzgeçli tek analitik proje grubunun adı proje kartını açar',
   assert.ok(cards.anchors.some(anchor => anchor.card === project.id && anchor.text.includes('Radar Modernizasyonu')));
 });
 
+test('proje süzgeçli tek sorumlu grubu kişi kartını ve proje ölçütünü korur', async (t) => {
+  const matching = [TASKS.OVERDUE, TASKS.DUE_SOON];
+  const seed = rotaToolSeed({ taskAssignees: matching.map(TaskId => ({ TaskId, Sicil: AYSE })) });
+  seed.tasks = seed.tasks.filter(task => matching.includes(task.TaskId));
+  const stack = stackFor(t, { seed });
+  const request = { operation: 'list', metrics: ['tasks.open'], population: { tool: 'rota_task_analytics', collection: 'groups', groupBy: 'assignee' },
+    layout: 'list', entities: [{ type: 'project', text: 'Radar Modernizasyonu' }], filters: { status: ['todo', 'in_progress'] } };
+  const declaration = JSON.parse(declared(request));
+  declaration.arguments.additionalRequests = [{ ...request, population: { ...request.population, groupBy: 'status' } }];
+  stack.provider.enqueue({ type: 'tool-calls', preface: [JSON.stringify(declaration)], calls: [] }, composer(coveringBlocks));
+  const done = doneOf(await sendTurn({ turnId: randomUUID(), message: 'Radar Modernizasyonu projesindeki açık görevleri önce sorumluya, sonra duruma göre say.' }));
+  const { content, finishReason } = done.assistantMessage;
+  assert.equal(finishReason, 'stop', content);
+  assert.match(content, /\*\*Ayşe Yılmaz\*\* üzerinde \*\*2\*\* açık görev[^\n]*Proje: Radar Modernizasyonu/u);
+  const cards = normalizeEvidenceCards(done.evidenceCards);
+  const anchor = cards?.anchors.find(item => item.text === 'Ayşe Yılmaz');
+  const card = cards?.cards.find(item => item.id === anchor?.card);
+  assert.equal(card?.kind, 'person', content);
+  assert.equal(card.title, 'Ayşe Yılmaz');
+});
+
 test('takılı kalan kart sorgusu yerini tutarken son yetki denetimi yanıtı teslim eder', async (t) => {
   const { sql } = await import('../src/server/db/pool.js');
   const stack = stackFor(t, { mockTimeouts: true });

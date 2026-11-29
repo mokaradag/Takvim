@@ -19,6 +19,7 @@ import { captureConsole } from '../test/helpers/aiStack.mjs';
 import { businessDate } from '../src/domain/calendar/businessDate.js';
 import { uiRunDay } from './ui-acceptance/uiSeed.mjs';
 import { NOW } from '../test/helpers/aiToolFixtures.mjs';
+import { canonicalStatus } from '../test/helpers/aiToolSql.mjs';
 import { analysisBenchmarkSeed, BENCH_PROFILES } from '../test/helpers/analysisBenchmarkSeed.mjs';
 import { executiveBenchmarkSeed, EXEC_PROFILES } from '../test/helpers/executiveBenchmarkSeed.mjs';
 import { temporalBenchmarkSeed, TEMPORAL_PROFILES } from '../test/helpers/temporalBenchmarkSeed.mjs';
@@ -66,8 +67,8 @@ function directPopulation(item, seed, sicil, today) {
     .filter(row => row.ManagerSicil === sicil && row.EmployeeSicil !== sicil).map(row => row.EmployeeSicil));
   const assigned = new Set(seed.taskAssignees.filter(row => people.has(row.Sicil)).map(row => row.TaskId));
   return seed.tasks.filter(task => assigned.has(task.TaskId) && (item.direct === 'own-overdue'
-    ? task.Status !== 'done' && task.TargetFinish && String(task.TargetFinish).slice(0, 10) < today
-    : task.Status === 'done')).map(task => task.TaskId);
+    ? canonicalStatus(task.Status) !== 'done' && task.TargetFinish && String(task.TargetFinish).slice(0, 10) < today
+    : canonicalStatus(task.Status) === 'done')).map(task => task.TaskId);
 }
 
 for (const [index, item] of selected.entries()) {

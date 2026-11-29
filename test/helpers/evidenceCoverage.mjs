@@ -13,6 +13,7 @@ import { strongTexts } from '../../src/features/ai/assistant/evidenceCardAnchors
 import { businessDate } from '../../src/domain/calendar/businessDate.js';
 import { normalizeEvidenceCards } from '../../src/domain/ai/evidenceCards.js';
 import { inlineText, parseAssistantMarkdown } from '../../src/features/ai/assistant/assistantMarkdown.js';
+import { canonicalStatus } from './aiToolSql.mjs';
 
 const NUMBER = /^(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d+)(?:['’]\p{L}+)?$/iu;
 const PERCENT = /^%(\d{1,3}(?:\.\d{3})+|\d+)(,\d+)?(?:['’]\p{L}+)?$|^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?%$/iu;
@@ -455,7 +456,7 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today, taskPopul
       if (filters.assignee === 'me' && !people.has(sicil) || filters.assignee === 'team' && ![...people].some(person => team.has(person))) return false;
       if (filters.personSicil != null && (!people.has(filters.personSicil)
         || !(canReadProject(project) || task.CreatedBySicil === sicil || filters.personSicil === sicil || managed.has(filters.personSicil)))) return false;
-      const status = task.Status === 'done' ? 'done' : ['in-progress', 'in_progress'].includes(task.Status) ? 'in_progress' : 'todo';
+      const status = canonicalStatus(task.Status);
       if (filters.statuses?.length && !filters.statuses.includes(status)) return false;
       const target = String(task.TargetFinish || '').slice(0, 10);
       const overdue = status !== 'done' && target && target < today;

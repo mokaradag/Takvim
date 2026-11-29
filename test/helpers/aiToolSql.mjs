@@ -17,7 +17,7 @@
 
 import { createHash } from 'node:crypto';
 
-const canonicalStatus = (value) => ['done', 'completed', 'cancelled'].includes(value) ? 'done'
+export const canonicalStatus = (value) => ['done', 'completed', 'cancelled'].includes(value) ? 'done'
   : ['in-progress', 'in_progress', 'blocked'].includes(value) ? 'in_progress' : 'todo';
 
 const DONE_AUDIT_STATUS_ALIASES = new Set(['done', 'completed', 'cancelled']);

@@ -243,6 +243,17 @@ test('sentetik nüfus yalnız etkin projeleri ve izinli atamaları kapsar', () =
     { taskIds: ['g2', 'g3', 'g4'] });
 });
 
+test('sentetik nüfus eski görev durumlarını açık ve terminli nüfuslarda doğru yorumlar', () => {
+  const seed = { projects: [{ ProjectId: 'p1', SourceType: 'MANUAL', LeadSicil: 1 }], executiveScope: [], taskAssignees: [],
+    tasks: ['completed', 'cancelled', 'blocked', 'todo'].map(Status => ({ TaskId: Status, ProjectId: 'p1', Status, TargetFinish: '2026-09-15' })) };
+  const taskPopulations = ['done', 'in_progress', 'open', 'overdue'].map(metric => ({ key: metric, metric, before: metric }));
+  const expected = fixtureTaskExpectation({ evidence: [], seed, sicil: 1, today: '2026-09-30', taskPopulations });
+  for (const [metric, taskIds] of [['done', ['completed', 'cancelled']], ['in_progress', ['blocked']],
+    ['open', ['blocked', 'todo']], ['overdue', ['blocked', 'todo']]]) {
+    assert.deepEqual(expected({ category: 'taskCount', before: metric }).taskIds, taskIds, metric);
+  }
+});
+
 test('birleşik iddiada proje ve dönem nüfusları eşit toplamla yer değiştiremez', () => {
   const day = '2026-09-15';
   const taskId = id => `21000000-0000-4000-8000-${String(id).padStart(12, '0')}`;
