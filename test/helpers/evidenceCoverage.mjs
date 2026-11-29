@@ -10,6 +10,7 @@
  * Bu sınıflayıcı yanıt METNİNİ okur; bu yalnızca sınamada kabul edilebilir. Üretimdeki bağ metin araması yapmaz.
  */
 import { strongTexts } from '../../src/features/ai/assistant/evidenceCardAnchors.js';
+import { businessDate } from '../../src/domain/calendar/businessDate.js';
 import { normalizeEvidenceCards } from '../../src/domain/ai/evidenceCards.js';
 import { inlineText, parseAssistantMarkdown } from '../../src/features/ai/assistant/assistantMarkdown.js';
 
@@ -24,6 +25,9 @@ const TEMPORAL_TASK_TOTAL = /(?:completed tasks|newly created tasks still presen
 const ENGLISH_DIFFERENCE = /^\s+(?:more|fewer)(?=[,)]|\s*$)/u;
 const MODIFIED_TASK_NOUN = /^\s+(?:tasks?\b|milestones?\b|görev|kilometre taşı)/iu;
 const CLAIM_BOUNDARY = /[.,;:!?()]|\d/u;
+const CREATED_TOTAL_TAIL = /^ (?:new tasks? (?:was|were) created and (?:is|are) still present today; |yeni görev oluşturuldu ve bugün hâlâ kayıtlı; bunların )$/iu;
+const CREATED_DONE_TAIL = /^ (?:of them (?:is|are) already complete and |tanesi şimdiden tamamlandı, )/iu;
+const CREATED_OPEN_TAIL = /^ (?:(?:is|are) open|tanesi açık)\b/iu;
 
 function entityCountKind({ before, after }) {
   const noun = ENTITY_NOUN.exec(after)?.[0].trim().split(/\s+/u).at(-1)?.toLocaleLowerCase('tr-TR');
@@ -75,10 +79,10 @@ export function extractClaims(content) {
     const visit = (list) => {
       for (const node of list || []) {
         if (node.type === 'strong') {
-          const start = text.length;
-          const value = inlineText(node.children);
-          text += value;
-          local.push({ text: value, start, end: text.length });
+          const claim = { text: inlineText(node.children), start: text.length };
+          local.push(claim);
+          visit(node.children);
+          claim.end = text.length;
         } else if (node.type === 'text' || node.type === 'code') text += node.value;
         else if (node.type === 'cite') { evidenceIds.add(node.id); text += ' '; }
         else if (node.type === 'break') text += '\n';
@@ -91,9 +95,9 @@ export function extractClaims(content) {
     let previous = null;
     const coordinated = [];
     for (const claim of local) {
-      while (boundaries[boundary] < claim.end) boundary += 1;
+      while (boundaries[boundary] < claim.start) boundary += 1;
       const start = (boundaries[boundary - 1] ?? -1) + 1;
-      const end = boundaries[boundary];
+      const end = boundaries[boundary] >= claim.end ? boundaries[boundary] : boundaries.slice(boundary + 1).find(index => index >= claim.end);
       const before = text.slice(start, claim.start);
       const after = text.slice(claim.end, end);
       const context = { text: claim.text, table, evidenceIds: [...evidenceIds], before, after,
@@ -101,6 +105,9 @@ export function extractClaims(content) {
       if (claimNumber(claim.text) != null) {
         const prior = previous?.start === start ? previous : null;
         const between = prior ? text.slice(prior.end, claim.start) : '';
+        if (CREATED_TOTAL_TAIL.test(between) && CREATED_DONE_TAIL.test(after)) context.createdStatus = 'done';
+        if (prior?.context.createdStatus === 'done' && CREATED_DONE_TAIL.exec(between)?.[0] === between
+          && CREATED_OPEN_TAIL.test(after)) context.createdStatus = 'open';
         const earlier = TEMPORAL_TASK_TOTAL.test(before) || /^ dated tasks were completed\b/iu.test(after);
         if (earlier) {
           context.periodOperand = /in both periods\b/iu.test(before) ? 'both' : 'previous';
@@ -137,7 +144,7 @@ export function claimCategory(claim, names = new Set()) {
   if (value != null && ENTITY_LABEL.test(claim.before)) return 'entityCount';
   if (value != null && ENTITY_LOCATIVE.test(claim.before) && /^['’]/u.test(claim.after)) return 'entityCount';
   if (value != null && TIME_FIRST.test(claim.after)) return 'other';
-  if (value != null && (TASK_LABEL.test(fold(claim.before)) || claim.periodOperand || claim.taskEllipsis
+  if (value != null && (TASK_LABEL.test(fold(claim.before)) || claim.periodOperand || claim.taskEllipsis || claim.createdStatus
     || TEMPORAL_TASK_TOTAL.test(claim.before))) return 'taskCount';
   if (value != null) {
     const phrase = taskPhrase(claim.after);
@@ -163,7 +170,7 @@ export function claimCategory(claim, names = new Set()) {
  * (denetim kayıtları; silinmiş görevleri de içerir), sabit eşik, eşitlikte birden çok nüfus, alt sınır.
  */
 const ACTIVITY_TOTAL = /(?<tasks>\d[\d.,]*)\s+görev\p{L}* üzerinde\s+(?<events>\d[\d.,]*)\s+hareket kayde|(?<englishEvents>\d[\d.,]*)\s+(?:activity events?|events)\s+(?:on|across)\s+(?<englishTasks>\d[\d.,]*)\s+tasks?/dgiu;
-const ACTIVITY_OUTCOME = /^\s+(?:görev (?:tamamlandı|oluşturuldu|silindi|yalnızca güncellendi)|tasks? (?:was|were) (?:completed|created|deleted|only updated))(?=\s*(?:[,;.]|$|ve\b|and\b))/iu;
+const ACTIVITY_OUTCOME = /^\s+(?:görev (?:tamamlandı|oluşturuldu|silindi|yalnızca güncellendi)|tasks? (?:(?:was|were) )?(?:completed|created|deleted|only updated))(?=\s*(?:[,;.]|$|ve\b|and\b))/iu;
 
 function activityClaim({ before, after, sentence = '', position }) {
   if (/^\s+(?:görev önceki tamamlanmasının ardından yeniden açıldı|tasks? (?:was|were) reopened after an earlier completion)/iu.test(after)
@@ -204,7 +211,8 @@ const TASK_QUALIFIERS = Object.freeze([
 
 const fold = text => text.normalize('NFC').toLocaleLowerCase('tr-TR');
 
-function taskQualifiers({ before, after }) {
+function taskQualifiers({ before, after, createdStatus }) {
+  if (createdStatus) return TASK_QUALIFIERS.filter(([, , , metric]) => metric === createdStatus);
   const leading = fold(before).trimEnd().replace(/[:(]$/u, '').trimEnd();
   const words = fold(taskPhrase(after)).trim().split(/\s+/u);
   const noun = words.findIndex(word => /^(?:görev|tasks?$|kilometre$|milestones?$)/u.test(word));
@@ -455,7 +463,9 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today, taskPopul
       if (filters.deadline === 'overdue' && !overdue || filters.deadline === 'due_next_7_days' && !dueSoon
         || filters.deadline === 'due_today' && (!dueSoon || target !== today)) return false;
       if (filters.dateField) {
-        const day = String(task[dateField[filters.dateField]] || '').slice(0, 10);
+        const raw = task[dateField[filters.dateField]];
+        const instant = filters.dateField === 'createdAt' && raw ? new Date(raw) : null;
+        const day = instant && Number.isFinite(instant.getTime()) ? businessDate(instant) : (instant ? '' : String(raw || '').slice(0, 10));
         if (!day || filters.dateField === 'actualFinish' && day > today
           || filters.dateFrom && day < filters.dateFrom || filters.dateTo && day > filters.dateTo) return false;
       }
@@ -499,7 +509,8 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today, taskPopul
       || filters.deadline && !['overdue', 'due_today', 'due_next_7_days'].includes(filters.deadline)) return null;
     // Kaynağı tek olan yalın ölçüler değerlendirilir; gösterilen satır sayısı kesin nüfus değildir.
     const label = TASK_LABEL.exec(claim.before)?.[1]?.toLocaleLowerCase('tr-TR');
-    if (!label && !/^\s+(?:(?:gecikmiş|overdue|açık|open|tamamlanmış|completed)\s+)?(?:görev(?:iniz|inizin|in|i)?|tasks?)\b/iu.test(claim.after)
+    const createdBreakdown = claim.createdStatus && filters.dateField === 'createdAt';
+    if (!createdBreakdown && !label && !/^\s+(?:(?:gecikmiş|overdue|açık|open|tamamlanmış|completed)\s+)?(?:görev(?:iniz|inizin|in|i)?|tasks?)\b/iu.test(claim.after)
       || /(?:gösterilen|dönen|shown|returned|en az|at least)\s+$/iu.test(claim.before)) return null;
     const groupBy = row.data?.groupBy;
     const groupLabel = claim.before.trimEnd().endsWith('—') ? claim.before.trimEnd().slice(0, -1).trim() : null;
@@ -516,7 +527,7 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today, taskPopul
         || `${project.ProjectCode} · ${project.ProjectName}` === groupLabel);
       if (matching.length === 1 && (!filters.projectId || filters.projectId === matching[0].ProjectId)) group = { projectId: matching[0].ProjectId };
     }
-    if (groupBy && !group || row.data?.history && !group) return null;
+    if (groupBy && !group || row.data?.history && !group && !createdBreakdown) return null;
     const dueThisWeek = /(?:yedi günlük dönemde|seven.day window)(?: de)?\s*$/iu.test(claim.before) && /(?:termini var|due)/iu.test(claim.after);
     const explicitTotal = label === 'toplam' || label === 'all' || /(?:^|\s)toplam\s+$/iu.test(claim.before);
     const metrics = dueThisWeek ? ['dueSoon'] : explicitTotal || group ? ['total']

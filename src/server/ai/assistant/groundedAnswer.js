@@ -1576,8 +1576,8 @@ function verdictInput(turn) {
  * Çizimden hemen önce güncel yetki ve kanıt yeniden doğrulanır. Yetki ya da
  * kanıt okunamazsa bütün kanıt geçersizdir ve `true` (kullanılamıyor) döner.
  */
-async function revalidate(turn, disclosureSignal = turn.session.signal) {
-  const { ledger, context, limits } = turn;
+async function revalidate(turn, disclosureSignal = turn.session.signal, context = turn.context) {
+  const { ledger, limits } = turn;
   if (!ledger.ids().length || !context.authorizationEpoch) return false;
   const startedAt = Date.now();
   let unavailable = false;
@@ -2175,7 +2175,7 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
     models: [...turn.models],
     stats: stats(turn),
     completeDisclosure,
-    guardDisclosure: async (signal) => !(await revalidate(turn, signal)) && !turn.ledger.revoked()
+    guardDisclosure: async (signal, context) => !(await revalidate(turn, signal, context)) && !turn.ledger.revoked()
   };
 }
 

@@ -344,3 +344,58 @@ test('tablo hücreleri uygunluk dışında kalırken sonraki kart çapasının s
   assert.equal(cell.reason, 'tablo-hücresi');
   assert.equal(following.result, 'beklenmedik-bağsız');
 });
+
+test('iç içe kalın düğümler çizim sırasını ve kendi iddia bağlamını korur', () => {
+  const content = '__Özet: **2** gecikmiş görev__. **3** açık görev.';
+  const claims = accountAnswer({ content, finish: 'stop' });
+  assert.deepEqual(claims.map(claim => claim.text), strongTexts(content));
+  assert.deepEqual(claims.map(claim => claim.strong), [0, 1, 2]);
+  assert.equal(claims[1].sentence, 'Özet: 2 gecikmiş görev');
+  assert.deepEqual(claims.slice(1).map(claim => claim.category), ['taskCount', 'taskCount']);
+  const across = '__İlk cümle. **2** gecikmiş görev__ ve **3** açık görev.';
+  const [, inner] = accountAnswer({ content: across, finish: 'stop' });
+  assert.equal(inner.sentence.trim(), '2 gecikmiş görev ve 3 açık görev');
+});
+
+test('yeni görevlerin tamamlanan ve açık alt sayımları iki dilde ayrı denetlenir', () => {
+  for (const content of [
+    '**5** new tasks were created and are still present today; **2** of them are already complete and **3** are open.',
+    '**5** yeni görev oluşturuldu ve bugün hâlâ kayıtlı; bunların **2** tanesi şimdiden tamamlandı, **3** tanesi açık.'
+  ]) {
+    const [total, done, open] = accountAnswer({ content, finish: 'stop' });
+    assert.deepEqual([total, done, open].map(claim => claim.result), Array(3).fill('beklenmedik-bağsız'));
+    assert.equal(incorrectBinding(done, { kind: 'tasks', total: 2, items: [{ status: 'done' }] }), null);
+    assert.match(incorrectBinding(done, { kind: 'tasks', total: 2, items: [{ status: 'todo' }] }), /tamamlanmış/u);
+    assert.match(incorrectBinding(open, { kind: 'tasks', total: 3, items: [{ status: 'done' }] }), /açık/u);
+  }
+  const other = accountAnswer({ content: '**5** projects were reviewed; **2** of them are already complete and **3** are open.', finish: 'stop' });
+  assert.deepEqual(other.map(claim => claim.category), ['entityCount', 'other', 'other']);
+});
+
+test('İngilizce hareket dökümünde kısa görev yüklemleri yalnız döküm içinde muaftır', () => {
+  const content = '**7** activity events on **5** tasks were recorded: **2** tasks completed and **3** tasks only updated; **4** tasks completed.';
+  const [, touched, completed, updated, separate] = accountAnswer({ content, finish: 'stop' });
+  assert.deepEqual([touched, completed, updated].map(claim => claim.reason), Array(3).fill('hareket-kaydı'));
+  assert.equal(separate.result, 'beklenmedik-bağsız');
+});
+
+test('oluşturulma üyeliği İstanbul gece yarısını ve tarih alanının anlamını korur', () => {
+  const seed = { projects: [{ ProjectId: 'p', SourceType: 'MANUAL', LeadSicil: 1 }], people: [], executiveScope: [], taskAssignees: [],
+    tasks: [
+      { TaskId: 'a', ProjectId: 'p', CreatedAt: '2026-05-01T20:59:59Z', TargetFinish: '2026-05-02' },
+      { TaskId: 'b', ProjectId: 'p', CreatedAt: '2026-05-01T21:00:00Z', TargetFinish: '2026-05-01' },
+      { TaskId: 'c', ProjectId: 'p', CreatedAt: '2026-05-02T20:59:59Z', Status: 'done' },
+      { TaskId: 'd', ProjectId: 'p', CreatedAt: '2026-05-02T21:00:00Z' }
+    ] };
+  const evidence = ['createdAt', 'targetFinish'].map((dateField, index) => ({ evidenceId: `R${index + 1}`, tool: 'rota_task_analytics',
+    data: { filters: { dateField, dateFrom: '2026-05-02', dateTo: '2026-05-02' } } }));
+  const expect = fixtureTaskExpectation({ evidence, seed, sicil: 1, today: '2026-05-02' });
+  for (const [id, ids] of [['R1', ['b']], ['R2', ['a']]]) {
+    const [claim] = accountAnswer({ content: `Open tasks: **1** 【${id}】`, finish: 'stop' });
+    assert.deepEqual(expect(claim), { taskIds: ids });
+  }
+  const [, done, open] = accountAnswer({ content: '**2** new tasks were created and are still present today; **1** of them is already complete and **1** is open. 【R1】',
+    finish: 'stop' });
+  assert.deepEqual(expect(done), { taskIds: ['c'] });
+  assert.deepEqual(expect(open), { taskIds: ['b'] });
+});

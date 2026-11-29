@@ -488,7 +488,7 @@ export async function loadAssistantConversation({ conversationId, signal = null 
  * Kalıcı Rota yanıtı yalnızca güncel yetki dönemi doğrulanırsa açıklanır.
  * Kanıt ya da yetki okunamazsa korunan metin ve özetler birlikte gizlenir.
  */
-async function optionalEvidence(sicil, signal, target, { revalidate = true, cardRequirements = null } = {}) {
+async function optionalEvidence(sicil, signal, target, { revalidate = true, cardRequirements = null, deliveryContext = null } = {}) {
   let evidence;
   try {
     evidence = await loadEvidenceFor(sicil, signal, target);
@@ -505,7 +505,7 @@ async function optionalEvidence(sicil, signal, target, { revalidate = true, card
     // Düğüm kökeni olmayan eski kayıt biçimi ayrı açıklanır; ayrım yalnızca kayıtlı biçimden türetilir.
     evidence.legacyFormat = unverifiableIds((entry) => entry.legacyFormat);
     if (revalidate && evidence.byMessage.size) {
-      const context = createToolTurnContext({ sicil });
+      const context = deliveryContext || createToolTurnContext({ sicil });
       // İlk yetki okuması, ertelenmiş sayfalar ve ileti başına son işlemler aynı ortak süreyi paylaşır;
       // harcanmış süre yeni bir zamanlayıcıyla sıfırlanmaz.
       const deadline = createAiDeadline({ timeoutMs: context.limits.maxCumulativeSqlMs, parentSignal: signal });
@@ -1117,9 +1117,11 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
     const prepareDelivery = async () => {
       const own = stored.message.id === messageId;
       const builtCards = own ? grounded.evidenceCards : null;
+      // Canlı açıklama, süresi dolmuş bir kart sorgusunun tuttuğu araç yerini beklemez.
+      const deliveryContext = own ? createToolTurnContext({ sicil: turn.sicil, gate: conversationGate }) : null;
       const evidence = await optionalEvidence(turn.sicil, signal, {
         conversationId: turn.conversation.id, messageId: stored.message.id
-      }, { cardRequirements: builtCards?.requirements });
+      }, { cardRequirements: builtCards?.requirements, deliveryContext });
       // Bu turda doğrulanıp yazılan yanıt gösterilir; kalıcı nüfusu sınıra sığmayan
       // yanıt yalnızca SONRAKİ açılışlarda doğrulanamaz sayılır. Kayıtlı kanıtın tekrar
       // okunamaması (geçici hata) güncel yetkinin bilinmemesi değildir: yetki bellekteki
@@ -1127,7 +1129,8 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
       if (!evidence.conversationPresent) throw conversationNotFound();
       const reloadFailed = evidence?.unavailable === true || evidence?.ready === false
         || evidence?.unavailableMessages?.has(messageId) || evidence?.unverifiable?.has(messageId);
-      const liveAuthorized = own && !savedMessageMissing(stored.message, evidence) && reloadFailed && await grounded.guardDisclosure?.(signal);
+      const liveAuthorized = own && !savedMessageMissing(stored.message, evidence) && reloadFailed
+        && await grounded.guardDisclosure?.(signal, deliveryContext);
       const presence = liveAuthorized ? await currentPresence(turn.sicil, signal, { conversationId: turn.conversation.id, messageId: stored.message.id }) : evidence;
       if (!presence.conversationPresent) throw conversationNotFound();
       answer = liveAuthorized && !savedMessageMissing(stored.message, presence)

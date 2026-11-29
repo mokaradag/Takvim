@@ -16,14 +16,16 @@ import { declared } from './helpers/evidenceScenario.mjs';
 
 const { normalizeEvidenceCards, hasBindingMarks } = await import('../src/domain/ai/evidenceCards.js');
 const { strongTexts } = await import('../src/features/ai/assistant/evidenceCardAnchors.js');
+const { TOOL_LIMITS } = await import('../src/server/ai/tools/toolLimits.js');
+const { toolSqlGateStatus } = await import('../src/server/ai/tools/toolSqlGate.js');
 
 const QUESTION = 'Geciken görevlerimi göster.';
 const OVERDUE_LIST = { operation: 'list', metrics: ['tasks.total', 'task.targetFinish', 'task.overdueDays'],
   population: { tool: 'rota_task_search', collection: 'tasks', sort: 'overdue_days_desc' }, layout: 'auto', filters: { deadline: 'overdue', assignee: 'me' } };
 const plan = (request = OVERDUE_LIST) => ({ type: 'tool-calls', preface: [declared(request, { language: 'tr' })], calls: [] });
 
-function stackFor(t, { composition = true, seed = rotaToolSeed() } = {}) {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+function stackFor(t, { composition = true, seed = rotaToolSeed(), mockTimeouts = false } = {}) {
+  t.mock.timers.enable({ apis: mockTimeouts ? ['Date', 'setTimeout'] : ['Date'], now: NOW });
   return createAiStack(t, { sicil: AYSE, seed, env: { MERGEN_ROTA_AI_TOOLS_ENABLED: 'true', MERGEN_ROTA_AI_ANSWER_COMPOSITION: composition ? 'true' : 'false' } });
 }
 
@@ -195,6 +197,62 @@ test('teslim yetkisi daraldığında sayım ve izinli kart korunur', async (t) =
   const cards = normalizeEvidenceCards(done.evidenceCards);
   assert.ok(cards?.cards.some(card => card.items?.some(item => item.id === TASKS.OVERDUE)), 'etkilenmeyen kart kalmalı');
   assert.equal(cards.cards.some(card => card.items?.some(item => item.id === TASKS.READ_1)), false);
+});
+
+test('termin süzgeçli tek analitik proje grubunun adı proje kartını açar', async (t) => {
+  const seed = rotaToolSeed();
+  seed.tasks = seed.tasks.filter(row => row.ProjectId === PROJECTS.FULL);
+  const stack = stackFor(t, { seed });
+  const request = { operation: 'list', metrics: ['tasks.total'], population: { tool: 'rota_task_analytics', collection: 'groups', groupBy: 'project' },
+    layout: 'list', filters: { assignee: 'me', dateField: 'targetFinish', dateFrom: '2026-09-01', dateTo: '2026-10-31' } };
+  const declaration = JSON.parse(declared(request, { language: 'tr' }));
+  declaration.arguments.additionalRequests = [{ ...request, population: { ...request.population, groupBy: 'status' } }];
+  stack.provider.enqueue({ type: 'tool-calls', preface: [JSON.stringify(declaration)], calls: [] }, composer(coveringBlocks));
+  const done = doneOf(await sendTurn({ turnId: randomUUID(), message: 'Terminli görevlerimi önce projeye, sonra duruma göre say.' }));
+  const cards = normalizeEvidenceCards(done.evidenceCards);
+  const project = cards?.cards.find(card => card.kind === 'project' && card.title.includes('Radar Modernizasyonu'));
+  assert.ok(project, done.assistantMessage.content);
+  assert.ok(cards.anchors.some(anchor => anchor.card === project.id && anchor.text.includes('Radar Modernizasyonu')));
+});
+
+test('takılı kalan kart sorgusu yerini tutarken son yetki denetimi yanıtı teslim eder', async (t) => {
+  const { sql } = await import('../src/server/db/pool.js');
+  const stack = stackFor(t, { mockTimeouts: true });
+  const started = Promise.withResolvers();
+  const driver = Promise.withResolvers();
+  const request = { operation: 'list', metrics: ['tasks.total'], population: { tool: 'rota_task_analytics', collection: 'groups', groupBy: 'project' },
+    layout: 'list', filters: { assignee: 'me' } };
+  stack.provider.enqueue(plan(request), composer(coveringBlocks, () => {
+    stack.db.queryBarrier = { entered: 0, released: driver.promise, match(sql) {
+      if (this.entered || !sql.includes('rota-ai-tool:task-facts')) return false;
+      started.resolve();
+      return true;
+    } };
+  }));
+  const pending = sendTurn({ turnId: randomUUID(), message: 'Görevlerimi proje başına say.' });
+  let response;
+  let failure;
+  pending.then(result => { response = result; }, error => { failure = error; });
+  try {
+    await Promise.race([started.promise, pending.then(() => assert.fail('kart sorgusu başlamadı'))]);
+    assert.equal(toolSqlGateStatus().active, 1);
+    t.mock.timers.tick(TOOL_LIMITS.callTimeoutMs);
+    for (let index = 0; index < 50 && !response && !failure && !toolSqlGateStatus().queued; index += 1) {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    assert.ifError(failure);
+    assert.equal(toolSqlGateStatus().active, 1, 'sürücü bitmeden araç yeri boşalmamalı');
+    assert.equal(toolSqlGateStatus().queued, 0, 'açıklama araç yerini beklememeli');
+    assert.ok(response, 'son yetki denetimi sürücü serbest bırakılmadan tamamlanmalı');
+    const done = doneOf(response);
+    assert.equal(done.assistantMessage.finishReason, 'stop');
+    assert.ok(done.assistantMessage.evidence.length);
+    assert.ok(stack.db.transactions.some(entry => entry.isolationLevel === sql.ISOLATION_LEVEL.SERIALIZABLE && entry.commitStatementIndex != null));
+    assert.equal(done.evidenceCards?.cards.some(card => card.kind === 'tasks') ?? false, false);
+  } finally {
+    driver.resolve();
+    await pending;
+  }
 });
 
 test('kayıtlı konuşma yeniden açıldığında yanıtlar kart taşımaz; günlük kart içeriği yazmaz', async (t) => {

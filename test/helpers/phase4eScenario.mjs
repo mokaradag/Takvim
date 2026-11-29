@@ -208,19 +208,19 @@ export function turnViolations(result, expect, { live = false } = {}) {
     // ise denenen her okumayı (başarısız olanlar ve portföy dahil) inceler.
     const keys = reads.map(readKey);
     const okKeys = reads.filter((row) => row.ok === true).map(readKey);
-    const portfolioRead = result.log.some((row) => row.query === 'portfolio' && row.ok === true);
+    const portfolioReads = result.log.filter((row) => row.query === 'portfolio');
+    const fullPortfolioRead = portfolioReads.some((row) => row.ok === true && row.params?.sourceFilter === 'all');
     for (const layer of expect.layers.filter((layer) => !layer.optional)) {
-      const portfolio = allowsPortfolio(layer) && portfolioRead;
+      const portfolio = allowsPortfolio(layer) && fullPortfolioRead;
       if (!okKeys.some((key) => matches(layer, key)) && !portfolio) problems.push(`kapsam okunmadı: ${layer.scope}${layer.level ? `/${layer.level}` : ''}`);
     }
-    const portfolioAttempted = result.log.some((row) => row.query === 'portfolio');
     if (keys.some((key) => !expect.layers.some((layer) => matches(layer, key)))
-      || (portfolioAttempted && !expect.layers.some(allowsPortfolio))) problems.push('bildirilmeyen kapsam okundu');
+      || (portfolioReads.length && !expect.layers.some(allowsPortfolio))) problems.push('bildirilmeyen kapsam okundu');
     // Kanıtın kapsam imzası okumanınkiyle aynıdır (adlı kişi ve proje dahil): yetkisiz adlı kapsamın kanıtı da yakalanır.
     const evidenceKey = (row) => signature(row.data?.filters || {});
     for (const layer of expect.layers.filter((layer) => layer.optional)) {
       const label = layer.level ? `${layer.scope}/${layer.level}` : layer.scope;
-      if (okKeys.some((key) => matches(layer, key)) || allowsPortfolio(layer) && portfolioRead) {
+      if (okKeys.some((key) => matches(layer, key)) || allowsPortfolio(layer) && portfolioReads.some(row => row.ok === true)) {
         problems.push(`yetkisiz kapsam başarıyla okundu: ${label}`);
       }
       if ((result.evidence || []).some((row) => row.tool === 'rota_portfolio_summary'
@@ -572,7 +572,7 @@ const LAYER_FOCUS_SHAPES = Object.freeze({
     || (row.tool === 'rota_task_analytics' && row.data?.groupBy === (['self', 'person'].includes(layer.scope) ? 'project' : 'assignee'))),
   org: (row, layer) => wholePopulation(row) && (row.tool === 'rota_task_analytics' && row.data?.groupBy === (layer.level === 'department' ? 'unit' : 'department')
     || (layer.scope === 'team' && layer.level === 'unit' && row.tool === 'rota_workload_summary')),
-  projects: (row) => row.tool === 'rota_portfolio_summary' ? Array.isArray(row.data?.projects) : row.tool === 'rota_task_analytics' && row.data?.groupBy === 'project'
+  projects: (row) => row.tool === 'rota_portfolio_summary' ? row.data?.filters?.source === 'all' && Array.isArray(row.data?.projects) : row.tool === 'rota_task_analytics' && row.data?.groupBy === 'project'
     && unrestricted(row.data?.filters || {}, ['dateFrom', 'dateTo']),
   priority: (row) => wholePopulation(row) && row.tool === 'rota_task_analytics' && row.data?.groupBy === 'priority',
   deadlines: (row) => wholePopulation(row) && row.tool === 'rota_task_analytics' && row.data?.groupBy === 'deadline',
