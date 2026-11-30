@@ -49,9 +49,9 @@ const SVG_STYLE_PROPERTIES = new Set(('fill fill-rule fill-opacity stroke stroke
   + 'stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset clip-path clip-rule mask color opacity '
   + 'stop-color stop-opacity vector-effect display visibility').split(' '));
 // XML 1.0 NCName karakterleri. Önceki ASCII kimlikleri aynı şekilde geçerlidir.
-const FRAGMENT_ID = /[\w.\-\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C-\u200D\u203F-\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]+/u.source;
-const LOCAL_FRAGMENT = new RegExp(String.raw`^[ \t\r\n]*#${FRAGMENT_ID}[ \t\r\n]*$`, 'u');
-const CSS_FRAGMENT = new RegExp(String.raw`^[ \t\r\n\f]*url\([ \t\r\n\f]*(?:(['"])#${FRAGMENT_ID}\1|#${FRAGMENT_ID})[ \t\r\n\f]*\)[ \t\r\n\f]*$`, 'iu');
+const FRAGMENT_ID = /^[\w.\-\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C-\u200D\u203F-\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]+$/u;
+const LOCAL_FRAGMENT = /^[ \t\r\n]*#(?<id>[^ \t\r\n]+)[ \t\r\n]*$/u;
+const CSS_FRAGMENT = /^[ \t\r\n\f]*url\([ \t\r\n\f]*(['"]?)#(?<id>[^ \t\r\n\f'")]+)\1[ \t\r\n\f]*\)[ \t\r\n\f]*$/iu;
 const SVG_NUMBER = /[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/u.source;
 const SVG_SPACE = /[ \t\r\n]*/u.source;
 const SVG_SEPARATOR = /(?:[ \t\r\n]*,[ \t\r\n]*|[ \t\r\n]+)/u.source;
@@ -63,17 +63,22 @@ const STATIC_STYLE_VALUE = /^[-\w#.%\s,+]+$|^(?:rgba?|hsla?)\([-\d.%\s,+/]+\)$/i
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
+function isLocalFragment(value, syntax) {
+  const id = syntax.exec(value)?.groups.id;
+  return id !== undefined && FRAGMENT_ID.test(id);
+}
+
 function safeStyleValue(value) {
   const text = value.trim();
   if (STATIC_STYLE_VALUE.test(text)) return true;
-  return CSS_FRAGMENT.test(value);
+  return isLocalFragment(value, CSS_FRAGMENT);
 }
 
 function safeSvgAttribute(attribute) {
   const { uri, local, value } = attribute;
   if (uri === XMLNS_NS) return true;
   if (uri === XML_NS) return local === 'space' && ['preserve', 'default'].includes(value);
-  if ((!uri || uri === XLINK_NS) && local === 'href') return LOCAL_FRAGMENT.test(value);
+  if ((!uri || uri === XLINK_NS) && local === 'href') return isLocalFragment(value, LOCAL_FRAGMENT);
   if (uri) return false;
   if (local === 'style') {
     return value.split(';').every((declaration) => {

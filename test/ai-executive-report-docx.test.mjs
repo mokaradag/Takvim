@@ -665,6 +665,8 @@ test('logo yükleyici: SVG etkin içerik ve dış başvuruyu, PNG bozuk ya da s�
     <use href="#şekil"/><rect fill="url(#gradyan-ışık)" style="stroke:url('#gradyan-ışık')"/>`)), true);
   assert.equal(logoModule.isSafeSvgLogo(svg('<use href="şekil.svg#şekil"/>')), false);
   assert.equal(logoModule.isSafeSvgLogo(svg('<rect fill="url(#gradyan/ışık)"/>')), false);
+  assert.equal(logoModule.isSafeSvgLogo(svg('<rect fill="url( &quot;#gradyan-ışık&quot; )"/>')), true);
+  assert.equal(logoModule.isSafeSvgLogo(svg('<rect fill="url( &quot;#gradyan-ışık&apos; )"/>')), false);
   assert.equal(logoModule.isSafeSvgLogo(svg(`<defs><linearGradient id="a"/></defs><rect fill="url('#a')" style='stroke:url("#a")'/>`)), true);
   assert.equal(logoModule.isSafeSvgLogo(svg('<g><rect></g>')), false, 'bozuk XML reddedilir');
   for (const body of ['<foreignObject/>', '<rect onload="x()"/>', '<image href="https://ornek.invalid/a.png"/>',
