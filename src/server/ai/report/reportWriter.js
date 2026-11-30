@@ -207,6 +207,8 @@ export function finalizeReportWriterResponse({ text, finishReason = null, plan, 
  * @param {AbortSignal|null} [input.signal] - İstemci iptali.
  * @param {number} [input.revalidationTimeoutMs] - Gönderim öncesi ve üretim sonrası yetki doğrulaması için üst süre sınırı (ms).
  * @returns {Promise<{ draft: object, plan: object, meta: object }>} Doğrulanmış taslak ve içeriksiz üstveri.
+ * Belge üretimi için çağıran, yazara verdiği kanıt paketinin içeriğini değiştirmeden kullanır.
+ * Kanıt anlık görüntüsü yazar sonucuna eklenmez.
  */
 export async function writeExecutiveReportDraft({
   evidencePackage,

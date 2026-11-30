@@ -301,8 +301,8 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
 4. **Mimari sınırlar** — Ağsız, sunucu tarafı, belirlenimci üretim; rapor başına ek model çağrısı **0** (gömme ve
    yeniden sıralama da yok); model sayı, düzen, XML ya da çizim üretmez; anlatı yeniden yazılmaz, özetlenmez, cümle
    çıkarılmaz; yeni HTTP ucu, kalıcı tablo, arka plan işi, önbellek ya da yapılandırma bayrağı yok. Logo yalnızca
-   ortam ayarındaki yerel dosyadan alınır ve kilitli SAX ayrıştırıcısıyla doğrulanır. Şablon ve stil belgesi aynı
-   commit'te değişir; üretici yetki vermez
+   ortam ayarındaki yerel dosyadan alınır. Logo SVG ve Word ilişki parçaları, kilitli `saxes@6.0.0` çalışma zamanı
+   bağımlılığıyla doğrulanır. Şablon ve stil belgesi aynı commit'te değişir; üretici yetki vermez
    (teslim anındaki yeniden yetki denetimi 4I-D'dedir).
 5. **Beklenen dosya ve bileşenler** — `src/server/ai/report/reportDocx.js` (üretici), `src/server/ai/report/ooxmlPackage.js`
    (sınırlı ZIP/OPC okuma-yazma), `src/server/branding/reportLogoAssets.js` (logo doğrulama ve yükleme),
@@ -464,6 +464,7 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-11-29 | Kapakta yedigenin yalnızca sol üst çeyreği görünür: yollar aynı, dönüşüm matrisi kurumsal referans kapağın kenar kesişimlerine oturtuldu (`matrix(0.666,0,0,0.666,225.938,193.562)`); şekil içi koyu geçiş alınmadı | Kullanıcı geri bildirimi ve referans kapak; palet dışı renk kullanılmaz |
 | 2026-11-29 | Logo: koyu kapak `MERGEN_ROTA_COMPANY_LOGO_PATH`, açık kapak ve üst bilgi `MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH`; Word yedeği aynı adlı PNG; eksik ya da uyumsuz varyantta alan boş | Logo taklit edilmez, yeniden renklendirilmez, ağdan indirilmez; yeni uç yok |
 | 2026-11-29 | Görsel tercihi `temel` (varsayılan: kartlar, Tablo 1, Şekil 1), `ayrintili` (+ Ekler'de görev tablosu), `duzyazi_agirlikli` (görselsiz) | Stil belgesindeki seçeneklerin belge karşılığı kesinleşti; istek sözleşmesi değişmedi |
+| 2026-11-30 | `saxes@6.0.0` kilit dosyasındaki geliştirme ağacından doğrudan çalışma zamanı bağımlılığına alındı | SVG ve OPC ilişki parçalarının ad alanı duyarlı XML doğrulaması |
 
 ---
 

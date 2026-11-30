@@ -197,6 +197,10 @@ test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve ge
     const name = toRelative(file);
     const toolModule = name.startsWith('src/server/ai/tools/');
     for (const { clause, specifier, target } of importsOf(file)) {
+      // Belge üreticisi SAX ile kanonik ilişki parçalarını okur; ZIP katmanı yalnızca saf CRC32 işlevini paylaşır.
+      const imported = clause.replace(/[{}\s]/g, '');
+      if (name === 'src/server/ai/report/reportDocx.js' && specifier === 'saxes' && imported === 'SaxesParser') continue;
+      if (name === 'src/server/ai/report/ooxmlPackage.js' && target === 'src/lib/xlsx/zipArchive.js' && imported === 'crc32') continue;
       if (!target) {
         assert.ok(specifier === 'server-only' || specifier.startsWith('node:'), `${name} → ${specifier}`);
         continue;

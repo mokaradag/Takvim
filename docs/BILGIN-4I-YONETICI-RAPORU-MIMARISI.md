@@ -548,7 +548,8 @@ Bağlayıcı kurallar:
 - **Kaynak kuralları:** yalnızca sunucu okur; mutlak yerel dosya yolu (Windows sürücü yolu veya yerel bağlama yolu); yalnızca `.svg`;
   en çok 1 MiB; düzenli dosya. Rapor üreticisi **ağdan logo indirmez** (eski `NEXT_PUBLIC_…_URL` HTTPS biçimi
   belgede kullanılmaz). Yol tarayıcıya gönderilmez; kullanıcı dosya adı seçemez; genel dizin ya da CDN yoktur.
-  SVG, statik çizim öğeleri ve belge içi başvurularla sınırlıdır; biçem sayfaları yerine güvenli satır içi biçemler
+  SVG, statik çizim öğeleri ve belge içi başvurularla sınırlıdır. `script`, `foreignObject`, animasyon, olay öznitelikleri,
+  DTD, varlık bildirimleri ve dış başvurular reddedilir. Biçem sayfaları yerine güvenli satır içi biçemler
   veya sunum öznitelikleri kullanılır. Rapor için UNC yolu reddedilir. Word için PNG yedeği **aynı klasördeki aynı
   adlı onaylı PNG dosyasıdır** (≤ 1 MiB, ≤ 4096 piksel kenar; parça, sağlama toplamı ve görüntü satırları doğrulanır).
   Uygulama: `src/server/branding/reportLogoAssets.js`.

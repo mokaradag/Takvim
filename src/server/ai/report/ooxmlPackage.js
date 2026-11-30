@@ -1,5 +1,8 @@
 import 'server-only';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { crc32 } from '../../../lib/xlsx/zipArchive.js';
+
+export { crc32 };
 
 /**
  * Bilgin Aşama 4I-C — yönetici raporu belgesi için sınırlı OPC (ZIP) paket okuyucu ve yazıcısı.
@@ -7,7 +10,7 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
  * Yalnızca kanonik Word şablonunun ve rapor üreticisinin gereksindiği alt küme desteklenir: saklanmış (0) ve
  * deflate (8) girdileri; ZIP64, şifreleme, çok parçalı arşiv, veri betimleyicisi ve girdi yorumu reddedilir.
  * Yazıcı belirlenimcidir: sabit zaman damgası, verilen girdi sırası ve tekrar üretilebilir sıkıştırma.
- * Yeni bağımlılık yoktur; CRC32 Node sürümünden bağımsız olarak burada hesaplanır.
+ * CRC32 için çalışma kitabı ZIP sağlama toplamı yordamı kullanılır.
  */
 
 const EOCD_SIGNATURE = 0x06054b50;
@@ -25,23 +28,7 @@ const DOS_TIME = 0;
 const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 const UTF8_FLAG = 0x0800;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n += 1) {
-    let c = n;
-    for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
-/** IEEE 802.3 CRC32 sağlama toplamı. */
-export function crc32(buffer) {
-  let crc = 0xffffffff;
-  for (let i = 0; i < buffer.length; i += 1) crc = CRC_TABLE[(crc ^ buffer[i]) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
+const IRI_SEGMENT = /^[a-zA-Z0-9._~!$&'()+,;=@\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF\u{10000}-\u{EFFFD}-]+$/u;
 
 /** Paket biçimi hatası; içerik ya da yol yansıtmaz. */
 export class OoxmlPackageError extends Error {
@@ -58,8 +45,31 @@ function ensure(condition, reason) {
 
 function validPartName(name) {
   return typeof name === 'string' && name.isWellFormed() && name.length > 0 && name.length <= 512
-    && !/[\u0000-\u001f\\%:?#]/u.test(name)
-    && name.split('/').every((segment) => segment && !/^\.+$/u.test(segment));
+    && (name === '[Content_Types].xml' || name.split('/').every((segment) => (
+      segment && !segment.endsWith('.') && IRI_SEGMENT.test(segment)
+      && Array.from(segment).every((char) => {
+        const code = char.codePointAt(0);
+        return (code & 0xffff) < 0xfffe && !(code >= 0xe0000 && code < 0xe1000);
+      })
+    )));
+}
+
+function validateExtraFields(buffer, start, end) {
+  let offset = start;
+  while (offset < end) {
+    ensure(offset + 4 <= end, 'girdi_bicimi');
+    ensure(buffer.readUInt16LE(offset) !== 0x0001, 'girdi_bicimi');
+    offset += 4 + buffer.readUInt16LE(offset + 2);
+    ensure(offset <= end, 'girdi_bicimi');
+  }
+}
+
+function decodePartName(bytes) {
+  try {
+    return utf8.decode(bytes);
+  } catch {
+    throw new OoxmlPackageError('girdi_adi');
+  }
 }
 
 /**
@@ -84,6 +94,7 @@ export function readOoxmlPackage(buffer) {
   const centralStart = buffer.readUInt32LE(end + 16);
   ensure(centralStart + buffer.readUInt32LE(end + 12) === end, 'dizin_araligi');
   const entries = new Map();
+  const ranges = [];
   const seen = new Set();
   let offset = centralStart;
   let total = 0;
@@ -98,11 +109,13 @@ export function readOoxmlPackage(buffer) {
     const extraLength = buffer.readUInt16LE(offset + 30);
     const commentLength = buffer.readUInt16LE(offset + 32);
     const localOffset = buffer.readUInt32LE(offset + 42);
+    ensure(buffer.readUInt16LE(offset + 34) === 0, 'cok_parcali');
     ensure(commentLength === 0 && (method === 0 || method === 8) && (flags & ~0x0806) === 0, 'girdi_bicimi');
     const next = offset + 46 + nameLength + extraLength + commentLength;
     ensure(next <= end, 'dizin_girdisi');
     const nameBytes = buffer.subarray(offset + 46, offset + 46 + nameLength);
-    const name = utf8.decode(nameBytes);
+    validateExtraFields(buffer, offset + 46 + nameLength, next);
+    const name = decodePartName(nameBytes);
     ensure(validPartName(name) && !seen.has(name.toLowerCase()), 'girdi_adi');
     seen.add(name.toLowerCase());
     ensure(localOffset + 30 <= centralStart && buffer.readUInt32LE(localOffset) === LOCAL_SIGNATURE, 'yerel_baslik');
@@ -110,6 +123,8 @@ export function readOoxmlPackage(buffer) {
     const localNameEnd = localNameStart + buffer.readUInt16LE(localOffset + 26);
     const dataStart = localNameEnd + buffer.readUInt16LE(localOffset + 28);
     ensure(dataStart + compressedSize <= centralStart, 'yerel_aralik');
+    validateExtraFields(buffer, localNameEnd, dataStart);
+    ranges.push({ start: localOffset, end: dataStart + compressedSize });
     ensure(buffer.readUInt16LE(localOffset + 6) === flags && buffer.readUInt16LE(localOffset + 8) === method
       && buffer.readUInt32LE(localOffset + 14) === checksum && buffer.readUInt32LE(localOffset + 18) === compressedSize
       && buffer.readUInt32LE(localOffset + 22) === size && buffer.subarray(localNameStart, localNameEnd).equals(nameBytes), 'yerel_uyumsuzluk');
@@ -118,7 +133,13 @@ export function readOoxmlPackage(buffer) {
     const raw = buffer.subarray(dataStart, dataStart + compressedSize);
     let data;
     try {
-      data = method === 8 ? inflateRawSync(raw, { maxOutputLength: Math.max(1, size) }) : Buffer.from(raw);
+      if (method === 8) {
+        const inflated = inflateRawSync(raw, { maxOutputLength: Math.max(1, size), info: true });
+        if (inflated.engine.bytesWritten !== raw.length) throw new OoxmlPackageError('sikistirma');
+        data = inflated.buffer;
+      } else {
+        data = Buffer.from(raw);
+      }
     } catch {
       throw new OoxmlPackageError('sikistirma');
     }
@@ -127,6 +148,13 @@ export function readOoxmlPackage(buffer) {
     offset = next;
   }
   ensure(offset === end, 'dizin_araligi');
+  ranges.sort((a, b) => a.start - b.start);
+  let localEnd = 0;
+  for (const range of ranges) {
+    ensure(range.start === localEnd, 'yerel_aralik');
+    localEnd = range.end;
+  }
+  ensure(localEnd === centralStart, 'yerel_aralik');
   return entries;
 }
 

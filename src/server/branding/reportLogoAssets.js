@@ -1,3 +1,4 @@
+import 'server-only';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
@@ -46,7 +47,13 @@ const SVG_ATTRIBUTES = new Set(('id class version viewBox preserveAspectRatio tr
 const SVG_STYLE_PROPERTIES = new Set(('fill fill-rule fill-opacity stroke stroke-width stroke-opacity stroke-linecap '
   + 'stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset clip-path clip-rule mask color opacity '
   + 'stop-color stop-opacity vector-effect display visibility').split(' '));
-const LOCAL_FRAGMENT = /^#[\w.-]+$/u;
+const LOCAL_FRAGMENT = /^[ \t\r\n]*#[\w.-]+[ \t\r\n]*$/u;
+const CSS_FRAGMENT = /^[ \t\r\n\f]*url\([ \t\r\n\f]*(?:(['"])(#[\w.-]+)\1|(#[\w.-]+))[ \t\r\n\f]*\)[ \t\r\n\f]*$/iu;
+const SVG_NUMBER = /[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/u.source;
+const SVG_SPACE = /[ \t\r\n]*/u.source;
+const SVG_SEPARATOR = /(?:[ \t\r\n]*,[ \t\r\n]*|[ \t\r\n]+)/u.source;
+const SVG_VIEWBOX = new RegExp('^' + SVG_SPACE + Array(4).fill('(' + SVG_NUMBER + ')').join(SVG_SEPARATOR) + SVG_SPACE + '$', 'u');
+const SVG_LENGTH = new RegExp('^' + SVG_SPACE + '(' + SVG_NUMBER + ')(?:%|em|ex|px|in|cm|mm|pt|pc|q|rem|ch|vw|vh|vmin|vmax)?' + SVG_SPACE + '$', 'u');
 const STATIC_STYLE_VALUE = /^[-\w#.%\s,+]+$|^(?:rgba?|hsla?)\([-\d.%\s,+/]+\)$/iu;
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -54,15 +61,14 @@ const utf8 = new TextDecoder('utf-8', { fatal: true });
 function safeStyleValue(value) {
   const text = value.trim();
   if (STATIC_STYLE_VALUE.test(text)) return true;
-  const reference = /^url\(\s*(?:(['"])(#[\w.-]+)\1|(#[\w.-]+))\s*\)$/iu.exec(text);
-  return Boolean(reference);
+  return CSS_FRAGMENT.test(value);
 }
 
 function safeSvgAttribute(attribute) {
   const { uri, local, value } = attribute;
   if (uri === XMLNS_NS) return true;
   if (uri === XML_NS) return local === 'space' && ['preserve', 'default'].includes(value);
-  if ((!uri || uri === XLINK_NS) && local === 'href') return LOCAL_FRAGMENT.test(value.trim());
+  if ((!uri || uri === XLINK_NS) && local === 'href') return LOCAL_FRAGMENT.test(value);
   if (uri) return false;
   if (local === 'style') {
     return value.split(';').every((declaration) => {
@@ -73,6 +79,23 @@ function safeSvgAttribute(attribute) {
     });
   }
   return SVG_ATTRIBUTES.has(local) || (SVG_STYLE_PROPERTIES.has(local) && safeStyleValue(value));
+}
+
+function hasRenderableViewport(attributes) {
+  const viewBox = attributes.viewBox?.value;
+  if (viewBox !== undefined) {
+    const match = SVG_VIEWBOX.exec(viewBox);
+    if (!match) return false;
+    const numbers = match.slice(1).map(Number);
+    if (!numbers.every(Number.isFinite) || numbers[2] <= 0 || numbers[3] <= 0) return false;
+  }
+  return ['width', 'height'].every((name) => {
+    const value = attributes[name]?.value;
+    if (value === undefined || /^[ \t\r\n]*auto[ \t\r\n]*$/u.test(value)) return true;
+    const match = SVG_LENGTH.exec(value);
+    const size = match ? Number(match[1]) : NaN;
+    return Number.isFinite(size) && size > 0;
+  });
 }
 
 /**
@@ -93,7 +116,7 @@ export function isSafeSvgLogo(buffer) {
     if (version !== '1.0' || (encoding && !/^utf-8$/iu.test(encoding))) reject();
   });
   parser.on('opentag', ({ uri, local, attributes }) => {
-    if (uri !== SVG_NS || !SVG_ELEMENTS.has(local) || (!root && local !== 'svg')) reject();
+    if (uri !== SVG_NS || !SVG_ELEMENTS.has(local) || (!root && (local !== 'svg' || !hasRenderableViewport(attributes)))) reject();
     root = true;
     if (!Object.values(attributes).every(safeSvgAttribute)) reject();
   });
@@ -170,6 +193,13 @@ function validPngScanlines(chunks, width, height, bitsPerPixel, interlace, palet
   }
 }
 
+function validPngMetadata(type, contents) {
+  if (type === 'pHYs') return contents.length === 9 && contents[8] <= 1;
+  if (type === 'gAMA') return contents.length === 4 && contents.readUInt32BE(0) > 0;
+  if (type === 'sRGB') return contents.length === 1 && contents[0] <= 3;
+  return false;
+}
+
 /**
  * PNG yedeğinin parça yapısını, sağlama toplamlarını ve boyut sınırlarını doğrular.
  *
@@ -187,12 +217,14 @@ export function readSafePngDimensions(buffer) {
   let interlace;
   let paletteSize = 0;
   let afterData = false;
+  let sawTransparency = false;
+  const metadata = new Set();
   const data = [];
   while (offset + 12 <= buffer.length) {
     const length = buffer.readUInt32BE(offset);
     const type = buffer.toString('latin1', offset + 4, offset + 8);
     const end = offset + 8 + length;
-    if (!/^[A-Za-z]{4}$/u.test(type) || end + 4 > buffer.length) return null;
+    if (!/^[A-Za-z]{2}[A-Z][A-Za-z]$/u.test(type) || end + 4 > buffer.length) return null;
     if (crc32(buffer.subarray(offset + 4, end)) !== buffer.readUInt32BE(end)) return null;
     if (offset === 8) {
       if (type !== 'IHDR' || length !== 13) return null;
@@ -205,9 +237,19 @@ export function readSafePngDimensions(buffer) {
       if (width < 1 || height < 1 || width > REPORT_LOGO_LIMITS.maxDimension || height > REPORT_LOGO_LIMITS.maxDimension
         || width * height > REPORT_LOGO_LIMITS.maxPixels) return null;
     } else if (type === 'PLTE') {
-      if (paletteSize || data.length || colour === 0 || colour === 4 || length === 0 || length % 3 !== 0
+      if (paletteSize || data.length || sawTransparency || colour === 0 || colour === 4 || length === 0 || length % 3 !== 0
         || length / 3 > (colour === 3 ? 2 ** depth : 256)) return null;
       paletteSize = length / 3;
+    } else if (type === 'tRNS') {
+      const validLength = colour === 0 ? length === 2
+        : colour === 2 ? length === 6
+          : colour === 3 && paletteSize > 0 && length > 0 && length <= paletteSize;
+      if (sawTransparency || data.length || !validLength) return null;
+      sawTransparency = true;
+    } else if (type === 'pHYs' || type === 'gAMA' || type === 'sRGB') {
+      if (data.length || (type !== 'pHYs' && paletteSize) || metadata.has(type)
+        || !validPngMetadata(type, buffer.subarray(offset + 8, end))) return null;
+      metadata.add(type);
     } else if (type === 'IDAT') {
       if (afterData || (colour === 3 && !paletteSize)) return null;
       data.push(buffer.subarray(offset + 8, end));
@@ -276,7 +318,7 @@ async function loadVariant(source) {
 function lightBackgroundSource(env) {
   const raw = String(env[LIGHT_BACKGROUND_LOGO_ENV] || '').trim();
   if (!raw) return null;
-  if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(raw)) return { url: true };
+  if (!isLocalSvgPath(raw) && /^[a-z][a-z0-9+.-]*:\/\//iu.test(raw)) return { url: true };
   return { path: raw };
 }
 

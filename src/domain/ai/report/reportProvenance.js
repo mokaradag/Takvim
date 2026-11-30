@@ -1,20 +1,25 @@
 import { createHash } from 'node:crypto';
 
-/** Kanonik JSON (anahtarlar sıralı): paket özeti alan sırasından bağımsızdır ve JSON.stringify ile gidiş-dönüş tutarlıdır. */
+function hasJsonValue(value) {
+  return value !== undefined && typeof value !== 'function' && typeof value !== 'symbol';
+}
+
+/** Kanonik JSON: nesne anahtarları sıralıdır; yerel Date değerleri ISO biçiminde yazılır. */
 export function canonicalJson(value) {
+  if (value instanceof Date) {
+    const time = Date.prototype.getTime.call(value);
+    return Number.isFinite(time) ? JSON.stringify(new Date(time).toISOString()) : 'null';
+  }
   if (Array.isArray(value)) {
-    return `[${Array.from(value, (item) => (
-      item === undefined || typeof item === 'function' || typeof item === 'symbol'
-        ? 'null'
-        : canonicalJson(item)
-    )).join(',')}]`;
+    return '[' + Array.from(value, (item) => hasJsonValue(item) ? canonicalJson(item) : 'null').join(',') + ']';
   }
   if (value && typeof value === 'object') {
+    // Kanıt özeti nesnenin alanlarını bağlar; özel toJSON işlevleri bu alanları değiştiremez.
     const entries = Object.keys(value)
-      .filter((key) => value[key] !== undefined && typeof value[key] !== 'function' && typeof value[key] !== 'symbol')
+      .filter((key) => hasJsonValue(value[key]))
       .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`);
-    return `{${entries.join(',')}}`;
+      .map((key) => JSON.stringify(key) + ':' + canonicalJson(value[key]));
+    return '{' + entries.join(',') + '}';
   }
   return JSON.stringify(value);
 }
