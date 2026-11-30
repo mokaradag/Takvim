@@ -1,3 +1,4 @@
+import { bindReportDraft } from './reportProvenance.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
 
 /**
@@ -50,7 +51,7 @@ const REF_PATTERN = /^[EF][1-9]\d{0,14}$/u;
 // Paragrafta satır sonu dışındaki C0/C1 denetim karakterleri (U+0009 ve U+0085 dâhil),
 // Unicode çift yönlü metin denetimleri (`Bidi_Control`, U+200F dâhil), görünmez biçim karakterleri ve etiket bloğu reddedilir.
 // eslint-disable-next-line no-control-regex -- güvenilmez model metnindeki denetim karakterleri bilinçli olarak eşleştirilir
-const FORBIDDEN_TEXT_CHARS = /[\u0000-\u0009\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200D\u2060\uFEFF\u{E0000}-\u{E007F}\p{Bidi_Control}]/u;
+const FORBIDDEN_TEXT_CHARS = /[\u0000-\u0009\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200D\u2060\uFEFF\uFFFE\uFFFF\u{E0000}-\u{E007F}\p{Bidi_Control}]/u;
 // Görünür/çizilebilir en az bir temel karakter gerektirir (boşluk, sıfır genişlikli, birleşen işaret, boş Braille U+2800 ve
 // Hangul doldurucu U+3164 gibi varsayılan olarak yok sayılan kod noktaları kabul edilmez; bunlar görünür metnin içinde korunur).
 const RENDERABLE_CHAR = /[^\s\p{C}\p{M}\u2800\p{Default_Ignorable_Code_Point}]/u;
@@ -395,13 +396,13 @@ export function parseReportDraft(rawText, { plan, evidencePackage }) {
     });
   });
 
-  return Object.freeze({
+  return bindReportDraft(Object.freeze({
     sozlesme: REPORT_WRITING_CONTRACT,
     bolumler: Object.freeze(ordered),
     // Yazar beyanı: doğrulanmış olgu listesi değildir.
     iddialar: Object.freeze(claims),
     uyarilar: Object.freeze(warnings.map((entry) => Object.freeze(entry)))
-  });
+  }), plan, evidencePackage);
 }
 
 /** Taslağı okunur düz metne çevirir (geliştirici önizlemesi); model paragraflarının sonundaki boşluklar dâhil metin aynen korunur. */

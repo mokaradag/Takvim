@@ -1,4 +1,9 @@
-import { readFile, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
+import path from 'node:path';
+import { inflateSync } from 'node:zlib';
+import { SaxesParser } from 'saxes';
+import { crc32 } from '../../lib/xlsx/zipArchive.js';
 import { companyLogoSource } from './companyLogo.js';
 
 /**
@@ -29,9 +34,46 @@ export const REPORT_LOGO_STATUS = Object.freeze({
   FALLBACK_MISSING: 'png_yedegi_yok'
 });
 
-const ABSOLUTE_SVG_PATH = /^(?:\\\\|[a-z]:[\\/]|\/)/iu;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+const XLINK_NS = 'http://www.w3.org/1999/xlink';
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+const SVG_ELEMENTS = new Set(('svg g defs title desc path rect circle ellipse line polyline polygon use '
+  + 'symbol clipPath mask linearGradient radialGradient stop pattern').split(' '));
+const SVG_ATTRIBUTES = new Set(('id class version viewBox preserveAspectRatio transform width height x y x1 y1 x2 y2 '
+  + 'cx cy r rx ry d pathLength points fx fy fr offset gradientTransform gradientUnits spreadMethod '
+  + 'clipPathUnits maskUnits maskContentUnits patternUnits patternContentUnits patternTransform').split(' '));
+const SVG_STYLE_PROPERTIES = new Set(('fill fill-rule fill-opacity stroke stroke-width stroke-opacity stroke-linecap '
+  + 'stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset clip-path clip-rule mask color opacity '
+  + 'stop-color stop-opacity vector-effect display visibility').split(' '));
+const LOCAL_FRAGMENT = /^#[\w.-]+$/u;
+const STATIC_STYLE_VALUE = /^[-\w#.%\s,+]+$|^(?:rgba?|hsla?)\([-\d.%\s,+/]+\)$/iu;
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
-const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+
+function safeStyleValue(value) {
+  const text = value.trim();
+  if (STATIC_STYLE_VALUE.test(text)) return true;
+  const reference = /^url\(\s*(?:(['"])(#[\w.-]+)\1|(#[\w.-]+))\s*\)$/iu.exec(text);
+  return Boolean(reference);
+}
+
+function safeSvgAttribute(attribute) {
+  const { uri, local, value } = attribute;
+  if (uri === XMLNS_NS) return true;
+  if (uri === XML_NS) return local === 'space' && ['preserve', 'default'].includes(value);
+  if ((!uri || uri === XLINK_NS) && local === 'href') return LOCAL_FRAGMENT.test(value.trim());
+  if (uri) return false;
+  if (local === 'style') {
+    return value.split(';').every((declaration) => {
+      if (!declaration.trim()) return true;
+      const colon = declaration.indexOf(':');
+      return colon > 0 && SVG_STYLE_PROPERTIES.has(declaration.slice(0, colon).trim().toLowerCase())
+        && safeStyleValue(declaration.slice(colon + 1));
+    });
+  }
+  return SVG_ATTRIBUTES.has(local) || (SVG_STYLE_PROPERTIES.has(local) && safeStyleValue(value));
+}
 
 /**
  * SVG metninin dar ve güvenli bir alt kümede olduğunu doğrular. Etkin içerik, dış başvuru, DTD/varlık
@@ -42,24 +84,56 @@ const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
  */
 export function isSafeSvgLogo(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > REPORT_LOGO_LIMITS.maxBytes) return false;
-  let text;
+  const reject = () => { throw new Error('SVG'); };
+  const parser = new SaxesParser({ xmlns: true });
+  let root = false;
+  parser.on('doctype', reject);
+  parser.on('processinginstruction', reject);
+  parser.on('xmldecl', ({ version, encoding }) => {
+    if (version !== '1.0' || (encoding && !/^utf-8$/iu.test(encoding))) reject();
+  });
+  parser.on('opentag', ({ uri, local, attributes }) => {
+    if (uri !== SVG_NS || !SVG_ELEMENTS.has(local) || (!root && local !== 'svg')) reject();
+    root = true;
+    if (!Object.values(attributes).every(safeSvgAttribute)) reject();
+  });
   try {
-    text = utf8.decode(buffer).replace(/^\uFEFF/u, '');
+    parser.write(utf8.decode(buffer)).close();
+    return root;
   } catch {
     return false;
   }
-  if (!/^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/iu.test(text)) return false;
-  const forbidden = [
-    /<!DOCTYPE/iu,
-    /<!ENTITY/iu,
-    /<\s*(?:[a-z][\w.-]*:)?(?:script|foreignObject|iframe|object|embed|audio|video|animate\w*|set|handler|listener)\b/iu,
-    /\son[a-z]+\s*=/iu,
-    /\b(?:xlink:)?href\s*=\s*(["'])\s*(?!#)/iu,
-    /url\(\s*(["']?)\s*(?!#)/iu,
-    /@import/iu,
-    /javascript:/iu
-  ];
-  return !forbidden.some((pattern) => pattern.test(text));
+}
+
+// Adam7 geçişlerinin başlangıç sütunu/satırı ve sütun/satır adımı.
+const ADAM7 = [
+  [0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4],
+  [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]
+];
+const PNG_DEPTHS = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
+const PNG_CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+
+function validPngScanlines(chunks, width, height, bitsPerPixel, interlace) {
+  const passes = (interlace ? ADAM7 : [[0, 0, 1, 1]]).map(([x, y, dx, dy]) => ({
+    columns: Math.ceil((width - x) / dx), rows: Math.ceil((height - y) / dy)
+  })).filter(({ columns, rows }) => columns > 0 && rows > 0)
+    .map(({ columns, rows }) => ({ rows, stride: 1 + Math.ceil(columns * bitsPerPixel / 8) }));
+  const expected = passes.reduce((sum, { rows, stride }) => sum + rows * stride, 0);
+  const compressed = Buffer.concat(chunks);
+  if (compressed.length === 0) return false;
+  try {
+    const { buffer, engine } = inflateSync(compressed, { maxOutputLength: expected, info: true });
+    if (buffer.length !== expected || engine.bytesWritten !== compressed.length) return false;
+    let offset = 0;
+    for (const { rows, stride } of passes) {
+      for (let row = 0; row < rows; row += 1, offset += stride) {
+        if (buffer[offset] > 4) return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -72,8 +146,14 @@ export function readSafePngDimensions(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 57 || buffer.length > REPORT_LOGO_LIMITS.maxBytes) return null;
   if (!buffer.subarray(0, 8).equals(PNG_SIGNATURE)) return null;
   let offset = 8;
-  let dimensions = null;
-  let sawData = false;
+  let width;
+  let height;
+  let depth;
+  let colour;
+  let interlace;
+  let sawPalette = false;
+  let afterData = false;
+  const data = [];
   while (offset + 12 <= buffer.length) {
     const length = buffer.readUInt32BE(offset);
     const type = buffer.toString('latin1', offset + 4, offset + 8);
@@ -82,73 +162,88 @@ export function readSafePngDimensions(buffer) {
     if (crc32(buffer.subarray(offset + 4, end)) !== buffer.readUInt32BE(end)) return null;
     if (offset === 8) {
       if (type !== 'IHDR' || length !== 13) return null;
-      const width = buffer.readUInt32BE(offset + 8);
-      const height = buffer.readUInt32BE(offset + 12);
-      const depth = buffer[offset + 16];
-      const colour = buffer[offset + 17];
-      const validDepth = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] }[colour];
-      if (!validDepth?.includes(depth) || buffer[offset + 18] !== 0 || buffer[offset + 19] !== 0 || buffer[offset + 20] > 1) return null;
+      width = buffer.readUInt32BE(offset + 8);
+      height = buffer.readUInt32BE(offset + 12);
+      depth = buffer[offset + 16];
+      colour = buffer[offset + 17];
+      interlace = buffer[offset + 20];
+      if (!PNG_DEPTHS[colour]?.includes(depth) || buffer[offset + 18] !== 0 || buffer[offset + 19] !== 0 || interlace > 1) return null;
       if (width < 1 || height < 1 || width > REPORT_LOGO_LIMITS.maxDimension || height > REPORT_LOGO_LIMITS.maxDimension
         || width * height > REPORT_LOGO_LIMITS.maxPixels) return null;
-      dimensions = { genislik: width, yukseklik: height };
+    } else if (type === 'PLTE') {
+      if (sawPalette || data.length || colour === 0 || colour === 4 || length === 0 || length % 3 !== 0
+        || length / 3 > (colour === 3 ? 2 ** depth : 256)) return null;
+      sawPalette = true;
     } else if (type === 'IDAT') {
-      sawData = true;
+      if (afterData || (colour === 3 && !sawPalette)) return null;
+      data.push(buffer.subarray(offset + 8, end));
     } else if (type === 'IEND') {
-      return length === 0 && end + 4 === buffer.length && sawData ? dimensions : null;
+      return length === 0 && end + 4 === buffer.length
+        && validPngScanlines(data, width, height, depth * PNG_CHANNELS[colour], interlace)
+        ? { genislik: width, yukseklik: height } : null;
+    } else {
+      if (/^[A-Z]/u.test(type)) return null;
+      afterData = data.length > 0;
     }
     offset = end + 4;
   }
   return null;
 }
 
-/**
- * PNG parça sağlama toplamı (IEEE CRC32). Marka katmanı yapay zekâ alt sistemine bağlanmadığından rapor paket
- * modülündeki eşdeğer uygulama içe aktarılmaz.
- */
-const CRC_TABLE = Uint32Array.from({ length: 256 }, (_value, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-  return c >>> 0;
-});
-function crc32(buffer) {
-  let crc = 0xffffffff;
-  for (let i = 0; i < buffer.length; i += 1) crc = CRC_TABLE[(crc ^ buffer[i]) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
+function isLocalSvgPath(filePath) {
+  return typeof filePath === 'string' && path.isAbsolute(filePath) && !/^[\\/]{2}/u.test(filePath)
+    && (path.sep !== '\\' || /^[a-z]:[\\/]/iu.test(filePath)) && /\.svg$/iu.test(filePath);
 }
 
 async function readBoundedRegularFile(filePath) {
-  const info = await stat(filePath);
-  if (!info.isFile() || info.size === 0 || info.size > REPORT_LOGO_LIMITS.maxBytes) return null;
-  const buffer = await readFile(filePath);
-  return buffer.length === info.size ? buffer : null;
+  // Doğrulama ile okuma aynı tanıtıcıda yapılır; büyüyen dosya da sınırın ötesinde okunmaz.
+  const file = await open(filePath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size === 0 || info.size > REPORT_LOGO_LIMITS.maxBytes) return null;
+    const buffer = Buffer.alloc(info.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    return offset === info.size ? buffer.subarray(0, offset) : null;
+  } finally {
+    await file.close();
+  }
 }
+
+const unavailable = (durum) => ({ durum, varlik: null });
 
 /** Tek logo varyantını yükler; başarısızlıkta yalnızca durum kodu döner (yol ya da hata metni değil). */
 async function loadVariant(source) {
-  if (!source) return { durum: REPORT_LOGO_STATUS.MISSING, varlik: null };
-  if (source.url) return { durum: REPORT_LOGO_STATUS.URL_UNSUPPORTED, varlik: null };
+  if (!source) return unavailable(REPORT_LOGO_STATUS.MISSING);
+  if (source.url) return unavailable(REPORT_LOGO_STATUS.URL_UNSUPPORTED);
+  if (!isLocalSvgPath(source.path)) return unavailable(REPORT_LOGO_STATUS.INVALID);
+  let svg;
   try {
-    const svg = await readBoundedRegularFile(source.path);
-    if (!svg || !isSafeSvgLogo(svg)) return { durum: REPORT_LOGO_STATUS.INVALID, varlik: null };
-    let png;
-    try {
-      png = await readBoundedRegularFile(source.path.replace(/\.svg$/iu, '.png'));
-    } catch {
-      return { durum: REPORT_LOGO_STATUS.FALLBACK_MISSING, varlik: null };
-    }
-    const dimensions = png ? readSafePngDimensions(png) : null;
-    if (!dimensions) return { durum: png ? REPORT_LOGO_STATUS.INVALID : REPORT_LOGO_STATUS.FALLBACK_MISSING, varlik: null };
-    return { durum: REPORT_LOGO_STATUS.READY, varlik: Object.freeze({ svg, png, ...dimensions }) };
-  } catch {
-    return { durum: REPORT_LOGO_STATUS.MISSING, varlik: null };
+    svg = await readBoundedRegularFile(source.path);
+  } catch (error) {
+    return unavailable(error.code === 'ENOENT' ? REPORT_LOGO_STATUS.MISSING : REPORT_LOGO_STATUS.INVALID);
   }
+  if (!svg || !isSafeSvgLogo(svg)) return unavailable(REPORT_LOGO_STATUS.INVALID);
+  let png;
+  try {
+    png = await readBoundedRegularFile(source.path.replace(/\.svg$/iu, '.png'));
+  } catch (error) {
+    return unavailable(error.code === 'ENOENT' ? REPORT_LOGO_STATUS.FALLBACK_MISSING : REPORT_LOGO_STATUS.INVALID);
+  }
+  const dimensions = png ? readSafePngDimensions(png) : null;
+  if (!dimensions) return unavailable(REPORT_LOGO_STATUS.INVALID);
+  return { durum: REPORT_LOGO_STATUS.READY, varlik: Object.freeze({ svg, png, ...dimensions }) };
 }
 
 function lightBackgroundSource(env) {
   const raw = String(env[LIGHT_BACKGROUND_LOGO_ENV] || '').trim();
   if (!raw) return null;
   if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(raw)) return { url: true };
-  return ABSOLUTE_SVG_PATH.test(raw) && /\.svg$/iu.test(raw) ? { path: raw } : { invalid: true };
+  return { path: raw };
 }
 
 /**
@@ -159,11 +254,12 @@ function lightBackgroundSource(env) {
  */
 export async function loadReportLogoAssets(env = process.env) {
   // Koyu zemin varyantı açılış ekranıyla aynı çözümü kullanır; HTTP(S) kaynağı rapor için indirilmez.
-  const darkSource = companyLogoSource(env);
+  const darkConfigured = String(env.MERGEN_ROTA_COMPANY_LOGO_PATH || env.NEXT_PUBLIC_MERGEN_ROTA_COMPANY_LOGO_URL || '').trim();
+  const darkSource = companyLogoSource(env) ?? (darkConfigured ? { path: darkConfigured } : null);
   const lightSource = lightBackgroundSource(env);
   const [dark, light] = await Promise.all([
-    loadVariant(darkSource?.url ? { url: true } : darkSource),
-    lightSource?.invalid ? Promise.resolve({ durum: REPORT_LOGO_STATUS.INVALID, varlik: null }) : loadVariant(lightSource)
+    loadVariant(darkSource),
+    loadVariant(lightSource)
   ]);
   return Object.freeze({
     koyuZemin: dark.varlik,

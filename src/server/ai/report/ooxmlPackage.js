@@ -84,6 +84,7 @@ export function readOoxmlPackage(buffer) {
   const centralStart = buffer.readUInt32LE(end + 16);
   ensure(centralStart + buffer.readUInt32LE(end + 12) === end, 'dizin_araligi');
   const entries = new Map();
+  const seen = new Set();
   let offset = centralStart;
   let total = 0;
   for (let index = 0; index < count; index += 1) {
@@ -98,8 +99,11 @@ export function readOoxmlPackage(buffer) {
     const commentLength = buffer.readUInt16LE(offset + 32);
     const localOffset = buffer.readUInt32LE(offset + 42);
     ensure(commentLength === 0 && (method === 0 || method === 8) && (flags & ~0x0806) === 0, 'girdi_bicimi');
+    const next = offset + 46 + nameLength + extraLength + commentLength;
+    ensure(next <= end, 'dizin_girdisi');
     const name = utf8.decode(buffer.subarray(offset + 46, offset + 46 + nameLength));
-    ensure(validPartName(name) && !entries.has(name), 'girdi_adi');
+    ensure(validPartName(name) && !seen.has(name.toLowerCase()), 'girdi_adi');
+    seen.add(name.toLowerCase());
     ensure(localOffset + 30 <= centralStart && buffer.readUInt32LE(localOffset) === LOCAL_SIGNATURE, 'yerel_baslik');
     const dataStart = localOffset + 30 + buffer.readUInt16LE(localOffset + 26) + buffer.readUInt16LE(localOffset + 28);
     ensure(dataStart + compressedSize <= centralStart, 'yerel_aralik');
@@ -114,8 +118,9 @@ export function readOoxmlPackage(buffer) {
     }
     ensure(data.length === size && crc32(data) === checksum, 'saglama');
     entries.set(name, data);
-    offset += 46 + nameLength + extraLength + commentLength;
+    offset = next;
   }
+  ensure(offset === end, 'dizin_araligi');
   return entries;
 }
 
@@ -132,9 +137,13 @@ export function writeOoxmlPackage(entries) {
   const centrals = [];
   const seen = new Set();
   let offset = 0;
+  let total = 0;
+  let centralSize = 0;
   for (const [name, content] of entries) {
     ensure(validPartName(name) && !seen.has(name.toLowerCase()) && Buffer.isBuffer(content), 'girdi_adi');
     seen.add(name.toLowerCase());
+    total += content.length;
+    ensure(content.length <= OOXML_PACKAGE_LIMITS.maxEntryBytes && total <= OOXML_PACKAGE_LIMITS.maxTotalBytes, 'acilmis_boyut');
     const nameBytes = Buffer.from(name, 'utf8');
     const store = /\.(png|xlsx)$/iu.test(name);
     const data = store ? content : deflateRawSync(content, { level: 9 });
@@ -168,6 +177,8 @@ export function writeOoxmlPackage(entries) {
     central.writeUInt32LE(offset, 42);
     centrals.push(central, nameBytes);
     offset += 30 + nameBytes.length + data.length;
+    centralSize += 46 + nameBytes.length;
+    ensure(offset + centralSize + 22 <= OOXML_PACKAGE_LIMITS.maxArchiveBytes, 'boyut');
   }
   const centralBuffer = Buffer.concat(centrals);
   const eocd = Buffer.alloc(22);

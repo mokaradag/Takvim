@@ -300,13 +300,14 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
    `test/helpers/docxXml.mjs`, `test/helpers/coverPng.mjs`.
 4. **Mimari sınırlar** — Ağsız, sunucu tarafı, belirlenimci üretim; rapor başına ek model çağrısı **0** (gömme ve
    yeniden sıralama da yok); model sayı, düzen, XML ya da çizim üretmez; anlatı yeniden yazılmaz, özetlenmez, cümle
-   çıkarılmaz; yeni bağımlılık, HTTP ucu, kalıcı tablo, arka plan işi, önbellek ya da yapılandırma bayrağı yok; logo
-   yalnızca ortam ayarındaki yerel dosyadan; şablon ve stil belgesi aynı commit'te değişir; üretici yetki vermez
+   çıkarılmaz; yeni HTTP ucu, kalıcı tablo, arka plan işi, önbellek ya da yapılandırma bayrağı yok. Logo yalnızca
+   ortam ayarındaki yerel dosyadan alınır ve kilitli SAX ayrıştırıcısıyla doğrulanır. Şablon ve stil belgesi aynı
+   commit'te değişir; üretici yetki vermez
    (teslim anındaki yeniden yetki denetimi 4I-D'dedir).
 5. **Beklenen dosya ve bileşenler** — `src/server/ai/report/reportDocx.js` (üretici), `src/server/ai/report/ooxmlPackage.js`
    (sınırlı ZIP/OPC okuma-yazma), `src/server/branding/reportLogoAssets.js` (logo doğrulama ve yükleme),
    `scripts/yonetici-belgesi-onizleme.mjs` (sentetik önizleme), `test/ai-executive-report-docx.test.mjs`; güncellenen
-   `config/ai/bilgin_rapor_stili.yaml` ve `config/ai/bilgin_kurumsal_rapor_sablonu.docx` (sürüm 1.1.0), `.env.example`.
+   `config/ai/bilgin_rapor_stili.yaml` ve `config/ai/bilgin_kurumsal_rapor_sablonu.docx` (sürüm 1.1.1), `.env.example`.
 6. **Gözlenebilir çıktılar** — Logosuz, sentetik altı temsilî Word raporu (bireysel, direktörlük, üç proje + ek,
    görselsiz, kapsamlı açık kapak, isteğe bağlı bölümsüz açık kapak) ve bütün sayfalarının görsel kabul kaydı.
 7. **Gerekli referans görüntüleri ve varlıklar** — Kurumsal kapak, tipografi, renk ve yedigen görüntüleri

@@ -141,6 +141,17 @@ export function parseIsoTimestampNanos(value) {
   return utcSec * 1000000000n + nanos;
 }
 
+/**
+ * Kanıt tarih alanını (ör. `hedef_bitis`) sıkı biçimde doğrular: yalnızca tam ISO günü (`YYYY-AA-GG`)
+ * veya saat dilimli geçerli ISO zaman damgası kabul edilir; kuyruk çöpü taşıyan önekler reddedilir.
+ */
+export function parseStrictEvidenceDay(value) {
+  if (typeof value !== 'string') return null;
+  if (isIsoDay(value)) return value;
+  if (parseIsoTimestampNanos(value) !== null) return snapshotBusinessDay(value);
+  return null;
+}
+
 function rejectUnknownFields(obj, allowed, prefix) {
   const unknown = Object.keys(obj).filter((key) => !allowed.has(key));
   if (unknown.length > 0) {

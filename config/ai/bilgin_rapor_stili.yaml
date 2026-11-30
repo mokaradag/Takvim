@@ -9,7 +9,7 @@
 # Renkler başında # olmadan altı haneli onaltılık değerdir ve TIRNAK içinde yazılır (003087 sayı değildir).
 
 sema: bilgin-rapor-stili
-surum: "1.1.0"
+surum: "1.1.1"
 durum: belge_uretimi          # 4I-C: belirlenimci DOCX üreticisi bu stil ve şablonla çalışır (4I-D Stüdyo, 4I-E belge zenginleştirme PLANLANDI)
 tarih: "2026-11-29"
 
@@ -25,13 +25,13 @@ ilkeler:
 sablon:
   kimlik: bilgin-kurumsal-rapor
   dosya: config/ai/bilgin_kurumsal_rapor_sablonu.docx
-  surum: "1.1.0"
+  surum: "1.1.1"
   # Şablonun docProps/custom.xml özellikleri bu değerleri taşır (sürüm uyumu sınanır).
   belge_ozellikleri:
     BilginSablonKimligi: bilgin-kurumsal-rapor
-    BilginSablonSurumu: "1.1.0"
+    BilginSablonSurumu: "1.1.1"
     BilginStilSemasi: bilgin-rapor-stili
-    BilginStilSurumu: "1.1.0"
+    BilginStilSurumu: "1.1.1"
   cekirdek:
     baslik: "Bilgin Kurumsal Yönetici Raporu Şablonu"
     olusturan: "Bilgin Rapor Sistemi"
@@ -344,7 +344,7 @@ kanit:
   iddia_siniflari:
     nesnel_olgu:
       ornekler: [sayi, tarih, proje_kimligi, gorev_durumu, hesaplanan_olcu, kayitli_olay]
-      islem: "Yetkili kanıt defterine karşı belirlenimci doğrulama zorunludur."
+      islem: "Yalnızca yetkili kanıttaki değeri kullan; düzyazıdaki nesnel olguları yetkili yönetici inceler."
     desteklenen_yorum:
       ornekler: [onem, beliren_risk, koordinasyon_ihtiyaci, yonetim_sonucu]
       islem: "Kanıtla desteklenebiliyorsa izinlidir; birebir veritabanı ifadesi aranmaz; çıkarım kesin olgu gibi yazılmaz."
@@ -353,7 +353,7 @@ kanit:
       islem: "Modelindir; tek tek kanıt atfı istenmez."
     desteksiz_maddi_iddia:
       ornekler: [uydurma_etkinlik, sahte_basari, uydurma_tarih, desteksiz_neden, hayali_karar]
-      islem: "Kesin olgu olarak yayımlanmaz; yerinde onarılır, nitelenir ya da çıkarılır."
+      islem: "Kanıtla desteklenmeyen maddi iddiayı taslağa katma; varsa yetkili yönetici yayımdan önce düzeltir, niteler ya da çıkarır."
   notlar:
     kanit_turu: birinci_sinif
     riza: "Rapor isteği başına açık rıza; rıza yoksa not okunmaz."

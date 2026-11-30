@@ -208,7 +208,7 @@ maddi iddia ve `%100` yayımlanan nesnel olgu doğruluğu) yönetici incelemesi 
 6. **Ölçüm:** A için belirlenimci kıyas taraması + insan doğrulaması; B için §4; C için 4I-C belge üretimiyle; D
    için çağrı, belirteç, süre (p50/p95), iptal ve temizlik. **Uçtan uca standart rapor süre aralığı**, dondurulmuş
    kanıt paketinin rapor motoruna verilmesinden son çıktıya kadar olan toplam süreyi kapsar: yazar üretimi (4I-B) ve
-   DOCX üretimi (4I-C; bellek içi, temsilî belgede 0,2 sn altında). Yalnızca yazar aşamasının p95 ölçümü **ön yazar
+   DOCX üretimi (4I-C; bellek içi, temsilî belgede hedef 0,2 sn altı). Yalnızca yazar aşamasının p95 ölçümü **ön yazar
    süre kapısı** olarak kaydedilir ve tam rapor uçtan uca kapısının geçildiğine kanıt sayılmaz; tam **240 sn / 600 sn**
    uçtan uca p95 kapısı kurum içi koşuda yazar ve belge üretimi birlikte ölçülerek kapatılır. Süre p95 hesabı 48 senaryoluk koşudaki bütün
    tamamlanmış `standart` ayrıntı örnekleri üzerinden **en yakın sıra (nearest-rank)** yöntemiyle

@@ -43,8 +43,9 @@ düzyazıyla** anlatır. Sayılar, tarihler ve olgular cümlelerin doğal parça
 1. **Mekanik rapor:** olgusal olarak doğru ama durum sayılarını art arda sıralayan, kalıp cümlelerle kurulmuş metin.
 2. **Akıcı ama yanlış rapor:** okunaklı olsun diye uydurulmuş etkinlik, başarı, tarih, neden ya da karar.
 
-Mimari ikisini birlikte önler: düzyazıyı dil modeli yalnızca yetkili kanıttan yazar; sayılar, tablolar ve grafikler
-sunucudan gelir; kanıt sınırları açıkça yazılır ve yetkili yönetici raporu onaylamadan rapor kesinleşmez (§8).
+Yazım yönergesi modeli yetkili kanıtla sınırlar ve doğal düzyazı ister. Sunucu tablo, kart ve grafiklerdeki sayıları
+hesaplar ve kanıt sınırlarını açıklar. Düzyazıdaki maddi iddiaların doğruluğunu yetkili yönetici yayımdan önce
+inceler ve onaylar (§8).
 
 ---
 
@@ -56,8 +57,8 @@ sunucudan gelir; kanıt sınırları açıkça yazılır ve yetkili yönetici ra
 | Kanıt toplama, nüfus, dönem çözümü | Kanıt üzerinden sentez ve ilişkilendirme | Bölüm düzeltme isteği, metin düzenleme |
 | Aritmetik, paylar, karşılaştırma, tamlık | Kanıtla desteklenen yorum (önem, risk, koordinasyon) | Sonlandırma ve indirme |
 | Tablolar, grafikler, gösterge kartları | Profesyonel dil, belirsizliğin ölçülü anlatımı | Düzenlediği metnin sorumluluğu |
-| Belge biçimi, şablon, kapak, logo | — | Maddi iddiaların incelenmesi ve onayı |
-| Sözleşme doğrulaması, kanıt sınırı açıklamaları, kesin kapılar | — | — |
+| Belge biçimi, şablon, kapak, logo | — | — |
+| Sözleşme doğrulaması, kanıt sınırı açıklamaları, kesin kapılar | — | Maddi iddiaların incelenmesi ve onayı |
 
 Model **aritmetik otoritesi değildir**, SQL üretmez, araç çağırmaz ve yetki görmez. Yazara yalnızca yetkili kanıt
 paketi verilir; yazar başka veri isteyemez.
@@ -374,7 +375,7 @@ denetim çağrı bütçeleri ve denetçi/yeniden sıralayıcı rolleri etkin de�
 
 | Sınıf | Örnek | İşlem |
 | --- | --- | --- |
-| **Nesnel olgu** | sayı, tarih, proje/kişi kimliği, görev durumu, hesaplanan ölçü, kayıtlı olay | Yazar yalnızca yetkili kanıttaki değeri kullanır; tablo, kart ve grafikteki sayılar sunucudan gelir |
+| **Nesnel olgu** | sayı, tarih, proje/kişi kimliği, görev durumu, hesaplanan ölçü, kayıtlı olay | Yazar yönergesi yetkili kanıttaki değerleri ister; yönetici düzyazıyı denetler; tablo, kart ve grafikteki sayılar sunucudan gelir |
 | **Desteklenen yorum** | önem, beliren risk, koordinasyon ihtiyacı, yönetim sonucu | Kanıtla desteklenebiliyorsa izinli; çıkarım kesin olgu gibi yazılmaz |
 | **Editoryal dil** | geçiş, cümle yapısı, sözcük, ritim, paragraf düzeni | Modelindir |
 | **Desteksiz maddi iddia** | uydurma etkinlik, sahte başarı, uydurma tarih, desteksiz neden, hayali karar | Kesin olgu olarak **yayımlanmaz**: yönetici incelemede düzeltir, niteler ya da çıkarır |
@@ -544,12 +545,13 @@ Bağlayıcı kurallar:
   ekranındaki açık renkli logoyu sunar; davranışı değişmez.
 - **İki varyant:** `koyu_zemin` (açık renkli logo; mevcut ayar; lacivert kapakta kullanılabilir) ve `acik_zemin`
   (beyaz zemin logosu; öneri ayar adı `MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH`; **dosya henüz sağlanmadı**).
-- **Kaynak kuralları:** yalnızca sunucu okur; mutlak dosya yolu (UNC/Windows/yerel bağlama yolu); yalnızca `.svg`;
+- **Kaynak kuralları:** yalnızca sunucu okur; mutlak yerel dosya yolu (Windows sürücü yolu veya yerel bağlama yolu); yalnızca `.svg`;
   en çok 1 MiB; düzenli dosya. Rapor üreticisi **ağdan logo indirmez** (eski `NEXT_PUBLIC_…_URL` HTTPS biçimi
   belgede kullanılmaz). Yol tarayıcıya gönderilmez; kullanıcı dosya adı seçemez; genel dizin ya da CDN yoktur.
-  SVG'de `script`, `foreignObject`, animasyon, olay öznitelikleri, DTD/varlık ve dış başvurular reddedilir. Word için
-  PNG yedeği **aynı klasördeki aynı adlı onaylı PNG dosyasıdır** (≤ 1 MiB, ≤ 4096 piksel kenar, parça ve sağlama
-  toplamı denetimi); SVG sunucuda rasterleştirilmez. Uygulama: `src/server/branding/reportLogoAssets.js`.
+  SVG, statik çizim öğeleri ve belge içi başvurularla sınırlıdır; biçem sayfaları yerine güvenli satır içi biçemler
+  veya sunum öznitelikleri kullanılır. Rapor için UNC yolu reddedilir. Word için PNG yedeği **aynı klasördeki aynı
+  adlı onaylı PNG dosyasıdır** (≤ 1 MiB, ≤ 4096 piksel kenar; parça, sağlama toplamı ve görüntü satırları doğrulanır).
+  Uygulama: `src/server/branding/reportLogoAssets.js`.
 - **Varyant seçimi:** koyu kapakta koyu zemin logosu; açık kapakta ve beyaz iç sayfa üst bilgisinde açık zemin logosu.
   Uyumsuz varyant ikame edilmez, logo yeniden renklendirilmez, ters çevrilmez, kırpılmaz; oran korunur.
 - **Yeni uç yok:** logo belgeye sunucuda gömülür; 4I-0 ve 4I-C yeni logo ucu eklemez.
@@ -667,7 +669,7 @@ belgeye gömülmez; içerik sunucuda saklanmaz.
 
 | Karar | Artım | Ölçüt |
 | --- | --- | --- |
-| DOCX üretimi: el yazımı OOXML + şablon doldurma mı, kütüphane mi | 4I-C | **Karar (29.11.2026):** el yazımı en küçük OOXML alt kümesi + kanonik şablon doldurma; yeni bağımlılık yok (§10.1) |
+| DOCX üretimi: el yazımı OOXML + şablon doldurma mı, kütüphane mi | 4I-C | **Karar (29.11.2026):** el yazımı en küçük OOXML alt kümesi + kanonik şablon doldurma (§10.1); logo için kilitli SAX ayrıştırıcısı (§11) |
 | Grafik biçimi: yerel DrawingML mi, SVG + PNG yedeği mi | 4I-C | **Karar:** yerel DrawingML + gömülü tek sayfalık veri çalışma kitabı |
 | YAML'ın çalışma zamanında okunması | 4I-D | 4I-B ve 4I-C'de gerekmedi: yazar ve belge üreticisi ayrıştırılmış stili parametre olarak alır. Uç bağlanırken `js-yaml` doğrudan bağımlılık olur ya da derlemede JSON'a çevrilir |
 | Taslak durumunun tutulması | 4I-D | Kalıcılık yok, çok örnekli dağıtımda doğru davranış, bellek sınırı |

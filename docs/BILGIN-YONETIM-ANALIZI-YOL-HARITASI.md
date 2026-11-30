@@ -666,8 +666,8 @@ Gerçek Qwen/Gemma kabulü bu geliştirme ortamında yapılamaz. VM'de:
 | 2026-11-16 | Anlatılacak önerme kalmadıysa düzen sunucunundur (model çağrısı yok) | Zayıf model önermesiz sayfada düzen yerine açıklama yazıyordu; çağrı da tasarruf edilir |
 | 2026-11-16 | F `h05/h08/h22` ve G `x12` beklentisi "Rota dışı" yerine geçmiş dönem okuyan plan | Aşama H bu soruları yanıtlanabilir yaptı; güncel durum planı yine geçmez |
 | 2026-11-21 | Aşama I artımlara bölündü (4I-0 – 4I-F); ayrıntı ve 4I karar günlüğü ayrı belgede | Rapor girişimi çok oturumlu; kararlar oturumlar arasında kaybolmasın |
-| 2026-11-29 | Eski 4I-C (doğrulama ve onarım) iptal; yeniden numaralandırma 4I-0 – 4I-E (4I-C DOCX, 4I-D Stüdyo, 4I-E belge zenginleştirme) | Orantısız karmaşıklık; somut kullanıcı değerine odak (4I karar günlüğü) |
 | 2026-11-21 | Rapor düzyazısını dil modeli yazar; sohbetin kapalı yuva sözleşmesi rapor için kullanılmaz ve değiştirilmez | Sunucu cümlelerinden kurulan rapor mekanik dökümdür; sohbet güvenliği korunur |
+| 2026-11-29 | Eski 4I-C (doğrulama ve onarım) iptal; yeniden numaralandırma 4I-0 – 4I-E (4I-C DOCX, 4I-D Stüdyo, 4I-E belge zenginleştirme) | Orantısız karmaşıklık; somut kullanıcı değerine odak (4I karar günlüğü) |
 
 ---
 
