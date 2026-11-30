@@ -20,6 +20,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { phase4eConversation } from './helpers/phase4eScenario.mjs';
 import { ICE3_PROFILES, ice3QualificationSeed } from './helpers/ice3QualificationSeed.mjs';
 import { temporalBenchmarkSeed } from './helpers/temporalBenchmarkSeed.mjs';
@@ -27,7 +28,6 @@ import { descriptorOracleProblems, oracleView } from './helpers/evidenceOracle.m
 import { accountAnswer, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems } from './helpers/evidenceCoverage.mjs';
 
 const { normalizeEvidenceCards, hasBindingMarks } = await import('../src/domain/ai/evidenceCards.js');
-const { strongTexts } = await import('../src/features/ai/assistant/evidenceCardAnchors.js');
 
 const corpus = JSON.parse(readFileSync(new URL('./fixtures/bilgin-ice3-qualification.json', import.meta.url), 'utf8'));
 const TODAY = corpus.today;
@@ -41,7 +41,7 @@ const resolve = (plan) => JSON.parse(JSON.stringify(plan), (key, value) => (DATE
 /** Görünen metinde yön denetimi ve C0 denetim karakteri (satır sonu ve sekme dışında) bulunmamalıdır. */
 const UNSAFE_VISIBLE = /[\p{Bidi_Control}\u0000-\u0008\u000b\u000c\u000e-\u001f]/u;
 /** Kart tanımlayıcısının söyleyişten bağımsız biçimi: üretim anı dışında bütün alanlar. */
-const shape = (descriptor) => descriptor ? JSON.stringify(descriptor, (key, value) => (key === 'generatedAt' ? undefined : value)) : null;
+const shape = descriptor => descriptor ? { ...descriptor, cards: descriptor.cards.map(({ generatedAt, ...card }) => card) } : null;
 
 const report = corpus.scenarios.map(({ id, category }) => ({ id, category, turns: [], status: 'koşulmadı', problems: [] }));
 const descriptors = new Map();
@@ -89,10 +89,7 @@ for (const [scenarioIndex, item] of corpus.scenarios.entries()) {
       const cards = raw ? normalizeEvidenceCards(raw) : null;
       const prefix = turns.length > 1 ? `tur ${index + 1}: ` : '';
       if (hasBindingMarks(content)) problems.push(`${prefix}teslim edilen metin işaret taşıyor`);
-      if (raw && !cards) problems.push(`${prefix}tanımlayıcı istemcinin katı doğrulamasından geçmedi`);
       problems.push(...descriptorProblems(content, raw).map((problem) => `${prefix}${problem}`));
-      const strong = strongTexts(content);
-      for (const anchor of cards?.anchors || []) if (strong[anchor.strong] !== anchor.text) problems.push(`${prefix}çapa kalın düğümle uyuşmuyor`);
       // Bağımsız kâhin: her kart satırı ham sentetik veriyle aynıdır.
       const oracle = descriptorOracleProblems(cards, view, result.evidence);
       problems.push(...oracle.problems.map((problem) => `${prefix}kâhin: ${problem}`));
@@ -110,14 +107,14 @@ for (const [scenarioIndex, item] of corpus.scenarios.entries()) {
       entry.turns.push({ finish, anchors: cards?.anchors.length || 0, cards: cards?.cards.length || 0, kinds, oracleItems: oracle.items,
         claims: claims.reduce((sum, claim) => { const key = `${claim.category}|${claim.result}`; sum[key] = (sum[key] || 0) + 1; return sum; }, {}),
         ...(process.env.ICE3_QUALIFICATION_TEXT ? { content } : {}) });
-      last = { result, content, finish, cards, raw };
+      last = cards ? shape(raw) : null;
     }
     if (item.variantOf) {
       const base = descriptors.get(item.variantOf);
       assert.ok(base !== undefined, `temel vaka önce koşmalı: ${item.variantOf}`);
-      if (shape(last.raw) !== base) problems.push(`söyleyiş çeşitlemesi temel vakadan farklı kart üretti (${item.variantOf})`);
+      if (!isDeepStrictEqual(last, base)) problems.push(`söyleyiş çeşitlemesi temel vakadan farklı kart üretti (${item.variantOf})`);
     }
-    descriptors.set(item.id, shape(last.raw));
+    descriptors.set(item.id, last);
     assert.deepEqual(problems, [], 'senaryo nitelendirmesi');
     entry.status = 'geçti';
   });
@@ -186,4 +183,15 @@ test('ICE-3 beklenen görev kimliğini yanıtta boşlukları daraltılmış baş
   task.Title = 'Tekil  kayıt\tincelemesi';
   const expected = fixtureTaskExpectation({ evidence: [], seed, sicil: ICE3_PROFILES.B, today: TODAY });
   assert.deepEqual(expected({ category: 'name', text: 'Tekil kayıt incelemesi' }), { kind: 'task', taskIds: [task.TaskId] });
+});
+
+
+test('ICE-3 ekip iş yükü beklentisi, belirli bir birime daraltılmış doğru kartı reddeder', () => {
+  const view = oracleView({ seed: ice3QualificationSeed(TODAY), sicil: ICE3_PROFILES.B, today: TODAY });
+  const expect = { cards: ['people'], workloadScope: { assignee: 'team' } };
+  const cards = { cards: [{ id: 'c1', kind: 'people' }], anchors: [{ strong: 0, card: 'c1', text: '13' }] };
+  const check = filters => ice3ExpectationProblems({ expect, finish: 'stop', cards, view, content: '**13** kişilik ekip. 【R1】',
+    evidence: [{ evidenceId: 'R1', tool: 'rota_workload_summary', data: { filters } }] });
+  assert.deepEqual(check({ assignee: 'team' }), []);
+  assert.deepEqual(check({ assignee: 'team', teamLevel: 'unit' }), ['istenen iş yükü kapsamı doğrulanmadı']);
 });

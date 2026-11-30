@@ -740,6 +740,19 @@ function createsFixedContainingBlock(style) {
     || style.contentVisibility === 'auto';
 }
 
+function scrollportBounds(node) {
+  const rect = node.getBoundingClientRect();
+  const scaleX = node.offsetWidth ? rect.width / node.offsetWidth : 1;
+  const scaleY = node.offsetHeight ? rect.height / node.offsetHeight : 1;
+  const left = rect.left + node.clientLeft * scaleX;
+  const top = rect.top + node.clientTop * scaleY;
+  return {
+    left, top,
+    right: node.offsetWidth ? left + node.clientWidth * scaleX : rect.right,
+    bottom: node.offsetHeight ? top + node.clientHeight * scaleY : rect.bottom
+  };
+}
+
 /**
  * Öğe pencerede ve onu kırpan bütün kaydırma kaplarında en az kısmen görünür mü? Boyutsuz (çizilmemiş) öğe görünür sayılmaz.
  */
@@ -760,18 +773,14 @@ function anchorVisible(element) {
     const clipY = clips(style.overflowY);
     const clipX = clips(style.overflowX);
     if (!clipY && !clipX) continue;
-    const clip = node.getBoundingClientRect();
+    const clip = scrollportBounds(node);
     if (clipY) {
-      const scale = node.offsetHeight ? clip.height / node.offsetHeight : 1;
-      const innerTop = clip.top + node.clientTop * scale;
-      top = Math.max(top, innerTop);
-      bottom = Math.min(bottom, node.offsetHeight ? innerTop + node.clientHeight * scale : clip.bottom);
+      top = Math.max(top, clip.top);
+      bottom = Math.min(bottom, clip.bottom);
     }
     if (clipX) {
-      const scale = node.offsetWidth ? clip.width / node.offsetWidth : 1;
-      const innerLeft = clip.left + node.clientLeft * scale;
-      left = Math.max(left, innerLeft);
-      right = Math.min(right, node.offsetWidth ? innerLeft + node.clientWidth * scale : clip.right);
+      left = Math.max(left, clip.left);
+      right = Math.min(right, clip.right);
     }
   }
   return bottom > top && right > left;

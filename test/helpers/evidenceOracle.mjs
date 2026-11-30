@@ -330,6 +330,25 @@ function fieldValue(payload, path) {
   return path.split('.').reduce((value, key) => value != null && Object.hasOwn(value, key) ? value[key] : undefined, payload);
 }
 
+function previewProblems(ids, expectedIds, rows) {
+  const problems = [];
+  const shown = ids.map(lower);
+  const foreign = shown.filter((id) => !expectedIds.has(id));
+  if (foreign.length) problems.push(`nüfusa ait olmayan önizleme satırı ${foreign.length}`);
+  if (new Set(shown).size !== shown.length) problems.push(`yinelenen önizleme satırı`);
+  // The global task budget can shorten even a small preview when many sets compete for rows.
+  const previewSize = Math.min(PREVIEW_PER_SET, expectedIds.size);
+  if (!shown.length || shown.length > previewSize || (rows.size < PREVIEW_TASK_BUDGET && shown.length < previewSize)) {
+    problems.push(`tam önizleme nüfusu kapsamıyor`);
+  }
+  for (const id of shown) {
+    const row = rows.get(id) || rows.get(id.toUpperCase());
+    if (!row) problems.push(`önizleme satırı kayıtta yok`);
+    else if (lower(row.taskId) !== id) problems.push(`önizleme anahtarı görev kimliğiyle uyuşmuyor`);
+  }
+  return problems;
+}
+
 export function registryProblems(entry, view, args) {
   const problems = [];
   const uncovered = new Map();
@@ -360,21 +379,8 @@ export function registryProblems(entry, view, args) {
       const key = row?.key ?? row?.sicil ?? row?.projectId;
       if (key == null || String(key) !== set.rowKey) problems.push(`${field}: küme kaynak satırının kimliğiyle uyuşmuyor`);
     }
-    const shown = set.ids.map(lower);
     if (set.size !== expected.ids.size) problems.push(`${field}: kayıt ${set.size}, bağımsız nüfus ${expected.ids.size}`);
-    const foreign = shown.filter((id) => !expected.ids.has(id));
-    if (foreign.length) problems.push(`${field}: nüfusa ait olmayan önizleme satırı ${foreign.length}`);
-    if (new Set(shown).size !== shown.length) problems.push(`${field}: yinelenen önizleme satırı`);
-    // The global task budget can shorten even a small preview when many sets compete for rows.
-    const previewSize = Math.min(PREVIEW_PER_SET, expected.ids.size);
-    if (!shown.length || shown.length > previewSize || (population.rows.size < PREVIEW_TASK_BUDGET && shown.length < previewSize)) {
-      problems.push(`${field}: tam önizleme nüfusu kapsamıyor`);
-    }
-    for (const id of shown) {
-      const row = population.rows.get(id) || population.rows.get(id.toUpperCase());
-      if (!row) problems.push(`${field}: önizleme satırı kayıtta yok`);
-      else if (lower(row.taskId) !== id) problems.push(`${field}: önizleme anahtarı görev kimliğiyle uyuşmuyor`);
-    }
+    for (const problem of previewProblems(set.ids, expected.ids, population.rows)) problems.push(`${field}: ${problem}`);
   }
   return { checked, uncovered, problems };
 }
@@ -495,6 +501,10 @@ function entitySourceName(kind, collection, row, view) {
     if (!project) return null;
     return oracleText(project.ProjectCode ? `${project.ProjectCode} · ${project.ProjectName}` : project.ProjectName);
   }
+  return organizationSourceName(row);
+}
+
+function organizationSourceName(row) {
   if (typeof row.key !== 'string' || !row.key.startsWith('org:')) return null;
   let path;
   try { path = JSON.parse(row.key.slice(4)); } catch { return null; }
