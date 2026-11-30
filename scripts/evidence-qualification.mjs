@@ -28,8 +28,8 @@ import { analysisBenchmarkSeed, BENCH_PROFILES } from '../test/helpers/analysisB
 import { executiveBenchmarkSeed, EXEC_PROFILES } from '../test/helpers/executiveBenchmarkSeed.mjs';
 import { temporalBenchmarkSeed, TEMPORAL_PROFILES } from '../test/helpers/temporalBenchmarkSeed.mjs';
 import { ice3QualificationSeed, ICE3_PROFILES } from '../test/helpers/ice3QualificationSeed.mjs';
-import { descriptorOracleProblems, oraclePopulation, oracleView } from '../test/helpers/evidenceOracle.mjs';
-import { accountAnswer, claimNumber, descriptorProblems, fixtureTaskExpectation, selectEvidenceCases, taskClaimProblems } from '../test/helpers/evidenceCoverage.mjs';
+import { descriptorOracleProblems, oracleView } from '../test/helpers/evidenceOracle.mjs';
+import { accountAnswer, claimNumber, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems, selectEvidenceCases, taskClaimProblems } from '../test/helpers/evidenceCoverage.mjs';
 import { temporalViolations, temporalPopulationViolations } from '../test/helpers/temporalScenario.mjs';
 import { expectedAnalysisLayers, phase4eConversation, turnViolations } from '../test/helpers/phase4eScenario.mjs';
 import { qualificationProvider } from './answer-composition-qualification.mjs';
@@ -63,7 +63,12 @@ export const LIVE_CASES = Object.freeze([
   // ICE-3: soru kümesinden temsilî ve hedefli vakalar (i01…); vakanın verisi kendi tohumudur (ice3 ya da temporal).
   ...[['i01', 'q01'], ['i02', 'q02'], ['i03', 'q04'], ['i04', 'q06'], ['i05', 'q14'], ['i06', 'q21'], ['i07', 'q71'], ['i08', 'q17'], ['i09', 'q26'], ['i10', 'q31'],
     ['i11', 'q44'], ['i12', 'q47'], ['i13', 'q33'], ['i14', 'q32'], ['i15', 'q61'], ['i16', 'q40'], ['i17', 'q41'], ['i18', 'q12'], ['i19', 'q24'], ['i20', 'q69']]
-    .map(([id, source]) => { const item = pick(ice3.scenarios, source); return { ...item, id, source, data: item.seed === 'temporal' ? 'temporal' : 'ice3', ice3: true, text: item.text || item.turns.at(-1).text }; })
+    .map(([id, source]) => {
+      const item = pick(ice3.scenarios, source);
+      const base = item.variantOf ? pick(ice3.scenarios, item.variantOf) : null;
+      return { ...item, expect: { ...base?.expect, ...item.expect }, id, source, data: item.seed === 'temporal' ? 'temporal' : 'ice3',
+        ice3: true, text: item.text || item.turns.at(-1).text };
+    })
 ]);
 
 const selected = selectEvidenceCases(LIVE_CASES, process.env.EVIDENCE_QUALIFICATION_CASES ?? LIVE_CASES.filter((item) => !item.ice3).map((item) => item.id).join(','));
@@ -100,29 +105,34 @@ for (const [index, item] of selected.entries()) {
       const provider = qualificationProvider(rounds, { provider: 'claude', routing, expectedModel: summary.model });
       const consoleLines = captureConsole(t);
       const { ask } = phase4eConversation(t, { sicil, seed, provider, now: new Date(`${today}T09:00:00Z`) });
-      for (const turn of (item.turns || []).slice(0, -1)) await ask({ text: turn.text }, item.detail ? { detail: item.detail } : {});
+      const view = item.ice3 ? oracleView({ seed, sicil, today }) : null;
+      const earlierProblems = [];
+      for (const [index, turn] of (item.turns || []).slice(0, -1).entries()) {
+        const earlier = await ask({ text: turn.text }, item.detail ? { detail: item.detail } : {});
+        if (!view) continue;
+        const content = String(earlier.answer.content || '');
+        const finish = earlier.answer.finishReason;
+        const cards = earlier.done.evidenceCards || null;
+        const normalized = cards ? normalizeEvidenceCards(cards) : null;
+        const problems = [...descriptorProblems(content, cards), ...descriptorOracleProblems(normalized, view, earlier.evidence).problems];
+        if (finish !== 'stop' || !content.trim() || !earlier.evidence.length || !/【R\d+】/u.test(content)) problems.push('kanıtlı yanıt yok');
+        const expectedClaim = fixtureTaskExpectation({ evidence: earlier.evidence, seed, sicil, today });
+        for (const claim of accountAnswer({ content, cards, finish, names, expectedClaim })) {
+          if (['yanlış-bağlı', 'beklenmedik-bağsız'].includes(claim.result)) problems.push(`${claim.result}: ${claim.text}`);
+        }
+        earlierProblems.push(...problems.map(problem => `tur ${index + 1}: ${problem}`));
+      }
       const result = await ask({ text: item.text }, { ...(item.detail ? { detail: item.detail } : {}), includeText: item.includeText === true });
       const content = String(result.answer.content || '');
       const finish = result.answer.finishReason;
       const cards = result.done.evidenceCards || null;
       const expected = item.ice3 ? {} : item.expect || {};
       const analysisPlan = item.ice3 ? null : item.plan?.analysis;
-      const problems = descriptorProblems(content, cards);
+      const problems = [...earlierProblems, ...descriptorProblems(content, cards)];
       if (item.ice3) {
-        // ICE-3: kart satırları bağımsız kâhinle, yapısal nüfus beklentisi kâhin nüfusuyla doğrulanır.
-        const view = oracleView({ seed, sicil, today });
         const normalizedCards = cards ? normalizeEvidenceCards(cards) : null;
-        problems.push(...descriptorOracleProblems(normalizedCards, view).problems.map((problem) => `kâhin: ${problem}`));
-        const allowed = Array.isArray(item.expect?.finish) ? item.expect.finish : [item.expect?.finish || 'stop'];
-        if (!allowed.includes(finish)) problems.push(`bitiş ${finish}; beklenen ${allowed.join('|')}`);
-        if (item.expect?.noCards && normalizedCards?.cards.length) problems.push('kart beklenmiyordu');
-        for (const spec of (finish === 'stop' ? item.expect?.populations || [] : [])) {
-          const ids = oraclePopulation(view, spec.filters, spec.metric);
-          if (ids?.size && !(normalizedCards?.cards || []).some((card) => (card.kind === 'tasks' && card.total === ids.size && card.items.every((row) => ids.has(row.id.toLowerCase())))
-            || (card.kind === 'task' && ids.size === 1 && ids.has(card.items[0].id.toLowerCase())))) {
-            problems.push(`beklenen nüfusun kartı yok: ${spec.metric} ${JSON.stringify(spec.filters)} (${ids.size} görev)`);
-          }
-        }
+        problems.push(...descriptorOracleProblems(normalizedCards, view, result.evidence).problems.map(problem => `kâhin: ${problem}`));
+        problems.push(...ice3ExpectationProblems({ expect: item.expect, finish, cards: normalizedCards, evidence: result.evidence, view, content }));
       } else if (item.data === 'temporal') problems.push(...temporalViolations(result, expected, { includeText: item.includeText === true }),
         ...temporalPopulationViolations(result, analysisPlan, seed, expected));
       else {

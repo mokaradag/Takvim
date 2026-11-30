@@ -257,6 +257,40 @@ vurgusuzdur ve bağlanmaz (satırlar zaten görünür). Model düzeni kapalıyke
 - İlk ICE-2 koşusunda kayıt kurulumu en kötü durumda (20.000 görev, 107 küme) ~112 ms (gecikme günü sıralama öncesinde bir kez hesaplanır).
 - İlk ICE-2 koşusunda tarayıcıda tıklamadan görünür karta medyan 17,0 ms, p95 21,7 ms; kart açma ve incelemede ağ isteği yoktur.
 
+## 14. Dosya haritası
+
+| Dosya | Sorumluluk |
+| --- | --- |
+| `src/domain/ai/evidenceCards.js` | Ortak sözleşme: sınırlar, işaret, tanımlayıcı doğrulaması. |
+| `src/domain/ai/groundedPropositions.js` | Parçaya `bind` ekleme; işaretleyicili çizim seçeneği. |
+| `src/domain/ai/groundedComposition.js` | Yanıt başına işaretleyici ve bağ listesi. |
+| `src/features/ai/assistant/evidenceCardAnchors.js` | Kalın düğüm gezintisi (sunucu ve tarayıcı ortak). |
+| `src/server/ai/assistant/evidenceCards.js` | İşaret sökme, bağ doğrulama, kart izdüşümü. |
+| `src/server/ai/assistant/groundedAnswer.js` | `finish()` içinde sökme ve kart kurma. |
+| `src/server/ai/assistant/assistantService.js` | Teslim sınırında kart koşulu. |
+| `src/server/ai/assistant/assistantStreamResponse.js` | `done` olayına `evidenceCards`. |
+| `src/features/ai/assistant/assistantClient.js` | `done` tanımlayıcısının doğrulanması. |
+| `src/features/ai/assistant/assistantController.js` | Geçici yaşam döngüsü. |
+| `src/features/ai/assistant/EvidenceCard.jsx` | Tetikleyici ve kart çizimi. |
+| `src/features/ai/assistant/AssistantMarkdown.jsx` | Bağlı kalın düğümün tetikleyiciye sarılması. |
+| `src/components/ui-extras.jsx` | `HoverListCard` isteğe bağlı seçenekleri. |
+| `src/app/styles/assistant.css` | Kart ve tetikleyici biçimleri (yalnızca `ice-` önekli sınıflar; mevcut hareket azaltma kuralları kapsar). |
+| `src/components/shell/AssistantShell.jsx` | Görev açma eyleminin (`useTaskActions().openTask`) karta sağlanması. |
+| `scripts/ui-acceptance/modelBridge.mjs` | Geliştirme: `BRIDGE_MODEL` ile nitelendirme modelinin açık seçimi (varsayılan değişmez). |
+| `scripts/planner-model-adapter.mjs` | Geliştirme: düşünmesi kapatılamayan model için açık izin `PLANNER_CLAUDE_THINKING=allow` (varsayılan değişmez, kayda geçer). |
+| `src/domain/ai/evidenceBindings.js` | ICE-2: bağ kurucuları (kayıtlı alanlar, varlık, koleksiyon, hesap, karşılaştırma). |
+| `src/server/ai/tools/rota/cardPopulation.js` | ICE-2: canlı nüfus kaydı ve önizleme sorumlu okuması. |
+| `src/server/ai/tools/rota/taskTools.js`, `peopleTools.js`, `projectTools.js` | ICE-2: görev özeti, iş yükü ve portföy kayıtları. |
+| `src/domain/ai/analyticalFindings.js`, `temporalFindings.js`, `evidenceNarrative.js` | ICE-2: bulgu, dönem ve ayrıntı cümlelerinin bağları. |
+| `test/helpers/evidenceCoverage.mjs`, `test/ai-evidence-coverage.test.mjs` | ICE-2: kapsam muhasebesi (uygulamadan bağımsız sınıflama). |
+| `scripts/evidence-qualification.mjs` | Geliştirme: canlı model ile kanıt kartı nitelendirmesi (ICE-3: `ice3` vakaları ve bağımsız kâhin). |
+| `src/domain/ai/groundedComposition.js` | ICE-3: `factDetailBind` (ortak ayrıntı bağı) ve genişletilmiş `bindNarrativeLeads`. |
+| `test/helpers/evidenceOracle.mjs`, `test/helpers/ice3QualificationSeed.mjs` | ICE-3: bağımsız kâhin ve nitelendirme tohumu. |
+| `test/fixtures/bilgin-ice3-qualification.json`, `test/ai-evidence-ice3-qualification.test.mjs` | ICE-3: 71 senaryolu belirlenimci soru kümesi. |
+| `test/ai-evidence-population-oracle.test.mjs`, `test/ai-evidence-cards-ice3.test.mjs` | ICE-3: kayıt kâhini; grafik sözleşmesi, çizim, etkileşim ve güvenlik. |
+| `scripts/evidence-card-benchmark.mjs` | Geliştirme: kayıt, kart kurucusu ve tarayıcı doğrulaması başarım ölçümü. |
+| `scripts/ui-acceptance/fakeDriver.mjs` | Geliştirme: `UI_SEED=ice3` (ICE-3 nitelendirme verisiyle gerçek uygulama). |
+
 ## 15. ICE-3 — yalın doğrulanmış anlatımda kanıt bağı
 
 **Kök neden.** En temel sorular ("Kaç açık görevim var?", "Sorumlusu belirlenmemiş kaç görev var?") tek önermeli değer istekleridir.
@@ -267,10 +301,10 @@ görünmedi (165 senaryoda değişiklik yalnızca 1 ad bağı); ICE-3 soru küme
 
 **Giderim (`bindNarrativeLeads`, `src/domain/ai/groundedComposition.js`).** Düzen sayfasının her ayrıntı bloğu aynı parçalardan işaretli
 biçimiyle yeniden çizilir (`renderGroupDetails` + `factDetailBind`). Blok yalnızca şu koşulların HEPSİ sağlanırsa işaretli biçimiyle
-değiştirilir: blok anlatımda tam bir kez geçer, başka bir bloğun metniyle aynı değildir ve yeniden çizimin işaretsiz biçimi blokla
-bayt bayt aynıdır. Bağlar sunucu düzeninin ayrıntı bağlarıyla aynı kurucudan gelir (`factDetailBind` modül düzeyine taşındı; sunucu
+değiştirilir: blok anlatımda kendi paragraf sınırlarında tam bir kez geçer, başka bir bloğun metniyle aynı değildir ve yeniden
+çizimin işaretsiz biçimi blokla bayt bayt aynıdır. Bağlar sunucu düzeninin ayrıntı bağlarıyla aynı kurucudan gelir (`factDetailBind` modül düzeyine taşındı; sunucu
 düzeni ve anlatım yolu artık tek kurucuyu kullanır) ve kart kurucusu her birini kanıt yükünden ve canlı nüfus kaydından yeniden doğrular.
-Bloğu bağlanamayan görev araması grubunda ICE-1 kuralı sürer. Sayı ya da ad araması, metin ofseti ya da modele giden yeni içerik yoktur.
+Bloğu bağlanamayan görev aramasında giriş cümlesi kendi atfını taşıyan paragrafın başında tam olarak eşleşirse bağlanır. Sayı ya da ad araması yapılmaz.
 
 **Sınır.** Model düzeni yapılandırmayla kapalıyken (`MERGEN_ROTA_AI_ANSWER_COMPOSITION=false`) düzen sayfası kurulmaz ve yalın anlatım
 (`verdict` yolu) kartsız kalır (sınama: `test/ai-evidence-cards-ice3.test.mjs`).
@@ -326,42 +360,8 @@ kendi kurallarıyla hesaplar. İki düzeyde kullanılır:
    ikiziyle çalışır; her kayıtlı kümenin büyüklüğü, önizleme üyeliği ve satır izdüşümü bağımsız nüfusla karşılaştırılır.
 2. **Teslim düzeyi** (`test/ai-evidence-ice3-qualification.test.mjs`, `scripts/evidence-qualification.mjs`): teslim edilen her kart
    satırının görünürlüğü, başlığı, projesi, durumu, gecikmesi, tarihleri ve sorumluları; tonlu görev kartında ölçüye uymayan satır
-   olmaması; vakanın yapısal nüfus beklentisi.
+   olmaması; kişi katkıları; kaynak satırı ve kapsamı doğrulanabilen varlık koleksiyonu ölçüleri; vakanın yapısal nüfus beklentisi.
 
 Kâhin yanıt metnini okumaz; girdileri araç çağrısının yapısal süzgeçleri, alan yolları, satır kimlikleri ve tanımlayıcının yapısal
 alanlarıdır. Kapsamadığı alanlar (saat bütçesi, gecikme yaşlandırma kovası, termin ve tarih dizisi grupları, örtüşen gruplamanın
 "diğer" satırı) ayrıca sayılır.
-
-## 14. Dosya haritası
-
-| Dosya | Sorumluluk |
-| --- | --- |
-| `src/domain/ai/evidenceCards.js` | Ortak sözleşme: sınırlar, işaret, tanımlayıcı doğrulaması. |
-| `src/domain/ai/groundedPropositions.js` | Parçaya `bind` ekleme; işaretleyicili çizim seçeneği. |
-| `src/domain/ai/groundedComposition.js` | Yanıt başına işaretleyici ve bağ listesi. |
-| `src/features/ai/assistant/evidenceCardAnchors.js` | Kalın düğüm gezintisi (sunucu ve tarayıcı ortak). |
-| `src/server/ai/assistant/evidenceCards.js` | İşaret sökme, bağ doğrulama, kart izdüşümü. |
-| `src/server/ai/assistant/groundedAnswer.js` | `finish()` içinde sökme ve kart kurma. |
-| `src/server/ai/assistant/assistantService.js` | Teslim sınırında kart koşulu. |
-| `src/server/ai/assistant/assistantStreamResponse.js` | `done` olayına `evidenceCards`. |
-| `src/features/ai/assistant/assistantClient.js` | `done` tanımlayıcısının doğrulanması. |
-| `src/features/ai/assistant/assistantController.js` | Geçici yaşam döngüsü. |
-| `src/features/ai/assistant/EvidenceCard.jsx` | Tetikleyici ve kart çizimi. |
-| `src/features/ai/assistant/AssistantMarkdown.jsx` | Bağlı kalın düğümün tetikleyiciye sarılması. |
-| `src/components/ui-extras.jsx` | `HoverListCard` isteğe bağlı seçenekleri. |
-| `src/app/styles/assistant.css` | Kart ve tetikleyici biçimleri (yalnızca `ice-` önekli sınıflar; mevcut hareket azaltma kuralları kapsar). |
-| `src/components/shell/AssistantShell.jsx` | Görev açma eyleminin (`useTaskActions().openTask`) karta sağlanması. |
-| `scripts/ui-acceptance/modelBridge.mjs` | Geliştirme: `BRIDGE_MODEL` ile nitelendirme modelinin açık seçimi (varsayılan değişmez). |
-| `scripts/planner-model-adapter.mjs` | Geliştirme: düşünmesi kapatılamayan model için açık izin `PLANNER_CLAUDE_THINKING=allow` (varsayılan değişmez, kayda geçer). |
-| `src/domain/ai/evidenceBindings.js` | ICE-2: bağ kurucuları (kayıtlı alanlar, varlık, koleksiyon, hesap, karşılaştırma). |
-| `src/server/ai/tools/rota/cardPopulation.js` | ICE-2: canlı nüfus kaydı ve önizleme sorumlu okuması. |
-| `src/server/ai/tools/rota/taskTools.js`, `peopleTools.js`, `projectTools.js` | ICE-2: görev özeti, iş yükü ve portföy kayıtları. |
-| `src/domain/ai/analyticalFindings.js`, `temporalFindings.js`, `evidenceNarrative.js` | ICE-2: bulgu, dönem ve ayrıntı cümlelerinin bağları. |
-| `test/helpers/evidenceCoverage.mjs`, `test/ai-evidence-coverage.test.mjs` | ICE-2: kapsam muhasebesi (uygulamadan bağımsız sınıflama). |
-| `scripts/evidence-qualification.mjs` | Geliştirme: canlı model ile kanıt kartı nitelendirmesi (ICE-3: `ice3` vakaları ve bağımsız kâhin). |
-| `src/domain/ai/groundedComposition.js` | ICE-3: `factDetailBind` (ortak ayrıntı bağı) ve genişletilmiş `bindNarrativeLeads`. |
-| `test/helpers/evidenceOracle.mjs`, `test/helpers/ice3QualificationSeed.mjs` | ICE-3: bağımsız kâhin ve nitelendirme tohumu. |
-| `test/fixtures/bilgin-ice3-qualification.json`, `test/ai-evidence-ice3-qualification.test.mjs` | ICE-3: 71 senaryolu belirlenimci soru kümesi. |
-| `test/ai-evidence-population-oracle.test.mjs`, `test/ai-evidence-cards-ice3.test.mjs` | ICE-3: kayıt kâhini; grafik sözleşmesi, çizim, etkileşim ve güvenlik. |
-| `scripts/evidence-card-benchmark.mjs` | Geliştirme: kayıt, kart kurucusu ve tarayıcı doğrulaması başarım ölçümü. |
-| `scripts/ui-acceptance/fakeDriver.mjs` | Geliştirme: `UI_SEED=ice3` (ICE-3 nitelendirme verisiyle gerçek uygulama). |

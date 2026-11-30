@@ -7,7 +7,7 @@ yalnızca içeriksiz özetler ve temsilî ekran görüntüleri buradadır. Kabul
 
 ## Ortam
 
-- Linux kapsayıcı, Node 22.23.5, 4 çekirdek Intel Xeon 2,30 GHz.
+- Tarihsel ölçümler: Linux kapsayıcı, Node 22.23.5, 4 çekirdek Intel Xeon 2,30 GHz. Bu keşif ölçümleri CI çalışma zamanı (Node 24.14.0) için bir başarım eşiği oluşturmaz.
 - Gerçek uygulama: `next build` + `next start`, bellek içi SQL Server ikizi (`UI_SEED=ice3`), betikli model ucu
   (`scripts/ui-acceptance/scriptedBridge.mjs`, model çağrısı yok), Playwright Chromium.
 - Canlı model: Claude CLI bağdaştırıcısı (`scripts/planner-model-adapter.mjs`), `claude-haiku-5-5`, çaba `low`.

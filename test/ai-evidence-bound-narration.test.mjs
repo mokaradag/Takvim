@@ -17,7 +17,7 @@ import { composer, coveringBlocks, isCompositionCall } from './helpers/compositi
 import { declared, nativeDeclaration } from './helpers/evidenceScenario.mjs';
 import { verifyRequested } from './helpers/requestScenario.mjs';
 
-const { buildComposition, hasCompositionChoice, renderComposition, validateComposition, COMPOSITION_LIMITS, compositionLimits } = await import('../src/domain/ai/groundedComposition.js');
+const { bindNarrativeLeads, buildComposition, hasCompositionChoice, renderComposition, validateComposition, COMPOSITION_LIMITS, compositionLimits } = await import('../src/domain/ai/groundedComposition.js');
 const { tablePropositions, sharePercent, majorityPercent, populationProposition, titleCandidate, countProposition } = await import('../src/domain/ai/groundedPropositions.js');
 const { DEFAULT_AI_MODEL_REGISTRY } = await import('../src/server/ai/defaultModelRegistry.js');
 const { runGroundedTurn, restartNote, NARRATION_ESCALATION } = await import('../src/server/ai/assistant/groundedAnswer.js');
@@ -73,6 +73,15 @@ function syntheticTable(values, { titles = values.map((_, index) => `Kayıt ${in
   const group = { evidenceId: 'R1', tool: groupBy ? 'rota_task_analytics' : 'rota_task_search', envelope: groupBy ? [] : [{ field: 'totalCount', value: total, semantic: { complete: true } }] };
   return { group, described: { rows, columns: [{ key: 'v', label: groupBy ? 'Kayıt sayısı' : 'Gecikme (gün)', numeric: true }] } };
 }
+
+test('kanıt bağı yalnızca kendi tam anlatım bloğuna uygulanır', async (t) => {
+  const composition = await overdueSheet(t);
+  const [detail] = composition.render.details.values();
+  assert.ok(bindNarrativeLeads(composition, detail.text)?.bindings.length, 'tam blok bağlanır');
+  assert.equal(bindNarrativeLeads(composition, `Önceki bulgu: ${detail.text}`), null, 'başka paragrafın içine bağ kurulmaz');
+  assert.equal(bindNarrativeLeads(composition, `${detail.text} Ek bulgu.`), null, 'sonu farklı blok bağlanmaz');
+  assert.ok(bindNarrativeLeads(composition, `Önceki bulgu.\n\n${detail.text}`)?.bindings.length, 'ayrı paragraf bağlanır');
+});
 
 /* ── Sunucunun önermeleri ─────────────────────────────────────────────── */
 

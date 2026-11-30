@@ -93,7 +93,7 @@ export function ice3QualificationSeed(today) {
   add({ project: ICE3_PROJECTS.UZUN, title: 'Paydaş görüşmeleri', status: 'done', target: d(-3), finished: d(-3), created: -50, people: [GULIZAR] });
   add({ project: ICE3_PROJECTS.UZUN, title: 'Kapsam onayı', status: 'done', target: d(-20), finished: d(-21), created: -60, people: [MK1], milestone: true });
   add({ project: ICE3_PROJECTS.UZUN, title: 'Tasarım kapısı', status: 'planned', target: d(20), created: -30, people: [SELIN], milestone: true });
-  add({ project: ICE3_PROJECTS.UZUN, title: 'Yönlendirme ‮metni‬ düzeltmesi', status: 'planned', target: d(30), created: -5, people: [GULIZAR] });
+  add({ project: ICE3_PROJECTS.UZUN, title: 'Yönlendirme \u202Emetni\u202C düzeltmesi', status: 'planned', target: d(30), created: -5, people: [GULIZAR] });
   // Tek görevli proje.
   add({ project: ICE3_PROJECTS.TEKIL, title: 'Tekil kayıt incelemesi', status: 'planned', target: d(15), created: -6, people: [MK2] });
   return seed;

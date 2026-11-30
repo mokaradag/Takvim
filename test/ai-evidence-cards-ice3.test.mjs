@@ -89,11 +89,11 @@ const summary = (id) => ({ id, kind: 'task-analytics', label: 'Görev özeti', g
 const row = (n, overrides = {}) => ({ taskId: taskId(n), title: `Görev ${n}`, project: { projectId: '30000000-0000-4000-8000-000000000001', name: 'Altyapı' }, status: 'in_progress',
   overdue: false, targetFinish: '2026-12-10', assignees: [{ name: 'Ayşe Demir', sicil: 900100 }], assignment: 'visible', ...overrides });
 
-function build(parts, entries) {
+function build(parts, entries, locale = 'tr') {
   const list = parts.map(([, bind]) => bind);
   const text = parts.map(([shown], index) => `**${bindingMark(index + 1)}${shown}**`).join(' ve ');
   const settled = settleEvidenceBindings({ normalized: `${text}.` }, list);
-  return buildEvidenceCards({ evidenceBindings: settled.evidenceBindings, finalText: settled.normalized, entries, summaries: entries.map((entry) => summary(entry.id)), citedIds: entries.map((entry) => entry.id) });
+  return buildEvidenceCards({ evidenceBindings: settled.evidenceBindings, finalText: settled.normalized, entries, locale, summaries: entries.map((entry) => summary(entry.id)), citedIds: entries.map((entry) => entry.id) });
 }
 
 function analyticsEntry({ total, ids, rows, field = 'data.totals.open' }) {
@@ -125,6 +125,10 @@ test('ICE-3 varlık kartı bileşen çubuklarını aracın alt küme tanımıyla
   const inconsistent = build([['Ayşe Demir', bind]], [entry({ overdue: 9 })]).descriptor.cards[0];
   assert.equal(inconsistent.share, undefined, 'parça tabanı aşınca çubuk yoktur; ölçüler yine gösterilir');
   assert.equal(inconsistent.metrics.length, 4);
+  const large = build([['Ayşe Demir', bind]], [entry({ openTasks: 1200000 })], 'en').descriptor.cards[0];
+  assert.equal(large.locale, 'en');
+  assert.equal(large.share, undefined);
+  assert.deepEqual(large.metrics[0], { label: 'Open tasks', value: '1,200,000' });
   assert.doesNotMatch(JSON.stringify(card), /sicil|900100|data\.people|R2/u, 'grafik alanları kimlik ya da alan yolu taşımaz');
 });
 
@@ -272,19 +276,26 @@ test('ICE-3 kartın alt şeridi kaynağı ve yanıt anını kaydırılan gövden
   }
 });
 
-test('ICE-3 tetikleyici görünür kaldıkça dış kaydırma kartı kapatmaz; tetikleyici görünür alandan çıkınca kapatır', () => {
+test('ICE-3 tetikleyici görünür kaldıkça dış kaydırma kartı kapatmaz; tetikleyici görünür alandan çıkınca kapatır', async () => {
+  const scroll = () => act(async () => {
+    window.dispatchEvent(new window.Event('scroll'));
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+  });
   const view = mountDom(Harness, { shown: describe([tasksCard()]).cards[0] });
   try {
     const trigger = view.host.querySelector('.ice-ref');
     let rect = { top: 100, left: 40, bottom: 118, right: 70, width: 30, height: 18, x: 40, y: 100 };
     trigger.getBoundingClientRect = () => rect;
+    view.host.style.overflowX = 'clip';
+    view.host.style.overflowY = 'visible';
+    view.host.getBoundingClientRect = () => ({ left: 0, right: 300, top: 150, bottom: 300 });
     act(() => trigger.focus());
     key('Enter', trigger);
     assert.ok(cardNode(), 'kart açık');
-    act(() => window.dispatchEvent(new window.Event('scroll')));
-    assert.ok(cardNode(), 'görünür tetikleyicide kart açık kalır (odakla gelen kaydırma kartı kapatmaz)');
+    await scroll();
+    assert.ok(cardNode(), 'yatay kırpma ana kapsayıcının dikey taşmasını gizlemez');
     rect = { top: -60, left: 40, bottom: -42, right: 70, width: 30, height: 18, x: 40, y: -60 };
-    act(() => window.dispatchEvent(new window.Event('scroll')));
+    await scroll();
     assert.equal(cardNode(), null, 'tetikleyici görünür alandan çıkınca kart kapanır');
   } finally {
     view.unmount();
@@ -325,8 +336,47 @@ test('ICE-3 grafik alanlarındaki kötü niyetli ya da beklenmeyen değerler bü
   assert.ok(describe([tasksCard({ breakdown: polluted })]), 'yalnızca bilinen alanlar okunur; prototip anahtarı değer değiştirmez');
   assert.equal(describe([tasksCard({ breakdown: Object.assign(Object.create({ evil: true }), { todo: 2, inProgress: 1, done: 1, overdue: 1 }) })]), null, 'düz nesne olmayan bileşim');
   assert.equal(describe([entityCard({ share: { base: 0, parts: [1], tones: ['overdue"><img src=x onerror=alert(1)>'] } })]), null, 'bilinmeyen ton');
-  assert.equal(describe([entityCard({ metrics: [{ label: 'Açık‮görev', value: '8', n: 8 }, ...entityCard().metrics.slice(1)] })]), null, 'yön denetimli etiket');
+  assert.equal(describe([entityCard({ metrics: [{ label: 'Açık\u202Egörev', value: '8', n: 8 }, ...entityCard().metrics.slice(1)] })]), null, 'yön denetimli etiket');
   assert.equal(describe([entityCard({ share: { base: '0', parts: [1], tones: ['progress'] } })]), null, 'metin sıra');
   const huge = entityCard({ metrics: [{ label: 'Açık görev', value: '1.000.001', n: 1000001 }, ...entityCard().metrics.slice(1)] });
   assert.equal(describe([huge]), null, 'üst sınırı aşan sayı');
+});
+
+test('ICE-3 grafik çizilemeyen hesapta metrikleri gösterir ve İngilizce tablo sayısını yerelleştirir', () => {
+  const calc = { id: 'c1', kind: 'calc', title: 'Ratio', tone: 'neutral', generatedAt: GENERATED_AT, scopePartial: false,
+    metrics: [{ label: 'Numerator', value: '1', n: 1 }, { label: 'Denominator', value: '0', n: 0 }], result: 'Unavailable' };
+  const projects = { id: 'c2', kind: 'projects', title: 'Projects', tone: 'neutral', generatedAt: GENERATED_AT, scopePartial: false,
+    locale: 'en', total: 1200, columns: ['Open'], rows: [{ name: 'Project', values: [1200] }] };
+  const [ratio, collection] = describe([calc, projects]).cards;
+  const view = mountDom(Harness, { shown: ratio });
+  try {
+    open(view);
+    assert.equal(cardNode().querySelector('.ice-ratio'), null);
+    assert.deepEqual([...cardNode().querySelectorAll('.ice-facts.is-metrics dd')].map(node => node.textContent), ['1', '0']);
+  } finally {
+    view.unmount();
+  }
+  const english = mountDom(Harness, { shown: collection, text: '1,200' });
+  try {
+    open(english);
+    assert.equal(cardNode().querySelector('.ice-hero-value').textContent, '1,200');
+    assert.equal(cardNode().querySelector('.ice-cell-value').textContent, '1,200');
+  } finally {
+    english.unmount();
+  }
+});
+
+test('ICE-3 gizli ortak sorumlu kişi listesini kısmi yapar', () => {
+  const card = describe([tasksCard({
+    people: [{ name: 'Ayşe Demir', tasks: 3 }, { name: 'Deniz Kaya', tasks: 1 }],
+    items: tasksCard().items.map((task, index) => index === 0 ? { ...task, assignees: ['Deniz Kaya'], hiddenAssignees: 1 } : task)
+  })]).cards[0];
+  const view = mountDom(Harness, { shown: card });
+  try {
+    open(view);
+    assert.match(cardNode().querySelector('.ice-people').textContent, /kısmi önizlemedir/u);
+    assert.equal(cardNode().querySelector('.ice-chip-bar'), null);
+  } finally {
+    view.unmount();
+  }
 });

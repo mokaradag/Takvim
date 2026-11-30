@@ -274,7 +274,9 @@ function normalizeMetrics(list, { min = 1 } = {}) {
 function cardHead(card) {
   const title = text(card.title);
   if (!title.ok || typeof card.generatedAt !== 'string' || !INSTANT.test(card.generatedAt) || Number.isNaN(Date.parse(card.generatedAt)) || typeof card.scopePartial !== 'boolean') return null;
-  return { id: card.id, kind: card.kind, title: title.value, tone: card.tone, generatedAt: card.generatedAt, scopePartial: card.scopePartial };
+  if (card.locale !== undefined && card.locale !== 'en' && card.locale !== 'tr') return null;
+  return { id: card.id, kind: card.kind, title: title.value, tone: card.tone, generatedAt: card.generatedAt,
+    scopePartial: card.scopePartial, ...(card.locale ? { locale: card.locale } : {}) };
 }
 
 /** Tekil kişi/proje/birim: doğrulanmış ölçüler ve (varsa) aynı varlığın görev önizlemesi. */
@@ -327,13 +329,12 @@ function normalizeCard(card) {
   if (COLLECTION_KINDS.has(card.kind)) return normalizeCollectionCard(card);
   if (FACT_KINDS.has(card.kind)) return normalizeFactCard(card);
   if (!TASK_KINDS.has(card.kind)) return null;
-  const title = text(card.title);
+  const head = cardHead(card);
   const total = count(card.total);
   const unassigned = count(card.unassigned);
   const undisclosed = count(card.undisclosed);
   const clipped = card.peopleClipped === undefined ? false : card.peopleClipped;
-  if (!title.ok || !total.ok || !unassigned.ok || !undisclosed.ok || typeof card.generatedAt !== 'string' || !INSTANT.test(card.generatedAt)
-    || Number.isNaN(Date.parse(card.generatedAt)) || typeof card.scopePartial !== 'boolean'
+  if (!head || !total.ok || !unassigned.ok || !undisclosed.ok
     || !Array.isArray(card.items) || !card.items.length || card.items.length > EVIDENCE_CARD_LIMITS.maxItemsPerCard
     || typeof clipped !== 'boolean' || !Array.isArray(card.people) || card.people.length > EVIDENCE_CARD_LIMITS.maxPeoplePerCard) return null;
   const items = card.items.map(normalizeItem);
@@ -347,8 +348,8 @@ function normalizeCard(card) {
   // Durum bileşimi yalnızca görev koleksiyonunda ve bütün nüfus gösterildiğinde bulunabilir.
   const breakdown = card.kind === 'tasks' ? normalizeBreakdown(card.breakdown, items, total.value) : card.breakdown === undefined ? null : undefined;
   if (breakdown === undefined) return null;
-  return Object.freeze({ id: card.id, kind: card.kind, title: title.value, tone: card.tone, generatedAt: card.generatedAt, total: total.value,
-    scopePartial: card.scopePartial, items: Object.freeze(items), people: Object.freeze(people), ...(clipped ? { peopleClipped: true } : {}), unassigned: unassigned.value, undisclosed: undisclosed.value,
+  return Object.freeze({ ...head, total: total.value,
+    items: Object.freeze(items), people: Object.freeze(people), ...(clipped ? { peopleClipped: true } : {}), unassigned: unassigned.value, undisclosed: undisclosed.value,
     ...(breakdown ? { breakdown } : {}) });
 }
 

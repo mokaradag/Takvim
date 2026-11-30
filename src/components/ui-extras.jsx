@@ -746,12 +746,18 @@ function anchorVisible(element) {
   const clips = (value) => value === 'auto' || value === 'scroll' || value === 'hidden' || value === 'clip';
   for (let node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
     const style = window.getComputedStyle(node);
-    if (!clips(style.overflowY) && !clips(style.overflowX)) continue;
+    const clipY = clips(style.overflowY);
+    const clipX = clips(style.overflowX);
+    if (!clipY && !clipX) continue;
     const clip = node.getBoundingClientRect();
-    top = Math.max(top, clip.top);
-    left = Math.max(left, clip.left);
-    bottom = Math.min(bottom, clip.bottom);
-    right = Math.min(right, clip.right);
+    if (clipY) {
+      top = Math.max(top, clip.top);
+      bottom = Math.min(bottom, clip.bottom);
+    }
+    if (clipX) {
+      left = Math.max(left, clip.left);
+      right = Math.min(right, clip.right);
+    }
   }
   return bottom > top && right > left;
 }
@@ -803,7 +809,8 @@ export function HoverListCard({
     if (y < 8) y = 8;
     if (x + w > vw - 8) x = vw - w - 8;
     if (x < 8) x = 8;
-    setPos({ x, y, ready: !!el });
+    const ready = Boolean(el);
+    setPos(previous => previous.x === x && previous.y === y && previous.ready === ready ? previous : { x, y, ready });
   }, []);
 
   // Sabitleme (pin): tıklama/klavye ile açılan kart, işaretçi ayrıldığında
@@ -894,13 +901,21 @@ export function HoverListCard({
   // ya da dokunuşla açılan kartın tetikleyiciyi görünür alana getiren kaydırması kartı artık kendiliğinden kapatmaz.
   useEx(() => {
     if (!closeOnScroll || !show) return undefined;
+    let frame = null;
     const onScroll = (event) => {
       if (cardRef.current && event.target instanceof Node && cardRef.current.contains(event.target)) return;
-      if (anchorVisible(wrapRef.current)) place();
-      else closeNow();
+      if (frame !== null) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        if (anchorVisible(wrapRef.current)) place();
+        else closeNow();
+      });
     };
     window.addEventListener('scroll', onScroll, true);
-    return () => window.removeEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
   }, [closeOnScroll, show, closeNow, place]);
 
   // Odak yönetimli kart, kendi penceresi klavyenin sahibiyken Esc'i pencere tuzağından önce işler.

@@ -1,7 +1,7 @@
 /**
  * Bilgin ICE-3 — endüstriyel nitelendirme soru kümesi (Aşama A: belirlenimci, model çağrısı yok).
  *
- * test/fixtures/bilgin-ice3-qualification.json içindeki 68 Türkçe senaryo (temel, iş yükü, proje ve örgüt, dönemsel, analitik,
+ * test/fixtures/bilgin-ice3-qualification.json içindeki Türkçe senaryolar (temel, iş yükü, proje ve örgüt, dönemsel, analitik,
  * yönetici, doğal Türkçe çeşitlilik, takip soruları ve sınır durumları) altın planla ÜRETİMDEKİ asistan hizmetinden geçer:
  * yetki, araçlar, canlı nüfus kaydı, sunucu ve model düzeni (belirlenimci kapsayan düzen), son yetki doğrulaması ve teslim.
  * Planlayıcı ve düzen turları benzetimdir; bu sınama canlı model nitelendirmesi DEĞİLDİR.
@@ -23,8 +23,8 @@ import test from 'node:test';
 import { phase4eConversation } from './helpers/phase4eScenario.mjs';
 import { ICE3_PROFILES, ice3QualificationSeed } from './helpers/ice3QualificationSeed.mjs';
 import { temporalBenchmarkSeed } from './helpers/temporalBenchmarkSeed.mjs';
-import { descriptorOracleProblems, oraclePopulation, oracleView } from './helpers/evidenceOracle.mjs';
-import { accountAnswer, descriptorProblems, fixtureTaskExpectation } from './helpers/evidenceCoverage.mjs';
+import { descriptorOracleProblems, oracleView } from './helpers/evidenceOracle.mjs';
+import { accountAnswer, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems } from './helpers/evidenceCoverage.mjs';
 
 const { normalizeEvidenceCards, hasBindingMarks } = await import('../src/domain/ai/evidenceCards.js');
 const { strongTexts } = await import('../src/features/ai/assistant/evidenceCardAnchors.js');
@@ -43,7 +43,7 @@ const UNSAFE_VISIBLE = /[\p{Bidi_Control}\u0000-\u0008\u000b\u000c\u000e-\u001f]
 /** Kart tanımlayıcısının söyleyişten bağımsız biçimi: üretim anı dışında bütün alanlar. */
 const shape = (descriptor) => descriptor ? JSON.stringify(descriptor, (key, value) => (key === 'generatedAt' ? undefined : value)) : null;
 
-const report = [];
+const report = corpus.scenarios.map(({ id, category }) => ({ id, category, turns: [], status: 'koşulmadı', problems: [] }));
 const descriptors = new Map();
 
 test('ICE-3 soru kümesi en az 60 senaryo ve her zorunlu kategoriyi içerir', () => {
@@ -55,8 +55,17 @@ test('ICE-3 soru kümesi en az 60 senaryo ve her zorunlu kategoriyi içerir', ()
   assert.equal(new Set(corpus.scenarios.map((item) => item.id)).size, corpus.scenarios.length, 'senaryo kimlikleri tekil olmalı');
 });
 
-for (const item of corpus.scenarios) {
+for (const [scenarioIndex, item] of corpus.scenarios.entries()) {
   test(`ICE-3 nitelendirme ${item.id} (${item.category}): ${(item.text || item.turns[0].text).slice(0, 70)}`, async (t) => {
+    const entry = report[scenarioIndex];
+    entry.status = 'denendi';
+    const problems = entry.problems;
+    t.after(() => {
+      if (entry.status === 'denendi') {
+        entry.status = 'kaldı';
+        if (!problems.length) problems.push('senaryo doğrulama tamamlanmadan durdu');
+      }
+    });
     const seed = SEEDS[item.seed](TODAY);
     const sicil = ICE3_PROFILES[item.profile];
     const view = oracleView({ seed, sicil, today: TODAY });
@@ -64,8 +73,6 @@ for (const item of corpus.scenarios) {
     const { ask } = phase4eConversation(t, { sicil, seed, now: new Date(`${TODAY}T09:00:00Z`) });
     const turns = item.turns || [{ text: item.text, plan: item.plan }];
     const expect = item.expect || {};
-    const problems = [];
-    const entry = { id: item.id, category: item.category, turns: [] };
     let last = null;
     for (const [index, turn] of turns.entries()) {
       const result = await ask({ text: turn.text, plan: resolve(turn.plan) }, item.detail ? { detail: item.detail } : {});
@@ -80,7 +87,7 @@ for (const item of corpus.scenarios) {
       const strong = strongTexts(content);
       for (const anchor of cards?.anchors || []) if (strong[anchor.strong] !== anchor.text) problems.push(`${prefix}çapa kalın düğümle uyuşmuyor`);
       // Bağımsız kâhin: her kart satırı ham sentetik veriyle aynıdır.
-      const oracle = descriptorOracleProblems(cards, view);
+      const oracle = descriptorOracleProblems(cards, view, result.evidence);
       problems.push(...oracle.problems.map((problem) => `${prefix}kâhin: ${problem}`));
       // Kalın iddia muhasebesi (yanlış bağ ve gerekçesiz bağsız görev sayısı yok).
       const expectedClaim = fixtureTaskExpectation({ evidence: result.evidence, seed, sicil, today: TODAY });
@@ -96,30 +103,15 @@ for (const item of corpus.scenarios) {
       last = { result, content, finish, cards, raw };
     }
     // Senaryonun yapısal beklentileri yalnızca son turda değerlendirilir.
-    const allowed = Array.isArray(expect.finish) ? expect.finish : [expect.finish || 'stop'];
-    if (!allowed.includes(last.finish)) problems.push(`bitiş ${last.finish}; beklenen ${allowed.join('|')}`);
-    const delivered = last.cards?.cards || [];
-    for (const kind of expect.cards || []) if (!delivered.some((card) => card.kind === kind)) problems.push(`beklenen kart türü yok: ${kind}`);
-    if (expect.noCards && delivered.length) problems.push('kart beklenmiyordu');
-    if (expect.minCards && delivered.length < expect.minCards) problems.push(`kart sayısı ${delivered.length} < ${expect.minCards}`);
-    for (const spec of expect.populations || []) {
-      const ids = oraclePopulation(view, spec.filters, spec.metric);
-      assert.ok(ids, `kâhin nüfusu kuramadı: ${JSON.stringify(spec)}`);
-      if (!ids.size) continue;
-      // Tek görevli nüfus tekil görev kartıyla da doğru temsil edilir.
-      const match = delivered.some((card) => (card.kind === 'tasks' && card.total === ids.size && card.items.every((row) => ids.has(row.id.toLowerCase()))
-        && (card.items.length < card.total || card.items.length === ids.size)) || (card.kind === 'task' && ids.size === 1 && ids.has(card.items[0].id.toLowerCase())));
-      if (!match) problems.push(`beklenen nüfusun kartı yok: ${spec.metric} ${JSON.stringify(spec.filters)} (${ids.size} görev)`);
-    }
+    problems.push(...ice3ExpectationProblems({ expect, finish: last.finish, cards: last.cards, evidence: last.result.evidence, view, content: last.content }));
     if (item.variantOf) {
       const base = descriptors.get(item.variantOf);
       assert.ok(base !== undefined, `temel vaka önce koşmalı: ${item.variantOf}`);
       if (shape(last.raw) !== base) problems.push(`söyleyiş çeşitlemesi temel vakadan farklı kart üretti (${item.variantOf})`);
     }
     descriptors.set(item.id, shape(last.raw));
-    entry.problems = problems;
-    report.push(entry);
     assert.deepEqual(problems, [], 'senaryo nitelendirmesi');
+    entry.status = 'geçti';
   });
 }
 
@@ -139,6 +131,16 @@ test.after(() => {
       for (const [key, count] of Object.entries(turn.kinds)) kinds[key] = (kinds[key] || 0) + count;
     }
   }
-  writeFileSync(process.env.ICE3_QUALIFICATION_OUT, JSON.stringify({ scenarios: report.length, passed: report.filter((entry) => !entry.problems.length).length,
+  writeFileSync(process.env.ICE3_QUALIFICATION_OUT, JSON.stringify({ scenarios: report.length, passed: report.filter((entry) => entry.status === 'geçti').length,
+    failed: report.filter((entry) => entry.status === 'kaldı').length, skipped: report.filter((entry) => entry.status === 'koşulmadı').length,
     turns: report.reduce((sum, entry) => sum + entry.turns.length, 0), anchors, cards, kinds, oracleItems, totals, report }, null, 1));
+});
+
+test('ICE-3 yapısal beklentileri ekip kartını, eksik kart türünü ve bilinmeyen nüfusu yakalar', () => {
+  const view = oracleView({ seed: ice3QualificationSeed(TODAY), sicil: ICE3_PROFILES.B, today: TODAY });
+  const evidence = [{ data: { filters: { assignee: 'team' } } }];
+  const cards = { cards: [{ kind: 'people' }] };
+  const expect = { noTeamCards: true, cards: ['project'], minCards: 2, populations: [{ filters: {}, metric: 'unsupported' }] };
+  assert.equal(ice3ExpectationProblems({ expect, finish: 'stop', cards, evidence, view }).length, 4);
+  assert.deepEqual(ice3ExpectationProblems({ expect: { noTeamCards: true }, finish: 'stop', cards, evidence: [], view }), []);
 });

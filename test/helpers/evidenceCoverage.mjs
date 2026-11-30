@@ -14,6 +14,7 @@ import { businessDate } from '../../src/domain/calendar/businessDate.js';
 import { normalizeEvidenceCards } from '../../src/domain/ai/evidenceCards.js';
 import { inlineText, parseAssistantMarkdown } from '../../src/features/ai/assistant/assistantMarkdown.js';
 import { canonicalStatus } from './aiToolSql.mjs';
+import { oraclePopulation } from './evidenceOracle.mjs';
 
 const NUMBER = /^(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d+)(?:['’]\p{L}+)?$/iu;
 const PERCENT = /^%(\d{1,3}(?:\.\d{3})+|\d+)(,\d+)?(?:['’]\p{L}+)?$|^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?%$/iu;
@@ -140,6 +141,8 @@ function taskPhrase(after) {
 }
 
 /** İddianın anlam sınıfı (bağdan bağımsız). */
+const normalizedName = text => String(text ?? '').replace(/\s+/gu, ' ').trim();
+
 export function claimCategory(claim, names = new Set()) {
   const value = claimNumber(claim.text);
   if (value != null && ENTITY_LABEL.test(claim.before)) return 'entityCount';
@@ -160,7 +163,11 @@ export function claimCategory(claim, names = new Set()) {
     && /^\s*(?:tanesi|returned)/iu.test(claim.after)) return 'taskCount';
   if (value != null && /(?:açık|gecikmiş|tamamlanmış|yapılacak|devam eden)\s+$/iu.test(claim.before) && /^['’]?[a-zçğıöşü]*\s/iu.test(claim.after) && TASK_NOUN.test(` ${claim.before.slice(-30)}`)) return 'taskCount';
   if (value != null && /(?:görevin|görevden|görev arasında|kilometre taşından|kilometre taşının)\s+$/iu.test(claim.before)) return 'taskCount';
-  if (names.has(claim.text) || [...names].some((name) => claim.text.endsWith(` · ${name}`))) return 'name';
+  const shownName = normalizedName(claim.text);
+  if (shownName && [...names].some((name) => {
+    const knownName = normalizedName(name);
+    return knownName && (shownName === knownName || shownName.endsWith(` · ${knownName}`));
+  })) return 'name';
   if (claimPercent(claim.text) != null) return 'percent';
   return 'other';
 }
@@ -331,8 +338,7 @@ export function incorrectBinding(claim, card, expected = null) {
   }
   if (category === 'name') {
     // ICE-3: kart metni denetim ve yön karakterlerini temizleyip boşlukları daraltır; ad karşılaştırması aynı boşluk biçimiyle yapılır.
-    const spaced = text => String(text ?? '').replace(/\s+/gu, ' ').trim();
-    const name = spaced(claim.text);
+    const name = normalizedName(claim.text);
     if (card.kind === 'task' && !expected?.taskIds) {
       return card.items.some(item => item.title === name || name.startsWith(`${item.title} · `)) ? null : 'görev kartının adı iddiayla uyuşmuyor';
     }
@@ -541,4 +547,34 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today, taskPopul
     if (!candidates.has(key)) candidates.set(key, population({ ...filters, ...group }, metrics));
     return { taskIds: candidates.get(key) };
   };
+}
+
+/** Structural requirements shared by both ICE-3 qualification runners. */
+export function ice3ExpectationProblems({ expect, finish, cards, evidence, view, content = '' }) {
+  const problems = [];
+  const allowedKeys = new Set(['finish', 'cards', 'noCards', 'noTeamCards', 'minCards', 'populations', 'safeText']);
+  for (const key of Object.keys(expect)) if (!allowedKeys.has(key)) problems.push(`bilinmeyen beklenti: ${key}`);
+  const allowed = Array.isArray(expect.finish) ? expect.finish : [expect.finish || 'stop'];
+  if (!allowed.includes(finish)) problems.push(`bitiş ${finish}; beklenen ${allowed.join('|')}`);
+  const delivered = cards?.cards || [];
+  for (const kind of expect.cards || []) if (!delivered.some(card => card.kind === kind)) problems.push(`beklenen kart türü yok: ${kind}`);
+  if (expect.safeText && /[\p{Bidi_Control}\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(content)) problems.push('görünen yanıt metninde denetim ya da yön karakteri var');
+  if (expect.noCards && delivered.length) problems.push('kart beklenmiyordu');
+  if (expect.noTeamCards && delivered.length && evidence.some(entry => entry.data?.filters?.assignee === 'team'
+    || entry.analysisContext?.scope === 'team' || entry.scopedAuthorization?.assignee === 'team')) {
+    problems.push('ekip kanıtından kart beklenmiyordu');
+  }
+  if (expect.minCards && delivered.length < expect.minCards) problems.push(`kart sayısı ${delivered.length} < ${expect.minCards}`);
+  for (const spec of expect.populations || []) {
+    const ids = oraclePopulation(view, spec.filters, spec.metric);
+    if (!ids) {
+      problems.push(`kâhin nüfusu kuramadı: ${JSON.stringify(spec)}`);
+      continue;
+    }
+    if (!ids.size) continue;
+    const matches = delivered.some(card => (card.kind === 'tasks' && card.total === ids.size && card.items.every(row => ids.has(row.id.toLowerCase())))
+      || (card.kind === 'task' && ids.size === 1 && ids.has(card.items[0].id.toLowerCase())));
+    if (!matches) problems.push(`beklenen nüfusun kartı yok: ${spec.metric} ${JSON.stringify(spec.filters)} (${ids.size} görev)`);
+  }
+  return problems;
 }

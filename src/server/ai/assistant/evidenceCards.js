@@ -280,7 +280,8 @@ const ENTITY_TONE = Object.freeze({ person: 'neutral', project: 'neutral', depar
 
 /** Varlık satırı (kişi, proje grubu, portföy projesi, örgüt birimi) ve ölçüleri; biçimi beklenmeyen satır `null`. */
 function entityRow(entry, path, { card = false } = {}) {
-  const spec = ENTITY_TOOLS[entry?.tool];
+  const tool = entry?.tool;
+  const spec = Object.hasOwn(ENTITY_TOOLS, tool) ? ENTITY_TOOLS[tool] : null;
   const match = ROW_PATH.exec(String(path));
   if (!spec || !match || match[1] !== spec.collection) return null;
   const row = valueAt(entry.payload, path);
@@ -301,13 +302,17 @@ function entityRow(entry, path, { card = false } = {}) {
 function entityShare(spec, metrics) {
   if (!spec.share) return null;
   const base = metrics.findIndex((metric) => metric.field === spec.share.base);
-  if (base < 0 || !(metrics[base].value > 0)) return null;
+  if (base < 0 || !(metrics[base].value > 0) || !fitsGraph(metrics[base].value)) return null;
   const parts = spec.share.parts.map((field) => metrics.findIndex((metric) => metric.field === field)).filter((index) => index >= 0);
   if (!parts.length || parts.some((index) => metrics[index].value > metrics[base].value)) return null;
   return { base, parts, tones: parts.map((index) => metricKeyTone(metrics[index].field)) };
 }
 
 const formatInt = (value, locale = 'tr') => new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR').format(value);
+const fitsGraph = (value) => value <= EVIDENCE_CARD_LIMITS.maxCount;
+const displayMetric = (label, value, locale) => ({
+  label, value: formatInt(value, locale), ...(fitsGraph(value) ? { n: value } : {})
+});
 
 function entityCard(base, bind, entry, budget, locale) {
   const found = entityRow(entry, bind.row, { card: true });
@@ -328,7 +333,7 @@ function entityCard(base, bind, entry, budget, locale) {
   const metrics = found.metrics.slice(0, EVIDENCE_CARD_LIMITS.maxMetrics);
   const share = entityShare(found.spec, metrics);
   return { ...base, kind, title: found.name, tone: ENTITY_TONE[bind.entity] || 'neutral',
-    metrics: metrics.map((metric) => ({ label: entityLabel(metric.label, locale), value: formatInt(metric.value, locale), n: metric.value })),
+    metrics: metrics.map((metric) => displayMetric(entityLabel(metric.label, locale), metric.value, locale)),
     total, items, ...(listLabel ? { listLabel } : {}), ...(share ? { share } : {}) };
 }
 
@@ -423,8 +428,8 @@ function calcCard(base, bind, entries, locale) {
       : bind.rule === 'majority' && Math.round(raw) === 50 ? 'The first decimal place above 50% is used to show the majority.'
         : 'The result is rounded. A share between none and all is shown as neither 0% nor 100%.';
   return { ...base, kind: 'calc', title: cleanText(bind.title) || (en ? 'Calculation' : 'Hesaplama'), tone: bind.tone || 'neutral',
-    metrics: [{ label: cleanText(bind.numerator.label) || (en ? 'Numerator' : 'Pay'), value: number(numerator), n: numerator },
-      { label: cleanText(bind.denominator.label) || (en ? 'Denominator' : 'Payda'), value: number(denominator), n: denominator }],
+    metrics: [displayMetric(cleanText(bind.numerator.label) || (en ? 'Numerator' : 'Pay'), numerator, locale),
+      displayMetric(cleanText(bind.denominator.label) || (en ? 'Denominator' : 'Payda'), denominator, locale)],
     result, formula: `${number(numerator)} / ${number(denominator)} × 100 ${clamped ? `≈ ${percentText(raw, locale)} →` : exact ? '=' : '≈'} ${result}`,
     ...(!exact ? { note: en ? englishNote : note } : {}) };
 }
@@ -441,7 +446,7 @@ function compareCard(base, bind, entries, locale) {
   const rate = bind.rate != null ? percentText(bind.rate, locale) : null;
   const change = rate == null ? null : en ? `${rate} ${gap > 0 ? 'increase' : 'decrease'}` : `${gap > 0 ? 'artış' : 'azalış'} ${rate}`;
   return { ...base, kind: 'compare', title: cleanText(bind.title) || (en ? 'Comparison' : 'Karşılaştırma'), tone: bind.tone || 'neutral',
-    metrics: bind.items.map((item, index) => ({ label: cleanText(item.label) || `${en ? 'Value' : 'Değer'} ${index + 1}`, value: number(values[index]), n: values[index] })),
+    metrics: bind.items.map((item, index) => displayMetric(cleanText(item.label) || `${en ? 'Value' : 'Değer'} ${index + 1}`, values[index], locale)),
     result: gap === 0 ? (en ? 'No difference' : 'Fark yok') : `${en ? 'Difference' : 'Fark'}: ${gap > 0 ? '+' : '−'}${number(Math.abs(gap))}${change ? ` (${change})` : ''}`,
     ...(change ? { formula: `|${number(values[1])} − ${number(values[0])}| / ${number(values[0])} × 100 ≈ ${rate}` } : {}) };
 }
@@ -470,7 +475,7 @@ function cardFor(bind, entries, summaries, locale, budget = EVIDENCE_CARD_LIMITS
   const evidenceIds = bindEvidence(bind);
   if (!evidenceIds.length || evidenceIds.some((id) => !entries.has(id) || typeof summaries.get(id)?.generatedAt !== 'string')) return null;
   const summary = summaries.get(evidenceIds[0]);
-  const base = { generatedAt: summary.generatedAt, scopePartial: evidenceIds.some((id) => summaries.get(id).partial === true) };
+  const base = { generatedAt: summary.generatedAt, ...(locale === 'en' ? { locale } : {}), scopePartial: evidenceIds.some((id) => summaries.get(id).partial === true) };
   if (bind.type === 'calc') return calcCard(base, bind, entries, locale);
   if (bind.type === 'compare') return compareCard(base, bind, entries, locale);
   const entry = entries.get(bind.evidenceId);

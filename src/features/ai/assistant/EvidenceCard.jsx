@@ -41,7 +41,7 @@ const KIND_LABELS = Object.freeze({
   people: 'Kişiler', projects: 'Projeler', units: 'Örgüt birimleri', calc: 'Doğrulanmış hesap', compare: 'Karşılaştırma'
 });
 
-const formatCount = (value) => new Intl.NumberFormat('tr-TR').format(value);
+const formatCount = (value, locale) => new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR').format(value);
 /** Sıfır tabanlı orantı (0–1); geçersiz değerde 0. */
 const ratio = (value, max) => (Number.isFinite(value) && Number.isFinite(max) && max > 0 ? Math.max(0, Math.min(1, value / max)) : 0);
 /** Çubuk genişliği: sıfır olmayan değer en az görünür bir çizgi alır; sıfır değer boş kalır (yanıltıcı sıfır çubuğu yoktur). */
@@ -165,9 +165,9 @@ function StatusComposition({ card }) {
       )}
       <ul className="ice-legend">
         {(mixed ? segments : []).map((segment) => (
-          <li key={segment.key}><span className={`ice-legend-dot is-${segment.key}`} aria-hidden="true" />{segment.label}<b>{formatCount(segment.value)}</b></li>
+          <li key={segment.key}><span className={`ice-legend-dot is-${segment.key}`} aria-hidden="true" />{segment.label}<b>{formatCount(segment.value, card.locale)}</b></li>
         ))}
-        {overdue && <li className="is-overdue"><Icons.Alert size={10} aria-hidden="true" />Gecikmiş<b>{formatCount(breakdown.overdue)}</b></li>}
+        {overdue && <li className="is-overdue"><Icons.Alert size={10} aria-hidden="true" />Gecikmiş<b>{formatCount(breakdown.overdue, card.locale)}</b></li>}
       </ul>
     </div>
   );
@@ -177,7 +177,8 @@ function StatusComposition({ card }) {
 function PeopleSection({ card }) {
   const unresolved = card.items.filter((item) => item.unresolvedAssignees || item.assignment === 'unresolved').length;
   const hasChips = Boolean(card.people.length || card.unassigned || card.undisclosed || unresolved);
-  const partial = card.peopleClipped || (!card.people.length && card.items.some((item) => item.assigneesClipped));
+  const partial = card.peopleClipped || card.items.some((item) => item.assigneesClipped
+    || item.hiddenAssignees || item.unresolvedAssignees || item.assignment === 'undisclosed' || item.assignment === 'unresolved');
   if (!hasChips && !partial) return null;
   // Çubuk yalnızca kişi listesi ve görev nüfusu tamsa ve karşılaştırılacak en az iki kişi varsa çizilir; kısmi önizlemede sayı
   // "en az" değerdir.
@@ -239,8 +240,8 @@ function CollectionSummary({ card }) {
   const partial = card.items.length < card.total;
   return (
     <>
-      <Hero value={formatCount(card.total)} unit="görev" tone={card.tone}
-        aside={partial ? `${formatCount(card.items.length)} gösteriliyor` : null} />
+      <Hero value={formatCount(card.total, card.locale)} unit="görev" tone={card.tone}
+        aside={partial ? `${formatCount(card.items.length, card.locale)} gösteriliyor` : null} />
       <StatusComposition card={card} />
       <PeopleSection card={card} />
       <Notices card={card} />
@@ -332,8 +333,8 @@ function CollectionTable({ card }) {
   const lead = Math.max(0, ...card.rows.map((row) => row.values[0] ?? 0));
   return (
     <>
-      <Hero value={formatCount(card.total)} unit={noun} aside={card.rows.length < card.total ? `${formatCount(card.rows.length)} gösteriliyor` : null} />
-      <div className="ice-table-wrap">
+      <Hero value={formatCount(card.total, card.locale)} unit={noun} aside={card.rows.length < card.total ? `${formatCount(card.rows.length, card.locale)} gösteriliyor` : null} />
+      <div className="ice-table-wrap" role="region" tabIndex={0} aria-label={card.title}>
         <table className="ice-table">
           <thead><tr><th scope="col">{noun === 'kişi' ? 'Kişi' : noun === 'proje' ? 'Proje' : 'Birim'}</th>{card.columns.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>
@@ -343,7 +344,7 @@ function CollectionTable({ card }) {
                 {row.values.map((value, position) => (
                   <td key={card.columns[position]} className={position === 0 ? 'is-lead' : undefined}>
                     {position === 0 && lead > 0 && value != null && <span className="ice-cell-bar" aria-hidden="true"><span style={{ width: barWidth(value, lead) }} /></span>}
-                    <span className="ice-cell-value">{value == null ? '—' : formatCount(value)}</span>
+                    <span className="ice-cell-value">{value == null ? '—' : formatCount(value, card.locale)}</span>
                   </td>
                 ))}
               </tr>
@@ -358,9 +359,7 @@ function CollectionTable({ card }) {
 }
 
 /** Hesap: payın paydaya oranı tek bir şeritte (sonuçla aynı oran; sunucunun doğrulanmış işlenenleri). */
-function RatioBar({ card }) {
-  const [numerator, denominator] = card.metrics;
-  if (numerator?.n == null || denominator?.n == null || !(denominator.n > 0) || numerator.n > denominator.n) return null;
+function RatioBar({ numerator, denominator }) {
   return (
     <div className="ice-ratio">
       <div className="ice-ratio-track" aria-hidden="true"><span style={{ width: barWidth(numerator.n, denominator.n) }} /></div>
@@ -375,7 +374,6 @@ function RatioBar({ card }) {
 /** Karşılaştırma: iki değer ortak sıfır tabanlı ölçekte; fark yönü simge ve metinle (renk tek başına değildir). */
 function CompareBars({ card }) {
   const values = card.metrics.map((metric) => metric.n);
-  if (values.some((value) => value == null)) return null;
   const max = Math.max(...values);
   return (
     <ul className="ice-bars is-compare">
@@ -396,15 +394,17 @@ function FactSummary({ card }) {
   const values = card.metrics.map((metric) => metric.n);
   const direction = compare && values.every((value) => value != null) ? Math.sign(values[1] - values[0]) : 0;
   const DirectionIcon = direction > 0 ? Icons.ArrowUp : direction < 0 ? Icons.ArrowDown : null;
-  const charted = compare ? values.every((value) => value != null) : card.metrics[0]?.n != null && card.metrics[1]?.n != null;
+  const [numerator, denominator] = card.metrics;
+  const charted = compare ? values.every((value) => value != null)
+    : numerator.n != null && denominator.n > 0 && numerator.n <= denominator.n;
   return (
     <>
       <div className="ice-hero is-fact">
         {DirectionIcon && <DirectionIcon size={16} className="ice-hero-icon" aria-hidden="true" />}
         <span className="ice-hero-value">{card.result}</span>
       </div>
-      {compare ? <CompareBars card={card} /> : <RatioBar card={card} />}
-      {!charted && <MetricList metrics={card.metrics} />}
+      {!charted ? <MetricList metrics={card.metrics} /> : compare
+        ? <CompareBars card={card} /> : <RatioBar numerator={numerator} denominator={denominator} />}
       {card.formula && <p className="ice-formula"><span className="ice-section-label">{compare ? 'Değişim' : 'Hesaplama'}</span><span className="ice-formula-text">{card.formula}</span></p>}
       {card.note && <p className="ice-section-hint ice-note">{card.note}</p>}
       <Notices card={card} preview={false} />

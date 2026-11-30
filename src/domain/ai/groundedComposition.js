@@ -1471,6 +1471,16 @@ function factDetailBind(group, fact, role, row, locale) {
   return factTaskBind(fact, { locale, scope: typeof scope === 'string' ? scope : null });
 }
 
+/** Locate one complete, unambiguous narrative block in the original answer. */
+function narrativeBlockStart(text, block) {
+  const start = text.indexOf(block);
+  if (start < 0 || text.indexOf(block, start + 1) !== -1) return -1;
+  const end = start + block.length;
+  const startsBlock = start === 0 || text.slice(start - 2, start) === '\n\n';
+  const endsBlock = end === text.length || text.startsWith('\n\n', end);
+  return startsBlock && endsBlock ? start : -1;
+}
+
 /**
  * ICE: model düzeni kurulmadığında gösterilen doğrulanmış belirlenimci anlatımda kanıt bağı.
  *
@@ -1487,12 +1497,14 @@ export function bindNarrativeLeads(composition, text) {
   if (!render?.details || typeof text !== 'string' || !text) return null;
   const locale = render.locale;
   const bindings = [];
-  let out = text;
+  const replacements = [];
   const details = [...render.details.values()].filter((detail) => typeof detail.text === 'string' && detail.text);
   const handled = new Set();
   for (const detail of details) {
     const source = detail.source;
-    if (!source?.group || details.filter((other) => other.text === detail.text).length !== 1 || out.split(detail.text).length !== 2) continue;
+    if (!source?.group || details.filter((other) => other.text === detail.text).length !== 1) continue;
+    const start = narrativeBlockStart(text, detail.text);
+    if (start < 0 || replacements.some(edit => start < edit.end && start + detail.text.length > edit.start)) continue;
     // Aday metin doğrulanmadan ortak bağ dizisi değiştirilmez; reddedilen deneme bağ bütçesi tüketmez.
     const pending = [];
     const local = (spec) => {
@@ -1513,19 +1525,27 @@ export function bindNarrativeLeads(composition, text) {
       } });
     if (!pending.length || stripBindingMarks(marked) !== detail.text) continue;
     bindings.push(...pending);
-    out = out.replace(detail.text, () => marked);
+    replacements.push({ start, end: start + detail.text.length, marked });
     handled.add(detail);
   }
   const leads = [];
   for (const detail of details) {
     const source = detail.source;
-    if (handled.has(detail) || !source?.lead || source.group?.tool !== 'rota_task_search') continue;
+    if (!source?.lead || source.group?.tool !== 'rota_task_search') continue;
     const empty = (source.empty || []).includes(detail.evidenceId);
     if (taskCountLead(source.group, locale, { empty }) !== source.lead) continue;
-    leads.push({ lead: source.lead, group: source.group, empty });
+    leads.push({ lead: source.lead, group: source.group, empty, handled: handled.has(detail) });
   }
   for (const item of leads) {
-    if (leads.filter((other) => other.lead === item.lead).length !== 1 || out.split(item.lead).length !== 2) continue;
+    if (item.handled || leads.filter((other) => other.lead === item.lead).length !== 1) continue;
+    const start = text.indexOf(item.lead);
+    if (start < 0 || text.indexOf(item.lead, start + 1) !== -1) continue;
+    const end = start + item.lead.length;
+    const paragraphEnd = text.indexOf('\n\n', start);
+    const paragraph = text.slice(start, paragraphEnd < 0 ? text.length : paragraphEnd);
+    if (narrativeBlockStart(text, paragraph) < 0 || text[end] !== ' '
+      || !paragraph.endsWith(` ${citation([item.group.evidenceId])}`)
+      || replacements.some(edit => start < edit.end && end > edit.start)) continue;
     const pending = [];
     const marked = taskCountLead(item.group, locale, { empty: item.empty, mark: (spec) => {
       const value = bindingMark(bindings.length + pending.length + 1);
@@ -1534,9 +1554,14 @@ export function bindNarrativeLeads(composition, text) {
     } });
     if (!marked || marked === item.lead || stripBindingMarks(marked) !== item.lead) continue;
     bindings.push(...pending);
-    out = out.replace(item.lead, () => marked);
+    replacements.push({ start, end, marked });
   }
-  return bindings.length ? { text: out, bindings } : null;
+  if (!bindings.length) return null;
+  let out = text;
+  for (const { start, end, marked } of replacements.sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, start) + marked + out.slice(end);
+  }
+  return { text: out, bindings };
 }
 
 /**

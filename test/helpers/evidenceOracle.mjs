@@ -15,6 +15,9 @@
 import { canonicalStatus } from './aiToolSql.mjs';
 
 const DAY_MS = 86400000;
+const PREVIEW_PER_SET = 30;
+const PREVIEW_TASK_BUDGET = 400;
+const PEOPLE_PER_CARD = 30;
 const day = (value) => (value ? String(value).slice(0, 10) : null);
 const addDays = (value, days) => new Date(Date.parse(`${value}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
@@ -67,7 +70,7 @@ export function oracleView({ seed, sicil, today }) {
     const overdue = open && Boolean(due) && due < today;
     tasks.set(lower(task.TaskId), Object.freeze({
       id: lower(task.TaskId), title: task.Title, projectId: lower(task.ProjectId), projectName: project.ProjectName, projectCode: project.ProjectCode,
-      readable, status, open, overdue, overdueDays: overdue ? daysBetween(due, today) : null, due,
+      readable, identityBase: readable || task.CreatedBySicil === sicil, status, open, overdue, overdueDays: overdue ? daysBetween(due, today) : null, due,
       finished: status === 'done' ? day(task.ActualFinish) : null, created: task.CreatedAt ? istanbulDay(task.CreatedAt) : null,
       milestone: Boolean(task.IsMilestone), priority: task.Priority ?? null, createdBy: task.CreatedBySicil ?? null,
       plannedHours: task.PlannedHours ?? null, assignees: Object.freeze([...assignees])
@@ -93,16 +96,37 @@ const METRICS = Object.freeze({
   openWithoutTargetFinish: (task) => task.open && !task.due,
   doneWithoutActualFinish: (task) => task.status === 'done' && !task.finished,
   milestonesOpen: (task) => task.open && task.milestone,
-  tasksWithPlannedHours: (task) => task.plannedHours != null
+  tasksWithPlannedHours: (task) => task.plannedHours != null,
+  unassigned: (task) => task.assignees.length === 0
 });
 
 export const ORACLE_METRICS = Object.freeze(Object.keys(METRICS));
+const metricFor = (key) => Object.hasOwn(METRICS, key) ? METRICS[key] : null;
+const DEADLINES = new Map([
+  ['overdue', METRICS.overdue],
+  ['due_today', METRICS.dueToday],
+  ['due_next_7_days', METRICS.dueNext7Days],
+  ['due_next_30_days', (task, view) => task.open && task.due >= view.today && task.due <= addDays(view.today, 29)],
+  ['no_target_finish', METRICS.openWithoutTargetFinish]
+]);
+const DATE_FIELDS = new Map([['targetFinish', 'due'], ['actualFinish', 'finished'], ['createdAt', 'created']]);
+
+function disclosedAssignees(task, view) {
+  return task.assignees.filter(sicil => task.identityBase || sicil === view.sicil || view.managed.has(sicil));
+}
+
+function knownAssignees(task, view) {
+  return disclosedAssignees(task, view).flatMap(sicil => {
+    const name = oracleText(view.people.get(sicil)?.DisplayName);
+    return name ? [{ sicil, name }] : [];
+  });
+}
 
 /** Yapısal süzgeç ve ölçüden bağımsız görev kimliği kümesi; kâhinin kapsamadığı süzgeçte `null`. */
 export function oraclePopulation(view, filters, metric) {
   const scope = oracleScope(view, filters);
-  if (!scope || !METRICS[metric]) return null;
-  return ids(scope.filter((task) => METRICS[metric](task, view)));
+  const predicate = metricFor(metric);
+  return scope && predicate ? ids(scope.filter((task) => predicate(task, view))) : null;
 }
 
 /**
@@ -114,8 +138,9 @@ export function oracleScope(view, filters = {}) {
   const team = view.team(filters.teamLevel || null);
   const assignee = filters.assignee || 'any';
   const statuses = filters.statuses?.length ? filters.statuses : filters.status?.length ? filters.status : null;
-  const dateField = { targetFinish: 'due', actualFinish: 'finished', createdAt: 'created' }[filters.dateField] || null;
-  if (filters.dateField && !dateField) return null;
+  const dateField = DATE_FIELDS.get(filters.dateField);
+  const deadline = DEADLINES.get(filters.deadline);
+  if ((filters.dateField && !dateField) || (filters.deadline && !deadline)) return null;
   return [...view.tasks.values()].filter((task) => {
     if (filters.projectId && task.projectId !== lower(filters.projectId)) return false;
     if (filters.createdByMe && task.createdBy !== view.sicil) return false;
@@ -129,10 +154,7 @@ export function oracleScope(view, filters = {}) {
       if (!(task.readable || task.createdBy === view.sicil || filters.personSicil === view.sicil || view.managed.has(filters.personSicil))) return false;
     }
     if (statuses && !statuses.includes(task.status)) return false;
-    if (filters.deadline === 'overdue' && !task.overdue) return false;
-    if (filters.deadline === 'due_today' && !METRICS.dueToday(task, view)) return false;
-    if (filters.deadline === 'due_next_7_days' && !METRICS.dueNext7Days(task, view)) return false;
-    if (filters.deadline && !['overdue', 'due_today', 'due_next_7_days'].includes(filters.deadline)) return false;
+    if (deadline && !deadline(task, view)) return false;
     if (dateField) {
       const value = task[dateField];
       if (!value || (dateField === 'finished' && value > view.today)
@@ -154,17 +176,32 @@ const EXCLUSIVE = Object.freeze({
  * Grup satırının bağımsız üyelik yüklemi (yalnızca birbirini dışlayan ya da kimliği açık gruplamalar). Kesik listenin "diğer"
  * satırı birbirini dışlayan gruplamada listelenen grupların dışında kalan görevlerdir; örtüşen gruplamada kapsam dışıdır.
  */
-function groupPredicate(groupBy, key, groups) {
+function groupPredicate(groupBy, key, groups, view, filters) {
   const value = String(key);
-  if (EXCLUSIVE[groupBy]) {
-    if (value !== 'other') return (task) => EXCLUSIVE[groupBy](task, value);
+  const isMember = Object.hasOwn(EXCLUSIVE, groupBy) ? EXCLUSIVE[groupBy] : null;
+  if (isMember) {
+    if (value !== 'other') return (task) => isMember(task, value);
     const listed = groups.filter((group) => String(group.key) !== 'other').map((group) => String(group.key));
-    return (task) => !listed.some((item) => EXCLUSIVE[groupBy](task, item));
+    return (task) => !listed.some((item) => isMember(task, item));
   }
+  const team = filters.assignee === 'team' ? view.team(filters.teamLevel || null) : null;
   if (groupBy === 'assignee') {
     const match = /^sicil:(\d+)$/.exec(value);
-    if (match) return (task) => task.assignees.includes(Number(match[1]));
+    if (match) {
+      const sicil = Number(match[1]);
+      return (task) => (!team || team.has(sicil)) && knownAssignees(task, view).some(person => person.sicil === sicil);
+    }
     if (value === 'unassigned') return (task) => !task.assignees.length;
+  }
+  if (['unit', 'department'].includes(groupBy) && value.startsWith('org:')) {
+    const label = groupBy === 'unit' ? 'Unit' : 'Department';
+    return (task) => knownAssignees(task, view).some(({ sicil }) => {
+      if (team && !team.has(sicil)) return false;
+      const person = view.people.get(sicil);
+      if (!person?.[label]) return false;
+      const names = groupBy === 'unit' ? [person.Directorate, person.Department, person.Unit] : [person.Directorate, person.Department];
+      return `org:${JSON.stringify(names.map(name => String(name || '').normalize('NFC')))}` === value;
+    });
   }
   return null;
 }
@@ -182,13 +219,13 @@ export function expectedPopulation(entry, field, view) {
     if (!base) return { uncovered: 'süzgeç' };
     if (field === 'totalCount' || field === 'data.totals.total') return { ids: ids(base) };
     let match = /^data\.totals\.([A-Za-z0-9]+)$/.exec(field);
-    if (match && METRICS[match[1]]) return { ids: ids(base.filter((task) => METRICS[match[1]](task, view))) };
+    if (match && metricFor(match[1])) return { ids: ids(base.filter((task) => metricFor(match[1])(task, view))) };
     match = /^data\.groups\.(\d+)\.(count|open|overdue|done)$/.exec(field);
     if (match) {
       const group = data.groups?.[Number(match[1])];
-      const inGroup = group ? groupPredicate(data.groupBy, group.key, data.groups) : null;
+      const inGroup = group ? groupPredicate(data.groupBy, group.key, data.groups, view, data.filters || {}) : null;
       if (!inGroup) return { uncovered: `grup:${data.groupBy}` };
-      return { ids: ids(base.filter((task) => inGroup(task) && METRICS[match[2]](task, view))) };
+      return { ids: ids(base.filter((task) => inGroup(task) && metricFor(match[2])(task, view))) };
     }
     return { uncovered: field.replace(/\.\d+/g, '.*') };
   }
@@ -201,10 +238,10 @@ export function expectedPopulation(entry, field, view) {
     if (field === 'data.unassignedOpenTasks') return { ids: ids(base.filter((task) => !task.assignees.length)) };
     const match = /^data\.people\.(\d+)\.([A-Za-z0-9]+)$/.exec(field);
     const person = match ? data.people?.[Number(match[1])] : null;
-    if (person && METRICS[match[2]]) {
+    if (person && metricFor(match[2])) {
       const members = team ? view.team(filters.teamLevel || null) : null;
       if (members && !members.has(person.sicil)) return { ids: new Set() };
-      return { ids: ids(base.filter((task) => task.assignees.includes(person.sicil) && METRICS[match[2]](task, view))) };
+      return { ids: ids(base.filter((task) => task.assignees.includes(person.sicil) && metricFor(match[2])(task, view))) };
     }
     return { uncovered: field.replace(/\.\d+/g, '.*') };
   }
@@ -213,15 +250,15 @@ export function expectedPopulation(entry, field, view) {
     let match = /^data\.projects\.(\d+)\.tasks\.([A-Za-z0-9]+)$/.exec(field);
     if (match) {
       const project = rows[Number(match[1])];
-      if (!project || !METRICS[match[2]]) return { uncovered: field.replace(/\.\d+/g, '.*') };
-      return { ids: ids([...view.tasks.values()].filter((task) => task.projectId === lower(project.projectId) && METRICS[match[2]](task, view))) };
+      if (!project || !metricFor(match[2])) return { uncovered: field.replace(/\.\d+/g, '.*') };
+      return { ids: ids([...view.tasks.values()].filter((task) => task.projectId === lower(project.projectId) && metricFor(match[2])(task, view))) };
     }
     // Portföy toplamları sayfadaki projelerin değil, kaynağa uyan BÜTÜN görünür projelerin toplamıdır.
     match = /^data\.totals\.([A-Za-z0-9]+)$/.exec(field);
     const source = data.filters?.source || 'all';
-    if (match && METRICS[match[1]] && ['all', 'manual', 'corporate'].includes(source)) {
+    if (match && metricFor(match[1]) && ['all', 'manual', 'corporate'].includes(source)) {
       return { ids: ids([...view.tasks.values()].filter((task) => (source === 'all' || view.projects.get(task.projectId)?.SourceType === source.toUpperCase())
-        && METRICS[match[1]](task, view))) };
+        && metricFor(match[1])(task, view))) };
     }
     return { uncovered: field.replace(/\.\d+/g, '.*') };
   }
@@ -247,7 +284,11 @@ export function registryProblems(entry, view) {
     const foreign = shown.filter((id) => !expected.ids.has(id));
     if (foreign.length) problems.push(`${field}: nüfusa ait olmayan önizleme satırı ${foreign.length}`);
     if (new Set(shown).size !== shown.length) problems.push(`${field}: yinelenen önizleme satırı`);
-    if (set.size <= shown.length && shown.length !== expected.ids.size) problems.push(`${field}: tam önizleme nüfusu kapsamıyor`);
+    // The global task budget can shorten even a small preview when many sets compete for rows.
+    const previewSize = Math.min(PREVIEW_PER_SET, expected.ids.size);
+    if (!shown.length || shown.length > previewSize || (population.rows.size < PREVIEW_TASK_BUDGET && shown.length < previewSize)) {
+      problems.push(`${field}: tam önizleme nüfusu kapsamıyor`);
+    }
     for (const id of shown) {
       const row = population.rows.get(id) || population.rows.get(id.toUpperCase());
       if (!row) problems.push(`${field}: önizleme satırı kayıtta yok`);
@@ -256,36 +297,109 @@ export function registryProblems(entry, view) {
   return { checked, uncovered, problems };
 }
 
-/** Görev satırının (kart öğesi) bağımsız doğruluğu: görünürlük, başlık, proje, durum, gecikme, tarihler ve sorumlular. */
+function multisetIncludes(available, shown) {
+  const remaining = [...available];
+  return shown.every((value) => {
+    const index = remaining.indexOf(value);
+    if (index < 0) return false;
+    remaining.splice(index, 1);
+    return true;
+  });
+}
+
+function assignmentProblems(item, task, view) {
+  const problems = [];
+  const known = knownAssignees(task, view);
+  const disclosed = disclosedAssignees(task, view);
+  const hidden = task.assignees.includes(view.sicil) ? task.assignees.length - disclosed.length : 0;
+  const unresolved = disclosed.length - known.length;
+  const state = known.length ? 'visible' : unresolved ? 'unresolved' : task.identityBase ? 'unassigned' : 'undisclosed';
+  if (item.assignment !== state) problems.push('sorumlu durumu');
+  if (!multisetIncludes(known.map(person => person.name), item.assignees)) problems.push('görevde olmayan sorumlu adı');
+  if ((item.hiddenAssignees ?? 0) !== hidden || (item.unresolvedAssignees ?? 0) !== unresolved
+    || (item.assigneesClipped ? item.assignees.length >= known.length : item.assignees.length !== known.length)) problems.push('sorumlu sayısı');
+  return problems;
+}
+
+/** Görev satırının bağımsız doğruluğu: görünürlük, kimlik, durum, tarihler ve sorumlular. */
 export function itemProblems(item, view) {
   const task = view.tasks.get(lower(item.id));
   if (!task) return ['görünür olmayan ya da var olmayan görev'];
   const problems = [];
   const title = oracleText(task.title);
-  if (item.title !== title && !(title.length > 160 && item.title.endsWith('…') && title.startsWith(item.title.slice(0, -1).trimEnd()))) problems.push('başlık');
-  if (item.project != null && item.project !== oracleText(task.projectName)) problems.push('proje');
+  if (item.title !== title && !(title?.length > 160 && item.title?.endsWith('…') && title.startsWith(item.title.slice(0, -1).trimEnd()))) problems.push('başlık');
+  if ((item.project ?? null) !== oracleText(task.projectName)) problems.push('proje');
   if (item.status !== task.status) problems.push(`durum ${item.status} ≠ ${task.status}`);
   if (item.overdue !== task.overdue) problems.push('gecikme bayrağı');
-  if (item.overdueDays != null && item.overdueDays !== task.overdueDays) problems.push(`gecikme günü ${item.overdueDays} ≠ ${task.overdueDays}`);
+  if ((item.overdueDays ?? null) !== task.overdueDays) problems.push(`gecikme günü ${item.overdueDays} ≠ ${task.overdueDays}`);
   if ((item.due ?? null) !== task.due) problems.push('termin');
-  if (item.finished != null && item.finished !== task.finished) problems.push('tamamlanma günü');
-  const names = new Set(task.assignees.map((sicil) => oracleText(view.people.get(sicil)?.DisplayName)).filter(Boolean));
-  if (item.assignees.some((name) => !names.has(name))) problems.push('görevde olmayan sorumlu adı');
-  if (item.assignees.length + (item.hiddenAssignees || 0) + (item.unresolvedAssignees || 0) > task.assignees.length) problems.push('sorumlu sayısı görevi aşıyor');
-  if (item.assignment === 'unassigned' && task.assignees.length) problems.push('sorumlusu olan görev sorumlusuz gösterildi');
-  if (item.assignment !== 'unassigned' && !task.assignees.length) problems.push('sorumlusuz görev atanmış gösterildi');
-  return problems;
+  if ((item.finished ?? null) !== task.finished) problems.push('tamamlanma günü');
+  return [...problems, ...assignmentProblems(item, task, view)];
+}
+
+function peopleProblems(card, view) {
+  const tallies = new Map();
+  for (const { id } of card.items) {
+    const task = view.tasks.get(lower(id));
+    if (!task) continue;
+    for (const { sicil, name } of knownAssignees(task, view)) {
+      const tally = tallies.get(sicil) || { name, tasks: 0 };
+      tally.tasks += 1;
+      tallies.set(sicil, tally);
+    }
+  }
+  const expected = [...tallies.values()];
+  if (card.peopleClipped && card.items.some(item => item.assigneesClipped)) {
+    // A shortened source row can omit a contribution; its full count still bounds each chip.
+    const remaining = expected.sort((a, b) => a.tasks - b.tasks);
+    return [...card.people].sort((a, b) => a.tasks - b.tasks).every(({ name, tasks }) => {
+      const index = remaining.findIndex(candidate => candidate.name === name && candidate.tasks >= tasks);
+      if (index < 0) return false;
+      remaining.splice(index, 1);
+      return true;
+    }) ? [] : ['kişi katkıları'];
+  }
+  const key = ({ name, tasks }) => JSON.stringify([name, tasks]);
+  const shown = card.people.map(key);
+  return shown.length === Math.min(PEOPLE_PER_CARD, expected.length) && multisetIncludes(expected.map(key), shown) ? [] : ['kişi katkıları'];
+}
+
+const COLLECTION_FIELDS = new Map([
+  ['rota_workload_summary', ['people', ['openTasks', 'inProgress', 'overdue', 'dueNext7Days']]],
+  ['rota_task_analytics', ['groups', ['count', 'open', 'overdue', 'done']]],
+  ['rota_portfolio_summary', ['projects', ['tasks.open', 'tasks.overdue', 'tasks.dueNext7Days', 'tasks.done']]]
+]);
+const COLLECTION_GROUPS = new Map([['assignee', 'people'], ['project', 'projects'], ['unit', 'units'], ['department', 'units']]);
+
+function collectionRows(evidence, view) {
+  const candidates = new Map();
+  for (const payload of evidence) {
+    const spec = COLLECTION_FIELDS.get(payload.tool);
+    if (!spec) continue;
+    const [collection, fields] = spec;
+    const kind = collection === 'groups' ? COLLECTION_GROUPS.get(payload.data?.groupBy) : collection;
+    if (!kind) continue;
+    for (const [index, row] of (payload.data?.[collection] || []).entries()) {
+      const name = oracleText(collection === 'groups' ? row.label : collection === 'projects' && row.code ? `${row.code} · ${row.name}` : row.name);
+      const values = fields.map(field => expectedPopulation({ tool: payload.tool, payload }, `data.${collection}.${index}.${field}`, view).ids?.size);
+      const key = JSON.stringify([kind, name]);
+      const options = candidates.get(key) || [];
+      options.push(values);
+      candidates.set(key, options);
+    }
+  }
+  return candidates;
 }
 
 /** Kart tonunun bağımsız ölçü sınıfı (sunucunun denetimli sözlüğü; doğal dil değildir). */
-const TONE_METRICS = Object.freeze({ overdue: ['overdue'], done: ['done'], progress: ['inProgress'], due: ['dueNext7Days', 'dueToday'], unassigned: ['open'] });
+const TONE_METRICS = Object.freeze({ overdue: ['overdue'], done: ['done'], progress: ['inProgress'], due: ['dueNext7Days', 'dueToday'], unassigned: ['unassigned'] });
 
 /**
  * Kart tanımlayıcısının bağımsız denetimi. Her görev öğesi bağımsız görünümle karşılaştırılır; görev koleksiyonu kartında
  * tondan çıkan ölçü bütün satırlarda geçerli olmalıdır; tekil görev kartı tek görevdir; varlık koleksiyonu satır adları
  * görünür varlıklardan gelir. Döner: `{ items, problems: [] }`.
  */
-export function descriptorOracleProblems(descriptor, view) {
+export function descriptorOracleProblems(descriptor, view, evidence = []) {
   const problems = [];
   let items = 0;
   const entityNames = new Set([
@@ -293,24 +407,33 @@ export function descriptorOracleProblems(descriptor, view) {
     ...[...view.projects.values()].flatMap((project) => [oracleText(project.ProjectName), oracleText(`${project.ProjectCode} · ${project.ProjectName}`)]),
     ...[...view.people.values()].flatMap((person) => [person.Unit, person.Department, person.Directorate].map(oracleText))
   ].filter(Boolean));
+  const collections = collectionRows(evidence, view);
   for (const card of descriptor?.cards || []) {
     for (const item of card.items || []) {
       items += 1;
       for (const problem of itemProblems(item, view)) problems.push(`${card.id} ${card.kind} "${card.title}" · ${item.title}: ${problem}`);
     }
-    if (card.kind === 'tasks' && TONE_METRICS[card.tone]) {
+    if (card.kind === 'tasks' && Object.hasOwn(TONE_METRICS, card.tone)) {
       const allowed = TONE_METRICS[card.tone];
       const wrong = card.items.filter((item) => {
         const task = view.tasks.get(lower(item.id));
         return task && !allowed.some((metric) => METRICS[metric](task, view));
       });
-      if (wrong.length && card.tone !== 'unassigned') problems.push(`${card.id} "${card.title}": ${card.tone} tonlu kartta ölçüye uymayan ${wrong.length} satır`);
+      if (wrong.length) problems.push(`${card.id} "${card.title}": ${card.tone} tonlu kartta ölçüye uymayan ${wrong.length} satır`);
     }
     if (card.kind === 'tasks' && card.items.length === card.total && card.unassigned !== card.items.filter((item) => item.assignment === 'unassigned').length) {
       problems.push(`${card.id}: sorumlusuz sayısı satırlarla uyuşmuyor`);
     }
+    if (card.kind === 'tasks' && card.people) {
+      for (const problem of peopleProblems(card, view)) problems.push(`${card.id}: ${problem}`);
+    }
     for (const row of card.rows || []) {
-      if (!entityNames.has(row.name)) problems.push(`${card.id} ${card.kind}: bilinmeyen varlık adı "${row.name}"`);
+      const candidates = collections.get(JSON.stringify([card.kind, row.name])) || [];
+      if (!candidates.length && !entityNames.has(row.name)) problems.push(`${card.id} ${card.kind}: bilinmeyen varlık adı "${row.name}"`);
+      const supported = candidates.filter(values => values.every(value => value !== undefined));
+      if (supported.length && !supported.some(values => values.length === row.values.length && values.every((value, index) => value === row.values[index]))) {
+        problems.push(`${card.id} ${card.kind}: "${row.name}" satır ölçüleri bağımsız nüfusla uyuşmuyor`);
+      }
     }
     if (['person', 'project', 'unit'].includes(card.kind) && !entityNames.has(card.title)) problems.push(`${card.id} ${card.kind}: bilinmeyen varlık "${card.title}"`);
   }

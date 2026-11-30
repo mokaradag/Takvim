@@ -116,13 +116,18 @@ test('kart kısmi önizlemeyi, kapsamı, farklı sorumluları ve kanıt anındak
   view.unmount();
 });
 
-test('dış tıklama ve kart dışındaki kaydırma kartı kapatır; kart içindeki kaydırma kapatmaz', () => {
+const scroll = (node) => act(async () => {
+  node.dispatchEvent(new window.Event('scroll', { bubbles: false }));
+  await new Promise(resolve => window.requestAnimationFrame(resolve));
+});
+
+test('dış tıklama ve kart dışındaki kaydırma kartı kapatır; kart içindeki kaydırma kapatmaz', async () => {
   const view = mountDom(Harness, { receivedAt: Date.now(), openTask: () => {} });
   const trigger = view.host.querySelector('.ice-ref');
   click(trigger);
-  act(() => cardNode().querySelector('.rt-list').dispatchEvent(new window.Event('scroll', { bubbles: false })));
+  await scroll(cardNode().querySelector('.rt-list'));
   assert.ok(cardNode(), 'liste kaydırması kartı kapatmamalı');
-  act(() => view.host.dispatchEvent(new window.Event('scroll', { bubbles: false })));
+  await scroll(view.host);
   assert.equal(cardNode(), null, 'sohbet kaydırması kartı kapatmalı');
   click(trigger);
   act(() => document.getElementById('disari').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true })));
@@ -499,7 +504,7 @@ test('görev açma reddi bildirilir, eski istek ve eski konuşma paneli kapatama
   }
 });
 
-test('dış kaydırma odaktaki kartı kaydırmadan kapatır ve tetikleyiciyi yeniden açmaz', (t) => {
+test('dış kaydırma odaktaki kartı kaydırmadan kapatır ve tetikleyiciyi yeniden açmaz', async (t) => {
   const view = mountDom(Harness, { receivedAt: Date.now(), openTask: () => {} });
   try {
     const trigger = view.host.querySelector('.ice-ref');
@@ -507,14 +512,14 @@ test('dış kaydırma odaktaki kartı kaydırmadan kapatır ve tetikleyiciyi yen
     key('Enter', trigger);
     assert.ok(cardNode().contains(document.activeElement));
     const focus = t.mock.method(trigger, 'focus');
-    act(() => view.host.dispatchEvent(new Event('scroll')));
+    await scroll(view.host);
     assert.equal(cardNode(), null);
     assert.equal(document.activeElement, trigger);
     assert.deepEqual(focus.mock.calls[0].arguments, [{ preventScroll: true }]);
     click(trigger);
     const outside = view.host.querySelector('#disari');
     act(() => outside.focus());
-    act(() => view.host.dispatchEvent(new Event('scroll')));
+    await scroll(view.host);
     assert.equal(document.activeElement, outside);
   } finally {
     view.unmount();
