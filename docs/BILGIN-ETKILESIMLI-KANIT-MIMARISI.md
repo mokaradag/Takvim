@@ -167,7 +167,7 @@ kök nedenlerinden biriydi. En kötü durum: tanımlayıcının JSON uzunluğu 2
   sınırı yerleşimi). ICE için eklenen seçenekler isteğe bağlıdır ve mevcut kullanımları değiştirmez:
   `renderItem` üçüncü bağımsız değişkeni (kapat), kart sınıfı ve rolü, klavyeyle sabitlenince odağın karta
   taşınıp kapanışta tetikleyiciye dönmesi, dış kaydırmada tetikleyiciye bağlı kalma (tetikleyici görünür alandan çıkınca kapanma; ICE-3, §18)
-  ve kaydırılmayan alt şerit (`footer`, ICE-3).
+  ve kaydırılan gövdenin sonundaki bilgi şeridi (`footer`, ICE-3).
 - Satırlar Özet görev satırının (`rt-list-item`) biçimini kullanır; durum rozeti kanıttaki durumdan çizilir.
 
 ## 8. Başarım
@@ -328,7 +328,7 @@ Grafik alanları kimlik, Sicil, kanıt kimliği ya da alan yolu taşımaz; kalı
 ## 17. ICE-3 kart deneyimi ve grafik ilkeleri
 
 - **Yapı:** başlıkta tür etiketi (ör. "Görev kanıtı", "Proje", "Doğrulanmış hesap") ve iki satırla sınırlı başlık; gövdede ana sayı, grafik,
-  bölümler ve liste; kaydırılmayan alt şeritte kaynak ("Doğrulanmış Rota verisi") ve yanıt anı. `HoverListCard`'a mevcut kullanımları
+  bölümler ve liste; kaydırılan gövdenin sonundaki bilgi şeridite kaynak ("Doğrulanmış Rota verisi") ve yanıt anı. `HoverListCard`'a mevcut kullanımları
   değiştirmeyen isteğe bağlı `footer` seçeneği eklendi.
 - **Grafikler:** görev koleksiyonunda durum bileşimi şeridi (en az iki durum varsa) ve gecikme satırı (gecikme kartın tonundan
   çıkmıyorsa); tam ve en az iki kişilik sorumlu listesinde kişi başına oran çubuğu; varlık kartında tabana oranlanan bileşen çubukları;

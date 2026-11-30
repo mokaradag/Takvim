@@ -1543,8 +1543,9 @@ export function bindNarrativeLeads(composition, text) {
     const end = start + item.lead.length;
     const paragraphEnd = text.indexOf('\n\n', start);
     const paragraph = text.slice(start, paragraphEnd < 0 ? text.length : paragraphEnd);
-    if (narrativeBlockStart(text, paragraph) < 0 || text[end] !== ' '
-      || !paragraph.endsWith(` ${citation([item.group.evidenceId])}`)
+    const trailingCitations = /(?:\s*【R\d+】)+$/u.exec(paragraph);
+    if (narrativeBlockStart(text, paragraph) < 0 || !/\s/u.test(text[end] || '')
+      || !trailingCitations?.[0].includes(citation([item.group.evidenceId]))
       || replacements.some(edit => start < edit.end && end > edit.start)) continue;
     const pending = [];
     const marked = taskCountLead(item.group, locale, { empty: item.empty, mark: (spec) => {

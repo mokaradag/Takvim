@@ -732,6 +732,14 @@ export function useReveal() {
   return [ref, visible];
 }
 
+function createsFixedContainingBlock(style) {
+  return [style.transform, style.translate, style.rotate, style.scale, style.perspective, style.filter, style.backdropFilter]
+    .some(value => value && value !== 'none')
+    || /\b(?:layout|paint|strict|content)\b/u.test(style.contain)
+    || /\b(?:transform|translate|rotate|scale|perspective|filter|backdrop-filter|contain)\b/u.test(style.willChange)
+    || style.contentVisibility === 'auto';
+}
+
 /**
  * Öğe pencerede ve onu kırpan bütün kaydırma kaplarında en az kısmen görünür mü? Boyutsuz (çizilmemiş) öğe görünür sayılmaz.
  */
@@ -744,19 +752,26 @@ function anchorVisible(element) {
   let bottom = Math.min(rect.bottom, window.innerHeight);
   let right = Math.min(rect.right, window.innerWidth);
   const clips = (value) => value === 'auto' || value === 'scroll' || value === 'hidden' || value === 'clip';
+  let outsideFixed = window.getComputedStyle(element).position === 'fixed';
   for (let node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
     const style = window.getComputedStyle(node);
+    if (outsideFixed && !createsFixedContainingBlock(style)) continue;
+    outsideFixed = style.position === 'fixed';
     const clipY = clips(style.overflowY);
     const clipX = clips(style.overflowX);
     if (!clipY && !clipX) continue;
     const clip = node.getBoundingClientRect();
     if (clipY) {
-      top = Math.max(top, clip.top);
-      bottom = Math.min(bottom, clip.bottom);
+      const scale = node.offsetHeight ? clip.height / node.offsetHeight : 1;
+      const innerTop = clip.top + node.clientTop * scale;
+      top = Math.max(top, innerTop);
+      bottom = Math.min(bottom, node.offsetHeight ? innerTop + node.clientHeight * scale : clip.bottom);
     }
     if (clipX) {
-      left = Math.max(left, clip.left);
-      right = Math.min(right, clip.right);
+      const scale = node.offsetWidth ? clip.width / node.offsetWidth : 1;
+      const innerLeft = clip.left + node.clientLeft * scale;
+      left = Math.max(left, innerLeft);
+      right = Math.min(right, node.offsetWidth ? innerLeft + node.clientWidth * scale : clip.right);
     }
   }
   return bottom > top && right > left;
@@ -777,7 +792,7 @@ function anchorVisible(element) {
 //   (kaydırılan metinden kopmuş kart kalmaz; odak ya da dokunuşun kendi kaydırması kartı kapatmaz).
 // - `hideListHead`: liste başlığı satırı çizilmez.
 // - `hideList` (ICE-2): liste bölümü (başlık ve satırlar) hiç çizilmez; kart yalnızca özetten oluşur (ör. hesap kartı).
-// - `footer` (ICE-3): kaydırılan gövdenin dışında, kartın altında sabit kalan bilgi şeridi (ör. kanıtın kaynağı ve zamanı).
+// - `footer` (ICE-3): kaydırılabilir gövdenin sonundaki bilgi şeridi (ör. kanıtın kaynağı ve zamanı).
 export function HoverListCard({
   children, title, icon, accent, summary, items = [], renderItem,
   listLabel = 'Görevler', listHint, onViewAll, emptyText = 'Kayıt yok.',
@@ -907,7 +922,7 @@ export function HoverListCard({
       if (frame !== null) return;
       frame = window.requestAnimationFrame(() => {
         frame = null;
-        if (anchorVisible(wrapRef.current)) place();
+        if ((!canOpen || canOpen()) && anchorVisible(wrapRef.current)) place();
         else closeNow();
       });
     };
@@ -916,7 +931,7 @@ export function HoverListCard({
       window.removeEventListener('scroll', onScroll, true);
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
-  }, [closeOnScroll, show, closeNow, place]);
+  }, [closeOnScroll, show, closeNow, place, canOpen]);
 
   // Odak yönetimli kart, kendi penceresi klavyenin sahibiyken Esc'i pencere tuzağından önce işler.
   useEx(() => {
@@ -1005,8 +1020,8 @@ export function HoverListCard({
               : items.map((it, i) => renderItem(it, i, closeNow))}
           </div>
         )}
+        {footer && <div className="rich-tip-foot">{footer}</div>}
       </div>
-      {footer && <div className="rich-tip-foot">{footer}</div>}
     </div>,
     document.body
   );

@@ -325,6 +325,8 @@ function normalizeFactCard(card) {
 
 function normalizeCard(card) {
   if (!isPlain(card) || typeof card.id !== 'string' || !CARD_ID.test(card.id) || !EVIDENCE_CARD_KINDS.includes(card.kind) || !EVIDENCE_CARD_TONES.includes(card.tone)) return null;
+  if ((card.breakdown !== undefined && card.kind !== 'tasks')
+    || (card.share !== undefined && !ENTITY_KINDS.has(card.kind))) return null;
   if (ENTITY_KINDS.has(card.kind)) return normalizeEntityCard(card);
   if (COLLECTION_KINDS.has(card.kind)) return normalizeCollectionCard(card);
   if (FACT_KINDS.has(card.kind)) return normalizeFactCard(card);
@@ -346,7 +348,7 @@ function normalizeCard(card) {
     || unassigned.value + undisclosed.value > items.length
     || (clipped && people.length < EVIDENCE_CARD_LIMITS.maxPeoplePerCard && !items.some((item) => item.assigneesClipped))) return null;
   // Durum bileşimi yalnızca görev koleksiyonunda ve bütün nüfus gösterildiğinde bulunabilir.
-  const breakdown = card.kind === 'tasks' ? normalizeBreakdown(card.breakdown, items, total.value) : card.breakdown === undefined ? null : undefined;
+  const breakdown = normalizeBreakdown(card.breakdown, items, total.value);
   if (breakdown === undefined) return null;
   return Object.freeze({ ...head, total: total.value,
     items: Object.freeze(items), people: Object.freeze(people), ...(clipped ? { peopleClipped: true } : {}), unassigned: unassigned.value, undisclosed: undisclosed.value,

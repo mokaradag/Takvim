@@ -309,7 +309,7 @@ function entityShare(spec, metrics) {
 }
 
 const formatInt = (value, locale = 'tr') => new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR').format(value);
-const fitsGraph = (value) => value <= EVIDENCE_CARD_LIMITS.maxCount;
+const fitsGraph = (value) => Number.isSafeInteger(value) && value >= 0 && value <= EVIDENCE_CARD_LIMITS.maxCount;
 const displayMetric = (label, value, locale) => ({
   label, value: formatInt(value, locale), ...(fitsGraph(value) ? { n: value } : {})
 });

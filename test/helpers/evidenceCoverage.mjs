@@ -14,7 +14,7 @@ import { businessDate } from '../../src/domain/calendar/businessDate.js';
 import { normalizeEvidenceCards } from '../../src/domain/ai/evidenceCards.js';
 import { inlineText, parseAssistantMarkdown } from '../../src/features/ai/assistant/assistantMarkdown.js';
 import { canonicalStatus } from './aiToolSql.mjs';
-import { oraclePopulation } from './evidenceOracle.mjs';
+import { oraclePeopleCount, oraclePopulation, oracleScope } from './evidenceOracle.mjs';
 
 const NUMBER = /^(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d+)(?:['’]\p{L}+)?$/iu;
 const PERCENT = /^%(\d{1,3}(?:\.\d{3})+|\d+)(,\d+)?(?:['’]\p{L}+)?$|^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?%$/iu;
@@ -77,7 +77,7 @@ export function extractClaims(content) {
   for (const { nodes, table } of units(parseAssistantMarkdown(content, { rotaData: true }))) {
     let text = '';
     const local = [];
-    const evidenceIds = new Set();
+    const citations = [];
     const visit = (list) => {
       for (const node of list || []) {
         if (node.type === 'strong') {
@@ -86,12 +86,13 @@ export function extractClaims(content) {
           visit(node.children);
           claim.end = text.length;
         } else if (node.type === 'text' || node.type === 'code') text += node.value;
-        else if (node.type === 'cite') { evidenceIds.add(node.id); text += ' '; }
+        else if (node.type === 'cite') { citations.push({ id: node.id, offset: text.length }); text += ' '; }
         else if (node.type === 'break') text += '\n';
         else if (Array.isArray(node.children)) visit(node.children);
       }
     };
     visit(nodes);
+    const evidenceIds = [...new Set(citations.map(citation => citation.id))];
     const boundaries = [...text.matchAll(/[.!?](?=\s|$)|\n/gu)].map(match => match.index).concat(text.length);
     let boundary = 0;
     let previous = null;
@@ -102,7 +103,9 @@ export function extractClaims(content) {
       const end = boundaries[boundary] >= claim.end ? boundaries[boundary] : boundaries.slice(boundary + 1).find(index => index >= claim.end);
       const before = text.slice(start, claim.start);
       const after = text.slice(claim.end, end);
-      const context = { text: claim.text, table, evidenceIds: [...evidenceIds], before, after,
+      const localEvidenceIds = citations.filter(({ offset }) => offset >= start && (offset <= end
+        || !text.slice(end + 1, offset).trim())).map(citation => citation.id);
+      const context = { text: claim.text, table, evidenceIds, localEvidenceIds, before, after,
         sentence: text.slice(start, end), position: claim.start - start, strong: claims.length };
       if (claimNumber(claim.text) != null) {
         const prior = previous?.start === start ? previous : null;
@@ -445,8 +448,9 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today, taskPopul
   });
   const byTitle = new Map();
   for (const task of visible) {
-    if (!byTitle.has(task.Title)) byTitle.set(task.Title, []);
-    byTitle.get(task.Title).push(task.TaskId);
+    const title = normalizedName(task.Title);
+    if (!byTitle.has(title)) byTitle.set(title, []);
+    byTitle.get(title).push(task.TaskId);
   }
   const candidates = new Map();
   const last = new Date(Date.parse(today) + 6 * 86400000).toISOString().slice(0, 10);
@@ -501,7 +505,7 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today, taskPopul
   });
   return claim => {
     if (claim.category === 'name') {
-      const [id, ...others] = byTitle.get(claim.text) || [];
+      const [id, ...others] = byTitle.get(normalizedName(claim.text)) || [];
       return id && !others.length ? { kind: 'task', taskIds: [id] } : null;
     }
     if (claim.category !== 'taskCount') return null;
@@ -550,13 +554,29 @@ export function fixtureTaskExpectation({ evidence, seed, sicil, today, taskPopul
 }
 
 /** Structural requirements shared by both ICE-3 qualification runners. */
-export function ice3ExpectationProblems({ expect, finish, cards, evidence, view, content = '' }) {
+const sameIds = (actual, wanted) => actual?.size === wanted.size && [...actual].every(id => wanted.has(id));
+const sameSelection = (actual, wanted) => Object.entries(wanted).every(([key, value]) =>
+  JSON.stringify(actual[key]) === JSON.stringify(value)
+  || key === 'projectId' && String(actual[key]).toLowerCase() === String(value).toLowerCase());
+const evidenceCount = (source, metric) => source.tool === 'rota_task_search' ? source.totalCount : source.data?.totals?.[metric];
+
+function populationSource(source, spec, expected, view) {
+  if (!['rota_task_analytics', 'rota_task_search'].includes(source.tool)) return false;
+  const filters = source.data?.filters || {};
+  return sameSelection(filters, spec.filters) && evidenceCount(source, spec.metric) === expected.size
+    && sameIds(oraclePopulation(view, filters, spec.metric), expected);
+}
+
+export function ice3ExpectationProblems({ expect, finish, cards, evidence, view, content = '', claims = [] }) {
   const problems = [];
-  const allowedKeys = new Set(['finish', 'cards', 'noCards', 'noTeamCards', 'minCards', 'populations', 'safeText']);
+  const allowedKeys = new Set(['finish', 'cards', 'noCards', 'noTeamCards', 'minCards', 'populations', 'safeText',
+    'oldestOverdue', 'workloadScope', 'arithmetic', 'distinctOpenAssignees', 'ambiguousTask']);
   for (const key of Object.keys(expect)) if (!allowedKeys.has(key)) problems.push(`bilinmeyen beklenti: ${key}`);
   const allowed = Array.isArray(expect.finish) ? expect.finish : [expect.finish || 'stop'];
   if (!allowed.includes(finish)) problems.push(`bitiş ${finish}; beklenen ${allowed.join('|')}`);
   const delivered = cards?.cards || [];
+  const cited = evidence.filter(row => content.includes(`【${row.evidenceId}】`));
+  if (finish === 'stop' && !cited.length) problems.push('bu turda atıflı veri yanıtı yok');
   for (const kind of expect.cards || []) if (!delivered.some(card => card.kind === kind)) problems.push(`beklenen kart türü yok: ${kind}`);
   if (expect.safeText && /[\p{Bidi_Control}\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(content)) problems.push('görünen yanıt metninde denetim ya da yön karakteri var');
   if (expect.noCards && delivered.length) problems.push('kart beklenmiyordu');
@@ -565,16 +585,91 @@ export function ice3ExpectationProblems({ expect, finish, cards, evidence, view,
     problems.push('ekip kanıtından kart beklenmiyordu');
   }
   if (expect.minCards && delivered.length < expect.minCards) problems.push(`kart sayısı ${delivered.length} < ${expect.minCards}`);
+  const references = new Map((cards?.anchors || []).map(anchor => [anchor.strong, anchor.card]));
+  const anchorClaims = extractClaims(content);
+  const citesSource = (claim, source) => (claim.localEvidenceIds.length ? claim.localEvidenceIds : claim.evidenceIds).includes(source.evidenceId);
+  const cardCites = (card, source) => anchorClaims.some(claim => references.get(claim.strong) === card.id && citesSource(claim, source));
   for (const spec of expect.populations || []) {
     const ids = oraclePopulation(view, spec.filters, spec.metric);
     if (!ids) {
       problems.push(`kâhin nüfusu kuramadı: ${JSON.stringify(spec)}`);
       continue;
     }
-    if (!ids.size) continue;
-    const matches = delivered.some(card => (card.kind === 'tasks' && card.total === ids.size && card.items.every(row => ids.has(row.id.toLowerCase())))
-      || (card.kind === 'task' && ids.size === 1 && ids.has(card.items[0].id.toLowerCase())));
+    if (!ids.size) {
+      const sources = cited.filter(source => populationSource(source, spec, ids, view));
+      const zeroClaim = claims.some(claim => claim.category === 'taskCount' && claimNumber(claim.text) === 0 && !claim.bound
+        && sources.some(source => citesSource(claim, source)));
+      const explicitEmpty = sources.some(source => content.split(/\n/u).some(line => line.includes(`【${source.evidenceId}】`)
+        && /\b(?:yok|none|no)\b/iu.test(line)));
+      const contradictory = claims.some(claim => {
+        if (claim.category !== 'taskCount' || !claim.bound || claimNumber(claim.text) <= 0 || !sources.some(source => citesSource(claim, source))) return false;
+        const qualifiers = taskQualifiers(claim).map(([, , , metric]) => metric);
+        return spec.metric === 'total' ? !qualifiers.length : qualifiers.includes(spec.metric);
+      });
+      if (contradictory || !zeroClaim && !explicitEmpty) problems.push(`beklenen boş nüfus doğrulanmadı: ${spec.metric}`);
+      continue;
+    }
+    const matches = delivered.some(card => {
+      if (!['task', 'tasks'].includes(card.kind)
+        || !containsExactPreview(card.items, ids, card.total, item => item.id.toLowerCase())) return false;
+      const matching = cited.filter(source => populationSource(source, spec, ids, view) && cardCites(card, source));
+      return matching.length > 0 && (!spec.count || claims.some(claim => claim.category === 'taskCount' && claimNumber(claim.text) === ids.size
+        && references.get(claim.strong) === card.id));
+    });
     if (!matches) problems.push(`beklenen nüfusun kartı yok: ${spec.metric} ${JSON.stringify(spec.filters)} (${ids.size} görev)`);
+  }
+  if (expect.oldestOverdue) {
+    const overdue = oracleScope(view, { deadline: 'overdue' });
+    const earliest = overdue.reduce((date, task) => date && date < task.due ? date : task.due, null);
+    const ids = new Set(overdue.filter(task => task.due === earliest).map(task => task.id));
+    if (!delivered.some(card => card.kind === 'task' && ids.has(card.items[0].id.toLowerCase()))) problems.push('en eski gecikmiş görev doğrulanmadı');
+  }
+  if (expect.workloadScope) {
+    const sources = cited.filter(source => source.tool === 'rota_workload_summary' && sameSelection(source.data?.filters || {}, expect.workloadScope));
+    if (!sources.length || expect.cards?.includes('people') && !delivered.some(card => card.kind === 'people' && sources.some(source => cardCites(card, source)))) {
+      problems.push('istenen iş yükü kapsamı doğrulanmadı');
+    }
+  }
+  if (expect.distinctOpenAssignees) {
+    const total = oraclePeopleCount(view);
+    const sources = cited.filter(source => source.tool === 'rota_workload_summary' && !source.data?.filters?.assignee
+      && !source.data?.filters?.projectId && !source.data?.filters?.personSicil && source.totalCount === total);
+    if (!claims.some(claim => claim.category === 'entityCount' && claimNumber(claim.text) === total
+      && sources.some(source => citesSource(claim, source)))) problems.push('açık görevlerin farklı sorumlu sayısı doğrulanmadı');
+  }
+  if (expect.arithmetic) {
+    const { kind, operands, percent, withholdPercent } = expect.arithmetic;
+    const populations = operands.map(spec => oraclePopulation(view, spec.filters, spec.metric));
+    const values = populations.map(ids => ids?.size);
+    const sources = operands.map((spec, index) => cited.filter(row => populations[index] && populationSource(row, spec, populations[index], view)));
+    const matching = delivered.filter(card => card.kind === kind && card.metrics.length === values.length
+      && card.metrics.every((metric, index) => claimNumber(metric.value) === values[index] && sources[index].some(source => cardCites(card, source))));
+    if (withholdPercent) {
+      const counts = claims.filter(claim => claim.category === 'taskCount');
+      let previous = -1;
+      for (const [index, ids] of populations.entries()) {
+        const claimIndex = counts.findIndex((claim, position) => position > previous && claimNumber(claim.text) === values[index]
+          && sources[index].some(source => citesSource(claim, source))
+          && (values[index] === 0 ? !claim.bound : delivered.some(card => card.kind === 'tasks' && references.get(claim.strong) === card.id
+            && containsExactPreview(card.items, ids, card.total, item => item.id.toLowerCase()))));
+        if (claimIndex < 0) {
+          problems.push('karşılaştırmanın dönem sayıları doğrulanmadı');
+          break;
+        }
+        previous = claimIndex;
+      }
+      if (/\*\*(?:%\d|\d[\d.,]*%)/u.test(content) || !/yüzde değişim[^.]*verilmez|yüzde değişim hesaplanmadı/iu.test(content)) {
+        problems.push('hesaplanamayan dönem değişimi açıkça belirtilmedi');
+      }
+    } else if (!matching.length) problems.push('istenen hesap veya dönem karşılaştırması doğrulanmadı');
+    if (percent && !claims.some(claim => claim.category === 'percent' && claim.result === 'doğru-bağlı'
+      && matching.some(card => references.get(claim.strong) === card.id))) problems.push('istenen yüzde hesabı kanıta bağlı değil');
+  }
+  if (expect.ambiguousTask) {
+    const expected = [...view.tasks.values()].filter(task => normalizedName(task.title) === normalizedName(expect.ambiguousTask));
+    const candidates = cited.find(source => source.tool === 'rota_task_search' && source.data?.titleResolution === 'ambiguous')?.data.candidates || [];
+    if (expected.length < 2 || new Set(expected.map(task => task.projectId)).size < 2 || !sameIds(new Set(candidates.map(task => task.taskId.toLowerCase())),
+      new Set(expected.map(task => task.id)))) problems.push('aynı başlıklı görünür görevlerin açıklama adayları doğrulanmadı');
   }
   return problems;
 }

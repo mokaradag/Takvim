@@ -81,6 +81,9 @@ test('kanıt bağı yalnızca kendi tam anlatım bloğuna uygulanır', async (t)
   assert.equal(bindNarrativeLeads(composition, `Önceki bulgu: ${detail.text}`), null, 'başka paragrafın içine bağ kurulmaz');
   assert.equal(bindNarrativeLeads(composition, `${detail.text} Ek bulgu.`), null, 'sonu farklı blok bağlanmaz');
   assert.ok(bindNarrativeLeads(composition, `Önceki bulgu.\n\n${detail.text}`)?.bindings.length, 'ayrı paragraf bağlanır');
+  const { lead } = detail.source;
+  assert.ok(bindNarrativeLeads(composition, `${lead}\n【R1】【R2】`)?.bindings.length, 'ham sayım cümlesi, kaynak atfı bulunduğunda bağlanır');
+  assert.equal(bindNarrativeLeads(composition, `${lead}\n【R2】`), null, 'başka kaynağa ait atıf bağ açmaz');
 });
 
 /* ── Sunucunun önermeleri ─────────────────────────────────────────────── */

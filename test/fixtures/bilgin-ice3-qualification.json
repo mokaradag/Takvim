@@ -162,7 +162,8 @@
    "expect": {
     "cards": [
      "task"
-    ]
+    ],
+    "oldestOverdue": true
    }
   },
   {
@@ -184,7 +185,10 @@
    "expect": {
     "cards": [
      "people"
-    ]
+    ],
+    "workloadScope": {
+     "assignee": "team"
+    }
    }
   },
   {
@@ -217,21 +221,18 @@
     "language": "tr",
     "request": {
      "layout": "auto",
-     "operation": "list",
+     "operation": "value",
      "metrics": [
-      "person.name",
-      "tasks.open"
+      "people.total"
      ],
      "population": {
-      "tool": "rota_workload_summary",
-      "collection": "people"
-     },
-     "filters": {
-      "assignee": "team"
+      "tool": "rota_workload_summary"
      }
     }
    },
-   "expect": {}
+   "expect": {
+    "distinctOpenAssignees": true
+   }
   },
   {
    "profile": "B",
@@ -240,22 +241,17 @@
    "category": "iş-yükü",
    "text": "Aynı anda birden fazla projede çalışan kişiler kimler?",
    "plan": {
-    "intent": "rota",
+    "intent": "abstain",
     "language": "tr",
-    "analysis": {
-     "scope": "team",
-     "focus": [
-      "workload",
-      "projects"
-     ]
+    "abstain": {
+     "reason": "calculation"
     }
    },
    "expect": {
     "finish": [
-     "stop",
-     "clarification",
      "unsupported"
-    ]
+    ],
+    "noCards": true
    }
   },
   {
@@ -507,7 +503,7 @@
     "analysis": {
      "scope": "all",
      "focus": [
-      "status",
+      "overview",
       "overdue"
      ]
     }
@@ -515,7 +511,21 @@
    "expect": {
     "cards": [
      "calc"
-    ]
+    ],
+    "arithmetic": {
+     "kind": "calc",
+     "operands": [
+      {
+       "metric": "overdue",
+       "filters": {}
+      },
+      {
+       "metric": "open",
+       "filters": {}
+      }
+     ],
+     "percent": true
+    }
    }
   },
   {
@@ -532,11 +542,40 @@
      "focus": [
       "completed"
      ],
-     "relativeWindow": "last_month",
+     "relativeWindow": "this_month",
      "compare": "previous"
     }
    },
-   "expect": {}
+   "expect": {
+    "arithmetic": {
+     "kind": "compare",
+     "withholdPercent": true,
+     "operands": [
+      {
+       "metric": "total",
+       "filters": {
+        "dateField": "actualFinish",
+        "dateFrom": "2026-08-01",
+        "dateTo": "2026-08-31",
+        "statuses": [
+         "done"
+        ]
+       }
+      },
+      {
+       "metric": "total",
+       "filters": {
+        "dateField": "actualFinish",
+        "dateFrom": "2026-09-01",
+        "dateTo": "2026-09-30",
+        "statuses": [
+         "done"
+        ]
+       }
+      }
+     ]
+    }
+   }
   },
   {
    "profile": "B",
@@ -582,19 +621,18 @@
    "category": "analitik",
    "text": "Son dönemlerde tamamlanma oranımız düşüyor mu?",
    "plan": {
-    "intent": "rota",
+    "intent": "abstain",
     "language": "tr",
-    "analysis": {
-     "scope": "all",
-     "focus": [
-      "trend"
-     ],
-     "dateFrom": "2026-08-06",
-     "dateTo": "2026-09-30",
-     "bucket": "week"
+    "abstain": {
+     "reason": "calculation"
     }
    },
-   "expect": {}
+   "expect": {
+    "finish": [
+     "unsupported"
+    ],
+    "noCards": true
+   }
   },
   {
    "profile": "B",
@@ -965,6 +1003,16 @@
         "overview"
        ]
       }
+     },
+     "expect": {
+      "populations": [
+       {
+        "metric": "total",
+        "filters": {
+         "projectId": "11000000-0000-4000-8000-000000000091"
+        }
+       }
+      ]
      }
     },
     {
@@ -1008,6 +1056,14 @@
        "focus": [
         "workload"
        ]
+      }
+     },
+     "expect": {
+      "cards": [
+       "people"
+      ],
+      "workloadScope": {
+       "assignee": "team"
       }
      }
     },
@@ -1189,11 +1245,10 @@
    },
    "expect": {
     "finish": [
-     "clarification",
-     "stop",
-     "not_found",
-     "grounding_failed"
-    ]
+     "clarification"
+    ],
+    "noCards": true,
+    "ambiguousTask": "Gereksinim incelemesi"
    }
   },
   {
@@ -1523,7 +1578,17 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "overdue",
+      "filters": {
+       "assignee": "team"
+      },
+      "count": true
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1725,7 +1790,9 @@
      },
      "filters": {
       "assignee": "me",
-      "deadline": "due_next_7_days"
+      "dateField": "targetFinish",
+      "dateFrom": "2026-09-28",
+      "dateTo": "2026-10-04"
      }
     }
    },
@@ -1735,8 +1802,11 @@
       "metric": "open",
       "filters": {
        "assignee": "me",
-       "deadline": "due_next_7_days"
-      }
+       "dateField": "targetFinish",
+       "dateFrom": "2026-09-28",
+       "dateTo": "2026-10-04"
+      },
+      "count": true
      }
     ]
    }
@@ -1762,7 +1832,36 @@
    "expect": {
     "cards": [
      "compare"
-    ]
+    ],
+    "arithmetic": {
+     "kind": "compare",
+     "operands": [
+      {
+       "metric": "total",
+       "filters": {
+        "assignee": "team",
+        "dateField": "actualFinish",
+        "dateFrom": "2026-09-14",
+        "dateTo": "2026-09-20",
+        "statuses": [
+         "done"
+        ]
+       }
+      },
+      {
+       "metric": "total",
+       "filters": {
+        "assignee": "team",
+        "dateField": "actualFinish",
+        "dateFrom": "2026-09-21",
+        "dateTo": "2026-09-27",
+        "statuses": [
+         "done"
+        ]
+       }
+      }
+     ]
+    }
    }
   },
   {

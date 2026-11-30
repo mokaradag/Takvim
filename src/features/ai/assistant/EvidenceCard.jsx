@@ -177,8 +177,7 @@ function StatusComposition({ card }) {
 function PeopleSection({ card }) {
   const unresolved = card.items.filter((item) => item.unresolvedAssignees || item.assignment === 'unresolved').length;
   const hasChips = Boolean(card.people.length || card.unassigned || card.undisclosed || unresolved);
-  const partial = card.peopleClipped || card.items.some((item) => item.assigneesClipped
-    || item.hiddenAssignees || item.unresolvedAssignees || item.assignment === 'undisclosed' || item.assignment === 'unresolved');
+  const partial = card.peopleClipped || card.items.some((item) => item.hiddenAssignees || item.unresolvedAssignees || item.assignment === 'undisclosed' || item.assignment === 'unresolved');
   if (!hasChips && !partial) return null;
   // Çubuk yalnızca kişi listesi ve görev nüfusu tamsa ve karşılaştırılacak en az iki kişi varsa çizilir; kısmi önizlemede sayı
   // "en az" değerdir.
@@ -277,7 +276,7 @@ function TaskSummary({ card }) {
 function MetricList({ metrics }) {
   return (
     <dl className="ice-facts is-metrics">
-      {metrics.map((metric) => <div key={metric.label}><dt>{metric.label}</dt><dd className="ice-num">{metric.value}</dd></div>)}
+      {metrics.map((metric, index) => <div key={`${metric.label}-${index}`}><dt>{metric.label}</dt><dd className="ice-num">{metric.value}</dd></div>)}
     </dl>
   );
 }
@@ -293,12 +292,12 @@ function ShareBars({ card }) {
   const rest = metrics.filter((_, index) => !listed.has(index));
   return (
     <>
-      <Hero value={base.value} unit={base.label.toLocaleLowerCase('tr-TR')} />
+      <Hero value={base.value} unit={base.label.toLocaleLowerCase(card.locale === 'en' ? 'en-US' : 'tr-TR')} />
       <ul className="ice-bars">
         {share.parts.map((index, position) => {
           const metric = metrics[index];
           return (
-            <li key={metric.label} className={`is-${share.tones[position]}`}>
+            <li key={index} className={`is-${share.tones[position]}`}>
               <span className="ice-bar-label">{metric.label}</span>
               <span className="ice-bar-track" aria-hidden="true"><span style={{ width: barWidth(metric.n, base.n) }} /></span>
               <span className="ice-bar-value">{metric.value}</span>
@@ -379,7 +378,7 @@ function CompareBars({ card }) {
     <ul className="ice-bars is-compare">
       {card.metrics.map((metric, index) => (
         <li key={`${metric.label}-${index}`} className={index === card.metrics.length - 1 ? 'is-current' : 'is-previous'}>
-          <span className="ice-bar-label" title={metric.label}>{metric.label}</span>
+          <span className="ice-bar-label">{metric.label}</span>
           <span className="ice-bar-track" aria-hidden="true"><span style={{ width: barWidth(metric.n, max) }} /></span>
           <span className="ice-bar-value">{metric.value}</span>
         </li>

@@ -107,22 +107,23 @@ for (const [index, item] of selected.entries()) {
       const { ask } = phase4eConversation(t, { sicil, seed, provider, now: new Date(`${today}T09:00:00Z`) });
       const view = item.ice3 ? oracleView({ seed, sicil, today }) : null;
       const earlierProblems = [];
-      for (const [index, turn] of (item.turns || []).slice(0, -1).entries()) {
-        const earlier = await ask({ text: turn.text }, item.detail ? { detail: item.detail } : {});
+      const earlierClaims = [];
+      const turnOptions = { ...(item.detail ? { detail: item.detail } : {}), includeText: item.includeText === true };
+      for (const [turnIndex, turn] of (item.turns || []).slice(0, -1).entries()) {
+        const earlier = await ask({ text: turn.text }, turnOptions);
         if (!view) continue;
         const content = String(earlier.answer.content || '');
         const finish = earlier.answer.finishReason;
         const cards = earlier.done.evidenceCards || null;
         const normalized = cards ? normalizeEvidenceCards(cards) : null;
         const problems = [...descriptorProblems(content, cards), ...descriptorOracleProblems(normalized, view, earlier.evidence).problems];
-        if (finish !== 'stop' || !content.trim() || !earlier.evidence.length || !/【R\d+】/u.test(content)) problems.push('kanıtlı yanıt yok');
         const expectedClaim = fixtureTaskExpectation({ evidence: earlier.evidence, seed, sicil, today });
-        for (const claim of accountAnswer({ content, cards, finish, names, expectedClaim })) {
-          if (['yanlış-bağlı', 'beklenmedik-bağsız'].includes(claim.result)) problems.push(`${claim.result}: ${claim.text}`);
-        }
-        earlierProblems.push(...problems.map(problem => `tur ${index + 1}: ${problem}`));
+        const claims = accountAnswer({ content, cards, finish, names, expectedClaim });
+        problems.push(...ice3ExpectationProblems({ expect: turn.expect || {}, finish, cards: normalized, evidence: earlier.evidence, view, content, claims }));
+        earlierClaims.push(...claims.map(claim => ({ ...claim, turn: turnIndex + 1 })));
+        earlierProblems.push(...problems.map(problem => `tur ${turnIndex + 1}: ${problem}`));
       }
-      const result = await ask({ text: item.text }, { ...(item.detail ? { detail: item.detail } : {}), includeText: item.includeText === true });
+      const result = await ask({ text: item.text }, turnOptions);
       const content = String(result.answer.content || '');
       const finish = result.answer.finishReason;
       const cards = result.done.evidenceCards || null;
@@ -132,7 +133,6 @@ for (const [index, item] of selected.entries()) {
       if (item.ice3) {
         const normalizedCards = cards ? normalizeEvidenceCards(cards) : null;
         problems.push(...descriptorOracleProblems(normalizedCards, view, result.evidence).problems.map(problem => `kâhin: ${problem}`));
-        problems.push(...ice3ExpectationProblems({ expect: item.expect, finish, cards: normalizedCards, evidence: result.evidence, view, content }));
       } else if (item.data === 'temporal') problems.push(...temporalViolations(result, expected, { includeText: item.includeText === true }),
         ...temporalPopulationViolations(result, analysisPlan, seed, expected));
       else {
@@ -155,10 +155,13 @@ for (const [index, item] of selected.entries()) {
       const fromFixture = fixtureTaskExpectation({ evidence: result.evidence, seed, sicil, today, taskPopulations: expected.taskPopulations });
       const claims = accountAnswer({ content, cards, finish, names,
         expectedClaim: claim => directClaim(claim) ? { taskIds: expectedIds } : fromFixture(claim) });
+      if (item.ice3) problems.push(...ice3ExpectationProblems({ expect: item.expect, finish,
+        cards: cards ? normalizeEvidenceCards(cards) : null, evidence: result.evidence, view, content, claims }));
+      const allClaims = [...earlierClaims, ...claims];
       if (expectedIds && !claims.some(claim => directClaim(claim) && claimNumber(claim.text) === expectedIds.length
         && (expectedIds.length === 0 ? !claim.bound : claim.identityVerified))) problems.push('istenen görev sayısı ve üyeliği doğrulanmadı');
       if (finish === 'stop') problems.push(...taskClaimProblems(claims, expected));
-      if (finish === 'stop' && (!content.trim() || !result.evidence.length || !/【R\d+】/u.test(content))) problems.push('kanıtlı yanıt yok');
+      if (!item.ice3 && finish === 'stop' && (!content.trim() || !result.evidence.length || !/【R\d+】/u.test(content))) problems.push('kanıtlı yanıt yok');
       if (finish === 'stop' && !item.ice3 && !claims.some(claim => ['taskCount', 'entityCount', 'percent'].includes(claim.category))) problems.push('beklenen sayısal iddia eksik');
       const trace = consoleLines.map(line => { try { return JSON.parse(line); } catch { return null; } })
         .findLast(row => row?.code === 'AI_GROUNDED_TURN')?.context;
@@ -168,14 +171,14 @@ for (const [index, item] of selected.entries()) {
       Object.assign(entry, { finish, presentation, compositionRejected: Boolean(trace?.presentation?.rejected?.length
         || trace?.presentation?.reason === 'MODEL_LAYOUT_REPLACED' || rounds.some(round => round.purpose === 'compose' && round.infrastructure)),
       cards: cards?.cards.length || 0, anchors: cards?.anchors.length || 0, problems,
-      taskCounts: { identityVerified: claims.filter(claim => claim.category === 'taskCount' && claim.membership === 'tam').length,
-        previewIdentityVerified: claims.filter(claim => claim.category === 'taskCount' && claim.membership === 'önizleme').length,
-        bound: claims.filter(claim => claim.category === 'taskCount' && ['doğru-bağlı', 'biçim-doğrulandı'].includes(claim.result)).length,
-        shapeOnly: claims.filter(claim => claim.category === 'taskCount' && claim.result === 'biçim-doğrulandı').length,
-        justified: claims.filter(claim => claim.category === 'taskCount' && claim.result === 'gerekçeli-bağsız').length,
-        missing: claims.filter(claim => claim.category === 'taskCount' && claim.result === 'beklenmedik-bağsız').length },
-      wrong: claims.filter(claim => claim.result === 'yanlış-bağlı').map(({ text, reason }) => ({ text, reason })),
-      missing: claims.filter(claim => claim.result === 'beklenmedik-bağsız').map(({ text, sentence }) => ({ text, sentence })) });
+      taskCounts: { identityVerified: allClaims.filter(claim => claim.category === 'taskCount' && claim.membership === 'tam').length,
+        previewIdentityVerified: allClaims.filter(claim => claim.category === 'taskCount' && claim.membership === 'önizleme').length,
+        bound: allClaims.filter(claim => claim.category === 'taskCount' && ['doğru-bağlı', 'biçim-doğrulandı'].includes(claim.result)).length,
+        shapeOnly: allClaims.filter(claim => claim.category === 'taskCount' && claim.result === 'biçim-doğrulandı').length,
+        justified: allClaims.filter(claim => claim.category === 'taskCount' && claim.result === 'gerekçeli-bağsız').length,
+        missing: allClaims.filter(claim => claim.category === 'taskCount' && claim.result === 'beklenmedik-bağsız').length },
+      wrong: allClaims.filter(claim => claim.result === 'yanlış-bağlı').map(({ text, reason, turn }) => ({ text, reason, ...(turn ? { turn } : {}) })),
+      missing: allClaims.filter(claim => claim.result === 'beklenmedik-bağsız').map(({ text, sentence, turn }) => ({ text, sentence, ...(turn ? { turn } : {}) })) });
       recorded.push({ id: item.id, data: item.data, profile: item.profile, text: item.text, content, finish, evidenceCards: cards });
       assert.equal(rounds.some(round => round.infrastructure && round.purpose !== 'compose'), false, 'planlayıcı altyapı hatası');
       assert.equal(routing.escalations, 0, 'derin modele devir nitelendirmeye girmez');
