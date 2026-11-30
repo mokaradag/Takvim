@@ -322,7 +322,9 @@
      }
     }
    },
-   "expect": {}
+   "expect": {
+    "openProjectRank": 5
+   }
   },
   {
    "profile": "B",
@@ -1109,7 +1111,16 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "overdue",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000093"
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1838,6 +1849,7 @@
      "operands": [
       {
        "metric": "total",
+       "labels": { "tr": "14–20 Eylül 2026", "en": "14–20 September 2026" },
        "filters": {
         "assignee": "team",
         "dateField": "actualFinish",
@@ -1850,6 +1862,7 @@
       },
       {
        "metric": "total",
+       "labels": { "tr": "21–27 Eylül 2026", "en": "21–27 September 2026" },
        "filters": {
         "assignee": "team",
         "dateField": "actualFinish",

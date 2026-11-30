@@ -935,6 +935,11 @@ function groupRowsBlock(group, collection, { locale, layout, stated = '', criter
   return `${role ? `**${role[1][language(locale)]}**\n\n` : ''}${lead}${body}`;
 }
 
+function joinedGroupSentences(sentences, group, lead, cite) {
+  if (!cite || !lead || group.tool !== 'rota_task_search' || sentences.length < 2) return sentences.join(' ');
+  return [`${sentences[0]} ${citation([group.evidenceId])}`, ...sentences.slice(1)].join(' ');
+}
+
 /** Bir kanıt grubunun liste/tablo düzenine giren koleksiyonları. */
 export function narrativeRowCollections(group, layout = 'auto') {
   return [...group.collections].filter(([, rows]) => rows.size > 1 || layout === 'table').map(([collection]) => collection);
@@ -950,7 +955,8 @@ export function renderGroupDetails(group, { locale = 'tr', empty = [], layout = 
   const sentences = groupSentences(shown, { locale, layout, empty, lead, mark });
   if (!sentences.length) return '';
   // Doğal sayım cümlesi nüfusun bütün süzgeçlerini söyler (yalnızca bunu yapabildiğinde kurulur): satırın ölçütü yinelenmez.
-  const { text, criteria } = criteriaStated ? { text: withoutCriteria(sentences.join(' '), locale, lead, group), criteria: null } : sharedCriteria(sentences.join(' '), locale);
+  const joined = joinedGroupSentences(sentences, group, lead, cite);
+  const { text, criteria } = criteriaStated ? { text: withoutCriteria(joined, locale, lead, group), criteria: null } : sharedCriteria(joined, locale);
   // Ortak ölçüt satırı da süzgeçleri doğal söylenebiliyorsa doğal biçimdedir.
   const natural = criteria ? naturalCaption([{ entries: group.main.entries }, ...[...group.collections.values()].flatMap((rows) => [...rows.values()])], locale) : null;
   return `${text}${cite ? ` ${citation([group.evidenceId])}` : ''}${criteria ? `\n\n_${natural || criteria}_` : ''}`;
@@ -1003,7 +1009,8 @@ export function renderVerifiedNarrative(items, { locale = 'tr', layout = 'auto',
     const lead = countLead?.(group) || null;
     const sentences = groupSentences(group, { locale, layout, empty, lead });
     // Doğal sayım cümlesi süzgeçleri söyler: satır cümlelerindeki ölçüt parantezi yinelenmez (satır projesi korunur).
-    const stated = lead ? withoutCriteria(sentences.join(' '), locale, lead, group) : sentences.join(' ');
+    const joined = joinedGroupSentences(sentences, group, lead, true);
+    const stated = lead ? withoutCriteria(joined, locale, lead, group) : joined;
     const listBlocks = narrativeRowCollections(group, layout)
       .map((collection) => groupRowsBlock(group, collection, { locale, layout: chosenLayout === 'prose' ? 'list' : chosenLayout, stated, criteriaStated: Boolean(lead) }));
     if (sentences.length) blocks.push(`${stated} ${citation([group.evidenceId])}`);

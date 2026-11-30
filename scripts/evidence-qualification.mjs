@@ -29,7 +29,7 @@ import { executiveBenchmarkSeed, EXEC_PROFILES } from '../test/helpers/executive
 import { temporalBenchmarkSeed, TEMPORAL_PROFILES } from '../test/helpers/temporalBenchmarkSeed.mjs';
 import { ice3QualificationSeed, ICE3_PROFILES } from '../test/helpers/ice3QualificationSeed.mjs';
 import { descriptorOracleProblems, oracleView } from '../test/helpers/evidenceOracle.mjs';
-import { accountAnswer, claimNumber, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems, selectEvidenceCases, taskClaimProblems } from '../test/helpers/evidenceCoverage.mjs';
+import { accountAnswer, claimNumber, descriptorCitationIds, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems, selectEvidenceCases, taskClaimProblems } from '../test/helpers/evidenceCoverage.mjs';
 import { temporalViolations, temporalPopulationViolations } from '../test/helpers/temporalScenario.mjs';
 import { expectedAnalysisLayers, phase4eConversation, turnViolations } from '../test/helpers/phase4eScenario.mjs';
 import { qualificationProvider } from './answer-composition-qualification.mjs';
@@ -116,7 +116,7 @@ for (const [index, item] of selected.entries()) {
         const finish = earlier.answer.finishReason;
         const cards = earlier.done.evidenceCards || null;
         const normalized = cards ? normalizeEvidenceCards(cards) : null;
-        const problems = [...descriptorProblems(content, cards), ...descriptorOracleProblems(normalized, view, earlier.evidence).problems];
+        const problems = [...descriptorProblems(content, cards), ...descriptorOracleProblems(normalized, view, earlier.evidence, descriptorCitationIds(content, normalized)).problems];
         const expectedClaim = fixtureTaskExpectation({ evidence: earlier.evidence, seed, sicil, today });
         const claims = accountAnswer({ content, cards, finish, names, expectedClaim });
         problems.push(...ice3ExpectationProblems({ expect: turn.expect || {}, finish, cards: normalized, evidence: earlier.evidence, view, content, claims }));
@@ -132,7 +132,7 @@ for (const [index, item] of selected.entries()) {
       const problems = [...earlierProblems, ...descriptorProblems(content, cards)];
       if (item.ice3) {
         const normalizedCards = cards ? normalizeEvidenceCards(cards) : null;
-        problems.push(...descriptorOracleProblems(normalizedCards, view, result.evidence).problems.map(problem => `kâhin: ${problem}`));
+        problems.push(...descriptorOracleProblems(normalizedCards, view, result.evidence, descriptorCitationIds(content, normalizedCards)).problems.map(problem => `kâhin: ${problem}`));
       } else if (item.data === 'temporal') problems.push(...temporalViolations(result, expected, { includeText: item.includeText === true }),
         ...temporalPopulationViolations(result, analysisPlan, seed, expected));
       else {

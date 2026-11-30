@@ -478,9 +478,9 @@ function comparisonSentences(finding, locale) {
       if (unknownUndated) {
         out.push({ ...factSentence(lang
           ? [upper(adverb(earlier, 0), locale), ', ', ...place, n(a, locale, readBind(pair.earlier, 'total', a, locale, rangeLabel(earlier, locale))), ' dated tasks were completed; ', adverb(later, 1, { open }), ', ', n(b, locale, readBind(pair.later, 'total', b, locale, rangeLabel(later, locale))),
-            '. Because the number of completed tasks without a recorded finish date is unknown, the difference is not interpreted.']
+            ' (the difference is not interpreted because the number of completed tasks without a recorded finish date is unknown).']
           : [upper(adverb(earlier, 0), locale), ' ', ...place, 'bitiş tarihi kayıtlı ', n(a, locale, readBind(pair.earlier, 'total', a, locale, `${rangeLabel(earlier, locale)} · tamamlanan görevler`)), ' görev tamamlanmıştı; ', adverb(later, 1, { open }), ' ', n(b, locale, readBind(pair.later, 'total', b, locale, `${rangeLabel(later, locale)} · tamamlanan görevler`)),
-            ' görev tamamlandı. Bitiş tarihi eksik tamamlanmış görevlerin sayısı bilinmediğinden bu fark yorumlanmadı.']),
+            ' görev tamamlandı (bitiş tarihi eksik tamamlanmış görevlerin sayısı bilinmediğinden bu fark yorumlanmadı).']),
         states: [pair.earlier, pair.later].flatMap((read) => states(read.evidenceId, ['tasks.total'])) });
       } else if (a === b && eligible) {
         out.push({ ...factSentence(lang
@@ -492,9 +492,9 @@ function comparisonSentences(finding, locale) {
       } else {
         out.push({ ...factSentence(lang
           ? [upper(adverb(earlier, 0), locale), ', ', ...place, 'dated completed tasks totalled ', n(a, locale, readBind(pair.earlier, 'total', a, locale, rangeLabel(earlier, locale))), '; ', adverb(later, 1, { open }), ', ', n(b, locale, readBind(pair.later, 'total', b, locale, rangeLabel(later, locale))),
-            '. Because completed tasks without a recorded finish date are not in these counts, no overall change is interpreted.']
+            ' (completed tasks without a recorded finish date are excluded from these counts, so no overall change is interpreted).']
           : [upper(adverb(earlier, 0), locale), ' ', ...place, 'bitiş tarihi kayıtlı ', n(a, locale, readBind(pair.earlier, 'total', a, locale, `${rangeLabel(earlier, locale)} · tamamlanan görevler`)), ' görev tamamlanmıştı; ', adverb(later, 1, { open }), ' bitiş tarihi kayıtlı ', n(b, locale, readBind(pair.later, 'total', b, locale, `${rangeLabel(later, locale)} · tamamlanan görevler`)),
-            ' görev tamamlandı. Bitiş tarihi eksik tamamlanmış görevler bu sayılara girmediğinden toplam değişim yorumlanmadı.']),
+            ' görev tamamlandı (bitiş tarihi eksik tamamlanmış görevler bu sayılara girmediğinden toplam değişim yorumlanmadı).']),
         states: [pair.earlier, pair.later].flatMap((read) => states(read.evidenceId, ['tasks.total', 'tasks.undatedDone'])) });
       }
       continue;

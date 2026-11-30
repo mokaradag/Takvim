@@ -82,7 +82,11 @@ export function ice3QualificationSeed(today) {
     else if (index < 18) add({ project: ICE3_PROJECTS.BUYUK, title: `Veri sözlüğü bölümü ${ordinal}`, status: 'planned', target: d(index - 12), created: -40 + index, people });
     else if (index < 36) add({ project: ICE3_PROJECTS.BUYUK, title: `Kaynak sistem eşlemesi ${ordinal}`, status: index % 3 ? 'planned' : 'in-progress', target: d(10 + index * 2), created: -30 + (index % 20), people });
     else if (index < 40) add({ project: ICE3_PROJECTS.BUYUK, title: `Terminsiz araştırma ${ordinal}`, status: 'planned', created: -12, people });
-    else add({ project: ICE3_PROJECTS.BUYUK, title: `Tamamlanan envanter işi ${ordinal}`, status: 'done', target: d(-(index - 39) * 3), finished: d(-(index - 39) * 3), created: -100 + index, people });
+    else {
+      const completed = -(index - 39) * 3;
+      add({ project: ICE3_PROJECTS.BUYUK, title: `Tamamlanan envanter işi ${ordinal}`, status: 'done', target: d(completed), finished: d(completed),
+        created: Math.min(-100 + index, completed - 1), people });
+    }
   }
   // Uzun adlı proje: sorumlusuz, çoklu sorumlu, aynı başlık ve güvenilmeyen metin.
   add({ project: ICE3_PROJECTS.UZUN, title: 'Süreç envanteri', status: 'in-progress', target: d(-5), created: -45, people: [GULIZAR] });

@@ -135,6 +135,24 @@ test('dış tıklama ve kart dışındaki kaydırma kartı kapatır; kart içind
   view.unmount();
 });
 
+test('yeniden çizim son dış kaydırmada bekleyen kart denetimini kaybetmez', async (t) => {
+  const receivedAt = Date.now();
+  const view = mountDom(Harness, { receivedAt });
+  try {
+    const trigger = view.host.querySelector('.ice-ref');
+    const rect = t.mock.method(trigger, 'getBoundingClientRect', () => ({ top: 20, bottom: 40, left: 20, right: 40, width: 20, height: 20 }));
+    click(trigger);
+    assert.ok(cardNode());
+    rect.mock.mockImplementation(() => ({ top: -40, bottom: -20, left: 20, right: 40, width: 20, height: 20 }));
+    act(() => view.host.dispatchEvent(new window.Event('scroll')));
+    view.render({ receivedAt, openTask: () => {} });
+    await act(async () => new Promise(resolve => window.requestAnimationFrame(resolve)));
+    assert.ok(!cardNode(), 'kayan tetikleyici görünümden çıkınca kart kapanmalı');
+  } finally {
+    view.unmount();
+  }
+});
+
 test('süresi dolan kart açılmaz ve olgu sade kalın metne döner', () => {
   const view = mountDom(Harness, { receivedAt: Date.now() - EVIDENCE_CARD_LIMITS.ttlMs - 1, openTask: () => {} });
   assert.equal(view.host.querySelector('.ice-ref'), null);

@@ -814,6 +814,7 @@ export function HoverListCard({
   const cardRef = useRx(null);
   const openT = useRx(null);
   const closeT = useRx(null);
+  const scrollCheckPending = useRx(false);
 
   const place = useCb(() => {
     const trg = wrapRef.current, el = cardRef.current;
@@ -924,17 +925,26 @@ export function HoverListCard({
   // kırpan kaydırma kapları içinde) kaldıkça kart yeniden konumlanır; tetikleyici görünür alandan çıkınca kart kapanır. ICE-3: odak
   // ya da dokunuşla açılan kartın tetikleyiciyi görünür alana getiren kaydırması kartı artık kendiliğinden kapatmaz.
   useEx(() => {
-    if (!closeOnScroll || !show) return undefined;
+    if (!closeOnScroll || !show) {
+      scrollCheckPending.current = false;
+      return undefined;
+    }
     let frame = null;
-    const onScroll = (event) => {
-      if (cardRef.current && event.target instanceof Node && cardRef.current.contains(event.target)) return;
+    const checkOnFrame = () => {
       if (frame !== null) return;
+      scrollCheckPending.current = true;
       frame = window.requestAnimationFrame(() => {
         frame = null;
+        scrollCheckPending.current = false;
         if ((!canOpen || canOpen()) && anchorVisible(wrapRef.current)) place();
         else closeNow();
       });
     };
+    const onScroll = (event) => {
+      if (cardRef.current && event.target instanceof Node && cardRef.current.contains(event.target)) return;
+      checkOnFrame();
+    };
+    if (scrollCheckPending.current) checkOnFrame();
     window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('scroll', onScroll, true);

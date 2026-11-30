@@ -15,6 +15,7 @@
 const DAY_MS = 86400000;
 const PREVIEW_PER_SET = 30;
 const PREVIEW_TASK_BUDGET = 400;
+const POPULATION_SET_LIMIT = 240;
 const PEOPLE_PER_CARD = 30;
 const ASSIGNEES_PER_ITEM = 4;
 const TEXT_LIMIT = 160;
@@ -226,14 +227,8 @@ function groupPredicate(groupBy, key, groups, view, filters) {
     if (value === 'unassigned') return (task) => !task.assignees.length;
   }
   if (['unit', 'department'].includes(groupBy) && value.startsWith('org:')) {
-    const label = groupBy === 'unit' ? 'Unit' : 'Department';
-    return (task) => knownAssignees(task, view).some(({ sicil }) => {
-      if (team && !team.has(sicil)) return false;
-      const person = view.people.get(sicil);
-      if (!person?.[label]) return false;
-      const names = groupBy === 'unit' ? [person.Directorate, person.Department, person.Unit] : [person.Directorate, person.Department];
-      return `org:${JSON.stringify(names.map(name => String(name || '').normalize('NFC')))}` === value;
-    });
+    return (task) => knownAssignees(task, view).some(({ sicil }) => (!team || team.has(sicil))
+      && organizationKey(view.people.get(sicil), groupBy) === value);
   }
   return null;
 }
@@ -358,8 +353,7 @@ export function registryProblems(entry, view, args) {
   if (args && entry.tool === 'rota_task_analytics' && (args.groupBy ?? null) !== (entry.payload.data?.groupBy ?? null)) {
     problems.push('istenen gruplama dönmedi');
   }
-  const required = sets.size < 240 ? populationFields(entry) : [];
-  for (const field of new Set([...required, ...sets.keys()])) {
+  for (const field of new Set([...populationFields(entry), ...sets.keys()])) {
     const set = sets.get(field);
     const expected = expectedPopulation(entry, field, view, args);
     if (expected.uncovered) {
@@ -369,7 +363,7 @@ export function registryProblems(entry, view, args) {
     const value = fieldValue(entry.payload, field);
     if (value !== expected.ids.size) problems.push(`${field}: kanıt yükü bağımsız nüfusla uyuşmuyor`);
     if (!set) {
-      if (expected.ids.size > 0) problems.push(`${field}: zorunlu nüfus kayıtlı değil`);
+      if (sets.size < POPULATION_SET_LIMIT && expected.ids.size > 0) problems.push(`${field}: zorunlu nüfus kayıtlı değil`);
       continue;
     }
     checked += 1;
@@ -490,7 +484,7 @@ const ENTITY_SOURCES = new Map([
 const COLLECTION_GROUPS = new Map([['assignee', 'people'], ['project', 'projects'], ['unit', 'units'], ['department', 'units']]);
 const SINGLE_ENTITIES = new Map([['person', 'people'], ['project', 'projects'], ['unit', 'units']]);
 
-function entitySourceName(kind, collection, row, view) {
+function entitySourceName(kind, collection, row, view, organizations) {
   if (kind === 'people') {
     const sicil = collection === 'groups' ? Number(/^sicil:(\d+)$/.exec(row.key)?.[1]) : row.sicil;
     return oracleText(view.people.get(sicil)?.DisplayName, collection === 'people' ? 120 : TEXT_LIMIT);
@@ -501,7 +495,21 @@ function entitySourceName(kind, collection, row, view) {
     if (!project) return null;
     return oracleText(project.ProjectCode ? `${project.ProjectCode} · ${project.ProjectName}` : project.ProjectName);
   }
-  return organizationSourceName(row);
+  return organizations?.has(row.key) ? organizationSourceName(row) : null;
+}
+
+function organizationKey(person, groupBy) {
+  const label = groupBy === 'unit' ? person?.Unit : person?.Department;
+  if (!label) return null;
+  const path = groupBy === 'unit' ? [person.Directorate, person.Department, label] : [person.Directorate, label];
+  return `org:${JSON.stringify(path.map(name => String(name || '').normalize('NFC')))}`;
+}
+
+function organizationKeys(view, { groupBy, filters }) {
+  const people = filters?.assignee === 'team' ? view.team(filters.teamLevel) : new Set([
+    view.sicil, ...view.managed, ...[...view.tasks.values()].flatMap(task => knownAssignees(task, view).map(person => person.sicil))
+  ]);
+  return new Set([...people].map(sicil => organizationKey(view.people.get(sicil), groupBy)).filter(Boolean));
 }
 
 function organizationSourceName(row) {
@@ -513,7 +521,7 @@ function organizationSourceName(row) {
   if (!base) return null;
   const label = oracleText(row.label);
   if (!label) return null;
-  const qualified = path.slice(0, -1).map((name, index) => name || (index ? 'Bölüm belirtilmemiş' : 'Direktörlük belirtilmemiş'));
+  const qualified = path.slice(0, -1).map((name, index) => name || (index ? 'Bölümü belirtilmemiş' : 'Direktörlüğü belirtilmemiş'));
   const labels = [base, ...qualified.map((_, index) => oracleText(`${base} · ${qualified.slice(index).join(' › ')}`))];
   return labels.includes(label) || labels.some(value => label.startsWith(`${value} · `) && /^\d+$/.test(label.slice(value.length + 3))) ? label : null;
 }
@@ -525,19 +533,20 @@ function entitySources(evidence, view) {
     const { collection, fields, columns, previews } = spec;
     const kind = collection === 'groups' ? COLLECTION_GROUPS.get(payload.data?.groupBy) : collection;
     if (!kind) return [];
+    const organizations = kind === 'units' ? organizationKeys(view, payload.data) : null;
     const seen = new Set();
     const rows = (payload.data?.[collection] || []).flatMap((row, index) => {
       const identity = row.key ?? row.sicil ?? lower(row.projectId);
       if (identity == null || seen.has(identity)) return [];
       seen.add(identity);
-      const name = entitySourceName(kind, collection, row, view);
+      const name = entitySourceName(kind, collection, row, view, organizations);
       if (!name) return [];
       const population = (field) => expectedPopulation({ tool: payload.tool, payload }, `data.${collection}.${index}.${field}`, view).ids;
       const values = fields.map(field => population(field)?.size);
       const preview = previews.map(([field, tr, en]) => ({ ids: population(field), tr, en })).find(result => result.ids?.size);
       return [{ name, values, preview }];
     });
-    return [{ kind, columns, rows }];
+    return [{ kind, columns, rows, evidenceId: payload.evidenceId }];
   });
 }
 
@@ -563,7 +572,7 @@ const TONE_METRICS = Object.freeze({ overdue: ['overdue'], done: ['done'], progr
  * tondan çıkan ölçü bütün satırlarda geçerli olmalıdır; tekil görev kartı tek görevdir; varlık koleksiyonu satır adları
  * görünür varlıklardan gelir. Döner: `{ items, problems: [] }`.
  */
-export function descriptorOracleProblems(descriptor, view, evidence = []) {
+export function descriptorOracleProblems(descriptor, view, evidence = [], cardCitations = new Map()) {
   const problems = [];
   let items = 0;
   const sources = entitySources(evidence, view);
@@ -582,6 +591,15 @@ export function descriptorOracleProblems(descriptor, view, evidence = []) {
       if (wrong.length) problems.push(`${card.id} "${card.title}": ${card.tone} tonlu kartta ölçüye uymayan ${wrong.length} satır`);
     }
     if (card.kind === 'tasks' || card.kind === 'task') {
+      if (card.breakdown) {
+        // The descriptor only allows the breakdown for a full population.
+        const ids = new Set(card.items.map(item => lower(item.id)));
+        const tasks = [...ids].map(id => view.tasks.get(id)).filter(Boolean);
+        if (tasks.length !== card.total || ['todo', 'inProgress', 'done', 'overdue'].some(metric =>
+          card.breakdown[metric] !== tasks.filter(task => METRICS[metric](task, view)).length)) {
+          problems.push(`${card.id}: durum dağılımı bağımsız nüfusla uyuşmuyor`);
+        }
+      }
       for (const field of ['unassigned', 'undisclosed']) {
         if (card[field] !== card.items.filter(item => item.assignment === field).length) {
           problems.push(`${card.id}: ${field} sayısı satırlarla uyuşmuyor`);
@@ -591,7 +609,8 @@ export function descriptorOracleProblems(descriptor, view, evidence = []) {
     if ((card.kind === 'tasks' || card.kind === 'task') && card.people) {
       for (const problem of peopleProblems(card, view, shortened)) problems.push(`${card.id}: ${problem}`);
     }
-    if (card.rows && !sources.some(source => source.kind === card.kind && collectionMatches(card, source))) {
+    if (card.rows && !sources.some(source => source.kind === card.kind && collectionMatches(card, source)
+      && (card.kind !== 'people' || cardCitations.get(card.id)?.has(source.evidenceId)))) {
       problems.push(`${card.id} ${card.kind}: sütunlar veya satır ölçüleri bağımsız kaynak koleksiyonuyla uyuşmuyor`);
     }
     const kind = SINGLE_ENTITIES.get(card.kind);
