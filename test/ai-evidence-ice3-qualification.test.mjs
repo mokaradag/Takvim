@@ -187,10 +187,13 @@ test('ICE-3 beklentisi kısmi önizlemeyi kendi atfına, boş nüfusu açık sı
   const empty = { populations: [{ metric: 'open', filters: emptyScope }] };
   const evidence = [source('R1', emptyScope, 0)];
   assert.deepEqual(check({ expect: empty, cards: null, evidence, content: 'Gecikmiş açık görev yok. 【R1】' }), []);
-  for (const content of ['Yanıt yok. 【R1】', 'Açık görev yok. 【R1】', '10 gecikmiş açık görev var. 【R1】', 'Gecikmiş açık görev yok. Başka sonuç. 【R1】']) {
+  for (const content of ['Yanıt yok. 【R1】', 'Açık görev yok. 【R1】', '10 gecikmiş açık görev var. 【R1】', 'Gecikmiş görev: 01. 【R1】',
+    'No proof of overdue tasks. 【R1】', 'Gecikmiş açık görev yok. Başka sonuç. 【R1】']) {
     assert.ok(check({ expect: empty, cards: null, evidence, content }).some(problem => problem.startsWith('beklenen boş nüfus')), content);
   }
-  assert.deepEqual(check({ expect: empty, cards: null, evidence, content: '**0** gecikmiş görev. 【R1】' }), []);
+  for (const content of ['**0** gecikmiş görev. 【R1】', 'No overdue tasks. 【R1】', 'Gecikmiş görev: 0. 【R1】']) {
+    assert.deepEqual(check({ expect: empty, cards: null, evidence, content }), []);
+  }
   assert.ok(check({ expect: {}, cards: null, evidence, content: 'Sonuç: `【R1】`.' }).some(problem => /atıflı veri/u.test(problem)));
 });
 

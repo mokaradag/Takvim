@@ -72,77 +72,99 @@ function units(blocks, out = []) {
   return out;
 }
 
+function scanInlineClaims(nodes) {
+  let text = '';
+  const local = [];
+  const citations = [];
+  const visit = (list) => {
+    for (const node of list || []) {
+      if (node.type === 'strong') {
+        const claim = { text: inlineText(node.children), start: text.length };
+        local.push(claim);
+        visit(node.children);
+        claim.end = text.length;
+      } else if (node.type === 'text' || node.type === 'code') text += node.value;
+      else if (node.type === 'cite') { citations.push({ id: node.id, offset: text.length }); text += ' '; }
+      else if (node.type === 'break') text += '\n';
+      else if (Array.isArray(node.children)) visit(node.children);
+    }
+  };
+  visit(nodes);
+  return { text, local, citations };
+}
+
+function sentenceCitationIds(text, citations, start, end) {
+  return citations.filter(({ offset }) => {
+    if (offset < start) return false;
+    if (offset <= end) return start === 0 || text[start - 1] === '\n' || Boolean(text.slice(start, offset).trim());
+    const gap = text.slice(end + 1, offset);
+    return !gap.trim() && !gap.includes('\n');
+  }).map(({ id }) => id);
+}
+
+function sentenceEvidence(text, citations) {
+  const boundaries = [...text.matchAll(/[.!?](?=\s|$)|\n/gu)].map(match => match.index).concat(text.length);
+  return boundaries.map((end, index) => {
+    const start = (boundaries[index - 1] ?? -1) + 1;
+    return { start, end, evidenceIds: sentenceCitationIds(text, citations, start, end), text: text.slice(start, end) };
+  });
+}
+
+function periodOperand({ before, after }, prior, between) {
+  if (TEMPORAL_TASK_TOTAL.test(before) || /^ dated tasks were completed\b/iu.test(after)) {
+    return /in both periods\b/iu.test(before) ? 'both' : 'previous';
+  }
+  if (prior?.periodOperand === 'previous' && /^(?:;[^;]*,|,)\s*$/u.test(between)) return 'current';
+  if (prior?.periodOperand === 'current' && /^\s*\(\s*$/u.test(between) && ENGLISH_DIFFERENCE.test(after)) return 'difference';
+  return null;
+}
+
+function qualifyNumericClaim(context, prior, between, coordinated) {
+  const { after } = context;
+  if (CREATED_TOTAL_TAIL.test(between) && CREATED_DONE_TAIL.test(after)) context.createdStatus = 'done';
+  if (prior?.createdStatus === 'done' && CREATED_DONE_TAIL.exec(between)?.[0] === between
+    && CREATED_OPEN_TAIL.test(after)) context.createdStatus = 'open';
+  const operand = periodOperand(context, prior, between);
+  if (operand) context.periodOperand = operand;
+  context.taskEllipsis = /^\s+(?:tasks?|görev(?:ler)?)\s*,\s*$/iu.test(between) && taskQualifiers(context).length > 0;
+  // Sıralı ölçüler son görev adını paylaşabilir: «2 açık, 1 tamamlanmış ve 3 gecikmiş görev».
+  const connector = /(?:,|\s+(?:and|ve))\s*$/u.exec(between);
+  if (connector && TASK_QUALIFIERS.some(([forms]) => forms.includes(fold(between.slice(0, connector.index)).trim()))) {
+    coordinated.push(prior);
+    if (claimCategory(context) === 'taskCount') for (const item of coordinated) item.taskEllipsis = true;
+  } else {
+    coordinated.length = 0;
+  }
+}
+
 function parseAnswer(content) {
   const claims = [];
   const sentences = [];
   const citedIds = new Set();
   for (const { nodes, table } of units(parseAssistantMarkdown(content, { rotaData: true }))) {
-    let text = '';
-    const local = [];
-    const citations = [];
-    const visit = (list) => {
-      for (const node of list || []) {
-        if (node.type === 'strong') {
-          const claim = { text: inlineText(node.children), start: text.length };
-          local.push(claim);
-          visit(node.children);
-          claim.end = text.length;
-        } else if (node.type === 'text' || node.type === 'code') text += node.value;
-        else if (node.type === 'cite') { citations.push({ id: node.id, offset: text.length }); text += ' '; }
-        else if (node.type === 'break') text += '\n';
-        else if (Array.isArray(node.children)) visit(node.children);
-      }
-    };
-    visit(nodes);
+    const { text, local, citations } = scanInlineClaims(nodes);
     const evidenceIds = [...new Set(citations.map(citation => citation.id))];
     for (const id of evidenceIds) citedIds.add(id);
-    const boundaries = [...text.matchAll(/[.!?](?=\s|$)|\n/gu)].map(match => match.index).concat(text.length);
-    const sentenceIds = (start, end) => citations.filter(({ offset }) => {
-      if (offset < start) return false;
-      if (offset <= end) return start === 0 || text[start - 1] === '\n' || Boolean(text.slice(start, offset).trim());
-      return !text.slice(end + 1, offset).trim() && !text.slice(end + 1, offset).includes('\n');
-    }).map(({ id }) => id);
-    for (const [index, end] of boundaries.entries()) {
-      const start = (boundaries[index - 1] ?? -1) + 1;
-      const value = text.slice(start, end).trim();
-      if (value) sentences.push({ text: value, evidenceIds: sentenceIds(start, end) });
-    }
+    const unitSentences = sentenceEvidence(text, citations);
+    sentences.push(...unitSentences.filter(sentence => sentence.text.trim()));
     let boundary = 0;
     let previous = null;
     const coordinated = [];
     for (const claim of local) {
-      while (boundaries[boundary] < claim.start) boundary += 1;
-      const start = (boundaries[boundary - 1] ?? -1) + 1;
-      const end = boundaries[boundary] >= claim.end ? boundaries[boundary] : boundaries.slice(boundary + 1).find(index => index >= claim.end);
+      while (unitSentences[boundary].end < claim.start) boundary += 1;
+      const first = unitSentences[boundary];
+      const last = first.end >= claim.end ? first : unitSentences.slice(boundary + 1).find(sentence => sentence.end >= claim.end);
+      const { start } = first;
+      const { end } = last;
       const before = text.slice(start, claim.start);
       const after = text.slice(claim.end, end);
-      const localEvidenceIds = sentenceIds(start, end);
+      const localEvidenceIds = first === last ? first.evidenceIds : sentenceCitationIds(text, citations, start, end);
       const context = { text: claim.text, table, evidenceIds, localEvidenceIds, before, after,
         sentence: text.slice(start, end), position: claim.start - start, strong: claims.length };
       if (claimNumber(claim.text) != null) {
         const prior = previous?.start === start ? previous : null;
         const between = prior ? text.slice(prior.end, claim.start) : '';
-        if (CREATED_TOTAL_TAIL.test(between) && CREATED_DONE_TAIL.test(after)) context.createdStatus = 'done';
-        if (prior?.context.createdStatus === 'done' && CREATED_DONE_TAIL.exec(between)?.[0] === between
-          && CREATED_OPEN_TAIL.test(after)) context.createdStatus = 'open';
-        const earlier = TEMPORAL_TASK_TOTAL.test(before) || /^ dated tasks were completed\b/iu.test(after);
-        if (earlier) {
-          context.periodOperand = /in both periods\b/iu.test(before) ? 'both' : 'previous';
-        } else if (prior?.context.periodOperand === 'previous' && /^(?:;[^;]*,|,)\s*$/u.test(between)) {
-          context.periodOperand = 'current';
-        } else if (prior?.context.periodOperand === 'current' && /^\s*\(\s*$/u.test(between) && ENGLISH_DIFFERENCE.test(after)) {
-          context.periodOperand = 'difference';
-        }
-        context.taskEllipsis = /^\s+(?:tasks?|görev(?:ler)?)\s*,\s*$/iu.test(between)
-          && taskQualifiers(context).length > 0;
-        // Sıralı ölçüler son görev adını paylaşabilir: «2 açık, 1 tamamlanmış ve 3 gecikmiş görev».
-        const connector = /(?:,|\s+(?:and|ve))\s*$/u.exec(between);
-        if (connector && TASK_QUALIFIERS.some(([forms]) => forms.includes(fold(between.slice(0, connector.index)).trim()))) {
-          coordinated.push(prior.context);
-          if (claimCategory(context) === 'taskCount') for (const item of coordinated) item.taskEllipsis = true;
-        } else {
-          coordinated.length = 0;
-        }
+        qualifyNumericClaim(context, prior?.context, between, coordinated);
         previous = { context, start, end: claim.end };
       }
       claims.push(context);
@@ -620,10 +642,32 @@ const EMPTY_QUALIFIERS = new Map([
   ['openWithoutTargetFinish', /terminsiz|termini olmayan|without a (?:due date|deadline)/u]
 ]);
 
+const EMPTY_TASK_NOUN = /^(?:görev(?:ler)?(?:iniz|in|im|i)?|tasks?)$/u;
+const EN_EMPTY_TASK_MODIFIERS = new Set(['visible', 'assigned', 'open', 'overdue', 'completed', 'remaining', 'in-progress', 'to-do']);
+
+function namesEmptyTaskPopulation(text) {
+  const words = text.replaceAll(':', ' : ').split(/\s+/u);
+  return words.some((word, index) => {
+    const next = words[index + 1];
+    if (word === '0') {
+      for (const candidate of words.slice(index + 1, index + 7)) {
+        if (!/^[\p{L}-]+$/u.test(candidate)) break;
+        if (EMPTY_TASK_NOUN.test(candidate)) return true;
+      }
+    }
+    if (word === 'no') {
+      let noun = index + 1;
+      while (EN_EMPTY_TASK_MODIFIERS.has(words[noun])) noun += 1;
+      return words[noun] === 'task' || words[noun] === 'tasks';
+    }
+    return EMPTY_TASK_NOUN.test(word) && (next === ':' && words[index + 2] === '0'
+      || ['yok', 'yoktur', 'bulunmuyor'].includes(next));
+  });
+}
+
 function verifiesEmptyPopulation(spec, sources, { sentences, claims }) {
   const metric = spec.filters.deadline === 'overdue' ? 'overdue' : spec.metric;
   const qualifier = EMPTY_QUALIFIERS.get(metric);
-  const emptyTaskStatement = /(?<![\p{L}\d.,])0\s+(?:[\p{L}-]+\s+){0,5}(?:görev|tasks?\b)|görev(?:ler)?(?:iniz|in|im)?\s*(?::\s*0(?![\d.,])|yok(?:tur)?\b|bulunmuyor\b)|\btasks?\s*:\s*0(?![\d.,])|\bno\s+(?:(?:visible|assigned|open|overdue|completed|remaining|in-progress|to-do)\s+)*tasks?\b/iu;
   const contradictory = claims.some(claim => {
     if (claim.category !== 'taskCount' || claimNumber(claim.text) <= 0 || !sources.some(source => citesSource(claim, source))) return false;
     const qualifiers = taskQualifiers(claim).map(([, , , measure]) => measure);
@@ -631,7 +675,7 @@ function verifiesEmptyPopulation(spec, sources, { sentences, claims }) {
   });
   return !contradictory && sentences.some(sentence => {
     const value = fold(sentence.text);
-    return emptyTaskStatement.test(value) && (!qualifier || qualifier.test(value))
+    return namesEmptyTaskPopulation(value.trim()) && (!qualifier || qualifier.test(value))
       && sources.some(source => sentence.evidenceIds.includes(source.evidenceId));
   });
 }
