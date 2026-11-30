@@ -91,6 +91,59 @@ Aşağıdaki kullanım kayıtları ilk ICE-2 koşusundandır. Bunlar düzeltilen
 | Çıktı | 28.992 |
 | Veri | Yalnızca sentetik veri; kayıtlar ve yanıtlar depoya eklenmedi |
 
+## ICE-3 kapıları
+
+Doğrulama tarihi: 30.11.2026 · Temel: `main` @ `33fe2cc` (PR #127 birleşmiş) · Ortam: Linux kapsayıcı, Node 22.23.5, 4 çekirdek, Chromium
+(Playwright), bellek içi SQL Server ikizi ve sentetik veri. Seçilmiş kayıtlar: [`docs/kayitlar/ice3-nitelendirme-2026-11-30/`](kayitlar/ice3-nitelendirme-2026-11-30/README.md).
+Durum terimleri: **KARŞILANDI** (gerçek kanıtla), **KISMEN DOĞRULANDI** (depo içi kanıt var, dış kabul açık), **ENGELLİ** (dış ortam yok),
+**BEKLİYOR** (sonraki adım).
+
+| Kapı | Durum | Kanıt |
+| --- | --- | --- |
+| A — Bağımsız üyelik doğrulaması | KARŞILANDI | Bağımsız kâhin (`test/helpers/evidenceOracle.mjs`) üretim kodunu kullanmadan ham sentetik satırlardan hesaplar. Kayıt düzeyi (`test/ai-evidence-population-oracle.test.mjs`, 87 sınama): 3 profil × 28 araç/süzgeç çeşidi, 62 başarılı araç koşusunda **1.175 kayıtlı küme** büyüklük, önizleme üyeliği ve satır izdüşümüyle birebir doğrulandı; aynı adlı iki kişinin kümelerinin yer değiştirmesi ve aynı büyüklükte başka nüfusun satırları yakalanır. Kapsam dışı (ayrıca sayılır): saat bütçesi kümeleri, gecikme yaşlandırma kovaları, termin grupları. ICE-2'deki "birleşik iddiaların üyeliği bağımsız ölçülmedi" açığı kayıt düzeyinde kapandı. |
+| B — Soru nitelendirmesi (Aşama A, model yok) | KARŞILANDI | `test/ai-evidence-ice3-qualification.test.mjs`: 71 Türkçe senaryo (temel 7, iş yükü 6, proje-örgüt 6, dönemsel 6, analitik 5, yönetici 5, çeşitlilik 12, sınır 24), 73 tur, **71/71 geçti**. 524 kart, 658 çapa; **4.482 kart satırı** bağımsız kâhinle doğrulandı. Görev sayısı: 227 bağlı (81 kimlikle, 146 biçimle), 23 gerekçeli bağsız, **gerekçesiz bağsız 0, yanlış bağ 0**; yüzde 70 bağlı. Yapısal nüfus beklentileri (ör. kendi açık görevleri, sorumlusuz görevler, büyük projenin 40 açık görevi) kâhin nüfusuyla eşleşti. Söyleyiş çeşitlemeleri (konuşma dili, resmî dil, devrik cümle) temel vakayla birebir aynı tanımlayıcıyı üretti: kanıt yolu soru metnine bağlı değildir. Bitiş: 63 `stop`, 3 açıklama (aynı adlı kişi ve proje), 1 kapsam dışı, 1 kullanılamaz, 3 kapalı ret (aşağıda). |
+| C — Kök neden düzeltmeleri | KARŞILANDI | (1) Yalın değer yanıtları ("Kaç açık görevim var?") kartsızdı: doğrulanmış anlatımda ayrıntı bloğu yeniden çizim + bayt eşitliğiyle bağlanır (mimari §15). (2) Odakla/dokunuşla açılan kart kendi kaydırmasıyla kapanıyor, sonraki Esc paneli kapatıyordu: kart tetikleyiciye bağlı kalır (mimari §18). (3) Kâhin, portföy toplam kümesinin tanımını ölçerek ICE-2 belgesindeki eksik ifadeyi düzeltti (mimari §10). ICE-2'nin 165 senaryoluk kapsam koşusu değişiklik öncesi ve sonrası: kart 1.560 → 1.561, görev sayısı 735 bağlı / 0 eksik / 0 yanlış (değişmedi). |
+| D — Canlı model nitelendirmesi | KISMEN DOĞRULANDI | Haiku 5.5 (`claude-haiku-5-5`, çaba `low`, her çağrıda CLI kaydından doğrulandı). Aşama B 12 soru: 11 geçti; Aşama C 7 hedefli soru (biri i02'nin yeniden sınaması): 7 geçti. 19 koşuda yanlış bağ 0, gerekçesiz eksik bağ 0. i02'nin ilk koşusunda model planı görev adını istemedi; yanıt "Görev **4** gündür gecikmiş." oldu ve sayım iddiası olmadığından kart da beklenmedi (planlayıcı niteliği, ICE dışı); yeniden sınamada geçti. Düzen: 10 model düzeni denemesinin 8'i kabul edildi; en uzun iki yanıtta (i09, i16) CLI'nin iç çoklu çağrısı bağdaştırıcıca reddedildi ve üretim sunucu düzenine döndü (model düzeni başarısı sayılmadı). Yalnızca tek model ve tek çaba nitelendirildi; diğer modeller canlı sınanmadı. |
+| E — Kart deneyimi ve görsel kalite | KARŞILANDI | Gerçek uygulamada önce/sonra karşılaştırmalı inceleme (kayıt dizinindeki görüntüler). Son derlemede 10 yapılandırmada 124 kart: 1920 × 1080, 1440 × 900, 1280 × 720 (klavye, yerleşik panel), %125 yazı ölçeği, 720 × 450 (%200 eşdeğeri), tablet, mobil dikey, 667 × 300 yatay, açık ve koyu tema, dokunma ve hareket azaltma. Kırpılma, taşma ve açılmama 0. İnceleme sırasında bulunup düzeltilen kusurlar: sorumlu yongalarının satır ortasından kırpılması, tek görevli/tek durumlu nüfusta anlamsız bileşim şeridi, "7 gün" sütun başlığının bölünmesi, yön simgesinin değer yargısı taşıyan rengi, CSS büyük harf dönüşümü (Türkçe i/İ) ve klavye/dokunma kapanma kusuru. |
+| F — Erişilebilirlik (WCAG 2.2 AA hedefi) | KISMEN DOĞRULANDI | Otomatik kontrast ölçümü (yeni bağımlılık yok; renkler tuvalde sRGB'ye çevrilir): her temada açılan kartlardaki 1.540 metin öğesi, **yetersiz 0** (en düşük koyu 5,37:1, açık 4,83:1; düzeltme öncesi koyu 153, açık 278 öğe yetersizdi). Bütün kartlar adlı `dialog`; düğme hedefleri ≥ 24 px (görev satırları 44 px). Klavye: odakla açılma, Enter ile sabitleme ve odağın karta geçmesi, Tab, Esc ve odak dönüşü gerçek tarayıcıda doğrulandı. Grafikler `aria-hidden`, her değer metin olarak yazılır; renk tek başına anlam taşımaz. Gerçek ekran okuyucuyla sınama YAPILMADI (ENGELLİ: ortamda ekran okuyucu yok). Uygulama genelindeki avatar baş harflerinin bazı renklerde 4,5:1'in altında kalması ICE dışıdır; kartlarda süsleme olarak işaretlendi. |
+| G — Güvenlik ve yetki | SINAMALAR GEÇTİ | Yeni grafik alanları katı doğrulanır; tutarsız bileşim, biçimi uymayan ölçü sayısı, tabanı aşan parça, bilinmeyen ton, prototip anahtarı ve yön denetimli etiket bütün tanımlayıcıyı düşürür. Grafik alanları ve yalın değer kartları kalıcı iletiye, kalıcı kanıta ve günlüğe girmez; tanımlayıcı Sicil, kanıt kimliği, alan yolu ya da erişim düzeyi taşımaz (`test/ai-evidence-cards-ice3.test.mjs`). Güvenilmeyen başlıklar: HTML benzeri başlık metin olarak çizilir; yön denetimleri yanıt metninde boşluğa çevrilir, kartta temizlenir (soru kümesi q60). Kısmi görünürlükte (A profili) kartlar yalnızca görünür görevleri taşır. ICE-1/ICE-2 yetki, teslim ve yaşam döngüsü sınamaları aynen geçer. SQL doğrulaması bellek içi ikizle yapıldı. |
+| H — Başarım ve ölçeklenebilirlik | KISMEN DOĞRULANDI | `scripts/evidence-card-benchmark.mjs` (25 ılık koşu, medyan/p95, iki ardışık koşu aralığı). Kayıt kurulumu (68 küme): 100 görev ~0,9/1,0–1,4 ms; 1.000 görev 5,0–5,8/6,4–6,7 ms; 5.000 görev 20,4–21,9/30–34 ms; 20.000 görev 106–118/128–145 ms (taban 112–113/136–155 ms). Kart kurucusu 63 kart / 96 çapa: 8,1–10,0/9,1–15,3 ms (taban 7,8–8,9/10,2–12,3 ms); tarayıcı doğrulaması ~1,3–1,5 ms. Aralıklar örtüşür: ölçülebilir gerileme yok. Uçtan uca (bellek içi SQL): yalın değer sorusunda kart 0 → 1 ve araç SQL deyimi 4 → 5 (kimlikle sınırlı tek isteğe bağlı önizleme okuması), medyan 39,3 → 40,7 ms; diğer senaryolarda kart ve SQL sayısı değişmedi. Tarayıcı: 40 çapalı yanıtta 60 açılış, tıklamadan çizilen kareye medyan 16,6 ms, p95 19,5 ms; etkileşimde 0 ağ isteği; 120 açma/kapamada JS yığını 8,62 → 8,91 MB. Gerçek SQL Server ölçümü ENGELLİ (aşağıda). |
+| I — Model bağımsızlığı ve sınırlar | KARŞILANDI | Ek model çağrısı, belirteç, araç, yönerge ya da önerme yok; `assistantPrompt.js` ve `groundedPrompt.js` değişmedi. Yeni HTTP ucu, tablo, geçiş, bağımlılık, arka plan işi, kalıcı kart ya da küresel değişken durum yok. 15 dakika / 6 yanıt yaşam döngüsü ve geri yüklenen yanıtta kartsızlık korunur. Yönetici raporu modüllerine dokunulmadı. |
+| J — Gerileme | KARŞILANDI | `npm test` taban 7.211/7.211 (Node 22.23.5). Ara koşuda 7.388 sınamanın 7.387'si geçti; tek başarısızlık (Bilgin stillerinde `text-transform: uppercase` yasağı, yeni tür etiketi) kök nedeninde giderildi. **Son tam koşu 7.388/7.388 geçti** (177 yeni sınama; davranışı bilinçli değişen tek beklenti: hesap işlenenlerinin `n` alanı). `npm run lint` uyarısız; `next build` başarılı (ana sayfa ilk yükü 90 kB, taban ile aynı). `git diff --check` temiz. GitHub CI ayrıca izlenir. |
+
+### Canlı model kullanımı (ICE-3)
+
+| Ölçü | Değer |
+| --- | --- |
+| Gözlenen model / çaba | `claude-haiku-5-5` / `low` (her çağrıda CLI kullanım kaydından) |
+| Düşünme | Uyarlamalı düşünme **kapatılamadı** (ICE-1/ICE-2 bulgusuyla aynı); açık izinle (`PLANNER_CLAUDE_THINKING=allow`) kabul edildi, bağdaştırıcının varsayılanı değişmedi |
+| Soru koşusu | 19 (12 temsilî + 7 hedefli; 18 ayrı soru ve 1 yeniden sınama); tavan 20 |
+| Model çağrısı | 30 bağdaştırıcı çağrısı (Aşama B 18, Aşama C 12) + aşağıdaki 1 kazara çağrı = 31; tavan 40 |
+| Önbelleksiz girdi | 129.934 (68 girdi + 129.866 önbellek yazma); kazara çağrının kullanımı kaydedilmedi (en kötü tahmin ~46.000, toplam ≤ ~176.000); tavan 180.000 |
+| Önbellek yazma / okuma | 129.866 / 868.566; okuma tavanı 1.100.000 |
+| Çıktı ve düşünme (birlikte) | 23.978 (bunun 19.877'si düşünme); tavan 70.000 |
+| Veri | Yalnızca sentetik veri; üretim ya da kişisel veri dış sağlayıcıya gönderilmedi |
+
+**Kazara çağrı (açıklama).** Canlı betiğin sözdizimi denetimi sırasında betiğin içe aktarılması `node:test` vakalarını başlattı ve ICE-2
+vakası o01 için bağdaştırıcının varsayılan modeliyle (`claude-haiku-4-5-20251001`) kullanım kaydı tutulmadan **tek** bir CLI çağrısı yapıldı.
+Bu çağrı Haiku 5.5 nitelendirmesine dahil edilmedi; yalnızca bütçeye sayıldı. Önbellek okuma tavanı çağrı başına ~30.000–44.000 belirteçlik
+önbellek okuması nedeniyle bağlayıcı sınırdı; canlı nitelendirme bu nedenle 31 çağrıda durduruldu.
+
+### Gerçek SQL Server ve dış kabul
+
+- **Gerçek SQL Server ölçümü: ENGELLİ.** Kapsayıcıda yetkili bir SQL Server test ortamı yok; bellek içi SQL ikizi gerçek SQL Server kabulü
+  değildir. Açık: kimlikle sınırlı önizleme okumasının ve portföy olgu okumasının gerçek sorgu planı ve maliyeti, temsilî veri hacimlerinde.
+- **Ekran okuyucu: ENGELLİ.** NVDA/JAWS/VoiceOver ile sınama yapılmadı.
+- **Kurum tarayıcısı ve üretim kabulü: BEKLİYOR.** Chromium dışındaki kurum tarayıcıları ve üretim ortamı kabulü yapılmadı.
+
+### Gözlenen ICE dışı sınırlar
+
+- Büyük liste istekleri (ör. "Ekibimin gecikmiş görevlerini listele", 38 görev) istek sözleşmesinin "liste nüfusun bütün satırlarını
+  kapsar" kuralı nedeniyle kapalı reddedilir ("doğrulanamadı"); aynı adlı görevin ayrıntısı ve eşit değerli artan sıralama da kapalı
+  reddedilir. ICE kart üretmez ve yanlış kart göstermez; planlama ve sunum davranışı Aşama 4'ün konusudur.
+- Aynı adlı iki kişi kart listelerinde ayrı satırlardır (sunucu Sicil ile ayırır) ama tarayıcıya Sicil gitmediği için görsel ayırt edici
+  yoktur.
+
 ## Açık sınırlamalar (ICE-1)
 
 1. ~~Kart yalnızca görev araması kanıtına bağlanır~~ — ICE-2'de giderildi (görev özeti, iş yükü, portföy, bulgular).
@@ -108,6 +161,8 @@ Aşağıdaki kullanım kayıtları ilk ICE-2 koşusundandır. Bunlar düzeltilen
 
 ## Açık sınırlamalar (ICE-2)
 
+ICE-3 durumu her maddenin sonunda belirtilmiştir.
+
 1. **Hareket (denetim) kaydı sayıları** ("**N** görev üzerinde **M** hareket", silinen/yeniden açılan görev) bağsızdır: katkıda
    bulunan kayıtlar silinmiş görevleri de içerir ve bugünkü yetkili görev satırı olarak gösterilemez; yeni tarihsel kayıt okuması
    açılmadı.
@@ -116,9 +171,10 @@ Aşağıdaki kullanım kayıtları ilk ICE-2 koşusundandır. Bunlar düzeltilen
    kartı almaz.
 3. Kapsam öznesi adları (süzgeçle seçilen proje/kişi; satır kanıtı yok) ve görev satırının bağlam proje adı varlık kartına bağlanmaz.
 4. Tablo hücreleri vurgusuzdur ve bağlanmaz; aynı sayılar genellikle tablonun yanındaki cümlelerde bağlıdır.
-5. Model düzeni kapalı ve sunucu düzeni gerekmeyen yalın doğrulanmış anlatım (`verdict` yolu) ICE-1 kuralıyla kartsızdır.
-6. Ek SQL okumaları (kimlikle sınırlı önizleme sorumlu okuması; portföyde olgu okuması) gerçek SQL Server'da ölçülmedi; ICE-3
-   başarım nitelendirmesinin konusudur.
+5. Model düzeni kapalı ve sunucu düzeni gerekmeyen yalın doğrulanmış anlatım (`verdict` yolu) ICE-1 kuralıyla kartsızdır. ICE-3: model
+   düzeni AÇIKKEN seçim olmadığı için sunucu anlatımına düşen yalın yanıtlar artık bağlanır (mimari §15); yapılandırmayla kapalıyken sınır sürer.
+6. Ek SQL okumaları (kimlikle sınırlı önizleme sorumlu okuması; portföyde olgu okuması) gerçek SQL Server'da ölçülmedi. ICE-3: bellek
+   içi ölçüm tamamlandı; gerçek SQL Server ölçümü ortam olmadığı için ENGELLİ.
 7. Bağ bütçesi 96'dır; daha uzun yanıtta sondaki değerler sade metin kalır (kıyas kümesinde en çok 65 bağ gözlendi).
 8. Haiku 5.5'in uyarlamalı düşünmesi kapatılamadı; en uzun model düzeninde CLI'nin iki iç çağrısı bağdaştırıcı tarafından
    reddedildi (üretim sunucu düzenine döner).

@@ -5,6 +5,10 @@
  *   PLANNER_CLAUDE_LOG=cagri.jsonl PLANNER_CLAUDE_MAX_CALLS=60 PLANNER_CLAUDE_MAX_UNCACHED=250000 \
  *   EVIDENCE_QUALIFICATION_OUT=rapor.json EVIDENCE_QUALIFICATION_RECORD=kayit.json node --test scripts/evidence-qualification.mjs
  *
+ * ICE-3: `ice3` veri kümesi ve ICE-3 soru kümesinin vakaları (i01…) eklendi; her canlı yanıtın her kart satırı ayrıca bağımsız kâhinle
+ * (test/helpers/evidenceOracle.mjs) ham sentetik veriye karşı denetlenir ve vakanın yapısal nüfus beklentisi (varsa) doğrulanır.
+ * Varsayılan seçim değişmedi (ICE-2 vakaları); ICE-3 vakaları EVIDENCE_QUALIFICATION_CASES ile seçilir.
+ *
  * Planlayıcı ve yanıt düzeni modeldir (uçtan uca, sentetik veri ve vakanın profili). Her canlı yanıtın kanıt kartı kapsamı
  * belirlenimci sınamayla aynı kurallarla ölçülür (test/helpers/evidenceCoverage.mjs): yanlış bağ ve gerekçesiz bağsız görev
  * sayısı sıfır olmalıdır. Model çağrısı, belirteç ve düşünme bağdaştırıcının kaydından (PLANNER_CLAUDE_LOG) okunur. Derin
@@ -23,20 +27,25 @@ import { canonicalStatus } from '../test/helpers/aiToolSql.mjs';
 import { analysisBenchmarkSeed, BENCH_PROFILES } from '../test/helpers/analysisBenchmarkSeed.mjs';
 import { executiveBenchmarkSeed, EXEC_PROFILES } from '../test/helpers/executiveBenchmarkSeed.mjs';
 import { temporalBenchmarkSeed, TEMPORAL_PROFILES } from '../test/helpers/temporalBenchmarkSeed.mjs';
+import { ice3QualificationSeed, ICE3_PROFILES } from '../test/helpers/ice3QualificationSeed.mjs';
+import { descriptorOracleProblems, oraclePopulation, oracleView } from '../test/helpers/evidenceOracle.mjs';
 import { accountAnswer, claimNumber, descriptorProblems, fixtureTaskExpectation, selectEvidenceCases, taskClaimProblems } from '../test/helpers/evidenceCoverage.mjs';
 import { temporalViolations, temporalPopulationViolations } from '../test/helpers/temporalScenario.mjs';
 import { expectedAnalysisLayers, phase4eConversation, turnViolations } from '../test/helpers/phase4eScenario.mjs';
 import { qualificationProvider } from './answer-composition-qualification.mjs';
+import { normalizeEvidenceCards } from '../src/domain/ai/evidenceCards.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../test/fixtures/${name}`, import.meta.url), 'utf8'));
 const analysis = load('bilgin-analysis-benchmark.json');
 const executive = load('bilgin-executive-benchmark.json');
 const temporal = load('bilgin-temporal-benchmark.json');
+const ice3 = load('bilgin-ice3-qualification.json');
 
 const SEEDS = Object.freeze({
   analysis: { seed: analysisBenchmarkSeed, profiles: BENCH_PROFILES },
   executive: { seed: executiveBenchmarkSeed, profiles: EXEC_PROFILES },
-  temporal: { seed: temporalBenchmarkSeed, profiles: TEMPORAL_PROFILES }
+  temporal: { seed: temporalBenchmarkSeed, profiles: TEMPORAL_PROFILES },
+  ice3: { seed: ice3QualificationSeed, profiles: ICE3_PROFILES }
 });
 
 /**
@@ -50,10 +59,14 @@ export const LIVE_CASES = Object.freeze([
   ...['g01', 'g09', 'g31', 'g45'].map((id) => ({ id, data: 'executive', ...pick(executive.scenarios, id) })),
   ...['t12', 't13', 't14', 't24', 't36', 't53'].map((id) => ({ id, data: 'temporal', ...pick(temporal.targeted, id) })),
   { id: 's01', data: 'executive', profile: 'B', direct: 'own-overdue', text: 'Kaç gecikmiş görevim var?' },
-  { id: 's02', data: 'executive', profile: 'B', direct: 'team-done', text: 'Ekibimde kaç tamamlanmış görev var?' }
+  { id: 's02', data: 'executive', profile: 'B', direct: 'team-done', text: 'Ekibimde kaç tamamlanmış görev var?' },
+  // ICE-3: soru kümesinden temsilî ve hedefli vakalar (i01…); vakanın verisi kendi tohumudur (ice3 ya da temporal).
+  ...[['i01', 'q01'], ['i02', 'q02'], ['i03', 'q04'], ['i04', 'q06'], ['i05', 'q14'], ['i06', 'q21'], ['i07', 'q71'], ['i08', 'q17'], ['i09', 'q26'], ['i10', 'q31'],
+    ['i11', 'q44'], ['i12', 'q47'], ['i13', 'q33'], ['i14', 'q32'], ['i15', 'q61'], ['i16', 'q40'], ['i17', 'q41'], ['i18', 'q12'], ['i19', 'q24'], ['i20', 'q69']]
+    .map(([id, source]) => { const item = pick(ice3.scenarios, source); return { ...item, id, source, data: item.seed === 'temporal' ? 'temporal' : 'ice3', ice3: true, text: item.text || item.turns.at(-1).text }; })
 ]);
 
-const selected = selectEvidenceCases(LIVE_CASES, process.env.EVIDENCE_QUALIFICATION_CASES);
+const selected = selectEvidenceCases(LIVE_CASES, process.env.EVIDENCE_QUALIFICATION_CASES ?? LIVE_CASES.filter((item) => !item.ice3).map((item) => item.id).join(','));
 const summary = { model: configuredPlannerModel(), effort: process.env.PLANNER_CLAUDE_EFFORT || null,
   thinkingAllowed: process.env.PLANNER_CLAUDE_THINKING === 'allow',
   expected: selected.length, attempted: 0, passed: 0, failed: 0, skipped: 0, rounds: 0, escalations: 0,
@@ -79,7 +92,7 @@ for (const [index, item] of selected.entries()) {
     const rounds = [];
     const routing = { planner: true, dry: false, escalations: 0 };
     try {
-      const today = item.data === 'temporal' ? temporal.today : item.data === 'executive' ? executive.today : process.env.UI_RUN_DAY ? uiRunDay() : businessDate(NOW);
+      const today = item.ice3 ? ice3.today : item.data === 'temporal' ? temporal.today : item.data === 'executive' ? executive.today : process.env.UI_RUN_DAY ? uiRunDay() : businessDate(NOW);
       const seed = SEEDS[item.data].seed(today);
       const sicil = SEEDS[item.data].profiles[item.profile];
       const names = new Set([...seed.people.map(person => person.DisplayName), ...seed.projects.map(project => project.ProjectName), ...seed.tasks.map(task => task.Title)].filter(Boolean));
@@ -87,14 +100,30 @@ for (const [index, item] of selected.entries()) {
       const provider = qualificationProvider(rounds, { provider: 'claude', routing, expectedModel: summary.model });
       const consoleLines = captureConsole(t);
       const { ask } = phase4eConversation(t, { sicil, seed, provider, now: new Date(`${today}T09:00:00Z`) });
+      for (const turn of (item.turns || []).slice(0, -1)) await ask({ text: turn.text }, item.detail ? { detail: item.detail } : {});
       const result = await ask({ text: item.text }, { ...(item.detail ? { detail: item.detail } : {}), includeText: item.includeText === true });
       const content = String(result.answer.content || '');
       const finish = result.answer.finishReason;
       const cards = result.done.evidenceCards || null;
-      const expected = item.expect || {};
-      const analysisPlan = item.plan?.analysis;
+      const expected = item.ice3 ? {} : item.expect || {};
+      const analysisPlan = item.ice3 ? null : item.plan?.analysis;
       const problems = descriptorProblems(content, cards);
-      if (item.data === 'temporal') problems.push(...temporalViolations(result, expected, { includeText: item.includeText === true }),
+      if (item.ice3) {
+        // ICE-3: kart satırları bağımsız kâhinle, yapısal nüfus beklentisi kâhin nüfusuyla doğrulanır.
+        const view = oracleView({ seed, sicil, today });
+        const normalizedCards = cards ? normalizeEvidenceCards(cards) : null;
+        problems.push(...descriptorOracleProblems(normalizedCards, view).problems.map((problem) => `kâhin: ${problem}`));
+        const allowed = Array.isArray(item.expect?.finish) ? item.expect.finish : [item.expect?.finish || 'stop'];
+        if (!allowed.includes(finish)) problems.push(`bitiş ${finish}; beklenen ${allowed.join('|')}`);
+        if (item.expect?.noCards && normalizedCards?.cards.length) problems.push('kart beklenmiyordu');
+        for (const spec of (finish === 'stop' ? item.expect?.populations || [] : [])) {
+          const ids = oraclePopulation(view, spec.filters, spec.metric);
+          if (ids?.size && !(normalizedCards?.cards || []).some((card) => (card.kind === 'tasks' && card.total === ids.size && card.items.every((row) => ids.has(row.id.toLowerCase())))
+            || (card.kind === 'task' && ids.size === 1 && ids.has(card.items[0].id.toLowerCase())))) {
+            problems.push(`beklenen nüfusun kartı yok: ${spec.metric} ${JSON.stringify(spec.filters)} (${ids.size} görev)`);
+          }
+        }
+      } else if (item.data === 'temporal') problems.push(...temporalViolations(result, expected, { includeText: item.includeText === true }),
         ...temporalPopulationViolations(result, analysisPlan, seed, expected));
       else {
         const planned = analysisPlan && finish === 'stop' ? expectedAnalysisLayers(analysisPlan, seed) : null;
@@ -120,7 +149,7 @@ for (const [index, item] of selected.entries()) {
         && (expectedIds.length === 0 ? !claim.bound : claim.identityVerified))) problems.push('istenen görev sayısı ve üyeliği doğrulanmadı');
       if (finish === 'stop') problems.push(...taskClaimProblems(claims, expected));
       if (finish === 'stop' && (!content.trim() || !result.evidence.length || !/【R\d+】/u.test(content))) problems.push('kanıtlı yanıt yok');
-      if (finish === 'stop' && !claims.some(claim => ['taskCount', 'entityCount', 'percent'].includes(claim.category))) problems.push('beklenen sayısal iddia eksik');
+      if (finish === 'stop' && !item.ice3 && !claims.some(claim => ['taskCount', 'entityCount', 'percent'].includes(claim.category))) problems.push('beklenen sayısal iddia eksik');
       const trace = consoleLines.map(line => { try { return JSON.parse(line); } catch { return null; } })
         .findLast(row => row?.code === 'AI_GROUNDED_TURN')?.context;
       const composed = trace?.presentation?.mode === 'composed';
@@ -140,7 +169,7 @@ for (const [index, item] of selected.entries()) {
       recorded.push({ id: item.id, data: item.data, profile: item.profile, text: item.text, content, finish, evidenceCards: cards });
       assert.equal(rounds.some(round => round.infrastructure && round.purpose !== 'compose'), false, 'planlayıcı altyapı hatası');
       assert.equal(routing.escalations, 0, 'derin modele devir nitelendirmeye girmez');
-      assert.equal(finish, expected.finish || 'stop', 'vaka beklenen biçimde tamamlanmalı');
+      if (!item.ice3) assert.equal(finish, expected.finish || 'stop', 'vaka beklenen biçimde tamamlanmalı');
       assert.deepEqual(entry.problems, [], 'sorunun kapsamı ve beklenen ölçüler doğrulanmalı');
       assert.deepEqual(entry.wrong, [], 'yanlış bağlı iddia olmamalı');
       assert.deepEqual(entry.missing, [], 'gerekçesiz bağsız görev sayısı olmamalı');

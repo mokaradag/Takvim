@@ -1,0 +1,495 @@
+{
+ "notes": "Bellek içi ölçüm; aynı makine, iki ardışık koşu (taban: değişiklik öncesi kod, geçici çalışma ağacı).",
+ "benchmark": {
+  "before": [
+   {
+    "node": "v22.23.5",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 4,
+    "runs": 25,
+    "population": [
+     {
+      "tasks": 100,
+      "sets": 68,
+      "previewRows": 100,
+      "coldMs": 7.487,
+      "samples": 25,
+      "median": 1.184,
+      "p95": 1.871
+     },
+     {
+      "tasks": 1000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 6.39,
+      "samples": 25,
+      "median": 4.126,
+      "p95": 5.472
+     },
+     {
+      "tasks": 5000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 35.365,
+      "samples": 25,
+      "median": 21.199,
+      "p95": 49.432
+     },
+     {
+      "tasks": 20000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 148.258,
+      "samples": 25,
+      "median": 112.315,
+      "p95": 136.191
+     }
+    ],
+    "builder": [
+     {
+      "cards": 7,
+      "anchors": 12,
+      "rows": 210,
+      "descriptorChars": 55624,
+      "build": {
+       "coldMs": 7.202,
+       "samples": 25,
+       "median": 2.104,
+       "p95": 3.55
+      },
+      "clientValidation": {
+       "coldMs": 0.8,
+       "samples": 25,
+       "median": 0.658,
+       "p95": 1.015
+      }
+     },
+     {
+      "cards": 31,
+      "anchors": 48,
+      "rows": 360,
+      "descriptorChars": 100173,
+      "build": {
+       "coldMs": 8.783,
+       "samples": 25,
+       "median": 5.857,
+       "p95": 7.452
+      },
+      "clientValidation": {
+       "coldMs": 1.295,
+       "samples": 25,
+       "median": 1.153,
+       "p95": 2.033
+      }
+     },
+     {
+      "cards": 63,
+      "anchors": 96,
+      "rows": 360,
+      "descriptorChars": 109121,
+      "build": {
+       "coldMs": 7.884,
+       "samples": 25,
+       "median": 7.763,
+       "p95": 10.199
+      },
+      "clientValidation": {
+       "coldMs": 1.262,
+       "samples": 25,
+       "median": 1.287,
+       "p95": 1.373
+      }
+     }
+    ]
+   },
+   {
+    "node": "v22.23.5",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 4,
+    "runs": 25,
+    "population": [
+     {
+      "tasks": 100,
+      "sets": 68,
+      "previewRows": 100,
+      "coldMs": 5.443,
+      "samples": 25,
+      "median": 0.878,
+      "p95": 1.013
+     },
+     {
+      "tasks": 1000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 5.224,
+      "samples": 25,
+      "median": 4.272,
+      "p95": 6.359
+     },
+     {
+      "tasks": 5000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 18.795,
+      "samples": 25,
+      "median": 19.335,
+      "p95": 20.124
+     },
+     {
+      "tasks": 20000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 115.192,
+      "samples": 25,
+      "median": 113.336,
+      "p95": 155.299
+     }
+    ],
+    "builder": [
+     {
+      "cards": 7,
+      "anchors": 12,
+      "rows": 210,
+      "descriptorChars": 55624,
+      "build": {
+       "coldMs": 7.219,
+       "samples": 25,
+       "median": 2.371,
+       "p95": 3.024
+      },
+      "clientValidation": {
+       "coldMs": 0.873,
+       "samples": 25,
+       "median": 0.725,
+       "p95": 0.848
+      }
+     },
+     {
+      "cards": 31,
+      "anchors": 48,
+      "rows": 360,
+      "descriptorChars": 100173,
+      "build": {
+       "coldMs": 7.544,
+       "samples": 25,
+       "median": 6.691,
+       "p95": 8.308
+      },
+      "clientValidation": {
+       "coldMs": 1.345,
+       "samples": 25,
+       "median": 1.397,
+       "p95": 2.337
+      }
+     },
+     {
+      "cards": 63,
+      "anchors": 96,
+      "rows": 360,
+      "descriptorChars": 109121,
+      "build": {
+       "coldMs": 9.651,
+       "samples": 25,
+       "median": 8.856,
+       "p95": 12.331
+      },
+      "clientValidation": {
+       "coldMs": 1.401,
+       "samples": 25,
+       "median": 1.407,
+       "p95": 2.182
+      }
+     }
+    ]
+   }
+  ],
+  "after": [
+   {
+    "node": "v22.23.5",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 4,
+    "runs": 25,
+    "population": [
+     {
+      "tasks": 100,
+      "sets": 68,
+      "previewRows": 100,
+      "coldMs": 2.65,
+      "samples": 25,
+      "median": 0.902,
+      "p95": 1.114
+     },
+     {
+      "tasks": 1000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 4.977,
+      "samples": 25,
+      "median": 5.81,
+      "p95": 6.693
+     },
+     {
+      "tasks": 5000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 18.689,
+      "samples": 25,
+      "median": 21.909,
+      "p95": 33.853
+     },
+     {
+      "tasks": 20000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 100.201,
+      "samples": 25,
+      "median": 117.902,
+      "p95": 144.878
+     }
+    ],
+    "builder": [
+     {
+      "cards": 7,
+      "anchors": 12,
+      "rows": 210,
+      "descriptorChars": 55624,
+      "build": {
+       "coldMs": 7.927,
+       "samples": 25,
+       "median": 2.384,
+       "p95": 3.799
+      },
+      "clientValidation": {
+       "coldMs": 0.951,
+       "samples": 25,
+       "median": 0.75,
+       "p95": 0.854
+      }
+     },
+     {
+      "cards": 31,
+      "anchors": 48,
+      "rows": 360,
+      "descriptorChars": 100173,
+      "build": {
+       "coldMs": 8.015,
+       "samples": 25,
+       "median": 6.816,
+       "p95": 8.277
+      },
+      "clientValidation": {
+       "coldMs": 2.357,
+       "samples": 25,
+       "median": 1.332,
+       "p95": 1.536
+      }
+     },
+     {
+      "cards": 63,
+      "anchors": 96,
+      "rows": 360,
+      "descriptorChars": 109121,
+      "build": {
+       "coldMs": 10.432,
+       "samples": 25,
+       "median": 9.953,
+       "p95": 15.349
+      },
+      "clientValidation": {
+       "coldMs": 1.473,
+       "samples": 25,
+       "median": 1.47,
+       "p95": 1.756
+      }
+     }
+    ]
+   },
+   {
+    "node": "v22.23.5",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 4,
+    "runs": 25,
+    "population": [
+     {
+      "tasks": 100,
+      "sets": 68,
+      "previewRows": 100,
+      "coldMs": 5.69,
+      "samples": 25,
+      "median": 0.898,
+      "p95": 1.357
+     },
+     {
+      "tasks": 1000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 5.035,
+      "samples": 25,
+      "median": 5.025,
+      "p95": 6.429
+     },
+     {
+      "tasks": 5000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 20.742,
+      "samples": 25,
+      "median": 20.386,
+      "p95": 30.103
+     },
+     {
+      "tasks": 20000,
+      "sets": 68,
+      "previewRows": 400,
+      "coldMs": 94.63,
+      "samples": 25,
+      "median": 106.489,
+      "p95": 128.163
+     }
+    ],
+    "builder": [
+     {
+      "cards": 7,
+      "anchors": 12,
+      "rows": 210,
+      "descriptorChars": 55624,
+      "build": {
+       "coldMs": 7.163,
+       "samples": 25,
+       "median": 1.955,
+       "p95": 2.918
+      },
+      "clientValidation": {
+       "coldMs": 0.824,
+       "samples": 25,
+       "median": 0.651,
+       "p95": 0.776
+      }
+     },
+     {
+      "cards": 31,
+      "anchors": 48,
+      "rows": 360,
+      "descriptorChars": 100173,
+      "build": {
+       "coldMs": 8.137,
+       "samples": 25,
+       "median": 9.764,
+       "p95": 11.1
+      },
+      "clientValidation": {
+       "coldMs": 1.583,
+       "samples": 25,
+       "median": 2.054,
+       "p95": 2.182
+      }
+     },
+     {
+      "cards": 63,
+      "anchors": 96,
+      "rows": 360,
+      "descriptorChars": 109121,
+      "build": {
+       "coldMs": 10.995,
+       "samples": 25,
+       "median": 8.125,
+       "p95": 9.137
+      },
+      "clientValidation": {
+       "coldMs": 1.408,
+       "samples": 25,
+       "median": 1.327,
+       "p95": 2.076
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "turns": {
+  "before": [
+   {
+    "id": "q01",
+    "cards": 0,
+    "toolSql": [
+     4
+    ],
+    "median": 39.3,
+    "p95": 46.8,
+    "samples": 10
+   },
+   {
+    "id": "q06",
+    "cards": 2,
+    "toolSql": [
+     5
+    ],
+    "median": 80.3,
+    "p95": 101.7,
+    "samples": 10
+   },
+   {
+    "id": "q44",
+    "cards": 2,
+    "toolSql": [
+     12
+    ],
+    "median": 61.6,
+    "p95": 83.8,
+    "samples": 10
+   },
+   {
+    "id": "q58",
+    "cards": 28,
+    "toolSql": [
+     21
+    ],
+    "median": 352,
+    "p95": 483,
+    "samples": 10
+   }
+  ],
+  "after": [
+   {
+    "id": "q01",
+    "cards": 1,
+    "toolSql": [
+     5
+    ],
+    "median": 40.7,
+    "p95": 58.5,
+    "samples": 10
+   },
+   {
+    "id": "q06",
+    "cards": 2,
+    "toolSql": [
+     5
+    ],
+    "median": 89.5,
+    "p95": 113.4,
+    "samples": 10
+   },
+   {
+    "id": "q44",
+    "cards": 2,
+    "toolSql": [
+     12
+    ],
+    "median": 80.8,
+    "p95": 90.6,
+    "samples": 10
+   },
+   {
+    "id": "q58",
+    "cards": 28,
+    "toolSql": [
+     21
+    ],
+    "median": 289.9,
+    "p95": 412.2,
+    "samples": 10
+   }
+  ]
+ }
+}

@@ -330,15 +330,18 @@ export function incorrectBinding(claim, card, expected = null) {
     return allowed.has(shown) ? null : 'yüzde işlenenlerden çıkmıyor';
   }
   if (category === 'name') {
+    // ICE-3: kart metni denetim ve yön karakterlerini temizleyip boşlukları daraltır; ad karşılaştırması aynı boşluk biçimiyle yapılır.
+    const spaced = text => String(text ?? '').replace(/\s+/gu, ' ').trim();
+    const name = spaced(claim.text);
     if (card.kind === 'task' && !expected?.taskIds) {
-      return card.items.some(item => item.title === claim.text || claim.text.startsWith(`${item.title} · `)) ? null : 'görev kartının adı iddiayla uyuşmuyor';
+      return card.items.some(item => item.title === name || name.startsWith(`${item.title} · `)) ? null : 'görev kartının adı iddiayla uyuşmuyor';
     }
     if (card.kind === 'tasks') {
       if (expected?.kind === 'task') return 'tekil görev adı koleksiyona bağlı';
-      return card.items.some(item => item.title === claim.text || item.project === claim.text)
-        || card.title === claim.text || card.title.startsWith(`${claim.text} · `) ? null : 'görev koleksiyonu iddianın adıyla uyuşmuyor';
+      return card.items.some(item => item.title === name || item.project === name)
+        || card.title === name || card.title.startsWith(`${name} · `) ? null : 'görev koleksiyonu iddianın adıyla uyuşmuyor';
     }
-    return card.title === claim.text || card.title.endsWith(` · ${claim.text}`) || claim.text.endsWith(` · ${card.title}`) ? null : `ad "${claim.text}", kart "${card.title}"`;
+    return card.title === name || card.title.endsWith(` · ${name}`) || name.endsWith(` · ${card.title}`) ? null : `ad "${claim.text}", kart "${card.title}"`;
   }
   return null;
 }

@@ -943,7 +943,10 @@ body.high-contrast .assistant-md a { text-decoration-thickness: 2px; }
 /* ── Etkileşimli kanıt kartları (ICE) ─────────────────────────────
    Doğrulanmış olgunun tetikleyicisi metni değiştirmez: yalnızca ince, tona göre renklenen
    noktalı alt çizgiyle ayırt edilir. Kart Özet'in etkileşimli kartıdır (`rich-tip
-   interactive`, `--z-tooltip`); burada yalnızca `ice-` önekli düzen eklenir. */
+   interactive`, `--z-tooltip`); burada yalnızca `ice-` önekli düzen eklenir.
+   ICE-3: kart başlığı tür etiketi ve başlıktan, gövde ana sayı, grafik ve listeden, alt şerit
+   kaynak ve zamandan oluşur. Grafikler yalnızca tema belirteçlerini kullanır; anlam her zaman
+   etiket ve sayıyla metin olarak da yazılır. */
 .ice-ref {
   --ice-tone: var(--accent);
   cursor: pointer;
@@ -969,39 +972,153 @@ body.high-contrast .assistant-md a { text-decoration-thickness: 2px; }
 .ice-ref:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 body.high-contrast .ice-ref { text-decoration-thickness: 2px; text-decoration-color: var(--ice-tone); }
 
+/* Kart çerçevesi */
 .rich-tip.ice-card {
+  --ice-track: color-mix(in oklab, var(--text-dim) 18%, transparent);
+  --ice-todo: color-mix(in oklab, var(--text-dim) 62%, var(--bg-elev));
+  /* Metin olarak kullanılan durum tonları temanın yazı rengine doğru karıştırılır: renk tonu korunur, açık ve koyu temada
+     küçük metin için WCAG 2.2 AA (4,5:1) kontrastı sağlanır. Çubuk ve şerit dolguları özgün tonlarıyla kalır. */
+  --ice-text-done: color-mix(in oklab, var(--status-done) 62%, var(--text));
+  --ice-text-overdue: color-mix(in oklab, var(--status-overdue) 66%, var(--text));
+  --ice-text-progress: color-mix(in oklab, var(--status-progress) 66%, var(--text));
+  --ice-text-todo: color-mix(in oklab, var(--status-todo) 55%, var(--text));
+  --ice-text-accent: color-mix(in oklab, var(--tip-accent) 74%, var(--text));
+  /* İkincil metin açık temanın ikincil zemininde (alt şerit, tablo başlığı) 4,5:1 sınırının güvenli tarafında kalır. */
+  --ice-text-dim: color-mix(in oklab, var(--text-dim) 82%, var(--text));
   display: flex;
   flex-direction: column;
-  width: min(372px, calc(var(--app-viewport-w, 100vw) - 24px));
+  width: min(384px, calc(var(--app-viewport-w, 100vw) - 24px));
   max-width: none;
-  max-height: min(440px, calc(var(--app-viewport-h, 100vh) - 16px));
+  max-height: min(460px, calc(var(--app-viewport-h, 100vh) - 16px));
+  border-radius: var(--r-lg);
+  font-size: 12.5px;
 }
-.ice-card .rich-tip-head { flex-shrink: 0; }
-.ice-card .rich-tip-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.rich-tip.ice-card.is-single { width: min(330px, calc(var(--app-viewport-w, 100vw) - 24px)); }
-.rich-tip.ice-card .rich-tip-title {
+.rich-tip.ice-card.is-single { width: min(344px, calc(var(--app-viewport-w, 100vw) - 24px)); }
+.rich-tip.ice-card.is-table { width: min(420px, calc(var(--app-viewport-w, 100vw) - 24px)); }
+.rich-tip.ice-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ice-card .rich-tip-head {
+  flex-shrink: 0;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px 11px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--tip-accent) 6%, var(--bg-elev-2)) 0%, var(--bg-elev-2) 100%);
+}
+.ice-card .rich-tip-icon { width: 26px; height: 26px; border-radius: 8px; margin-top: 1px; }
+.rich-tip.ice-card .rich-tip-title { min-width: 0; flex: 1; }
+.ice-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* Tür etiketi cümle biçimindedir: Türkçe büyük harf dönüşümü (i/İ) CSS ile yapılmaz. */
+.ice-eyebrow {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ice-text-dim);
+  line-height: 1.3;
+}
+.ice-title {
   min-width: 0;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  font-weight: 650;
   line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
-.ice-card .rt-list { max-height: none; overflow: visible; }
-.ice-card .rt-list-head { margin-top: 10px; }
+.ice-card .rich-tip-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 12px 14px 14px;
+}
+.ice-card .rich-tip-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ice-card .rt-list { max-height: none; overflow: visible; margin: 10px -14px -14px; padding: 4px 6px 8px; }
+.ice-card .rt-list-head { margin-top: 12px; }
 .ice-card .ice-status-pill { font-size: 10px; }
+/* Kart içindeki durum rozeti metni de aynı erişilebilir tonları kullanır (Özet'in rozeti değişmez). */
+.ice-card .ice-status-pill.status-done { color: var(--ice-text-done); }
+.ice-card .ice-status-pill.status-overdue { color: var(--ice-text-overdue); }
+.ice-card .ice-status-pill.status-progress { color: var(--ice-text-progress); }
+.ice-card .ice-status-pill.status-todo { color: var(--ice-text-todo); }
 
-.ice-metric { display: flex; align-items: baseline; gap: 7px; margin: 0 0 8px; }
-.ice-metric-value {
-  font-size: 22px;
+/* Alt şerit: kaynak ve zaman (kaydırılmaz). */
+.ice-card .rich-tip-foot {
+  flex-shrink: 0;
+  padding: 7px 14px 8px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elev-2);
+}
+.ice-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--ice-text-dim);
+}
+.ice-foot svg { flex-shrink: 0; color: var(--ice-text-dim); }
+.ice-foot-source { font-weight: 600; color: var(--text-muted); }
+.ice-foot-time { font-variant-numeric: tabular-nums; }
+
+/* Ana sayı */
+.ice-hero { display: flex; align-items: baseline; gap: 7px; margin: 0 0 10px; min-width: 0; }
+.ice-hero-value {
+  font-size: 26px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   line-height: 1;
-  color: var(--tip-accent);
+  color: var(--ice-text-accent);
   font-variant-numeric: tabular-nums;
 }
-.ice-metric-label { font-size: 11.5px; color: var(--text-muted); }
+.ice-hero-unit { font-size: 12px; color: var(--text-muted); }
+.ice-hero-aside { margin-left: auto; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ice-hero.is-fact { align-items: center; }
+.ice-hero.is-fact .ice-hero-value { font-size: 22px; letter-spacing: -0.015em; }
+.ice-card.is-kind-compare .ice-hero.is-fact .ice-hero-value { font-size: 18px; line-height: 1.25; }
+/* Yönün iyi ya da kötü olduğu ölçüye bağlıdır (ör. gecikmenin azalması iyidir): simge yalnızca yönü gösterir, değer yargısı
+   taşıyan renk kullanılmaz. */
+.ice-hero-icon { flex-shrink: 0; color: var(--text-muted); }
 
+/* Durum bileşimi */
+.ice-compose { margin: 0 0 12px; }
+.ice-compose-track {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--ice-track);
+}
+.ice-compose-seg { min-width: 3px; flex-basis: 0; }
+.ice-compose-seg.is-done { background: var(--status-done); }
+.ice-compose-seg.is-progress { background: var(--status-progress); }
+.ice-compose-seg.is-todo { background: var(--ice-todo); }
+.ice-compose-overdue { height: 3px; margin-top: 4px; border-radius: 99px; background: var(--ice-track); overflow: hidden; }
+.ice-compose-overdue > span { display: block; height: 100%; border-radius: inherit; background: var(--status-overdue); }
+.ice-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.ice-legend li { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ice-legend b { font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.ice-legend li.is-overdue, .ice-legend li.is-overdue svg { color: var(--ice-text-overdue); }
+.ice-legend-dot { width: 7px; height: 7px; border-radius: 99px; flex-shrink: 0; }
+.ice-legend-dot.is-done { background: var(--status-done); }
+.ice-legend-dot.is-progress { background: var(--status-progress); }
+.ice-legend-dot.is-todo { background: var(--ice-todo); }
+
+/* Bölüm etiketi */
 .ice-section-label {
   display: flex;
   align-items: center;
@@ -1013,43 +1130,47 @@ body.high-contrast .ice-ref { text-decoration-thickness: 2px; text-decoration-co
   color: var(--text-dim);
 }
 .ice-section-hint { font-weight: 500; letter-spacing: 0; }
-.rich-tip.ice-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Sorumlular: ad, ince oran çubuğu ve görev sayısı */
+.ice-people { margin: 0 0 10px; }
 .ice-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin: 0 0 8px;
+  display: grid;
+  gap: 1px;
+  margin: 0 0 4px;
   padding: 0;
   list-style: none;
-  max-height: 72px;
-  overflow-y: auto;
   overscroll-behavior: contain;
 }
+.ice-chips.is-long { max-height: 162px; overflow-y: auto; }
 .ice-chips:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 .ice-chip {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 2px 8px 2px 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  background: var(--bg-elev-2);
-  font-size: 11px;
-  line-height: 1.2;
+  gap: 8px;
+  min-height: 26px;
+  padding: 2px 4px 2px 2px;
+  border-radius: var(--r-sm);
+  font-size: 11.5px;
+  line-height: 1.25;
 }
-.ice-chip.is-muted { padding-left: 8px; color: var(--text-muted); }
-.ice-chip .avatar.sm { --avatar-size: 18px; font-size: 8px; border-width: 1px; }
+.ice-chip:hover { background: var(--bg-hover); }
+.ice-chip.is-muted { grid-template-columns: minmax(0, 1fr) auto; padding-left: 30px; color: var(--text-muted); }
+.ice-chip-avatar { display: inline-flex; }
+.ice-chip .avatar.sm { --avatar-size: 20px; font-size: 8px; border-width: 1px; }
 .ice-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .ice-chip.is-muted .ice-chip-name { color: var(--text-muted); }
-.ice-chip-count { color: var(--text-dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ice-chip-bar { width: 64px; height: 4px; border-radius: 99px; background: var(--ice-track); overflow: hidden; }
+.ice-chip-bar > span { display: block; height: 100%; border-radius: inherit; background: color-mix(in oklab, var(--tip-accent) 80%, var(--text-dim)); }
+.ice-chip-count { min-width: 18px; text-align: right; color: var(--text-muted); font-weight: 650; font-variant-numeric: tabular-nums; }
 
+/* Uyarılar */
 .ice-notice {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  margin: 0 0 6px !important;
-  padding: 6px 8px;
+  gap: 7px;
+  margin: 0 0 8px !important;
+  padding: 7px 9px;
   border-radius: var(--r-sm);
   background: color-mix(in oklab, var(--tip-accent) 9%, transparent);
   color: var(--text-muted);
@@ -1059,44 +1180,121 @@ body.high-contrast .ice-ref { text-decoration-thickness: 2px; text-decoration-co
 .ice-notice svg { flex-shrink: 0; margin-top: 1px; color: var(--tip-accent); }
 .ice-notice.is-quiet { background: transparent; padding: 0 2px; }
 .ice-notice.is-quiet svg { color: var(--text-dim); }
-.ice-time { margin: 0 !important; font-size: 10.5px; color: var(--text-dim) !important; }
 
-.ice-row { min-height: 40px; }
+/* Görev satırları */
+.ice-row { min-height: 44px; gap: 9px; }
 .ice-row.is-static { cursor: default; }
 .ice-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ice-row .rli-name { font-weight: 550; }
 .ice-row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
-.ice-row-tail { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-muted); }
-.ice-row-tail.is-overdue { color: var(--status-overdue); }
-.ice-row-tail.is-done { color: var(--status-done); }
+.ice-row-tail { font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-muted); }
+.ice-row-tail.is-overdue { color: var(--ice-text-overdue); }
+.ice-row-tail.is-done { color: var(--ice-text-done); }
 .ice-row-date { font-size: 10.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ice-row-chevron { flex-shrink: 0; margin-left: -2px; color: var(--text-dim); opacity: .45; transition: opacity .12s ease, transform .12s ease; }
+.ice-row:hover .ice-row-chevron,
+.ice-row:focus-visible .ice-row-chevron { opacity: 1; transform: translateX(1px); }
 
-.ice-facts { display: grid; gap: 5px; margin: 0 0 8px; }
-.ice-facts > div { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 8px; }
+/* Tekil görev ve ölçü listesi */
+.ice-facts { display: grid; gap: 6px; margin: 0 0 10px; }
+.ice-facts > div { display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; gap: 10px; min-height: 22px; }
 .ice-facts dt { font-size: 11px; color: var(--text-dim); }
 .ice-facts dd { margin: 0; min-width: 0; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
-.ice-facts dd.is-overdue { color: var(--status-overdue); font-weight: 600; }
-.ice-facts dd.is-done { color: var(--status-done); font-weight: 600; }
-.ice-facts dd.ice-progress { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.ice-progress .rt-bar { display: block; flex: 1; margin: 0; }
-.ice-progress .rt-bar > span { display: block; height: 100%; background: var(--tip-accent); border-radius: inherit; }
-.ice-open { justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--accent); }
-/* ICE-2: ölçü değerleri, varlık koleksiyonu tablosu, hesap ve karşılaştırma kartları. */
-.ice-facts dd.ice-num { font-variant-numeric: tabular-nums; font-weight: 600; }
+.ice-facts dd.is-overdue { color: var(--ice-text-overdue); font-weight: 650; }
+.ice-facts dd.is-done { color: var(--ice-text-done); font-weight: 650; }
+.ice-facts dd.ice-num { font-variant-numeric: tabular-nums; }
+.ice-facts.is-metrics dd.ice-num { font-weight: 650; }
 .ice-facts.is-metrics > div { grid-template-columns: minmax(118px, max-content) minmax(0, 1fr); }
-.rich-tip.ice-card.is-table { width: min(400px, calc(var(--app-viewport-w, 100vw) - 24px)); }
-.ice-table-wrap { margin: 0 0 8px; border: 1px solid var(--border); border-radius: var(--r-sm); }
-.ice-card .rich-tip-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.ice-table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.ice-table th, .ice-table td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
-.ice-table thead th { position: sticky; top: 0; background: var(--bg-elev); color: var(--text-dim); font-weight: 600; font-size: 10.5px; white-space: normal; vertical-align: bottom; }
-.ice-table th:first-child { text-align: left; width: 38%; white-space: normal; overflow-wrap: anywhere; color: var(--text); font-weight: 500; }
-.ice-table thead th:first-child { color: var(--text-dim); font-weight: 600; }
-.ice-table tbody tr:last-child th, .ice-table tbody tr:last-child td { border-bottom: 0; }
-.ice-formula { display: grid; gap: 3px; margin: 0 0 8px !important; padding: 7px 9px; border-radius: var(--r-sm); background: color-mix(in oklab, var(--tip-accent) 7%, var(--bg-elev));
-  font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.ice-formula .ice-section-label { margin: 0; }
-.ice-note { margin: 0 0 6px !important; font-size: 11px; color: var(--text-muted) !important; }
+.ice-facts dd.ice-progress { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ice-progress .rt-bar { display: block; flex: 1; height: 6px; margin: 0; background: var(--ice-track); }
+.ice-progress .rt-bar > span { display: block; height: 100%; background: var(--tip-accent); border-radius: inherit; }
+.ice-open { justify-content: space-between; min-height: 40px; font-size: 12px; font-weight: 600; color: var(--ice-text-accent); }
 .ice-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Bileşen ve karşılaştırma çubukları */
+.ice-bars { display: grid; gap: 8px; margin: 0 0 10px; padding: 0; list-style: none; }
+.ice-bars li {
+  --ice-bar: var(--tip-accent);
+  display: grid;
+  grid-template-columns: minmax(0, 42%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+}
+.ice-bars li.is-overdue { --ice-bar: var(--status-overdue); }
+.ice-bars li.is-done { --ice-bar: var(--status-done); }
+.ice-bars li.is-progress { --ice-bar: var(--status-progress); }
+.ice-bars li.is-due { --ice-bar: var(--c-amber); }
+.ice-bars li.is-neutral { --ice-bar: color-mix(in oklab, var(--accent) 85%, var(--text-dim)); }
+.ice-bars.is-compare li.is-previous { --ice-bar: color-mix(in oklab, var(--tip-accent) 42%, var(--ice-track)); }
+.ice-bar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.ice-bar-track { height: 6px; border-radius: 99px; background: var(--ice-track); overflow: hidden; }
+.ice-bar-track > span { display: block; height: 100%; border-radius: inherit; background: var(--ice-bar); }
+.ice-bar-value { min-width: 24px; text-align: right; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* Hesap şeridi */
+.ice-ratio { margin: 0 0 10px; }
+.ice-ratio-track { height: 10px; border-radius: 99px; background: var(--ice-track); overflow: hidden; }
+.ice-ratio-track > span { display: block; height: 100%; border-radius: inherit; background: var(--tip-accent); }
+.ice-ratio-legend { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; font-size: 11px; color: var(--text-muted); }
+.ice-ratio-legend span:last-child { text-align: right; }
+.ice-ratio-legend b { font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.ice-formula {
+  display: grid;
+  gap: 3px;
+  margin: 0 0 8px !important;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid color-mix(in oklab, var(--tip-accent) 16%, var(--border));
+  background: color-mix(in oklab, var(--tip-accent) 5%, var(--bg-elev));
+  font-size: 12px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ice-formula .ice-section-label { margin: 0; }
+.ice-formula-text { font-family: var(--font-mono); font-size: 11.5px; }
+.ice-note { margin: 0 0 6px !important; font-size: 11px; color: var(--text-muted) !important; }
+
+/* Varlık koleksiyonu tablosu */
+.ice-table-wrap { margin: 0 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.ice-table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ice-table th, .ice-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.ice-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elev-2);
+  color: var(--ice-text-dim);
+  font-weight: 600;
+  font-size: 10.5px;
+  white-space: normal;
+  vertical-align: bottom;
+}
+.ice-table th:first-child { text-align: left; width: 38%; white-space: normal; overflow-wrap: anywhere; color: var(--text); font-weight: 500; }
+.ice-table thead th:first-child { color: var(--ice-text-dim); font-weight: 600; }
+/* Kısa sayı sütunu başlıkları (ör. "7 gün") sayı ile birimin arasından bölünmez. */
+.ice-table thead th:not(:first-child) { white-space: nowrap; }
+.ice-table tbody tr:last-child th, .ice-table tbody tr:last-child td { border-bottom: 0; }
+.ice-table tbody tr:hover { background: var(--bg-hover); }
+.ice-table td.is-lead { font-weight: 650; color: var(--text); }
+.ice-cell-bar { display: inline-block; vertical-align: middle; width: 36px; height: 4px; margin-right: 7px; border-radius: 99px; background: var(--ice-track); overflow: hidden; }
+.ice-cell-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--tip-accent); }
+.ice-cell-value { display: inline-block; min-width: 14px; }
+
+/* Dar görünüm: kart kenarlara yaklaşır, çubuk sütunları daralır. */
+@media (max-width: 420px) {
+  .rich-tip.ice-card,
+  .rich-tip.ice-card.is-single,
+  .rich-tip.ice-card.is-table { width: calc(var(--app-viewport-w, 100vw) - 16px); }
+  .ice-chip-bar { width: 44px; }
+  .ice-cell-bar { width: 24px; margin-right: 5px; }
+  .ice-bars li { grid-template-columns: minmax(0, 46%) minmax(0, 1fr) auto; gap: 8px; }
+}
+body.high-contrast .ice-compose-track,
+body.high-contrast .ice-bar-track,
+body.high-contrast .ice-ratio-track,
+body.high-contrast .ice-chip-bar,
+body.high-contrast .ice-cell-bar { outline: 1px solid var(--border-strong); outline-offset: 0; }
 
 /* ── Hareket ───────────────────────────────────────────────────── */
 @keyframes rota-assistant-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
@@ -1116,6 +1314,7 @@ body.high-contrast .ice-ref { text-decoration-thickness: 2px; text-decoration-co
   .rota-assistant-launcher,
   .rota-assistant-launcher-dot,
   .ice-ref,
+  .ice-row-chevron,
   .rich-tip.ice-card { animation: none !important; transition: none !important; }
 }
 body.reduce-motion .rota-assistant,
@@ -1124,6 +1323,7 @@ body.reduce-motion .rota-assistant *::after,
 body.reduce-motion .rota-assistant-launcher,
 body.reduce-motion .rota-assistant-launcher-dot,
 body.reduce-motion .ice-ref,
+body.reduce-motion .ice-row-chevron,
 body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: none !important; }
 
 @media print {

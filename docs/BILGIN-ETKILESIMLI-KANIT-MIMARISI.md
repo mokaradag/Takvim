@@ -1,6 +1,6 @@
 # Bilgin — Etkileşimli Kanıt Kartları Mimarisi (ICE)
 
-Bu belge ICE-1'in ve ICE-2'nin mimarisini, sözleşmelerini ve sınırlarını tanımlar (ICE-2 eklemeleri §9–§13). Kapsam ve artımlar
+Bu belge ICE-1'in, ICE-2'nin ve ICE-3'ün mimarisini, sözleşmelerini ve sınırlarını tanımlar (ICE-2 eklemeleri §9–§13, ICE-3 eklemeleri §15–§19). Kapsam ve artımlar
 [yol haritasında](BILGIN-ETKILESIMLI-KANIT-YOL-HARITASI.md), kabul ölçütleri
 [kabul matrisinde](BILGIN-ETKILESIMLI-KANIT-KABUL-MATRISI.md) bulunur.
 
@@ -35,9 +35,9 @@ Bağ, olgunun cümleye dönüştüğü noktada kurulur:
 
 Ayrıntı bloğu, aynı kanıtın giriş cümlesi işaretli biçimiyle yeniden çizilerek bağlanır; yeniden çizimin işaretsiz biçimi
 çizilmiş ayrıntıyla birebir aynı değilse bağ kurulmaz. Model seçimi olmayan yanıtta (`NO_CHOICE`) gösterilen doğrulanmış
-anlatımda yalnızca düzen sayfasındaki görev araması gruplarının KENDİ sayım cümlesi bağlanır (`bindNarrativeLeads`): cümle
+anlatımda ICE-1'de yalnızca düzen sayfasındaki görev araması gruplarının KENDİ sayım cümlesi bağlanıyordu (`bindNarrativeLeads`): cümle
 anlatımda tam bir kez geçmeli ve başka grubun cümlesiyle aynı olmamalıdır. Bu bir sayı ya da ad araması değildir; bağın
-kanıtı, cümleyi üreten gruptur.
+kanıtı, cümleyi üreten gruptur. ICE-3 bu kuralı ayrıntı bloğunun tamamına genişletti (§15).
 
 Bağ nesnesi (`bind`) yalnızca sunucuda yaşar: `{ type: 'tasks', evidenceId, count, title, tone }` ya da
 `{ type: 'task', evidenceId, taskId }`. Aynı kanıt kimliği birden çok iddiayı destekleyebildiği için kart
@@ -166,7 +166,8 @@ kök nedenlerinden biriydi. En kötü durum: tanımlayıcının JSON uzunluğu 2
 - Kart, Özet'teki etkileşimli kart bileşeni `HoverListCard` ile çizilir (`--z-tooltip` katmanı, portal, görünüm
   sınırı yerleşimi). ICE için eklenen seçenekler isteğe bağlıdır ve mevcut kullanımları değiştirmez:
   `renderItem` üçüncü bağımsız değişkeni (kapat), kart sınıfı ve rolü, klavyeyle sabitlenince odağın karta
-  taşınıp kapanışta tetikleyiciye dönmesi, dış kaydırmada kapanma.
+  taşınıp kapanışta tetikleyiciye dönmesi, dış kaydırmada tetikleyiciye bağlı kalma (tetikleyici görünür alandan çıkınca kapanma; ICE-3, §18)
+  ve kaydırılmayan alt şerit (`footer`, ICE-3).
 - Satırlar Özet görev satırının (`rt-list-item`) biçimini kullanır; durum rozeti kanıttaki durumdan çizilir.
 
 ## 8. Başarım
@@ -203,7 +204,9 @@ satırda toplanır (`statusTotals(facts, today, members)`, grup döngüleri, ki�
   sınırlı bir okuma yapılır (görev aramasının sayfa okumasıyla aynı yol). Sayı başına sorgu yoktur.
 - Portföy sayıları ve görev üyeliği aynı sınırlı SQL görüntüsünden üretilir. Önizleme için yeniden okunan görevler her ölçünün
   ilk görev kimliği kümesiyle karşılaştırılır. Aynı sayıda kalan ama üyeliği değişen projenin kümeleri düşer. Toplam kümeleri
-  yalnızca bütün projeler sayfada ve üyelikleri uyumluysa kaydedilir.
+  (`data.totals.*`) sayfadaki değil kaynağa uyan BÜTÜN görünür projelerin toplamıdır ve yalnızca bütün görünür projelerin
+  üyelikleri doğrulandığında kaydedilir; sayfa kesik olsa da (ör. 15 projenin 10'u listelenirken) toplam kümesi bütün projeleri
+  kapsar. (ICE-3 bağımsız kâhini bu tanımı ölçerek doğruladı; önceki "bütün projeler sayfada" ifadesi eksikti.)
 - Kart okumaları isteğe bağlıdır: okuma hatası aracın sonucunu bozmaz, yalnızca kayıt yapılmaz; iptal/oturum/yetki hataları yayılır.
 - Kayıt defterde `cardPopulation` olarak durur; yalnızca `requestEntries({ forCards: true })` görür. Model zarfına, kalıcı
   kanıta, özete, günlüğe ve tarayıcıya gitmez. Önizleme satırları kaydedilen nüfusun alt kümesidir; son yetki yeniden doğrulaması
@@ -254,6 +257,81 @@ vurgusuzdur ve bağlanmaz (satırlar zaten görünür). Model düzeni kapalıyke
 - İlk ICE-2 koşusunda kayıt kurulumu en kötü durumda (20.000 görev, 107 küme) ~112 ms (gecikme günü sıralama öncesinde bir kez hesaplanır).
 - İlk ICE-2 koşusunda tarayıcıda tıklamadan görünür karta medyan 17,0 ms, p95 21,7 ms; kart açma ve incelemede ağ isteği yoktur.
 
+## 15. ICE-3 — yalın doğrulanmış anlatımda kanıt bağı
+
+**Kök neden.** En temel sorular ("Kaç açık görevim var?", "Sorumlusu belirlenmemiş kaç görev var?") tek önermeli değer istekleridir.
+Model düzeni açıkken de düzen sayfasında seçim olmadığı için (`NO_CHOICE`) yanıt sunucunun doğrulanmış anlatımıyla gösterilir. Bu dalda
+ICE-1'den beri yalnızca görev araması gruplarının kendi sayım cümlesi bağlanıyordu; görev özeti, iş yükü ve portföy değerleri
+("Sorumlusu olduğunuz **5** açık görev bulunuyor.") kartsız kalıyordu. ICE-2 kıyas kümesi analiz planlarından oluştuğu için açık orada
+görünmedi (165 senaryoda değişiklik yalnızca 1 ad bağı); ICE-3 soru kümesi bunu ortaya çıkardı.
+
+**Giderim (`bindNarrativeLeads`, `src/domain/ai/groundedComposition.js`).** Düzen sayfasının her ayrıntı bloğu aynı parçalardan işaretli
+biçimiyle yeniden çizilir (`renderGroupDetails` + `factDetailBind`). Blok yalnızca şu koşulların HEPSİ sağlanırsa işaretli biçimiyle
+değiştirilir: blok anlatımda tam bir kez geçer, başka bir bloğun metniyle aynı değildir ve yeniden çizimin işaretsiz biçimi blokla
+bayt bayt aynıdır. Bağlar sunucu düzeninin ayrıntı bağlarıyla aynı kurucudan gelir (`factDetailBind` modül düzeyine taşındı; sunucu
+düzeni ve anlatım yolu artık tek kurucuyu kullanır) ve kart kurucusu her birini kanıt yükünden ve canlı nüfus kaydından yeniden doğrular.
+Bloğu bağlanamayan görev araması grubunda ICE-1 kuralı sürer. Sayı ya da ad araması, metin ofseti ya da modele giden yeni içerik yoktur.
+
+**Sınır.** Model düzeni yapılandırmayla kapalıyken (`MERGEN_ROTA_AI_ANSWER_COMPOSITION=false`) düzen sayfası kurulmaz ve yalın anlatım
+(`verdict` yolu) kartsız kalır (sınama: `test/ai-evidence-cards-ice3.test.mjs`).
+
+**Etki.** Yalın değer yanıtı artık kart taşıdığı için, nüfus önizlemesinin sorumlu adları gerektiğinde tur başına kimlikle sınırlı tek
+isteğe bağlı okuma eklenir (ölçüm: ICE-3 soru kümesinde araç SQL deyimi 4 → 5; kabul matrisi).
+
+## 16. Kart sözleşmesi sürüm 2 — ICE-3 isteğe bağlı grafik alanları
+
+Sürüm değişmedi (`EVIDENCE_CARD_VERSION = 2`): alanlar isteğe bağlıdır, eski istemci onları yok sayar, yeni istemci yokluklarında
+grafik çizmez. Her alan `normalizeEvidenceCards` ile katı doğrulanır; tutarsız ya da bozuk alan bütün tanımlayıcıyı düşürür.
+
+| Alan | Kart | Sunucu kuralı | Tarayıcı doğrulaması |
+| --- | --- | --- | --- |
+| `breakdown: { todo, inProgress, done, overdue }` | `tasks` | Yalnızca kart nüfusun BÜTÜN satırlarını gösterdiğinde kartın kendi satırlarından sayılır; kısmi önizlemede gönderilmez. | Satır sayısı = toplam; durumların toplamı = toplam; dört sayı satırlardan sayılanlarla birebir aynı; başka kart türünde bulunamaz. |
+| `metrics[].n` | varlık, `calc`, `compare` | Ölçünün doğrulanmış tam sayısı (yalnızca orantı için). | Görünen değer `n`'nin Türkçe ya da İngilizce biçimiyle birebir aynı olmalı; 0…1.000.000 tam sayı. |
+| `share: { base, parts, tones }` | `person`, `project`, `unit` | Aracın sayım tanımından alt küme ilişkisi: iş yükünde devam eden/gecikmiş/yakın terminli ⊆ açık iş; görev özeti grubunda açık/gecikmiş/tamamlanan ⊆ grubun görevleri; portföyde açık/gecikmiş/yakın terminli/tamamlanan ⊆ projenin bütün görünür görevleri (portföy kartına bu yüzden "Görev" toplamı eklendi). Parça > taban ya da taban 0 ise gönderilmez. | Sıralar tekil ve aralıkta; taban pozitif ve sayılı; her parça ≤ taban; ton bilinen bir tondur. |
+
+Grafik alanları kimlik, Sicil, kanıt kimliği ya da alan yolu taşımaz; kalıcı kayda, kanıt JSON'una, günlüğe ve model bağlamına girmez.
+
+## 17. ICE-3 kart deneyimi ve grafik ilkeleri
+
+- **Yapı:** başlıkta tür etiketi (ör. "Görev kanıtı", "Proje", "Doğrulanmış hesap") ve iki satırla sınırlı başlık; gövdede ana sayı, grafik,
+  bölümler ve liste; kaydırılmayan alt şeritte kaynak ("Doğrulanmış Rota verisi") ve yanıt anı. `HoverListCard`'a mevcut kullanımları
+  değiştirmeyen isteğe bağlı `footer` seçeneği eklendi.
+- **Grafikler:** görev koleksiyonunda durum bileşimi şeridi (en az iki durum varsa) ve gecikme satırı (gecikme kartın tonundan
+  çıkmıyorsa); tam ve en az iki kişilik sorumlu listesinde kişi başına oran çubuğu; varlık kartında tabana oranlanan bileşen çubukları;
+  koleksiyon tablosunun ilk sayı sütununda satır içi çubuk; hesapta pay/payda şeridi; karşılaştırmada iki değerin ortak sıfır tabanlı
+  ölçeği. Kısmi önizlemede bileşim ve kişi çubuğu yoktur.
+- **Doğruluk ilkeleri:** çubuklar yalnızca tanımlayıcının doğrulanmış tam sayılarından ve sıfır tabanlı orantıyla çizilir; tarayıcı yeni
+  sayı yazmaz; sıfır değer boş çubuktur; sıfır olmayan değer en az görünür bir çizgi alır. Yön simgesi değer yargısı taşıyan renk
+  kullanmaz (azalışın iyi ya da kötü olduğu ölçüye bağlıdır).
+- **Erişilebilirlik:** çubuklar ve şeritler `aria-hidden`; her çubuğun etiketi ve sayısı metin olarak yazılır; avatar baş harfleri yanındaki
+  adın tekrarı olduğu için kartta süsleme olarak işaretlenir. Metin olarak kullanılan durum tonları tema yazı rengine doğru karıştırılır
+  (`--ice-text-*`): açık ve koyu temada küçük metin 4,5:1'i sağlar. Hareket azaltma tercihi kart geçişlerini kapatır.
+
+## 18. ICE-3 — kart tetikleyiciye bağlı kalır
+
+**Kök neden.** Görünür alanın altındaki bir çapaya klavyeyle odaklanıldığında tarayıcı çapayı görünür alana kaydırır; odakla açılan kart
+bu kaydırmanın olayıyla anında kapanıyordu ("kart dışındaki kaydırma kartı kapatır" kuralı). Dokunmatik ve yatay küçük görünümde de
+aynı durum yaşanıyor, ardından gelen Esc kart yerine paneli kapatıyordu.
+
+**Giderim (`HoverListCard`, `closeOnScroll`).** Dış kaydırmada tetikleyici pencerede ve onu kırpan kaydırma kaplarında en az kısmen
+görünürse kart yeniden konumlanır; tetikleyici görünür alandan çıkınca kart kapanır. Boyutsuz (çizilmemiş) tetikleyici görünür sayılmaz.
+Böylece kopmuş kart kalmaz ve kazara kapanma önlenir.
+
+## 19. ICE-3 bağımsız kâhin (yalnızca sınama)
+
+`test/helpers/evidenceOracle.mjs` üretim modüllerini kullanmadan ham sentetik satırlardan görünürlüğü, kapsamı ve ölçü tanımlarını
+kendi kurallarıyla hesaplar. İki düzeyde kullanılır:
+
+1. **Kayıt düzeyi** (`test/ai-evidence-population-oracle.test.mjs`): görev özeti, iş yükü ve portföy araçları gerçek yetki bağlamı ve SQL
+   ikiziyle çalışır; her kayıtlı kümenin büyüklüğü, önizleme üyeliği ve satır izdüşümü bağımsız nüfusla karşılaştırılır.
+2. **Teslim düzeyi** (`test/ai-evidence-ice3-qualification.test.mjs`, `scripts/evidence-qualification.mjs`): teslim edilen her kart
+   satırının görünürlüğü, başlığı, projesi, durumu, gecikmesi, tarihleri ve sorumluları; tonlu görev kartında ölçüye uymayan satır
+   olmaması; vakanın yapısal nüfus beklentisi.
+
+Kâhin yanıt metnini okumaz; girdileri araç çağrısının yapısal süzgeçleri, alan yolları, satır kimlikleri ve tanımlayıcının yapısal
+alanlarıdır. Kapsamadığı alanlar (saat bütçesi, gecikme yaşlandırma kovası, termin ve tarih dizisi grupları, örtüşen gruplamanın
+"diğer" satırı) ayrıca sayılır.
+
 ## 14. Dosya haritası
 
 | Dosya | Sorumluluk |
@@ -280,4 +358,10 @@ vurgusuzdur ve bağlanmaz (satırlar zaten görünür). Model düzeni kapalıyke
 | `src/server/ai/tools/rota/taskTools.js`, `peopleTools.js`, `projectTools.js` | ICE-2: görev özeti, iş yükü ve portföy kayıtları. |
 | `src/domain/ai/analyticalFindings.js`, `temporalFindings.js`, `evidenceNarrative.js` | ICE-2: bulgu, dönem ve ayrıntı cümlelerinin bağları. |
 | `test/helpers/evidenceCoverage.mjs`, `test/ai-evidence-coverage.test.mjs` | ICE-2: kapsam muhasebesi (uygulamadan bağımsız sınıflama). |
-| `scripts/evidence-qualification.mjs` | Geliştirme: canlı model ile kanıt kartı nitelendirmesi. |
+| `scripts/evidence-qualification.mjs` | Geliştirme: canlı model ile kanıt kartı nitelendirmesi (ICE-3: `ice3` vakaları ve bağımsız kâhin). |
+| `src/domain/ai/groundedComposition.js` | ICE-3: `factDetailBind` (ortak ayrıntı bağı) ve genişletilmiş `bindNarrativeLeads`. |
+| `test/helpers/evidenceOracle.mjs`, `test/helpers/ice3QualificationSeed.mjs` | ICE-3: bağımsız kâhin ve nitelendirme tohumu. |
+| `test/fixtures/bilgin-ice3-qualification.json`, `test/ai-evidence-ice3-qualification.test.mjs` | ICE-3: 71 senaryolu belirlenimci soru kümesi. |
+| `test/ai-evidence-population-oracle.test.mjs`, `test/ai-evidence-cards-ice3.test.mjs` | ICE-3: kayıt kâhini; grafik sözleşmesi, çizim, etkileşim ve güvenlik. |
+| `scripts/evidence-card-benchmark.mjs` | Geliştirme: kayıt, kart kurucusu ve tarayıcı doğrulaması başarım ölçümü. |
+| `scripts/ui-acceptance/fakeDriver.mjs` | Geliştirme: `UI_SEED=ice3` (ICE-3 nitelendirme verisiyle gerçek uygulama). |

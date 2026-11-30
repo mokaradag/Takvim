@@ -732,6 +732,30 @@ export function useReveal() {
   return [ref, visible];
 }
 
+/**
+ * Öğe pencerede ve onu kırpan bütün kaydırma kaplarında en az kısmen görünür mü? Boyutsuz (çizilmemiş) öğe görünür sayılmaz.
+ */
+function anchorVisible(element) {
+  if (!element?.isConnected) return false;
+  const rect = element.getBoundingClientRect();
+  if (!rect.width && !rect.height) return false;
+  let top = Math.max(rect.top, 0);
+  let left = Math.max(rect.left, 0);
+  let bottom = Math.min(rect.bottom, window.innerHeight);
+  let right = Math.min(rect.right, window.innerWidth);
+  const clips = (value) => value === 'auto' || value === 'scroll' || value === 'hidden' || value === 'clip';
+  for (let node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+    const style = window.getComputedStyle(node);
+    if (!clips(style.overflowY) && !clips(style.overflowX)) continue;
+    const clip = node.getBoundingClientRect();
+    top = Math.max(top, clip.top);
+    left = Math.max(left, clip.left);
+    bottom = Math.min(bottom, clip.bottom);
+    right = Math.min(right, clip.right);
+  }
+  return bottom > top && right > left;
+}
+
 // HoverListCard imlece bağlı olmayan etkileşimli karttır;
 // Tooltip öğesinden farklı olarak imleci izlemez ve işaretçi olaylarını alır,
 // böylece içindeki uzun liste kaydırılabilir.
@@ -743,14 +767,16 @@ export function useReveal() {
 // - `manageFocus`: klavyeyle sabitlenen kartta odak ilk düğmeye taşınır; kart kapanınca tetikleyiciye döner,
 //   odak kartın dışına çıkınca kart kapanır.
 // - `canOpen`: açma yolunda yeniden denetlenen geçerlilik koşulu.
-// - `closeOnScroll`: kart dışındaki bir kaydırma kartı kapatır (kaydırılan metinden kopmuş kart kalmaz).
+// - `closeOnScroll`: kart dışındaki kaydırmada kart tetikleyicisine bağlı kalır; tetikleyici görünür alandan çıkınca kart kapanır
+//   (kaydırılan metinden kopmuş kart kalmaz; odak ya da dokunuşun kendi kaydırması kartı kapatmaz).
 // - `hideListHead`: liste başlığı satırı çizilmez.
 // - `hideList` (ICE-2): liste bölümü (başlık ve satırlar) hiç çizilmez; kart yalnızca özetten oluşur (ör. hesap kartı).
+// - `footer` (ICE-3): kaydırılan gövdenin dışında, kartın altında sabit kalan bilgi şeridi (ör. kanıtın kaynağı ve zamanı).
 export function HoverListCard({
   children, title, icon, accent, summary, items = [], renderItem,
   listLabel = 'Görevler', listHint, onViewAll, emptyText = 'Kayıt yok.',
   wrapperStyle, wrapperClass = 'hovercard-trigger',
-  cardClass = '', cardLabel, scrollLabel, triggerLabel, manageFocus = false, closeOnScroll = false, hideListHead = false, hideList = false, canOpen, focusFallbackRef
+  cardClass = '', cardLabel, scrollLabel, triggerLabel, manageFocus = false, closeOnScroll = false, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
 }) {
   const [show, setShow] = useSx(false);
   const [pos, setPos] = useSx({ x: 0, y: 0, ready: false });
@@ -863,16 +889,19 @@ export function HoverListCard({
       && !keyboardOwnedElsewhere(trigger?.closest('[data-focus-scope]'))) fallback.focus({ preventScroll: true });
   }, [focusFallbackRef]);
 
-  // Kart dışındaki kaydırma kartı kapatır (yalnızca `closeOnScroll`).
+  // Kart dışındaki kaydırma (yalnızca `closeOnScroll`): kart tetikleyicisine bağlı kalır. Tetikleyici görünür alanda (pencere ve
+  // kırpan kaydırma kapları içinde) kaldıkça kart yeniden konumlanır; tetikleyici görünür alandan çıkınca kart kapanır. ICE-3: odak
+  // ya da dokunuşla açılan kartın tetikleyiciyi görünür alana getiren kaydırması kartı artık kendiliğinden kapatmaz.
   useEx(() => {
     if (!closeOnScroll || !show) return undefined;
     const onScroll = (event) => {
       if (cardRef.current && event.target instanceof Node && cardRef.current.contains(event.target)) return;
-      closeNow();
+      if (anchorVisible(wrapRef.current)) place();
+      else closeNow();
     };
     window.addEventListener('scroll', onScroll, true);
     return () => window.removeEventListener('scroll', onScroll, true);
-  }, [closeOnScroll, show, closeNow]);
+  }, [closeOnScroll, show, closeNow, place]);
 
   // Odak yönetimli kart, kendi penceresi klavyenin sahibiyken Esc'i pencere tuzağından önce işler.
   useEx(() => {
@@ -962,6 +991,7 @@ export function HoverListCard({
           </div>
         )}
       </div>
+      {footer && <div className="rich-tip-foot">{footer}</div>}
     </div>,
     document.body
   );

@@ -9,16 +9,18 @@ import { fmt } from '../../../scheduling/dates';
 import { evidenceTimeLabel } from './assistantPresentation.js';
 
 /**
- * Bilgin etkileşimli kanıt kartı (ICE-1, ICE-2).
+ * Bilgin etkileşimli kanıt kartı (ICE-1, ICE-2, ICE-3).
  *
- * ICE-2 kart türleri: tekil kişi/proje/örgüt birimi (doğrulanmış ölçüler ve görev önizlemesi), bunların koleksiyonları (ad ve
- * sütun başına sayı), hesap (pay, payda, işlem ve sonuç) ve karşılaştırma (iki değer ve fark). Bütün metinler ve sayılar
- * sunucunun doğrulanmış tanımlayıcısındandır; tarayıcı hiçbir değeri yeniden hesaplamaz.
+ * Kart türleri: görev koleksiyonu ve tekil görev; tekil kişi/proje/örgüt birimi ve bunların koleksiyonları; doğrulanmış hesap
+ * (pay, payda, işlem, sonuç) ve karşılaştırma (iki değer ve fark). Bütün metinler ve sayılar sunucunun doğrulanmış, yetkili ve
+ * geçici tanımlayıcısındandır; tarayıcı hiçbir değeri yeniden hesaplamaz ve yeni sayı yazmaz.
  *
- * Kart içeriği sunucunun doğrulanmış, yetkili ve geçici tanımlayıcısıdır; tarayıcı yalnızca çizer. Değerler kanıtın
- * üretildiği andaki değerlerdir (durum, gecikme, termin): canlı görev verisiyle değiştirilmez. Görev ayrıntısı mevcut
- * `openTask(görevKimliği)` sözleşmesiyle açılır; olağan görev erişim kuralları orada uygulanır. Kart Özet'teki etkileşimli
- * kart bileşenini (`HoverListCard`) ve görev satırı biçimini kullanır.
+ * ICE-3 grafikleri yalnızca tanımlayıcının yapısal sayılarından çizilir ve hiçbir zaman tek bilgi kaynağı değildir: her çubuğun
+ * yanında etiketi ve doğrulanmış sayısı metin olarak yazılır, çubuklar yardımcı teknolojiden gizlenir. Orantı sıfır tabanlıdır;
+ * kısmi önizlemede bileşim gösterilmez (sunucu da göndermez). Renk anlamı tek başına taşımaz: etiket, sayı ve simge birlikte kullanılır.
+ *
+ * Değerler kanıtın üretildiği andaki değerlerdir (durum, gecikme, termin); canlı görev verisiyle değiştirilmez. Görev ayrıntısı
+ * mevcut `openTask(görevKimliği)` sözleşmesiyle açılır; olağan görev erişim kuralları orada uygulanır.
  */
 
 /** Kabuğun görev açma eylemi (AssistantShell sağlar). Sağlanmazsa satırlar yalnızca bilgi gösterir. */
@@ -32,6 +34,21 @@ const TONES = Object.freeze({
   unassigned: { accent: 'var(--text-muted)', icon: Icons.Users },
   neutral: { accent: 'var(--accent)', icon: Icons.Layers }
 });
+
+/** Kart türünün üst etiketi (başlığın üstündeki küçük sınıf adı). */
+const KIND_LABELS = Object.freeze({
+  tasks: 'Görev kanıtı', task: 'Görev', person: 'Kişi', project: 'Proje', unit: 'Örgüt birimi',
+  people: 'Kişiler', projects: 'Projeler', units: 'Örgüt birimleri', calc: 'Doğrulanmış hesap', compare: 'Karşılaştırma'
+});
+
+const formatCount = (value) => new Intl.NumberFormat('tr-TR').format(value);
+/** Sıfır tabanlı orantı (0–1); geçersiz değerde 0. */
+const ratio = (value, max) => (Number.isFinite(value) && Number.isFinite(max) && max > 0 ? Math.max(0, Math.min(1, value / max)) : 0);
+/** Çubuk genişliği: sıfır olmayan değer en az görünür bir çizgi alır; sıfır değer boş kalır (yanıltıcı sıfır çubuğu yoktur). */
+const barWidth = (value, max) => {
+  const share = ratio(value, max);
+  return share === 0 ? '0%' : `max(3px, ${(share * 100).toFixed(3)}%)`;
+};
 
 /** Kanıttaki durumun rozeti (Özet'in `status-pill` sınıflarıyla; bugünün tarihiyle yeniden hesaplanmaz). */
 export function evidenceStatus(item) {
@@ -78,7 +95,6 @@ function evidenceItemDate(item) {
   return item.due ? `Termin ${fmt(item.due)}` : 'Terminsiz';
 }
 
-
 function TaskRow({ item, onOpen, close }) {
   const tail = evidenceItemTail(item);
   const date = evidenceItemDate(item);
@@ -95,6 +111,7 @@ function TaskRow({ item, onOpen, close }) {
         {tail ? <span className={`ice-row-tail is-${tail.tone}`}>{tail.text}</span> : <EvidenceStatusPill item={item} />}
         {date && <span className="ice-row-date">{date}</span>}
       </span>
+      {onOpen && <Icons.ChevronRight size={13} className="ice-row-chevron" aria-hidden="true" />}
     </>
   );
   if (!onOpen) return <div className="rt-list-item ice-row is-static">{body}</div>;
@@ -105,24 +122,81 @@ function TaskRow({ item, onOpen, close }) {
   );
 }
 
+/** Kartın ana sayısı: değer, birim ve (varsa) sağda kısa bağlam. */
+function Hero({ value, unit, aside = null, tone = null }) {
+  return (
+    <div className={`ice-hero${tone ? ` is-${tone}` : ''}`}>
+      <span className="ice-hero-value">{value}</span>
+      {unit && <span className="ice-hero-unit">{unit}</span>}
+      {aside && <span className="ice-hero-aside">{aside}</span>}
+    </div>
+  );
+}
+
+/**
+ * Görev koleksiyonunun durum bileşimi (yalnızca bütün nüfus gösterildiğinde; sunucunun doğrulanmış sayıları). Şerit yardımcı
+ * teknolojiden gizlidir; açıklama satırı etiketleri ve sayıları metin olarak taşır.
+ */
+function StatusComposition({ card }) {
+  const { breakdown, total } = card;
+  // Tek görevin bileşimi satırın kendi durum rozetinden fazlasını söylemez: şerit yalnızca karşılaştırma varken çizilir.
+  if (!breakdown || total < 2) return null;
+  const segments = [
+    { key: 'done', label: 'Tamamlandı', value: breakdown.done },
+    { key: 'progress', label: 'Devam ediyor', value: breakdown.inProgress },
+    { key: 'todo', label: 'Yapılacak', value: breakdown.todo }
+  ].filter((segment) => segment.value > 0);
+  const overdue = breakdown.overdue > 0 && card.tone !== 'overdue';
+  // Tek durumlu nüfusun şeridi başlığın söylediğini yineler (ör. tamamlanan işlerin hepsi tamamlanmıştır): durum şeridi yalnızca
+  // en az iki durum varken, gecikme satırı yalnızca gecikme bilgisi kartın tonundan çıkmıyorsa çizilir.
+  const mixed = segments.length > 1;
+  if (!mixed && !overdue) return null;
+  return (
+    <div className="ice-compose">
+      {mixed && (
+        <div className="ice-compose-track" aria-hidden="true">
+          {segments.map((segment) => <span key={segment.key} className={`ice-compose-seg is-${segment.key}`} style={{ flexGrow: segment.value }} />)}
+        </div>
+      )}
+      {overdue && (
+        <div className="ice-compose-overdue" aria-hidden="true">
+          <span style={{ width: barWidth(breakdown.overdue, total) }} />
+        </div>
+      )}
+      <ul className="ice-legend">
+        {(mixed ? segments : []).map((segment) => (
+          <li key={segment.key}><span className={`ice-legend-dot is-${segment.key}`} aria-hidden="true" />{segment.label}<b>{formatCount(segment.value)}</b></li>
+        ))}
+        {overdue && <li className="is-overdue"><Icons.Alert size={10} aria-hidden="true" />Gecikmiş<b>{formatCount(breakdown.overdue)}</b></li>}
+      </ul>
+    </div>
+  );
+}
+
+/** Görev kartının sorumluları: ad, görev sayısı ve (liste tamsa) kartın görevlerine oranı gösteren ince çubuk. */
 function PeopleSection({ card }) {
   const unresolved = card.items.filter((item) => item.unresolvedAssignees || item.assignment === 'unresolved').length;
   const hasChips = Boolean(card.people.length || card.unassigned || card.undisclosed || unresolved);
   const partial = card.peopleClipped || (!card.people.length && card.items.some((item) => item.assigneesClipped));
   if (!hasChips && !partial) return null;
+  // Çubuk yalnızca kişi listesi ve görev nüfusu tamsa ve karşılaştırılacak en az iki kişi varsa çizilir; kısmi önizlemede sayı
+  // "en az" değerdir.
+  const exact = !partial && card.items.length === card.total && card.people.length > 1;
   return (
     <div className="ice-people">
       <div className="ice-section-label">
         <Icons.Users size={11} aria-hidden="true" />
-        <span>{card.people.length > 0 ? `${card.people.length} görünür sorumlu listeleniyor` : 'Sorumlu'}</span>
+        <span>{card.people.length > 0 ? `Sorumlular · ${card.people.length} kişi` : 'Sorumlu'}</span>
         {card.items.length < card.total && <span className="ice-section-hint">gösterilen görevlerde</span>}
       </div>
       {partial && <p className="ice-section-hint">Kişi listesi kısmi önizlemedir.{card.people.length > 0 ? ' Kişi başına görev sayısı en az değeri gösterir.' : ''}</p>}
-      {hasChips && <ul className="ice-chips" tabIndex={0} aria-label="Sorumlular">
+      {hasChips && <ul className={`ice-chips${card.people.length > 6 ? ' is-long' : ''}`} tabIndex={0} aria-label="Sorumlular">
         {card.people.map((person, index) => (
           <li key={`${person.name}-${index}`} className="ice-chip" title={`${person.name} · ${partial ? 'en az ' : ''}${person.tasks} görev`}>
-            <Avatar name={person.name} size="sm" />
+            {/* Baş harfler hemen yanındaki adın görsel tekrarıdır: yardımcı teknolojiye ikinci kez okunmaz. */}
+            <span className="ice-chip-avatar" aria-hidden="true"><Avatar name={person.name} size="sm" /></span>
             <span className="ice-chip-name">{person.name}</span>
+            {exact && <span className="ice-chip-bar" aria-hidden="true"><span style={{ width: barWidth(person.tasks, card.total) }} /></span>}
             <span className="ice-chip-count">{partial ? '≥' : ''}{person.tasks}</span>
           </li>
         ))}
@@ -134,9 +208,8 @@ function PeopleSection({ card }) {
   );
 }
 
+/** Kısmi önizleme ve kapsam uyarıları (kartın gövdesinde, içerikle birlikte okunur). */
 function Notices({ card, preview = true }) {
-  // Kaynak listesiyle aynı biçim ve saat dilimi (Türkiye saati).
-  const time = evidenceTimeLabel(card.generatedAt);
   const items = card.items || [];
   return (
     <>
@@ -146,18 +219,29 @@ function Notices({ card, preview = true }) {
       {card.scopePartial && (
         <p className="ice-notice is-quiet"><Icons.Shield size={12} aria-hidden="true" /><span>Yalnızca görüntüleme yetkiniz bulunan kayıtlar.</span></p>
       )}
-      {time && <p className="ice-time">{time} · yanıt anındaki değerler</p>}
     </>
   );
 }
 
+/** Kartın alt şeridi: kaynağın doğrulanmış Rota verisi olduğu ve değerlerin yanıt anına ait olduğu (Türkiye saati). */
+function Provenance({ card }) {
+  const time = evidenceTimeLabel(card.generatedAt);
+  return (
+    <p className="ice-foot">
+      <Icons.Database size={11} aria-hidden="true" />
+      <span className="ice-foot-source">Doğrulanmış Rota verisi</span>
+      {time && <span className="ice-foot-time">{time} · yanıt anındaki değerler</span>}
+    </p>
+  );
+}
+
 function CollectionSummary({ card }) {
+  const partial = card.items.length < card.total;
   return (
     <>
-      <div className="ice-metric">
-        <span className="ice-metric-value">{card.total}</span>
-        <span className="ice-metric-label">görev{card.items.length < card.total ? ` · ${card.items.length} gösteriliyor` : ''}</span>
-      </div>
+      <Hero value={formatCount(card.total)} unit="görev" tone={card.tone}
+        aside={partial ? `${formatCount(card.items.length)} gösteriliyor` : null} />
+      <StatusComposition card={card} />
       <PeopleSection card={card} />
       <Notices card={card} />
     </>
@@ -174,12 +258,12 @@ function TaskSummary({ card }) {
         {item.project && <div><dt>Proje</dt><dd>{item.project}</dd></div>}
         <div><dt>Durum</dt><dd><EvidenceStatusPill item={item} /></dd></div>
         <div><dt>Sorumlu</dt><dd>{people}</dd></div>
-        <div><dt>Termin</dt><dd>{item.due ? fmt(item.due, 'dd MMM yyyy') : 'Terminsiz'}</dd></div>
-        {tail && <div><dt>{tail.tone === 'overdue' ? 'Gecikme' : 'Tamamlanma'}</dt><dd className={`is-${tail.tone}`}>{tail.tone === 'overdue' ? `${item.overdueDays} gün` : fmt(item.finished, 'dd MMM yyyy')}</dd></div>}
+        <div><dt>Termin</dt><dd className="ice-num">{item.due ? fmt(item.due, 'dd MMM yyyy') : 'Terminsiz'}</dd></div>
+        {tail && <div><dt>{tail.tone === 'overdue' ? 'Gecikme' : 'Tamamlanma'}</dt><dd className={`ice-num is-${tail.tone}`}>{tail.tone === 'overdue' ? `${item.overdueDays} gün` : fmt(item.finished, 'dd MMM yyyy')}</dd></div>}
         {item.progress != null && (
           <div><dt>İlerleme</dt><dd className="ice-progress" aria-label={`İlerleme yüzde ${item.progress}`}>
             <span className="rt-bar"><span style={{ width: `${item.progress}%` }} /></span>
-            <span>%{item.progress}</span>
+            <span className="ice-num">%{item.progress}</span>
           </dd></div>
         )}
       </dl>
@@ -197,28 +281,58 @@ function MetricList({ metrics }) {
   );
 }
 
+/**
+ * Tekil varlığın bileşen çubukları: taban ölçü ana sayıdır; her parça tabanın doğrulanmış alt kümesidir ve çubuğu tabana
+ * oranlanır (sunucunun `share` tanımı). Etiket ve sayı her satırda metin olarak yazılır.
+ */
+function ShareBars({ card }) {
+  const { share, metrics } = card;
+  const base = metrics[share.base];
+  const listed = new Set([share.base, ...share.parts]);
+  const rest = metrics.filter((_, index) => !listed.has(index));
+  return (
+    <>
+      <Hero value={base.value} unit={base.label.toLocaleLowerCase('tr-TR')} />
+      <ul className="ice-bars">
+        {share.parts.map((index, position) => {
+          const metric = metrics[index];
+          return (
+            <li key={metric.label} className={`is-${share.tones[position]}`}>
+              <span className="ice-bar-label">{metric.label}</span>
+              <span className="ice-bar-track" aria-hidden="true"><span style={{ width: barWidth(metric.n, base.n) }} /></span>
+              <span className="ice-bar-value">{metric.value}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {rest.length > 0 && <MetricList metrics={rest} />}
+    </>
+  );
+}
+
 const ENTITY_ICONS = Object.freeze({ person: Icons.Users, project: Icons.Briefcase, unit: Icons.Layers, people: Icons.Users, projects: Icons.Briefcase, units: Icons.Layers });
 const COLLECTION_NOUNS = Object.freeze({ people: 'kişi', projects: 'proje', units: 'birim' });
 
-/** Tekil kişi/proje/birim: ölçüler; görev önizlemesi aşağıdaki listede. */
+/** Tekil kişi/proje/birim: bileşen çubukları (yoksa ölçü listesi); görev önizlemesi aşağıdaki listede. */
 function EntitySummary({ card }) {
   return (
     <>
-      <MetricList metrics={card.metrics} />
+      {card.share ? <ShareBars card={card} /> : <MetricList metrics={card.metrics} />}
       <Notices card={card} />
     </>
   );
 }
 
-/** Varlık koleksiyonu: kaç varlık olduğu ve her birinin doğrulanmış sayıları (kaydırılabilir küçük tablo). */
+/**
+ * Varlık koleksiyonu: kaç varlık olduğu ve her birinin doğrulanmış sayıları. İlk sayı sütunu, gösterilen satırlar içinde sıfır
+ * tabanlı ince bir çubukla karşılaştırılır (yeni sayı yazılmaz; çubuk yardımcı teknolojiden gizlidir).
+ */
 function CollectionTable({ card }) {
   const noun = COLLECTION_NOUNS[card.kind] || 'kayıt';
+  const lead = Math.max(0, ...card.rows.map((row) => row.values[0] ?? 0));
   return (
     <>
-      <div className="ice-metric">
-        <span className="ice-metric-value">{card.total}</span>
-        <span className="ice-metric-label">{noun}{card.rows.length < card.total ? ` · ${card.rows.length} gösteriliyor` : ''}</span>
-      </div>
+      <Hero value={formatCount(card.total)} unit={noun} aside={card.rows.length < card.total ? `${formatCount(card.rows.length)} gösteriliyor` : null} />
       <div className="ice-table-wrap">
         <table className="ice-table">
           <thead><tr><th scope="col">{noun === 'kişi' ? 'Kişi' : noun === 'proje' ? 'Proje' : 'Birim'}</th>{card.columns.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -226,7 +340,12 @@ function CollectionTable({ card }) {
             {card.rows.map((row, index) => (
               <tr key={`${row.name}-${index}`}>
                 <th scope="row" title={row.name}>{row.name}</th>
-                {row.values.map((value, position) => <td key={card.columns[position]}>{value == null ? '—' : value}</td>)}
+                {row.values.map((value, position) => (
+                  <td key={card.columns[position]} className={position === 0 ? 'is-lead' : undefined}>
+                    {position === 0 && lead > 0 && value != null && <span className="ice-cell-bar" aria-hidden="true"><span style={{ width: barWidth(value, lead) }} /></span>}
+                    <span className="ice-cell-value">{value == null ? '—' : formatCount(value)}</span>
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>
@@ -238,13 +357,55 @@ function CollectionTable({ card }) {
   );
 }
 
-/** Hesap ve karşılaştırma: işlenenler, sonuç ve işlem (yeniden hesaplanmaz; sunucunun doğrulanmış metni). */
+/** Hesap: payın paydaya oranı tek bir şeritte (sonuçla aynı oran; sunucunun doğrulanmış işlenenleri). */
+function RatioBar({ card }) {
+  const [numerator, denominator] = card.metrics;
+  if (numerator?.n == null || denominator?.n == null || !(denominator.n > 0) || numerator.n > denominator.n) return null;
+  return (
+    <div className="ice-ratio">
+      <div className="ice-ratio-track" aria-hidden="true"><span style={{ width: barWidth(numerator.n, denominator.n) }} /></div>
+      <div className="ice-ratio-legend">
+        <span><b>{numerator.value}</b> {numerator.label}</span>
+        <span><b>{denominator.value}</b> {denominator.label}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Karşılaştırma: iki değer ortak sıfır tabanlı ölçekte; fark yönü simge ve metinle (renk tek başına değildir). */
+function CompareBars({ card }) {
+  const values = card.metrics.map((metric) => metric.n);
+  if (values.some((value) => value == null)) return null;
+  const max = Math.max(...values);
+  return (
+    <ul className="ice-bars is-compare">
+      {card.metrics.map((metric, index) => (
+        <li key={`${metric.label}-${index}`} className={index === card.metrics.length - 1 ? 'is-current' : 'is-previous'}>
+          <span className="ice-bar-label" title={metric.label}>{metric.label}</span>
+          <span className="ice-bar-track" aria-hidden="true"><span style={{ width: barWidth(metric.n, max) }} /></span>
+          <span className="ice-bar-value">{metric.value}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Hesap ve karşılaştırma: sonuç, grafik, işlenenler ve işlem (yeniden hesaplanmaz; sunucunun doğrulanmış metni). */
 function FactSummary({ card }) {
+  const compare = card.kind === 'compare';
+  const values = card.metrics.map((metric) => metric.n);
+  const direction = compare && values.every((value) => value != null) ? Math.sign(values[1] - values[0]) : 0;
+  const DirectionIcon = direction > 0 ? Icons.ArrowUp : direction < 0 ? Icons.ArrowDown : null;
+  const charted = compare ? values.every((value) => value != null) : card.metrics[0]?.n != null && card.metrics[1]?.n != null;
   return (
     <>
-      <div className="ice-metric"><span className="ice-metric-value">{card.result}</span></div>
-      <MetricList metrics={card.metrics} />
-      {card.formula && <p className="ice-formula"><span className="ice-section-label">{card.kind === 'calc' ? 'Hesaplama' : 'Değişim'}</span><span>{card.formula}</span></p>}
+      <div className="ice-hero is-fact">
+        {DirectionIcon && <DirectionIcon size={16} className="ice-hero-icon" aria-hidden="true" />}
+        <span className="ice-hero-value">{card.result}</span>
+      </div>
+      {compare ? <CompareBars card={card} /> : <RatioBar card={card} />}
+      {!charted && <MetricList metrics={card.metrics} />}
+      {card.formula && <p className="ice-formula"><span className="ice-section-label">{compare ? 'Değişim' : 'Hesaplama'}</span><span className="ice-formula-text">{card.formula}</span></p>}
       {card.note && <p className="ice-section-hint ice-note">{card.note}</p>}
       <Notices card={card} preview={false} />
     </>
@@ -257,6 +418,16 @@ const CARD_LABELS = Object.freeze({
   people: (card) => `${card.title}: ${card.total} kişi`, projects: (card) => `${card.title}: ${card.total} proje`, units: (card) => `${card.title}: ${card.total} birim`,
   calc: (card) => `${card.title}: ${card.result}`, compare: (card) => `${card.title}: ${card.result}`
 });
+
+/** Kartın başlığı: türün küçük üst etiketi ve iki satırla sınırlı başlık. */
+function CardTitle({ card }) {
+  return (
+    <span className="ice-head">
+      <span className="ice-eyebrow">{KIND_LABELS[card.kind] || 'Kanıt'}</span>
+      <span className="ice-title" title={card.title}>{card.title}</span>
+    </span>
+  );
+}
 
 /**
  * Doğrulanmış olgunun etkileşimli tetikleyicisi. Metin değişmez; yalnızca ince noktalı alt çizgiyle ayırt edilir. Süresi
@@ -279,7 +450,7 @@ export function EvidenceReference({ card, receivedAt, expiresAt, focusFallbackRe
     : fact ? <FactSummary card={card} /> : <CollectionSummary card={card} />;
   return (
     <HoverListCard
-      title={card.title}
+      title={<CardTitle card={card} />}
       icon={<ToneIcon size={13} aria-hidden="true" />}
       accent={tone.accent}
       items={items}
@@ -288,6 +459,7 @@ export function EvidenceReference({ card, receivedAt, expiresAt, focusFallbackRe
       hideListHead={single}
       hideList={collection || fact || (entity && !items.length)}
       summary={summary}
+      footer={<Provenance card={card} />}
       renderItem={(item, index, close) => (single
         ? (openTask ? (
           <button key={item.id} type="button" className="rt-list-item ice-open" onClick={() => { close(); openFreshTask(item.id); }}>
@@ -297,7 +469,7 @@ export function EvidenceReference({ card, receivedAt, expiresAt, focusFallbackRe
         : <TaskRow key={item.id} item={item} onOpen={openFreshTask} close={close} />)}
       wrapperClass={`ice-ref is-${card.tone}`}
       wrapperStyle={{ display: 'inline' }}
-      cardClass={`ice-card${single || fact ? ' is-single' : ''}${collection ? ' is-table' : ''}`}
+      cardClass={`ice-card is-kind-${card.kind}${single || fact ? ' is-single' : ''}${collection ? ' is-table' : ''}`}
       cardLabel={label}
       scrollLabel={collection ? `${card.title} tablosu ve kapsamı` : `${card.title} kanıt içeriği`}
       triggerLabel={`${text} — ${label}. Kayıtları göster`}

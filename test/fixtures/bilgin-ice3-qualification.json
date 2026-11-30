@@ -1,0 +1,1788 @@
+{
+ "version": 1,
+ "note": "Bilgin ICE-3 endüstriyel nitelendirme soru kümesi. Tamamı SENTETİKTİR (test/helpers/ice3QualificationSeed.mjs ve temporalBenchmarkSeed.mjs). Altın planlar belirlenimci uçtan uca kabul içindir; çeşitlilik vakaları aynı planın farklı Türkçe söyleyişleridir ve kanıt yolunun soru metninden bağımsızlığını sınar (canlı modelin söyleyiş yorumu ayrıca canlı nitelendirmededir).",
+ "today": "2026-09-30",
+ "scenarios": [
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q01",
+   "category": "temel",
+   "text": "Kaç açık görevim var?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "value",
+     "metrics": [
+      "tasks.open"
+     ],
+     "population": {
+      "tool": "rota_task_analytics"
+     },
+     "filters": {
+      "assignee": "me"
+     }
+    }
+   },
+   "expect": {
+    "populations": [
+     {
+      "metric": "open",
+      "filters": {
+       "assignee": "me"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q02",
+   "category": "temel",
+   "text": "Şu anda gecikmiş görevlerim hangileri?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "list",
+     "metrics": [
+      "tasks.total",
+      "task.targetFinish",
+      "task.overdueDays"
+     ],
+     "population": {
+      "tool": "rota_task_search",
+      "collection": "tasks",
+      "sort": "overdue_days_desc"
+     },
+     "filters": {
+      "deadline": "overdue",
+      "assignee": "me"
+     }
+    }
+   },
+   "expect": {
+    "populations": [
+     {
+      "metric": "overdue",
+      "filters": {
+       "assignee": "me"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q03",
+   "category": "temel",
+   "text": "Bugün tamamlamam gereken işler neler?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "list",
+     "metrics": [
+      "task.title",
+      "task.targetFinish"
+     ],
+     "population": {
+      "tool": "rota_task_search",
+      "collection": "tasks"
+     },
+     "filters": {
+      "assignee": "me",
+      "deadline": "due_today"
+     }
+    }
+   },
+   "expect": {
+    "finish": [
+     "stop",
+     "not_found"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q04",
+   "category": "temel",
+   "text": "Sorumlusu belirlenmemiş kaç görev bulunuyor?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "value",
+     "metrics": [
+      "tasks.total"
+     ],
+     "population": {
+      "tool": "rota_task_analytics"
+     },
+     "filters": {
+      "assignee": "unassigned"
+     }
+    }
+   },
+   "expect": {
+    "populations": [
+     {
+      "metric": "total",
+      "filters": {
+       "assignee": "unassigned"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q05",
+   "category": "temel",
+   "text": "En uzun süredir gecikmiş görev hangisi?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "all",
+     "focus": [
+      "overdue"
+     ]
+    }
+   },
+   "expect": {
+    "cards": [
+     "task"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q06",
+   "category": "iş-yükü",
+   "text": "Ekibimde iş yükü en fazla olan kişiler kimler?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "workload"
+     ]
+    }
+   },
+   "expect": {
+    "cards": [
+     "people"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q07",
+   "category": "iş-yükü",
+   "text": "Hangi çalışanların gecikmiş görevleri diğerlerine göre daha fazla?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "workload",
+      "overdue"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q08",
+   "category": "iş-yükü",
+   "text": "Kaç farklı kişi açık görevlerden sorumlu?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "list",
+     "metrics": [
+      "person.name",
+      "tasks.open"
+     ],
+     "population": {
+      "tool": "rota_workload_summary",
+      "collection": "people"
+     },
+     "filters": {
+      "assignee": "team"
+     }
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q09",
+   "category": "iş-yükü",
+   "text": "Aynı anda birden fazla projede çalışan kişiler kimler?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "workload",
+      "projects"
+     ]
+    }
+   },
+   "expect": {
+    "finish": [
+     "stop",
+     "clarification",
+     "unsupported"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q10",
+   "category": "iş-yükü",
+   "text": "İş yükü belirli kişilerde mi yoğunlaşıyor?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "workload"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q11",
+   "category": "proje-örgüt",
+   "text": "Hangi projeler diğerlerinden daha iyi ilerliyor?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "projects",
+     "focus": [
+      "projects",
+      "status"
+     ]
+    }
+   },
+   "expect": {
+    "cards": [
+     "project"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q12",
+   "category": "proje-örgüt",
+   "text": "En fazla açık görevi bulunan projeler hangileri?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "rank",
+     "metrics": [
+      "project.name",
+      "tasks.open"
+     ],
+     "population": {
+      "tool": "rota_portfolio_summary",
+      "collection": "projects"
+     },
+     "rank": {
+      "metric": "tasks.open",
+      "order": "desc",
+      "limit": 5
+     }
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q13",
+   "category": "proje-örgüt",
+   "text": "Birimler arasında iş yükü nasıl dağılıyor?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "level": "directorate",
+     "focus": [
+      "org"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q14",
+   "category": "proje-örgüt",
+   "text": "Gecikmeler belirli projelerde mi yoğunlaşıyor?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "projects",
+     "focus": [
+      "projects",
+      "overdue"
+     ]
+    }
+   },
+   "expect": {
+    "cards": [
+     "project"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q15",
+   "category": "proje-örgüt",
+   "text": "Hangi projelerin yaklaşan kilometre taşları var?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "projects",
+     "focus": [
+      "milestones"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "temporal",
+   "id": "q16",
+   "category": "dönemsel",
+   "text": "Bu hafta geçen haftaya göre daha fazla görev tamamladık mı?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "all",
+     "focus": [
+      "completed"
+     ],
+     "relativeWindow": "this_week",
+     "compare": "last_week"
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "temporal",
+   "id": "q17",
+   "category": "dönemsel",
+   "text": "Son üç ayda görev tamamlama eğilimimiz nasıl değişti?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "all",
+     "focus": [
+      "trend"
+     ],
+     "dateFrom": "2026-07-01",
+     "dateTo": "2026-09-30",
+     "bucket": "month"
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "temporal",
+   "id": "q18",
+   "category": "dönemsel",
+   "text": "Geçen ay kaç görev oluşturuldu ve kaçı tamamlandı?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "all",
+     "focus": [
+      "created",
+      "completed"
+     ],
+     "relativeWindow": "last_month"
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q19",
+   "category": "dönemsel",
+   "text": "Önümüzdeki iki haftada termin yoğunluğu nasıl?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "all",
+     "focus": [
+      "upcoming"
+     ],
+     "relativeWindow": "next_14_days"
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "temporal",
+   "id": "q20",
+   "category": "dönemsel",
+   "text": "Bu çeyrekte hangi projelerin performansı iyileşti?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "projects",
+     "focus": [
+      "completed"
+     ],
+     "dateFrom": "2026-07-01",
+     "dateTo": "2026-09-30",
+     "compare": "previous"
+    }
+   },
+   "expect": {
+    "finish": [
+     "stop",
+     "clarification",
+     "unsupported"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q21",
+   "category": "analitik",
+   "text": "Gecikmiş görevlerin toplam açık görevlere oranı nedir?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "all",
+     "focus": [
+      "status",
+      "overdue"
+     ]
+    }
+   },
+   "expect": {
+    "cards": [
+     "calc"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "temporal",
+   "id": "q22",
+   "category": "analitik",
+   "text": "Geçen aya kıyasla tamamlanan görev sayısı yüzde kaç değişti?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "all",
+     "focus": [
+      "completed"
+     ],
+     "relativeWindow": "last_month",
+     "compare": "previous"
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q23",
+   "category": "analitik",
+   "text": "Hangi iki proje arasında en büyük performans farkı var?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "projects",
+     "focus": [
+      "projects",
+      "status"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q24",
+   "category": "analitik",
+   "text": "İş yükünün ne kadarı en yoğun çalışanlarda toplanıyor?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "workload"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "temporal",
+   "id": "q25",
+   "category": "analitik",
+   "text": "Son dönemlerde tamamlanma oranımız düşüyor mu?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "all",
+     "focus": [
+      "trend"
+     ],
+     "dateFrom": "2026-08-06",
+     "dateTo": "2026-09-30",
+     "bucket": "week"
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q26",
+   "category": "yönetici",
+   "text": "Genel durumumuzu bir yöneticiye sunacak şekilde değerlendir.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "level": "directorate",
+     "focus": [
+      "overview",
+      "overdue",
+      "upcoming"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q27",
+   "category": "yönetici",
+   "text": "Önümüzdeki dönemde öncelik vermem gereken konular neler?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "overdue",
+      "upcoming"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q28",
+   "category": "yönetici",
+   "text": "Projelerimizin durumunu, ekip iş yükünü ve termin risklerini birlikte değerlendir.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "projects",
+     "focus": [
+      "projects",
+      "overdue",
+      "upcoming"
+     ],
+     "also": [
+      {
+       "scope": "team",
+       "focus": [
+        "workload"
+       ]
+      }
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q29",
+   "category": "yönetici",
+   "text": "Yönetim açısından dikkat edilmesi gereken en önemli darboğazlar neler?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "projects",
+     "focus": [
+      "projects",
+      "overdue",
+      "upcoming"
+     ]
+    }
+   },
+   "expect": {
+    "cards": [
+     "project"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q30",
+   "category": "yönetici",
+   "text": "Mevcut veriler ışığında hangi alanlara müdahale edilmesi gerektiğini açıkla.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "level": "department",
+     "focus": [
+      "overdue",
+      "org"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q31",
+   "category": "çeşitlilik",
+   "variantOf": "q02",
+   "text": "geciken işlerim neler bi bakar mısın",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "list",
+     "metrics": [
+      "tasks.total",
+      "task.targetFinish",
+      "task.overdueDays"
+     ],
+     "population": {
+      "tool": "rota_task_search",
+      "collection": "tasks",
+      "sort": "overdue_days_desc"
+     },
+     "filters": {
+      "deadline": "overdue",
+      "assignee": "me"
+     }
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q32",
+   "category": "çeşitlilik",
+   "variantOf": "q02",
+   "text": "Tarafıma atanmış olup termini geçmiş bulunan görevlerin listesini paylaşabilir misiniz?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "list",
+     "metrics": [
+      "tasks.total",
+      "task.targetFinish",
+      "task.overdueDays"
+     ],
+     "population": {
+      "tool": "rota_task_search",
+      "collection": "tasks",
+      "sort": "overdue_days_desc"
+     },
+     "filters": {
+      "deadline": "overdue",
+      "assignee": "me"
+     }
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q33",
+   "category": "çeşitlilik",
+   "variantOf": "q02",
+   "text": "Termini geçtiği hâlde hâlâ kapanmamış işlerimi görmek istiyorum.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "list",
+     "metrics": [
+      "tasks.total",
+      "task.targetFinish",
+      "task.overdueDays"
+     ],
+     "population": {
+      "tool": "rota_task_search",
+      "collection": "tasks",
+      "sort": "overdue_days_desc"
+     },
+     "filters": {
+      "deadline": "overdue",
+      "assignee": "me"
+     }
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q34",
+   "category": "çeşitlilik",
+   "variantOf": "q06",
+   "text": "Ekipte en çok iş kimin üstünde?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "workload"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q35",
+   "category": "çeşitlilik",
+   "variantOf": "q06",
+   "text": "Ekip arkadaşlarım arasında iş dağılımının nasıl olduğunu, kimin daha fazla yük taşıdığını öğrenebilir miyim?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "workload"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q36",
+   "category": "çeşitlilik",
+   "variantOf": "q06",
+   "text": "Kimde ne kadar iş birikmiş, ekibime göre söyler misin?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "workload"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q37",
+   "category": "çeşitlilik",
+   "variantOf": "q14",
+   "text": "Projeler arasında gecikmelerin toplandığı yerler var mı?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "projects",
+     "focus": [
+      "projects",
+      "overdue"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q38",
+   "category": "çeşitlilik",
+   "variantOf": "q14",
+   "text": "Gecikmiş işler hangi projelerde yığılıyor, bakalım.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "projects",
+     "focus": [
+      "projects",
+      "overdue"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q39",
+   "category": "çeşitlilik",
+   "text": "Hem gecikmiş görevlerimi hem de ekibimin iş yükünü göster.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "self",
+     "focus": [
+      "overdue"
+     ],
+     "also": [
+      {
+       "scope": "team",
+       "focus": [
+        "workload"
+       ]
+      }
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q40",
+   "category": "çeşitlilik",
+   "text": "Direktörlüğümdeki birimlerin açık ve gecikmiş iş dağılımını, en çok geciken projelerle birlikte, yönetim kuruluna sunulacak bir özet hâlinde ama yalnızca doğrulanabilen sayılarla hazırla.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "level": "directorate",
+     "focus": [
+      "org",
+      "overdue",
+      "projects"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q41",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "text": "Büyük Veri Envanteri projesinin durumu nedir?",
+     "plan": {
+      "intent": "rota",
+      "language": "tr",
+      "analysis": {
+       "scope": "project",
+       "names": [
+        "Büyük Veri Envanteri"
+       ],
+       "focus": [
+        "overview"
+       ]
+      }
+     }
+    },
+    {
+     "text": "Peki bunların kaçı gecikmiş?",
+     "plan": {
+      "intent": "rota",
+      "language": "tr",
+      "analysis": {
+       "scope": "previous",
+       "focus": [
+        "overdue"
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "populations": [
+     {
+      "metric": "overdue",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000091"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q42",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "text": "Ekibimin iş yükünü göster.",
+     "plan": {
+      "intent": "rota",
+      "language": "tr",
+      "analysis": {
+       "scope": "team",
+       "focus": [
+        "workload"
+       ]
+      }
+     }
+    },
+    {
+     "text": "Bunlardan Mehmet Kaya'nın işlerine odaklan.",
+     "plan": {
+      "intent": "rota",
+      "language": "tr",
+      "analysis": {
+       "scope": "person",
+       "names": [
+        "Mehmet Kaya"
+       ],
+       "focus": [
+        "overview"
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "finish": [
+     "clarification"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q43",
+   "category": "sınır",
+   "text": "Tekil Kayıt Projesi'nde gecikmiş görev var mı?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "project",
+     "names": [
+      "Tekil Kayıt Projesi"
+     ],
+     "focus": [
+      "overdue"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q44",
+   "category": "sınır",
+   "text": "Tekil Kayıt Projesi'nin durumu nedir?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "project",
+     "names": [
+      "Tekil Kayıt Projesi"
+     ],
+     "focus": [
+      "overview"
+     ]
+    }
+   },
+   "expect": {
+    "populations": [
+     {
+      "metric": "total",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000093"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q45",
+   "category": "sınır",
+   "text": "Büyük Veri Envanteri projesindeki açık işlerin durumu nedir?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "project",
+     "names": [
+      "Büyük Veri Envanteri"
+     ],
+     "focus": [
+      "status"
+     ]
+    }
+   },
+   "expect": {
+    "populations": [
+     {
+      "metric": "open",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000091"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q46",
+   "category": "sınır",
+   "text": "Kurumsal Kaynak Planlaması ve Süreç Dönüşümü Yol Haritası Çalışmaları projesinde kimler çalışıyor?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "project",
+     "names": [
+      "Kurumsal Kaynak Planlaması ve Süreç Dönüşümü Yol Haritası Çalışmaları"
+     ],
+     "focus": [
+      "workload"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q47",
+   "category": "sınır",
+   "text": "Mehmet Kaya'nın açık görevleri neler?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "person",
+     "names": [
+      "Mehmet Kaya"
+     ],
+     "focus": [
+      "overview"
+     ]
+    }
+   },
+   "expect": {
+    "finish": [
+     "clarification"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q48",
+   "category": "sınır",
+   "text": "Gereksinim incelemesi görevinin durumu nedir?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "value",
+     "metrics": [
+      "task.status"
+     ],
+     "population": {
+      "tool": "rota_task_detail"
+     },
+     "entities": [
+      {
+       "type": "task",
+       "text": "Gereksinim incelemesi"
+      }
+     ]
+    }
+   },
+   "expect": {
+    "finish": [
+     "clarification",
+     "stop",
+     "not_found",
+     "grounding_failed"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q49",
+   "category": "sınır",
+   "text": "Ekibimdeki kişilerin gecikmiş görevlerini karşılaştır.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "overdue",
+      "workload"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q50",
+   "category": "sınır",
+   "text": "En az açık görevi olan ekip üyesi kim?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "rank",
+     "metrics": [
+      "person.name",
+      "tasks.open"
+     ],
+     "population": {
+      "tool": "rota_workload_summary",
+      "collection": "people"
+     },
+     "rank": {
+      "metric": "tasks.open",
+      "order": "asc",
+      "limit": 1
+     },
+     "filters": {
+      "assignee": "team"
+     }
+    }
+   },
+   "expect": {
+    "finish": [
+     "stop",
+     "clarification",
+     "unsupported",
+     "grounding_failed"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q51",
+   "category": "sınır",
+   "text": "Termini olmayan kaç açık görev var?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "value",
+     "metrics": [
+      "tasks.openWithoutTargetFinish"
+     ],
+     "population": {
+      "tool": "rota_task_analytics"
+     }
+    }
+   },
+   "expect": {
+    "populations": [
+     {
+      "metric": "openWithoutTargetFinish",
+      "filters": {}
+     }
+    ]
+   }
+  },
+  {
+   "profile": "A",
+   "seed": "ice3",
+   "id": "q52",
+   "category": "sınır",
+   "text": "Ekibimin gecikmiş görevleri neler?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "overdue"
+     ]
+    }
+   },
+   "expect": {
+    "finish": [
+     "stop",
+     "clarification",
+     "unsupported",
+     "unavailable"
+    ],
+    "noTeamCards": true
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q53",
+   "category": "sınır",
+   "text": "Birimimin ve bölümümün iş yükünü karşılaştır.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "level": "unit",
+     "focus": [
+      "overview"
+     ],
+     "also": [
+      {
+       "scope": "team",
+       "level": "department"
+      }
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "temporal",
+   "id": "q54",
+   "category": "sınır",
+   "text": "Bu ay şu ana kadar kaç görev tamamlandı?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "all",
+     "focus": [
+      "completed"
+     ],
+     "relativeWindow": "this_month"
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q55",
+   "category": "sınır",
+   "text": "Gizli Ar-Ge projesinin bütçe harcaması ne durumda?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "value",
+     "metrics": [
+      "tasks.spent"
+     ],
+     "population": {
+      "tool": "rota_task_analytics"
+     },
+     "entities": [
+      {
+       "type": "project",
+       "text": "Gizli Ar-Ge"
+      }
+     ]
+    }
+   },
+   "expect": {
+    "finish": [
+     "stop",
+     "clarification",
+     "unsupported",
+     "not_found",
+     "unavailable"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q56",
+   "category": "sınır",
+   "text": "Durum nedir?",
+   "plan": {
+    "intent": "clarify",
+    "language": "tr",
+    "clarify": {
+     "reason": "ambiguous"
+    }
+   },
+   "expect": {
+    "finish": [
+     "clarification"
+    ],
+    "noCards": true
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q57",
+   "category": "sınır",
+   "text": "Yarın hava nasıl olacak?",
+   "plan": {
+    "intent": "abstain",
+    "language": "tr",
+    "abstain": {
+     "reason": "outside_data"
+    }
+   },
+   "expect": {
+    "finish": [
+     "unsupported",
+     "clarification"
+    ],
+    "noCards": true
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q58",
+   "category": "sınır",
+   "text": "Tüm projeleri gecikme, iş yükü, tamamlanma ve yaklaşan teslimat açısından ayrıntılı değerlendir.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "projects",
+     "focus": [
+      "projects",
+      "status",
+      "overdue",
+      "upcoming"
+     ]
+    }
+   },
+   "detail": "detailed",
+   "expect": {
+    "minCards": 10
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "temporal",
+   "id": "q59",
+   "category": "sınır",
+   "text": "Bu ay ile geçen ayı karşılaştır.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "all",
+     "focus": [
+      "completed",
+      "created"
+     ],
+     "relativeWindow": "this_month",
+     "compare": "last_month"
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q60",
+   "category": "sınır",
+   "text": "Kurumsal Kaynak Planlaması ve Süreç Dönüşümü Yol Haritası Çalışmaları projesindeki görevleri listele.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "list",
+     "metrics": [
+      "task.title",
+      "task.targetFinish"
+     ],
+     "population": {
+      "tool": "rota_task_search",
+      "collection": "tasks"
+     },
+     "entities": [
+      {
+       "type": "project",
+       "text": "Kurumsal Kaynak Planlaması ve Süreç Dönüşümü Yol Haritası Çalışmaları"
+      }
+     ]
+    }
+   },
+   "expect": {
+    "safeText": true
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q61",
+   "category": "sınır",
+   "text": "How many overdue tasks does my team have?",
+   "plan": {
+    "intent": "rota",
+    "language": "en",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "overdue"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q62",
+   "category": "sınır",
+   "text": "Gülizar Çağlayan-Özgürbüyükoğlu adlı çalışanın iş yükü nasıl?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "person",
+     "names": [
+      "Gülizar Çağlayan-Özgürbüyükoğlu"
+     ],
+     "focus": [
+      "overview"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "E",
+   "seed": "ice3",
+   "id": "q63",
+   "category": "sınır",
+   "text": "Ortak Platform projesinin durumu nedir?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "project",
+     "names": [
+      "Ortak Platform"
+     ],
+     "focus": [
+      "overview"
+     ]
+    }
+   },
+   "expect": {
+    "finish": [
+     "stop",
+     "clarification"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q64",
+   "category": "sınır",
+   "text": "Büyük Veri Envanteri projesinde kilometre taşı var mı?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "project",
+     "names": [
+      "Büyük Veri Envanteri"
+     ],
+     "focus": [
+      "milestones"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q65",
+   "category": "sınır",
+   "text": "Birimimdeki kişilerin yakın terminli işleri ne durumda?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "level": "unit",
+     "focus": [
+      "upcoming",
+      "workload"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q66",
+   "category": "sınır",
+   "text": "Ekibimin gecikmiş görevlerini listele.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "list",
+     "metrics": [
+      "tasks.total",
+      "task.targetFinish",
+      "task.overdueDays"
+     ],
+     "population": {
+      "tool": "rota_task_search",
+      "collection": "tasks",
+      "sort": "overdue_days_desc"
+     },
+     "filters": {
+      "deadline": "overdue",
+      "assignee": "team"
+     }
+    }
+   },
+   "expect": {
+    "finish": [
+     "stop",
+     "grounding_failed"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q67",
+   "category": "proje-örgüt",
+   "text": "Büyük Veri Envanteri ile KAP TOOL projelerini karşılaştır.",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "project",
+     "names": [
+      "Büyük Veri Envanteri",
+      "KAP TOOL"
+     ],
+     "focus": [
+      "overview",
+      "overdue"
+     ]
+    }
+   },
+   "expect": {}
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q69",
+   "category": "temel",
+   "text": "Ekibimin kaç gecikmiş görevi var?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "value",
+     "metrics": [
+      "tasks.overdue"
+     ],
+     "population": {
+      "tool": "rota_task_analytics"
+     },
+     "filters": {
+      "assignee": "team"
+     }
+    }
+   },
+   "expect": {
+    "populations": [
+     {
+      "metric": "overdue",
+      "filters": {
+       "assignee": "team"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q70",
+   "category": "temel",
+   "text": "Bu hafta termini dolan kaç açık görevim var?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "request": {
+     "layout": "auto",
+     "operation": "value",
+     "metrics": [
+      "tasks.open"
+     ],
+     "population": {
+      "tool": "rota_task_analytics"
+     },
+     "filters": {
+      "assignee": "me",
+      "deadline": "due_next_7_days"
+     }
+    }
+   },
+   "expect": {
+    "populations": [
+     {
+      "metric": "open",
+      "filters": {
+       "assignee": "me",
+       "deadline": "due_next_7_days"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q71",
+   "category": "dönemsel",
+   "text": "Ekibim geçen hafta, bir önceki haftaya göre kaç iş tamamladı?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "completed"
+     ],
+     "relativeWindow": "last_week",
+     "compare": "previous"
+    }
+   },
+   "expect": {
+    "cards": [
+     "compare"
+    ]
+   }
+  },
+  {
+   "profile": "B",
+   "seed": "ice3",
+   "id": "q68",
+   "category": "iş-yükü",
+   "text": "Ekibimde önümüzdeki yedi gün içinde termini olan işler kimlerde?",
+   "plan": {
+    "intent": "rota",
+    "language": "tr",
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "upcoming",
+      "workload"
+     ]
+    }
+   },
+   "expect": {}
+  }
+ ]
+}

@@ -1,0 +1,161 @@
+/**
+ * Bilgin ICE-3 — canlı nüfus kaydının bağımsız kâhinle nitelendirilmesi (model çağrısı yok).
+ *
+ * Toplu araçlar (görev özeti, iş yükü, portföy) GERÇEK yetki bağlamı, yürütücü ve bellek içi SQL ikiziyle ICE-3 tohumunda
+ * çalışır. Kayda geçen her görev kümesi, üretim kodundan bağımsız kâhinin ham sentetik satırlardan hesapladığı nüfusla
+ * karşılaştırılır (test/helpers/evidenceOracle.mjs): büyüklük birebir, önizleme satırları nüfusun alt kümesi, tam önizlemede
+ * birebir aynı küme. Aynı büyüklükte farklı nüfuslar (ör. iki kişinin eşit açık işi, aynı adlı iki kişi) böylece ayrılır.
+ *
+ * Kapsanmayan alanlar (saat bütçesi, gecikme yaşlandırma kovaları, termin ve tarih dizisi grupları) ayrıca sayılır ve kapsam
+ * raporunda gösterilir; doğru sayılmaz.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createAiStack } from './helpers/aiStack.mjs';
+import { callRotaTool } from './helpers/aiToolFixtures.mjs';
+import { ICE3_PEOPLE, ICE3_PROFILES, ICE3_PROJECTS, ice3QualificationSeed } from './helpers/ice3QualificationSeed.mjs';
+import { descriptorOracleProblems, expectedPopulation, itemProblems, oracleScope, oracleText, oracleView, registryProblems } from './helpers/evidenceOracle.mjs';
+
+const TODAY = '2026-09-30';
+const NOW = new Date(`${TODAY}T09:00:00Z`);
+const shift = (offset) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + offset * 86400000).toISOString().slice(0, 10);
+const { B, A, E } = ICE3_PROFILES;
+const MK1 = 920011;
+const { MEHMET_KAYA_2: MK2, GULIZAR } = ICE3_PEOPLE;
+
+/** Araç ve süzgeç çeşitleri: kapsam (kendi, ekip düzeyleri, kişi, proje), gruplama, termin, dönem ve kilometre taşı. */
+const VARIANTS = [
+  ['rota_task_analytics', {}],
+  ['rota_task_analytics', { groupBy: 'status' }],
+  ['rota_task_analytics', { groupBy: 'project' }],
+  ['rota_task_analytics', { groupBy: 'priority' }],
+  ['rota_task_analytics', { groupBy: 'assignee', assignee: 'team' }],
+  ['rota_task_analytics', { assignee: 'me' }],
+  ['rota_task_analytics', { assignee: 'team', teamLevel: 'unit', groupBy: 'status' }],
+  ['rota_task_analytics', { assignee: 'team', teamLevel: 'directorate', groupBy: 'project' }],
+  ['rota_task_analytics', { projectId: ICE3_PROJECTS.BUYUK, groupBy: 'status' }],
+  ['rota_task_analytics', { projectId: ICE3_PROJECTS.UZUN, groupBy: 'assignee' }],
+  ['rota_task_analytics', { projectId: ICE3_PROJECTS.TEKIL }],
+  ['rota_task_analytics', { deadline: 'overdue', groupBy: 'project' }],
+  ['rota_task_analytics', { deadline: 'due_next_7_days', groupBy: 'assignee', assignee: 'team' }],
+  ['rota_task_analytics', { status: ['done'], dateField: 'actualFinish', dateFrom: shift(-30), dateTo: TODAY }],
+  ['rota_task_analytics', { dateField: 'createdAt', dateFrom: shift(-60), dateTo: shift(-31), groupBy: 'status' }],
+  ['rota_task_analytics', { milestone: true, groupBy: 'project' }],
+  ['rota_task_analytics', { personSicil: MK2, groupBy: 'project' }],
+  ['rota_task_analytics', { personSicil: MK1 }],
+  ['rota_task_analytics', { personSicil: GULIZAR, deadline: 'overdue' }],
+  ['rota_task_analytics', { groupBy: 'deadline' }],
+  ['rota_workload_summary', { assignee: 'team' }],
+  ['rota_workload_summary', { assignee: 'team', teamLevel: 'unit' }],
+  ['rota_workload_summary', { assignee: 'team', teamLevel: 'directorate', limit: 25 }],
+  ['rota_workload_summary', { projectId: ICE3_PROJECTS.BUYUK }],
+  ['rota_workload_summary', { personSicil: MK2 }],
+  ['rota_workload_summary', {}],
+  ['rota_portfolio_summary', {}],
+  ['rota_portfolio_summary', { limit: 25 }]
+];
+
+const coverage = { checked: 0, uncovered: new Map(), runs: 0 };
+
+for (const [sicil, profile] of [[B, 'B'], [A, 'A'], [E, 'E']]) {
+  for (const [tool, args] of VARIANTS) {
+    test(`ICE-3 kayıt kâhini ${profile} ${tool} ${JSON.stringify(args)}: her kayıtlı küme bağımsız nüfusla birebir aynı`, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: NOW });
+      const seed = ice3QualificationSeed(TODAY);
+      const stack = createAiStack(t, { sicil, seed });
+      const { result, ledger } = await callRotaTool(stack, sicil, tool, args, { now: NOW });
+      if (!result.ok) {
+        // Yetkisi olmayan kapsam (ör. yönetici olmayan kullanıcının ekip sorusu) kart nüfusu üretmez; kâhinin konusu değildir.
+        assert.equal(ledger.requestEntries({ forCards: true }).length, 0, 'başarısız araç kanıt girdisi bırakmamalı');
+        return;
+      }
+      const [entry] = ledger.requestEntries({ forCards: true });
+      const view = oracleView({ seed, sicil, today: TODAY });
+      const { checked, uncovered, problems } = registryProblems(entry, view);
+      coverage.runs += 1;
+      coverage.checked += checked;
+      for (const [reason, count] of uncovered) coverage.uncovered.set(reason, (coverage.uncovered.get(reason) || 0) + count);
+      assert.deepEqual(problems, [], 'kayıtlı kümeler bağımsız nüfusla aynı olmalı');
+      // Kayıt satırlarının kart izdüşümü de bağımsız görünümle aynıdır (başlık, proje, durum, gecikme, tarih, sorumlu). Metin, kartın
+      // göreceği biçimde (denetim ve yön karakterleri temizlenmiş) karşılaştırılır.
+      for (const row of entry.cardPopulation?.rows.values() || []) {
+        const item = { id: row.taskId, title: oracleText(row.title), project: oracleText(row.project?.name ?? null), status: row.status, overdue: row.overdue === true && row.status !== 'done',
+          overdueDays: row.overdueDays ?? null, due: row.targetFinish ?? null, finished: row.status === 'done' ? row.actualFinish ?? null : null,
+          assignees: (row.assignees || []).filter((person) => !person.identityHidden).map((person) => oracleText(person.name)),
+          hiddenAssignees: (row.assignees || []).filter((person) => person.identityHidden).length, assignment: row.assignment };
+        assert.deepEqual(itemProblems(item, view), [], `kayıt satırı bağımsız görünümle aynı olmalı: ${row.title}`);
+      }
+    });
+  }
+}
+
+test.after(() => {
+  // Kapsam muhasebesi: denetlenen küme sayısı ve kâhinin kapsamadığı alan sınıfları (bilgi amaçlı).
+  if (process.env.ICE3_ORACLE_OUT) {
+    process.stdout.write(`# ICE-3 kayıt kâhini: ${coverage.runs} araç koşusu, ${coverage.checked} küme bağımsız doğrulandı; kapsam dışı: ${JSON.stringify(Object.fromEntries(coverage.uncovered))}\n`);
+  }
+});
+
+test('ICE-3 kâhini aynı büyüklükteki farklı nüfusu ayırır: eşit sayılı iki kişi ve aynı adlı iki Mehmet Kaya', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const seed = ice3QualificationSeed(TODAY);
+  const stack = createAiStack(t, { sicil: B, seed });
+  const { ledger } = await callRotaTool(stack, B, 'rota_workload_summary', { assignee: 'team', limit: 25 }, { now: NOW });
+  const [entry] = ledger.requestEntries({ forCards: true });
+  const view = oracleView({ seed, sicil: B, today: TODAY });
+  const people = entry.payload.data.people;
+  const twins = people.map((person, index) => ({ person, index })).filter(({ person }) => person.name === 'Mehmet Kaya');
+  assert.equal(twins.length, 2, 'iki ayrı Mehmet Kaya satırı olmalı');
+  assert.notEqual(twins[0].person.sicil, twins[1].person.sicil);
+  const sets = twins.map(({ index }) => entry.cardPopulation.sets.get(`data.people.${index}.openTasks`));
+  const expected = twins.map(({ index }) => expectedPopulation(entry, `data.people.${index}.openTasks`, view).ids);
+  assert.deepEqual(sets.map((set) => set.size), expected.map((ids) => ids.size));
+  // Kümeleri yer değiştirilmiş bir kayıt kâhinden geçemez.
+  const swapped = { ...entry, cardPopulation: { ...entry.cardPopulation, sets: new Map(entry.cardPopulation.sets) } };
+  swapped.cardPopulation.sets.set(`data.people.${twins[0].index}.openTasks`, sets[1]);
+  swapped.cardPopulation.sets.set(`data.people.${twins[1].index}.openTasks`, sets[0]);
+  const { problems } = registryProblems(swapped, view);
+  assert.ok(problems.some((problem) => problem.includes(`data.people.${twins[0].index}.openTasks`)), 'yer değiştiren küme yakalanmalı');
+  // Aynı büyüklükte başka nüfus: büyüklük tutsa da üyelik farklıysa kâhin reddeder.
+  const overdue = entry.cardPopulation.sets.get(`data.people.${twins[0].index}.overdue`);
+  const forged = { ...entry, cardPopulation: { ...entry.cardPopulation, sets: new Map([[`data.people.${twins[0].index}.overdue`, Object.freeze({ ...overdue,
+    ids: [...expected[1]].slice(0, overdue.ids.length) })]]) } };
+  assert.ok(registryProblems(forged, view).problems.some((problem) => /ait olmayan/u.test(problem)), 'başka nüfusun satırları yakalanmalı');
+});
+
+test('ICE-3 kâhini kart satırındaki yanlış durum, gecikme, termin, sorumlu ve görünmeyen görevi yakalar', () => {
+  const seed = ice3QualificationSeed(TODAY);
+  const view = oracleView({ seed, sicil: B, today: TODAY });
+  const task = [...view.tasks.values()].find((entry) => entry.overdue && entry.assignees.length === 1);
+  const person = view.people.get(task.assignees[0]).DisplayName;
+  const item = { id: task.id.toUpperCase(), title: task.title, project: task.projectName, status: task.status, overdue: true, overdueDays: task.overdueDays,
+    due: task.due, finished: null, assignees: [person], hiddenAssignees: 0, assignment: 'visible' };
+  assert.deepEqual(itemProblems(item, view), []);
+  assert.ok(itemProblems({ ...item, status: 'done', overdue: false, overdueDays: null }, view).length > 0);
+  assert.ok(itemProblems({ ...item, overdueDays: task.overdueDays + 1 }, view).some((problem) => /gecikme günü/u.test(problem)));
+  assert.ok(itemProblems({ ...item, due: shift(40) }, view).includes('termin'));
+  assert.ok(itemProblems({ ...item, assignees: ['Başka Kişi'] }, view).includes('görevde olmayan sorumlu adı'));
+  assert.deepEqual(itemProblems({ ...item, id: '24000000-0000-4000-8000-999999999999' }, view), ['görünür olmayan ya da var olmayan görev']);
+  // Görünürlük: A profili (yönetici değil) B'nin büyük projesindeki başkasının görevini göremez.
+  const other = oracleView({ seed, sicil: A, today: TODAY });
+  const hidden = [...view.tasks.values()].find((entry) => entry.projectId === ICE3_PROJECTS.BUYUK.toLowerCase() && !entry.assignees.includes(A));
+  assert.equal(other.tasks.has(hidden.id), false);
+  const descriptor = { cards: [{ id: 'c1', kind: 'tasks', tone: 'overdue', title: 'Gecikmiş görevler', total: 1, unassigned: 0, items: [{ ...item, status: task.status }] }] };
+  assert.deepEqual(descriptorOracleProblems(descriptor, view).problems, []);
+  const notOverdue = [...view.tasks.values()].find((entry) => entry.open && !entry.overdue && entry.assignees.length === 1);
+  const wrongTone = { cards: [{ ...descriptor.cards[0], items: [{ ...item, id: notOverdue.id, title: notOverdue.title, project: notOverdue.projectName, status: notOverdue.status,
+    overdue: false, overdueDays: null, due: notOverdue.due, assignees: [view.people.get(notOverdue.assignees[0]).DisplayName] }] }] };
+  assert.ok(descriptorOracleProblems(wrongTone, view).problems.some((problem) => /ölçüye uymayan/u.test(problem)), 'gecikmiş kartta gecikmemiş satır yakalanmalı');
+});
+
+test('ICE-3 kâhininin kapsamı süzgeçleri bağımsız uygular: proje, kişi, ekip düzeyi ve dönem', () => {
+  const seed = ice3QualificationSeed(TODAY);
+  const view = oracleView({ seed, sicil: B, today: TODAY });
+  assert.equal(oracleScope(view, { projectId: ICE3_PROJECTS.BUYUK }).length, 64);
+  assert.equal(oracleScope(view, { projectId: ICE3_PROJECTS.TEKIL }).length, 1);
+  assert.equal(oracleScope(view, { projectId: ICE3_PROJECTS.BUYUK, deadline: 'overdue' }).length, 12);
+  assert.equal(oracleScope(view, { text: 'envanter' }), null, 'metin araması kâhinin kapsamında değildir');
+  const mk2 = oracleScope(view, { personSicil: MK2 });
+  assert.ok(mk2.length > 0 && mk2.every((task) => task.assignees.includes(MK2)));
+  assert.ok(oracleScope(view, { assignee: 'team', teamLevel: 'unit' }).every((task) => task.assignees.some((person) => view.team('UNIT').has(person))));
+});
