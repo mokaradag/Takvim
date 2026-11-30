@@ -88,8 +88,9 @@ function isWithin(base, directory) {
 if (isDirectInvocation()) {
   const args = process.argv.slice(2);
   const options = {};
+  const flags = ['--cikti', '--senaryolar', '--pdf'];
   for (let i = 0; i < args.length; i += 2) {
-    if (!['--cikti', '--senaryolar', '--pdf'].includes(args[i]) || args[i + 1] === undefined) usage('Geçersiz seçenek.');
+    if (!flags.includes(args[i]) || args[i + 1] === undefined || flags.includes(args[i + 1])) usage('Geçersiz seçenek.');
     options[args[i].slice(2)] = args[i + 1];
   }
   if (!options.cikti) usage('--cikti gerekli.');

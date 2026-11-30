@@ -54,6 +54,16 @@ function validPartName(name) {
     )));
 }
 
+function registerPartName(seen, name) {
+  ensure(validPartName(name), 'girdi_adi');
+  const key = name.toLowerCase();
+  ensure(!seen.has(key), 'girdi_adi');
+  for (const other of seen) {
+    ensure(!key.startsWith(other + '/') && !other.startsWith(key + '/'), 'girdi_adi');
+  }
+  seen.add(key);
+}
+
 function validateExtraFields(buffer, start, end) {
   let offset = start;
   while (offset < end) {
@@ -116,8 +126,7 @@ export function readOoxmlPackage(buffer) {
     const nameBytes = buffer.subarray(offset + 46, offset + 46 + nameLength);
     validateExtraFields(buffer, offset + 46 + nameLength, next);
     const name = decodePartName(nameBytes);
-    ensure(validPartName(name) && !seen.has(name.toLowerCase()), 'girdi_adi');
-    seen.add(name.toLowerCase());
+    registerPartName(seen, name);
     ensure(localOffset + 30 <= centralStart && buffer.readUInt32LE(localOffset) === LOCAL_SIGNATURE, 'yerel_baslik');
     const localNameStart = localOffset + 30;
     const localNameEnd = localNameStart + buffer.readUInt16LE(localOffset + 26);
@@ -174,8 +183,8 @@ export function writeOoxmlPackage(entries) {
   let total = 0;
   let centralSize = 0;
   for (const [name, content] of entries) {
-    ensure(validPartName(name) && !seen.has(name.toLowerCase()) && Buffer.isBuffer(content), 'girdi_adi');
-    seen.add(name.toLowerCase());
+    registerPartName(seen, name);
+    ensure(Buffer.isBuffer(content), 'girdi_adi');
     total += content.length;
     ensure(content.length <= OOXML_PACKAGE_LIMITS.maxEntryBytes && total <= OOXML_PACKAGE_LIMITS.maxTotalBytes, 'acilmis_boyut');
     const nameBytes = Buffer.from(name, 'utf8');

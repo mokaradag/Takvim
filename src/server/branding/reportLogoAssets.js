@@ -48,14 +48,17 @@ const SVG_ATTRIBUTES = new Set(('id class version viewBox preserveAspectRatio tr
 const SVG_STYLE_PROPERTIES = new Set(('fill fill-rule fill-opacity stroke stroke-width stroke-opacity stroke-linecap '
   + 'stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset clip-path clip-rule mask color opacity '
   + 'stop-color stop-opacity vector-effect display visibility').split(' '));
-const LOCAL_FRAGMENT = /^[ \t\r\n]*#[\w.-]+[ \t\r\n]*$/u;
-const CSS_FRAGMENT = /^[ \t\r\n\f]*url\([ \t\r\n\f]*(?:(['"])(#[\w.-]+)\1|(#[\w.-]+))[ \t\r\n\f]*\)[ \t\r\n\f]*$/iu;
+// XML 1.0 NCName karakterleri. Önceki ASCII kimlikleri aynı şekilde geçerlidir.
+const FRAGMENT_ID = /[\w.\-\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C-\u200D\u203F-\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]+/u.source;
+const LOCAL_FRAGMENT = new RegExp(String.raw`^[ \t\r\n]*#${FRAGMENT_ID}[ \t\r\n]*$`, 'u');
+const CSS_FRAGMENT = new RegExp(String.raw`^[ \t\r\n\f]*url\([ \t\r\n\f]*(?:(['"])#${FRAGMENT_ID}\1|#${FRAGMENT_ID})[ \t\r\n\f]*\)[ \t\r\n\f]*$`, 'iu');
 const SVG_NUMBER = /[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/u.source;
 const SVG_SPACE = /[ \t\r\n]*/u.source;
 const SVG_SEPARATOR = /(?:[ \t\r\n]*,[ \t\r\n]*|[ \t\r\n]+)/u.source;
 const SVG_VIEWBOX = new RegExp('^' + SVG_SPACE + Array(4).fill('(' + SVG_NUMBER + ')').join(SVG_SEPARATOR) + SVG_SPACE + '$', 'u');
 const SVG_LENGTH = new RegExp('^' + SVG_SPACE + '(' + SVG_NUMBER + ')(%|em|ex|px|in|cm|mm|pt|pc|q|rem|ch|vw|vh|vmin|vmax)?' + SVG_SPACE + '$', 'u');
-const SVG_ABSOLUTE_UNITS = new Set(['px', 'in', 'cm', 'mm', 'pt', 'pc', 'q']);
+const SVG_PX_PER_UNIT = new Map([['px', 1], ['in', 96], ['cm', 96 / 2.54], ['mm', 96 / 25.4],
+  ['pt', 96 / 72], ['pc', 16], ['q', 96 / 101.6]]);
 const STATIC_STYLE_VALUE = /^[-\w#.%\s,+]+$|^(?:rgba?|hsla?)\([-\d.%\s,+/]+\)$/iu;
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -83,51 +86,66 @@ function safeSvgAttribute(attribute) {
   return SVG_ATTRIBUTES.has(local) || (SVG_STYLE_PROPERTIES.has(local) && safeStyleValue(value));
 }
 
-function hasRenderableViewport(attributes) {
+function viewportRatio(attributes) {
   const viewBox = attributes.viewBox?.value;
+  let viewBoxRatio;
   if (viewBox !== undefined) {
     const match = SVG_VIEWBOX.exec(viewBox);
-    if (!match) return false;
+    if (!match) return null;
     const numbers = match.slice(1).map(Number);
-    if (!numbers.every(Number.isFinite) || numbers[2] <= 0 || numbers[3] <= 0) return false;
+    if (!numbers.every(Number.isFinite) || numbers[2] <= 0 || numbers[3] <= 0) return null;
+    viewBoxRatio = numbers[2] / numbers[3];
   }
-  return ['width', 'height'].every((name) => {
+  const absoluteLengths = [];
+  for (const name of ['width', 'height']) {
     const value = attributes[name]?.value;
-    if (value === undefined || /^[ \t\r\n]*auto[ \t\r\n]*$/u.test(value)) return viewBox !== undefined;
+    if (value === undefined || /^[ \t\r\n]*auto[ \t\r\n]*$/u.test(value)) {
+      if (viewBox === undefined) return null;
+      continue;
+    }
     const match = SVG_LENGTH.exec(value);
     const size = match ? Number(match[1]) : NaN;
-    return Number.isFinite(size) && size > 0 && (viewBox !== undefined || !match[2] || SVG_ABSOLUTE_UNITS.has(match[2]));
-  });
+    if (!Number.isFinite(size) || size <= 0) return null;
+    const unit = SVG_PX_PER_UNIT.get(match[2] ?? 'px');
+    if (unit !== undefined) absoluteLengths.push([size, unit]);
+    else if (viewBox === undefined) return null;
+  }
+  const ratio = absoluteLengths.length === 2
+    ? (absoluteLengths[0][0] / absoluteLengths[1][0]) * (absoluteLengths[0][1] / absoluteLengths[1][1])
+    : viewBoxRatio;
+  return Number.isFinite(ratio) && ratio > 0 ? ratio : null;
 }
 
-/**
- * SVG metninin dar ve güvenli bir alt kümede olduğunu doğrular. Etkin içerik, dış başvuru, DTD/varlık
- * bildirimi ve animasyon reddedilir; yalnızca belge içi `#` başvurularına izin verilir.
- *
- * @param {Buffer} buffer - SVG baytları.
- * @returns {boolean} Güvenli ise true.
- */
-export function isSafeSvgLogo(buffer) {
-  if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > REPORT_LOGO_LIMITS.maxBytes) return false;
+function readSafeSvgRatio(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > REPORT_LOGO_LIMITS.maxBytes) return null;
   const reject = () => { throw new Error('SVG'); };
   const parser = new SaxesParser({ xmlns: true });
-  let root = false;
+  let ratio = null;
   parser.on('doctype', reject);
   parser.on('processinginstruction', reject);
   parser.on('xmldecl', ({ version, encoding }) => {
     if (version !== '1.0' || (encoding && !/^utf-8$/iu.test(encoding))) reject();
   });
   parser.on('opentag', ({ uri, local, attributes }) => {
-    if (uri !== SVG_NS || !SVG_ELEMENTS.has(local) || (!root && (local !== 'svg' || !hasRenderableViewport(attributes)))) reject();
-    root = true;
+    if (uri !== SVG_NS || !SVG_ELEMENTS.has(local)) reject();
+    if (ratio === null) {
+      if (local !== 'svg') reject();
+      ratio = viewportRatio(attributes);
+      if (ratio === null) reject();
+    }
     if (!Object.values(attributes).every(safeSvgAttribute)) reject();
   });
   try {
     parser.write(utf8.decode(buffer)).close();
-    return root;
+    return ratio;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** SVG, yalnızca güvenli statik içerik ve belge içi başvurularla kullanılabilir. */
+export function isSafeSvgLogo(buffer) {
+  return readSafeSvgRatio(buffer) !== null;
 }
 
 // Adam7 geçişlerinin başlangıç sütunu/satırı ve sütun/satır adımı.
@@ -306,7 +324,8 @@ async function loadVariant(source) {
   } catch (error) {
     return unavailable(error.code === 'ENOENT' ? REPORT_LOGO_STATUS.MISSING : REPORT_LOGO_STATUS.INVALID);
   }
-  if (!svg || !isSafeSvgLogo(svg)) return unavailable(REPORT_LOGO_STATUS.INVALID);
+  const ratio = readSafeSvgRatio(svg);
+  if (ratio === null) return unavailable(REPORT_LOGO_STATUS.INVALID);
   let png;
   try {
     png = await readBoundedRegularFile(source.path.replace(/\.svg$/iu, '.png'));
@@ -315,6 +334,11 @@ async function loadVariant(source) {
   }
   const dimensions = png ? readSafePngDimensions(png) : null;
   if (!dimensions) return unavailable(REPORT_LOGO_STATUS.INVALID);
+  const { genislik, yukseklik } = dimensions;
+  // PNG dışa aktarımında bir kenar en yakın tam piksele yuvarlanabilir.
+  if (Math.abs(genislik - yukseklik * ratio) > 0.5 && Math.abs(yukseklik - genislik / ratio) > 0.5) {
+    return unavailable(REPORT_LOGO_STATUS.INVALID);
+  }
   return { durum: REPORT_LOGO_STATUS.READY, varlik: Object.freeze({ svg, png, ...dimensions }) };
 }
 
