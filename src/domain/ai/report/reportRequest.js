@@ -899,6 +899,14 @@ export function validateEvidencePackageContract(pkg) {
       problems.push(`kanit:kaynak_uyumsuz:${item.id}`);
     }
 
+    // Kanıt tarihi JSON dizgesi olmalıdır; Date, aynı özete rağmen tüketicilerde farklı okunur.
+    if (item.tur === 'gorev') {
+      for (const field of ['hedef_bitis', 'gerceklesen_bitis']) {
+        const value = ownProp(item, field);
+        if (value != null && typeof value !== 'string') problems.push(`gorev:tarih_turu_gecersiz:${item.id}.${field}`);
+      }
+    }
+
     // Bağımlılık alanı varsa yalnızca `oncul`/`ardil` anahtarlarını ve yoğun dizge dizilerini taşıyabilir; ham iç kimlik sızması önlenir.
     if (Object.hasOwn(item, 'bagimliliklar') && item.bagimliliklar !== undefined) {
       const deps = item.bagimliliklar;

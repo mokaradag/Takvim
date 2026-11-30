@@ -534,6 +534,8 @@ Bağlayıcı kurallar:
   paketin bütün kapsamı içermeyebileceği açıkça yazılır; başlık satırı her sayfada yinelenir.
 - **Sayfa düzeni:** başlıklar sonraki paragrafla birlikte tutulur; anlatı paragraflarında dul/yetim satır denetimi
   açıktır; şekil başlığıyla birlikte tutulur; tablo satırları bölünmez; Ekler yeni sayfada başlar.
+  Çok projeli kapsam kapakta ad ya da kod listesine sığmazsa proje sayısı, Kaynak ve Yöntem Notu'nda tüm seçili
+  proje kodları gösterilir.
 - **Güvenlik:** makro, OLE nesnesi, ActiveX, dış ilişki ve DDE yoktur; yalnızca şekil/tablo sayaçları ve sayfa
   alanları bulunur; özel XML, ham kanıt ya da istem gömülmez; çıktı ≤ 16 MiB; aynı girdi aynı baytları üretir.
 
@@ -551,7 +553,9 @@ Bağlayıcı kurallar:
   SVG, statik çizim öğeleri ve belge içi başvurularla sınırlıdır. `script`, `foreignObject`, animasyon, olay öznitelikleri,
   DTD, varlık bildirimleri ve dış başvurular reddedilir. Biçem sayfaları yerine güvenli satır içi biçemler
   veya sunum öznitelikleri kullanılır. Rapor için UNC yolu reddedilir. Word için PNG yedeği **aynı klasördeki aynı
-  adlı onaylı PNG dosyasıdır** (≤ 1 MiB, ≤ 4096 piksel kenar; parça, sağlama toplamı ve görüntü satırları doğrulanır).
+  adlı onaylı PNG dosyasıdır** (≤ 1 MiB, ≤ 4096 piksel kenar, ≤ 32 MiB açılmış görüntü satırı verisi;
+  parça, sağlama toplamı ve görüntü satırları doğrulanır). SVG kökünde geçerli bir `viewBox` ya da iki pozitif,
+  bağıl olmayan boyut bulunur.
   Uygulama: `src/server/branding/reportLogoAssets.js`.
 - **Varyant seçimi:** koyu kapakta koyu zemin logosu; açık kapakta ve beyaz iç sayfa üst bilgisinde açık zemin logosu.
   Uyumsuz varyant ikame edilmez, logo yeniden renklendirilmez, ters çevrilmez, kırpılmaz; oran korunur.

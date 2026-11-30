@@ -23,7 +23,8 @@ export const LIGHT_BACKGROUND_LOGO_ENV = 'MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGRO
 export const REPORT_LOGO_LIMITS = Object.freeze({
   maxBytes: 1024 * 1024,
   maxDimension: 4096,
-  maxPixels: 16 * 1024 * 1024
+  maxPixels: 16 * 1024 * 1024,
+  maxDecodedBytes: 32 * 1024 * 1024
 });
 
 /** İçeriksiz logo durum kodları (belge özelliğine ve özete yazılabilir). */
@@ -53,7 +54,8 @@ const SVG_NUMBER = /[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/u.
 const SVG_SPACE = /[ \t\r\n]*/u.source;
 const SVG_SEPARATOR = /(?:[ \t\r\n]*,[ \t\r\n]*|[ \t\r\n]+)/u.source;
 const SVG_VIEWBOX = new RegExp('^' + SVG_SPACE + Array(4).fill('(' + SVG_NUMBER + ')').join(SVG_SEPARATOR) + SVG_SPACE + '$', 'u');
-const SVG_LENGTH = new RegExp('^' + SVG_SPACE + '(' + SVG_NUMBER + ')(?:%|em|ex|px|in|cm|mm|pt|pc|q|rem|ch|vw|vh|vmin|vmax)?' + SVG_SPACE + '$', 'u');
+const SVG_LENGTH = new RegExp('^' + SVG_SPACE + '(' + SVG_NUMBER + ')(%|em|ex|px|in|cm|mm|pt|pc|q|rem|ch|vw|vh|vmin|vmax)?' + SVG_SPACE + '$', 'u');
+const SVG_ABSOLUTE_UNITS = new Set(['px', 'in', 'cm', 'mm', 'pt', 'pc', 'q']);
 const STATIC_STYLE_VALUE = /^[-\w#.%\s,+]+$|^(?:rgba?|hsla?)\([-\d.%\s,+/]+\)$/iu;
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -91,10 +93,10 @@ function hasRenderableViewport(attributes) {
   }
   return ['width', 'height'].every((name) => {
     const value = attributes[name]?.value;
-    if (value === undefined || /^[ \t\r\n]*auto[ \t\r\n]*$/u.test(value)) return true;
+    if (value === undefined || /^[ \t\r\n]*auto[ \t\r\n]*$/u.test(value)) return viewBox !== undefined;
     const match = SVG_LENGTH.exec(value);
     const size = match ? Number(match[1]) : NaN;
-    return Number.isFinite(size) && size > 0;
+    return Number.isFinite(size) && size > 0 && (viewBox !== undefined || !match[2] || SVG_ABSOLUTE_UNITS.has(match[2]));
   });
 }
 
@@ -167,6 +169,7 @@ function validPngScanlines(chunks, width, height, bitsPerPixel, interlace, palet
   })).filter(({ columns, rows }) => columns > 0 && rows > 0)
     .map(({ columns, rows }) => ({ columns, rows, stride: 1 + Math.ceil(columns * bitsPerPixel / 8) }));
   const expected = passes.reduce((sum, { rows, stride }) => sum + rows * stride, 0);
+  if (expected > REPORT_LOGO_LIMITS.maxDecodedBytes) return false;
   const compressed = Buffer.concat(chunks);
   if (compressed.length === 0) return false;
   try {
@@ -315,8 +318,7 @@ async function loadVariant(source) {
   return { durum: REPORT_LOGO_STATUS.READY, varlik: Object.freeze({ svg, png, ...dimensions }) };
 }
 
-function lightBackgroundSource(env) {
-  const raw = String(env[LIGHT_BACKGROUND_LOGO_ENV] || '').trim();
+function configuredLogoSource(raw) {
   if (!raw) return null;
   if (!isLocalSvgPath(raw) && /^[a-z][a-z0-9+.-]*:\/\//iu.test(raw)) return { url: true };
   return { path: raw };
@@ -331,8 +333,8 @@ function lightBackgroundSource(env) {
 export async function loadReportLogoAssets(env = process.env) {
   // Koyu zemin varyantı açılış ekranıyla aynı çözümü kullanır; HTTP(S) kaynağı rapor için indirilmez.
   const darkConfigured = String(env.MERGEN_ROTA_COMPANY_LOGO_PATH || env.NEXT_PUBLIC_MERGEN_ROTA_COMPANY_LOGO_URL || '').trim();
-  const darkSource = companyLogoSource(env) ?? (darkConfigured ? { path: darkConfigured } : null);
-  const lightSource = lightBackgroundSource(env);
+  const darkSource = companyLogoSource(env) ?? configuredLogoSource(darkConfigured);
+  const lightSource = configuredLogoSource(String(env[LIGHT_BACKGROUND_LOGO_ENV] || '').trim());
   const [dark, light] = await Promise.all([
     loadVariant(darkSource),
     loadVariant(lightSource)

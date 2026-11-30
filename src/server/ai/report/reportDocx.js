@@ -45,10 +45,16 @@ export class ReportDocxError extends Error {
 }
 
 const OPC_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const OPC_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
+const CUSTOM_PROPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/custom-properties';
+const PROP_TYPES_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
+const WP_DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
 const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const REL_IMAGE = `${NS_R}/image`;
 const REL_CHART = `${NS_R}/chart`;
 const REL_PACKAGE = `${NS_R}/package`;
+const CHART_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
+const WORKBOOK_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const TEXT_WIDTH_EMU = 5731510;
 const CHART_HEIGHT_EMU = 1764000;
 const MM_EMU = 36000;
@@ -179,7 +185,8 @@ function isCount(value) {
 function projectNames(pkg) {
   const names = new Map();
   for (const item of pkg.kanitlar) {
-    if (item?.tur === 'gorev' && typeof item.proje === 'string' && typeof item.proje_adi === 'string' && item.proje_adi.trim()
+    if (item?.tur === 'gorev' && item.kesit_sonrasi_degisti !== true
+      && typeof item.proje === 'string' && typeof item.proje_adi === 'string' && item.proje_adi.trim()
       && !names.has(item.proje)) names.set(item.proje, evidenceText(item.proje_adi.trim()));
   }
   for (const item of pkg.kanitlar) {
@@ -211,20 +218,21 @@ function reportScope(pkg, names, completions) {
   const codes = kimlikler.map(evidenceText);
   if (tur === 'proje') {
     const label = `${names.get(kimlikler[0])} Projesi`;
-    return { label, subtitle: label.length <= 200 ? label : `${codes[0]} Projesi` };
+    return { label: label.length <= 200 ? label : `${codes[0]} Projesi` };
   }
   if (tur === 'projeler') {
     const label = `${LIST.format(kimlikler.map((code) => names.get(code)))} Projeleri`;
     const codeLabel = `${LIST.format(codes)} Projeleri`;
-    const subtitle = label.length <= 200 ? label : codeLabel.length <= 200 ? codeLabel : `${NUMBER.format(codes.length)} seçili proje`;
-    return { label: label.length <= 200 ? label : codeLabel, subtitle };
+    if (label.length <= 200) return { label };
+    if (codeLabel.length <= 200) return { label: codeLabel };
+    return { label: `${NUMBER.format(codes.length)} seçili proje`, projectCodes: LIST.format(codes) };
   }
   const fallback = kimlikler[0].split(ORGANIZATION_PATH_SEPARATOR)
     .map((part) => part === UNASSIGNED_DIRECTORATE ? UNASSIGNED_DIRECTORATE_LABEL : part)
     .filter(Boolean).join(' > ');
   const name = evidenceText(completions.scopeName ?? fallback).trim();
   const label = tur === 'kisi' ? `${name} (bireysel)` : name;
-  return { label, subtitle: label };
+  return { label };
 }
 
 /** Veri anındaki tek anlık durum ölçüsü; birden çok ya da geçersiz değer belirsizdir ve kullanılmaz. */
@@ -450,13 +458,11 @@ const fill = (xml, name, value) => fillTokens(xml, { [name]: value });
 
 /** Yer tutucuyu taşıyan metin parçasını (w:r) verilen XML ile değiştirir. */
 function replaceRun(xml, name, replacement) {
-  const token = xml.indexOf(`{{${name}}}`);
-  const start = xml.lastIndexOf('<w:r>', token);
-  const end = xml.indexOf('</w:r>', token);
-  if (token < 0 || start < 0 || end < 0 || xml.lastIndexOf('</w:r>', token) > start) {
-    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `yer_tutucu:${name}`);
+  const token = `{{${name}}}`;
+  for (const run of xml.matchAll(/<w:r(?:\s[^>]*?(?<!\/))?>[\s\S]*?<\/w:r>/gu)) {
+    if (run[0].includes(token)) return xml.slice(0, run.index) + replacement + xml.slice(run.index + run[0].length);
   }
-  return xml.slice(0, start) + replacement + xml.slice(end + '</w:r>'.length);
+  fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `yer_tutucu:${name}`);
 }
 
 function validateTemplateTokens(xml, expected) {
@@ -472,14 +478,19 @@ function narrativeParagraphs(templateBlock, paragraphs, pPrOverride = null) {
   return paragraphs.map((text) => `<w:p>${pPr}${textRun(text)}</w:p>`).join('');
 }
 
-function relationshipsOf(xml) {
+function templateParser(reason) {
   const parser = new SaxesParser({ xmlns: true });
-  const rows = [];
-  let depth = 0;
-  const invalid = () => fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'iliski_bicimi');
+  const invalid = () => fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, reason);
   parser.on('error', invalid);
   parser.on('doctype', invalid);
   parser.on('processinginstruction', invalid);
+  return { parser, invalid };
+}
+
+function relationshipsOf(xml) {
+  const { parser, invalid } = templateParser('iliski_bicimi');
+  const rows = [];
+  let depth = 0;
   parser.on('cdata', invalid);
   parser.on('text', (value) => { if (value.trim()) invalid(); });
   parser.on('opentag', ({ uri, local, attributes }) => {
@@ -516,6 +527,87 @@ function relationshipsXml(rows) {
     + `<Relationships xmlns="${OPC_REL_NS}">${body}</Relationships>`;
 }
 
+function addRelationship(rows, base, type, target) {
+  let id = base;
+  for (let suffix = 2; rows.some((row) => row.id === id); suffix += 1) id = base + suffix;
+  rows.push({ id, type, target });
+  return id;
+}
+
+function contentTypesOf(xml) {
+  const { parser, invalid } = templateParser('parca_turu');
+  const defaults = new Map();
+  const overrides = new Map();
+  let depth = 0;
+  parser.on('cdata', invalid);
+  parser.on('text', (value) => { if (value.trim()) invalid(); });
+  parser.on('opentag', ({ uri, local, attributes }) => {
+    if (uri !== OPC_TYPES_NS) invalid();
+    if (depth === 0) {
+      if (local !== 'Types') invalid();
+    } else {
+      if (depth !== 1 || !['Default', 'Override'].includes(local)) invalid();
+      const isDefault = local === 'Default';
+      const key = attributes[isDefault ? 'Extension' : 'PartName']?.value;
+      const type = attributes.ContentType?.value;
+      const rows = isDefault ? defaults : overrides;
+      if (!key || !type || rows.has(key.toLowerCase())) invalid();
+      rows.set(key.toLowerCase(), { key, type });
+    }
+    depth += 1;
+  });
+  parser.on('closetag', () => { depth -= 1; });
+  parser.write(xml).close();
+  return { defaults, overrides };
+}
+
+function ensureContentType(rows, key, type) {
+  const lookup = key.toLowerCase();
+  const existing = rows.get(lookup);
+  if (existing && existing.type !== type) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'parca_turu');
+  if (!existing) rows.set(lookup, { key, type });
+}
+
+function contentTypesXml({ defaults, overrides }) {
+  const xml = (rows, tag, attribute) => [...rows.values()].map(({ key, type }) => (
+    `<${tag} ${attribute}="${xmlText(key)}" ContentType="${xmlText(type)}"/>`
+  )).join('');
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    + `<Types xmlns="${OPC_TYPES_NS}">${xml(defaults, 'Default', 'Extension')}${xml(overrides, 'Override', 'PartName')}</Types>`;
+}
+
+function reservePartNames(used, namesFor) {
+  for (let index = 1; ; index += 1) {
+    const names = namesFor(index);
+    const keys = names.map((name) => name.toLowerCase());
+    if (keys.some((key) => used.has(key))) continue;
+    keys.forEach((key) => used.add(key));
+    return names;
+  }
+}
+
+function reserveDrawingIds(entries) {
+  const ids = new Set();
+  for (const [name, content] of entries) {
+    if (!/^word\/(?:document|header[^/]*|footer[^/]*|footnotes|endnotes|comments)\.xml$/iu.test(name)) continue;
+    const { parser, invalid } = templateParser('cizim_kimligi');
+    parser.on('opentag', ({ uri, local, attributes }) => {
+      if (uri !== WP_DRAWING_NS || local !== 'docPr') return;
+      const raw = attributes.id?.value;
+      const id = Number(raw);
+      if (!raw?.trim() || !Number.isInteger(id) || id < 0 || id > 0xffffffff) invalid();
+      ids.add(id);
+    });
+    parser.write(content.toString('utf8')).close();
+  }
+  return (preferred) => {
+    let id = preferred;
+    while (ids.has(id)) id += 1;
+    ids.add(id);
+    return id;
+  };
+}
+
 // ------------------------------------------------------------------ görseller
 
 function fitExtent(widthPx, heightPx, box) {
@@ -543,10 +635,10 @@ function pictureRun({ id, name, pngRel, svgRel, extent, descr }) {
     + '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
 }
 
-function chartRun(relId, descr) {
+function chartRun(id, relId, descr) {
   return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
     + `<wp:extent cx="${TEXT_WIDTH_EMU}" cy="${CHART_HEIGHT_EMU}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
-    + `<wp:docPr id="3" name="Şekil 1" descr="${xmlText(descr)}"/><wp:cNvGraphicFramePr/>`
+    + `<wp:docPr id="${id}" name="Şekil 1" descr="${xmlText(descr)}"/><wp:cNvGraphicFramePr/>`
     + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
     + `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${relId}"/>`
     + '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
@@ -641,7 +733,7 @@ function chartWorkbook(data) {
 // ------------------------------------------------------------------ tablolar ve kartlar
 
 function cardsXml(templateTable, facts, request, style) {
-  const cells = [...templateTable.matchAll(/<w:tc>[\s\S]*?<\/w:tc>/gu)].map((match) => match[0]);
+  const cells = [...templateTable.matchAll(/<w:tc(?:\s[^>]*)?>[\s\S]*?<\/w:tc>/gu)].map((match) => match[0]);
   const cardCells = cells.filter((cell) => cell.includes('_DEGER}}'));
   const spacer = cells.find((cell) => !cell.includes('{{'));
   if (cardCells.length !== Object.keys(CARD_LABELS).length || !spacer) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
@@ -692,7 +784,7 @@ function cardsXml(templateTable, facts, request, style) {
       [`G${slot}_ACIKLAMA`]: describe(name, item)
     });
     cell = cell.replace(/(<w:top w:val="single" w:sz="18" w:space="0" w:color=")[0-9A-F]{6}("\/>)/u, `$1${accent}$2`);
-    cell = cell.replace(/(<w:pStyle w:val="BilginGostergeDegeri"\/><\/w:pPr><w:r>)/u, `$1<w:rPr><w:color w:val="${accent}"/></w:rPr>`);
+    cell = cell.replace(/(<w:pStyle w:val="BilginGostergeDegeri"\/><\/w:pPr><w:r(?:\s[^>]*)?>)/u, `$1<w:rPr><w:color w:val="${accent}"/></w:rPr>`);
     cards.push(cell);
   });
   if (!cards.length) return '';
@@ -702,14 +794,15 @@ function cardsXml(templateTable, facts, request, style) {
   const resized = cards.map((cell, index) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u, `<w:tcW w:w="${index === cards.length - 1 ? last : width}" w:type="dxa"/>`));
   const grid = resized.map((_cell, index) => `<w:gridCol w:w="${index === cards.length - 1 ? last : width}"/>`)
     .join(`<w:gridCol w:w="${gap}"/>`);
-  const tblPr = /<w:tblPr>[\s\S]*?<\/w:tblPr>/u.exec(templateTable)[0];
+  const tblPr = /<w:tblPr(?:\s[^>]*)?>[\s\S]*?<\/w:tblPr>/u.exec(templateTable)?.[0];
+  if (!tblPr) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
   const trPr = /<w:trPr>[\s\S]*?<\/w:trPr>/u.exec(templateTable)?.[0] ?? '';
   return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid><w:tr>${trPr}${resized.join(spacer)}</w:tr></w:tbl>`;
 }
 
 /** Tablo 1: proje bazında dönemde tamamlanan görevler; şablon veri satırı her proje için çoğaltılır. */
 function projectTableXml(templateTable, facts) {
-  const rows = [...templateTable.matchAll(/<w:tr>[\s\S]*?<\/w:tr>/gu)].map((match) => match[0]);
+  const rows = [...templateTable.matchAll(/<w:tr(?:\s[^>]*)?>[\s\S]*?<\/w:tr>/gu)].map((match) => match[0]);
   const header = rows.find((row) => row.includes('<w:tblHeader/>'));
   const dataRow = rows.find((row) => row.includes('{{SATIR_PROJE}}'));
   const totalRow = rows.find((row) => row.includes('{{TOPLAM_TAM}}'));
@@ -722,7 +815,7 @@ function projectTableXml(templateTable, facts) {
   })).join('');
   const total = facts.completions.total;
   const totalXml = fillTokens(totalRow, { TOPLAM_TAM: total ? NUMBER.format(total.deger) : '—', TOPLAM_KAPSAM: total ? completenessLabel(total) : '—' });
-  const start = templateTable.indexOf('<w:tr>');
+  const start = templateTable.indexOf(rows[0]);
   const end = templateTable.lastIndexOf('</w:tr>') + '</w:tr>'.length;
   return templateTable.slice(0, start) + header + body + totalXml + templateTable.slice(end);
 }
@@ -761,7 +854,7 @@ function appendixTaskRows(pkg, facts) {
 
 // ------------------------------------------------------------------ kaynak notu
 
-function sourceNote(pkg, facts) {
+function sourceNote(pkg, facts, projectCodes) {
   const sentences = [];
   const noteConsent = pkg.istek.notlar === 'dahil';
   const hasNotes = noteConsent && pkg.kanitlar.some((item) => item.tur === 'not');
@@ -774,7 +867,14 @@ function sourceNote(pkg, facts) {
   if (!hasNotes) sentences.push('Görev notları bu rapora dahil edilmemiştir.');
   sentences.push('Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanmıştır; anlatı metni yapay zekâ desteğiyle yazılmış bir taslaktır ve yetkili yönetici incelemesi ve onayı olmadan kesinleşmiş değerlendirme sayılmaz.');
   const tamlik = isPlainObject(pkg.tamlik) ? pkg.tamlik : {};
-  if (noteConsent && typeof tamlik.notlar === 'string' && tamlik.notlar) sentences.push(`Görev notu kapsamı: ${tamlik.notlar}.`);
+  if (noteConsent && typeof tamlik.notlar === 'string' && tamlik.notlar) {
+    sentences.push(`Görev notu kapsamı: ${evidenceText(tamlik.notlar)}.`);
+  }
+  const notes = tamlik.not_ozeti;
+  if (noteConsent && isCount(notes?.disarida_kalan) && notes.disarida_kalan > 0
+    && isCount(notes.kirpilan) && notes.kirpilan > 0) {
+    sentences.push(`Rapora alınan ${NUMBER.format(notes.kirpilan)} görev notunun metni karakter sınırında kırpılmıştır.`);
+  }
   if (tamlik.kapsam_gorunurlugu === 'partial') sentences.push('Sayımlar yalnızca görünür ve değerlendirilebilir görevleri içerebilir.');
   if (tamlik.kesit_tutarli === false) sentences.push('Veri anından sonraki değişiklikler nedeniyle bazı kayıtlar kesit hesaplarına alınmamış olabilir.');
   if (tamlik.hareket === 'partial') sentences.push('Görev hareketi kayıtlarının kapsamı kısmidir.');
@@ -790,6 +890,7 @@ function sourceNote(pkg, facts) {
     const qualifier = facts.previous?.tamlik === 'partial' || facts.previous?.kayit_kapsami === 'partial' ? ' (kayıt kapsamı kısmi)' : '';
     sentences.push(`Karşılaştırma dönemi: ${formatRange(comparisonPeriod.baslangic, comparisonPeriod.bitis)}${qualifier}.`);
   }
+  if (projectCodes) sentences.push(`Seçili proje kodları: ${projectCodes}.`);
   return sentences.join(' ');
 }
 
@@ -804,9 +905,47 @@ function corePropertiesXml(title, creator, created) {
 }
 
 function customPropertiesXml(entries) {
-  const body = entries.map(([name, value], index) => `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${index + 2}" name="${name}"><vt:lpwstr>${xmlText(value)}</vt:lpwstr></property>`).join('');
+  const names = new Set();
+  const body = entries.map(([name, value], index) => {
+    const key = name.toLowerCase();
+    if (!name.trim() || names.has(key)) fail(REPORT_DOCX_ERROR_CODES.STYLE, 'belge_ozellikleri');
+    names.add(key);
+    const attribute = xmlText(name).replace(/[\t\n\r]/gu, (character) => `&#${character.charCodeAt(0)};`);
+    return `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${index + 2}" name="${attribute}"><vt:lpwstr>${xmlText(value)}</vt:lpwstr></property>`;
+  }).join('');
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-    + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">${body}</Properties>`;
+    + `<Properties xmlns="${CUSTOM_PROPS_NS}" xmlns:vt="${PROP_TYPES_NS}">${body}</Properties>`;
+}
+
+function templatePropertiesOf(xml) {
+  const { parser, invalid } = templateParser('sablon_surumu');
+  const values = new Map();
+  let depth = 0;
+  let name;
+  let reading = false;
+  parser.on('opentag', ({ uri, local, attributes }) => {
+    if (depth === 0 && (uri !== CUSTOM_PROPS_NS || local !== 'Properties')) invalid();
+    if (depth === 1) {
+      name = attributes.name?.value;
+      if (uri !== CUSTOM_PROPS_NS || local !== 'property' || !name || values.has(name)) invalid();
+      values.set(name, null);
+    }
+    if (depth === 2 && uri === PROP_TYPES_NS && local === 'lpwstr') {
+      if (values.get(name) !== null) invalid();
+      values.set(name, '');
+      reading = true;
+    } else if (reading) invalid();
+    depth += 1;
+  });
+  const append = (value) => { if (reading) values.set(name, values.get(name) + value); };
+  parser.on('text', append);
+  parser.on('cdata', append);
+  parser.on('closetag', () => {
+    depth -= 1;
+    if (depth === 2) reading = false;
+  });
+  parser.write(xml).close();
+  return values;
 }
 
 function applyCoverStyleColours(stylesXml, variant, style) {
@@ -862,8 +1001,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
   const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
   const facts = buildFacts(pkg);
-  const { label: scope, subtitle: defaultSubtitle } = reportScope(pkg, facts.names, facts.completions);
-  const subtitle = kunye.altBaslik == null ? defaultSubtitle : requireInputText(kunye.altBaslik, 200);
+  const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions);
+  const subtitle = kunye.altBaslik == null ? scope : requireInputText(kunye.altBaslik, 200);
   const preparer = requireInputText(kunye.hazirlayan, 160);
   const unit = requireInputText(kunye.birim, 200, { optional: true });
   const coverNote = requireInputText(kunye.kapakNotu ?? DEFAULT_COVER_NOTE, 400);
@@ -883,9 +1022,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     if (!entries.has(name)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `parca:${name}`);
     return entries.get(name).toString('utf8');
   };
-  const templateProps = textPart('docProps/custom.xml');
+  const templateProps = templatePropertiesOf(textPart('docProps/custom.xml'));
   for (const [name, value] of Object.entries(style.sablon.belge_ozellikleri)) {
-    if (!templateProps.includes(`name="${name}"><vt:lpwstr>${value}</vt:lpwstr>`)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon_surumu');
+    if (templateProps.get(name) !== String(value)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon_surumu');
   }
 
   const period = pkg.istek.donem;
@@ -915,7 +1054,20 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const unusedCover = [...coverMedia.entries()].filter(([key]) => key !== options.kapak).map(([, value]) => value);
   const outputRels = documentRels.filter((row) => !unusedCover.some((media) => media.svgRel.id === row.id || media.pngRel.id === row.id));
   const extraParts = [];
-  const extraTypes = [];
+  const partNames = new Set([...entries.keys()].map((name) => name.toLowerCase()));
+  const drawingId = reserveDrawingIds(entries);
+  const types = contentTypesOf(textPart('[Content_Types].xml'));
+  const addLogo = (rels, baseId, part, logo) => {
+    const [png, svg] = reservePartNames(partNames, (index) => {
+      const base = index === 1 ? part : `${part}-${index}`;
+      return [`word/media/${base}.png`, `word/media/${base}.svg`];
+    });
+    extraParts.push([png, logo.png], [svg, logo.svg]);
+    return {
+      pngRel: addRelationship(rels, `${baseId}Png`, REL_IMAGE, png.slice('word/'.length)),
+      svgRel: addRelationship(rels, `${baseId}Svg`, REL_IMAGE, svg.slice('word/'.length))
+    };
+  };
 
   // ---- gövde
   const documentXml = textPart('word/document.xml');
@@ -952,7 +1104,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const tableCaption = blocks.find((block) => block.includes('{{TABLO_1_BASLIGI}}'));
   if (!tablePr || !tableCaption) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'tablo_sablonu');
   const caption = (number, text) => fill(tableCaption, 'TABLO_1_BASLIGI', text)
-    .replace(/(<w:fldSimple w:instr=" SEQ Tablo \\\* ARABIC "><w:r><w:t>)\d+(<\/w:t>)/u, `$1${number}$2`);
+    .replace(/(<w:fldSimple w:instr=" SEQ Tablo \\\* ARABIC "><w:r(?:\s[^>]*)?><w:t(?:\s[^>]*)?>)\d+(<\/w:t>)/u, `$1${number}$2`);
 
   // Ek görev tablosu: ayrıntılı görsel tercihi ya da kapsamlı ayrıntı; düzyazı ağırlıklı tercihte ve kapatılmışsa yoktur.
   const appendix = visualsEnabled && !options.ekleriKapat && (options.gorseller === 'ayrintili' || pkg.istek.ayrinti === 'kapsamli')
@@ -980,7 +1132,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       const names = placeholdersOf(block);
       const name = names[0];
       const omitSpacer = droppedTable && !names.length && block.startsWith('<w:p')
-        && styleOf(block) === null && !block.includes('<w:r>');
+        && styleOf(block) === null && !/<w:r(?=[\s>/])/u.test(block);
       droppedTable = false;
       if (omitSpacer) continue;
       if (!names.length) {
@@ -1009,19 +1161,18 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       switch (name) {
         case 'KURUM_LOGOSU': {
           const run = coverLogo
-            ? pictureRun({ id: 2, name: 'Kurum logosu', pngRel: 'rIdLogoKapakPng', svgRel: 'rIdLogoKapakSvg', extent: fitExtent(coverLogo.genislik, coverLogo.yukseklik, style.logo.yerlesim.en_buyuk_mm), descr: 'Kurum logosu' })
+            ? pictureRun({ id: drawingId(2), name: 'Kurum logosu',
+              ...addLogo(outputRels, 'rIdLogoKapak', 'logo-kapak', coverLogo),
+              extent: fitExtent(coverLogo.genislik, coverLogo.yukseklik, style.logo.yerlesim.en_buyuk_mm), descr: 'Kurum logosu' })
             : '';
-          if (coverLogo) {
-            outputRels.push({ id: 'rIdLogoKapakPng', type: REL_IMAGE, target: 'media/logo-kapak.png' }, { id: 'rIdLogoKapakSvg', type: REL_IMAGE, target: 'media/logo-kapak.svg' });
-            extraParts.push(['word/media/logo-kapak.png', coverLogo.png], ['word/media/logo-kapak.svg', coverLogo.svg]);
-          }
           out.push(replaceRun(block, name, run));
           break;
         }
-        case 'RAPOR_TURU':
+        case 'RAPOR_TURU': {
           const reportTypeBlock = compactCover ? block.replace('w:before="3600"', 'w:before="1800"') : block;
           out.push(fill(reportTypeBlock, name, upperTr(reportType)));
           break;
+        }
         case 'RAPOR_BASLIGI':
           out.push(fill(block, name, title));
           break;
@@ -1029,7 +1180,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           out.push(fill(block, name, subtitle));
           break;
         case 'DONEM': {
-          const table = unit ? block : block.replace(/<w:tr>(?:(?!<\/w:tr>)[\s\S])*?\{\{BIRIM\}\}[\s\S]*?<\/w:tr>/u, '');
+          const table = unit ? block : block.replace(/<w:tr(?:\s[^>]*)?>[\s\S]*?<\/w:tr>/gu,
+            (row) => row.includes('{{BIRIM}}') ? '' : row);
           out.push(fillTokens(table, {
             DONEM: periodLabel, KAPSAM: scope, HAZIRLAYAN: preparer, HAZIRLANMA_TARIHI: formatIstanbulDay(created),
             VERI_ANI: formatInstant(pkg.veri_ani), ...(unit ? { BIRIM: unit } : {})
@@ -1057,13 +1209,17 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           if (!data) break;
           figureNumber += 1;
           const descr = `Açık görevlerin termin durumu: ${data.noktalar.map((point) => `${point.etiket} ${point.deger}`).join(', ')}`;
-          out.push(replaceRun(block, name, chartRun('rIdSekil1', descr)));
-          outputRels.push({ id: 'rIdSekil1', type: REL_CHART, target: 'charts/chart1.xml' });
-          extraParts.push(['word/charts/chart1.xml', Buffer.from(chartXml(data, style))],
-            ['word/charts/_rels/chart1.xml.rels', Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: '../embeddings/sekil-1-verisi.xlsx' }]))],
-            ['word/embeddings/sekil-1-verisi.xlsx', chartWorkbook(data)]);
-          extraTypes.push('<Override PartName="/word/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>',
-            '<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>');
+          const [chart, chartRels, workbook] = reservePartNames(partNames, (index) => [
+            `word/charts/chart${index}.xml`, `word/charts/_rels/chart${index}.xml.rels`,
+            `word/embeddings/sekil-1-verisi${index === 1 ? '' : `-${index}`}.xlsx`
+          ]);
+          const relId = addRelationship(outputRels, 'rIdSekil1', REL_CHART, chart.slice('word/'.length));
+          out.push(replaceRun(block, name, chartRun(drawingId(3), relId, descr)));
+          extraParts.push([chart, Buffer.from(chartXml(data, style))],
+            [chartRels, Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: workbook.replace('word/', '../') }]))],
+            [workbook, chartWorkbook(data)]);
+          ensureContentType(types.overrides, `/${chart}`, CHART_CONTENT_TYPE);
+          ensureContentType(types.defaults, 'xlsx', WORKBOOK_CONTENT_TYPE);
           group.chart = data;
           break;
         }
@@ -1071,7 +1227,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           if (!group.chart) break;
           const partial = group.chart.kismi ? '; yalnızca görünür görevler' : '';
           out.push(fill(block, name, `Açık görevlerin termin durumu (rapor dönemi: ${periodLabel}; veri anı: ${formatInstant(pkg.veri_ani)}; toplam ${NUMBER.format(group.chart.toplam)} açık görev${partial})`)
-            .replace(/(<w:fldSimple w:instr=" SEQ Şekil \\\* ARABIC "><w:r><w:t>)\d+(<\/w:t>)/u, `$1${figureNumber}$2`));
+            .replace(/(<w:fldSimple w:instr=" SEQ Şekil \\\* ARABIC "><w:r(?:\s[^>]*)?><w:t(?:\s[^>]*)?>)\d+(<\/w:t>)/u, `$1${figureNumber}$2`));
           break;
         }
         case 'TABLO_1_BASLIGI':
@@ -1103,7 +1259,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           break;
         }
         case 'KAYNAK_VE_YONTEM_NOTU':
-          out.push(fill(block, name, sourceNote(pkg, facts)));
+          out.push(fill(block, name, sourceNote(pkg, facts, projectCodes)));
           renderedSections.push('kaynak_ve_yontem');
           break;
         case 'EKLER': {
@@ -1140,33 +1296,19 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const headerRelPath = 'word/_rels/header1.xml.rels';
   const headerRels = relationshipParts.get(headerRelPath) ?? [];
   if (headerLogo) {
-    const tab = /<w:r>\s*<w:tab\s*\/>\s*<\/w:r>/u;
+    const tab = /<w:r(?:\s[^>]*)?>\s*<w:tab\s*\/>\s*<\/w:r>/u;
     if (!tab.test(header)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ust_bilgi_sekmesi');
     header = header.replace(tab, '');
-    const addLogoRelationship = (base, target) => {
-      let id = base;
-      for (let suffix = 2; headerRels.some((row) => row.id === id); suffix += 1) id = base + suffix;
-      headerRels.push({ id, type: REL_IMAGE, target });
-      return id;
-    };
-    const pngRel = addLogoRelationship('rIdLogoUstPng', 'media/logo-ust-bilgi.png');
-    const svgRel = addLogoRelationship('rIdLogoUstSvg', 'media/logo-ust-bilgi.svg');
-    const drawingIds = new Set([finalDocument, header].flatMap((xml) => (
-      [...xml.matchAll(/<wp:docPr\s[^>]*?\bid="(\d+)"/gu)].map((match) => Number(match[1]))
-    )));
-    let drawingId = 4;
-    while (drawingIds.has(drawingId)) drawingId += 1;
-    const drawing = pictureRun({ id: drawingId, name: 'Kurum logosu üst bilgi', pngRel, svgRel,
+    const drawing = pictureRun({ id: drawingId(4), name: 'Kurum logosu üst bilgi',
+      ...addLogo(headerRels, 'rIdLogoUst', 'logo-ust-bilgi', headerLogo),
       extent: fitExtent(headerLogo.genislik, headerLogo.yukseklik, style.logo.ust_bilgi_en_buyuk_mm), descr: 'Kurum logosu' });
     header = replaceRun(header, 'DONEM', textRun('  ·  ' + periodLabel, '<w:rPr><w:color w:val="595959"/></w:rPr>')
       + '<w:r><w:tab/></w:r>' + drawing);
-    extraParts.push(['word/media/logo-ust-bilgi.png', headerLogo.png], ['word/media/logo-ust-bilgi.svg', headerLogo.svg]);
   } else {
     header = fill(header, 'DONEM', periodLabel);
   }
 
   // ---- paket
-  const types = textPart('[Content_Types].xml').replace('</Types>', `${[...new Set(extraTypes)].join('')}</Types>`);
   const stylesXml = applyCoverStyleColours(textPart('word/styles.xml'), variant, style);
   const logoStatus = { kapak: coverLogo ? 'var' : 'yok', ustBilgi: headerLogo ? 'var' : 'yok' };
   const properties = [
@@ -1182,7 +1324,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ['BilginGorselTercihi', options.gorseller]
   ];
   const replaced = new Map([
-    ['[Content_Types].xml', Buffer.from(types)],
+    ['[Content_Types].xml', Buffer.from(contentTypesXml(types))],
     ['docProps/core.xml', Buffer.from(corePropertiesXml(title, style.sablon.cekirdek?.olusturan ?? 'Bilgin Rapor Sistemi', created))],
     ['docProps/custom.xml', Buffer.from(customPropertiesXml(properties))],
     ['word/document.xml', Buffer.from(finalDocument)],

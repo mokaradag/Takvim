@@ -106,14 +106,17 @@ function syntheticPng(width, height, { imageData, palette, colour = 2, depth = 8
   header[8] = depth;
   header[9] = colour;
   header[12] = interlace;
-  const raw = Buffer.alloc((width * 3 + 1) * height);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) raw.set([0x07, 0x77, 0x80], y * (width * 3 + 1) + 1 + x * 3);
+  if (!imageData) {
+    const raw = Buffer.alloc((width * 3 + 1) * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) raw.set([0x07, 0x77, 0x80], y * (width * 3 + 1) + 1 + x * 3);
+    }
+    imageData = deflateSync(raw);
   }
   const chunks = [Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header)];
   if (palette) chunks.push(chunk('PLTE', palette));
   chunks.push(...metadata.map(([type, data]) => chunk(type, data)));
-  return Buffer.concat([...chunks, chunk('IDAT', imageData ?? deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([...chunks, chunk('IDAT', imageData), chunk('IEND', Buffer.alloc(0))]);
 }
 const SYNTHETIC_SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 10"><rect width="40" height="10" fill="#077780"/><circle cx="5" cy="5" r="4" fill="#FF8022"/></svg>');
 const syntheticLogo = (width = 40) => Object.freeze({
@@ -362,6 +365,19 @@ test('belge: kaynak ve yöntem notu yapay zekâ desteğini, taslak durumunu ve k
   assert.ok(text(noNotes.parts, 'word/document.xml').includes('Görev notları bu rapora dahil edilmemiştir.'));
 });
 
+test('belge: dışarıda kalan ve metni kırpılan notları birlikte, geçerli XML olarak açıklar', () => {
+  const pkg = pkgOf('S09');
+  const retainedNote = pkg.kanitlar.find((item) => item.tur === 'not');
+  assert.ok(retainedNote);
+  retainedNote.kirpildi = true;
+  pkg.tamlik.notlar = 'ilk 1 not (1 not sınır nedeniyle dışarıda); sentetik\uFFFF';
+  Object.assign(pkg.tamlik.not_ozeti, { disarida_kalan: 1, kirpilan: 1 });
+  const { parts } = render('S09', { pkg: reseal(pkg), secenekler: { gorseller: 'duzyazi_agirlikli' } });
+  const note = all(xmlOf(parts, 'word/document.xml'), 'w:p').find((paragraph) => paragraphStyle(paragraph) === 'BilginKaynakNotu');
+  assert.match(paragraphText(note), /1 not sınır nedeniyle dışarıda.*sentetik�/u);
+  assert.match(paragraphText(note), /Rapora alınan 1 görev notunun metni karakter sınırında kırpılmıştır/u);
+});
+
 // ------------------------------------------------------------------ seçenek, kapak ve logo
 
 test('belge: plan dışı taslak bölümü, plandan farklı kapatma tercihi, bilinmeyen kapak ve geçersiz paket reddedilir', () => {
@@ -453,6 +469,10 @@ test('logo yükleyici: yerel SVG ve PNG baytları varyantlarda, içeriksiz kodla
     assert.equal(Object.values(ready.koyuZemin).some((value) => typeof value === 'string'), false, 'dönüşte yol yoktur');
     const remote = await logoModule.loadReportLogoAssets({ NEXT_PUBLIC_MERGEN_ROTA_COMPANY_LOGO_URL: 'https://ornek.invalid/logo.svg', [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: 'https://ornek.invalid/acik.svg' });
     assert.deepEqual(remote.durum, { koyuZemin: 'url_desteklenmez', acikZemin: 'url_desteklenmez' });
+    const otherScheme = await logoModule.loadReportLogoAssets({
+      MERGEN_ROTA_COMPANY_LOGO_PATH: 'ftp://ornek.invalid/logo.svg', [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: 'file:///sentetik.svg'
+    });
+    assert.deepEqual(otherScheme.durum, { koyuZemin: 'url_desteklenmez', acikZemin: 'url_desteklenmez' });
     assert.equal((await logoModule.loadReportLogoAssets({ [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: 'goreli/logo.svg' })).durum.acikZemin, 'gecersiz');
     assert.equal((await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: 'goreli/logo.svg' })).durum.koyuZemin, 'gecersiz');
     const windowsShare = '//share.invalid/branding/logo.svg';
@@ -475,7 +495,7 @@ test('logo yükleyici: yerel SVG ve PNG baytları varyantlarda, içeriksiz kodla
 });
 
 test('logo yükleyici: SVG etkin içerik ve dış başvuruyu, PNG bozuk ya da sınır aşan görüntüyü reddeder', () => {
-  const svg = (body) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`);
+  const svg = (body) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">${body}</svg>`);
   assert.equal(logoModule.isSafeSvgLogo(SYNTHETIC_SVG), true);
   assert.equal(logoModule.isSafeSvgLogo(svg('<use href="#a"/>')), true, 'belge içi başvuru izinlidir');
   assert.equal(logoModule.isSafeSvgLogo(svg(`<defs><linearGradient id="a"/></defs><rect fill="url('#a')" style='stroke:url("#a")'/>`)), true);
@@ -753,6 +773,20 @@ test('belge: kısmi özel karşılaştırma değerini ve ilgili kanıt sınırla
   assert.ok(document.includes(pkg.tamlik.notlar), 'okunan notların kapsamı görünür');
 });
 
+test('belge: önceki dönemin tamamlanan sayısı karşılaştırmanın kanıtına bağlıdır', () => {
+  const pkg = pkgOf('S04');
+  const comparison = pkg.turetilmis.find((item) => item.tur === 'karsilastirma');
+  assert.equal(pkg.istek.karsilastirma, 'onceki_donem');
+  const previous = pkg.kanitlar.find((item) => item.id === comparison.girdiler[1]);
+  assert.equal(previous.deger, 2);
+  const { parts } = render('S04', { pkg });
+  assert.match(text(parts, 'word/document.xml'), /Önceki dönem: 2/u);
+
+  comparison.girdiler[1] = pkg.kanitlar.find((item) => item.tur === 'gorev').id;
+  const unrelated = render('S04', { pkg: reseal(pkg) });
+  assert.doesNotMatch(text(unrelated.parts, 'word/document.xml'), /Önceki dönem: 2/u);
+});
+
 test('belge: kart sırası ve grafik renkleri kanonik stilden alınır', () => {
   const reportStyle = structuredClone(style);
   reportStyle.gorseller.gosterge_kartlari = ['geciken', 'tamamlanan'];
@@ -857,11 +891,12 @@ test('belge: geçersiz kanıt karakterleri yalıtılır ve çakışan proje adla
   assert.ok(all(tables[1], 'w:t').some((item) => /^Görev E\d+\uFFFD$/u.test(item.textContent)));
 });
 
-test('belge: kapakta kısa alt başlık ve tüm seçili proje kodları birlikte korunur', () => {
+test('belge: uzun proje kapsamı kapakta özetlenir ve kaynak notunda eksiksiz açıklanır', () => {
   const pkg = pkgOf('S07');
   const original = pkg.istek.kapsam.kimlikler;
-  const labels = new Map(original.map((code) => [code, code.padEnd(76, 'A')]));
-  pkg.istek.kapsam.kimlikler = original.map((code) => labels.get(code));
+  const labels = new Map(original.map((code) => [code, code.padEnd(160, 'A')]));
+  const extraCodes = Array.from({ length: 25 - labels.size }, (_unused, index) => `Sentetik proje ${index + 1} `.padEnd(160, 'B'));
+  pkg.istek.kapsam.kimlikler = [...labels.values(), ...extraCodes];
   for (const item of pkg.kanitlar) {
     if (Array.isArray(item.kapsam)) item.kapsam = item.kapsam.map((code) => labels.get(code) ?? code);
     if (labels.has(item.proje)) {
@@ -871,11 +906,26 @@ test('belge: kapakta kısa alt başlık ve tüm seçili proje kodları birlikte 
   }
   const document = xmlOf(render('S07', { pkg: reseal(pkg) }).parts, 'word/document.xml');
   const subtitle = all(document, 'w:p').find((item) => paragraphStyle(item) === 'BilginKapakAltBasligi');
-  assert.equal(paragraphText(subtitle), '3 seçili proje');
+  assert.equal(paragraphText(subtitle), '25 seçili proje');
   const metadata = all(document, 'w:tr').map((row) => all(row, 'w:tc').map(paragraphText));
   const scope = metadata.find(([label]) => /^kapsam\s*:?$/iu.test(label.trim()))?.[1];
-  assert.ok(scope, 'kapak künyesinde kapsam satırı olmalıdır');
-  for (const code of labels.values()) assert.ok(scope.includes(code));
+  assert.equal(scope, '25 seçili proje');
+  const note = all(document, 'w:p').find((item) => paragraphStyle(item) === 'BilginKaynakNotu');
+  for (const code of pkg.istek.kapsam.kimlikler) assert.ok(paragraphText(note).includes(code));
+});
+
+test('belge: kesit sonrası değişen görevin proje adı kullanılmaz', () => {
+  const pkg = pkgOf('S07');
+  const code = pkg.istek.kapsam.kimlikler.find((project) => pkg.kanitlar.some((item) => item.tur === 'gorev' && item.proje === project));
+  assert.ok(code);
+  for (const task of pkg.kanitlar.filter((item) => item.tur === 'gorev' && item.proje === code)) {
+    task.kesit_sonrasi_degisti = true;
+    task.proje_adi = 'Kesit sonrası sentetik proje adı';
+  }
+  const { parts } = render('S07', { pkg: reseal(pkg), secenekler: { gorseller: 'ayrintili' } });
+  const document = xmlOf(parts, 'word/document.xml');
+  assert.doesNotMatch(document.documentElement.textContent, /Kesit sonrası sentetik proje adı/u);
+  assert.ok(paragraphText(all(document, 'w:p').find((item) => paragraphStyle(item) === 'BilginKapakAltBasligi')).includes(code));
 });
 
 test('belge: plan stil sürümüne bağlıdır ve hazırlık zamanı türden bağımsızdır', () => {
@@ -954,13 +1004,123 @@ test('belge: üst bilgi logosu biçimlendirmeyle eklenir ve mevcut ilişkiler ko
     (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'dis_iliski');
 });
 
+test('belge: şablonun özel özellikleri çözümlenir ve öznitelik adları kayıpsız yazılır', () => {
+  const reportStyle = structuredClone(style);
+  const name = 'Sürüm & "Not"';
+  reportStyle.sablon.belge_ozellikleri[name] = 'A & B';
+  const property = '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="6" name="Sürüm &amp; &quot;Not&quot;">'
+    + '<vt:lpwstr>A &amp; B</vt:lpwstr></property>';
+  const reportTemplate = patchedTemplate((entries) => {
+    const part = 'docProps/custom.xml';
+    entries.set(part, Buffer.from(text(entries, part).replace('</Properties>', property + '</Properties>')));
+  });
+  const { parts } = render('S01', { reportTemplate, reportStyle });
+  const properties = xmlOf(parts, 'docProps/custom.xml');
+  const nodes = [...properties.getElementsByTagNameNS(properties.documentElement.namespaceURI, 'property')];
+  assert.equal(nodes.find((node) => attr(node, 'name') === name)?.textContent, 'A & B');
+
+  const commentedTemplate = patchedTemplate((entries) => {
+    const part = 'docProps/custom.xml';
+    entries.set(part, Buffer.from(text(entries, part).replace(/<property[^>]*name="BilginSablonSurumu">.*?<\/property>/u, '<!-- $& -->')));
+  });
+  assert.throws(() => render('S01', { reportTemplate: commentedTemplate }),
+    (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'sablon_surumu');
+});
+
+test('belge: Word düzenleme öznitelikleri taşıyan şablon satırları, hücreleri ve metin parçaları kullanılır', () => {
+  const reportTemplate = patchedTemplate((entries) => {
+    for (const part of ['word/document.xml', 'word/header1.xml']) {
+      entries.set(part, Buffer.from(text(entries, part).replace(/<w:(r|tr|tc)>/gu, '<w:$1 w:rsidR="00112233">')));
+    }
+  });
+  const logolar = { koyuZemin: syntheticLogo(), acikZemin: syntheticLogo() };
+  const secenekler = { gorseller: 'ayrintili' };
+  const original = render('S07', { logolar, secenekler });
+  const { parts, ozet } = render('S07', { reportTemplate, logolar, secenekler });
+  assert.equal(ozet.tablolar, original.ozet.tablolar);
+  assert.equal(ozet.sekiller, original.ozet.sekiller);
+  assert.deepEqual(cardValues(parts), cardValues(original.parts));
+  assert.doesNotMatch(text(parts, 'word/document.xml'), /\{\{[A-Z0-9_]+\}\}/u);
+  const tableNumbers = all(xmlOf(parts, 'word/document.xml'), 'w:fldSimple')
+    .filter((node) => attr(node, 'w:instr').includes('SEQ Tablo')).map(paragraphText);
+  assert.deepEqual(tableNumbers, ['1', '2']);
+  assert.equal(all(xmlOf(parts, 'word/header1.xml'), 'wp:docPr').length, 1);
+});
+
+test('belge: gösterge tablosunun özellikleri eksikse şablon hatası döner', () => {
+  const reportTemplate = patchedTemplate((entries) => {
+    const part = 'word/document.xml';
+    const original = text(entries, part);
+    const changed = original.replace(/<w:tbl>[\s\S]*?<\/w:tbl>/gu, (table) => table.includes('{{G1_DEGER}}')
+      ? table.replace(/<w:tblPr>[\s\S]*?<\/w:tblPr>/u, '') : table);
+    assert.notEqual(changed, original);
+    entries.set(part, Buffer.from(changed));
+  });
+  assert.throws(() => render('S07', { reportTemplate }),
+    (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'gosterge_kartlari');
+});
+
+test('belge: çizim ve ilişki kimlikleri ile grafik ve logo parçaları çakışmadan eklenir', () => {
+  const original = render('S07', { logolar: { koyuZemin: syntheticLogo() } });
+  const relPath = 'word/_rels/document.xml.rels';
+  const chart = 'word/charts/chart1.xml';
+  const workbook = 'word/embeddings/sekil-1-verisi.xlsx';
+  const reportTemplate = patchedTemplate((entries) => {
+    const document = 'word/document.xml';
+    entries.set(document, Buffer.from(text(entries, document).replace(/(<wp:docPr\s+)id="1"/u, '$1id="2"')));
+    const ids = readRelations(original.parts, relPath);
+    const kept = ids.filter((node) => ['rIdLogoKapakPng', 'rIdSekil1'].includes(attr(node, 'Id')))
+      .map((node) => `<Relationship Id="${attr(node, 'Id')}" Type="${attr(node, 'Type')}" Target="${attr(node, 'Target')}"/>`).join('');
+    entries.set(relPath, Buffer.from(text(entries, relPath).replace('</Relationships>', kept + '</Relationships>')));
+    for (const part of [chart, workbook, 'word/charts/_rels/chart1.xml.rels', 'word/media/logo-kapak.png', '[Content_Types].xml']) {
+      entries.set(part, original.parts.get(part));
+    }
+  });
+  const logolar = { koyuZemin: syntheticLogo(30), acikZemin: syntheticLogo() };
+  const { parts } = render('S07', { reportTemplate, logolar });
+  const document = xmlOf(parts, 'word/document.xml');
+  const drawings = [...all(document, 'wp:docPr'), ...all(xmlOf(parts, 'word/header1.xml'), 'wp:docPr')];
+  const drawingIds = drawings.map((node) => attr(node, 'id'));
+  assert.equal(new Set(drawingIds).size, drawingIds.length);
+  assert.ok(drawingIds.includes('2'));
+  const rels = new Map(readRelations(parts, relPath).map((node) => [attr(node, 'Id'), attr(node, 'Target')]));
+  assert.equal(rels.get('rIdLogoKapakPng'), 'media/logo-kapak.png');
+  assert.equal(rels.get('rIdSekil1'), 'charts/chart1.xml');
+  const cover = all(document, 'a:blip').find((node) => rels.get(attr(node, 'r:embed'))?.startsWith('media/logo-kapak'));
+  assert.equal(rels.get(attr(cover, 'r:embed')), 'media/logo-kapak-2.png');
+  const chartRef = document.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/chart', 'chart')[0];
+  assert.equal(rels.get(attr(chartRef, 'r:id')), 'charts/chart2.xml');
+  assert.equal(attr(readRelations(parts, 'word/charts/_rels/chart2.xml.rels')[0], 'Target'), '../embeddings/sekil-1-verisi-2.xlsx');
+  assert.ok(parts.has('word/embeddings/sekil-1-verisi-2.xlsx'));
+  assert.deepEqual(parts.get(chart), original.parts.get(chart));
+  assert.deepEqual(parts.get(workbook), original.parts.get(workbook));
+});
+
+test('belge: grafik içerik türlerini tekil tutar ve uyumsuz türü reddeder', () => {
+  const part = '[Content_Types].xml';
+  const original = render('S07');
+  const inheritedManifest = text(original.parts, part).replace('Extension="xlsx"', "Extension='XlSx'");
+  const reportTemplate = patchedTemplate((entries) => entries.set(part, Buffer.from(inheritedManifest)));
+  const { parts } = render('S07', { reportTemplate });
+  const manifest = xmlOf(parts, part);
+  const typeNodes = (tag) => [...manifest.getElementsByTagNameNS(manifest.documentElement.namespaceURI, tag)];
+  assert.equal(typeNodes('Default').filter((node) => attr(node, 'Extension')?.toLowerCase() === 'xlsx').length, 1);
+  assert.equal(typeNodes('Override').filter((node) => attr(node, 'PartName') === '/word/charts/chart1.xml').length, 1);
+  const incompatible = patchedTemplate((entries) => entries.set(part,
+    Buffer.from(inheritedManifest.replace('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/xml'))));
+  assert.throws(() => render('S07', { reportTemplate: incompatible }),
+    (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'parca_turu');
+});
+
 test('logo: kök SVG görünüm alanı ve sabit PNG üstveri parçaları doğrulanır', () => {
   const svg = (attrs) => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" ' + attrs + '><g/></svg>');
   assert.equal(logoModule.isSafeSvgLogo(svg('width="100%" viewBox="-2,0,4.5,2e1"')), true);
-  for (const attrs of ['viewBox="0 0 0 10"', 'viewBox="0 0 -1 10"', 'viewBox="0 0 1"', 'height="0%"']) {
+  assert.equal(logoModule.isSafeSvgLogo(svg('width="10px" height="4mm"')), true);
+  for (const attrs of ['', 'height="5"', 'width="auto" height="auto"', 'width="100%" height="100%"',
+    'viewBox="0 0 0 10"', 'viewBox="0 0 -1 10"', 'viewBox="0 0 1"', 'height="0%"']) {
     assert.equal(logoModule.isSafeSvgLogo(svg(attrs)), false, attrs);
   }
-  const root = '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="a"/></defs>';
+  const root = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><linearGradient id="a"/></defs>';
   assert.equal(logoModule.isSafeSvgLogo(Buffer.from(root + '<rect fill="url( #a )"/></svg>')), true);
   assert.equal(logoModule.isSafeSvgLogo(Buffer.from(root + '<rect fill="url(&#160;#a)"/></svg>')), false);
   assert.equal(logoModule.isSafeSvgLogo(Buffer.from(root + '<use href="&#160;#a"/></svg>')), false);
@@ -979,6 +1139,16 @@ test('logo: kök SVG görünüm alanı ve sabit PNG üstveri parçaları doğrul
   ]) assert.equal(readSafePngDimensions(syntheticPng(1, 1, { ...options, metadata })), null);
   assert.deepEqual(readSafePngDimensions(syntheticPng(1, 1, { metadata: [['pHYs', Buffer.alloc(9)]] })),
     { genislik: 1, yukseklik: 1 });
+});
+
+test('logo: PNG piksel sınırı içinde olsa da açılmış satır baytları bütçeye tabidir', () => {
+  const width = 4096;
+  const readLogo = (height) => {
+    const data = Buffer.alloc((width * 4 + 1) * height);
+    return logoModule.readSafePngDimensions(syntheticPng(width, height, { colour: 6, imageData: deflateSync(data) }));
+  };
+  assert.deepEqual(readLogo(2047), { genislik: width, yukseklik: 2047 });
+  assert.equal(readLogo(2048), null);
 });
 
 test('paket: tek disk, geçerli parça adı ve tam yerel aralık zorunludur', () => {
@@ -1015,6 +1185,22 @@ test('paket: tek disk, geçerli parça adı ve tam yerel aralık zorunludur', ()
   withExtra.writeUInt16LE(record.length, centralStart + 30);
   withExtra.writeUInt32LE(end - centralStart + record.length, end + record.length + 12);
   assert.throws(() => readOoxmlPackage(withExtra), (error) => error.reason === 'girdi_bicimi');
+});
+
+test('belge: görev kanıtındaki Date nesnesi eşdeğer ISO dizgesi yerine geçemez', () => {
+  const pkg = pkgOf('S07');
+  const task = pkg.kanitlar.find((item) => item.tur === 'gorev' && !item.kesit_sonrasi_degisti);
+  for (const field of ['hedef_bitis', 'gerceklesen_bitis']) task[field] = '2026-11-07T22:30:00.000Z';
+  const secenekler = { gorseller: 'ayrintili' };
+  const { plan, draft, parts } = render('S07', { pkg: reseal(pkg), secenekler });
+  assert.match(text(parts, 'word/document.xml'), /08\.11\.2026/u);
+  for (const field of ['hedef_bitis', 'gerceklesen_bitis']) {
+    const original = task[field];
+    task[field] = new Date(original);
+    assert.throws(() => renderExecutiveReportDocx({ template, style, evidencePackage: pkg, plan, draft, kunye: KUNYE, secenekler }),
+      (error) => error.code === REPORT_DOCX_ERROR_CODES.EVIDENCE && error.reason === 'kanit_paketi');
+    task[field] = original;
+  }
 });
 
 test('kanıt özeti: JSON tarihi ve gidiş dönüşü aynı baytları üretir', () => {
