@@ -13,8 +13,8 @@ import { companyLogoSource } from './companyLogo.js';
  *   - koyu zemin (açık renkli logo, lacivert kapak): mevcut `MERGEN_ROTA_COMPANY_LOGO_PATH` çözümü aynen kullanılır;
  *   - açık zemin (beyaz zemin logosu, açık kapak ve iç sayfa üst bilgisi): `MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH`.
  * Her varyant mutlak yerel `.svg` yoludur; Word'ün SVG desteklemeyen sürümleri için aynı klasörde aynı adlı `.png`
- * yedeği zorunludur (SVG sunucuda rasterleştirilmez). URL kaynağı ağdan indirilmez. Dosya yolu, dosya içeriği ya da
- * hata ayrıntısı günlüğe yazılmaz ve dönüş değerine konmaz; yalnızca içeriksiz durum kodu döner.
+ * yedeği zorunludur (SVG sunucuda rasterleştirilmez). URL kaynağı ağdan indirilmez. Başarılı varyant, doğrulanmış SVG
+ * ve PNG baytlarını belge üreticisi için taşır. `durum` özeti yalnızca içeriksiz kodlar taşır; yol ve hata ayrıntısı döndürülmez.
  */
 
 export const LIGHT_BACKGROUND_LOGO_ENV = 'MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH';
@@ -113,11 +113,36 @@ const ADAM7 = [
 const PNG_DEPTHS = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
 const PNG_CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 
-function validPngScanlines(chunks, width, height, bitsPerPixel, interlace) {
+function pngFilterPredictor(filter, left, above, upperLeft) {
+  if (filter === 0) return 0;
+  if (filter === 1) return left;
+  if (filter === 2) return above;
+  if (filter === 3) return (left + above) >> 1;
+  const fromLeft = Math.abs(above - upperLeft);
+  const fromAbove = Math.abs(left - upperLeft);
+  const fromUpperLeft = Math.abs(left + above - 2 * upperLeft);
+  if (fromLeft <= fromAbove && fromLeft <= fromUpperLeft) return left;
+  return fromAbove <= fromUpperLeft ? above : upperLeft;
+}
+
+function indexedScanlineInPalette(source, current, previous, filter, columns, depth, paletteSize) {
+  const mask = (1 << depth) - 1;
+  for (let index = 0; index < source.length; index += 1) {
+    current[index] = source[index] + pngFilterPredictor(filter, current[index - 1] ?? 0, previous[index], previous[index - 1] ?? 0);
+  }
+  for (let column = 0; column < columns; column += 1) {
+    const bit = column * depth;
+    const sample = (current[bit >> 3] >> (8 - depth - (bit & 7))) & mask;
+    if (sample >= paletteSize) return false;
+  }
+  return true;
+}
+
+function validPngScanlines(chunks, width, height, bitsPerPixel, interlace, paletteSize) {
   const passes = (interlace ? ADAM7 : [[0, 0, 1, 1]]).map(([x, y, dx, dy]) => ({
     columns: Math.ceil((width - x) / dx), rows: Math.ceil((height - y) / dy)
   })).filter(({ columns, rows }) => columns > 0 && rows > 0)
-    .map(({ columns, rows }) => ({ rows, stride: 1 + Math.ceil(columns * bitsPerPixel / 8) }));
+    .map(({ columns, rows }) => ({ columns, rows, stride: 1 + Math.ceil(columns * bitsPerPixel / 8) }));
   const expected = passes.reduce((sum, { rows, stride }) => sum + rows * stride, 0);
   const compressed = Buffer.concat(chunks);
   if (compressed.length === 0) return false;
@@ -125,9 +150,18 @@ function validPngScanlines(chunks, width, height, bitsPerPixel, interlace) {
     const { buffer, engine } = inflateSync(compressed, { maxOutputLength: expected, info: true });
     if (buffer.length !== expected || engine.bytesWritten !== compressed.length) return false;
     let offset = 0;
-    for (const { rows, stride } of passes) {
+    const checkPalette = paletteSize > 0 && paletteSize < 2 ** bitsPerPixel;
+    for (const { columns, rows, stride } of passes) {
+      let previous = checkPalette ? Buffer.alloc(stride - 1) : null;
+      let current = checkPalette ? Buffer.alloc(stride - 1) : null;
       for (let row = 0; row < rows; row += 1, offset += stride) {
-        if (buffer[offset] > 4) return false;
+        const filter = buffer[offset];
+        if (filter > 4) return false;
+        if (checkPalette) {
+          const samples = buffer.subarray(offset + 1, offset + stride);
+          if (!indexedScanlineInPalette(samples, current, previous, filter, columns, bitsPerPixel, paletteSize)) return false;
+          [previous, current] = [current, previous];
+        }
       }
     }
     return true;
@@ -151,7 +185,7 @@ export function readSafePngDimensions(buffer) {
   let depth;
   let colour;
   let interlace;
-  let sawPalette = false;
+  let paletteSize = 0;
   let afterData = false;
   const data = [];
   while (offset + 12 <= buffer.length) {
@@ -171,15 +205,15 @@ export function readSafePngDimensions(buffer) {
       if (width < 1 || height < 1 || width > REPORT_LOGO_LIMITS.maxDimension || height > REPORT_LOGO_LIMITS.maxDimension
         || width * height > REPORT_LOGO_LIMITS.maxPixels) return null;
     } else if (type === 'PLTE') {
-      if (sawPalette || data.length || colour === 0 || colour === 4 || length === 0 || length % 3 !== 0
+      if (paletteSize || data.length || colour === 0 || colour === 4 || length === 0 || length % 3 !== 0
         || length / 3 > (colour === 3 ? 2 ** depth : 256)) return null;
-      sawPalette = true;
+      paletteSize = length / 3;
     } else if (type === 'IDAT') {
-      if (afterData || (colour === 3 && !sawPalette)) return null;
+      if (afterData || (colour === 3 && !paletteSize)) return null;
       data.push(buffer.subarray(offset + 8, end));
     } else if (type === 'IEND') {
       return length === 0 && end + 4 === buffer.length
-        && validPngScanlines(data, width, height, depth * PNG_CHANNELS[colour], interlace)
+        && validPngScanlines(data, width, height, depth * PNG_CHANNELS[colour], interlace, colour === 3 ? paletteSize : 0)
         ? { genislik: width, yukseklik: height } : null;
     } else {
       if (/^[A-Z]/u.test(type)) return null;

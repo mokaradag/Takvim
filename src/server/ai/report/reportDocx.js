@@ -238,18 +238,23 @@ function periodCompletions(pkg) {
   const explicitProjects = ['proje', 'projeler'].includes(tur);
   const activities = pkg.kanitlar.filter((item) => atPeriod(item) && item.olcu === 'hareket' && item.kaynak === 'rota_activity_search');
   const aggregateScope = activities.length === 1 ? activities[0] : null;
-  const scoped = items.filter((item) => explicitProjects
-    ? SCOPE_FIELDS.every((field) => item[field] == null)
-    : item[scopeField] === kimlikler[0] || (tur === 'ekip' && aggregateScope?.ekip && item.ekip === aggregateScope.ekip));
+  const scoped = items.filter((item) => {
+    if (!SCOPE_FIELDS.every((field) => (field === scopeField && !explicitProjects) || item[field] == null)) return false;
+    return explicitProjects || item[scopeField] === kimlikler[0]
+      || (tur === 'ekip' && aggregateScope?.ekip && item.ekip === aggregateScope.ekip);
+  });
   const totals = scoped.filter((item) => {
     if (explicitProjects) return sameCodes(item.kapsam, kimlikler);
     if (tur === 'kisi') return item.kapsam == null;
     return item.kapsam?.length !== 1 || (aggregateScope ? sameScope(item, aggregateScope) : scoped.length === 1);
   });
-  const total = totals.length === 1 ? totals[0] : null;
-  const allowedCodes = explicitProjects ? kimlikler : total?.kapsam;
-  const rows = scoped.filter((item) => item !== total && Array.isArray(item.kapsam) && item.kapsam.length === 1
-    && typeof item.kapsam[0] === 'string' && (!Array.isArray(allowedCodes) || allowedCodes.includes(item.kapsam[0])));
+  // Toplam ile aynı kapsama sahip tek proje satırı bulunabilir. Kurucu, dönem toplamı ve hareket
+  // ölçüsüne ardışık kimlikler verir; paket yeniden sıralansa da çekirdek çift ayırt edilebilir.
+  const aggregateId = aggregateScope && `E${Number(aggregateScope.id.slice(1)) - 1}`;
+  const total = totals.length === 1 ? totals[0] : totals.find((item) => item.id === aggregateId && sameScope(item, aggregateScope)) ?? null;
+  const rows = scoped.filter((item) => total ? item !== total : !totals.includes(item))
+    .filter((item) => Array.isArray(item.kapsam) && item.kapsam.length === 1 && typeof item.kapsam[0] === 'string'
+      && (!explicitProjects || kimlikler.includes(item.kapsam[0])));
   const codes = rows.map((item) => item.kapsam[0]);
   const projects = new Set(codes).size === codes.length ? rows.filter((item) => isCount(item.deger)) : [];
   return { total: isCount(total?.deger) ? total : null, projects };
@@ -593,8 +598,16 @@ function cardsXml(templateTable, facts, request, style) {
     }
     if (name === 'acik') return 'Veri anı itibarıyla';
     if (name === 'geciken') {
-      const share = facts.overdueShare?.deger?.oran_yuzde;
-      return Number.isFinite(share) && facts.overdueShare.deger.geciken === item.deger ? `Açık görevlerdeki payı %${PERCENT.format(share)}` : 'Hedef tarihi geçmiş';
+      const { open, overdueShare } = facts;
+      const share = overdueShare?.deger;
+      const refs = overdueShare?.girdiler;
+      if (open?.tamlik === 'complete' && open.deger > 0 && item.deger <= open.deger && sameScope(open, item)
+        && refs?.length === 2 && refs.includes(open.id) && refs.includes(item.id)
+        && share?.geciken === item.deger && share.acik === open.deger
+        && Number.isFinite(share.oran_yuzde) && share.oran_yuzde >= 0 && share.oran_yuzde <= 100) {
+        return `Açık görevlerdeki payı %${PERCENT.format(share.oran_yuzde)}`;
+      }
+      return 'Hedef tarihi geçmiş';
     }
     return 'Önümüzdeki 7 gün içinde';
   };
@@ -773,10 +786,11 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const coverNote = requireInputText(kunye.kapakNotu ?? DEFAULT_COVER_NOTE, 400);
   const writerModel = requireInputText(kunye.yazarModeli, 160, { optional: true });
   const rawCreated = kunye.hazirlanmaAni === undefined ? pkg.veri_ani : kunye.hazirlanmaAni;
-  const timestamp = rawCreated instanceof Date ? rawCreated.getTime() : parseIsoTimestampNanos(rawCreated);
-  if (timestamp === null || Number.isNaN(timestamp)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'hazirlanma_ani');
-  const epochMillis = typeof timestamp === 'bigint' ? Number(timestamp / 1000000n) : timestamp;
-  const created = new Date(typeof timestamp === 'bigint' && timestamp % 1000000n < 0n ? epochMillis - 1 : epochMillis);
+  const timestamp = rawCreated instanceof Date ? rawCreated.getTime()
+    : parseIsoTimestampNanos(rawCreated) === null ? NaN : Date.parse(rawCreated);
+  const created = new Date(timestamp);
+  const year = created.getUTCFullYear();
+  if (!Number.isInteger(year) || year < 1 || year > 9999) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'hazirlanma_ani');
 
   let entries;
   try {

@@ -15,6 +15,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import { buildZipArchive } from '../src/lib/xlsx/zipArchive.js';
 import { readZipEntries } from './helpers/docxPackage.mjs';
 import { all, attr, checkOoxmlElementOrder, child, parseDocxXml } from './helpers/docxXml.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
@@ -84,7 +85,7 @@ const cardValues = (parts) => all(xmlOf(parts, 'word/document.xml'), 'w:p')
 const measure = (pkg, name) => pkg.kanitlar.find((item) => item.tur === 'olcu' && item.olcu === name && item.veri_ani === pkg.veri_ani);
 
 /** Sınama için belirgin biçimde geometrik, kurumsal olmayan PNG (düz renkli dikdörtgen). */
-function syntheticPng(width, height, { imageData, palette, colour = 2 } = {}) {
+function syntheticPng(width, height, { imageData, palette, colour = 2, depth = 8, interlace = 0 } = {}) {
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
     const out = Buffer.alloc(12 + data.length);
@@ -96,8 +97,9 @@ function syntheticPng(width, height, { imageData, palette, colour = 2 } = {}) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
-  header[8] = 8;
+  header[8] = depth;
   header[9] = colour;
+  header[12] = interlace;
   const raw = Buffer.alloc((width * 3 + 1) * height);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) raw.set([0x07, 0x77, 0x80], y * (width * 3 + 1) + 1 + x * 3);
@@ -193,14 +195,26 @@ test('belge: bölümler plan sırasıyla ve numaralı başlıkla yazılır; yaz�
 test('belge: model düzyazısı aynen ve sırasıyla yerleştirilir; Türkçe karakterler ve satır sonları korunur', () => {
   const paragraphs = [`İlk paragraf ${TURKISH}; “tırnak” — uzun tire ve 1.234 görev.`, 'İkinci paragraf.\nAynı paragrafta yeni satır.'];
   const { parts, draft } = render('S07', { draftOptions: { paragraphs: { yonetici_degerlendirmesi: paragraphs } } });
-  const body = all(xmlOf(parts, 'word/document.xml'), 'w:p')
-    .filter((paragraph) => ['BilginGovde', 'BilginListeMaddesi'].includes(paragraphStyle(paragraph)));
-  const rendered = body.map((paragraph) => [...paragraph.getElementsByTagName('*')]
-    .map((node) => (node.localName === 't' ? node.textContent : node.localName === 'br' ? '\n' : '')).join(''));
-  for (const section of draft.bolumler) {
-    for (const paragraph of section.paragraflar) assert.ok(rendered.includes(paragraph.metin), `${section.kimlik}: düzyazı değişmeden yer alır`);
+  const body = child(xmlOf(parts, 'word/document.xml').documentElement, 'w:body');
+  const rendered = [];
+  let current;
+  for (const paragraph of body.children) {
+    if (paragraph.localName !== 'p') continue;
+    const name = paragraphStyle(paragraph);
+    if (name === 'Heading1') {
+      current = { heading: paragraphText(paragraph), paragraphs: [] };
+      rendered.push(current);
+    } else if (name === 'BilginEkBasligi' || name === 'BilginKaynakNotu') {
+      current = null;
+    } else if (current && ['BilginGovde', 'BilginListeMaddesi'].includes(name)) {
+      current.paragraphs.push([...paragraph.getElementsByTagName('*')]
+        .map((node) => (node.localName === 't' ? node.textContent : node.localName === 'br' ? '\n' : '')).join(''));
+    }
   }
-  assert.equal(rendered.indexOf(paragraphs[0]) + 1, rendered.indexOf(paragraphs[1]), 'paragraf sırası korunur');
+  assert.deepEqual(rendered, draft.bolumler.map((section) => ({
+    heading: section.baslik,
+    paragraphs: section.paragraflar.map((paragraph) => paragraph.metin)
+  })));
   assert.ok(text(parts, 'word/document.xml').includes(TURKISH));
   assert.ok(text(parts, 'word/document.xml').includes('Öne çıkan sentetik tespit'), 'öne çıkan tespit vurgu notunda yer alır');
 });
@@ -394,7 +408,7 @@ test('logo: eksik logoda alan boş kalır; yer tutucu metni, ayar adı ya da dos
   assert.match(text(parts, 'docProps/custom.xml'), /name="BilginLogoDurumu"><vt:lpwstr>kapak=yok;ust_bilgi=yok</u);
 });
 
-test('logo yükleyici: yalnızca mutlak yerel SVG ve aynı adlı PNG yedeği yüklenir; URL indirilmez, yol ve içerik dönüşe girmez', async () => {
+test('logo yükleyici: yerel SVG ve PNG baytları varyantlarda, içeriksiz kodlar durum özetinde döner', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bilgin-logo-'));
   try {
     const svgPath = path.join(dir, 'sentetik-logo.svg');
@@ -405,6 +419,8 @@ test('logo yükleyici: yalnızca mutlak yerel SVG ve aynı adlı PNG yedeği yü
     const ready = await logoModule.loadReportLogoAssets({ MERGEN_ROTA_COMPANY_LOGO_PATH: svgPath, [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: svgPath });
     assert.deepEqual(ready.durum, { koyuZemin: 'var', acikZemin: 'var' });
     assert.deepEqual([ready.koyuZemin.genislik, ready.koyuZemin.yukseklik], [40, 10]);
+    assert.deepEqual(ready.koyuZemin.svg, SYNTHETIC_SVG);
+    assert.deepEqual(ready.koyuZemin.png, syntheticPng(40, 10));
     assert.equal(JSON.stringify(ready.durum).includes(dir), false);
     assert.equal(Object.values(ready.koyuZemin).some((value) => typeof value === 'string'), false, 'dönüşte yol yoktur');
     const remote = await logoModule.loadReportLogoAssets({ NEXT_PUBLIC_MERGEN_ROTA_COMPANY_LOGO_URL: 'https://ornek.invalid/logo.svg', [logoModule.LIGHT_BACKGROUND_LOGO_ENV]: 'https://ornek.invalid/acik.svg' });
@@ -455,6 +471,17 @@ test('logo yükleyici: SVG etkin içerik ve dış başvuruyu, PNG bozuk ya da s�
   assert.equal(logoModule.readSafePngDimensions(syntheticPng(2, 2, indexed)), null);
   assert.deepEqual(logoModule.readSafePngDimensions(syntheticPng(2, 2, { ...indexed, palette: Buffer.alloc(3) })),
     { genislik: 2, yukseklik: 2 });
+  const smallPalette = { colour: 3, depth: 2, palette: Buffer.alloc(6) };
+  const validSamples = Buffer.from([0, 0x40, 2, 0]);
+  const invalidFilteredSample = Buffer.from([0, 0x40, 2, 0x40]);
+  assert.deepEqual(logoModule.readSafePngDimensions(syntheticPng(2, 2, { ...smallPalette, imageData: deflateSync(validSamples) })),
+    { genislik: 2, yukseklik: 2 });
+  assert.equal(logoModule.readSafePngDimensions(syntheticPng(2, 2, { ...smallPalette, imageData: deflateSync(invalidFilteredSample) })), null);
+  // Adam7, 2x2: geçişler (0,0), (1,0), ardından ikinci satır.
+  const interlacedSamples = Buffer.from([0, 0, 0, 0x40, 0, 0x40]);
+  assert.deepEqual(logoModule.readSafePngDimensions(syntheticPng(2, 2, {
+    ...smallPalette, interlace: 1, imageData: deflateSync(interlacedSamples)
+  })), { genislik: 2, yukseklik: 2 });
 });
 
 // ------------------------------------------------------------------ belirlenimcilik, sınırlar ve yüzey
@@ -484,8 +511,45 @@ test('paket: ZIP yazıcısı geri okunabilir belirlenimci paket üretir; okuyucu
   assert.throws(() => readOoxmlPackage(corrupt), OoxmlPackageError);
   assert.throws(() => writeOoxmlPackage([['../kacak.xml', Buffer.from('x')]]), OoxmlPackageError);
   assert.throws(() => writeOoxmlPackage([['a.xml', Buffer.from('x')], ['A.xml', Buffer.from('y')]]), OoxmlPackageError);
-  assert.throws(() => writeOoxmlPackage([['a.xml', Buffer.alloc(8 * 1024 * 1024 + 1)]]),
+  const maxEntry = Buffer.alloc(8 * 1024 * 1024);
+  assert.throws(() => writeOoxmlPackage([['a.xml', Buffer.alloc(maxEntry.length + 1)]]),
     (error) => error.reason === 'acilmis_boyut');
+  assert.throws(() => writeOoxmlPackage([['a.png', maxEntry], ['b.png', maxEntry]]),
+    (error) => error.reason === 'boyut');
+});
+
+test('paket: parça adları UTF-8 ile taşınır ve her yerel başlık kendi dizin girdisiyle eşleşir', () => {
+  const name = 'Türkçe/şablon.xml';
+  const entries = [[name, Buffer.from('<content/>')]];
+  const archive = writeOoxmlPackage(entries);
+  assert.deepEqual([...readOoxmlPackage(archive)], entries);
+  assert.throws(() => writeOoxmlPackage([[`word/${String.fromCharCode(0xd800)}.xml`, Buffer.from('<content/>')]]),
+    (error) => error.reason === 'girdi_adi');
+
+  const badLocalSize = Buffer.from(archive);
+  badLocalSize.writeUInt32LE(entries[0][1].length + 1, 22);
+  assert.throws(() => readOoxmlPackage(badLocalSize), (error) => error.reason === 'yerel_uyumsuzluk');
+
+  const badLocalName = Buffer.from(archive);
+  badLocalName[30] = 'X'.charCodeAt(0);
+  assert.throws(() => readOoxmlPackage(badLocalName), (error) => error.reason === 'yerel_uyumsuzluk');
+});
+
+test('paket: merkezi dizin yalnızca tamamlanmış ve tekil girdiler taşır', () => {
+  const caseCollision = Buffer.from(buildZipArchive([{ name: 'a.xml', data: '<a/>' }, { name: 'A.xml', data: '<A/>' }]));
+  assert.throws(() => readOoxmlPackage(caseCollision), (error) => error.reason === 'girdi_adi');
+
+  const archive = writeOoxmlPackage([['a.xml', Buffer.from('<a/>')]]);
+  const end = archive.length - 22;
+  const start = archive.readUInt32LE(end + 16);
+  const truncatedName = Buffer.from(archive);
+  truncatedName.writeUInt16LE(archive.length, start + 28);
+  assert.throws(() => readOoxmlPackage(truncatedName), (error) => error.reason === 'dizin_girdisi');
+
+  const padding = Buffer.alloc(1);
+  const extra = Buffer.concat([archive.subarray(0, end), padding, archive.subarray(end)]);
+  extra.writeUInt32LE(archive.readUInt32LE(end + 12) + padding.length, end + padding.length + 12);
+  assert.throws(() => readOoxmlPackage(extra), (error) => error.reason === 'dizin_araligi');
 });
 
 test('yüzey: belge üreticisi model çağırmaz, ağa çıkmaz, dosya ya da ortam okumaz; logo ucu rapor varlıklarını sunmaz', () => {
@@ -548,8 +612,12 @@ test('belge: değişmez hazırlık zamanı ve şablon anahtarı biçimindeki dü
   assert.ok(coreXml.includes(new Date(first.pkg.veri_ani).toISOString().replace('.000Z', 'Z')));
   const body = text(first.parts, 'word/document.xml');
   for (const literal of ['Örnek {{VERI_ANI}}', 'Birim {{DONEM}}', '{{RAPOR_TURU}} düz metin']) assert.ok(body.includes(literal));
-  assert.throws(() => render('S01', { kunye: { ...kunye, hazirlanmaAni: '2026-11-09T22:30:00' } }),
-    (error) => error.code === REPORT_DOCX_ERROR_CODES.INPUT && error.reason === 'hazirlanma_ani');
+  for (const invalidTime of ['2026-11-09T22:30:00', new Date('+010000-01-01T00:00:00Z'), new Date('0000-01-01T00:00:00Z')]) {
+    assert.throws(() => render('S01', { kunye: { ...kunye, hazirlanmaAni: invalidTime } }),
+      (error) => error.code === REPORT_DOCX_ERROR_CODES.INPUT && error.reason === 'hazirlanma_ani');
+  }
+  const supportedTime = render('S01', { kunye: { ...kunye, hazirlanmaAni: new Date('9999-12-31T23:59:00Z') } });
+  assert.match(text(supportedTime.parts, 'docProps/core.xml'), /9999-12-31T23:59:00Z/u);
   for (const value of ['\uFFFE', '\uFFFF']) {
     assert.throws(() => render('S01', { draftOptions: { paragraphs: { genel_sonuc: [`Geçersiz ${value} metin.`] } } }),
       (error) => error.code === 'REPORT_DRAFT_TEXT_INVALID');
@@ -603,6 +671,37 @@ test('belge: sırası değişen kapsam toplamı, örgüt ölçülerinden bağım
   const body = text(limited.parts, 'word/document.xml');
   assert.match(body, /Seçili projelerin tümü için ölçü bulunmadığından proje kırılımı eksiktir/u);
   for (const code of codes.slice(0, 2)) assert.ok(body.includes(`Modernizasyon (${code})`));
+});
+
+test('belge: aynı kapsamlı proje ölçüsü varken ekip toplamı ve dönem kırılımı korunur', () => {
+  const pkg = pkgOf('S22');
+  const aggregate = pkg.kanitlar.find((item) => item.olcu === 'tamamlanan' && item.kapsam?.length > 1);
+  const activity = pkg.kanitlar.find((item) => item.olcu === 'hareket' && item.donem?.baslangic === aggregate.donem.baslangic);
+  const code = aggregate.kapsam[0];
+  aggregate.kapsam = [code];
+  activity.kapsam = [code];
+  pkg.kanitlar.reverse();
+  const { parts, ozet } = render('S22', { pkg: reseal(pkg) });
+  assert.equal(cardValues(parts)[0], String(aggregate.deger));
+  assert.equal(ozet.tablolar, 1);
+  const rows = all(xmlOf(parts, 'word/document.xml'), 'w:tr').map((row) => all(row, 'w:tc').map(paragraphText));
+  const first = rows.findIndex(([name]) => name === 'Proje');
+  const last = rows.findIndex(([name]) => name === 'Kapsam Toplamı');
+  assert.equal(last - first - 1, 2);
+  assert.equal(rows[last][1], String(aggregate.deger));
+});
+
+test('belge: geciken kartı yalnızca gösterilen açık ve geciken ölçülerden türetilen oranı kullanır', () => {
+  const valid = render('S07');
+  assert.match(text(valid.parts, 'word/document.xml'), /Açık görevlerdeki payı %13,5/u);
+
+  const pkg = pkgOf('S07');
+  const share = pkg.turetilmis.find((item) => item.tur === 'gecikme_payi');
+  const open = measure(pkg, 'acik');
+  share.girdiler = share.girdiler.map((id) => id === open.id ? measure(pkg, 'yaklasan_7_gun').id : id);
+  const otherPopulation = render('S07', { pkg: reseal(pkg) });
+  assert.doesNotMatch(text(otherPopulation.parts, 'word/document.xml'), /Açık görevlerdeki payı/u);
+  assert.match(text(otherPopulation.parts, 'word/document.xml'), /Hedef tarihi geçmiş/u);
 });
 
 test('belge: kısmi özel karşılaştırma değerini ve ilgili kanıt sınırlarını açıklar', () => {

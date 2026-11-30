@@ -161,7 +161,8 @@ if (isDirectInvocation()) {
       }
     } catch (error) {
       failures += 1;
-      process.stderr.write(`${item.senaryo}: belge yazılamadı (${error.code ?? 'bilinmiyor'}).\n`);
+      process.stderr.write(`${item.senaryo}: belge yazılamadı (${error?.code ?? 'bilinmiyor'}).\n`);
+      if (typeof error?.code !== 'string') console.error(error);
     }
   }
   writeFileSync(path.join(outDir, 'belge-ozeti.json'), `${JSON.stringify(manifest, null, 2)}\n`);

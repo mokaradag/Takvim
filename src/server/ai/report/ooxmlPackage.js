@@ -57,7 +57,7 @@ function ensure(condition, reason) {
 }
 
 function validPartName(name) {
-  return typeof name === 'string' && name.length > 0 && name.length <= 512
+  return typeof name === 'string' && name.isWellFormed() && name.length > 0 && name.length <= 512
     && !/[\u0000-\u001f\\%:?#]/u.test(name)
     && name.split('/').every((segment) => segment && !/^\.+$/u.test(segment));
 }
@@ -101,12 +101,18 @@ export function readOoxmlPackage(buffer) {
     ensure(commentLength === 0 && (method === 0 || method === 8) && (flags & ~0x0806) === 0, 'girdi_bicimi');
     const next = offset + 46 + nameLength + extraLength + commentLength;
     ensure(next <= end, 'dizin_girdisi');
-    const name = utf8.decode(buffer.subarray(offset + 46, offset + 46 + nameLength));
+    const nameBytes = buffer.subarray(offset + 46, offset + 46 + nameLength);
+    const name = utf8.decode(nameBytes);
     ensure(validPartName(name) && !seen.has(name.toLowerCase()), 'girdi_adi');
     seen.add(name.toLowerCase());
     ensure(localOffset + 30 <= centralStart && buffer.readUInt32LE(localOffset) === LOCAL_SIGNATURE, 'yerel_baslik');
-    const dataStart = localOffset + 30 + buffer.readUInt16LE(localOffset + 26) + buffer.readUInt16LE(localOffset + 28);
+    const localNameStart = localOffset + 30;
+    const localNameEnd = localNameStart + buffer.readUInt16LE(localOffset + 26);
+    const dataStart = localNameEnd + buffer.readUInt16LE(localOffset + 28);
     ensure(dataStart + compressedSize <= centralStart, 'yerel_aralik');
+    ensure(buffer.readUInt16LE(localOffset + 6) === flags && buffer.readUInt16LE(localOffset + 8) === method
+      && buffer.readUInt32LE(localOffset + 14) === checksum && buffer.readUInt32LE(localOffset + 18) === compressedSize
+      && buffer.readUInt32LE(localOffset + 22) === size && buffer.subarray(localNameStart, localNameEnd).equals(nameBytes), 'yerel_uyumsuzluk');
     total += size;
     ensure(size <= OOXML_PACKAGE_LIMITS.maxEntryBytes && total <= OOXML_PACKAGE_LIMITS.maxTotalBytes, 'acilmis_boyut');
     const raw = buffer.subarray(dataStart, dataStart + compressedSize);
