@@ -949,7 +949,10 @@
        "assignee": "team"
       }
      }
-    ]
+    ],
+    "priorityScope": {
+     "assignee": "team"
+    }
    }
   },
   {
@@ -1764,7 +1767,7 @@
      "unsupported",
      "unavailable"
     ],
-    "noTeamCards": true
+    "noTeamData": true
    }
   },
   {
@@ -2085,7 +2088,16 @@
       "24000000-0000-4000-8000-000000000066",
       "24000000-0000-4000-8000-000000000073"
      ]
-    }
+    },
+    "populations": [
+     {
+      "metric": "total",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000092"
+      },
+      "list": true
+     }
+    ]
    }
   },
   {
@@ -2111,7 +2123,8 @@
       "filters": {
        "assignee": "team"
       },
-      "count": true
+      "count": true,
+      "language": "en"
      }
     ]
    }

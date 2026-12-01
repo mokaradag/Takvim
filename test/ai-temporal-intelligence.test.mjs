@@ -2175,6 +2175,8 @@ test('tamamlanma toplamı yalnızca aynı doğrulanmış ölçüyle tekilleşir 
   const differing = said([completedRead('R1', range, 4), created, series]);
   assert.match(differing, /4 görev tamamlandı/);
   assert.match(differing, /Ayrı dizi okumasında 6 tamamlanmış görevin/);
+  const warning = temporalSentences(temporalFindings([completedRead('R1', range, 4), created, series])).find(row => row.plain.includes('dönem toplamından farklı'));
+  assert.deepEqual([...warning.evidenceIds].sort(), ['R1', 'R2']);
   assert.doesNotMatch(differing, /En yoğun ay|tamamlanma hızı/);
   const incomplete = seriesReadFor(['done'], 6);
   const partial = said([completedRead('R1', range, 10, 2), incomplete]);

@@ -59,6 +59,7 @@ test('ICE-3 durum bileşimi yalnızca tam nüfusta ve kartın satırlarıyla bir
 
 test('ICE-3 ölçünün tam sayısı görünen değerin Türkçe ya da İngilizce biçimi değilse tanımlayıcı düşer', () => {
   const calc = (metrics) => ({ id: 'c1', kind: 'calc', title: 'Oran', tone: 'neutral', generatedAt: GENERATED_AT, scopePartial: false, metrics, result: '%50', formula: '1.234 / 2.468 × 100 = %50' });
+  assert.equal(describe([calc([{ label: 'Pay', value: '1', n: 1 }])]), null);
   assert.ok(describe([calc([{ label: 'Pay', value: '1.234', n: 1234 }, { label: 'Payda', value: '2.468', n: 2468 }])]));
   assert.ok(describe([calc([{ label: 'Pay', value: '1,234', n: 1234 }, { label: 'Payda', value: '2,468', n: 2468 }])]), 'İngilizce biçim');
   for (const [name, metric] of [['farklı sayı', { label: 'Pay', value: '12', n: 13 }], ['biçimsiz binlik', { label: 'Pay', value: '1234', n: 1234 }],
@@ -153,8 +154,8 @@ function Harness({ shown, text = '4', openTask = () => {} }) {
 }
 const cardNode = () => document.querySelector('.ice-card');
 const open = (view) => click(view.host.querySelector('.ice-ref'));
-const externalScroll = () => act(async () => {
-  window.dispatchEvent(new window.Event('scroll'));
+const viewportChange = (event = 'scroll') => act(async () => {
+  window.dispatchEvent(new window.Event(event));
   await new Promise(resolve => window.requestAnimationFrame(resolve));
 });
 
@@ -318,12 +319,12 @@ test('ICE-3 tetikleyici görünür kaldıkça dış kaydırma kartı kapatmaz; t
     act(() => trigger.focus());
     key('Enter', trigger);
     assert.ok(cardNode(), 'kart açık');
-    await externalScroll();
+    await viewportChange();
     assert.ok(cardNode(), 'yatay kırpma ana kapsayıcının dikey taşmasını gizlemez');
     const wrapper = trigger.parentElement;
     wrapper.style.display = 'contents';
     wrapper.style.overflow = 'hidden';
-    await externalScroll();
+    await viewportChange();
     assert.ok(cardNode(), 'kutu üretmeyen ata tetikleyiciyi kırpmaz');
     wrapper.style.display = '';
     wrapper.style.overflow = '';
@@ -331,10 +332,10 @@ test('ICE-3 tetikleyici görünür kaldıkça dış kaydırma kartı kapatmaz; t
     view.host.getBoundingClientRect = () => ({ left: 0, right: 300, width: 300, top: 0, bottom: 110, height: 110 });
     Object.defineProperties(view.host, { offsetHeight: { value: 110 }, clientHeight: { value: 90 }, clientTop: { value: 10 } });
     trigger.parentElement.style.position = 'fixed';
-    await externalScroll();
+    await viewportChange();
     assert.ok(cardNode(), 'sabit tetikleyicinin dışında kalan taşma onu kırpmaz');
     trigger.parentElement.style.position = '';
-    await externalScroll();
+    await viewportChange('resize');
     assert.equal(cardNode(), null, 'taşma kabının yalnız sınırı içinde kalan tetikleyici kartı kapatır');
   } finally {
     view.unmount();
@@ -351,7 +352,7 @@ test('ICE-3 dış kaydırma, tetikleyici görünür olsa da süresi dolan kartı
     open(view);
     assert.ok(cardNode());
     t.mock.timers.setTime(now + EVIDENCE_CARD_LIMITS.ttlMs);
-    await externalScroll();
+    await viewportChange();
     assert.equal(cardNode(), null);
   } finally {
     view.unmount();

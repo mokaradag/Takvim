@@ -142,7 +142,8 @@ async function builderCase(cardCount) {
   if (descriptor?.cards.length !== cardCount || descriptor.anchors.length !== anchors) {
     throw new Error(`Ölçüm ${descriptor?.cards.length ?? 0} kart ve ${descriptor?.anchors.length ?? 0} çapa üretti; beklenen ${cardCount} kart ve ${anchors} çapayı üretmedi`);
   }
-  const validation = await measure(() => normalizeEvidenceCards(JSON.parse(JSON.stringify(descriptor))));
+  const clientInput = JSON.parse(JSON.stringify(descriptor));
+  const validation = await measure(() => normalizeEvidenceCards(clientInput));
   report.builder.push({ cards: descriptor?.cards.length || 0, anchors: descriptor?.anchors.length || 0, rows: descriptor?.cards.reduce((sum, card) => sum + (card.items?.length || 0), 0) || 0,
     descriptorChars: descriptor ? JSON.stringify(descriptor).length : 0, build: timing, clientValidation: validation });
 }

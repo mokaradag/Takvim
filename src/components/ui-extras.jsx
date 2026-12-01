@@ -945,8 +945,10 @@ export function HoverListCard({
       checkOnFrame();
     };
     if (scrollCheckPending.current) checkOnFrame();
+    window.addEventListener('resize', checkOnFrame);
     window.addEventListener('scroll', onScroll, true);
     return () => {
+      window.removeEventListener('resize', checkOnFrame);
       window.removeEventListener('scroll', onScroll, true);
       if (frame !== null) window.cancelAnimationFrame(frame);
     };

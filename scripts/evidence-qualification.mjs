@@ -29,7 +29,7 @@ import { executiveBenchmarkSeed, EXEC_PROFILES } from '../test/helpers/executive
 import { temporalBenchmarkSeed, TEMPORAL_PROFILES } from '../test/helpers/temporalBenchmarkSeed.mjs';
 import { ice3QualificationSeed, ICE3_PROFILES } from '../test/helpers/ice3QualificationSeed.mjs';
 import { descriptorOracleProblems, oracleView } from '../test/helpers/evidenceOracle.mjs';
-import { accountAnswer, claimNumber, descriptorCardSelections, descriptorCitationIds, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems, qualificationPresentation, qualificationTurn, recordQualificationTurn, selectEvidenceCases, taskClaimProblems } from '../test/helpers/evidenceCoverage.mjs';
+import { accountAnswer, claimNumber, descriptorCardSelections, descriptorCitationIds, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems, qualificationPresentation, qualificationTerminalOutcomes, qualificationTurn, recordQualificationTurn, selectEvidenceCases, taskClaimProblems } from '../test/helpers/evidenceCoverage.mjs';
 import { temporalViolations, temporalPopulationViolations } from '../test/helpers/temporalScenario.mjs';
 import { expectedAnalysisLayers, phase4eConversation, turnViolations } from '../test/helpers/phase4eScenario.mjs';
 import { qualificationProvider } from './answer-composition-qualification.mjs';
@@ -94,6 +94,7 @@ for (const [index, item] of selected.entries()) {
     const entry = summary.results[index];
     entry.status = 'denendi';
     summary.attempted += 1;
+    const problems = entry.problems = [];
     const rounds = [];
     const turns = entry.turns = [];
     const replay = { id: item.id, data: item.data, profile: item.profile, turns: [] };
@@ -109,7 +110,6 @@ for (const [index, item] of selected.entries()) {
       const consoleLines = captureConsole(t);
       const { ask } = phase4eConversation(t, { sicil, seed, provider, now: new Date(`${today}T09:00:00Z`) });
       const view = item.ice3 ? oracleView({ seed, sicil, today }) : null;
-      const earlierProblems = [];
       const earlierClaims = [];
       const turnOptions = { ...(item.detail ? { detail: item.detail } : {}), includeText: item.includeText === true };
       for (const [turnIndex, turn] of (item.turns || []).slice(0, -1).entries()) {
@@ -121,13 +121,13 @@ for (const [index, item] of selected.entries()) {
         recordQualificationTurn(replay, turnIndex + 1, { text: turn.text, content, finish, evidenceCards: cards });
         if (!view) continue;
         const normalized = cards ? normalizeEvidenceCards(cards) : null;
-        const problems = [...descriptorProblems(content, cards), ...descriptorOracleProblems(normalized, view, earlier.evidence, descriptorCitationIds(content, normalized), descriptorCardSelections(content, normalized)).problems];
+        const turnProblems = [...descriptorProblems(content, cards), ...descriptorOracleProblems(normalized, view, earlier.evidence, descriptorCitationIds(content, normalized), descriptorCardSelections(content, normalized)).problems];
         const expectedClaim = fixtureTaskExpectation({ evidence: earlier.evidence, seed, sicil, today });
         const claims = accountAnswer({ content, cards, finish, names, expectedClaim });
-        problems.push(...ice3ExpectationProblems({ expect: turn.expect || {}, finish, cards: normalized, evidence: earlier.evidence, view, content, claims }));
+        turnProblems.push(...ice3ExpectationProblems({ expect: turn.expect || {}, finish, cards: normalized, evidence: earlier.evidence, view, content, claims }));
         turns.push(qualificationTurn(finish, claims, cards, consoleLines.slice(traceStart)));
         earlierClaims.push(...claims.map(claim => ({ ...claim, turn: turnIndex + 1 })));
-        earlierProblems.push(...problems.map(problem => `tur ${turnIndex + 1}: ${problem}`));
+        problems.push(...turnProblems.map(problem => `tur ${turnIndex + 1}: ${problem}`));
       }
       const traceStart = consoleLines.length;
       const result = await ask({ text: item.text }, turnOptions);
@@ -137,7 +137,7 @@ for (const [index, item] of selected.entries()) {
       recordQualificationTurn(replay, item.turns?.length || 1, { text: item.text, content, finish, evidenceCards: cards }, true);
       const expected = item.ice3 ? {} : item.expect || {};
       const analysisPlan = item.ice3 ? null : item.plan?.analysis;
-      const problems = [...earlierProblems, ...descriptorProblems(content, cards)];
+      problems.push(...descriptorProblems(content, cards));
       if (item.ice3) {
         const normalizedCards = cards ? normalizeEvidenceCards(cards) : null;
         problems.push(...descriptorOracleProblems(normalizedCards, view, result.evidence, descriptorCitationIds(content, normalizedCards), descriptorCardSelections(content, normalizedCards)).problems.map(problem => `kâhin: ${problem}`));
@@ -172,14 +172,13 @@ for (const [index, item] of selected.entries()) {
       if (!item.ice3 && finish === 'stop' && (!content.trim() || !result.evidence.length || !/【R\d+】/u.test(content))) problems.push('kanıtlı yanıt yok');
       if (finish === 'stop' && !item.ice3 && !claims.some(claim => ['taskCount', 'entityCount', 'percent'].includes(claim.category))) problems.push('beklenen sayısal iddia eksik');
       const finalTurn = qualificationTurn(finish, claims, cards, consoleLines.slice(traceStart));
-      turns.push(finalTurn);
+      turns.push({ ...finalTurn, final: true });
       entry.finish = finish;
       entry.presentation = finalTurn.presentation;
       entry.compositionRejected = turns.some(turn => turn.compositionRejected)
         || rounds.some(round => round.purpose === 'compose' && round.infrastructure);
       entry.cards = turns.reduce((sum, turn) => sum + turn.cards, 0);
       entry.anchors = turns.reduce((sum, turn) => sum + turn.anchors, 0);
-      entry.problems = problems;
       entry.taskCounts = { identityVerified: allClaims.filter(claim => claim.category === 'taskCount' && claim.membership === 'tam').length,
         previewIdentityVerified: allClaims.filter(claim => claim.category === 'taskCount' && claim.membership === 'önizleme').length,
         bound: allClaims.filter(claim => claim.category === 'taskCount' && ['doğru-bağlı', 'biçim-doğrulandı'].includes(claim.result)).length,
@@ -213,6 +212,7 @@ test.after(() => {
   summary.passed = summary.results.filter(row => row.status === 'geçti').length;
   summary.skipped = summary.results.filter(row => row.status === 'koşulmadı').length;
   summary.failed = summary.expected - summary.passed - summary.skipped;
+  summary.terminalOutcomes = qualificationTerminalOutcomes(summary.results);
   summary.presentation = qualificationPresentation(summary.results);
   if (process.env.EVIDENCE_QUALIFICATION_OUT) writeFileSync(process.env.EVIDENCE_QUALIFICATION_OUT, JSON.stringify(summary, null, 1));
   if (process.env.EVIDENCE_QUALIFICATION_RECORD) writeFileSync(process.env.EVIDENCE_QUALIFICATION_RECORD, JSON.stringify(recorded, null, 1));

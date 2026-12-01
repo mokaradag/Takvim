@@ -763,7 +763,7 @@ function trendSentences(finding, locale) {
     out.push({ ...factSentence(lang
       ? ['The separate series read contains ', n(sum, locale), ' dated completions. It differs from the period total, so no trend is inferred.']
       : ['Ayrı dizi okumasında ', n(sum, locale), ' tamamlanmış görevin bitiş tarihi kayıtlı. Bu sayı dönem toplamından farklı olduğundan eğilim çıkarılmadı.']),
-    caveat: true, states: seriesStates });
+    caveat: true, states: seriesStates, evidenceIds: [series.evidenceId, total.evidenceId] });
     out.push(...undatedCaveats);
     return out;
   }

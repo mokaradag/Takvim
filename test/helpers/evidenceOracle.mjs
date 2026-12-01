@@ -231,7 +231,7 @@ function groupPredicate(groupBy, key, groups, view, filters) {
       const sicil = Number(match[1]);
       return (task) => (!team || team.has(sicil)) && knownAssignees(task, view).some(person => person.sicil === sicil);
     }
-    if (value === 'unassigned') return (task) => !task.assignees.length;
+    if (Object.hasOwn(ASSIGNMENT_LABELS, value)) return task => assigneeGroupKeys(task, view, team).some(([key]) => key === value);
   }
   if (['unit', 'department'].includes(groupBy) && value.startsWith('org:')) {
     return (task) => knownAssignees(task, view).some(({ sicil }) => (!team || team.has(sicil))
@@ -268,6 +268,10 @@ function analyticsPopulation(field, data, view, filters, groupBy) {
   match = /^data\.groups\.(\d+)\.(count|open|overdue|done)$/.exec(field);
   if (match) {
     const group = data.groups?.[Number(match[1])];
+    if (groupBy === 'date_month' && group && /^\d{4}-\d{2}$/u.test(group.key)) {
+      const field = DATE_FIELDS.get(filters.dateField || 'targetFinish');
+      return { ids: ids(base.filter(task => task[field]?.slice(0, 7) === group.key && metricFor(match[2])(task, view))) };
+    }
     const inGroup = group ? groupPredicate(groupBy, group.key, data.groups, view, filters) : null;
     if (!inGroup) return { uncovered: `grup:${groupBy}` };
     return { ids: ids(base.filter((task) => inGroup(task) && metricFor(match[2])(task, view))) };
@@ -346,7 +350,9 @@ function previewProblems(ids, expectedIds, rows) {
   if (new Set(shown).size !== shown.length) problems.push(`yinelenen önizleme satırı`);
   // The global task budget can shorten even a small preview when many sets compete for rows.
   const previewSize = Math.min(PREVIEW_PER_SET, expectedIds.size);
-  if (!shown.length || shown.length > previewSize || (rows.size < PREVIEW_TASK_BUDGET && shown.length < previewSize)) {
+  const retained = rows.size < PREVIEW_TASK_BUDGET ? previewSize
+    : Math.min(previewSize, [...expectedIds].filter(id => rows.has(id) || rows.has(id.toUpperCase())).length);
+  if (!shown.length || shown.length > previewSize || shown.length < retained) {
     problems.push(`tam önizleme nüfusu kapsamıyor`);
   }
   for (const id of shown) {
@@ -515,6 +521,7 @@ function portfolioShapeProblem(payload, view, filters, args) {
   const withOverdue = projects.filter(project => project.overdue > 0).length;
   return Array.isArray(data.projects) && data.sort === sort && data.totals?.projects === projects.length
     && data.totals.projectsWithOverdue === withOverdue
+    && data.projects.every((project, index) => oracleText(project.name) === projects[index]?.name)
     && pageMatches(payload, data.projects.map(project => lower(project.projectId)), projects.map(project => project.id), limit)
     ? null : 'portföy proje sayfası eksik veya sırası yanlış';
 }
@@ -739,14 +746,14 @@ function entitySources(evidence, view) {
     const { collection, fields, columns, previews } = spec;
     const kind = collection === 'groups' ? COLLECTION_GROUPS.get(payload.data?.groupBy) : collection;
     if (!kind) return [];
+    const roster = collection === 'people' ? new Set((oracleWorkload(view, payload.data.filters || {}) || []).map(person => person.sicil)) : null;
     const organizations = kind === 'units' ? organizationKeys(view, payload.data) : null;
     const seen = new Set();
     const rows = (payload.data?.[collection] || []).flatMap((row, index) => {
       const identity = row.key ?? row.sicil ?? lower(row.projectId);
       if (identity == null || seen.has(identity)) return [];
       seen.add(identity);
-      if (collection === 'people' && (payload.data.filters?.assignee === 'team' && !view.team(payload.data.filters.teamLevel).has(row.sicil)
-        || payload.data.filters?.personSicil != null && row.sicil !== payload.data.filters.personSicil)) return [];
+      if (roster && (!roster.has(row.sicil) || payload.data.filters?.personSicil != null && row.sicil !== payload.data.filters.personSicil)) return [];
       if (collection === 'projects' && !portfolioProjectIds(view, payload.data.filters).has(lower(row.projectId))) return [];
       const name = entitySourceName(kind, collection, row, view, organizations);
       if (!name) return [];
@@ -828,6 +835,28 @@ function taskCardProblems(card, view, shortened) {
   return problems;
 }
 
+function taskCollectionMatches(card, source, view) {
+  const shown = card.items.map(item => lower(item.id));
+  if (!shown.length || shown.length > card.total || new Set(shown).size !== shown.length) return false;
+  const contains = population => population && shown.every(id => population.has(id));
+  if (source.tool === 'rota_task_search') {
+    const tasks = new Set((source.data?.tasks || []).map(row => lower(row.taskId)));
+    return contains(tasks) && (card.total <= tasks.size || card.total === source.totalCount);
+  }
+  const entry = { tool: source.tool, payload: source };
+  if (populationFields(entry).some(field => {
+    if (fieldValue(source, field) !== card.total) return false;
+    const population = expectedPopulation(entry, field, view).ids;
+    return population?.size === card.total && contains(population);
+  })) return true;
+  if (source.tool === 'rota_task_analytics' && source.data?.history?.undatedDone === card.total) {
+    const filters = { ...source.data.filters, dateField: null, dateFrom: null, dateTo: null };
+    const population = oraclePopulation(view, filters, 'doneWithoutActualFinish');
+    return population?.size === card.total && contains(population);
+  }
+  return false;
+}
+
 function clippingForCard(cited, byRead) {
   const reads = [...(cited || [])].map(id => byRead.get(id) ?? new Map());
   return new Map([...(reads[0] || [])].filter(([id, length]) => reads.every(read => read.get(id) === length)));
@@ -846,8 +875,8 @@ export function descriptorOracleProblems(descriptor, view, evidence = [], cardCi
   for (const card of descriptor?.cards || []) {
     const citations = cardCitations.get(card.id);
     const anchors = Array.isArray(citations) ? citations : [citations ?? new Set()];
-    const matchesEveryAnchor = (candidates, matches) => anchors.every(ids =>
-      candidates.some(source => ids.has(source.evidenceId) && matches(source)));
+    const matchesEveryAnchor = (candidates, matches) => anchors.length > 0 && anchors.every((ids, index) =>
+      candidates.some(source => ids.has(source.evidenceId) && matches(source, index)));
     const shortened = clippingForCard(new Set(anchors.flatMap(ids => [...ids])), byRead);
     for (const item of card.items || []) {
       items += 1;
@@ -856,12 +885,15 @@ export function descriptorOracleProblems(descriptor, view, evidence = [], cardCi
     if (card.kind === 'tasks' || card.kind === 'task') {
       problems.push(...taskCardProblems(card, view, shortened).map(problem => card.id + ': ' + problem));
     }
+    if (card.kind === 'tasks' && !matchesEveryAnchor(evidence, source => taskCollectionMatches(card, source, view))) {
+      problems.push(card.id + ': görev koleksiyonu atıf yapılan nüfusa ait değil');
+    }
     if (card.kind === 'task' && !matchesEveryAnchor(evidence, source => source.tool === 'rota_task_search'
       && source.data?.tasks?.filter(row => lower(row.taskId) === lower(card.items[0]?.id)).length === 1)) {
       problems.push(`${card.id}: görev atıf yapılan arama sonucunda bulunamadı`);
     }
-    if (card.rows && !matchesEveryAnchor(sources, source => source.kind === card.kind
-      && collectionMatches(card, source, cardSelections.get(card.id)))) {
+    if (card.rows && !matchesEveryAnchor(sources, (source, index) => source.kind === card.kind
+      && collectionMatches(card, source, cardSelections.get(card.id)?.[index]))) {
       problems.push(`${card.id} ${card.kind}: sütunlar veya satır ölçüleri bağımsız kaynak koleksiyonuyla uyuşmuyor`);
     }
     const kind = SINGLE_ENTITIES.get(card.kind);
