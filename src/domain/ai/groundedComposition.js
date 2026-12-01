@@ -1425,28 +1425,128 @@ function supports(render, id, proposition) {
 const citation = (ids) => [...new Set(ids)].map((id) => `【${id}】`).join('');
 
 /**
- * ICE: model düzeni kurulmadığında gösterilen doğrulanmış belirlenimci anlatımda görev sayımı bağı. Yalnızca düzen sayfasının
- * ayrıntılarındaki görev araması gruplarının KENDİ sayım giriş cümlesi (`taskCountLead`) aranır: cümle anlatımda tam bir kez
- * geçmeli ve başka hiçbir grubun cümlesiyle aynı olmamalıdır. Bulunan cümle, aynı parçalardan işaretli biçimiyle değiştirilir;
- * işaretsiz biçim birebir korunur. Sayı ya da ad araması yapılmaz; koşul tutmazsa bağ yoktur.
+ * ICE-2: ayrıntı ve liste satırlarındaki doğrulanmış değerin bağı olgunun kendisinden türetilir (kanıt + yük alanı): kayıtlı
+ * görev nüfusu, varlık satırı (kişi/proje/birim), grup satırının kayıt sayısı ya da görev aramasının satırı/kesin toplamı.
+ * ICE-3: sunucu düzeni ve doğrulanmış anlatım yolu aynı bağ kurucuyu kullanır (modül düzeyinde, yerel ayar parametreyle).
+ */
+function factDetailBind(group, fact, role, row, locale) {
+  if (!fact || !group) return null;
+  if (role === 'title') {
+    if (group.tool === 'rota_task_search') {
+      const identity = fact.semantic?.row?.identity;
+      return typeof identity === 'string' && identity && /^data\.tasks\.\d+\./.test(fact.field) ? { type: 'task', evidenceId: group.evidenceId, taskId: identity } : null;
+    }
+    const entity = factEntityBind(fact);
+    if (entity) return entity;
+    const count = (row?.entries || []).find(({ fact: item }) => /(^|\.)groups\.\d+\.count$/.test(item.field))?.fact;
+    const label = count ? canonicalGroupLabel(count, row?.subject || count.semantic?.group?.label || '', locale) : null;
+    return count ? factTaskBind(count, { locale, scope: label }) : null;
+  }
+  if (group.tool === 'rota_task_search' && ['totalCount', 'returnedCount'].includes(fact.field)) {
+    return taskCountBind(group, fact.semantic?.filters, fact.value, locale, fact.field);
+  }
+  const evidenceId = factEvidenceId(fact);
+  // Tamamlanma oranı: aynı kaydın tamamlanan ve toplam görev alanlarından sunucunun yuvarlama kuralıyla doğrulanan hesap kartı.
+  if (/(^|\.)completionRatePercent$/.test(fact.field) && Number.isSafeInteger(fact.value) && evidenceId) {
+    const base = fact.field.slice(0, -'completionRatePercent'.length);
+    return calcBind({ numerator: operand({ evidenceId, field: `${base}done`, value: null, label: locale === 'en' ? 'Completed tasks' : 'Tamamlanan görev' }),
+      denominator: operand({ evidenceId, field: `${base}total`, value: null, label: locale === 'en' ? 'All tasks' : 'Bütün görevler' }),
+      shown: fact.value, rule: 'round', title: locale === 'en' ? 'Completion rate' : 'Tamamlanma oranı', tone: 'done' });
+  }
+  // Portföyün görünür proje sayısı: sayfa bütün projeleri taşıyorsa proje satırlarının koleksiyonu.
+  if (fact.field === 'data.totals.projects' && group.tool === 'rota_portfolio_summary' && fact.semantic?.complete === true && Number.isSafeInteger(fact.value) && fact.value > 0 && evidenceId) {
+    return entitiesBind({ tool: group.tool, evidenceId, rows: Array.from({ length: fact.value }, (_, index) => `data.projects.${index}`), locale,
+      title: locale === 'en' ? 'Visible projects' : 'Görünür projeler' });
+  }
+  if (fact.field === 'data.totals.projectsWithOverdue' && group.tool === 'rota_portfolio_summary'
+    && fact.semantic?.complete === true && Number.isSafeInteger(fact.value) && fact.value > 0 && evidenceId) {
+    const rows = [...(group.collections.get('data.projects')?.values() || [])].flatMap(record => record.entries).map(({ fact: item }) => item)
+      .filter(item => /^data\.projects\.\d+\.tasks\.overdue$/.test(item.field) && Number.isSafeInteger(item.value) && item.value > 0)
+      .map(item => item.field.slice(0, -'.tasks.overdue'.length));
+    if (rows.length !== fact.value) return null;
+    return entitiesBind({ tool: group.tool, evidenceId, rows, locale,
+      title: locale === 'en' ? 'Projects with overdue tasks' : 'Gecikmiş görevi olan projeler' });
+  }
+  const scope = fact.semantic?.group?.label || (fact.semantic?.row ? fact.semantic.row.name : null);
+  return factTaskBind(fact, { locale, scope: typeof scope === 'string' ? scope : null });
+}
+
+/** Locate one complete, unambiguous narrative block in the original answer. */
+function narrativeBlockStart(text, block) {
+  const start = text.indexOf(block);
+  if (start < 0 || text.indexOf(block, start + 1) !== -1) return -1;
+  const end = start + block.length;
+  const startsBlock = start === 0 || text.slice(start - 2, start) === '\n\n';
+  const endsBlock = end === text.length || text.startsWith('\n\n', end);
+  return startsBlock && endsBlock ? start : -1;
+}
+
+/**
+ * ICE: model düzeni kurulmadığında gösterilen doğrulanmış belirlenimci anlatımda kanıt bağı.
+ *
+ * ICE-3: önce düzen sayfasının her ayrıntı bloğu (görev özeti, iş yükü, portföy ve görev araması grupları) aynı parçalardan
+ * işaretli biçimiyle yeniden çizilir. Blok anlatımda tam bir kez geçmeli, başka bir bloğun metniyle aynı olmamalı ve yeniden
+ * çizimin işaretsiz biçimi blokla birebir aynı olmalıdır; değilse blok değişmez. Bağlar sunucu düzeninin ayrıntı bağlarıyla
+ * aynıdır (`factDetailBind`) ve kart kurucusu her birini kanıt yükünden ve canlı nüfus kaydından yeniden doğrular.
+ * Bloğu bağlanamayan görev araması grubunda ICE-1 kuralı sürer: yalnızca grubun KENDİ sayım giriş cümlesi (`taskCountLead`)
+ * aynı koşullarla bağlanır. Sayı ya da ad araması yapılmaz; koşul tutmazsa bağ yoktur.
  * @returns {{ text: string, bindings: object[] } | null}
  */
 export function bindNarrativeLeads(composition, text) {
   const render = composition?.render;
   if (!render?.details || typeof text !== 'string' || !text) return null;
   const locale = render.locale;
+  const bindings = [];
+  const replacements = [];
+  const details = [...render.details.values()].filter((detail) => typeof detail.text === 'string' && detail.text);
+  const handled = new Set();
+  for (const detail of details) {
+    const source = detail.source;
+    if (!source?.group || details.filter((other) => other.text === detail.text).length !== 1) continue;
+    const start = narrativeBlockStart(text, detail.text);
+    if (start < 0 || replacements.some(edit => start < edit.end && start + detail.text.length > edit.start)) continue;
+    // Aday metin doğrulanmadan ortak bağ dizisi değiştirilmez; reddedilen deneme bağ bütçesi tüketmez.
+    const pending = [];
+    const local = (spec) => {
+      const value = bindingMark(bindings.length + pending.length + 1);
+      if (value) pending.push(spec);
+      return value;
+    };
+    const empty = (source.empty || []).includes(detail.evidenceId);
+    let lead = source.lead ?? null;
+    if (source.subsetLead?.parts && source.subsetLead.markdown === lead) lead = factSentence(source.subsetLead.parts, local).markdown;
+    else if (lead && source.group.tool === 'rota_task_search' && taskCountLead(source.group, locale, { empty }) === source.lead) {
+      lead = taskCountLead(source.group, locale, { empty, mark: local }) || lead;
+    }
+    const marked = renderGroupDetails(source.group, { locale, empty: source.empty, layout: source.layout, lead, criteriaStated: source.criteriaStated,
+      mark: (fact, role, row) => {
+        const bind = factDetailBind(source.group, fact, role, row, locale);
+        return bind ? local(bind) : '';
+      } });
+    if (!pending.length || stripBindingMarks(marked) !== detail.text) continue;
+    bindings.push(...pending);
+    replacements.push({ start, end: start + detail.text.length, marked });
+    handled.add(detail);
+  }
   const leads = [];
-  for (const detail of render.details.values()) {
+  for (const detail of details) {
     const source = detail.source;
     if (!source?.lead || source.group?.tool !== 'rota_task_search') continue;
     const empty = (source.empty || []).includes(detail.evidenceId);
     if (taskCountLead(source.group, locale, { empty }) !== source.lead) continue;
-    leads.push({ lead: source.lead, group: source.group, empty });
+    leads.push({ lead: source.lead, group: source.group, empty, handled: handled.has(detail) });
   }
-  const bindings = [];
-  let out = text;
   for (const item of leads) {
-    if (leads.filter((other) => other.lead === item.lead).length !== 1 || out.split(item.lead).length !== 2) continue;
+    if (item.handled || leads.filter((other) => other.lead === item.lead).length !== 1) continue;
+    const start = text.indexOf(item.lead);
+    if (start < 0 || text.indexOf(item.lead, start + 1) !== -1) continue;
+    const end = start + item.lead.length;
+    const paragraphEnd = text.indexOf('\n\n', start);
+    const paragraph = text.slice(start, paragraphEnd < 0 ? text.length : paragraphEnd);
+    const trailingCitations = /(?:\s*【R\d+】)+$/u.exec(paragraph);
+    if (narrativeBlockStart(text, paragraph) < 0 || !/\s/u.test(text[end] || '')
+      || !trailingCitations?.[0].includes(citation([item.group.evidenceId]))
+      || replacements.some(edit => start < edit.end && end > edit.start)) continue;
     const pending = [];
     const marked = taskCountLead(item.group, locale, { empty: item.empty, mark: (spec) => {
       const value = bindingMark(bindings.length + pending.length + 1);
@@ -1455,9 +1555,14 @@ export function bindNarrativeLeads(composition, text) {
     } });
     if (!marked || marked === item.lead || stripBindingMarks(marked) !== item.lead) continue;
     bindings.push(...pending);
-    out = out.replace(item.lead, () => marked);
+    replacements.push({ start, end, marked });
   }
-  return bindings.length ? { text: out, bindings } : null;
+  if (!bindings.length) return null;
+  let out = text;
+  for (const { start, end, marked } of replacements.sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, start) + marked + out.slice(end);
+  }
+  return { text: out, bindings };
 }
 
 /**
@@ -1556,51 +1661,7 @@ export function renderComposition(composition, validated, { bind = false } = {})
         ...(factMark ? { mark: factMark } : {}) })
       : detail.text;
   };
-  /**
-   * ICE-2: ayrıntı ve liste satırlarındaki doğrulanmış değerin bağı olgunun kendisinden türetilir (kanıt + yük alanı): kayıtlı
-   * görev nüfusu, varlık satırı (kişi/proje/birim), grup satırının kayıt sayısı ya da görev aramasının satırı/kesin toplamı.
-   */
-  const detailBind = (group, fact, role, row) => {
-    if (!fact || !group) return null;
-    if (role === 'title') {
-      if (group.tool === 'rota_task_search') {
-        const identity = fact.semantic?.row?.identity;
-        return typeof identity === 'string' && identity && /^data\.tasks\.\d+\./.test(fact.field) ? { type: 'task', evidenceId: group.evidenceId, taskId: identity } : null;
-      }
-      const entity = factEntityBind(fact);
-      if (entity) return entity;
-      const count = (row?.entries || []).find(({ fact: item }) => /(^|\.)groups\.\d+\.count$/.test(item.field))?.fact;
-      const label = count ? canonicalGroupLabel(count, row?.subject || count.semantic?.group?.label || '', locale) : null;
-      return count ? factTaskBind(count, { locale, scope: label }) : null;
-    }
-    if (group.tool === 'rota_task_search' && ['totalCount', 'returnedCount'].includes(fact.field)) {
-      return taskCountBind(group, fact.semantic?.filters, fact.value, locale, fact.field);
-    }
-    const evidenceId = factEvidenceId(fact);
-    // Tamamlanma oranı: aynı kaydın tamamlanan ve toplam görev alanlarından sunucunun yuvarlama kuralıyla doğrulanan hesap kartı.
-    if (/(^|\.)completionRatePercent$/.test(fact.field) && Number.isSafeInteger(fact.value) && evidenceId) {
-      const base = fact.field.slice(0, -'completionRatePercent'.length);
-      return calcBind({ numerator: operand({ evidenceId, field: `${base}done`, value: null, label: locale === 'en' ? 'Completed tasks' : 'Tamamlanan görev' }),
-        denominator: operand({ evidenceId, field: `${base}total`, value: null, label: locale === 'en' ? 'All tasks' : 'Bütün görevler' }),
-        shown: fact.value, rule: 'round', title: locale === 'en' ? 'Completion rate' : 'Tamamlanma oranı', tone: 'done' });
-    }
-    // Portföyün görünür proje sayısı: sayfa bütün projeleri taşıyorsa proje satırlarının koleksiyonu.
-    if (fact.field === 'data.totals.projects' && group.tool === 'rota_portfolio_summary' && fact.semantic?.complete === true && Number.isSafeInteger(fact.value) && fact.value > 0 && evidenceId) {
-      return entitiesBind({ tool: group.tool, evidenceId, rows: Array.from({ length: fact.value }, (_, index) => `data.projects.${index}`), locale,
-        title: locale === 'en' ? 'Visible projects' : 'Görünür projeler' });
-    }
-    if (fact.field === 'data.totals.projectsWithOverdue' && group.tool === 'rota_portfolio_summary'
-      && fact.semantic?.complete === true && Number.isSafeInteger(fact.value) && fact.value > 0 && evidenceId) {
-      const rows = [...(group.collections.get('data.projects')?.values() || [])].flatMap(record => record.entries).map(({ fact: item }) => item)
-        .filter(item => /^data\.projects\.\d+\.tasks\.overdue$/.test(item.field) && Number.isSafeInteger(item.value) && item.value > 0)
-        .map(item => item.field.slice(0, -'.tasks.overdue'.length));
-      if (rows.length !== fact.value) return null;
-      return entitiesBind({ tool: group.tool, evidenceId, rows, locale,
-        title: locale === 'en' ? 'Projects with overdue tasks' : 'Gecikmiş görevi olan projeler' });
-    }
-    const scope = fact.semantic?.group?.label || (fact.semantic?.row ? fact.semantic.row.name : null);
-    return factTaskBind(fact, { locale, scope: typeof scope === 'string' ? scope : null });
-  };
+  const detailBind = (group, fact, role, row) => factDetailBind(group, fact, role, row, locale);
   /** Aday metin doğrulanmadan bağ dizisine yazmayan, sahnelenmiş işaretleyici. */
   const stagedMarker = () => {
     const staged = [];
@@ -1637,18 +1698,18 @@ export function renderComposition(composition, validated, { bind = false } = {})
    * ICE-2: bölümler arası giriş, analiz paragrafı ve öncelik maddeleri sunucunun bulgu cümleleridir; parçalarından işaretli
    * biçimleriyle yeniden kurulur. İşaretsiz biçim çizilmiş metinle birebir aynı değilse işaretsiz metin kalır ve bağ eklenmez.
    */
-  const markedSentences = (block, sentences = block?.sentences) => {
-    if (!mark || !block?.markdown || !Array.isArray(sentences) || !sentences.length) return block?.markdown ?? '';
-    const staged = [];
-    const local = (spec) => {
-      const value = bindingMark(bindings.length + staged.length + 1);
-      if (value) staged.push(spec);
-      return value;
-    };
-    const candidate = sentences.map((parts) => factSentence(parts, local).markdown).join(' ');
-    if (stripBindingMarks(candidate) !== block.markdown) return block.markdown;
+  const markedSentence = ({ markdown, parts }) => {
+    if (!mark) return markdown;
+    const { staged, local } = stagedMarker();
+    const candidate = factSentence(parts, local).markdown;
+    if (stripBindingMarks(candidate) !== markdown) return markdown;
     bindings.push(...staged);
     return candidate;
+  };
+  const citedFindingSentences = (block) => {
+    if (!Array.isArray(block?.sentences) || !block.sentences.length) return block?.markdown ?? '';
+    return block.sentences.map((sentence) => [markedSentence(sentence), citation(sentence.evidenceIds ?? [])]
+      .filter(Boolean).join(' ')).filter(Boolean).join(' ');
   };
   const noticeEntries = (detail) => {
     if (!detail?.notices?.length) return [];
@@ -1886,12 +1947,12 @@ export function renderComposition(composition, validated, { bind = false } = {})
     if (insights) {
       // Karışık kapsamda her kapsamın analizi ayrı paragraftır (kendi kaynaklarıyla); tek kapsamda tek paragraf.
       // İşaret anahtarları metin sırasıyla verilir: önce giriş, sonra analiz paragrafları (yalnızca okunabilirlik; bağ sırası anlam taşımaz).
-      const introText = markedSentences(synthesis.intro);
-      const paragraphs = (insights.paragraphs || [insights]).map((paragraph) => `${markedSentences(paragraph)} ${citation(paragraph.evidenceIds)}`);
+      const introText = citedFindingSentences(synthesis.intro);
+      const paragraphs = (insights.paragraphs || [insights]).map(citedFindingSentences);
       for (const text of [...paragraphs].reverse()) out.unshift({ text, part: null, rowBearing: false });
       cited.push(...insights.evidenceIds);
-      out.unshift({ text: `${introText} ${citation(synthesis.intro.evidenceIds)}`, part: null, rowBearing: false });
-    } else out.unshift({ text: `${markedSentences(synthesis.intro)} ${citation(synthesis.intro.evidenceIds)}`, part: null, rowBearing: false });
+      out.unshift({ text: introText, part: null, rowBearing: false });
+    } else out.unshift({ text: citedFindingSentences(synthesis.intro), part: null, rowBearing: false });
     cited.push(...synthesis.intro.evidenceIds);
     // Genel değerlendirmede açılış, sorunun asıl yanıtı olan genel durum cümlesidir (açık, gecikmiş ve yakın terminli iş): okuyucu
     // önce durumu, ardından onu açıklayan bölümler arası bulguları okur. Bölümün ilk paragrafı öne taşınır (yinelenmez, içeriği ve
@@ -1927,7 +1988,7 @@ export function renderComposition(composition, validated, { bind = false } = {})
     // gerekçe bulgunun doğrulanmış cümlesidir; sunucu yalnızca sıra bağlaçlarını ("önce", "ardından", "son olarak") ekler.
     // Tek öncelik etiketli tek satırdır.
     const [only] = conclusion.items;
-    const itemText = (item) => markedSentences(item, [item.parts]);
+    const itemText = markedSentence;
     out.push({ text: conclusion.items.length === 1 ? `**${conclusion.heading}:** ${itemText(only)} ${citation(only.evidenceIds)}`
       : `${closingSentence(conclusion.items.map(itemText), locale)} ${citation(conclusion.evidenceIds)}`, part: null, rowBearing: false });
     cited.push(...conclusion.evidenceIds);

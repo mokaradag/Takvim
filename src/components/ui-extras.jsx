@@ -732,6 +732,60 @@ export function useReveal() {
   return [ref, visible];
 }
 
+function createsFixedContainingBlock(style) {
+  return [style.transform, style.translate, style.rotate, style.scale, style.perspective, style.filter, style.backdropFilter]
+    .some(value => value && value !== 'none')
+    || /\b(?:layout|paint|strict|content)\b/u.test(style.contain)
+    || /\b(?:transform|translate|rotate|scale|perspective|filter|backdrop-filter|contain)\b/u.test(style.willChange)
+    || style.contentVisibility === 'auto';
+}
+
+function scrollportBounds(node) {
+  const rect = node.getBoundingClientRect();
+  const scaleX = node.offsetWidth ? rect.width / node.offsetWidth : 1;
+  const scaleY = node.offsetHeight ? rect.height / node.offsetHeight : 1;
+  const left = rect.left + node.clientLeft * scaleX;
+  const top = rect.top + node.clientTop * scaleY;
+  return {
+    left, top,
+    right: node.offsetWidth ? left + node.clientWidth * scaleX : rect.right,
+    bottom: node.offsetHeight ? top + node.clientHeight * scaleY : rect.bottom
+  };
+}
+
+/**
+ * Öğe pencerede ve onu kırpan bütün kaydırma kaplarında en az kısmen görünür mü? Boyutsuz (çizilmemiş) öğe görünür sayılmaz.
+ */
+function anchorVisible(element) {
+  if (!element?.isConnected) return false;
+  const rect = element.getBoundingClientRect();
+  if (!rect.width && !rect.height) return false;
+  let top = Math.max(rect.top, 0);
+  let left = Math.max(rect.left, 0);
+  let bottom = Math.min(rect.bottom, window.innerHeight);
+  let right = Math.min(rect.right, window.innerWidth);
+  const clips = (value) => value === 'auto' || value === 'scroll' || value === 'hidden' || value === 'clip';
+  let outsideFixed = window.getComputedStyle(element).position === 'fixed';
+  for (let node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+    const style = window.getComputedStyle(node);
+    if (style.display === 'contents' || (outsideFixed && !createsFixedContainingBlock(style))) continue;
+    outsideFixed = style.position === 'fixed';
+    const clipY = clips(style.overflowY);
+    const clipX = clips(style.overflowX);
+    if (!clipY && !clipX) continue;
+    const clip = scrollportBounds(node);
+    if (clipY) {
+      top = Math.max(top, clip.top);
+      bottom = Math.min(bottom, clip.bottom);
+    }
+    if (clipX) {
+      left = Math.max(left, clip.left);
+      right = Math.min(right, clip.right);
+    }
+  }
+  return bottom > top && right > left;
+}
+
 // HoverListCard imlece bağlı olmayan etkileşimli karttır;
 // Tooltip öğesinden farklı olarak imleci izlemez ve işaretçi olaylarını alır,
 // böylece içindeki uzun liste kaydırılabilir.
@@ -743,14 +797,16 @@ export function useReveal() {
 // - `manageFocus`: klavyeyle sabitlenen kartta odak ilk düğmeye taşınır; kart kapanınca tetikleyiciye döner,
 //   odak kartın dışına çıkınca kart kapanır.
 // - `canOpen`: açma yolunda yeniden denetlenen geçerlilik koşulu.
-// - `closeOnScroll`: kart dışındaki bir kaydırma kartı kapatır (kaydırılan metinden kopmuş kart kalmaz).
+// - `closeOnScroll`: kart dışındaki kaydırmada kart tetikleyicisine bağlı kalır; tetikleyici görünür alandan çıkınca kart kapanır
+//   (kaydırılan metinden kopmuş kart kalmaz; odak ya da dokunuşun kendi kaydırması kartı kapatmaz).
 // - `hideListHead`: liste başlığı satırı çizilmez.
 // - `hideList` (ICE-2): liste bölümü (başlık ve satırlar) hiç çizilmez; kart yalnızca özetten oluşur (ör. hesap kartı).
+// - `footer` (ICE-3): kaydırılabilir gövdenin sonundaki bilgi şeridi (ör. kanıtın kaynağı ve zamanı).
 export function HoverListCard({
   children, title, icon, accent, summary, items = [], renderItem,
   listLabel = 'Görevler', listHint, onViewAll, emptyText = 'Kayıt yok.',
   wrapperStyle, wrapperClass = 'hovercard-trigger',
-  cardClass = '', cardLabel, scrollLabel, triggerLabel, manageFocus = false, closeOnScroll = false, hideListHead = false, hideList = false, canOpen, focusFallbackRef
+  cardClass = '', cardLabel, scrollLabel, triggerLabel, manageFocus = false, closeOnScroll = false, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
 }) {
   const [show, setShow] = useSx(false);
   const [pos, setPos] = useSx({ x: 0, y: 0, ready: false });
@@ -758,6 +814,7 @@ export function HoverListCard({
   const cardRef = useRx(null);
   const openT = useRx(null);
   const closeT = useRx(null);
+  const scrollCheckPending = useRx(false);
 
   const place = useCb(() => {
     const trg = wrapRef.current, el = cardRef.current;
@@ -777,7 +834,8 @@ export function HoverListCard({
     if (y < 8) y = 8;
     if (x + w > vw - 8) x = vw - w - 8;
     if (x < 8) x = 8;
-    setPos({ x, y, ready: !!el });
+    const ready = Boolean(el);
+    setPos(previous => previous.x === x && previous.y === y && previous.ready === ready ? previous : { x, y, ready });
   }, []);
 
   // Sabitleme (pin): tıklama/klavye ile açılan kart, işaretçi ayrıldığında
@@ -863,16 +921,38 @@ export function HoverListCard({
       && !keyboardOwnedElsewhere(trigger?.closest('[data-focus-scope]'))) fallback.focus({ preventScroll: true });
   }, [focusFallbackRef]);
 
-  // Kart dışındaki kaydırma kartı kapatır (yalnızca `closeOnScroll`).
+  // Kart dışındaki kaydırma (yalnızca `closeOnScroll`): kart tetikleyicisine bağlı kalır. Tetikleyici görünür alanda (pencere ve
+  // kırpan kaydırma kapları içinde) kaldıkça kart yeniden konumlanır; tetikleyici görünür alandan çıkınca kart kapanır. ICE-3: odak
+  // ya da dokunuşla açılan kartın tetikleyiciyi görünür alana getiren kaydırması kartı artık kendiliğinden kapatmaz.
   useEx(() => {
-    if (!closeOnScroll || !show) return undefined;
+    if (!closeOnScroll || !show) {
+      scrollCheckPending.current = false;
+      return undefined;
+    }
+    let frame = null;
+    const checkOnFrame = () => {
+      if (frame !== null) return;
+      scrollCheckPending.current = true;
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        scrollCheckPending.current = false;
+        if ((!canOpen || canOpen()) && anchorVisible(wrapRef.current)) place();
+        else closeNow();
+      });
+    };
     const onScroll = (event) => {
       if (cardRef.current && event.target instanceof Node && cardRef.current.contains(event.target)) return;
-      closeNow();
+      checkOnFrame();
     };
+    if (scrollCheckPending.current) checkOnFrame();
+    window.addEventListener('resize', checkOnFrame);
     window.addEventListener('scroll', onScroll, true);
-    return () => window.removeEventListener('scroll', onScroll, true);
-  }, [closeOnScroll, show, closeNow]);
+    return () => {
+      window.removeEventListener('resize', checkOnFrame);
+      window.removeEventListener('scroll', onScroll, true);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, [closeOnScroll, show, closeNow, place, canOpen]);
 
   // Odak yönetimli kart, kendi penceresi klavyenin sahibiyken Esc'i pencere tuzağından önce işler.
   useEx(() => {
@@ -961,6 +1041,7 @@ export function HoverListCard({
               : items.map((it, i) => renderItem(it, i, closeNow))}
           </div>
         )}
+        {footer && <div className="rich-tip-foot">{footer}</div>}
       </div>
     </div>,
     document.body

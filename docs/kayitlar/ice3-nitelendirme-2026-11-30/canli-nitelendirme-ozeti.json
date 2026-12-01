@@ -1,0 +1,674 @@
+{
+ "stageB": {
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "thinkingAllowed": true,
+  "attempted": 12,
+  "passed": 11,
+  "failed": 1,
+  "rounds": 18,
+  "escalations": 0,
+  "presentation": {
+   "sunucu anlatımı": {
+    "cases": 7,
+    "bound": 23,
+    "shapeOnly": 13,
+    "missing": 0,
+    "wrong": 0
+   },
+   "model düzeni kabul edildi": {
+    "cases": 4,
+    "bound": 12,
+    "shapeOnly": 9,
+    "missing": 0,
+    "wrong": 0
+   },
+   "başarısız veya kapsam dışı": {
+    "cases": 1,
+    "bound": 0,
+    "shapeOnly": 0,
+    "missing": 0,
+    "wrong": 0
+   }
+  },
+  "results": [
+   {
+    "id": "i01",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 1,
+    "anchors": 1,
+    "taskCounts": {
+     "identityVerified": 1,
+     "previewIdentityVerified": 0,
+     "bound": 1,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 370,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i02",
+    "status": "kaldı",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 0,
+    "anchors": 0,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 0,
+     "bound": 0,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [
+     "beklenen nüfusun kartı yok: overdue {\"assignee\":\"me\"} (1 görev)"
+    ],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 374,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i03",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 1,
+    "anchors": 1,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 0,
+     "bound": 1,
+     "shapeOnly": 1,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 446,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i04",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "model düzeni kabul edildi",
+    "cards": 2,
+    "anchors": 2,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 0,
+     "bound": 0,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 318,
+      "infrastructure": null
+     },
+     {
+      "purpose": "compose",
+      "finish": "end_turn",
+      "thinking": 390,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i05",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "model düzeni kabul edildi",
+    "cards": 19,
+    "anchors": 27,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 1,
+     "bound": 6,
+     "shapeOnly": 5,
+     "justified": 1,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 279,
+      "infrastructure": null
+     },
+     {
+      "purpose": "compose",
+      "finish": "end_turn",
+      "thinking": 746,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i06",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 2,
+    "anchors": 2,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 1,
+     "bound": 2,
+     "shapeOnly": 1,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 549,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i07",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 4,
+    "anchors": 4,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 0,
+     "bound": 3,
+     "shapeOnly": 3,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 361,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i08",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "model düzeni kabul edildi",
+    "cards": 4,
+    "anchors": 4,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 0,
+     "bound": 4,
+     "shapeOnly": 4,
+     "justified": 1,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 595,
+      "infrastructure": null
+     },
+     {
+      "purpose": "compose",
+      "finish": "end_turn",
+      "thinking": 937,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i09",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 22,
+    "anchors": 29,
+    "taskCounts": {
+     "identityVerified": 1,
+     "previewIdentityVerified": 6,
+     "bound": 15,
+     "shapeOnly": 8,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 483,
+      "infrastructure": null
+     },
+     {
+      "purpose": "compose",
+      "finish": null,
+      "thinking": null,
+      "infrastructure": "ADAPTER_ERROR"
+     }
+    ]
+   },
+   {
+    "id": "i10",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 2,
+    "anchors": 3,
+    "taskCounts": {
+     "identityVerified": 1,
+     "previewIdentityVerified": 0,
+     "bound": 1,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 416,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i11",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "model düzeni kabul edildi",
+    "cards": 3,
+    "anchors": 3,
+    "taskCounts": {
+     "identityVerified": 2,
+     "previewIdentityVerified": 0,
+     "bound": 2,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 309,
+      "infrastructure": null
+     },
+     {
+      "purpose": "compose",
+      "finish": "end_turn",
+      "thinking": 715,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i12",
+    "status": "geçti",
+    "finish": "clarification",
+    "presentation": "başarısız veya kapsam dışı",
+    "cards": 0,
+    "anchors": 0,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 0,
+     "bound": 0,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 430,
+      "infrastructure": null
+     },
+     {
+      "purpose": "plan",
+      "finish": "end_turn",
+      "thinking": 225,
+      "infrastructure": null
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "calls": 18,
+   "input": 42,
+   "cacheWrite": 105126,
+   "cacheRead": 502582,
+   "output": 14015,
+   "thinking": 11553,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "efforts": [
+    "low"
+   ]
+  }
+ },
+ "stageC": {
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "thinkingAllowed": true,
+  "attempted": 7,
+  "passed": 7,
+  "failed": 0,
+  "rounds": 12,
+  "escalations": 0,
+  "presentation": {
+   "sunucu anlatımı": {
+    "cases": 5,
+    "bound": 18,
+    "shapeOnly": 8,
+    "missing": 0,
+    "wrong": 0
+   },
+   "model düzeni kabul edildi": {
+    "cases": 2,
+    "bound": 2,
+    "shapeOnly": 0,
+    "missing": 0,
+    "wrong": 0
+   }
+  },
+  "results": [
+   {
+    "id": "i02",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 2,
+    "anchors": 2,
+    "taskCounts": {
+     "identityVerified": 1,
+     "previewIdentityVerified": 0,
+     "bound": 1,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 350,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i13",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 2,
+    "anchors": 3,
+    "taskCounts": {
+     "identityVerified": 1,
+     "previewIdentityVerified": 0,
+     "bound": 1,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 263,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i14",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 1,
+    "anchors": 1,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 0,
+     "bound": 0,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 309,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i15",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 1,
+    "anchors": 1,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 1,
+     "bound": 1,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 575,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i16",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "sunucu anlatımı",
+    "cards": 41,
+    "anchors": 48,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 7,
+     "bound": 15,
+     "shapeOnly": 8,
+     "justified": 1,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 652,
+      "infrastructure": null
+     },
+     {
+      "purpose": "compose",
+      "finish": null,
+      "thinking": null,
+      "infrastructure": "ADAPTER_ERROR"
+     }
+    ]
+   },
+   {
+    "id": "i17",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "model düzeni kabul edildi",
+    "cards": 2,
+    "anchors": 3,
+    "taskCounts": {
+     "identityVerified": 1,
+     "previewIdentityVerified": 0,
+     "bound": 1,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 292,
+      "infrastructure": null
+     },
+     {
+      "purpose": "compose",
+      "finish": "end_turn",
+      "thinking": 734,
+      "infrastructure": null
+     },
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 415,
+      "infrastructure": null
+     },
+     {
+      "purpose": "compose",
+      "finish": "end_turn",
+      "thinking": 323,
+      "infrastructure": null
+     }
+    ]
+   },
+   {
+    "id": "i20",
+    "status": "geçti",
+    "finish": "stop",
+    "presentation": "model düzeni kabul edildi",
+    "cards": 4,
+    "anchors": 4,
+    "taskCounts": {
+     "identityVerified": 0,
+     "previewIdentityVerified": 1,
+     "bound": 1,
+     "shapeOnly": 0,
+     "justified": 0,
+     "missing": 0
+    },
+    "wrong": 0,
+    "missing": 0,
+    "problems": [],
+    "rounds": [
+     {
+      "purpose": "plan",
+      "finish": "tool_calls",
+      "thinking": 335,
+      "infrastructure": null
+     },
+     {
+      "purpose": "compose",
+      "finish": "end_turn",
+      "thinking": 644,
+      "infrastructure": null
+     }
+    ]
+   }
+  ],
+  "usage": {
+   "calls": 12,
+   "input": 26,
+   "cacheWrite": 24740,
+   "cacheRead": 365984,
+   "output": 9963,
+   "thinking": 8324,
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "efforts": [
+    "low"
+   ]
+  }
+ }
+}

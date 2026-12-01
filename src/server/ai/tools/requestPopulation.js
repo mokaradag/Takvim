@@ -902,6 +902,8 @@ function parsedRead(tool, args) {
 export function derivedReads(request, bound, { today, attempted = new Set() } = {}) {
   // Bağımlı bölümün varlığı önceki bölümün kanıtından bağlanmadan okuma kurulmaz: seçicisiz okuma nüfusu genişletirdi.
   if (!request?.population?.tool || request.entities?.some((entity) => entity.from != null)) return [];
+  if (request.operation === 'rank' && (!['asc', 'desc'].includes(request.rank?.order)
+    || !request.metrics?.includes(request.rank.metric))) return [];
   const key = (call) => readKey(call.name, call.args, today);
   const fresh = (calls) => calls.filter((call, index) => !attempted.has(key(call)) && calls.findIndex((other) => key(other) === key(call)) === index);
   const unresolved = bound.filter((entity) => !entity.bound && entity.text);
@@ -941,7 +943,11 @@ export function derivedReads(request, bound, { today, attempted = new Set() } = 
   if (population.textFields?.length && properties.textFields) base.textFields = population.textFields;
   // Liste nüfusun bütün satırlarıdır: aracın en büyük sayfasıyla bir kez okunur; sayfalar birleştirilmez. Aşama G: portföy
   // toplamları sayfadan bağımsızdır; portföy değer okuması da en büyük sayfayla okunur ve aynı turdaki proje listesiyle TEK okumadır.
-  if ((request.operation === 'list' || (request.operation === 'value' && tool.name === 'rota_portfolio_summary')) && properties.limit?.maximum) base.limit = properties.limit.maximum;
+  // İş yükü sayfası açık görev sayısına göre azalan sıralıdır; başka sıralamalar için tam kadro gerekir.
+  const needsFullRoster = tool.name === 'rota_workload_summary' && request.operation === 'rank'
+    && (request.rank.order !== 'desc' || request.rank.metric !== 'tasks.open');
+  if ((request.operation === 'list' || needsFullRoster || (request.operation === 'value' && tool.name === 'rota_portfolio_summary'))
+    && properties.limit?.maximum) base.limit = properties.limit.maximum;
   const selectors = new Map();
   for (const entity of bound) {
     const param = SELECTOR_PARAMS[entity.type];

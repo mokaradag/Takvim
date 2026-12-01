@@ -26,7 +26,7 @@ import { calcBind, entitiesBind, factEntityBind, factEvidenceId, factOperand, fa
  */
 
 export const FINDING_KINDS = Object.freeze(['subjectComparison', 'levelComparison', 'attentionLeader', 'openWorkLeader', 'overdueConcentration', 'simultaneousPressure', 'windowPressure',
-  'overdueProjectShare', 'longestOverdue', 'nearestDelivery', 'overdueShare', 'workloadSpread', 'overdueLeader', 'overdueRateLeader', 'completionDespiteOverdue', 'volumeVsDelay',
+  'overdueProjectShare', 'workloadTopShare', 'longestOverdue', 'nearestDelivery', 'overdueShare', 'workloadSpread', 'overdueLeader', 'overdueRateLeader', 'completionDespiteOverdue', 'volumeVsDelay',
   'milestoneStatus', 'orgSpread']);
 /** İzin verilen yorumlar (kapalı küme): bulgunun anlatımı bu yorumun dışına çıkamaz. */
 export const FINDING_INTERPRETATIONS = Object.freeze(['comparison', 'attention', 'concentration', 'simultaneous', 'priority', 'distribution', 'tradeoff', 'milestone']);
@@ -106,13 +106,15 @@ function entityTables(groups) {
       const ambiguous = list.filter((row) => list.some((other) => other !== row && other.name === row.name));
       for (const row of ambiguous) row.name = row.name && row.code && ambiguous.every((other) => other === row || other.code !== row.code) ? `${row.code} · ${row.name}` : null;
       const population = source.tool !== 'rota_workload_summary' || facts.some((fact) => fact.field === 'data.populationComplete' && fact.value === true);
-      const complete = population && list.length >= 2 && list.every((row) => row.complete && row.name && row.key != null && !NON_ENTITY_KEYS.has(String(row.key))
-        && row.size === list.length) && new Set(list.map((row) => String(row.key))).size === list.length;
+      const completeRows = population && list.every((row) => row.complete && row.key != null
+        && !NON_ENTITY_KEYS.has(String(row.key)) && row.size === list.length)
+        && new Set(list.map((row) => String(row.key))).size === list.length;
+      const complete = completeRows && list.length >= 2 && list.every((row) => row.name);
       const sample = facts.find((fact) => fact.semantic?.provenance?.tool === source.tool)?.semantic;
       // Aşama G: örgütsel grupların nüfus toplamı (aynı kanıtın doğrulanmış toplamı); grup sayılarının toplamı bunu aşarsa gruplar örtüşür.
       const total = ['department', 'unit'].includes(source.entity) ? count(facts.find((fact) => fact.field === 'data.totals.total' && fact.semantic?.complete === true)?.value) : null;
       const totalsFacts = new Map(facts.filter((fact) => fact.semantic?.provenance?.tool === source.tool && /^data\.totals\.[A-Za-z]+$/.test(fact.field)).map((fact) => [fact.field.split('.').at(-1), fact]));
-      tables.push({ part, evidenceId, entity: source.entity, tool: source.tool, groupBy: source.groupBy || null, rows: list, complete, total, filters: sample?.filters || {}, today: sample?.provenance?.today || null, totalsFacts });
+      tables.push({ part, evidenceId, entity: source.entity, tool: source.tool, groupBy: source.groupBy || null, rows: list, complete, completeRows, total, filters: sample?.filters || {}, today: sample?.provenance?.today || null, totalsFacts });
     }
   }
   return tables;
@@ -180,6 +182,19 @@ const INDICATORS = Object.freeze({
   soon: ['önümüzdeki yedi günde terminli', 'due-within-seven-days'],
   open: ['açık', 'open']
 });
+
+// Assignment shares are additive across people, including separately counted co-assignments.
+function workloadTopShare(table) {
+  if (table.tool !== 'rota_workload_summary' || table.filters?.assignee !== 'team' || !table.completeRows
+    || table.rows.some(row => count(row.open) == null)) return [];
+  const counts = table.rows.map(row => row.open).sort((a, b) => b - a);
+  const cutoff = counts[Math.min(3, counts.length) - 1];
+  const busiest = counts.filter(value => value > 0 && value >= cutoff);
+  const total = counts.reduce((sum, value) => sum + value, 0);
+  return [{ kind: 'workloadTopShare', interpretation: 'distribution', entity: null, filters: table.filters,
+    metrics: { people: busiest.length, share: total ? sharePercent(busiest.reduce((sum, value) => sum + value, 0), total) : null },
+    evidenceIds: [table.evidenceId], completeness: 'complete' }];
+}
 
 function tableFindings(table) {
   const findings = [];
@@ -611,7 +626,7 @@ export function analyticalFindings(parts, context = null) {
   const compared = comparisonFindings(groups).filter((item) => !leveled.some((level) => item.subjects?.every((subject) => level.layers.some((layer) => layer.key === subject.key))
     && item.evidenceIds.every((id) => level.evidenceIds.includes(id))
     && Object.keys(item.metrics).every((metric) => ['open', 'overdue', 'done', 'total', 'completionRatePercent'].includes(metric))));
-  const findings = [...leveled, ...compared, ...tables.flatMap(tableFindings), ...windowPressureFindings(tables, lists), ...lists.flatMap(listFindings),
+  const findings = [...leveled, ...compared, ...tables.flatMap(tableFindings), ...(context?.focus?.includes('workload') ? tables.flatMap(workloadTopShare) : []), ...windowPressureFindings(tables, lists), ...lists.flatMap(listFindings),
     ...(compared.length || leveled.length ? [] : overdueShareFindings(groups))];
   // Aynı varlığın aynı gecikme payı tablo ve listeden iki kez söylenmez.
   const tablePlaces = findings.filter((item) => item.kind === 'overdueConcentration');
@@ -718,7 +733,10 @@ function comparisonSentences(finding, locale) {
     : [...subjectPlace(first, locale), value(item, 0), ', ', ...subjectPlace(second, locale), value(item, 1), ` ${label(item.metric, 1)} var`];
   const sentences = [];
   // Her cümle söylediği ölçüleri bildirir (iki öznenin kanıtı × ölçü): düzen aynı değeri ayrıntıda yinelemez.
-  const states = (items) => Object.freeze(finding.evidenceIds.flatMap((evidenceId) => items.map((item) => Object.freeze({ evidenceId, metric: `tasks.${item.metric}` }))));
+  const states = (items) => Object.freeze(items.flatMap((item) => {
+    const ids = finding.refs?.facts?.[item.metric]?.map(factEvidenceId).filter(Boolean);
+    return [...new Set(ids?.length ? ids : finding.evidenceIds)].map((evidenceId) => Object.freeze({ evidenceId, metric: `tasks.${item.metric}` }));
+  }));
   const leads = ordered[0].gap > 0;
   if (leads) {
     sentences.push(withStates([ordered[0]], factSentence(en(locale)
@@ -761,7 +779,7 @@ export function findingScope(finding, locale = 'tr') {
  * soruluyorsa "tamamlanmaya karşın gecikme", kilometre taşları soruluyorsa kilometre taşı durumu, iş yükü soruluyorsa yayılım.
  * Bulgu kümesi değişmez; yalnızca sıra.
  */
-const LEADING_KINDS = Object.freeze({ milestones: ['milestoneStatus'], status: ['completionDespiteOverdue'], workload: ['workloadSpread', 'overdueLeader'], org: ['orgSpread', 'attentionLeader', 'overdueRateLeader'],
+const LEADING_KINDS = Object.freeze({ milestones: ['milestoneStatus'], status: ['completionDespiteOverdue'], workload: ['workloadSpread', 'workloadTopShare', 'overdueLeader'], org: ['orgSpread', 'attentionLeader', 'overdueRateLeader'],
   projects: ['attentionLeader', 'overdueLeader', 'overdueConcentration'] });
 
 /**
@@ -845,6 +863,14 @@ function introOrder(findings, locale, focus = []) {
       : ['Gecikmiş ', s(formatCount(total, locale), binds.total), ' görevin ', s(possessiveCount(overdue, locale), binds.overdue), ' (', s(formatPercent(share, locale), binds.share), ') ',
         ...(same ? ['bu projede toplanıyor.'] : [place, ' projesinde toplanıyor.'])]) });
   }
+  for (const finding of findings.filter(item => item.kind === 'workloadTopShare')) {
+    const { people, share } = finding.metrics;
+    const size = formatCount(people, locale);
+    const percent = share == null ? null : formatPercent(share, locale);
+    const text = share == null ? tr(locale, 'En yoğun üyelerin payı hesaplanamadı, çünkü açık iş ataması yok.', 'The busiest members have no share because there are no open task assignments.')
+      : tr(locale, `En yoğun ${size} ekip üyesi, açık iş atamalarının ${percent} payını taşıyor.`, people === 1 ? `The busiest team member accounts for ${percent} of open task assignments.` : `The ${size} busiest team members account for ${percent} of open task assignments.`);
+    out.push({ finding, ...factSentence([text]), requiredInShort: true });
+  }
   out.push(...gIntroSentences(findings, locale));
   for (const both of findings.filter((item) => item.kind === 'simultaneousPressure')) {
     const { entities, population } = both.metrics;
@@ -875,7 +901,7 @@ function introOrder(findings, locale, focus = []) {
         ...(entities === population && !atLeast ? ['tamamında'] : [s(`${formatCount(entities, locale)}${locativeCountSuffix(entities)}`)]), ' bugün gecikmiş iş de var: ', ...named, '.']) });
     // Kesik gecikmiş listesinin alt sınırı ayrı ve açıklayıcı bir cümledir (parantez içi teknik not değil).
     if (atLeast) {
-      out.push({ finding: window, ...factSentence(en(locale)
+      out.push({ finding: window, evidenceIds: [window.refs?.list?.evidenceId ?? window.evidenceIds.at(-1)], ...factSentence(en(locale)
         ? ['The overdue list is limited to the first ', s(formatCount(shown, locale), listRowsBind(window.refs?.list, window.refs?.list?.rows, 'Overdue tasks shown', 'overdue')), ' tasks, so the real number may be higher.']
         : ['Gecikmiş listesi ilk ', s(formatCount(shown, locale), listRowsBind(window.refs?.list, window.refs?.list?.rows, 'Gösterilen gecikmiş görevler', 'overdue')), ' görevle sınırlı olduğundan gerçek sayı daha yüksek olabilir.']) });
     }
@@ -906,9 +932,13 @@ function introOrder(findings, locale, focus = []) {
     previous = scope;
     // Kapsam grubu ayrı analiz paragrafıdır (anlatımda kapsamlar birbirine karışmaz).
     if (!scope || !first) return { ...item, group: scope || '' };
-    const lead = sharedScopeLead([item.finding], locale);
-    return { ...item, group: scope, ...(lead ? factSentence([...lead, ...lowerFirst(item.parts, locale)]) : factSentence([s(scope), ': ', ...item.parts])) };
+    return scopeSentence({ ...item, group: scope }, scope, locale);
   });
+}
+
+function scopeSentence(item, scope, locale) {
+  const lead = sharedScopeLead([item.finding], locale);
+  return { ...item, ...(lead ? factSentence([...lead, ...lowerFirst(item.parts, locale)]) : factSentence([s(scope), ': ', ...item.parts])) };
 }
 
 /** Ortak kapsamın doğal girişi sıralanmış ilk cümleye eklenir. */
@@ -1392,7 +1422,8 @@ function priorityItems(findings, locale, said, { scopeStated = true } = {}) {
 }
 
 const evidenceOrder = (left, right) => Number(String(left).replace(/\D/g, '')) - Number(String(right).replace(/\D/g, '')) || String(left).localeCompare(String(right));
-const evidenceOf = (entries) => [...new Set(entries.flatMap((entry) => entry.finding.evidenceIds))].sort(evidenceOrder);
+const evidenceOf = (entries) => [...new Set(entries.flatMap((entry) => entry.evidenceIds
+  ?? (entry.states?.length ? entry.states.map(({ evidenceId }) => evidenceId) : entry.finding.evidenceIds)).filter(Boolean))].sort(evidenceOrder);
 
 /**
  * Bulguların anlatımı: giriş ve sonuç (en az bir kanıtlı öncelik).
@@ -1422,8 +1453,14 @@ export function synthesisNarrative(findings, { locale = 'tr', detail = 'balanced
   const rest = short ? [] : [...leadCaveats.map((item) => ({ ...item, group: ' caveats' })), ...sentences.filter((item) => !lead.includes(item) && !leadCaveats.includes(item))];
   // Cümle parçaları da saklanır (ICE-2): düzen çizimi aynı parçaları kanıt kartı işaretleriyle yeniden kurabilir; işaretsiz biçim aynıdır.
   const block = (items) => (items.length ? Object.freeze({ markdown: items.map((item) => item.markdown).join(' '), plain: items.map((item) => item.plain).join(' '),
-    evidenceIds: Object.freeze(evidenceOf(items)), states: Object.freeze(items.flatMap((item) => item.states || [])), sentences: Object.freeze(items.map((item) => item.parts)) }) : null);
-  const leadBlock = block(lead);
+    evidenceIds: Object.freeze(evidenceOf(items)), states: Object.freeze(items.flatMap((item) => item.states || [])), sentences: Object.freeze(items.map((item) => Object.freeze({
+      parts: item.parts, markdown: item.markdown, evidenceIds: Object.freeze(evidenceOf([item]))
+    }))) }) : null);
+  const leadBlock = block(short ? lead.map((item, index) => {
+    const scope = findingScope(item.finding, locale);
+    return scope && item.group === scope && lead[index - 1]?.group !== scope
+      && sentences.find(sentence => sentence.group === scope) !== item ? scopeSentence(item, scope, locale) : item;
+  }) : lead);
   const restBlock = block(rest);
   // Karışık kapsamda her kapsamın bulguları kendi paragrafıdır; tek kapsamda analiz tek paragraftır.
   // Okunabilirlik: bir paragraf en çok dört cümledir; uzun grup yalnızca bulgu sınırında bölünür (bir bulgunun cümleleri ayrılmaz).
@@ -1531,7 +1568,7 @@ export function nextStepSentence(focus = [], locale = 'tr') {
 
 /** Tek giriş noktası: bulgular ve anlatımları. */
 export function analyticalSynthesis(parts, { locale = 'tr', detail = 'balanced', focus = [], temporal = null } = {}) {
-  const findings = analyticalFindings(parts, { temporal });
+  const findings = analyticalFindings(parts, { temporal, focus });
   return Object.freeze({ findings, ...synthesisNarrative(findings, { locale, detail, focus }) });
 }
 

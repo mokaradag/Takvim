@@ -1,0 +1,82 @@
+{
+ "before": [
+  {
+   "theme": "dark",
+   "measured": 1412,
+   "failing": 153
+  },
+  {
+   "theme": "light",
+   "measured": 1412,
+   "failing": 278
+  }
+ ],
+ "after": [
+  {
+   "theme": "dark",
+   "measured": 1540,
+   "failing": 0,
+   "minByClass": {
+    "ice-eyebrow": 6.94,
+    "ice-title": 15.66,
+    "ice-hero-value": 6.47,
+    "ice-hero-unit": 8.75,
+    "ice-hero-aside": 5.65,
+    "(sınıfsız)": 5.65,
+    "ice-section-hint": 5.65,
+    "ice-chip-name": 8.75,
+    "ice-chip-count": 8.75,
+    "rt-list-hint": 5.65,
+    "rli-name": 15.66,
+    "rli-meta": 5.65,
+    "ice-row-tail": 7.21,
+    "ice-row-date": 5.65,
+    "ice-foot-source": 8.02,
+    "ice-foot-time": 6.35,
+    "is-overdue": 7.21,
+    "status-pill": 6.17,
+    "ice-section-label": 5.37,
+    "ice-formula-text": 8.32,
+    "ice-cell-value": 15.66,
+    "ice-bar-label": 8.75,
+    "ice-bar-value": 15.66,
+    "ice-num": 7.21
+   },
+   "unnamed": 0,
+   "smallTargets": 0
+  },
+  {
+   "theme": "light",
+   "measured": 1540,
+   "failing": 0,
+   "minByClass": {
+    "ice-eyebrow": 6.82,
+    "ice-title": 18.65,
+    "ice-hero-value": 5.46,
+    "ice-hero-unit": 9.03,
+    "ice-hero-aside": 5.13,
+    "(sınıfsız)": 5.13,
+    "ice-section-hint": 5.13,
+    "ice-chip-name": 9.03,
+    "ice-chip-count": 9.03,
+    "rt-list-hint": 5.13,
+    "rli-name": 18.65,
+    "rli-meta": 5.13,
+    "ice-row-tail": 6.91,
+    "ice-row-date": 5.13,
+    "ice-foot-source": 7.91,
+    "ice-foot-time": 5.97,
+    "is-overdue": 7.07,
+    "status-pill": 5.63,
+    "ice-section-label": 4.83,
+    "ice-formula-text": 8.5,
+    "ice-cell-value": 18.65,
+    "ice-bar-label": 9.03,
+    "ice-bar-value": 18.65,
+    "ice-num": 6.91
+   },
+   "unnamed": 0,
+   "smallTargets": 0
+  }
+ ]
+}

@@ -175,7 +175,8 @@ test('ICE-2 hesap kartı sunucunun kuralıyla yeniden hesaplanır: 12 / 40 × 10
   assert.equal(card.kind, 'calc');
   assert.equal(card.result, '%30');
   assert.equal(card.formula, '12 / 40 × 100 = %30');
-  assert.deepEqual(card.metrics, [{ label: 'Gecikmiş görev', value: '12' }, { label: 'Açık görev', value: '40' }]);
+  // ICE-3: işlenenler grafik orantısı için tam sayılarını da taşır; görünen değer bu sayının biçimidir.
+  assert.deepEqual(card.metrics, [{ label: 'Gecikmiş görev', value: '12', n: 12 }, { label: 'Açık görev', value: '40', n: 40 }]);
   assert.equal(card.note, undefined);
   assert.equal(build([['%31', { ...calc, shown: 31 }]], [entry]), null, 'yanıttaki yüzde hesapla aynı değil');
 });

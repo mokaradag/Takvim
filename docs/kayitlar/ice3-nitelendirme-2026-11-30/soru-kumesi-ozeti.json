@@ -1,0 +1,1815 @@
+{
+ "scenarios": 71,
+ "passed": 71,
+ "failed": 0,
+ "skipped": 0,
+ "turns": 73,
+ "terminalOutcomes": {
+  "stop": 62,
+  "unsupported": 3,
+  "clarification": 5,
+  "unavailable": 1
+ },
+ "anchors": 574,
+ "cards": 459,
+ "kinds": {
+  "tasks": 224,
+  "task": 43,
+  "people": 34,
+  "project": 58,
+  "calc": 53,
+  "projects": 32,
+  "units": 5,
+  "unit": 8,
+  "compare": 2
+ },
+ "oracleItems": 3987,
+ "totals": {
+  "taskCount|doğru-bağlı": 79,
+  "name|biçim-doğrulandı": 132,
+  "other|bağsız": 83,
+  "name|bağsız": 61,
+  "taskCount|biçim-doğrulandı": 118,
+  "name|doğru-bağlı": 33,
+  "entityCount|biçim-doğrulandı": 70,
+  "entityCount|bağsız": 1,
+  "taskCount|gerekçeli-bağsız": 19,
+  "percent|bağsız": 8,
+  "percent|doğru-bağlı": 63,
+  "other|biçim-doğrulandı": 79,
+  "name|ölçüm-dışı": 7,
+  "other|ölçüm-dışı": 3
+ },
+ "report": [
+  {
+   "id": "q01",
+   "category": "temel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 1,
+     "cards": 1,
+     "kinds": {
+      "tasks": 1
+     },
+     "oracleItems": 5,
+     "claims": {
+      "taskCount|doğru-bağlı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q02",
+   "category": "temel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "tasks": 1,
+      "task": 1
+     },
+     "oracleItems": 2,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "name|biçim-doğrulandı": 1,
+      "other|bağsız": 2,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q03",
+   "category": "temel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {}
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q04",
+   "category": "temel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 1,
+     "cards": 1,
+     "kinds": {
+      "tasks": 1
+     },
+     "oracleItems": 2,
+     "claims": {
+      "taskCount|biçim-doğrulandı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q05",
+   "category": "temel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "tasks": 1,
+      "task": 1
+     },
+     "oracleItems": 21,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "other|bağsız": 2,
+      "name|doğru-bağlı": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q06",
+   "category": "iş-yükü",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "people": 2
+     },
+     "oracleItems": 0,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q07",
+   "category": "iş-yükü",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 4,
+     "cards": 4,
+     "kinds": {
+      "people": 2,
+      "tasks": 1,
+      "task": 1
+     },
+     "oracleItems": 21,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 2,
+      "taskCount|doğru-bağlı": 1,
+      "other|bağsız": 2,
+      "name|doğru-bağlı": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q08",
+   "category": "iş-yükü",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {
+      "entityCount|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q09",
+   "category": "iş-yükü",
+   "turns": [
+    {
+     "finish": "unsupported",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {}
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q10",
+   "category": "iş-yükü",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "people": 2
+     },
+     "oracleItems": 0,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q11",
+   "category": "proje-örgüt",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 36,
+     "cards": 24,
+     "kinds": {
+      "project": 6,
+      "calc": 4,
+      "tasks": 10,
+      "projects": 4
+     },
+     "oracleItems": 242,
+     "claims": {
+      "name|biçim-doğrulandı": 13,
+      "taskCount|gerekçeli-bağsız": 1,
+      "percent|bağsız": 1,
+      "percent|doğru-bağlı": 4,
+      "taskCount|biçim-doğrulandı": 7,
+      "other|biçim-doğrulandı": 5,
+      "entityCount|biçim-doğrulandı": 4,
+      "taskCount|doğru-bağlı": 3,
+      "other|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q12",
+   "category": "proje-örgüt",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 10,
+     "cards": 10,
+     "kinds": {
+      "project": 5,
+      "tasks": 5
+     },
+     "oracleItems": 94,
+     "claims": {
+      "name|biçim-doğrulandı": 5,
+      "taskCount|biçim-doğrulandı": 5
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q13",
+   "category": "proje-örgüt",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 12,
+     "cards": 9,
+     "kinds": {
+      "units": 1,
+      "unit": 2,
+      "tasks": 4,
+      "calc": 2
+     },
+     "oracleItems": 140,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 1,
+      "other|biçim-doğrulandı": 7,
+      "taskCount|gerekçeli-bağsız": 1,
+      "percent|doğru-bağlı": 2,
+      "taskCount|biçim-doğrulandı": 2,
+      "other|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q14",
+   "category": "proje-örgüt",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 27,
+     "cards": 19,
+     "kinds": {
+      "project": 6,
+      "calc": 2,
+      "tasks": 6,
+      "projects": 4,
+      "task": 1
+     },
+     "oracleItems": 113,
+     "claims": {
+      "name|biçim-doğrulandı": 13,
+      "taskCount|gerekçeli-bağsız": 1,
+      "percent|bağsız": 1,
+      "percent|doğru-bağlı": 2,
+      "taskCount|biçim-doğrulandı": 5,
+      "other|biçim-doğrulandı": 1,
+      "entityCount|biçim-doğrulandı": 4,
+      "taskCount|doğru-bağlı": 1,
+      "name|doğru-bağlı": 1,
+      "other|bağsız": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q15",
+   "category": "proje-örgüt",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 32,
+     "cards": 22,
+     "kinds": {
+      "tasks": 8,
+      "task": 2,
+      "project": 6,
+      "calc": 2,
+      "projects": 4
+     },
+     "oracleItems": 105,
+     "claims": {
+      "taskCount|biçim-doğrulandı": 9,
+      "name|doğru-bağlı": 3,
+      "other|bağsız": 3,
+      "name|biçim-doğrulandı": 13,
+      "taskCount|gerekçeli-bağsız": 1,
+      "percent|bağsız": 1,
+      "percent|doğru-bağlı": 2,
+      "other|biçim-doğrulandı": 1,
+      "entityCount|biçim-doğrulandı": 4
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q16",
+   "category": "dönemsel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "tasks": 2
+     },
+     "oracleItems": 8,
+     "claims": {
+      "taskCount|biçim-doğrulandı": 2,
+      "other|bağsız": 2,
+      "taskCount|gerekçeli-bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q17",
+   "category": "dönemsel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "tasks": 2
+     },
+     "oracleItems": 19,
+     "claims": {
+      "taskCount|biçim-doğrulandı": 2,
+      "other|bağsız": 2,
+      "taskCount|gerekçeli-bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q18",
+   "category": "dönemsel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 6,
+     "cards": 6,
+     "kinds": {
+      "tasks": 5,
+      "task": 1
+     },
+     "oracleItems": 50,
+     "claims": {
+      "taskCount|biçim-doğrulandı": 5,
+      "name|bağsız": 2,
+      "name|doğru-bağlı": 1,
+      "other|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q19",
+   "category": "dönemsel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "tasks": 1,
+      "task": 1
+     },
+     "oracleItems": 21,
+     "claims": {
+      "other|bağsız": 5,
+      "taskCount|doğru-bağlı": 1,
+      "name|doğru-bağlı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q20",
+   "category": "dönemsel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 1,
+     "cards": 1,
+     "kinds": {
+      "tasks": 1
+     },
+     "oracleItems": 18,
+     "claims": {
+      "taskCount|gerekçeli-bağsız": 2,
+      "taskCount|biçim-doğrulandı": 1,
+      "other|bağsız": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q21",
+   "category": "analitik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 9,
+     "cards": 9,
+     "kinds": {
+      "tasks": 6,
+      "calc": 2,
+      "task": 1
+     },
+     "oracleItems": 168,
+     "claims": {
+      "taskCount|doğru-bağlı": 4,
+      "taskCount|biçim-doğrulandı": 1,
+      "percent|doğru-bağlı": 2,
+      "other|biçim-doğrulandı": 1,
+      "other|bağsız": 2,
+      "name|doğru-bağlı": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q22",
+   "category": "analitik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "tasks": 2
+     },
+     "oracleItems": 18,
+     "claims": {
+      "taskCount|biçim-doğrulandı": 2,
+      "other|bağsız": 4,
+      "taskCount|gerekçeli-bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q23",
+   "category": "analitik",
+   "turns": [
+    {
+     "finish": "clarification",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {}
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q24",
+   "category": "analitik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "people": 2
+     },
+     "oracleItems": 0,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q25",
+   "category": "analitik",
+   "turns": [
+    {
+     "finish": "unsupported",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {}
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q26",
+   "category": "yönetici",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 23,
+     "cards": 20,
+     "kinds": {
+      "tasks": 11,
+      "calc": 4,
+      "unit": 2,
+      "units": 1,
+      "task": 2
+     },
+     "oracleItems": 327,
+     "claims": {
+      "taskCount|doğru-bağlı": 5,
+      "taskCount|biçim-doğrulandı": 3,
+      "percent|doğru-bağlı": 4,
+      "other|biçim-doğrulandı": 8,
+      "entityCount|biçim-doğrulandı": 1,
+      "taskCount|gerekçeli-bağsız": 1,
+      "name|doğru-bağlı": 2,
+      "other|bağsız": 2,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q27",
+   "category": "yönetici",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 6,
+     "cards": 6,
+     "kinds": {
+      "tasks": 2,
+      "people": 2,
+      "task": 2
+     },
+     "oracleItems": 42,
+     "claims": {
+      "taskCount|doğru-bağlı": 2,
+      "entityCount|biçim-doğrulandı": 2,
+      "name|doğru-bağlı": 2,
+      "other|bağsız": 2,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q28",
+   "category": "yönetici",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 51,
+     "cards": 40,
+     "kinds": {
+      "calc": 6,
+      "project": 6,
+      "tasks": 21,
+      "projects": 4,
+      "people": 2,
+      "task": 1
+     },
+     "oracleItems": 292,
+     "claims": {
+      "percent|doğru-bağlı": 9,
+      "name|biçim-doğrulandı": 13,
+      "taskCount|gerekçeli-bağsız": 1,
+      "percent|bağsız": 1,
+      "taskCount|biçim-doğrulandı": 7,
+      "other|biçim-doğrulandı": 7,
+      "entityCount|biçim-doğrulandı": 6,
+      "taskCount|doğru-bağlı": 8,
+      "name|doğru-bağlı": 1,
+      "other|bağsız": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q29",
+   "category": "yönetici",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 29,
+     "cards": 21,
+     "kinds": {
+      "project": 6,
+      "calc": 2,
+      "tasks": 7,
+      "projects": 4,
+      "task": 2
+     },
+     "oracleItems": 134,
+     "claims": {
+      "name|biçim-doğrulandı": 13,
+      "taskCount|gerekçeli-bağsız": 1,
+      "percent|bağsız": 1,
+      "percent|doğru-bağlı": 2,
+      "taskCount|biçim-doğrulandı": 5,
+      "other|biçim-doğrulandı": 1,
+      "entityCount|biçim-doğrulandı": 4,
+      "taskCount|doğru-bağlı": 2,
+      "name|doğru-bağlı": 2,
+      "other|bağsız": 2,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q30",
+   "category": "yönetici",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 8,
+     "cards": 6,
+     "kinds": {
+      "units": 1,
+      "unit": 1,
+      "tasks": 3,
+      "task": 1
+     },
+     "oracleItems": 87,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 1,
+      "other|biçim-doğrulandı": 5,
+      "taskCount|doğru-bağlı": 1,
+      "name|doğru-bağlı": 1,
+      "other|bağsız": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q31",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "tasks": 1,
+      "task": 1
+     },
+     "oracleItems": 2,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "name|biçim-doğrulandı": 1,
+      "other|bağsız": 2,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q32",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "tasks": 1,
+      "task": 1
+     },
+     "oracleItems": 2,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "name|biçim-doğrulandı": 1,
+      "other|bağsız": 2,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q33",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "tasks": 1,
+      "task": 1
+     },
+     "oracleItems": 2,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "name|biçim-doğrulandı": 1,
+      "other|bağsız": 2,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q34",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "people": 2
+     },
+     "oracleItems": 0,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q35",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "people": 2
+     },
+     "oracleItems": 0,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q36",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "people": 2
+     },
+     "oracleItems": 0,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q37",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 27,
+     "cards": 19,
+     "kinds": {
+      "project": 6,
+      "calc": 2,
+      "tasks": 6,
+      "projects": 4,
+      "task": 1
+     },
+     "oracleItems": 113,
+     "claims": {
+      "name|biçim-doğrulandı": 13,
+      "taskCount|gerekçeli-bağsız": 1,
+      "percent|bağsız": 1,
+      "percent|doğru-bağlı": 2,
+      "taskCount|biçim-doğrulandı": 5,
+      "other|biçim-doğrulandı": 1,
+      "entityCount|biçim-doğrulandı": 4,
+      "taskCount|doğru-bağlı": 1,
+      "name|doğru-bağlı": 1,
+      "other|bağsız": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q38",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 27,
+     "cards": 19,
+     "kinds": {
+      "project": 6,
+      "calc": 2,
+      "tasks": 6,
+      "projects": 4,
+      "task": 1
+     },
+     "oracleItems": 113,
+     "claims": {
+      "name|biçim-doğrulandı": 13,
+      "taskCount|gerekçeli-bağsız": 1,
+      "percent|bağsız": 1,
+      "percent|doğru-bağlı": 2,
+      "taskCount|biçim-doğrulandı": 5,
+      "other|biçim-doğrulandı": 1,
+      "entityCount|biçim-doğrulandı": 4,
+      "taskCount|doğru-bağlı": 1,
+      "name|doğru-bağlı": 1,
+      "other|bağsız": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q39",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 26,
+     "cards": 22,
+     "kinds": {
+      "calc": 4,
+      "tasks": 15,
+      "task": 1,
+      "people": 2
+     },
+     "oracleItems": 227,
+     "claims": {
+      "percent|doğru-bağlı": 7,
+      "taskCount|doğru-bağlı": 7,
+      "taskCount|biçim-doğrulandı": 2,
+      "other|biçim-doğrulandı": 6,
+      "name|bağsız": 2,
+      "name|biçim-doğrulandı": 2,
+      "other|bağsız": 3,
+      "entityCount|biçim-doğrulandı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q40",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 32,
+     "cards": 26,
+     "kinds": {
+      "units": 1,
+      "unit": 2,
+      "tasks": 12,
+      "project": 5,
+      "calc": 5,
+      "task": 1
+     },
+     "oracleItems": 249,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 1,
+      "other|biçim-doğrulandı": 8,
+      "name|biçim-doğrulandı": 8,
+      "taskCount|gerekçeli-bağsız": 2,
+      "percent|doğru-bağlı": 5,
+      "taskCount|biçim-doğrulandı": 8,
+      "taskCount|doğru-bağlı": 1,
+      "name|doğru-bağlı": 1,
+      "other|bağsız": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q41",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": false,
+     "anchors": 7,
+     "cards": 7,
+     "kinds": {
+      "tasks": 5,
+      "calc": 2
+     },
+     "oracleItems": 102,
+     "claims": {
+      "name|bağsız": 3,
+      "taskCount|doğru-bağlı": 3,
+      "taskCount|biçim-doğrulandı": 1,
+      "percent|doğru-bağlı": 2,
+      "other|biçim-doğrulandı": 1
+     }
+    },
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 3,
+     "cards": 2,
+     "kinds": {
+      "tasks": 1,
+      "task": 1
+     },
+     "oracleItems": 13,
+     "claims": {
+      "name|bağsız": 3,
+      "taskCount|doğru-bağlı": 1,
+      "name|doğru-bağlı": 2,
+      "other|bağsız": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q42",
+   "category": "çeşitlilik",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": false,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "people": 2
+     },
+     "oracleItems": 0,
+     "claims": {
+      "entityCount|biçim-doğrulandı": 2
+     }
+    },
+    {
+     "finish": "clarification",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {
+      "name|ölçüm-dışı": 2,
+      "other|ölçüm-dışı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q43",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {
+      "name|bağsız": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q44",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
+     "kinds": {
+      "tasks": 2
+     },
+     "oracleItems": 2,
+     "claims": {
+      "name|bağsız": 3,
+      "taskCount|doğru-bağlı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q45",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 12,
+     "cards": 7,
+     "kinds": {
+      "tasks": 5,
+      "calc": 2
+     },
+     "oracleItems": 124,
+     "claims": {
+      "name|bağsız": 3,
+      "taskCount|biçim-doğrulandı": 3,
+      "other|biçim-doğrulandı": 4,
+      "percent|doğru-bağlı": 2,
+      "taskCount|doğru-bağlı": 3
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q46",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 3,
+     "cards": 3,
+     "kinds": {
+      "people": 2,
+      "tasks": 1
+     },
+     "oracleItems": 2,
+     "claims": {
+      "name|bağsız": 1,
+      "entityCount|biçim-doğrulandı": 2,
+      "other|biçim-doğrulandı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q47",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "clarification",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {
+      "name|ölçüm-dışı": 2,
+      "other|ölçüm-dışı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q48",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "clarification",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {
+      "name|ölçüm-dışı": 3,
+      "other|ölçüm-dışı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q49",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 4,
+     "cards": 4,
+     "kinds": {
+      "tasks": 1,
+      "people": 2,
+      "task": 1
+     },
+     "oracleItems": 21,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "entityCount|biçim-doğrulandı": 2,
+      "other|bağsız": 2,
+      "name|doğru-bağlı": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q50",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {
+      "name|bağsız": 1,
+      "taskCount|gerekçeli-bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q51",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 1,
+     "cards": 1,
+     "kinds": {
+      "tasks": 1
+     },
+     "oracleItems": 6,
+     "claims": {
+      "taskCount|biçim-doğrulandı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q52",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "unavailable",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {}
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q53",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 27,
+     "cards": 22,
+     "kinds": {
+      "calc": 4,
+      "unit": 1,
+      "units": 1,
+      "tasks": 16
+     },
+     "oracleItems": 357,
+     "claims": {
+      "percent|doğru-bağlı": 7,
+      "other|biçim-doğrulandı": 11,
+      "entityCount|biçim-doğrulandı": 1,
+      "taskCount|doğru-bağlı": 6,
+      "taskCount|biçim-doğrulandı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q54",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 4,
+     "cards": 4,
+     "kinds": {
+      "tasks": 4
+     },
+     "oracleItems": 44,
+     "claims": {
+      "taskCount|biçim-doğrulandı": 4
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q55",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {
+      "other|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q56",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "clarification",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {}
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q57",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "unsupported",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {}
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q58",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 40,
+     "cards": 28,
+     "kinds": {
+      "project": 6,
+      "calc": 4,
+      "tasks": 12,
+      "projects": 4,
+      "task": 2
+     },
+     "oracleItems": 284,
+     "claims": {
+      "name|biçim-doğrulandı": 13,
+      "taskCount|gerekçeli-bağsız": 1,
+      "percent|bağsız": 1,
+      "percent|doğru-bağlı": 4,
+      "taskCount|biçim-doğrulandı": 7,
+      "other|biçim-doğrulandı": 5,
+      "entityCount|biçim-doğrulandı": 4,
+      "taskCount|doğru-bağlı": 5,
+      "name|doğru-bağlı": 2,
+      "other|bağsız": 2,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q59",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 8,
+     "cards": 8,
+     "kinds": {
+      "tasks": 8
+     },
+     "oracleItems": 131,
+     "claims": {
+      "taskCount|biçim-doğrulandı": 6,
+      "other|bağsız": 4,
+      "taskCount|gerekçeli-bağsız": 1,
+      "taskCount|doğru-bağlı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q60",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 10,
+     "cards": 10,
+     "kinds": {
+      "tasks": 1,
+      "task": 9
+     },
+     "oracleItems": 18,
+     "claims": {
+      "name|bağsız": 1,
+      "taskCount|biçim-doğrulandı": 1,
+      "name|biçim-doğrulandı": 9,
+      "other|bağsız": 9
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q61",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 4,
+     "cards": 4,
+     "kinds": {
+      "tasks": 1,
+      "people": 2,
+      "task": 1
+     },
+     "oracleItems": 21,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "other|biçim-doğrulandı": 1,
+      "entityCount|biçim-doğrulandı": 1,
+      "other|bağsız": 2,
+      "name|doğru-bağlı": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q62",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 7,
+     "cards": 7,
+     "kinds": {
+      "tasks": 5,
+      "calc": 2
+     },
+     "oracleItems": 43,
+     "claims": {
+      "name|bağsız": 2,
+      "taskCount|doğru-bağlı": 3,
+      "taskCount|biçim-doğrulandı": 1,
+      "percent|doğru-bağlı": 2,
+      "other|biçim-doğrulandı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q63",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 3,
+     "cards": 3,
+     "kinds": {
+      "tasks": 3
+     },
+     "oracleItems": 3,
+     "claims": {
+      "name|bağsız": 3,
+      "taskCount|doğru-bağlı": 3
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q64",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {
+      "name|bağsız": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q65",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 4,
+     "cards": 4,
+     "kinds": {
+      "tasks": 1,
+      "people": 2,
+      "task": 1
+     },
+     "oracleItems": 19,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "entityCount|biçim-doğrulandı": 2,
+      "other|bağsız": 2,
+      "name|doğru-bağlı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q66",
+   "category": "sınır",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 4,
+     "cards": 4,
+     "kinds": {
+      "tasks": 1,
+      "people": 2,
+      "task": 1
+     },
+     "oracleItems": 21,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "entityCount|biçim-doğrulandı": 2,
+      "other|bağsız": 2,
+      "name|doğru-bağlı": 1,
+      "name|bağsız": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q67",
+   "category": "proje-örgüt",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 21,
+     "cards": 12,
+     "kinds": {
+      "tasks": 8,
+      "task": 2,
+      "calc": 2
+     },
+     "oracleItems": 66,
+     "claims": {
+      "name|bağsız": 13,
+      "other|biçim-doğrulandı": 3,
+      "taskCount|biçim-doğrulandı": 12,
+      "name|doğru-bağlı": 4,
+      "other|bağsız": 5,
+      "percent|doğru-bağlı": 2
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q69",
+   "category": "temel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 1,
+     "cards": 1,
+     "kinds": {
+      "tasks": 1
+     },
+     "oracleItems": 30,
+     "claims": {
+      "taskCount|doğru-bağlı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q70",
+   "category": "temel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 1,
+     "cards": 1,
+     "kinds": {
+      "tasks": 1
+     },
+     "oracleItems": 2,
+     "claims": {
+      "taskCount|doğru-bağlı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q71",
+   "category": "dönemsel",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 4,
+     "cards": 4,
+     "kinds": {
+      "tasks": 2,
+      "compare": 2
+     },
+     "oracleItems": 20,
+     "claims": {
+      "taskCount|biçim-doğrulandı": 3,
+      "percent|doğru-bağlı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  },
+  {
+   "id": "q68",
+   "category": "iş-yükü",
+   "turns": [
+    {
+     "finish": "stop",
+     "final": true,
+     "anchors": 4,
+     "cards": 4,
+     "kinds": {
+      "tasks": 1,
+      "people": 2,
+      "task": 1
+     },
+     "oracleItems": 21,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "entityCount|biçim-doğrulandı": 2,
+      "other|bağsız": 2,
+      "name|doğru-bağlı": 1
+     }
+    }
+   ],
+   "status": "geçti",
+   "problems": []
+  }
+ ]
+}

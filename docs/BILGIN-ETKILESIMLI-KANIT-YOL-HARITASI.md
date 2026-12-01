@@ -75,7 +75,8 @@ ICE-1 dışı (bilinçli olarak):
 
 ## ICE-2 — Gelişmiş Analitik ve Zamansal Kanıt Zekâsı
 
-**Durum: KISMEN DOĞRULANDI** (28.11.2026; kanıt kapsamı, canlı model ve gerçek SQL Server ölçümünün durumu kabul matrisinde izlenir. Zorunlu kapılar karşılanıp artım ana dala birleştirildiğinde TAMAMLANDI olur.)
+**Durum: KISMEN DOĞRULANDI** (28.11.2026; PR #127 ile 29.11.2026'da ana dala birleşti. Açık kapılar — bağımsız üyelik doğrulaması, canlı model
+nitelendirmesi ve gerçek SQL Server ölçümü — ICE-3'e devredildi; güncel durumları ICE-3 kabul kapılarındadır.)
 
 Birinci zorunlu hedef — **kapsamlı görev sayısı kanıtı.** ICE-1'den sonra karmaşık analitik yanıtlardaki görev sayılarının
 çoğu bağsızdı (sahibinin kıyas kümesinde kalın görev sayılarının ~%9'u). Kök nedenler ve giderimleri mimari §9'dadır: bağ
@@ -101,11 +102,30 @@ Geri yüklenen tarihsel konuşmalarda etkileşimli kartlar ICE-2'de de **kapsam 
 
 ## ICE-3 — Endüstriyel Nitelendirme ve Üretim Kabulü
 
-**Durum: PLANLANDI**
+**Durum: KISMEN DOĞRULANDI** (30.11.2026; depo içinde yapılabilen bütün kapılar kabul matrisinde kanıtlı. Gerçek SQL Server ölçümü,
+gerçek ekran okuyucu ve kurum tarayıcısı kabulü dış ortam gerektirdiği için açıktır. Bunlar karşılanıp artım ana dala birleştirildiğinde
+DOĞRULANDI/TAMAMLANDI olur.)
 
-Gelecek kapsam: kapsamlı modeller arası uyumluluk, genişletilmiş saldırgan güvenlik nitelendirmesi,
-başarım/ölçeklenebilirlik nitelendirmesi, erişilebilirlik nitelendirmesi, cihaz ve tema doğrulaması,
-üretime hazırlık, bakım ve işletim sağlamlaştırması, son görsel incelik.
+ICE-3, ICE-1 ve ICE-2'nin yeteneklerini yeni özellik eklemeden olgunlaştırır: bağımsız doğrulama, kapsamlı soru nitelendirmesi, kök
+neden düzeltmeleri, kart deneyimi ve grafikler, erişilebilirlik, güvenlik ve başarım ölçümü. Ayrıntılar
+[mimari §15–§19](BILGIN-ETKILESIMLI-KANIT-MIMARISI.md) ve [kabul matrisi](BILGIN-ETKILESIMLI-KANIT-KABUL-MATRISI.md) belgelerindedir.
+
+Uygulanan kapsam:
+
+- **Bağımsız kâhin** (yalnızca sınama): üretim kodunu kullanmadan ham sentetik veriden kayıt kümelerini ve teslim edilen her kart
+  satırını doğrular; aynı büyüklükte farklı nüfusları ayırır. ICE-2 matrisindeki "birleşik iddiaların üyeliği bağımsız ölçülmedi"
+  açığı kayıt düzeyinde kapatıldı.
+- **ICE-3 soru kümesi:** 71 Türkçe senaryo (temel, iş yükü, proje ve örgüt, dönemsel, analitik, yönetici, doğal Türkçe çeşitlilik, takip
+  soruları, sınır durumları) ve aynı adlı kişiler, uzun adlar, 64 görevlik proje, tekil proje, sorumlusuz görev ve güvenilmeyen metin
+  içeren nitelendirme tohumu.
+- **Kök neden düzeltmeleri:** yalın değer yanıtlarında (ör. "Kaç açık görevim var?") kartsızlık giderildi (mimari §15); odak ya da
+  dokunuşla açılan kartın kendi kaydırmasıyla kapanması giderildi (mimari §18).
+- **Kart deneyimi:** tür etiketi, ana sayı, kaynak ve zaman şeridi; durum bileşimi, bileşen çubukları, satır içi çubuk, pay/payda ve
+  karşılaştırma grafikleri yalnızca doğrulanmış tam sayılardan (mimari §16–§17); WCAG 2.2 AA kontrastı iki temada ölçüldü.
+- **Canlı nitelendirme:** Haiku 5.5, en düşük çaba (`low`), bütçe sınırları içinde (kabul matrisi).
+
+ICE-3 dışı (bilinçli olarak): yeni kart türü, kalıcı ya da geri yüklenen kart, ek model çağrısı, yeni uç, geçiş, bağımlılık, arka plan işi.
+Model düzeni yapılandırmayla kapalıyken yalın anlatım kartsız kalır.
 
 ## Karar kaydı
 
@@ -122,6 +142,13 @@ başarım/ölçeklenebilirlik nitelendirmesi, erişilebilirlik nitelendirmesi, c
 | 28.11.2026 | Kişi ve proje kartları ayrı önerme eklemeden mevcut bulgu ve ayrıntı cümlelerindeki adlara bağlanır. | Modele giden önerme görünümü ve yönergeler değişmez (ek model belirteci yok). |
 | 28.11.2026 | Sınırlar 64 kart, 96 bağ, 360 satır ve 200.000 karakter oldu; satır bütçesi kartlar arasında adil bölünür. | Kıyas kümesinde en uzun yanıt 65 bağ ve 52 kart taşıdı; eski sınırlar uygun bağların düşmesinin kök nedenlerinden biriydi. |
 | 28.11.2026 | Model düzeni kapalı yapılandırmada sunucu düzeni de bağ kurar. | İşaretler belirlenimcidir ve modele gitmez; bu yolu dışarıda bırakmak gereksiz eksik karttı. |
+
+| 30.11.2026 | Yalın doğrulanmış anlatımda düzen sayfasının ayrıntı bloğu işaretli biçimiyle yeniden çizilir; blok anlatımda tek kez geçiyor ve işaretsiz biçim bayt bayt aynıysa bağlanır. | En temel değer soruları kartsızdı. Yeniden çizim + bayt eşitliği ICE-2 ayrıntı bağının güvenlik kalıbıdır; metin araması yoktur. |
+| 30.11.2026 | Grafik alanları (`breakdown`, `metrics[].n`, `share`) sürüm 2'ye isteğe bağlı eklendi; sürüm yükseltilmedi. | Eski istemci alanları yok sayar, yeni istemci yokluklarında grafik çizmez; her alan katı doğrulanır ve tutarsızlık bütün tanımlayıcıyı düşürür. |
+| 30.11.2026 | Durum bileşimi yalnızca bütün nüfus gösterildiğinde; bileşen çubukları yalnızca aracın alt küme tanımıyla; çubuklar sıfır tabanlı. | Kısmi önizlemenin bileşimi nüfusun bileşimi değildir; grafik doğrulanmamış orantı ya da yeni sayı ima edemez. |
+| 30.11.2026 | Kart tetikleyiciye bağlı kalır: tetikleyici görünürken yeniden konumlanır, görünür alandan çıkınca kapanır. | Odak ve dokunuşun kendi kaydırması kartı kapatıyordu; kopmuş kart da kalmamalıdır. |
+| 30.11.2026 | Karşılaştırmanın yön simgesi değer yargısı taşıyan renk kullanmaz. | Azalışın iyi ya da kötü olduğu ölçüye bağlıdır (ör. gecikmenin azalması iyidir). |
+| 30.11.2026 | Bağımsız kâhin yanıt metnini okumaz; yapısal süzgeç, alan yolu ve satır kimliğiyle çalışır. | Doğal dil yorumlayan sınama kâhini kırılgandır; kayıt ve teslim düzeyinde yapısal doğrulama aynı büyüklükteki farklı nüfusları ayırır. |
 
 ## Bilinen sınırlamalar
 

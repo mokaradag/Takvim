@@ -211,12 +211,57 @@ function normalizePerson(person) {
   return name.ok && tasks.ok && tasks.value >= 1 ? Object.freeze({ name: name.value, tasks: tasks.value }) : null;
 }
 
-/** Ölçü satırı: sunucunun etiketi ve biçimlenmiş değeri (ör. `{ label: 'Gecikmiş', value: '5' }`). */
+const COUNT_FORMATS = Object.freeze([new Intl.NumberFormat('tr-TR'), new Intl.NumberFormat('en-US')]);
+
+/**
+ * Ölçü satırı: sunucunun etiketi ve biçimlenmiş değeri (ör. `{ label: 'Gecikmiş', value: '5' }`). ICE-3: isteğe bağlı `n`
+ * aynı değerin tam sayısıdır (yalnızca grafik orantısı için); görünen değer `n`'nin Türkçe ya da İngilizce biçimiyle birebir
+ * aynı değilse ölçü geçersizdir (çubuk ile yazılan sayı ayrışamaz).
+ */
 function normalizeMetric(metric) {
   if (!isPlain(metric)) return null;
   const label = text(metric.label);
   const value = text(metric.value, { max: EVIDENCE_CARD_LIMITS.maxValueChars });
-  return label.ok && value.ok ? Object.freeze({ label: label.value, value: value.value }) : null;
+  const n = count(metric.n, { optional: true });
+  if (!label.ok || !value.ok || !n.ok) return null;
+  if (n.value != null && !COUNT_FORMATS.some((format) => format.format(n.value) === value.value)) return null;
+  return Object.freeze({ label: label.value, value: value.value, ...(n.value != null ? { n: n.value } : {}) });
+}
+
+/**
+ * ICE-3: tekil varlık kartının bileşen çubukları. `base` ve `parts` ölçü sırasıdır; her parçanın sayısı tabanınkini aşamaz,
+ * taban pozitiftir, sıralar tekildir ve her parçanın tonu bilinen bir tondur. Alan yoksa `null`; bozuksa `undefined` (ret).
+ */
+function normalizeShare(share, metrics) {
+  if (share === undefined) return null;
+  if (!isPlain(share) || !Number.isSafeInteger(share.base) || !Array.isArray(share.parts) || !Array.isArray(share.tones)
+    || !share.parts.length || share.parts.length >= EVIDENCE_CARD_LIMITS.maxMetrics || share.tones.length !== share.parts.length) return undefined;
+  const base = metrics[share.base];
+  if (!base || base.n == null || base.n < 1) return undefined;
+  const seen = new Set([share.base]);
+  for (const [position, index] of share.parts.entries()) {
+    const part = Number.isSafeInteger(index) ? metrics[index] : null;
+    if (!part || seen.has(index) || part.n == null || part.n > base.n || !EVIDENCE_CARD_TONES.includes(share.tones[position])) return undefined;
+    seen.add(index);
+  }
+  return Object.freeze({ base: share.base, parts: Object.freeze([...share.parts]), tones: Object.freeze([...share.tones]) });
+}
+
+/**
+ * ICE-3: görev koleksiyonunun durum bileşimi. Yalnızca kart nüfusun bütün satırlarını gösterdiğinde vardır; dört sayı kartın
+ * kendi satırlarından sayılanlarla birebir aynı olmalıdır. Alan yoksa `null`; bozuk ya da tutarsızsa `undefined` (ret).
+ */
+function normalizeBreakdown(value, items, total) {
+  if (value === undefined) return null;
+  if (!isPlain(value) || items.length !== total) return undefined;
+  const keys = ['todo', 'inProgress', 'done', 'overdue'];
+  const parts = keys.map((key) => count(value[key]));
+  if (parts.some((part) => !part.ok)) return undefined;
+  const [todo, inProgress, done, overdue] = parts.map((part) => part.value);
+  const counted = [items.filter((item) => item.status === 'todo').length, items.filter((item) => item.status === 'in_progress').length,
+    items.filter((item) => item.status === 'done').length, items.filter((item) => item.overdue).length];
+  if (todo + inProgress + done !== total || [todo, inProgress, done, overdue].some((part, index) => part !== counted[index])) return undefined;
+  return Object.freeze({ todo, inProgress, done, overdue });
 }
 
 function normalizeMetrics(list, { min = 1 } = {}) {
@@ -229,7 +274,9 @@ function normalizeMetrics(list, { min = 1 } = {}) {
 function cardHead(card) {
   const title = text(card.title);
   if (!title.ok || typeof card.generatedAt !== 'string' || !INSTANT.test(card.generatedAt) || Number.isNaN(Date.parse(card.generatedAt)) || typeof card.scopePartial !== 'boolean') return null;
-  return { id: card.id, kind: card.kind, title: title.value, tone: card.tone, generatedAt: card.generatedAt, scopePartial: card.scopePartial };
+  if (card.locale !== undefined && card.locale !== 'en' && card.locale !== 'tr') return null;
+  return { id: card.id, kind: card.kind, title: title.value, tone: card.tone, generatedAt: card.generatedAt,
+    scopePartial: card.scopePartial, ...(card.locale ? { locale: card.locale } : {}) };
 }
 
 /** Tekil kişi/proje/birim: doğrulanmış ölçüler ve (varsa) aynı varlığın görev önizlemesi. */
@@ -241,7 +288,9 @@ function normalizeEntityCard(card) {
   if (!head || !metrics || !total.ok || !listLabel.ok || !Array.isArray(card.items) || card.items.length > EVIDENCE_CARD_LIMITS.maxItemsPerCard) return null;
   const items = card.items.map(normalizeItem);
   if (items.some((item) => !item) || new Set(items.map((item) => item.id)).size !== items.length || items.length > total.value || (items.length > 0 && !listLabel.value)) return null;
-  return Object.freeze({ ...head, metrics, total: total.value, items: Object.freeze(items), ...(listLabel.value ? { listLabel: listLabel.value } : {}) });
+  const share = normalizeShare(card.share, metrics);
+  if (share === undefined) return null;
+  return Object.freeze({ ...head, metrics, total: total.value, items: Object.freeze(items), ...(listLabel.value ? { listLabel: listLabel.value } : {}), ...(share ? { share } : {}) });
 }
 
 /** Varlık koleksiyonu: adlar ve sütun başına doğrulanmış sayı (bilinmeyen değer `null`). */
@@ -276,17 +325,18 @@ function normalizeFactCard(card) {
 
 function normalizeCard(card) {
   if (!isPlain(card) || typeof card.id !== 'string' || !CARD_ID.test(card.id) || !EVIDENCE_CARD_KINDS.includes(card.kind) || !EVIDENCE_CARD_TONES.includes(card.tone)) return null;
+  if ((card.breakdown !== undefined && card.kind !== 'tasks')
+    || (card.share !== undefined && !ENTITY_KINDS.has(card.kind))) return null;
   if (ENTITY_KINDS.has(card.kind)) return normalizeEntityCard(card);
   if (COLLECTION_KINDS.has(card.kind)) return normalizeCollectionCard(card);
   if (FACT_KINDS.has(card.kind)) return normalizeFactCard(card);
   if (!TASK_KINDS.has(card.kind)) return null;
-  const title = text(card.title);
+  const head = cardHead(card);
   const total = count(card.total);
   const unassigned = count(card.unassigned);
   const undisclosed = count(card.undisclosed);
   const clipped = card.peopleClipped === undefined ? false : card.peopleClipped;
-  if (!title.ok || !total.ok || !unassigned.ok || !undisclosed.ok || typeof card.generatedAt !== 'string' || !INSTANT.test(card.generatedAt)
-    || Number.isNaN(Date.parse(card.generatedAt)) || typeof card.scopePartial !== 'boolean'
+  if (!head || !total.ok || !unassigned.ok || !undisclosed.ok
     || !Array.isArray(card.items) || !card.items.length || card.items.length > EVIDENCE_CARD_LIMITS.maxItemsPerCard
     || typeof clipped !== 'boolean' || !Array.isArray(card.people) || card.people.length > EVIDENCE_CARD_LIMITS.maxPeoplePerCard) return null;
   const items = card.items.map(normalizeItem);
@@ -297,8 +347,12 @@ function normalizeCard(card) {
     || (card.kind === 'task' && (items.length !== 1 || total.value !== 1))
     || unassigned.value + undisclosed.value > items.length
     || (clipped && people.length < EVIDENCE_CARD_LIMITS.maxPeoplePerCard && !items.some((item) => item.assigneesClipped))) return null;
-  return Object.freeze({ id: card.id, kind: card.kind, title: title.value, tone: card.tone, generatedAt: card.generatedAt, total: total.value,
-    scopePartial: card.scopePartial, items: Object.freeze(items), people: Object.freeze(people), ...(clipped ? { peopleClipped: true } : {}), unassigned: unassigned.value, undisclosed: undisclosed.value });
+  // Durum bileşimi yalnızca görev koleksiyonunda ve bütün nüfus gösterildiğinde bulunabilir.
+  const breakdown = normalizeBreakdown(card.breakdown, items, total.value);
+  if (breakdown === undefined) return null;
+  return Object.freeze({ ...head, total: total.value,
+    items: Object.freeze(items), people: Object.freeze(people), ...(clipped ? { peopleClipped: true } : {}), unassigned: unassigned.value, undisclosed: undisclosed.value,
+    ...(breakdown ? { breakdown } : {}) });
 }
 
 /**

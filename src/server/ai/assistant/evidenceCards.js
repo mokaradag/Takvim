@@ -122,6 +122,23 @@ function taskTone(item) {
   return item.status === 'done' ? 'done' : item.overdue ? 'overdue' : item.status === 'in_progress' ? 'progress' : 'neutral';
 }
 
+/**
+ * ICE-3: görev koleksiyonunun durum bileşimi (kartın bileşim şeridi). Yalnızca kart nüfusun BÜTÜN satırlarını gösterdiğinde
+ * kurulur: kısmi önizlemenin bileşimi nüfusun bileşimi değildir ve hiç gönderilmez. Değerler kartın kendi satırlarından sayılır;
+ * tarayıcı aynı eşitliği satırlarla yeniden doğrular (bkz. domain/ai/evidenceCards.js).
+ */
+function taskBreakdown(items, total) {
+  if (!Array.isArray(items) || items.length !== total || total < 1) return null;
+  const breakdown = { todo: 0, inProgress: 0, done: 0, overdue: 0 };
+  for (const item of items) {
+    if (item.status === 'done') breakdown.done += 1;
+    else if (item.status === 'in_progress') breakdown.inProgress += 1;
+    else breakdown.todo += 1;
+    if (item.overdue) breakdown.overdue += 1;
+  }
+  return breakdown;
+}
+
 /* ── ICE-2: canlı nüfus kaydı, yük değerleri ve varlık satırları ───────────── */
 
 const ROW_PATH = /^data\.(groups|people|projects)\.(\d+)$/;
@@ -221,17 +238,30 @@ function taskCollection(base, { rows, assignments }, count, bind, budget = EVIDE
   if (!projected.length || projected.some((row) => !row)) return null;
   const items = projected.map((row) => row.item);
   if (new Set(items.map((item) => item.id)).size !== items.length) return null;
+  const breakdown = taskBreakdown(items, count);
   return { ...base, kind: 'tasks', title: cleanText(bind.title) || 'Görevler', tone: bind.tone || 'neutral', total: count, items, ...distinctPeople(projected),
-    unassigned: items.filter((item) => item.assignment === 'unassigned').length, undisclosed: items.filter((item) => item.assignment === 'undisclosed').length };
+    unassigned: items.filter((item) => item.assignment === 'unassigned').length, undisclosed: items.filter((item) => item.assignment === 'undisclosed').length,
+    ...(breakdown ? { breakdown } : {}) };
 }
 
+/**
+ * Varlık araçlarının ölçüleri. `metrics` koleksiyon tablosunun sütunlarıdır; `cardMetrics` (varsa) tekil kartın ölçüleridir.
+ * ICE-3 `share`: tekil kartın bileşen çubukları için taban ölçü ve onun ALT KÜMESİ olan ölçüler (aracın sayım tanımından):
+ * iş yükünde devam eden, gecikmiş ve yakın terminli işler açık işin; görev özeti grubunda açık, gecikmiş ve tamamlanan işler
+ * grubun bütün görevlerinin; portföyde açık, gecikmiş, yakın terminli ve tamamlanan işler projenin bütün görünür görevlerinin
+ * parçasıdır. Çubuk yalnızca bu tanımla ve parça ≤ taban eşitsizliği sağlandığında gönderilir.
+ */
 const ENTITY_TOOLS = Object.freeze({
   rota_workload_summary: { collection: 'people', name: (row) => row.name,
-    metrics: [['openTasks', 'Açık görev', 'Açık'], ['inProgress', 'Devam eden', 'Devam'], ['overdue', 'Gecikmiş', 'Gecikmiş'], ['dueNext7Days', '7 gün içinde terminli', '7 gün']], preview: ['overdue', 'openTasks'] },
+    metrics: [['openTasks', 'Açık görev', 'Açık'], ['inProgress', 'Devam eden', 'Devam'], ['overdue', 'Gecikmiş', 'Gecikmiş'], ['dueNext7Days', '7 gün içinde terminli', '7 gün']], preview: ['overdue', 'openTasks'],
+    share: { base: 'openTasks', parts: ['inProgress', 'overdue', 'dueNext7Days'] } },
   rota_task_analytics: { collection: 'groups', name: (row) => row.label,
-    metrics: [['count', 'Görev', 'Görev'], ['open', 'Açık', 'Açık'], ['overdue', 'Gecikmiş', 'Gecikmiş'], ['done', 'Tamamlanan', 'Tamam.']], preview: ['overdue', 'open', 'count'] },
+    metrics: [['count', 'Görev', 'Görev'], ['open', 'Açık', 'Açık'], ['overdue', 'Gecikmiş', 'Gecikmiş'], ['done', 'Tamamlanan', 'Tamam.']], preview: ['overdue', 'open', 'count'],
+    share: { base: 'count', parts: ['open', 'overdue', 'done'] } },
   rota_portfolio_summary: { collection: 'projects', name: (row) => (row.code ? `${row.code} · ${row.name}` : row.name),
-    metrics: [['tasks.open', 'Açık görev', 'Açık'], ['tasks.overdue', 'Gecikmiş', 'Gecikmiş'], ['tasks.dueNext7Days', '7 gün içinde terminli', '7 gün'], ['tasks.done', 'Tamamlanan', 'Tamam.']], preview: ['tasks.overdue', 'tasks.open'] }
+    metrics: [['tasks.open', 'Açık görev', 'Açık'], ['tasks.overdue', 'Gecikmiş', 'Gecikmiş'], ['tasks.dueNext7Days', '7 gün içinde terminli', '7 gün'], ['tasks.done', 'Tamamlanan', 'Tamam.']], preview: ['tasks.overdue', 'tasks.open'],
+    cardMetrics: [['tasks.total', 'Görev', 'Görev'], ['tasks.open', 'Açık görev', 'Açık'], ['tasks.overdue', 'Gecikmiş', 'Gecikmiş'], ['tasks.dueNext7Days', '7 gün içinde terminli', '7 gün'], ['tasks.done', 'Tamamlanan', 'Tamam.']],
+    share: { base: 'tasks.total', parts: ['tasks.open', 'tasks.overdue', 'tasks.dueNext7Days', 'tasks.done'] } }
 });
 const ENTITY_LIST_LABELS = Object.freeze({ overdue: 'Gecikmiş görevler', openTasks: 'Açık görevler', open: 'Açık görevler', count: 'Görevler',
   'tasks.overdue': 'Gecikmiş görevler', 'tasks.open': 'Açık görevler' });
@@ -240,14 +270,18 @@ const EN_ENTITY_LABELS = Object.freeze({
   '7 gün': '7 days', 'Görev': 'Tasks', 'Tamamlanan': 'Completed', 'Tamam.': 'Done', 'Gecikmiş görevler': 'Overdue tasks',
   'Açık görevler': 'Open tasks', 'Görevler': 'Tasks'
 });
+/** ICE-3: ölçünün kart tonu (bileşen çubuğunun rengi; anlamı etiket ve sayı taşır). */
+const METRIC_TONES = Object.freeze({ overdue: 'overdue', done: 'done', inProgress: 'progress', dueNext7Days: 'due' });
+const metricKeyTone = (field) => METRIC_TONES[String(field).split('.').at(-1)] || 'neutral';
 const entityLabel = (label, locale) => locale === 'en' ? EN_ENTITY_LABELS[label] || label : label;
 const ENTITY_KIND = Object.freeze({ person: 'person', project: 'project', department: 'unit', unit: 'unit' });
 const COLLECTION_KIND = Object.freeze({ person: 'people', project: 'projects', department: 'units', unit: 'units' });
 const ENTITY_TONE = Object.freeze({ person: 'neutral', project: 'neutral', department: 'neutral', unit: 'neutral' });
 
 /** Varlık satırı (kişi, proje grubu, portföy projesi, örgüt birimi) ve ölçüleri; biçimi beklenmeyen satır `null`. */
-function entityRow(entry, path) {
-  const spec = ENTITY_TOOLS[entry?.tool];
+function entityRow(entry, path, { card = false } = {}) {
+  const tool = entry?.tool;
+  const spec = Object.hasOwn(ENTITY_TOOLS, tool) ? ENTITY_TOOLS[tool] : null;
   const match = ROW_PATH.exec(String(path));
   if (!spec || !match || match[1] !== spec.collection) return null;
   const row = valueAt(entry.payload, path);
@@ -256,15 +290,32 @@ function entityRow(entry, path) {
   const key = row.projectId ?? row.sicil ?? row.key ?? null;
   // Atamasız, açıklanamayan ya da kesik listenin "diğer" satırı bir varlık değildir.
   if (!name || key == null || ['other', 'unassigned', 'unresolved', 'undisclosed', 'none', 'no_unit'].includes(String(key))) return null;
-  const metrics = spec.metrics.map(([field, label]) => ({ field, label, value: valueAt(entry.payload, `${path}.${field}`) }))
+  const metrics = ((card && spec.cardMetrics) || spec.metrics).map(([field, label]) => ({ field, label, value: valueAt(entry.payload, `${path}.${field}`) }))
     .filter((metric) => Number.isSafeInteger(metric.value) && metric.value >= 0);
   return metrics.length ? { spec, key: String(key), name, metrics } : null;
 }
 
+/**
+ * ICE-3: tekil varlık kartının bileşen çubukları. Taban ve parçalar aynı satırın doğrulanmış sayılarıdır; parça tabanı aşarsa,
+ * taban sıfırsa ya da tanımlı parça yoksa çubuk gönderilmez (ölçü listesi yine gösterilir).
+ */
+function entityShare(spec, metrics) {
+  if (!spec.share) return null;
+  const base = metrics.findIndex((metric) => metric.field === spec.share.base);
+  if (base < 0 || !(metrics[base].value > 0) || !fitsGraph(metrics[base].value)) return null;
+  const parts = spec.share.parts.map((field) => metrics.findIndex((metric) => metric.field === field)).filter((index) => index >= 0);
+  if (!parts.length || parts.some((index) => metrics[index].value > metrics[base].value)) return null;
+  return { base, parts, tones: parts.map((index) => metricKeyTone(metrics[index].field)) };
+}
+
 const formatInt = (value, locale = 'tr') => new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR').format(value);
+const fitsGraph = (value) => Number.isSafeInteger(value) && value >= 0 && value <= EVIDENCE_CARD_LIMITS.maxCount;
+const displayMetric = (label, value, locale) => ({
+  label, value: formatInt(value, locale), ...(fitsGraph(value) ? { n: value } : {})
+});
 
 function entityCard(base, bind, entry, budget, locale) {
-  const found = entityRow(entry, bind.row);
+  const found = entityRow(entry, bind.row, { card: true });
   const kind = ENTITY_KIND[bind.entity];
   if (!found || !kind || entityKind(entry.tool, entry.payload?.data?.groupBy) !== bind.entity) return null;
   // Önizleme: gecikmiş işi varsa gecikmiş görevler, yoksa açık görevler (aynı satırın kayıtlı nüfusu).
@@ -279,9 +330,11 @@ function entityCard(base, bind, entry, budget, locale) {
     if (card) { items = card.items; total = value; listLabel = entityLabel(ENTITY_LIST_LABELS[field], locale); }
     break;
   }
+  const metrics = found.metrics.slice(0, EVIDENCE_CARD_LIMITS.maxMetrics);
+  const share = entityShare(found.spec, metrics);
   return { ...base, kind, title: found.name, tone: ENTITY_TONE[bind.entity] || 'neutral',
-    metrics: found.metrics.slice(0, EVIDENCE_CARD_LIMITS.maxMetrics).map((metric) => ({ label: entityLabel(metric.label, locale), value: formatInt(metric.value, locale) })),
-    total, items, ...(listLabel ? { listLabel } : {}) };
+    metrics: metrics.map((metric) => displayMetric(entityLabel(metric.label, locale), metric.value, locale)),
+    total, items, ...(listLabel ? { listLabel } : {}), ...(share ? { share } : {}) };
 }
 
 function collectionCard(base, bind, entry, budget, locale) {
@@ -375,7 +428,8 @@ function calcCard(base, bind, entries, locale) {
       : bind.rule === 'majority' && Math.round(raw) === 50 ? 'The first decimal place above 50% is used to show the majority.'
         : 'The result is rounded. A share between none and all is shown as neither 0% nor 100%.';
   return { ...base, kind: 'calc', title: cleanText(bind.title) || (en ? 'Calculation' : 'Hesaplama'), tone: bind.tone || 'neutral',
-    metrics: [{ label: cleanText(bind.numerator.label) || (en ? 'Numerator' : 'Pay'), value: number(numerator) }, { label: cleanText(bind.denominator.label) || (en ? 'Denominator' : 'Payda'), value: number(denominator) }],
+    metrics: [displayMetric(cleanText(bind.numerator.label) || (en ? 'Numerator' : 'Pay'), numerator, locale),
+      displayMetric(cleanText(bind.denominator.label) || (en ? 'Denominator' : 'Payda'), denominator, locale)],
     result, formula: `${number(numerator)} / ${number(denominator)} × 100 ${clamped ? `≈ ${percentText(raw, locale)} →` : exact ? '=' : '≈'} ${result}`,
     ...(!exact ? { note: en ? englishNote : note } : {}) };
 }
@@ -392,7 +446,7 @@ function compareCard(base, bind, entries, locale) {
   const rate = bind.rate != null ? percentText(bind.rate, locale) : null;
   const change = rate == null ? null : en ? `${rate} ${gap > 0 ? 'increase' : 'decrease'}` : `${gap > 0 ? 'artış' : 'azalış'} ${rate}`;
   return { ...base, kind: 'compare', title: cleanText(bind.title) || (en ? 'Comparison' : 'Karşılaştırma'), tone: bind.tone || 'neutral',
-    metrics: bind.items.map((item, index) => ({ label: cleanText(item.label) || `${en ? 'Value' : 'Değer'} ${index + 1}`, value: number(values[index]) })),
+    metrics: bind.items.map((item, index) => displayMetric(cleanText(item.label) || `${en ? 'Value' : 'Değer'} ${index + 1}`, values[index], locale)),
     result: gap === 0 ? (en ? 'No difference' : 'Fark yok') : `${en ? 'Difference' : 'Fark'}: ${gap > 0 ? '+' : '−'}${number(Math.abs(gap))}${change ? ` (${change})` : ''}`,
     ...(change ? { formula: `|${number(values[1])} − ${number(values[0])}| / ${number(values[0])} × 100 ≈ ${rate}` } : {}) };
 }
@@ -421,7 +475,7 @@ function cardFor(bind, entries, summaries, locale, budget = EVIDENCE_CARD_LIMITS
   const evidenceIds = bindEvidence(bind);
   if (!evidenceIds.length || evidenceIds.some((id) => !entries.has(id) || typeof summaries.get(id)?.generatedAt !== 'string')) return null;
   const summary = summaries.get(evidenceIds[0]);
-  const base = { generatedAt: summary.generatedAt, scopePartial: evidenceIds.some((id) => summaries.get(id).partial === true) };
+  const base = { generatedAt: summary.generatedAt, ...(locale === 'en' ? { locale } : {}), scopePartial: evidenceIds.some((id) => summaries.get(id).partial === true) };
   if (bind.type === 'calc') return calcCard(base, bind, entries, locale);
   if (bind.type === 'compare') return compareCard(base, bind, entries, locale);
   const entry = entries.get(bind.evidenceId);
@@ -465,8 +519,10 @@ function searchCard(bind, entry, base, budget = EVIDENCE_CARD_LIMITS.maxItemsPer
     const items = projected.map((row) => row.item);
     if (new Set(items.map((item) => item.id)).size !== items.length) return null;
     const title = cleanText(bind.title) || 'Görevler';
+    const breakdown = taskBreakdown(items, count);
     return { ...base, kind: 'tasks', title, tone: bind.tone || 'neutral', total: count, items, ...distinctPeople(projected),
-      unassigned: items.filter((item) => item.assignment === 'unassigned').length, undisclosed: items.filter((item) => item.assignment === 'undisclosed').length };
+      unassigned: items.filter((item) => item.assignment === 'unassigned').length, undisclosed: items.filter((item) => item.assignment === 'undisclosed').length,
+      ...(breakdown ? { breakdown } : {}) };
   }
   if (bind.type === 'task') {
     const taskId = canonicalActualId(bind.taskId);
