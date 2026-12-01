@@ -4,16 +4,16 @@ function hasJsonValue(value) {
   return value !== undefined && typeof value !== 'function' && typeof value !== 'symbol';
 }
 
-/** Kanonik JSON: nesne anahtarları sıralıdır; yerel Date değerleri ISO biçiminde yazılır. */
+/** Kanonik JSON: düz nesne anahtarları sıralanır; tarihler ISO dizgesi olarak verilmelidir. */
 export function canonicalJson(value) {
-  if (value instanceof Date) {
-    const time = Date.prototype.getTime.call(value);
-    return Number.isFinite(time) ? JSON.stringify(new Date(time).toISOString()) : 'null';
-  }
   if (Array.isArray(value)) {
     return '[' + Array.from(value, (item) => hasJsonValue(item) ? canonicalJson(item) : 'null').join(',') + ']';
   }
   if (value && typeof value === 'object') {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError('Kanıt özeti yalnızca düz JSON nesnelerini kabul eder.');
+    }
     // Kanıt özeti nesnenin alanlarını bağlar; özel toJSON işlevleri bu alanları değiştiremez.
     const entries = Object.keys(value)
       .filter((key) => hasJsonValue(value[key]))
@@ -37,7 +37,13 @@ export function bindReportPlan(plan, evidence) {
 
 export function reportPlanMatchesEvidence(plan, evidence) {
   const digest = planDigests.get(plan);
-  return digest !== undefined && digest === evidenceDigest(evidence);
+  if (digest === undefined) return false;
+  try {
+    return digest === evidenceDigest(evidence);
+  } catch (error) {
+    if (error instanceof TypeError) return false;
+    throw error;
+  }
 }
 
 export function bindReportDraft(draft, plan, evidence) {

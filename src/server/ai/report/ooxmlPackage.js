@@ -120,7 +120,8 @@ export function readOoxmlPackage(buffer) {
     const commentLength = buffer.readUInt16LE(offset + 32);
     const localOffset = buffer.readUInt32LE(offset + 42);
     ensure(buffer.readUInt16LE(offset + 34) === 0, 'cok_parcali');
-    ensure(commentLength === 0 && (method === 0 || method === 8) && (flags & ~0x0806) === 0, 'girdi_bicimi');
+    const allowedFlags = method === 8 ? 0x0806 : 0x0800;
+    ensure(commentLength === 0 && (method === 0 || method === 8) && (flags & ~allowedFlags) === 0, 'girdi_bicimi');
     const next = offset + 46 + nameLength + extraLength + commentLength;
     ensure(next <= end, 'dizin_girdisi');
     const nameBytes = buffer.subarray(offset + 46, offset + 46 + nameLength);

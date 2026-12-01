@@ -1188,6 +1188,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       const base = index === 1 ? part : `${part}-${index}`;
       return [`word/media/${base}.png`, `word/media/${base}.svg`];
     });
+    ensureContentType(types.overrides, `/${png}`, 'image/png');
+    ensureContentType(types.overrides, `/${svg}`, 'image/svg+xml');
     extraParts.push([png, logo.png], [svg, logo.svg]);
     return {
       pngRel: addRelationship(rels, `${baseId}Png`, REL_IMAGE, png.slice('word/'.length)),
@@ -1388,7 +1390,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           const sum = facts.completions.projects.reduce((acc, item) => acc + item.deger, 0);
           const notes = [];
           if (total && sum !== total.deger) notes.push('Kapsam toplamı tekil görev sayısıdır; proje satırlarının toplamından farklı olabilir.');
-          if (facts.completions.projects.some((item) => item.tamlik !== 'complete') || total?.tamlik !== 'complete') {
+          if (facts.completions.projects.some((item) => item.tamlik !== 'complete') || (total && total.tamlik !== 'complete')) {
             notes.push('“Kısmi” satırlar yetki, kayıt kapsamı ya da veri tutarlılığı nedeniyle eksik olabilecek sayıları gösterir.');
           }
           const scopeCodes = pkg.istek.kapsam.tur === 'projeler' ? pkg.istek.kapsam.kimlikler : null;
@@ -1430,6 +1432,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       }
     }
   }
+  if (!coverApplied) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
   const finalDocument = documentXml.slice(0, bodyStart) + out.join('') + documentXml.slice(bodyEnd);
 
   // ---- üst bilgi
@@ -1481,8 +1484,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   ]);
   const output = [];
   for (const [name, content] of entries) {
-    if (dropped.has(name) || (headerLogo && name.toLowerCase() === headerRelPath)) continue;
-    output.push([name, replaced.get(name) ?? content]);
+    const key = name.toLowerCase();
+    if (dropped.has(name) || (headerLogo && key === headerRelPath)) continue;
+    output.push([name, replaced.get(key === DOCUMENT_REL_PART ? key : name) ?? content]);
   }
   if (headerLogo) output.push([headerRelPath, Buffer.from(relationshipsXml(headerRels))]);
   output.push(...extraParts);
