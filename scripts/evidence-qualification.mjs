@@ -169,17 +169,21 @@ for (const [index, item] of selected.entries()) {
       if (finish === 'stop' && !item.ice3 && !claims.some(claim => ['taskCount', 'entityCount', 'percent'].includes(claim.category))) problems.push('beklenen sayısal iddia eksik');
       const finalTurn = qualificationTurn(finish, claims, cards, consoleLines.slice(traceStart));
       turns.push(finalTurn);
-      Object.assign(entry, { finish, presentation: finalTurn.presentation, compositionRejected: turns.some(turn => turn.compositionRejected)
-        || rounds.some(round => round.purpose === 'compose' && round.infrastructure),
-      cards: turns.reduce((sum, turn) => sum + turn.cards, 0), anchors: turns.reduce((sum, turn) => sum + turn.anchors, 0), problems,
-      taskCounts: { identityVerified: allClaims.filter(claim => claim.category === 'taskCount' && claim.membership === 'tam').length,
+      entry.finish = finish;
+      entry.presentation = finalTurn.presentation;
+      entry.compositionRejected = turns.some(turn => turn.compositionRejected)
+        || rounds.some(round => round.purpose === 'compose' && round.infrastructure);
+      entry.cards = turns.reduce((sum, turn) => sum + turn.cards, 0);
+      entry.anchors = turns.reduce((sum, turn) => sum + turn.anchors, 0);
+      entry.problems = problems;
+      entry.taskCounts = { identityVerified: allClaims.filter(claim => claim.category === 'taskCount' && claim.membership === 'tam').length,
         previewIdentityVerified: allClaims.filter(claim => claim.category === 'taskCount' && claim.membership === 'önizleme').length,
         bound: allClaims.filter(claim => claim.category === 'taskCount' && ['doğru-bağlı', 'biçim-doğrulandı'].includes(claim.result)).length,
         shapeOnly: allClaims.filter(claim => claim.category === 'taskCount' && claim.result === 'biçim-doğrulandı').length,
         justified: allClaims.filter(claim => claim.category === 'taskCount' && claim.result === 'gerekçeli-bağsız').length,
-        missing: allClaims.filter(claim => claim.category === 'taskCount' && claim.result === 'beklenmedik-bağsız').length },
-      wrong: allClaims.filter(claim => claim.result === 'yanlış-bağlı').map(({ text, reason, turn }) => ({ text, reason, ...(turn ? { turn } : {}) })),
-      missing: allClaims.filter(claim => claim.result === 'beklenmedik-bağsız').map(({ text, sentence, turn }) => ({ text, sentence, ...(turn ? { turn } : {}) })) });
+        missing: allClaims.filter(claim => claim.category === 'taskCount' && claim.result === 'beklenmedik-bağsız').length };
+      entry.wrong = allClaims.filter(claim => claim.result === 'yanlış-bağlı').map(({ text, reason, turn }) => ({ text, reason, ...(turn ? { turn } : {}) }));
+      entry.missing = allClaims.filter(claim => claim.result === 'beklenmedik-bağsız').map(({ text, sentence, turn }) => ({ text, sentence, ...(turn ? { turn } : {}) }));
       recorded.push({ id: item.id, data: item.data, profile: item.profile, text: item.text, content, finish, evidenceCards: cards });
       assert.equal(rounds.some(round => round.infrastructure && round.purpose !== 'compose'), false, 'planlayıcı altyapı hatası');
       assert.equal(routing.escalations, 0, 'derin modele devir nitelendirmeye girmez');

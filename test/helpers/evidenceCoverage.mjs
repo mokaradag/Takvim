@@ -666,27 +666,37 @@ const sameSelection = (actual, wanted) => Object.entries(wanted).every(([key, va
   || key === 'projectId' && String(actual[key]).toLowerCase() === String(value).toLowerCase());
 const evidenceCount = (source, metric) => source.tool === 'rota_task_search' ? source.totalCount : source.data?.totals?.[metric];
 
+const SCOPE_FACETS = ['projectId', 'personSicil', 'teamLevel', 'dateFrom', 'dateTo', 'wbsId', 'text'];
+const DEADLINE_FOR_METRIC = { overdue: 'overdue', dueToday: 'due_today', dueNext7Days: 'due_next_7_days' };
+const OPEN_STATUSES = ['in_progress', 'todo'];
+
+function sameTaskScope(actual, requested) {
+  const assignee = filters => filters.assignee || (filters.personSicil != null ? 'person' : 'any');
+  return assignee(actual) === assignee(requested) && Boolean(actual.createdByMe) === Boolean(requested.createdByMe)
+    && SCOPE_FACETS.every(key => !actual[key] && !requested[key] || sameSelection(actual, { [key]: requested[key] }));
+}
+
+function emptyScopeMatches(actual, requested, metric) {
+  // Equal empty sets do not prove equal scope. Only accept restrictions implied by the requested metric.
+  const deadline = DEADLINE_FOR_METRIC[metric];
+  const actualStatus = [...(actual.statuses || actual.status || [])].sort();
+  const requestedStatus = [...(requested.statuses || requested.status || [])].sort();
+  const openMetric = Boolean(deadline) || ['open', 'milestonesOpen'].includes(metric);
+  const impliedStatus = !requestedStatus.length && openMetric && isDeepStrictEqual(actualStatus, OPEN_STATUSES);
+  if (!isDeepStrictEqual(actualStatus, requestedStatus) && !impliedStatus) return false;
+  if ((actual.deadline || null) !== (requested.deadline || null) && actual.deadline !== deadline) return false;
+  const impliedMilestone = metric === 'milestonesOpen' && requested.milestone == null && actual.milestone === true;
+  if ((actual.milestone ?? null) !== (requested.milestone ?? null) && !impliedMilestone) return false;
+  const priorities = filters => [...(filters.priorities || filters.priority || [])].sort();
+  return isDeepStrictEqual(priorities(actual), priorities(requested));
+}
+
 function populationSource(source, spec, expected, view) {
-  if (!['rota_task_analytics', 'rota_task_search'].includes(source.tool)) return false;
+  if (!expected || !['rota_task_analytics', 'rota_task_search'].includes(source.tool)) return false;
   const filters = source.data?.filters || {};
   const requested = spec.filters;
-  const facets = ['projectId', 'personSicil', 'teamLevel', 'dateFrom', 'dateTo', 'wbsId', 'text'];
-  const sameScope = (filters.assignee || 'any') === (requested.assignee || (requested.personSicil != null ? 'person' : 'any'))
-    && Boolean(filters.createdByMe) === Boolean(requested.createdByMe)
-    && facets.every(key => sameSelection(filters, { [key]: requested[key] }) || !requested[key] && !filters[key]);
-  if (!sameScope || !sameSelection(filters, requested) || evidenceCount(source, spec.metric) !== expected.size) return false;
-  if (!expected.size) {
-    // Equal empty sets do not prove equal scope. Only accept restrictions implied by the requested metric.
-    const metricDeadline = { overdue: 'overdue', dueToday: 'due_today', dueNext7Days: 'due_next_7_days' }[spec.metric];
-    const status = filters.statuses || filters.status || [];
-    if ((filters.deadline || null) !== (requested.deadline || null) && filters.deadline !== metricDeadline) return false;
-    if ((filters.milestone ?? null) !== (requested.milestone ?? null)
-      && !(spec.metric === 'milestonesOpen' && filters.milestone === true)) return false;
-    const requestedStatus = requested.statuses || requested.status || [];
-    if (status.length && !isDeepStrictEqual(status, requestedStatus)
-      && !(isDeepStrictEqual(status, ['todo', 'in_progress']) && (metricDeadline || ['open', 'milestonesOpen'].includes(spec.metric)))) return false;
-    if ((filters.priorities || filters.priority || []).length && !isDeepStrictEqual(filters.priorities || filters.priority, requested.priorities || requested.priority)) return false;
-  }
+  if (!sameTaskScope(filters, requested) || !sameSelection(filters, requested) || evidenceCount(source, spec.metric) !== expected.size) return false;
+  if (!expected.size && !emptyScopeMatches(filters, requested, spec.metric)) return false;
   const metric = source.tool === 'rota_task_search' ? 'total' : spec.metric;
   return sameIds(oraclePopulation(view, filters, metric), expected);
 }
@@ -715,7 +725,8 @@ const EMPTY_QUALIFIERS = new Map([
   ['openWithoutTargetFinish', /terminsiz|termini olmayan|without a (?:due date|deadline)/u]
 ]);
 
-const EMPTY_TASK_NOUN = /^(?:görev(?:ler)?(?:iniz|in|im|i)?|tasks?|milestones?)$/u;
+const EMPTY_TASK_NOUNS = new Set(['görev', 'göreviniz', 'görevin', 'görevim', 'görevi', 'görevler', 'görevleriniz',
+  'görevlerin', 'görevlerim', 'görevleri', 'task', 'tasks', 'milestone', 'milestones']);
 const EN_EMPTY_TASK_MODIFIERS = new Set(['visible', 'assigned', 'open', 'overdue', 'completed', 'remaining', 'in-progress', 'to-do']);
 
 function namesEmptyTaskPopulation(text) {
@@ -725,15 +736,15 @@ function namesEmptyTaskPopulation(text) {
     if (word === '0') {
       for (const candidate of words.slice(index + 1, index + 7)) {
         if (!/^[\p{L}-]+$/u.test(candidate)) break;
-        if (EMPTY_TASK_NOUN.test(candidate)) return true;
+        if (EMPTY_TASK_NOUNS.has(candidate)) return true;
       }
     }
     if (word === 'no') {
       let noun = index + 1;
       while (EN_EMPTY_TASK_MODIFIERS.has(words[noun])) noun += 1;
-      return EMPTY_TASK_NOUN.test(words[noun] || '');
+      return EMPTY_TASK_NOUNS.has(words[noun]);
     }
-    return EMPTY_TASK_NOUN.test(word) && (next === ':' && words[index + 2] === '0'
+    return EMPTY_TASK_NOUNS.has(word) && (next === ':' && words[index + 2] === '0'
       || ['yok', 'yoktur', 'bulunmuyor'].includes(next));
   });
 }
@@ -749,8 +760,10 @@ function verifiesEmptyPopulation(spec, sources, { sentences, view }) {
   const metric = { overdue: 'overdue', due_today: 'dueToday' }[spec.filters.deadline] || spec.metric;
   const qualifier = EMPTY_QUALIFIERS.get(metric);
   const semanticScope = text => {
-    const self = /(?:bana|size|tarafıma) atanan|bana ait|görev(?:im|iniz)\b|(?:assigned to (?:me|you)|my |your )/u.test(text);
-    if (self && !['me', 'team'].includes(spec.filters.assignee)) return false;
+    const self = /(?:bana|size|tarafıma) atanan|bana ait|görev(?:im|iniz)\b|assigned to (?:me|you)\b|(?:my|your) (?:open |overdue )?tasks?\b/u.test(text);
+    if (self && spec.filters.assignee !== 'me') return false;
+    const team = /ekib(?:im|iniz)|(?:my|your) team\b/u.test(text);
+    if (team && spec.filters.assignee !== 'team') return false;
     const project = spec.filters.projectId && view.projects.get(spec.filters.projectId.toLowerCase());
     return !project || fold(text).includes(fold(project.ProjectName))
       || !/(?:proje(?:si)?nde|project|projesinde)/u.test(text);
@@ -858,10 +871,18 @@ function claimClause(claim) {
   return claim.before.slice(claim.before.lastIndexOf(';') + 1) + claim.text + (end < 0 ? claim.after : claim.after.slice(0, end));
 }
 
+function completedAfter(text) {
+  const words = fold(text).trim().split(/\s+/u);
+  if (words[0] === 'dated') words.shift();
+  const [task, verb, participle] = words;
+  if (task === 'görev') return verb?.startsWith('tamamlan') === true;
+  return ['task', 'tasks'].includes(task) && ['completed', 'finished'].some(value =>
+    verb?.startsWith(value) || ['was', 'were'].includes(verb) && participle?.startsWith(value));
+}
+
 function matchesPeriod(claim, { ids, labels, sources }) {
   return claim.category === 'taskCount' && claimNumber(claim.text) === ids?.size && hasLabel(claimClause(claim), labels)
-    && (taskQualifiers(claim).some(([, , , metric]) => metric === 'done')
-      || /^\s+(?:dated )?(?:görev\s+tamamlan|tasks?\s+(?:was |were )?(?:completed|finished))/iu.test(claim.after))
+    && (taskQualifiers(claim).some(([, , , metric]) => metric === 'done') || completedAfter(claim.after))
     && sources.some(source => citesSource(claim, source));
 }
 
@@ -877,9 +898,16 @@ function periodCountProblems(periods, { claims, delivered, references, sentences
 }
 
 function signedDifference(result) {
-  if (/^(?:no difference|fark yok)$/iu.test(result)) return 0;
-  const match = /^(?:fark|difference):\s*([+−-])([\d.,]+)(?:\s+\(.*\))?$/iu.exec(result);
-  return match ? (match[1] === '+' ? 1 : -1) * claimNumber(match[2]) : null;
+  const text = fold(result ?? '');
+  if (text === 'no difference' || text === 'fark yok') return 0;
+  const i = text.indexOf(': ');
+  if (!['fark', 'difference'].includes(text.slice(0, i))) return null;
+  const signed = text.slice(i + 2);
+  const end = signed.indexOf(' ');
+  const value = claimNumber(signed.slice(1, end < 0 ? undefined : end));
+  if (value == null || !['+', '−', '-'].includes(signed[0])) return null;
+  if (end >= 0 && (!signed.startsWith(' (', end) || !signed.endsWith(')'))) return null;
+  return signed[0] === '+' ? value : -value;
 }
 
 function differenceClaim(claim, gap) {

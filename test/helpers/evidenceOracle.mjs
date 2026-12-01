@@ -433,46 +433,51 @@ function pageMatches(payload, actual, expected, limit) {
     && payload.truncated === clipped && payload.complete === !clipped;
 }
 
-function resultShapeProblems(entry, view, args) {
-  const payload = entry.payload;
+function groupShapeProblem(payload, view, filters, args) {
   const data = payload.data || {};
-  const filters = args ?? data.filters ?? {};
-  if (entry.tool === 'rota_task_analytics') {
-    const groupBy = args ? args.groupBy : data.groupBy;
-    if (groupBy === 'status' || groupBy === 'priority' || groupBy === 'project') {
-      const tasks = oracleScope(view, filters);
-      if (!tasks) return [];
-      const keys = partitionKeys(tasks, groupBy, view);
-      const limit = args ? args.limit ?? 10 : payload.truncated ? data.groups?.length : keys.length;
-      const clipped = keys.length > limit;
-      const page = clipped ? [...keys.slice(0, limit - 1), 'other'] : keys;
-      if (!Array.isArray(data.groups) || !sameOrder(data.groups.map(group => group.key), page) || data.groupCount !== keys.length
-        || payload.truncated !== clipped || payload.complete !== !clipped) return ['grup bölümü eksik veya sırası yanlış'];
-    }
-  }
-  if (entry.tool === 'rota_workload_summary') {
-    const people = oracleWorkload(view, filters);
-    if (!people) return [];
-    const limit = args ? args.limit ?? 10 : payload.truncated ? payload.returnedCount : people.length;
-    if (!data.people || !pageMatches(payload, data.people.map(person => person.sicil), people.map(person => person.sicil), limit)) {
-      return ['iş yükü kişi sayfası eksik veya sırası yanlış'];
-    }
-  }
-  if (entry.tool === 'rota_portfolio_summary') {
-    const sort = (args ? args.sort : data.sort) || 'overdue_desc';
-    const projects = portfolioPage(view, filters, sort);
-    const limit = args ? args.limit ?? 10 : payload.truncated ? payload.returnedCount : projects.length;
-    if (!data.projects || data.sort !== sort || data.totals?.projects !== projects.length
-      || data.totals.projectsWithOverdue !== projects.filter(project => project.overdue > 0).length
-      || !pageMatches(payload, data.projects.map(project => lower(project.projectId)), projects.map(project => project.id), limit)) {
-      return ['portföy proje sayfası eksik veya sırası yanlış'];
-    }
-  }
-  return [];
+  const groupBy = args ? args.groupBy : data.groupBy;
+  if (!['status', 'priority', 'project'].includes(groupBy)) return null;
+  const tasks = oracleScope(view, filters);
+  if (!tasks) return null;
+  const keys = partitionKeys(tasks, groupBy, view);
+  const limit = args ? args.limit ?? 10 : payload.truncated ? data.groups?.length : keys.length;
+  const clipped = keys.length > limit;
+  const page = clipped ? [...keys.slice(0, limit - 1), 'other'] : keys;
+  return Array.isArray(data.groups) && sameOrder(data.groups.map(group => group.key), page)
+    && data.groupCount === keys.length && payload.truncated === clipped && payload.complete === !clipped
+    ? null : 'grup bölümü eksik veya sırası yanlış';
 }
 
+function workloadShapeProblem(payload, view, filters, args) {
+  const people = oracleWorkload(view, filters);
+  if (!people) return null;
+  const limit = args ? args.limit ?? 10 : payload.truncated ? payload.returnedCount : people.length;
+  const actual = payload.data?.people;
+  return Array.isArray(actual) && pageMatches(payload, actual.map(person => person.sicil), people.map(person => person.sicil), limit)
+    ? null : 'iş yükü kişi sayfası eksik veya sırası yanlış';
+}
+
+function portfolioShapeProblem(payload, view, filters, args) {
+  const data = payload.data || {};
+  const sort = (args ? args.sort : data.sort) || 'overdue_desc';
+  const projects = portfolioPage(view, filters, sort);
+  const limit = args ? args.limit ?? 10 : payload.truncated ? payload.returnedCount : projects.length;
+  const withOverdue = projects.filter(project => project.overdue > 0).length;
+  return Array.isArray(data.projects) && data.sort === sort && data.totals?.projects === projects.length
+    && data.totals.projectsWithOverdue === withOverdue
+    && pageMatches(payload, data.projects.map(project => lower(project.projectId)), projects.map(project => project.id), limit)
+    ? null : 'portföy proje sayfası eksik veya sırası yanlış';
+}
+
+const SHAPE_CHECKS = new Map([
+  ['rota_task_analytics', groupShapeProblem],
+  ['rota_workload_summary', workloadShapeProblem],
+  ['rota_portfolio_summary', portfolioShapeProblem]
+]);
+
 export function registryProblems(entry, view, args) {
-  const problems = resultShapeProblems(entry, view, args);
+  const resultProblem = SHAPE_CHECKS.get(entry.tool)?.(entry.payload, view, args ?? entry.payload.data?.filters ?? {}, args);
+  const problems = resultProblem ? [resultProblem] : [];
   const uncovered = new Map();
   let checked = 0;
   const population = entry.cardPopulation;
@@ -693,8 +698,9 @@ function collectionMatches(card, source, selection) {
   const rows = source.rows.filter(row => (!overdue && !both || matches(row, 'Gecikmiş'))
     && (!both || matches(row, '7 gün')) && (!noOpen || !matches(row, 'Açık'))
     && !selection?.excluded?.some(name => row.name === name || row.name.endsWith(' · ' + name)));
-  const specified = overdue || both || noOpen || !title
-    || /^(?:listelenen|listed|görünür projeler|visible projects|birimler|bölümler|units|departments|kişiler ve açık görev sayıları|people and their open task counts)/u.test(title);
+  const fullTitle = title && ['listelenen', 'listed', 'görünür projeler', 'visible projects', 'birimler', 'bölümler',
+    'units', 'departments', 'kişiler ve açık görev sayıları', 'people and their open task counts'].some(prefix => title.startsWith(prefix));
+  const specified = overdue || both || noOpen || !title || fullTitle;
   return JSON.stringify(card.columns) === JSON.stringify(columns) && (specified ? card.total === rows.length : card.total <= rows.length)
     && multisetIncludes(rows.map(keys), card.rows.map(keys));
 }
@@ -709,6 +715,31 @@ function entityMatches(card, row) {
 /** Kart tonunun bağımsız ölçü sınıfı (sunucunun denetimli sözlüğü; doğal dil değildir). */
 const TONE_METRICS = Object.freeze({ overdue: ['overdue'], done: ['done'], progress: ['inProgress'], due: ['dueNext30Days'], unassigned: ['unassigned'] });
 
+function taskCardProblems(card, view, shortened) {
+  const problems = [];
+  const allowed = TONE_METRICS[card.tone];
+  const tasks = card.items.map(item => view.tasks.get(lower(item.id))).filter(Boolean);
+  if (card.kind === 'tasks' && Array.isArray(allowed)
+    && tasks.some(task => !allowed.some(metric => METRICS[metric](task, view)))) problems.push('ton ölçüsüne uymayan satır');
+  if (card.breakdown) {
+    const unique = [...new Set(tasks)];
+    const metrics = ['todo', 'inProgress', 'done', 'overdue'];
+    if (unique.length !== card.total || metrics.some(metric => card.breakdown[metric] !== unique.filter(task => METRICS[metric](task, view)).length)) {
+      problems.push('durum dağılımı bağımsız nüfusla uyuşmuyor');
+    }
+  }
+  for (const field of ['unassigned', 'undisclosed']) {
+    if (card[field] !== card.items.filter(item => item.assignment === field).length) problems.push(field + ' sayısı satırlarla uyuşmuyor');
+  }
+  if (card.people) problems.push(...peopleProblems(card, view, shortened));
+  return problems;
+}
+
+function clippingForCard(cited, byRead) {
+  const reads = [...(cited || [])].map(id => byRead.get(id) ?? new Map());
+  return new Map([...(reads[0] || [])].filter(([id, length]) => reads.every(read => read.get(id) === length)));
+}
+
 /**
  * Kart tanımlayıcısının bağımsız denetimi. Her görev öğesi bağımsız görünümle karşılaştırılır; görev koleksiyonu kartında
  * tondan çıkan ölçü bütün satırlarda geçerli olmalıdır; tekil görev kartı tek görevdir; varlık koleksiyonu satır adları
@@ -722,41 +753,13 @@ export function descriptorOracleProblems(descriptor, view, evidence = [], cardCi
   for (const card of descriptor?.cards || []) {
     const cited = cardCitations.get(card.id);
     const fromRead = source => cited?.has(source.evidenceId);
-    const reads = [...(cited || [])].map(id => byRead.get(id) ?? new Map());
-    const shortened = new Map();
-    for (const [id, length] of reads[0] || []) {
-      if (reads.every(read => read.get(id) === length)) shortened.set(id, length);
-    }
+    const shortened = clippingForCard(cited, byRead);
     for (const item of card.items || []) {
       items += 1;
       for (const problem of itemProblems(item, view, { sourceNames: shortened.get(lower(item.id)) })) problems.push(`${card.id} ${card.kind} "${card.title}" · ${item.title}: ${problem}`);
     }
-    if (card.kind === 'tasks' && Object.hasOwn(TONE_METRICS, card.tone)) {
-      const allowed = TONE_METRICS[card.tone];
-      const wrong = card.items.filter((item) => {
-        const task = view.tasks.get(lower(item.id));
-        return task && !allowed.some((metric) => METRICS[metric](task, view));
-      });
-      if (wrong.length) problems.push(`${card.id} "${card.title}": ${card.tone} tonlu kartta ölçüye uymayan ${wrong.length} satır`);
-    }
     if (card.kind === 'tasks' || card.kind === 'task') {
-      if (card.breakdown) {
-        // The descriptor only allows the breakdown for a full population.
-        const ids = new Set(card.items.map(item => lower(item.id)));
-        const tasks = [...ids].map(id => view.tasks.get(id)).filter(Boolean);
-        if (tasks.length !== card.total || ['todo', 'inProgress', 'done', 'overdue'].some(metric =>
-          card.breakdown[metric] !== tasks.filter(task => METRICS[metric](task, view)).length)) {
-          problems.push(`${card.id}: durum dağılımı bağımsız nüfusla uyuşmuyor`);
-        }
-      }
-      for (const field of ['unassigned', 'undisclosed']) {
-        if (card[field] !== card.items.filter(item => item.assignment === field).length) {
-          problems.push(`${card.id}: ${field} sayısı satırlarla uyuşmuyor`);
-        }
-      }
-    }
-    if ((card.kind === 'tasks' || card.kind === 'task') && card.people) {
-      for (const problem of peopleProblems(card, view, shortened)) problems.push(`${card.id}: ${problem}`);
+      problems.push(...taskCardProblems(card, view, shortened).map(problem => card.id + ': ' + problem));
     }
     if (card.rows && !sources.some(source => fromRead(source) && source.kind === card.kind
       && collectionMatches(card, source, cardSelections.get(card.id)))) {

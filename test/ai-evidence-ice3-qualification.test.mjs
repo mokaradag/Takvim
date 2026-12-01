@@ -27,7 +27,7 @@ import { temporalBenchmarkSeed } from './helpers/temporalBenchmarkSeed.mjs';
 import { descriptorOracleProblems, oracleScope, oracleView } from './helpers/evidenceOracle.mjs';
 import { accountAnswer, descriptorCardSelections, descriptorCitationIds, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems, qualificationPresentation, qualificationTurn } from './helpers/evidenceCoverage.mjs';
 
-const { normalizeEvidenceCards } = await import('../src/domain/ai/evidenceCards.js');
+const { bindingMark, normalizeEvidenceCards } = await import('../src/domain/ai/evidenceCards.js');
 
 const corpus = JSON.parse(readFileSync(new URL('./fixtures/bilgin-ice3-qualification.json', import.meta.url), 'utf8'));
 const TODAY = corpus.today;
@@ -150,11 +150,11 @@ test.after(() => {
   writeFileSync(process.env.ICE3_QUALIFICATION_OUT, JSON.stringify({ scenarios: report.length, passed: report.filter((entry) => entry.status === 'geçti').length,
     failed: report.filter((entry) => entry.status === 'kaldı').length, skipped: report.filter((entry) => entry.status === 'koşulmadı').length,
     turns: report.reduce((sum, entry) => sum + entry.turns.length, 0),
-    terminalOutcomes: report.reduce((counts, entry) => {
+    terminalOutcomes: Object.fromEntries(report.reduce((counts, entry) => {
       const outcome = entry.turns.at(-1)?.finish;
-      if (outcome) counts[outcome] = (counts[outcome] || 0) + 1;
+      if (outcome) counts.set(outcome, (counts.get(outcome) || 0) + 1);
       return counts;
-    }, {}), anchors, cards, kinds, oracleItems, totals, report }, null, 1));
+    }, new Map())), anchors, cards, kinds, oracleItems, totals, report }, null, 1));
 });
 
 test('ICE-3 yapısal beklentileri ekip kartını, eksik kart türünü ve bilinmeyen nüfusu yakalar', () => {
@@ -198,6 +198,10 @@ test('ICE-3 beklentisi kısmi önizlemeyi kendi atfına, boş nüfusu açık sı
   for (const content of ['**0** gecikmiş görev. 【R1】', 'No overdue tasks. 【R1】', 'Gecikmiş görev: 0. 【R1】']) {
     assert.deepEqual(check({ expect: empty, cards: null, evidence, content }), []);
   }
+  const teamScope = { ...emptyScope, assignee: 'team' };
+  assert.ok(check({ expect: { populations: [{ metric: 'open', filters: teamScope }] },
+    cards: null, evidence: [source('R1', teamScope, 0)], content: 'No overdue tasks are assigned to me. 【R1】' }).length);
+  assert.deepEqual(descriptorProblems(bindingMark(1), null), ['teslim edilen metin işaret taşıyor']);
   assert.ok(check({ expect: {}, cards: null, evidence, content: 'Sonuç: `【R1】`.' }).some(problem => /atıflı veri/u.test(problem)));
 });
 

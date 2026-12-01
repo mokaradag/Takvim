@@ -55,6 +55,16 @@ const VARIANTS = [
   ['rota_portfolio_summary', { limit: 25 }]
 ];
 
+function rawRegistryItem(row, assignment) {
+  const unresolved = assignment?.unresolved || [];
+  const assignees = row.assignees || [];
+  return { id: row.taskId, title: oracleText(row.title), project: oracleText(row.project?.name ?? null), status: row.status,
+    overdue: row.overdue === true && row.status !== 'done', progress: row.progressPercent, overdueDays: row.overdueDays ?? null,
+    due: row.targetFinish ?? null, finished: row.status === 'done' ? row.actualFinish ?? null : null,
+    assignees: assignees.filter((person, index) => !person.identityHidden && !unresolved.includes(index)).map(person => oracleText(person.name)),
+    hiddenAssignees: assignees.filter(person => person.identityHidden).length, unresolvedAssignees: unresolved.length, assignment: row.assignment };
+}
+
 const coverage = { checked: 0, uncovered: new Map(), runs: 0 };
 
 for (const [sicil, profile] of [[B, 'B'], [A, 'A'], [E, 'E']]) {
@@ -93,12 +103,7 @@ for (const [sicil, profile] of [[B, 'B'], [A, 'A'], [E, 'E']]) {
       // Kayıt satırlarının kart izdüşümü de bağımsız görünümle aynıdır (başlık, proje, durum, gecikme, tarih, sorumlu). Metin, kartın
       // göreceği biçimde (denetim ve yön karakterleri temizlenmiş) karşılaştırılır.
       for (const row of entry.cardPopulation?.rows.values() || []) {
-        const unresolved = entry.cardPopulation.assignments.get(row.taskId)?.unresolved || [];
-        const assignees = row.assignees || [];
-        const item = { id: row.taskId, title: oracleText(row.title), project: oracleText(row.project?.name ?? null), status: row.status, overdue: row.overdue === true && row.status !== 'done',
-          progress: row.progressPercent, overdueDays: row.overdueDays ?? null, due: row.targetFinish ?? null, finished: row.status === 'done' ? row.actualFinish ?? null : null,
-          assignees: assignees.filter((person, index) => !person.identityHidden && !unresolved.includes(index)).map(person => oracleText(person.name)),
-          hiddenAssignees: assignees.filter(person => person.identityHidden).length, unresolvedAssignees: unresolved.length, assignment: row.assignment };
+        const item = rawRegistryItem(row, entry.cardPopulation.assignments.get(row.taskId));
         assert.deepEqual(itemProblems(item, view, { raw: true }), [], `kayıt satırı bağımsız görünümle aynı olmalı: ${row.title}`);
       }
     });
@@ -169,7 +174,7 @@ test('ICE-3 kâhini kart satırındaki yanlış durum, gecikme, termin, sorumlu 
   assert.deepEqual(checkBreakdown(breakdown), []);
   assert.ok(checkBreakdown({ ...breakdown, todo: breakdown.inProgress, inProgress: breakdown.todo }).some(problem => /durum dağılımı/u.test(problem)));
   const unassigned = { ...descriptor.cards[0], tone: 'unassigned' };
-  assert.ok(descriptorOracleProblems({ cards: [unassigned] }, view).problems.some(problem => /ölçüye uymayan/u.test(problem)));
+  assert.ok(descriptorOracleProblems({ cards: [unassigned] }, view).problems.some(problem => /ölçüsüne uymayan/u.test(problem)));
   const contributions = { ...descriptor.cards[0], people: [{ name: person, tasks: 1 }] };
   assert.deepEqual(descriptorOracleProblems({ cards: [contributions] }, view).problems, []);
   contributions.people[0].tasks = 2;
@@ -177,7 +182,7 @@ test('ICE-3 kâhini kart satırındaki yanlış durum, gecikme, termin, sorumlu 
   const notOverdue = [...view.tasks.values()].find((entry) => entry.open && !entry.overdue && entry.assignees.length === 1);
   const wrongTone = { cards: [{ ...descriptor.cards[0], items: [{ ...item, id: notOverdue.id, title: notOverdue.title, project: notOverdue.projectName, status: notOverdue.status,
     overdue: false, overdueDays: null, due: notOverdue.due, assignees: [view.people.get(notOverdue.assignees[0]).DisplayName] }] }] };
-  assert.ok(descriptorOracleProblems(wrongTone, view).problems.some((problem) => /ölçüye uymayan/u.test(problem)), 'gecikmiş kartta gecikmemiş satır yakalanmalı');
+  assert.ok(descriptorOracleProblems(wrongTone, view).problems.some((problem) => /ölçüsüne uymayan/u.test(problem)), 'gecikmiş kartta gecikmemiş satır yakalanmalı');
 });
 
 test('ICE-3 kâhininin kapsamı süzgeçleri bağımsız uygular: proje, kişi, ekip düzeyi ve dönem', () => {
@@ -430,4 +435,19 @@ test('ICE-3 sorumlu kırpılması yalnızca aynı okumaya atıf yapan kartta ge�
   assert.deepEqual(check('R2'), []);
   assert.ok(check('R1').some(problem => /c2.*sorumlu sayısı/u.test(problem)));
   assert.ok(check('R1').some(problem => /c2.*kişi katkıları/u.test(problem)));
+});
+
+test('ICE-3 ham kayıt çözülemeyen sorumluyu adı göstermeden sayar', async (t) => {
+  const seed = ice3QualificationSeed(TODAY);
+  const task = seed.tasks.find(row => row.ProjectId === ICE3_PROJECTS.TEKIL);
+  seed.taskAssignees.push({ TaskId: task.TaskId, Sicil: 999001 });
+  const stack = createAiStack(t, { sicil: B, seed });
+  const view = oracleView({ seed, sicil: B, today: TODAY });
+  const { ledger } = await callRotaTool(stack, B, 'rota_task_analytics', { projectId: task.ProjectId }, { now: NOW });
+  const [entry] = ledger.requestEntries({ forCards: true });
+  const item = rawRegistryItem(entry.cardPopulation.rows.get(task.TaskId), entry.cardPopulation.assignments.get(task.TaskId));
+  assert.equal(item.unresolvedAssignees, 1);
+  assert.deepEqual(item.assignees, ['Mehmet Kaya']);
+  assert.deepEqual(itemProblems(item, view, { raw: true }), []);
+  assert.ok(itemProblems({ ...item, unresolvedAssignees: 0 }, view, { raw: true }).includes('sorumlu sayısı'));
 });
