@@ -114,7 +114,7 @@ const out = [
   '# Yönetici raporu anlatı önizlemesi',
   '',
   '> **SENTETİK VERİ.** Aşağıdaki metinler Bilgin 4I-B yazar hattının kıyas kümesindeki kurgusal kanıt paketleri için ürettiği',
-  '> değiştirilmemiş model düzyazısıdır. Gerçek kişi, proje ya da kurum raporu değildir; 4I-C doğrulaması uygulanmamış taslaklardır.',
+  '> değiştirilmemiş model düzyazısıdır. Gerçek kişi, proje ya da kurum raporu değildir; yönetici incelemesinden geçmemiş taslaklardır.',
   ''
 ];
 for (const id of wanted) {

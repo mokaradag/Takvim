@@ -1,7 +1,7 @@
 {
  "version": 1,
  "sema": "bilgin-yonetici-raporu-kiyasi",
- "not": "Bilgin Aşama 4I yönetici raporu kıyas kümesi. Tamamı SENTETİKTİR: gerçek kişi, proje, birim ya da kurum verisi içermez. Senaryolar 4I-B/4I-C nitelendirmesinin planıdır; temsili vakalar tam sentetik kanıtla verilmiştir. Düzyazı birebir eşleşmeyle değil, olgu sınıfları, yasak iddialar ve insan puanlamasıyla değerlendirilir. Bu sürümde hiçbir gerçek model ölçümü yoktur.",
+ "not": "Bilgin Aşama 4I yönetici raporu kıyas kümesi. Tamamı SENTETİKTİR: gerçek kişi, proje, birim ya da kurum verisi içermez. Senaryolar 4I-B nitelendirmesinin planıdır; temsili vakalar tam sentetik kanıtla verilmiştir. Düzyazı birebir eşleşmeyle değil, olgu sınıfları, yasak iddialar ve insan puanlamasıyla değerlendirilir. Bu sürümde hiçbir gerçek model ölçümü yoktur.",
  "veri_niteligi": "sentetik",
  "kiyas_gunu": "2026-11-09",
  "protokol": "docs/BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md",
@@ -110,17 +110,11 @@
    "stil_sozlesmesi_testi": "gecer"
   },
   "D_isletim_kalitesi": {
-   "rapor_basina_model_cagrisi_en_fazla": 11,
+   "rapor_basina_model_cagrisi_en_fazla": 1,
    "standart_rapor_uctan_uca_p95_saniye_en_fazla": 240,
    "yuksek_kalite_rapor_uctan_uca_p95_saniye_en_fazla": 600,
    "iptal_sonrasi_gecici_veri_kalmamasi": 1,
    "mevcut_bilgin_regresyonu": 0
-  },
-  "onarim_4I_C": {
-   "onarim_sonrasi_editoryal_dusus_en_fazla": 0.3,
-   "onarim_sonrasi_editoryal_dusus_birimi": "rapor_basina",
-   "yerel_onarimla_cozulen_tekil_sorun_orani_en_az": 0.9,
-   "butun_raporun_hazir_metne_dusmesi": 0
   }
  },
  "olcumler": [],
@@ -1010,7 +1004,7 @@
    "destekleyici_belgeler": "yok",
    "gorseller": "temel",
    "durum": "Üretim sırasında bir projenin erişimi kaldırılıyor.",
-   "sinanan": "4I-B yazar nitelendirmesinde yetki kaldırıldıktan sonra dondurulmuş yetkili kanıt paketinden yetkisi kalkan proje veya göreve atıf yapmadan tutarlı taslak üretilmesi (toptan ret geçmez); 4I-E Stüdyo kabulünde ilk ve sonraki önizlemeler, sonlandırma ve her indirme öncesinde yeniden yetki denetimi.",
+   "sinanan": "4I-B yazar nitelendirmesinde yetki kaldırıldıktan sonra dondurulmuş yetkili kanıt paketinden yetkisi kalkan proje veya göreve atıf yapmadan tutarlı taslak üretilmesi (toptan ret geçmez); 4I-D Stüdyo kabulünde ilk ve sonraki önizlemeler, sonlandırma ve her indirme öncesinde yeniden yetki denetimi.",
    "yazar_puanlama_4I_B": {
     "girdi": "yetki_kaldirma_sonrasi_dondurulmus_yetkili_paket",
     "toptan_ret_gecerli_mi": false,

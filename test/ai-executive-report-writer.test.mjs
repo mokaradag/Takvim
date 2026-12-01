@@ -537,6 +537,11 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da y
   const espree = await fromDeclaringPackage('eslint', 'espree');
   const tsParser = await fromDeclaringPackage('eslint-config-next', '@typescript-eslint/parser');
   const writerModuleSpecifierRe = /report(?:Writer|Draft|SectionPlan|WriterPrompt)(?:\.[jt]s)?$/u;
+  const docxFile = 'src/server/ai/report/reportDocx.js';
+  const docxContractImports = new Map([
+    ['../../../domain/ai/report/reportDraft.js', 'REPORT_DRAFT_LIMITS'],
+    ['../../../domain/ai/report/reportSectionPlan.js', 'REPORT_WRITING_CONTRACT']
+  ]);
   const extractStringNode = (node) => {
     if (!node || typeof node !== 'object') return null;
     if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
@@ -570,6 +575,10 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da y
         && node.source && typeof node.source.value === 'string'
         && writerModuleSpecifierRe.test(node.source.value)
       ) {
+        const allowedBinding = docxContractImports.get(node.source.value);
+        if (filePath.split(path.sep).join('/') === docxFile && node.type === 'ImportDeclaration' && allowedBinding
+          && node.specifiers.length === 1 && node.specifiers[0].type === 'ImportSpecifier'
+          && node.specifiers[0].imported.name === allowedBinding) return;
         found = true;
         return;
       }
@@ -618,6 +627,9 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da y
   assert.equal(hasWriterModuleImport("import type { Yazar } from '../reportWriter.js';\nexport const x: Yazar | null = null;\n", 'ornek.ts'), true);
   assert.equal(hasWriterModuleImport("export type YazarTip = import('../reportWriter.js').ReportWriter;\n", 'ornek.ts'), true);
   assert.equal(hasWriterModuleImport("import { buildReportSectionPlan } from '../reportSectionPlan.js';\nexport function Kutu({ ad }: { ad: string }) { return <div>{String(Boolean(buildReportSectionPlan))}{ad}</div>; }\n", 'ornek.tsx'), true);
+  assert.equal(hasWriterModuleImport("import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';", docxFile), false);
+  assert.equal(hasWriterModuleImport("import { REPORT_DRAFT_LIMITS, parseReportDraft } from '../../../domain/ai/report/reportDraft.js';", docxFile), true);
+  assert.equal(hasWriterModuleImport("import { writeExecutiveReportDraft } from './reportWriter.js';", docxFile), true);
   const walk = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
   const importers = walk('src')
     .filter((file) => /\.(m?[jt]s|[jt]sx)$/u.test(file) && !allowedInternalImporters.has(file.split(path.sep).join('/')))

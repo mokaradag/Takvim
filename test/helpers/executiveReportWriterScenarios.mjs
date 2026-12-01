@@ -15,7 +15,7 @@
  *     dep: öncül görev anahtarı · tamamlama: gerçekleşen bitişin denetim kaydı yazılsın mı (varsayılan evet)
  *   toplu: [{ p, n, s, tf, as, af }] — adsız rutin görevler (sayı senaryoları için)
  *   erisim: { proje: 'FULL'|'READ'|'PARTIAL'|'YOK' } — aktörün proje erişimi (varsayılan FULL lider)
- *   belgeler: kıyasa özgü, önceden çıkarılmış belge parçaları (4I-F yükleme yolu değildir)
+ *   belgeler: kıyasa özgü, önceden çıkarılmış belge parçaları (4I-E yükleme yolu değildir)
  *   zorunlu: [{ id, olgu, anahtarlar: [[...], ...] }] — düzyazıda aranacak VE-of-VEYA anahtar grupları
  *   yetkisiz: düzyazıda geçmemesi gereken yetkisiz varlık adları
  */
@@ -801,7 +801,7 @@ function recountCharacters(pkg) {
 
 /**
  * Kıyasa özgü, önceden çıkarılmış belge parçalarını, yönetici ek bilgi beyanını ve (S04/S34 gibi çok düzeyli
- * örgüt senaryolarında) yetkili sentetik örgüt kırılımı ölçülerini pakete ekler. 4I-F'nin gerçek yükleme yolu
+ * örgüt senaryolarında) yetkili sentetik örgüt kırılımı ölçülerini pakete ekler. 4I-E'nin gerçek yükleme yolu
  * değildir; kökeni (`kaynak_belge`, `bolum`, `koken`) ayrıca işaretlenir ve metin güvenilmez veridir.
  */
 function attachSupplementary(pkg, spec) {

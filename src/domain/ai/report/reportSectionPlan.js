@@ -1,5 +1,6 @@
+import { bindReportPlan } from './reportProvenance.js';
 import { isIsoDay } from '../isoDay.js';
-import { canonicalTaskRef, parseIsoTimestampNanos, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, snapshotBusinessDay } from './reportRequest.js';
+import { canonicalTaskRef, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, snapshotBusinessDay } from './reportRequest.js';
 
 /**
  * Bilgin Aşama 4I-B — belirlenimci yönetici raporu bölüm planı (`4i-yazim-1`, saf).
@@ -206,16 +207,7 @@ export function resolveWriterStyle(style) {
   return VALIDATED_STYLES.has(style) ? style : requireWriterStyle(style);
 }
 
-/**
- * Kanıt tarih alanını (ör. `hedef_bitis`) sıkı biçimde doğrular: yalnızca tam ISO günü (`YYYY-AA-GG`)
- * veya saat dilimli geçerli ISO zaman damgası kabul edilir; kuyruk çöpü taşıyan önekler reddedilir.
- */
-export function parseStrictEvidenceDay(value) {
-  if (typeof value !== 'string') return null;
-  if (isIsoDay(value)) return value;
-  if (parseIsoTimestampNanos(value) !== null) return snapshotBusinessDay(value);
-  return null;
-}
+export { parseStrictEvidenceDay };
 
 function evidenceDay(value) {
   return parseStrictEvidenceDay(value);
@@ -882,7 +874,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     });
   });
   if (!sections.length) throw new ReportPlanError('PLAN_EMPTY');
-  return Object.freeze({
+  return bindReportPlan(Object.freeze({
     sozlesme: REPORT_WRITING_CONTRACT,
     stil_surumu: writerStyle.surum,
     ayrinti: detail,
@@ -893,5 +885,5 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     bolumler: Object.freeze(sections),
     kapali_bolumler: Object.freeze([...new Set(kapaliBolumler)]),
     notlar: pkg.istek.notlar === 'dahil' ? 'dahil' : 'haric'
-  });
+  }), evidencePackage);
 }

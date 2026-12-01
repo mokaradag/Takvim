@@ -16,8 +16,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 
+import { canonicalJson } from '../../src/domain/ai/report/reportProvenance.js';
 import { snapshotBusinessDay, validateEvidencePackageContract } from '../../src/domain/ai/report/reportRequest.js';
 import { projectEvidencePackageForWriter } from '../../src/domain/ai/report/reportWriterPrompt.js';
+
+export { canonicalJson };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const BENCHMARK_FIXTURE_PATH = 'test/fixtures/bilgin-executive-report-benchmark.json';
@@ -38,25 +41,6 @@ export function loadReportStyle() {
 
 export function sha256(text) {
   return createHash('sha256').update(text).digest('hex');
-}
-
-/** Kanonik JSON (anahtarlar sıralı): paket özeti alan sırasından bağımsızdır ve JSON.stringify ile gidiş-dönüş tutarlıdır. */
-export function canonicalJson(value) {
-  if (Array.isArray(value)) {
-    return `[${Array.from(value, (item) => (
-      item === undefined || typeof item === 'function' || typeof item === 'symbol'
-        ? 'null'
-        : canonicalJson(item)
-    )).join(',')}]`;
-  }
-  if (value && typeof value === 'object') {
-    const entries = Object.keys(value)
-      .filter((key) => value[key] !== undefined && typeof value[key] !== 'function' && typeof value[key] !== 'symbol')
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`);
-    return `{${entries.join(',')}}`;
-  }
-  return JSON.stringify(value);
 }
 
 const PERIOD_TYPE_BY_SCENARIO = Object.freeze({ haftalik: 'haftalik', aylik: 'aylik', ozel: 'ozel' });

@@ -141,6 +141,17 @@ export function parseIsoTimestampNanos(value) {
   return utcSec * 1000000000n + nanos;
 }
 
+/**
+ * Kanıt tarih alanını (ör. `hedef_bitis`) sıkı biçimde doğrular: yalnızca tam ISO günü (`YYYY-AA-GG`)
+ * veya saat dilimli geçerli ISO zaman damgası kabul edilir; kuyruk çöpü taşıyan önekler reddedilir.
+ */
+export function parseStrictEvidenceDay(value) {
+  if (typeof value !== 'string') return null;
+  if (isIsoDay(value)) return value;
+  if (parseIsoTimestampNanos(value) !== null) return snapshotBusinessDay(value);
+  return null;
+}
+
 function rejectUnknownFields(obj, allowed, prefix) {
   const unknown = Object.keys(obj).filter((key) => !allowed.has(key));
   if (unknown.length > 0) {
@@ -886,6 +897,14 @@ export function validateEvidencePackageContract(pkg) {
       problems.push(`kanit:tur_gecersiz:${item.id}`);
     } else if (!ALLOWED_SOURCES_BY_TYPE[item.tur].has(item.kaynak)) {
       problems.push(`kanit:kaynak_uyumsuz:${item.id}`);
+    }
+
+    // Kanıt tarihi JSON dizgesi olmalıdır; Date, aynı özete rağmen tüketicilerde farklı okunur.
+    if (item.tur === 'gorev') {
+      for (const field of ['hedef_bitis', 'gerceklesen_bitis']) {
+        const value = ownProp(item, field);
+        if (value != null && typeof value !== 'string') problems.push(`gorev:tarih_turu_gecersiz:${item.id}.${field}`);
+      }
     }
 
     // Bağımlılık alanı varsa yalnızca `oncul`/`ardil` anahtarlarını ve yoğun dizge dizilerini taşıyabilir; ham iç kimlik sızması önlenir.

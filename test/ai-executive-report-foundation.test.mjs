@@ -138,18 +138,20 @@ test('stil belgesi: kaynak ve yöntem notu ile zorunlu bölümler sunum tercihiy
   assert.throws(() => checkMandatorySections(unknownInFree), /serbest bölüm kimliği tanımlı olmalıdır: kararlar/);
 });
 
-test('stil belgesi: dört iddia sınıfı ve orantılı yerel onarım politikası tanımlıdır', () => {
+test('stil belgesi: dört iddia sınıfı ve insan incelemesi politikası tanımlıdır; otomatik onarım ve denetçi yoktur', () => {
   assert.deepEqual(Object.keys(spec.kanit.iddia_siniflari), ['nesnel_olgu', 'desteklenen_yorum', 'editoryal_dil', 'desteksiz_maddi_iddia']);
-  const { onarim } = spec;
-  assert.equal(onarim.birim, 'paragraf');
+  const { inceleme } = spec;
+  assert.equal(Object.hasOwn(spec, 'onarim'), false, 'iptal edilen otomatik onarım politikası etkin sözleşmede yer almaz');
   for (const forbidden of ['butun_raporu_tek_ifade_icin_reddetmek', 'paragrafi_hazir_sunucu_metniyle_degistirmek',
-    'akicilik_icin_uydurma_olguya_izin_vermek', 'birebir_cumle_eslesmesi_aramak']) {
-    assert.ok(onarim.yasaklar.includes(forbidden), forbidden);
+    'akicilik_icin_uydurma_olguya_izin_vermek', 'otomatik_olgu_dogrulamasi_iddia_etmek']) {
+    assert.ok(inceleme.yasaklar.includes(forbidden), forbidden);
   }
-  assert.deepEqual(onarim.kesin_kapilar, ['yetkisiz_aciklama', 'guvenlik_ihlali', 'cozulemeyen_kritik_olgu_hatasi']);
-  const { paragraf_basina: perParagraph, rapor_basina: perReport } = onarim.deneme_butcesi;
-  assert.ok(Number.isInteger(perParagraph) && Number.isInteger(perReport) && perParagraph >= 1 && perParagraph <= perReport);
-  assert.deepEqual(onarim.adimlar.slice(-2), ['nitele_ya_da_cikar', 'inceleme_iste'], 'son çare taslağı korur, rapor düşmez');
+  assert.deepEqual(inceleme.kesin_kapilar, ['yetkisiz_aciklama', 'guvenlik_ihlali', 'cozulemeyen_kritik_olgu_hatasi']);
+  assert.equal(inceleme.model_cagrisi_rapor_basina, 1, 'rapor başına yalnızca yazım çağrısı vardır');
+  assert.ok(spec.insan_incelemesi.sonlandirma_kosullari.includes('yonetici_maddi_iddialari_inceledi_ve_onayladi'));
+  assert.ok(spec.insan_incelemesi.sonlandirma_kosullari.includes('yapay_zeka_destegi_bildirimi_kaynak_notunda'));
+  assert.deepEqual(Object.keys(spec.model_politikasi.roller),
+    ['rapor_yazari_otomatik', 'rapor_yazari_yuksek_kalite', 'rapor_yazari_kullanici_secimi'], 'denetçi ve yeniden sıralayıcı rolü yoktur');
 });
 
 test('stil belgesi: logo politikası mevcut ayarı korur, uydurmayı ve ağ kaynağını yasaklar, yeni uç eklemez', async () => {
@@ -196,8 +198,13 @@ const ALLOWED_PACKAGE_PARTS = [
   'word/settings.xml',
   'word/styles.xml',
   'word/theme/theme1.xml',
-  ...spec.gorseller.kapak_yedigeni.medya
+  ...coverVariantMedia()
 ].sort();
+
+/** İki kapak varyantının (koyu varsayılan, açık) şablondaki medya parçaları; yedigen geometrisi ikisinde de aynıdır. */
+function coverVariantMedia() {
+  return Object.values(spec.gorseller.kapak_varyantlari).flatMap((variant) => variant.medya);
+}
 
 function checkPackageParts(pkg) {
   assert.deepEqual([...pkg.names].sort(), ALLOWED_PACKAGE_PARTS, 'pakette ilan edilmemiş veya eksik parça var');
@@ -217,7 +224,8 @@ function checkDocumentSettings(settings) {
 
 test('şablon: paket güvenliği, izinli parça kümesi, belge ayarları ve ana belge ilişkileri doğrulanır', () => {
   checkPackageParts(docx);
-  assert.deepEqual(docx.names.filter((name) => name.startsWith('word/media/')).sort(), [...spec.gorseller.kapak_yedigeni.medya].sort());
+  assert.deepEqual(docx.names.filter((name) => name.startsWith('word/media/')).sort(), [...coverVariantMedia()].sort());
+  assert.deepEqual(spec.gorseller.kapak_varyantlari.koyu.medya, spec.gorseller.kapak_yedigeni.medya, 'varsayılan kapak şablonun gösterdiği kapaktır');
   checkDocumentSettings(xml(part('settings')));
 });
 
@@ -910,11 +918,15 @@ function checkSummaryTable(document) {
   assert.ok(on(child(child(headerRow, 'w:trPr'), 'w:tblHeader')), 'başlık satırı her sayfada yinelenir');
   assert.deepEqual(children(headerRow, 'w:tc').map((cell) => paragraphText(cell)), spec.tablolar.donem_gorev_ozeti.sutunlar);
   assert.deepEqual(children(dataRow, 'w:tc').map((cell) => paragraphText(cell)),
-    ['{{SATIR_PROJE}}', '{{SATIR_TAM}}', '{{SATIR_ACIK}}', '{{SATIR_YAK}}', '{{SATIR_OZET}}'],
+    ['{{SATIR_PROJE}}', '{{SATIR_TAM}}', '{{SATIR_KAPSAM}}'],
     'veri satırı yer tutucuları ilgili sütun hücrelerinde olmalıdır');
   assert.deepEqual(children(totalRow, 'w:tc').map((cell) => paragraphText(cell)),
-    ['Toplam', '{{TOPLAM_TAM}}', '{{TOPLAM_ACIK}}', '{{TOPLAM_YAK}}', '{{TOPLAM_OZET}}'],
+    ['Kapsam Toplamı', '{{TOPLAM_TAM}}', '{{TOPLAM_KAPSAM}}'],
     'toplam satırı yer tutucuları ilgili sütun hücrelerinde olmalıdır');
+  // Tablonun bütün hücreleri sunucu olgusudur; satır özeti gibi model metni yer tutucusu taşımaz.
+  for (const name of ['SATIR_PROJE', 'SATIR_TAM', 'SATIR_KAPSAM', 'TOPLAM_TAM', 'TOPLAM_KAPSAM']) {
+    assert.equal(spec.yer_tutucular[name].sahip, 'sunucu', name + ' sunucu olgusudur');
+  }
 }
 
 test('şablon: numaralı bölüm başlıkları ve ek başlığı stil belgesindeki sırayla yazılıdır; tablo sütunları ve hücre yerleşimi aynıdır', () => {
@@ -969,8 +981,10 @@ test('şablon: sürüm ve kimlik belge özellikleri stil belgesiyle aynıdır', 
 
 const APPROVED_COVER_DIMENSIONS = { width: '210mm', height: '297mm' };
 const APPROVED_COVER_VIEWBOX = [0, 0, 210, 297];
-const APPROVED_COVER_MATRIX = [0.62, 0, 0, 0.62, 191.652, 180.493];
-const APPROVED_COVER_STROKE_WIDTHS = { teal: 0.887, orange: 1.129 };
+// Yedigenin merkezi sayfanın sağ alt köşesinin hemen dışındadır; kurumsal referans kapaktaki gibi yalnızca sol üst çeyreği
+// görünür (her çizgi alt ve sağ kenarı birer kez keser). Çizgi kalınlığı sayfada turuncu ≈ 0,61 mm, camgöbeği ≈ 0,41 mm.
+const APPROVED_COVER_MATRIX = [0.666, 0, 0, 0.666, 225.938, 193.562];
+const APPROVED_COVER_STROKE_WIDTHS = { teal: 0.616, orange: 0.916 };
 const APPROVED_COVER_EXTENT_EMU = { cx: 210 * 36000, cy: 297 * 36000 };
 
 /** Yetkili kaynak dosyadan HEPT_PATHS dizisini biçimlendirmeden bağımsız olarak ayıklar. */
@@ -1015,6 +1029,28 @@ test('şablon: kapak yedigeni uygulamadaki yetkili yedigen yollarını aynen kul
     ]
   });
   checkCoverRelationships(xml(part('officeDocument')), documentRelationship);
+  // Açık kapak varyantı aynı yetkili yedigen yollarını ve renk eşlemesini taşır; yalnızca zemin beyazdır.
+  const light = spec.gorseller.kapak_varyantlari.acik;
+  const [lightSvg, lightPng] = light.medya;
+  const lightBg = '#' + paletteColor(light.zemin).toUpperCase();
+  checkCoverSvg(xml(lightSvg), expectedPaths, lightBg);
+  assert.equal(contentType(lightSvg), 'image/svg+xml');
+  assert.equal(contentType(lightPng), 'image/png');
+  validateCoverPng(docx.buffer(lightPng), {
+    background: paletteColor(light.zemin),
+    strokes: [
+      paletteColor(spec.gorseller.kapak_yedigeni.renk_eslemesi.teal),
+      paletteColor(spec.gorseller.kapak_yedigeni.renk_eslemesi.orange)
+    ]
+  });
+  for (const mediaPath of light.medya) {
+    assert.equal(documentRelationship(mediaPath === lightSvg ? 'rIdKapakAcikSvg' : 'rIdKapakAcikPng', 'image'), mediaPath,
+      'açık kapak medyası ana belgeden ilişkilendirilmiştir');
+  }
+  for (const [styleId, colour] of Object.entries(light.stil_renkleri)) {
+    assert.ok(spec.stiller[styleId], 'açık kapak renk eşlemesi tanımlı stile uygulanır: ' + styleId);
+    assert.ok(ALLOWED_COLORS.has(paletteColor(colour).toUpperCase()), 'açık kapak rengi paletten gelir: ' + colour);
+  }
 });
 
 function checkCoverSvg(document, expectedPaths, expectedBackground) {
@@ -2287,7 +2323,7 @@ test('şablon: bölüm, sayfalama, ayar, renk, yazı boyutu, tablo, kapak, numar
     /SVG yol çizgi kalınlığı onaylı değerle eşleşmelidir/);
 
   const shiftedSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
-  all(shiftedSvg, 'svg:g')[0].setAttribute('transform', 'matrix(0.62,0,0,0.62,500,500)');
+  all(shiftedSvg, 'svg:g')[0].setAttribute('transform', 'matrix(0.666,0,0,0.666,500,500)');
   assert.throws(() => checkCoverSvg(shiftedSvg, expectedPaths, expectedBg),
     /kapak SVG yedigen yerleşimi onaylı konumdan sapamaz/);
 
@@ -2617,15 +2653,10 @@ function checkModelQualification(policy, measurements = []) {
     const writerModels = new Set(writerRoles.flatMap((role) => policy.roller[role].nitelikli_modeller));
     assert.deepEqual(new Set(manual.nitelikli_modeller), writerModels, 'yöneticiye yalnızca nitelikli yazarlar sunulur');
   }
-  const reviewer = policy.roller.bagimsiz_denetci.secili;
-  for (const role of writerRoles) {
-    const writer = policy.roller[role].secili;
-    if (writer && reviewer) assert.notEqual(writer, reviewer, role + ': denetçi yazardan farklıdır');
-  }
   assert.equal(policy.nitelendirme.kiyas, 'test/fixtures/bilgin-executive-report-benchmark.json');
 }
 
-test('model rolleri: ölçüm olmadan hiçbir model nitelikli ya da seçili ilan edilmez; denetçi yazardan bağımsızdır', async () => {
+test('model rolleri: ölçüm olmadan hiçbir model nitelikli ya da seçili ilan edilmez', async () => {
   const benchmark = JSON.parse(await read(spec.model_politikasi.nitelendirme.kiyas));
   // 4I-0'da fikstürün olcumler alanı boştur; 4I-B tamamlandığında ölçüm kaydı ayrı sürümlü dosyadan verilir.
   checkModelQualification(spec.model_politikasi, benchmark.olcumler);
@@ -2648,7 +2679,7 @@ test('model rolleri: ölçüm olmadan hiçbir model nitelikli ya da seçili ilan
   assert.throws(() => checkModelQualification(missingAutoWriter, [
     { rol: 'rapor_yazari_yuksek_kalite', model: 'DeepSeek-V4.1-Flash-1017', sonuc: 'gecer' }
   ]), /rapor_yazari_otomatik rolü seçili olmalıdır/);
-  // Ayrı ölçüm kaydında geçen sonuç varsa tamamlanan nitelendirme geçer; denetçi yazardan farklı kalır.
+  // Ayrı ölçüm kaydında geçen sonuç varsa tamamlanan nitelendirme geçer.
   const measured = [{ rol: 'rapor_yazari_otomatik', model: 'DeepSeek-V4.1-Flash-1017', sonuc: 'gecer' }];
   assert.throws(() => checkModelQualification(completedPolicy, measured), /yalnızca nitelikli yazarlar/);
   completedPolicy.roller.rapor_yazari_kullanici_secimi.nitelikli_modeller = ['DeepSeek-V4.1-Flash-1017'];
@@ -2669,9 +2700,9 @@ test('belgeler: temel ilke mimari, yol haritası ve kabul çerçevesinde açık�
   }
 });
 
-test('belgeler: yol haritası 4I-0…4I-F artımlarını on altı başlıkla, durumları ve 4J sınırıyla kaydeder', async () => {
+test('belgeler: yol haritası 4I-0…4I-E artımlarını on altı başlıkla, durumları, iptal kaydı ve 4J sınırıyla kaydeder', async () => {
   const roadmap = await read(ROADMAP);
-  const increments = ['4I-0', '4I-A', '4I-B', '4I-C', '4I-D', '4I-E', '4I-F'];
+  const increments = ['4I-0', '4I-A', '4I-B', '4I-C', '4I-D', '4I-E'];
   const LABELS = ['Amaç ve kullanıcı değeri', 'İşlevsel kapsam', 'Yeniden kullanılan altyapı', 'Mimari sınırlar',
     'Beklenen dosya ve bileşenler', 'Gözlenebilir çıktılar', 'Gerekli referans görüntüleri ve varlıklar',
     'İşlevsel ve işlevsel olmayan kabul ölçütleri', 'Güvenlik ve yetki sınamaları', 'Doğal dil kalite gereksinimleri',
@@ -2685,9 +2716,19 @@ test('belgeler: yol haritası 4I-0…4I-F artımlarını on altı başlıkla, du
     if (index === 1) assert.match(section, /\*\*Durum: DOĞRULANDI\.\*\*/, '4I-A belirlenimci kapılarla doğrulandı');
     // 4I-B mühendislik uygulaması tamamlandı; kurum içi nitelendirme ve insan puanlaması beklediği için SÜRÜYOR'dur.
     if (index === 2) assert.match(section, /\*\*Durum: SÜRÜYOR\.\*\*/, '4I-B uygulandı, nitelendirme bekliyor');
-    if (index > 2) assert.match(section, /\*\*Durum: PLANLANDI\.\*\*/, `${increments[index]} henüz uygulanmadı`);
+    // 4I-C (DOCX) uygulandı; Microsoft Word ve markalı kabul beklediği için SÜRÜYOR'dur.
+    if (index === 3) {
+      assert.match(section, /^\n## 4I-C — Profesyonel kurumsal DOCX üretimi/u, '4I-C artık DOCX üretimidir');
+      assert.match(section, /\*\*Durum: SÜRÜYOR\.\*\*/, '4I-C uygulandı, Word ve markalı kabul bekliyor');
+    }
+    if (index > 3) assert.match(section, /\*\*Durum: PLANLANDI\.\*\*/, `${increments[index]} henüz uygulanmadı`);
   }
-  assert.match(roadmap, /4I-B ve 4I-C belirleyici kalite kapılarıdır/);
+  assert.match(roadmap, /\n## 4I-D — Yönetici Rapor Stüdyosu/u);
+  assert.match(roadmap, /\n## 4I-E — İsteğe bağlı geçici belge zenginleştirme/u);
+  assert.equal(/\n## 4I-F /u.test(roadmap), false, 'etkin 4I-F artımı yoktur');
+  assert.match(roadmap, /4I-B belirleyici kalite kapısıdır/);
+  // İptal edilen eski 4I-C yalnızca tarihsel kayıt olarak geçer ve birleştirilmiş gibi gösterilmez.
+  assert.match(roadmap, /Eski 4I-C \(orantılı doğrulama ve yerel onarım\) \*\*iptal edildi\*\*; PR #128 birleştirilmeden kapatıldı/u);
   const boundary = roadmap.slice(roadmap.indexOf('\n## Aşama 4J sınırı'));
   for (const item of ['arka plan', 'kalıcı rapor saklama', 'zamanlanmış', 'otomatik teslim', 'saklama ve silme', 'e-posta']) {
     assert.ok(boundary.toLocaleLowerCase('tr-TR').includes(item), `4J sınırı → ${item}`);

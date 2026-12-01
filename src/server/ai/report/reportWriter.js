@@ -17,8 +17,8 @@ import { AiError } from '../aiErrors.js';
  *
  * Yazar SQL çalıştırmaz, araç çağırmaz, veri istemez ve yetki kararı vermez. Kimlik, kapasite, süre sınırı,
  * iptal ve profil çözümü mevcut ağ geçidindedir (`completeChat`); bu modül ek yeniden deneme, daha güçlü
- * modele sessiz geçiş ya da sınır yükseltmesi yapmaz. Rapor başına yazım çağrısı tavanı 1'dir; 4I-C'nin
- * onarım ve denetim payı burada tüketilmez. Taslak, istem, not ve kanıt içeriği günlüğe yazılmaz.
+ * modele sessiz geçiş ya da sınır yükseltmesi yapmaz. Rapor başına model çağrısı tavanı 1'dir (yalnızca
+ * yazım; belge üretimi ve inceleme model çağırmaz). Taslak, istem, not ve kanıt içeriği günlüğe yazılmaz.
  */
 
 export const REPORT_WRITER_QUALITY = Object.freeze({ AUTOMATIC: 'otomatik', HIGH: 'yuksek_kalite' });
@@ -207,6 +207,8 @@ export function finalizeReportWriterResponse({ text, finishReason = null, plan, 
  * @param {AbortSignal|null} [input.signal] - İstemci iptali.
  * @param {number} [input.revalidationTimeoutMs] - Gönderim öncesi ve üretim sonrası yetki doğrulaması için üst süre sınırı (ms).
  * @returns {Promise<{ draft: object, plan: object, meta: object }>} Doğrulanmış taslak ve içeriksiz üstveri.
+ * Belge üretimi için çağıran, yazara verdiği kanıt paketinin içeriğini değiştirmeden kullanır.
+ * Kanıt anlık görüntüsü yazar sonucuna eklenmez.
  */
 export async function writeExecutiveReportDraft({
   evidencePackage,

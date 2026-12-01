@@ -1389,6 +1389,8 @@ export async function buildExecutiveReportEvidence({
     const activityScopeFields = buildScopeQualifier(activityScopeCodes);
     const comparisonScopeFields = buildScopeQualifier(comparisonScopeCodes);
 
+    // Dönem toplamı ve hareket ölçüsü ardışık kanıt kimlikleri alır. DOCX, tek projeli kapsamda
+    // niteleyicileri aynı olan toplamı ve proje satırını ayırmak için bu çekirdek çifti kullanır.
     const coreMetrics = [
       {
         _metricKey: 'period_completed',
