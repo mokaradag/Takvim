@@ -116,7 +116,8 @@ const negatives = new Map([
   ['q58', [change(/\| Yedi gün içinde terminli görev \|/u, '| İş sayısı |')]],
   ['q59', [change(/\*\*\d+\*\* yeni görev oluşturulmuştu/u, '**0** yeni görev oluşturulmuştu')]],
   ['q60', [omitLine(/^- \*\*Kapsam onayı/u), omitLine(/^- \*\*Yönlendirme/u)]],
-  ['q61', [change(/Your team currently has (\*\*\d+\*\*) overdue tasks/u, 'Ekibinizde $1 gecikmiş görev var')]],
+  ['q61', [change(/Your team currently has (\*\*\d+\*\*) overdue tasks/u, 'Ekibinizde $1 overdue tasks var'),
+    change(/Your team currently has (\*\*\d+\*\*) overdue tasks/u, 'Ekibinizde $1 gecikmiş görev var')]],
   ['q63', [() => 'Veriler okundu. 【R2】']],
   ['q62', [change(/gecikmiş durumda/u, 'tamamlanmış durumda'), change(/bugün başlayan yedi günlük dönemde/u, 'bu tarihte'),
     content => content + '\n\nGecikmiş görevi yok. 【R2】']],
@@ -267,8 +268,10 @@ test('ICE-3 yapısal beklentileri ekip kartını, eksik kart türünü ve bilinm
   assert.ok(ice3ExpectationProblems({ expect: { scopeComparison: [] }, finish: 'stop', evidence: [], view }).some(problem => /karşılaştırmada/u.test(problem)));
   const noTeam = (content, evidence = []) => ice3ExpectationProblems({ expect: { noTeamData: true }, finish: 'stop', view, evidence, content });
   assert.deepEqual(noTeam('Bu ekip için yönetim kapsamınız bulunmuyor.'), []);
+  assert.deepEqual(noTeam('You do not have a management scope for this team or organizational level, so Bilgin cannot analyze it. You can ask about your own tasks or about projects you can access.'), []);
   assert.ok(noTeam('Ekibinizin 2 gecikmiş görevi var. 【R1】', evidence).length);
   assert.ok(noTeam('Ekibinizin gecikmiş görevleri yok.').length);
+  assert.ok(noTeam('Bu ekip için yönetim kapsamınız bulunmuyor. Ekibinizin gecikmiş görevleri yok.').length);
 });
 
 test('ICE-3 beklentisi kısmi önizlemeyi kendi atfına, boş nüfusu açık sıfır kanıtına bağlar', () => {

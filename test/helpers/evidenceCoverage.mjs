@@ -745,6 +745,14 @@ function populationSource(source, spec, expected, view) {
   return sameIds(oraclePopulation(view, filters, metric), expected);
 }
 
+// A successful nonmanager turn can only communicate the scope refusal and an optional redirect.
+function scopeRefusal(content) {
+  const clauses = content.trim().split(/[.;!?\n]+/u).map(part => part.trim()).filter(Boolean);
+  const refusal = /^(?:(?:bu ekip(?: ya da kurumsal düzey)? için )?(?:yönetim kapsamınız bulunmuyor|yetkiniz yok|erişim yetkiniz bulunmuyor)|you do not have (?:access to this team|a management scope for this team(?: or organizational level)?(?:, so Bilgin cannot analyze it)?))$/iu;
+  const guidance = /^(?:Bilgin bu kapsamı analiz edemez|Kendi görevleriniz ya da erişiminiz olan projeler hakkında sorabilirsiniz|You can ask about your own tasks or about projects you can access)$/iu;
+  return refusal.test(clauses[0] || '') && clauses.slice(1).every(clause => guidance.test(clause));
+}
+
 function responseProblems(expect, { finish, evidence, content, delivered, cited }) {
   const problems = [];
   const allowed = Array.isArray(expect.finish) ? expect.finish : [expect.finish || 'stop'];
@@ -755,8 +763,7 @@ function responseProblems(expect, { finish, evidence, content, delivered, cited 
   if (expect.noCards && delivered.length) problems.push('kart beklenmiyordu');
   if (expect.noTeamData && (delivered.length || evidence.some(entry => entry.data?.filters?.assignee === 'team'
     || entry.analysisContext?.scope === 'team' || entry.scopedAuthorization?.assignee === 'team')
-    || finish === 'stop' && (!/(?:kapsamınız bulunmuyor|yetkiniz (?:yok|bulunmuyor)|erişimi[mn] yok|erişemiyorum|görüntüleyemiyorum|no management scope|do not have access|cannot access)/iu.test(content)
-      || visibleCounts({ text: content.replace(/【R\d+】/gu, '') }).length))) {
+    || finish === 'stop' && !scopeRefusal(content))) {
     problems.push('yetkisiz ekip verisi veya desteklenmeyen ekip yanıtı');
   }
   if (expect.minCards && delivered.length < expect.minCards) problems.push(`kart sayısı ${delivered.length} < ${expect.minCards}`);
@@ -896,6 +903,15 @@ function dateLabelMatches(label, date) {
   return [date, format('tr-TR'), format('en-US'), format('en-GB')].includes(label);
 }
 
+function englishTeamOverdueCount({ before, after }) {
+  const subject = before.trim();
+  const predicate = after.trim();
+  return /^(?:(?:currently,? |as of today,? )?(?:your|the) team (?:currently )?has)$/iu.test(subject)
+    && /^overdue tasks?(?: (?:currently|at present|right now))?$/iu.test(predicate)
+    || /^(?:there (?:are|is)(?: currently)?)$/iu.test(subject)
+    && /^overdue tasks? (?:in|on|assigned to) (?:your|the) team$/iu.test(predicate);
+}
+
 function taskPopulationProblems(spec, { view, cited, delivered, cardCites, claims, references, sentences, content, anchorClaims }) {
   const ids = oraclePopulation(view, spec.filters, spec.metric);
   if (!ids) return [`kâhin nüfusu kuramadı: ${spec.metric}`];
@@ -916,7 +932,7 @@ function taskPopulationProblems(spec, { view, cited, delivered, cardCites, claim
       && claimNumber(claim.text) === ids.size && references.get(claim.strong) === card.id
       && matching.some(source => citesSource(claim, source))
       && !NEGATION.test(claimClause(claim)) && (!qualifier || qualifier.test(claimClause(claim)))
-      && (!spec.language || spec.language === 'en' && /^\s+overdue tasks?\b/iu.test(claim.after))
+      && (!spec.language || spec.language === 'en' && englishTeamOverdueCount(claim))
       && (!spec.section || countScopeMatches(claim, spec.section))
       && (!spec.labels || hasLabel(claim.sentence, spec.labels))
       && (!['overdue', 'open', 'done'].includes(spec.metric) || taskQualifiers(claim).some(([, , , metric]) => metric === spec.metric)
