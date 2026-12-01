@@ -1706,8 +1706,11 @@ export function renderComposition(composition, validated, { bind = false } = {})
     bindings.push(...staged);
     return candidate;
   };
-  const citedFindingSentences = (block) => block.sentences
-    .map((sentence) => markedSentence(sentence) + ' ' + citation(sentence.evidenceIds)).join(' ');
+  const citedFindingSentences = (block) => {
+    if (!Array.isArray(block?.sentences) || !block.sentences.length) return block?.markdown ?? '';
+    return block.sentences.map((sentence) => [markedSentence(sentence), citation(sentence.evidenceIds ?? [])]
+      .filter(Boolean).join(' ')).filter(Boolean).join(' ');
+  };
   const noticeEntries = (detail) => {
     if (!detail?.notices?.length) return [];
     const plain = detail.notices.join(' ');

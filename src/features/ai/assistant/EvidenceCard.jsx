@@ -177,7 +177,8 @@ function StatusComposition({ card }) {
 function PeopleSection({ card }) {
   const unresolved = card.items.filter((item) => item.unresolvedAssignees || item.assignment === 'unresolved').length;
   const hasChips = Boolean(card.people.length || card.unassigned || card.undisclosed || unresolved);
-  const partial = card.peopleClipped || card.items.some((item) => item.hiddenAssignees || item.unresolvedAssignees || item.assignment === 'undisclosed' || item.assignment === 'unresolved');
+  const partial = card.peopleClipped || card.items.some((item) => item.hiddenAssignees || item.unresolvedAssignees
+    || item.assignment === 'undisclosed' || item.assignment === 'unresolved' || (!card.people.length && item.assigneesClipped));
   if (!hasChips && !partial) return null;
   // Çubuk yalnızca kişi listesi ve görev nüfusu tamsa ve karşılaştırılacak en az iki kişi varsa çizilir; kısmi önizlemede sayı
   // "en az" değerdir.
@@ -391,9 +392,9 @@ function CompareBars({ card }) {
 function FactSummary({ card }) {
   const compare = card.kind === 'compare';
   const values = card.metrics.map((metric) => metric.n);
-  const direction = compare && values.every((value) => value != null) ? Math.sign(values[1] - values[0]) : 0;
+  const direction = compare && values.every((value) => value != null) ? Math.sign(values.at(-1) - values[0]) : 0;
   const DirectionIcon = direction > 0 ? Icons.ArrowUp : direction < 0 ? Icons.ArrowDown : null;
-  const [numerator, denominator] = card.metrics;
+  const [numerator, denominator, ...otherMetrics] = card.metrics;
   const charted = compare ? values.every((value) => value != null)
     : numerator.n != null && denominator.n > 0 && numerator.n <= denominator.n;
   return (
@@ -403,7 +404,10 @@ function FactSummary({ card }) {
         <span className="ice-hero-value">{card.result}</span>
       </div>
       {!charted ? <MetricList metrics={card.metrics} /> : compare
-        ? <CompareBars card={card} /> : <RatioBar numerator={numerator} denominator={denominator} />}
+        ? <CompareBars card={card} /> : <>
+          <RatioBar numerator={numerator} denominator={denominator} />
+          {otherMetrics.length > 0 && <MetricList metrics={otherMetrics} />}
+        </>}
       {card.formula && <p className="ice-formula"><span className="ice-section-label">{compare ? 'Değişim' : 'Hesaplama'}</span><span className="ice-formula-text">{card.formula}</span></p>}
       {card.note && <p className="ice-section-hint ice-note">{card.note}</p>}
       <Notices card={card} preview={false} />

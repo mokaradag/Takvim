@@ -88,6 +88,25 @@ test('kanıt bağı yalnızca kendi tam anlatım bloğuna uygulanır', async (t)
 
 /* ── Sunucunun önermeleri ─────────────────────────────────────────────── */
 
+test('bulgu atıfları yalnızca kendi cümlelerine eklenir ve cümlesiz blok metni korunur', async t => {
+  const composition = await overdueSheet(t);
+  const validated = validateComposition(composition, coveringBlocks(composition.view));
+  assert.equal(validated.ok, true);
+  const render = intro => renderComposition({ ...composition, render: { ...composition.render,
+    synthesis: { intro, findings: [] } } }, validated).text;
+  for (const sentences of [undefined, []]) {
+    const text = render({ markdown: 'Doğrulanmış bulgu.', sentences, evidenceIds: ['R9'] });
+    assert.ok(text.startsWith('Doğrulanmış bulgu.\n\n'));
+    assert.doesNotMatch(text, /【R9】/u);
+  }
+  const text = render({ evidenceIds: ['R8', 'R9'], sentences: [
+    { markdown: 'Birinci bulgu.', evidenceIds: ['R8'] },
+    { markdown: 'Atıfsız cümle.', evidenceIds: [] },
+    { markdown: 'Son bulgu.', evidenceIds: ['R9'] }
+  ] });
+  assert.ok(text.startsWith('Birinci bulgu. 【R8】 Atıfsız cümle. Son bulgu. 【R9】\n\n'));
+});
+
 test('Örnek A: sayım ve en uzun/en kısa gecikme sunucunun önermeleridir; değer, ad ve ilişki modelden gelmez', async (t) => {
   const composition = await overdueSheet(t);
   // Analist paragrafının bütün malzemesi sunucudandır: sayım, uçlar, ortalama, bir hafta eşiği ve proje yoğunlaşması.

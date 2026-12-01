@@ -29,7 +29,7 @@ import { executiveBenchmarkSeed, EXEC_PROFILES } from '../test/helpers/executive
 import { temporalBenchmarkSeed, TEMPORAL_PROFILES } from '../test/helpers/temporalBenchmarkSeed.mjs';
 import { ice3QualificationSeed, ICE3_PROFILES } from '../test/helpers/ice3QualificationSeed.mjs';
 import { descriptorOracleProblems, oracleView } from '../test/helpers/evidenceOracle.mjs';
-import { accountAnswer, claimNumber, descriptorCardSelections, descriptorCitationIds, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems, qualificationPresentation, qualificationTurn, selectEvidenceCases, taskClaimProblems } from '../test/helpers/evidenceCoverage.mjs';
+import { accountAnswer, claimNumber, descriptorCardSelections, descriptorCitationIds, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems, qualificationPresentation, qualificationTurn, recordQualificationTurn, selectEvidenceCases, taskClaimProblems } from '../test/helpers/evidenceCoverage.mjs';
 import { temporalViolations, temporalPopulationViolations } from '../test/helpers/temporalScenario.mjs';
 import { expectedAnalysisLayers, phase4eConversation, turnViolations } from '../test/helpers/phase4eScenario.mjs';
 import { qualificationProvider } from './answer-composition-qualification.mjs';
@@ -96,6 +96,8 @@ for (const [index, item] of selected.entries()) {
     summary.attempted += 1;
     const rounds = [];
     const turns = entry.turns = [];
+    const replay = { id: item.id, data: item.data, profile: item.profile, turns: [] };
+    recorded.push(replay);
     const routing = { planner: true, dry: false, escalations: 0 };
     try {
       const today = item.ice3 ? ice3.today : item.data === 'temporal' ? temporal.today : item.data === 'executive' ? executive.today : process.env.UI_RUN_DAY ? uiRunDay() : businessDate(NOW);
@@ -113,10 +115,11 @@ for (const [index, item] of selected.entries()) {
       for (const [turnIndex, turn] of (item.turns || []).slice(0, -1).entries()) {
         const traceStart = consoleLines.length;
         const earlier = await ask({ text: turn.text }, turnOptions);
-        if (!view) continue;
         const content = String(earlier.answer.content || '');
         const finish = earlier.answer.finishReason;
         const cards = earlier.done.evidenceCards || null;
+        recordQualificationTurn(replay, turnIndex + 1, { text: turn.text, content, finish, evidenceCards: cards });
+        if (!view) continue;
         const normalized = cards ? normalizeEvidenceCards(cards) : null;
         const problems = [...descriptorProblems(content, cards), ...descriptorOracleProblems(normalized, view, earlier.evidence, descriptorCitationIds(content, normalized), descriptorCardSelections(content, normalized)).problems];
         const expectedClaim = fixtureTaskExpectation({ evidence: earlier.evidence, seed, sicil, today });
@@ -131,6 +134,7 @@ for (const [index, item] of selected.entries()) {
       const content = String(result.answer.content || '');
       const finish = result.answer.finishReason;
       const cards = result.done.evidenceCards || null;
+      recordQualificationTurn(replay, item.turns?.length || 1, { text: item.text, content, finish, evidenceCards: cards }, true);
       const expected = item.ice3 ? {} : item.expect || {};
       const analysisPlan = item.ice3 ? null : item.plan?.analysis;
       const problems = [...earlierProblems, ...descriptorProblems(content, cards)];
@@ -184,7 +188,6 @@ for (const [index, item] of selected.entries()) {
         missing: allClaims.filter(claim => claim.category === 'taskCount' && claim.result === 'beklenmedik-bağsız').length };
       entry.wrong = allClaims.filter(claim => claim.result === 'yanlış-bağlı').map(({ text, reason, turn }) => ({ text, reason, ...(turn ? { turn } : {}) }));
       entry.missing = allClaims.filter(claim => claim.result === 'beklenmedik-bağsız').map(({ text, sentence, turn }) => ({ text, sentence, ...(turn ? { turn } : {}) }));
-      recorded.push({ id: item.id, data: item.data, profile: item.profile, text: item.text, content, finish, evidenceCards: cards });
       assert.equal(rounds.some(round => round.infrastructure && round.purpose !== 'compose'), false, 'planlayıcı altyapı hatası');
       assert.equal(routing.escalations, 0, 'derin modele devir nitelendirmeye girmez');
       if (!item.ice3) assert.equal(finish, expected.finish || 'stop', 'vaka beklenen biçimde tamamlanmalı');

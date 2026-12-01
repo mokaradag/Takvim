@@ -768,7 +768,7 @@ function anchorVisible(element) {
   let outsideFixed = window.getComputedStyle(element).position === 'fixed';
   for (let node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
     const style = window.getComputedStyle(node);
-    if (outsideFixed && !createsFixedContainingBlock(style)) continue;
+    if (style.display === 'contents' || (outsideFixed && !createsFixedContainingBlock(style))) continue;
     outsideFixed = style.position === 'fixed';
     const clipY = clips(style.overflowY);
     const clipX = clips(style.overflowX);

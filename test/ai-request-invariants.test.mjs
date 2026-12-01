@@ -168,6 +168,19 @@ test("gruplama boyutu ayrı ölçü değil grup etiketidir", () => {
     [[], { tool: 'rota_task_analytics', groupBy: 'priority', collection: 'groups' }, ['tasks.total']]);
 });
 
+test('iş yükü sıralaması eksik ölçüyü reddeder, artan sıralama kadro sayfasını okur', () => {
+  const base = { operation: 'rank', metrics: ['tasks.open'], filters: { assignee: 'team' },
+    population: { tool: 'rota_workload_summary', collection: 'people' } };
+  const read = request => populationServer.derivedReads(request, [], { today: REQUEST_TODAY });
+  for (const rank of [null, {}, { order: 'asc' }, { metric: 'tasks.open', order: 'invalid' }]) {
+    assert.deepEqual(read({ ...base, rank }), []);
+  }
+  for (const order of ['asc', 'desc']) {
+    const request = parsedRequest({ ...base, rank: { metric: 'tasks.open', order } });
+    assert.deepEqual(read(request), [{ name: 'rota_workload_summary', args: { assignee: 'team', ...(order === 'asc' ? { limit: 25 } : {}) } }]);
+  }
+});
+
 test("adlı kayıt türüne göre gruplama kayıt başına toplamdır; kayıt adı öznedir", () => {
   const projects = [{ type: 'project', text: 'Radar Modernizasyonu' }, { type: 'project', text: 'Okuma Projesi' }];
   const perProject = complete({ operation: 'list', metrics: ['project.name', 'tasks.total'], population: { tool: 'rota_task_analytics', collection: 'groups', groupBy: 'project' },

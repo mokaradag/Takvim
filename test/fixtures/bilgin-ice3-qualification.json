@@ -32,7 +32,8 @@
       "metric": "open",
       "filters": {
        "assignee": "me"
-      }
+      },
+      "count": true
      }
     ]
    }
@@ -71,7 +72,8 @@
       "metric": "overdue",
       "filters": {
        "assignee": "me"
-      }
+      },
+      "list": true
      }
     ]
    }
@@ -144,7 +146,8 @@
       "metric": "total",
       "filters": {
        "assignee": "unassigned"
-      }
+      },
+      "count": true
      }
     ]
    }
@@ -194,6 +197,13 @@
     ],
     "workloadScope": {
      "assignee": "team"
+    },
+    "workloadResult": {
+     "scope": {
+      "assignee": "team"
+     },
+     "metric": "open",
+     "mode": "max"
     }
    }
   },
@@ -217,6 +227,13 @@
    "expect": {
     "workloadScope": {
      "assignee": "team"
+    },
+    "workloadResult": {
+     "scope": {
+      "assignee": "team"
+     },
+     "metric": "overdue",
+     "mode": "max"
     }
    }
   },
@@ -306,6 +323,15 @@
    "expect": {
     "cards": [
      "project"
+    ],
+    "groupedResults": [
+     {
+      "group": "portfolio",
+      "metrics": [
+       "open",
+       "done"
+      ]
+     }
     ]
    }
   },
@@ -357,7 +383,21 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "groupedResults": [
+     {
+      "group": "department",
+      "filters": {
+       "assignee": "team",
+       "teamLevel": "directorate"
+      },
+      "metrics": [
+       "open",
+       "overdue"
+      ]
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -379,6 +419,15 @@
    "expect": {
     "cards": [
      "project"
+    ],
+    "groupedResults": [
+     {
+      "group": "portfolio",
+      "metrics": [
+       "overdue"
+      ],
+      "concentration": true
+     }
     ]
    }
   },
@@ -410,7 +459,14 @@
        ]
       }
      }
-    ]
+    ],
+    "upcomingMilestones": {
+     "milestone": true,
+     "statuses": [
+      "todo",
+      "in_progress"
+     ]
+    }
    }
   },
   {
@@ -545,7 +601,8 @@
        "statuses": [
         "done"
        ]
-      }
+      },
+      "count": true
      },
      {
       "metric": "total",
@@ -553,7 +610,17 @@
        "dateField": "createdAt",
        "dateFrom": "2026-08-01",
        "dateTo": "2026-08-31"
-      }
+      },
+      "count": true
+     },
+     {
+      "metric": "done",
+      "filters": {
+       "dateField": "createdAt",
+       "dateFrom": "2026-08-01",
+       "dateTo": "2026-08-31"
+      },
+      "count": true
      }
     ]
    }
@@ -728,7 +795,8 @@
         "en": "September 2026"
        }
       }
-     ]
+     ],
+     "withholdTotal": true
     }
    }
   },
@@ -739,17 +807,16 @@
    "category": "analitik",
    "text": "Hangi iki proje arasında en büyük performans farkı var?",
    "plan": {
-    "intent": "rota",
+    "intent": "clarify",
     "language": "tr",
-    "analysis": {
-     "scope": "projects",
-     "focus": [
-      "projects",
-      "status"
-     ]
+    "clarify": {
+     "reason": "ambiguous"
     }
    },
-   "expect": {}
+   "expect": {
+    "finish": "clarification",
+    "noCards": true
+   }
   },
   {
    "profile": "B",
@@ -770,6 +837,13 @@
    "expect": {
     "workloadScope": {
      "assignee": "team"
+    },
+    "workloadResult": {
+     "scope": {
+      "assignee": "team"
+     },
+     "metric": "open",
+     "mode": "share"
     }
    }
   },
@@ -1211,7 +1285,33 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "groupedResults": [
+     {
+      "group": "department",
+      "filters": {
+       "assignee": "team",
+       "teamLevel": "directorate"
+      },
+      "metrics": [
+       "open",
+       "overdue"
+      ]
+     },
+     {
+      "group": "project",
+      "filters": {
+       "assignee": "team",
+       "teamLevel": "directorate"
+      },
+      "metrics": [
+       "open",
+       "overdue"
+      ],
+      "leader": "overdue"
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1590,7 +1690,8 @@
     "populations": [
      {
       "metric": "openWithoutTargetFinish",
-      "filters": {}
+      "filters": {},
+      "count": true
      }
     ]
    }
@@ -1801,7 +1902,18 @@
    },
    "detail": "detailed",
    "expect": {
-    "minCards": 10
+    "minCards": 10,
+    "groupedResults": [
+     {
+      "group": "portfolio",
+      "metrics": [
+       "open",
+       "overdue",
+       "done",
+       "dueNext7Days"
+      ]
+     }
+    ]
    }
   },
   {
@@ -1823,7 +1935,68 @@
      "compare": "last_month"
     }
    },
-   "expect": {}
+   "expect": {
+    "periodMeasures": [
+     {
+      "metric": "total",
+      "filters": {
+       "dateField": "actualFinish",
+       "dateFrom": "2026-08-01",
+       "dateTo": "2026-08-31",
+       "statuses": [
+        "done"
+       ]
+      },
+      "labels": {
+       "tr": "Ağustos 2026",
+       "en": "August 2026"
+      },
+      "measure": "done"
+     },
+     {
+      "metric": "total",
+      "filters": {
+       "dateField": "createdAt",
+       "dateFrom": "2026-08-01",
+       "dateTo": "2026-08-31"
+      },
+      "labels": {
+       "tr": "Ağustos 2026",
+       "en": "August 2026"
+      },
+      "measure": "created"
+     },
+     {
+      "metric": "total",
+      "filters": {
+       "dateField": "actualFinish",
+       "dateFrom": "2026-09-01",
+       "dateTo": "2026-09-30",
+       "statuses": [
+        "done"
+       ]
+      },
+      "labels": {
+       "tr": "Eylül 2026",
+       "en": "September 2026"
+      },
+      "measure": "done"
+     },
+     {
+      "metric": "total",
+      "filters": {
+       "dateField": "createdAt",
+       "dateFrom": "2026-09-01",
+       "dateTo": "2026-09-30"
+      },
+      "labels": {
+       "tr": "Eylül 2026",
+       "en": "September 2026"
+      },
+      "measure": "created"
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1947,7 +2120,8 @@
     "finish": [
      "stop",
      "clarification"
-    ]
+    ],
+    "projectSelection": "Ortak Platform"
    }
   },
   {
@@ -2012,7 +2186,26 @@
        "teamLevel": "unit"
       }
      }
-    ]
+    ],
+    "workloadResult": {
+     "scope": {
+      "assignee": "team",
+      "teamLevel": "unit"
+     },
+     "metric": "dueNext7Days",
+     "mode": "owners"
+    },
+    "taskOwners": {
+     "metric": "dueNext7Days",
+     "filters": {
+      "assignee": "team",
+      "teamLevel": "unit"
+     },
+     "preview": {
+      "metric": "due",
+      "limit": 8
+     }
+    }
    }
   },
   {
@@ -2040,7 +2233,11 @@
        "assignee": "team"
       },
       "count": true,
-      "list": true
+      "list": true,
+      "preview": {
+       "metric": "overdueDays",
+       "limit": 8
+      }
      }
     ]
    }
@@ -2158,7 +2355,8 @@
       "metric": "overdue",
       "filters": {
        "assignee": "team"
-      }
+      },
+      "count": true
      }
     ]
    }
@@ -2231,7 +2429,10 @@
      "operands": [
       {
        "metric": "total",
-       "labels": { "tr": "14–20 Eylül 2026", "en": "14–20 September 2026" },
+       "labels": {
+        "tr": "14–20 Eylül 2026",
+        "en": "14–20 September 2026"
+       },
        "filters": {
         "assignee": "team",
         "dateField": "actualFinish",
@@ -2244,7 +2445,10 @@
       },
       {
        "metric": "total",
-       "labels": { "tr": "21–27 Eylül 2026", "en": "21–27 September 2026" },
+       "labels": {
+        "tr": "21–27 Eylül 2026",
+        "en": "21–27 September 2026"
+       },
        "filters": {
         "assignee": "team",
         "dateField": "actualFinish",
@@ -2287,7 +2491,24 @@
        "assignee": "team"
       }
      }
-    ]
+    ],
+    "workloadResult": {
+     "scope": {
+      "assignee": "team"
+     },
+     "metric": "dueNext7Days",
+     "mode": "owners"
+    },
+    "taskOwners": {
+     "metric": "dueNext7Days",
+     "filters": {
+      "assignee": "team"
+     },
+     "preview": {
+      "metric": "due",
+      "limit": 8
+     }
+    }
    }
   }
  ]

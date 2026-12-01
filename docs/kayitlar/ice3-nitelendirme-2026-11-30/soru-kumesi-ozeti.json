@@ -1,36 +1,44 @@
 {
  "scenarios": 71,
  "passed": 71,
+ "failed": 0,
+ "skipped": 0,
  "turns": 73,
- "anchors": 658,
- "cards": 524,
+ "terminalOutcomes": {
+  "stop": 62,
+  "unsupported": 3,
+  "clarification": 5,
+  "unavailable": 1
+ },
+ "anchors": 574,
+ "cards": 459,
  "kinds": {
-  "tasks": 255,
-  "task": 42,
+  "tasks": 224,
+  "task": 43,
   "people": 34,
-  "person": 13,
-  "project": 69,
-  "calc": 60,
-  "projects": 36,
+  "project": 58,
+  "calc": 53,
+  "projects": 32,
   "units": 5,
   "unit": 8,
   "compare": 2
  },
- "oracleItems": 4482,
+ "oracleItems": 3987,
  "totals": {
-  "taskCount|doğru-bağlı": 81,
-  "name|biçim-doğrulandı": 166,
-  "other|bağsız": 81,
-  "name|bağsız": 59,
-  "taskCount|biçim-doğrulandı": 146,
-  "name|doğru-bağlı": 32,
-  "entityCount|biçim-doğrulandı": 74,
-  "taskCount|gerekçeli-bağsız": 23,
-  "percent|doğru-bağlı": 70,
-  "other|biçim-doğrulandı": 89,
-  "percent|bağsız": 9,
-  "name|ölçüm-dışı": 4,
-  "other|ölçüm-dışı": 2
+  "taskCount|doğru-bağlı": 79,
+  "name|biçim-doğrulandı": 132,
+  "other|bağsız": 83,
+  "name|bağsız": 61,
+  "taskCount|biçim-doğrulandı": 118,
+  "name|doğru-bağlı": 33,
+  "entityCount|biçim-doğrulandı": 70,
+  "entityCount|bağsız": 1,
+  "taskCount|gerekçeli-bağsız": 19,
+  "percent|bağsız": 8,
+  "percent|doğru-bağlı": 63,
+  "other|biçim-doğrulandı": 79,
+  "name|ölçüm-dışı": 7,
+  "other|ölçüm-dışı": 3
  },
  "report": [
   {
@@ -39,6 +47,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 1,
      "cards": 1,
      "kinds": {
@@ -50,6 +59,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -58,6 +68,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -73,6 +84,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -81,6 +93,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
@@ -88,6 +101,7 @@
      "claims": {}
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -96,6 +110,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 1,
      "cards": 1,
      "kinds": {
@@ -107,6 +122,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -115,6 +131,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -130,6 +147,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -138,6 +156,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -149,6 +168,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -157,6 +177,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 4,
      "cards": 4,
      "kinds": {
@@ -174,6 +195,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -182,20 +204,17 @@
    "turns": [
     {
      "finish": "stop",
-     "anchors": 25,
-     "cards": 25,
-     "kinds": {
-      "person": 13,
-      "tasks": 12
-     },
-     "oracleItems": 158,
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
      "claims": {
-      "name|biçim-doğrulandı": 13,
-      "taskCount|biçim-doğrulandı": 12,
-      "taskCount|gerekçeli-bağsız": 1
+      "entityCount|bağsız": 1
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -203,27 +222,16 @@
    "category": "iş-yükü",
    "turns": [
     {
-     "finish": "stop",
-     "anchors": 20,
-     "cards": 17,
-     "kinds": {
-      "project": 5,
-      "calc": 3,
-      "tasks": 7,
-      "people": 2
-     },
-     "oracleItems": 88,
-     "claims": {
-      "name|biçim-doğrulandı": 8,
-      "taskCount|gerekçeli-bağsız": 1,
-      "percent|doğru-bağlı": 3,
-      "taskCount|biçim-doğrulandı": 6,
-      "other|biçim-doğrulandı": 1,
-      "entityCount|biçim-doğrulandı": 2,
-      "other|bağsız": 1
-     }
+     "finish": "unsupported",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {}
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -232,6 +240,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -243,6 +252,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -251,6 +261,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 36,
      "cards": 24,
      "kinds": {
@@ -273,6 +284,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -281,6 +293,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 10,
      "cards": 10,
      "kinds": {
@@ -294,6 +307,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -302,6 +316,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 12,
      "cards": 9,
      "kinds": {
@@ -321,6 +336,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -329,6 +345,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 27,
      "cards": 19,
      "kinds": {
@@ -354,6 +371,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -362,6 +380,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 32,
      "cards": 22,
      "kinds": {
@@ -385,6 +404,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -393,6 +413,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -406,6 +427,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -414,6 +436,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -427,6 +450,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -435,6 +459,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 6,
      "cards": 6,
      "kinds": {
@@ -450,6 +475,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -458,6 +484,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -472,6 +499,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -480,6 +508,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 1,
      "cards": 1,
      "kinds": {
@@ -493,6 +522,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -501,25 +531,27 @@
    "turns": [
     {
      "finish": "stop",
-     "anchors": 13,
+     "final": true,
+     "anchors": 9,
      "cards": 9,
      "kinds": {
       "tasks": 6,
       "calc": 2,
       "task": 1
      },
-     "oracleItems": 171,
+     "oracleItems": 168,
      "claims": {
-      "taskCount|biçim-doğrulandı": 2,
-      "percent|doğru-bağlı": 2,
-      "other|biçim-doğrulandı": 4,
       "taskCount|doğru-bağlı": 4,
+      "taskCount|biçim-doğrulandı": 1,
+      "percent|doğru-bağlı": 2,
+      "other|biçim-doğrulandı": 1,
       "other|bağsız": 2,
       "name|doğru-bağlı": 1,
       "name|bağsız": 1
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -528,18 +560,21 @@
    "turns": [
     {
      "finish": "stop",
-     "anchors": 1,
-     "cards": 1,
+     "final": true,
+     "anchors": 2,
+     "cards": 2,
      "kinds": {
-      "tasks": 1
+      "tasks": 2
      },
-     "oracleItems": 1,
+     "oracleItems": 18,
      "claims": {
-      "taskCount|gerekçeli-bağsız": 2,
-      "taskCount|biçim-doğrulandı": 1
+      "taskCount|biçim-doğrulandı": 2,
+      "other|bağsız": 4,
+      "taskCount|gerekçeli-bağsız": 1
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -547,29 +582,16 @@
    "category": "analitik",
    "turns": [
     {
-     "finish": "stop",
-     "anchors": 36,
-     "cards": 24,
-     "kinds": {
-      "project": 6,
-      "calc": 4,
-      "tasks": 10,
-      "projects": 4
-     },
-     "oracleItems": 242,
-     "claims": {
-      "name|biçim-doğrulandı": 13,
-      "taskCount|gerekçeli-bağsız": 1,
-      "percent|bağsız": 1,
-      "percent|doğru-bağlı": 4,
-      "taskCount|biçim-doğrulandı": 7,
-      "other|biçim-doğrulandı": 5,
-      "entityCount|biçim-doğrulandı": 4,
-      "taskCount|doğru-bağlı": 3,
-      "other|bağsız": 1
-     }
+     "finish": "clarification",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {}
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -578,6 +600,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -589,6 +612,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -596,21 +620,16 @@
    "category": "analitik",
    "turns": [
     {
-     "finish": "stop",
-     "anchors": 4,
-     "cards": 4,
-     "kinds": {
-      "tasks": 4
-     },
-     "oracleItems": 42,
-     "claims": {
-      "taskCount|biçim-doğrulandı": 3,
-      "other|bağsız": 2,
-      "other|biçim-doğrulandı": 1,
-      "taskCount|gerekçeli-bağsız": 1
-     }
+     "finish": "unsupported",
+     "final": true,
+     "anchors": 0,
+     "cards": 0,
+     "kinds": {},
+     "oracleItems": 0,
+     "claims": {}
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -619,6 +638,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 23,
      "cards": 20,
      "kinds": {
@@ -642,6 +662,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -650,6 +671,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 6,
      "cards": 6,
      "kinds": {
@@ -667,6 +689,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -675,6 +698,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 51,
      "cards": 40,
      "kinds": {
@@ -701,6 +725,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -709,6 +734,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 29,
      "cards": 21,
      "kinds": {
@@ -734,6 +760,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -742,6 +769,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 8,
      "cards": 6,
      "kinds": {
@@ -761,6 +789,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -769,6 +798,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -784,6 +814,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -792,6 +823,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -807,6 +839,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -815,6 +848,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -830,6 +864,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -838,6 +873,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -849,6 +885,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -857,6 +894,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -868,6 +906,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -876,6 +915,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -887,6 +927,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -895,6 +936,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 27,
      "cards": 19,
      "kinds": {
@@ -920,6 +962,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -928,6 +971,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 27,
      "cards": 19,
      "kinds": {
@@ -953,6 +997,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -961,6 +1006,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 26,
      "cards": 22,
      "kinds": {
@@ -982,6 +1028,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -990,6 +1037,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 32,
      "cards": 26,
      "kinds": {
@@ -1015,6 +1063,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1023,6 +1072,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": false,
      "anchors": 7,
      "cards": 7,
      "kinds": {
@@ -1040,6 +1090,7 @@
     },
     {
      "finish": "stop",
+     "final": true,
      "anchors": 3,
      "cards": 2,
      "kinds": {
@@ -1055,6 +1106,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1063,6 +1115,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": false,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -1075,6 +1128,7 @@
     },
     {
      "finish": "clarification",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
@@ -1085,6 +1139,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1093,6 +1148,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
@@ -1102,6 +1158,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1110,6 +1167,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 2,
      "cards": 2,
      "kinds": {
@@ -1122,6 +1180,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1130,6 +1189,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 12,
      "cards": 7,
      "kinds": {
@@ -1146,6 +1206,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1154,6 +1215,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 3,
      "cards": 3,
      "kinds": {
@@ -1168,6 +1230,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1176,6 +1239,7 @@
    "turns": [
     {
      "finish": "clarification",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
@@ -1186,6 +1250,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1193,14 +1258,19 @@
    "category": "sınır",
    "turns": [
     {
-     "finish": "grounding_failed",
+     "finish": "clarification",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
      "oracleItems": 0,
-     "claims": {}
+     "claims": {
+      "name|ölçüm-dışı": 3,
+      "other|ölçüm-dışı": 1
+     }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1209,6 +1279,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 4,
      "cards": 4,
      "kinds": {
@@ -1226,6 +1297,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1233,14 +1305,19 @@
    "category": "sınır",
    "turns": [
     {
-     "finish": "grounding_failed",
+     "finish": "stop",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
      "oracleItems": 0,
-     "claims": {}
+     "claims": {
+      "name|bağsız": 1,
+      "taskCount|gerekçeli-bağsız": 1
+     }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1249,6 +1326,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 1,
      "cards": 1,
      "kinds": {
@@ -1260,6 +1338,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1268,6 +1347,7 @@
    "turns": [
     {
      "finish": "unavailable",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
@@ -1275,6 +1355,7 @@
      "claims": {}
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1283,6 +1364,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 27,
      "cards": 22,
      "kinds": {
@@ -1301,6 +1383,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1309,6 +1392,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 4,
      "cards": 4,
      "kinds": {
@@ -1320,6 +1404,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1328,6 +1413,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
@@ -1337,6 +1423,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1345,6 +1432,7 @@
    "turns": [
     {
      "finish": "clarification",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
@@ -1352,6 +1440,7 @@
      "claims": {}
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1360,6 +1449,7 @@
    "turns": [
     {
      "finish": "unsupported",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
@@ -1367,6 +1457,7 @@
      "claims": {}
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1375,6 +1466,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 40,
      "cards": 28,
      "kinds": {
@@ -1400,6 +1492,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1408,6 +1501,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 8,
      "cards": 8,
      "kinds": {
@@ -1422,6 +1516,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1430,6 +1525,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 10,
      "cards": 10,
      "kinds": {
@@ -1445,6 +1541,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1453,6 +1550,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 4,
      "cards": 4,
      "kinds": {
@@ -1471,6 +1569,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1479,6 +1578,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 7,
      "cards": 7,
      "kinds": {
@@ -1495,6 +1595,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1503,6 +1604,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 3,
      "cards": 3,
      "kinds": {
@@ -1515,6 +1617,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1523,6 +1626,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 0,
      "cards": 0,
      "kinds": {},
@@ -1532,6 +1636,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1540,6 +1645,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 4,
      "cards": 4,
      "kinds": {
@@ -1556,6 +1662,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1563,14 +1670,26 @@
    "category": "sınır",
    "turns": [
     {
-     "finish": "grounding_failed",
-     "anchors": 0,
-     "cards": 0,
-     "kinds": {},
-     "oracleItems": 0,
-     "claims": {}
+     "finish": "stop",
+     "final": true,
+     "anchors": 4,
+     "cards": 4,
+     "kinds": {
+      "tasks": 1,
+      "people": 2,
+      "task": 1
+     },
+     "oracleItems": 21,
+     "claims": {
+      "taskCount|doğru-bağlı": 1,
+      "entityCount|biçim-doğrulandı": 2,
+      "other|bağsız": 2,
+      "name|doğru-bağlı": 1,
+      "name|bağsız": 1
+     }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1579,6 +1698,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 21,
      "cards": 12,
      "kinds": {
@@ -1597,6 +1717,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1605,6 +1726,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 1,
      "cards": 1,
      "kinds": {
@@ -1616,6 +1738,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1624,6 +1747,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 1,
      "cards": 1,
      "kinds": {
@@ -1635,6 +1759,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1643,6 +1768,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 4,
      "cards": 4,
      "kinds": {
@@ -1656,6 +1782,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   },
   {
@@ -1664,6 +1791,7 @@
    "turns": [
     {
      "finish": "stop",
+     "final": true,
      "anchors": 4,
      "cards": 4,
      "kinds": {
@@ -1680,6 +1808,7 @@
      }
     }
    ],
+   "status": "geçti",
    "problems": []
   }
  ]

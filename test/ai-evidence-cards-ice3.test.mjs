@@ -252,6 +252,30 @@ test('ICE-3 hesap kartı pay ve paydayı tek şeritte, karşılaştırma kartı 
   }
 });
 
+test('ICE-3 çok ölçülü hesap ve karşılaştırma kartları her ölçüyü ve doğru yönü gösterir', () => {
+  const common = { id: 'c1', title: 'Çok ölçülü kanıt', tone: 'neutral', generatedAt: GENERATED_AT, scopePartial: false };
+  const metric = (label, n) => ({ label, value: String(n), n });
+  for (const card of [
+    { ...common, kind: 'calc', result: '%50', metrics: [metric('Parça', 2), metric('Taban', 4), metric('Ek ölçü', 1)] },
+    { ...common, kind: 'compare', result: 'Fark: −2', metrics: [metric('Önceki', 8), metric('Ara', 11), metric('Güncel', 6)] }
+  ]) {
+    const view = mountDom(Harness, { shown: describe([card]).cards[0] });
+    try {
+      open(view);
+      if (card.kind === 'calc') {
+        assert.ok(cardNode().querySelector('.ice-ratio'));
+        assert.match(cardNode().querySelector('.ice-facts.is-metrics').textContent, /Ek ölçü.*1/u);
+      } else {
+        assert.equal(cardNode().querySelectorAll('.ice-bars.is-compare li').length, 3);
+        assert.match(cardNode().querySelector('.is-current').textContent, /Güncel.*6/u);
+        assert.match(cardNode().querySelector('.ice-hero-icon path').getAttribute('d'), /^M12 5v14/u);
+      }
+    } finally {
+      view.unmount();
+    }
+  }
+});
+
 test('ICE-3 koleksiyon tablosunun ilk sayı sütunundaki çubuk yalnızca görseldir; sayı metni değişmez', () => {
   const projects = { id: 'c1', kind: 'projects', title: 'Projeler', tone: 'neutral', generatedAt: GENERATED_AT, scopePartial: false, total: 3,
     columns: ['Açık', 'Gecikmiş'], rows: [{ name: 'Altyapı', values: [1200, 5] }, { name: 'Mobil', values: [600, 3] }, { name: 'Veri', values: [null, 1] }] };
@@ -296,6 +320,13 @@ test('ICE-3 tetikleyici görünür kaldıkça dış kaydırma kartı kapatmaz; t
     assert.ok(cardNode(), 'kart açık');
     await externalScroll();
     assert.ok(cardNode(), 'yatay kırpma ana kapsayıcının dikey taşmasını gizlemez');
+    const wrapper = trigger.parentElement;
+    wrapper.style.display = 'contents';
+    wrapper.style.overflow = 'hidden';
+    await externalScroll();
+    assert.ok(cardNode(), 'kutu üretmeyen ata tetikleyiciyi kırpmaz');
+    wrapper.style.display = '';
+    wrapper.style.overflow = '';
     view.host.style.overflowY = 'hidden';
     view.host.getBoundingClientRect = () => ({ left: 0, right: 300, width: 300, top: 0, bottom: 110, height: 110 });
     Object.defineProperties(view.host, { offsetHeight: { value: 110 }, clientHeight: { value: 90 }, clientTop: { value: 10 } });
@@ -407,6 +438,18 @@ test('ICE-3 gizli ortak sorumlu kişi listesini kısmi yapar', () => {
   }
 });
 
+
+test('ICE-3 kişi özeti olmadığında satırdaki kırpılma açıklanır', () => {
+  const input = tasksCard({ people: [], items: tasksCard().items.map((task, index) => index === 0 ? { ...task, assigneesClipped: true } : task) });
+  const view = mountDom(Harness, { shown: describe([input]).cards[0] });
+  try {
+    open(view);
+    assert.match(cardNode().querySelector('.ice-people').textContent, /kısmi önizlemedir/u);
+    assert.equal(cardNode().querySelector('.ice-chip-bar'), null);
+  } finally {
+    view.unmount();
+  }
+});
 
 test('ICE-3 tam kişi özeti, görev satırındaki adlar kırpılsa da kesin katkıları gösterir', () => {
   const card = describe([tasksCard({

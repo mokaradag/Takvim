@@ -14,7 +14,7 @@ import test from 'node:test';
 import { createAiStack } from './helpers/aiStack.mjs';
 import { callRotaTool } from './helpers/aiToolFixtures.mjs';
 import { ICE3_PEOPLE, ICE3_PROFILES, ICE3_PROJECTS, ice3QualificationSeed } from './helpers/ice3QualificationSeed.mjs';
-import { descriptorOracleProblems, expectedPopulation, itemProblems, oracleScope, oracleText, oracleView, registryProblems } from './helpers/evidenceOracle.mjs';
+import { descriptorOracleProblems, expectedPopulation, itemProblems, oracleScope, oracleText, oracleView, oracleWorkload, registryProblems } from './helpers/evidenceOracle.mjs';
 
 const TODAY = '2026-09-30';
 const NOW = new Date(`${TODAY}T09:00:00Z`);
@@ -59,7 +59,7 @@ function rawRegistryItem(row, assignment) {
   const unresolved = assignment?.unresolved || [];
   const assignees = row.assignees || [];
   return { id: row.taskId, title: oracleText(row.title), project: oracleText(row.project?.name ?? null), status: row.status,
-    overdue: row.overdue === true && row.status !== 'done', progress: row.progressPercent, overdueDays: row.overdueDays ?? null,
+    overdue: row.overdue, progress: row.progressPercent, overdueDays: row.overdueDays ?? null,
     due: row.targetFinish ?? null, finished: row.status === 'done' ? row.actualFinish ?? null : null,
     assignees: assignees.filter((person, index) => !person.identityHidden && !unresolved.includes(index)).map(person => oracleText(person.name)),
     hiddenAssignees: assignees.filter(person => person.identityHidden).length, unresolvedAssignees: unresolved.length, assignment: row.assignment };
@@ -321,11 +321,17 @@ test('ICE-3 kâhini eksik durum gruplarını ve kesik grubun yanlış bölümün
   const seed = ice3QualificationSeed(TODAY);
   const stack = createAiStack(t, { sicil: B, seed });
   const view = oracleView({ seed, sicil: B, today: TODAY });
-  for (const limit of [2, 10]) {
-    const args = { projectId: ICE3_PROJECTS.BUYUK, groupBy: 'status', limit };
+  for (const [groupBy, limit] of [['status', 2], ['status', 10], ['assignee', 2], ['assignee', 10]]) {
+    const args = { projectId: ICE3_PROJECTS.BUYUK, groupBy, limit };
     const { ledger } = await callRotaTool(stack, B, 'rota_task_analytics', args, { now: NOW });
     const [entry] = ledger.requestEntries({ forCards: true });
     assert.deepEqual(registryProblems(entry, view, args).problems, []);
+    if (groupBy === 'status' && limit === 10) {
+      const wrong = structuredClone(entry.payload);
+      const [first, second] = wrong.data.groups;
+      [first.label, second.label] = [second.label, first.label];
+      assert.ok(registryProblems({ ...entry, payload: wrong }, view, args).problems.length);
+    }
     for (const length of [0, 1]) {
       const payload = structuredClone(entry.payload);
       payload.data.groups.length = length;
@@ -370,6 +376,30 @@ test('ICE-3 kâhini iş yükü sayfasının sıra ve üyeliğini, portföyün ka
   assert.ok(registryProblems({ ...portfolio, payload: outside }, view, args).problems.some(problem => /kapsam dışı proje/u.test(problem)));
 });
 
+test('ICE-3 boş iş yükünde sayısal dizin adı kadroyu tamamlamaz ve ham gecikme bayrağı korunur', async t => {
+  const seed = ice3QualificationSeed(TODAY);
+  const view = oracleView({ seed, sicil: B, today: TODAY });
+  const team = [...view.team()];
+  const noAssignments = { ...seed, taskAssignees: [] };
+  const workload = current => oracleWorkload(oracleView({ seed: current, sicil: B, today: TODAY }), { assignee: 'team' });
+  assert.equal(workload(noAssignments).length, team.length);
+  const fallback = { ...noAssignments, people: seed.people.map(person => person.Sicil === team[0]
+    ? { ...person, DisplayName: ' ' + person.Sicil + ' ' } : person) };
+  assert.deepEqual(workload(fallback), []);
+  const stack = createAiStack(t, { sicil: B, seed: fallback });
+  const { ledger } = await callRotaTool(stack, B, 'rota_workload_summary', { assignee: 'team' }, { now: NOW });
+  const [entry] = ledger.requestEntries({ forCards: true });
+  assert.deepEqual(entry.payload.data.people, []);
+  assert.deepEqual(registryProblems(entry, oracleView({ seed: fallback, sicil: B, today: TODAY }), { assignee: 'team' }).problems, []);
+
+  const unassignedView = oracleView({ seed: noAssignments, sicil: B, today: TODAY });
+  const done = [...unassignedView.tasks.values()].find(task => task.status === 'done');
+  const row = { taskId: done.id, title: done.title, project: { name: done.projectName }, status: done.status,
+    targetFinish: done.due, actualFinish: done.finished, progressPercent: done.progress, overdue: false, assignment: 'unassigned' };
+  assert.deepEqual(itemProblems(rawRegistryItem(row), unassignedView), []);
+  assert.ok(itemProblems(rawRegistryItem({ ...row, overdue: true }), unassignedView).includes('gecikme bayrağı'));
+});
+
 test('ICE-3 kâhini ham ve normalleştirilmiş önceliği ve varsayılan termin alanını aynı uygular', async (t) => {
   const seed = ice3QualificationSeed(TODAY);
   const task = seed.tasks.find(row => row.ProjectId === ICE3_PROJECTS.BUYUK && row.Priority === 'medium');
@@ -394,12 +424,21 @@ test('ICE-3 varlık kartı kendi okumasını ve seçtiği alt nüfusu doğrular'
   const project = { id: 'p1', kind: 'projects', total: 1, columns: ['Açık', 'Gecikmiş', '7 gün', 'Tamam.'],
     rows: [{ name: 'TEK · Tekil Kayıt Projesi', values: [1, 0, 0, 0] }] };
   const preview = { id: 'p2', kind: 'project', total: 1, title: project.rows[0].name, listLabel: 'Açık görevler',
+    metrics: [['Görev', 1], ['Açık görev', 1], ['Gecikmiş', 0], ['7 gün içinde terminli', 0], ['Tamamlanan', 0]]
+      .map(([label, n]) => ({ label, value: String(n), n })),
+    share: { base: 0, parts: [1, 2, 3, 4], tones: ['neutral', 'overdue', 'due', 'done'] },
     items: [{ id: task.id, title: task.title, project: task.projectName, status: task.status, overdue: false, due: task.due,
       progress: task.progress, assignees: ['Mehmet Kaya'], assignment: 'visible' }] };
   const check = (card, id) => descriptorOracleProblems({ cards: [card] }, view, [inventory, other],
     new Map([[card.id, new Set([id])]])).problems;
   assert.deepEqual(check(project, 'R1'), []);
   assert.deepEqual(check(preview, 'R1'), []);
+  assert.deepEqual(check({ ...preview, items: [], total: 0 }, 'R1'), []);
+  for (const changed of [
+    { items: [], total: 1 },
+    { metrics: [{ label: 'Görev', value: '2', n: 2 }, ...preview.metrics.slice(1)] },
+    { share: { ...preview.share, base: 1, parts: [0, 2, 3, 4] } }
+  ]) assert.ok(check({ ...preview, ...changed }, 'R1').length);
   assert.ok(check(project, 'R2').some(problem => /satır ölçüleri/u.test(problem)));
   assert.ok(check(preview, 'R2').some(problem => /önizlemesi/u.test(problem)));
 
@@ -415,7 +454,7 @@ test('ICE-3 varlık kartı kendi okumasını ve seçtiği alt nüfusu doğrular'
   const collection = shown => descriptorOracleProblems({ cards: [{ ...squad, rows: shown }] }, view, [workload],
     new Map([[squad.id, new Set(['R3'])]])).problems;
   assert.deepEqual(collection(rows.slice(0, 2)), []);
-  assert.deepEqual(collection(rows.slice(0, 1)), [], 'önizleme kırpılabilir');
+  assert.ok(collection(rows.slice(0, 1)).length, 'beş satıra kadar önizleme kırpılmaz');
   assert.ok(collection([rows[0], rows[2]]).some(problem => /satır ölçüleri/u.test(problem)));
 });
 

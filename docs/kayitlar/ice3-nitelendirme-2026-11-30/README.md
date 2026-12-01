@@ -16,7 +16,7 @@ yalnızca içeriksiz özetler ve temsilî ekran görüntüleri buradadır. Kabul
 
 | Dosya | İçerik |
 | --- | --- |
-| `soru-kumesi-ozeti.json` | 71 senaryolu belirlenimci soru kümesinin vaka başına sonucu: bitiş, kart türleri, çapa, bağımsız kâhinle doğrulanan satır, iddia sınıfları. Yanıt metni yoktur. |
+| `soru-kumesi-ozeti.json` | 01.12.2026 tarihinde Node 24.22.3 ile yeniden üretilen 71 senaryolu belirlenimci soru kümesinin vaka başına sonucu: bitiş, kart türleri, çapa, bağımsız kâhinle doğrulanan satır, iddia sınıfları. Yanıt metni yoktur. |
 | `canli-nitelendirme-ozeti.json` | Aşama B (12 soru) ve Aşama C (7 soru) canlı koşularının vaka sonuçları ve toplam belirteç kullanımı (çağrı satırlarından toplanmış; hesap bilgisi taşımaz). |
 | `basarim-olcumleri.json` | `scripts/evidence-card-benchmark.mjs` çıktıları (taban ve son kod, iki ardışık koşu) ve uçtan uca tur süresi ile araç SQL deyimi sayıları. |
 | `erisilebilirlik-olcumleri.json` | Açılan kartlardaki her metin öğesinin WCAG kontrast ölçümü (düzeltme öncesi ve sonrası, açık ve koyu tema). Önceki ölçümde avatar baş harfleri de sayılmıştı; sonraki ölçümde süsleme olarak işaretlendikleri için dışarıdadır. |

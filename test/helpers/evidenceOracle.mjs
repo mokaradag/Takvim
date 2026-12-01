@@ -146,7 +146,7 @@ function disclosedAssignees(task, view) {
   return task.assignees.filter(sicil => task.identityBase || sicil === view.sicil || view.managed.has(sicil));
 }
 
-function knownAssignees(task, view) {
+export function knownAssignees(task, view) {
   const people = disclosedAssignees(task, view).flatMap(sicil => {
     const raw = view.people.get(sicil)?.DisplayName?.trim();
     if (raw === String(sicil)) return [];
@@ -364,20 +364,38 @@ function portfolioProjectIds(view, filters = {}) {
     && (source === 'all' || view.projects.get(id).SourceType === source.toUpperCase())));
 }
 
-function partitionKeys(tasks, groupBy, view) {
+const STATUS_LABELS = { todo: 'Yapılacak', in_progress: 'Devam ediyor', done: 'Tamamlandı' };
+const ASSIGNMENT_LABELS = { unassigned: 'Sorumlusuz', unresolved: 'Sorumlu kaydı çözülemiyor', undisclosed: 'Sorumlu bilgisi gösterilemiyor' };
+
+function assigneeGroupKeys(task, view, team) {
+  const visible = disclosedAssignees(task, view);
+  const selected = knownAssignees(task, view).filter(person => !team || team.has(person.sicil));
+  if (selected.length) return selected.map(person => ['sicil:' + person.sicil, person.name]);
+  if (!task.assignees.length) return [['unassigned', ASSIGNMENT_LABELS.unassigned]];
+  const unresolved = visible.some(sicil => !team || team.has(sicil));
+  const key = unresolved ? 'unresolved' : 'undisclosed';
+  return [[key, ASSIGNMENT_LABELS[key]]];
+}
+
+function partitionRows(tasks, groupBy, view, filters) {
+  const team = filters.assignee === 'team' ? view.team(filters.teamLevel) : null;
   const partitions = new Map();
   for (const task of tasks) {
-    const key = groupBy === 'project' ? task.projectId : task[groupBy];
-    partitions.set(key, (partitions.get(key) || 0) + 1);
+    const project = view.projects.get(task.projectId);
+    const keys = groupBy === 'assignee' ? assigneeGroupKeys(task, view, team)
+      : groupBy === 'status' ? [[task.status, STATUS_LABELS[task.status]]]
+      : groupBy === 'priority' ? [[task.priority, PRIORITY_LABELS.get(task.priority)]]
+      : [[task.projectId, oracleText(project.ProjectCode ? `${project.ProjectCode} · ${project.ProjectName}` : project.ProjectName)]];
+    for (const [key, label] of keys) {
+      if (!partitions.has(key)) partitions.set(key, { key, label, count: 0, open: 0, overdue: 0, done: 0 });
+      const row = partitions.get(key);
+      row.count += 1;
+      row.open += Number(task.open);
+      row.overdue += Number(task.overdue);
+      row.done += Number(!task.open);
+    }
   }
-  const statusLabels = { todo: 'Yapılacak', in_progress: 'Devam ediyor', done: 'Tamamlandı' };
-  const label = key => {
-    if (groupBy === 'status') return statusLabels[key];
-    if (groupBy === 'priority') return PRIORITY_LABELS.get(key);
-    const project = view.projects.get(key);
-    return oracleText(project.ProjectCode ? `${project.ProjectCode} · ${project.ProjectName}` : project.ProjectName);
-  };
-  return [...partitions.keys()].sort((a, b) => partitions.get(b) - partitions.get(a) || label(a).localeCompare(label(b), 'tr'));
+  return [...partitions.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'tr'));
 }
 
 // Read membership and ordering from the seed. Only a fully usable bounded team roster supplies zero rows.
@@ -385,19 +403,23 @@ export function oracleWorkload(view, filters) {
   const tasks = oracleScope(view, { ...filters, statuses: ['todo', 'in_progress'] });
   if (!tasks) return null;
   const team = filters.assignee === 'team' ? view.team(filters.teamLevel) : null;
-  const name = sicil => oracleText(view.people.get(sicil)?.DisplayName, 120);
+  const name = sicil => {
+    const raw = view.people.get(sicil)?.DisplayName?.trim();
+    return raw === String(sicil) ? null : oracleText(raw, 120);
+  };
   const people = new Map();
   for (const task of tasks) {
     for (const { sicil } of knownAssignees(task, view)) {
       if (team && !team.has(sicil) || filters.personSicil != null && sicil !== filters.personSicil) continue;
-      if (!people.has(sicil)) people.set(sicil, { sicil, name: name(sicil), open: 0, overdue: 0 });
+      if (!people.has(sicil)) people.set(sicil, { sicil, name: name(sicil), open: 0, overdue: 0, dueNext7Days: 0 });
       const person = people.get(sicil);
       person.open += 1;
       person.overdue += Number(task.overdue);
+      person.dueNext7Days += Number(METRICS.dueNext7Days(task, view));
     }
   }
   if (team && team.size <= 50 && [...team].every(sicil => name(sicil))) {
-    for (const sicil of team) if (!people.has(sicil)) people.set(sicil, { sicil, name: name(sicil), open: 0, overdue: 0 });
+    for (const sicil of team) if (!people.has(sicil)) people.set(sicil, { sicil, name: name(sicil), open: 0, overdue: 0, dueNext7Days: 0 });
   }
   return [...people.values()].sort((a, b) => b.open - a.open || b.overdue - a.overdue
     || a.name.localeCompare(b.name, 'tr') || a.sicil - b.sicil);
@@ -436,15 +458,27 @@ function pageMatches(payload, actual, expected, limit) {
 function groupShapeProblem(payload, view, filters, args) {
   const data = payload.data || {};
   const groupBy = args ? args.groupBy : data.groupBy;
-  if (!['status', 'priority', 'project'].includes(groupBy)) return null;
+  if (!['status', 'priority', 'project', 'assignee'].includes(groupBy)) return null;
   const tasks = oracleScope(view, filters);
   if (!tasks) return null;
-  const keys = partitionKeys(tasks, groupBy, view);
-  const limit = args ? args.limit ?? 10 : payload.truncated ? data.groups?.length : keys.length;
-  const clipped = keys.length > limit;
-  const page = clipped ? [...keys.slice(0, limit - 1), 'other'] : keys;
-  return Array.isArray(data.groups) && sameOrder(data.groups.map(group => group.key), page)
-    && data.groupCount === keys.length && payload.truncated === clipped && payload.complete === !clipped
+  const rows = partitionRows(tasks, groupBy, view, filters);
+  if (!Array.isArray(data.groups)) return 'grup bölümü eksik veya sırası yanlış';
+  const limit = args ? args.limit ?? 10 : payload.truncated ? data.groups.length : rows.length;
+  const clipped = rows.length > limit;
+  const shown = clipped ? limit - 1 : rows.length;
+  const countsMatch = (actual, expected) => GROUP_FIELDS.every(field => actual?.[field] === expected[field]);
+  const remaining = new Map(rows.map(row => [row.key, row]));
+  const match = data.groups.length === (clipped ? limit : shown) && data.groups.slice(0, shown).every((group, index) => {
+    const expected = remaining.get(group.key);
+    const position = rows[index];
+    return expected && expected.count === position.count && expected.label.localeCompare(position.label, 'tr') === 0
+      && (groupBy !== 'status' || group.label === expected.label) && countsMatch(group, expected) && remaining.delete(group.key);
+  });
+  const rest = [...remaining.values()];
+  const tail = data.groups.at(-1);
+  const otherMatches = !clipped || tail?.key === 'other' && rest.length > 0
+    && GROUP_FIELDS.every(field => tail[field] === rest.reduce((sum, row) => sum + row[field], 0));
+  return match && otherMatches && data.groupCount === rows.length && payload.truncated === clipped && payload.complete === !clipped
     ? null : 'grup bölümü eksik veya sırası yanlış';
 }
 
@@ -607,6 +641,13 @@ function shortenedAssignees(source, view) {
 }
 
 const EN_COLUMNS = new Map([['Açık', 'Open'], ['Devam', 'In progress'], ['Gecikmiş', 'Overdue'], ['7 gün', '7 days'], ['Görev', 'Tasks'], ['Tamam.', 'Done']]);
+const ENTITY_METRICS = {
+  openTasks: ['Açık görev', 'Open tasks'], inProgress: ['Devam eden', 'In progress'],
+  overdue: ['Gecikmiş', 'Overdue'], dueNext7Days: ['7 gün içinde terminli', 'Due within 7 days'],
+  count: ['Görev', 'Tasks'], open: ['Açık', 'Open'], done: ['Tamamlanan', 'Completed'],
+  'tasks.total': ['Görev', 'Tasks'], 'tasks.open': ['Açık görev', 'Open tasks']
+};
+const SHARE_TONES = { inProgress: 'progress', overdue: 'overdue', dueNext7Days: 'due', done: 'done' };
 const ENTITY_SOURCES = new Map([
   ['rota_workload_summary', { collection: 'people', fields: WORKLOAD_FIELDS.slice(0, 4), columns: ['Açık', 'Devam', 'Gecikmiş', '7 gün'],
     previews: [['overdue', 'Gecikmiş görevler', 'Overdue tasks'], ['openTasks', 'Açık görevler', 'Open tasks']] }],
@@ -646,6 +687,21 @@ function organizationKeys(view, { groupBy, filters }) {
   return new Set([...people].map(sicil => organizationKey(view.people.get(sicil), groupBy)).filter(Boolean));
 }
 
+export function oracleOrganization(view, filters, groupBy) {
+  const tasks = oracleScope(view, filters);
+  if (!tasks) return [];
+  const columns = ['open', 'overdue', 'done'];
+  const keys = organizationKeys(view, { groupBy, filters });
+  return [...keys].flatMap(key => {
+    const member = groupPredicate(groupBy, key, [], view, filters);
+    const selected = tasks.filter(member);
+    if (!selected.length) return [];
+    const labels = JSON.parse(key.slice(4)).filter(Boolean);
+    return [{ key, names: [labels.at(-1), ...labels.slice(0, -1).map((_, index) => `${labels.at(-1)} · ${labels.slice(index, -1).join(' › ')}`)].map(label => oracleText(label)),
+      values: Object.fromEntries(columns.map(metric => [metric, selected.filter(task => METRICS[metric](task, view)).length])) }];
+  });
+}
+
 function organizationSourceName(row) {
   if (typeof row.key !== 'string' || !row.key.startsWith('org:')) return null;
   let path;
@@ -680,8 +736,10 @@ function entitySources(evidence, view) {
       if (!name) return [];
       const population = (field) => expectedPopulation({ tool: payload.tool, payload }, `data.${collection}.${index}.${field}`, view).ids;
       const values = fields.map(field => population(field)?.size);
+      const cardFields = collection === 'projects' ? ['tasks.total', ...fields] : fields;
+      const metrics = cardFields.map(field => ({ field, labels: ENTITY_METRICS[field] ?? ENTITY_METRICS[field.split('.').at(-1)], count: population(field)?.size }));
       const preview = previews.map(([field, tr, en]) => ({ ids: population(field), tr, en })).find(result => result.ids?.size);
-      return [{ name, values, preview }];
+      return [{ name, values, metrics, preview }];
     });
     return [{ kind, columns, rows, evidenceId: payload.evidenceId }];
   });
@@ -702,13 +760,26 @@ function collectionMatches(card, source, selection) {
     'units', 'departments', 'kişiler ve açık görev sayıları', 'people and their open task counts'].some(prefix => title.startsWith(prefix));
   const specified = overdue || both || noOpen || !title || fullTitle;
   return JSON.stringify(card.columns) === JSON.stringify(columns) && (specified ? card.total === rows.length : card.total <= rows.length)
-    && multisetIncludes(rows.map(keys), card.rows.map(keys));
+    // The shared row budget guarantees the first five rows for every retained collection.
+    && card.rows.length >= Math.min(card.total, 5) && multisetIncludes(rows.map(keys), card.rows.map(keys));
 }
 
 function entityMatches(card, row) {
   if (card.title !== row.name) return false;
-  if (!card.items.length) return true;
-  return row.preview?.ids.size === card.total && row.preview[card.locale === 'en' ? 'en' : 'tr'] === card.listLabel
+  const localeIndex = Number(card.locale === 'en');
+  const format = new Intl.NumberFormat(localeIndex ? 'en-US' : 'tr-TR');
+  if (card.metrics?.length !== row.metrics.length || !card.metrics.every((metric, index) => {
+    const expected = row.metrics[index];
+    return expected.count != null && metric.label === expected.labels[localeIndex]
+      && metric.value === format.format(expected.count) && (metric.n == null || metric.n === expected.count);
+  })) return false;
+  if (card.share) {
+    const { base, parts, tones } = card.share;
+    if (base !== 0 || parts.length !== row.metrics.length - 1 || parts.some((part, index) => part !== index + 1
+      || tones[index] !== (SHARE_TONES[row.metrics[part].field.split('.').at(-1)] ?? 'neutral'))) return false;
+  }
+  if (!card.items.length) return card.total === 0;
+  return row.preview?.ids.size === card.total && row.preview[localeIndex ? 'en' : 'tr'] === card.listLabel
     && card.items.every(item => row.preview.ids.has(lower(item.id)));
 }
 

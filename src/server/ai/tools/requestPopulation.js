@@ -902,6 +902,8 @@ function parsedRead(tool, args) {
 export function derivedReads(request, bound, { today, attempted = new Set() } = {}) {
   // Bağımlı bölümün varlığı önceki bölümün kanıtından bağlanmadan okuma kurulmaz: seçicisiz okuma nüfusu genişletirdi.
   if (!request?.population?.tool || request.entities?.some((entity) => entity.from != null)) return [];
+  if (request.operation === 'rank' && (!['asc', 'desc'].includes(request.rank?.order)
+    || !request.metrics?.includes(request.rank.metric))) return [];
   const key = (call) => readKey(call.name, call.args, today);
   const fresh = (calls) => calls.filter((call, index) => !attempted.has(key(call)) && calls.findIndex((other) => key(other) === key(call)) === index);
   const unresolved = bound.filter((entity) => !entity.bound && entity.text);

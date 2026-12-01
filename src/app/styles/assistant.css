@@ -1227,8 +1227,7 @@ body.high-contrast .ice-ref { text-decoration-thickness: 2px; text-decoration-co
 .ice-bars li.is-due { --ice-bar: var(--c-amber); }
 .ice-bars li.is-neutral { --ice-bar: color-mix(in oklab, var(--accent) 85%, var(--text-dim)); }
 .ice-bars.is-compare li.is-previous { --ice-bar: color-mix(in oklab, var(--tip-accent) 42%, var(--ice-track)); }
-.ice-bar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
-.ice-bars.is-compare .ice-bar-label { white-space: normal; overflow-wrap: anywhere; }
+.ice-bar-label { min-width: 0; overflow-wrap: anywhere; color: var(--text-muted); }
 .ice-bar-track { height: 6px; border-radius: 99px; background: var(--ice-track); overflow: hidden; }
 .ice-bar-track > span { display: block; height: 100%; border-radius: inherit; background: var(--ice-bar); }
 .ice-bar-value { min-width: 24px; text-align: right; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
