@@ -20,6 +20,7 @@ import {
   AI_TOOL_REPORT_TASK_NOTES_SQL,
   AI_TOOL_REPORT_NOTE_AUDIT_SQL,
   AI_TOOL_REPORT_SCOPE_ROSTER_SQL,
+  AI_TOOL_REPORT_PROJECT_OPTIONS_SQL,
   AI_TOOL_REPORT_PROJECT_SELECTORS_SQL,
   AI_TOOL_REPORT_DEPENDENCIES_SQL,
   AI_TOOL_REPORT_ACTIVITY_SUMMARY_SQL
@@ -499,6 +500,20 @@ export async function readReportScopeRoster(executor, scope, {
     }).filter((member) => Number.isSafeInteger(member.sicil) && member.sicil > 0),
     truncated
   };
+}
+
+/**
+ * Yönetici Rapor Stüdyosu (4I-D) için oturumun yetkili etkin proje seçeneklerini sınırlı okur.
+ */
+export async function readReportProjectOptions(executor, scope, { maxRows = 300 } = {}) {
+  const request = executor.request();
+  request.input('sicil', sql.Int, scope.sicil);
+  request.input('isAdmin', sql.Bit, scope.isAdmin ? 1 : 0);
+  request.input('scopeProjects', sql.NVarChar(sql.MAX), scope.projectTokens);
+  request.input('maxProjectOptions', sql.Int, maxRows);
+  const [[count] = [], rows = []] = recordsets(await request.query(AI_TOOL_REPORT_PROJECT_OPTIONS_SQL));
+  const total = Number(count?.Total || 0);
+  return { total, truncated: total > rows.length, rows };
 }
 
 /**

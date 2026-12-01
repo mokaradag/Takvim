@@ -1,0 +1,183 @@
+/**
+ * Bilgin Aşama 4I-D — zengin metin sözleşmesi (`4i-zengin-metin-1`), düzenleyici yardımcıları, yapıştırma güvenliği
+ * ve Bilgin ile düzeltme sözleşmesi (`4i-duzeltme-1`). Sentetik metinler kullanılır.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { EditorState, TextSelection } from 'prosemirror-state';
+import {
+  draftToRichTextDocument,
+  RICH_TEXT_LIMITS,
+  RichTextError,
+  richTextBlocksToDraftParagraphs,
+  richTextSectionKey,
+  richTextSectionText,
+  richTextWordCount,
+  sanitizeRichTextInput,
+  validateRichTextDocument,
+  wordDiff
+} from '../src/domain/ai/report/reportRichText.js';
+import {
+  blocksFromDoc,
+  docFromBlocks,
+  findMatches,
+  reportSchema,
+  setBlockCommand,
+  toggleListCommand,
+  toggleMarkCommand,
+  transformPastedHTML
+} from '../src/features/ai/reports/executive/richTextEditor.js';
+import {
+  normalizeRefinementRequest,
+  parseRefinementResponse,
+  REPORT_REFINEMENT_CONTRACT,
+  ReportRefinementError
+} from '../src/domain/ai/report/reportRefinement.js';
+
+const IDS = ['yonetici_degerlendirmesi', 'genel_sonuc'];
+const doc = (sections) => ({ sema: '4i-zengin-metin-1', bolumler: sections });
+const section = (kimlik, bloklar, extra = {}) => ({ kimlik, bloklar, ...extra });
+
+test('zengin metin: geçerli belge kanonik biçime çevrilir; boş parçalar düşer, aynı biçimli parçalar birleşir', () => {
+  const result = validateRichTextDocument(doc([
+    section('yonetici_degerlendirmesi', [
+      { tur: 'paragraf', parcalar: [{ metin: 'Dönemde ' }, { metin: '' }, { metin: 'ilerleme', kalin: true }, { metin: ' sağlandı', kalin: true }, { metin: '.' }] },
+      { tur: 'paragraf', parcalar: [{ metin: '   ' }] }
+    ], { one_cikan_tespit: '  En önemli tespit.  ' }),
+    section('genel_sonuc', [{ tur: 'alt_baslik', parcalar: [{ metin: 'Sonuç', kalin: true }] }])
+  ]), { sectionIds: IDS });
+  assert.deepEqual(result.bolumler[0].bloklar, [{ tur: 'paragraf', parcalar: [{ metin: 'Dönemde ' }, { metin: 'ilerleme sağlandı', kalin: true }, { metin: '.' }] }]);
+  assert.equal(result.bolumler[0].one_cikan_tespit, 'En önemli tespit.');
+  assert.deepEqual(result.bolumler[1].bloklar[0].parcalar, [{ metin: 'Sonuç' }], 'alt başlıkta biçim tutulmaz');
+  assert.ok(Object.isFrozen(result.bolumler[0].bloklar[0].parcalar[0]));
+  // İdempotentlik: kanonik belge yeniden doğrulandığında aynı kalır.
+  assert.deepEqual(validateRichTextDocument(JSON.parse(JSON.stringify(result)), { sectionIds: IDS }), result);
+});
+
+test('zengin metin: kapalı şema; bilinmeyen alan, tür, biçim değeri ve HTML benzeri alanlar reddedilir', () => {
+  const cases = [
+    doc([section('yonetici_degerlendirmesi', [{ tur: 'paragraf', parcalar: [{ metin: 'a', renk: 'kırmızı' }] }]), section('genel_sonuc', [])]),
+    doc([section('yonetici_degerlendirmesi', [{ tur: 'tablo', parcalar: [{ metin: 'a' }] }]), section('genel_sonuc', [])]),
+    doc([section('yonetici_degerlendirmesi', [{ tur: 'paragraf', parcalar: [{ metin: 'a', kalin: 'evet' }] }]), section('genel_sonuc', [])]),
+    doc([section('yonetici_degerlendirmesi', [{ tur: 'paragraf', parcalar: [{ metin: 'a' }], html: '<b>a</b>' }]), section('genel_sonuc', [])]),
+    { ...doc([section('yonetici_degerlendirmesi', []), section('genel_sonuc', [])]), kanitlar: ['E1'] },
+    doc([section('genel_sonuc', []), section('yonetici_degerlendirmesi', [])]),
+    doc([section('yonetici_degerlendirmesi', [])]),
+    doc([section('yonetici_degerlendirmesi', []), section('genel_sonuc', [], { one_cikan_tespit: 'yalnızca ilk bölümde' })])
+  ];
+  for (const value of cases) assert.throws(() => validateRichTextDocument(value, { sectionIds: IDS }), RichTextError, JSON.stringify(value).slice(0, 120));
+});
+
+test('zengin metin: denetim, çift yönlü ve görünmez karakterler ile sınır aşımı reddedilir', () => {
+  for (const metin of ['satır\nsonu', 'ters\u{202E}yön', 'sıfır\u{200B}genişlik', '\u{D800}']) {
+    assert.throws(() => validateRichTextDocument(doc([section('yonetici_degerlendirmesi', [{ tur: 'paragraf', parcalar: [{ metin }] }]), section('genel_sonuc', [])]), { sectionIds: IDS }), RichTextError);
+  }
+  const long = 'ş'.repeat(RICH_TEXT_LIMITS.maxBlockChars + 1);
+  assert.throws(() => validateRichTextDocument(doc([section('yonetici_degerlendirmesi', [{ tur: 'paragraf', parcalar: [{ metin: long }] }]), section('genel_sonuc', [])]), { sectionIds: IDS }),
+    (error) => error.code === 'RICH_TEXT_LIMIT');
+  const many = Array.from({ length: RICH_TEXT_LIMITS.maxBlocksPerSection + 1 }, () => ({ tur: 'paragraf', parcalar: [{ metin: 'a' }] }));
+  assert.throws(() => validateRichTextDocument(doc([section('yonetici_degerlendirmesi', many), section('genel_sonuc', [])]), { sectionIds: IDS }), (error) => error.code === 'RICH_TEXT_LIMIT');
+  assert.equal(sanitizeRichTextInput('a\r\nb\tc\u{200B}d'), 'a b cd');
+});
+
+test('zengin metin: yazar taslağı düzenleyici belgesine dönüşür; çok paragraflı Öncelikler madde imli liste olur', () => {
+  const draft = { bolumler: [
+    { kimlik: 'yonetici_degerlendirmesi', paragraflar: [{ metin: 'Birinci\nsatır.', kanitlar: ['E1'] }], one_cikan_tespit: { metin: 'Tespit.', kanitlar: ['E1'] } },
+    { kimlik: 'oncelikler', paragraflar: [{ metin: 'Bir.', kanitlar: ['E2'] }, { metin: 'İki.', kanitlar: ['E3'] }] }
+  ] };
+  const result = draftToRichTextDocument(draft);
+  assert.deepEqual(result.bolumler[0].bloklar, [{ tur: 'paragraf', parcalar: [{ metin: 'Birinci satır.' }] }]);
+  assert.equal(result.bolumler[0].one_cikan_tespit, 'Tespit.');
+  assert.deepEqual(result.bolumler[1].bloklar.map((block) => block.tur), ['madde', 'madde']);
+  const paragraphs = richTextBlocksToDraftParagraphs(result.bolumler[1].bloklar);
+  assert.deepEqual(paragraphs.map((paragraph) => [paragraph.metin, paragraph.bicim.blok, paragraph.kanitlar.length]), [['Bir.', 'madde', 0], ['İki.', 'madde', 0]]);
+  // Düzenlenmiş taslak (biçimli paragraflar) geri dönüşte biçimini korur.
+  const roundTrip = draftToRichTextDocument({ bolumler: [{ kimlik: 'oncelikler', paragraflar: paragraphs }] });
+  assert.deepEqual(roundTrip.bolumler[0].bloklar, result.bolumler[1].bloklar);
+});
+
+test('zengin metin: düz metin, sözcük sayısı ve kanonik anahtar biçim farkını yansıtır', () => {
+  const sectionValue = { kimlik: 'oncelikler', bloklar: [
+    { tur: 'numara', parcalar: [{ metin: 'Bir' }] }, { tur: 'numara', parcalar: [{ metin: 'İki' }] }, { tur: 'madde', parcalar: [{ metin: 'Üç' }] }
+  ], one_cikan_tespit: null };
+  assert.equal(richTextSectionText(sectionValue), '1. Bir\n\n2. İki\n\n• Üç');
+  assert.equal(richTextWordCount(sectionValue), 3);
+  const bold = { ...sectionValue, bloklar: [{ tur: 'numara', parcalar: [{ metin: 'Bir', kalin: true }] }, ...sectionValue.bloklar.slice(1)] };
+  assert.notEqual(richTextSectionKey(sectionValue), richTextSectionKey(bold), 'yalnızca biçim değişikliği de düzenlemedir');
+});
+
+test('sözcük farkı: eklenen ve silinen sözcükler ayrılır; çok uzun metinde bütün metin değişimi bildirilir', () => {
+  const diff = wordDiff('Kalan işler takvime bağlıdır.', 'Kalan kritik işler takvime bağlıdır.');
+  assert.deepEqual(diff.parcalar.filter((part) => part.tur !== 'ayni').map((part) => [part.tur, part.metin.trim()]), [['eklenen', 'kritik']]);
+  assert.equal(wordDiff('a '.repeat(50), 'b '.repeat(50), { maxTokens: 10 }).kesildi, true);
+});
+
+test('düzenleyici modeli: bloklar ProseMirror belgesine ve geri kayıpsız çevrilir; ardışık madde ve numaralar tek liste olur', () => {
+  const blocks = [
+    { tur: 'alt_baslik', parcalar: [{ metin: 'Başlık' }] },
+    { tur: 'paragraf', parcalar: [{ metin: 'Düz ' }, { metin: 'kalın', kalin: true }, { metin: ' ve ' }, { metin: 'altı çizili', alti_cizili: true }] },
+    { tur: 'numara', parcalar: [{ metin: 'Bir' }] },
+    { tur: 'numara', parcalar: [{ metin: 'İki', italik: true }] },
+    { tur: 'madde', parcalar: [{ metin: 'Madde' }] }
+  ];
+  const pmDoc = docFromBlocks(blocks);
+  assert.deepEqual(pmDoc.content.content.map((node) => node.type.name), ['heading', 'paragraph', 'ordered_list', 'bullet_list']);
+  assert.equal(pmDoc.child(2).childCount, 2);
+  assert.deepEqual(blocksFromDoc(pmDoc), blocks);
+  assert.equal(docFromBlocks([]).childCount, 1, 'boş bölüm tek boş paragrafla açılır');
+});
+
+test('düzenleyici komutları: kalın biçim, liste türü değişimi ve blok türü kanonik bloklara yansır', () => {
+  let state = EditorState.create({ schema: reportSchema, doc: docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'Rapor metni' }] }]) });
+  const dispatch = (tr) => { state = state.apply(tr); };
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1, 6)));
+  assert.equal(toggleMarkCommand('kalin')(state, dispatch), true);
+  assert.deepEqual(blocksFromDoc(state.doc)[0].parcalar, [{ metin: 'Rapor', kalin: true }, { metin: ' metni' }]);
+  assert.equal(toggleListCommand('madde')(state, dispatch), true);
+  assert.equal(blocksFromDoc(state.doc)[0].tur, 'madde');
+  assert.equal(toggleListCommand('numara')(state, dispatch), true);
+  assert.equal(blocksFromDoc(state.doc)[0].tur, 'numara', 'madde listesi numaralı listeye dönüşür');
+  assert.equal(toggleListCommand('numara')(state, dispatch), true);
+  assert.equal(blocksFromDoc(state.doc)[0].tur, 'paragraf', 'aynı liste düğmesi listeyi kaldırır');
+  assert.equal(setBlockCommand('alt_baslik')(state, dispatch), true);
+  assert.deepEqual(blocksFromDoc(state.doc)[0], { tur: 'alt_baslik', parcalar: [{ metin: 'Rapor metni' }] }, 'alt başlıkta biçim düşer');
+});
+
+test('bul: Türkçe büyük/küçük harf duyarsız eşleşme konumları metinle hizalıdır', () => {
+  const pmDoc = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'İŞ planı ve iş takvimi; IŞIK' }] }]);
+  const matches = findMatches(pmDoc, 'iş');
+  assert.equal(matches.length, 2);
+  assert.equal(pmDoc.textBetween(matches[0].from, matches[0].to), 'İŞ');
+  assert.equal(pmDoc.textBetween(matches[1].from, matches[1].to), 'iş');
+  assert.equal(findMatches(pmDoc, 'ışık').length, 1, 'noktasız ı ile I eşleşir');
+  assert.deepEqual(findMatches(pmDoc, ''), []);
+});
+
+test('yapıştırma güvenliği: betik, gömülü içerik, olay öznitelikleri ve bağlantılar atılır', () => {
+  const cleaned = transformPastedHTML('<p onclick="x()" style="color:red">Metin <a href="javascript:alert(1)">bağ</a><img src="x" onerror="y()"></p><script>alert(1)</script><iframe src="//x"></iframe><svg><circle/></svg>');
+  assert.equal(/script|iframe|svg|onclick|onerror|javascript|style=|<img/iu.test(cleaned), false, cleaned);
+  assert.match(cleaned, /Metin/u);
+});
+
+test('düzeltme sözleşmesi: yalnızca kapalı JSON kabul edilir; kod çiti tek başına izinlidir, satır sonları boşluğa döner', () => {
+  const ok = parseRefinementResponse(`\`\`\`json\n{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"Birinci\\nparagraf."},{"metin":"İkinci."}]}\n\`\`\``, { scope: 'bolum' });
+  assert.deepEqual(ok.paragraflar, ['Birinci paragraf.', 'İkinci.']);
+  assert.equal(parseRefinementResponse(`{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","metin":"Kısa pasaj."}`, { scope: 'secim' }).metin, 'Kısa pasaj.');
+  const invalid = [
+    ['bolum', 'Metin: {"sozlesme":"4i-duzeltme-1","paragraflar":[{"metin":"x"}]}'],
+    ['bolum', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"x","kanitlar":["E1"]}]}`],
+    ['bolum', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[]}`],
+    ['bolum', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"x"}],"paragraflar":[{"metin":"y"}]}`],
+    ['bolum', `{"sozlesme":"4i-yazim-1","paragraflar":[{"metin":"x"}]}`],
+    ['secim', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","metin":"ters\u{202E}yön"}`],
+    ['secim', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"x"}]}`],
+    ['secim', '']
+  ];
+  for (const [scope, raw] of invalid) assert.throws(() => parseRefinementResponse(raw, { scope }), ReportRefinementError, raw.slice(0, 80));
+});
+
+test('düzeltme isteği: güvenilmez serbest metin 400 kod noktası ve yasak karakter kuralıyla sınırlıdır', () => {
+  assert.equal(normalizeRefinementRequest('  Riskleri öne al. '), 'Riskleri öne al.');
+  assert.throws(() => normalizeRefinementRequest('ğ'.repeat(401)), ReportRefinementError);
+  assert.throws(() => normalizeRefinementRequest('gizli\u{2067}yönerge'), ReportRefinementError);
+});

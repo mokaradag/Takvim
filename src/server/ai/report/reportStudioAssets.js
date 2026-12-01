@@ -1,0 +1,90 @@
+import 'server-only';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { CORE_SCHEMA, load } from 'js-yaml';
+import { requireWriterStyle } from '../../../domain/ai/report/reportSectionPlan.js';
+
+/**
+ * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu kurumsal varlık yükleyicisi.
+ *
+ * Kanonik stil belgesi (tek doğruluk kaynağı) ve onunla aynı stili anlatan Word şablonu çalışma zamanında YALNIZCA
+ * bu modülden okunur (4I-0/4I-D sınır sınaması). Dosya yolları sabittir; kullanıcı ya da istek yol seçemez, yol
+ * tarayıcıya veya günlüğe yazılmaz. YAML güvenli çekirdek şemayla ayrıştırılır ve yazar alt kümesi doğrulanır;
+ * bozuk stil kapalı reddedilir. Okunan baytlar süreç ömrü boyunca değişmez varsayılır ve bir kez önbelleğe alınır.
+ */
+
+const STYLE_FILE = path.join('config', 'ai', 'bilgin_rapor_stili.yaml');
+const TEMPLATE_FILE = path.join('config', 'ai', 'bilgin_kurumsal_rapor_sablonu.docx');
+const MAX_STYLE_BYTES = 256 * 1024;
+const MAX_TEMPLATE_BYTES = 4 * 1024 * 1024;
+const CACHE_KEY = Symbol.for('mergen-rota.executive-report-studio-assets');
+
+/** Varlık yükleme hatası: yol ya da dosya içeriği yansıtmaz. */
+export class StudioAssetError extends Error {
+  constructor(reason) {
+    super('Kurumsal rapor stili ya da şablonu yüklenemedi.');
+    this.name = 'StudioAssetError';
+    this.reason = reason;
+  }
+}
+
+async function readBounded(file, maxBytes, reason) {
+  let buffer;
+  try {
+    buffer = await readFile(path.resolve(process.cwd(), file));
+  } catch {
+    throw new StudioAssetError(reason);
+  }
+  if (buffer.length === 0 || buffer.length > maxBytes) throw new StudioAssetError(reason);
+  return buffer;
+}
+
+async function loadAssets() {
+  const [styleBytes, template] = await Promise.all([
+    readBounded(STYLE_FILE, MAX_STYLE_BYTES, 'stil'),
+    readBounded(TEMPLATE_FILE, MAX_TEMPLATE_BYTES, 'sablon')
+  ]);
+  let style;
+  try {
+    style = load(styleBytes.toString('utf8'), { schema: CORE_SCHEMA });
+  } catch {
+    throw new StudioAssetError('stil');
+  }
+  try {
+    // Yazar alt kümesi burada doğrulanır; belge üreticisi kendi stil denetimini ayrıca yapar.
+    requireWriterStyle(style);
+  } catch {
+    throw new StudioAssetError('stil');
+  }
+  return Object.freeze({ style: deepFreeze(style), template });
+}
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/**
+ * Doğrulanmış stil belgesi ve şablon baytlarını döndürür. Başarısız yükleme önbelleğe alınmaz: dosya düzeltilince
+ * yeniden başlatma olmadan bir sonraki istek yeniden dener.
+ *
+ * @returns {Promise<{ style: object, template: Buffer }>} Kurumsal varlıklar.
+ */
+export function loadStudioAssets() {
+  const cached = globalThis[CACHE_KEY];
+  if (cached) return cached;
+  const pending = loadAssets().catch((error) => {
+    if (globalThis[CACHE_KEY] === pending) globalThis[CACHE_KEY] = undefined;
+    throw error;
+  });
+  globalThis[CACHE_KEY] = pending;
+  return pending;
+}
+
+/** Yalnızca sınamalar: önbelleği temizler. */
+export function resetStudioAssetsForTests() {
+  globalThis[CACHE_KEY] = undefined;
+}

@@ -1,0 +1,179 @@
+/**
+ * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu yapılandırma sözleşmesi (`4i-studyo-1`), görev seçimi, editoryal
+ * tercihler ve hazır ayarlar. Yalnızca sentetik girdiler kullanılır.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  applyStudioPreset,
+  defaultStudioConfig,
+  STUDIO_DETAIL_EVIDENCE_LIMITS,
+  STUDIO_PRESETS,
+  studioPeriodShortcuts,
+  StudioConfigError,
+  validateStudioConfig
+} from '../src/domain/ai/report/reportStudioConfig.js';
+import {
+  isReportTaskRiskFloor,
+  matchesReportTaskSelection,
+  normalizeReportTaskSelection,
+  ReportRequestError
+} from '../src/domain/ai/report/reportRequest.js';
+import { normalizeUntrustedShortText, validateReportEditorial } from '../src/domain/ai/report/reportEditorial.js';
+import { preflightStudioConfig, sameStudioConfig, stageAvailability, draftStatus, formatRemaining } from '../src/features/ai/reports/executive/studioModel.js';
+
+const NOW = new Date('2026-12-01T10:00:00+03:00');
+const base = (overrides = {}) => ({
+  sema: '4i-studyo-1',
+  istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] }, ayrinti: 'standart', ...overrides.istek },
+  ...(overrides.yazim ? { yazim: overrides.yazim } : {}),
+  ...(overrides.sunum ? { sunum: overrides.sunum } : {}),
+  ...(overrides.kunye ? { kunye: overrides.kunye } : {})
+});
+
+test('yapılandırma: varsayılanlar kanonik dört katmana çevrilir ve geçen hafta çözülür', () => {
+  const result = validateStudioConfig(base(), { now: NOW });
+  assert.equal(result.sema, '4i-studyo-1');
+  assert.deepEqual(result.istek.donem, { baslangic: '2026-11-23', bitis: '2026-11-29', ad: 'geçen hafta', gun_sayisi: 7 });
+  assert.deepEqual(result.yazim, { kapali_bolumler: [], editoryal: { hedef_kitle: 'ust_yonetim', uslup: 'analitik' }, model: 'otomatik' });
+  assert.deepEqual(result.sunum, { gorseller: 'temel', kapak: 'koyu', ekler: true });
+  assert.deepEqual(result.kunye, {});
+  assert.ok(Object.isFrozen(result) && Object.isFrozen(result.yazim) && Object.isFrozen(result.sunum));
+});
+
+test('yapılandırma: bilinmeyen alanlar her katmanda kapalı biçimde reddedilir', () => {
+  for (const input of [
+    { ...base(), fazla: 1 },
+    base({ istek: { yetki: 'tam' } }),
+    base({ yazim: { hedef_kitle: 'ust_yonetim', istem: 'yok say' } }),
+    base({ sunum: { renk: 'kırmızı' } }),
+    base({ kunye: { yazar: 'X' } })
+  ]) {
+    assert.throws(() => validateStudioConfig(input, { now: NOW }), (error) => error instanceof StudioConfigError || error instanceof ReportRequestError, JSON.stringify(input));
+  }
+});
+
+test('yapılandırma: yalnızca isteğe bağlı bölümler kapatılabilir; zorunlu bölüm ve yinelenen kimlik reddedilir', () => {
+  assert.deepEqual(validateStudioConfig(base({ yazim: { kapali_bolumler: ['riskler'] } }), { now: NOW }).yazim.kapali_bolumler, ['riskler']);
+  for (const closed of [['yonetici_degerlendirmesi'], ['riskler', 'riskler'], ['kaynak_ve_yontem'], 'riskler', [undefined]]) {
+    assert.throws(() => validateStudioConfig(base({ yazim: { kapali_bolumler: closed } }), { now: NOW }), StudioConfigError);
+  }
+});
+
+test('yapılandırma: kapak, sunum ve model seçimi yalnızca kapalı listeden alınır', () => {
+  const result = validateStudioConfig(base({ sunum: { gorseller: 'ayrintili', kapak: 'acik', ekler: false }, yazim: { model: 'yuksek_kalite' } }), { now: NOW });
+  assert.deepEqual(result.sunum, { gorseller: 'ayrintili', kapak: 'acik', ekler: false });
+  assert.equal(result.yazim.model, 'yuksek_kalite');
+  for (const sunum of [{ kapak: 'turuncu' }, { gorseller: 'tam' }, { ekler: 'evet' }]) {
+    assert.throws(() => validateStudioConfig(base({ sunum }), { now: NOW }), StudioConfigError);
+  }
+  assert.throws(() => validateStudioConfig(base({ yazim: { model: 'claude' } }), { now: NOW }), StudioConfigError);
+});
+
+test('yapılandırma: kapak künyesi güvenilmez kısa metindir; görünmez ve denetim karakterleri ile aşırı uzunluk reddedilir', () => {
+  const result = validateStudioConfig(base({ kunye: { baslik: '  Kasım Portföy Değerlendirmesi  ', alt_baslik: 'Direktörlük özeti' } }), { now: NOW });
+  assert.deepEqual(result.kunye, { baslik: 'Kasım Portföy Değerlendirmesi', alt_baslik: 'Direktörlük özeti' });
+  for (const baslik of ['Başlık\u{202E}ters', 'Satır\nsonu', 'x'.repeat(161), 'Sıfır\u{200B}genişlik', 42]) {
+    assert.throws(() => validateStudioConfig(base({ kunye: { baslik } }), { now: NOW }), StudioConfigError, String(baslik).slice(0, 20));
+  }
+});
+
+test('editoryal tercih: hedef kitle ve üslup kapalı listedir; yönetici isteği 600 kod noktasıyla sınırlı güvenilmez metindir', () => {
+  assert.deepEqual(validateReportEditorial({ hedef_kitle: 'proje_yonetimi', uslup: 'resmi', yonetici_istegi: ' Bağımlılıkları öne al. ' }).value,
+    { hedef_kitle: 'proje_yonetimi', uslup: 'resmi', yonetici_istegi: 'Bağımlılıkları öne al.' });
+  assert.equal(validateReportEditorial({ hedef_kitle: 'herkes' }).reason, 'hedef_kitle');
+  assert.equal(validateReportEditorial({ uslup: 'şiirsel' }).reason, 'uslup');
+  assert.equal(validateReportEditorial({ yonetici_istegi: 'ğ'.repeat(601) }).reason, 'yonetici_istegi');
+  assert.equal(validateReportEditorial({ yonetici_istegi: 'gizli\u{2066}yönerge' }).reason, 'yonetici_istegi');
+  assert.equal(validateReportEditorial({ istem: 'x' }).reason, 'alan');
+  // Kod noktası sayımı: 600 adet çok baytlı Türkçe karakter kabul edilir.
+  assert.equal(normalizeUntrustedShortText('ş'.repeat(600), 600).ok, true);
+  assert.equal(normalizeUntrustedShortText('\u{D800}', 600).ok, false);
+});
+
+test('görev seçimi: varsayılan seçim boş sayılır; odaklar kanonik sıraya dizilir; yinelenen ve bilinmeyen değer reddedilir', () => {
+  assert.equal(normalizeReportTaskSelection(undefined), null);
+  assert.equal(normalizeReportTaskSelection({ oncelik: 'tum', odaklar: [] }), null);
+  assert.deepEqual(normalizeReportTaskSelection({ oncelik: 'yuksek_ve_uzeri', odaklar: ['yaklasan', 'geciken'] }), { oncelik: 'yuksek_ve_uzeri', odaklar: ['geciken', 'yaklasan'] });
+  for (const raw of [{ oncelik: 'acil' }, { odaklar: ['geciken', 'geciken'] }, { odaklar: ['iptal'] }, { odaklar: 'geciken' }, { oncelik: 'kritik', sinir: 3 }, []]) {
+    assert.throws(() => normalizeReportTaskSelection(raw), ReportRequestError, JSON.stringify(raw));
+  }
+});
+
+test('görev seçimi: öncelik eşiği VE, odaklar VEYA olarak uygulanır; risk tabanı geciken yüksek/kritik görevdir', () => {
+  const selection = { oncelik: 'yuksek_ve_uzeri', odaklar: ['geciken', 'kilometre_tasi'] };
+  assert.equal(matchesReportTaskSelection({ priority: 'high', overdue: true }, selection), true);
+  assert.equal(matchesReportTaskSelection({ priority: 'critical', milestone: true }, selection), true);
+  assert.equal(matchesReportTaskSelection({ priority: 'medium', overdue: true }, selection), false, 'eşik altı');
+  assert.equal(matchesReportTaskSelection({ priority: 'high', dueSoon: true }, selection), false, 'odak dışı');
+  assert.equal(matchesReportTaskSelection({ priority: 'bilinmeyen', overdue: true }, { oncelik: 'orta_ve_uzeri', odaklar: [] }), false, 'bilinmeyen öncelik en düşüktür');
+  assert.equal(matchesReportTaskSelection({ priority: 'low' }, null), true);
+  assert.equal(isReportTaskRiskFloor({ priority: 'critical', overdue: true }), true);
+  assert.equal(isReportTaskRiskFloor({ priority: 'medium', overdue: true }), false);
+  assert.equal(isReportTaskRiskFloor({ priority: 'high', overdue: false }), false);
+});
+
+test('yapılandırma: görev seçimi 4I-A isteğine yalnızca varsayılan dışındaysa girer', () => {
+  assert.equal(Object.hasOwn(validateStudioConfig(base(), { now: NOW }).istek, 'gorev_secimi'), false);
+  const selected = validateStudioConfig(base({ istek: { gorev_secimi: { oncelik: 'kritik' } } }), { now: NOW });
+  assert.deepEqual(selected.istek.gorev_secimi, { oncelik: 'kritik', odaklar: [] });
+});
+
+test('hazır ayarlar: kapsam, dönem, not rızası, kapak ve künye korunur; ayar rıza veremez', () => {
+  const config = { ...defaultStudioConfig(), istek: { ...defaultStudioConfig().istek, kapsam: { tur: 'proje', kimlikler: ['P1'] }, notlar: 'haric', rapor_turu: 'ozel', donem: { baslangic: '2026-07-01', bitis: '2026-09-30' } },
+    sunum: { gorseller: 'temel', ekler: true, kapak: 'acik' }, kunye: { baslik: 'Özel başlık' } };
+  for (const preset of STUDIO_PRESETS) {
+    const applied = applyStudioPreset(config, preset.kimlik);
+    assert.deepEqual(applied.istek.kapsam, config.istek.kapsam, preset.kimlik);
+    assert.equal(applied.istek.notlar, 'haric', `${preset.kimlik} rıza vermez`);
+    assert.equal(applied.sunum.kapak, 'acik', preset.kimlik);
+    assert.deepEqual(applied.kunye, config.kunye, preset.kimlik);
+    if (!preset.ayarlar.istek.rapor_turu || preset.ayarlar.istek.rapor_turu === 'ozel') assert.deepEqual(applied.istek.donem, config.istek.donem, preset.kimlik);
+  }
+  const monthly = applyStudioPreset(config, 'aylik_faaliyet');
+  assert.equal(monthly.istek.rapor_turu, 'aylik');
+  assert.equal(Object.hasOwn(monthly.istek, 'donem'), false, 'aylık türde özel tarih çifti bırakılmaz');
+  assert.equal(applyStudioPreset(config, 'olmayan'), config);
+  for (const preset of STUDIO_PRESETS) {
+    assert.doesNotThrow(() => validateStudioConfig({ ...applyStudioPreset({ ...defaultStudioConfig(), istek: { ...defaultStudioConfig().istek, kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } }, preset.kimlik) }, { now: NOW }), preset.kimlik);
+  }
+});
+
+test('dönem kısayolları: geçen hafta, geçen ay, önceki çeyrek ve önceki yıl doğrulanmış aralık üretir', () => {
+  const shortcuts = Object.fromEntries(studioPeriodShortcuts('2026-12-01').map((item) => [item.kimlik, item]));
+  assert.deepEqual(shortcuts.gecen_hafta.aralik, { baslangic: '2026-11-23', bitis: '2026-11-29' });
+  assert.deepEqual(shortcuts.gecen_ay.aralik, { baslangic: '2026-11-01', bitis: '2026-11-30' });
+  assert.deepEqual(shortcuts.onceki_ceyrek.donem, { baslangic: '2026-07-01', bitis: '2026-09-30' });
+  assert.deepEqual(shortcuts.onceki_yil.donem, { baslangic: '2025-01-01', bitis: '2025-12-31' });
+  for (const item of Object.values(shortcuts)) {
+    assert.doesNotThrow(() => validateStudioConfig(base({ istek: { rapor_turu: item.rapor_turu, ...(item.donem ? { donem: item.donem } : {}) } }), { now: NOW }), item.kimlik);
+  }
+  assert.deepEqual(studioPeriodShortcuts('2026-13-01'), []);
+});
+
+test('ayrıntı düzeyi: kanıt sınırları kısa < standart < kapsamlı sırasındadır', () => {
+  const { kisa, standart, kapsamli } = STUDIO_DETAIL_EVIDENCE_LIMITS;
+  assert.ok(kisa.maxSelectedTasks < standart.maxSelectedTasks && standart.maxSelectedTasks < kapsamli.maxSelectedTasks);
+  assert.ok(kisa.maxSelectedNotes < standart.maxSelectedNotes && standart.maxSelectedNotes < kapsamli.maxSelectedNotes);
+});
+
+test('istemci ön denetimi: kapsamsız yapılandırma üretilemez; aynı yapılandırma karşılaştırması anahtar sırasından bağımsızdır', () => {
+  const missing = preflightStudioConfig(defaultStudioConfig(), { now: NOW });
+  assert.equal(missing.ok, false);
+  const ready = { ...defaultStudioConfig(), istek: { ...defaultStudioConfig().istek, kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
+  assert.equal(preflightStudioConfig(ready, { now: NOW }).ok, true);
+  const reordered = { kunye: {}, sunum: { kapak: 'koyu', ekler: true, gorseller: 'temel' }, yazim: ready.yazim, istek: ready.istek, sema: ready.sema };
+  assert.equal(sameStudioConfig(ready, reordered), true);
+});
+
+test('aşama erişimi ve durum etiketi: taslaksız yalnızca Yapılandır açıktır; onaylı taslakta İndir açılır', () => {
+  assert.deepEqual(stageAvailability({}), { yapilandir: true, olustur: false, duzenle: false, incele: false, indir: false });
+  const draft = { durum: 'taslak', bolumler: [{ kimlik: 'a', incelendi: false, duzenlendi: true }] };
+  assert.equal(stageAvailability({ draft }).indir, false);
+  assert.equal(stageAvailability({ draft: { ...draft, durum: 'onaylandi' } }).indir, true);
+  assert.equal(draftStatus({ draft: null }).etiket, 'Taslak yok');
+  assert.equal(draftStatus({ draft: { ...draft, durum: 'onaylandi' } }).etiket, 'Onaylandı');
+  assert.equal(formatRemaining(59 * 60 * 1000 + 1), '59 dk');
+  assert.equal(formatRemaining(4 * 60 * 1000 + 5000), '4 dk 05 sn', 'son beş dakikada saniye gösterilir');
+  assert.equal(formatRemaining(0), 'süre doldu');
+});

@@ -1,0 +1,128 @@
+/**
+ * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu HTTP sınırı: aynı kaynak kuralı (GET dahil), gövde sınırı, bayrak,
+ * olay akışı (SSE) ve Word belgesi yanıt başlıkları. Sentetik veriyle çalışır; hata gövdesi korunan içerik taşımaz.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
+
+const ORIGIN = 'https://rota.example.internal';
+const DRAFT_ID = 'AbCdEfGhIjKlMnOpQrStUvWx';
+const ROUTES = [
+  ['seçenekler', 'options/route.js', 'GET', null],
+  ['üretim', 'drafts/route.js', 'POST', null],
+  ['taslak listesi', 'drafts/route.js', 'GET', null],
+  ['taslak okuma', 'drafts/[draftId]/route.js', 'GET', { draftId: DRAFT_ID }],
+  ['taslak kaydı', 'drafts/[draftId]/route.js', 'PATCH', { draftId: DRAFT_ID }],
+  ['taslak silme', 'drafts/[draftId]/route.js', 'DELETE', { draftId: DRAFT_ID }],
+  ['düzeltme', 'drafts/[draftId]/refinements/route.js', 'POST', { draftId: DRAFT_ID }],
+  ['onay', 'drafts/[draftId]/approval/route.js', 'POST', { draftId: DRAFT_ID }],
+  ['belge', 'drafts/[draftId]/document/route.js', 'POST', { draftId: DRAFT_ID }]
+];
+
+async function call([, file, method, params], headers, body) {
+  const route = await import(`../src/app/api/mergen-rota/ai/reports/executive/${file}`);
+  const request = new Request(`${ORIGIN}/api/mergen-rota/ai/reports/executive/${file}`, {
+    method, headers, ...(method === 'GET' ? {} : { body: body ?? JSON.stringify({ surum: 1 }) })
+  });
+  const response = await route[method](request, { params: params ?? {} });
+  const text = await response.text();
+  let payload = null;
+  try { payload = JSON.parse(text); } catch { payload = null; }
+  return { status: response.status, headers: response.headers, payload, text };
+}
+
+async function readEvents(response) {
+  const text = await response.text();
+  return text.split('\n\n').filter(Boolean).map((block) => ({
+    event: /^event: (.+)$/mu.exec(block)?.[1] ?? null,
+    data: /^data: (.+)$/mu.exec(block)?.[1] ? JSON.parse(/^data: (.+)$/mu.exec(block)[1]) : null
+  })).filter((item) => item.event);
+}
+
+test('HTTP sınırı: bütün Stüdyo uçları (GET dahil) başka kaynaktan gelen isteği SQL yan etkisi olmadan reddeder', async () => {
+  await withStudioStack({}, async ({ stack }) => {
+    const before = stack.db.statements.length;
+    for (const route of ROUTES) {
+      for (const headers of [{ origin: 'https://evil.example' }, { origin: 'null' }, { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' }]) {
+        const outcome = await call(route, { 'content-type': 'application/json', ...headers });
+        assert.equal(outcome.status, 403, `${route[0]} ${JSON.stringify(headers)}`);
+      }
+    }
+    assert.equal(stack.db.statements.length, before, 'reddedilen istek veritabanına ulaşmaz');
+  });
+});
+
+test('HTTP sınırı: özellik bayrağı kapalıyken seçenekler kapalı durum bildirir ve üretim model çağırmadan reddedilir', async () => {
+  await withStudioStack({}, async ({ gateway }) => {
+    const previous = process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED;
+    delete process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED;
+    try {
+      const options = await call(ROUTES[0], { origin: ORIGIN });
+      assert.equal(options.status, 200);
+      assert.equal(options.payload.durum, 'kapali');
+      assert.equal(options.headers.get('cache-control'), 'no-store');
+      const read = await call(ROUTES[3], { origin: ORIGIN });
+      assert.ok([404, 503].includes(read.status), String(read.status));
+      assert.equal(gateway.calls.length, 0);
+    } finally {
+      if (previous === undefined) delete process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED;
+      else process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED = previous;
+    }
+  });
+});
+
+test('HTTP sınırı: küçük gövdeli uçlar sınırı aşan gövdeyi işlemeden reddeder', async () => {
+  await withStudioStack({}, async () => {
+    const huge = JSON.stringify({ surum: 1, istek: 'x'.repeat(40 * 1024) });
+    for (const route of [ROUTES[1], ROUTES[6], ROUTES[7]]) {
+      const outcome = await call(route, { origin: ORIGIN, 'content-type': 'application/json' }, huge);
+      // Var olan yapay zekâ gövde sözleşmesi: sınır aşımı 400 ve kararlı neden koduyla reddedilir.
+      assert.equal(outcome.status, 400, route[0]);
+      assert.equal(outcome.payload.error.details?.reason, 'BODY_TOO_LARGE', route[0]);
+      assert.equal(outcome.text.includes('xxxx'), false, 'hata gövdesi istek içeriğini yansıtmaz');
+    }
+  });
+});
+
+test('olay akışı: kabul, gerçek evreler ve tek sonlandırıcı taslak olayı; başlıklar önbelleği ve ara belleği kapatır', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+    const response = studioGenerationResponse({ deps, signal: new AbortController().signal, body: { yapilandirma: {
+      sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] }, ayrinti: 'kisa' }
+    } } });
+    assert.equal(response.headers.get('content-type'), 'text/event-stream; charset=utf-8');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('x-accel-buffering'), 'no');
+    const events = await readEvents(response);
+    assert.equal(events[0].event, 'kabul');
+    assert.deepEqual(events.filter((item) => item.event === 'asama').map((item) => item.data.asama).filter((value, index, list) => list.indexOf(value) === index),
+      ['yapilandirma', 'kanit', 'plan', 'yazim', 'taslak']);
+    const terminal = events.filter((item) => item.event === 'taslak' || item.event === 'hata');
+    assert.equal(terminal.length, 1);
+    assert.equal(terminal[0].event, 'taslak');
+    assert.equal(terminal[0].data.taslak.sema, '4i-studyo-taslak-1');
+    for (const item of events.filter((entry) => entry.event === 'asama')) assert.ok(!('yuzde' in item.data), 'uydurma yüzde yoktur');
+  });
+});
+
+test('olay akışı: geçersiz yapılandırma sonlandırıcı hata olayına dönüşür; ayrıntı korunan içerik taşımaz', async () => {
+  await withStudioStack({}, async ({ deps, gateway }) => {
+    const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+    const response = studioGenerationResponse({ deps, signal: new AbortController().signal, body: { yapilandirma: { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', gizli: 'SIR-123' } } } });
+    const events = await readEvents(response);
+    const terminal = events.find((item) => item.event === 'hata');
+    assert.equal(terminal.data.kod, 'STUDIO_INVALID_CONFIG');
+    assert.equal(JSON.stringify(terminal).includes('SIR-123'), false);
+    assert.equal(gateway.calls.length, 0);
+  });
+});
+
+test('belge yanıtı: ek olarak indirilir, içerik türü kesin, MIME koklama ve önbellek kapalıdır', async () => {
+  const { studioDocumentResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const response = studioDocumentResponse({ buffer: Buffer.from('PK\u0003\u0004'), dosyaAdi: 'Yonetici_Raporu_2026-11-23_2026-11-29.docx' });
+  assert.equal(response.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="Yonetici_Raporu_2026-11-23_2026-11-29.docx"');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+});

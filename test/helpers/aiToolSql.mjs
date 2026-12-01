@@ -1087,6 +1087,19 @@ function reportScopeRoster(db, params) {
   return [rows.slice(0, limit)];
 }
 
+/** 4I-D Stüdyo yetkili proje seçenekleri: kapsamdaki etkin projeler, ada ve kimliğe göre sıralı, sınırlı. */
+function reportProjectOptions(db, params) {
+  const scope = scopeOf(db, { ...params, analysisMaxRows: undefined });
+  const rows = [];
+  for (const [id, access] of scope.projects.entries()) {
+    const project = projectRow(db, id);
+    if (!project) continue;
+    rows.push({ ProjectId: project.ProjectId, ProjectName: project.ProjectName, ProjectCode: project.ProjectCode, ...access });
+  }
+  rows.sort((a, b) => String(a.ProjectName || '').localeCompare(String(b.ProjectName || ''), 'tr-TR') || String(a.ProjectId).localeCompare(String(b.ProjectId)));
+  return [[{ Total: rows.length }], rows.slice(0, Number(params.maxProjectOptions))];
+}
+
 function reportProjectSelectors(db, params) {
   const scope = scopeOf(db, { ...params, analysisMaxRows: undefined });
   const selectors = JSON.parse(String(params.selectorJson || '[]'));
@@ -1479,6 +1492,7 @@ const HANDLERS = Object.freeze({
   'report-note-audit': reportNoteAudit,
   'report-scope-roster': reportScopeRoster,
   'report-project-selectors': reportProjectSelectors,
+  'report-project-options': reportProjectOptions,
   'report-dependencies': reportDependencies,
   'report-activity-summary': reportActivitySummary,
   'task-detail': taskDetail,

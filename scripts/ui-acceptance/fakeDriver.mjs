@@ -5,11 +5,13 @@ import { analysisBenchmarkSeed } from '../../test/helpers/analysisBenchmarkSeed.
 import { executiveBenchmarkSeed } from '../../test/helpers/executiveBenchmarkSeed.mjs';
 import { temporalBenchmarkSeed } from '../../test/helpers/temporalBenchmarkSeed.mjs';
 import { ice3QualificationSeed } from '../../test/helpers/ice3QualificationSeed.mjs';
+import { executiveStudioSeed } from '../../test/helpers/executiveStudioSeed.mjs';
 // UI_SEED=analysis: Bilgin yönetim analizi kıyas kümesinin sentetik verisi (arayüz kabul verisinin genişletilmiş hâli).
 // UI_SEED=executive: Aşama G yönetici kıyas verisi (örgütsel birimler, kilometre taşları, görünür görevi olmayan kadro üyesi).
 // UI_SEED=temporal: Aşama H dönem verisi (hareket kaydı ve başlangıç günü, tarihi kayıtlı olmayan tamamlanmış görevler, notlar).
 // UI_SEED=ice3: ICE-3 nitelendirme verisi (aynı adlı kişiler, uzun adlar, büyük proje, tekil proje, güvenilmeyen metin).
-const SEEDS = { analysis: analysisBenchmarkSeed, executive: executiveBenchmarkSeed, temporal: temporalBenchmarkSeed, ice3: () => ice3QualificationSeed(uiRunDay()) };
+// UI_SEED=studio: Aşama 4I-D Yönetici Rapor Stüdyosu verisi (koşu gününe göre geçen hafta/ay, uzun adlar, notlar, bağımlılıklar).
+const SEEDS = { analysis: analysisBenchmarkSeed, executive: executiveBenchmarkSeed, temporal: temporalBenchmarkSeed, ice3: () => ice3QualificationSeed(uiRunDay()), studio: () => executiveStudioSeed(uiRunDay()) };
 // Yalnızca tanımlı tohumlar seçilir (ör. "__proto__", "constructor" gibi değerler varsayılan tohuma düşer).
 const db = createFakeDatabase((Object.hasOwn(SEEDS, process.env.UI_SEED || '') ? SEEDS[process.env.UI_SEED] : uiSeed)());
 const statements = db.statements;

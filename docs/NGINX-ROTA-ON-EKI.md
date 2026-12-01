@@ -72,6 +72,8 @@ Rota AI yanıtları `POST /api/mergen-rota/ai/assistant/turns` üzerinden `text/
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 
+Bilgin Yönetici Rapor Stüdyosu (Aşama 4I-D) rapor üretimini `POST /api/mergen-rota/ai/reports/executive/drafts` üzerinden aynı biçimde `text/event-stream` olarak akıtır (`X-Accel-Buffering: no`, 15 saniyede bir canlı tutma yorumu); yukarıdaki blok bu ucu da kapsar ve ek yönerge gerekmez. Stüdyo taslakları süreç belleğinde tutulduğundan Stüdyo uçları da §18.14'teki tek süreç kuralına tabidir.
+
 Daha uzun mevcut zaman aşımları (yukarıdaki `100000` değerleri gibi) uyumludur. Uygulamanın kendi AI zaman aşımları vekile uyum sağlamak için gevşetilmez: yanıtın tamamını arabelleğe alan veya bağlantıyı erken kesen vekilde düzeltme yapılmalıdır. Benzer biçimde vekil özgün ana makineyi ve şemayı iletmezse durum değiştiren AI istekleri tasarım gereği `403 FORBIDDEN` ile reddedilir; çözüm aynı-kaynak denetimini zayıflatmak değil, yukarıdaki iletim başlıklarıdır. Bkz. `docs/YAPAY-ZEKA-PLATFORMU.md` §18.11.
 
 ### Sahada doğrulanan aynı-kaynak tanısı — 28 Eylül 2026

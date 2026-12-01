@@ -8,12 +8,14 @@ const { TaskTablePagination } = await import('../src/features/tasks/TaskTablePag
 const { SearchableSelect } = await import('../src/components/SearchableSelect.jsx');
 const delay = () => new Promise((resolve) => setTimeout(resolve, 230));
 
-test('Raporlar iki klavye erişimli iç sekme sunar ve Performans görünümü bağlı kalır', () => {
+test('Raporlar Bilgin kapalıyken iki klavye erişimli iç sekme sunar ve Performans görünümü bağlı kalır', () => {
+  globalThis.__MERGEN_ROTA_FEATURES__ = { assistant: false };
   const view = mountComponent(ReportsView, {});
   try {
     const tab = (id) => findElement(view.output, (node) => node.props?.id === `report-tab-${id}`);
     assert.equal(tab('performance').props.children, 'Performans');
     assert.equal(tab('activities').props.children, 'Görev Hareketleri');
+    assert.equal(tab('executive'), null, 'Bilgin kapalı kurulumda Yönetici Raporu sekmesi yoktur');
     assert.equal(tab('performance').props['aria-selected'], true);
     assert.ok(findElement(view.output, (node) => node.type === PerformanceReportsView));
     tab('performance').props.onKeyDown({ key: 'End', preventDefault() {} }); view.render();
@@ -23,7 +25,28 @@ test('Raporlar iki klavye erişimli iç sekme sunar ve Performans görünümü b
     assert.equal(findElement(view.output, (node) => node.type === TaskActivitiesView).props.active, true);
     tab('activities').props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }); view.render();
     assert.equal(findElement(view.output, (node) => node.type === TaskActivitiesView).props.active, false);
-  } finally { view.unmount(); }
+  } finally { view.unmount(); delete globalThis.__MERGEN_ROTA_FEATURES__; }
+});
+
+test('Raporlar Bilgin açıkken üçüncü Yönetici Raporu sekmesini sunar; Stüdyo yalnızca sekme açılınca yüklenir', () => {
+  globalThis.__MERGEN_ROTA_FEATURES__ = { assistant: true };
+  const view = mountComponent(ReportsView, {});
+  try {
+    const tab = (id) => findElement(view.output, (node) => node.props?.id === `report-tab-${id}`);
+    const panel = () => findElement(view.output, (node) => node.props?.id === 'report-panel-executive');
+    assert.equal(tab('executive').props.children, 'Yönetici Raporu');
+    assert.equal(panel().props.hidden, true);
+    assert.equal(findElement(panel(), (node) => node.props?.fallback !== undefined), null, 'Stüdyo paketi sekme açılmadan istenmez');
+    tab('performance').props.onKeyDown({ key: 'End', preventDefault() {} }); view.render();
+    assert.equal(tab('executive').props['aria-selected'], true);
+    assert.equal(panel().props.hidden, false);
+    assert.ok(findElement(panel(), (node) => node.props?.fallback !== undefined), 'Stüdyo tembel yükleme sınırıyla bağlanır');
+    tab('executive').props.onKeyDown({ key: 'ArrowRight', preventDefault() {} }); view.render();
+    assert.equal(tab('performance').props['aria-selected'], true, 'ok tuşları sekmeler arasında döner');
+    tab('performance').props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }); view.render();
+    assert.equal(tab('executive').props['aria-selected'], true);
+    assert.equal(panel().props.hidden, false);
+  } finally { view.unmount(); delete globalThis.__MERGEN_ROTA_FEATURES__; }
 });
 
 test('Performans mevcut görev aralığı filtresini ve hesaplama içeriğini korur', () => {

@@ -1,6 +1,8 @@
 import 'server-only';
 import {
   formatIstanbulTimestamp,
+  isReportTaskRiskFloor,
+  matchesReportTaskSelection,
   normalizeReportNow,
   REPORT_EVIDENCE_LIMITS,
   REPORT_EVIDENCE_SCHEMA,
@@ -584,6 +586,7 @@ function prioritizeTasks({
  */
 function finalizeBoundedPackage({
   baseMeta,
+  taskSelectionSummary = null,
   coreMetrics,
   secondaryMetrics,
   activitySummaryItem,
@@ -757,6 +760,8 @@ function finalizeBoundedPackage({
           disarida_kalan: omittedTasks,
           kesildi: omittedTasks > 0 || !factsComplete
         },
+        // Anlatı seçimi açıkça kayda geçer; seçili alt küme hiçbir yerde kapsamın tamamı gibi sunulmaz.
+        ...(taskSelectionSummary ? { gorev_secimi: { ...taskSelectionSummary, odaklar: [...taskSelectionSummary.odaklar] } } : {}),
         notlar: noteCompleteness.riza
           ? (omittedNotes > 0
             ? `${includedNotes > 0 ? `ilk ${includedNotes} not` : '0 not'} (${omittedNotes} not sınır nedeniyle dışarıda)${effectiveNotesWithoutTasks != null && effectiveNotesWithoutTasks > 0 ? `; ${effectiveNotesWithoutTasks} görev notsuz` : ''}${noteAuditIncomplete ? '; denetim/not okuması kesik veya eksik' : ''}`
@@ -1272,13 +1277,50 @@ export async function buildExecutiveReportEvidence({
       dependencyMap
     });
 
+    // 7b. 4I-D anlatı görev seçimi YALNIZCA ayrıntılı anlatı kanıtını (görev ve not) daraltır; toplu ölçüler,
+    // türetimler, tablolar ve grafik aşağıda bütün yetkili görünür görevlerden hesaplanmaya devam eder.
+    // Hedef tarihi geçmiş yüksek/kritik açık görevler seçimden bağımsız olarak anlatı kanıtında kalır.
+    const taskSelection = normalizedRequest.gorev_secimi ?? null;
+    const selectionFlags = (task) => ({
+      priority: task.priority,
+      completedInPeriod: task._completedInPeriod === true,
+      open: !task._postCutoffModified && task.status !== 'done',
+      overdue: task._overdue === true,
+      dueSoon: task._dueSoon === true,
+      milestone: task.milestone === true
+    });
+    let selectionMatched = prioritizedTasks.length;
+    let selectionRiskFloor = 0;
+    const narrativeTasks = taskSelection
+      ? prioritizedTasks.filter((task) => {
+        const flags = selectionFlags(task);
+        if (matchesReportTaskSelection(flags, taskSelection)) return true;
+        if (isReportTaskRiskFloor(flags)) {
+          selectionRiskFloor += 1;
+          return true;
+        }
+        return false;
+      })
+      : prioritizedTasks;
+    if (taskSelection) selectionMatched = narrativeTasks.length - selectionRiskFloor;
+    const taskSelectionSummary = taskSelection
+      ? Object.freeze({
+        oncelik: taskSelection.oncelik,
+        odaklar: [...taskSelection.odaklar],
+        kapsamdaki_gorev: prioritizedTasks.length,
+        secime_uyan: selectionMatched,
+        risk_tabani: selectionRiskFloor,
+        secim_disi: prioritizedTasks.length - narrativeTasks.length
+      })
+      : null;
+
     // 8. Açık `notlar: dahil` rızası varsa zengin görev notlarını ve MR_AuditLog sürümlerini oku.
     noteCollection = await collectReportNotes({
       turn,
       scope,
       signal: effectiveSignal,
       consent: consentAtStart,
-      prioritizedTasks,
+      prioritizedTasks: narrativeTasks,
       period: normalizedRequest.donem,
       cutOffUtc: cutOffDate,
       factsTruncated: !factsComplete || hasPostCutoffScopeLoss,
@@ -1579,7 +1621,7 @@ export async function buildExecutiveReportEvidence({
 
     // 10. Önceliklendirilmiş görev kanıtlarını kur.
     const maxTasks = effectiveLimits.maxSelectedTasks;
-    const selectedTasks = prioritizedTasks.slice(0, maxTasks);
+    const selectedTasks = narrativeTasks.slice(0, maxTasks);
     const taskCandidates = selectedTasks.map((task) => {
       const project = projects.get(task.projectId);
       const deps = dependencyMap.get(task.id);
@@ -1799,10 +1841,12 @@ export async function buildExecutiveReportEvidence({
                 ad: normalizedRequest.karsilastirma_donemi.ad
               }
             }
-            : {})
+            : {}),
+          ...(taskSelection ? { gorev_secimi: { oncelik: taskSelection.oncelik, odaklar: [...taskSelection.odaklar] } } : {})
         },
         veri_ani: veriAni
       },
+      taskSelectionSummary,
       coreMetrics,
       secondaryMetrics,
       activitySummaryItem,
@@ -1820,7 +1864,8 @@ export async function buildExecutiveReportEvidence({
       dependencyCoverage,
       dependencyTruncated,
       undatedDoneCount,
-      totalEligibleTasks: prioritizedTasks.length,
+      // Seçim dışı kalan görevler boyut kırpması değildir: uygun görev sayısı seçilmiş anlatı alt kümesidir.
+      totalEligibleTasks: narrativeTasks.length,
       taskReadTruncated: Boolean(taskFactsResult.truncated),
       rosterTruncated,
       snapshotConsistent,

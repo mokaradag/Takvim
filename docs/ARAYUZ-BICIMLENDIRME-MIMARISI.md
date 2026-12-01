@@ -17,6 +17,7 @@ Mevcut kök yükleme sırası:
 7. `src/app/styles/assistant.css` — Rota AI (kullanıcıya “Bilgin” olarak gösterilir): üst çubuk başlatıcısı ve marka işareti, asistan paneli/tam ekran sayfası, konuşma, tek satırlı ileti düzenleyicisi ve güvenli Markdown yanıt sunumu.
 8. `src/app/styles/simple-mode.css` — Temel Kip hızlı giriş ve takvim sekmesi sunumu.
 9. `src/app/styles/experience.css` — kip seçici, ayarlar kip kartları ve yardım/ilk kullanım yüzeyleri.
+10. `src/app/styles/executive-report.css` — Bilgin Yönetici Rapor Stüdyosu (Aşama 4I-D): adım göstergesi, yapılandırma, üretim deneyimi, belge tuvali ve zengin metin düzenleyici, korumalı sunucu blokları, inceleme/onay ve indirme. Kök yerleşime girmez; Stüdyo bileşeniyle birlikte tembel yüklenir. Bütün sınıflar `.ers-` önekini taşır, renkler `.ers-root` belirteçleridir; kipli düzeltme penceresi `--z-modal`, dar görünüm çekmeceleri `--z-drawer` katmanını kullanır ve odak tuzağı önceliği bu katmana eşittir (`test/notification-modal-layering.test.mjs`).
 
 ## 2. Sorumluluk haritası
 
@@ -44,6 +45,7 @@ Mevcut kök yükleme sırası:
 | Gantt ağaç denetimleri (`.gantt-outline-*`, `.gantt-level-*`) | `src/app/styles/components.css` |
 | Kenar çubuğunun fare/klavye ile genişlemesi, sabitleme ve bölümlü kip seçici (`.sidebar-mode-toggle`) | `src/app/styles/shell.css` |
 | Rota AI başlatıcısı, paneli, konuşması, ileti düzenleyicisi ve yanıt Markdown'ı (`.rota-assistant*`, `.assistant-md*`) | `src/app/styles/assistant.css` |
+| Yönetici Rapor Stüdyosu (`.ers-*`): yapılandırma, üretim, belge tuvali, düzenleyici, inceleme/onay, indirme | `src/app/styles/executive-report.css` |
 
 Bir özellik ortak tasarım değişkenlerini ve temel bileşenleri kullanabilir; yapısal yerleşiminden yine özelliğin biçim dosyasındaki bölüm sorumludur.
 

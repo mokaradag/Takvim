@@ -334,7 +334,8 @@ test('Gövdeye taşınan pencere tema kapsamını ve kök değişkenlerini devra
 function stylesheets() {
   const paths = [...read('src/app/layout.js').matchAll(/^import '\.\/(.+\.css)';$/gm)].map((match) => `src/app/${match[1]}`);
   assert.ok(paths.includes('src/app/globals.css') && paths.includes('src/app/styles/features.css'), 'kök yerleşimin biçim dosyaları bulunur');
-  return [...paths, 'src/app/styles/assistant.css'].map((path) => [path, postcss.parse(read(path))]);
+  // Tembel yüklenen yüzeylerin biçim dosyaları (Bilgin paneli, Yönetici Rapor Stüdyosu) da katman sözleşmesine girer.
+  return [...paths, 'src/app/styles/assistant.css', 'src/app/styles/executive-report.css'].map((path) => [path, postcss.parse(read(path))]);
 }
 
 /**
@@ -523,6 +524,7 @@ const TRAP_LAYERS = {
   'src/components/shell/ProjectCreateDialog.jsx': [['--z-modal', null]],
   'src/components/shell/WelcomeScreen.jsx': [['--z-modal', 'welcome-backdrop']],
   'src/features/ai/assistant/RotaAssistant.jsx': [['--z-drawer', 'rota-assistant']],
+  'src/features/ai/reports/executive/StudioWorkspace.jsx': [['--z-modal', 'ers-modal-backdrop']],
   'src/features/assignment-coordination/AssignmentCoordinationDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/calendar/CalendarView.jsx': [['--z-modal', 'day-expand-backdrop']],
   'src/features/dashboard/KpiTaskModal.jsx': [['--z-modal', 'schedule-modal-layer']],

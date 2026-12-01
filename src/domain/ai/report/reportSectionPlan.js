@@ -1,4 +1,5 @@
 import { bindReportPlan } from './reportProvenance.js';
+import { validateReportEditorial } from './reportEditorial.js';
 import { isIsoDay } from '../isoDay.js';
 import { canonicalTaskRef, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, snapshotBusinessDay } from './reportRequest.js';
 
@@ -57,6 +58,18 @@ const SPARSE_EVIDENCE_ITEMS = 4;
 const MIN_TOTAL_WORDS = 250;
 /** Alt sözcük sınırının tam uygulandığı anlatı kanıtı sayısı (görev, not, belge, hareket ve türetim). */
 const RICH_EVIDENCE_ITEMS = 12;
+
+/** 4I-D editoryal tercihleri kapalı seçeneklerdir; doğrulama ve rehber metinler istemciyle ortak saf modüldedir. */
+export { REPORT_AUDIENCE_GUIDANCE, REPORT_AUDIENCES, REPORT_EDITORIAL_REQUEST_MAX_CHARS, REPORT_PROSE_STYLE_GUIDANCE, REPORT_PROSE_STYLES } from './reportEditorial.js';
+
+/**
+ * Editoryal tercihleri doğrular; geçersiz tercih plan sözleşmesi hatasıdır. Tercih yoksa `null` döner ve plan 4I-B ile aynı kalır.
+ */
+export function normalizeReportEditorial(raw) {
+  const result = validateReportEditorial(raw);
+  if (!result.ok) throw new ReportPlanError('EDITORIAL_OPTION_INVALID', result.reason);
+  return result.value;
+}
 
 /** Planı kurarken gerçekleşen sözleşme ihlali; içerik değil yalnızca kararlı kod taşır. */
 export class ReportPlanError extends Error {
@@ -457,6 +470,16 @@ function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned) {
       yonerge: `Gerçekleşen bitiş tarihi kayıtlı olmayan ${tamlik.tarihsiz_tamamlanan} tamamlanmış görev var. Bunları belirt; hangi dönemde bittiklerini, zamanında ya da gecikmeli bittiklerini iddia etme.`
     });
   }
+  const taskSelection = own(pkg.istek, 'gorev_secimi');
+  if (isPlainObject(taskSelection)) {
+    // Anlatı seçimi bir sunum tercihidir: seçili alt küme kapsamın tamamı gibi sunulamaz, toplu ölçüler değişmez.
+    const riskFloor = Number.isSafeInteger(own(own(tamlik, 'gorev_secimi'), 'risk_tabani')) ? tamlik.gorev_secimi.risk_tabani : 0;
+    out.push({
+      kimlik: 'gorev_secimi', bolum: 'yonetici_degerlendirmesi', kanitlar: [],
+      yonerge: 'Bu raporda ayrıntılı anlatılan görevler yöneticinin seçtiği alt kümeyle sınırlıdır (istek.gorev_secimi). Ölçü kanıtları ("olcu") ve sunucu türetimleri bütün yetkili kapsamı yansıtır. Seçimi bir kez doğal dille belirt; seçili görevlerden kapsamın tamamı için sonuç, toplam ya da oran çıkarma ve seçili alt kümeyi kapsamın bütünü gibi sunma.'
+        + (riskFloor > 0 ? ' Hedef tarihi geçmiş yüksek ya da kritik öncelikli işler, seçimden bağımsız olarak yönetim dikkati için pakete alınmıştır.' : '')
+    });
+  }
   if (tamlik.paket_kesildi === true) {
     out.push({
       kimlik: 'paket_kesildi', bolum: 'yonetici_degerlendirmesi', kanitlar: [],
@@ -683,11 +706,13 @@ function roundTo(value, step) {
  *
  * @param {object} evidencePackage - Doğrulanmış `4i-kanit-1` kanıt paketi.
  * @param {object} style - `requireWriterStyle` ile doğrulanmış (ya da ham) stil belgesi.
- * @param {{ kapaliBolumler?: string[] }} [options] - Kullanıcının kapattığı isteğe bağlı bölümler.
+ * @param {{ kapaliBolumler?: string[], editoryal?: object|null }} [options] - Kullanıcının kapattığı isteğe bağlı
+ *   bölümler ve isteğe bağlı editoryal tercihler (yalnızca anlatım tonu; plan kararlarını değiştirmez).
  * @returns {object} Dondurulmuş bölüm planı.
  */
-export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler = [] } = {}) {
+export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler = [], editoryal = null } = {}) {
   const writerStyle = resolveWriterStyle(style);
+  const editorial = normalizeReportEditorial(editoryal);
   if (!isPlainObject(evidencePackage) || evidencePackage.sema !== REPORT_EVIDENCE_SCHEMA
     || !isPlainObject(evidencePackage.istek) || !Array.isArray(evidencePackage.kanitlar)) {
     throw new ReportPlanError('EVIDENCE_INVALID');
@@ -884,6 +909,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     sozcuk_araligi: Object.freeze([totalMin, totalMax]),
     bolumler: Object.freeze(sections),
     kapali_bolumler: Object.freeze([...new Set(kapaliBolumler)]),
-    notlar: pkg.istek.notlar === 'dahil' ? 'dahil' : 'haric'
+    notlar: pkg.istek.notlar === 'dahil' ? 'dahil' : 'haric',
+    ...(editorial ? { editoryal: editorial } : {})
   }), evidencePackage);
 }

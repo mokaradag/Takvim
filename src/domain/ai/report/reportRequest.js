@@ -27,6 +27,16 @@ export const REPORT_DETAIL_LEVELS = Object.freeze(['kisa', 'standart', 'kapsamli
 export const REPORT_FOCUS_OPTIONS = Object.freeze(['dengeli', 'basarilar', 'riskler', 'stratejik_oncelikler']);
 export const REPORT_NOTE_CONSENT = Object.freeze(['dahil', 'haric']);
 export const REPORT_COMPARISON_MODES = Object.freeze(['onceki_donem', 'ozel_donem', 'yok']);
+/**
+ * 4I-D anlatı görev seçimi: yalnızca anlatıda AYRINTILI ele alınacak görev alt kümesini daraltır.
+ * Yetkili rapor nüfusu, toplu ölçüler (gösterge kartları, Tablo 1, Şekil 1) ve sunucu türetimleri seçimden
+ * bağımsızdır; kanonik öncelikler (`critical`, `high`, `medium`, `low`) ve anlık görev durumları dışında
+ * kategori uydurulmaz ("engelli" Rota görev durumu değildir).
+ */
+export const REPORT_TASK_PRIORITY_THRESHOLDS = Object.freeze(['tum', 'orta_ve_uzeri', 'yuksek_ve_uzeri', 'kritik']);
+export const REPORT_TASK_FOCUS_LENSES = Object.freeze(['tamamlanan', 'suren', 'geciken', 'yaklasan', 'kilometre_tasi']);
+const TASK_PRIORITY_RANK = Object.freeze({ critical: 3, high: 2, medium: 1, low: 0 });
+const PRIORITY_THRESHOLD_RANK = Object.freeze({ tum: 0, orta_ve_uzeri: 1, yuksek_ve_uzeri: 2, kritik: 3 });
 
 export const REPORT_REQUEST_LIMITS = Object.freeze({
   maxProjectIds: 25,
@@ -62,10 +72,12 @@ const ALLOWED_REQUEST_FIELDS = new Set([
   'odak',
   'notlar',
   'karsilastirma',
-  'karsilastirma_donemi'
+  'karsilastirma_donemi',
+  'gorev_secimi'
 ]);
 
 const ALLOWED_RANGE_FIELDS = new Set(['baslangic', 'bitis']);
+const ALLOWED_TASK_SELECTION_FIELDS = new Set(['oncelik', 'odaklar']);
 const ALLOWED_SCOPE_FIELDS = new Set(['tur', 'kimlikler']);
 const ORG_SCOPE_TYPES = new Set(['birim', 'mudurluk', 'direktorluk']);
 // Kurumsal hiyerarşi yol anahtarları 0x1F ayırıcısını kullanır; diğer denetim karakterleri yasaktır.
@@ -507,6 +519,75 @@ function resolveComparison(karsilastirma, rawCustomRange, reportRange, today) {
 }
 
 /**
+ * Anlatı görev seçimini kapalı şemayla doğrular. Varsayılan seçim (bütün öncelikler, bütün odaklar)
+ * `null` döner; böylece seçim yapılmayan isteğin kanıt paketi 4I-C ile bayt bayt aynı kalır.
+ *
+ * @param {unknown} raw - Ham `gorev_secimi` alanı.
+ * @param {string} [prefix] - Hata yolu öneki.
+ * @returns {null | { oncelik: string, odaklar: string[] }} Kanonik seçim.
+ */
+export function normalizeReportTaskSelection(raw, prefix = '$.gorev_secimi') {
+  if (raw === undefined || raw === null) return null;
+  if (!isPlainObject(raw)) {
+    throw new ReportRequestError(REPORT_REQUEST_ERROR_CODES.INVALID_REQUEST, 'Görev seçimi bir nesne olmalıdır.', [`${prefix}:object_required`]);
+  }
+  rejectUnknownFields(raw, ALLOWED_TASK_SELECTION_FIELDS, prefix);
+  const rawPriority = ownProp(raw, 'oncelik');
+  const oncelik = rawPriority === undefined ? 'tum' : rawPriority;
+  if (typeof oncelik !== 'string' || !REPORT_TASK_PRIORITY_THRESHOLDS.includes(oncelik)) {
+    throw new ReportRequestError(REPORT_REQUEST_ERROR_CODES.INVALID_REQUEST, 'Görev öncelik eşiği desteklenmiyor.', [`${prefix}.oncelik:invalid`]);
+  }
+  const rawLenses = ownProp(raw, 'odaklar');
+  const lenses = rawLenses === undefined ? [] : rawLenses;
+  if (!Array.isArray(lenses) || lenses.length > REPORT_TASK_FOCUS_LENSES.length || hasSparseHole(lenses)) {
+    throw new ReportRequestError(REPORT_REQUEST_ERROR_CODES.INVALID_REQUEST, 'Görev odakları geçerli bir liste olmalıdır.', [`${prefix}.odaklar:invalid`]);
+  }
+  const seen = new Set();
+  for (let index = 0; index < lenses.length; index += 1) {
+    const lens = lenses[index];
+    if (typeof lens !== 'string' || !REPORT_TASK_FOCUS_LENSES.includes(lens) || seen.has(lens)) {
+      throw new ReportRequestError(REPORT_REQUEST_ERROR_CODES.INVALID_REQUEST, 'Görev odağı desteklenmiyor ya da yineleniyor.', [`${prefix}.odaklar[${index}]:invalid`]);
+    }
+    seen.add(lens);
+  }
+  if (oncelik === 'tum' && seen.size === 0) return null;
+  // Odaklar kanonik sırayla tutulur: aynı seçim her zaman aynı kanıt paketi özetini üretir.
+  return Object.freeze({ oncelik, odaklar: Object.freeze(REPORT_TASK_FOCUS_LENSES.filter((lens) => seen.has(lens))) });
+}
+
+/**
+ * Görevin anlatı seçimine uyup uymadığını yalnızca yapılandırılmış anlık görüntü işaretlerinden belirler.
+ * Odaklar birleşim (VEYA) olarak, öncelik eşiği kesişim (VE) olarak uygulanır. Bilinmeyen öncelik en düşük
+ * sıradadır. Not ve belge metni karara katılmaz.
+ *
+ * @param {{ priority?: string|null, completedInPeriod?: boolean, open?: boolean, overdue?: boolean, dueSoon?: boolean, milestone?: boolean }} task - Görev işaretleri.
+ * @param {null | { oncelik: string, odaklar: string[] }} selection - Kanonik seçim.
+ * @returns {boolean} Seçime uyuyorsa `true`.
+ */
+export function matchesReportTaskSelection(task, selection) {
+  if (!selection) return true;
+  const rank = Object.hasOwn(TASK_PRIORITY_RANK, task?.priority) ? TASK_PRIORITY_RANK[task.priority] : 0;
+  if (rank < PRIORITY_THRESHOLD_RANK[selection.oncelik]) return false;
+  if (!selection.odaklar.length) return true;
+  return selection.odaklar.some((lens) => (
+    (lens === 'tamamlanan' && task.completedInPeriod === true)
+    || (lens === 'suren' && task.open === true)
+    || (lens === 'geciken' && task.overdue === true)
+    || (lens === 'yaklasan' && task.dueSoon === true)
+    || (lens === 'kilometre_tasi' && task.milestone === true)
+  ));
+}
+
+/**
+ * Seçimden bağımsız olarak anlatı kanıtında tutulan kritik risk tabanı: hedef tarihi geçmiş, yüksek ya da kritik
+ * öncelikli açık görev. Sunum tercihi yönetim dikkati gerektiren riski gizleyemez.
+ */
+export function isReportTaskRiskFloor(task) {
+  const rank = Object.hasOwn(TASK_PRIORITY_RANK, task?.priority) ? TASK_PRIORITY_RANK[task.priority] : 0;
+  return task?.overdue === true && rank >= TASK_PRIORITY_RANK.high;
+}
+
+/**
  * Yönetici raporu isteğini kanonik 4I-A sözleşmesine göre doğrular ve normalleştirir.
  *
  * @param {object} input - Ham rapor isteği.
@@ -588,6 +669,7 @@ export function validateExecutiveReportRequest(input, { now = undefined, today =
   const kapsam = validateScope(ownProp(input, 'kapsam'));
   const reportRange = resolveReportPeriod(raporTuru, ownProp(input, 'donem'), resolvedToday, closureDay);
   const comparisonRange = resolveComparison(karsilastirma, ownProp(input, 'karsilastirma_donemi'), reportRange, closureDay);
+  const gorevSecimi = normalizeReportTaskSelection(ownProp(input, 'gorev_secimi'));
 
   return Object.freeze({
     rapor_turu: raporTuru,
@@ -597,7 +679,8 @@ export function validateExecutiveReportRequest(input, { now = undefined, today =
     odak,
     notlar,
     karsilastirma,
-    ...(comparisonRange ? { karsilastirma_donemi: finalizePeriod(comparisonRange, resolvedToday) } : {})
+    ...(comparisonRange ? { karsilastirma_donemi: finalizePeriod(comparisonRange, resolvedToday) } : {}),
+    ...(gorevSecimi ? { gorev_secimi: gorevSecimi } : {})
   });
 }
 
@@ -825,6 +908,21 @@ export function validateEvidencePackageContract(pkg) {
     const rawNotlar = ownProp(pkg.istek, 'notlar');
     if (typeof rawNotlar !== 'string' || !REPORT_NOTE_CONSENT.includes(rawNotlar)) {
       problems.push('istek:notlar_gecersiz');
+    }
+    // Anlatı görev seçimi isteğe bağlıdır; varsa kanonik (varsayılan olmayan, sıralı ve kapalı) biçimde olmalıdır.
+    if (Object.hasOwn(pkg.istek, 'gorev_secimi')) {
+      let canonicalSelection = null;
+      try {
+        canonicalSelection = normalizeReportTaskSelection(pkg.istek.gorev_secimi);
+      } catch {
+        canonicalSelection = null;
+      }
+      const raw = pkg.istek.gorev_secimi;
+      if (!canonicalSelection || !isPlainObject(raw) || raw.oncelik !== canonicalSelection.oncelik
+        || !Array.isArray(raw.odaklar) || raw.odaklar.length !== canonicalSelection.odaklar.length
+        || raw.odaklar.some((lens, index) => lens !== canonicalSelection.odaklar[index])) {
+        problems.push('istek:gorev_secimi_gecersiz');
+      }
     }
   }
 

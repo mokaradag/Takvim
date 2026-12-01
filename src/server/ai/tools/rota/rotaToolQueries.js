@@ -1536,6 +1536,20 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
  * Proje analiz sınırından (`@analysisMaxRows`) önce seçicileri uygular; yetkisiz veya pasif projeler
  * `#AiScopeProjects` üzerinden dışlanır.
  */
+/**
+ * Aşama 4I-D — Yönetici Rapor Stüdyosu yetkili proje seçenekleri. Yalnızca oturumun yetki kapsamındaki etkin projeler
+ * (sistem yöneticisinde bütün etkin projeler) sınırlı sayıda ve kararlı sırayla döner; görev, not ya da kişi okumaz.
+ * Toplam sayı ayrıca döner: sınır aşılırsa arayüz listenin kısaltıldığını açıkça gösterir.
+ */
+export const AI_TOOL_REPORT_PROJECT_OPTIONS_SQL = `/* rota-ai-tool:report-project-options */
+${REPORT_SCOPE_PROJECTS_UNBOUNDED}
+  SELECT COUNT(*) AS Total FROM #AiScopeProjects;
+  SELECT TOP (@maxProjectOptions) p.ProjectId, p.ProjectName, p.ProjectCode, v.AccessLevel, v.HasReadGrant, v.IsTaskScoped
+  FROM #AiScopeProjects v
+  JOIN dbo.MR_Projects p ON p.ProjectId = v.ProjectId
+  ORDER BY p.ProjectName, p.ProjectId;
+  DROP TABLE #AiScopeProjects;`;
+
 export const AI_TOOL_REPORT_PROJECT_SELECTORS_SQL = `/* rota-ai-tool:report-project-selectors */
 ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
   SELECT

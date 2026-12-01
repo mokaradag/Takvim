@@ -492,9 +492,20 @@ function checkNumbering(numbering, styles, body) {
   const bulletLevel = numberingLevel(numbering, styles, 'BilginListeMaddesi');
   assert.equal(attr(child(bulletLevel, 'w:numFmt')), 'bullet');
   assert.equal(attr(child(child(bulletLevel, 'w:rPr'), 'w:color')), paletteColor(spec.stiller.BilginListeMaddesi.madde_rengi));
+  // 4I-D: düzenlenen bölümlerdeki numaralı liste maddesi ondalık "1." biçimiyle ve lacivert numarayla stil üzerinden gelir.
+  const numberedLevel = numberingLevel(numbering, styles, 'BilginNumaraliMadde');
+  assert.equal(attr(child(numberedLevel, 'w:numFmt')), 'decimal');
+  assert.equal(attr(child(numberedLevel, 'w:start')), '1', 'numaralı madde 1 ile başlar');
+  assert.equal(attr(child(numberedLevel, 'w:lvlText')), '%1.', 'numaralı madde biçimi');
+  assert.equal(attr(child(child(numberedLevel, 'w:rPr'), 'w:color')), paletteColor(spec.stiller.BilginNumaraliMadde.numara_rengi));
+  const blockStyles = spec.ozellestirme.zengin_metin.bloklar;
+  for (const styleId of Object.values(blockStyles)) {
+    assert.ok(all(styles, 'w:style').some((node) => attr(node, 'w:styleId') === styleId), `zengin metin bloğu şablon stiline eşlenir: ${styleId}`);
+    assert.ok(Object.hasOwn(spec.stiller, styleId), `zengin metin bloğu stil belgesinde tanımlıdır: ${styleId}`);
+  }
 }
 
-test('şablon: bölüm numaraları 01 ile başlar, sıra ve madde işareti stillerden gelir', () => {
+test('şablon: bölüm numaraları 01 ile başlar; sıra, madde işareti ve numaralı madde stillerden gelir', () => {
   checkNumbering(xml(part('numbering')), xml(part('styles')), xml(part('officeDocument')));
 });
 
@@ -2721,7 +2732,12 @@ test('belgeler: yol haritası 4I-0…4I-E artımlarını on altı başlıkla, du
       assert.match(section, /^\n## 4I-C — Profesyonel kurumsal DOCX üretimi/u, '4I-C artık DOCX üretimidir');
       assert.match(section, /\*\*Durum: SÜRÜYOR\.\*\*/, '4I-C uygulandı, Word ve markalı kabul bekliyor');
     }
-    if (index > 3) assert.match(section, /\*\*Durum: PLANLANDI\.\*\*/, `${increments[index]} henüz uygulanmadı`);
+    // 4I-D (Stüdyo) uygulandı; Word, ekran okuyucu ve kurum içi model nitelendirmesi beklediği için SÜRÜYOR'dur.
+    if (index === 4) {
+      assert.match(section, /\*\*Durum: SÜRÜYOR\.\*\*/, '4I-D uygulandı, dış kabuller bekliyor');
+      assert.match(section, /canlı model sınaması \*\*ENGELLİ\*\*/u, '4I-D canlı model durumu açıkça kaydedilir');
+    }
+    if (index > 4) assert.match(section, /\*\*Durum: PLANLANDI\.\*\*/, `${increments[index]} henüz uygulanmadı`);
   }
   assert.match(roadmap, /\n## 4I-D — Yönetici Rapor Stüdyosu/u);
   assert.match(roadmap, /\n## 4I-E — İsteğe bağlı geçici belge zenginleştirme/u);
@@ -3022,20 +3038,30 @@ function hasReportSchemaOperation(sql, depth = 0) {
   return false;
 }
 
-test('4I-0 sınırı: çalışma zamanı rapor motoru, yükleme hizmeti ya da kalıcılık yoktur; sözleşmeler yalnızca sınanır', async () => {
+test('4I-0/4I-D sınırı: kanonik stil ve şablon yalnızca Stüdyo varlık yükleyicisinde okunur; yükleme hizmeti ya da kalıcılık yoktur', async () => {
+  // 4I-D bu sınamayı bilinçli olarak günceller: çalışma zamanında stil belgesi ve şablon YALNIZCA tek bir sunucu
+  // modülünde (Stüdyo varlık yükleyicisi) okunur; kıyas fikstürü hiçbir çalışma zamanı modülünde geçmez.
+  const STUDIO_ASSET_LOADER = 'src/server/ai/report/reportStudioAssets.js';
   const offenders = [];
+  const loaders = [];
   const walk = async (directory) => {
     for (const entry of await readdir(path.join(ROOT, directory), { withFileTypes: true })) {
       const relative = path.posix.join(directory, entry.name);
       if (entry.isDirectory()) await walk(relative);
       else if (/\.(m?js|jsx)$/.test(entry.name)) {
         const body = await read(relative);
-        if (/bilgin_rapor_stili|bilgin_kurumsal_rapor_sablonu|bilgin-executive-report-benchmark/.test(body)) offenders.push(relative);
+        if (/bilgin-executive-report-benchmark/.test(body)) offenders.push(relative);
+        else if (/bilgin_rapor_stili|bilgin_kurumsal_rapor_sablonu/.test(body)) {
+          if (relative === STUDIO_ASSET_LOADER) loaders.push(relative);
+          else offenders.push(relative);
+        }
       }
     }
   };
   await walk('src');
-  assert.deepEqual(offenders, [], '4I-A ve sonrası bu sınamayı bilinçli olarak günceller');
+  assert.deepEqual(offenders, [], 'stil, şablon ya da kıyas fikstürü yükleyici dışında çalışma zamanına sızmamalıdır');
+  assert.deepEqual(loaders, [STUDIO_ASSET_LOADER], 'kanonik stil ve şablon tek Stüdyo varlık yükleyicisinden okunur');
+  assert.match(await read(STUDIO_ASSET_LOADER), /^import 'server-only';/u, 'varlık yükleyicisi yalnızca sunucuda çalışır');
   // SQL yorumları, sütun tanımları, sınırlı tanımlayıcı takma adları, sütun yeniden adlandırmaları ve yerel geçici tablolar yanlış pozitif üretmemeli; kalıcı DDL/INDEX/SELECT INTO/değişkenli dinamik SQL/sp_rename yakalanmalıdır.
   assert.equal(hasReportSchemaOperation('-- No executive report tables are changed here\nSELECT 1;'), false);
   assert.equal(hasReportSchemaOperation("PRINT N'No executive report tables are changed here';"), false);

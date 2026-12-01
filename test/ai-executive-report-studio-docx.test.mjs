@@ -1,0 +1,122 @@
+/**
+ * Bilgin Aşama 4I-D — onaylı Stüdyo taslağının kurumsal Word belgesi: zengin metin blokları şablon stillerine,
+ * biçimler güvenli OOXML çalıştırma özelliklerine eşlenir; her numaralı liste 1'den başlar; onay, sürüm, düzenleme,
+ * görev seçimi ve kapak özellikleri belgeye yazılır; önizleme sunum modeli belgeyle aynı olgulardan gelir.
+ * Bütün veri sentetiktir.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
+import { readZipEntries } from './helpers/docxPackage.mjs';
+import { parseDocxXml } from './helpers/docxXml.mjs';
+
+const svc = await import('../src/server/ai/report/reportStudioService.js');
+
+async function approvedDocument(deps, config, mutate) {
+  const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config }, emit: () => {} });
+  let surum = view.surum;
+  if (mutate) {
+    const belge = JSON.parse(JSON.stringify(view.belge));
+    mutate(belge);
+    surum = (await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge } })).surum;
+  }
+  surum = (await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, inceleme: view.belge.bolumler.map((section) => ({ bolum: section.kimlik, incelendi: true })) } })).surum;
+  await svc.approveStudioDraft({ draftId: view.kimlik, deps, body: { surum, beyan: true } });
+  const result = await svc.exportStudioDraft({ draftId: view.kimlik, deps, body: { surum } });
+  const parts = readZipEntries(result.buffer);
+  return { view, result, parts, xml: (name) => parts.get(name).toString('utf8') };
+}
+
+const CONFIG = Object.freeze({
+  sema: '4i-studyo-1',
+  istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] }, ayrinti: 'standart' },
+  sunum: { gorseller: 'temel', kapak: 'koyu' }
+});
+
+test('belge: zengin metin blokları şablon stillerine, biçimler w:b, w:i ve w:u çalıştırma özelliklerine eşlenir', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { xml, parts } = await approvedDocument(deps, CONFIG, (belge) => {
+      belge.bolumler[0].bloklar = [
+        { tur: 'alt_baslik', parcalar: [{ metin: 'Genel görünüm' }] },
+        { tur: 'paragraf', parcalar: [{ metin: 'Düz ' }, { metin: 'kalın', kalin: true }, { metin: ' ' }, { metin: 'eğik', italik: true }, { metin: ' ' }, { metin: 'altı çizili', alti_cizili: true }] },
+        { tur: 'madde', parcalar: [{ metin: 'Madde satırı' }] }
+      ];
+    });
+    const documentXml = xml('word/document.xml');
+    assert.match(documentXml, /<w:pStyle w:val="Heading2"\/>[\s\S]*?Genel görünüm/u);
+    assert.match(documentXml, /<w:rPr>[^]*?<w:b\/><w:bCs\/>[^]*?<\/w:rPr><w:t[^>]*>kalın<\/w:t>/u);
+    assert.match(documentXml, /<w:i\/><w:iCs\/>[^]*?<w:t[^>]*>eğik<\/w:t>/u);
+    assert.match(documentXml, /<w:u w:val="single"\/>[^]*?<w:t[^>]*>altı çizili<\/w:t>/u);
+    assert.match(documentXml, /<w:pStyle w:val="BilginListeMaddesi"\/>[\s\S]*?Madde satırı/u);
+    assert.equal(/<w:hyperlink|<w:instrText|<w:object|<w:pict|<w:altChunk/u.test(documentXml), false, 'güvensiz OOXML öğesi üretilmez');
+    // Belgedeki tek alan kodları üreticinin Şekil/Tablo sıra numaralarıdır; düzenlenen metinden alan kodu doğmaz.
+    for (const match of documentXml.matchAll(/<w:fldSimple w:instr="([^"]*)"/gu)) assert.match(match[1], /^ SEQ (Tablo|Şekil) \\\* ARABIC $/u);
+    // Bütün XML parçaları iyi biçimlidir; paket gömülü nesne ya da makro taşımaz.
+    for (const name of parts.keys()) {
+      assert.doesNotMatch(name, /vbaProject|activeX|oleObject/iu, name);
+      if (/\.(xml|rels)$/u.test(name)) parseDocxXml(parts.get(name).toString('utf8'), name);
+    }
+  });
+});
+
+test('belge: ayrı numaralı listeler 1\'den yeniden başlar; numaralandırma örnekleri şablonun soyut listesine bağlanır', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { xml } = await approvedDocument(deps, CONFIG, (belge) => {
+      belge.bolumler[0].bloklar.push(
+        { tur: 'numara', parcalar: [{ metin: 'Birinci liste bir' }] },
+        { tur: 'numara', parcalar: [{ metin: 'Birinci liste iki' }] },
+        { tur: 'paragraf', parcalar: [{ metin: 'Araya giren paragraf.' }] },
+        { tur: 'numara', parcalar: [{ metin: 'İkinci liste bir' }] }
+      );
+    });
+    const documentXml = xml('word/document.xml');
+    const numIds = [...documentXml.matchAll(/<w:numPr><w:ilvl w:val="0"\/><w:numId w:val="(\d+)"\/><\/w:numPr>/gu)].map((match) => match[1]);
+    assert.equal(numIds.length, 3);
+    assert.equal(numIds[0], numIds[1], 'aynı listenin maddeleri aynı numaralandırma örneğini kullanır');
+    assert.notEqual(numIds[1], numIds[2], 'ayrı liste yeni örnekle 1\'den başlar');
+    const numbering = xml('word/numbering.xml');
+    for (const id of new Set(numIds)) {
+      assert.match(numbering, new RegExp(`<w:num w:numId="${id}"><w:abstractNumId w:val="3"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`, 'u'));
+    }
+  });
+});
+
+test('belge: onay, taslak sürümü, düzenlenen bölümler, görev seçimi ve açık kapak özelliklere yazılır; kaynak notu onayı bildirir', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const config = { ...CONFIG, istek: { ...CONFIG.istek, gorev_secimi: { oncelik: 'yuksek_ve_uzeri', odaklar: ['geciken'] } }, sunum: { gorseller: 'temel', kapak: 'acik' } };
+    const { xml, view } = await approvedDocument(deps, config, (belge) => { belge.bolumler[1].bloklar[0].parcalar = [{ metin: 'Yönetici bu bölümü yeniden yazdı.' }]; });
+    const custom = xml('docProps/custom.xml');
+    const property = (name) => new RegExp(`name="${name}"><vt:lpwstr>([^<]*)</vt:lpwstr>`, 'u').exec(custom)?.[1];
+    assert.equal(property('BilginOnayDurumu'), 'onaylandi');
+    assert.equal(property('BilginTaslakSurumu'), '2', 'inceleme işareti sürüm üretmez; yalnızca içerik değişikliği üretir');
+    assert.equal(property('BilginDuzenlenenBolumler'), view.belge.bolumler[1].kimlik);
+    assert.equal(property('BilginKapakVaryanti'), 'acik');
+    assert.match(property('BilginGorevSecimi') ?? '', /yuksek_ve_uzeri/u);
+    assert.match(property('BilginOnayAni') ?? '', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/u);
+    const documentXml = xml('word/document.xml');
+    assert.match(documentXml, /yönetici tarafından düzenlenmiştir/u);
+    assert.match(documentXml, /incelenerek onaylanmıştır/u);
+  });
+});
+
+test('belge: tam ekip takma adı kapakta ve önizlemede okunur kurumsal etiketle gösterilir', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { xml, view } = await approvedDocument(deps, CONFIG);
+    assert.equal(view.rapor.kapsam, 'Yönetim kapsamındaki tüm ekip');
+    const documentXml = xml('word/document.xml');
+    assert.match(documentXml, /Yönetim kapsamındaki tüm ekip/u);
+    assert.equal(/>tum_ekip</u.test(documentXml), false, 'ham kapsam kimliği belgeye yazılmaz');
+  });
+});
+
+test('önizleme sunum modeli: gösterge kartları ve tablo belgedeki sunucu olgularıyla aynı değerleri taşır', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { xml, view } = await approvedDocument(deps, { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM', 'PRJ-PUSULA'] } } });
+    const documentXml = xml('word/document.xml');
+    assert.ok(view.sunum.kartlar.length >= 3);
+    for (const card of view.sunum.kartlar) assert.match(documentXml, new RegExp(`>${card.degerMetni ?? card.deger}<`, 'u'), card.baslik ?? card.etiket);
+    if (view.sunum.tablo1) {
+      for (const row of view.sunum.tablo1.satirlar) assert.ok(documentXml.includes(row.proje.replace(/&/gu, '&amp;')), row.proje);
+    }
+  });
+});

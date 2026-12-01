@@ -82,9 +82,9 @@ gösterilmez. Kurumsal kimlik içeren görüntüler depoya konmaz (sürüm denet
   │
 4I-B  İnsan kalitesinde anlatı üretimi        ◆ belirleyici kalite kapısı (uygulama birleştirildi; kurum içi nitelendirme bekliyor)
   │
-4I-C  Profesyonel kurumsal DOCX üretimi       ← bu artım (eski numarası 4I-D)
+4I-C  Profesyonel kurumsal DOCX üretimi       (birleştirildi; Word görsel kabulü bekliyor)
   │
-4I-D  Yönetici Rapor Stüdyosu                 (eski numarası 4I-E)
+4I-D  Yönetici Rapor Stüdyosu                 ← bu artım (SÜRÜYOR: uygulama ve kapsayıcı kabulü tamam, PR incelemede)
   │
 4I-E  İsteğe bağlı geçici belge zenginleştirme (eski numarası 4I-F)
   ┆
@@ -346,7 +346,7 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
 
 ## 4I-D — Yönetici Rapor Stüdyosu
 
-**Durum: PLANLANDI.** Eski numarası 4I-E'dir.
+**Durum: SÜRÜYOR.** Uygulama bu dalda TAMAMLANDI; birleştirme ve dış kabuller bekleniyor. Eski numarası 4I-E'dir.
 
 1. **Amaç ve kullanıcı değeri** — Yöneticinin geliştirici yardımı olmadan rapor oluşturması, düzeltmesi,
    sonlandırması ve indirmesi.
@@ -361,9 +361,11 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
    (güncel yetki/rıza yeniden denetimiyle) 4I-C üreticisiyle üretilir; paket sürümü veya alttaki yetkili veri özeti
    değişmişse taslak geçersiz kılınır, yeniden üretilir ve yönetici incelemesine yeniden sunulur; bütünlük
    açıklamaları kapatılamaz; teknik model ayarı gösterilmez.
-5. **Beklenen dosya ve bileşenler** — `src/features/reports/executive/*` (arayüz), rapor uçları (`/api/mergen-rota/
-   reports/executive/*`; bu artımda gerekçesiyle eklenir), `test/executive-report-studio-*.test.mjs`, arayüz kabul
-   betiği.
+5. **Beklenen dosya ve bileşenler** — (uygulandı) `src/features/ai/reports/executive/*` (arayüz; yapay zekâ tarayıcı katmanı),
+   uçlar `/api/mergen-rota/ai/reports/executive/*` (yapay zekâ uç sözleşmesi), sunucu `src/server/ai/report/reportStudio*.js`,
+   alan sözleşmeleri `src/domain/ai/report/report{StudioConfig,RichText,Refinement,RefinementActions,Editorial}.js`,
+   `test/ai-executive-report-studio-*.test.mjs`, kabul araçları `scripts/ui-acceptance/yoneticiStudyoBetikliUc.mjs` ve
+   `test/helpers/executiveStudioSeed.mjs` (`UI_SEED=studio`).
 6. **Gözlenebilir çıktılar** — Bir yöneticinin uçtan uca rapor oluşturup düzelttiği ve indirdiği ekran kayıtları;
    masaüstü/dar, açık/koyu görünümler.
 7. **Gerekli referans görüntüleri ve varlıklar** — Kurumsal palet ve tasarım dili; model kataloğu (yalnızca
@@ -383,7 +385,13 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
 14. **Riskler ve geri alma** — Taslak durumunun çok örnekli dağıtımda kaybı (tasarım kararı); özellik bayrağıyla
    kapatma.
 15. **Kapsam dışı** — Zamanlanmış rapor, e-posta, kalıcı rapor arşivi (4J); belge yükleme (4I-E).
-16. **Durum ve doğrulama kanıtı** — Henüz uygulanmadı.
+16. **Durum ve doğrulama kanıtı** — Ayrı durumlar: (1) mühendislik uygulaması **TAMAMLANDI** (bu dal); (2) belirlenimci
+    sınamalar **DOĞRULANDI** (Stüdyo 55 vaka, tam paket §Oturum devri); (3) kapsayıcıda gerçek uygulama görsel kabulü
+    **TAMAMLANDI** (1920/1440/1280/390 px, açık/koyu, %125/%200; axe-core ihlalsiz); (4) LibreOffice ile Stüdyo belgesi
+    görsel kabulü **TAMAMLANDI** (4 belge, 12 sayfa); (5) canlı model sınaması **ENGELLİ** (Haiku 5.5 düşünmesi
+    sınırlanamadı; bütçe kuralıyla 1 çağrıda durduruldu); (6) Microsoft Word görsel kabulü ve ekran okuyucu sınaması
+    **ENGELLİ** (kapsayıcıda yok); (7) kurum içi model nitelendirmesi (4I-B) **PLANLANDI**. Kayıt:
+    `docs/kayitlar/4i-d-yonetici-studyosu-2026-12-01/`.
 
 ---
 
@@ -465,6 +473,15 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-11-29 | Logo: koyu kapak `MERGEN_ROTA_COMPANY_LOGO_PATH`, açık kapak ve üst bilgi `MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH`; Word yedeği aynı adlı PNG; eksik ya da uyumsuz varyantta alan boş | Logo taklit edilmez, yeniden renklendirilmez, ağdan indirilmez; yeni uç yok |
 | 2026-11-29 | Görsel tercihi `temel` (varsayılan: kartlar, Tablo 1, Şekil 1), `ayrintili` (+ Ekler'de görev tablosu), `duzyazi_agirlikli` (görselsiz) | Stil belgesindeki seçeneklerin belge karşılığı kesinleşti; istek sözleşmesi değişmedi |
 | 2026-11-30 | `saxes@6.0.0` kilit dosyasındaki geliştirme ağacından doğrudan çalışma zamanı bağımlılığına alındı | SVG ve OPC ilişki parçalarının ad alanı duyarlı XML doğrulaması |
+| 2026-12-01 | Stüdyo taslak durumu süreç içi, sınırlı, kullanıcıya yalıtılmış geçici depoda (60 dk mutlak ömür, kullanıcı başına 3, süreç başına 64); imzalı zarf yok | AI uçları zaten tek sürece bağlı (§18.14); zarf yeni anahtar yönetimi ve yeniden oynatma koruması için yine sunucu durumu isterdi |
+| 2026-12-01 | Yeniden doğrulama taslağın kendi veri anıyla kanıtı yeniden kurup kanonik özeti karşılaştırır | Zamanın ilerlemesi değişmeyen taslağı bozmaz; kapsamdaki veri, yetki ya da rıza değişimi bozar |
+| 2026-12-01 | Zengin metin: ProseMirror çekirdek paketleri (MIT, tam sürüm), bölüm başına bir düzenleyici; sunucuya ait bloklar düzenleyici dışında | Lexical'e göre daha küçük ve şemalı model; korunan içerik sunucuda da reddedilir; kapalı `4i-zengin-metin-1` şeması |
+| 2026-12-01 | Rapor başına model çağrısı 1 korunur; düzeltme yalnızca açık kullanıcı isteğiyle, tek sınırlı çağrı, taslak başına en çok 12, otomatik yeniden deneme yok | Maliyet ve öngörülebilirlik; otomatik doğrulama/onarım (iptal edilen eski 4I-C) geri getirilmez |
+| 2026-12-01 | Görev seçimi yalnızca anlatıda ayrıntılı ele alınacak görevleri daraltır; toplamlar, kartlar, tablo ve grafik bütün yetkili kapsamdan; geciken yüksek/kritik işler risk tabanı olarak her zaman kalır ve seçim belgeye bildirilir | Zorunlu açıklama ve kritik riskler bastırılamaz |
+| 2026-12-01 | Onay sunucuda güncel sürüme ve kanıt özetine bağlı; içerik değişikliği onayı ve değişen bölümün incelemesini düşürür; indirme her seferinde yeniden doğrular | Belgedeki onay beyanı gerçek, güncel incelemeye karşılık gelir |
+| 2026-12-01 | Stüdyo uçları `/api/mergen-rota/ai/…`, arayüz `src/features/ai/…` altında; tarayıcı deposu kullanılmaz, yenilemede kendi taslak listesi (yalnızca üstveri) | Yapay zekâ katman sözleşmesi; korunan içerik ve kimlik tarayıcı deposuna yazılmaz |
+| 2026-12-01 | `js-yaml` geliştirme bağımlılığından doğrudan çalışma zamanı bağımlılığına alındı ve yamalı `4.3.2` sürümüne yükseltildi (GHSA-5p4m-2wfm-xmqj, GHSA-2883-xcg3-v3hh `4.3.0`'ı etkiler; bağımlılık incelemesi kapısı gevşetilmedi) | Kanonik stil belgesinin çalışma zamanında güvenli okunması (§16); girdi depoya ait, boyutu sınırlı ve çekirdek şemalıdır, yine de bilinen açıklı sürüm çalışma zamanına alınmaz |
+| 2026-12-01 | Canlı Haiku 5.5 sınaması 1 çağrıda durduruldu | Düşünme sınırlanamadı (43.935 belirteç); kalan çıktı bütçesi bir sonraki çağrıyı güvenceye almadı |
 
 ---
 
@@ -583,3 +600,24 @@ arka plan işi ya da yapılandırma bayrağı yoktur; belge üretimi model çağ
   için); 4I-B kurum içi model nitelendirmesi.
 - **Sonraki giriş noktası:** 4I-B kurum içi nitelendirmesi ve 4I-D Yönetici Rapor Stüdyosu (teslim anında yetki
   yeniden denetimi, yönetici incelemesi ve onayı, 4I-C üreticisiyle indirme).
+
+### 2026-12-01 — Aşama 4I-D Yönetici Rapor Stüdyosu
+
+Taban: `main` (PR #129 ve PR #130 birleştirilmiş durumda). Taban tam paket **7494/7494** geçti.
+
+Uygulandı: beş aşamalı Stüdyo (Yapılandır → Oluştur → Düzenle → İncele ve Onayla → İndir); `4i-studyo-1` yapılandırma
+sözleşmesi (hazır ayarlar, dönem kısayolları, yetkili kapsam, ayrıntı düzeyinin kanıt sınırına gerçek etkisi, kanonik
+görev seçimi ve risk tabanı, hedef kitle ve üslup, güvenilmez kısa yönetici isteği, isteğe bağlı bölümler, karşılaştırma,
+açık not rızası, görsel sunum, açık/lacivert kapak, künye, nitelikli model seçimi); gerçek evreli SSE üretimi ve iptal;
+ProseMirror tabanlı bölüm düzenleyicileri (alt başlık, madde, numara, kalın, italik, altı çizili, geri al/yinele,
+kısayollar, Bul/Değiştir, güvenli yapıştırma, anahat, odak kipi), sunucuya ait korumalı bloklar; sınırlı geçici sürüm
+geçmişi; tek çağrılı Bilgin ile düzeltme ve karşılaştırma; bölüm incelemesi ve açık onay; zengin metinli kurumsal DOCX
+(şablon ve stil 1.2.0, `BilginNumaraliMadde`, yeniden başlayan numaralar, onay özellikleri); okunur ekip kapsam etiketi.
+
+- **Sınamalar:** Stüdyo 55 vaka (5 dosya); tam paket, lint ve üretim derlemesi PR açıklamasındadır.
+- **Görsel kabul:** gerçek uygulama kapsayıcıda Chromium ile; kusurlar ve düzeltmeler kayıt README'sindedir.
+- **Canlı model:** 1 köprü çağrısı (4 sağlayıcı isteği), önbelleksiz girdi 34.085, önbellek okuma 19.935, çıktı 46.650
+  (43.935 düşünme); bütçe kuralıyla durduruldu.
+- **Bekleyen dış ön koşullar:** Microsoft Word görsel kabulü, ekran okuyucu sınaması, kurum içi model nitelendirmesi
+  (düşünme bütçesi sınırlanabilen model), resmî logo ile markalı kabul.
+- **Sonraki giriş noktası:** 4I-B kurum içi nitelendirmesi ve canlı modelle Stüdyo kalite ölçümü; ardından 4I-E.

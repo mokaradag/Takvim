@@ -67,7 +67,14 @@ test('yapay zekâ uçları Node çalışma zamanında, önbelleksiz ve ai.api. i
     'src/app/api/mergen-rota/ai/assistant/turns/route.js',
     'src/app/api/mergen-rota/ai/credential/route.js',
     'src/app/api/mergen-rota/ai/credential/validation/route.js',
-    'src/app/api/mergen-rota/ai/probe/route.js'
+    'src/app/api/mergen-rota/ai/probe/route.js',
+    // Aşama 4I-D Yönetici Rapor Stüdyosu: seçenekler, taslak üretimi/listesi, taslak, düzeltme, onay ve belge.
+    'src/app/api/mergen-rota/ai/reports/executive/drafts/[draftId]/approval/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/drafts/[draftId]/document/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/drafts/[draftId]/refinements/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/drafts/[draftId]/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/drafts/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/options/route.js'
   ]);
   for (const file of routes) {
     const source = fs.readFileSync(file, 'utf8');
@@ -146,9 +153,11 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   }
   // Ayarlar kartı ve sağlık/entegrasyon/telemetri gözlemi dışında hiçbir modül
   // (anlık görüntü, kayıt, görev, rapor) yapay zekâya bağlanmaz. Telemetri turu
-  // yalnızca yük ölçümünü örnekler.
+  // yalnızca yük ölçümünü örnekler. Raporlar görünümü Yönetici Rapor Stüdyosu'nu
+  // (4I-D) yalnızca yapay zekâ etkinken ve sekme açıldığında tembel yükler.
   assert.deepEqual(importers.sort(), [
     'src/components/shell/AssistantShell.jsx',
+    'src/features/reports/ReportsView.jsx',
     'src/features/settings/SettingsView.jsx',
     'src/server/observability/healthProbes.js',
     'src/server/observability/integrationsService.js',
@@ -161,6 +170,10 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   assert.deepEqual([...worker.matchAll(/from '\.\.\/ai\/([^']+)'/g)].map((match) => match[1]), ['aiRuntime.js']);
   assert.match(worker, /import \{ sampleAiLoad \} from '\.\.\/ai\/aiRuntime\.js';/);
   assert.match(read('src/features/settings/SettingsView.jsx'), /<AiAccessSettings \/>/);
+  const reports = code(read('src/features/reports/ReportsView.jsx'));
+  assert.deepEqual([...reports.matchAll(/from '\.\.\/ai\/([^']+)'|import\('\.\.\/ai\/([^']+)'\)/g)].map((match) => match[1] ?? match[2]), ['reports/executive/ExecutiveReportStudio.jsx']);
+  assert.match(reports, /lazy\(\(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)\)/);
+  assert.match(reports, /assistantEnabledInDocument\(\)/);
 });
 
 test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve genel SQL yüzeyi açmaz', () => {
@@ -201,6 +214,10 @@ test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve ge
       const imported = clause.replace(/[{}\s]/g, '');
       if (name === 'src/server/ai/report/reportDocx.js' && specifier === 'saxes' && imported === 'SaxesParser') continue;
       if (name === 'src/server/ai/report/ooxmlPackage.js' && target === 'src/lib/xlsx/zipArchive.js' && imported === 'crc32') continue;
+      // Stüdyo hizmeti onaylı belgeye kurumsal logoları 4I-C'nin salt okunur marka varlığı yükleyicisiyle ekler.
+      if (name === 'src/server/ai/report/reportStudioService.js' && target === 'src/server/branding/reportLogoAssets.js' && imported === 'loadReportLogoAssets') continue;
+      // Stüdyo varlık yükleyicisi kanonik stil belgesini yalnızca güvenli çekirdek YAML şemasıyla okur.
+      if (name === 'src/server/ai/report/reportStudioAssets.js' && specifier === 'js-yaml' && imported === 'CORE_SCHEMA,load') continue;
       if (!target) {
         assert.ok(specifier === 'server-only' || specifier.startsWith('node:'), `${name} → ${specifier}`);
         continue;

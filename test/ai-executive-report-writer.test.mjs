@@ -507,7 +507,7 @@ test('model kaydı: rapor yazar profilleri tanınır ama nitelendirme olmadan hi
 
 // ---------------------------------------------------------------- mimari sınırlar
 
-test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da yeni uç içermez; yalnızca completeChat kullanır', async () => {
+test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da uç içermez; yazarı yalnızca iç modüller ve Stüdyo hizmeti kullanır', async () => {
   const files = ['src/domain/ai/report/reportSectionPlan.js', 'src/domain/ai/report/reportWriterPrompt.js', 'src/domain/ai/report/reportDraft.js', 'src/server/ai/report/reportWriter.js'];
   const onprem = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/ai-model-registry.onprem.json'), 'utf8'));
   const models = new Set([...DEFAULT_AI_MODEL_REGISTRY.models, ...onprem.models].map((m) => m.id));
@@ -519,12 +519,18 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da y
     assert.doesNotMatch(body, /runToolSession|streamToolCompletion|streamChat\(|chatCompletion\(|fetch\(/u, file);
   }
   assert.match(fs.readFileSync(path.join(ROOT, 'src/server/ai/report/reportWriter.js'), 'utf8'), /gateway\.completeChat\(\{/u);
-  // Hiçbir uç ya da özellik modülü yazarı içe aktarmaz (yeni HTTP yüzeyi yok); yalnızca iç yazar modülleri birbirini içe aktarabilir.
+  // Hiçbir uç ya da tarayıcı modülü yazarı içe aktarmaz; yalnızca iç yazar modülleri birbirini içe aktarabilir. 4I-D
+  // Yönetici Rapor Stüdyosu'nun HTTP yüzeyi yazara yalnızca sunucu hizmeti üzerinden ulaşır: hizmet tek yazım çağrısını
+  // başlatır, varlık yükleyicisi kanonik stili yazar doğrulayıcısıyla denetler, düzeltme sözleşmesi taslak ayrıştırıcısının
+  // yinelenen anahtar denetimini ve yazar kanıt izdüşümünü paylaşır. Uç dosyaları bu listede değildir.
   const allowedInternalImporters = new Set([
     'src/domain/ai/report/reportSectionPlan.js',
     'src/domain/ai/report/reportWriterPrompt.js',
     'src/domain/ai/report/reportDraft.js',
-    'src/server/ai/report/reportWriter.js'
+    'src/server/ai/report/reportWriter.js',
+    'src/domain/ai/report/reportRefinement.js',
+    'src/server/ai/report/reportStudioAssets.js',
+    'src/server/ai/report/reportStudioService.js'
   ]);
   // Ayrıştırıcılar doğrudan bildirilmediğinden, onları bildiren paketlerin (eslint, eslint-config-next) kendi
   // çözümleme bağlamından yüklenir; iç içe npm kurulumunda da kök düzeye taşınmaya güvenilmez.

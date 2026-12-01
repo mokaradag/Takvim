@@ -1,0 +1,185 @@
+import { createEventStreamParser } from '../../../../domain/ai/eventStreamParser.js';
+import { publicRotaPath } from '../../../../lib/publicPath.js';
+import { requestJson } from '../../../shared/jsonRequest.js';
+
+/**
+ * Yönetici Rapor Stüdyosu istemci sarmalayıcısı (4I-D).
+ *
+ * Tarayıcı yalnızca Rota sunucusuyla konuşur; model adı, profil, Sicil, kanıt paketi ya da onay beyanı gönderilmez.
+ * Onay ve yetki her zaman sunucuda doğrulanır. Her sonuç aynı biçimdedir: başarıda `{ ok: true, ... }`, aksi hâlde
+ * `{ ok: false, code, message, details }`. Korunan içerik tarayıcı depolamasına yazılmaz.
+ */
+
+const BASE = '/api/mergen-rota/ai/reports/executive';
+/** Sunucu 15 sn'de bir canlı tutma gönderir; bu süre boyunca hiç bayt gelmezse bağlantı kopmuş sayılır. */
+export const STUDIO_STREAM_INACTIVITY_MS = 45000;
+const MAX_EVENT_CHARS = 4 * 1024 * 1024;
+const DRAFT_TIMEOUT_MS = 120000;
+const MODEL_TIMEOUT_MS = 330000;
+
+function draftPath(draftId, suffix = '') {
+  return `${BASE}/drafts/${encodeURIComponent(draftId)}${suffix}`;
+}
+
+function failure(response) {
+  return {
+    ok: false,
+    code: response.code || 'REQUEST_FAILED',
+    message: response.message || 'İşlem tamamlanamadı.',
+    details: response.error?.details ?? response.details ?? null
+  };
+}
+
+async function json(path, init = {}, options = {}) {
+  const response = await requestJson(path, init, options);
+  return response.ok ? response : failure(response);
+}
+
+/** Kullanıcının kendi etkin taslaklarının içeriksiz üstverisi (sayfa yenilendiğinde taslağı yeniden bulmak için). */
+export function listStudioDrafts({ signal } = {}) {
+  return json(`${BASE}/drafts`, { method: 'GET' }, { signal, timeoutMs: 15000 });
+}
+
+export function loadStudioOptions({ signal } = {}) {
+  return json(`${BASE}/options`, { method: 'GET' }, { signal, timeoutMs: 30000 });
+}
+
+export function loadStudioDraft(draftId, { signal } = {}) {
+  return json(draftPath(draftId), { method: 'GET' }, { signal, timeoutMs: DRAFT_TIMEOUT_MS });
+}
+
+export function saveStudioDraft(draftId, body, { signal } = {}) {
+  return json(draftPath(draftId), { method: 'PATCH', body: JSON.stringify(body) }, { signal, timeoutMs: 30000 });
+}
+
+export function discardStudioDraft(draftId, { reason = null, signal } = {}) {
+  return json(draftPath(draftId), { method: 'DELETE', ...(reason ? { body: JSON.stringify({ neden: reason }) } : {}) }, { signal, timeoutMs: 15000 });
+}
+
+export function refineStudioDraft(draftId, body, { signal } = {}) {
+  return json(draftPath(draftId, '/refinements'), { method: 'POST', body: JSON.stringify(body) }, { signal, timeoutMs: MODEL_TIMEOUT_MS });
+}
+
+export function approveStudioDraft(draftId, body, { signal } = {}) {
+  return json(draftPath(draftId, '/approval'), { method: 'POST', body: JSON.stringify(body) }, { signal, timeoutMs: DRAFT_TIMEOUT_MS });
+}
+
+/**
+ * Onaylı taslağın Word belgesini indirir. Belge yalnızca bellek içi nesne bağlantısıyla kaydettirilir ve bağlantı
+ * hemen bırakılır; içerik tarayıcı depolamasına yazılmaz.
+ */
+export async function downloadStudioDocument(draftId, surum, { signal } = {}) {
+  let response;
+  try {
+    response = await fetch(publicRotaPath(`${BASE}/drafts/${encodeURIComponent(draftId)}/document`), {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ surum }),
+      ...(signal ? { signal } : {})
+    });
+  } catch (error) {
+    return { ok: false, code: error?.name === 'AbortError' ? 'REQUEST_CANCELLED' : 'NETWORK', message: 'Belge indirilemedi.' };
+  }
+  const type = String(response.headers.get('content-type') || '');
+  if (!response.ok || !type.startsWith('application/vnd.openxmlformats-officedocument.wordprocessingml.document')) {
+    let body = {};
+    try { body = await response.json(); } catch { body = {}; }
+    return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Belge indirilemedi.', details: body?.error?.details ?? null };
+  }
+  const blob = await response.blob();
+  const disposition = String(response.headers.get('content-disposition') || '');
+  const fileName = /filename="([A-Za-z0-9_.-]{1,120})"/u.exec(disposition)?.[1] || 'Yonetici_Raporu.docx';
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.rel = 'noopener';
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+  return { ok: true, fileName, size: blob.size };
+}
+
+/**
+ * Rapor üretimi akışını okur. `onStage({ asama, durum, gecenMs })` gerçek evre olaylarını iletir. İptal için çağıranın
+ * `signal`'ı kullanılır: bağlantı kapanınca sunucu kanıt sorgularını ve sağlayıcı çağrısını durdurur. Canlı tutma
+ * yorumu ilerleme sayılmaz; `STUDIO_STREAM_INACTIVITY_MS` boyunca hiç bayt gelmezse bağlantı kopmuş sayılır.
+ */
+export async function streamStudioGeneration(config, { signal, onStage = () => {} } = {}) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  }
+  let inactivity = null;
+  let timedOut = false;
+  const resetInactivity = () => {
+    if (inactivity) clearTimeout(inactivity);
+    inactivity = setTimeout(() => { timedOut = true; controller.abort(); }, STUDIO_STREAM_INACTIVITY_MS);
+  };
+  const cleanup = () => {
+    if (inactivity) clearTimeout(inactivity);
+    signal?.removeEventListener?.('abort', abort);
+  };
+  const cancelledResult = () => (timedOut
+    ? { ok: false, code: 'STREAM_INACTIVE', message: 'Sunucu bağlantısı yanıt vermez oldu. Yeniden deneyin.' }
+    : { ok: false, code: 'REQUEST_CANCELLED', message: 'Rapor üretimi iptal edildi.', cancelled: true });
+  let response;
+  try {
+    resetInactivity();
+    response = await fetch(publicRotaPath(`${BASE}/drafts`), {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify({ yapilandirma: config }),
+      signal: controller.signal
+    });
+  } catch {
+    cleanup();
+    return controller.signal.aborted ? cancelledResult() : { ok: false, code: 'NETWORK', message: 'Sunucuya ulaşılamadı.' };
+  }
+  const type = String(response.headers.get('content-type') || '');
+  if (!response.ok || !type.startsWith('text/event-stream') || !response.body) {
+    let body = {};
+    try { body = await response.json(); } catch { body = {}; }
+    cleanup();
+    return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Rapor üretimi başlatılamadı.', details: body?.error?.details ?? null };
+  }
+  const parser = createEventStreamParser({ maxEventChars: MAX_EVENT_CHARS, tooLarge: () => new Error('STREAM_EVENT_TOO_LARGE') });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  try {
+    for (;;) {
+      let step;
+      try {
+        step = await reader.read();
+      } catch {
+        return controller.signal.aborted ? cancelledResult() : { ok: false, code: 'NETWORK', message: 'Bağlantı koptu.' };
+      }
+      if (step.done) break;
+      resetInactivity();
+      const events = parser.push(decoder.decode(step.value, { stream: true }));
+      for (const { event, data } of events) {
+        let payload = null;
+        try { payload = JSON.parse(data); } catch { payload = null; }
+        if (event === 'asama' && payload) onStage(payload);
+        if (event === 'taslak' && payload?.taslak) return { ok: true, taslak: payload.taslak };
+        if (event === 'hata') {
+          return { ok: false, code: payload?.kod || 'REQUEST_FAILED', message: payload?.ileti || 'Rapor üretilemedi.', details: payload?.ayrinti ?? null, retryable: Boolean(payload?.yenidenDenenebilir) };
+        }
+      }
+    }
+    return controller.signal.aborted ? cancelledResult() : { ok: false, code: 'STREAM_INCOMPLETE', message: 'Rapor üretimi beklenmedik biçimde sonlandı.' };
+  } catch {
+    return { ok: false, code: 'INVALID_RESPONSE', message: 'Sunucu yanıtı çözümlenemedi.' };
+  } finally {
+    cleanup();
+    reader.cancel().catch(() => {});
+  }
+}

@@ -87,7 +87,7 @@ function closedObject(value, allowed, path) {
  * Geçerli RFC 8259 JSON metninde herhangi bir nesne düzeyinde yinelenen üye adını (kaçışlı yazımlar dâhil)
  * kapalı şema denetiminden önce reddeder.
  */
-function assertNoDuplicateJsonKeys(source) {
+export function assertNoDuplicateJsonKeys(source) {
   let pos = 0;
   const len = source.length;
   const skipWs = () => {
