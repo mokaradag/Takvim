@@ -17,6 +17,7 @@ import { composer, coveringBlocks, isCompositionCall } from './helpers/compositi
 import { declared, nativeDeclaration } from './helpers/evidenceScenario.mjs';
 import { verifyRequested } from './helpers/requestScenario.mjs';
 
+const { analyticalFindings, synthesisNarrative } = await import('../src/domain/ai/analyticalFindings.js');
 const { bindNarrativeLeads, buildComposition, hasCompositionChoice, renderComposition, validateComposition, COMPOSITION_LIMITS, compositionLimits } = await import('../src/domain/ai/groundedComposition.js');
 const { tablePropositions, sharePercent, majorityPercent, populationProposition, titleCandidate, countProposition } = await import('../src/domain/ai/groundedPropositions.js');
 const { DEFAULT_AI_MODEL_REGISTRY } = await import('../src/server/ai/defaultModelRegistry.js');
@@ -105,6 +106,44 @@ test('bulgu atıfları yalnızca kendi cümlelerine eklenir ve cümlesiz blok me
     { markdown: 'Son bulgu.', evidenceIds: ['R9'] }
   ] });
   assert.ok(text.startsWith('Birinci bulgu. 【R8】 Atıfsız cümle. Son bulgu. 【R9】\n\n'));
+});
+
+test('dönem ve kişi karşılaştırması cümleleri yalnızca kendi ölçülerine atıf yapar', () => {
+  const range = { dateFrom: '2026-09-01', dateTo: '2026-09-07' };
+  const summary = { kind: 'periodSummary', scope: { owner: 'all' }, range, today: '2026-09-30', defaulted: true,
+    evidenceIds: ['R1', 'R2'], reads: [{ kind: 'completed', total: 3, evidenceId: 'R1' }, { kind: 'created', total: 4, evidenceId: 'R2' }] };
+  const temporal = synthesisNarrative([summary]).intro;
+  assert.deepEqual(temporal.sentences.map(sentence => sentence.evidenceIds), [['R1'], ['R2']]);
+  assert.deepEqual(temporal.insights.sentences.map(sentence => sentence.evidenceIds), [['R2'], []]);
+
+  const facts = (metric, first, values) => values.map((value, index) => ({
+    evidenceId: `R${first + index}`,
+    fact: { factId: `turn_R${first + index}:data.totals.${metric}`, field: `data.totals.${metric}`, value,
+      semantic: { complete: true, provenance: { tool: 'rota_task_analytics', today: '2026-09-30' },
+        filters: { assignee: 'person', personSicil: index + 1, person: ['Ayşe', 'Ali'][index] } } }
+  }));
+  const findings = analyticalFindings([{ index: 0, presentation: { facts: [...facts('open', 1, [9, 4]), ...facts('overdue', 3, [3, 1])] } }]);
+  const compared = synthesisNarrative(findings).intro;
+  assert.deepEqual(compared.sentences.map(sentence => sentence.evidenceIds), [['R1', 'R2'], ['R3', 'R4']]);
+});
+
+test('kısa iş yükü payı kapsamı korur ve İngilizce tekil üyeyi doğru yazar', () => {
+  const findings = [{ kind: 'levelComparison', evidenceIds: ['R1', 'R2'],
+    layers: [{ type: 'team', key: 'team:unit', evidenceId: 'R1', open: 8, overdue: 4 },
+      { type: 'team', key: 'team:department', evidenceId: 'R2', open: 20, overdue: 4 }] }];
+  for (const [teamLevel, evidenceId, people, share] of [['unit', 'R3', 1, 100], ['department', 'R4', 3, 70]]) {
+    const filters = { assignee: 'team', teamLevel };
+    findings.push({ kind: 'attentionLeader', filters, entity: { type: 'person', name: 'Ayşe', key: '1' },
+      metrics: { open: 8, overdue: 4 }, evidenceIds: [evidenceId] });
+    findings.push({ kind: 'workloadTopShare', filters, metrics: { people, share }, evidenceIds: [evidenceId] });
+  }
+  const { intro } = synthesisNarrative(findings, { locale: 'en', detail: 'short' });
+  assert.deepEqual(intro.sentences.map(sentence => sentence.evidenceIds), [['R1', 'R2'], ['R3'], ['R4']]);
+  assert.match(intro.sentences[1].markdown, /your unit.*busiest team member accounts for 100%/iu);
+  assert.match(intro.sentences[2].markdown, /your department.*3 busiest team members account for 70%/iu);
+  assert.deepEqual(analyticalFindings([{ index: 0, presentation: { facts: [{ evidenceId: 'R1',
+    fact: { field: 'data.populationComplete', value: true, semantic: { provenance: { tool: 'rota_workload_summary' } } } }] } }],
+  { focus: ['workload'] }), []);
 });
 
 test('Örnek A: sayım ve en uzun/en kısa gecikme sunucunun önermeleridir; değer, ad ve ilişki modelden gelmez', async (t) => {

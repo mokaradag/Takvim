@@ -147,9 +147,9 @@ function endedBucket(row, bucket, today) {
 }
 
 /** Oluşturulma okuması silinmiş görevleri içermez. */
-function createdBasisSentence(locale) {
+function createdBasisSentence(locale, evidenceIds) {
   // `basis`: kısa yanıtta da oluşturulma sayısı gösterildikçe korunan sınır (bkz. `synthesisNarrative`).
-  return { ...factSentence(en(locale) ? ['Creation counts include only tasks still present today; tasks subsequently deleted are excluded.'] : ['Oluşturulma sayıları yalnızca bugün hâlâ kayıtlı görevleri kapsar; sonradan silinenler sayılmaz.']), caveat: true, states: [], basis: 'created' };
+  return { ...factSentence(en(locale) ? ['Creation counts include only tasks still present today; tasks subsequently deleted are excluded.'] : ['Oluşturulma sayıları yalnızca bugün hâlâ kayıtlı görevleri kapsar; sonradan silinenler sayılmaz.']), caveat: true, states: [], evidenceIds, basis: 'created' };
 }
 
 /* ── Kapsam ve dönem yazımı ─────────────────────────────────────────── */
@@ -409,6 +409,7 @@ function comparisonSentences(finding, locale) {
   const measured = finding.pairs.filter((pair) => valueOf(pair.earlier) != null && valueOf(pair.later) != null);
   const known = measured.filter((pair) => !partial(pair));
   const unknown = finding.pairs.filter((pair) => !measured.includes(pair));
+  const knownEvidence = known.flatMap(pair => [pair.earlier.evidenceId, pair.later.evidenceId]);
   const mixedPopulation = finding.pairs.some((pair) => pair.kind === 'activity') && finding.pairs.some((pair) => pair.kind !== 'activity');
   const placeFor = (pair) => pair.kind === 'activity' ? activityPlace(finding.scope, locale) : taskPlace(finding.scope, locale);
   const eligible = finding.comparable && windowLength(earlier) === windowLength(later) && !finding.overlap && finding.ranges.every((range) => windowPosition(range, finding.today)?.position === 'past');
@@ -416,7 +417,7 @@ function comparisonSentences(finding, locale) {
   if (known.length && finding.overlap) {
     // Örtüşen dönemlerde yön söylenmez (aynı iş iki sayıda da yer alabilir); sayılar yan yana verilir.
     out.push({ ...factSentence(lang ? ['The two periods overlap, so they are shown side by side rather than as a change over time.']
-      : ['İki dönem örtüştüğü için sayılar bir değişim olarak değil, yan yana veriliyor.']), states: [] });
+      : ['İki dönem örtüştüğü için sayılar bir değişim olarak değil, yan yana veriliyor.']), states: [], evidenceIds: knownEvidence });
   } else if (known.length && eligible) {
     const direction = (pair) => Math.sign(valueOf(pair.later) - valueOf(pair.earlier));
     // Aynı dönemdeki görev sorumluluğu ile işlem yapan nüfusu ortak bir özneye bağlanmaz.
@@ -428,7 +429,7 @@ function comparisonSentences(finding, locale) {
       return [...(index ? ['; '] : []), ...placeFor(list[0]), lang ? ', ' : ' ', groups.map(clause).join('; ')];
     });
     const lead = lang ? ['Comparing the two periods ', ...body, '.'] : ['İki dönem karşılaştırıldığında ', ...body, '.'];
-    out.push({ ...factSentence(lead), states: [] });
+    out.push({ ...factSentence(lead), states: [], evidenceIds: knownEvidence });
   }
   if (known.length && !eligible && !finding.overlap) {
     const message = open
@@ -441,7 +442,7 @@ function comparisonSentences(finding, locale) {
             : ['İki dönem karşılaştırıldığında gözlem süreleri farklı; sayılar yan yana veriliyor.'])
           : (lang ? ['The periods could not be compared; counts are shown side by side.']
             : ['Dönemler karşılaştırılamadığı için sayılar yan yana veriliyor.']);
-    out.push({ ...factSentence(message), states: [] });
+    out.push({ ...factSentence(message), states: [], evidenceIds: knownEvidence });
   }
   for (const pair of known) {
     const spec = COMPARED[pair.kind];
@@ -537,8 +538,11 @@ function comparisonSentences(finding, locale) {
         ...(other != null ? ['; ', knownLabel, ' için ', n(other, locale), ' hareket kaydedildi'] : []), '.']), caveat: true,
     states: [...states(pair.earlier.evidenceId, ['activity.events']), ...states(pair.later.evidenceId, ['activity.events'])] });
   }
-  if (finding.pairs.some((pair) => pair.kind === 'activity')) out.push({ ...factSentence(en(locale) ? ['Activity counts refer to actions by ', ...(finding.scope.owner === 'self' ? ['you'] : finding.scope.owner === 'team' ? [(TEAM_SUBJECT[finding.scope.level] || ['ekibiniz', 'your team'])[1]] : [finding.scope.person ? plainFact(finding.scope.person) : 'the selected visible actors']), ', independently of task assignment.'] : ['Hareket sayıları görev sorumluluğuna göre değil, ', ...(finding.scope.owner === 'self' ? ['sizin'] : finding.scope.owner === 'team' ? [(TEAM_OF[finding.scope.level] || ['ekibinizin'])[0]] : [finding.scope.person ? plainFact(finding.scope.person) : 'görünür işlem yapanların']), ' kaydettiği işlemlere göredir.']), caveat: true, states: [] });
-  if (finding.pairs.some((pair) => pair.kind === 'created')) out.push(createdBasisSentence(locale));
+  const activity = finding.pairs.find((pair) => pair.kind === 'activity');
+  if (activity) out.push({ ...factSentence(en(locale) ? ['Activity counts refer to actions by ', ...(finding.scope.owner === 'self' ? ['you'] : finding.scope.owner === 'team' ? [(TEAM_SUBJECT[finding.scope.level] || ['ekibiniz', 'your team'])[1]] : [finding.scope.person ? plainFact(finding.scope.person) : 'the selected visible actors']), ', independently of task assignment.'] : ['Hareket sayıları görev sorumluluğuna göre değil, ', ...(finding.scope.owner === 'self' ? ['sizin'] : finding.scope.owner === 'team' ? [(TEAM_OF[finding.scope.level] || ['ekibinizin'])[0]] : [finding.scope.person ? plainFact(finding.scope.person) : 'görünür işlem yapanların']), ' kaydettiği işlemlere göredir.']), caveat: true, states: [],
+    evidenceIds: [activity.earlier.evidenceId, activity.later.evidenceId] });
+  const created = finding.pairs.find((pair) => pair.kind === 'created');
+  if (created) out.push(createdBasisSentence(locale, [created.earlier.evidenceId, created.later.evidenceId]));
   for (const item of comparisonCaveats(finding, locale, { open })) out.push(item);
   return out;
 }
@@ -570,7 +574,7 @@ function comparisonCaveats(finding, locale, { open }) {
   // her sayı yalnızca onu gören okumaya (dönemiyle) bağlanır; büyük olan iki okumaya birden yüklenmez.
   const completed = finding.pairs.find((pair) => pair.kind === 'completed');
   const unknownUndated = completed ? [completed.earlier, completed.later].filter((read) => read.undatedUnknown) : [];
-  if (unknownUndated.length) out.push(undatedUnknownSentence(locale));
+  if (unknownUndated.length) out.push(undatedUnknownSentence(locale, unknownUndated.map(read => read.evidenceId)));
   if (completed && (completed.earlier.undated || 0) === (completed.later.undated || 0)) {
     if (completed.earlier.undated > 0) out.push(undatedSentence(completed.earlier.undated, locale, [completed.earlier.evidenceId, completed.later.evidenceId]));
   } else if (completed) {
@@ -590,11 +594,11 @@ function monthDays(key) {
 }
 
 /** Tarihsiz tamamlanmış görev sayısı okuma sınırı nedeniyle doğrulanamadı: sıfır değil, bilinmiyor. */
-function undatedUnknownSentence(locale) {
+function undatedUnknownSentence(locale, evidenceIds) {
   return { ...factSentence(en(locale)
     ? ['The number of completed tasks without a recorded actual finish date could not be verified within the read limit, so the counts include only dated completions and may be incomplete.']
     : ['Gerçekleşen bitiş tarihi kayıtlı olmayan tamamlanmış görevlerin sayısı okuma sınırı içinde doğrulanamadı; sayılar yalnızca tarihi kayıtlı tamamlananları içerir ve eksik olabilir.']),
-  caveat: true, states: [] };
+  caveat: true, states: [], evidenceIds };
 }
 
 function undatedSentence(undated, locale, evidenceIds, range = null) {
@@ -616,10 +620,10 @@ function coverageSentence(read, locale) {
   const first = read.coverage.firstRecordedDay;
   if (!first) return { ...factSentence(en(locale)
     ? ['The start and completeness of activity records for this scope cannot be verified; counts include only observed activity.']
-    : ['Hareket kaydının bu kapsam için başlangıcı ve tamlığı doğrulanamadı; sayılar yalnızca gözlenen hareketleri kapsıyor.']), caveat: true, requiredInShort: true, states: [] };
+    : ['Hareket kaydının bu kapsam için başlangıcı ve tamlığı doğrulanamadı; sayılar yalnızca gözlenen hareketleri kapsıyor.']), caveat: true, requiredInShort: true, states: [], evidenceIds: [read.evidenceId] };
   return { ...factSentence(en(locale)
     ? ['Activity records begin on ', s(formatFactDay(first, locale)), ', so the part of the period before that date is not reflected in these counts.']
-    : ['Hareket kaydı ', s(formatFactDay(first, locale)), ' tarihinde başladığından dönemin bu tarihten önceki bölümü sayılara yansımıyor.']), caveat: true, requiredInShort: true, states: [] };
+    : ['Hareket kaydı ', s(formatFactDay(first, locale)), ' tarihinde başladığından dönemin bu tarihten önceki bölümü sayılara yansımıyor.']), caveat: true, requiredInShort: true, states: [], evidenceIds: [read.evidenceId] };
 }
 
 function reopenedSentence(read, locale) {
@@ -676,7 +680,7 @@ function summarySentences(finding, locale) {
     out.push({ ...factSentence(lang ? [...lead(), 'the number of newly created tasks is unknown, not zero.'] : [...lead(), 'oluşturulan görev sayısı bilinmiyor; sıfır sayılmadı.']), caveat: true,
       states: states(created.evidenceId, ['tasks.total']) });
   }
-  if (created) out.push(createdBasisSentence(locale));
+  if (created) out.push(createdBasisSentence(locale, [created.evidenceId]));
   if (activity) {
     if (activity.events == null) {
       const first = activity.coverage?.firstRecordedDay || null;
@@ -711,11 +715,11 @@ function summarySentences(finding, locale) {
     }
     if (activity.events != null && activity.coverage?.status === 'partial') out.push(coverageSentence(activity, locale));
   }
-  if (completed?.undatedUnknown) out.push(undatedUnknownSentence(locale));
+  if (completed?.undatedUnknown) out.push(undatedUnknownSentence(locale, [completed.evidenceId]));
   else if (completed?.undated > 0) out.push(undatedSentence(completed.undated, locale, [completed.evidenceId]));
   else if (completed && out.length) out[0] = { ...out[0], states: [...(out[0].states || []), ...states(completed.evidenceId, ['tasks.undatedDone'])] };
   if (open && out.length) {
-    out.push({ ...factSentence(lang ? ['The period has not ended yet, so these counts can still change.'] : ['Dönem henüz bitmediğinden bu sayılar değişebilir.']), caveat: true, states: [] });
+    out.push({ ...factSentence(lang ? ['The period has not ended yet, so these counts can still change.'] : ['Dönem henüz bitmediğinden bu sayılar değişebilir.']), caveat: true, states: [], evidenceIds: [] });
   }
   return out;
 }
@@ -742,7 +746,8 @@ function trendSentences(finding, locale) {
   const undated = Math.max(seriesUndated, totalUndated);
   const undatedUnknown = Boolean(series.undatedUnknown || total?.undatedUnknown);
   const undatedCaveats = [];
-  if (undatedUnknown) undatedCaveats.push(undatedUnknownSentence(locale));
+  if (undatedUnknown) undatedCaveats.push(undatedUnknownSentence(locale,
+    [series, total].filter(read => read?.undatedUnknown).map(read => read.evidenceId)));
   if (seriesUndated > 0 && totalUndated > 0 && seriesUndated === totalUndated) {
     undatedCaveats.push(undatedSentence(seriesUndated, locale, [series.evidenceId, total.evidenceId]));
   } else {
@@ -995,7 +1000,7 @@ function defaultedSentence(finding, locale) {
   if (!range) return null;
   const days = windowLength(range);
   return { ...factSentence(en(locale) ? ['No period was named in the question, so the last ', n(days, locale), ' days were used.']
-    : ['Soruda dönem belirtilmediği için son ', n(days, locale), ' gün esas alındı.']), caveat: true, states: [] };
+    : ['Soruda dönem belirtilmediği için son ', n(days, locale), ' gün esas alındı.']), caveat: true, states: [], evidenceIds: [] };
 }
 
 /** Bulguların giriş cümleleri (bulgu sırasıyla; her cümle `{ finding, markdown, plain, parts, states, caveat?, group? }`). */

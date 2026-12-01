@@ -101,7 +101,7 @@ export function oracleView({ seed, sicil, today }) {
       actualFinish: day(task.ActualFinish), finished: status === 'done' ? day(task.ActualFinish) : null,
       progress: progressOf(task.Progress), created: task.CreatedAt ? istanbulDay(task.CreatedAt) : null,
       milestone: Boolean(task.IsMilestone), priority: priorityOf(task.Priority), createdBy: task.CreatedBySicil ?? null,
-      plannedHours: task.PlannedHours ?? null, assignees: Object.freeze([...assignees])
+      plannedHours: task.PlannedHours ?? null, spent: task.Spent ?? null, assignees: Object.freeze([...assignees])
     }));
   }
   const team = (level = null) => new Set(management.filter((row) => !level || (row.ScopeType || 'UNIT') === String(level).toUpperCase()).map((row) => row.EmployeeSicil));
@@ -399,7 +399,7 @@ function partitionRows(tasks, groupBy, view, filters) {
 }
 
 // Read membership and ordering from the seed. Only a fully usable bounded team roster supplies zero rows.
-export function oracleWorkload(view, filters) {
+function workload(view, filters) {
   const tasks = oracleScope(view, { ...filters, statuses: ['todo', 'in_progress'] });
   if (!tasks) return null;
   const team = filters.assignee === 'team' ? view.team(filters.teamLevel) : null;
@@ -418,11 +418,24 @@ export function oracleWorkload(view, filters) {
       person.dueNext7Days += Number(METRICS.dueNext7Days(task, view));
     }
   }
-  if (team && team.size <= 50 && [...team].every(sicil => name(sicil))) {
+  const rosterComplete = !team || team.size <= 50 && [...team].every(name);
+  if (team && rosterComplete) {
     for (const sicil of team) if (!people.has(sicil)) people.set(sicil, { sicil, name: name(sicil), open: 0, overdue: 0, dueNext7Days: 0 });
   }
-  return [...people.values()].sort((a, b) => b.open - a.open || b.overdue - a.overdue
+  const rows = [...people.values()].sort((a, b) => b.open - a.open || b.overdue - a.overdue
     || a.name.localeCompare(b.name, 'tr') || a.sicil - b.sicil);
+  const complete = rosterComplete && tasks.every(task => (team || task.identityBase)
+    && (!task.assignees.length || task.assignees.filter(sicil => (!team || team.has(sicil))
+      && (filters.personSicil == null || sicil === filters.personSicil)).every(sicil => name(sicil))));
+  return { rows, complete };
+}
+
+export function oracleWorkload(view, filters) {
+  return workload(view, filters)?.rows ?? null;
+}
+
+export function oracleWorkloadComplete(view, filters) {
+  return workload(view, filters)?.complete === true;
 }
 
 function sameOrder(actual, expected) {
@@ -472,7 +485,7 @@ function groupShapeProblem(payload, view, filters, args) {
     const expected = remaining.get(group.key);
     const position = rows[index];
     return expected && expected.count === position.count && expected.label.localeCompare(position.label, 'tr') === 0
-      && (groupBy !== 'status' || group.label === expected.label) && countsMatch(group, expected) && remaining.delete(group.key);
+      && oracleText(group.label) === expected.label && countsMatch(group, expected) && remaining.delete(group.key);
   });
   const rest = [...remaining.values()];
   const tail = data.groups.at(-1);
@@ -483,12 +496,15 @@ function groupShapeProblem(payload, view, filters, args) {
 }
 
 function workloadShapeProblem(payload, view, filters, args) {
-  const people = oracleWorkload(view, filters);
-  if (!people) return null;
+  const expected = workload(view, filters);
+  if (!expected) return null;
+  const { rows: people, complete } = expected;
   const limit = args ? args.limit ?? 10 : payload.truncated ? payload.returnedCount : people.length;
   const actual = payload.data?.people;
   return Array.isArray(actual) && pageMatches(payload, actual.map(person => person.sicil), people.map(person => person.sicil), limit)
-    ? null : 'iş yükü kişi sayfası eksik veya sırası yanlış';
+    && actual.every((person, index) => oracleText(person.name, 120) === people[index].name)
+    && payload.data.populationComplete === (complete && people.length <= limit)
+    ? null : 'iş yükü kişi sayfası, adları veya nüfus tamlığı yanlış';
 }
 
 function portfolioShapeProblem(payload, view, filters, args) {
@@ -752,14 +768,19 @@ function collectionMatches(card, source, selection) {
   const overdue = selection?.metric === 'overdue' || /^(?:gecikmiş görevi olan|people with overdue tasks|projects with overdue tasks)/u.test(title);
   const both = /^(?:hem gecikmiş hem yakın terminli|(?:projects|people) with both overdue and soon-due work)/u.test(title);
   const noOpen = /^(?:görünür açık görevi olmayan|people with no visible open task)/u.test(title);
-  const matches = (row, metric) => row.values[source.columns.indexOf(metric)] > 0;
-  const rows = source.rows.filter(row => (!overdue && !both || matches(row, 'Gecikmiş'))
-    && (!both || matches(row, '7 gün')) && (!noOpen || !matches(row, 'Açık'))
-    && !selection?.excluded?.some(name => row.name === name || row.name.endsWith(' · ' + name)));
-  const fullTitle = title && ['listelenen', 'listed', 'görünür projeler', 'visible projects', 'birimler', 'bölümler',
-    'units', 'departments', 'kişiler ve açık görev sayıları', 'people and their open task counts'].some(prefix => title.startsWith(prefix));
-  const specified = overdue || both || noOpen || !title || fullTitle;
-  return JSON.stringify(card.columns) === JSON.stringify(columns) && (specified ? card.total === rows.length : card.total <= rows.length)
+  const delivery = /^(?:dönemde teslimatı olan projeler|projects with deliveries in the period)$/u.test(title);
+  const samePattern = /^(?:aynı örüntüdeki diğer projeler|other projects with the same pattern)$/u.test(title);
+  const value = (row, metric) => row.values[source.columns.indexOf(metric)];
+  const rows = source.rows.filter(row => {
+    const open = value(row, 'Açık');
+    const done = value(row, 'Tamam.');
+    const late = value(row, 'Gecikmiş');
+    return (!(overdue || both || samePattern) || late > 0)
+      && (!both || value(row, '7 gün') > 0) && (!noOpen || open === 0)
+      && (!delivery || open > 0) && (!samePattern || open + done >= 4 && done >= open)
+      && !selection?.excluded?.some(name => row.name === name || row.name.endsWith(' · ' + name));
+  });
+  return JSON.stringify(card.columns) === JSON.stringify(columns) && card.total === rows.length
     // The shared row budget guarantees the first five rows for every retained collection.
     && card.rows.length >= Math.min(card.total, 5) && multisetIncludes(rows.map(keys), card.rows.map(keys));
 }
@@ -778,7 +799,8 @@ function entityMatches(card, row) {
     if (base !== 0 || parts.length !== row.metrics.length - 1 || parts.some((part, index) => part !== index + 1
       || tones[index] !== (SHARE_TONES[row.metrics[part].field.split('.').at(-1)] ?? 'neutral'))) return false;
   }
-  if (!card.items.length) return card.total === 0;
+  if (!row.preview) return card.total === 0 && !card.items.length;
+  if (card.items.length < Math.min(card.total, 5) || new Set(card.items.map(item => lower(item.id))).size !== card.items.length) return false;
   return row.preview?.ids.size === card.total && row.preview[localeIndex ? 'en' : 'tr'] === card.listLabel
     && card.items.every(item => row.preview.ids.has(lower(item.id)));
 }
@@ -822,9 +844,11 @@ export function descriptorOracleProblems(descriptor, view, evidence = [], cardCi
   const sources = entitySources(evidence, view);
   const byRead = new Map(evidence.map(source => [source.evidenceId, shortenedAssignees(source, view)]));
   for (const card of descriptor?.cards || []) {
-    const cited = cardCitations.get(card.id);
-    const fromRead = source => cited?.has(source.evidenceId);
-    const shortened = clippingForCard(cited, byRead);
+    const citations = cardCitations.get(card.id);
+    const anchors = Array.isArray(citations) ? citations : [citations ?? new Set()];
+    const matchesEveryAnchor = (candidates, matches) => anchors.every(ids =>
+      candidates.some(source => ids.has(source.evidenceId) && matches(source)));
+    const shortened = clippingForCard(new Set(anchors.flatMap(ids => [...ids])), byRead);
     for (const item of card.items || []) {
       items += 1;
       for (const problem of itemProblems(item, view, { sourceNames: shortened.get(lower(item.id)) })) problems.push(`${card.id} ${card.kind} "${card.title}" · ${item.title}: ${problem}`);
@@ -832,12 +856,16 @@ export function descriptorOracleProblems(descriptor, view, evidence = [], cardCi
     if (card.kind === 'tasks' || card.kind === 'task') {
       problems.push(...taskCardProblems(card, view, shortened).map(problem => card.id + ': ' + problem));
     }
-    if (card.rows && !sources.some(source => fromRead(source) && source.kind === card.kind
+    if (card.kind === 'task' && !matchesEveryAnchor(evidence, source => source.tool === 'rota_task_search'
+      && source.data?.tasks?.filter(row => lower(row.taskId) === lower(card.items[0]?.id)).length === 1)) {
+      problems.push(`${card.id}: görev atıf yapılan arama sonucunda bulunamadı`);
+    }
+    if (card.rows && !matchesEveryAnchor(sources, source => source.kind === card.kind
       && collectionMatches(card, source, cardSelections.get(card.id)))) {
       problems.push(`${card.id} ${card.kind}: sütunlar veya satır ölçüleri bağımsız kaynak koleksiyonuyla uyuşmuyor`);
     }
     const kind = SINGLE_ENTITIES.get(card.kind);
-    if (kind && !sources.some(source => fromRead(source) && source.kind === kind && source.rows.some(row => entityMatches(card, row)))) {
+    if (kind && !matchesEveryAnchor(sources, source => source.kind === kind && source.rows.some(row => entityMatches(card, row)))) {
       problems.push(`${card.id} ${card.kind}: varlık veya görev önizlemesi bağımsız kaynakla uyuşmuyor`);
     }
   }

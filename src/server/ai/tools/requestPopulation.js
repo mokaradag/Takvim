@@ -943,8 +943,9 @@ export function derivedReads(request, bound, { today, attempted = new Set() } = 
   if (population.textFields?.length && properties.textFields) base.textFields = population.textFields;
   // Liste nüfusun bütün satırlarıdır: aracın en büyük sayfasıyla bir kez okunur; sayfalar birleştirilmez. Aşama G: portföy
   // toplamları sayfadan bağımsızdır; portföy değer okuması da en büyük sayfayla okunur ve aynı turdaki proje listesiyle TEK okumadır.
-  // An ascending workload rank also needs the complete roster: the tool's page is ordered descending.
-  const needsFullRoster = tool.name === 'rota_workload_summary' && request.operation === 'rank' && request.rank.order === 'asc';
+  // İş yükü sayfası açık görev sayısına göre azalan sıralıdır; başka sıralamalar için tam kadro gerekir.
+  const needsFullRoster = tool.name === 'rota_workload_summary' && request.operation === 'rank'
+    && (request.rank.order !== 'desc' || request.rank.metric !== 'tasks.open');
   if ((request.operation === 'list' || needsFullRoster || (request.operation === 'value' && tool.name === 'rota_portfolio_summary'))
     && properties.limit?.maximum) base.limit = properties.limit.maximum;
   const selectors = new Map();

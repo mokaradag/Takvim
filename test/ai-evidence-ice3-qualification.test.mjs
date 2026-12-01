@@ -76,29 +76,53 @@ const omitLine = pattern => content => content.split('\n').filter(line => !patte
 const change = (pattern, replacement) => content => content.replace(pattern, replacement);
 const negatives = new Map([
   ['q01', [change(/\*\*\d+\*\* açık görev/u, '**Açık görevlerim**')]],
-  ['q02', [change(/\*\*Güvenlik taraması\*\*/u, '**Bir görev**')]],
-  ['q04', [change(/\*\*\d+\*\* görev/u, '**Sorumlusuz görevler**')]],
+  ['q02', [change(/\*\*Güvenlik taraması\*\*/u, '**Bir görev**'),
+    change(/26 Eylül 2026/u, '23 Eylül 2026'), change(/4\*\* gündür gecikmiş/u, '8** gündür gecikmiş')]],
+  ['q04', [change(/\*\*\d+\*\* görev/u, '**Sorumlusuz görevler**'),
+    change(/bulunuyor \(ölçüt: Sorumlu: Sorumlusuz\)/u, 'bana atanmış')]],
   ['q05', [change(/ — en uzun süredir geciken görev/u, ' — öncelikli görev')]],
-  ['q06', [change(/\| Kişi \| Açık görev/u, '| Kişi | İş sayısı')]],
+  ['q06', [change(/\| Kişi \| Açık görev/u, '| Kişi | İş sayısı'),
+    content => content + '\n\nIlgaz TAN açık görevlerde ilk sırada. 【R1】']],
   ['q07', [change(/\| Kişi \| Açık görev \| Gecikmiş görev/u, '| Kişi | Açık görev | İş sayısı')]],
+  ['q08', [change(/görünür açık görev ataması var/u, 'tamamlanmış görevi var')]],
+  ['q10', [omitLine(/en yoğun.*payını/u)]],
   ['q11', [change(/\| Tamamlanan görev \|/u, '| İş sayısı |')]],
   ['q13', [change(/\| Grup \|/u, '| Veri |')]],
   ['q14', [change(/\| Gecikmiş görev \|/u, '| İş sayısı |')]],
-  ['q15', [omitLine(/^\| (?:Saha pilotu|Canlıya geçiş) ·/u)]],
+  ['q15', [omitLine(/^\| (?:Saha pilotu|Canlıya geçiş) ·/u),
+    change(/(^\| Saha pilotu[^\n]+$)/mu, '$1\n| Başka kayıt · BGS | 12 Ekim 2026 | Yapılacak | Gecikmemiş | — |')]],
+  ['q16', [change(/toplam değişim yorumlanmadı/u, 'toplam değişim arttı')]],
   ['q18', [change(/; bunların \*\*\d+\*\* tanesi şimdiden tamamlandı, \*\*\d+\*\* tanesi açık/u, '')]],
   ['q24', [change(/(%\d+) payını/u, (_text, percent) => `${percent}5 payını`), change(/payını taşıyor/u, 'payını taşımıyor'), change(/açık iş atamalarının/u, 'gecikmiş işlerin')]],
-  ['q40', [change(/\| Grup \|/u, '| Veri |'), omitLine(/^\| BVE · Büyük Veri Envanteri/u)]],
-  ['q50', [change(/— Açık görev:/u, 'var, diğer kişinin açık görev sayısı:')]],
-  ['q51', [change(/\*\*\d+\*\* terminsiz açık görev/u, '**Terminsiz açık görevler**')]],
+  ['q29', [omitLine(/yönetim dikkatini|ilk sırada|en çok gecikmiş işi taşıyan|göstergelerin birlikte/u)]],
+  ['q30', [omitLine(/yönetim dikkatini|ilk sırada|gecikmiş işler de en çok|göstergelerin birlikte/u)]],
+  ['q40', [change(/\| Grup \|/u, '| Veri |'), omitLine(/^\| BVE · Büyük Veri Envanteri/u),
+    change(/projeler arasında ilk sırada\./u, 'projeler arasında ilk sırada değil.')]],
+  ['q41', [change(/\*\*12\*\* gecikmiş görev/u, '**Gecikmiş görevler**')]],
+  ['q45', [omitLine(/^- \*\*Devam ediyor/u)]],
+  ['q46', [omitLine(/^\| Mehmet Kaya \| 1 \|/u)]],
+  ['q49', [change(/\| Kişi \| Açık görev \| Gecikmiş görev/u, '| Kişi | Açık görev | İş sayısı')]],
+  ['q50', [change(/— Açık görev:/u, 'var, diğer kişinin açık görev sayısı:'),
+    content => content + '\n\nSelin Çelik — Açık görev: 0. 【R1】']],
+  ['q51', [change(/\*\*\d+\*\* terminsiz açık görev/u, '**Terminsiz açık görevler**'),
+    change(/terminsiz açık görev/u, 'açık görev')]],
+  ['q53', [change(/#### Biriminiz\b/u, '#### Bölümünüz')]],
+  ['q55', [change(/Belirtilmemiş/u, '15.000'), content => content + '\n\nProjenin harcaması 15.000 olarak saptandı. 【R2】']],
   ['q58', [change(/\| Yedi gün içinde terminli görev \|/u, '| İş sayısı |')]],
   ['q59', [change(/\*\*\d+\*\* yeni görev oluşturulmuştu/u, '**0** yeni görev oluşturulmuştu')]],
-  ['q65', [change(/(^\| Ağ yapılandırması[^\n]+)Selin Çelik/mu, '$1Nehir SÜRMELİOĞLU')]],
+  ['q60', [omitLine(/^- \*\*Yönlendirme/u)]],
+  ['q62', [change(/gecikmiş durumda/u, 'tamamlanmış durumda'), change(/bugün başlayan yedi günlük dönemde/u, 'bu tarihte'),
+    content => content + '\n\nGecikmiş görevi yok. 【R2】']],
+  ['q65', [change(/(^\| Ağ yapılandırması[^\n]+)Selin Çelik/mu, '$1Nehir SÜRMELİOĞLU'),
+    change(/_Kaynak:_ 【R1】/u, 'Başka sonuç bu okumadan geldi. 【R1】')]],
   ['q66', [omitLine(/^\| Envanter kalemi 11 doğrulaması/u),
+    change(/(\| Envanter kalemi 11 doğrulaması[^\n]+\| )31 \|/u, (_text, lead) => lead + '41 |'),
     change(/(^\| Envanter kalemi 12 doğrulaması[^\n]+)\n\| Envanter kalemi 11 doğrulaması[^\n]+/mu, '$1\n$1')]],
   ['q67', [change(/Büyük Veri Envanteri\*\* projesinde \*\*40\*\*, \*\*KAP TOOL/u, 'KAP TOOL** projesinde **40**, **Büyük Veri Envanteri'),
     change(/\*\*8\*\* açık görev var/u, '**8** gün var')]],
   ['q68', [change(/(^\| Ağ yapılandırması[^\n]+)Selin Çelik/mu, '$1Nehir SÜRMELİOĞLU')]],
-  ['q69', [change(/\*\*\d+\*\* gecikmiş görev/u, '**Gecikmiş görevler**')]]
+  ['q69', [change(/\*\*\d+\*\* gecikmiş görev/u, '**Gecikmiş görevler**')]],
+  ['q71', [change(/\*\*2\*\* görev fazla/u, '**2** görev fazla değil')]]
 ]);
 
 for (const [scenarioIndex, item] of corpus.scenarios.entries()) {
@@ -138,6 +162,11 @@ for (const [scenarioIndex, item] of corpus.scenarios.entries()) {
       const turnExpect = index === count - 1 ? expect : item.turns[index].expect || {};
       problems.push(...ice3ExpectationProblems({ expect: turnExpect, finish, cards, evidence: result.evidence, view, content, claims })
         .map(problem => `${prefix}${problem}`));
+      const kinds = {};
+      for (const card of cards?.cards || []) kinds[card.kind] = (kinds[card.kind] || 0) + 1;
+      entry.turns.push({ finish, final: index === count - 1, anchors: cards?.anchors.length || 0, cards: cards?.cards.length || 0, kinds, oracleItems: oracle.items,
+        claims: claims.reduce((sum, claim) => { const key = `${claim.category}|${claim.result}`; sum[key] = (sum[key] || 0) + 1; return sum; }, {}),
+        ...(process.env.ICE3_QUALIFICATION_TEXT ? { content } : {}) });
       if (index === count - 1 && !problems.length) {
         const check = (answer, evidence = result.evidence) => ice3ExpectationProblems({ expect: turnExpect, finish, cards, evidence, view,
           content: answer, claims: accountAnswer({ content: answer, cards: raw, finish, names, expectedClaim }) });
@@ -146,6 +175,21 @@ for (const [scenarioIndex, item] of corpus.scenarios.entries()) {
           assert.notEqual(answer, content, 'negatif kontrol gerçek yanıtı değiştirmeli');
           assert.ok(check(answer).length, 'yapısal beklenti bozuk yanıtı reddetmeli');
         }
+        if (item.id === 'q02') {
+          const incomplete = result.evidence.map(source => source.tool === 'rota_task_search' ? { ...source, complete: false } : source);
+          assert.ok(check(content, incomplete).some(problem => /görev satırları/u.test(problem)));
+        }
+        if (item.id === 'q14') {
+          assert.deepEqual(check(content + '\n\nGecikmiş görevler tek projede yoğunlaşmıyor. 【R1】'), []);
+        }
+        if (item.id === 'q20') {
+          assert.ok(ice3ExpectationProblems({ expect: turnExpect, finish: 'stop', evidence: [{ evidenceId: 'R1' }],
+            view, content: 'Veriler okundu. 【R1】' }).some(problem => /bitiş stop/u.test(problem)));
+        }
+        if (item.id === 'q55') {
+          const unrelated = result.evidence.map(source => ({ ...source, data: { ...source.data, filters: {} } }));
+          assert.ok(check(content, unrelated).some(problem => /harcaması/u.test(problem)));
+        }
         if (item.id === 'q50' || item.id === 'q63') {
           const tool = item.id === 'q50' ? 'rota_workload_summary' : 'rota_task_analytics';
           const narrower = result.evidence.map(source => source.tool !== tool ? source : { ...source, data: { ...source.data,
@@ -153,11 +197,6 @@ for (const [scenarioIndex, item] of corpus.scenarios.entries()) {
           assert.ok(check(content, narrower).length, 'farklı proje kapsamı aynı cevabı doğrulamaz');
         }
       }
-      const kinds = {};
-      for (const card of cards?.cards || []) kinds[card.kind] = (kinds[card.kind] || 0) + 1;
-      entry.turns.push({ finish, final: index === count - 1, anchors: cards?.anchors.length || 0, cards: cards?.cards.length || 0, kinds, oracleItems: oracle.items,
-        claims: claims.reduce((sum, claim) => { const key = `${claim.category}|${claim.result}`; sum[key] = (sum[key] || 0) + 1; return sum; }, {}),
-        ...(process.env.ICE3_QUALIFICATION_TEXT ? { content } : {}) });
       last = cards ? shape(raw) : null;
     }
     if (base) {
@@ -207,16 +246,18 @@ test('ICE-3 yapısal beklentileri ekip kartını, eksik kart türünü ve bilinm
 test('ICE-3 beklentisi kısmi önizlemeyi kendi atfına, boş nüfusu açık sıfır kanıtına bağlar', () => {
   const view = oracleView({ seed: ice3QualificationSeed(TODAY), sicil: ICE3_PROFILES.B, today: TODAY });
   const projectId = '11000000-0000-4000-8000-000000000091';
-  const preview = [...view.tasks.values()].find(task => task.projectId === projectId && task.open);
+  const preview = [...view.tasks.values()].filter(task => task.projectId === projectId && task.open).slice(0, 5);
   const scope = { projectId };
   const source = (evidenceId, filters, open) => ({ evidenceId, tool: 'rota_task_analytics', data: { filters, totals: { open } } });
   const expect = { populations: [{ metric: 'open', filters: scope }] };
-  const card = { id: 'c1', kind: 'tasks', total: 40, items: [{ id: preview.id }] };
+  const card = { id: 'c1', kind: 'tasks', total: 40, items: preview.map(({ id }) => ({ id })) };
   const cards = { cards: [card], anchors: [{ strong: 0, text: '40', card: 'c1' }] };
   const check = (options) => ice3ExpectationProblems({ expect, finish: 'stop', cards, view, content: '**40** açık görev. 【R1】', ...options });
   const sources = [source('R1', { assignee: 'team' }, 40), source('R2', scope, 40)];
   assert.ok(check({ evidence: sources, content: '**40** açık görev. 【R1】 Diğer okuma. 【R2】' }).length);
   assert.deepEqual(check({ evidence: sources, content: '**40** açık görev. 【R2】' }), []);
+  assert.ok(check({ evidence: sources, cards: { ...cards, cards: [{ ...card, items: card.items.slice(0, 1) }] },
+    content: '**40** açık görev. 【R2】' }).length);
   assert.ok(check({ evidence: sources, content: '**40** açık görev. Başka kapsam 【R1】. Proje sonucu 【R2】.' }).length);
   assert.ok(check({ evidence: sources, content: '**40** açık görev\n【R2】 Başka sonuç.' }).length);
   assert.ok(check({ evidence: [], content: 'Bu soruyu yanıtlayamıyorum.', cards: null }).some(problem => /atıflı veri/u.test(problem)));
@@ -224,19 +265,23 @@ test('ICE-3 beklentisi kısmi önizlemeyi kendi atfına, boş nüfusu açık sı
   const emptyScope = { projectId: '11000000-0000-4000-8000-000000000093', deadline: 'overdue' };
   const empty = { populations: [{ metric: 'open', filters: emptyScope }] };
   const evidence = [source('R1', emptyScope, 0)];
+  const project = view.projects.get(emptyScope.projectId).ProjectName;
+  const projectClaim = claim => `${project}: ${claim}`;
   assert.ok(check({ expect: empty, cards: null, evidence: [source('R1', { ...emptyScope, assignee: 'me' }, 0)],
     content: 'Gecikmiş açık görev yok. 【R1】' }).length);
-  assert.deepEqual(check({ expect: empty, cards: null, evidence, content: 'Gecikmiş açık görev yok. 【R1】' }), []);
+  assert.deepEqual(check({ expect: empty, cards: null, evidence, content: projectClaim('Gecikmiş açık görev yok. 【R1】') }), []);
+  assert.ok(check({ expect: empty, cards: null, evidence, content: 'Büyük Veri Envanterinde gecikmiş görev yok. 【R1】' }).length);
   for (const content of ['Yanıt yok. 【R1】', 'Açık görev yok. 【R1】', '10 gecikmiş açık görev var. 【R1】', 'Gecikmiş görev: 01. 【R1】',
     'No proof of overdue tasks. 【R1】', 'No overdue tasks are assigned to me. 【R1】',
     'Gecikmiş görev yok. 【R1】 10 gecikmiş görev var. 【R1】',
     'Tamamlanmış görev yok ve gecikmiş görevler var. 【R1】',
     'Gecikmiş görev yok. 【R1】 Gecikmiş görevler var.',
     'Gecikmiş görev yok. 【R1】 Gecikmiş görev var. 【R1】', 'Gecikmiş açık görev yok. Başka sonuç. 【R1】']) {
-    assert.ok(check({ expect: empty, cards: null, evidence, content }).some(problem => problem.startsWith('beklenen boş nüfus')), content);
+    assert.ok(check({ expect: empty, cards: null, evidence, content: projectClaim(content) })
+      .some(problem => problem.startsWith('beklenen boş nüfus')), content);
   }
   for (const content of ['**0** gecikmiş görev. 【R1】', 'No overdue tasks. 【R1】', 'Gecikmiş görev: 0. 【R1】']) {
-    assert.deepEqual(check({ expect: empty, cards: null, evidence, content }), []);
+    assert.deepEqual(check({ expect: empty, cards: null, evidence, content: projectClaim(content) }), []);
   }
   const teamScope = { ...emptyScope, assignee: 'team' };
   assert.ok(check({ expect: { populations: [{ metric: 'open', filters: teamScope }] },
@@ -284,6 +329,7 @@ test('ICE-3 dönem karşılaştırmasının değerlerini doğru tarih etiketine 
   assert.deepEqual(check({ result: 'Fark: +2 (artış %22)', formula: '|11 − 9| / 9 × 100 ≈ %22' }), []);
   assert.ok(check({ result: 'Fark: +2 (artış %22)', formula: '|11 − 9| / 11 × 100 ≈ %22' }).length);
   assert.ok(check({ result: 'Fark: +2 (azalış %22)', formula: '|11 − 9| / 9 × 100 ≈ %22' }).length);
+  assert.ok(check({ result: 'Fark: +2 (artış %22, diğer oran %99)', formula: '|11 − 9| / 9 × 100 ≈ %22' }).length);
   assert.ok(check({}, content.replace('**2** görev fazla', 'dönem farkı **+2** görev az')).length);
   assert.ok(check({ metrics: [metrics[1], metrics[0]] }).length);
   assert.ok(check({}, content.replace('**2**', '**99**')).length);
@@ -321,6 +367,7 @@ test('ICE-3 canlı özeti her iddiayı geldiği turun sunum kipine yazar', () =>
   assert.deepEqual(report['model düzeni kabul edildi'], { cases: 1, turns: 1, bound: 1, shapeOnly: 1, missing: 0, wrong: 0 });
   assert.deepEqual(report['sunucu anlatımı'], { cases: 1, turns: 2, bound: 0, shapeOnly: 0, missing: 2, wrong: 0 });
   assert.equal(second.compositionRejected, true);
+  assert.equal(qualificationTurn('stop', [], null, ['[mergen-rota] turn only']).presentation, 'sunum kipi doğrulanamadı');
   assert.deepEqual(qualificationTerminalOutcomes([{ turns: [first] }, { turns: [first, { final: true, finish: 'clarification' }] }]),
     { clarification: 1 });
   const replay = { id: 'follow-up', turns: [] };
@@ -382,6 +429,7 @@ test('ICE-3 oran iddiası karttaki işlenenlerin anlamını ve kendi atıfların
     cards: { anchors: [{ strong: 0, card: 'c1' }, { strong: 1, card: 'c1' }], cards: [shown] },
     claims: accountAnswer({ content, finish: 'stop' }) });
   assert.deepEqual(check(ratio + '【R1】【R2】'), []);
+  assert.ok(check(ratio.replace(`Açık ${open} görevin ${overdue}`, 'Açık 999 görevin 998') + '【R1】【R2】').length);
   assert.ok(check(ratio + '【R1】 Diğer **ölçü**. 【R2】').length);
   assert.ok(check(ratio + '【R1】【R2】', { ...card, metrics: metrics.map((metric, index) => ({ ...metric, label: metrics[1 - index].label })) }).length);
 });

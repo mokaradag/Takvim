@@ -73,7 +73,8 @@
       "filters": {
        "assignee": "me"
       },
-      "list": true
+      "list": true,
+      "details": true
      }
     ]
    }
@@ -300,6 +301,13 @@
    "expect": {
     "workloadScope": {
      "assignee": "team"
+    },
+    "workloadResult": {
+     "scope": {
+      "assignee": "team"
+     },
+     "metric": "open",
+     "mode": "share"
     }
    }
   },
@@ -522,7 +530,8 @@
         "en": "28 September – 4 October 2026"
        }
       }
-     ]
+     ],
+     "withholdTotal": true
     }
    }
   },
@@ -677,24 +686,18 @@
    "category": "dönemsel",
    "text": "Bu çeyrekte hangi projelerin performansı iyileşti?",
    "plan": {
-    "intent": "rota",
+    "intent": "clarify",
     "language": "tr",
-    "analysis": {
-     "scope": "projects",
-     "focus": [
-      "completed"
-     ],
-     "dateFrom": "2026-07-01",
-     "dateTo": "2026-09-30",
-     "compare": "previous"
+    "clarify": {
+     "reason": "ambiguous"
     }
    },
    "expect": {
     "finish": [
-     "stop",
      "clarification",
      "unsupported"
-    ]
+    ],
+    "noCards": true
    }
   },
   {
@@ -1015,6 +1018,16 @@
    "expect": {
     "cards": [
      "project"
+    ],
+    "groupedResults": [
+     {
+      "group": "portfolio",
+      "metrics": [
+       "overdue",
+       "dueNext7Days"
+      ],
+      "leader": "overdue"
+     }
     ]
    }
   },
@@ -1036,7 +1049,21 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "groupedResults": [
+     {
+      "group": "unit",
+      "filters": {
+       "assignee": "team",
+       "teamLevel": "department"
+      },
+      "metrics": [
+       "overdue"
+      ],
+      "leader": "overdue"
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1365,7 +1392,8 @@
       "metric": "overdue",
       "filters": {
        "projectId": "11000000-0000-4000-8000-000000000091"
-      }
+      },
+      "count": true
      }
     ]
    }
@@ -1509,7 +1537,10 @@
        "projectId": "11000000-0000-4000-8000-000000000091"
       }
      }
-    ]
+    ],
+    "statusDistribution": {
+     "projectId": "11000000-0000-4000-8000-000000000091"
+    }
    }
   },
   {
@@ -1534,6 +1565,13 @@
    "expect": {
     "workloadScope": {
      "projectId": "11000000-0000-4000-8000-000000000092"
+    },
+    "workloadResult": {
+     "scope": {
+      "projectId": "11000000-0000-4000-8000-000000000092"
+     },
+     "metric": "open",
+     "mode": "roster"
     }
    }
   },
@@ -1626,7 +1664,14 @@
        "assignee": "team"
       }
      }
-    ]
+    ],
+    "workloadResult": {
+     "scope": {
+      "assignee": "team"
+     },
+     "metric": "overdue",
+     "mode": "roster"
+    }
    }
   },
   {
@@ -1753,7 +1798,8 @@
        "assignee": "team",
        "teamLevel": "unit"
       },
-      "count": true
+      "count": true,
+      "section": "Biriminiz"
      },
      {
       "metric": "open",
@@ -1761,7 +1807,8 @@
        "assignee": "team",
        "teamLevel": "department"
       },
-      "count": true
+      "count": true,
+      "section": "Bölümünüz"
      }
     ]
    }
@@ -1837,7 +1884,9 @@
      "unsupported",
      "not_found",
      "unavailable"
-    ]
+    ],
+    "noCards": true,
+    "unknownProjectSpending": "11000000-0000-4000-8000-000000000007"
    }
   },
   {
@@ -2034,7 +2083,7 @@
      },
      "taskIds": [
       "24000000-0000-4000-8000-000000000066",
-      "24000000-0000-4000-8000-000000000069"
+      "24000000-0000-4000-8000-000000000073"
      ]
     }
    }
@@ -2093,6 +2142,20 @@
       "filters": {
        "personSicil": 920062
       }
+     },
+     {
+      "metric": "overdue",
+      "filters": {
+       "personSicil": 920062
+      },
+      "count": true
+     },
+     {
+      "metric": "dueNext7Days",
+      "filters": {
+       "personSicil": 920062
+      },
+      "count": true
      }
     ]
    }
@@ -2237,7 +2300,8 @@
       "preview": {
        "metric": "overdueDays",
        "limit": 8
-      }
+      },
+      "details": true
      }
     ]
    }

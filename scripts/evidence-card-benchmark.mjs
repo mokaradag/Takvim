@@ -40,7 +40,9 @@ const projectId = (n) => `11000000-0000-4000-8000-${String(n).padStart(12, '0')}
 function stats(samples) {
   const sorted = [...samples].sort((a, b) => a - b);
   const pick = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
-  return { samples: sorted.length, median: Number(pick(0.5).toFixed(3)), p95: Number(pick(0.95).toFixed(3)) };
+  const middle = Math.floor(sorted.length / 2);
+  const median = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  return { samples: sorted.length, median: Number(median.toFixed(3)), p95: Number(pick(0.95).toFixed(3)) };
 }
 
 async function measure(fn) {

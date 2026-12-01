@@ -175,9 +175,11 @@ test('iş yükü sıralaması eksik ölçüyü reddeder, artan sıralama kadro s
   for (const rank of [null, {}, { order: 'asc' }, { metric: 'tasks.open', order: 'invalid' }]) {
     assert.deepEqual(read({ ...base, rank }), []);
   }
-  for (const order of ['asc', 'desc']) {
-    const request = parsedRequest({ ...base, rank: { metric: 'tasks.open', order } });
-    assert.deepEqual(read(request), [{ name: 'rota_workload_summary', args: { assignee: 'team', ...(order === 'asc' ? { limit: 25 } : {}) } }]);
+  for (const [metric, order, limit] of [
+    ['tasks.open', 'asc', 25], ['tasks.open', 'desc', null], ['tasks.overdue', 'desc', 25]
+  ]) {
+    const request = parsedRequest({ ...base, metrics: [metric], rank: { metric, order } });
+    assert.deepEqual(read(request), [{ name: 'rota_workload_summary', args: { assignee: 'team', ...(limit == null ? {} : { limit }) } }]);
   }
 });
 

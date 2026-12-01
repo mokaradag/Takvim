@@ -712,6 +712,13 @@ function envelopeSentences(facts, { tool, locale, empty = false, only = null, ma
     const project = fact.semantic?.filters?.projectId && fact.subject && fact.subject !== 'Rota' ? strong(escapedFactText(fact.subject)) : null;
     const qualifiers = qualifierText([{ fact }], locale, { omit: project ? ['project'] : [] });
     if (fact.field === 'totalCount') {
+      if (tool === 'rota_workload_summary' && isCount(fact) && !project && !qualifiers) {
+        const people = strongFact(fact, locale, mark);
+        sentences.push(locale === 'en'
+          ? `${people} ${fact.value === 1 ? 'person has' : 'people have'} visible open task assignments.`
+          : `${people} kişinin görünür açık görev ataması var.`);
+        continue;
+      }
       const where = project ? (locale === 'en' ? ` in the ${project} project` : `${project} projesinde `) : '';
       sentences.push(fact.value === null
         ? (locale === 'en' ? `The exact number of matching ${noun}${where} is unknown${qualifiers}.` : `${capitalize(`${where}eşleşen ${noun} sayısı kesin olarak bilinmiyor`)}${qualifiers}.`)

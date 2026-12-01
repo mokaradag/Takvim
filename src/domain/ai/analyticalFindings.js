@@ -733,7 +733,10 @@ function comparisonSentences(finding, locale) {
     : [...subjectPlace(first, locale), value(item, 0), ', ', ...subjectPlace(second, locale), value(item, 1), ` ${label(item.metric, 1)} var`];
   const sentences = [];
   // Her cümle söylediği ölçüleri bildirir (iki öznenin kanıtı × ölçü): düzen aynı değeri ayrıntıda yinelemez.
-  const states = (items) => Object.freeze(finding.evidenceIds.flatMap((evidenceId) => items.map((item) => Object.freeze({ evidenceId, metric: `tasks.${item.metric}` }))));
+  const states = (items) => Object.freeze(items.flatMap((item) => {
+    const ids = finding.refs?.facts?.[item.metric]?.map(factEvidenceId).filter(Boolean);
+    return [...new Set(ids?.length ? ids : finding.evidenceIds)].map((evidenceId) => Object.freeze({ evidenceId, metric: `tasks.${item.metric}` }));
+  }));
   const leads = ordered[0].gap > 0;
   if (leads) {
     sentences.push(withStates([ordered[0]], factSentence(en(locale)
@@ -865,7 +868,7 @@ function introOrder(findings, locale, focus = []) {
     const size = formatCount(people, locale);
     const percent = share == null ? null : formatPercent(share, locale);
     const text = share == null ? tr(locale, 'En yoğun üyelerin payı hesaplanamadı, çünkü açık iş ataması yok.', 'The busiest members have no share because there are no open task assignments.')
-      : tr(locale, `En yoğun ${size} ekip üyesi, açık iş atamalarının ${percent} payını taşıyor.`, `The ${size} busiest team members account for ${percent} of open task assignments.`);
+      : tr(locale, `En yoğun ${size} ekip üyesi, açık iş atamalarının ${percent} payını taşıyor.`, people === 1 ? `The busiest team member accounts for ${percent} of open task assignments.` : `The ${size} busiest team members account for ${percent} of open task assignments.`);
     out.push({ finding, ...factSentence([text]), requiredInShort: true });
   }
   out.push(...gIntroSentences(findings, locale));
@@ -898,7 +901,7 @@ function introOrder(findings, locale, focus = []) {
         ...(entities === population && !atLeast ? ['tamamında'] : [s(`${formatCount(entities, locale)}${locativeCountSuffix(entities)}`)]), ' bugün gecikmiş iş de var: ', ...named, '.']) });
     // Kesik gecikmiş listesinin alt sınırı ayrı ve açıklayıcı bir cümledir (parantez içi teknik not değil).
     if (atLeast) {
-      out.push({ finding: window, ...factSentence(en(locale)
+      out.push({ finding: window, evidenceIds: [window.refs?.list?.evidenceId ?? window.evidenceIds.at(-1)], ...factSentence(en(locale)
         ? ['The overdue list is limited to the first ', s(formatCount(shown, locale), listRowsBind(window.refs?.list, window.refs?.list?.rows, 'Overdue tasks shown', 'overdue')), ' tasks, so the real number may be higher.']
         : ['Gecikmiş listesi ilk ', s(formatCount(shown, locale), listRowsBind(window.refs?.list, window.refs?.list?.rows, 'Gösterilen gecikmiş görevler', 'overdue')), ' görevle sınırlı olduğundan gerçek sayı daha yüksek olabilir.']) });
     }
@@ -929,9 +932,13 @@ function introOrder(findings, locale, focus = []) {
     previous = scope;
     // Kapsam grubu ayrı analiz paragrafıdır (anlatımda kapsamlar birbirine karışmaz).
     if (!scope || !first) return { ...item, group: scope || '' };
-    const lead = sharedScopeLead([item.finding], locale);
-    return { ...item, group: scope, ...(lead ? factSentence([...lead, ...lowerFirst(item.parts, locale)]) : factSentence([s(scope), ': ', ...item.parts])) };
+    return scopeSentence({ ...item, group: scope }, scope, locale);
   });
+}
+
+function scopeSentence(item, scope, locale) {
+  const lead = sharedScopeLead([item.finding], locale);
+  return { ...item, ...(lead ? factSentence([...lead, ...lowerFirst(item.parts, locale)]) : factSentence([s(scope), ': ', ...item.parts])) };
 }
 
 /** Ortak kapsamın doğal girişi sıralanmış ilk cümleye eklenir. */
@@ -1415,7 +1422,8 @@ function priorityItems(findings, locale, said, { scopeStated = true } = {}) {
 }
 
 const evidenceOrder = (left, right) => Number(String(left).replace(/\D/g, '')) - Number(String(right).replace(/\D/g, '')) || String(left).localeCompare(String(right));
-const evidenceOf = (entries) => [...new Set(entries.flatMap((entry) => entry.finding.evidenceIds))].sort(evidenceOrder);
+const evidenceOf = (entries) => [...new Set(entries.flatMap((entry) => entry.evidenceIds
+  ?? (entry.states?.length ? entry.states.map(({ evidenceId }) => evidenceId) : entry.finding.evidenceIds)).filter(Boolean))].sort(evidenceOrder);
 
 /**
  * Bulguların anlatımı: giriş ve sonuç (en az bir kanıtlı öncelik).
@@ -1448,7 +1456,11 @@ export function synthesisNarrative(findings, { locale = 'tr', detail = 'balanced
     evidenceIds: Object.freeze(evidenceOf(items)), states: Object.freeze(items.flatMap((item) => item.states || [])), sentences: Object.freeze(items.map((item) => Object.freeze({
       parts: item.parts, markdown: item.markdown, evidenceIds: Object.freeze(evidenceOf([item]))
     }))) }) : null);
-  const leadBlock = block(lead);
+  const leadBlock = block(short ? lead.map((item, index) => {
+    const scope = findingScope(item.finding, locale);
+    return scope && item.group === scope && lead[index - 1]?.group !== scope
+      && sentences.find(sentence => sentence.group === scope) !== item ? scopeSentence(item, scope, locale) : item;
+  }) : lead);
   const restBlock = block(rest);
   // Karışık kapsamda her kapsamın bulguları kendi paragrafıdır; tek kapsamda analiz tek paragraftır.
   // Okunabilirlik: bir paragraf en çok dört cümledir; uzun grup yalnızca bulgu sınırında bölünür (bir bulgunun cümleleri ayrılmaz).
