@@ -25,9 +25,9 @@ import { phase4eConversation } from './helpers/phase4eScenario.mjs';
 import { ICE3_PROFILES, ice3QualificationSeed } from './helpers/ice3QualificationSeed.mjs';
 import { temporalBenchmarkSeed } from './helpers/temporalBenchmarkSeed.mjs';
 import { descriptorOracleProblems, oracleScope, oracleView } from './helpers/evidenceOracle.mjs';
-import { accountAnswer, descriptorCitationIds, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems } from './helpers/evidenceCoverage.mjs';
+import { accountAnswer, descriptorCardSelections, descriptorCitationIds, descriptorProblems, fixtureTaskExpectation, ice3ExpectationProblems, qualificationPresentation, qualificationTurn } from './helpers/evidenceCoverage.mjs';
 
-const { normalizeEvidenceCards, hasBindingMarks } = await import('../src/domain/ai/evidenceCards.js');
+const { normalizeEvidenceCards } = await import('../src/domain/ai/evidenceCards.js');
 
 const corpus = JSON.parse(readFileSync(new URL('./fixtures/bilgin-ice3-qualification.json', import.meta.url), 'utf8'));
 const TODAY = corpus.today;
@@ -88,7 +88,9 @@ for (const [scenarioIndex, item] of corpus.scenarios.entries()) {
     const sicil = ICE3_PROFILES[item.profile];
     const view = oracleView({ seed, sicil, today: TODAY });
     const names = new Set([...seed.people.map((person) => person.DisplayName), ...seed.projects.map((project) => project.ProjectName), ...seed.tasks.map((task) => task.Title)].filter(Boolean));
-    const expect = item.expect || {};
+    const base = item.variantOf ? scenarios.get(item.variantOf) : null;
+    if (item.variantOf) assert.ok(base, 'temel vaka bulunamadı: ' + item.variantOf);
+    const expect = { ...base?.expect, ...item.expect };
     let last = null;
     for await (const { index, count, result } of scenarioTurns(t, item, seed)) {
       const content = String(result.answer.content || '');
@@ -96,10 +98,9 @@ for (const [scenarioIndex, item] of corpus.scenarios.entries()) {
       const raw = result.done.evidenceCards || null;
       const cards = raw ? normalizeEvidenceCards(raw) : null;
       const prefix = count > 1 ? `tur ${index + 1}: ` : '';
-      if (hasBindingMarks(content)) problems.push(`${prefix}teslim edilen metin işaret taşıyor`);
       problems.push(...descriptorProblems(content, raw).map((problem) => `${prefix}${problem}`));
       // Bağımsız kâhin: her kart satırı ham sentetik veriyle aynıdır.
-      const oracle = descriptorOracleProblems(cards, view, result.evidence, descriptorCitationIds(content, cards));
+      const oracle = descriptorOracleProblems(cards, view, result.evidence, descriptorCitationIds(content, cards), descriptorCardSelections(content, cards));
       problems.push(...oracle.problems.map((problem) => `${prefix}kâhin: ${problem}`));
       // Kalın iddia muhasebesi (yanlış bağ ve gerekçesiz bağsız görev sayısı yok).
       const expectedClaim = fixtureTaskExpectation({ evidence: result.evidence, seed, sicil, today: TODAY });
@@ -117,9 +118,7 @@ for (const [scenarioIndex, item] of corpus.scenarios.entries()) {
         ...(process.env.ICE3_QUALIFICATION_TEXT ? { content } : {}) });
       last = cards ? shape(raw) : null;
     }
-    if (item.variantOf) {
-      const base = scenarios.get(item.variantOf);
-      assert.ok(base, `temel vaka bulunamadı: ${item.variantOf}`);
+    if (base) {
       t.mock.timers.reset();
       let descriptor = null;
       for await (const { result } of scenarioTurns(t, base, SEEDS[base.seed](TODAY))) {
@@ -181,14 +180,19 @@ test('ICE-3 beklentisi kısmi önizlemeyi kendi atfına, boş nüfusu açık sı
   assert.ok(check({ evidence: sources, content: '**40** açık görev. 【R1】 Diğer okuma. 【R2】' }).length);
   assert.deepEqual(check({ evidence: sources, content: '**40** açık görev. 【R2】' }), []);
   assert.ok(check({ evidence: sources, content: '**40** açık görev. Başka kapsam 【R1】. Proje sonucu 【R2】.' }).length);
+  assert.ok(check({ evidence: sources, content: '**40** açık görev\n【R2】 Başka sonuç.' }).length);
   assert.ok(check({ evidence: [], content: 'Bu soruyu yanıtlayamıyorum.', cards: null }).some(problem => /atıflı veri/u.test(problem)));
 
   const emptyScope = { projectId: '11000000-0000-4000-8000-000000000093', deadline: 'overdue' };
   const empty = { populations: [{ metric: 'open', filters: emptyScope }] };
   const evidence = [source('R1', emptyScope, 0)];
+  assert.ok(check({ expect: empty, cards: null, evidence: [source('R1', { ...emptyScope, assignee: 'me' }, 0)],
+    content: 'Gecikmiş açık görev yok. 【R1】' }).length);
   assert.deepEqual(check({ expect: empty, cards: null, evidence, content: 'Gecikmiş açık görev yok. 【R1】' }), []);
   for (const content of ['Yanıt yok. 【R1】', 'Açık görev yok. 【R1】', '10 gecikmiş açık görev var. 【R1】', 'Gecikmiş görev: 01. 【R1】',
-    'No proof of overdue tasks. 【R1】', 'Gecikmiş açık görev yok. Başka sonuç. 【R1】']) {
+    'No proof of overdue tasks. 【R1】', 'No overdue tasks are assigned to me. 【R1】',
+    'Gecikmiş görev yok. 【R1】 10 gecikmiş görev var. 【R1】',
+    'Gecikmiş görev yok. 【R1】 Gecikmiş görev var. 【R1】', 'Gecikmiş açık görev yok. Başka sonuç. 【R1】']) {
     assert.ok(check({ expect: empty, cards: null, evidence, content }).some(problem => problem.startsWith('beklenen boş nüfus')), content);
   }
   for (const content of ['**0** gecikmiş görev. 【R1】', 'No overdue tasks. 【R1】', 'Gecikmiş görev: 0. 【R1】']) {
@@ -225,10 +229,20 @@ test('ICE-3 dönem karşılaştırmasının değerlerini doğru tarih etiketine 
     }
   }));
   const metrics = expect.arithmetic.operands.map(({ labels }, index) => ({ label: labels.tr, value: String(evidence[index].data.totals.total) }));
-  const check = labels => ice3ExpectationProblems({ expect, finish: 'stop', view, evidence, content: 'Dönem farkı **2**. 【R1】【R2】',
-    cards: { anchors: [{ strong: 0, card: 'c1' }], cards: [{ id: 'c1', kind: 'compare', metrics: labels }] } });
-  assert.deepEqual(check(metrics), []);
-  assert.ok(check([{ ...metrics[0], label: metrics[1].label }, { ...metrics[1], label: metrics[0].label }]).length);
+  const previous = metrics[0].label + ' döneminde **9** görev tamamlandı';
+  const current = metrics[1].label + ' döneminde **11** görev tamamlandı';
+  const content = previous + '; ' + current + ' (**2** görev fazla). 【R1】【R2】';
+  const check = (overrides = {}, answer = content) => ice3ExpectationProblems({ expect, finish: 'stop', view, evidence, content: answer,
+    claims: accountAnswer({ content: answer, finish: 'stop' }),
+    cards: { anchors: [{ strong: 2, card: 'c1' }], cards: [{ id: 'c1', kind: 'compare', metrics, result: 'Fark: +2', ...overrides }] } });
+  assert.deepEqual(check(), []);
+  assert.ok(check({ result: 'Fark: −2' }).length);
+  assert.ok(check({ metrics: [metrics[1], metrics[0]] }).length);
+  assert.ok(check({}, content.replace('**2**', '**99**')).length);
+  assert.ok(check({}, content.replace('görev fazla', 'görev az')).length);
+  assert.ok(check({}, content.replace('【R2】', '')).length);
+  assert.ok(check({}, current.replace('**11**', '**9**') + '; ' + previous.replace('**9**', '**11**') + ' (**2** görev fazla). 【R1】【R2】').length);
+
 });
 
 test('ICE-3 açık görev sıralamasında doğru projeleri ve sınırdaki eşitleri doğrular', () => {
@@ -239,12 +253,68 @@ test('ICE-3 açık görev sıralamasında doğru projeleri ve sınırdaki eşitl
     projectId: [...view.projects].find(([, project]) => project.ProjectName === name)?.[0], name, tasks: { open }
   }));
   const evidence = [{ evidenceId: 'R1', tool: 'rota_portfolio_summary', data: { projects } }];
-  const check = (rows, expected = expect) => ice3ExpectationProblems({ expect: expected, finish: 'stop', view, evidence,
-    content: rows.map(([name, open]) => `- **${name}** — Açık görev: **${open}** 【R1】`).join('\n') });
+  const check = (rows, expected = expect, label = 'Açık görev') => ice3ExpectationProblems({ expect: expected, finish: 'stop', view, evidence,
+    content: rows.map(([name, open]) => `- **${name}** — ${label}: **${open}** 【R1】`).join('\n') });
   assert.deepEqual(check(top), []);
   assert.deepEqual(check(top, { openProjectRank: 4 }), []);
   assert.ok(check([top[1], top[0], ...top.slice(2)]).length);
   assert.ok(check([...top.slice(0, -1), ['Tekil Kayıt Projesi', 1]]).length);
   assert.ok(check(top.slice(0, -1)).length);
+  assert.ok(check(top, expect, 'Tamamlanan görev').length);
   assert.ok(ice3ExpectationProblems({ expect, finish: 'stop', view, evidence, content: 'Tekil Kayıt Projesi. 【R1】' }).length);
+});
+
+test('ICE-3 canlı özeti her iddiayı geldiği turun sunum kipine yazar', () => {
+  const line = presentation => JSON.stringify({ code: 'AI_GROUNDED_TURN', context: { presentation } });
+  const first = qualificationTurn('stop', [{ category: 'taskCount', result: 'biçim-doğrulandı' }], null, [line({ mode: 'composed' })]);
+  const second = qualificationTurn('stop', [{ category: 'taskCount', result: 'beklenmedik-bağsız' }], null,
+    [line({ mode: 'composed', server: true, reason: 'MODEL_LAYOUT_REPLACED' })]);
+  const report = qualificationPresentation([{ turns: [first, second, second] }]);
+  assert.deepEqual(report['model düzeni kabul edildi'], { cases: 1, turns: 1, bound: 1, shapeOnly: 1, missing: 0, wrong: 0 });
+  assert.deepEqual(report['sunucu anlatımı'], { cases: 1, turns: 2, bound: 0, shapeOnly: 0, missing: 2, wrong: 0 });
+  assert.equal(second.compositionRejected, true);
+});
+
+test('ICE-3 saklanan yüzdede aynı sayılar yanlış dönem etiketini veya düz metin oranını doğrulamaz', () => {
+  const view = oracleView({ seed: temporalBenchmarkSeed(TODAY), sicil: ICE3_PROFILES.B, today: TODAY });
+  const { expect } = scenarios.get('q22');
+  const scopes = expect.arithmetic.operands.map(({ filters }) => oracleScope(view, filters));
+  const evidence = expect.arithmetic.operands.map(({ filters }, i) => ({
+    evidenceId: 'R' + (i + 1), tool: 'rota_task_analytics', data: { filters, totals: { total: scopes[i].length } }
+  }));
+  const cards = {
+    cards: scopes.flatMap((tasks, i) => tasks.length ? [{ id: 'c' + i, kind: 'tasks', total: tasks.length, items: tasks.map(({ id }) => ({ id })) }] : []),
+    anchors: scopes.flatMap((tasks, i) => tasks.length ? [{ strong: i, card: 'c' + i }] : [])
+  };
+  const content = 'Ağustos 2026 döneminde **' + scopes[0].length + '** görev tamamlandı. 【R1】 '
+    + 'Eylül 2026 döneminde **' + scopes[1].length + '** görev tamamlandı. 【R2】 Yüzde değişim hesaplanmadı.';
+  const check = (answer = content) => ice3ExpectationProblems({ expect, finish: 'stop', view, evidence, cards, content: answer,
+    claims: accountAnswer({ content: answer, finish: 'stop' }) });
+  assert.deepEqual(check(), []);
+  assert.ok(check(content.replace('Ağustos', 'Eylül')).length);
+  assert.ok(check(content.replace('【R1】', '【R2】')).length);
+  assert.ok(check(content + ' Artış %100. 【R2】').length);
+  assert.ok(check(content + ' The increase was 100 percent. 【R2】').length);
+});
+
+test('ICE-3 oran iddiası karttaki işlenenlerin anlamını ve kendi atıflarını doğrular', () => {
+  const view = oracleView({ seed: ice3QualificationSeed(TODAY), sicil: ICE3_PROFILES.B, today: TODAY });
+  const { expect } = scenarios.get('q21');
+  const tasks = [...view.tasks.values()];
+  const overdue = tasks.filter(task => task.overdue).length;
+  const open = tasks.filter(task => task.open).length;
+  const rate = Math.round(100 * overdue / open);
+  const evidence = [
+    { evidenceId: 'R1', tool: 'rota_task_analytics', data: { totals: { overdue } } },
+    { evidenceId: 'R2', tool: 'rota_task_analytics', data: { totals: { open } } }
+  ];
+  const metrics = [{ label: 'Gecikmiş görev', value: String(overdue) }, { label: 'Açık görev', value: String(open) }];
+  const card = { id: 'c1', kind: 'calc', metrics, result: '%' + rate, formula: overdue + ' / ' + open + ' × 100 ≈ %' + rate };
+  const ratio = 'Açık ' + open + ' görevin ' + overdue + ' tanesi (**%' + rate + '**) gecikmiş. ';
+  const check = (content, shown = card) => ice3ExpectationProblems({ expect, finish: 'stop', view, evidence, content,
+    cards: { anchors: [{ strong: 0, card: 'c1' }, { strong: 1, card: 'c1' }], cards: [shown] },
+    claims: accountAnswer({ content, finish: 'stop' }) });
+  assert.deepEqual(check(ratio + '【R1】【R2】'), []);
+  assert.ok(check(ratio + '【R1】 Diğer **ölçü**. 【R2】').length);
+  assert.ok(check(ratio + '【R1】【R2】', { ...card, metrics: metrics.map((metric, index) => ({ ...metric, label: metrics[1 - index].label })) }).length);
 });

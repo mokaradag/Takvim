@@ -1698,19 +1698,16 @@ export function renderComposition(composition, validated, { bind = false } = {})
    * ICE-2: bölümler arası giriş, analiz paragrafı ve öncelik maddeleri sunucunun bulgu cümleleridir; parçalarından işaretli
    * biçimleriyle yeniden kurulur. İşaretsiz biçim çizilmiş metinle birebir aynı değilse işaretsiz metin kalır ve bağ eklenmez.
    */
-  const markedSentences = (block, sentences = block?.sentences) => {
-    if (!mark || !block?.markdown || !Array.isArray(sentences) || !sentences.length) return block?.markdown ?? '';
-    const staged = [];
-    const local = (spec) => {
-      const value = bindingMark(bindings.length + staged.length + 1);
-      if (value) staged.push(spec);
-      return value;
-    };
-    const candidate = sentences.map((parts) => factSentence(parts, local).markdown).join(' ');
-    if (stripBindingMarks(candidate) !== block.markdown) return block.markdown;
+  const markedSentence = ({ markdown, parts }) => {
+    if (!mark) return markdown;
+    const { staged, local } = stagedMarker();
+    const candidate = factSentence(parts, local).markdown;
+    if (stripBindingMarks(candidate) !== markdown) return markdown;
     bindings.push(...staged);
     return candidate;
   };
+  const citedFindingSentences = (block) => block.sentences
+    .map((sentence) => markedSentence(sentence) + ' ' + citation(sentence.evidenceIds)).join(' ');
   const noticeEntries = (detail) => {
     if (!detail?.notices?.length) return [];
     const plain = detail.notices.join(' ');
@@ -1947,12 +1944,12 @@ export function renderComposition(composition, validated, { bind = false } = {})
     if (insights) {
       // Karışık kapsamda her kapsamın analizi ayrı paragraftır (kendi kaynaklarıyla); tek kapsamda tek paragraf.
       // İşaret anahtarları metin sırasıyla verilir: önce giriş, sonra analiz paragrafları (yalnızca okunabilirlik; bağ sırası anlam taşımaz).
-      const introText = markedSentences(synthesis.intro);
-      const paragraphs = (insights.paragraphs || [insights]).map((paragraph) => `${markedSentences(paragraph)} ${citation(paragraph.evidenceIds)}`);
+      const introText = citedFindingSentences(synthesis.intro);
+      const paragraphs = (insights.paragraphs || [insights]).map(citedFindingSentences);
       for (const text of [...paragraphs].reverse()) out.unshift({ text, part: null, rowBearing: false });
       cited.push(...insights.evidenceIds);
-      out.unshift({ text: `${introText} ${citation(synthesis.intro.evidenceIds)}`, part: null, rowBearing: false });
-    } else out.unshift({ text: `${markedSentences(synthesis.intro)} ${citation(synthesis.intro.evidenceIds)}`, part: null, rowBearing: false });
+      out.unshift({ text: introText, part: null, rowBearing: false });
+    } else out.unshift({ text: citedFindingSentences(synthesis.intro), part: null, rowBearing: false });
     cited.push(...synthesis.intro.evidenceIds);
     // Genel değerlendirmede açılış, sorunun asıl yanıtı olan genel durum cümlesidir (açık, gecikmiş ve yakın terminli iş): okuyucu
     // önce durumu, ardından onu açıklayan bölümler arası bulguları okur. Bölümün ilk paragrafı öne taşınır (yinelenmez, içeriği ve
@@ -1988,7 +1985,7 @@ export function renderComposition(composition, validated, { bind = false } = {})
     // gerekçe bulgunun doğrulanmış cümlesidir; sunucu yalnızca sıra bağlaçlarını ("önce", "ardından", "son olarak") ekler.
     // Tek öncelik etiketli tek satırdır.
     const [only] = conclusion.items;
-    const itemText = (item) => markedSentences(item, [item.parts]);
+    const itemText = markedSentence;
     out.push({ text: conclusion.items.length === 1 ? `**${conclusion.heading}:** ${itemText(only)} ${citation(only.evidenceIds)}`
       : `${closingSentence(conclusion.items.map(itemText), locale)} ${citation(conclusion.evidenceIds)}`, part: null, rowBearing: false });
     cited.push(...conclusion.evidenceIds);

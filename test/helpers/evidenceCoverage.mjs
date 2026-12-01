@@ -12,10 +12,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { strongTexts } from '../../src/features/ai/assistant/evidenceCardAnchors.js';
 import { businessDate } from '../../src/domain/calendar/businessDate.js';
-import { normalizeEvidenceCards } from '../../src/domain/ai/evidenceCards.js';
+import { hasBindingMarks, normalizeEvidenceCards } from '../../src/domain/ai/evidenceCards.js';
 import { inlineText, parseAssistantMarkdown } from '../../src/features/ai/assistant/assistantMarkdown.js';
 import { canonicalStatus } from './aiToolSql.mjs';
-import { oracleText, oraclePeopleCount, oraclePopulation, oracleScope } from './evidenceOracle.mjs';
+import { oracleText, oraclePeopleCount, oraclePopulation, oracleScope, oracleWorkload } from './evidenceOracle.mjs';
 
 const NUMBER = /^(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d+)(?:['’]\p{L}+)?$/iu;
 const PERCENT = /^%(\d{1,3}(?:\.\d{3})+|\d+)(,\d+)?(?:['’]\p{L}+)?$|^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?%$/iu;
@@ -97,7 +97,7 @@ function sentenceCitationIds(text, citations, start, end) {
   return citations.filter(({ offset }) => {
     if (offset < start) return false;
     if (offset <= end) return start === 0 || text[start - 1] === '\n' || Boolean(text.slice(start, offset).trim());
-    const gap = text.slice(end + 1, offset);
+    const gap = text.slice(text[end] === '\n' ? end : end + 1, offset);
     return !gap.trim() && !gap.includes('\n');
   }).map(({ id }) => id);
 }
@@ -146,7 +146,7 @@ function parseAnswer(content) {
     const evidenceIds = [...new Set(citations.map(citation => citation.id))];
     for (const id of evidenceIds) citedIds.add(id);
     const unitSentences = sentenceEvidence(text, citations);
-    sentences.push(...unitSentences.filter(sentence => sentence.text.trim()));
+    sentences.push(...unitSentences.filter(sentence => sentence.text.trim()).map(sentence => ({ ...sentence, table })));
     let boundary = 0;
     let previous = null;
     const coordinated = [];
@@ -189,6 +189,24 @@ function cardCitations(cards, claims) {
 
 export function descriptorCitationIds(content, cards) {
   return cardCitations(cards, extractClaims(content));
+}
+
+export function descriptorCardSelections(content, cards) {
+  const claims = extractClaims(content);
+  const selections = new Map();
+  for (const { strong, card } of cards?.anchors || []) {
+    const claim = claims[strong];
+    if (!claim || claimNumber(claim.text) == null) continue;
+    const { before, after } = claim;
+    // The subset operand has a locative suffix in Turkish and precedes “of the” in English.
+    if (/(?:kişi|proje)nin\s*$/iu.test(before) && /^['’]\p{L}*\s+gecikmiş görev/iu.test(after)
+      || /^\s+of the \d+\s+(?:people|projects?) have overdue tasks/iu.test(after)) selections.set(card, { metric: 'overdue' });
+    if (/^\s+(?:proje|kişi)\s+daha\b|^\s+more (?:projects?|people)\b/iu.test(after)) {
+      const names = claims.filter(item => item.sentence === claim.sentence && claimNumber(item.text) == null).map(item => normalizedName(item.text));
+      selections.set(card, { excluded: names });
+    }
+  }
+  return selections;
 }
 
 function taskPhrase(after) {
@@ -458,11 +476,47 @@ export function taskClaimProblems(claims, { taskCount, taskPopulations = [], mea
 
 /** İstemcide açılmayan bağ, kapsam sonuçlarından ayrıca hata olarak raporlanır. */
 export function descriptorProblems(content, cards) {
-  if (!cards) return [];
+  const problems = hasBindingMarks(content) ? ['teslim edilen metin işaret taşıyor'] : [];
+  if (!cards) return problems;
   const visible = strongTexts(content);
   const descriptor = normalizeEvidenceCards(cards);
-  if (!descriptor) return ['kart tanımlayıcısı istemcide geçersiz'];
-  return descriptor.anchors.filter(anchor => visible[anchor.strong] !== anchor.text).map(anchor => `açılmayan çapa: ${anchor.strong}`);
+  if (!descriptor) return [...problems, 'kart tanımlayıcısı istemcide geçersiz'];
+  return [...problems, ...descriptor.anchors.filter(anchor => visible[anchor.strong] !== anchor.text)
+    .map(anchor => 'açılmayan çapa: ' + anchor.strong)];
+}
+
+export function qualificationTurn(finish, claims, cards, lines) {
+  const trace = lines.map(line => {
+    try { return JSON.parse(line); } catch { return null; }
+  }).findLast(row => row?.code === 'AI_GROUNDED_TURN')?.context?.presentation;
+  const presentation = finish !== 'stop' ? 'başarısız veya kapsam dışı'
+    : trace?.mode === 'composed' && !trace.server ? 'model düzeni kabul edildi' : 'sunucu anlatımı';
+  const taskCounts = claims.filter(claim => claim.category === 'taskCount');
+  return { finish, presentation, compositionRejected: Boolean(trace?.rejected?.length || trace?.reason === 'MODEL_LAYOUT_REPLACED'),
+    cards: cards?.cards.length ?? 0, anchors: cards?.anchors.length ?? 0,
+    bound: taskCounts.filter(claim => ['doğru-bağlı', 'biçim-doğrulandı'].includes(claim.result)).length,
+    shapeOnly: taskCounts.filter(claim => claim.result === 'biçim-doğrulandı').length,
+    missing: taskCounts.filter(claim => claim.result === 'beklenmedik-bağsız').length,
+    wrong: claims.filter(claim => claim.result === 'yanlış-bağlı').length };
+}
+
+export function qualificationPresentation(results) {
+  const summary = {};
+  for (const row of results) {
+    const modes = new Set();
+    for (const turn of row.turns || []) {
+      const group = summary[turn.presentation] ||= { cases: 0, turns: 0, bound: 0, shapeOnly: 0, missing: 0, wrong: 0 };
+      if (!modes.has(turn.presentation)) group.cases += 1;
+      modes.add(turn.presentation);
+      group.turns += 1;
+      for (const key of ['bound', 'shapeOnly', 'missing', 'wrong']) group[key] += turn[key];
+    }
+    if (!modes.size) {
+      const group = summary.tamamlanmadı ||= { cases: 0, turns: 0, bound: 0, shapeOnly: 0, missing: 0, wrong: 0 };
+      group.cases += 1;
+    }
+  }
+  return summary;
 }
 
 /** Açık seçimde boş veya bilinmeyen vaka kabul edilmez. */
@@ -615,8 +669,26 @@ const evidenceCount = (source, metric) => source.tool === 'rota_task_search' ? s
 function populationSource(source, spec, expected, view) {
   if (!['rota_task_analytics', 'rota_task_search'].includes(source.tool)) return false;
   const filters = source.data?.filters || {};
-  return sameSelection(filters, spec.filters) && evidenceCount(source, spec.metric) === expected.size
-    && sameIds(oraclePopulation(view, filters, spec.metric), expected);
+  const requested = spec.filters;
+  const facets = ['projectId', 'personSicil', 'teamLevel', 'dateFrom', 'dateTo', 'wbsId', 'text'];
+  const sameScope = (filters.assignee || 'any') === (requested.assignee || (requested.personSicil != null ? 'person' : 'any'))
+    && Boolean(filters.createdByMe) === Boolean(requested.createdByMe)
+    && facets.every(key => sameSelection(filters, { [key]: requested[key] }) || !requested[key] && !filters[key]);
+  if (!sameScope || !sameSelection(filters, requested) || evidenceCount(source, spec.metric) !== expected.size) return false;
+  if (!expected.size) {
+    // Equal empty sets do not prove equal scope. Only accept restrictions implied by the requested metric.
+    const metricDeadline = { overdue: 'overdue', dueToday: 'due_today', dueNext7Days: 'due_next_7_days' }[spec.metric];
+    const status = filters.statuses || filters.status || [];
+    if ((filters.deadline || null) !== (requested.deadline || null) && filters.deadline !== metricDeadline) return false;
+    if ((filters.milestone ?? null) !== (requested.milestone ?? null)
+      && !(spec.metric === 'milestonesOpen' && filters.milestone === true)) return false;
+    const requestedStatus = requested.statuses || requested.status || [];
+    if (status.length && !isDeepStrictEqual(status, requestedStatus)
+      && !(isDeepStrictEqual(status, ['todo', 'in_progress']) && (metricDeadline || ['open', 'milestonesOpen'].includes(spec.metric)))) return false;
+    if ((filters.priorities || filters.priority || []).length && !isDeepStrictEqual(filters.priorities || filters.priority, requested.priorities || requested.priority)) return false;
+  }
+  const metric = source.tool === 'rota_task_search' ? 'total' : spec.metric;
+  return sameIds(oraclePopulation(view, filters, metric), expected);
 }
 
 function responseProblems(expect, { finish, evidence, content, delivered, cited }) {
@@ -636,17 +708,18 @@ function responseProblems(expect, { finish, evidence, content, delivered, cited 
 }
 
 const EMPTY_QUALIFIERS = new Map([
+  ['dueToday', /bugün|today/u], ['milestonesOpen', /kilometre taşı|milestones?/u],
   ['open', /açık|open/u], ['overdue', /gecikmiş|overdue/u], ['done', /tamamlanmış|tamamlanan|completed/u],
   ['todo', /yapılacak|to-do/u], ['inProgress', /devam eden|in-progress/u],
   ['dueNext7Days', /(?:7|yedi) gün|(?:7|seven) days/u], ['dueNext30Days', /30 gün|30 days/u],
   ['openWithoutTargetFinish', /terminsiz|termini olmayan|without a (?:due date|deadline)/u]
 ]);
 
-const EMPTY_TASK_NOUN = /^(?:görev(?:ler)?(?:iniz|in|im|i)?|tasks?)$/u;
+const EMPTY_TASK_NOUN = /^(?:görev(?:ler)?(?:iniz|in|im|i)?|tasks?|milestones?)$/u;
 const EN_EMPTY_TASK_MODIFIERS = new Set(['visible', 'assigned', 'open', 'overdue', 'completed', 'remaining', 'in-progress', 'to-do']);
 
 function namesEmptyTaskPopulation(text) {
-  const words = text.replaceAll(':', ' : ').split(/\s+/u);
+  const words = text.replace(/kilometre taşı/gu, 'milestone').replace(/:/gu, ' : ').split(/\s+/u);
   return words.some((word, index) => {
     const next = words[index + 1];
     if (word === '0') {
@@ -658,26 +731,36 @@ function namesEmptyTaskPopulation(text) {
     if (word === 'no') {
       let noun = index + 1;
       while (EN_EMPTY_TASK_MODIFIERS.has(words[noun])) noun += 1;
-      return words[noun] === 'task' || words[noun] === 'tasks';
+      return EMPTY_TASK_NOUN.test(words[noun] || '');
     }
     return EMPTY_TASK_NOUN.test(word) && (next === ':' && words[index + 2] === '0'
       || ['yok', 'yoktur', 'bulunmuyor'].includes(next));
   });
 }
 
-function verifiesEmptyPopulation(spec, sources, { sentences, claims }) {
-  const metric = spec.filters.deadline === 'overdue' ? 'overdue' : spec.metric;
+function visibleCounts(sentence) {
+  return Array.from(sentence.text.matchAll(/(?<![\p{L}\d%])\d+(?:[.,]\d{3})*(?![\d%])/gu), match => ({
+    text: match[0], position: match.index, before: sentence.text.slice(0, match.index),
+    after: sentence.text.slice(match.index + match[0].length), sentence: sentence.text, localEvidenceIds: sentence.evidenceIds
+  }));
+}
+
+function verifiesEmptyPopulation(spec, sources, { sentences, view }) {
+  const metric = { overdue: 'overdue', due_today: 'dueToday' }[spec.filters.deadline] || spec.metric;
   const qualifier = EMPTY_QUALIFIERS.get(metric);
-  const contradictory = claims.some(claim => {
-    if (claim.category !== 'taskCount' || claimNumber(claim.text) <= 0 || !sources.some(source => citesSource(claim, source))) return false;
-    const qualifiers = taskQualifiers(claim).map(([, , , measure]) => measure);
-    return metric === 'total' ? !qualifiers.length : qualifiers.includes(metric);
-  });
-  return !contradictory && sentences.some(sentence => {
-    const value = fold(sentence.text);
-    return namesEmptyTaskPopulation(value.trim()) && (!qualifier || qualifier.test(value))
-      && sources.some(source => sentence.evidenceIds.includes(source.evidenceId));
-  });
+  const semanticScope = text => {
+    const self = /(?:bana|size|tarafıma) atanan|bana ait|görev(?:im|iniz)\b|(?:assigned to (?:me|you)|my |your )/u.test(text);
+    if (self && !['me', 'team'].includes(spec.filters.assignee)) return false;
+    const project = spec.filters.projectId && view.projects.get(spec.filters.projectId.toLowerCase());
+    return !project || fold(text).includes(fold(project.ProjectName))
+      || !/(?:proje(?:si)?nde|project|projesinde)/u.test(text);
+  };
+  const relevant = sentences.filter(sentence => !sentence.table && sources.some(source => sentence.evidenceIds.includes(source.evidenceId))
+    && semanticScope(fold(sentence.text)) && (!qualifier || qualifier.test(fold(sentence.text))));
+  const contradictory = relevant.some(sentence => visibleCounts(sentence).some(claim => claimNumber(claim.text) > 0
+    && claimCategory(claim) === 'taskCount' && (!qualifier || qualifier.test(fold(claim.before + claim.after))))
+    || /(?:görev|kilometre taşı)\s+(?:da\s+)?var(?:dır)?\b|\b(?:there (?:is|are)|has) (?:an? |some )?(?:open |overdue )?(?:tasks?|milestones?)\b/u.test(fold(sentence.text)));
+  return !contradictory && relevant.some(sentence => namesEmptyTaskPopulation(fold(sentence.text).trim()));
 }
 
 function taskPreviewMatches(card, ids) {
@@ -685,15 +768,36 @@ function taskPreviewMatches(card, ids) {
     && containsExactPreview(card.items, ids, card.total, item => item.id.toLowerCase());
 }
 
-function taskPopulationProblems(spec, { view, cited, delivered, cardCites, claims, references, sentences }) {
+function listedPopulation(ids, sources, { view, content }) {
+  const titles = [...ids].map(id => normalizedName(oracleText(view.tasks.get(id).title)));
+  const taskTitle = text => titles.some(title => text === title || text.startsWith(title + ' · ') || text.startsWith(title + ' — '));
+  const blocks = parseAssistantMarkdown(content, { rotaData: true });
+  const sourceIds = new Set(sources.filter(source => source.tool === 'rota_task_search').map(source => source.evidenceId));
+  const isCited = block => citationIdsInBlock(block).some(id => sourceIds.has(id));
+  return blocks.some((block, index) => {
+    if (block.type === 'table' && isCited(blocks[index + 1])) {
+      const titleColumn = block.header.findIndex(cell => /^(?:görev|task)$/u.test(fold(inlineText(cell))));
+      return titleColumn >= 0 && block.rows.length > 0
+        && block.rows.every(row => taskTitle(normalizedName(inlineText(row[titleColumn]))));
+    }
+    return block.type === 'list' && block.items.length > 0 && block.items.every(item =>
+      item.some(row => row.type === 'paragraph' && isCited(row) && taskTitle(normalizedName(inlineText(row.children)))));
+  });
+}
+
+function taskPopulationProblems(spec, { view, cited, delivered, cardCites, claims, references, sentences, content }) {
   const ids = oraclePopulation(view, spec.filters, spec.metric);
   if (!ids) return [`kâhin nüfusu kuramadı: ${spec.metric}`];
   const sources = cited.filter(source => populationSource(source, spec, ids, view));
-  if (!ids.size) return verifiesEmptyPopulation(spec, sources, { sentences, claims }) ? [] : [`beklenen boş nüfus doğrulanmadı: ${spec.metric}`];
+  if (!ids.size) return verifiesEmptyPopulation(spec, sources, { sentences, view }) ? [] : [`beklenen boş nüfus doğrulanmadı: ${spec.metric}`];
+  if (spec.list && !listedPopulation(ids, sources, { view, content })) return ['beklenen nüfusun görev satırları teslim edilmedi'];
   const matches = delivered.some(card => {
     if (!taskPreviewMatches(card, ids)) return false;
     return sources.some(source => cardCites(card, source)) && (!spec.count || claims.some(claim => claim.category === 'taskCount'
-      && claimNumber(claim.text) === ids.size && references.get(claim.strong) === card.id));
+      && claimNumber(claim.text) === ids.size && references.get(claim.strong) === card.id
+      && sources.some(source => citesSource(claim, source))
+      && (!spec.labels || hasLabel(claim.sentence, spec.labels))
+      && (!['overdue', 'open', 'done'].includes(spec.metric) || taskQualifiers(claim).some(([, , , metric]) => metric === spec.metric))));
   });
   return matches ? [] : [`beklenen nüfusun kartı yok: ${spec.metric} (${ids.size} görev)`];
 }
@@ -723,56 +827,100 @@ function distinctAssigneeProblem({ cited, claims, view }) {
   const total = oraclePeopleCount(view);
   const sources = cited.filter(source => source.tool === 'rota_workload_summary' && !source.data?.filters?.assignee
     && !source.data?.filters?.projectId && !source.data?.filters?.personSicil && source.totalCount === total);
-  return claims.some(claim => claim.category === 'entityCount' && claimNumber(claim.text) === total
+  return claims.some(claim => claim.category === 'entityCount' && entityCountKind(claim) === 'people' && claimNumber(claim.text) === total
     && sources.some(source => citesSource(claim, source))) ? null : 'açık görevlerin farklı sorumlu sayısı doğrulanmadı';
 }
 
-function ambiguityProblem(title, { cited, view }) {
-  const expected = [...view.tasks.values()].filter(task => normalizedName(task.title) === normalizedName(title));
-  const candidates = cited.find(source => source.tool === 'rota_task_search' && source.data?.titleResolution === 'ambiguous')?.data.candidates || [];
-  const candidateIds = new Set(candidates.map(task => task.taskId.toLowerCase()));
-  const projectCount = new Set(expected.map(task => task.projectId)).size;
-  return projectCount >= 2 && sameIds(candidateIds, new Set(expected.map(task => task.id)))
-    ? null : 'aynı başlıklı görünür görevlerin açıklama adayları doğrulanmadı';
+function ambiguityProblem(kind, name, { cited, view, sentences }) {
+  const task = kind === 'task';
+  const expected = task
+    ? [...view.tasks.values()].filter(row => normalizedName(row.title) === normalizedName(name))
+      .map(row => [row.id, row.projectName])
+    : [...view.people].filter(([, row]) => normalizedName(row.DisplayName) === normalizedName(name))
+      .map(([id, row]) => [id, row.Unit || row.Department || row.Directorate]);
+  const source = cited.find(row => row.tool === (task ? 'rota_task_search' : 'rota_person_search')
+    && (task ? row.data?.titleResolution === 'ambiguous' : row.data?.ambiguous === true));
+  const ids = new Set(source?.data.candidates?.map(row => task ? row.taskId.toLowerCase() : row.sicil));
+  const matching = sentences.filter(sentence => !sentence.table && sentence.evidenceIds.includes(source?.evidenceId)
+    && fold(normalizedName(sentence.text)).includes(fold(name)));
+  return expected.length > 1 && sameIds(ids, new Set(expected.map(([id]) => id)))
+    && expected.every(([, label]) => label && matching.filter(sentence => fold(sentence.text).includes(fold(label))).length === 1)
+    && matching.length === expected.length && sentences.some(sentence => /hangi|which|choose|seç/u.test(fold(sentence.text)))
+    ? null : 'aynı adlı görünür kayıtların açıklama adayları doğrulanmadı';
 }
 
-function periodCountProblems(periods, { claims, delivered, references, content }) {
-  const counts = claims.filter(claim => claim.category === 'taskCount');
-  const problems = [];
-  let previous = -1;
-  for (const { ids, sources } of periods) {
-    const claimIndex = counts.findIndex((claim, position) => {
-      if (position <= previous || claimNumber(claim.text) !== ids?.size || !sources.some(source => citesSource(claim, source))) return false;
-      if (ids.size === 0) return !claim.bound;
-      return delivered.some(card => references.get(claim.strong) === card.id && taskPreviewMatches(card, ids));
-    });
-    if (claimIndex < 0) {
-      problems.push('karşılaştırmanın dönem sayıları doğrulanmadı');
-      break;
-    }
-    previous = claimIndex;
-  }
-  if (claims.some(claim => claim.category === 'percent') || !/yüzde değişim[^.]*verilmez|yüzde değişim hesaplanmadı/iu.test(content)) {
+function hasLabel(text, labels) {
+  return Object.values(labels).some(label => [label].flat().every(part => fold(text).includes(fold(part))));
+}
+
+function claimClause(claim) {
+  const end = claim.after.indexOf(';');
+  return claim.before.slice(claim.before.lastIndexOf(';') + 1) + claim.text + (end < 0 ? claim.after : claim.after.slice(0, end));
+}
+
+function matchesPeriod(claim, { ids, labels, sources }) {
+  return claim.category === 'taskCount' && claimNumber(claim.text) === ids?.size && hasLabel(claimClause(claim), labels)
+    && (taskQualifiers(claim).some(([, , , metric]) => metric === 'done')
+      || /^\s+(?:dated )?(?:görev\s+tamamlan|tasks?\s+(?:was |were )?(?:completed|finished))/iu.test(claim.after))
+    && sources.some(source => citesSource(claim, source));
+}
+
+function periodCountProblems(periods, { claims, delivered, references, sentences }) {
+  const problems = periods.flatMap(period => claims.some(claim => matchesPeriod(claim, period) && (period.ids.size
+    ? delivered.some(card => references.get(claim.strong) === card.id && taskPreviewMatches(card, period.ids))
+    : !claim.bound)) ? [] : ['karşılaştırmanın dönem sayıları doğrulanmadı']);
+  if (sentences.some(({ text }) => /%\s*\d|\d\s*%|\b(?:yüzde|percent)\s+\d|\d\s+(?:percent|per cent)\b/iu.test(text))
+    || !sentences.some(({ text }) => /yüzde değişim[^.]*verilmez|yüzde değişim hesaplanmadı|percentage change[^.]*(?:not|cannot)/iu.test(text))) {
     problems.push('hesaplanamayan dönem değişimi açıkça belirtilmedi');
   }
   return problems;
 }
 
+function signedDifference(result) {
+  if (/^(?:no difference|fark yok)$/iu.test(result)) return 0;
+  const match = /^(?:fark|difference):\s*([+−-])([\d.,]+)(?:\s+\(.*\))?$/iu.exec(result);
+  return match ? (match[1] === '+' ? 1 : -1) * claimNumber(match[2]) : null;
+}
+
+function differenceClaim(claim, gap) {
+  const signed = /^([+−-])\s*([\d.,]+)$/u.exec(claim.text);
+  const direction = comparisonDirection(claim.after);
+  const difference = /(?:dönem )?fark(?:ı)?|difference/iu.test(claim.before);
+  if (signed) return difference && (signed[1] === '+' ? 1 : -1) * claimNumber(signed[2]) === gap;
+  return (direction === Math.sign(gap) || gap === 0 && difference) && claimNumber(claim.text) === Math.abs(gap);
+}
+
 function arithmeticProblems({ kind, operands, percent, withholdPercent }, context) {
-  const { cited, view, claims, references, cardCites, delivered } = context;
+  const { cited, view, claims, references, delivered } = context;
   const periods = operands.map(spec => {
     const ids = oraclePopulation(view, spec.filters, spec.metric);
     return { ids, labels: spec.labels, sources: ids ? cited.filter(row => populationSource(row, spec, ids, view)) : [] };
   });
   if (withholdPercent) return periodCountProblems(periods, context);
-  const matching = delivered.filter(card => card.kind === kind && card.metrics.length === periods.length
-    && periods.every(({ ids, labels, sources }, index) => claimNumber(card.metrics[index].value) === ids?.size
-      && (kind !== 'compare' || card.metrics[index].label === labels?.[card.locale || 'tr'])
-      && sources.some(source => cardCites(card, source))));
+  const allOperandsCited = claim => periods.every(({ sources }) => sources.some(source => citesSource(claim, source)));
+  const gap = periods[1].ids?.size - periods[0].ids?.size;
+  const matching = delivered.filter(card => card.kind === kind && card.metrics?.length === periods.length
+    && periods.every(({ ids, labels }, index) => claimNumber(card.metrics[index].value) === ids?.size
+      && card.metrics[index].label === labels?.[card.locale || 'tr']));
   if (!matching.length) return ['istenen hesap veya dönem karşılaştırması doğrulanmadı'];
-  const hasPercent = claims.some(claim => claim.category === 'percent' && claim.result === 'doğru-bağlı'
-    && matching.some(card => references.get(claim.strong) === card.id));
-  return percent && !hasPercent ? ['istenen yüzde hesabı kanıta bağlı değil'] : [];
+  const anchored = claims.filter(claim => matching.some(card => references.get(claim.strong) === card.id));
+  if (kind === 'compare') {
+    const correctlyCited = anchored.filter(allOperandsCited);
+    const actualDifference = correctlyCited.some(claim => differenceClaim(claim, gap) && matching.some(card =>
+      references.get(claim.strong) === card.id && signedDifference(card.result) === gap));
+    const correctPeriods = periods.every(period => claims.some(claim => matchesPeriod(claim, period)));
+    return actualDifference && correctPeriods && matching.every(card => signedDifference(card.result) === gap)
+      ? [] : ['karşılaştırmanın dönemleri veya işaretli farkı doğrulanmadı'];
+  }
+  const boundPercent = anchored.filter(claim => claim.category === 'percent');
+  const validPercent = claim => allOperandsCited(claim) && matching.some(card =>
+    references.get(claim.strong) === card.id && !incorrectBinding(claim, card)
+    && periods.every(({ labels }) => {
+      const locale = card.locale || 'tr';
+      const qualifier = labels[locale].split(' ')[0];
+      return fold(claim.sentence).includes(fold(qualifier));
+    }));
+  return percent && (!boundPercent.length || !boundPercent.every(validPercent)) ? ['istenen yüzde hesabı kanıta bağlı değil'] : [];
 }
 
 function projectRankingProblem(limit, { view, cited, anchorClaims }) {
@@ -794,11 +942,81 @@ function projectRankingProblem(limit, { view, cited, anchorClaims }) {
           && project.tasks?.open === ordered[index] && normalizedName(project.name) === name;
       });
       const value = anchorClaims[claim.strong + 1];
-      if (!row || !citesSource(claim, source) || value?.sentence !== claim.sentence || claimNumber(value.text) !== ordered[index]) return false;
+      if (!row || !citesSource(claim, source) || value?.sentence !== claim.sentence || claimNumber(value.text) !== ordered[index]
+        || !taskQualifiers(value).some(([, , , metric]) => metric === 'open')) return false;
       return remaining.delete(String(row.projectId).toLowerCase());
     });
   });
   return passes ? null : 'açık görev sayısına göre proje sıralaması doğrulanmadı';
+}
+
+function trendProblems({ filters, labels }, { view, cited, content }) {
+  const source = cited.find(row => row.data?.groupBy === 'date_month'
+    && populationSource(row, { filters, metric: 'total' }, oraclePopulation(view, filters, 'total'), view));
+  if (!source) return ['istenen dönem dizisinin atıflı okuması yok'];
+  const periods = Object.entries(labels).map(([key, label]) => {
+    const first = key + '-01';
+    const end = new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5)), 0)).toISOString().slice(0, 10);
+    const ids = oraclePopulation(view, { ...filters, dateFrom: first, dateTo: end < filters.dateTo ? end : filters.dateTo }, 'total');
+    return { key, label, count: ids.size };
+  });
+  const groups = source.data.groups;
+  if (!groups || groups.length !== periods.length || periods.some(({ key, count }, index) =>
+    groups[index].key !== key || groups[index].count !== count)) return ['dönem dizisi bağımsız sayımlarla uyuşmuyor'];
+  const blocks = parseAssistantMarkdown(content, { rotaData: true });
+  const matches = blocks.some((block, index) => {
+    if (block.type !== 'table' || !citationIdsInBlock(blocks[index + 1]).includes(source.evidenceId)) return false;
+    const headers = block.header.map(cell => fold(inlineText(cell)));
+    const metric = headers.findIndex(value => /tamamlanan görev|completed tasks?/u.test(value));
+    const month = headers.findIndex(value => /^(?:ay|month)$/u.test(value));
+    if (metric < 0 || month < 0 || block.rows.length !== periods.length) return false;
+    return block.rows.every((row, i) => claimNumber(inlineText(row[metric])) === periods[i].count
+      && hasLabel(inlineText(row[month]).split(' (')[0], periods[i].label));
+  });
+  return matches ? [] : ['dönemlerin tamamlanma sayıları yanıtta doğrulanmadı'];
+}
+
+function citationIdsInBlock(block) {
+  return units(block ? [block] : []).flatMap(({ nodes }) => scanInlineClaims(nodes).citations.map(({ id }) => id));
+}
+
+function namedTasksProblems({ taskIds, filters }, { view, cited, delivered, anchorClaims, references }) {
+  const sources = cited.filter(source => source.tool === 'rota_task_search'
+    && populationSource(source, { filters, metric: 'total' }, oraclePopulation(view, filters, 'total'), view));
+  return taskIds.some(id => {
+    const task = view.tasks.get(id);
+    const title = normalizedName(oracleText(task?.title));
+    return !title || !anchorClaims.some(claim => {
+      const actual = normalizedName(claim.text);
+      if (actual !== title && !actual.startsWith(title + ' · ')) return false;
+      return sources.some(source => citesSource(claim, source) && source.data.tasks?.some(row => row.taskId.toLowerCase() === id))
+        && delivered.some(card => references.get(claim.strong) === card.id && card.kind === 'task' && card.items[0]?.id.toLowerCase() === id);
+    });
+  }) ? ['beklenen görev başlıkları teslim edilmedi'] : [];
+}
+
+function leastLoadedProblem(scope, { view, cited, sentences }) {
+  const people = oracleWorkload(view, scope);
+  const minimum = people?.at(-1)?.open;
+  const lowest = people?.filter(person => person.open === minimum) || [];
+  const sources = cited.filter(source => source.tool === 'rota_workload_summary' && source.complete && source.data?.populationComplete
+    && sameSelection(source.data.filters, scope) && source.totalCount === people.length);
+  return lowest.length && lowest.every(person => sentences.some(sentence => !sentence.table
+    && fold(sentence.text).includes(fold(person.name)) && visibleCounts(sentence).some(claim => claimNumber(claim.text) === minimum
+      && taskQualifiers(claim).some(([, , , metric]) => metric === 'open'))
+    && sources.some(source => sentence.evidenceIds.includes(source.evidenceId)))) ? null : 'en az açık görevli ekip üyeleri doğrulanmadı';
+}
+
+function scopeComparisonProblem(specs, { view, anchorClaims, cited, delivered, references }) {
+  const pairs = specs.map(spec => {
+    const ids = oraclePopulation(view, spec.filters, spec.metric);
+    const sources = cited.filter(source => populationSource(source, spec, ids, view));
+    return anchorClaims.filter(claim => claimNumber(claim.text) === ids.size
+      && sources.some(source => citesSource(claim, source)) && hasLabel(claim.before, spec.labels)
+      && delivered.some(card => references.get(claim.strong) === card.id && taskPreviewMatches(card, ids)));
+  });
+  return pairs[0].some(claim => pairs.slice(1).every(matches => matches.some(other => other.sentence === claim.sentence
+    && other.strong !== claim.strong))) ? null : 'istenen kapsamlar aynı karşılaştırmada doğrulanmadı';
 }
 
 export function ice3ExpectationProblems({ expect, finish, cards, evidence, view, content = '', claims = [] }) {
@@ -810,7 +1028,7 @@ export function ice3ExpectationProblems({ expect, finish, cards, evidence, view,
   const cardCites = (card, source) => cardSources.get(card.id)?.has(source.evidenceId);
   const context = { finish, evidence, view, content, claims, anchorClaims, delivered, cited, references, cardCites, sentences };
   const allowedKeys = new Set(['finish', 'cards', 'noCards', 'noTeamCards', 'minCards', 'populations', 'safeText',
-    'oldestOverdue', 'workloadScope', 'arithmetic', 'distinctOpenAssignees', 'ambiguousTask', 'openProjectRank']);
+    'oldestOverdue', 'workloadScope', 'arithmetic', 'distinctOpenAssignees', 'ambiguousTask', 'ambiguousPerson', 'openProjectRank', 'trend', 'namedTasks', 'leastLoaded', 'scopeComparison']);
   const unknown = Object.keys(expect).filter(key => !allowedKeys.has(key));
   return [
     ...unknown.map(key => `bilinmeyen beklenti: ${key}`),
@@ -821,6 +1039,11 @@ export function ice3ExpectationProblems({ expect, finish, cards, evidence, view,
     expect.workloadScope && workloadProblems(expect.workloadScope, context),
     expect.distinctOpenAssignees && distinctAssigneeProblem(context),
     ...(expect.arithmetic ? arithmeticProblems(expect.arithmetic, context) : []),
-    expect.ambiguousTask && ambiguityProblem(expect.ambiguousTask, context)
+    expect.ambiguousTask && ambiguityProblem('task', expect.ambiguousTask, context),
+    expect.ambiguousPerson && ambiguityProblem('person', expect.ambiguousPerson, context),
+    ...(expect.trend ? trendProblems(expect.trend, context) : []),
+    ...(expect.namedTasks ? namedTasksProblems(expect.namedTasks, context) : []),
+    expect.leastLoaded && leastLoadedProblem(expect.leastLoaded, context),
+    expect.scopeComparison && scopeComparisonProblem(expect.scopeComparison, context)
   ].filter(Boolean);
 }

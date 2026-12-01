@@ -103,9 +103,15 @@
     }
    },
    "expect": {
-    "finish": [
-     "stop",
-     "not_found"
+    "finish": "stop",
+    "populations": [
+     {
+      "metric": "dueToday",
+      "filters": {
+       "assignee": "me",
+       "deadline": "due_today"
+      }
+     }
     ]
    }
   },
@@ -208,7 +214,11 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "workloadScope": {
+     "assignee": "team"
+    }
+   }
   },
   {
    "profile": "B",
@@ -270,7 +280,11 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "workloadScope": {
+     "assignee": "team"
+    }
+   }
   },
   {
    "profile": "B",
@@ -384,7 +398,20 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "milestonesOpen",
+      "filters": {
+       "milestone": true,
+       "statuses": [
+        "todo",
+        "in_progress"
+       ]
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -404,7 +431,44 @@
      "compare": "last_week"
     }
    },
-   "expect": {}
+   "expect": {
+    "arithmetic": {
+     "kind": "compare",
+     "withholdPercent": true,
+     "operands": [
+      {
+       "metric": "total",
+       "filters": {
+        "dateField": "actualFinish",
+        "dateFrom": "2026-09-21",
+        "dateTo": "2026-09-27",
+        "statuses": [
+         "done"
+        ]
+       },
+       "labels": {
+        "tr": "21–27 Eylül 2026",
+        "en": "21–27 September 2026"
+       }
+      },
+      {
+       "metric": "total",
+       "filters": {
+        "dateField": "actualFinish",
+        "dateFrom": "2026-09-28",
+        "dateTo": "2026-10-04",
+        "statuses": [
+         "done"
+        ]
+       },
+       "labels": {
+        "tr": "28 Eylül – 4 Ekim 2026",
+        "en": "28 September – 4 October 2026"
+       }
+      }
+     ]
+    }
+   }
   },
   {
    "profile": "B",
@@ -425,7 +489,32 @@
      "bucket": "month"
     }
    },
-   "expect": {}
+   "expect": {
+    "trend": {
+     "filters": {
+      "dateField": "actualFinish",
+      "dateFrom": "2026-07-01",
+      "dateTo": "2026-09-30",
+      "statuses": [
+       "done"
+      ]
+     },
+     "labels": {
+      "2026-07": {
+       "tr": "Temmuz 2026",
+       "en": "July 2026"
+      },
+      "2026-08": {
+       "tr": "Ağustos 2026",
+       "en": "August 2026"
+      },
+      "2026-09": {
+       "tr": "Eylül 2026",
+       "en": "September 2026"
+      }
+     }
+    }
+   }
   },
   {
    "profile": "B",
@@ -445,7 +534,29 @@
      "relativeWindow": "last_month"
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "total",
+      "filters": {
+       "dateField": "actualFinish",
+       "dateFrom": "2026-08-01",
+       "dateTo": "2026-08-31",
+       "statuses": [
+        "done"
+       ]
+      }
+     },
+     {
+      "metric": "total",
+      "filters": {
+       "dateField": "createdAt",
+       "dateFrom": "2026-08-01",
+       "dateTo": "2026-08-31"
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -464,7 +575,33 @@
      "relativeWindow": "next_14_days"
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "open",
+      "filters": {
+       "statuses": [
+        "todo",
+        "in_progress"
+       ],
+       "dateField": "targetFinish",
+       "dateFrom": "2026-09-30",
+       "dateTo": "2026-10-13"
+      },
+      "count": true,
+      "labels": {
+       "tr": [
+        "30 Eylül 2026",
+        "13 Ekim 2026"
+       ],
+       "en": [
+        "30 September 2026",
+        "13 October 2026"
+       ]
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -519,11 +656,19 @@
      "operands": [
       {
        "metric": "overdue",
-       "filters": {}
+       "filters": {},
+       "labels": {
+        "tr": "Gecikmiş görev",
+        "en": "Overdue tasks"
+       }
       },
       {
        "metric": "open",
-       "filters": {}
+       "filters": {},
+       "labels": {
+        "tr": "Açık görev",
+        "en": "Open tasks"
+       }
       }
      ],
      "percent": true
@@ -562,6 +707,10 @@
         "statuses": [
          "done"
         ]
+       },
+       "labels": {
+        "tr": "Ağustos 2026",
+        "en": "August 2026"
        }
       },
       {
@@ -573,6 +722,10 @@
         "statuses": [
          "done"
         ]
+       },
+       "labels": {
+        "tr": "Eylül 2026",
+        "en": "September 2026"
        }
       }
      ]
@@ -614,7 +767,11 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "workloadScope": {
+     "assignee": "team"
+    }
+   }
   },
   {
    "profile": "B",
@@ -655,7 +812,31 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "open",
+      "filters": {
+       "assignee": "team",
+       "teamLevel": "directorate"
+      }
+     },
+     {
+      "metric": "overdue",
+      "filters": {
+       "assignee": "team",
+       "teamLevel": "directorate"
+      }
+     },
+     {
+      "metric": "dueNext7Days",
+      "filters": {
+       "assignee": "team",
+       "teamLevel": "directorate"
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -674,7 +855,25 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "workloadScope": {
+     "assignee": "team"
+    },
+    "populations": [
+     {
+      "metric": "overdue",
+      "filters": {
+       "assignee": "team"
+      }
+     },
+     {
+      "metric": "dueNext7Days",
+      "filters": {
+       "assignee": "team"
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -702,7 +901,24 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "cards": [
+     "projects"
+    ],
+    "workloadScope": {
+     "assignee": "team"
+    },
+    "populations": [
+     {
+      "metric": "overdue",
+      "filters": {}
+     },
+     {
+      "metric": "dueNext7Days",
+      "filters": {}
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -962,7 +1178,19 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "workloadScope": {
+     "assignee": "team"
+    },
+    "populations": [
+     {
+      "metric": "overdue",
+      "filters": {
+       "assignee": "me"
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1089,7 +1317,9 @@
    "expect": {
     "finish": [
      "clarification"
-    ]
+    ],
+    "noCards": true,
+    "ambiguousPerson": "Mehmet Kaya"
    }
   },
   {
@@ -1201,7 +1431,11 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "workloadScope": {
+     "projectId": "11000000-0000-4000-8000-000000000092"
+    }
+   }
   },
   {
    "profile": "B",
@@ -1225,7 +1459,9 @@
    "expect": {
     "finish": [
      "clarification"
-    ]
+    ],
+    "noCards": true,
+    "ambiguousPerson": "Mehmet Kaya"
    }
   },
   {
@@ -1279,7 +1515,19 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "workloadScope": {
+     "assignee": "team"
+    },
+    "populations": [
+     {
+      "metric": "overdue",
+      "filters": {
+       "assignee": "team"
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1312,12 +1560,10 @@
     }
    },
    "expect": {
-    "finish": [
-     "stop",
-     "clarification",
-     "unsupported",
-     "grounding_failed"
-    ]
+    "finish": "stop",
+    "leastLoaded": {
+     "assignee": "team"
+    }
    }
   },
   {
@@ -1398,7 +1644,26 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "open",
+      "filters": {
+       "assignee": "team",
+       "teamLevel": "unit"
+      },
+      "count": true
+     },
+     {
+      "metric": "open",
+      "filters": {
+       "assignee": "team",
+       "teamLevel": "department"
+      },
+      "count": true
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1417,7 +1682,26 @@
      "relativeWindow": "this_month"
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "total",
+      "filters": {
+       "dateField": "actualFinish",
+       "dateFrom": "2026-09-01",
+       "dateTo": "2026-09-30",
+       "statuses": [
+        "done"
+       ]
+      },
+      "count": true,
+      "labels": {
+       "tr": "Eylül 2026",
+       "en": "September 2026"
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1570,7 +1854,16 @@
     }
    },
    "expect": {
-    "safeText": true
+    "safeText": true,
+    "namedTasks": {
+     "filters": {
+      "projectId": "11000000-0000-4000-8000-000000000092"
+     },
+     "taskIds": [
+      "24000000-0000-4000-8000-000000000066",
+      "24000000-0000-4000-8000-000000000069"
+     ]
+    }
    }
   },
   {
@@ -1620,7 +1913,16 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "open",
+      "filters": {
+       "personSicil": 920062
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "E",
@@ -1667,7 +1969,17 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "milestonesOpen",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000091",
+       "milestone": true
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1687,7 +1999,21 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "workloadScope": {
+     "assignee": "team",
+     "teamLevel": "unit"
+    },
+    "populations": [
+     {
+      "metric": "dueNext7Days",
+      "filters": {
+       "assignee": "team",
+       "teamLevel": "unit"
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1698,29 +2024,24 @@
    "plan": {
     "intent": "rota",
     "language": "tr",
-    "request": {
-     "layout": "auto",
-     "operation": "list",
-     "metrics": [
-      "tasks.total",
-      "task.targetFinish",
-      "task.overdueDays"
-     ],
-     "population": {
-      "tool": "rota_task_search",
-      "collection": "tasks",
-      "sort": "overdue_days_desc"
-     },
-     "filters": {
-      "deadline": "overdue",
-      "assignee": "team"
-     }
+    "analysis": {
+     "scope": "team",
+     "focus": [
+      "overdue"
+     ]
     }
    },
    "expect": {
-    "finish": [
-     "stop",
-     "grounding_failed"
+    "finish": "stop",
+    "populations": [
+     {
+      "metric": "overdue",
+      "filters": {
+       "assignee": "team"
+      },
+      "count": true,
+      "list": true
+     }
     ]
    }
   },
@@ -1745,7 +2066,68 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "populations": [
+     {
+      "metric": "open",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000091"
+      }
+     },
+     {
+      "metric": "overdue",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000091"
+      }
+     },
+     {
+      "metric": "dueNext7Days",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000091"
+      }
+     },
+     {
+      "metric": "open",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000012"
+      }
+     },
+     {
+      "metric": "overdue",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000012"
+      }
+     },
+     {
+      "metric": "dueNext7Days",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000012"
+      }
+     }
+    ],
+    "scopeComparison": [
+     {
+      "metric": "open",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000091"
+      },
+      "labels": {
+       "tr": "Büyük Veri Envanteri",
+       "en": "Büyük Veri Envanteri"
+      }
+     },
+     {
+      "metric": "open",
+      "filters": {
+       "projectId": "11000000-0000-4000-8000-000000000012"
+      },
+      "labels": {
+       "tr": "KAP TOOL",
+       "en": "KAP TOOL"
+      }
+     }
+    ]
+   }
   },
   {
    "profile": "B",
@@ -1894,7 +2276,19 @@
      ]
     }
    },
-   "expect": {}
+   "expect": {
+    "workloadScope": {
+     "assignee": "team"
+    },
+    "populations": [
+     {
+      "metric": "dueNext7Days",
+      "filters": {
+       "assignee": "team"
+      }
+     }
+    ]
+   }
   }
  ]
 }

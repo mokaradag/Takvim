@@ -64,7 +64,7 @@ export function ice3QualificationSeed(today) {
     const id = tid(++next);
     seed.tasks.push({
       TaskId: id, ProjectId: project, Title: title, Status: status, Priority: next % 3 === 0 ? 'high' : 'medium', IsMilestone: milestone ? 1 : 0,
-      TargetFinish: target, PlannedStart: target ? d(-60) : null, PlannedFinish: target, CalendarId: CAL,
+      TargetFinish: target, PlannedStart: target ? (target < d(-60) ? target : d(-60)) : null, PlannedFinish: target, CalendarId: CAL,
       CreatedAt: at(created), CreatedBySicil: B,
       ...(status === 'done' ? { ActualStart: finished, ActualFinish: finished, Progress: 100 } : { Progress: progress ?? (status === 'in-progress' ? 50 : 0) }),
       PlannedHours: next % 4 === 0 ? null : 6

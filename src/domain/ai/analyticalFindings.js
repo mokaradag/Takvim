@@ -1422,7 +1422,9 @@ export function synthesisNarrative(findings, { locale = 'tr', detail = 'balanced
   const rest = short ? [] : [...leadCaveats.map((item) => ({ ...item, group: ' caveats' })), ...sentences.filter((item) => !lead.includes(item) && !leadCaveats.includes(item))];
   // Cümle parçaları da saklanır (ICE-2): düzen çizimi aynı parçaları kanıt kartı işaretleriyle yeniden kurabilir; işaretsiz biçim aynıdır.
   const block = (items) => (items.length ? Object.freeze({ markdown: items.map((item) => item.markdown).join(' '), plain: items.map((item) => item.plain).join(' '),
-    evidenceIds: Object.freeze(evidenceOf(items)), states: Object.freeze(items.flatMap((item) => item.states || [])), sentences: Object.freeze(items.map((item) => item.parts)) }) : null);
+    evidenceIds: Object.freeze(evidenceOf(items)), states: Object.freeze(items.flatMap((item) => item.states || [])), sentences: Object.freeze(items.map((item) => Object.freeze({
+      parts: item.parts, markdown: item.markdown, evidenceIds: Object.freeze(evidenceOf([item]))
+    }))) }) : null);
   const leadBlock = block(lead);
   const restBlock = block(rest);
   // Karışık kapsamda her kapsamın bulguları kendi paragrafıdır; tek kapsamda analiz tek paragraftır.
