@@ -53,6 +53,7 @@ export const REPORT_EVIDENCE_LIMITS = Object.freeze({
   maxSelectedTasks: 60,
   maxSelectedNotes: 40
 });
+export const REPORT_EVIDENCE_TIMEOUT_MS = 45_000;
 
 export const REPORT_REQUEST_ERROR_CODES = Object.freeze({
   INVALID_REQUEST: 'REPORT_INVALID_REQUEST',
@@ -81,6 +82,7 @@ const ALLOWED_TASK_SELECTION_FIELDS = new Set(['oncelik', 'odaklar']);
 const ALLOWED_SCOPE_FIELDS = new Set(['tur', 'kimlikler']);
 const ALLOWED_EVIDENCE_SCOPE_FIELDS = new Set([...ALLOWED_SCOPE_FIELDS, 'secici']);
 export const REPORT_NAMED_TEAM_PREFIX = 'ekip:';
+export const REPORT_EXACT_DIRECTORATE_PREFIX = 'direktorluk:';
 const ORG_SCOPE_TYPES = new Set(['birim', 'mudurluk', 'direktorluk']);
 // Kurumsal hiyerarşi yol anahtarları 0x1F ayırıcısını kullanır; diğer denetim karakterleri yasaktır.
 // eslint-disable-next-line no-control-regex -- genel kapsam kimliklerinde yasak denetim karakterleri bilinçli olarak eşleştirilir
@@ -434,8 +436,9 @@ function validateScope(rawKapsam, studioTeamSelectors) {
       );
     }
     const trimmed = raw.trim();
-    const id = studioTeamSelectors && tur === 'ekip' && trimmed.startsWith(REPORT_NAMED_TEAM_PREFIX)
-      ? trimmed.slice(REPORT_NAMED_TEAM_PREFIX.length) : trimmed;
+    const selectorPrefix = studioTeamSelectors
+      ? { ekip: REPORT_NAMED_TEAM_PREFIX, direktorluk: REPORT_EXACT_DIRECTORATE_PREFIX }[tur] : null;
+    const id = selectorPrefix && trimmed.startsWith(selectorPrefix) ? trimmed.slice(selectorPrefix.length) : trimmed;
     if (!id || id.length > maxIdLen || forbiddenControl.test(trimmed)) {
       throw new ReportRequestError(
         REPORT_REQUEST_ERROR_CODES.INVALID_SCOPE,

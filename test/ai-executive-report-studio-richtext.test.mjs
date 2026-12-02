@@ -21,7 +21,9 @@ import {
 } from '../src/domain/ai/report/reportRichText.js';
 import {
   blocksFromDoc,
+  createSectionEditor,
   docFromBlocks,
+  findMatchInParagraph,
   findMatches,
   reportSchema,
   replaceAll,
@@ -116,6 +118,11 @@ test('sözcük farkı: eklenen ve silinen sözcükler ayrılır; çok uzun metin
   const diff = wordDiff('Kalan işler takvime bağlıdır.', 'Kalan kritik işler takvime bağlıdır.');
   assert.deepEqual(diff.parcalar.filter((part) => part.tur !== 'ayni').map((part) => [part.tur, part.metin.trim()]), [['eklenen', 'kritik']]);
   assert.equal(wordDiff('a '.repeat(50), 'b '.repeat(50), { maxTokens: 10 }).kesildi, true);
+});
+
+test('sözcük farkı: sınırı aşan değişmemiş metin tek eşit parça olarak gösterilir', () => {
+  const unchanged = Array.from({ length: 801 }, () => 'iş').join(' ');
+  assert.deepEqual(wordDiff(unchanged, unchanged), { parcalar: [{ tur: 'ayni', metin: unchanged }], kesildi: false });
 });
 
 test('düzenleyici modeli: bloklar ProseMirror belgesine ve geri kayıpsız çevrilir; ardışık madde ve numaralar tek liste olur', () => {
@@ -294,6 +301,61 @@ test('boş paragraf düzenleyicide kalır ve ikinci pasajın kanonik konumunu de
   assert.deepEqual(blocksFromDoc(state.doc), blocks);
   assert.deepEqual(selectionInBlock({ state }).position, { blok: 1, baslangic: 'İkinci '.length });
   assert.ok(first.from < second.from);
+});
+
+test('alıntı gezinmesi liste içindeki doğru paragrafı, ilk eşleşme aynı olsa da seçer', () => {
+  const editorDoc = docFromBlocks(['Önce ortak alıntı', 'Sonra ortak alıntı'].map((metin) => ({ tur: 'madde', parcalar: [{ metin }] })));
+  assert.equal(findMatchInParagraph(editorDoc, 'ortak alıntı', 2), 1);
+  assert.equal(findMatchInParagraph(editorDoc, 'Sonra', 1), -1);
+});
+
+test('biçim sınırındaki birleşik karakter seçim isteğinin kaydedilmiş konumunu değiştirmez', () => {
+  const editorDoc = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'e', kalin: true }, { metin: '\u0301 hedef' }] }]);
+  const [{ from, to }] = findMatches(editorDoc, 'hedef');
+  const state = EditorState.create({ doc: editorDoc, selection: TextSelection.create(editorDoc, from, to) });
+  const selection = selectionInBlock({ state });
+  assert.deepEqual(selection.position, { blok: 0, baslangic: 3 });
+  assert.equal(selection.canonicalText, 'hedef');
+});
+
+test('karma liste seçimi çevredeki öğeleri ve seçim yönünü korur', () => {
+  const source = docFromBlocks([
+    ['numara', 'İlk'], ['numara', 'İkinci'], ['paragraf', 'Düz'], ['paragraf', 'Son']
+  ].map(([tur, metin]) => ({ tur, parcalar: [{ metin }] })));
+  const [{ from }] = findMatches(source, 'İkinci');
+  const [{ to }] = findMatches(source, 'Düz');
+  let state = EditorState.create({ doc: source, selection: TextSelection.create(source, to, from) });
+  assert.equal(toggleListCommand('madde')(state, (tr) => { state = state.apply(tr); }), true);
+  assert.deepEqual(blocksFromDoc(state.doc).map(({ tur }) => tur), ['numara', 'madde', 'madde', 'paragraf']);
+  assert.equal(state.doc.textBetween(state.selection.from, state.selection.to, ' / '), 'İkinci / Düz');
+  assert.ok(state.selection.anchor > state.selection.head);
+});
+
+test('bitişi sonraki blok başında olan seçim o paragrafı listeye almaz', () => {
+  const source = docFromBlocks(['İlk', 'Son'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] })));
+  const [{ from }] = findMatches(source, 'Son');
+  let state = EditorState.create({ doc: source, selection: TextSelection.create(source, 1, from) });
+  assert.equal(toggleListCommand('numara')(state, (tr) => { state = state.apply(tr); }), true);
+  assert.deepEqual(blocksFromDoc(state.doc).map(({ tur }) => tur), ['numara', 'paragraf']);
+  assert.equal(state.selection.$to.parentOffset, 0);
+});
+
+test('yan yana yapıştırılan numaralı listeler düzenleyicide de tek sıra olarak görünür', () => {
+  const { window } = new JSDOM('<div id="editor"></div>');
+  globalThis.window = window;
+  globalThis.document = window.document;
+  const editor = createSectionEditor(window.document.querySelector('#editor'), { blocks: [], label: 'Rapor', editable: () => true });
+  try {
+    editor.pasteHTML('<ol><li><p>Bir</p></li></ol><ol><li><p>İki</p></li></ol>', new window.Event('paste'));
+    assert.equal(editor.dom.querySelectorAll('ol').length, 1);
+    assert.equal(editor.state.doc.firstChild.childCount, 2);
+    assert.deepEqual(docFromBlocks(blocksFromDoc(editor.state.doc)).toJSON(), editor.state.doc.toJSON());
+  } finally {
+    editor.destroy();
+    window.close();
+    delete globalThis.window;
+    delete globalThis.document;
+  }
 });
 
 test('pasaj yanıtı boş, eksik ya da sözleşme dışı kapsamla kabul edilmez', () => {

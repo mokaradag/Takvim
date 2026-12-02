@@ -9,10 +9,13 @@ import test from 'node:test';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { executiveStudioSeed, STUDIO_SEED_USERS } from './helpers/executiveStudioSeed.mjs';
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
+import { REPORT_EVIDENCE_TIMEOUT_MS } from '../src/domain/ai/report/reportRequest.js';
 
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
-const { removeStudioDraft, STUDIO_DRAFT_LIMITS, studioStoreStatus } = await import('../src/server/ai/report/reportStudioStore.js');
+const { findStudioDraft, removeStudioDraft, STUDIO_DRAFT_LIMITS, studioStoreStatus } = await import('../src/server/ai/report/reportStudioStore.js');
+const { applyStudioDocument } = await import('../src/server/ai/report/reportStudioDraft.js');
+const { writeExecutiveReportDraft } = await import('../src/server/ai/report/reportWriter.js');
 
 const CONFIG = Object.freeze({
   sema: '4i-studyo-1',
@@ -714,5 +717,110 @@ test('ekip seçenekleri rapor kadro sınırında yönetici satırını saymaz', 
     const overLimit = await svc.loadStudioOptions({ deps });
     assert.ok(!overLimit.kapsam.ekip.some(({ deger }) => deger === 'tum_ekip'));
     assert.ok(overLimit.kapsam.ekip.some(({ deger }) => deger === 'ekip:Destek Ekibi'));
+  });
+});
+
+test('Stüdyo kapsamları: aynı adlı kişiler, farklı direktörlük yazımları ve eksik örgüt düzeyleri ayırt edilir', async () => {
+  const { CAN, MERT } = REPORT_BENCH_USERS;
+  await withStudioStack({}, async ({ deps, stack }) => {
+    Object.assign(stack.db.people.find(({ Sicil }) => Sicil === CAN), {
+      DisplayName: 'Ortak İsim', Team: '\u00a0Saha Ekibi\t', Directorate: 'Çelik\u00a0', Department: null, Unit: null
+    });
+    Object.assign(stack.db.people.find(({ Sicil }) => Sicil === MERT), {
+      DisplayName: 'Ortak İsim', Team: 'Saha Ekibi', Directorate: 'Celik'
+    });
+    const { kapsam } = await svc.loadStudioOptions({ deps });
+    const people = kapsam.kisi.filter(({ etiket }) => etiket.startsWith('Ortak İsim'));
+    assert.deepEqual(new Set(people.map(({ etiket }) => etiket)), new Set([`Ortak İsim (Sicil ${CAN})`, `Ortak İsim (Sicil ${MERT})`]));
+    assert.equal(kapsam.ekip.filter(({ deger }) => deger === 'ekip:Saha Ekibi').length, 1);
+    const select = (tur, kimlik) => withConfig({ istek: { kapsam: { tur, kimlikler: [kimlik] } } });
+    const build = (tur, kimlik, studioTeamSelectors = true) => buildExecutiveReportEvidence({
+      request: select(tur, kimlik).istek, now: deps.now(), studioTeamSelectors
+    });
+    await rejects(build('direktorluk', 'Çelik', false), 'INVALID_ARGUMENTS');
+    for (const name of ['Çelik', 'Celik']) {
+      const selected = kapsam.direktorluk.find(({ etiket }) => etiket === name);
+      const { view } = await generate(deps, select('direktorluk', selected.deger));
+      assert.equal(view.rapor.kapsam, name);
+    }
+    const team = await build('ekip', 'ekip:Saha Ekibi');
+    assert.ok(team.evidencePackage.kanitlar.some(({ tur }) => tur === 'gorev'));
+    const scopeLabels = [
+      ['mudurluk', 'Müdürlük tanımsız'], ['birim', 'Birim tanımsız']
+    ];
+    for (const [level, label] of scopeLabels) {
+      const selected = kapsam[level].find(({ etiket, ust }) => etiket === label && ust === 'Çelik');
+      const { view } = await generate(deps, select(level, selected.deger));
+      assert.equal(view.rapor.kapsam, `Çelik > ${label}`);
+    }
+  });
+});
+
+test('adlandırılmış ekipler tam yetkili kadrodan sayılır ve kadrosu büyüyen taslak geçersiz kılınır', async () => {
+  const { CAN, MERT, YONETICI } = REPORT_BENCH_USERS;
+  await withStudioStack({}, async ({ deps, stack }) => {
+    for (const member of stack.db.people.filter(({ Sicil }) => [CAN, MERT].includes(Sicil))) {
+      Object.assign(member, { Directorate: 'Saha', Team: 'Geniş ekip' });
+    }
+    const addMember = (sicil, directorate, team) => {
+      stack.db.people.push({ Sicil: sicil, DisplayName: 'Kadro üyesi', Directorate: directorate, Team: team });
+      stack.db.executiveScope.push({ ManagerSicil: YONETICI, EmployeeSicil: sicil, ScopeType: 'UNIT' });
+    };
+    for (let index = 0; index < 498; index += 1) addMember(950000 + index, 'Saha', 'Geniş ekip');
+    const atLimit = await svc.loadStudioOptions({ deps });
+    assert.ok(atLimit.kapsam.ekip.some(({ deger }) => deger === 'ekip:Geniş ekip'));
+    const directorate = atLimit.kapsam.direktorluk.find(({ etiket }) => etiket === 'Saha');
+    const { view } = await generate(deps, withConfig({ istek: { kapsam: { tur: 'direktorluk', kimlikler: [directorate.deger] } } }));
+    await reviewAll(deps, view.kimlik, view.surum, view.belge.bolumler);
+    await svc.approveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, beyan: true } });
+    addMember(950498, 'Saha', 'Geniş ekip');
+    addMember(960000, 'Başka direktörlük', 'Küçük ekip');
+    const { kapsam } = await svc.loadStudioOptions({ deps });
+    assert.deepEqual(kapsam.ekip.map(({ deger }) => deger), ['ekip:Küçük ekip']);
+    await assert.rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), (error) =>
+      error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'kanit');
+    assert.equal((await svc.listStudioDrafts({ deps })).taslaklar.some(({ kimlik }) => kimlik === view.kimlik), false);
+  });
+});
+
+test('onay yinelemesi aynı zamanı korur; inceleme geri alındıktan sonraki onay yeni zaman alır', async () => {
+  await withStudioStack({}, async ({ deps, advance }) => {
+    const { view } = await generate(deps);
+    await reviewAll(deps, view.kimlik, view.surum, view.belge.bolumler);
+    const approve = () => svc.approveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, beyan: true } });
+    const first = await approve();
+    advance(60000);
+    assert.deepEqual((await approve()).onay, first.onay);
+    await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: view.surum, inceleme: [{ bolum: view.belge.bolumler[0].kimlik, incelendi: false }]
+    } });
+    await rejects(approve(), 'STUDIO_REVIEW_INCOMPLETE');
+    await reviewAll(deps, view.kimlik, view.surum, view.belge.bolumler);
+    assert.notEqual((await approve()).onay.an, first.onay.an);
+  });
+});
+
+test('Stüdyo yazarı kanıtın kendi yeniden doğrulama bütçesini kullanır', async () => {
+  await withStudioStack({}, async ({ deps, gateway }) => {
+    const writeDraft = (options) => {
+      assert.equal(options.revalidationTimeoutMs, REPORT_EVIDENCE_TIMEOUT_MS);
+      return writeExecutiveReportDraft(options);
+    };
+    await generate({ ...deps, writeDraft });
+    assert.equal(gateway.calls.length, 1);
+  });
+});
+
+test('öne çıkan tespit yalnızca kendi metni değişmediğinde özgün kanıt bağını korur', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const { entry } = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime());
+    const original = entry.draft.bolumler[0].one_cikan_tespit;
+    assert.ok(original.kanitlar.length);
+    const apply = (mutate) => applyStudioDocument({
+      originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: edited(view, mutate), plan: entry.plan, evidencePackage: entry.evidencePackage
+    }).draft.bolumler[0].one_cikan_tespit;
+    assert.deepEqual(apply((doc) => { doc.bolumler[0].bloklar[0].parcalar[0].metin += ' Takip sürüyor.'; }), original);
+    assert.deepEqual(apply((doc) => { doc.bolumler[0].one_cikan_tespit = 'Yeni değerlendirme.'; }), { metin: 'Yeni değerlendirme.', kanitlar: [] });
   });
 });

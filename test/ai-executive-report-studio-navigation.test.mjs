@@ -13,7 +13,11 @@ registerHooks({
 });
 
 const { default: ExecutiveReportStudio } = await import('../src/features/ai/reports/executive/ExecutiveReportStudio.jsx');
-const { generateStudioDraft, loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
+const { StudioConfigure } = await import('../src/features/ai/reports/executive/StudioConfigure.jsx');
+const { approveStudioDraft, generateStudioDraft, loadStudioOptions, readStudioDraft, saveStudioDraft } = await import('../src/server/ai/report/reportStudioService.js');
+const { defaultStudioConfig, validateStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
+
+const REPORT_CONFIG = { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
 
 test('aşama geçişi yapılandırmadan da kaydı bekler ve son gezinme seçimini korur', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
@@ -97,6 +101,10 @@ test('aşama geçişi yapılandırmadan da kaydı bekler ve son gezinme seçimin
       saves[2].resolve(Response.json({ error: invalid }, { status: 409 }));
       await setImmediate();
       assert.equal(get('onDocChange').readOnly, true);
+      select('incele');
+      assert.equal(stage(), 'incele');
+      assert.equal(get('onApprove').readOnly, true);
+      assert.equal(get('onSelect').availability.indir, false);
       select('yapilandir');
       const config = get('onGenerate');
       await config.onChange({ ...config.config, istek: { ...config.config.istek, notlar: 'haric' } });
@@ -109,4 +117,292 @@ test('aşama geçişi yapılandırmadan da kaydı bekler ve son gezinme seçimin
       delete globalThis.window;
     }
   });
+});
+
+function studioClient(t, owner, fetcher) {
+  t.mock.method(globalThis, 'fetch', fetcher);
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, confirm: () => true };
+  globalThis[CLIENT_STATE] = { session: { dataMode: 'actual' }, currentUser: { id: owner } };
+  const wrapper = mountComponent(ExecutiveReportStudio, {});
+  let studio;
+  const mount = () => { studio = mountComponent(wrapper.output.type, wrapper.output.props); };
+  mount();
+  t.after(() => {
+    studio?.unmount();
+    wrapper.unmount();
+    delete globalThis[CLIENT_STATE];
+    delete globalThis.window;
+  });
+  const find = (predicate) => findElement(studio.render(), predicate);
+  const get = (name) => {
+    const element = find((node) => Object.hasOwn(node.props ?? {}, name));
+    assert.ok(element, name);
+    return element.props;
+  };
+  return {
+    get, find, stage: () => studio.render().props['data-stage'], select: (stage) => get('onSelect').onSelect(stage),
+    remount() { studio.unmount(); mount(); }
+  };
+}
+
+const failureResponse = (code, status, details) => Response.json({ error: { code, message: code, details } }, { status });
+
+test('kayıt canlı tespiti kırpmaz; yeniden üretim ve gezinme başarısız kayıttaki metni korur', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const draftId = initial.kimlik;
+    const operations = [];
+    let saveFailure = null;
+    const studio = studioClient(t, 'taslak-kurtarma', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts') && init.method === 'GET') return Response.json({ taslaklar: [{ kimlik: draftId }] });
+      if (url.endsWith('/drafts')) {
+        operations.push('üretim');
+        const taslak = await generateStudioDraft({ deps, body: JSON.parse(init.body) });
+        return new Response(`event: taslak\ndata: ${JSON.stringify({ taslak })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      if (init.method === 'PATCH') {
+        operations.push('kayıt');
+        if (saveFailure) return failureResponse(...saveFailure);
+        const durum = await saveStudioDraft({ draftId, deps, body: JSON.parse(init.body) });
+        return Response.json({ durum });
+      }
+      if (url.endsWith(draftId)) return Response.json({ taslak: await readStudioDraft({ draftId, deps }) });
+      assert.fail(`Beklenmeyen istek: ${url}`);
+    });
+    await setImmediate();
+    const setHighlight = (value) => {
+      const workspace = studio.get('onDocChange');
+      const doc = structuredClone(workspace.doc);
+      doc.bolumler[0].one_cikan_tespit = value;
+      workspace.onDocChange(doc);
+    };
+    setHighlight('Risk ');
+    await studio.get('flushSave').flushSave();
+    assert.equal(studio.get('onDocChange').doc.bolumler[0].one_cikan_tespit, 'Risk ');
+    assert.equal(studio.get('onDocChange').draft.belge.bolumler[0].one_cikan_tespit, 'Risk');
+    setHighlight('Risk arttı.');
+    studio.select('yapilandir');
+    saveFailure = ['DATABASE_UNAVAILABLE', 503];
+    await studio.get('onGenerate').onGenerate();
+    assert.deepEqual(operations, ['kayıt', 'kayıt']);
+    studio.remount();
+    await setImmediate();
+    assert.equal(studio.stage(), 'duzenle');
+    assert.equal(studio.get('onDocChange').doc.bolumler[0].one_cikan_tespit, 'Risk arttı.');
+    assert.equal(studio.find((node) => node.props?.action?.label === 'Yeniden kaydet')?.props.title, 'Düzenleme kaydedilemedi');
+    saveFailure = null;
+    studio.select('yapilandir');
+    await studio.get('onGenerate').onGenerate();
+    assert.deepEqual(operations.slice(-2), ['kayıt', 'üretim']);
+    assert.equal((await readStudioDraft({ draftId, deps })).belge.bolumler[0].one_cikan_tespit, 'Risk arttı.');
+
+    setHighlight('Süresi dolan oturumun metni.');
+    saveFailure = ['SESSION_REQUIRED', 401];
+    await studio.get('flushSave').flushSave();
+    assert.equal(studio.stage(), 'yapilandir');
+    assert.equal(studio.get('onSelect').availability.duzenle, false);
+    assert.equal(studio.find((node) => Object.hasOwn(node.props ?? {}, 'onDocChange')), null);
+  });
+});
+
+test('geçici taslak okuma hatası kullanıcıya aynı taslağı yeniden açma seçeneği verir', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    let reads = 0;
+    const studio = studioClient(t, 'taslak-okuma', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draft.kimlik }] });
+      assert.ok(url.endsWith(draft.kimlik));
+      reads += 1;
+      return reads === 1 ? failureResponse('DATABASE_UNAVAILABLE', 503) : Response.json({ taslak: draft });
+    });
+    await setImmediate();
+    assert.equal(studio.stage(), 'yapilandir');
+    studio.find((node) => node.props?.action?.label === 'Taslağı açmayı yeniden dene').props.action.onClick();
+    studio.stage();
+    await setImmediate();
+    assert.equal(studio.stage(), 'duzenle');
+    assert.equal(reads, 2);
+  });
+});
+
+test('üretim istek gövdesi İstanbul haftası değişse de gösterilen tarih çiftini taşır', async (t) => {
+  const previewAt = Date.parse('2026-12-06T20:59:59Z');
+  t.mock.method(Date, 'now', () => previewAt);
+  let request;
+  const studio = studioClient(t, 'gosterilen-donem', async (url, init = {}) => {
+    if (url.endsWith('/options')) return Response.json({ durum: 'acik', modeller: [{ kimlik: 'otomatik' }], kapsam: { ekip: [{ deger: 'tum_ekip' }] } });
+    if (init.method === 'GET') return Response.json({ taslaklar: [] });
+    request = JSON.parse(init.body).yapilandirma;
+    return failureResponse('DATABASE_UNAVAILABLE', 503);
+  });
+  await setImmediate();
+  await studio.get('onGenerate').onGenerate();
+  const dates = { baslangic: '2026-11-23', bitis: '2026-11-29' };
+  assert.deepEqual(request.istek.donem, dates);
+  const { baslangic, bitis } = validateStudioConfig(request, { now: new Date(previewAt + 2000) }).istek.donem;
+  assert.deepEqual({ baslangic, bitis }, dates);
+});
+
+test('eksik inceleme durumu yenilenir ve geciken onay kullanıcının aşama seçimini değiştirmez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const { kimlik: draftId, surum } = draft;
+    const missing = draft.bolumler[0].kimlik;
+    const save = (body) => saveStudioDraft({ draftId, deps, body });
+    await save({ surum, inceleme: draft.bolumler.map(({ kimlik }) => ({ bolum: kimlik, incelendi: true })) });
+    let gate;
+    const posted = Promise.withResolvers();
+    const studio = studioClient(t, 'onay-gezinme', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draftId }] });
+      if (url.endsWith('/approval')) {
+        try {
+          const durum = await approveStudioDraft({ draftId, deps, body: JSON.parse(init.body) });
+          posted.resolve();
+          if (gate) await gate.promise;
+          return Response.json({ durum });
+        } catch (error) {
+          assert.equal(error.code, 'STUDIO_REVIEW_INCOMPLETE');
+          return failureResponse(error.code, error.status, error.details);
+        }
+      }
+      if (init.method === 'PATCH') return Response.json({ durum: await save(JSON.parse(init.body)) });
+      return Response.json({ taslak: await readStudioDraft({ draftId, deps }) });
+    });
+    await setImmediate();
+    studio.select('incele');
+    await setImmediate();
+    await save({ surum, inceleme: [{ bolum: missing, incelendi: false }] });
+    assert.equal(await studio.get('onApprove').onApprove(surum), false);
+    assert.deepEqual(studio.get('onApprove').draft.bolumler.filter(({ incelendi }) => !incelendi).map(({ kimlik }) => kimlik), [missing]);
+    await studio.get('onReviewed').onReviewed(missing, true, surum);
+    gate = Promise.withResolvers();
+    try {
+      const pending = studio.get('onApprove').onApprove(surum);
+      await Promise.race([posted.promise, pending.then(() => assert.fail('Onay yanıtı bekletilemedi.'))]);
+      studio.select('yapilandir');
+      gate.resolve();
+      assert.equal(await pending, true);
+      assert.equal(studio.stage(), 'yapilandir');
+      assert.equal(studio.get('onSelect').availability.indir, true);
+    } finally { gate.resolve(); }
+  });
+});
+
+test('geç gelen onay, geri yüklenmiş sürüm okunurken düzenleme aşamasını değiştirmez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const draftId = initial.kimlik;
+    const save = (body) => saveStudioDraft({ draftId, deps, body });
+    const edited = structuredClone(initial.belge);
+    edited.bolumler[0].one_cikan_tespit = 'Güncellenen tespit';
+    const { surum } = await save({ surum: 1, belge: edited });
+    await save({ surum, inceleme: edited.bolumler.map(({ kimlik }) => ({ bolum: kimlik, incelendi: true })) });
+    const receipt = Promise.withResolvers();
+    const approveGate = Promise.withResolvers();
+    const reading = Promise.withResolvers();
+    const readGate = Promise.withResolvers();
+    let restored = false;
+    const studio = studioClient(t, 'onay-geri-yukleme', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draftId }] });
+      if (url.endsWith('/approval')) {
+        const durum = await approveStudioDraft({ draftId, deps, body: JSON.parse(init.body) });
+        receipt.resolve();
+        await approveGate.promise;
+        return Response.json({ durum });
+      }
+      if (init.method === 'PATCH') {
+        const durum = await save(JSON.parse(init.body));
+        restored = true;
+        return Response.json({ durum });
+      }
+      if (restored) { reading.resolve(); await readGate.promise; }
+      return Response.json({ taslak: await readStudioDraft({ draftId, deps }) });
+    });
+    try {
+      await setImmediate();
+      studio.select('incele');
+      await setImmediate();
+      const approval = studio.get('onApprove').onApprove(surum);
+      await Promise.race([receipt.promise, approval.then(() => assert.fail('Onay sunucuya ulaşmadı.'))]);
+      studio.select('duzenle');
+      const restore = studio.get('onRestore').onRestore(1);
+      await Promise.race([reading.promise, restore.then(() => assert.fail('Geri yüklenen sürüm okunmadı.'))]);
+      approveGate.resolve();
+      assert.equal(await approval, false);
+      assert.equal(studio.stage(), 'duzenle');
+      readGate.resolve();
+      await restore;
+      assert.equal(studio.get('onDocChange').draft.surum, 3);
+      assert.equal(studio.get('onDocChange').doc.bolumler[0].one_cikan_tespit, initial.belge.bolumler[0].one_cikan_tespit);
+    } finally {
+      approveGate.resolve();
+      readGate.resolve();
+    }
+  });
+});
+
+test('bekleyen kayıt eski geri yükleme hedefini düşürürse kullanıcıdan onay istenmez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const draftId = initial.kimlik;
+    const doc = structuredClone(initial.belge);
+    for (let surum = 1; surum < 12; surum += 1) {
+      doc.bolumler[0].one_cikan_tespit = `Tespit ${surum}`;
+      await saveStudioDraft({ draftId, deps, body: { surum, belge: doc } });
+    }
+    const requests = [];
+    const studio = studioClient(t, 'gecmis-siniri', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draftId }] });
+      if (init.method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        requests.push(body);
+        return Response.json({ durum: await saveStudioDraft({ draftId, deps, body }) });
+      }
+      return Response.json({ taslak: await readStudioDraft({ draftId, deps }) });
+    });
+    const confirm = t.mock.method(globalThis.window, 'confirm', () => true);
+    await setImmediate();
+    doc.bolumler[0].one_cikan_tespit = 'Son düzenleme';
+    studio.get('onDocChange').onDocChange(doc);
+    assert.equal(studio.get('onRestore').historyPending, true);
+    await studio.get('onRestore').onRestore(1);
+    assert.equal(confirm.mock.callCount(), 0);
+    assert.equal(requests.length, 1);
+    assert.equal(studio.get('onRestore').draft.revizyonlar[0].surum, 2);
+    await studio.get('onRestore').onRestore(2);
+    assert.equal(confirm.mock.callCount(), 1);
+    assert.deepEqual(requests[1], { surum: 13, geriYukle: 2 });
+  });
+});
+
+test('aynı adlı seçili projelerin çıkarma düğmeleri proje koduyla ayırt edilir', () => {
+  const config = defaultStudioConfig();
+  config.istek.kapsam = { tur: 'projeler', kimlikler: ['a', 'b'] };
+  const options = { kapsam: { projeler: [
+    { deger: 'a', etiket: 'Pilot Proje', ust: 'P-01' }, { deger: 'b', etiket: 'Pilot Proje', ust: 'P-02' }
+  ] } };
+  let next;
+  const configure = mountComponent(StudioConfigure, { config, options, now: Date.now(), onChange: (value) => { next = value; } });
+  const scope = findElement(configure.output, (node) => node.type?.name === 'ScopeField');
+  const picker = mountComponent(scope.type, scope.props);
+  try {
+    const first = findElement(picker.output, (node) => node.props?.['aria-label'] === 'Pilot Proje (P-01) projesini çıkar');
+    const second = findElement(picker.output, (node) => node.props?.['aria-label'] === 'Pilot Proje (P-02) projesini çıkar');
+    assert.ok(first && second);
+    second.props.onClick();
+    assert.deepEqual(next.istek.kapsam.kimlikler, ['a']);
+  } finally {
+    picker.unmount();
+    configure.unmount();
+  }
 });

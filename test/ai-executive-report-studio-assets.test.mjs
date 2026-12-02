@@ -47,6 +47,18 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   await writeFile(templatePath, writeOoxmlPackage([...missingCaption]));
   await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
 
+  const missingCardSpacer = readZipEntries(template);
+  const cardSpacer = '<w:tc><w:tcPr><w:tcW w:w="120" w:type="dxa"/></w:tcPr><w:p></w:p></w:tc>';
+  assert.ok(documentXml.includes(cardSpacer));
+  missingCardSpacer.set('word/document.xml', Buffer.from(documentXml.replaceAll(cardSpacer, '')));
+  await writeFile(templatePath, writeOoxmlPackage([...missingCardSpacer]));
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  const missingNumbering = readZipEntries(template);
+  assert.ok(missingNumbering.delete('word/numbering.xml'));
+  await writeFile(templatePath, writeOoxmlPackage([...missingNumbering]));
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
   await writeFile(templatePath, template);
   const assets = await loadStudioAssets();
   assert.deepEqual(assets.template, template);

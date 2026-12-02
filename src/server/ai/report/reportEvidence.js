@@ -5,6 +5,8 @@ import {
   matchesReportTaskSelection,
   normalizeReportNow,
   REPORT_EVIDENCE_LIMITS,
+  REPORT_EVIDENCE_TIMEOUT_MS,
+  REPORT_EXACT_DIRECTORATE_PREFIX,
   REPORT_NAMED_TEAM_PREFIX,
   REPORT_EVIDENCE_SCHEMA,
   REPORT_REQUEST_LIMITS,
@@ -99,6 +101,7 @@ export function studioTeamSelector(team) {
 }
 
 export const REPORT_SCOPE_ROSTER_MAX_ROWS = 500;
+export const REPORT_SCOPE_ROSTER_LIMIT_REASON = 'REPORT_SCOPE_ROSTER_LIMIT';
 const REPORT_DEPENDENCIES_MAX_ROWS = 1000;
 const SQL_INT_MAX = 2147483647;
 
@@ -196,13 +199,13 @@ function canonicalOrgDisambiguationKey(member, orgLevel) {
 }
 
 /** Model-görünür kapsamlarda kontrol karakteri (\u001F) olmadan ve paket tavanı içinde okunur kurumsal yol etiketi üretir. */
-function formatModelSafeOrgLabel(raw) {
-  const joined = String(raw || '')
+function formatModelSafeOrgLabel(raw, level) {
+  const parts = String(raw || '')
     .split(ORGANIZATION_PATH_SEPARATOR)
-    .map((part) => (part === UNASSIGNED_DIRECTORATE ? UNASSIGNED_DIRECTORATE_LABEL : part))
-    .filter((part) => part.length > 0)
-    .join(' > ');
-  return clampModelSafeLabel(joined, REPORT_REQUEST_LIMITS.maxOrgPathLength);
+    .map((part) => (part === UNASSIGNED_DIRECTORATE ? UNASSIGNED_DIRECTORATE_LABEL : part));
+  const missingLabel = { mudurluk: 'Müdürlük tanımsız', birim: 'Birim tanımsız' }[level];
+  if (missingLabel && parts.at(-1) === '') parts[parts.length - 1] = missingLabel;
+  return clampModelSafeLabel(parts.filter(Boolean).join(' > '), REPORT_REQUEST_LIMITS.maxOrgPathLength);
 }
 
 // eslint-disable-next-line no-control-regex -- model-görünür kapsam etiketlerindeki geçersiz iç denetim karakterleri bilinçli olarak temizlenir
@@ -333,7 +336,9 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
   }
 
   const explicitTeam = studioTeamSelectors && tur === 'ekip' && kimlikler[0].startsWith(REPORT_NAMED_TEAM_PREFIX);
-  const requested = explicitTeam ? kimlikler[0].slice(REPORT_NAMED_TEAM_PREFIX.length) : kimlikler[0];
+  const exactDirectorate = studioTeamSelectors && tur === 'direktorluk' && kimlikler[0].startsWith(REPORT_EXACT_DIRECTORATE_PREFIX);
+  const selectorPrefix = explicitTeam ? REPORT_NAMED_TEAM_PREFIX : exactDirectorate ? REPORT_EXACT_DIRECTORATE_PREFIX : '';
+  const requested = kimlikler[0].slice(selectorPrefix.length);
   const folded = foldText(requested);
   const requestedLevel = !explicitTeam && Object.hasOwn(TEAM_LEVEL_ALIASES, folded) ? TEAM_LEVEL_ALIASES[folded] : null;
   const fullTeam = !explicitTeam && FULL_TEAM_ALIASES.has(folded);
@@ -349,7 +354,7 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
   })();
 
   const isCanonicalOrgSelector = ORG_LEVEL_META[tur]
-    ? (requested.includes(ORGANIZATION_PATH_SEPARATOR) || (tur === 'direktorluk' && requested === UNASSIGNED_DIRECTORATE))
+    ? (exactDirectorate || requested.includes(ORGANIZATION_PATH_SEPARATOR) || (tur === 'direktorluk' && requested === UNASSIGNED_DIRECTORATE))
     : false;
 
   const rosterQuery = (() => {
@@ -379,7 +384,8 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
   }));
   if (rosterResult.truncated) {
     throw new ToolError(TOOL_ERROR_CODES.RESULT_TOO_LARGE, {
-      message: 'Seçilen kapsamdaki yetkili kadro desteklenen analiz sınırını aşıyor.'
+      message: 'Seçilen kapsamdaki yetkili kadro desteklenen analiz sınırını aşıyor.',
+      details: [REPORT_SCOPE_ROSTER_LIMIT_REASON]
     });
   }
   const members = rosterResult.members;
@@ -496,7 +502,7 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
     personSicil: null,
     teamLevel: null,
     allowedAssigneeSicils: allowedSicils,
-    orgUnitLabel: formatModelSafeOrgLabel(requested),
+    orgUnitLabel: formatModelSafeOrgLabel(requested, tur),
     scopeSummary: null
   };
 }
@@ -868,7 +874,7 @@ export async function buildExecutiveReportEvidence({
   signal = null,
   limits = REPORT_EVIDENCE_LIMITS,
   studioTeamSelectors = false,
-  toolLimits = TOOL_LIMITS,
+  toolLimits = {},
   getPool,
   loadAuthorization,
   gate,
@@ -887,7 +893,7 @@ export async function buildExecutiveReportEvidence({
   const veriAni = formatIstanbulTimestamp(cutOffDate);
   const consentAtStart = normalizedRequest.notlar;
 
-  const effectiveToolLimits = { ...TOOL_LIMITS, ...toolLimits };
+  const effectiveToolLimits = { ...TOOL_LIMITS, maxToolPhaseMs: REPORT_EVIDENCE_TIMEOUT_MS, ...toolLimits };
   const deadline = createAiDeadline({
     timeoutMs: effectiveToolLimits.maxToolPhaseMs,
     parentSignal: signal,

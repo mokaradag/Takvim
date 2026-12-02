@@ -1015,7 +1015,7 @@ function reportScopeRoster(db, params) {
   const rosterText = String(params.rosterText || '');
   const rosterHierarchyKey = String(params.rosterHierarchyKey || '');
   const rosterScopeType = String(params.rosterScopeType || '');
-  const isExecutiveTeamMode = ['all', 'team_level', 'team_name', 'named_team'].includes(mode);
+  const isExecutiveTeamMode = ['all', 'team_level', 'team_name', 'named_team', 'named_team_catalog'].includes(mode);
   const bySicil = new Map((db.people || []).map((person) => [Number(person.Sicil), person]));
   const raw = [];
   const pushPerson = (person, scopeType) => {
@@ -1052,7 +1052,7 @@ function reportScopeRoster(db, params) {
   const hasExactTeamMatch = mode === 'team_name'
     && eligible.some((row) => row.Team && fold(row.Team) === foldedText);
   const filtered = eligible.filter((row) => {
-    if (mode === 'all' || mode === 'team_level') return true;
+    if (mode === 'all' || mode === 'team_level' || mode === 'named_team_catalog') return true;
     if (mode === 'person_sicil') return row.Sicil === rosterSicil;
     if (mode === 'person_name') return Boolean(row.DisplayName && fold(row.DisplayName) === foldedText);
     if (mode === 'admin_catalog') return isAdmin;
@@ -1086,6 +1086,12 @@ function reportScopeRoster(db, params) {
     if (!deduped.has(row.Sicil)) deduped.set(row.Sicil, row);
   }
   const rows = [...deduped.values()].sort((a, b) => a.Sicil - b.Sicil);
+  if (mode === 'named_team_catalog') {
+    const counts = new Map();
+    for (const { Team } of rows) if (Team) counts.set(Team, (counts.get(Team) ?? 0) + 1);
+    return [[...counts.keys()].sort().filter((team) => counts.get(team) <= params.namedTeamMaxMembers)
+      .slice(0, limit).map((Team) => ({ Team }))];
+  }
   return [rows.slice(0, limit)];
 }
 

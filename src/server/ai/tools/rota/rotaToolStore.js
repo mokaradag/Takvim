@@ -460,14 +460,15 @@ function istanbulMidnightUtc(isoDay, offsetDays = 0) {
  * Yönetici raporu kişi, ekip ve kurumsal birim kapsamını yetkili sınırlar içinde doğrulamak için kadro okur.
  * Proje analiz sınırından bağımsızdır ve seçici süzgecini satır sınırından önce uygular.
  */
-export async function readReportScopeRoster(executor, scope, {
+async function queryReportScopeRoster(executor, scope, {
   maxRows = 500,
   mode = 'all',
   includeSelf = true,
   rosterSicil = null,
   text = '',
   hierarchyKey = '',
-  scopeType = ''
+  scopeType = '',
+  namedTeamMaxMembers = 0
 } = {}) {
   const request = executor.request();
   request.input('sicil', sql.Int, scope.sicil);
@@ -480,8 +481,13 @@ export async function readReportScopeRoster(executor, scope, {
   request.input('rosterText', sql.NVarChar(500), text || '');
   request.input('rosterHierarchyKey', sql.NVarChar(500), hierarchyKey || '');
   request.input('rosterScopeType', sql.VarChar(20), scopeType || '');
+  request.input('namedTeamMaxMembers', sql.Int, namedTeamMaxMembers);
   const [rosterRows = []] = recordsets(await request.query(AI_TOOL_REPORT_SCOPE_ROSTER_SQL));
-  const { rows, truncated } = capped(rosterRows, maxRows);
+  return capped(rosterRows, maxRows);
+}
+
+export async function readReportScopeRoster(executor, scope, options) {
+  const { rows, truncated } = await queryReportScopeRoster(executor, scope, options);
   return {
     members: rows.map((row) => {
       const sicil = Number(row.Sicil);
@@ -500,6 +506,14 @@ export async function readReportScopeRoster(executor, scope, {
     }).filter((member) => Number.isSafeInteger(member.sicil) && member.sicil > 0),
     truncated
   };
+}
+
+/** Kesik kişi listesinden bağımsız olarak, bütün yetkili kadrodan uygun adlandırılmış ekipleri seçer. */
+export async function readReportNamedTeamOptions(executor, scope, { maxRows, maxMembers }) {
+  const { rows } = await queryReportScopeRoster(executor, scope, {
+    mode: 'named_team_catalog', includeSelf: false, maxRows, namedTeamMaxMembers: maxMembers
+  });
+  return rows.map((row) => String(row.Team));
 }
 
 /**

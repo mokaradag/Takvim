@@ -495,7 +495,7 @@
 .ers-badge.is-edited { background: var(--ers-accent-soft); color: var(--ers-accent-ink); }
 .ers-badge.is-reviewed { background: color-mix(in oklab, var(--ers-success) 15%, transparent); color: var(--ers-success); }
 .ers-editor { position: relative; }
-.ers-prose { font-family: var(--ers-paper-font); font-size: 15.5px; line-height: 1.68; color: var(--ers-ink); overflow-wrap: break-word; }
+.ers-prose { font-family: var(--ers-paper-font); font-size: 15.5px; line-height: 1.68; color: var(--ers-ink); overflow-wrap: break-word; white-space: pre-wrap; }
 .ers-prose:focus { outline: none; }
 .ers-editor .ers-prose { min-height: 48px; padding: 4px 10px; margin: 0 -10px; border-radius: 8px; transition: background 0.15s ease, box-shadow 0.15s ease; }
 .ers-editor .ers-prose[contenteditable="true"]:hover { background: color-mix(in oklab, var(--ers-accent-soft) 45%, transparent); }
@@ -660,7 +660,7 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 .ers-review-kicker { font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--ers-accent-ink); }
 .ers-review-card-head h4 { margin: 4px 0 0; font-size: 19px; color: var(--ers-heading); font-family: var(--ers-paper-font); }
 .ers-review-text { padding: 18px 24px 8px; }
-.ers-review-highlight { margin: 8px 0 0; padding: 10px 12px; border-left: 3px solid var(--ers-heading); background: var(--ers-surface-2); font-family: var(--ers-paper-font); font-size: 14.5px; line-height: 1.55; }
+.ers-review-highlight { margin: 8px 0 0; padding: 10px 12px; border-left: 3px solid var(--ers-heading); background: var(--ers-surface-2); font-family: var(--ers-paper-font); font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; }
 .ers-review-block { padding: 12px 24px; border-top: 1px solid var(--ers-paper-line); }
 .ers-disclosure-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: transparent; color: var(--ers-accent-ink); font-size: 12.8px; font-weight: 650; }
 .ers-review-block .ers-evidence-list { margin-top: 10px; }

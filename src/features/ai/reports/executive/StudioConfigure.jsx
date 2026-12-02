@@ -202,6 +202,13 @@ function ScopeField({ options, config, onChange }) {
   };
   const multi = scope.tur === 'projeler';
   const selected = new Set(scope.kimlikler ?? []);
+  const projectNameCounts = new Map();
+  if (multi) for (const { label } of choices) projectNameCounts.set(label, (projectNameCounts.get(label) ?? 0) + 1);
+  const projectLabel = (value) => {
+    const choice = choices.find((item) => item.value === value);
+    if (!choice) return value;
+    return projectNameCounts.get(choice.label) > 1 ? `${choice.label} (${choice.description ?? value})` : choice.label;
+  };
   const warnings = options.kapsamUyarilari ?? {};
   return <Field label="Yetkili kapsam" id={id} hint={`${available.length} kapsam türü`}>
     <div className="ers-scope">
@@ -216,13 +223,16 @@ function ScopeField({ options, config, onChange }) {
         onChange={(value) => value && onChange(update(config, ['istek', 'kapsam'], { tur: 'projeler', kimlikler: [...selected, value] }))} />}
     </div>
     {multi && <ul className="ers-token-list" aria-label="Seçili projeler">
-      {[...selected].map((value) => <li key={value} className="ers-token">
-        <span>{choices.find((choice) => choice.value === value)?.label ?? value}</span>
-        <button type="button" aria-label={`${choices.find((choice) => choice.value === value)?.label ?? value} projesini çıkar`}
-          onClick={() => onChange(update(config, ['istek', 'kapsam'], { tur: 'projeler', kimlikler: [...selected].filter((item) => item !== value) }))}>
-          <Icons.Close size={12} />
-        </button>
-      </li>)}
+      {[...selected].map((value) => {
+        const label = projectLabel(value);
+        return <li key={value} className="ers-token">
+          <span>{label}</span>
+          <button type="button" aria-label={`${label} projesini çıkar`}
+            onClick={() => onChange(update(config, ['istek', 'kapsam'], { tur: 'projeler', kimlikler: [...selected].filter((item) => item !== value) }))}>
+            <Icons.Close size={12} />
+          </button>
+        </li>;
+      })}
       {!selected.size && <li className="ers-token-empty">Henüz proje seçilmedi.</li>}
     </ul>}
     {(warnings.projeListesiKisaltildi || warnings.kadroListesiKisaltildi) && <p className="ers-hint">Liste uzun olduğu için kısaltıldı. Arama yalnızca gösterilen seçenekleri kapsar.</p>}

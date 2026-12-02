@@ -166,6 +166,9 @@ test('istemci ön denetimi: kapsamsız yapılandırma üretilemez; aynı yapıla
   assert.equal(preflightStudioConfig(ready, { now: NOW }).ok, true);
   const reordered = { kunye: {}, sunum: { kapak: 'koyu', ekler: true, gorseller: 'temel' }, yazim: ready.yazim, istek: ready.istek, sema: ready.sema };
   assert.equal(sameStudioConfig(ready, reordered), true);
+  const withClosedSections = { ...ready, yazim: { ...ready.yazim, kapali_bolumler: ['riskler', 'oncelikler'] } };
+  assert.equal(sameStudioConfig(withClosedSections, { ...withClosedSections, yazim: { ...withClosedSections.yazim, kapali_bolumler: ['oncelikler', 'riskler'] } }), true);
+  assert.equal(sameStudioConfig(withClosedSections, ready), false);
 });
 
 test('aşama erişimi ve durum etiketi: taslaksız yalnızca Yapılandır açıktır; onaylı taslakta İndir açılır', () => {

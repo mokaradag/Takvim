@@ -274,11 +274,14 @@ export function richTextBlocksToDraftParagraphs(blocks) {
  * en çok `maxTokens` sözcük karşılaştırılır; aşılırsa `kesildi: true` döner ve fark bütün metin değişimi sayılır.
  */
 export function wordDiff(before, after, { maxTokens = 1600 } = {}) {
-  const tokenize = (text) => String(text ?? '').split(/(\s+)/u).filter((token) => token.length > 0);
-  const a = tokenize(before);
-  const b = tokenize(after);
+  const left = String(before ?? '');
+  const right = String(after ?? '');
+  if (left === right) return { parcalar: left ? [{ tur: 'ayni', metin: left }] : [], kesildi: false };
+  const tokenize = (text) => text.split(/(\s+)/u).filter((token) => token.length > 0);
+  const a = tokenize(left);
+  const b = tokenize(right);
   if (a.length > maxTokens || b.length > maxTokens) {
-    return { parcalar: [{ tur: 'silinen', metin: String(before ?? '') }, { tur: 'eklenen', metin: String(after ?? '') }], kesildi: true };
+    return { parcalar: [{ tur: 'silinen', metin: left }, { tur: 'eklenen', metin: right }], kesildi: true };
   }
   const rows = a.length + 1;
   const cols = b.length + 1;

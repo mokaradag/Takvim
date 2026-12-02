@@ -8,13 +8,16 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'espree';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
+
+const require = createRequire(import.meta.url);
+const { parse } = createRequire(require.resolve('eslint/package.json'))('espree');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'src');

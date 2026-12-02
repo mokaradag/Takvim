@@ -60,14 +60,15 @@ export function editedSectionIds(original, current) {
 export function applyStudioDocument({ originalDraft, originalDocument, document, plan, evidencePackage }) {
   const planSections = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
   const originalSections = new Map(originalDraft.bolumler.map((section) => [section.kimlik, section]));
-  const originalKeys = new Map(originalDocument.bolumler.map((section) => [section.kimlik, richTextSectionKey(section)]));
+  const originalRichSections = new Map(originalDocument.bolumler.map((section) => [section.kimlik, section]));
   const edited = [];
   const sections = [];
   for (const section of document.bolumler) {
     const planSection = planSections.get(section.kimlik);
     const original = originalSections.get(section.kimlik);
+    const originalRich = originalRichSections.get(section.kimlik);
     if (!planSection || !original) throw new StudioEditError('STUDIO_EDIT_SECTION', section.kimlik);
-    if (originalKeys.get(section.kimlik) === richTextSectionKey(section)) {
+    if (originalRich && richTextSectionKey(originalRich) === richTextSectionKey(section)) {
       sections.push(Object.freeze({
         ...original,
         paragraflar: Object.freeze(original.paragraflar.map((paragraph) => Object.freeze({
@@ -85,7 +86,10 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
       continue;
     }
     const highlight = section.one_cikan_tespit
-      ? Object.freeze({ metin: section.one_cikan_tespit, kanitlar: original.one_cikan_tespit?.kanitlar ?? Object.freeze([]) })
+      ? Object.freeze({
+        metin: section.one_cikan_tespit,
+        kanitlar: section.one_cikan_tespit === originalRich?.one_cikan_tespit ? original.one_cikan_tespit.kanitlar : Object.freeze([])
+      })
       : null;
     sections.push(Object.freeze({
       kimlik: section.kimlik,

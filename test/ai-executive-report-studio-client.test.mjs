@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { discardStudioDraft, downloadStudioDocument, saveStudioDraft, streamStudioGeneration } from '../src/features/ai/reports/executive/studioClient.js';
+import { discardStudioDraft, downloadStudioDocument, refineStudioDraft, saveStudioDraft, streamStudioGeneration } from '../src/features/ai/reports/executive/studioClient.js';
 
 test('istemci: gerekçesiz silme geçerli JSON gönderir ve boş başarı yanıtını doğrulanmış saymaz', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ silindi: true }));
@@ -39,4 +39,19 @@ test('istemci: başarısız HTTP yanıtı okunurken iptal sonucu korunur', async
   assert.deepEqual(await pending, {
     ok: false, code: 'REQUEST_CANCELLED', message: 'Rapor üretimi iptal edildi.', cancelled: true
   });
+});
+
+test('istemci: düzeltme uzun model süresini karşılar ve çağıran isteği iptal edebilir', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const controller = new AbortController();
+  let requestSignal;
+  t.mock.method(globalThis, 'fetch', async (_url, { signal }) => {
+    requestSignal = signal;
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  });
+  const pending = refineStudioDraft('taslak', { surum: 1 }, { signal: controller.signal });
+  t.mock.timers.tick(120_000 + 600_000 + 45_000);
+  assert.equal(requestSignal.aborted, false);
+  controller.abort();
+  assert.equal((await pending).code, 'REQUEST_CANCELLED');
 });

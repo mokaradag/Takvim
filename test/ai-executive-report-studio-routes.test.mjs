@@ -196,3 +196,18 @@ test('içerik işlemi: bağlantı kesilmesi istemci iptali olarak döner', async
   assert.equal(result.status, 499);
   assert.equal((await result.json()).error.code, 'AI_CANCELLED');
 });
+
+test('Stüdyo HTTP hataları: SQL yoğunluğu ve seçenek süre aşımı beklenen hata kodlarıyla döner', async () => {
+  const { studioErrorResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const { TOOL_ERROR_CODES, ToolError } = await import('../src/server/ai/tools/toolErrors.js');
+  for (const [error, status, code] of [
+    [new ToolError(TOOL_ERROR_CODES.BUSY), 503, 'AI_BUSY'],
+    [new ToolError(TOOL_ERROR_CODES.TIMEOUT), 504, 'AI_TIMEOUT'],
+    [new DOMException('Seçeneklerin süresi doldu', 'TimeoutError'), 504, 'AI_TIMEOUT']
+  ]) {
+    const response = studioErrorResponse(error);
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal((await response.json()).error.code, code);
+  }
+});

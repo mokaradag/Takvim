@@ -54,12 +54,12 @@ export function completedStages({ draft = null, stage }) {
 }
 
 /** Taslak durumunun okunur etiketi ve tonu (yalnızca renge dayanmamak için metinle birlikte gösterilir). */
-export function draftStatus({ draft, doc, invalid = null, generating = false, dirtyConfig = false }) {
+export function draftStatus({ draft, doc, savedDoc = draft?.belge, invalid = null, generating = false, dirtyConfig = false }) {
   if (generating) return { etiket: 'Oluşturuluyor', ton: 'bilgi' };
   if (invalid?.kind === 'expired') return { etiket: 'Süresi doldu', ton: 'uyari' };
   if (invalid) return { etiket: 'Geçersiz', ton: 'hata' };
   if (!draft) return { etiket: 'Taslak yok', ton: 'notr' };
-  if (doc && doc !== draft.belge) return { etiket: 'Kaydedilmemiş değişiklik', ton: 'uyari' };
+  if (doc && doc !== savedDoc) return { etiket: 'Kaydedilmemiş değişiklik', ton: 'uyari' };
   if (draft.durum === 'onaylandi') return { etiket: 'Onaylandı', ton: 'basari' };
   if (dirtyConfig) return { etiket: 'Yeniden oluşturma gerekir', ton: 'uyari' };
   const reviewable = new Set((doc ?? draft.belge)?.bolumler.filter((section) => section.bloklar.length).map((section) => section.kimlik));
@@ -82,13 +82,14 @@ function stable(value) {
 export function sameStudioConfig(left, right) {
   if (!left || !right) return false;
   const canonical = (config) => {
+    const yazim = { ...config.yazim, kapali_bolumler: [...(config.yazim?.kapali_bolumler ?? [])].sort() };
     const selection = config.istek?.gorev_secimi;
-    if (!Array.isArray(selection?.odaklar)) return config;
+    if (!Array.isArray(selection?.odaklar)) return { ...config, yazim };
     if ((selection.oncelik ?? 'tum') === 'tum' && selection.odaklar.length === 0) {
-      return { ...config, istek: { ...config.istek, gorev_secimi: null } };
+      return { ...config, yazim, istek: { ...config.istek, gorev_secimi: null } };
     }
     const order = (a, b) => REPORT_TASK_FOCUS_LENSES.indexOf(a) - REPORT_TASK_FOCUS_LENSES.indexOf(b);
-    return { ...config, istek: { ...config.istek, gorev_secimi: { ...selection, odaklar: [...selection.odaklar].sort(order) } } };
+    return { ...config, yazim, istek: { ...config.istek, gorev_secimi: { ...selection, odaklar: [...selection.odaklar].sort(order) } } };
   };
   return JSON.stringify(stable(canonical(left))) === JSON.stringify(stable(canonical(right)));
 }

@@ -1,4 +1,5 @@
 import { createEventStreamParser } from '../../../../domain/ai/eventStreamParser.js';
+import { REPORT_REFINEMENT_TIMEOUT_MS } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { publicRotaPath } from '../../../../lib/publicPath.js';
 import { requestJson } from '../../../shared/jsonRequest.js';
 
@@ -15,7 +16,6 @@ const BASE = '/api/mergen-rota/ai/reports/executive';
 export const STUDIO_STREAM_INACTIVITY_MS = 45000;
 const MAX_EVENT_CHARS = 4 * 1024 * 1024;
 const DRAFT_TIMEOUT_MS = 120000;
-const MODEL_TIMEOUT_MS = 330000;
 const DOWNLOAD_URL_GRACE_MS = 5000;
 
 function draftPath(draftId, suffix = '') {
@@ -62,7 +62,7 @@ export function discardStudioDraft(draftId, { reason = null, signal } = {}) {
 }
 
 export function refineStudioDraft(draftId, body, { signal } = {}) {
-  return json(draftPath(draftId, '/refinements'), { method: 'POST', body: JSON.stringify(body) }, { signal, timeoutMs: MODEL_TIMEOUT_MS }, 'oneri');
+  return json(draftPath(draftId, '/refinements'), { method: 'POST', body: JSON.stringify(body) }, { signal, timeoutMs: REPORT_REFINEMENT_TIMEOUT_MS }, 'oneri');
 }
 
 export function approveStudioDraft(draftId, body, { signal } = {}) {

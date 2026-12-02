@@ -5,6 +5,7 @@ import { logEvent } from '../../observability/structuredLogger.js';
 import { AiError } from '../aiErrors.js';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { RICH_TEXT_LIMITS } from '../../../domain/ai/report/reportRichText.js';
+import { TOOL_ERROR_CODES, ToolError } from '../tools/toolErrors.js';
 import { generateStudioDraft, StudioError } from './reportStudioService.js';
 
 /**
@@ -31,6 +32,10 @@ export function studioJson(body, { status = 200 } = {}) {
 
 export function studioErrorResponse(error, signal) {
   if (signal?.aborted || error?.name === 'AbortError') return aiErrorResponse(new AiError(AI_ERROR_CODES.AI_CANCELLED));
+  if (error?.name === 'TimeoutError' || (error instanceof ToolError && error.code === TOOL_ERROR_CODES.TIMEOUT)) {
+    return aiErrorResponse(new AiError(AI_ERROR_CODES.AI_TIMEOUT));
+  }
+  if (error instanceof ToolError && error.code === TOOL_ERROR_CODES.BUSY) return aiErrorResponse(new AiError(AI_ERROR_CODES.AI_BUSY));
   if (error instanceof StudioError) {
     return Response.json({ error: { code: error.code, message: error.message, details: error.details ?? null } }, { status: error.status, headers: NO_STORE });
   }

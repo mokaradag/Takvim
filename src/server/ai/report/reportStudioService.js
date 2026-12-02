@@ -14,7 +14,7 @@ import {
   REPORT_REFINEMENT_SELECTION_MAX_CHARS,
   ReportRefinementError
 } from '../../../domain/ai/report/reportRefinement.js';
-import { formatIstanbulTimestamp, REPORT_EVIDENCE_LIMITS, ReportRequestError } from '../../../domain/ai/report/reportRequest.js';
+import { formatIstanbulTimestamp, REPORT_EVIDENCE_LIMITS, REPORT_EVIDENCE_TIMEOUT_MS, REPORT_EXACT_DIRECTORATE_PREFIX, ReportRequestError } from '../../../domain/ai/report/reportRequest.js';
 import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount } from '../../../domain/ai/report/reportRichText.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
@@ -35,10 +35,10 @@ import { AiError } from '../aiErrors.js';
 import { getAiGateway } from '../aiRuntime.js';
 import { loadAiModelRegistry } from '../modelRegistryLoader.js';
 import { createToolTurnContext } from '../tools/toolContext.js';
-import { ToolError } from '../tools/toolErrors.js';
-import { readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
+import { TOOL_ERROR_CODES, ToolError } from '../tools/toolErrors.js';
+import { readReportNamedTeamOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
 import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx } from './reportDocx.js';
-import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioTeamSelector } from './reportEvidence.js';
+import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_LIMIT_REASON, REPORT_SCOPE_ROSTER_MAX_ROWS, studioTeamSelector } from './reportEvidence.js';
 import { loadStudioAssets, StudioAssetError } from './reportStudioAssets.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, validateStudioDocument } from './reportStudioDraft.js';
 import {
@@ -210,6 +210,14 @@ function collate(list) {
   return list.sort((a, b) => a.etiket.localeCompare(b.etiket, 'tr-TR') || String(a.deger).localeCompare(String(b.deger)));
 }
 
+function disambiguatePeople(people) {
+  const counts = new Map();
+  const key = ({ etiket, ust }) => JSON.stringify([etiket, ust]);
+  for (const person of people) counts.set(key(person), (counts.get(key(person)) ?? 0) + 1);
+  return people.map((person) => counts.get(key(person)) > 1
+    ? { ...person, etiket: `${person.etiket} (Sicil ${person.deger})` } : person);
+}
+
 /**
  * Yetkili kapsam seçenekleri: yalnızca oturumun yetki bağlamından (proje erişimi ve yönetim kadrosu) türetilir.
  * Yetkisiz örgütsel birim, kişi ya da proje hiçbir zaman yüklenmez; seçim yine her istekte sunucuda yeniden çözülür.
@@ -242,10 +250,10 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     ? await turn.sql(bounded, (executor) => readReportScopeRoster(executor, scope, { maxRows: MAX_ROSTER_OPTIONS, mode: 'admin_catalog' }))
     : rosterResult;
   const eligiblePeople = admin ? catalog.members.filter((member) => member.sicil !== sicil) : managed;
-  const people = collate([
+  const people = collate(disambiguatePeople([
     ...(self?.name ? [{ deger: String(sicil), etiket: self.name, ust: 'Kendim' }] : [{ deger: String(sicil), etiket: 'Kendim', ust: null }]),
     ...(executive || admin ? eligiblePeople.filter((member) => member.name).map((member) => ({ deger: String(member.sicil), etiket: member.name, ust: member.team || member.unit || null })) : [])
-  ]);
+  ]));
   const projects = collate(projectResult.rows.map((row) => ({
     deger: canonicalActualId(row.ProjectId),
     etiket: String(row.ProjectName || row.ProjectCode || 'Adsız proje'),
@@ -253,12 +261,22 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     erisim: row.AccessLevel === 'FULL' ? 'tam' : (row.HasReadGrant ? 'okuma' : 'kismi')
   })).filter((row) => row.deger));
   const fullTeamAvailable = executive && !rosterResult.truncated && managed.length > 0 && managed.length <= REPORT_SCOPE_ROSTER_MAX_ROWS;
-  const teams = executive
-    ? collate([...new Set(managed.map((member) => member.team).filter(Boolean))].map((team) => ({ deger: studioTeamSelector(team), etiket: team, ust: null })))
-    : [];
+  let teamNames = [];
+  if (executive && rosterResult.truncated) {
+    teamNames = await turn.sql(bounded, (executor) => readReportNamedTeamOptions(executor, scope, {
+      maxRows: MAX_ROSTER_OPTIONS, maxMembers: REPORT_SCOPE_ROSTER_MAX_ROWS
+    }));
+  } else if (executive) {
+    const counts = new Map();
+    for (const { team } of managed) if (team) counts.set(team, (counts.get(team) ?? 0) + 1);
+    teamNames = [...counts].filter(([, count]) => count <= REPORT_SCOPE_ROSTER_MAX_ROWS).map(([team]) => team);
+  }
+  const teams = collate(teamNames.map((team) => ({ deger: studioTeamSelector(team), etiket: team, ust: null })));
   const orgPool = admin ? catalog.members : managed;
   const orgOptions = (level) => (executive || admin
-    ? collate([...new Set(orgPool.map((member) => orgKey(member, level)))].map((key) => ({ deger: key, ...orgLabel(key, level) })))
+    ? collate([...new Set(orgPool.map((member) => orgKey(member, level)))].map((key) => ({
+      deger: level === 'direktorluk' ? REPORT_EXACT_DIRECTORATE_PREFIX + key : key, ...orgLabel(key, level)
+    })))
     : []);
   return {
     ...base,
@@ -316,6 +334,8 @@ async function revalidateEntry(entry, deps, signal) {
     if (isCancellation(error, signal)) throw error;
     if (error instanceof ServerPersistenceError && !(error instanceof AiError) && AUTH_CHANGE_CODES.has(error.code)) return 'yetki';
     if (error instanceof ToolError && SCOPE_LOSS_TOOL_CODES.has(error.code)) return 'yetki';
+    if (error instanceof ToolError && error.code === TOOL_ERROR_CODES.RESULT_TOO_LARGE
+      && error.details.includes(REPORT_SCOPE_ROSTER_LIMIT_REASON)) return 'kanit';
     if (error instanceof ReportRequestError) return 'kanit';
     throw error;
   }
@@ -721,6 +741,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
         style: assets.style,
         gateway: deps.gateway(),
         revalidate: revalidateForWriter,
+        revalidationTimeoutMs: REPORT_EVIDENCE_TIMEOUT_MS,
         quality: QUALITY_BY_CHOICE[studio.yazim.model],
         kapaliBolumler: [...studio.yazim.kapali_bolumler],
         editoryal: studio.yazim.editoryal,
@@ -1044,7 +1065,9 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   requireVersion(entry, body);
   const pending = entry.belge.bolumler.filter((section) => section.bloklar.length && !sectionReviewed(entry, section)).map((section) => section.kimlik);
   if (pending.length) throw new StudioError('STUDIO_REVIEW_INCOMPLETE', 'Onaydan önce bütün bölümler incelenmelidir.', { bolumler: pending });
-  entry.onay = { surum: entry.surum, kanitOzeti: entry.kanitOzeti, an: formatIstanbulTimestamp(deps.now()) };
+  if (!approvalValid(entry)) {
+    entry.onay = { surum: entry.surum, kanitOzeti: entry.kanitOzeti, an: formatIstanbulTimestamp(deps.now()) };
+  }
   return statusView(entry, deps.now().getTime());
 }
 

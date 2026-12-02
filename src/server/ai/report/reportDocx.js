@@ -654,12 +654,13 @@ function numberingAllocator(stylesXml, numberingXml) {
   const style = /<w:style w:type="paragraph" w:styleId="BilginNumaraliMadde">[\s\S]*?<\/w:style>/u.exec(stylesXml)?.[0];
   const styleNumId = style && /<w:numId w:val="(\d+)"\/>/u.exec(style)?.[1];
   const abstractId = styleNumId && new RegExp(`<w:num w:numId="${styleNumId}"><w:abstractNumId w:val="(\\d+)"\\/>`, 'u').exec(numberingXml)?.[1];
+  const hasAbstract = abstractId && new RegExp(`<w:abstractNum w:abstractNumId="${abstractId}"(?=[\\s>])`, 'u').test(numberingXml);
   const ids = [...numberingXml.matchAll(/<w:num w:numId="(\d+)"/gu)].map((match) => Number(match[1]));
   let next = Math.max(0, ...ids) + 1;
   const added = [];
   return {
     allocate() {
-      if (!abstractId) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'numarali_madde');
+      if (!hasAbstract) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'numarali_madde');
       const id = next;
       next += 1;
       added.push(`<w:num w:numId="${id}"><w:abstractNumId w:val="${abstractId}"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`);
@@ -1040,11 +1041,17 @@ function cardEntries(facts, request, style) {
   return entries;
 }
 
-function cardsXml(templateTable, facts, request, style) {
+function cardTemplateLayout(templateTable = '') {
   const cells = [...templateTable.matchAll(/<w:tc(?:\s[^>]*)?>[\s\S]*?<\/w:tc>/gu)].map((match) => match[0]);
   const cardCells = cells.filter((cell) => cell.includes('_DEGER}}'));
   const spacer = cells.find((cell) => !cell.includes('{{'));
-  if (cardCells.length !== Object.keys(CARD_LABELS).length || !spacer) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
+  const tblPr = /<w:tblPr(?:\s[^>]*)?>[\s\S]*?<\/w:tblPr>/u.exec(templateTable)?.[0];
+  if (cardCells.length !== Object.keys(CARD_LABELS).length || !spacer || !tblPr) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
+  return { cardCells, spacer, tblPr };
+}
+
+function cardsXml(templateTable, facts, request, style) {
+  const { cardCells, spacer, tblPr } = cardTemplateLayout(templateTable);
   const cards = cardEntries(facts, request, style).map((entry) => {
     const slot = entry.index + 1;
     const valueToken = `G${slot}_DEGER`;
@@ -1062,8 +1069,6 @@ function cardsXml(templateTable, facts, request, style) {
   const resized = cards.map((cell, index) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u, `<w:tcW w:w="${index === cards.length - 1 ? last : width}" w:type="dxa"/>`));
   const grid = resized.map((_cell, index) => `<w:gridCol w:w="${index === cards.length - 1 ? last : width}"/>`)
     .join(`<w:gridCol w:w="${gap}"/>`);
-  const tblPr = /<w:tblPr(?:\s[^>]*)?>[\s\S]*?<\/w:tblPr>/u.exec(templateTable)?.[0];
-  if (!tblPr) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
   const trPr = /<w:trPr>[\s\S]*?<\/w:trPr>/u.exec(templateTable)?.[0] ?? '';
   return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid><w:tr>${trPr}${resized.join(spacer)}</w:tr></w:tbl>`;
 }
@@ -1480,7 +1485,15 @@ export function validateExecutiveReportTemplate(template, style) {
   for (const part of ['_rels/.rels', DOCUMENT_REL_PART, 'word/document.xml', 'word/styles.xml', 'word/header1.xml', 'word/footer1.xml']) {
     textPart(part);
   }
-  readTemplateLayout(textPart('word/document.xml'), style);
+  const { grouped } = readTemplateLayout(textPart('word/document.xml'), style);
+  const cardTable = grouped.find(({ id }) => id === 'yonetici_degerlendirmesi')?.blocks.find((block) => placeholdersOf(block)[0] === 'G1_DEGER');
+  const { cardCells } = cardTemplateLayout(cardTable);
+  cardCells.forEach((cell, index) => {
+    const key = `G${index + 1}`;
+    validateTemplateTokens(cell, [`${key}_DEGER`, `${key}_ETIKET`, `${key}_ACIKLAMA`]);
+    replaceRun(cell, `${key}_DEGER`, (run) => run);
+  });
+  numberingAllocator(textPart('word/styles.xml'), textPart('word/numbering.xml')).allocate();
 }
 
 export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {} }) {

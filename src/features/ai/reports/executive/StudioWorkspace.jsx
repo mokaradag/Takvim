@@ -15,6 +15,7 @@ import {
   createSectionEditor,
   docFromBlocks,
   editorCommands,
+  findMatchInParagraph,
   findMatches,
   findTextMatches,
   historyDepth,
@@ -52,7 +53,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   scroller.scrollBy({ top: offset, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
-export default function StudioWorkspace({ visible = true, draft, doc, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, onNext, announce }) {
+export default function StudioWorkspace({ visible = true, draft, doc, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, historyPending, onNext, announce }) {
   const views = useRef(new Map());
   const [viewRevision, setViewRevision] = useState(0);
   const updateSearchViews = useCallback(() => setViewRevision((revision) => revision + 1), []);
@@ -294,7 +295,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
       kapsam: refine.scope,
       eylem: refine.action,
       ...(refine.action === 'ozel' ? { istek: refine.request } : {}),
-      ...(refine.scope === 'secim' ? { secim: sanitizeRichTextInput(refine.selection.text), secimKonumu: refine.selection.position } : {})
+      ...(refine.scope === 'secim' ? { secim: refine.selection.canonicalText, secimKonumu: refine.selection.position } : {})
     }, { signal: controller.signal });
     if (!result.ok) void refreshRefinementQuota(saved.kimlik);
     if (controller.signal.aborted) return;
@@ -393,14 +394,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
       return;
     }
     const editorDoc = views.current.get(claim.bolum)?.state.doc;
-    let paragraph = 0;
-    let bounds;
-    editorDoc?.forEach((node, offset) => {
-      if (node.isTextblock && node.textContent.trim() && ++paragraph === claim.paragraf) {
-        bounds = { from: offset + 1, to: offset + node.nodeSize - 1 };
-      }
-    });
-    const index = bounds ? findMatches(editorDoc, query).findIndex((match) => match.from >= bounds.from && match.to <= bounds.to) : -1;
+    const index = findMatchInParagraph(editorDoc, query, claim.paragraf);
     if (index < 0) {
       setEditorNotice('Alıntı doğrulandığı paragrafta bulunamadı.');
       return;
@@ -572,7 +566,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
           onFindQuote={findClaim} />
       </div>}
       {panelTab === 'gecmis' && <div role="tabpanel" id="ers-ppanel-gecmis" aria-labelledby="ers-ptab-gecmis" className="ers-panel-body">
-        <HistoryPanel draft={draft} readOnly={readOnly} onRestore={onRestore} />
+        <HistoryPanel draft={draft} readOnly={readOnly} pending={historyPending} onRestore={onRestore} />
       </div>}
     </aside>
 
@@ -708,18 +702,17 @@ function EvidencePanel({ title, meta, evidenceById, claims, onFindQuote }) {
 
 const REASON_LABELS = Object.freeze({ olusturma: 'Model taslağı', elle: 'Elle düzenleme', geri_yukleme: 'Geri yükleme' });
 
-function HistoryPanel({ draft, readOnly, onRestore }) {
+function HistoryPanel({ draft, readOnly, pending, onRestore }) {
   const revisions = [...(draft.revizyonlar ?? [])].reverse();
   return <div className="ers-history">
     <p className="ers-hint">Bu oturumdaki son {revisions.length} sürüm geçici olarak tutulur; kalıcı sürüm geçmişi yoktur.</p>
+    {pending && !readOnly && <p className="ers-hint">Bir sürümü geri yüklemeden önce düzenlemelerin kaydedilmesini bekleyin.</p>}
     <ol className="ers-history-list">{revisions.map((revision) => <li key={revision.surum} className={revision.surum === draft.surum ? 'is-current' : ''}>
       <span className="ers-history-ver">Sürüm {revision.surum}</span>
       <span className="ers-history-meta"><span>{REASON_LABELS[revision.neden] ?? revision.neden}</span> · <span>{new Date(revision.an).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span>
         {revision.bolumler.length ? <> · <span>{revision.bolumler.length} bölüm</span></> : null}</span>
       {revision.surum === draft.surum ? <span className="ers-badge is-reviewed">Güncel</span>
-        : !readOnly && <button type="button" className="btn sm" onClick={() => {
-          if (window.confirm(`Sürüm ${revision.surum} geri yüklensin mi? Geri yükleme yeni bir sürüm oluşturur; değişen bölümlerin incelemesi düşer.`)) onRestore(revision.surum);
-        }}>Geri yükle</button>}
+        : !readOnly && <button type="button" className="btn sm" disabled={pending} onClick={() => onRestore(revision.surum)}>Geri yükle</button>}
     </li>)}</ol>
   </div>;
 }

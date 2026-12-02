@@ -3,7 +3,7 @@ import { history, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Schema, Slice } from 'prosemirror-model';
 import { liftListItem, splitListItem } from 'prosemirror-schema-list';
-import { EditorState, Plugin, PluginKey, TextSelection } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
 import { canJoin } from 'prosemirror-transform';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
@@ -155,6 +155,18 @@ export function docFromBlocks(blocks) {
 
 const findKey = new PluginKey('ers-bul');
 const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
+
+/** Doğrulanmış alıntının bölüm içindeki arama sırası, liste öğeleri dâhil. */
+export function findMatchInParagraph(doc, query, paragraphNumber) {
+  let paragraph = 0;
+  let bounds;
+  doc?.descendants((node, offset) => {
+    if (node.isTextblock && node.textContent.trim() && ++paragraph === paragraphNumber) {
+      bounds = { from: offset + 1, to: offset + node.nodeSize - 1 };
+    }
+  });
+  return bounds ? findMatches(doc, query).findIndex((match) => match.from >= bounds.from && match.to <= bounds.to) : -1;
+}
 
 function foldText(text) {
   return text.normalize('NFC').toLocaleLowerCase('tr-TR');
@@ -322,47 +334,63 @@ function joinSameList(tr, pos, target) {
   if (nodeBefore?.type === target && nodeAfter?.type === target && canJoin(tr.doc, pos)) tr.join(pos);
 }
 
+// Ardışık listeler kaydedilen belge gibi tek bir dizide görünür.
+const contiguousLists = new Plugin({
+  appendTransaction(transactions, _previous, state) {
+    if (!transactions.some((transaction) => transaction.docChanged)) return null;
+    const boundaries = [];
+    state.doc.forEach((node, position, index) => {
+      if (index > 0 && (node.type === orderedList || node.type === bulletList) && state.doc.child(index - 1).type === node.type) {
+        boundaries.push({ position, type: node.type });
+      }
+    });
+    const tr = state.tr;
+    for (const { position, type } of boundaries.reverse()) joinSameList(tr, position, type);
+    return tr.docChanged ? tr : null;
+  }
+});
+
 export function toggleListCommand(kind) {
   const target = kind === 'numara' ? orderedList : bulletList;
-  return (state, dispatch, view) => {
-    const current = listTypeAt(state);
-    if (current === target) return liftListItem(listItem)(state, dispatch, view);
-    if (current) {
-      // Liste türü değişimi: içinde bulunulan liste düğümünün türü tek adımda değiştirilir.
-      const { $from } = state.selection;
-      for (let depth = $from.depth; depth > 0; depth -= 1) {
-        if ($from.node(depth).type === current) {
-          if (dispatch) {
-            const position = $from.before(depth);
-            const tr = state.tr.setNodeMarkup(position, target);
-            const end = position + tr.doc.nodeAt(position).nodeSize;
-            joinSameList(tr, end, target);
-            joinSameList(tr, position, target);
-            dispatch(tr);
-          }
-          return true;
-        }
-      }
-      return false;
-    }
-    const { $from, $to, anchor, head } = state.selection;
-    const range = $from.blockRange($to);
-    if (!range || range.depth !== 0 || !$from.parent.isTextblock || !$to.parent.isTextblock) return false;
+  return (state, dispatch) => {
+    const { $from, $to, empty, anchor, head } = state.selection;
+    if (!$from.parent.isTextblock || !$to.parent.isTextblock) return false;
+    const previousEnd = !empty && $to.parentOffset === 0
+      ? Selection.findFrom(state.doc.resolve($to.before()), -1, true)?.$head : null;
+    const last = previousEnd && previousEnd.pos >= $from.pos ? previousEnd : $to;
+    const firstIndex = $from.index(0);
+    const lastIndex = last.index(0);
+    const lift = firstIndex === lastIndex && state.doc.child(firstIndex).type === target;
     const items = [];
-    for (let index = range.startIndex; index < range.endIndex; index += 1) {
-      const block = range.parent.child(index);
-      if (block.type !== paragraph && block.type !== heading) return false;
-      items.push(listItem.create(null, paragraph.create(null, block.content)));
+    let before = null;
+    let after = null;
+    for (let index = firstIndex; index <= lastIndex; index += 1) {
+      const block = state.doc.child(index);
+      if (block.type === bulletList || block.type === orderedList) {
+        const start = index === firstIndex ? $from.index(1) : 0;
+        const end = index === lastIndex ? last.index(1) + 1 : block.childCount;
+        if (start > 0) before = block.copy(block.content.cutByIndex(0, start));
+        if (end < block.childCount) after = block.copy(block.content.cutByIndex(end, block.childCount));
+        for (let item = start; item < end; item += 1) items.push(block.child(item));
+      } else {
+        items.push(listItem.create(null, paragraph.create(null, block.content)));
+      }
     }
     if (dispatch) {
-      const list = target.create(null, items);
-      const tr = state.tr.replaceWith(range.start, range.end, list);
-      const start = range.start + 3 + $from.parentOffset;
-      const previousItems = items.slice(0, -1).reduce((size, item) => size + item.nodeSize, 0);
-      const end = range.start + 3 + previousItems + $to.parentOffset;
+      const selected = lift ? items.map((item) => item.firstChild) : items;
+      const list = lift ? null : target.create(null, selected);
+      const startOfContent = $from.before(1) + (before?.nodeSize ?? 0);
+      const replacement = [before, ...(list ? [list] : selected), after].filter(Boolean);
+      const tr = state.tr.replaceWith($from.before(1), last.after(1), replacement);
+      const firstText = startOfContent + (lift ? 1 : 3);
+      const priorSize = selected.slice(0, -1).reduce((size, item) => size + item.nodeSize, 0);
+      const start = firstText + $from.parentOffset;
+      const end = last === $to ? firstText + priorSize + last.parentOffset : tr.mapping.map($to.pos);
       tr.setSelection(TextSelection.create(tr.doc, anchor <= head ? start : end, anchor <= head ? end : start));
-      joinSameList(tr, range.start + list.nodeSize, target);
-      joinSameList(tr, range.start, target);
+      if (list) {
+        joinSameList(tr, startOfContent + list.nodeSize, target);
+        joinSameList(tr, startOfContent, target);
+      }
       dispatch(tr);
     }
     return true;
@@ -473,6 +501,7 @@ export function createSectionEditor(mount, { blocks, label, editable, onDocChang
     doc: docFromBlocks(blocks),
     plugins: [
       history({ depth: 200, newGroupDelay: 600 }),
+      contiguousLists,
       keymap({
         'Mod-z': undo,
         'Mod-y': redo,
@@ -546,13 +575,24 @@ export function selectionInBlock(view) {
   const { from, to, $from, $to, empty } = view.state.selection;
   if (empty || !$from.sameParent($to) || !$from.parent.isTextblock) return null;
   const text = view.state.doc.textBetween(from, to, '');
-  if (!text.trim() || Array.from(text).length > REPORT_REFINEMENT_SELECTION_MAX_CHARS) return null;
   let selectedBlock;
   const blocks = blocksFromDoc(view.state.doc, (node, block) => {
     if (node === $from.parent) selectedBlock = block;
   });
   const blok = blocks.indexOf(selectedBlock);
   if (blok < 0) return null;
-  const baslangic = sanitizeRichTextInput($from.parent.textBetween(0, $from.parentOffset, '')).length;
-  return { from, to, text, position: { blok, baslangic } };
+  const block = $from.parent;
+  const savedText = (node) => runsOf(node, { allowMarks: node.type !== heading }).map(({ metin }) => metin.normalize('NFC')).join('');
+  const whole = savedText(block);
+  const offset = (position) => {
+    const before = savedText(block.cut(0, position));
+    const after = savedText(block.cut(position));
+    return before + after === whole ? before.length : null;
+  };
+  const baslangic = offset($from.parentOffset);
+  const end = offset($to.parentOffset);
+  if (baslangic === null || end === null) return null;
+  const canonicalText = whole.slice(baslangic, end);
+  if (!canonicalText.trim() || Array.from(canonicalText).length > REPORT_REFINEMENT_SELECTION_MAX_CHARS) return null;
+  return { from, to, text, canonicalText, position: { blok, baslangic } };
 }

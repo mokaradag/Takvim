@@ -74,6 +74,19 @@ Rota AI yanıtları `POST /api/mergen-rota/ai/assistant/turns` üzerinden `text/
 
 Bilgin Yönetici Rapor Stüdyosu (Aşama 4I-D) rapor üretimini `POST /api/mergen-rota/ai/reports/executive/drafts` üzerinden aynı biçimde `text/event-stream` olarak akıtır (`X-Accel-Buffering: no`, 15 saniyede bir canlı tutma yorumu); yukarıdaki blok bu ucu da kapsar ve ek yönerge gerekmez. Stüdyo taslakları süreç belleğinde tutulduğundan Stüdyo uçları da §18.14'teki tek süreç kuralına tabidir.
 
+Yerel düzeltme ucu, model ve son kanıt denetimi bitince tek JSON yanıtı gönderir. Yukarıdaki `300s` ayarıyla
+birlikte aşağıdaki alt konumu `location ^~ /rota/` bloğunun içine ekleyin. `800s`, modelin 600 saniye, sıranın
+120 saniye ve son kanıt denetiminin 45 saniye sınırını kurulum ve iletim payıyla karşılar. İletim başlıkları
+üst bloktan devralınır. TEST dağıtımında yolu, yeniden yazma önekini ve arka sunucuyu kendi dağıtımınıza uyarlayın.
+
+```nginx
+    location ~ ^/rota/api/mergen-rota/ai/reports/executive/drafts/[^/]+/refinements$ {
+        rewrite ^/rota(/.*)$ $1 break;
+        proxy_pass http://<ROTA_SERVER>:8008;
+        proxy_read_timeout 800s;
+    }
+```
+
 Daha uzun mevcut zaman aşımları (yukarıdaki `100000` değerleri gibi) uyumludur. Uygulamanın kendi AI zaman aşımları vekile uyum sağlamak için gevşetilmez: yanıtın tamamını arabelleğe alan veya bağlantıyı erken kesen vekilde düzeltme yapılmalıdır. Benzer biçimde vekil özgün ana makineyi ve şemayı iletmezse durum değiştiren AI istekleri tasarım gereği `403 FORBIDDEN` ile reddedilir; çözüm aynı-kaynak denetimini zayıflatmak değil, yukarıdaki iletim başlıklarıdır. Bkz. `docs/YAPAY-ZEKA-PLATFORMU.md` §18.11.
 
 ### Sahada doğrulanan aynı-kaynak tanısı — 28 Eylül 2026

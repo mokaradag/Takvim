@@ -11,6 +11,8 @@
  */
 import { appendFileSync } from 'node:fs';
 import http from 'node:http';
+import { RICH_TEXT_LIMITS } from '../../src/domain/ai/report/reportRichText.js';
+import { MAX_PARAGRAPHS_PER_SECTION } from '../../src/domain/ai/report/reportSectionPlan.js';
 
 const PORT = Number(process.env.STUDYO_UC_PORT || 18741);
 const MODEL = process.env.STUDYO_UC_MODEL || 'studyo-betikli-yazar';
@@ -153,8 +155,18 @@ function refinementResponse(messages) {
     return JSON.stringify({ sozlesme: '4i-duzeltme-1', metin: rewrite(selection) || selection });
   }
   const body = last.slice(last.indexOf('\n') + 1);
-  const paragraphs = body.split(/\n\s*\n/u).map((text) => text.trim()).filter(Boolean);
-  return JSON.stringify({ sozlesme: '4i-duzeltme-1', paragraflar: paragraphs.slice(0, 8).map((text) => ({ metin: rewrite(text) })) });
+  const paragraphs = body.split(/\n\s*\n/u).map((text) => text.trim()).filter(Boolean).map(rewrite);
+  const groups = [];
+  for (const paragraph of paragraphs) {
+    const combined = [groups.at(-1), paragraph].filter(Boolean).join(' ');
+    if (paragraphs.length > MAX_PARAGRAPHS_PER_SECTION && groups.length && Array.from(combined).length <= RICH_TEXT_LIMITS.maxBlockChars) {
+      groups[groups.length - 1] = combined;
+    } else {
+      groups.push(paragraph);
+    }
+  }
+  if (groups.length > MAX_PARAGRAPHS_PER_SECTION || groups.some((text) => Array.from(text).length > RICH_TEXT_LIMITS.maxBlockChars)) return null;
+  return JSON.stringify({ sozlesme: '4i-duzeltme-1', paragraflar: groups.map((metin) => ({ metin })) });
 }
 
 const server = http.createServer((request, response) => {

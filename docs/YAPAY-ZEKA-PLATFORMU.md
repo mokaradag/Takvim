@@ -1603,7 +1603,9 @@ Bu şart, süreç içi üretim hakkı ve silme iptalinin aynı yerde uygulanmas�
 çok örnekli destek için önce paylaşılan üretim kirası ve iptal koordinasyonu gerekir.
 
 **Yönetici Rapor Stüdyosu (Aşama 4I-D).** `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED=true` ve nitelendirilmiş
-`report.writer` profil eşlemesiyle açılır; uçları `/api/mergen-rota/ai/reports/executive/*` altındadır (seçenekler,
+`report.writer` veya `report.writer.quality` profil eşlemesiyle açılır. `Otomatik` seçimi `report.writer` gerektirir.
+Yalnızca kalite profili eşliyse Gelişmiş seçenekler bölümünden `Yüksek kalite` seçilir.
+Uçları `/api/mergen-rota/ai/reports/executive/*` altındadır (seçenekler,
 taslak üretimi ve kendi taslak listesi, taslak okuma/kaydetme/silme, düzeltme, onay, belge). Taslaklar kalıcı
 saklanmaz: süreç belleğinde kullanıcı başına en çok 3, süreç başına en çok 64 taslak, en çok 60 dakika tutulur ve
 süre, yetki ya da kanıt değişiminde içerikleriyle silinir. Bu nedenle Stüdyo uçları da yukarıdaki tek süreç kuralına

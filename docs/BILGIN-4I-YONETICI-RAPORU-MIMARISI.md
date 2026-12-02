@@ -616,7 +616,10 @@ aşamayı ayrı biçim ve metinle gösterir (yalnızca renge dayanmaz). Taslak d
 *düzenlendi*, *incelemede*, *onaylandı*, *süresi doldu*, *geçersiz*. Yapılandırmaya her zaman dönülebilir; taslak varken
 yapılandırmanın değişmesi "yeniden oluşturma gerekir" uyarısı verir, taslak kendiliğinden silinmez. Not rızasının geri
 çekilmesi taslağı sunucuda hemen siler. Kaydedilmemiş düzenleme ya da süren üretim varken sayfadan ayrılma tarayıcı
-onayı ister; taslak kimliği (içerik değil) yalnızca sekme belleğinde tutulur (tarayıcı deposu kullanılmaz); sayfa yenilenince kullanıcının kendi etkin taslağı `GET /api/mergen-rota/ai/reports/executive/drafts` ile yalnızca üstveri olarak bulunur ve güncel yeniden doğrulamayla açılır.
+onayı ister. Uygulama içi gezinmede başarısız olan son kayıt, aynı kullanıcı ve taslak için taslağın kalan ömrü
+boyunca sekme belleğinde tutulur ve yalnızca başarılı sunucu doğrulamasından sonra yeniden gösterilir. Sayfa
+yenilenince kullanıcının kendi etkin taslağı `GET /api/mergen-rota/ai/reports/executive/drafts` ile yalnızca üstveri
+olarak bulunur ve güncel yeniden doğrulamayla açılır. Tarayıcı deposu kullanılmaz.
 
 ### 13.2 Yapılandırma sözleşmesi (`4i-studyo-1`)
 
@@ -625,7 +628,7 @@ bağlı bölümler, okur kitlesi, üslup, en çok 600 karakterlik güvenilmez ed
 (görsel tercihi, Ekler, kapak varyantı) ve `kunye` (kullanıcıya ait kapak başlığı/alt başlığı). Doğrulama
 `src/domain/ai/report/reportStudioConfig.js` içindedir ve 4I-A doğrulayıcısını yeniden kullanır. Stüdyo’nun
 `ekip:` seçicisi ekip listesiyle aynı yazımı kullanır. Kanıt kapsamı çözümlenen adı `secici: ekip_adi` ile taşır.
-Önceki 4I-A istekleri düz ekip adlarını korur.
+Önceki 4I-A istekleri düz ekip adlarını korur. Stüdyo `direktorluk:` seçicisini yetkili dizindeki adla tam eşleştirir.
 
 | Denetim | Gerçek etkisi |
 | --- | --- |
