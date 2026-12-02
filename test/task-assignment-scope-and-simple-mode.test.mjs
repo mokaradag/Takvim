@@ -148,6 +148,26 @@ test('geniş proje seçimi yönetici/ilgisiz yetkiler vermez', () => {
   assert.equal(hasTaskAssignmentScope({}), false);
 });
 
+test('görev oluşturucusunun atama yetkisi mevcut ve önerilen Sicilleri kapsar', () => {
+  const state = { ...executiveState(), currentUser: { id: '100' } };
+  const task = {
+    id: 't-scope', projectId: SCOPE_PROJECT.id, createdBySicil: '100',
+    assigneeIds: ['200'], assigneeCount: 1
+  };
+  state.tasks = [task];
+  for (const scope of [[200, 300], new Set([200, 300])]) {
+    state.assignmentScopeSicils = scope;
+    assert.equal(resolveTaskMutationAccess(state, task.id).canManageAssignees, true);
+    assert.equal(resolveTaskMutationAccess(state, task.id, { assigneeIds: ['300'] }).ok, true);
+    assert.equal(resolveTaskMutationAccess(state, task.id, { assigneeIds: ['400'] }).code, 'TASK_CREATOR_FIELD_FORBIDDEN');
+  }
+  state.assignmentScopeSicils = [300];
+  const content = resolveTaskMutationAccess(state, task.id, { task: 'Başlık' });
+  assert.equal(content.scope, 'CREATOR');
+  assert.equal(content.canManageAssignees, false);
+  assert.equal(resolveTaskMutationAccess(state, task.id, { assigneeIds: ['300'] }).ok, false);
+});
+
 test('görev atama kapsamı sunucuda YENİDEN doğrulanır', () => {
   const repository = read('src/server/repository/sqlAppRepository.js');
   const body = repository.slice(

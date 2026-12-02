@@ -434,7 +434,8 @@ function taskAssigneeIdentityVisible(db, task, project, assigneeSicil, sicil, is
       && String(row.ProjectCode).toUpperCase() === String(project.ProjectCode || '').toUpperCase()))
     || db.projectAccess.some((row) => row.IsActive && row.Sicil === sicil
       && ['FULL', 'READ'].includes(row.AccessLevel) && sameGuid(row.ProjectId, task.ProjectId));
-  return broadVisibility || assigneeSicil === sicil || Number(task.CreatedBySicil) === Number(sicil)
+  return broadVisibility || assigneeSicil === sicil
+    || (task.CreatedBySicil != null && Number(task.CreatedBySicil) === Number(sicil))
     || db.executiveScope.some((scope) => scope.ManagerSicil === sicil && scope.EmployeeSicil === assigneeSicil);
 }
 

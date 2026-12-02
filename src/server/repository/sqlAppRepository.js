@@ -2024,7 +2024,8 @@ async function commitTask(executor, actor, task, correlationId, {
     if (!sameSicilSet(submittedAssigneeSicils, visibleAssigneeSicils)) {
       // Onay sorumlu listesini ve görev sürümünü birlikte değiştirir. Eski bir
       // içerik taslağı yeniden açılabilir; güncel sürümdeki eksik liste reddedilir.
-      if (!task.assigneeMutation && encodeVersion(before.RowVersion) !== task.version) {
+      if (!task.assigneeMutation && (encodeVersion(before.RowVersion) !== task.version
+        || encodeVersion((await taskRow(executor, taskId))?.RowVersion) !== task.version)) {
         throw new ServerPersistenceError('CONFLICT', 'Görev başka bir kullanıcı tarafından değiştirildi. Verileri yeniden yükleyin.');
       }
       throw new ServerPersistenceError(

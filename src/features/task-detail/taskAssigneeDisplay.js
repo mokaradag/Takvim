@@ -16,22 +16,26 @@ export function taskAssigneeDisplayNames(task = {}) {
 export function resolveTaskAssigneeDisplayRecords(task = {}, people = [], includeTaskScopedNames = false) {
   const peopleById = new Map((people || []).map((person) => [String(person.id), person]));
   const taskIdentitiesByName = new Map();
+  const taskIdentitiesBySicil = new Map();
   for (const identity of task.assigneeAvatarIdentities || []) {
     const name = assigneeNameKey(identity?.name);
     const employeeNo = String(identity?.employeeNo ?? '').trim();
     if (!name || !employeeNo) continue;
     if (!taskIdentitiesByName.has(name)) taskIdentitiesByName.set(name, []);
-    taskIdentitiesByName.get(name).push({ name, employeeNo });
+    const person = { name, employeeNo };
+    taskIdentitiesByName.get(name).push(person);
+    taskIdentitiesBySicil.set(employeeNo, person);
   }
   const records = [];
 
   for (const id of task.assigneeIds || []) {
-    const person = peopleById.get(String(id));
-    if (!person) continue;
-    records.push({ key: `person:${person.id}`, id: person.id, name: person.name, person });
-    const identities = taskIdentitiesByName.get(assigneeNameKey(person.name)) || [];
-    const matching = identities.findIndex((identity) => identity.employeeNo === String(person.employeeNo || person.id));
-    if (matching >= 0) identities.splice(matching, 1);
+    const directoryPerson = peopleById.get(String(id));
+    const taskPerson = taskIdentitiesBySicil.get(String(directoryPerson?.employeeNo || id));
+    const person = directoryPerson || taskPerson || null;
+    const name = person?.name || String(id);
+    records.push({ key: `person:${id}`, id, name, person });
+    const identities = taskIdentitiesByName.get(taskPerson?.name);
+    if (identities) identities.splice(identities.indexOf(taskPerson), 1);
   }
 
   const names = includeTaskScopedNames ? taskAssigneeDisplayNames(task) : cleanNames(task.sorumlu);
@@ -84,10 +88,8 @@ export function filterTaskAssigneeCandidates(people = [], selectedAssignees = []
  * Kurumsal dizin aramasından seçilen kişinin rehber kaydı biçimi.
  *
  * Kurum dışı kişi anlık görüntü rehberinde BULUNMAZ (bkz. directoryClient.js).
- * Yalnızca Sicili yamaya yazmak kişiyi ekliyor ama adını ve fotoğraf kimliğini
- * düşürüyordu: `resolveTaskAssigneeDisplayRecords` bilinmeyen kimliği atlıyor,
- * kişi hem arama sonuçlarından hem sorumlu listesinden kaydedip yeniden
- * yükleyene kadar kayboluyordu. Kimlik yine Sicil'dir; ad yalnızca gösterilir.
+ * Sicille birlikte adı ve fotoğraf kimliğini taşımak, kayıt öncesinde
+ * sorumlu listesinde kişinin Sicil yerine adıyla gösterilmesini sağlar.
  */
 export function directoryPersonRecord(person = {}) {
   const sicil = String(person?.sicil ?? '').trim();
@@ -122,12 +124,12 @@ export function withDirectoryPeople(people = [], directoryPeople = []) {
 export function taskAssigneeMutationPatch(task = {}, people = [], nextAssigneeIds = []) {
   const uniqueIds = [...new Set((nextAssigneeIds || []).map((id) => String(id)).filter(Boolean))];
   const peopleById = new Map((people || []).map((person) => [String(person.id), person]));
-  const unresolvedNames = resolveTaskAssigneeDisplayRecords(task, people, true)
-    .filter((record) => record.id == null)
-    .map((record) => record.name);
+  const records = resolveTaskAssigneeDisplayRecords(task, people, true);
+  const existingNames = new Map(records.filter((record) => record.id != null)
+    .map((record) => [String(record.id), record.name]));
   const names = [
-    ...uniqueIds.map((id) => peopleById.get(id)?.name).filter(Boolean),
-    ...unresolvedNames
+    ...uniqueIds.map((id) => peopleById.get(id)?.name || existingNames.get(id)).filter(Boolean),
+    ...records.filter((record) => record.id == null).map((record) => record.name)
   ];
 
   return {

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { executeTaskCreation } from '../src/state/taskCreationPolicy.js';
+import { resolveTaskMutationAccess } from '../src/state/projectWritePolicy.js';
 import { commitTaskEditorEdits } from '../src/state/taskEditorCommit.js';
 import { createActualStack, DEFAULT_CALENDAR_ID } from './helpers/actualStack.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
@@ -469,6 +470,67 @@ test('görevi oluşturan kullanıcı iki atama onayından sonra içeriği ve tar
     assert.deepEqual(current().assigneeIds, expectedIds);
     assert.deepEqual(stack.db.taskAssignees, assignments);
     assert.deepEqual(stack.db.taskAssignmentCoordinations, approvals);
+  } finally { await stack.dispose(); }
+});
+
+test('görev satırı okunduktan sonra gelen atama onayı eski içerik taslağına CONFLICT döndürür', async () => {
+  const stack = await createActualStack(seed(), { sicil: ORDINARY, corporateWbsSource: false });
+  const reachedAssignees = Promise.withResolvers();
+  const resumeSave = Promise.withResolvers();
+  let saved;
+  try {
+    const request = await store.createAssignmentCoordination({
+      taskId: TASK_ID, assigneeSicils: [EXTERNAL], message: 'Destek'
+    });
+    const task = stack.state.tasks.find((item) => item.id === TASK_ID);
+    stack.db.queryBarrier = {
+      match: (sql) => {
+        if (!sql.includes('SELECT ta.Sicil') || !sql.includes('WHERE ta.TaskId = @taskId')) return false;
+        reachedAssignees.resolve();
+        return true;
+      },
+      entered: 0,
+      released: resumeSave.promise
+    };
+    saved = stack.repository.commitChanges({ taskUpserts: [{ ...task, task: 'Onaydan önce hazırlanan başlık' }] })
+      .then(() => null, (error) => error);
+    await Promise.race([
+      reachedAssignees.promise,
+      saved.then((error) => { throw error || new Error('Kayıt sorumlu doğrulamasına ulaşmadı.'); })
+    ]);
+    const approved = await asUser(UNIT_MANAGER, () =>
+      store.decideAssignmentCoordination(request.items[0].id, { decision: 'APPROVE' }));
+    assert.equal(approved.outcome, 'APPROVED');
+    assert.deepEqual(assigneesOf(stack, TASK_ID), [ORDINARY, EXTERNAL]);
+    resumeSave.resolve();
+    assert.equal((await saved)?.code, 'CONFLICT');
+  } finally {
+    resumeSave.resolve();
+    await saved;
+    await stack.dispose();
+  }
+});
+
+test('READ hibesindeki görünür sorumlular, yöneticiye kapsam dışı görevi düzenleme hakkı vermez', async () => {
+  const data = seed({
+    projectAccess: [{ ProjectId: PROJECT_ID, Sicil: EXECUTIVE, AccessLevel: 'READ' }]
+  });
+  data.tasks.find((item) => item.TaskId === OTHER_TASK_ID).CreatedBySicil = ORDINARY;
+  data.taskAssignees.push({ TaskId: OTHER_TASK_ID, Sicil: EXTERNAL });
+  data.people = data.people.filter((person) => person.Sicil !== EXTERNAL);
+  const stack = await createActualStack(data, { sicil: EXECUTIVE, corporateWbsSource: false });
+  try {
+    const task = stack.state.tasks.find((item) => item.id === OTHER_TASK_ID);
+    assert.deepEqual(task.assigneeIds, [EXTERNAL, TEAM_MEMBER].map(String));
+    assert.equal(task.assigneeCount, task.assigneeIds.length);
+    const patch = { task: 'Yeni başlık' };
+    assert.equal(resolveTaskMutationAccess(stack.state, task.id, patch).ok, false);
+    await assert.rejects(stack.repository.commitChanges({ taskUpserts: [{ ...task, ...patch }] }),
+      { code: 'FORBIDDEN' });
+    const scoped = { ...stack.state, tasks: [{ ...task, isCurrentUserAssignee: true }] };
+    const assigneeAccess = resolveTaskMutationAccess(scoped, task.id, patch);
+    assert.equal(assigneeAccess.scope, 'ASSIGNEE');
+    assert.equal(assigneeAccess.canManageAssignees, false);
   } finally { await stack.dispose(); }
 });
 

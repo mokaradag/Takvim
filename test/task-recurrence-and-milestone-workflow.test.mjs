@@ -43,6 +43,31 @@ test('yeni şablon ve tekrarlar tek kalıcı istekle oluşur; yeniden üretim ko
   } finally { await stack.dispose(); }
 });
 
+test('mevcut şablonun genel rehber dışındaki görünür sorumlusu bütün yinelemelere yazılır', async () => {
+  const data = seed();
+  data.tasks = [{
+    TaskId: taskId, ProjectId: projectId, WbsId: wbsId, Title: 'Ortak seri',
+    PlannedStart: '2026-09-07', PlannedFinish: '2026-09-07', PlannedDurationDays: 1,
+    TargetFinish: '2026-09-07', RecurrenceRule: 'FREQ=WEEKLY;COUNT=3'
+  }];
+  data.taskAssignees = [owner, assignee].map((Sicil) => ({ TaskId: taskId, Sicil }));
+  const stack = await createActualStack(data, { sicil: owner, corporateWbsSource: false });
+  try {
+    const result = await stack.persistence.mutate('task/series', (current) => {
+      const template = current.tasks.find((task) => task.id === taskId);
+      const scoped = { ...current, people: current.people.filter((person) => person.id !== String(assignee)) };
+      return { type: 'task/add-many', tasks: createRecurringTasks(scoped, template) };
+    });
+    assert.equal(result.ok, true, result.error?.message);
+    const children = stack.state.tasks.filter((task) => task.recurrenceParentId === taskId);
+    assert.equal(children.length, 2);
+    for (const child of children) {
+      assert.deepEqual(child.assigneeIds, [owner, assignee].map(String));
+      assert.deepEqual(child.sorumlu, [owner, assignee].map((sicil) => `Kişi ${sicil}`));
+    }
+  } finally { await stack.dispose(); }
+});
+
 test('geçersiz yeni seri kalıcı yazılmaz ve yeniden denenecek taslak korunur', async () => {
   const stack = await createActualStack(seed(), { sicil: owner, corporateWbsSource: false });
   try {

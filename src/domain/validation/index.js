@@ -163,7 +163,13 @@ export function normalizeTaskReferences(task, context = {}) {
     : explicitAssigneeNames.filter((name) => peopleByName.has(name));
   const hasTaskScopedCoAssignees = taskScopedAssigneeNames.length > 0
     && Number(task.assigneeCount ?? assigneeIds.length) > directoryAssigneeNames.length;
-  const assigneeNames = hasTaskScopedCoAssignees ? taskScopedAssigneeNames : directoryAssigneeNames;
+  const retainedAvatars = canonicalAssigneePatch && Array.isArray(task.assigneeAvatarIdentities)
+    ? task.assigneeAvatarIdentities.filter((identity) => assigneeIds.includes(String(identity?.employeeNo)))
+    : null;
+  const namesBySicil = retainedAvatars && new Map(retainedAvatars.map(({ employeeNo, name }) => [String(employeeNo), name]));
+  const assigneeNames = canonicalAssigneePatch
+    ? assigneeIds.map((id) => peopleById.get(id)?.name || namesBySicil?.get(id) || id)
+    : (hasTaskScopedCoAssignees ? taskScopedAssigneeNames : directoryAssigneeNames);
 
   const requestedWbs = task.wbsId ? wbsById.get(task.wbsId) : null;
   const validRequestedWbs = requestedWbs && requestedWbs.projectId === project?.id ? requestedWbs : null;
@@ -180,6 +186,11 @@ export function normalizeTaskReferences(task, context = {}) {
     // arayüz katalogda karşılığı olan bir kimlik görür.
     priority: normalizePriorityId(task.priority),
     assigneeIds,
+    ...(canonicalAssigneePatch && {
+      assigneeCount: assigneeIds.length,
+      assigneeDisplayNames: assigneeNames,
+      ...(retainedAvatars && { assigneeAvatarIdentities: retainedAvatars })
+    }),
     sorumlu: assigneeNames,
     wbsId: validRequestedWbs?.id || defaultWbs?.id || null,
     deps: task.deps || []

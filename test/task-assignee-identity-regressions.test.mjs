@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { appStateReducer } from '../src/state/appState.js';
 import { normalizeTaskReferences } from '../src/domain/validation/index.js';
 import { normalizeTaskAssigneePatch } from '../src/features/task-detail/taskAssigneePatch.js';
 
@@ -79,7 +80,10 @@ test('görev kapsamındaki Sicil korunur, yama yeni Sicili görünüm verileriyl
     assigneeIdsCanonical: true,
     assigneeCount: 2,
     assigneeDisplayNames: ['Tekil Ad', 'Rehber Dışı'],
-    assigneeAvatarIdentities: [{ name: 'Rehber Dışı', employeeNo: '402' }]
+    assigneeAvatarIdentities: [
+      { name: 'Rehber Dışı', employeeNo: '401' },
+      { name: 'Maskeli', employeeNo: '402' }
+    ]
   };
   const scoped = { ...context, taskScopedAssigneeIds: [401, '0', '2147483648', 'hatalı'] };
   const result = normalizeTaskReferences(task, scoped);
@@ -93,6 +97,33 @@ test('boş yetkili kimlik listesi yeniden normalleştirmede aynı adlı rehber k
   const first = normalizeTaskReferences(task, scoped);
   assert.deepEqual(first.sorumlu, ['Tekil Ad']);
   assert.deepEqual(normalizeTaskReferences(first, scoped).assigneeIds, []);
+});
+
+test('yerel sorumlu yamaları adları, sayıyı ve fotoğraf kimliklerini yeni listeyle eşler', () => {
+  const avatar = { name: 'Rehber Dışı', employeeNo: '401' };
+  const state = { ...context, tasks: [{
+    id: 'task-1',
+    projectId: 'project-1',
+    assigneeIds: ['300', '401'],
+    assigneeDisplayNames: ['Tekil Ad', avatar.name],
+    assigneeAvatarIdentities: [avatar],
+    assigneeCount: 2
+  }] };
+  const update = (assigneeIds) => appStateReducer(state, {
+    type: 'task/update', id: 'task-1', patch: { assigneeIds }
+  }).tasks[0];
+  for (const [ids, names, avatars] of [
+    [['300', '401', '200'], ['Tekil Ad', avatar.name, 'Aynı Ad'], [avatar]],
+    [['300'], ['Tekil Ad'], []],
+    [[], [], []]
+  ]) {
+    const task = update(ids);
+    assert.deepEqual(task.assigneeIds, ids);
+    assert.deepEqual(task.sorumlu, names);
+    assert.deepEqual(task.assigneeDisplayNames, names);
+    assert.equal(task.assigneeCount, ids.length);
+    assert.deepEqual(task.assigneeAvatarIdentities, avatars);
+  }
 });
 
 test("görev çekmecesi açık kayda kadar normal yamayı hazırlıkta tutar", () => {
