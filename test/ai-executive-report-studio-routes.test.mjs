@@ -146,3 +146,37 @@ test('HTTP gövde süresi: yarım kalan istek 408 ve içeriksiz hata döndürür
   assert.equal(result.status, 408);
   assert.equal((await result.json()).error.code, 'STUDIO_BODY_TIMEOUT');
 });
+
+test('HTTP gövdesi: biçimli Unicode belge sınır içinde kalır ve silme yalnızca JSON gövde kabul eder', async () => {
+  const { readStudioBody, readOptionalStudioBody, STUDIO_SAVE_BODY_BYTES } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const { RICH_TEXT_SCHEMA, validateRichTextDocument } = await import('../src/domain/ai/report/reportRichText.js');
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const belge = {
+    sema: RICH_TEXT_SCHEMA,
+    bolumler: ids.map((kimlik) => ({ kimlik, bloklar: Array.from({ length: 40 }, () => ({
+      tur: 'paragraf',
+      parcalar: Array.from({ length: 64 }, (_, index) => ({
+        metin: '🗓', kalin: true, italik: true, ...(index % 2 ? { alti_cizili: true } : {})
+      }))
+    })) }))
+  };
+  const body = JSON.stringify({ surum: 1, belge });
+  assert.ok(Buffer.byteLength(body) > 512 * 1024);
+  const request = new Request(ORIGIN, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body });
+  const parsed = await readStudioBody(request, { maxBytes: STUDIO_SAVE_BODY_BYTES });
+  assert.equal(validateRichTextDocument(parsed.belge, { sectionIds: ids }).bolumler.length, 6);
+  const wrongType = new Request(ORIGIN, { method: 'DELETE', headers: { 'content-type': 'text/plain' }, body: '{"neden":"riza_geri_cekildi"}' });
+  await assert.rejects(readOptionalStudioBody(wrongType), (error) => error.details?.reason === 'CONTENT_TYPE');
+  assert.equal(await readOptionalStudioBody(new Request(ORIGIN, { method: 'DELETE' })), null);
+});
+
+test('HTTP gövdesi: bağlantısı kesilen istek iptal olarak sınıflandırılır', async () => {
+  const { readStudioBody } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const controller = new AbortController();
+  const request = new Request(ORIGIN, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: new ReadableStream(), duplex: 'half', signal: controller.signal
+  });
+  const pending = readStudioBody(request);
+  controller.abort();
+  await assert.rejects(pending, (error) => error.code === 'AI_CANCELLED');
+});

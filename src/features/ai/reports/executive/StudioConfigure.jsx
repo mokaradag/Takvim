@@ -1,8 +1,10 @@
 'use client';
 import React, { useId, useMemo, useState } from 'react';
+import { businessDate } from '../../../../domain/calendar/businessDate.js';
 import { Icons } from '../../../../components/icons';
 import { SearchableSelect } from '../../../../components/SearchableSelect';
 import {
+  REPORT_EDITORIAL_DEFAULTS,
   REPORT_EDITORIAL_REQUEST_MAX_CHARS,
   REPORT_AUDIENCES,
   REPORT_PROSE_STYLES
@@ -12,9 +14,10 @@ import {
   STUDIO_OPTIONS,
   STUDIO_PRESETS,
   STUDIO_SUBTITLE_MAX_CHARS,
-  STUDIO_TITLE_MAX_CHARS
+  STUDIO_TITLE_MAX_CHARS,
+  studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { formatDayRange, preflightStudioConfig, summarizeStudioConfig } from './studioModel.js';
+import { formatDayRange, limitStudioText, preflightStudioConfig, summarizeStudioConfig } from './studioModel.js';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
 /**
@@ -45,8 +48,11 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
     request.karsilastirma && request.karsilastirma !== 'yok' ? 1 : 0,
     request.notlar === 'dahil' ? 1 : 0,
     config.yazim.yonetici_istegi ? 1 : 0,
+    config.yazim.model !== 'otomatik' ? 1 : 0,
+    config.yazim.hedef_kitle && config.yazim.hedef_kitle !== REPORT_EDITORIAL_DEFAULTS.hedef_kitle ? 1 : 0,
+    config.yazim.uslup && config.yazim.uslup !== REPORT_EDITORIAL_DEFAULTS.uslup ? 1 : 0,
     config.sunum.gorseller !== 'temel' || config.sunum.kapak !== 'koyu' || !config.sunum.ekler ? 1 : 0,
-    config.kunye?.baslik ? 1 : 0
+    config.kunye?.baslik || config.kunye?.alt_baslik ? 1 : 0
   ].reduce((sum, value) => sum + value, 0);
   const noModel = modelChoices.length === 0;
   const selectedModelAvailable = modelChoices.some((choice) => choice.kimlik === config.yazim.model);
@@ -71,7 +77,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
 
       <section className="ers-card" aria-labelledby="ers-basic-title">
         <div className="ers-section-head"><h3 id="ers-basic-title">Rapor</h3></div>
-        <PeriodField options={options} config={config} onChange={onChange} error={check.ok ? null : (check.field === 'donem' ? check.message : null)}
+        <PeriodField today={businessDate(new Date(now))} config={config} onChange={onChange} error={check.ok ? null : (check.field === 'donem' ? check.message : null)}
           resolved={check.ok ? check.normalized.istek.donem : null} />
         <ScopeField options={options} config={config} onChange={onChange} />
         <DetailField config={config} onChange={onChange} />
@@ -101,7 +107,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
     <aside className="ers-configure-side" aria-label="Rapor özeti">
       <div className="ers-summary">
         <div className="ers-summary-cover">
-          <CoverPreview variant={config.sunum.kapak} reportType={request.rapor_turu} title={config.kunye?.baslik || DEFAULT_REPORT_TITLE}
+          <CoverPreview variant={config.sunum.kapak} reportType={request.rapor_turu} title={config.kunye?.baslik || DEFAULT_REPORT_TITLE} subtitle={config.kunye?.alt_baslik}
             period={check.ok ? formatDayRange(check.normalized.istek.donem.baslangic, check.normalized.istek.donem.bitis) : ''}
             scope={summary.find((line) => line.kimlik === 'kapsam')?.deger.replace(/^[^:]+:\s*/u, '') ?? ''} size="sm" />
         </div>
@@ -144,10 +150,10 @@ function Segmented({ labelledBy, value, items, onChange, name }) {
   </div>;
 }
 
-function PeriodField({ options, config, onChange, error, resolved }) {
+function PeriodField({ today, config, onChange, error, resolved }) {
   const id = useId();
   const request = config.istek;
-  const shortcuts = options.kisayollar ?? [];
+  const shortcuts = useMemo(() => studioPeriodShortcuts(today), [today]);
   const setType = (rapor_turu) => {
     const next = { ...request, rapor_turu };
     if (rapor_turu === 'ozel') {
@@ -297,9 +303,9 @@ function NarrativeField({ config, onChange }) {
     <label className="ers-field">
       <span className="ers-field-head"><span className="ers-field-label">Ek editoryal istek (isteğe bağlı)</span>
         <span className="ers-field-hint">{Array.from(text).length}/{REPORT_EDITORIAL_REQUEST_MAX_CHARS}</span></span>
-      <textarea className="ers-textarea" rows={3} maxLength={REPORT_EDITORIAL_REQUEST_MAX_CHARS} value={text}
+      <textarea className="ers-textarea" rows={3} value={text}
         placeholder="Örn. Kuzey hattındaki koordinasyon ihtiyacını daha görünür anlat."
-        onChange={(event) => onChange(update(config, ['yazim', 'yonetici_istegi'], event.target.value.replace(/[\r\n]+/gu, ' ')))} />
+        onChange={(event) => onChange(update(config, ['yazim', 'yonetici_istegi'], limitStudioText(event.target.value.replace(/[\r\n]+/gu, ' '), REPORT_EDITORIAL_REQUEST_MAX_CHARS)))} />
       <small className="ers-hint">Yalnızca üslup ve vurguya uygulanır; kanıt, sayı, yetki ve zorunlu açıklamaları değiştiremez.</small>
     </label>
   </fieldset>;
@@ -373,7 +379,7 @@ function PresentationField({ config, onChange }) {
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
         {STUDIO_OPTIONS.kapaklar.map((variant) => <label key={variant} className={`ers-cover-option${sunum.kapak === variant ? ' is-active' : ''}`}>
           <input type="radio" name={`${id}-kapak`} value={variant} checked={sunum.kapak === variant} onChange={() => onChange(update(config, ['sunum', 'kapak'], variant))} />
-          <CoverPreview variant={variant} reportType={config.istek.rapor_turu} title={config.kunye?.baslik || DEFAULT_REPORT_TITLE} size="xs" decorative />
+          <CoverPreview variant={variant} reportType={config.istek.rapor_turu} title={config.kunye?.baslik || DEFAULT_REPORT_TITLE} subtitle={config.kunye?.alt_baslik} size="xs" decorative />
           <span>{STUDIO_LABELS.kapak[variant]}</span>
         </label>)}
       </div>
@@ -381,13 +387,13 @@ function PresentationField({ config, onChange }) {
     <div className="ers-two">
       <label className="ers-field">
         <span className="ers-field-label">Kapak başlığı</span>
-        <input className="ers-input" type="text" maxLength={STUDIO_TITLE_MAX_CHARS} placeholder={DEFAULT_REPORT_TITLE} value={config.kunye?.baslik ?? ''}
-          onChange={(event) => onChange(update(config, ['kunye', 'baslik'], event.target.value))} />
+        <input className="ers-input" type="text" placeholder={DEFAULT_REPORT_TITLE} value={config.kunye?.baslik ?? ''}
+          onChange={(event) => onChange(update(config, ['kunye', 'baslik'], limitStudioText(event.target.value, STUDIO_TITLE_MAX_CHARS)))} />
       </label>
       <label className="ers-field">
         <span className="ers-field-label">Alt başlık</span>
-        <input className="ers-input" type="text" maxLength={STUDIO_SUBTITLE_MAX_CHARS} placeholder="Varsayılan: kapsam adı" value={config.kunye?.alt_baslik ?? ''}
-          onChange={(event) => onChange(update(config, ['kunye', 'alt_baslik'], event.target.value))} />
+        <input className="ers-input" type="text" placeholder="Varsayılan: kapsam adı" value={config.kunye?.alt_baslik ?? ''}
+          onChange={(event) => onChange(update(config, ['kunye', 'alt_baslik'], limitStudioText(event.target.value, STUDIO_SUBTITLE_MAX_CHARS)))} />
       </label>
     </div>
   </fieldset>;

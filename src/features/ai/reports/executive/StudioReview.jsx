@@ -2,8 +2,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
-import { sectionNumber } from './studioModel.js';
-import { DiffView, EvidenceItem, RichBlocks } from './StudioVisuals.jsx';
+import { formatApprovalTime, sectionNumber } from './studioModel.js';
+import { ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
 /**
  * İncele ve Onayla aşaması. "İncelendi" yöneticinin gerekli insan incelemesini yaptığı anlamına gelir; Bilgin'in her
@@ -26,8 +26,11 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
   const [busy, setBusy] = useState(false);
   const approved = draft.durum === 'onaylandi';
   const allReviewed = reviewedCount === reviewable.length && reviewable.length > 0;
+  const statementKey = `${draft.kimlik}/${draft.surum}/${reviewedCount}`;
+  const statementAccepted = allReviewed && statement === statementKey;
 
   useEffect(() => { setMode('metin'); setShowEvidence(false); }, [selected]);
+  useEffect(() => { setStatement(null); }, [statementKey]);
 
   const section = sections.find((item) => item.kimlik === selected) ?? reviewable[0];
   const meta = section ? metaById.get(section.kimlik) : null;
@@ -38,18 +41,18 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
   const toggleReviewed = async () => {
     if (!section || busy || readOnly) return;
     setBusy(true);
-    const saved = await onReviewed(section.kimlik, !meta.incelendi);
+    const saved = await onReviewed(section.kimlik, !meta.incelendi, draft.surum);
     setBusy(false);
     if (saved && !meta.incelendi) {
       const next = reviewable.find((item) => item.kimlik !== section.kimlik && !metaById.get(item.kimlik)?.incelendi);
-      if (next) setSelected(next.kimlik);
+      if (next) setSelected((current) => current === section.kimlik ? next.kimlik : current);
     }
   };
 
   const approve = async () => {
-    if (!statement || busy || readOnly) return;
+    if (!statementAccepted || busy || readOnly) return;
     setBusy(true);
-    await onApprove();
+    await onApprove(draft.surum);
     setBusy(false);
   };
 
@@ -98,19 +101,22 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
           {mode === 'fark' && original
             ? <DiffView before={richTextSectionText(original)} after={richTextSectionText(section)} labelBefore="Model taslağı" labelAfter="Güncel metin" />
             : <RichBlocks blocks={section.bloklar} />}
-          {section.kimlik === 'yonetici_degerlendirmesi' && section.one_cikan_tespit && <p className="ers-review-highlight"><strong>Öne Çıkan Tespit:</strong> {section.one_cikan_tespit}</p>}
+          {mode === 'fark' && original && original.one_cikan_tespit !== section.one_cikan_tespit
+            ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
+              <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />
+            </div>
+            : section.one_cikan_tespit && <p className="ers-review-highlight"><strong>Öne Çıkan Tespit:</strong> {section.one_cikan_tespit}</p>}
         </div>
         {meta.aciklamalar.length > 0 && <section className="ers-review-block">
           <h5><Icons.Shield size={12} aria-hidden="true" /> Bu bölümde karşılanması gereken bütünlük açıklamaları</h5>
-          <ul className="ers-disclosures">{meta.aciklamalar.map((item) => <li key={item.kimlik}>{item.etiket}</li>)}</ul>
+          <ul className="ers-disclosures">{meta.aciklamalar.map((item) => <li key={item.kimlik}><ReviewDisclosure item={item} /></li>)}</ul>
           <p className="ers-hint">Metnin bu açıklamaları hâlâ doğal dille karşıladığını kontrol edin; özellikle düzenlenen bölümlerde.</p>
         </section>}
         {claims.length > 0 && <section className="ers-review-block">
           <h5>Yazarın kanıt beyanları ({claims.length})</h5>
           <p className="ers-hint">Beyan edilen kanıt göndergeleri inceleme yardımıdır; olgusal doğruluğun kanıtı değildir.</p>
-          <ul className="ers-claims">{claims.slice(0, 20).map((claim, index) => <li key={index} className="ers-claim is-static">
-            <span className={`ers-claim-class is-${claim.sinif}`}>{claim.sinif === 'nesnel_olgu' ? 'Olgu' : claim.sinif === 'desteklenen_yorum' ? 'Yorum' : 'Dil'}</span>
-            <span className="ers-claim-quote">“{claim.alinti}”</span><span className="ers-claim-refs">{claim.kanitlar.join(', ')}</span>
+          <ul className="ers-claims">{claims.map((claim, index) => <li key={index} className="ers-claim is-static">
+            <ClaimSummary claim={claim} />
           </li>)}</ul>
         </section>}
         <section className="ers-review-block">
@@ -130,19 +136,20 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
       <aside className={`ers-approval${allReviewed ? ' is-ready' : ''}${approved ? ' is-approved' : ''}`} aria-labelledby="ers-approval-title">
         <h4 id="ers-approval-title">{approved ? 'Rapor onaylandı' : 'Son onay'}</h4>
         {approved ? <>
-          <p><Icons.Check size={14} aria-hidden="true" /> Sürüm {draft.onay?.surum} · {draft.onay?.an ? new Date(draft.onay.an).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' }) : ''}</p>
+          <p><Icons.Check size={14} aria-hidden="true" /> Sürüm {draft.onay?.surum} · {formatApprovalTime(draft.onay?.an)}</p>
           <p className="ers-hint">Onay bu sürüme ve kanıt kesitine bağlıdır. Metin değişirse onay kendiliğinden düşer.</p>
         </> : <>
           <ul className="ers-approval-checks">
             <li className={allReviewed ? 'is-ok' : ''}>{allReviewed ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Circle size={13} aria-hidden="true" />} Bütün bölümler incelendi</li>
-            <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Kaynak ve Yöntem Notu ile bütünlük açıklamaları belgede kalır</li>
+            <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Kaynak ve Yöntem Notu belgede kalır</li>
+            <li>Bölümlerdeki zorunlu bütünlük açıklamalarını incelemede doğrulayın</li>
             <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Yetki ve kanıt onay anında sunucuda yeniden doğrulanır</li>
           </ul>
           <label className={`ers-statement${!allReviewed ? ' is-disabled' : ''}`}>
-            <input type="checkbox" checked={statement} disabled={!allReviewed || readOnly} onChange={(event) => setStatement(event.target.checked)} />
+            <input type="checkbox" checked={statementAccepted} disabled={!allReviewed || readOnly || busy} onChange={(event) => setStatement(event.target.checked ? statementKey : null)} />
             <span>Bölümleri ve maddi ifadeleri yetkili kanıtla karşılaştırarak inceledim. Onayın, metindeki her ifadenin Bilgin tarafından bağımsız doğrulandığı anlamına gelmediğini biliyorum.</span>
           </label>
-          <button type="button" className="ers-generate" disabled={!allReviewed || !statement || busy || readOnly} onClick={approve}>
+          <button type="button" className="ers-generate" disabled={!statementAccepted || busy || readOnly} onClick={approve}>
             <Icons.Shield size={15} aria-hidden="true" /><span>Raporu onayla</span>
           </button>
         </>}

@@ -23,7 +23,7 @@ import {
   studioPeriodShortcuts,
   validateStudioConfig
 } from '../../../domain/ai/report/reportStudioConfig.js';
-import { formatTurkishDay, formatTurkishRange } from '../../../domain/ai/report/reportWriterPrompt.js';
+import { formatTurkishDay, formatTurkishRange, projectEvidencePackageForWriter } from '../../../domain/ai/report/reportWriterPrompt.js';
 import { businessDate } from '../../../domain/calendar/businessDate.js';
 import { ORGANIZATION_PATH_SEPARATOR, UNASSIGNED_DIRECTORATE, UNASSIGNED_DIRECTORATE_LABEL } from '../../../domain/organization/organizationHierarchy.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
@@ -39,7 +39,7 @@ import { ToolError } from '../tools/toolErrors.js';
 import { readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
 import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, renderExecutiveReportDocx } from './reportDocx.js';
 import { buildExecutiveReportEvidence, studioTeamSelector } from './reportEvidence.js';
-import { loadStudioAssets } from './reportStudioAssets.js';
+import { loadStudioAssets, StudioAssetError } from './reportStudioAssets.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, validateStudioDocument } from './reportStudioDraft.js';
 import {
   acquireStudioGeneration,
@@ -53,7 +53,7 @@ import {
   removeStudioDraft,
   STUDIO_DRAFT_LIMITS
 } from './reportStudioStore.js';
-import { REPORT_WRITER_QUALITY, REPORT_WRITER_SAMPLING, writeExecutiveReportDraft } from './reportWriter.js';
+import { assessReportWriterModelIdentity, REPORT_WRITER_QUALITY, REPORT_WRITER_SAMPLING, throwIfAbnormalFinishReason, writeExecutiveReportDraft } from './reportWriter.js';
 
 /**
  * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu sunucu düzenlemesi.
@@ -200,9 +200,9 @@ function orgKey(member, level) {
   return `${dir}${ORGANIZATION_PATH_SEPARATOR}${dept}${ORGANIZATION_PATH_SEPARATOR}${unit}`;
 }
 
-function orgLabel(key) {
+function orgLabel(key, level) {
   const parts = key.split(ORGANIZATION_PATH_SEPARATOR).map((part) => (part === UNASSIGNED_DIRECTORATE ? UNASSIGNED_DIRECTORATE_LABEL : part));
-  const name = parts.at(-1) || UNASSIGNED_DIRECTORATE_LABEL;
+  const name = parts.at(-1) || (level === 'birim' ? 'Birim tanımsız' : 'Müdürlük tanımsız');
   return { etiket: name, ust: parts.slice(0, -1).filter(Boolean).join(' › ') || null };
 }
 
@@ -238,9 +238,13 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
   const executive = Boolean(auth.isExecutive);
   const admin = Boolean(auth.isSystemAdmin);
   const managed = rosterResult.members.filter((member) => member.sicil !== sicil && member.scopeType !== 'SELF');
+  const catalog = admin
+    ? await turn.sql(bounded, (executor) => readReportScopeRoster(executor, scope, { maxRows: MAX_ROSTER_OPTIONS, mode: 'admin_catalog' }))
+    : rosterResult;
+  const eligiblePeople = admin ? catalog.members.filter((member) => member.sicil !== sicil) : managed;
   const people = collate([
     ...(self?.name ? [{ deger: String(sicil), etiket: self.name, ust: 'Kendim' }] : [{ deger: String(sicil), etiket: 'Kendim', ust: null }]),
-    ...(executive || admin ? managed.filter((member) => member.name).map((member) => ({ deger: String(member.sicil), etiket: member.name, ust: member.team || member.unit || null })) : [])
+    ...(executive || admin ? eligiblePeople.filter((member) => member.name).map((member) => ({ deger: String(member.sicil), etiket: member.name, ust: member.team || member.unit || null })) : [])
   ]);
   const projects = collate(projectResult.rows.map((row) => ({
     deger: canonicalActualId(row.ProjectId),
@@ -251,9 +255,9 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
   const teams = executive
     ? collate([...new Set(managed.map((member) => member.team).filter(Boolean))].map((team) => ({ deger: studioTeamSelector(team), etiket: team, ust: null })))
     : [];
-  const orgPool = admin ? rosterResult.members : managed;
+  const orgPool = admin ? catalog.members : managed;
   const orgOptions = (level) => (executive || admin
-    ? collate([...new Set(orgPool.map((member) => orgKey(member, level)))].map((key) => ({ deger: key, ...orgLabel(key) })))
+    ? collate([...new Set(orgPool.map((member) => orgKey(member, level)))].map((key) => ({ deger: key, ...orgLabel(key, level) })))
     : []);
   return {
     ...base,
@@ -269,7 +273,7 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     },
     kapsamUyarilari: {
       projeListesiKisaltildi: projectResult.truncated,
-      kadroListesiKisaltildi: rosterResult.truncated
+      kadroListesiKisaltildi: rosterResult.truncated || catalog.truncated
     },
     kisayollar: studioPeriodShortcuts(today)
   };
@@ -396,15 +400,21 @@ function dayText(value) {
   return formatTurkishDay(value.slice(0, 10)) ?? null;
 }
 
-function derivedSummary(item) {
+function derivedSummary(item, evidenceById) {
   const value = isPlainObject(item.deger) ? item.deger : {};
   if (item.tur === 'karsilastirma') {
-    return `Bu dönem ${value.mevcut ?? '—'}, önceki dönem ${value.onceki ?? '—'}${Number.isFinite(value.yuzde_degisim) ? ` (%${value.yuzde_degisim})` : ''}`;
+    const [current, previous] = (item.girdiler ?? []).map((id) => evidenceById.get(id));
+    const percentage = Number.isFinite(value.yuzde_degisim)
+      ? ' (%' + value.yuzde_degisim + ')'
+      : value.yuzde_nedeni === 'sifir_payda' ? ' · önceki değer sıfır, yüzde hesaplanmadı'
+        : value.yuzde_nedeni === 'kismi_gorunurluk' ? ' · kapsam kısmi, yüzde hesaplanmadı' : '';
+    return [current?.etiket, (current?.zaman ?? 'Bu dönem') + ': ' + (value.mevcut ?? '—'),
+      (previous?.zaman ?? 'Önceki dönem') + ': ' + (value.onceki ?? '—')].filter(Boolean).join(' · ') + percentage;
   }
   if (item.tur === 'gecikme_payi') return `${value.geciken ?? '—'} / ${value.acik ?? '—'} açık görev (%${value.oran_yuzde ?? '—'})`;
   if (item.tur === 'tarihsiz_tamamlanma_uyarisi') return `${value.tarihsiz_tamamlanan ?? '—'} görev`;
   if (item.tur === 'kismi_gorunurluk_uyarisi') return `${value.kismi_proje_sayisi ?? '—'} kısmi erişimli proje`;
-  if (item.tur === 'kilometre_tasi_ozeti') return `Toplam ${value.toplam ?? '—'}, açık ${value.acik ?? '—'}, geciken ${value.geciken ?? '—'}`;
+  if (item.tur === 'kilometre_tasi_ozeti') return `Toplam ${value.toplam ?? '—'}, açık ${value.acik ?? '—'}, geciken ${value.geciken ?? '—'}, dönemde tamamlanan ${value.donemde_tamamlanan ?? '—'}`;
   return null;
 }
 
@@ -412,11 +422,13 @@ function derivedSummary(item) {
 function evidenceView(pkg) {
   const taskTitles = new Map(pkg.kanitlar.filter((item) => item.tur === 'gorev' && typeof item.gorev === 'string')
     .map((item) => [String(item.gorev).toLowerCase(), item.kesit_sonrasi_degisti ? 'Veri anından sonra değişen görev' : item.baslik]));
+  const projectedById = new Map(projectEvidencePackageForWriter(pkg).kanitlar.map((item) => [item.id, item]));
   const items = pkg.kanitlar.map((item) => {
     if (item.tur === 'olcu') {
       return {
         kimlik: item.id, tur: 'olcu', etiket: MEASURE_LABELS[item.olcu] ?? item.olcu,
         deger: Number.isSafeInteger(item.deger) ? item.deger : null,
+        kapsam: [item.sorumlu, item.ekip, item.direktorluk, item.mudurluk, item.birim, ...(item.kapsam ?? [])].filter(Boolean).join(' · '),
         zaman: item.donem ? formatTurkishRange(item.donem.baslangic, item.donem.bitis) : 'Veri anı itibarıyla',
         kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial'
       };
@@ -426,7 +438,9 @@ function evidenceView(pkg) {
       return {
         kimlik: item.id, tur: 'gorev',
         baslik: postCutoff ? 'Veri anından sonra değişen görev' : item.baslik,
-        proje: postCutoff ? null : (item.proje_adi || item.proje || null),
+        proje: postCutoff ? null : (item.proje || item.proje_adi || null),
+        tamamlandigiProje: item.tamamlandigi_proje ?? null,
+        bagimliliklar: projectedById.get(item.id)?.bagimliliklar ?? null,
         durum: postCutoff ? null : (STATUS_LABELS[item.durum] ?? null),
         oncelik: postCutoff ? null : (PRIORITY_LABELS[item.oncelik] ?? null),
         hedefBitis: postCutoff ? null : dayText(item.hedef_bitis),
@@ -445,7 +459,12 @@ function evidenceView(pkg) {
         kimlik: item.id, tur: 'not',
         gorev: taskTitles.get(String(item.gorev ?? '').toLowerCase()) ?? null,
         metin: item.metin,
-        kayitZamani: item.kayit_zamani ? dayText(item.kayit_zamani) : null,
+        gorevKaniti: projectedById.get(item.id)?.gorev_kaniti ?? null,
+        proje: item.proje ?? null,
+        kayitZamani: item.kayit_zamani ?? null,
+        sonrakiDegisiklik: item.sonraki_degisiklik_zamani ?? null,
+        surumSira: item.surum_sira ?? null,
+        toplamSurum: item.toplam_surum ?? null,
         kirpildi: item.kirpildi === true,
         yonergeIceriyor: item.guvenilmez_yonerge_iceriyor === true,
         surum: item.surum_tipi ?? null
@@ -456,14 +475,23 @@ function evidenceView(pkg) {
       return {
         kimlik: item.id, tur: 'hareket', etiket: 'Dönem hareket özeti',
         zaman: item.donem ? formatTurkishRange(item.donem.baslangic, item.donem.bitis) : null,
-        ozet: `${summary.toplam_hareket ?? '—'} hareket; ${summary.tamamlanan_gorev ?? '—'} tamamlanan, ${summary.olusturulan_gorev ?? '—'} oluşturulan görev`,
+        ozet: [
+          [summary.toplam_hareket, 'hareket'],
+          [summary.etkilenen_gorev, 'etkilenen görev'],
+          [summary.tamamlanan_gorev, 'tamamlanan görev'],
+          [summary.olusturulan_gorev, 'oluşturulan görev'],
+          [summary.silinen_gorev, 'silinen görev'],
+          [summary.yeniden_acilan_gorev, 'yeniden açılan görev'],
+          [summary.yalnizca_guncellenen_gorev, 'yalnızca güncellenen görev']
+        ].map(([value, label]) => (value ?? '—') + ' ' + label).join(' · '),
         kismi: item.kayit_kapsami === 'partial'
       };
     }
     return { kimlik: item.id, tur: item.tur };
   });
+  const evidenceById = new Map(items.map((item) => [item.kimlik, item]));
   const derived = (pkg.turetilmis || []).map((item) => ({
-    kimlik: item.id, tur: 'turetilmis', etiket: DERIVED_LABELS[item.tur] ?? item.tur, ozet: derivedSummary(item), kosul: item.kosul ?? null
+    kimlik: item.id, tur: 'turetilmis', etiket: DERIVED_LABELS[item.tur] ?? item.tur, ozet: derivedSummary(item, evidenceById), kosul: item.kosul ?? null
   }));
   return [...items, ...derived];
 }
@@ -481,7 +509,10 @@ function configEcho(entry) {
   const editorial = entry.yazim.editoryal;
   return {
     sema: entry.yapilandirmaSemasi,
-    istek: entry.istekGirdisi,
+    istek: {
+      ...entry.istekGirdisi,
+      donem: { baslangic: entry.istek.donem.baslangic, bitis: entry.istek.donem.bitis }
+    },
     yazim: {
       kapali_bolumler: [...entry.yazim.kapali_bolumler],
       model: entry.yazim.model,
@@ -505,11 +536,11 @@ function draftView(entry, style, now) {
   const originalClaims = entry.draft.iddialar.map((claim) => ({
     bolum: claim.bolum, paragraf: claim.paragraf, alinti: claim.alinti, sinif: claim.sinif, kanitlar: [...claim.kanitlar], bulundu: claim.alinti_bulundu
   }));
+  const edited = new Set(editedSectionIds(entry.ozgunBelge, entry.belge));
   const presentation = buildExecutiveReportPresentation({
     style, evidencePackage: entry.evidencePackage, plan: entry.plan,
-    secenekler: { ...docxOptions(entry), ...(approved ? { onay: 'onaylandi', onayAni: entry.onay.an, taslakSurumu: entry.surum } : {}) }
+    secenekler: { ...docxOptions(entry), ...(approved ? { onay: 'onaylandi', onayAni: entry.onay.an, taslakSurumu: entry.surum, duzenlenenBolumler: [...edited] } : {}) }
   });
-  const edited = new Set(editedSectionIds(entry.ozgunBelge, entry.belge));
   const planById = new Map(entry.plan.bolumler.map((section) => [section.kimlik, section]));
   const originalById = new Map(entry.draft.bolumler.map((section) => [section.kimlik, section]));
   return {
@@ -537,7 +568,13 @@ function draftView(entry, style, now) {
     bolumler: entry.belge.bolumler.map((section) => {
       const planSection = planById.get(section.kimlik);
       const original = originalById.get(section.kimlik);
-      const refs = new Set([...(planSection?.odak_kanitlar ?? []), ...(original?.paragraflar ?? []).flatMap((paragraph) => paragraph.kanitlar)]);
+      const disclosures = planSection?.zorunlu_aciklamalar ?? [];
+      const refs = new Set([
+        ...(planSection?.odak_kanitlar ?? []),
+        ...(original?.paragraflar ?? []).flatMap((paragraph) => paragraph.kanitlar),
+        ...(original?.one_cikan_tespit?.kanitlar ?? []),
+        ...disclosures.flatMap((item) => item.kanitlar)
+      ]);
       return {
         kimlik: section.kimlik,
         baslik: planSection?.baslik ?? section.kimlik,
@@ -546,9 +583,10 @@ function draftView(entry, style, now) {
         incelendi: sectionReviewed(entry, section),
         sozcuk: richTextWordCount(section),
         sozcukAraligi: planSection?.sozcuk_araligi ?? null,
-        aciklamalar: (planSection?.zorunlu_aciklamalar ?? []).map((entryItem) => ({
+        aciklamalar: disclosures.map((entryItem) => ({
           kimlik: entryItem.kimlik,
           etiket: entryItem.kimlik.startsWith('celiski_') ? 'Kanıtlar arasında çelişki' : (DISCLOSURE_LABELS[entryItem.kimlik] ?? entryItem.kimlik),
+          ...(entryItem.kimlik.startsWith('celiski_') ? { yonerge: entryItem.yonerge } : {}),
           kanitlar: [...entryItem.kanitlar]
         })),
         kanitlar: [...refs]
@@ -606,6 +644,15 @@ async function readPreparer(sicil, deps, signal) {
   }
 }
 
+async function requireStudioAssets(deps) {
+  try {
+    return await deps.loadAssets();
+  } catch (error) {
+    if (!(error instanceof StudioAssetError)) throw error;
+    throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal rapor stili ya da şablonu yüklenemedi. Sistem yöneticinize başvurun.');
+  }
+}
+
 function mapGenerationError(error) {
   if (error instanceof StudioConfigError || error instanceof ReportRequestError) {
     return new StudioError('STUDIO_INVALID_CONFIG', error.message, { alanlar: [...(error.details ?? [])].slice(0, 8) });
@@ -640,12 +687,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   if (!choices.some((choice) => choice.kimlik === studio.yazim.model)) {
     throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil.', { model: studio.yazim.model });
   }
-  let assets;
-  try {
-    assets = await deps.loadAssets();
-  } catch {
-    throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal rapor stili ya da şablonu yüklenemedi. Sistem yöneticinize başvurun.');
-  }
+  const assets = await requireStudioAssets(deps);
   stage('yapilandirma', 'tamamlandi');
   const token = acquireStudioGeneration(sicil);
   if (!token) throw new StudioError('STUDIO_GENERATION_IN_PROGRESS', 'Zaten süren bir rapor üretiminiz var. Tamamlanmasını bekleyin ya da iptal edin.');
@@ -724,9 +766,10 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       duzeltmeSayisi: 0,
       revizyonlar: [{ surum: 1, an: new Date(nowMs).toISOString(), neden: 'olusturma', bolumler: [], belge: originalDocument }]
     };
+    const view = draftView(entry, assets.style, nowMs);
     putStudioDraft(entry, nowMs);
     stage('taslak', 'tamamlandi');
-    return draftView(entry, assets.style, nowMs);
+    return view;
   } finally {
     releaseStudioGeneration(sicil, token);
   }
@@ -759,7 +802,7 @@ export async function readStudioDraft({ draftId, signal = null, deps: overrides 
   const sicil = await trustedSicil(deps);
   requireStudio(deps);
   lookup(draftId, sicil, deps);
-  const assets = await deps.loadAssets();
+  const assets = await requireStudioAssets(deps);
   const entry = lookup(draftId, sicil, deps);
   const live = requireValid(entry, await revalidateEntry(entry, deps, signal), deps, signal);
   return draftView(live, assets.style, deps.now().getTime());
@@ -885,7 +928,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     if (entry.duzeltmeSayisi >= STUDIO_DRAFT_LIMITS.maxRefinementsPerDraft) {
       throw new StudioError('STUDIO_REFINEMENT_LIMIT', 'Bu taslak için düzeltme isteği sınırına ulaşıldı.');
     }
-    const assets = await deps.loadAssets();
+    const assets = await requireStudioAssets(deps);
     lookup(draftId, sicil, deps);
     requireVersion(entry, body);
     refinementSignal.throwIfAborted();
@@ -935,9 +978,12 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     }
     lookup(draftId, sicil, deps);
     requireValid(entry, await revalidateEntry(entry, deps, refinementSignal), deps, refinementSignal);
+    requireVersion(entry, body);
+    const identity = assessReportWriterModelIdentity(result);
+    throwIfAbnormalFinishReason(result.finishReason);
     let proposal;
     try {
-      proposal = parseRefinementResponse(result.text, { scope: body.kapsam });
+      proposal = parseRefinementResponse(result.text, { scope: body.kapsam, selectionText: selection ?? '' });
     } catch (error) {
       if (error instanceof ReportRefinementError) {
         throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, { details: { reason: 'REPORT_REFINEMENT_INVALID', refinementReason: error.reason } });
@@ -955,7 +1001,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
       ...(selection ? { secim: selection } : {}),
       oneri: proposal,
       model: {
-        bildirilenModel: typeof result.model === 'string' ? result.model : null,
+        bildirilenModel: identity.reported,
         kullanim: result.usage ?? null,
         kalanDuzeltme: Math.max(0, STUDIO_DRAFT_LIMITS.maxRefinementsPerDraft - entry.duzeltmeSayisi)
       }
@@ -1001,7 +1047,7 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
   if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'surum')) throw invalidRequest('govde');
   requireVersion(candidate, body);
   if (!approvalValid(candidate)) throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
-  const [assets, logos] = await Promise.all([deps.loadAssets(), deps.loadLogos()]);
+  const [assets, logos] = await Promise.all([requireStudioAssets(deps), deps.loadLogos()]);
   const current = lookup(draftId, sicil, deps);
   const entry = requireValid(current, await revalidateEntry(current, deps, signal), deps, signal);
   requireVersion(entry, body);
@@ -1041,5 +1087,5 @@ export async function discardStudioDraft({ draftId, body = null, deps: overrides
   const deps = withDeps(overrides);
   const sicil = await trustedSicil(deps);
   const reason = body?.neden === 'riza_geri_cekildi' ? 'riza_geri_cekildi' : 'silindi';
-  return { silindi: removeStudioDraft(draftId, sicil, reason) };
+  return { silindi: removeStudioDraft(draftId, sicil, reason, deps.now().getTime()) };
 }

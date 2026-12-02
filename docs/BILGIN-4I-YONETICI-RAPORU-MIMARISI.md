@@ -665,7 +665,7 @@ Karar: **süreç içi, sınırlı, kullanıcıya yalıtılmış geçici depo** (
 zaten tek Node sürecine yönlendirilmek zorundadır (Yapay Zekâ Platformu §18.14); imzalı/şifreli zarf yeni anahtar
 yönetimi, büyük şifreli yük ve eski onaylı zarfın yeniden oynatılmasını engellemek için yine sunucu durumu gerektirirdi.
 Sınırlar: 60 dakikalık mutlak ömür (uzatılmaz), kullanıcı başına 3, süreç başına 64 taslak, taslak başına 12 sürüm ve
-12 düzeltme; zamanlayıcısız tembel süpürme; süreç yeniden başlarsa taslak "süresi doldu" olur.
+12 düzeltme. Süresi dolan taslak etkin bir istek olmasa da bellekten silinir. Yeni raporun açılması, önceki taslağın süresini uzatmaz. Süreç yeniden başlarsa geçici taslaklar kaybolur.
 
 Yeniden doğrulama: her içerik döndüren işlemde kanıt paketi **taslağın kendi veri anıyla** ve aynı istekle güvenilir
 oturumdan yeniden kurulur; kanonik özeti dondurulmuş paketle karşılaştırılır. Zamanın ilerlemesi taslağı bozmaz;

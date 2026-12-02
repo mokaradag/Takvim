@@ -89,6 +89,22 @@ export function sanitizeRichTextInput(text) {
   return wellFormed.normalize('NFC').replace(LINE_BREAKS, ' ').replace(/\t/gu, ' ').replace(STRIPPABLE_CHARS, '');
 }
 
+/** Boş paragraflar yalnızca iki numaralı listeyi ayırdığında belge yapısının parçasıdır. */
+export function compactRichTextBlocks(blocks) {
+  const kept = [];
+  let separator = false;
+  for (const block of blocks) {
+    if (!RENDERABLE_CHAR.test(block.parcalar.map((run) => run.metin).join(''))) {
+      separator ||= block.tur === 'paragraf';
+      continue;
+    }
+    if (separator && kept.at(-1)?.tur === 'numara' && block.tur === 'numara') kept.push({ tur: 'paragraf', parcalar: [] });
+    kept.push(block);
+    separator = false;
+  }
+  return kept;
+}
+
 function sameMarks(left, right) {
   return RICH_TEXT_MARKS.every((mark) => Boolean(left[mark]) === Boolean(right[mark]));
 }
@@ -148,10 +164,9 @@ export function validateRichTextDocument(document, { sectionIds }) {
       const text = parcalar.map((run) => run.metin).join('');
       const limit = block.tur === 'alt_baslik' ? RICH_TEXT_LIMITS.maxHeadingChars : RICH_TEXT_LIMITS.maxBlockChars;
       if (codePoints(text) > limit) throw new RichTextError('RICH_TEXT_LIMIT', blockPath);
-      if (!RENDERABLE_CHAR.test(text)) return null;
-      totalChars += codePoints(text);
+      if (RENDERABLE_CHAR.test(text)) totalChars += codePoints(text);
       return { tur: block.tur, parcalar };
-    }).filter(Boolean);
+    });
     let highlight = null;
     if (Object.hasOwn(section, 'one_cikan_tespit') && section.one_cikan_tespit !== undefined && section.one_cikan_tespit !== null) {
       if (section.kimlik !== HIGHLIGHT_SECTION) throw new RichTextError('RICH_TEXT_SCHEMA', `${path}.one_cikan_tespit`);
@@ -162,7 +177,7 @@ export function validateRichTextDocument(document, { sectionIds }) {
       highlight = RENDERABLE_CHAR.test(normalized) ? normalized : null;
       if (highlight) totalChars += codePoints(highlight);
     }
-    return { kimlik: section.kimlik, bloklar: blocks, one_cikan_tespit: highlight };
+    return { kimlik: section.kimlik, bloklar: compactRichTextBlocks(blocks), one_cikan_tespit: highlight };
   });
   if (totalChars > RICH_TEXT_LIMITS.maxDocumentChars) throw new RichTextError('RICH_TEXT_LIMIT', '$');
   return deepFreeze({ sema: RICH_TEXT_SCHEMA, bolumler: out });

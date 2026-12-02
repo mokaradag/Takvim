@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { STUDIO_LABELS } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { formatApprovalTime } from './studioModel.js';
 import { CoverPreview } from './StudioVisuals.jsx';
 
 /**
@@ -32,7 +33,7 @@ export function StudioDownload({ draft, onDownload, onNew, onEdit }) {
   };
   return <div className="ers-download">
     <div className="ers-download-cover">
-      <CoverPreview variant={config.sunum.kapak} reportType={config.istek.rapor_turu} title={draft.rapor.baslik || ''} period={draft.rapor.donem} scope={draft.rapor.kapsam} size="lg" />
+      <CoverPreview variant={config.sunum.kapak} reportType={config.istek.rapor_turu} title={draft.rapor.baslik || ''} subtitle={draft.rapor.altBaslik} period={draft.rapor.donem} scope={draft.rapor.kapsam} size="lg" />
     </div>
     <div className="ers-download-copy">
       <span className="ers-eyebrow"><span className="ers-eyebrow-mark" aria-hidden="true" />Onaylı kurumsal rapor</span>
@@ -40,7 +41,7 @@ export function StudioDownload({ draft, onDownload, onNew, onEdit }) {
       <dl className="ers-download-facts">
         <div><dt>Dönem</dt><dd>{draft.rapor.donem}</dd></div>
         <div><dt>Kapsam</dt><dd>{draft.rapor.kapsam}</dd></div>
-        <div><dt>Onay</dt><dd>{draft.onay ? `Sürüm ${draft.onay.surum} · ${new Date(draft.onay.an).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })}` : '—'}</dd></div>
+        <div><dt>Onay</dt><dd>{draft.onay ? `Sürüm ${draft.onay.surum} · ${formatApprovalTime(draft.onay.an)}` : '—'}</dd></div>
         <div><dt>Yönetici düzenlemesi</dt><dd>{edited.length ? edited.map((section) => section.baslik).join(', ') : 'Yok'}</dd></div>
         <div><dt>Kapak ve sunum</dt><dd>{STUDIO_LABELS.kapak[config.sunum.kapak]} · {STUDIO_LABELS.gorseller[config.sunum.gorseller]}</dd></div>
         <div><dt>Model</dt><dd>{draft.model.profil}{draft.model.bildirilenModel ? ` · ${draft.model.bildirilenModel}` : ''} · yazım 1, düzeltme {draft.model.duzeltmeCagrisi}</dd></div>

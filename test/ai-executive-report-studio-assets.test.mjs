@@ -3,9 +3,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { readZipEntries } from './helpers/docxPackage.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
+const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
 const { loadStudioAssets, resetStudioAssetsForTests, StudioAssetError } = await import('../src/server/ai/report/reportStudioAssets.js');
 
 test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başarısız yükleme yeniden denenebilir', async (t) => {
@@ -33,6 +35,12 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'stil');
 
   await writeFile(stylePath, style);
+  const broken = readZipEntries(template);
+  broken.set('[Content_Types].xml', Buffer.from('<Other/>'));
+  await writeFile(templatePath, writeOoxmlPackage([...broken]));
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  await writeFile(templatePath, template);
   const assets = await loadStudioAssets();
   assert.deepEqual(assets.template, template);
   assert.ok(Object.isFrozen(assets.style));

@@ -1015,7 +1015,7 @@ function reportScopeRoster(db, params) {
   const rosterText = String(params.rosterText || '');
   const rosterHierarchyKey = String(params.rosterHierarchyKey || '');
   const rosterScopeType = String(params.rosterScopeType || '');
-  const isExecutiveTeamMode = ['all', 'team_level', 'team_name'].includes(mode);
+  const isExecutiveTeamMode = ['all', 'team_level', 'team_name', 'named_team'].includes(mode);
   const bySicil = new Map((db.people || []).map((person) => [Number(person.Sicil), person]));
   const raw = [];
   const pushPerson = (person, scopeType) => {
@@ -1055,6 +1055,8 @@ function reportScopeRoster(db, params) {
     if (mode === 'all' || mode === 'team_level') return true;
     if (mode === 'person_sicil') return row.Sicil === rosterSicil;
     if (mode === 'person_name') return Boolean(row.DisplayName && fold(row.DisplayName) === foldedText);
+    if (mode === 'admin_catalog') return isAdmin;
+    if (mode === 'named_team') return Boolean(row.Team && fold(row.Team) === foldedText);
     if (mode === 'team_name') {
       if (hasExactTeamMatch) return Boolean(row.Team && fold(row.Team) === foldedText);
       return Boolean(row.Unit && fold(row.Unit) === foldedText);
@@ -1096,7 +1098,7 @@ function reportProjectOptions(db, params) {
     if (!project) continue;
     rows.push({ ProjectId: project.ProjectId, ProjectName: project.ProjectName, ProjectCode: project.ProjectCode, ...access });
   }
-  rows.sort((a, b) => String(a.ProjectName || '').localeCompare(String(b.ProjectName || ''), 'tr-TR') || String(a.ProjectId).localeCompare(String(b.ProjectId)));
+  rows.sort((a, b) => String(a.ProjectName || '').localeCompare(String(b.ProjectName || ''), 'tr-TR') || sqlGuidSortKey(a.ProjectId).localeCompare(sqlGuidSortKey(b.ProjectId)));
   return [[{ Total: rows.length }], rows.slice(0, Number(params.maxProjectOptions))];
 }
 

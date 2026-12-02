@@ -95,9 +95,7 @@ const TEAM_LEVEL_ALIASES = Object.freeze({
 // `foldText` Türkçe diakritikleri kaldırdığından tam ekip takma adları normalleştirilmiş biçimde tutulur.
 const FULL_TEAM_ALIASES = new Set(['ekibim', 'tum_ekip', 'tum ekip', 'team']);
 export function studioTeamSelector(team) {
-  const foldedName = foldText(team);
-  return FULL_TEAM_ALIASES.has(foldedName) || Object.hasOwn(TEAM_LEVEL_ALIASES, foldedName) || team.startsWith(REPORT_NAMED_TEAM_PREFIX)
-    ? `${REPORT_NAMED_TEAM_PREFIX}${team}` : team;
+  return REPORT_NAMED_TEAM_PREFIX + team;
 }
 
 const REPORT_SCOPE_ROSTER_MAX_ROWS = 500;
@@ -363,7 +361,7 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
     if (tur === 'ekip') {
       if (requestedLevel) return { mode: 'team_level', includeSelf: false, scopeType: requestedLevel };
       if (fullTeam) return { mode: 'all', includeSelf: false };
-      return { mode: 'team_name', includeSelf: false, text: requested };
+      return { mode: explicitTeam ? 'named_team' : 'team_name', includeSelf: false, text: requested };
     }
     const meta = ORG_LEVEL_META[tur];
     return {
@@ -1290,12 +1288,12 @@ export async function buildExecutiveReportEvidence({
     // Hedef tarihi geçmiş yüksek/kritik açık görevler seçimden bağımsız olarak anlatı kanıtında kalır.
     const taskSelection = normalizedRequest.gorev_secimi ?? null;
     const selectionFlags = (task) => ({
-      priority: task.priority,
+      priority: task._postCutoffModified ? null : task.priority,
       completedInPeriod: task._completedInPeriod === true,
       open: !task._postCutoffModified && task.status !== 'done',
       overdue: task._overdue === true,
       dueSoon: task._dueSoon === true,
-      milestone: task.milestone === true
+      milestone: !task._postCutoffModified && task.milestone === true
     });
     let selectionMatched = prioritizedTasks.length;
     let selectionRiskFloor = 0;
@@ -1629,7 +1627,10 @@ export async function buildExecutiveReportEvidence({
 
     // 10. Önceliklendirilmiş görev kanıtlarını kur.
     const maxTasks = effectiveLimits.maxSelectedTasks;
-    const selectedTasks = narrativeTasks.slice(0, maxTasks);
+    const selectedTasks = taskSelection
+      ? [...narrativeTasks.filter((task) => isReportTaskRiskFloor(selectionFlags(task))),
+        ...narrativeTasks.filter((task) => !isReportTaskRiskFloor(selectionFlags(task)))].slice(0, maxTasks)
+      : narrativeTasks.slice(0, maxTasks);
     const taskCandidates = selectedTasks.map((task) => {
       const project = projects.get(task.projectId);
       const deps = dependencyMap.get(task.id);

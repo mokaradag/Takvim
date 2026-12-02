@@ -18,7 +18,13 @@ const DELAY = Math.max(0, Math.min(60000, Number(process.env.STUDYO_UC_GECIKME_M
 const LOG = process.env.STUDYO_UC_KAYIT || null;
 let sequence = 0;
 
-const record = (row) => { if (LOG) appendFileSync(LOG, `${JSON.stringify({ at: new Date().toISOString(), ...row })}\n`); };
+const record = (row) => {
+  if (!LOG) return;
+  try { appendFileSync(LOG, `${JSON.stringify({ at: new Date().toISOString(), ...row })}\n`); } catch {
+    process.exitCode = 1;
+    console.error('Stüdyo çağrı kaydı yazılamadı.');
+  }
+};
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Önsözlü iletinin ilk JSON gövdesini ayrıştırır (önsöz satırları atlanır). */
@@ -155,11 +161,17 @@ const server = http.createServer((request, response) => {
   const send = (status, value) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); };
   if (request.method === 'GET' && request.url.endsWith('/models')) return send(200, { object: 'list', data: [{ id: MODEL, object: 'model' }] });
   if (request.method !== 'POST' || !request.url.endsWith('/chat/completions')) return send(404, { error: { message: 'not found' } });
+  request.setEncoding('utf8');
   let raw = '';
+  let bytes = 0;
   // İstemci (uygulama) isteği iptal ederse yanıt yazılmaz; okunabilir akışın kendiliğinden kapanması iptal sayılmaz.
   let aborted = false;
   response.on('close', () => { if (!response.writableFinished) aborted = true; });
-  request.on('data', (chunk) => { raw += chunk; if (raw.length > 4_000_000) request.destroy(); });
+  request.on('data', (chunk) => {
+    bytes += Buffer.byteLength(chunk);
+    if (bytes > 4_000_000) request.destroy();
+    else raw += chunk;
+  });
   request.on('end', async () => {
     let body;
     try { body = JSON.parse(raw); } catch { return send(400, { error: { message: 'bad json' } }); }

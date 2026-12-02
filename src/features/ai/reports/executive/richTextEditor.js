@@ -2,10 +2,12 @@ import { baseKeymap, chainCommands, setBlockType, toggleMark } from 'prosemirror
 import { history, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Schema, Slice } from 'prosemirror-model';
-import { liftListItem, splitListItem, wrapInList } from 'prosemirror-schema-list';
-import { EditorState, Plugin, PluginKey } from 'prosemirror-state';
+import { liftListItem, splitListItem } from 'prosemirror-schema-list';
+import { EditorState, Plugin, PluginKey, TextSelection } from 'prosemirror-state';
+import { canJoin } from 'prosemirror-transform';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
-import { RICH_TEXT_LIMITS, sanitizeRichTextInput } from '../../../../domain/ai/report/reportRichText.js';
+import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
+import { compactRichTextBlocks, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 
 /**
  * Yönetici Rapor Stüdyosu zengin metin düzenleyicisi (ProseMirror çekirdeği; yalnızca istemci).
@@ -111,7 +113,7 @@ export function blocksFromDoc(doc) {
       });
     }
   });
-  return blocks.filter((block) => block.parcalar.some((run) => run.metin.trim()));
+  return compactRichTextBlocks(blocks);
 }
 
 function inlineNodes(runs, { allowMarks = true } = {}) {
@@ -147,39 +149,32 @@ export function docFromBlocks(blocks) {
 // ------------------------------------------------------------------ bul ve değiştir
 
 const findKey = new PluginKey('ers-bul');
-
-/** Türkçe duyarlı, uzunluğu koruyan küçük harf eşlemesi (konumlar metinle hizalı kalır). */
-function foldChar(char) {
-  const lower = char.toLocaleLowerCase('tr-TR');
-  return lower.length === char.length ? lower : char;
-}
+const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
 
 function foldText(text) {
-  let out = '';
-  for (const char of text) out += foldChar(char);
-  return out;
+  return text.normalize('NFC').toLocaleLowerCase('tr-TR');
 }
 
 /** Belgedeki eşleşmeler (metin bloğu içinde; bloklar arası eşleşme aranmaz). */
-export function findMatches(doc, query, limit = 500) {
+export function findMatches(doc, query, limit = RICH_TEXT_LIMITS.maxDocumentChars + 1) {
   const needle = foldText(String(query ?? ''));
   if (!needle) return [];
   const matches = [];
   doc.descendants((node, pos) => {
+    if (matches.length >= limit) return false;
     if (!node.isTextblock) return true;
-    let text = '';
-    const offsets = [];
-    node.forEach((child, offset) => {
-      if (child.isText) {
-        for (let i = 0; i < child.text.length; i += 1) offsets.push(pos + 1 + offset + i);
-        text += child.text;
-      }
-    });
-    const haystack = foldText(text);
+    let haystack = '';
+    const offsets = new Map([[0, pos + 1]]);
+    for (const { segment, index } of graphemes.segment(node.textContent)) {
+      haystack += foldText(segment);
+      offsets.set(haystack.length, pos + 1 + index + segment.length);
+    }
     let from = haystack.indexOf(needle);
     while (from >= 0 && matches.length < limit) {
-      matches.push({ from: offsets[from], to: offsets[from + needle.length - 1] + 1 });
-      from = haystack.indexOf(needle, from + needle.length);
+      const to = from + needle.length;
+      const aligned = offsets.has(from) && offsets.has(to);
+      if (aligned) matches.push({ from: offsets.get(from), to: offsets.get(to) });
+      from = haystack.indexOf(needle, aligned ? to : from + 1);
     }
     return false;
   });
@@ -198,8 +193,10 @@ function findPlugin() {
         const { query, active } = findKey.getState(state);
         if (!query) return null;
         const matches = findMatches(state.doc, query);
-        return DecorationSet.create(state.doc, matches.map((match, index) => Decoration.inline(match.from, match.to, {
-          class: index === active ? 'ers-find-hit ers-find-active' : 'ers-find-hit'
+        const decorated = matches.slice(0, 500).map((match, index) => [match, index === active]);
+        if (active >= 500 && matches[active]) decorated.push([matches[active], true]);
+        return DecorationSet.create(state.doc, decorated.map(([match, selected]) => Decoration.inline(match.from, match.to, {
+          class: selected ? 'ers-find-hit ers-find-active' : 'ers-find-hit'
         })));
       }
     }
@@ -211,15 +208,17 @@ export function setFindQuery(view, query, active = -1) {
 }
 
 /** Tek eşleşmeyi değiştirir; değiştirme geri alınabilir. */
-export function replaceMatch(view, match, replacement) {
+export function replaceMatch(view, match, replacement, isValid = validEditorDocument) {
   const text = sanitizeRichTextInput(replacement);
   const marks = view.state.doc.resolve(match.from).marksAcross(view.state.doc.resolve(match.to)) ?? [];
   const tr = text ? view.state.tr.replaceWith(match.from, match.to, reportSchema.text(text, marks)) : view.state.tr.delete(match.from, match.to);
+  if (!isValid(tr.doc)) return false;
   view.dispatch(tr);
+  return true;
 }
 
 /** Bütün eşleşmeleri tek geri alınabilir adımda değiştirir; değiştirilen sayıyı döndürür. */
-export function replaceAll(view, query, replacement) {
+export function replaceAll(view, query, replacement, isValid = validEditorDocument) {
   const { doc } = view.state;
   const matches = findMatches(doc, query, RICH_TEXT_LIMITS.maxDocumentChars + 1);
   if (!matches.length) return 0;
@@ -253,8 +252,19 @@ export function replaceAll(view, query, replacement) {
     block.content.cut(offset).forEach((node) => nodes.push(node));
     tr.replaceWith(start, start + block.content.size, Fragment.fromArray(nodes));
   }
+  if (!isValid(tr.doc)) return -1;
   view.dispatch(tr);
   return matches.length;
+}
+
+function validEditorDocument(doc) {
+  try {
+    validateRichTextDocument({ sema: RICH_TEXT_SCHEMA, bolumler: [{ kimlik: 'bolum', bloklar: blocksFromDoc(doc) }] }, { sectionIds: ['bolum'] });
+    return true;
+  } catch (error) {
+    if (error instanceof RichTextError) return false;
+    throw error;
+  }
 }
 
 // ------------------------------------------------------------------ komutlar
@@ -298,26 +308,41 @@ export function toggleListCommand(kind) {
       const { $from } = state.selection;
       for (let depth = $from.depth; depth > 0; depth -= 1) {
         if ($from.node(depth).type === current) {
-          if (dispatch) dispatch(state.tr.setNodeMarkup($from.before(depth), target));
+          if (dispatch) {
+            const position = $from.before(depth);
+            const tr = state.tr.setNodeMarkup(position, target);
+            const end = position + tr.doc.nodeAt(position).nodeSize;
+            if (canJoin(tr.doc, end)) tr.join(end);
+            if (canJoin(tr.doc, position)) tr.join(position);
+            dispatch(tr);
+          }
           return true;
         }
       }
       return false;
     }
-    if (state.selection.$from.parent.type === heading) {
-      if (!dispatch) return true;
-      const toParagraph = state.tr.setBlockType(state.selection.from, state.selection.to, paragraph);
-      wrapInList(target)(state.apply(toParagraph), (wrapTr) => dispatch(combine(toParagraph, wrapTr)));
-      return true;
+    const { $from, $to, anchor, head } = state.selection;
+    const range = $from.blockRange($to);
+    if (!range || range.depth !== 0 || !$from.parent.isTextblock || !$to.parent.isTextblock) return false;
+    const items = [];
+    for (let index = range.startIndex; index < range.endIndex; index += 1) {
+      const block = range.parent.child(index);
+      if (block.type !== paragraph && block.type !== heading) return false;
+      items.push(listItem.create(null, paragraph.create(null, block.content)));
     }
-    return wrapInList(target)(state, dispatch, view);
+    if (dispatch) {
+      const list = target.create(null, items);
+      const tr = state.tr.replaceWith(range.start, range.end, list);
+      const start = range.start + 3 + $from.parentOffset;
+      const previousItems = items.slice(0, -1).reduce((size, item) => size + item.nodeSize, 0);
+      const end = range.start + 3 + previousItems + $to.parentOffset;
+      tr.setSelection(TextSelection.create(tr.doc, anchor <= head ? start : end, anchor <= head ? end : start));
+      if (canJoin(tr.doc, range.start + list.nodeSize)) tr.join(range.start + list.nodeSize);
+      if (canJoin(tr.doc, range.start)) tr.join(range.start);
+      dispatch(tr);
+    }
+    return true;
   };
-}
-
-/** İki ardışık işlemi tek geri alınabilir işlem olarak birleştirir. */
-function combine(first, second) {
-  for (const step of second.steps) first.step(step);
-  return first;
 }
 
 export function setBlockCommand(kind) {
@@ -326,6 +351,7 @@ export function setBlockCommand(kind) {
       if (listTypeAt(state)) return false;
       return setBlockType(heading)(state, dispatch, view);
     }
+    if (listTypeAt(state)) return liftListItem(listItem)(state, dispatch, view);
     return setBlockType(paragraph)(state, dispatch, view);
   };
 }
@@ -336,7 +362,7 @@ export function clearFormattingCommand(state, dispatch) {
   if (!dispatch) return true;
   let tr = state.tr;
   for (const type of Object.values(MARK_BY_NAME)) tr = tr.removeMark(from, to, type);
-  if (state.selection.$from.parent.type === heading) tr = tr.setBlockType(from, to, paragraph);
+  tr = tr.setBlockType(from, to, paragraph);
   tr.setStoredMarks([]);
   dispatch(tr);
   return true;
@@ -414,7 +440,7 @@ function transformPasted(slice) {
  * @param {{ blocks: object[], label: string, editable: () => boolean, onDocChange: Function, onSelection: Function, onFocus: Function }} options - Seçenekler.
  * @returns {EditorView} Görünüm.
  */
-export function createSectionEditor(mount, { blocks, label, editable, onDocChange, onSelection, onFocus, onBlur }) {
+export function createSectionEditor(mount, { blocks, label, editable, onDocChange, onSelection, onFocus, onBlur, canPaste = validEditorDocument, onPasteLimit }) {
   const state = EditorState.create({
     doc: docFromBlocks(blocks),
     plugins: [
@@ -451,7 +477,18 @@ export function createSectionEditor(mount, { blocks, label, editable, onDocChang
     },
     transformPastedHTML: (html) => transformPastedHTML(html, mount.ownerDocument),
     transformPasted,
-    transformPastedText: (text) => String(text ?? '').replace(/\r\n?/gu, '\n').slice(0, RICH_TEXT_LIMITS.maxDocumentChars),
+    transformPastedText(text) {
+      const value = String(text ?? '');
+      return value.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars ? value.replace(/\r\n?/gu, '\n') : '';
+    },
+    handlePaste(current, event, slice) {
+      const plainText = event.clipboardData?.getData('text/plain') ?? '';
+      if (plainText.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars
+        && Array.from(plainText).length <= RICH_TEXT_LIMITS.maxDocumentChars
+        && canPaste(current.state.tr.replaceSelection(slice).doc)) return false;
+      onPasteLimit?.();
+      return true;
+    },
     dispatchTransaction(tr) {
       const fromServer = tr.getMeta('studioServerDocument') === true;
       if (tr.docChanged && !fromServer && !editable()) return;
@@ -481,5 +518,5 @@ export function selectionInBlock(view) {
   const { from, to, $from, $to, empty } = view.state.selection;
   if (empty || !$from.sameParent($to) || !$from.parent.isTextblock) return null;
   const text = view.state.doc.textBetween(from, to, '');
-  return text.trim() ? { from, to, text } : null;
+  return text.trim() && Array.from(text).length <= REPORT_REFINEMENT_SELECTION_MAX_CHARS ? { from, to, text } : null;
 }

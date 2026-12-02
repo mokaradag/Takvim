@@ -4,6 +4,7 @@ import { SaxesParser } from 'saxes';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import { REPORT_NAMED_TEAM_PREFIX, parseIsoTimestampNanos, parseStrictEvidenceDay, validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
 import { reportDraftMatchesPlan, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
+import { reportApprovalNote } from '../../../domain/ai/report/reportStudioConfig.js';
 import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSectionPlan.js';
 import { RICH_TEXT_BLOCK_TYPES, RICH_TEXT_LIMITS, RICH_TEXT_MARKS } from '../../../domain/ai/report/reportRichText.js';
 import {
@@ -414,8 +415,10 @@ function requirePlanAndDraft(plan, draft, style, pkg) {
     if (index <= previous || !Array.isArray(section.paragraflar) || !section.paragraflar.length
       || section.paragraflar.length > maxParagraphs) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'taslak_bolumu');
     previous = index;
-    for (const paragraph of section.paragraflar) {
-      if (typeof paragraph?.metin !== 'string' || !paragraph.metin.trim() || Array.from(paragraph.metin).length > REPORT_DRAFT_LIMITS.maxParagraphChars) {
+    for (const [index, paragraph] of section.paragraflar.entries()) {
+      const separator = paragraph?.metin === '' && paragraph.bicim?.blok === 'paragraf'
+        && section.paragraflar[index - 1]?.bicim?.blok === 'numara' && section.paragraflar[index + 1]?.bicim?.blok === 'numara';
+      if (typeof paragraph?.metin !== 'string' || (!separator && !paragraph.metin.trim()) || Array.from(paragraph.metin).length > REPORT_DRAFT_LIMITS.maxParagraphChars) {
         fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'paragraf');
       }
       if (rich) requireRichParagraph(paragraph);
@@ -435,7 +438,7 @@ function requirePlanAndDraft(plan, draft, style, pkg) {
 function requireRichParagraph(paragraph) {
   const format = paragraph.bicim;
   if (!isPlainObject(format) || Object.keys(format).some((key) => !['blok', 'parcalar'].includes(key))
-    || !RICH_TEXT_BLOCK_TYPES.includes(format.blok) || !Array.isArray(format.parcalar) || !format.parcalar.length
+    || !RICH_TEXT_BLOCK_TYPES.includes(format.blok) || !Array.isArray(format.parcalar)
     || format.parcalar.length > RICH_TEXT_LIMITS.maxRunsPerBlock) {
     fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'zengin_metin');
   }
@@ -1161,7 +1164,7 @@ function taskSelectionSentence(pkg) {
   if (selection.oncelik !== 'tum') parts.push(SELECTION_PRIORITY_LABELS[selection.oncelik]);
   if (selection.odaklar.length) parts.push(`odak: ${LIST.format(selection.odaklar.map((lens) => SELECTION_LENS_LABELS[lens]))}`);
   const floor = pkg.tamlik?.gorev_secimi?.risk_tabani_dahil ?? pkg.tamlik?.gorev_secimi?.risk_tabani;
-  return `Anlatıda ayrıntılı ele alınan görevler yönetici seçimiyle sınırlandırılmıştır (${parts.join('; ')}); gösterge kartları, tablolar ve grafik bütün yetkili kapsamı yansıtır.`
+  return `Anlatıda ayrıntılı ele alınan görevler yönetici seçimiyle sınırlandırılmıştır (${parts.join('; ')}); gösterge kartları, proje tamamlanma tablosu ve termin grafiği bütün yetkili kapsamı yansıtır.`
     + (isCount(floor) && floor > 0 ? ` Hedef tarihi geçmiş ${NUMBER.format(floor)} yüksek ya da kritik öncelikli görev, seçimden bağımsız olarak anlatı kanıtına alınmıştır.` : '');
 }
 
@@ -1185,14 +1188,7 @@ function sourceNote(pkg, facts, projectCodes, options = {}) {
   if (hasNotes) sources.push('rapor için açık rızayla okunan görev notları');
   sentences.push(`Bu rapor, ${formatInstant(pkg.veri_ani)} veri anı itibarıyla ${LIST.format(sources)} kullanılarak hazırlanmıştır.`);
   if (!hasNotes) sentences.push('Görev notları bu rapora dahil edilmemiştir.');
-  if (options.onay === 'onaylandi') {
-    const edited = options.duzenlenenBolumler?.length ?? 0;
-    sentences.push('Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanmıştır; anlatı metni yapay zekâ desteğiyle yazılmıştır'
-      + (edited > 0 ? ` ve ${NUMBER.format(edited)} bölümü yönetici tarafından düzenlenmiştir` : '')
-      + '. Rapor, hazırlayan yetkili yönetici tarafından incelenerek onaylanmıştır; onay, anlatıdaki her ifadenin bağımsız olarak doğrulandığı anlamına gelmez.');
-  } else {
-    sentences.push('Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanmıştır; anlatı metni yapay zekâ desteğiyle yazılmış bir taslaktır ve yetkili yönetici incelemesi ve onayı olmadan kesinleşmiş değerlendirme sayılmaz.');
-  }
+  sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length));
   const selectionSentence = taskSelectionSentence(pkg);
   if (selectionSentence) sentences.push(selectionSentence);
   const tamlik = isPlainObject(pkg.tamlik) ? pkg.tamlik : {};
@@ -1395,6 +1391,7 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
         satirlar: appendix.rows
       }
       : null,
+    onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length),
     kaynakNotu: sourceNote(pkg, facts, projectCodes, options)
   });
 }
@@ -1414,14 +1411,28 @@ function readReportTemplate(template, style) {
   for (const [name, value] of Object.entries(style.sablon.belge_ozellikleri)) {
     if (templateProps.get(name) !== String(value)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon_surumu');
   }
-  return { entries, textPart };
+  const relationshipParts = new Map([...entries.keys()].filter((name) => /\.rels$/iu.test(name))
+    .map((name) => [name.toLowerCase(), relationshipsOf(textPart(name))]));
+  const documentRels = relationshipParts.get(DOCUMENT_REL_PART);
+  if (!documentRels) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'belge_iliskileri');
+  const coverMedia = new Map();
+  for (const [key, value] of Object.entries(style.gorseller.kapak_varyantlari)) {
+    const [svgPath, pngPath] = value.medya ?? [];
+    const relFor = (mediaPath) => documentRels.find((row) => row.type === REL_IMAGE && `word/${row.target}` === mediaPath);
+    const svgRel = relFor(svgPath);
+    const pngRel = relFor(pngPath);
+    if (!svgRel || !pngRel || !entries.has(svgPath) || !entries.has(pngPath)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
+    coverMedia.set(key, { svgRel, pngRel, svgPath, pngPath, key });
+  }
+  const types = contentTypesOf(textPart('[Content_Types].xml'));
+  return { entries, textPart, relationshipParts, documentRels, coverMedia, types };
 }
 
 /** Kurumsal şablonun paketini, zorunlu parçalarını ve stil sürümünü doğrular. */
 export function validateExecutiveReportTemplate(template, style) {
   requireStyle(style);
   const { textPart } = readReportTemplate(template, style);
-  for (const part of ['[Content_Types].xml', '_rels/.rels', DOCUMENT_REL_PART, 'word/document.xml', 'word/styles.xml', 'word/header1.xml', 'word/footer1.xml']) {
+  for (const part of ['_rels/.rels', DOCUMENT_REL_PART, 'word/document.xml', 'word/styles.xml', 'word/header1.xml', 'word/footer1.xml']) {
     textPart(part);
   }
 }
@@ -1448,7 +1459,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const year = created.getUTCFullYear();
   if (!Number.isInteger(year) || year < 1 || year > 9999) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'hazirlanma_ani');
 
-  const { entries, textPart } = readReportTemplate(template, style);
+  const { entries, textPart, relationshipParts, documentRels, coverMedia, types } = readReportTemplate(template, style);
 
   const period = pkg.istek.donem;
   const periodLabel = formatRange(period.baslangic, period.bitis);
@@ -1460,26 +1471,12 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const headerLogo = requireLogo(logolar?.acikZemin ?? null);
 
   // ---- ilişkiler
-  const relationshipParts = new Map([...entries.keys()].filter((name) => /\.rels$/iu.test(name))
-    .map((name) => [name.toLowerCase(), relationshipsOf(textPart(name))]));
-  const documentRels = relationshipParts.get(DOCUMENT_REL_PART);
-  if (!documentRels) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'belge_iliskileri');
-  const coverMedia = new Map();
-  for (const [key, value] of Object.entries(style.gorseller.kapak_varyantlari)) {
-    const [svgPath, pngPath] = value.medya ?? [];
-    const relFor = (mediaPath) => documentRels.find((row) => row.type === REL_IMAGE && `word/${row.target}` === mediaPath);
-    const svgRel = relFor(svgPath);
-    const pngRel = relFor(pngPath);
-    if (!svgRel || !pngRel || !entries.has(svgPath) || !entries.has(pngPath)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
-    coverMedia.set(key, { svgRel, pngRel, svgPath, pngPath, key });
-  }
   const chosenCover = coverMedia.get(options.kapak);
   const unusedCover = [...coverMedia.entries()].filter(([key]) => key !== options.kapak).map(([, value]) => value);
   const outputRels = [...documentRels];
   const extraParts = [];
   const partNames = new Set([...entries.keys()].map((name) => name.toLowerCase()));
   const drawingId = reserveDrawingIds(entries);
-  const types = contentTypesOf(textPart('[Content_Types].xml'));
   const addLogo = (rels, baseId, part, logo) => {
     const [png, svg] = reservePartNames(partNames, (index) => {
       const base = index === 1 ? part : `${part}-${index}`;

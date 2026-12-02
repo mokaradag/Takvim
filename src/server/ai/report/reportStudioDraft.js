@@ -5,6 +5,7 @@ import {
   RichTextError,
   richTextBlocksToDraftParagraphs,
   richTextSectionKey,
+  sanitizeRichTextInput,
   validateRichTextDocument
 } from '../../../domain/ai/report/reportRichText.js';
 
@@ -67,7 +68,14 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
     const original = originalSections.get(section.kimlik);
     if (!planSection || !original) throw new StudioEditError('STUDIO_EDIT_SECTION', section.kimlik);
     if (originalKeys.get(section.kimlik) === richTextSectionKey(section)) {
-      sections.push(original);
+      sections.push(Object.freeze({
+        ...original,
+        paragraflar: Object.freeze(original.paragraflar.map((paragraph) => Object.freeze({
+          ...paragraph, metin: sanitizeRichTextInput(paragraph.metin)
+        }))),
+        one_cikan_tespit: section.one_cikan_tespit
+          ? Object.freeze({ ...original.one_cikan_tespit, metin: section.one_cikan_tespit }) : null
+      }));
       continue;
     }
     edited.push(section.kimlik);
@@ -87,12 +95,27 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
     }));
   }
   const editedSet = new Set(edited);
+  const claimIndices = new Map();
+  const claims = originalDraft.iddialar.filter((claim, index) => {
+    if (editedSet.has(claim.bolum)) return false;
+    claimIndices.set(index, claimIndices.size);
+    return true;
+  });
+  const warnings = originalDraft.uyarilar.flatMap((warning) => {
+    const path = String(warning.yol ?? '');
+    const claim = /^\$\.iddialar\[(\d+)\]/u.exec(path);
+    if (claim) {
+      const index = claimIndices.get(Number(claim[1]));
+      return index === undefined ? [] : [Object.freeze({ ...warning, yol: '$.iddialar[' + index + ']' + path.slice(claim[0].length) })];
+    }
+    return [...editedSet].some((id) => path.startsWith(id)) ? [] : [warning];
+  });
   const draft = Object.freeze({
     sozlesme: originalDraft.sozlesme,
     bolumler: Object.freeze(sections),
     // Yazar beyanı yalnızca değişmeyen bölümler için geçerlidir; düzenlenen metne taşınmaz.
-    iddialar: Object.freeze(originalDraft.iddialar.filter((claim) => !editedSet.has(claim.bolum))),
-    uyarilar: Object.freeze(originalDraft.uyarilar.filter((warning) => ![...editedSet].some((id) => String(warning.yol ?? '').startsWith(id))))
+    iddialar: Object.freeze(claims),
+    uyarilar: Object.freeze(warnings)
   });
   return { draft: bindReportDraft(draft, plan, evidencePackage), editedSections: edited };
 }

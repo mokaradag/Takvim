@@ -42,6 +42,14 @@ export const STUDIO_OPTIONAL_SECTIONS = Object.freeze(['riskler', 'oncelikler'])
 export const STUDIO_VISUAL_PREFERENCES = Object.freeze(['duzyazi_agirlikli', 'temel', 'ayrintili']);
 export const STUDIO_COVER_VARIANTS = Object.freeze(['koyu', 'acik']);
 export const STUDIO_MODEL_CHOICES = Object.freeze(['otomatik', 'yuksek_kalite']);
+/** Kaynak ve Yöntem Notu'nun inceleme ve onay durumuna bağlı cümleleri. */
+export function reportApprovalNote(approved, editedCount = 0) {
+  const source = 'Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanmıştır; anlatı metni yapay zekâ desteğiyle yazılmış';
+  if (!approved) return source + ' bir taslaktır ve yetkili yönetici incelemesi ve onayı olmadan kesinleşmiş değerlendirme sayılmaz.';
+  const edited = editedCount ? ' ve ' + editedCount.toLocaleString('tr-TR') + ' bölümü yönetici tarafından düzenlenmiştir' : '';
+  return source + 'tır' + edited + '. Rapor, hazırlayan yetkili yönetici tarafından incelenerek onaylanmıştır; onay, anlatıdaki her ifadenin bağımsız olarak doğrulandığı anlamına gelmez.';
+}
+
 export const STUDIO_TITLE_MAX_CHARS = 160;
 export const STUDIO_SUBTITLE_MAX_CHARS = 200;
 

@@ -170,7 +170,7 @@ export function assessReportWriterModelIdentity({ model = null, configuredModel 
 const KNOWN_ABNORMAL_FINISH_REASONS = new Set(['content_filter', 'tool_calls', 'function_call']);
 
 /** Kesilme veya olağandışı bitiş nedenlerini yazar sözleşmesi hatalarına çevirir. */
-function throwIfAbnormalFinishReason(finishReason) {
+export function throwIfAbnormalFinishReason(finishReason) {
   const normalizedFinish = normalizeFinishReason(finishReason);
   if (normalizedFinish === 'length') throw writerFailure(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, 'REPORT_DRAFT_TRUNCATED');
   if (normalizedFinish && !NORMAL_FINISH_REASONS.has(normalizedFinish)) {

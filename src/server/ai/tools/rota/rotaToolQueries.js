@@ -1466,7 +1466,7 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
       es.ScopeType
     FROM dbo.MR_V_ExecutiveScope es
     JOIN dbo.MR_V_PeopleDirectory pd ON pd.Sicil = es.EmployeeSicil
-    WHERE (@isAdmin = 0 OR @rosterMode IN ('all', 'team_level', 'team_name'))
+    WHERE (@isAdmin = 0 OR @rosterMode IN ('all', 'team_level', 'team_name', 'named_team'))
       AND es.ManagerSicil = @sicil AND es.EmployeeSicil <> @sicil
     UNION ALL
     SELECT pd.Sicil,
@@ -1477,7 +1477,7 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
       NULLIF(LTRIM(RTRIM(pd.Directorate)), N'') AS Directorate,
       CAST('ADMIN' AS varchar(20)) AS ScopeType
     FROM dbo.MR_V_PeopleDirectory pd
-    WHERE @isAdmin = 1 AND @rosterMode NOT IN ('all', 'team_level', 'team_name') AND pd.Sicil <> @sicil
+    WHERE @isAdmin = 1 AND @rosterMode NOT IN ('all', 'team_level', 'team_name', 'named_team') AND pd.Sicil <> @sicil
   ),
   EligibleRoster AS (
     SELECT r.Sicil, r.DisplayName, r.Team, r.Unit, r.Department, r.Directorate, r.ScopeType
@@ -1490,6 +1490,8 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
     FROM EligibleRoster r
     WHERE (
         @rosterMode = 'all'
+        OR (@rosterMode = 'admin_catalog' AND @isAdmin = 1)
+        OR (@rosterMode = 'named_team' AND r.Team COLLATE Turkish_100_CI_AI_WS = @rosterText)
         OR (@rosterMode = 'person_sicil' AND r.Sicil = @rosterSicil)
         OR (@rosterMode = 'person_name' AND r.DisplayName IS NOT NULL AND r.DisplayName COLLATE Turkish_100_CI_AI_WS = @rosterText)
         OR (@rosterMode = 'team_level')
@@ -1543,11 +1545,15 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
  */
 export const AI_TOOL_REPORT_PROJECT_OPTIONS_SQL = `/* rota-ai-tool:report-project-options */
 ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
-  SELECT COUNT(*) AS Total FROM #AiScopeProjects;
-  SELECT TOP (@maxProjectOptions) p.ProjectId, p.ProjectName, p.ProjectCode, v.AccessLevel, v.HasReadGrant, v.IsTaskScoped
+  SELECT p.ProjectId, p.ProjectName, p.ProjectCode, v.AccessLevel, v.HasReadGrant, v.IsTaskScoped
+  INTO #AiReportProjectOptions
   FROM #AiScopeProjects v
-  JOIN dbo.MR_Projects p ON p.ProjectId = v.ProjectId
-  ORDER BY p.ProjectName, p.ProjectId;
+  JOIN dbo.MR_Projects p ON p.ProjectId = v.ProjectId AND p.IsActive = 1;
+  SELECT COUNT(*) AS Total FROM #AiReportProjectOptions;
+  SELECT TOP (@maxProjectOptions) ProjectId, ProjectName, ProjectCode, AccessLevel, HasReadGrant, IsTaskScoped
+  FROM #AiReportProjectOptions
+  ORDER BY ProjectName, ProjectId;
+  DROP TABLE #AiReportProjectOptions;
   DROP TABLE #AiScopeProjects;`;
 
 export const AI_TOOL_REPORT_PROJECT_SELECTORS_SQL = `/* rota-ai-tool:report-project-selectors */

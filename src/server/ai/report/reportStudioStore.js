@@ -15,7 +15,7 @@ import { randomBytes } from 'node:crypto';
  *   - Kullanıcı başına en çok 3, süreç başına en çok 64 taslak tutulur; sınır aşılırsa en eski taslak düşer.
  *   - Süresi dolan ya da düşen taslağın korunan içeriği (kanıt, plan, metin) referanstan hemen bırakılır; yalnızca
  *     içeriksiz bir iz (sahip ve neden) sınırlı sayıda tutulur, böylece sahibine doğru durum bildirilir.
- *   - Zamanlayıcı yoktur: süpürme her depo işleminde tembel yapılır; birikmiş zamanlayıcı ya da arka plan işi oluşmaz.
+ *   - Her etkin taslak için tek zamanlayıcı vardır. Depo işlemlerinde de süre dolumu denetlenir.
  */
 
 export const STUDIO_DRAFT_LIMITS = Object.freeze({
@@ -49,6 +49,7 @@ function remember(id, sicil, reason) {
 /** Taslağın korunan içeriğini bırakır ve içeriksiz iz bırakır. */
 function evict(id, entry, reason) {
   state().drafts.delete(id);
+  clearTimeout(entry.expiryTimer);
   remember(id, entry.sicil, reason);
   entry.evidencePackage = null;
   entry.plan = null;
@@ -88,6 +89,9 @@ export function putStudioDraft(entry, now = Date.now()) {
     evict(oldId, oldEntry, 'kapasite');
   }
   drafts.set(entry.id, entry);
+  entry.expiryTimer = setTimeout(() => {
+    if (drafts.get(entry.id) === entry) evict(entry.id, entry, 'suresi_doldu');
+  }, Math.max(0, entry.sonaErme - now)).unref();
   return entry;
 }
 
@@ -117,7 +121,8 @@ export function listStudioDraftsFor(sicil, now = Date.now()) {
 }
 
 /** Taslağı içeriğiyle birlikte siler (kullanıcı vazgeçmesi, rıza geri çekme ya da geçersizleşme). */
-export function removeStudioDraft(id, sicil, reason = 'silindi') {
+export function removeStudioDraft(id, sicil, reason = 'silindi', now = null) {
+  if (now !== null) sweepStudioDrafts(now);
   const entry = state().drafts.get(id);
   if (!entry || entry.sicil !== sicil) return false;
   evict(id, entry, reason);
@@ -164,5 +169,6 @@ export function studioStoreStatus() {
 
 /** Yalnızca sınamalar: depoyu sıfırlar. */
 export function resetStudioStoreForTests() {
+  for (const entry of state().drafts.values()) clearTimeout(entry.expiryTimer);
   globalThis[STORE_KEY] = undefined;
 }

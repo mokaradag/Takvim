@@ -1,3 +1,4 @@
+import { REPORT_TASK_FOCUS_LENSES } from '../../../../domain/ai/report/reportRequest.js';
 import { describeStudioConfigError, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 
 /**
@@ -58,6 +59,7 @@ export function draftStatus({ draft, doc, invalid = null, generating = false, di
   if (invalid?.kind === 'expired') return { etiket: 'Süresi doldu', ton: 'uyari' };
   if (invalid) return { etiket: 'Geçersiz', ton: 'hata' };
   if (!draft) return { etiket: 'Taslak yok', ton: 'notr' };
+  if (doc && doc !== draft.belge) return { etiket: 'Kaydedilmemiş değişiklik', ton: 'uyari' };
   if (draft.durum === 'onaylandi') return { etiket: 'Onaylandı', ton: 'basari' };
   if (dirtyConfig) return { etiket: 'Yeniden oluşturma gerekir', ton: 'uyari' };
   const reviewable = new Set((doc ?? draft.belge)?.bolumler.filter((section) => section.bloklar.length).map((section) => section.kimlik));
@@ -79,7 +81,13 @@ function stable(value) {
 /** İki yapılandırmanın üretimi etkileyen içerikte aynı olup olmadığı (boş alanlar yok sayılır). */
 export function sameStudioConfig(left, right) {
   if (!left || !right) return false;
-  return JSON.stringify(stable(left)) === JSON.stringify(stable(right));
+  const canonical = (config) => {
+    const selection = config.istek?.gorev_secimi;
+    if (!Array.isArray(selection?.odaklar)) return config;
+    const order = (a, b) => REPORT_TASK_FOCUS_LENSES.indexOf(a) - REPORT_TASK_FOCUS_LENSES.indexOf(b);
+    return { ...config, istek: { ...config.istek, gorev_secimi: { ...selection, odaklar: [...selection.odaklar].sort(order) } } };
+  };
+  return JSON.stringify(stable(canonical(left))) === JSON.stringify(stable(canonical(right)));
 }
 
 /**
@@ -98,6 +106,14 @@ export function preflightStudioConfig(config, { now = new Date() } = {}) {
     const field = /karsilastirma/u.test(path) ? 'karsilastirma' : /donem/u.test(path) ? 'donem' : /kapsam/u.test(path) ? 'kapsam' : /kunye/u.test(path) ? 'kunye' : null;
     return { ok: false, message: describeStudioConfigError(error), field };
   }
+}
+
+export function formatApprovalTime(timestamp) {
+  return timestamp ? new Date(timestamp).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' }) : '';
+}
+
+export function limitStudioText(text, max) {
+  return Array.from(text.normalize('NFC')).slice(0, max).join('');
 }
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];

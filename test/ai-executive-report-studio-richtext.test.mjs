@@ -25,6 +25,9 @@ import {
   findMatches,
   reportSchema,
   replaceAll,
+  replaceMatch,
+  selectionInBlock,
+  clearFormattingCommand,
   setBlockCommand,
   toggleListCommand,
   toggleMarkCommand,
@@ -198,7 +201,7 @@ test('zengin metin: parçalar arasında bölünen birleşik karakter ilk doğrul
 test('tümünü değiştir: arama vurgusunun sınırını aşan eşleşmeler de değiştirilir', () => {
   const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'x'.repeat(600) }] }]);
   const view = { state: EditorState.create({ doc: document }), dispatch(tr) { this.state = this.state.apply(tr); } };
-  assert.equal(findMatches(document, 'x').length, 500);
+  assert.equal(findMatches(document, 'x').length, 600);
   assert.equal(replaceAll(view, 'x', 'y'), 600);
   assert.equal(view.state.doc.textContent, 'y'.repeat(600));
 });
@@ -215,4 +218,51 @@ test('yapıştırma: tablo hücrelerinin metin ve temel biçim sınırları koru
     { tur: 'paragraf', parcalar: [{ metin: 'Deniz', kalin: true }] },
     { tur: 'paragraf', parcalar: [{ metin: 'Akın' }] }
   ]);
+});
+
+test('Bul: ayrışık Unicode dizisi seçimin özgün konumlarına eşlenir', () => {
+  const text = 'I\u0307S\u0327';
+  const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: text }] }]);
+  const [match] = findMatches(document, 'iş');
+  assert.equal(document.textBetween(match.from, match.to), text);
+});
+
+test('Değiştir: tek işlem başlık sınırını, toplu işlem belge sınırını korur', () => {
+  function viewOf(blocks) {
+    return { state: EditorState.create({ doc: docFromBlocks(blocks) }), dispatch(tr) { this.state = this.state.apply(tr); } };
+  }
+  const headingView = viewOf([{ tur: 'alt_baslik', parcalar: [{ metin: 'a'.repeat(200) }] }]);
+  const [match] = findMatches(headingView.state.doc, 'a');
+  assert.equal(replaceMatch(headingView, match, 'ab'), false);
+  assert.equal(headingView.state.doc.textContent.length, 200);
+  const large = viewOf(Array.from({ length: 16 }, () => ({ tur: 'paragraf', parcalar: [{ metin: 'a'.repeat(1900) }] })));
+  assert.equal(replaceAll(large, 'a', 'aa'), -1);
+  assert.equal(large.state.doc.textContent.length, 30400);
+  const selectionView = viewOf([{ tur: 'paragraf', parcalar: [{ metin: 'a'.repeat(2001) }] }]);
+  selectionView.dispatch(selectionView.state.tr.setSelection(TextSelection.create(selectionView.state.doc, 1, 2002)));
+  assert.equal(selectionInBlock(selectionView), null);
+});
+
+test('Liste türü değişikliği aynı tür komşuyu birleştirir; karma seçimde başlık dönüştürülür', () => {
+  const blocks = (types) => types.map((tur) => ({ tur, parcalar: [{ metin: 'Satır' }] }));
+  let state = EditorState.create({ doc: docFromBlocks(blocks(['numara', 'madde'])) });
+  const dispatch = (tr) => { state = state.apply(tr); };
+  dispatch(state.tr.setSelection(TextSelection.create(state.doc, state.doc.child(0).nodeSize + 3)));
+  assert.equal(toggleListCommand('numara')(state, dispatch), true);
+  assert.equal(state.doc.childCount, 1);
+  assert.equal(state.doc.child(0).childCount, 2);
+  assert.equal(setBlockCommand('paragraf')(state, dispatch), true);
+  assert.ok(blocksFromDoc(state.doc).some((block) => block.tur === 'paragraf'));
+
+  for (const [command, expected] of [[toggleListCommand('madde'), 'madde'], [clearFormattingCommand, 'paragraf']]) {
+    state = EditorState.create({ doc: docFromBlocks(blocks(['paragraf', 'alt_baslik'])) });
+    dispatch(state.tr.setSelection(TextSelection.create(state.doc, 2, state.doc.child(0).nodeSize + 2)));
+    assert.equal(command(state, dispatch), true);
+    assert.deepEqual(blocksFromDoc(state.doc).map((block) => block.tur), [expected, expected]);
+  }
+});
+
+test('Seçim düzeltmesi pasajın özgün kenar boşluklarını korur', () => {
+  const raw = JSON.stringify({ sozlesme: REPORT_REFINEMENT_CONTRACT, metin: ' yeni öneri  ' });
+  assert.equal(parseRefinementResponse(raw, { scope: 'secim', selectionText: ' eski pasaj  ' }).metin, ' yeni öneri  ');
 });

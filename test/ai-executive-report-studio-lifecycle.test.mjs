@@ -80,9 +80,11 @@ test('üretim: editoryal tercih ve güvenilmez yönetici isteği yazar istemine 
 test('üretim: aynı kullanıcı için ikinci eşzamanlı üretim reddedilir; kilit bittiğinde bırakılır', async () => {
   const gate = Promise.withResolvers();
   const dispatched = Promise.withResolvers();
-  const gateway = studioGateway(async (options) => {
-    dispatched.resolve();
-    await gate.promise;
+  const gateway = studioGateway(async (options, count) => {
+    if (count === 1) {
+      dispatched.resolve();
+      await gate.promise;
+    }
     return { text: writerResponseFor(options.messages) };
   });
   await withStudioStack({ gateway }, async ({ deps }) => {
@@ -167,6 +169,7 @@ test('geçici saklama: zamanın ilerlemesi değişmeyen taslağı geçersiz kıl
     const later = await svc.readStudioDraft({ draftId: view.kimlik, deps });
     assert.equal(later.surum, 1, 'kesit kendi veri anıyla yeniden kurulur');
     advance(16 * 60 * 1000);
+    assert.deepEqual(await svc.discardStudioDraft({ draftId: view.kimlik, deps }), { silindi: false });
     await rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), 'STUDIO_DRAFT_EXPIRED');
     assert.equal(studioStoreStatus().drafts, 0, 'süresi dolan taslağın içeriği silinir');
   });
@@ -321,6 +324,8 @@ test('onay: bütün bölümler incelenmeden ve açık beyan olmadan verilmez; s�
     // İncelemenin geri alınması da onayı düşürür.
     await reviewAll(deps, view.kimlik, 2, view.belge.bolumler);
     await svc.approveStudioDraft({ draftId: view.kimlik, deps, body: { surum: 2, beyan: true } });
+    const reopened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.match(reopened.sunum.kaynakNotu, /1 bölümü yönetici tarafından düzenlenmiştir/u);
     const unreviewed = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: 2, inceleme: [{ bolum: view.belge.bolumler[0].kimlik, incelendi: false }] } });
     assert.equal(unreviewed.durum, 'taslak');
   });
@@ -355,13 +360,15 @@ test('kayıt: geçersiz bir inceleme girdisi belgeyi, sürümü ve önceki incel
   await withStudioStack({}, async ({ deps }) => {
     const { view } = await generate(deps);
     const draftId = view.kimlik;
-    const first = view.belge.bolumler[0].kimlik;
+    const [first, second] = view.belge.bolumler.map((section) => section.kimlik);
+    await svc.saveStudioDraft({ draftId, deps, body: { surum: 1, inceleme: [{ bolum: second, incelendi: true }] } });
     const belge = edited(view, (doc) => { doc.bolumler[0].bloklar[0].parcalar[0].metin = 'Yerel değişiklik.'; });
     await rejects(svc.saveStudioDraft({ draftId, deps, body: { surum: 1, belge, inceleme: [{ bolum: first, incelendi: true }, null] } }), 'STUDIO_INVALID_REQUEST');
     const current = await svc.readStudioDraft({ draftId, deps });
     assert.equal(current.surum, 1);
     assert.deepEqual(current.belge, view.belge);
     assert.equal(current.bolumler[0].incelendi, false);
+    assert.equal(current.bolumler[1].incelendi, true);
   });
 });
 
@@ -561,5 +568,71 @@ test('onay ve dışa aktarma: son doğrulama ile taslak kullanımı arasında ba
       assert.equal(await discarded.promise, true);
       await rejects(svc.readStudioDraft({ draftId, deps }), 'STUDIO_DRAFT_NOT_FOUND');
     }
+  });
+});
+
+test('Düzeltme: uzun bölümden kısa seçim kabul edilir, model ve bitiş doğrulanır', async () => {
+  const gateway = studioGateway((options, count) => {
+    if (count === 1) return { text: writerResponseFor(options.messages) };
+    return {
+      text: JSON.stringify({ sozlesme: '4i-duzeltme-1', metin: 'Yeni pasaj' }),
+      ...(count === 2 ? { model: 'beklenmeyen-model' } : count === 3 ? { finishReason: 'length' } : {})
+    };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const bolum = view.belge.bolumler[0].kimlik;
+    const secim = ' Seçili pasaj ';
+    const belge = edited(view, (doc) => {
+      doc.bolumler[0].bloklar = Array.from({ length: 10 }, (_, index) => ({
+        tur: 'paragraf', parcalar: [{ metin: index === 4 ? 'Başlangıç' + secim + 'son' : 'ş'.repeat(3900) }]
+      }));
+    });
+    const { surum } = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, belge } });
+    const refine = () => svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum, bolum, kapsam: 'secim', eylem: 'kisalt', secim } });
+    await rejects(refine(), 'AI_PROVIDER_RESPONSE_INVALID');
+    await rejects(refine(), 'AI_PROVIDER_RESPONSE_INVALID');
+    assert.equal((await refine()).oneri.metin, ' Yeni pasaj ');
+    assert.equal(gateway.calls.length, 4);
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).model.duzeltmeCagrisi, 3);
+  });
+});
+
+test('Kapsam seçenekleri sistem yöneticisinin kurum yetkisini ve yöneticinin ekip sınırını ayırır', async () => {
+  const { ADMIN, DENIZ, YONETICI } = REPORT_BENCH_USERS;
+  await withStudioStack({ sicil: ADMIN }, async ({ deps, setSicil }) => {
+    const admin = await svc.loadStudioOptions({ deps });
+    assert.ok(admin.kapsam.kisi.some(({ deger }) => deger === String(DENIZ)));
+    assert.ok(admin.kapsam.direktorluk.some(({ etiket }) => etiket === 'Diğer Direktörlük'));
+    assert.deepEqual(admin.kapsam.ekip, []);
+    setSicil(YONETICI);
+    const executive = await svc.loadStudioOptions({ deps });
+    assert.ok(executive.kapsam.ekip.some(({ deger }) => deger === 'ekip:Veri Akışı Ekibi'));
+    assert.equal(executive.kapsam.kisi.some(({ deger }) => deger === String(DENIZ)), false);
+  });
+});
+
+test('Adlandırılmış ekip seçimi ekip kaybolduğunda aynı adlı birime geçmez', async () => {
+  const { CAN, MERT } = REPORT_BENCH_USERS;
+  await withStudioStack({}, async ({ deps, stack }) => {
+    const options = await svc.loadStudioOptions({ deps });
+    const selected = options.kapsam.ekip.find(({ etiket }) => etiket === 'Veri Akışı Ekibi');
+    assert.ok(selected);
+    stack.db.people.find(({ Sicil }) => Sicil === CAN).Team = 'Yeni Ekip';
+    stack.db.people.find(({ Sicil }) => Sicil === MERT).Unit = selected.etiket;
+    const draft = withConfig({ istek: { kapsam: { tur: 'ekip', kimlikler: [selected.deger] } } });
+    await rejects(generate(deps, draft), 'UNSUPPORTED_SCOPE');
+  });
+});
+
+test('Taslak yeniden açıldığında göreli dönem dondurulmuş tarih çiftini korur', async () => {
+  await withStudioStack({ now: new Date('2026-11-08T20:45:00.000Z') }, async ({ deps, advance }) => {
+    const { view } = await generate(deps);
+    const frozen = view.yapilandirma.istek.donem;
+    assert.deepEqual(frozen, { baslangic: '2026-10-26', bitis: '2026-11-01' });
+    advance(30 * 60 * 1000);
+    const reopened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.deepEqual(reopened.yapilandirma.istek.donem, frozen);
+    assert.equal(reopened.rapor.donem, view.rapor.donem);
   });
 });

@@ -86,8 +86,8 @@ test('editoryal tercih: hedef kitle ve üslup kapalı listedir; yönetici isteğ
   assert.equal(validateReportEditorial({ yonetici_istegi: 'ğ'.repeat(601) }).reason, 'yonetici_istegi');
   assert.equal(validateReportEditorial({ yonetici_istegi: 'gizli\u{2066}yönerge' }).reason, 'yonetici_istegi');
   assert.equal(validateReportEditorial({ istem: 'x' }).reason, 'alan');
-  // Kod noktası sayımı: 600 adet çok baytlı Türkçe karakter kabul edilir.
-  assert.equal(normalizeUntrustedShortText('ş'.repeat(600), 600).ok, true);
+  assert.equal(validateReportEditorial({ yonetici_istegi: '🗓'.repeat(600) }).ok, true);
+  assert.equal(validateReportEditorial({ yonetici_istegi: '🗓'.repeat(601) }).reason, 'yonetici_istegi');
   assert.equal(normalizeUntrustedShortText('\u{D800}', 600).ok, false);
 });
 

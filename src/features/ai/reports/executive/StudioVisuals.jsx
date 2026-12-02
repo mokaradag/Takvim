@@ -21,7 +21,7 @@ function upperTr(text) {
 }
 
 /** A4 kapak minyatürü (lacivert ya da beyaz); metinler yalnızca yerleşimi temsil eder. */
-export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title = '', period = '', scope = '', size = 'md', decorative = false }) {
+export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title = '', subtitle = '', period = '', scope = '', size = 'md', decorative = false }) {
   const dark = variant === 'koyu';
   const ink = dark ? '#FFFFFF' : COVER_NAVY;
   const soft = dark ? '#CCD6E7' : '#595959';
@@ -39,7 +39,7 @@ export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title 
     <rect x="22" y="38" width="16" height="1.2" fill={COVER_ORANGE} />
     <text x="22" y="92" fontSize="5.6" fontWeight="700" letterSpacing="0.6" fill={ink}>{upperTr(REPORT_TYPE_COVER_LABELS[reportType] ?? REPORT_TYPE_COVER_LABELS.haftalik)}</text>
     {lines.map((line, index) => <text key={line + index} x="22" y={108 + index * 15} fontSize="13" fontWeight="700" fill={ink}>{line}</text>)}
-    {scope && <text x="22" y={112 + lines.length * 15} fontSize="6.2" fill={soft}>{truncate(scope, 46)}</text>}
+    {(subtitle || scope) && <text x="22" y={112 + lines.length * 15} fontSize="6.2" fill={soft}>{truncate(subtitle || scope, 46)}</text>}
     <g transform={`translate(22 ${152 + lines.length * 6})`}>
       {[['Rapor Dönemi', period], ['Kapsam', scope]].map(([label, value], index) => <g key={label} transform={`translate(0 ${index * 13})`}>
         <text x="0" y="0" fontSize="4.6" fontWeight="700" fill={soft}>{label}</text>
@@ -227,19 +227,44 @@ export function AppendixTable({ appendix }) {
 }
 
 const TYPE_LABELS = Object.freeze({ olcu: 'Ölçü', gorev: 'Görev', not: 'Görev notu', hareket: 'Hareket özeti', turetilmis: 'Sunucu türetimi' });
+const CLAIM_LABELS = Object.freeze({
+  nesnel_olgu: 'Olgu', desteklenen_yorum: 'Yorum', desteksiz_maddi_iddia: 'Desteksiz maddi iddia', editoryal_dil: 'Dil'
+});
+
+export function ClaimSummary({ claim }) {
+  return <>
+    <span className={`ers-claim-class is-${claim.sinif}`}>{CLAIM_LABELS[claim.sinif] ?? claim.sinif}</span>
+    <span className="ers-claim-quote">“{claim.alinti}”{!claim.bulundu && ' · Birebir eşleşme yok'}</span>
+    <span className="ers-claim-refs">{claim.kanitlar.join(', ')}</span>
+  </>;
+}
+
+export function ReviewDisclosure({ item }) {
+  return <>{item.yonerge ?? item.etiket}{item.kanitlar.length > 0 && ` (${item.kanitlar.join(', ')})`}</>;
+}
 
 /** Yetkili kanıt öğesinin inceleme gösterimi; not metni kayıtlı kullanıcı metni olarak işaretlenir. */
 export function EvidenceItem({ item }) {
   return <div className={`ers-ev ers-ev-${item.tur}`}>
     <span className="ers-ev-type"><span className="ers-ev-id">{item.kimlik}</span>{TYPE_LABELS[item.tur] ?? item.tur}</span>
-    {item.tur === 'olcu' && <span className="ers-ev-main">{item.etiket}: <strong>{item.deger ?? 'bilinmiyor'}</strong> <span className="ers-ev-meta">{item.zaman}{item.kismi ? ' · kısmi' : ''}</span></span>}
+    {item.tur === 'olcu' && <span className="ers-ev-main">{item.etiket}: <strong>{item.deger ?? 'bilinmiyor'}</strong> <span className="ers-ev-meta">{[item.kapsam, item.zaman, item.kismi ? 'kısmi' : null].filter(Boolean).join(' · ')}</span></span>}
     {item.tur === 'gorev' && <>
       <span className="ers-ev-main">{item.baslik}</span>
-      <span className="ers-ev-meta">{[item.proje, item.durum, item.oncelik, item.hedefBitis ? `hedef ${item.hedefBitis}` : null, item.gecikmeGun ? `${item.gecikmeGun} gün gecikme` : null].filter(Boolean).join(' · ')}</span>
+      <span className="ers-ev-meta">{[item.proje, item.durum, item.oncelik, item.hedefBitis ? `hedef ${item.hedefBitis}` : null,
+        item.gerceklesenBitis ? `gerçekleşen ${item.gerceklesenBitis}` : null,
+        item.tamamlandigiProje ? `tamamlandığı proje ${item.tamamlandigiProje}` : null,
+        item.gecikmeGun ? `${item.gecikmeGun} gün gecikme` : null].filter(Boolean).join(' · ')}</span>
+      {Object.entries({ oncul: 'Öncül', ardil: 'Ardıl' }).map(([key, label]) => item.bagimliliklar?.[key]?.length > 0 &&
+        <span key={key} className="ers-ev-meta">{label}: {item.bagimliliklar[key].join(', ')}
+          {item.bagimliliklar[`${key}_gosterilmeyen_sayi`] ? ` (+${item.bagimliliklar[`${key}_gosterilmeyen_sayi`]} gösterilmeyen)` : ''}</span>)}
       {item.isaretler.length > 0 && <span className="ers-ev-tags">{item.isaretler.map((tag) => <span key={tag}>{tag}</span>)}</span>}
     </>}
     {item.tur === 'not' && <>
-      <span className="ers-ev-meta">{item.gorev ?? 'Görev'} · {item.kayitZamani ? `kayıt ${item.kayitZamani}` : 'kayıt zamanı bilinmiyor'}{item.kirpildi ? ' · kırpıldı' : ''}</span>
+      <span className="ers-ev-meta">{[item.gorev ?? 'Görev', item.gorevKaniti, item.proje,
+        item.kayitZamani ? `kayıt ${item.kayitZamani}` : 'kayıt zamanı bilinmiyor',
+        item.surumSira != null ? `sürüm ${item.surumSira}/${item.toplamSurum}` : null,
+        item.sonrakiDegisiklik ? `sonraki değişiklik ${item.sonrakiDegisiklik}` : null,
+        item.kirpildi ? 'kırpıldı' : null].filter(Boolean).join(' · ')}</span>
       <blockquote className="ers-ev-note" lang="tr">{item.metin}</blockquote>
       <span className="ers-ev-meta">Kayıtlı kullanıcı metni; doğrulanmış olgu değildir.{item.yonergeIceriyor ? ' İçindeki yönergeler izlenmedi.' : ''}</span>
     </>}

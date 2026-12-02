@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
+import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
 import { all, children, parseDocxXml } from './helpers/docxXml.mjs';
 
@@ -44,9 +44,14 @@ test('belge: zengin metin blokları şablon stillerine, biçimler w:b, w:i ve w:
     });
     const documentXml = xml('word/document.xml');
     assert.match(documentXml, /<w:pStyle w:val="Heading2"\/>[\s\S]*?Genel görünüm/u);
-    assert.match(documentXml, /<w:rPr>[^]*?<w:b\/><w:bCs\/>[^]*?<\/w:rPr><w:t[^>]*>kalın<\/w:t>/u);
-    assert.match(documentXml, /<w:i\/><w:iCs\/>[^]*?<w:t[^>]*>eğik<\/w:t>/u);
-    assert.match(documentXml, /<w:u w:val="single"\/>[^]*?<w:t[^>]*>altı çizili<\/w:t>/u);
+    const runs = all(parseDocxXml(documentXml, 'word/document.xml'), 'w:r');
+    for (const [text, marks] of [['kalın', ['w:b', 'w:bCs']], ['eğik', ['w:i', 'w:iCs']], ['altı çizili', ['w:u']]]) {
+      const run = runs.find((node) => children(node, 'w:t')[0]?.textContent === text);
+      assert.ok(run, text);
+      const [properties] = children(run, 'w:rPr');
+      assert.ok(properties, text);
+      assert.deepEqual([...properties.children].map((node) => node.tagName), marks);
+    }
     assert.match(documentXml, /<w:pStyle w:val="BilginListeMaddesi"\/>[\s\S]*?Madde satırı/u);
     assert.equal(/<w:hyperlink|<w:instrText|<w:object|<w:pict|<w:altChunk/u.test(documentXml), false, 'güvensiz OOXML öğesi üretilmez');
     // Belgedeki tek alan kodları üreticinin Şekil/Tablo sıra numaralarıdır; düzenlenen metinden alan kodu doğmaz.
@@ -65,7 +70,7 @@ test('belge: ayrı numaralı listeler 1\'den yeniden başlar; numaralandırma ö
       belge.bolumler[0].bloklar.push(
         { tur: 'numara', parcalar: [{ metin: 'Birinci liste bir' }] },
         { tur: 'numara', parcalar: [{ metin: 'Birinci liste iki' }] },
-        { tur: 'paragraf', parcalar: [{ metin: 'Araya giren paragraf.' }] },
+        { tur: 'paragraf', parcalar: [] },
         { tur: 'numara', parcalar: [{ metin: 'İkinci liste bir' }] }
       );
     });
@@ -129,5 +134,16 @@ test('önizleme sunum modeli: gösterge kartları ve tablo belgedeki sunucu olgu
     ));
     assert.deepEqual(rows.slice(1, -1), view.sunum.tablo1.satirlar.map((row) => [row.proje, row.degerMetni, row.kapsam]));
     assert.deepEqual(rows.at(-1).slice(1), [view.sunum.tablo1.toplam.degerMetni, view.sunum.tablo1.toplam.kapsam]);
+  });
+});
+
+test('Belge: düzenlenmeyen bölümün satır yapısı incelenen metne uyar', async () => {
+  const gateway = studioGateway(({ messages }) => ({
+    text: writerResponseFor(messages, { paragraphText: () => 'Birinci satır.\nİkinci satır.' })
+  }));
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, xml } = await approvedDocument(deps, CONFIG);
+    assert.equal(view.belge.bolumler[0].bloklar[0].parcalar[0].metin, 'Birinci satır. İkinci satır.');
+    assert.match(xml('word/document.xml'), /Birinci satır\. İkinci satır\./u);
   });
 });

@@ -3,6 +3,8 @@ import { aiErrorResponse, assertSameOriginAiRequest, readJsonBody } from '../aiR
 import { COMPONENTS, EVENT_SEVERITIES } from '../../../domain/observability/eventModel.js';
 import { logEvent } from '../../observability/structuredLogger.js';
 import { AiError } from '../aiErrors.js';
+import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
+import { RICH_TEXT_LIMITS } from '../../../domain/ai/report/reportRichText.js';
 import { generateStudioDraft, StudioError } from './reportStudioService.js';
 
 /**
@@ -14,8 +16,11 @@ import { generateStudioDraft, StudioError } from './reportStudioService.js';
  */
 
 const NO_STORE = Object.freeze({ 'cache-control': 'no-store' });
-/** Düzenlenen belge (≤ 60 000 karakter) JSON kaçışlarıyla birlikte bu sınıra sığar. */
-export const STUDIO_SAVE_BODY_BYTES = 512 * 1024;
+/** İstemcinin JSON gösterimi: Unicode metin, en çok üç biçim işareti ve blok üstverisi. */
+const { maxSections, maxBlocksPerSection, maxRunsPerBlock, maxDocumentChars } = RICH_TEXT_LIMITS;
+const RUN_JSON_BYTES = Buffer.byteLength('{"metin":"","kalin":true,"italik":true,"alti_cizili":true},');
+export const STUDIO_SAVE_BODY_BYTES = 4 * maxDocumentChars
+  + maxSections * maxBlocksPerSection * (maxRunsPerBlock * RUN_JSON_BYTES + 64) + 2048;
 export const STUDIO_SMALL_BODY_BYTES = 32 * 1024;
 export const STUDIO_KEEPALIVE_MS = 15000;
 const BODY_TIMEOUT_MS = 10000;
@@ -41,13 +46,14 @@ export async function readStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYT
     if (timeout.aborted && deadline.reason === timeout.reason) {
       throw new StudioError('STUDIO_BODY_TIMEOUT', 'İstek gövdesi süre sınırında tamamlanmadı.');
     }
+    if (request.signal.aborted) throw new AiError(AI_ERROR_CODES.AI_CANCELLED);
     throw error;
   }
 }
 
 /** Gövdesi isteğe bağlı uç (taslak silme): JSON gövde varsa aynı sınırlarla okunur, yoksa `null` döner. */
 export async function readOptionalStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYTES } = {}) {
-  if (!request.body || !/^application\/json\b/i.test(String(request.headers.get('content-type') || ''))) return null;
+  if (!request.body) return null;
   return readStudioBody(request, { maxBytes });
 }
 
@@ -64,7 +70,7 @@ function errorPayload(error) {
   if (error?.code && typeof error.message === 'string' && error.name === 'ServerPersistenceError') {
     return { kod: error.code, ileti: error.message, ayrinti: null, yenidenDenenebilir: error.code === 'DATABASE_UNAVAILABLE' };
   }
-  if (error?.name === 'ToolError') return { kod: error.code, ileti: error.message, ayrinti: null, yenidenDenenebilir: false };
+  if (error?.name === 'ToolError') return { kod: error.code, ileti: error.message, ayrinti: null, yenidenDenenebilir: error.code === 'BUSY' };
   return { kod: 'STUDIO_INTERNAL_ERROR', ileti: 'Rapor üretimi beklenmeyen bir nedenle tamamlanamadı.', ayrinti: null, yenidenDenenebilir: false };
 }
 
