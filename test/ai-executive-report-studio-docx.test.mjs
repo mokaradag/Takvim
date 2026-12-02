@@ -8,8 +8,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
-import { all, children, parseDocxXml } from './helpers/docxXml.mjs';
+import { all, attr, children, parseDocxXml } from './helpers/docxXml.mjs';
 
+const { validateModelRegistry } = await import('../src/domain/ai/aiModelRegistry.js');
+const { REPORT_BENCH_USERS } = await import('./helpers/executiveReportBenchmarkSeed.mjs');
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 
 async function approvedDocument(deps, config, mutate) {
@@ -51,6 +53,7 @@ test('belge: zengin metin blokları şablon stillerine, biçimler w:b, w:i ve w:
       const [properties] = children(run, 'w:rPr');
       assert.ok(properties, text);
       assert.deepEqual([...properties.children].map((node) => node.tagName), marks);
+      if (marks.includes('w:u')) assert.equal(attr(children(properties, 'w:u')[0], 'w:val'), 'single');
     }
     assert.match(documentXml, /<w:pStyle w:val="BilginListeMaddesi"\/>[\s\S]*?Madde satırı/u);
     assert.equal(/<w:hyperlink|<w:instrText|<w:object|<w:pict|<w:altChunk/u.test(documentXml), false, 'güvensiz OOXML öğesi üretilmez');
@@ -145,5 +148,26 @@ test('Belge: düzenlenmeyen bölümün satır yapısı incelenen metne uyar', as
     const { view, xml } = await approvedDocument(deps, CONFIG);
     assert.equal(view.belge.bolumler[0].bloklar[0].parcalar[0].metin, 'Birinci satır. İkinci satır.');
     assert.match(xml('word/document.xml'), /Birinci satır\. İkinci satır\./u);
+  });
+});
+
+
+test('belge: uzun geçerli model kimliği ve geçersiz dizin künyesi onaylı indirmeyi engellemez', async () => {
+  const model = 'm'.repeat(200);
+  const { ok, registry } = validateModelRegistry({
+    version: 1,
+    models: [{ id: model, provider: 'onprem', capabilities: ['chat'], contextTokens: 200000, maxConcurrency: null, enabled: true }],
+    profiles: { 'report.writer': { model, maxOutputTokens: 65536 } }
+  });
+  assert.ok(ok);
+  const gateway = studioGateway((options) => ({ text: writerResponseFor(options.messages), model, configuredModel: model }));
+  await withStudioStack({ gateway, registry }, async ({ deps, stack }) => {
+    const person = stack.db.people.find(({ Sicil }) => Sicil === REPORT_BENCH_USERS.YONETICI);
+    person.DisplayName = 'Selin\tKarahan';
+    person.Department = 'Geçersiz\tMüdürlük';
+    const { view, xml } = await approvedDocument(deps, CONFIG);
+    assert.equal(view.rapor.hazirlayan, 'Yetkili yönetici');
+    assert.ok(xml('docProps/custom.xml').includes(model));
+    assert.match(xml('word/document.xml'), /Sistem Tasarım Birimi/u);
   });
 });

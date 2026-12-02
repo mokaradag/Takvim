@@ -171,7 +171,7 @@ test('yapıştırma güvenliği: betik, gömülü içerik, olay öznitelikleri v
 test('düzeltme sözleşmesi: yalnızca kapalı JSON kabul edilir; kod çiti tek başına izinlidir, satır sonları boşluğa döner', () => {
   const ok = parseRefinementResponse(`\`\`\`json\n{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"Birinci\\nparagraf."},{"metin":"İkinci."}]}\n\`\`\``, { scope: 'bolum' });
   assert.deepEqual(ok.paragraflar, ['Birinci paragraf.', 'İkinci.']);
-  assert.equal(parseRefinementResponse(`{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","metin":"Kısa pasaj."}`, { scope: 'secim' }).metin, 'Kısa pasaj.');
+  assert.equal(parseRefinementResponse(`{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","metin":"Kısa pasaj."}`, { scope: 'secim', selectionText: ' Uzun pasaj. ' }).metin, ' Kısa pasaj. ');
   const invalid = [
     ['bolum', 'Metin: {"sozlesme":"4i-duzeltme-1","paragraflar":[{"metin":"x"}]}'],
     ['bolum', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"x","kanitlar":["E1"]}]}`],
@@ -182,7 +182,7 @@ test('düzeltme sözleşmesi: yalnızca kapalı JSON kabul edilir; kod çiti tek
     ['secim', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"x"}]}`],
     ['secim', '']
   ];
-  for (const [scope, raw] of invalid) assert.throws(() => parseRefinementResponse(raw, { scope }), ReportRefinementError, raw.slice(0, 80));
+  for (const [scope, raw] of invalid) assert.throws(() => parseRefinementResponse(raw, { scope, selectionText: 'Bir pasaj.' }), ReportRefinementError, raw.slice(0, 80));
 });
 
 test('düzeltme isteği: güvenilmez serbest metin 400 kod noktası ve yasak karakter kuralıyla sınırlıdır', () => {
@@ -265,4 +265,40 @@ test('Liste türü değişikliği aynı tür komşuyu birleştirir; karma seçim
 test('Seçim düzeltmesi pasajın özgün kenar boşluklarını korur', () => {
   const raw = JSON.stringify({ sozlesme: REPORT_REFINEMENT_CONTRACT, metin: ' yeni öneri  ' });
   assert.equal(parseRefinementResponse(raw, { scope: 'secim', selectionText: ' eski pasaj  ' }).metin, ' yeni öneri  ');
+});
+
+
+test('biçim komutları uzun başlığı ve farklı türde komşu listeye katılmayı önler', () => {
+  const text = 'x'.repeat(RICH_TEXT_LIMITS.maxHeadingChars + 1);
+  const blocks = [
+    { tur: 'madde', parcalar: [{ metin: 'Üst liste' }] },
+    { tur: 'paragraf', parcalar: [{ metin: text }] },
+    { tur: 'madde', parcalar: [{ metin: 'Alt liste' }] }
+  ];
+  let state = EditorState.create({ doc: docFromBlocks(blocks) });
+  const dispatch = (tr) => { state = state.apply(tr); };
+  dispatch(state.tr.setSelection(TextSelection.create(state.doc, state.doc.child(0).nodeSize + 1)));
+  assert.equal(setBlockCommand('alt_baslik')(state, dispatch), false);
+  assert.equal(toggleListCommand('numara')(state, dispatch), true);
+  assert.deepEqual(blocksFromDoc(state.doc).map(({ tur }) => tur), ['madde', 'numara', 'madde']);
+});
+
+test('boş paragraf düzenleyicide kalır ve ikinci pasajın kanonik konumunu değiştirmez', () => {
+  const blocks = ['İlk pasaj', 'İkinci pasaj'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] }));
+  let state = EditorState.create({ doc: docFromBlocks(blocks) });
+  const endOfFirst = state.doc.child(0).nodeSize;
+  state = state.apply(state.tr.insert(endOfFirst, reportSchema.nodes.paragraph.create()));
+  const [first, second] = findMatches(state.doc, 'pasaj');
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, second.from, second.to)));
+  assert.equal(state.doc.childCount, 3);
+  assert.deepEqual(blocksFromDoc(state.doc), blocks);
+  assert.deepEqual(selectionInBlock({ state }).position, { blok: 1, baslangic: 'İkinci '.length });
+  assert.ok(first.from < second.from);
+});
+
+test('pasaj yanıtı boş, eksik ya da sözleşme dışı kapsamla kabul edilmez', () => {
+  const raw = JSON.stringify({ sozlesme: REPORT_REFINEMENT_CONTRACT, metin: 'Öneri' });
+  for (const options of [{ scope: 'secim' }, { scope: 'secim', selectionText: null }, { scope: 'secim', selectionText: '  ' }, { scope: 'bilinmeyen' }]) {
+    assert.throws(() => parseRefinementResponse(raw, options), { code: 'REFINEMENT_INVALID' });
+  }
 });

@@ -1491,7 +1491,7 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
     WHERE (
         @rosterMode = 'all'
         OR (@rosterMode = 'admin_catalog' AND @isAdmin = 1)
-        OR (@rosterMode = 'named_team' AND r.Team COLLATE Turkish_100_CI_AI_WS = @rosterText)
+        OR (@rosterMode = 'named_team' AND r.Team COLLATE Latin1_General_100_BIN2 = @rosterText)
         OR (@rosterMode = 'person_sicil' AND r.Sicil = @rosterSicil)
         OR (@rosterMode = 'person_name' AND r.DisplayName IS NOT NULL AND r.DisplayName COLLATE Turkish_100_CI_AI_WS = @rosterText)
         OR (@rosterMode = 'team_level')
@@ -1545,6 +1545,7 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
  */
 export const AI_TOOL_REPORT_PROJECT_OPTIONS_SQL = `/* rota-ai-tool:report-project-options */
 ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
+  DROP TABLE IF EXISTS #AiReportProjectOptions;
   SELECT p.ProjectId, p.ProjectName, p.ProjectCode, v.AccessLevel, v.HasReadGrant, v.IsTaskScoped
   INTO #AiReportProjectOptions
   FROM #AiScopeProjects v

@@ -98,7 +98,7 @@ export function studioTeamSelector(team) {
   return REPORT_NAMED_TEAM_PREFIX + team;
 }
 
-const REPORT_SCOPE_ROSTER_MAX_ROWS = 500;
+export const REPORT_SCOPE_ROSTER_MAX_ROWS = 500;
 const REPORT_DEPENDENCIES_MAX_ROWS = 1000;
 const SQL_INT_MAX = 2147483647;
 
@@ -240,7 +240,7 @@ function clampReportLimits(rawLimits = {}) {
  * İstek kapsamını güvenilir oturumun yetkili sınırları içinde çözer.
  * Yetkisiz, kesik veya belirsiz proje, kişi, ekip ya da örgüt birimi seçimini kapalı reddeder.
  */
-async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedRequest }) {
+async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedRequest, studioTeamSelectors }) {
   const { tur, kimlikler } = normalizedRequest.kapsam;
 
   if (tur === 'proje' || tur === 'projeler') {
@@ -332,7 +332,7 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
     });
   }
 
-  const explicitTeam = tur === 'ekip' && kimlikler[0].startsWith(REPORT_NAMED_TEAM_PREFIX);
+  const explicitTeam = studioTeamSelectors && tur === 'ekip' && kimlikler[0].startsWith(REPORT_NAMED_TEAM_PREFIX);
   const requested = explicitTeam ? kimlikler[0].slice(REPORT_NAMED_TEAM_PREFIX.length) : kimlikler[0];
   const folded = foldText(requested);
   const requestedLevel = !explicitTeam && Object.hasOwn(TEAM_LEVEL_ALIASES, folded) ? TEAM_LEVEL_ALIASES[folded] : null;
@@ -426,7 +426,7 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
     if (requestedLevel || fullTeam) {
       matchedMembers = managed;
     } else {
-      const teamMatches = managed.filter((member) => member.team && foldText(member.team) === folded);
+      const teamMatches = managed.filter((member) => member.team && (explicitTeam ? member.team === requested : foldText(member.team) === folded));
       const unitMatches = managed.filter((member) => member.unit && foldText(member.unit) === folded);
       if (explicitTeam || teamMatches.length > 0) {
         matchedMembers = teamMatches;
@@ -455,6 +455,7 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
       teamLevel: requestedLevel,
       allowedAssigneeSicils: allowedSicils,
       teamLabel: requested,
+      explicitTeam,
       scopeSummary: null
     };
   }
@@ -866,6 +867,7 @@ export async function buildExecutiveReportEvidence({
   today = null,
   signal = null,
   limits = REPORT_EVIDENCE_LIMITS,
+  studioTeamSelectors = false,
   toolLimits = TOOL_LIMITS,
   getPool,
   loadAuthorization,
@@ -881,7 +883,7 @@ export async function buildExecutiveReportEvidence({
   const cutOffMs = cutOffDate.getTime();
   const snapshotDay = businessDate(cutOffDate);
   const resolvedToday = today ?? snapshotDay;
-  const normalizedRequest = validateExecutiveReportRequest(request, { now: cutOffDate, today: resolvedToday });
+  const normalizedRequest = validateExecutiveReportRequest(request, { now: cutOffDate, today: resolvedToday, studioTeamSelectors });
   const veriAni = formatIstanbulTimestamp(cutOffDate);
   const consentAtStart = normalizedRequest.notlar;
 
@@ -929,7 +931,8 @@ export async function buildExecutiveReportEvidence({
       auth,
       scope,
       signal: effectiveSignal,
-      normalizedRequest
+      normalizedRequest,
+      studioTeamSelectors
     });
     effectiveSignal.throwIfAborted();
 
@@ -1320,13 +1323,18 @@ export async function buildExecutiveReportEvidence({
       })
       : null;
 
+    const orderedNarrativeTasks = taskSelection
+      ? [...narrativeTasks.filter((task) => isReportTaskRiskFloor(selectionFlags(task))),
+        ...narrativeTasks.filter((task) => !isReportTaskRiskFloor(selectionFlags(task)))]
+      : narrativeTasks;
+
     // 8. Açık `notlar: dahil` rızası varsa zengin görev notlarını ve MR_AuditLog sürümlerini oku.
     noteCollection = await collectReportNotes({
       turn,
       scope,
       signal: effectiveSignal,
       consent: consentAtStart,
-      prioritizedTasks: narrativeTasks,
+      prioritizedTasks: orderedNarrativeTasks,
       period: normalizedRequest.donem,
       cutOffUtc: cutOffDate,
       factsTruncated: !factsComplete || hasPostCutoffScopeLoss,
@@ -1627,10 +1635,7 @@ export async function buildExecutiveReportEvidence({
 
     // 10. Önceliklendirilmiş görev kanıtlarını kur.
     const maxTasks = effectiveLimits.maxSelectedTasks;
-    const selectedTasks = taskSelection
-      ? [...narrativeTasks.filter((task) => isReportTaskRiskFloor(selectionFlags(task))),
-        ...narrativeTasks.filter((task) => !isReportTaskRiskFloor(selectionFlags(task)))].slice(0, maxTasks)
-      : narrativeTasks.slice(0, maxTasks);
+    const selectedTasks = orderedNarrativeTasks.slice(0, maxTasks);
     const taskCandidates = selectedTasks.map((task) => {
       const project = projects.get(task.projectId);
       const deps = dependencyMap.get(task.id);
@@ -1823,7 +1828,7 @@ export async function buildExecutiveReportEvidence({
         ? [resolvedScope.orgUnitLabel]
         : (resolvedScope.tur === 'proje' || resolvedScope.tur === 'projeler') && resolvedScope.projectIds.length > 0
           ? projectScopeLabels()
-          : [...normalizedRequest.kapsam.kimlikler];
+          : resolvedScope.explicitTeam ? [resolvedScope.teamLabel] : [...normalizedRequest.kapsam.kimlikler];
 
     // 13. Kanonik paketi sınırlar içinde oluştur.
     const evidencePackage = finalizeBoundedPackage({
@@ -1837,7 +1842,8 @@ export async function buildExecutiveReportEvidence({
           },
           kapsam: {
             tur: normalizedRequest.kapsam.tur,
-            kimlikler: modelSafeScopeIds
+            kimlikler: modelSafeScopeIds,
+            ...(resolvedScope.explicitTeam ? { secici: 'ekip_adi' } : {})
           },
           ayrinti: normalizedRequest.ayrinti,
           odak: normalizedRequest.odak,

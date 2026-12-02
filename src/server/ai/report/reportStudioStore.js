@@ -54,6 +54,10 @@ function evict(id, entry, reason) {
   entry.evidencePackage = null;
   entry.plan = null;
   entry.draft = null;
+  entry.kunye = null;
+  entry.yazim = null;
+  entry.hazirlayan = null;
+  entry.birim = null;
   entry.belge = null;
   entry.ozgunBelge = null;
   entry.revizyonlar = [];

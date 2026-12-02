@@ -21,7 +21,7 @@ export const GET = withRouteObservability('ai.api.report.studio.draft.read', asy
     assertStudioRequest(request);
     return studioJson({ ok: true, taslak: await readStudioDraft({ draftId: context?.params?.draftId, signal: request.signal }) });
   } catch (error) {
-    return studioErrorResponse(error);
+    return studioErrorResponse(error, request.signal);
   }
 });
 
@@ -32,7 +32,7 @@ export const PATCH = withRouteObservability('ai.api.report.studio.draft.save', a
     const body = await readStudioBody(request, { maxBytes: STUDIO_SAVE_BODY_BYTES });
     return studioJson({ ok: true, durum: await saveStudioDraft({ draftId: context?.params?.draftId, body }) });
   } catch (error) {
-    return studioErrorResponse(error);
+    return studioErrorResponse(error, request.signal);
   }
 });
 
@@ -43,6 +43,6 @@ export const DELETE = withRouteObservability('ai.api.report.studio.draft.discard
     const body = await readOptionalStudioBody(request, { maxBytes: STUDIO_SMALL_BODY_BYTES });
     return studioJson({ ok: true, ...(await discardStudioDraft({ draftId: context?.params?.draftId, body })) });
   } catch (error) {
-    return studioErrorResponse(error);
+    return studioErrorResponse(error, request.signal);
   }
 });

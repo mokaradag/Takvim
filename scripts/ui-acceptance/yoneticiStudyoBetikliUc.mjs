@@ -31,7 +31,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function jsonAfterPreamble(text) {
   const start = text.indexOf('\n{');
   if (start < 0) return null;
-  try { return JSON.parse(text.slice(start + 1)); } catch { return null; }
+  try { return JSON.parse(text.slice(start + 1).split('\n', 1)[0]); } catch { return null; }
 }
 
 function collectEvidence(messages) {

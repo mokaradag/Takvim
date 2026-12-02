@@ -100,15 +100,20 @@ function runsOf(node, { allowMarks }) {
 }
 
 /** ProseMirror belgesini kanonik bloklara çevirir (sunucuya giden tek biçim). */
-export function blocksFromDoc(doc) {
+export function blocksFromDoc(doc, onBlock) {
   const blocks = [];
+  const append = (node, tur) => {
+    const block = { tur, parcalar: runsOf(node, { allowMarks: tur !== 'alt_baslik' }) };
+    blocks.push(block);
+    onBlock?.(node, block);
+  };
   doc.forEach((node) => {
-    if (node.type === paragraph) blocks.push({ tur: 'paragraf', parcalar: runsOf(node, { allowMarks: true }) });
-    else if (node.type === heading) blocks.push({ tur: 'alt_baslik', parcalar: runsOf(node, { allowMarks: false }) });
+    if (node.type === paragraph) append(node, 'paragraf');
+    else if (node.type === heading) append(node, 'alt_baslik');
     else if (node.type === bulletList || node.type === orderedList) {
       node.forEach((item) => {
         item.forEach((inner) => {
-          blocks.push({ tur: node.type === bulletList ? 'madde' : 'numara', parcalar: runsOf(inner, { allowMarks: true }) });
+          append(inner, node.type === bulletList ? 'madde' : 'numara');
         });
       });
     }
@@ -155,6 +160,30 @@ function foldText(text) {
   return text.normalize('NFC').toLocaleLowerCase('tr-TR');
 }
 
+function findFoldedTextMatches(text, needle, limit) {
+  if (!needle) return [];
+  const matches = [];
+  let haystack = '';
+  const offsets = new Map([[0, 0]]);
+  for (const { segment, index } of graphemes.segment(text)) {
+    haystack += foldText(segment);
+    offsets.set(haystack.length, index + segment.length);
+  }
+  let from = haystack.indexOf(needle);
+  while (from >= 0 && matches.length < limit) {
+    const to = from + needle.length;
+    const aligned = offsets.has(from) && offsets.has(to);
+    if (aligned) matches.push({ from: offsets.get(from), to: offsets.get(to) });
+    from = haystack.indexOf(needle, aligned ? to : from + 1);
+  }
+  return matches;
+}
+
+/** Türkçe eşleşmelerin özgün UTF-16 aralıkları. */
+export function findTextMatches(text, query) {
+  return findFoldedTextMatches(text, foldText(String(query ?? '')), RICH_TEXT_LIMITS.maxDocumentChars + 1);
+}
+
 /** Belgedeki eşleşmeler (metin bloğu içinde; bloklar arası eşleşme aranmaz). */
 export function findMatches(doc, query, limit = RICH_TEXT_LIMITS.maxDocumentChars + 1) {
   const needle = foldText(String(query ?? ''));
@@ -163,18 +192,8 @@ export function findMatches(doc, query, limit = RICH_TEXT_LIMITS.maxDocumentChar
   doc.descendants((node, pos) => {
     if (matches.length >= limit) return false;
     if (!node.isTextblock) return true;
-    let haystack = '';
-    const offsets = new Map([[0, pos + 1]]);
-    for (const { segment, index } of graphemes.segment(node.textContent)) {
-      haystack += foldText(segment);
-      offsets.set(haystack.length, pos + 1 + index + segment.length);
-    }
-    let from = haystack.indexOf(needle);
-    while (from >= 0 && matches.length < limit) {
-      const to = from + needle.length;
-      const aligned = offsets.has(from) && offsets.has(to);
-      if (aligned) matches.push({ from: offsets.get(from), to: offsets.get(to) });
-      from = haystack.indexOf(needle, aligned ? to : from + 1);
+    for (const match of findFoldedTextMatches(node.textContent, needle, limit - matches.length)) {
+      matches.push({ from: pos + 1 + match.from, to: pos + 1 + match.to });
     }
     return false;
   });
@@ -298,6 +317,11 @@ export function toggleMarkCommand(name) {
 }
 
 /** Liste düğmesi: aynı tür listedeyse listeden çıkarır, başka türdeyse türü değiştirir, değilse sarar. */
+function joinSameList(tr, pos, target) {
+  const { nodeBefore, nodeAfter } = tr.doc.resolve(pos);
+  if (nodeBefore?.type === target && nodeAfter?.type === target && canJoin(tr.doc, pos)) tr.join(pos);
+}
+
 export function toggleListCommand(kind) {
   const target = kind === 'numara' ? orderedList : bulletList;
   return (state, dispatch, view) => {
@@ -312,8 +336,8 @@ export function toggleListCommand(kind) {
             const position = $from.before(depth);
             const tr = state.tr.setNodeMarkup(position, target);
             const end = position + tr.doc.nodeAt(position).nodeSize;
-            if (canJoin(tr.doc, end)) tr.join(end);
-            if (canJoin(tr.doc, position)) tr.join(position);
+            joinSameList(tr, end, target);
+            joinSameList(tr, position, target);
             dispatch(tr);
           }
           return true;
@@ -337,8 +361,8 @@ export function toggleListCommand(kind) {
       const previousItems = items.slice(0, -1).reduce((size, item) => size + item.nodeSize, 0);
       const end = range.start + 3 + previousItems + $to.parentOffset;
       tr.setSelection(TextSelection.create(tr.doc, anchor <= head ? start : end, anchor <= head ? end : start));
-      if (canJoin(tr.doc, range.start + list.nodeSize)) tr.join(range.start + list.nodeSize);
-      if (canJoin(tr.doc, range.start)) tr.join(range.start);
+      joinSameList(tr, range.start + list.nodeSize, target);
+      joinSameList(tr, range.start, target);
       dispatch(tr);
     }
     return true;
@@ -349,7 +373,11 @@ export function setBlockCommand(kind) {
   return (state, dispatch, view) => {
     if (kind === 'alt_baslik') {
       if (listTypeAt(state)) return false;
-      return setBlockType(heading)(state, dispatch, view);
+      let fits = true;
+      state.doc.nodesBetween(state.selection.from, state.selection.to, (node) => {
+        if (node.isTextblock && Array.from(sanitizeRichTextInput(node.textContent)).length > RICH_TEXT_LIMITS.maxHeadingChars) fits = false;
+      });
+      return fits && setBlockType(heading)(state, dispatch, view);
     }
     if (listTypeAt(state)) return liftListItem(listItem)(state, dispatch, view);
     return setBlockType(paragraph)(state, dispatch, view);
@@ -518,5 +546,13 @@ export function selectionInBlock(view) {
   const { from, to, $from, $to, empty } = view.state.selection;
   if (empty || !$from.sameParent($to) || !$from.parent.isTextblock) return null;
   const text = view.state.doc.textBetween(from, to, '');
-  return text.trim() && Array.from(text).length <= REPORT_REFINEMENT_SELECTION_MAX_CHARS ? { from, to, text } : null;
+  if (!text.trim() || Array.from(text).length > REPORT_REFINEMENT_SELECTION_MAX_CHARS) return null;
+  let selectedBlock;
+  const blocks = blocksFromDoc(view.state.doc, (node, block) => {
+    if (node === $from.parent) selectedBlock = block;
+  });
+  const blok = blocks.indexOf(selectedBlock);
+  if (blok < 0) return null;
+  const baslangic = sanitizeRichTextInput($from.parent.textBetween(0, $from.parentOffset, '')).length;
+  return { from, to, text, position: { blok, baslangic } };
 }

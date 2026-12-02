@@ -24,6 +24,6 @@ export const POST = withRouteObservability('ai.api.report.studio.document', asyn
     const { buffer, dosyaAdi } = await exportStudioDraft({ draftId: context?.params?.draftId, body, signal: request.signal });
     return studioDocumentResponse({ buffer, dosyaAdi });
   } catch (error) {
-    return studioErrorResponse(error);
+    return studioErrorResponse(error, request.signal);
   }
 });

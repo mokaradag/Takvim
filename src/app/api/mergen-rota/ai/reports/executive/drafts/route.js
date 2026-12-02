@@ -17,7 +17,7 @@ export const POST = withRouteObservability('ai.api.report.studio.generate', asyn
     const body = await readStudioBody(request, { maxBytes: STUDIO_SMALL_BODY_BYTES });
     return studioGenerationResponse({ body, signal: request.signal });
   } catch (error) {
-    return studioErrorResponse(error);
+    return studioErrorResponse(error, request.signal);
   }
 });
 
@@ -30,6 +30,6 @@ export const GET = withRouteObservability('ai.api.report.studio.list', async (re
     assertStudioRequest(request);
     return studioJson({ ok: true, ...(await listStudioDrafts()) });
   } catch (error) {
-    return studioErrorResponse(error);
+    return studioErrorResponse(error, request.signal);
   }
 });

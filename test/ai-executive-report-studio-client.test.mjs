@@ -31,7 +31,10 @@ test('istemci: başarısız HTTP yanıtı okunurken iptal sonucu korunur', async
     })
   }));
   const pending = streamStudioGeneration({}, { signal: controller.signal });
-  await reading.promise;
+  await Promise.race([
+    reading.promise,
+    pending.then(() => assert.fail('İstemci hata gövdesini okumadan döndü.'))
+  ]);
   controller.abort();
   assert.deepEqual(await pending, {
     ok: false, code: 'REQUEST_CANCELLED', message: 'Rapor üretimi iptal edildi.', cancelled: true

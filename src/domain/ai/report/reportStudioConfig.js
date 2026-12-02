@@ -142,14 +142,14 @@ export function validateStudioConfig(input, { now = undefined, today = null } = 
   rejectUnknown(input.istek, REQUEST_FIELDS, '$.istek');
   // İstek girdisi sınırlı JSON kopyasıdır: yeniden doğrulamada (aynı veri anıyla kanıt yeniden kurulurken) aynen kullanılır.
   const istekGirdisi = JSON.parse(JSON.stringify(input.istek));
-  const istek = validateExecutiveReportRequest(istekGirdisi, { now, today });
+  const istek = validateExecutiveReportRequest(istekGirdisi, { now, today, studioTeamSelectors: true });
 
   const yazimRaw = input.yazim ?? {};
   if (!isPlainObject(yazimRaw)) throw new StudioConfigError('STUDIO_INVALID', 'Yazım tercihleri bir nesne olmalıdır.', ['$.yazim:object_required']);
   rejectUnknown(yazimRaw, ['kapali_bolumler', 'hedef_kitle', 'uslup', 'yonetici_istegi', 'model'], '$.yazim');
   const closed = yazimRaw.kapali_bolumler ?? [];
   if (!Array.isArray(closed) || closed.length > STUDIO_OPTIONAL_SECTIONS.length
-    || closed.some((id, index) => !Object.hasOwn(closed, index) || !STUDIO_OPTIONAL_SECTIONS.includes(id))
+    || Array.from(closed).some((id, index) => !Object.hasOwn(closed, index) || !STUDIO_OPTIONAL_SECTIONS.includes(id))
     || new Set(closed).size !== closed.length) {
     throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Yalnızca isteğe bağlı bölümler kapatılabilir.', ['$.yazim.kapali_bolumler:invalid']);
   }
@@ -292,11 +292,11 @@ export const STUDIO_PRESETS = Object.freeze([
 export function applyStudioPreset(config, presetId) {
   const preset = STUDIO_PRESETS.find((entry) => entry.kimlik === presetId);
   if (!preset) return config;
-  const { istek: presetRequest, yazim, sunum } = preset.ayarlar;
+  const { istek: presetRequest, yazim, sunum } = structuredClone(preset.ayarlar);
   const nextRequest = { ...config.istek, ...presetRequest };
   if (presetRequest.gorev_secimi === null) delete nextRequest.gorev_secimi;
-  // Aylık hazır ayar türü değiştirir; özel tarih çifti aylık türde geçersiz olacağından dönem varsayılana döner.
-  if (presetRequest.rapor_turu && presetRequest.rapor_turu !== config.istek.rapor_turu) {
+  // Dondurulmuş aylık taslak tarihleri yerine geçen ayın güncel aralığını seç.
+  if (presetRequest.rapor_turu === 'aylik') {
     delete nextRequest.donem;
     if (nextRequest.karsilastirma === 'ozel_donem') {
       nextRequest.karsilastirma = 'yok';

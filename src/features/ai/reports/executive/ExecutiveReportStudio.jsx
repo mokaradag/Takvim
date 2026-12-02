@@ -86,16 +86,16 @@ function invalidFromFailure(failure) {
   return null;
 }
 
-export default function ExecutiveReportStudio() {
+export default function ExecutiveReportStudio({ active = true }) {
   const { session, currentUser } = useAppState();
   const owner = String(session?.dataMode ?? '').toLowerCase() === 'actual' && currentUser?.id != null
     ? String(currentUser.id) : null;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
-  return <StudioSession key={owner ?? 'demo'} owner={owner} ownerRef={ownerRef} />;
+  return <StudioSession key={owner ?? 'demo'} owner={owner} ownerRef={ownerRef} active={active} />;
 }
 
-function StudioSession({ owner, ownerRef }) {
+function StudioSession({ owner, ownerRef, active }) {
   const actualMode = owner !== null;
   const [options, setOptions] = useState({ loading: true, data: null, error: null });
   const [optionsAttempt, setOptionsAttempt] = useState(0);
@@ -124,6 +124,7 @@ function StudioSession({ owner, ownerRef }) {
   const liveRef = useRef(null);
   const rootRef = useRef(null);
   const previousStage = useRef(null);
+  const stageRequest = useRef(0);
 
   const installDoc = useCallback((next) => {
     docRef.current = next;
@@ -192,7 +193,7 @@ function StudioSession({ owner, ownerRef }) {
     setSaveState(EMPTY_SAVE_STATE);
   }, [installDoc, installDraft, markInvalid, owner]);
 
-  const openDraft = useCallback(async (draftId, { quiet = false, signal, canAdopt = () => true } = {}) => {
+  const openDraft = useCallback(async (draftId, { quiet = false, signal, keepConfig = false, canAdopt = () => true } = {}) => {
     const result = await loadStudioDraft(draftId, { signal });
     if (signal?.aborted || !canAdopt()) return false;
     if (!result.ok) {
@@ -204,7 +205,7 @@ function StudioSession({ owner, ownerRef }) {
     }
     if (discardRef.current || (draftRef.current && draftRef.current.kimlik !== draftId)) return false;
     adoptDraft(result.taslak);
-    setConfig(result.taslak.yapilandirma);
+    if (!keepConfig) setConfig(result.taslak.yapilandirma);
     setStage((current) => current === 'yapilandir' ? (result.taslak.durum === 'onaylandi' ? 'indir' : 'duzenle') : current);
     return true;
   }, [adoptDraft, markInvalid]);
@@ -271,7 +272,7 @@ function StudioSession({ owner, ownerRef }) {
     const active = () => draftId && draftLifecycle.current === lifecycle && draftRef.current?.kimlik === draftId
       && !invalidRef.current && !discardRef.current && ownerRef.current === owner;
     const save = async () => {
-      while (active()) {
+      while (active() && !generationRef.current) {
         const current = draftRef.current;
         const body = docRef.current;
         if (body === current.belge) {
@@ -282,6 +283,7 @@ function StudioSession({ owner, ownerRef }) {
         const result = await saveStudioDraft(draftId, { surum: current.surum, belge: body });
         if (!active()) return null;
         if (!result.ok) {
+          if (generationRef.current) return null;
           setSaveState((state) => ({ ...state, saving: false, error: result.message }));
           handleFailure(result);
           return null;
@@ -333,7 +335,12 @@ function StudioSession({ owner, ownerRef }) {
   // ---- üretim
   const generate = useCallback(async () => {
     const check = preflightStudioConfig(config);
-    if (!options.data?.modeller?.some((model) => model.kimlik === config.yazim.model) || !check.ok || generationRef.current || discardRef.current || restoreRef.current) return;
+    if (generationRef.current || discardRef.current || restoreRef.current) return;
+    stageRequest.current += 1;
+    if (!check.ok || !options.data?.modeller?.some((model) => model.kimlik === config.yazim.model)) {
+      setStage('yapilandir');
+      return;
+    }
     if (draftRef.current) {
       const touched = docRef.current !== draftRef.current.belge || draftRef.current.bolumler.some((section) => section.duzenlendi) || draftRef.current.durum === 'onaylandi';
       if (touched && !window.confirm('Yeni rapor önceki taslağın düzenlemelerini ve onayını devralmaz. Devam edilsin mi?')) return;
@@ -341,6 +348,8 @@ function StudioSession({ owner, ownerRef }) {
     loadRef.current?.abort();
     const controller = new AbortController();
     generationRef.current = controller;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = null;
     setNotice(null);
     if (invalidRef.current?.purge) markInvalid(null);
     setGeneration({ startedAt: Date.now(), stages: {}, error: null });
@@ -355,7 +364,8 @@ function StudioSession({ owner, ownerRef }) {
     generationRef.current = null;
     if (!result.ok) {
       const nextInvalid = invalidFromFailure(result);
-      if (nextInvalid) markInvalid(nextInvalid);
+      if (nextInvalid?.purge) markInvalid(nextInvalid);
+      if (!invalidRef.current && draftRef.current) void flushSave();
       setGeneration(null);
       setStage(draftRef.current ? 'duzenle' : 'yapilandir');
       if (result.cancelled) {
@@ -374,7 +384,7 @@ function StudioSession({ owner, ownerRef }) {
     setSaveState({ pending: false, saving: false, error: null, conflict: false });
     setStage('duzenle');
     announce('Rapor taslağı hazır. Düzenleme aşamasındasınız.');
-  }, [config, options.data, adoptDraft, announce, markInvalid, owner, ownerRef]);
+  }, [config, options.data, adoptDraft, announce, flushSave, markInvalid, owner, ownerRef]);
 
   const cancelGeneration = useCallback(() => generationRef.current?.abort(), []);
 
@@ -425,7 +435,7 @@ function StudioSession({ owner, ownerRef }) {
     loadRef.current = controller;
     const document = docRef.current;
     const lifecycle = draftLifecycle.current;
-    return openDraft(current.kimlik, { signal: controller.signal, canAdopt: () =>
+    return openDraft(current.kimlik, { signal: controller.signal, keepConfig: true, canAdopt: () =>
       isCurrent(current) && draftLifecycle.current === lifecycle && docRef.current === document
     });
   }, [isCurrent, openDraft]);
@@ -439,12 +449,16 @@ function StudioSession({ owner, ownerRef }) {
     const result = await downloadStudioDocument(current.kimlik, current.surum, { signal });
     if (!result.ok && isCurrent(current) && !signal?.aborted) {
       if (result.code === 'STUDIO_NOT_APPROVED' || result.code === 'STUDIO_VERSION_CONFLICT') {
-        if (await reloadDraft()) setStage('incele');
+        if (await reloadDraft() && !signal?.aborted) {
+          setNotice({ ton: 'uyari', baslik: studioErrorTitle(result.code), metin: result.message });
+          announce('Belge indirilemedi. İnceleme aşamasına dönüldü.');
+          setStage('incele');
+        }
         else if (isCurrent(current)) handleFailure(result);
       } else handleFailure(result);
     }
     return result;
-  }, [flushSave, handleFailure, isCurrent, reloadDraft]);
+  }, [announce, flushSave, handleFailure, isCurrent, reloadDraft]);
 
   const restoreRevision = useCallback(async (surum) => {
     if (restoreRef.current) return;
@@ -483,7 +497,7 @@ function StudioSession({ owner, ownerRef }) {
     if (discardRef.current) return;
     loadRef.current?.abort();
     const current = draftRef.current;
-    if (current?.yapilandirma.istek.notlar === 'dahil' && next.istek.notlar !== 'dahil' && !invalidRef.current) {
+    if (current?.yapilandirma.istek.notlar === 'dahil' && next.istek.notlar !== 'dahil') {
       if (!window.confirm('Görev notu rızasını geri çekmek, notlarla hazırlanmış mevcut taslağı siler. Devam edilsin mi?')) return;
       discardRef.current = current.kimlik;
       setWithdrawing(true);
@@ -514,19 +528,16 @@ function StudioSession({ owner, ownerRef }) {
 
   const goTo = useCallback((next) => {
     if (!availability[next] || generationRef.current || restoreRef.current) return;
-    if (next === 'yapilandir') {
-      setStage(next);
-      return;
-    }
-    if (stage === 'duzenle' && next !== 'duzenle' && !readOnly) {
+    const request = ++stageRequest.current;
+    if (next === 'incele' || next === 'indir') {
       void flushSave().then((saved) => {
-        if (!isCurrent(saved) || generationRef.current) return;
+        if (request !== stageRequest.current || !isCurrent(saved) || generationRef.current) return;
         setStage(next === 'indir' && draftRef.current.durum !== 'onaylandi' ? 'incele' : next);
       });
       return;
     }
     setStage(next);
-  }, [availability, flushSave, isCurrent, readOnly, stage]);
+  }, [availability, flushSave, isCurrent]);
 
   const headerTitle = useMemo(() => draft?.rapor?.baslik || 'Yönetici Raporu', [draft]);
 
@@ -601,7 +612,7 @@ function StudioSession({ owner, ownerRef }) {
         onResume={() => goTo('duzenle')} />}
       {stage === 'olustur' && generation && <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} options={options.data} />}
       {stage === 'duzenle' && draft && doc && <Suspense fallback={<StudioLoading label="Düzenleyici yükleniyor" />}>
-        <StudioWorkspace draft={draft} doc={doc} onDocChange={updateDoc} readOnly={readOnly} flushSave={flushSave}
+        <StudioWorkspace visible={active} draft={draft} doc={doc} onDocChange={updateDoc} readOnly={readOnly} flushSave={flushSave}
           onFailure={handleFailure} onRefinementQuota={updateRefinementQuota} refreshRefinementQuota={refreshRefinementQuota} onRestore={restoreRevision} onNext={() => goTo('incele')} announce={announce} />
       </Suspense>}
       {stage === 'incele' && draft && doc && <StudioReview draft={draft} doc={doc} readOnly={readOnly}

@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'espree';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
@@ -38,20 +39,34 @@ function code(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
 }
 
-function importsOf(file) {
-  const source = fs.readFileSync(file, 'utf8');
-  const pattern = /(?:import|export)\s+(?:([^'";]*?)\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
+function importsOf(file, source = fs.readFileSync(file, 'utf8')) {
+  const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module', ecmaFeatures: { jsx: true }, range: true });
   const imports = [];
-  let match;
-  while ((match = pattern.exec(source))) {
-    const specifier = match[2] || match[3];
-    const target = specifier.startsWith('.')
-      ? ['', '.js', '.jsx', '.mjs', '/index.js'].map((suffix) => path.resolve(path.dirname(file), specifier) + suffix).find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile())
-      : null;
-    imports.push({ clause: match[1] || '', specifier, target: target ? toRelative(target) : null });
-  }
+  const visit = (node) => {
+    if (!node || typeof node.type !== 'string') return;
+    if (['ImportDeclaration', 'ImportExpression', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)
+      && typeof node.source?.value === 'string') {
+      const specifier = node.source.value;
+      const clause = node.type === 'ImportExpression' ? ''
+        : source.slice(node.range[0] + 6, node.source.range[0]).replace(/\s+from\s*$/u, '').trim();
+      const target = specifier.startsWith('.')
+        ? ['', '.js', '.jsx', '.mjs', '/index.js'].map((suffix) => path.resolve(path.dirname(file), specifier) + suffix).find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile())
+        : null;
+      imports.push({ clause, specifier, target: target ? toRelative(target) : null });
+    }
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) child.forEach(visit);
+      else visit(child);
+    }
+  };
+  visit(ast);
   return imports;
 }
+
+test('içe aktarma envanteri yorumları atlar ve çalışan JSX içe aktarmalarını sayar', () => {
+  const source = "// import('ornek')\nexport default <button onClick={() => import('etkin')} />;";
+  assert.deepEqual(importsOf(path.join(SRC, 'ornek.jsx'), source).map(({ specifier }) => specifier), ['etkin']);
+});
 
 const isAiPath = (relativePath) => AI_DIRECTORIES.some((directory) => relativePath.startsWith(`${directory}/`));
 
@@ -176,7 +191,7 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   assert.deepEqual(reportAiImports, ['src/features/ai/reports/executive/ExecutiveReportStudio.jsx']);
   assert.match(reports, /lazy\(\(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)\)/);
   assert.match(reports, /useState2\(\(\) => assistantEnabledInDocument\(\)\)/u);
-  assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <Suspense[\s\S]*?<ExecutiveReportStudio\s*\/>[\s\S]*?<\/Suspense>\}/u);
+  assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <Suspense[\s\S]*?<ExecutiveReportStudio active=\{tab === 'executive'\}\s*\/>[\s\S]*?<\/Suspense>\}/u);
 });
 
 test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve genel SQL yüzeyi açmaz', () => {

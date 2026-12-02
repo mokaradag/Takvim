@@ -16,6 +16,7 @@ export const STUDIO_STREAM_INACTIVITY_MS = 45000;
 const MAX_EVENT_CHARS = 4 * 1024 * 1024;
 const DRAFT_TIMEOUT_MS = 120000;
 const MODEL_TIMEOUT_MS = 330000;
+const DOWNLOAD_URL_GRACE_MS = 5000;
 
 function draftPath(draftId, suffix = '') {
   return `${BASE}/drafts/${encodeURIComponent(draftId)}${suffix}`;
@@ -70,7 +71,7 @@ export function approveStudioDraft(draftId, body, { signal } = {}) {
 
 /**
  * Onaylı taslağın Word belgesini indirir. Belge yalnızca bellek içi nesne bağlantısıyla kaydettirilir ve bağlantı
- * hemen bırakılır; içerik tarayıcı depolamasına yazılmaz.
+ * tarayıcıya devretme payı sonunda bırakılır; içerik tarayıcı depolamasına yazılmaz.
  */
 export async function downloadStudioDocument(draftId, surum, { signal } = {}) {
   const timeout = AbortSignal.timeout(DRAFT_TIMEOUT_MS);
@@ -117,7 +118,7 @@ export async function downloadStudioDocument(draftId, surum, { signal } = {}) {
     anchor.click();
     anchor.remove();
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_GRACE_MS);
   }
   return { ok: true, fileName, size: blob.size };
 }
@@ -145,7 +146,7 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
     signal?.removeEventListener?.('abort', abort);
   };
   const cancelledResult = () => (timedOut
-    ? { ok: false, code: 'STREAM_INACTIVE', message: 'Sunucu bağlantısı yanıt vermez oldu. Yeniden deneyin.' }
+    ? { ok: false, code: 'STREAM_INACTIVE', retryable: true, message: 'Sunucu bağlantısı yanıt vermez oldu. Yeniden deneyin.' }
     : { ok: false, code: 'REQUEST_CANCELLED', message: 'Rapor üretimi iptal edildi.', cancelled: true });
   let response;
   try {

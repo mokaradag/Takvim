@@ -55,7 +55,9 @@ test('yapılandırma: bilinmeyen alanlar her katmanda kapalı biçimde reddedili
 
 test('yapılandırma: yalnızca isteğe bağlı bölümler kapatılabilir; zorunlu bölüm ve yinelenen kimlik reddedilir', () => {
   assert.deepEqual(validateStudioConfig(base({ yazim: { kapali_bolumler: ['riskler'] } }), { now: NOW }).yazim.kapali_bolumler, ['riskler']);
-  for (const closed of [['yonetici_degerlendirmesi'], ['riskler', 'riskler'], ['kaynak_ve_yontem'], 'riskler', [undefined]]) {
+  const sparse = new Array(2);
+  sparse[1] = 'riskler';
+  for (const closed of [sparse, ['yonetici_degerlendirmesi'], ['riskler', 'riskler'], ['kaynak_ve_yontem'], 'riskler', [undefined]]) {
     assert.throws(() => validateStudioConfig(base({ yazim: { kapali_bolumler: closed } }), { now: NOW }), StudioConfigError);
   }
 });
@@ -197,4 +199,26 @@ test('hazır ayar: aylık tür önceki özel dönemi ve eşleşmeyen özel karş
   assert.equal(next.istek.karsilastirma, 'yok');
   assert.equal(next.istek.karsilastirma_donemi, undefined);
   assert.doesNotThrow(() => validateStudioConfig(next, { now: NOW }));
+});
+
+
+test('hazır ayar çıktıları şablondan bağımsızdır, aylık ayar dondurulmuş ayı yeniler', () => {
+  const current = base({ istek: {
+    rapor_turu: 'aylik', donem: { baslangic: '2026-10-01', bitis: '2026-10-31' },
+    karsilastirma: 'ozel_donem', karsilastirma_donemi: { baslangic: '2025-10-01', bitis: '2025-10-31' }
+  } });
+  const risk = applyStudioPreset(current, 'risk_oncelik');
+  risk.istek.gorev_secimi.odaklar.length = 0;
+  risk.yazim.kapali_bolumler.push('riskler');
+  const nextRisk = applyStudioPreset(current, 'risk_oncelik');
+  assert.deepEqual(nextRisk.istek.gorev_secimi.odaklar, ['geciken', 'yaklasan', 'kilometre_tasi']);
+  assert.deepEqual(nextRisk.yazim.kapali_bolumler, []);
+  const monthly = applyStudioPreset(current, 'aylik_faaliyet');
+  assert.deepEqual(validateStudioConfig(monthly, { now: NOW }).istek.donem,
+    { baslangic: '2026-11-01', bitis: '2026-11-30', ad: 'geçen ay', gun_sayisi: 30 });
+  assert.equal(monthly.istek.karsilastirma, 'yok');
+  assert.equal(monthly.istek.karsilastirma_donemi, undefined);
+  assert.equal(current.istek.donem.baslangic, '2026-10-01');
+  assert.equal(sameStudioConfig(current, { ...current, istek: { ...current.istek, gorev_secimi: { oncelik: 'tum', odaklar: [] } } }), true);
+  assert.equal(matchesReportTaskSelection(null, { oncelik: 'tum', odaklar: ['suren'] }), false);
 });

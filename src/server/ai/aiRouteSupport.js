@@ -51,11 +51,15 @@ export function assertSameOriginAiRequest(request) {
  * sınırın ötesinde tutamaz. Sinyal kesilince okuyucu iptal edilir ve
  * `signal.reason` fırlatılır.
  */
-export async function readJsonBody(request, { maxBytes = MAX_BODY_BYTES, signal = null } = {}) {
-  if (!/^application\/json\b/i.test(String(request.headers.get('content-type') || ''))) throw invalidBody('CONTENT_TYPE');
+export async function readJsonBody(request, { maxBytes = MAX_BODY_BYTES, signal = null, allowEmpty = false } = {}) {
+  const isJson = /^application\/json\b/i.test(String(request.headers.get('content-type') || ''));
+  if (!isJson && !allowEmpty) throw invalidBody('CONTENT_TYPE');
   signal?.throwIfAborted();
   const reader = request.body?.getReader();
-  if (!reader) throw invalidBody('EMPTY_BODY');
+  if (!reader) {
+    if (allowEmpty) return null;
+    throw invalidBody('EMPTY_BODY');
+  }
   const onAbort = () => {
     reader.cancel(signal.reason).catch(() => {});
   };
@@ -75,6 +79,11 @@ export async function readJsonBody(request, { maxBytes = MAX_BODY_BYTES, signal 
       signal?.throwIfAborted();
       const { done, value } = step;
       if (done) break;
+      if (!value.byteLength) continue;
+      if (!isJson) {
+        await reader.cancel().catch(() => {});
+        throw invalidBody('CONTENT_TYPE');
+      }
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => {});
@@ -84,7 +93,9 @@ export async function readJsonBody(request, { maxBytes = MAX_BODY_BYTES, signal 
     }
   } finally {
     signal?.removeEventListener('abort', onAbort);
+    reader.releaseLock();
   }
+  if (allowEmpty && total === 0) return null;
   let parsed = null;
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));

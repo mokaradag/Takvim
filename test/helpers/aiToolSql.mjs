@@ -1056,7 +1056,7 @@ function reportScopeRoster(db, params) {
     if (mode === 'person_sicil') return row.Sicil === rosterSicil;
     if (mode === 'person_name') return Boolean(row.DisplayName && fold(row.DisplayName) === foldedText);
     if (mode === 'admin_catalog') return isAdmin;
-    if (mode === 'named_team') return Boolean(row.Team && fold(row.Team) === foldedText);
+    if (mode === 'named_team') return row.Team?.trim() === rosterText;
     if (mode === 'team_name') {
       if (hasExactTeamMatch) return Boolean(row.Team && fold(row.Team) === foldedText);
       return Boolean(row.Unit && fold(row.Unit) === foldedText);

@@ -84,6 +84,9 @@ export function sameStudioConfig(left, right) {
   const canonical = (config) => {
     const selection = config.istek?.gorev_secimi;
     if (!Array.isArray(selection?.odaklar)) return config;
+    if ((selection.oncelik ?? 'tum') === 'tum' && selection.odaklar.length === 0) {
+      return { ...config, istek: { ...config.istek, gorev_secimi: null } };
+    }
     const order = (a, b) => REPORT_TASK_FOCUS_LENSES.indexOf(a) - REPORT_TASK_FOCUS_LENSES.indexOf(b);
     return { ...config, istek: { ...config.istek, gorev_secimi: { ...selection, odaklar: [...selection.odaklar].sort(order) } } };
   };

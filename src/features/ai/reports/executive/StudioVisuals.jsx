@@ -262,6 +262,7 @@ export function EvidenceItem({ item }) {
     {item.tur === 'not' && <>
       <span className="ers-ev-meta">{[item.gorev ?? 'Görev', item.gorevKaniti, item.proje,
         item.kayitZamani ? `kayıt ${item.kayitZamani}` : 'kayıt zamanı bilinmiyor',
+        item.surum === 'tarihsel' ? 'tarihsel not' : null,
         item.surumSira != null ? `sürüm ${item.surumSira}/${item.toplamSurum}` : null,
         item.sonrakiDegisiklik ? `sonraki değişiklik ${item.sonrakiDegisiklik}` : null,
         item.kirpildi ? 'kırpıldı' : null].filter(Boolean).join(' · ')}</span>

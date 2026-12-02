@@ -37,8 +37,8 @@ import { loadAiModelRegistry } from '../modelRegistryLoader.js';
 import { createToolTurnContext } from '../tools/toolContext.js';
 import { ToolError } from '../tools/toolErrors.js';
 import { readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
-import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, renderExecutiveReportDocx } from './reportDocx.js';
-import { buildExecutiveReportEvidence, studioTeamSelector } from './reportEvidence.js';
+import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx } from './reportDocx.js';
+import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioTeamSelector } from './reportEvidence.js';
 import { loadStudioAssets, StudioAssetError } from './reportStudioAssets.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, validateStudioDocument } from './reportStudioDraft.js';
 import {
@@ -76,7 +76,7 @@ export const STUDIO_FLAG = 'MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED';
 export const STUDIO_DRAFT_VIEW_SCHEMA = '4i-studyo-taslak-1';
 export const STUDIO_STAGES = Object.freeze(['yapilandirma', 'kanit', 'plan', 'yazim', 'taslak']);
 const MAX_PROJECT_OPTIONS = 300;
-const MAX_ROSTER_OPTIONS = 500;
+const MAX_ROSTER_OPTIONS = REPORT_SCOPE_ROSTER_MAX_ROWS;
 const REFINEMENT_REASONING_HEADROOM_TOKENS = 8192;
 const REFINEMENT_MAX_OUTPUT_TOKENS = 24576;
 const OPTIONS_TIMEOUT_MS = 20000;
@@ -233,7 +233,7 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
   turn.beginRound();
   const { auth, scope } = await turn.authorization(bounded);
   const projectResult = await turn.sql(bounded, (executor) => readReportProjectOptions(executor, scope, { maxRows: MAX_PROJECT_OPTIONS }));
-  const rosterResult = await turn.sql(bounded, (executor) => readReportScopeRoster(executor, scope, { maxRows: MAX_ROSTER_OPTIONS, mode: 'all', includeSelf: true }));
+  const rosterResult = await turn.sql(bounded, (executor) => readReportScopeRoster(executor, scope, { maxRows: MAX_ROSTER_OPTIONS + 1, mode: 'all', includeSelf: true }));
   const self = rosterResult.members.find((member) => member.sicil === sicil) ?? null;
   const executive = Boolean(auth.isExecutive);
   const admin = Boolean(auth.isSystemAdmin);
@@ -252,6 +252,7 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     ust: row.ProjectCode ? String(row.ProjectCode) : null,
     erisim: row.AccessLevel === 'FULL' ? 'tam' : (row.HasReadGrant ? 'okuma' : 'kismi')
   })).filter((row) => row.deger));
+  const fullTeamAvailable = executive && !rosterResult.truncated && managed.length > 0 && managed.length <= REPORT_SCOPE_ROSTER_MAX_ROWS;
   const teams = executive
     ? collate([...new Set(managed.map((member) => member.team).filter(Boolean))].map((team) => ({ deger: studioTeamSelector(team), etiket: team, ust: null })))
     : [];
@@ -266,14 +267,14 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
       kisi: people,
       proje: projects,
       projeler: projects,
-      ekip: executive ? [{ deger: 'tum_ekip', etiket: 'Tüm ekibim', ust: 'Yönetim kapsamı' }, ...teams] : [],
+      ekip: fullTeamAvailable ? [{ deger: 'tum_ekip', etiket: 'Tüm ekibim', ust: 'Yönetim kapsamı' }, ...teams] : teams,
       birim: orgOptions('birim'),
       mudurluk: orgOptions('mudurluk'),
       direktorluk: orgOptions('direktorluk')
     },
     kapsamUyarilari: {
       projeListesiKisaltildi: projectResult.truncated,
-      kadroListesiKisaltildi: rosterResult.truncated || catalog.truncated
+      kadroListesiKisaltildi: rosterResult.truncated || catalog.truncated || managed.length > MAX_ROSTER_OPTIONS
     },
     kisayollar: studioPeriodShortcuts(today)
   };
@@ -288,7 +289,8 @@ function evidenceRequest(entry, deps, signal) {
     now: entry.veriAniDate,
     signal,
     limits: entry.limits,
-    ...deps.toolContext
+    ...deps.toolContext,
+    studioTeamSelectors: true
   });
 }
 
@@ -636,11 +638,11 @@ async function readPreparer(sicil, deps, signal) {
     const { scope } = await turn.authorization(bounded);
     const result = await turn.sql(bounded, (executor) => readReportScopeRoster(executor, scope, { maxRows: 1, mode: 'person_sicil', includeSelf: true, rosterSicil: sicil }));
     const self = result.members.find((member) => member.sicil === sicil);
-    return { ad: self?.name || 'Yetkili yönetici', birim: self?.department || self?.unit || null };
+    return normalizeReportPreparer(self);
   } catch (error) {
     if (isCancellation(error, signal)) throw error;
     // Künye adı okunamazsa üretim durmaz; belgeye Sicil ya da uydurma ad yazılmaz.
-    return { ad: 'Yetkili yönetici', birim: null };
+    return normalizeReportPreparer(null);
   }
 }
 
@@ -733,7 +735,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       throw mapGenerationError(error);
     }
     const preparer = await readPreparer(sicil, deps, signal);
-    const validity = await revalidateEntry(evidenceContext, deps, boundedSignal(signal));
+    const validity = await revalidateEntry(evidenceContext, deps, signal);
     if (validity !== 'ok') throw draftInvalidationError(validity);
     let originalDocument;
     try {
@@ -767,7 +769,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       revizyonlar: [{ surum: 1, an: new Date(nowMs).toISOString(), neden: 'olusturma', bolumler: [], belge: originalDocument }]
     };
     const view = draftView(entry, assets.style, nowMs);
-    putStudioDraft(entry, nowMs);
+    putStudioDraft(entry, deps.now().getTime());
     stage('taslak', 'tamamlandi');
     return view;
   } finally {
@@ -888,7 +890,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
   const sicil = await trustedSicil(deps);
   const config = requireStudio(deps);
   const entry = lookup(draftId, sicil, deps);
-  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'bolum', 'kapsam', 'eylem', 'istek', 'secim'].includes(key))) throw invalidRequest('govde');
+  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'bolum', 'kapsam', 'eylem', 'istek', 'secim', 'secimKonumu'].includes(key))) throw invalidRequest('govde');
   requireVersion(entry, body);
   const section = entry.belge.bolumler.find((candidate) => candidate.kimlik === body.bolum);
   if (!section || !section.bloklar.length) throw invalidRequest('bolum');
@@ -901,14 +903,26 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
   }
   if (body.eylem === 'ozel' && !request) throw invalidRequest('istek');
   let selection = null;
+  let selectionStart;
+  let sectionText = richTextSectionText(section);
   if (body.kapsam === 'secim') {
-    // Seçim tek blok içinde ve sunucudaki güncel bölüm metninde birebir bulunmalıdır: düzeltme bölüme bağlı kalır.
-    if (typeof body.secim !== 'string' || !body.secim.trim() || Array.from(body.secim).length > REPORT_REFINEMENT_SELECTION_MAX_CHARS
-      || !section.bloklar.some((block) => richTextBlockText(block).includes(body.secim))) {
+    selection = body.secim;
+    if (typeof selection !== 'string' || !selection.trim() || Array.from(selection).length > REPORT_REFINEMENT_SELECTION_MAX_CHARS) {
       throw invalidRequest('secim');
     }
-    selection = body.secim;
-  } else if (body.secim !== undefined) {
+    const texts = section.bloklar.map(richTextBlockText);
+    if (body.secimKonumu !== undefined) {
+      const position = body.secimKonumu;
+      if (!isPlainObject(position) || Object.keys(position).length !== 2
+        || !Number.isSafeInteger(position.blok) || position.blok < 0 || position.blok >= texts.length
+        || !Number.isSafeInteger(position.baslangic) || position.baslangic < 0
+        || !texts[position.blok].startsWith(selection, position.baslangic)) throw invalidRequest('secim');
+      selectionStart = texts.slice(0, position.blok).reduce((length, text) => length + text.length + 2, position.baslangic);
+    } else if (!texts.some((text) => text.includes(selection))) {
+      throw invalidRequest('secim');
+    }
+    sectionText = texts.join('\n\n');
+  } else if (body.secim !== undefined || body.secimKonumu !== undefined) {
     throw invalidRequest('secim');
   }
   if (entry.duzeltmeSayisi >= STUDIO_DRAFT_LIMITS.maxRefinementsPerDraft) {
@@ -934,15 +948,19 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     refinementSignal.throwIfAborted();
     const planSection = entry.plan.bolumler.find((candidate) => candidate.kimlik === section.kimlik);
     const originalSection = entry.draft.bolumler.find((candidate) => candidate.kimlik === section.kimlik);
-    const sectionText = richTextSectionText(section);
     let messages;
     try {
       messages = buildRefinementMessages({
         style: assets.style, plan: entry.plan, planSection, originalSection, evidencePackage: entry.evidencePackage,
-        scope: body.kapsam, actionId: body.eylem, request, sectionText, selectionText: selection
+        scope: body.kapsam, actionId: body.eylem, request, sectionText, selectionText: selection, selectionStart
       });
     } catch (error) {
-      if (error instanceof ReportRefinementError) throw invalidRequest('duzeltme');
+      if (error instanceof ReportRefinementError) {
+        if (error.code === 'REFINEMENT_TOO_LARGE') {
+          throw new StudioError('STUDIO_INVALID_REQUEST', 'Bölüm metni düzeltme boyutu sınırını aşıyor. Tek paragraftan bir pasaj seçin.', { reason: 'duzeltme_boyutu' });
+        }
+        throw invalidRequest(error.reason === 'secim' ? 'secim' : 'duzeltme');
+      }
       throw error;
     }
     const words = Math.max(60, richTextWordCount(section));

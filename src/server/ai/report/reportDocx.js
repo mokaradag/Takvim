@@ -2,7 +2,7 @@ import 'server-only';
 import { posix as posixPath } from 'node:path';
 import { SaxesParser } from 'saxes';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
-import { REPORT_NAMED_TEAM_PREFIX, parseIsoTimestampNanos, parseStrictEvidenceDay, validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
+import { parseIsoTimestampNanos, parseStrictEvidenceDay, validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
 import { reportDraftMatchesPlan, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
 import { reportApprovalNote } from '../../../domain/ai/report/reportStudioConfig.js';
 import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSectionPlan.js';
@@ -179,15 +179,27 @@ function upperTr(text) {
   return text.toLocaleUpperCase('tr-TR');
 }
 
+function validInputText(value, maxLength) {
+  return typeof value === 'string' && Boolean(value.trim()) && value.isWellFormed()
+    && Array.from(value).length <= maxLength && !INPUT_TEXT_FORBIDDEN.test(value);
+}
+
 function requireInputText(value, maxLength, { optional = false } = {}) {
   if (value === undefined || value === null || value === '') {
     if (optional) return null;
     fail(REPORT_DOCX_ERROR_CODES.INPUT, 'zorunlu_kunye');
   }
-  if (typeof value !== 'string' || !value.trim() || Array.from(value).length > maxLength || INPUT_TEXT_FORBIDDEN.test(value) || !value.isWellFormed()) {
+  if (!validInputText(value, maxLength)) {
     fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye_metni');
   }
   return value.trim();
+}
+
+export function normalizeReportPreparer(person) {
+  return {
+    ad: validInputText(person?.name, 160) ? person.name.trim() : 'Yetkili yönetici',
+    birim: [person?.department, person?.unit].find((value) => validInputText(value, 200))?.trim() ?? null
+  };
 }
 
 // ------------------------------------------------------------------ yetkili kanıt izdüşümü
@@ -264,9 +276,7 @@ function reportScope(pkg, names, completions) {
     .filter(Boolean).join(' > ');
   const name = evidenceText(completions.scopeName ?? fallback).trim();
   const folded = name.toLocaleLowerCase('tr-TR');
-  if (tur === 'ekip' && kimlikler[0].startsWith(REPORT_NAMED_TEAM_PREFIX)) {
-    return { label: evidenceText(kimlikler[0].slice(REPORT_NAMED_TEAM_PREFIX.length)) };
-  }
+  if (tur === 'ekip' && pkg.istek.kapsam.secici === 'ekip_adi') return { label: codes[0] };
   const teamAlias = tur === 'ekip' && Object.hasOwn(TEAM_SCOPE_LABELS, folded) ? TEAM_SCOPE_LABELS[folded] : undefined;
   const label = tur === 'kisi' ? `${name} (bireysel)` : teamAlias ?? name;
   return { label };
@@ -1173,7 +1183,7 @@ function appendixIntroSentence(pkg) {
     return 'Bu ek, rapor kanıt paketine alınan görevleri listeler; liste kapsamın bütün görevlerini içermeyebilir.';
   }
   const floor = pkg.tamlik?.gorev_secimi?.risk_tabani_dahil ?? pkg.tamlik?.gorev_secimi?.risk_tabani;
-  return 'Bu ek, yönetici seçimine uyan ve rapor kanıt paketine alınan görevleri listeler; liste kapsamın bütün görevlerini içermez.'
+  return 'Bu ek, yönetici seçimine uyan ve rapor kanıt paketine alınan görevleri listeler.'
     + (isCount(floor) && floor > 0 ? ' Seçimden bağımsız olarak pakette tutulan gecikmiş yüksek veya kritik öncelikli görevler de listelenir.' : '');
 }
 
@@ -1428,6 +1438,41 @@ function readReportTemplate(template, style) {
   return { entries, textPart, relationshipParts, documentRels, coverMedia, types };
 }
 
+function readTemplateLayout(documentXml, style) {
+  validateTemplateTokens(documentXml, style.yapi.bolumler.flatMap((section) => section.yer_tutucular ?? []));
+  const bodyStart = documentXml.indexOf('<w:body>') + '<w:body>'.length;
+  const bodyEnd = documentXml.lastIndexOf('</w:body>');
+  if (bodyStart < 8 || bodyEnd < bodyStart) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'govde');
+  const blocks = topLevelBlocks(documentXml.slice(bodyStart, bodyEnd));
+  const titleToSection = new Map(style.yapi.bolumler.filter((entry) => entry.baslik).map((entry) => [entry.baslik, entry.kimlik]));
+  const grouped = [];
+  for (const block of blocks) {
+    const blockStyle = styleOf(block);
+    if (blockStyle === 'Heading1' || blockStyle === 'BilginEkBasligi') {
+      const id = titleToSection.get(visibleText(block));
+      if (!id) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_basligi');
+      grouped.push({ id, heading: block, blocks: [] });
+    } else if (blockStyle === 'BilginKaynakNotu') {
+      grouped.push({ id: 'kaynak_ve_yontem', heading: null, blocks: [block] });
+    } else if (block.startsWith('<w:sectPr')) {
+      grouped.push({ id: 'bolum_ayarlari', heading: null, blocks: [block] });
+    } else {
+      if (!grouped.length) grouped.push({ id: 'kapak', heading: null, blocks: [] });
+      grouped.at(-1).blocks.push(block);
+    }
+  }
+  const expectedGroups = style.yapi.bolumler.map(({ kimlik }) => kimlik);
+  if (grouped.length !== expectedGroups.length + 1
+    || expectedGroups.some((id, index) => grouped[index].id !== id)) {
+    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_basligi');
+  }
+
+  const tablePr = /<w:tblPr><w:tblStyle w:val="BilginTablo"\/>[\s\S]*?<\/w:tblPr>/u.exec(documentXml)?.[0];
+  const tableCaption = blocks.find((block) => block.includes('{{TABLO_1_BASLIGI}}'));
+  if (!tablePr || !tableCaption) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'tablo_sablonu');
+  return { bodyStart, bodyEnd, grouped, tablePr, tableCaption };
+}
+
 /** Kurumsal şablonun paketini, zorunlu parçalarını ve stil sürümünü doğrular. */
 export function validateExecutiveReportTemplate(template, style) {
   requireStyle(style);
@@ -1435,6 +1480,7 @@ export function validateExecutiveReportTemplate(template, style) {
   for (const part of ['_rels/.rels', DOCUMENT_REL_PART, 'word/document.xml', 'word/styles.xml', 'word/header1.xml', 'word/footer1.xml']) {
     textPart(part);
   }
+  readTemplateLayout(textPart('word/document.xml'), style);
 }
 
 export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {} }) {
@@ -1453,7 +1499,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const preparer = requireInputText(kunye.hazirlayan, 160);
   const unit = requireInputText(kunye.birim, 200, { optional: true });
   const coverNote = requireInputText(kunye.kapakNotu ?? DEFAULT_COVER_NOTE, 400);
-  const writerModel = requireInputText(kunye.yazarModeli, 160, { optional: true });
+  const writerModel = requireInputText(kunye.yazarModeli, 200, { optional: true });
   const rawCreated = kunye.hazirlanmaAni === undefined ? pkg.veri_ani : kunye.hazirlanmaAni;
   const created = preparationTime(rawCreated);
   const year = created.getUTCFullYear();
@@ -1495,44 +1541,14 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
 
   // ---- gövde
   const documentXml = textPart('word/document.xml');
-  validateTemplateTokens(documentXml, style.yapi.bolumler.flatMap((section) => section.yer_tutucular ?? []));
-  const bodyStart = documentXml.indexOf('<w:body>') + '<w:body>'.length;
-  const bodyEnd = documentXml.lastIndexOf('</w:body>');
-  if (bodyStart < 8 || bodyEnd < bodyStart) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'govde');
-  const blocks = topLevelBlocks(documentXml.slice(bodyStart, bodyEnd));
-  const titleToSection = new Map(style.yapi.bolumler.filter((entry) => entry.baslik).map((entry) => [entry.baslik, entry.kimlik]));
+  const { bodyStart, bodyEnd, grouped, tablePr, tableCaption } = readTemplateLayout(documentXml, style);
   const planById = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
-  const grouped = [];
-  for (const block of blocks) {
-    const blockStyle = styleOf(block);
-    if (blockStyle === 'Heading1' || blockStyle === 'BilginEkBasligi') {
-      const id = titleToSection.get(visibleText(block));
-      if (!id) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_basligi');
-      grouped.push({ id, heading: block, blocks: [] });
-    } else if (blockStyle === 'BilginKaynakNotu') {
-      grouped.push({ id: 'kaynak_ve_yontem', heading: null, blocks: [block] });
-    } else if (block.startsWith('<w:sectPr')) {
-      grouped.push({ id: 'bolum_ayarlari', heading: null, blocks: [block] });
-    } else {
-      if (!grouped.length) grouped.push({ id: 'kapak', heading: null, blocks: [] });
-      grouped.at(-1).blocks.push(block);
-    }
-  }
-  const expectedGroups = style.yapi.bolumler.map(({ kimlik }) => kimlik);
-  if (grouped.length !== expectedGroups.length + 1
-    || expectedGroups.some((id, index) => grouped[index].id !== id)) {
-    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_basligi');
-  }
-
   let tableNumber = 0;
   let figureNumber = 0;
   let cardCount = 0;
   let coverApplied = false;
   const renderedSections = [];
   const out = [];
-  const tablePr = /<w:tblPr><w:tblStyle w:val="BilginTablo"\/>[\s\S]*?<\/w:tblPr>/u.exec(documentXml)?.[0];
-  const tableCaption = blocks.find((block) => block.includes('{{TABLO_1_BASLIGI}}'));
-  if (!tablePr || !tableCaption) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'tablo_sablonu');
   const caption = (number, text) => fill(tableCaption, 'TABLO_1_BASLIGI', text)
     .replace(/(<w:fldSimple w:instr=" SEQ Tablo \\\* ARABIC "><w:r(?:\s[^>]*)?><w:t(?:\s[^>]*)?>)\d+(<\/w:t>)/u, `$1${number}$2`);
 

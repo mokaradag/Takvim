@@ -40,6 +40,13 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   await writeFile(templatePath, writeOoxmlPackage([...broken]));
   await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
 
+  const missingCaption = readZipEntries(template);
+  const documentXml = missingCaption.get('word/document.xml').toString('utf8');
+  assert.ok(documentXml.includes('{{TABLO_1_BASLIGI}}'));
+  missingCaption.set('word/document.xml', Buffer.from(documentXml.replaceAll('{{TABLO_1_BASLIGI}}', 'Tablo')));
+  await writeFile(templatePath, writeOoxmlPackage([...missingCaption]));
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
   await writeFile(templatePath, template);
   const assets = await loadStudioAssets();
   assert.deepEqual(assets.template, template);

@@ -62,7 +62,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
       <section className="ers-presets" aria-labelledby="ers-presets-title">
         <div className="ers-section-head">
           <h3 id="ers-presets-title">Hazır ayarlar</h3>
-          <p>Bir başlangıç seçin; her ayarı sonra değiştirebilirsiniz. Kapsam ve not rızası korunur. Aylık ayar rapor türünü değiştirirse dönem ve varsa özel karşılaştırma sıfırlanır.</p>
+          <p>Bir başlangıç seçin; her ayarı sonra değiştirebilirsiniz. Kapsam ve not rızası korunur. Aylık ayar geçen ayı seçer ve varsa özel karşılaştırmayı sıfırlar.</p>
         </div>
         <div className="ers-preset-grid">
           {STUDIO_PRESETS.map((preset) => {
@@ -116,7 +116,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         </dl>
         {!check.ok && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> {check.message}</p>}
         {noModel && <p className="ers-field-error" role="status"><Icons.Shield size={13} aria-hidden="true" /> Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil. Sistem yöneticiniz rapor modelini nitelendirip etkinleştirdiğinde rapor oluşturabilirsiniz.</p>}
-        {!noModel && !selectedModelAvailable && <p className="ers-field-error" role="status">Oluşturmak için listeden kullanılabilir bir yazım modeli seçin.</p>}
+        {!noModel && !selectedModelAvailable && <p className="ers-field-error" role="status">Oluşturmak için Gelişmiş seçenekler bölümünden kullanılabilir bir yazım modeli seçin.</p>}
         <button type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable}>
           <Icons.Sparkles size={16} aria-hidden="true" />
           <span>{hasDraft ? 'Raporu yeniden oluştur' : 'Rapor oluştur'}</span>

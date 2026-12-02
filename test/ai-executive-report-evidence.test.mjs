@@ -5511,3 +5511,41 @@ test('tarihsel bağımlılık silme: öncül görev üretim silme yoluyla silini
     assert.equal(after.hasPostCutoffChange, true);
   });
 });
+
+test('görev ve not kanıtı aynı sınırlı dilimde geciken yüksek riskli görevi korur', async () => {
+  const tasks = Array.from({ length: 3 }, (_, index) => {
+    const risk = index === 2;
+    return {
+      TaskId: `61000000-0000-4000-8000-${String(950 + index).padStart(12, '0')}`,
+      ProjectId: P.MELTEM,
+      Title: risk ? 'Geciken çalışma' : `Tamamlanan çalışma ${index + 1}`,
+      Status: risk ? 'in-progress' : 'done',
+      Priority: risk ? 'high' : 'critical',
+      TargetFinish: '2026-11-05',
+      ActualFinish: risk ? null : '2026-11-07',
+      Progress: risk ? 30 : 100,
+      CreatedBySicil: U.YONETICI,
+      CreatedAt: '2026-10-01T07:00:00.000Z',
+      UpdatedAt: '2026-11-07T09:00:00.000Z',
+      Description: risk ? 'Gecikme notu ayrı bir kaynakla kaydedildi.' : `Tamamlanma notu ${index + 1}.`
+    };
+  });
+  await withReportStack({ tasks, auditLog: [], taskAssignees: [] }, U.YONETICI, async () => {
+    const { evidencePackage } = await buildExecutiveReportEvidence({
+      request: {
+        rapor_turu: 'haftalik',
+        donem: { baslangic: '2026-11-02', bitis: '2026-11-08' },
+        kapsam: { tur: 'proje', kimlikler: ['PRJ-MELTEM'] },
+        notlar: 'dahil',
+        gorev_secimi: { oncelik: 'tum', odaklar: ['tamamlanan'] }
+      },
+      now: REPORT_BENCH_NOW,
+      limits: { ...REPORT_EVIDENCE_LIMITS, maxSelectedTasks: 2 }
+    });
+    const taskIds = evidencePackage.kanitlar.filter(({ tur }) => tur === 'gorev').map(({ gorev }) => gorev);
+    const noteTasks = evidencePackage.kanitlar.filter(({ tur }) => tur === 'not').map(({ gorev }) => gorev);
+    assert.equal(taskIds.length, 2);
+    assert.ok(taskIds.includes(tasks[2].TaskId));
+    assert.deepEqual(new Set(noteTasks), new Set(taskIds));
+  });
+});

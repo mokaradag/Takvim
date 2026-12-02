@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Icons } from '../../../../components/icons';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion';
 import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
-import { REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
+import { REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementSectionFits } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { RICH_TEXT_LIMITS, richTextSectionKey, richTextSectionText, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { refineStudioDraft } from './studioClient.js';
@@ -16,6 +16,7 @@ import {
   docFromBlocks,
   editorCommands,
   findMatches,
+  findTextMatches,
   historyDepth,
   markActive,
   replaceAll,
@@ -51,7 +52,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   scroller.scrollBy({ top: offset, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
-export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, onNext, announce }) {
+export default function StudioWorkspace({ visible = true, draft, doc, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, onNext, announce }) {
   const views = useRef(new Map());
   const [viewRevision, setViewRevision] = useState(0);
   const updateSearchViews = useCallback(() => setViewRevision((revision) => revision + 1), []);
@@ -65,6 +66,7 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
   const [panelOpen, setPanelOpen] = useState(false);
   const panelRef = useRef(null);
   const panelTriggerRef = useRef(null);
+  const restorePanelFocus = useRef(true);
   const [find, setFind] = useState({ open: false, query: '', replace: '', index: -1, navigation: 0 });
   const findNavigated = useRef(0);
   const [editorNotice, setEditorNotice] = useState('');
@@ -83,8 +85,8 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
     return () => media.removeEventListener('change', sync);
   }, []);
   const closePanel = useCallback(() => setPanelOpen(false), []);
-  const modalPanel = narrow && panelOpen && !focusMode;
-  useModalFocusTrap({ containerRef: panelRef, initialFocusRef: selectedTabRef, restoreFocusRef: panelTriggerRef,
+  const modalPanel = visible && narrow && panelOpen && !focusMode;
+  useModalFocusTrap({ containerRef: panelRef, initialFocusRef: selectedTabRef, restoreFocusRef: panelTriggerRef, restoreFocusEnabledRef: restorePanelFocus,
     enabled: modalPanel, onClose: closePanel, priority: 310 });
   const findInputRef = useRef(null);
   const toolbarFrame = useRef(0);
@@ -138,6 +140,10 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
     const out = [];
     for (const section of doc.bolumler) {
       if (find.sectionId && find.sectionId !== section.kimlik) continue;
+      if (!find.sectionId && section.one_cikan_tespit) {
+        const text = section.one_cikan_tespit;
+        for (const match of findTextMatches(text, find.query)) out.push({ ...match, sectionId: section.kimlik, highlight: text });
+      }
       const view = views.current.get(section.kimlik);
       if (!view) continue;
       const editorDoc = view.state.doc;
@@ -159,6 +165,14 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
       setFindQuery(view, find.open && (!find.sectionId || find.sectionId === sectionId) ? find.query : '', localIndex);
     }
     if (current && find.navigation !== findNavigated.current) {
+      if (current.highlight) {
+        const field = document.getElementById('ers-highlight-input');
+        if (field?.value !== current.highlight) return;
+        findNavigated.current = find.navigation;
+        field.setSelectionRange(current.from, current.to);
+        scrollStudioSection(current.sectionId, reducedMotion, field.getBoundingClientRect());
+        return;
+      }
       const view = views.current.get(current.sectionId);
       if (view?.state.doc !== current.editorDoc) return;
       findNavigated.current = find.navigation;
@@ -178,7 +192,7 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
 
   useEffect(() => {
     const onKey = (event) => {
-      if (modalPanel || refine) return;
+      if (!visible || modalPanel || refine) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase('tr-TR') === 'f' && event.target.closest?.('.ers-workspace')) {
         event.preventDefault();
         openFind();
@@ -186,7 +200,7 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [modalPanel, openFind, refine]);
+  }, [modalPanel, openFind, refine, visible]);
 
   const closeFind = () => {
     setFind((state) => ({ ...state, open: false }));
@@ -194,10 +208,10 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
   };
   const stepFind = (delta) => setFind((state) => ({ ...state, navigation: state.navigation + 1,
     index: allMatches.length ? ((matchIndex + delta + allMatches.length) % allMatches.length) : -1 }));
-  const validCandidate = (sectionId, editorDoc) => {
+  const validSectionChange = (sectionId, patch) => {
     const current = docRef.current;
     const candidate = { ...current, bolumler: current.bolumler.map((section) => section.kimlik === sectionId
-      ? { ...section, bloklar: blocksFromDoc(editorDoc) } : section) };
+      ? { ...section, ...patch } : section) };
     try {
       const canonical = validateRichTextDocument(candidate, { sectionIds: candidate.bolumler.map((section) => section.kimlik) });
       const updated = canonical.bolumler.find((section) => section.kimlik === sectionId);
@@ -207,9 +221,25 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
       throw error;
     }
   };
+  const validCandidate = (sectionId, editorDoc) => validSectionChange(sectionId, { bloklar: blocksFromDoc(editorDoc) });
+  const replaceHighlight = (sectionId, matches) => {
+    const text = docRef.current.bolumler.find((section) => section.kimlik === sectionId)?.one_cikan_tespit;
+    if (!text || matches.some((match) => match.highlight !== text)) return false;
+    const replacement = sanitizeRichTextInput(find.replace);
+    let next = text;
+    for (const match of [...matches].reverse()) next = next.slice(0, match.from) + replacement + next.slice(match.to);
+    const patch = { one_cikan_tespit: next };
+    if (!validSectionChange(sectionId, patch)) return false;
+    emitSection(sectionId, patch);
+    return true;
+  };
   const replaceCurrent = () => {
     const current = allMatches[matchIndex];
     if (!current || readOnly) return;
+    if (current.highlight) {
+      setEditorNotice(replaceHighlight(current.sectionId, [current]) ? '' : 'Metin sınırı aşıldığından eşleşme değiştirilmedi.');
+      return;
+    }
     const view = views.current.get(current.sectionId);
     if (view?.state.doc !== current.editorDoc) return;
     setEditorNotice(replaceMatch(view, current, find.replace, (next) => validCandidate(current.sectionId, next))
@@ -219,6 +249,11 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
     if (readOnly || !find.query) return;
     let count = 0;
     let limitExceeded = false;
+    const highlighted = allMatches.filter((match) => match.highlight);
+    if (highlighted.length) {
+      if (replaceHighlight(highlighted[0].sectionId, highlighted)) count += highlighted.length;
+      else limitExceeded = true;
+    }
     for (const [id, view] of views.current) {
       if (find.sectionId && find.sectionId !== id) continue;
       const replaced = replaceAll(view, find.query, find.replace, (next) => validCandidate(id, next));
@@ -233,6 +268,11 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
   const openRefine = (sectionId) => {
     const view = views.current.get(sectionId);
     const selection = view ? selectionInBlock(view) : null;
+    if (view && !view.state.selection.empty && !selection) {
+      setEditorNotice(`Düzeltme için tek paragraftan en çok ${REPORT_REFINEMENT_SELECTION_MAX_CHARS} karakterlik bir metin seçin.`);
+      return;
+    }
+    setEditorNotice('');
     setRefine({ sectionId, scope: selection ? 'secim' : 'bolum', selection, action: 'netlestir', request: '', status: 'idle', proposal: null, error: null });
   };
 
@@ -254,7 +294,7 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
       kapsam: refine.scope,
       eylem: refine.action,
       ...(refine.action === 'ozel' ? { istek: refine.request } : {}),
-      ...(refine.scope === 'secim' ? { secim: sanitizeRichTextInput(refine.selection.text) } : {})
+      ...(refine.scope === 'secim' ? { secim: sanitizeRichTextInput(refine.selection.text), secimKonumu: refine.selection.position } : {})
     }, { signal: controller.signal });
     if (!result.ok) void refreshRefinementQuota(saved.kimlik);
     if (controller.signal.aborted) return;
@@ -297,8 +337,13 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
         setRefine((state) => ({ ...state, applyError: 'Seçili metin öneri istendikten sonra değişti. Yeni bir öneri isteyin.' }));
         return;
       }
+      const replacement = refine.proposal.oneri.metin;
+      if (typeof replacement !== 'string' || !replacement.trim()) {
+        setRefine((state) => ({ ...state, applyError: 'Öneride uygulanabilecek bir metin yok.' }));
+        return;
+      }
       const marks = view.state.doc.resolve(from).marksAcross(view.state.doc.resolve(to)) ?? [];
-      transaction = view.state.tr.replaceWith(from, to, view.state.schema.text(refine.proposal.oneri.metin, marks));
+      transaction = view.state.tr.replaceWith(from, to, view.state.schema.text(replacement, marks));
     }
     if (!validCandidate(refine.sectionId, transaction.doc)) {
       setRefine((state) => ({ ...state, applyError: 'Öneri, raporun metin sınırlarını aşıyor. Daha kısa bir öneri isteyin.' }));
@@ -316,7 +361,10 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
     setRefine(null);
   }, []);
 
-  useEffect(() => { if (readOnly) closeRefine(); }, [readOnly, closeRefine]);
+  useEffect(() => {
+    if (readOnly || !visible) closeRefine();
+    if (!visible) closePanel();
+  }, [readOnly, visible, closeRefine, closePanel]);
 
   const scrollToSection = (sectionId) => {
     selectSection(sectionId);
@@ -330,19 +378,36 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
 
   const findClaim = (claim) => {
     if (modalPanel) closePanel();
+    const query = sanitizeRichTextInput(claim.alinti);
     if (claim.paragraf === 'one_cikan_tespit') {
       const field = document.getElementById('ers-highlight-input');
-      const from = field?.value.indexOf(sanitizeRichTextInput(claim.alinti)) ?? -1;
-      if (from >= 0) {
+      const from = field?.value.indexOf(query) ?? -1;
+      if (from >= 0 && query) {
+        restorePanelFocus.current = false;
         field.focus({ preventScroll: true });
-        field.setSelectionRange(from, from + sanitizeRichTextInput(claim.alinti).length);
+        field.setSelectionRange(from, from + query.length);
         scrollStudioSection(active, reducedMotion, field.getBoundingClientRect());
         return;
       }
       setEditorNotice('Alıntı güncel Öne Çıkan Tespit metninde bulunamadı.');
       return;
     }
-    setFind((state) => ({ ...state, open: true, query: claim.alinti, replace: '', index: 0, sectionId: active, navigation: state.navigation + 1 }));
+    const editorDoc = views.current.get(claim.bolum)?.state.doc;
+    let paragraph = 0;
+    let bounds;
+    editorDoc?.forEach((node, offset) => {
+      if (node.isTextblock && node.textContent.trim() && ++paragraph === claim.paragraf) {
+        bounds = { from: offset + 1, to: offset + node.nodeSize - 1 };
+      }
+    });
+    const index = bounds ? findMatches(editorDoc, query).findIndex((match) => match.from >= bounds.from && match.to <= bounds.to) : -1;
+    if (index < 0) {
+      setEditorNotice('Alıntı doğrulandığı paragrafta bulunamadı.');
+      return;
+    }
+    restorePanelFocus.current = false;
+    setFind((state) => ({ ...state, open: true, query, replace: '', index, sectionId: claim.bolum, navigation: state.navigation + 1 }));
+    findInputRef.current?.focus({ preventScroll: true });
   };
 
   return <div className={`ers-workspace${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
@@ -410,7 +475,7 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
         <ToolButton label={focusMode ? 'Odak kipinden çık' : 'Odak kipi'} active={focusMode} onRun={() => setFocusMode((value) => !value)}>
           {focusMode ? <Icons.Minimize size={14} aria-hidden="true" /> : <Icons.Maximize size={14} aria-hidden="true" />}
         </ToolButton>
-        <button ref={panelTriggerRef} type="button" className="ers-tool ers-panel-trigger" onClick={() => setPanelOpen((value) => !value)} aria-expanded={panelOpen} aria-controls="ers-context-panel">
+        <button ref={panelTriggerRef} type="button" className="ers-tool ers-panel-trigger" onClick={() => { restorePanelFocus.current = true; setPanelOpen((value) => !value); }} aria-expanded={panelOpen} aria-controls="ers-context-panel">
           <Icons.Columns size={14} aria-hidden="true" /><span className="ers-tool-text">Kanıt</span>
         </button>
       </div>
@@ -511,12 +576,12 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
       </div>}
     </aside>
 
-    {refine && !readOnly && <RefineDialog refine={refine} setRefine={setRefine} draft={draft} doc={doc} stale={refineStale}
+    {visible && refine && !readOnly && <RefineDialog refine={refine} setRefine={setRefine} draft={draft} doc={doc} stale={refineStale}
       onRequest={requestRefine} onAccept={acceptRefine} onClose={closeRefine} />}
   </div>;
 }
 
-function ToolButton({ label, shortcut, active = false, disabled = false, onRun, children }) {
+function ToolButton({ label, shortcut, active, disabled = false, onRun, children }) {
   return <button type="button" className={`ers-tool${active ? ' is-active' : ''}`} aria-pressed={active} aria-label={label} title={shortcut ? `${label} (${shortcut})` : label}
     disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onRun}>{children}</button>;
 }
@@ -665,11 +730,13 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
   useModalFocusTrap({ containerRef, initialFocusRef: firstRef, onClose, priority: 500 });
   const section = doc.bolumler.find((item) => item.kimlik === refine.sectionId);
   const meta = draft.bolumler.find((item) => item.kimlik === refine.sectionId);
-  const before = refine.scope === 'secim' ? refine.selection?.text ?? '' : richTextSectionText(section);
+  const sectionText = richTextSectionText(section);
+  const sectionFits = reportRefinementSectionFits(sectionText);
+  const before = refine.scope === 'secim' ? refine.selection?.text ?? '' : sectionText;
   const after = refine.proposal ? (refine.scope === 'secim' ? refine.proposal.oneri.metin : refine.proposal.oneri.paragraflar.join('\n\n')) : '';
   const remaining = refine.proposal?.model?.kalanDuzeltme ?? draft.model.kalanDuzeltme;
   const loading = refine.status === 'loading';
-  const canRequest = !loading && (refine.action !== 'ozel' || refine.request.trim()) && remaining > 0;
+  const canRequest = !loading && (refine.scope === 'secim' || sectionFits) && (refine.action !== 'ozel' || refine.request.trim()) && remaining > 0;
   return <div className="ers-modal-backdrop">
     <div ref={containerRef} className="ers-modal" role="dialog" aria-modal="true" aria-labelledby="ers-refine-title">
       <header className="ers-modal-head">
@@ -681,9 +748,10 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
         <fieldset className="ers-group">
           <legend>Kapsam</legend>
           <div className="ers-segmented" role="radiogroup">
-            <label className={`ers-segment${refine.scope === 'bolum' ? ' is-active' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => setRefine((state) => ({ ...state, scope: 'bolum' }))} disabled={loading} /><span>Bölümün tamamı</span></label>
+            <label className={`ers-segment${refine.scope === 'bolum' ? ' is-active' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => setRefine((state) => ({ ...state, scope: 'bolum' }))} disabled={loading || !sectionFits} /><span>Bölümün tamamı</span></label>
             <label className={`ers-segment${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => setRefine((state) => ({ ...state, scope: 'secim' }))} /><span>Seçili metin</span></label>
           </div>
+          {!sectionFits && <p className="ers-hint">Bölüm metni düzeltme boyutu sınırını (32 KiB ileti) aşıyor. Tek paragraftan bir pasaj seçin.</p>}
           {!refine.selection && <p className="ers-hint">Pasaj düzeltmek için önce metinde tek paragraf içinde bir bölüm seçin.</p>}
           {refine.scope === 'secim' && refine.selection && <blockquote className="ers-ev-note">{refine.selection.text}</blockquote>}
         </fieldset>

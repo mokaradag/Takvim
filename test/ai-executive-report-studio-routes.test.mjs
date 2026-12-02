@@ -168,6 +168,12 @@ test('HTTP gövdesi: biçimli Unicode belge sınır içinde kalır ve silme yaln
   const wrongType = new Request(ORIGIN, { method: 'DELETE', headers: { 'content-type': 'text/plain' }, body: '{"neden":"riza_geri_cekildi"}' });
   await assert.rejects(readOptionalStudioBody(wrongType), (error) => error.details?.reason === 'CONTENT_TYPE');
   assert.equal(await readOptionalStudioBody(new Request(ORIGIN, { method: 'DELETE' })), null);
+  const emptyStream = new Request(ORIGIN, {
+    method: 'DELETE', duplex: 'half', headers: { 'content-length': '0' },
+    body: new ReadableStream({ start(controller) { controller.close(); } })
+  });
+  assert.ok(emptyStream.body);
+  assert.equal(await readOptionalStudioBody(emptyStream), null);
 });
 
 test('HTTP gövdesi: bağlantısı kesilen istek iptal olarak sınıflandırılır', async () => {
@@ -179,4 +185,14 @@ test('HTTP gövdesi: bağlantısı kesilen istek iptal olarak sınıflandırıl�
   const pending = readStudioBody(request);
   controller.abort();
   await assert.rejects(pending, (error) => error.code === 'AI_CANCELLED');
+});
+
+
+test('içerik işlemi: bağlantı kesilmesi istemci iptali olarak döner', async () => {
+  const { studioErrorResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const controller = new AbortController();
+  controller.abort(new Error('Özel bağlantı kesilmesi nedeni'));
+  const result = studioErrorResponse(controller.signal.reason, controller.signal);
+  assert.equal(result.status, 499);
+  assert.equal((await result.json()).error.code, 'AI_CANCELLED');
 });

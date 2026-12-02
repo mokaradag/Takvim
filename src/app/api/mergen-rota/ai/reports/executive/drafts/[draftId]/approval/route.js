@@ -14,6 +14,6 @@ export const POST = withRouteObservability('ai.api.report.studio.approve', async
     const body = await readStudioBody(request, { maxBytes: STUDIO_SMALL_BODY_BYTES });
     return studioJson({ ok: true, durum: await approveStudioDraft({ draftId: context?.params?.draftId, body, signal: request.signal }) });
   } catch (error) {
-    return studioErrorResponse(error);
+    return studioErrorResponse(error, request.signal);
   }
 });

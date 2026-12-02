@@ -79,6 +79,7 @@ const ALLOWED_REQUEST_FIELDS = new Set([
 const ALLOWED_RANGE_FIELDS = new Set(['baslangic', 'bitis']);
 const ALLOWED_TASK_SELECTION_FIELDS = new Set(['oncelik', 'odaklar']);
 const ALLOWED_SCOPE_FIELDS = new Set(['tur', 'kimlikler']);
+const ALLOWED_EVIDENCE_SCOPE_FIELDS = new Set([...ALLOWED_SCOPE_FIELDS, 'secici']);
 export const REPORT_NAMED_TEAM_PREFIX = 'ekip:';
 const ORG_SCOPE_TYPES = new Set(['birim', 'mudurluk', 'direktorluk']);
 // Kurumsal hiyerarşi yol anahtarları 0x1F ayırıcısını kullanır; diğer denetim karakterleri yasaktır.
@@ -379,7 +380,7 @@ function resolveReportPeriod(raporTuru, rawDonem, today, closureDay = today) {
 }
 
 /** Kanonik kapsam nesnesini doğrular; eski paralel alanları ve yinelenen kimlikleri reddeder. */
-function validateScope(rawKapsam) {
+function validateScope(rawKapsam, studioTeamSelectors) {
   if (!isPlainObject(rawKapsam)) {
     throw new ReportRequestError(
       REPORT_REQUEST_ERROR_CODES.INVALID_SCOPE,
@@ -433,7 +434,9 @@ function validateScope(rawKapsam) {
       );
     }
     const trimmed = raw.trim();
-    if (!trimmed || trimmed.length > maxIdLen || forbiddenControl.test(trimmed)) {
+    const id = studioTeamSelectors && tur === 'ekip' && trimmed.startsWith(REPORT_NAMED_TEAM_PREFIX)
+      ? trimmed.slice(REPORT_NAMED_TEAM_PREFIX.length) : trimmed;
+    if (!id || id.length > maxIdLen || forbiddenControl.test(trimmed)) {
       throw new ReportRequestError(
         REPORT_REQUEST_ERROR_CODES.INVALID_SCOPE,
         'Geçersiz veya sınır dışı kapsam kimliği.',
@@ -567,6 +570,7 @@ export function normalizeReportTaskSelection(raw, prefix = '$.gorev_secimi') {
  */
 export function matchesReportTaskSelection(task, selection) {
   if (!selection) return true;
+  if (!task || typeof task !== 'object') return false;
   const rank = Object.hasOwn(TASK_PRIORITY_RANK, task?.priority) ? TASK_PRIORITY_RANK[task.priority] : 0;
   if (rank < PRIORITY_THRESHOLD_RANK[selection.oncelik]) return false;
   if (!selection.odaklar.length) return true;
@@ -595,7 +599,7 @@ export function isReportTaskRiskFloor(task) {
  * @param {{ now?: Date, today?: string | null }} [options] - Türkiye iş günü çözüm bağlamı.
  * @returns {object} Değişmez, doğrulanmış rapor isteği.
  */
-export function validateExecutiveReportRequest(input, { now = undefined, today = null } = {}) {
+export function validateExecutiveReportRequest(input, { now = undefined, today = null, studioTeamSelectors = false } = {}) {
   if (!isPlainObject(input)) {
     throw new ReportRequestError(
       REPORT_REQUEST_ERROR_CODES.INVALID_REQUEST,
@@ -667,7 +671,7 @@ export function validateExecutiveReportRequest(input, { now = undefined, today =
     );
   }
 
-  const kapsam = validateScope(ownProp(input, 'kapsam'));
+  const kapsam = validateScope(ownProp(input, 'kapsam'), studioTeamSelectors);
   const reportRange = resolveReportPeriod(raporTuru, ownProp(input, 'donem'), resolvedToday, closureDay);
   const comparisonRange = resolveComparison(karsilastirma, ownProp(input, 'karsilastirma_donemi'), reportRange, closureDay);
   const gorevSecimi = normalizeReportTaskSelection(ownProp(input, 'gorev_secimi'));
@@ -881,10 +885,11 @@ export function validateEvidencePackageContract(pkg) {
     const scopeObj = ownProp(pkg.istek, 'kapsam');
     const scopeValid = (() => {
       if (!isPlainObject(scopeObj)) return false;
-      if (Object.keys(scopeObj).some((key) => !ALLOWED_SCOPE_FIELDS.has(key))) return false;
+      if (Object.keys(scopeObj).some((key) => !ALLOWED_EVIDENCE_SCOPE_FIELDS.has(key))) return false;
       const scopeTur = ownProp(scopeObj, 'tur');
       const scopeIds = ownProp(scopeObj, 'kimlikler');
       if (typeof scopeTur !== 'string' || !REPORT_SCOPE_TYPES.includes(scopeTur)) return false;
+      if (Object.hasOwn(scopeObj, 'secici') && (scopeTur !== 'ekip' || scopeObj.secici !== 'ekip_adi')) return false;
       if (!Array.isArray(scopeIds) || scopeIds.length === 0 || hasSparseHole(scopeIds)) return false;
       if (scopeTur !== 'projeler' && scopeIds.length !== 1) return false;
       if (scopeTur === 'projeler' && scopeIds.length > REPORT_REQUEST_LIMITS.maxProjectIds) return false;

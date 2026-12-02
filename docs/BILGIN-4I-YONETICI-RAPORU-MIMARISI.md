@@ -623,7 +623,9 @@ onayı ister; taslak kimliği (içerik değil) yalnızca sekme belleğinde tutul
 Dört katman birbirine karışmaz: `istek` (4I-A kanıt isteği; kanıt yalnızca bundan kurulur), `yazim` (kapatılan isteğe
 bağlı bölümler, okur kitlesi, üslup, en çok 600 karakterlik güvenilmez editoryal istek, nitelikli model seçimi), `sunum`
 (görsel tercihi, Ekler, kapak varyantı) ve `kunye` (kullanıcıya ait kapak başlığı/alt başlığı). Doğrulama
-`src/domain/ai/report/reportStudioConfig.js` içindedir ve 4I-A doğrulayıcısını yeniden kullanır.
+`src/domain/ai/report/reportStudioConfig.js` içindedir ve 4I-A doğrulayıcısını yeniden kullanır. Stüdyo’nun
+`ekip:` seçicisi ekip listesiyle aynı yazımı kullanır. Kanıt kapsamı çözümlenen adı `secici: ekip_adi` ile taşır.
+Önceki 4I-A istekleri düz ekip adlarını korur.
 
 | Denetim | Gerçek etkisi |
 | --- | --- |
@@ -635,10 +637,10 @@ bağlı bölümler, okur kitlesi, üslup, en çok 600 karakterlik güvenilmez ed
 | Karşılaştırma | Mevcut 4I-A kuralları (önceki dönem / eşit ve bitmiş özel dönem) |
 | Görev notları | Rapor başına açık rıza; seçim ya da üretim örtük rıza değildir |
 | Görseller ve kapak | 4I-C görsel tercihi ve lacivert/beyaz kapak; uygulama teması ile belge kapağı bağımsızdır |
-| Hazır ayarlar | Üst Yönetim Özeti, Aylık Faaliyet, Risk ve Öncelik, Kapsamlı Direktörlük: yalnızca mevcut seçenekleri birlikte uygular; kapsam, dönem, rıza ve kapak korunur; kalıcı saklama yok |
+| Hazır ayarlar | Üst Yönetim Özeti, Aylık Faaliyet, Risk ve Öncelik, Kapsamlı Direktörlük: yalnızca mevcut seçenekleri birlikte uygular; kapsam, rıza ve kapak korunur; Aylık Faaliyet geçen ayı seçer ve özel karşılaştırmayı sıfırlar; kalıcı saklama yok |
 | Dönem kısayolları | Geçen hafta, geçen ay, önceki çeyrek, önceki yıl (özel aralık; 4I-A kurallarıyla doğrulanır) |
 
-Görev odakları kanonik alanlara eşlenir: dönemde tamamlanan (`donemde_tamamlandi`), süren (anlık açık), geciken,
+Görev odakları kanonik alanlara eşlenir: dönemde tamamlanan (`tamamlanan`), süren (anlık açık), geciken,
 7 gün içinde terminli, kilometre taşı. "Engelli" Rota görev durumu olmadığı için sunulmaz. Hedef tarihi geçmiş yüksek ya
 da kritik açık görev seçimden bağımsız olarak anlatı kanıtında kalır (kritik risk tabanı).
 
@@ -684,7 +686,9 @@ Yalnızca yöneticinin açık eylemiyle (daha kısa, daha açık, daha profesyon
 çıkar, başarıları vurgula, özel istek) bölüm ya da tek blok içi seçim için **tek sınırlı model çağrısı**. Girdi o bölümün
 plan rehberi, zorunlu açıklamaları ve bölümle ilişkili yetkili kanıt alt kümesidir; gönderim öncesi ve yanıt sonrası
 yeniden doğrulama vardır. Öneri taslağa uygulanmaz: karşılaştırma görünümünde kabul ya da ret edilir; öneri istendiği
-andaki taslak sürümü ve bölüm anahtarını taşır, geç dönen yanıt daha yeni düzenlemenin üzerine yazılamaz.
+andaki taslak sürümü ve bölüm anahtarını taşır, geç dönen yanıt daha yeni düzenlemenin üzerine yazılamaz. Pasajın
+blok ve başlangıç konumu kaydedilmiş sürümde doğrulanır. Tam bölüm metni 32 KiB ileti sınırına sığmadığında
+seçili pasaj düzeltilebilir.
 
 ### 13.7 Görsel ve etkileşim belirtimi
 

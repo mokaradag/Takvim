@@ -16,6 +16,6 @@ export const GET = withRouteObservability('ai.api.report.studio.options', async 
     assertStudioRequest(request);
     return studioJson({ ok: true, ...(await loadStudioOptions({ signal: request.signal })) });
   } catch (error) {
-    return studioErrorResponse(error);
+    return studioErrorResponse(error, request.signal);
   }
 });

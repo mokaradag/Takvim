@@ -29,7 +29,8 @@ export function studioJson(body, { status = 200 } = {}) {
   return Response.json(body, { status, headers: NO_STORE });
 }
 
-export function studioErrorResponse(error) {
+export function studioErrorResponse(error, signal) {
+  if (signal?.aborted || error?.name === 'AbortError') return aiErrorResponse(new AiError(AI_ERROR_CODES.AI_CANCELLED));
   if (error instanceof StudioError) {
     return Response.json({ error: { code: error.code, message: error.message, details: error.details ?? null } }, { status: error.status, headers: NO_STORE });
   }
@@ -37,11 +38,11 @@ export function studioErrorResponse(error) {
 }
 
 /** Gövdeyi sınırlı ve süreli okur; gövdesi gecikmeli damlatılan istek işlemi tutamaz. */
-export async function readStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYTES } = {}) {
+export async function readStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYTES, allowEmpty = false } = {}) {
   const timeout = AbortSignal.timeout(BODY_TIMEOUT_MS);
   const deadline = AbortSignal.any([request.signal, timeout]);
   try {
-    return await readJsonBody(request, { maxBytes, signal: deadline });
+    return await readJsonBody(request, { maxBytes, signal: deadline, allowEmpty });
   } catch (error) {
     if (timeout.aborted && deadline.reason === timeout.reason) {
       throw new StudioError('STUDIO_BODY_TIMEOUT', 'İstek gövdesi süre sınırında tamamlanmadı.');
@@ -53,8 +54,7 @@ export async function readStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYT
 
 /** Gövdesi isteğe bağlı uç (taslak silme): JSON gövde varsa aynı sınırlarla okunur, yoksa `null` döner. */
 export async function readOptionalStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYTES } = {}) {
-  if (!request.body) return null;
-  return readStudioBody(request, { maxBytes });
+  return readStudioBody(request, { maxBytes, allowEmpty: true });
 }
 
 export function assertStudioRequest(request) {
@@ -63,14 +63,15 @@ export function assertStudioRequest(request) {
 
 /** Hata olayının içeriksiz gövdesi: kararlı kod, sade ileti, yeniden denenebilirlik. */
 function errorPayload(error) {
-  if (error instanceof StudioError) return { kod: error.code, ileti: error.message, ayrinti: error.details ?? null, yenidenDenenebilir: false };
+  if (error instanceof StudioError) return { kod: error.code, ileti: error.message, ayrinti: error.details ?? null, yenidenDenenebilir: error.code === 'STUDIO_GENERATION_IN_PROGRESS' };
   if (error instanceof AiError) {
     return { kod: error.code, ileti: error.message, ayrinti: error.details?.reason ? { neden: error.details.reason } : null, yenidenDenenebilir: Boolean(error.retryable) };
   }
+  if (error?.name === 'TimeoutError') return errorPayload(new AiError(AI_ERROR_CODES.AI_TIMEOUT));
   if (error?.code && typeof error.message === 'string' && error.name === 'ServerPersistenceError') {
     return { kod: error.code, ileti: error.message, ayrinti: null, yenidenDenenebilir: error.code === 'DATABASE_UNAVAILABLE' };
   }
-  if (error?.name === 'ToolError') return { kod: error.code, ileti: error.message, ayrinti: null, yenidenDenenebilir: error.code === 'BUSY' };
+  if (error?.name === 'ToolError') return { kod: error.code, ileti: error.message, ayrinti: null, yenidenDenenebilir: ['BUSY', 'TIMEOUT'].includes(error.code) };
   return { kod: 'STUDIO_INTERNAL_ERROR', ileti: 'Rapor üretimi beklenmeyen bir nedenle tamamlanamadı.', ayrinti: null, yenidenDenenebilir: false };
 }
 
@@ -97,19 +98,27 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
         closed = true;
         clearInterval(keepalive);
         signal?.removeEventListener('abort', onAbort);
-        if (!cancelled) output.close();
+        if (!cancelled) {
+          try { output.close(); }
+          catch (error) { controller.abort(error); }
+        }
       };
       if (signal?.aborted) {
         onAbort();
         return;
       }
       signal?.addEventListener('abort', onAbort, { once: true });
-      const send = (event, data) => {
-        if (!closed) output.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      const write = (text) => {
+        if (closed) return;
+        try { output.enqueue(encoder.encode(text)); }
+        catch (error) {
+          finish({ cancelled: true });
+          controller.abort(error);
+        }
       };
-      keepalive = setInterval(() => {
-        if (!closed) output.enqueue(encoder.encode(': canli\n\n'));
-      }, STUDIO_KEEPALIVE_MS);
+      const send = (event, data) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      keepalive = setInterval(() => write(': canli\n\n'), STUDIO_KEEPALIVE_MS);
+      keepalive.unref?.();
       const startedAt = Date.now();
       send('kabul', { an: new Date(startedAt).toISOString() });
       generateStudioDraft({
@@ -132,6 +141,8 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
           });
         }
         send('hata', payload);
+      }).catch((error) => {
+        controller.abort(error);
       }).finally(finish);
     },
     cancel(reason) {

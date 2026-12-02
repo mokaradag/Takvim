@@ -17,6 +17,6 @@ export const POST = withRouteObservability('ai.api.report.studio.refine', async 
     const body = await readStudioBody(request, { maxBytes: STUDIO_SMALL_BODY_BYTES });
     return studioJson({ ok: true, oneri: await refineStudioDraft({ draftId: context?.params?.draftId, body, signal: request.signal }) });
   } catch (error) {
-    return studioErrorResponse(error);
+    return studioErrorResponse(error, request.signal);
   }
 });

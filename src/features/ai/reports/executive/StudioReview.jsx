@@ -32,7 +32,7 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
   useEffect(() => { setMode('metin'); setShowEvidence(false); }, [selected]);
   useEffect(() => { setStatement(null); }, [statementKey]);
 
-  const section = sections.find((item) => item.kimlik === selected) ?? reviewable[0];
+  const section = reviewable.find((item) => item.kimlik === selected) ?? reviewable[0];
   const meta = section ? metaById.get(section.kimlik) : null;
   const original = section ? originalById.get(section.kimlik) : null;
   const claims = draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
@@ -41,19 +41,25 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
   const toggleReviewed = async () => {
     if (!section || busy || readOnly) return;
     setBusy(true);
-    const saved = await onReviewed(section.kimlik, !meta.incelendi, draft.surum);
-    setBusy(false);
-    if (saved && !meta.incelendi) {
-      const next = reviewable.find((item) => item.kimlik !== section.kimlik && !metaById.get(item.kimlik)?.incelendi);
-      if (next) setSelected((current) => current === section.kimlik ? next.kimlik : current);
+    try {
+      const saved = await onReviewed(section.kimlik, !meta.incelendi, draft.surum);
+      if (saved && !meta.incelendi) {
+        const next = reviewable.find((item) => item.kimlik !== section.kimlik && !metaById.get(item.kimlik)?.incelendi);
+        if (next) setSelected((current) => current === selected ? next.kimlik : current);
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
   const approve = async () => {
     if (!statementAccepted || busy || readOnly) return;
     setBusy(true);
-    await onApprove(draft.surum);
-    setBusy(false);
+    try {
+      await onApprove(draft.surum);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return <div className="ers-review">
@@ -75,8 +81,8 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
             const itemMeta = metaById.get(item.kimlik);
             const empty = !item.bloklar.length;
             return <li key={item.kimlik}>
-              <button type="button" className={`ers-review-item${selected === item.kimlik ? ' is-active' : ''}${itemMeta?.incelendi ? ' is-reviewed' : ''}`}
-                onClick={() => setSelected(item.kimlik)} disabled={empty} aria-current={selected === item.kimlik ? 'true' : undefined}>
+              <button type="button" className={`ers-review-item${section?.kimlik === item.kimlik ? ' is-active' : ''}${itemMeta?.incelendi ? ' is-reviewed' : ''}`}
+                onClick={() => setSelected(item.kimlik)} disabled={empty} aria-current={section?.kimlik === item.kimlik ? 'true' : undefined}>
                 <span className="ers-review-check" aria-hidden="true">{itemMeta?.incelendi ? <Icons.Check size={12} /> : sectionNumber(index)}</span>
                 <span className="ers-review-title">{itemMeta?.baslik}</span>
                 <span className="ers-review-tag">{empty ? 'Kaldırılacak' : itemMeta?.incelendi ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>
