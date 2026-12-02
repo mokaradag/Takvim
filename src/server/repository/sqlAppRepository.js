@@ -1980,17 +1980,6 @@ async function commitTask(executor, actor, task, correlationId, {
   const selfRecurrence = narrowTaskWrite && !before.RecurrenceParentTaskId
     && authoritativeAssigneeSicils.length === 1 && actorIsAssignee;
 
-  if (narrowTaskWrite && !creatorAssigneeWrite) {
-    const submittedAssigneeSicils = (task.assigneeIds || []).map(Number);
-    const visibleAssigneeSicils = await visibleTaskAssigneeSicils(executor, actor, taskId);
-    if (!sameSicilSet(submittedAssigneeSicils, visibleAssigneeSicils)) {
-      throw new ServerPersistenceError(
-        'FORBIDDEN',
-        'Görev sorumlusu görünür sorumlu listesini değiştiremez; sorumlu değişikliği açık atama yetkisi gerektirir.'
-      );
-    }
-  }
-
   // Kontrollü plan tarihlerinin YAZILACAK değerleri yetki kararından önce
   // çözülür. Tam proje yetkisi olmayan güncellemede gönderilmeyen tarih kalıcı
   // değeri korur: kanonikleştirme eksik alanı `undefined` anahtarı olarak
@@ -2027,6 +2016,23 @@ async function commitTask(executor, actor, task, correlationId, {
         allowAssigneeCreate: !before
       });
     if (before && !fullProjectWrite) assertControlledScheduleUnchanged(before, { plannedStart, plannedFinish, targetFinish });
+  }
+
+  if (narrowTaskWrite && !creatorAssigneeWrite) {
+    const submittedAssigneeSicils = (task.assigneeIds || []).map(Number);
+    const visibleAssigneeSicils = await visibleTaskAssigneeSicils(executor, actor, taskId);
+    if (!sameSicilSet(submittedAssigneeSicils, visibleAssigneeSicils)) {
+      // Onay sorumlu listesini ve görev sürümünü birlikte değiştirir. Eski bir
+      // içerik taslağı yeniden açılabilir; güncel sürümdeki eksik liste reddedilir.
+      if (!task.assigneeMutation && (encodeVersion(before.RowVersion) !== task.version
+        || encodeVersion((await taskRow(executor, taskId))?.RowVersion) !== task.version)) {
+        throw new ServerPersistenceError('CONFLICT', 'Görev başka bir kullanıcı tarafından değiştirildi. Verileri yeniden yükleyin.');
+      }
+      throw new ServerPersistenceError(
+        'FORBIDDEN',
+        'Görev sorumlusu görünür sorumlu listesini değiştiremez; sorumlu değişikliği açık atama yetkisi gerektirir.'
+      );
+    }
   }
 
   // Dar sorumlu yazması ürün yüzeyinden kaldırılmış saat/finans alanlarını

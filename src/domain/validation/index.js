@@ -1,4 +1,5 @@
 import { normalizePriorityId } from '../constants/index.js';
+import { alignedTaskAssigneeNames } from '../identity/taskAssigneePatch.js';
 
 const TASK_REFERENCE_INDEX = Symbol('taskReferenceIndex');
 
@@ -145,18 +146,41 @@ export function normalizeTaskReferences(task, context = {}) {
   const taskScopedAssigneeNames = (Array.isArray(task.assigneeDisplayNames) ? task.assigneeDisplayNames : [])
     .map((name) => String(name || '').trim())
     .filter(Boolean);
+  // Sunucunun bu görevde gösterdiği Siciller genel rehberden daha geniş olabilir.
+  // Düzenleme sırasında bu kapsamı önceki görev sağlar; yama kendine kapsam veremez.
+  const scopedIds = Array.isArray(context.taskScopedAssigneeIds)
+    ? new Set(context.taskScopedAssigneeIds.map((id) => typeof id === 'number' ? String(id) : id))
+    : null;
   const canonicalAssigneePatch = task.assigneeIdsCanonical === true;
   const hasCanonicalAssigneeIds = Array.isArray(task.assigneeIds)
-    && (task.assigneeIds.length > 0 || canonicalAssigneePatch || explicitAssigneeNames.length === 0);
+    && (task.assigneeIds.length > 0 || canonicalAssigneePatch || explicitAssigneeNames.length === 0
+      || (scopedIds && Array.isArray(task.assigneeDisplayNames)));
   const assigneeIds = hasCanonicalAssigneeIds
-    ? [...new Set(task.assigneeIds.map(String).filter((id) => peopleById.has(id)))]
+    ? [...new Set(task.assigneeIds.map(String).filter((id) => peopleById.has(id)
+      || (scopedIds?.has(id) && /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 2147483647)))]
     : [...new Set(explicitAssigneeNames.map((name) => peopleByName.get(name)?.id).filter(Boolean))];
   const directoryAssigneeNames = hasCanonicalAssigneeIds
     ? assigneeIds.map((id) => peopleById.get(id)?.name).filter(Boolean)
     : explicitAssigneeNames.filter((name) => peopleByName.has(name));
   const hasTaskScopedCoAssignees = taskScopedAssigneeNames.length > 0
-    && Number(task.assigneeCount ?? assigneeIds.length) > assigneeIds.length;
-  const assigneeNames = hasTaskScopedCoAssignees ? taskScopedAssigneeNames : directoryAssigneeNames;
+    && Number(task.assigneeCount ?? assigneeIds.length) > directoryAssigneeNames.length;
+  let assigneeNames = hasTaskScopedCoAssignees ? taskScopedAssigneeNames : directoryAssigneeNames;
+  let retainedAvatars = null;
+  if (canonicalAssigneePatch) {
+    const source = context.assigneeDisplaySource ?? task;
+    const sourceIds = [...new Set((Array.isArray(source.assigneeIds) ? source.assigneeIds : []).map(String))];
+    const sourceAvatars = Array.isArray(source.assigneeAvatarIdentities) ? source.assigneeAvatarIdentities : [];
+    const namesBySicil = new Map(sourceAvatars
+      .filter((identity) => identity?.employeeNo && identity?.name)
+      .map(({ employeeNo, name }) => [String(employeeNo), name]));
+    const alignedNames = alignedTaskAssigneeNames(source, sourceIds,
+      sourceIds.map((id) => namesBySicil.get(id) || peopleById.get(id)?.name));
+    alignedNames.forEach((name, index) => namesBySicil.set(sourceIds[index], name));
+    assigneeNames = assigneeIds.map((id) => peopleById.get(id)?.name || namesBySicil.get(id) || id);
+    if (Array.isArray(task.assigneeAvatarIdentities)) {
+      retainedAvatars = task.assigneeAvatarIdentities.filter((identity) => assigneeIds.includes(String(identity?.employeeNo)));
+    }
+  }
 
   const requestedWbs = task.wbsId ? wbsById.get(task.wbsId) : null;
   const validRequestedWbs = requestedWbs && requestedWbs.projectId === project?.id ? requestedWbs : null;
@@ -173,6 +197,11 @@ export function normalizeTaskReferences(task, context = {}) {
     // arayüz katalogda karşılığı olan bir kimlik görür.
     priority: normalizePriorityId(task.priority),
     assigneeIds,
+    ...(canonicalAssigneePatch && {
+      assigneeCount: assigneeIds.length,
+      assigneeDisplayNames: assigneeNames,
+      ...(retainedAvatars && { assigneeAvatarIdentities: retainedAvatars })
+    }),
     sorumlu: assigneeNames,
     wbsId: validRequestedWbs?.id || defaultWbs?.id || null,
     deps: task.deps || []

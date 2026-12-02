@@ -9,6 +9,7 @@ import {
   resolveTaskAssigneeDisplayRecords,
   taskAssigneeMutationPatch
 } from '../src/features/task-detail/taskAssigneeDisplay.js';
+import { commitTaskEditorEdits } from '../src/state/taskEditorCommit.js';
 import { resolveTaskMutationAccess } from '../src/state/projectWritePolicy.js';
 import { createActualStack, DEFAULT_CALENDAR_ID } from './helpers/actualStack.mjs';
 import { resolveAvatarEntries } from '../src/components/avatarIdentity.js';
@@ -109,17 +110,53 @@ test('sorumlu düzenlemesi rehberde çözülemeyen kimlik ve adları korur', () 
   ];
   const task = {
     assigneeIds: ['1001', '1002'],
+    assigneeAvatarIdentities: [{ name: 'Rehber Dışı Görevli', employeeNo: '1002' }],
     assigneeDisplayNames: ['Ayşe Görevli', 'Rehber Dışı Görevli'],
     sorumlu: ['Ayşe Görevli', 'Rehber Dışı Görevli']
   };
 
   const added = taskAssigneeMutationPatch(task, people, [...task.assigneeIds, '1003']);
   assert.deepEqual(added.assigneeIds, ['1001', '1002', '1003']);
-  assert.deepEqual(added.sorumlu, ['Ayşe Görevli', 'Yeni Görevli', 'Rehber Dışı Görevli']);
+  assert.deepEqual(added.sorumlu, ['Ayşe Görevli', 'Rehber Dışı Görevli', 'Yeni Görevli']);
 
   const removed = taskAssigneeMutationPatch(task, people, ['1002']);
   assert.deepEqual(removed.assigneeIds, ['1002']);
   assert.deepEqual(removed.sorumlu, ['Rehber Dışı Görevli']);
+});
+
+test('yinelenen Sicil aynı adlı maskeli sorumlunun fotoğraf kaydını tüketmez', () => {
+  const task = {
+    assigneeIds: [1001, '1001'],
+    assigneeCount: 2,
+    assigneeDisplayNames: ['Aynı Ad', 'Aynı Ad'],
+    assigneeAvatarIdentities: [
+      { employeeNo: '1001', name: 'Aynı Ad' },
+      { employeeNo: '1002', name: 'Aynı Ad' }
+    ]
+  };
+  const records = resolveTaskAssigneeDisplayRecords(task, [], true);
+  assert.deepEqual(records.map(({ id, person }) => [id == null ? null : String(id), person?.employeeNo]),
+    [['1001', '1001'], [null, '1002']]);
+});
+
+test('fotoğraf kimliği olmayan görünür sorumlular bir kez gösterilir ve Sicil ile kaldırılır', () => {
+  const people = [{ id: '1001', name: 'Ayşe Görevli' }];
+  const names = ['Ayşe Görevli', 'Rehber Dışı Görevli', 'Diğer Görevli'];
+  const task = { assigneeIds: ['1001', '1002', '1003'], assigneeCount: 3, assigneeDisplayNames: names, sorumlu: names };
+
+  for (const readOnly of [false, true]) {
+    const records = resolveTaskAssigneeDisplayRecords(task, people, readOnly);
+    assert.deepEqual(records.map(({ id, name }) => [id, name]),
+      [['1001', names[0]], ['1002', names[1]], ['1003', names[2]]]);
+  }
+  const patch = taskAssigneeMutationPatch(task, people, ['1001', '1003']);
+  assert.deepEqual(patch.assigneeDisplayNames, [names[0], names[2]]);
+  assert.deepEqual(patch.sorumlu, [names[0], names[2]]);
+
+  const partial = { assigneeIds: ['1001', '1002'], assigneeCount: 3, assigneeDisplayNames: [names[0], 'Maskeli Ad'] };
+  const records = resolveTaskAssigneeDisplayRecords(partial, people, true);
+  assert.deepEqual(records.map(({ id, name }) => [id, name]),
+    [['1001', names[0]], ['1002', '1002'], [null, 'Maskeli Ad']]);
 });
 
 test('çözülemeyen sorumlu adıyla çakışan rehber kişisi yeniden aday gösterilmez', () => {
@@ -128,7 +165,7 @@ test('çözülemeyen sorumlu adıyla çakışan rehber kişisi yeniden aday gös
     { id: '2002', name: 'Başka Görevli' }
   ];
   const task = {
-    assigneeIds: ['1002'],
+    assigneeIds: [],
     sorumlu: ['Rehber Dışı Görevli']
   };
 
@@ -138,6 +175,30 @@ test('çözülemeyen sorumlu adıyla çakışan rehber kişisi yeniden aday gös
 
   const candidates = filterTaskAssigneeCandidates(people, selected);
   assert.deepEqual(candidates.map((person) => person.id), ['2002']);
+});
+
+test('iki görev çekmecesinin ortak kaydı rehberden ayrılan sorumluyu Sicil ile değiştirir', async () => {
+  const data = seed();
+  data.people = data.people.filter((person) => person.Sicil !== CO_ASSIGNEE);
+  const stack = await createActualStack(data, { sicil: OWNER, corporateWbsSource: false });
+  try {
+    const current = () => stack.state.tasks[0];
+    const save = (patch) => commitTaskEditorEdits(stack.persistence, () => stack.state,
+      [{ id: TASK_ID, version: current().version, patch }]);
+    assert.equal(resolveTaskMutationAccess(stack.state, TASK_ID).canManageAssignees, true);
+    assert.equal((await save({ task: 'Yalnızca başlık güncellendi' })).ok, true);
+    assert.ok(current().assigneeIds.includes(String(CO_ASSIGNEE)));
+    const records = resolveTaskAssigneeDisplayRecords(current(), stack.state.people, false);
+    assert.deepEqual(records.filter((record) => record.name === String(CO_ASSIGNEE)), [
+      { key: `person:${CO_ASSIGNEE}`, id: String(CO_ASSIGNEE), name: String(CO_ASSIGNEE), person: null }
+    ]);
+    const ids = records.filter((record) => record.id !== String(CO_ASSIGNEE)).map((record) => record.id);
+    const patch = taskAssigneeMutationPatch(current(), stack.state.people, [...ids, String(OWNER)]);
+    const result = await save(patch);
+    assert.equal(result.ok, true, result.error?.message);
+    assert.deepEqual(new Set(current().assigneeIds), new Set([String(OWNER), String(CURRENT_ASSIGNEE)]));
+    assert.deepEqual(stack.db.taskAssignees.map((row) => row.Sicil).sort(), [OWNER, CURRENT_ASSIGNEE]);
+  } finally { await stack.dispose(); }
 });
 
 test('kırpılmış görev kapsamı adı rehber kişisini ikinci kez göstermez', () => {
@@ -217,6 +278,32 @@ test('kendi oluşturduğu görevin yetkili künye kimliği snapshot ve mutasyon 
   } finally {
     await stack.dispose();
   }
+});
+
+test('atamadan çıkarılan oluşturucu aynı adlı sorumluların Sicillerini korur', async () => {
+  const data = seed();
+  data.tasks[0].CreatedBySicil = CURRENT_ASSIGNEE;
+  data.taskAssignees[0].Sicil = OWNER;
+  data.people.find((person) => person.Sicil === CO_ASSIGNEE).DisplayName = 'Proje Sahibi';
+  const stack = await createActualStack(data, { sicil: CURRENT_ASSIGNEE, corporateWbsSource: false });
+  try {
+    const task = stack.state.tasks[0];
+    assert.equal(task.isCurrentUserAssignee, false);
+    assert.equal(resolveTaskMutationAccess(stack.state, task.id).scope, 'CREATOR');
+    assert.deepEqual(task.assigneeIds, [String(OWNER), String(CO_ASSIGNEE)]);
+    assert.deepEqual(task.sorumlu, ['Proje Sahibi', 'Proje Sahibi']);
+    assert.equal(stack.state.people.some((person) => person.id === String(CO_ASSIGNEE)), false);
+    const incomplete = { ...task, assigneeIds: [String(OWNER)], assigneeMutation: false };
+    await assert.rejects(stack.repository.commitChanges({ taskUpserts: [incomplete] }),
+      (error) => error.code === 'FORBIDDEN');
+    const visibilityQuery = stack.db.statements.find(({ sql }) => /SELECT ta\.Sicil\s+FROM dbo\.MR_TaskAssignees ta\s+JOIN/.test(sql)
+      && sql.includes('WHERE ta.TaskId = @taskId'));
+    assert.match(visibilityQuery?.sql || '', /OR t\.CreatedBySicil = @sicil/);
+    const saved = await stack.persistence.updateTask(task.id, { targetFinish: '2026-09-14' });
+    assert.equal(saved.ok, true, saved.error?.message);
+    assert.deepEqual(stack.state.tasks[0].assigneeIds, task.assigneeIds);
+    assert.deepEqual(stack.state.tasks[0].sorumlu, task.sorumlu);
+  } finally { await stack.dispose(); }
 });
 
 test('rehber adı bulunmayan kapsam dışı eş sorumlunun Sicili ad yerine açığa çıkmaz', async () => {

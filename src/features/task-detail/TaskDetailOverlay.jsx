@@ -5,7 +5,7 @@ import { scheduleRequestItems } from '../schedule-change/scheduleRequestQuerySta
 import { useScheduleRequestQuery } from '../schedule-change/useScheduleRequestQuery.js';
 import { useEffect, useRef, useState } from 'react';
 import {
-  useAllPeople, useAllProjects, useAllTasks, useCalendars, useTaskAssignmentScope, useCurrentUser,
+  useAllPeople, useAllProjects, useAllTasks, useAssignmentScopeSicils, useCalendars, useTaskAssignmentScope, useCurrentUser,
   useScheduleRequests, useSelectedTask, useTaskCreationDraft, useTaskActions
 } from '../../state/hooks';
 import { projectWriteFailure, resolveTaskMutationAccess } from '../../state/projectWritePolicy.js';
@@ -37,7 +37,8 @@ function TaskEditor({ task, simple, creationDraft, tasks, projects, assignablePr
   )), [registerTaskEditorDraft, task.id]);
   const isCreating = creationDraft?.task?.id === task.id;
   const calendars = useCalendars();
-  const writeState = { projects, tasks, assignableProjects, currentUser, calendars };
+  const assignmentScopeSicils = useAssignmentScopeSicils();
+  const writeState = { projects, tasks, assignableProjects, assignmentScopeSicils, currentUser, calendars };
   const initialAccess = resolveTaskMutationAccess(writeState, task.id, {});
   const draftAccess = isCreating ? initialAccess : resolveTaskEditorAccess(writeState, task.id, pendingRef.current.get(task.id)?.patch);
 

@@ -95,6 +95,7 @@ export function SimpleTaskDrawer({
     // düşüyordu (liste sütunu aynı veriyle fotoğrafı gösteriyordu).
     return resolveTaskAssigneeDisplayRecords({
       assigneeIds: local.assigneeIds,
+      assigneeCount: local.assigneeCount,
       assigneeDisplayNames: local.assigneeDisplayNames,
       assigneeAvatarIdentities: local.assigneeAvatarIdentities,
       sorumlu: local.sorumlu
@@ -102,6 +103,7 @@ export function SimpleTaskDrawer({
   }, [
     displayPeople,
     local.assigneeIds,
+    local.assigneeCount,
     local.assigneeDisplayNames,
     local.assigneeAvatarIdentities,
     local.sorumlu,

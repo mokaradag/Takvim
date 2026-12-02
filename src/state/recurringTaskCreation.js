@@ -6,7 +6,7 @@ import { normalizeStateTask } from './appState.js';
 
 export function createRecurringTasks(current, template, { limit = 60 } = {}) {
   const taskId = template.id;
-  const existing = current.tasks.some((task) => task.id === taskId);
+  const existing = current.tasks.find((task) => task.id === taskId);
   const access = existing ? resolveTaskMutationAccess(current, taskId) : null;
   const scope = taskCreationScopeInProject(current, template.projectId);
   const selfOnly = template.assigneeIds?.length === 1 && String(template.assigneeIds[0]) === String(current.currentUser?.id);
@@ -51,7 +51,7 @@ export function createRecurringTasks(current, template, { limit = 60 } = {}) {
       targetFinish: occurrence.targetFinish,
       sortOrder: sortOrderBase === null ? null : sortOrderBase + offset + 1,
       deps: []
-    }, current);
+    }, current, existing?.assigneeIds);
     return created;
   });
 }

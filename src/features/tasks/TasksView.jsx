@@ -73,9 +73,10 @@ export function TasksView() {
   // Görev yazma yetkisi görev ATAMA kapsamını da içerir; silme kararı ayrıca
   // görev oluşturucusu ve kalıcı sorumlu listesiyle sınırlandırılır.
   const assignableProjects = useTaskAssignableProjects();
+  const { assignmentScopeSicils, currentUser } = appState;
   const taskMutationState = useMemo1(
-    () => ({ tasks, projects, assignableProjects, currentUser: appState.currentUser }),
-    [tasks, projects, assignableProjects, appState.currentUser]
+    () => ({ tasks, projects, assignableProjects, assignmentScopeSicils, currentUser }),
+    [tasks, projects, assignableProjects, assignmentScopeSicils, currentUser]
   );
   // Düğme, isteğin KABUL EDİLEBİLİR bir sorumluyla gidebildiği en az bir proje
   // varken etkinleşir. Atama kapsamındaki projede varsayılan sorumlu oturum

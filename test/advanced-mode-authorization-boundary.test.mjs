@@ -134,6 +134,7 @@ test('atama kapsamındaki kalıcı sorumlu tarih talebi eylemini korur', () => {
   const assignmentState = {
     projects: [{ id: 'partial', name: 'Kısıtlı', accessLevel: 'PARTIAL' }],
     assignableProjects: [{ id: 'partial', name: 'Kısıtlı', accessLevel: 'PARTIAL' }],
+    assignmentScopeSicils: ['1001'],
     currentUser: { id: '1001', name: 'Atama Yöneticisi' },
     tasks: [{
       id: 'assignment-task',

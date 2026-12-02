@@ -158,9 +158,15 @@ export function resolveTaskMutationAccess(state = {}, taskId, patch = {}) {
   ));
   const canEditSelfRecurrence = selfRecurrence && !hasRecurrenceChildren;
   const limitedCreator = isTaskCreator && !hasFullSourceProject;
-  const creatorCanAssign = limitedCreator && hasProjectTaskWrite && !hasHiddenAssignees;
+  // Görevde görünen bir Sicil yöneticinin personel atama kapsamı dışında kalabilir.
+  const assignmentScope = !hasFullSourceProject && hasProjectTaskWrite
+    ? new Set(Array.from(state.assignmentScopeSicils || [], String)) : null;
+  const inAssignmentScope = (id) => assignmentScope?.has(String(id));
+  const hasOutOfScopeAssignees = !hasFullSourceProject && (hasHiddenAssignees
+    || (hasProjectTaskWrite && !(task.assigneeIds || []).every(inAssignmentScope)));
+  const creatorCanAssign = limitedCreator && hasProjectTaskWrite && !hasOutOfScopeAssignees;
   const assigneeWorkOnly = Boolean(task.isCurrentUserAssignee) && !limitedCreator
-    && (!hasProjectTaskWrite || (hasHiddenAssignees && !hasFullSourceProject));
+    && (!hasProjectTaskWrite || hasOutOfScopeAssignees);
   const canManageRecurrence = hasFullSourceProject || selfRecurrence;
   if (canManageRecurrence && hasRecurrenceChildren && Object.prototype.hasOwnProperty.call(patch || {}, 'recurrence')) {
     return {
@@ -171,7 +177,7 @@ export function resolveTaskMutationAccess(state = {}, taskId, patch = {}) {
       message: 'Yinelemeler üretildikten sonra tekrar kuralı değiştirilemez; eksik yinelemeler mevcut kuralla üretilebilir.'
     };
   }
-  if (hasHiddenAssignees && !hasFullSourceProject && !task.isCurrentUserAssignee && !limitedCreator) {
+  if (hasOutOfScopeAssignees && !task.isCurrentUserAssignee && !limitedCreator) {
     return {
       ok: false,
       code: 'TASK_HIDDEN_ASSIGNEES_FORBIDDEN',
@@ -200,7 +206,10 @@ export function resolveTaskMutationAccess(state = {}, taskId, patch = {}) {
       'plannedHours', 'actualHours', 'budget', 'spent'
     ]);
     if (canEditSelfRecurrence) protectedFields.delete('recurrence');
-    if (creatorCanAssign) protectedFields.delete('assigneeIds');
+    if (creatorCanAssign && (!Object.hasOwn(patch || {}, 'assigneeIds')
+      || (Array.isArray(patch.assigneeIds) && patch.assigneeIds.length && patch.assigneeIds.every(inAssignmentScope)))) {
+      protectedFields.delete('assigneeIds');
+    }
     const field = Object.keys(patch || {}).find((key) => protectedFields.has(key));
     if (field) {
       return {
@@ -315,6 +324,16 @@ export function resolveTaskMutationAccess(state = {}, taskId, patch = {}) {
   // kaynak ve hedef kayıtlarından türetilir.
   const visibleDestinationProject = findProject(state.projects, destinationProject?.id);
   const full = hasFullSourceProject && canWriteProject(visibleDestinationProject);
+  if (!hasFullSourceProject && Object.hasOwn(patch || {}, 'assigneeIds')
+    && (!Array.isArray(patch.assigneeIds) || !patch.assigneeIds.length || !patch.assigneeIds.every(inAssignmentScope))) {
+    return {
+      ok: false,
+      code: 'TASK_ASSIGNEE_SCOPE_FORBIDDEN',
+      field: 'assigneeIds',
+      projectId: task.projectId,
+      message: 'Görev yalnızca kendi personelinize atanabilir; görevin en az bir sorumlusu olmalıdır.'
+    };
+  }
   // Görevin SORUMLUSU, atama kapsamı da taşısa, kendi plan ve gerçekleşen
   // tarihlerini doğrudan yönetir: işi yapan kişidir ve sunucu da aynı kararı
   // verir (bkz. assigneeWorkOnly / ASSIGNEE_BLOCKED_SCHEDULE_FIELDS). Bayrak
