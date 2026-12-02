@@ -473,7 +473,7 @@ function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned) {
   const taskSelection = own(pkg.istek, 'gorev_secimi');
   if (isPlainObject(taskSelection)) {
     // Anlatı seçimi bir sunum tercihidir: seçili alt küme kapsamın tamamı gibi sunulamaz, toplu ölçüler değişmez.
-    const riskFloor = Number.isSafeInteger(own(own(tamlik, 'gorev_secimi'), 'risk_tabani')) ? tamlik.gorev_secimi.risk_tabani : 0;
+    const riskFloor = own(own(tamlik, 'gorev_secimi'), 'risk_tabani_dahil') ?? own(own(tamlik, 'gorev_secimi'), 'risk_tabani');
     out.push({
       kimlik: 'gorev_secimi', bolum: 'yonetici_degerlendirmesi', kanitlar: [],
       yonerge: 'Bu raporda ayrıntılı anlatılan görevler yöneticinin seçtiği alt kümeyle sınırlıdır (istek.gorev_secimi). Ölçü kanıtları ("olcu") ve sunucu türetimleri bütün yetkili kapsamı yansıtır. Seçimi bir kez doğal dille belirt; seçili görevlerden kapsamın tamamı için sonuç, toplam ya da oran çıkarma ve seçili alt kümeyi kapsamın bütünü gibi sunma.'

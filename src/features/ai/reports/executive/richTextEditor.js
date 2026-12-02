@@ -161,7 +161,7 @@ function foldText(text) {
 }
 
 /** Belgedeki eşleşmeler (metin bloğu içinde; bloklar arası eşleşme aranmaz). */
-export function findMatches(doc, query) {
+export function findMatches(doc, query, limit = 500) {
   const needle = foldText(String(query ?? ''));
   if (!needle) return [];
   const matches = [];
@@ -177,7 +177,7 @@ export function findMatches(doc, query) {
     });
     const haystack = foldText(text);
     let from = haystack.indexOf(needle);
-    while (from >= 0 && matches.length < 500) {
+    while (from >= 0 && matches.length < limit) {
       matches.push({ from: offsets[from], to: offsets[from + needle.length - 1] + 1 });
       from = haystack.indexOf(needle, from + needle.length);
     }
@@ -220,13 +220,38 @@ export function replaceMatch(view, match, replacement) {
 
 /** Bütün eşleşmeleri tek geri alınabilir adımda değiştirir; değiştirilen sayıyı döndürür. */
 export function replaceAll(view, query, replacement) {
-  const matches = findMatches(view.state.doc, query);
+  const { doc } = view.state;
+  const matches = findMatches(doc, query, RICH_TEXT_LIMITS.maxDocumentChars + 1);
   if (!matches.length) return 0;
+  if (matches.length > RICH_TEXT_LIMITS.maxDocumentChars) return -1;
   const text = sanitizeRichTextInput(replacement);
-  let tr = view.state.tr;
-  for (const match of [...matches].reverse()) {
-    const marks = tr.doc.resolve(match.from).marksAcross(tr.doc.resolve(match.to)) ?? [];
-    tr = text ? tr.replaceWith(match.from, match.to, reportSchema.text(text, marks)) : tr.delete(match.from, match.to);
+  const size = Array.from(text).length;
+  const changes = new Map();
+  for (const match of matches) {
+    const from = doc.resolve(match.from);
+    const to = doc.resolve(match.to);
+    const start = from.start();
+    if (!changes.has(start)) {
+      changes.set(start, { block: from.parent, matches: [], size: Array.from(from.parent.textContent).length });
+    }
+    const change = changes.get(start);
+    change.matches.push({ from: from.parentOffset, to: to.parentOffset, marks: from.marksAcross(to) ?? [] });
+    change.size += size - Array.from(doc.textBetween(match.from, match.to)).length;
+  }
+  const tr = view.state.tr;
+  for (const [start, change] of Array.from(changes).reverse()) {
+    const { block, matches: positions } = change;
+    const limit = block.type === heading ? RICH_TEXT_LIMITS.maxHeadingChars : RICH_TEXT_LIMITS.maxBlockChars;
+    if (change.size > limit) return -1;
+    let offset = 0;
+    const nodes = [];
+    for (const match of positions) {
+      block.content.cut(offset, match.from).forEach((node) => nodes.push(node));
+      if (text) nodes.push(reportSchema.text(text, match.marks));
+      offset = match.to;
+    }
+    block.content.cut(offset).forEach((node) => nodes.push(node));
+    tr.replaceWith(start, start + block.content.size, Fragment.fromArray(nodes));
   }
   view.dispatch(tr);
   return matches.length;
@@ -325,12 +350,40 @@ export function historyDepth(state) {
 
 // ------------------------------------------------------------------ yapıştırma güvenliği
 
-/** Yapıştırılan HTML'den etkin ya da gömülü içeriği atar; şema ayrıştırması kalan biçimi sınırlar. */
-export function transformPastedHTML(html) {
-  return String(html ?? '')
-    .replace(/<(script|style|iframe|object|embed|svg|math|template|noscript)\b[\s\S]*?<\/\1\s*>/giu, '')
-    .replace(/<(img|video|audio|source|link|meta|input|button|select|textarea)\b[^>]*>/giu, '')
-    .replace(/\s(on[a-z]+|style|class|id|href|src|srcset)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/giu, '');
+const PASTE_BLOCKS = new Set(['p', 'div', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'br']);
+const PASTE_OMIT = new Set(['script', 'style', 'template', 'noscript', 'iframe', 'object', 'embed', 'svg', 'math']);
+
+/** Kaynak HTML atıl bir şablonda ayrıştırılır. Yalnızca yeni metin ve şemanın desteklediği öğeler üretilir. */
+export function transformPastedHTML(html, ownerDocument = document) {
+  const source = ownerDocument.createElement('template');
+  const output = ownerDocument.createElement('template');
+  source.innerHTML = String(html ?? '');
+  const stack = Array.from(source.content.childNodes).reverse().map((node) => ({ node, target: output.content, marks: {} }));
+  while (stack.length) {
+    const { node, target, marks } = stack.pop();
+    if (node.nodeType === 3) {
+      let parent = target;
+      for (const tag of ['strong', 'em', 'u']) {
+        if (!marks[tag]) continue;
+        parent = parent.appendChild(ownerDocument.createElement(tag));
+      }
+      parent.appendChild(ownerDocument.createTextNode(node.textContent));
+      continue;
+    }
+    if (node.nodeType !== 1 || node.namespaceURI !== 'http://www.w3.org/1999/xhtml' || PASTE_OMIT.has(node.localName)) continue;
+    const tag = node.localName;
+    const style = node.style;
+    const nextMarks = {
+      strong: style.fontWeight ? /^(bold(er)?|[6-9]\d{2})$/u.test(style.fontWeight) : marks.strong || tag === 'b' || tag === 'strong',
+      em: style.fontStyle ? style.fontStyle === 'italic' : marks.em || tag === 'i' || tag === 'em',
+      u: marks.u || tag === 'u' || /\bunderline\b/u.test(style.textDecorationLine || style.textDecoration)
+    };
+    const container = PASTE_BLOCKS.has(tag) ? target.appendChild(ownerDocument.createElement(tag)) : target;
+    for (let child = node.lastChild; child; child = child.previousSibling) {
+      stack.push({ node: child, target: container, marks: nextMarks });
+    }
+  }
+  return output.innerHTML;
 }
 
 function sanitizeFragment(fragment) {
@@ -394,13 +447,15 @@ export function createSectionEditor(mount, { blocks, label, editable, onDocChang
       lang: 'tr',
       class: 'ers-prose'
     },
-    transformPastedHTML,
+    transformPastedHTML: (html) => transformPastedHTML(html, mount.ownerDocument),
     transformPasted,
     transformPastedText: (text) => String(text ?? '').replace(/\r\n?/gu, '\n').slice(0, RICH_TEXT_LIMITS.maxDocumentChars),
     dispatchTransaction(tr) {
+      const fromServer = tr.getMeta('studioServerDocument') === true;
+      if (tr.docChanged && !fromServer && !editable()) return;
       const next = view.state.apply(tr);
       view.updateState(next);
-      if (tr.docChanged) onDocChange?.(view);
+      if (tr.docChanged && !fromServer) onDocChange?.(view);
       onSelection?.(view);
     },
     handleDOMEvents: {
@@ -412,9 +467,11 @@ export function createSectionEditor(mount, { blocks, label, editable, onDocChang
 }
 
 /** Dış kaynaklı içerik değişikliğini (kabul edilen öneri, geri yükleme) geri alınabilir tek işlemle uygular. */
-export function replaceEditorBlocks(view, blocks) {
+export function replaceEditorBlocks(view, blocks, { fromServer = false } = {}) {
   const doc = docFromBlocks(blocks);
-  view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content));
+  const transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content);
+  if (fromServer) transaction.setMeta('studioServerDocument', true).setMeta('addToHistory', false);
+  view.dispatch(transaction);
 }
 
 /** Seçili metin (tek metin bloğu içindeyse) ve konumu; bloklar arası seçimde `null`. */

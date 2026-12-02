@@ -2,7 +2,7 @@ import 'server-only';
 import { posix as posixPath } from 'node:path';
 import { SaxesParser } from 'saxes';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
-import { parseIsoTimestampNanos, parseStrictEvidenceDay, validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
+import { REPORT_NAMED_TEAM_PREFIX, parseIsoTimestampNanos, parseStrictEvidenceDay, validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
 import { reportDraftMatchesPlan, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
 import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSectionPlan.js';
 import { RICH_TEXT_BLOCK_TYPES, RICH_TEXT_LIMITS, RICH_TEXT_MARKS } from '../../../domain/ai/report/reportRichText.js';
@@ -183,7 +183,7 @@ function requireInputText(value, maxLength, { optional = false } = {}) {
     if (optional) return null;
     fail(REPORT_DOCX_ERROR_CODES.INPUT, 'zorunlu_kunye');
   }
-  if (typeof value !== 'string' || !value.trim() || value.length > maxLength || INPUT_TEXT_FORBIDDEN.test(value) || !value.isWellFormed()) {
+  if (typeof value !== 'string' || !value.trim() || Array.from(value).length > maxLength || INPUT_TEXT_FORBIDDEN.test(value) || !value.isWellFormed()) {
     fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye_metni');
   }
   return value.trim();
@@ -263,6 +263,9 @@ function reportScope(pkg, names, completions) {
     .filter(Boolean).join(' > ');
   const name = evidenceText(completions.scopeName ?? fallback).trim();
   const folded = name.toLocaleLowerCase('tr-TR');
+  if (tur === 'ekip' && kimlikler[0].startsWith(REPORT_NAMED_TEAM_PREFIX)) {
+    return { label: evidenceText(kimlikler[0].slice(REPORT_NAMED_TEAM_PREFIX.length)) };
+  }
   const teamAlias = tur === 'ekip' && Object.hasOwn(TEAM_SCOPE_LABELS, folded) ? TEAM_SCOPE_LABELS[folded] : undefined;
   const label = tur === 'kisi' ? `${name} (bireysel)` : teamAlias ?? name;
   return { label };
@@ -1157,15 +1160,18 @@ function taskSelectionSentence(pkg) {
   const parts = [];
   if (selection.oncelik !== 'tum') parts.push(SELECTION_PRIORITY_LABELS[selection.oncelik]);
   if (selection.odaklar.length) parts.push(`odak: ${LIST.format(selection.odaklar.map((lens) => SELECTION_LENS_LABELS[lens]))}`);
-  const floor = pkg.tamlik?.gorev_secimi?.risk_tabani;
+  const floor = pkg.tamlik?.gorev_secimi?.risk_tabani_dahil ?? pkg.tamlik?.gorev_secimi?.risk_tabani;
   return `Anlatıda ayrıntılı ele alınan görevler yönetici seçimiyle sınırlandırılmıştır (${parts.join('; ')}); gösterge kartları, tablolar ve grafik bütün yetkili kapsamı yansıtır.`
     + (isCount(floor) && floor > 0 ? ` Hedef tarihi geçmiş ${NUMBER.format(floor)} yüksek ya da kritik öncelikli görev, seçimden bağımsız olarak anlatı kanıtına alınmıştır.` : '');
 }
 
 function appendixIntroSentence(pkg) {
-  return isPlainObject(pkg.istek.gorev_secimi)
-    ? 'Bu ek, yönetici seçimine uyan ve rapor kanıt paketine alınan görevleri listeler; liste kapsamın bütün görevlerini içermez.'
-    : 'Bu ek, rapor kanıt paketine alınan görevleri listeler; liste kapsamın bütün görevlerini içermeyebilir.';
+  if (!isPlainObject(pkg.istek.gorev_secimi)) {
+    return 'Bu ek, rapor kanıt paketine alınan görevleri listeler; liste kapsamın bütün görevlerini içermeyebilir.';
+  }
+  const floor = pkg.tamlik?.gorev_secimi?.risk_tabani_dahil ?? pkg.tamlik?.gorev_secimi?.risk_tabani;
+  return 'Bu ek, yönetici seçimine uyan ve rapor kanıt paketine alınan görevleri listeler; liste kapsamın bütün görevlerini içermez.'
+    + (isCount(floor) && floor > 0 ? ' Seçimden bağımsız olarak pakette tutulan gecikmiş yüksek veya kritik öncelikli görevler de listelenir.' : '');
 }
 
 function sourceNote(pkg, facts, projectCodes, options = {}) {
@@ -1393,6 +1399,33 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
   });
 }
 
+function readReportTemplate(template, style) {
+  let entries;
+  try {
+    entries = readOoxmlPackage(template);
+  } catch {
+    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'paket');
+  }
+  const textPart = (name) => {
+    if (!entries.has(name)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `parca:${name}`);
+    return entries.get(name).toString('utf8');
+  };
+  const templateProps = templatePropertiesOf(textPart('docProps/custom.xml'));
+  for (const [name, value] of Object.entries(style.sablon.belge_ozellikleri)) {
+    if (templateProps.get(name) !== String(value)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon_surumu');
+  }
+  return { entries, textPart };
+}
+
+/** Kurumsal şablonun paketini, zorunlu parçalarını ve stil sürümünü doğrular. */
+export function validateExecutiveReportTemplate(template, style) {
+  requireStyle(style);
+  const { textPart } = readReportTemplate(template, style);
+  for (const part of ['[Content_Types].xml', '_rels/.rels', DOCUMENT_REL_PART, 'word/document.xml', 'word/styles.xml', 'word/header1.xml', 'word/footer1.xml']) {
+    textPart(part);
+  }
+}
+
 export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {} }) {
   requireStyle(style);
   if (!Buffer.isBuffer(template)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon');
@@ -1415,20 +1448,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const year = created.getUTCFullYear();
   if (!Number.isInteger(year) || year < 1 || year > 9999) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'hazirlanma_ani');
 
-  let entries;
-  try {
-    entries = readOoxmlPackage(template);
-  } catch {
-    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'paket');
-  }
-  const textPart = (name) => {
-    if (!entries.has(name)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `parca:${name}`);
-    return entries.get(name).toString('utf8');
-  };
-  const templateProps = templatePropertiesOf(textPart('docProps/custom.xml'));
-  for (const [name, value] of Object.entries(style.sablon.belge_ozellikleri)) {
-    if (templateProps.get(name) !== String(value)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon_surumu');
-  }
+  const { entries, textPart } = readReportTemplate(template, style);
 
   const period = pkg.istek.donem;
   const periodLabel = formatRange(period.baslangic, period.bitis);

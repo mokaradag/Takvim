@@ -57,11 +57,15 @@ function truncate(text, max) {
 
 function wrapWords(text, width) {
   const words = String(text).split(/\s+/u).filter(Boolean);
+  const segments = words.flatMap((word) => {
+    const chars = Array.from(word);
+    return Array.from({ length: Math.ceil(chars.length / width) }, (_, index) => chars.slice(index * width, (index + 1) * width).join(''));
+  });
   const lines = [];
   let current = '';
-  for (const word of words) {
+  for (const word of segments) {
     if (!current) current = word;
-    else if ((current + ' ' + word).length <= width) current += ` ${word}`;
+    else if (Array.from(current + ' ' + word).length <= width) current += ` ${word}`;
     else { lines.push(current); current = word; }
   }
   if (current) lines.push(current);
@@ -188,7 +192,7 @@ export function ProjectTable({ table }) {
   return <ProtectedFrame title="Tablo 1">
     <p className="ers-caption">Tablo 1: {table.baslik}</p>
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label="Tablo 1">
-      <table className="ers-table">
+      <table className="ers-table" aria-label={`Tablo 1: ${table.baslik}`}>
         <thead><tr><th scope="col">Proje</th><th scope="col">Dönemde Tamamlanan</th><th scope="col">Veri Kapsamı</th></tr></thead>
         <tbody>
           {table.satirlar.map((row) => <tr key={row.proje}><th scope="row">{row.proje}</th><td>{row.degerMetni}</td><td>{row.kapsam}</td></tr>)}
@@ -213,7 +217,7 @@ export function AppendixTable({ appendix }) {
     <h4 className="ers-appendix-title">{appendix.baslik}</h4>
     <p className="ers-caption">{appendix.giris}</p>
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={appendix.baslik}>
-      <table className="ers-table ers-table-dense">
+      <table className="ers-table ers-table-dense" aria-label={appendix.baslik}>
         <thead><tr>{appendix.sutunlar.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
         <tbody>{appendix.satirlar.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => cellIndex === 0
           ? <th key={cellIndex} scope="row">{cell}</th> : <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>

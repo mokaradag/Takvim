@@ -10,6 +10,7 @@ import { studioGateway, withStudioStack, writerResponseFor } from './helpers/exe
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 
 const svc = await import('../src/server/ai/report/reportStudioService.js');
+const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
 const { STUDIO_DRAFT_LIMITS, studioStoreStatus } = await import('../src/server/ai/report/reportStudioStore.js');
 
 const CONFIG = Object.freeze({
@@ -76,14 +77,21 @@ test('üretim: editoryal tercih ve güvenilmez yönetici isteği yazar istemine 
 });
 
 test('üretim: aynı kullanıcı için ikinci eşzamanlı üretim reddedilir; kilit bittiğinde bırakılır', async () => {
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const gateway = studioGateway(async (options) => { await gate; return { text: writerResponseFor(options.messages) }; });
+  const gate = Promise.withResolvers();
+  const dispatched = Promise.withResolvers();
+  const gateway = studioGateway(async (options) => {
+    dispatched.resolve();
+    await gate.promise;
+    return { text: writerResponseFor(options.messages) };
+  });
   await withStudioStack({ gateway }, async ({ deps }) => {
     const first = generate(deps);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await rejects(generate(deps), 'STUDIO_GENERATION_IN_PROGRESS');
-    release();
+    await dispatched.promise;
+    try {
+      await rejects(generate(deps), 'STUDIO_GENERATION_IN_PROGRESS');
+    } finally {
+      gate.resolve();
+    }
     await first;
     await generate(deps);
     assert.equal(gateway.calls.length, 2);
@@ -91,15 +99,18 @@ test('üretim: aynı kullanıcı için ikinci eşzamanlı üretim reddedilir; ki
 });
 
 test('üretim: istemci iptali taslak bırakmaz ve kilidi serbest bırakır', async () => {
-  const gateway = studioGateway(async (options) => new Promise((resolve, reject) => {
-    options.signal?.addEventListener('abort', () => reject(Object.assign(new Error('iptal'), { name: 'AbortError', code: 'AI_CANCELLED' })), { once: true });
+  const dispatched = Promise.withResolvers();
+  const gateway = studioGateway(({ signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    dispatched.resolve(signal);
   }));
   await withStudioStack({ gateway }, async ({ deps }) => {
     const controller = new AbortController();
     const pending = generate(deps, CONFIG, { signal: controller.signal });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const providerSignal = await dispatched.promise;
     controller.abort();
     await assert.rejects(pending);
+    assert.equal(providerSignal.aborted, true);
     assert.equal(studioStoreStatus().drafts, 0);
     assert.equal(studioStoreStatus().generating, 0, 'kilit bırakılır');
   });
@@ -337,4 +348,128 @@ test('indirme: onaysız belge verilmez; onaylı belge onay, sürüm ve düzenlem
     assert.match(documentXml, /<w:pStyle w:val="BilginNumaraliMadde"\/>/u);
     assert.match(documentXml, /Birinci karar/u);
   });
+});
+
+test('kayıt: geçersiz bir inceleme girdisi belgeyi, sürümü ve önceki incelemeleri değiştirmez', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const draftId = view.kimlik;
+    const first = view.belge.bolumler[0].kimlik;
+    const belge = edited(view, (doc) => { doc.bolumler[0].bloklar[0].parcalar[0].metin = 'Yerel değişiklik.'; });
+    await rejects(svc.saveStudioDraft({ draftId, deps, body: { surum: 1, belge, inceleme: [{ bolum: first, incelendi: true }, null] } }), 'STUDIO_INVALID_REQUEST');
+    const current = await svc.readStudioDraft({ draftId, deps });
+    assert.equal(current.surum, 1);
+    assert.deepEqual(current.belge, view.belge);
+    assert.equal(current.bolumler[0].incelendi, false);
+  });
+});
+
+test('onay: kanıt okunurken başka pencerede değişen sürüm önceki beyanla onaylanamaz', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const draftId = view.kimlik;
+    await reviewAll(deps, draftId, 1, view.belge.bolumler);
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const delayed = { ...deps, async buildEvidence(args) {
+      entered.resolve();
+      await release.promise;
+      return buildExecutiveReportEvidence(args);
+    } };
+    const pending = svc.approveStudioDraft({ draftId, deps: delayed, body: { surum: 1, beyan: true } });
+    await entered.promise;
+    try {
+      const belge = edited(view, (doc) => { doc.bolumler[0].bloklar[0].parcalar[0].metin = 'Yeni sürümün metni.'; });
+      await svc.saveStudioDraft({ draftId, deps, body: { surum: 1, belge } });
+      await reviewAll(deps, draftId, 2, view.belge.bolumler);
+    } finally {
+      release.resolve();
+    }
+    await rejects(pending, 'STUDIO_VERSION_CONFLICT');
+    const current = await svc.readStudioDraft({ draftId, deps });
+    assert.equal(current.surum, 2);
+    assert.equal(current.onay, null);
+  });
+});
+
+test('önizleme ve onay: kanıt okunurken süresi dolan taslak içerik veya onay döndürmez', async () => {
+  await withStudioStack({}, async ({ deps, advance }) => {
+    const { view } = await generate(deps);
+    const draftId = view.kimlik;
+    await reviewAll(deps, draftId, 1, view.belge.bolumler);
+    const delayed = { ...deps, async buildEvidence(args) {
+      const result = await buildExecutiveReportEvidence(args);
+      advance(STUDIO_DRAFT_LIMITS.ttlMs);
+      return result;
+    } };
+    await rejects(svc.approveStudioDraft({ draftId, deps: delayed, body: { surum: 1, beyan: true } }), 'STUDIO_DRAFT_EXPIRED');
+    const { view: other } = await generate(deps);
+    await rejects(svc.readStudioDraft({ draftId: other.kimlik, deps: delayed }), 'STUDIO_DRAFT_EXPIRED');
+  });
+});
+
+test('indirme: logo beklenirken değişen ve yeniden onaylanan sürüm eski indirme isteğini karşılamaz', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const draftId = view.kimlik;
+    await reviewAll(deps, draftId, 1, view.belge.bolumler);
+    await svc.approveStudioDraft({ draftId, deps, body: { surum: 1, beyan: true } });
+    assert.match((await svc.readStudioDraft({ draftId, deps })).sunum.kaynakNotu, /onaylan/u);
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const delayed = { ...deps, async loadLogos() {
+      entered.resolve();
+      await release.promise;
+      return deps.loadLogos();
+    } };
+    const pending = svc.exportStudioDraft({ draftId, deps: delayed, body: { surum: 1 } });
+    await entered.promise;
+    try {
+      const belge = edited(view, (doc) => { doc.bolumler[0].bloklar[0].parcalar[0].metin = 'Yeniden onaylanan sürüm.'; });
+      await svc.saveStudioDraft({ draftId, deps, body: { surum: 1, belge } });
+      await reviewAll(deps, draftId, 2, view.belge.bolumler);
+      await svc.approveStudioDraft({ draftId, deps, body: { surum: 2, beyan: true } });
+    } finally {
+      release.resolve();
+    }
+    await rejects(pending, 'STUDIO_VERSION_CONFLICT');
+    const result = await svc.exportStudioDraft({ draftId, deps, body: { surum: 2 } });
+    assert.ok(Buffer.isBuffer(result.buffer));
+  });
+});
+
+test('rıza: taslağın silinmesi sağlayıcıda bekleyen düzeltmeyi iptal eder ve kilidi bırakır', async () => {
+  const dispatched = Promise.withResolvers();
+  const gateway = studioGateway(async (options, call) => {
+    if (call === 1) return { text: writerResponseFor(options.messages) };
+    const abort = Promise.withResolvers();
+    options.signal.addEventListener('abort', () => abort.reject(options.signal.reason), { once: true });
+    dispatched.resolve(options.signal);
+    return abort.promise;
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view } = await generate(deps, withConfig({ istek: { notlar: 'dahil' } }));
+    const draftId = view.kimlik;
+    const pending = svc.refineStudioDraft({ draftId, deps, body: {
+      surum: 1, bolum: view.belge.bolumler[0].kimlik, kapsam: 'bolum', eylem: 'kisalt'
+    } });
+    const signal = await dispatched.promise;
+    await svc.discardStudioDraft({ draftId, deps, body: { neden: 'riza_geri_cekildi' } });
+    await rejects(pending, 'STUDIO_DRAFT_INVALIDATED');
+    assert.equal(signal.aborted, true);
+    assert.equal(studioStoreStatus().refining, 0);
+  });
+});
+
+test('köken bağı: ayrı uç modülleri aynı planı ve taslağı doğrular; kopyalar doğrulanmaz', async () => {
+  const producer = await import('../src/domain/ai/report/reportProvenance.js');
+  const consumer = await import('../src/domain/ai/report/reportProvenance.js?indirme');
+  const evidence = { donem: '2026-11', olcu: 12 };
+  const plan = producer.bindReportPlan(Object.freeze({ bolum: 'faaliyet' }), evidence);
+  const draft = producer.bindReportDraft(Object.freeze({ metin: 'Dönem özeti.' }), plan, evidence);
+  assert.equal(consumer.reportPlanMatchesEvidence(plan, evidence), true);
+  assert.equal(consumer.reportDraftMatchesPlan(draft, plan), true);
+  assert.equal(consumer.reportPlanMatchesEvidence({ ...plan }, evidence), false);
+  assert.equal(consumer.reportPlanMatchesEvidence(plan, { ...evidence, olcu: 13 }), false);
+  assert.equal(consumer.reportDraftMatchesPlan({ ...draft }, plan), false);
 });

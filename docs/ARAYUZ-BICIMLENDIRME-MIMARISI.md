@@ -17,7 +17,8 @@ Mevcut kök yükleme sırası:
 7. `src/app/styles/assistant.css` — Rota AI (kullanıcıya “Bilgin” olarak gösterilir): üst çubuk başlatıcısı ve marka işareti, asistan paneli/tam ekran sayfası, konuşma, tek satırlı ileti düzenleyicisi ve güvenli Markdown yanıt sunumu.
 8. `src/app/styles/simple-mode.css` — Temel Kip hızlı giriş ve takvim sekmesi sunumu.
 9. `src/app/styles/experience.css` — kip seçici, ayarlar kip kartları ve yardım/ilk kullanım yüzeyleri.
-10. `src/app/styles/executive-report.css` — Bilgin Yönetici Rapor Stüdyosu (Aşama 4I-D): adım göstergesi, yapılandırma, üretim deneyimi, belge tuvali ve zengin metin düzenleyici, korumalı sunucu blokları, inceleme/onay ve indirme. Kök yerleşime girmez; Stüdyo bileşeniyle birlikte tembel yüklenir. Bütün sınıflar `.ers-` önekini taşır, renkler `.ers-root` belirteçleridir; kipli düzeltme penceresi `--z-modal`, dar görünüm çekmeceleri `--z-drawer` katmanını kullanır ve odak tuzağı önceliği bu katmana eşittir (`test/notification-modal-layering.test.mjs`).
+
+Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosyası şunları kapsar. Adım göstergesi, yapılandırma, üretim deneyimi, belge tuvali ve zengin metin düzenleyici, korumalı sunucu blokları, inceleme/onay ve indirme. Kök yerleşime girmez; Stüdyo bileşeniyle birlikte tembel yüklenir. Bütün sınıflar `.ers-` önekini taşır, renkler `.ers-root` belirteçleridir; kipli düzeltme penceresi `--z-modal`, dar görünüm çekmeceleri `--z-drawer` katmanını kullanır ve odak tuzağı önceliği bu katmana eşittir (`test/notification-modal-layering.test.mjs`).
 
 ## 2. Sorumluluk haritası
 

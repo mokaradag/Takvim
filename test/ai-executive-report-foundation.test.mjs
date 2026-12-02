@@ -3061,7 +3061,10 @@ test('4I-0/4I-D sınırı: kanonik stil ve şablon yalnızca Stüdyo varlık yü
   await walk('src');
   assert.deepEqual(offenders, [], 'stil, şablon ya da kıyas fikstürü yükleyici dışında çalışma zamanına sızmamalıdır');
   assert.deepEqual(loaders, [STUDIO_ASSET_LOADER], 'kanonik stil ve şablon tek Stüdyo varlık yükleyicisinden okunur');
-  assert.match(await read(STUDIO_ASSET_LOADER), /^import 'server-only';/u, 'varlık yükleyicisi yalnızca sunucuda çalışır');
+  const assetLoader = await read(STUDIO_ASSET_LOADER);
+  assert.match(assetLoader, /bilgin_rapor_stili\.yaml/u);
+  assert.match(assetLoader, /bilgin_kurumsal_rapor_sablonu\.docx/u);
+  assert.match(assetLoader, /^import 'server-only';/u, 'varlık yükleyicisi yalnızca sunucuda çalışır');
   // SQL yorumları, sütun tanımları, sınırlı tanımlayıcı takma adları, sütun yeniden adlandırmaları ve yerel geçici tablolar yanlış pozitif üretmemeli; kalıcı DDL/INDEX/SELECT INTO/değişkenli dinamik SQL/sp_rename yakalanmalıdır.
   assert.equal(hasReportSchemaOperation('-- No executive report tables are changed here\nSELECT 1;'), false);
   assert.equal(hasReportSchemaOperation("PRINT N'No executive report tables are changed here';"), false);

@@ -5,6 +5,7 @@ import {
   matchesReportTaskSelection,
   normalizeReportNow,
   REPORT_EVIDENCE_LIMITS,
+  REPORT_NAMED_TEAM_PREFIX,
   REPORT_EVIDENCE_SCHEMA,
   REPORT_REQUEST_LIMITS,
   ReportRequestError,
@@ -93,6 +94,12 @@ const TEAM_LEVEL_ALIASES = Object.freeze({
 
 // `foldText` Türkçe diakritikleri kaldırdığından tam ekip takma adları normalleştirilmiş biçimde tutulur.
 const FULL_TEAM_ALIASES = new Set(['ekibim', 'tum_ekip', 'tum ekip', 'team']);
+export function studioTeamSelector(team) {
+  const foldedName = foldText(team);
+  return FULL_TEAM_ALIASES.has(foldedName) || Object.hasOwn(TEAM_LEVEL_ALIASES, foldedName) || team.startsWith(REPORT_NAMED_TEAM_PREFIX)
+    ? `${REPORT_NAMED_TEAM_PREFIX}${team}` : team;
+}
+
 const REPORT_SCOPE_ROSTER_MAX_ROWS = 500;
 const REPORT_DEPENDENCIES_MAX_ROWS = 1000;
 const SQL_INT_MAX = 2147483647;
@@ -327,8 +334,11 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
     });
   }
 
-  const requested = kimlikler[0];
+  const explicitTeam = tur === 'ekip' && kimlikler[0].startsWith(REPORT_NAMED_TEAM_PREFIX);
+  const requested = explicitTeam ? kimlikler[0].slice(REPORT_NAMED_TEAM_PREFIX.length) : kimlikler[0];
   const folded = foldText(requested);
+  const requestedLevel = !explicitTeam && Object.hasOwn(TEAM_LEVEL_ALIASES, folded) ? TEAM_LEVEL_ALIASES[folded] : null;
+  const fullTeam = !explicitTeam && FULL_TEAM_ALIASES.has(folded);
   const numericPersonMatch = (() => {
     if (tur !== 'kisi' || !/^\d+$/u.test(requested)) return null;
     const num = Number(requested);
@@ -351,9 +361,8 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
         : { mode: 'person_name', includeSelf: true, text: requested };
     }
     if (tur === 'ekip') {
-      const requestedLevel = Object.hasOwn(TEAM_LEVEL_ALIASES, folded) ? TEAM_LEVEL_ALIASES[folded] : null;
       if (requestedLevel) return { mode: 'team_level', includeSelf: false, scopeType: requestedLevel };
-      if (FULL_TEAM_ALIASES.has(folded)) return { mode: 'all', includeSelf: false };
+      if (fullTeam) return { mode: 'all', includeSelf: false };
       return { mode: 'team_name', includeSelf: false, text: requested };
     }
     const meta = ORG_LEVEL_META[tur];
@@ -415,14 +424,13 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
 
   if (tur === 'ekip') {
     const managed = members.filter((member) => member.sicil !== Number(auth.sicil) && member.scopeType !== 'SELF');
-    const requestedLevel = Object.hasOwn(TEAM_LEVEL_ALIASES, folded) ? TEAM_LEVEL_ALIASES[folded] : null;
     let matchedMembers;
-    if (requestedLevel || FULL_TEAM_ALIASES.has(folded)) {
+    if (requestedLevel || fullTeam) {
       matchedMembers = managed;
     } else {
       const teamMatches = managed.filter((member) => member.team && foldText(member.team) === folded);
       const unitMatches = managed.filter((member) => member.unit && foldText(member.unit) === folded);
-      if (teamMatches.length > 0) {
+      if (explicitTeam || teamMatches.length > 0) {
         matchedMembers = teamMatches;
       } else {
         const distinctUnitKeys = new Set(unitMatches.map((member) => canonicalOrgDisambiguationKey(member, 'unit')));
@@ -680,7 +688,7 @@ function finalizeBoundedPackage({
       const raw = rawItems[index];
       const {
         _kind, _metricKey, _taskId, _projectId, _auditId, _dedupeKey,
-        _versionIdentity, _precededByGap, _taskPriorityRank, _selectionOrder, ...clean
+        _versionIdentity, _precededByGap, _taskPriorityRank, _selectionOrder, _riskFloor, ...clean
       } = raw;
       const item = { id, ...clean };
       if (item.tur === 'gorev' && _taskId) {
@@ -761,7 +769,7 @@ function finalizeBoundedPackage({
           kesildi: omittedTasks > 0 || !factsComplete
         },
         // Anlatı seçimi açıkça kayda geçer; seçili alt küme hiçbir yerde kapsamın tamamı gibi sunulmaz.
-        ...(taskSelectionSummary ? { gorev_secimi: { ...taskSelectionSummary, odaklar: [...taskSelectionSummary.odaklar] } } : {}),
+        ...(taskSelectionSummary ? { gorev_secimi: { ...taskSelectionSummary, odaklar: [...taskSelectionSummary.odaklar], risk_tabani_dahil: retainedTasks.filter((task) => task._riskFloor).length } } : {}),
         notlar: noteCompleteness.riza
           ? (omittedNotes > 0
             ? `${includedNotes > 0 ? `ilk ${includedNotes} not` : '0 not'} (${omittedNotes} not sınır nedeniyle dışarıda)${effectiveNotesWithoutTasks != null && effectiveNotesWithoutTasks > 0 ? `; ${effectiveNotesWithoutTasks} görev notsuz` : ''}${noteAuditIncomplete ? '; denetim/not okuması kesik veya eksik' : ''}`
@@ -1633,6 +1641,7 @@ export async function buildExecutiveReportEvidence({
       const completedProjectLabel = shouldEmitCompletedProject ? projectLabelOf(completedProjectId) : null;
       const taskItemObj = {
         _taskId: task.id,
+        _riskFloor: taskSelection && isReportTaskRiskFloor(selectionFlags(task)) && !matchesReportTaskSelection(selectionFlags(task), taskSelection),
         tur: 'gorev',
         kaynak: 'rota_task_search',
         gorev: task.id,

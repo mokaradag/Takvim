@@ -24,19 +24,23 @@ export function canonicalJson(value) {
   return JSON.stringify(value);
 }
 
-// Kaynak bağı sunucu sürecinde tutulur; model taslağındaki bir alan bağı kuramaz.
-const planDigests = new WeakMap();
-const draftContexts = new WeakMap();
+// Ayrı Next.js uç paketleri aynı süreçteki taslağı doğrular. Kaynak bağı nesne kimliğine bağlıdır.
+const PROVENANCE_KEY = Symbol.for('mergen-rota.executive-report-provenance');
+
+function provenance() {
+  globalThis[PROVENANCE_KEY] ??= { planDigests: new WeakMap(), draftContexts: new WeakMap() };
+  return globalThis[PROVENANCE_KEY];
+}
 
 const evidenceDigest = (evidence) => createHash('sha256').update(canonicalJson(evidence)).digest('hex');
 
 export function bindReportPlan(plan, evidence) {
-  planDigests.set(plan, evidenceDigest(evidence));
+  provenance().planDigests.set(plan, evidenceDigest(evidence));
   return plan;
 }
 
 export function reportPlanMatchesEvidence(plan, evidence) {
-  const digest = planDigests.get(plan);
+  const digest = provenance().planDigests.get(plan);
   if (digest === undefined) return false;
   try {
     return digest === evidenceDigest(evidence);
@@ -47,10 +51,11 @@ export function reportPlanMatchesEvidence(plan, evidence) {
 }
 
 export function bindReportDraft(draft, plan, evidence) {
-  if (reportPlanMatchesEvidence(plan, evidence)) draftContexts.set(draft, plan);
+  if (reportPlanMatchesEvidence(plan, evidence)) provenance().draftContexts.set(draft, plan);
   return draft;
 }
 
 export function reportDraftMatchesPlan(draft, plan) {
+  const { draftContexts } = provenance();
   return draftContexts.has(draft) && draftContexts.get(draft) === plan;
 }

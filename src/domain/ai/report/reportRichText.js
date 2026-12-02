@@ -143,7 +143,8 @@ export function validateRichTextDocument(document, { sectionIds }) {
         }
         return run;
       });
-      const parcalar = canonicalRuns(runs.map((run) => ({ ...run, metin: run.metin.normalize('NFC') })), { allowMarks: block.tur !== 'alt_baslik' });
+      const parcalar = canonicalRuns(runs, { allowMarks: block.tur !== 'alt_baslik' })
+        .map((run) => ({ ...run, metin: run.metin.normalize('NFC') }));
       const text = parcalar.map((run) => run.metin).join('');
       const limit = block.tur === 'alt_baslik' ? RICH_TEXT_LIMITS.maxHeadingChars : RICH_TEXT_LIMITS.maxBlockChars;
       if (codePoints(text) > limit) throw new RichTextError('RICH_TEXT_LIMIT', blockPath);

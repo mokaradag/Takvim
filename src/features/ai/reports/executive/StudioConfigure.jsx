@@ -32,9 +32,9 @@ function update(config, path, value) {
   return { ...config, [layer]: { ...config[layer], [key]: value } };
 }
 
-export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume }) {
+export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, busy, now }) {
   const [advanced, setAdvanced] = useState(false);
-  const check = useMemo(() => preflightStudioConfig(config), [config]);
+  const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now) }), [config, now]);
   const summary = useMemo(() => summarizeStudioConfig(config, { options, normalized: check.ok ? check.normalized : null }), [config, options, check]);
   const request = config.istek;
   const modelChoices = options.modeller ?? [];
@@ -49,13 +49,14 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
     config.kunye?.baslik ? 1 : 0
   ].reduce((sum, value) => sum + value, 0);
   const noModel = modelChoices.length === 0;
+  const selectedModelAvailable = modelChoices.some((choice) => choice.kimlik === config.yazim.model);
 
   return <div className="ers-configure">
     <div className="ers-configure-main">
       <section className="ers-presets" aria-labelledby="ers-presets-title">
         <div className="ers-section-head">
           <h3 id="ers-presets-title">Hazır ayarlar</h3>
-          <p>Bir başlangıç seçin; her ayarı sonra değiştirebilirsiniz. Kapsam, dönem ve not rızası korunur.</p>
+          <p>Bir başlangıç seçin; her ayarı sonra değiştirebilirsiniz. Kapsam ve not rızası korunur. Aylık ayar rapor türünü değiştirirse dönem ve varsa özel karşılaştırma sıfırlanır.</p>
         </div>
         <div className="ers-preset-grid">
           {STUDIO_PRESETS.map((preset) => {
@@ -109,7 +110,8 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         </dl>
         {!check.ok && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> {check.message}</p>}
         {noModel && <p className="ers-field-error" role="status"><Icons.Shield size={13} aria-hidden="true" /> Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil. Sistem yöneticiniz rapor modelini nitelendirip etkinleştirdiğinde rapor oluşturabilirsiniz.</p>}
-        <button type="button" className="ers-generate" onClick={onGenerate} disabled={!check.ok || noModel}>
+        {!noModel && !selectedModelAvailable && <p className="ers-field-error" role="status">Oluşturmak için listeden kullanılabilir bir yazım modeli seçin.</p>}
+        <button type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable}>
           <Icons.Sparkles size={16} aria-hidden="true" />
           <span>{hasDraft ? 'Raporu yeniden oluştur' : 'Rapor oluştur'}</span>
         </button>
@@ -187,7 +189,7 @@ function ScopeField({ options, config, onChange }) {
   const scopes = options.kapsam ?? {};
   const available = SCOPE_ORDER.filter((type) => scopes[type]?.length);
   const scope = config.istek.kapsam ?? { tur: available[0], kimlikler: [] };
-  const choices = (scopes[scope.tur] ?? []).map((option) => ({ value: option.deger, label: option.etiket, meta: option.ust ?? undefined }));
+  const choices = (scopes[scope.tur] ?? []).map((option) => ({ value: option.deger, label: option.etiket, description: option.ust ?? undefined }));
   const setType = (tur) => {
     const first = scopes[tur]?.[0]?.deger;
     onChange(update(config, ['istek', 'kapsam'], { tur, kimlikler: tur === 'projeler' || !first ? [] : [first] }));
@@ -217,7 +219,7 @@ function ScopeField({ options, config, onChange }) {
       </li>)}
       {!selected.size && <li className="ers-token-empty">Henüz proje seçilmedi.</li>}
     </ul>}
-    {(warnings.projeListesiKisaltildi || warnings.kadroListesiKisaltildi) && <p className="ers-hint">Liste uzun olduğu için kısaltıldı; aramayla daraltın.</p>}
+    {(warnings.projeListesiKisaltildi || warnings.kadroListesiKisaltildi) && <p className="ers-hint">Liste uzun olduğu için kısaltıldı. Arama yalnızca gösterilen seçenekleri kapsar.</p>}
   </Field>;
 }
 

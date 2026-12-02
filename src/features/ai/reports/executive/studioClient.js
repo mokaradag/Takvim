@@ -30,38 +30,42 @@ function failure(response) {
   };
 }
 
-async function json(path, init = {}, options = {}) {
+async function json(path, init, options, field, type = 'object') {
   const response = await requestJson(path, init, options);
-  return response.ok ? response : failure(response);
+  if (!response.ok) return failure(response);
+  if (!Object.hasOwn(response, field) || typeof response[field] !== type || response[field] === null) {
+    return { ok: false, code: 'INVALID_RESPONSE', message: 'Sunucu işlemin sonucunu doğrulamadı.' };
+  }
+  return response;
 }
 
 /** Kullanıcının kendi etkin taslaklarının içeriksiz üstverisi (sayfa yenilendiğinde taslağı yeniden bulmak için). */
 export function listStudioDrafts({ signal } = {}) {
-  return json(`${BASE}/drafts`, { method: 'GET' }, { signal, timeoutMs: 15000 });
+  return json(`${BASE}/drafts`, { method: 'GET' }, { signal, timeoutMs: 15000 }, 'taslaklar');
 }
 
 export function loadStudioOptions({ signal } = {}) {
-  return json(`${BASE}/options`, { method: 'GET' }, { signal, timeoutMs: 30000 });
+  return json(`${BASE}/options`, { method: 'GET' }, { signal, timeoutMs: 30000 }, 'durum', 'string');
 }
 
 export function loadStudioDraft(draftId, { signal } = {}) {
-  return json(draftPath(draftId), { method: 'GET' }, { signal, timeoutMs: DRAFT_TIMEOUT_MS });
+  return json(draftPath(draftId), { method: 'GET' }, { signal, timeoutMs: DRAFT_TIMEOUT_MS }, 'taslak');
 }
 
 export function saveStudioDraft(draftId, body, { signal } = {}) {
-  return json(draftPath(draftId), { method: 'PATCH', body: JSON.stringify(body) }, { signal, timeoutMs: 30000 });
+  return json(draftPath(draftId), { method: 'PATCH', body: JSON.stringify(body) }, { signal, timeoutMs: 30000 }, 'durum');
 }
 
 export function discardStudioDraft(draftId, { reason = null, signal } = {}) {
-  return json(draftPath(draftId), { method: 'DELETE', ...(reason ? { body: JSON.stringify({ neden: reason }) } : {}) }, { signal, timeoutMs: 15000 });
+  return json(draftPath(draftId), { method: 'DELETE', body: JSON.stringify(reason ? { neden: reason } : {}) }, { signal, timeoutMs: 15000 }, 'silindi', 'boolean');
 }
 
 export function refineStudioDraft(draftId, body, { signal } = {}) {
-  return json(draftPath(draftId, '/refinements'), { method: 'POST', body: JSON.stringify(body) }, { signal, timeoutMs: MODEL_TIMEOUT_MS });
+  return json(draftPath(draftId, '/refinements'), { method: 'POST', body: JSON.stringify(body) }, { signal, timeoutMs: MODEL_TIMEOUT_MS }, 'oneri');
 }
 
 export function approveStudioDraft(draftId, body, { signal } = {}) {
-  return json(draftPath(draftId, '/approval'), { method: 'POST', body: JSON.stringify(body) }, { signal, timeoutMs: DRAFT_TIMEOUT_MS });
+  return json(draftPath(draftId, '/approval'), { method: 'POST', body: JSON.stringify(body) }, { signal, timeoutMs: DRAFT_TIMEOUT_MS }, 'durum');
 }
 
 /**
@@ -69,6 +73,13 @@ export function approveStudioDraft(draftId, body, { signal } = {}) {
  * hemen bırakılır; içerik tarayıcı depolamasına yazılmaz.
  */
 export async function downloadStudioDocument(draftId, surum, { signal } = {}) {
+  const timeout = AbortSignal.timeout(DRAFT_TIMEOUT_MS);
+  const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const downloadFailure = () => signal?.aborted
+    ? { ok: false, code: 'REQUEST_CANCELLED', message: 'Belge indirme iptal edildi.' }
+    : timeout.aborted
+      ? { ok: false, code: 'REQUEST_TIMEOUT', message: 'Belge indirme zaman aşımına uğradı. Yeniden deneyin.' }
+      : { ok: false, code: 'NETWORK', message: 'Belge indirilemedi.' };
   let response;
   try {
     response = await fetch(publicRotaPath(`${BASE}/drafts/${encodeURIComponent(draftId)}/document`), {
@@ -76,18 +87,24 @@ export async function downloadStudioDocument(draftId, surum, { signal } = {}) {
       cache: 'no-store',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ surum }),
-      ...(signal ? { signal } : {})
+      signal: deadline
     });
-  } catch (error) {
-    return { ok: false, code: error?.name === 'AbortError' ? 'REQUEST_CANCELLED' : 'NETWORK', message: 'Belge indirilemedi.' };
+  } catch {
+    return downloadFailure();
   }
   const type = String(response.headers.get('content-type') || '');
   if (!response.ok || !type.startsWith('application/vnd.openxmlformats-officedocument.wordprocessingml.document')) {
     let body = {};
-    try { body = await response.json(); } catch { body = {}; }
+    try { body = await response.json(); } catch { if (deadline.aborted) return downloadFailure(); }
     return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Belge indirilemedi.', details: body?.error?.details ?? null };
   }
-  const blob = await response.blob();
+  let blob;
+  try {
+    blob = await response.blob();
+    deadline.throwIfAborted();
+  } catch {
+    return downloadFailure();
+  }
   const disposition = String(response.headers.get('content-disposition') || '');
   const fileName = /filename="([A-Za-z0-9_.-]{1,120})"/u.exec(disposition)?.[1] || 'Yonetici_Raporu.docx';
   const url = URL.createObjectURL(blob);

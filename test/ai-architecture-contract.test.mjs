@@ -171,9 +171,12 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   assert.match(worker, /import \{ sampleAiLoad \} from '\.\.\/ai\/aiRuntime\.js';/);
   assert.match(read('src/features/settings/SettingsView.jsx'), /<AiAccessSettings \/>/);
   const reports = code(read('src/features/reports/ReportsView.jsx'));
-  assert.deepEqual([...reports.matchAll(/from '\.\.\/ai\/([^']+)'|import\('\.\.\/ai\/([^']+)'\)/g)].map((match) => match[1] ?? match[2]), ['reports/executive/ExecutiveReportStudio.jsx']);
+  const reportAiImports = importsOf(path.join(ROOT, 'src/features/reports/ReportsView.jsx'))
+    .filter(({ target }) => target && isAiPath(target)).map(({ target }) => target);
+  assert.deepEqual(reportAiImports, ['src/features/ai/reports/executive/ExecutiveReportStudio.jsx']);
   assert.match(reports, /lazy\(\(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)\)/);
-  assert.match(reports, /assistantEnabledInDocument\(\)/);
+  assert.match(reports, /useState2\(\(\) => assistantEnabledInDocument\(\)\)/u);
+  assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <Suspense[\s\S]*?<ExecutiveReportStudio\s*\/>[\s\S]*?<\/Suspense>\}/u);
 });
 
 test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve genel SQL yüzeyi açmaz', () => {

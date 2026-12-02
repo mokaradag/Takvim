@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
  * Tasarım kararı (mimari §13): Rota AI uçları zaten TEK Node.js sürecine yönlendirilmek zorundadır (Yapay Zekâ
  * Platformu §18.14); Stüdyo uçları aynı şartı paylaşır. Bu nedenle imzalı/şifreli istemci zarfı yerine en az karmaşık
  * güvenli çözüm seçildi: kalıcılığı olmayan, süre ve boyut sınırlı bellek deposu. Süreç yeniden başlarsa taslaklar
- * kaybolur ve kullanıcıya açıkça "süresi doldu" gösterilir; çok örnekli dağıtım desteklenmez.
+ * ve silinme izleri kaybolur; eski taslaklar bulunamaz. Çok örnekli dağıtım desteklenmez.
  *
  * Değişmezler:
  *   - Her taslak tek bir güvenilir Sicil'e bağlıdır; başka Sicil taslağı "bulunamadı" olarak görür (varlık sızmaz).
@@ -31,7 +31,7 @@ export const STUDIO_DRAFT_ID_PATTERN = /^[A-Za-z0-9_-]{24}$/u;
 const STORE_KEY = Symbol.for('mergen-rota.executive-report-studio-store');
 
 function state() {
-  globalThis[STORE_KEY] ||= { drafts: new Map(), tombstones: new Map(), generating: new Map(), refining: new Set() };
+  globalThis[STORE_KEY] ||= { drafts: new Map(), tombstones: new Map(), generating: new Map(), refining: new Map() };
   return globalThis[STORE_KEY];
 }
 
@@ -56,6 +56,9 @@ function evict(id, entry, reason) {
   entry.belge = null;
   entry.ozgunBelge = null;
   entry.revizyonlar = [];
+  entry.inceleme?.clear();
+  entry.onay = null;
+  state().refining.get(id)?.abort();
 }
 
 /** Süresi dolan taslakları süpürür. */
@@ -142,13 +145,15 @@ export function releaseStudioGeneration(sicil, token) {
 /** Taslak başına tek eşzamanlı düzeltme isteği (geç dönen yanıtlar ve çift tıklama için). */
 export function acquireStudioRefinement(id) {
   const { refining } = state();
-  if (refining.has(id)) return false;
-  refining.add(id);
-  return true;
+  if (refining.has(id)) return null;
+  const controller = new AbortController();
+  refining.set(id, controller);
+  return controller;
 }
 
-export function releaseStudioRefinement(id) {
-  state().refining.delete(id);
+export function releaseStudioRefinement(id, controller) {
+  const { refining } = state();
+  if (refining.get(id) === controller) refining.delete(id);
 }
 
 /** Yalnızca sınamalar ve tanılama: içeriksiz sayımlar. */

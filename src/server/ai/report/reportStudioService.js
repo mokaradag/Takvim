@@ -38,7 +38,7 @@ import { createToolTurnContext } from '../tools/toolContext.js';
 import { ToolError } from '../tools/toolErrors.js';
 import { readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
 import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, renderExecutiveReportDocx } from './reportDocx.js';
-import { buildExecutiveReportEvidence } from './reportEvidence.js';
+import { buildExecutiveReportEvidence, studioTeamSelector } from './reportEvidence.js';
 import { loadStudioAssets } from './reportStudioAssets.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, validateStudioDocument } from './reportStudioDraft.js';
 import {
@@ -89,6 +89,7 @@ const STUDIO_ERROR_STATUS = Object.freeze({
   STUDIO_MODEL_UNAVAILABLE: 409,
   STUDIO_INVALID_CONFIG: 400,
   STUDIO_INVALID_REQUEST: 400,
+  STUDIO_BODY_TIMEOUT: 408,
   STUDIO_GENERATION_IN_PROGRESS: 409,
   STUDIO_DRAFT_NOT_FOUND: 404,
   STUDIO_DRAFT_EXPIRED: 410,
@@ -248,7 +249,7 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     erisim: row.AccessLevel === 'FULL' ? 'tam' : (row.HasReadGrant ? 'okuma' : 'kismi')
   })).filter((row) => row.deger));
   const teams = executive
-    ? collate([...new Set(managed.map((member) => member.team).filter(Boolean))].map((team) => ({ deger: team, etiket: team, ust: null })))
+    ? collate([...new Set(managed.map((member) => member.team).filter(Boolean))].map((team) => ({ deger: studioTeamSelector(team), etiket: team, ust: null })))
     : [];
   const orgPool = admin ? rosterResult.members : managed;
   const orgOptions = (level) => (executive || admin
@@ -301,7 +302,9 @@ const SCOPE_LOSS_TOOL_CODES = new Set(['NOT_FOUND', 'UNSUPPORTED_SCOPE', 'INVALI
 async function revalidateEntry(entry, deps, signal) {
   try {
     const { evidencePackage, serverContext } = await evidenceRequest(entry, deps, signal);
-    if (serverContext?.sicil !== entry.sicil || serverContext?.consent !== entry.istek.notlar) return 'yetki';
+    signal?.throwIfAborted();
+    if (serverContext?.sicil !== entry.sicil || serverContext?.consent !== entry.istek.notlar
+      || (entry.yetkiDonemi != null && serverContext.authorizationEpoch !== entry.yetkiDonemi)) return 'yetki';
     return evidenceDigest(evidencePackage) === entry.kanitOzeti ? 'ok' : 'kanit';
   } catch (error) {
     if (isCancellation(error, signal)) throw error;
@@ -314,13 +317,19 @@ async function revalidateEntry(entry, deps, signal) {
 
 function invalidated(entry, reason) {
   removeStudioDraft(entry.id, entry.sicil, reason === 'yetki' ? 'gecersiz_yetki' : 'gecersiz_kanit');
+  return draftInvalidationError(reason);
+}
+
+function draftInvalidationError(reason) {
   return new StudioError('STUDIO_DRAFT_INVALIDATED', reason === 'yetki'
     ? 'Yetki kapsamınız değiştiği için bu taslak artık gösterilemiyor. Raporu yeniden oluşturun.'
     : 'Rapor oluşturulduktan sonra kapsamdaki kayıtlar değişti. Tutarlılık için raporu yeniden oluşturup yeniden inceleyin.', { neden: reason });
 }
 
 async function requireValid(entry, deps, signal) {
+  const { id, sicil } = entry;
   const status = await revalidateEntry(entry, deps, signal);
+  lookup(id, sicil, deps);
   if (status !== 'ok') throw invalidated(entry, status);
 }
 
@@ -492,11 +501,17 @@ function docxOptions(entry) {
 }
 
 function draftView(entry, style, now) {
-  const presentation = buildExecutiveReportPresentation({ style, evidencePackage: entry.evidencePackage, plan: entry.plan, secenekler: docxOptions(entry) });
+  const approved = approvalValid(entry);
+  const originalClaims = entry.draft.iddialar.map((claim) => ({
+    bolum: claim.bolum, paragraf: claim.paragraf, alinti: claim.alinti, sinif: claim.sinif, kanitlar: [...claim.kanitlar], bulundu: claim.alinti_bulundu
+  }));
+  const presentation = buildExecutiveReportPresentation({
+    style, evidencePackage: entry.evidencePackage, plan: entry.plan,
+    secenekler: { ...docxOptions(entry), ...(approved ? { onay: 'onaylandi', onayAni: entry.onay.an, taslakSurumu: entry.surum } : {}) }
+  });
   const edited = new Set(editedSectionIds(entry.ozgunBelge, entry.belge));
   const planById = new Map(entry.plan.bolumler.map((section) => [section.kimlik, section]));
   const originalById = new Map(entry.draft.bolumler.map((section) => [section.kimlik, section]));
-  const approved = approvalValid(entry);
   return {
     sema: STUDIO_DRAFT_VIEW_SCHEMA,
     kimlik: entry.id,
@@ -540,9 +555,8 @@ function draftView(entry, style, now) {
       };
     }),
     kanitlar: evidenceView(entry.evidencePackage),
-    iddialar: entry.draft.iddialar.filter((claim) => !edited.has(claim.bolum)).map((claim) => ({
-      bolum: claim.bolum, paragraf: claim.paragraf, alinti: claim.alinti, sinif: claim.sinif, kanitlar: [...claim.kanitlar], bulundu: claim.alinti_bulundu
-    })),
+    iddialar: originalClaims.filter((claim) => !edited.has(claim.bolum)),
+    ozgunIddialar: originalClaims,
     model: {
       profil: STUDIO_LABELS.model[entry.yazim.model],
       bildirilenModel: entry.meta.bildirilenModel,
@@ -674,7 +688,15 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       throw mapGenerationError(error);
     }
     const preparer = await readPreparer(sicil, deps, signal);
-    const originalDocument = draftToRichTextDocument(written.draft);
+    const validity = await revalidateEntry({ ...entryBase, kanitOzeti, yetkiDonemi: serverContext?.authorizationEpoch }, deps, boundedSignal(signal));
+    if (validity !== 'ok') throw draftInvalidationError(validity);
+    let originalDocument;
+    try {
+      originalDocument = draftToRichTextDocument(written.draft);
+    } catch (error) {
+      if (error?.name !== 'RichTextError') throw error;
+      throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, { details: { reason: 'REPORT_STUDIO_DOCUMENT_INVALID' } });
+    }
     const nowMs = deps.now().getTime();
     const entry = {
       id: createStudioDraftId(),
@@ -736,8 +758,9 @@ export async function readStudioDraft({ draftId, signal = null, deps: overrides 
   const sicil = await trustedSicil(deps);
   requireStudio(deps);
   const entry = lookup(draftId, sicil, deps);
-  await requireValid(entry, deps, signal);
   const assets = await deps.loadAssets();
+  lookup(draftId, sicil, deps);
+  await requireValid(entry, deps, signal);
   return draftView(entry, assets.style, deps.now().getTime());
 }
 
@@ -780,6 +803,15 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       throw error;
     }
   }
+  const reviews = [];
+  if (body.inceleme !== undefined) {
+    if (!Array.isArray(body.inceleme) || body.inceleme.length > 12) throw invalidRequest('inceleme');
+    for (const item of body.inceleme) {
+      const section = isPlainObject(item) ? (nextDocument ?? entry.belge).bolumler.find((candidate) => candidate.kimlik === item.bolum) : null;
+      if (!section || typeof item.incelendi !== 'boolean' || Object.keys(item).some((key) => !['bolum', 'incelendi'].includes(key))) throw invalidRequest('inceleme');
+      reviews.push({ section, reviewed: item.incelendi });
+    }
+  }
   if (nextDocument) {
     const changed = changedAgainst(entry.belge, nextDocument);
     if (changed.length) {
@@ -791,17 +823,12 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       addRevision(entry, reason, changed, deps.now().getTime());
     }
   }
-  if (body.inceleme !== undefined) {
-    if (!Array.isArray(body.inceleme) || body.inceleme.length > 12) throw invalidRequest('inceleme');
-    for (const item of body.inceleme) {
-      const section = isPlainObject(item) ? entry.belge.bolumler.find((candidate) => candidate.kimlik === item.bolum) : null;
-      if (!section || typeof item.incelendi !== 'boolean' || Object.keys(item).some((key) => !['bolum', 'incelendi'].includes(key))) throw invalidRequest('inceleme');
-      if (item.incelendi) {
-        entry.inceleme.set(section.kimlik, richTextSectionKey(section));
-      } else {
-        entry.inceleme.delete(section.kimlik);
-        entry.onay = null;
-      }
+  for (const { section, reviewed } of reviews) {
+    if (reviewed) {
+      entry.inceleme.set(section.kimlik, richTextSectionKey(section));
+    } else {
+      entry.inceleme.delete(section.kimlik);
+      entry.onay = null;
     }
   }
   return statusView(entry, deps.now().getTime());
@@ -821,7 +848,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
   requireVersion(entry, body);
   const section = entry.belge.bolumler.find((candidate) => candidate.kimlik === body.bolum);
   if (!section || !section.bloklar.length) throw invalidRequest('bolum');
-  if (!REPORT_REFINEMENT_SCOPES.includes(body.kapsam) || !Object.hasOwn(REPORT_REFINEMENT_ACTIONS, body.eylem)) throw invalidRequest('eylem');
+  if (!REPORT_REFINEMENT_SCOPES.includes(body.kapsam) || typeof body.eylem !== 'string' || !Object.hasOwn(REPORT_REFINEMENT_ACTIONS, body.eylem)) throw invalidRequest('eylem');
   let request = null;
   try {
     request = normalizeRefinementRequest(body.istek);
@@ -844,13 +871,23 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     throw new StudioError('STUDIO_REFINEMENT_LIMIT', 'Bu taslak için düzeltme isteği sınırına ulaşıldı.');
   }
   const choices = await modelChoices(config, deps);
+  lookup(draftId, sicil, deps);
+  requireVersion(entry, body);
   const profile = PROFILE_BY_CHOICE[entry.yazim.model];
   if (!choices.some((choice) => choice.profil === profile)) {
     throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Bu kurulumda nitelendirilmiş rapor modeli tanımlı değil.');
   }
-  if (!acquireStudioRefinement(entry.id)) throw new StudioError('STUDIO_REFINEMENT_BUSY', 'Bu taslak için süren bir düzeltme isteği var.');
+  const refinement = acquireStudioRefinement(entry.id);
+  if (!refinement) throw new StudioError('STUDIO_REFINEMENT_BUSY', 'Bu taslak için süren bir düzeltme isteği var.');
+  const refinementSignal = signal ? AbortSignal.any([signal, refinement.signal]) : refinement.signal;
   try {
+    if (entry.duzeltmeSayisi >= STUDIO_DRAFT_LIMITS.maxRefinementsPerDraft) {
+      throw new StudioError('STUDIO_REFINEMENT_LIMIT', 'Bu taslak için düzeltme isteği sınırına ulaşıldı.');
+    }
     const assets = await deps.loadAssets();
+    lookup(draftId, sicil, deps);
+    requireVersion(entry, body);
+    refinementSignal.throwIfAborted();
     const planSection = entry.plan.bolumler.find((candidate) => candidate.kimlik === section.kimlik);
     const originalSection = entry.draft.bolumler.find((candidate) => candidate.kimlik === section.kimlik);
     const sectionText = richTextSectionText(section);
@@ -874,26 +911,29 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
         messages,
         maxOutputTokens,
         sampling: REPORT_WRITER_SAMPLING,
-        signal,
+        signal: refinementSignal,
         requireText: true,
         callerInput: false,
         allowRetry: false,
         beforeDispatch: async (dispatchSignal) => {
-          const status = await revalidateEntry(entry, deps, dispatchSignal ?? signal);
+          const status = await revalidateEntry(entry, deps, dispatchSignal ?? refinementSignal);
           if (status !== 'ok') {
             invalidation = status;
             throw new AiError(AI_ERROR_CODES.AI_CANCELLED);
           }
           // Hak, sağlayıcıya gönderim anında düşülür: başarısız yanıt da model maliyeti doğurur.
+          lookup(draftId, sicil, deps);
+          requireVersion(entry, body);
           entry.duzeltmeSayisi += 1;
         }
       });
     } catch (error) {
+      lookup(draftId, sicil, deps);
       if (invalidation) throw invalidated(entry, invalidation);
       throw error;
     }
-    const after = await revalidateEntry(entry, deps, signal);
-    if (after !== 'ok') throw invalidated(entry, after);
+    lookup(draftId, sicil, deps);
+    await requireValid(entry, deps, refinementSignal);
     let proposal;
     try {
       proposal = parseRefinementResponse(result.text, { scope: body.kapsam });
@@ -909,7 +949,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
       bolum: section.kimlik,
       kapsam: body.kapsam,
       eylem: body.eylem,
-      taslakSurumu: entry.surum,
+      taslakSurumu: body.surum,
       bolumAnahtari: richTextSectionKey(section),
       ...(selection ? { secim: selection } : {}),
       oneri: proposal,
@@ -920,7 +960,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
       }
     };
   } finally {
-    releaseStudioRefinement(entry.id);
+    releaseStudioRefinement(entry.id, refinement);
   }
 }
 
@@ -935,9 +975,10 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   const entry = lookup(draftId, sicil, deps);
   if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'beyan'].includes(key)) || body.beyan !== true) throw invalidRequest('beyan');
   requireVersion(entry, body);
+  await requireValid(entry, deps, signal);
+  requireVersion(entry, body);
   const pending = entry.belge.bolumler.filter((section) => section.bloklar.length && !sectionReviewed(entry, section)).map((section) => section.kimlik);
   if (pending.length) throw new StudioError('STUDIO_REVIEW_INCOMPLETE', 'Onaydan önce bütün bölümler incelenmelidir.', { bolumler: pending });
-  await requireValid(entry, deps, signal);
   entry.onay = { surum: entry.surum, kanitOzeti: entry.kanitOzeti, an: formatIstanbulTimestamp(deps.now()) };
   return statusView(entry, deps.now().getTime());
 }
@@ -959,12 +1000,14 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
   if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'surum')) throw invalidRequest('govde');
   requireVersion(entry, body);
   if (!approvalValid(entry)) throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
+  const [assets, logos] = await Promise.all([deps.loadAssets(), deps.loadLogos()]);
+  lookup(draftId, sicil, deps);
   await requireValid(entry, deps, signal);
-  const assets = await deps.loadAssets();
+  requireVersion(entry, body);
+  if (!approvalValid(entry)) throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   const { draft, editedSections } = applyStudioDocument({
     originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage
   });
-  const logos = await deps.loadLogos();
   const { buffer, ozet } = renderExecutiveReportDocx({
     template: assets.template,
     style: assets.style,

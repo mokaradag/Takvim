@@ -177,3 +177,24 @@ test('aşama erişimi ve durum etiketi: taslaksız yalnızca Yapılandır açık
   assert.equal(formatRemaining(4 * 60 * 1000 + 5000), '4 dk 05 sn', 'son beş dakikada saniye gösterilir');
   assert.equal(formatRemaining(0), 'süre doldu');
 });
+
+test('kapak künyesi: XML dışı işaretler reddedilir ve başlık sınırı kod noktasıyla hesaplanır', () => {
+  for (const key of ['baslik', 'alt_baslik']) {
+    assert.throws(() => validateStudioConfig(base({ kunye: { [key]: 'Rapor\uFFFF' } }), { now: NOW }), StudioConfigError);
+  }
+  const title = '📊'.repeat(160);
+  assert.equal(validateStudioConfig(base({ kunye: { baslik: title } }), { now: NOW }).kunye.baslik, title);
+});
+
+test('hazır ayar: aylık tür önceki özel dönemi ve eşleşmeyen özel karşılaştırmayı sıfırlar', () => {
+  const current = base({ istek: {
+    rapor_turu: 'ozel', donem: { baslangic: '2026-11-16', bitis: '2026-11-22' },
+    karsilastirma: 'ozel_donem', karsilastirma_donemi: { baslangic: '2026-11-09', bitis: '2026-11-15' }
+  } });
+  const next = applyStudioPreset(current, 'aylik_faaliyet');
+  assert.equal(next.istek.rapor_turu, 'aylik');
+  assert.equal(next.istek.donem, undefined);
+  assert.equal(next.istek.karsilastirma, 'yok');
+  assert.equal(next.istek.karsilastirma_donemi, undefined);
+  assert.doesNotThrow(() => validateStudioConfig(next, { now: NOW }));
+});

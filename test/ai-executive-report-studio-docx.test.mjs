@@ -114,7 +114,12 @@ test('önizleme sunum modeli: gösterge kartları ve tablo belgedeki sunucu olgu
     const { xml, view } = await approvedDocument(deps, { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM', 'PRJ-PUSULA'] } } });
     const documentXml = xml('word/document.xml');
     assert.ok(view.sunum.kartlar.length >= 3);
-    for (const card of view.sunum.kartlar) assert.match(documentXml, new RegExp(`>${card.degerMetni ?? card.deger}<`, 'u'), card.baslik ?? card.etiket);
+    const cells = documentXml.match(/<w:tc(?:\s[^>]*)?>[\s\S]*?<\/w:tc>/gu);
+    for (const card of view.sunum.kartlar) {
+      const cell = cells.find((part) => part.includes(`>${card.etiket}<`));
+      assert.ok(cell, card.etiket);
+      assert.ok(cell.includes(`>${card.degerMetni}<`), card.etiket);
+    }
     if (view.sunum.tablo1) {
       for (const row of view.sunum.tablo1.satirlar) assert.ok(documentXml.includes(row.proje.replace(/&/gu, '&amp;')), row.proje);
     }

@@ -115,13 +115,14 @@ export function buildRefinementMessages({ style, plan, planSection, originalSect
   const items = [
     ...projected.turetilmis.filter((item) => wanted.has(item?.id)),
     ...projected.kanitlar.filter((item) => wanted.has(item?.id))
-  ].slice(0, MAX_SELECTED_EVIDENCE);
+  ];
+  const selected = items.slice(0, MAX_SELECTED_EVIDENCE);
   const preambleBudget = byteLength(reportEvidenceMessagePreamble(MAX_EVIDENCE_MESSAGES, MAX_EVIDENCE_MESSAGES)) + 64;
   const budget = REPORT_WRITER_MAX_MESSAGE_BYTES - preambleBudget;
   const chunks = [];
   let current = [];
-  let omitted = 0;
-  for (const item of items) {
+  let omitted = items.length - selected.length;
+  for (const item of selected) {
     const candidate = [...current, item];
     if (byteLength(JSON.stringify({ kanitlar: candidate })) <= budget) {
       current = candidate;

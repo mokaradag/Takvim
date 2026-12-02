@@ -38,16 +38,16 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
   const toggleReviewed = async () => {
     if (!section || busy || readOnly) return;
     setBusy(true);
-    await onReviewed(section.kimlik, !meta.incelendi);
+    const saved = await onReviewed(section.kimlik, !meta.incelendi);
     setBusy(false);
-    if (!meta.incelendi) {
+    if (saved && !meta.incelendi) {
       const next = reviewable.find((item) => item.kimlik !== section.kimlik && !metaById.get(item.kimlik)?.incelendi);
       if (next) setSelected(next.kimlik);
     }
   };
 
   const approve = async () => {
-    if (!statement || busy) return;
+    if (!statement || busy || readOnly) return;
     setBusy(true);
     await onApprove();
     setBusy(false);
@@ -117,7 +117,7 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
           <button type="button" className="ers-disclosure-toggle" aria-expanded={showEvidence} onClick={() => setShowEvidence((value) => !value)}>
             <Icons.ChevronDown size={14} aria-hidden="true" /> İlgili yetkili kanıtı {showEvidence ? 'gizle' : 'göster'} ({evidence.length})
           </button>
-          {showEvidence && <ul className="ers-evidence-list">{evidence.slice(0, 60).map((item) => <li key={item.kimlik}><EvidenceItem item={item} /></li>)}</ul>}
+          {showEvidence && <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} /></li>)}</ul>}
         </section>
         <footer className="ers-review-card-foot">
           {!readOnly && !approved && <button type="button" className="btn" onClick={onEdit}><Icons.Edit size={14} aria-hidden="true" /> Düzenle</button>}

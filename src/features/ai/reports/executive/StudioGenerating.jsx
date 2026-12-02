@@ -25,7 +25,7 @@ export function StudioGenerating({ generation, onCancel, config }) {
   const activeIndex = GENERATION_STAGES.reduce((index, item, position) => (states[item.kimlik] ? position : index), 0);
   const active = GENERATION_STAGES[activeIndex];
   const allDone = GENERATION_STAGES.every((item) => states[item.kimlik] === 'tamamlandi');
-  return <div className="ers-generating" aria-busy="true">
+  return <div className="ers-generating">
     <div className="ers-generating-visual">
       <HeptagonMotion phase={activeIndex} reduced={reducedMotion} />
       <div className="ers-generating-core">

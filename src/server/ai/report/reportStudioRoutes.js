@@ -1,5 +1,7 @@
 import 'server-only';
 import { aiErrorResponse, assertSameOriginAiRequest, readJsonBody } from '../aiRouteSupport.js';
+import { COMPONENTS, EVENT_SEVERITIES } from '../../../domain/observability/eventModel.js';
+import { logEvent } from '../../observability/structuredLogger.js';
 import { AiError } from '../aiErrors.js';
 import { generateStudioDraft, StudioError } from './reportStudioService.js';
 
@@ -31,13 +33,21 @@ export function studioErrorResponse(error) {
 
 /** Gövdeyi sınırlı ve süreli okur; gövdesi gecikmeli damlatılan istek işlemi tutamaz. */
 export async function readStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYTES } = {}) {
-  const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(BODY_TIMEOUT_MS)]);
-  return readJsonBody(request, { maxBytes, signal: deadline });
+  const timeout = AbortSignal.timeout(BODY_TIMEOUT_MS);
+  const deadline = AbortSignal.any([request.signal, timeout]);
+  try {
+    return await readJsonBody(request, { maxBytes, signal: deadline });
+  } catch (error) {
+    if (timeout.aborted && deadline.reason === timeout.reason) {
+      throw new StudioError('STUDIO_BODY_TIMEOUT', 'İstek gövdesi süre sınırında tamamlanmadı.');
+    }
+    throw error;
+  }
 }
 
 /** Gövdesi isteğe bağlı uç (taslak silme): JSON gövde varsa aynı sınırlarla okunur, yoksa `null` döner. */
 export async function readOptionalStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYTES } = {}) {
-  if (!/^application\/json\b/i.test(String(request.headers.get('content-type') || ''))) return null;
+  if (!request.body || !/^application\/json\b/i.test(String(request.headers.get('content-type') || ''))) return null;
   return readStudioBody(request, { maxBytes });
 }
 
@@ -67,34 +77,32 @@ function errorPayload(error) {
 export function studioGenerationResponse({ body, signal, deps = null }) {
   const encoder = new TextEncoder();
   const controller = new AbortController();
-  const onAbort = () => controller.abort(signal.reason);
-  if (signal) {
-    if (signal.aborted) controller.abort(signal.reason);
-    else signal.addEventListener('abort', onAbort, { once: true });
-  }
-  let keepalive = null;
+  let finish = () => {};
+  const onAbort = () => {
+    controller.abort(signal.reason);
+    finish();
+  };
   const stream = new ReadableStream({
     start(output) {
       let closed = false;
-      const send = (event, data) => {
-        if (closed) return;
-        try {
-          output.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-        } catch {
-          closed = true;
-        }
-      };
-      const finish = () => {
-        if (keepalive) clearInterval(keepalive);
-        keepalive = null;
-        signal?.removeEventListener?.('abort', onAbort);
+      let keepalive;
+      finish = ({ cancelled = false } = {}) => {
         if (closed) return;
         closed = true;
-        try { output.close(); } catch { /* akış zaten kapalı */ }
+        clearInterval(keepalive);
+        signal?.removeEventListener('abort', onAbort);
+        if (!cancelled) output.close();
+      };
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+      signal?.addEventListener('abort', onAbort, { once: true });
+      const send = (event, data) => {
+        if (!closed) output.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
       };
       keepalive = setInterval(() => {
-        if (closed) return;
-        try { output.enqueue(encoder.encode(': canli\n\n')); } catch { closed = true; }
+        if (!closed) output.enqueue(encoder.encode(': canli\n\n'));
       }, STUDIO_KEEPALIVE_MS);
       const startedAt = Date.now();
       send('kabul', { an: new Date(startedAt).toISOString() });
@@ -106,13 +114,23 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
       }).then((draft) => {
         send('taslak', { taslak: draft });
       }, (error) => {
-        send('hata', errorPayload(error));
+        if (closed) return;
+        const payload = errorPayload(error);
+        if (error?.status >= 500 || payload.kod === 'STUDIO_INTERNAL_ERROR') {
+          logEvent({
+            severity: EVENT_SEVERITIES.ERROR,
+            component: COMPONENTS.AI,
+            operation: 'ai.report.studio.generation',
+            code: payload.kod,
+            message: 'Stüdyo rapor üretimi sunucu hatasıyla durdu.'
+          });
+        }
+        send('hata', payload);
       }).finally(finish);
     },
     cancel(reason) {
+      finish({ cancelled: true });
       controller.abort(reason);
-      if (keepalive) clearInterval(keepalive);
-      keepalive = null;
     }
   });
   return new Response(stream, {

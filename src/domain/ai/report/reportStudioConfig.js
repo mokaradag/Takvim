@@ -169,8 +169,8 @@ export function validateStudioConfig(input, { now = undefined, today = null } = 
   rejectUnknown(kunyeRaw, ['baslik', 'alt_baslik'], '$.kunye');
   const title = normalizeUntrustedShortText(kunyeRaw.baslik, STUDIO_TITLE_MAX_CHARS);
   const subtitle = normalizeUntrustedShortText(kunyeRaw.alt_baslik, STUDIO_SUBTITLE_MAX_CHARS);
-  if (!title.ok) throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Rapor başlığı geçersiz ya da çok uzun.', ['$.kunye.baslik:invalid']);
-  if (!subtitle.ok) throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Alt başlık geçersiz ya da çok uzun.', ['$.kunye.alt_baslik:invalid']);
+  if (!title.ok || /[\uFFFE\uFFFF]/u.test(title.value ?? '')) throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Rapor başlığı geçersiz ya da çok uzun.', ['$.kunye.baslik:invalid']);
+  if (!subtitle.ok || /[\uFFFE\uFFFF]/u.test(subtitle.value ?? '')) throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Alt başlık geçersiz ya da çok uzun.', ['$.kunye.alt_baslik:invalid']);
 
   return Object.freeze({
     sema: STUDIO_CONFIG_SCHEMA,
@@ -278,7 +278,7 @@ export const STUDIO_PRESETS = Object.freeze([
 ]);
 
 /**
- * Hazır ayarı mevcut yapılandırmanın üzerine uygular. Kapsam, dönem, not rızası, kapak ve künye korunur:
+ * Hazır ayarı mevcut yapılandırmanın üzerine uygular. Kapsam, not rızası, kapak ve künye korunur:
  * hazır ayar rıza veremez ve yetkili kapsamı değiştiremez.
  */
 export function applyStudioPreset(config, presetId) {
@@ -288,7 +288,13 @@ export function applyStudioPreset(config, presetId) {
   const nextRequest = { ...config.istek, ...presetRequest };
   if (presetRequest.gorev_secimi === null) delete nextRequest.gorev_secimi;
   // Aylık hazır ayar türü değiştirir; özel tarih çifti aylık türde geçersiz olacağından dönem varsayılana döner.
-  if (presetRequest.rapor_turu && presetRequest.rapor_turu !== config.istek.rapor_turu) delete nextRequest.donem;
+  if (presetRequest.rapor_turu && presetRequest.rapor_turu !== config.istek.rapor_turu) {
+    delete nextRequest.donem;
+    if (nextRequest.karsilastirma === 'ozel_donem') {
+      nextRequest.karsilastirma = 'yok';
+      delete nextRequest.karsilastirma_donemi;
+    }
+  }
   return {
     ...config,
     istek: nextRequest,

@@ -63,7 +63,12 @@ test('HTTP sınırı: özellik bayrağı kapalıyken seçenekler kapalı durum b
       assert.equal(options.payload.durum, 'kapali');
       assert.equal(options.headers.get('cache-control'), 'no-store');
       const read = await call(ROUTES[3], { origin: ORIGIN });
-      assert.ok([404, 503].includes(read.status), String(read.status));
+      assert.equal(read.status, 503);
+      const generation = await call(ROUTES[1], { origin: ORIGIN, 'content-type': 'application/json' }, JSON.stringify({
+        yapilandirma: { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } }
+      }));
+      const terminal = (await readEvents(new Response(generation.text))).filter(({ event }) => event === 'hata' || event === 'taslak');
+      assert.deepEqual(terminal.map(({ event, data }) => [event, data.kod]), [['hata', 'STUDIO_DISABLED']]);
       assert.equal(gateway.calls.length, 0);
     } finally {
       if (previous === undefined) delete process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED;
@@ -111,7 +116,10 @@ test('olay akışı: geçersiz yapılandırma sonlandırıcı hata olayına dön
     const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
     const response = studioGenerationResponse({ deps, signal: new AbortController().signal, body: { yapilandirma: { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', gizli: 'SIR-123' } } } });
     const events = await readEvents(response);
-    const terminal = events.find((item) => item.event === 'hata');
+    const terminalEvents = events.filter((item) => item.event === 'hata' || item.event === 'taslak');
+    assert.equal(terminalEvents.length, 1);
+    const [terminal] = terminalEvents;
+    assert.equal(terminal.event, 'hata');
     assert.equal(terminal.data.kod, 'STUDIO_INVALID_CONFIG');
     assert.equal(JSON.stringify(terminal).includes('SIR-123'), false);
     assert.equal(gateway.calls.length, 0);
@@ -125,4 +133,16 @@ test('belge yanıtı: ek olarak indirilir, içerik türü kesin, MIME koklama ve
   assert.equal(response.headers.get('content-disposition'), 'attachment; filename="Yonetici_Raporu_2026-11-23_2026-11-29.docx"');
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(response.headers.get('cache-control'), 'no-store');
+});
+
+test('HTTP gövde süresi: yarım kalan istek 408 ve içeriksiz hata döndürür', async (t) => {
+  const controller = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => controller.signal);
+  const { readStudioBody, studioErrorResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const request = new Request(ORIGIN, { method: 'POST', headers: { 'content-type': 'application/json' }, body: new ReadableStream(), duplex: 'half' });
+  const response = readStudioBody(request).catch(studioErrorResponse);
+  controller.abort(new DOMException('Gövde süresi doldu', 'TimeoutError'));
+  const result = await response;
+  assert.equal(result.status, 408);
+  assert.equal((await result.json()).error.code, 'STUDIO_BODY_TIMEOUT');
 });

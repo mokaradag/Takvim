@@ -28,14 +28,14 @@ export const GENERATION_STAGES = Object.freeze([
  * Hangi aşamaya geçilebileceği: yapılandırma her zaman açık; düzenleme ve inceleme geçerli bir taslak ister;
  * indirme yalnızca sunucunun bildirdiği geçerli onayla açılır. Üretim sürerken yalnızca Oluştur görünür.
  */
-export function stageAvailability({ draft = null, generating = false, blocked = false } = {}) {
+export function stageAvailability({ draft = null, generating = false, blocked = false, readOnly = false } = {}) {
   const hasDraft = Boolean(draft) && !blocked;
   return {
     yapilandir: !generating,
     olustur: generating,
     duzenle: hasDraft && !generating,
     incele: hasDraft && !generating,
-    indir: hasDraft && !generating && draft?.durum === 'onaylandi'
+    indir: hasDraft && !generating && !readOnly && draft?.durum === 'onaylandi'
   };
 }
 
@@ -53,15 +53,16 @@ export function completedStages({ draft = null, stage }) {
 }
 
 /** Taslak durumunun okunur etiketi ve tonu (yalnızca renge dayanmamak için metinle birlikte gösterilir). */
-export function draftStatus({ draft, invalid = null, generating = false, dirtyConfig = false }) {
+export function draftStatus({ draft, doc, invalid = null, generating = false, dirtyConfig = false }) {
   if (generating) return { etiket: 'Oluşturuluyor', ton: 'bilgi' };
   if (invalid?.kind === 'expired') return { etiket: 'Süresi doldu', ton: 'uyari' };
   if (invalid) return { etiket: 'Geçersiz', ton: 'hata' };
   if (!draft) return { etiket: 'Taslak yok', ton: 'notr' };
   if (draft.durum === 'onaylandi') return { etiket: 'Onaylandı', ton: 'basari' };
   if (dirtyConfig) return { etiket: 'Yeniden oluşturma gerekir', ton: 'uyari' };
-  const reviewed = draft.bolumler.filter((section) => section.incelendi).length;
-  if (reviewed > 0) return { etiket: `İncelemede (${reviewed}/${draft.bolumler.length})`, ton: 'bilgi' };
+  const reviewable = new Set((doc ?? draft.belge)?.bolumler.filter((section) => section.bloklar.length).map((section) => section.kimlik));
+  const reviewed = draft.bolumler.filter((section) => reviewable.has(section.kimlik) && section.incelendi).length;
+  if (reviewed > 0) return { etiket: `İncelemede (${reviewed}/${reviewable.size})`, ton: 'bilgi' };
   if (draft.bolumler.some((section) => section.duzenlendi)) return { etiket: 'Düzenlendi', ton: 'bilgi' };
   return { etiket: 'Taslak', ton: 'notr' };
 }

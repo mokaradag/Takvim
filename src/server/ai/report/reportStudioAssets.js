@@ -1,8 +1,9 @@
 import 'server-only';
-import { readFile } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { CORE_SCHEMA, load } from 'js-yaml';
 import { requireWriterStyle } from '../../../domain/ai/report/reportSectionPlan.js';
+import { validateExecutiveReportTemplate } from './reportDocx.js';
 
 /**
  * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu kurumsal varlık yükleyicisi.
@@ -29,14 +30,25 @@ export class StudioAssetError extends Error {
 }
 
 async function readBounded(file, maxBytes, reason) {
-  let buffer;
+  let handle;
   try {
-    buffer = await readFile(path.resolve(process.cwd(), file));
+    handle = await open(path.resolve(process.cwd(), file), 'r');
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size === 0 || stat.size > maxBytes) throw new StudioAssetError(reason);
+    const buffer = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    if (offset !== stat.size) throw new StudioAssetError(reason);
+    return buffer.subarray(0, offset);
   } catch {
     throw new StudioAssetError(reason);
+  } finally {
+    await handle?.close();
   }
-  if (buffer.length === 0 || buffer.length > maxBytes) throw new StudioAssetError(reason);
-  return buffer;
 }
 
 async function loadAssets() {
@@ -55,6 +67,11 @@ async function loadAssets() {
     requireWriterStyle(style);
   } catch {
     throw new StudioAssetError('stil');
+  }
+  try {
+    validateExecutiveReportTemplate(template, style);
+  } catch {
+    throw new StudioAssetError('sablon');
   }
   return Object.freeze({ style: deepFreeze(style), template });
 }

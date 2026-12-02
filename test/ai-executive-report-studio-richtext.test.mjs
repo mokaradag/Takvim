@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { JSDOM } from 'jsdom';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import {
   draftToRichTextDocument,
@@ -22,6 +23,7 @@ import {
   docFromBlocks,
   findMatches,
   reportSchema,
+  replaceAll,
   setBlockCommand,
   toggleListCommand,
   toggleMarkCommand,
@@ -154,9 +156,12 @@ test('bul: Türkçe büyük/küçük harf duyarsız eşleşme konumları metinle
 });
 
 test('yapıştırma güvenliği: betik, gömülü içerik, olay öznitelikleri ve bağlantılar atılır', () => {
-  const cleaned = transformPastedHTML('<p onclick="x()" style="color:red">Metin <a href="javascript:alert(1)">bağ</a><img src="x" onerror="y()"></p><script>alert(1)</script><iframe src="//x"></iframe><svg><circle/></svg>');
+  const { document } = new JSDOM().window;
+  const cleaned = transformPastedHTML('<p onclick="x()" style="color:red">Metin <a href="javascript:alert(1)">bağ</a><img src="x" onerror="y()"></p><script>alert(1)</script><iframe src="//x"></iframe><svg><circle/></svg>', document);
   assert.equal(/script|iframe|svg|onclick|onerror|javascript|style=|<img/iu.test(cleaned), false, cleaned);
   assert.match(cleaned, /Metin/u);
+  const formatted = transformPastedHTML('<p><b style="font-weight: normal">Düz <span style="font-weight: 700; font-style: italic; text-decoration: underline">Biçimli</span></b></p>', document);
+  assert.equal(formatted, '<p>Düz <strong><em><u>Biçimli</u></em></strong></p>');
 });
 
 test('düzeltme sözleşmesi: yalnızca kapalı JSON kabul edilir; kod çiti tek başına izinlidir, satır sonları boşluğa döner', () => {
@@ -180,4 +185,19 @@ test('düzeltme isteği: güvenilmez serbest metin 400 kod noktası ve yasak kar
   assert.equal(normalizeRefinementRequest('  Riskleri öne al. '), 'Riskleri öne al.');
   assert.throws(() => normalizeRefinementRequest('ğ'.repeat(401)), ReportRefinementError);
   assert.throws(() => normalizeRefinementRequest('gizli\u{2067}yönerge'), ReportRefinementError);
+});
+
+test('zengin metin: parçalar arasında bölünen birleşik karakter ilk doğrulamada kanonikleşir', () => {
+  const original = doc([section(IDS[0], [{ tur: 'paragraf', parcalar: [{ metin: 'e' }, { metin: '\u0301' }] }]), section(IDS[1], [])]);
+  const canonical = validateRichTextDocument(original, { sectionIds: IDS });
+  assert.equal(canonical.bolumler[0].bloklar[0].parcalar[0].metin, 'é');
+  assert.deepEqual(validateRichTextDocument(canonical, { sectionIds: IDS }), canonical);
+});
+
+test('tümünü değiştir: arama vurgusunun sınırını aşan eşleşmeler de değiştirilir', () => {
+  const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'x'.repeat(600) }] }]);
+  const view = { state: EditorState.create({ doc: document }), dispatch(tr) { this.state = this.state.apply(tr); } };
+  assert.equal(findMatches(document, 'x').length, 500);
+  assert.equal(replaceAll(view, 'x', 'y'), 600);
+  assert.equal(view.state.doc.textContent, 'y'.repeat(600));
 });

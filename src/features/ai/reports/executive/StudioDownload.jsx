@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { STUDIO_LABELS } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { CoverPreview } from './StudioVisuals.jsx';
@@ -11,12 +11,24 @@ import { CoverPreview } from './StudioVisuals.jsx';
 
 export function StudioDownload({ draft, onDownload, onNew, onEdit }) {
   const [state, setState] = useState({ busy: false, result: null });
+  const requestRef = useRef(null);
+  useEffect(() => () => requestRef.current?.abort(), []);
   const config = draft.yapilandirma;
   const edited = draft.bolumler.filter((section) => section.duzenlendi);
   const download = async () => {
+    if (requestRef.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
     setState({ busy: true, result: null });
-    const result = await onDownload();
-    setState({ busy: false, result });
+    try {
+      const result = await onDownload({ signal: controller.signal });
+      if (requestRef.current === controller) setState({ busy: false, result });
+    } finally {
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setState((current) => ({ ...current, busy: false }));
+      }
+    }
   };
   return <div className="ers-download">
     <div className="ers-download-cover">
@@ -37,6 +49,7 @@ export function StudioDownload({ draft, onDownload, onNew, onEdit }) {
         {state.busy ? <span className="ers-save-spinner" aria-hidden="true" /> : <Icons.ArrowDown size={16} aria-hidden="true" />}
         <span>{state.busy ? 'Belge hazırlanıyor' : 'Word belgesini indir'}</span>
       </button>
+      {state.busy && <button type="button" className="btn" onClick={() => requestRef.current?.abort()}>İndirmeyi iptal et</button>}
       <div role="status" aria-live="polite">
         {state.result?.ok && <p className="ers-success"><Icons.Check size={14} aria-hidden="true" /> {state.result.fileName} indirildi ({Math.round(state.result.size / 1024)} KB).</p>}
         {state.result && !state.result.ok && <p className="ers-field-error"><Icons.Alert size={13} aria-hidden="true" /> {state.result.message}</p>}

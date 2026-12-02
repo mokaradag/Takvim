@@ -79,6 +79,7 @@ const ALLOWED_REQUEST_FIELDS = new Set([
 const ALLOWED_RANGE_FIELDS = new Set(['baslangic', 'bitis']);
 const ALLOWED_TASK_SELECTION_FIELDS = new Set(['oncelik', 'odaklar']);
 const ALLOWED_SCOPE_FIELDS = new Set(['tur', 'kimlikler']);
+export const REPORT_NAMED_TEAM_PREFIX = 'ekip:';
 const ORG_SCOPE_TYPES = new Set(['birim', 'mudurluk', 'direktorluk']);
 // Kurumsal hiyerarşi yol anahtarları 0x1F ayırıcısını kullanır; diğer denetim karakterleri yasaktır.
 // eslint-disable-next-line no-control-regex -- genel kapsam kimliklerinde yasak denetim karakterleri bilinçli olarak eşleştirilir
