@@ -1,6 +1,19 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { fmtISO, today } from '../scheduling/dates';
+import { businessDate } from '../domain/calendar/businessDate.js';
+
+function nextBusinessMidnight(now, timeZone) {
+  const currentDate = businessDate(now, timeZone);
+  let before = now.getTime();
+  let after = before + 27 * 60 * 60 * 1000;
+  while (after - before > 1000) {
+    const middle = Math.floor((before + after) / 2);
+    if (businessDate(new Date(middle), timeZone) === currentDate) before = middle;
+    else after = middle;
+  }
+  return after;
+}
 
 /**
  * Takvim gününü İZLEYEN referans anahtarı.
@@ -10,38 +23,33 @@ import { fmtISO, today } from '../scheduling/dates';
  * değişikliği olmayan bir sayfa gece yarısını açık geçtiğinde yeniden
  * çizilmez ve bütün ölçümler dünün sınıflandırmasında kalırdı.
  *
- * Bu yüzden bir sonraki YEREL gece yarısında durum güncellenir. Sekme uykuda
+ * Bu yüzden takvimin bir sonraki gece yarısında durum güncellenir. Sekme uykuda
  * kalıp zamanlayıcı ertelenirse görünürlük değişimi de anahtarı tazeler.
  */
-export function useTodayKey() {
-  const [key, setKey] = useState(() => fmtISO(today()));
+export function useTodayKey(timeZone) {
+  const readToday = () => timeZone ? businessDate(new Date(), timeZone) : fmtISO(today());
+  const [date, setDate] = useState(() => ({ timeZone, key: readToday() }));
 
   useEffect(() => {
-    let timer = null;
-    const refresh = () => setKey((current) => {
-      const next = fmtISO(today());
-      return next === current ? current : next;
-    });
-
+    if (typeof document === 'undefined') return undefined;
+    let timer;
     const scheduleNextMidnight = () => {
       const now = new Date();
-      // Sınırın bir saniye ötesi hedeflenir: tam gece yarısında uyanan bir
-      // zamanlayıcı, saat henüz dünü gösterirken tetiklenebilir.
-      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
-      timer = setTimeout(() => {
-        refresh();
-        scheduleNextMidnight();
-      }, Math.max(1000, midnight.getTime() - now.getTime()));
+      const key = timeZone ? businessDate(now, timeZone) : fmtISO(now);
+      setDate((current) => current.timeZone === timeZone && current.key === key ? current : { timeZone, key });
+      clearTimeout(timer);
+      const midnight = timeZone ? nextBusinessMidnight(now, timeZone)
+        : new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1).getTime();
+      timer = setTimeout(scheduleNextMidnight, Math.max(1000, midnight - now.getTime()));
     };
-
     scheduleNextMidnight();
-    const onVisibilityChange = () => { if (!document.hidden) refresh(); };
+    const onVisibilityChange = () => { if (!document.hidden) scheduleNextMidnight(); };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, []);
+  }, [timeZone]);
 
-  return key;
+  return date.timeZone === timeZone ? date.key : readToday();
 }

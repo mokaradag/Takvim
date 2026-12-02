@@ -36,12 +36,14 @@ export function SearchableSelect({
   allowClear = false,
   clearLabel = 'Seçimi temizle',
   clearValue = '',
-  buttonRef = null
+  buttonRef = null,
+  popoverRef = null
 }) {
   const rootRef = useRef(null);
   const internalTriggerRef = useRef(null);
   const triggerRef = buttonRef || internalTriggerRef;
-  const panelRef = useRef(null);
+  const internalPanelRef = useRef(null);
+  const panelRef = popoverRef || internalPanelRef;
   const inputRef = useRef(null);
   const listRef = useRef(null);
   const [open, setOpen] = useState(false);
@@ -102,7 +104,7 @@ export function SearchableSelect({
     };
     document.addEventListener('mousedown', closeOnOutsideClick);
     return () => document.removeEventListener('mousedown', closeOnOutsideClick);
-  }, [open]);
+  }, [open, panelRef]);
 
   useEffect(() => {
     if (!open) return;

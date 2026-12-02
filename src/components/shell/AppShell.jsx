@@ -1,7 +1,7 @@
 'use client';
 import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems } from './navigation.js';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { Icons } from '../icons';
 import { Heptagon } from '../ui';
@@ -173,6 +173,9 @@ export default function AppShell() {
   const simpleMode = t.appMode === 'simple';
   const [sidebarPreference, setSidebarPreference] = useState(readSidebarPreference);
   const [sidebarKeyboardOpen, setSidebarKeyboardOpen] = useState(false);
+  const compactMenuRef = useRef(null);
+  const workspacePickerRef = useRef(null);
+  const compactMenuLabel = sidebarKeyboardOpen ? 'Kenar çubuğunu daralt' : 'Kenar çubuğunu genişlet';
   const narrowSidebar = useSyncExternalStore(subscribeCompactSidebar, compactSidebar, () => false);
   const sidebarPinned = narrowSidebar || sidebarPreference.pinned;
   const sidebarCollapsed = narrowSidebar ? !sidebarKeyboardOpen : sidebarPreference.collapsed;
@@ -225,10 +228,6 @@ export default function AppShell() {
   };
 
   const toggleSidebarPin = () => {
-    if (narrowSidebar) {
-      setSidebarKeyboardOpen((open) => !open);
-      return;
-    }
     setSidebarPreference((current) => current.pinned
       ? { pinned: false, collapsed: true }
       : { pinned: true, collapsed: false });
@@ -405,15 +404,33 @@ export default function AppShell() {
         onFocusCapture={(event) => {
           if (!narrowSidebar && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
         }}
-        onKeyDownCapture={(event) => {
-          if (!narrowSidebar) setSidebarKeyboardOpen(true);
-          else if (event.key === 'Escape' && !event.defaultPrevented) setSidebarKeyboardOpen(false);
+        onKeyDownCapture={() => { if (!narrowSidebar) setSidebarKeyboardOpen(true); }}
+        onKeyDown={(event) => {
+          if (!narrowSidebar || !sidebarKeyboardOpen || event.key !== 'Escape' || event.defaultPrevented) return;
+          event.preventDefault();
+          compactMenuRef.current?.focus();
+          setSidebarKeyboardOpen(false);
         }}
         onBlurCapture={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setSidebarKeyboardOpen(false);
+          const next = event.relatedTarget;
+          if (event.currentTarget.contains(next) || workspacePickerRef.current?.contains(next)) return;
+          setSidebarKeyboardOpen(false);
         }}
       >
         <Heptagon variant="hept-sidebar" />
+        {narrowSidebar && (
+          <button
+            type="button"
+            ref={compactMenuRef}
+            className={`sidebar-pin-button sidebar-compact-menu${sidebarKeyboardOpen ? ' active' : ''}`}
+            onClick={() => setSidebarKeyboardOpen((open) => !open)}
+            aria-expanded={sidebarKeyboardOpen}
+            title={compactMenuLabel}
+            aria-label={compactMenuLabel}
+          >
+            <Icons.Menu size={15} />
+          </button>
+        )}
         <div className="sidebar-header">
           <AppLogo size={34} />
           <div className="brand-copy col" style={{ gap: 0 }}>
@@ -429,6 +446,7 @@ export default function AppShell() {
             placeholder="Portföy veya proje seçin"
             searchPlaceholder="Proje kodu, adı veya türüyle ara"
             ariaLabel="Portföy veya proje çalışma alanı seç"
+            popoverRef={workspacePickerRef}
             maxVisible={70}
             compact
             allowClear
@@ -481,7 +499,7 @@ export default function AppShell() {
             simpleMode={simpleMode}
             onChooseMode={chooseMode}
             sidebarPinned={sidebarPreference.pinned}
-            compactMenuOpen={narrowSidebar ? sidebarKeyboardOpen : null}
+            showSidebarPin={!narrowSidebar}
             onToggleSidebarPin={toggleSidebarPin}
             signOutState={signOutState}
           />

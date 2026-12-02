@@ -360,9 +360,13 @@ export async function enqueueOutlookTaskUpdate(executor, taskId, { suspendComple
   await request.query(OUTLOOK_ENQUEUE_TASK_SQL);
 }
 
-export async function enqueueOutlookTaskCancellation(executor, taskId) {
+export function enqueueOutlookTaskCancellation(executor, taskId) {
+  return enqueueOutlookTaskCancellations(executor, [taskId]);
+}
+
+export async function enqueueOutlookTaskCancellations(executor, taskIds) {
   const request = executor.request();
-  request.input('taskId', sql.UniqueIdentifier, taskId);
+  request.input('cancelledTaskIds', sql.NVarChar(sql.MAX), taskIds.join(','));
   await request.query(OUTLOOK_ENQUEUE_TASK_CANCEL_SQL);
 }
 

@@ -12,7 +12,7 @@ export function taskDeletionTarget({ id, projectId, version }) {
 }
 
 export function matchesTaskDeletionTarget(task, target) {
-  return Boolean(task) && task.projectId === target.projectId && (task.version ?? null) === target.version;
+  return Boolean(task) && actualIdComparisonKey(task.projectId) === actualIdComparisonKey(target.projectId) && (task.version ?? null) === target.version;
 }
 
 export function taskDeletionAccessIssue(tasks, projects) {
@@ -52,8 +52,7 @@ export function commitTaskDeletions(persistence, targets, { hasEditorDraft, scop
     if (current.session?.dataMode === 'actual' && targets.some((task) => !task.version)) {
       reject('CONFLICT', 'Seçili görevlerin kayıt sürümü eksik. Listeyi yenileyip görevleri yeniden seçin.');
     }
-    return {
-      taskDeletes: targets.map(({ id, version }) => ({ id, version }))
-    };
+    const taskDeletes = targets.map(({ id, version }) => ({ id, version }));
+    return { taskDeletes };
   });
 }

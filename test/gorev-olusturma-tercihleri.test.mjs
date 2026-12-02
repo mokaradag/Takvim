@@ -5,7 +5,7 @@ import { createInitialState, createNewTask } from '../src/state/appState.js';
 import { executeTaskCreation } from '../src/state/taskCreationPolicy.js';
 import { buildPortfolioSchedule } from '../src/state/selectors/scheduleSelectors.js';
 import { createRecurringTasks } from '../src/state/recurringTaskCreation.js';
-import { readTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from '../src/state/taskCreationPreference.js';
+import { readTaskFinishOffset, subscribeToTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from '../src/state/taskCreationPreference.js';
 import { memoryStorage } from './helpers/actualStack.mjs';
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 
@@ -23,6 +23,7 @@ const people = [{ id: '10', employeeNo: '10', name: 'Ayşe Yılmaz' }];
 const wbs = projects.map((project) => ({ id: `kok-${project.id}`, projectId: project.id, parentId: null, code: '1', name: 'Kök' }));
 
 test('takvim günü farkı hafta sonunu, ayı, yılı ve artık günü doğru geçer', () => {
+  assert.throws(() => taskCreationDates({ offset: 3 }), /referenceDate/);
   for (const [referenceDate, offset, finish] of [
     ['2026-12-02', undefined, '2026-12-02'],
     ['2026-12-02', 3, '2026-12-05'],
@@ -74,6 +75,33 @@ test('bitiş farkı hesaplara ve veri kipine göre ayrılır, sıfırlama ve boz
   }
   assert.equal(normalizeTaskFinishOffset(Infinity), 0);
   assert.equal(normalizeTaskFinishOffset(30), 30);
+});
+
+test('diğer sekmeler yalnızca etkin hesap ve kipin bitiş tercihini günceller', () => {
+  const browser = Object.assign(new EventTarget(), { localStorage: memoryStorage() });
+  const key = taskCreationPreferenceKey({ currentUser: people[0], session: { dataMode: 'actual' } });
+  const unrelated = taskCreationPreferenceKey({ currentUser: people[0], session: { dataMode: 'demo' } });
+  const readings = [];
+  const sendStorageEvent = (changedKey, storageArea = browser.localStorage) => {
+    browser.dispatchEvent(Object.assign(new Event('storage'), { key: changedKey, storageArea }));
+  };
+  writeTaskFinishOffset(key, 7, browser.localStorage);
+  const unsubscribe = subscribeToTaskFinishOffset(key, (offset) => readings.push(offset), browser);
+  sendStorageEvent(unrelated);
+  sendStorageEvent(key, memoryStorage());
+  writeTaskFinishOffset(key, 0, browser.localStorage);
+  sendStorageEvent(key);
+  writeTaskFinishOffset(key, 3, browser.localStorage);
+  sendStorageEvent(key);
+  browser.localStorage.removeItem(key);
+  sendStorageEvent(key);
+  writeTaskFinishOffset(key, 4, browser.localStorage);
+  sendStorageEvent(key);
+  browser.localStorage.removeItem(key);
+  sendStorageEvent(null);
+  unsubscribe();
+  sendStorageEvent(key);
+  assert.deepEqual(readings, [7, 0, 3, 0, 4, 0]);
 });
 
 test('takvimden verilen tarihler, açık bırakılan alanlar ve kilometre taşı tercih yüzünden değişmez', async () => {
@@ -160,4 +188,33 @@ test('Temel Kip önceden gösterilen planı ve elle değiştirilen termini proje
   assert.equal(writes[0].projectId, 'diger');
   assert.deepEqual([writes[0].plannedStart, writes[0].plannedFinish, writes[0].targetFinish],
     ['2026-12-01', '2026-12-04', '2026-12-06']);
+});
+
+test('Temel Kip elle düzenlenmeyen planı proje, takvim ve iş günü değiştiğinde tazeler', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date('2026-12-01T21:20:00Z') });
+  const originalDocument = globalThis.document;
+  globalThis.document = new EventTarget();
+  globalThis[CLIENT_STATE] = {
+    projects, calendars: [calendar], people, wbs, tasks: [], currentUser: people[0],
+    canCreateProjects: false, defaultTaskFinishOffset: 3, actions: {}
+  };
+  const view = mountComponent(SimpleModePanel, {});
+  t.after(() => {
+    view.unmount();
+    globalThis.document = originalDocument;
+    delete globalThis[CLIENT_STATE];
+  });
+  const due = () => findElement(view.output, (node) => node.type?.name === 'DateInput').props.value;
+  const select = () => findElement(view.output, (node) => node.props?.searchPlaceholder === 'Proje kodu, adı veya türüyle ara').props.onChange;
+
+  assert.equal(due(), '2026-12-04');
+  select()('diger');
+  view.render();
+  assert.equal(due(), '2026-12-05');
+  globalThis[CLIENT_STATE].projects = [projects[0], { ...projects[1], calendarId: calendar.id }];
+  view.render();
+  assert.equal(due(), '2026-12-04');
+  t.mock.timers.tick(11 * 60 * 60 * 1000);
+  view.render();
+  assert.equal(due(), '2026-12-05');
 });

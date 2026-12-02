@@ -24,7 +24,7 @@ export function SidebarUserPanel({
   simpleMode,
   onChooseMode,
   sidebarPinned,
-  compactMenuOpen = null,
+  showSidebarPin = true,
   onToggleSidebarPin,
   signOutState
 }) {
@@ -35,11 +35,8 @@ export function SidebarUserPanel({
   const department = resolveUserDepartmentLabel(currentUser);
   const employeeNo = currentUser?.employeeNo || currentUser?.sicil || null;
 
-  const compactMenu = compactMenuOpen !== null;
-  const sidebarControlLabel = compactMenu
-    ? (compactMenuOpen ? 'Kenar çubuğunu daralt' : 'Kenar çubuğunu genişlet')
-    : (sidebarPinned ? 'Kenar çubuğu sabitlemesini kaldır' : 'Kenar çubuğunu açık sabitle');
-  const SidebarIcon = compactMenu ? Icons.Menu : (sidebarPinned ? Icons.Pin : Icons.PinOff);
+  const sidebarControlLabel = sidebarPinned ? 'Kenar çubuğu sabitlemesini kaldır' : 'Kenar çubuğunu açık sabitle';
+  const SidebarIcon = sidebarPinned ? Icons.Pin : Icons.PinOff;
 
   return (
     <div className="sidebar-user-panel">
@@ -81,17 +78,18 @@ export function SidebarUserPanel({
       </div>
       <div className="sidebar-meta-row">
         <div className="sidebar-version"><span>MERGEN Rota</span><span>· Sürüm 1.0</span></div>
-        <button
-          type="button"
-          className={`sidebar-pin-button${(compactMenu ? compactMenuOpen : sidebarPinned) ? ' active' : ''}`}
-          onClick={onToggleSidebarPin}
-          aria-pressed={compactMenu ? undefined : sidebarPinned}
-          aria-expanded={compactMenu ? compactMenuOpen : undefined}
-          title={sidebarControlLabel}
-          aria-label={sidebarControlLabel}
-        >
-          <SidebarIcon size={15} />
-        </button>
+        {showSidebarPin && (
+          <button
+            type="button"
+            className={`sidebar-pin-button${sidebarPinned ? ' active' : ''}`}
+            onClick={onToggleSidebarPin}
+            aria-pressed={sidebarPinned}
+            title={sidebarControlLabel}
+            aria-label={sidebarControlLabel}
+          >
+            <SidebarIcon size={15} />
+          </button>
+        )}
       </div>
       {signOutError && (
         <span role="alert" className="sidebar-signout-error">{signOutError}</span>

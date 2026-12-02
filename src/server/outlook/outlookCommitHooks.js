@@ -5,7 +5,7 @@ import { hasOutlookCalendarChange } from '../../domain/outlook/outlookCalendarPa
 import { sql } from '../db/pool.js';
 import {
   enqueueOutlookProjectUpdate,
-  enqueueOutlookTaskCancellation,
+  enqueueOutlookTaskCancellations,
   enqueueOutlookTaskUpdate,
   isMissingOutlookSchema
 } from './outlookStore.js';
@@ -111,8 +111,12 @@ export async function enqueueOutlookTaskChange(executor, taskId, before, after, 
 }
 
 /** Görev silindiğinde etkin abonelikler iptal için kuyruğa alınır. */
-export async function enqueueOutlookTaskRemoval(executor, taskId) {
-  await guarded(() => enqueueOutlookTaskCancellation(executor, taskId));
+export function enqueueOutlookTaskRemoval(executor, taskId) {
+  return enqueueOutlookTaskRemovals(executor, [taskId]);
+}
+
+export async function enqueueOutlookTaskRemovals(executor, taskIds) {
+  await guarded(() => enqueueOutlookTaskCancellations(executor, taskIds));
 }
 
 /** Proje künyesi değiştiğinde o projenin abonelikleri kuyruğa alınır. */

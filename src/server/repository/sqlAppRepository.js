@@ -34,7 +34,7 @@ import {
   enqueueOutlookProjectChange,
   enqueueOutlookProjectRefresh,
   enqueueOutlookTaskChange,
-  enqueueOutlookTaskRemoval
+  enqueueOutlookTaskRemovals
 } from '../outlook/outlookCommitHooks.js';
 import { classifyAssigneeOrganizations } from '../assignment/crossOrganization.js';
 import { resolveManagementChain } from '../assignment/managementChain.js';
@@ -56,7 +56,6 @@ import { synchronizeCorporateWbs } from './corporateWbsSync.js';
 const DEPENDENCY_PLANNING_VERIFIED = Symbol.for('mergen-rota.dependency-planning-verified');
 import { runCorporateWbsSync } from './corporateWbsSyncSchedule.js';
 import { decodeVersion, encodeVersion } from './versionTokens.js';
-import { orderTaskUpsertsByDependencies } from './taskCommitPlanning.js';
 import { assertUpsertIntentMatchesPersistence } from './upsertIntentValidation.js';
 import { hasVersion } from './upsertIntentPolicy.js';
 
@@ -175,16 +174,21 @@ async function loadTaskPlanContext(executor, projectId, calendarId) {
   };
 }
 
-async function audit(executor, actor, correlationId, actionCode, entityType, entityId, projectId, before, after) {
+function auditRequest(executor, actor, correlationId) {
   const req = request(executor);
   req.input('actorSicil', sql.Int, actor.sicil);
   req.input('username', sql.NVarChar(255), actor.currentUser.username || null);
   req.input('displayName', sql.NVarChar(255), actor.currentUser.name || null);
+  req.input('correlationId', sql.UniqueIdentifier, correlationId);
+  return req;
+}
+
+async function audit(executor, actor, correlationId, actionCode, entityType, entityId, projectId, before, after) {
+  const req = auditRequest(executor, actor, correlationId);
   req.input('actionCode', sql.VarChar(50), actionCode);
   req.input('entityType', sql.VarChar(50), entityType);
   req.input('entityId', sql.NVarChar(100), String(entityId));
   req.input('projectId', sql.UniqueIdentifier, projectId || null);
-  req.input('correlationId', sql.UniqueIdentifier, correlationId);
   req.input('beforeJson', sql.NVarChar(sql.MAX), before == null ? null : JSON.stringify(before));
   req.input('afterJson', sql.NVarChar(sql.MAX), after == null ? null : JSON.stringify(after));
   await req.query(`
@@ -1754,18 +1758,6 @@ async function taskAssigneeSicils(executor, taskId) {
   return (result.recordset || []).map((row) => Number(row.Sicil));
 }
 
-/** Silme boyunca görev sorumlusu aralığını kilitli tutar. */
-async function taskAssigneeSicilsForUpdate(executor, taskId) {
-  const req = request(executor);
-  req.input('taskId', sql.UniqueIdentifier, taskId);
-  const result = await req.query(`
-    SELECT Sicil
-    FROM dbo.MR_TaskAssignees WITH (UPDLOCK, HOLDLOCK)
-    WHERE TaskId = @taskId;
-  `);
-  return (result.recordset || []).map((row) => Number(row.Sicil));
-}
-
 /**
  * İstemcinin aynı yetki bağlamında görebileceği kalıcı görev sorumlularını
  * döndürür. Dar sorumlu güncellemesinde gelen `assigneeIds`, eksik PARTIAL
@@ -2215,6 +2207,7 @@ async function commitTask(executor, actor, task, correlationId, {
       );
       const templateDate = isoDate(parent.RecurrenceOccurrenceDate) || isoDate(parent.PlannedStart);
       const template = {
+        recurrenceOccurrenceDate: isoDate(parent.RecurrenceOccurrenceDate),
         plannedStart: isoDate(parent.PlannedStart), plannedFinish: isoDate(parent.PlannedFinish),
         targetFinish: isoDate(parent.TargetFinish), plannedDurationDays: nullableNumber(parent.PlannedDurationDays)
       };
@@ -2661,6 +2654,37 @@ async function publishAssignmentChanges(executor, actor, correlationId, changes,
   }
 }
 
+async function readTaskDeletionRows(executor, taskIds) {
+  const req = request(executor);
+  req.input('taskDeletionIds', sql.NVarChar(sql.MAX), taskIds.join(','));
+  const { recordsets } = await req.query(`
+    DECLARE @targets TABLE(TaskId uniqueidentifier PRIMARY KEY);
+    INSERT INTO @targets
+      SELECT CONVERT(uniqueidentifier, value) FROM STRING_SPLIT(@taskDeletionIds, ',');
+
+    SELECT t.*
+    FROM dbo.MR_Tasks t WITH (UPDLOCK, HOLDLOCK)
+    JOIN @targets d ON d.TaskId = t.TaskId
+    ORDER BY t.TaskId;
+
+    SELECT ta.TaskId, ta.Sicil
+    FROM dbo.MR_TaskAssignees ta WITH (UPDLOCK, HOLDLOCK)
+    JOIN @targets d ON d.TaskId = ta.TaskId;
+
+    SELECT p.ProjectId, p.IsActive, p.ProjectName, p.ProjectCode
+    FROM dbo.MR_Projects p WITH (UPDLOCK, HOLDLOCK)
+    WHERE EXISTS (
+      SELECT 1 FROM dbo.MR_Tasks t JOIN @targets d ON d.TaskId = t.TaskId
+      WHERE t.ProjectId = p.ProjectId
+    );
+  `);
+  return recordsets;
+}
+
+function staleTaskDeletion() {
+  return new ServerPersistenceError('CONFLICT', 'Görev silinmeden önce başka bir kullanıcı tarafından değiştirildi. Verileri yeniden yükleyin.');
+}
+
 async function prepareTaskDeletions(executor, actor, entries) {
   const byId = new Map();
   for (const entry of entries) {
@@ -2671,91 +2695,109 @@ async function prepareTaskDeletions(executor, actor, entries) {
     byId.set(taskId, entry.version);
   }
 
-  const deletions = [];
-  const projects = new Map();
-  for (const taskId of [...byId.keys()].sort()) {
-    const before = await taskRowForUpdate(executor, taskId);
+  const taskIds = [...byId.keys()].sort();
+  const [taskRows, assigneeRows, projectRows] = await readTaskDeletionRows(executor, taskIds);
+  const tasks = new Map(taskRows.map((row) => [id(row.TaskId), row]));
+  const projects = new Map(projectRows.map((row) => [id(row.ProjectId), row]));
+  const assignees = new Map();
+  for (const row of assigneeRows) {
+    const taskId = id(row.TaskId);
+    if (!assignees.has(taskId)) assignees.set(taskId, []);
+    assignees.get(taskId).push(Number(row.Sicil));
+  }
+
+  return taskIds.map((taskId) => {
+    const before = tasks.get(taskId);
     if (!before) {
       throw new ServerPersistenceError('CONFLICT', 'Silinecek görev artık bulunamadı. Verileri yeniden yükleyin.');
     }
     const projectId = id(before.ProjectId);
     assertTaskDeleteAccess(actor, projectId);
-    const expectedVersion = decodeVersion(byId.get(taskId));
-    if (encodeVersion(before.RowVersion) !== encodeVersion(expectedVersion)) {
-      throw new ServerPersistenceError('CONFLICT', 'Görev silinmeden önce başka bir kullanıcı tarafından değiştirildi. Verileri yeniden yükleyin.');
+    const version = decodeVersion(byId.get(taskId));
+    if (encodeVersion(before.RowVersion) !== encodeVersion(version)) throw staleTaskDeletion();
+    const project = projects.get(projectId);
+    if (!project?.IsActive) {
+      throw new ServerPersistenceError('FORBIDDEN', 'Etkin olmayan bir projede görev yazılamaz.');
     }
-    if (!projects.has(projectId)) {
-      // Tam yetkinin yanı sıra projenin işlem boyunca etkin kalması sağlanır.
-      await assertTaskProjectScope(executor, actor, projectId);
-      projects.set(projectId, await projectRow(executor, projectId));
-    }
-    deletions.push({
-      id: taskId, projectId, before, expectedVersion, auditProject: projects.get(projectId),
-      recurrenceParentId: id(before.RecurrenceParentTaskId)
-    });
-  }
-
-  // Sürümler bütün hedefler kilitliyken karşılaştırılır. Seçili yinelemeyi
-  // şablonundan önce silmek, şablonun ayırma yazmasının aynı işlemde o sürümü
-  // değiştirmesini önler. Seçilmeyen yinelemeler mevcut ayırma yolunda kalır.
-  return orderTaskUpsertsByDependencies(deletions).reverse();
+    return {
+      taskId, projectId, version: version.toString('hex'),
+      before: { ...before, assigneeIds: assignees.get(taskId) || [], ProjectName: project.ProjectName, ProjectCode: project.ProjectCode }
+    };
+  });
 }
 
-async function deleteTask(executor, actor, deletion, correlationId) {
-  const { id: taskId, before, expectedVersion, projectId, auditProject } = deletion;
-  const assigneeSicils = await taskAssigneeSicilsForUpdate(executor, taskId);
+async function auditTaskDeletions(executor, actor, correlationId, deletions) {
+  const req = auditRequest(executor, actor, correlationId);
+  req.input('taskDeletionAudit', sql.NVarChar(sql.MAX), JSON.stringify(deletions.map(({ taskId, projectId, before }) => ({
+    taskId, projectId, before
+  }))));
+  await req.query(`
+    INSERT dbo.MR_AuditLog(
+      ActorSicil, ActorUsername, ActorDisplayName, ActionCode, EntityType,
+      EntityId, ProjectId, CorrelationId, BeforeJson, AfterJson
+    )
+    SELECT @actorSicil, @username, @displayName, 'DELETE', 'TASK',
+      TaskId, ProjectId, @correlationId, BeforeJson, NULL
+    FROM OPENJSON(@taskDeletionAudit) WITH (
+      TaskId nvarchar(100) '$.taskId',
+      ProjectId uniqueidentifier '$.projectId',
+      BeforeJson nvarchar(max) '$.before' AS JSON
+    );
+  `);
+}
+
+async function deleteTasks(executor, actor, deletions, correlationId) {
   const req = request(executor);
-  req.input('taskId', sql.UniqueIdentifier, taskId);
-  req.input('version', sql.Binary(8), expectedVersion);
+  req.input('taskDeletionVersions', sql.NVarChar(sql.MAX), JSON.stringify(deletions.map(({ taskId, version }) => ({
+    taskId, version
+  }))));
   req.input('actorSicil', sql.Int, actor.sicil);
-  const result = await req.query(`
-    IF NOT EXISTS (SELECT 1 FROM dbo.MR_Tasks WHERE TaskId = @taskId AND RowVersion = @version)
-      THROW 51009, 'STALE_TASK', 1;
-    DECLARE @relatedTasks TABLE(TaskId uniqueidentifier);
-    -- Seri şablonu silinirken üretilmiş yinelemeler AYRILIR, silinmez: her
-    -- yineleme gerçek bir görevdir ve kendi ilerlemesini taşır. Ayırma
-    -- yapılmasaydı kendine başvuran yabancı anahtar silmeyi tümüyle
-    -- engellerdi. Seri kimliği de temizlenir: şablonu olmayan bir yinelemenin
-    -- seri günü anlamsızdır.
-    UPDATE dbo.MR_Tasks
-    SET RecurrenceParentTaskId = NULL,
-        RecurrenceOccurrenceDate = NULL,
+  const { recordsets } = await req.query(`
+    DECLARE @targets TABLE(TaskId uniqueidentifier PRIMARY KEY, ExpectedVersion binary(8) NOT NULL);
+    INSERT INTO @targets
+      SELECT TaskId, CONVERT(binary(8), VersionHex, 2)
+      FROM OPENJSON(@taskDeletionVersions) WITH (TaskId uniqueidentifier '$.taskId', VersionHex varchar(16) '$.version');
+    DECLARE @changedDependencies TABLE(TaskId uniqueidentifier);
+    DECLARE @relatedTasks TABLE(TaskId uniqueidentifier PRIMARY KEY);
+
+    DELETE dep
+    OUTPUT deleted.TaskId INTO @changedDependencies(TaskId)
+    FROM dbo.MR_TaskDependencies dep
+    WHERE EXISTS (SELECT 1 FROM @targets d WHERE d.TaskId = dep.TaskId)
+       OR EXISTS (SELECT 1 FROM @targets d WHERE d.TaskId = dep.PredecessorTaskId);
+
+    -- Kalan yinelemeleri ayır ve bağımlılıkları değişen görevlerin sürümünü
+    -- ilerlet. Silme hedefleri doğrulanmış sürümlerini korur.
+    UPDATE t
+    SET RecurrenceParentTaskId = CASE WHEN parent.TaskId IS NOT NULL THEN NULL ELSE t.RecurrenceParentTaskId END,
+        RecurrenceOccurrenceDate = CASE WHEN parent.TaskId IS NOT NULL THEN NULL ELSE t.RecurrenceOccurrenceDate END,
         UpdatedAt = SYSUTCDATETIME(),
         UpdatedBySicil = @actorSicil
     OUTPUT inserted.TaskId INTO @relatedTasks(TaskId)
-    WHERE RecurrenceParentTaskId = @taskId;
-    DELETE dbo.MR_TaskDependencies
-    OUTPUT deleted.TaskId INTO @relatedTasks(TaskId)
-    WHERE TaskId = @taskId OR PredecessorTaskId = @taskId;
-    DELETE dbo.MR_TaskAssignees WHERE TaskId = @taskId;
+    FROM dbo.MR_Tasks t
+    LEFT JOIN @targets parent ON parent.TaskId = t.RecurrenceParentTaskId
+    WHERE NOT EXISTS (SELECT 1 FROM @targets d WHERE d.TaskId = t.TaskId)
+      AND (parent.TaskId IS NOT NULL OR EXISTS (SELECT 1 FROM @changedDependencies c WHERE c.TaskId = t.TaskId));
+
+    DELETE ta FROM dbo.MR_TaskAssignees ta JOIN @targets d ON d.TaskId = ta.TaskId;
     IF OBJECT_ID(N'dbo.MR_TaskScheduleChangeRequests', N'U') IS NOT NULL
-      UPDATE dbo.MR_TaskScheduleChangeRequests
+      UPDATE sr
       SET Status = 'STALE', DecidedAt = SYSUTCDATETIME(), DecisionBySicil = @actorSicil,
           DecisionMessage = N'İlgili görev silindi.'
-      WHERE TaskId = @taskId AND Status = 'PENDING';
-    DELETE dbo.MR_Tasks WHERE TaskId = @taskId AND RowVersion = @version;
+      FROM dbo.MR_TaskScheduleChangeRequests sr JOIN @targets d ON d.TaskId = sr.TaskId
+      WHERE sr.Status = 'PENDING';
+
+    -- Şablon ve seçili yinelemeleri aynı deyimde kaldırarak öz başvuruyu koru.
+    DELETE t FROM dbo.MR_Tasks t
+    JOIN @targets d ON d.TaskId = t.TaskId AND d.ExpectedVersion = t.RowVersion;
     SELECT @@ROWCOUNT AS Affected;
-    SELECT DISTINCT TaskId FROM @relatedTasks WHERE TaskId <> @taskId;
-  `).catch((error) => {
-    if (error?.message?.includes('STALE_TASK')) {
-      throw new ServerPersistenceError('CONFLICT', 'Görev silinmeden önce başka bir kullanıcı tarafından değiştirildi. Verileri yeniden yükleyin.');
-    }
-    throw error;
-  });
-  if (!result.recordset[0]?.Affected) {
-    throw new ServerPersistenceError('CONFLICT', 'Görev silinemedi. Verileri yeniden yükleyin.');
-  }
-  // Görev artık yok: abonelerin Outlook randevusu İPTAL edilir. Abonelik satırı
-  // korunur, çünkü iptal daveti için değişmez UID ve son teslim edilen künye
-  // gereklidir (bkz. MR_TaskOutlookSubscriptions · DeliveredSummary).
-  await enqueueOutlookTaskRemoval(executor, taskId);
-  await audit(executor, actor, correlationId, 'DELETE', 'TASK', taskId, projectId,
-    { ...before, assigneeIds: assigneeSicils, ProjectName: auditProject?.ProjectName, ProjectCode: auditProject?.ProjectCode }, null);
-  return {
-    taskId: id(taskId),
-    projectId,
-    relatedTaskIds: (result.recordsets?.[1] || []).map((row) => id(row.TaskId))
-  };
+    SELECT TaskId FROM @relatedTasks;
+  `);
+  if (recordsets[0][0]?.Affected !== deletions.length) throw staleTaskDeletion();
+
+  await enqueueOutlookTaskRemovals(executor, deletions.map(({ taskId }) => taskId));
+  await auditTaskDeletions(executor, actor, correlationId, deletions);
+  return recordsets[1].map((row) => id(row.TaskId));
 }
 
 async function deleteWbs(executor, actor, entry, correlationId) {
@@ -3021,11 +3063,11 @@ export function createSqlAppRepository() {
         for (const entry of tagPlans) {
           propagatedTaskIds.push(...await propagateProjectTagChanges(transaction, actor.sicil, entry.projectId, entry.plan));
         }
-        const taskDeletions = await prepareTaskDeletions(transaction, actor, changes.taskDeletes);
-        for (const deletion of taskDeletions) {
-          const touched = await deleteTask(transaction, actor, deletion, correlationId);
-          if (touched?.projectId) touchedTaskProjects.add(touched.projectId);
-          for (const relatedTaskId of touched?.relatedTaskIds || []) relatedTaskIds.add(relatedTaskId);
+        if (changes.taskDeletes.length) {
+          const deletions = await prepareTaskDeletions(transaction, actor, changes.taskDeletes);
+          const survivingTaskIds = await deleteTasks(transaction, actor, deletions, correlationId);
+          for (const { projectId } of deletions) touchedTaskProjects.add(projectId);
+          for (const taskId of survivingTaskIds) relatedTaskIds.add(taskId);
         }
         for (const entry of changes.wbsDeletes) await deleteWbs(transaction, actor, entry, correlationId);
         const deletedWbsIds = [];

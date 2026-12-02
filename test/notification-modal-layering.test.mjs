@@ -630,7 +630,7 @@ test('Bildirim penceresi açıkken Bilgin yazma alanına bekleyen odak verilmez'
   assert.ok(document.activeElement === composer, 'pencere kapandıktan sonraki istek yazma alanına odak verir');
 });
 
-test('AppShell komut paleti kısayolunu dar Bilgin sayfasında ve odak görünümünde engeller', async (t) => {
+async function loadAppShell() {
   // Node, Next'in uzantısız paket yolunu ve biçim içe aktarmasını kendisi çözmez.
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -643,13 +643,18 @@ test('AppShell komut paleti kısayolunu dar Bilgin sayfasında ve odak görünü
       return nextLoad(url, context);
     }
   });
-  let AppShell;
   try {
-    ({ default: AppShell } = await import('../src/components/shell/AppShell.jsx'));
+    const { default: AppShell } = await import('../src/components/shell/AppShell.jsx');
     await import('../src/components/shell/AssistantShell.jsx');
+    return AppShell;
   } finally {
     hooks.deregister();
   }
+
+}
+
+test('AppShell komut paleti kısayolunu dar Bilgin sayfasında ve odak görünümünde engeller', async (t) => {
+  const AppShell = await loadAppShell();
 
   const preferences = {
     mergen_rota_mode_selected_v1: '1',
@@ -708,6 +713,67 @@ test('AppShell komut paleti kısayolunu dar Bilgin sayfasında ve odak görünü
   assert.ok(!panel.isConnected);
   shortcut();
   assert.ok(palette(), 'Bilgin kapandıktan sonra kısayol yeniden çalışır');
+});
+
+test('dar kenar çubuğunda Tab sırası ve portal odağı erişilebilir kalır', async (t) => {
+  const AppShell = await loadAppShell();
+  const storage = {
+    mergen_rota_mode_selected_v1: '1',
+    mp_seen_welcome_v2: '1',
+    [TWEAKS_STORAGE_KEY]: JSON.stringify({ landingView: 'yardim' })
+  };
+  for (const [name, value] of Object.entries(storage)) {
+    const previous = localStorage.getItem(name);
+    localStorage.setItem(name, value);
+    t.after(() => previous === null ? localStorage.removeItem(name) : localStorage.setItem(name, previous));
+  }
+  const originalMatchMedia = window.matchMedia;
+  window.matchMedia = (query) => ({ matches: query === '(max-width: 640px)' });
+  t.after(() => { window.matchMedia = originalMatchMedia; });
+  const project = { id: 'deneme', name: 'Deneme projesi' };
+  const selected = [];
+  const projects = [project];
+  const workspace = { mode: 'portfolio', tasks: [], people: [], projects, wbs: [] };
+  const { state } = notificationState({ session: { dataMode: 'demo' } });
+  const existingScroll = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = () => {};
+  t.after(() => { HTMLElement.prototype.scrollIntoView = existingScroll; });
+  const bodyClass = document.body.className;
+  const rootStyle = document.documentElement.style.cssText;
+  const view = mountDom(AppShell, {}, {
+    ...state, tasks: [], people: [], projects, workspace,
+    actions: { ...state.actions, selectWorkspace: (id) => selected.push(id) }
+  });
+  t.after(() => {
+    view.unmount();
+    document.body.className = bodyClass;
+    document.documentElement.style.cssText = rootStyle;
+  });
+
+  const menu = button('Kenar çubuğunu genişlet', view.host);
+  const picker = button('Portföy veya proje çalışma alanı seç', view.host);
+  assert.ok(menu.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING);
+  click(menu);
+  assert.equal(menu.getAttribute('aria-expanded'), 'true');
+  act(() => picker.focus());
+  const openPicker = async () => {
+    key('Enter', picker);
+    await act(async () => { await nextFrame(); });
+    assert.equal(document.activeElement.getAttribute('aria-label'), 'Proje kodu, adı veya türüyle ara');
+    assert.equal(menu.getAttribute('aria-expanded'), 'true');
+  };
+  await openPicker();
+  key('Escape');
+  assert.ok(document.activeElement === picker);
+  assert.equal(menu.getAttribute('aria-expanded'), 'true');
+  await openPicker();
+  key('ArrowDown');
+  key('Enter');
+  assert.deepEqual(selected, [project.id]);
+  assert.ok(document.activeElement === picker);
+  key('Escape');
+  assert.ok(document.activeElement === menu);
+  assert.equal(menu.getAttribute('aria-expanded'), 'false');
 });
 
 /** Alt katmanda (çekmece/Bilgin sayfası) sonradan etkinleşebilen kipli yüzey. */

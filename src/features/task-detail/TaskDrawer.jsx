@@ -1,7 +1,7 @@
 'use client';
 import { keyboardOwnedElsewhere, useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
-import { needsTaskWbsAdvisory } from './taskWbsAdvisory.js';
+import { taskWbsAdvisoryRoot } from './taskWbsAdvisory.js';
 import { useAppState } from '../../state/AppStateProvider';
 import { taskPersonnelScope } from '../../state/taskPersonnelScope.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -321,19 +321,24 @@ export function TaskDrawer({
   const [notifyAssignees, setNotifyAssignees] = useState(false);
 
   const dismiss = () => { if (!wbsAdvisory) onClose(); };
-  const primaryAction = () => onSave?.({ ...local, task: titleDraft.trim() }, {
+  const primaryAction = (wbsId = local.wbsId) => onSave?.({ ...local, wbsId, task: titleDraft.trim() }, {
     generateSeries,
     notifyAssignees,
     assignmentRequest: assignmentRequests.assignmentRequest
   });
 
-  const advisoryScope = JSON.stringify([local.projectId, local.wbsId ?? null]);
-  const shouldAdvise = needsTaskWbsAdvisory({
-    task: local, savedTask: isCreating ? null : savedTask, selectedProject, projectWbsTree, canChooseWbs
+  const advisoryRoot = taskWbsAdvisoryRoot({
+    task: local,
+    savedTask: isCreating ? null : savedTask,
+    selectedProject,
+    projectWbsTree,
+    hasSelectedWbs: projectWbsRows.some(({ node }) => node.id === local.wbsId),
+    canChooseWbs
   });
+  const advisoryScope = advisoryRoot == null ? null : JSON.stringify([local.projectId, advisoryRoot]);
   const requestSave = () => {
     if (isSaving || !titleValid) return;
-    if (shouldAdvise) setWbsAdvisory(advisoryScope);
+    if (advisoryScope) setWbsAdvisory(advisoryScope);
     else primaryAction();
   };
   const closeAdvisory = () => {
@@ -345,12 +350,12 @@ export function TaskDrawer({
     setWbsAdvisory(null);
   };
   const saveAtRoot = () => {
-    if (shouldAdvise && wbsAdvisory !== advisoryScope) {
+    if (advisoryScope && wbsAdvisory !== advisoryScope) {
       setWbsAdvisory(advisoryScope);
       return;
     }
     setWbsAdvisory(null);
-    if (titleValid && !isSaving) primaryAction();
+    if (titleValid && !isSaving) primaryAction(advisoryRoot ?? local.wbsId);
   };
 
   const changeProject = (projectId) => {

@@ -26,3 +26,21 @@ export function writeTaskFinishOffset(key, value, storage) {
     // Tarayıcı depolaması kapalıysa tercih açık oturumda kullanılabilir.
   }
 }
+
+export function subscribeToTaskFinishOffset(key, onChange, browser = globalThis.window) {
+  let storage;
+  try {
+    storage = browser?.localStorage;
+  } catch {
+    return undefined;
+  }
+  if (!storage) return undefined;
+
+  const onStorage = (event) => {
+    if (event.storageArea !== storage || (event.key !== null && event.key !== key)) return;
+    onChange(readTaskFinishOffset(key, storage));
+  };
+  browser.addEventListener('storage', onStorage);
+  onChange(readTaskFinishOffset(key, storage));
+  return () => browser.removeEventListener('storage', onStorage);
+}

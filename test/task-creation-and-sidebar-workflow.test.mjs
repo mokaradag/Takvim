@@ -97,8 +97,9 @@ test('yeni görev düğmesi yalnızca taslak açar, kalıcı yazma Kaydet eylemi
   assert.match(detailOverlay, /const canManageDraft = creationScope === 'FULL' \|\| creationScope === 'ASSIGNMENT'/);
   assert.match(detailOverlay, /canChooseWbs=\{isCreating\s*\? Boolean\(creationScope\) && creationScope !== 'ASSIGNMENT'/);
 
+  assert.match(advancedDrawer, /const primaryAction = \(wbsId = local\.wbsId\) => onSave\?\.\(/);
+  assert.match(simpleDrawer, /const primaryAction = \(\) => onSave\?\.\(/);
   for (const drawer of [advancedDrawer, simpleDrawer]) {
-    assert.match(drawer, /const primaryAction = \(\) => onSave\?\.\(/);
     assert.match(drawer, /'Kaydet'/);
     assert.doesNotMatch(drawer, /'Tamam'/);
   }

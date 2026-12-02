@@ -28,7 +28,7 @@ export function useTaskTableSelection(tasks, pageRows, scope) {
     return { scope, ids };
   });
 
-  return {
+  const tableSelection = {
     scope,
     selectedIds,
     selectedTasks,
@@ -55,4 +55,5 @@ export function useTaskTableSelection(tasks, pageRows, scope) {
       setSelection((current) => current === selection ? { scope, ids: EMPTY } : current);
     }
   };
+  return tableSelection;
 }

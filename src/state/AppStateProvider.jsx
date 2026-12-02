@@ -30,7 +30,7 @@ import { createRecurringTasks } from './recurringTaskCreation.js';
 import { executeTaskCreation } from './taskCreationPolicy.js';
 import { commitTaskDeletions, taskDeletionTarget } from './taskDeletion.js';
 import { normalizeTaskFinishOffset } from '../domain/calendar/taskCreationDates.js';
-import { readTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from './taskCreationPreference.js';
+import { readTaskFinishOffset, subscribeToTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from './taskCreationPreference.js';
 import { commitTaskEditorEdits, prepareTaskCreationCommit } from './taskEditorCommit.js';
 import { createTaskEditorDraftRegistry, unsavedTaskEditorResult } from './taskEditorDrafts.js';
 import { sameActualReference } from '../domain/identity/actualId.js';
@@ -78,6 +78,13 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const [taskFinishPreference, setTaskFinishPreference] = useState(null);
   const taskPreferenceKey = taskCreationPreferenceKey(state);
   const storedTaskFinishOffset = useMemo(() => readTaskFinishOffset(taskPreferenceKey), [taskPreferenceKey]);
+  useEffect(() => {
+    setTaskFinishPreference((current) => current?.key === taskPreferenceKey ? current : null);
+    if (!taskPreferenceKey) return undefined;
+    return subscribeToTaskFinishOffset(taskPreferenceKey, (offset) => {
+      setTaskFinishPreference({ key: taskPreferenceKey, offset });
+    });
+  }, [taskPreferenceKey]);
   const defaultTaskFinishOffset = taskFinishPreference?.key === taskPreferenceKey
     ? taskFinishPreference.offset : storedTaskFinishOffset;
   const taskFinishOffsetFor = useCallback((current) => {

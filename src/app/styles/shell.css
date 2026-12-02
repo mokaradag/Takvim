@@ -53,7 +53,7 @@
 .sidebar-is-mobile .topbar { padding-inline: 10px; gap: 8px; }
 .sidebar-is-mobile .topbar-page-copy { min-width: 0; }
 .sidebar-is-mobile .content { --workspace-padding-inline: 10px; --workspace-padding-top: 14px; }
-.sidebar-is-mobile .sidebar-pin-button { width: 32px; height: 30px; flex-basis: 32px; }
+.sidebar .sidebar-compact-menu { width: 32px; height: 30px; flex: 0 0 30px; margin: 8px 12px 0; }
 .sidebar-header, .sidebar > .col, .cmd-trigger, .sidebar-section-title { flex-shrink: 0; }
 .sidebar-header { padding: 16px 16px 12px; }
 .nav { flex: 1 1 0; min-height: 0; overflow: hidden auto; }

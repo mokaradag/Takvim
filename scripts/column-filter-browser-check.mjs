@@ -319,12 +319,12 @@ try {
     for (const category of ['Toplam görev', 'Tamamlanan', 'Devam eden', 'Yapılacak', 'Geciken']) {
       await page
         .locator('.stat .label')
-        .filter({ hasText: new RegExp(`^${category}$`) })
+        .and(page.getByText(category, { exact: true }))
         .locator('..')
         .locator('..')
         .click();
       const categoryCard = page.locator('.rich-tip.interactive').filter({
-        has: page.locator('.rich-tip-title').filter({ hasText: new RegExp(`^${category}$`) })
+        has: page.locator('.rich-tip-title').and(page.getByText(category, { exact: true }))
       });
       await categoryCard.getByRole('button', { name: 'Tüm görevleri gör', exact: true }).click();
       const modal = page.locator('.kpi-task-modal');

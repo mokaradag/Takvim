@@ -9,7 +9,8 @@ export function normalizeTaskFinishOffset(value) {
     ? value : DEFAULT_TASK_FINISH_OFFSET;
 }
 
-export function taskCreationDates({ offset, calendar, referenceDate = new Date() } = {}) {
+export function taskCreationDates({ offset, calendar, referenceDate }) {
+  if (referenceDate === undefined) throw new TypeError('referenceDate is required');
   const plannedStart = typeof referenceDate === 'string'
     ? fmtISO(referenceDate)
     : businessDate(referenceDate, calendar?.timezone);

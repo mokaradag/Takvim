@@ -229,7 +229,7 @@ test('iki görev düzenleyicisi başlığı yalnızca Kaydet ile gönderir', () 
   ]) {
     const source = read(file);
     assert.match(source, /value=\{titleDraft\}/);
-    assert.match(source, /const primaryAction = \(\) => onSave/);
+    assert.match(source, /const primaryAction = \((?:wbsId = local\.wbsId)?\) => onSave/);
     assert.match(source, /disabled=\{isSaving \|\| !titleValid\}/);
     assert.doesNotMatch(source, /onBlur=\{flushTitle\}|useTaskTitleDraft\(/);
   }

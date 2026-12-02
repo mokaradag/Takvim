@@ -489,8 +489,8 @@ test('görevi görebilen ama silemeyen aktör gizli ardıl ilişkisini öğrenem
     assert.equal(response.status, 400);
     assert.equal(body.error.details.code, 'TASK_DEPENDENCY_RECONCILIATION_REQUIRED');
     assert.deepEqual(body.error.details.taskIds, [SUCCESSOR_TASK_ID], 'FULL yetkili ardılları zaten görür');
-    assert.equal(lead.db.statements.slice(statementStart).filter(({ sql, params }) => sql.includes('SELECT TOP (1) ProjectId')
-      && sql.includes('FROM dbo.MR_Tasks WITH (UPDLOCK, HOLDLOCK)') && params.entityId === HIDDEN_TASK_ID).length,
+    assert.equal(lead.db.statements.slice(statementStart).filter(({ sql, params }) => sql.includes('FROM dbo.MR_Tasks WITH (UPDLOCK, HOLDLOCK)')
+      && params.taskDeleteIntentIds === HIDDEN_TASK_ID).length,
       1, 'uzlaştırma niyet denetimindeki kilitli proje sonucunu yeniden sorgulamadan kullanır');
     // Görünürlük süzgeci aktörsüz çağrıda her öncülü düşürürdü; denetim sessizce atlanmaz, çağrı reddedilir.
     const { assertTaskDependencyReconciliationCovered } = await import('../src/server/repository/dependencyReconciliationValidation.js');

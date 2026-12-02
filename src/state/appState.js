@@ -801,6 +801,19 @@ export function canResolveTaskAssignee(state = {}, project = null) {
   return Boolean(defaultTaskAssignee(state, project));
 }
 
+function newTaskProject(state) {
+  const projects = state.projects || [];
+  if (state.workspaceMode !== WORKSPACE_MODE_PROJECT) return projects[0] || null;
+  return [...projects, ...selectAssignableProjects(state)].find((project) => project.id === state.selectedProjectId)
+    || projects[0] || null;
+}
+
+function newTaskWbsId(state, project) {
+  // Görünür ağaç yoksa projenin kök düğümü atama kapsamı kaydından okunur.
+  if (!project) return null;
+  return selectDefaultProjectWbs(state.wbs, project.id)?.id || project.rootWbsId || null;
+}
+
 /**
  * @param {object} state uygulama durumu
  * @param {Date|string} [referenceDate]
@@ -810,23 +823,15 @@ export function canResolveTaskAssignee(state = {}, project = null) {
  *   aksi hâlde yeni görev sessizce başka bir projeye düşerdi.
  * @param {object} [options] bitiş farkı ve varsa göreve özel takvim
  */
-export function createNewTask(state, referenceDate, id = `n-${Date.now()}`, explicitProject = null, { offset, calendarId } = {}) {
-  const candidates = [...(state.projects || []), ...selectAssignableProjects(state)];
-  const selectedProject = state.workspaceMode === WORKSPACE_MODE_PROJECT
-    ? candidates.find((project) => project.id === state.selectedProjectId) || null
-    : null;
-  const project = explicitProject || selectedProject || (state.projects || [])[0] || null;
+export function createNewTask(state, referenceDate = new Date(), id = `n-${Date.now()}`, explicitProject = null, { offset, calendarId } = {}) {
+  const project = explicitProject || newTaskProject(state);
   const person = defaultTaskAssignee(state, project);
   const calendar = resolveTaskCalendar({ projectId: project?.id, calendarId }, project ? [project] : [], state.calendars);
-  // Görünür ağaç yoksa projenin kök düğümü atama kapsamı kaydından okunur.
-  const defaultWbs = project
-    ? (selectDefaultProjectWbs(state.wbs, project.id) || (project.rootWbsId ? { id: project.rootWbsId } : null))
-    : null;
 
-  const task = normalizeStateTask({
+  return normalizeStateTask({
     id,
     projectId: project?.id || null,
-    wbsId: defaultWbs?.id || null,
+    wbsId: newTaskWbsId(state, project),
     proje: project?.name || '',
     task: 'Yeni görev',
     keyword: '',
@@ -841,6 +846,4 @@ export function createNewTask(state, referenceDate, id = `n-${Date.now()}`, expl
     color: project?.color || 'blue',
     deps: []
   }, state);
-
-  return task;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commitTaskDeletions, taskDeletionTarget, taskSelectionScope } from '../src/state/taskDeletion.js';
+import { commitTaskDeletions, matchesTaskDeletionTarget, taskDeletionTarget, taskSelectionScope } from '../src/state/taskDeletion.js';
 import { corporateSeed, createActualStack, CORPORATE_PROJECT_ID, CORPORATE_ROOT_WBS_ID, DEFAULT_CALENDAR_ID } from './helpers/actualStack.mjs';
 
 const SABLON = '10000000-1111-4111-8111-000000000001';
@@ -83,14 +83,17 @@ test('şablon, seçili yineleme ve başka projedeki görev tek işlemde silinir 
   assert.equal(stack.db.taskOutlookSubscriptions[2].PendingMethod, null);
   const statements = stack.db.statements.slice(start);
   assert.equal(statements.some(({ sql }) => /UPDATE dbo\.MR_Tasks\s+SET ProjectId/.test(sql)), false);
-  const deletes = statements.filter(({ sql }) => sql.includes('DELETE dbo.MR_Tasks WHERE TaskId'));
-  assert.ok(deletes.findIndex(({ params }) => params.taskId === YINELEME) < deletes.findIndex(({ params }) => params.taskId === SABLON));
+  const deletes = statements.filter(({ sql }) => sql.includes('DELETE t FROM dbo.MR_Tasks t'));
+  assert.equal(deletes.length, 1);
+  assert.deepEqual(JSON.parse(deletes[0].params.taskDeletionVersions).map(({ taskId }) => taskId), [SABLON, YINELEME, DIGER]);
+  assert.deepEqual(JSON.parse(deletedAudit.find(({ EntityId }) => EntityId === SABLON).BeforeJson).assigneeIds, [900010]);
 });
 
 test('seçili yinelemenin eski sürümü bütün silmeleri reddeder, doğru sürümle tekli silme çalışır', async (t) => {
   const stack = await createActualStack(tohum(), { corporateWbsSource: false });
   t.after(() => stack.dispose());
   const targets = hedefler(stack, [SABLON, YINELEME]);
+  const successorBefore = hedefler(stack, [KALAN])[0];
   const changed = stack.db.tasks.find(({ TaskId }) => TaskId.toLowerCase() === YINELEME);
   changed.RowVersion = Buffer.from('1111111111111111', 'hex');
   await assert.rejects(stack.repository.commitChanges({ taskDeletes: targets }), { code: 'CONFLICT' });
@@ -103,7 +106,12 @@ test('seçili yinelemenin eski sürümü bütün silmeleri reddeder, doğru sür
   assert.equal(result.ok, true, result.error?.message);
   assert.equal(stack.state.tasks.some(({ id }) => id === SABLON), true);
   assert.equal(stack.state.tasks.find(({ id }) => id === KALAN).recurrenceParentId, SABLON);
-  assert.equal(stack.state.tasks.find(({ id }) => id === KALAN).deps.length, 0);
+  const successor = stack.state.tasks.find(({ id }) => id === KALAN);
+  assert.equal(successor.deps.length, 0);
+  assert.notEqual(successor.version, successorBefore.version);
+  assert.equal(result.value.taskUpserts.find(({ id }) => id === KALAN).version, successor.version);
+  await assert.rejects(stack.repository.commitChanges({ taskDeletes: [successorBefore] }), { code: 'CONFLICT' });
+  assert.ok(stack.db.tasks.some(({ TaskId }) => TaskId.toLowerCase() === KALAN));
 });
 
 test('karma yetki, eksik kayıt, eksik sürüm ve aynı kimliğin yinelenmesi partinin tamamını reddeder', async (t) => {
@@ -134,7 +142,7 @@ test('silme sonrası işlem hatası görevleri, ilişkileri, talepleri, denetim 
   stack.db.commitHook = once;
   const failure = await commitTaskDeletions(stack.persistence, targets);
   assert.equal(failure.ok, false);
-  assert.equal(stack.db.statements.slice(start).filter(({ sql }) => sql.includes('DELETE dbo.MR_Tasks WHERE TaskId')).length, 2);
+  assert.equal(stack.db.statements.slice(start).filter(({ sql }) => sql.includes('DELETE t FROM dbo.MR_Tasks t')).length, 1);
   assert.equal(stack.db.tasks.length, 4);
   assert.equal(stack.state.tasks.length, 4);
   assert.equal(stack.db.taskDependencies.length, 2);
@@ -166,4 +174,34 @@ test('açık düzenleyici, bekleyen yama ve değişen çalışma alanı silmeden
   assert.equal(outside.error.code, 'CONFLICT');
   assert.equal(stack.db.tasks.length, 4);
   assert.equal(stack.db.auditLog.some(({ ActionCode }) => ActionCode === 'DELETE'), false);
+});
+
+test('silme onayı proje kimliğinin harf büyüklüğünden etkilenmez', () => {
+  const target = { id: SABLON, projectId: CORPORATE_PROJECT_ID.toLowerCase(), version: SURUM };
+  assert.equal(matchesTaskDeletionTarget({ ...target, projectId: target.projectId.toUpperCase() }, target), true);
+  assert.equal(matchesTaskDeletionTarget({ ...target, projectId: DIGER_PROJE }, target), false);
+  assert.equal(matchesTaskDeletionTarget({ ...target, version: 'başka sürüm' }, target), false);
+});
+
+test('bin görev için görev, sorumlu, proje, silme, denetim ve Outlook işlemleri kümeler halinde çalışır', async (t) => {
+  const seed = tohum();
+  seed.tasks = Array.from({ length: 1000 }, (_, index) => gorev(
+    `10000000-2222-4222-8222-${String(index).padStart(12, '0')}`
+  ));
+  seed.taskAssignees = seed.tasks.map(({ TaskId }) => ({ TaskId, Sicil: 900010 }));
+  seed.taskDependencies = [];
+  const stack = await createActualStack(seed, { corporateWbsSource: false });
+  t.after(() => stack.dispose());
+  const start = stack.db.statements.length;
+  const result = await commitTaskDeletions(stack.persistence, stack.state.tasks.map(taskDeletionTarget));
+  assert.equal(result.ok, true, result.error?.message);
+  assert.equal(result.value.taskDeletes.length, 1000);
+  assert.equal(stack.db.tasks.length, 0);
+  assert.equal(stack.db.taskAssignees.length, 0);
+  assert.equal(stack.db.auditLog.length, 1000);
+  const statements = stack.db.statements.slice(start);
+  assert.ok(statements.length < 40, `Silme için ${statements.length} SQL isteği gönderildi.`);
+  for (const param of ['taskDeleteIntentIds', 'taskDeletionIds', 'taskDeletionVersions', 'taskDeletionAudit', 'cancelledTaskIds']) {
+    assert.equal(statements.filter(({ params }) => Object.hasOwn(params, param)).length, 1);
+  }
 });

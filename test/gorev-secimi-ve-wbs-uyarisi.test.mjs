@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import test from 'node:test';
 import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
-import { needsTaskWbsAdvisory } from '../src/features/task-detail/taskWbsAdvisory.js';
+import { taskWbsAdvisoryRoot } from '../src/features/task-detail/taskWbsAdvisory.js';
 import { buildWbsTree } from '../src/domain/selectors/wbsSelectors.js';
 import { TASK_TABLE_PAGE_SIZE } from '../src/features/tasks/taskTablePagination.js';
 
@@ -115,6 +115,14 @@ for (const [mode, View] of [['Kapsamlı Kip', TasksView], ['Temel Kip', SimpleTa
     assert.equal(dialog(), null);
     assert.equal(requests.length, 2);
     assert.match(view.host.querySelector('.tasks-bulk-result').textContent, /2 görev silindi/);
+    const survivor = { ...task, id: '3', task: 'Kalan görev' };
+    state.workspace = { ...state.workspace, tasks: [survivor] };
+    view.render();
+    click(checkbox('Kalan görev görevini seç'));
+    click(button('Seçimi temizle'));
+    assert.equal(view.host.querySelector('.tasks-bulk-result'), null);
+    assert.ok(checkbox('Kalan görev görevini seç'));
+    assert.equal(requests.length, 2);
   });
 }
 
@@ -136,18 +144,21 @@ test('silme onayı açıkken sürüm veya yetki değişirse hiçbir görev silin
 });
 
 test('WBS uyarısı projeye, erişilebilir alt kırılımlara ve önceki atamaya göre karar verir', () => {
-  const input = { task, selectedProject: project, projectWbsTree: buildWbsTree([root, child, grandchild]), canChooseWbs: true };
-  assert.equal(needsTaskWbsAdvisory(input), true);
-  assert.equal(needsTaskWbsAdvisory({ ...input, task: { ...task, wbsId: null } }), true);
-  assert.equal(needsTaskWbsAdvisory({ ...input, task: { ...task, wbsId: grandchild.id } }), false);
-  assert.equal(needsTaskWbsAdvisory({ ...input, canChooseWbs: false }), false);
-  assert.equal(needsTaskWbsAdvisory({ ...input, projectWbsTree: [] }), false);
-  assert.equal(needsTaskWbsAdvisory({ ...input, projectWbsTree: buildWbsTree([root]) }), false);
-  assert.equal(needsTaskWbsAdvisory({ ...input, projectWbsTree: buildWbsTree([child, grandchild]) }), false);
-  assert.equal(needsTaskWbsAdvisory({ ...input, selectedProject: other }), false);
-  assert.equal(needsTaskWbsAdvisory({ ...input, savedTask: task }), false);
-  assert.equal(needsTaskWbsAdvisory({ ...input, savedTask: { ...task, wbsId: child.id } }), true);
-  assert.equal(needsTaskWbsAdvisory({ ...input, savedTask: { ...task, projectId: other.id, wbsId: otherRoot.id } }), true);
+  const input = { task, selectedProject: project, projectWbsTree: buildWbsTree([root, child, grandchild]), hasSelectedWbs: true, canChooseWbs: true };
+  assert.equal(taskWbsAdvisoryRoot(input), root.id);
+  assert.equal(taskWbsAdvisoryRoot({ ...input, task: { ...task, wbsId: null }, hasSelectedWbs: false }), root.id);
+  assert.equal(taskWbsAdvisoryRoot({ ...input, task: { ...task, wbsId: grandchild.id } }), null);
+  assert.equal(taskWbsAdvisoryRoot({ ...input, canChooseWbs: false }), null);
+  assert.equal(taskWbsAdvisoryRoot({ ...input, projectWbsTree: [] }), null);
+  assert.equal(taskWbsAdvisoryRoot({ ...input, projectWbsTree: buildWbsTree([root]) }), null);
+  assert.equal(taskWbsAdvisoryRoot({ ...input, projectWbsTree: buildWbsTree([child, grandchild]) }), null);
+  assert.equal(taskWbsAdvisoryRoot({ ...input, selectedProject: other }), null);
+  assert.equal(taskWbsAdvisoryRoot({ ...input, savedTask: task }), null);
+  assert.equal(taskWbsAdvisoryRoot({
+    ...input, task: { ...task, wbsId: 'silinen' }, savedTask: { ...task, wbsId: child.id }, hasSelectedWbs: false
+  }), root.id);
+  assert.equal(taskWbsAdvisoryRoot({ ...input, savedTask: { ...task, wbsId: child.id } }), root.id);
+  assert.equal(taskWbsAdvisoryRoot({ ...input, savedTask: { ...task, projectId: other.id, wbsId: otherRoot.id } }), root.id);
 });
 
 test('WBS seçimine dönmek taslağı ve bildirim tercihini korur, kökte kaydetme bir kez gönderilir', async (t) => {
@@ -196,6 +207,35 @@ test('WBS seçimine dönmek taslağı ve bildirim tercihini korur, kökte kaydet
   assert.equal(requests[0].input.recurrence, draft.recurrence);
   assert.equal(requests[0].options.notifyAssignees, true);
   await act(async () => complete({ ok: true, value: draft }));
+});
+
+test('düzenleme sırasında kaldırılan hedef WBS köke uygulanmadan önce onay ister', async (t) => {
+  const removed = { ...child, id: 'kaldirilan', code: '1.2', name: 'Kaldırılan iş paketi' };
+  const saved = { ...task, wbsId: child.id, description: 'Korunan açıklama' };
+  const requests = [];
+  const state = durum([saved], {
+    selectedTask: saved, wbs: [root, child, removed],
+    actions: {
+      saveTaskEdits: async (edits) => { requests.push(edits); return { ok: true, value: saved }; }
+    }
+  });
+  const view = mountDom(TaskDetailOverlay, { simple: false }, state);
+  t.after(() => view.unmount());
+  click(button('İş dağılım ağacı (WBS)', view.host));
+  const option = [...document.querySelectorAll('[role="option"]')]
+    .find((entry) => entry.textContent.includes(removed.name));
+  click(option);
+  assert.match(button('İş dağılım ağacı (WBS)', view.host).textContent, /Kaldırılan iş paketi/);
+
+  state.wbs = [root, child];
+  state.selectedTask = { ...saved };
+  view.render();
+  click(button('Kaydet', view.host));
+  assert.ok(wbsDialog());
+  assert.equal(requests.length, 0);
+  await act(async () => click(button('Bu Şekilde Kaydet', wbsDialog())));
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0], [{ id: saved.id, version: saved.version, patch: { wbsId: root.id } }]);
 });
 
 test('WBS onayı açıkken seçilen proje değişirse yeni kök onayı gerekir', (t) => {

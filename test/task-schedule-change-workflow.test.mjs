@@ -707,19 +707,20 @@ test('şablon silme FULL yetkiyle sorumlusuz yinelemeyi ayırır', async () => {
 
 test('görev silme, yıkıcı deyimlerden önce görev ve ilişki aralıklarını kilitler', () => {
   const source = readFileSync(new URL('../src/server/repository/sqlAppRepository.js', import.meta.url), 'utf8');
-  const preparation = source.indexOf('async function prepareTaskDeletions');
+  const preparation = source.indexOf('async function readTaskDeletionRows');
   const deletion = source.indexOf('async function deleteTask');
   const end = source.indexOf('async function deleteWbs');
   assert.ok(preparation >= 0 && deletion > preparation && end > deletion, 'Silme hazırlığı ve uygulaması bulunmalıdır.');
   const plan = source.slice(preparation, deletion);
   const apply = source.slice(deletion, end);
-  assert.match(plan, /taskRowForUpdate\(executor, taskId\)/);
+  assert.match(plan, /FROM dbo\.MR_Tasks t WITH \(UPDLOCK, HOLDLOCK\)/);
+  assert.match(plan, /FROM dbo\.MR_TaskAssignees ta WITH \(UPDLOCK, HOLDLOCK\)/);
+  assert.match(plan, /FROM dbo\.MR_Projects p WITH \(UPDLOCK, HOLDLOCK\)/);
   assert.match(plan, /assertTaskDeleteAccess\(actor, projectId\)/);
   assert.match(plan, /decodeVersion\(byId\.get\(taskId\)\)/);
   assert.doesNotMatch(plan, /MR_TaskDependencies/);
-  assert.match(apply, /taskAssigneeSicilsForUpdate\(executor, taskId\)[\s\S]*await req\.query/);
-  assert.match(apply, /DELETE dbo\.MR_Tasks WHERE TaskId = @taskId AND RowVersion = @version/);
-  assert.match(source, /await prepareTaskDeletions\(transaction, actor, changes\.taskDeletes\)[\s\S]*await deleteTask\(transaction, actor, deletion, correlationId\)/);
+  assert.match(apply, /DELETE t FROM dbo\.MR_Tasks t\s+JOIN @targets d ON d\.TaskId = t\.TaskId AND d\.ExpectedVersion = t\.RowVersion/);
+  assert.match(source, /await prepareTaskDeletions\(transaction, actor, changes\.taskDeletes\)[\s\S]*await deleteTasks\(transaction, actor, deletions, correlationId\)/);
 });
 
 test('WBS kataloğu görev kapsamlı projeleri satır başına görev sorgulamadan önceden hesaplar', () => {
