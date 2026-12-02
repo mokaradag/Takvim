@@ -1,16 +1,9 @@
-function cleanNames(values) {
-  return (Array.isArray(values) ? values : [])
-    .map((value) => String(value ?? '').trim())
-    .filter(Boolean);
-}
+import { alignedTaskAssigneeNames, taskAssigneeDisplayNames } from '../../domain/identity/taskAssigneePatch.js';
+
+export { taskAssigneeDisplayNames };
 
 function assigneeNameKey(value) {
   return String(value ?? '').trim();
-}
-
-export function taskAssigneeDisplayNames(task = {}) {
-  const taskScopedNames = cleanNames(task.assigneeDisplayNames);
-  return taskScopedNames.length ? taskScopedNames : cleanNames(task.sorumlu);
 }
 
 export function resolveTaskAssigneeDisplayRecords(task = {}, people = [], includeTaskScopedNames = false) {
@@ -26,19 +19,23 @@ export function resolveTaskAssigneeDisplayRecords(task = {}, people = [], includ
     taskIdentitiesByName.get(name).push(person);
     taskIdentitiesBySicil.set(employeeNo, person);
   }
-  const records = [];
-
-  for (const id of task.assigneeIds || []) {
-    const directoryPerson = peopleById.get(String(id));
+  const assigneeIds = [...new Set((task.assigneeIds || []).map(String))];
+  const records = assigneeIds.map((id) => {
+    const directoryPerson = peopleById.get(id);
     const taskPerson = taskIdentitiesBySicil.get(String(directoryPerson?.employeeNo || id));
-    const person = directoryPerson || taskPerson || null;
-    const name = person?.name || String(id);
-    records.push({ key: `person:${id}`, id, name, person });
     const identities = taskIdentitiesByName.get(taskPerson?.name);
-    if (identities) identities.splice(identities.indexOf(taskPerson), 1);
-  }
+    const matching = identities?.indexOf(taskPerson) ?? -1;
+    if (matching >= 0) identities.splice(matching, 1);
+    const person = directoryPerson || taskPerson || null;
+    return { key: `person:${id}`, id, name: person?.name, person };
+  });
+  const alignedNames = alignedTaskAssigneeNames(task, assigneeIds, records.map((record) => record.name));
+  records.forEach((record, index) => {
+    record.name ||= alignedNames[index] || record.id;
+  });
+  if (alignedNames.length) return records;
 
-  const names = includeTaskScopedNames ? taskAssigneeDisplayNames(task) : cleanNames(task.sorumlu);
+  const names = taskAssigneeDisplayNames(task, includeTaskScopedNames);
   const visibleNameCounts = new Map();
   for (const record of records) {
     const nameKey = assigneeNameKey(record.name);

@@ -1,3 +1,24 @@
+function cleanNames(values) {
+  return (Array.isArray(values) ? values : [])
+    .map((value) => String(value ?? '').trim())
+    .filter(Boolean);
+}
+
+export function taskAssigneeDisplayNames(task = {}, includeTaskScopedNames = true) {
+  const taskScopedNames = includeTaskScopedNames ? cleanNames(task.assigneeDisplayNames) : [];
+  return taskScopedNames.length ? taskScopedNames : cleanNames(task.sorumlu);
+}
+
+export function alignedTaskAssigneeNames(task, assigneeIds, knownNames) {
+  const names = taskAssigneeDisplayNames(task);
+  // Maskeli kayıtlar varken ad ve Sicil dizileri aynı sıraya sahip olmayabilir.
+  // Konumsal eşleme yalnızca eksiksiz dizilerde ve bilinen adlar uyuştuğunda güvenlidir.
+  const complete = Number(task.assigneeCount ?? assigneeIds.length) === assigneeIds.length
+    && names.length === assigneeIds.length
+    && knownNames.every((name, index) => !name || String(name).trim() === names[index]);
+  return complete ? names : [];
+}
+
 function hasOwn(value, field) {
   return Boolean(value) && Object.prototype.hasOwnProperty.call(value, field);
 }

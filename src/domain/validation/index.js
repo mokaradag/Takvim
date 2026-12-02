@@ -1,4 +1,5 @@
 import { normalizePriorityId } from '../constants/index.js';
+import { alignedTaskAssigneeNames } from '../identity/taskAssigneePatch.js';
 
 const TASK_REFERENCE_INDEX = Symbol('taskReferenceIndex');
 
@@ -163,13 +164,23 @@ export function normalizeTaskReferences(task, context = {}) {
     : explicitAssigneeNames.filter((name) => peopleByName.has(name));
   const hasTaskScopedCoAssignees = taskScopedAssigneeNames.length > 0
     && Number(task.assigneeCount ?? assigneeIds.length) > directoryAssigneeNames.length;
-  const retainedAvatars = canonicalAssigneePatch && Array.isArray(task.assigneeAvatarIdentities)
-    ? task.assigneeAvatarIdentities.filter((identity) => assigneeIds.includes(String(identity?.employeeNo)))
-    : null;
-  const namesBySicil = retainedAvatars && new Map(retainedAvatars.map(({ employeeNo, name }) => [String(employeeNo), name]));
-  const assigneeNames = canonicalAssigneePatch
-    ? assigneeIds.map((id) => peopleById.get(id)?.name || namesBySicil?.get(id) || id)
-    : (hasTaskScopedCoAssignees ? taskScopedAssigneeNames : directoryAssigneeNames);
+  let assigneeNames = hasTaskScopedCoAssignees ? taskScopedAssigneeNames : directoryAssigneeNames;
+  let retainedAvatars = null;
+  if (canonicalAssigneePatch) {
+    const source = context.assigneeDisplaySource ?? task;
+    const sourceIds = [...new Set((Array.isArray(source.assigneeIds) ? source.assigneeIds : []).map(String))];
+    const sourceAvatars = Array.isArray(source.assigneeAvatarIdentities) ? source.assigneeAvatarIdentities : [];
+    const namesBySicil = new Map(sourceAvatars
+      .filter((identity) => identity?.employeeNo && identity?.name)
+      .map(({ employeeNo, name }) => [String(employeeNo), name]));
+    const alignedNames = alignedTaskAssigneeNames(source, sourceIds,
+      sourceIds.map((id) => namesBySicil.get(id) || peopleById.get(id)?.name));
+    alignedNames.forEach((name, index) => namesBySicil.set(sourceIds[index], name));
+    assigneeNames = assigneeIds.map((id) => peopleById.get(id)?.name || namesBySicil.get(id) || id);
+    if (Array.isArray(task.assigneeAvatarIdentities)) {
+      retainedAvatars = task.assigneeAvatarIdentities.filter((identity) => assigneeIds.includes(String(identity?.employeeNo)));
+    }
+  }
 
   const requestedWbs = task.wbsId ? wbsById.get(task.wbsId) : null;
   const validRequestedWbs = requestedWbs && requestedWbs.projectId === project?.id ? requestedWbs : null;

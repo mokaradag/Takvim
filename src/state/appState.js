@@ -394,11 +394,11 @@ function withInitialLifecycle(state, task) {
   return withCompletionStamp(context, task.id, task);
 }
 
-export function normalizeStateTask(task, state, taskScopedAssigneeIds) {
+export function normalizeStateTask(task, state, taskScopedAssigneeIds, assigneeDisplaySource) {
   const persistentTask = { ...task };
   delete persistentTask.assigneeMutation;
   delete persistentTask.resetActualDates;
-  return normalizeTaskRecord(persistentTask, { ...taskContext(state), taskScopedAssigneeIds });
+  return normalizeTaskRecord(persistentTask, { ...taskContext(state), taskScopedAssigneeIds, assigneeDisplaySource });
 }
 
 function deleteId(value) {
@@ -671,17 +671,15 @@ export function appStateReducer(state, action) {
         // Yama açıkça Sicil kimliklerini taşıyorsa bunlar kesin kaynaktır: binlerce
         // çalışan arasında aynı ada sahip kişiler ad eşlemesinde eleniyor ve görev
         // ataması sessizce kayboluyordu.
-        if (Object.prototype.hasOwnProperty.call(action.patch, 'sorumlu') && !patchHasAssigneeIds) {
-          delete next.assigneeIds;
-        } else if (patchHasAssigneeIds) {
-          next.assigneeIdsCanonical = true;
-        }
+        const patchHasAssigneeNames = Object.prototype.hasOwnProperty.call(action.patch, 'sorumlu');
+        if (patchHasAssigneeNames && !patchHasAssigneeIds) delete next.assigneeIds;
+        if (patchHasAssigneeIds || patchHasAssigneeNames) next.assigneeIdsCanonical = true;
         if (Object.prototype.hasOwnProperty.call(action.patch, 'proje')
           && !Object.prototype.hasOwnProperty.call(action.patch, 'projectId')) {
           delete next.projectId;
           delete next.wbsId;
         }
-        updatedTask = normalizeStateTask(next, state, task.assigneeIds);
+        updatedTask = normalizeStateTask(next, state, task.assigneeIds, task);
         return updatedTask;
       });
       const projectChanged = Boolean(updatedTask && previousTask && updatedTask.projectId !== previousTask.projectId);

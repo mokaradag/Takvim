@@ -126,6 +126,43 @@ test('yerel sorumlu yamaları adları, sayıyı ve fotoğraf kimliklerini yeni l
   }
 });
 
+test('Sicil yaması fotoğrafsız görünür sorumlunun adını önceki görevden korur', () => {
+  const state = { ...context, tasks: [{
+    id: 'task-1',
+    projectId: 'project-1',
+    assigneeIds: ['300', '401', '402'],
+    assigneeCount: 3,
+    assigneeDisplayNames: ['Tekil Ad', 'Rehber Dışı', 'Diğer Görevli']
+  }] };
+  const task = appStateReducer(state, {
+    type: 'task/update', id: 'task-1', patch: { assigneeIds: ['402', '300', '200'] }
+  }).tasks[0];
+  assert.deepEqual(task.assigneeIds, ['402', '300', '200']);
+  assert.deepEqual(task.sorumlu, ['Diğer Görevli', 'Tekil Ad', 'Aynı Ad']);
+  assert.deepEqual(task.assigneeDisplayNames, task.sorumlu);
+});
+
+test('adla yapılan yerel atama değişikliği eski sorumlu özetini ve fotoğrafları temizler', () => {
+  const state = { ...context, tasks: [{
+    id: 'task-1',
+    projectId: 'project-1',
+    assigneeIds: ['200', '401'],
+    assigneeCount: 2,
+    assigneeDisplayNames: ['Aynı Ad', 'Rehber Dışı'],
+    assigneeAvatarIdentities: [{ employeeNo: '401', name: 'Rehber Dışı' }]
+  }] };
+  for (const [names, ids] of [[['Tekil Ad'], ['300']], [[], []]]) {
+    const task = appStateReducer(state, {
+      type: 'task/update', id: 'task-1', patch: { sorumlu: names }
+    }).tasks[0];
+    assert.deepEqual(task.assigneeIds, ids);
+    assert.deepEqual(task.sorumlu, names);
+    assert.deepEqual(task.assigneeDisplayNames, names);
+    assert.equal(task.assigneeCount, ids.length);
+    assert.deepEqual(task.assigneeAvatarIdentities, []);
+  }
+});
+
 test("görev çekmecesi açık kayda kadar normal yamayı hazırlıkta tutar", () => {
   const source = read('src/features/task-detail/TaskDetailOverlay.jsx');
 

@@ -124,6 +124,41 @@ test('sorumlu düzenlemesi rehberde çözülemeyen kimlik ve adları korur', () 
   assert.deepEqual(removed.sorumlu, ['Rehber Dışı Görevli']);
 });
 
+test('yinelenen Sicil aynı adlı maskeli sorumlunun fotoğraf kaydını tüketmez', () => {
+  const task = {
+    assigneeIds: [1001, '1001'],
+    assigneeCount: 2,
+    assigneeDisplayNames: ['Aynı Ad', 'Aynı Ad'],
+    assigneeAvatarIdentities: [
+      { employeeNo: '1001', name: 'Aynı Ad' },
+      { employeeNo: '1002', name: 'Aynı Ad' }
+    ]
+  };
+  const records = resolveTaskAssigneeDisplayRecords(task, [], true);
+  assert.deepEqual(records.map(({ id, person }) => [id == null ? null : String(id), person?.employeeNo]),
+    [['1001', '1001'], [null, '1002']]);
+});
+
+test('fotoğraf kimliği olmayan görünür sorumlular bir kez gösterilir ve Sicil ile kaldırılır', () => {
+  const people = [{ id: '1001', name: 'Ayşe Görevli' }];
+  const names = ['Ayşe Görevli', 'Rehber Dışı Görevli', 'Diğer Görevli'];
+  const task = { assigneeIds: ['1001', '1002', '1003'], assigneeCount: 3, assigneeDisplayNames: names, sorumlu: names };
+
+  for (const readOnly of [false, true]) {
+    const records = resolveTaskAssigneeDisplayRecords(task, people, readOnly);
+    assert.deepEqual(records.map(({ id, name }) => [id, name]),
+      [['1001', names[0]], ['1002', names[1]], ['1003', names[2]]]);
+  }
+  const patch = taskAssigneeMutationPatch(task, people, ['1001', '1003']);
+  assert.deepEqual(patch.assigneeDisplayNames, [names[0], names[2]]);
+  assert.deepEqual(patch.sorumlu, [names[0], names[2]]);
+
+  const partial = { assigneeIds: ['1001', '1002'], assigneeCount: 3, assigneeDisplayNames: [names[0], 'Maskeli Ad'] };
+  const records = resolveTaskAssigneeDisplayRecords(partial, people, true);
+  assert.deepEqual(records.map(({ id, name }) => [id, name]),
+    [['1001', names[0]], ['1002', '1002'], [null, 'Maskeli Ad']]);
+});
+
 test('çözülemeyen sorumlu adıyla çakışan rehber kişisi yeniden aday gösterilmez', () => {
   const people = [
     { id: '2001', name: '  Rehber Dışı Görevli  ' },
