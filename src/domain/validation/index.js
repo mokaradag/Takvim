@@ -145,17 +145,24 @@ export function normalizeTaskReferences(task, context = {}) {
   const taskScopedAssigneeNames = (Array.isArray(task.assigneeDisplayNames) ? task.assigneeDisplayNames : [])
     .map((name) => String(name || '').trim())
     .filter(Boolean);
+  // Sunucunun bu görevde gösterdiği Siciller genel rehberden daha geniş olabilir.
+  // Düzenleme sırasında bu kapsamı önceki görev sağlar; yama kendine kapsam veremez.
+  const scopedIds = Array.isArray(context.taskScopedAssigneeIds)
+    ? new Set(context.taskScopedAssigneeIds.map((id) => typeof id === 'number' ? String(id) : id))
+    : null;
   const canonicalAssigneePatch = task.assigneeIdsCanonical === true;
   const hasCanonicalAssigneeIds = Array.isArray(task.assigneeIds)
-    && (task.assigneeIds.length > 0 || canonicalAssigneePatch || explicitAssigneeNames.length === 0);
+    && (task.assigneeIds.length > 0 || canonicalAssigneePatch || explicitAssigneeNames.length === 0
+      || (scopedIds && Array.isArray(task.assigneeDisplayNames)));
   const assigneeIds = hasCanonicalAssigneeIds
-    ? [...new Set(task.assigneeIds.map(String).filter((id) => peopleById.has(id)))]
+    ? [...new Set(task.assigneeIds.map(String).filter((id) => peopleById.has(id)
+      || (scopedIds?.has(id) && /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 2147483647)))]
     : [...new Set(explicitAssigneeNames.map((name) => peopleByName.get(name)?.id).filter(Boolean))];
   const directoryAssigneeNames = hasCanonicalAssigneeIds
     ? assigneeIds.map((id) => peopleById.get(id)?.name).filter(Boolean)
     : explicitAssigneeNames.filter((name) => peopleByName.has(name));
   const hasTaskScopedCoAssignees = taskScopedAssigneeNames.length > 0
-    && Number(task.assigneeCount ?? assigneeIds.length) > assigneeIds.length;
+    && Number(task.assigneeCount ?? assigneeIds.length) > directoryAssigneeNames.length;
   const assigneeNames = hasTaskScopedCoAssignees ? taskScopedAssigneeNames : directoryAssigneeNames;
 
   const requestedWbs = task.wbsId ? wbsById.get(task.wbsId) : null;

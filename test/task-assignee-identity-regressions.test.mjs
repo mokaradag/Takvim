@@ -73,6 +73,28 @@ test("eski yinelenen ad başvurusu keyfî çalışana eşlenmez", () => {
   assert.deepEqual(normalized.sorumlu, []);
 });
 
+test('görev kapsamındaki Sicil korunur, yama yeni Sicili görünüm verileriyle yetkilendiremez', () => {
+  const task = {
+    assigneeIds: ['300', '401', '402', '0', '2147483648', 'hatalı'],
+    assigneeIdsCanonical: true,
+    assigneeCount: 2,
+    assigneeDisplayNames: ['Tekil Ad', 'Rehber Dışı'],
+    assigneeAvatarIdentities: [{ name: 'Rehber Dışı', employeeNo: '402' }]
+  };
+  const scoped = { ...context, taskScopedAssigneeIds: [401, '0', '2147483648', 'hatalı'] };
+  const result = normalizeTaskReferences(task, scoped);
+  assert.deepEqual(result.assigneeIds, ['300', '401']);
+  assert.deepEqual(result.sorumlu, ['Tekil Ad', 'Rehber Dışı']);
+});
+
+test('boş yetkili kimlik listesi yeniden normalleştirmede aynı adlı rehber kişisini atamaz', () => {
+  const scoped = { ...context, taskScopedAssigneeIds: [] };
+  const task = { assigneeIds: [], assigneeDisplayNames: ['Tekil Ad'], assigneeCount: 1 };
+  const first = normalizeTaskReferences(task, scoped);
+  assert.deepEqual(first.sorumlu, ['Tekil Ad']);
+  assert.deepEqual(normalizeTaskReferences(first, scoped).assigneeIds, []);
+});
+
 test("görev çekmecesi açık kayda kadar normal yamayı hazırlıkta tutar", () => {
   const source = read('src/features/task-detail/TaskDetailOverlay.jsx');
 

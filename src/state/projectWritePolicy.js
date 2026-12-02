@@ -158,7 +158,10 @@ export function resolveTaskMutationAccess(state = {}, taskId, patch = {}) {
   ));
   const canEditSelfRecurrence = selfRecurrence && !hasRecurrenceChildren;
   const limitedCreator = isTaskCreator && !hasFullSourceProject;
-  const creatorCanAssign = limitedCreator && hasProjectTaskWrite && !hasHiddenAssignees;
+  // Görevde görünen bir Sicil yöneticinin personel atama kapsamı dışında kalabilir.
+  const inAssignmentScope = (id) => state.assignmentScopeSicils?.includes(String(id));
+  const creatorCanAssign = limitedCreator && hasProjectTaskWrite && !hasHiddenAssignees
+    && (task.assigneeIds || []).every(inAssignmentScope);
   const assigneeWorkOnly = Boolean(task.isCurrentUserAssignee) && !limitedCreator
     && (!hasProjectTaskWrite || (hasHiddenAssignees && !hasFullSourceProject));
   const canManageRecurrence = hasFullSourceProject || selfRecurrence;
@@ -200,7 +203,10 @@ export function resolveTaskMutationAccess(state = {}, taskId, patch = {}) {
       'plannedHours', 'actualHours', 'budget', 'spent'
     ]);
     if (canEditSelfRecurrence) protectedFields.delete('recurrence');
-    if (creatorCanAssign) protectedFields.delete('assigneeIds');
+    if (creatorCanAssign && (!Object.hasOwn(patch || {}, 'assigneeIds')
+      || (Array.isArray(patch.assigneeIds) && patch.assigneeIds.every(inAssignmentScope)))) {
+      protectedFields.delete('assigneeIds');
+    }
     const field = Object.keys(patch || {}).find((key) => protectedFields.has(key));
     if (field) {
       return {

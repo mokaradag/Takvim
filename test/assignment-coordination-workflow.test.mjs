@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { executeTaskCreation } from '../src/state/taskCreationPolicy.js';
+import { commitTaskEditorEdits } from '../src/state/taskEditorCommit.js';
 import { createActualStack, DEFAULT_CALENDAR_ID } from './helpers/actualStack.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
@@ -414,6 +416,59 @@ test('onay görev SÜRÜMÜNÜ ilerletir; açık duran düzenleyici sorumluyu si
       (error) => error.code === 'CONFLICT'
     );
     assert.deepEqual(assigneesOf(stack, TASK_ID), [ORDINARY, EXTERNAL].sort((a, b) => a - b));
+  } finally { await stack.dispose(); }
+});
+
+test('görevi oluşturan kullanıcı iki atama onayından sonra içeriği ve tarihleri tekrar kaydedebilir', async () => {
+  const stack = await createActualStack(seed(), { sicil: ORDINARY, corporateWbsSource: false });
+  try {
+    const creation = await executeTaskCreation({
+      state: stack.state, mutate: stack.persistence.mutate, id: '44444444-4444-4444-8444-00000000000a',
+      input: { projectId: PROJECT_ID, task: 'Ortak saha çalışması' }
+    });
+    assert.equal(creation.scope, 'ASSIGNEE_CREATE');
+    assert.equal(creation.result.ok, true, creation.result.error?.message);
+    const taskId = creation.created.id;
+    const current = () => stack.state.tasks.find((task) => task.id === taskId);
+    const save = (patch) => commitTaskEditorEdits(stack.persistence, () => stack.state,
+      [{ id: taskId, version: current().version, patch }]);
+    assert.equal((await save({ description: 'İlk kayıt' })).ok, true);
+    const stale = current();
+    const request = await store.createAssignmentCoordination({
+      taskId: stack.actualId(taskId), assigneeSicils: [EXTERNAL, SAME_NAME_B], message: 'İki birimden destek gerekiyor.'
+    });
+    assert.deepEqual(assigneesOf(stack, taskId), [ORDINARY]);
+    for (const item of request.items) {
+      const approved = await asUser(UNIT_MANAGER, () => store.decideAssignmentCoordination(item.id, { decision: 'APPROVE' }));
+      assert.equal(approved.outcome, 'APPROVED');
+    }
+    const expectedIds = [ORDINARY, EXTERNAL, SAME_NAME_B].map(String);
+    assert.deepEqual(assigneesOf(stack, taskId).map(String), expectedIds);
+    await assert.rejects(stack.repository.commitChanges({ taskUpserts: [{ ...stale, task: 'Eski taslak' }] }),
+      (error) => error.code === 'CONFLICT');
+    const assignments = stack.db.taskAssignees.map((row) => ({ ...row }));
+    const approvals = stack.db.taskAssignmentCoordinations.map((row) => ({ ...row }));
+    await stack.reload();
+    assert.equal(stack.state.projects.find((project) => project.id === PROJECT_ID).accessLevel, 'PARTIAL');
+    assert.equal(stack.state.people.some((person) => expectedIds.slice(1).includes(person.id)), false);
+    const patch = {
+      task: 'Saha denetimi', description: 'Denetim başladı.', status: 'in_progress', progress: 45,
+      priority: 'high', plannedStart: '2026-07-20', plannedFinish: '2026-07-24',
+      actualStart: '2026-07-21', targetFinish: '2026-07-28'
+    };
+    for (const edit of [patch, { status: 'done', actualFinish: '2026-07-24', progress: 100 }]) {
+      const saved = await save(edit);
+      assert.equal(saved.ok, true, saved.error?.message);
+      for (const task of [saved.value.taskUpserts[0], current()]) {
+        assert.deepEqual(task.assigneeIds, expectedIds);
+        for (const [field, value] of Object.entries(edit)) assert.equal(task[field], value, field);
+      }
+    }
+    await stack.reload();
+    assert.equal(current().actualFinish, '2026-07-24');
+    assert.deepEqual(current().assigneeIds, expectedIds);
+    assert.deepEqual(stack.db.taskAssignees, assignments);
+    assert.deepEqual(stack.db.taskAssignmentCoordinations, approvals);
   } finally { await stack.dispose(); }
 });
 

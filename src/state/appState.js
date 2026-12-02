@@ -339,7 +339,7 @@ function createStateFromSnapshot(snapshot = {}, previous = createLoadingState())
     previous.tasks,
     meterCalendarScans({ remainingDays: 5_000_000 }, () => (Array.isArray(snapshot.tasks) ? snapshot.tasks : []).map((task) => {
       const previousTask = previousTasks.get(task.id);
-      return normalizeTaskRecord(task, { ...context, countByWeeks: true, previousTask,
+      return normalizeTaskRecord(task, { ...context, taskScopedAssigneeIds: task.assigneeIds, countByWeeks: true, previousTask,
         previousCalendar: previousTask ? resolveTaskCalendar(previousTask, previous.projects, previous.calendars) : null });
     }))
   );
@@ -394,11 +394,11 @@ function withInitialLifecycle(state, task) {
   return withCompletionStamp(context, task.id, task);
 }
 
-export function normalizeStateTask(task, state) {
+export function normalizeStateTask(task, state, taskScopedAssigneeIds) {
   const persistentTask = { ...task };
   delete persistentTask.assigneeMutation;
   delete persistentTask.resetActualDates;
-  return normalizeTaskRecord(persistentTask, taskContext(state));
+  return normalizeTaskRecord(persistentTask, { ...taskContext(state), taskScopedAssigneeIds });
 }
 
 function deleteId(value) {
@@ -533,7 +533,7 @@ function applyCommittedChanges(state, changes = {}) {
     state.tasks.filter((task) => !scrubbedProjectIds.has(task.projectId)),
     taskUpserts.filter((task) => !scrubbedProjectIds.has(task.projectId)),
     changes.taskDeletes || [],
-    (task) => normalizeStateTask(task, taskState),
+    (task) => normalizeStateTask(task, taskState, task.assigneeIds),
     { prependNew: true }
   );
   const tasks = removePredecessorReferences(appliedTasks, invalidated);
@@ -681,7 +681,7 @@ export function appStateReducer(state, action) {
           delete next.projectId;
           delete next.wbsId;
         }
-        updatedTask = normalizeStateTask(next, state);
+        updatedTask = normalizeStateTask(next, state, task.assigneeIds);
         return updatedTask;
       });
       const projectChanged = Boolean(updatedTask && previousTask && updatedTask.projectId !== previousTask.projectId);

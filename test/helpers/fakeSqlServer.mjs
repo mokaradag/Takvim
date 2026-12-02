@@ -427,6 +427,17 @@ function creatorIdentityVisible(db, task, sicil, { hasFullScope = false, canAssi
         && grant.AccessLevel === 'READ' && sameGuid(grant.ProjectId, candidate.ProjectId))));
 }
 
+function taskAssigneeIdentityVisible(db, task, project, assigneeSicil, sicil, isAdmin) {
+  const broadVisibility = isAdmin
+    || (project.SourceType === 'MANUAL' && project.LeadSicil === sicil)
+    || (project.SourceType === 'CORPORATE' && db.corporateProjectAccess.some((row) => row.Sicil === sicil
+      && String(row.ProjectCode).toUpperCase() === String(project.ProjectCode || '').toUpperCase()))
+    || db.projectAccess.some((row) => row.IsActive && row.Sicil === sicil
+      && ['FULL', 'READ'].includes(row.AccessLevel) && sameGuid(row.ProjectId, task.ProjectId));
+  return broadVisibility || assigneeSicil === sicil || Number(task.CreatedBySicil) === Number(sicil)
+    || db.executiveScope.some((scope) => scope.ManagerSicil === sicil && scope.EmployeeSicil === assigneeSicil);
+}
+
 function taskScopedAssigneeRows(db, taskIds, sicil, isAdmin, { exposeTaskScopedAvatar = false } = {}) {
   // Üretim sorgusu ORDER BY ta.TaskId, ta.Sicil uygular.
   const ordered = [...db.taskAssignees].sort((left, right) =>
@@ -436,14 +447,7 @@ function taskScopedAssigneeRows(db, taskIds, sicil, isAdmin, { exposeTaskScopedA
     const task = db.tasks.find((row) => sameGuid(row.TaskId, entry.TaskId));
     const project = task ? projectById(db, task.ProjectId) : null;
     if (!task || !project?.IsActive) return [];
-    const broadVisibility = isAdmin
-      || (project.SourceType === 'MANUAL' && project.LeadSicil === sicil)
-      || (project.SourceType === 'CORPORATE' && db.corporateProjectAccess.some((row) => row.Sicil === sicil
-        && String(row.ProjectCode).toUpperCase() === String(project.ProjectCode || '').toUpperCase()))
-      || db.projectAccess.some((row) => row.IsActive && row.Sicil === sicil
-        && ['FULL', 'READ'].includes(row.AccessLevel) && sameGuid(row.ProjectId, task.ProjectId));
-    const identityVisible = broadVisibility || entry.Sicil === sicil || Number(task.CreatedBySicil) === Number(sicil)
-      || db.executiveScope.some((scope) => scope.ManagerSicil === sicil && scope.EmployeeSicil === entry.Sicil);
+    const identityVisible = taskAssigneeIdentityVisible(db, task, project, entry.Sicil, sicil, isAdmin);
     const currentUserAssigned = db.taskAssignees.some((assignment) => sameGuid(assignment.TaskId, task.TaskId)
       && assignment.Sicil === sicil);
     if (!identityVisible && !currentUserAssigned) return [];
@@ -2059,16 +2063,10 @@ function runQuery(db, statement, params, { database }) {
     && sqlText.includes('WHERE ta.TaskId = @taskId')) {
     const task = taskById(db, params.taskId);
     const project = task ? projectById(db, task.ProjectId) : null;
-    const broadVisibility = Boolean(params.isAdmin)
-      || (project?.SourceType === 'MANUAL' && project.LeadSicil === params.sicil)
-      || (project?.SourceType === 'CORPORATE' && db.corporateProjectAccess.some((entry) => entry.Sicil === params.sicil
-        && String(entry.ProjectCode).toUpperCase() === String(project?.ProjectCode || '').toUpperCase()))
-      || db.projectAccess.some((entry) => entry.IsActive && entry.Sicil === params.sicil
-        && sameGuid(entry.ProjectId, task?.ProjectId) && ['FULL', 'READ'].includes(entry.AccessLevel));
+    if (!project?.IsActive) return result([[]]);
     return result([db.taskAssignees
       .filter((entry) => sameGuid(entry.TaskId, params.taskId))
-      .filter((entry) => broadVisibility || entry.Sicil === params.sicil
-        || db.executiveScope.some((scope) => scope.ManagerSicil === params.sicil && scope.EmployeeSicil === entry.Sicil))
+      .filter((entry) => taskAssigneeIdentityVisible(db, task, project, entry.Sicil, params.sicil, params.isAdmin))
       .map((entry) => ({ Sicil: entry.Sicil }))]);
   }
 

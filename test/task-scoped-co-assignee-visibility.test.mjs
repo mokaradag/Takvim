@@ -219,6 +219,32 @@ test('kendi oluşturduğu görevin yetkili künye kimliği snapshot ve mutasyon 
   }
 });
 
+test('atamadan çıkarılan oluşturucu aynı adlı sorumluların Sicillerini korur', async () => {
+  const data = seed();
+  data.tasks[0].CreatedBySicil = CURRENT_ASSIGNEE;
+  data.taskAssignees[0].Sicil = OWNER;
+  data.people.find((person) => person.Sicil === CO_ASSIGNEE).DisplayName = 'Proje Sahibi';
+  const stack = await createActualStack(data, { sicil: CURRENT_ASSIGNEE, corporateWbsSource: false });
+  try {
+    const task = stack.state.tasks[0];
+    assert.equal(task.isCurrentUserAssignee, false);
+    assert.equal(resolveTaskMutationAccess(stack.state, task.id).scope, 'CREATOR');
+    assert.deepEqual(task.assigneeIds, [String(OWNER), String(CO_ASSIGNEE)]);
+    assert.deepEqual(task.sorumlu, ['Proje Sahibi', 'Proje Sahibi']);
+    assert.equal(stack.state.people.some((person) => person.id === String(CO_ASSIGNEE)), false);
+    const incomplete = { ...task, assigneeIds: [String(OWNER)], assigneeMutation: false };
+    await assert.rejects(stack.repository.commitChanges({ taskUpserts: [incomplete] }),
+      (error) => error.code === 'FORBIDDEN');
+    const visibilityQuery = stack.db.statements.find(({ sql }) => /SELECT ta\.Sicil\s+FROM dbo\.MR_TaskAssignees ta\s+JOIN/.test(sql)
+      && sql.includes('WHERE ta.TaskId = @taskId'));
+    assert.match(visibilityQuery?.sql || '', /OR t\.CreatedBySicil = @sicil/);
+    const saved = await stack.persistence.updateTask(task.id, { targetFinish: '2026-09-14' });
+    assert.equal(saved.ok, true, saved.error?.message);
+    assert.deepEqual(stack.state.tasks[0].assigneeIds, task.assigneeIds);
+    assert.deepEqual(stack.state.tasks[0].sorumlu, task.sorumlu);
+  } finally { await stack.dispose(); }
+});
+
 test('rehber adı bulunmayan kapsam dışı eş sorumlunun Sicili ad yerine açığa çıkmaz', async () => {
   const missingDirectoryEntry = seed();
   missingDirectoryEntry.people = missingDirectoryEntry.people.filter((person) => person.Sicil !== CO_ASSIGNEE);
