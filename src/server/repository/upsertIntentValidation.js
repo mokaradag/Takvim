@@ -176,6 +176,18 @@ export async function assertUpsertIntentMatchesPersistence(executor, changes = {
   return storedTaskProjects;
 }
 
+async function taskDeleteProjectsForUpdate(executor, entries) {
+  const request = executor.request();
+  request.input('taskDeleteIntentIds', sql.NVarChar(sql.MAX), entries.map(({ id }) => id).join(','));
+  const { recordset } = await request.query(`
+    SELECT TaskId, ProjectId
+    FROM dbo.MR_Tasks WITH (UPDLOCK, HOLDLOCK)
+    WHERE TaskId IN (SELECT CONVERT(uniqueidentifier, value) FROM STRING_SPLIT(@taskDeleteIntentIds, ','))
+    ORDER BY TaskId;
+  `);
+  return new Map(recordset.map(({ TaskId, ProjectId }) => [canonicalActualId(TaskId), canonicalActualId(ProjectId)]));
+}
+
 export async function assertDeleteIntentMatchesPersistence(executor, changes = {}, actor = null) {
   const storedTaskProjects = new Map();
   for (const target of DELETE_TARGETS) {
@@ -183,10 +195,12 @@ export async function assertDeleteIntentMatchesPersistence(executor, changes = {
       .map(normalizedDelete)
       .sort((left, right) => String(left.id).localeCompare(String(right.id)));
 
+    if (!entries.length) continue;
+    const taskProjects = target.entityType === 'TASK' ? await taskDeleteProjectsForUpdate(executor, entries) : null;
     for (const entry of entries) {
       const id = String(entry.id);
-      const projectId = await targetProjectForUpdate(executor, target, id);
-      if (projectId && target.entityType === 'TASK') storedTaskProjects.set(id, projectId);
+      const projectId = taskProjects ? taskProjects.get(id) : await targetProjectForUpdate(executor, target, id);
+      if (projectId && taskProjects) storedTaskProjects.set(id, projectId);
       const issue = findDeleteIntentIssue({
         exists: Boolean(projectId) && await observableTo(executor, actor, target.entityType, id, projectId),
         version: entry.version,

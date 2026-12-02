@@ -473,8 +473,10 @@ export function planRecurringOccurrences(template, rule, {
 
   const spans = finishes ? recurrenceSpans(template, calendar) : null;
 
-  const seen = new Set();
+  const templateOccurrenceDate = template.recurrenceOccurrenceDate || fmtISO(startDate);
   const plan = [];
+  const seen = new Set();
+  const templateStart = fmtISO(startDate);
   // HAM yineleme sırası ayrı sayılır. COUNT kuralın kendi yineleme sayısıdır:
   // kaydırma iki ham yinelemeyi aynı iş gününe düşürdüğünde eskiden kopya
   // eleniyor ve döngü kuralın DIŞINDAKİ bir sonraki yinelemeyi tüketerek sayıyı
@@ -492,9 +494,10 @@ export function planRecurringOccurrences(template, rule, {
       break;
     }
 
-    const shifted = shiftCalendar && !isWorkingDay(date, shiftCalendar)
-      ? moveToWorkingDay(date, shiftCalendar, 1)
-      : date;
+    const occurrenceDate = fmtISO(date);
+    const isTemplate = occurrenceDate === templateOccurrenceDate;
+    const shifted = isTemplate ? startDate
+      : shiftCalendar && !isWorkingDay(date, shiftCalendar) ? moveToWorkingDay(date, shiftCalendar, 1) : date;
     // Kaydırılan gün sınırın dışına taşarsa o yineleme kalıcılaştırılmaz;
     // kuralın yineleme sırası yine de tüketilmiştir.
     if (hardEnd && shifted > hardEnd) continue;
@@ -502,16 +505,13 @@ export function planRecurringOccurrences(template, rule, {
 
     // Kaydırma iki yinelemeyi aynı güne düşürebilir; aynı gün iki kez üretilmez.
     const iso = fmtISO(shifted);
-    if (seen.has(iso)) continue;
+    if (seen.has(iso) || (!isTemplate && iso === templateStart)) continue;
     seen.add(iso);
 
     plan.push({
       index: plan.length,
-      // Serinin DEĞİŞMEZ kimliği ham yineleme günüdür (RFC 5545 `RECURRENCE-ID`
-      // karşılığı). Şablonun kendi günü çalışma takvimi nedeniyle kaydırılsa
-      // bile bu değer değişmez; şablon kimliği böylece korunur ve birinci
-      // yineleme ikinci kez üretilmez.
-      occurrenceDate: fmtISO(date),
+      // Ham yineleme günü kimliği, şablonun kalıcı plan günü ise yerini belirler.
+      occurrenceDate,
       plannedStart: iso,
       ...(spans ? {
         plannedFinish: spanFinishIso(shifted, spans.duration, calendar),

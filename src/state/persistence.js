@@ -303,8 +303,8 @@ export function createTaskPatchCoalescer(flushPatch, { delayMs = 250 } = {}) {
   }
 
   /** Kaydedilmemiş düzenleme: kuyrukta bekleyen ya da reddedilip saklanan. */
-  function hasUnsavedChanges() {
-    return pending.size > 0 || inFlight.size > 0 || failed.size > 0;
+  function hasUnsavedChanges(ids = null) {
+    return ids ? ids.some((id) => pending.has(id) || inFlight.has(id) || failed.has(id)) : hasPending() || hasFailedChanges();
   }
 
   function hasFailedChanges(ids = null) {
@@ -532,10 +532,12 @@ export function createStateMutationOrchestrator({
     }
   });
 
-  const commitChanges = (operation, changes) => queue.enqueue(async () => {
+  const commitChanges = (operation, changesOrFactory) => queue.enqueue(async () => {
     applyStateAction({ type: 'persistence/start', operation });
     try {
-      const preparedChanges = hydrateKnownVersions(changes, getState());
+      const current = getState();
+      const changes = typeof changesOrFactory === 'function' ? changesOrFactory(current) : changesOrFactory;
+      const preparedChanges = hydrateKnownVersions(changes, current);
       const committed = await repository.commitChanges(preparedChanges);
       applyStateAction({
         type: 'persistence/success',
@@ -543,13 +545,18 @@ export function createStateMutationOrchestrator({
         savedAt: now(),
         clearWbsError: true
       });
+      // Başarıya ulaşan yeniden deneme yalnızca aynı işleme ait eski hatayı temizler.
+      if (getState().saveError?.operation === operation) applyStateAction({ type: 'persistence/clear-error' });
       return { ok: true, value: committed };
     } catch (error) {
-      const normalized = normalizeRepositoryError(error, {
-        code: REPOSITORY_ERROR_CODES.MUTATION_FAILED,
-        message: 'Değişiklik kaydedilemedi.',
+      const normalized = {
+        ...normalizeRepositoryError(error, {
+          code: REPOSITORY_ERROR_CODES.MUTATION_FAILED,
+          message: 'Değişiklik kaydedilemedi.',
+          operation
+        }),
         operation
-      });
+      };
       applyStateAction({ type: 'persistence/failure', error: normalized });
       return { ok: false, error: { kind: 'persistence', ...normalized } };
     }
@@ -580,7 +587,7 @@ export function createStateMutationOrchestrator({
     // Kaydedilmemiş düzenleme var mı? Gecikmeli birleştirme kuyruğunda bekleyen
     // yamalar ve reddedilip saklanan yamalar birlikte sayılır: sekme
     // kapatılırken uyarmak ve yeniden denemeyi önermek için kullanılır.
-    hasPendingChanges() { return taskPatches.hasUnsavedChanges(); },
+    hasPendingChanges(ids = null) { return taskPatches.hasUnsavedChanges(ids); },
     hasFailedTaskUpdates(ids = null) { return taskPatches.hasFailedChanges(ids); },
     cancelTaskFieldUpdates(id, fields) { taskPatches.cancelFields(id, fields); },
     retryFailedTaskUpdates(options = {}) { return taskPatches.retryFailed(options); },

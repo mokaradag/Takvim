@@ -89,16 +89,17 @@ test('yeni görev düğmesi yalnızca taslak açar, kalıcı yazma Kaydet eylemi
   assert.match(provider.slice(saveStart, saveEnd), /persistence\.mutate/);
   assert.match(provider, /resolveTaskCreationAccess\(stateRef\.current, task\.projectId\)/);
   assert.match(provider, /creation\.ok \? creation\.scope : null/);
-  assert.match(provider, /withCompletionStamp\(draftState, draft\.task\.id, input \|\| draft\.task\)/);
+  assert.match(provider, /withCompletionStamp\(draftState, draft\.task\.id, \{ \.\.\.draft\.task, \.\.\.input \}\)/);
   const activeDraftCheck = provider.indexOf("String(taskCreationDraftRef.current?.task?.id || '') !== String(draft.task.id)", saveStart);
   const draftClear = provider.indexOf('taskCreationDraftRef.current = null;', activeDraftCheck);
   assert.ok(activeDraftCheck > saveStart && draftClear > activeDraftCheck);
 
-  assert.match(detailOverlay, /const canManageDraft = creationDraft\?\.scope === 'FULL' \|\| creationDraft\?\.scope === 'ASSIGNMENT'/);
-  assert.match(detailOverlay, /canChooseWbs=\{isCreating \? Boolean\(creationDraft\.scope\)/);
+  assert.match(detailOverlay, /const canManageDraft = creationScope === 'FULL' \|\| creationScope === 'ASSIGNMENT'/);
+  assert.match(detailOverlay, /canChooseWbs=\{isCreating\s*\? Boolean\(creationScope\) && creationScope !== 'ASSIGNMENT'/);
 
+  assert.match(advancedDrawer, /const primaryAction = \(wbsId = local\.wbsId\) => onSave\?\.\(/);
+  assert.match(simpleDrawer, /const primaryAction = \(\) => onSave\?\.\(/);
   for (const drawer of [advancedDrawer, simpleDrawer]) {
-    assert.match(drawer, /const primaryAction = \(\) => onSave\?\.\(/);
     assert.match(drawer, /'Kaydet'/);
     assert.doesNotMatch(drawer, /'Tamam'/);
   }
@@ -136,6 +137,45 @@ test('taslak sıfırlama onayı reddedilince sağlayıcı görevi değiştirmez'
   assert.equal(confirmations, 1);
   assert.deepEqual(view.output.props.value.taskCreationDraft, before);
   assert.equal(writes, 0);
+});
+
+test('Kapsamlı Kipte tercih ve proje sonradan değişse de Kaydet gösterilen ve düzenlenen tarihleri korur', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-02T09:00:00Z') });
+  const storage = globalThis.localStorage;
+  globalThis.localStorage = memoryStorage();
+  t.after(() => {
+    if (storage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = storage;
+  });
+  const repository = createMockRepository({
+    projects: [{ id: 'p1', name: 'Birinci proje' }, { id: 'p2', name: 'İkinci proje' }],
+    tasks: [{ id: 'eski', projectId: 'p1', task: 'Önceki görev', plannedStart: '2026-10-14', plannedFinish: '2026-10-19', targetFinish: '2026-10-21' }],
+    wbs: [], people: [], calendars: [], baselines: [], taskBaselineSnapshots: []
+  });
+  const view = mountComponent(AppStateProvider, { repository });
+  t.after(() => view.unmount());
+  await setImmediate();
+  view.render();
+  const state = () => view.output.props.value;
+  assert.equal(state().defaultTaskFinishOffset, 0);
+  state().setDefaultTaskFinishOffset(3);
+  view.render();
+  const draft = await state().actions.beginTaskDraft({ projectId: 'p1' });
+  assert.deepEqual([draft.value.plannedStart, draft.value.plannedFinish, draft.value.targetFinish],
+    ['2026-12-02', '2026-12-05', '2026-12-05']);
+  await state().actions.updateTaskDraft(draft.value.id, { plannedFinish: '2026-12-04', targetFinish: '2026-12-08' });
+  await state().actions.updateTaskDraft(draft.value.id, { projectId: 'p2' });
+  state().setDefaultTaskFinishOffset(7);
+  view.render();
+  const saved = await state().actions.saveTaskDraft({ task: 'Kaydedilen taslak' });
+  assert.equal(saved.ok, true, saved.error?.message);
+  assert.equal(saved.value.projectId, 'p2');
+  assert.deepEqual([saved.value.plannedStart, saved.value.plannedFinish, saved.value.targetFinish],
+    ['2026-12-02', '2026-12-04', '2026-12-08']);
+  const next = await state().actions.beginTaskDraft({ projectId: 'p2' });
+  assert.equal(next.value.plannedFinish, '2026-12-09');
+  view.render();
+  assert.equal(state().tasks.find(({ id }) => id === 'eski').targetFinish, '2026-10-21');
 });
 
 test('açıkça temizlenen proje başka bir projeye düşmeden reddedilir', async () => {

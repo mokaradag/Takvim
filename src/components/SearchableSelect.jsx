@@ -35,11 +35,15 @@ export function SearchableSelect({
   compact = false,
   allowClear = false,
   clearLabel = 'Seçimi temizle',
-  clearValue = ''
+  clearValue = '',
+  buttonRef = null,
+  popoverRef = null
 }) {
   const rootRef = useRef(null);
-  const triggerRef = useRef(null);
-  const panelRef = useRef(null);
+  const internalTriggerRef = useRef(null);
+  const triggerRef = buttonRef || internalTriggerRef;
+  const internalPanelRef = useRef(null);
+  const panelRef = popoverRef || internalPanelRef;
   const inputRef = useRef(null);
   const listRef = useRef(null);
   const [open, setOpen] = useState(false);
@@ -76,7 +80,7 @@ export function SearchableSelect({
       },
       { width: window.innerWidth / scale, height: window.innerHeight / scale }
     ));
-  }, []);
+  }, [triggerRef]);
 
   useLayoutEffect(() => {
     if (!open) return undefined;
@@ -100,7 +104,7 @@ export function SearchableSelect({
     };
     document.addEventListener('mousedown', closeOnOutsideClick);
     return () => document.removeEventListener('mousedown', closeOnOutsideClick);
-  }, [open]);
+  }, [open, panelRef]);
 
   useEffect(() => {
     if (!open) return;

@@ -26,6 +26,7 @@ import {
 import { CalendarScanBudgetExceededError, MAX_WORKING_DAY_SPAN, addWorkingDays, meterCalendarScans } from '../src/scheduling/calendars/index.js';
 import { calculatePlannedDurationDays } from '../src/scheduling/plans/index.js';
 import { addDays, fmtISO } from '../src/scheduling/dates/index.js';
+import { createRecurringTasks } from '../src/state/recurringTaskCreation.js';
 import { findCommitScalarIssue } from '../src/server/repository/commitScalarValidation.js';
 
 const WORK_WEEK = { workingDays: [1, 2, 3, 4, 5], holidays: [] };
@@ -185,32 +186,21 @@ test('COUNT ham yineleme sırasına, kaydırma ve tekilleştirmeden ÖNCE uygula
   assert.deepEqual(plan.map((item) => item.occurrenceDate), ['2026-08-21', '2026-08-22']);
 });
 
-test('kaydırılan şablon günü serinin birinci yinelemesi olmayı sürdürür', () => {
-  // Cumartesi başlayan `COUNT=3` günlük seri Pzt–Cum takviminde Pzt/Sal/Çar
-  // planlanır. Şablonun kendi günü (Cmt) kaydığı için eski davranışta hiçbir
-  // yinelemeyle eşleşmiyor, üç yinelemenin tamamı ŞABLONA EK olarak üretiliyor
-  // ve seri üç yerine dört kayda çıkıyordu.
+test('çalışılmayan gündeki şablon serinin ilk üyesidir ve sonraki iş gününü tüketmez', () => {
   const template = { plannedStart: '2026-08-22', plannedDurationDays: 1 };
   const plan = planRecurringOccurrences(
     template,
     { freq: 'WEEKLY', byWeekday: ['SA'], count: 3 },
     { calendar: WORK_WEEK }
   );
-  // Planlanan başlangıçlar Pazartesi'ye kayar; ham yineleme günleri Cumartesi kalır.
-  assert.deepEqual(plan.map((item) => item.plannedStart), ['2026-08-24', '2026-08-31', '2026-09-07']);
+  assert.deepEqual(plan.map((item) => item.plannedStart), ['2026-08-22', '2026-08-31', '2026-09-07']);
   assert.deepEqual(plan.map((item) => item.occurrenceDate), ['2026-08-22', '2026-08-29', '2026-09-05']);
-  // Şablonun ham günü plandadır: üretim onu ikinci kez oluşturmaz.
-  assert.ok(plan.some((item) => item.occurrenceDate === template.plannedStart));
 
-  const materialized = new Set([template.plannedStart]);
-  const generated = plan.filter((item) => !materialized.has(item.occurrenceDate));
-  assert.equal(generated.length, 2, 'şablon dışında yalnızca iki yeni görev üretilir');
-
-  // Günlük seride üç ham yineleme (Cmt/Paz/Pzt) tek iş gününe düşer: şablonun
-  // günü zaten üretilmiş sayıldığı için hiç yeni görev oluşmaz.
+  // Pazar ve Pazartesi aynı iş gününe düşer. Cumartesi şablonu yerinde kalır.
   const dailyPlan = planRecurringOccurrences(template, { freq: 'DAILY', count: 3 }, { calendar: WORK_WEEK });
-  assert.deepEqual(dailyPlan.map((item) => item.occurrenceDate), ['2026-08-22']);
-  assert.equal(dailyPlan.filter((item) => !materialized.has(item.occurrenceDate)).length, 0);
+  assert.deepEqual(dailyPlan.map((item) => [item.occurrenceDate, item.plannedStart]), [
+    ['2026-08-22', '2026-08-22'], ['2026-08-23', '2026-08-24']
+  ]);
 });
 
 test('seri istenen sayıda eksik yinelemeyi üretecek kadar ilerler', () => {
@@ -598,6 +588,27 @@ test('yinelemeleri olan şablon başka projeye taşınamaz', async () => {
   } finally {
     await stack.dispose();
   }
+});
+
+test('hafta sonu şablonundan üretilen ilk iş günü yinelemesini sunucu kabul eder', async (t) => {
+  const stack = await createActualStack(corporateSeed());
+  t.after(() => stack.dispose());
+  const saturday = '2026-12-05';
+  assert.equal((await stack.persistence.commitChanges('project/create', manualProjectChanges())).ok, true);
+  const created = await stack.persistence.commitChanges('task/create', {
+    taskUpserts: [seriesTask({
+      recurrence: 'FREQ=DAILY;COUNT=2', plannedStart: saturday, plannedFinish: saturday, targetFinish: saturday
+    })]
+  });
+  assert.equal(created.ok, true, created.error?.message);
+  const template = stack.state.tasks.find((task) => task.id === TASK_ID);
+  assert.equal(template.plannedStart, saturday);
+  const occurrences = createRecurringTasks(stack.state, template);
+  assert.deepEqual(occurrences.map(({ recurrenceOccurrenceDate, plannedStart }) => [recurrenceOccurrenceDate, plannedStart]),
+    [['2026-12-06', '2026-12-07']]);
+  const saved = await stack.persistence.commitChanges('task/series', { taskUpserts: occurrences });
+  assert.equal(saved.ok, true, saved.error?.message);
+  assert.deepEqual(createRecurringTasks(stack.state, template), []);
 });
 
 test('şablon silindiğinde yinelemeler ayrılır, silinmez', async () => {

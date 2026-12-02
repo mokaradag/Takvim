@@ -24,6 +24,7 @@ export function SidebarUserPanel({
   simpleMode,
   onChooseMode,
   sidebarPinned,
+  showSidebarPin = true,
   onToggleSidebarPin,
   signOutState
 }) {
@@ -33,6 +34,9 @@ export function SidebarUserPanel({
   const name = resolveUserDisplayName(currentUser);
   const department = resolveUserDepartmentLabel(currentUser);
   const employeeNo = currentUser?.employeeNo || currentUser?.sicil || null;
+
+  const sidebarControlLabel = sidebarPinned ? 'Kenar çubuğu sabitlemesini kaldır' : 'Kenar çubuğunu açık sabitle';
+  const SidebarIcon = sidebarPinned ? Icons.Pin : Icons.PinOff;
 
   return (
     <div className="sidebar-user-panel">
@@ -74,16 +78,18 @@ export function SidebarUserPanel({
       </div>
       <div className="sidebar-meta-row">
         <div className="sidebar-version"><span>MERGEN Rota</span><span>· Sürüm 1.0</span></div>
-        <button
-          type="button"
-          className={`sidebar-pin-button${sidebarPinned ? ' active' : ''}`}
-          onClick={onToggleSidebarPin}
-          aria-pressed={sidebarPinned}
-          title={sidebarPinned ? 'Kenar çubuğu sabitlemesini kaldır' : 'Kenar çubuğunu açık sabitle'}
-          aria-label={sidebarPinned ? 'Kenar çubuğu sabitlemesini kaldır' : 'Kenar çubuğunu açık sabitle'}
-        >
-          {sidebarPinned ? <Icons.Pin size={13} /> : <Icons.PinOff size={13} />}
-        </button>
+        {showSidebarPin && (
+          <button
+            type="button"
+            className={`sidebar-pin-button${sidebarPinned ? ' active' : ''}`}
+            onClick={onToggleSidebarPin}
+            aria-pressed={sidebarPinned}
+            title={sidebarControlLabel}
+            aria-label={sidebarControlLabel}
+          >
+            <SidebarIcon size={15} />
+          </button>
+        )}
       </div>
       {signOutError && (
         <span role="alert" className="sidebar-signout-error">{signOutError}</span>

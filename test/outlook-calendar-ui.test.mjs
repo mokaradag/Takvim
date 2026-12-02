@@ -395,15 +395,19 @@ test('düzenlenebilir paneller Outlook eylemini kaydedilmemiş değişiklik uyar
   }
 });
 
-test('Görevler tablosu toplu seçim sütunu ve toplu eylem çubuğu taşır', () => {
-  const source = read('src/features/tasks/TasksView.jsx');
-  assert.match(source, /<OutlookBulkAction tasks=\{selectedTasks\}/);
-  assert.match(source, /aria-label="Sayfadaki görevleri seç"/);
-  assert.match(source, /görevini seç/);
-  // Seçim kutusu satır tıklamasını yutar: kutuyu işaretlemek paneli açmaz.
-  assert.match(source, /className="tasks-select-cell" onClick=\{\(e\) => e\.stopPropagation\(\)\}/);
-  // Boş tablo satırı yeni sütunu da kapsar.
-  assert.match(source, /colSpan=\{13\}/);
+test('iki görev tablosu Outlook ile aynı seçim ve eylem bileşenlerini kullanır', () => {
+  const toolbar = read('src/features/tasks/TaskBulkActions.jsx');
+  const checkbox = read('src/features/tasks/TaskTableSelectionCheckboxes.jsx');
+  assert.match(toolbar, /<OutlookBulkAction tasks=\{selectedTasks\}/);
+  assert.match(checkbox, /aria-label="Sayfadaki görevleri seç"/);
+  assert.match(checkbox, /görevini seç/);
+  for (const name of ['TasksView', 'SimpleTasksView']) {
+    const source = read(`src/features/tasks/${name}.jsx`);
+    assert.match(source, /<TaskBulkActions/);
+    assert.match(source, /<PageSelectionCheckbox/);
+    assert.match(source, /className="tasks-select-cell" onClick=\{\(\w+\) => \w+\.stopPropagation\(\)\}/);
+    assert.match(source, /colSpan=\{(?:13|SIMPLE_TASK_COLUMNS.length \+ 2)\}/);
+  }
 });
 
 test('istemci katmanı SMTP yapılandırmasını ve alıcı adresini hiç görmez', () => {

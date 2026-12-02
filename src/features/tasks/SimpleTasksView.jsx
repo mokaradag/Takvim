@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { DateFilterableTH } from '../../components/DateFilterableTH';
 import { Icons } from '../../components/icons';
@@ -25,6 +25,10 @@ import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization
 import { TaskOrganizationFilterControls } from './TaskOrganizationFilterControls.jsx';
 import { useSharedTaskOrganizationFilter } from './TaskOrganizationFilterContext.jsx';
 import { useTaskOrganizationFilter } from './useTaskOrganizationFilter.js';
+import { taskSelectionScope } from '../../state/taskDeletion.js';
+import { PageSelectionCheckbox, RowSelectionCheckbox } from './TaskTableSelectionCheckboxes.jsx';
+import { TaskBulkActions } from './TaskBulkActions.jsx';
+import { useTaskTableSelection } from './useTaskTableSelection.js';
 import { compareAssigneesBySicil } from './taskDisplayValues.js';
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
 import { ganttAssigneeGroup } from '../gantt/ganttAssignees.js';
@@ -54,7 +58,7 @@ export function SimpleTasksView({ onNewTask }) {
   const people = usePeople();
   const assignableProjects = useTaskAssignableProjects();
   const appState = useAppState();
-  const { openTask, deleteTask } = useTaskActions();
+  const { openTask, deleteTask, deleteTasks } = useTaskActions();
   const { selection: organizationFilter, setSelection: onOrganizationFilterChange } = useSharedTaskOrganizationFilter();
   const initialFilterState = useMemo(() => createEmptySimpleTaskFilterState(), []);
   const [search, setSearch] = useState(initialFilterState.search);
@@ -134,6 +138,8 @@ export function SimpleTasksView({ onNewTask }) {
   }, [organization.filteredTasks, search, filters, sort, projectById, referenceDay, personLookup]);
   const paginationKey = `${JSON.stringify(organization.selection)}\u001f${search}\u001f${JSON.stringify(filters)}\u001f${sort.key}\u001f${sort.dir}`;
   const paged = useTaskTablePagination(visible, paginationKey);
+  const searchRef = useRef(null);
+  const taskSelection = useTaskTableSelection(visible, paged.rows, taskSelectionScope(appState));
 
   const hasFilters = Boolean(hasOrgSelection(organization.selection)
     || search
@@ -153,6 +159,7 @@ export function SimpleTasksView({ onNewTask }) {
         <div className="topbar-search simple-tasks-search">
           <Icons.Search size={14} />
           <input
+            ref={searchRef}
             placeholder="Görev, proje, sorumlu veya kısa açıklama ara"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -190,14 +197,26 @@ export function SimpleTasksView({ onNewTask }) {
         </button>
       </div>
 
+      <TaskBulkActions
+        selection={taskSelection}
+        projects={projects}
+        onDelete={deleteTasks}
+        actualDataMode={appState.session?.dataMode === 'actual'}
+        restoreFocusRef={searchRef}
+      />
+
       <div className="card simple-tasks-card">
         <div className="simple-tasks-scroll">
           <table className="tbl simple-tasks-table" aria-label="Temel Kip Görevler">
             <colgroup>
-              {[16, 34, 12, 8, 6, 10, 8, 6].map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}
+              {['var(--task-selection-width)', '14%', undefined, '11%', '82px', '68px', '108px', '82px', '60px']
+                .map((width, index) => <col key={index} style={{ width }} />)}
             </colgroup>
             <thead>
               <tr>
+                <th className="tasks-select-col">
+                  <PageSelectionCheckbox selection={taskSelection} rowCount={paged.rows.length} />
+                </th>
                 <FilterableTH label="Proje" sortKey={sortFor('proje')} onSort={setSortFor('proje')}
                   filter={filters.proje} onFilter={(value) => setFilter('proje', value)} filterType="multi" filterOptions={projectOptions} />
                 <FilterableTH label="Görev" sortKey={sortFor('task')} onSort={setSortFor('task')}
@@ -217,7 +236,7 @@ export function SimpleTasksView({ onNewTask }) {
             </thead>
             <tbody>
               {visible.length === 0 && (
-                <tr><td colSpan={SIMPLE_TASK_COLUMNS.length + 1} className="empty">Eşleşen görev bulunamadı.</td></tr>
+                <tr><td colSpan={SIMPLE_TASK_COLUMNS.length + 2} className="empty">Eşleşen görev bulunamadı.</td></tr>
               )}
               {paged.rows.map((task) => {
                 const priority = resolvePriority(task.priority);
@@ -226,6 +245,9 @@ export function SimpleTasksView({ onNewTask }) {
                 const deleteAccess = resolveTaskDeleteAccess(taskMutationState, task.id);
                 return (
                   <tr key={task.id} data-task-id={task.id} onClick={() => openTask(task)} style={{ cursor: 'pointer' }}>
+                    <td className="tasks-select-cell" onClick={(event) => event.stopPropagation()}>
+                      <RowSelectionCheckbox task={task} selection={taskSelection} />
+                    </td>
                     <td>
                       <div className="row" style={{ gap: 8, minWidth: 0 }}>
                         <span style={{ width: 8, height: 8, borderRadius: 99, background: projectColorVar(task.proje), flexShrink: 0 }} />

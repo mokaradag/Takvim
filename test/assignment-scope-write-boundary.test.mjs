@@ -23,7 +23,7 @@ import {
 } from './helpers/actualStack.mjs';
 
 import { parseDisplayDate } from '../src/components/dateInputFormat.js';
-import { ownsSimpleModePlan } from '../src/features/task-detail/simpleTaskPlan.js';
+import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { plainTextToHtml } from '../src/features/reminders/plainTextHtml.js';
 import { planTemplateStartAlignment } from '../src/features/task-detail/recurrenceTemplateAlignment.js';
 import { canDeleteTask, resolveTaskCreationProject } from '../src/state/projectWritePolicy.js';
@@ -563,13 +563,30 @@ test('KISMİ yönetici görünümü kapsam dışı eş sorumlu kimliğini veya a
 
 /* ── 6. Temel Kip planı ─────────────────────────────────────────── */
 
-test('Temel Kip düzenlemesi Kapsamlı Kipte kurulmuş planın sahibi değildir', () => {
-  // Üç tarih eşitse plan Temel Kipte kurulmuştur ve birlikte taşınabilir.
-  assert.equal(ownsSimpleModePlan({ plannedStart: '2026-08-20', plannedFinish: '2026-08-20', targetFinish: '2026-08-20' }), true);
-  // Plan tarihleri ayrıştıysa Kapsamlı Kipe aittir; Temel Kip onu ezmemelidir.
-  assert.equal(ownsSimpleModePlan({ plannedStart: '2026-08-10', plannedFinish: '2026-08-18', targetFinish: '2026-08-20' }), false);
-  // Hiç plan tarihi yoksa Temel Kip alanı serbestçe kurabilir.
-  assert.equal(ownsSimpleModePlan({ targetFinish: '2026-08-20' }), true);
+test('Temel Kipte termin düzenlemesi tek günlük, çok günlük ve plansız görevlerin planını korur', async () => {
+  const { SimpleTaskDrawer } = await import('../src/features/task-detail/SimpleTaskDrawer.jsx');
+  globalThis[CLIENT_STATE] = { tasks: [], projects: [], people: [], assignmentScopeSicils: [], actions: {} };
+  try {
+    for (const plan of [
+      { plannedStart: '2026-08-20', plannedFinish: '2026-08-20' },
+      { plannedStart: '2026-08-10', plannedFinish: '2026-08-18' },
+      {}
+    ]) {
+      const updates = [];
+      const task = { id: 't1', task: 'Örnek görev', targetFinish: '2026-08-20', ...plan };
+      const drawer = mountComponent(SimpleTaskDrawer, { task, onUpdate: (_id, patch) => updates.push(patch) });
+      try {
+        const input = findElement(drawer.output, (node) => node.props?.value === '2026-08-20' && node.props.allowEmpty);
+        assert.ok(input, 'Termin tarih alanı bulunmalıdır.');
+        input.props.onChange('2026-08-24');
+        assert.deepEqual(updates, [{ targetFinish: '2026-08-24' }]);
+      } finally {
+        drawer.unmount();
+      }
+    }
+  } finally {
+    delete globalThis[CLIENT_STATE];
+  }
 });
 
 /* ── 7. Tarih girişi ────────────────────────────────────────────── */

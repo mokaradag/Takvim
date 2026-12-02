@@ -500,7 +500,8 @@ export const OUTLOOK_ENQUEUE_TASK_CANCEL_SQL = `
       NextAttemptAt = NULL,
       LastFailureCode = NULL,
       UpdatedAt = SYSUTCDATETIME()
-  WHERE TaskId = @taskId AND IsActive = 1 AND CancelRequested = 0;`;
+  WHERE TaskId IN (SELECT CONVERT(uniqueidentifier, value) FROM STRING_SPLIT(@cancelledTaskIds, ','))
+    AND IsActive = 1 AND CancelRequested = 0;`;
 
 /**
  * Proje künyesi değiştiğinde o projenin görevlerine ait abonelikler kuyruğa

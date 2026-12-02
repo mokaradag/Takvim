@@ -371,7 +371,7 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
   .tasks-toolbar,
   .simple-tasks-toolbar { flex-wrap: wrap; }
   .tasks-toolbar-search,
-  .simple-tasks-search { flex-basis: 100%; max-width: none; }
+  .simple-tasks-search { flex-basis: 100%; min-width: 0; max-width: none; }
   .task-org-overflow-panel { left: 0; right: auto; }
   .task-org-filters-compact { flex-direction: column; align-items: stretch; }
 }
@@ -653,13 +653,30 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
 }
 /* Toplu seçim sütunu sıra numarasından da dardır ve dar alanda korunur:
    seçim olmadan toplu eylem hiç kullanılamaz. */
-.tasks-table .tasks-select-col,
-.tasks-table .tasks-select-cell {
-  width: 30px;
-  padding-inline: 4px;
+.tasks-table,
+.simple-tasks-table { --task-selection-width: 34px; }
+.tbl .tasks-select-col,
+.tbl .tasks-select-cell {
+  position: sticky;
+  left: 0;
+  width: var(--task-selection-width);
+  padding-inline: 0;
   text-align: center;
+  background: var(--bg-elev);
 }
-.tasks-select-box { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; }
+.tbl th.tasks-select-col { z-index: calc(var(--z-sticky) + 2); }
+.tbl td.tasks-select-cell { z-index: 3; }
+.tbl tbody tr:hover .tasks-select-cell { background: var(--bg-hover); }
+.tasks-select-hit {
+  display: inline-grid;
+  width: 30px;
+  min-height: 26px;
+  place-items: center;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.tasks-select-box { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.tasks-select-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tasks-table .tasks-date-cell { font-size: 12px; white-space: nowrap; }
 /* Başlıklar SARMALANMAZ: sütun alt sınırları daraltıldığında "Başlangıç" gibi
    etiketler hece hece kırılıyor ve satır yüksekliği iki katına çıkıyordu.

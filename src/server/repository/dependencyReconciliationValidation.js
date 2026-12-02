@@ -45,6 +45,10 @@ export async function assertTaskDependencyReconciliationCovered(executor, change
   if (!actor) throw new TypeError('Dependency reconciliation requires the authorized actor.');
   const taskUpserts = [...(changes.taskUpserts || [])]
     .sort((left, right) => String(left.id).localeCompare(String(right.id)));
+  // Yalnızca silme isteğinde bağımlılıkları SQL işlemi uzlaştırır ve sağ kalan
+  // görevleri yetkili yanıtla döndürür. İstemciden bu görevlerin tam satırlarını
+  // istemek, silmeyle ilgisiz alanları eski bir anlık görüntüyle yazdırabilir.
+  if (!taskUpserts.length) return;
   const taskDeleteIds = (changes.taskDeletes || []).map(deleteId).filter(Boolean);
   const invalidatedPredecessorIds = new Set(taskDeleteIds);
 

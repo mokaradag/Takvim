@@ -168,7 +168,13 @@ export function createMockRepository(seed = DEFAULT_SEED, options = {}) {
       candidate.projects = applyCollectionChanges(candidate.projects || [], normalized.projectUpserts, normalized.projectDeletes);
       const invalidated = invalidatedPredecessorIds(beforeTasks, normalized.taskUpserts, normalized.taskDeletes);
       const appliedTasks = applyCollectionChanges(candidate.tasks || [], normalized.taskUpserts, normalized.taskDeletes, { prependNew: true });
-      candidate.tasks = removePredecessorReferences(appliedTasks, invalidated);
+      const deletedTasks = new Set(normalized.taskDeletes);
+      const detachedTasks = new Set();
+      candidate.tasks = removePredecessorReferences(appliedTasks, invalidated).map((task) => {
+        if (!deletedTasks.has(task.recurrenceParentId)) return task;
+        detachedTasks.add(task.id);
+        return { ...task, recurrenceParentId: null, recurrenceOccurrenceDate: null };
+      });
       candidate.wbs = applyCollectionChanges(candidate.wbs || [], normalized.wbsUpserts, normalized.wbsDeletes);
       // Etiket kataloğu değiştiğinde görev anahtar sözcükleri Gerçek Sistem'de
       // olduğu gibi DEPO sınırında hizalanır; iki veri kipi aynı planı uygular.
@@ -186,7 +192,9 @@ export function createMockRepository(seed = DEFAULT_SEED, options = {}) {
         }
         candidate.tasks = nextTasks;
       }
-      const requestedTaskIds = new Set([...normalized.taskUpserts.map((task) => task.id), ...propagatedTaskIds]);
+      const requestedTaskIds = new Set([
+        ...normalized.taskUpserts.map((task) => task.id), ...propagatedTaskIds, ...detachedTasks
+      ]);
       const committedTaskUpserts = candidate.tasks.filter((task) => (
         requestedTaskIds.has(task.id) || dependenciesChanged(beforeTasksById.get(task.id), task)
       ));

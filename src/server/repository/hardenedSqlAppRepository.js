@@ -126,10 +126,6 @@ async function assertActiveProjectMutationTargets(executor, changes) {
     const before = hasVersion(task.version) ? await rowForUpdate(executor, 'MR_Tasks', 'TaskId', task.id, 'Görev kimliği') : null;
     if (before) await requireActiveProject(rowId(before.ProjectId));
   }
-  for (const entry of changes.taskDeletes) {
-    const before = await rowForUpdate(executor, 'MR_Tasks', 'TaskId', entry.id, 'Görev kimliği');
-    if (before) await requireActiveProject(rowId(before.ProjectId));
-  }
 }
 
 async function assertActiveCalendarReferences(executor, changes) {
@@ -308,6 +304,7 @@ function taskReferenceMessage(issue) {
 }
 
 async function planTaskCommits(executor, changes) {
+  if (!changes.taskUpserts.length) return changes;
   const actor = await loadTransactionAuthorizationContext(executor);
   const normalizedUpserts = changes.taskUpserts.map((task) => ({
     ...task,
@@ -393,7 +390,7 @@ async function planTaskCommits(executor, changes) {
 
 async function assertAcyclicTaskDependencies(executor, changes) {
   const dependencyUpserts = changes.taskUpserts.filter((task) => task.dependencyMutation !== false);
-  if (!dependencyUpserts.length && !changes.taskDeletes.length) return;
+  if (!dependencyUpserts.length) return;
 
   const changedTaskRows = new Map();
   const affectedProjectIds = new Set();

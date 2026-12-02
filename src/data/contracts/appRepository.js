@@ -56,6 +56,9 @@
  * @property {() => Promise<void>} [flush]
  */
 
+// Kalıcılık isteğinde tek bir koleksiyon için üst sınır.
+export const MAX_COMMIT_COLLECTION_ENTRIES = 1000;
+
 export const REPOSITORY_ERROR_CODES = Object.freeze({
   LOAD_FAILED: 'LOAD_FAILED',
   MUTATION_FAILED: 'MUTATION_FAILED',

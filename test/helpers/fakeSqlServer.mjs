@@ -1241,6 +1241,19 @@ function runOutlookQuery(db, sqlText, params) {
     return result([[]]);
   }
 
+  if (sqlText.includes('STRING_SPLIT(@cancelledTaskIds')) {
+    const cancelled = new Set(params.cancelledTaskIds.split(',').map(guid));
+    for (const entry of rows) {
+      if (!cancelled.has(guid(entry.TaskId)) || entry.IsActive !== 1 || entry.CancelRequested) continue;
+      entry.PendingMethod = 'CANCEL';
+      entry.QueueSeq += 1;
+      entry.AttemptCount = 0;
+      entry.NextAttemptAt = null;
+      entry.LastFailureCode = null;
+    }
+    return result([[]]);
+  }
+
   if (sqlText.includes('WHERE TaskId = @taskId AND IsActive = 1')) {
     const method = sqlText.includes("SET PendingMethod = 'CANCEL'") ? 'CANCEL' : 'REQUEST';
     for (const entry of rows) {
@@ -2307,34 +2320,62 @@ function runQuery(db, statement, params, { database }) {
     db.wbs = db.wbs.filter((row) => !sameGuid(row.WbsId, params.wbsId));
     return result([[{ Affected: 1 }]]);
   }
-  if (sqlText.includes('IF NOT EXISTS (SELECT 1 FROM dbo.MR_Tasks WHERE TaskId = @taskId AND RowVersion = @version)')) {
-    const task = taskById(db, params.taskId);
-    if (!task || !sameVersion(task.RowVersion, params.version)) {
-      throw new Error("STALE_TASK");
-    }
+  if (sqlText.includes('STRING_SPLIT(@taskDeleteIntentIds')) {
+    const targets = new Set(params.taskDeleteIntentIds.split(',').map(guid));
+    return result([db.tasks.filter((task) => targets.has(guid(task.TaskId)))
+      .map(({ TaskId, ProjectId }) => ({ TaskId, ProjectId }))]);
+  }
+  if (sqlText.includes('STRING_SPLIT(@taskDeletionIds')) {
+    const targets = new Set(params.taskDeletionIds.split(',').map(guid));
+    const tasks = db.tasks.filter((task) => targets.has(guid(task.TaskId)));
+    const projectIds = new Set(tasks.map((task) => guid(task.ProjectId)));
+    return result([
+      tasks.map((task) => ({ ...task })),
+      db.taskAssignees.filter((entry) => targets.has(guid(entry.TaskId))),
+      db.projects.filter((project) => projectIds.has(guid(project.ProjectId)))
+    ]);
+  }
+  if (sqlText.includes('OPENJSON(@taskDeletionVersions)')) {
+    const entries = JSON.parse(params.taskDeletionVersions);
+    const targets = new Set(entries.map(({ taskId }) => guid(taskId)));
     const relatedTaskIds = new Set();
-    // Seri şablonu silinirken yinelemeler ayrılır, silinmez.
-    for (const entry of db.tasks) {
-      if (!sameGuid(entry.RecurrenceParentTaskId, params.taskId)) continue;
-      relatedTaskIds.add(guid(entry.TaskId));
-      entry.RecurrenceParentTaskId = null;
-      entry.RecurrenceOccurrenceDate = null;
-      entry.RowVersion = nextVersion();
-    }
     db.taskDependencies = db.taskDependencies.filter((entry) => {
-      const removed = sameGuid(entry.TaskId, params.taskId) || sameGuid(entry.PredecessorTaskId, params.taskId);
-      if (removed && !sameGuid(entry.TaskId, params.taskId)) relatedTaskIds.add(guid(entry.TaskId));
+      const removed = targets.has(guid(entry.TaskId)) || targets.has(guid(entry.PredecessorTaskId));
+      if (removed && !targets.has(guid(entry.TaskId))) relatedTaskIds.add(guid(entry.TaskId));
       return !removed;
     });
-    db.taskAssignees = db.taskAssignees.filter((entry) => !sameGuid(entry.TaskId, params.taskId));
-    for (const entry of db.taskScheduleChangeRequests) {
-      if (sameGuid(entry.TaskId, params.taskId) && entry.Status === 'PENDING') {
-        entry.Status = 'STALE'; entry.DecidedAt = new Date().toISOString(); entry.DecisionMessage = 'İlgili görev silindi.'; entry.RowVersion = nextVersion();
+    for (const task of db.tasks) {
+      const taskId = guid(task.TaskId);
+      if (targets.has(taskId)) continue;
+      if (targets.has(guid(task.RecurrenceParentTaskId))) {
+        task.RecurrenceParentTaskId = null;
+        task.RecurrenceOccurrenceDate = null;
+        relatedTaskIds.add(taskId);
+      }
+      if (relatedTaskIds.has(taskId)) {
+        task.UpdatedAt = new Date().toISOString();
+        task.UpdatedBySicil = params.actorSicil;
+        task.RowVersion = nextVersion();
       }
     }
-    db.tasks = db.tasks.filter((entry) => !sameGuid(entry.TaskId, params.taskId));
+    db.taskAssignees = db.taskAssignees.filter((entry) => !targets.has(guid(entry.TaskId)));
+    for (const entry of db.taskScheduleChangeRequests) {
+      if (targets.has(guid(entry.TaskId)) && entry.Status === 'PENDING') {
+        entry.Status = 'STALE';
+        entry.DecidedAt = new Date().toISOString();
+        entry.DecisionBySicil = params.actorSicil;
+        entry.DecisionMessage = 'İlgili görev silindi.';
+        entry.RowVersion = nextVersion();
+      }
+    }
+    const versions = new Map(entries.map(({ taskId, version }) => [guid(taskId), Buffer.from(version, 'hex')]));
+    const beforeCount = db.tasks.length;
+    db.tasks = db.tasks.filter((task) => {
+      const expected = versions.get(guid(task.TaskId));
+      return !expected || !sameVersion(task.RowVersion, expected);
+    });
     return result([
-      [{ Affected: 1 }],
+      [{ Affected: beforeCount - db.tasks.length }],
       [...relatedTaskIds].map((TaskId) => ({ TaskId }))
     ]);
   }
@@ -2483,6 +2524,18 @@ function runQuery(db, statement, params, { database }) {
     });
     return result([[]]);
   }
+  if (sqlText.includes('OPENJSON(@taskDeletionAudit)')) {
+    for (const { taskId, projectId, before } of JSON.parse(params.taskDeletionAudit)) {
+      db.auditLog.push({
+        AuditId: db.auditLog.length + 1, OccurredAt: new Date().toISOString(),
+        ActorDisplayName: params.displayName, CorrelationId: params.correlationId,
+        BeforeJson: JSON.stringify(before), AfterJson: null, ActorSicil: params.actorSicil,
+        ActionCode: 'DELETE', EntityType: 'TASK', EntityId: taskId, ProjectId: guid(projectId)
+      });
+    }
+    return result([[]]);
+  }
+
   if (sqlText.includes('INSERT dbo.MR_AuditLog(')) {
     db.auditLog.push({
       AuditId: db.auditLog.length + 1, OccurredAt: new Date().toISOString(),
