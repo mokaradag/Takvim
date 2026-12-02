@@ -81,7 +81,6 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
   const toolbarFrame = useRef(0);
 
   useEffect(() => { docRef.current = doc; }, [doc]);
-  useEffect(() => { activeRef.current = active; }, [active]);
 
   const sectionMeta = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
@@ -110,6 +109,12 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
     onDocChange(next);
   }, [onDocChange]);
 
+  const selectSection = (sectionId) => {
+    activeRef.current = sectionId;
+    setActive(sectionId);
+    const view = views.current.get(sectionId);
+    if (view) refreshToolbar(view);
+  };
   const activeView = () => views.current.get(activeRef.current) ?? null;
   const run = (command) => {
     const view = activeView();
@@ -272,7 +277,7 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
   useEffect(() => { if (readOnly) closeRefine(); }, [readOnly, closeRefine]);
 
   const scrollToSection = (sectionId) => {
-    setActive(sectionId);
+    selectSection(sectionId);
     setOutlineOpen(false);
     scrollStudioSection(sectionId, 'start');
   };
@@ -393,7 +398,8 @@ export default function StudioWorkspace({ draft, doc, onDocChange, readOnly, flu
             <SectionEditor section={section} label={`${meta?.baslik ?? 'Bölüm'} metni`} editable={!readOnly}
               onBlocks={(blocks) => emitSection(section.kimlik, { bloklar: blocks })}
               onView={(view) => (view ? views.current.set(section.kimlik, view) : views.current.delete(section.kimlik))}
-              onActivate={(view) => { setActive(section.kimlik); refreshToolbar(view); }} onSelection={refreshToolbar} />
+              onActivate={() => selectSection(section.kimlik)}
+              onSelection={(view) => { if (activeRef.current === section.kimlik) refreshToolbar(view); }} />
             {section.bloklar.length === 0 && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz; kaydetmeden önce metin ekleyin.' : 'Boş isteğe bağlı bölüm belgeden başlığıyla birlikte kaldırılır.'}</p>}
             {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
             {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly}

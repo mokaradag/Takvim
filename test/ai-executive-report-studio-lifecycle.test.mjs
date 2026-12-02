@@ -7,11 +7,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
+import { executiveStudioSeed, STUDIO_SEED_USERS } from './helpers/executiveStudioSeed.mjs';
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
-const { STUDIO_DRAFT_LIMITS, studioStoreStatus } = await import('../src/server/ai/report/reportStudioStore.js');
+const { removeStudioDraft, STUDIO_DRAFT_LIMITS, studioStoreStatus } = await import('../src/server/ai/report/reportStudioStore.js');
 
 const CONFIG = Object.freeze({
   sema: '4i-studyo-1',
@@ -472,4 +473,93 @@ test('köken bağı: ayrı uç modülleri aynı planı ve taslağı doğrular; k
   assert.equal(consumer.reportPlanMatchesEvidence({ ...plan }, evidence), false);
   assert.equal(consumer.reportPlanMatchesEvidence(plan, { ...evidence, olcu: 13 }), false);
   assert.equal(consumer.reportDraftMatchesPlan({ ...draft }, plan), false);
+});
+
+test('üretim: değişen yetki dönemi sağlayıcı çağrısını ve yazım başlangıcını engeller', async () => {
+  let dispatched = false;
+  const gateway = studioGateway((options) => {
+    dispatched = true;
+    return { text: writerResponseFor(options.messages) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    let reads = 0;
+    const events = [];
+    const buildEvidence = async (options) => {
+      const result = await buildExecutiveReportEvidence(options);
+      reads += 1;
+      return { ...result, serverContext: { ...result.serverContext, authorizationEpoch: reads === 1 ? 'ilk-donem' : 'guncel-donem' } };
+    };
+    await rejects(svc.generateStudioDraft({
+      deps: { ...deps, buildEvidence },
+      body: { yapilandirma: CONFIG },
+      emit: (event) => events.push(event)
+    }), 'AUTHORIZATION_CHANGED');
+    assert.equal(reads, 2);
+    assert.equal(dispatched, false);
+    assert.ok(events.some(({ asama, durum }) => asama === 'plan' && durum === 'tamamlandi'));
+    assert.ok(!events.some(({ asama }) => asama === 'yazim'));
+  });
+});
+
+test('üretim: hafta değişse de kanıt dönemi, önizleme ve belge adı aynı kalır', async () => {
+  const now = new Date('2026-11-29T20:59:59.000Z');
+  const seed = executiveStudioSeed('2026-11-29');
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  await withStudioStack({ now, seed, sicil: STUDIO_SEED_USERS.YONETICI }, async ({ deps, advance }) => {
+    const delayed = {
+      ...deps,
+      async loadAssets() {
+        const assets = await loadStudioAssets();
+        advance(2000);
+        return assets;
+      }
+    };
+    const { view } = await generate(delayed);
+    assert.match(view.rapor.donem, /16–22 Kasım 2026/u);
+    await reviewAll(deps, view.kimlik, view.surum, view.belge.bolumler);
+    await svc.approveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, beyan: true } });
+    const { dosyaAdi } = await svc.exportStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum } });
+    assert.equal(dosyaAdi, 'Yonetici_Raporu_2026-11-16_2026-11-22.docx');
+  });
+});
+
+test('görsel sınama verisi: yıl sonunda hem geçen hafta hem geçen ay tamamlanmış iş içerir', () => {
+  const completions = executiveStudioSeed('2026-12-31').tasks.map((task) => task.ActualFinish).filter(Boolean);
+  assert.equal(completions.filter((day) => day.startsWith('2026-11')).length, 3);
+  assert.equal(completions.filter((day) => day >= '2026-12-21' && day <= '2026-12-27').length, 5);
+});
+
+test('onay ve dışa aktarma: son doğrulama ile taslak kullanımı arasında başka iş çalışmaz', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    for (const operation of [svc.approveStudioDraft, svc.exportStudioDraft]) {
+      const { view } = await generate(deps);
+      const { kimlik: draftId, surum } = view;
+      await reviewAll(deps, draftId, surum, view.belge.bolumler);
+      const body = { surum };
+      if (operation === svc.approveStudioDraft) body.beyan = true;
+      else await svc.approveStudioDraft({ draftId, deps, body: { surum, beyan: true } });
+
+      const discarded = Promise.withResolvers();
+      let checked = false;
+      const concurrent = {
+        ...deps,
+        async buildEvidence(options) {
+          const result = await buildExecutiveReportEvidence(options);
+          checked = true;
+          return result;
+        },
+        now() {
+          if (checked) {
+            checked = false;
+            queueMicrotask(() => discarded.resolve(removeStudioDraft(draftId, REPORT_BENCH_USERS.YONETICI)));
+          }
+          return deps.now();
+        }
+      };
+      const result = await operation({ draftId, deps: concurrent, body });
+      assert.ok(result.buffer ?? result.onay);
+      assert.equal(await discarded.promise, true);
+      await rejects(svc.readStudioDraft({ draftId, deps }), 'STUDIO_DRAFT_NOT_FOUND');
+    }
+  });
 });

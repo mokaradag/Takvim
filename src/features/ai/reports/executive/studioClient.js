@@ -164,8 +164,14 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
   const type = String(response.headers.get('content-type') || '');
   if (!response.ok || !type.startsWith('text/event-stream') || !response.body) {
     let body = {};
-    try { body = await response.json(); } catch { body = {}; }
-    cleanup();
+    try {
+      body = await response.json();
+    } catch {
+      body = {};
+    } finally {
+      cleanup();
+    }
+    if (controller.signal.aborted) return cancelledResult();
     return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Rapor üretimi başlatılamadı.', details: body?.error?.details ?? null };
   }
   const parser = createEventStreamParser({ maxEventChars: MAX_EVENT_CHARS, tooLarge: () => new Error('STREAM_EVENT_TOO_LARGE') });

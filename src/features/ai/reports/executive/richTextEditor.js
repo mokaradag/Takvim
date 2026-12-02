@@ -378,7 +378,9 @@ export function transformPastedHTML(html, ownerDocument = document) {
       em: style.fontStyle ? style.fontStyle === 'italic' : marks.em || tag === 'i' || tag === 'em',
       u: marks.u || tag === 'u' || /\bunderline\b/u.test(style.textDecorationLine || style.textDecoration)
     };
-    const container = PASTE_BLOCKS.has(tag) ? target.appendChild(ownerDocument.createElement(tag)) : target;
+    // Tablo hücrelerini düz bloklara indirgemek sütun metinlerinin birleşmesini önler.
+    const blockTag = tag === 'td' || tag === 'th' ? 'div' : tag;
+    const container = PASTE_BLOCKS.has(blockTag) ? target.appendChild(ownerDocument.createElement(blockTag)) : target;
     for (let child = node.lastChild; child; child = child.previousSibling) {
       stack.push({ node: child, target: container, marks: nextMarks });
     }

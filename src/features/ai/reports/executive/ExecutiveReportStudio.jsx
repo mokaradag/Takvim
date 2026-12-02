@@ -389,6 +389,7 @@ function StudioSession({ owner, ownerRef }) {
     if (!result.ok) { handleFailure(result); return false; }
     if (draftRef.current.surum !== result.durum.surum || draftRef.current.belge !== docRef.current) return false;
     installDraft(mergeStatus(draftRef.current, result.durum));
+    if (generationRef.current) return true;
     announce('Rapor onaylandı. İndirme aşamasına geçebilirsiniz.');
     setStage('indir');
     return true;
@@ -465,13 +466,16 @@ function StudioSession({ owner, ownerRef }) {
   const status = draftStatus({ draft, doc, invalid, generating: Boolean(generation), dirtyConfig });
 
   const goTo = useCallback((next) => {
-    if (!availability[next]) return;
+    if (!availability[next] || generationRef.current) return;
     if (stage === 'duzenle' && next !== 'duzenle' && !readOnly) {
-      void flushSave().then((saved) => { if (saved) setStage(next); });
+      void flushSave().then((saved) => {
+        if (!isCurrent(saved) || generationRef.current) return;
+        setStage(next === 'indir' && draftRef.current.durum !== 'onaylandi' ? 'incele' : next);
+      });
       return;
     }
     setStage(next);
-  }, [availability, flushSave, readOnly, stage]);
+  }, [availability, flushSave, isCurrent, readOnly, stage]);
 
   const headerTitle = useMemo(() => draft?.rapor?.baslik || 'Yönetici Raporu', [draft]);
 

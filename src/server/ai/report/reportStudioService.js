@@ -326,11 +326,11 @@ function draftInvalidationError(reason) {
     : 'Rapor oluşturulduktan sonra kapsamdaki kayıtlar değişti. Tutarlılık için raporu yeniden oluşturup yeniden inceleyin.', { neden: reason });
 }
 
-async function requireValid(entry, deps, signal) {
-  const { id, sicil } = entry;
-  const status = await revalidateEntry(entry, deps, signal);
-  lookup(id, sicil, deps);
-  if (status !== 'ok') throw invalidated(entry, status);
+function requireValid(entry, status, deps, signal) {
+  const live = lookup(entry.id, entry.sicil, deps);
+  signal?.throwIfAborted();
+  if (status !== 'ok') throw invalidated(live, status);
+  return live;
 }
 
 function lookup(draftId, sicil, deps) {
@@ -628,10 +628,11 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   const stage = (asama, durum) => {
     try { emit({ asama, durum }); } catch { /* ilerleme gözlemcisi üretimi durduramaz */ }
   };
+  const cutoff = deps.now();
   stage('yapilandirma', 'basladi');
   let studio;
   try {
-    studio = validateStudioConfig(isPlainObject(body) ? body.yapilandirma : null, { now: deps.now() });
+    studio = validateStudioConfig(isPlainObject(body) ? body.yapilandirma : null, { now: cutoff });
   } catch (error) {
     throw mapGenerationError(error);
   }
@@ -649,7 +650,6 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   const token = acquireStudioGeneration(sicil);
   if (!token) throw new StudioError('STUDIO_GENERATION_IN_PROGRESS', 'Zaten süren bir rapor üretiminiz var. Tamamlanmasını bekleyin ya da iptal edin.');
   try {
-    const cutoff = deps.now();
     const detailLimits = STUDIO_DETAIL_EVIDENCE_LIMITS[studio.istek.ayrinti];
     const limits = { ...REPORT_EVIDENCE_LIMITS, ...detailLimits };
     const entryBase = { sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits };
@@ -661,11 +661,13 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       throw mapGenerationError(error);
     }
     const { evidencePackage, serverContext } = built;
-    const kanitOzeti = evidenceDigest(evidencePackage);
+    const evidenceContext = {
+      ...entryBase, kanitOzeti: evidenceDigest(evidencePackage), yetkiDonemi: serverContext?.authorizationEpoch ?? null
+    };
     stage('kanit', 'tamamlandi');
     stage('plan', 'basladi');
     const revalidateForWriter = async ({ signal: revalidationSignal } = {}) => {
-      const status = await revalidateEntry({ ...entryBase, kanitOzeti }, deps, revalidationSignal ?? signal);
+      const status = await revalidateEntry(evidenceContext, deps, revalidationSignal ?? signal);
       return status === 'ok';
     };
     let written;
@@ -680,7 +682,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
         editoryal: studio.yazim.editoryal,
         signal,
         onStage: (name) => {
-          if (name === 'plan_hazir') { stage('plan', 'tamamlandi'); stage('yazim', 'basladi'); }
+          if (name === 'plan_hazir') stage('plan', 'tamamlandi');
+          if (name === 'yazim_basladi') stage('yazim', 'basladi');
           if (name === 'yanit_dogrulaniyor') { stage('yazim', 'tamamlandi'); stage('taslak', 'basladi'); }
         }
       });
@@ -688,7 +691,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       throw mapGenerationError(error);
     }
     const preparer = await readPreparer(sicil, deps, signal);
-    const validity = await revalidateEntry({ ...entryBase, kanitOzeti, yetkiDonemi: serverContext?.authorizationEpoch }, deps, boundedSignal(signal));
+    const validity = await revalidateEntry(evidenceContext, deps, boundedSignal(signal));
     if (validity !== 'ok') throw draftInvalidationError(validity);
     let originalDocument;
     try {
@@ -700,7 +703,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     const nowMs = deps.now().getTime();
     const entry = {
       id: createStudioDraftId(),
-      ...entryBase,
+      ...evidenceContext,
       yapilandirmaSemasi: studio.sema,
       olusturma: nowMs,
       sonaErme: nowMs + STUDIO_DRAFT_LIMITS.ttlMs,
@@ -710,8 +713,6 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       hazirlayan: preparer.ad,
       birim: preparer.birim,
       evidencePackage,
-      kanitOzeti,
-      yetkiDonemi: serverContext?.authorizationEpoch ?? null,
       plan: written.plan,
       draft: written.draft,
       meta: written.meta,
@@ -757,11 +758,11 @@ export async function readStudioDraft({ draftId, signal = null, deps: overrides 
   const deps = withDeps(overrides);
   const sicil = await trustedSicil(deps);
   requireStudio(deps);
-  const entry = lookup(draftId, sicil, deps);
-  const assets = await deps.loadAssets();
   lookup(draftId, sicil, deps);
-  await requireValid(entry, deps, signal);
-  return draftView(entry, assets.style, deps.now().getTime());
+  const assets = await deps.loadAssets();
+  const entry = lookup(draftId, sicil, deps);
+  const live = requireValid(entry, await revalidateEntry(entry, deps, signal), deps, signal);
+  return draftView(live, assets.style, deps.now().getTime());
 }
 
 function addRevision(entry, reason, sections, nowMs) {
@@ -933,7 +934,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
       throw error;
     }
     lookup(draftId, sicil, deps);
-    await requireValid(entry, deps, refinementSignal);
+    requireValid(entry, await revalidateEntry(entry, deps, refinementSignal), deps, refinementSignal);
     let proposal;
     try {
       proposal = parseRefinementResponse(result.text, { scope: body.kapsam });
@@ -972,10 +973,10 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   const deps = withDeps(overrides);
   const sicil = await trustedSicil(deps);
   requireStudio(deps);
-  const entry = lookup(draftId, sicil, deps);
+  const candidate = lookup(draftId, sicil, deps);
   if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'beyan'].includes(key)) || body.beyan !== true) throw invalidRequest('beyan');
-  requireVersion(entry, body);
-  await requireValid(entry, deps, signal);
+  requireVersion(candidate, body);
+  const entry = requireValid(candidate, await revalidateEntry(candidate, deps, signal), deps, signal);
   requireVersion(entry, body);
   const pending = entry.belge.bolumler.filter((section) => section.bloklar.length && !sectionReviewed(entry, section)).map((section) => section.kimlik);
   if (pending.length) throw new StudioError('STUDIO_REVIEW_INCOMPLETE', 'Onaydan önce bütün bölümler incelenmelidir.', { bolumler: pending });
@@ -996,13 +997,13 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
   const deps = withDeps(overrides);
   const sicil = await trustedSicil(deps);
   requireStudio(deps);
-  const entry = lookup(draftId, sicil, deps);
+  const candidate = lookup(draftId, sicil, deps);
   if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'surum')) throw invalidRequest('govde');
-  requireVersion(entry, body);
-  if (!approvalValid(entry)) throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
+  requireVersion(candidate, body);
+  if (!approvalValid(candidate)) throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   const [assets, logos] = await Promise.all([deps.loadAssets(), deps.loadLogos()]);
-  lookup(draftId, sicil, deps);
-  await requireValid(entry, deps, signal);
+  const current = lookup(draftId, sicil, deps);
+  const entry = requireValid(current, await revalidateEntry(current, deps, signal), deps, signal);
   requireVersion(entry, body);
   if (!approvalValid(entry)) throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   const { draft, editedSections } = applyStudioDocument({

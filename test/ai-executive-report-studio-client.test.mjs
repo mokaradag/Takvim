@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { discardStudioDraft, downloadStudioDocument, saveStudioDraft } from '../src/features/ai/reports/executive/studioClient.js';
+import { discardStudioDraft, downloadStudioDocument, saveStudioDraft, streamStudioGeneration } from '../src/features/ai/reports/executive/studioClient.js';
 
 test('istemci: gerekçesiz silme geçerli JSON gönderir ve boş başarı yanıtını doğrulanmış saymaz', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ silindi: true }));
@@ -18,4 +18,22 @@ test('istemci: indirme başlıklarından sonra kesilen gövde ağ hatası olarak
   const result = await downloadStudioDocument('taslak', 1);
   assert.equal(result.ok, false);
   assert.equal(result.code, 'NETWORK');
+});
+
+test('istemci: başarısız HTTP yanıtı okunurken iptal sonucu korunur', async (t) => {
+  const controller = new AbortController();
+  const reading = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async (_url, options) => ({
+    ok: false, headers: new Headers({ 'content-type': 'application/json' }),
+    json: () => new Promise((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+      reading.resolve();
+    })
+  }));
+  const pending = streamStudioGeneration({}, { signal: controller.signal });
+  await reading.promise;
+  controller.abort();
+  assert.deepEqual(await pending, {
+    ok: false, code: 'REQUEST_CANCELLED', message: 'Rapor üretimi iptal edildi.', cancelled: true
+  });
 });

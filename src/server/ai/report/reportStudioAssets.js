@@ -1,5 +1,5 @@
 import 'server-only';
-import { open } from 'node:fs/promises';
+import { constants, open } from 'node:fs/promises';
 import path from 'node:path';
 import { CORE_SCHEMA, load } from 'js-yaml';
 import { requireWriterStyle } from '../../../domain/ai/report/reportSectionPlan.js';
@@ -32,7 +32,7 @@ export class StudioAssetError extends Error {
 async function readBounded(file, maxBytes, reason) {
   let handle;
   try {
-    handle = await open(path.resolve(process.cwd(), file), 'r');
+    handle = await open(path.resolve(process.cwd(), file), constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size === 0 || stat.size > maxBytes) throw new StudioAssetError(reason);
     const buffer = Buffer.alloc(stat.size + 1);
@@ -59,10 +59,7 @@ async function loadAssets() {
   let style;
   try {
     style = load(styleBytes.toString('utf8'), { schema: CORE_SCHEMA });
-  } catch {
-    throw new StudioAssetError('stil');
-  }
-  try {
+    freezeStyleTree(style);
     // Yazar alt kümesi burada doğrulanır; belge üreticisi kendi stil denetimini ayrıca yapar.
     requireWriterStyle(style);
   } catch {
@@ -73,15 +70,20 @@ async function loadAssets() {
   } catch {
     throw new StudioAssetError('sablon');
   }
-  return Object.freeze({ style: deepFreeze(style), template });
+  return Object.freeze({ style, template });
 }
 
-function deepFreeze(value) {
-  if (value && typeof value === 'object') {
-    for (const child of Object.values(value)) deepFreeze(child);
+function freezeStyleTree(style) {
+  const seen = new WeakSet();
+  const pending = [style];
+  while (pending.length) {
+    const value = pending.pop();
+    if (!value || typeof value !== 'object') continue;
+    if (seen.has(value)) throw new StudioAssetError('stil');
+    seen.add(value);
+    for (const child of Object.values(value)) pending.push(child);
     Object.freeze(value);
   }
-  return value;
 }
 
 /**

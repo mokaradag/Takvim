@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
+import { DOMParser } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import {
   draftToRichTextDocument,
@@ -200,4 +201,18 @@ test('tümünü değiştir: arama vurgusunun sınırını aşan eşleşmeler de 
   assert.equal(findMatches(document, 'x').length, 500);
   assert.equal(replaceAll(view, 'x', 'y'), 600);
   assert.equal(view.state.doc.textContent, 'y'.repeat(600));
+});
+
+test('yapıştırma: tablo hücrelerinin metin ve temel biçim sınırları korunur', () => {
+  const { document } = new JSDOM().window;
+  const cleaned = transformPastedHTML('<table><tr><th>Ad</th><th>Soyad</th></tr><tr><td><b>Deniz</b></td><td><p>Akın</p></td></tr></table>', document);
+  const fragment = document.createElement('template');
+  fragment.innerHTML = cleaned;
+  const parsed = DOMParser.fromSchema(reportSchema).parse(fragment.content);
+  assert.deepEqual(blocksFromDoc(parsed), [
+    { tur: 'paragraf', parcalar: [{ metin: 'Ad' }] },
+    { tur: 'paragraf', parcalar: [{ metin: 'Soyad' }] },
+    { tur: 'paragraf', parcalar: [{ metin: 'Deniz', kalin: true }] },
+    { tur: 'paragraf', parcalar: [{ metin: 'Akın' }] }
+  ]);
 });

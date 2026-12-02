@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
-import { parseDocxXml } from './helpers/docxXml.mjs';
+import { all, children, parseDocxXml } from './helpers/docxXml.mjs';
 
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 
@@ -120,8 +120,14 @@ test('önizleme sunum modeli: gösterge kartları ve tablo belgedeki sunucu olgu
       assert.ok(cell, card.etiket);
       assert.ok(cell.includes(`>${card.degerMetni}<`), card.etiket);
     }
-    if (view.sunum.tablo1) {
-      for (const row of view.sunum.tablo1.satirlar) assert.ok(documentXml.includes(row.proje.replace(/&/gu, '&amp;')), row.proje);
-    }
+    assert.ok(view.sunum.tablo1);
+    const document = parseDocxXml(documentXml, 'word/document.xml');
+    const table = all(document, 'w:tbl').find((candidate) => all(candidate, 'w:tblHeader').length);
+    assert.ok(table, 'Tablo 1 belgenin içinde bulunmalıdır');
+    const rows = children(table, 'w:tr').map((row) => children(row, 'w:tc').map((cell) =>
+      all(cell, 'w:t').map((text) => text.textContent).join('')
+    ));
+    assert.deepEqual(rows.slice(1, -1), view.sunum.tablo1.satirlar.map((row) => [row.proje, row.degerMetni, row.kapsam]));
+    assert.deepEqual(rows.at(-1).slice(1), [view.sunum.tablo1.toplam.degerMetni, view.sunum.tablo1.toplam.kapsam]);
   });
 });

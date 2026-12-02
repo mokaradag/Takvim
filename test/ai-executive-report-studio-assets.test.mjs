@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
+
+registerServerOnlyShim();
+const { loadStudioAssets, resetStudioAssetsForTests, StudioAssetError } = await import('../src/server/ai/report/reportStudioAssets.js');
+
+test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başarısız yükleme yeniden denenebilir', async (t) => {
+  const folder = 'config/ai';
+  const styleName = 'bilgin_rapor_stili.yaml';
+  const templateName = 'bilgin_kurumsal_rapor_sablonu.docx';
+  const [style, template] = await Promise.all([
+    readFile(path.join(folder, styleName), 'utf8'), readFile(path.join(folder, templateName))
+  ]);
+  const root = await mkdtemp(path.join(tmpdir(), 'studyo-varliklari-'));
+  t.after(async () => {
+    resetStudioAssetsForTests();
+    await rm(root, { recursive: true, force: true });
+  });
+  t.mock.method(process, 'cwd', () => root);
+  const stylePath = path.join(root, folder, styleName);
+  const templatePath = path.join(root, folder, templateName);
+  await mkdir(templatePath, { recursive: true });
+  await writeFile(stylePath, style);
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  await rm(templatePath, { recursive: true });
+  await writeFile(templatePath, template);
+  await writeFile(stylePath, `${style.trimEnd()}\nek_bilgi: &bilgi {deger: örnek}\nek_bilgi_kopyasi: *bilgi\n`);
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'stil');
+
+  await writeFile(stylePath, style);
+  const assets = await loadStudioAssets();
+  assert.deepEqual(assets.template, template);
+  assert.ok(Object.isFrozen(assets.style));
+});

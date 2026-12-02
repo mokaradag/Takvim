@@ -9,6 +9,8 @@
  *   - seyrek bireysel kapsam (yalnızca birkaç kayıt) ve yöneticinin örgütsel birimleri.
  */
 
+import { resolveWindow } from '../../src/domain/ai/temporalWindow.js';
+
 export const STUDIO_SEED_USERS = Object.freeze({
   YONETICI: 940001,
   CAN: 940002,
@@ -55,6 +57,8 @@ export function executiveStudioSeed(today) {
   const P = STUDIO_SEED_PROJECTS;
   const lastWeekStart = shift(mondayOf(today), -7);
   const w = (offset) => shift(lastWeekStart, offset); // geçen haftanın günleri (0 = pazartesi)
+  const lastMonthStart = resolveWindow('last_month', today).dateFrom;
+  const m = (offset) => shift(lastMonthStart, offset);
   const d = (offset) => shift(today, offset);
 
   const people = [
@@ -92,9 +96,9 @@ export function executiveStudioSeed(today) {
     [4, P.PUSULA, 'Sürüm 3.2 yapılandırma denetimi', 'done', 'critical', 1, w(2), w(1), U.MERT, 'denetim kapandı. 2 yapılandırma sapması düzeltildi, imzalar alındı.'],
     [5, P.UFUK, 'Rapor şablonu kütüphanesinin taşınması', 'done', 'medium', 0, w(5), w(4), U.ZEYNEP, null],
     // Geçen ayın önceki haftalarında tamamlananlar
-    [6, P.KUZEY, 'Ön tasarım gözden geçirme toplantısı', 'done', 'medium', 0, shift(lastWeekStart, -10), shift(lastWeekStart, -11), U.YONETICI, 'gözden geçirme yapıldı, aksiyonlar kayıtlı.'],
-    [7, P.MELTEM, 'Kaynak sistem bağlantı sözleşmeleri', 'done', 'high', 0, shift(lastWeekStart, -6), shift(lastWeekStart, -5), U.CAN, 'iki kaynak sistemle sözleşme imzalandı; üçüncüsü hukuk onayında.'],
-    [8, P.UFUK, 'Raporlama altyapısı kapasite planı', 'done', 'medium', 1, shift(lastWeekStart, -8), shift(lastWeekStart, -8), U.ZEYNEP, null],
+    [6, P.KUZEY, 'Ön tasarım gözden geçirme toplantısı', 'done', 'medium', 0, m(10), m(9), U.YONETICI, 'gözden geçirme yapıldı, aksiyonlar kayıtlı.'],
+    [7, P.MELTEM, 'Kaynak sistem bağlantı sözleşmeleri', 'done', 'high', 0, m(14), m(15), U.CAN, 'iki kaynak sistemle sözleşme imzalandı; üçüncüsü hukuk onayında.'],
+    [8, P.UFUK, 'Raporlama altyapısı kapasite planı', 'done', 'medium', 1, m(12), m(12), U.ZEYNEP, null],
     // Süren işler (dönemde hareket görenler)
     [9, P.KUZEY, 'Saha testi hazırlık ve çalıştırma', 'in-progress', 'critical', 1, d(4), null, U.MERT, 'montaj bitti. test cihazı yok. saha testi haftaya. tarih kesin değil.'],
     [10, P.MELTEM, 'Şema dönüşüm katmanının yeniden tasarımı', 'in-progress', 'high', 0, d(10), null, U.CAN, 'yeni dönüşüm katmanı prototipi hazır, yük testine girecek.'],
