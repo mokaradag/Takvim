@@ -96,11 +96,13 @@ test('atama kapsamı taşıyan sorumlu da kendi plan tarihlerini doğrudan yazab
   // görevin sorumlusuysa sunucu dar sorumlu yolunu uygular (assigneeWorkOnly).
   // İstemci bayrağı yalnızca `full` değerine baksaydı panel salt okunur açardı.
   const state = assigneeState({ assignable: [{ id: 'p1', name: 'Kurumsal Proje' }] });
-  const access = resolveTaskMutationAccess(state, 't1', {});
-  assert.equal(access.ok, true);
-  assert.equal(access.scope, 'ASSIGNMENT');
-  assert.equal(access.canControlSchedule, true);
-  assert.equal(access.canEditTargetFinish, false);
+  for (const [assignmentScopeSicils, scope] of [[['1001'], 'ASSIGNMENT'], [[], 'ASSIGNEE']]) {
+    const access = resolveTaskMutationAccess({ ...state, assignmentScopeSicils }, 't1', {});
+    assert.equal(access.ok, true);
+    assert.equal(access.scope, scope);
+    assert.equal(access.canControlSchedule, true);
+    assert.equal(access.canEditTargetFinish, false);
+  }
 });
 
 test('tarih talebi penceresi yalnızca doğrudan yazılamayan alanı sorar', () => {
