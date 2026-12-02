@@ -9,7 +9,9 @@ import { ProjectCreateDialog } from '../../components/shell/ProjectCreateDialog'
 import { PRIORITIES, DEFAULT_PRIORITY_ID, normalizePriorityId } from '../../domain/constants';
 import { projectTypeMeta, visibleProjects, isArchivedProject } from '../../domain/projectTypes';
 import { findProjectTag, projectTagCatalog } from '../../domain/tags';
-import { fmtISO, today } from '../../scheduling/dates';
+import { taskCreationDates } from '../../domain/calendar/taskCreationDates.js';
+import { resolveProjectCalendar } from '../../scheduling/calendars/index.js';
+import { fmt, fmtISO, today } from '../../scheduling/dates';
 import { useAppState } from '../../state/AppStateProvider';
 import { canWriteProject, taskCreationScopeInProject } from '../../state/projectWritePolicy.js';
 import {
@@ -58,7 +60,7 @@ export function SimpleModePanel() {
   const wbs = useAllWbs();
   const assignmentScopeSicils = useAssignmentScopeSicils();
   const appState = useAppState();
-  const { canCreateProjects, currentUser } = appState;
+  const { canCreateProjects, currentUser, calendars, defaultTaskFinishOffset } = appState;
   const { addProject, updateProject, addTask, closeTask } = useTaskActions();
   const sortedProjects = useMemo(() => projects.slice().sort((a, b) => projectLabel(a).localeCompare(projectLabel(b), 'tr')), [projects]);
   const writableProjects = useMemo(
@@ -73,7 +75,7 @@ export function SimpleModePanel() {
   const [manualProjectCode, setManualProjectCode] = useState('');
   const [task, setTask] = useState('');
   const [keyword, setKeyword] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const [editedDueDate, setEditedDueDate] = useState(null);
   // Öncelik Temel Kipte de tanımlanır. Katalog KAPSAMLI KİPLE AYNIDIR
   // (domain/constants · PRIORITIES): ikinci bir öncelik modeli, aynı görevin iki
   // ekranda farklı okunmasına yol açardı.
@@ -122,6 +124,13 @@ export function SimpleModePanel() {
   }, [selectableProjects, canCreateProjects]);
 
   const selectedProject = writableProjects.find((project) => project.id === projectChoice) || null;
+  const initialProject = selectedProject || (!projectChoice ? selectableProjects[0] : null);
+  const createPlan = (project) => taskCreationDates({
+    offset: defaultTaskFinishOffset,
+    calendar: resolveProjectCalendar(project, calendars)
+  });
+  const [initialPlan, setInitialPlan] = useState(() => createPlan(initialProject));
+  const dueDate = editedDueDate ?? initialPlan.targetFinish;
   const taskCreationState = useMemo(() => ({
     tasks: appState.tasks,
     projects: appState.projects,
@@ -216,10 +225,11 @@ export function SimpleModePanel() {
     ));
   };
 
-  const resetTaskFields = () => {
+  const resetTaskFields = (project) => {
     setTask('');
     setKeyword('');
-    setDueDate('');
+    setEditedDueDate(null);
+    setInitialPlan(createPlan(project));
     setPriority(DEFAULT_PRIORITY_ID);
     setAssigneeIds([]);
     setPeopleQuery('');
@@ -345,13 +355,12 @@ export function SimpleModePanel() {
         status: 'todo',
         priority: normalizePriorityId(priority),
         progress: 0,
-        plannedStart: dueDate,
-        plannedFinish: dueDate,
+        plannedStart: initialPlan.plannedStart,
+        plannedFinish: initialPlan.plannedFinish,
         targetFinish: dueDate,
         ...(!assigneeCreateOnly ? {
           actualStart: null,
           actualFinish: null,
-          plannedDurationDays: null,
           remainingDurationDays: null,
           plannedHours: 0,
           actualHours: 0
@@ -365,7 +374,7 @@ export function SimpleModePanel() {
       }
 
       await closeTask();
-      resetTaskFields();
+      resetTaskFields(project);
       setMessage(tagWarning
         ? { type: 'warning', text: `Kayıt Takvim görünümüne eklendi. Etiket kataloğu güncellenemedi: ${tagWarning}` }
         : { type: 'success', text: 'Kayıt Takvim görünümüne eklendi.' });
@@ -467,9 +476,13 @@ export function SimpleModePanel() {
             <span>Termin tarihi</span>
             <DateInput
               value={dueDate}
-              onChange={(value) => { setDueDate(value); setMessage(null); }}
+              onChange={(value) => { setEditedDueDate(value || ''); setMessage(null); }}
               disabled={!hasWritableDestination}
             />
+            <small className="muted">
+              Planlanan {fmt(initialPlan.plannedStart)}
+              {initialPlan.plannedFinish !== initialPlan.plannedStart && ` – ${fmt(initialPlan.plannedFinish)}`}
+            </small>
           </label>
           <div className="simple-field">
             <span>Öncelik</span>

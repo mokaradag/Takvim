@@ -929,15 +929,73 @@
 .outlook-action-result.warning { color: var(--c-amber); }
 .outlook-action-result.error { color: var(--status-overdue); }
 
+.tasks-bulk-bar,
+.task-action-dialog { --task-danger-text: color-mix(in oklab, var(--status-overdue) 68%, var(--text)); }
 .tasks-bulk-bar {
-  gap: 10px;
-  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 7px 11px;
   border: 1px solid var(--chrome-border);
   border-radius: var(--r-md);
-  background: var(--accent-soft);
-  flex-wrap: wrap;
+  background: var(--bg-elev);
 }
-.tasks-bulk-count { font-size: 12.5px; font-weight: 600; }
+.tasks-bulk-count { font-size: 12.5px; font-weight: 650; }
+.tasks-bulk-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.tasks-bulk-actions .btn { min-height: 30px; }
+.tasks-bulk-actions .task-delete-action { color: var(--task-danger-text); }
+.tasks-bulk-hint { flex: 1 1 100%; margin: 2px 0; color: var(--text-muted); font-size: 12px; }
+.tasks-bulk-result { display: flex; align-items: center; gap: 7px; color: color-mix(in oklab, var(--status-done) 64%, var(--text)); font-size: 12.5px; }
+
+.task-action-dialog.schedule-modal { width: min(460px, 100%); }
+.task-action-heading { display: flex; align-items: center; gap: 12px; }
+.task-action-heading h2 { flex: 1; margin: 0; color: var(--text); font-size: 18px; line-height: 1.3; }
+.task-action-icon {
+  display: grid;
+  flex: 0 0 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.task-action-icon.destructive {
+  background: color-mix(in oklab, var(--status-overdue) 12%, var(--bg-elev));
+  color: var(--status-overdue);
+}
+.task-action-description { margin-top: 14px; color: var(--text-muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.task-action-description p { margin: 0 0 8px; }
+.task-action-details { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 10px 0; padding-inline-start: 16px; }
+.task-action-warning, .task-action-error { display: flex; align-items: flex-start; gap: 7px; color: var(--task-danger-text); }
+.task-action-warning svg, .task-action-error svg { flex-shrink: 0; margin-top: 2px; }
+.task-action-description .task-action-warning { margin-top: 10px; margin-bottom: 0; font-weight: 650; }
+.task-action-error { margin: 10px 0 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.task-action-buttons { justify-content: flex-end; }
+.task-action-buttons .btn { min-height: 36px; }
+.task-action-buttons .btn.danger { color: var(--task-danger-text); }
+.task-action-buttons .btn.danger:hover:not(:disabled) {
+  border-color: var(--task-danger-text);
+  background: color-mix(in oklab, var(--task-danger-text) 16%, var(--bg-elev));
+}
+.task-action-buttons .btn.danger:disabled {
+  border-color: var(--border);
+  background: var(--bg-elev);
+  color: var(--text-muted);
+}
+.tasks-bulk-actions .btn:focus-visible,
+.task-action-dialog button:focus-visible,
+.task-finish-offset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.task-creation-settings .card-title { margin: 0 0 4px; }
+.task-creation-settings .card-sub { margin-top: 0; }
+.task-creation-settings .set-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(156px, 100%), 1fr));
+  gap: 8px 14px;
+}
+.task-finish-offset { min-height: 34px; max-width: 100%; }
 
 .reminder-settings-page { min-height: 0; }
 .reminder-section { display: flex; flex-direction: column; gap: 12px; }

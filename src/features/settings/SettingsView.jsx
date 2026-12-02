@@ -2,6 +2,7 @@
 import { Icons } from '../../components/icons';
 import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
 import { HeroHeader } from '../../components/ui';
+import { DEFAULT_TASK_FINISH_OFFSET, MAX_TASK_FINISH_OFFSET } from '../../domain/calendar/taskCreationDates.js';
 import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
 import { AiAccessSettings } from '../ai/AiAccessSettings.jsx';
 import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
@@ -85,7 +86,9 @@ function AssistantAnswerSettings({ value, onChange }) {
   );
 }
 
-export function SettingsView({ t, setTweak }) {
+export function SettingsView({
+  t, setTweak, defaultTaskFinishOffset = DEFAULT_TASK_FINISH_OFFSET, onDefaultTaskFinishOffsetChange
+}) {
   const assistantEnabled = assistantEnabledInDocument();
   const fontScale = t.fontScale || 1;
   const appMode = t.appMode || 'advanced';
@@ -119,6 +122,7 @@ export function SettingsView({ t, setTweak }) {
   const resetDefaults = () => {
     if (!confirm('Tüm görünüm ve tercih ayarları varsayılan değerlerine döndürülsün mü?')) return;
     setTweak({ ...TWEAK_DEFAULTS });
+    onDefaultTaskFinishOffsetChange?.(DEFAULT_TASK_FINISH_OFFSET);
   };
 
   return (
@@ -161,6 +165,26 @@ export function SettingsView({ t, setTweak }) {
       </section>
 
       <div className="settings-grid">
+        <section className="card task-creation-settings" aria-labelledby="task-creation-settings-title">
+          <h2 className="card-title" id="task-creation-settings-title">
+            <Icons.Calendar size={14} /><span>Görev Oluşturma Tercihleri</span>
+          </h2>
+          <p className="card-sub" id="task-creation-settings-desc">Bu tercih tarayıcıda hesabınıza özel saklanır ve her iki kipte geçerlidir.</p>
+          <SettingsRow title="Varsayılan görev süresi" desc="Yeni görevlerin bitiş tarihini bugünden itibaren takvim günü olarak belirler.">
+            <select
+              className="input task-finish-offset"
+              aria-label="Varsayılan görev süresi"
+              aria-describedby="task-creation-settings-desc"
+              value={defaultTaskFinishOffset}
+              onChange={(event) => onDefaultTaskFinishOffsetChange?.(Number(event.target.value))}
+            >
+              <option value={0}>0 gün — Aynı gün</option>
+              {Array.from({ length: MAX_TASK_FINISH_OFFSET }, (_, index) => index + 1).map((days) => (
+                <option key={days} value={days}>{days} gün</option>
+              ))}
+            </select>
+          </SettingsRow>
+        </section>
         {/* Gerçek Sistem / Demo anahtarı kenar çubuğundan buraya taşındı. */}
         <div className="card">
           <div className="card-title" style={{ marginBottom: 4 }}>

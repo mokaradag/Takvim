@@ -119,9 +119,10 @@ test('yeni görev, çalışma günü tanımsız takvimli projede oluşturulabili
   const task = createNewTask(taskState(), '2026-08-22', 'yeni-1');
 
   assert.equal(task.projectId, 'project-1');
-  assert.equal(task.plannedStart, '2026-08-24');
-  assert.equal(task.plannedFinish, '2026-08-31');
-  assert.equal(task.targetFinish, '2026-09-02');
+  assert.equal(task.plannedStart, '2026-08-22');
+  assert.equal(task.plannedFinish, '2026-08-22');
+  assert.equal(task.targetFinish, '2026-08-22');
+  assert.equal(task.plannedDurationDays, 1);
 });
 
 test('CPM hesabı, saat taşıyan tarihler ve boş takvimle biter', () => {

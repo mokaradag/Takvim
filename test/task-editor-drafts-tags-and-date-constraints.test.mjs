@@ -206,9 +206,7 @@ test('yeni görev açık seçim olmadan etiketsiz ve yapay kalan süresiz başla
 
 test('Temel Kip boş etiketi zorunlu tutmaz ve göreve açıkça boş değer yollar', () => {
   const panel = read('src/features/simple/SimpleModePanel.jsx');
-  assert.match(panel, /plannedStart: dueDate/);
-  assert.match(panel, /plannedFinish: dueDate/);
-  assert.match(panel, /targetFinish: dueDate/);
+
   assert.equal(simpleTaskRequiredFieldsError({
     task: 'Dar görev',
     dueDate: '2026-08-28',

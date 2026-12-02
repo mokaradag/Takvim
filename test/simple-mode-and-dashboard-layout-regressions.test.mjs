@@ -26,7 +26,7 @@ test('Temel Kip gezinme etkisi seçili proje kapsamını korur', () => {
 
   assert.match(shell, /mode: workspaceMode,[\s\S]*?selectWorkspace[\s\S]*?= workspace;/);
   assert.doesNotMatch(shell, /workspaceMode !== 'portfolio'\) selectWorkspace\(null\)/);
-  assert.match(shell, /\[simpleMode, view\]/);
+  assert.match(shell, /if \(!simpleMode\) return;[\s\S]*?navigate\(SIMPLE_LANDING_VIEW\);\s*}, \[navigate, simpleMode, view\]\);/);
   assert.doesNotMatch(shell, /\[simpleMode, view, workspace\.mode, workspace\.selectWorkspace\]/);
 });
 

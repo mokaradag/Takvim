@@ -2,6 +2,7 @@ import { meterCalendarScans } from '../scheduling/calendars/index.js';
 import { taskPersonnelScope } from './taskPersonnelScope.js';
 import { normalizeTaskLifecycle, requiresActualDateReset, ACTUAL_DATE_RESET_MESSAGE } from '../domain/taskLifecycle.js';
 import { businessDate } from '../domain/calendar/businessDate.js';
+import { taskCreationDates } from '../domain/calendar/taskCreationDates.js';
 import { normalizeTaskRecord } from '../data/normalizeTaskRecord.js';
 import { TASK_STATUSES } from '../domain/constants/index.js';
 import { compareWbsNodes, selectDefaultProjectWbs, selectWbsDescendantIds } from '../domain/selectors/index.js';
@@ -12,8 +13,7 @@ import {
   validateWbsReparent,
   validateWbsStructure
 } from '../domain/validation/index.js';
-import { fmtISO, today } from '../scheduling/dates/index.js';
-import { addWorkingDays, moveToWorkingDay, resolveTaskCalendar, resolveProjectCalendar } from '../scheduling/calendars/index.js';
+import { resolveTaskCalendar } from '../scheduling/calendars/index.js';
 import { reconcileSnapshotCollection, reuseSnapshotValue } from './snapshotStructuralSharing.js';
 import {
   WORKSPACE_MODE_PORTFOLIO,
@@ -803,21 +803,21 @@ export function canResolveTaskAssignee(state = {}, project = null) {
 
 /**
  * @param {object} state uygulama durumu
- * @param {Date} [referenceDate]
+ * @param {Date|string} [referenceDate]
  * @param {string} [id]
  * @param {object|null} [explicitProject] görev atama kapsamındaki bir proje
  *   görünür proje listesinde BULUNMAZ; çağıran çözdüğü projeyi burada verir,
  *   aksi hâlde yeni görev sessizce başka bir projeye düşerdi.
+ * @param {object} [options] bitiş farkı ve varsa göreve özel takvim
  */
-export function createNewTask(state, referenceDate = today(), id = `n-${Date.now()}`, explicitProject = null) {
+export function createNewTask(state, referenceDate, id = `n-${Date.now()}`, explicitProject = null, { offset, calendarId } = {}) {
   const candidates = [...(state.projects || []), ...selectAssignableProjects(state)];
   const selectedProject = state.workspaceMode === WORKSPACE_MODE_PROJECT
     ? candidates.find((project) => project.id === state.selectedProjectId) || null
     : null;
   const project = explicitProject || selectedProject || (state.projects || [])[0] || null;
   const person = defaultTaskAssignee(state, project);
-  const calendar = resolveProjectCalendar(project, state.calendars);
-  const start = moveToWorkingDay(referenceDate, calendar, 1);
+  const calendar = resolveTaskCalendar({ projectId: project?.id, calendarId }, project ? [project] : [], state.calendars);
   // Görünür ağaç yoksa projenin kök düğümü atama kapsamı kaydından okunur.
   const defaultWbs = project
     ? (selectDefaultProjectWbs(state.wbs, project.id) || (project.rootWbsId ? { id: project.rootWbsId } : null))
@@ -833,9 +833,8 @@ export function createNewTask(state, referenceDate = today(), id = `n-${Date.now
     assigneeIds: person ? [person.id] : [],
     sorumlu: person ? [person.name] : [],
     status: 'todo',
-    plannedStart: fmtISO(start),
-    plannedFinish: fmtISO(addWorkingDays(start, 5, calendar)),
-    targetFinish: fmtISO(addWorkingDays(start, 7, calendar)),
+    ...(calendarId ? { calendarId } : {}),
+    ...taskCreationDates({ offset, calendar, referenceDate }),
     actualStart: null,
     actualFinish: null,
     remainingDurationDays: null,

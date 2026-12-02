@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { act, createElement } from 'react';
+import test from 'node:test';
+import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { needsTaskWbsAdvisory } from '../src/features/task-detail/taskWbsAdvisory.js';
+import { buildWbsTree } from '../src/domain/selectors/wbsSelectors.js';
+import { TASK_TABLE_PAGE_SIZE } from '../src/features/tasks/taskTablePagination.js';
+
+const { TasksView } = await import('../src/features/tasks/TasksView.jsx');
+const { SimpleTasksView } = await import('../src/features/tasks/SimpleTasksView.jsx');
+const { TaskDetailOverlay } = await import('../src/features/task-detail/TaskDetailOverlay.jsx');
+const { TaskDrawer } = await import('../src/features/task-detail/TaskDrawer.jsx');
+const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
+
+function mountTasks(View, state) {
+  return mountDom(() => createElement(TaskOrganizationFilterProvider, null, createElement(View)), {}, state);
+}
+
+const project = { id: 'proje', name: 'Kurumsal dönüşüm', accessLevel: 'FULL', tags: [] };
+const other = { id: 'diger', name: 'İkinci proje', accessLevel: 'FULL', tags: [] };
+const root = { id: 'kok', projectId: project.id, parentId: null, name: 'Kök', code: '1' };
+const child = { id: 'paket', projectId: project.id, parentId: root.id, name: 'İş paketi', code: '1.1' };
+const grandchild = { id: 'alt-paket', projectId: project.id, parentId: child.id, name: 'Alt iş paketi', code: '1.1.1' };
+const otherRoot = { id: 'diger-kok', projectId: other.id, parentId: null, name: 'İkinci proje kökü', code: '1' };
+const task = {
+  id: 'gorev', task: 'İş kapsamını doğrula', status: 'todo', priority: 'medium', version: 'sürüm-1',
+  projectId: project.id, wbsId: root.id, deps: [], assigneeIds: [],
+  plannedStart: '2026-12-02', plannedFinish: '2026-12-02', targetFinish: '2026-12-02'
+};
+
+function durum(tasks, overrides = {}) {
+  return {
+    people: [], calendars: [], projects: [project, other], tasks, wbs: [root, child, grandchild, otherRoot],
+    workspace: { mode: 'portfolio', tasks, projects: [project, other], people: [] },
+    workspaceMode: 'portfolio', currentUser: { id: '101' }, session: { dataMode: 'demo' },
+    assignableProjects: [], assignmentScopeSicils: [], baselines: [], taskBaselineSnapshots: [], scheduleRequests: [],
+    actions: {}, ...overrides
+  };
+}
+
+const dialog = () => document.querySelector('[role="alertdialog"]');
+const wbsDialog = () => [...document.querySelectorAll('[role="dialog"]')]
+  .find((node) => node.querySelector('h2')?.textContent === 'İş Dağılım Ağacı (WBS) Seçimi');
+const checkbox = (name, scope = document) => scope.querySelector(`input[type="checkbox"][aria-label="${name}"]`);
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+for (const [mode, View] of [['Kapsamlı Kip', TasksView], ['Temel Kip', SimpleTasksView]]) {
+  test(`${mode} seçim, sayfa kapsamı, karma durum ve çalışma alanı geçişini doğru işler`, (t) => {
+    const tasks = Array.from({ length: TASK_TABLE_PAGE_SIZE + 1 }, (_, index) => ({
+      ...task, id: String(index), task: index === 0 ? 'Öncelikli iş' : `İş ${index}`
+    }));
+    const state = durum(tasks, { actions: { openTask: () => assert.fail('Seçim görev penceresini açmamalıdır.') } });
+    const view = mountTasks(View, state);
+    t.after(() => view.unmount());
+    click(checkbox('Öncelikli iş görevini seç'));
+    assert.equal(checkbox('Sayfadaki görevleri seç').indeterminate, true);
+    assert.match(view.host.querySelector('.tasks-bulk-count').textContent, /^1 görev/);
+    click(button('Sonraki görev sayfası'));
+    assert.equal(checkbox('Sayfadaki görevleri seç').checked, false);
+    click(checkbox('Sayfadaki görevleri seç'));
+    assert.equal(checkbox('Sayfadaki görevleri seç').checked, true);
+    assert.match(view.host.querySelector('.tasks-bulk-count').textContent, /^2 görev/);
+    click(checkbox('Sayfadaki görevleri seç'));
+    assert.match(view.host.querySelector('.tasks-bulk-count').textContent, /^1 görev/);
+    click(checkbox('Sayfadaki görevleri seç'));
+    const search = view.host.querySelector('input[aria-label="Görev ara"]');
+    enter(search, 'Öncelikli');
+    assert.match(view.host.querySelector('.tasks-bulk-count').textContent, /^1 görev/);
+    enter(search, '');
+    assert.match(view.host.querySelector('.tasks-bulk-count').textContent, /^1 görev/);
+    state.workspaceMode = 'project';
+    state.selectedProjectId = project.id;
+    view.render();
+    assert.equal(view.host.querySelector('.tasks-bulk-bar'), null);
+    assert.equal(checkbox('Öncelikli iş görevini seç').checked, false);
+  });
+
+  test(`${mode} silme onayı güvenli odağa döner ve yanıt gelene kadar ikinci istek göndermez`, async (t) => {
+    const tasks = [task, { ...task, id: '2', task: 'İkinci görev' }];
+    const requests = [];
+    let respond;
+    const state = durum(tasks, {
+      actions: { deleteTasks: (...args) => {
+        requests.push(args);
+        return new Promise((resolve) => { respond = resolve; });
+      } }
+    });
+    const view = mountTasks(View, state);
+    t.after(() => view.unmount());
+    click(checkbox('Sayfadaki görevleri seç'));
+    const opener = button('Seçilenleri Sil');
+    click(opener);
+    assert.ok(document.activeElement === button('Vazgeç', dialog()), 'Odağın ilgili denetime dönmesi gerekir.');
+    assert.equal(key('Tab', document.activeElement, { shiftKey: true }).defaultPrevented, true);
+    assert.ok(document.activeElement === button('2 Görevi Sil', dialog()), 'Odağın ilgili denetime dönmesi gerekir.');
+    key('Escape');
+    await nextFrame();
+    assert.equal(dialog(), null);
+    assert.equal(requests.length, 0);
+    assert.ok(document.activeElement === opener, 'Odağın ilgili denetime dönmesi gerekir.');
+    click(opener);
+    click(button('2 Görevi Sil', dialog()));
+    assert.equal(button('Görevler siliniyor…', dialog()).disabled, true);
+    click(button('Görevler siliniyor…', dialog()));
+    key('Escape');
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0][0].length, 2);
+    assert.ok(requests[0][0].every((entry) => entry.version === 'sürüm-1'));
+    assert.ok(dialog());
+    await act(async () => respond({ ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Bağlantı kesildi.' } }));
+    assert.match(dialog().querySelector('[role="alert"]').textContent, /Bağlantı kesildi/);
+    assert.equal(view.host.querySelector('.tasks-bulk-result'), null);
+    click(button('2 Görevi Sil', dialog()));
+    await act(async () => respond({ ok: true }));
+    assert.equal(dialog(), null);
+    assert.equal(requests.length, 2);
+    assert.match(view.host.querySelector('.tasks-bulk-result').textContent, /2 görev silindi/);
+  });
+}
+
+test('silme onayı açıkken sürüm veya yetki değişirse hiçbir görev silinmez', (t) => {
+  const state = durum([task], { actions: { deleteTasks: () => assert.fail('Değişen seçim gönderilmemelidir.') } });
+  const view = mountTasks(TasksView, state);
+  t.after(() => view.unmount());
+  click(checkbox('Sayfadaki görevleri seç'));
+  click(button('Seçilenleri Sil'));
+  state.workspace = { ...state.workspace, tasks: [{ ...task, version: 'sürüm-2' }] };
+  view.render();
+  assert.equal(button('1 Görevi Sil', dialog()).disabled, true);
+  assert.match(dialog().querySelector('[role="alert"]').textContent, /durumu değişti/);
+  click(button('Vazgeç', dialog()));
+  state.workspace = { ...state.workspace, projects: [{ ...project, accessLevel: 'PARTIAL' }, other] };
+  view.render();
+  assert.equal(button('Seçilenleri Sil').disabled, true);
+  assert.match(view.host.querySelector('.tasks-bulk-hint').textContent, /tam proje yetkiniz yok/);
+});
+
+test('WBS uyarısı projeye, erişilebilir alt kırılımlara ve önceki atamaya göre karar verir', () => {
+  const input = { task, selectedProject: project, projectWbsTree: buildWbsTree([root, child, grandchild]), canChooseWbs: true };
+  assert.equal(needsTaskWbsAdvisory(input), true);
+  assert.equal(needsTaskWbsAdvisory({ ...input, task: { ...task, wbsId: null } }), true);
+  assert.equal(needsTaskWbsAdvisory({ ...input, task: { ...task, wbsId: grandchild.id } }), false);
+  assert.equal(needsTaskWbsAdvisory({ ...input, canChooseWbs: false }), false);
+  assert.equal(needsTaskWbsAdvisory({ ...input, projectWbsTree: [] }), false);
+  assert.equal(needsTaskWbsAdvisory({ ...input, projectWbsTree: buildWbsTree([root]) }), false);
+  assert.equal(needsTaskWbsAdvisory({ ...input, projectWbsTree: buildWbsTree([child, grandchild]) }), false);
+  assert.equal(needsTaskWbsAdvisory({ ...input, selectedProject: other }), false);
+  assert.equal(needsTaskWbsAdvisory({ ...input, savedTask: task }), false);
+  assert.equal(needsTaskWbsAdvisory({ ...input, savedTask: { ...task, wbsId: child.id } }), true);
+  assert.equal(needsTaskWbsAdvisory({ ...input, savedTask: { ...task, projectId: other.id, wbsId: otherRoot.id } }), true);
+});
+
+test('WBS seçimine dönmek taslağı ve bildirim tercihini korur, kökte kaydetme bir kez gönderilir', async (t) => {
+  const suffix = 'Türkçe açıklama, değişen hedef ve tekrar kuralı';
+  const draft = {
+    ...task, description: suffix, targetFinish: '2026-12-07',
+    recurrence: 'FREQ=WEEKLY;BYDAY=WE;COUNT=3'
+  };
+  const requests = [];
+  let complete;
+  const state = durum([], {
+    selectedTask: draft, taskCreationDraft: { task: draft, scope: 'FULL' },
+    actions: {
+      saveTaskDraft(input, options) {
+        requests.push({ input, options });
+        return new Promise((resolve) => { complete = resolve; });
+      },
+      closeTask: () => ({ ok: true })
+    }
+  });
+  const view = mountDom(TaskDetailOverlay, { simple: false }, state);
+  t.after(() => view.unmount());
+  const form = view.host.querySelector('.drawer');
+  const notify = form.querySelector('.assignee-mail-toggle input');
+  click(notify);
+  const save = button('Kaydet', form);
+  click(save);
+  assert.ok(document.activeElement === button('WBS Seç', wbsDialog()), 'Odağın ilgili denetime dönmesi gerekir.');
+  key('Escape');
+  await nextFrame();
+  assert.ok(document.activeElement === save, 'Odağın ilgili denetime dönmesi gerekir.');
+  click(save);
+  click(button('WBS Seç', wbsDialog()));
+  await nextFrame();
+  assert.equal(requests.length, 0);
+  assert.ok(document.activeElement === button('İş dağılım ağacı (WBS)', form), 'Odağın ilgili denetime dönmesi gerekir.');
+  assert.equal(notify.checked, true);
+  click(save);
+  click(button('Bu Şekilde Kaydet', wbsDialog()));
+  assert.equal(wbsDialog(), undefined);
+  assert.equal(button('Kaydediliyor…', form).disabled, true);
+  click(button('Kaydediliyor…', form));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].input.description, suffix);
+  assert.equal(requests[0].input.targetFinish, '2026-12-07');
+  assert.equal(requests[0].input.recurrence, draft.recurrence);
+  assert.equal(requests[0].options.notifyAssignees, true);
+  await act(async () => complete({ ok: true, value: draft }));
+});
+
+test('WBS onayı açıkken seçilen proje değişirse yeni kök onayı gerekir', (t) => {
+  const calls = [];
+  const state = durum([task]);
+  state.wbs.push({ ...child, id: 'diger-paket', projectId: other.id, parentId: otherRoot.id });
+  const props = { task, tasks: [task], isCreating: true, onSave: (...args) => calls.push(args), onClose: () => {} };
+  const view = mountDom(TaskDrawer, props, state);
+  t.after(() => view.unmount());
+  click(button('Kaydet', view.host));
+  view.render({ ...props, task: { ...task, projectId: other.id, wbsId: otherRoot.id, task: 'Güncel görev' } });
+  click(button('Bu Şekilde Kaydet', wbsDialog()));
+  assert.equal(calls.length, 0);
+  click(button('Bu Şekilde Kaydet', wbsDialog()));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0].projectId, other.id);
+  assert.equal(calls[0][0].task, 'Güncel görev');
+});
+
+test('Temel Kip ve taslak açıkken yalnız atama kapsamına düşen proje WBS uyarısını açmaz', async (t) => {
+  const calls = [];
+  const state = durum([], {
+    selectedTask: task, taskCreationDraft: { task, scope: 'FULL' },
+    actions: { saveTaskDraft: (...args) => { calls.push(args); return Promise.resolve({ ok: true, value: task }); } }
+  });
+  const view = mountDom(TaskDetailOverlay, { simple: true }, state);
+  try {
+    await act(async () => click(button('Kaydet', view.host)));
+    assert.equal(wbsDialog(), undefined);
+    assert.equal(calls.length, 1);
+  } finally {
+    view.unmount();
+  }
+  state.projects = [{ ...project, accessLevel: 'PARTIAL' }, other];
+  state.assignableProjects = [project];
+  const advanced = mountDom(TaskDetailOverlay, { simple: false }, state);
+  t.after(() => advanced.unmount());
+  assert.equal(button('İş dağılım ağacı (WBS)', advanced.host).disabled, true);
+  await act(async () => click(button('Kaydet', advanced.host)));
+  assert.equal(wbsDialog(), undefined);
+  assert.equal(calls.length, 2);
+});

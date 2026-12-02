@@ -35,10 +35,12 @@ export function SearchableSelect({
   compact = false,
   allowClear = false,
   clearLabel = 'Seçimi temizle',
-  clearValue = ''
+  clearValue = '',
+  buttonRef = null
 }) {
   const rootRef = useRef(null);
-  const triggerRef = useRef(null);
+  const internalTriggerRef = useRef(null);
+  const triggerRef = buttonRef || internalTriggerRef;
   const panelRef = useRef(null);
   const inputRef = useRef(null);
   const listRef = useRef(null);
@@ -76,7 +78,7 @@ export function SearchableSelect({
       },
       { width: window.innerWidth / scale, height: window.innerHeight / scale }
     ));
-  }, []);
+  }, [triggerRef]);
 
   useLayoutEffect(() => {
     if (!open) return undefined;

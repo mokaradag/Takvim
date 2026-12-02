@@ -1,5 +1,7 @@
 'use client';
-import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
+import { keyboardOwnedElsewhere, useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
+import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
+import { needsTaskWbsAdvisory } from './taskWbsAdvisory.js';
 import { useAppState } from '../../state/AppStateProvider';
 import { taskPersonnelScope } from '../../state/taskPersonnelScope.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -119,6 +121,7 @@ function personLabel(person) {
 
 export function TaskDrawer({
   task,
+  savedTask = task,
   tasks,
   onClose,
   onUpdate,
@@ -164,14 +167,26 @@ export function TaskDrawer({
   );
   const local = task;
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
+  const [wbsAdvisory, setWbsAdvisory] = useState(null);
   const drawerRef = useRef(null);
+  const wbsButtonRef = useRef(null);
+  const saveButtonRef = useRef(null);
+  const advisoryReturnFocus = useRef(null);
+  useEffect(() => {
+    if (wbsAdvisory || !advisoryReturnFocus.current) return;
+    const target = advisoryReturnFocus.current;
+    advisoryReturnFocus.current = null;
+    if (!keyboardOwnedElsewhere(drawerRef.current)) target.current?.focus();
+  }, [wbsAdvisory]);
   useModalFocusTrap({ containerRef: drawerRef, initialFocusRef: drawerRef, priority: 310, onClose, blocked: isSaving, enabled: !scheduleDialogOpen });
   const titleDraft = local.task || '';
   const titleValid = Boolean(titleDraft.trim());
 
   const selectedProject = useMemo(
-    () => projects.find((project) => project.id === local.projectId) || null,
-    [projects, local.projectId]
+    () => projects.find((project) => project.id === local.projectId)
+      || assignmentScopeProjects.find((project) => project.id === local.projectId)
+      || null,
+    [projects, assignmentScopeProjects, local.projectId]
   );
   const projectTags = useMemo(() => tagsForProject(selectedProject, tasks), [selectedProject, tasks]);
   const calendarWarnings = useMemo(
@@ -196,10 +211,11 @@ export function TaskDrawer({
     [local, projects, calendars]
   );
 
-  const projectWbsRows = useMemo(() => {
-    const projectWbs = allWbs.filter((node) => node.projectId === local.projectId);
-    return flattenWbsTree(buildWbsTree(projectWbs));
-  }, [allWbs, local.projectId]);
+  const projectWbsTree = useMemo(
+    () => buildWbsTree(allWbs.filter((node) => node.projectId === local.projectId)),
+    [allWbs, local.projectId]
+  );
+  const projectWbsRows = useMemo(() => flattenWbsTree(projectWbsTree), [projectWbsTree]);
   // Büyük projelerde dağılım ağacı yüzlerce düğüm içerebilir; liste canlı aramayla sunulur.
   const wbsOptions = useMemo(() => projectWbsRows.map(({ node, depth }) => ({
     value: node.id,
@@ -295,7 +311,7 @@ export function TaskDrawer({
   }, [people, selectedAssignees, assignmentScopeOnly]);
 
   const save = (patch) => {
-    if (isSaving) return;
+    if (isSaving || wbsAdvisory) return;
     return onUpdate(task.id, patch);
   };
 
@@ -304,12 +320,38 @@ export function TaskDrawer({
   const assignmentRequests = useAssignmentRequestDraft({ assignmentScopeOnly, canManageAssignees });
   const [notifyAssignees, setNotifyAssignees] = useState(false);
 
-  const dismiss = onClose;
+  const dismiss = () => { if (!wbsAdvisory) onClose(); };
   const primaryAction = () => onSave?.({ ...local, task: titleDraft.trim() }, {
     generateSeries,
     notifyAssignees,
     assignmentRequest: assignmentRequests.assignmentRequest
   });
+
+  const advisoryScope = JSON.stringify([local.projectId, local.wbsId ?? null]);
+  const shouldAdvise = needsTaskWbsAdvisory({
+    task: local, savedTask: isCreating ? null : savedTask, selectedProject, projectWbsTree, canChooseWbs
+  });
+  const requestSave = () => {
+    if (isSaving || !titleValid) return;
+    if (shouldAdvise) setWbsAdvisory(advisoryScope);
+    else primaryAction();
+  };
+  const closeAdvisory = () => {
+    advisoryReturnFocus.current = saveButtonRef;
+    setWbsAdvisory(null);
+  };
+  const chooseWbs = () => {
+    advisoryReturnFocus.current = wbsButtonRef;
+    setWbsAdvisory(null);
+  };
+  const saveAtRoot = () => {
+    if (shouldAdvise && wbsAdvisory !== advisoryScope) {
+      setWbsAdvisory(advisoryScope);
+      return;
+    }
+    setWbsAdvisory(null);
+    if (titleValid && !isSaving) primaryAction();
+  };
 
   const changeProject = (projectId) => {
     const project = projects.find((item) => item.id === projectId)
@@ -372,7 +414,7 @@ export function TaskDrawer({
   return (
     <>
       <div className="drawer-backdrop" onClick={dismiss} />
-      <div ref={drawerRef} className="drawer" role="dialog" aria-modal="true" aria-label="Görev ayrıntısı" tabIndex={-1}>
+      <div ref={drawerRef} className="drawer" role="dialog" aria-modal="true" aria-label="Görev ayrıntısı" tabIndex={-1} inert={wbsAdvisory ? '' : undefined}>
         <div className="drawer-head">
           <div className="col" style={{ gap: 8, flex: 1 }}>
             <div className="row" style={{ gap: 8 }}>
@@ -487,6 +529,8 @@ export function TaskDrawer({
                   <div className="label">WBS</div>
                   <SearchableSelect
                     value={local.wbsId || ''}
+                    ariaLabel="İş dağılım ağacı (WBS)"
+                    buttonRef={wbsButtonRef}
                     options={wbsOptions}
                     onChange={(wbsId) => save({ wbsId: wbsId || null })}
                     placeholder="WBS seçilmedi"
@@ -774,7 +818,7 @@ export function TaskDrawer({
 
         {saveError && <div className="drawer-save-error" role="alert">{saveError}</div>}
         <div className="drawer-foot">
-          {!isCreating && canDelete && <button className="btn" disabled={isSaving} onClick={() => { if (confirm('Görev silinsin mi?')) { onDelete(task.id); onClose(); } }}>
+          {!isCreating && canDelete && <button className="btn" disabled={isSaving} onClick={() => { if (confirm('Görev silinsin mi?')) onDelete(task.id); }}>
             <Icons.Trash size={13} /> Sil
           </button>}
           {/* Hatırlatma eylemi silme eyleminin YANINDA durur; görevi değiştirmez. */}
@@ -791,11 +835,24 @@ export function TaskDrawer({
           </button>}
           <div style={{ flex: 1 }} />
           <AssigneeMailToggle checked={notifyAssignees} disabled={isSaving} onChange={setNotifyAssignees} />
-          <button className="btn primary" onClick={primaryAction} disabled={isSaving || !titleValid} aria-busy={isSaving}>
+          <button ref={saveButtonRef} className="btn primary" onClick={requestSave} disabled={isSaving || !titleValid} aria-busy={isSaving}>
             {isSaving ? <Spinner size={13} /> : <Icons.Save size={14} />} {isSaving ? 'Kaydediliyor…' : 'Kaydet'}
           </button>
         </div>
       </div>
+      {wbsAdvisory && (
+        <TaskActionDialog
+          title="İş Dağılım Ağacı (WBS) Seçimi"
+          icon={Icons.Layers}
+          onClose={closeAdvisory}
+          restoreFocusRef={saveButtonRef}
+          secondary={{ label: 'Bu Şekilde Kaydet', onClick: saveAtRoot }}
+          primary={{ label: 'WBS Seç', onClick: chooseWbs }}
+        >
+          <p>Seçtiğiniz projede alt WBS kırılımları var. Bu görev proje kök seviyesinde kaydedilecek.</p>
+          <p>Görevi ilgili iş paketi altında takip etmek için bir WBS kırılımı seçebilirsiniz.</p>
+        </TaskActionDialog>
+      )}
       {scheduleDialogOpen && onProposeSchedule && (
         <ScheduleChangeDialog
           task={task}

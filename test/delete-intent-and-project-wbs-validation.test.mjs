@@ -476,15 +476,21 @@ test('görevi görebilen ama silemeyen aktör gizli ardıl ilişkisini öğrenem
   try {
     const snapshot = await lead.repository.loadSnapshot();
     const predecessor = snapshot.tasks.find((task) => String(task.id).toLowerCase().includes(HIDDEN_TASK_ID.slice(-12)));
+    const otherTask = snapshot.tasks.find((task) => String(task.id).toLowerCase().includes(LONE_TASK_ID.slice(-12)));
     const statementStart = lead.db.statements.length;
     const response = await fetch('http://localhost/api/mergen-rota/commit', {
-      method: 'POST', body: JSON.stringify({ changes: { taskDeletes: [{ id: HIDDEN_TASK_ID, version: predecessor.version }] } })
+      method: 'POST',
+      body: JSON.stringify({ changes: {
+        taskDeletes: [{ id: HIDDEN_TASK_ID, version: predecessor.version }],
+        taskUpserts: [{ ...otherTask, id: LONE_TASK_ID, status: 'planned', dependencyMutation: false }]
+      } })
     });
     const body = await response.json();
     assert.equal(response.status, 400);
     assert.equal(body.error.details.code, 'TASK_DEPENDENCY_RECONCILIATION_REQUIRED');
     assert.deepEqual(body.error.details.taskIds, [SUCCESSOR_TASK_ID], 'FULL yetkili ardılları zaten görür');
-    assert.equal(lead.db.statements.slice(statementStart).filter(({ sql }) => sql.includes('SELECT TOP (1) ProjectId') && sql.includes('FROM dbo.MR_Tasks WITH (UPDLOCK, HOLDLOCK)')).length,
+    assert.equal(lead.db.statements.slice(statementStart).filter(({ sql, params }) => sql.includes('SELECT TOP (1) ProjectId')
+      && sql.includes('FROM dbo.MR_Tasks WITH (UPDLOCK, HOLDLOCK)') && params.entityId === HIDDEN_TASK_ID).length,
       1, 'uzlaştırma niyet denetimindeki kilitli proje sonucunu yeniden sorgulamadan kullanır');
     // Görünürlük süzgeci aktörsüz çağrıda her öncülü düşürürdü; denetim sessizce atlanmaz, çağrı reddedilir.
     const { assertTaskDependencyReconciliationCovered } = await import('../src/server/repository/dependencyReconciliationValidation.js');

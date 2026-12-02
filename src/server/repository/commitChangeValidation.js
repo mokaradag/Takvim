@@ -1,3 +1,4 @@
+import { MAX_COMMIT_COLLECTION_ENTRIES } from '../../data/contracts/appRepository.js';
 import { canonicalActualIdOrValue, isActualId } from '../../domain/identity/actualId.js';
 
 const COLLECTIONS = Object.freeze([
@@ -9,9 +10,9 @@ const COLLECTIONS = Object.freeze([
   'taskDeletes'
 ]);
 const UPSERTS = Object.freeze([
-  ['projectUpserts', 'projectDeletes', 'project'],
+  ['projectUpserts', 'projectDeletes', 'proje'],
   ['wbsUpserts', 'wbsDeletes', 'wbs'],
-  ['taskUpserts', 'taskDeletes', 'task']
+  ['taskUpserts', 'taskDeletes', 'görev']
 ]);
 const PROJECT_COLORS = new Set(['blue', 'emerald', 'purple', 'amber', 'rose', 'cyan']);
 const DEPENDENCY_TYPES = new Set(['FS', 'SS', 'FF', 'SF']);
@@ -31,7 +32,7 @@ const DEPENDENCY_TYPES = new Set(['FS', 'SS', 'FF', 'SF']);
  * serisi üretimi (`MAX_RECURRENCE_OCCURRENCES = 400`) tek `task/add-many`
  * eylemiyle gelir. Kat, meşru toplu işlemlere yer bırakır.
  */
-export const MAX_COMMIT_COLLECTION_ENTRIES = 1000;
+export { MAX_COMMIT_COLLECTION_ENTRIES };
 
 /** Tek bir değişiklik kümesindeki TOPLAM girdi sayısı sınırı. */
 export const MAX_COMMIT_TOTAL_ENTRIES = 2000;

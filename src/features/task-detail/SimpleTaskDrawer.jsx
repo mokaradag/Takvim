@@ -9,7 +9,6 @@ import { Spinner } from '../../components/Loader';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { Avatar, StatusIcon } from '../../components/ui';
 import { PRIORITIES, normalizePriorityId } from '../../domain/constants';
-import { ownsSimpleModePlan } from './simpleTaskPlan.js';
 import {
   directoryPersonRecord,
   filterTaskAssigneeCandidates,
@@ -266,18 +265,7 @@ export function SimpleTaskDrawer({
             <span>Termin tarihi</span>
             <DateInput
               value={local.targetFinish || ''}
-              onChange={(value) => save(ownsSimpleModePlan(task)
-                // Temel Kipte plan ve termin aynı gündür: hızlı görev tanımı da
-                // üç alanı birlikte yazar, iki kip arasında tutarsızlık olmaz.
-                ? {
-                  targetFinish: value || null,
-                  plannedStart: value || local.plannedStart,
-                  plannedFinish: value || local.plannedFinish
-                }
-                // Kapsamlı Kipte kurulmuş bir plan Temel Kipten EZİLMEZ:
-                // yalnızca terminin düzenlenmesi, görevin Gantt/CPM sonuçlarını
-                // değiştiren gizli planını yok ederdi.
-                : { targetFinish: value || null })}
+              onChange={(value) => save({ targetFinish: value || null })}
               allowEmpty
               disabled={!canControlSchedule || !canEditTargetFinish}
             />
@@ -340,7 +328,7 @@ export function SimpleTaskDrawer({
           {!isCreating && canDelete && <button
             className="btn"
             disabled={isSaving}
-            onClick={() => { if (confirm('Görev silinsin mi?')) { onDelete(task.id); onClose(); } }}
+            onClick={() => { if (confirm('Görev silinsin mi?')) onDelete(task.id); }}
           >
             <Icons.Trash size={13} /> Sil
           </button>}

@@ -56,6 +56,7 @@ import { synchronizeCorporateWbs } from './corporateWbsSync.js';
 const DEPENDENCY_PLANNING_VERIFIED = Symbol.for('mergen-rota.dependency-planning-verified');
 import { runCorporateWbsSync } from './corporateWbsSyncSchedule.js';
 import { decodeVersion, encodeVersion } from './versionTokens.js';
+import { orderTaskUpsertsByDependencies } from './taskCommitPlanning.js';
 import { assertUpsertIntentMatchesPersistence } from './upsertIntentValidation.js';
 import { hasVersion } from './upsertIntentPolicy.js';
 
@@ -2660,21 +2661,49 @@ async function publishAssignmentChanges(executor, actor, correlationId, changes,
   }
 }
 
-async function deleteTask(executor, actor, entry, correlationId) {
-  const taskId = uuid(entry.id);
-  const before = await taskRowForUpdate(executor, taskId);
-  if (!before) return null;
-  const expectedVersion = decodeVersion(entry.version);
-  const projectId = id(before.ProjectId);
-  const assigneeSicils = await taskAssigneeSicilsForUpdate(executor, taskId);
-  // Silme bağımlılıkları da kaldırır; kısmi görüntüde ilişkilerin varlığına
-  // bakmak bile yoklama olur. Yetki kararı ilişki sorgusundan önce sabittir.
-  assertTaskDeleteAccess(actor, projectId);
-  // FULL silme yetkisi yeterlidir; sorumlu atama kapsamı silmeye uygulanmaz.
-  await assertTaskProjectScope(executor, actor, projectId);
-  if (!before.RowVersion || Buffer.compare(Buffer.from(before.RowVersion), Buffer.from(expectedVersion)) !== 0) {
-    throw new ServerPersistenceError('CONFLICT', 'Görev silinmeden önce başka bir kullanıcı tarafından değiştirildi. Verileri yeniden yükleyin.');
+async function prepareTaskDeletions(executor, actor, entries) {
+  const byId = new Map();
+  for (const entry of entries) {
+    const taskId = uuid(entry?.id ?? null);
+    if (byId.has(taskId)) {
+      throw new ServerPersistenceError('MUTATION_FAILED', 'Aynı görev bir işlemde yalnızca bir kez silinebilir.');
+    }
+    byId.set(taskId, entry.version);
   }
+
+  const deletions = [];
+  const projects = new Map();
+  for (const taskId of [...byId.keys()].sort()) {
+    const before = await taskRowForUpdate(executor, taskId);
+    if (!before) {
+      throw new ServerPersistenceError('CONFLICT', 'Silinecek görev artık bulunamadı. Verileri yeniden yükleyin.');
+    }
+    const projectId = id(before.ProjectId);
+    assertTaskDeleteAccess(actor, projectId);
+    const expectedVersion = decodeVersion(byId.get(taskId));
+    if (encodeVersion(before.RowVersion) !== encodeVersion(expectedVersion)) {
+      throw new ServerPersistenceError('CONFLICT', 'Görev silinmeden önce başka bir kullanıcı tarafından değiştirildi. Verileri yeniden yükleyin.');
+    }
+    if (!projects.has(projectId)) {
+      // Tam yetkinin yanı sıra projenin işlem boyunca etkin kalması sağlanır.
+      await assertTaskProjectScope(executor, actor, projectId);
+      projects.set(projectId, await projectRow(executor, projectId));
+    }
+    deletions.push({
+      id: taskId, projectId, before, expectedVersion, auditProject: projects.get(projectId),
+      recurrenceParentId: id(before.RecurrenceParentTaskId)
+    });
+  }
+
+  // Sürümler bütün hedefler kilitliyken karşılaştırılır. Seçili yinelemeyi
+  // şablonundan önce silmek, şablonun ayırma yazmasının aynı işlemde o sürümü
+  // değiştirmesini önler. Seçilmeyen yinelemeler mevcut ayırma yolunda kalır.
+  return orderTaskUpsertsByDependencies(deletions).reverse();
+}
+
+async function deleteTask(executor, actor, deletion, correlationId) {
+  const { id: taskId, before, expectedVersion, projectId, auditProject } = deletion;
+  const assigneeSicils = await taskAssigneeSicilsForUpdate(executor, taskId);
   const req = request(executor);
   req.input('taskId', sql.UniqueIdentifier, taskId);
   req.input('version', sql.Binary(8), expectedVersion);
@@ -2720,7 +2749,6 @@ async function deleteTask(executor, actor, entry, correlationId) {
   // korunur, çünkü iptal daveti için değişmez UID ve son teslim edilen künye
   // gereklidir (bkz. MR_TaskOutlookSubscriptions · DeliveredSummary).
   await enqueueOutlookTaskRemoval(executor, taskId);
-  const auditProject = await projectRow(executor, projectId);
   await audit(executor, actor, correlationId, 'DELETE', 'TASK', taskId, projectId,
     { ...before, assigneeIds: assigneeSicils, ProjectName: auditProject?.ProjectName, ProjectCode: auditProject?.ProjectCode }, null);
   return {
@@ -2993,8 +3021,9 @@ export function createSqlAppRepository() {
         for (const entry of tagPlans) {
           propagatedTaskIds.push(...await propagateProjectTagChanges(transaction, actor.sicil, entry.projectId, entry.plan));
         }
-        for (const entry of changes.taskDeletes) {
-          const touched = await deleteTask(transaction, actor, entry, correlationId);
+        const taskDeletions = await prepareTaskDeletions(transaction, actor, changes.taskDeletes);
+        for (const deletion of taskDeletions) {
+          const touched = await deleteTask(transaction, actor, deletion, correlationId);
           if (touched?.projectId) touchedTaskProjects.add(touched.projectId);
           for (const relatedTaskId of touched?.relatedTaskIds || []) relatedTaskIds.add(relatedTaskId);
         }

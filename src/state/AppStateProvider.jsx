@@ -28,6 +28,9 @@ import {
 import { reconcileProjectMutationAccess } from './projectMutationReconciliation.js';
 import { createRecurringTasks } from './recurringTaskCreation.js';
 import { executeTaskCreation } from './taskCreationPolicy.js';
+import { commitTaskDeletions, taskDeletionTarget } from './taskDeletion.js';
+import { normalizeTaskFinishOffset } from '../domain/calendar/taskCreationDates.js';
+import { readTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from './taskCreationPreference.js';
 import { commitTaskEditorEdits, prepareTaskCreationCommit } from './taskEditorCommit.js';
 import { createTaskEditorDraftRegistry, unsavedTaskEditorResult } from './taskEditorDrafts.js';
 import { sameActualReference } from '../domain/identity/actualId.js';
@@ -72,6 +75,21 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const [state, dispatch] = useReducer(appStateReducer, undefined, createLoadingState);
   const [taskCreationDraft, setTaskCreationDraft] = useState(null);
   const stateRef = useRef(state);
+  const [taskFinishPreference, setTaskFinishPreference] = useState(null);
+  const taskPreferenceKey = taskCreationPreferenceKey(state);
+  const storedTaskFinishOffset = useMemo(() => readTaskFinishOffset(taskPreferenceKey), [taskPreferenceKey]);
+  const defaultTaskFinishOffset = taskFinishPreference?.key === taskPreferenceKey
+    ? taskFinishPreference.offset : storedTaskFinishOffset;
+  const taskFinishOffsetFor = useCallback((current) => {
+    const key = taskCreationPreferenceKey(current);
+    return key === taskPreferenceKey ? defaultTaskFinishOffset : readTaskFinishOffset(key);
+  }, [defaultTaskFinishOffset, taskPreferenceKey]);
+  const setDefaultTaskFinishOffset = useCallback((value) => {
+    if (!taskPreferenceKey || taskPreferenceKey !== taskCreationPreferenceKey(stateRef.current)) return;
+    const offset = normalizeTaskFinishOffset(value);
+    writeTaskFinishOffset(taskPreferenceKey, offset);
+    setTaskFinishPreference({ key: taskPreferenceKey, offset });
+  }, [taskPreferenceKey]);
   const taskCreationDraftRef = useRef(null);
   const editorDraftsRef = useRef(createTaskEditorDraftRegistry());
   const loadRequestGuardRef = useRef(createDataRefreshRequestGuard());
@@ -296,24 +314,18 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     return persistence.mutate('task/bulk-move-wbs', { type: 'task/bulk-move-wbs', ids, wbsId });
   }, [persistence]);
 
-  const deleteTask = useCallback(async (id) => {
-    const access = resolveTaskMutationAccess(stateRef.current, id);
-    if (!access.ok) return projectWriteFailure('task/delete', access);
-    if (!access.canDelete) {
-      return projectWriteFailure('task/delete', {
-        code: 'TASK_DELETE_FORBIDDEN',
-        field: 'taskId',
-        message: access.deleteReason || 'Bu görevi silmek için proje yetkisi gerekir.'
-      });
-    }
-    const failedFlush = firstFailedResult(await persistence.flushTaskUpdates([id]));
-    if (failedFlush) return failedFlush;
-    const result = await persistence.mutate('task/delete', { type: 'task/delete', id });
-    if (result.ok && stateRef.current.selectedTaskId === id) {
-      applyStateAction({ type: 'task/select', id: null });
-    }
-    return result;
-  }, [applyStateAction, persistence]);
+  const deleteTasks = useCallback((targets, scope) => commitTaskDeletions(persistence, targets, {
+    hasEditorDraft: (id) => editorDraftsRef.current.hasPendingChanges(id),
+    scope
+  }), [persistence]);
+  const deleteTask = useCallback((id) => {
+    const task = stateRef.current.tasks.find((item) => String(item.id) === String(id));
+    if (!task) return rejectedWrite('task/delete', {
+      code: 'TASK_NOT_FOUND',
+      message: 'Silinecek görev artık bulunamadı. Listeyi yenileyin.'
+    });
+    return deleteTasks([taskDeletionTarget(task)]);
+  }, [deleteTasks]);
 
   const submitScheduleChange = useCallback(async (input) => {
     if (String(stateRef.current.session?.dataMode || '').toLowerCase() !== 'actual') {
@@ -370,11 +382,12 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       state: current,
       input,
       id,
+      offset: taskFinishOffsetFor(current),
       mutate: (operation, action) => persistence.mutate(operation, action)
     });
     if (created) applyStateAction({ type: 'task/select', id: created.id });
     return result.ok ? { ...result, value: created } : result;
-  }, [applyStateAction, persistence]);
+  }, [applyStateAction, persistence, taskFinishOffsetFor]);
 
   const beginTaskDraft = useCallback(async (input = null) => {
     const current = stateRef.current;
@@ -383,6 +396,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       state: current,
       input,
       id,
+      offset: taskFinishOffsetFor(current),
       mutate: async (_operation, createAction) => {
         const action = createAction();
         const task = normalizeStateTask(action.task, current);
@@ -395,7 +409,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     setTaskCreationDraft(draft);
     applyStateAction({ type: 'task/select', id: null });
     return { ok: true, value: created };
-  }, [applyStateAction]);
+  }, [applyStateAction, taskFinishOffsetFor]);
 
   const updateTaskDraft = useCallback((id, patch = {}) => {
     const current = taskCreationDraftRef.current;
@@ -447,7 +461,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       ...stateRef.current,
       tasks: [...(stateRef.current.tasks || []), draft.task]
     };
-    const taskInput = withCompletionStamp(draftState, draft.task.id, input || draft.task);
+    const taskInput = withCompletionStamp(draftState, draft.task.id, { ...draft.task, ...input });
     const { result, created } = await executeTaskCreation({
       state: stateRef.current,
       input: taskInput,
@@ -735,6 +749,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     moveTaskToWbs,
     moveTasksToWbs,
     deleteTask,
+    deleteTasks,
     submitScheduleChange,
     decideScheduleChange,
     markNotifications,
@@ -771,6 +786,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     moveTaskToWbs,
     moveTasksToWbs,
     deleteTask,
+    deleteTasks,
     submitScheduleChange,
     decideScheduleChange,
     markNotifications,
@@ -825,6 +841,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       projectAccess: state.projectAccess,
       selectedTaskId: state.selectedTaskId,
       taskCreationDraft,
+      defaultTaskFinishOffset,
+      setDefaultTaskFinishOffset,
       workspaceMode: state.workspaceMode,
       selectedProjectId: state.selectedProjectId,
       wbsActionError: state.wbsActionError,
@@ -856,6 +874,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     state.projectAccess,
     state.selectedTaskId,
     taskCreationDraft,
+    defaultTaskFinishOffset,
+    setDefaultTaskFinishOffset,
     state.workspaceMode,
     state.selectedProjectId,
     state.wbsActionError,

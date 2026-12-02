@@ -785,7 +785,7 @@ test('sekme kapatılırken bekleyen düzenlemeler kaybolmaz', () => {
   const persistence = read('src/state/persistence.js');
 
   // Kaydedilmemiş düzenleme: kuyrukta bekleyen VE reddedilip saklanan yamalar.
-  assert.match(persistence, /hasPendingChanges\(\) \{ return taskPatches\.hasUnsavedChanges\(\); \}/);
+  assert.match(persistence, /hasPendingChanges\(ids = null\) \{ return taskPatches\.hasUnsavedChanges\(ids\); \}/);
   assert.match(guard, /window\.addEventListener\('beforeunload', onBeforeUnload\)/);
   assert.match(guard, /window\.addEventListener\('pagehide', flushBeforeTeardown\)/);
   assert.match(guard, /document\.addEventListener\('visibilitychange', flushIfHidden\)/);

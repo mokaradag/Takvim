@@ -8,7 +8,7 @@ import {
   useAllPeople, useAllProjects, useAllTasks, useAssignmentScopeSicils, useCalendars, useTaskAssignmentScope, useCurrentUser,
   useScheduleRequests, useSelectedTask, useTaskCreationDraft, useTaskActions
 } from '../../state/hooks';
-import { projectWriteFailure, resolveTaskMutationAccess } from '../../state/projectWritePolicy.js';
+import { projectWriteFailure, resolveTaskMutationAccess, taskCreationScopeInProject } from '../../state/projectWritePolicy.js';
 import { resolveTaskEditorAccess, taskEditorPatch } from '../../state/taskEditorCommit.js';
 import { ReadOnlyTaskDrawer } from './ReadOnlyTaskDrawer';
 import { SimpleTaskDrawer } from './SimpleTaskDrawer';
@@ -39,6 +39,7 @@ function TaskEditor({ task, simple, creationDraft, tasks, projects, assignablePr
   const calendars = useCalendars();
   const assignmentScopeSicils = useAssignmentScopeSicils();
   const writeState = { projects, tasks, assignableProjects, assignmentScopeSicils, currentUser, calendars };
+  const creationScope = isCreating ? taskCreationScopeInProject(writeState, task.projectId) : null;
   const initialAccess = resolveTaskMutationAccess(writeState, task.id, {});
   const draftAccess = isCreating ? initialAccess : resolveTaskEditorAccess(writeState, task.id, pendingRef.current.get(task.id)?.patch);
 
@@ -154,8 +155,25 @@ function TaskEditor({ task, simple, creationDraft, tasks, projects, assignablePr
     return pending;
   };
 
+  const onDelete = async (id) => {
+    if (saveRef.current) return;
+    setSaveError(null);
+    setSaving(true);
+    const pending = Promise.resolve().then(() => deleteTask(id));
+    saveRef.current = pending;
+    try {
+      const result = await pending;
+      if (!result?.ok) setSaveError(result?.error?.message || 'Görev silinemedi.');
+    } catch {
+      setSaveError('Görevin silinme sonucu alınamadı. Listeyi yenileyin.');
+    } finally {
+      saveRef.current = null;
+      if (mountedRef.current) setSaving(false);
+    }
+  };
+
   if (!isCreating && !initialAccess.ok) return <ReadOnlyTaskDrawer task={task} onClose={closeTask} />;
-  const canManageDraft = creationDraft?.scope === 'FULL' || creationDraft?.scope === 'ASSIGNMENT';
+  const canManageDraft = creationScope === 'FULL' || creationScope === 'ASSIGNMENT';
   const common = {
     task: isCreating ? task : displayTask,
     onClose: () => {
@@ -166,7 +184,7 @@ function TaskEditor({ task, simple, creationDraft, tasks, projects, assignablePr
     },
     onUpdate,
     onSave,
-    onDelete: deleteTask,
+    onDelete,
     isCreating,
     isSaving: saving,
     hasUnsavedChanges: dirty || generateSeries,
@@ -183,12 +201,15 @@ function TaskEditor({ task, simple, creationDraft, tasks, projects, assignablePr
   return simple ? <SimpleTaskDrawer {...common} /> : <TaskDrawer
     {...common}
     tasks={tasks}
+    savedTask={task}
     onUpdateRelatedTask={onUpdate}
     generateSeries={generateSeries}
     onPrepareSeries={() => { seriesRef.current = true; setGenerateSeries(true); return { ok: true, staged: true }; }}
-    canManageRecurrence={isCreating ? Boolean(creationDraft.scope) : draftAccess.canManageRecurrence}
-    canManageStructure={isCreating ? creationDraft.scope === 'FULL' : draftAccess.canManageStructure}
-    canChooseWbs={isCreating ? Boolean(creationDraft.scope) : draftAccess.canChooseWbs}
+    canManageRecurrence={isCreating ? Boolean(creationScope) : draftAccess.canManageRecurrence}
+    canManageStructure={isCreating ? creationScope === 'FULL' : draftAccess.canManageStructure}
+    canChooseWbs={isCreating
+      ? Boolean(creationScope) && creationScope !== 'ASSIGNMENT'
+      : draftAccess.canChooseWbs}
   />;
 }
 

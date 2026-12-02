@@ -125,8 +125,12 @@ try {
   const verifyTablePresets = async (table, label) => {
     const header = table.locator('thead');
     const index = await header.getByRole('button', { name: label, exact: true }).evaluate((node) => node.closest('th').cellIndex);
-    await verifyPresets(label, header, () => table.locator('tbody tr').evaluateAll((rows, index) => rows.map((row) => ({
-      name: row.textContent.trim(), date: row.children[index].textContent.trim()
+    await verifyPresets(label, header, () => table.locator('tbody tr:not(:has(td.empty[colspan]))').evaluateAll((rows, index) => rows.map((row) => ({
+      id: row.dataset.taskId ?? null,
+      cells: Array.from(row.cells)
+        .filter((cell) => !cell.classList.contains('tasks-index-cell'))
+        .map((cell) => cell.textContent.trim()),
+      date: row.children[index].textContent.trim()
     })), index));
   };
 
@@ -319,7 +323,10 @@ try {
         .locator('..')
         .locator('..')
         .click();
-      await page.getByRole('button', { name: 'Tüm görevleri gör', exact: true }).click();
+      const categoryCard = page.locator('.rich-tip.interactive').filter({
+        has: page.locator('.rich-tip-title').filter({ hasText: new RegExp(`^${category}$`) })
+      });
+      await categoryCard.getByRole('button', { name: 'Tüm görevleri gör', exact: true }).click();
       const modal = page.locator('.kpi-task-modal');
       const original = await modal
         .locator('tbody tr')

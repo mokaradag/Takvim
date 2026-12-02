@@ -147,6 +147,7 @@ export function resolveFocusTrapTarget({ focusableCount, activeIndex, containsAc
 export function useModalFocusTrap({ containerRef, initialFocusRef, restoreFocusRef = null, restoreFocusEnabledRef = null, onClose, blocked = false, enabled = true, priority = 500, blocksCommandPalette = priority >= 500 }) {
   const scopeId = useId();
   const focusEpochRef = useRef(0);
+  const openerRef = useRef(null);
   const closeRef = useRef(onClose);
   const blockedRef = useRef(blocked);
 
@@ -159,8 +160,12 @@ export function useModalFocusTrap({ containerRef, initialFocusRef, restoreFocusR
     if (!enabled || typeof document === 'undefined') return undefined;
     const epoch = ++focusEpochRef.current;
     const focusDocument = document;
-    const openedFrom = focusDocument.activeElement;
     const owner = containerRef.current;
+    const focused = focusDocument.activeElement;
+    // Strict Mode odağı içerideyken etkiyi yeniden kurabilir. İlk açan
+    // denetimi koru ki kapatma odağı sökülen pencerenin içinde aramasın.
+    if (!owner?.contains(focused)) openerRef.current = focused;
+    const openedFrom = openerRef.current;
     const restoreFocus = restoreFocusRef?.current;
     // Üstünde boyanan açık bir pencere varken etkinleşen alt yüzey odağı ondan
     // çalmaz; odak, üstteki pencere kapanınca aşağıdaki geri verme adımıyla gelir.

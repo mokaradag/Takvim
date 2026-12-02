@@ -46,6 +46,14 @@
   width: 240px;
   box-shadow: 16px 0 34px -24px color-mix(in oklab, black 70%, transparent);
 }
+/* Dar görünümde menü genişlediğinde görev tablosunun genişliği değişmez. */
+.app.sidebar-is-mobile { grid-template-columns: 58px minmax(0, 1fr); }
+.sidebar-is-mobile.sidebar-is-collapsed .sidebar { width: 58px; }
+.sidebar-is-mobile .sidebar { max-width: calc(var(--app-viewport-w, 100vw) - 24px); }
+.sidebar-is-mobile .topbar { padding-inline: 10px; gap: 8px; }
+.sidebar-is-mobile .topbar-page-copy { min-width: 0; }
+.sidebar-is-mobile .content { --workspace-padding-inline: 10px; --workspace-padding-top: 14px; }
+.sidebar-is-mobile .sidebar-pin-button { width: 32px; height: 30px; flex-basis: 32px; }
 .sidebar-header, .sidebar > .col, .cmd-trigger, .sidebar-section-title { flex-shrink: 0; }
 .sidebar-header { padding: 16px 16px 12px; }
 .nav { flex: 1 1 0; min-height: 0; overflow: hidden auto; }

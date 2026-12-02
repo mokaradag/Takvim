@@ -1,7 +1,7 @@
 'use client';
 import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems } from './navigation.js';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { Icons } from '../icons';
 import { Heptagon } from '../ui';
@@ -123,6 +123,18 @@ function SimpleCalendarTabs({ active, onChange }) {
   );
 }
 
+const COMPACT_SIDEBAR_QUERY = '(max-width: 640px)';
+
+function subscribeCompactSidebar(onChange) {
+  const media = globalThis.window?.matchMedia?.(COMPACT_SIDEBAR_QUERY);
+  media?.addEventListener?.('change', onChange);
+  return () => media?.removeEventListener?.('change', onChange);
+}
+
+function compactSidebar() {
+  return globalThis.window?.matchMedia?.(COMPACT_SIDEBAR_QUERY)?.matches ?? false;
+}
+
 const AssistantShell = dynamic(() => import('./AssistantShell.jsx'), { ssr: false });
 
 export default function AppShell() {
@@ -145,7 +157,7 @@ export default function AppShell() {
   const stats = useTaskStats();
   const portfolioStats = usePortfolioTaskStats();
   const currentUser = useCurrentUser();
-  const { isSystemAdmin, session } = useAppState();
+  const { isSystemAdmin, session, defaultTaskFinishOffset, setDefaultTaskFinishOffset } = useAppState();
   // Nabız YALNIZCA Gerçek Sistem kipinde ve uygulama açıkken gönderilir; olağan
   // API istekleri varlık yazmaz (bkz. hooks/usePresenceHeartbeat.js).
   usePresenceHeartbeat(String(session?.dataMode || '').toLowerCase() === 'actual');
@@ -161,7 +173,9 @@ export default function AppShell() {
   const simpleMode = t.appMode === 'simple';
   const [sidebarPreference, setSidebarPreference] = useState(readSidebarPreference);
   const [sidebarKeyboardOpen, setSidebarKeyboardOpen] = useState(false);
-  const { pinned: sidebarPinned, collapsed: sidebarCollapsed } = sidebarPreference;
+  const narrowSidebar = useSyncExternalStore(subscribeCompactSidebar, compactSidebar, () => false);
+  const sidebarPinned = narrowSidebar || sidebarPreference.pinned;
+  const sidebarCollapsed = narrowSidebar ? !sidebarKeyboardOpen : sidebarPreference.collapsed;
 
   // Açılış sayfası SAKLANAN tercihten gelir. `TWEAK_DEFAULTS` okunduğunda
   // kullanıcının Ayarlar seçimi her yenilemede yok sayılıyor ve uygulama her
@@ -169,10 +183,11 @@ export default function AppShell() {
   const [view, setView] = useState(() => initialLandingView(t));
   // Gezinme niyeti: bir sayfanın hangi alt görünümle açılacağını taşır.
   const [viewIntent, setViewIntent] = useState(null);
-  const navigate = (nextView, intent = null) => {
+  const navigate = useCallback((nextView, intent = null) => {
     setViewIntent(intent);
     setView(nextView);
-  };
+    if (narrowSidebar) setSidebarKeyboardOpen(false);
+  }, [narrowSidebar]);
   const [simpleCalendarTab, setSimpleCalendarTab] = useState('calendar');
   const [simpleCalendarMonth, setSimpleCalendarMonth] = useState(() => {
     const current = new Date();
@@ -210,6 +225,10 @@ export default function AppShell() {
   };
 
   const toggleSidebarPin = () => {
+    if (narrowSidebar) {
+      setSidebarKeyboardOpen((open) => !open);
+      return;
+    }
     setSidebarPreference((current) => current.pinned
       ? { pinned: false, collapsed: true }
       : { pinned: true, collapsed: false });
@@ -225,13 +244,13 @@ export default function AppShell() {
     // yalnızca sistem yöneticisine açılan yapılandırma ekranı, kullanıcı Temel
     // Kipte diye ulaşılamaz olmamalıdır.
     if (!SIMPLE_NAV_IDS.has(view) && !ADMIN_NAV_IDS.has(view)) navigate(SIMPLE_LANDING_VIEW);
-  }, [simpleMode, view]);
+  }, [navigate, simpleMode, view]);
 
   // Yönetici sayfasında yetki kaybı (oturum tazelenmesi, rol kaldırılması)
   // kullanıcıyı boş bir ekranda bırakmaz.
   useEffect(() => {
     if (ADMIN_NAV_IDS.has(view) && !isSystemAdmin) navigate('ozet');
-  }, [view, isSystemAdmin]);
+  }, [isSystemAdmin, navigate, view]);
 
   useEffect(() => {
     if (simpleMode && view === 'takvim') {
@@ -333,7 +352,14 @@ export default function AppShell() {
       case 'rapor': return <ReportsView />;
       case 'kisi': return <TeamView />;
       case 'yardim': return <HelpView />;
-      case 'ayarlar': return <SettingsView t={t} setTweak={setTweak} />;
+      case 'ayarlar': return (
+        <SettingsView
+          t={t}
+          setTweak={setTweak}
+          defaultTaskFinishOffset={defaultTaskFinishOffset}
+          onDefaultTaskFinishOffsetChange={setDefaultTaskFinishOffset}
+        />
+      );
       // Yönetici sayfası: gezinme öğesi gizlense bile doğrudan geçiş
       // denendiğinde de yalnızca yönetici görebilir. Sunucu ayrıca denetler.
       case 'sistem': return isSystemAdmin ? <SystemAdministrationView /> : null;
@@ -368,18 +394,21 @@ export default function AppShell() {
   }
 
   return (
-    <div className={`app app-mode-${simpleMode ? 'simple' : 'advanced'} sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}`} data-view={view}>
+    <div className={`app app-mode-${simpleMode ? 'simple' : 'advanced'} sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view}>
       {/* Kişi dizini bağlamı DOM düğümü üretmez: ızgara çocukları değişmez. */}
       <PeopleDirectoryProvider people={directoryPeople}>
       <aside
         className="sidebar"
         data-keyboard-open={sidebarKeyboardOpen}
-        onPointerDownCapture={() => setSidebarKeyboardOpen(false)}
-        onPointerLeave={() => setSidebarKeyboardOpen(false)}
+        onPointerDownCapture={() => { if (!narrowSidebar) setSidebarKeyboardOpen(false); }}
+        onPointerLeave={() => { if (!narrowSidebar) setSidebarKeyboardOpen(false); }}
         onFocusCapture={(event) => {
-          if (event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
+          if (!narrowSidebar && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
         }}
-        onKeyDownCapture={() => setSidebarKeyboardOpen(true)}
+        onKeyDownCapture={(event) => {
+          if (!narrowSidebar) setSidebarKeyboardOpen(true);
+          else if (event.key === 'Escape' && !event.defaultPrevented) setSidebarKeyboardOpen(false);
+        }}
         onBlurCapture={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setSidebarKeyboardOpen(false);
         }}
@@ -451,14 +480,15 @@ export default function AppShell() {
             onToggleTheme={() => setTweak('theme', t.theme === 'light' ? 'dark' : 'light')}
             simpleMode={simpleMode}
             onChooseMode={chooseMode}
-            sidebarPinned={sidebarPinned}
+            sidebarPinned={sidebarPreference.pinned}
+            compactMenuOpen={narrowSidebar ? sidebarKeyboardOpen : null}
             onToggleSidebarPin={toggleSidebarPin}
             signOutState={signOutState}
           />
         </div>
       </aside>
 
-      <div className="main">
+      <div className="main" onPointerDownCapture={() => { if (narrowSidebar && sidebarKeyboardOpen) setSidebarKeyboardOpen(false); }}>
         <header className="topbar">
           <div className="topbar-emblem-clip"><Heptagon variant="hept-topbar" /></div>
           <div className="topbar-page-copy col" style={{ gap: 2 }}>

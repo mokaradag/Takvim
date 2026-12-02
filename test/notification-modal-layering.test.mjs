@@ -532,6 +532,7 @@ const TRAP_LAYERS = {
   'src/features/task-detail/ReadOnlyTaskDrawer.jsx': [['--z-drawer', 'drawer']],
   'src/features/task-detail/SimpleTaskDrawer.jsx': [['--z-drawer', 'drawer']],
   'src/features/task-detail/TaskDrawer.jsx': [['--z-drawer', 'drawer']],
+  'src/features/tasks/TaskActionDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/team/PersonDetailDialog.jsx': [['--z-modal', 'person-dialog-backdrop']]
 };
 
