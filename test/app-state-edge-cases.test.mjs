@@ -474,9 +474,17 @@ test("createNewTask varsayılan ilk kişiyi atar", () => {
   assert.deepEqual(task.sorumlu, ['Ayşe']);
 });
 
-test("createNewTask hafta sonu tarihini sonraki iş gününe taşır", () => {
-  const task = createNewTask(state(), '2026-07-25', 'new');
-  assert.equal(task.plannedStart, '2026-07-27');
+test("createNewTask iş gününde ve hafta sonunda üç plan tarihini aynı güne varsayar", () => {
+  for (const day of ['2026-07-22', '2026-07-25', '2026-07-26']) {
+    const task = createNewTask(state(), day, 'new');
+    assert.equal(task.plannedStart, day);
+    assert.equal(task.plannedFinish, day);
+    assert.equal(task.targetFinish, day);
+    assert.equal(task.plannedDurationDays, 1);
+    assert.equal(task.actualStart, null);
+    assert.equal(task.actualFinish, null);
+    assert.equal(task.status, 'todo');
+  }
 });
 
 test("createNewTask açıkça verilene kadar etiketi ve kalan süreyi boş bırakır", () => {

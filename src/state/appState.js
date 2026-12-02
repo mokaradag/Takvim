@@ -13,7 +13,7 @@ import {
   validateWbsStructure
 } from '../domain/validation/index.js';
 import { fmtISO, today } from '../scheduling/dates/index.js';
-import { addWorkingDays, moveToWorkingDay, resolveTaskCalendar, resolveProjectCalendar } from '../scheduling/calendars/index.js';
+import { resolveTaskCalendar } from '../scheduling/calendars/index.js';
 import { reconcileSnapshotCollection, reuseSnapshotValue } from './snapshotStructuralSharing.js';
 import {
   WORKSPACE_MODE_PORTFOLIO,
@@ -803,7 +803,7 @@ export function canResolveTaskAssignee(state = {}, project = null) {
 
 /**
  * @param {object} state uygulama durumu
- * @param {Date} [referenceDate]
+ * @param {Date|string} [referenceDate]
  * @param {string} [id]
  * @param {object|null} [explicitProject] görev atama kapsamındaki bir proje
  *   görünür proje listesinde BULUNMAZ; çağıran çözdüğü projeyi burada verir,
@@ -816,8 +816,9 @@ export function createNewTask(state, referenceDate = today(), id = `n-${Date.now
     : null;
   const project = explicitProject || selectedProject || (state.projects || [])[0] || null;
   const person = defaultTaskAssignee(state, project);
-  const calendar = resolveProjectCalendar(project, state.calendars);
-  const start = moveToWorkingDay(referenceDate, calendar, 1);
+  // Yeni görev aynı gün tamamlanabilecek bir iş olarak başlar. Hafta sonu
+  // veya tatilde de tarihleri sonraki iş gününe öteleme.
+  const day = fmtISO(referenceDate);
   // Görünür ağaç yoksa projenin kök düğümü atama kapsamı kaydından okunur.
   const defaultWbs = project
     ? (selectDefaultProjectWbs(state.wbs, project.id) || (project.rootWbsId ? { id: project.rootWbsId } : null))
@@ -833,9 +834,9 @@ export function createNewTask(state, referenceDate = today(), id = `n-${Date.now
     assigneeIds: person ? [person.id] : [],
     sorumlu: person ? [person.name] : [],
     status: 'todo',
-    plannedStart: fmtISO(start),
-    plannedFinish: fmtISO(addWorkingDays(start, 5, calendar)),
-    targetFinish: fmtISO(addWorkingDays(start, 7, calendar)),
+    plannedStart: day,
+    plannedFinish: day,
+    targetFinish: day,
     actualStart: null,
     actualFinish: null,
     remainingDurationDays: null,

@@ -204,6 +204,13 @@ test('yeni görev açık seçim olmadan etiketsiz ve yapay kalan süresiz başla
   assert.doesNotMatch(drawer, /Kalan süre/);
 });
 
+test('Temel Kip hızlı giriş termini ilk açılışta ve başarılı kayıt sonrası bugüne varsayar', () => {
+  const panel = read('src/features/simple/SimpleModePanel.jsx');
+  assert.match(panel, /const \[dueDate, setDueDate\] = useState\(\(\) => fmtISO\(today\(\)\)\);/);
+  assert.match(panel, /const resetTaskFields = \(\) => \{[\s\S]*?setDueDate\(fmtISO\(today\(\)\)\);/);
+  assert.match(panel, /onChange=\{\(value\) => \{ setDueDate\(value\);/);
+});
+
 test('Temel Kip boş etiketi zorunlu tutmaz ve göreve açıkça boş değer yollar', () => {
   const panel = read('src/features/simple/SimpleModePanel.jsx');
   assert.match(panel, /plannedStart: dueDate/);

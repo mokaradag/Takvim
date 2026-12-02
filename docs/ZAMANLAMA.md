@@ -64,7 +64,7 @@ diffWorkingDays(addWorkingDays(start, n, calendar), start, calendar) === n
 
 Her iş günü araması **sınırlıdır**. Yardımcılar önceden koşulsuz döngü kullandığından iki olağan girdi tarayıcı sekmesini tamamen donduruyordu; bildirilen “Kaydet'e bastığımda uygulama donuyor” hatasının nedeni buydu:
 
-- `workingDays` listesi boş takvimde (yukarıya bakın) `isWorkingDay()` her tarih için `false` döndürüyor, `moveToWorkingDay()` / `addWorkingDays()` hiç sonlanmıyordu. `createNewTask()`, `moveToWorkingDay()` çağırdığından böyle bir projede görev oluşturmak bütün sekmeyi kilitliyordu;
+- `workingDays` listesi boş takvimde (yukarıya bakın) `isWorkingDay()` her tarih için `false` döndürüyor, `moveToWorkingDay()` / `addWorkingDays()` hiç sonlanmıyordu. `createNewTask()` bu yardımcıyı çağırdığı dönemde böyle bir projede görev oluşturmak bütün sekmeyi kilitliyordu;
 - `parseDate()` tarafından çözülemeyen bir değer, `getTime()` sonucu `NaN` olan Invalid Date üretir. `diffWorkingDays()` zaman damgalarını eşitlik için karşılaştırdığından onun döngüsü de bitmiyordu.
 
 Güncel sözleşme şöyledir:
@@ -77,6 +77,10 @@ Güncel sözleşme şöyledir:
 - `parseDate()`, saat bölümü içeren ISO dizelerini (`2026-08-18T00:00:00.000Z`) kabul eder; çözemediği değerlerde sessizce “bugün” yerine Invalid Date döndürür. İkisini ayırt etmesi gereken çağıranlar için `isValidDate()` dışa aktarılır.
 
 Bu sözleşmeler birim testleriyle (`test/task-dialog-freeze-regressions.test.mjs`) kapsanır ve güncel plan ile CPM katmanlarının kullandığı hesap temelini oluşturur.
+
+## Yeni görev tarihleri
+
+Yeni görevde planlanan başlangıç, planlanan bitiş ve hedef bitiş varsayılan olarak bugündür; hafta sonu veya tatil olması tarihleri ileri taşımaz. Temel Kip hızlı görev tanımında da termin ilk açılışta ve başarılı kayıt sonrasında bugüne döner. Kullanıcı tarihleri değiştirebilir; mevcut görevler ve tekrar serilerinin tarih hesapları değişmez.
 
 ## Sürelerin anlamı
 

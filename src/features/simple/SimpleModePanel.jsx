@@ -73,7 +73,7 @@ export function SimpleModePanel() {
   const [manualProjectCode, setManualProjectCode] = useState('');
   const [task, setTask] = useState('');
   const [keyword, setKeyword] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const [dueDate, setDueDate] = useState(() => fmtISO(today()));
   // Öncelik Temel Kipte de tanımlanır. Katalog KAPSAMLI KİPLE AYNIDIR
   // (domain/constants · PRIORITIES): ikinci bir öncelik modeli, aynı görevin iki
   // ekranda farklı okunmasına yol açardı.
@@ -219,7 +219,7 @@ export function SimpleModePanel() {
   const resetTaskFields = () => {
     setTask('');
     setKeyword('');
-    setDueDate('');
+    setDueDate(fmtISO(today()));
     setPriority(DEFAULT_PRIORITY_ID);
     setAssigneeIds([]);
     setPeopleQuery('');
