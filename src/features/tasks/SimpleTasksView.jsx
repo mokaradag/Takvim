@@ -68,9 +68,10 @@ export function SimpleTasksView({ onNewTask }) {
   );
 
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
+  const { assignmentScopeSicils, currentUser } = appState;
   const taskMutationState = useMemo(
-    () => ({ tasks, projects, assignableProjects, currentUser: appState.currentUser }),
-    [tasks, projects, assignableProjects, appState.currentUser]
+    () => ({ tasks, projects, assignableProjects, assignmentScopeSicils, currentUser }),
+    [tasks, projects, assignableProjects, assignmentScopeSicils, currentUser]
   );
   const canAddTask = assignableProjects.some((project) => canResolveTaskAssignee(appState, project));
   const peopleById = useMemo(() => new Map(people.map((person) => [String(person.id), person])), [people]);

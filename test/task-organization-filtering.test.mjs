@@ -301,6 +301,39 @@ test('Görevler ve Kanban aynı kurumsal kapsamı davranışsal olarak uygular',
   }
 });
 
+test('iki görev listesi silme nedenini yöneticinin personel kapsamına göre gösterir', async (t) => {
+  const { TasksView } = await import('../src/features/tasks/TasksView.jsx');
+  const { SimpleTasksView } = await import('../src/features/tasks/SimpleTasksView.jsx');
+  const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
+  const tasks = TASKS.filter(({ id }) => id === 't-a' || id === 't-c').map((task) => ({ ...task, assigneeCount: 1 }));
+  const projects = [{ ...PROJECTS[0], accessLevel: 'READ' }];
+  globalThis[TEST_APP_STATE_KEY] = {
+    tasks, projects, people: PEOPLE, currentUser: PEOPLE[3], workspaceMode: 'portfolio',
+    assignableProjects: [{ ...projects[0], accessLevel: 'ASSIGN' }],
+    assignmentScopeSicils: ['a'],
+    workspace: { tasks, projects, people: PEOPLE, wbs: [] },
+    actions: {}
+  };
+  const originalConsoleError = console.error;
+  t.mock.method(console, 'error', (message, ...args) => {
+    if (String(message).startsWith('Warning: useLayoutEffect does nothing on the server')) return;
+    originalConsoleError(message, ...args);
+  });
+  try {
+    for (const View of [TasksView, SimpleTasksView]) {
+      const markup = renderToStaticMarkup(createElement(TaskOrganizationFilterProvider, null, createElement(View)));
+      const buttonFor = (id) => {
+        const row = markup.match(new RegExp(`<tr[^>]*data-task-id="${id}"[\\s\\S]*?</tr>`))?.[0];
+        const button = row?.match(/<button[^>]*aria-label="Görevi sil"[^>]*>/)?.[0] || '';
+        assert.match(button, /disabled=""/, View.name);
+        return button;
+      };
+      assert.match(buttonFor('t-a'), /title="Bu görevi silmek için proje yetkisi gerekir\."/);
+      assert.match(buttonFor('t-c'), /title="Görevin kapsam dışı sorumluları bulunduğu için/);
+    }
+  } finally { delete globalThis[TEST_APP_STATE_KEY]; }
+});
+
 test('iki kipin ortak Takvim görünümü kurumsal seçimi günlere ve görev sayısına uygular', async () => {
   const { CalendarView } = await import('../src/features/calendar/CalendarView.jsx');
   const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
