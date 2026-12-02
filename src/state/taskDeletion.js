@@ -52,7 +52,7 @@ export function commitTaskDeletions(persistence, targets, { hasEditorDraft, scop
     if (current.session?.dataMode === 'actual' && targets.some((task) => !task.version)) {
       reject('CONFLICT', 'Seçili görevlerin kayıt sürümü eksik. Listeyi yenileyip görevleri yeniden seçin.');
     }
-    const taskDeletes = targets.map(({ id, version }) => ({ id, version }));
-    return { taskDeletes };
+    const changes = { taskDeletes: targets.map(({ id, version }) => ({ id, version })) };
+    return changes;
   });
 }

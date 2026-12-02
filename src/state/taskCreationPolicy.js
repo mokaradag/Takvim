@@ -102,7 +102,8 @@ export async function executeTaskCreation({ state = {}, input = null, id, offset
 
   const creation = resolveCreation(state, input);
   if (!creation.ok) {
-    return { result: projectWriteFailure('task/create', creation), created: null, scope: null };
+    const failedCreation = { result: projectWriteFailure('task/create', creation), created: null, scope: null };
+    return failedCreation;
   }
 
   const { project, scope } = creation;
