@@ -5,6 +5,7 @@ import { dirname, extname, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { JSDOM } from 'jsdom';
 import { transformSync } from 'next/dist/build/swc/index.js';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -322,14 +323,18 @@ test('iki görev listesi silme nedenini yöneticinin personel kapsamına göre g
   try {
     for (const View of [TasksView, SimpleTasksView]) {
       const markup = renderToStaticMarkup(createElement(TaskOrganizationFilterProvider, null, createElement(View)));
+      const { window } = new JSDOM(markup);
+      t.after(() => window.close());
+      const rows = Array.from(window.document.querySelectorAll('tr[data-task-id]'));
       const buttonFor = (id) => {
-        const row = markup.match(new RegExp(`<tr[^>]*data-task-id="${id}"[\\s\\S]*?</tr>`))?.[0];
-        const button = row?.match(/<button[^>]*aria-label="Görevi sil"[^>]*>/)?.[0] || '';
-        assert.match(button, /disabled=""/, View.name);
+        const row = rows.find(({ dataset }) => dataset.taskId === id);
+        const button = row?.querySelector('button[aria-label="Görevi sil"]');
+        assert.ok(button, View.name);
+        assert.equal(button.disabled, true, View.name);
         return button;
       };
-      assert.match(buttonFor('t-a'), /title="Bu görevi silmek için proje yetkisi gerekir\."/);
-      assert.match(buttonFor('t-c'), /title="Görevin kapsam dışı sorumluları bulunduğu için/);
+      assert.equal(buttonFor('t-a').title, 'Bu görevi silmek için proje yetkisi gerekir.');
+      assert.match(buttonFor('t-c').title, /^Görevin kapsam dışı sorumluları bulunduğu için/);
     }
   } finally { delete globalThis[TEST_APP_STATE_KEY]; }
 });
