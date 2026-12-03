@@ -25,8 +25,10 @@ export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title 
   const dark = variant === 'koyu';
   const ink = dark ? '#FFFFFF' : COVER_NAVY;
   const soft = dark ? '#CCD6E7' : '#595959';
-  const shownTitle = title || DEFAULT_REPORT_TITLE;
-  const lines = wrapWords(shownTitle, 22).slice(0, 3);
+  const shownTitle = title.trim() || DEFAULT_REPORT_TITLE;
+  const wrapped = wrapWords(shownTitle, 22);
+  const lines = wrapped.slice(0, 3);
+  if (wrapped.length > lines.length) lines[2] = truncate(lines[2] + '…', 22);
   return <svg className={`ers-cover ers-cover-${size}`} viewBox="0 0 210 297" role={decorative ? 'presentation' : 'img'}
     aria-label={decorative ? undefined : `${dark ? 'Lacivert' : 'Beyaz'} kapak önizlemesi: ${shownTitle}`} aria-hidden={decorative ? 'true' : undefined}>
     <rect x="0" y="0" width="210" height="297" fill={dark ? COVER_NAVY : '#FFFFFF'} />

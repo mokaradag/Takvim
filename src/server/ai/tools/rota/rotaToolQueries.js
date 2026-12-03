@@ -1572,7 +1572,7 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
   )
   SELECT TOP (@maxRosterRows) Sicil, DisplayName, Team, Unit, Department, Directorate, ScopeType, ScopeKey
   FROM RosterResults
-  ORDER BY Sicil, Team, ScopeType, ScopeKey;
+  ORDER BY CASE WHEN @rosterMode = 'all' AND ScopeType = 'SELF' THEN 0 ELSE 1 END, Sicil, Team, ScopeType, ScopeKey;
   DROP TABLE #AiScopeProjects;`;
 
 /**

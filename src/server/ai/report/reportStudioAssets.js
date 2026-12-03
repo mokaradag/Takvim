@@ -66,11 +66,10 @@ async function loadAssets() {
     throw new StudioAssetError('stil');
   }
   try {
-    validateExecutiveReportTemplate(template, style);
+    return Object.freeze({ style, template, ...validateExecutiveReportTemplate(template, style) });
   } catch (error) {
     throw new StudioAssetError(error?.code === REPORT_DOCX_ERROR_CODES.STYLE ? 'stil' : 'sablon');
   }
-  return Object.freeze({ style, template });
 }
 
 function freezeStyleTree(style) {
@@ -90,7 +89,7 @@ function freezeStyleTree(style) {
  * Doğrulanmış stil belgesi ve şablon baytlarını döndürür. Başarısız yükleme önbelleğe alınmaz: dosya düzeltilince
  * yeniden başlatma olmadan bir sonraki istek yeniden dener.
  *
- * @returns {Promise<{ style: object, template: Buffer }>} Kurumsal varlıklar.
+ * @returns {Promise<{ style: object, template: Buffer, supportsHeaderLogo: boolean }>} Kurumsal varlıklar.
  */
 export function loadStudioAssets() {
   const cached = globalThis[CACHE_KEY];

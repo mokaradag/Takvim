@@ -87,7 +87,8 @@ export function sameStudioConfig(left, right, { now = new Date() } = {}) {
   const canonical = (config) => {
     const yazim = { ...config.yazim, kapali_bolumler: [...(config.yazim?.kapali_bolumler ?? [])].sort() };
     const istek = { ...config.istek };
-    const period = preflightStudioConfig(config, { now }).normalized?.istek.donem;
+    const normalized = preflightStudioConfig(config, { now }).normalized;
+    const period = normalized?.istek.donem;
     if (period) istek.donem = { baslangic: period.baslangic, bitis: period.bitis };
     const selection = istek.gorev_secimi;
     if (Array.isArray(selection?.odaklar)) {
@@ -95,7 +96,7 @@ export function sameStudioConfig(left, right, { now = new Date() } = {}) {
       istek.gorev_secimi = (selection.oncelik ?? 'tum') === 'tum' && selection.odaklar.length === 0
         ? null : { ...selection, odaklar: [...selection.odaklar].sort(order) };
     }
-    return { ...config, istek, yazim };
+    return { ...config, istek, yazim, kunye: normalized?.kunye ?? config.kunye };
   };
   return JSON.stringify(stable(canonical(left))) === JSON.stringify(stable(canonical(right)));
 }

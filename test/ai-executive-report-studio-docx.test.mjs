@@ -103,7 +103,7 @@ test('belge: ayrı numaralı listeler 1\'den yeniden başlar; numaralandırma ö
     const source = parts.get('word/numbering.xml').toString('utf8');
     assert.ok(source.includes('</w:numbering>'));
     parts.set('word/numbering.xml', Buffer.from(source.replace('</w:numbering>',
-      "<w:num w:numId='42'><w:abstractNumId w:val='3'/></w:num></w:numbering >")));
+      "<w:num w:numId='42'><w:abstractNumId w:val='3'/></w:num><w:numIdMacAtCleanup w:val='42'/></w:numbering >")));
     const template = writeOoxmlPackage([...parts]);
     validateExecutiveReportTemplate(template, assets.style);
     const { xml } = await approvedDocument({ ...deps, loadAssets: async () => ({ ...assets, template }) }, CONFIG, (belge) => {
@@ -115,7 +115,16 @@ test('belge: ayrı numaralı listeler 1\'den yeniden başlar; numaralandırma ö
       );
     });
     const document = parseDocxXml(xml('word/document.xml'), 'word/document.xml');
-    const numIds = all(document, 'w:numPr').map((paragraphNumbering) => {
+    const paragraphs = all(document, 'w:p');
+    const items = ['Birinci liste bir', 'Birinci liste iki', 'İkinci liste bir'].map((text) =>
+      paragraphs.find((paragraph) => all(paragraph, 'w:t').map((node) => node.textContent).join('') === text));
+    assert.ok(items.every(Boolean));
+    const separator = items[1].nextElementSibling;
+    assert.equal(separator?.nextElementSibling, items[2]);
+    assert.equal(all(separator, 'w:t').map((node) => node.textContent).join(''), '');
+    assert.equal(child(child(separator, 'w:pPr'), 'w:numPr'), null);
+    const numIds = items.map((item) => {
+      const paragraphNumbering = child(child(item, 'w:pPr'), 'w:numPr');
       assert.deepEqual([...paragraphNumbering.children].map((node) => node.localName), ['ilvl', 'numId']);
       assert.equal(attr(child(paragraphNumbering, 'w:ilvl')), '0');
       const id = attr(child(paragraphNumbering, 'w:numId'));
@@ -128,6 +137,7 @@ test('belge: ayrı numaralı listeler 1\'den yeniden başlar; numaralandırma ö
     assert.notEqual(numIds[1], numIds[2], 'ayrı liste yeni örnekle 1\'den başlar');
     const numbering = parseDocxXml(xml('word/numbering.xml'), 'word/numbering.xml');
     const instances = all(numbering, 'w:num');
+    assert.equal(instances.at(-1)?.nextElementSibling?.localName, 'numIdMacAtCleanup');
     for (const id of new Set(numIds)) {
       const matches = instances.filter((node) => attr(node, 'w:numId') === id);
       assert.equal(matches.length, 1, `Numaralandırma örneği ${id}`);
@@ -151,7 +161,7 @@ test('belge: onay, taslak sürümü, düzenlenen bölümler, görev seçimi ve a
     assert.equal(properties.get('BilginTaslakSurumu'), '2', 'inceleme işareti sürüm üretmez; yalnızca içerik değişikliği üretir');
     assert.equal(properties.get('BilginDuzenlenenBolumler'), view.belge.bolumler[1].kimlik);
     assert.equal(properties.get('BilginKapakVaryanti'), 'acik');
-    assert.match(properties.get('BilginGorevSecimi') ?? '', /yuksek_ve_uzeri/u);
+    assert.equal(properties.get('BilginGorevSecimi'), 'oncelik=yuksek_ve_uzeri;odaklar=geciken');
     assert.match(properties.get('BilginOnayAni') ?? '', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/u);
     const documentXml = xml('word/document.xml');
     assert.match(documentXml, /yönetici tarafından düzenlenmiştir/u);
@@ -240,5 +250,47 @@ test('belge: uzun geçerli model kimliği ve geçersiz dizin künyesi onaylı in
       assert.ok(xml('docProps/custom.xml').includes(model));
       assert.match(xml('word/document.xml'), /Sistem Tasarım Birimi/u);
     }
+  });
+});
+
+test('şablon ön denetimi proje tablosu, çizim parçaları ve kart stillerini doğrular', async () => {
+  const { template, style } = await loadStudioAssets();
+  const changed = (part, edit) => {
+    const entries = readZipEntries(template);
+    const source = entries.get(part).toString();
+    const updated = edit(source);
+    assert.notEqual(updated, source);
+    entries.set(part, Buffer.from(updated));
+    return writeOoxmlPackage([...entries]);
+  };
+  assert.throws(() => validateExecutiveReportTemplate(
+    changed('word/document.xml', (xml) => xml.replace('<w:tblHeader/>', '')), style), { reason: 'ozet_tablosu' });
+  assert.throws(() => validateExecutiveReportTemplate(
+    changed('word/footer1.xml', (xml) => xml.replace('</w:ftr>', '')), style), { reason: 'cizim_kimligi' });
+  const badCards = structuredClone(style);
+  badCards.gorseller.gosterge_kartlari = ['acik', 'acik'];
+  assert.throws(() => validateExecutiveReportTemplate(template, badCards), { code: 'REPORT_DOCX_STYLE_INVALID' });
+  const badPalette = structuredClone(style);
+  delete badPalette.palet.destek.camgobegi;
+  assert.throws(() => validateExecutiveReportTemplate(template, badPalette), { code: 'REPORT_DOCX_STYLE_INVALID' });
+});
+
+test('üst bilgi sekmesi yalnızca üst bilgi logosu kullanılan kurulumda üretimden önce aranır', async () => {
+  const assets = await loadStudioAssets();
+  const parts = readZipEntries(assets.template);
+  const header = parts.get('word/header1.xml').toString();
+  assert.ok(header.includes('<w:r><w:tab/></w:r>'));
+  parts.set('word/header1.xml', Buffer.from(header.replace('<w:r><w:tab/></w:r>', '')));
+  const template = writeOoxmlPackage([...parts]);
+  const layout = validateExecutiveReportTemplate(template, assets.style);
+  assert.equal(layout.supportsHeaderLogo, false);
+  await withStudioStack({}, async ({ deps, gateway }) => {
+    const loadAssets = async () => ({ ...assets, template, ...layout });
+    await assert.rejects(svc.generateStudioDraft({ body: { yapilandirma: CONFIG }, deps: {
+      ...deps, loadAssets, loadLogos: async () => ({ acikZemin: { variant: 'acik' } })
+    } }), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+    assert.equal(gateway.calls.length, 0);
+    const { xml } = await approvedDocument({ ...deps, loadAssets }, CONFIG);
+    assert.doesNotMatch(xml('word/header1.xml'), /\{\{DONEM\}\}/u);
   });
 });

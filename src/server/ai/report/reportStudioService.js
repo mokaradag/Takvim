@@ -21,6 +21,7 @@ import {
   REPORT_EVIDENCE_TIMEOUT_MS,
   REPORT_EXACT_DIRECTORATE_PREFIX,
   REPORT_NAMED_TEAM_PREFIX,
+  REPORT_REQUEST_ERROR_CODES,
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
 import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount } from '../../../domain/ai/report/reportRichText.js';
@@ -727,7 +728,15 @@ async function requireStudioAssets(deps) {
 
 function mapGenerationError(error) {
   if (error instanceof StudioConfigError || error instanceof ReportRequestError) {
-    return new StudioError('STUDIO_INVALID_CONFIG', error.message, { alanlar: [...(error.details ?? [])].slice(0, 8) });
+    let alanlar = [...(error.details ?? [])].slice(0, 8);
+    if (error instanceof ReportRequestError && error.code === REPORT_REQUEST_ERROR_CODES.UNKNOWN_FIELD) {
+      const fields = ['kapsam', 'donem', 'karsilastirma_donemi', 'gorev_secimi'];
+      alanlar = alanlar.map((detail) => {
+        const field = fields.find((name) => detail.startsWith(`$.${name}.`));
+        return (field ? '$.istek.' + field : '$.istek') + ':unsupported';
+      });
+    }
+    return new StudioError('STUDIO_INVALID_CONFIG', error.message, { alanlar });
   }
   if (error instanceof AiError && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID && error.details?.reason === 'REPORT_WRITER_EVIDENCE_EMPTY') {
     return new StudioError('STUDIO_EVIDENCE_EMPTY', 'Seçilen kapsam ve dönemde rapor yazmaya yetecek yetkili kanıt bulunamadı.');
@@ -760,6 +769,9 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil.', { model: studio.yazim.model });
   }
   const assets = await requireStudioAssets(deps);
+  if (assets.supportsHeaderLogo === false && (await deps.loadLogos()).acikZemin) {
+    throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal rapor şablonu üst bilgi logosunu desteklemiyor. Sistem yöneticinize başvurun.');
+  }
   stage('yapilandirma', 'tamamlandi');
   const token = acquireStudioGeneration(sicil);
   if (!token) throw new StudioError('STUDIO_GENERATION_IN_PROGRESS', 'Zaten süren bir rapor üretiminiz var. Tamamlanmasını bekleyin ya da iptal edin.');
@@ -845,7 +857,9 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       revizyonlar: [{ surum: 1, an: new Date(nowMs).toISOString(), neden: 'olusturma', bolumler: [], belge: originalDocument }]
     };
     const view = draftView(entry, assets.style, nowMs);
-    putStudioDraft(entry, deps.now().getTime());
+    const storedAt = deps.now().getTime();
+    signal?.throwIfAborted();
+    putStudioDraft(entry, storedAt);
     stage('taslak', 'tamamlandi');
     return view;
   } finally {
@@ -1196,7 +1210,8 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
 export async function discardStudioDraft({ draftId, body = null, deps: overrides = null }) {
   const deps = withDeps(overrides);
   const sicil = await trustedSicil(deps);
-  if (body !== null && (!isPlainObject(body) || (Object.hasOwn(body, 'neden') && body.neden !== 'riza_geri_cekildi'))) {
+  if (body !== null && (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'neden')
+    || (Object.hasOwn(body, 'neden') && body.neden !== 'riza_geri_cekildi'))) {
     throw invalidRequest('neden');
   }
   const reason = body?.neden === 'riza_geri_cekildi' ? 'riza_geri_cekildi' : 'silindi';

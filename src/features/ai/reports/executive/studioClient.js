@@ -31,6 +31,15 @@ function failure(response) {
   };
 }
 
+async function readErrorBody(response) {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) return {};
+    throw error;
+  }
+}
+
 async function json(path, init, options, field, type = 'object') {
   const response = await requestJson(path, init, options);
   if (!response.ok) return failure(response);
@@ -95,8 +104,13 @@ export async function downloadStudioDocument(draftId, surum, { signal } = {}) {
   }
   const type = String(response.headers.get('content-type') || '');
   if (!response.ok || !type.startsWith('application/vnd.openxmlformats-officedocument.wordprocessingml.document')) {
-    let body = {};
-    try { body = await response.json(); } catch { if (deadline.aborted) return downloadFailure(); }
+    let body;
+    try {
+      body = await readErrorBody(response);
+    } catch {
+      return downloadFailure();
+    }
+    if (deadline.aborted) return downloadFailure();
     return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Belge indirilemedi.', details: body?.error?.details ?? null };
   }
   let blob;
@@ -148,6 +162,9 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
   const cancelledResult = () => (timedOut
     ? { ok: false, code: 'STREAM_INACTIVE', retryable: true, message: 'Sunucu bağlantısı yanıt vermez oldu. Yeniden deneyin.' }
     : { ok: false, code: 'REQUEST_CANCELLED', message: 'Rapor üretimi iptal edildi.', cancelled: true });
+  const interrupted = (code, message) => ({
+    ok: false, code, message: message + ' Yeniden oluşturmak için Yapılandır aşamasını kullanın.'
+  });
   let response;
   try {
     resetInactivity();
@@ -160,15 +177,15 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
     });
   } catch {
     cleanup();
-    return controller.signal.aborted ? cancelledResult() : { ok: false, code: 'NETWORK', message: 'Sunucuya ulaşılamadı.' };
+    return controller.signal.aborted ? cancelledResult() : interrupted('NETWORK', 'Sunucuya ulaşılamadı.');
   }
   const type = String(response.headers.get('content-type') || '');
   if (!response.ok || !type.startsWith('text/event-stream') || !response.body) {
-    let body = {};
+    let body;
     try {
-      body = await response.json();
+      body = await readErrorBody(response);
     } catch {
-      body = {};
+      return controller.signal.aborted ? cancelledResult() : interrupted('NETWORK', 'Bağlantı koptu.');
     } finally {
       cleanup();
     }
@@ -184,12 +201,14 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
       try {
         step = await reader.read();
       } catch {
-        return controller.signal.aborted ? cancelledResult() : { ok: false, code: 'NETWORK', message: 'Bağlantı koptu.' };
+        return controller.signal.aborted ? cancelledResult() : interrupted('NETWORK', 'Bağlantı koptu.');
       }
+      if (controller.signal.aborted) return cancelledResult();
       if (step.done) break;
       resetInactivity();
       const events = parser.push(decoder.decode(step.value, { stream: true }));
       for (const { event, data } of events) {
+        if (controller.signal.aborted) return cancelledResult();
         let payload = null;
         try { payload = JSON.parse(data); } catch { payload = null; }
         if (event === 'asama' && payload) onStage(payload);
@@ -199,7 +218,7 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
         }
       }
     }
-    return controller.signal.aborted ? cancelledResult() : { ok: false, code: 'STREAM_INCOMPLETE', message: 'Rapor üretimi beklenmedik biçimde sonlandı.' };
+    return controller.signal.aborted ? cancelledResult() : interrupted('STREAM_INCOMPLETE', 'Rapor üretimi beklenmedik biçimde sonlandı.');
   } catch {
     return { ok: false, code: 'INVALID_RESPONSE', message: 'Sunucu yanıtı çözümlenemedi.' };
   } finally {

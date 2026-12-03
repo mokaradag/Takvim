@@ -162,7 +162,7 @@ export function findMatchInParagraph(doc, query, paragraphNumber) {
     positions.set(block, { from: offset + 1, to: offset + node.nodeSize - 1 });
   });
   const bounds = positions.get(blocks[paragraphNumber - 1]);
-  return bounds ? findMatches(doc, query).findIndex((match) => match.from >= bounds.from && match.to <= bounds.to) : -1;
+  return bounds ? findMatches(doc, query, undefined, true).findIndex((match) => match.from >= bounds.from && match.to <= bounds.to) : -1;
 }
 
 function foldText(text) {
@@ -195,15 +195,22 @@ export function findTextMatches(text, query) {
 }
 
 /** Belgedeki eşleşmeler (metin bloğu içinde; bloklar arası eşleşme aranmaz). */
-export function findMatches(doc, query, limit = RICH_TEXT_LIMITS.maxDocumentChars + 1) {
-  const needle = foldText(String(query ?? ''));
+export function findMatches(doc, query, limit = RICH_TEXT_LIMITS.maxDocumentChars + 1, literal = false) {
+  const needle = literal ? String(query ?? '') : foldText(String(query ?? ''));
   if (!needle) return [];
   const matches = [];
   doc.descendants((node, pos) => {
     if (matches.length >= limit) return false;
     if (!node.isTextblock) return true;
-    for (const match of findFoldedTextMatches(node.textContent, needle, limit - matches.length)) {
-      matches.push({ from: pos + 1 + match.from, to: pos + 1 + match.to });
+    const text = node.textContent;
+    if (literal) {
+      for (let from = text.indexOf(needle); from >= 0 && matches.length < limit; from = text.indexOf(needle, from + needle.length)) {
+        matches.push({ from: pos + 1 + from, to: pos + 1 + from + needle.length });
+      }
+    } else {
+      for (const match of findFoldedTextMatches(text, needle, limit - matches.length)) {
+        matches.push({ from: pos + 1 + match.from, to: pos + 1 + match.to });
+      }
     }
     return false;
   });
@@ -219,9 +226,9 @@ function findPlugin() {
     },
     props: {
       decorations(state) {
-        const { query, active } = findKey.getState(state);
+        const { query, active, literal } = findKey.getState(state);
         if (!query) return null;
-        const matches = findMatches(state.doc, query);
+        const matches = findMatches(state.doc, query, undefined, literal);
         const decorated = matches.slice(0, 500).map((match, index) => [match, index === active]);
         if (active >= 500 && matches[active]) decorated.push([matches[active], true]);
         return DecorationSet.create(state.doc, decorated.map(([match, selected]) => Decoration.inline(match.from, match.to, {
@@ -232,8 +239,8 @@ function findPlugin() {
   });
 }
 
-export function setFindQuery(view, query, active = -1) {
-  view.dispatch(view.state.tr.setMeta(findKey, { query, active }).setMeta('addToHistory', false));
+export function setFindQuery(view, query, active = -1, literal = false) {
+  view.dispatch(view.state.tr.setMeta(findKey, { query, active, literal }).setMeta('addToHistory', false));
 }
 
 /** Tek eşleşmeyi değiştirir; değiştirme geri alınabilir. */
@@ -247,9 +254,9 @@ export function replaceMatch(view, match, replacement, isValid = validEditorDocu
 }
 
 /** Bütün eşleşmeleri tek geri alınabilir adımda değiştirir; değiştirilen sayıyı döndürür. */
-export function replaceAll(view, query, replacement, isValid = validEditorDocument) {
+export function replaceAll(view, query, replacement, isValid = validEditorDocument, literal = false) {
   const { doc } = view.state;
-  const matches = findMatches(doc, query, RICH_TEXT_LIMITS.maxDocumentChars + 1);
+  const matches = findMatches(doc, query, RICH_TEXT_LIMITS.maxDocumentChars + 1, literal);
   if (!matches.length) return 0;
   if (matches.length > RICH_TEXT_LIMITS.maxDocumentChars) return -1;
   const text = sanitizeRichTextInput(replacement);
@@ -464,7 +471,7 @@ export function historyDepth(state) {
 
 // ------------------------------------------------------------------ yapıştırma güvenliği
 
-const PASTE_BLOCKS = new Set(['p', 'div', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'br']);
+const PASTE_BLOCKS = new Set(['p', 'div', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li']);
 const PASTE_PLAIN_BLOCKS = new Set(['td', 'th', 'section', 'article', 'aside', 'header', 'footer', 'main', 'nav',
   'dl', 'dt', 'dd', 'figure', 'figcaption', 'address', 'hr']);
 const PASTE_OMIT = new Set(['script', 'style', 'template', 'noscript', 'iframe', 'object', 'embed', 'svg', 'math']);
@@ -476,6 +483,8 @@ export function transformPastedHTML(html, ownerDocument = document) {
   const source = ownerDocument.createElement('template');
   const output = ownerDocument.createElement('template');
   source.innerHTML = String(html ?? '');
+  const marker = source.content.firstElementChild?.getAttribute('data-pm-slice');
+  const slice = marker?.length <= 96 && /^([0-3]) ([0-3]) (\[.*\])$/u.exec(marker);
   const stack = Array.from(source.content.childNodes).reverse().map((node) => ({ node, target: output.content, marks: {} }));
   while (stack.length) {
     const { node, target, marks } = stack.pop();
@@ -490,6 +499,10 @@ export function transformPastedHTML(html, ownerDocument = document) {
     }
     if (node.nodeType !== 1 || node.namespaceURI !== 'http://www.w3.org/1999/xhtml' || PASTE_OMIT.has(node.localName)) continue;
     const tag = node.localName;
+    if (tag === 'br') {
+      if (node.nextSibling) target.appendChild(ownerDocument.createTextNode(' '));
+      continue;
+    }
     const style = node.style;
     const nextMarks = {
       strong: style.fontWeight ? /^(bold(er)?|[6-9]\d{2})$/u.test(style.fontWeight) : marks.strong || tag === 'b' || tag === 'strong',
@@ -502,6 +515,16 @@ export function transformPastedHTML(html, ownerDocument = document) {
     for (let child = node.lastChild; child; child = child.previousSibling) {
       stack.push({ node: child, target: container, marks: nextMarks });
     }
+  }
+  if (slice && output.content.firstElementChild) {
+    // Yalnızca kendi şemamızın özniteliksiz liste bağlamını geri yükle.
+    try {
+      const context = JSON.parse(slice[3]);
+      if (context.length <= 4 && context.length % 2 === 0 && context.every((item, index) =>
+        index % 2 ? item === null : ['bullet_list', 'ordered_list', 'list_item'].includes(item))) {
+        output.content.firstElementChild.setAttribute('data-pm-slice', slice[0]);
+      }
+    } catch { /* Pano ek bilgisi geçersizse yeniden oluşturulan HTML yeterlidir. */ }
   }
   return output.innerHTML;
 }
@@ -524,6 +547,19 @@ function transformPasted(slice) {
 }
 
 // ------------------------------------------------------------------ görünüm
+
+function withinLiveBlockLimit(doc) {
+  // Her kanonik blok için bir düzenleme boşluğuna izin ver, geçici yapıyı da sınırlı tut.
+  const limit = 2 * RICH_TEXT_LIMITS.maxBlocksPerSection + 1;
+  let count = doc.childCount;
+  if (count > limit) return false;
+  for (let index = 0; index < doc.childCount; index += 1) {
+    const node = doc.child(index);
+    if (!node.isTextblock) count += node.childCount - 1;
+    if (count > limit) return false;
+  }
+  return true;
+}
 
 /**
  * Bölüm düzenleyicisini kurar.
@@ -583,7 +619,8 @@ export function createSectionEditor(mount, {
     },
     handlePaste(current, _event, slice) {
       if (!slice.content.size) return true;
-      if (canPaste(current.state.tr.replaceSelection(slice).doc)) return false;
+      const candidate = current.state.tr.replaceSelection(slice).doc;
+      if (withinLiveBlockLimit(candidate) && canPaste(candidate)) return false;
       onPasteLimit?.();
       return true;
     },
@@ -591,16 +628,16 @@ export function createSectionEditor(mount, {
       const fromServer = tr.getMeta('studioServerDocument') === true;
       if (tr.docChanged && !fromServer) {
         if (!editable()) return;
-        if (!canChange(tr.doc)) {
+        if (!withinLiveBlockLimit(tr.doc) || !canChange(tr.doc)) {
           onChangeLimit?.();
           return;
         }
       }
       let next;
       if (fromServer) {
-        const { query } = findKey.getState(view.state);
+        const { query, literal } = findKey.getState(view.state);
         next = EditorState.create({ doc: tr.doc, plugins: view.state.plugins });
-        if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1 }));
+        if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1, literal }));
       } else {
         next = view.state.apply(tr);
       }

@@ -23,8 +23,10 @@ export function StudioGenerating({ generation, onCancel, config }) {
   useEffect(() => { cancelRef.current?.focus({ preventScroll: true }); }, []);
   const states = generation.stages ?? {};
   const activeIndex = GENERATION_STAGES.reduce((index, item, position) => (states[item.kimlik] ? position : index), -1);
-  const active = GENERATION_STAGES[activeIndex];
+  const active = states[GENERATION_STAGES[activeIndex]?.kimlik] === 'basladi' ? GENERATION_STAGES[activeIndex] : null;
   const allDone = GENERATION_STAGES.every((item) => states[item.kimlik] === 'tamamlandi');
+  const announcement = allDone ? 'Taslak hazırlandı.' : active ? active.etiket + '…'
+    : activeIndex >= 0 ? 'Sonraki aşama bekleniyor.' : 'Sunucudan ilk durum bilgisi bekleniyor.';
   return <div className="ers-generating">
     <div className="ers-generating-visual">
       <HeptagonMotion phase={Math.max(0, activeIndex)} reduced={reducedMotion} />
@@ -35,7 +37,7 @@ export function StudioGenerating({ generation, onCancel, config }) {
     </div>
     <div className="ers-generating-copy">
       <h3 className="ers-generating-title">Yönetici raporunuz hazırlanıyor</h3>
-      <p className="ers-generating-lede" role="status" aria-live="polite">{allDone ? 'Taslak hazırlandı.' : active ? `${active.etiket}…` : 'Sunucudan ilk durum bilgisi bekleniyor.'}</p>
+      <p className="ers-generating-lede" role="status" aria-live="polite">{announcement}</p>
       <ol className="ers-generating-steps">
         {GENERATION_STAGES.map((item, index) => {
           const state = states[item.kimlik];

@@ -11,7 +11,7 @@ import { ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } fr
  * son onay ayrı ayrı gösterilir. Onay sunucuda güncel sürüme ve kanıt kesitine bağlanır.
  */
 
-export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEdit }) {
+export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed, onApprove, onEdit }) {
   const sections = doc.bolumler;
   const metaById = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const originalById = useMemo(() => new Map(draft.ozgun.bolumler.map((section) => [section.kimlik, section])), [draft.ozgun]);
@@ -24,8 +24,8 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
   const [showEvidence, setShowEvidence] = useState(false);
   const [statement, setStatement] = useState(false);
   const [busy, setBusy] = useState(false);
-  const approved = draft.durum === 'onaylandi';
-  const allReviewed = reviewedCount === reviewable.length && reviewable.length > 0;
+  const approved = !invalid && draft.durum === 'onaylandi';
+  const allReviewed = !invalid && reviewedCount === reviewable.length && reviewable.length > 0;
   const statementKey = `${draft.kimlik}/${draft.surum}/${draft.incelemeSurumu}`;
   const statementAccepted = allReviewed && statement === statementKey;
 
@@ -35,6 +35,12 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
   const section = reviewable.find((item) => item.kimlik === selected) ?? reviewable[0];
   const meta = section ? metaById.get(section.kimlik) : null;
   const original = section ? originalById.get(section.kimlik) : null;
+  const canCompare = Boolean(meta?.duzenlendi && original);
+  const comparing = canCompare && mode === 'fark';
+  const before = comparing ? richTextSectionText(original) : '';
+  const after = comparing ? richTextSectionText(section) : '';
+  const formattingChanged = comparing && before === after && JSON.stringify(original.bloklar) !== JSON.stringify(section.bloklar);
+  useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
   const claims = draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
   const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter(Boolean);
 
@@ -98,16 +104,19 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
             <span className="ers-review-kicker">{meta.duzenlendi ? 'Yönetici tarafından düzenlenmiş anlatı' : 'Bilgin tarafından yazılmış anlatı (model taslağı)'}</span>
             <h4 id="ers-review-section-title">{meta.baslik}</h4>
           </div>
-          {meta.duzenlendi && <div className="ers-segmented ers-segmented-sm" role="radiogroup" aria-label="Görünüm">
+          {canCompare && <div className="ers-segmented ers-segmented-sm" role="radiogroup" aria-label="Görünüm">
             <label className={`ers-segment${mode === 'metin' ? ' is-active' : ''}`}><input type="radio" name="ers-review-mode" checked={mode === 'metin'} onChange={() => setMode('metin')} /><span>Güncel metin</span></label>
             <label className={`ers-segment${mode === 'fark' ? ' is-active' : ''}`}><input type="radio" name="ers-review-mode" checked={mode === 'fark'} onChange={() => setMode('fark')} /><span>Model taslağıyla karşılaştır</span></label>
           </div>}
         </header>
         <div className="ers-review-text">
-          {mode === 'fark' && original
-            ? <DiffView before={richTextSectionText(original)} after={richTextSectionText(section)} labelBefore="Model taslağı" labelAfter="Güncel metin" />
+          {formattingChanged ? <div className="ers-diff">
+            <section><strong>Model taslağı</strong><RichBlocks blocks={original.bloklar} /></section>
+            <section><strong>Güncel metin</strong><RichBlocks blocks={section.bloklar} /></section>
+          </div> : comparing
+            ? <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />
             : <RichBlocks blocks={section.bloklar} />}
-          {mode === 'fark' && original && original.one_cikan_tespit !== section.one_cikan_tespit
+          {comparing && original.one_cikan_tespit !== section.one_cikan_tespit
             ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
               <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />
             </div>
@@ -140,8 +149,8 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
       </article>}
 
       <aside className={`ers-approval${allReviewed ? ' is-ready' : ''}${approved ? ' is-approved' : ''}`} aria-labelledby="ers-approval-title">
-        <h4 id="ers-approval-title">{approved ? 'Rapor onaylandı' : 'Son onay'}</h4>
-        {approved ? <>
+        <h4 id="ers-approval-title">{invalid ? 'Geçerli onay yok' : approved ? 'Rapor onaylandı' : 'Son onay'}</h4>
+        {invalid ? <p className="ers-hint">Taslak geçersiz olduğu için yeniden oluşturulmalıdır.</p> : approved ? <>
           <p><Icons.Check size={14} aria-hidden="true" /> Sürüm {draft.onay?.surum} · {formatApprovalTime(draft.onay?.an)}</p>
           <p className="ers-hint">Onay bu sürüme ve kanıt kesitine bağlıdır. Metin değişirse onay kendiliğinden düşer.</p>
         </> : <>

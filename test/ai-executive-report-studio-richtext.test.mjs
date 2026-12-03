@@ -57,11 +57,12 @@ async function withSectionEditor(blocks, run, callbacks = {}) {
   globalThis.window = window;
   globalThis.document = window.document;
   globalThis.getComputedStyle = window.getComputedStyle.bind(window);
-  const editor = createSectionEditor(window.document.querySelector('#editor'), { blocks, label: 'Rapor', editable: () => true, ...callbacks });
+  let editor;
   try {
+    editor = createSectionEditor(window.document.querySelector('#editor'), { blocks, label: 'Rapor', editable: () => true, ...callbacks });
     await run(editor, window);
   } finally {
-    editor.destroy();
+    editor?.destroy();
     window.close();
     delete globalThis.getComputedStyle;
     delete globalThis.window;
@@ -229,6 +230,8 @@ test('yapıştırma güvenliği: betik, gömülü içerik, olay öznitelikleri v
 test('düzeltme sözleşmesi: yalnızca kapalı JSON kabul edilir; kod çiti tek başına izinlidir, satır sonları boşluğa döner', () => {
   const ok = parseRefinementResponse(`\`\`\`json\n{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"Birinci\\nparagraf."},{"metin":"İkinci."}]}\n\`\`\``, { scope: 'bolum' });
   assert.deepEqual(ok.paragraflar, ['Birinci paragraf.', 'İkinci.']);
+  assert.deepEqual(parseRefinementResponse(JSON.stringify({ sozlesme: REPORT_REFINEMENT_CONTRACT,
+    paragraflar: [{ metin: '  Sonuç. ' }] }), { scope: 'bolum' }).paragraflar, ['  Sonuç. ']);
   assert.equal(parseRefinementResponse(`{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","metin":"Kısa pasaj."}`, { scope: 'secim', selectionText: ' Uzun pasaj. ' }).metin, ' Kısa pasaj. ');
   const invalid = [
     ['bolum', 'Metin: {"sozlesme":"4i-duzeltme-1","paragraflar":[{"metin":"x"}]}'],
@@ -566,4 +569,45 @@ test('pasaj yanıtı boş, eksik ya da sözleşme dışı kapsamla kabul edilmez
   for (const options of [{ scope: 'secim' }, { scope: 'secim', selectionText: null }, { scope: 'secim', selectionText: '  ' }, { scope: 'bilinmeyen' }]) {
     assert.throws(() => parseRefinementResponse(raw, options), { code: 'REFINEMENT_INVALID' });
   }
+});
+
+test('yapıştırma: Stüdyo diliminde boşluklar, dış içerikte satır ayırıcıları korunur', async () => {
+  await withSectionEditor([], (editor, window) => {
+    editor.pasteHTML('<p data-pm-slice="1 1 []">Proje  A</p>', new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, 'Proje  A');
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 9)));
+    editor.pasteHTML('<p>İlk satır<br>İkinci satır</p>', new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, 'İlk satır İkinci satır');
+  });
+});
+
+test('yapıştırma: kanonik içerik sınırda olsa bile geçici boş bloklar sınırlıdır', async () => {
+  let rejected = 0;
+  await withSectionEditor([], (editor, window) => {
+    editor.pasteText(' \n'.repeat(120) + 'Son', new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, '');
+    assert.equal(editor.state.doc.childCount, 1);
+    assert.equal(rejected, 1);
+    editor.pasteText(' \nSon', new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent.trim(), 'Son');
+  }, { onPasteLimit: () => { rejected += 1; } });
+});
+
+test('beyan alıntısı, büyük küçük harfi farklı önceki eşleşme yerine birebir alıntıya gider', () => {
+  const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'RİSK arttı; risk azaldı.' }] }]);
+  const index = findMatchInParagraph(document, 'risk', 1);
+  const exact = findMatches(document, 'risk', undefined, true)[index];
+  assert.equal(document.textBetween(exact.from, exact.to), 'risk');
+  assert.equal(findMatches(document, 'risk').length, 2);
+});
+
+test('tarayıcıdaki sınır dışı yazım reddedilince gözlemci metni geri çizer', async () => {
+  let rejected = 0;
+  await withSectionEditor([{ tur: 'alt_baslik', parcalar: [{ metin: 'Sınırdaki başlık' }] }], async (editor) => {
+    editor.dom.querySelector('h3').firstChild.data += 'x'.repeat(201);
+    await Promise.resolve();
+    assert.equal(rejected, 1);
+    assert.equal(editor.state.doc.textContent, 'Sınırdaki başlık');
+    assert.equal(editor.dom.querySelector('h3').textContent, 'Sınırdaki başlık');
+  }, { onChangeLimit: () => { rejected += 1; } });
 });

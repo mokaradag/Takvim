@@ -207,9 +207,10 @@ const FORBIDDEN_OUTPUT_CHARS = /[\u0000-\u0009\u000B\u000C\u000E-\u001F\u007F-\u
 const RENDERABLE = /[^\s\p{C}\p{M}\u{2800}\p{Default_Ignorable_Code_Point}]/u;
 const FENCE = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu;
 
-function outputText(value, maxChars) {
+function outputText(value, maxChars, { trim = false } = {}) {
   if (typeof value !== 'string' || !value.isWellFormed() || FORBIDDEN_OUTPUT_CHARS.test(value)) throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'metin');
-  const text = value.normalize('NFC').replace(/\r\n|[\r\n\u{2028}\u{2029}]/gu, ' ').trim();
+  let text = value.normalize('NFC').replace(/\r\n|[\r\n\u{2028}\u{2029}]/gu, ' ');
+  if (trim) text = text.trim();
   if (!RENDERABLE.test(text) || Array.from(text).length > maxChars) throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'metin');
   return text;
 }
@@ -239,7 +240,7 @@ export function parseRefinementResponse(raw, { scope, selectionText = '' }) {
     const leading = selectionText.slice(0, selectionText.length - selectionText.trimStart().length);
     const trailing = selectionText.slice(selectionText.trimEnd().length);
     const remaining = REPORT_REFINEMENT_SELECTION_MAX_CHARS * 2 - Array.from(leading + trailing).length;
-    return Object.freeze({ metin: leading + outputText(parsed.metin, remaining) + trailing });
+    return Object.freeze({ metin: leading + outputText(parsed.metin, remaining, { trim: true }) + trailing });
   }
   if (Object.keys(parsed).some((key) => !['sozlesme', 'paragraflar'].includes(key))) throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'alan');
   const paragraphs = parsed.paragraflar;

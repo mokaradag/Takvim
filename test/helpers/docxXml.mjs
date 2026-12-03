@@ -96,11 +96,14 @@ export function readDocxStringProperties(source) {
   const part = 'docProps/custom.xml';
   const root = assertRoot(parseDocxXml(source, part), namespaces.custom, 'Properties', part);
   const properties = new Map();
+  const seenNames = new Set();
   for (const property of children(root, 'custom:property')) {
+    const name = attr(property, 'name');
+    const key = name?.toLowerCase();
+    assert.ok(key && !seenNames.has(key), 'Özel belge özelliğinin adı eksik veya yinelenmiş');
+    seenNames.add(key);
     const values = children(property, 'vt:lpwstr');
     if (!values.length) continue;
-    const name = attr(property, 'name');
-    assert.ok(name && !properties.has(name), 'Özel belge özelliğinin adı eksik veya yinelenmiş');
     assert.equal(property.children.length, 1, name);
     properties.set(name, values[0].textContent);
   }

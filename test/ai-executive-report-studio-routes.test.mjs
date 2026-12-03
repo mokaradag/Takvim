@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createEventStreamParser } from '../src/domain/ai/eventStreamParser.js';
 import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
 
 const ORIGIN = 'https://rota.example.internal';
@@ -34,10 +35,11 @@ async function call([, file, method, params], headers, body) {
 
 async function readEvents(response) {
   const text = await response.text();
-  return text.split('\n\n').filter(Boolean).map((block) => ({
-    event: /^event: (.+)$/mu.exec(block)?.[1] ?? null,
-    data: /^data: (.+)$/mu.exec(block)?.[1] ? JSON.parse(/^data: (.+)$/mu.exec(block)[1]) : null
-  })).filter((item) => item.event);
+  assert.ok(text.endsWith('\n\n'), 'olay akışı tamamlanmış bir çerçeveyle bitmeli');
+  const parser = createEventStreamParser({ maxEventChars: 4 * 1024 * 1024, tooLarge: () => new Error('Olay çok büyük.') });
+  const events = parser.push(text);
+  assert.equal(parser.end(), null, 'yayımlanmamış olay verisi kalmamalı');
+  return events.map(({ event, data }) => ({ event, data: JSON.parse(data) }));
 }
 
 test('HTTP sınırı: bütün Stüdyo uçları (GET dahil) başka kaynaktan gelen isteği SQL yan etkisi olmadan reddeder', async () => {
@@ -270,5 +272,18 @@ test('olay akışı: altyapı hataları kararlı kodla bildirilir ve içeriksiz 
         assert.doesNotMatch(JSON.stringify(record), /özel süre aşımı ayrıntısı/u);
       }
     }
+  });
+});
+
+test('olay akışı: bilinmeyen yapılandırma anahtarını yansıtmadan alanı bildirir', async () => {
+  const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  await withStudioStack({}, async ({ deps }) => {
+    const body = { yapilandirma: { sema: '4i-studyo-1', istek: {
+      rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'], 'ornek.girdi': true }
+    } } };
+    const events = await readEvents(studioGenerationResponse({ body, deps }));
+    const failure = events.find(({ event }) => event === 'hata').data;
+    assert.equal(failure.kod, 'STUDIO_INVALID_CONFIG');
+    assert.deepEqual(failure.ayrinti.alanlar, ['$.istek.kapsam:unsupported']);
   });
 });

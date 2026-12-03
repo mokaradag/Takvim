@@ -27,6 +27,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relative) => readFile(path.join(ROOT, relative), 'utf8');
 const spec = yaml.load(await read('config/ai/bilgin_rapor_stili.yaml'), { schema: yaml.CORE_SCHEMA });
 const docx = await readDocxPackage(path.join(ROOT, spec.sablon.dosya));
+const { RICH_BLOCK_STYLES } = await import('../src/server/ai/report/reportDocx.js');
 const { validateModelRegistry } = await import('../src/domain/ai/aiModelRegistry.js');
 const { DEFAULT_AI_MODEL_REGISTRY } = await import('../src/server/ai/defaultModelRegistry.js');
 const operationalRegistry = JSON.parse(await read('config/ai-model-registry.onprem.json'));
@@ -501,6 +502,7 @@ function checkNumbering(numbering, styles, body) {
   assert.equal(attr(child(child(numberedLevel, 'w:rPr'), 'w:color')), paletteColor(spec.stiller.BilginNumaraliMadde.numara_rengi));
   const blockStyles = spec.ozellestirme.zengin_metin.bloklar;
   assert.deepEqual(Object.keys(blockStyles).sort(), [...RICH_TEXT_BLOCK_TYPES].sort());
+  assert.deepEqual(blockStyles, RICH_BLOCK_STYLES);
   for (const styleId of Object.values(blockStyles)) {
     assert.ok(all(styles, 'w:style').some((node) => attr(node, 'w:styleId') === styleId), `zengin metin bloğu şablon stiline eşlenir: ${styleId}`);
     assert.ok(Object.hasOwn(spec.stiller, styleId), `zengin metin bloğu stil belgesinde tanımlıdır: ${styleId}`);

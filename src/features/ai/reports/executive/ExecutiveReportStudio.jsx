@@ -61,7 +61,8 @@ function clearNavigationSave(record) {
 
 /** Sunucunun içeriksiz durum yanıtını taslak görünümüne işler (içerik alanları korunur). */
 function mergeStatus(draft, status) {
-  if (!draft || !status) return draft;
+  if (!draft || !status || status.surum < draft.surum
+    || (status.surum === draft.surum && status.incelemeSurumu < draft.incelemeSurumu)) return draft;
   const byId = new Map(status.bolumler.map((section) => [section.kimlik, section]));
   const onayNotu = reportApprovalNote(status.durum === 'onaylandi', status.bolumler.filter((section) => section.duzenlendi).length);
   return {
@@ -437,15 +438,21 @@ function StudioSession({ owner, ownerRef, active }) {
         setGeneration((current) => current && ({ ...current, stages: { ...current.stages, [asama]: durum } }));
       }
     });
+    if (request !== stageRequest.current || ownerRef.current !== owner) return;
     if (!result.ok) {
       const nextInvalid = invalidFromFailure(result);
       if (nextInvalid?.purge) markInvalid(nextInvalid);
       if (result.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && result.details?.neden === 'yetki' && draftRef.current) {
-        const current = draftRef.current;
-        const rechecked = await loadStudioDraft(current.kimlik, { signal: controller.signal });
-        if (!controller.signal.aborted && ownerRef.current === owner && draftRef.current?.kimlik === current.kimlik && !rechecked.ok) {
-          const invalidDraft = invalidFromFailure(rechecked);
-          if (invalidDraft) markInvalid(invalidDraft);
+        const draftId = draftRef.current.kimlik;
+        markInvalid({ kind: 'authorization', message: 'Önceki taslağın yetkisi yeniden doğrulanıyor.', purge: true });
+        const rechecked = await loadStudioDraft(draftId, { signal: controller.signal });
+        if (request !== stageRequest.current || ownerRef.current !== owner) return;
+        if (rechecked.ok && !controller.signal.aborted && rechecked.taslak.kimlik === draftId) {
+          adoptDraft(rechecked.taslak);
+        } else {
+          const failure = !controller.signal.aborted && !rechecked.ok ? invalidFromFailure(rechecked) : null;
+          markInvalid({ kind: failure?.kind ?? 'authorization',
+            message: failure?.message ?? 'Önceki taslağın yetkisi doğrulanamadı.', purge: true });
         }
       }
       generationRef.current = null;
@@ -462,7 +469,6 @@ function StudioSession({ owner, ownerRef, active }) {
       return;
     }
     generationRef.current = null;
-    if (ownerRef.current !== owner) return;
     adoptDraft(result.taslak);
     setConfig(result.taslak.yapilandirma);
     setGeneration(null);
@@ -751,12 +757,12 @@ function StudioSession({ owner, ownerRef, active }) {
       {stage === 'olustur' && generation && <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} options={options.data} />}
       {stage === 'duzenle' && draft && doc && <StudioLazyPanel load={loadStudioWorkspace}
         fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
-          visible: active, draft, doc, documentSaved: doc === savedDocRef.current && !conflict, documentEpoch: draftLifecycle.current,
+          visible: active, draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: draftLifecycle.current,
           onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
           refreshRefinementQuota, onRestore: restoreRevision, historyPending: saveState.pending || saveState.saving,
           onNext: () => goTo('incele'), announce
         }} />}
-      {stage === 'incele' && draft && doc && <StudioReview draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly}
+      {stage === 'incele' && draft && doc && <StudioReview draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly} invalid={invalid}
         onReviewed={setReviewed} onApprove={approve} onEdit={() => goTo('duzenle')} />}
       {stage === 'indir' && draft && availability.indir && <StudioDownload draft={draft} onDownload={download} onNew={() => goTo('yapilandir')}
         onEdit={() => goTo('duzenle')} />}

@@ -263,6 +263,7 @@ test('not rızası: geri çekilince taslak içeriğiyle silinir ve bir daha aç�
     const plan = gateway.calls[0].messages.slice(2).map((message) => message.content).join('\n');
     assert.match(plan, /"tur":"not"/u, 'rıza verildiğinde notlar kanıta girer');
     await rejects(svc.discardStudioDraft({ draftId: view.kimlik, deps, body: { neden: 'riza_geri_cekild' } }), 'STUDIO_INVALID_REQUEST');
+    await rejects(svc.discardStudioDraft({ draftId: view.kimlik, deps, body: { nedne: 'riza_geri_cekildi' } }), 'STUDIO_INVALID_REQUEST');
     assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).kimlik, view.kimlik);
     assert.deepEqual(await svc.discardStudioDraft({ draftId: view.kimlik, deps, body: { neden: 'riza_geri_cekildi' } }), { silindi: true });
     await assert.rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'riza');
@@ -838,9 +839,14 @@ test('Stüdyo ekip adı seçicisi ayrı yazımları ve 160 karakterlik adı koru
     const options = await svc.loadStudioOptions({ deps });
     const labels = options.kapsam.ekip.filter(({ etiket }) => etiket === can.Team || etiket === mert.Team);
     assert.equal(labels.length, 2);
-    const [first, second] = await Promise.all(labels.map(({ deger }) => buildExecutiveReportEvidence({
+    const results = new Map(await Promise.all(labels.map(async ({ deger, etiket }) => [etiket, await buildExecutiveReportEvidence({
       request: selector(deger).istek, now: deps.now(), studioTeamSelectors: true
-    })));
+    })])));
+    const first = results.get(can.Team);
+    const second = results.get(mert.Team);
+    const titles = (result) => result.evidencePackage.kanitlar.filter(({ tur }) => tur === 'gorev').map(({ baslik }) => baslik);
+    assert.ok(titles(first).includes('Veri akışı ölçüm sonuçları'));
+    assert.ok(titles(second).includes('Saha testi hazırlık ve çalıştırma'));
     const tasks = (result) => result.evidencePackage.kanitlar.filter(({ tur }) => tur === 'gorev').map(({ gorev }) => gorev);
     assert.ok(tasks(first).length > 0 && tasks(second).length > 0);
     assert.equal(tasks(first).some((task) => tasks(second).includes(task)), false);
@@ -999,5 +1005,63 @@ test('öne çıkan tespit yalnızca kendi metni değişmediğinde özgün kanıt
     }).draft.bolumler[0].one_cikan_tespit;
     assert.deepEqual(apply((doc) => { doc.bolumler[0].bloklar[0].parcalar[0].metin += ' Takip sürüyor.'; }), original);
     assert.deepEqual(apply((doc) => { doc.bolumler[0].one_cikan_tespit = 'Yeni değerlendirme.'; }), { metin: 'Yeni değerlendirme.', kanitlar: [] });
+  });
+});
+
+test('üretim: son doğrulamadan sonra iptal edilen taslak mevcut taslağı düşürmez', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    for (let index = 0; index < 3; index += 1) await generate(deps);
+    const before = await svc.listStudioDrafts({ deps });
+    const controller = new AbortController();
+    let reads = 0;
+    const lateCancellation = {
+      ...deps,
+      async buildEvidence(options) {
+        const result = await buildExecutiveReportEvidence(options);
+        reads += 1;
+        return result;
+      },
+      now() {
+        if (reads >= 3) controller.abort();
+        return deps.now();
+      }
+    };
+    await assert.rejects(generate(lateCancellation, CONFIG, { signal: controller.signal }), { name: 'AbortError' });
+    assert.deepEqual(await svc.listStudioDrafts({ deps }), before);
+    assert.equal(studioStoreStatus().generating, 0);
+  });
+});
+
+test('kadro kırpılırsa yönetici adı korunur; yönetici kendi direktörlük sınırına dahil edilir', async () => {
+  const { ADMIN, YONETICI } = REPORT_BENCH_USERS;
+  await withStudioStack({}, async ({ deps, stack, setSicil }) => {
+    const executive = stack.db.people.find(({ Sicil }) => Sicil === YONETICI);
+    const admin = stack.db.people.find(({ Sicil }) => Sicil === ADMIN);
+    const otherPeople = stack.db.people.filter(({ Sicil }) => Sicil !== ADMIN);
+    for (const person of otherPeople) person.Directorate = admin.Directorate;
+    for (let index = 0; index < 499 - otherPeople.length; index += 1) {
+      stack.db.people.push({ Sicil: 900000 + index, DisplayName: 'Kadro üyesi', Directorate: admin.Directorate });
+    }
+    setSicil(ADMIN);
+    const atLimit = await svc.loadStudioOptions({ deps });
+    assert.equal(atLimit.kapsamUyarilari.kadroListesiKisaltildi, false);
+    assert.ok(atLimit.kapsam.direktorluk.some(({ etiket }) => etiket === admin.Directorate));
+    stack.db.people.push({ Sicil: 909999, DisplayName: 'Son kadro üyesi', Directorate: admin.Directorate });
+    const overLimit = await svc.loadStudioOptions({ deps });
+    assert.equal(overLimit.kapsamUyarilari.kadroListesiKisaltildi, true);
+    assert.equal(overLimit.kapsam.direktorluk.some(({ etiket }) => etiket === admin.Directorate), false);
+
+    setSicil(YONETICI);
+    for (const { Sicil } of stack.db.people) {
+      if (Sicil < YONETICI) stack.db.executiveScope.push({ ManagerSicil: YONETICI, EmployeeSicil: Sicil, ScopeType: 'UNIT' });
+    }
+    for (let index = 0; index < 20; index += 1) {
+      const Sicil = 910000 + index;
+      stack.db.people.push({ Sicil, DisplayName: 'Ek kadro üyesi' });
+      stack.db.executiveScope.push({ ManagerSicil: YONETICI, EmployeeSicil: Sicil, ScopeType: 'UNIT' });
+    }
+    const executiveOptions = await svc.loadStudioOptions({ deps });
+    assert.deepEqual(executiveOptions.kapsam.kisi.find(({ deger }) => deger === String(YONETICI)),
+      { deger: String(YONETICI), etiket: executive.DisplayName, ust: 'Kendim' });
   });
 });

@@ -84,7 +84,7 @@ const SELECTION_LENS_LABELS = Object.freeze({
   tamamlanan: 'dönemde tamamlananlar', suren: 'süren işler', geciken: 'gecikenler', yaklasan: '7 gün içinde terminliler', kilometre_tasi: 'kilometre taşları'
 });
 /** Zengin metin bloğunun kurumsal Word stili (stil belgesindeki `ozellestirme.zengin_metin.bloklar` ile aynı). */
-const RICH_BLOCK_STYLES = Object.freeze({ paragraf: 'BilginGovde', alt_baslik: 'Heading2', madde: 'BilginListeMaddesi', numara: 'BilginNumaraliMadde' });
+export const RICH_BLOCK_STYLES = Object.freeze({ paragraf: 'BilginGovde', alt_baslik: 'Heading2', madde: 'BilginListeMaddesi', numara: 'BilginNumaraliMadde' });
 const NARRATIVE_PLACEHOLDERS = Object.freeze({
   YONETICI_DEGERLENDIRMESI: 'yonetici_degerlendirmesi',
   ONE_CIKAN_GELISMELER: 'one_cikan_gelismeler',
@@ -373,6 +373,12 @@ function requireStyle(style) {
       Number.isFinite(mm) && mm >= 1 / MM_EMU && mm <= MAX_DRAWING_EXTENT_EMU / MM_EMU
     ))) fail(REPORT_DOCX_ERROR_CODES.STYLE, 'logo_alani');
   }
+  const cards = style.gorseller.gosterge_kartlari;
+  if (!Array.isArray(cards) || cards.length > Object.keys(CARD_LABELS).length || new Set(cards).size !== cards.length
+    || cards.some((name) => typeof name !== 'string' || !Object.hasOwn(CARD_LABELS, name))) {
+    fail(REPORT_DOCX_ERROR_CODES.STYLE, 'gosterge_kartlari');
+  }
+  for (const name of new Set(Object.values(CARD_COLOURS))) paletteHex(style, name);
   return style;
 }
 
@@ -669,6 +675,7 @@ function numberingAllocator(stylesXml, numberingXml, documentRels) {
     const styleNumId = numPr && wordChildren(numPr).find(({ name }) => name === 'w:numId')?.attributes['w:val'];
     const { parser, invalid } = templateParser(reason);
     const definitions = new Map();
+    let cleanupAt = -1;
     const abstracts = new Set();
     let depth = 0;
     let numId = null;
@@ -679,6 +686,9 @@ function numberingAllocator(stylesXml, numberingXml, documentRels) {
     parser.on('opentag', ({ uri, local, attributes, ns }) => {
       if (depth === 0 && (uri !== WORD_NS || local !== 'numbering' || ns.w !== WORD_NS)) invalid();
       const wordAttribute = (name) => Object.values(attributes).find((attribute) => attribute.uri === WORD_NS && attribute.local === name)?.value;
+      if (uri === WORD_NS && depth === 1 && local === 'numIdMacAtCleanup' && cleanupAt < 0) {
+        cleanupAt = numberingXml.lastIndexOf('<', parser.position - 1);
+      }
       if (uri === WORD_NS && depth === 1 && local === 'num') {
         numId = id(wordAttribute('numId'));
         if (definitions.has(numId)) invalid();
@@ -695,6 +705,7 @@ function numberingAllocator(stylesXml, numberingXml, documentRels) {
       if (depth === 0) insertAt = numberingXml.lastIndexOf('</', parser.position - 1);
     });
     parser.write(numberingXml).close();
+    if (cleanupAt >= 0) insertAt = cleanupAt;
     abstractId = definitions.get(id(styleNumId));
     if (!abstracts.has(abstractId) || insertAt < 0) invalid();
   };
@@ -891,9 +902,9 @@ function reserveDrawingIds(entries) {
     const { parser, invalid } = templateParser('cizim_kimligi');
     parser.on('opentag', ({ uri, local, attributes }) => {
       if (uri !== WP_DRAWING_NS || local !== 'docPr') return;
-      const raw = attributes.id?.value;
+      const raw = attributes.id?.value?.trim() ?? '';
       const id = Number(raw);
-      if (!raw?.trim() || !Number.isInteger(id) || id < 0 || id > 0xffffffff) invalid();
+      if (!/^\+?\d+$/u.test(raw) || id > 0xffffffff) invalid();
       ids.add(id);
     });
     parser.write(content.toString('utf8')).close();
@@ -1043,10 +1054,6 @@ function chartWorkbook(data) {
  */
 function cardEntries(facts, request, style) {
   const definitions = style.gorseller.gosterge_kartlari;
-  if (!Array.isArray(definitions) || definitions.length > Object.keys(CARD_LABELS).length || new Set(definitions).size !== definitions.length
-    || definitions.some((name) => typeof name !== 'string' || !Object.hasOwn(CARD_LABELS, name))) {
-    fail(REPORT_DOCX_ERROR_CODES.STYLE, 'gosterge_kartlari');
-  }
   const measures = {
     tamamlanan: facts.completions.total, acik: facts.open, geciken: facts.overdue, yaklasan_7_gun: facts.dueSoon
   };
@@ -1121,13 +1128,28 @@ function cardsXml(templateTable, facts, request, style) {
   return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid><w:tr>${trPr}${resized.join(spacer)}</w:tr></w:tbl>`;
 }
 
+function projectTableLayout(templateTable) {
+  if (!templateTable) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozet_tablosu');
+  const rows = wordChildren(templateTable).filter(({ name }) => name === 'w:tr');
+  const headers = rows.filter((row) => {
+    const xml = elementXml(templateTable, row);
+    const properties = wordChildren(xml).find(({ name }) => name === 'w:trPr');
+    const header = properties && wordChildren(elementXml(xml, properties)).find(({ name }) => name === 'w:tblHeader');
+    return header && !['0', 'false', 'off'].includes(header.attributes['w:val']);
+  });
+  const data = rows.filter((row) => placeholdersOf(elementXml(templateTable, row)).includes('SATIR_PROJE'));
+  const total = rows.filter((row) => placeholdersOf(elementXml(templateTable, row)).includes('TOPLAM_TAM'));
+  if (headers.length !== 1 || data.length !== 1 || total.length !== 1
+    || headers[0].start >= data[0].start || data[0].start >= total[0].start) {
+    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozet_tablosu');
+  }
+  return { header: elementXml(templateTable, headers[0]), dataRow: elementXml(templateTable, data[0]),
+    totalRow: elementXml(templateTable, total[0]), start: rows[0].start, end: rows.at(-1).end };
+}
+
 /** Tablo 1: proje bazında dönemde tamamlanan görevler; şablon veri satırı her proje için çoğaltılır. */
 function projectTableXml(templateTable, facts) {
-  const rows = [...templateTable.matchAll(/<w:tr(?:\s[^>]*)?>[\s\S]*?<\/w:tr>/gu)].map((match) => match[0]);
-  const header = rows.find((row) => row.includes('<w:tblHeader/>'));
-  const dataRow = rows.find((row) => row.includes('{{SATIR_PROJE}}'));
-  const totalRow = rows.find((row) => row.includes('{{TOPLAM_TAM}}'));
-  if (!header || !dataRow || !totalRow) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozet_tablosu');
+  const { header, dataRow, totalRow, start, end } = projectTableLayout(templateTable);
   const label = (code) => facts.names.get(code) ?? code;
   const ordered = [...facts.completions.projects]
     .sort((a, b) => b.deger - a.deger || label(a.kapsam[0]).localeCompare(label(b.kapsam[0]), 'tr-TR'));
@@ -1136,8 +1158,6 @@ function projectTableXml(templateTable, facts) {
   })).join('');
   const total = facts.completions.total;
   const totalXml = fillTokens(totalRow, { TOPLAM_TAM: total ? NUMBER.format(total.deger) : '—', TOPLAM_KAPSAM: total ? completenessLabel(total) : '—' });
-  const start = templateTable.indexOf(rows[0]);
-  const end = templateTable.lastIndexOf('</w:tr>') + '</w:tr>'.length;
   return templateTable.slice(0, start) + header + body + totalXml + templateTable.slice(end);
 }
 
@@ -1544,6 +1564,8 @@ function replaceCoverBackground(block, coverMedia, chosenCover) {
   return applied ? xml : null;
 }
 
+const HEADER_LOGO_TAB = /<w:r(?:\s[^>]*)?>\s*<w:tab\s*\/>\s*<\/w:r>/u;
+
 function readTemplateHeader(textPart) {
   const header = textPart('word/header1.xml');
   validateTemplateTokens(header, ['RAPOR_TURU', 'DONEM']);
@@ -1554,11 +1576,12 @@ function readTemplateHeader(textPart) {
 export function validateExecutiveReportTemplate(template, style) {
   requireStyle(style);
   requireChartColours(style);
-  const { textPart, documentRels, coverMedia } = readReportTemplate(template, style);
+  const { entries, textPart, documentRels, coverMedia } = readReportTemplate(template, style);
   for (const part of ['_rels/.rels', 'word/footer1.xml']) {
     textPart(part);
   }
-  readTemplateHeader(textPart);
+  const header = readTemplateHeader(textPart);
+  reserveDrawingIds(entries);
   const { grouped } = readTemplateLayout(textPart('word/document.xml'), style);
   const coverBlocks = grouped.find(({ id }) => id === 'kapak')?.blocks ?? [];
   const firstCover = coverMedia.values().next().value;
@@ -1566,6 +1589,7 @@ export function validateExecutiveReportTemplate(template, style) {
     fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
   }
   const cardTable = grouped.find(({ id }) => id === 'yonetici_degerlendirmesi')?.blocks.find((block) => placeholdersOf(block)[0] === 'G1_DEGER');
+  projectTableLayout(grouped.flatMap(({ blocks }) => blocks).find((block) => placeholdersOf(block)[0] === 'SATIR_PROJE'));
   const { cardCells } = cardTemplateLayout(cardTable);
   cardCells.forEach((cell, index) => {
     const key = `G${index + 1}`;
@@ -1575,6 +1599,7 @@ export function validateExecutiveReportTemplate(template, style) {
   const stylesXml = textPart('word/styles.xml');
   numberingAllocator(stylesXml, textPart('word/numbering.xml'), documentRels).allocate();
   for (const variant of Object.values(style.gorseller.kapak_varyantlari)) applyCoverStyleColours(stylesXml, variant, style);
+  return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header) };
 }
 
 export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {} }) {
@@ -1816,9 +1841,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const headerRelPath = 'word/_rels/header1.xml.rels';
   const headerRels = relationshipParts.get(headerRelPath) ?? [];
   if (headerLogo) {
-    const tab = /<w:r(?:\s[^>]*)?>\s*<w:tab\s*\/>\s*<\/w:r>/u;
-    if (!tab.test(header)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ust_bilgi_sekmesi');
-    header = header.replace(tab, '');
+    if (!HEADER_LOGO_TAB.test(header)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ust_bilgi_sekmesi');
+    header = header.replace(HEADER_LOGO_TAB, '');
     const drawing = pictureRun({ id: drawingId(4), name: 'Kurum logosu üst bilgi',
       ...addLogo(headerRels, 'rIdLogoUst', 'logo-ust-bilgi', headerLogo),
       extent: fitExtent(headerLogo.genislik, headerLogo.yukseklik, style.logo.ust_bilgi_en_buyuk_mm), descr: 'Kurum logosu' });

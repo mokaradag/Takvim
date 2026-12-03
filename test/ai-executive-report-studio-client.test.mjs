@@ -71,3 +71,33 @@ test('istemci: yanıt vermeyen düzeltme isteği kendi süre sınırında durur'
   assert.equal(requestSignal.aborted, true);
   assert.equal((await pending).code, 'REQUEST_TIMEOUT');
 });
+
+test('istemci: kesilen hata gövdesini bozuk veya geçerli JSON yanıtından ayırır', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    start(controller) { controller.error(new TypeError('Bağlantı kesildi')); }
+  }), { status: 503, headers: { 'content-type': 'application/json' } }));
+  for (const request of [() => downloadStudioDocument('taslak', 1), () => streamStudioGeneration({})]) {
+    const disconnect = await request();
+    assert.equal(disconnect.code, 'NETWORK');
+    fetch.mock.mockImplementation(async () => new Response('{', { status: 503 }));
+    assert.equal((await request()).code, 'REQUEST_FAILED');
+    fetch.mock.mockImplementation(async () => Response.json({ error: { code: 'AI_BUSY' } }, { status: 503 }));
+    assert.equal((await request()).code, 'AI_BUSY');
+    fetch.mock.mockImplementation(async () => new Response(new ReadableStream({
+      start(controller) { controller.error(new TypeError('Bağlantı kesildi')); }
+    }), { status: 503 }));
+  }
+});
+
+test('istemci: aşama işleyicisi iptal edince aynı parçadaki taslağı teslim etmez', async (t) => {
+  const frames = 'event: asama\ndata: {"asama":"kanit","durum":"basladi"}\n\nevent: taslak\ndata: {"taslak":{"kimlik":"yeni"}}\n\n';
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(frames, { headers: { 'content-type': 'text/event-stream' } }));
+  const controller = new AbortController();
+  const result = await streamStudioGeneration({}, { signal: controller.signal, onStage: () => controller.abort() });
+  assert.equal(result.code, 'REQUEST_CANCELLED');
+  assert.equal((await streamStudioGeneration({})).taslak.kimlik, 'yeni');
+  fetch.mock.mockImplementation(async () => new Response(frames.split('event: taslak')[0], { headers: { 'content-type': 'text/event-stream' } }));
+  const incomplete = await streamStudioGeneration({});
+  assert.equal(incomplete.code, 'STREAM_INCOMPLETE');
+  assert.match(incomplete.message, /Yapılandır/u);
+});

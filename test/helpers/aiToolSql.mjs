@@ -1085,7 +1085,8 @@ function reportScopeRoster(db, params) {
   for (const row of filtered) {
     if (!deduped.has(row.Sicil)) deduped.set(row.Sicil, row);
   }
-  const rows = [...deduped.values()].sort((a, b) => a.Sicil - b.Sicil);
+  const order = (row) => mode === 'all' && row.ScopeType === 'SELF' ? 0 : 1;
+  const rows = [...deduped.values()].sort((a, b) => order(a) - order(b) || a.Sicil - b.Sicil);
   if (mode === 'named_team_catalog') {
     const counts = new Map();
     for (const { Team } of rows) if (Team) counts.set(Team, (counts.get(Team) ?? 0) + 1);
