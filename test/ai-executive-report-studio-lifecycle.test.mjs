@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readDocxStringProperties } from './helpers/docxXml.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { executiveStudioSeed, STUDIO_SEED_USERS } from './helpers/executiveStudioSeed.mjs';
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
@@ -374,9 +375,9 @@ test('indirme: onaysız belge verilmez; onaylı belge onay, sürüm ve düzenlem
     assert.equal(result.buffer.subarray(0, 2).toString('latin1'), 'PK');
     const { readZipEntries } = await import('./helpers/docxPackage.mjs');
     const entries = readZipEntries(result.buffer);
-    const custom = entries.get('docProps/custom.xml').toString('utf8');
+    const properties = readDocxStringProperties(entries.get('docProps/custom.xml').toString('utf8'));
     for (const [name, value] of [['BilginOnayDurumu', 'onaylandi'], ['BilginTaslakSurumu', String(saved.surum)], ['BilginDuzenlenenBolumler', view.belge.bolumler[0].kimlik], ['BilginKapakVaryanti', 'acik']]) {
-      assert.match(custom, new RegExp(`name="${name}"[^>]*>\\s*<vt:lpwstr>${value}</vt:lpwstr>`, 'u'), name);
+      assert.equal(properties.get(name), value, name);
     }
     const documentXml = entries.get('word/document.xml').toString('utf8');
     assert.match(documentXml, /Sentetik Haftalık Değerlendirme/u);

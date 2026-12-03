@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
-import { all, attr, children, parseDocxXml } from './helpers/docxXml.mjs';
+import { all, attr, child, children, parseDocxXml, readDocxStringProperties } from './helpers/docxXml.mjs';
 
 const { validateModelRegistry } = await import('../src/domain/ai/aiModelRegistry.js');
 const { REPORT_BENCH_USERS } = await import('./helpers/executiveReportBenchmarkSeed.mjs');
@@ -81,14 +81,29 @@ test('belge: ayrı numaralı listeler 1\'den yeniden başlar; numaralandırma ö
         { tur: 'numara', parcalar: [{ metin: 'İkinci liste bir' }] }
       );
     });
-    const documentXml = xml('word/document.xml');
-    const numIds = [...documentXml.matchAll(/<w:numPr><w:ilvl w:val="0"\/><w:numId w:val="(\d+)"\/><\/w:numPr>/gu)].map((match) => match[1]);
+    const document = parseDocxXml(xml('word/document.xml'), 'word/document.xml');
+    const numIds = all(document, 'w:numPr').map((paragraphNumbering) => {
+      assert.deepEqual([...paragraphNumbering.children].map((node) => node.localName), ['ilvl', 'numId']);
+      assert.equal(attr(child(paragraphNumbering, 'w:ilvl')), '0');
+      const id = attr(child(paragraphNumbering, 'w:numId'));
+      assert.match(id ?? '', /^\d+$/u);
+      return id;
+    });
     assert.equal(numIds.length, 3);
     assert.equal(numIds[0], numIds[1], 'aynı listenin maddeleri aynı numaralandırma örneğini kullanır');
     assert.notEqual(numIds[1], numIds[2], 'ayrı liste yeni örnekle 1\'den başlar');
-    const numbering = xml('word/numbering.xml');
+    const numbering = parseDocxXml(xml('word/numbering.xml'), 'word/numbering.xml');
+    const instances = all(numbering, 'w:num');
     for (const id of new Set(numIds)) {
-      assert.match(numbering, new RegExp(`<w:num w:numId="${id}"><w:abstractNumId w:val="3"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`, 'u'));
+      const matches = instances.filter((node) => attr(node, 'w:numId') === id);
+      assert.equal(matches.length, 1, `Numaralandırma örneği ${id}`);
+      const [instance] = matches;
+      assert.deepEqual([...instance.children].map((node) => node.localName), ['abstractNumId', 'lvlOverride']);
+      assert.equal(attr(child(instance, 'w:abstractNumId')), '3');
+      const override = child(instance, 'w:lvlOverride');
+      assert.equal(attr(override, 'w:ilvl'), '0');
+      assert.deepEqual([...override.children].map((node) => node.localName), ['startOverride']);
+      assert.equal(attr(child(override, 'w:startOverride')), '1');
     }
   });
 });
@@ -97,14 +112,13 @@ test('belge: onay, taslak sürümü, düzenlenen bölümler, görev seçimi ve a
   await withStudioStack({}, async ({ deps }) => {
     const config = { ...CONFIG, istek: { ...CONFIG.istek, gorev_secimi: { oncelik: 'yuksek_ve_uzeri', odaklar: ['geciken'] } }, sunum: { gorseller: 'temel', kapak: 'acik' } };
     const { xml, view } = await approvedDocument(deps, config, (belge) => { belge.bolumler[1].bloklar[0].parcalar = [{ metin: 'Yönetici bu bölümü yeniden yazdı.' }]; });
-    const custom = xml('docProps/custom.xml');
-    const property = (name) => new RegExp(`name="${name}"><vt:lpwstr>([^<]*)</vt:lpwstr>`, 'u').exec(custom)?.[1];
-    assert.equal(property('BilginOnayDurumu'), 'onaylandi');
-    assert.equal(property('BilginTaslakSurumu'), '2', 'inceleme işareti sürüm üretmez; yalnızca içerik değişikliği üretir');
-    assert.equal(property('BilginDuzenlenenBolumler'), view.belge.bolumler[1].kimlik);
-    assert.equal(property('BilginKapakVaryanti'), 'acik');
-    assert.match(property('BilginGorevSecimi') ?? '', /yuksek_ve_uzeri/u);
-    assert.match(property('BilginOnayAni') ?? '', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/u);
+    const properties = readDocxStringProperties(xml('docProps/custom.xml'));
+    assert.equal(properties.get('BilginOnayDurumu'), 'onaylandi');
+    assert.equal(properties.get('BilginTaslakSurumu'), '2', 'inceleme işareti sürüm üretmez; yalnızca içerik değişikliği üretir');
+    assert.equal(properties.get('BilginDuzenlenenBolumler'), view.belge.bolumler[1].kimlik);
+    assert.equal(properties.get('BilginKapakVaryanti'), 'acik');
+    assert.match(properties.get('BilginGorevSecimi') ?? '', /yuksek_ve_uzeri/u);
+    assert.match(properties.get('BilginOnayAni') ?? '', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/u);
     const documentXml = xml('word/document.xml');
     assert.match(documentXml, /yönetici tarafından düzenlenmiştir/u);
     assert.match(documentXml, /incelenerek onaylanmıştır/u);
