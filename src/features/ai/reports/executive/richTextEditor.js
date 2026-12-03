@@ -573,11 +573,9 @@ export function createSectionEditor(mount, {
       const value = String(text ?? '');
       return value.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars ? value.replace(/\r\n?/gu, '\n') : '';
     },
-    handlePaste(current, event, slice) {
-      const plainText = event.clipboardData?.getData('text/plain') ?? '';
-      if (plainText.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars
-        && Array.from(plainText).length <= RICH_TEXT_LIMITS.maxDocumentChars
-        && canPaste(current.state.tr.replaceSelection(slice).doc)) return false;
+    handlePaste(current, _event, slice) {
+      if (!slice.content.size) return true;
+      if (canPaste(current.state.tr.replaceSelection(slice).doc)) return false;
       onPasteLimit?.();
       return true;
     },
@@ -603,6 +601,15 @@ export function createSectionEditor(mount, {
       onSelection?.(view);
     },
     handleDOMEvents: {
+      paste: (current, event) => {
+        if (!current.editable) return false;
+        const text = event.clipboardData?.getData('text/plain') ?? '';
+        if (text.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars
+          && Array.from(text).length <= RICH_TEXT_LIMITS.maxDocumentChars) return false;
+        event.preventDefault();
+        onPasteLimit?.();
+        return true;
+      },
       focus: () => { onFocus?.(view); return false; },
       blur: () => { onBlur?.(view); return false; }
     }

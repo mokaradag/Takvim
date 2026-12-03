@@ -279,6 +279,37 @@ test('yapıştırma: tablo hücrelerinin metin ve temel biçim sınırları koru
   ]);
 });
 
+test('yapıştırma: belge sınırını aşan pano metni ayrıştırılmadan reddedilir', async () => {
+  let rejected = 0;
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Mevcut metin' }] }], (editor, window) => {
+    const formats = [];
+    const event = new window.Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { getData(format) {
+      formats.push(format);
+      return format === 'text/plain' ? 'a'.repeat(RICH_TEXT_LIMITS.maxDocumentChars + 1) : '<p>Yeni metin</p>';
+    } } });
+
+    editor.dom.dispatchEvent(event);
+
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual(formats, ['text/plain']);
+    assert.equal(rejected, 1);
+    assert.equal(editor.state.doc.textContent, 'Mevcut metin');
+  }, { onPasteLimit: () => { rejected += 1; } });
+});
+
+test('yapıştırma: desteklenen içerik yoksa seçili metin korunur', async () => {
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Mevcut metin' }] }], (editor, window) => {
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 7)));
+
+    editor.pasteHTML('<img alt="Rapor görseli">', new window.Event('paste'));
+
+    assert.equal(editor.state.doc.textContent, 'Mevcut metin');
+    assert.equal(editor.state.selection.from, 1);
+    assert.equal(editor.state.selection.to, 7);
+  });
+});
+
 test('Bul: ayrışık Unicode dizisi seçimin özgün konumlarına eşlenir', () => {
   const text = 'I\u0307S\u0327';
   const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: text }] }]);
