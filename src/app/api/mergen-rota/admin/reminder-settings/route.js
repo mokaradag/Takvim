@@ -31,6 +31,11 @@ export const revalidate = 0;
  * yetkiyi her istekte yeniden denetler. SMTP kullanıcı adı/parolası hiçbir
  * yanıtta yer almaz; yalnızca "yapılandırıldı mı" bilgisi döner.
  */
+function reminderOperationalSettings(settings) {
+  const { automaticEnabled, overdueEnabled, rowVersion } = settings;
+  return { automaticEnabled, overdueEnabled, rowVersion: rowVersion ?? null };
+}
+
 function settingsResponse(settings, history) {
   return {
     settings: {
@@ -51,6 +56,7 @@ function settingsResponse(settings, history) {
       // iki yöneticinin aynı şablonu ayrı ayrı kaydetmesi sessiz kayıp üretmez.
       rowVersion: settings.rowVersion ?? null
     },
+    policies: reminderOperationalSettings(settings),
     summary: describeReminderSchedule(settings),
     placeholders: REMINDER_PLACEHOLDERS,
     smtpConfigured: isSmtpConfigured(),
@@ -75,7 +81,8 @@ async function handleLoadReminderSettings(request) {
     const smtp = { ...probeSmtp(), problem: smtpConfigurationProblem(), ...integrationHistory(INTEGRATIONS.SMTP) };
     const schedulerKeyConfigured = Boolean(process.env.MERGEN_ROTA_REMINDER_CRON_SECRET?.trim());
     return Response.json({
-      ...(statusOnly ? { history } : settingsResponse(settings, history)),
+      ...(statusOnly ? { history, smtpConfigured: isSmtpConfigured(),
+        policies: reminderOperationalSettings(settings) } : settingsResponse(settings, history)),
       operations, smtp, schedulerKeyConfigured
     }, {
       headers: { 'cache-control': 'no-store' }
@@ -130,7 +137,9 @@ export const POST = withRouteObservability('api.admin.reminder-settings.action',
     });
     const response = (result, status = 200) => Response.json(result, { status, headers: { 'cache-control': 'no-store' } });
     if (body?.action === 'deliver' && body.confirmDelivery === true) {
-      const result = await runAutomaticReminders(pool, { actorSicil: actor.sicil });
+      const result = await runAutomaticReminders(pool, {
+        actorSicil: actor.sicil, expectedSettingsVersion: body.settingsVersion
+      });
       return response({ ...result, reminders: result }, result.ok ? 200 : 503);
     }
     if (body?.action === 'simulate' || body?.action === 'test-self') {

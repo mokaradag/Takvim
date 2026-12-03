@@ -4,10 +4,10 @@ import { sql } from '../db/pool.js';
 import { canonicalActualId } from '../../domain/identity/actualId.js';
 import { businessDate } from '../../domain/calendar/businessDate.js';
 import { safeReminderFailureCode } from '../../domain/reminders/reminderRunOutcome.js';
-import { decodeRowVersion, workerBusinessDate } from './reminderStore.js';
+import { decodeRowVersion } from './reminderStore.js';
 import {
   UPCOMING_REMINDER_PAGE_SQL, OVERDUE_REMINDER_PAGE_SQL, SELECTED_REMINDER_TASKS_SQL, RECORDED_REMINDER_OCCURRENCES_SQL,
-  FINISH_CONSOLIDATED_MESSAGE_SQL, REMINDER_OPERATIONS_SQL, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
+  FINISH_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL, START_CONSOLIDATED_MESSAGE_SQL, REMINDER_OPERATIONS_SQL, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
   claimConsolidatedMessageSql, reserveReminderTestSql
 } from './consolidatedReminderQueries.js';
 
@@ -47,7 +47,6 @@ export async function loadConsolidatedCandidates(executor, settings, now, overdu
   const request = executor.request();
   request.input('limit', sql.Int, REMINDER_CANDIDATE_PAGE_SIZE);
   request.input('businessDate', sql.Date, businessDate(now));
-  request.input('localDate', sql.Date, workerBusinessDate(now));
   request.input('horizonDays', sql.Int, Math.ceil(settings.windowMinutes / 1440) + 1);
   request.input('cursorDate', sql.Date, cursor?.targetFinish ?? null);
   request.input('cursorId', sql.UniqueIdentifier, cursor?.id ?? null);
@@ -77,7 +76,7 @@ export async function loadRecordedOccurrences(executor, occurrences) {
   if (!occurrences.length) return [];
   return (await rows(json(executor.request(), 'occurrences', occurrences), RECORDED_REMINDER_OCCURRENCES_SQL)).map((row) => ({
     id: canonicalActualId(row.TaskId), sicil: Number(row.Sicil),
-    recorded: row.Recorded != null,
+    recorded: row.Recorded != null, lastAttemptAt: date(row.LastAttemptAt),
     legacyStatus: row.LegacyStatus,
     legacyFailureCode: row.LegacyFailureCode,
     legacyCreatedAt: date(row.LegacyCreatedAt),
@@ -95,13 +94,30 @@ export async function claimConsolidatedMessage(executor, values) {
   request.input('email', sql.NVarChar(254), values.email);
   request.input('categoryMask', sql.TinyInt, values.categoryMask);
   try {
-    const [row] = await rows(request, claimConsolidatedMessageSql());
-    return { id: row?.MessageId ?? null, reason: row?.Reason || null };
+    const result = await request.query(claimConsolidatedMessageSql());
+    const row = result.recordset?.[0];
+    const blocked = (result.recordsets?.[1] || []).map(({ TaskId }) => canonicalActualId(TaskId));
+    return { id: row?.MessageId ?? null, reason: row?.Reason || null, blocked };
   } catch (error) {
     // Yarışı kaybeden işlem, ileti ve görev kayıtlarının tamamını geri alır.
     if ([2601, 2627].includes(Number(error?.number))) return { id: null, reason: 'ALREADY_SENT' };
     throw error;
   }
+}
+
+export async function startConsolidatedMessage(executor, messageId) {
+  const request = executor.request();
+  request.input('messageId', sql.BigInt, messageId);
+  return (await rows(request, START_CONSOLIDATED_MESSAGE_SQL)).length > 0;
+}
+
+export async function releaseConsolidatedClaims(executor, { runId, trigger, sicil }, reason) {
+  const request = executor.request();
+  request.input('runId', sql.UniqueIdentifier, runId);
+  request.input('trigger', sql.VarChar(12), trigger);
+  request.input('sicil', sql.Int, sicil);
+  request.input('code', sql.VarChar(60), safeReminderFailureCode(reason));
+  await request.query(RELEASE_CONSOLIDATED_CLAIMS_SQL);
 }
 
 export async function finishConsolidatedMessage(executor, messageId, status, code = null) {

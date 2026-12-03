@@ -197,11 +197,11 @@ function plainTaskLine(task) {
     task.priorityOption.label, reminderStatusLabel(task.status)].filter(Boolean).join(' | ');
 }
 
-function renderPlainMessage({ title, groups, metrics }, safeIntro, href) {
+function renderPlainMessage({ title, groups, metrics }, safeIntro, link, href) {
   const [total, overdue, high, longest] = metrics;
   const text = [title, htmlToPlainText(safeIntro),
     `${total} görev · ${overdue} geciken · ${high} yüksek / kritik · En uzun gecikme: ${longest}`,
-    ...groups.flatMap((group) => [group.title, ...group.tasks.map(plainTaskLine)])
+    ...groups.flatMap((group) => [group.title, ...group.tasks.map((task) => [plainTaskLine(task), taskLink(link, task.id)].filter(Boolean).join('\n'))])
   ];
   if (href) text.push(`${ACTION_LABEL} — ${href}`);
   text.push(FOOTER);
@@ -220,7 +220,7 @@ export function renderConsolidatedReminder(template, { tasks, recipientName, tod
   if (safeIntro == null || subject.text == null) return failure;
   const href = taskLink(link);
   const markup = renderHtmlMessage(content, safeIntro, link, href);
-  const text = renderPlainMessage(content, safeIntro, href);
+  const text = renderPlainMessage(content, safeIntro, link, href);
   if (markup.length + text.length > MAX_CONSOLIDATED_EMAIL_CHARS) return failure;
   return {
     ok: true, html: markup, text, subject: subject.text.replace(/[\r\n]+/g, ' ').trim().slice(0, 400) || content.title,

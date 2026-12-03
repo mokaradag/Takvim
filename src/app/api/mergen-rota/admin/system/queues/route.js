@@ -134,6 +134,7 @@ async function loadReminderSection(pool) {
   return {
     automaticEnabled: Boolean(settings.automaticEnabled),
     consolidationReady: Boolean(settings.consolidationReady),
+    rowVersion: settings.rowVersion ?? null,
     overdueEnabled: settings.overdueEnabled,
     overdueFrequencyDays: settings.overdueFrequencyDays,
     schemaReady: settings.schemaReady !== false,

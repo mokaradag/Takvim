@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -59,7 +60,24 @@ test("tarayıcı API giriş ve çıkış yolları açık önek yardımcısını 
   const dataMode = read('src/data/dataMode.js');
   const flows = read('src/server/identity/keycloakFlows.js');
 
-  assert.match(boundary, /publicRotaPath\('\/api\/mergen-rota\/auth\/login'\)/);
+  assert.match(boundary, /const loginHref = corporateLoginHref\(\)/);
+  const script = [
+    "import { corporateLoginHref } from './src/components/shell/actualAuthBootstrap.js';",
+    "const taskId = 'a1000000-0000-4000-8000-000000000001';",
+    "const href = () => new URL(corporateLoginHref(), 'https://rota.example.test');",
+    'const root = href();',
+    "globalThis.location = { search: '?gorunum=gorevler&gorev=' + taskId };",
+    'const reminder = href();',
+    "console.log(JSON.stringify([root.pathname, root.searchParams.get('returnTo'), reminder.pathname, reminder.searchParams.get('returnTo')]));"
+  ].join('\n');
+  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+    cwd: ROOT, env: { ...process.env, NEXT_PUBLIC_MERGEN_ROTA_PUBLIC_BASE_PATH: '/rota' }, encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const login = '/rota/api/mergen-rota/auth/login';
+  assert.deepEqual(JSON.parse(result.stdout), [
+    login, '/rota/', login, '/rota/?gorunum=gorevler&gorev=a1000000-0000-4000-8000-000000000001'
+  ]);
   assert.doesNotMatch(boundary, /href="\/api\/mergen-rota\/auth\/login"/);
   assert.match(sidebar, /publicRotaPath\('\/api\/mergen-rota\/auth\/logout'\)/);
   assert.doesNotMatch(sidebar, /fetch\('\/api\/mergen-rota\/auth\/logout'/);

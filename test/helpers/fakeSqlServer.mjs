@@ -1798,7 +1798,7 @@ function runQuery(db, statement, params, { database }) {
     };
     return result([[{ AffectedRows: 1 }]]);
   }
-  if (sqlText.includes('FROM dbo.MR_ReminderSettings')) {
+  if (sqlText.includes('OUTER APPLY (SELECT TOP (1) * FROM dbo.MR_ReminderSettings')) {
     if (db.reminderSchemaMissing) {
       const error = new Error("Invalid object name 'dbo.MR_ReminderSettings'.");
       error.number = 208;
@@ -1892,6 +1892,9 @@ function runQuery(db, statement, params, { database }) {
     const existing = db.taskReminderLog.find((entry) => sameGuid(entry.TaskId, params.taskId)
       && entry.SlotKey === params.slotKey
       && entry.ReminderKind === 'AUTOMATIC');
+    if (params.expectedSettingsVersion && !Buffer.from(db.reminderSettings?.RowVersion || []).equals(params.expectedSettingsVersion)) {
+      return result([[{ TaskReminderLogId: null }]]);
+    }
     if (existing) {
       // TERK EDİLMİŞ kaydın yeniden sahiplenilmesi: süreç gönderim sırasında
       // sonlandığında satır `PENDING` kalır ve eşik geçtikten sonra o aralık
@@ -1902,13 +1905,15 @@ function runQuery(db, statement, params, { database }) {
         && new Date(existing.CreatedAt).getTime() < staleBefore)
         || (existing.CompletedAt != null && existing.FailureCode === 'RECIPIENTS_PENDING'));
       if (!abandoned) return result([[{ TaskReminderLogId: null }]]);
+      const previousAt = existing.CompletedAt || existing.CreatedAt;
       existing.Status = 'PENDING';
       existing.RequestedBySicil = params.actorSicil ?? null;
       existing.FailureCode = 'ABANDONED';
       existing.CreatedAt = new Date().toISOString();
       existing.CompletedAt = null;
-      return result([[{ TaskReminderLogId: existing.TaskReminderLogId, Reclaimed: true }]]);
+      return result([[{ TaskReminderLogId: existing.TaskReminderLogId, Reclaimed: true, PreviousAt: previousAt }]]);
     }
+    if (params.reclaimOnly) return result([[{ TaskReminderLogId: null }]]);
     const logId = db.taskReminderLog.length + 1;
     db.taskReminderLog.push({
       TaskReminderLogId: logId,
@@ -1966,12 +1971,20 @@ function runQuery(db, statement, params, { database }) {
   }
   if (sqlText.includes('SET CompletedAt = NULL, CreatedAt = SYSUTCDATETIME()')) {
     const entry = db.taskReminderLog.filter((row) => sameGuid(row.TaskId, params.taskId)
-      && row.ReminderKind === 'MANUAL' && Number(row.RequestedBySicil) === Number(params.actorSicil))
+      && row.ReminderKind === 'MANUAL' && Number(row.RequestedBySicil) === Number(params.actorSicil)
+      && (!sqlText.includes('ReminderMessageId IS NULL') || row.ReminderMessageId == null))
       .sort((a, b) => b.TaskReminderLogId - a.TaskReminderLogId)[0];
     if (!entry || entry.Status !== 'PENDING' || entry.FailureCode !== 'RECIPIENTS_PENDING' || entry.CompletedAt == null
       || new Date(entry.CompletedAt).getTime() < Date.now() - params.resumeWindowMinutes * 60000) return result([[]]);
+    const blockedByBulk = sqlText.includes('newer.ReminderMessageId IS NOT NULL') &&
+      db.taskReminderLog.some((row) => sameGuid(row.TaskId, params.taskId) && row.ReminderKind === 'MANUAL'
+        && Number(row.RequestedBySicil) === Number(params.actorSicil) && row.ReminderMessageId != null
+        && row.Status !== 'FAILED' && row.TaskReminderLogId > entry.TaskReminderLogId
+        && new Date(row.CreatedAt).getTime() > Date.now() - 5 * 60000);
+    if (blockedByBulk) return result([[]]);
+    const previousAt = entry.CompletedAt || entry.CreatedAt;
     entry.CompletedAt = null; entry.CreatedAt = new Date().toISOString(); entry.FailureCode = 'DELIVERY_IN_PROGRESS';
-    return result([[{ TaskReminderLogId: entry.TaskReminderLogId }]]);
+    return result([[{ TaskReminderLogId: entry.TaskReminderLogId, PreviousAt: previousAt }]]);
   }
   if (sqlText.includes("SET CompletedAt = SYSUTCDATETIME(), FailureCode = 'RECIPIENTS_PENDING'")) {
     const entry = db.taskReminderLog.find((row) => row.TaskReminderLogId === Number(params.logId));

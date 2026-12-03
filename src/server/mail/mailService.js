@@ -77,7 +77,7 @@ export async function sendMail({ to = [], subject = '', html = '', text = '', ca
   const config = getSmtpConfig();
   try {
     const result = await sendSmtpMail(config, { to, subject, html, text, calendar, signal });
-    return { ok: true, accepted: result.accepted, rejected: result.rejected || [], messageId: result.messageId };
+    return { ok: true, accepted: result.accepted, rejected: result.rejected || [], messageId: result.messageId, acceptedAt: result.acceptedAt };
   } catch (error) {
     // Hata gövdesi kullanıcıya gider: kimlik bilgisi, parola ve ham yığın izi
     // asla taşınmaz.

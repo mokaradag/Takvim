@@ -439,8 +439,9 @@ export async function sendSmtpMail(config, message) {
       deliveryMayHaveEscaped = false;
       throw new SmtpError('SMTP_SEND_FAILED', `Sunucu iletiyi kabul etmedi (${accepted.code}).`, { statusCode: accepted.code });
     }
+    const outcome = { accepted: acceptedRecipients, rejected: rejectedRecipients, messageId, acceptedAt: new Date() };
     await dialogue.command('QUIT', { expect: [221], description: 'QUIT' }).catch(() => null);
-    return { accepted: acceptedRecipients, rejected: rejectedRecipients, messageId };
+    return outcome;
   } catch (error) {
     error.deliveryMayHaveEscaped = deliveryMayHaveEscaped;
     throw error;

@@ -1036,14 +1036,14 @@ for (const checkpoint of ['pre', 'post']) test(`${checkpoint} gönderimli kontro
 test("elle devam SQL eski ilerlemeye sahip olmadan bağlı devam penceresini uygular", async () => {
   await withReminderStack(reminderSeed(), async ({ db, pool }) => {
     const { resumeManualReminder, ABANDONED_CLAIM_MINUTES } = await import('../src/server/reminders/reminderStore.js');
-    const { REMINDER_RESUME_MANUAL_SQL } = await import('../src/server/reminders/reminderQueries.js');
-    assert.match(REMINDER_RESUME_MANUAL_SQL, /CompletedAt >= DATEADD\(minute, -@resumeWindowMinutes, SYSUTCDATETIME\(\)\)/);
+    const { resumeManualReminderSql } = await import('../src/server/reminders/reminderQueries.js');
+    assert.match(resumeManualReminderSql(false), /CompletedAt >= DATEADD\(minute, -@resumeWindowMinutes, SYSUTCDATETIME\(\)\)/);
     db.taskReminderLog.push({ TaskReminderLogId: 123, TaskId: TASK_ID, RequestedBySicil: 900001, ReminderKind: 'MANUAL', Status: 'PENDING',
       FailureCode: 'RECIPIENTS_PENDING', CompletedAt: new Date(Date.now() - (ABANDONED_CLAIM_MINUTES + 1) * 60000).toISOString(), RecipientDigest: 'unchanged' });
     assert.equal(await resumeManualReminder(pool, TASK_ID, 900001), null);
     assert.equal(db.taskReminderLog[0].FailureCode, 'RECIPIENTS_PENDING'); assert.equal(db.taskReminderLog[0].RecipientDigest, 'unchanged');
     db.taskReminderLog[0].CompletedAt = new Date().toISOString();
-    assert.equal(await resumeManualReminder(pool, TASK_ID, 900001), 123);
+    assert.equal((await resumeManualReminder(pool, TASK_ID, 900001)).logId, 123);
   });
 });
 
@@ -1202,3 +1202,56 @@ for (const failingRead of ['recipients', 'progress']) {
     });
   });
 }
+
+test('tekli devam başarısız toplu kaydı atlar, yakın tarihli başarılı toplu kaydın hız sınırını korur', async () => {
+  await withReminderStack(reminderSeed(), async ({ db, pool }) => {
+    const { resumeManualReminder } = await import('../src/server/reminders/reminderStore.js');
+    const log = { TaskId: TASK_ID, ReminderKind: 'MANUAL', RequestedBySicil: 900001, CreatedAt: new Date().toISOString() };
+    db.taskReminderLog.push(
+      { ...log, TaskReminderLogId: 1, Status: 'PENDING', FailureCode: 'RECIPIENTS_PENDING', CompletedAt: log.CreatedAt },
+      { ...log, TaskReminderLogId: 2, Status: 'SENT', ReminderMessageId: 21 }
+    );
+    assert.equal(await resumeManualReminder(pool, TASK_ID, 900001, true), null);
+    db.taskReminderLog[1].Status = 'FAILED';
+    assert.equal((await resumeManualReminder(pool, TASK_ID, 900001, true)).logId, 1);
+  });
+});
+
+test('Türkiye gece yarısını geçen tekli devam önceki günün kabullerini günlük sayaca taşımaz', async () => {
+  const seed = reminderSeed();
+  seed.reminderSettings.ConsolidationReady = true;
+  seed.people.push({ Sicil: 900002, DisplayName: 'Deneme Kullanıcı', Username: 'test-user' });
+  seed.corporateUsers.push({ Name: 'test-user', EmailAddress: 'test-user@example.test' });
+  seed.taskAssignees.push({ TaskId: TASK_ID, Sicil: 900002 });
+  await withReminderStack(seed, async ({ db, pool }) => {
+    const { deliverTaskReminder } = await import('../src/server/reminders/reminderService.js');
+    const { loadReminderSettings, loadReminderTask, logManualReminder } = await import('../src/server/reminders/reminderStore.js');
+    const { readRecipientProgress } = await import('../src/server/reminders/reminderRecipientProgress.js');
+    const settings = await loadReminderSettings(pool);
+    const task = await loadReminderTask(pool, TASK_ID);
+    const logId = await logManualReminder(pool, { taskId: task.id, projectId: task.projectId, actorSicil: 900001, slotKey: 'manual:daily' });
+    const abort = new AbortController();
+    const first = await deliverTaskReminder(pool, {
+      task, settings, kind: 'MANUAL', logId, recovery: { pool, signal: abort.signal, budget: { remaining: 1 } },
+      async send() {
+        abort.abort();
+        return { ok: true, acceptedAt: new Date('2026-12-03T20:59:59Z') };
+      }
+    });
+    assert.equal(first.acceptedThisRun, 1);
+    assert.deepEqual(readRecipientProgress(db.taskReminderLog[0].RecipientDigest).daily, { day: '2026-12-03', accepted: 1 });
+
+    const accepted = [];
+    const resumed = await deliverTaskReminder(pool, {
+      task, settings, kind: 'MANUAL', logId, reclaimed: true,
+      async send({ to }) {
+        accepted.push(to);
+        return { ok: true, acceptedAt: new Date('2026-12-03T21:00:00Z') };
+      }
+    });
+    assert.equal(accepted.length, 1);
+    assert.equal(resumed.recipientCount, 2);
+    assert.equal(resumed.acceptedThisRun, 1);
+    assert.deepEqual(readRecipientProgress(db.taskReminderLog[0].RecipientDigest).daily, { day: '2026-12-04', accepted: 1 });
+  });
+});

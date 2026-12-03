@@ -239,11 +239,12 @@ function pendingSubscription(overrides = {}) {
 }
 
 test('kuyruk ucu Outlook, hatırlatma ve CN43N bölümlerini güvenli künyeyle döndürür', async (t) => {
-  stack(t, {
+  const db = stack(t, {
     outlookEnabled: true,
     outlookRows: [pendingSubscription()],
     reminderLog: [{ TaskId: TASK, ProjectId: PROJECT, SlotKey: 'slot-1', Status: 'SENT', RecipientCount: 2 }]
   });
+  db.reminderSettings = { AutomaticEnabled: 1, RowVersion: Buffer.alloc(8, 1) };
   const body = await (await queuesRoute.GET(request('http://localhost/queues'))).json();
   assert.equal(body.outlook.enabled, true);
   assert.equal(body.outlook.queue.pending, 1);
@@ -251,6 +252,7 @@ test('kuyruk ucu Outlook, hatırlatma ve CN43N bölümlerini güvenli künyeyle 
   assert.equal(body.outlook.items.length, 1);
   assert.equal(body.outlook.items[0].failureCode, 'SMTP_SEND_FAILED');
   assert.equal(body.reminders.history.length, 1);
+  assert.equal(body.reminders.rowVersion, '0x0101010101010101');
   assert.equal(body.corporateWbs.configured, false);
   // Alıcı adresi, takvim kimliği ve ileti içeriği ASLA taşınmaz.
   const serialized = JSON.stringify(body);
@@ -1393,4 +1395,32 @@ test('uyarı ve telemetri saklama hatası olay saklamasını atlamaz', async (t)
   assert.equal(result.retentionComplete, false);
   assert.ok(result.failures.some((failure) => failure.phase === 'alerts'));
   assert.ok(result.failures.some((failure) => failure.phase === 'telemetry-retention'));
+});
+
+test('birleştirilmiş hatırlatma sağlığı saatlik zamanlayıcıyı, süreyi ve mevcut hata uyarısını izler', async () => {
+  const { probeReminders } = await import('../src/server/observability/healthProbes.js');
+  const { deriveAlertConditions } = await import('../src/server/observability/alertRules.js');
+  const { REMINDER_SETTINGS_SQL } = await import('../src/server/reminders/reminderQueries.js');
+  const success = '2026-12-03T08:00:00Z';
+  let failure = null;
+  const executor = {
+    request: () => ({
+      async query(statement) {
+        const row = statement === REMINDER_SETTINGS_SQL
+          ? { SettingsId: 1, ConsolidationReady: true, OverdueEnabled: true, OverdueFrequencyDays: 365 }
+          : { SchedulerSuccessBucket: success, SchedulerFailureBucket: failure };
+        return { recordset: [row] };
+      }
+    })
+  };
+  const observed = (now) => probeReminders(executor, { now: Date.parse(now) });
+  const fresh = await observed('2026-12-03T09:15:00Z');
+  assert.equal(fresh.state, HEALTH_STATES.HEALTHY);
+  assert.ok(Number.isFinite(fresh.durationMs));
+  assert.equal((await observed('2026-12-03T09:16:00Z')).state, HEALTH_STATES.UNKNOWN);
+  failure = '2026-12-03T09:00:00Z';
+  const failed = await observed('2026-12-03T09:01:00Z');
+  assert.equal(failed.state, HEALTH_STATES.WARNING);
+  assert.ok(Number.isFinite(failed.durationMs));
+  assert.ok(deriveAlertConditions({ components: [failed] }).some(({ code }) => code === 'REMINDER_RUN_FAILED'));
 });

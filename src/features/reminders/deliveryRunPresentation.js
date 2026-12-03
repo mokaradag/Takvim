@@ -40,7 +40,13 @@ function reminderSummary(summary) {
 
 function reminderRunLines(summary) {
   const lines = [reminderSummary(summary)];
-  if (summary.deferred > 0) lines.push(`${summary.deferred} görev–alıcı eşleşmesi sonraki turlarda yeniden değerlendirilecek.`);
+  if (summary.deferred > 0) {
+    const next = summary.trigger === 'BULK' ? 'bu istekte gönderim için denenmedi' : 'sonraki turlarda yeniden değerlendirilecek';
+    lines.push(`${summary.deferred} görev–alıcı eşleşmesi ${next}.`);
+  }
+  if (summary.skippedReasons?.NO_ASSIGNEES > 0) {
+    lines.push(`${summary.skippedReasons.NO_ASSIGNEES} görevin sorumlusu yok.`);
+  }
   if (summary.missingRecipients > 0) lines.push(`${summary.missingRecipients} görev–alıcı eşleşmesinde adres doğrulanamadı.`);
   for (const [code, value] of Object.entries(summary.claimSkippedReasons || {})) {
     if (code !== summary.reason) lines.push(claimSkipMessage(code, value));

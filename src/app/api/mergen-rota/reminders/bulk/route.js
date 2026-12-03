@@ -29,7 +29,7 @@ async function handleBulkReminders(request) {
   if (ids.includes(null)) throw new ServerPersistenceError('MUTATION_FAILED', 'Seçimde geçersiz görev kimliği var.', { status: 400 });
   const result = await sendSelectedReminders(pool, actor, [...new Set(ids)].sort());
   const status = result.ok ? 200 : result.reason === 'MANUAL_REMINDER_RATE_LIMITED' ? 429
-    : result.reason === 'NO_RECIPIENTS' ? 422 : 503;
+    : ['NO_RECIPIENTS', 'BULK_RECIPIENT_LIMIT'].includes(result.reason) ? 422 : 503;
   return Response.json({
     ...result, ...(!result.ok ? { error: { code: result.reason, message: reminderFailureMessage(result.reason) } } : {})
   }, { status, headers: { 'cache-control': 'no-store', ...(status === 429 ? { 'retry-after': '300' } : {}) } });

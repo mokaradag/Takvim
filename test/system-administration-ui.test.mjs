@@ -1148,3 +1148,56 @@ test('kuyruk yaşının kesirli dakika değeri iki görünümde korunur', async 
     assert.equal(tile.props.unit, 'minutes');
   }
 });
+
+test('kuyruk hatırlatma onayı ekranda görülen ayar sürümüne bağlanır', async (t) => {
+  withDataMode(t, 'actual');
+  const firstVersion = '0x0101010101010101';
+  const nextVersion = '0x0202020202020202';
+  let version = firstVersion;
+  const requests = [];
+  stubFetch(t, async (_url, init) => {
+    if (init?.method === 'POST') {
+      requests.push(JSON.parse(init.body));
+      if (requests.at(-1).settingsVersion !== version) {
+        return Response.json({ ok: false, reminders: { ok: false, enabled: true, reason: 'SETTINGS_CHANGED' } }, { status: 503 });
+      }
+      return Response.json({ ok: true, reminders: { ok: true, enabled: true, emailsSent: 1, partial: 1 } });
+    }
+    return Response.json({
+      ok: true, reminders: { automaticEnabled: true, rowVersion: version, history: [] },
+      outlook: { enabled: false, items: [] }, corporateWbs: { configured: false }
+    });
+  });
+  const view = mountComponent(SystemQueuesTab, { enabled: true });
+  t.after(() => view.unmount());
+  await immediate();
+  view.render();
+  const action = () => findElement(view.output, (node) => node.props?.title === 'Hatırlatma turları').props.actions;
+  const button = mountComponent(action().type, action().props);
+  t.after(() => button.unmount());
+  findButtonWithText(button.output, 'Gerçek gönderimi başlat').props.onClick();
+  button.render();
+  assert.deepEqual(requests, []);
+
+  // Diğer yönetici değiştirmiş, ancak ekran henüz yeniden yüklememiş olabilir.
+  version = nextVersion;
+  await findButtonWithText(button.output, 'Onayla').props.onClick();
+  assert.deepEqual(requests, [{ action: 'deliver', confirmDelivery: true, settingsVersion: firstVersion }]);
+  view.render();
+  assert.match(JSON.stringify(view.output), /SETTINGS_CHANGED/);
+
+  button.render(action().props);
+  findButtonWithText(button.output, 'Gerçek gönderimi başlat').props.onClick();
+  button.render();
+  button.render({ ...action().props, confirmationVersion: '0x0303030303030303' });
+  assert.equal(findButtonWithText(button.output, 'Onayla').props.disabled, true);
+  assert.match(JSON.stringify(button.output), /Gönderimi yeniden onaylayın/);
+  findButtonWithText(button.output, 'Vazgeç').props.onClick();
+  button.render(action().props);
+  findButtonWithText(button.output, 'Gerçek gönderimi başlat').props.onClick();
+  button.render();
+  await findButtonWithText(button.output, 'Onayla').props.onClick();
+  assert.equal(requests.at(-1).settingsVersion, nextVersion);
+  view.render();
+  assert.match(JSON.stringify(view.output), /sysadmin-action-warning/);
+});

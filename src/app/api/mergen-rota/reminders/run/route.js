@@ -26,6 +26,10 @@ function runErrorResponse(error) {
   return Response.json({ error: { code, message: outlookFailureMessage(code) } }, { status: 503 });
 }
 
+function observeReminderDelivery(work) {
+  return observeOutcome('background.reminders.delivery', work, { component: COMPONENTS.REMINDER });
+}
+
 /** Hatırlatma zamanlayıcısı ve yöneticinin tanı turu. */
 async function handleReminderRun(request) {
   const automatic = hasReminderSchedulerKey(request);
@@ -46,7 +50,12 @@ async function handleReminderRun(request) {
     // Havuz alınamadığında tur hiç çalışmamıştır; bu, arka plan hata oranında
     // görünmesi gereken bir başarısızlıktır.
     const runPass = async () => {
-      const pool = await getSqlPool();
+      let pool;
+      try { pool = await getSqlPool(); }
+      catch (error) {
+        if (automatic) await observeReminderDelivery(() => { throw error; });
+        throw error;
+      }
       let actorSicil = null;
 
       if (!automatic) {
@@ -64,7 +73,7 @@ async function handleReminderRun(request) {
       const [reminderResult, outlookResult] = await Promise.all([
         runSafely('reminders', () => {
           const run = () => runAutomaticReminders(pool, { actorSicil });
-          return automatic ? observeOutcome('background.reminders.delivery', run, { component: COMPONENTS.REMINDER }) : run();
+          return automatic ? observeReminderDelivery(run) : run();
         }),
         outlookEnabled ? runSafely('outlook', () => runOutlookCalendarOutbox(pool, {
           link: outlookApplicationLink(),

@@ -160,7 +160,7 @@ export default function AppShell() {
   const stats = useTaskStats();
   const portfolioStats = usePortfolioTaskStats();
   const currentUser = useCurrentUser();
-  const { isSystemAdmin, session, defaultTaskFinishOffset, setDefaultTaskFinishOffset } = useAppState();
+  const { isSystemAdmin, session, workspaceRestored, defaultTaskFinishOffset, setDefaultTaskFinishOffset } = useAppState();
   // Nabız YALNIZCA Gerçek Sistem kipinde ve uygulama açıkken gönderilir; olağan
   // API istekleri varlık yazmaz (bkz. hooks/usePresenceHeartbeat.js).
   usePresenceHeartbeat(String(session?.dataMode || '').toLowerCase() === 'actual');
@@ -236,13 +236,14 @@ export default function AppShell() {
   const reminderOpened = useRef(false);
   useEffect(() => {
     if (!reminderDestination || reminderOpened.current || modePickerOpen || welcomeVisible) return;
+    if (!workspaceRestored) return;
     reminderOpened.current = true;
     navigate('veri');
     if (!reminderDestination.taskId) return;
     // Görev bağlantısı yalnızca yetkili anlık görüntüde bulunan satırı açabilir.
     const task = allTasks.find((item) => resolveActualTaskId(item.id) === reminderDestination.taskId);
     if (task) openTask(task);
-  }, [allTasks, modePickerOpen, navigate, openTask, reminderDestination, welcomeVisible]);
+  }, [allTasks, modePickerOpen, navigate, openTask, reminderDestination, welcomeVisible, workspaceRestored]);
 
   const toggleSidebarPin = () => {
     setSidebarPreference((current) => current.pinned

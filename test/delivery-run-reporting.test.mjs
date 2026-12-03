@@ -212,7 +212,7 @@ test('yönetici görünümü onaydan sonra bağımsız hatırlatma özetini gös
   view.render();
   assert.equal(actions.length, 1);
   assert.match(actions[0][0], /admin\/reminder-settings$/);
-  assert.deepEqual(actions[0][1], { action: 'deliver', confirmDelivery: true });
+  assert.deepEqual(actions[0][1], { action: 'deliver', confirmDelivery: true, settingsVersion: null });
   const status = findElement(view.output, (node) => node.props?.role === 'status');
   assert.match(status.props.children, /2 gönderildi/);
   assert.match(status.props.children, /SMTP_SEND_FAILED/);
@@ -368,3 +368,59 @@ for (const reject of [false, true]) {
     assert.equal(operation.topFailureCode, reject ? 'SMTP_SEND_FAILED' : null);
   });
 }
+
+test('geç geçmiş yanıtı güncel filtreyi ezmez ve yeni ayar sürümü açık onayı geçersiz kılar', async (t) => {
+  const oldFetch = globalThis.fetch;
+  const oldContext = DataModeContext._currentValue;
+  t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldContext; });
+  DataModeContext._currentValue = { dataMode: 'actual' };
+  let releaseOld;
+  let statusVersion = 'v1';
+  globalThis.fetch = async (input) => {
+    const url = new URL(input, 'http://localhost');
+    if (!url.searchParams.has('durum')) return Response.json({
+      settings: { ...DEFAULT_REMINDER_SETTINGS, automaticEnabled: true, rowVersion: 'v1' },
+      smtpConfigured: true, consolidationReady: true, operations: { history: [] }
+    });
+    const trigger = url.searchParams.get('tetikleyici');
+    if (!trigger) return new Promise((resolve) => { releaseOld = resolve; });
+    return Response.json({
+      smtpConfigured: true, policies: { automaticEnabled: true, overdueEnabled: false, rowVersion: statusVersion },
+      operations: { history: [{ id: trigger }], page: 1 }
+    });
+  };
+  const view = mountComponent(ReminderSettingsView, {});
+  t.after(() => view.unmount());
+  await immediate();
+  view.render();
+  const history = () => findElement(view.output, (node) => node.type?.name === 'History');
+  const operations = () => findElement(view.output, (node) => node.type?.name === 'Operations');
+  operations().props.run('confirm');
+  view.render();
+  const oldResponse = releaseOld;
+  statusVersion = 'v2';
+  history().props.setQuery({ trigger: 'BULK', page: 1 });
+  view.render();
+  await immediate();
+  view.render();
+  assert.equal(history().props.status.operations.history[0].id, 'BULK');
+  assert.equal(findElement(view.output, (node) => node.type?.name === 'TaskActionDialog').props.primary.disabled, true);
+  oldResponse(Response.json({ operations: { history: [{ id: 'old' }] } }));
+  await immediate();
+  view.render();
+  assert.equal(history().props.status.operations.history[0].id, 'BULK');
+});
+
+test('güncel ayar sürümüyle eşleşmeyen onay hiç aday taramadan reddedilir', async (t) => {
+  const { db } = await stack(t);
+  db.reminderSettings = { AutomaticEnabled: 1, RowVersion: Buffer.alloc(8, 2), ConsolidationReady: 1 };
+  const response = await adminReminderAction(new Request('http://localhost/settings', {
+    method: 'POST', headers: { origin: 'http://localhost', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'deliver', confirmDelivery: true, settingsVersion: '0x0101010101010101' })
+  }));
+  const result = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(result.reason, 'SETTINGS_CHANGED');
+  assert.equal(result.evaluated, 0);
+  assert.ok(db.statements.every(({ sql }) => !sql.includes('TargetFinish >= @businessDate')));
+});

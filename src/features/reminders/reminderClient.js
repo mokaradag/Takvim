@@ -26,12 +26,12 @@ export function saveReminderSettingsRequest(settings) {
   return requestJson(settingsPath, { method: 'PUT', body: JSON.stringify(settings) });
 }
 
-export function runReminderActionRequest(action) {
+export function runReminderActionRequest(action, settingsVersion) {
   return requestJson(settingsPath, {
-    method: 'POST', body: JSON.stringify({ action, ...(action === 'deliver' ? { confirmDelivery: true } : {}) })
+    method: 'POST', body: JSON.stringify({ action, ...(action === 'deliver' ? { confirmDelivery: true, settingsVersion } : {}) })
   }, { timeoutMs: action === 'deliver' ? 110000 : 40000 });
 }
 
-export function runAutomaticRemindersRequest() {
-  return runReminderActionRequest('deliver');
+export function runAutomaticRemindersRequest(settingsVersion) {
+  return runReminderActionRequest('deliver', settingsVersion);
 }

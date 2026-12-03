@@ -13,7 +13,7 @@ import { sql } from '../db/pool.js';
 import { ServerPersistenceError } from '../errors.js';
 import {
   CONSOLIDATED_SETTINGS_UPSERT_SQL,
-  REMINDER_PROGRESS_SQL, REMINDER_RESUME_MANUAL_SQL, REMINDER_DEFER_SQL,
+  REMINDER_PROGRESS_SQL, resumeManualReminderSql, REMINDER_DEFER_SQL,
   REMINDER_CANDIDATES_SQL,
   REMINDER_CLAIM_SQL,
   REMINDER_COMPLETE_SQL,
@@ -280,6 +280,7 @@ export async function claimAutomaticReminder(executor, {
   slotKey,
   actorSicil = null,
   staleMinutes = ABANDONED_CLAIM_MINUTES,
+  expectedSettingsVersion,
   reclaimOnly = false
 }) {
   const request = executor.request();
@@ -288,11 +289,14 @@ export async function claimAutomaticReminder(executor, {
   request.input('slotKey', sql.NVarChar(200), slotKey);
   request.input('actorSicil', sql.Int, actorSicil);
   request.input('reclaimOnly', sql.Bit, reclaimOnly);
+  request.input('expectedSettingsVersion', sql.VarBinary(8), decodeRowVersion(expectedSettingsVersion));
   request.input('staleMinutes', sql.Int, Math.max(1, Math.trunc(Number(staleMinutes) || ABANDONED_CLAIM_MINUTES)));
   try {
     const result = await request.query(REMINDER_CLAIM_SQL);
     const logId = result.recordset?.[0]?.TaskReminderLogId;
-    return logId == null ? null : { logId: Number(logId), reclaimed: Boolean(result.recordset[0].Reclaimed) };
+    return logId == null ? null : {
+      logId: Number(logId), reclaimed: Boolean(result.recordset[0].Reclaimed), previousAt: result.recordset[0].PreviousAt
+    };
   } catch (error) {
     // Benzersiz dizin ihlali: aralığı başka bir çalıştırma (ya da başka bir
     // uygulama örneği) az önce sahiplendi.
@@ -416,12 +420,13 @@ export async function loadReminderProgress(executor, logId) {
   return (await request.query(REMINDER_PROGRESS_SQL)).recordset?.[0]?.RecipientDigest || null;
 }
 
-export async function resumeManualReminder(executor, taskId, actorSicil) {
+export async function resumeManualReminder(executor, taskId, actorSicil, consolidationReady) {
   const request = executor.request();
   request.input('taskId', sql.UniqueIdentifier, taskId);
   request.input('actorSicil', sql.Int, actorSicil);
   request.input('resumeWindowMinutes', sql.Int, ABANDONED_CLAIM_MINUTES);
-  return (await request.query(REMINDER_RESUME_MANUAL_SQL)).recordset?.[0]?.TaskReminderLogId ?? null;
+  const row = (await request.query(resumeManualReminderSql(consolidationReady))).recordset?.[0];
+  return row ? { logId: row.TaskReminderLogId, previousAt: row.PreviousAt } : null;
 }
 
 export async function deferReminderLog(executor, logId) {

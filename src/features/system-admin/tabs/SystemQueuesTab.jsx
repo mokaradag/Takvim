@@ -30,30 +30,31 @@ const QUEUES_REFRESH_MS = 15000;
  * Onay satır içinde alınır: bilgi çekmecede, onay yerinde — bilgi için kip
  * penceresi açılmaz.
  */
-function ActionButton({ label, confirmLabel, description, icon = 'Play', busy, disabled, onRun }) {
-  const [armed, setArmed] = useState(false);
+function ActionButton({ label, confirmLabel, confirmationVersion, description, icon = 'Play', busy, disabled, onRun }) {
+  const [armed, setArmed] = useState(null);
   const Icon = Icons[icon] || Icons.Play;
   if (!armed) {
     return (
-      <button type="button" className="btn sm" disabled={disabled || busy} onClick={() => setArmed(true)} title={description}>
+      <button type="button" className="btn sm" disabled={disabled || busy} onClick={() => setArmed({ version: confirmationVersion })} title={description}>
         <Icon size={13} /> {label}
       </button>
     );
   }
+  const stale = armed.version !== confirmationVersion;
   return (
     <span className="sysadmin-confirm" role="group" aria-label={`${label} onayı`}>
-      <span className="sysadmin-confirm-text">{confirmLabel}</span>
+      <span className="sysadmin-confirm-text">{stale ? 'Ayarlar değişti. Gönderimi yeniden onaylayın.' : confirmLabel}</span>
       {/* Kurulu onay düğmesi de `disabled` denetimine uyar: başka bir eylem
           sürerken onaylamak, çakışan ikinci bir isteği başlatırdı. */}
       <button
         type="button"
         className="btn primary sm"
-        disabled={disabled || busy}
-        onClick={async () => { setArmed(false); await onRun(); }}
+        disabled={disabled || busy || stale}
+        onClick={async () => { setArmed(null); await onRun(armed.version); }}
       >
         {busy ? 'Çalışıyor…' : 'Onayla'}
       </button>
-      <button type="button" className="btn ghost sm" disabled={busy} onClick={() => setArmed(false)}>Vazgeç</button>
+      <button type="button" className="btn ghost sm" disabled={busy} onClick={() => setArmed(null)}>Vazgeç</button>
     </span>
   );
 }
@@ -80,7 +81,7 @@ export function SystemQueuesTab({ enabled = true }) {
     try {
       const response = await request();
       setMessage(response?.ok
-        ? { type: 'success', text: response.message || 'İşlem tamamlandı.' }
+        ? { type: response.warning ? 'warning' : 'success', text: response.message || 'İşlem tamamlandı.' }
         : { type: 'error', text: response?.message || 'İşlem tamamlanamadı.' });
       await resource.refresh();
     } catch (error) {
@@ -262,11 +263,12 @@ export function SystemQueuesTab({ enabled = true }) {
             description="Kayıtlı yapılandırmayla otomatik hatırlatma turunu başlatır."
             icon="Clock"
             busy={busyAction === 'reminder-run'}
-            disabled={actionBusy && busyAction !== 'reminder-run'}
-            onRun={() => runAction('reminder-run', async () => {
-              const response = await runAutomaticRemindersRequest();
+            disabled={reminders?.rowVersion === undefined || (actionBusy && busyAction !== 'reminder-run')}
+            confirmationVersion={reminders?.rowVersion}
+            onRun={(rowVersion) => runAction('reminder-run', async () => {
+              const response = await runAutomaticRemindersRequest(rowVersion);
               const summary = deliveryRunMessage(response);
-              return { ok: response.ok, message: summary.text };
+              return { ok: response.ok, warning: summary.type === 'warning', message: summary.text };
             })}
           />
         )}

@@ -326,6 +326,26 @@ export async function probeOutlook(executor, { now = Date.now(), timeoutMs = 400
     { durationMs, detail, lastSuccessAt: successAt });
 }
 
+// Kurumsal zamanlayıcı saatte bir çalışır. Gecikme payı beş dakikalık ölçüm kovalarını da kapsar.
+const REMINDER_SCHEDULER_FRESH_MS = 75 * 60000;
+
+function consolidatedSchedulerHealth(settings, observations, now, durationMs) {
+  const { schedulerSuccessBucket, schedulerFailureBucket } = observations;
+  const enabled = settings.automaticEnabled || settings.overdueEnabled;
+  const latestFailed = schedulerFailureBucket && (!schedulerSuccessBucket || schedulerFailureBucket >= schedulerSuccessBucket);
+  const detail = { ...observations, automaticEnabled: enabled, overdueEnabled: settings.overdueEnabled, schemaReady: true };
+  const metrics = { durationMs, detail, lastSuccessAt: schedulerSuccessBucket };
+  if (!enabled) return component(COMPONENTS.REMINDER, HEALTH_STATES.NOT_CONFIGURED, 'Otomatik hatırlatma ilkeleri kapalı.', metrics);
+  if (latestFailed) {
+    detail.lastRun = { status: 'FAILED', failureCode: null };
+    return component(COMPONENTS.REMINDER, HEALTH_STATES.WARNING, 'Son ölçülen zamanlayıcı döneminde hatırlatma hatası kaydedildi.', metrics);
+  }
+  const fresh = schedulerSuccessBucket && ageMs(schedulerSuccessBucket, now) <= REMINDER_SCHEDULER_FRESH_MS;
+  return component(COMPONENTS.REMINDER, fresh ? HEALTH_STATES.HEALTHY : HEALTH_STATES.UNKNOWN,
+    fresh ? 'Zamanlayıcının son ölçülen hatırlatma dönemi başarılı.' : 'Zamanlayıcının güncel hatırlatma sonucu doğrulanamadı.',
+    metrics);
+}
+
 /** Hatırlatma hizmeti: zamanlayıcı durumu ve son turun sonucu. */
 export async function probeReminders(executor, { now = Date.now(), timeoutMs = 4000 } = {}) {
   const deadline = probeDeadline(timeoutMs);
@@ -335,24 +355,7 @@ export async function probeReminders(executor, { now = Date.now(), timeoutMs = 4
     const settings = await loadReminderSettings(bounded);
     if (settings.consolidationReady) {
       const observations = await loadReminderSchedulerObservations(bounded);
-      const enabled = settings.automaticEnabled || settings.overdueEnabled;
-      const { schedulerSuccessBucket, schedulerFailureBucket } = observations;
-      const detail = { ...observations, automaticEnabled: enabled, overdueEnabled: settings.overdueEnabled, schemaReady: true };
-      if (!enabled) return component(COMPONENTS.REMINDER, HEALTH_STATES.NOT_CONFIGURED, 'Otomatik hatırlatma ilkeleri kapalı.', { detail });
-      if (schedulerFailureBucket && (!schedulerSuccessBucket || schedulerFailureBucket >= schedulerSuccessBucket)) {
-        return component(COMPONENTS.REMINDER, HEALTH_STATES.WARNING, 'Son ölçülen zamanlayıcı döneminde hatırlatma hatası kaydedildi.', {
-          detail, lastSuccessAt: schedulerSuccessBucket
-        });
-      }
-      const periods = [
-        ...(settings.automaticEnabled ? [settings.frequencyMinutes] : []),
-        ...(settings.overdueEnabled ? [settings.overdueFrequencyDays * 1440] : [])
-      ];
-      const interval = Math.min(...periods) * 60000;
-      const fresh = schedulerSuccessBucket && ageMs(schedulerSuccessBucket, now) <= interval + Math.max(900000, interval / 2);
-      return component(COMPONENTS.REMINDER, fresh ? HEALTH_STATES.HEALTHY : HEALTH_STATES.UNKNOWN,
-        fresh ? 'Zamanlayıcının son ölçülen hatırlatma dönemi başarılı.' : 'Zamanlayıcının güncel hatırlatma sonucu doğrulanamadı.',
-        { detail, lastSuccessAt: schedulerSuccessBucket });
+      return consolidatedSchedulerHealth(settings, observations, now, Date.now() - startedAt);
     }
     let lastRun = null;
     try {

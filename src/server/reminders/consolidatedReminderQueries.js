@@ -7,7 +7,7 @@ const ACTIVE_TASK_COLUMNS = `t.TaskId, t.ProjectId, t.Title, t.Status, t.Priorit
 
 function reminderCandidatePageSql(overdue) {
   const range = overdue ? 't.TargetFinish < @businessDate' :
-    't.TargetFinish >= @businessDate AND t.TargetFinish <= DATEADD(day, @horizonDays, @localDate)';
+    't.TargetFinish >= @businessDate AND t.TargetFinish <= DATEADD(day, @horizonDays, @businessDate)';
   const comparison = overdue ? '<' : '>';
   const direction = overdue ? 'DESC' : 'ASC';
   return `
@@ -31,13 +31,18 @@ export const SELECTED_REMINDER_TASKS_SQL = `
   JOIN dbo.MR_Projects p ON p.ProjectId = t.ProjectId AND p.IsActive = 1
   ORDER BY t.TargetFinish, t.TaskId;`;
 
+// `String.trim()` ile aynı adres sınırlarını kullan; iç karakterleri koru.
+const EMAIL_PADDING = [9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198,
+  8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279].map((point) => `NCHAR(${point})`).join(', ');
+const normalizedEmail = (column) => `TRIM(CONCAT(${EMAIL_PADDING}) FROM ${column})`;
+
 function emailSelection() {
   return `
     OUTER APPLY (
-      SELECT TOP (1) LTRIM(RTRIM(source.EmailAddress)) AS EmailAddress
+      SELECT TOP (1) ${normalizedEmail('source.EmailAddress')} AS EmailAddress
       FROM ${corporateUserTable()} source
       WHERE LTRIM(RTRIM(source.Name)) = LTRIM(RTRIM(pd.Username))
-        AND NULLIF(LTRIM(RTRIM(source.EmailAddress)), '') IS NOT NULL
+        AND NULLIF(${normalizedEmail('source.EmailAddress')}, '') IS NOT NULL
       ORDER BY source.EmailAddress
     ) directory`;
 }
@@ -48,7 +53,7 @@ function sharedAddress() {
     JOIN dbo.MR_V_PeopleDirectory otherPerson
       ON LTRIM(RTRIM(otherUser.Name)) = LTRIM(RTRIM(otherPerson.Username))
     WHERE otherPerson.Sicil <> pd.Sicil
-      AND LTRIM(RTRIM(otherUser.EmailAddress)) COLLATE Latin1_General_100_CI_AS = directory.EmailAddress
+      AND ${normalizedEmail('otherUser.EmailAddress')} COLLATE Latin1_General_100_CI_AS = directory.EmailAddress
   )`;
 }
 
@@ -76,14 +81,26 @@ export function consolidatedRecipientRowsSql() {
 export const RECORDED_REMINDER_OCCURRENCES_SQL = `
   SELECT wanted.TaskId, wanted.SlotKey, wanted.Sicil, legacy.Status AS LegacyStatus,
     legacy.FailureCode AS LegacyFailureCode, legacy.CompletedAt AS LegacyCompletedAt,
-    legacy.CreatedAt AS LegacyCreatedAt, owned.TaskReminderLogId AS Recorded
+    legacy.CreatedAt AS LegacyCreatedAt, CASE WHEN unstarted.ReminderMessageId IS NULL THEN owned.TaskReminderLogId END AS Recorded,
+    prior.LastAttemptAt
   FROM OPENJSON(@occurrences) WITH (TaskId uniqueidentifier '$.id', SlotKey nvarchar(200) '$.slotKey', Sicil int '$.sicil') wanted
   LEFT JOIN dbo.MR_TaskReminderLog legacy
     ON legacy.TaskId = wanted.TaskId AND legacy.ReminderKind = 'AUTOMATIC' AND legacy.SlotKey = wanted.SlotKey
   LEFT JOIN dbo.MR_TaskReminderLog owned
     ON owned.TaskId = wanted.TaskId AND owned.ReminderKind = 'AUTOMATIC'
     AND owned.SlotKey = CONCAT(wanted.SlotKey, '|r', wanted.Sicil)
-  WHERE legacy.TaskReminderLogId IS NOT NULL OR owned.TaskReminderLogId IS NOT NULL;`;
+  OUTER APPLY (
+    SELECT MAX(previous.CompletedAt) AS LastAttemptAt FROM dbo.MR_TaskReminderLog previous
+    JOIN dbo.MR_ReminderMessages message ON message.ReminderMessageId = previous.ReminderMessageId
+    WHERE previous.TaskId = wanted.TaskId AND previous.ReminderKind = 'AUTOMATIC'
+      AND message.RecipientSicil = wanted.Sicil AND message.Status IN ('SENT', 'FAILED', 'UNCERTAIN')
+  ) prior
+  LEFT JOIN dbo.MR_ReminderMessages unstarted
+    ON unstarted.ReminderMessageId = owned.ReminderMessageId AND unstarted.Status = 'PENDING'
+    AND unstarted.FailureCode = 'CLAIMED_NOT_STARTED'
+    AND unstarted.CreatedAt < DATEADD(second, -90, SYSUTCDATETIME())
+  WHERE legacy.TaskReminderLogId IS NOT NULL OR prior.LastAttemptAt IS NOT NULL
+    OR (owned.TaskReminderLogId IS NOT NULL AND unstarted.ReminderMessageId IS NULL);`;
 
 /** Görev aralıkları ve ileti başlığı tek SQL işleminde sahiplenilir. */
 export function claimConsolidatedMessageSql() {
@@ -92,6 +109,7 @@ export function claimConsolidatedMessageSql() {
     SET XACT_ABORT ON;
 
     DECLARE @taskCount int, @mailId bigint = NULL, @reason varchar(60) = NULL, @currentSettingsVersion binary(8);
+    DECLARE @blocked TABLE (TaskId uniqueidentifier NOT NULL PRIMARY KEY);
     DECLARE @items TABLE (TaskId uniqueidentifier NOT NULL PRIMARY KEY, ProjectId uniqueidentifier NOT NULL,
       TaskVersion varchar(18) NOT NULL, ProjectVersion varchar(18) NOT NULL, SlotKey nvarchar(200) NULL);
     INSERT @items SELECT TaskId, ProjectId, TaskVersion, ProjectVersion, SlotKey
@@ -123,26 +141,44 @@ export function claimConsolidatedMessageSql() {
           AND NOT ${sharedAddress()}
       )
         SET @reason = 'RECIPIENT_CHANGED';
-      ELSE IF @manual = 1 AND EXISTS (
-        SELECT 1 FROM @items items
-        JOIN dbo.MR_TaskReminderLog old WITH (UPDLOCK, HOLDLOCK) ON old.TaskId = items.TaskId
-        WHERE old.ReminderKind = 'MANUAL' AND old.RequestedBySicil = @actorSicil
-          AND old.Status <> 'FAILED' AND old.SlotKey <> @manualSlot
-          AND old.CreatedAt > DATEADD(minute, -5, SYSUTCDATETIME())
-      )
-        SET @reason = 'MANUAL_REMINDER_RATE_LIMITED';
-      ELSE IF @manual = 0 AND EXISTS (
-        SELECT 1 FROM @items items
-        JOIN dbo.MR_TaskReminderLog old WITH (UPDLOCK, HOLDLOCK) ON old.TaskId = items.TaskId
-          AND old.ReminderKind = 'AUTOMATIC'
-          AND old.SlotKey IN (items.SlotKey, CONCAT(items.SlotKey, '|r', @sicil))
-      )
-        SET @reason = 'ALREADY_SENT';
 
       IF @reason IS NULL
       BEGIN
-        INSERT dbo.MR_ReminderMessages(RunId, TriggerCode, RecipientSicil, ActorSicil, Status, TaskCount, CategoryMask)
-        VALUES (@runId, @trigger, @sicil, @actorSicil, 'PENDING', @taskCount, @categoryMask);
+        DECLARE @abandoned TABLE (MessageId bigint NOT NULL PRIMARY KEY);
+        UPDATE dbo.MR_ReminderMessages
+        SET Status = 'FAILED', FailureCode = 'REMINDER_RUN_TIMEOUT', CompletedAt = SYSUTCDATETIME()
+        OUTPUT inserted.ReminderMessageId INTO @abandoned
+        WHERE RecipientSicil = @sicil AND TriggerCode <> 'TEST' AND Status = 'PENDING'
+          AND FailureCode = 'CLAIMED_NOT_STARTED' AND CreatedAt < DATEADD(second, -90, SYSUTCDATETIME());
+        DELETE log FROM dbo.MR_TaskReminderLog log JOIN @abandoned expired ON expired.MessageId = log.ReminderMessageId;
+
+        IF @manual = 1
+        BEGIN
+          INSERT @blocked
+          SELECT items.TaskId FROM @items items WHERE EXISTS (
+            SELECT 1 FROM dbo.MR_TaskReminderLog old WITH (UPDLOCK, HOLDLOCK)
+            WHERE old.TaskId = items.TaskId AND old.ReminderKind = 'MANUAL' AND old.RequestedBySicil = @actorSicil
+              AND old.Status <> 'FAILED' AND old.SlotKey <> @manualSlot
+              AND old.CreatedAt > DATEADD(minute, -5, SYSUTCDATETIME())
+          );
+          IF @@ROWCOUNT > 0 SET @reason = 'MANUAL_REMINDER_RATE_LIMITED';
+        END
+        ELSE
+        BEGIN
+          INSERT @blocked
+          SELECT items.TaskId FROM @items items WHERE EXISTS (
+            SELECT 1 FROM dbo.MR_TaskReminderLog old WITH (UPDLOCK, HOLDLOCK)
+            WHERE old.TaskId = items.TaskId AND old.ReminderKind = 'AUTOMATIC'
+              AND old.SlotKey IN (items.SlotKey, CONCAT(items.SlotKey, '|r', @sicil))
+          );
+          IF @@ROWCOUNT > 0 SET @reason = 'ALREADY_SENT';
+        END;
+      END;
+
+      IF @reason IS NULL
+      BEGIN
+        INSERT dbo.MR_ReminderMessages(RunId, TriggerCode, RecipientSicil, ActorSicil, Status, TaskCount, CategoryMask, FailureCode)
+        VALUES (@runId, @trigger, @sicil, @actorSicil, 'PENDING', @taskCount, @categoryMask, 'CLAIMED_NOT_STARTED');
         SET @mailId = CAST(SCOPE_IDENTITY() AS bigint);
         INSERT dbo.MR_TaskReminderLog(TaskId, ProjectId, ReminderKind, SlotKey, Status, RequestedBySicil, ReminderMessageId)
         SELECT TaskId, ProjectId, CASE WHEN @manual = 1 THEN 'MANUAL' ELSE 'AUTOMATIC' END,
@@ -156,9 +192,38 @@ export function claimConsolidatedMessageSql() {
       IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
       THROW;
     END CATCH;
-    SELECT @mailId AS MessageId, @reason AS Reason;`
+    SELECT @mailId AS MessageId, @reason AS Reason;
+    SELECT TaskId FROM @blocked;`
   ].join('\n');
 }
+
+// SMTP'den önceki tek yönlü geçiş, eski işaretlenmemiş PENDING kayıtlarını da korur.
+export const START_CONSOLIDATED_MESSAGE_SQL = `
+  SET NOCOUNT ON;
+  UPDATE dbo.MR_ReminderMessages
+  SET FailureCode = 'DELIVERY_IN_PROGRESS'
+  OUTPUT inserted.ReminderMessageId AS MessageId
+  WHERE ReminderMessageId = @messageId AND Status = 'PENDING' AND FailureCode = 'CLAIMED_NOT_STARTED'
+    AND CreatedAt >= DATEADD(second, -90, SYSUTCDATETIME());`;
+
+export const RELEASE_CONSOLIDATED_CLAIMS_SQL = `
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+  BEGIN TRY
+    BEGIN TRANSACTION;
+    DECLARE @released TABLE (MessageId bigint NOT NULL PRIMARY KEY);
+    UPDATE dbo.MR_ReminderMessages
+    SET Status = 'FAILED', FailureCode = @code, CompletedAt = SYSUTCDATETIME()
+    OUTPUT inserted.ReminderMessageId INTO @released
+    WHERE RunId = @runId AND TriggerCode = @trigger AND RecipientSicil = @sicil AND Status = 'PENDING'
+      AND FailureCode IN ('CLAIMED_NOT_STARTED', 'DELIVERY_IN_PROGRESS');
+    DELETE log FROM dbo.MR_TaskReminderLog log JOIN @released claimed ON claimed.MessageId = log.ReminderMessageId;
+    COMMIT TRANSACTION;
+  END TRY
+  BEGIN CATCH
+    IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+    THROW;
+  END CATCH;`;
 
 export const FINISH_CONSOLIDATED_MESSAGE_SQL = `
   SET NOCOUNT ON;
@@ -210,14 +275,16 @@ export const REMINDER_SCHEDULER_COLUMNS = `
   (SELECT MAX(BucketStart) ${REMINDER_SCHEDULER_FILTER} AND ErrorCount > 0) AS SchedulerFailureBucket`;
 
 export const REMINDER_OPERATIONS_SQL = [ `
-  DECLARE @today datetime2(3) = CAST(CONVERT(datetime2(3), CONVERT(date, SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'Turkey Standard Time'))
+  DECLARE @businessDay date = CONVERT(date, SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'Turkey Standard Time');
+  DECLARE @today datetime2(3) = CAST(CONVERT(datetime2(3), @businessDay)
     AT TIME ZONE 'Turkey Standard Time' AT TIME ZONE 'UTC' AS datetime2(3));
+  DECLARE @businessDayText char(10) = CONVERT(char(10), @businessDay, 23);
   WITH RecentMessages AS (
     SELECT TOP (@historyBound) ReminderMessageId AS EntryId, TriggerCode, Status, TaskCount,
       CAST(1 AS int) AS RecipientCount, CategoryMask, FailureCode, CreatedAt, CompletedAt
     FROM dbo.MR_ReminderMessages
     WHERE TriggerCode <> 'TEST' AND (@trigger IS NULL OR TriggerCode = @trigger)
-    ORDER BY ReminderMessageId DESC
+    ORDER BY CreatedAt DESC, TriggerCode, EntryId DESC
   ), Legacy AS (
     SELECT TOP (@historyBound) TaskReminderLogId AS EntryId, CASE ReminderKind WHEN 'MANUAL' THEN 'INDIVIDUAL' ELSE 'LEGACY' END AS TriggerCode,
       Status, 1 AS TaskCount, RecipientCount, CAST(0 AS tinyint) AS CategoryMask, FailureCode, CreatedAt, CompletedAt
@@ -225,28 +292,50 @@ export const REMINDER_OPERATIONS_SQL = [ `
     WHERE ReminderMessageId IS NULL AND (@trigger IS NULL
         OR (@trigger = 'INDIVIDUAL' AND ReminderKind = 'MANUAL')
         OR (@trigger = 'LEGACY' AND ReminderKind = 'AUTOMATIC'))
-    ORDER BY TaskReminderLogId DESC
+    ORDER BY CreatedAt DESC, TriggerCode, EntryId DESC
   ), Entries AS (
     SELECT * FROM RecentMessages UNION ALL SELECT * FROM Legacy
   )
   SELECT EntryId, TriggerCode, CASE WHEN Status = 'PENDING' AND
       (FailureCode = 'MAIL_DELIVERY_UNCERTAIN' OR (CompletedAt IS NULL AND CreatedAt < DATEADD(minute, -30, SYSUTCDATETIME())))
       THEN 'UNCERTAIN' ELSE Status END AS Status,
-    TaskCount, RecipientCount, CategoryMask, FailureCode, CreatedAt, CompletedAt
+    TaskCount, RecipientCount, CategoryMask, NULLIF(FailureCode, 'CLAIMED_NOT_STARTED') AS FailureCode, CreatedAt, CompletedAt
   FROM Entries
   ORDER BY CreatedAt DESC, TriggerCode, EntryId DESC
   OFFSET @offset ROWS FETCH NEXT @take ROWS ONLY;
 
+  WITH AcceptedLegacy AS (
+    SELECT TaskId, CASE
+      WHEN LEFT(RecipientDigest, 10) = 'delivery2:' THEN
+        CASE WHEN SUBSTRING(RecipientDigest, 76, 10) = @businessDayText
+          THEN TRY_CONVERT(int, SUBSTRING(RecipientDigest, 87, 3)) ELSE 0 END
+      WHEN Status IN ('SENT', 'PENDING') THEN RecipientCount
+      ELSE 0 END AS AcceptedToday
+    FROM dbo.MR_TaskReminderLog
+    WHERE ReminderMessageId IS NULL AND RecipientCount > 0
+      AND (COALESCE(CompletedAt, CreatedAt) >= @today OR
+        (LEFT(RecipientDigest, 10) = 'delivery2:' AND SUBSTRING(RecipientDigest, 76, 10) = @businessDayText))
+  ), NotifiedTasks AS (
+    SELECT TaskId FROM dbo.MR_TaskReminderLog
+    WHERE ReminderMessageId IS NOT NULL AND Status = 'SENT' AND CompletedAt >= @today
+    UNION
+    SELECT TaskId FROM AcceptedLegacy WHERE AcceptedToday > 0
+  )
   SELECT
     (SELECT COUNT_BIG(*) FROM dbo.MR_ReminderMessages WHERE TriggerCode <> 'TEST' AND Status = 'SENT' AND CompletedAt >= @today)
-    + (SELECT COALESCE(SUM(CONVERT(bigint, RecipientCount)), 0) FROM dbo.MR_TaskReminderLog
-      WHERE ReminderMessageId IS NULL AND Status IN ('SENT','PENDING') AND COALESCE(CompletedAt, CreatedAt) >= @today) AS EmailsToday,
-    (SELECT COUNT(DISTINCT log.TaskId) FROM dbo.MR_TaskReminderLog log
-      WHERE log.Status = 'SENT' AND log.CompletedAt >= @today) AS TasksToday,
+    + (SELECT COALESCE(SUM(CONVERT(bigint, AcceptedToday)), 0) FROM AcceptedLegacy) AS EmailsToday,
+    (SELECT COUNT(*) FROM NotifiedTasks) AS TasksToday,
     (SELECT COUNT_BIG(*) FROM dbo.MR_ReminderMessages WHERE TriggerCode <> 'TEST' AND Status = 'PENDING'
-      AND CreatedAt >= DATEADD(minute, -30, SYSUTCDATETIME())) AS Pending,
+      AND CreatedAt >= DATEADD(minute, -30, SYSUTCDATETIME()))
+    + (SELECT COUNT_BIG(*) FROM dbo.MR_TaskReminderLog WHERE ReminderMessageId IS NULL AND Status = 'PENDING'
+      AND (FailureCode = 'RECIPIENTS_PENDING' OR (CompletedAt IS NULL AND
+        CreatedAt >= DATEADD(minute, -30, SYSUTCDATETIME())))) AS Pending,
     (SELECT COUNT_BIG(*) FROM dbo.MR_ReminderMessages WHERE TriggerCode <> 'TEST'
       AND ((Status IN ('FAILED', 'UNCERTAIN') AND CompletedAt >= @today)
-        OR (Status = 'PENDING' AND CreatedAt < DATEADD(minute, -30, SYSUTCDATETIME())))) AS Unsuccessful,`,
+        OR (Status = 'PENDING' AND CreatedAt < DATEADD(minute, -30, SYSUTCDATETIME()))))
+    + (SELECT COUNT_BIG(*) FROM dbo.MR_TaskReminderLog WHERE ReminderMessageId IS NULL
+      AND ((Status = 'FAILED' AND CompletedAt >= @today)
+        OR (Status = 'PENDING' AND FailureCode = 'MAIL_DELIVERY_UNCERTAIN' AND CompletedAt >= @today)
+        OR (Status = 'PENDING' AND CompletedAt IS NULL AND CreatedAt < DATEADD(minute, -30, SYSUTCDATETIME())))) AS Unsuccessful,`,
   REMINDER_SCHEDULER_COLUMNS, ';'
 ].join('\n');

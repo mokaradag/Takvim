@@ -32,8 +32,8 @@ export const MAX_REMINDER_FREQUENCY = 2147483647;
 export const MAX_OVERDUE_FREQUENCY_DAYS = 365;
 export const MAX_MANUAL_REMINDER_TASKS = 25;
 export const OVERDUE_DELIVERY_HOUR = 9;
-const reminderHour = new Intl.DateTimeFormat('en-GB', {
-  timeZone: DEFAULT_CALENDAR.timezone, hour: '2-digit', hourCycle: 'h23'
+const reminderTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: DEFAULT_CALENDAR.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
 });
 // Kırpma BİRİM ÜZERİNDEN yapılır: yalnızca `windowMinutes` sınırlandığında
 // kaydedilen/gösterilen değer ("730 gün") motorun kullandığı süreden (365 gün)
@@ -164,7 +164,7 @@ export function describeRemainingDuration(remainingMinutes, { remainingDays = nu
  *   remainingMinutes: number|null, remainingDays: number|null,
  *   dueDate: string|null, slotIndex: number|null, dueDay: boolean}}
  */
-export function evaluateReminderEligibility(task, settings, now = new Date()) {
+export function evaluateReminderEligibility(task, settings, now = new Date(), businessClock = null) {
   const normalized = normalizeReminderSettings(settings);
   const base = {
     eligible: false,
@@ -185,7 +185,9 @@ export function evaluateReminderEligibility(task, settings, now = new Date()) {
   if (!due) return { ...base, reason: 'NO_DUE_DATE' };
 
   const dueDate = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`;
-  const remainingMinutes = Math.floor((due.getTime() - now.getTime()) / 60000);
+  const remainingMinutes = businessClock
+    ? (calendarDayStamp(dueDate) - calendarDayStamp(businessClock.today)) / 60000 - businessClock.minuteOfDay
+    : Math.floor((due.getTime() - now.getTime()) / 60000);
   const remainingDays = Math.ceil(remainingMinutes / MINUTES_PER_UNIT.day);
   const withTiming = { ...base, remainingMinutes, remainingDays, dueDate };
   // Termin bir TAKVİM GÜNÜDÜR; o gün bitene dek görev gecikmiş sayılmaz.
@@ -193,7 +195,7 @@ export function evaluateReminderEligibility(task, settings, now = new Date()) {
   const seriesPrefix = `${dueDate}|w${normalized.windowMinutes}|f${normalized.frequencyMinutes}`;
 
   // Yaklaşan görev ilkesi termin günü bittiğinde durur. Gecikmeler ayrı ilkeye tabidir.
-  if (now.getTime() >= dueDayEnd) return { ...withTiming, reason: 'PAST_DUE' };
+  if (businessClock ? dueDate < businessClock.today : now.getTime() >= dueDayEnd) return { ...withTiming, reason: 'PAST_DUE' };
   if (remainingMinutes > normalized.windowMinutes) return { ...withTiming, reason: 'OUTSIDE_WINDOW' };
 
   if (remainingMinutes <= 0) {
@@ -255,8 +257,8 @@ export function reminderCalendarTiming(dueDate, today) {
 
 export function reminderBusinessClock(now = new Date()) {
   const today = businessDate(now);
-  const hour = Number(reminderHour.format(now));
-  return { today, hour };
+  const [hour, minute] = reminderTime.format(now).split(':').map(Number);
+  return { today, hour, minuteOfDay: hour * 60 + minute };
 }
 
 /** Yaklaşan görevlerin mevcut aralık anahtarlarını korur. Gecikme, Rota takviminde hesaplanır. */
@@ -273,8 +275,7 @@ export function evaluateConsolidatedReminder(task, settings, now, clock = remind
   if (!task || isClosedTaskStatus(task.status)) return { eligible: false, reason: task ? 'TASK_CLOSED' : 'TASK_NOT_FOUND' };
   const timing = reminderCalendarTiming(task.targetFinish, clock.today);
   if (timing.category === REMINDER_CATEGORY.OVERDUE) return overdueEligibility(task, settings, clock, timing);
-  const reference = timing.category === REMINDER_CATEGORY.TODAY ? new Date(`${clock.today}T12:00:00`) : now;
-  const eligibility = evaluateReminderEligibility(task, settings, reference);
+  const eligibility = evaluateReminderEligibility(task, settings, now, clock);
   return { ...eligibility, ...timing };
 }
 
