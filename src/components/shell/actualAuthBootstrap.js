@@ -1,10 +1,19 @@
+import { reminderNavigation } from './navigation.js';
 import { publicRotaPath } from '../../lib/publicPath.js';
 
 export const ACTUAL_AUTH_STATUS_ENDPOINT = publicRotaPath('/api/mergen-rota/auth/status');
 export const ACTUAL_AUTH_LOGIN_ENDPOINT = publicRotaPath('/api/mergen-rota/auth/login');
 export const ACTUAL_APP_ROOT = publicRotaPath('/');
 
-export function corporateLoginHref(returnTo = ACTUAL_APP_ROOT) {
+function reminderReturnTo(search) {
+  const destination = reminderNavigation(search);
+  if (!destination) return ACTUAL_APP_ROOT;
+  const params = new URLSearchParams({ gorunum: 'gorevler' });
+  if (destination.taskId) params.set('gorev', destination.taskId);
+  return `${ACTUAL_APP_ROOT}?${params}`;
+}
+
+export function corporateLoginHref(returnTo = reminderReturnTo(globalThis.location?.search)) {
   return `${ACTUAL_AUTH_LOGIN_ENDPOINT}?returnTo=${encodeURIComponent(returnTo)}`;
 }
 

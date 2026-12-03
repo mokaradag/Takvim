@@ -1,5 +1,5 @@
 'use client';
-import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems } from './navigation.js';
+import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems, reminderNavigation } from './navigation.js';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
@@ -26,6 +26,7 @@ import { ScheduleRequestCenter } from '../../features/schedule-change/ScheduleRe
 import {
   useAllPeople,
   useAllProjects,
+  useAllTasks,
   useCurrentUser,
   usePeople,
   useTaskActions,
@@ -63,6 +64,7 @@ import { SidebarUserPanel } from './SidebarUserPanel';
 import { readSidebarPreference, writeSidebarPreference } from './sidebarPreference.js';
 import { WelcomeScreen } from './WelcomeScreen';
 import { useSignOut } from './useSignOut.js';
+import { resolveActualTaskId } from '../../data/api/activeActualIdAliases.js';
 import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
 
 // Temel Kip, Kapsamlı Kip ile aynı Gantt görünümünü paylaşır: hızlı görev
@@ -141,6 +143,7 @@ export default function AppShell() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
   useApplyTweaks(t);
   const tasks = useTasks();
+  const allTasks = useAllTasks();
   const people = usePeople();
   // Avatar fotoğrafı çözümü çalışma alanı kapsamına değil, tüm kişi dizinine
   // bakar: başka projede görünen bir sorumlunun fotoğrafı da bulunabilmelidir.
@@ -183,6 +186,8 @@ export default function AppShell() {
   // Açılış sayfası SAKLANAN tercihten gelir. `TWEAK_DEFAULTS` okunduğunda
   // kullanıcının Ayarlar seçimi her yenilemede yok sayılıyor ve uygulama her
   // zaman Özet ile açılıyordu (bkz. navigation.js · initialLandingView).
+  const [reminderDestination] = useState(() => session?.dataMode === 'actual'
+    ? reminderNavigation(globalThis.location?.search) : null);
   const [view, setView] = useState(() => initialLandingView(t));
   // Gezinme niyeti: bir sayfanın hangi alt görünümle açılacağını taşır.
   const [viewIntent, setViewIntent] = useState(null);
@@ -226,6 +231,18 @@ export default function AppShell() {
       navigate(SIMPLE_LANDING_VIEW);
     }
   };
+
+  const welcomeVisible = welcomeOpen && !simpleMode;
+  const reminderOpened = useRef(false);
+  useEffect(() => {
+    if (!reminderDestination || reminderOpened.current || modePickerOpen || welcomeVisible) return;
+    reminderOpened.current = true;
+    navigate('veri');
+    if (!reminderDestination.taskId) return;
+    // Görev bağlantısı yalnızca yetkili anlık görüntüde bulunan satırı açabilir.
+    const task = allTasks.find((item) => resolveActualTaskId(item.id) === reminderDestination.taskId);
+    if (task) openTask(task);
+  }, [allTasks, modePickerOpen, navigate, openTask, reminderDestination, welcomeVisible]);
 
   const toggleSidebarPin = () => {
     setSidebarPreference((current) => current.pinned

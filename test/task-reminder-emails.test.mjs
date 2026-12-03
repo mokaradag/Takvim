@@ -311,7 +311,7 @@ test('geçersiz ayarlar belgelenen varsayılana düşer', () => {
 
 test('okunur özet yöneticiye planı anlatır', () => {
   assert.match(describeReminderSchedule(ENABLED), /termine 7 gün kala başlar ve 2 günde bir yinelenir/);
-  assert.match(describeReminderSchedule({ ...ENABLED, automaticEnabled: false }), /Otomatik hatırlatma kapalı/);
+  assert.match(describeReminderSchedule({ ...ENABLED, automaticEnabled: false }), /Yaklaşan görevler için otomatik gönderim kapalı/);
 });
 
 test('birden çok uygun görev bağımsız değerlendirilir', () => {

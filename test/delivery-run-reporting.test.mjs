@@ -12,6 +12,7 @@ registerServerOnlyShim();
 const { ReminderSettingsView } = await import('../src/features/reminders/ReminderSettingsView.jsx');
 const { DataModeContext } = await import('../src/components/shell/DataModeContext.jsx');
 const { DEFAULT_REMINDER_SETTINGS } = await import('../src/domain/reminders/reminderPolicy.js');
+const { POST: adminReminderAction } = await import('../src/app/api/mergen-rota/admin/reminder-settings/route.js');
 const { POST, GET } = await import('../src/app/api/mergen-rota/reminders/run/route.js');
 const { addTaskToOutlook } = await import('../src/server/outlook/outlookCalendarService.js');
 const poolApi = await import('../src/server/db/pool.js');
@@ -89,7 +90,7 @@ for (const reject of [false, true]) {
     const { pool, db } = await stack(t);
     const messages = await smtpServer(t, reject);
     await addTaskToOutlook(pool, { taskId: TASK, sicil: SICIL, queueOnly: true });
-    const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST' }));
+    const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST', headers: { 'x-mergen-rota-confirm-delivery': '1' } }));
     const body = await response.json();
     assert.equal(response.status, reject ? 503 : 200);
     assert.equal(body.reminders.enabled, false);
@@ -177,29 +178,58 @@ test('istemci süre aşımı başarısız teslimat diye bildirilmez', async (t) 
   assert.match(result.message, /henüz doğrulanmadı/);
 });
 
-test('yönetici görünümü başarısız turda ayrı özetleri ve güvenli nedeni ekrana getirir', async (t) => {
+test('yönetici görünümü onaydan sonra bağımsız hatırlatma özetini gösterir', async (t) => {
   const oldFetch = globalThis.fetch;
   const oldContext = DataModeContext._currentValue;
   t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldContext; });
   DataModeContext._currentValue = { dataMode: 'actual' };
+  const actions = [];
   globalThis.fetch = async (url, options) => {
-    if (String(url).endsWith('/admin/reminder-settings')) return Response.json({ settings: { ...DEFAULT_REMINDER_SETTINGS, subject: 'Konu', body: 'Metin' }, smtpConfigured: true });
-    if (options.method === 'GET') return Response.json({ outlook: { enabled: true, automatic: true, intervalMs: 5000, queue: { pending: 1, due: 0, inFlight: 0, failed: 1, exhausted: 0 } } });
-    return Response.json({ ok: false, reminders: { ok: true, enabled: false }, outlook: { ok: false, enabled: true, claimed: 2, sent: 1, failed: 1, reason: 'OUTLOOK_LEASE_LOST' }, error: { code: 'OUTLOOK_LEASE_LOST', message: 'Sahiplik kaybedildi.' } }, { status: 503 });
+    if (options.method === 'GET') {
+      return Response.json({
+        settings: { ...DEFAULT_REMINDER_SETTINGS, automaticEnabled: true, subject: 'Konu', body: 'Metin' },
+        smtpConfigured: true, consolidationReady: true
+      });
+    }
+    actions.push([String(url), JSON.parse(options.body)]);
+    return Response.json({
+      ok: false, reminders: { ok: false, enabled: true, sent: 2, failed: 1, reason: 'SMTP_SEND_FAILED' }
+    }, { status: 503 });
   };
   const view = mountComponent(ReminderSettingsView, {});
   t.after(() => view.unmount());
   await immediate();
   view.render();
-  const button = findElement(view.output, (node) => node.type === 'button' && JSON.stringify(node.props.children).includes('Turu şimdi çalıştır'));
-  assert.ok(button);
-  await button.props.onClick();
+  const operations = findElement(view.output, (node) => node.type?.name === 'Operations');
+  const button = findElement(operations.type(operations.props), (node) =>
+    node.type === 'button' && JSON.stringify(node.props.children).includes('Gerçek gönderimi başlat'));
+  button.props.onClick();
   view.render();
+  assert.deepEqual(actions, []);
+  const dialog = findElement(view.output, (node) => node.type?.name === 'TaskActionDialog');
+  assert.match(dialog.props.title, /Gerçek gönderim/);
+  await dialog.props.primary.onClick();
+  view.render();
+  assert.equal(actions.length, 1);
+  assert.match(actions[0][0], /admin\/reminder-settings$/);
+  assert.deepEqual(actions[0][1], { action: 'deliver', confirmDelivery: true });
   const status = findElement(view.output, (node) => node.props?.role === 'status');
-  assert.match(status.props.children, /Otomatik hatırlatma: kapalı/);
-  assert.match(status.props.children, /1 gönderildi/);
-  assert.match(status.props.children, /OUTLOOK_LEASE_LOST/);
-  assert.match(JSON.stringify(view.output), /Otomatik Outlook işleme: açık/);
+  assert.match(status.props.children, /2 gönderildi/);
+  assert.match(status.props.children, /SMTP_SEND_FAILED/);
+  assert.doesNotMatch(status.props.children, /Outlook/);
+});
+
+test('onaysız yönetici çağrıları iki uçta da posta göndermeden reddedilir', async (t) => {
+  const { pool } = await stack(t);
+  const messages = await smtpServer(t);
+  await addTaskToOutlook(pool, { taskId: TASK, sicil: SICIL, queueOnly: true });
+  const old = await POST(new Request('http://localhost/reminders/run', { method: 'POST' }));
+  const current = await adminReminderAction(new Request('http://localhost/admin/reminder-settings', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'deliver' })
+  }));
+  assert.equal(old.status, 400);
+  assert.equal(current.status, 400);
+  assert.equal(messages.length, 0);
 });
 
 test("hatırlatma geçmişi boş devamı etkin ve son teslimden ayırır", async (t) => {
@@ -208,10 +238,10 @@ test("hatırlatma geçmişi boş devamı etkin ve son teslimden ayırır", async
   DataModeContext._currentValue = { dataMode: 'actual' };
   const history = [
     ['PENDING', 'RECIPIENTS_PENDING', 'Devam bekliyor'],
-    ['PENDING', 'DELIVERY_IN_PROGRESS', 'Sürüyor'],
+    ['PENDING', 'DELIVERY_IN_PROGRESS', 'İşleniyor'],
     ['PENDING', 'MAIL_DELIVERY_UNCERTAIN', 'Teslimat belirsiz'],
-    ['SENT', null, 'Gönderildi'],
-    ['FAILED', 'SMTP_SEND_FAILED', 'Başarısız (SMTP_SEND_FAILED)']
+    ['SENT', null, 'SMTP kabul etti'],
+    ['FAILED', 'SMTP_SEND_FAILED', 'Başarısız']
   ];
   globalThis.fetch = async (url) => Response.json(String(url).endsWith('/admin/reminder-settings')
     ? { settings: DEFAULT_REMINDER_SETTINGS, history: history.map(([status, failureCode], id) => ({
@@ -220,10 +250,12 @@ test("hatırlatma geçmişi boş devamı etkin ve son teslimden ayırır", async
   const view = mountComponent(ReminderSettingsView, {});
   t.after(() => view.unmount());
   await immediate(); view.render();
-  const table = findElement(view.output, (node) => node.type === 'table' && node.props['aria-label'] === 'Son gönderimler');
+  const historyView = findElement(view.output, (node) => node.type?.name === 'History');
+  const table = findElement(historyView.type(historyView.props), (node) => node.type === 'table' && node.props['aria-label'] === 'Gönderim geçmişi');
   history.forEach(([, , label], id) => {
     const row = findElement(table, (node) => node.type === 'tr' && node.key === String(id));
-    assert.equal(row.props.children[1].props.children, label);
+    const strong = findElement(row, (node) => node.type === 'strong');
+    assert.equal(strong.props.children, label);
   });
 });
 
@@ -242,7 +274,7 @@ test('kuyruk durumu kalıcı ortak sayıları döndürür ve sır içermez', asy
 
 test('normal kullanıcı tanı turunu ve kuyruk durumunu çalıştıramaz', async (t) => {
   await stack(t, false);
-  const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST' }));
+  const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST', headers: { 'x-mergen-rota-confirm-delivery': '1' } }));
   assert.equal(response.status, 403);
   assert.equal((await response.json()).error.code, 'FORBIDDEN');
   assert.equal((await GET()).status, 403);
@@ -303,7 +335,7 @@ test('gerçek hatırlatma SMTP reddi Outlook başarılıyken servis, HTTP ve ara
   db.tasks[0].TargetFinish = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   db.reminderSettings = { AutomaticEnabled: 1, WindowValue: 7, WindowUnit: 'day', FrequencyValue: 1, FrequencyUnit: 'day' };
   db.taskAssignees = [{ TaskId: TASK, Sicil: SICIL }];
-  const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST' }));
+  const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST', headers: { 'x-mergen-rota-confirm-delivery': '1' } }));
   const body = await response.json();
   assert.equal(body.reminders.failed, 1);
   assert.equal(body.reminders.results[0].status, 'FAILED');

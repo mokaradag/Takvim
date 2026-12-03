@@ -1,3 +1,6 @@
+import { businessDate, CALENDAR_DAY_MS } from '../calendar/businessDate.js';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
+
 /**
  * Otomatik görev hatırlatma ilkesi.
  *
@@ -25,10 +28,17 @@ export const REMINDER_UNIT_LABELS = Object.freeze({ day: 'gün', hour: 'saat' })
 
 const MINUTES_PER_UNIT = Object.freeze({ day: 1440, hour: 60 });
 const MAX_WINDOW_MINUTES = 365 * 1440;
+export const MAX_REMINDER_FREQUENCY = 2147483647;
+export const MAX_OVERDUE_FREQUENCY_DAYS = 365;
+export const MAX_MANUAL_REMINDER_TASKS = 25;
+export const OVERDUE_DELIVERY_HOUR = 9;
+const reminderHour = new Intl.DateTimeFormat('en-GB', {
+  timeZone: DEFAULT_CALENDAR.timezone, hour: '2-digit', hourCycle: 'h23'
+});
 // Kırpma BİRİM ÜZERİNDEN yapılır: yalnızca `windowMinutes` sınırlandığında
 // kaydedilen/gösterilen değer ("730 gün") motorun kullandığı süreden (365 gün)
 // sapıyordu. Arayüzdeki `max` sunucu ucunu ve eski kayıtları korumaz.
-const MAX_WINDOW_VALUE = Object.freeze({ day: 365, hour: 365 * 24 });
+export const MAX_REMINDER_WINDOW_VALUE = Object.freeze({ day: 365, hour: 365 * 24 });
 
 /** Tamamlanmış/iptal edilmiş sayılan durumlar; hatırlatma DURUR. */
 export const CLOSED_TASK_STATUSES = Object.freeze(['done', 'completed', 'cancelled', 'canceled', 'iptal']);
@@ -40,7 +50,9 @@ export const DEFAULT_REMINDER_SETTINGS = Object.freeze({
   windowValue: 7,
   windowUnit: 'day',
   frequencyValue: 2,
-  frequencyUnit: 'day'
+  frequencyUnit: 'day',
+  overdueEnabled: false,
+  overdueFrequencyDays: 1
 });
 
 function positiveInteger(value, fallback) {
@@ -59,12 +71,16 @@ export function normalizeReminderSettings(input = {}) {
   const frequencyUnit = unit(input.frequencyUnit, DEFAULT_REMINDER_SETTINGS.frequencyUnit);
   const windowValue = Math.min(
     positiveInteger(input.windowValue, DEFAULT_REMINDER_SETTINGS.windowValue),
-    MAX_WINDOW_VALUE[windowUnit]
+    MAX_REMINDER_WINDOW_VALUE[windowUnit]
   );
-  const frequencyValue = positiveInteger(input.frequencyValue, DEFAULT_REMINDER_SETTINGS.frequencyValue);
+  const frequencyValue = Math.min(MAX_REMINDER_FREQUENCY,
+    positiveInteger(input.frequencyValue, DEFAULT_REMINDER_SETTINGS.frequencyValue));
   const windowMinutes = Math.min(windowValue * MINUTES_PER_UNIT[windowUnit], MAX_WINDOW_MINUTES);
   return {
     automaticEnabled: Boolean(input.automaticEnabled),
+    overdueEnabled: input.overdueEnabled === true,
+    overdueFrequencyDays: Math.min(MAX_OVERDUE_FREQUENCY_DAYS,
+      positiveInteger(input.overdueFrequencyDays, DEFAULT_REMINDER_SETTINGS.overdueFrequencyDays)),
     windowValue,
     windowUnit,
     frequencyValue,
@@ -81,14 +97,15 @@ export function normalizeReminderSettings(input = {}) {
 export function describeReminderSchedule(settings) {
   const normalized = normalizeReminderSettings(settings);
   if (!normalized.automaticEnabled) {
-    return 'Otomatik hatırlatma kapalı. Görev panelindeki gönderme düğmesi çalışmaya devam eder.';
+    return 'Yaklaşan görevler için otomatik gönderim kapalı. Elle hatırlatma gönderilebilir.';
   }
   const windowLabel = `${normalized.windowValue} ${REMINDER_UNIT_LABELS[normalized.windowUnit]}`;
   const frequencyLabel = `${normalized.frequencyValue} ${REMINDER_UNIT_LABELS[normalized.frequencyUnit]}`;
   // Sıklık pencereden uzunsa bu AÇIKÇA söylenir; plan sessizce kısaltılmadığı
   // için yönetici tek hatırlatma alacağını ekranda görür.
   const singleSlot = normalized.frequencyMinutes >= normalized.windowMinutes;
-  return `Otomatik hatırlatmalar termine ${windowLabel} kala başlar ve ${frequencyLabel}de bir yinelenir. `
+  const frequencySuffix = normalized.frequencyUnit === 'hour' ? 'te' : 'de';
+  return `Otomatik hatırlatmalar termine ${windowLabel} kala başlar ve ${frequencyLabel}${frequencySuffix} bir yinelenir. `
     + (singleSlot ? 'Sıklık pencereden uzun olduğu için pencere içinde tek hatırlatma gönderilir. ' : '')
     + 'Termin gününde son hatırlatma gönderilir; görev tamamlandığında, iptal edildiğinde '
     + 'ya da termin günü geçtiğinde durur.';
@@ -175,9 +192,7 @@ export function evaluateReminderEligibility(task, settings, now = new Date()) {
   const dueDayEnd = new Date(due.getFullYear(), due.getMonth(), due.getDate() + 1).getTime();
   const seriesPrefix = `${dueDate}|w${normalized.windowMinutes}|f${normalized.frequencyMinutes}`;
 
-  // Termin GÜNÜ geçtikten sonra otomatik hatırlatma durur. Gecikme hatırlatması
-  // ayrı bir ilkedir ve bu sürümde bilinçli olarak yoktur: sınırsız gecikme
-  // postası göndermek, kullanıcıyı hatırlatmalara tümüyle sağırlaştırırdı.
+  // Yaklaşan görev ilkesi termin günü bittiğinde durur. Gecikmeler ayrı ilkeye tabidir.
   if (now.getTime() >= dueDayEnd) return { ...withTiming, reason: 'PAST_DUE' };
   if (remainingMinutes > normalized.windowMinutes) return { ...withTiming, reason: 'OUTSIDE_WINDOW' };
 
@@ -212,4 +227,59 @@ export function selectDueReminders(tasks = [], settings, now = new Date()) {
     if (evaluation.eligible) due.push({ task, ...evaluation });
   }
   return due;
+}
+
+export const REMINDER_CATEGORY = Object.freeze({
+  OVERDUE: 'OVERDUE', TODAY: 'TODAY', UPCOMING: 'UPCOMING', UNDATED: 'UNDATED'
+});
+
+function calendarDayStamp(date) {
+  if (typeof date !== 'string' || date.length !== 10 || date[4] !== '-' || date[7] !== '-') return NaN;
+  const stamp = Date.parse(date);
+  if (!Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0, 10) !== date) return NaN;
+  return stamp;
+}
+
+function reminderDateCategory(daysLate) {
+  if (daysLate === null) return REMINDER_CATEGORY.UNDATED;
+  if (daysLate > 0) return REMINDER_CATEGORY.OVERDUE;
+  return daysLate === 0 ? REMINDER_CATEGORY.TODAY : REMINDER_CATEGORY.UPCOMING;
+}
+
+export function reminderCalendarTiming(dueDate, today) {
+  const difference = (calendarDayStamp(today) - calendarDayStamp(dueDate)) / CALENDAR_DAY_MS;
+  const daysLate = Number.isInteger(difference) ? difference : null;
+  const timing = { category: reminderDateCategory(daysLate), daysLate };
+  return timing;
+}
+
+export function reminderBusinessClock(now = new Date()) {
+  const today = businessDate(now);
+  const hour = Number(reminderHour.format(now));
+  return { today, hour };
+}
+
+/** Yaklaşan görevlerin mevcut aralık anahtarlarını korur. Gecikme, Rota takviminde hesaplanır. */
+function overdueEligibility(task, settings, clock, timing) {
+  if (!settings.overdueEnabled) return { ...timing, eligible: false, reason: 'OVERDUE_DISABLED' };
+  if (clock.hour < OVERDUE_DELIVERY_HOUR) return { ...timing, eligible: false, reason: 'BEFORE_OVERDUE_TIME' };
+  const frequency = Math.min(MAX_OVERDUE_FREQUENCY_DAYS, positiveInteger(settings.overdueFrequencyDays, 1));
+  const period = Math.floor((timing.daysLate - 1) / frequency);
+  const slotKey = `${task.targetFinish}|o${frequency}|s${period}`;
+  return { ...timing, eligible: true, reason: 'DUE', slotKey };
+}
+
+export function evaluateConsolidatedReminder(task, settings, now, clock = reminderBusinessClock(now)) {
+  if (!task || isClosedTaskStatus(task.status)) return { eligible: false, reason: task ? 'TASK_CLOSED' : 'TASK_NOT_FOUND' };
+  const timing = reminderCalendarTiming(task.targetFinish, clock.today);
+  if (timing.category === REMINDER_CATEGORY.OVERDUE) return overdueEligibility(task, settings, clock, timing);
+  const reference = timing.category === REMINDER_CATEGORY.TODAY ? new Date(`${clock.today}T12:00:00`) : now;
+  const eligibility = evaluateReminderEligibility(task, settings, reference);
+  return { ...eligibility, ...timing };
+}
+
+export function describeOverdueSchedule(settings) {
+  if (!settings.overdueEnabled) return 'Geciken görevler için otomatik gönderim kapalı.';
+  const frequency = Number(settings.overdueFrequencyDays) || 1;
+  return `Geciken açık görevler için ${frequency === 1 ? 'günde bir' : `${frequency} günde bir`} hatırlatma gönderilir. İlk uygun zamanlayıcı turu Türkiye saatiyle 09.00’dan sonra gönderimi yapar.`;
 }

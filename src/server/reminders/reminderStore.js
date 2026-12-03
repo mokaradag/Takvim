@@ -7,10 +7,12 @@ import {
   DEFAULT_REMINDER_SUBJECT,
   sanitizeReminderHtml
 } from '../../domain/reminders/reminderTemplate.js';
+import { DEFAULT_CONSOLIDATED_BODY, DEFAULT_CONSOLIDATED_SUBJECT } from '../../domain/reminders/consolidatedReminderTemplate.js';
 import { DEFAULT_REMINDER_SETTINGS, normalizeReminderSettings } from '../../domain/reminders/reminderPolicy.js';
 import { sql } from '../db/pool.js';
 import { ServerPersistenceError } from '../errors.js';
 import {
+  CONSOLIDATED_SETTINGS_UPSERT_SQL,
   REMINDER_PROGRESS_SQL, REMINDER_RESUME_MANUAL_SQL, REMINDER_DEFER_SQL,
   REMINDER_CANDIDATES_SQL,
   REMINDER_CLAIM_SQL,
@@ -68,16 +70,21 @@ export async function loadReminderSettings(executor) {
     };
   }
 
-  const settings = normalizeReminderSettings(row ? {
+  const settings = normalizeReminderSettings(row?.SettingsId != null ? {
     automaticEnabled: Boolean(row.AutomaticEnabled),
     windowValue: row.WindowValue,
     windowUnit: row.WindowUnit,
     frequencyValue: row.FrequencyValue,
-    frequencyUnit: row.FrequencyUnit
+    frequencyUnit: row.FrequencyUnit,
+    overdueEnabled: Boolean(row.OverdueEnabled),
+    overdueFrequencyDays: row.OverdueFrequencyDays
   } : DEFAULT_REMINDER_SETTINGS);
 
   return {
     ...settings,
+    consolidationReady: Boolean(row?.ConsolidationReady),
+    consolidatedSubject: row?.ConsolidatedSubjectTemplate || DEFAULT_CONSOLIDATED_SUBJECT,
+    consolidatedBody: sanitizeReminderHtml(row?.ConsolidatedBodyTemplate || DEFAULT_CONSOLIDATED_BODY) ?? DEFAULT_CONSOLIDATED_BODY,
     subject: row?.SubjectTemplate || DEFAULT_REMINDER_SUBJECT,
     // Saklanan gövde okunurken DE temizlenir: kayıt eski bir sürümde ya da
     // doğrudan veritabanından yazılmış olabilir.
@@ -145,7 +152,20 @@ export async function saveReminderSettings(executor, actorSicil, input = {}) {
   request.input('bodyTemplate', sql.NVarChar(sql.MAX), body);
   request.input('actorSicil', sql.Int, actorSicil);
   request.input('rowVersion', sql.VarBinary(8), decodeRowVersion(input.rowVersion));
-  const result = await request.query(REMINDER_SETTINGS_UPSERT_SQL);
+  const modern = ['overdueEnabled', 'overdueFrequencyDays', 'consolidatedSubject', 'consolidatedBody']
+    .some((field) => Object.hasOwn(input, field)) && (await loadReminderSettings(executor)).consolidationReady;
+  if (modern) {
+    const consolidatedBody = input.consolidatedBody == null ? null : sanitizeReminderHtml(input.consolidatedBody || DEFAULT_CONSOLIDATED_BODY);
+    if (input.consolidatedBody != null && consolidatedBody == null) {
+      throw new ServerPersistenceError('MUTATION_FAILED', 'Birleştirilmiş e-posta şablonu en fazla 65.536 karakter olabilir.');
+    }
+    request.input('overdueEnabled', sql.Bit, input.overdueEnabled == null ? null : settings.overdueEnabled);
+    request.input('overdueFrequencyDays', sql.Int, input.overdueFrequencyDays == null ? null : settings.overdueFrequencyDays);
+    request.input('consolidatedSubject', sql.NVarChar(400), input.consolidatedSubject == null
+      ? null : (String(input.consolidatedSubject).replace(/[\r\n]+/g, ' ').trim().slice(0, 400) || DEFAULT_CONSOLIDATED_SUBJECT));
+    request.input('consolidatedBody', sql.NVarChar(sql.MAX), consolidatedBody);
+  }
+  const result = await request.query(modern ? CONSOLIDATED_SETTINGS_UPSERT_SQL : REMINDER_SETTINGS_UPSERT_SQL);
 
   // Okunamayan sonuç ÇAKIŞMA sayılır: 1 varsaymak, kaybolan bir güncellemeyi
   // yöneticiye "kaydedildi" diye bildiriyordu.
@@ -259,13 +279,15 @@ export async function claimAutomaticReminder(executor, {
   projectId,
   slotKey,
   actorSicil = null,
-  staleMinutes = ABANDONED_CLAIM_MINUTES
+  staleMinutes = ABANDONED_CLAIM_MINUTES,
+  reclaimOnly = false
 }) {
   const request = executor.request();
   request.input('taskId', sql.UniqueIdentifier, taskId);
   request.input('projectId', sql.UniqueIdentifier, projectId || null);
   request.input('slotKey', sql.NVarChar(200), slotKey);
   request.input('actorSicil', sql.Int, actorSicil);
+  request.input('reclaimOnly', sql.Bit, reclaimOnly);
   request.input('staleMinutes', sql.Int, Math.max(1, Math.trunc(Number(staleMinutes) || ABANDONED_CLAIM_MINUTES)));
   try {
     const result = await request.query(REMINDER_CLAIM_SQL);

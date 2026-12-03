@@ -1,6 +1,17 @@
 import { outlookFailureMessage, safeOutlookFailureCode } from '../outlook/outlookFailures.js';
 
 const MESSAGES = Object.freeze({
+  REMINDER_RUN_LIMIT: 'Güvenli görev veya alıcı sınırına ulaşıldı. Sonuç yalnızca değerlendirilen kayıtları kapsar.',
+  REMINDER_SCAN_TIMEOUT: 'Aday taramasının süresi doldu. Sonuç yalnızca değerlendirilen kayıtları kapsar.',
+  REMINDER_RUN_TIMEOUT: 'Tur süre sınırına ulaştı. Henüz sahiplenilmemiş görevler sonraki turda değerlendirilecek.',
+  TASK_CHANGED: 'Görev veya proje gönderimden önce değişti. Güncel kayıtlar sonraki turda değerlendirilecek.',
+  SLOT_CHANGED: 'Gönderim aralığı tur sırasında değişti. Görevler güncel aralıkta yeniden değerlendirilecek.',
+  RECIPIENT_CHANGED: 'Alıcı bilgisi gönderimden önce değişti veya artık doğrulanamıyor.',
+  SETTINGS_CHANGED: 'Kayıtlı hatırlatma ayarları tur sırasında değişti. Kalan iletiler durduruldu.',
+  MANUAL_REMINDER_RATE_LIMITED: 'Seçimde yakın zamanda hatırlatma denenmiş bir görev var. Beş dakika sonra yeniden deneyebilirsiniz.',
+  SELF_TEST_BLOCKED: 'Test iletisi gönderilemedi. Son beş dakika içinde test yapılmış olabilir ya da adres birden çok kurumsal hesaba bağlı olabilir.',
+  PARTIAL_RECIPIENTS: 'Görevin bazı sorumlularına gönderim yapılamadı.',
+  RECIPIENTS_PENDING: 'Denenmeyen alıcılar için gönderim bekliyor.',
   TASK_NOT_FOUND: 'Hatırlatma gönderilecek görev bulunamadı.',
   PROJECT_INACTIVE: 'Görevin projesi devre dışı olduğu için hatırlatma gönderilemedi.',
   NO_RECIPIENTS: 'Hatırlatma için geçerli alıcı adresi bulunamadı.',

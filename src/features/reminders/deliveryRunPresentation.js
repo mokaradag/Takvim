@@ -13,6 +13,12 @@ function failures(summary, format = outlookFailureMessage) {
   return [...new Set([...codes].map(format))].join(' ');
 }
 
+function claimSkipMessage(code, value) {
+  const label = code === 'ALREADY_SENT' ? 'Eşleşme başka bir turda işleniyor veya daha önce işlendi.'
+    : reminderFailureMessage(code);
+  return `${count(value)} görev–alıcı eşleşmesi atlandı. ${label}`;
+}
+
 export function outlookRunSummary(summary) {
   if (summary.enabled === false) return 'Outlook tümleştirmesi: kapalı.';
   return `Outlook: ${count(summary.claimed)} iş alındı, ${count(summary.sent)} gönderildi, `
@@ -22,25 +28,35 @@ export function outlookRunSummary(summary) {
     + (failures(summary) ? ` ${failures(summary)}` : '');
 }
 
+function reminderSummary(summary) {
+  if (summary.enabled === false) return 'Otomatik hatırlatma: kapalı.';
+  if (typeof summary.emailsSent === 'number') {
+    return `Hatırlatmalar: ${count(summary.emailsSent)} e-posta SMTP tarafından kabul edildi, ${count(summary.tasksSent)} farklı görev bildirildi, ${count(summary.failed)} başarısız veya belirsiz.`
+      + (summary.partial ? ' Tur kısmen tamamlandı.' : '');
+  }
+  return `Hatırlatmalar: ${count(summary.sent)} gönderildi, ${count(summary.skipped)} atlandı, ${count(summary.failed)} başarısız.`
+    + (summary.partial ? ` ${count(summary.partial)} kısmi alıcı teslimatı.` : '');
+}
+
+function reminderRunLines(summary) {
+  const lines = [reminderSummary(summary)];
+  if (summary.deferred > 0) lines.push(`${summary.deferred} görev–alıcı eşleşmesi sonraki turlarda yeniden değerlendirilecek.`);
+  if (summary.missingRecipients > 0) lines.push(`${summary.missingRecipients} görev–alıcı eşleşmesinde adres doğrulanamadı.`);
+  for (const [code, value] of Object.entries(summary.claimSkippedReasons || {})) {
+    if (code !== summary.reason) lines.push(claimSkipMessage(code, value));
+  }
+  const reminderFailures = failures(summary, reminderFailureMessage);
+  if (reminderFailures) lines.push(reminderFailures);
+  return lines;
+}
+
 export function deliveryRunMessage(response) {
   const reminderResult = response.reminders || (typeof response.enabled === 'boolean' ? response : null);
   const reminders = reminderResult ? reminderRunOutcome(reminderResult) : null;
-  if (!reminders && !response.outlook) {
-    return { type: 'error', text: response.message || outlookFailureMessage(response.code) };
-  }
-  const lines = [];
-  if (reminders) {
-    lines.push(reminders.enabled === false
-      ? 'Otomatik hatırlatma: kapalı.'
-      : `Hatırlatmalar: ${count(reminders.sent)} gönderildi, ${count(reminders.skipped)} atlandı, ${count(reminders.failed)} başarısız.`
-        + (reminders.partial ? ` ${count(reminders.partial)} kısmi alıcı teslimatı.` : ''));
-    const reminderFailures = failures(reminders, reminderFailureMessage);
-    if (reminderFailures) lines.push(reminderFailures);
-  }
+  if (!reminders && !response.outlook) return { type: 'error', text: response.message || outlookFailureMessage(response.code) };
+  const lines = reminders ? reminderRunLines(reminders) : [];
   if (response.outlook) lines.push(outlookRunSummary(response.outlook));
-  return {
-    type: response.ok === false || reminders?.ok === false || count(reminders?.failed) > 0
-      || response.outlook?.ok === false ? 'error' : 'success',
-    text: lines.join('\n')
-  };
+  const failed = response.ok === false || reminders?.ok === false || count(reminders?.failed) > 0 || response.outlook?.ok === false;
+  const type = failed ? 'error' : reminders?.partial && typeof reminders.emailsSent === 'number' ? 'warning' : 'success';
+  return { type, text: lines.join('\n') };
 }

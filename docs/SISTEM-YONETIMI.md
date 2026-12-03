@@ -48,7 +48,10 @@ Hiyerarşi **tek düzeydir**; her sekme kendi içinde bölümlere ayrılır.
 | **Hatalar ve Olaylar** | Ne oldu, kaç kez oldu, hâlâ sürüyor mu? |
 | **Entegrasyonlar** | Bağımlılıklara ulaşabiliyor muyuz? |
 | **Aktif Kullanıcılar** | Şu anda kimler uygulamayı kullanıyor? |
-| **Hatırlatma E-postaları** | Şablon, plan ve gönderim geçmişi |
+| **Hatırlatma E-postaları** | Yaklaşan ve geciken görev ilkeleri, SMTP doğrulaması, şablonlar ve gönderim geçmişi |
+
+Hatırlatma E-postaları sekmesindeki benzetim, geçerli alıcıları ve işlenmiş aralıkları gönderim yapmadan sayar. SMTP testi kurumsal uçla el sıkışmayı, kendime test e-postası ise yalnız yöneticinin dizinden çözülen adresine sentetik gönderimi doğrular. Gerçek gönderim ayrı onay gerektirir ve kayıtlı ayarları kullanır. Geçmiş SMTP kabulünü, görev sayısını ve tetikleyiciyi ayrı gösterir. [Görev hatırlatmaları](GOREV-HATIRLATMALARI.md).
+
 
 Sekmeler erişilebilir sekme anlamlarını kullanır (`role="tablist"/"tab"/
 "tabpanel"`, dolaşan `tabindex`, ok tuşları + `Home`/`End`). Etkin sekme
@@ -311,7 +314,7 @@ pencerenin açık olup olmadığı.
 | **Şimdi Çalıştır** (Outlook) | Bekleyen teslimatları hemen işler | Çalışanla aynı kiralı sahiplenme yolu; ikinci davet üretmez |
 | **Başarısızları Yeniden Dene** | Deneme sayacını ve sonraki deneme anını sıfırlar | `QueueSeq` ve `SEQUENCE` DEĞİŞMEZ; kiralı (süren) teslimata dokunulmaz |
 | **Şimdi Eşitle** (CN43N) | Kurumsal ağacı tazeler | Kaynak yapılandırılmamışsa eylem sunulmaz |
-| **Turu Şimdi Çalıştır** (hatırlatma) | Kayıtlı ayarlarla turu başlatır | Var olan `/api/mergen-rota/reminders/run` ucu kullanılır |
+| **Gerçek Gönderimi Başlat** (hatırlatma) | Yönetici onayıyla kayıtlı ilkeleri çalıştırır | Yalnızca görev hatırlatma e-postaları gönderilir |
 
 Etkisi olan eylemler **iki adımlıdır**: düğme önce onay ister, sonra çalışır.
 Kuyruk eylemleri ve entegrasyon testleri SQL Server `sp_getapplock` ile bütün

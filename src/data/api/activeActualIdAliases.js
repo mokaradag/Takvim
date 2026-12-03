@@ -21,6 +21,8 @@ export function clearActualAccount(storage) {
 }
 
 function outgoing(value, type) { return outgoingIds.get(`${type}:${extractActualId(value)}`) || value; }
+export function resolveActualTaskId(value) { return extractActualId(outgoing(value, 'TASK')); }
+
 function incoming(value, restoreFormattingAliases) {
   const actual = extractActualId(value);
   const alias = activeAliases.get(actual);

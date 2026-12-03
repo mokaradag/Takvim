@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Icons } from '../../../components/icons';
 import { formatDuration, formatRelativeTime } from '../../../domain/observability/metrics.js';
 import { outlookFailureMessage } from '../../../domain/outlook/outlookFailures.js';
-import { describeReminderSchedule } from '../../../domain/reminders/reminderPolicy.js';
+import { describeOverdueSchedule, describeReminderSchedule } from '../../../domain/reminders/reminderPolicy.js';
 import { runAutomaticRemindersRequest } from '../../reminders/reminderClient.js';
 import { deliveryRunMessage } from '../../reminders/deliveryRunPresentation.js';
 import { AdminSection } from '../components/AdminSection.jsx';
@@ -257,8 +257,8 @@ export function SystemQueuesTab({ enabled = true }) {
         error={requestError}
         actions={(
           <ActionButton
-            label="Turu Şimdi Çalıştır"
-            confirmLabel="Tur kayıtlı ayarlarla hatırlatma GÖNDERİR."
+            label="Gerçek gönderimi başlat"
+            confirmLabel="Kayıtlı ayarlarla gerçek hatırlatma e-postaları gönderilecek."
             description="Kayıtlı yapılandırmayla otomatik hatırlatma turunu başlatır."
             icon="Clock"
             busy={busyAction === 'reminder-run'}
@@ -274,15 +274,16 @@ export function SystemQueuesTab({ enabled = true }) {
         {reminders && (
           <>
             <div className="sysadmin-worker-line">
-              <HealthDot state={reminders.automaticEnabled ? HEALTH_STATES.HEALTHY : HEALTH_STATES.NOT_CONFIGURED} size={12} />
+              <HealthDot state={reminders.automaticEnabled || reminders.overdueEnabled ? HEALTH_STATES.UNKNOWN : HEALTH_STATES.NOT_CONFIGURED} size={12} />
               <span>
                 {reminders.automaticEnabled
                   ? describeReminderSchedule(reminders)
-                  : 'Otomatik hatırlatma kapalı. Elle gönderim bundan etkilenmez.'}
+                  : 'Yaklaşan görevler için otomatik gönderim kapalı.'}
               </span>
               {reminders.schemaReady === false && <span className="sysadmin-chip sysadmin-chip-warn">şema eksik</span>}
             </div>
-            {reminders.history?.length ? (
+            {reminders.consolidationReady && <p className="muted">{describeOverdueSchedule(reminders)} İleti geçmişi Hatırlatma E-postaları sekmesindedir.</p>}
+            {!reminders.consolidationReady && (reminders.history?.length ? (
               <div className="sysadmin-table-wrap">
                 {/* Sayfada birden çok tablo var; ekran okuyucu kullanıcısı bu
                     tabloyu Outlook kuyruğundan ADIYLA ayırabilmelidir. */}
@@ -303,7 +304,7 @@ export function SystemQueuesTab({ enabled = true }) {
                   </tbody>
                 </table>
               </div>
-            ) : <p className="muted">Henüz hatırlatma turu kaydı yok.</p>}
+            ) : <p className="muted">Henüz hatırlatma turu kaydı yok.</p>)}
           </>
         )}
       </AdminSection>

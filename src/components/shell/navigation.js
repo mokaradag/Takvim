@@ -1,3 +1,4 @@
+import { extractActualId } from '../../domain/identity/actualId.js';
 export const NAV_ITEMS = [
   { id: 'ozet', label: 'Özet', icon: 'Dashboard' },
   { id: 'veri', label: 'Görevler', icon: 'Table' },
@@ -104,4 +105,10 @@ export function navigationItems(simple, isSystemAdmin) {
 export function contentClassName(view, { calendarActive = false } = {}) {
   const id = String(view ?? '').trim();
   return `content${id ? ` content-${id}` : ''}${calendarActive ? ' calendar-content-active' : ''}`;
+}
+
+export function reminderNavigation(search) {
+  const params = new URLSearchParams(search);
+  if (params.get('gorunum') !== 'gorevler') return null;
+  return { taskId: extractActualId(params.get('gorev')) };
 }

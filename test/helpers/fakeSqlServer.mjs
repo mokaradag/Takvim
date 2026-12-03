@@ -1804,7 +1804,7 @@ function runQuery(db, statement, params, { database }) {
       error.number = 208;
       throw error;
     }
-    return result([db.reminderSettings ? [db.reminderSettings] : []]);
+    return result([[db.reminderSettings ? { SettingsId: 1, ...db.reminderSettings } : { SettingsId: null }]]);
   }
   if (sqlText.includes('FROM dbo.MR_Tasks t') && sqlText.includes('p.ProjectCode, p.ProjectName') && sqlText.includes('WHERE t.TaskId = @taskId')) {
     const task = db.tasks.find((entry) => sameGuid(entry.TaskId, params.taskId));

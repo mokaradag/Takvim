@@ -9,6 +9,7 @@ import {
 import { buildReminderValues } from '../../domain/reminders/reminderValues.js';
 import { renderReminderEmail } from '../../domain/reminders/reminderTemplate.js';
 import { evaluateReminderEligibility } from '../../domain/reminders/reminderPolicy.js';
+import { deliverConsolidatedReminders } from './consolidatedReminderService.js';
 import { sendMail } from '../mail/mailService.js';
 import { getSmtpConfig, isSmtpConfigured } from '../mail/smtpConfig.js';
 import {
@@ -368,12 +369,21 @@ const SETTINGS_REFRESH_MS = 30000;
 export async function runAutomaticReminders(executor, {
   now = new Date(),
   actorSicil = null,
+  legacyCandidates = null,
   send = sendMail,
   // Yapılandırma denetimi YALNIZCA gerçek posta hizmeti için anlamlıdır;
   // enjekte edilen bir taşıyıcı tanımı gereği hazırdır.
   mailConfigured = send === sendMail ? isSmtpConfigured() : true
 } = {}) {
   let settings = await loadReminderSettings(executor);
+  if (settings.consolidationReady && !legacyCandidates) {
+    return deliverConsolidatedReminders(executor, settings, {
+      now, actorSicil, send, trigger: actorSicil == null ? 'SCHEDULER' : 'ADMIN',
+      recoverLegacy: (bounded, candidates) => runAutomaticReminders(bounded, {
+        now, actorSicil, send, mailConfigured, legacyCandidates: candidates
+      })
+    });
+  }
   if (!settings.automaticEnabled) {
     return { ok: true, enabled: false, evaluated: 0, sent: 0, skipped: 0, failed: 0, partial: 0, results: [] };
   }
@@ -395,7 +405,7 @@ export async function runAutomaticReminders(executor, {
   }
 
   const horizonDays = Math.ceil(settings.windowMinutes / 1440) + 1;
-  const candidates = await loadReminderCandidates(executor, horizonDays, now);
+  const candidates = legacyCandidates || await loadReminderCandidates(executor, horizonDays, now);
   const results = [];
   let sent = 0;
   let skipped = 0;
@@ -438,6 +448,7 @@ export async function runAutomaticReminders(executor, {
         taskId: candidate.id,
         projectId: candidate.projectId,
         slotKey: evaluation.slotKey,
+        reclaimOnly: legacyCandidates != null,
         actorSicil
       });
       if (claim == null) {

@@ -1,0 +1,38 @@
+import { extractActualId } from '../../../../../domain/identity/actualId.js';
+import { reminderFailureMessage } from '../../../../../domain/reminders/reminderRunOutcome.js';
+import { MAX_MANUAL_REMINDER_TASKS } from '../../../../../domain/reminders/reminderPolicy.js';
+import { loadAuthorizationContext } from '../../../../../server/authorization/loadAuthorizationContext.js';
+import { getSqlPool } from '../../../../../server/db/pool.js';
+import { safeErrorResponse, ServerPersistenceError } from '../../../../../server/errors.js';
+import { readBoundedJsonBody } from '../../../../../server/http/boundedJsonBody.js';
+import { assertBrowserMutationIntent } from '../../../../../server/identity/sameOriginRequest.js';
+import { withRouteObservability } from '../../../../../server/observability/observeOperation.js';
+import { sendSelectedReminders } from '../../../../../server/reminders/consolidatedReminderService.js';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+async function handleBulkReminders(request) {
+  assertBrowserMutationIntent(request, { json: true });
+  const pool = await getSqlPool();
+  const actor = await loadAuthorizationContext(pool);
+  const body = await readBoundedJsonBody(request, {
+    maxBytes: 8192,
+    sizeMessage: 'Görev seçimi boyut sınırını aşıyor.',
+    invalidMessage: 'Geçerli bir görev seçimi gönderin.'
+  });
+  if (!Array.isArray(body?.taskIds) || body.taskIds.length < 1 || body.taskIds.length > MAX_MANUAL_REMINDER_TASKS ||
+    body.confirmDelivery !== true || Object.keys(body).some((key) => !['taskIds', 'confirmDelivery'].includes(key))) {
+    throw new ServerPersistenceError('MUTATION_FAILED', `En fazla ${MAX_MANUAL_REMINDER_TASKS} görev seçin ve gönderimi onaylayın.`, { status: 400 });
+  }
+  const ids = body.taskIds.map((id) => typeof id === 'string' ? extractActualId(id) : null);
+  if (ids.includes(null)) throw new ServerPersistenceError('MUTATION_FAILED', 'Seçimde geçersiz görev kimliği var.', { status: 400 });
+  const result = await sendSelectedReminders(pool, actor, [...new Set(ids)].sort());
+  const status = result.ok ? 200 : result.reason === 'MANUAL_REMINDER_RATE_LIMITED' ? 429
+    : result.reason === 'NO_RECIPIENTS' ? 422 : 503;
+  return Response.json({
+    ...result, ...(!result.ok ? { error: { code: result.reason, message: reminderFailureMessage(result.reason) } } : {})
+  }, { status, headers: { 'cache-control': 'no-store', ...(status === 429 ? { 'retry-after': '300' } : {}) } });
+}
+
+export const POST = withRouteObservability('api.reminders.bulk', (request) => handleBulkReminders(request).catch(safeErrorResponse));

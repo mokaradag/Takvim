@@ -98,10 +98,10 @@ export const REMINDER_CANDIDATES_SQL = `
   ORDER BY t.TargetFinish, t.TaskId;`;
 
 export const REMINDER_SETTINGS_SQL = `
-  SELECT TOP (1) AutomaticEnabled, WindowValue, WindowUnit, FrequencyValue, FrequencyUnit,
-    SubjectTemplate, BodyTemplate, UpdatedAt, UpdatedBySicil, RowVersion
-  FROM dbo.MR_ReminderSettings
-  WHERE SettingsId = 1;`;
+  SELECT settings.*, CAST(CASE WHEN COL_LENGTH('dbo.MR_ReminderSettings', 'OverdueEnabled') IS NOT NULL
+    AND OBJECT_ID(N'dbo.MR_ReminderMessages', N'U') IS NOT NULL THEN 1 ELSE 0 END AS bit) AS ConsolidationReady
+  FROM (VALUES(1)) AS single(SettingsId)
+  OUTER APPLY (SELECT TOP (1) * FROM dbo.MR_ReminderSettings WHERE SettingsId = single.SettingsId) settings;`;
 
 /**
  * Yapılandırmayı İYİMSER KİLİTLE yazar.
@@ -111,7 +111,15 @@ export const REMINDER_SETTINGS_SQL = `
  * kaydettiğinde ikinci yazma birincisini sessizce siliyordu; artık etkilenen
  * satır sayısı sıfır dönerek çakışma bildirilir.
  */
-export const REMINDER_SETTINGS_UPSERT_SQL = `
+function reminderSettingsUpsertSql(consolidated) {
+  const update = consolidated ? `
+      OverdueEnabled = COALESCE(@overdueEnabled, OverdueEnabled),
+      OverdueFrequencyDays = COALESCE(@overdueFrequencyDays, OverdueFrequencyDays),
+      ConsolidatedSubjectTemplate = COALESCE(@consolidatedSubject, ConsolidatedSubjectTemplate),
+      ConsolidatedBodyTemplate = COALESCE(@consolidatedBody, ConsolidatedBodyTemplate),` : '';
+  const columns = consolidated ? ', OverdueEnabled, OverdueFrequencyDays, ConsolidatedSubjectTemplate, ConsolidatedBodyTemplate' : '';
+  const values = consolidated ? ', COALESCE(@overdueEnabled, 0), COALESCE(@overdueFrequencyDays, 1), @consolidatedSubject, @consolidatedBody' : '';
+  return `
   SET NOCOUNT ON;
 
   DECLARE @affected int = 0;
@@ -123,7 +131,7 @@ export const REMINDER_SETTINGS_UPSERT_SQL = `
       FrequencyValue = @frequencyValue,
       FrequencyUnit = @frequencyUnit,
       SubjectTemplate = @subjectTemplate,
-      BodyTemplate = @bodyTemplate,
+      BodyTemplate = @bodyTemplate,${update}
       UpdatedAt = SYSUTCDATETIME(),
       UpdatedBySicil = @actorSicil
   WHERE SettingsId = 1
@@ -138,10 +146,10 @@ export const REMINDER_SETTINGS_UPSERT_SQL = `
     -- kaybeden artık sıfır satır etkiler ve belgelenen VERSION_CONFLICT alır.
     INSERT dbo.MR_ReminderSettings(
       SettingsId, AutomaticEnabled, WindowValue, WindowUnit, FrequencyValue, FrequencyUnit,
-      SubjectTemplate, BodyTemplate, UpdatedBySicil
+      SubjectTemplate, BodyTemplate, UpdatedBySicil${columns}
     )
     SELECT 1, @automaticEnabled, @windowValue, @windowUnit, @frequencyValue, @frequencyUnit,
-      @subjectTemplate, @bodyTemplate, @actorSicil
+      @subjectTemplate, @bodyTemplate, @actorSicil${values}
     WHERE NOT EXISTS (
       SELECT 1 FROM dbo.MR_ReminderSettings WITH (UPDLOCK, HOLDLOCK) WHERE SettingsId = 1
     );
@@ -149,6 +157,10 @@ export const REMINDER_SETTINGS_UPSERT_SQL = `
   END
 
   SELECT @affected AS AffectedRows;`;
+}
+
+export const REMINDER_SETTINGS_UPSERT_SQL = reminderSettingsUpsertSql(false);
+export const CONSOLIDATED_SETTINGS_UPSERT_SQL = reminderSettingsUpsertSql(true);
 
 /**
  * Otomatik gönderim aralığını KALICI olarak sahiplenir.
@@ -197,7 +209,7 @@ export const REMINDER_CLAIM_SQL = `
 
   SELECT TOP (1) @logId = TaskReminderLogId FROM @reclaimed;
 
-  IF @logId IS NULL AND NOT EXISTS (
+  IF @logId IS NULL AND @reclaimOnly = 0 AND NOT EXISTS (
     SELECT 1 FROM dbo.MR_TaskReminderLog
     WHERE TaskId = @taskId AND SlotKey = @slotKey AND ReminderKind = 'AUTOMATIC'
   )

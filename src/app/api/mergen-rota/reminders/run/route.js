@@ -54,12 +54,18 @@ async function handleReminderRun(request) {
         if (!actor.isSystemAdmin) {
           throw new ServerPersistenceError('FORBIDDEN', 'Otomatik hatırlatma turu yalnızca zamanlayıcı anahtarıyla ya da sistem yöneticisiyle çalıştırılabilir.');
         }
+        if (request.headers.get('x-mergen-rota-confirm-delivery') !== '1') {
+          throw new ServerPersistenceError('MUTATION_FAILED', 'Gerçek gönderimi başlatmak için onay gereklidir.', { status: 400 });
+        }
         actorSicil = actor.sicil;
       }
 
       const outlookEnabled = isOutlookCalendarEnabled();
       const [reminderResult, outlookResult] = await Promise.all([
-        runSafely('reminders', () => runAutomaticReminders(pool, { actorSicil })),
+        runSafely('reminders', () => {
+          const run = () => runAutomaticReminders(pool, { actorSicil });
+          return automatic ? observeOutcome('background.reminders.delivery', run, { component: COMPONENTS.REMINDER }) : run();
+        }),
         outlookEnabled ? runSafely('outlook', () => runOutlookCalendarOutbox(pool, {
           link: outlookApplicationLink(),
           budgetMs: automatic ? outlookRunBudgetMs() : Math.min(10000, outlookRunBudgetMs())

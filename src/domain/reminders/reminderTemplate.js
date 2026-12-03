@@ -274,7 +274,7 @@ const PLACEHOLDER_PATTERN = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
  *   DEĞİŞTİRİLMEZ: metin olduğu gibi kalır ve ayrıca raporlanır. Böylece
  *   yönetici yazım hatasını görür, ileti ise sessizce bozulmaz.
  */
-export function applyReminderPlaceholders(template, values = {}, { escape = escapeHtml, maxChars = Infinity } = {}) {
+export function applyReminderPlaceholders(template, values = {}, { escape = escapeHtml, maxChars = Infinity, keys = REMINDER_PLACEHOLDER_KEYS } = {}) {
   const unknown = new Set();
   const source = String(template ?? '');
   const parts = [];
@@ -282,7 +282,7 @@ export function applyReminderPlaceholders(template, values = {}, { escape = esca
   for (const match of source.matchAll(PLACEHOLDER_PATTERN)) {
     const key = match[1];
     let replacement = match[0];
-    if (!REMINDER_PLACEHOLDER_KEYS.includes(key)) {
+    if (!keys.includes(key)) {
       unknown.add(key);
     } else {
       const value = values[key];

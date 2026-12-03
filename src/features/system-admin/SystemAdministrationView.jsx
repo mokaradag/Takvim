@@ -71,7 +71,13 @@ export function SystemAdministrationView() {
   }, []);
 
   useEffect(() => {
-    if (tabRestored) writeStoredSystemAdminTab(browserStorage(), activeTab);
+    if (!tabRestored) return;
+    writeStoredSystemAdminTab(browserStorage(), activeTab);
+    const selected = globalThis.document?.getElementById(systemAdminTabId(activeTab));
+    const strip = selected?.parentElement;
+    if (strip && strip.scrollWidth > strip.clientWidth) {
+      selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   }, [activeTab, tabRestored]);
 
   const goToTab = useCallback((tab, componentKey = null) => {

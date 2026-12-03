@@ -1,5 +1,7 @@
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 
+export const CALENDAR_DAY_MS = 24 * 60 * 60 * 1000;
+
 export function businessDate(now = new Date(), timeZone = DEFAULT_CALENDAR.timezone) {
   for (const zone of [timeZone, DEFAULT_CALENDAR.timezone]) {
     try {

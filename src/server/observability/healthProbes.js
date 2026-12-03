@@ -8,6 +8,7 @@ import { smtpConfigurationProblem } from '../mail/smtpConfig.js';
 import { isOutlookCalendarEnabled, outlookMaxAttempts } from '../outlook/outlookConfig.js';
 import { outlookQueueStatus } from '../outlook/outlookStore.js';
 import { outlookWorkerStatus } from '../outlook/outlookWorker.js';
+import { loadReminderSchedulerObservations } from '../reminders/consolidatedReminderStore.js';
 import { loadReminderSettings } from '../reminders/reminderStore.js';
 import { AUTH_MODES, keycloakConfigurationIssues, readKeycloakConfig, resolveAuthMode } from '../identity/keycloakConfig.js';
 import {
@@ -332,6 +333,27 @@ export async function probeReminders(executor, { now = Date.now(), timeoutMs = 4
   try {
     const bounded = boundedExecutor(executor, deadline.signal);
     const settings = await loadReminderSettings(bounded);
+    if (settings.consolidationReady) {
+      const observations = await loadReminderSchedulerObservations(bounded);
+      const enabled = settings.automaticEnabled || settings.overdueEnabled;
+      const { schedulerSuccessBucket, schedulerFailureBucket } = observations;
+      const detail = { ...observations, automaticEnabled: enabled, overdueEnabled: settings.overdueEnabled, schemaReady: true };
+      if (!enabled) return component(COMPONENTS.REMINDER, HEALTH_STATES.NOT_CONFIGURED, 'Otomatik hatırlatma ilkeleri kapalı.', { detail });
+      if (schedulerFailureBucket && (!schedulerSuccessBucket || schedulerFailureBucket >= schedulerSuccessBucket)) {
+        return component(COMPONENTS.REMINDER, HEALTH_STATES.WARNING, 'Son ölçülen zamanlayıcı döneminde hatırlatma hatası kaydedildi.', {
+          detail, lastSuccessAt: schedulerSuccessBucket
+        });
+      }
+      const periods = [
+        ...(settings.automaticEnabled ? [settings.frequencyMinutes] : []),
+        ...(settings.overdueEnabled ? [settings.overdueFrequencyDays * 1440] : [])
+      ];
+      const interval = Math.min(...periods) * 60000;
+      const fresh = schedulerSuccessBucket && ageMs(schedulerSuccessBucket, now) <= interval + Math.max(900000, interval / 2);
+      return component(COMPONENTS.REMINDER, fresh ? HEALTH_STATES.HEALTHY : HEALTH_STATES.UNKNOWN,
+        fresh ? 'Zamanlayıcının son ölçülen hatırlatma dönemi başarılı.' : 'Zamanlayıcının güncel hatırlatma sonucu doğrulanamadı.',
+        { detail, lastSuccessAt: schedulerSuccessBucket });
+    }
     let lastRun = null;
     try {
       const result = await bounded.request().query(REMINDER_RUN_STATE_SQL);
