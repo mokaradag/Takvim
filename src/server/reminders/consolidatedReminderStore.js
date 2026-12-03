@@ -102,7 +102,12 @@ function messageRequest(executor, values) {
 function messageClaim(result) {
   const row = result.recordset?.[0];
   const blocked = (result.recordsets?.[1] || []).map(({ TaskId }) => canonicalActualId(TaskId));
-  return { id: row?.MessageId ?? null, reason: row?.Reason || null, blocked, retryAfterSeconds: row?.RetryAfterSeconds };
+  return {
+    id: row?.MessageId ?? null,
+    reason: row?.Reason ?? null,
+    blocked,
+    retryAfterSeconds: row?.RetryAfterSeconds
+  };
 }
 
 export async function claimConsolidatedMessage(executor, values) {
@@ -158,8 +163,7 @@ function schedulerObservations(stats) {
     if (bucket.count > bucket.errorCount) success = Math.max(success, bucket.bucketStart);
     if (bucket.errorCount > 0) failure = Math.max(failure, bucket.bucketStart);
   }
-  const observations = { schedulerSuccessBucket: date(success), schedulerFailureBucket: date(failure) };
-  return observations;
+  return { schedulerSuccessBucket: date(success), schedulerFailureBucket: date(failure) };
 }
 
 export async function loadReminderSchedulerObservations(executor) {
@@ -189,11 +193,31 @@ function historyEntry(row) {
   const legacy = row.TriggerCode === 'INDIVIDUAL' || row.TriggerCode === 'LEGACY';
   const acceptedCount = progress ? progress.states.filter((state) => state === '2').length
     : row.Status === 'FAILED' ? 0 : Number(row.RecipientCount);
+  const entryId = row.CursorEntryId ?? row.EntryId;
   return {
-    id: `${row.TriggerCode}:${row.CursorEntryId ?? row.EntryId}`, trigger: row.TriggerCode, status: row.Status,
+    id: `${row.TriggerCode}:${entryId}`, trigger: row.TriggerCode, status: row.Status,
     taskCount: Number(row.TaskCount), recipientCount: Number(row.RecipientCount), categoryMask: Number(row.CategoryMask),
     acceptedCount: legacy ? acceptedCount : row.Status === 'SENT' ? 1 : 0,
     failureCode: row.FailureCode, createdAt: date(row.CreatedAt), completedAt: date(row.CompletedAt)
+  };
+}
+
+function reminderHistoryPage(entries, page) {
+  const hasMore = page < HISTORY_PAGE_LIMIT && entries.length > HISTORY_PAGE_SIZE;
+  const last = entries[HISTORY_PAGE_SIZE - 1];
+  const nextCursor = hasMore
+    ? Buffer.from(JSON.stringify([date(last.CreatedAt), last.TriggerCode, String(last.CursorEntryId ?? last.EntryId)])).toString('base64url')
+    : null;
+  return { page, hasMore, nextCursor, history: entries.slice(0, HISTORY_PAGE_SIZE).map(historyEntry) };
+}
+
+function operationCounts(stats = {}) {
+  return {
+    emailsToday: Number(stats.EmailsToday) || 0,
+    tasksToday: Number(stats.TasksToday) || 0,
+    pending: Number(stats.Pending) || 0,
+    unsuccessful: Number(stats.Unsuccessful) || 0,
+    ...schedulerObservations(stats)
   };
 }
 
@@ -212,20 +236,5 @@ export async function loadReminderOperations(executor, { page = 1, trigger = nul
   request.input('beforeId', sql.BigInt, before?.id ?? null);
   const result = await request.query(REMINDER_OPERATIONS_SQL);
   const [entries = [], totals = []] = result.recordsets || [];
-  const stats = totals[0] || {};
-  const history = entries.slice(0, HISTORY_PAGE_SIZE).map(historyEntry);
-  const hasMore = currentPage < HISTORY_PAGE_LIMIT && entries.length > HISTORY_PAGE_SIZE;
-  const last = entries[HISTORY_PAGE_SIZE - 1];
-  const nextCursor = hasMore
-    ? Buffer.from(JSON.stringify([date(last.CreatedAt), last.TriggerCode, String(last.CursorEntryId ?? last.EntryId)])).toString('base64url')
-    : null;
-  const operations = {
-    page: currentPage, hasMore, nextCursor, history,
-    stats: {
-      emailsToday: Number(stats.EmailsToday) || 0, tasksToday: Number(stats.TasksToday) || 0,
-      pending: Number(stats.Pending) || 0, unsuccessful: Number(stats.Unsuccessful) || 0,
-      ...schedulerObservations(stats)
-    }
-  };
-  return operations;
+  return { ...reminderHistoryPage(entries, currentPage), stats: operationCounts(totals[0]) };
 }

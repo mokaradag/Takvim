@@ -142,7 +142,8 @@ const CHECK_DELIVERY_SETTINGS = `
       OR (@currentSettingsVersion IS NOT NULL AND @settingsVersion IS NULL)
       SET @reason = 'SETTINGS_CHANGED';`;
 
-const CHECK_DELIVERY_TASKS = `
+const BULK_TASK_ACCESS = taskReminderAccessSql({ actor: '@actorSicil', currentRole: true, holdLock: true });
+const CHECK_DELIVERY_TASKS = [`
     IF @reason IS NULL
     BEGIN
       INSERT @blocked (TaskId)
@@ -164,9 +165,9 @@ const CHECK_DELIVERY_TASKS = `
       SELECT items.TaskId FROM @items items
       JOIN dbo.MR_Tasks t WITH (HOLDLOCK) ON t.TaskId = items.TaskId
       JOIN dbo.MR_Projects p WITH (HOLDLOCK) ON p.ProjectId = t.ProjectId
-      WHERE CASE WHEN ${taskReminderAccessSql({ actor: '@actorSicil', currentRole: true, holdLock: true })} THEN 1 ELSE 0 END = 0;
+      WHERE CASE WHEN `, BULK_TASK_ACCESS, ` THEN 1 ELSE 0 END = 0;
       IF @@ROWCOUNT > 0 SET @reason = 'TASK_ACCESS_CHANGED';
-    END;`;
+    END;`].join('');
 
 /** Görev aralıkları ve ileti başlığı tek SQL işleminde sahiplenilir. */
 export function claimConsolidatedMessageSql() {
@@ -174,15 +175,14 @@ export function claimConsolidatedMessageSql() {
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @taskCount int, @mailId bigint = NULL, @reason varchar(60) = NULL, @retryAfterSeconds int;
-    ${MESSAGE_ITEMS}
+    DECLARE @taskCount int, @mailId bigint = NULL, @reason varchar(60) = NULL, @retryAfterSeconds int;`,
+    MESSAGE_ITEMS, `
     SET @taskCount = @@ROWCOUNT;
     DECLARE @manual bit = CASE WHEN @trigger = 'BULK' THEN 1 ELSE 0 END;
     DECLARE @manualSlot nvarchar(200) = CONCAT('bulk:', CONVERT(varchar(36), @runId));
     BEGIN TRY
-      BEGIN TRANSACTION;
-      ${CHECK_DELIVERY_SETTINGS}
-      ${CHECK_DELIVERY_TASKS}
+      BEGIN TRANSACTION;`,
+    CHECK_DELIVERY_SETTINGS, CHECK_DELIVERY_TASKS, `
       IF @reason IS NULL AND NOT EXISTS (
         SELECT 1 FROM dbo.MR_V_PeopleDirectory pd`,
     emailSelection(), `
@@ -255,15 +255,14 @@ export function claimConsolidatedMessageSql() {
 }
 
 // SMTP'den önceki tek yönlü geçiş, eski işaretlenmemiş PENDING kayıtlarını da korur.
-export const START_CONSOLIDATED_MESSAGE_SQL = `
+export const START_CONSOLIDATED_MESSAGE_SQL = [`
   SET NOCOUNT ON;
   SET XACT_ABORT ON;
-  DECLARE @started bigint, @reason varchar(60);
-  ${MESSAGE_ITEMS}
+  DECLARE @started bigint, @reason varchar(60);`,
+  MESSAGE_ITEMS, `
   BEGIN TRY
-    BEGIN TRANSACTION;
-    ${CHECK_DELIVERY_SETTINGS}
-    ${CHECK_DELIVERY_TASKS}
+    BEGIN TRANSACTION;`,
+  CHECK_DELIVERY_SETTINGS, CHECK_DELIVERY_TASKS, `
     IF @reason IS NULL
     BEGIN
       UPDATE dbo.MR_ReminderMessages SET FailureCode = 'DELIVERY_IN_PROGRESS'
@@ -279,7 +278,7 @@ export const START_CONSOLIDATED_MESSAGE_SQL = `
     THROW;
   END CATCH;
   SELECT @started AS MessageId, @reason AS Reason;
-  SELECT TaskId FROM @blocked;`;
+  SELECT TaskId FROM @blocked;`].join('\n');
 
 export const RELEASE_CONSOLIDATED_CLAIMS_SQL = `
   SET NOCOUNT ON;

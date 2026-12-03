@@ -77,12 +77,12 @@ export async function assertTaskReminderAccess(executor, actor, taskId, { curren
   request.input('taskId', sql.UniqueIdentifier, taskId);
   request.input('sicil', sql.Int, actor.sicil);
   if (!currentRole) request.input('isAdmin', sql.Bit, Boolean(actor?.isSystemAdmin));
-  const result = await request.query(`
+  const statement = [`
     SELECT TOP (1) t.TaskId
     FROM dbo.MR_Tasks t
     JOIN dbo.MR_Projects p ON p.ProjectId = t.ProjectId AND p.IsActive = 1
-    WHERE t.TaskId = @taskId AND ${taskReminderAccessSql({ currentRole })};
-  `);
+    WHERE t.TaskId = @taskId AND`, taskReminderAccessSql({ currentRole }), ';'].join(' ');
+  const result = await request.query(statement);
   if (!result.recordset.length) {
     throw new ServerPersistenceError('FORBIDDEN', 'Bu görev için hatırlatma gönderme yetkiniz yok.');
   }

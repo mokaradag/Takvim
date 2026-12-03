@@ -315,34 +315,39 @@ export function ReminderSettingsView() {
     setBusy(null);
   };
 
+  const showReminderAction = async (action) => {
+    const response = await runReminderActionRequest(action, confirmation?.rowVersion);
+    if (action === 'simulate') {
+      setSimulation(response.ok || response.scanIncomplete ? response : null);
+      if (!response.ok) setMessage({ type: 'error', text: response.message });
+    } else if (action === 'test-self') {
+      setMessage({ type: response.ok ? 'success' : 'error', text: response.ok
+        ? 'Test e-postası, dizindeki kurumsal adresiniz için SMTP sunucusunca kabul edildi.' : response.message });
+    } else {
+      setConfirmation(null);
+      setMessage(deliveryRunMessage(response));
+    }
+  };
+
   const run = async (action) => {
     if (action === 'confirm') {
       if (canDeliver) setConfirmation({ rowVersion: saved.rowVersion });
       return;
     }
-    if (action === 'deliver' && (!canDeliver || !confirmation || !confirmationCurrent)) return;
+    if (action === 'deliver' && !canSubmitDelivery) return;
     setBusy(action);
     setMessage(null);
-    if (action === 'connection') {
-      const response = await testIntegrationRequest('smtp');
-      const ok = response.ok && response.result?.ok;
-      setMessage({ type: ok ? 'success' : 'error', text: ok
-        ? 'SMTP bağlantısı doğrulandı. Bu işlem e-posta göndermez.' : response.result?.message || response.message });
-    } else {
-      const response = await runReminderActionRequest(action, confirmation?.rowVersion);
-      if (action === 'simulate') {
-        setSimulation(response.ok || response.scanIncomplete ? response : null);
-        if (!response.ok) setMessage({ type: 'error', text: response.message });
-      } else if (action === 'test-self') {
-        setMessage({ type: response.ok ? 'success' : 'error', text: response.ok
-          ? 'Test e-postası, dizindeki kurumsal adresiniz için SMTP sunucusunca kabul edildi.' : response.message });
-      } else {
-        setConfirmation(null);
-        setMessage(deliveryRunMessage(response));
-      }
+    try {
+      if (action === 'connection') {
+        const response = await testIntegrationRequest('smtp');
+        const ok = response.ok && response.result?.ok;
+        setMessage({ type: ok ? 'success' : 'error', text: ok
+          ? 'SMTP bağlantısı doğrulandı. Bu işlem e-posta göndermez.' : response.result?.message || response.message });
+      } else await showReminderAction(action);
+    } finally {
+      setBusy(null);
+      void refresh();
     }
-    setBusy(null);
-    void refresh();
   };
 
   if (!actual) return <div className="card muted">Hatırlatma ayarları Gerçek Sistem kipinde kullanılabilir.</div>;
@@ -360,6 +365,7 @@ export function ReminderSettingsView() {
   const reviewedVersionCurrent = saved.rowVersion === policies.rowVersion;
   const canDeliver = !dirty && reviewedVersionCurrent && status.smtpConfigured && (policies.automaticEnabled || policies.overdueEnabled);
   const confirmationCurrent = reviewedVersionCurrent && confirmation?.rowVersion === saved.rowVersion;
+  const canSubmitDelivery = canDeliver && Boolean(confirmation) && confirmationCurrent;
 
   return (
     <div className="reminder-settings-page">
@@ -439,7 +445,7 @@ export function ReminderSettingsView() {
       {confirmation && <TaskActionDialog title="Gerçek gönderim başlatılsın mı?" icon={Icons.Mail} destructive
         onClose={() => setConfirmation(null)} restoreFocusRef={runButton} busy={busy === 'deliver'} busyLabel="Gönderim sürüyor…"
         secondary={{ label: 'Vazgeç', onClick: () => setConfirmation(null) }}
-        primary={{ label: 'E-postaları gönder', onClick: () => run('deliver'), disabled: !canDeliver || !confirmationCurrent }}>
+        primary={{ label: 'E-postaları gönder', onClick: () => run('deliver'), disabled: !canSubmitDelivery }}>
         {!confirmationCurrent && <p role="status">Ayarlar değişti. Onayı kapatıp güncel ayarları yükleyin.</p>}
         <p>Kayıtlı ilkelere göre uygun görevlerin sorumlularına gerçek e-posta gönderilecek.</p>
       </TaskActionDialog>}

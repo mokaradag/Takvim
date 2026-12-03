@@ -301,26 +301,40 @@ export function applyReminderPlaceholders(template, values = {}, { escape = esca
   return { text: parts.join(''), unknown: [...unknown] };
 }
 
-/** HTML gövdesinden okunabilir düz metin karşılığı üretir. */
+const PLAIN_BREAKS = new Set(['br', 'hr', '/p', '/div', '/h1', '/h2', '/h3', '/h4', '/li', '/tr', '/blockquote']);
+
+function plainTagText(source, start, end, links) {
+  const raw = source.slice(start + 1, end);
+  const tag = /^\s*(\/?)\s*([a-z][a-z0-9]*)/i.exec(raw);
+  if (!tag) return '';
+  const name = tag[1] + tag[2].toLowerCase();
+  if (PLAIN_BREAKS.has(name)) return '\n';
+  if (name === 'li') return '• ';
+  if (name === 'td' || name === 'th') return '\t';
+  if (links && name === 'a') {
+    // Temizleyici geçerli bağlantıları çift tırnaklı href olarak üretir.
+    links.push({ href: /\shref="([^"]+)"/.exec(raw)?.[1], start: end + 1 });
+  }
+  if (!links || name !== '/a') return '';
+  const link = links.pop();
+  if (!link?.href || (start - link.start === link.href.length && source.startsWith(link.href, link.start))) return '';
+  return ` (${link.href})`;
+}
+
+/** Temizlenmiş gövdeyi MIME iletisinin düz metin bölümüne dönüştürür. */
 export function htmlToPlainText(html, { preserveLinks = false } = {}) {
-  // Temizleyici geçerli bağlantıları çift tırnaklı href olarak üretir.
-  const links = [];
-  let body = String(html ?? '');
-  if (preserveLinks) body = body.replace(/<a(?:\s[^>]*)?>|<\/a>/gi, (tag, index, source) => {
-    if (tag[1] !== '/') {
-      links.push({ href: /\shref="([^"]+)"/.exec(tag)?.[1], start: index + tag.length });
-      return '';
-    }
-    const link = links.pop();
-    if (!link?.href || (index - link.start === link.href.length && source.startsWith(link.href, link.start))) return '';
-    return ` (${link.href})`;
-  });
-  return body
-    .replace(/<\s*(br|hr)\s*\/?>/gi, '\n')
-    .replace(/<\/\s*(p|div|h[1-4]|li|tr|blockquote)\s*>/gi, '\n')
-    .replace(/<\s*li[^>]*>/gi, '• ')
-    .replace(/<\s*t[dh][^>]*>/gi, '\t')
-    .replace(/<[^>]+>/g, '')
+  const source = String(html ?? '');
+  const links = preserveLinks ? [] : null;
+  const text = [];
+  let position = 0;
+  for (let start = source.indexOf('<'); start !== -1; start = source.indexOf('<', position)) {
+    const end = findTagEnd(source, start);
+    if (end === -1) break;
+    text.push(source.slice(position, start), plainTagText(source, start, end, links));
+    position = end + 1;
+  }
+  text.push(source.slice(position));
+  return text.join('')
     // Varlıklar TEK GEÇİŞTE çözülür. Zincirlenmiş `replaceAll` çağrıları
     // birbirinin çıktısı üzerinde çalışıyordu: `&amp;lt;` önce `&lt;` oluyor,
     // sonraki adım onu `<` yapıyordu; HTML'de `<` gösteren metin düz metin

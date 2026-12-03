@@ -353,18 +353,23 @@ async function abandonUnsentClaim(pool, claim) {
   }
 }
 
+function retryableSmtpReason(delivery, reason, signal, trigger) {
+  if (delivery.ok || delivery.deliveryMayHaveEscaped !== false) return null;
+  if (signal.aborted || reason === 'REMINDER_RUN_TIMEOUT') return 'REMINDER_RUN_TIMEOUT';
+  const connectionInterrupted = delivery.temporaryRejection !== false && ['SMTP_CONNECTION_FAILED', 'SMTP_TIMEOUT'].includes(reason);
+  if (connectionInterrupted || SMTP_CONFIGURATION_FAILURES.has(reason)) return reason;
+  return trigger !== 'BULK' && delivery.temporaryRejection === true ? 'SMTP_TEMPORARY_REJECTION' : null;
+}
+
 async function sendClaimedMessage(pool, id, email, message, send, signal, claim = null) {
   const delivery = signal.aborted
     ? { ok: false, code: 'REMINDER_RUN_TIMEOUT', deliveryMayHaveEscaped: false }
     : await transmitMessage(email, message, send, signal);
   const reason = safeReminderFailureCode(delivery.code);
-  const runTimedOut = signal.aborted || reason === 'REMINDER_RUN_TIMEOUT';
-  const connectionInterrupted = delivery.temporaryRejection !== false && ['SMTP_CONNECTION_FAILED', 'SMTP_TIMEOUT'].includes(reason);
-  const stop = runTimedOut || connectionInterrupted || SMTP_CONFIGURATION_FAILURES.has(reason);
-  const retryRecipient = claim?.trigger !== 'BULK' && delivery.temporaryRejection === true;
-  if (claim && !delivery.ok && delivery.deliveryMayHaveEscaped === false && (stop || retryRecipient)) {
+  const retry = claim && retryableSmtpReason(delivery, reason, signal, claim.trigger);
+  if (retry) {
     await abandonUnsentClaim(pool, claim);
-    return { deferred: true, stop, reason: runTimedOut ? 'REMINDER_RUN_TIMEOUT' : stop ? reason : 'SMTP_TEMPORARY_REJECTION' };
+    return { deferred: true, stop: retry !== 'SMTP_TEMPORARY_REJECTION', reason: retry };
   }
   if (delivery.ok) return finalizeConsolidatedDelivery(pool, id, 'SENT', null, delivery.acceptedAt);
   return delivery.deliveryMayHaveEscaped
@@ -525,29 +530,36 @@ async function recoverLegacyProgress(tasks, context, report) {
     deferLegacy(tasks, report);
     throw error;
   }
-  for (const result of recovered.results || []) {
+  recordLegacyRecovery(report, recovered);
+}
+
+function recordLegacyRecovery(report, {
+  results = [], failed = 0, deferred = 0, legacyDeferredUnknown = 0, skipped = 0, partial = 0, reason
+}) {
+  for (const result of results) {
     const accepted = result.acceptedThisRun || 0;
     report.emailsSent += accepted;
     if (accepted) report.tasksSent += 1;
     if (result.status === 'SKIPPED') add(report.legacySkippedReasons, result.reason);
     report.results.push(result);
   }
-  report.failed += recovered.failed || 0;
-  report.deferred += recovered.deferred || 0;
-  report.legacyDeferredUnknown += recovered.legacyDeferredUnknown || 0;
-  report.legacySkipped = recovered.skipped || 0;
-  report.legacyPartial = recovered.partial || 0;
-  if (['SETTINGS_CHANGED', 'DATABASE_QUERY_FAILED', 'REMINDER_RUN_TIMEOUT', 'SMTP_NOT_CONFIGURED'].includes(recovered.reason)) {
-    report.stopReason = recovered.reason;
+  report.failed += failed;
+  report.deferred += deferred;
+  report.legacyDeferredUnknown += legacyDeferredUnknown;
+  report.legacySkipped = skipped;
+  report.legacyPartial = partial;
+  if (['SETTINGS_CHANGED', 'DATABASE_QUERY_FAILED', 'REMINDER_RUN_TIMEOUT', 'SMTP_NOT_CONFIGURED'].includes(reason)) {
+    report.stopReason = reason;
   }
 }
 
 function finishRun(report, reason = report.stopReason) {
   reason ||= report.auditFailures ? 'REMINDER_AUDIT_FAILED' : null;
   const { stopReason: _stopReason, retryReason: _retryReason, smtpAttempts: _smtpAttempts, legacyPartial = 0, ...summary } = report;
-  const incomplete = report.failed || report.missingRecipients || report.skippedReasons.NO_ASSIGNEES
-    || report.skippedReasons.TASK_CLOSED || report.deferred || report.legacyDeferredUnknown || report.legacySkipped
-    || Object.keys(report.claimSkippedReasons).length || reason;
+  const incomplete = [
+    report.failed, report.missingRecipients, report.skippedReasons.NO_ASSIGNEES, report.skippedReasons.TASK_CLOSED,
+    report.deferred, report.legacyDeferredUnknown, report.legacySkipped, Object.keys(report.claimSkippedReasons).length, reason
+  ].some(Boolean);
   return reminderRunOutcome({
     ...summary, sent: report.tasksSent, partial: legacyPartial || (report.emailsSent && incomplete) ? 1 : 0,
     ...(reason ? { ok: false, reason } : {})

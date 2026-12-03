@@ -9,6 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 import {
   DEFAULT_CALENDAR,
@@ -50,19 +51,25 @@ const read = (relativePath) => readFileSync(new URL(`../${relativePath}`, import
 
 /* ── Yetkilendirme sınırı ───────────────────────────────────────── */
 
-test('hatırlatma yetkisi kurumsal erişimi YALNIZCA kurumsal projelerde sayar', () => {
-  const source = read('src/server/reminders/reminderAccess.js');
+test('hatırlatma yetkisi kurumsal erişimi YALNIZCA kurumsal projelerde sayar', async () => {
+  registerServerOnlyShim();
+  const { taskReminderAccessSql } = await import('../src/server/reminders/reminderAccess.js');
 
   // `MR_V_CorporateProjectAccess` ile `MR_V_CorporateProjects` AYRI kurumsal
   // kaynaklardan beslenir. Kaynak türü süzgeci olmadan, kodu yalnızca HR09'da
   // bulunan bir MANUEL proje, o projeyi hiç göremeyen kişilere hatırlatma
   // gönderme yetkisi (ve görev varlığı bilgisi) veriyordu.
-  const clause = /MR_V_CorporateProjectAccess a\s+WHERE p\.SourceType = 'CORPORATE'/;
-  assert.match(source, clause);
+  const individual = taskReminderAccessSql();
+  const bulk = taskReminderAccessSql({ actor: '@actorSicil', currentRole: true, holdLock: true });
+  const clause = /MR_V_CorporateProjectAccess a(?:\s+WITH \(HOLDLOCK\))?\s+WHERE p\.SourceType = 'CORPORATE'/;
+  assert.match(individual, clause);
+  assert.match(bulk, clause);
 
   // Görevi oluşturan kullanıcı anlık görüntüde görevi GÖRÜR; hatırlatma
   // yükleminde eksikti ve kendi görevi için FORBIDDEN alıyordu.
-  assert.match(source, /OR t\.CreatedBySicil = @sicil/);
+  assert.match(individual, /OR t\.CreatedBySicil = @sicil/);
+  assert.match(bulk, /OR t\.CreatedBySicil = @actorSicil/);
+  assert.match(bulk, /MR_UserRoles ur WITH \(HOLDLOCK\)[\s\S]+?ur\.Sicil = @actorSicil AND ur\.RoleCode = 'SYSTEM_ADMIN'/);
 });
 
 test('kurumsal erişim yüklemi her sunucu sorgusunda kaynak türü süzgecini taşır', () => {
