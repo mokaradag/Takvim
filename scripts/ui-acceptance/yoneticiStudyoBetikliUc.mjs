@@ -112,7 +112,9 @@ function sectionParagraphs(section, evidence, fallbackRef) {
 
 function writerResponse(messages) {
   const plan = jsonAfterPreamble(String(messages[1]?.content ?? ''));
-  if (!plan || !Array.isArray(plan.bolumler)) return null;
+  if (!Array.isArray(plan?.bolumler) || !plan.bolumler.length
+    || plan.bolumler.length > RICH_TEXT_LIMITS.maxSections
+    || plan.bolumler.some((section) => typeof section?.kimlik !== 'string' || !section.kimlik)) return null;
   const evidence = collectEvidence(messages);
   const fallbackRef = evidence[0]?.id ?? 'E1';
   const known = new Set(evidence.map((item) => item.id));
@@ -136,6 +138,27 @@ function writerResponse(messages) {
   });
 }
 
+/** Yeniden yazılan paragrafı kod noktası sınırında, mümkünse sözcük arasında ayırır. */
+function splitRefinementParagraph(text) {
+  const chars = Array.from(text);
+  const maxChars = RICH_TEXT_LIMITS.maxBlockChars;
+  if (chars.length <= maxChars) return [text];
+  const parts = [];
+  let start = 0;
+  while (start < chars.length) {
+    const hardEnd = Math.min(start + maxChars, chars.length);
+    let end = hardEnd;
+    if (hardEnd < chars.length) {
+      while (end > start && !/\s/u.test(chars[end])) end -= 1;
+      if (end === start) end = hardEnd;
+    }
+    parts.push(chars.slice(start, end).join('').trim());
+    start = end;
+    while (start < chars.length && /\s/u.test(chars[start])) start += 1;
+  }
+  return parts.filter(Boolean);
+}
+
 function refinementResponse(messages) {
   const task = jsonAfterPreamble(String(messages[1]?.content ?? ''));
   const last = String(messages.at(-1)?.content ?? '');
@@ -155,7 +178,8 @@ function refinementResponse(messages) {
     return JSON.stringify({ sozlesme: '4i-duzeltme-1', metin: rewrite(selection) || selection });
   }
   const body = last.slice(last.indexOf('\n') + 1);
-  const paragraphs = body.split(/\n\s*\n/u).map((text) => text.trim()).filter(Boolean).map(rewrite);
+  const paragraphs = body.split(/\n\s*\n/u).map((text) => text.trim()).filter(Boolean)
+    .flatMap((text) => splitRefinementParagraph(rewrite(text)));
   const groups = [];
   for (const paragraph of paragraphs) {
     const combined = [groups.at(-1), paragraph].filter(Boolean).join(' ');
@@ -165,7 +189,7 @@ function refinementResponse(messages) {
       groups.push(paragraph);
     }
   }
-  if (groups.length > MAX_PARAGRAPHS_PER_SECTION || groups.some((text) => Array.from(text).length > RICH_TEXT_LIMITS.maxBlockChars)) return null;
+  if (!groups.length || groups.length > MAX_PARAGRAPHS_PER_SECTION) return null;
   return JSON.stringify({ sozlesme: '4i-duzeltme-1', paragraflar: groups.map((metin) => ({ metin })) });
 }
 
@@ -188,17 +212,28 @@ const server = http.createServer((request, response) => {
     let body;
     try { body = JSON.parse(raw); } catch { return send(400, { error: { message: 'bad json' } }); }
     const id = ++sequence;
-    const messages = Array.isArray(body?.messages) ? body.messages : [];
-    const system = String(messages[0]?.content ?? '');
-    const refinement = String(messages[1]?.content ?? '').startsWith('DÜZELTME İSTEĞİ');
     const startedAt = Date.now();
-    const text = refinement ? refinementResponse(messages) : writerResponse(messages);
-    if (!text) { record({ id, purpose: 'unknown', ok: false }); return send(400, { error: { message: 'unsupported request' } }); }
+    let result;
+    try {
+      const messages = Array.isArray(body?.messages) ? body.messages : [];
+      const refinement = String(messages[1]?.content ?? '').startsWith('DÜZELTME İSTEĞİ');
+      const text = refinement ? refinementResponse(messages) : writerResponse(messages);
+      if (text) {
+        result = {
+          text, refinement, systemChars: String(messages[0]?.content ?? '').length, messages: messages.length,
+          // Bütçe tahmini için karakter sayısı tutulur, ileti içeriği günlüğe yazılmaz.
+          chars: messages.reduce((sum, message) => sum + String(message?.content ?? '').length, 0),
+          maxTokens: body.max_tokens ?? null
+        };
+      }
+    } catch {
+      // Geçersiz ileti veya plan tek bir isteği etkiler.
+    }
+    if (!result) { record({ id, purpose: 'unknown', ok: false }); return send(400, { error: { message: 'unsupported request' } }); }
+    const { text, refinement, ...sizes } = result;
     await sleep(refinement ? Math.min(DELAY, 2500) : DELAY);
     if (aborted) { record({ id, purpose: refinement ? 'refine' : 'write', ok: false, aborted: true }); return undefined; }
-    record({ id, purpose: refinement ? 'refine' : 'write', ok: true, ms: Date.now() - startedAt, systemChars: system.length, messages: messages.length,
-      // Canlı model çağrısından önce bütçe tahmini için yalnızca toplam karakter sayısı (içerik yazılmaz).
-      chars: messages.reduce((sum, message) => sum + String(message.content ?? '').length, 0), maxTokens: body.max_tokens ?? null });
+    record({ id, purpose: refinement ? 'refine' : 'write', ok: true, ms: Date.now() - startedAt, ...sizes });
     return send(200, {
       id: `chatcmpl-studyo-${id}`, object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: MODEL,
       choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],

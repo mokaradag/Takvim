@@ -1452,8 +1452,8 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
     SELECT pd.Sicil,
       NULLIF(LTRIM(RTRIM(pd.DisplayName)), N'') AS DisplayName,
       pd.Team,
-      NULLIF(LTRIM(RTRIM(pd.Unit)), N'') AS Unit,
-      NULLIF(LTRIM(RTRIM(pd.Department)), N'') AS Department,
+      pd.Unit,
+      pd.Department,
       pd.Directorate,
       CAST('SELF' AS varchar(20)) AS ScopeType
     FROM dbo.MR_V_PeopleDirectory pd
@@ -1462,8 +1462,8 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
     SELECT pd.Sicil,
       NULLIF(LTRIM(RTRIM(pd.DisplayName)), N'') AS DisplayName,
       pd.Team,
-      NULLIF(LTRIM(RTRIM(pd.Unit)), N'') AS Unit,
-      NULLIF(LTRIM(RTRIM(pd.Department)), N'') AS Department,
+      pd.Unit,
+      pd.Department,
       pd.Directorate,
       es.ScopeType
     FROM dbo.MR_V_ExecutiveScope es
@@ -1474,8 +1474,8 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
     SELECT pd.Sicil,
       NULLIF(LTRIM(RTRIM(pd.DisplayName)), N'') AS DisplayName,
       pd.Team,
-      NULLIF(LTRIM(RTRIM(pd.Unit)), N'') AS Unit,
-      NULLIF(LTRIM(RTRIM(pd.Department)), N'') AS Department,
+      pd.Unit,
+      pd.Department,
       pd.Directorate,
       CAST('ADMIN' AS varchar(20)) AS ScopeType
     FROM dbo.MR_V_PeopleDirectory pd
@@ -1484,17 +1484,27 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
   EligibleRoster AS (
     SELECT r.Sicil, r.DisplayName,
       CASE WHEN labelStart.Team > 0 THEN ${reportRosterTrim('r.Team', 'labelStart.Team')} END AS Team,
-      r.Unit, r.Department,
+      CASE WHEN labelStart.Unit > 0 THEN ${reportRosterTrim('r.Unit', 'labelStart.Unit')} END AS Unit,
+      CASE WHEN labelStart.Department > 0 THEN ${reportRosterTrim('r.Department', 'labelStart.Department')} END AS Department,
       CASE WHEN labelStart.Directorate > 0 THEN ${reportRosterTrim('r.Directorate', 'labelStart.Directorate')} END AS Directorate,
       r.ScopeType
     FROM RawRoster r
-    CROSS APPLY (VALUES (${TRIM_START_EXPR('r.Team')}, ${TRIM_START_EXPR('r.Directorate')})) labelStart(Team, Directorate)
+    CROSS APPLY (VALUES (
+      ${TRIM_START_EXPR('r.Team')}, ${TRIM_START_EXPR('r.Unit')}, ${TRIM_START_EXPR('r.Department')}, ${TRIM_START_EXPR('r.Directorate')}
+    )) labelStart(Team, Unit, Department, Directorate)
     WHERE (@rosterIncludeSelf = 1 OR (r.Sicil <> @sicil AND r.ScopeType <> 'SELF'))
       AND (LEN(@rosterScopeType) = 0 OR r.ScopeType = @rosterScopeType)
   ),
+  RosterPaths AS (
+    SELECT r.*, dir.DirectorateKey, dept.DepartmentKey,
+      CONCAT(dept.DepartmentKey, NCHAR(31), COALESCE(r.Unit, N'')) AS UnitKey
+    FROM EligibleRoster r
+    CROSS APPLY (VALUES (COALESCE(r.Directorate, N'__unassigned__'))) dir(DirectorateKey)
+    CROSS APPLY (VALUES (CONCAT(dir.DirectorateKey, NCHAR(31), COALESCE(r.Department, N'')))) dept(DepartmentKey)
+  ),
   FilteredRoster AS (
     SELECT r.Sicil, r.DisplayName, r.Team, r.Unit, r.Department, r.Directorate, r.ScopeType
-    FROM EligibleRoster r
+    FROM RosterPaths r
     WHERE (
         @rosterMode IN ('all', 'named_team_catalog')
         OR (@rosterMode = 'admin_catalog' AND @isAdmin = 1)
@@ -1510,15 +1520,15 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
           )
         ))
         OR (@rosterMode = 'org_unit' AND (
-          (LEN(@rosterHierarchyKey) > 0 AND CONCAT(COALESCE(r.Directorate, N'__unassigned__'), NCHAR(31), COALESCE(r.Department, N''), NCHAR(31), COALESCE(r.Unit, N'')) = @rosterHierarchyKey)
+          (LEN(@rosterHierarchyKey) > 0 AND r.UnitKey COLLATE Latin1_General_100_BIN2 = @rosterHierarchyKey)
           OR (LEN(@rosterHierarchyKey) = 0 AND r.Unit IS NOT NULL AND r.Unit COLLATE Turkish_100_CI_AI_WS = @rosterText)
         ))
         OR (@rosterMode = 'org_department' AND (
-          (LEN(@rosterHierarchyKey) > 0 AND CONCAT(COALESCE(r.Directorate, N'__unassigned__'), NCHAR(31), COALESCE(r.Department, N'')) = @rosterHierarchyKey)
+          (LEN(@rosterHierarchyKey) > 0 AND r.DepartmentKey COLLATE Latin1_General_100_BIN2 = @rosterHierarchyKey)
           OR (LEN(@rosterHierarchyKey) = 0 AND r.Department IS NOT NULL AND r.Department COLLATE Turkish_100_CI_AI_WS = @rosterText)
         ))
         OR (@rosterMode = 'org_directorate' AND (
-          (LEN(@rosterHierarchyKey) > 0 AND COALESCE(r.Directorate, N'__unassigned__') COLLATE Latin1_General_100_BIN2 = @rosterHierarchyKey)
+          (LEN(@rosterHierarchyKey) > 0 AND r.DirectorateKey COLLATE Latin1_General_100_BIN2 = @rosterHierarchyKey)
           OR (LEN(@rosterHierarchyKey) = 0 AND r.Directorate IS NOT NULL AND r.Directorate COLLATE Turkish_100_CI_AI_WS = @rosterText)
         ))
       )
@@ -1535,19 +1545,34 @@ ${REPORT_SCOPE_PROJECTS_UNBOUNDED}
     FROM FilteredRoster f
     GROUP BY f.Sicil
   ),
+  OrganizationOptions AS (
+    SELECT paths.ScopeType, paths.ScopeKey COLLATE Latin1_General_100_BIN2 AS ScopeKey,
+      ROW_NUMBER() OVER (PARTITION BY paths.ScopeType ORDER BY paths.ScopeKey COLLATE Latin1_General_100_BIN2) AS OptionNumber
+    FROM RosterPaths r
+    CROSS APPLY (VALUES
+      ('direktorluk', r.DirectorateKey), ('mudurluk', r.DepartmentKey), ('birim', r.UnitKey)
+    ) paths(ScopeType, ScopeKey)
+    WHERE @rosterMode = 'org_catalog'
+    GROUP BY paths.ScopeType, paths.ScopeKey COLLATE Latin1_General_100_BIN2
+    HAVING COUNT_BIG(DISTINCT r.Sicil) <= @catalogMaxMembers
+  ),
   RosterResults AS (
-    SELECT Sicil, DisplayName, Team, Unit, Department, Directorate, ScopeType
-    FROM DedupedRoster WHERE @rosterMode <> 'named_team_catalog'
+    SELECT Sicil, DisplayName, Team, Unit, Department, Directorate, ScopeType, CAST(NULL AS nvarchar(500)) AS ScopeKey
+    FROM DedupedRoster WHERE @rosterMode NOT IN ('named_team_catalog', 'org_catalog')
     UNION ALL
-    SELECT NULL, NULL, Team, NULL, NULL, NULL, NULL
+    SELECT NULL, NULL, Team COLLATE Latin1_General_100_BIN2, NULL, NULL, NULL, NULL, NULL
     FROM DedupedRoster
     WHERE @rosterMode = 'named_team_catalog' AND Team IS NOT NULL
-    GROUP BY Team
-    HAVING COUNT_BIG(*) <= @namedTeamMaxMembers
+    GROUP BY Team COLLATE Latin1_General_100_BIN2
+    HAVING COUNT_BIG(*) <= @catalogMaxMembers
+    UNION ALL
+    SELECT NULL, NULL, NULL, NULL, NULL, NULL, ScopeType, ScopeKey
+    FROM OrganizationOptions
+    WHERE OptionNumber <= @catalogMaxRows
   )
-  SELECT TOP (@maxRosterRows) Sicil, DisplayName, Team, Unit, Department, Directorate, ScopeType
+  SELECT TOP (@maxRosterRows) Sicil, DisplayName, Team, Unit, Department, Directorate, ScopeType, ScopeKey
   FROM RosterResults
-  ORDER BY Sicil, Team;
+  ORDER BY Sicil, Team, ScopeType, ScopeKey;
   DROP TABLE #AiScopeProjects;`;
 
 /**

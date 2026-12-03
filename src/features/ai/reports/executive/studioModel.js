@@ -79,17 +79,20 @@ function stable(value) {
 }
 
 /** İki yapılandırmanın üretimi etkileyen içerikte aynı olup olmadığı (boş alanlar yok sayılır). */
-export function sameStudioConfig(left, right) {
+export function sameStudioConfig(left, right, { now = new Date() } = {}) {
   if (!left || !right) return false;
   const canonical = (config) => {
     const yazim = { ...config.yazim, kapali_bolumler: [...(config.yazim?.kapali_bolumler ?? [])].sort() };
-    const selection = config.istek?.gorev_secimi;
-    if (!Array.isArray(selection?.odaklar)) return { ...config, yazim };
-    if ((selection.oncelik ?? 'tum') === 'tum' && selection.odaklar.length === 0) {
-      return { ...config, yazim, istek: { ...config.istek, gorev_secimi: null } };
+    const istek = { ...config.istek };
+    const period = preflightStudioConfig(config, { now }).normalized?.istek.donem;
+    if (period) istek.donem = { baslangic: period.baslangic, bitis: period.bitis };
+    const selection = istek.gorev_secimi;
+    if (Array.isArray(selection?.odaklar)) {
+      const order = (a, b) => REPORT_TASK_FOCUS_LENSES.indexOf(a) - REPORT_TASK_FOCUS_LENSES.indexOf(b);
+      istek.gorev_secimi = (selection.oncelik ?? 'tum') === 'tum' && selection.odaklar.length === 0
+        ? null : { ...selection, odaklar: [...selection.odaklar].sort(order) };
     }
-    const order = (a, b) => REPORT_TASK_FOCUS_LENSES.indexOf(a) - REPORT_TASK_FOCUS_LENSES.indexOf(b);
-    return { ...config, yazim, istek: { ...config.istek, gorev_secimi: { ...selection, odaklar: [...selection.odaklar].sort(order) } } };
+    return { ...config, istek, yazim };
   };
   return JSON.stringify(stable(canonical(left))) === JSON.stringify(stable(canonical(right)));
 }

@@ -177,8 +177,8 @@ export function validateStudioConfig(input, { now = undefined, today = null } = 
   rejectUnknown(kunyeRaw, ['baslik', 'alt_baslik'], '$.kunye');
   const title = normalizeUntrustedShortText(kunyeRaw.baslik, STUDIO_TITLE_MAX_CHARS);
   const subtitle = normalizeUntrustedShortText(kunyeRaw.alt_baslik, STUDIO_SUBTITLE_MAX_CHARS);
-  if (!title.ok || /[\uFFFE\uFFFF]/u.test(title.value ?? '')) throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Rapor başlığı geçersiz ya da çok uzun.', ['$.kunye.baslik:invalid']);
-  if (!subtitle.ok || /[\uFFFE\uFFFF]/u.test(subtitle.value ?? '')) throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Alt başlık geçersiz ya da çok uzun.', ['$.kunye.alt_baslik:invalid']);
+  if (!title.ok) throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Rapor başlığı geçersiz ya da çok uzun.', ['$.kunye.baslik:invalid']);
+  if (!subtitle.ok) throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Alt başlık geçersiz ya da çok uzun.', ['$.kunye.alt_baslik:invalid']);
 
   return Object.freeze({
     sema: STUDIO_CONFIG_SCHEMA,

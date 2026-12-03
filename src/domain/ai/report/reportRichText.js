@@ -89,12 +89,17 @@ export function sanitizeRichTextInput(text) {
   return wellFormed.normalize('NFC').replace(LINE_BREAKS, ' ').replace(/\t/gu, ' ').replace(STRIPPABLE_CHARS, '');
 }
 
+/** Boşluk veya görünmez işaretlerden farklı, görünür rapor içeriği. */
+export function hasRenderableReportText(text) {
+  return RENDERABLE_CHAR.test(text);
+}
+
 /** Boş paragraflar yalnızca iki numaralı listeyi ayırdığında belge yapısının parçasıdır. */
 export function compactRichTextBlocks(blocks) {
   const kept = [];
   let separator = false;
   for (const block of blocks) {
-    if (!RENDERABLE_CHAR.test(block.parcalar.map((run) => run.metin).join(''))) {
+    if (!hasRenderableReportText(richTextBlockText(block))) {
       separator ||= block.tur === 'paragraf';
       continue;
     }
@@ -164,7 +169,7 @@ export function validateRichTextDocument(document, { sectionIds }) {
       const text = parcalar.map((run) => run.metin).join('');
       const limit = block.tur === 'alt_baslik' ? RICH_TEXT_LIMITS.maxHeadingChars : RICH_TEXT_LIMITS.maxBlockChars;
       if (codePoints(text) > limit) throw new RichTextError('RICH_TEXT_LIMIT', blockPath);
-      if (RENDERABLE_CHAR.test(text)) totalChars += codePoints(text);
+      if (hasRenderableReportText(text)) totalChars += codePoints(text);
       return { tur: block.tur, parcalar };
     });
     let highlight = null;
@@ -174,7 +179,7 @@ export function validateRichTextDocument(document, { sectionIds }) {
       if (typeof raw !== 'string' || !raw.isWellFormed() || FORBIDDEN_RUN_CHARS.test(raw)) throw new RichTextError('RICH_TEXT_TEXT', `${path}.one_cikan_tespit`);
       const normalized = raw.normalize('NFC').trim();
       if (codePoints(normalized) > RICH_TEXT_LIMITS.maxHighlightChars) throw new RichTextError('RICH_TEXT_LIMIT', `${path}.one_cikan_tespit`);
-      highlight = RENDERABLE_CHAR.test(normalized) ? normalized : null;
+      highlight = hasRenderableReportText(normalized) ? normalized : null;
       if (highlight) totalChars += codePoints(highlight);
     }
     return { kimlik: section.kimlik, bloklar: compactRichTextBlocks(blocks), one_cikan_tespit: highlight };
@@ -277,9 +282,17 @@ export function wordDiff(before, after, { maxTokens = 1600 } = {}) {
   const left = String(before ?? '');
   const right = String(after ?? '');
   if (left === right) return { parcalar: left ? [{ tur: 'ayni', metin: left }] : [], kesildi: false };
-  const tokenize = (text) => text.split(/(\s+)/u).filter((token) => token.length > 0);
-  const a = tokenize(left);
-  const b = tokenize(right);
+  const tokenize = (text) => {
+    let end = 0;
+    const words = Array.from(text.matchAll(/\S+/gu), ({ 0: word, index }) => {
+      const leading = text.slice(end, index);
+      end = index + word.length;
+      return { word, leading };
+    });
+    return { words, trailing: text.slice(end) };
+  };
+  const { words: a, trailing: trailingA } = tokenize(left);
+  const { words: b, trailing: trailingB } = tokenize(right);
   if (a.length > maxTokens || b.length > maxTokens) {
     return { parcalar: [{ tur: 'silinen', metin: left }, { tur: 'eklenen', metin: right }], kesildi: true };
   }
@@ -288,21 +301,41 @@ export function wordDiff(before, after, { maxTokens = 1600 } = {}) {
   const table = new Uint16Array(rows * cols);
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
-      table[i * cols + j] = a[i] === b[j] ? table[(i + 1) * cols + j + 1] + 1 : Math.max(table[(i + 1) * cols + j], table[i * cols + j + 1]);
+      table[i * cols + j] = a[i].word === b[j].word ? table[(i + 1) * cols + j + 1] + 1 : Math.max(table[(i + 1) * cols + j], table[i * cols + j + 1]);
     }
   }
   const parts = [];
   const push = (tur, metin) => {
+    if (!metin) return;
     const previous = parts.at(-1);
     if (previous?.tur === tur) previous.metin += metin;
     else parts.push({ tur, metin });
   };
+  const spaces = (oldSpace, newSpace) => {
+    if (oldSpace === newSpace) push('ayni', oldSpace);
+    else {
+      push('silinen', oldSpace);
+      push('eklenen', newSpace);
+    }
+  };
   let i = 0;
   let j = 0;
   while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { push('ayni', a[i]); i += 1; j += 1; } else if (table[(i + 1) * cols + j] >= table[i * cols + j + 1]) { push('silinen', a[i]); i += 1; } else { push('eklenen', b[j]); j += 1; }
+    if (a[i].word === b[j].word) {
+      spaces(a[i].leading, b[j].leading);
+      push('ayni', a[i].word);
+      i += 1;
+      j += 1;
+    } else if (table[(i + 1) * cols + j] >= table[i * cols + j + 1]) {
+      push('silinen', a[i].leading + a[i].word);
+      i += 1;
+    } else {
+      push('eklenen', b[j].leading + b[j].word);
+      j += 1;
+    }
   }
-  while (i < a.length) { push('silinen', a[i]); i += 1; }
-  while (j < b.length) { push('eklenen', b[j]); j += 1; }
+  for (const { leading, word } of a.slice(i)) push('silinen', leading + word);
+  for (const { leading, word } of b.slice(j)) push('eklenen', leading + word);
+  spaces(trailingA, trailingB);
   return { parcalar: parts, kesildi: false };
 }

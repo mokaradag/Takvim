@@ -468,7 +468,8 @@ async function queryReportScopeRoster(executor, scope, {
   text = '',
   hierarchyKey = '',
   scopeType = '',
-  namedTeamMaxMembers = 0
+  catalogMaxMembers = 0,
+  catalogMaxRows = 0
 } = {}) {
   const request = executor.request();
   request.input('sicil', sql.Int, scope.sicil);
@@ -481,7 +482,8 @@ async function queryReportScopeRoster(executor, scope, {
   request.input('rosterText', sql.NVarChar(500), text || '');
   request.input('rosterHierarchyKey', sql.NVarChar(500), hierarchyKey || '');
   request.input('rosterScopeType', sql.VarChar(20), scopeType || '');
-  request.input('namedTeamMaxMembers', sql.Int, namedTeamMaxMembers);
+  request.input('catalogMaxMembers', sql.Int, catalogMaxMembers);
+  request.input('catalogMaxRows', sql.Int, catalogMaxRows);
   const [rosterRows = []] = recordsets(await request.query(AI_TOOL_REPORT_SCOPE_ROSTER_SQL));
   return capped(rosterRows, maxRows);
 }
@@ -511,9 +513,22 @@ export async function readReportScopeRoster(executor, scope, options) {
 /** Kesik kişi listesinden bağımsız olarak, bütün yetkili kadrodan uygun adlandırılmış ekipleri seçer. */
 export async function readReportNamedTeamOptions(executor, scope, { maxRows, maxMembers }) {
   const { rows } = await queryReportScopeRoster(executor, scope, {
-    mode: 'named_team_catalog', includeSelf: false, maxRows, namedTeamMaxMembers: maxMembers
+    mode: 'named_team_catalog', includeSelf: false, maxRows, catalogMaxMembers: maxMembers
   });
   return rows.map((row) => String(row.Team));
+}
+
+/** Tam yetkili kadrodaki, rapor sınırına uyan örgüt yolu seçeneklerini her düzey için sınırlı okur. */
+export async function readReportOrganizationOptions(executor, scope, { maxRows, maxMembers }) {
+  const options = { direktorluk: [], mudurluk: [], birim: [] };
+  const { rows } = await queryReportScopeRoster(executor, scope, {
+    mode: 'org_catalog', includeSelf: scope.isAdmin, maxRows: maxRows * Object.keys(options).length,
+    catalogMaxRows: maxRows, catalogMaxMembers: maxMembers
+  });
+  for (const { ScopeType, ScopeKey } of rows) {
+    if (Object.hasOwn(options, ScopeType)) options[ScopeType].push(ScopeKey);
+  }
+  return options;
 }
 
 /**

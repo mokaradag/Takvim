@@ -23,7 +23,7 @@ export function StudioDownload({ draft, onDownload, onNew, onEdit }) {
     setState({ busy: true, result: null });
     try {
       const result = await onDownload({ signal: controller.signal });
-      if (requestRef.current === controller) setState({ busy: false, result });
+      if (requestRef.current === controller && !controller.signal.aborted) setState({ busy: false, result });
     } finally {
       if (requestRef.current === controller) {
         requestRef.current = null;

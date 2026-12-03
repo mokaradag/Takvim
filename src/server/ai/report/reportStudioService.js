@@ -14,7 +14,15 @@ import {
   REPORT_REFINEMENT_SELECTION_MAX_CHARS,
   ReportRefinementError
 } from '../../../domain/ai/report/reportRefinement.js';
-import { formatIstanbulTimestamp, REPORT_EVIDENCE_LIMITS, REPORT_EVIDENCE_TIMEOUT_MS, REPORT_EXACT_DIRECTORATE_PREFIX, ReportRequestError } from '../../../domain/ai/report/reportRequest.js';
+import {
+  formatIstanbulTimestamp,
+  normalizeReportScopeIdentifier,
+  REPORT_EVIDENCE_LIMITS,
+  REPORT_EVIDENCE_TIMEOUT_MS,
+  REPORT_EXACT_DIRECTORATE_PREFIX,
+  REPORT_NAMED_TEAM_PREFIX,
+  ReportRequestError
+} from '../../../domain/ai/report/reportRequest.js';
 import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount } from '../../../domain/ai/report/reportRichText.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
@@ -35,10 +43,10 @@ import { AiError } from '../aiErrors.js';
 import { getAiGateway } from '../aiRuntime.js';
 import { loadAiModelRegistry } from '../modelRegistryLoader.js';
 import { createToolTurnContext } from '../tools/toolContext.js';
-import { TOOL_ERROR_CODES, ToolError } from '../tools/toolErrors.js';
-import { readReportNamedTeamOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
+import { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } from '../tools/toolErrors.js';
+import { readReportNamedTeamOptions, readReportOrganizationOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
 import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx } from './reportDocx.js';
-import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_LIMIT_REASON, REPORT_SCOPE_ROSTER_MAX_ROWS, studioTeamSelector } from './reportEvidence.js';
+import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS } from './reportEvidence.js';
 import { loadStudioAssets, StudioAssetError } from './reportStudioAssets.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, validateStudioDocument } from './reportStudioDraft.js';
 import {
@@ -206,6 +214,12 @@ function orgLabel(key, level) {
   return { etiket: name, ust: parts.slice(0, -1).filter(Boolean).join(' › ') || null };
 }
 
+function scopeOption(level, key, label) {
+  const prefix = { ekip: REPORT_NAMED_TEAM_PREFIX, direktorluk: REPORT_EXACT_DIRECTORATE_PREFIX }[level] ?? '';
+  const deger = prefix + key;
+  return normalizeReportScopeIdentifier(level, deger, { studioTeamSelectors: true }) === deger ? [{ deger, ...label }] : [];
+}
+
 function collate(list) {
   return list.sort((a, b) => a.etiket.localeCompare(b.etiket, 'tr-TR') || String(a.deger).localeCompare(String(b.deger)));
 }
@@ -240,6 +254,7 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
   const turn = createToolTurnContext({ sicil, now: deps.now(), ...deps.toolContext });
   turn.beginRound();
   const { auth, scope } = await turn.authorization(bounded);
+  const initialEpoch = turn.authorizationEpoch();
   const projectResult = await turn.sql(bounded, (executor) => readReportProjectOptions(executor, scope, { maxRows: MAX_PROJECT_OPTIONS }));
   const rosterResult = await turn.sql(bounded, (executor) => readReportScopeRoster(executor, scope, { maxRows: MAX_ROSTER_OPTIONS + 1, mode: 'all', includeSelf: true }));
   const self = rosterResult.members.find((member) => member.sicil === sicil) ?? null;
@@ -260,24 +275,33 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     ust: row.ProjectCode ? String(row.ProjectCode) : null,
     erisim: row.AccessLevel === 'FULL' ? 'tam' : (row.HasReadGrant ? 'okuma' : 'kismi')
   })).filter((row) => row.deger));
-  const fullTeamAvailable = executive && !rosterResult.truncated && managed.length > 0 && managed.length <= REPORT_SCOPE_ROSTER_MAX_ROWS;
+  const managedRosterOverLimit = rosterResult.truncated || managed.length > MAX_ROSTER_OPTIONS;
+  const fullTeamAvailable = executive && !managedRosterOverLimit && managed.length > 0;
   let teamNames = [];
-  if (executive && rosterResult.truncated) {
+  if (executive && managedRosterOverLimit) {
     teamNames = await turn.sql(bounded, (executor) => readReportNamedTeamOptions(executor, scope, {
       maxRows: MAX_ROSTER_OPTIONS, maxMembers: REPORT_SCOPE_ROSTER_MAX_ROWS
     }));
   } else if (executive) {
-    const counts = new Map();
-    for (const { team } of managed) if (team) counts.set(team, (counts.get(team) ?? 0) + 1);
-    teamNames = [...counts].filter(([, count]) => count <= REPORT_SCOPE_ROSTER_MAX_ROWS).map(([team]) => team);
+    teamNames = [...new Set(managed.map(({ team }) => team).filter(Boolean))];
   }
-  const teams = collate(teamNames.map((team) => ({ deger: studioTeamSelector(team), etiket: team, ust: null })));
+  const teams = collate(teamNames.flatMap((team) => scopeOption('ekip', team, { etiket: team, ust: null })));
   const orgPool = admin ? catalog.members : managed;
+  // Kişi listesi kesildiyse yol üyeliği ve sınırı tam yetkili kadrodan hesaplanır.
+  const orgKeys = (executive || admin) && (admin ? catalog.truncated : managedRosterOverLimit)
+    ? await turn.sql(bounded, (executor) => readReportOrganizationOptions(executor, scope, {
+      maxRows: MAX_ROSTER_OPTIONS, maxMembers: REPORT_SCOPE_ROSTER_MAX_ROWS
+    }))
+    : null;
   const orgOptions = (level) => (executive || admin
-    ? collate([...new Set(orgPool.map((member) => orgKey(member, level)))].map((key) => ({
-      deger: level === 'direktorluk' ? REPORT_EXACT_DIRECTORATE_PREFIX + key : key, ...orgLabel(key, level)
-    })))
+    ? collate((orgKeys?.[level] ?? [...new Set(orgPool.map((member) => orgKey(member, level)))])
+      .flatMap((key) => scopeOption(level, key, orgLabel(key, level))))
     : []);
+  await turn.revalidateAuthorization(bounded);
+  bounded.throwIfAborted();
+  if (turn.authorizationEpoch() !== initialEpoch) {
+    throw new ServerPersistenceError('AUTHORIZATION_CHANGED', 'Kapsam seçenekleri hazırlanırken yetki kapsamı değişti.', { status: 409 });
+  }
   return {
     ...base,
     modeller: models,
@@ -292,7 +316,7 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     },
     kapsamUyarilari: {
       projeListesiKisaltildi: projectResult.truncated,
-      kadroListesiKisaltildi: rosterResult.truncated || catalog.truncated || managed.length > MAX_ROSTER_OPTIONS
+      kadroListesiKisaltildi: managedRosterOverLimit || catalog.truncated
     },
     kisayollar: studioPeriodShortcuts(today)
   };
@@ -316,6 +340,21 @@ function isCancellation(error, signal) {
   return signal?.aborted || error?.name === 'AbortError' || (error instanceof AiError && error.code === AI_ERROR_CODES.AI_CANCELLED);
 }
 
+export function normalizeStudioFailure(error) {
+  if (error?.name === 'TimeoutError' || error instanceof ToolSqlBudgetError) return new AiError(AI_ERROR_CODES.AI_TIMEOUT);
+  if (!(error instanceof ToolError)) return error;
+  switch (error.code) {
+    case TOOL_ERROR_CODES.TIMEOUT:
+      return new AiError(AI_ERROR_CODES.AI_TIMEOUT);
+    case TOOL_ERROR_CODES.BUSY:
+      return new AiError(AI_ERROR_CODES.AI_BUSY);
+    case TOOL_ERROR_CODES.DATABASE_UNAVAILABLE:
+      return new ServerPersistenceError('DATABASE_UNAVAILABLE', 'Rota verisine şu anda ulaşılamıyor.');
+    default:
+      return error;
+  }
+}
+
 const AUTH_CHANGE_CODES = new Set(['AUTHORIZATION_CHANGED', 'UNAUTHORIZED', 'FORBIDDEN', 'SESSION_REQUIRED']);
 const SCOPE_LOSS_TOOL_CODES = new Set(['NOT_FOUND', 'UNSUPPORTED_SCOPE', 'INVALID_ARGUMENTS']);
 
@@ -334,10 +373,9 @@ async function revalidateEntry(entry, deps, signal) {
     if (isCancellation(error, signal)) throw error;
     if (error instanceof ServerPersistenceError && !(error instanceof AiError) && AUTH_CHANGE_CODES.has(error.code)) return 'yetki';
     if (error instanceof ToolError && SCOPE_LOSS_TOOL_CODES.has(error.code)) return 'yetki';
-    if (error instanceof ToolError && error.code === TOOL_ERROR_CODES.RESULT_TOO_LARGE
-      && error.details.includes(REPORT_SCOPE_ROSTER_LIMIT_REASON)) return 'kanit';
+    if (error instanceof ToolError && error.code === TOOL_ERROR_CODES.RESULT_TOO_LARGE) return 'kanit';
     if (error instanceof ReportRequestError) return 'kanit';
-    throw error;
+    throw normalizeStudioFailure(error);
   }
 }
 
@@ -382,6 +420,15 @@ function requireVersion(entry, body) {
   if (!Number.isSafeInteger(body?.surum) || body.surum < 1) throw invalidRequest('surum');
   if (body.surum !== entry.surum) {
     throw new StudioError('STUDIO_VERSION_CONFLICT', 'Taslak başka bir pencerede değiştirildi. Güncel sürümü yükleyin.', { surum: entry.surum });
+  }
+}
+
+function requireReviewVersion(entry, body) {
+  if (!Number.isSafeInteger(body.incelemeSurumu) || body.incelemeSurumu < 1) throw invalidRequest('incelemeSurumu');
+  if (body.incelemeSurumu !== entry.incelemeSurumu) {
+    throw new StudioError('STUDIO_VERSION_CONFLICT', 'Taslağın inceleme durumu başka bir pencerede değiştirildi. Güncel sürümü yükleyin.', {
+      surum: entry.surum, incelemeSurumu: entry.incelemeSurumu
+    });
   }
 }
 
@@ -569,6 +616,7 @@ function draftView(entry, style, now) {
     sema: STUDIO_DRAFT_VIEW_SCHEMA,
     kimlik: entry.id,
     surum: entry.surum,
+    incelemeSurumu: entry.incelemeSurumu,
     durum: approved ? 'onaylandi' : 'taslak',
     olusturma: new Date(entry.olusturma).toISOString(),
     sonaErme: new Date(entry.sonaErme).toISOString(),
@@ -636,6 +684,7 @@ function statusView(entry, now = Date.now()) {
   return {
     kimlik: entry.id,
     surum: entry.surum,
+    incelemeSurumu: entry.incelemeSurumu,
     durum: approved ? 'onaylandi' : 'taslak',
     bolumler: entry.belge.bolumler.map((section) => ({
       kimlik: section.kimlik, duzenlendi: edited.has(section.kimlik), incelendi: sectionReviewed(entry, section), sozcuk: richTextWordCount(section)
@@ -732,6 +781,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     stage('plan', 'basladi');
     const revalidateForWriter = async ({ signal: revalidationSignal } = {}) => {
       const status = await revalidateEntry(evidenceContext, deps, revalidationSignal ?? signal);
+      if (status === 'kanit') throw draftInvalidationError(status);
       return status === 'ok';
     };
     let written;
@@ -784,6 +834,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       belge: originalDocument,
       ozgunBelge: originalDocument,
       surum: 1,
+      incelemeSurumu: 1,
       inceleme: new Map(),
       onay: null,
       duzeltmeSayisi: 0,
@@ -843,15 +894,15 @@ function changedAgainst(previous, next) {
 }
 
 /**
- * Düzenleme ve inceleme durumunu kaydeder. İçerik döndürmez (yalnızca sürüm ve durum). Beklenen sürüm uyuşmazsa
- * (ikinci sekme, geç kayıt) çatışma döner ve hiçbir değişiklik uygulanmaz.
+ * Düzenleme ve inceleme durumunu kaydeder. İçerik sürümü, inceleme değişikliklerinde aynı kalır. İnceleme işlemi
+ * ayrıca kendi sürümünü doğrular; geç gelen kayıt güncel inceleme kararını değiştiremez.
  */
 export async function saveStudioDraft({ draftId, body, deps: overrides = null }) {
   const deps = withDeps(overrides);
   const sicil = await trustedSicil(deps);
   requireStudio(deps);
   const entry = lookup(draftId, sicil, deps);
-  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'belge', 'inceleme', 'geriYukle'].includes(key))) throw invalidRequest('govde');
+  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'incelemeSurumu', 'belge', 'inceleme', 'geriYukle'].includes(key))) throw invalidRequest('govde');
   requireVersion(entry, body);
   let nextDocument = null;
   let reason = 'elle';
@@ -873,12 +924,14 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
   const reviews = [];
   if (body.inceleme !== undefined) {
     if (!Array.isArray(body.inceleme) || body.inceleme.length > 12) throw invalidRequest('inceleme');
+    if (body.inceleme.length) requireReviewVersion(entry, body);
     for (const item of body.inceleme) {
       const section = isPlainObject(item) ? (nextDocument ?? entry.belge).bolumler.find((candidate) => candidate.kimlik === item.bolum) : null;
       if (!section || typeof item.incelendi !== 'boolean' || Object.keys(item).some((key) => !['bolum', 'incelendi'].includes(key))) throw invalidRequest('inceleme');
       reviews.push({ section, reviewed: item.incelendi });
     }
   }
+  let reviewChanged = false;
   if (nextDocument) {
     const changed = changedAgainst(entry.belge, nextDocument);
     if (changed.length) {
@@ -887,17 +940,23 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       // İçeriği değişen bölümün incelemesi ve taslağın onayı geçerliliğini yitirir.
       for (const id of changed) entry.inceleme.delete(id);
       entry.onay = null;
+      reviewChanged = true;
       addRevision(entry, reason, changed, deps.now().getTime());
     }
   }
   for (const { section, reviewed } of reviews) {
     if (reviewed) {
-      entry.inceleme.set(section.kimlik, richTextSectionKey(section));
+      const key = richTextSectionKey(section);
+      if (entry.inceleme.get(section.kimlik) !== key) {
+        entry.inceleme.set(section.kimlik, key);
+        reviewChanged = true;
+      }
     } else {
-      entry.inceleme.delete(section.kimlik);
+      if (entry.inceleme.delete(section.kimlik) || entry.onay) reviewChanged = true;
       entry.onay = null;
     }
   }
+  if (reviewChanged) entry.incelemeSurumu += 1;
   return statusView(entry, deps.now().getTime());
 }
 
@@ -988,6 +1047,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     const maxOutputTokens = Math.min(REFINEMENT_MAX_OUTPUT_TOKENS, Math.ceil(words * 1.5) * 6 + 1500 + REFINEMENT_REASONING_HEADROOM_TOKENS);
     let invalidation = null;
     let result;
+    let postStatus;
     try {
       result = await deps.gateway().completeChat({
         profile,
@@ -1004,19 +1064,22 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
             invalidation = status;
             throw new AiError(AI_ERROR_CODES.AI_CANCELLED);
           }
-          // Hak, sağlayıcıya gönderim anında düşülür: başarısız yanıt da model maliyeti doğurur.
+        },
+        onProviderAttempt: () => {
+          // Son süre denetiminden sonra, sağlayıcı denemesi başlarken bir hak düşülür.
           lookup(draftId, sicil, deps);
           requireVersion(entry, body);
           entry.duzeltmeSayisi += 1;
         }
       });
+      lookup(draftId, sicil, deps);
+      postStatus = await revalidateEntry(entry, deps, refinementSignal);
     } catch (error) {
       lookup(draftId, sicil, deps);
       if (invalidation) throw invalidated(entry, invalidation);
       throw error;
     }
-    lookup(draftId, sicil, deps);
-    requireValid(entry, await revalidateEntry(entry, deps, refinementSignal), deps, refinementSignal);
+    requireValid(entry, postStatus, deps, refinementSignal);
     requireVersion(entry, body);
     const identity = assessReportWriterModelIdentity(result);
     throwIfAbnormalFinishReason(result.finishReason);
@@ -1059,10 +1122,12 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   const sicil = await trustedSicil(deps);
   requireStudio(deps);
   const candidate = lookup(draftId, sicil, deps);
-  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'beyan'].includes(key)) || body.beyan !== true) throw invalidRequest('beyan');
+  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'incelemeSurumu', 'beyan'].includes(key)) || body.beyan !== true) throw invalidRequest('beyan');
   requireVersion(candidate, body);
+  requireReviewVersion(candidate, body);
   const entry = requireValid(candidate, await revalidateEntry(candidate, deps, signal), deps, signal);
   requireVersion(entry, body);
+  requireReviewVersion(entry, body);
   const pending = entry.belge.bolumler.filter((section) => section.bloklar.length && !sectionReviewed(entry, section)).map((section) => section.kimlik);
   if (pending.length) throw new StudioError('STUDIO_REVIEW_INCOMPLETE', 'Onaydan önce bütün bölümler incelenmelidir.', { bolumler: pending });
   if (!approvalValid(entry)) {

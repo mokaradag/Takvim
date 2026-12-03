@@ -10,6 +10,7 @@ import {
   REPORT_NAMED_TEAM_PREFIX,
   REPORT_EVIDENCE_SCHEMA,
   REPORT_REQUEST_LIMITS,
+  REPORT_TEAM_SCOPE_ALIASES,
   ReportRequestError,
   validateExecutiveReportRequest
 } from '../../../domain/ai/report/reportRequest.js';
@@ -82,23 +83,6 @@ const ORG_LEVEL_META = Object.freeze({
   mudurluk: Object.freeze({ field: 'department', orgLevel: 'department', rosterMode: 'org_department', teamLevel: 'department', sqlTeamLevel: TEAM_LEVELS.department }),
   direktorluk: Object.freeze({ field: 'directorate', orgLevel: 'directorate', rosterMode: 'org_directorate', teamLevel: 'directorate', sqlTeamLevel: TEAM_LEVELS.directorate })
 });
-
-const TEAM_LEVEL_ALIASES = Object.freeze({
-  unit: TEAM_LEVELS.unit,
-  birim: TEAM_LEVELS.unit,
-  department: TEAM_LEVELS.department,
-  mudurluk: TEAM_LEVELS.department,
-  'müdürlük': TEAM_LEVELS.department,
-  directorate: TEAM_LEVELS.directorate,
-  direktorluk: TEAM_LEVELS.directorate,
-  'direktörlük': TEAM_LEVELS.directorate
-});
-
-// `foldText` Türkçe diakritikleri kaldırdığından tam ekip takma adları normalleştirilmiş biçimde tutulur.
-const FULL_TEAM_ALIASES = new Set(['ekibim', 'tum_ekip', 'tum ekip', 'team']);
-export function studioTeamSelector(team) {
-  return REPORT_NAMED_TEAM_PREFIX + team;
-}
 
 export const REPORT_SCOPE_ROSTER_MAX_ROWS = 500;
 export const REPORT_SCOPE_ROSTER_LIMIT_REASON = 'REPORT_SCOPE_ROSTER_LIMIT';
@@ -340,8 +324,10 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
   const selectorPrefix = explicitTeam ? REPORT_NAMED_TEAM_PREFIX : exactDirectorate ? REPORT_EXACT_DIRECTORATE_PREFIX : '';
   const requested = kimlikler[0].slice(selectorPrefix.length);
   const folded = foldText(requested);
-  const requestedLevel = !explicitTeam && Object.hasOwn(TEAM_LEVEL_ALIASES, folded) ? TEAM_LEVEL_ALIASES[folded] : null;
-  const fullTeam = !explicitTeam && FULL_TEAM_ALIASES.has(folded);
+  const teamAlias = tur === 'ekip' && !explicitTeam && Object.hasOwn(REPORT_TEAM_SCOPE_ALIASES, folded)
+    ? REPORT_TEAM_SCOPE_ALIASES[folded] : null;
+  const requestedLevel = TEAM_LEVELS[teamAlias] ?? null;
+  const fullTeam = teamAlias === 'all';
   const numericPersonMatch = (() => {
     if (tur !== 'kisi' || !/^\d+$/u.test(requested)) return null;
     const num = Number(requested);

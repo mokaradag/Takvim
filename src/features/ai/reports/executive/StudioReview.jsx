@@ -26,7 +26,7 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
   const [busy, setBusy] = useState(false);
   const approved = draft.durum === 'onaylandi';
   const allReviewed = reviewedCount === reviewable.length && reviewable.length > 0;
-  const statementKey = `${draft.kimlik}/${draft.surum}/${reviewedCount}`;
+  const statementKey = `${draft.kimlik}/${draft.surum}/${draft.incelemeSurumu}`;
   const statementAccepted = allReviewed && statement === statementKey;
 
   useEffect(() => { setMode('metin'); setShowEvidence(false); }, [selected]);
@@ -56,7 +56,7 @@ export function StudioReview({ draft, doc, readOnly, onReviewed, onApprove, onEd
     if (!statementAccepted || busy || readOnly) return;
     setBusy(true);
     try {
-      await onApprove(draft.surum);
+      await onApprove(draft.surum, draft.incelemeSurumu);
     } finally {
       setBusy(false);
     }

@@ -7,7 +7,7 @@ import { boundedExecutor } from '../../observability/boundedExecution.js';
 import { createAiDeadline, raceWithAbort } from '../aiDeadline.js';
 import { buildRotaScope } from './rota/rotaScope.js';
 import { TOOL_LIMITS } from './toolLimits.js';
-import { TOOL_ERROR_CODES, ToolError } from './toolErrors.js';
+import { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } from './toolErrors.js';
 import { toolSqlGate } from './toolSqlGate.js';
 import { authorizationFingerprint, currentProjectRank, decodeAuthorizationPopulation, evidenceTaskReferences, PROJECT_ACCESS_RANK, savedEvidenceRequirements, scopedEvidenceAuthorization } from './evidenceAuthorization.js';
 import { readProjectSearch, readVisibleTasks, readWbsVisibility } from './rota/rotaToolStore.js';
@@ -46,14 +46,14 @@ export function createToolTurnContext({
   const today = businessDate(now);
 
   async function withSql(signal, work, { authorizationOnly = false } = {}) {
-    if (!authorizationOnly && state.sqlMs >= limits.maxCumulativeSqlMs) throw new ToolError(TOOL_ERROR_CODES.LIMIT_EXCEEDED);
+    if (!authorizationOnly && state.sqlMs >= limits.maxCumulativeSqlMs) throw new ToolSqlBudgetError();
     const pool = await raceWithAbort(() => getPool(), signal);
     let admitted = false;
     waiting.add(signal);
     try { return await gate.run(sicil, signal, async (track) => {
       admitted = true;
       waiting.delete(signal);
-      if (!authorizationOnly && state.sqlMs >= limits.maxCumulativeSqlMs) throw new ToolError(TOOL_ERROR_CODES.LIMIT_EXCEEDED);
+      if (!authorizationOnly && state.sqlMs >= limits.maxCumulativeSqlMs) throw new ToolSqlBudgetError();
       const admittedAt = clock();
       const remainingMs = authorizationOnly ? limits.callTimeoutMs : Math.max(1, limits.maxCumulativeSqlMs - state.sqlMs);
       const cumulativeDeadline = createAiDeadline({ timeoutMs: remainingMs, parentSignal: signal, now: clock });
@@ -62,7 +62,7 @@ export function createToolTurnContext({
         return await work(boundedExecutor(pool, cumulativeDeadline.signal, { track }), track, cumulativeDeadline.signal);
       } catch (error) {
         if (signal.aborted) throw signal.reason;
-        if (cumulativeDeadline.failure()) throw new ToolError(TOOL_ERROR_CODES.LIMIT_EXCEEDED);
+        if (cumulativeDeadline.failure()) throw new ToolSqlBudgetError();
         throw error;
       } finally {
         cumulativeDeadline.dispose();

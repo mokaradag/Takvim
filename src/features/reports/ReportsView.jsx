@@ -1,6 +1,6 @@
 'use client';
 import { TaskActivitiesView } from './TaskActivitiesView.jsx';
-import React, { lazy, Suspense, useMemo as useMemo2, useState as useState2 } from 'react';
+import React, { useMemo as useMemo2, useState as useState2 } from 'react';
 import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
 import { Icons } from '../../components/icons';
 import { PRIORITIES, normalizePriorityId } from '../../domain/constants';
@@ -13,6 +13,7 @@ import { useTasks } from '../../state/hooks';
 import { selectOverdueAging } from '../dashboard/planHealth.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
+import StudioLazyPanel from './StudioLazyPanel.jsx';
 import {
   DEFAULT_DATE_RANGE_PRESET,
   describeDateRange,
@@ -23,7 +24,7 @@ import {
 /* Rapor görünümü.*/
 const BASE_REPORT_TABS = [{ id: 'performance', label: 'Performans' }, { id: 'activities', label: 'Görev Hareketleri' }];
 // Yönetici Rapor Stüdyosu (4I-D) yalnızca sekmesi ilk açıldığında yüklenir; diğer rapor sekmelerinin paketine girmez.
-const ExecutiveReportStudio = lazy(() => import('../ai/reports/executive/ExecutiveReportStudio.jsx'));
+const loadExecutiveReportStudio = () => import('../ai/reports/executive/ExecutiveReportStudio.jsx');
 
 export function ReportsView() {
   const [tab, setTab] = useState2('performance');
@@ -74,9 +75,9 @@ export function ReportsView() {
       {activityVisited && <TaskActivitiesView active={tab === 'activities'} />}
     </div>
     {studioEnabled && <div role="tabpanel" id="report-panel-executive" aria-labelledby="report-tab-executive" hidden={tab !== 'executive'}>
-      {studioVisited && <Suspense fallback={<div className="ers-loading" role="status"><span className="ers-loading-bar" aria-hidden="true"><span /></span><span>Stüdyo yükleniyor…</span></div>}>
-        <ExecutiveReportStudio active={tab === 'executive'} />
-      </Suspense>}
+      {studioVisited && <StudioLazyPanel load={loadExecutiveReportStudio} errorTitle="Stüdyo yüklenemedi"
+        fallback={<div className="ers-loading" role="status"><span className="ers-loading-bar" aria-hidden="true"><span /></span><span>Stüdyo yükleniyor…</span></div>}
+        panelProps={{ active: tab === 'executive' }} />}
     </div>}
   </div>;
 }

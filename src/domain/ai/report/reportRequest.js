@@ -83,6 +83,19 @@ const ALLOWED_SCOPE_FIELDS = new Set(['tur', 'kimlikler']);
 const ALLOWED_EVIDENCE_SCOPE_FIELDS = new Set([...ALLOWED_SCOPE_FIELDS, 'secici']);
 export const REPORT_NAMED_TEAM_PREFIX = 'ekip:';
 export const REPORT_EXACT_DIRECTORATE_PREFIX = 'direktorluk:';
+// Ekip takma adları Türkçe diakritikler kaldırıldıktan sonra çözümlenir.
+export const REPORT_TEAM_SCOPE_ALIASES = Object.freeze({
+  ekibim: 'all',
+  tum_ekip: 'all',
+  'tum ekip': 'all',
+  team: 'all',
+  unit: 'unit',
+  birim: 'unit',
+  department: 'department',
+  mudurluk: 'department',
+  directorate: 'directorate',
+  direktorluk: 'directorate'
+});
 const ORG_SCOPE_TYPES = new Set(['birim', 'mudurluk', 'direktorluk']);
 // Kurumsal hiyerarşi yol anahtarları 0x1F ayırıcısını kullanır; diğer denetim karakterleri yasaktır.
 // eslint-disable-next-line no-control-regex -- genel kapsam kimliklerinde yasak denetim karakterleri bilinçli olarak eşleştirilir
@@ -381,7 +394,22 @@ function resolveReportPeriod(raporTuru, rawDonem, today, closureDay = today) {
   return range;
 }
 
-/** Kanonik kapsam nesnesini doğrular; eski paralel alanları ve yinelenen kimlikleri reddeder. */
+/** İstek ve Stüdyo seçenekleri aynı kapsam kimliği biçimini kullanır. */
+export function normalizeReportScopeIdentifier(tur, raw, { studioTeamSelectors = false } = {}) {
+  if (typeof raw !== 'string') return null;
+  const orgScope = ORG_SCOPE_TYPES.has(tur);
+  const forbiddenControl = orgScope ? FORBIDDEN_ORG_CONTROL : FORBIDDEN_GENERAL_CONTROL;
+  const maxLength = orgScope ? REPORT_REQUEST_LIMITS.maxOrgPathLength : REPORT_REQUEST_LIMITS.maxIdentifierLength;
+  const trimmed = raw.trim();
+  const prefix = studioTeamSelectors
+    ? { ekip: REPORT_NAMED_TEAM_PREFIX, direktorluk: REPORT_EXACT_DIRECTORATE_PREFIX }[tur] : null;
+  const hasPrefix = prefix && trimmed.startsWith(prefix);
+  const id = hasPrefix ? trimmed.slice(prefix.length).trim() : trimmed;
+  if (!id || id.length > maxLength || forbiddenControl.test(trimmed)) return null;
+  return hasPrefix ? prefix + id : id;
+}
+
+/** Kanonik kapsam nesnesini doğrular, eski paralel alanları ve yinelenen kimlikleri reddeder. */
 function validateScope(rawKapsam, studioTeamSelectors) {
   if (!isPlainObject(rawKapsam)) {
     throw new ReportRequestError(
@@ -422,8 +450,6 @@ function validateScope(rawKapsam, studioTeamSelectors) {
     );
   }
 
-  const forbiddenControl = ORG_SCOPE_TYPES.has(tur) ? FORBIDDEN_ORG_CONTROL : FORBIDDEN_GENERAL_CONTROL;
-  const maxIdLen = ORG_SCOPE_TYPES.has(tur) ? REPORT_REQUEST_LIMITS.maxOrgPathLength : REPORT_REQUEST_LIMITS.maxIdentifierLength;
   const normalized = [];
   const seen = new Set();
   for (let index = 0; index < kimlikler.length; index += 1) {
@@ -435,18 +461,15 @@ function validateScope(rawKapsam, studioTeamSelectors) {
         [`$.kapsam.kimlikler[${index}]:type`]
       );
     }
-    const trimmed = raw.trim();
-    const selectorPrefix = studioTeamSelectors
-      ? { ekip: REPORT_NAMED_TEAM_PREFIX, direktorluk: REPORT_EXACT_DIRECTORATE_PREFIX }[tur] : null;
-    const id = selectorPrefix && trimmed.startsWith(selectorPrefix) ? trimmed.slice(selectorPrefix.length) : trimmed;
-    if (!id || id.length > maxIdLen || forbiddenControl.test(trimmed)) {
+    const id = normalizeReportScopeIdentifier(tur, raw, { studioTeamSelectors });
+    if (!id) {
       throw new ReportRequestError(
         REPORT_REQUEST_ERROR_CODES.INVALID_SCOPE,
         'Geçersiz veya sınır dışı kapsam kimliği.',
         [`$.kapsam.kimlikler[${index}]:format`]
       );
     }
-    const dedupeKey = trimmed.toLocaleLowerCase('tr-TR');
+    const dedupeKey = id.toLocaleLowerCase('tr-TR');
     if (seen.has(dedupeKey)) {
       throw new ReportRequestError(
         REPORT_REQUEST_ERROR_CODES.INVALID_SCOPE,
@@ -455,7 +478,7 @@ function validateScope(rawKapsam, studioTeamSelectors) {
       );
     }
     seen.add(dedupeKey);
-    normalized.push(trimmed);
+    normalized.push(id);
   }
 
   return Object.freeze({ tur, kimlikler: Object.freeze(normalized) });

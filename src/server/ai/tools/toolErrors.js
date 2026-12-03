@@ -55,6 +55,13 @@ export class ToolError extends Error {
   }
 }
 
+/** SQL süre bütçesi, araçların mevcut LIMIT_EXCEEDED sözleşmesini korur. */
+export class ToolSqlBudgetError extends ToolError {
+  constructor() {
+    super(TOOL_ERROR_CODES.LIMIT_EXCEEDED);
+  }
+}
+
 export function isToolError(error) {
   return error instanceof ToolError;
 }

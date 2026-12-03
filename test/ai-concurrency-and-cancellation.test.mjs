@@ -922,14 +922,17 @@ test('ikinci sağlayıcı çağrısından önce yetki, iptal veya süre engeli v
     provider.enqueue({ type: 'network', code: 'ECONNREFUSED' });
     const { gateway } = isolatedGateway({ provider, config: PERSONAL_CONFIG(), now: () => elapsed });
     let revalidations = 0;
+    let attempts = 0;
     await assert.rejects(gateway.completeChat({
       profile: 'chat.fast', messages: MESSAGES, signal: controller.signal,
       beforeDispatch: () => {
         if (++revalidations === 2) stop(controller, () => { elapsed = 120_000; });
-      }
+      },
+      onProviderAttempt: () => { attempts += 1; }
     }), { code });
     assert.equal(revalidations, 2);
     assert.equal(provider.calls.length, 1);
+    assert.equal(attempts, provider.calls.length);
     assert.equal(aiTelemetrySnapshot().retries, 0);
   }
 });

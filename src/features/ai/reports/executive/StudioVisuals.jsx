@@ -195,7 +195,7 @@ export function ProjectTable({ table }) {
       <table className="ers-table" aria-label={`Tablo 1: ${table.baslik}`}>
         <thead><tr><th scope="col">Proje</th><th scope="col">Dönemde Tamamlanan</th><th scope="col">Veri Kapsamı</th></tr></thead>
         <tbody>
-          {table.satirlar.map((row) => <tr key={row.proje}><th scope="row">{row.proje}</th><td>{row.degerMetni}</td><td>{row.kapsam}</td></tr>)}
+          {table.satirlar.map((row, index) => <tr key={index}><th scope="row">{row.proje}</th><td>{row.degerMetni}</td><td>{row.kapsam}</td></tr>)}
         </tbody>
         <tfoot><tr><th scope="row">Kapsam Toplamı</th><td>{table.toplam?.degerMetni ?? '—'}</td><td>{table.toplam?.kapsam ?? '—'}</td></tr></tfoot>
       </table>

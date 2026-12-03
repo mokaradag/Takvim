@@ -508,6 +508,7 @@
 .ers-prose .ers-list-bullet { list-style: square; }
 .ers-prose .ers-list-bullet li::marker { color: var(--ers-heading); font-size: 0.85em; }
 .ers-prose .ers-list-ordered li::marker { color: var(--ers-heading); font-weight: 700; }
+.ers-prose .ers-list-ordered .ers-list-item-empty::marker { content: ''; }
 .ers-prose strong { font-weight: 700; }
 .ers-find-hit { background: color-mix(in oklab, #ffd23f 55%, transparent); border-radius: 2px; }
 .ers-find-active { background: #ffb547; color: #1a1a1a; box-shadow: 0 0 0 1px #c47f00; }
@@ -670,7 +671,7 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
   display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 16px; border: 1.5px solid var(--ers-accent-ink); border-radius: 11px;
   background: transparent; color: var(--ers-accent-ink); font-size: 13.5px; font-weight: 700; transition: all 0.15s ease;
 }
-.ers-review-toggle:hover:not(:disabled) { background: var(--ers-accent-soft); }
+.ers-review-toggle:hover:not(:disabled, .is-on) { background: var(--ers-accent-soft); }
 .ers-review-toggle.is-on { border-color: var(--ers-success); background: var(--ers-success); color: var(--ers-success-on-fill); }
 .ers-review-toggle:disabled { opacity: 0.55; cursor: not-allowed; }
 .ers-approval { position: sticky; top: calc(var(--ers-sticky-top) + 10px); display: flex; flex-direction: column; gap: 12px; padding: 18px; border: 1px solid var(--ers-line); border-radius: var(--ers-radius); background: var(--ers-surface); }

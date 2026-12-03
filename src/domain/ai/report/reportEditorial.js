@@ -1,3 +1,5 @@
+import { hasRenderableReportText } from './reportRichText.js';
+
 /**
  * Bilgin Aşama 4I-D — yönetici raporu editoryal tercihleri (saf, istemci ve sunucuda ortak).
  *
@@ -36,7 +38,7 @@ export const REPORT_PROSE_STYLE_GUIDANCE = Object.freeze({
 
 // Güvenilmez editoryal istekte satır sonu dahil denetim, çift yönlü metin ve görünmez biçim karakterleri reddedilir.
 // eslint-disable-next-line no-control-regex -- güvenilmez kullanıcı isteğindeki denetim karakterleri bilinçli olarak eşleştirilir
-export const EDITORIAL_FORBIDDEN_CHARS = /[\u0000-\u001F\u007F-\u009F\u{200B}-\u{200F}\u{2028}-\u{202E}\u{2060}-\u{2069}\u{FEFF}]/u;
+export const EDITORIAL_FORBIDDEN_CHARS = /[\u0000-\u001F\u007F-\u009F\u{200B}-\u{200D}\u{2028}\u{2029}\u{2060}-\u{2065}\u{FEFF}\u{FFFE}\u{FFFF}\u{E0000}-\u{E007F}\p{Bidi_Control}]/u;
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -51,10 +53,11 @@ function isPlainObject(value) {
  */
 export function normalizeUntrustedShortText(value, maxChars) {
   if (value === undefined || value === null) return { ok: true, value: null };
-  if (typeof value !== 'string' || !value.isWellFormed()) return { ok: false };
+  if (typeof value !== 'string' || !value.isWellFormed() || EDITORIAL_FORBIDDEN_CHARS.test(value)) return { ok: false };
   const trimmed = value.normalize('NFC').trim();
-  if (EDITORIAL_FORBIDDEN_CHARS.test(trimmed) || Array.from(trimmed).length > maxChars) return { ok: false };
-  return { ok: true, value: trimmed || null };
+  if (!trimmed) return { ok: true, value: null };
+  if (Array.from(trimmed).length > maxChars || !hasRenderableReportText(trimmed)) return { ok: false };
+  return { ok: true, value: trimmed };
 }
 
 /**

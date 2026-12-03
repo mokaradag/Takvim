@@ -75,7 +75,7 @@ test('yapılandırma: kapak, sunum ve model seçimi yalnızca kapalı listeden a
 test('yapılandırma: kapak künyesi güvenilmez kısa metindir; görünmez ve denetim karakterleri ile aşırı uzunluk reddedilir', () => {
   const result = validateStudioConfig(base({ kunye: { baslik: '  Kasım Portföy Değerlendirmesi  ', alt_baslik: 'Direktörlük özeti' } }), { now: NOW });
   assert.deepEqual(result.kunye, { baslik: 'Kasım Portföy Değerlendirmesi', alt_baslik: 'Direktörlük özeti' });
-  for (const baslik of ['Başlık\u{202E}ters', 'Satır\nsonu', 'x'.repeat(161), 'Sıfır\u{200B}genişlik', 42]) {
+  for (const baslik of ['Başlık\u{202E}ters', 'Satır\nsonu', 'x'.repeat(161), 'Sıfır\u{200B}genişlik', '\u2800', 'Başlık\uFFFF', 42]) {
     assert.throws(() => validateStudioConfig(base({ kunye: { baslik } }), { now: NOW }), StudioConfigError, String(baslik).slice(0, 20));
   }
 });
@@ -91,6 +91,10 @@ test('editoryal tercih: hedef kitle ve üslup kapalı listedir; yönetici isteğ
   assert.equal(validateReportEditorial({ yonetici_istegi: '🗓'.repeat(600) }).ok, true);
   assert.equal(validateReportEditorial({ yonetici_istegi: '🗓'.repeat(601) }).reason, 'yonetici_istegi');
   assert.equal(normalizeUntrustedShortText('\u{D800}', 600).ok, false);
+  assert.deepEqual(normalizeUntrustedShortText('  ', 600), { ok: true, value: null });
+  for (const yonetici_istegi of ['\u061C', 'Metin\u{E0001}', 'Metin\uFFFE', '\u3164', '\uFEFFMetin']) {
+    assert.equal(validateReportEditorial({ yonetici_istegi }).reason, 'yonetici_istegi');
+  }
 });
 
 test('görev seçimi: varsayılan seçim boş sayılır; odaklar kanonik sıraya dizilir; yinelenen ve bilinmeyen değer reddedilir', () => {

@@ -677,8 +677,10 @@ oturumdan yeniden kurulur; kanonik özeti dondurulmuş paketle karşılaştırı
 kapsamdaki yetkili verinin, yetkinin ya da proje bağının değişmesi taslağı geçersiz kılar ve yeniden üretim + yeniden
 inceleme ister. Geçici veritabanı hatası taslağı bozmaz, içerik de döndürmez.
 
-İnceleme bölüm içeriğinin kanonik anahtarına bağlıdır; içeriği değişen bölümün incelemesi düşer. Onay açık beyanla, bütün
-bölümler incelenmişken, güncel sürüm ve kanıt özetine bağlı verilir; sonraki her içerik değişikliği onayı düşürür.
+İnceleme bölüm içeriğinin kanonik anahtarına bağlıdır. İçeriği değişen bölümün incelemesi düşer. İnceleme kaydı ve
+onay, belge sürümüyle birlikte güncel inceleme sürümünü (`incelemeSurumu`) doğrular. İnceleme değişikliği belge
+revizyonu oluşturmaz. Onay açık beyanla, bütün bölümler incelenmişken ve güncel kanıt özetine bağlı olarak verilir.
+İçerik değişikliği ya da incelemenin geri alınması onayı düşürür.
 İndirme yalnızca geçerli onayla ve her seferinde yeniden doğrulamayla yapılır; belge `BilginOnayDurumu = onaylandi`,
 `BilginOnayAni`, `BilginTaslakSurumu`, `BilginDuzenlenenBolumler` ve `BilginGorevSecimi` taşır. Onay, anlatıdaki her
 ifadenin bağımsız doğrulandığı anlamına gelmez; bu hem kaynak notunda hem arayüzde açıkça söylenir.
@@ -726,8 +728,8 @@ seçili pasaj düzeltilebilir.
   düzeltme hakkı ve geç yanıt, inceleme ve onay bağı, onaysız indirme reddi, SSE ve belge başlıkları, numaralı listelerin
   yeniden başlaması, onay özellikleri).
 - **Kapsayıcı görsel kabul:** gerçek uygulama (bellek içi SQL ikizi, sentetik `UI_SEED=studio`, belirlenimci yazar ucu
-  `scripts/ui-acceptance/yoneticiStudyoBetikliUc.mjs`) Chromium ile 1920×1080, 1440×900, 1280×800 ve 390 px'de, açık ve
-  koyu temada, %125 ve %200 yakınlaştırma eşdeğerinde çizildi; bulgular ve düzeltmeler
+  `scripts/ui-acceptance/yoneticiStudyoBetikliUc.mjs`) Chromium ile 1920×1080 ve 1440×900'de her iki temada, 1280×800
+  ve 390×844'te açık temada çizildi. %125 yakınlaştırma eşdeğeri açık temada, %200 eşdeğeri koyu temada sınandı. Bulgular ve düzeltmeler
   `docs/kayitlar/4i-d-yonetici-studyosu-2026-12-01/README.md` içindedir. axe-core (WCAG 2.2 AA etiketleri) Stüdyo
   ekranlarında ihlal bulmadı (bulunan tek karşıtlık ihlali giderildi).
 - **Canlı model:** Haiku 5.5 (`claude-haiku-5-5`, `low`) ile tek köprü çağrısı yapıldı; model uyarlamalı düşünmeyle

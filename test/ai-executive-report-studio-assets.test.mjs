@@ -60,6 +60,11 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
 
   await writeFile(templatePath, template);
+  assert.ok(style.includes('BilginKapakEtiketi: ana_lacivert'));
+  await writeFile(stylePath, style.replace('BilginKapakEtiketi: ana_lacivert', 'BilinmeyenKapakStili: ana_lacivert'));
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  await writeFile(stylePath, style);
   const assets = await loadStudioAssets();
   assert.deepEqual(assets.template, template);
   assert.ok(Object.isFrozen(assets.style));

@@ -53,7 +53,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   scroller.scrollBy({ top: offset, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
-export default function StudioWorkspace({ visible = true, draft, doc, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, historyPending, onNext, announce }) {
+export default function StudioWorkspace({ visible = true, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, historyPending, onNext, announce }) {
   const views = useRef(new Map());
   const [viewRevision, setViewRevision] = useState(0);
   const updateSearchViews = useCallback(() => setViewRevision((revision) => revision + 1), []);
@@ -156,7 +156,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
   // Dış belge düzenleyiciye layout effect içinde uygulandığında görünüm sürümü de ilerler.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [find.open, find.query, find.sectionId, doc, viewRevision]);
-  const matchIndex = Math.min(find.index, allMatches.length - 1);
+  const findTotal = allMatches.length;
+  const matchIndex = Math.min(find.index, findTotal - 1);
+  const findCount = matchIndex < 0 ? `${findTotal} eşleşme` : `${matchIndex + 1}/${findTotal}`;
 
   useEffect(() => {
     const current = allMatches[matchIndex] ?? null;
@@ -207,22 +209,27 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
     setFind((state) => ({ ...state, open: false }));
     activeView()?.focus();
   };
-  const stepFind = (delta) => setFind((state) => ({ ...state, navigation: state.navigation + 1,
-    index: allMatches.length ? ((matchIndex + delta + allMatches.length) % allMatches.length) : -1 }));
-  const validSectionChange = (sectionId, patch) => {
+  const stepFind = (delta) => {
+    if (!findTotal) return;
+    const start = matchIndex < 0 && delta < 0 ? 0 : matchIndex;
+    const index = (start + delta + findTotal) % findTotal;
+    setFind((state) => ({ ...state, navigation: state.navigation + 1, index }));
+  };
+  const validSectionChange = (sectionId, patch, allowEmptyRequired = false) => {
     const current = docRef.current;
     const candidate = { ...current, bolumler: current.bolumler.map((section) => section.kimlik === sectionId
       ? { ...section, ...patch } : section) };
     try {
       const canonical = validateRichTextDocument(candidate, { sectionIds: candidate.bolumler.map((section) => section.kimlik) });
       const updated = canonical.bolumler.find((section) => section.kimlik === sectionId);
-      return !sectionMeta.get(sectionId)?.zorunlu || Boolean(updated?.bloklar.length);
+      return allowEmptyRequired || !sectionMeta.get(sectionId)?.zorunlu || Boolean(updated?.bloklar.length);
     } catch (error) {
       if (error instanceof RichTextError) return false;
       throw error;
     }
   };
-  const validCandidate = (sectionId, editorDoc) => validSectionChange(sectionId, { bloklar: blocksFromDoc(editorDoc) });
+  const validCandidate = (sectionId, editorDoc, allowEmptyRequired) =>
+    validSectionChange(sectionId, { bloklar: blocksFromDoc(editorDoc) }, allowEmptyRequired);
   const replaceHighlight = (sectionId, matches) => {
     const text = docRef.current.bolumler.find((section) => section.kimlik === sectionId)?.one_cikan_tespit;
     if (!text || matches.some((match) => match.highlight !== text)) return false;
@@ -243,8 +250,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
     }
     const view = views.current.get(current.sectionId);
     if (view?.state.doc !== current.editorDoc) return;
-    setEditorNotice(replaceMatch(view, current, find.replace, (next) => validCandidate(current.sectionId, next))
-      ? '' : 'Metin sınırı aşıldığından eşleşme değiştirilmedi.');
+    const replaced = replaceMatch(view, current, find.replace, (next) => validCandidate(current.sectionId, next));
+    if (replaced) selectSection(current.sectionId);
+    setEditorNotice(replaced ? '' : 'Metin sınırı aşıldığından eşleşme değiştirilmedi.');
   };
   const replaceEverywhere = () => {
     if (readOnly || !find.query) return;
@@ -274,7 +282,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
       return;
     }
     setEditorNotice('');
-    setRefine({ sectionId, scope: selection ? 'secim' : 'bolum', selection, action: 'netlestir', request: '', status: 'idle', proposal: null, error: null });
+    setRefine({ sectionId, scope: selection ? 'secim' : 'bolum',
+      selection: selection ? { ...selection, sourceDoc: view.state.doc } : null,
+      action: 'netlestir', request: '', status: 'idle', proposal: null, error: null });
   };
 
   const requestRefine = async () => {
@@ -332,9 +342,10 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
       const replacement = docFromBlocks(refine.proposal.oneri.paragraflar.map((text) => ({ tur: 'paragraf', parcalar: [{ metin: text }] })));
       transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, replacement.content);
     } else {
-      const { from, to, text } = refine.selection;
-      // Seçim konumu değişmediyse yalnızca o pasaj değiştirilir; aksi hâlde öneri uygulanmaz (yeni düzenleme korunur).
-      if (view.state.doc.textBetween(from, to, '') !== text) {
+      const { from, to, sourceDoc } = refine.selection;
+      const editorDoc = view.state.doc;
+      // Boş bloklar kanonik anahtarı değiştirmeden ProseMirror konumlarını kaydırabilir.
+      if (sourceDoc !== editorDoc) {
         setRefine((state) => ({ ...state, applyError: 'Seçili metin öneri istendikten sonra değişti. Yeni bir öneri isteyin.' }));
         return;
       }
@@ -343,7 +354,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
         setRefine((state) => ({ ...state, applyError: 'Öneride uygulanabilecek bir metin yok.' }));
         return;
       }
-      const marks = view.state.doc.resolve(from).marksAcross(view.state.doc.resolve(to)) ?? [];
+      const marks = editorDoc.resolve(from).marksAcross(editorDoc.resolve(to)) ?? [];
       transaction = view.state.tr.replaceWith(from, to, view.state.schema.text(replacement, marks));
     }
     if (!validCandidate(refine.sectionId, transaction.doc)) {
@@ -369,13 +380,16 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
 
   const scrollToSection = (sectionId) => {
     selectSection(sectionId);
+    if (outlineOpen && window.matchMedia('(max-width: 1500px)').matches) {
+      document.getElementById(`ers-h-${sectionId}`)?.focus({ preventScroll: true });
+    }
     setOutlineOpen(false);
     scrollStudioSection(sectionId, reducedMotion);
   };
 
   const activeTitle = sectionMeta.get(active)?.baslik ?? '';
   const editedCount = draft.bolumler.filter((section) => section.duzenlendi).length;
-  const savedApproval = draft.durum === 'onaylandi' && doc === draft.belge;
+  const savedApproval = draft.durum === 'onaylandi' && documentSaved;
 
   const findClaim = (claim) => {
     if (modalPanel) closePanel();
@@ -481,15 +495,15 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
           <input ref={findInputRef} type="search" value={find.query} placeholder="Bul" onChange={(event) => setFind((state) => ({ ...state, query: event.target.value, sectionId: null, index: event.target.value ? 0 : -1, navigation: state.navigation + 1 }))}
             onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); } }} />
         </label>
-        <span className="ers-find-count" aria-live="polite">{find.query ? (allMatches.length ? `${Math.max(0, matchIndex) + 1}/${allMatches.length}` : 'Sonuç yok') : ''}</span>
-        <button type="button" className="ers-tool" onClick={() => stepFind(-1)} disabled={!allMatches.length} aria-label="Önceki eşleşme"><Icons.ChevronUp size={14} /></button>
-        <button type="button" className="ers-tool" onClick={() => stepFind(1)} disabled={!allMatches.length} aria-label="Sonraki eşleşme"><Icons.ChevronDown size={14} /></button>
+        <span className="ers-find-count" aria-live="polite">{find.query && (findTotal ? findCount : 'Sonuç yok')}</span>
+        <button type="button" className="ers-tool" onClick={() => stepFind(-1)} disabled={!findTotal} aria-label="Önceki eşleşme"><Icons.ChevronUp size={14} /></button>
+        <button type="button" className="ers-tool" onClick={() => stepFind(1)} disabled={!findTotal} aria-label="Sonraki eşleşme"><Icons.ChevronDown size={14} /></button>
         {!readOnly && <>
           <label className="ers-find-field"><span className="ers-visually-hidden">Şununla değiştir</span>
             <input type="text" value={find.replace} placeholder="Şununla değiştir" onChange={(event) => setFind((state) => ({ ...state, replace: event.target.value }))} />
           </label>
           <button type="button" className="btn sm" onClick={replaceCurrent} disabled={matchIndex < 0}>Değiştir</button>
-          <button type="button" className="btn sm" onClick={replaceEverywhere} disabled={!allMatches.length}>Tümünü değiştir</button>
+          <button type="button" className="btn sm" onClick={replaceEverywhere} disabled={!findTotal}>Tümünü değiştir</button>
         </>}
         <button type="button" className="ers-tool" onClick={closeFind} aria-label="Bul ve değiştiri kapat"><Icons.Close size={14} /></button>
       </div>}
@@ -510,20 +524,22 @@ export default function StudioWorkspace({ visible = true, draft, doc, onDocChang
           return <section key={section.kimlik} id={`ers-sec-${section.kimlik}`} className={`ers-doc-section${active === section.kimlik ? ' is-active' : ''}`}
             aria-labelledby={`ers-h-${section.kimlik}`}>
             <div className="ers-doc-heading-row">
-              <h4 className="ers-doc-heading" id={`ers-h-${section.kimlik}`}><span className="ers-doc-num">{sectionNumber(index)}</span>{meta?.baslik}</h4>
+              <h4 className="ers-doc-heading" id={`ers-h-${section.kimlik}`} tabIndex={-1}><span className="ers-doc-num">{sectionNumber(index)}</span>{meta?.baslik}</h4>
               <span className="ers-doc-badges">
                 {meta?.duzenlendi && <span className="ers-badge is-edited">Yönetici düzenledi</span>}
                 {!meta?.duzenlendi && <span className="ers-badge is-model">Model taslağı</span>}
                 {meta?.incelendi && <span className="ers-badge is-reviewed">İncelendi</span>}
               </span>
             </div>
-            <SectionEditor section={section} label={`${meta?.baslik ?? 'Bölüm'} metni`} editable={!readOnly}
+            <SectionEditor section={section} documentEpoch={documentEpoch} label={`${meta?.baslik ?? 'Bölüm'} metni`} editable={!readOnly}
               onBlocks={(blocks) => emitSection(section.kimlik, { bloklar: blocks })}
               onView={(view) => {
                 if (view) { views.current.set(section.kimlik, view); updateSearchViews(); }
                 else views.current.delete(section.kimlik);
               }}
               onExternalChange={updateSearchViews}
+              canChange={(next) => validCandidate(section.kimlik, next, true)}
+              onChangeLimit={() => setEditorNotice('Metin sınırı aşıldığından değişiklik uygulanmadı.')}
               canPaste={(next) => validCandidate(section.kimlik, next)}
               onPasteLimit={() => setEditorNotice('Metin sınırı aşıldığından içerik yapıştırılmadı.')}
               onActivate={() => selectSection(section.kimlik)}
@@ -590,13 +606,14 @@ function NumberGlyph() {
     <text x="0.5" y="13.5" fontSize="5" fill="currentColor" fontWeight="700">3</text><path d="M6 4h8M6 8h8M6 12h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
 
-/** Tek bölüm düzenleyicisi: görünüm bir kez kurulur; dış içerik değişirse geri alınabilir tek işlemle uygulanır. */
-function SectionEditor({ section, label, editable, onBlocks, onView, onExternalChange, canPaste, onPasteLimit, onActivate, onSelection }) {
+/** Tek bölüm düzenleyicisi: sunucudan yüklenen sürüm kendi geri alma geçmişiyle başlar. */
+function SectionEditor({ section, documentEpoch, label, editable, onBlocks, onView, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection }) {
   const mountRef = useRef(null);
   const viewRef = useRef(null);
   const lastKey = useRef(richTextSectionKey(section));
+  const lastEpoch = useRef(documentEpoch);
   const callbacks = useRef(null);
-  callbacks.current = { section, onView, onBlocks, onExternalChange, canPaste, onPasteLimit, onActivate, onSelection, editable };
+  callbacks.current = { section, onView, onBlocks, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection, editable };
   const sectionId = section.kimlik;
 
   useLayoutEffect(() => {
@@ -612,6 +629,8 @@ function SectionEditor({ section, label, editable, onBlocks, onView, onExternalC
       },
       onSelection: (current) => callbacks.current.onSelection(current),
       onFocus: (current) => callbacks.current.onActivate(current),
+      canChange: (current) => callbacks.current.canChange(current),
+      onChangeLimit: () => callbacks.current.onChangeLimit(),
       canPaste: (current) => callbacks.current.canPaste(current),
       onPasteLimit: () => callbacks.current.onPasteLimit()
     });
@@ -625,12 +644,13 @@ function SectionEditor({ section, label, editable, onBlocks, onView, onExternalC
     const view = viewRef.current;
     if (!view) return;
     const key = richTextSectionKey(section);
-    if (key !== lastKey.current && key !== richTextSectionKey({ ...section, bloklar: blocksFromDoc(view.state.doc) })) {
-      lastKey.current = key;
-      replaceEditorBlocks(view, section.bloklar, { fromServer: true });
-      callbacks.current.onExternalChange();
-    }
-  }, [section]);
+    const sameEpoch = documentEpoch === lastEpoch.current;
+    if (sameEpoch && (key === lastKey.current || key === richTextSectionKey({ ...section, bloklar: blocksFromDoc(view.state.doc) }))) return;
+    lastEpoch.current = documentEpoch;
+    lastKey.current = key;
+    replaceEditorBlocks(view, section.bloklar, { fromServer: true });
+    callbacks.current.onExternalChange();
+  }, [section, documentEpoch]);
 
   useEffect(() => { viewRef.current?.setProps({ editable: () => editable }); }, [editable]);
 

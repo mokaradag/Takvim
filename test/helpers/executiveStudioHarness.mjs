@@ -53,6 +53,7 @@ export function studioGateway(respond = (options) => ({ text: writerResponseFor(
     async completeChat(options) {
       calls.push(options);
       if (typeof options.beforeDispatch === 'function') await options.beforeDispatch(options.signal ?? null);
+      options.onProviderAttempt?.();
       const result = await respond(options, calls.length);
       return { finishReason: 'stop', usage: { promptTokens: 100, completionTokens: 50 }, model: 'yazar-model', configuredModel: 'yazar-model', reportedModels: [], profile: options.profile, ...result };
     }

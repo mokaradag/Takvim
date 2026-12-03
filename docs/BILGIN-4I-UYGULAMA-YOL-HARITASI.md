@@ -387,7 +387,8 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
 15. **Kapsam dışı** — Zamanlanmış rapor, e-posta, kalıcı rapor arşivi (4J); belge yükleme (4I-E).
 16. **Durum ve doğrulama kanıtı** — Ayrı durumlar: (1) mühendislik uygulaması **TAMAMLANDI** (bu dal); (2) belirlenimci
     sınamalar **DOĞRULANDI** (Stüdyo 55 vaka, tam paket §Oturum devri); (3) kapsayıcıda gerçek uygulama görsel kabulü
-    **TAMAMLANDI** (1920/1440/1280/390 px, açık/koyu, %125/%200; axe-core ihlalsiz); (4) LibreOffice ile Stüdyo belgesi
+    **TAMAMLANDI** (1920 ve 1440 px'de her iki tema, 1280 ve 390 px'de açık tema, %125 eşdeğerinde açık ve
+    %200 eşdeğerinde koyu tema; axe-core ihlalsiz); (4) LibreOffice ile Stüdyo belgesi
     görsel kabulü **TAMAMLANDI** (4 belge, 12 sayfa); (5) canlı model sınaması **ENGELLİ** (Haiku 5.5 düşünmesi
     sınırlanamadı; bütçe kuralıyla 1 çağrıda durduruldu); (6) Microsoft Word görsel kabulü ve ekran okuyucu sınaması
     **ENGELLİ** (kapsayıcıda yok); (7) kurum içi model nitelendirmesi (4I-B) **PLANLANDI**. Kayıt:

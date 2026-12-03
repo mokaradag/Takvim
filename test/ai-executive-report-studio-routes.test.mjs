@@ -44,7 +44,7 @@ test('HTTP sınırı: bütün Stüdyo uçları (GET dahil) başka kaynaktan gele
   await withStudioStack({}, async ({ stack }) => {
     const before = stack.db.statements.length;
     for (const route of ROUTES) {
-      for (const headers of [{ origin: 'https://evil.example' }, { origin: 'null' }, { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' }]) {
+      for (const headers of [{ origin: 'https://evil.example' }, { origin: 'null' }, { 'sec-fetch-site': 'cross-site' }]) {
         const outcome = await call(route, { 'content-type': 'application/json', ...headers });
         assert.equal(outcome.status, 403, `${route[0]} ${JSON.stringify(headers)}`);
       }
@@ -101,8 +101,10 @@ test('olay akışı: kabul, gerçek evreler ve tek sonlandırıcı taslak olayı
     assert.equal(response.headers.get('x-accel-buffering'), 'no');
     const events = await readEvents(response);
     assert.equal(events[0].event, 'kabul');
-    assert.deepEqual(events.filter((item) => item.event === 'asama').map((item) => item.data.asama).filter((value, index, list) => list.indexOf(value) === index),
-      ['yapilandirma', 'kanit', 'plan', 'yazim', 'taslak']);
+    assert.deepEqual(events.filter(({ event }) => event === 'asama').map(({ data }) => `${data.asama}:${data.durum}`), [
+      'yapilandirma:basladi', 'yapilandirma:tamamlandi', 'kanit:basladi', 'kanit:tamamlandi', 'plan:basladi', 'plan:tamamlandi',
+      'yazim:basladi', 'yazim:tamamlandi', 'taslak:basladi', 'taslak:tamamlandi'
+    ]);
     const terminal = events.filter((item) => item.event === 'taslak' || item.event === 'hata');
     assert.equal(terminal.length, 1);
     assert.equal(terminal[0].event, 'taslak');
@@ -199,10 +201,13 @@ test('içerik işlemi: bağlantı kesilmesi istemci iptali olarak döner', async
 
 test('Stüdyo HTTP hataları: SQL yoğunluğu ve seçenek süre aşımı beklenen hata kodlarıyla döner', async () => {
   const { studioErrorResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const { loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
   const { TOOL_ERROR_CODES, ToolError } = await import('../src/server/ai/tools/toolErrors.js');
+  const { TOOL_LIMITS } = await import('../src/server/ai/tools/toolLimits.js');
   for (const [error, status, code] of [
     [new ToolError(TOOL_ERROR_CODES.BUSY), 503, 'AI_BUSY'],
     [new ToolError(TOOL_ERROR_CODES.TIMEOUT), 504, 'AI_TIMEOUT'],
+    [new ToolError(TOOL_ERROR_CODES.DATABASE_UNAVAILABLE), 503, 'DATABASE_UNAVAILABLE'],
     [new DOMException('Seçeneklerin süresi doldu', 'TimeoutError'), 504, 'AI_TIMEOUT']
   ]) {
     const response = studioErrorResponse(error);
@@ -210,4 +215,43 @@ test('Stüdyo HTTP hataları: SQL yoğunluğu ve seçenek süre aşımı beklene
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal((await response.json()).error.code, code);
   }
+  await withStudioStack({}, async ({ deps }) => {
+    const exhausted = { ...deps, toolContext: { limits: { ...TOOL_LIMITS, maxCumulativeSqlMs: 0 } } };
+    const response = await loadStudioOptions({ deps: exhausted }).catch(studioErrorResponse);
+    assert.equal(response.status, 504);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal((await response.json()).error.code, 'AI_TIMEOUT');
+  });
+});
+
+test('olay akışı: altyapı hataları kararlı kodla bildirilir ve içeriksiz günlük kaydı oluşturur', async (t) => {
+  const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } = await import('../src/server/ai/tools/toolErrors.js');
+  const log = t.mock.method(console, 'error', () => {});
+  await withStudioStack({}, async ({ deps }) => {
+    const body = { yapilandirma: { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } } };
+    for (const [error, code, retryable, logged] of [
+      [new ToolError(TOOL_ERROR_CODES.DATABASE_UNAVAILABLE), 'DATABASE_UNAVAILABLE', true, true],
+      [new ToolSqlBudgetError(), 'AI_TIMEOUT', true, true],
+      [new ToolError(TOOL_ERROR_CODES.BUSY), 'AI_BUSY', true, true],
+      [new ToolError(TOOL_ERROR_CODES.INTERNAL), 'INTERNAL', false, true],
+      [new DOMException('özel süre aşımı ayrıntısı', 'TimeoutError'), 'AI_TIMEOUT', true, true],
+      [new ToolError(TOOL_ERROR_CODES.LIMIT_EXCEEDED), 'LIMIT_EXCEEDED', false, false]
+    ]) {
+      const count = log.mock.callCount();
+      const response = studioGenerationResponse({ body, deps: { ...deps, async buildEvidence() { throw error; } } });
+      const terminal = (await readEvents(response)).filter(({ event }) => event === 'hata' || event === 'taslak');
+      assert.equal(terminal.length, 1);
+      assert.equal(terminal[0].event, 'hata');
+      assert.equal(terminal[0].data.kod, code);
+      assert.equal(terminal[0].data.yenidenDenenebilir, retryable);
+      assert.equal(log.mock.callCount(), logged ? count + 1 : count);
+      if (logged) {
+        const record = JSON.parse(log.mock.calls.at(-1).arguments[0]);
+        assert.equal(record.operation, 'ai.report.studio.generation');
+        assert.equal(record.code, code);
+        assert.ok(!('error' in record));
+      }
+    }
+  });
 });

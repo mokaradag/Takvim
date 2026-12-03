@@ -192,9 +192,10 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   const reportAiImports = importsOf(path.join(ROOT, 'src/features/reports/ReportsView.jsx'))
     .filter(({ target }) => target && isAiPath(target)).map(({ target }) => target);
   assert.deepEqual(reportAiImports, ['src/features/ai/reports/executive/ExecutiveReportStudio.jsx']);
-  assert.match(reports, /lazy\(\(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)\)/);
+  assert.deepEqual(importsOf(path.join(ROOT, 'src/features/reports/StudioLazyPanel.jsx')).map(({ specifier }) => specifier), ['react']);
+  assert.match(reports, /const loadExecutiveReportStudio = \(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)/);
   assert.match(reports, /useState2\(\(\) => assistantEnabledInDocument\(\)\)/u);
-  assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <Suspense[\s\S]*?<ExecutiveReportStudio active=\{tab === 'executive'\}\s*\/>[\s\S]*?<\/Suspense>\}/u);
+  assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <StudioLazyPanel load=\{loadExecutiveReportStudio\}[\s\S]*?panelProps=\{\{ active: tab === 'executive' \}\}\s*\/>\}/u);
 });
 
 test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve genel SQL yüzeyi açmaz', () => {

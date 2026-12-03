@@ -1,12 +1,13 @@
 import 'server-only';
 import { aiErrorResponse, assertSameOriginAiRequest, readJsonBody } from '../aiRouteSupport.js';
 import { COMPONENTS, EVENT_SEVERITIES } from '../../../domain/observability/eventModel.js';
+import { ServerPersistenceError } from '../../errors.js';
 import { logEvent } from '../../observability/structuredLogger.js';
 import { AiError } from '../aiErrors.js';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { RICH_TEXT_LIMITS } from '../../../domain/ai/report/reportRichText.js';
 import { TOOL_ERROR_CODES, ToolError } from '../tools/toolErrors.js';
-import { generateStudioDraft, StudioError } from './reportStudioService.js';
+import { generateStudioDraft, normalizeStudioFailure, StudioError } from './reportStudioService.js';
 
 /**
  * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu HTTP yardımcıları.
@@ -32,14 +33,11 @@ export function studioJson(body, { status = 200 } = {}) {
 
 export function studioErrorResponse(error, signal) {
   if (signal?.aborted || error?.name === 'AbortError') return aiErrorResponse(new AiError(AI_ERROR_CODES.AI_CANCELLED));
-  if (error?.name === 'TimeoutError' || (error instanceof ToolError && error.code === TOOL_ERROR_CODES.TIMEOUT)) {
-    return aiErrorResponse(new AiError(AI_ERROR_CODES.AI_TIMEOUT));
+  const failure = normalizeStudioFailure(error);
+  if (failure instanceof StudioError) {
+    return Response.json({ error: { code: failure.code, message: failure.message, details: failure.details ?? null } }, { status: failure.status, headers: NO_STORE });
   }
-  if (error instanceof ToolError && error.code === TOOL_ERROR_CODES.BUSY) return aiErrorResponse(new AiError(AI_ERROR_CODES.AI_BUSY));
-  if (error instanceof StudioError) {
-    return Response.json({ error: { code: error.code, message: error.message, details: error.details ?? null } }, { status: error.status, headers: NO_STORE });
-  }
-  return aiErrorResponse(error);
+  return aiErrorResponse(failure);
 }
 
 /** Gövdeyi sınırlı ve süreli okur; gövdesi gecikmeli damlatılan istek işlemi tutamaz. */
@@ -72,11 +70,10 @@ function errorPayload(error) {
   if (error instanceof AiError) {
     return { kod: error.code, ileti: error.message, ayrinti: error.details?.reason ? { neden: error.details.reason } : null, yenidenDenenebilir: Boolean(error.retryable) };
   }
-  if (error?.name === 'TimeoutError') return errorPayload(new AiError(AI_ERROR_CODES.AI_TIMEOUT));
-  if (error?.code && typeof error.message === 'string' && error.name === 'ServerPersistenceError') {
+  if (error instanceof ServerPersistenceError) {
     return { kod: error.code, ileti: error.message, ayrinti: null, yenidenDenenebilir: error.code === 'DATABASE_UNAVAILABLE' };
   }
-  if (error?.name === 'ToolError') return { kod: error.code, ileti: error.message, ayrinti: null, yenidenDenenebilir: ['BUSY', 'TIMEOUT'].includes(error.code) };
+  if (error instanceof ToolError) return { kod: error.code, ileti: error.message, ayrinti: null, yenidenDenenebilir: false };
   return { kod: 'STUDIO_INTERNAL_ERROR', ileti: 'Rapor üretimi beklenmeyen bir nedenle tamamlanamadı.', ayrinti: null, yenidenDenenebilir: false };
 }
 
@@ -135,8 +132,10 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
         send('taslak', { taslak: draft });
       }, (error) => {
         if (closed) return;
-        const payload = errorPayload(error);
-        if (error?.status >= 500 || payload.kod === 'STUDIO_INTERNAL_ERROR') {
+        const failure = normalizeStudioFailure(error);
+        const payload = errorPayload(failure);
+        if (failure?.status >= 500 || payload.kod === 'STUDIO_INTERNAL_ERROR'
+          || (failure instanceof ToolError && failure.code === TOOL_ERROR_CODES.INTERNAL)) {
           logEvent({
             severity: EVENT_SEVERITIES.ERROR,
             component: COMPONENTS.AI,

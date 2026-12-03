@@ -22,12 +22,12 @@ export function StudioGenerating({ generation, onCancel, config }) {
   }, []);
   useEffect(() => { cancelRef.current?.focus({ preventScroll: true }); }, []);
   const states = generation.stages ?? {};
-  const activeIndex = GENERATION_STAGES.reduce((index, item, position) => (states[item.kimlik] ? position : index), 0);
+  const activeIndex = GENERATION_STAGES.reduce((index, item, position) => (states[item.kimlik] ? position : index), -1);
   const active = GENERATION_STAGES[activeIndex];
   const allDone = GENERATION_STAGES.every((item) => states[item.kimlik] === 'tamamlandi');
   return <div className="ers-generating">
     <div className="ers-generating-visual">
-      <HeptagonMotion phase={activeIndex} reduced={reducedMotion} />
+      <HeptagonMotion phase={Math.max(0, activeIndex)} reduced={reducedMotion} />
       <div className="ers-generating-core">
         <span className="ers-generating-kicker">Bilgin</span>
         <span className="ers-generating-time" aria-label={`Geçen süre ${formatElapsed(now - generation.startedAt)}`}>{formatElapsed(now - generation.startedAt)}</span>
@@ -35,7 +35,7 @@ export function StudioGenerating({ generation, onCancel, config }) {
     </div>
     <div className="ers-generating-copy">
       <h3 className="ers-generating-title">Yönetici raporunuz hazırlanıyor</h3>
-      <p className="ers-generating-lede" role="status" aria-live="polite">{allDone ? 'Taslak hazırlandı.' : `${active.etiket}…`}</p>
+      <p className="ers-generating-lede" role="status" aria-live="polite">{allDone ? 'Taslak hazırlandı.' : active ? `${active.etiket}…` : 'Sunucudan ilk durum bilgisi bekleniyor.'}</p>
       <ol className="ers-generating-steps">
         {GENERATION_STAGES.map((item, index) => {
           const state = states[item.kimlik];

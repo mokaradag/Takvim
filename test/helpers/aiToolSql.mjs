@@ -1023,10 +1023,10 @@ function reportScopeRoster(db, params) {
     raw.push({
       Sicil: Number(person.Sicil),
       DisplayName: person.DisplayName ? String(person.DisplayName).trim() : null,
-      Team: person.Team ? String(person.Team).trim() : null,
-      Unit: person.Unit ? String(person.Unit).trim() : null,
-      Department: person.Department ? String(person.Department).trim() : null,
-      Directorate: person.Directorate ? String(person.Directorate).trim() : null,
+      Team: String(person.Team ?? '').trim() || null,
+      Unit: String(person.Unit ?? '').trim() || null,
+      Department: String(person.Department ?? '').trim() || null,
+      Directorate: String(person.Directorate ?? '').trim() || null,
       ScopeType: scopeType
     });
   };
@@ -1052,7 +1052,7 @@ function reportScopeRoster(db, params) {
   const hasExactTeamMatch = mode === 'team_name'
     && eligible.some((row) => row.Team && fold(row.Team) === foldedText);
   const filtered = eligible.filter((row) => {
-    if (mode === 'all' || mode === 'team_level' || mode === 'named_team_catalog') return true;
+    if (mode === 'all' || mode === 'team_level' || mode === 'named_team_catalog' || mode === 'org_catalog') return true;
     if (mode === 'person_sicil') return row.Sicil === rosterSicil;
     if (mode === 'person_name') return Boolean(row.DisplayName && fold(row.DisplayName) === foldedText);
     if (mode === 'admin_catalog') return isAdmin;
@@ -1089,8 +1089,22 @@ function reportScopeRoster(db, params) {
   if (mode === 'named_team_catalog') {
     const counts = new Map();
     for (const { Team } of rows) if (Team) counts.set(Team, (counts.get(Team) ?? 0) + 1);
-    return [[...counts.keys()].sort().filter((team) => counts.get(team) <= params.namedTeamMaxMembers)
+    return [[...counts.keys()].sort().filter((team) => counts.get(team) <= params.catalogMaxMembers)
       .slice(0, limit).map((Team) => ({ Team }))];
+  }
+  if (mode === 'org_catalog') {
+    const catalog = [];
+    for (const [index, ScopeType] of ['direktorluk', 'mudurluk', 'birim'].entries()) {
+      const counts = new Map();
+      for (const row of rows) {
+        const parts = [row.Directorate || '__unassigned__', row.Department || '', row.Unit || ''];
+        const key = parts.slice(0, index + 1).join('\u001f');
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      catalog.push(...[...counts.keys()].sort().filter((key) => counts.get(key) <= params.catalogMaxMembers)
+        .slice(0, params.catalogMaxRows).map((ScopeKey) => ({ ScopeType, ScopeKey })));
+    }
+    return [catalog.slice(0, limit)];
   }
   return [rows.slice(0, limit)];
 }

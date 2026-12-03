@@ -3,7 +3,7 @@ import { history, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Schema, Slice } from 'prosemirror-model';
 import { liftListItem, splitListItem } from 'prosemirror-schema-list';
-import { EditorState, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
+import { AllSelection, EditorState, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
 import { canJoin } from 'prosemirror-transform';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
@@ -102,19 +102,17 @@ function runsOf(node, { allowMarks }) {
 /** ProseMirror belgesini kanonik bloklara çevirir (sunucuya giden tek biçim). */
 export function blocksFromDoc(doc, onBlock) {
   const blocks = [];
-  const append = (node, tur) => {
+  const append = (node, tur, offset) => {
     const block = { tur, parcalar: runsOf(node, { allowMarks: tur !== 'alt_baslik' }) };
     blocks.push(block);
-    onBlock?.(node, block);
+    onBlock?.(node, block, offset);
   };
-  doc.forEach((node) => {
-    if (node.type === paragraph) append(node, 'paragraf');
-    else if (node.type === heading) append(node, 'alt_baslik');
+  doc.forEach((node, position) => {
+    if (node.type === paragraph) append(node, 'paragraf', position);
+    else if (node.type === heading) append(node, 'alt_baslik', position);
     else if (node.type === bulletList || node.type === orderedList) {
-      node.forEach((item) => {
-        item.forEach((inner) => {
-          append(inner, node.type === bulletList ? 'madde' : 'numara');
-        });
+      node.forEach((item, offset) => {
+        append(item.firstChild, node.type === bulletList ? 'madde' : 'numara', position + offset + 2);
       });
     }
   });
@@ -158,18 +156,18 @@ const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
 
 /** Doğrulanmış alıntının bölüm içindeki arama sırası, liste öğeleri dâhil. */
 export function findMatchInParagraph(doc, query, paragraphNumber) {
-  let paragraph = 0;
-  let bounds;
-  doc?.descendants((node, offset) => {
-    if (node.isTextblock && node.textContent.trim() && ++paragraph === paragraphNumber) {
-      bounds = { from: offset + 1, to: offset + node.nodeSize - 1 };
-    }
+  if (!doc) return -1;
+  const positions = new Map();
+  const blocks = blocksFromDoc(doc, (node, block, offset) => {
+    positions.set(block, { from: offset + 1, to: offset + node.nodeSize - 1 });
   });
+  const bounds = positions.get(blocks[paragraphNumber - 1]);
   return bounds ? findMatches(doc, query).findIndex((match) => match.from >= bounds.from && match.to <= bounds.to) : -1;
 }
 
 function foldText(text) {
-  return text.normalize('NFC').toLocaleLowerCase('tr-TR');
+  // Yunanca son sigma, öbek ve metin ayrı küçük harfe çevrilse de aynı anahtarı verir.
+  return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ');
 }
 
 function findFoldedTextMatches(text, needle, limit) {
@@ -255,24 +253,23 @@ export function replaceAll(view, query, replacement, isValid = validEditorDocume
   if (!matches.length) return 0;
   if (matches.length > RICH_TEXT_LIMITS.maxDocumentChars) return -1;
   const text = sanitizeRichTextInput(replacement);
-  const size = Array.from(text).length;
   const changes = new Map();
   for (const match of matches) {
     const from = doc.resolve(match.from);
     const to = doc.resolve(match.to);
     const start = from.start();
     if (!changes.has(start)) {
-      changes.set(start, { block: from.parent, matches: [], size: Array.from(from.parent.textContent).length });
+      changes.set(start, { block: from.parent, matches: [], length: from.parent.content.size });
     }
     const change = changes.get(start);
     change.matches.push({ from: from.parentOffset, to: to.parentOffset, marks: from.marksAcross(to) ?? [] });
-    change.size += size - Array.from(doc.textBetween(match.from, match.to)).length;
+    change.length += text.length - (match.to - match.from);
   }
   const tr = view.state.tr;
   for (const [start, change] of Array.from(changes).reverse()) {
     const { block, matches: positions } = change;
-    const limit = block.type === heading ? RICH_TEXT_LIMITS.maxHeadingChars : RICH_TEXT_LIMITS.maxBlockChars;
-    if (change.size > limit) return -1;
+    // Yalnızca tahsis sınırı. Asıl blok sınırı kanonik Unicode metninde doğrulanır.
+    if (change.length > RICH_TEXT_LIMITS.maxDocumentChars) return -1;
     let offset = 0;
     const nodes = [];
     for (const match of positions) {
@@ -334,8 +331,38 @@ function joinSameList(tr, pos, target) {
   if (nodeBefore?.type === target && nodeAfter?.type === target && canJoin(tr.doc, pos)) tr.join(pos);
 }
 
+function orderedListDecorations(doc) {
+  const items = new Map();
+  const blocks = blocksFromDoc(doc, (node, block, position) => {
+    if (block.tur === 'numara') items.set(block, { from: position - 1, to: position + node.nodeSize + 1 });
+  });
+  if (!items.size) return DecorationSet.empty;
+  let number = 0;
+  const decorations = [];
+  for (const block of blocks) {
+    if (block.tur === 'numara') {
+      const { from, to } = items.get(block);
+      decorations.push(Decoration.node(from, to, { value: String(++number) }));
+      items.delete(block);
+    } else {
+      number = 0;
+    }
+  }
+  for (const { from, to } of items.values()) {
+    decorations.push(Decoration.node(from, to, { class: 'ers-list-item-empty' }));
+  }
+  return DecorationSet.create(doc, decorations);
+}
+
 // Ardışık listeler kaydedilen belge gibi tek bir dizide görünür.
 const contiguousLists = new Plugin({
+  state: {
+    init: (_config, state) => orderedListDecorations(state.doc),
+    apply: (tr, decorations) => tr.docChanged ? orderedListDecorations(tr.doc) : decorations
+  },
+  props: {
+    decorations: (state) => contiguousLists.getState(state)
+  },
   appendTransaction(transactions, _previous, state) {
     if (!transactions.some((transaction) => transaction.docChanged)) return null;
     const boundaries = [];
@@ -353,10 +380,14 @@ const contiguousLists = new Plugin({
 export function toggleListCommand(kind) {
   const target = kind === 'numara' ? orderedList : bulletList;
   return (state, dispatch) => {
-    const { $from, $to, empty, anchor, head } = state.selection;
+    const { selection, doc } = state;
+    const { empty, anchor, head } = selection;
+    const allSelected = selection instanceof AllSelection;
+    const $from = allSelected ? Selection.atStart(doc).$from : selection.$from;
+    const $to = allSelected ? Selection.atEnd(doc).$to : selection.$to;
     if (!$from.parent.isTextblock || !$to.parent.isTextblock) return false;
-    const previousEnd = !empty && $to.parentOffset === 0
-      ? Selection.findFrom(state.doc.resolve($to.before()), -1, true)?.$head : null;
+    const previousEnd = !allSelected && !empty && $to.parentOffset === 0
+      ? Selection.findFrom(doc.resolve($to.before()), -1, true)?.$head : null;
     const last = previousEnd && previousEnd.pos >= $from.pos ? previousEnd : $to;
     const firstIndex = $from.index(0);
     const lastIndex = last.index(0);
@@ -381,11 +412,12 @@ export function toggleListCommand(kind) {
       const list = lift ? null : target.create(null, selected);
       const startOfContent = $from.before(1) + (before?.nodeSize ?? 0);
       const replacement = [before, ...(list ? [list] : selected), after].filter(Boolean);
-      const tr = state.tr.replaceWith($from.before(1), last.after(1), replacement);
+      const replacedEnd = last.after(1);
+      const tr = state.tr.replaceWith($from.before(1), replacedEnd, replacement);
       const firstText = startOfContent + (lift ? 1 : 3);
       const priorSize = selected.slice(0, -1).reduce((size, item) => size + item.nodeSize, 0);
       const start = firstText + $from.parentOffset;
-      const end = last === $to ? firstText + priorSize + last.parentOffset : tr.mapping.map($to.pos);
+      const end = $to.pos >= replacedEnd ? tr.mapping.map($to.pos) : firstText + priorSize + last.parentOffset;
       tr.setSelection(TextSelection.create(tr.doc, anchor <= head ? start : end, anchor <= head ? end : start));
       if (list) {
         joinSameList(tr, startOfContent + list.nodeSize, target);
@@ -493,10 +525,13 @@ function transformPasted(slice) {
  * Bölüm düzenleyicisini kurar.
  *
  * @param {HTMLElement} mount - Bağlanılacak öğe.
- * @param {{ blocks: object[], label: string, editable: () => boolean, onDocChange: Function, onSelection: Function, onFocus: Function }} options - Seçenekler.
+ * @param {{ blocks: object[], label: string, editable: () => boolean, onDocChange: Function, onSelection: Function, onFocus: Function, onBlur: Function, canPaste: Function, onPasteLimit: Function, canChange: Function, onChangeLimit: Function }} options - Seçenekler.
  * @returns {EditorView} Görünüm.
  */
-export function createSectionEditor(mount, { blocks, label, editable, onDocChange, onSelection, onFocus, onBlur, canPaste = validEditorDocument, onPasteLimit }) {
+export function createSectionEditor(mount, {
+  blocks, label, editable, onDocChange, onSelection, onFocus, onBlur,
+  canPaste = validEditorDocument, onPasteLimit, canChange = validEditorDocument, onChangeLimit
+}) {
   const state = EditorState.create({
     doc: docFromBlocks(blocks),
     plugins: [
@@ -548,8 +583,21 @@ export function createSectionEditor(mount, { blocks, label, editable, onDocChang
     },
     dispatchTransaction(tr) {
       const fromServer = tr.getMeta('studioServerDocument') === true;
-      if (tr.docChanged && !fromServer && !editable()) return;
-      const next = view.state.apply(tr);
+      if (tr.docChanged && !fromServer) {
+        if (!editable()) return;
+        if (!canChange(tr.doc)) {
+          onChangeLimit?.();
+          return;
+        }
+      }
+      let next;
+      if (fromServer) {
+        const { query } = findKey.getState(view.state);
+        next = EditorState.create({ doc: tr.doc, plugins: view.state.plugins });
+        if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1 }));
+      } else {
+        next = view.state.apply(tr);
+      }
       view.updateState(next);
       if (tr.docChanged && !fromServer) onDocChange?.(view);
       onSelection?.(view);
@@ -562,11 +610,11 @@ export function createSectionEditor(mount, { blocks, label, editable, onDocChang
   return view;
 }
 
-/** Dış kaynaklı içerik değişikliğini (kabul edilen öneri, geri yükleme) geri alınabilir tek işlemle uygular. */
+/** Yerel değişikliği tek adımda uygular, sunucudan yüklenen belgeyle yerel geçmişi sıfırlar. */
 export function replaceEditorBlocks(view, blocks, { fromServer = false } = {}) {
   const doc = docFromBlocks(blocks);
   const transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content);
-  if (fromServer) transaction.setMeta('studioServerDocument', true).setMeta('addToHistory', false);
+  if (fromServer) transaction.setMeta('studioServerDocument', true);
   view.dispatch(transaction);
 }
 

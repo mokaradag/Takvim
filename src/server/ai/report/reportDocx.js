@@ -2,7 +2,9 @@ import 'server-only';
 import { posix as posixPath } from 'node:path';
 import { SaxesParser } from 'saxes';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
-import { parseIsoTimestampNanos, parseStrictEvidenceDay, validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
+import {
+  parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
+} from '../../../domain/ai/report/reportRequest.js';
 import { reportDraftMatchesPlan, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
 import { reportApprovalNote } from '../../../domain/ai/report/reportStudioConfig.js';
 import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSectionPlan.js';
@@ -10,6 +12,7 @@ import { RICH_TEXT_BLOCK_TYPES, RICH_TEXT_LIMITS, RICH_TEXT_MARKS } from '../../
 import {
   ORGANIZATION_PATH_SEPARATOR, UNASSIGNED_DIRECTORATE, UNASSIGNED_DIRECTORATE_LABEL
 } from '../../../domain/organization/organizationHierarchy.js';
+import { foldText } from '../tools/rota/taskFacts.js';
 import { OoxmlPackageError, readOoxmlPackage, writeOoxmlPackage } from './ooxmlPackage.js';
 
 /**
@@ -181,7 +184,7 @@ function upperTr(text) {
 
 function validInputText(value, maxLength) {
   return typeof value === 'string' && Boolean(value.trim()) && value.isWellFormed()
-    && Array.from(value).length <= maxLength && !INPUT_TEXT_FORBIDDEN.test(value);
+    && Array.from(value).length <= maxLength && !INPUT_TEXT_FORBIDDEN.test(value) && !XML_ILLEGAL.test(value);
 }
 
 function requireInputText(value, maxLength, { optional = false } = {}) {
@@ -243,18 +246,10 @@ function projectNames(pkg) {
 // Ekip kapsamının sunucu takma adları (ör. Stüdyo'nun "Tüm ekibim" seçimi) kanıtta istek değeriyle kalır; kapakta ve
 // önizlemede ham kimlik yerine okunur kurumsal etiket gösterilir. Adı verilmiş ekipler kendi adıyla kalır.
 const TEAM_SCOPE_LABELS = Object.freeze({
-  ekibim: 'Yönetim kapsamındaki tüm ekip',
-  tum_ekip: 'Yönetim kapsamındaki tüm ekip',
-  'tum ekip': 'Yönetim kapsamındaki tüm ekip',
-  team: 'Yönetim kapsamındaki tüm ekip',
+  all: 'Yönetim kapsamındaki tüm ekip',
   unit: 'Birim düzeyindeki ekip',
-  birim: 'Birim düzeyindeki ekip',
   department: 'Müdürlük düzeyindeki ekip',
-  mudurluk: 'Müdürlük düzeyindeki ekip',
-  'müdürlük': 'Müdürlük düzeyindeki ekip',
-  directorate: 'Direktörlük düzeyindeki ekip',
-  direktorluk: 'Direktörlük düzeyindeki ekip',
-  'direktörlük': 'Direktörlük düzeyindeki ekip'
+  directorate: 'Direktörlük düzeyindeki ekip'
 });
 
 function reportScope(pkg, names, completions) {
@@ -275,9 +270,10 @@ function reportScope(pkg, names, completions) {
     .map((part) => part === UNASSIGNED_DIRECTORATE ? UNASSIGNED_DIRECTORATE_LABEL : part)
     .filter(Boolean).join(' > ');
   const name = evidenceText(completions.scopeName ?? fallback).trim();
-  const folded = name.toLocaleLowerCase('tr-TR');
   if (tur === 'ekip' && pkg.istek.kapsam.secici === 'ekip_adi') return { label: codes[0] };
-  const teamAlias = tur === 'ekip' && Object.hasOwn(TEAM_SCOPE_LABELS, folded) ? TEAM_SCOPE_LABELS[folded] : undefined;
+  const folded = foldText(name);
+  const teamAlias = tur === 'ekip' && Object.hasOwn(REPORT_TEAM_SCOPE_ALIASES, folded)
+    ? TEAM_SCOPE_LABELS[REPORT_TEAM_SCOPE_ALIASES[folded]] : undefined;
   const label = tur === 'kisi' ? `${name} (bireysel)` : teamAlias ?? name;
   return { label };
 }
@@ -1478,11 +1474,11 @@ function readTemplateLayout(documentXml, style) {
   return { bodyStart, bodyEnd, grouped, tablePr, tableCaption };
 }
 
-/** Kurumsal şablonun paketini, zorunlu parçalarını ve stil sürümünü doğrular. */
+/** Kurumsal şablonun paketini, zorunlu parçalarını, stil sürümünü ve kapak varyantlarını doğrular. */
 export function validateExecutiveReportTemplate(template, style) {
   requireStyle(style);
   const { textPart } = readReportTemplate(template, style);
-  for (const part of ['_rels/.rels', DOCUMENT_REL_PART, 'word/document.xml', 'word/styles.xml', 'word/header1.xml', 'word/footer1.xml']) {
+  for (const part of ['_rels/.rels', DOCUMENT_REL_PART, 'word/document.xml', 'word/header1.xml', 'word/footer1.xml']) {
     textPart(part);
   }
   const { grouped } = readTemplateLayout(textPart('word/document.xml'), style);
@@ -1493,7 +1489,9 @@ export function validateExecutiveReportTemplate(template, style) {
     validateTemplateTokens(cell, [`${key}_DEGER`, `${key}_ETIKET`, `${key}_ACIKLAMA`]);
     replaceRun(cell, `${key}_DEGER`, (run) => run);
   });
-  numberingAllocator(textPart('word/styles.xml'), textPart('word/numbering.xml')).allocate();
+  const stylesXml = textPart('word/styles.xml');
+  numberingAllocator(stylesXml, textPart('word/numbering.xml')).allocate();
+  for (const variant of Object.values(style.gorseller.kapak_varyantlari)) applyCoverStyleColours(stylesXml, variant, style);
 }
 
 export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {} }) {

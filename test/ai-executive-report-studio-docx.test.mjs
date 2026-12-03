@@ -16,14 +16,18 @@ const svc = await import('../src/server/ai/report/reportStudioService.js');
 
 async function approvedDocument(deps, config, mutate) {
   const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config }, emit: () => {} });
-  let surum = view.surum;
+  let status = view;
   if (mutate) {
     const belge = JSON.parse(JSON.stringify(view.belge));
     mutate(belge);
-    surum = (await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge } })).surum;
+    status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: status.surum, belge } });
   }
-  surum = (await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, inceleme: view.belge.bolumler.map((section) => ({ bolum: section.kimlik, incelendi: true })) } })).surum;
-  await svc.approveStudioDraft({ draftId: view.kimlik, deps, body: { surum, beyan: true } });
+  status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
+    surum: status.surum, incelemeSurumu: status.incelemeSurumu,
+    inceleme: view.belge.bolumler.map((section) => ({ bolum: section.kimlik, incelendi: true }))
+  } });
+  const { surum, incelemeSurumu } = status;
+  await svc.approveStudioDraft({ draftId: view.kimlik, deps, body: { surum, incelemeSurumu, beyan: true } });
   const result = await svc.exportStudioDraft({ draftId: view.kimlik, deps, body: { surum } });
   const parts = readZipEntries(result.buffer);
   return { view, result, parts, xml: (name) => parts.get(name).toString('utf8') };
@@ -117,6 +121,23 @@ test('belge: tam ekip takma adı kapakta ve önizlemede okunur kurumsal etiketle
   });
 });
 
+test('belge: Türkçe tam ekip takma adları ile açıkça seçilen aynı adlı ekip ayrı etiketlenir', async () => {
+  const { REPORT_NAMED_TEAM_PREFIX } = await import('../src/domain/ai/report/reportRequest.js');
+  await withStudioStack({}, async ({ deps, stack }) => {
+    stack.db.people.find(({ Sicil }) => Sicil === REPORT_BENCH_USERS.CAN).Team = 'Tüm Ekip';
+    for (const [id, label] of [
+      ['tüm_ekip', 'Yönetim kapsamındaki tüm ekip'],
+      ['Tüm Ekip', 'Yönetim kapsamındaki tüm ekip'],
+      [REPORT_NAMED_TEAM_PREFIX + 'Tüm Ekip', 'Tüm Ekip']
+    ]) {
+      const config = { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur: 'ekip', kimlikler: [id] } } };
+      const { xml, view } = await approvedDocument(deps, config);
+      assert.equal(view.rapor.kapsam, label);
+      assert.ok(xml('word/document.xml').includes(`>${label}<`));
+    }
+  });
+});
+
 test('önizleme sunum modeli: gösterge kartları ve tablo belgedeki sunucu olgularıyla aynı değerleri taşır', async () => {
   await withStudioStack({}, async ({ deps }) => {
     const { xml, view } = await approvedDocument(deps, { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM', 'PRJ-PUSULA'] } } });
@@ -163,11 +184,13 @@ test('belge: uzun geçerli model kimliği ve geçersiz dizin künyesi onaylı in
   const gateway = studioGateway((options) => ({ text: writerResponseFor(options.messages), model, configuredModel: model }));
   await withStudioStack({ gateway, registry }, async ({ deps, stack }) => {
     const person = stack.db.people.find(({ Sicil }) => Sicil === REPORT_BENCH_USERS.YONETICI);
-    person.DisplayName = 'Selin\tKarahan';
-    person.Department = 'Geçersiz\tMüdürlük';
-    const { view, xml } = await approvedDocument(deps, CONFIG);
-    assert.equal(view.rapor.hazirlayan, 'Yetkili yönetici');
-    assert.ok(xml('docProps/custom.xml').includes(model));
-    assert.match(xml('word/document.xml'), /Sistem Tasarım Birimi/u);
+    for (const invalid of ['\t', '\uFFFF']) {
+      person.DisplayName = `Selin${invalid}Karahan`;
+      person.Department = `Geçersiz${invalid}Müdürlük`;
+      const { view, xml } = await approvedDocument(deps, CONFIG);
+      assert.equal(view.rapor.hazirlayan, 'Yetkili yönetici');
+      assert.ok(xml('docProps/custom.xml').includes(model));
+      assert.match(xml('word/document.xml'), /Sistem Tasarım Birimi/u);
+    }
   });
 });
