@@ -310,6 +310,28 @@ test('yapıştırma: desteklenen içerik yoksa seçili metin korunur', async () 
   });
 });
 
+test('yapıştırma: büyük biçimli içerik HTML ayrıştırılmadan seçimi koruyarak reddedilir', async (t) => {
+  let rejected = 0;
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Mevcut metin' }] }], (editor, window) => {
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 7)));
+    const createElement = t.mock.method(window.document, 'createElement');
+    const event = new window.Event('paste', { bubbles: true, cancelable: true });
+    const html = `<p title="${' '.repeat(2 * 1024 * 1024)}">Kısa not</p>`;
+    Object.defineProperty(event, 'clipboardData', { value: { getData(format) {
+      return format === 'text/html' ? html : 'Kısa not';
+    } } });
+
+    editor.dom.dispatchEvent(event);
+
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(rejected, 1);
+    assert.equal(createElement.mock.calls.some(({ arguments: [tag] }) => tag === 'template'), false);
+    assert.equal(editor.state.doc.textContent, 'Mevcut metin');
+    assert.equal(editor.state.selection.from, 1);
+    assert.equal(editor.state.selection.to, 7);
+  }, { onPasteLimit: () => { rejected += 1; } });
+});
+
 test('Bul: ayrışık Unicode dizisi seçimin özgün konumlarına eşlenir', () => {
   const text = 'I\u0307S\u0327';
   const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: text }] }]);

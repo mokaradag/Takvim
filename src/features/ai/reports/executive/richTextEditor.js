@@ -466,6 +466,8 @@ export function historyDepth(state) {
 
 const PASTE_BLOCKS = new Set(['p', 'div', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'br']);
 const PASTE_OMIT = new Set(['script', 'style', 'template', 'noscript', 'iframe', 'object', 'embed', 'svg', 'math']);
+// Biçim ve gömülü öğeler pano HTML'ini görünür metinden çok daha büyük yapabilir.
+const MAX_PASTED_HTML_LENGTH = 2 * 1024 * 1024;
 
 /** Kaynak HTML atıl bir şablonda ayrıştırılır. Yalnızca yeni metin ve şemanın desteklediği öğeler üretilir. */
 export function transformPastedHTML(html, ownerDocument = document) {
@@ -567,7 +569,11 @@ export function createSectionEditor(mount, {
       lang: 'tr',
       class: 'ers-prose'
     },
-    transformPastedHTML: (html) => transformPastedHTML(html, mount.ownerDocument),
+    transformPastedHTML(html) {
+      if (html.length <= MAX_PASTED_HTML_LENGTH) return transformPastedHTML(html, mount.ownerDocument);
+      onPasteLimit?.();
+      return '';
+    },
     transformPasted,
     transformPastedText(text) {
       const value = String(text ?? '');

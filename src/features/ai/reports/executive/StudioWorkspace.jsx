@@ -541,7 +541,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
               canChange={(next) => validCandidate(section.kimlik, next, true)}
               onChangeLimit={() => setEditorNotice('Metin sınırı aşıldığından değişiklik uygulanmadı.')}
               canPaste={(next) => validCandidate(section.kimlik, next)}
-              onPasteLimit={() => setEditorNotice('Metin sınırı aşıldığından içerik yapıştırılmadı.')}
+              onPasteLimit={() => setEditorNotice('İçerik boyut sınırını aştığı için eklenmedi.')}
               onActivate={() => selectSection(section.kimlik)}
               onSelection={(view) => { if (activeRef.current === section.kimlik) refreshToolbar(view); }} />
             {section.bloklar.length === 0 && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz; kaydetmeden önce metin ekleyin.' : 'Boş isteğe bağlı bölüm belgeden başlığıyla birlikte kaldırılır.'}</p>}
