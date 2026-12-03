@@ -29,7 +29,7 @@ test('Raporlar Bilgin kapalıyken iki klavye erişimli iç sekme sunar ve Perfor
   } finally { view.unmount(); delete globalThis.__MERGEN_ROTA_FEATURES__; }
 });
 
-test('Raporlar Bilgin açıkken üçüncü Yönetici Raporu sekmesini sunar; Stüdyo yalnızca sekme açılınca yüklenir', () => {
+test('Raporlar Bilgin açıkken üçüncü Yönetici Raporu sekmesini sunar; Stüdyo yalnızca sekme açılınca bağlanır', () => {
   globalThis.__MERGEN_ROTA_FEATURES__ = { assistant: true };
   const view = mountComponent(ReportsView, {});
   try {
@@ -37,7 +37,7 @@ test('Raporlar Bilgin açıkken üçüncü Yönetici Raporu sekmesini sunar; St�
     const panel = () => findElement(view.output, (node) => node.props?.id === 'report-panel-executive');
     assert.equal(tab('executive').props.children, 'Yönetici Raporu');
     assert.equal(panel().props.hidden, true);
-    assert.equal(findElement(panel(), (node) => node.type === StudioLazyPanel), null, 'Stüdyo paketi sekme açılmadan istenmez');
+    assert.equal(findElement(panel(), (node) => node.type === StudioLazyPanel), null, 'Stüdyo bileşeni sekme açılmadan bağlanmaz');
     tab('performance').props.onKeyDown({ key: 'End', preventDefault() {} }); view.render();
     assert.equal(tab('executive').props['aria-selected'], true);
     assert.equal(panel().props.hidden, false);

@@ -20,6 +20,7 @@ export default class StudioLazyPanel extends React.Component {
     if (failed) return <div className="row ers-loading">
       <span role="alert">{errorTitle}.</span>
       <button type="button" className="btn sm" onClick={this.retry}>Yeniden dene</button>
+      <button type="button" className="btn sm" onClick={() => window.location.reload()}>Sayfayı yenile</button>
     </div>;
     return <Suspense fallback={fallback}><Panel {...panelProps} /></Suspense>;
   }

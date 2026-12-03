@@ -170,13 +170,13 @@ function foldText(text) {
   return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ');
 }
 
-function findFoldedTextMatches(text, needle, limit) {
+function findTextRanges(text, needle, limit, normalize) {
   if (!needle) return [];
   const matches = [];
   let haystack = '';
   const offsets = new Map([[0, 0]]);
   for (const { segment, index } of graphemes.segment(text)) {
-    haystack += foldText(segment);
+    haystack += normalize(segment);
     offsets.set(haystack.length, index + segment.length);
   }
   let from = haystack.indexOf(needle);
@@ -191,26 +191,21 @@ function findFoldedTextMatches(text, needle, limit) {
 
 /** Türkçe eşleşmelerin özgün UTF-16 aralıkları. */
 export function findTextMatches(text, query) {
-  return findFoldedTextMatches(text, foldText(String(query ?? '')), RICH_TEXT_LIMITS.maxDocumentChars + 1);
+  return findTextRanges(text, foldText(String(query ?? '')), RICH_TEXT_LIMITS.maxDocumentChars + 1, foldText);
 }
 
 /** Belgedeki eşleşmeler (metin bloğu içinde; bloklar arası eşleşme aranmaz). */
 export function findMatches(doc, query, limit = RICH_TEXT_LIMITS.maxDocumentChars + 1, literal = false) {
-  const needle = literal ? String(query ?? '') : foldText(String(query ?? ''));
+  const normalize = literal ? (text) => text.normalize('NFC') : foldText;
+  const needle = normalize(String(query ?? ''));
   if (!needle) return [];
   const matches = [];
   doc.descendants((node, pos) => {
     if (matches.length >= limit) return false;
     if (!node.isTextblock) return true;
     const text = node.textContent;
-    if (literal) {
-      for (let from = text.indexOf(needle); from >= 0 && matches.length < limit; from = text.indexOf(needle, from + needle.length)) {
-        matches.push({ from: pos + 1 + from, to: pos + 1 + from + needle.length });
-      }
-    } else {
-      for (const match of findFoldedTextMatches(text, needle, limit - matches.length)) {
-        matches.push({ from: pos + 1 + match.from, to: pos + 1 + match.to });
-      }
+    for (const match of findTextRanges(text, needle, limit - matches.length, normalize)) {
+      matches.push({ from: pos + 1 + match.from, to: pos + 1 + match.to });
     }
     return false;
   });
@@ -442,7 +437,9 @@ export function setBlockCommand(kind) {
       if (listTypeAt(state)) return false;
       let fits = true;
       state.doc.nodesBetween(state.selection.from, state.selection.to, (node) => {
+        if (node.type === bulletList || node.type === orderedList) return false;
         if (node.isTextblock && Array.from(sanitizeRichTextInput(node.textContent)).length > RICH_TEXT_LIMITS.maxHeadingChars) fits = false;
+        return true;
       });
       return fits && setBlockType(heading)(state, dispatch, view);
     }
@@ -485,10 +482,12 @@ export function transformPastedHTML(html, ownerDocument = document) {
   source.innerHTML = String(html ?? '');
   const marker = source.content.firstElementChild?.getAttribute('data-pm-slice');
   const slice = marker?.length <= 96 && /^([0-3]) ([0-3]) (\[.*\])$/u.exec(marker);
+  const pendingBreaks = new WeakSet();
   const stack = Array.from(source.content.childNodes).reverse().map((node) => ({ node, target: output.content, marks: {} }));
   while (stack.length) {
     const { node, target, marks } = stack.pop();
     if (node.nodeType === 3) {
+      if (node.textContent.trim() && pendingBreaks.delete(target)) target.appendChild(ownerDocument.createTextNode(' '));
       let parent = target;
       for (const tag of ['strong', 'em', 'u']) {
         if (!marks[tag]) continue;
@@ -500,7 +499,7 @@ export function transformPastedHTML(html, ownerDocument = document) {
     if (node.nodeType !== 1 || node.namespaceURI !== 'http://www.w3.org/1999/xhtml' || PASTE_OMIT.has(node.localName)) continue;
     const tag = node.localName;
     if (tag === 'br') {
-      if (node.nextSibling) target.appendChild(ownerDocument.createTextNode(' '));
+      pendingBreaks.add(target);
       continue;
     }
     const style = node.style;
@@ -512,6 +511,7 @@ export function transformPastedHTML(html, ownerDocument = document) {
     // Belge şemasında karşılığı bulunmayan blokların metin sınırları korunur.
     const blockTag = PASTE_PLAIN_BLOCKS.has(tag) ? 'div' : tag;
     const container = PASTE_BLOCKS.has(blockTag) ? target.appendChild(ownerDocument.createElement(blockTag)) : target;
+    if (container !== target) pendingBreaks.delete(target);
     for (let child = node.lastChild; child; child = child.previousSibling) {
       stack.push({ node: child, target: container, marks: nextMarks });
     }
@@ -558,7 +558,14 @@ function withinLiveBlockLimit(doc) {
     if (!node.isTextblock) count += node.childCount - 1;
     if (count > limit) return false;
   }
-  return true;
+  let valid = true;
+  doc.descendants((node) => {
+    if (valid && node.isTextblock) {
+      valid = Array.from(sanitizeRichTextInput(node.textContent)).length <= RICH_TEXT_LIMITS.maxBlockChars;
+    }
+    return valid && !node.isTextblock;
+  });
+  return valid;
 }
 
 /**

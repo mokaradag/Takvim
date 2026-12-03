@@ -21,6 +21,21 @@ test('istemci: indirme başlıklarından sonra kesilen gövde ağ hatası olarak
   assert.equal(result.code, 'NETWORK');
 });
 
+test('istemci: AbortSignal birleştirme API’leri olmadan belge indirme iptal edilebilir', async (t) => {
+  t.mock.method(AbortSignal, 'any', () => assert.fail('Tarayıcı bu API’yi desteklemiyor.'));
+  t.mock.method(AbortSignal, 'timeout', () => assert.fail('Tarayıcı bu API’yi desteklemiyor.'));
+  const controller = new AbortController();
+  const reading = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    reading.resolve();
+  }));
+  const download = downloadStudioDocument('taslak', 1, { signal: controller.signal });
+  await Promise.race([reading.promise, download.then(() => assert.fail('Belge isteği başlamadı.'))]);
+  controller.abort();
+  assert.equal((await download).code, 'REQUEST_CANCELLED');
+});
+
 test('istemci: başarısız HTTP yanıtı okunurken iptal sonucu korunur', async (t) => {
   const controller = new AbortController();
   const reading = Promise.withResolvers();

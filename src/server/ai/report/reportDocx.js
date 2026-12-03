@@ -62,6 +62,9 @@ const REL_IMAGE = `${NS_R}/image`;
 const REL_CHART = `${NS_R}/chart`;
 const REL_PACKAGE = `${NS_R}/package`;
 const CHART_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
+const NUMBERING_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml';
+const NUMBERING_PART = 'word/numbering.xml';
+const MAX_NUMBERING_ID = 2147483647;
 const WORKBOOK_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const TEXT_WIDTH_EMU = 5731510;
 const CHART_HEIGHT_EMU = 1764000;
@@ -653,7 +656,7 @@ function richNarrativeParagraphs(paragraphs, allocateNumbering) {
 }
 
 /** Şablondaki numaralı madde stilinin soyut numara tanımı; her yeni liste için yeniden başlayan örnek üretilir. */
-function numberingAllocator(stylesXml, numberingXml, documentRels) {
+function numberingAllocator(stylesXml, numberingXml, documentRels, types) {
   const reason = 'numarali_madde';
   const added = [];
   let insertAt = -1;
@@ -661,7 +664,9 @@ function numberingAllocator(stylesXml, numberingXml, documentRels) {
   let abstractId;
   const load = () => {
     const links = documentRels.filter(({ type }) => type === `${NS_R}/numbering`);
-    if (links.length !== 1 || relationshipTarget(DOCUMENT_REL_PART, links[0].target) !== '/word/numbering.xml') {
+    const part = '/' + NUMBERING_PART;
+    const type = types.overrides.get(part)?.type ?? types.defaults.get('xml')?.type;
+    if (type !== NUMBERING_CONTENT_TYPE || links.length !== 1 || relationshipTarget(DOCUMENT_REL_PART, links[0].target) !== part) {
       fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, reason);
     }
     const child = (xml, name) => {
@@ -709,10 +714,14 @@ function numberingAllocator(stylesXml, numberingXml, documentRels) {
     abstractId = definitions.get(id(styleNumId));
     if (!abstracts.has(abstractId) || insertAt < 0) invalid();
   };
+  const requireCapacity = (count) => {
+    if (insertAt < 0) load();
+    if (next + count - 1 > MAX_NUMBERING_ID) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, reason);
+  };
   return {
+    requireCapacity,
     allocate() {
-      if (insertAt < 0) load();
-      if (next > 2147483647) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, reason);
+      requireCapacity(1);
       const id = next;
       next += 1;
       added.push(`<w:num w:numId="${id}"><w:abstractNumId w:val="${abstractId}"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`);
@@ -1143,8 +1152,11 @@ function projectTableLayout(templateTable) {
     || headers[0].start >= data[0].start || data[0].start >= total[0].start) {
     fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozet_tablosu');
   }
-  return { header: elementXml(templateTable, headers[0]), dataRow: elementXml(templateTable, data[0]),
-    totalRow: elementXml(templateTable, total[0]), start: rows[0].start, end: rows.at(-1).end };
+  const dataRow = elementXml(templateTable, data[0]);
+  const totalRow = elementXml(templateTable, total[0]);
+  validateTemplateTokens(dataRow, ['SATIR_PROJE', 'SATIR_TAM', 'SATIR_KAPSAM']);
+  validateTemplateTokens(totalRow, ['TOPLAM_TAM', 'TOPLAM_KAPSAM']);
+  return { header: elementXml(templateTable, headers[0]), dataRow, totalRow, start: rows[0].start, end: rows.at(-1).end };
 }
 
 /** Tablo 1: proje bazında dönemde tamamlanan görevler; şablon veri satırı her proje için çoğaltılır. */
@@ -1576,7 +1588,7 @@ function readTemplateHeader(textPart) {
 export function validateExecutiveReportTemplate(template, style) {
   requireStyle(style);
   requireChartColours(style);
-  const { entries, textPart, documentRels, coverMedia } = readReportTemplate(template, style);
+  const { entries, textPart, documentRels, coverMedia, types } = readReportTemplate(template, style);
   for (const part of ['_rels/.rels', 'word/footer1.xml']) {
     textPart(part);
   }
@@ -1597,7 +1609,9 @@ export function validateExecutiveReportTemplate(template, style) {
     replaceRun(cell, `${key}_DEGER`, (run) => run);
   });
   const stylesXml = textPart('word/styles.xml');
-  numberingAllocator(stylesXml, textPart('word/numbering.xml'), documentRels).allocate();
+  // Birbirinden ayrılan listelerin her biri yeni bir numara kimliği alır.
+  const maxLists = RICH_TEXT_LIMITS.maxSections * Math.ceil(RICH_TEXT_LIMITS.maxBlocksPerSection / 2);
+  numberingAllocator(stylesXml, textPart(NUMBERING_PART), documentRels, types).requireCapacity(maxLists);
   for (const variant of Object.values(style.gorseller.kapak_varyantlari)) applyCoverStyleColours(stylesXml, variant, style);
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header) };
 }
@@ -1656,7 +1670,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     };
   };
 
-  const numbering = numberingAllocator(textPart('word/styles.xml'), entries.has('word/numbering.xml') ? textPart('word/numbering.xml') : '', documentRels);
+  const numbering = numberingAllocator(textPart('word/styles.xml'), entries.has(NUMBERING_PART) ? textPart(NUMBERING_PART) : '', documentRels, types);
 
   // ---- gövde
   const documentXml = textPart('word/document.xml');
@@ -1884,7 +1898,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ['word/header1.xml', Buffer.from(header)]
   ]);
   const numberingXml = numbering.xml();
-  if (numberingXml) replaced.set('word/numbering.xml', Buffer.from(numberingXml));
+  if (numberingXml) replaced.set(NUMBERING_PART, Buffer.from(numberingXml));
   const output = [];
   for (const [name, content] of entries) {
     const key = name.toLowerCase();

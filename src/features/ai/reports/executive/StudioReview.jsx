@@ -39,7 +39,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const comparing = canCompare && mode === 'fark';
   const before = comparing ? richTextSectionText(original) : '';
   const after = comparing ? richTextSectionText(section) : '';
-  const formattingChanged = comparing && before === after && JSON.stringify(original.bloklar) !== JSON.stringify(section.bloklar);
+  const blocksChanged = comparing && JSON.stringify(original.bloklar) !== JSON.stringify(section.bloklar);
   useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
   const claims = draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
   const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter(Boolean);
@@ -110,12 +110,16 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
           </div>}
         </header>
         <div className="ers-review-text">
-          {formattingChanged ? <div className="ers-diff">
-            <section><strong>Model taslağı</strong><RichBlocks blocks={original.bloklar} /></section>
-            <section><strong>Güncel metin</strong><RichBlocks blocks={section.bloklar} /></section>
-          </div> : comparing
-            ? <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />
-            : <RichBlocks blocks={section.bloklar} />}
+          {!comparing && <RichBlocks blocks={section.bloklar} />}
+          {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
+          {blocksChanged && <details open={before === after || undefined}>
+            <summary>Biçimli metinleri karşılaştır</summary>
+            <div className="ers-diff">
+              <section><strong>Model taslağı</strong><RichBlocks blocks={original.bloklar} /></section>
+              <section><strong>Güncel metin</strong><RichBlocks blocks={section.bloklar} /></section>
+            </div>
+          </details>}
+          {comparing && !blocksChanged && before === after && <RichBlocks blocks={section.bloklar} />}
           {comparing && original.one_cikan_tespit !== section.one_cikan_tespit
             ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
               <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />

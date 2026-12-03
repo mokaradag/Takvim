@@ -81,12 +81,12 @@ export async function readJsonBody(request, { maxBytes = MAX_BODY_BYTES, signal 
       if (done) break;
       if (!value.byteLength) continue;
       if (!isJson) {
-        await reader.cancel().catch(() => {});
+        void reader.cancel().catch(() => {});
         throw invalidBody('CONTENT_TYPE');
       }
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
+        void reader.cancel().catch(() => {});
         throw invalidBody('BODY_TOO_LARGE');
       }
       chunks.push(value);

@@ -581,7 +581,11 @@ test('Her odak tuzağının önceliği yüzeyinin CSS katmanına eşittir', () =
       }
       assert.match(source, new RegExp(`\\b${className}\\b`), `${path} yüzeyi ${className} sınıfını kullanır`);
       const declared = subjectValues(sheets, className, 'z-index').map(({ value }) => value);
-      assert.ok(declared.includes(`var(${token})`), `${className} katmanı ${token} (${declared})`);
+      if (className === 'ers-panel') {
+        assert.deepEqual([...new Set(declared)], [`var(${token})`], 'Dar ekran çekmecesinde çakışan bir katman tanımlanamaz');
+      } else {
+        assert.ok(declared.includes(`var(${token})`), `${className} katmanı ${token} (${declared})`);
+      }
     }
   }
 });

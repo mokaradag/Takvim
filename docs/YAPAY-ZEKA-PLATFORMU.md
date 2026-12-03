@@ -1609,8 +1609,8 @@ Uçları `/api/mergen-rota/ai/reports/executive/*` altındadır (seçenekler,
 taslak üretimi ve kendi taslak listesi, taslak okuma/kaydetme/silme, düzeltme, onay, belge). Taslaklar kalıcı
 saklanmaz: süreç belleğinde kullanıcı başına en çok 3, süreç başına en çok 64 taslak, en çok 60 dakika tutulur ve
 süre, yetki ya da kanıt değişiminde içerikleriyle silinir. Bu nedenle Stüdyo uçları da yukarıdaki tek süreç kuralına
-tabidir; çok örnekli dağıtımda taslak başka süreçte bulunamaz ve kullanıcı raporu yeniden oluşturur (veri kaybı değil,
-tasarım kararı; bkz. `docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md` §13.5). Rapor başına model çağrısı 1'dir (yazım);
+tabidir. Çok örnekli dağıtımda isteği başka bir süreç karşılarsa taslak bulunamaz. Raporu yeniden oluşturmak önceki düzenlemeleri,
+incelemeleri ve onayı geri getirmez (bkz. `docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md` §13.5). Rapor başına model çağrısı 1'dir (yazım);
 düzeltme yalnızca yöneticinin açık isteğiyle, taslak başına en çok 12 kez ve her biri tek çağrıdır; otomatik yeniden
 deneme yoktur.
 

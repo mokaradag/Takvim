@@ -87,7 +87,7 @@ test('belge: zengin metin blokları şablon stillerine, biçimler w:b, w:i ve w:
     }
     assert.equal(/<w:hyperlink|<w:instrText|<w:object|<w:pict|<w:altChunk/u.test(documentXml), false, 'güvensiz OOXML öğesi üretilmez');
     // Belgedeki tek alan kodları üreticinin Şekil/Tablo sıra numaralarıdır; düzenlenen metinden alan kodu doğmaz.
-    for (const match of documentXml.matchAll(/<w:fldSimple w:instr="([^"]*)"/gu)) assert.match(match[1], /^ SEQ (Tablo|Şekil) \\\* ARABIC $/u);
+    for (const field of all(document, 'w:fldSimple')) assert.match(attr(field, 'w:instr'), /^ SEQ (Tablo|Şekil) \\\* ARABIC $/u);
     // Bütün XML parçaları iyi biçimlidir; paket gömülü nesne ya da makro taşımaz.
     for (const name of parts.keys()) {
       assert.doesNotMatch(name, /vbaProject|activeX|oleObject/iu, name);
@@ -201,14 +201,16 @@ test('önizleme sunum modeli: gösterge kartları ve tablo belgedeki sunucu olgu
     const { xml, view } = await approvedDocument(deps, { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM', 'PRJ-PUSULA'] } } });
     const documentXml = xml('word/document.xml');
     assert.ok(view.sunum.kartlar.length >= 3);
-    const cells = documentXml.match(/<w:tc(?:\s[^>]*)?>[\s\S]*?<\/w:tc>/gu);
-    for (const card of view.sunum.kartlar) {
-      const cell = cells.find((part) => part.includes(`>${card.etiket}<`));
-      assert.ok(cell, card.etiket);
-      assert.ok(cell.includes(`>${card.degerMetni}<`), card.etiket);
-    }
-    assert.ok(view.sunum.tablo1);
     const document = parseDocxXml(documentXml, 'word/document.xml');
+    const cardText = (cell, style) => {
+      const paragraph = children(cell, 'w:p').find((node) => attr(child(child(node, 'w:pPr'), 'w:pStyle')) === style);
+      return paragraph && all(paragraph, 'w:t').map((text) => text.textContent).join('');
+    };
+    const cards = all(document, 'w:tc').map((cell) => [
+      cardText(cell, 'BilginGostergeEtiketi'), cardText(cell, 'BilginGostergeDegeri')
+    ]).filter(([label, value]) => label !== undefined || value !== undefined);
+    assert.deepEqual(cards, view.sunum.kartlar.map(({ etiket, degerMetni }) => [etiket, degerMetni]));
+    assert.ok(view.sunum.tablo1);
     const table = all(document, 'w:tbl').find((candidate) => all(candidate, 'w:tblHeader').length);
     assert.ok(table, 'Tablo 1 belgenin içinde bulunmalıdır');
     const rows = children(table, 'w:tr').map((row) => children(row, 'w:tc').map((cell) =>
@@ -267,6 +269,21 @@ test('şablon ön denetimi proje tablosu, çizim parçaları ve kart stillerini 
     changed('word/document.xml', (xml) => xml.replace('<w:tblHeader/>', '')), style), { reason: 'ozet_tablosu' });
   assert.throws(() => validateExecutiveReportTemplate(
     changed('word/footer1.xml', (xml) => xml.replace('</w:ftr>', '')), style), { reason: 'cizim_kimligi' });
+  assert.throws(() => validateExecutiveReportTemplate(
+    changed('word/document.xml', (xml) => {
+      const token = '{{SATIR_KAPSAM}}';
+      const at = xml.indexOf(token);
+      assert.ok(at > 0);
+      const rowEnd = xml.indexOf('</w:tr>', at) + '</w:tr>'.length;
+      const row = `<w:tr><w:tc><w:p><w:r><w:t>${token}</w:t></w:r></w:p></w:tc></w:tr>`;
+      return xml.slice(0, at) + xml.slice(at + token.length, rowEnd) + row + xml.slice(rowEnd);
+    }), style), { reason: 'yer_tutucular' });
+  assert.throws(() => validateExecutiveReportTemplate(
+    changed('[Content_Types].xml', (xml) => xml.replace('application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml', 'application/xml')),
+    style), { reason: 'numarali_madde' });
+  assert.throws(() => validateExecutiveReportTemplate(
+    changed('word/numbering.xml', (xml) => xml.replace('</w:numbering>',
+      '<w:num w:numId="2147483646"><w:abstractNumId w:val="0"/></w:num></w:numbering>')), style), { reason: 'numarali_madde' });
   const badCards = structuredClone(style);
   badCards.gorseller.gosterge_kartlari = ['acik', 'acik'];
   assert.throws(() => validateExecutiveReportTemplate(template, badCards), { code: 'REPORT_DOCX_STYLE_INVALID' });

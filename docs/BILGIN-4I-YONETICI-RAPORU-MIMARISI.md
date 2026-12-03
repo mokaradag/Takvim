@@ -769,7 +769,7 @@ model kimliği, veri anı, onay durumu (`taslak`; Stüdyo'dan indirilen belgede 
 taslak sürümü (`BilginTaslakSurumu`), görev seçimi (`BilginGorevSecimi`), logo durumu, yöneticinin düzenlediği bölümler,
 kapak varyantı ve görsel tercihi (`surumleme.rapor_belge_ozellikleri`). 4I-D ile şablon ve stil belgesi birlikte
 `1.2.0` sürümüne geçti (numaralı madde stili `BilginNumaraliMadde`, zengin metin blok eşlemesi). Ham kanıt paketi, istem ya da model akıl yürütmesi
-belgeye gömülmez; içerik sunucuda saklanmaz.
+belgeye gömülmez. Stüdyo taslağı sunucunun süreç belleğinde en çok 60 dakika tutulur ve kalıcı depoya yazılmaz.
 
 ---
 

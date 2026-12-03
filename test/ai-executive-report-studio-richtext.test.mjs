@@ -576,7 +576,7 @@ test('yapıştırma: Stüdyo diliminde boşluklar, dış içerikte satır ayır�
     editor.pasteHTML('<p data-pm-slice="1 1 []">Proje  A</p>', new window.Event('paste'));
     assert.equal(editor.state.doc.textContent, 'Proje  A');
     editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 9)));
-    editor.pasteHTML('<p>İlk satır<br>İkinci satır</p>', new window.Event('paste'));
+    editor.pasteHTML('<p><em>İlk satır<br></em>İkinci satır<span><br></span></p>', new window.Event('paste'));
     assert.equal(editor.state.doc.textContent, 'İlk satır İkinci satır');
   });
 });
@@ -588,9 +588,12 @@ test('yapıştırma: kanonik içerik sınırda olsa bile geçici boş bloklar s�
     assert.equal(editor.state.doc.textContent, '');
     assert.equal(editor.state.doc.childCount, 1);
     assert.equal(rejected, 1);
+    editor.dispatch(editor.state.tr.insertText('\u00a0'.repeat(4001), 1));
+    assert.equal(editor.state.doc.textContent, '');
+    assert.equal(rejected, 2);
     editor.pasteText(' \nSon', new window.Event('paste'));
     assert.equal(editor.state.doc.textContent.trim(), 'Son');
-  }, { onPasteLimit: () => { rejected += 1; } });
+  }, { onPasteLimit: () => { rejected += 1; }, onChangeLimit: () => { rejected += 1; } });
 });
 
 test('beyan alıntısı, büyük küçük harfi farklı önceki eşleşme yerine birebir alıntıya gider', () => {
@@ -599,6 +602,10 @@ test('beyan alıntısı, büyük küçük harfi farklı önceki eşleşme yerine
   const exact = findMatches(document, 'risk', undefined, true)[index];
   assert.equal(document.textBetween(exact.from, exact.to), 'risk');
   assert.equal(findMatches(document, 'risk').length, 2);
+  const block = reportSchema.node('paragraph', null, reportSchema.text('Cafe\u0301'));
+  const live = reportSchema.node('doc', null, block);
+  const quote = findMatches(live, 'Café', undefined, true);
+  assert.deepEqual(quote, [{ from: 1, to: 6 }]);
 });
 
 test('tarayıcıdaki sınır dışı yazım reddedilince gözlemci metni geri çizer', async () => {

@@ -285,5 +285,6 @@ test('olay akışı: bilinmeyen yapılandırma anahtarını yansıtmadan alanı 
     const failure = events.find(({ event }) => event === 'hata').data;
     assert.equal(failure.kod, 'STUDIO_INVALID_CONFIG');
     assert.deepEqual(failure.ayrinti.alanlar, ['$.istek.kapsam:unsupported']);
+    assert.ok(!JSON.stringify(failure).includes('ornek.girdi'));
   });
 });

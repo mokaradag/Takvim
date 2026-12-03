@@ -339,7 +339,7 @@ test('daralan bağlamsal panel düzeltme kutusunu etkisiz bırakmaz', async () =
     const backdrop = view.host.querySelector('.ers-modal-backdrop');
     assert.ok(backdrop.querySelectorAll('input[name="ers-refine-scope"]')[0].checked);
     resize(true);
-    assert.equal(backdrop.hasAttribute('inert'), false);
+    assert.equal(backdrop.closest('[inert]'), null);
     assert.equal(panel.hasAttribute('aria-modal'), false);
     click(button('Kapat', backdrop));
     assert.equal(view.host.querySelector('.ers-modal-backdrop'), null);

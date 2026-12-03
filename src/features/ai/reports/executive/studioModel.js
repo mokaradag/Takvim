@@ -85,9 +85,10 @@ function stable(value) {
 export function sameStudioConfig(left, right, { now = new Date() } = {}) {
   if (!left || !right) return false;
   const canonical = (config) => {
-    const yazim = { ...config.yazim, kapali_bolumler: [...(config.yazim?.kapali_bolumler ?? [])].sort() };
-    const istek = { ...config.istek };
     const normalized = preflightStudioConfig(config, { now }).normalized;
+    const editorial = normalized?.yazim ?? config.yazim;
+    const yazim = { ...editorial, kapali_bolumler: [...(editorial?.kapali_bolumler ?? [])].sort() };
+    const istek = { ...config.istek };
     const period = normalized?.istek.donem;
     if (period) istek.donem = { baslangic: period.baslangic, bitis: period.bitis };
     const selection = istek.gorev_secimi;
@@ -96,7 +97,7 @@ export function sameStudioConfig(left, right, { now = new Date() } = {}) {
       istek.gorev_secimi = (selection.oncelik ?? 'tum') === 'tum' && selection.odaklar.length === 0
         ? null : { ...selection, odaklar: [...selection.odaklar].sort(order) };
     }
-    return { ...config, istek, yazim, kunye: normalized?.kunye ?? config.kunye };
+    return { ...config, istek, yazim, sunum: normalized?.sunum ?? config.sunum, kunye: normalized?.kunye ?? config.kunye };
   };
   return JSON.stringify(stable(canonical(left))) === JSON.stringify(stable(canonical(right)));
 }
@@ -141,12 +142,22 @@ export function formatDayRange(start, end) {
   return `${a.d} ${MONTHS[a.m - 1]} ${a.y} – ${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
 }
 
+export function studioScopeLabel(choices, scopeType, value) {
+  const choice = choices.find((option) => option.deger === value);
+  if (!choice) return value;
+  if ((scopeType === 'proje' || scopeType === 'projeler')
+    && choices.some((option) => option !== choice && option.etiket === choice.etiket)) {
+    return `${choice.etiket} (${choice.ust ?? value})`;
+  }
+  return choice.etiket;
+}
+
 /** Yapılandırmanın okunur özeti (seçenek etiketleri sunucu seçeneklerinden çözülür). */
 export function summarizeStudioConfig(config, { options = null, normalized = null } = {}) {
   const request = config?.istek ?? {};
   const scopeType = request.kapsam?.tur;
   const choices = options?.kapsam?.[scopeType] ?? [];
-  const scopeLabels = (request.kapsam?.kimlikler ?? []).map((value) => choices.find((option) => option.deger === value)?.etiket ?? value);
+  const scopeLabels = (request.kapsam?.kimlikler ?? []).map((value) => studioScopeLabel(choices, scopeType, value));
   const selection = request.gorev_secimi;
   const selectionParts = [];
   if (selection?.oncelik && selection.oncelik !== 'tum') selectionParts.push(STUDIO_LABELS.oncelik[selection.oncelik]);

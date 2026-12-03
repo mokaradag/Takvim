@@ -49,7 +49,7 @@ import { readReportNamedTeamOptions, readReportOrganizationOptions, readReportPr
 import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx } from './reportDocx.js';
 import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS } from './reportEvidence.js';
 import { loadStudioAssets, StudioAssetError } from './reportStudioAssets.js';
-import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, validateStudioDocument } from './reportStudioDraft.js';
+import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, requireStudioNarrative, validateStudioDocument, validateStudioRefinement } from './reportStudioDraft.js';
 import {
   acquireStudioGeneration,
   acquireStudioRefinement,
@@ -792,9 +792,13 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     };
     stage('kanit', 'tamamlandi');
     stage('plan', 'basladi');
+    let evidenceFailure;
     const revalidateForWriter = async ({ signal: revalidationSignal } = {}) => {
       const status = await revalidateEntry(evidenceContext, deps, revalidationSignal ?? signal);
-      if (status === 'kanit') throw draftInvalidationError(status);
+      if (status === 'kanit') {
+        evidenceFailure = new ServerPersistenceError('AUTHORIZATION_CHANGED');
+        throw evidenceFailure;
+      }
       return status === 'ok';
     };
     let written;
@@ -816,6 +820,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
         }
       });
     } catch (error) {
+      if (evidenceFailure && error === evidenceFailure) throw draftInvalidationError('kanit');
       throw mapGenerationError(error);
     }
     const preparer = await readPreparer(sicil, deps, signal);
@@ -929,9 +934,10 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     if (!Number.isSafeInteger(body.geriYukle) || !revision || body.belge !== undefined) throw invalidRequest('geri_yukle');
     nextDocument = revision.belge;
     reason = 'geri_yukleme';
-  } else if (body.belge !== undefined) {
+  }
+  if (nextDocument || body.belge !== undefined) {
     try {
-      nextDocument = validateStudioDocument(body.belge, entry.draft);
+      nextDocument ??= validateStudioDocument(body.belge, entry.draft);
       // Zorunlu bölüm boşaltma gibi yapısal ihlaller kayıt anında reddedilir (belge üretiminde değil).
       applyStudioDocument({ originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: nextDocument, plan: entry.plan, evidencePackage: entry.evidencePackage });
     } catch (error) {
@@ -969,9 +975,9 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
         entry.inceleme.set(section.kimlik, key);
         reviewChanged = true;
       }
-    } else {
-      if (entry.inceleme.delete(section.kimlik) || entry.onay) reviewChanged = true;
-      entry.onay = null;
+    } else if (entry.inceleme.delete(section.kimlik)) {
+      reviewChanged = true;
+      if (section.bloklar.length) entry.onay = null;
     }
   }
   if (reviewChanged) entry.incelemeSurumu += 1;
@@ -1002,10 +1008,12 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
   if (body.eylem === 'ozel' && !request) throw invalidRequest('istek');
   let selection = null;
   let selectionStart;
+  let selectionBlockIndex;
+  let selectionOffset;
   let sectionText = richTextSectionText(section);
   if (body.kapsam === 'secim') {
     selection = body.secim;
-    if (typeof selection !== 'string' || !selection.trim() || Array.from(selection).length > REPORT_REFINEMENT_SELECTION_MAX_CHARS) {
+    if (typeof selection !== 'string' || !selection.isWellFormed() || !selection.trim() || Array.from(selection).length > REPORT_REFINEMENT_SELECTION_MAX_CHARS) {
       throw invalidRequest('secim');
     }
     const texts = section.bloklar.map(richTextBlockText);
@@ -1015,9 +1023,13 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
         || !Number.isSafeInteger(position.blok) || position.blok < 0 || position.blok >= texts.length
         || !Number.isSafeInteger(position.baslangic) || position.baslangic < 0
         || !texts[position.blok].startsWith(selection, position.baslangic)) throw invalidRequest('secim');
+      selectionBlockIndex = position.blok;
+      selectionOffset = position.baslangic;
       selectionStart = texts.slice(0, position.blok).reduce((length, text) => length + text.length + 2, position.baslangic);
-    } else if (!texts.some((text) => text.includes(selection))) {
-      throw invalidRequest('secim');
+    } else {
+      selectionBlockIndex = texts.findIndex((text) => text.includes(selection));
+      if (selectionBlockIndex < 0) throw invalidRequest('secim');
+      selectionOffset = texts[selectionBlockIndex].indexOf(selection);
     }
     sectionText = texts.join('\n\n');
   } else if (body.secim !== undefined || body.secimKonumu !== undefined) {
@@ -1104,9 +1116,20 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     let proposal;
     try {
       proposal = parseRefinementResponse(result.text, { scope: body.kapsam, selectionText: selection ?? '' });
+      validateStudioRefinement(entry, section, proposal, selection ? {
+        blockIndex: selectionBlockIndex, from: selectionOffset, to: selectionOffset + selection.length
+      } : null);
     } catch (error) {
+      if (error instanceof StudioEditError) {
+        throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
+          message: 'Öneri raporun düzenleme sınırlarına uymuyor. Daha kısa bir öneri isteyin.',
+          details: { reason: 'REPORT_REFINEMENT_INVALID', refinementReason: 'belge_siniri' }
+        });
+      }
       if (error instanceof ReportRefinementError) {
-        throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, { details: { reason: 'REPORT_REFINEMENT_INVALID', refinementReason: error.reason } });
+        throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
+          details: { reason: 'REPORT_REFINEMENT_INVALID', refinementReason: error.reason }
+        });
       }
       throw error;
     }
@@ -1146,6 +1169,12 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   const entry = requireValid(candidate, await revalidateEntry(candidate, deps, signal), deps, signal);
   requireVersion(entry, body);
   requireReviewVersion(entry, body);
+  try {
+    requireStudioNarrative(entry.belge, entry.plan);
+  } catch (error) {
+    if (!(error instanceof StudioEditError)) throw error;
+    throw new StudioError('STUDIO_EDIT_INVALID', 'Zorunlu bölümde anlatı metni bulunmalıdır.', { kod: error.code, yol: error.path });
+  }
   const pending = entry.belge.bolumler.filter((section) => section.bloklar.length && !sectionReviewed(entry, section)).map((section) => section.kimlik);
   if (pending.length) throw new StudioError('STUDIO_REVIEW_INCOMPLETE', 'Onaydan önce bütün bölümler incelenmelidir.', { bolumler: pending });
   if (!approvalValid(entry)) {

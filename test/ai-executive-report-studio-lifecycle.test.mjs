@@ -339,6 +339,32 @@ test('düzeltme: geçersiz model yanıtı öneri üretmez ama hak düşülür; k
   });
 });
 
+test('düzeltme: kaydedilmiş paragrafa sığmayan pasaj önerisi hazırlanmış sayılmaz', async () => {
+  const gateway = studioGateway((options, count) => count === 1 ? { text: writerResponseFor(options.messages) }
+    : { text: JSON.stringify({ sozlesme: '4i-duzeltme-1', metin: 'Öncelikli risk' }) });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const subject = view.belge.bolumler[0].kimlik;
+    const draftId = view.kimlik;
+    const save = (body) => svc.saveStudioDraft({ draftId, deps, body });
+    const onlyHeading = edited(view, (doc) => {
+      doc.bolumler[0].bloklar = [{ tur: 'alt_baslik', parcalar: [{ metin: 'Başlık' }] }];
+    });
+    await rejects(save({ surum: view.surum, belge: onlyHeading }), 'STUDIO_EDIT_INVALID');
+    const belge = edited(view, (doc) => {
+      doc.bolumler[0].bloklar[0].parcalar = [{ metin: 'risk ' + 'a'.repeat(3995) }];
+    });
+    const saved = await save({ surum: view.surum, belge });
+    await assert.rejects(svc.refineStudioDraft({ draftId, deps, body: {
+      surum: saved.surum, bolum: subject, kapsam: 'secim', eylem: 'netlestir', secim: 'risk',
+      secimKonumu: { blok: 0, baslangic: 0 }
+    } }), (error) => error.code === 'AI_PROVIDER_RESPONSE_INVALID' && error.details.refinementReason === 'belge_siniri');
+    const after = await svc.readStudioDraft({ draftId, deps });
+    assert.deepEqual(after.belge, belge);
+    assert.equal(after.model.duzeltmeCagrisi, 1);
+  });
+});
+
 test('onay: bütün bölümler incelenmeden ve açık beyan olmadan verilmez; sürüme bağlanır, düzenleme onayı düşürür', async () => {
   await withStudioStack({}, async ({ deps }) => {
     const { view } = await generate(deps);
@@ -953,6 +979,8 @@ test('adlandırılmış ekipler tam yetkili kadrodan sayılır ve kadrosu büyü
     for (let index = 0; index < 498; index += 1) addMember(950000 + index, 'Saha', 'Geniş ekip');
     const atLimit = await svc.loadStudioOptions({ deps });
     assert.ok(atLimit.kapsam.ekip.some(({ deger }) => deger === 'ekip:Geniş ekip'));
+    const selector = atLimit.kapsam.ekip.find(({ deger }) => deger === 'ekip:Geniş ekip');
+    const { view: team } = await generate(deps, withConfig({ istek: { kapsam: { tur: 'ekip', kimlikler: [selector.deger] } } }));
     const directorate = atLimit.kapsam.direktorluk.find(({ etiket }) => etiket === 'Saha');
     const { view } = await generate(deps, withConfig({ istek: { kapsam: { tur: 'direktorluk', kimlikler: [directorate.deger] } } }));
     const reviewed = await reviewAll(deps, view.kimlik, view, view.belge.bolumler);
@@ -961,9 +989,11 @@ test('adlandırılmış ekipler tam yetkili kadrodan sayılır ve kadrosu büyü
     addMember(960000, 'Başka direktörlük', 'Küçük ekip');
     const { kapsam } = await svc.loadStudioOptions({ deps });
     assert.deepEqual(kapsam.ekip.map(({ deger }) => deger), ['ekip:Küçük ekip']);
-    await assert.rejects(svc.readStudioDraft({ draftId: view.kimlik, deps }), (error) =>
-      error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'kanit');
-    assert.equal((await svc.listStudioDrafts({ deps })).taslaklar.some(({ kimlik }) => kimlik === view.kimlik), false);
+    for (const draft of [team, view]) {
+      await assert.rejects(svc.readStudioDraft({ draftId: draft.kimlik, deps }), (error) =>
+        error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'kanit');
+      assert.equal((await svc.listStudioDrafts({ deps })).taslaklar.some(({ kimlik }) => kimlik === draft.kimlik), false);
+    }
   });
 });
 
@@ -1022,7 +1052,7 @@ test('üretim: son doğrulamadan sonra iptal edilen taslak mevcut taslağı dü�
         return result;
       },
       now() {
-        if (reads >= 3) controller.abort();
+        if (reads === 4) controller.abort();
         return deps.now();
       }
     };

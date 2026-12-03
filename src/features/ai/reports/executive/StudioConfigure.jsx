@@ -17,7 +17,7 @@ import {
   STUDIO_TITLE_MAX_CHARS,
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { formatDayRange, limitStudioText, preflightStudioConfig, summarizeStudioConfig } from './studioModel.js';
+import { formatDayRange, limitStudioText, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel } from './studioModel.js';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
 /**
@@ -202,13 +202,7 @@ function ScopeField({ options, config, onChange }) {
   };
   const multi = scope.tur === 'projeler';
   const selected = new Set(scope.kimlikler ?? []);
-  const projectNameCounts = new Map();
-  if (multi) for (const { label } of choices) projectNameCounts.set(label, (projectNameCounts.get(label) ?? 0) + 1);
-  const projectLabel = (value) => {
-    const choice = choices.find((item) => item.value === value);
-    if (!choice) return value;
-    return projectNameCounts.get(choice.label) > 1 ? `${choice.label} (${choice.description ?? value})` : choice.label;
-  };
+  const projectLabel = (value) => studioScopeLabel(scopes[scope.tur] ?? [], scope.tur, value);
   const warnings = options.kapsamUyarilari ?? {};
   return <Field label="Yetkili kapsam" id={id} hint={`${available.length} kapsam türü`}>
     <div className="ers-scope">
@@ -345,7 +339,7 @@ function SectionsField({ config, onChange, error }) {
         description={closed.has(sectionId) ? 'Kapalı: zorunlu bütünlük açıklamaları zorunlu bölümlere taşınır.' : 'Kanıt varsa yazılır; veri yoksa başlığıyla kaldırılır.'}
         checked={!closed.has(sectionId)} onChange={() => toggleSection(sectionId)} />)}
     </div>
-    <Field label="Dönem karşılaştırması" id={id} error={error} hint="Yalnızca tamamlanmış ve eşit uzunlukta dönemler">
+    <Field label="Dönem karşılaştırması" id={id} error={error} hint={request.karsilastirma === 'ozel_donem' ? 'Yalnızca tamamlanmış ve eşit uzunlukta dönemler' : undefined}>
       <Segmented labelledBy={id} name={`${id}-k`} value={request.karsilastirma ?? 'yok'}
         items={STUDIO_OPTIONS.karsilastirmalar.slice().sort((a, b) => (a === 'yok' ? -1 : b === 'yok' ? 1 : 0)).map((value) => ({ value, label: STUDIO_LABELS.karsilastirma[value] }))}
         onChange={setComparison} />

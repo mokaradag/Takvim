@@ -290,13 +290,42 @@ test('üretim istek gövdesi İstanbul haftası değişse de gösterilen tarih �
     return failureResponse('DATABASE_UNAVAILABLE', 503);
   });
   await setImmediate();
-  const { onGenerate } = studio.get('onGenerate');
+  const props = studio.get('onGenerate');
+  const preview = mountComponent(StudioConfigure, props);
+  const shown = findElement(preview.output, (node) => node.props?.size === 'sm' && Object.hasOwn(node.props, 'period'));
+  try {
+    assert.equal(shown?.props?.period, '23–29 Kasım 2026');
+  } finally { preview.unmount(); }
   now += 2000;
-  await onGenerate();
+  await props.onGenerate();
   const dates = { baslangic: '2026-11-23', bitis: '2026-11-29' };
   assert.deepEqual(request.istek.donem, dates);
   const { baslangic, bitis } = validateStudioConfig(request, { now: new Date(previewAt + 2000) }).istek.donem;
   assert.deepEqual({ baslangic, bitis }, dates);
+});
+
+test('son üretim olayı kaybolursa bulunan yeni taslak ikinci bir yazım çağrısı olmadan açılır', async (t) => {
+  await withStudioStack({}, async ({ deps, gateway }) => {
+    t.mock.method(Date, 'now', () => deps.now().getTime());
+    const options = await loadStudioOptions({ deps });
+    let generated;
+    const studio = studioClient(t, 'olay-kesintisi', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts') && init.method === 'POST') {
+        generated = await generateStudioDraft({ deps, body: JSON.parse(init.body) });
+        return new Response('event: asama\ndata: {"asama":"taslak","durum":"tamamlandi"}\n\n', {
+          headers: { 'content-type': 'text/event-stream' }
+        });
+      }
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: generated ? [{ kimlik: generated.kimlik }] : [] });
+      return Response.json({ taslak: await readStudioDraft({ draftId: generated.kimlik, deps }) });
+    });
+    await setImmediate();
+    await studio.get('onGenerate').onGenerate();
+    assert.equal(studio.stage(), 'duzenle');
+    assert.equal(studio.get('onDocChange').draft.kimlik, generated.kimlik);
+    assert.equal(gateway.calls.length, 1);
+  });
 });
 
 test('varsayılan dönem aynı İstanbul tarih aralığına çözüldüğünde kaydedilen döneme eşittir', () => {
@@ -312,6 +341,10 @@ test('varsayılan dönem aynı İstanbul tarih aralığına çözüldüğünde k
     assert.equal(sameStudioConfig({ ...saved, kunye: { baslik: 'Risk Özeti' } },
       { ...config, kunye: { baslik: 'Riskler' } }, { now }), false);
     assert.equal(sameStudioConfig(saved, config, { now: later }), false);
+    assert.ok(sameStudioConfig({ ...saved, yazim: { yonetici_istegi: 'Riskleri vurgula.' } },
+      { ...config, yazim: { yonetici_istegi: ' Riskleri vurgula. ' } }, { now }));
+    assert.equal(sameStudioConfig({ ...saved, yazim: { yonetici_istegi: 'Riskleri vurgula.' } },
+      { ...config, yazim: { yonetici_istegi: 'Sonuçları vurgula.' } }, { now }), false);
   }
 });
 
@@ -758,7 +791,12 @@ test('üretim canlı bölgesi yalnızca sunucunun başladığını bildirdiği i
   const config = defaultStudioConfig();
   const generation = { startedAt: Date.now(), stages: {} };
   const view = mountComponent(StudioGenerating, { config, generation });
-  const status = (output) => findElement(output, (node) => node.props?.className === 'ers-generating-lede').props.children;
+  const status = (output) => {
+    const { props } = findElement(output, (node) => node.props?.className === 'ers-generating-lede');
+    assert.equal(props.role, 'status');
+    assert.equal(props['aria-live'], 'polite');
+    return props.children;
+  };
   try {
     assert.equal(status(view.output), 'Sunucudan ilk durum bilgisi bekleniyor.');
     assert.equal(status(view.render({ config, generation: { ...generation, stages: { yapilandirma: 'basladi' } } })), 'Rapor yapılandırması doğrulanıyor…');
@@ -901,16 +939,22 @@ test('geciken değişikliksiz kayıt yeni inceleme sürümünü geri almaz', asy
     doc.bolumler[0].one_cikan_tespit += ' ';
     workspace.onDocChange(doc);
     const save = workspace.flushSave();
-    const stale = await Promise.race([saveStarted.promise, save.then(() => assert.fail('Kayıt başlamadı.'))]);
-    assert.equal(stale.surum, surum);
-    const reviewed = await saveStudioDraft({ draftId, deps, body: reviewBody });
-    reviewResponse.resolve(Response.json({ durum: reviewed }));
-    assert.equal(await review, true);
-    saveResponse.resolve(Response.json({ durum: stale }));
-    await save;
-    const current = studio.get('onDocChange').draft;
-    assert.equal(current.surum, surum);
-    assert.equal(current.incelemeSurumu, reviewed.incelemeSurumu);
-    assert.equal(current.bolumler[0].incelendi, true);
+    try {
+      const stale = await Promise.race([saveStarted.promise, save.then(() => assert.fail('Kayıt başlamadı.'))]);
+      assert.equal(stale.surum, surum);
+      const reviewed = await saveStudioDraft({ draftId, deps, body: reviewBody });
+      reviewResponse.resolve(Response.json({ durum: reviewed }));
+      assert.equal(await review, true);
+      saveResponse.resolve(Response.json({ durum: stale }));
+      await save;
+      const current = studio.get('onDocChange').draft;
+      assert.equal(current.surum, surum);
+      assert.equal(current.incelemeSurumu, reviewed.incelemeSurumu);
+      assert.equal(current.bolumler[0].incelendi, true);
+    } finally {
+      reviewResponse.resolve(failureResponse('DATABASE_UNAVAILABLE', 503));
+      saveResponse.resolve(failureResponse('DATABASE_UNAVAILABLE', 503));
+      await Promise.allSettled([save, review]);
+    }
   });
 });

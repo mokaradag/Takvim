@@ -43,7 +43,7 @@ async function readErrorBody(response) {
 async function json(path, init, options, field, type = 'object') {
   const response = await requestJson(path, init, options);
   if (!response.ok) return failure(response);
-  if (!Object.hasOwn(response, field) || typeof response[field] !== type || response[field] === null) {
+  if (!Object.hasOwn(response, field) || (type === 'array' ? !Array.isArray(response[field]) : typeof response[field] !== type || response[field] === null)) {
     return { ok: false, code: 'INVALID_RESPONSE', message: 'Sunucu işlemin sonucunu doğrulamadı.' };
   }
   return response;
@@ -51,7 +51,7 @@ async function json(path, init, options, field, type = 'object') {
 
 /** Kullanıcının kendi etkin taslaklarının içeriksiz üstverisi (sayfa yenilendiğinde taslağı yeniden bulmak için). */
 export function listStudioDrafts({ signal } = {}) {
-  return json(`${BASE}/drafts`, { method: 'GET' }, { signal, timeoutMs: 15000 }, 'taslaklar');
+  return json(`${BASE}/drafts`, { method: 'GET' }, { signal, timeoutMs: 15000 }, 'taslaklar', 'array');
 }
 
 export function loadStudioOptions({ signal } = {}) {
@@ -83,58 +83,54 @@ export function approveStudioDraft(draftId, body, { signal } = {}) {
  * tarayıcıya devretme payı sonunda bırakılır; içerik tarayıcı depolamasına yazılmaz.
  */
 export async function downloadStudioDocument(draftId, surum, { signal } = {}) {
-  const timeout = AbortSignal.timeout(DRAFT_TIMEOUT_MS);
-  const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  const downloadFailure = () => signal?.aborted
-    ? { ok: false, code: 'REQUEST_CANCELLED', message: 'Belge indirme iptal edildi.' }
-    : timeout.aborted
-      ? { ok: false, code: 'REQUEST_TIMEOUT', message: 'Belge indirme zaman aşımına uğradı. Yeniden deneyin.' }
-      : { ok: false, code: 'NETWORK', message: 'Belge indirilemedi.' };
-  let response;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, DRAFT_TIMEOUT_MS);
+  const checkCancellation = () => {
+    if (controller.signal.aborted) throw new DOMException('Belge indirme durdu.', 'AbortError');
+  };
   try {
-    response = await fetch(publicRotaPath(`${BASE}/drafts/${encodeURIComponent(draftId)}/document`), {
+    const response = await fetch(publicRotaPath(`${BASE}/drafts/${encodeURIComponent(draftId)}/document`), {
       method: 'POST',
       cache: 'no-store',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ surum }),
-      signal: deadline
+      signal: controller.signal
     });
-  } catch {
-    return downloadFailure();
-  }
-  const type = String(response.headers.get('content-type') || '');
-  if (!response.ok || !type.startsWith('application/vnd.openxmlformats-officedocument.wordprocessingml.document')) {
-    let body;
-    try {
-      body = await readErrorBody(response);
-    } catch {
-      return downloadFailure();
+    const type = String(response.headers.get('content-type') || '');
+    if (!response.ok || !type.startsWith('application/vnd.openxmlformats-officedocument.wordprocessingml.document')) {
+      const body = await readErrorBody(response);
+      // Onayın geçersizliğini bildiren sunucu yanıtı iptalden sonra da işlenir.
+      if (body?.error?.code !== 'STUDIO_NOT_APPROVED') checkCancellation();
+      return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Belge indirilemedi.', details: body?.error?.details ?? null };
     }
-    if (deadline.aborted) return downloadFailure();
-    return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Belge indirilemedi.', details: body?.error?.details ?? null };
-  }
-  let blob;
-  try {
-    blob = await response.blob();
-    deadline.throwIfAborted();
-  } catch {
-    return downloadFailure();
-  }
-  const disposition = String(response.headers.get('content-disposition') || '');
-  const fileName = /filename="([A-Za-z0-9_.-]{1,120})"/u.exec(disposition)?.[1] || 'Yonetici_Raporu.docx';
-  const url = URL.createObjectURL(blob);
-  try {
+    const blob = await response.blob();
+    checkCancellation();
+    const disposition = String(response.headers.get('content-disposition') || '');
+    const fileName = /filename="([A-Za-z0-9_.-]{1,120})"/u.exec(disposition)?.[1] || 'Yonetici_Raporu.docx';
+    const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = fileName;
-    anchor.rel = 'noopener';
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
+    try {
+      anchor.href = url;
+      anchor.download = fileName;
+      anchor.rel = 'noopener';
+      document.body.append(anchor);
+      anchor.click();
+    } finally {
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_GRACE_MS);
+    }
+    return { ok: true, fileName, size: blob.size };
+  } catch {
+    if (signal?.aborted) return { ok: false, code: 'REQUEST_CANCELLED', message: 'Belge indirme iptal edildi.' };
+    if (controller.signal.aborted) return { ok: false, code: 'REQUEST_TIMEOUT', message: 'Belge indirme zaman aşımına uğradı. Yeniden deneyin.' };
+    return { ok: false, code: 'NETWORK', message: 'Belge indirilemedi.' };
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_GRACE_MS);
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
-  return { ok: true, fileName, size: blob.size };
 }
 
 /**
@@ -160,10 +156,10 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
     signal?.removeEventListener?.('abort', abort);
   };
   const cancelledResult = () => (timedOut
-    ? { ok: false, code: 'STREAM_INACTIVE', retryable: true, message: 'Sunucu bağlantısı yanıt vermez oldu. Yeniden deneyin.' }
+    ? { ok: false, code: 'STREAM_INACTIVE', retryable: true, uncertain: true, message: 'Sunucu bağlantısı yanıt vermez oldu. Yeniden deneyin.' }
     : { ok: false, code: 'REQUEST_CANCELLED', message: 'Rapor üretimi iptal edildi.', cancelled: true });
   const interrupted = (code, message) => ({
-    ok: false, code, message: message + ' Yeniden oluşturmak için Yapılandır aşamasını kullanın.'
+    ok: false, code, uncertain: true, message: message + ' Yeniden oluşturmak için Yapılandır aşamasını kullanın.'
   });
   let response;
   try {

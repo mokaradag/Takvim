@@ -228,7 +228,10 @@ export async function writeExecutiveReportDraft({
   // İlerleme bildirimi yalnızca gerçekleşen evreleri taşır; içerik ve model ayrıntısı içermez, hatası akışı bozmaz.
   const stage = (name) => {
     if (typeof onStage !== 'function') return;
-    try { onStage(name); } catch { /* ilerleme gözlemcisi yazımı durduramaz */ }
+    try {
+      const result = onStage(name);
+      if (typeof result?.then === 'function') void Promise.resolve(result).catch(() => {});
+    } catch { /* İlerleme gözlemcisi yazımı durduramaz. */ }
   };
   cancelled(signal);
   if (typeof gateway?.completeChat !== 'function') throw writerFailure(AI_ERROR_CODES.AI_CONFIGURATION_ERROR, 'REPORT_WRITER_GATEWAY_MISSING');
@@ -262,10 +265,8 @@ export async function writeExecutiveReportDraft({
       // Yazar sözleşmesi taslak başına tek sağlayıcı denemesi zorunlu kılar; ağ yinelemesi yapılmaz.
       allowRetry: false,
       // Kuyruk beklemesi sırasında yetki ya da rıza kaldırıldıysa kanıt sağlayıcıya hiç gönderilmez; asılı doğrulama yuvayı tutamaz.
-      beforeDispatch: async (dispatchSignal) => {
-        await assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedRevalidationTimeoutMs);
-        stage('yazim_basladi');
-      }
+      beforeDispatch: (dispatchSignal) => assertStillAuthorized(revalidate, dispatchSignal ?? signal, boundedRevalidationTimeoutMs),
+      onProviderAttempt: () => stage('yazim_basladi')
     });
   } catch (error) {
     if (error instanceof AiError

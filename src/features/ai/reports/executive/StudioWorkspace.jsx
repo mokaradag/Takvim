@@ -139,11 +139,17 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   useModalFocusTrap({ containerRef: panelRef, initialFocusRef: selectedTabRef, restoreFocusRef: panelTriggerRef, restoreFocusEnabledRef: restorePanelFocus,
     enabled: modalPanel, onClose: closePanel, priority: 310, blocksCommandPalette: true });
   const findInputRef = useRef(null);
+  const findOriginRef = useRef(null);
   const toolbarFrame = useRef(0);
 
   useLayoutEffect(() => { docRef.current = doc; }, [doc]);
 
   const sectionMeta = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
+  const savedSections = useMemo(() => new Map((draft.belge?.bolumler ?? []).map((section) => [section.kimlik, section])), [draft.belge]);
+  const isReviewed = (section) => {
+    const saved = savedSections.get(section.kimlik);
+    return sectionMeta.get(section.kimlik)?.incelendi && saved && richTextSectionKey(saved) === richTextSectionKey(section);
+  };
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
 
   const refreshToolbar = useCallback((view) => {
@@ -219,6 +225,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   }, [currentMatch, allMatches, find.open, find.query, find.sectionId, find.navigation, reducedMotion]);
 
   const openFind = useCallback(() => {
+    if (!findInputRef.current) findOriginRef.current = document.activeElement;
     setFind((state) => ({ ...state, open: true, sectionId: null, index: state.query ? 0 : -1, navigation: state.navigation + 1 }));
     // Çubuk zaten açıksa yeniden render olmaz; odak doğrudan arama alanına taşınır.
     findInputRef.current?.focus({ preventScroll: true });
@@ -242,7 +249,10 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
 
   const closeFind = () => {
     setFind((state) => ({ ...state, open: false }));
-    activeView()?.focus();
+    const origin = findOriginRef.current;
+    findOriginRef.current = null;
+    if (origin instanceof HTMLElement && origin !== document.body && origin.isConnected && !origin.closest('[inert]')) origin.focus({ preventScroll: true });
+    else activeView()?.focus();
   };
   const stepFind = (delta) => {
     if (!findTotal) return;
@@ -269,8 +279,12 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     const text = docRef.current.bolumler.find((section) => section.kimlik === sectionId)?.one_cikan_tespit;
     if (!text || matches.some((match) => match.highlight !== text)) return false;
     const replacement = sanitizeRichTextInput(find.replace);
+    const removedLength = matches.reduce((sum, match) => sum + match.to - match.from, 0);
+    const length = text.length - removedLength + matches.length * replacement.length;
+    if (length > RICH_TEXT_LIMITS.maxHighlightChars * 2) return false;
     let next = text;
     for (const match of [...matches].reverse()) next = next.slice(0, match.from) + replacement + next.slice(match.to);
+    if (Array.from(next).length > RICH_TEXT_LIMITS.maxHighlightChars) return false;
     const patch = { one_cikan_tespit: next };
     if (!validSectionChange(sectionId, patch, true)) return false;
     emitSection(sectionId, patch);
@@ -478,6 +492,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       setEditorNotice('Alıntı doğrulandığı paragrafta bulunamadı.');
       return;
     }
+    if (!findInputRef.current) findOriginRef.current = document.activeElement;
     setFind((state) => ({ ...state, open: true, query, replace: '', index, sectionId: claim.bolum, navigation: state.navigation + 1 }));
     focusOutsidePanel(() => findInputRef.current?.focus({ preventScroll: true }));
   };
@@ -495,7 +510,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
               <span className="ers-outline-title">{meta?.baslik}</span>
               <span className="ers-outline-flags">
                 {meta?.duzenlendi && <span className="ers-flag is-edited" title="Yönetici düzenledi"><Icons.Edit size={11} aria-hidden="true" /><span className="ers-visually-hidden">düzenlendi</span></span>}
-                {meta?.incelendi && <span className="ers-flag is-reviewed" title="İncelendi"><Icons.Check size={11} aria-hidden="true" /><span className="ers-visually-hidden">incelendi</span></span>}
+                {isReviewed(section) && <span className="ers-flag is-reviewed" title="İncelendi"><Icons.Check size={11} aria-hidden="true" /><span className="ers-visually-hidden">incelendi</span></span>}
               </span>
             </button>
           </li>;
@@ -592,7 +607,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
               <span className="ers-doc-badges">
                 {meta?.duzenlendi && <span className="ers-badge is-edited">Yönetici düzenledi</span>}
                 {!meta?.duzenlendi && <span className="ers-badge is-model">Model taslağı</span>}
-                {meta?.incelendi && <span className="ers-badge is-reviewed">İncelendi</span>}
+                {isReviewed(section) && <span className="ers-badge is-reviewed">İncelendi</span>}
               </span>
             </div>
             <SectionEditor section={section} documentEpoch={documentEpoch} label={`${meta?.baslik ?? 'Bölüm'} metni`} editable={!readOnly}
@@ -838,7 +853,7 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
       {!refine.proposal && <div className="ers-modal-body">
         <fieldset className="ers-group">
           <legend>Kapsam</legend>
-          <div className="ers-segmented" role="radiogroup">
+          <div className="ers-segmented">
             <label className={`ers-segment${refine.scope === 'bolum' ? ' is-active' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => setRefine((state) => ({ ...state, scope: 'bolum' }))} disabled={loading || !sectionFits} /><span>Bölümün tamamı</span></label>
             <label className={`ers-segment${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => setRefine((state) => ({ ...state, scope: 'secim' }))} /><span>Seçili metin</span></label>
           </div>
@@ -848,7 +863,7 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
         </fieldset>
         <fieldset className="ers-group">
           <legend>Düzeltme</legend>
-          <div className="ers-action-grid" role="radiogroup">
+          <div className="ers-action-grid">
             {Object.entries(REPORT_REFINEMENT_ACTIONS).map(([id, action]) => <label key={id} className={`ers-action${refine.action === id ? ' is-active' : ''}`}>
               <input type="radio" name="ers-refine-action" checked={refine.action === id} disabled={loading} onChange={() => setRefine((state) => ({ ...state, action: id }))} />
               <span>{action.etiket}</span>

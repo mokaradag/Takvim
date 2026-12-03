@@ -4,6 +4,7 @@ import {
   draftToRichTextDocument,
   RichTextError,
   richTextBlocksToDraftParagraphs,
+  richTextBlockText,
   richTextSectionKey,
   sanitizeRichTextInput,
   validateRichTextDocument
@@ -51,6 +52,43 @@ export function editedSectionIds(original, current) {
   return current.bolumler.filter((section) => originalKeys.get(section.kimlik) !== richTextSectionKey(section)).map((section) => section.kimlik);
 }
 
+/** Önerinin, kaydedilmiş belgenin üzerinde uygulandığında metin sınırlarına uyduğunu doğrular. */
+export function validateStudioRefinement(entry, section, proposal, selection) {
+  let blocks;
+  if (selection) {
+    const { blockIndex, from, to } = selection;
+    const block = section.bloklar[blockIndex];
+    const before = [];
+    const after = [];
+    let replacement = null;
+    let offset = 0;
+    for (const run of block.parcalar) {
+      const end = offset + run.metin.length;
+      if (offset < from) before.push({ ...run, metin: run.metin.slice(0, from - offset) });
+      if (!replacement && end > from) replacement = { ...run, metin: proposal.metin };
+      if (end > to) after.push({ ...run, metin: run.metin.slice(Math.max(0, to - offset)) });
+      offset = end;
+    }
+    blocks = section.bloklar.map((item, index) => index === blockIndex ? { ...item, parcalar: [...before, replacement, ...after] } : item);
+  } else {
+    blocks = proposal.paragraflar.map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] }));
+  }
+  const document = validateStudioDocument({
+    ...entry.belge,
+    bolumler: entry.belge.bolumler.map((item) => item.kimlik === section.kimlik ? { ...item, bloklar: blocks } : item)
+  }, entry.draft);
+  requireStudioNarrative(document, entry.plan);
+}
+
+export function requireStudioNarrative(document, plan) {
+  const required = new Set(plan.bolumler.filter((section) => section.zorunlu).map((section) => section.kimlik));
+  for (const section of document.bolumler) {
+    if (required.has(section.kimlik) && !section.bloklar.some((block) => block.tur !== 'alt_baslik' && richTextBlockText(block).trim())) {
+      throw new StudioEditError('STUDIO_EDIT_REQUIRED_SECTION_EMPTY', section.kimlik);
+    }
+  }
+}
+
 /**
  * Kanonik belgeyi belge üreticisinin kabul ettiği, köken bağlı taslağa çevirir.
  *
@@ -58,6 +96,7 @@ export function editedSectionIds(original, current) {
  * @returns {{ draft: object, editedSections: string[] }} Bağlı taslak ve düzenlenen bölümler.
  */
 export function applyStudioDocument({ originalDraft, originalDocument, document, plan, evidencePackage }) {
+  requireStudioNarrative(document, plan);
   const planSections = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
   const originalSections = new Map(originalDraft.bolumler.map((section) => [section.kimlik, section]));
   const originalRichSections = new Map(originalDocument.bolumler.map((section) => [section.kimlik, section]));
@@ -80,11 +119,8 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
       continue;
     }
     edited.push(section.kimlik);
-    if (!section.bloklar.length) {
-      // Zorunlu bölüm boşaltılamaz; isteğe bağlı bölüm boşaltılırsa başlığıyla birlikte kaldırılır.
-      if (planSection.zorunlu) throw new StudioEditError('STUDIO_EDIT_REQUIRED_SECTION_EMPTY', section.kimlik);
-      continue;
-    }
+    // Boşaltılan isteğe bağlı bölüm başlığıyla birlikte kaldırılır.
+    if (!section.bloklar.length) continue;
     const highlight = section.one_cikan_tespit
       ? Object.freeze({
         metin: section.one_cikan_tespit,

@@ -528,7 +528,6 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da u
     'src/domain/ai/report/reportWriterPrompt.js',
     'src/domain/ai/report/reportDraft.js',
     'src/server/ai/report/reportWriter.js',
-    'src/domain/ai/report/reportRefinement.js',
     'src/server/ai/report/reportStudioService.js'
   ]);
   // Ayrıştırıcılar doğrudan bildirilmediğinden, onları bildiren paketlerin (eslint, eslint-config-next) kendi
@@ -546,10 +545,15 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da u
   const assetsFile = 'src/server/ai/report/reportStudioAssets.js';
   const writerContractImports = new Map([
     [docxFile, new Map([
-      ['../../../domain/ai/report/reportDraft.js', 'REPORT_DRAFT_LIMITS'],
-      ['../../../domain/ai/report/reportSectionPlan.js', 'REPORT_WRITING_CONTRACT']
+      ['../../../domain/ai/report/reportDraft.js', ['REPORT_DRAFT_LIMITS']],
+      ['../../../domain/ai/report/reportSectionPlan.js', ['REPORT_WRITING_CONTRACT']]
     ])],
-    [assetsFile, new Map([['../../../domain/ai/report/reportSectionPlan.js', 'requireWriterStyle']])]
+    [assetsFile, new Map([['../../../domain/ai/report/reportSectionPlan.js', ['requireWriterStyle']]])],
+    ['src/domain/ai/report/reportRefinement.js', new Map([
+      ['./reportDraft.js', ['assertNoDuplicateJsonKeys', 'ReportDraftError']],
+      ['./reportSectionPlan.js', ['MAX_PARAGRAPHS_PER_SECTION', 'resolveWriterStyle']],
+      ['./reportWriterPrompt.js', ['projectEvidencePackageForWriter']]
+    ])]
   ]);
   const extractStringNode = (node) => {
     if (!node || typeof node !== 'object') return null;
@@ -584,10 +588,9 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da u
         && node.source && typeof node.source.value === 'string'
         && writerModuleSpecifierRe.test(node.source.value)
       ) {
-        const allowedBinding = writerContractImports.get(filePath.split(path.sep).join('/'))?.get(node.source.value);
-        if (node.type === 'ImportDeclaration' && allowedBinding
-          && node.specifiers.length === 1 && node.specifiers[0].type === 'ImportSpecifier'
-          && node.specifiers[0].imported.name === allowedBinding) return;
+        const allowedBindings = writerContractImports.get(filePath.split(path.sep).join('/'))?.get(node.source.value);
+        if (node.type === 'ImportDeclaration' && allowedBindings && node.specifiers.length
+          && node.specifiers.every((specifier) => specifier.type === 'ImportSpecifier' && allowedBindings.includes(specifier.imported.name))) return;
         found = true;
         return;
       }
