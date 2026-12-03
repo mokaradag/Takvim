@@ -82,6 +82,11 @@ export async function sendMail({ to = [], subject = '', html = '', text = '', ca
     // Hata gövdesi kullanıcıya gider: kimlik bilgisi, parola ve ham yığın izi
     // asla taşınmaz.
     const code = error instanceof SmtpError ? error.code : 'SMTP_SEND_FAILED';
-    return { ok: false, code, deliveryMayHaveEscaped: error?.deliveryMayHaveEscaped !== false, message: mailErrorMessage(code, error?.message || MAIL_ERROR_MESSAGES.SMTP_SEND_FAILED) };
+    const status = error instanceof SmtpError ? error.statusCode : null;
+    return {
+      ok: false, code, deliveryMayHaveEscaped: error?.deliveryMayHaveEscaped !== false,
+      ...(status != null ? { temporaryRejection: status >= 400 && status < 500 } : {}),
+      message: mailErrorMessage(code, error?.message || MAIL_ERROR_MESSAGES.SMTP_SEND_FAILED)
+    };
   }
 }

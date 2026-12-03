@@ -302,8 +302,20 @@ export function applyReminderPlaceholders(template, values = {}, { escape = esca
 }
 
 /** HTML gövdesinden okunabilir düz metin karşılığı üretir. */
-export function htmlToPlainText(html) {
-  return String(html ?? '')
+export function htmlToPlainText(html, { preserveLinks = false } = {}) {
+  // Temizleyici geçerli bağlantıları çift tırnaklı href olarak üretir.
+  const links = [];
+  let body = String(html ?? '');
+  if (preserveLinks) body = body.replace(/<a(?:\s[^>]*)?>|<\/a>/gi, (tag, index, source) => {
+    if (tag[1] !== '/') {
+      links.push({ href: /\shref="([^"]+)"/.exec(tag)?.[1], start: index + tag.length });
+      return '';
+    }
+    const link = links.pop();
+    if (!link?.href || (index - link.start === link.href.length && source.startsWith(link.href, link.start))) return '';
+    return ` (${link.href})`;
+  });
+  return body
     .replace(/<\s*(br|hr)\s*\/?>/gi, '\n')
     .replace(/<\/\s*(p|div|h[1-4]|li|tr|blockquote)\s*>/gi, '\n')
     .replace(/<\s*li[^>]*>/gi, '• ')

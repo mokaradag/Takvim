@@ -15,6 +15,7 @@ import { loadReminderOperations } from '../../../../../server/reminders/consolid
 import { runAutomaticReminders } from '../../../../../server/reminders/reminderService.js';
 import { isSmtpConfigured, smtpConfigurationProblem } from '../../../../../server/mail/smtpConfig.js';
 import {
+  confirmedReminderSettingsVersion,
   loadReminderHistory,
   loadReminderSettings,
   saveReminderSettings
@@ -75,7 +76,7 @@ async function handleLoadReminderSettings(request) {
     const query = new URLSearchParams(request?.url ? new URL(request.url).search : '');
     const statusOnly = query.get('durum') === '1';
     const operations = settings.consolidationReady ? await loadReminderOperations(pool, {
-      page: query.get('sayfa'), trigger: query.get('tetikleyici')
+      page: query.get('sayfa'), trigger: query.get('tetikleyici'), cursor: query.get('imlec')
     }) : null;
     const history = operations ? [] : await loadReminderHistory(pool, 20);
     const smtp = { ...probeSmtp(), problem: smtpConfigurationProblem(), ...integrationHistory(INTEGRATIONS.SMTP) };
@@ -138,16 +139,19 @@ export const POST = withRouteObservability('api.admin.reminder-settings.action',
     const response = (result, status = 200) => Response.json(result, { status, headers: { 'cache-control': 'no-store' } });
     if (body?.action === 'deliver' && body.confirmDelivery === true) {
       const result = await runAutomaticReminders(pool, {
-        actorSicil: actor.sicil, expectedSettingsVersion: body.settingsVersion
+        actorSicil: actor.sicil, expectedSettingsVersion: confirmedReminderSettingsVersion(body.settingsVersion)
       });
-      return response({ ...result, reminders: result }, result.ok ? 200 : 503);
+      return response({ ...result, reminders: result }, result.ok ? 200 : result.reason === 'SETTINGS_CHANGED' ? 409 : 503);
     }
     if (body?.action === 'simulate' || body?.action === 'test-self') {
       const settings = await loadReminderSettings(pool);
       const result = body.action === 'simulate' ? await simulateReminderRun(pool, settings) : await sendReminderSelfTest(pool, actor, settings);
+      const status = result.ok ? 200 : result.reason === 'SELF_TEST_BLOCKED' ? 429
+        : body.action === 'simulate' || ['NO_RECIPIENTS', 'REMINDER_RENDER_TOO_LARGE', 'REMINDER_TEMPLATE_TOO_LARGE'].includes(result.reason)
+          ? 422 : 503;
       return response(result.ok ? result : {
         ...result, error: { code: result.reason, message: reminderFailureMessage(result.reason) }
-      }, result.ok ? 200 : result.reason === 'SELF_TEST_BLOCKED' ? 429 : 422);
+      }, status);
     }
     throw new ServerPersistenceError('MUTATION_FAILED', 'Geçerli ve gerekliyse onaylanmış bir hatırlatma işlemi gönderin.', { status: 400 });
   } catch (error) {

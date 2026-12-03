@@ -1,8 +1,14 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 
 const RAW_PROGRESS = 'delivery1';
 const DATED_PROGRESS = 'delivery2';
 const NO_ACCEPTANCE_DATE = '0000-00-00';
+
+export function orderAndFingerprintRecipients(recipients) {
+  recipients.sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0);
+  return createHash('sha256').update(JSON.stringify(recipients.map((email) => email.toLowerCase()))).digest('hex');
+}
 
 function unpackStates(value, length) {
   const bytes = Buffer.from(value, 'base64url');

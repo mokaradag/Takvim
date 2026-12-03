@@ -2,11 +2,13 @@
 import { useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { MAX_MANUAL_REMINDER_TASKS } from '../../domain/reminders/reminderPolicy.js';
+import { useTaskActions } from '../../state/hooks';
 import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
 import { deliveryRunMessage } from './deliveryRunPresentation.js';
 import { sendBulkTaskRemindersRequest } from './reminderClient.js';
 
 export function BulkReminderAction({ tasks }) {
+  const { flushTaskEdits } = useTaskActions();
   const [selection, setSelection] = useState(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
@@ -18,10 +20,19 @@ export function BulkReminderAction({ tasks }) {
   const send = async () => {
     if (!selection || changed || busy) return;
     setBusy(true);
-    const response = await sendBulkTaskRemindersRequest(selection);
-    setResult(deliveryRunMessage(response));
-    setBusy(false);
-    close();
+    try {
+      const saved = await Promise.all(selection.map((id) => flushTaskEdits(id)));
+      if (saved.some((item) => item?.ok === false)) {
+        setResult({ type: 'error', text: 'Görev değişiklikleri kaydedilemedi. Hatırlatmalar gönderilmedi.' });
+        return;
+      }
+      setResult(deliveryRunMessage(await sendBulkTaskRemindersRequest(selection)));
+    } catch {
+      setResult({ type: 'error', text: 'Hatırlatmalar gönderilemedi. Lütfen yeniden deneyin.' });
+    } finally {
+      setBusy(false);
+      close();
+    }
   };
   return (
     <>

@@ -41,7 +41,7 @@ function reminderSummary(summary) {
 function reminderRunLines(summary) {
   const lines = [reminderSummary(summary)];
   if (summary.deferred > 0) {
-    const next = summary.trigger === 'BULK' ? 'bu istekte gönderim için denenmedi' : 'sonraki turlarda yeniden değerlendirilecek';
+    const next = summary.trigger === 'BULK' ? 'bu istekte tamamlanmadı' : 'sonraki turlarda yeniden değerlendirilecek';
     lines.push(`${summary.deferred} görev–alıcı eşleşmesi ${next}.`);
   }
   if (summary.skippedReasons?.NO_ASSIGNEES > 0) {
@@ -50,6 +50,15 @@ function reminderRunLines(summary) {
   if (summary.missingRecipients > 0) lines.push(`${summary.missingRecipients} görev–alıcı eşleşmesinde adres doğrulanamadı.`);
   for (const [code, value] of Object.entries(summary.claimSkippedReasons || {})) {
     if (code !== summary.reason) lines.push(claimSkipMessage(code, value));
+  }
+  if (summary.skippedReasons?.TASK_CLOSED > 0) {
+    lines.push(`${summary.skippedReasons.TASK_CLOSED} kapalı görev atlandı.`);
+  }
+  for (const [code, value] of Object.entries(summary.legacySkippedReasons || {})) {
+    lines.push(`${value} eski görev atlandı. ${reminderFailureMessage(code)}`);
+  }
+  if (summary.legacyDeferredUnknown > 0) {
+    lines.push(`${summary.legacyDeferredUnknown} eski görev için kalan alıcı sayısı doğrulanamadı.`);
   }
   const reminderFailures = failures(summary, reminderFailureMessage);
   if (reminderFailures) lines.push(reminderFailures);
@@ -63,6 +72,6 @@ export function deliveryRunMessage(response) {
   const lines = reminders ? reminderRunLines(reminders) : [];
   if (response.outlook) lines.push(outlookRunSummary(response.outlook));
   const failed = response.ok === false || reminders?.ok === false || count(reminders?.failed) > 0 || response.outlook?.ok === false;
-  const type = failed ? 'error' : reminders?.partial && typeof reminders.emailsSent === 'number' ? 'warning' : 'success';
+  const type = failed ? 'error' : count(reminders?.partial) > 0 ? 'warning' : 'success';
   return { type, text: lines.join('\n') };
 }

@@ -103,7 +103,7 @@ export function encodeRowVersion(value) {
   if (value == null) return null;
   if (Buffer.isBuffer(value)) return `0x${value.toString('hex').toUpperCase()}`;
   const text = String(value).trim();
-  return /^0x[0-9a-f]+$/i.test(text) ? text.toUpperCase() : null;
+  return /^0x[0-9a-f]+$/i.test(text) ? `0x${text.slice(2).toUpperCase()}` : null;
 }
 
 /** Onaltılık satır sürümünü SQL parametresi için ikiliye çevirir. */
@@ -123,6 +123,15 @@ export function decodeRowVersion(value) {
     );
   }
   return Buffer.from(text.slice(2), 'hex');
+}
+
+export function confirmedReminderSettingsVersion(value) {
+  if (value === null) return null;
+  if (typeof value === 'string' && value.length === 18 && value.trim() === value) {
+    const version = decodeRowVersion(value);
+    if (version?.length === 8) return encodeRowVersion(version);
+  }
+  throw new ServerPersistenceError('MUTATION_FAILED', 'Gerçek gönderim için onaylanan ayar sürümünü gönderin.', { status: 400 });
 }
 
 /**
@@ -290,6 +299,7 @@ export async function claimAutomaticReminder(executor, {
   request.input('actorSicil', sql.Int, actorSicil);
   request.input('reclaimOnly', sql.Bit, reclaimOnly);
   request.input('expectedSettingsVersion', sql.VarBinary(8), decodeRowVersion(expectedSettingsVersion));
+  request.input('checkSettingsVersion', sql.Bit, expectedSettingsVersion !== undefined);
   request.input('staleMinutes', sql.Int, Math.max(1, Math.trunc(Number(staleMinutes) || ABANDONED_CLAIM_MINUTES)));
   try {
     const result = await request.query(REMINDER_CLAIM_SQL);

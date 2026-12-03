@@ -29,10 +29,14 @@ async function handleBulkReminders(request) {
   if (ids.includes(null)) throw new ServerPersistenceError('MUTATION_FAILED', 'Seçimde geçersiz görev kimliği var.', { status: 400 });
   const result = await sendSelectedReminders(pool, actor, [...new Set(ids)].sort());
   const status = result.ok ? 200 : result.reason === 'MANUAL_REMINDER_RATE_LIMITED' ? 429
-    : ['NO_RECIPIENTS', 'BULK_RECIPIENT_LIMIT'].includes(result.reason) ? 422 : 503;
+    : ['NO_RECIPIENTS', 'BULK_RECIPIENT_LIMIT', 'REMINDER_RUN_LIMIT', 'TASK_CLOSED'].includes(result.reason) ? 422
+      : ['SETTINGS_CHANGED', 'TASK_CHANGED', 'TASK_ACCESS_CHANGED', 'RECIPIENT_CHANGED', 'ALREADY_SENT'].includes(result.reason) ? 409 : 503;
   return Response.json({
     ...result, ...(!result.ok ? { error: { code: result.reason, message: reminderFailureMessage(result.reason) } } : {})
-  }, { status, headers: { 'cache-control': 'no-store', ...(status === 429 ? { 'retry-after': '300' } : {}) } });
+  }, { status, headers: {
+    'cache-control': 'no-store',
+    ...(status === 429 && result.retryAfterSeconds ? { 'retry-after': String(result.retryAfterSeconds) } : {})
+  } });
 }
 
 export const POST = withRouteObservability('api.reminders.bulk', (request) => handleBulkReminders(request).catch(safeErrorResponse));

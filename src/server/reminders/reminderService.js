@@ -1,6 +1,6 @@
 import { reminderRunOutcome } from '../../domain/reminders/reminderRunOutcome.js';
 import 'server-only';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   describeRecipientProblems,
   resolveReminderRecipients,
@@ -10,7 +10,7 @@ import { buildReminderValues } from '../../domain/reminders/reminderValues.js';
 import { renderReminderEmail } from '../../domain/reminders/reminderTemplate.js';
 import { businessDate } from '../../domain/calendar/businessDate.js';
 import { evaluateConsolidatedReminder, evaluateReminderEligibility } from '../../domain/reminders/reminderPolicy.js';
-import { readRecipientProgress, writeRecipientProgress } from './reminderRecipientProgress.js';
+import { orderAndFingerprintRecipients, readRecipientProgress, writeRecipientProgress } from './reminderRecipientProgress.js';
 import { deliverConsolidatedReminders } from './consolidatedReminderService.js';
 import { sendMail } from '../mail/mailService.js';
 import { boundedExecutor, probeDeadline } from '../observability/boundedExecution.js';
@@ -127,8 +127,7 @@ export async function deliverTaskReminder(executor, {
   // Sınırlı ilerleme zarfı adres içermez. Konumlar tam alıcı kümesine bağlanır;
   // böylece dizin veya atama değişimi konumları yeniden oynatamaz.
   // başka kişilere oynatılamaz. 0 denenmemiş, 1 belirsiz, 2 gönderilmiş, 3 kesin hatadır.
-  recipients.sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0);
-  const fingerprint = createHash('sha256').update(JSON.stringify(recipients.map((email) => email.toLowerCase()))).digest('hex');
+  const fingerprint = orderAndFingerprintRecipients(recipients);
   const savedProgress = await loadReminderProgress(executor, logId);
   const previous = readRecipientProgress(savedProgress);
   const checkpointExists = reclaimed || savedProgress?.startsWith('delivery1:') || savedProgress?.startsWith('delivery2:');
@@ -395,10 +394,6 @@ export async function sendManualReminder(executor, {
   }
 }
 
-function countLegacyAssociations(candidates) {
-  return candidates.reduce((count, task) => count + task.associations, 0);
-}
-
 /** Durdurma anahtarının yeniden okunma aralığı (ms). */
 const SETTINGS_REFRESH_MS = 30000;
 
@@ -427,7 +422,9 @@ export async function runAutomaticReminders(executor, {
   if (expectedSettingsVersion !== undefined && expectedSettingsVersion !== (settings.rowVersion ?? null)) {
     return reminderRunOutcome({
       ok: false, reason: 'SETTINGS_CHANGED', enabled: settings.automaticEnabled || settings.overdueEnabled,
-      evaluated: 0, deferred: recovery ? countLegacyAssociations(legacyCandidates) : 0
+      evaluated: 0,
+      ...(recovery ? { deferred: legacyCandidates.reduce((count, task) => count + (task.associations ?? 0), 0),
+        legacyDeferredUnknown: legacyCandidates.filter((task) => task.associations == null).length } : {})
     });
   }
   if (settings.consolidationReady && !legacyCandidates) {
@@ -466,14 +463,21 @@ export async function runAutomaticReminders(executor, {
   let skipped = 0;
   let failed = 0;
   let partial = 0;
-  let deferred = 0, reason = null;
+  let deferred = 0, legacyDeferredUnknown = 0, reason = null;
+  const deferFrom = (index) => {
+    if (!recovery) return;
+    for (const task of candidates.slice(index)) {
+      if (task.associations == null) legacyDeferredUnknown += 1;
+      else deferred += task.associations;
+    }
+  };
   const evaluate = recovery ? evaluateConsolidatedReminder : evaluateReminderEligibility;
 
   let settingsReadAt = Date.now();
 
   for (const [index, candidate] of candidates.entries()) {
     if (recovery && (recovery.signal.aborted || recovery.budget.remaining === 0)) {
-      deferred += countLegacyAssociations(candidates.slice(index));
+      deferFrom(index);
       break;
     }
     // Yapılandırma ARALIKLA yeniden okunur: uzun bir tur sürerken yönetici
@@ -481,11 +485,17 @@ export async function runAutomaticReminders(executor, {
     // böyle gerçekten durdurur. Her aday için yeniden okumak, yüzlerce adaylı
     // bir turda aynı sayıda gereksiz SQL gidiş-dönüşü demekti.
     if (Date.now() - settingsReadAt >= SETTINGS_REFRESH_MS) {
-      settings = await loadReminderSettings(executor);
+      try {
+        settings = await loadReminderSettings(executor);
+      } catch {
+        reason = recovery?.signal.aborted ? 'REMINDER_RUN_TIMEOUT' : 'DATABASE_QUERY_FAILED';
+        deferFrom(index);
+        break;
+      }
       settingsReadAt = Date.now();
-      if (recovery && settings.rowVersion !== expectedSettingsVersion) {
+      if (expectedSettingsVersion !== undefined && settings.rowVersion !== expectedSettingsVersion) {
         reason = 'SETTINGS_CHANGED';
-        deferred += countLegacyAssociations(candidates.slice(index));
+        deferFrom(index);
         break;
       }
     }
@@ -514,15 +524,15 @@ export async function runAutomaticReminders(executor, {
       const claim = await claimAutomaticReminder(executor, {
         taskId: candidate.id,
         projectId: candidate.projectId,
-        slotKey: evaluation.slotKey,
+        slotKey: candidate.recoverySlotKey || evaluation.slotKey,
         reclaimOnly: legacyCandidates != null,
         expectedSettingsVersion,
         actorSicil
       });
       if (claim == null) {
-        if (recovery && (await loadReminderSettings(executor)).rowVersion !== expectedSettingsVersion) {
+        if (expectedSettingsVersion !== undefined && (await loadReminderSettings(executor)).rowVersion !== expectedSettingsVersion) {
           reason = 'SETTINGS_CHANGED';
-          deferred += countLegacyAssociations(candidates.slice(index));
+          deferFrom(index);
           break;
         }
         skipped += 1;
@@ -623,6 +633,6 @@ export async function runAutomaticReminders(executor, {
 
   return reminderRunOutcome({
     enabled: true, evaluated: candidates.length, sent, skipped, failed, partial, results,
-    ...(recovery ? { deferred } : {}), ...(reason ? { ok: false, reason } : {})
+    ...(recovery ? { deferred, legacyDeferredUnknown } : {}), ...(reason ? { ok: false, reason } : {})
   });
 }

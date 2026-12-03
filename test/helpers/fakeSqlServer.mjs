@@ -1727,7 +1727,8 @@ function runQuery(db, statement, params, { database }) {
     const assigned = db.taskAssignees.some((entry) => sameGuid(entry.TaskId, task.TaskId)
       && (entry.Sicil === params.sicil
         || db.executiveScope.some((scope) => scope.ManagerSicil === params.sicil && scope.EmployeeSicil === entry.Sicil)));
-    const visible = params.isAdmin ? true : (corporate || manualLead || creator || granted || assigned);
+    const currentAdmin = params.isAdmin === undefined && db.systemAdminSicils.includes(params.sicil);
+    const visible = params.isAdmin || currentAdmin || corporate || manualLead || creator || granted || assigned;
     return result([visible ? [{ TaskId: task.TaskId }] : []]);
   }
 
@@ -1892,7 +1893,9 @@ function runQuery(db, statement, params, { database }) {
     const existing = db.taskReminderLog.find((entry) => sameGuid(entry.TaskId, params.taskId)
       && entry.SlotKey === params.slotKey
       && entry.ReminderKind === 'AUTOMATIC');
-    if (params.expectedSettingsVersion && !Buffer.from(db.reminderSettings?.RowVersion || []).equals(params.expectedSettingsVersion)) {
+    const version = db.reminderSettings?.RowVersion ?? null;
+    if (params.checkSettingsVersion && (params.expectedSettingsVersion
+      ? !Buffer.from(version || []).equals(params.expectedSettingsVersion) : db.reminderSettings != null)) {
       return result([[{ TaskReminderLogId: null }]]);
     }
     if (existing) {
@@ -1931,14 +1934,14 @@ function runQuery(db, statement, params, { database }) {
     });
     return result([[{ TaskReminderLogId: logId }]]);
   }
-  if (sqlText.includes("ReminderKind = 'MANUAL'") && sqlText.includes('ORDER BY TaskReminderLogId DESC')) {
+  if (sqlText.includes("ReminderKind = 'MANUAL'") && sqlText.includes('ORDER BY CreatedAt DESC, TaskReminderLogId DESC')) {
     const rows = db.taskReminderLog
       .filter((entry) => sameGuid(entry.TaskId, params.taskId)
         && entry.ReminderKind === 'MANUAL'
         && Number(entry.RequestedBySicil) === Number(params.actorSicil)
         // Başarısız gönderim aralığı tutmaz (gerçek sorgu: Status <> 'FAILED').
         && entry.Status !== 'FAILED')
-      .sort((left, right) => right.TaskReminderLogId - left.TaskReminderLogId);
+      .sort((left, right) => Date.parse(right.CreatedAt) - Date.parse(left.CreatedAt) || right.TaskReminderLogId - left.TaskReminderLogId);
     return result([rows.slice(0, 1).map((entry) => ({ CreatedAt: entry.CreatedAt }))]);
   }
   if (sqlText.includes("SELECT @taskId, @projectId, 'MANUAL'")) {

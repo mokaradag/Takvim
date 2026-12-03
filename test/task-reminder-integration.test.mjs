@@ -117,6 +117,79 @@ async function withReminderStack(seed, run, { sicil = 900001 } = {}) {
   }
 }
 
+test('eski şemada onaylanan ayar sürümü değişirse tur önceki kabulü koruyarak durur', async () => {
+  const seed = reminderSeed();
+  const date = new Date(2026, 7, 20, 10);
+  const secondId = 'a0000000-0000-4000-8000-000000000002';
+  seed.tasks.push({ ...seed.tasks[0], TaskId: secondId, Title: 'İkinci görev' });
+  seed.taskAssignees.push({ TaskId: secondId, Sicil: 900001 });
+  seed.reminderSettings.RowVersion = Buffer.alloc(8, 1);
+  await withReminderStack(seed, async ({ pool, db }) => {
+    const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
+    let count = 0;
+    const result = await runAutomaticReminders(pool, {
+      now: date, expectedSettingsVersion: '0x0101010101010101',
+      async send() {
+        count += 1;
+        db.reminderSettings.RowVersion = Buffer.alloc(8, 2);
+        return { ok: true };
+      }
+    });
+    assert.equal(count, 1);
+    assert.equal(result.reason, 'SETTINGS_CHANGED');
+    assert.equal(result.sent, 1);
+    assert.equal(db.taskReminderLog.length, 1);
+  });
+});
+
+test('eski kurtarmada periyodik ayar sorgusu hata verirse biriken sonuçlar döner', async (t) => {
+  registerServerOnlyShim();
+  const { REMINDER_SETTINGS_SQL } = await import('../src/server/reminders/reminderQueries.js');
+  const { orderAndFingerprintRecipients, writeRecipientProgress } = await import('../src/server/reminders/reminderRecipientProgress.js');
+  const now = new Date('2026-08-20T07:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const seed = reminderSeed();
+  const secondId = 'a0000000-0000-4000-8000-000000000002';
+  seed.tasks.push({ ...seed.tasks[0], TaskId: secondId });
+  seed.taskAssignees.push({ TaskId: secondId, Sicil: 900001 });
+  seed.reminderSettings.RowVersion = Buffer.alloc(8, 1);
+  seed.reminderSettings.ConsolidationReady = 1;
+  const slotKey = '2026-08-20|w10080|f2880|sdue';
+  const candidates = seed.tasks.map(({ TaskId }) => ({
+    id: TaskId, projectId: PROJECT_ID, status: 'in-progress', targetFinish: '2026-08-20', slotKey, associations: 1
+  }));
+  const digest = writeRecipientProgress(orderAndFingerprintRecipients(['ayse.yilmaz@example.internal']), ['0']);
+  seed.taskReminderLog = candidates.map(({ id }, index) => ({
+    TaskReminderLogId: index + 1, TaskId: id, ProjectId: PROJECT_ID, SlotKey: slotKey,
+    ReminderKind: 'AUTOMATIC', Status: 'PENDING', FailureCode: 'RECIPIENTS_PENDING',
+    RecipientDigest: digest, RecipientCount: 0, CreatedAt: '2026-08-20T06:55:00Z', CompletedAt: '2026-08-20T06:56:00Z'
+  }));
+  await withReminderStack(seed, async ({ pool }) => {
+    const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
+    let deliveries = 0;
+    const request = pool.request.bind(pool);
+    t.mock.method(pool, 'request', () => {
+      const value = request(), query = value.query.bind(value);
+      value.query = (statement) => statement === REMINDER_SETTINGS_SQL && deliveries
+        ? Promise.reject(new Error('Sentetik ayar sorgusu hatası')) : query(statement);
+      return value;
+    });
+    const recovered = await runAutomaticReminders(pool, {
+      now, expectedSettingsVersion: '0x0101010101010101', legacyCandidates: candidates,
+      recovery: { pool, signal: new AbortController().signal, budget: { remaining: 2 }, clockNow: () => now },
+      async send() {
+        deliveries += 1;
+        t.mock.timers.tick(31000);
+        return { ok: true, acceptedAt: now };
+      }
+    });
+    assert.equal(deliveries, 1);
+    assert.equal(recovered.reason, 'DATABASE_QUERY_FAILED');
+    assert.equal(recovered.deferred, 1);
+    assert.equal(recovered.results[0].acceptedThisRun, 1);
+  });
+});
+
 function at(year, month, day, hour = 9) {
   return new Date(year, month - 1, day, hour, 0, 0);
 }

@@ -2,8 +2,9 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { isValidEmailAddress } from '../../domain/reminders/emailAddress.js';
 import {
-  evaluateConsolidatedReminder, reminderBusinessClock, reminderCalendarTiming
+  evaluateConsolidatedReminder, isClosedTaskStatus, OVERDUE_DELIVERY_HOUR, reminderBusinessClock, reminderCalendarTiming
 } from '../../domain/reminders/reminderPolicy.js';
+import { resolveReminderRecipients } from '../../domain/reminders/reminderRecipients.js';
 import {
   MAX_CONSOLIDATED_EMAIL_TASKS, renderConsolidatedReminder
 } from '../../domain/reminders/consolidatedReminderTemplate.js';
@@ -17,6 +18,7 @@ import { sql } from '../db/pool.js';
 import { boundedExecutor, probeDeadline } from '../observability/boundedExecution.js';
 import { outlookApplicationLink } from '../outlook/outlookConfig.js';
 import { assertTaskReminderAccess } from './reminderAccess.js';
+import { orderAndFingerprintRecipients, readRecipientProgress } from './reminderRecipientProgress.js';
 import { ABANDONED_CLAIM_MINUTES, loadReminderSettings } from './reminderStore.js';
 import {
   CONSOLIDATED_RUN_LIMITS, REMINDER_CANDIDATE_PAGE_SIZE, claimConsolidatedMessage, finishConsolidatedMessage, loadConsolidatedCandidates,
@@ -33,7 +35,8 @@ const MAX_LEGACY_RECOVERIES = 20;
 const emptyPlan = () => ({
   groups: [], legacy: [], summary: {
     evaluated: 0, eligibleTasks: 0, deliverableTasks: 0, recipients: 0, expectedEmails: 0, associations: 0,
-    alreadyProcessed: 0, missingRecipients: 0, deferred: 0, legacyDeferred: 0, categories: {}, skippedReasons: {}
+    alreadyProcessed: 0, missingRecipients: 0, deferred: 0, legacyDeferred: 0, legacyDeferredUnknown: 0,
+    categories: {}, skippedReasons: {}
   }
 });
 
@@ -63,7 +66,7 @@ function groupRecipientTasks(tasks, rows, recorded, summary, now) {
   const legacyById = new Map(recorded.filter((row) => row.legacyStatus).map((row) => [row.id, row]));
   const groups = new Map();
   const eligible = new Set();
-  const legacyAssociations = {};
+  const legacyRecipients = new Map();
   const assigned = new Set();
   const shared = sharedMailboxes(rows);
   for (const row of rows) {
@@ -73,8 +76,10 @@ function groupRecipientTasks(tasks, rows, recorded, summary, now) {
     const previous = previousBySlot.get(slotRef(task.id, row.sicil));
     const legacy = legacyById.get(task.id);
     if (previous?.recorded || legacy) {
-      if (legacy && legacyCanResume(legacy, now)) add(legacyAssociations, task.id);
-      else summary.alreadyProcessed += 1;
+      if (legacy && legacyCanResume(legacy, now)) {
+        if (!legacyRecipients.has(task.id)) legacyRecipients.set(task.id, []);
+        legacyRecipients.get(task.id).push(row);
+      } else summary.alreadyProcessed += 1;
       continue;
     }
     const email = String(row.email || '').trim();
@@ -90,12 +95,28 @@ function groupRecipientTasks(tasks, rows, recorded, summary, now) {
     summary.associations += 1;
   }
   summary.deliverableTasks = eligible.size;
-  return { groups, assigned, legacyById, legacyAssociations };
+  return { groups, assigned, legacyById, legacyRecipients };
 }
 
 function legacyCanResume(row, now) {
   return row.legacyStatus === 'PENDING' && (row.legacyFailureCode === 'RECIPIENTS_PENDING'
     || (!row.legacyCompletedAt && Date.parse(row.legacyCreatedAt) < now.getTime() - ABANDONED_CLAIM_MINUTES * 60000));
+}
+
+function remainingLegacyRecipients(legacy, rows) {
+  const progress = readRecipientProgress(legacy.legacyRecipientDigest);
+  if (!progress) return null;
+  const { recipients } = resolveReminderRecipients(rows);
+  if (progress.states.every((state) => state === '0')) return recipients.length;
+  if (progress.states.length !== recipients.length || progress.fingerprint !== orderAndFingerprintRecipients(recipients)) return null;
+  return progress.states.filter((state) => state === '0').length;
+}
+
+function deferLegacy(tasks, summary, field = 'deferred') {
+  for (const task of tasks) {
+    if (task.associations == null) summary.legacyDeferredUnknown += 1;
+    else summary[field] += task.associations;
+  }
 }
 
 function availableGroupMessages(plan) {
@@ -123,12 +144,13 @@ function plannedEmailCount(plan, groups) {
 export function planRecipientReminders(tasks, rows, recorded, { automatic = true, now = new Date() } = {}) {
   const plan = emptyPlan();
   const { summary } = plan;
-  const { groups, assigned, legacyById, legacyAssociations } = groupRecipientTasks(tasks, rows, automatic ? recorded : [], summary, now);
+  const { groups, assigned, legacyById, legacyRecipients } = groupRecipientTasks(tasks, rows, automatic ? recorded : [], summary, now);
   for (const task of tasks) {
     if (!assigned.has(task.id)) add(summary.skippedReasons, 'NO_ASSIGNEES');
     add(summary.categories, task.category);
-    if (legacyById.has(task.id) && legacyCanResume(legacyById.get(task.id), now)) {
-      plan.legacy.push({ ...task, associations: legacyAssociations[task.id] });
+    if (legacyRecipients.has(task.id)) {
+      const legacy = legacyById.get(task.id);
+      plan.legacy.push({ ...task, recoverySlotKey: legacy.legacySlotKey, associations: remainingLegacyRecipients(legacy, legacyRecipients.get(task.id)) });
     }
   }
   summary.eligibleTasks = tasks.length;
@@ -136,13 +158,25 @@ export function planRecipientReminders(tasks, rows, recorded, { automatic = true
   return plannedEmailCount(plan, groups);
 }
 
+function legacyOverlap(result, settings, now, clock) {
+  if (result.category === 'OVERDUE') return {};
+  const elapsed = result.dueDay ? clock.minuteOfDay
+    : settings.windowMinutes - result.remainingMinutes - result.slotIndex * settings.frequencyMinutes;
+  const start = Math.floor(now.getTime() / 60000) * 60000 - elapsed * 60000;
+  return { legacySeries: result.slotKey.slice(0, result.slotKey.lastIndexOf('|s')), slotStart: new Date(start).toISOString().slice(0, -1) };
+}
+
 function evaluateCandidates(candidates, settings, now, clock, automatic) {
   const skipped = {};
   const tasks = [];
   for (const candidate of candidates) {
     const result = automatic ? evaluateConsolidatedReminder(candidate, settings, now, clock)
-      : { ...reminderCalendarTiming(candidate.targetFinish, clock.today), eligible: true };
-    if (result.eligible) tasks.push({ ...candidate, category: result.category, slotKey: result.slotKey || null });
+      : { ...reminderCalendarTiming(candidate.targetFinish, clock.today),
+        eligible: !isClosedTaskStatus(candidate.status), reason: 'TASK_CLOSED' };
+    if (result.eligible) tasks.push({
+      ...candidate, category: result.category, slotKey: result.slotKey || null,
+      ...(automatic ? legacyOverlap(result, settings, now, clock) : {})
+    });
     else add(skipped, result.reason);
   }
   return { tasks, skipped };
@@ -156,9 +190,9 @@ async function planCandidatePage(executor, candidates, settings, now, clock, aut
   const { tasks, skipped } = evaluateCandidates(candidates, settings, now, clock, automatic);
   const recipients = await loadConsolidatedRecipientRows(executor, tasks.map(({ id }) => id));
   if (recipients.length > CONSOLIDATED_RUN_LIMITS.associations) return { error: 'REMINDER_RUN_LIMIT' };
-  const slots = new Map(tasks.map(({ id, slotKey }) => [id, slotKey]));
+  const slots = new Map(tasks.map(({ id, slotKey, legacySeries, slotStart }) => [id, { id, slotKey, legacySeries, slotStart }]));
   const recorded = automatic ? await loadRecordedOccurrences(executor, recipients.map(({ taskId, sicil }) => ({
-    id: taskId, slotKey: slots.get(taskId), sicil
+    ...slots.get(taskId), sicil
   }))) : [];
   const plan = planRecipientReminders(tasks, recipients, recorded, { automatic, now });
   plan.summary.evaluated = candidates.length;
@@ -176,7 +210,7 @@ function mergePage(plan, groups, page) {
   mergeCounts(summary.skippedReasons, report.skippedReasons);
   const available = MAX_LEGACY_RECOVERIES - plan.legacy.length;
   plan.legacy.push(...page.legacy.slice(0, available));
-  summary.legacyDeferred += page.legacy.slice(available).reduce((count, task) => count + task.associations, 0);
+  deferLegacy(page.legacy.slice(available), summary, 'legacyDeferred');
   for (const incoming of page.groups) {
     const group = groups.get(incoming.sicil);
     if (!group) {
@@ -218,10 +252,13 @@ async function advanceCandidatePhase(executor, plan, groups, phase, context) {
 }
 
 async function scanCandidatePhases(executor, plan, groups, context) {
-  const { settings } = context;
+  const { settings, clock } = context;
   const phases = [];
   if (settings.automaticEnabled) phases.push({ overdue: false });
-  if (settings.overdueEnabled) phases.push({ overdue: true });
+  if (settings.overdueEnabled) {
+    if (clock.hour >= OVERDUE_DELIVERY_HOUR) phases.push({ overdue: true });
+    else plan.summary.overdueWaiting = true;
+  }
   while (phases.length) {
     const phase = phases.shift();
     const capacity = pageCapacity(plan.summary, phases.length + 1);
@@ -263,14 +300,20 @@ export async function simulateReminderRun(pool, settings, now = new Date()) {
   const plan = await loadAutomaticPlan(pool, settings, now, new AbortController().signal, 10000);
   const { today } = reminderBusinessClock(now);
   const link = outlookApplicationLink();
-  for (const group of plan.groups.slice(0, availableGroupMessages(plan))) {
+  const limit = availableGroupMessages(plan);
+  plan.summary.deferred = plan.summary.legacyDeferred;
+  plan.summary.expectedEmails = 0;
+  for (const group of plan.groups) {
+    if (plan.summary.expectedEmails >= limit) {
+      plan.summary.deferred += group.tasks.length;
+      continue;
+    }
     const tasks = group.tasks.slice(0, MAX_CONSOLIDATED_EMAIL_TASKS);
     const rendered = renderGroup(group, tasks, settings, today, link, true);
-    plan.summary.deferred += rendered.deferred;
+    plan.summary.deferred += group.tasks.length - tasks.length + rendered.deferred;
     if (!rendered.message.ok) {
-      plan.summary.expectedEmails -= 1;
       add(plan.summary.skippedReasons, rendered.message.code);
-    }
+    } else plan.summary.expectedEmails += 1;
   }
   return { ...plan.summary, ok: !plan.incomplete, reason: plan.incomplete || null, scanIncomplete: Boolean(plan.incomplete), legacyResumable: plan.legacy.length };
 }
@@ -284,11 +327,11 @@ async function transmitMessage(email, message, send, signal) {
   catch { return { ok: false, deliveryMayHaveEscaped: true }; }
 }
 
-async function finalizeConsolidatedDelivery(pool, id, status, reason) {
+async function finalizeConsolidatedDelivery(pool, id, status, reason, acceptedAt = null) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const finish = probeDeadline(5000);
     try {
-      await finishConsolidatedMessage(boundedExecutor(pool, finish.signal), id, status, reason);
+      await finishConsolidatedMessage(boundedExecutor(pool, finish.signal), id, status, reason, acceptedAt);
       return { status, reason };
     } catch (error) {
       if (attempt === 1) console.error('[reminders] ileti denetimi tamamlanamadı', { code: error?.code || error?.number || null });
@@ -299,10 +342,10 @@ async function finalizeConsolidatedDelivery(pool, id, status, reason) {
   return { status, reason, auditFailed: true };
 }
 
-async function abandonUnsentClaim(pool, claim, reason) {
+async function abandonUnsentClaim(pool, claim) {
   const cleanup = probeDeadline(5000);
   try {
-    await releaseConsolidatedClaims(boundedExecutor(pool, cleanup.signal), claim, reason);
+    await releaseConsolidatedClaims(boundedExecutor(pool, cleanup.signal), claim);
   } catch (error) {
     console.error('[reminders] denenmemiş sahiplik bırakılamadı', { code: error?.code || error?.number || null });
   } finally {
@@ -315,12 +358,15 @@ async function sendClaimedMessage(pool, id, email, message, send, signal, claim 
     ? { ok: false, code: 'REMINDER_RUN_TIMEOUT', deliveryMayHaveEscaped: false }
     : await transmitMessage(email, message, send, signal);
   const reason = safeReminderFailureCode(delivery.code);
-  if (claim && !delivery.ok && !delivery.deliveryMayHaveEscaped
-      && (reason === 'REMINDER_RUN_TIMEOUT' || SMTP_CONFIGURATION_FAILURES.has(reason))) {
-    await abandonUnsentClaim(pool, claim, reason);
-    return { deferred: true, reason };
+  const runTimedOut = signal.aborted || reason === 'REMINDER_RUN_TIMEOUT';
+  const connectionInterrupted = delivery.temporaryRejection !== false && ['SMTP_CONNECTION_FAILED', 'SMTP_TIMEOUT'].includes(reason);
+  const stop = runTimedOut || connectionInterrupted || SMTP_CONFIGURATION_FAILURES.has(reason);
+  const retryRecipient = claim?.trigger !== 'BULK' && delivery.temporaryRejection === true;
+  if (claim && !delivery.ok && delivery.deliveryMayHaveEscaped === false && (stop || retryRecipient)) {
+    await abandonUnsentClaim(pool, claim);
+    return { deferred: true, stop, reason: runTimedOut ? 'REMINDER_RUN_TIMEOUT' : stop ? reason : 'SMTP_TEMPORARY_REJECTION' };
   }
-  if (delivery.ok) return finalizeConsolidatedDelivery(pool, id, 'SENT', null);
+  if (delivery.ok) return finalizeConsolidatedDelivery(pool, id, 'SENT', null, delivery.acceptedAt);
   return delivery.deliveryMayHaveEscaped
     ? finalizeConsolidatedDelivery(pool, id, 'UNCERTAIN', 'MAIL_DELIVERY_UNCERTAIN')
     : finalizeConsolidatedDelivery(pool, id, 'FAILED', reason);
@@ -328,13 +374,12 @@ async function sendClaimedMessage(pool, id, email, message, send, signal, claim 
 
 async function assertSelectedAccess(executor, actor, ids) {
   if (!actor || !ids) return;
-  for (const id of ids) await assertTaskReminderAccess(executor, actor, id);
+  for (const id of ids) await assertTaskReminderAccess(executor, actor, id, { currentRole: true });
 }
 
 function currentGroupTasks(group, settings, now, clock, automatic) {
-  const tasks = group.tasks.slice(0, MAX_CONSOLIDATED_EMAIL_TASKS);
-  if (!automatic) return tasks;
-  return tasks.filter((task) => {
+  if (!automatic) return group.tasks;
+  return group.tasks.filter((task) => {
     const result = evaluateConsolidatedReminder(task, settings, now, clock);
     return result.eligible && result.slotKey === task.slotKey;
   });
@@ -353,14 +398,15 @@ function renderGroup(group, tasks, settings, today, link, automatic) {
 }
 
 async function claimForDelivery(context, values) {
-  const { executor, pool, signal } = context;
+  const { executor, pool } = context;
   try {
     const claim = await claimConsolidatedMessage(executor, values);
-    if (!claim.id || await startConsolidatedMessage(executor, claim.id)) return claim;
-    await abandonUnsentClaim(pool, values, 'REMINDER_RUN_TIMEOUT');
-    return { reason: 'REMINDER_RUN_TIMEOUT' };
+    if (!claim.id) return claim;
+    const started = await startConsolidatedMessage(executor, claim.id, values);
+    if (!started.id) await abandonUnsentClaim(pool, values);
+    return started;
   } catch (error) {
-    await abandonUnsentClaim(pool, values, signal.aborted ? 'REMINDER_RUN_TIMEOUT' : 'DATABASE_QUERY_FAILED');
+    await abandonUnsentClaim(pool, values);
     throw error;
   }
 }
@@ -383,7 +429,10 @@ async function deliverGroupTasks(group, tasks, context, report, pending) {
       const outcome = await sendClaimedMessage(pool, claim.id, group.email, rendered.message, send, signal, values);
       return { ...outcome, tasks };
     }
-    if (claim.reason === 'REMINDER_RUN_TIMEOUT') return { deferred: true, reason: claim.reason, tasks };
+    if (claim.reason === 'REMINDER_RUN_TIMEOUT' || claim.reason === 'SETTINGS_CHANGED') {
+      return { deferred: true, stop: true, reason: claim.reason, tasks };
+    }
+    if (claim.retryAfterSeconds > 0) report.retryAfterSeconds = Math.max(report.retryAfterSeconds || 0, claim.retryAfterSeconds);
     if (!claim.blocked?.length) return { skipped: claim.reason || 'UNEXPECTED_ERROR', tasks };
     const blocked = new Set(claim.blocked);
     tasks = tasks.filter(({ id }) => !blocked.has(id));
@@ -394,20 +443,16 @@ async function deliverGroupTasks(group, tasks, context, report, pending) {
 }
 
 async function deliverGroup(group, context, report, pending) {
-  const { executor, settings, clockNow, automatic, actor } = context;
+  const { settings, clockNow, automatic } = context;
   const now = clockNow();
   const clock = reminderBusinessClock(now);
-  const tasks = currentGroupTasks(group, settings, now, clock, automatic);
-  const changes = pending.count - tasks.length;
+  const current = currentGroupTasks(group, settings, now, clock, automatic);
+  const changes = group.tasks.length - current.length;
   if (changes) recordGroupSkip(report, 'SLOT_CHANGED', changes);
+  const tasks = current.slice(0, MAX_CONSOLIDATED_EMAIL_TASKS);
+  report.deferred += current.length - tasks.length;
   pending.count = tasks.length;
   if (!tasks.length) return null;
-  try {
-    await assertSelectedAccess(executor, actor, automatic ? null : tasks.map(({ id }) => id));
-  } catch (error) {
-    if (error?.code !== 'FORBIDDEN') throw error;
-    return { skipped: 'TASK_CHANGED', tasks };
-  }
   return deliverGroupTasks(group, tasks, { ...context, clock }, report, pending);
 }
 
@@ -419,11 +464,12 @@ function recordGroupSkip(report, reason, count) {
 
 function recordGroupOutcome(report, uniqueTasks, outcome) {
   if (!outcome) return;
-  const { tasks, status, reason, skipped, deferred, auditFailed } = outcome;
+  const { tasks, status, reason, skipped, deferred, stop, auditFailed } = outcome;
   if (auditFailed) report.auditFailures += 1;
   if (deferred) {
     report.deferred += tasks.length;
-    report.stopReason = reason;
+    if (stop) report.stopReason = reason;
+    else report.retryReason = reason;
     return;
   }
   if (skipped) {
@@ -441,21 +487,17 @@ function recordGroupOutcome(report, uniqueTasks, outcome) {
 }
 
 function countUnattempted(groups, start) {
-  return groups.slice(start).reduce((sum, { tasks }) => sum + Math.min(tasks.length, MAX_CONSOLIDATED_EMAIL_TASKS), 0);
+  return groups.slice(start).reduce((sum, { tasks }) => sum + tasks.length, 0);
 }
 
-async function deliverGroups(groups, context, report) {
+async function deliverGroups(groups, context, report, messageLimit) {
   const uniqueTasks = new Set();
   let index = 0;
-  for (; index < groups.length && !context.signal.aborted; index += 1) {
-    const pending = { count: Math.min(groups[index].tasks.length, MAX_CONSOLIDATED_EMAIL_TASKS) };
+  for (; index < groups.length && report.smtpAttempts < messageLimit && !context.signal.aborted; index += 1) {
+    const pending = { count: groups[index].tasks.length };
     try {
       const outcome = await deliverGroup(groups[index], context, report, pending);
       recordGroupOutcome(report, uniqueTasks, outcome);
-      if (outcome?.skipped === 'SETTINGS_CHANGED') {
-        report.deferred += outcome.tasks.length;
-        report.stopReason = 'SETTINGS_CHANGED';
-      }
       if (report.stopReason) {
         index += 1;
         break;
@@ -472,27 +514,39 @@ async function recoverLegacyProgress(tasks, context, report) {
   const { recoverLegacy, pool, executor, signal, clockNow } = context;
   if (!recoverLegacy || !tasks.length) return;
   if (signal.aborted || report.stopReason) {
-    report.deferred += tasks.reduce((total, task) => total + task.associations, 0);
+    deferLegacy(tasks, report);
     return;
   }
   const budget = { remaining: CONSOLIDATED_RUN_LIMITS.messages - report.smtpAttempts };
-  const recovered = await recoverLegacy(executor, tasks, { pool, clockNow, signal, budget });
+  let recovered;
+  try {
+    recovered = await recoverLegacy(executor, tasks, { pool, clockNow, signal, budget });
+  } catch (error) {
+    deferLegacy(tasks, report);
+    throw error;
+  }
   for (const result of recovered.results || []) {
     const accepted = result.acceptedThisRun || 0;
     report.emailsSent += accepted;
     if (accepted) report.tasksSent += 1;
+    if (result.status === 'SKIPPED') add(report.legacySkippedReasons, result.reason);
     report.results.push(result);
   }
   report.failed += recovered.failed || 0;
   report.deferred += recovered.deferred || 0;
+  report.legacyDeferredUnknown += recovered.legacyDeferredUnknown || 0;
+  report.legacySkipped = recovered.skipped || 0;
   report.legacyPartial = recovered.partial || 0;
-  if (recovered.reason === 'SETTINGS_CHANGED') report.stopReason = recovered.reason;
+  if (['SETTINGS_CHANGED', 'DATABASE_QUERY_FAILED', 'REMINDER_RUN_TIMEOUT', 'SMTP_NOT_CONFIGURED'].includes(recovered.reason)) {
+    report.stopReason = recovered.reason;
+  }
 }
 
 function finishRun(report, reason = report.stopReason) {
   reason ||= report.auditFailures ? 'REMINDER_AUDIT_FAILED' : null;
-  const { stopReason: _stopReason, smtpAttempts: _smtpAttempts, legacyPartial = 0, ...summary } = report;
-  const incomplete = report.failed || report.missingRecipients || report.skippedReasons.NO_ASSIGNEES || report.deferred
+  const { stopReason: _stopReason, retryReason: _retryReason, smtpAttempts: _smtpAttempts, legacyPartial = 0, ...summary } = report;
+  const incomplete = report.failed || report.missingRecipients || report.skippedReasons.NO_ASSIGNEES
+    || report.skippedReasons.TASK_CLOSED || report.deferred || report.legacyDeferredUnknown || report.legacySkipped
     || Object.keys(report.claimSkippedReasons).length || reason;
   return reminderRunOutcome({
     ...summary, sent: report.tasksSent, partial: legacyPartial || (report.emailsSent && incomplete) ? 1 : 0,
@@ -501,8 +555,8 @@ function finishRun(report, reason = report.stopReason) {
 }
 
 function manualSkipReason(report) {
-  return ['MANUAL_REMINDER_RATE_LIMITED', 'SETTINGS_CHANGED', 'TASK_CHANGED', 'RECIPIENT_CHANGED']
-    .find((reason) => report.claimSkippedReasons[reason]) || 'NO_RECIPIENTS';
+  return ['MANUAL_REMINDER_RATE_LIMITED', 'TASK_CHANGED', 'TASK_ACCESS_CHANGED', 'RECIPIENT_CHANGED', 'ALREADY_SENT']
+    .find((reason) => report.claimSkippedReasons[reason]) || (report.skippedReasons.TASK_CLOSED ? 'TASK_CLOSED' : 'NO_RECIPIENTS');
 }
 
 function finishDeliveryPlan(report, plan, { automatic, signal }) {
@@ -511,21 +565,27 @@ function finishDeliveryPlan(report, plan, { automatic, signal }) {
   if (!automatic && !report.tasksSent && !report.failed) return finishRun(report, manualSkipReason(report));
   const unresolvedRecipients = report.missingRecipients || report.skippedReasons.NO_ASSIGNEES;
   const noDelivery = !report.emailsSent && !report.smtpAttempts && !report.failed;
-  return finishRun(report, plan.incomplete || (unresolvedRecipients && noDelivery ? 'NO_RECIPIENTS' : null));
+  return finishRun(report, plan.incomplete || report.retryReason || (unresolvedRecipients && noDelivery ? 'NO_RECIPIENTS' : null));
 }
 
 async function sendPlannedReminders(pool, settings, plan, context) {
   const { report, signal, verify } = context;
-  const groups = plan.groups.slice(0, availableGroupMessages(plan));
+  const { groups } = plan;
+  report.deferred = plan.summary.legacyDeferred;
   if (verify && (groups.length || plan.legacy.length)) {
     const connection = await verify({ signal });
     if (!connection.ok) {
       report.deferred += countUnattempted(groups, 0);
-      report.deferred += plan.legacy.reduce((total, task) => total + task.associations, 0);
+      deferLegacy(plan.legacy, report);
       return finishRun(report, signal.aborted ? 'REMINDER_RUN_TIMEOUT' : connection.code);
     }
   }
-  await deliverGroups(groups, { ...context, pool, settings, link: outlookApplicationLink() }, report);
+  try {
+    await deliverGroups(groups, { ...context, pool, settings, link: outlookApplicationLink() }, report, availableGroupMessages(plan));
+  } catch (error) {
+    deferLegacy(plan.legacy, report);
+    throw error;
+  }
   await recoverLegacyProgress(plan.legacy, { ...context, pool }, report);
   return finishDeliveryPlan(report, plan, context);
 }
@@ -564,7 +624,7 @@ function createRunReport(settings, automatic) {
   const enabled = !automatic || settings.automaticEnabled || settings.overdueEnabled;
   const report = {
     runId: randomUUID(), enabled, evaluated: 0, skipped: 0, failed: 0, tasksSent: 0, emailsSent: 0, smtpAttempts: 0, auditFailures: 0, results: [],
-    skippedReasons: {}, claimSkippedReasons: {}
+    skippedReasons: {}, claimSkippedReasons: {}, legacySkippedReasons: {}, legacyDeferredUnknown: 0
   };
   return report;
 }

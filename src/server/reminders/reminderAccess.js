@@ -38,42 +38,50 @@ import { ServerPersistenceError } from '../errors.js';
  * olmalıdır: etkin olmayan projeler anlık görüntülerin tamamından dışlanır ve
  * yöneticinin etkin FULL yetkileri de yalnızca etkin projelerden kurulur.
  */
-export async function assertTaskReminderAccess(executor, actor, taskId) {
+export function taskReminderAccessSql({ actor = '@sicil', currentRole = false, holdLock = false } = {}) {
+  const lock = holdLock ? 'WITH (HOLDLOCK)' : '';
+  const admin = currentRole ? `EXISTS (
+          SELECT 1 FROM dbo.MR_UserRoles ur ${lock}
+          WHERE ur.Sicil = ${actor} AND ur.RoleCode = 'SYSTEM_ADMIN' AND ur.IsActive = 1
+        )` : '@isAdmin = 1';
+  return `(
+        ${admin}
+        OR EXISTS (
+          SELECT 1
+          FROM dbo.MR_V_CorporateProjectAccess a ${lock}
+          WHERE p.SourceType = 'CORPORATE' AND a.ProjectCode = UPPER(p.ProjectCode) AND a.Sicil = ${actor}
+        )
+        OR (p.SourceType = 'MANUAL' AND p.LeadSicil = ${actor})
+        OR t.CreatedBySicil = ${actor}
+        OR EXISTS (
+          SELECT 1 FROM dbo.MR_ProjectAccess pa ${lock}
+          WHERE pa.ProjectId = t.ProjectId AND pa.Sicil = ${actor} AND pa.IsActive = 1
+            AND pa.AccessLevel IN ('FULL', 'READ')
+        )
+        OR EXISTS (
+          SELECT 1 FROM dbo.MR_TaskAssignees ta ${lock}
+          WHERE ta.TaskId = t.TaskId
+            AND (
+              ta.Sicil = ${actor}
+              OR EXISTS (
+                SELECT 1 FROM dbo.MR_V_ExecutiveScope es ${lock}
+                WHERE es.ManagerSicil = ${actor} AND es.EmployeeSicil = ta.Sicil
+              )
+            )
+        )
+      )`;
+}
+
+export async function assertTaskReminderAccess(executor, actor, taskId, { currentRole = false } = {}) {
   const request = executor.request();
   request.input('taskId', sql.UniqueIdentifier, taskId);
   request.input('sicil', sql.Int, actor.sicil);
-  request.input('isAdmin', sql.Bit, Boolean(actor?.isSystemAdmin));
+  if (!currentRole) request.input('isAdmin', sql.Bit, Boolean(actor?.isSystemAdmin));
   const result = await request.query(`
     SELECT TOP (1) t.TaskId
     FROM dbo.MR_Tasks t
     JOIN dbo.MR_Projects p ON p.ProjectId = t.ProjectId AND p.IsActive = 1
-    WHERE t.TaskId = @taskId
-      AND (
-        @isAdmin = 1
-        OR EXISTS (
-          SELECT 1
-          FROM dbo.MR_V_CorporateProjectAccess a
-          WHERE p.SourceType = 'CORPORATE' AND a.ProjectCode = UPPER(p.ProjectCode) AND a.Sicil = @sicil
-        )
-        OR (p.SourceType = 'MANUAL' AND p.LeadSicil = @sicil)
-        OR t.CreatedBySicil = @sicil
-        OR EXISTS (
-          SELECT 1 FROM dbo.MR_ProjectAccess pa
-          WHERE pa.ProjectId = t.ProjectId AND pa.Sicil = @sicil AND pa.IsActive = 1
-            AND pa.AccessLevel IN ('FULL', 'READ')
-        )
-        OR EXISTS (
-          SELECT 1 FROM dbo.MR_TaskAssignees ta
-          WHERE ta.TaskId = t.TaskId
-            AND (
-              ta.Sicil = @sicil
-              OR EXISTS (
-                SELECT 1 FROM dbo.MR_V_ExecutiveScope es
-                WHERE es.ManagerSicil = @sicil AND es.EmployeeSicil = ta.Sicil
-              )
-            )
-        )
-      );
+    WHERE t.TaskId = @taskId AND ${taskReminderAccessSql({ currentRole })};
   `);
   if (!result.recordset.length) {
     throw new ServerPersistenceError('FORBIDDEN', 'Bu görev için hatırlatma gönderme yetkiniz yok.');

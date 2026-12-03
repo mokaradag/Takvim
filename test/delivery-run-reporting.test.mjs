@@ -4,12 +4,13 @@ import net from 'node:net';
 import { setImmediate as immediate } from 'node:timers/promises';
 import { createFakeDatabase, createFakeSqlServerDriver } from './helpers/fakeSqlServer.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
-import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
+import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { requestJson } from '../src/features/shared/jsonRequest.js';
 import { deliveryRunMessage } from '../src/features/reminders/deliveryRunPresentation.js';
 
 registerServerOnlyShim();
 const { ReminderSettingsView } = await import('../src/features/reminders/ReminderSettingsView.jsx');
+const { BulkReminderAction } = await import('../src/features/reminders/BulkReminderAction.jsx');
 const { DataModeContext } = await import('../src/components/shell/DataModeContext.jsx');
 const { DEFAULT_REMINDER_SETTINGS } = await import('../src/domain/reminders/reminderPolicy.js');
 const { POST: adminReminderAction } = await import('../src/app/api/mergen-rota/admin/reminder-settings/route.js');
@@ -90,7 +91,9 @@ for (const reject of [false, true]) {
     const { pool, db } = await stack(t);
     const messages = await smtpServer(t, reject);
     await addTaskToOutlook(pool, { taskId: TASK, sicil: SICIL, queueOnly: true });
-    const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST', headers: { 'x-mergen-rota-confirm-delivery': '1' } }));
+    const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST', headers: {
+      'x-mergen-rota-confirm-delivery': '1', 'x-mergen-rota-settings-version': 'null'
+    } }));
     const body = await response.json();
     assert.equal(response.status, reject ? 503 : 200);
     assert.equal(body.reminders.enabled, false);
@@ -333,9 +336,11 @@ test('gerçek hatırlatma SMTP reddi Outlook başarılıyken servis, HTTP ve ara
   await smtpServer(t, true);
   const now = new Date();
   db.tasks[0].TargetFinish = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  db.reminderSettings = { AutomaticEnabled: 1, WindowValue: 7, WindowUnit: 'day', FrequencyValue: 1, FrequencyUnit: 'day' };
+  db.reminderSettings = { AutomaticEnabled: 1, WindowValue: 7, WindowUnit: 'day', FrequencyValue: 1, FrequencyUnit: 'day', RowVersion: Buffer.alloc(8, 1) };
   db.taskAssignees = [{ TaskId: TASK, Sicil: SICIL }];
-  const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST', headers: { 'x-mergen-rota-confirm-delivery': '1' } }));
+  const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST', headers: {
+    'x-mergen-rota-confirm-delivery': '1', 'x-mergen-rota-settings-version': '0x0101010101010101'
+  } }));
   const body = await response.json();
   assert.equal(body.reminders.failed, 1);
   assert.equal(body.reminders.results[0].status, 'FAILED');
@@ -419,8 +424,142 @@ test('güncel ayar sürümüyle eşleşmeyen onay hiç aday taramadan reddedilir
     body: JSON.stringify({ action: 'deliver', confirmDelivery: true, settingsVersion: '0x0101010101010101' })
   }));
   const result = await response.json();
-  assert.equal(response.status, 503);
+  assert.equal(response.status, 409);
   assert.equal(result.reason, 'SETTINGS_CHANGED');
   assert.equal(result.evaluated, 0);
   assert.ok(db.statements.every(({ sql }) => !sql.includes('TargetFinish >= @businessDate')));
+});
+
+test('tarayıcıdan gelen iki gerçek gönderim yolu onaylanan sürüm olmadan çalışmaz', async (t) => {
+  const { db } = await stack(t);
+  db.reminderSettings = { AutomaticEnabled: 1, RowVersion: Buffer.alloc(8, 2) };
+  const admin = await adminReminderAction(new Request('http://localhost/settings', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'deliver', confirmDelivery: true })
+  }));
+  assert.equal(admin.status, 400);
+  for (const [version, status] of [[undefined, 400], ['0x0101010101010101', 409]]) {
+    const headers = { 'x-mergen-rota-confirm-delivery': '1' };
+    if (version) headers['x-mergen-rota-settings-version'] = version;
+    const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST', headers }));
+    assert.equal(response.status, status);
+    if (status === 409) assert.equal((await response.json()).error.code, 'SETTINGS_CHANGED');
+  }
+  assert.ok(db.statements.every(({ sql }) => !sql.includes('TargetFinish >= @businessDate') && !sql.includes('TargetFinish >= @today')));
+});
+
+test('geciken durum yanıtı uygulanır ve başarısız filtre önceki satırları göstermez', async (t) => {
+  const oldFetch = globalThis.fetch, oldMode = DataModeContext._currentValue;
+  t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldMode; });
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  DataModeContext._currentValue = { dataMode: 'actual' };
+  const pending = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(input, 'http://localhost');
+    if (!url.searchParams.has('durum')) return Response.json({
+      settings: DEFAULT_REMINDER_SETTINGS, consolidationReady: true, operations: { history: [] }
+    });
+    if (url.searchParams.has('tetikleyici')) return Response.json({}, { status: 503 });
+    return new Promise((resolve) => pending.push(resolve));
+  };
+  const view = mountComponent(ReminderSettingsView, {});
+  t.after(() => view.unmount());
+  await immediate(); view.render();
+  assert.equal(pending.length, 1);
+  t.mock.timers.tick(16000);
+  assert.equal(pending.length, 1);
+  pending[0](Response.json({ operations: {
+    page: 1, hasMore: true, nextCursor: 'ikinci-sayfa', history: [{ id: 'unfiltered', trigger: 'ADMIN', status: 'SENT' }]
+  } }));
+  await immediate(); view.render();
+  const history = () => findElement(view.output, (node) => node.type?.name === 'History');
+  const table = () => {
+    const section = history();
+    return findElement(section.type(section.props), (node) => node.type === 'table');
+  };
+  assert.ok(table());
+  history().props.setQuery({ ...history().props.query, trigger: 'BULK' });
+  view.render(); await immediate(); view.render();
+  assert.equal(table(), null);
+  const section = history();
+  assert.equal(findElement(section.type(section.props), (node) => node.props?.children === 'Sonraki').props.disabled, true);
+});
+
+test('durumdan yeni ilke sürümü gelirse yönetici formu yeniden yükleyip onaylar', async (t) => {
+  const oldFetch = globalThis.fetch, oldMode = DataModeContext._currentValue;
+  t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldMode; });
+  DataModeContext._currentValue = { dataMode: 'actual' };
+  let reads = 0, submitted = null;
+  globalThis.fetch = async (input, options) => {
+    const url = new URL(input, 'http://localhost');
+    if (options.method === 'POST') {
+      submitted = JSON.parse(options.body);
+      return Response.json({ ok: true, enabled: true });
+    }
+    if (url.searchParams.has('durum')) return Response.json({
+      smtpConfigured: true, policies: { automaticEnabled: true, rowVersion: 'v2' }, operations: { history: [] }
+    });
+    return Response.json({
+      settings: { ...DEFAULT_REMINDER_SETTINGS, automaticEnabled: true, rowVersion: ++reads === 1 ? 'v1' : 'v2' },
+      smtpConfigured: true, consolidationReady: true, operations: { history: [] }
+    });
+  };
+  const view = mountComponent(ReminderSettingsView, {});
+  t.after(() => view.unmount());
+  await immediate(); view.render(); await immediate(); view.render();
+  const operations = () => findElement(view.output, (node) => node.type?.name === 'Operations');
+  assert.equal(operations().props.canDeliver, false);
+  await operations().props.run('confirm');
+  assert.equal(submitted, null);
+  const reload = findElement(view.output, (node) => node.props?.children === 'Ayarları yeniden yükle');
+  reload.props.onClick();
+  await immediate(); view.render(); await immediate(); view.render();
+  assert.equal(operations().props.canDeliver, true);
+  await operations().props.run('confirm');
+  view.render();
+  await findElement(view.output, (node) => node.type?.name === 'TaskActionDialog').props.primary.onClick();
+  assert.equal(submitted.settingsVersion, 'v2');
+});
+
+for (const persisted of [true, false]) {
+  test(`toplu gönderim seçili görev kaydını bekler ve sonucu denetler (${persisted})`, async (t) => {
+    const oldFetch = globalThis.fetch, oldState = globalThis[CLIENT_STATE];
+    t.after(() => { globalThis.fetch = oldFetch; globalThis[CLIENT_STATE] = oldState; });
+    let settle, calls = 0;
+    globalThis[CLIENT_STATE] = { actions: {
+      flushTaskEdits: () => new Promise((resolve) => { settle = resolve; })
+    } };
+    globalThis.fetch = async () => {
+      calls += 1;
+      return Response.json({ ok: true, enabled: true, emailsSent: 1, tasksSent: 1 });
+    };
+    const view = mountComponent(BulkReminderAction, { tasks: [{ id: TASK }] });
+    t.after(() => view.unmount());
+    findElement(view.output, (node) => node.type === 'button').props.onClick();
+    view.render();
+    const delivery = findElement(view.output, (node) => node.type?.name === 'TaskActionDialog').props.primary.onClick();
+    assert.equal(calls, 0);
+    settle({ ok: persisted });
+    await delivery;
+    view.render();
+    assert.equal(calls, persisted ? 1 : 0);
+    assert.equal(findElement(view.output, (node) => node.type === 'button').props.disabled, false);
+    const result = findElement(view.output, (node) => node.props?.role === 'status');
+    assert.match(result.props.children, persisted ? /1 e-posta SMTP/ : /Görev değişiklikleri kaydedilemedi/);
+  });
+}
+
+test('eski biçimdeki kısmi teslimat uyarı olarak gösterilir', () => {
+  const message = deliveryRunMessage({ enabled: true, sent: 1, skipped: 0, failed: 0, partial: 1 });
+  assert.equal(message.type, 'warning');
+  assert.match(message.text, /kısmi alıcı teslimatı/);
+});
+
+test('ortak JSON okuyucu gövdesiz ve geçersiz boş istekleri ayırır', async () => {
+  const { readBoundedJsonBody } = await import('../src/server/http/boundedJsonBody.js');
+  const opts = { maxBytes: 20, sizeMessage: 'Boyut sınırı', invalidMessage: 'JSON geçersiz' };
+  assert.equal(await readBoundedJsonBody({}, opts), null);
+  const payload = new Response('{"ok":true}').body;
+  assert.deepEqual(await readBoundedJsonBody({ body: payload }, opts), { ok: true });
+  await assert.rejects(() => readBoundedJsonBody({ body: new Response('').body }, opts), { status: 400 });
 });

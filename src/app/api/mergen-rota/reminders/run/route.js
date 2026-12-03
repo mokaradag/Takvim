@@ -12,6 +12,7 @@ import { outlookQueueStatus } from '../../../../../server/outlook/outlookStore.j
 import { outlookDeadline, outlookExecutor } from '../../../../../server/outlook/outlookExecution.js';
 import { hasReminderSchedulerKey } from '../../../../../server/reminders/reminderAccess.js';
 import { runAutomaticReminders } from '../../../../../server/reminders/reminderService.js';
+import { confirmedReminderSettingsVersion, loadReminderSettings } from '../../../../../server/reminders/reminderStore.js';
 import { observeOutcome, withRouteObservability } from '../../../../../server/observability/observeOperation.js';
 import { COMPONENTS } from '../../../../../domain/observability/eventModel.js';
 
@@ -57,6 +58,7 @@ async function handleReminderRun(request) {
         throw error;
       }
       let actorSicil = null;
+      let expectedSettingsVersion;
 
       if (!automatic) {
         const actor = await loadAuthorizationContext(pool);
@@ -66,13 +68,18 @@ async function handleReminderRun(request) {
         if (request.headers.get('x-mergen-rota-confirm-delivery') !== '1') {
           throw new ServerPersistenceError('MUTATION_FAILED', 'Gerçek gönderimi başlatmak için onay gereklidir.', { status: 400 });
         }
+        const version = request.headers.get('x-mergen-rota-settings-version');
+        expectedSettingsVersion = confirmedReminderSettingsVersion(version === 'null' ? null : version ?? undefined);
+        if ((await loadReminderSettings(pool)).rowVersion !== expectedSettingsVersion) {
+          throw new ServerPersistenceError('SETTINGS_CHANGED', reminderFailureMessage('SETTINGS_CHANGED'), { status: 409 });
+        }
         actorSicil = actor.sicil;
       }
 
       const outlookEnabled = isOutlookCalendarEnabled();
       const [reminderResult, outlookResult] = await Promise.all([
         runSafely('reminders', () => {
-          const run = () => runAutomaticReminders(pool, { actorSicil });
+          const run = () => runAutomaticReminders(pool, { actorSicil, expectedSettingsVersion });
           return automatic ? observeReminderDelivery(run) : run();
         }),
         outlookEnabled ? runSafely('outlook', () => runOutlookCalendarOutbox(pool, {
@@ -107,7 +114,7 @@ async function handleReminderRun(request) {
       ...reminders, ok, reminders, outlook,
       ...(!ok ? { error: { code: reason, message } } : {})
     }, {
-      status: ok ? 200 : 503,
+      status: ok ? 200 : reason === 'SETTINGS_CHANGED' ? 409 : 503,
       headers: { 'cache-control': 'no-store' }
     });
   } catch (error) { return runErrorResponse(error); }

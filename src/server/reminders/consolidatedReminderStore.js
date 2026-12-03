@@ -5,6 +5,7 @@ import { canonicalActualId } from '../../domain/identity/actualId.js';
 import { businessDate } from '../../domain/calendar/businessDate.js';
 import { safeReminderFailureCode } from '../../domain/reminders/reminderRunOutcome.js';
 import { decodeRowVersion } from './reminderStore.js';
+import { readRecipientProgress } from './reminderRecipientProgress.js';
 import {
   UPCOMING_REMINDER_PAGE_SQL, OVERDUE_REMINDER_PAGE_SQL, SELECTED_REMINDER_TASKS_SQL, RECORDED_REMINDER_OCCURRENCES_SQL,
   FINISH_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL, START_CONSOLIDATED_MESSAGE_SQL, REMINDER_OPERATIONS_SQL, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
@@ -30,7 +31,8 @@ function task(row) {
     projectCode: row.ProjectCode,
     projectName: row.ProjectName,
     taskVersion: row.TaskVersion,
-    projectVersion: row.ProjectVersion
+    projectVersion: row.ProjectVersion,
+    lastTaskAttemptAt: date(row.LastTaskAttemptAt)
   };
 }
 
@@ -48,8 +50,10 @@ export async function loadConsolidatedCandidates(executor, settings, now, overdu
   request.input('limit', sql.Int, REMINDER_CANDIDATE_PAGE_SIZE);
   request.input('businessDate', sql.Date, businessDate(now));
   request.input('horizonDays', sql.Int, Math.ceil(settings.windowMinutes / 1440) + 1);
+  request.input('asOf', sql.DateTime2(3), now);
   request.input('cursorDate', sql.Date, cursor?.targetFinish ?? null);
   request.input('cursorId', sql.UniqueIdentifier, cursor?.id ?? null);
+  request.input('cursorAttempt', sql.DateTime2(3), cursor?.lastTaskAttemptAt ? new Date(cursor.lastTaskAttemptAt) : null);
   const statement = overdue ? OVERDUE_REMINDER_PAGE_SQL : UPCOMING_REMINDER_PAGE_SQL;
   return (await rows(request, statement)).map(task);
 }
@@ -80,24 +84,34 @@ export async function loadRecordedOccurrences(executor, occurrences) {
     legacyStatus: row.LegacyStatus,
     legacyFailureCode: row.LegacyFailureCode,
     legacyCreatedAt: date(row.LegacyCreatedAt),
-    legacyCompletedAt: date(row.LegacyCompletedAt)
+    legacyCompletedAt: date(row.LegacyCompletedAt),
+    legacySlotKey: row.LegacySlotKey,
+    legacyRecipientDigest: row.LegacyRecipientDigest
   }));
 }
 
-export async function claimConsolidatedMessage(executor, values) {
+function messageRequest(executor, values) {
   const request = json(executor.request(), 'tasks', values.tasks);
   request.input('settingsVersion', sql.VarBinary(8), decodeRowVersion(values.settingsVersion));
-  request.input('runId', sql.UniqueIdentifier, values.runId);
   request.input('trigger', sql.VarChar(12), values.trigger);
   request.input('sicil', sql.Int, values.sicil);
   request.input('actorSicil', sql.Int, values.actorSicil);
+  return request;
+}
+
+function messageClaim(result) {
+  const row = result.recordset?.[0];
+  const blocked = (result.recordsets?.[1] || []).map(({ TaskId }) => canonicalActualId(TaskId));
+  return { id: row?.MessageId ?? null, reason: row?.Reason || null, blocked, retryAfterSeconds: row?.RetryAfterSeconds };
+}
+
+export async function claimConsolidatedMessage(executor, values) {
+  const request = messageRequest(executor, values);
+  request.input('runId', sql.UniqueIdentifier, values.runId);
   request.input('email', sql.NVarChar(254), values.email);
   request.input('categoryMask', sql.TinyInt, values.categoryMask);
   try {
-    const result = await request.query(claimConsolidatedMessageSql());
-    const row = result.recordset?.[0];
-    const blocked = (result.recordsets?.[1] || []).map(({ TaskId }) => canonicalActualId(TaskId));
-    return { id: row?.MessageId ?? null, reason: row?.Reason || null, blocked };
+    return messageClaim(await request.query(claimConsolidatedMessageSql()));
   } catch (error) {
     // Yarışı kaybeden işlem, ileti ve görev kayıtlarının tamamını geri alır.
     if ([2601, 2627].includes(Number(error?.number))) return { id: null, reason: 'ALREADY_SENT' };
@@ -105,26 +119,26 @@ export async function claimConsolidatedMessage(executor, values) {
   }
 }
 
-export async function startConsolidatedMessage(executor, messageId) {
-  const request = executor.request();
+export async function startConsolidatedMessage(executor, messageId, values) {
+  const request = messageRequest(executor, values);
   request.input('messageId', sql.BigInt, messageId);
-  return (await rows(request, START_CONSOLIDATED_MESSAGE_SQL)).length > 0;
+  return messageClaim(await request.query(START_CONSOLIDATED_MESSAGE_SQL));
 }
 
-export async function releaseConsolidatedClaims(executor, { runId, trigger, sicil }, reason) {
+export async function releaseConsolidatedClaims(executor, { runId, trigger, sicil }) {
   const request = executor.request();
   request.input('runId', sql.UniqueIdentifier, runId);
   request.input('trigger', sql.VarChar(12), trigger);
   request.input('sicil', sql.Int, sicil);
-  request.input('code', sql.VarChar(60), safeReminderFailureCode(reason));
   await request.query(RELEASE_CONSOLIDATED_CLAIMS_SQL);
 }
 
-export async function finishConsolidatedMessage(executor, messageId, status, code = null) {
+export async function finishConsolidatedMessage(executor, messageId, status, code = null, acceptedAt = null) {
   const request = executor.request();
   request.input('messageId', sql.BigInt, messageId);
   request.input('status', sql.VarChar(12), status);
   request.input('code', sql.VarChar(60), code == null ? null : safeReminderFailureCode(code));
+  request.input('acceptedAt', sql.DateTime2(3), status === 'SENT' ? acceptedAt : null);
   await request.query(FINISH_CONSOLIDATED_MESSAGE_SQL);
 }
 
@@ -157,25 +171,56 @@ const HISTORY_TRIGGERS = ['SCHEDULER', 'ADMIN', 'BULK', 'INDIVIDUAL', 'LEGACY'];
 const HISTORY_PAGE_SIZE = 20;
 const HISTORY_PAGE_LIMIT = 50;
 
-export async function loadReminderOperations(executor, { page = 1, trigger = null } = {}) {
+function historyCursor(value, selected) {
+  if (!value || value.length > 128) return null;
+  try {
+    const [at, trigger, id] = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+    const entryId = BigInt(id);
+    if (date(at) !== at || !HISTORY_TRIGGERS.includes(trigger) || (selected && selected !== trigger)
+      || entryId < 1n || entryId > 9223372036854775807n) return null;
+    return { at: new Date(at), trigger, id: String(entryId) };
+  } catch {
+    return null;
+  }
+}
+
+function historyEntry(row) {
+  const progress = readRecipientProgress(row.RecipientDigest);
+  const legacy = row.TriggerCode === 'INDIVIDUAL' || row.TriggerCode === 'LEGACY';
+  const acceptedCount = progress ? progress.states.filter((state) => state === '2').length
+    : row.Status === 'FAILED' ? 0 : Number(row.RecipientCount);
+  return {
+    id: `${row.TriggerCode}:${row.CursorEntryId ?? row.EntryId}`, trigger: row.TriggerCode, status: row.Status,
+    taskCount: Number(row.TaskCount), recipientCount: Number(row.RecipientCount), categoryMask: Number(row.CategoryMask),
+    acceptedCount: legacy ? acceptedCount : row.Status === 'SENT' ? 1 : 0,
+    failureCode: row.FailureCode, createdAt: date(row.CreatedAt), completedAt: date(row.CompletedAt)
+  };
+}
+
+export async function loadReminderOperations(executor, { page = 1, trigger = null, cursor = null } = {}) {
   const currentPage = Math.max(1, Math.min(HISTORY_PAGE_LIMIT, Math.trunc(Number(page) || 1)));
   const selected = HISTORY_TRIGGERS.includes(trigger) ? trigger : null;
-  const offset = (currentPage - 1) * HISTORY_PAGE_SIZE;
+  const before = currentPage > 1 ? historyCursor(cursor, selected) : null;
+  const offset = before ? 0 : (currentPage - 1) * HISTORY_PAGE_SIZE;
   const request = executor.request();
   request.input('trigger', sql.VarChar(12), selected);
   request.input('offset', sql.Int, offset);
   request.input('take', sql.Int, HISTORY_PAGE_SIZE + 1);
   request.input('historyBound', sql.Int, offset + HISTORY_PAGE_SIZE + 1);
+  request.input('beforeAt', sql.DateTime2(3), before?.at ?? null);
+  request.input('beforeTrigger', sql.VarChar(12), before?.trigger ?? null);
+  request.input('beforeId', sql.BigInt, before?.id ?? null);
   const result = await request.query(REMINDER_OPERATIONS_SQL);
   const [entries = [], totals = []] = result.recordsets || [];
   const stats = totals[0] || {};
-  const history = entries.slice(0, HISTORY_PAGE_SIZE).map((row) => ({
-    id: `${row.TriggerCode}:${row.EntryId}`, trigger: row.TriggerCode, status: row.Status,
-    taskCount: Number(row.TaskCount), recipientCount: Number(row.RecipientCount), categoryMask: Number(row.CategoryMask),
-    failureCode: row.FailureCode, createdAt: date(row.CreatedAt), completedAt: date(row.CompletedAt)
-  }));
+  const history = entries.slice(0, HISTORY_PAGE_SIZE).map(historyEntry);
+  const hasMore = currentPage < HISTORY_PAGE_LIMIT && entries.length > HISTORY_PAGE_SIZE;
+  const last = entries[HISTORY_PAGE_SIZE - 1];
+  const nextCursor = hasMore
+    ? Buffer.from(JSON.stringify([date(last.CreatedAt), last.TriggerCode, String(last.CursorEntryId ?? last.EntryId)])).toString('base64url')
+    : null;
   const operations = {
-    page: currentPage, hasMore: currentPage < HISTORY_PAGE_LIMIT && entries.length > HISTORY_PAGE_SIZE, history,
+    page: currentPage, hasMore, nextCursor, history,
     stats: {
       emailsToday: Number(stats.EmailsToday) || 0, tasksToday: Number(stats.TasksToday) || 0,
       pending: Number(stats.Pending) || 0, unsuccessful: Number(stats.Unsuccessful) || 0,

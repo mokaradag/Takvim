@@ -185,6 +185,12 @@ export const CONSOLIDATED_SETTINGS_UPSERT_SQL = reminderSettingsUpsertSql(true);
  *
  * Sonuç TEK bir kayıt kümesidir: sürücü ilk kümeyi okur.
  */
+const CONFIRMED_SETTINGS_MATCH = `(@checkSettingsVersion = 0 OR EXISTS (
+  SELECT 1 FROM dbo.MR_ReminderSettings WITH (HOLDLOCK) WHERE SettingsId = 1 AND RowVersion = @expectedSettingsVersion
+) OR (@expectedSettingsVersion IS NULL AND NOT EXISTS (
+  SELECT 1 FROM dbo.MR_ReminderSettings WITH (HOLDLOCK) WHERE SettingsId = 1
+)))`;
+
 export const REMINDER_CLAIM_SQL = `
   SET NOCOUNT ON;
 
@@ -204,9 +210,7 @@ export const REMINDER_CLAIM_SQL = `
     AND SlotKey = @slotKey
     AND ReminderKind = 'AUTOMATIC'
     AND Status = 'PENDING'
-    AND (@expectedSettingsVersion IS NULL OR EXISTS (
-      SELECT 1 FROM dbo.MR_ReminderSettings WITH (HOLDLOCK) WHERE SettingsId = 1 AND RowVersion = @expectedSettingsVersion
-    ))
+    AND ${CONFIRMED_SETTINGS_MATCH}
     AND ((CompletedAt IS NULL AND CreatedAt < @staleBefore)
       OR (CompletedAt IS NOT NULL AND FailureCode = 'RECIPIENTS_PENDING'));
 
@@ -219,7 +223,8 @@ export const REMINDER_CLAIM_SQL = `
   BEGIN
     INSERT dbo.MR_TaskReminderLog(TaskId, ProjectId, ReminderKind, SlotKey, Status, RequestedBySicil)
     OUTPUT inserted.TaskReminderLogId INTO @created
-    VALUES(@taskId, @projectId, 'AUTOMATIC', @slotKey, 'PENDING', @actorSicil);
+    SELECT @taskId, @projectId, 'AUTOMATIC', @slotKey, 'PENDING', @actorSicil
+    WHERE ${CONFIRMED_SETTINGS_MATCH};
 
     SELECT TOP (1) @logId = TaskReminderLogId FROM @created;
   END
@@ -294,7 +299,7 @@ export const REMINDER_LAST_MANUAL_SQL = `
     AND ReminderKind = 'MANUAL'
     AND RequestedBySicil = @actorSicil
     AND Status <> 'FAILED'
-  ORDER BY TaskReminderLogId DESC;`;
+  ORDER BY CreatedAt DESC, TaskReminderLogId DESC;`;
 
 export const REMINDER_HISTORY_SQL = `
   SELECT TOP (@limit) TaskReminderLogId, TaskId, ReminderKind, SlotKey, Status,

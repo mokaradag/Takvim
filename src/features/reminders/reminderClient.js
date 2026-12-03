@@ -16,9 +16,10 @@ export function loadReminderSettingsRequest(options = {}) {
   return requestJson(settingsPath, { method: 'GET' }, options);
 }
 
-export function loadReminderOperationsRequest(page = 1, trigger = '', options = {}) {
+export function loadReminderOperationsRequest(page = 1, trigger = '', { cursor, ...options } = {}) {
   const query = new URLSearchParams({ durum: '1', sayfa: String(page) });
   if (trigger) query.set('tetikleyici', trigger);
+  if (cursor) query.set('imlec', cursor);
   return requestJson(`${settingsPath}?${query}`, { method: 'GET' }, options);
 }
 

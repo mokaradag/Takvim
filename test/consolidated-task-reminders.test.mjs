@@ -91,7 +91,9 @@ test('eski kalıcı ilerleme, birleştirilmiş sıfırdan gönderim yerine korun
 test('karma ileti tarih ve öncelik sırasını, güvenli bağlantıları ve düz metni korur', () => {
   const tasks = [task(4, '2026-12-08'), task(3, '2026-12-03'), task(2, '2026-12-01', 'critical'),
     { ...task(1, '2026-11-30'), task: '<b>Uzun görev adı</b>' }, task(5, '2026-12-01', 'low')];
-  const message = renderConsolidatedReminder({ body: '<p>{{recipient_name}}</p><script>alert(1)</script><a href="javascript:1">Rehber</a>' }, {
+  const body = '<p>{{recipient_name}}</p><script>alert(1)</script><a href="javascript:1">Güvensiz</a>'
+    + '<p><a href="https://example.test/kilavuz?bolum=1&amp;sayfa=2"><b>Rehber</b></a></p>';
+  const message = renderConsolidatedReminder({ body }, {
     tasks, recipientName: 'Deniz <script>', today: '2026-12-03', link: 'https://rota.example.test/rota/'
   });
   assert.equal(message.ok, true);
@@ -102,6 +104,9 @@ test('karma ileti tarih ve öncelik sırasını, güvenli bağlantıları ve dü
   assert.match(message.html, /&lt;b&gt;Uzun görev adı&lt;\/b&gt;/);
   assert.doesNotMatch(message.html, /<script|javascript:/i);
   assert.match(message.html, /gorunum=gorevler&amp;gorev=a0000000/);
+  assert.match(message.html, /https:\/\/example\.test\/kilavuz\?bolum=1&amp;sayfa=2/);
+  assert.match(message.text, /Rehber \(https:\/\/example\.test\/kilavuz\?bolum=1&sayfa=2\)/);
+  assert.doesNotMatch(message.text, /javascript:/);
   assert.match(message.text, /30\.11\.2026/);
   assert.ok(message.text.includes(`https://rota.example.test/rota/?gorunum=gorevler&gorev=${id(4)}`));
   assert.ok(message.text.indexOf('Uzun görev adı') < message.text.indexOf('Deneme görevi 2'));
@@ -126,6 +131,7 @@ test('hacim sınırında kalan görevler belirtilir ve şablon tanınmayan yer t
 
 const { deliverConsolidatedReminders, simulateReminderRun } = await import('../src/server/reminders/consolidatedReminderService.js');
 const { loadReminderSettings } = await import('../src/server/reminders/reminderStore.js');
+const { orderAndFingerprintRecipients, writeRecipientProgress } = await import('../src/server/reminders/reminderRecipientProgress.js');
 const { OVERDUE_REMINDER_PAGE_SQL, UPCOMING_REMINDER_PAGE_SQL, SELECTED_REMINDER_TASKS_SQL,
   START_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL } =
   await import('../src/server/reminders/consolidatedReminderQueries.js');
@@ -138,20 +144,29 @@ const activeSettings = {
 
 function deliveryFixture({
   upcoming = [], overdue = [], recipients, processed = new Set(), rejected = new Map(),
-  prior = new Map(), legacy = new Map(), onClaim, onStart, failFinalization = false
+  prior = new Map(), taskAttempts = new Map(), legacy = new Map(), onClaim, onStart, onCandidates, failFinalization = false
 }) {
   const candidates = [...upcoming, ...overdue];
   const claims = [];
   const finalizations = [];
   const captured = [];
   const released = [];
+  const acceptanceTimes = [];
+  const legacyQueries = [];
   const candidateRow = ({ id: taskId, task: title, targetFinish, status, priority, projectCode, projectName }) => ({
     TaskId: taskId, ProjectId: id(99999), Title: title, TargetFinish: targetFinish, Status: status, Priority: priority,
-    ProjectCode: projectCode, ProjectName: projectName, TaskVersion: '0x0000000000000001', ProjectVersion: '0x0000000000000001'
+    ProjectCode: projectCode, ProjectName: projectName, TaskVersion: '0x0000000000000001', ProjectVersion: '0x0000000000000001',
+    LastTaskAttemptAt: taskAttempts.get(taskId) || '1970-01-01T00:00:00.000Z'
   });
   function resultRows(statement, params) {
     if (statement === UPCOMING_REMINDER_PAGE_SQL || statement === OVERDUE_REMINDER_PAGE_SQL) {
-      const phase = statement === UPCOMING_REMINDER_PAGE_SQL ? upcoming : overdue;
+      const late = statement === OVERDUE_REMINDER_PAGE_SQL;
+      onCandidates?.(late);
+      const phase = [...(late ? overdue : upcoming)];
+      if (taskAttempts.size) phase.sort((a, b) =>
+        (taskAttempts.get(a.id) || '').localeCompare(taskAttempts.get(b.id) || '')
+        || (late ? b.targetFinish.localeCompare(a.targetFinish) : a.targetFinish.localeCompare(b.targetFinish))
+        || a.id.localeCompare(b.id));
       const offset = params.cursorId ? phase.findIndex(({ id: taskId }) => taskId === params.cursorId) + 1 : 0;
       return phase.slice(offset, offset + params.limit).map(candidateRow);
     }
@@ -160,9 +175,12 @@ function deliveryFixture({
       return candidates.filter(({ id: taskId }) => ids.includes(taskId)).map(candidateRow);
     }
     if (params.occurrences) {
-      return JSON.parse(params.occurrences).flatMap(({ id: taskId, sicil }) => {
+      return JSON.parse(params.occurrences).flatMap(({ id: taskId, sicil, slotKey, legacySeries, slotStart }) => {
         const previous = prior.get(`${taskId}:${sicil}`);
-        const historic = legacy.get(taskId);
+        const row = legacy.get(taskId);
+        const historic = row && (!row.LegacySlotKey || row.LegacySlotKey === slotKey ||
+          (legacySeries && row.LegacySlotKey.startsWith(`${legacySeries}|s`) && Date.parse(row.LegacyCreatedAt) >= Date.parse(`${slotStart}Z`))) ? row : null;
+        if (row?.LegacySlotKey) legacyQueries.push({ slotKey, legacySeries, slotStart });
         if (!processed.has(taskId) && !previous && !historic) return [];
         return [{ TaskId: taskId, Sicil: sicil, Recorded: processed.has(taskId) ? 1 : null, LastAttemptAt: previous, ...historic }];
       });
@@ -173,16 +191,15 @@ function deliveryFixture({
         TaskId: taskId, Sicil: sicil, Name: name, Username: username, Email: email
       }));
     }
+    if (statement === START_CONSOLIDATED_MESSAGE_SQL) {
+      return [onStart?.(params) || { MessageId: params.messageId }];
+    }
     if (params.tasks) {
       claims.push(params.sicil);
       onClaim?.(params);
       const rejection = rejected.get(params.sicil);
       if (typeof rejection === 'function') return [rejection(JSON.parse(params.tasks)) || { MessageId: claims.length }];
       return [rejection ? { Reason: rejection } : { MessageId: claims.length }];
-    }
-    if (statement === START_CONSOLIDATED_MESSAGE_SQL) {
-      onStart?.(params);
-      return [{ MessageId: params.messageId }];
     }
     if (statement === RELEASE_CONSOLIDATED_CLAIMS_SQL) {
       released.push(params);
@@ -191,10 +208,11 @@ function deliveryFixture({
     if (failFinalization) throw new Error('test SQL finalization unavailable');
     assert.ok(params.messageId, 'Sahiplenilen ileti kapatılmalı');
     finalizations.push({ id: params.messageId, status: params.status });
+    acceptanceTimes.push(params.acceptedAt);
     return [];
   }
   return {
-    claims, finalizations, captured, released,
+    claims, finalizations, captured, released, acceptanceTimes, legacyQueries,
     pool: {
       request() {
         const params = {};
@@ -276,7 +294,7 @@ test('toplu gönderimde hız sınırı ve alıcı değişikliği kısmi sonuca g
   const message = deliveryRunMessage(result);
   assert.equal(message.type, 'warning');
   assert.match(message.text, /Tur kısmen tamamlandı/);
-  assert.match(message.text, /Beş dakika sonra/);
+  assert.match(message.text, /Bekleme süresi dolunca/);
   assert.match(message.text, /Alıcı bilgisi gönderimden önce değişti/);
   assert.deepEqual(fixture.captured.map(({ to }) => to), [['1@example.test']]);
 });
@@ -343,7 +361,10 @@ test('adres doğrulaması hiç SMTP kabulü sağlayamazsa otomatik tur bunu bild
   assert.deepEqual(fixture.claims, []);
 });
 
-for (const [trigger, reason] of [['BULK', 'MANUAL_REMINDER_RATE_LIMITED'], ['SCHEDULER', 'ALREADY_SENT']]) {
+for (const [trigger, reason] of [
+  ['BULK', 'MANUAL_REMINDER_RATE_LIMITED'], ['SCHEDULER', 'ALREADY_SENT'],
+  ['BULK', 'TASK_CHANGED'], ['BULK', 'TASK_ACCESS_CHANGED']
+]) {
   test(`${trigger} bir eşleşme engellendiğinde aynı alıcının diğer görevini gönderir`, async () => {
     const tasks = [task(1), task(2)];
     const rejected = new Map([[1, (group) => group.some((item) => item.id === tasks[0].id)
@@ -486,7 +507,10 @@ test('benzetim ve çalışma ileti boyutu sınırında aynı eşleşmeleri ertel
 
 test('eski kurtarmada yalnız bu turdaki SMTP kabulleri sayılır, kısmi sonuç ve bütçe korunur', async () => {
   const tasks = Array.from({ length: 22 }, (_, i) => task(i + 1, '2026-12-04'));
-  const legacy = new Map(tasks.map(({ id }) => [id, { LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING' }]));
+  const digest = writeRecipientProgress(orderAndFingerprintRecipients(['1@example.test']), ['0']);
+  const legacy = new Map(tasks.map(({ id }) => [id, {
+    LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING', LegacyRecipientDigest: digest
+  }]));
   const fixture = deliveryFixture({ upcoming: tasks, recipients: tasks.map((item) => member(item, 1)), legacy });
   const simulation = await simulateReminderRun(fixture.pool, activeSettings, NOW);
   assert.equal(simulation.legacyResumable, 20);
@@ -541,4 +565,260 @@ test('otomatik ilkeler kapalıyken mevcut değerlendirilen aday sayısı alanı 
   assert.equal(result.enabled, false);
   assert.equal(result.evaluated, 0);
   assert.equal(result.ok, true);
+});
+
+test('toplu hatırlatma tamamlanmış ve iptal edilmiş görevleri iletiden çıkarır', async () => {
+  const open = task(1);
+  const tasks = [open, { ...task(2), status: 'done' }, { ...task(3), status: 'cancelled' }];
+  const fixture = deliveryFixture({ overdue: tasks, recipients: tasks.map((item) => member(item, 1)) });
+  const result = await deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture, {
+    trigger: 'BULK', selectedIds: tasks.map(({ id }) => id)
+  }));
+  assert.equal(result.emailsSent, 1);
+  assert.equal(result.tasksSent, 1);
+  assert.equal(result.partial, 1);
+  assert.equal(result.skippedReasons.TASK_CLOSED, 2);
+  assert.doesNotMatch(fixture.captured[0].text, /Deneme görevi [23]/);
+});
+
+test('Türkiye saatiyle dokuzdan önce geciken adaylar taranmaz', async () => {
+  const item = task(1);
+  const scans = [];
+  const fixture = deliveryFixture({ overdue: [item], recipients: [member(item, 1)], onCandidates: (late) => scans.push(late) });
+  const settings = { ...activeSettings, automaticEnabled: false };
+  const before = new Date('2026-12-03T05:59:59Z');
+  const simulated = await simulateReminderRun(fixture.pool, settings, before);
+  assert.equal(simulated.overdueWaiting, true);
+  const report = await deliverConsolidatedReminders(fixture.pool, settings, runOptions(fixture, { now: before, clockNow: () => before }));
+  assert.equal(report.ok, true);
+  assert.equal(report.evaluated, 0);
+  assert.deepEqual(scans, []);
+  const at = new Date('2026-12-03T06:00:00Z');
+  assert.equal((await simulateReminderRun(fixture.pool, settings, at)).expectedEmails, 1);
+  assert.deepEqual(scans, [true]);
+});
+
+test('altı bin aday sınırında daha önce denenmemiş görev sonraki aralıkta gönderilir', async () => {
+  const tasks = Array.from({ length: 6001 }, (_, i) => task(i + 1, '2026-12-04'));
+  const recipients = tasks.map((item, i) => member(item, Math.floor(i / 150) + 1));
+  const taskAttempts = new Map();
+  const fixture = deliveryFixture({ upcoming: tasks, recipients, taskAttempts });
+  const settings = { ...activeSettings, ...normalizeReminderSettings({
+    automaticEnabled: true, frequencyValue: 1, frequencyUnit: 'hour'
+  }) };
+  const first = await deliverConsolidatedReminders(fixture.pool, settings, runOptions(fixture));
+  assert.equal(first.tasksSent, 6000);
+  assert.ok(!fixture.claims.includes(41));
+  for (const { id } of tasks.slice(0, 6000)) taskAttempts.set(id, NOW.toISOString());
+  fixture.claims.length = 0;
+  const next = new Date(NOW.getTime() + 3600000);
+  const result = await deliverConsolidatedReminders(fixture.pool, settings, runOptions(fixture, { now: next, clockNow: () => next }));
+  assert.ok(fixture.claims.includes(41));
+  assert.ok(fixture.captured.at(-1).text.includes('Deneme görevi 6001'));
+  assert.ok(result.tasksSent <= 6000);
+});
+
+test('oluşturulamayan ilk iki yüz ileti sonraki geçerli alıcının deneme hakkını tüketmez', async () => {
+  const item = task(1);
+  const recipients = Array.from({ length: 201 }, (_, i) => ({
+    ...member(item, i + 1), name: i < 200 ? 'Uzun alıcı adı '.repeat(5) : 'Deniz'
+  }));
+  const fixture = deliveryFixture({ overdue: [item], recipients });
+  const settings = { ...activeSettings, consolidatedSubject: '{{recipient_name}}'.repeat(22) };
+  const simulated = await simulateReminderRun(fixture.pool, settings, NOW);
+  const result = await deliverConsolidatedReminders(fixture.pool, settings, runOptions(fixture));
+  assert.equal(simulated.expectedEmails, 1);
+  assert.deepEqual(fixture.claims, [201]);
+  assert.equal(result.emailsSent, 1);
+  assert.equal(result.failed, 200);
+});
+
+test('SMTP başlamadan ayar sürümü değişirse sahiplik bırakılır ve ileti sonraki turda işlenir', async () => {
+  const item = task(1);
+  let changed = true;
+  const fixture = deliveryFixture({ overdue: [item], recipients: [member(item, 1)], onStart: () => changed
+    ? { Reason: 'SETTINGS_CHANGED' } : null });
+  const result = await deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture));
+  assert.equal(result.reason, 'SETTINGS_CHANGED');
+  assert.equal(result.deferred, 1);
+  assert.equal(fixture.released.length, 1);
+  assert.equal(fixture.captured.length, 0);
+  changed = false;
+  assert.equal((await deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture))).emailsSent, 1);
+});
+
+test('başlatma sırasında erişimi değişen görev SMTP içeriğinden çıkarılır ve kalan görev gönderilir', async () => {
+  const tasks = [task(1), task(2)];
+  const fixture = deliveryFixture({
+    overdue: tasks, recipients: tasks.map((item) => member(item, 1)),
+    onStart: ({ tasks: payload }) => JSON.parse(payload).some(({ id }) => id === tasks[0].id)
+      ? { Reason: 'TASK_ACCESS_CHANGED', Blocked: [{ TaskId: tasks[0].id }] } : null
+  });
+  const result = await deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture, {
+    trigger: 'BULK', selectedIds: tasks.map(({ id }) => id)
+  }));
+  assert.equal(fixture.released.length, 1);
+  assert.equal(result.emailsSent, 1);
+  assert.equal(result.claimSkippedReasons.TASK_ACCESS_CHANGED, 1);
+  assert.doesNotMatch(fixture.captured[0].text, /Deneme görevi 1/);
+  assert.match(fixture.captured[0].text, /Deneme görevi 2/);
+});
+
+test('Türkiye gece yarısındaki SQL kapanışı SMTP kabul anını değiştirmez', async () => {
+  const acceptedAt = new Date('2026-12-03T20:59:59.950Z');
+  const item = task(1);
+  const fixture = deliveryFixture({ overdue: [item], recipients: [member(item, 1)] });
+  const result = await deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture, {
+    send: async () => ({ ok: true, acceptedAt })
+  }));
+  assert.equal(result.emailsSent, 1);
+  assert.deepEqual(fixture.acceptanceTimes, [acceptedAt]);
+});
+
+test('eski saat diliminde aynı aralıkta kabul edilen yaklaşan görev tekrar gönderilmez', async () => {
+  const item = task(1, '2026-12-04');
+  const settings = { ...activeSettings, ...normalizeReminderSettings({
+    automaticEnabled: true, frequencyValue: 1, frequencyUnit: 'hour'
+  }) };
+  const fixture = deliveryFixture({
+    upcoming: [item], recipients: [member(item, 1)], legacy: new Map([[item.id, {
+      LegacyStatus: 'SENT', LegacySlotKey: '2026-12-04|w10080|f60|s164', LegacyCreatedAt: '2026-12-03T20:05:00Z'
+    }]])
+  });
+  const now = new Date('2026-12-03T20:30:00Z');
+  const result = await deliverConsolidatedReminders(fixture.pool, settings, runOptions(fixture, { now, clockNow: () => now }));
+  assert.deepEqual(fixture.legacyQueries, [{
+    slotKey: '2026-12-04|w10080|f60|s167', legacySeries: '2026-12-04|w10080|f60', slotStart: '2026-12-03T20:00:00.000'
+  }]);
+  assert.equal(result.alreadyProcessed, 1);
+  assert.equal(result.emailsSent, 0);
+});
+
+for (const [reply, phase, reason, deferred] of [
+  [421, 'greeting', 'SMTP_CONNECTION_FAILED', 1],
+  [450, 'recipient', 'SMTP_TEMPORARY_REJECTION', 1],
+  [550, 'recipient', 'SMTP_NO_RECIPIENTS', 0]
+]) {
+  test(`SMTP ${reply} yanıtında yalnız geçici retler aynı aralık için bırakılır`, async (t) => {
+    const priorEnv = { ...process.env };
+    t.after(() => {
+      for (const key of Object.keys(process.env)) if (!(key in priorEnv)) delete process.env[key];
+      Object.assign(process.env, priorEnv);
+    });
+    let connections = 0;
+    let submissions = 0;
+    const server = net.createServer((socket) => {
+      const reject = ++connections === 2;
+      socket.setEncoding('utf8');
+      socket.on('error', () => {});
+      if (reject && phase === 'greeting') {
+        socket.end(`${reply} test\r\n`);
+        return;
+      }
+      socket.write('220 test SMTP\r\n');
+      let buffer = '', submitting = false;
+      socket.on('data', (chunk) => {
+        buffer += chunk;
+        let end;
+        while ((end = buffer.indexOf('\r\n')) >= 0) {
+          const line = buffer.slice(0, end);
+          const [verb] = line.split(' ');
+          buffer = buffer.slice(end + 2);
+          if (submitting && line === '.') {
+            submitting = false;
+            submissions += 1;
+            socket.write('250 accepted\r\n');
+          } else if (!submitting) {
+            if (verb === 'EHLO' || verb === 'MAIL') socket.write('250 ok\r\n');
+            else if (verb === 'RCPT') socket.write(reject && phase === 'recipient' ? `${reply} test\r\n` : '250 ok\r\n');
+            else if (verb === 'DATA') { submitting = true; socket.write('354 continue\r\n'); }
+            else if (verb === 'QUIT') socket.end('221 bye\r\n');
+          }
+        }
+      });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    Object.assign(process.env, {
+      SMTP_HOST: '127.0.0.1', SMTP_PORT: String(server.address().port), SMTP_FROM: 'rota@example.test',
+      SMTP_TIMEOUT_MS: '1000', SMTP_USE_STARTTLS: 'false', SMTP_USERNAME: '', SMTP_PASSWORD: ''
+    });
+    const item = task(1), processed = new Set();
+    const fixture = deliveryFixture({ overdue: [item], recipients: [member(item, 1)], processed });
+    const run = () => deliverConsolidatedReminders(fixture.pool, activeSettings, { now: NOW, clockNow: () => NOW });
+    const first = await run();
+    assert.equal(first.reason, reason);
+    assert.equal(first.deferred, deferred);
+    assert.equal(fixture.released.length, deferred);
+    assert.equal(submissions, 0);
+    if (fixture.finalizations.some(({ status }) => status === 'FAILED')) processed.add(item.id);
+    assert.equal((await run()).emailsSent, deferred);
+    assert.equal(submissions, deferred);
+  });
+}
+
+test('yeni gruptaki SQL hatası henüz başlamayan eski kurtarmayı da erteler', async () => {
+  const [a, b, legacyTask] = [task(1), task(2), task(3, '2026-12-04')];
+  const legacy = new Map([[legacyTask.id, {
+    LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING',
+    LegacyRecipientDigest: writeRecipientProgress(orderAndFingerprintRecipients(['3@example.test']), ['0'])
+  }]]);
+  const fixture = deliveryFixture({
+    overdue: [a, b], upcoming: [legacyTask], recipients: [member(a, 1), member(b, 2), member(legacyTask, 3)], legacy,
+    onClaim: ({ sicil }) => { if (sicil === 2) throw new Error('Sentetik SQL hatası'); }
+  });
+  let recovered = false;
+  const result = await deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture, {
+    recoverLegacy: () => { recovered = true; }
+  }));
+  assert.equal(result.reason, 'DATABASE_QUERY_FAILED');
+  assert.equal(result.emailsSent, 1);
+  assert.equal(result.deferred, 2);
+  assert.equal(recovered, false);
+});
+
+test('eski aralık değişikliği yeni kabulü korur ve kısmi sonuçta görev olarak görünür', async () => {
+  const fresh = task(1), legacyTask = task(2, '2026-12-04');
+  const legacy = new Map([[legacyTask.id, { LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING' }]]);
+  const fixture = deliveryFixture({ overdue: [fresh], upcoming: [legacyTask], recipients: [member(fresh, 1), member(legacyTask, 2)], legacy });
+  const result = await deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture, {
+    recoverLegacy: async () => ({ skipped: 1, results: [{ status: 'SKIPPED', reason: 'SLOT_CHANGED' }] })
+  }));
+  assert.equal(result.emailsSent, 1);
+  assert.equal(result.partial, 1);
+  assert.deepEqual(result.legacySkippedReasons, { SLOT_CHANGED: 1 });
+  assert.match(deliveryRunMessage(result).text, /1 eski görev atlandı/);
+});
+
+test('eski kurtarma ayar okumasında kesilirse önceki SMTP kabulü özette kalır', async () => {
+  const tasks = [task(1, '2026-12-04'), task(2, '2026-12-04')];
+  const digest = writeRecipientProgress(orderAndFingerprintRecipients(['1@example.test']), ['0']);
+  const legacy = new Map(tasks.map(({ id }) => [id, {
+    LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING', LegacyRecipientDigest: digest
+  }]));
+  const fixture = deliveryFixture({ upcoming: tasks, recipients: tasks.map((item) => member(item, 1)), legacy });
+  const result = await deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture, {
+    recoverLegacy: async () => ({
+      ok: false, reason: 'DATABASE_QUERY_FAILED', deferred: 1,
+      results: [{ taskId: tasks[0].id, status: 'SENT', acceptedThisRun: 1 }]
+    })
+  }));
+  assert.equal(result.reason, 'DATABASE_QUERY_FAILED');
+  assert.equal(result.emailsSent, 1);
+  assert.equal(result.tasksSent, 1);
+  assert.equal(result.deferred, 1);
+});
+
+test('eski kurtarma sınırının dışında yalnız denenmemiş alıcılar ertelenir', async () => {
+  const tasks = Array.from({ length: 21 }, (_, i) => task(i + 1, '2026-12-04'));
+  const pending = writeRecipientProgress(orderAndFingerprintRecipients(['1@example.test']), ['0']);
+  const partial = writeRecipientProgress(orderAndFingerprintRecipients(['1@example.test', '2@example.test']), ['2', '0']);
+  const legacy = new Map(tasks.map(({ id }, i) => [id, {
+    LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING', LegacyRecipientDigest: i === 20 ? partial : pending
+  }]));
+  const fixture = deliveryFixture({ upcoming: tasks, recipients: [...tasks.map((item) => member(item, 1)), member(tasks.at(-1), 2)], legacy });
+  const preview = await simulateReminderRun(fixture.pool, activeSettings, NOW);
+  assert.equal(preview.legacyResumable, 20);
+  assert.equal(preview.deferred, 1);
+  assert.equal(preview.legacyDeferredUnknown, 0);
 });

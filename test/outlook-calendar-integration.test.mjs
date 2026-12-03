@@ -1663,7 +1663,7 @@ test('etkin Outlook şeması eksikse zamanlayıcı sağlıklı görünmez', asyn
   await withOutlookStack(outlookSeed({ outlookSchemaMissing: true, systemAdminSicils: [OWNER] }), async () => {
     const { POST } = await import('../src/app/api/mergen-rota/reminders/run/route.js');
     const response = await POST(new Request('http://localhost/reminders/run', {
-      method: 'POST', headers: { 'x-mergen-rota-confirm-delivery': '1' }
+      method: 'POST', headers: { 'x-mergen-rota-confirm-delivery': '1', 'x-mergen-rota-settings-version': 'null' }
     }));
     assert.equal(response.status, 503);
     const body = await response.json();

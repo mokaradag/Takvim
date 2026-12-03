@@ -199,7 +199,7 @@ function plainTaskLine(task) {
 
 function renderPlainMessage({ title, groups, metrics }, safeIntro, link, href) {
   const [total, overdue, high, longest] = metrics;
-  const text = [title, htmlToPlainText(safeIntro),
+  const text = [title, htmlToPlainText(safeIntro, { preserveLinks: true }),
     `${total} görev · ${overdue} geciken · ${high} yüksek / kritik · En uzun gecikme: ${longest}`,
     ...groups.flatMap((group) => [group.title, ...group.tasks.map((task) => [plainTaskLine(task), taskLink(link, task.id)].filter(Boolean).join('\n'))])
   ];
