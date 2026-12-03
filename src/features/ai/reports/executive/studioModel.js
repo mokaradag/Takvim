@@ -41,13 +41,16 @@ export function stageAvailability({ draft = null, generating = false, blocked = 
 }
 
 /** Aşama göstergesinde tamamlanmış sayılan aşamalar. */
-export function completedStages({ draft = null, stage }) {
+export function completedStages({ draft = null, stage, invalid = null }) {
   const done = new Set();
   if (draft) {
     done.add('yapilandir');
     done.add('olustur');
     if (draft.bolumler?.some((section) => section.duzenlendi) || stage === 'incele' || stage === 'indir') done.add('duzenle');
-    if (draft.durum === 'onaylandi') { done.add('duzenle'); done.add('incele'); }
+    if (draft.durum === 'onaylandi') {
+      done.add('duzenle');
+      if (!invalid) done.add('incele');
+    }
   }
   done.delete(stage);
   return done;
@@ -185,6 +188,8 @@ export function studioErrorTitle(code) {
     case 'STUDIO_VERSION_CONFLICT': return 'Taslak başka bir pencerede değişti';
     case 'STUDIO_MODEL_UNAVAILABLE': return 'Nitelikli rapor modeli tanımlı değil';
     case 'STUDIO_GENERATION_IN_PROGRESS': return 'Süren bir üretim var';
+    case 'STUDIO_GENERATION_SCOPE_CHANGED': return 'Seçilen kapsam değişti';
+    case 'STUDIO_NOT_APPROVED': return 'Güncel onay yok';
     case 'STUDIO_EVIDENCE_EMPTY': return 'Yeterli kanıt bulunamadı';
     case 'STUDIO_INVALID_CONFIG': return 'Yapılandırma geçersiz';
     case 'STUDIO_REFINEMENT_LIMIT': return 'Düzeltme sınırına ulaşıldı';

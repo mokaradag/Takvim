@@ -119,15 +119,18 @@ export function executiveStudioSeed(today) {
     [22, P.KUZEY, 'Saha bakım prosedürünün hazırlanması', 'planned', 'low', 0, d(40), null, U.ECE, null]
   ];
 
-  const tasks = rows.map(([num, projectId, title, status, priority, milestone, target, actual, , note]) => ({
-    TaskId: tid(num), ProjectId: projectId, Title: title, Status: status, Priority: priority, IsMilestone: milestone,
-    TargetFinish: target, ActualStart: actual ? shift(actual, -3) : null, ActualFinish: actual,
-    CreatedBySicil: U.YONETICI,
-    CreatedAt: at(shift(lastWeekStart, -30), 9),
-    // Güncellemeler veri anından önce kalır: gelecekte güncellenmiş görünen kayıt kesit sonrası değişiklik sayılır.
-    UpdatedAt: at(actual ?? shift(lastWeekStart, Math.min(6, num % 7)), 11, num % 50),
-    ...(note ? { Description: note } : {})
-  }));
+  const baselineCreation = shift(lastWeekStart, -30);
+  const tasks = rows.map(([num, projectId, title, status, priority, milestone, target, actual, , note]) => {
+    const start = actual ? shift(actual, -3) : null;
+    const created = start && start <= baselineCreation ? shift(start, -1) : baselineCreation;
+    return {
+      TaskId: tid(num), ProjectId: projectId, Title: title, Status: status, Priority: priority, IsMilestone: milestone,
+      TargetFinish: target, ActualStart: start, ActualFinish: actual, CreatedBySicil: U.YONETICI, CreatedAt: at(created, 9),
+      // Güncellemeler veri anından önce kalır: gelecekte güncellenmiş görünen kayıt kesit sonrası değişiklik sayılır.
+      UpdatedAt: at(actual ?? shift(lastWeekStart, Math.min(6, num % 7)), 11, num % 50),
+      ...(note ? { Description: note } : {})
+    };
+  });
 
   const taskAssignees = rows.map(([num, , , , , , , , assignee]) => ({ TaskId: tid(num), Sicil: assignee }));
 

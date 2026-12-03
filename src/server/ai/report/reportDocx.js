@@ -55,6 +55,7 @@ const OPC_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-typ
 const CUSTOM_PROPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/custom-properties';
 const PROP_TYPES_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
 const WP_DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const DOCUMENT_REL_PART = 'word/_rels/document.xml.rels';
 const REL_IMAGE = `${NS_R}/image`;
@@ -646,24 +647,68 @@ function richNarrativeParagraphs(paragraphs, allocateNumbering) {
 }
 
 /** Şablondaki numaralı madde stilinin soyut numara tanımı; her yeni liste için yeniden başlayan örnek üretilir. */
-function numberingAllocator(stylesXml, numberingXml) {
-  const style = /<w:style w:type="paragraph" w:styleId="BilginNumaraliMadde">[\s\S]*?<\/w:style>/u.exec(stylesXml)?.[0];
-  const styleNumId = style && /<w:numId w:val="(\d+)"\/>/u.exec(style)?.[1];
-  const abstractId = styleNumId && new RegExp(`<w:num w:numId="${styleNumId}"><w:abstractNumId w:val="(\\d+)"\\/>`, 'u').exec(numberingXml)?.[1];
-  const hasAbstract = abstractId && new RegExp(`<w:abstractNum w:abstractNumId="${abstractId}"(?=[\\s>])`, 'u').test(numberingXml);
-  const ids = [...numberingXml.matchAll(/<w:num w:numId="(\d+)"/gu)].map((match) => Number(match[1]));
-  let next = Math.max(0, ...ids) + 1;
+function numberingAllocator(stylesXml, numberingXml, documentRels) {
+  const reason = 'numarali_madde';
   const added = [];
+  let insertAt = -1;
+  let next = 1;
+  let abstractId;
+  const load = () => {
+    const links = documentRels.filter(({ type }) => type === `${NS_R}/numbering`);
+    if (links.length !== 1 || relationshipTarget(DOCUMENT_REL_PART, links[0].target) !== '/word/numbering.xml') {
+      fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, reason);
+    }
+    const child = (xml, name) => {
+      if (!xml) return '';
+      const entry = wordChildren(xml).find((item) => item.name === name);
+      return entry ? elementXml(xml, entry) : '';
+    };
+    const style = wordChildren(stylesXml).find(({ name, attributes }) =>
+      name === 'w:style' && attributes['w:type'] === 'paragraph' && attributes['w:styleId'] === 'BilginNumaraliMadde');
+    const numPr = style && child(child(elementXml(stylesXml, style), 'w:pPr'), 'w:numPr');
+    const styleNumId = numPr && wordChildren(numPr).find(({ name }) => name === 'w:numId')?.attributes['w:val'];
+    const { parser, invalid } = templateParser(reason);
+    const definitions = new Map();
+    const abstracts = new Set();
+    let depth = 0;
+    let numId = null;
+    const id = (value) => {
+      if (!/^\d+$/u.test(value ?? '') || !Number.isSafeInteger(Number(value))) invalid();
+      return Number(value);
+    };
+    parser.on('opentag', ({ uri, local, attributes, ns }) => {
+      if (depth === 0 && (uri !== WORD_NS || local !== 'numbering' || ns.w !== WORD_NS)) invalid();
+      const wordAttribute = (name) => Object.values(attributes).find((attribute) => attribute.uri === WORD_NS && attribute.local === name)?.value;
+      if (uri === WORD_NS && depth === 1 && local === 'num') {
+        numId = id(wordAttribute('numId'));
+        if (definitions.has(numId)) invalid();
+        definitions.set(numId, null);
+        next = Math.max(next, numId + 1);
+      }
+      if (uri === WORD_NS && depth === 1 && local === 'abstractNum') abstracts.add(id(wordAttribute('abstractNumId')));
+      if (uri === WORD_NS && depth === 2 && numId !== null && local === 'abstractNumId') definitions.set(numId, id(wordAttribute('val')));
+      depth += 1;
+    });
+    parser.on('closetag', () => {
+      depth -= 1;
+      if (depth === 1) numId = null;
+      if (depth === 0) insertAt = numberingXml.lastIndexOf('</', parser.position - 1);
+    });
+    parser.write(numberingXml).close();
+    abstractId = definitions.get(id(styleNumId));
+    if (!abstracts.has(abstractId) || insertAt < 0) invalid();
+  };
   return {
     allocate() {
-      if (!hasAbstract) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'numarali_madde');
+      if (insertAt < 0) load();
+      if (next > 2147483647) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, reason);
       const id = next;
       next += 1;
       added.push(`<w:num w:numId="${id}"><w:abstractNumId w:val="${abstractId}"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`);
       return id;
     },
     xml() {
-      return added.length ? numberingXml.replace('</w:numbering>', `${added.join('')}</w:numbering>`) : null;
+      return added.length ? numberingXml.slice(0, insertAt) + added.join('') + numberingXml.slice(insertAt) : null;
     }
   };
 }
@@ -897,6 +942,17 @@ function chartRun(id, relId, descr) {
     + '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
 }
 
+function requireChartColours(style) {
+  const chart = style.gorseller.sekil_1;
+  const colours = chart?.renkler;
+  if (chart?.olcu !== 'acik_gorev_termin_dagilimi'
+    || ['geciken', 'yaklasan', 'diger'].some((key) => typeof colours?.[key] !== 'string')) {
+    fail(REPORT_DOCX_ERROR_CODES.STYLE, 'sekil_1');
+  }
+  for (const key of ['geciken', 'yaklasan', 'diger']) paletteHex(style, colours[key]);
+  return colours;
+}
+
 /**
  * Açık görevlerin termin dağılımı: geciken (hedef < veri günü) ve 7 gün içinde terminli (veri günü … +6) aynı açık
  * görev nüfusunun ayrık alt kümeleridir (4I-A `isOverdue` / `isDueWithin`); kalan "daha ileri tarihli ya da terminsiz"
@@ -911,11 +967,7 @@ function openTaskChartData(facts, style) {
   if (!samePopulation || !sameCompleteness || overdue.deger + dueSoon.deger > open.deger) return null;
   const later = open.deger - overdue.deger - dueSoon.deger;
   if ([overdue.deger, dueSoon.deger, later].filter((value) => value > 0).length < 2) return null;
-  const colours = style.gorseller.sekil_1?.renkler;
-  if (!colours || style.gorseller.sekil_1.olcu !== 'acik_gorev_termin_dagilimi'
-    || ['geciken', 'yaklasan', 'diger'].some((key) => typeof colours[key] !== 'string')) {
-    fail(REPORT_DOCX_ERROR_CODES.STYLE, 'sekil_1');
-  }
+  const colours = requireChartColours(style);
   return {
     toplam: open.deger,
     kismi: open.tamlik !== 'complete',
@@ -1175,7 +1227,7 @@ function taskSelectionSentence(pkg) {
   if (selection.oncelik !== 'tum') parts.push(SELECTION_PRIORITY_LABELS[selection.oncelik]);
   if (selection.odaklar.length) parts.push(`odak: ${LIST.format(selection.odaklar.map((lens) => SELECTION_LENS_LABELS[lens]))}`);
   const floor = pkg.tamlik?.gorev_secimi?.risk_tabani_dahil ?? pkg.tamlik?.gorev_secimi?.risk_tabani;
-  return `Anlatıda ayrıntılı ele alınan görevler yönetici seçimiyle sınırlandırılmıştır (${parts.join('; ')}); gösterge kartları, proje tamamlanma tablosu ve termin grafiği bütün yetkili kapsamı yansıtır.`
+  return `Anlatıda ayrıntılı ele alınan görevler yönetici seçimiyle sınırlandırılmıştır (${parts.join('; ')}). Toplu hesaplamalar bu seçimle süzülmez.`
     + (isCount(floor) && floor > 0 ? ` Hedef tarihi geçmiş ${NUMBER.format(floor)} yüksek ya da kritik öncelikli görev, seçimden bağımsız olarak anlatı kanıtına alınmıştır.` : '');
 }
 
@@ -1474,14 +1526,45 @@ function readTemplateLayout(documentXml, style) {
   return { bodyStart, bodyEnd, grouped, tablePr, tableCaption };
 }
 
+function replaceCoverBackground(block, coverMedia, chosenCover) {
+  let applied = false;
+  const xml = block.replace(/<wp:anchor(?=[\s>])[^>]*>[\s\S]*?<\/wp:anchor>/gu, (anchor) => {
+    if (applied) return anchor;
+    const templateCover = [...coverMedia.values()].find((media) => [media.pngRel, media.svgRel]
+      .every(({ id }) => anchor.includes(`r:embed="${id}"`)));
+    if (!templateCover) return anchor;
+    applied = true;
+    return anchor.replace(`r:embed="${templateCover.pngRel.id}"`, `r:embed="${chosenCover.pngRel.id}"`)
+      .replace(`r:embed="${templateCover.svgRel.id}"`, `r:embed="${chosenCover.svgRel.id}"`)
+      .replace(/(<wp:docPr\b[^>]*\bdescr=")[^"]*(")/u, (_match, prefix, suffix) => (
+        prefix + (chosenCover.key === 'acik' ? 'Beyaz' : 'Lacivert')
+        + ' kapak zemini ve kurumsal yedigen çizgileri (yalnızca süsleme)' + suffix
+      ));
+  });
+  return applied ? xml : null;
+}
+
+function readTemplateHeader(textPart) {
+  const header = textPart('word/header1.xml');
+  validateTemplateTokens(header, ['RAPOR_TURU', 'DONEM']);
+  return header;
+}
+
 /** Kurumsal şablonun paketini, zorunlu parçalarını, stil sürümünü ve kapak varyantlarını doğrular. */
 export function validateExecutiveReportTemplate(template, style) {
   requireStyle(style);
-  const { textPart } = readReportTemplate(template, style);
-  for (const part of ['_rels/.rels', DOCUMENT_REL_PART, 'word/document.xml', 'word/header1.xml', 'word/footer1.xml']) {
+  requireChartColours(style);
+  const { textPart, documentRels, coverMedia } = readReportTemplate(template, style);
+  for (const part of ['_rels/.rels', 'word/footer1.xml']) {
     textPart(part);
   }
+  readTemplateHeader(textPart);
   const { grouped } = readTemplateLayout(textPart('word/document.xml'), style);
+  const coverBlocks = grouped.find(({ id }) => id === 'kapak')?.blocks ?? [];
+  const firstCover = coverMedia.values().next().value;
+  if (!firstCover || !coverBlocks.some((block) => !placeholdersOf(block).length && replaceCoverBackground(block, coverMedia, firstCover))) {
+    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
+  }
   const cardTable = grouped.find(({ id }) => id === 'yonetici_degerlendirmesi')?.blocks.find((block) => placeholdersOf(block)[0] === 'G1_DEGER');
   const { cardCells } = cardTemplateLayout(cardTable);
   cardCells.forEach((cell, index) => {
@@ -1490,7 +1573,7 @@ export function validateExecutiveReportTemplate(template, style) {
     replaceRun(cell, `${key}_DEGER`, (run) => run);
   });
   const stylesXml = textPart('word/styles.xml');
-  numberingAllocator(stylesXml, textPart('word/numbering.xml')).allocate();
+  numberingAllocator(stylesXml, textPart('word/numbering.xml'), documentRels).allocate();
   for (const variant of Object.values(style.gorseller.kapak_varyantlari)) applyCoverStyleColours(stylesXml, variant, style);
 }
 
@@ -1548,7 +1631,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     };
   };
 
-  const numbering = numberingAllocator(textPart('word/styles.xml'), entries.has('word/numbering.xml') ? textPart('word/numbering.xml') : '');
+  const numbering = numberingAllocator(textPart('word/styles.xml'), entries.has('word/numbering.xml') ? textPart('word/numbering.xml') : '', documentRels);
 
   // ---- gövde
   const documentXml = textPart('word/document.xml');
@@ -1595,21 +1678,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       if (!names.length) {
         const coverLayout = compactCover ? block.replace('w:before="2400"', 'w:before="120"') : block;
         const withCover = group.id === 'kapak' && !coverApplied
-          ? coverLayout.replace(/<wp:anchor(?=[\s>])[^>]*>[\s\S]*?<\/wp:anchor>/gu, (anchor) => {
-            if (coverApplied) return anchor;
-            const templateCover = [...coverMedia.values()].find((media) => [media.pngRel, media.svgRel]
-              .every(({ id }) => anchor.includes(`r:embed="${id}"`)));
-            if (!templateCover) return anchor;
-            coverApplied = true;
-            return anchor.replace(`r:embed="${templateCover.pngRel.id}"`, `r:embed="${chosenCover.pngRel.id}"`)
-              .replace(`r:embed="${templateCover.svgRel.id}"`, `r:embed="${chosenCover.svgRel.id}"`)
-              .replace(/(<wp:docPr\b[^>]*\bdescr=")[^"]*(")/u, (_match, prefix, suffix) => (
-                prefix + (chosenCover.key === 'acik' ? 'Beyaz' : 'Lacivert')
-                + ' kapak zemini ve kurumsal yedigen çizgileri (yalnızca süsleme)' + suffix
-              ));
-          })
-          : coverLayout;
-        out.push(withCover);
+          ? replaceCoverBackground(coverLayout, coverMedia, chosenCover) : null;
+        if (withCover) coverApplied = true;
+        out.push(withCover ?? coverLayout);
         continue;
       }
       if (Object.hasOwn(NARRATIVE_PLACEHOLDERS, name)) {
@@ -1740,8 +1811,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const finalDocument = documentXml.slice(0, bodyStart) + out.join('') + documentXml.slice(bodyEnd);
 
   // ---- üst bilgi
-  let header = textPart('word/header1.xml');
-  validateTemplateTokens(header, ['RAPOR_TURU', 'DONEM']);
+  let header = readTemplateHeader(textPart);
   header = fill(header, 'RAPOR_TURU', upperTr(reportType));
   const headerRelPath = 'word/_rels/header1.xml.rels';
   const headerRels = relationshipParts.get(headerRelPath) ?? [];

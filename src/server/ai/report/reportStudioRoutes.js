@@ -37,6 +37,9 @@ export function studioErrorResponse(error, signal) {
   if (failure instanceof StudioError) {
     return Response.json({ error: { code: failure.code, message: failure.message, details: failure.details ?? null } }, { status: failure.status, headers: NO_STORE });
   }
+  if (failure instanceof ToolError && failure.code === TOOL_ERROR_CODES.RESULT_TOO_LARGE) {
+    return studioJson({ error: { code: failure.code, message: 'Yetkili veri kümesi güvenli sonuç sınırını aşıyor.', details: null } }, { status: 422 });
+  }
   return aiErrorResponse(failure);
 }
 
@@ -134,7 +137,7 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
         if (closed) return;
         const failure = normalizeStudioFailure(error);
         const payload = errorPayload(failure);
-        if (failure?.status >= 500 || payload.kod === 'STUDIO_INTERNAL_ERROR'
+        if ((failure?.status >= 500 && payload.kod !== 'STUDIO_DISABLED') || payload.kod === 'STUDIO_INTERNAL_ERROR'
           || (failure instanceof ToolError && failure.code === TOOL_ERROR_CODES.INTERNAL)) {
           logEvent({
             severity: EVENT_SEVERITIES.ERROR,

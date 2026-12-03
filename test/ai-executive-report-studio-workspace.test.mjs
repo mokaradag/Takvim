@@ -67,6 +67,7 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
   try {
     const outlineItems = view.host.querySelectorAll('.ers-outline-item');
     click(control('Anahattı göster'));
+    assert.equal(document.activeElement, outlineItems[0]);
     click(outlineItems[1]);
     assert.equal(document.activeElement.id, 'ers-h-riskler');
     drawer = false;
@@ -91,7 +92,9 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
     assert.equal(editor('riskler').textContent, 'Beta Beta');
     assert.equal(editor('faaliyetler').textContent, 'Gamma');
 
+    click(outlineItems[0]);
     click(control('Tümünü değiştir'));
+    assert.equal(view.host.querySelector('[role="toolbar"]').getAttribute('aria-controls'), 'ers-editor-riskler');
     assert.equal(count(), '2 eşleşme');
     assert.equal(control('Değiştir').disabled, true);
     click(control('Önceki eşleşme'));
@@ -109,6 +112,51 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
     window.matchMedia = originalMatchMedia;
     window.Range.prototype.getClientRects = originalGetClientRects;
     window.Range.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+  }
+});
+
+test('öne çıkan tespit belge sınırını aşamaz ve anlatı geçmişini kullanmaz', async () => {
+  const { RICH_TEXT_LIMITS } = await import('../src/domain/ai/report/reportRichText.js');
+  const { maxBlockChars, maxDocumentChars } = RICH_TEXT_LIMITS;
+  const blockCount = Math.ceil((maxDocumentChars - 1) / maxBlockChars);
+  const section = { kimlik: 'yonetici_degerlendirmesi', bloklar: Array.from({ length: blockCount }, (_, index) => ({
+    tur: 'paragraf', parcalar: [{ metin: 'A'.repeat(Math.min(maxBlockChars, maxDocumentChars - 1 - index * maxBlockChars)) }]
+  })) };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const draft = { rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [],
+    bolumler: [{ kimlik: section.kimlik, baslik: 'Yönetici Değerlendirmesi', kanitlar: [], aciklamalar: [] }] };
+  function Fixture() {
+    const [document, onDocChange] = React.useState(doc);
+    return React.createElement(StudioWorkspace, { draft, doc: document, onDocChange });
+  }
+  const originalMatchMedia = window.matchMedia;
+  const originalResizeObserver = globalThis.ResizeObserver;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  const view = mountDom(Fixture);
+  try {
+    const highlight = view.host.querySelector('#ers-highlight-input');
+    const narrative = view.host.querySelector('.ProseMirror');
+    const writeHighlight = (value) => act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(highlight, value);
+      highlight.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    act(() => narrative.focus());
+    const frame = () => act(async () => { await new Promise(requestAnimationFrame); });
+    await frame();
+    assert.equal(button('Paragraf', view.host).disabled, false);
+    act(() => highlight.focus());
+    writeHighlight('AB');
+    assert.equal(highlight.value, '');
+    assert.match(view.host.querySelector('[role="status"]').textContent, /Metin sınırı/u);
+    writeHighlight('A');
+    assert.equal(highlight.value, 'A');
+    assert.equal(button('Paragraf', view.host).disabled, true);
+    assert.equal(button('Geri al', view.host).disabled, true);
+  } finally {
+    view.unmount();
+    window.matchMedia = originalMatchMedia;
+    globalThis.ResizeObserver = originalResizeObserver;
   }
 });
 

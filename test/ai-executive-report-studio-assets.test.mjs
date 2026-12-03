@@ -34,6 +34,15 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   await writeFile(stylePath, `${style.trimEnd()}\nek_bilgi: &bilgi {deger: örnek}\nek_bilgi_kopyasi: *bilgi\n`);
   await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'stil');
 
+  const toneStart = style.indexOf('ton: "Yetkin') + 'ton: "'.length;
+  assert.ok(toneStart >= 'ton: "'.length);
+  await writeFile(stylePath, Buffer.concat([Buffer.from(style.slice(0, toneStart)), Buffer.from([0xff]), Buffer.from(style.slice(toneStart + 1))]));
+  await assert.rejects(loadStudioAssets(), { name: 'StudioAssetError', reason: 'stil' });
+  const chartStyle = style.replace('acik_gorev_termin_dagilimi', 'bilinmeyen_olcu');
+  assert.notEqual(chartStyle, style);
+  await writeFile(stylePath, chartStyle);
+  await assert.rejects(loadStudioAssets(), { name: 'StudioAssetError', reason: 'stil' });
+
   await writeFile(stylePath, style);
   const broken = readZipEntries(template);
   broken.set('[Content_Types].xml', Buffer.from('<Other/>'));
@@ -58,6 +67,20 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   assert.ok(missingNumbering.delete('word/numbering.xml'));
   await writeFile(templatePath, writeOoxmlPackage([...missingNumbering]));
   await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  for (const [part, before, after] of [
+    ['word/header1.xml', '{{DONEM}}', 'Dönem'],
+    ['word/document.xml', /<wp:anchor(?=[\s>])[^>]*>[\s\S]*?<\/wp:anchor>/u, ''],
+    ['word/_rels/document.xml.rels', /<Relationship\b[^>]*Type="[^"]*\/numbering"[^>]*\/>/u, '']
+  ]) {
+    const entries = readZipEntries(template);
+    const source = entries.get(part).toString('utf8');
+    const modified = source.replace(before, after);
+    assert.notEqual(source, modified, part);
+    entries.set(part, Buffer.from(modified));
+    await writeFile(templatePath, writeOoxmlPackage([...entries]));
+    await assert.rejects(loadStudioAssets(), { name: 'StudioAssetError', reason: 'sablon' }, part);
+  }
 
   await writeFile(templatePath, template);
   assert.ok(style.includes('BilginKapakEtiketi: ana_lacivert'));

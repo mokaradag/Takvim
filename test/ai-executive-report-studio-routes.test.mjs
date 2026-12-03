@@ -53,7 +53,8 @@ test('HTTP sınırı: bütün Stüdyo uçları (GET dahil) başka kaynaktan gele
   });
 });
 
-test('HTTP sınırı: özellik bayrağı kapalıyken seçenekler kapalı durum bildirir ve üretim model çağırmadan reddedilir', async () => {
+test('HTTP sınırı: özellik bayrağı kapalıyken seçenekler kapalı durum bildirir ve üretim model çağırmadan reddedilir', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
   await withStudioStack({}, async ({ gateway }) => {
     const previous = process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED;
     delete process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED;
@@ -70,11 +71,25 @@ test('HTTP sınırı: özellik bayrağı kapalıyken seçenekler kapalı durum b
       const terminal = (await readEvents(new Response(generation.text))).filter(({ event }) => event === 'hata' || event === 'taslak');
       assert.deepEqual(terminal.map(({ event, data }) => [event, data.kod]), [['hata', 'STUDIO_DISABLED']]);
       assert.equal(gateway.calls.length, 0);
+      assert.ok(log.mock.calls.every((call) => !call.arguments.some((arg) => String(arg).includes('ai.report.studio.generation'))));
     } finally {
       if (previous === undefined) delete process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED;
       else process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED = previous;
     }
   });
+});
+
+test('seçenekler: yetki sonucu sınırı ayrıntı sızdırmadan olağan hata yanıtına dönüşür', async () => {
+  const { studioErrorResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  const { ToolError } = await import('../src/server/ai/tools/toolErrors.js');
+  const error = new ToolError('RESULT_TOO_LARGE', { message: 'Özel SQL ayrıntısı' });
+  const response = studioErrorResponse(error);
+  assert.equal(response.status, 422);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const { error: payload } = await response.json();
+  assert.equal(payload.code, 'RESULT_TOO_LARGE');
+  assert.doesNotMatch(JSON.stringify(payload), /Özel SQL ayrıntısı/u);
+  assert.equal(studioErrorResponse(new Error('Beklenmeyen hata')).status, 500);
 });
 
 test('HTTP sınırı: küçük gövdeli uçlar sınırı aşan gövdeyi işlemeden reddeder', async () => {
@@ -108,6 +123,7 @@ test('olay akışı: kabul, gerçek evreler ve tek sonlandırıcı taslak olayı
     const terminal = events.filter((item) => item.event === 'taslak' || item.event === 'hata');
     assert.equal(terminal.length, 1);
     assert.equal(terminal[0].event, 'taslak');
+    assert.equal(events.at(-1), terminal[0], 'sonlandırıcı olay son ilerleme olayından sonra gelir');
     assert.equal(terminal[0].data.taslak.sema, '4i-studyo-taslak-1');
     for (const item of events.filter((entry) => entry.event === 'asama')) assert.ok(!('yuzde' in item.data), 'uydurma yüzde yoktur');
   });
@@ -251,6 +267,7 @@ test('olay akışı: altyapı hataları kararlı kodla bildirilir ve içeriksiz 
         assert.equal(record.operation, 'ai.report.studio.generation');
         assert.equal(record.code, code);
         assert.ok(!('error' in record));
+        assert.doesNotMatch(JSON.stringify(record), /özel süre aşımı ayrıntısı/u);
       }
     }
   });

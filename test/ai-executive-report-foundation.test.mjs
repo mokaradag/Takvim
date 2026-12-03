@@ -15,6 +15,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import yaml from 'js-yaml';
+import { RICH_TEXT_BLOCK_TYPES } from '../src/domain/ai/report/reportRichText.js';
 import { readDocxPackage, readZipEntries } from './helpers/docxPackage.mjs';
 import { all, attr, child, children, on, parseDocxXml, serializeDocxXml, validateDocxXml } from './helpers/docxXml.mjs';
 import { validateCoverPng } from './helpers/coverPng.mjs';
@@ -499,6 +500,7 @@ function checkNumbering(numbering, styles, body) {
   assert.equal(attr(child(numberedLevel, 'w:lvlText')), '%1.', 'numaralı madde biçimi');
   assert.equal(attr(child(child(numberedLevel, 'w:rPr'), 'w:color')), paletteColor(spec.stiller.BilginNumaraliMadde.numara_rengi));
   const blockStyles = spec.ozellestirme.zengin_metin.bloklar;
+  assert.deepEqual(Object.keys(blockStyles).sort(), [...RICH_TEXT_BLOCK_TYPES].sort());
   for (const styleId of Object.values(blockStyles)) {
     assert.ok(all(styles, 'w:style').some((node) => attr(node, 'w:styleId') === styleId), `zengin metin bloğu şablon stiline eşlenir: ${styleId}`);
     assert.ok(Object.hasOwn(spec.stiller, styleId), `zengin metin bloğu stil belgesinde tanımlıdır: ${styleId}`);

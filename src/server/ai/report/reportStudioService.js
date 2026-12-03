@@ -99,6 +99,7 @@ const STUDIO_ERROR_STATUS = Object.freeze({
   STUDIO_INVALID_REQUEST: 400,
   STUDIO_BODY_TIMEOUT: 408,
   STUDIO_GENERATION_IN_PROGRESS: 409,
+  STUDIO_GENERATION_SCOPE_CHANGED: 409,
   STUDIO_DRAFT_NOT_FOUND: 404,
   STUDIO_DRAFT_EXPIRED: 410,
   STUDIO_DRAFT_INVALIDATED: 409,
@@ -807,7 +808,10 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     }
     const preparer = await readPreparer(sicil, deps, signal);
     const validity = await revalidateEntry(evidenceContext, deps, signal);
-    if (validity !== 'ok') throw draftInvalidationError(validity);
+    if (validity !== 'ok') {
+      throw new StudioError('STUDIO_GENERATION_SCOPE_CHANGED',
+        'Üretim sırasında seçilen kapsamın yetkisi ya da kayıtları değişti. Raporu yeniden oluşturun.', { neden: validity });
+    }
     let originalDocument;
     try {
       originalDocument = draftToRichTextDocument(written.draft);
@@ -1192,6 +1196,9 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
 export async function discardStudioDraft({ draftId, body = null, deps: overrides = null }) {
   const deps = withDeps(overrides);
   const sicil = await trustedSicil(deps);
+  if (body !== null && (!isPlainObject(body) || (Object.hasOwn(body, 'neden') && body.neden !== 'riza_geri_cekildi'))) {
+    throw invalidRequest('neden');
+  }
   const reason = body?.neden === 'riza_geri_cekildi' ? 'riza_geri_cekildi' : 'silindi';
   return { silindi: removeStudioDraft(draftId, sicil, reason, deps.now().getTime()) };
 }

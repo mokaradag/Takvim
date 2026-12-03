@@ -1,5 +1,5 @@
 import { baseKeymap, chainCommands, setBlockType, toggleMark } from 'prosemirror-commands';
-import { history, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
+import { closeHistory, history, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Schema, Slice } from 'prosemirror-model';
 import { liftListItem, splitListItem } from 'prosemirror-schema-list';
@@ -281,7 +281,7 @@ export function replaceAll(view, query, replacement, isValid = validEditorDocume
     tr.replaceWith(start, start + block.content.size, Fragment.fromArray(nodes));
   }
   if (!isValid(tr.doc)) return -1;
-  view.dispatch(tr);
+  view.dispatch(closeHistory(tr));
   return matches.length;
 }
 
@@ -465,6 +465,8 @@ export function historyDepth(state) {
 // ------------------------------------------------------------------ yapıştırma güvenliği
 
 const PASTE_BLOCKS = new Set(['p', 'div', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'br']);
+const PASTE_PLAIN_BLOCKS = new Set(['td', 'th', 'section', 'article', 'aside', 'header', 'footer', 'main', 'nav',
+  'dl', 'dt', 'dd', 'figure', 'figcaption', 'address', 'hr']);
 const PASTE_OMIT = new Set(['script', 'style', 'template', 'noscript', 'iframe', 'object', 'embed', 'svg', 'math']);
 // Biçim ve gömülü öğeler pano HTML'ini görünür metinden çok daha büyük yapabilir.
 const MAX_PASTED_HTML_LENGTH = 2 * 1024 * 1024;
@@ -494,8 +496,8 @@ export function transformPastedHTML(html, ownerDocument = document) {
       em: style.fontStyle ? style.fontStyle === 'italic' : marks.em || tag === 'i' || tag === 'em',
       u: marks.u || tag === 'u' || /\bunderline\b/u.test(style.textDecorationLine || style.textDecoration)
     };
-    // Tablo hücrelerini düz bloklara indirgemek sütun metinlerinin birleşmesini önler.
-    const blockTag = tag === 'td' || tag === 'th' ? 'div' : tag;
+    // Belge şemasında karşılığı bulunmayan blokların metin sınırları korunur.
+    const blockTag = PASTE_PLAIN_BLOCKS.has(tag) ? 'div' : tag;
     const container = PASTE_BLOCKS.has(blockTag) ? target.appendChild(ownerDocument.createElement(blockTag)) : target;
     for (let child = node.lastChild; child; child = child.previousSibling) {
       stack.push({ node: child, target: container, marks: nextMarks });

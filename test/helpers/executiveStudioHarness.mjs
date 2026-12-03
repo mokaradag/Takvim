@@ -64,30 +64,29 @@ export function studioGateway(respond = (options) => ({ text: writerResponseFor(
  * Stüdyo hizmetini sentetik yığınla çalıştırır. `deps` hizmete verilecek bağımlılıklardır; `stack` SQL ikizidir.
  */
 export async function withStudioStack({ sicil = REPORT_BENCH_USERS.YONETICI, seed = executiveReportBenchmarkSeed(), gateway = studioGateway(), now = REPORT_BENCH_NOW, studioEnabled = true, registry = STUDIO_TEST_REGISTRY } = {}, work) {
-  const stack = await createActualStack(seed, { sicil });
   const { resetStudioStoreForTests } = await import('../../src/server/ai/report/reportStudioStore.js');
-  resetStudioStoreForTests();
-  process.env.MERGEN_ROTA_DEV_SICIL = String(sicil);
-  let clock = new Date(now).getTime();
-  const deps = {
-    readConfig: () => ({ enabled: true, available: true, registryPath: null, issues: [] }),
-    studioFlag: () => studioEnabled,
-    loadRegistry: async () => registry,
-    gateway: () => gateway,
-    loadLogos: async () => ({ koyuZemin: null, acikZemin: null }),
-    now: () => new Date(clock)
-  };
-  const control = {
-    deps,
-    stack,
-    gateway,
-    advance(ms) { clock += ms; },
-    setSicil(next) { process.env.MERGEN_ROTA_DEV_SICIL = String(next); }
-  };
+  const stack = await createActualStack(seed, { sicil });
   try {
-    return await work(control);
-  } finally {
     resetStudioStoreForTests();
-    await stack.dispose();
+    process.env.MERGEN_ROTA_DEV_SICIL = String(sicil);
+    let clock = new Date(now).getTime();
+    const deps = {
+      readConfig: () => ({ enabled: true, available: true, registryPath: null, issues: [] }),
+      studioFlag: () => studioEnabled,
+      loadRegistry: async () => registry,
+      gateway: () => gateway,
+      loadLogos: async () => ({ koyuZemin: null, acikZemin: null }),
+      now: () => new Date(clock)
+    };
+    return await work({
+      deps,
+      stack,
+      gateway,
+      advance(ms) { clock += ms; },
+      setSicil(next) { process.env.MERGEN_ROTA_DEV_SICIL = String(next); }
+    });
+  } finally {
+    try { resetStudioStoreForTests(); }
+    finally { await stack.dispose(); }
   }
 }

@@ -243,6 +243,18 @@ test('düzeltme sözleşmesi: yalnızca kapalı JSON kabul edilir; kod çiti tek
   for (const [scope, raw] of invalid) assert.throws(() => parseRefinementResponse(raw, { scope, selectionText: 'Bir pasaj.' }), ReportRefinementError, raw.slice(0, 80));
 });
 
+test('düzeltme önerisi metin içindeki boşlukları ve seçim kenarlarını korur', () => {
+  const raw = JSON.stringify({ sozlesme: REPORT_REFINEMENT_CONTRACT, metin: '  Proje  A\r\ntamamlandı.  ' });
+  const result = parseRefinementResponse(raw, { scope: 'secim', selectionText: ' Eski metin  ' });
+  assert.equal(result.metin, ' Proje  A tamamlandı.  ');
+});
+
+test('yapıştırma: makale, açıklama listesi ve şekil metinleri ayrı blok kalır', () => {
+  const { document } = new JSDOM().window;
+  const cleaned = transformPastedHTML('<article>Birinci metin</article><article>İkinci metin</article><dl><dt>Terim</dt><dd>Tanım</dd></dl><figure><figcaption>Şekil</figcaption></figure>', document);
+  assert.equal(cleaned, '<div>Birinci metin</div><div>İkinci metin</div><div><div>Terim</div><div>Tanım</div></div><div><div>Şekil</div></div>');
+});
+
 test('düzeltme isteği: güvenilmez serbest metin 400 kod noktası ve yasak karakter kuralıyla sınırlıdır', () => {
   assert.equal(normalizeRefinementRequest('  Riskleri öne al. '), 'Riskleri öne al.');
   assert.throws(() => normalizeRefinementRequest('ğ'.repeat(401)), ReportRefinementError);

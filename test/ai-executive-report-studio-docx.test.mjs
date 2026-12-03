@@ -13,6 +13,9 @@ import { all, attr, child, children, parseDocxXml, readDocxStringProperties } fr
 const { validateModelRegistry } = await import('../src/domain/ai/aiModelRegistry.js');
 const { REPORT_BENCH_USERS } = await import('./helpers/executiveReportBenchmarkSeed.mjs');
 const svc = await import('../src/server/ai/report/reportStudioService.js');
+const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
 
 async function approvedDocument(deps, config, mutate) {
   const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config }, emit: () => {} });
@@ -39,6 +42,20 @@ const CONFIG = Object.freeze({
   sunum: { gorseller: 'temel', kapak: 'koyu' }
 });
 
+test('düzyazı ağırlıklı raporun kaynak notu görev seçiminin toplu hesaplara etkisini doğru açıklar', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const config = { ...CONFIG, istek: { ...CONFIG.istek, gorev_secimi: { oncelik: 'kritik', odaklar: [] } },
+      sunum: { ...CONFIG.sunum, gorseller: 'duzyazi_agirlikli' } };
+    const { view, xml } = await approvedDocument(deps, config);
+    const sentence = 'Toplu hesaplamalar bu seçimle süzülmez.';
+    assert.deepEqual(view.sunum.kartlar, []);
+    assert.equal(view.sunum.sekil1, null);
+    assert.equal(view.sunum.tablo1, null);
+    assert.ok(view.sunum.kaynakNotu.includes(sentence));
+    assert.ok(xml('word/document.xml').includes(sentence));
+  });
+});
+
 test('belge: zengin metin blokları şablon stillerine, biçimler w:b, w:i ve w:u çalıştırma özelliklerine eşlenir', async () => {
   await withStudioStack({}, async ({ deps }) => {
     const { xml, parts } = await approvedDocument(deps, CONFIG, (belge) => {
@@ -49,17 +66,25 @@ test('belge: zengin metin blokları şablon stillerine, biçimler w:b, w:i ve w:
       ];
     });
     const documentXml = xml('word/document.xml');
-    assert.match(documentXml, /<w:pStyle w:val="Heading2"\/>[\s\S]*?Genel görünüm/u);
-    const runs = all(parseDocxXml(documentXml, 'word/document.xml'), 'w:r');
+    const document = parseDocxXml(documentXml, 'word/document.xml');
+    for (const [text, style] of [['Genel görünüm', 'Heading2'], ['Madde satırı', 'BilginListeMaddesi']]) {
+      const paragraph = all(document, 'w:p').find((node) => all(node, 'w:t').map((item) => item.textContent).join('') === text);
+      assert.ok(paragraph, text);
+      assert.equal(attr(child(child(paragraph, 'w:pPr'), 'w:pStyle')), style);
+    }
+    const runs = all(document, 'w:r');
     for (const [text, marks] of [['kalın', ['w:b', 'w:bCs']], ['eğik', ['w:i', 'w:iCs']], ['altı çizili', ['w:u']]]) {
       const run = runs.find((node) => children(node, 'w:t')[0]?.textContent === text);
       assert.ok(run, text);
       const [properties] = children(run, 'w:rPr');
       assert.ok(properties, text);
       assert.deepEqual([...properties.children].map((node) => node.tagName), marks);
-      if (marks.includes('w:u')) assert.equal(attr(children(properties, 'w:u')[0], 'w:val'), 'single');
+      for (const mark of marks) {
+        const value = attr(child(properties, mark), 'w:val');
+        if (mark === 'w:u') assert.equal(value, 'single');
+        else assert.ok([null, '1', 'true', 'on'].includes(value), `${mark}: ${value}`);
+      }
     }
-    assert.match(documentXml, /<w:pStyle w:val="BilginListeMaddesi"\/>[\s\S]*?Madde satırı/u);
     assert.equal(/<w:hyperlink|<w:instrText|<w:object|<w:pict|<w:altChunk/u.test(documentXml), false, 'güvensiz OOXML öğesi üretilmez');
     // Belgedeki tek alan kodları üreticinin Şekil/Tablo sıra numaralarıdır; düzenlenen metinden alan kodu doğmaz.
     for (const match of documentXml.matchAll(/<w:fldSimple w:instr="([^"]*)"/gu)) assert.match(match[1], /^ SEQ (Tablo|Şekil) \\\* ARABIC $/u);
@@ -73,7 +98,15 @@ test('belge: zengin metin blokları şablon stillerine, biçimler w:b, w:i ve w:
 
 test('belge: ayrı numaralı listeler 1\'den yeniden başlar; numaralandırma örnekleri şablonun soyut listesine bağlanır', async () => {
   await withStudioStack({}, async ({ deps }) => {
-    const { xml } = await approvedDocument(deps, CONFIG, (belge) => {
+    const assets = await loadStudioAssets();
+    const parts = readZipEntries(assets.template);
+    const source = parts.get('word/numbering.xml').toString('utf8');
+    assert.ok(source.includes('</w:numbering>'));
+    parts.set('word/numbering.xml', Buffer.from(source.replace('</w:numbering>',
+      "<w:num w:numId='42'><w:abstractNumId w:val='3'/></w:num></w:numbering >")));
+    const template = writeOoxmlPackage([...parts]);
+    validateExecutiveReportTemplate(template, assets.style);
+    const { xml } = await approvedDocument({ ...deps, loadAssets: async () => ({ ...assets, template }) }, CONFIG, (belge) => {
       belge.bolumler[0].bloklar.push(
         { tur: 'numara', parcalar: [{ metin: 'Birinci liste bir' }] },
         { tur: 'numara', parcalar: [{ metin: 'Birinci liste iki' }] },
@@ -90,6 +123,7 @@ test('belge: ayrı numaralı listeler 1\'den yeniden başlar; numaralandırma ö
       return id;
     });
     assert.equal(numIds.length, 3);
+    assert.deepEqual(numIds, ['43', '43', '44']);
     assert.equal(numIds[0], numIds[1], 'aynı listenin maddeleri aynı numaralandırma örneğini kullanır');
     assert.notEqual(numIds[1], numIds[2], 'ayrı liste yeni örnekle 1\'den başlar');
     const numbering = parseDocxXml(xml('word/numbering.xml'), 'word/numbering.xml');

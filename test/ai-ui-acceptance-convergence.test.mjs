@@ -84,14 +84,29 @@ test('betikli Stüdyo ucu: geçersiz plan sonrasında sınırdaki paragrafı ge�
   });
   t.after(() => child.kill());
   const port = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Stüdyo ucu açılmadı')), 5000);
     let output = '';
-    child.stdout.on('data', (chunk) => {
+    let diagnostics = '';
+    const collectDiagnostics = (chunk) => { diagnostics = (diagnostics + chunk).slice(-4096); };
+    const finish = (error, value) => {
+      clearTimeout(timer);
+      child.stdout.off('data', onOutput);
+      child.stderr.off('data', collectDiagnostics);
+      child.off('close', onClose);
+      child.off('error', finish);
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const onOutput = (chunk) => {
       output += chunk;
-      const match = /studyo ucu dinliyor (\d+)/u.exec(output);
-      if (match) { clearTimeout(timer); resolve(Number(match[1])); }
-    });
-    child.once('error', (error) => { clearTimeout(timer); reject(error); });
+      const match = /(?:^|\n)studyo ucu dinliyor (\d+)\r?\n/u.exec(output);
+      if (match) finish(null, Number(match[1]));
+    };
+    const onClose = (code, signal) => finish(new Error(`Stüdyo ucu açılmadan kapandı (${signal ?? code}): ${diagnostics.trim()}`));
+    const timer = setTimeout(() => finish(new Error(`Stüdyo ucu açılmadı: ${diagnostics.trim()}`)), 5000);
+    child.stdout.on('data', onOutput);
+    child.stderr.on('data', collectDiagnostics);
+    child.once('close', onClose);
+    child.once('error', finish);
   });
   const post = (...contents) => bridgeFetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
     method: 'POST',
@@ -101,13 +116,15 @@ test('betikli Stüdyo ucu: geçersiz plan sonrasında sınırdaki paragrafı ge�
   assert.equal((await post('', 'PLAN\n{"bolumler":[{"kimlik":"riskler"}]}', null)).status, 200);
 
   const paragraph = '🗓'.repeat(RICH_TEXT_LIMITS.maxBlockChars);
-  for (const action of ['riskleri_one_cikar', 'yonetim_onemi']) {
+  for (const [action, expected] of [
+    ['riskleri_one_cikar', ['Öncelikli risk açısından:', paragraph]],
+    ['yonetim_onemi', [paragraph, 'Bu durum, yönetim açısından takvim ve kaynak kararlarını doğrudan etkiler.']]
+  ]) {
     const result = await post('', `DÜZELTME İSTEĞİ\n${JSON.stringify({ eylem: { kimlik: action } })}`, `BÖLÜM\n${paragraph}`);
     assert.equal(result.status, 200, action);
     const { choices } = await result.json();
     const { paragraflar } = parseRefinementResponse(choices[0].message.content, { scope: 'bolum' });
-    assert.equal(paragraflar.length, 2, action);
-    assert.ok(paragraflar.includes(paragraph), action);
+    assert.deepEqual(paragraflar, expected, action);
   }
 });
 

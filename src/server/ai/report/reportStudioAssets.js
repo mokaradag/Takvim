@@ -3,7 +3,7 @@ import { constants, open } from 'node:fs/promises';
 import path from 'node:path';
 import { CORE_SCHEMA, load } from 'js-yaml';
 import { requireWriterStyle } from '../../../domain/ai/report/reportSectionPlan.js';
-import { validateExecutiveReportTemplate } from './reportDocx.js';
+import { REPORT_DOCX_ERROR_CODES, validateExecutiveReportTemplate } from './reportDocx.js';
 
 /**
  * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu kurumsal varlık yükleyicisi.
@@ -58,7 +58,7 @@ async function loadAssets() {
   ]);
   let style;
   try {
-    style = load(styleBytes.toString('utf8'), { schema: CORE_SCHEMA });
+    style = load(new TextDecoder('utf-8', { fatal: true }).decode(styleBytes), { schema: CORE_SCHEMA });
     freezeStyleTree(style);
     // Yazar alt kümesi burada doğrulanır; belge üreticisi kendi stil denetimini ayrıca yapar.
     requireWriterStyle(style);
@@ -67,8 +67,8 @@ async function loadAssets() {
   }
   try {
     validateExecutiveReportTemplate(template, style);
-  } catch {
-    throw new StudioAssetError('sablon');
+  } catch (error) {
+    throw new StudioAssetError(error?.code === REPORT_DOCX_ERROR_CODES.STYLE ? 'stil' : 'sablon');
   }
   return Object.freeze({ style, template });
 }

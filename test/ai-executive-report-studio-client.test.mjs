@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { REPORT_REFINEMENT_TIMEOUT_MS } from '../src/domain/ai/report/reportRefinementActions.js';
 import { discardStudioDraft, downloadStudioDocument, refineStudioDraft, saveStudioDraft, streamStudioGeneration } from '../src/features/ai/reports/executive/studioClient.js';
 
 test('istemci: gerekçesiz silme geçerli JSON gönderir ve boş başarı yanıtını doğrulanmış saymaz', async (t) => {
@@ -54,4 +55,19 @@ test('istemci: düzeltme uzun model süresini karşılar ve çağıran isteği i
   assert.equal(requestSignal.aborted, false);
   controller.abort();
   assert.equal((await pending).code, 'REQUEST_CANCELLED');
+});
+
+test('istemci: yanıt vermeyen düzeltme isteği kendi süre sınırında durur', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let requestSignal;
+  t.mock.method(globalThis, 'fetch', async (_url, { signal }) => {
+    requestSignal = signal;
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  });
+  const pending = refineStudioDraft('taslak', { surum: 1 });
+  t.mock.timers.tick(REPORT_REFINEMENT_TIMEOUT_MS - 1);
+  assert.equal(requestSignal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(requestSignal.aborted, true);
+  assert.equal((await pending).code, 'REQUEST_TIMEOUT');
 });

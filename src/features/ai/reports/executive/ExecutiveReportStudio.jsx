@@ -204,6 +204,7 @@ function StudioSession({ owner, ownerRef, active }) {
 
   // ---- taslağı sürdürme (sunucudaki içerik yeniden doğrulanır)
   const adoptDraft = useCallback((incoming) => {
+    if (navigationSave?.owner === owner && navigationSave.id !== incoming.kimlik) clearNavigationSave(navigationSave);
     draftLifecycle.current += 1;
     const measuredAt = Date.now();
     setNow(measuredAt);
@@ -227,7 +228,7 @@ function StudioSession({ owner, ownerRef, active }) {
       } else if (quiet) {
         rememberedDraft = { owner, id: draftId };
         setResumeFailure(result);
-      } else setNotice({ ton: 'hata', baslik: studioErrorTitle(result.code), metin: result.message });
+      } else setNotice((previous) => ({ ton: 'hata', baslik: studioErrorTitle(result.code), metin: result.message, reload: previous?.reload }));
       return result;
     }
     if (discardRef.current || (draftRef.current && draftRef.current.kimlik !== draftId)) return null;
@@ -436,10 +437,18 @@ function StudioSession({ owner, ownerRef, active }) {
         setGeneration((current) => current && ({ ...current, stages: { ...current.stages, [asama]: durum } }));
       }
     });
-    generationRef.current = null;
     if (!result.ok) {
       const nextInvalid = invalidFromFailure(result);
       if (nextInvalid?.purge) markInvalid(nextInvalid);
+      if (result.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && result.details?.neden === 'yetki' && draftRef.current) {
+        const current = draftRef.current;
+        const rechecked = await loadStudioDraft(current.kimlik, { signal: controller.signal });
+        if (!controller.signal.aborted && ownerRef.current === owner && draftRef.current?.kimlik === current.kimlik && !rechecked.ok) {
+          const invalidDraft = invalidFromFailure(rechecked);
+          if (invalidDraft) markInvalid(invalidDraft);
+        }
+      }
+      generationRef.current = null;
       if (!invalidRef.current && draftRef.current && saveStateRef.current.error?.code !== 'STUDIO_EDIT_INVALID') void flushSave();
       setGeneration(null);
       setStage(draftRef.current ? 'duzenle' : 'yapilandir');
@@ -452,6 +461,7 @@ function StudioSession({ owner, ownerRef, active }) {
       }
       return;
     }
+    generationRef.current = null;
     if (ownerRef.current !== owner) return;
     adoptDraft(result.taslak);
     setConfig(result.taslak.yapilandirma);
@@ -481,8 +491,10 @@ function StudioSession({ owner, ownerRef, active }) {
         surum: version, incelemeSurumu: current.incelemeSurumu, inceleme: [{ bolum: sectionId, incelendi: reviewed }]
       });
       if (!isCurrent(current) || draftLifecycle.current !== lifecycle) return false;
+      if (!result.ok && invalidFromFailure(result)) { handleFailure(result); return false; }
+      if (draftRef.current.surum !== version || draftRef.current.incelemeSurumu !== current.incelemeSurumu) return false;
       if (!result.ok) { handleFailure(result); return false; }
-      if (draftRef.current.surum !== result.durum.surum || draftRef.current.incelemeSurumu !== current.incelemeSurumu) return false;
+      if (version !== result.durum.surum) return false;
       installDraft(mergeStatus(draftRef.current, result.durum));
       return true;
     });
@@ -522,7 +534,7 @@ function StudioSession({ owner, ownerRef, active }) {
     });
   }, [announce, flushSave, handleFailure, installDraft, isCurrent, queueReview]);
 
-  const reloadDraft = useCallback(async () => {
+  const reloadDraft = useCallback(async (replacingContent = false) => {
     const current = draftRef.current;
     if (!isCurrent(current)) return false;
     clearTimeout(saveTimer.current);
@@ -534,7 +546,7 @@ function StudioSession({ owner, ownerRef, active }) {
     const lifecycle = draftLifecycle.current;
     const result = await openDraft(current.kimlik, { signal: controller.signal, keepConfig: true, canAdopt: () =>
       isCurrent(current) && draftLifecycle.current === lifecycle && docRef.current === document
-      && draftRef.current.surum === current.surum && draftRef.current.incelemeSurumu === current.incelemeSurumu
+      && draftRef.current.surum === current.surum && (replacingContent || draftRef.current.incelemeSurumu === current.incelemeSurumu)
     });
     return Boolean(result?.ok);
   }, [isCurrent, openDraft]);
@@ -546,6 +558,7 @@ function StudioSession({ owner, ownerRef, active }) {
     if (!isCurrent(current) || current.durum !== 'onaylandi') {
       return { ok: false, message: 'İndirmek için son değişiklikleri kaydedip raporu yeniden onaylayın.' };
     }
+    const lifecycle = draftLifecycle.current;
     const result = await downloadStudioDocument(current.kimlik, current.surum, { signal });
     if (!result.ok && isCurrent(current) && !signal?.aborted) {
       if (result.code === 'STUDIO_NOT_APPROVED' || result.code === 'STUDIO_VERSION_CONFLICT') {
@@ -556,11 +569,21 @@ function StudioSession({ owner, ownerRef, active }) {
           announce('Belge indirilemedi. İnceleme aşamasına dönüldü.');
           setStage('incele');
         }
-        else if (isCurrent(current)) handleFailure(result);
+        else if (isCurrent(current) && draftLifecycle.current === lifecycle && draftRef.current.surum === current.surum
+          && draftRef.current.incelemeSurumu === current.incelemeSurumu) {
+          if (result.code === 'STUDIO_NOT_APPROVED') {
+            const latest = draftRef.current;
+            installDraft(mergeStatus(latest, {
+              surum: latest.surum, durum: 'taslak', onay: null, bolumler: latest.bolumler
+            }));
+            setNotice({ ton: 'uyari', baslik: studioErrorTitle(result.code), metin: result.message, reload: true });
+            setStage('incele');
+          } else handleFailure(result);
+        }
       } else handleFailure(result);
     }
     return result;
-  }, [announce, flushSave, handleFailure, isCurrent, reloadDraft]);
+  }, [announce, flushSave, handleFailure, installDraft, isCurrent, reloadDraft]);
 
   const restoreRevision = useCallback(async (surum) => {
     if (restoreRef.current) return;
@@ -578,7 +601,7 @@ function StudioSession({ owner, ownerRef, active }) {
       const result = await saveStudioDraft(current.kimlik, { surum: current.surum, geriYukle: surum });
       if (!isCurrent(current)) return;
       if (!result.ok) { handleFailure(result); return; }
-      if (await reloadDraft()) announce(`Sürüm ${surum} geri yüklendi.`);
+      if (await reloadDraft(result.durum.surum > current.surum)) announce(`Sürüm ${surum} geri yüklendi.`);
       else if (isCurrent(current)) setSaveState((state) => ({ ...state, conflictVersion: current.surum }));
     } finally {
       restoreRef.current = false;
@@ -633,7 +656,7 @@ function StudioSession({ owner, ownerRef, active }) {
   // Onaylı taslak da düzenlenebilir: ilk içerik değişikliği sunucuda onayı düşürür.
   const readOnly = Boolean(invalid || withdrawing || restoring || conflict);
   const availability = stageAvailability({ draft, generating: Boolean(generation), blocked: Boolean(withdrawing || (invalid && invalid.kind !== 'evidence')), readOnly });
-  const done = completedStages({ draft, stage });
+  const done = completedStages({ draft, stage, invalid });
   const status = draftStatus({ draft, doc, savedDoc: savedDocRef.current, invalid, generating: Boolean(generation), dirtyConfig });
 
   const goTo = useCallback((next) => {
@@ -704,7 +727,8 @@ function StudioSession({ owner, ownerRef, active }) {
     </header>
     <StudioStepper stage={stage} availability={availability} done={done} onSelect={goTo} />
     {notice && <Banner tone={notice.ton} title={notice.baslik} onClose={() => setNotice(null)}
-      action={notice.yeniden ? { label: 'Yeniden dene', onClick: generate } : null}>{notice.metin}</Banner>}
+      action={notice.yeniden ? { label: 'Yeniden dene', onClick: generate }
+        : notice.reload ? { label: 'Güncel sürümü yükle', onClick: async () => { if (await reloadDraft()) setNotice(null); } } : null}>{notice.metin}</Banner>}
     {resumeFailure && !draft && <Banner tone="uyari" title="Mevcut taslak açılamadı"
       action={{ label: 'Taslağı açmayı yeniden dene', onClick: () => setResumeAttempt((attempt) => attempt + 1) }}>{resumeFailure.message}</Banner>}
     {saveState.error && !conflict && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
@@ -714,7 +738,7 @@ function StudioSession({ owner, ownerRef, active }) {
       action={{ label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
       {invalid.message}{invalid.kind === 'evidence' ? ' Düzenlediğiniz metin yalnızca başvuru için salt okunur gösteriliyor.' : ''}
     </Banner>}
-    {conflict && <Banner tone="uyari" title="Taslak başka bir pencerede değişti" action={{ label: 'Güncel sürümü yükle', onClick: reloadDraft }}>
+    {conflict && <Banner tone="uyari" title="Taslak başka bir pencerede değişti" action={{ label: 'Güncel sürümü yükle', onClick: () => reloadDraft() }}>
       Çakışmayı önlemek için bu penceredeki son düzenleme kaydedilmedi. Güncel sürümü yükleyip devam edin.
     </Banner>}
     {dirtyConfig && stage !== 'yapilandir' && !invalid && !generation && <Banner tone="bilgi" title="Yapılandırma değişti"

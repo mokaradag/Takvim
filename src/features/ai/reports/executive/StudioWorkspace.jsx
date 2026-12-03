@@ -4,6 +4,7 @@ import { Icons } from '../../../../components/icons';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion';
 import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
 import { REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementSectionFits } from '../../../../domain/ai/report/reportRefinementActions.js';
+import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
 import { RICH_TEXT_LIMITS, richTextSectionKey, richTextSectionText, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { refineStudioDraft } from './studioClient.js';
@@ -62,12 +63,14 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const [active, setActive] = useState(doc.bolumler[0]?.kimlik ?? null);
   const activeRef = useRef(active);
   const [toolbar, setToolbar] = useState(EMPTY_TOOLBAR);
+  const [editingHighlight, setEditingHighlight] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [panelTab, setPanelTab] = useState('kanit');
   const [panelOpen, setPanelOpen] = useState(false);
   const panelRef = useRef(null);
   const panelTriggerRef = useRef(null);
   const restorePanelFocus = useRef(true);
+  const focusAfterPanel = useRef(null);
   const [find, setFind] = useState({ open: false, query: '', replace: '', index: -1, navigation: 0 });
   const findNavigated = useRef(0);
   const [editorNotice, setEditorNotice] = useState('');
@@ -75,6 +78,12 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const refinementRequest = useRef(null);
   useEffect(() => () => refinementRequest.current?.abort(), []);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const outlineRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!outlineOpen) return;
+    const outline = outlineRef.current;
+    (outline?.querySelector('[aria-current="location"]') ?? outline?.querySelector('button'))?.focus();
+  }, [outlineOpen]);
 
   const selectedTabRef = useRef(null);
   const [narrow, setNarrow] = useState(false);
@@ -87,8 +96,26 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   }, []);
   const closePanel = useCallback(() => setPanelOpen(false), []);
   const modalPanel = visible && narrow && panelOpen && !focusMode;
+  useLayoutEffect(() => {
+    if (!modalPanel) {
+      const focus = focusAfterPanel.current;
+      focusAfterPanel.current = null;
+      focus?.();
+      return;
+    }
+    // Panelin dışındaki uygulama kabuğu da fare ve klavye etkileşimine kapalıdır.
+    const background = [];
+    for (let branch = panelRef.current; branch?.parentElement && branch !== document.body; branch = branch.parentElement) {
+      for (const sibling of branch.parentElement.children) {
+        if (sibling === branch || sibling.hasAttribute('inert')) continue;
+        sibling.setAttribute('inert', '');
+        background.push(sibling);
+      }
+    }
+    return () => { for (const sibling of background) sibling.removeAttribute('inert'); };
+  }, [modalPanel]);
   useModalFocusTrap({ containerRef: panelRef, initialFocusRef: selectedTabRef, restoreFocusRef: panelTriggerRef, restoreFocusEnabledRef: restorePanelFocus,
-    enabled: modalPanel, onClose: closePanel, priority: 310 });
+    enabled: modalPanel, onClose: closePanel, priority: 310, blocksCommandPalette: true });
   const findInputRef = useRef(null);
   const toolbarFrame = useRef(0);
 
@@ -121,16 +148,17 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     onDocChange(next);
   }, [onDocChange]);
 
-  const selectSection = (sectionId) => {
+  const selectSection = (sectionId, target = 'anlati') => {
     activeRef.current = sectionId;
     setActive(sectionId);
+    setEditingHighlight(target === 'tespit');
     const view = views.current.get(sectionId);
     if (view) refreshToolbar(view);
   };
   const activeView = () => views.current.get(activeRef.current) ?? null;
   const run = (command) => {
     const view = activeView();
-    if (!view || readOnly) return;
+    if (!view || readOnly || editingHighlight) return;
     command(view.state, view.dispatch, view);
     view.focus();
   };
@@ -245,7 +273,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     const current = allMatches[matchIndex];
     if (!current || readOnly) return;
     if (current.highlight) {
-      setEditorNotice(replaceHighlight(current.sectionId, [current]) ? '' : 'Metin sınırı aşıldığından eşleşme değiştirilmedi.');
+      const replaced = replaceHighlight(current.sectionId, [current]);
+      if (replaced) selectSection(current.sectionId, 'tespit');
+      setEditorNotice(replaced ? '' : 'Metin sınırı aşıldığından eşleşme değiştirilmedi.');
       return;
     }
     const view = views.current.get(current.sectionId);
@@ -258,18 +288,31 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     if (readOnly || !find.query) return;
     let count = 0;
     let limitExceeded = false;
+    const changedSections = [];
     const highlighted = allMatches.filter((match) => match.highlight);
+    let changedHighlight = null;
     if (highlighted.length) {
-      if (replaceHighlight(highlighted[0].sectionId, highlighted)) count += highlighted.length;
+      if (replaceHighlight(highlighted[0].sectionId, highlighted)) {
+        count += highlighted.length;
+        changedHighlight = highlighted[0].sectionId;
+      }
       else limitExceeded = true;
     }
     for (const [id, view] of views.current) {
       if (find.sectionId && find.sectionId !== id) continue;
       const replaced = replaceAll(view, find.query, find.replace, (next) => validCandidate(id, next));
       if (replaced < 0) limitExceeded = true;
-      else count += replaced;
+      else if (replaced > 0) {
+        count += replaced;
+        changedSections.push(id);
+      }
     }
-    setEditorNotice(count + ' eşleşme değiştirildi.' + (limitExceeded ? ' Metin sınırını aşan bölümlerde değişiklik uygulanmadı.' : ''));
+    if (changedSections.length) selectSection(changedSections[0]);
+    else if (changedHighlight) selectSection(changedHighlight, 'tespit');
+    setEditorNotice(count + ' eşleşme değiştirildi.'
+      + (changedSections.length > 1 ? ' Anlatı değişiklikleri her bölümde ayrı geri alınır.' : '')
+      + (changedHighlight ? ' Öne Çıkan Tespit, anlatının geri alma geçmişinden ayrıdır.' : '')
+      + (limitExceeded ? ' Metin sınırını aşan bölümlerde değişiklik uygulanmadı.' : ''));
     setFind((state) => ({ ...state, index: -1 }));
   };
 
@@ -289,6 +332,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
 
   const requestRefine = async () => {
     if (!refine || readOnly || refinementRequest.current) return;
+    const request = normalizeUntrustedShortText(refine.request, REPORT_REFINEMENT_REQUEST_MAX_CHARS);
+    if (refine.action === 'ozel' && (!request.ok || !request.value)) return;
     const controller = new AbortController();
     refinementRequest.current = controller;
     setRefine((state) => ({ ...state, status: 'loading', error: null }));
@@ -304,7 +349,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       bolum: refine.sectionId,
       kapsam: refine.scope,
       eylem: refine.action,
-      ...(refine.action === 'ozel' ? { istek: refine.request } : {}),
+      ...(refine.action === 'ozel' ? { istek: request.value } : {}),
       ...(refine.scope === 'secim' ? { secim: refine.selection.canonicalText, secimKonumu: refine.selection.position } : {})
     }, { signal: controller.signal });
     if (!result.ok) void refreshRefinementQuota(saved.kimlik);
@@ -393,15 +438,21 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
 
   const findClaim = (claim) => {
     if (modalPanel) closePanel();
+    const focusOutsidePanel = (focus) => {
+      restorePanelFocus.current = false;
+      if (modalPanel) focusAfterPanel.current = focus;
+      else focus();
+    };
     const query = sanitizeRichTextInput(claim.alinti);
     if (claim.paragraf === 'one_cikan_tespit') {
       const field = document.getElementById('ers-highlight-input');
       const from = field?.value.indexOf(query) ?? -1;
       if (from >= 0 && query) {
-        restorePanelFocus.current = false;
-        field.focus({ preventScroll: true });
-        field.setSelectionRange(from, from + query.length);
-        scrollStudioSection(active, reducedMotion, field.getBoundingClientRect());
+        focusOutsidePanel(() => {
+          field.focus({ preventScroll: true });
+          field.setSelectionRange(from, from + query.length);
+          scrollStudioSection(active, reducedMotion, field.getBoundingClientRect());
+        });
         return;
       }
       setEditorNotice('Alıntı güncel Öne Çıkan Tespit metninde bulunamadı.');
@@ -413,13 +464,12 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       setEditorNotice('Alıntı doğrulandığı paragrafta bulunamadı.');
       return;
     }
-    restorePanelFocus.current = false;
     setFind((state) => ({ ...state, open: true, query, replace: '', index, sectionId: claim.bolum, navigation: state.navigation + 1 }));
-    findInputRef.current?.focus({ preventScroll: true });
+    focusOutsidePanel(() => findInputRef.current?.focus({ preventScroll: true }));
   };
 
   return <div className={`ers-workspace${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
-    <aside className={`ers-outline${outlineOpen ? ' is-open' : ''}`} aria-label="Belge anahattı">
+    <aside ref={outlineRef} className={`ers-outline${outlineOpen ? ' is-open' : ''}`} aria-label="Belge anahattı">
       <div className="ers-outline-head"><span>Anahat</span><span className="ers-outline-count">{editedCount ? `${editedCount} düzenlendi` : 'Model taslağı'}</span></div>
       <ol className="ers-outline-list">
         {doc.bolumler.map((section, index) => {
@@ -457,22 +507,22 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           <Icons.Menu size={15} aria-hidden="true" />
         </button>
         <div className="ers-tool-group" role="group" aria-label="Blok biçimi">
-          <ToolButton label="Paragraf" shortcut="Ctrl+Alt+0" active={toolbar.blok === 'paragraf'} disabled={readOnly} onRun={() => run(setBlockCommand('paragraf'))}><span className="ers-tool-text">Paragraf</span></ToolButton>
-          <ToolButton label="Alt başlık" shortcut="Ctrl+Alt+2" active={toolbar.blok === 'alt_baslik'} disabled={readOnly} onRun={() => run(setBlockCommand('alt_baslik'))}><span className="ers-tool-text">Alt başlık</span></ToolButton>
+          <ToolButton label="Paragraf" shortcut="Ctrl+Alt+0" active={toolbar.blok === 'paragraf'} disabled={readOnly || editingHighlight} onRun={() => run(setBlockCommand('paragraf'))}><span className="ers-tool-text">Paragraf</span></ToolButton>
+          <ToolButton label="Alt başlık" shortcut="Ctrl+Alt+2" active={toolbar.blok === 'alt_baslik'} disabled={readOnly || editingHighlight} onRun={() => run(setBlockCommand('alt_baslik'))}><span className="ers-tool-text">Alt başlık</span></ToolButton>
         </div>
         <div className="ers-tool-group" role="group" aria-label="Metin biçimi">
-          <ToolButton label="Kalın" shortcut="Ctrl+B" active={toolbar.kalin} disabled={readOnly} onRun={() => run(toggleMarkCommand('kalin'))}><strong className="ers-tool-glyph">K</strong></ToolButton>
-          <ToolButton label="İtalik" shortcut="Ctrl+I" active={toolbar.italik} disabled={readOnly} onRun={() => run(toggleMarkCommand('italik'))}><em className="ers-tool-glyph">İ</em></ToolButton>
-          <ToolButton label="Altı çizili" shortcut="Ctrl+U" active={toolbar.alti_cizili} disabled={readOnly} onRun={() => run(toggleMarkCommand('alti_cizili'))}><u className="ers-tool-glyph">A</u></ToolButton>
+          <ToolButton label="Kalın" shortcut="Ctrl+B" active={toolbar.kalin} disabled={readOnly || editingHighlight} onRun={() => run(toggleMarkCommand('kalin'))}><strong className="ers-tool-glyph">K</strong></ToolButton>
+          <ToolButton label="İtalik" shortcut="Ctrl+I" active={toolbar.italik} disabled={readOnly || editingHighlight} onRun={() => run(toggleMarkCommand('italik'))}><em className="ers-tool-glyph">İ</em></ToolButton>
+          <ToolButton label="Altı çizili" shortcut="Ctrl+U" active={toolbar.alti_cizili} disabled={readOnly || editingHighlight} onRun={() => run(toggleMarkCommand('alti_cizili'))}><u className="ers-tool-glyph">A</u></ToolButton>
         </div>
         <div className="ers-tool-group" role="group" aria-label="Listeler">
-          <ToolButton label="Madde imli liste" shortcut="Ctrl+Shift+8" active={toolbar.blok === 'madde'} disabled={readOnly} onRun={() => run(toggleListCommand('madde'))}><BulletGlyph /></ToolButton>
-          <ToolButton label="Numaralı liste" shortcut="Ctrl+Shift+7" active={toolbar.blok === 'numara'} disabled={readOnly} onRun={() => run(toggleListCommand('numara'))}><NumberGlyph /></ToolButton>
-          <ToolButton label="Biçimi temizle" shortcut="Ctrl+\" disabled={readOnly} onRun={() => run(clearFormattingCommand)}><Icons.Close size={14} aria-hidden="true" /></ToolButton>
+          <ToolButton label="Madde imli liste" shortcut="Ctrl+Shift+8" active={toolbar.blok === 'madde'} disabled={readOnly || editingHighlight} onRun={() => run(toggleListCommand('madde'))}><BulletGlyph /></ToolButton>
+          <ToolButton label="Numaralı liste" shortcut="Ctrl+Shift+7" active={toolbar.blok === 'numara'} disabled={readOnly || editingHighlight} onRun={() => run(toggleListCommand('numara'))}><NumberGlyph /></ToolButton>
+          <ToolButton label="Biçimi temizle" shortcut="Ctrl+\" disabled={readOnly || editingHighlight} onRun={() => run(clearFormattingCommand)}><Icons.Close size={14} aria-hidden="true" /></ToolButton>
         </div>
         <div className="ers-tool-group" role="group" aria-label="Geçmiş">
-          <ToolButton label="Geri al" shortcut="Ctrl+Z" disabled={readOnly || !toolbar.undo} onRun={() => run(editorCommands.undo)}><Icons.ArrowLeft size={14} aria-hidden="true" /></ToolButton>
-          <ToolButton label="Yinele" shortcut="Ctrl+Y" disabled={readOnly || !toolbar.redo} onRun={() => run(editorCommands.redo)}><Icons.ArrowRight size={14} aria-hidden="true" /></ToolButton>
+          <ToolButton label="Geri al" shortcut="Ctrl+Z" disabled={readOnly || editingHighlight || !toolbar.undo} onRun={() => run(editorCommands.undo)}><Icons.ArrowLeft size={14} aria-hidden="true" /></ToolButton>
+          <ToolButton label="Yinele" shortcut="Ctrl+Y" disabled={readOnly || editingHighlight || !toolbar.redo} onRun={() => run(editorCommands.redo)}><Icons.ArrowRight size={14} aria-hidden="true" /></ToolButton>
         </div>
         <span className="ers-tool-spacer" />
         <ToolButton label="Bul ve değiştir" shortcut="Ctrl+F" active={find.open} onRun={() => (find.open ? closeFind() : openFind())}><Icons.Search size={14} aria-hidden="true" /></ToolButton>
@@ -546,8 +596,14 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
               onSelection={(view) => { if (activeRef.current === section.kimlik) refreshToolbar(view); }} />
             {section.bloklar.length === 0 && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz; kaydetmeden önce metin ekleyin.' : 'Boş isteğe bağlı bölüm belgeden başlığıyla birlikte kaldırılır.'}</p>}
             {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
-            {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly} onFocus={() => selectSection(section.kimlik)}
-              onChange={(value) => emitSection(section.kimlik, { one_cikan_tespit: value })} />}
+            {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly}
+              onFocus={() => selectSection(section.kimlik, 'tespit')} onChange={(value) => {
+                const patch = { one_cikan_tespit: value };
+                if (validSectionChange(section.kimlik, patch, true)) {
+                  emitSection(section.kimlik, patch);
+                  setEditorNotice('');
+                } else setEditorNotice('Metin sınırı aşıldığından değişiklik uygulanmadı.');
+              }} />}
             {after === 'sekil1' && <OpenTaskChart chart={draft.sunum.sekil1} />}
             {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} />}
           </section>;
@@ -749,7 +805,9 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
   const after = refine.proposal ? (refine.scope === 'secim' ? refine.proposal.oneri.metin : refine.proposal.oneri.paragraflar.join('\n\n')) : '';
   const remaining = refine.proposal?.model?.kalanDuzeltme ?? draft.model.kalanDuzeltme;
   const loading = refine.status === 'loading';
-  const canRequest = !loading && (refine.scope === 'secim' || sectionFits) && (refine.action !== 'ozel' || refine.request.trim()) && remaining > 0;
+  const request = normalizeUntrustedShortText(refine.request, REPORT_REFINEMENT_REQUEST_MAX_CHARS);
+  const canRequest = !loading && (refine.scope === 'secim' || sectionFits)
+    && (refine.action !== 'ozel' || (request.ok && request.value)) && remaining > 0;
   return <div className="ers-modal-backdrop">
     <div ref={containerRef} className="ers-modal" role="dialog" aria-modal="true" aria-labelledby="ers-refine-title">
       <header className="ers-modal-head">
@@ -779,8 +837,9 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
           {refine.action === 'ozel' && <label className="ers-field">
             <span className="ers-field-head"><span className="ers-field-label">İsteğiniz</span><span className="ers-field-hint">{Array.from(refine.request).length}/{REPORT_REFINEMENT_REQUEST_MAX_CHARS}</span></span>
             <textarea className="ers-textarea" rows={2} value={refine.request} disabled={loading}
-              onChange={(event) => setRefine((state) => ({ ...state, request: limitStudioText(event.target.value.replace(/[\r\n]+/gu, ' '), REPORT_REFINEMENT_REQUEST_MAX_CHARS) }))}
+              onChange={(event) => setRefine((state) => ({ ...state, request: limitStudioText(sanitizeRichTextInput(event.target.value), REPORT_REFINEMENT_REQUEST_MAX_CHARS) }))}
               placeholder="Örn. İkinci paragrafı yönetim kararı gerektiren konuya odakla." />
+            {!request.ok && <small className="ers-field-error">İstekte geçersiz karakter var. Metni denetleyip yeniden deneyin.</small>}
             <small className="ers-hint">Yalnızca üslup ve vurgu için uygulanır; yeni olgu ekletemez.</small>
           </label>}
         </fieldset>

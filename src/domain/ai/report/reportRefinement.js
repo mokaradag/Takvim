@@ -209,7 +209,7 @@ const FENCE = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu;
 
 function outputText(value, maxChars) {
   if (typeof value !== 'string' || !value.isWellFormed() || FORBIDDEN_OUTPUT_CHARS.test(value)) throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'metin');
-  const text = value.normalize('NFC').replace(/\r\n|[\r\n\u{2028}\u{2029}]/gu, ' ').replace(/ {2,}/gu, ' ').trim();
+  const text = value.normalize('NFC').replace(/\r\n|[\r\n\u{2028}\u{2029}]/gu, ' ').trim();
   if (!RENDERABLE.test(text) || Array.from(text).length > maxChars) throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'metin');
   return text;
 }
