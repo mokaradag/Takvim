@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { readZipEntries } from './helpers/docxPackage.mjs';
+import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
+
+registerServerOnlyShim();
+const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
+const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+const { load: loadYaml } = await import('js-yaml');
+const { loadStudioAssets, resetStudioAssetsForTests, StudioAssetError } = await import('../src/server/ai/report/reportStudioAssets.js');
+
+test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başarısız yükleme yeniden denenebilir', async (t) => {
+  const folder = 'config/ai';
+  const styleName = 'bilgin_rapor_stili.yaml';
+  const templateName = 'bilgin_kurumsal_rapor_sablonu.docx';
+  const [style, template] = await Promise.all([
+    readFile(path.join(folder, styleName), 'utf8'), readFile(path.join(folder, templateName))
+  ]);
+  const root = await mkdtemp(path.join(tmpdir(), 'studyo-varliklari-'));
+  t.after(async () => {
+    resetStudioAssetsForTests();
+    await rm(root, { recursive: true, force: true });
+  });
+  t.mock.method(process, 'cwd', () => root);
+  const stylePath = path.join(root, folder, styleName);
+  const templatePath = path.join(root, folder, templateName);
+  await mkdir(templatePath, { recursive: true });
+  await writeFile(stylePath, style);
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  await rm(templatePath, { recursive: true });
+  await writeFile(templatePath, template);
+  await writeFile(stylePath, `${style.trimEnd()}\nek_bilgi: &bilgi {deger: örnek}\nek_bilgi_kopyasi: *bilgi\n`);
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'stil');
+
+  const toneStart = style.indexOf('ton: "Yetkin') + 'ton: "'.length;
+  assert.ok(toneStart >= 'ton: "'.length);
+  await writeFile(stylePath, Buffer.concat([Buffer.from(style.slice(0, toneStart)), Buffer.from([0xff]), Buffer.from(style.slice(toneStart + 1))]));
+  await assert.rejects(loadStudioAssets(), { name: 'StudioAssetError', reason: 'stil' });
+  const chartStyle = style.replace('acik_gorev_termin_dagilimi', 'bilinmeyen_olcu');
+  assert.notEqual(chartStyle, style);
+  await writeFile(stylePath, chartStyle);
+  await assert.rejects(loadStudioAssets(), { name: 'StudioAssetError', reason: 'stil' });
+
+  await writeFile(stylePath, style);
+  const styleModel = loadYaml(style);
+  const repacked = writeOoxmlPackage([...readZipEntries(template)]);
+  assert.deepEqual(validateExecutiveReportTemplate(repacked, styleModel), { supportsHeaderLogo: true });
+  const signed = readZipEntries(template);
+  const numbering = signed.get('word/numbering.xml').toString('utf8');
+  signed.set('word/numbering.xml', Buffer.from(numbering.replace(/w:numId="3"/u, 'w:numId="+3"')));
+  assert.deepEqual(validateExecutiveReportTemplate(writeOoxmlPackage([...signed]), styleModel), { supportsHeaderLogo: true });
+  const broken = readZipEntries(template);
+  broken.set('[Content_Types].xml', Buffer.from('<Other/>'));
+  await writeFile(templatePath, writeOoxmlPackage([...broken]));
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  const missingCaption = readZipEntries(template);
+  const documentXml = missingCaption.get('word/document.xml').toString('utf8');
+  assert.ok(documentXml.includes('{{TABLO_1_BASLIGI}}'));
+  missingCaption.set('word/document.xml', Buffer.from(documentXml.replaceAll('{{TABLO_1_BASLIGI}}', 'Tablo')));
+  await writeFile(templatePath, writeOoxmlPackage([...missingCaption]));
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  const missingCardSpacer = readZipEntries(template);
+  const cardSpacer = '<w:tc><w:tcPr><w:tcW w:w="120" w:type="dxa"/></w:tcPr><w:p></w:p></w:tc>';
+  assert.ok(documentXml.includes(cardSpacer));
+  missingCardSpacer.set('word/document.xml', Buffer.from(documentXml.replaceAll(cardSpacer, '')));
+  await writeFile(templatePath, writeOoxmlPackage([...missingCardSpacer]));
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  const missingNumbering = readZipEntries(template);
+  assert.ok(missingNumbering.delete('word/numbering.xml'));
+  await writeFile(templatePath, writeOoxmlPackage([...missingNumbering]));
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  for (const [part, before, after] of [
+    ['word/header1.xml', '{{DONEM}}', 'Dönem'],
+    ['word/header1.xml', /<w:r><w:rPr><w:color w:val="595959"\/><\/w:rPr><w:t xml:space="preserve">\{\{DONEM\}\}<\/w:t><\/w:r>/u, '<!-- {{DONEM}} -->'],
+    ['word/document.xml', '<w:r><w:t xml:space="preserve">{{KURUM_LOGOSU}}</w:t></w:r>', '<!-- {{KURUM_LOGOSU}} -->'],
+    ['word/document.xml', '<w:r><w:t xml:space="preserve">{{SEKIL_1}}</w:t></w:r>', '<!-- {{SEKIL_1}} -->'],
+    ['word/document.xml', '<w:r><w:t xml:space="preserve">{{SEKIL_1}}</w:t></w:r>',
+      '<!-- <w:r><w:t>{{SEKIL_1}}</w:t></w:r> --><w:r><w:t>Yer tutucu yok</w:t></w:r>'],
+    ['word/document.xml', /\{\{HAZIRLAYAN\}\}([\s\S]*?)\{\{BIRIM\}\}/u, '{{HAZIRLAYAN}}{{BIRIM}}$1'],
+    ['word/document.xml', /Dönemde Tamamlanan([\s\S]*?)Veri Kapsamı/u, 'Veri Kapsamı$1Dönemde Tamamlanan'],
+    ['word/styles.xml', /(<w:style\b[^>]*w:styleId="BilginListeMaddesi"[^>]*>[\s\S]*?<w:numId w:val=")2"/u, '$10"'],
+    ['word/document.xml', /(<w:p><w:pPr><w:pStyle w:val="Heading1"\/><\/w:pPr><w:r><w:t xml:space="preserve">Riskler, Engeller ve Bağımlılıklar<\/w:t><\/w:r><\/w:p>)(\s*<w:p><w:pPr><w:pStyle w:val="BilginGovde"\/><\/w:pPr><w:r><w:t xml:space="preserve">\{\{RISKLER\}\}<\/w:t><\/w:r><\/w:p>)/u, '$2$1'],
+    ['word/numbering.xml', '<w:numFmt w:val="decimal"/>', '<w:numFmt w:val="upperRoman"/>'],
+    ['word/numbering.xml', '<w:lvlText w:val="%1."/>', '<w:lvlText w:val="■"/>'],
+    ['word/styles.xml', /<w:style\b[^>]*w:styleId="Heading2"[^>]*>[\s\S]*?<\/w:style>/u, ''],
+    ['word/document.xml', /<wp:anchor(?=[\s>])[^>]*>[\s\S]*?<\/wp:anchor>/u, ''],
+    ['word/_rels/document.xml.rels', /<Relationship\b[^>]*Type="[^"]*\/numbering"[^>]*\/>/u, '']
+  ]) {
+    const entries = readZipEntries(template);
+    const source = entries.get(part).toString('utf8');
+    const modified = source.replace(before, after);
+    assert.notEqual(source, modified, part);
+    entries.set(part, Buffer.from(modified));
+    await writeFile(templatePath, writeOoxmlPackage([...entries]));
+    await assert.rejects(loadStudioAssets(), { name: 'StudioAssetError', reason: 'sablon' }, part);
+  }
+
+  await writeFile(templatePath, template);
+  assert.ok(style.includes('BilginKapakEtiketi: ana_lacivert'));
+  await writeFile(stylePath, style.replace('BilginKapakEtiketi: ana_lacivert', 'BilinmeyenKapakStili: ana_lacivert'));
+  await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+
+  await writeFile(stylePath, style);
+  const assets = await loadStudioAssets();
+  assert.deepEqual(assets.template, template);
+  assert.ok(Object.isFrozen(assets.style));
+});

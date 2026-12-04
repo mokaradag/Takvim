@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
+import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
+
+const { loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
+const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
+const { loadAuthorizationContext } = await import('../src/server/authorization/loadAuthorizationContext.js');
+const { AI_TOOL_REPORT_SCOPE_ROSTER_SQL } = await import('../src/server/ai/tools/rota/rotaToolQueries.js');
+const { readReportScopeRoster } = await import('../src/server/ai/tools/rota/rotaToolStore.js');
+const { createToolTurnContext } = await import('../src/server/ai/tools/toolContext.js');
+
+const { ADMIN, CAN, MERT, YONETICI } = REPORT_BENCH_USERS;
+
+function selectScope(tur, kimlik, now) {
+  return buildExecutiveReportEvidence({
+    request: { rapor_turu: 'haftalik', kapsam: { tur, kimlikler: [kimlik] }, notlar: 'haric' },
+    now,
+    studioTeamSelectors: true
+  });
+}
+
+function taskCodes({ evidencePackage }) {
+  return evidencePackage.kanitlar.filter(({ tur }) => tur === 'gorev').map(({ gorev }) => gorev).sort();
+}
+
+test('kapsam seçenekleri yalnızca geçerli ekip seçicilerini yayımlar ve önek sonrası boşluklar çözülür', async () => {
+  await withStudioStack({}, async ({ deps, stack }) => {
+    const can = stack.db.people.find(({ Sicil }) => Sicil === CAN);
+    const mert = stack.db.people.find(({ Sicil }) => Sicil === MERT);
+    Object.assign(can, { Team: 'Saha\tEkibi', Directorate: 'Saha' });
+    Object.assign(mert, { Team: 'Planlama', Directorate: 'Saha' });
+    const { kapsam } = await loadStudioOptions({ deps });
+    assert.ok(!kapsam.ekip.some(({ etiket }) => etiket === can.Team));
+    assert.ok(kapsam.ekip.some(({ deger }) => deger === 'ekip:Planlama'));
+
+    const team = await selectScope('ekip', 'ekip:\u00a0Planlama', deps.now());
+    assert.deepEqual(team.evidencePackage.istek.kapsam, { tur: 'ekip', kimlikler: ['Planlama'], secici: 'ekip_adi' });
+    assert.ok(taskCodes(team).length > 0);
+    const directorate = await selectScope('direktorluk', 'direktorluk: Saha', deps.now());
+    assert.deepEqual(directorate.evidencePackage.istek.kapsam, { tur: 'direktorluk', kimlikler: ['Saha'] });
+    await assert.rejects(selectScope('ekip', 'ekip:\tPlanlama', deps.now()), { code: 'REPORT_INVALID_SCOPE' });
+  });
+});
+
+test('müdürlük ve birim seçicileri Unicode kenar boşlukları olan üyeleri de kapsar', async () => {
+  await withStudioStack({}, async ({ deps, stack }) => {
+    const can = stack.db.people.find(({ Sicil }) => Sicil === CAN);
+    const mert = stack.db.people.find(({ Sicil }) => Sicil === MERT);
+    Object.assign(can, { Directorate: 'Saha', Department: 'Planlama', Unit: 'Test' });
+    Object.assign(mert, { Directorate: 'Saha', Department: '\tPlanlama\u00a0', Unit: '\u00a0Test\t' });
+    const { kapsam } = await loadStudioOptions({ deps });
+    const allTasks = taskCodes(await selectScope('ekip', 'tum_ekip', deps.now()));
+    assert.ok(allTasks.length > 0);
+    for (const [level, label] of [['mudurluk', 'Planlama'], ['birim', 'Test']]) {
+      assert.equal(kapsam[level].length, 1);
+      const [option] = kapsam[level];
+      assert.equal(option.etiket, label);
+      assert.deepEqual(taskCodes(await selectScope(level, option.deger, deps.now())), allTasks);
+    }
+  });
+  // SQL ikizi JavaScript trim() kullandığından üretim sorgusunun süzgeçten önce aynı temizliği yapması da denetlenir.
+  for (const field of ['Unit', 'Department']) {
+    assert.ok(AI_TOOL_REPORT_SCOPE_ROSTER_SQL.includes(
+      `CASE WHEN labelStart.${field} > 0 THEN SUBSTRING(r.${field} COLLATE Latin1_General_100_BIN2,`
+    ));
+  }
+});
+
+test('adlandırılmış ekip sınaması sondaki ASCII boşluğunu SQL Server gibi karşılaştırır', async () => {
+  await withStudioStack({}, async ({ deps, stack }) => {
+    stack.db.people.find(({ Sicil }) => Sicil === CAN).Team = 'Planlama';
+    stack.db.people.find(({ Sicil }) => Sicil === MERT).Team = 'planlama';
+    const signal = AbortSignal.timeout(5000);
+    const turn = createToolTurnContext({ sicil: YONETICI, now: deps.now() });
+    turn.beginRound();
+    const { scope } = await turn.authorization(signal);
+    const read = (text) => turn.sql(signal, (executor) =>
+      readReportScopeRoster(executor, scope, { mode: 'named_team', includeSelf: false, text }));
+    assert.deepEqual([...new Set((await read('Planlama ')).members.map(({ sicil }) => sicil))], [CAN]);
+    assert.deepEqual((await read(' Planlama')).members, []);
+    assert.deepEqual((await read('Planlama\u00a0')).members, []);
+  });
+});
+
+test('kesik kadroda büyük örgüt yolları elenir ve küçük alt kapsamlar ile ayrı ekip yazımları korunur', async () => {
+  await withStudioStack({}, async ({ deps, stack, setSicil }) => {
+    const can = stack.db.people.find(({ Sicil }) => Sicil === CAN);
+    const mert = stack.db.people.find(({ Sicil }) => Sicil === MERT);
+    const admin = stack.db.people.find(({ Sicil }) => Sicil === ADMIN);
+    Object.assign(can, { Directorate: 'Saha', Department: 'Planlama', Unit: 'A', Team: 'Planlama' });
+    Object.assign(mert, { Directorate: 'Saha', Department: 'Denetim', Unit: 'B', Team: 'planlama' });
+    admin.Directorate = 'Saha';
+    function addMember(sicil, fields) {
+      stack.db.people.push({ Sicil: sicil, DisplayName: 'Kadro üyesi', Directorate: 'Saha', ...fields });
+      stack.db.executiveScope.push({ ManagerSicil: YONETICI, EmployeeSicil: sicil, ScopeType: 'UNIT' });
+    }
+    for (let index = 0; index < 498; index += 1) {
+      addMember(950000 + index, index < 300
+        ? { Department: 'Planlama', Unit: 'A', Team: 'Planlama' }
+        : { Department: 'Denetim', Unit: 'B', Team: 'planlama' });
+    }
+    assert.ok((await loadStudioOptions({ deps })).kapsam.direktorluk.some(({ etiket }) => etiket === 'Saha'));
+    setSicil(ADMIN);
+    assert.ok(!(await loadStudioOptions({ deps })).kapsam.direktorluk.some(({ etiket }) => etiket === 'Saha'));
+    setSicil(YONETICI);
+    addMember(950498, { Department: 'Planlama', Unit: 'A', Team: 'Planlama' });
+    addMember(960000, { Directorate: 'Son Direktörlük', Department: 'Son Müdürlük', Unit: 'Son Birim' });
+    const { kapsam, kapsamUyarilari } = await loadStudioOptions({ deps });
+    assert.equal(kapsamUyarilari.kadroListesiKisaltildi, true);
+    assert.deepEqual(kapsam.direktorluk.map(({ etiket }) => etiket), ['Son Direktörlük']);
+    assert.deepEqual(new Set(kapsam.mudurluk.map(({ etiket }) => etiket)), new Set(['Planlama', 'Denetim', 'Son Müdürlük']));
+    assert.deepEqual(new Set(kapsam.birim.map(({ etiket }) => etiket)), new Set(['A', 'B', 'Son Birim']));
+    assert.deepEqual(new Set(kapsam.ekip.map(({ deger }) => deger)), new Set(['ekip:Planlama', 'ekip:planlama']));
+  });
+  assert.ok(AI_TOOL_REPORT_SCOPE_ROSTER_SQL.includes('GROUP BY Team COLLATE Latin1_General_100_BIN2'));
+});
+
+test('seçenek okunurken sistem yöneticiliği değişirse önceki kapsam yanıtı reddedilir', async () => {
+  await withStudioStack({ sicil: ADMIN }, async ({ deps, stack }) => {
+    let authorizations = 0;
+    const toolContext = {
+      async loadAuthorization(executor, options) {
+        authorizations += 1;
+        if (authorizations === 2) stack.db.systemAdminSicils = [];
+        return loadAuthorizationContext(executor, options);
+      }
+    };
+    await assert.rejects(loadStudioOptions({ deps: { ...deps, toolContext } }), { code: 'AUTHORIZATION_CHANGED', status: 409 });
+    assert.equal(authorizations, 2);
+    const { kapsam } = await loadStudioOptions({ deps });
+    assert.deepEqual(kapsam.kisi.map(({ deger }) => deger), [String(ADMIN)]);
+    assert.deepEqual(kapsam.direktorluk, []);
+  });
+});

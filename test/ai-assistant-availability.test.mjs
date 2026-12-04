@@ -42,7 +42,7 @@ const layout = await import(LAYOUT);
 const { useRotaAssistant, RotaAssistantLauncher, RotaAssistantPanel } = await import('../src/features/ai/assistant/RotaAssistant.jsx');
 const { assistantEnabledInDocument } = await import('../src/features/ai/assistant/assistantInteraction.js');
 const { ASSISTANT_AVAILABILITY_META } = await import('../src/domain/ai/assistantContract.js');
-const { readRuntimeFeatures, RUNTIME_FEATURES_COOKIE } = await import('../src/lib/runtimeFeatures.js');
+const { readRuntimeFeatures, RUNTIME_FEATURES_COOKIE, STUDIO_FEATURE_COOKIE, studioEnabledInDocument } = await import('../src/lib/runtimeFeatures.js');
 const { middleware } = await import('../src/middleware.js');
 const { NextRequest } = await import('next/server.js');
 const { DataModeContext } = await import('../src/components/shell/DataModeContext.jsx');
@@ -110,6 +110,24 @@ test("belge yanıtı açık bayrağı ek istek olmadan sağlar; API ve varlıkla
   for (const cookie of ['', `${RUNTIME_FEATURES_COOKIE}=true`, `other-${RUNTIME_FEATURES_COOKIE}=enabled`]) {
     assert.equal(readRuntimeFeatures({ cookie }), null);
   }
+});
+
+test('Stüdyo yalnızca iki çalışma zamanı bayrağı da açıkken belgeye sunulur', (t) => {
+  withEnv(t, 'MERGEN_ROTA_AI_ENABLED', null);
+  withEnv(t, 'MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED', null);
+  for (const [assistant, studio, enabled] of [
+    ['true', null, false], ['true', 'false', false], ['true', 'yanlis', false], ['false', 'true', false], ['true', 'evet', true]
+  ]) {
+    process.env.MERGEN_ROTA_AI_ENABLED = assistant;
+    if (studio === null) delete process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED;
+    else process.env.MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED = studio;
+    const { cookies } = middleware(new NextRequest('https://rota.example.test/'));
+    const studioCookie = cookies.get(STUDIO_FEATURE_COOKIE);
+    assert.equal(studioCookie.value, enabled ? 'enabled' : 'disabled');
+    assert.equal(studioCookie.secure, true);
+    assert.equal(studioEnabledInDocument({ cookie: cookies.getAll().map(({ name, value }) => `${name}=${value}`).join('; ') }), enabled);
+  }
+  assert.equal(studioEnabledInDocument({ cookie: `${RUNTIME_FEATURES_COOKIE}=enabled` }), false);
 });
 
 test("kapalı yanıt bayrağı eski üstveri veya çalışma zamanı isteği olmadan asistanı engeller", async (t) => {

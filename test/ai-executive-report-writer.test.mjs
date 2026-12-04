@@ -507,7 +507,7 @@ test('model kaydı: rapor yazar profilleri tanınır ama nitelendirme olmadan hi
 
 // ---------------------------------------------------------------- mimari sınırlar
 
-test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da yeni uç içermez; yalnızca completeChat kullanır', async () => {
+test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da uç içermez; yazarı yalnızca iç modüller ve Stüdyo hizmeti kullanır', async () => {
   const files = ['src/domain/ai/report/reportSectionPlan.js', 'src/domain/ai/report/reportWriterPrompt.js', 'src/domain/ai/report/reportDraft.js', 'src/server/ai/report/reportWriter.js'];
   const onprem = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/ai-model-registry.onprem.json'), 'utf8'));
   const models = new Set([...DEFAULT_AI_MODEL_REGISTRY.models, ...onprem.models].map((m) => m.id));
@@ -519,12 +519,16 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da y
     assert.doesNotMatch(body, /runToolSession|streamToolCompletion|streamChat\(|chatCompletion\(|fetch\(/u, file);
   }
   assert.match(fs.readFileSync(path.join(ROOT, 'src/server/ai/report/reportWriter.js'), 'utf8'), /gateway\.completeChat\(\{/u);
-  // Hiçbir uç ya da özellik modülü yazarı içe aktarmaz (yeni HTTP yüzeyi yok); yalnızca iç yazar modülleri birbirini içe aktarabilir.
+  // Hiçbir uç ya da tarayıcı modülü yazarı içe aktarmaz; yalnızca iç yazar modülleri birbirini içe aktarabilir. 4I-D
+  // Yönetici Rapor Stüdyosu'nun HTTP yüzeyi yazara yalnızca sunucu hizmeti üzerinden ulaşır: hizmet tek yazım çağrısını
+  // başlatır, varlık yükleyicisi kanonik stili yazar doğrulayıcısıyla denetler, düzeltme sözleşmesi taslak ayrıştırıcısının
+  // yinelenen anahtar denetimini ve yazar kanıt izdüşümünü paylaşır. Uç dosyaları bu listede değildir.
   const allowedInternalImporters = new Set([
     'src/domain/ai/report/reportSectionPlan.js',
     'src/domain/ai/report/reportWriterPrompt.js',
     'src/domain/ai/report/reportDraft.js',
-    'src/server/ai/report/reportWriter.js'
+    'src/server/ai/report/reportWriter.js',
+    'src/server/ai/report/reportStudioService.js'
   ]);
   // Ayrıştırıcılar doğrudan bildirilmediğinden, onları bildiren paketlerin (eslint, eslint-config-next) kendi
   // çözümleme bağlamından yüklenir; iç içe npm kurulumunda da kök düzeye taşınmaya güvenilmez.
@@ -538,9 +542,18 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da y
   const tsParser = await fromDeclaringPackage('eslint-config-next', '@typescript-eslint/parser');
   const writerModuleSpecifierRe = /report(?:Writer|Draft|SectionPlan|WriterPrompt)(?:\.[jt]s)?$/u;
   const docxFile = 'src/server/ai/report/reportDocx.js';
-  const docxContractImports = new Map([
-    ['../../../domain/ai/report/reportDraft.js', 'REPORT_DRAFT_LIMITS'],
-    ['../../../domain/ai/report/reportSectionPlan.js', 'REPORT_WRITING_CONTRACT']
+  const assetsFile = 'src/server/ai/report/reportStudioAssets.js';
+  const writerContractImports = new Map([
+    [docxFile, new Map([
+      ['../../../domain/ai/report/reportDraft.js', ['REPORT_DRAFT_LIMITS']],
+      ['../../../domain/ai/report/reportSectionPlan.js', ['REPORT_WRITING_CONTRACT']]
+    ])],
+    [assetsFile, new Map([['../../../domain/ai/report/reportSectionPlan.js', ['requireWriterStyle']]])],
+    ['src/domain/ai/report/reportRefinement.js', new Map([
+      ['./reportDraft.js', ['assertNoDuplicateJsonKeys', 'ReportDraftError']],
+      ['./reportSectionPlan.js', ['MAX_PARAGRAPHS_PER_SECTION', 'resolveWriterStyle']],
+      ['./reportWriterPrompt.js', ['projectEvidencePackageForWriter']]
+    ])]
   ]);
   const extractStringNode = (node) => {
     if (!node || typeof node !== 'object') return null;
@@ -575,10 +588,9 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da y
         && node.source && typeof node.source.value === 'string'
         && writerModuleSpecifierRe.test(node.source.value)
       ) {
-        const allowedBinding = docxContractImports.get(node.source.value);
-        if (filePath.split(path.sep).join('/') === docxFile && node.type === 'ImportDeclaration' && allowedBinding
-          && node.specifiers.length === 1 && node.specifiers[0].type === 'ImportSpecifier'
-          && node.specifiers[0].imported.name === allowedBinding) return;
+        const allowedBindings = writerContractImports.get(filePath.split(path.sep).join('/'))?.get(node.source.value);
+        if (node.type === 'ImportDeclaration' && allowedBindings && node.specifiers.length
+          && node.specifiers.every((specifier) => specifier.type === 'ImportSpecifier' && allowedBindings.includes(specifier.imported.name))) return;
         found = true;
         return;
       }
@@ -630,6 +642,8 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da y
   assert.equal(hasWriterModuleImport("import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';", docxFile), false);
   assert.equal(hasWriterModuleImport("import { REPORT_DRAFT_LIMITS, parseReportDraft } from '../../../domain/ai/report/reportDraft.js';", docxFile), true);
   assert.equal(hasWriterModuleImport("import { writeExecutiveReportDraft } from './reportWriter.js';", docxFile), true);
+  assert.equal(hasWriterModuleImport("import { requireWriterStyle } from '../../../domain/ai/report/reportSectionPlan.js';", assetsFile), false);
+  assert.equal(hasWriterModuleImport("import { writeExecutiveReportDraft } from './reportWriter.js';", assetsFile), true);
   const walk = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
   const importers = walk('src')
     .filter((file) => /\.(m?[jt]s|[jt]sx)$/u.test(file) && !allowedInternalImporters.has(file.split(path.sep).join('/')))
@@ -1115,6 +1129,13 @@ test('yazar ve ağ geçidi gerileme: kalite prototipi, kanıt anlık görüntüs
   await writer.writeExecutiveReportDraft({ evidencePackage: pkg, style, gateway: realGateway, revalidate: async () => true });
   assert.equal(providerCalls, 1);
   assert.deepEqual(capturedSampling, writer.REPORT_WRITER_SAMPLING);
+
+  const stopAtDispatch = new AbortController();
+  await assert.rejects(writer.writeExecutiveReportDraft({
+    evidencePackage: pkg, style, gateway: realGateway, revalidate: async () => true, signal: stopAtDispatch.signal,
+    onStage: (stage) => { if (stage === 'yazim_basladi') stopAtDispatch.abort(); }
+  }), { code: 'AI_CANCELLED' });
+  assert.equal(providerCalls, 1, 'Gönderim bildiriminde iptal edilen istek sağlayıcıya ulaşmamalıdır.');
 
   const gatewayInput = { profile: 'report.writer', messages: request.messages };
   await assert.rejects(realGateway.completeChat({

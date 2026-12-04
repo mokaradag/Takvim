@@ -1015,7 +1015,7 @@ function reportScopeRoster(db, params) {
   const rosterText = String(params.rosterText || '');
   const rosterHierarchyKey = String(params.rosterHierarchyKey || '');
   const rosterScopeType = String(params.rosterScopeType || '');
-  const isExecutiveTeamMode = ['all', 'team_level', 'team_name'].includes(mode);
+  const isExecutiveTeamMode = ['all', 'team_level', 'team_name', 'named_team', 'named_team_catalog'].includes(mode);
   const bySicil = new Map((db.people || []).map((person) => [Number(person.Sicil), person]));
   const raw = [];
   const pushPerson = (person, scopeType) => {
@@ -1023,10 +1023,10 @@ function reportScopeRoster(db, params) {
     raw.push({
       Sicil: Number(person.Sicil),
       DisplayName: person.DisplayName ? String(person.DisplayName).trim() : null,
-      Team: person.Team ? String(person.Team).trim() : null,
-      Unit: person.Unit ? String(person.Unit).trim() : null,
-      Department: person.Department ? String(person.Department).trim() : null,
-      Directorate: person.Directorate ? String(person.Directorate).trim() : null,
+      Team: String(person.Team ?? '').trim() || null,
+      Unit: String(person.Unit ?? '').trim() || null,
+      Department: String(person.Department ?? '').trim() || null,
+      Directorate: String(person.Directorate ?? '').trim() || null,
       ScopeType: scopeType
     });
   };
@@ -1052,9 +1052,11 @@ function reportScopeRoster(db, params) {
   const hasExactTeamMatch = mode === 'team_name'
     && eligible.some((row) => row.Team && fold(row.Team) === foldedText);
   const filtered = eligible.filter((row) => {
-    if (mode === 'all' || mode === 'team_level') return true;
+    if (mode === 'all' || mode === 'team_level' || mode === 'named_team_catalog' || mode === 'org_catalog') return true;
     if (mode === 'person_sicil') return row.Sicil === rosterSicil;
     if (mode === 'person_name') return Boolean(row.DisplayName && fold(row.DisplayName) === foldedText);
+    if (mode === 'admin_catalog') return isAdmin;
+    if (mode === 'named_team') return row.Team === rosterText.replace(/ +$/u, '');
     if (mode === 'team_name') {
       if (hasExactTeamMatch) return Boolean(row.Team && fold(row.Team) === foldedText);
       return Boolean(row.Unit && fold(row.Unit) === foldedText);
@@ -1083,8 +1085,42 @@ function reportScopeRoster(db, params) {
   for (const row of filtered) {
     if (!deduped.has(row.Sicil)) deduped.set(row.Sicil, row);
   }
-  const rows = [...deduped.values()].sort((a, b) => a.Sicil - b.Sicil);
+  const order = (row) => mode === 'all' && row.ScopeType === 'SELF' ? 0 : 1;
+  const rows = [...deduped.values()].sort((a, b) => order(a) - order(b) || a.Sicil - b.Sicil);
+  if (mode === 'named_team_catalog') {
+    const counts = new Map();
+    for (const { Team } of rows) if (Team) counts.set(Team, (counts.get(Team) ?? 0) + 1);
+    return [[...counts.keys()].sort().filter((team) => counts.get(team) <= params.catalogMaxMembers)
+      .slice(0, limit).map((Team) => ({ Team }))];
+  }
+  if (mode === 'org_catalog') {
+    const catalog = [];
+    for (const [index, ScopeType] of ['direktorluk', 'mudurluk', 'birim'].entries()) {
+      const counts = new Map();
+      for (const row of rows) {
+        const parts = [row.Directorate || '__unassigned__', row.Department || '', row.Unit || ''];
+        const key = parts.slice(0, index + 1).join('\u001f');
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      catalog.push(...[...counts.keys()].sort().filter((key) => counts.get(key) <= params.catalogMaxMembers)
+        .slice(0, params.catalogMaxRows).map((ScopeKey) => ({ ScopeType, ScopeKey })));
+    }
+    return [catalog.slice(0, limit)];
+  }
   return [rows.slice(0, limit)];
+}
+
+/** 4I-D Stüdyo yetkili proje seçenekleri: kapsamdaki etkin projeler, ada ve kimliğe göre sıralı, sınırlı. */
+function reportProjectOptions(db, params) {
+  const scope = scopeOf(db, { ...params, analysisMaxRows: undefined });
+  const rows = [];
+  for (const [id, access] of scope.projects.entries()) {
+    const project = projectRow(db, id);
+    if (!project) continue;
+    rows.push({ ProjectId: project.ProjectId, ProjectName: project.ProjectName, ProjectCode: project.ProjectCode, ...access });
+  }
+  rows.sort((a, b) => String(a.ProjectName || '').localeCompare(String(b.ProjectName || ''), 'tr-TR') || sqlGuidSortKey(a.ProjectId).localeCompare(sqlGuidSortKey(b.ProjectId)));
+  return [[{ Total: rows.length }], rows.slice(0, Number(params.maxProjectOptions))];
 }
 
 function reportProjectSelectors(db, params) {
@@ -1479,6 +1515,7 @@ const HANDLERS = Object.freeze({
   'report-note-audit': reportNoteAudit,
   'report-scope-roster': reportScopeRoster,
   'report-project-selectors': reportProjectSelectors,
+  'report-project-options': reportProjectOptions,
   'report-dependencies': reportDependencies,
   'report-activity-summary': reportActivitySummary,
   'task-detail': taskDetail,

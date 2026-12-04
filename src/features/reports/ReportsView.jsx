@@ -1,6 +1,7 @@
 'use client';
 import { TaskActivitiesView } from './TaskActivitiesView.jsx';
 import React, { useMemo as useMemo2, useState as useState2 } from 'react';
+import { studioEnabledInDocument } from '../../lib/runtimeFeatures.js';
 import { Icons } from '../../components/icons';
 import { PRIORITIES, normalizePriorityId } from '../../domain/constants';
 import { parseDate, fmt, fmtAxisDate, addDays, diffDays, startOfWeek, endOfWeek, today } from '../../scheduling/dates';
@@ -12,6 +13,7 @@ import { useTasks } from '../../state/hooks';
 import { selectOverdueAging } from '../dashboard/planHealth.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
+import StudioLazyPanel from './StudioLazyPanel.jsx';
 import {
   DEFAULT_DATE_RANGE_PRESET,
   describeDateRange,
@@ -20,14 +22,23 @@ import {
 } from '../shared/dateRangeFilter.js';
 
 /* Rapor görünümü.*/
-const REPORT_TABS = [{ id: 'performance', label: 'Performans' }, { id: 'activities', label: 'Görev Hareketleri' }];
+const BASE_REPORT_TABS = [{ id: 'performance', label: 'Performans' }, { id: 'activities', label: 'Görev Hareketleri' }];
+// Yönetici Rapor Stüdyosu (4I-D) yalnızca sekmesi ilk açıldığında yüklenir; diğer rapor sekmelerinin paketine girmez.
+const loadExecutiveReportStudio = () => import('../ai/reports/executive/ExecutiveReportStudio.jsx');
 
 export function ReportsView() {
   const [tab, setTab] = useState2('performance');
   const [activityVisited, setActivityVisited] = useState2(false);
+  const [studioVisited, setStudioVisited] = useState2(false);
+  const [studioEnabled] = useState2(() => studioEnabledInDocument());
+  const REPORT_TABS = studioEnabled ? [...BASE_REPORT_TABS, { id: 'executive', label: 'Yönetici Raporu' }] : BASE_REPORT_TABS;
   const tabsRef = React.useRef(null);
   const moduleRef = React.useRef(null);
-  const select = (id) => { setTab(id); if (id === 'activities') setActivityVisited(true); };
+  const select = (id) => {
+    setTab(id);
+    if (id === 'activities') setActivityVisited(true);
+    if (id === 'executive') setStudioVisited(true);
+  };
 
   // Sekme şeridi donar; tarih şeridi onun ALTINA yapışır. Yükseklik yazı
   // ölçeğiyle değiştiği için sabit bir değer yerine ölçülür.
@@ -49,9 +60,10 @@ export function ReportsView() {
         aria-controls={`report-panel-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
         onClick={() => select(item.id)} onKeyDown={(event) => {
           let next;
-          if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') next = 1 - index;
+          if (event.key === 'ArrowRight') next = (index + 1) % REPORT_TABS.length;
+          if (event.key === 'ArrowLeft') next = (index - 1 + REPORT_TABS.length) % REPORT_TABS.length;
           if (event.key === 'Home') next = 0;
-          if (event.key === 'End') next = 1;
+          if (event.key === 'End') next = REPORT_TABS.length - 1;
           if (next == null) return;
           event.preventDefault(); select(REPORT_TABS[next].id);
           tabsRef.current?.querySelectorAll('[role="tab"]')[next]?.focus();
@@ -61,6 +73,11 @@ export function ReportsView() {
     <div role="tabpanel" id="report-panel-activities" aria-labelledby="report-tab-activities" hidden={tab !== 'activities'}>
       {activityVisited && <TaskActivitiesView active={tab === 'activities'} />}
     </div>
+    {studioEnabled && <div role="tabpanel" id="report-panel-executive" aria-labelledby="report-tab-executive" hidden={tab !== 'executive'}>
+      {studioVisited && <StudioLazyPanel load={loadExecutiveReportStudio} errorTitle="Stüdyo yüklenemedi"
+        fallback={<div className="ers-loading" role="status"><progress aria-hidden="true" /><span>Stüdyo yükleniyor…</span></div>}
+        panelProps={{ active: tab === 'executive' }} />}
+    </div>}
   </div>;
 }
 

@@ -334,7 +334,8 @@ test('Gövdeye taşınan pencere tema kapsamını ve kök değişkenlerini devra
 function stylesheets() {
   const paths = [...read('src/app/layout.js').matchAll(/^import '\.\/(.+\.css)';$/gm)].map((match) => `src/app/${match[1]}`);
   assert.ok(paths.includes('src/app/globals.css') && paths.includes('src/app/styles/features.css'), 'kök yerleşimin biçim dosyaları bulunur');
-  return [...paths, 'src/app/styles/assistant.css'].map((path) => [path, postcss.parse(read(path))]);
+  // Tembel yüklenen yüzeylerin biçim dosyaları (Bilgin paneli, Yönetici Rapor Stüdyosu) da katman sözleşmesine girer.
+  return [...paths, 'src/app/styles/assistant.css', 'src/app/styles/executive-report.css'].map((path) => [path, postcss.parse(read(path))]);
 }
 
 /**
@@ -523,6 +524,7 @@ const TRAP_LAYERS = {
   'src/components/shell/ProjectCreateDialog.jsx': [['--z-modal', null]],
   'src/components/shell/WelcomeScreen.jsx': [['--z-modal', 'welcome-backdrop']],
   'src/features/ai/assistant/RotaAssistant.jsx': [['--z-drawer', 'rota-assistant']],
+  'src/features/ai/reports/executive/StudioWorkspace.jsx': [['--z-drawer', 'ers-panel'], ['--z-modal', 'ers-modal-backdrop']],
   'src/features/assignment-coordination/AssignmentCoordinationDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/calendar/CalendarView.jsx': [['--z-modal', 'day-expand-backdrop']],
   'src/features/dashboard/KpiTaskModal.jsx': [['--z-modal', 'schedule-modal-layer']],
@@ -580,9 +582,34 @@ test('Her odak tuzağının önceliği yüzeyinin CSS katmanına eşittir', () =
       }
       assert.match(source, new RegExp(`\\b${className}\\b`), `${path} yüzeyi ${className} sınıfını kullanır`);
       const declared = subjectValues(sheets, className, 'z-index').map(({ value }) => value);
-      assert.ok(declared.includes(`var(${token})`), `${className} katmanı ${token} (${declared})`);
+      if (['ers-panel', 'ers-modal-backdrop'].includes(className)) {
+        assert.deepEqual([...new Set(declared)], [`var(${token})`], `${className} için çakışan bir katman tanımlanamaz`);
+      } else {
+        assert.ok(declared.includes(`var(${token})`), `${className} katmanı ${token} (${declared})`);
+      }
     }
   }
+  let narrowDrawer;
+  const narrowPositions = [];
+  for (const [, root] of sheets) {
+    root.walkAtRules('media', (media) => {
+      const width = /\(max-width:\s*(\d+)px\)/u.exec(media.params);
+      if (!width || Number(width[1]) > 1400) return;
+      media.walkRules((rule) => {
+        if (rule.selectors.some((selector) => targetsClass(selector, 'ers-panel'))) {
+          rule.each((node) => { if (node.type === 'decl' && node.prop === 'position') narrowPositions.push(node.value); });
+        }
+        if (media.params !== '(max-width: 1400px)') return;
+        if (!rule.selectors.includes('.ers-panel')) return;
+        if (rule.nodes.some((node) => node.prop === 'position' && node.value === 'fixed')) narrowDrawer = rule;
+      });
+    });
+  }
+  assert.ok(narrowDrawer?.nodes.some((node) => node.prop === 'z-index' && node.value === 'var(--z-drawer)'));
+  assert.deepEqual([...new Set(narrowPositions)], ['fixed'], 'dar düzende daha sonraki bildirimler açık çekmecenin sabit konumunu bozmamalı');
+  const openDrawerPositions = subjectValues(sheets, 'ers-panel', 'position')
+    .filter(({ at }) => at.includes('.ers-workspace.has-panel'));
+  assert.ok(openDrawerPositions.every(({ value }) => value === 'fixed'), 'açık çekmece sabit konumunu korur');
 });
 
 /* ── Tuzaklar arası klavye ve odak sahipliği ────────────────── */

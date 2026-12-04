@@ -1,10 +1,16 @@
 import 'server-only';
 import {
   formatIstanbulTimestamp,
+  isReportTaskRiskFloor,
+  matchesReportTaskSelection,
   normalizeReportNow,
   REPORT_EVIDENCE_LIMITS,
+  REPORT_EVIDENCE_TIMEOUT_MS,
+  REPORT_EXACT_DIRECTORATE_PREFIX,
+  REPORT_NAMED_TEAM_PREFIX,
   REPORT_EVIDENCE_SCHEMA,
   REPORT_REQUEST_LIMITS,
+  REPORT_TEAM_SCOPE_ALIASES,
   ReportRequestError,
   validateExecutiveReportRequest
 } from '../../../domain/ai/report/reportRequest.js';
@@ -78,20 +84,8 @@ const ORG_LEVEL_META = Object.freeze({
   direktorluk: Object.freeze({ field: 'directorate', orgLevel: 'directorate', rosterMode: 'org_directorate', teamLevel: 'directorate', sqlTeamLevel: TEAM_LEVELS.directorate })
 });
 
-const TEAM_LEVEL_ALIASES = Object.freeze({
-  unit: TEAM_LEVELS.unit,
-  birim: TEAM_LEVELS.unit,
-  department: TEAM_LEVELS.department,
-  mudurluk: TEAM_LEVELS.department,
-  'müdürlük': TEAM_LEVELS.department,
-  directorate: TEAM_LEVELS.directorate,
-  direktorluk: TEAM_LEVELS.directorate,
-  'direktörlük': TEAM_LEVELS.directorate
-});
-
-// `foldText` Türkçe diakritikleri kaldırdığından tam ekip takma adları normalleştirilmiş biçimde tutulur.
-const FULL_TEAM_ALIASES = new Set(['ekibim', 'tum_ekip', 'tum ekip', 'team']);
-const REPORT_SCOPE_ROSTER_MAX_ROWS = 500;
+export const REPORT_SCOPE_ROSTER_MAX_ROWS = 500;
+export const REPORT_SCOPE_ROSTER_LIMIT_REASON = 'REPORT_SCOPE_ROSTER_LIMIT';
 const REPORT_DEPENDENCIES_MAX_ROWS = 1000;
 const SQL_INT_MAX = 2147483647;
 
@@ -189,13 +183,13 @@ function canonicalOrgDisambiguationKey(member, orgLevel) {
 }
 
 /** Model-görünür kapsamlarda kontrol karakteri (\u001F) olmadan ve paket tavanı içinde okunur kurumsal yol etiketi üretir. */
-function formatModelSafeOrgLabel(raw) {
-  const joined = String(raw || '')
+function formatModelSafeOrgLabel(raw, level) {
+  const parts = String(raw || '')
     .split(ORGANIZATION_PATH_SEPARATOR)
-    .map((part) => (part === UNASSIGNED_DIRECTORATE ? UNASSIGNED_DIRECTORATE_LABEL : part))
-    .filter((part) => part.length > 0)
-    .join(' > ');
-  return clampModelSafeLabel(joined, REPORT_REQUEST_LIMITS.maxOrgPathLength);
+    .map((part) => (part === UNASSIGNED_DIRECTORATE ? UNASSIGNED_DIRECTORATE_LABEL : part));
+  const missingLabel = { mudurluk: 'Müdürlük tanımsız', birim: 'Birim tanımsız' }[level];
+  if (missingLabel && parts.at(-1) === '') parts[parts.length - 1] = missingLabel;
+  return clampModelSafeLabel(parts.filter(Boolean).join(' > '), REPORT_REQUEST_LIMITS.maxOrgPathLength);
 }
 
 // eslint-disable-next-line no-control-regex -- model-görünür kapsam etiketlerindeki geçersiz iç denetim karakterleri bilinçli olarak temizlenir
@@ -229,11 +223,29 @@ function clampReportLimits(rawLimits = {}) {
   };
 }
 
+/** Yetkili kadroda eş adları, belgeye sicil taşımadan ayırır. */
+export function studioPersonScopeOrdinals(members) {
+  const groups = new Map();
+  for (const { sicil, name } of members) {
+    if (!name) continue;
+    const key = name.normalize('NFC');
+    const group = groups.get(key) ?? new Set();
+    group.add(sicil);
+    groups.set(key, group);
+  }
+  const ordinals = new Map();
+  for (const group of groups.values()) {
+    if (group.size < 2) continue;
+    [...group].sort((left, right) => left - right).forEach((sicil, index) => ordinals.set(sicil, index + 1));
+  }
+  return ordinals;
+}
+
 /**
  * İstek kapsamını güvenilir oturumun yetkili sınırları içinde çözer.
  * Yetkisiz, kesik veya belirsiz proje, kişi, ekip ya da örgüt birimi seçimini kapalı reddeder.
  */
-async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedRequest }) {
+async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedRequest, studioTeamSelectors }) {
   const { tur, kimlikler } = normalizedRequest.kapsam;
 
   if (tur === 'proje' || tur === 'projeler') {
@@ -325,8 +337,15 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
     });
   }
 
-  const requested = kimlikler[0];
+  const explicitTeam = studioTeamSelectors && tur === 'ekip' && kimlikler[0].startsWith(REPORT_NAMED_TEAM_PREFIX);
+  const exactDirectorate = studioTeamSelectors && tur === 'direktorluk' && kimlikler[0].startsWith(REPORT_EXACT_DIRECTORATE_PREFIX);
+  const selectorPrefix = explicitTeam ? REPORT_NAMED_TEAM_PREFIX : exactDirectorate ? REPORT_EXACT_DIRECTORATE_PREFIX : '';
+  const requested = kimlikler[0].slice(selectorPrefix.length);
   const folded = foldText(requested);
+  const teamAlias = tur === 'ekip' && !explicitTeam && Object.hasOwn(REPORT_TEAM_SCOPE_ALIASES, folded)
+    ? REPORT_TEAM_SCOPE_ALIASES[folded] : null;
+  const requestedLevel = TEAM_LEVELS[teamAlias] ?? null;
+  const fullTeam = teamAlias === 'all';
   const numericPersonMatch = (() => {
     if (tur !== 'kisi' || !/^\d+$/u.test(requested)) return null;
     const num = Number(requested);
@@ -339,7 +358,7 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
   })();
 
   const isCanonicalOrgSelector = ORG_LEVEL_META[tur]
-    ? (requested.includes(ORGANIZATION_PATH_SEPARATOR) || (tur === 'direktorluk' && requested === UNASSIGNED_DIRECTORATE))
+    ? (exactDirectorate || requested.includes(ORGANIZATION_PATH_SEPARATOR) || (tur === 'direktorluk' && requested === UNASSIGNED_DIRECTORATE))
     : false;
 
   const rosterQuery = (() => {
@@ -349,10 +368,9 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
         : { mode: 'person_name', includeSelf: true, text: requested };
     }
     if (tur === 'ekip') {
-      const requestedLevel = Object.hasOwn(TEAM_LEVEL_ALIASES, folded) ? TEAM_LEVEL_ALIASES[folded] : null;
       if (requestedLevel) return { mode: 'team_level', includeSelf: false, scopeType: requestedLevel };
-      if (FULL_TEAM_ALIASES.has(folded)) return { mode: 'all', includeSelf: false };
-      return { mode: 'team_name', includeSelf: false, text: requested };
+      if (fullTeam) return { mode: 'all', includeSelf: false };
+      return { mode: explicitTeam ? 'named_team' : 'team_name', includeSelf: false, text: requested };
     }
     const meta = ORG_LEVEL_META[tur];
     return {
@@ -370,7 +388,8 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
   }));
   if (rosterResult.truncated) {
     throw new ToolError(TOOL_ERROR_CODES.RESULT_TOO_LARGE, {
-      message: 'Seçilen kapsamdaki yetkili kadro desteklenen analiz sınırını aşıyor.'
+      message: 'Seçilen kapsamdaki yetkili kadro desteklenen analiz sınırını aşıyor.',
+      details: [REPORT_SCOPE_ROSTER_LIMIT_REASON]
     });
   }
   const members = rosterResult.members;
@@ -398,6 +417,14 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
       });
     }
     const isSelf = target.sicil === Number(auth.sicil);
+    let personScopeOrdinal = null;
+    if (studioTeamSelectors && numericPersonMatch != null && target.name && (auth.isExecutive || auth.isSystemAdmin)) {
+      // Aynı adın yetkili kadrodaki sırası yalnızca kapakta kullanılır. Sicil, kanıt ve belge dışındadır.
+      const namesakes = await turn.sql(signal, (executor) => readReportScopeRoster(executor, scope, {
+        maxRows: REPORT_SCOPE_ROSTER_MAX_ROWS, mode: 'person_name', includeSelf: true, text: target.name
+      }));
+      personScopeOrdinal = studioPersonScopeOrdinals(namesakes.members).get(target.sicil) ?? null;
+    }
     return {
       tur,
       projectIds: [],
@@ -407,20 +434,20 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
       teamLevel: null,
       allowedAssigneeSicils: new Set([target.sicil]),
       targetPerson: target,
+      personScopeOrdinal,
       scopeSummary: null
     };
   }
 
   if (tur === 'ekip') {
     const managed = members.filter((member) => member.sicil !== Number(auth.sicil) && member.scopeType !== 'SELF');
-    const requestedLevel = Object.hasOwn(TEAM_LEVEL_ALIASES, folded) ? TEAM_LEVEL_ALIASES[folded] : null;
     let matchedMembers;
-    if (requestedLevel || FULL_TEAM_ALIASES.has(folded)) {
+    if (requestedLevel || fullTeam) {
       matchedMembers = managed;
     } else {
-      const teamMatches = managed.filter((member) => member.team && foldText(member.team) === folded);
+      const teamMatches = managed.filter((member) => member.team && (explicitTeam ? member.team === requested : foldText(member.team) === folded));
       const unitMatches = managed.filter((member) => member.unit && foldText(member.unit) === folded);
-      if (teamMatches.length > 0) {
+      if (explicitTeam || teamMatches.length > 0) {
         matchedMembers = teamMatches;
       } else {
         const distinctUnitKeys = new Set(unitMatches.map((member) => canonicalOrgDisambiguationKey(member, 'unit')));
@@ -447,6 +474,7 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
       teamLevel: requestedLevel,
       allowedAssigneeSicils: allowedSicils,
       teamLabel: requested,
+      explicitTeam,
       scopeSummary: null
     };
   }
@@ -487,7 +515,7 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
     personSicil: null,
     teamLevel: null,
     allowedAssigneeSicils: allowedSicils,
-    orgUnitLabel: formatModelSafeOrgLabel(requested),
+    orgUnitLabel: formatModelSafeOrgLabel(requested, tur),
     scopeSummary: null
   };
 }
@@ -584,6 +612,8 @@ function prioritizeTasks({
  */
 function finalizeBoundedPackage({
   baseMeta,
+  taskSelectionSummary = null,
+  riskFloorCount = 0,
   coreMetrics,
   secondaryMetrics,
   activitySummaryItem,
@@ -630,7 +660,7 @@ function finalizeBoundedPackage({
   ));
 
   // Çok projeli dar bütçelerde proje kırılım ölçüleri en öncelikli görevleri tamamen aç bırakmaz.
-  const reservedTopTasks = Math.min(taskCandidates.length, 5);
+  const reservedTopTasks = Math.min(taskCandidates.length, Math.max(5, taskCandidates.filter((task) => task._riskFloor).length));
   const droppable = [
     ...taskCandidates.slice(0, reservedTopTasks),
     ...secondaryMetrics,
@@ -677,7 +707,7 @@ function finalizeBoundedPackage({
       const raw = rawItems[index];
       const {
         _kind, _metricKey, _taskId, _projectId, _auditId, _dedupeKey,
-        _versionIdentity, _precededByGap, _taskPriorityRank, _selectionOrder, ...clean
+        _versionIdentity, _precededByGap, _taskPriorityRank, _selectionOrder, _riskFloor, _riskFloorException, ...clean
       } = raw;
       const item = { id, ...clean };
       if (item.tur === 'gorev' && _taskId) {
@@ -757,10 +787,17 @@ function finalizeBoundedPackage({
           disarida_kalan: omittedTasks,
           kesildi: omittedTasks > 0 || !factsComplete
         },
+        // Anlatı seçimi açıkça kayda geçer; seçili alt küme hiçbir yerde kapsamın tamamı gibi sunulmaz.
+        ...(taskSelectionSummary ? { gorev_secimi: {
+          ...taskSelectionSummary,
+          odaklar: [...taskSelectionSummary.odaklar],
+          risk_tabani_dahil: retainedTasks.filter((task) => task._riskFloorException).length,
+          risk_tabani_disarida: riskFloorCount - retainedTasks.filter((task) => task._riskFloor).length
+        } } : {}),
         notlar: noteCompleteness.riza
-          ? (omittedNotes > 0
+          ? ((taskSelectionSummary?.secim_disi > 0 ? 'Anlatı için seçilen görevlerde ' : '') + (omittedNotes > 0
             ? `${includedNotes > 0 ? `ilk ${includedNotes} not` : '0 not'} (${omittedNotes} not sınır nedeniyle dışarıda)${effectiveNotesWithoutTasks != null && effectiveNotesWithoutTasks > 0 ? `; ${effectiveNotesWithoutTasks} görev notsuz` : ''}${noteAuditIncomplete ? '; denetim/not okuması kesik veya eksik' : ''}`
-            : noteCompleteness.metin)
+            : noteCompleteness.metin))
           : 'hariç (rıza yok)',
         not_ozeti: {
           riza: noteCompleteness.riza,
@@ -855,7 +892,8 @@ export async function buildExecutiveReportEvidence({
   today = null,
   signal = null,
   limits = REPORT_EVIDENCE_LIMITS,
-  toolLimits = TOOL_LIMITS,
+  studioTeamSelectors = false,
+  toolLimits = {},
   getPool,
   loadAuthorization,
   gate,
@@ -870,11 +908,11 @@ export async function buildExecutiveReportEvidence({
   const cutOffMs = cutOffDate.getTime();
   const snapshotDay = businessDate(cutOffDate);
   const resolvedToday = today ?? snapshotDay;
-  const normalizedRequest = validateExecutiveReportRequest(request, { now: cutOffDate, today: resolvedToday });
+  const normalizedRequest = validateExecutiveReportRequest(request, { now: cutOffDate, today: resolvedToday, studioTeamSelectors });
   const veriAni = formatIstanbulTimestamp(cutOffDate);
   const consentAtStart = normalizedRequest.notlar;
 
-  const effectiveToolLimits = { ...TOOL_LIMITS, ...toolLimits };
+  const effectiveToolLimits = { ...TOOL_LIMITS, maxToolPhaseMs: REPORT_EVIDENCE_TIMEOUT_MS, ...toolLimits };
   const deadline = createAiDeadline({
     timeoutMs: effectiveToolLimits.maxToolPhaseMs,
     parentSignal: signal,
@@ -918,7 +956,8 @@ export async function buildExecutiveReportEvidence({
       auth,
       scope,
       signal: effectiveSignal,
-      normalizedRequest
+      normalizedRequest,
+      studioTeamSelectors
     });
     effectiveSignal.throwIfAborted();
 
@@ -1272,13 +1311,56 @@ export async function buildExecutiveReportEvidence({
       dependencyMap
     });
 
+    // 7b. 4I-D anlatı görev seçimi YALNIZCA ayrıntılı anlatı kanıtını (görev ve not) daraltır; toplu ölçüler,
+    // türetimler, tablolar ve grafik aşağıda bütün yetkili görünür görevlerden hesaplanmaya devam eder.
+    // Hedef tarihi geçmiş yüksek/kritik açık görevler seçimden bağımsız olarak anlatı kanıtında kalır.
+    const taskSelection = normalizedRequest.gorev_secimi ?? null;
+    const selectionFlags = (task) => ({
+      priority: task._postCutoffModified ? null : task.priority,
+      completedInPeriod: task._completedInPeriod === true,
+      open: !task._postCutoffModified && task.status !== 'done',
+      overdue: task._overdue === true,
+      dueSoon: task._dueSoon === true,
+      milestone: !task._postCutoffModified && task.milestone === true
+    });
+    let selectionMatched = prioritizedTasks.length;
+    let selectionRiskFloor = 0;
+    const narrativeTasks = taskSelection
+      ? prioritizedTasks.filter((task) => {
+        const flags = selectionFlags(task);
+        if (matchesReportTaskSelection(flags, taskSelection)) return true;
+        if (isReportTaskRiskFloor(flags)) {
+          selectionRiskFloor += 1;
+          return true;
+        }
+        return false;
+      })
+      : prioritizedTasks;
+    if (taskSelection) selectionMatched = narrativeTasks.length - selectionRiskFloor;
+    const taskSelectionSummary = taskSelection
+      ? Object.freeze({
+        oncelik: taskSelection.oncelik,
+        odaklar: [...taskSelection.odaklar],
+        kapsamdaki_gorev: prioritizedTasks.length,
+        secime_uyan: selectionMatched,
+        risk_tabani: selectionRiskFloor,
+        secim_disi: prioritizedTasks.length - narrativeTasks.length
+      })
+      : null;
+
+    const floorTasks = taskSelection ? narrativeTasks.filter((task) => isReportTaskRiskFloor(selectionFlags(task))) : [];
+    const floorTaskIds = new Set(floorTasks.map((task) => task.id));
+    const orderedNarrativeTasks = taskSelection
+      ? [...floorTasks, ...narrativeTasks.filter((task) => !floorTaskIds.has(task.id))]
+      : narrativeTasks;
+
     // 8. Açık `notlar: dahil` rızası varsa zengin görev notlarını ve MR_AuditLog sürümlerini oku.
     noteCollection = await collectReportNotes({
       turn,
       scope,
       signal: effectiveSignal,
       consent: consentAtStart,
-      prioritizedTasks,
+      prioritizedTasks: orderedNarrativeTasks,
       period: normalizedRequest.donem,
       cutOffUtc: cutOffDate,
       factsTruncated: !factsComplete || hasPostCutoffScopeLoss,
@@ -1579,7 +1661,7 @@ export async function buildExecutiveReportEvidence({
 
     // 10. Önceliklendirilmiş görev kanıtlarını kur.
     const maxTasks = effectiveLimits.maxSelectedTasks;
-    const selectedTasks = prioritizedTasks.slice(0, maxTasks);
+    const selectedTasks = orderedNarrativeTasks.slice(0, maxTasks);
     const taskCandidates = selectedTasks.map((task) => {
       const project = projects.get(task.projectId);
       const deps = dependencyMap.get(task.id);
@@ -1589,8 +1671,11 @@ export async function buildExecutiveReportEvidence({
         completedProjectId && (completedProjectId !== task.projectId || task._postCutoffModified)
       );
       const completedProjectLabel = shouldEmitCompletedProject ? projectLabelOf(completedProjectId) : null;
+      const isFloorTask = floorTaskIds.has(task.id);
       const taskItemObj = {
         _taskId: task.id,
+        _riskFloor: isFloorTask,
+        _riskFloorException: isFloorTask && !matchesReportTaskSelection(selectionFlags(task), taskSelection),
         tur: 'gorev',
         kaynak: 'rota_task_search',
         gorev: task.id,
@@ -1771,7 +1856,7 @@ export async function buildExecutiveReportEvidence({
         ? [resolvedScope.orgUnitLabel]
         : (resolvedScope.tur === 'proje' || resolvedScope.tur === 'projeler') && resolvedScope.projectIds.length > 0
           ? projectScopeLabels()
-          : [...normalizedRequest.kapsam.kimlikler];
+          : resolvedScope.explicitTeam ? [resolvedScope.teamLabel] : [...normalizedRequest.kapsam.kimlikler];
 
     // 13. Kanonik paketi sınırlar içinde oluştur.
     const evidencePackage = finalizeBoundedPackage({
@@ -1785,7 +1870,8 @@ export async function buildExecutiveReportEvidence({
           },
           kapsam: {
             tur: normalizedRequest.kapsam.tur,
-            kimlikler: modelSafeScopeIds
+            kimlikler: modelSafeScopeIds,
+            ...(resolvedScope.explicitTeam ? { secici: 'ekip_adi' } : {})
           },
           ayrinti: normalizedRequest.ayrinti,
           odak: normalizedRequest.odak,
@@ -1799,10 +1885,13 @@ export async function buildExecutiveReportEvidence({
                 ad: normalizedRequest.karsilastirma_donemi.ad
               }
             }
-            : {})
+            : {}),
+          ...(taskSelection ? { gorev_secimi: { oncelik: taskSelection.oncelik, odaklar: [...taskSelection.odaklar] } } : {})
         },
         veri_ani: veriAni
       },
+      taskSelectionSummary,
+      riskFloorCount: floorTasks.length,
       coreMetrics,
       secondaryMetrics,
       activitySummaryItem,
@@ -1820,7 +1909,8 @@ export async function buildExecutiveReportEvidence({
       dependencyCoverage,
       dependencyTruncated,
       undatedDoneCount,
-      totalEligibleTasks: prioritizedTasks.length,
+      // Seçim dışı kalan görevler boyut kırpması değildir: uygun görev sayısı seçilmiş anlatı alt kümesidir.
+      totalEligibleTasks: narrativeTasks.length,
       taskReadTruncated: Boolean(taskFactsResult.truncated),
       rosterTruncated,
       snapshotConsistent,
@@ -1918,17 +2008,26 @@ export async function buildExecutiveReportEvidence({
       }
     }
 
+    const renderedProjectCodes = new Set(scopeCodes);
+    for (const item of evidencePackage.kanitlar) {
+      if (item.tur === 'olcu') for (const code of item.kapsam ?? []) renderedProjectCodes.add(code);
+      if (item.tur === 'gorev' && !item.kesit_sonrasi_degisti) renderedProjectCodes.add(item.proje);
+    }
     // Sunucuya ait yetki ve ölçüm bağlamı model girdisinden ayrı döndürülür (Mimari §5).
     const serverContext = Object.freeze({
       sicil: trustedSicil,
       authorizationEpoch: initialEpoch,
       consent: consentAtStart,
+      ...(resolvedScope.personScopeOrdinal ? { personScopeOrdinal: resolvedScope.personScopeOrdinal } : {}),
       projectAccessLevels: Object.freeze(
         [...projects.values()].map((project) => Object.freeze({
           projectId: project.projectId,
           level: project.accessLevel === 'FULL' ? 'FULL' : (project.readGrant ? 'READ' : 'PARTIAL')
         }))
       ),
+      projectLabels: Object.freeze(Object.fromEntries([...allPackageProjects.values()]
+        .map((project) => [projectLabelOf(project.projectId), project.name])
+        .filter(([code, name]) => name && renderedProjectCodes.has(code)))),
       stats: Object.freeze(turn.stats())
     });
 

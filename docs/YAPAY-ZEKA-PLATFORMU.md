@@ -1602,6 +1602,18 @@ AI trafiğinde rolling overlap veya etkin-etkin failover kullanmayın.
 Bu şart, süreç içi üretim hakkı ve silme iptalinin aynı yerde uygulanmasını sağlar;
 çok örnekli destek için önce paylaşılan üretim kirası ve iptal koordinasyonu gerekir.
 
+**Yönetici Rapor Stüdyosu (Aşama 4I-D).** `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED=true` ve nitelendirilmiş
+`report.writer` veya `report.writer.quality` profil eşlemesiyle açılır. `Otomatik` seçimi `report.writer` gerektirir.
+Yalnızca kalite profili eşliyse Gelişmiş seçenekler bölümünden `Yüksek kalite` seçilir.
+Uçları `/api/mergen-rota/ai/reports/executive/*` altındadır (seçenekler,
+taslak üretimi ve kendi taslak listesi, taslak okuma/kaydetme/silme, düzeltme, onay, belge). Taslaklar kalıcı
+saklanmaz: süreç belleğinde kullanıcı başına en çok 3, süreç başına en çok 64 taslak, en çok 60 dakika tutulur ve
+süre, yetki ya da kanıt değişiminde içerikleriyle silinir. Bu nedenle Stüdyo uçları da yukarıdaki tek süreç kuralına
+tabidir. Çok örnekli dağıtımda isteği başka bir süreç karşılarsa taslak bulunamaz. Raporu yeniden oluşturmak önceki düzenlemeleri,
+incelemeleri ve onayı geri getirmez (bkz. `docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md` §13.5). Rapor başına model çağrısı 1'dir (yazım);
+düzeltme yalnızca yöneticinin açık isteğiyle, taslak başına en çok 12 kez ve her biri tek çağrıdır; otomatik yeniden
+deneme yoktur.
+
 1. 0016 uygulanmış veritabanının yedeğini alın.
 2. `database/MR_Upgrade_0017_Ai_Assistant_Conversations.sql` betiğini
    çalıştırın (yinelenebilir; 0016 yoksa durur; var olan tabloların yapısını

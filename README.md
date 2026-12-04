@@ -25,6 +25,10 @@ saklanır; örnek verilerle deneme için ayrı bir Demo Kipi bulunur.
   kuyruklar, olaylar, entegrasyonlar ve aktif kullanıcı görünümü.
 - **Bilgin / Rota AI:** kurum içi modelle sohbet ve etkinleştirildiğinde
   kullanıcının yetkili Rota verisinden kanıta dayalı, salt okunur yanıtlar.
+- **Yönetici Rapor Stüdyosu (Bilgin):** Raporlar → Yönetici Raporu; yetkili
+  kapsamdan kurumsal rapor yapılandırma, anlatı üretimi, zengin metin düzenleme,
+  bölüm incelemesi, açık onay ve Word belgesi indirme
+  (`MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED`, varsayılan kapalı).
 
 Bilgin varsayılan olarak kapalıdır (`MERGEN_ROTA_AI_ENABLED=false`). Rota
 verisi araçları ayrıca `MERGEN_ROTA_AI_TOOLS_ENABLED` ile açılır. Planlayıcı,
@@ -224,6 +228,7 @@ Türkçe ASCII düzenini, teknik tanımlayıcılar özgün yazımını korur.
 | AI veri araçları ve kanıt | [AI Alan Araçları](docs/YAPAY-ZEKA-ALAN-ARACLARI.md) |
 | AI planlama, anlamsal erişim ve nitelendirme | [AI Anlamsal Katmanı](docs/YAPAY-ZEKA-ANLAMSAL-KATMAN.md) |
 | Bilgin yönetim analizi yol haritası (Aşama F–K) | [Yol Haritası](docs/BILGIN-YONETIM-ANALIZI-YOL-HARITASI.md) · [Kabul Matrisi](docs/BILGIN-ANALIZ-KABUL-MATRISI.md) |
+| Bilgin yönetici raporları ve Stüdyo (Aşama 4I) | [Mimari](docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md) · [Yol Haritası](docs/BILGIN-4I-UYGULAMA-YOL-HARITASI.md) |
 | Kullanım kipleri ve arayüz | [Temel Kip ve Arayüz](docs/TEMEL-KIP-VE-ARAYUZ.md) · [Biçimlendirme Mimarisi](docs/ARAYUZ-BICIMLENDIRME-MIMARISI.md) |
 | SSO ve oturum açılışı | [Keycloak SSO](docs/KEYCLOAK-SSO.md) · [Otomatik Oturum Önyüklemesi](docs/OTOMATIK-KURUMSAL-OTURUM-ONYUKLEMESI.md) |
 | Ters vekil ve üretim yolu | [NGINX Dağıtımı](docs/NGINX-ROTA-ON-EKI.md) |

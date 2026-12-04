@@ -5511,3 +5511,79 @@ test('tarihsel bağımlılık silme: öncül görev üretim silme yoluyla silini
     assert.equal(after.hasPostCutoffChange, true);
   });
 });
+
+test('görev ve not kanıtı aynı sınırlı dilimde geciken yüksek riskli görevi korur', async () => {
+  const tasks = Array.from({ length: 3 }, (_, index) => {
+    const risk = index === 2;
+    return {
+      TaskId: `61000000-0000-4000-8000-${String(950 + index).padStart(12, '0')}`,
+      ProjectId: P.MELTEM,
+      Title: risk ? 'Geciken çalışma' : `Tamamlanan çalışma ${index + 1}`,
+      Status: risk ? 'in-progress' : 'done',
+      Priority: risk ? 'high' : 'critical',
+      TargetFinish: '2026-11-05',
+      ActualFinish: risk ? null : '2026-11-07',
+      Progress: risk ? 30 : 100,
+      CreatedBySicil: U.YONETICI,
+      CreatedAt: '2026-10-01T07:00:00.000Z',
+      UpdatedAt: '2026-11-07T09:00:00.000Z',
+      Description: risk ? 'Gecikme notu ayrı bir kaynakla kaydedildi.' : `Tamamlanma notu ${index + 1}.`
+    };
+  });
+  await withReportStack({ tasks, auditLog: [], taskAssignees: [] }, U.YONETICI, async () => {
+    const { evidencePackage } = await buildExecutiveReportEvidence({
+      request: {
+        rapor_turu: 'haftalik',
+        donem: { baslangic: '2026-11-02', bitis: '2026-11-08' },
+        kapsam: { tur: 'proje', kimlikler: ['PRJ-MELTEM'] },
+        notlar: 'dahil',
+        gorev_secimi: { oncelik: 'tum', odaklar: ['tamamlanan'] }
+      },
+      now: REPORT_BENCH_NOW,
+      limits: { ...REPORT_EVIDENCE_LIMITS, maxSelectedTasks: 2 }
+    });
+    const taskIds = evidencePackage.kanitlar.filter(({ tur }) => tur === 'gorev').map(({ gorev }) => gorev);
+    const noteTasks = evidencePackage.kanitlar.filter(({ tur }) => tur === 'not').map(({ gorev }) => gorev);
+    assert.equal(taskIds.length, 2);
+    assert.ok(taskIds.includes(tasks[2].TaskId));
+    assert.deepEqual(new Set(noteTasks), new Set(taskIds));
+  });
+});
+
+test('dar kanıt bütçesinde ikincil proje ölçülerinden önce risk görevleri tutulur ve dışarıda kalan risk sayılır', async () => {
+  const tasks = Array.from({ length: 8 }, (_, index) => ({
+    TaskId: `61000000-0000-4000-8000-${String(980 + index).padStart(12, '0')}`,
+    ProjectId: index % 2 ? P.KUZEY : P.MELTEM,
+    Title: `Geciken sentetik görev ${index + 1}`,
+    Status: 'in-progress',
+    Priority: index === 7 ? 'low' : index === 6 ? 'critical' : 'high',
+    TargetFinish: '2026-11-05',
+    CreatedBySicil: U.YONETICI,
+    CreatedAt: '2026-10-01T07:00:00.000Z',
+    UpdatedAt: '2026-11-07T09:00:00.000Z',
+    Description: index === 7 ? 'Süzülen görevin rapora taşınmayan notu.' : null
+  }));
+  await withReportStack({ tasks, auditLog: [], taskAssignees: [] }, U.YONETICI, async () => {
+    const build = (limits) => buildExecutiveReportEvidence({
+      request: {
+        rapor_turu: 'haftalik', donem: { baslangic: '2026-11-02', bitis: '2026-11-08' },
+        kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM'] }, notlar: 'dahil',
+        gorev_secimi: { oncelik: 'kritik', odaklar: [] }
+      },
+      now: REPORT_BENCH_NOW, today: REPORT_BENCH_TODAY,
+      limits: { ...REPORT_EVIDENCE_LIMITS, ...limits }
+    });
+    const wide = (await build({})).evidencePackage;
+    const secondary = (item) => item.olcu === 'tamamlanan' && item.kapsam.length === 1;
+    assert.equal(wide.kanitlar.filter(secondary).length, 2);
+    assert.equal(wide.tamlik.notlar, 'Anlatı için seçilen görevlerde not kaydı yok; 7 görev notsuz');
+    const coreCount = wide.kanitlar.filter((item) => item.tur !== 'gorev' && item.tur !== 'not' && !secondary(item)).length;
+    for (const limits of [{ maxSelectedTasks: 6 }, { maxEvidenceItems: coreCount + 6 }]) {
+      const { evidencePackage: bounded } = await build(limits);
+      assert.equal(bounded.kanitlar.filter(({ tur }) => tur === 'gorev').length, 6);
+      assert.equal(bounded.tamlik.gorev_secimi.risk_tabani_disarida, 1);
+      assert.equal(bounded.tamlik.gorev_secimi.risk_tabani_dahil, 5);
+      assert.ok(validateEvidencePackageContract(bounded).ok);
+    }
+  });
+});

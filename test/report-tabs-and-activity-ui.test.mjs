@@ -1,19 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
+import { RUNTIME_FEATURES_COOKIE, STUDIO_FEATURE_COOKIE } from '../src/lib/runtimeFeatures.js';
 const { ReportsView, PerformanceReportsView } = await import('../src/features/reports/ReportsView.jsx');
+const { default: StudioLazyPanel } = await import('../src/features/reports/StudioLazyPanel.jsx');
 const { TaskActivitiesView } = await import('../src/features/reports/TaskActivitiesView.jsx');
 const { DateRangeFilter } = await import('../src/components/DateRangeFilter.jsx');
 const { TaskTablePagination } = await import('../src/features/tasks/TaskTablePagination.jsx');
 const { SearchableSelect } = await import('../src/components/SearchableSelect.jsx');
 const delay = () => new Promise((resolve) => setTimeout(resolve, 230));
 
-test('Raporlar iki klavye erişimli iç sekme sunar ve Performans görünümü bağlı kalır', () => {
+test('Raporlar Bilgin kapalıyken iki klavye erişimli iç sekme sunar ve Performans görünümü bağlı kalır', (t) => {
+  const oldDocument = globalThis.document;
+  t.after(() => { if (oldDocument) globalThis.document = oldDocument; else delete globalThis.document; });
+  globalThis.document = { cookie: `${RUNTIME_FEATURES_COOKIE}=disabled; ${STUDIO_FEATURE_COOKIE}=enabled` };
   const view = mountComponent(ReportsView, {});
   try {
     const tab = (id) => findElement(view.output, (node) => node.props?.id === `report-tab-${id}`);
     assert.equal(tab('performance').props.children, 'Performans');
     assert.equal(tab('activities').props.children, 'Görev Hareketleri');
+    assert.equal(tab('executive'), null, 'Bilgin kapalı kurulumda Yönetici Raporu sekmesi yoktur');
     assert.equal(tab('performance').props['aria-selected'], true);
     assert.ok(findElement(view.output, (node) => node.type === PerformanceReportsView));
     tab('performance').props.onKeyDown({ key: 'End', preventDefault() {} }); view.render();
@@ -23,6 +29,34 @@ test('Raporlar iki klavye erişimli iç sekme sunar ve Performans görünümü b
     assert.equal(findElement(view.output, (node) => node.type === TaskActivitiesView).props.active, true);
     tab('activities').props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }); view.render();
     assert.equal(findElement(view.output, (node) => node.type === TaskActivitiesView).props.active, false);
+  } finally { view.unmount(); }
+});
+
+test('Raporlar iki bayrak açıkken Yönetici Raporu sekmesini sunar; Stüdyo yalnızca sekme açılınca bağlanır', (t) => {
+  const oldDocument = globalThis.document;
+  t.after(() => { if (oldDocument) globalThis.document = oldDocument; else delete globalThis.document; });
+  globalThis.document = { cookie: `${RUNTIME_FEATURES_COOKIE}=enabled; ${STUDIO_FEATURE_COOKIE}=disabled` };
+  const disabled = mountComponent(ReportsView, {});
+  try {
+    assert.equal(findElement(disabled.output, (node) => node.props?.id === 'report-tab-executive'), null);
+  } finally { disabled.unmount(); }
+  globalThis.document.cookie = `${RUNTIME_FEATURES_COOKIE}=enabled; ${STUDIO_FEATURE_COOKIE}=enabled`;
+  const view = mountComponent(ReportsView, {});
+  try {
+    const tab = (id) => findElement(view.output, (node) => node.props?.id === `report-tab-${id}`);
+    const panel = () => findElement(view.output, (node) => node.props?.id === 'report-panel-executive');
+    assert.equal(tab('executive').props.children, 'Yönetici Raporu');
+    assert.equal(panel().props.hidden, true);
+    assert.equal(findElement(panel(), (node) => node.type === StudioLazyPanel), null, 'Stüdyo bileşeni sekme açılmadan bağlanmaz');
+    tab('performance').props.onKeyDown({ key: 'End', preventDefault() {} }); view.render();
+    assert.equal(tab('executive').props['aria-selected'], true);
+    assert.equal(panel().props.hidden, false);
+    assert.ok(findElement(panel(), (node) => node.type === StudioLazyPanel), 'Stüdyo tembel yükleme sınırıyla bağlanır');
+    tab('executive').props.onKeyDown({ key: 'ArrowRight', preventDefault() {} }); view.render();
+    assert.equal(tab('performance').props['aria-selected'], true, 'ok tuşları sekmeler arasında döner');
+    tab('performance').props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }); view.render();
+    assert.equal(tab('executive').props['aria-selected'], true);
+    assert.equal(panel().props.hidden, false);
   } finally { view.unmount(); }
 });
 

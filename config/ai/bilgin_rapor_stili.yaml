@@ -9,9 +9,9 @@
 # Renkler başında # olmadan altı haneli onaltılık değerdir ve TIRNAK içinde yazılır (003087 sayı değildir).
 
 sema: bilgin-rapor-stili
-surum: "1.1.1"
-durum: belge_uretimi          # 4I-C: belirlenimci DOCX üreticisi bu stil ve şablonla çalışır (4I-D Stüdyo, 4I-E belge zenginleştirme PLANLANDI)
-tarih: "2026-11-29"
+surum: "1.2.0"
+durum: yonetici_studyosu      # 4I-D: Yönetici Rapor Stüdyosu bu stil ve şablonla çalışır (4I-E belge zenginleştirme PLANLANDI)
+tarih: "2026-12-01"
 
 ilkeler:
   - "Olgusal doğruluk yazımı sınırlar; yazımın yerine geçmez."
@@ -25,13 +25,13 @@ ilkeler:
 sablon:
   kimlik: bilgin-kurumsal-rapor
   dosya: config/ai/bilgin_kurumsal_rapor_sablonu.docx
-  surum: "1.1.1"
+  surum: "1.2.0"
   # Şablonun docProps/custom.xml özellikleri bu değerleri taşır (sürüm uyumu sınanır).
   belge_ozellikleri:
     BilginSablonKimligi: bilgin-kurumsal-rapor
-    BilginSablonSurumu: "1.1.1"
+    BilginSablonSurumu: "1.2.0"
     BilginStilSemasi: bilgin-rapor-stili
-    BilginStilSurumu: "1.1.1"
+    BilginStilSurumu: "1.2.0"
   cekirdek:
     baslik: "Bilgin Kurumsal Yönetici Raporu Şablonu"
     olusturan: "Bilgin Rapor Sistemi"
@@ -102,6 +102,8 @@ stiller:
   Caption:              { ad: caption, tur: paragraf, yazi: govde, boyut: 8.5, renk: ikincil_metin, italik: true, once: 4, sonra: 10 }
   BilginVurguNotu:      { ad: "Bilgin Vurgu Notu", tur: paragraf, yazi: govde, boyut: 9.5, renk: metin, hiza: iki_yana, once: 6, sonra: 10, golge: acik_gri, sol_cizgi: ana_lacivert }
   BilginListeMaddesi:   { ad: "Bilgin Liste Maddesi", tur: paragraf, yazi: govde, boyut: 10.5, renk: metin, hiza: iki_yana, once: 0, sonra: 4, madde_rengi: ana_lacivert }
+  # 4I-D zengin metin: yöneticinin düzenlediği bölümdeki numaralı liste maddesi (numara biçimi "1.", her listede yeniden başlar).
+  BilginNumaraliMadde:  { ad: "Bilgin Numaralı Madde", tur: paragraf, yazi: govde, boyut: 10.5, renk: metin, hiza: iki_yana, once: 0, sonra: 4, numara_rengi: ana_lacivert }
   BilginKaynakNotu:     { ad: "Bilgin Kaynak ve Yöntem Notu", tur: paragraf, yazi: govde, boyut: 8.5, renk: ikincil_metin, hiza: iki_yana, once: 12, sonra: 0, ust_cizgi: lacivert_20 }
   BilginSekilAlani:     { ad: "Bilgin Şekil Alanı", tur: paragraf, yazi: govde, boyut: 10.5, renk: ikincil_metin, hiza: orta, once: 6, sonra: 2 }
   BilginTabloMetni:     { ad: "Bilgin Tablo Metni", tur: paragraf, yazi: govde, boyut: 9, renk: metin }
@@ -374,6 +376,9 @@ inceleme:
     - "Taslağın her kanıt göndergesi pakette bulunur; plan dışı bölüm kabul edilmez."
     - "Belge üreticisi düzyazıyı değiştirmez; yalnızca XML olarak kaçışlar."
   model_cagrisi_rapor_basina: 1     # yalnızca yazım; belge üretimi ve inceleme model çağırmaz
+  # 4I-D: yöneticinin açıkça istediği bölüm/seçim düzeltmesi ayrı bir kullanıcı eylemidir; istek başına tek sınırlı çağrı,
+  # otomatik yeniden deneme yok. Elle düzenleme, inceleme, onay ve belge üretimi model çağırmaz.
+  kullanici_duzeltme_cagrisi_istek_basina: 1
   kesin_kapilar: [yetkisiz_aciklama, guvenlik_ihlali, cozulemeyen_kritik_olgu_hatasi]
   yasaklar:
     - butun_raporu_tek_ifade_icin_reddetmek
@@ -393,6 +398,12 @@ ozellestirme:
     destekleyici_belgeler: [yok, var]
     gorseller: [temel, ayrintili, duzyazi_agirlikli]
     model: [otomatik, nitelikli_model]
+    # 4I-D: anlatı görev seçimi yalnızca ayrıntılı anlatılan görev alt kümesini daraltır; toplu ölçüler değişmez.
+    gorev_secimi_oncelik: [tum, orta_ve_uzeri, yuksek_ve_uzeri, kritik]
+    gorev_secimi_odaklari: [tamamlanan, suren, geciken, yaklasan, kilometre_tasi]
+    hedef_kitle: [ust_yonetim, direktorluk_yonetimi, proje_yonetimi]
+    uslup: [oz, analitik, resmi]
+    kapak: [koyu, acik]
   varsayilanlar:
     gorseller: temel
   # Görsel tercihinin belge karşılığı (4I-C). Kurumsal biçim bu tercihten bağımsızdır.
@@ -400,6 +411,13 @@ ozellestirme:
     temel: "Gösterge kartları, çok projeli kapsamda Tablo 1 ve verisi geçerliyse Şekil 1."
     ayrintili: "Temel görseller ve Ekler'de kanıt paketindeki görevlerin tablosu (Ekler kapatılmadıysa)."
     duzyazi_agirlikli: "Kart, tablo ve grafik yoktur; anlatı ve Kaynak ve Yöntem Notu kalır."
+  # 4I-D zengin metin (4i-zengin-metin-1): yöneticinin düzenlediği bölümlerde izinli blok ve biçimler. Her biri
+  # kanonik Word stiline eşlenir; renk, yazı tipi, hizalama, bağlantı, görsel ve tablo düzenleyicide yoktur.
+  zengin_metin:
+    sema: 4i-zengin-metin-1
+    bloklar: { paragraf: BilginGovde, alt_baslik: Heading2, madde: BilginListeMaddesi, numara: BilginNumaraliMadde }
+    bicimler: [kalin, italik, alti_cizili]
+    ic_ice_liste: yok
   kapsamli_ekler: "Kapsamlı ayrıntıda, düzyazı ağırlıklı değilse ve Ekler kapatılmadıysa görev tablosu Ekler'e alınır."
   ozel_karsilastirma_donemi:
     istek_alani: karsilastirma_donemi
@@ -461,11 +479,14 @@ surumleme:
     - BilginKanitPaketiSemaSurumu
     - BilginYazarModeli          # uçun yanıtta bildirdiği model kimliği (bildirilmediyse "bildirilmedi")
     - BilginVeriAni
-    - BilginOnayDurumu           # 4I-C her zaman "taslak"; onay Rapor Stüdyosu'nda (4I-D) verilir
+    - BilginOnayDurumu           # "taslak" ya da Rapor Stüdyosu'nda (4I-D) sunucu doğrulamalı onaydan sonra "onaylandi"
     - BilginLogoDurumu
     - BilginDuzenlenenBolumler
     - BilginKapakVaryanti
     - BilginGorselTercihi
+    - BilginOnayAni              # 4I-D: onaylanan taslağın sunucu onay anı (onay yoksa "yok")
+    - BilginTaslakSurumu         # 4I-D: onaylanan Stüdyo taslak sürümü (Stüdyo dışı üretimde "yok")
+    - BilginGorevSecimi          # 4I-D: anlatı görev seçimi (seçim yoksa "yok")
   yazim_sozlesmesi_surumu: "4i-yazim-1"
   kanit_paketi_sema_surumu: "4i-kanit-1"
 

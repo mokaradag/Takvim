@@ -1,0 +1,46 @@
+{
+  "kayit": "4i-d-yonetici-studyosu-2026-12-01",
+  "veri": "sentetik",
+  "model": "claude-haiku-5-5",
+  "efor": "low",
+  "dusunme": "kapatilamadi_acik_izinle_kaydedildi",
+  "tavanlar": {
+    "toplam_cagri": 8,
+    "uretim": 4,
+    "duzeltme": 2,
+    "duzeltici": 2,
+    "onbelleksiz_girdi": 100000,
+    "onbellek_okuma": 250000,
+    "cikti_dusunme_dahil": 60000
+  },
+  "cagrilar": [
+    {
+      "sira": 1,
+      "amac": "uretim_seyrek_bireysel_kisa",
+      "istem_karakteri": 21604,
+      "sonuc": "reddedildi",
+      "neden": "PLANNER_CALL_COUNT_UNEXPECTED",
+      "saglayici_api_istegi": 4,
+      "sure_ms": 192409,
+      "gozlenen_modeller": ["claude-haiku-5-5"],
+      "kullanim": {
+        "input_tokens": 8,
+        "cache_creation_input_tokens": 34077,
+        "cache_read_input_tokens": 19935,
+        "output_tokens": 46650,
+        "thinking_tokens": 43935
+      },
+      "studyo_davranisi": "taslak_olusturulmadi_AI_PROVIDER_UNAVAILABLE_yeniden_denenebilir"
+    }
+  ],
+  "toplam": {
+    "kopru_cagrisi": 1,
+    "saglayici_api_istegi": 4,
+    "onbelleksiz_girdi": 34085,
+    "onbellek_okuma": 19935,
+    "cikti_dusunme_dahil": 46650,
+    "dusunme": 43935,
+    "yukseltme_girisimi": 0
+  },
+  "durdurma": "kalan_cikti_payi_13350_siniri_guvenilir_uygulanamayan_sonraki_cagriyi_karsilamadi"
+}

@@ -10,6 +10,7 @@ const { DOMParser, XMLSerializer } = new JSDOM('').window;
 const namespaces = {
   a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
   asvg: 'http://schemas.microsoft.com/office/drawing/2016/SVG/main',
+  c: 'http://schemas.openxmlformats.org/drawingml/2006/chart',
   cp: 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties',
   custom: 'http://schemas.openxmlformats.org/officeDocument/2006/custom-properties',
   dc: 'http://purl.org/dc/elements/1.1/',
@@ -21,6 +22,7 @@ const namespaces = {
   r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
   svg: 'http://www.w3.org/2000/svg',
   v: 'urn:schemas-microsoft-com:vml',
+  vt: 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes',
   w: 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
   wp: 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'
 };
@@ -88,6 +90,25 @@ function assertRoot(document, namespaceURI, localName, name) {
   const root = document.documentElement;
   assert.ok(root.namespaceURI === namespaceURI && root.localName === localName, name + ': kök öğe geçersiz');
   return root;
+}
+
+/** Özel DOCX özelliklerindeki metin değerlerini adlarıyla eşler. */
+export function readDocxStringProperties(source) {
+  const part = 'docProps/custom.xml';
+  const root = assertRoot(parseDocxXml(source, part), namespaces.custom, 'Properties', part);
+  const properties = new Map();
+  const seenNames = new Set();
+  for (const property of children(root, 'custom:property')) {
+    const name = attr(property, 'name');
+    const key = name?.toLowerCase();
+    assert.ok(key && !seenNames.has(key), 'Özel belge özelliğinin adı eksik veya yinelenmiş');
+    seenNames.add(key);
+    const values = children(property, 'vt:lpwstr');
+    if (!values.length) continue;
+    assert.equal(property.children.length, 1, name);
+    properties.set(name, values[0].textContent);
+  }
+  return properties;
 }
 
 function relationshipSource(name) {

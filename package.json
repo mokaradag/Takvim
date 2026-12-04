@@ -12,9 +12,18 @@
     "test": "node --test"
   },
   "dependencies": {
-    "mssql": "12.7.0",
+    "js-yaml": "4.3.2",
     "msnodesqlv8": "5.2.3",
+    "mssql": "12.7.0",
     "next": "14.2.35",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.2",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "1.6.1",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.12.7",
+    "prosemirror-view": "1.44.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "saxes": "6.0.0",
@@ -24,7 +33,6 @@
     "@next/env": "14.2.35",
     "eslint": "^8.57.0",
     "eslint-config-next": "14.2.35",
-    "js-yaml": "4.3.0",
     "jsdom": "26.1.0",
     "postcss": "8.4.31"
   }

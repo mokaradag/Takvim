@@ -8,12 +8,16 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
+
+const require = createRequire(import.meta.url);
+const { parse } = createRequire(require.resolve('eslint/package.json'))('espree');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'src');
@@ -38,20 +42,35 @@ function code(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
 }
 
-function importsOf(file) {
-  const source = fs.readFileSync(file, 'utf8');
-  const pattern = /(?:import|export)\s+(?:([^'";]*?)\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
+function importsOf(file, source = fs.readFileSync(file, 'utf8')) {
+  const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module', ecmaFeatures: { jsx: true }, range: true });
   const imports = [];
-  let match;
-  while ((match = pattern.exec(source))) {
-    const specifier = match[2] || match[3];
-    const target = specifier.startsWith('.')
-      ? ['', '.js', '.jsx', '.mjs', '/index.js'].map((suffix) => path.resolve(path.dirname(file), specifier) + suffix).find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile())
-      : null;
-    imports.push({ clause: match[1] || '', specifier, target: target ? toRelative(target) : null });
-  }
+  const visit = (node) => {
+    if (!node || typeof node.type !== 'string') return;
+    const specifier = node.source?.type === 'TemplateLiteral' && node.source.expressions.length === 0
+      ? node.source.quasis[0].value.cooked : node.source?.value;
+    if (['ImportDeclaration', 'ImportExpression', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)
+      && typeof specifier === 'string') {
+      const clause = node.type === 'ImportExpression' ? ''
+        : source.slice(node.range[0] + 6, node.source.range[0]).replace(/\s+from\s*$/u, '').trim();
+      const target = specifier.startsWith('.')
+        ? ['', '.js', '.jsx', '.mjs', '/index.js'].map((suffix) => path.resolve(path.dirname(file), specifier) + suffix).find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile())
+        : null;
+      imports.push({ clause, specifier, target: target ? toRelative(target) : null });
+    }
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) child.forEach(visit);
+      else visit(child);
+    }
+  };
+  visit(ast);
   return imports;
 }
+
+test('içe aktarma envanteri yorumları atlar ve çalışan JSX içe aktarmalarını sayar', () => {
+  const source = "// import('ornek')\nexport default <button onClick={() => import('etkin')} />; import(`sabit`); import(`dinamik/${ad}`);";
+  assert.deepEqual(importsOf(path.join(SRC, 'ornek.jsx'), source).map(({ specifier }) => specifier), ['etkin', 'sabit']);
+});
 
 const isAiPath = (relativePath) => AI_DIRECTORIES.some((directory) => relativePath.startsWith(`${directory}/`));
 
@@ -67,7 +86,14 @@ test('yapay zekâ uçları Node çalışma zamanında, önbelleksiz ve ai.api. i
     'src/app/api/mergen-rota/ai/assistant/turns/route.js',
     'src/app/api/mergen-rota/ai/credential/route.js',
     'src/app/api/mergen-rota/ai/credential/validation/route.js',
-    'src/app/api/mergen-rota/ai/probe/route.js'
+    'src/app/api/mergen-rota/ai/probe/route.js',
+    // Aşama 4I-D Yönetici Rapor Stüdyosu: seçenekler, taslak üretimi/listesi, taslak, düzeltme, onay ve belge.
+    'src/app/api/mergen-rota/ai/reports/executive/drafts/[draftId]/approval/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/drafts/[draftId]/document/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/drafts/[draftId]/refinements/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/drafts/[draftId]/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/drafts/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/options/route.js'
   ]);
   for (const file of routes) {
     const source = fs.readFileSync(file, 'utf8');
@@ -146,9 +172,11 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   }
   // Ayarlar kartı ve sağlık/entegrasyon/telemetri gözlemi dışında hiçbir modül
   // (anlık görüntü, kayıt, görev, rapor) yapay zekâya bağlanmaz. Telemetri turu
-  // yalnızca yük ölçümünü örnekler.
+  // yalnızca yük ölçümünü örnekler. Raporlar görünümü Yönetici Rapor Stüdyosu'nu
+  // (4I-D) yalnızca yapay zekâ etkinken ve sekme açıldığında tembel yükler.
   assert.deepEqual(importers.sort(), [
     'src/components/shell/AssistantShell.jsx',
+    'src/features/reports/ReportsView.jsx',
     'src/features/settings/SettingsView.jsx',
     'src/server/observability/healthProbes.js',
     'src/server/observability/integrationsService.js',
@@ -161,6 +189,14 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   assert.deepEqual([...worker.matchAll(/from '\.\.\/ai\/([^']+)'/g)].map((match) => match[1]), ['aiRuntime.js']);
   assert.match(worker, /import \{ sampleAiLoad \} from '\.\.\/ai\/aiRuntime\.js';/);
   assert.match(read('src/features/settings/SettingsView.jsx'), /<AiAccessSettings \/>/);
+  const reports = code(read('src/features/reports/ReportsView.jsx'));
+  const reportAiImports = importsOf(path.join(ROOT, 'src/features/reports/ReportsView.jsx'))
+    .filter(({ target }) => target && isAiPath(target)).map(({ target }) => target);
+  assert.deepEqual(reportAiImports, ['src/features/ai/reports/executive/ExecutiveReportStudio.jsx']);
+  assert.deepEqual(importsOf(path.join(ROOT, 'src/features/reports/StudioLazyPanel.jsx')).map(({ specifier }) => specifier), ['react']);
+  assert.match(reports, /const loadExecutiveReportStudio = \(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)/);
+  assert.match(reports, /useState2\(\(\) => studioEnabledInDocument\(\)\)/u);
+  assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <StudioLazyPanel load=\{loadExecutiveReportStudio\}[\s\S]*?panelProps=\{\{ active: tab === 'executive' \}\}\s*\/>\}/u);
 });
 
 test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve genel SQL yüzeyi açmaz', () => {
@@ -201,6 +237,10 @@ test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve ge
       const imported = clause.replace(/[{}\s]/g, '');
       if (name === 'src/server/ai/report/reportDocx.js' && specifier === 'saxes' && imported === 'SaxesParser') continue;
       if (name === 'src/server/ai/report/ooxmlPackage.js' && target === 'src/lib/xlsx/zipArchive.js' && imported === 'crc32') continue;
+      // Stüdyo hizmeti onaylı belgeye kurumsal logoları 4I-C'nin salt okunur marka varlığı yükleyicisiyle ekler.
+      if (name === 'src/server/ai/report/reportStudioService.js' && target === 'src/server/branding/reportLogoAssets.js' && imported === 'loadReportLogoAssets') continue;
+      // Stüdyo varlık yükleyicisi kanonik stil belgesini yalnızca güvenli çekirdek YAML şemasıyla okur.
+      if (name === 'src/server/ai/report/reportStudioAssets.js' && specifier === 'js-yaml' && imported === 'CORE_SCHEMA,load') continue;
       if (!target) {
         assert.ok(specifier === 'server-only' || specifier.startsWith('node:'), `${name} → ${specifier}`);
         continue;

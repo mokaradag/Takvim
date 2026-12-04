@@ -1,0 +1,213 @@
+'use client';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Icons } from '../../../../components/icons';
+import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
+import { findStudioScrollContainer, formatApprovalTime, sectionNumber, studioPendingSections } from './studioModel.js';
+import { ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
+
+/**
+ * İncele ve Onayla aşaması. "İncelendi" yöneticinin gerekli insan incelemesini yaptığı anlamına gelir; Bilgin'in her
+ * cümleyi bağımsız doğruladığı anlamına gelmez. Model taslağı, yönetici düzenlemesi, sunucuya ait olgular, inceleme ve
+ * son onay ayrı ayrı gösterilir. Onay sunucuda güncel sürüme ve kanıt kesitine bağlanır.
+ */
+
+export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed, onApprove, onEdit }) {
+  const sections = doc.bolumler;
+  const metaById = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
+  const originalById = useMemo(() => new Map(draft.ozgun.bolumler.map((section) => [section.kimlik, section])), [draft.ozgun]);
+  const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
+  const pendingSections = useMemo(() => studioPendingSections(doc, draft.belge), [doc, draft.belge]);
+  const isReviewed = (id) => !pendingSections.has(id) && Boolean(metaById.get(id)?.incelendi);
+  const reviewable = sections.filter((section) => section.bloklar.length || (pendingSections.has(section.kimlik) && metaById.get(section.kimlik)?.zorunlu));
+  const reviewedCount = reviewable.filter((section) => isReviewed(section.kimlik)).length;
+  const firstPending = reviewable.find((section) => !isReviewed(section.kimlik))?.kimlik ?? reviewable[0]?.kimlik;
+  const [selected, setSelected] = useState(firstPending);
+  const sectionSelection = useRef(0);
+  const sectionHeadingRef = useRef(null);
+  const autoAdvance = useRef(null);
+  const [reviewAdvance, setReviewAdvance] = useState('');
+  const sectionNumbers = new Map(reviewable.map((section, index) => [section.kimlik, sectionNumber(index)]));
+  const [mode, setMode] = useState('metin');
+  const [showEvidence, setShowEvidence] = useState(false);
+  const [statement, setStatement] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const approved = !invalid && draft.durum === 'onaylandi';
+  const allReviewed = !invalid && reviewedCount === reviewable.length && reviewable.length > 0;
+  const statementKey = `${draft.kimlik}/${draft.surum}/${draft.incelemeSurumu}`;
+  const statementAccepted = allReviewed && statement === statementKey;
+
+  useEffect(() => { setMode('metin'); setShowEvidence(false); }, [selected]);
+  useEffect(() => { setStatement(null); }, [statementKey]);
+  useLayoutEffect(() => {
+    const advance = autoAdvance.current;
+    if (advance?.section !== selected) return;
+    autoAdvance.current = null;
+    const heading = sectionHeadingRef.current;
+    if (advance.origin && document.activeElement === advance.origin) heading?.focus({ preventScroll: true });
+    const scroller = heading && findStudioScrollContainer(heading);
+    if (!scroller) return;
+    const headingBounds = heading.getBoundingClientRect();
+    const viewport = scroller.getBoundingClientRect();
+    const margin = parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
+    if (headingBounds.top < viewport.top + margin || headingBounds.bottom > viewport.bottom) {
+      scroller.scrollTop += headingBounds.top - viewport.top - margin;
+    }
+  }, [selected]);
+
+  const section = reviewable.find((item) => item.kimlik === selected) ?? reviewable[0];
+  const meta = section ? metaById.get(section.kimlik) : null;
+  const unsaved = pendingSections.has(section?.kimlik);
+  const reviewed = isReviewed(section?.kimlik);
+  const original = section ? originalById.get(section.kimlik) : null;
+  const canCompare = Boolean((unsaved || meta?.duzenlendi) && original);
+  const comparing = canCompare && mode === 'fark';
+  const before = comparing ? richTextSectionText(original) : '';
+  const after = comparing ? richTextSectionText(section) : '';
+  const blocksChanged = comparing && JSON.stringify(original.bloklar) !== JSON.stringify(section.bloklar);
+  useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
+  const claims = unsaved ? [] : draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
+  const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter(Boolean);
+
+  const toggleReviewed = async (event) => {
+    if (!section || busy || readOnly) return;
+    const origin = event.currentTarget;
+    const selection = sectionSelection.current;
+    setBusy(true);
+    try {
+      const saved = await onReviewed(section.kimlik, !reviewed, draft.surum);
+      if (saved && !reviewed && sectionSelection.current === selection) {
+        const next = reviewable.find((item) => item.kimlik !== section.kimlik && !isReviewed(item.kimlik));
+        if (next) {
+          autoAdvance.current = { section: next.kimlik, origin };
+          setSelected(next.kimlik);
+          setReviewAdvance(`Sıradaki bölüm: ${metaById.get(next.kimlik).baslik}`);
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const approve = async (event) => {
+    if (!statementAccepted || busy || readOnly) return;
+    setBusy(true);
+    try {
+      await onApprove(draft.surum, draft.incelemeSurumu, event.currentTarget);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <div className="ers-review">
+    <div className="ers-visually-hidden" role="status">{reviewAdvance}</div>
+    <div className="ers-review-head">
+      <div>
+        <h3>İnsan incelemesi</h3>
+        <p>Her bölümü yetkili kanıtla karşılaştırarak okuyun. Sayılar, tablolar ve grafik sunucunundur; anlatıdaki maddi ifadelerin doğruluğu sizin incelemenizle güvenceye alınır.</p>
+      </div>
+      <div className="ers-progress" role="progressbar" aria-valuemin={0} aria-valuemax={reviewable.length} aria-valuenow={reviewedCount}
+        aria-label={`İncelenen bölüm ${reviewedCount} / ${reviewable.length}`}>
+        <span className="ers-progress-label">{reviewedCount}/{reviewable.length} bölüm incelendi</span>
+        <span className="ers-progress-track"><span style={{ width: `${reviewable.length ? (reviewedCount / reviewable.length) * 100 : 0}%` }} /></span>
+      </div>
+    </div>
+    <div className="ers-review-body">
+      <nav className="ers-review-nav" aria-label="İncelenecek bölümler">
+        <ol>
+          {sections.map((item) => {
+            const itemMeta = metaById.get(item.kimlik);
+            const empty = !reviewable.includes(item);
+            const itemReviewed = isReviewed(item.kimlik);
+            return <li key={item.kimlik}>
+              <button type="button" className={`ers-review-item${section?.kimlik === item.kimlik ? ' is-active' : ''}${itemReviewed ? ' is-reviewed' : ''}`}
+                onClick={() => { sectionSelection.current += 1; autoAdvance.current = null; setSelected(item.kimlik); setReviewAdvance(''); }}
+                disabled={empty} aria-current={section?.kimlik === item.kimlik ? 'true' : undefined}>
+                <span className="ers-review-check" aria-hidden="true">{itemReviewed ? <Icons.Check size={12} /> : (sectionNumbers.get(item.kimlik) ?? '—')}</span>
+                <span className="ers-review-title">{itemMeta?.baslik}</span>
+                <span className="ers-review-tag">{pendingSections.has(item.kimlik) ? 'Kaydedilmedi'
+                  : empty ? 'Kaldırılacak' : itemReviewed ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>
+              </button>
+            </li>;
+          })}
+        </ol>
+      </nav>
+
+      {section && meta && <article className="ers-review-card" aria-labelledby="ers-review-section-title">
+        <header className="ers-review-card-head">
+          <div>
+            <span className="ers-review-kicker">{unsaved ? 'Yönetici düzenledi · Kaydedilmedi'
+              : meta.duzenlendi ? 'Yönetici tarafından düzenlenmiş anlatı' : 'Bilgin tarafından yazılmış anlatı (model taslağı)'}</span>
+            <h4 id="ers-review-section-title" ref={sectionHeadingRef} tabIndex={-1}>{meta.baslik}</h4>
+          </div>
+          {canCompare && <div className="ers-segmented ers-segmented-sm" role="radiogroup" aria-label="Görünüm">
+            <label className={`ers-segment${mode === 'metin' ? ' is-active' : ''}`}><input type="radio" name="ers-review-mode" checked={mode === 'metin'} onChange={() => setMode('metin')} /><span>Güncel metin</span></label>
+            <label className={`ers-segment${mode === 'fark' ? ' is-active' : ''}`}><input type="radio" name="ers-review-mode" checked={mode === 'fark'} onChange={() => setMode('fark')} /><span>Model taslağıyla karşılaştır</span></label>
+          </div>}
+        </header>
+        <div className="ers-review-text">
+          {!comparing && <RichBlocks blocks={section.bloklar} />}
+          {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
+          {blocksChanged && <details open={before === after || undefined}>
+            <summary>Biçimli metinleri karşılaştır</summary>
+            <div className="ers-diff">
+              <section><strong>Model taslağı</strong><RichBlocks blocks={original.bloklar} /></section>
+              <section><strong>Güncel metin</strong><RichBlocks blocks={section.bloklar} /></section>
+            </div>
+          </details>}
+          {comparing && !blocksChanged && before === after && <RichBlocks blocks={section.bloklar} />}
+          {comparing && original.one_cikan_tespit !== section.one_cikan_tespit
+            ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
+              <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />
+            </div>
+            : section.one_cikan_tespit && <p className="ers-review-highlight"><strong>Öne Çıkan Tespit:</strong> {section.one_cikan_tespit}</p>}
+        </div>
+        {meta.aciklamalar.length > 0 && <section className="ers-review-block">
+          <h5><Icons.Shield size={12} aria-hidden="true" /> Bu bölümde karşılanması gereken bütünlük açıklamaları</h5>
+          <ul className="ers-disclosures">{meta.aciklamalar.map((item) => <li key={item.kimlik}><ReviewDisclosure item={item} /></li>)}</ul>
+          <p className="ers-hint">Metnin bu açıklamaları hâlâ doğal dille karşıladığını kontrol edin; özellikle düzenlenen bölümlerde.</p>
+        </section>}
+        {claims.length > 0 && <section className="ers-review-block">
+          <h5>Yazarın kanıt beyanları ({claims.length})</h5>
+          <p className="ers-hint">Beyan edilen kanıt göndergeleri inceleme yardımıdır; olgusal doğruluğun kanıtı değildir.</p>
+          <ul className="ers-claims">{claims.map((claim, index) => <li key={index} className="ers-claim is-static">
+            <ClaimSummary claim={claim} />
+          </li>)}</ul>
+        </section>}
+        <section className="ers-review-block">
+          <button type="button" className="ers-disclosure-toggle" aria-expanded={showEvidence} onClick={() => setShowEvidence((value) => !value)}>
+            <Icons.ChevronDown size={14} aria-hidden="true" /> İlgili yetkili kanıtı {showEvidence ? 'gizle' : 'göster'} ({evidence.length})
+          </button>
+          {showEvidence && <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>}
+        </section>
+        <footer className="ers-review-card-foot">
+          {!readOnly && !approved && <button type="button" className="btn" onClick={onEdit}><Icons.Edit size={14} aria-hidden="true" /> Düzenle</button>}
+          <button type="button" className={`ers-review-toggle${reviewed ? ' is-on' : ''}`} onClick={toggleReviewed} disabled={readOnly} aria-disabled={busy || undefined} aria-pressed={reviewed}>
+            {reviewed ? <><Icons.Check size={15} aria-hidden="true" /> İncelendi</> : 'Bu bölümü inceledim'}
+          </button>
+        </footer>
+      </article>}
+
+      <aside className={`ers-approval${allReviewed ? ' is-ready' : ''}${approved ? ' is-approved' : ''}`} aria-labelledby="ers-approval-title">
+        <h4 id="ers-approval-title">{invalid ? 'Geçerli onay yok' : approved ? 'Rapor onaylandı' : 'Son onay'}</h4>
+        {invalid ? <p className="ers-hint">Taslak geçersiz olduğu için yeniden oluşturulmalıdır.</p> : approved ? <>
+          <p><Icons.Check size={14} aria-hidden="true" /> Sürüm {draft.onay?.surum} · {formatApprovalTime(draft.onay?.an)}</p>
+          <p className="ers-hint">Onay bu sürüme ve kanıt kesitine bağlıdır. Metin değişirse veya bölüm incelemesi geri alınırsa onay kendiliğinden düşer.</p>
+        </> : <>
+          <ul className="ers-approval-checks">
+            <li className={allReviewed ? 'is-ok' : ''}>{allReviewed ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Circle size={13} aria-hidden="true" />} Bütün bölümler incelendi</li>
+            <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Kaynak ve Yöntem Notu belgede kalır</li>
+            <li>Bölümlerdeki zorunlu bütünlük açıklamalarını incelemede doğrulayın</li>
+            <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Yetki ve kanıt onay anında sunucuda yeniden doğrulanır</li>
+          </ul>
+          <label className={`ers-statement${!allReviewed ? ' is-disabled' : ''}`}>
+            <input type="checkbox" checked={statementAccepted} disabled={!allReviewed || readOnly || busy} onChange={(event) => setStatement(event.target.checked ? statementKey : null)} />
+            <span>Bölümleri ve maddi ifadeleri yetkili kanıtla karşılaştırarak inceledim. Onayın, metindeki her ifadenin Bilgin tarafından bağımsız doğrulandığı anlamına gelmediğini biliyorum.</span>
+          </label>
+          <button type="button" className="ers-generate" disabled={!statementAccepted || readOnly} aria-disabled={busy || undefined} onClick={approve}>
+            <Icons.Shield size={15} aria-hidden="true" /><span>Raporu onayla</span>
+          </button>
+        </>}
+      </aside>
+    </div>
+  </div>;
+}

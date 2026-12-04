@@ -600,46 +600,145 @@ Zorunlu kurallar:
 
 ---
 
-## 13. Yönetici Rapor Stüdyosu — işlevsel ve görsel belirtim (4I-D)
+## 13. Yönetici Rapor Stüdyosu — uygulanan mimari, etkileşim ve görsel belirtim (4I-D)
 
-**Varsayılan görünüm** yalnızca temel seçimleri gösterir: rapor türü, raporlama dönemi, yetkili örgütsel kapsam,
-ayrıntı düzeyi ve belirgin bir **Rapor Oluştur** eylemi. Gelişmiş seçenekler göze batmayan bir özelleştirme
-panelindedir:
+> **Varsayılanda sade. Gerektiğinde güçlü. Her yerde özenli.**
 
-| Ayar | Seçenekler |
+Stüdyo, Raporlar sayfasında "Yönetici Raporu" sekmesidir (yalnızca Kapsamlı Kip, Bilgin etkinse görünür; Demo Kipinde
+gerçek sistem gerektirdiğini söyler). Yeni bir rapor motoru değildir: 4I-A kanıt kurucusunu, 4I-B yazarını ve 4I-C belge
+üreticisini mevcut sözleşmeleriyle düzenler. Özellik bayrağı `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED` (varsayılan
+kapalı); ayrıca Bilgin etkin olmalı ve rapor profillerinden en az biri nitelendirilmiş modele eşlenmiş olmalıdır.
+
+### 13.1 Akış ve yaşam döngüsü
+
+Beş aşama: **Yapılandır → Oluştur → Düzenle → İncele ve Onayla → İndir**. Adım göstergesi tamamlanan, etkin ve kilitli
+aşamayı ayrı biçim ve metinle gösterir (yalnızca renge dayanmaz). Taslak durumları: *oluşturuluyor*, *taslak*,
+*düzenlendi*, *incelemede*, *onaylandı*, *süresi doldu*, *geçersiz*. Yapılandırmaya her zaman dönülebilir; taslak varken
+yapılandırmanın değişmesi "yeniden oluşturma gerekir" uyarısı verir, taslak kendiliğinden silinmez. Not rızasının geri
+çekilmesi taslağı sunucuda hemen siler. Kaydedilmemiş düzenleme ya da süren üretim varken sayfadan ayrılma tarayıcı
+onayı ister. Uygulama içi gezinmede başarısız olan son kayıt, aynı kullanıcı ve taslak için taslağın kalan ömrü
+boyunca sekme belleğinde tutulur ve yalnızca başarılı sunucu doğrulamasından sonra yeniden gösterilir. Sayfa
+yenilenince kullanıcının kendi etkin taslağı `GET /api/mergen-rota/ai/reports/executive/drafts` ile yalnızca üstveri
+olarak bulunur ve güncel yeniden doğrulamayla açılır. Tarayıcı deposu kullanılmaz.
+
+### 13.2 Yapılandırma sözleşmesi (`4i-studyo-1`)
+
+Dört katman birbirine karışmaz: `istek` (4I-A kanıt isteği; kanıt yalnızca bundan kurulur), `yazim` (kapatılan isteğe
+bağlı bölümler, okur kitlesi, üslup, en çok 600 karakterlik güvenilmez editoryal istek, nitelikli model seçimi), `sunum`
+(görsel tercihi, Ekler, kapak varyantı) ve `kunye` (kullanıcıya ait kapak başlığı/alt başlığı). Doğrulama
+`src/domain/ai/report/reportStudioConfig.js` içindedir ve 4I-A doğrulayıcısını yeniden kullanır. Stüdyo’nun
+`ekip:` seçicisi ekip listesiyle aynı yazımı kullanır. Kanıt kapsamı çözümlenen adı `secici: ekip_adi` ile taşır.
+Önceki 4I-A istekleri düz ekip adlarını korur. Stüdyo `direktorluk:` seçicisini yetkili dizindeki adla tam eşleştirir.
+
+| Denetim | Gerçek etkisi |
 | --- | --- |
-| Dönem | Haftalık, aylık, özel |
-| Kapsam | Kişi, proje, projeler, ekip, birim, müdürlük, direktörlük (yalnızca yetkili olanlar listelenir) |
-| Ayrıntı | Kısa, standart, kapsamlı |
-| Odak | Dengeli, başarılar, riskler, stratejik öncelikler |
-| Bölümler | İsteğe bağlı bölümler: riskler (engeller ve bağımlılıklar), öncelikler, ekler (zorunlu bölümler kapatılamaz) |
-| Notlar | Dahil / hariç (açık yetki ve rıza ile) |
-| Karşılaştırma | Önceki dönem, özel dönem, yok |
-| Destekleyici belgeler | İsteğe bağlı (4I-E) |
-| Görseller | Temel, ayrıntılı, düzyazı ağırlıklı |
-| Yapay zekâ modeli | Otomatik ya da tek tek nitelendirilmiş model |
+| Ayrıntı (Yönetici Özeti / Standart / Kapsamlı) | Sözcük bütçesi ve paragraf planı (4I-B) **ve** kanıt önceliklendirmesi: anlatıya alınan en çok görev/not 24/16, 45/30, 60/40; kapsamlıda Ekler |
+| Anlatı görev seçimi (öncelik eşiği + odaklar) | Yalnızca ayrıntılı anlatılan görev/not alt kümesi; toplu ölçüler, kartlar, Tablo 1, Şekil 1 ve türetimler bütün yetkili kapsamdan; `istek.gorev_secimi` ve `tamlik.gorev_secimi` ile kayıtlı; zorunlu plan açıklaması ve kaynak notu cümlesi |
+| Odak | Mevcut 4I-B odak kuralları (dengeli sunum kuralı odaktan bağımsız) |
+| Okur kitlesi ve üslup | Plan iletisinde sunucu rehberi (`editoryal-1`); kanıt, plan kararı ve bütçe değişmez |
+| Bölümler | Riskler ve Öncelikler kapatılabilir; zorunlu bölümler ve bütünlük açıklamaları kapatılamaz |
+| Karşılaştırma | Mevcut 4I-A kuralları (önceki dönem / eşit ve bitmiş özel dönem) |
+| Görev notları | Rapor başına açık rıza; seçim ya da üretim örtük rıza değildir |
+| Görseller ve kapak | 4I-C görsel tercihi ve lacivert/beyaz kapak; uygulama teması ile belge kapağı bağımsızdır |
+| Hazır ayarlar | Üst Yönetim Özeti, Aylık Faaliyet, Risk ve Öncelik, Kapsamlı Direktörlük: yalnızca mevcut seçenekleri birlikte uygular; kapsam, rıza ve kapak korunur; Aylık Faaliyet geçen ayı seçer ve özel karşılaştırmayı sıfırlar; kalıcı saklama yok |
+| Dönem kısayolları | Geçen hafta, geçen ay, önceki çeyrek, önceki yıl (özel aralık; 4I-A kurallarıyla doğrulanır) |
 
-- **Akış:** oluştur → ilerleme (iptal edilebilir) → önizleme → maddi iddiaların yönetici incelemesi → bölüm bazında
-  düzeltme isteği ("bu bölümü daha kısa yaz", "riskleri öne çıkar") → doğrudan metin düzenleme → sonlandırma (onay) →
-  4I-C üreticisiyle DOCX indirme.
-- **Bütünlük açıklamaları kapatılamaz:** Kaynak ve Yöntem Notu, kanıt sınırları, yapay zekâ desteği bildirimi ve
-  inceleme gerektiren sorunlar sunum tercihiyle gizlenemez.
-- **Kurumsal biçim seçeneklerden bağımsızdır:** hiçbir ayar palet, yazı tipi, sayfa düzeni ya da bölüm sırasını
-  değiştirmez.
-- **Yetki:** kapsam seçenekleri sunucudan gelir. İlk önizleme, düzeltme sonrası önizlemeler, sonlandırma ve her
-  indirme öncesinde §14 uygulanır. Kullanıcıya yetki değişikliği korunan içerik veya kimlik gösterilmeden bildirilir.
-- **Düzenleme:** yöneticinin değiştirdiği bölümler belge özelliklerinde (`BilginDuzenlenenBolumler`) kaydedilir;
-  değiştirdiği metinden yönetici sorumludur. Önceki doğrulama değiştirilen metne taşınmaz. İçerik çıkarılmadan önce
-  yetki denetimi için §14, maddi iddiaların incelenmesi için §8.2 uygulanır.
-- **Görsel dil:** mevcut uygulama tasarım değişkenleri, açık/koyu tema, kurumsal lacivert ve sınırlı turuncu;
-  masaüstü ve dar ekranda okunabilir; klavye ile kullanılabilir; teknik model ayarı gösterilmez.
-- **Taslak durumu:** 4I'de sunucuda kalıcı saklama yoktur. Önizleme ile sonlandırma arasındaki taslak ya bellekte,
-  süre sınırlı ve kullanıcıya bağlı tutulur ya da sunucu anahtarıyla imzalanmış/şifrelenmiş bir zarfla istemcide
-  taşınır; seçim 4I-D'de gerekçelendirilir. Her iki durumda da tablo ve grafikler sonlandırmada istemciden
-  güvenilmeden, **taslağın doğrulandığı aynı dondurulmuş sunucu kanıt paketi sürümünden** (TTL içinde, imzalı özet
-  eşleşmesi ve §14 güncel yetki/rıza denetimiyle) üretilir. Alttaki yetkili veri yeniden sorgulandığında dondurulmuş
-  paket özetiyle ayrışırsa veya yetki/rıza değişirse taslak geçersiz kılınır, yeni paketle yeniden üretilir ve yönetici
-  incelemesine yeniden sunulur; böylece metin, tablo, grafik ve kapak `VERI_ANI` birbiriyle çelişemez.
+Görev odakları kanonik alanlara eşlenir: dönemde tamamlanan (`tamamlanan`), süren (anlık açık), geciken,
+7 gün içinde terminli, kilometre taşı. "Engelli" Rota görev durumu olmadığı için sunulmaz. Hedef tarihi geçmiş yüksek ya
+da kritik açık görev seçimden bağımsız olarak anlatı kanıtında kalır (kritik risk tabanı).
+
+### 13.3 Üretim deneyimi
+
+Sunucu üretimi Server-Sent Events akışıyla yürütür (`POST /api/mergen-rota/ai/reports/executive/drafts`); olaylar yalnızca
+gerçekleşen evrelerdir: yapılandırma doğrulama, yetkili kanıt, bölüm planı, yönetici anlatısı yazımı (sağlayıcı
+çağrısı), taslağın hazırlanması. Yüzde ya da kalan süre uydurulmaz; geçen süre gerçek ölçümdür. Görsel: onaylı yedigen
+yollarıyla katmanlı, yavaş ve hareket azaltmaya duyarlı canlandırma; iptal düğmesi her zaman görünür. İptal bağlantıyı
+kapatır, sunucu kanıt sorgularını ve sağlayıcı çağrısını durdurur. Kullanıcı başına tek eşzamanlı üretim vardır.
+
+### 13.4 Zengin metin düzenleyici ve güven sınırı
+
+Teknoloji: ProseMirror çekirdek paketleri (MIT; model, state, view, transform, history, keymap, commands, schema-list),
+Stüdyo ile tembel yüklenir. Her anlatı bölümü ayrı düzenleyicidir; sunucuya ait gösterge kartları, Şekil 1, Tablo 1,
+Kaynak ve Yöntem Notu ve Ekler düzenleyicilerin DIŞINDA korumalı bloklardır. Desteklenen alt küme: paragraf, alt başlık,
+madde ve numaralı liste (tek düzey), kalın, italik, altı çizili, biçimi temizle, geri al/yinele (bölüm başına), bul ve
+değiştir, bölüm gezintisi, odak kipi. Yapıştırma şemaya göre normalleştirilir; bağlantı, görsel, tablo, renk, yazı tipi
+ve hizalama düşer. Gösterim `4i-zengin-metin-1` (`src/domain/ai/report/reportRichText.js`) sunucuda yeniden doğrulanır.
+
+### 13.5 Taslak durumu, yeniden doğrulama ve onay
+
+Karar: **süreç içi, sınırlı, kullanıcıya yalıtılmış geçici depo** (`reportStudioStore.js`). Gerekçe: Rota AI uçları
+zaten tek Node sürecine yönlendirilmek zorundadır (Yapay Zekâ Platformu §18.14); imzalı/şifreli zarf yeni anahtar
+yönetimi, büyük şifreli yük ve eski onaylı zarfın yeniden oynatılmasını engellemek için yine sunucu durumu gerektirirdi.
+Sınırlar: 60 dakikalık mutlak ömür (uzatılmaz), kullanıcı başına 3, süreç başına 64 taslak, taslak başına 12 sürüm ve
+12 düzeltme. Süresi dolan taslak etkin bir istek olmasa da bellekten silinir. Yeni raporun açılması, önceki taslağın süresini uzatmaz. Süreç yeniden başlarsa geçici taslaklar kaybolur.
+
+Yeniden doğrulama: her içerik döndüren işlemde kanıt paketi **taslağın kendi veri anıyla** ve aynı istekle güvenilir
+oturumdan yeniden kurulur; kanonik özeti dondurulmuş paketle karşılaştırılır. Zamanın ilerlemesi taslağı bozmaz;
+kapsamdaki yetkili verinin, yetkinin ya da proje bağının değişmesi taslağı geçersiz kılar ve yeniden üretim + yeniden
+inceleme ister. Geçici veritabanı hatası taslağı bozmaz, içerik de döndürmez.
+
+İnceleme bölüm içeriğinin kanonik anahtarına bağlıdır. İçeriği değişen bölümün incelemesi düşer. İnceleme kaydı ve
+onay, belge sürümüyle birlikte güncel inceleme sürümünü (`incelemeSurumu`) doğrular. İnceleme değişikliği belge
+revizyonu oluşturmaz. Onay açık beyanla, bütün bölümler incelenmişken ve güncel kanıt özetine bağlı olarak verilir.
+İçerik değişikliği ya da incelemenin geri alınması onayı düşürür.
+İndirme yalnızca geçerli onayla ve her seferinde yeniden doğrulamayla yapılır; belge `BilginOnayDurumu = onaylandi`,
+`BilginOnayAni`, `BilginTaslakSurumu`, `BilginDuzenlenenBolumler` ve `BilginGorevSecimi` taşır. Onay, anlatıdaki her
+ifadenin bağımsız doğrulandığı anlamına gelmez; bu hem kaynak notunda hem arayüzde açıkça söylenir.
+
+### 13.6 Yapay zekâ destekli yerel düzeltme (`4i-duzeltme-1`)
+
+Yalnızca yöneticinin açık eylemiyle (daha kısa, daha açık, daha profesyonel, yönetim önemini vurgula, riskleri öne
+çıkar, başarıları vurgula, özel istek) bölüm ya da tek blok içi seçim için **tek sınırlı model çağrısı**. Girdi o bölümün
+plan rehberi, zorunlu açıklamaları ve bölümle ilişkili yetkili kanıt alt kümesidir; gönderim öncesi ve yanıt sonrası
+yeniden doğrulama vardır. Öneri taslağa uygulanmaz: karşılaştırma görünümünde kabul ya da ret edilir; öneri istendiği
+andaki taslak sürümü ve bölüm anahtarını taşır, geç dönen yanıt daha yeni düzenlemenin üzerine yazılamaz. Pasajın
+blok ve başlangıç konumu kaydedilmiş sürümde doğrulanır. Tam bölüm metni 32 KiB ileti sınırına sığmadığında
+seçili pasaj düzeltilebilir.
+
+### 13.7 Görsel ve etkileşim belirtimi
+
+- **Dil:** uygulama tasarım değişkenleri; kurumsal lacivert `#003087` ana vurgu, turuncu `#FF5620` yalnızca dikkat ve tek
+  belirgin eylem için (lacivertin en çok 1/4'ü); onaylı yedigen geometrisi `HEPT_PATHS`'ten aynen. Gereksiz gradyan,
+  cam efekti ve süs rozeti yok.
+- **Tipografi:** belge tuvali kurumsal raporun okuma ritmini izler (başlık 01–06 numarası turuncu, gövde iki yana yaslı
+  değil okunur sol hizalı, 68–74 karakter satır); arayüz metinleri uygulamanın yazı tipiyle.
+- **Yerleşim:** geniş ekranda üç sütun (anahat · belge tuvali · bağlamsal kanıt paneli); 1500 px altında anahat araç
+  çubuğundaki düğmeyle açılır; 1400 px altında bağlamsal panel odak yönetimli ve Esc ile kapanan çekmeceye dönüşür
+  (kapalıyken klavye sırasından çıkar); 1240 px altında yapılandırma tek sütundur ve adım açıklamaları gizlenir;
+  760 px altında tek sütun, adım göstergesi geçerli aşamayı tek satırda yazar, araç çubuğu yatay kaydırılmaz, sarılır.
+  Kısa görünümde (≤ 560 px yükseklik, ör. %200 yakınlaştırma) yapışkan araç çubuğu ve yan sütunlar akışa döner.
+  Araç çubuğu ile Bul/Değiştir aynı yapışkan başlıktadır; aşama değişince yalnızca Stüdyo'nun kaydırma kabı başa alınır.
+- **Durumlar:** boş, yükleniyor, uyarı, hata, süresi doldu ve geçersiz durumları özgün metin ve eylemle; hata iletileri
+  korunan içerik ya da kimlik göstermez.
+- **Erişilebilirlik:** WCAG 2.2 AA hedefi; klavyeyle bütün akış, görünür odak, adım göstergesi ve araç çubuğu için ARIA,
+  durum duyuruları seyrek `aria-live`, `prefers-reduced-motion` ve uygulamanın "Hareketi azalt" tercihi.
+- **Biçim sorumluluğu:** `src/app/styles/executive-report.css` (Stüdyo ile tembel yüklenir).
+
+### 13.8 Katman yerleşimi, doğrulama kanıtı ve açık sınırlar
+
+- **Katmanlar:** uçlar `src/app/api/mergen-rota/ai/reports/executive/*` (yapay zekâ uç sözleşmesi: Node çalışma zamanı,
+  önbelleksiz, `ai.api.report.studio.*` işlem adları, her yöntemde aynı kaynak kuralı); tarayıcı bileşenleri
+  `src/features/ai/reports/executive/*` (sunucuya, ortam değişkenine ve tarayıcı deposuna dokunmaz); olağan Raporlar
+  görünümü Stüdyo'yu yalnızca Bilgin etkinken ve sekme açıldığında tembel yükler. Taslak kimliği sekme belleğindedir;
+  sayfa yenilenince `GET …/drafts` kullanıcının kendi etkin taslaklarını yalnızca üstveriyle (kimlik, durum, sürüm,
+  kalan süre) döndürür.
+- **Belirlenimci sınamalar:** `test/ai-executive-report-studio-{config,richtext,lifecycle,routes,docx}.test.mjs`
+  (yapılandırma ve görev seçimi, zengin metin ve düzenleyici komutları, yapıştırma güvenliği, düzeltme sözleşmesi,
+  üretim evreleri, tek üretim kilidi, iptal, oturum yalıtımı, süre, sürüm çatışması, kanıt/yetki/rıza geçersizliği,
+  düzeltme hakkı ve geç yanıt, inceleme ve onay bağı, onaysız indirme reddi, SSE ve belge başlıkları, numaralı listelerin
+  yeniden başlaması, onay özellikleri).
+- **Kapsayıcı görsel kabul:** gerçek uygulama (bellek içi SQL ikizi, sentetik `UI_SEED=studio`, belirlenimci yazar ucu
+  `scripts/ui-acceptance/yoneticiStudyoBetikliUc.mjs`) Chromium ile 1920×1080 ve 1440×900'de her iki temada, 1280×800
+  ve 390×844'te açık temada çizildi. %125 yakınlaştırma eşdeğeri açık temada, %200 eşdeğeri koyu temada sınandı. Bulgular ve düzeltmeler
+  `docs/kayitlar/4i-d-yonetici-studyosu-2026-12-01/README.md` içindedir. axe-core (WCAG 2.2 AA etiketleri) Stüdyo
+  ekranlarında ihlal bulmadı (bulunan tek karşıtlık ihlali giderildi).
+- **Canlı model:** Haiku 5.5 (`claude-haiku-5-5`, `low`) ile tek köprü çağrısı yapıldı; model uyarlamalı düşünmeyle
+  43.935 belirteç düşündü ve geliştirme köprüsü çağrıyı dört iç API isteğine böldü; bağdaştırıcı yanıtı reddetti,
+  Stüdyo doğru hata durumunu gösterdi. Kalan çıktı bütçesi sınırlı bir sonraki çağrıyı güvenceye almadığı için canlı
+  sınama kural gereği durduruldu. **Sonuç:** `report.writer` profiline eşlenecek model, düşünme bütçesi sağlayıcı
+  tarafında sınırlanabilen ve kurum içi nitelendirmeyi geçen bir model olmalıdır; bu karar 4I-B nitelendirmesindedir.
+- **Açık:** Microsoft Word görsel kabulü (kapsayıcıda yok), ekran okuyucu sınaması, çok örnekli dağıtım (tasarım gereği
+  desteklenmez), kurum içi model nitelendirmesi ve canlı model ile uçtan uca kalite ölçümü.
 
 ---
 
@@ -655,6 +754,8 @@ panelindedir:
   sonuç kodu) tutulur.
 - Yetki veya rıza doğrulanamazsa içerik döndürülmez. Maddi iddiaların incelenmesi için §8.2 uygulanır.
 - 4I-0 ve 4I-C yeni uç, kalıcı tablo, arka plan işçisi, zamanlanmış görev ya da küresel değişebilir durum eklemez.
+  4I-D yalnızca Stüdyo uçlarını ve süreç içi, sınırlı, kullanıcıya yalıtılmış geçici taslak deposunu ekler (§13.5);
+  kalıcı tablo, arka plan işçisi ve zamanlanmış görev yoktur.
 - Belge üreticisi yetki vermez ve yetki denetlemez; yetkili kanıt toplama 4I-A'nın, teslim anındaki yeniden denetim
   4I-D'nin sorumluluğudur.
 
@@ -664,9 +765,11 @@ panelindedir:
 
 Her rapor (4I-C'den itibaren) `docProps/custom.xml` içinde şunları taşır: şablon kimliği ve sürümü, stil şeması ve
 sürümü, yazım sözleşmesi sürümü (`4i-yazim-1`), kanıt paketi şema sürümü (`4i-kanit-1`), uçun yanıtta bildirdiği yazar
-model kimliği, veri anı, onay durumu (`taslak`; onay 4I-D'de), logo durumu, yöneticinin düzenlediği bölümler, kapak
-varyantı ve görsel tercihi (`surumleme.rapor_belge_ozellikleri`). Ham kanıt paketi, istem ya da model akıl yürütmesi
-belgeye gömülmez; içerik sunucuda saklanmaz.
+model kimliği, veri anı, onay durumu (`taslak`; Stüdyo'dan indirilen belgede `onaylandi`), onay anı (`BilginOnayAni`),
+taslak sürümü (`BilginTaslakSurumu`), görev seçimi (`BilginGorevSecimi`), logo durumu, yöneticinin düzenlediği bölümler,
+kapak varyantı ve görsel tercihi (`surumleme.rapor_belge_ozellikleri`). 4I-D ile şablon ve stil belgesi birlikte
+`1.2.0` sürümüne geçti (numaralı madde stili `BilginNumaraliMadde`, zengin metin blok eşlemesi). Ham kanıt paketi, istem ya da model akıl yürütmesi
+belgeye gömülmez. Stüdyo taslağı sunucunun süreç belleğinde en çok 60 dakika tutulur ve kalıcı depoya yazılmaz.
 
 ---
 
@@ -676,7 +779,7 @@ belgeye gömülmez; içerik sunucuda saklanmaz.
 | --- | --- | --- |
 | DOCX üretimi: el yazımı OOXML + şablon doldurma mı, kütüphane mi | 4I-C | **Karar (29.11.2026):** el yazımı en küçük OOXML alt kümesi + kanonik şablon doldurma (§10.1); logo için kilitli SAX ayrıştırıcısı (§11) |
 | Grafik biçimi: yerel DrawingML mi, SVG + PNG yedeği mi | 4I-C | **Karar:** yerel DrawingML + gömülü tek sayfalık veri çalışma kitabı |
-| YAML'ın çalışma zamanında okunması | 4I-D | 4I-B ve 4I-C'de gerekmedi: yazar ve belge üreticisi ayrıştırılmış stili parametre olarak alır. Uç bağlanırken `js-yaml` doğrudan bağımlılık olur ya da derlemede JSON'a çevrilir |
-| Taslak durumunun tutulması | 4I-D | Kalıcılık yok, çok örnekli dağıtımda doğru davranış, bellek sınırı |
+| YAML'ın çalışma zamanında okunması | 4I-D | **Karar (01.12.2026):** `js-yaml@4.3.2` (yamalı v4 sürümü; `4.3.0`'ı etkileyen iki CPU tüketimi açığı kapalı) doğrudan çalışma zamanı bağımlılığı oldu; kanonik stil yalnızca `reportStudioAssets.js` içinde çekirdek şemayla, boyut sınırıyla okunur ve yazar doğrulayıcısından geçer |
+| Taslak durumunun tutulması | 4I-D | **Karar (01.12.2026):** süreç içi sınırlı geçici depo (§13.5); kalıcılık yok; çok örnekli dağıtım desteklenmez (§18.14 tek süreç kuralı) |
 | Logo PNG yedeği | 4I-C | **Karar:** aynı klasördeki aynı adlı onaylı PNG; sunucuda rasterleştirme yok |
 | Rapor model profilleri | 4I-B (kısmen) | Profil tanımları eklendi; model eşlemesi kurum içi nitelendirme geçilince (bekliyor) |

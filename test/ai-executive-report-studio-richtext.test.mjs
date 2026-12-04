@@ -1,0 +1,784 @@
+/**
+ * Bilgin Aşama 4I-D — zengin metin sözleşmesi (`4i-zengin-metin-1`), düzenleyici yardımcıları, yapıştırma güvenliği
+ * ve Bilgin ile düzeltme sözleşmesi (`4i-duzeltme-1`). Sentetik metinler kullanılır.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { JSDOM } from 'jsdom';
+import { baseKeymap } from 'prosemirror-commands';
+import { DOMParser } from 'prosemirror-model';
+import { AllSelection, EditorState, TextSelection } from 'prosemirror-state';
+import {
+  draftToRichTextDocument,
+  RICH_TEXT_LIMITS,
+  RichTextError,
+  richTextBlocksToDraftParagraphs,
+  richTextSectionKey,
+  richTextSectionText,
+  richTextWordCount,
+  sanitizeRichTextInput,
+  validateRichTextDocument,
+  wordDiff
+} from '../src/domain/ai/report/reportRichText.js';
+import {
+  blocksFromDoc,
+  createSectionEditor,
+  docFromBlocks,
+  editorCommands,
+  findMatchInParagraph,
+  findMatches,
+  findTextMatches,
+  historyDepth,
+  reportSchema,
+  replaceAll,
+  replaceEditorBlocks,
+  replaceMatch,
+  selectionInBlock,
+  clearFormattingCommand,
+  setBlockCommand,
+  setFindQuery,
+  toggleListCommand,
+  toggleMarkCommand,
+  transformPastedHTML
+} from '../src/features/ai/reports/executive/richTextEditor.js';
+import {
+  normalizeRefinementRequest,
+  parseRefinementResponse,
+  REPORT_REFINEMENT_CONTRACT,
+  ReportRefinementError
+} from '../src/domain/ai/report/reportRefinement.js';
+
+const IDS = ['yonetici_degerlendirmesi', 'genel_sonuc'];
+const doc = (sections) => ({ sema: '4i-zengin-metin-1', bolumler: sections });
+const section = (kimlik, bloklar, extra = {}) => ({ kimlik, bloklar, ...extra });
+
+async function withSectionEditor(blocks, run, callbacks = {}) {
+  const { window } = new JSDOM('<div id="editor" style="white-space: pre-wrap"></div>');
+  globalThis.window = window;
+  globalThis.document = window.document;
+  globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+  let editor;
+  try {
+    editor = createSectionEditor(window.document.querySelector('#editor'), { blocks, label: 'Rapor', editable: () => true, ...callbacks });
+    await run(editor, window);
+  } finally {
+    editor?.destroy();
+    window.close();
+    delete globalThis.getComputedStyle;
+    delete globalThis.window;
+    delete globalThis.document;
+  }
+}
+
+test('zengin metin: geçerli belge kanonik biçime çevrilir; boş parçalar düşer, aynı biçimli parçalar birleşir', () => {
+  const result = validateRichTextDocument(doc([
+    section('yonetici_degerlendirmesi', [
+      { tur: 'paragraf', parcalar: [{ metin: 'Dönemde ' }, { metin: '' }, { metin: 'ilerleme', kalin: true }, { metin: ' sağlandı', kalin: true }, { metin: '.' }] },
+      { tur: 'paragraf', parcalar: [{ metin: '   ' }] }
+    ], { one_cikan_tespit: '  En önemli tespit.  ' }),
+    section('genel_sonuc', [{ tur: 'alt_baslik', parcalar: [{ metin: 'Sonuç', kalin: true }] }])
+  ]), { sectionIds: IDS });
+  assert.deepEqual(result.bolumler[0].bloklar, [{ tur: 'paragraf', parcalar: [{ metin: 'Dönemde ' }, { metin: 'ilerleme sağlandı', kalin: true }, { metin: '.' }] }]);
+  assert.equal(result.bolumler[0].one_cikan_tespit, 'En önemli tespit.');
+  assert.deepEqual(result.bolumler[1].bloklar[0].parcalar, [{ metin: 'Sonuç' }], 'alt başlıkta biçim tutulmaz');
+  assert.ok(Object.isFrozen(result.bolumler[0].bloklar[0].parcalar[0]));
+  // İdempotentlik: kanonik belge yeniden doğrulandığında aynı kalır.
+  assert.deepEqual(validateRichTextDocument(JSON.parse(JSON.stringify(result)), { sectionIds: IDS }), result);
+});
+
+test('zengin metin: kapalı şema; bilinmeyen alan, tür, biçim değeri ve HTML benzeri alanlar reddedilir', () => {
+  const cases = [
+    doc([section('yonetici_degerlendirmesi', [{ tur: 'paragraf', parcalar: [{ metin: 'a', renk: 'kırmızı' }] }]), section('genel_sonuc', [])]),
+    doc([section('yonetici_degerlendirmesi', [{ tur: 'tablo', parcalar: [{ metin: 'a' }] }]), section('genel_sonuc', [])]),
+    doc([section('yonetici_degerlendirmesi', [{ tur: 'paragraf', parcalar: [{ metin: 'a', kalin: 'evet' }] }]), section('genel_sonuc', [])]),
+    doc([section('yonetici_degerlendirmesi', [{ tur: 'paragraf', parcalar: [{ metin: 'a' }], html: '<b>a</b>' }]), section('genel_sonuc', [])]),
+    { ...doc([section('yonetici_degerlendirmesi', []), section('genel_sonuc', [])]), kanitlar: ['E1'] },
+    doc([section('genel_sonuc', []), section('yonetici_degerlendirmesi', [])]),
+    doc([section('yonetici_degerlendirmesi', [])]),
+    doc([section('yonetici_degerlendirmesi', []), section('genel_sonuc', [], { one_cikan_tespit: 'yalnızca ilk bölümde' })])
+  ];
+  for (const value of cases) assert.throws(() => validateRichTextDocument(value, { sectionIds: IDS }), RichTextError, JSON.stringify(value).slice(0, 120));
+});
+
+test('zengin metin: denetim, çift yönlü ve görünmez karakterler ile sınır aşımı reddedilir', () => {
+  for (const metin of ['satır\nsonu', 'ters\u{202E}yön', 'sıfır\u{200B}genişlik', '\u{D800}']) {
+    assert.throws(() => validateRichTextDocument(doc([section('yonetici_degerlendirmesi', [{ tur: 'paragraf', parcalar: [{ metin }] }]), section('genel_sonuc', [])]), { sectionIds: IDS }), RichTextError);
+  }
+  const long = 'ş'.repeat(RICH_TEXT_LIMITS.maxBlockChars + 1);
+  assert.throws(() => validateRichTextDocument(doc([section('yonetici_degerlendirmesi', [{ tur: 'paragraf', parcalar: [{ metin: long }] }]), section('genel_sonuc', [])]), { sectionIds: IDS }),
+    (error) => error.code === 'RICH_TEXT_LIMIT');
+  const many = Array.from({ length: RICH_TEXT_LIMITS.maxBlocksPerSection + 1 }, () => ({ tur: 'paragraf', parcalar: [{ metin: 'a' }] }));
+  assert.throws(() => validateRichTextDocument(doc([section('yonetici_degerlendirmesi', many), section('genel_sonuc', [])]), { sectionIds: IDS }), (error) => error.code === 'RICH_TEXT_LIMIT');
+  assert.equal(sanitizeRichTextInput('a\r\nb\tc\u{200B}d'), 'a b cd');
+});
+
+test('zengin metin: yazar taslağı düzenleyici belgesine dönüşür; çok paragraflı Öncelikler madde imli liste olur', () => {
+  const draft = { bolumler: [
+    { kimlik: 'yonetici_degerlendirmesi', paragraflar: [{ metin: 'Birinci\nsatır.', kanitlar: ['E1'] }], one_cikan_tespit: { metin: 'Tespit.', kanitlar: ['E1'] } },
+    { kimlik: 'oncelikler', paragraflar: [{ metin: 'Bir.', kanitlar: ['E2'] }, { metin: 'İki.', kanitlar: ['E3'] }] }
+  ] };
+  const result = draftToRichTextDocument(draft);
+  assert.deepEqual(result.bolumler[0].bloklar, [{ tur: 'paragraf', parcalar: [{ metin: 'Birinci satır.' }] }]);
+  assert.equal(result.bolumler[0].one_cikan_tespit, 'Tespit.');
+  assert.deepEqual(result.bolumler[1].bloklar.map((block) => block.tur), ['madde', 'madde']);
+  const paragraphs = richTextBlocksToDraftParagraphs(result.bolumler[1].bloklar);
+  assert.deepEqual(paragraphs.map((paragraph) => [paragraph.metin, paragraph.bicim.blok, paragraph.kanitlar.length]), [['Bir.', 'madde', 0], ['İki.', 'madde', 0]]);
+  // Düzenlenmiş taslak (biçimli paragraflar) geri dönüşte biçimini korur.
+  const roundTrip = draftToRichTextDocument({ bolumler: [{ kimlik: 'oncelikler', paragraflar: paragraphs }] });
+  assert.deepEqual(roundTrip.bolumler[0].bloklar, result.bolumler[1].bloklar);
+});
+
+test('zengin metin: düz metin, sözcük sayısı ve kanonik anahtar biçim farkını yansıtır', () => {
+  const sectionValue = { kimlik: 'oncelikler', bloklar: [
+    { tur: 'numara', parcalar: [{ metin: 'Bir' }] }, { tur: 'numara', parcalar: [{ metin: 'İki' }] }, { tur: 'madde', parcalar: [{ metin: 'Üç' }] }
+  ], one_cikan_tespit: null };
+  assert.equal(richTextSectionText(sectionValue), '1. Bir\n\n2. İki\n\n• Üç');
+  assert.equal(richTextWordCount(sectionValue), 3);
+  const bold = { ...sectionValue, bloklar: [{ tur: 'numara', parcalar: [{ metin: 'Bir', kalin: true }] }, ...sectionValue.bloklar.slice(1)] };
+  assert.notEqual(richTextSectionKey(sectionValue), richTextSectionKey(bold), 'yalnızca biçim değişikliği de düzenlemedir');
+});
+
+test('sözcük farkı: eklenen ve silinen sözcükler ayrılır; çok uzun metinde bütün metin değişimi bildirilir', () => {
+  const diff = wordDiff('Kalan işler takvime bağlıdır.', 'Kalan kritik işler takvime bağlıdır.');
+  assert.deepEqual(diff.parcalar.filter((part) => part.tur !== 'ayni').map((part) => [part.tur, part.metin.trim()]), [['eklenen', 'kritik']]);
+  assert.equal(wordDiff('a '.repeat(50), 'b '.repeat(50), { maxTokens: 10 }).kesildi, true);
+});
+
+test('sözcük farkı: sınırı aşan değişmemiş metin tek eşit parça olarak gösterilir', () => {
+  const unchanged = Array.from({ length: 1601 }, () => 'iş').join(' ');
+  assert.deepEqual(wordDiff(unchanged, unchanged), { parcalar: [{ tur: 'ayni', metin: unchanged }], kesildi: false });
+});
+
+test('sözcük farkı: toplam sınıra boşluklar girmez ve karşılaştırılan metinler kayıpsız kalır', () => {
+  const words = Array.from({ length: 900 }, (_, index) => `iş${index}`);
+  const before = '  ' + words.join('\n ') + ' ';
+  words[450] = 'görev450';
+  const after = '  ' + words.join('\n ') + ' ';
+  const { parcalar, kesildi } = wordDiff(before, after);
+  assert.equal(kesildi, false);
+  assert.deepEqual(parcalar.filter(({ tur }) => tur !== 'ayni').map(({ tur, metin }) => [tur, metin.trim()]),
+    [['silinen', 'iş450'], ['eklenen', 'görev450']]);
+  assert.equal(parcalar.filter(({ tur }) => tur !== 'eklenen').map(({ metin }) => metin).join(''), before);
+  assert.equal(parcalar.filter(({ tur }) => tur !== 'silinen').map(({ metin }) => metin).join(''), after);
+  assert.deepEqual(wordDiff('Bir\n iş', 'Bir iş').parcalar, [
+    { tur: 'ayni', metin: 'Bir' }, { tur: 'silinen', metin: '\n ' },
+    { tur: 'eklenen', metin: ' ' }, { tur: 'ayni', metin: 'iş' }
+  ]);
+});
+
+test('düzenleyici modeli: bloklar ProseMirror belgesine ve geri kayıpsız çevrilir; ardışık madde ve numaralar tek liste olur', () => {
+  const blocks = [
+    { tur: 'alt_baslik', parcalar: [{ metin: 'Başlık' }] },
+    { tur: 'paragraf', parcalar: [{ metin: 'Düz ' }, { metin: 'kalın', kalin: true }, { metin: ' ve ' }, { metin: 'altı çizili', alti_cizili: true }] },
+    { tur: 'numara', parcalar: [{ metin: 'Bir' }] },
+    { tur: 'numara', parcalar: [{ metin: 'İki', italik: true }] },
+    { tur: 'madde', parcalar: [{ metin: 'Madde' }] }
+  ];
+  const pmDoc = docFromBlocks(blocks);
+  assert.deepEqual(pmDoc.content.content.map((node) => node.type.name), ['heading', 'paragraph', 'ordered_list', 'bullet_list']);
+  assert.equal(pmDoc.child(2).childCount, 2);
+  assert.deepEqual(blocksFromDoc(pmDoc), blocks);
+  assert.equal(docFromBlocks([]).childCount, 1, 'boş bölüm tek boş paragrafla açılır');
+});
+
+test('düzenleyici komutları: kalın biçim, liste türü değişimi ve blok türü kanonik bloklara yansır', () => {
+  let state = EditorState.create({ schema: reportSchema, doc: docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'Rapor metni' }] }]) });
+  const dispatch = (tr) => { state = state.apply(tr); };
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1, 6)));
+  assert.equal(toggleMarkCommand('kalin')(state, dispatch), true);
+  assert.deepEqual(blocksFromDoc(state.doc)[0].parcalar, [{ metin: 'Rapor', kalin: true }, { metin: ' metni' }]);
+  assert.equal(toggleListCommand('madde')(state, dispatch), true);
+  assert.equal(blocksFromDoc(state.doc)[0].tur, 'madde');
+  assert.equal(toggleListCommand('numara')(state, dispatch), true);
+  assert.equal(blocksFromDoc(state.doc)[0].tur, 'numara', 'madde listesi numaralı listeye dönüşür');
+  assert.equal(toggleListCommand('numara')(state, dispatch), true);
+  assert.equal(blocksFromDoc(state.doc)[0].tur, 'paragraf', 'aynı liste düğmesi listeyi kaldırır');
+  assert.equal(setBlockCommand('alt_baslik')(state, dispatch), true);
+  assert.deepEqual(blocksFromDoc(state.doc)[0], { tur: 'alt_baslik', parcalar: [{ metin: 'Rapor metni' }] }, 'alt başlıkta biçim düşer');
+});
+
+test('bul: Türkçe büyük/küçük harf duyarsız eşleşme konumları metinle hizalıdır', () => {
+  const pmDoc = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'İŞ planı ve iş takvimi; IŞIK' }] }]);
+  const matches = findMatches(pmDoc, 'iş');
+  assert.equal(matches.length, 2);
+  assert.equal(pmDoc.textBetween(matches[0].from, matches[0].to), 'İŞ');
+  assert.equal(pmDoc.textBetween(matches[1].from, matches[1].to), 'iş');
+  assert.equal(findMatches(pmDoc, 'ışık').length, 1, 'noktasız ı ile I eşleşir');
+  assert.deepEqual(findMatches(pmDoc, ''), []);
+});
+
+test('bul ve değiştir: Yunanca son sigma özgün metin aralığıyla eşleşir', () => {
+  const metin = 'Ekip ΛΟΓΟΣ ile görüştü.';
+  const pmDoc = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin }] }]);
+  const [match] = findMatches(pmDoc, 'ΛΟΓΟΣ');
+  assert.deepEqual(match, { from: 6, to: 11 });
+  assert.deepEqual(findTextMatches(metin, 'λογος'), [{ from: 5, to: 10 }]);
+  const view = { state: EditorState.create({ doc: pmDoc }), dispatch(tr) { this.state = this.state.apply(tr); } };
+  assert.equal(replaceAll(view, 'ΛΟΓΟΣ', 'Deniz'), 1);
+  assert.equal(view.state.doc.textContent, 'Ekip Deniz ile görüştü.');
+});
+
+test('yapıştırma güvenliği: betik, gömülü içerik, olay öznitelikleri ve bağlantılar atılır', () => {
+  const { document } = new JSDOM().window;
+  const cleaned = transformPastedHTML('<p onclick="x()" style="color:red">Metin <a href="javascript:alert(1)">bağ</a><img src="x" onerror="y()"></p><script>alert(1)</script><iframe src="//x"></iframe><svg><circle/></svg>', document);
+  assert.equal(/script|iframe|svg|onclick|onerror|javascript|style=|<img/iu.test(cleaned), false, cleaned);
+  assert.match(cleaned, /Metin/u);
+  const formatted = transformPastedHTML('<p><b style="font-weight: normal">Düz <span style="font-weight: 700; font-style: italic; text-decoration: underline">Biçimli</span></b></p>', document);
+  assert.equal(formatted, '<p>Düz <strong><em><u>Biçimli</u></em></strong></p>');
+});
+
+test('düzeltme sözleşmesi: yalnızca kapalı JSON kabul edilir; kod çiti tek başına izinlidir, satır sonları boşluğa döner', () => {
+  const ok = parseRefinementResponse(`\`\`\`json\n{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"Birinci\\nparagraf."},{"metin":"İkinci."}]}\n\`\`\``, { scope: 'bolum' });
+  assert.deepEqual(ok.paragraflar, ['Birinci paragraf.', 'İkinci.']);
+  assert.deepEqual(parseRefinementResponse(JSON.stringify({ sozlesme: REPORT_REFINEMENT_CONTRACT,
+    paragraflar: [{ metin: '  Sonuç. ' }] }), { scope: 'bolum' }).paragraflar, ['  Sonuç. ']);
+  assert.equal(parseRefinementResponse(`{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","metin":"Kısa pasaj."}`, { scope: 'secim', selectionText: ' Uzun pasaj. ' }).metin, ' Kısa pasaj. ');
+  const invalid = [
+    ['bolum', 'Metin: {"sozlesme":"4i-duzeltme-1","paragraflar":[{"metin":"x"}]}'],
+    ['bolum', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"x","kanitlar":["E1"]}]}`],
+    ['bolum', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[]}`],
+    ['bolum', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"x"}],"paragraflar":[{"metin":"y"}]}`],
+    ['bolum', `{"sozlesme":"4i-yazim-1","paragraflar":[{"metin":"x"}]}`],
+    ['secim', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","metin":"ters\u{202E}yön"}`],
+    ['secim', `{"sozlesme":"${REPORT_REFINEMENT_CONTRACT}","paragraflar":[{"metin":"x"}]}`],
+    ['secim', '']
+  ];
+  for (const [scope, raw] of invalid) assert.throws(() => parseRefinementResponse(raw, { scope, selectionText: 'Bir pasaj.' }), ReportRefinementError, raw.slice(0, 80));
+});
+
+test('düzeltme önerisi metin içindeki boşlukları ve seçim kenarlarını korur', () => {
+  const raw = JSON.stringify({ sozlesme: REPORT_REFINEMENT_CONTRACT, metin: '  Proje  A\r\ntamamlandı.  ' });
+  const result = parseRefinementResponse(raw, { scope: 'secim', selectionText: ' Eski metin  ' });
+  assert.equal(result.metin, ' Proje  A tamamlandı.  ');
+});
+
+test('yapıştırma: makale, açıklama listesi ve şekil metinleri ayrı blok kalır', () => {
+  const { document } = new JSDOM().window;
+  const cleaned = transformPastedHTML('<article>Birinci metin</article><article>İkinci metin</article><dl><dt>Terim</dt><dd>Tanım</dd></dl><figure><figcaption>Şekil</figcaption></figure>', document);
+  assert.equal(cleaned, '<div>Birinci metin</div><div>İkinci metin</div><div><div>Terim</div><div>Tanım</div></div><div><div>Şekil</div></div>');
+});
+
+test('düzeltme isteği: güvenilmez serbest metin 400 kod noktası ve yasak karakter kuralıyla sınırlıdır', () => {
+  assert.equal(normalizeRefinementRequest('  Riskleri öne al. '), 'Riskleri öne al.');
+  assert.throws(() => normalizeRefinementRequest('ğ'.repeat(401)), ReportRefinementError);
+  assert.throws(() => normalizeRefinementRequest('gizli\u{2067}yönerge'), ReportRefinementError);
+  assert.throws(() => normalizeRefinementRequest('\u3164'), ReportRefinementError);
+});
+
+test('zengin metin: parçalar arasında bölünen birleşik karakter ilk doğrulamada kanonikleşir', () => {
+  const original = doc([section(IDS[0], [{ tur: 'paragraf', parcalar: [{ metin: 'e' }, { metin: '\u0301' }] }]), section(IDS[1], [])]);
+  const canonical = validateRichTextDocument(original, { sectionIds: IDS });
+  assert.equal(canonical.bolumler[0].bloklar[0].parcalar[0].metin, 'é');
+  assert.deepEqual(validateRichTextDocument(canonical, { sectionIds: IDS }), canonical);
+});
+
+test('tümünü değiştir: arama vurgusunun sınırını aşan eşleşmeler de değiştirilir', () => {
+  const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'x'.repeat(600) }] }]);
+  const view = { state: EditorState.create({ doc: document }), dispatch(tr) { this.state = this.state.apply(tr); } };
+  assert.equal(findMatches(document, 'x').length, 600);
+  assert.equal(replaceAll(view, 'x', 'y'), 600);
+  assert.equal(view.state.doc.textContent, 'y'.repeat(600));
+});
+
+test('yapıştırma: tablo hücrelerinin metin ve temel biçim sınırları korunur', () => {
+  const { document } = new JSDOM().window;
+  const cleaned = transformPastedHTML('<table><tr><th>Ad</th><th>Soyad</th></tr><tr><td><b>Deniz</b></td><td><p>Akın</p></td></tr></table>', document);
+  const fragment = document.createElement('template');
+  fragment.innerHTML = cleaned;
+  const parsed = DOMParser.fromSchema(reportSchema).parse(fragment.content);
+  assert.deepEqual(blocksFromDoc(parsed), [
+    { tur: 'paragraf', parcalar: [{ metin: 'Ad' }] },
+    { tur: 'paragraf', parcalar: [{ metin: 'Soyad' }] },
+    { tur: 'paragraf', parcalar: [{ metin: 'Deniz', kalin: true }] },
+    { tur: 'paragraf', parcalar: [{ metin: 'Akın' }] }
+  ]);
+});
+
+test('yapıştırma: belge sınırını aşan pano metni ayrıştırılmadan reddedilir', async () => {
+  let rejected = 0;
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Mevcut metin' }] }], (editor, window) => {
+    const formats = [];
+    const event = new window.Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { getData(format) {
+      formats.push(format);
+      return format === 'text/plain' ? 'a'.repeat(RICH_TEXT_LIMITS.maxDocumentChars + 1) : '<p>Yeni metin</p>';
+    } } });
+
+    editor.dom.dispatchEvent(event);
+
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual(formats, ['text/plain']);
+    assert.equal(rejected, 1);
+    assert.equal(editor.state.doc.textContent, 'Mevcut metin');
+  }, { onPasteLimit: () => { rejected += 1; } });
+});
+
+test('yapıştırma: desteklenen içerik yoksa seçili metin korunur', async () => {
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Mevcut metin' }] }], (editor, window) => {
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 7)));
+
+    for (const html of ['<img alt="Rapor görseli">', '<p><img alt="Rapor görseli"></p>']) {
+      editor.pasteHTML(html, new window.Event('paste'));
+      assert.equal(editor.state.doc.textContent, 'Mevcut metin');
+      assert.equal(editor.state.selection.from, 1);
+      assert.equal(editor.state.selection.to, 7);
+    }
+    editor.pasteHTML('<p>Güncel</p>', new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, 'Güncel metin');
+  });
+});
+
+test('yapıştırma: kalıtılan işaretler korunur ve açık normal biçim işaretleri kaldırır', async () => {
+  await withSectionEditor([], (editor, window) => {
+    editor.pasteHTML('<p><strong><em><span style="font-weight:inherit;font-style:inherit">Önemli</span>'
+      + '<span style="font-weight:normal;font-style:normal"> metin</span></em></strong></p>', new window.Event('paste'));
+    assert.deepEqual(blocksFromDoc(editor.state.doc)[0].parcalar, [
+      { metin: 'Önemli', kalin: true, italik: true }, { metin: ' metin' }
+    ]);
+  });
+});
+
+test('yapıştırma: büyük biçimli içerik HTML ayrıştırılmadan seçimi koruyarak reddedilir', async (t) => {
+  let rejected = 0;
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Mevcut metin' }] }], (editor, window) => {
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 7)));
+    const createElement = t.mock.method(window.document, 'createElement');
+    const event = new window.Event('paste', { bubbles: true, cancelable: true });
+    const html = `<p title="${' '.repeat(2 * 1024 * 1024)}">Kısa not</p>`;
+    Object.defineProperty(event, 'clipboardData', { value: { getData(format) {
+      return format === 'text/html' ? html : 'Kısa not';
+    } } });
+
+    editor.dom.dispatchEvent(event);
+
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(rejected, 1);
+    assert.equal(createElement.mock.calls.some(({ arguments: [tag] }) => tag === 'template'), false);
+    assert.equal(editor.state.doc.textContent, 'Mevcut metin');
+    assert.equal(editor.state.selection.from, 1);
+    assert.equal(editor.state.selection.to, 7);
+  }, { onPasteLimit: () => { rejected += 1; } });
+});
+
+test('Bul: ayrışık Unicode dizisi seçimin özgün konumlarına eşlenir', () => {
+  const text = 'I\u0307S\u0327';
+  const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: text }] }]);
+  const [match] = findMatches(document, 'iş');
+  assert.equal(document.textBetween(match.from, match.to), text);
+});
+
+test('Değiştir: tek işlem başlık sınırını, toplu işlem belge sınırını korur', () => {
+  function viewOf(blocks) {
+    return { state: EditorState.create({ doc: docFromBlocks(blocks) }), dispatch(tr) { this.state = this.state.apply(tr); } };
+  }
+  const headingView = viewOf([{ tur: 'alt_baslik', parcalar: [{ metin: 'a'.repeat(200) }] }]);
+  const [match] = findMatches(headingView.state.doc, 'a');
+  assert.equal(replaceMatch(headingView, match, 'ab'), false);
+  assert.equal(headingView.state.doc.textContent.length, 200);
+  const beforeNormalization = [{ tur: 'alt_baslik', parcalar: [{ metin: `ex${'z'.repeat(198)}` }] }];
+  const one = viewOf(beforeNormalization);
+  const all = viewOf(beforeNormalization);
+  assert.equal(replaceMatch(one, findMatches(one.state.doc, 'x')[0], '\u0301b'), true);
+  assert.equal(replaceAll(all, 'x', '\u0301b'), 1);
+  assert.deepEqual(blocksFromDoc(one.state.doc), blocksFromDoc(all.state.doc));
+  assert.equal(blocksFromDoc(all.state.doc)[0].parcalar[0].metin, `éb${'z'.repeat(198)}`);
+  const large = viewOf(Array.from({ length: 16 }, () => ({ tur: 'paragraf', parcalar: [{ metin: 'a'.repeat(1900) }] })));
+  assert.equal(replaceAll(large, 'a', 'aa'), -1);
+  assert.equal(large.state.doc.textContent.length, 30400);
+  const selectionView = viewOf([{ tur: 'paragraf', parcalar: [{ metin: 'a'.repeat(2001) }] }]);
+  selectionView.dispatch(selectionView.state.tr.setSelection(TextSelection.create(selectionView.state.doc, 1, 2002)));
+  assert.equal(selectionInBlock(selectionView), null);
+});
+
+test('Liste türü değişikliği aynı tür komşuyu birleştirir; karma seçimde başlık dönüştürülür', () => {
+  const blocks = (types) => types.map((tur) => ({ tur, parcalar: [{ metin: 'Satır' }] }));
+  let state = EditorState.create({ doc: docFromBlocks(blocks(['numara', 'madde'])) });
+  const dispatch = (tr) => { state = state.apply(tr); };
+  dispatch(state.tr.setSelection(TextSelection.create(state.doc, state.doc.child(0).nodeSize + 3)));
+  assert.equal(toggleListCommand('numara')(state, dispatch), true);
+  assert.equal(state.doc.childCount, 1);
+  assert.equal(state.doc.child(0).childCount, 2);
+  assert.equal(setBlockCommand('paragraf')(state, dispatch), true);
+  assert.ok(blocksFromDoc(state.doc).some((block) => block.tur === 'paragraf'));
+
+  for (const [command, expected] of [[toggleListCommand('madde'), 'madde'], [clearFormattingCommand, 'paragraf']]) {
+    state = EditorState.create({ doc: docFromBlocks(blocks(['paragraf', 'alt_baslik'])) });
+    dispatch(state.tr.setSelection(TextSelection.create(state.doc, 2, state.doc.child(0).nodeSize + 2)));
+    assert.equal(command(state, dispatch), true);
+    assert.deepEqual(blocksFromDoc(state.doc).map((block) => block.tur), [expected, expected]);
+  }
+});
+
+test('Seçim düzeltmesi pasajın özgün kenar boşluklarını korur', () => {
+  const raw = JSON.stringify({ sozlesme: REPORT_REFINEMENT_CONTRACT, metin: ' yeni öneri  ' });
+  assert.equal(parseRefinementResponse(raw, { scope: 'secim', selectionText: ' eski pasaj  ' }).metin, ' yeni öneri  ');
+});
+
+
+test('biçim komutları uzun başlığı ve farklı türde komşu listeye katılmayı önler', () => {
+  const text = 'x'.repeat(RICH_TEXT_LIMITS.maxHeadingChars + 1);
+  const blocks = [
+    { tur: 'madde', parcalar: [{ metin: 'Üst liste' }] },
+    { tur: 'paragraf', parcalar: [{ metin: text }] },
+    { tur: 'madde', parcalar: [{ metin: 'Alt liste' }] }
+  ];
+  let state = EditorState.create({ doc: docFromBlocks(blocks) });
+  const dispatch = (tr) => { state = state.apply(tr); };
+  dispatch(state.tr.setSelection(TextSelection.create(state.doc, state.doc.child(0).nodeSize + 1)));
+  assert.equal(setBlockCommand('alt_baslik')(state, dispatch), false);
+  assert.equal(toggleListCommand('numara')(state, dispatch), true);
+  assert.deepEqual(blocksFromDoc(state.doc).map(({ tur }) => tur), ['madde', 'numara', 'madde']);
+});
+
+test('boş paragraf düzenleyicide kalır ve ikinci pasajın kanonik konumunu değiştirmez', () => {
+  const blocks = ['İlk pasaj', 'İkinci pasaj'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] }));
+  let state = EditorState.create({ doc: docFromBlocks(blocks) });
+  const endOfFirst = state.doc.child(0).nodeSize;
+  state = state.apply(state.tr.insert(endOfFirst, reportSchema.nodes.paragraph.create()));
+  const [first, second] = findMatches(state.doc, 'pasaj');
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, second.from, second.to)));
+  assert.equal(state.doc.childCount, 3);
+  assert.deepEqual(blocksFromDoc(state.doc), blocks);
+  assert.deepEqual(selectionInBlock({ state }).position, { blok: 1, baslangic: 'İkinci '.length });
+  assert.ok(first.from < second.from);
+});
+
+test('alıntı gezinmesi liste içindeki doğru paragrafı, ilk eşleşme aynı olsa da seçer', () => {
+  const editorDoc = docFromBlocks(['Önce ortak alıntı', 'Sonra ortak alıntı'].map((metin) => ({ tur: 'madde', parcalar: [{ metin }] })));
+  assert.equal(findMatchInParagraph(editorDoc, 'ortak alıntı', 2), 1);
+  assert.equal(findMatchInParagraph(editorDoc, 'Sonra', 1), -1);
+  const state = EditorState.create({ doc: editorDoc });
+  const blank = reportSchema.nodes.paragraph.create(null, reportSchema.text('\u2800'));
+  const withPhantomParagraph = state.tr.insert(0, blank).doc;
+  assert.deepEqual(blocksFromDoc(withPhantomParagraph), blocksFromDoc(editorDoc));
+  assert.equal(findMatchInParagraph(withPhantomParagraph, 'Önce', 1), 0);
+  assert.equal(findMatchInParagraph(withPhantomParagraph, 'ortak alıntı', 2), 1);
+});
+
+test('biçim sınırındaki birleşik karakter seçim isteğinin kaydedilmiş konumunu değiştirmez', () => {
+  const editorDoc = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'e', kalin: true }, { metin: '\u0301 hedef' }] }]);
+  const [{ from, to }] = findMatches(editorDoc, 'hedef');
+  const state = EditorState.create({ doc: editorDoc, selection: TextSelection.create(editorDoc, from, to) });
+  const selection = selectionInBlock({ state });
+  assert.deepEqual(selection.position, { blok: 0, baslangic: 3 });
+  assert.equal(selection.canonicalText, 'hedef');
+});
+
+test('karma liste seçimi çevredeki öğeleri ve seçim yönünü korur', () => {
+  const source = docFromBlocks([
+    ['numara', 'İlk'], ['numara', 'İkinci'], ['paragraf', 'Düz'], ['paragraf', 'Son']
+  ].map(([tur, metin]) => ({ tur, parcalar: [{ metin }] })));
+  const [{ from }] = findMatches(source, 'İkinci');
+  const [{ to }] = findMatches(source, 'Düz');
+  let state = EditorState.create({ doc: source, selection: TextSelection.create(source, to, from) });
+  assert.equal(toggleListCommand('madde')(state, (tr) => { state = state.apply(tr); }), true);
+  assert.deepEqual(blocksFromDoc(state.doc).map(({ tur }) => tur), ['numara', 'madde', 'madde', 'paragraf']);
+  assert.equal(state.doc.textBetween(state.selection.from, state.selection.to, ' / '), 'İkinci / Düz');
+  assert.ok(state.selection.anchor > state.selection.head);
+});
+
+test('bitişi sonraki blok başında olan seçim o paragrafı listeye almaz', () => {
+  const source = docFromBlocks(['İlk', 'Son'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] })));
+  const [{ from }] = findMatches(source, 'Son');
+  let state = EditorState.create({ doc: source, selection: TextSelection.create(source, 1, from) });
+  assert.equal(toggleListCommand('numara')(state, (tr) => { state = state.apply(tr); }), true);
+  assert.deepEqual(blocksFromDoc(state.doc).map(({ tur }) => tur), ['numara', 'paragraf']);
+  assert.equal(state.selection.$to.parentOffset, 0);
+});
+
+test('listenin sonraki öğesinin başında biten seçim bitişik numaraları ve metni korur', () => {
+  const source = docFromBlocks(['İlk', 'Orta', 'Son'].map((metin) => ({ tur: 'numara', parcalar: [{ metin }] })));
+  const [{ from: first }] = findMatches(source, 'lk');
+  const [{ from: next }] = findMatches(source, 'Orta');
+  for (const kind of ['madde', 'numara']) {
+    let state = EditorState.create({ doc: source, selection: TextSelection.create(source, next, first) });
+    assert.equal(toggleListCommand(kind)(state, (tr) => { state = state.apply(tr); }), true);
+    assert.ok(state.selection.anchor > state.selection.head);
+    assert.equal(state.doc.textBetween(state.selection.from, state.selection.to), 'lk');
+    const typed = state.tr.insertText('L');
+    assert.deepEqual(blocksFromDoc(typed.doc).map((block) => block.parcalar[0].metin), ['İL', 'Orta', 'Son']);
+  }
+});
+
+test('Ctrl+A ile seçilen bölümün bütün paragrafları madde imli veya numaralı liste olur', () => {
+  const source = docFromBlocks(['İlk', 'Son'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] })));
+  for (const kind of ['madde', 'numara']) {
+    let state = EditorState.create({ doc: source });
+    const dispatch = (tr) => { state = state.apply(tr); };
+    assert.equal(baseKeymap['Mod-a'](state, dispatch), true);
+    assert.equal(toggleListCommand(kind)(state, dispatch), true);
+    assert.deepEqual(blocksFromDoc(state.doc), ['İlk', 'Son'].map((metin) => ({ tur: kind, parcalar: [{ metin }] })));
+  }
+});
+
+test('yan yana yapıştırılan numaralı listeler düzenleyicide de tek sıra olarak görünür', async () => {
+  await withSectionEditor([], (editor, window) => {
+    editor.pasteHTML('<ol><li><p>Bir</p></li></ol><ol><li><p>İki</p></li></ol>', new window.Event('paste'));
+    assert.equal(editor.dom.querySelectorAll('ol').length, 1);
+    assert.equal(editor.state.doc.firstChild.childCount, 2);
+    assert.deepEqual(docFromBlocks(blocksFromDoc(editor.state.doc)).toJSON(), editor.state.doc.toJSON());
+  });
+});
+
+test('bir liste öğesi silinmeden boşaltılabilir; kalan numaralar kanonik belgeyi izler', async () => {
+  const blocks = ['Bir', 'İki', 'Üç'].map((metin) => ({ tur: 'numara', parcalar: [{ metin }] }));
+  blocks.push({ tur: 'paragraf', parcalar: [] }, { tur: 'numara', parcalar: [{ metin: 'Yeni liste' }] });
+  await withSectionEditor(blocks, (editor) => {
+    const [second] = findMatches(editor.state.doc, 'İki');
+    editor.dispatch(editor.state.tr.delete(second.from, second.to));
+    const renderedItems = [...editor.dom.querySelectorAll('li')];
+    assert.equal(renderedItems.length, 4);
+    assert.equal(renderedItems[1].classList.contains('ers-list-item-empty'), true);
+    assert.deepEqual(renderedItems.map((item) => item.getAttribute('value')), ['1', null, '2', '1']);
+    assert.deepEqual(blocksFromDoc(editor.state.doc), [blocks[0], blocks[2], blocks[3], blocks[4]]);
+    editor.dispatch(editor.state.tr.insertText('İki', second.from));
+    assert.deepEqual([...editor.dom.querySelectorAll('li')].map((item) => item.value), [1, 2, 3, 1]);
+  });
+});
+
+test('normal yazım kanonik başlık sınırını aşamaz; silme ve geri alma kullanılabilir', async () => {
+  let rejected = 0;
+  const metin = 'e' + 'a'.repeat(RICH_TEXT_LIMITS.maxHeadingChars - 1);
+  await withSectionEditor([{ tur: 'alt_baslik', parcalar: [{ metin }] }], async (editor) => {
+    const heading = editor.dom.querySelector('h5');
+    heading.firstChild.data += 'b';
+    await new Promise(setImmediate);
+    assert.equal(rejected, 1);
+    assert.equal(editor.state.doc.textContent, metin);
+    assert.equal(editor.dom.querySelector('h5').textContent, metin);
+    editor.dispatch(editor.state.tr.insertText('\u0301', 2));
+    assert.equal(blocksFromDoc(editor.state.doc)[0].parcalar[0].metin, 'é' + metin.slice(1));
+    editor.dispatch(editor.state.tr.delete(3, 4));
+    assert.equal(blocksFromDoc(editor.state.doc)[0].parcalar[0].metin.length, 199);
+    assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+    assert.equal(editor.state.doc.textContent, metin);
+  }, { onChangeLimit() { rejected += 1; } });
+});
+
+test('sunucu belgesi yüklenince eski düzenlemeler geri alınamaz veya yinelenemez', async () => {
+  const blocks = (metin) => [{ tur: 'paragraf', parcalar: [{ metin }] }];
+  let edits = 0;
+  await withSectionEditor(blocks('Eski metin'), (editor) => {
+    replaceEditorBlocks(editor, blocks('Yerel metin'));
+    assert.deepEqual(historyDepth(editor.state), { undo: 1, redo: 0 });
+    assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+    assert.deepEqual(historyDepth(editor.state), { undo: 0, redo: 1 });
+    setFindQuery(editor, 'Yeni');
+    replaceEditorBlocks(editor, blocks('Yeni metin'), { fromServer: true });
+    assert.deepEqual(historyDepth(editor.state), { undo: 0, redo: 0 });
+    assert.equal(editorCommands.redo(editor.state, editor.dispatch), false);
+    assert.equal(editor.dom.querySelector('.ers-find-hit').textContent, 'Yeni');
+    replaceEditorBlocks(editor, blocks('Başka yerel metin'));
+    assert.deepEqual(historyDepth(editor.state), { undo: 1, redo: 0 });
+    replaceEditorBlocks(editor, blocks('Yeni metin'), { fromServer: true });
+    assert.equal(editorCommands.undo(editor.state, editor.dispatch), false);
+    assert.equal(editor.state.doc.textContent, 'Yeni metin');
+    assert.equal(edits, 3);
+  }, { onDocChange() { edits += 1; } });
+});
+
+test('pasaj yanıtı boş, eksik ya da sözleşme dışı kapsamla kabul edilmez', () => {
+  const raw = JSON.stringify({ sozlesme: REPORT_REFINEMENT_CONTRACT, metin: 'Öneri' });
+  for (const options of [{ scope: 'secim' }, { scope: 'secim', selectionText: null }, { scope: 'secim', selectionText: '  ' }, { scope: 'bilinmeyen' }]) {
+    assert.throws(() => parseRefinementResponse(raw, options), { code: 'REFINEMENT_INVALID' });
+  }
+});
+
+test('yapıştırma: Stüdyo diliminde boşluklar, dış içerikte satır ayırıcıları korunur', async () => {
+  await withSectionEditor([], (editor, window) => {
+    editor.pasteHTML('<p data-pm-slice="1 1 []">Proje  A</p>', new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, 'Proje  A');
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 9)));
+    editor.pasteHTML('<p><em>İlk satır<br></em>İkinci satır<span><br></span></p>', new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, 'İlk satır İkinci satır');
+  });
+});
+
+test('yapıştırma: kanonik içerik sınırda olsa bile geçici boş bloklar sınırlıdır', async () => {
+  let rejected = 0;
+  await withSectionEditor([], (editor, window) => {
+    editor.pasteText(' \n'.repeat(120) + 'Son', new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, '');
+    assert.equal(editor.state.doc.childCount, 1);
+    assert.equal(rejected, 1);
+    editor.dispatch(editor.state.tr.insertText('\u00a0'.repeat(4001), 1));
+    assert.equal(editor.state.doc.textContent, '');
+    assert.equal(rejected, 2);
+    editor.pasteText(' \nSon', new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent.trim(), 'Son');
+  }, { onPasteLimit: () => { rejected += 1; }, onChangeLimit: () => { rejected += 1; } });
+});
+
+test('beyan alıntısı, büyük küçük harfi farklı önceki eşleşme yerine birebir alıntıya gider', () => {
+  const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: 'RİSK arttı; risk azaldı.' }] }]);
+  const index = findMatchInParagraph(document, 'risk', 1);
+  const exact = findMatches(document, 'risk', undefined, true)[index];
+  assert.equal(document.textBetween(exact.from, exact.to), 'risk');
+  assert.equal(findMatches(document, 'risk').length, 2);
+  const block = reportSchema.node('paragraph', null, reportSchema.text('Cafe\u0301'));
+  const live = reportSchema.node('doc', null, block);
+  const quote = findMatches(live, 'Café', undefined, true);
+  assert.deepEqual(quote, [{ from: 1, to: 6 }]);
+});
+
+test('beyan alıntısı grafemin içini bulur ve bul-değiştir grafemi parçalamaz', async () => {
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Durum: 👍🏽' }] }], (editor) => {
+    const { doc: document } = editor.state;
+    const index = findMatchInParagraph(document, '👍', 1);
+    assert.equal(index, 0);
+    const match = findMatches(document, '👍', undefined, true)[index];
+    assert.equal(document.textBetween(match.from, match.to), '👍🏽');
+    assert.equal(replaceMatch(editor, match, 'hazır'), false);
+    assert.equal(replaceAll(editor, '👍', 'hazır'), 0);
+    assert.equal(editor.state.doc, document);
+  });
+});
+
+test('kanıt alıntısının kanonik konumu aynı paragraftaki önceki benzer metni atlar', () => {
+  const source = 'Café ve Café teslim edildi.';
+  const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: source }] }]);
+  const match = findMatches(document, 'Café', undefined, true)[findMatchInParagraph(document, 'Café', 1, 'Café ve '.length)];
+  assert.equal(match.from, 1 + 'Café ve '.length);
+  assert.equal(document.textBetween(match.from, match.to), 'Café');
+});
+
+test('değiştirme canlı belgeye uygulanmayan boşluklar için başarı bildirmez', async () => {
+  const blocks = ['x'.repeat(2500), 'korunan'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] }));
+  await withSectionEditor(blocks, (editor) => {
+    const initial = editor.state.doc;
+    const [match] = findMatches(initial, 'x'.repeat(2500));
+    assert.equal(replaceMatch(editor, match, ' '.repeat(4001)), false);
+    assert.equal(replaceAll(editor, 'x', '  '), -1);
+    assert.equal(editor.state.doc, initial);
+    assert.equal(replaceMatch(editor, match, ' '), true);
+    assert.equal(editor.state.doc.firstChild.textContent, ' ');
+    assert.ok(historyDepth(editor.state).undo > 0);
+  });
+});
+
+test('tarayıcıdaki sınır dışı yazım reddedilince gözlemci metni geri çizer', async () => {
+  let rejected = 0;
+  await withSectionEditor([{ tur: 'alt_baslik', parcalar: [{ metin: 'Sınırdaki başlık' }] }], async (editor) => {
+    editor.dom.querySelector('h5').firstChild.data += 'x'.repeat(201);
+    await Promise.resolve();
+    assert.equal(rejected, 1);
+    assert.equal(editor.state.doc.textContent, 'Sınırdaki başlık');
+    assert.equal(editor.dom.querySelector('h5').textContent, 'Sınırdaki başlık');
+  }, { onChangeLimit: () => { rejected += 1; } });
+});
+
+test('karma seçimde paragraf ve biçimi temizle komutları bütün seçili liste maddelerini dönüştürür', () => {
+  const blocks = [
+    { tur: 'paragraf', parcalar: [{ metin: 'Giriş', kalin: true }] },
+    { tur: 'numara', parcalar: [{ metin: 'Bir', italik: true }] },
+    { tur: 'numara', parcalar: [{ metin: 'İki' }] },
+    { tur: 'alt_baslik', parcalar: [{ metin: 'Sonuç' }] }
+  ];
+  for (const command of [setBlockCommand('paragraf'), clearFormattingCommand]) {
+    let state = EditorState.create({ doc: docFromBlocks(blocks) });
+    const dispatch = (tr) => { state = state.apply(tr); };
+    dispatch(state.tr.setSelection(new AllSelection(state.doc)));
+    assert.equal(command(state, dispatch), true);
+    assert.deepEqual(blocksFromDoc(state.doc).map(({ tur }) => tur), Array(4).fill('paragraf'));
+    assert.equal(blocksFromDoc(state.doc)[1].parcalar[0].italik, command === clearFormattingCommand ? undefined : true);
+  }
+});
+
+test('tek eşleşmenin değiştirilmesi önceki yazımı geri almaz', async () => {
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'görev' }] }], (editor) => {
+    editor.dispatch(editor.state.tr.insertText('A', 1));
+    assert.equal(replaceMatch(editor, findMatches(editor.state.doc, 'görev')[0], 'iş'), true);
+    assert.equal(editor.state.doc.textContent, 'Aiş');
+    editor.dispatch(editor.state.tr.insertText('!', 4));
+    assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+    assert.equal(editor.state.doc.textContent, 'Aiş');
+    assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+    assert.equal(editor.state.doc.textContent, 'Agörev');
+  });
+});
+
+test('biçimli pano ön biçimli satırları ve liste maddesi sınırlarını korur', () => {
+  const { document } = new JSDOM().window;
+  const fragment = document.createElement('template');
+  fragment.innerHTML = transformPastedHTML('<pre>Ad: Kuzey\nDurum: Tamamlandı</pre><ol><li><p>İlk madde</p><p>Ek açıklama</p></li><li>İkinci madde</li></ol>', document);
+  const blocks = blocksFromDoc(DOMParser.fromSchema(reportSchema).parse(fragment.content));
+  assert.deepEqual(blocks.map(({ tur, parcalar }) => [tur, parcalar.map(({ metin }) => metin).join('')]), [
+    ['paragraf', 'Ad: Kuzey'], ['paragraf', 'Durum: Tamamlandı'],
+    ['numara', 'İlk madde Ek açıklama'], ['numara', 'İkinci madde']
+  ]);
+});
+
+test('pano, ön biçimli satır işaretlerini ve iç içe listeden sonraki dış madde türünü korur', async () => {
+  await withSectionEditor([], (editor, window) => {
+    const html = '<pre><strong>Durum: Kritik\n<em>İnceleme gerekli</em></strong>\n<u>Sonuç</u></pre>'
+      + '<ol><li>Bir<ul><li>Alt A</li><li>Alt B</li></ul></li><li>İki</li></ol>';
+    editor.pasteHTML(html, new window.Event('paste'));
+    assert.deepEqual(blocksFromDoc(editor.state.doc), [
+      { tur: 'paragraf', parcalar: [{ metin: 'Durum: Kritik', kalin: true }] },
+      { tur: 'paragraf', parcalar: [{ metin: 'İnceleme gerekli', kalin: true, italik: true }] },
+      { tur: 'paragraf', parcalar: [{ metin: 'Sonuç', alti_cizili: true }] },
+      { tur: 'numara', parcalar: [{ metin: 'Bir' }] },
+      { tur: 'madde', parcalar: [{ metin: 'Alt A' }] },
+      { tur: 'madde', parcalar: [{ metin: 'Alt B' }] },
+      { tur: 'numara', parcalar: [{ metin: 'İki' }] }
+    ]);
+  });
+});
+
+test('yapıştırma ön biçimli satır sonlarını ve alt listeden sonraki metnin sırasını korur', async () => {
+  await withSectionEditor([], (editor, window) => {
+    editor.pasteHTML('<pre><strong>İlk satır<br>İkinci satır</strong></pre>'
+      + '<ol><li><p><em>Hazırlık</em></p><ul><li>Kontrol</li></ul><p><u>Onay</u></p></li><li>Teslim</li></ol>',
+    new window.Event('paste'));
+    assert.deepEqual(blocksFromDoc(editor.state.doc), [
+      { tur: 'paragraf', parcalar: [{ metin: 'İlk satır', kalin: true }] },
+      { tur: 'paragraf', parcalar: [{ metin: 'İkinci satır', kalin: true }] },
+      { tur: 'numara', parcalar: [{ metin: 'Hazırlık', italik: true }] },
+      { tur: 'madde', parcalar: [{ metin: 'Kontrol' }] },
+      { tur: 'numara', parcalar: [{ metin: 'Onay', alti_cizili: true }] },
+      { tur: 'numara', parcalar: [{ metin: 'Teslim' }] }
+    ]);
+  });
+});
+
+test('listeye yapıştırılan çok sayıda biçimli parça tek parça olarak taşınır ve sınırı aşarsa reddedilir', async (t) => {
+  let rejected = 0;
+  await withSectionEditor([], (editor, window) => {
+    const replace = window.Element.prototype.replaceWith;
+    t.mock.method(window.Element.prototype, 'replaceWith', function (...nodes) {
+      assert.ok(nodes.length < 64, 'düğüm sayısı çağrı argümanlarının sayısını büyütmemeli');
+      return Reflect.apply(replace, this, nodes);
+    });
+    const html = '<ol><li><p>' + '<strong>Sentetik görev açıklaması.</strong>'.repeat(220) + '</p></li></ol>';
+    editor.pasteHTML(html, new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, '');
+    assert.equal(rejected, 1);
+  }, { onPasteLimit: () => { rejected += 1; } });
+});
+
+test('ham metin sınırı aşıldığında yapıştırma mevcut seçimi korur ve bir kez bildirim verir', async () => {
+  let rejected = 0;
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Korunan metin' }] }], (editor, window) => {
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 8)));
+    editor.pasteText('a'.repeat(2 * RICH_TEXT_LIMITS.maxDocumentChars + 1), new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, 'Korunan metin');
+    assert.equal(editor.state.selection.from, 1);
+    assert.equal(editor.state.selection.to, 8);
+    assert.equal(rejected, 1);
+  }, { onPasteLimit: () => { rejected += 1; } });
+});
+
+test('tekli ve toplu değiştirmeyi izleyen bitişik yazım ayrı bir geri alma adımıdır', async () => {
+  for (const replaceEverywhere of [false, true]) {
+    await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'görev' }] }], (editor) => {
+      if (replaceEverywhere) assert.equal(replaceAll(editor, 'görev', 'iş'), 1);
+      else assert.equal(replaceMatch(editor, findMatches(editor.state.doc, 'görev')[0], 'iş'), true);
+      editor.dispatch(editor.state.tr.insertText('!', 3));
+      assert.equal(editor.state.doc.textContent, 'iş!');
+      assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+      assert.equal(editor.state.doc.textContent, 'iş');
+      assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+      assert.equal(editor.state.doc.textContent, 'görev');
+    });
+  }
+});

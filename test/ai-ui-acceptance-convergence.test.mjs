@@ -7,6 +7,8 @@ import { join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
 import { createServer } from 'node:http';
+import { parseRefinementResponse } from '../src/domain/ai/report/reportRefinement.js';
+import { RICH_TEXT_LIMITS } from '../src/domain/ai/report/reportRichText.js';
 const root = resolve('.');
 const bridgeFetch = (url, options) => fetch(url, { ...options, signal: AbortSignal.timeout(5000) });
 const directory = (t) => { const dir = mkdtempSync(join(tmpdir(), 'rota-kabul-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir; };
@@ -72,6 +74,63 @@ test('boş JSON köprüyü çökertmez; geçersiz istekten sonra model listesi �
   const response = await bridgeFetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', body: 'null' });
   assert.equal(response.status, 400);
   assert.equal((await bridgeFetch(`http://127.0.0.1:${port}/v1/models`)).status, 200);
+});
+
+test('betikli Stüdyo ucu: geçersiz plan sonrasında sınırdaki paragrafı geçerli bir öneriye dönüştürür', async (t) => {
+  const child = spawn(process.execPath, ['scripts/ui-acceptance/yoneticiStudyoBetikliUc.mjs'], {
+    cwd: root,
+    env: { ...process.env, STUDYO_UC_PORT: '0', STUDYO_UC_GECIKME_MS: '0', STUDYO_UC_KAYIT: '' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  t.after(() => child.kill());
+  const port = await new Promise((resolve, reject) => {
+    let output = '';
+    let diagnostics = '';
+    const collectDiagnostics = (chunk) => { diagnostics = (diagnostics + chunk).slice(-4096); };
+    const finish = (error, value) => {
+      clearTimeout(timer);
+      child.stdout.off('data', onOutput);
+      child.stderr.off('data', collectDiagnostics);
+      child.off('close', onClose);
+      child.off('error', finish);
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const onOutput = (chunk) => {
+      output += chunk;
+      const match = /(?:^|\n)studyo ucu dinliyor (\d+)\r?\n/u.exec(output);
+      if (match) finish(null, Number(match[1]));
+    };
+    const onClose = (code, signal) => finish(new Error(`Stüdyo ucu açılmadan kapandı (${signal ?? code}): ${diagnostics.trim()}`));
+    const timer = setTimeout(() => finish(new Error(`Stüdyo ucu açılmadı: ${diagnostics.trim()}`)), 5000);
+    child.stdout.on('data', onOutput);
+    child.stderr.on('data', collectDiagnostics);
+    child.once('close', onClose);
+    child.once('error', finish);
+  });
+  const post = (...contents) => bridgeFetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+    method: 'POST',
+    body: JSON.stringify({ messages: contents.map((content) => ({ content })) })
+  });
+  assert.equal((await post('', 'PLAN\n{"bolumler":[]}')).status, 400);
+  assert.equal((await post('', 'PLAN\n{"bolumler":[{"kimlik":"riskler"}]}', null)).status, 200);
+  const planned = await post('', 'PLAN\n{"bolumler":[{"kimlik":"riskler","paragraf_araligi":[5,6]}]}');
+  assert.equal(planned.status, 200);
+  const output = await planned.json();
+  const report = JSON.parse(output.choices[0].message.content);
+  assert.equal(report.bolumler[0].paragraflar.length, 5);
+
+  const paragraph = '🗓'.repeat(RICH_TEXT_LIMITS.maxBlockChars);
+  for (const [action, expected] of [
+    ['riskleri_one_cikar', ['Öncelikli risk açısından:', paragraph]],
+    ['yonetim_onemi', [paragraph, 'Bu durum, yönetim açısından takvim ve kaynak kararlarını doğrudan etkiler.']]
+  ]) {
+    const result = await post('', `DÜZELTME İSTEĞİ\n${JSON.stringify({ eylem: { kimlik: action } })}`, `BÖLÜM\n${paragraph}`);
+    assert.equal(result.status, 200, action);
+    const { choices } = await result.json();
+    const { paragraflar } = parseRefinementResponse(choices[0].message.content, { scope: 'bolum' });
+    assert.deepEqual(paragraflar, expected, action);
+  }
 });
 
 /** Süreç sınırını taklit eder; ağ dinleyicisi açmadan gerçek kabuk koşucusu ve rapor çalışır. */

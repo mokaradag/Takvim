@@ -384,7 +384,8 @@ export function createAiGateway({
    * ölçümü o kodla başarısız kaydedilir, sonuç yine çağırana döner.
    */
   async function callProvider({
-    operation, deadline, invoke, source = null, context = null, healthFailure = () => null, failureCodeOf = () => null, beforeDispatch = null, allowRetry = true
+    operation, deadline, invoke, source = null, context = null, healthFailure = () => null, failureCodeOf = () => null,
+    beforeDispatch = null, onProviderAttempt = null, allowRetry = true
   }) {
     let retryNetworkCode = null;
     for (let attempt = 1; ; attempt += 1) {
@@ -394,7 +395,10 @@ export function createAiGateway({
       let startedAt = null;
       try {
         const result = await raceWithAbort(() => {
-          const failure = deadline.failure();
+          let failure = deadline.failure();
+          if (failure) throw failure;
+          onProviderAttempt?.();
+          failure = deadline.failure();
           if (failure) throw failure;
           startedAt = now();
           if (context) context.attempts = attempt;
@@ -435,9 +439,13 @@ export function createAiGateway({
    * olduğunu söyler: sağlayıcının 400/413/422 yanıtı kullanıcı hatası değil,
    * yapılandırma hatasıdır. `allowRetry: false`, tek sağlayıcı denemesi
    * sözleşmesi gerektiren çağıranlarda (ör. yönetici raporu yazarı) bağlantı
-   * yinelemesini kapatır.
+   * yinelemesini kapatır. `onProviderAttempt` son süre denetiminden sonra,
+   * her sağlayıcı denemesinden hemen önce eşzamanlı çalışır.
    */
-  async function completeChat({ profile, messages, maxOutputTokens = null, sampling = null, signal = null, requireText = false, callerInput = true, beforeDispatch = null, allowRetry = true }) {
+  async function completeChat({
+    profile, messages, maxOutputTokens = null, sampling = null, signal = null, requireText = false, callerInput = true,
+    beforeDispatch = null, onProviderAttempt = null, allowRetry = true
+  }) {
     const startedAt = now();
     const context = { profile, model: null, source: null, queueWaitMs: null, attempts: 0 };
     let lease = null;
@@ -468,6 +476,7 @@ export function createAiGateway({
       const result = await callProvider({
         operation: 'ai.provider.chat',
         beforeDispatch,
+        onProviderAttempt,
         allowRetry,
         deadline,
         context,

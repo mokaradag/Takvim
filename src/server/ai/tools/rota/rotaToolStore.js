@@ -20,6 +20,7 @@ import {
   AI_TOOL_REPORT_TASK_NOTES_SQL,
   AI_TOOL_REPORT_NOTE_AUDIT_SQL,
   AI_TOOL_REPORT_SCOPE_ROSTER_SQL,
+  AI_TOOL_REPORT_PROJECT_OPTIONS_SQL,
   AI_TOOL_REPORT_PROJECT_SELECTORS_SQL,
   AI_TOOL_REPORT_DEPENDENCIES_SQL,
   AI_TOOL_REPORT_ACTIVITY_SUMMARY_SQL
@@ -459,14 +460,16 @@ function istanbulMidnightUtc(isoDay, offsetDays = 0) {
  * Yönetici raporu kişi, ekip ve kurumsal birim kapsamını yetkili sınırlar içinde doğrulamak için kadro okur.
  * Proje analiz sınırından bağımsızdır ve seçici süzgecini satır sınırından önce uygular.
  */
-export async function readReportScopeRoster(executor, scope, {
+async function queryReportScopeRoster(executor, scope, {
   maxRows = 500,
   mode = 'all',
   includeSelf = true,
   rosterSicil = null,
   text = '',
   hierarchyKey = '',
-  scopeType = ''
+  scopeType = '',
+  catalogMaxMembers = 0,
+  catalogMaxRows = 0
 } = {}) {
   const request = executor.request();
   request.input('sicil', sql.Int, scope.sicil);
@@ -479,8 +482,14 @@ export async function readReportScopeRoster(executor, scope, {
   request.input('rosterText', sql.NVarChar(500), text || '');
   request.input('rosterHierarchyKey', sql.NVarChar(500), hierarchyKey || '');
   request.input('rosterScopeType', sql.VarChar(20), scopeType || '');
+  request.input('catalogMaxMembers', sql.Int, catalogMaxMembers);
+  request.input('catalogMaxRows', sql.Int, catalogMaxRows);
   const [rosterRows = []] = recordsets(await request.query(AI_TOOL_REPORT_SCOPE_ROSTER_SQL));
-  const { rows, truncated } = capped(rosterRows, maxRows);
+  return capped(rosterRows, maxRows);
+}
+
+export async function readReportScopeRoster(executor, scope, options) {
+  const { rows, truncated } = await queryReportScopeRoster(executor, scope, options);
   return {
     members: rows.map((row) => {
       const sicil = Number(row.Sicil);
@@ -499,6 +508,41 @@ export async function readReportScopeRoster(executor, scope, {
     }).filter((member) => Number.isSafeInteger(member.sicil) && member.sicil > 0),
     truncated
   };
+}
+
+/** Kesik kişi listesinden bağımsız olarak, bütün yetkili kadrodan uygun adlandırılmış ekipleri seçer. */
+export async function readReportNamedTeamOptions(executor, scope, { maxRows, maxMembers }) {
+  const { rows } = await queryReportScopeRoster(executor, scope, {
+    mode: 'named_team_catalog', includeSelf: false, maxRows, catalogMaxMembers: maxMembers
+  });
+  return rows.map((row) => String(row.Team));
+}
+
+/** Tam yetkili kadrodaki, rapor sınırına uyan örgüt yolu seçeneklerini her düzey için sınırlı okur. */
+export async function readReportOrganizationOptions(executor, scope, { maxRows, maxMembers }) {
+  const options = { direktorluk: [], mudurluk: [], birim: [] };
+  const { rows } = await queryReportScopeRoster(executor, scope, {
+    mode: 'org_catalog', includeSelf: scope.isAdmin, maxRows: maxRows * Object.keys(options).length,
+    catalogMaxRows: maxRows, catalogMaxMembers: maxMembers
+  });
+  for (const { ScopeType, ScopeKey } of rows) {
+    if (Object.hasOwn(options, ScopeType)) options[ScopeType].push(ScopeKey);
+  }
+  return options;
+}
+
+/**
+ * Yönetici Rapor Stüdyosu (4I-D) için oturumun yetkili etkin proje seçeneklerini sınırlı okur.
+ */
+export async function readReportProjectOptions(executor, scope, { maxRows = 300 } = {}) {
+  const request = executor.request();
+  request.input('sicil', sql.Int, scope.sicil);
+  request.input('isAdmin', sql.Bit, scope.isAdmin ? 1 : 0);
+  request.input('scopeProjects', sql.NVarChar(sql.MAX), scope.projectTokens);
+  request.input('maxProjectOptions', sql.Int, maxRows);
+  const [[count] = [], rows = []] = recordsets(await request.query(AI_TOOL_REPORT_PROJECT_OPTIONS_SQL));
+  const total = Number(count?.Total || 0);
+  return { total, truncated: total > rows.length, rows };
 }
 
 /**

@@ -1,0 +1,827 @@
+import { baseKeymap, chainCommands, setBlockType, toggleMark } from 'prosemirror-commands';
+import { closeHistory, history, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
+import { keymap } from 'prosemirror-keymap';
+import { Fragment, Schema, Slice } from 'prosemirror-model';
+import { splitListItem } from 'prosemirror-schema-list';
+import { AllSelection, EditorState, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
+import { canJoin } from 'prosemirror-transform';
+import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
+import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
+import { compactRichTextBlocks, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+
+/**
+ * Yönetici Rapor Stüdyosu zengin metin düzenleyicisi (ProseMirror çekirdeği; yalnızca istemci).
+ *
+ * Şema `4i-zengin-metin-1` sözleşmesinin birebir karşılığıdır: paragraf, alt başlık, tek düzeyli madde ve numaralı
+ * liste; kalın, italik, altı çizili. Bağlantı, görsel, tablo, renk, yazı tipi, hizalama ve ham HTML düğümü şemada
+ * YOKTUR: yapıştırılan içerik şemaya göre ayrıştırılırken bunlar düşer, kalan metin denetim ve görünmez biçim
+ * karakterlerinden temizlenir. Düzenleyici yetki ya da güvenlik sınırı değildir; sunucu aynı sözleşmeyi yeniden doğrular.
+ */
+
+export const reportSchema = new Schema({
+  nodes: {
+    doc: { content: 'block+' },
+    paragraph: {
+      group: 'block',
+      content: 'inline*',
+      parseDOM: [{ tag: 'p' }, { tag: 'div', priority: 10 }, { tag: 'blockquote', priority: 10 }, { tag: 'pre', preserveWhitespace: false, priority: 10 }],
+      toDOM: () => ['p', 0]
+    },
+    heading: {
+      group: 'block',
+      content: 'text*',
+      marks: '',
+      defining: true,
+      parseDOM: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((tag) => ({ tag })),
+      toDOM: () => ['h5', { class: 'ers-subheading' }, 0]
+    },
+    bullet_list: {
+      group: 'block',
+      content: 'list_item+',
+      parseDOM: [{ tag: 'ul' }],
+      toDOM: () => ['ul', { class: 'ers-list ers-list-bullet' }, 0]
+    },
+    ordered_list: {
+      group: 'block',
+      content: 'list_item+',
+      parseDOM: [{ tag: 'ol' }],
+      toDOM: () => ['ol', { class: 'ers-list ers-list-ordered' }, 0]
+    },
+    list_item: {
+      content: 'paragraph',
+      defining: true,
+      parseDOM: [{ tag: 'li' }],
+      toDOM: () => ['li', 0]
+    },
+    text: { group: 'inline' }
+  },
+  marks: {
+    bold: {
+      parseDOM: [
+        { tag: 'strong' },
+        { tag: 'b', getAttrs: (node) => node.style.fontWeight !== 'normal' && null },
+        { style: 'font-weight', getAttrs: (value) => /^(bold(er)?|[6-9]\d{2})$/u.test(value) && null }
+      ],
+      toDOM: () => ['strong', 0]
+    },
+    italic: {
+      parseDOM: [{ tag: 'i' }, { tag: 'em' }, { style: 'font-style=italic' }],
+      toDOM: () => ['em', 0]
+    },
+    underline: {
+      parseDOM: [{ tag: 'u' }, { style: 'text-decoration', getAttrs: (value) => /underline/u.test(value) && null }],
+      toDOM: () => ['u', 0]
+    }
+  }
+});
+
+const { paragraph, heading, bullet_list: bulletList, ordered_list: orderedList, list_item: listItem } = reportSchema.nodes;
+const { bold, italic, underline } = reportSchema.marks;
+const MARK_BY_NAME = Object.freeze({ kalin: bold, italik: italic, alti_cizili: underline });
+
+// ------------------------------------------------------------------ dönüşüm
+
+function runsOf(node, { allowMarks }) {
+  const runs = [];
+  node.forEach((child) => {
+    if (!child.isText) return;
+    const text = sanitizeRichTextInput(child.text);
+    if (!text) return;
+    const marks = allowMarks ? {
+      ...(child.marks.some((mark) => mark.type === bold) ? { kalin: true } : {}),
+      ...(child.marks.some((mark) => mark.type === italic) ? { italik: true } : {}),
+      ...(child.marks.some((mark) => mark.type === underline) ? { alti_cizili: true } : {})
+    } : {};
+    const previous = runs.at(-1);
+    if (previous && ['kalin', 'italik', 'alti_cizili'].every((name) => Boolean(previous[name]) === Boolean(marks[name]))) previous.metin += text;
+    else runs.push({ metin: text, ...marks });
+  });
+  return runs;
+}
+
+/** ProseMirror belgesini kanonik bloklara çevirir (sunucuya giden tek biçim). */
+export function blocksFromDoc(doc, onBlock) {
+  const blocks = [];
+  const append = (node, tur, offset) => {
+    const block = { tur, parcalar: runsOf(node, { allowMarks: tur !== 'alt_baslik' }) };
+    blocks.push(block);
+    onBlock?.(node, block, offset);
+  };
+  doc.forEach((node, position) => {
+    if (node.type === paragraph) append(node, 'paragraf', position);
+    else if (node.type === heading) append(node, 'alt_baslik', position);
+    else if (node.type === bulletList || node.type === orderedList) {
+      node.forEach((item, offset) => {
+        append(item.firstChild, node.type === bulletList ? 'madde' : 'numara', position + offset + 2);
+      });
+    }
+  });
+  return compactRichTextBlocks(blocks);
+}
+
+function inlineNodes(runs, { allowMarks = true } = {}) {
+  return runs.filter((run) => run.metin).map((run) => reportSchema.text(run.metin, allowMarks
+    ? Object.entries(MARK_BY_NAME).filter(([name]) => run[name]).map(([, type]) => type.create())
+    : []));
+}
+
+/** Kanonik blokları ProseMirror belgesine çevirir; ardışık madde/numara blokları tek liste olur. */
+export function docFromBlocks(blocks) {
+  const nodes = [];
+  let index = 0;
+  while (index < blocks.length) {
+    const block = blocks[index];
+    if (block.tur === 'madde' || block.tur === 'numara') {
+      const items = [];
+      while (index < blocks.length && blocks[index].tur === block.tur) {
+        items.push(listItem.create(null, paragraph.create(null, inlineNodes(blocks[index].parcalar))));
+        index += 1;
+      }
+      nodes.push((block.tur === 'madde' ? bulletList : orderedList).create(null, items));
+      continue;
+    }
+    nodes.push(block.tur === 'alt_baslik'
+      ? heading.create(null, inlineNodes(block.parcalar, { allowMarks: false }))
+      : paragraph.create(null, inlineNodes(block.parcalar)));
+    index += 1;
+  }
+  if (!nodes.length) nodes.push(paragraph.create());
+  return reportSchema.node('doc', null, nodes);
+}
+
+// ------------------------------------------------------------------ bul ve değiştir
+
+const findKey = new PluginKey('ers-bul');
+const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
+
+/** Doğrulanmış alıntının bölüm içindeki arama sırası, liste öğeleri dâhil. */
+export function findMatchInParagraph(doc, query, paragraphNumber, offset = null) {
+  if (!doc) return -1;
+  const positions = new Map();
+  const blocks = blocksFromDoc(doc, (node, block, offset) => {
+    positions.set(block, { from: offset + 1, to: offset + node.nodeSize - 1 });
+  });
+  const bounds = positions.get(blocks[paragraphNumber - 1]);
+  return bounds ? findMatches(doc, query, undefined, true).findIndex((match) =>
+    match.from >= bounds.from && match.to <= bounds.to && (offset === null || match.from === bounds.from + offset)) : -1;
+}
+
+function foldText(text) {
+  // Yunanca son sigma, öbek ve metin ayrı küçük harfe çevrilse de aynı anahtarı verir.
+  return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ');
+}
+
+function enclosingGraphemeRange(offsets) {
+  const boundaries = [...offsets.keys()];
+  let start = 0;
+  let end = 0;
+  return (from, to) => {
+    while (boundaries[start + 1] <= from) start += 1;
+    while (boundaries[end] < to) end += 1;
+    return { from: offsets.get(boundaries[start]), to: offsets.get(boundaries[end]), replaceable: false };
+  };
+}
+
+function findTextRanges(text, needle, limit, normalize, literal = false) {
+  if (!needle) return [];
+  const matches = [];
+  let haystack = '';
+  const offsets = new Map([[0, 0]]);
+  for (const { segment, index } of graphemes.segment(text)) {
+    haystack += normalize(segment);
+    offsets.set(haystack.length, index + segment.length);
+  }
+  // Birebir alıntı bir grafemin parçasıysa tam grafemi göster ve düzenleme sınırını koru.
+  const enclose = literal ? enclosingGraphemeRange(offsets) : null;
+  let from = haystack.indexOf(needle);
+  while (from >= 0 && matches.length < limit) {
+    const to = from + needle.length;
+    const aligned = offsets.has(from) && offsets.has(to);
+    const match = aligned ? { from: offsets.get(from), to: offsets.get(to) } : enclose?.(from, to);
+    const previous = matches.at(-1);
+    if (match && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
+    from = haystack.indexOf(needle, aligned || literal ? to : from + 1);
+  }
+  return matches;
+}
+
+/** Türkçe eşleşmelerin özgün UTF-16 aralıkları. */
+export function findTextMatches(text, query) {
+  return findTextRanges(text, foldText(String(query ?? '')), RICH_TEXT_LIMITS.maxDocumentChars + 1, foldText);
+}
+
+/** Belgedeki eşleşmeler (metin bloğu içinde; bloklar arası eşleşme aranmaz). */
+export function findMatches(doc, query, limit = RICH_TEXT_LIMITS.maxDocumentChars + 1, literal = false) {
+  const normalize = literal ? (text) => text.normalize('NFC') : foldText;
+  const needle = normalize(String(query ?? ''));
+  if (!needle) return [];
+  const matches = [];
+  doc.descendants((node, pos) => {
+    if (matches.length >= limit) return false;
+    if (!node.isTextblock) return true;
+    const text = node.textContent;
+    for (const match of findTextRanges(text, needle, limit - matches.length, normalize, literal)) {
+      matches.push({ ...match, from: pos + 1 + match.from, to: pos + 1 + match.to });
+    }
+    return false;
+  });
+  return matches;
+}
+
+function findPlugin() {
+  let previousDoc;
+  let previousQuery;
+  let previousLiteral;
+  let matches = [];
+  return new Plugin({
+    key: findKey,
+    state: {
+      init: () => ({ query: '', active: -1, literal: false }),
+      apply: (tr, value) => tr.getMeta(findKey) ?? value
+    },
+    props: {
+      decorations(state) {
+        const { query, active, literal } = findKey.getState(state);
+        if (!query) return null;
+        if (state.doc !== previousDoc || query !== previousQuery || literal !== previousLiteral) {
+          previousDoc = state.doc;
+          previousQuery = query;
+          previousLiteral = literal;
+          matches = findMatches(state.doc, query, undefined, literal);
+        }
+        const decorated = matches.slice(0, 500).map((match, index) => [match, index === active]);
+        if (active >= 500 && matches[active]) decorated.push([matches[active], true]);
+        return DecorationSet.create(state.doc, decorated.map(([match, selected]) => Decoration.inline(match.from, match.to, {
+          class: selected ? 'ers-find-hit ers-find-active' : 'ers-find-hit'
+        })));
+      }
+    }
+  });
+}
+
+export function setFindQuery(view, query, active = -1, literal = false) {
+  const previous = findKey.getState(view.state);
+  if (previous.query === query && previous.active === active && previous.literal === literal) return;
+  view.dispatch(view.state.tr.setMeta(findKey, { query, active, literal }).setMeta('addToHistory', false));
+}
+
+export function dispatchReplacement(view, transaction) {
+  const before = view.state;
+  view.dispatch(closeHistory(transaction));
+  if (view.state === before) return false;
+  view.dispatch(closeHistory(view.state.tr));
+  return true;
+}
+
+/** Tek eşleşmeyi değiştirir; değiştirme geri alınabilir. */
+export function replaceMatch(view, match, replacement, isValid = validEditorDocument) {
+  if (match.replaceable === false) return false;
+  const state = view.state;
+  const text = sanitizeRichTextInput(replacement);
+  const marks = state.doc.resolve(match.from).marksAcross(state.doc.resolve(match.to)) ?? [];
+  const tr = text ? state.tr.replaceWith(match.from, match.to, reportSchema.text(text, marks)) : state.tr.delete(match.from, match.to);
+  if (!isValid(tr.doc)) return false;
+  return dispatchReplacement(view, tr);
+}
+
+/** Bütün eşleşmeleri tek geri alınabilir adımda değiştirir; değiştirilen sayıyı döndürür. */
+export function replaceAll(view, query, replacement, isValid = validEditorDocument, literal = false) {
+  const state = view.state;
+  const { doc } = state;
+  const matches = findMatches(doc, query, RICH_TEXT_LIMITS.maxDocumentChars + 1, literal).filter((match) => match.replaceable !== false);
+  if (!matches.length) return 0;
+  if (matches.length > RICH_TEXT_LIMITS.maxDocumentChars) return -1;
+  const text = sanitizeRichTextInput(replacement);
+  const changes = new Map();
+  for (const match of matches) {
+    const from = doc.resolve(match.from);
+    const to = doc.resolve(match.to);
+    const start = from.start();
+    if (!changes.has(start)) {
+      changes.set(start, { block: from.parent, matches: [], length: from.parent.content.size });
+    }
+    const change = changes.get(start);
+    change.matches.push({ from: from.parentOffset, to: to.parentOffset, marks: from.marksAcross(to) ?? [] });
+    change.length += text.length - (match.to - match.from);
+  }
+  const tr = view.state.tr;
+  for (const [start, change] of Array.from(changes).reverse()) {
+    const { block, matches: positions } = change;
+    // Yalnızca tahsis sınırı. Asıl blok sınırı kanonik Unicode metninde doğrulanır.
+    if (change.length > RICH_TEXT_LIMITS.maxDocumentChars) return -1;
+    let offset = 0;
+    const nodes = [];
+    for (const match of positions) {
+      block.content.cut(offset, match.from).forEach((node) => nodes.push(node));
+      if (text) nodes.push(reportSchema.text(text, match.marks));
+      offset = match.to;
+    }
+    block.content.cut(offset).forEach((node) => nodes.push(node));
+    tr.replaceWith(start, start + block.content.size, Fragment.fromArray(nodes));
+  }
+  if (!isValid(tr.doc)) return -1;
+  return dispatchReplacement(view, tr) ? matches.length : -1;
+}
+
+function validEditorDocument(doc) {
+  try {
+    validateRichTextDocument({ sema: RICH_TEXT_SCHEMA, bolumler: [{ kimlik: 'bolum', bloklar: blocksFromDoc(doc) }] }, { sectionIds: ['bolum'] });
+    return true;
+  } catch (error) {
+    if (error instanceof RichTextError) return false;
+    throw error;
+  }
+}
+
+// ------------------------------------------------------------------ komutlar
+
+function listTypeAt(state) {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const type = $from.node(depth).type;
+    if (type === bulletList || type === orderedList) return type;
+  }
+  return null;
+}
+
+/** Seçimin blok türü: araç çubuğu durumunu göstermek için. */
+export function blockTypeAt(state) {
+  const list = listTypeAt(state);
+  if (list === bulletList) return 'madde';
+  if (list === orderedList) return 'numara';
+  return state.selection.$from.parent.type === heading ? 'alt_baslik' : 'paragraf';
+}
+
+export function markActive(state, name) {
+  const type = MARK_BY_NAME[name];
+  const { from, $from, to, empty } = state.selection;
+  if (empty) return Boolean(type.isInSet(state.storedMarks || $from.marks()));
+  return state.doc.rangeHasMark(from, to, type);
+}
+
+export function toggleMarkCommand(name) {
+  return toggleMark(MARK_BY_NAME[name]);
+}
+
+/** Liste düğmesi: aynı tür listedeyse listeden çıkarır, başka türdeyse türü değiştirir, değilse sarar. */
+function joinSameList(tr, pos, target) {
+  const { nodeBefore, nodeAfter } = tr.doc.resolve(pos);
+  if (nodeBefore?.type === target && nodeAfter?.type === target && canJoin(tr.doc, pos)) tr.join(pos);
+}
+
+function orderedListDecorations(doc) {
+  const items = new Map();
+  const blocks = blocksFromDoc(doc, (node, block, position) => {
+    if (block.tur === 'numara') items.set(block, { from: position - 1, to: position + node.nodeSize + 1 });
+  });
+  if (!items.size) return DecorationSet.empty;
+  let number = 0;
+  const decorations = [];
+  for (const block of blocks) {
+    if (block.tur === 'numara') {
+      const { from, to } = items.get(block);
+      decorations.push(Decoration.node(from, to, { value: String(++number) }));
+      items.delete(block);
+    } else {
+      number = 0;
+    }
+  }
+  for (const { from, to } of items.values()) {
+    decorations.push(Decoration.node(from, to, { class: 'ers-list-item-empty' }));
+  }
+  return DecorationSet.create(doc, decorations);
+}
+
+// Ardışık listeler kaydedilen belge gibi tek bir dizide görünür.
+const contiguousLists = new Plugin({
+  state: {
+    init: (_config, state) => orderedListDecorations(state.doc),
+    apply: (tr, decorations) => tr.docChanged ? orderedListDecorations(tr.doc) : decorations
+  },
+  props: {
+    decorations: (state) => contiguousLists.getState(state)
+  },
+  appendTransaction(transactions, _previous, state) {
+    if (!transactions.some((transaction) => transaction.docChanged)) return null;
+    const boundaries = [];
+    state.doc.forEach((node, position, index) => {
+      if (index > 0 && (node.type === orderedList || node.type === bulletList) && state.doc.child(index - 1).type === node.type) {
+        boundaries.push({ position, type: node.type });
+      }
+    });
+    const tr = state.tr;
+    for (const { position, type } of boundaries.reverse()) joinSameList(tr, position, type);
+    return tr.docChanged ? tr : null;
+  }
+});
+
+export function toggleListCommand(kind) {
+  const target = kind === 'paragraf' ? null : kind === 'numara' ? orderedList : bulletList;
+  return (state, dispatch) => {
+    const { selection, doc } = state;
+    const { empty, anchor, head } = selection;
+    const allSelected = selection instanceof AllSelection;
+    const $from = allSelected ? Selection.atStart(doc).$from : selection.$from;
+    const $to = allSelected ? Selection.atEnd(doc).$to : selection.$to;
+    if (!$from.parent.isTextblock || !$to.parent.isTextblock) return false;
+    const previousEnd = !allSelected && !empty && $to.parentOffset === 0
+      ? Selection.findFrom(doc.resolve($to.before()), -1, true)?.$head : null;
+    const last = previousEnd && previousEnd.pos >= $from.pos ? previousEnd : $to;
+    const firstIndex = $from.index(0);
+    const lastIndex = last.index(0);
+    const lift = !target || (firstIndex === lastIndex && state.doc.child(firstIndex).type === target);
+    if (!target && !doc.content.cut($from.before(1), last.after(1)).content.some((block) => block.type !== paragraph)) return false;
+    const items = [];
+    let before = null;
+    let after = null;
+    for (let index = firstIndex; index <= lastIndex; index += 1) {
+      const block = state.doc.child(index);
+      if (block.type === bulletList || block.type === orderedList) {
+        const start = index === firstIndex ? $from.index(1) : 0;
+        const end = index === lastIndex ? last.index(1) + 1 : block.childCount;
+        if (start > 0) before = block.copy(block.content.cutByIndex(0, start));
+        if (end < block.childCount) after = block.copy(block.content.cutByIndex(end, block.childCount));
+        for (let item = start; item < end; item += 1) items.push(block.child(item));
+      } else {
+        items.push(listItem.create(null, paragraph.create(null, block.content)));
+      }
+    }
+    if (dispatch) {
+      const selected = lift ? items.map((item) => item.firstChild) : items;
+      const list = lift ? null : target.create(null, selected);
+      const startOfContent = $from.before(1) + (before?.nodeSize ?? 0);
+      const replacement = [before, ...(list ? [list] : selected), after].filter(Boolean);
+      const replacedEnd = last.after(1);
+      const tr = state.tr.replaceWith($from.before(1), replacedEnd, replacement);
+      const firstText = startOfContent + (lift ? 1 : 3);
+      const priorSize = selected.slice(0, -1).reduce((size, item) => size + item.nodeSize, 0);
+      const start = firstText + $from.parentOffset;
+      const end = $to.pos >= replacedEnd ? tr.mapping.map($to.pos) : firstText + priorSize + last.parentOffset;
+      tr.setSelection(TextSelection.create(tr.doc, anchor <= head ? start : end, anchor <= head ? end : start));
+      if (list) {
+        joinSameList(tr, startOfContent + list.nodeSize, target);
+        joinSameList(tr, startOfContent, target);
+      }
+      dispatch(tr);
+    }
+    return true;
+  };
+}
+
+export function setBlockCommand(kind) {
+  return (state, dispatch, view) => {
+    if (kind === 'alt_baslik') {
+      if (listTypeAt(state)) return false;
+      let fits = true;
+      state.doc.nodesBetween(state.selection.from, state.selection.to, (node) => {
+        if (node.type === bulletList || node.type === orderedList) return false;
+        if (node.isTextblock && Array.from(sanitizeRichTextInput(node.textContent)).length > RICH_TEXT_LIMITS.maxHeadingChars) fits = false;
+        return true;
+      });
+      return fits && setBlockType(heading)(state, dispatch, view);
+    }
+    return toggleListCommand('paragraf')(state, dispatch, view);
+  };
+}
+
+/** Biçimi temizle: seçimdeki biçim işaretlerini kaldırır, alt başlığı paragrafa çevirir. */
+export function clearFormattingCommand(state, dispatch) {
+  if (!dispatch) return true;
+  const clearMarks = (tr) => {
+    for (const type of Object.values(MARK_BY_NAME)) tr.removeMark(tr.selection.from, tr.selection.to, type);
+    dispatch(tr.setStoredMarks([]));
+  };
+  if (!setBlockCommand('paragraf')(state, clearMarks)) clearMarks(state.tr);
+  return true;
+  return true;
+}
+
+export const editorCommands = Object.freeze({ undo, redo });
+
+export function historyDepth(state) {
+  return { undo: undoDepth(state), redo: redoDepth(state) };
+}
+
+// ------------------------------------------------------------------ yapıştırma güvenliği
+
+const PASTE_BLOCKS = new Set(['p', 'div', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li']);
+const PASTE_PLAIN_BLOCKS = new Set(['td', 'th', 'section', 'article', 'aside', 'header', 'footer', 'main', 'nav',
+  'dl', 'dt', 'dd', 'figure', 'figcaption', 'address', 'hr']);
+const PASTE_OMIT = new Set(['script', 'style', 'template', 'noscript', 'iframe', 'object', 'embed', 'svg', 'math']);
+// Biçim ve gömülü öğeler pano HTML'ini görünür metinden çok daha büyük yapabilir.
+const MAX_PASTED_HTML_LENGTH = 2 * 1024 * 1024;
+const MAX_PASTED_BLOCKS = 2 * RICH_TEXT_LIMITS.maxBlocksPerSection + 1;
+const PASTE_MARKS = ['strong', 'em', 'u'];
+const isListElement = (element) => ['ol', 'ul'].includes(element.localName);
+
+function appendMarkedText(target, text, marks) {
+  const doc = target.ownerDocument;
+  let parent = target;
+  for (const tag of PASTE_MARKS) {
+    if (marks[tag]) parent = parent.appendChild(doc.createElement(tag));
+  }
+  parent.appendChild(doc.createTextNode(text));
+}
+
+function splitPastedPre(pre) {
+  const doc = pre.ownerDocument;
+  const paragraphs = doc.createDocumentFragment();
+  let paragraph = paragraphs.appendChild(doc.createElement('p'));
+  let lineCount = 1;
+  const walker = doc.createTreeWalker(pre, 4);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    const lines = text.data.split(/\r\n?|\n/u);
+    lineCount += lines.length - 1;
+    if (lineCount > MAX_PASTED_BLOCKS) return false;
+    const marks = {};
+    for (let ancestor = text.parentNode; ancestor !== pre; ancestor = ancestor.parentNode) marks[ancestor.localName] = true;
+    lines.forEach((line, index) => {
+      if (index) paragraph = paragraphs.appendChild(doc.createElement('p'));
+      if (line) appendMarkedText(paragraph, line, marks);
+    });
+  }
+  pre.replaceWith(paragraphs);
+  return true;
+}
+
+function flattenPastedLists(root) {
+  for (const list of Array.from(root.querySelectorAll('ul, ol')).reverse()) {
+    const items = Array.from(list.childNodes);
+    if (!items.some((item) => Array.from(item.children ?? []).some(isListElement))) continue;
+    const flattened = root.ownerDocument.createDocumentFragment();
+    let outer = list.cloneNode(false);
+    for (const item of items) {
+      if (!Array.from(item.children ?? []).some(isListElement)) {
+        outer.appendChild(item);
+        continue;
+      }
+      let segment = item.cloneNode(false);
+      for (const child of Array.from(item.childNodes)) {
+        if (!isListElement(child)) {
+          segment.appendChild(child);
+          continue;
+        }
+        if (segment.textContent.trim()) outer.appendChild(segment);
+        if (outer.hasChildNodes()) flattened.appendChild(outer);
+        flattened.appendChild(child);
+        outer = list.cloneNode(false);
+        segment = item.cloneNode(false);
+      }
+      if (segment.textContent.trim()) outer.appendChild(segment);
+    }
+    if (outer.hasChildNodes()) flattened.appendChild(outer);
+    list.replaceWith(flattened);
+  }
+}
+
+/** Kaynak HTML atıl bir şablonda ayrıştırılır. Yalnızca yeni metin ve şemanın desteklediği öğeler üretilir. */
+export function transformPastedHTML(html, ownerDocument = document, onLimit) {
+  const source = ownerDocument.createElement('template');
+  const output = ownerDocument.createElement('template');
+  source.innerHTML = String(html ?? '');
+  const marker = source.content.firstElementChild?.getAttribute('data-pm-slice');
+  const slice = marker?.length <= 96 && /^([0-3]) ([0-3]) (\[.*\])$/u.exec(marker);
+  const pendingBreaks = new WeakSet();
+  const stack = Array.from(source.content.childNodes).reverse().map((node) => ({ node, target: output.content, marks: {} }));
+  while (stack.length) {
+    const { node, target, marks, preformatted } = stack.pop();
+    if (node.nodeType === 3) {
+      if (node.textContent.trim() && pendingBreaks.delete(target)) target.appendChild(ownerDocument.createTextNode(' '));
+      appendMarkedText(target, node.textContent, marks);
+      continue;
+    }
+    if (node.nodeType !== 1 || node.namespaceURI !== 'http://www.w3.org/1999/xhtml' || PASTE_OMIT.has(node.localName)) continue;
+    const tag = node.localName;
+    if (tag === 'br') {
+      if (preformatted) target.appendChild(ownerDocument.createTextNode('\n'));
+      else pendingBreaks.add(target);
+      continue;
+    }
+    const style = node.style;
+    const nextMarks = {
+      strong: style.fontWeight === 'inherit' ? marks.strong
+        : style.fontWeight ? /^(bold(er)?|[6-9]\d{2})$/u.test(style.fontWeight) : marks.strong || tag === 'b' || tag === 'strong',
+      em: style.fontStyle === 'inherit' ? marks.em : style.fontStyle ? style.fontStyle === 'italic' : marks.em || tag === 'i' || tag === 'em',
+      u: marks.u || tag === 'u' || /\bunderline\b/u.test(style.textDecorationLine || style.textDecoration)
+    };
+    // Belge şemasında karşılığı bulunmayan blokların metin sınırları korunur.
+    const blockTag = PASTE_PLAIN_BLOCKS.has(tag) ? 'div' : tag;
+    const container = PASTE_BLOCKS.has(blockTag) ? target.appendChild(ownerDocument.createElement(blockTag)) : target;
+    if (container !== target) pendingBreaks.delete(target);
+    for (let child = node.lastChild; child; child = child.previousSibling) {
+      stack.push({ node: child, target: container, marks: nextMarks, preformatted: preformatted || tag === 'pre' });
+    }
+  }
+  for (const pre of output.content.querySelectorAll('pre')) {
+    if (splitPastedPre(pre)) continue;
+    onLimit?.();
+    return '';
+  }
+  const listItems = output.content.querySelectorAll('li');
+  if (listItems.length > MAX_PASTED_BLOCKS) {
+    onLimit?.();
+    return '';
+  }
+  for (const item of listItems) {
+    for (const block of Array.from(item.children).filter((child) => !isListElement(child) && !PASTE_MARKS.includes(child.localName))) {
+      const inline = ownerDocument.createDocumentFragment();
+      inline.append(' ');
+      while (block.firstChild) inline.appendChild(block.firstChild);
+      inline.append(' ');
+      block.replaceWith(inline);
+    }
+  }
+  flattenPastedLists(output.content);
+  if (output.content.querySelectorAll('li').length > MAX_PASTED_BLOCKS) {
+    onLimit?.();
+    return '';
+  }
+  if (slice && output.content.firstElementChild) {
+    // Yalnızca kendi şemamızın özniteliksiz liste bağlamını geri yükle.
+    try {
+      const context = JSON.parse(slice[3]);
+      if (context.length <= 4 && context.length % 2 === 0 && context.every((item, index) =>
+        index % 2 ? item === null : ['bullet_list', 'ordered_list', 'list_item'].includes(item))) {
+        output.content.firstElementChild.setAttribute('data-pm-slice', slice[0]);
+      }
+    } catch { /* Pano ek bilgisi geçersizse yeniden oluşturulan HTML yeterlidir. */ }
+  }
+  return output.innerHTML;
+}
+
+function sanitizeFragment(fragment) {
+  const children = [];
+  fragment.forEach((node) => {
+    if (node.isText) {
+      const text = sanitizeRichTextInput(node.text);
+      if (text) children.push(reportSchema.text(text, node.marks));
+    } else {
+      children.push(node.copy(sanitizeFragment(node.content)));
+    }
+  });
+  return Fragment.fromArray(children);
+}
+
+function transformPasted(slice) {
+  return new Slice(sanitizeFragment(slice.content), slice.openStart, slice.openEnd);
+}
+
+// ------------------------------------------------------------------ görünüm
+
+function withinLiveBlockLimit(doc) {
+  // Her kanonik blok için bir düzenleme boşluğuna izin ver, geçici yapıyı da sınırlı tut.
+  const limit = MAX_PASTED_BLOCKS;
+  let count = doc.childCount;
+  if (count > limit) return false;
+  for (let index = 0; index < doc.childCount; index += 1) {
+    const node = doc.child(index);
+    if (!node.isTextblock) count += node.childCount - 1;
+    if (count > limit) return false;
+  }
+  let valid = true;
+  doc.descendants((node) => {
+    if (valid && node.isTextblock) {
+      valid = Array.from(sanitizeRichTextInput(node.textContent)).length <= RICH_TEXT_LIMITS.maxBlockChars;
+    }
+    return valid && !node.isTextblock;
+  });
+  return valid;
+}
+
+/**
+ * Bölüm düzenleyicisini kurar.
+ *
+ * @param {HTMLElement} mount - Bağlanılacak öğe.
+ * @param {{ blocks: object[], label: string, editable: () => boolean, onDocChange: Function, onSelection: Function, onFocus: Function, onBlur: Function, canPaste: Function, onPasteLimit: Function, canChange: Function, onChangeLimit: Function }} options - Seçenekler.
+ * @returns {EditorView} Görünüm.
+ */
+export function createSectionEditor(mount, {
+  blocks, label, editable, onDocChange, onSelection, onFocus, onBlur,
+  canPaste = validEditorDocument, onPasteLimit, canChange = validEditorDocument, onChangeLimit
+}) {
+  const state = EditorState.create({
+    doc: docFromBlocks(blocks),
+    plugins: [
+      history({ depth: 200, newGroupDelay: 600 }),
+      contiguousLists,
+      keymap({
+        'Mod-z': undo,
+        'Mod-y': redo,
+        'Shift-Mod-z': redo,
+        'Mod-b': toggleMarkCommand('kalin'),
+        'Mod-i': toggleMarkCommand('italik'),
+        'Mod-u': toggleMarkCommand('alti_cizili'),
+        'Mod-Alt-0': setBlockCommand('paragraf'),
+        'Mod-Alt-2': setBlockCommand('alt_baslik'),
+        'Shift-Mod-7': toggleListCommand('numara'),
+        'Shift-Mod-8': toggleListCommand('madde'),
+        'Mod-\\': clearFormattingCommand,
+        Enter: chainCommands(splitListItem(listItem), baseKeymap.Enter),
+        'Shift-Enter': baseKeymap.Enter
+      }),
+      keymap(baseKeymap),
+      findPlugin()
+    ]
+  });
+  const view = new EditorView(mount, {
+    state,
+    editable,
+    attributes: {
+      role: 'textbox',
+      'aria-multiline': 'true',
+      'aria-label': label,
+      spellcheck: 'true',
+      lang: 'tr',
+      class: 'ers-prose'
+    },
+    transformPastedHTML(html) {
+      if (html.length <= MAX_PASTED_HTML_LENGTH) return transformPastedHTML(html, mount.ownerDocument, onPasteLimit);
+      onPasteLimit?.();
+      return '';
+    },
+    transformPasted,
+    transformPastedText(text) {
+      const value = String(text ?? '');
+      if (value.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars) return value.replace(/\r\n?/gu, '\n');
+      onPasteLimit?.();
+      return '';
+    },
+    handlePaste(current, _event, slice) {
+      if (slice.size <= 0 || !slice.content.textBetween(0, slice.content.size).trim()) return true;
+      const candidate = current.state.tr.replaceSelection(slice).doc;
+      if (withinLiveBlockLimit(candidate) && canPaste(candidate)) return false;
+      onPasteLimit?.();
+      return true;
+    },
+    dispatchTransaction(tr) {
+      const fromServer = tr.getMeta('studioServerDocument') === true;
+      if (tr.docChanged && !fromServer) {
+        if (!editable()) return;
+        if (!withinLiveBlockLimit(tr.doc) || !canChange(tr.doc)) {
+          onChangeLimit?.();
+          return;
+        }
+      }
+      let next;
+      if (fromServer) {
+        const { query, literal } = findKey.getState(view.state);
+        next = EditorState.create({ doc: tr.doc, plugins: view.state.plugins });
+        if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1, literal }));
+      } else {
+        next = view.state.apply(tr);
+      }
+      view.updateState(next);
+      if (tr.docChanged && !fromServer) onDocChange?.(view);
+      onSelection?.(view);
+    },
+    handleDOMEvents: {
+      paste: (current, event) => {
+        if (!current.editable) return false;
+        const text = event.clipboardData?.getData('text/plain') ?? '';
+        if (text.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars
+          && Array.from(text).length <= RICH_TEXT_LIMITS.maxDocumentChars) return false;
+        event.preventDefault();
+        onPasteLimit?.();
+        return true;
+      },
+      focus: () => { onFocus?.(view); return false; },
+      blur: () => { onBlur?.(view); return false; }
+    }
+  });
+  return view;
+}
+
+/** Yerel değişikliği tek adımda uygular, sunucudan yüklenen belgeyle yerel geçmişi sıfırlar. */
+export function replaceEditorBlocks(view, blocks, { fromServer = false } = {}) {
+  const doc = docFromBlocks(blocks);
+  const transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content);
+  if (fromServer) transaction.setMeta('studioServerDocument', true);
+  view.dispatch(transaction);
+}
+
+/** Seçili metin (tek metin bloğu içindeyse) ve konumu; bloklar arası seçimde `null`. */
+export function selectionInBlock(view) {
+  const { from, to, $from, $to, empty } = view.state.selection;
+  if (empty || !$from.sameParent($to) || !$from.parent.isTextblock) return null;
+  const text = view.state.doc.textBetween(from, to, '');
+  let selectedBlock;
+  const blocks = blocksFromDoc(view.state.doc, (node, block) => {
+    if (node === $from.parent) selectedBlock = block;
+  });
+  const blok = blocks.indexOf(selectedBlock);
+  if (blok < 0) return null;
+  const block = $from.parent;
+  const savedText = (node) => runsOf(node, { allowMarks: node.type !== heading }).map(({ metin }) => metin.normalize('NFC')).join('');
+  const whole = savedText(block);
+  const offset = (position) => {
+    const before = savedText(block.cut(0, position));
+    const after = savedText(block.cut(position));
+    return before + after === whole ? before.length : null;
+  };
+  const baslangic = offset($from.parentOffset);
+  const end = offset($to.parentOffset);
+  if (baslangic === null || end === null) return null;
+  const canonicalText = whole.slice(baslangic, end);
+  if (!canonicalText.trim() || Array.from(canonicalText).length > REPORT_REFINEMENT_SELECTION_MAX_CHARS) return null;
+  return { from, to, text, canonicalText, position: { blok, baslangic } };
+}

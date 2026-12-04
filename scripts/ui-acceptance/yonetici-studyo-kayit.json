@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "models": [
+    { "id": "studyo-betikli-yazar", "provider": "onprem", "capabilities": ["chat"], "contextTokens": 200000, "maxConcurrency": null, "enabled": true }
+  ],
+  "profiles": {
+    "report.writer": { "model": "studyo-betikli-yazar", "maxOutputTokens": 24576 }
+  }
+}

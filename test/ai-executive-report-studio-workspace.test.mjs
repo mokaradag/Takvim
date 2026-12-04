@@ -1,0 +1,816 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React, { act } from 'react';
+import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
+import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
+
+const { default: StudioLazyPanel } = await import('../src/features/reports/StudioLazyPanel.jsx');
+const { default: StudioWorkspace } = await import('../src/features/ai/reports/executive/StudioWorkspace.jsx');
+const { ProjectTable } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+const { RICH_TEXT_SCHEMA, richTextSectionKey } = await import('../src/domain/ai/report/reportRichText.js');
+
+test('Stüdyo parçası yüklenemezse çevre gezinme çalışır ve yeniden deneme parçayı tekrar ister', async (t) => {
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  let attempts = 0;
+  const load = () => (++attempts === 1 ? first.promise : second.promise);
+  const fallback = React.createElement('p', { role: 'status' }, 'Stüdyo yükleniyor…');
+  function Fixture() {
+    const [label, setLabel] = React.useState('Performans');
+    return React.createElement(React.Fragment, null,
+      React.createElement('button', { onClick: () => setLabel('Görev Hareketleri') }, label),
+      React.createElement(StudioLazyPanel, { load, fallback, errorTitle: 'Stüdyo yüklenemedi' })
+    );
+  }
+  // React geliştirme paketi, sınırda yakalanan beklenen yükleme hatasını da kaydeder.
+  t.mock.method(console, 'error', () => {});
+  const view = mountDom(Fixture);
+  try {
+    assert.equal(attempts, 1);
+    assert.equal(view.host.querySelector('[role="status"]').textContent, 'Stüdyo yükleniyor…');
+    await act(async () => first.reject(new Error('Stüdyo parçası alınamadı')));
+    assert.match(view.host.querySelector('[role="alert"]').textContent, /Stüdyo yüklenemedi/u);
+    click(button('Performans', view.host));
+    assert.ok(button('Görev Hareketleri', view.host));
+    click(button('Yeniden dene', view.host));
+    assert.equal(attempts, 2);
+    await act(async () => second.resolve({ default: () => React.createElement('p', null, 'Yönetici Raporu hazır') }));
+    assert.match(view.host.textContent, /Yönetici Raporu hazır/u);
+    assert.equal(view.host.querySelector('[role="alert"]'), null);
+    assert.ok(button('Görev Hareketleri', view.host));
+  } finally { view.unmount(); }
+});
+
+test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma geçmişini doğru tutar', async () => {
+  const originalMatchMedia = window.matchMedia;
+  const originalGetClientRects = window.Range.prototype.getClientRects;
+  const originalGetBoundingClientRect = window.Range.prototype.getBoundingClientRect;
+  let drawer = true;
+  window.matchMedia = (query) => ({ matches: drawer && query === '(max-width: 1500px)', addEventListener() {}, removeEventListener() {} });
+  window.Range.prototype.getClientRects = () => [];
+  window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
+  const section = (kimlik, metin) => ({ kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin }] }] });
+  const initialDoc = { sema: RICH_TEXT_SCHEMA, bolumler: [section('faaliyetler', 'Alfa'), section('riskler', 'Beta Beta')] };
+  const draft = {
+    rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [],
+    bolumler: initialDoc.bolumler.map(({ kimlik }) => ({ kimlik, baslik: kimlik, kanitlar: [], aciklamalar: [] }))
+  };
+  function Fixture({ documentEpoch }) {
+    const [doc, onDocChange] = React.useState(initialDoc);
+    return React.createElement(StudioWorkspace, { draft, doc, documentEpoch, onDocChange });
+  }
+  let view;
+  const control = (label) => button(label, view.host);
+  const frame = () => act(async () => { await new Promise(requestAnimationFrame); });
+  const editor = (id) => view.host.querySelector(`#ers-editor-${id}`);
+  const count = () => view.host.querySelector('.ers-find-count').textContent;
+  try {
+    view = mountDom(Fixture, { documentEpoch: 1 });
+    const outlineItems = view.host.querySelectorAll('.ers-outline-item');
+    click(control('Anahattı göster'));
+    assert.equal(document.activeElement, outlineItems[0]);
+    click(outlineItems[1]);
+    assert.equal(document.activeElement.id, 'ers-h-riskler');
+    drawer = false;
+    click(outlineItems[0]);
+    assert.equal(document.activeElement, outlineItems[0]);
+
+    click(control('Bul ve değiştir'));
+    const query = view.host.querySelector('input[type="search"]');
+    const replacement = view.host.querySelector('.ers-find input[type="text"]');
+    enter(query, 'Alfa');
+    enter(replacement, 'Gamma');
+    click(control('Değiştir'));
+    assert.equal(editor('faaliyetler').textContent, 'Gamma');
+    enter(query, 'Beta');
+    enter(replacement, 'Betamax');
+    click(control('Değiştir'));
+    assert.equal(editor('riskler').textContent, 'Betamax Beta');
+    assert.equal(count(), '2/2', 'aynı metni içeren değiştirme sonraki özgün eşleşmeye ilerler');
+    assert.equal(editor('riskler').querySelector('.ers-find-active').textContent, 'Beta');
+    assert.equal(view.host.querySelector('[role="toolbar"]').getAttribute('aria-controls'), 'ers-editor-riskler');
+    await frame();
+    assert.equal(control('Geri al').disabled, false);
+    click(control('Geri al'));
+    assert.equal(editor('riskler').textContent, 'Beta Beta');
+    assert.equal(editor('faaliyetler').textContent, 'Gamma');
+
+    click(outlineItems[0]);
+    click(control('Tümünü değiştir'));
+    assert.equal(view.host.querySelector('[role="toolbar"]').getAttribute('aria-controls'), 'ers-editor-riskler');
+    assert.equal(count(), '2 eşleşme');
+    assert.equal(control('Değiştir').disabled, true);
+    click(control('Önceki eşleşme'));
+    assert.equal(count(), '2/2');
+    click(control('Sonraki eşleşme'));
+    assert.equal(count(), '1/2');
+    const chrome = view.host.querySelector('.ers-canvas-chrome');
+    chrome.style.position = 'sticky';
+    chrome.style.top = '40px';
+    chrome.getBoundingClientRect = () => ({ height: 128 });
+    view.host.style.overflowY = 'auto';
+    view.host.getBoundingClientRect = () => ({ top: 0, height: 800 });
+    let scrollOffset;
+    view.host.scrollBy = ({ top }) => { scrollOffset = top; };
+    view.host.querySelector('#ers-sec-riskler').getBoundingClientRect = () => ({ top: 200 });
+    click(outlineItems[1]);
+    assert.equal(scrollOffset, 24, 'anahat hedefi araç çubuğu ile arama çubuğunun altında kalır');
+    await frame();
+    assert.equal(control('Geri al').disabled, false, 'yerel içerik ve üst bileşen güncellemeleri geçmişi korur');
+    view.render({ documentEpoch: 2 });
+    await frame();
+    assert.equal(editor('riskler').textContent, 'Betamax Betamax');
+    assert.equal(control('Geri al').disabled, true, 'aynı içerikteki sunucu sürümü geçmişi temizler');
+  } finally {
+    view?.unmount();
+    window.matchMedia = originalMatchMedia;
+    window.Range.prototype.getClientRects = originalGetClientRects;
+    window.Range.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+  }
+});
+
+test('öne çıkan tespit belge sınırını aşamaz ve anlatı geçmişini kullanmaz', async () => {
+  const { RICH_TEXT_LIMITS } = await import('../src/domain/ai/report/reportRichText.js');
+  const { maxBlockChars, maxDocumentChars } = RICH_TEXT_LIMITS;
+  const blockCount = Math.ceil((maxDocumentChars - 1) / maxBlockChars);
+  const section = { kimlik: 'yonetici_degerlendirmesi', bloklar: Array.from({ length: blockCount }, (_, index) => ({
+    tur: 'paragraf', parcalar: [{ metin: 'A'.repeat(Math.min(maxBlockChars, maxDocumentChars - 1 - index * maxBlockChars)) }]
+  })) };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const draft = { rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [],
+    bolumler: [{ kimlik: section.kimlik, baslik: 'Yönetici Değerlendirmesi', kanitlar: [], aciklamalar: [] }] };
+  function Fixture() {
+    const [document, onDocChange] = React.useState(doc);
+    return React.createElement(StudioWorkspace, { draft, doc: document, onDocChange });
+  }
+  const originalMatchMedia = window.matchMedia;
+  const originalResizeObserver = globalThis.ResizeObserver;
+  const originalGetClientRects = window.Range.prototype.getClientRects;
+  const originalGetBoundingClientRect = window.Range.prototype.getBoundingClientRect;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  window.Range.prototype.getClientRects = () => [];
+  window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
+  let view;
+  try {
+    view = mountDom(Fixture);
+    const highlight = view.host.querySelector('#ers-highlight-input');
+    const narrative = view.host.querySelector('.ProseMirror');
+    const writeHighlight = (value) => act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(highlight, value);
+      highlight.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    act(() => narrative.focus());
+    const frame = () => act(async () => { await new Promise(requestAnimationFrame); });
+    await frame();
+    assert.equal(button('Paragraf', view.host).disabled, false);
+    click(button('Madde imli liste', view.host));
+    await frame();
+    assert.equal(button('Geri al', view.host).disabled, false, 'anlatıda geri alınabilir biçim değişikliği vardır');
+    act(() => highlight.focus());
+    writeHighlight('AB');
+    assert.equal(highlight.value, '');
+    assert.match(view.host.querySelector('[role="status"]').textContent, /Metin sınırı/u);
+    writeHighlight('A');
+    assert.equal(highlight.value, 'A');
+    assert.equal(button('Paragraf', view.host).disabled, true);
+    assert.equal(button('Geri al', view.host).disabled, true);
+    act(() => narrative.focus());
+    await frame();
+    assert.equal(button('Geri al', view.host).disabled, false);
+  } finally {
+    view?.unmount();
+    window.matchMedia = originalMatchMedia;
+    globalThis.ResizeObserver = originalResizeObserver;
+    window.Range.prototype.getClientRects = originalGetClientRects;
+    window.Range.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+  }
+});
+
+test('boş bloklarla birlikte eski seçim konumu kaybolursa pasaj önerisi belgeyi değiştirmez', async (t) => {
+  const originalMatchMedia = window.matchMedia;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Mevcut inceleme' }] }] };
+  const blanks = Array.from({ length: 9 }, () => ({ tur: 'paragraf', parcalar: [] }));
+  const initialDoc = { sema: RICH_TEXT_SCHEMA, bolumler: [{ ...section, bloklar: [...blanks, ...section.bloklar] }] };
+  const reloadedDoc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const draft = {
+    kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 1 }, sunum: { kartlar: [], kaynakNotu: '' },
+    iddialar: [], kanitlar: [], bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }]
+  };
+  const props = {
+    draft, doc: initialDoc, documentEpoch: 1, flushSave: async () => draft,
+    onDocChange: () => assert.fail('Eski seçimde belgeye yazılamaz'), onRefinementQuota() {}, announce() {}
+  };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return Response.json({ oneri: {
+      bolumAnahtari: richTextSectionKey(section), oneri: { metin: 'Güncel' }, model: { kalanDuzeltme: 0 }
+    } });
+  });
+  let view;
+  try {
+    view = mountDom(StudioWorkspace, props);
+    const editor = () => view.host.querySelector('#ers-editor-riskler');
+    act(() => {
+      editor().focus();
+      const text = editor().lastElementChild.firstChild;
+      document.getSelection().setBaseAndExtent(text, 0, text, 6);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    click(button('Bilgin ile düzelt', view.host));
+    await act(async () => click(button('Öneri iste', view.host)));
+    assert.equal(requests[0]?.secim, 'Mevcut');
+    assert.deepEqual(requests[0]?.secimKonumu, { blok: 0, baslangic: 0 });
+    view.render({ ...props, doc: reloadedDoc, documentEpoch: 2 });
+    click(button('Öneriyi uygula', view.host));
+    assert.match(view.host.querySelector('[role="alert"]').textContent, /Seçili metin öneri istendikten sonra değişti/u);
+    assert.equal(editor().textContent, 'Mevcut inceleme');
+  } finally {
+    view?.unmount();
+    window.matchMedia = originalMatchMedia;
+  }
+});
+
+test('proje tablosu aynı görünen ada sahip iki satırı da ayrı anahtarla gösterir', () => {
+  const row = { proje: 'Radar', degerMetni: '1', kapsam: 'Tam' };
+  const view = mountComponent(ProjectTable, { table: { baslik: 'Dönemde tamamlanan görevler', satirlar: [row, { ...row, degerMetni: '2' }], notlar: [] } });
+  try {
+    const rows = findElement(view.output, (node) => node.type === 'tbody').props.children;
+    assert.equal(rows.length, 2);
+    assert.notEqual(rows[0].key, rows[1].key);
+    assert.deepEqual(rows.map((item) => item.props.children[0].props.children), ['Radar', 'Radar']);
+  } finally { view.unmount(); }
+});
+
+test('bulunan tespit odak aramada kalırken görünür ve boş anlatıda değiştirilebilir', async () => {
+  const originalMatchMedia = window.matchMedia;
+  const originalResizeObserver = globalThis.ResizeObserver;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  const section = { kimlik: 'yonetici_degerlendirmesi', bloklar: [], one_cikan_tespit: 'risk ve risk' };
+  const draft = { rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [], belge: { bolumler: [section] },
+    bolumler: [{ kimlik: section.kimlik, baslik: 'Yönetici Değerlendirmesi', zorunlu: true, incelendi: true, kanitlar: [], aciklamalar: [] }] };
+  function Fixture() {
+    const [doc, onDocChange] = React.useState({ sema: RICH_TEXT_SCHEMA, bolumler: [section] });
+    return React.createElement(StudioWorkspace, { draft, doc, onDocChange });
+  }
+  let view;
+  try {
+    view = mountDom(Fixture);
+    const highlight = view.host.querySelector('#ers-highlight-input');
+    act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(highlight, 'risk ve risk ');
+      highlight.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(highlight.value, 'risk ve risk ');
+    assert.ok(view.host.querySelector('.ers-badge.is-reviewed'));
+    click(button('Bul ve değiştir', view.host));
+    const query = view.host.querySelector('input[type="search"]');
+    enter(query, 'risk');
+    assert.equal(document.activeElement, query);
+    assert.equal(view.host.querySelector('.ers-highlight-match mark').textContent, 'risk');
+    assert.equal(view.host.querySelector('#ers-highlight-input').selectionStart, 0);
+    enter(view.host.querySelector('.ers-find input[type="text"]'), 'önemli risk');
+    click(button('Değiştir', view.host));
+    assert.equal(view.host.querySelector('#ers-highlight-input').value, 'önemli risk ve risk ');
+    assert.equal(view.host.querySelector('.ers-badge.is-reviewed'), null);
+    assert.equal(view.host.querySelector('#ers-highlight-input').selectionStart, 'önemli risk ve '.length);
+    assert.equal(view.host.querySelector('.ers-highlight-match mark').previousSibling.textContent, 'önemli risk ve ');
+    const writeHighlight = (value, inputType) => act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(highlight, value);
+      highlight.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType }));
+    });
+    writeHighlight('önemli risk ve risk Yeni not.', 'insertText');
+    assert.equal(view.host.querySelector('.ers-highlight button'), null);
+    writeHighlight('önemli risk ve risk ', 'historyUndo');
+    click(button('Tespit değişikliğini geri al', view.host));
+    assert.equal(highlight.value, 'risk ve risk ');
+    assert.ok(view.host.querySelector('.ers-badge.is-reviewed'));
+    assert.equal(document.activeElement, highlight);
+
+    writeHighlight('Kuzey', 'insertText');
+    enter(query, 'Kuzey');
+    enter(view.host.querySelector('.ers-find input[type="text"]'), '');
+    click(button('Değiştir', view.host));
+    assert.equal(highlight.value, '');
+    writeHighlight('Yeni not', 'insertText');
+    assert.equal(view.host.querySelector('.ers-highlight button'), null);
+    writeHighlight('', 'historyUndo');
+    click(button('Tespit değişikliğini geri al', view.host));
+    assert.equal(highlight.value, 'Kuzey');
+  } finally {
+    view?.unmount();
+    window.matchMedia = originalMatchMedia;
+    globalThis.ResizeObserver = originalResizeObserver;
+  }
+});
+
+test('kayıt bekleyen yönetici metni önceki yazar beyanını gizler, bölüm kanıtını korur', async () => {
+  const matchMedia = window.matchMedia;
+  const getClientRects = window.Range.prototype.getClientRects;
+  const getBoundingClientRect = window.Range.prototype.getBoundingClientRect;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  window.Range.prototype.getClientRects = () => [];
+  window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Model saptaması' }] }] };
+  const belge = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const draft = { belge, rapor: {}, sunum: { kartlar: [], kaynakNotu: '' },
+    iddialar: [{ bolum: 'riskler', paragraf: 1, alinti: 'Model saptaması', bulundu: true, kanitlar: ['E1'] }],
+    kanitlar: [{ kimlik: 'E1', tur: 'olcu', etiket: 'Açık görev', deger: 2 }],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1'], aciklamalar: [],
+      duzenlendi: false, incelendi: true, sozcuk: 2, sozcukAraligi: [1, 3] }] };
+  function Fixture() {
+    const [doc, onDocChange] = React.useState(belge);
+    return React.createElement(StudioWorkspace, { doc, draft, documentSaved: doc === belge, onDocChange });
+  }
+  let view;
+  try {
+    view = mountDom(Fixture);
+    const badge = () => view.host.querySelector('.ers-doc-badges');
+    const claim = () => view.host.querySelector('button.ers-claim');
+    const evidence = () => view.host.querySelector('.ers-evidence-list').textContent;
+    assert.ok(claim());
+    assert.match(badge().textContent, /Model taslağı.*İncelendi/u);
+    click(button('Bul ve değiştir', view.host));
+    enter(view.host.querySelector('input[type="search"]'), 'Model saptaması');
+    enter(view.host.querySelector('.ers-find input[type="text"]'), 'Yönetici değerlendirmesi bu hafta güncellendi');
+    click(button('Değiştir', view.host));
+    assert.equal(view.host.querySelector('.ProseMirror').textContent, 'Yönetici değerlendirmesi bu hafta güncellendi');
+    assert.equal(view.host.querySelector('.ers-words.is-over').textContent, '5 sözcük · plan 1–3');
+    assert.match(badge().textContent, /Yönetici düzenledi.*Kaydedilmedi/u);
+    assert.doesNotMatch(badge().textContent, /Model taslağı|İncelendi/u);
+    assert.equal(claim(), null);
+    assert.match(evidence(), /Açık görev: 2/u);
+
+    await act(async () => { await new Promise(requestAnimationFrame); });
+    click(button('Geri al', view.host));
+    assert.equal(view.host.querySelector('.ProseMirror').textContent, 'Model saptaması');
+    assert.equal(view.host.querySelector('.ers-words:not(.is-over)').textContent, '2 sözcük · plan 1–3');
+    assert.ok(claim());
+    assert.match(badge().textContent, /Model taslağı.*İncelendi/u);
+  } finally {
+    view?.unmount();
+    window.matchMedia = matchMedia;
+    window.Range.prototype.getClientRects = getClientRects;
+    window.Range.prototype.getBoundingClientRect = getBoundingClientRect;
+  }
+});
+
+test('kapak önizlemesi boş başlığı tamamlar, kesilen başlığın tamamını erişilebilir adda korur', async () => {
+  const { CoverPreview, DEFAULT_REPORT_TITLE } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+  const view = mountDom(CoverPreview, { title: '  ', subtitle: '   ', scope: 'Kuzey Projesi' });
+  try {
+    assert.ok(view.host.querySelector('svg').getAttribute('aria-label').endsWith(DEFAULT_REPORT_TITLE));
+    assert.equal([...view.host.querySelectorAll('text')].filter((node) => node.textContent === 'Kuzey Projesi').length, 2);
+    const title = 'Koordinasyon Operasyonları Değerlendirmesi Tamamlandı';
+    view.render({ title });
+    assert.ok(view.host.querySelector('svg').getAttribute('aria-label').endsWith(title));
+    assert.ok([...view.host.querySelectorAll('text')].some((node) => node.textContent.endsWith('…')));
+  } finally { view.unmount(); }
+});
+
+test('daralan bağlamsal panel düzeltme kutusunu etkisiz bırakmaz', async () => {
+  const originalMatchMedia = window.matchMedia;
+  const originalResizeObserver = globalThis.ResizeObserver;
+  const originalGetClientRects = window.Range.prototype.getClientRects;
+  const originalGetBoundingClientRect = window.Range.prototype.getBoundingClientRect;
+  const listeners = new Set();
+  let narrow = true;
+  window.matchMedia = (query) => ({
+    get matches() { return query === '(max-width: 1400px)' && narrow; },
+    addEventListener(_event, listener) {
+      if (query === '(max-width: 1400px)') listeners.add(listener);
+    },
+    removeEventListener(_event, listener) { listeners.delete(listener); }
+  });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  window.Range.prototype.getClientRects = () => [];
+  window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
+  const resize = (value) => act(() => {
+    narrow = value;
+    for (const listener of listeners) listener();
+  });
+  const kimlik = 'yonetici_degerlendirmesi';
+  const section = { kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }], one_cikan_tespit: 'Tespit metni' };
+  const draft = { rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, model: { kalanDuzeltme: 1 }, kanitlar: [],
+    iddialar: [
+      { bolum: kimlik, paragraf: 'one_cikan_tespit', alinti: 'Tespit', bulundu: true, kanitlar: [] },
+      { bolum: kimlik, paragraf: 1, alinti: 'Risk', bulundu: true, kanitlar: [] }
+    ],
+    bolumler: [{ kimlik, baslik: 'Değerlendirme', kanitlar: [], aciklamalar: [] }] };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  let view;
+  try {
+    view = mountDom(StudioWorkspace, { draft, doc, onDocChange() {} });
+    const panel = view.host.querySelector('#ers-context-panel');
+    const trigger = view.host.querySelector('.ers-panel-trigger');
+    click(trigger);
+    assert.equal(panel.getAttribute('aria-modal'), 'true');
+    click(panel.querySelectorAll('button.ers-claim')[1]);
+    const search = view.host.querySelector('.ers-find input[type="search"]');
+    assert.equal(document.activeElement, search);
+    key('Escape', search);
+    assert.equal(document.activeElement, trigger, 'çekmecedeki alıntının ardından odak görünür düğmeye döner');
+    click(trigger);
+    const close = button('Paneli kapat', view.host);
+    act(() => close.focus());
+    resize(false);
+    assert.equal(document.activeElement.id, 'ers-ptab-kanit');
+    click(panel.querySelector('button.ers-claim'));
+    const previousFocus = document.activeElement;
+    resize(true);
+    click(button('Paneli kapat', view.host));
+    await act(async () => { await new Promise(requestAnimationFrame); });
+    assert.ok(document.activeElement === previousFocus, 'panel kapandığında önceki odak geri yüklenir');
+
+    resize(false);
+    click(trigger);
+    const editor = view.host.querySelector('.ProseMirror');
+    act(() => {
+      editor.focus();
+      const text = editor.querySelector('p').firstChild;
+      document.getSelection().setBaseAndExtent(text, 0, text, 4);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    act(() => view.host.querySelector('#ers-highlight-input').focus());
+    assert.ok(button('Bilgin ile düzelt', view.host).disabled);
+    act(() => {
+      editor.focus();
+      document.getSelection().setBaseAndExtent(editor.querySelector('p').firstChild, 0, editor.querySelector('p').firstChild, 4);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    click(button('Bilgin ile düzelt', view.host));
+    const backdrop = view.host.querySelector('.ers-modal-backdrop');
+    assert.equal(backdrop.querySelector('input[name="ers-refine-scope"]:checked')?.parentElement.textContent, 'Seçili metin');
+    resize(true);
+    assert.equal(backdrop.closest('[inert]'), null);
+    assert.equal(panel.hasAttribute('aria-modal'), false);
+    click(button('Kapat', backdrop));
+    assert.equal(view.host.querySelector('.ers-modal-backdrop'), null);
+    assert.equal(panel.getAttribute('aria-modal'), 'true');
+  } finally {
+    view?.unmount();
+    window.matchMedia = originalMatchMedia;
+    globalThis.ResizeObserver = originalResizeObserver;
+    window.Range.prototype.getClientRects = originalGetClientRects;
+    window.Range.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+  }
+});
+
+test('inceleme biçim farkını gösterir ve eski onayı geçersiz taslakta etkin saymaz', async () => {
+  const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
+  const original = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }] };
+  const section = structuredClone(original);
+  section.bloklar[0].parcalar[0].kalin = true;
+  const draft = { kimlik: 'inceleme', surum: 2, incelemeSurumu: 2, durum: 'onaylandi',
+    ozgun: { bolumler: [original] }, kanitlar: [], iddialar: [],
+    bolumler: [{ kimlik: original.kimlik, baslik: 'Riskler', duzenlendi: true, incelendi: true, aciklamalar: [] }] };
+  const props = { draft, doc: { bolumler: [section] }, readOnly: true, invalid: { kind: 'evidence' } };
+  const view = mountDom(StudioReview, props);
+  try {
+    assert.equal(view.host.querySelector('#ers-approval-title').textContent, 'Geçerli onay yok');
+    click(view.host.querySelectorAll('input[type="radio"]')[1]);
+    const versions = [...view.host.querySelectorAll('.ers-diff .ers-prose')];
+    assert.equal(versions.length, 2);
+    assert.equal(versions[0].querySelector('strong'), null);
+    assert.equal(versions[1].querySelector('strong').textContent, 'Risk özeti');
+    view.render({ ...props, doc: { bolumler: [original] }, draft: { ...draft, bolumler: [{ ...draft.bolumler[0], duzenlendi: false }] } });
+    assert.equal(view.host.querySelector('.ers-diff'), null);
+    assert.equal(view.host.querySelector('.ers-review-text .ers-prose').textContent, 'Risk özeti');
+  } finally { view.unmount(); }
+});
+
+test('inceleme yalnızca başarılı otomatik geçişte yeni bölümün adını duyurur', async () => {
+  const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
+  const sections = ['faaliyetler', 'riskler', 'genel_sonuc'].map((kimlik) => ({
+    kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: kimlik }] }]
+  }));
+  const doc = { bolumler: sections };
+  const draft = { kimlik: 'inceleme', durum: 'taslak', surum: 1, incelemeSurumu: 1, ozgun: doc, iddialar: [], kanitlar: [],
+    bolumler: sections.map(({ kimlik }, index) => ({ kimlik, baslik: ['Faaliyetler', 'Riskler', 'Sonuç'][index], incelendi: false, aciklamalar: [] })) };
+  let saved = Promise.withResolvers();
+  const view = mountDom(StudioReview, { draft, doc, onReviewed: () => saved.promise });
+  const status = () => view.host.querySelector('.ers-visually-hidden[role="status"]').textContent;
+  const section = () => view.host.querySelector('#ers-review-section-title').textContent;
+  try {
+    view.host.style.overflowY = 'auto';
+    view.host.getBoundingClientRect = () => ({ top: 0, bottom: 900 });
+    view.host.querySelector('#ers-review-section-title').getBoundingClientRect = () => ({ top: -420, bottom: -400 });
+    view.host.scrollTop = 650;
+    click(button('Bu bölümü inceledim', view.host));
+    await act(async () => saved.resolve(false));
+    assert.equal(section(), 'Faaliyetler');
+    assert.equal(status(), '');
+    assert.equal(view.host.scrollTop, 650);
+    assert.equal(document.activeElement, button('Bu bölümü inceledim', view.host));
+
+    saved = Promise.withResolvers();
+    click(button('Bu bölümü inceledim', view.host));
+    await act(async () => saved.resolve(true));
+    assert.equal(section(), 'Riskler');
+    assert.equal(status(), 'Sıradaki bölüm: Riskler');
+    assert.equal(view.host.scrollTop, 230);
+    assert.equal(document.activeElement.id, 'ers-review-section-title');
+
+    saved = Promise.withResolvers();
+    click(button('Bu bölümü inceledim', view.host));
+    click([...view.host.querySelectorAll('.ers-review-item')].at(-1));
+    await act(async () => saved.resolve(true));
+    assert.equal(section(), 'Sonuç');
+    assert.equal(status(), '');
+    assert.equal(view.host.scrollTop, 230);
+  } finally { view.unmount(); }
+});
+
+test('kanıt geçersizleşince inceleme yerel anlatıya eski beyan veya onay bağlamaz', async () => {
+  const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
+  const kimlik = 'yonetici_degerlendirmesi';
+  const doc = (metin) => ({ bolumler: [{ kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin }] }] }] });
+  const saved = doc('Modelin kayıtlı beyanı');
+  const draft = { kimlik: 'inceleme', durum: 'onaylandi', surum: 1, incelemeSurumu: 1, belge: saved, ozgun: saved, kanitlar: [],
+    iddialar: [{ bolum: kimlik, alinti: 'Modelin kayıtlı beyanı' }],
+    bolumler: [{ kimlik, baslik: 'Yönetici Değerlendirmesi', incelendi: true, duzenlendi: false, aciklamalar: [] }] };
+  const view = mountDom(StudioReview, { draft, doc: doc('Yöneticinin kayıt bekleyen metni'), readOnly: true, invalid: { kind: 'evidence' } });
+  try {
+    assert.equal(view.host.querySelector('.ers-review-kicker').textContent, 'Yönetici düzenledi · Kaydedilmedi');
+    assert.equal(view.host.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'), '0');
+    assert.equal(view.host.querySelector('.ers-claims'), null);
+    assert.equal(view.host.querySelector('#ers-approval-title').textContent, 'Geçerli onay yok');
+    assert.match(view.host.querySelector('.ers-review-text').textContent, /Yöneticinin kayıt bekleyen metni/u);
+  } finally { view.unmount(); }
+});
+
+test('dar anahattan Bul açıldığında anahat kapanır ve Escape görünür düğmeye döner', () => {
+  const matchMedia = window.matchMedia;
+  window.matchMedia = (query) => ({ matches: query === '(max-width: 1500px)', addEventListener() {}, removeEventListener() {} });
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }] };
+  const draft = { rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }] };
+  let view;
+  try {
+    view = mountDom(StudioWorkspace, { draft, doc: { sema: RICH_TEXT_SCHEMA, bolumler: [section] }, onDocChange() {} });
+    const toggle = button('Anahattı göster', view.host);
+    click(toggle);
+    const outline = view.host.querySelector('.ers-outline');
+    assert.ok(outline.contains(document.activeElement));
+    assert.ok(key('f', document.activeElement, { ctrlKey: true }).defaultPrevented);
+    const search = view.host.querySelector('input[type="search"]');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(document.activeElement, search);
+    key('Escape', search);
+    assert.equal(document.activeElement, toggle);
+  } finally {
+    view?.unmount();
+    window.matchMedia = matchMedia;
+  }
+});
+
+test('değişiklik yapmayan öneri incelemeyi düşürmez ve öneri hazırlanırken odak pencerede kalır', async (t) => {
+  const matchMedia = window.matchMedia;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }] };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const draft = { kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 1 }, sunum: { kartlar: [], kaynakNotu: '' },
+    iddialar: [], kanitlar: [], belge: doc, bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [], incelendi: true }] };
+  const reply = Promise.withResolvers();
+  const messages = [];
+  t.mock.method(globalThis, 'fetch', () => reply.promise);
+  let view;
+  try {
+    view = mountDom(StudioWorkspace, { draft, doc, flushSave: async () => draft, onRefinementQuota() {},
+      announce: (message) => messages.push(message), onDocChange: () => assert.fail('Aynı metin için kayıt başlatılmamalı') });
+    click(button('Bilgin ile düzelt', view.host));
+    await act(async () => click(button('Öneri iste', view.host)));
+    assert.equal(document.activeElement, button('İptal et', view.host));
+    await act(async () => reply.resolve(Response.json({ oneri: {
+      bolumAnahtari: richTextSectionKey(section), oneri: { paragraflar: ['Risk özeti'] }, model: { kalanDuzeltme: 0 }
+    } })));
+    assert.equal(document.activeElement.textContent, 'Öneriyi karşılaştır');
+    click(button('Öneriyi uygula', view.host));
+    assert.ok(view.host.querySelector('.ers-badge.is-reviewed'));
+    assert.equal(messages.at(-1), 'Öneri bölümde bir değişiklik yapmadı.');
+  } finally {
+    view?.unmount();
+    window.matchMedia = matchMedia;
+  }
+});
+
+test('Word indirme iptal ve onay denetimi sırasında yeni isteği önler ve klavye odağını korur', async () => {
+  const { StudioDownload } = await import('../src/features/ai/reports/executive/StudioDownload.jsx');
+  const draft = { durum: 'onaylandi', yapilandirma: { istek: {}, sunum: { kapak: 'koyu', gorseller: 'temel' } }, rapor: {}, bolumler: [], model: {} };
+  const response = Promise.withResolvers();
+  let recheck;
+  let requests = 0;
+  const view = mountDom(StudioDownload, { draft, onDownload: ({ onApprovalRecheck }) => {
+    requests += 1;
+    recheck = onApprovalRecheck;
+    return response.promise;
+  } });
+  try {
+    const download = button('Word belgesini indir', view.host);
+    click(download);
+    assert.equal(document.activeElement, download);
+    assert.equal(download.getAttribute('aria-disabled'), 'true');
+    act(recheck);
+    assert.match(download.textContent, /onayı denetleniyor/u);
+    click(button('İndirmeyi iptal et', view.host));
+    assert.equal(document.activeElement, download);
+    assert.equal(download.getAttribute('aria-disabled'), 'true');
+    click(download);
+    assert.equal(requests, 1);
+    await act(async () => response.resolve({ ok: false, message: 'İptal' }));
+    assert.equal(download.getAttribute('aria-disabled'), null);
+    assert.equal(document.activeElement, download);
+    assert.doesNotMatch(view.host.textContent, /İptal/u);
+  } finally { view.unmount(); }
+});
+
+test('kanıt bağları yetkili görev adlarını kullanır ve geçmişte İstanbul zamanı ile satır odağı korunur', async (t) => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  const matchMedia = window.matchMedia;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }] };
+  const history = Promise.withResolvers();
+  const draft = { rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, surum: 2, iddialar: [],
+    kanitlar: [{ kimlik: 'E1', tur: 'gorev', baslik: 'Uygulama', isaretler: [], bagimliliklar: { oncul: ['E2'], ardil: ['E3'] } },
+      { kimlik: 'E2', tur: 'gorev', baslik: 'Ön tasarım', isaretler: [] }],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1'], aciklamalar: [] }],
+    revizyonlar: [{ surum: 1, an: '2026-11-09T05:30:00Z', bolumler: [], neden: 'olusturma' }]
+  };
+  let attempts = 0;
+  function Fixture() {
+    const [restoring, setRestoring] = React.useState(false);
+    return React.createElement(StudioWorkspace, { draft, doc: { sema: RICH_TEXT_SCHEMA, bolumler: [section] }, restoring, readOnly: restoring,
+      onDocChange() {}, async onRestore() {
+        attempts += 1;
+        setRestoring(true);
+        await history.promise;
+        setRestoring(false);
+      } });
+  }
+  let view;
+  t.after(() => {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+    window.matchMedia = matchMedia;
+  });
+  try {
+    view = mountDom(Fixture);
+    const evidence = view.host.querySelector('.ers-evidence-list');
+    assert.match(evidence.textContent, /Öncül: E2 · Ön tasarım/u);
+    assert.match(evidence.textContent, /Ardıl: E3/u);
+    click(button('Geçmiş', view.host));
+    assert.equal(view.host.querySelector('time').textContent, '9 Kas 2026 08:30');
+    const restore = view.host.querySelector('[aria-label="Sürüm 1 için geri yükleme"]');
+    click(restore);
+    assert.equal(restore.getAttribute('aria-disabled'), 'true');
+    assert.equal(document.activeElement, restore);
+    click(restore);
+    assert.equal(attempts, 1);
+    await act(async () => history.resolve());
+    assert.equal(restore.getAttribute('aria-disabled'), null);
+    assert.equal(document.activeElement, restore);
+  } finally { view?.unmount(); }
+});
+
+test('yapılandırma geçersiz metin alanlarını belirtir ve rıza işlemi sırasında denetimleri kilitler', async () => {
+  const { StudioConfigure } = await import('../src/features/ai/reports/executive/StudioConfigure.jsx');
+  const { defaultStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
+  const config = defaultStudioConfig();
+  config.istek.kapsam = { tur: 'projeler', kimlikler: ['PROJE-1'] };
+  config.kunye = { baslik: 'Baş\u200Blık', alt_baslik: 'Alt\u200B başlık' };
+  config.yazim.yonetici_istegi = 'Metin\u200B';
+  const props = { now: Date.now(), config, options: { modeller: [{ kimlik: 'otomatik' }], kapsam: {
+    projeler: [{ deger: 'PROJE-1', etiket: 'Birinci proje' }, { deger: 'PROJE-2', etiket: 'İkinci proje' }]
+  } } };
+  const view = mountDom(StudioConfigure, props);
+  try {
+    click(view.host.querySelector('.ers-advanced-toggle'));
+    const invalidFields = [...view.host.querySelectorAll('[aria-invalid="true"]')];
+    assert.equal(invalidFields.length, 3);
+    for (const input of invalidFields) {
+      assert.match(document.getElementById(input.getAttribute('aria-describedby')).textContent, /Görünmez/u);
+    }
+    const project = button('Proje ekle', view.host);
+    assert.equal(project.disabled, false);
+    view.render({ ...props, busy: true });
+    assert.equal(project.disabled, true);
+    assert.equal(view.host.querySelector('.ers-preset').matches(':disabled'), true);
+    assert.equal(view.host.querySelector('.ers-select').matches(':disabled'), true);
+    view.render({ ...props, busy: false });
+    assert.equal(project.disabled, false);
+  } finally { view.unmount(); }
+});
+
+test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayırır, sınırda metni korur', async () => {
+  const { StudioConfigure } = await import('../src/features/ai/reports/executive/StudioConfigure.jsx');
+  const { defaultStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
+  const config = defaultStudioConfig();
+  config.istek = { ...config.istek, kapsam: { tur: 'projeler', kimlikler: ['A', 'B'] },
+    rapor_turu: 'ozel', donem: { baslangic: '2026-11-23', bitis: '2026-11-29' }, ayrinti: 'kapsamli',
+    karsilastirma: 'ozel_donem', karsilastirma_donemi: { baslangic: '2026-11-16', bitis: '2026-11-22' } };
+  config.sunum.gorseller = 'duzyazi_agirlikli';
+  const original = 'Ç'.repeat(194) + ' SONUÇ';
+  config.kunye = { alt_baslik: original };
+  const title = 'Çok uzun ortak proje adı';
+  const options = { modeller: [{ kimlik: 'otomatik' }], kapsam: { projeler: [
+    { deger: 'A', etiket: title, ust: 'P01', erisim: 'okuma' },
+    { deger: 'B', etiket: title, ust: 'P02', erisim: 'kismi' }
+  ] } };
+  function Fixture() {
+    const [value, onChange] = React.useState(config);
+    return React.createElement(StudioConfigure, { config: value, options, onChange, now: Date.parse('2026-12-02') });
+  }
+  const view = mountDom(Fixture);
+  try {
+    click(view.host.querySelector('.ers-advanced-toggle'));
+    assert.deepEqual([...view.host.querySelectorAll('input[type="date"]')].map((input) => input.getAttribute('aria-label')), [
+      'Raporlama dönemi başlangıcı', 'Raporlama dönemi bitişi', 'Karşılaştırma dönemi başlangıcı', 'Karşılaştırma dönemi bitişi'
+    ]);
+    const chips = [...view.host.querySelectorAll('.ers-token')];
+    assert.deepEqual(chips.map((chip) => chip.querySelector('.ers-token-code').textContent), ['P01', 'P02']);
+    assert.deepEqual(chips.map((chip) => chip.querySelector('small')?.textContent), [undefined, 'Kısmi']);
+    const switches = [...view.host.querySelectorAll('[role="switch"]')];
+    const label = (control) => document.getElementById(control.getAttribute('aria-labelledby')).textContent;
+    const risk = switches.find((control) => label(control).startsWith('Riskler'));
+    const riskName = label(risk);
+    const riskDescription = document.getElementById(risk.getAttribute('aria-describedby'));
+    const before = riskDescription.textContent;
+    click(risk);
+    assert.equal(label(risk), riskName);
+    assert.notEqual(riskDescription.textContent, before);
+    assert.equal(risk.getAttribute('aria-checked'), 'false');
+    const appendix = switches.find((control) => label(control) === 'Ekler');
+    assert.equal(appendix.disabled, true);
+    assert.equal(appendix.getAttribute('aria-checked'), 'false');
+    assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler uygulanmaz/u);
+    click(view.host.querySelector('input[value="ayrintili"]'));
+    assert.equal(appendix.disabled, false);
+    assert.equal(appendix.getAttribute('aria-checked'), 'true');
+    assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler, uygun görev varsa/u);
+    click(appendix);
+    assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler kapalı/u);
+
+    const subtitle = view.host.querySelector('input[placeholder^="Varsayılan:"]');
+    const type = (text, position) => act(() => {
+      subtitle.focus();
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(subtitle, text);
+      subtitle.setSelectionRange(position, position);
+      subtitle.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    type('ÖN ' + original, 3);
+    assert.equal(subtitle.value, original);
+    assert.equal(subtitle.selectionStart, 0);
+    assert.match(view.host.textContent, /Karakter sınırına ulaşıldı/u);
+    const replacement = 'ÖN ' + original.slice(3);
+    type(replacement, 3);
+    assert.equal(subtitle.value, replacement);
+    assert.equal(subtitle.selectionStart, 3);
+    assert.doesNotMatch(view.host.textContent, /Karakter sınırına ulaşıldı/u);
+  } finally { view.unmount(); }
+});
+
+test('geçmiş reddedilen kaydı açıklar ve geri yüklenen en eski sürüm kalktığında odağı güncele taşır', async () => {
+  const matchMedia = window.matchMedia;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }] };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const revision = (surum) => ({ surum, an: '2026-11-09T05:30:00Z', bolumler: [], neden: 'elle' });
+  const initial = { belge: doc, surum: 12, rapor: {}, sunum: { kartlar: [], kaynakNotu: '' },
+    iddialar: [], kanitlar: [], bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }],
+    revizyonlar: Array.from({ length: 12 }, (_, index) => revision(index + 1)) };
+  const restore = Promise.withResolvers();
+  function Fixture({ failed }) {
+    const [draft, setDraft] = React.useState(initial);
+    const [restoring, setRestoring] = React.useState(false);
+    return React.createElement(StudioWorkspace, { draft, doc, restoring, readOnly: restoring, historyPending: failed,
+      historySaveError: failed, onDocChange() {}, async onRestore(surum) {
+        assert.equal(surum, 1);
+        setRestoring(true);
+        await restore.promise;
+        setDraft({ ...initial, surum: 13, revizyonlar: [...initial.revizyonlar.slice(1), revision(13)] });
+        setRestoring(false);
+      } });
+  }
+  let view;
+  try {
+    view = mountDom(Fixture, { failed: true });
+    click(button('Geçmiş', view.host));
+    assert.match(view.host.querySelector('.ers-history').textContent, /düzenlemeyi düzeltin veya geri alın/u);
+    assert.equal(button('Sürüm 1 için geri yükleme', view.host).disabled, true);
+    view.render({ failed: false });
+    click(button('Sürüm 1 için geri yükleme', view.host));
+    assert.equal(button('İncelemeye geç', view.host).disabled, true);
+    assert.match(view.host.querySelector('.ers-paper-readonly').textContent, /Sürüm geri yükleniyor/u);
+    await act(async () => restore.resolve());
+    assert.equal(document.activeElement, view.host.querySelector('.ers-history-list .is-current'));
+    assert.match(document.activeElement.textContent, /Sürüm 13/u);
+    assert.equal(button('İncelemeye geç', view.host).disabled, false);
+  } finally {
+    view?.unmount();
+    window.matchMedia = matchMedia;
+  }
+});

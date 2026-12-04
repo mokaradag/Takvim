@@ -1,0 +1,242 @@
+import { describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
+
+/**
+ * Yönetici Rapor Stüdyosu arayüz modeli (saf; tarayıcı API'si kullanmaz).
+ *
+ * Aşama kullanılabilirliği, yapılandırma özeti, ön doğrulama ve biçimlendirme burada tutulur; böylece bileşenler
+ * yalnızca sunum yapar ve kurallar sınanabilir kalır. Ön doğrulama yalnızca kullanıcıya erken geri bildirimdir:
+ * asıl doğrulama ve yetki her zaman sunucudadır.
+ */
+
+export const STUDIO_STAGES = Object.freeze([
+  Object.freeze({ kimlik: 'yapilandir', etiket: 'Yapılandır', aciklama: 'Kapsam ve tercihler' }),
+  Object.freeze({ kimlik: 'olustur', etiket: 'Oluştur', aciklama: 'Kanıt ve anlatı' }),
+  Object.freeze({ kimlik: 'duzenle', etiket: 'Düzenle', aciklama: 'Metin ve biçim' }),
+  Object.freeze({ kimlik: 'incele', etiket: 'İncele ve Onayla', aciklama: 'İnsan incelemesi' }),
+  Object.freeze({ kimlik: 'indir', etiket: 'İndir', aciklama: 'Kurumsal Word belgesi' })
+]);
+
+export const GENERATION_STAGES = Object.freeze([
+  Object.freeze({ kimlik: 'yapilandirma', etiket: 'Rapor yapılandırması doğrulanıyor' }),
+  Object.freeze({ kimlik: 'kanit', etiket: 'Yetkili kanıtlar hazırlanıyor' }),
+  Object.freeze({ kimlik: 'plan', etiket: 'Raporun bölüm planı oluşturuluyor' }),
+  Object.freeze({ kimlik: 'yazim', etiket: 'Yönetici anlatısı yazılıyor' }),
+  Object.freeze({ kimlik: 'taslak', etiket: 'Taslak hazırlanıyor' })
+]);
+
+/**
+ * Hangi aşamaya geçilebileceği: yapılandırma her zaman açık; düzenleme ve inceleme geçerli bir taslak ister;
+ * indirme yalnızca sunucunun bildirdiği geçerli onayla açılır. Üretim sürerken yalnızca Oluştur görünür.
+ */
+export function stageAvailability({ draft = null, generating = false, blocked = false, readOnly = false, restoring = false } = {}) {
+  const hasDraft = Boolean(draft) && !blocked && !restoring;
+  return {
+    yapilandir: !generating && !restoring,
+    olustur: generating,
+    duzenle: hasDraft && !generating,
+    incele: hasDraft && !generating,
+    indir: hasDraft && !generating && !readOnly && draft?.durum === 'onaylandi'
+  };
+}
+
+/** Aşama göstergesinde tamamlanmış sayılan aşamalar. */
+export function completedStages({ draft = null, stage, invalid = null }) {
+  const done = new Set();
+  if (draft) {
+    done.add('yapilandir');
+    done.add('olustur');
+    if (draft.bolumler?.some((section) => section.duzenlendi) || stage === 'incele' || stage === 'indir') done.add('duzenle');
+    if (draft.durum === 'onaylandi') {
+      done.add('duzenle');
+      if (!invalid) done.add('incele');
+    }
+  }
+  done.delete(stage);
+  return done;
+}
+
+/** Taslak durumunun okunur etiketi ve tonu (yalnızca renge dayanmamak için metinle birlikte gösterilir). */
+export function draftStatus({ draft, doc, savedDoc = draft?.belge, invalid = null, generating = false, dirtyConfig = false }) {
+  if (generating) return { etiket: 'Oluşturuluyor', ton: 'bilgi' };
+  if (invalid?.kind === 'expired') return { etiket: 'Süresi doldu', ton: 'uyari' };
+  if (invalid) return { etiket: 'Geçersiz', ton: 'hata' };
+  if (!draft) return { etiket: 'Taslak yok', ton: 'notr' };
+  if (doc && doc !== savedDoc) return { etiket: 'Kaydedilmemiş değişiklik', ton: 'uyari' };
+  if (draft.durum === 'onaylandi') return { etiket: 'Onaylandı', ton: 'basari' };
+  if (dirtyConfig) return { etiket: 'Yeniden oluşturma gerekir', ton: 'uyari' };
+  const reviewable = new Set((doc ?? draft.belge)?.bolumler.filter((section) => section.bloklar.length).map((section) => section.kimlik));
+  const reviewed = draft.bolumler.filter((section) => reviewable.has(section.kimlik) && section.incelendi).length;
+  if (reviewed > 0) return { etiket: `İncelemede (${reviewed}/${reviewable.size})`, ton: 'bilgi' };
+  if (draft.bolumler.some((section) => section.duzenlendi)) return { etiket: 'Düzenlendi', ton: 'bilgi' };
+  return { etiket: 'Taslak', ton: 'notr' };
+}
+
+function stable(value) {
+  if (Array.isArray(value)) return value.map(stable);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().filter((key) => value[key] !== undefined && value[key] !== null && value[key] !== '')
+      .map((key) => [key, stable(value[key])]));
+  }
+  return value;
+}
+
+/** İki yapılandırmanın üretimi etkileyen içerikte aynı olup olmadığı (boş alanlar yok sayılır). */
+export function sameStudioConfig(left, right, { now = new Date() } = {}) {
+  if (!left || !right) return false;
+  const canonical = (config) => {
+    const normalized = preflightStudioConfig(config, { now }).normalized;
+    const editorial = normalized?.yazim ?? config.yazim;
+    const yazim = { ...editorial, kapali_bolumler: [...(editorial?.kapali_bolumler ?? [])].sort() };
+    return { ...config, istek: normalized?.istek ?? config.istek, yazim,
+      sunum: normalized?.sunum ?? config.sunum, kunye: normalized?.kunye ?? config.kunye };
+  };
+  return JSON.stringify(stable(canonical(left))) === JSON.stringify(stable(canonical(right)));
+}
+
+/**
+ * İstemci ön doğrulaması: sunucuya gitmeden açık hata iletisi. Kapsam seçilmemişse ayrıca söylenir.
+ *
+ * @returns {{ ok: true, normalized: object } | { ok: false, message: string, field: string|null }} Sonuç.
+ */
+export function preflightStudioConfig(config, { now = new Date() } = {}) {
+  if (!config?.istek?.kapsam?.tur || !config.istek.kapsam.kimlikler?.length) {
+    return { ok: false, message: 'Rapor kapsamını seçin.', field: 'kapsam' };
+  }
+  try {
+    return { ok: true, normalized: validateStudioConfig(config, { now }) };
+  } catch (error) {
+    const path = error?.details?.[0] ?? '';
+    const field = /karsilastirma/u.test(path) ? 'karsilastirma' : /donem/u.test(path) ? 'donem' : /kapsam/u.test(path) ? 'kapsam' : /kunye/u.test(path) ? 'kunye' : null;
+    return { ok: false, message: describeStudioConfigError(error), field };
+  }
+}
+
+export function formatApprovalTime(timestamp) {
+  return timestamp ? new Date(timestamp).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' }) : '';
+}
+
+export function findStudioScrollContainer(element) {
+  let parent = element.parentElement;
+  while (parent && !/^(auto|scroll)$/u.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
+  return parent;
+}
+
+export function limitStudioText(text, max, fallback) {
+  const normalized = text.normalize('NFC');
+  const characters = Array.from(normalized);
+  return characters.length <= max ? normalized : fallback === undefined ? characters.slice(0, max).join('') : fallback;
+}
+
+export function studioPendingSections(doc, savedDoc) {
+  if (doc === savedDoc) return new Set();
+  const savedSections = new Map((savedDoc?.bolumler ?? []).map((section) => [section.kimlik, section]));
+  return new Set(doc.bolumler.filter((section) => {
+    const saved = savedSections.get(section.kimlik);
+    const highlight = section.one_cikan_tespit?.normalize('NFC').trim() || null;
+    return saved && richTextSectionKey(saved) !== richTextSectionKey({ ...section, one_cikan_tespit: highlight });
+  }).map(({ kimlik }) => kimlik));
+}
+
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+
+/** ISO gün aralığını Türkçe kısa biçime çevirir ("2–8 Kasım 2026"). */
+export function formatDayRange(start, end) {
+  const parse = (day) => (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(day) ? { y: Number(day.slice(0, 4)), m: Number(day.slice(5, 7)), d: Number(day.slice(8, 10)) } : null);
+  const a = parse(start);
+  const b = parse(end);
+  if (!a || !b) return '';
+  if (a.y === b.y && a.m === b.m && a.d === b.d) return `${a.d} ${MONTHS[a.m - 1]} ${a.y}`;
+  if (a.y === b.y && a.m === b.m) return `${a.d}–${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
+  if (a.y === b.y) return `${a.d} ${MONTHS[a.m - 1]} – ${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
+  return `${a.d} ${MONTHS[a.m - 1]} ${a.y} – ${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
+}
+
+export function studioScopeLabel(choices, value) {
+  const choice = choices.find((option) => option.deger === value);
+  if (!choice) return value;
+  if (choice.raporEtiketi) return choice.raporEtiketi;
+  if (choices.some((option) => option !== choice && option.etiket === choice.etiket)) {
+    return `${choice.etiket} (${choice.ust ?? value})`;
+  }
+  return choice.etiket;
+}
+
+/** Yapılandırmanın okunur özeti (seçenek etiketleri sunucu seçeneklerinden çözülür). */
+export function summarizeStudioConfig(config, { options = null, normalized = null, period = normalized?.istek?.donem } = {}) {
+  const request = config?.istek ?? {};
+  const comparison = normalized?.istek?.karsilastirma_donemi;
+  const scopeType = request.kapsam?.tur;
+  const choices = options?.kapsam?.[scopeType] ?? [];
+  const scopeLabels = (request.kapsam?.kimlikler ?? []).map((value) => studioScopeLabel(choices, value));
+  const selection = request.gorev_secimi;
+  const selectionParts = [];
+  if (selection?.oncelik && selection.oncelik !== 'tum') selectionParts.push(STUDIO_LABELS.oncelik[selection.oncelik]);
+  if (selection?.odaklar?.length) selectionParts.push(selection.odaklar.map((lens) => STUDIO_LABELS.odaklar[lens]).join(', '));
+  const partialProject = choices.some((choice) => choice.erisim === 'kismi' && request.kapsam.kimlikler.includes(choice.deger));
+  const appendix = !reportAppendixAvailable(config?.sunum?.gorseller, request.ayrinti)
+    ? 'Ekler uygulanmaz' : config?.sunum?.ekler === false ? 'Ekler kapalı' : 'Ekler, uygun görev varsa';
+  return [
+    { kimlik: 'tur', etiket: 'Rapor', deger: `${STUDIO_LABELS.raporTuru[request.rapor_turu] ?? '—'}${period ? ` · ${formatDayRange(period.baslangic, period.bitis)}` : ''}` },
+    { kimlik: 'kapsam', etiket: 'Kapsam', deger: scopeType ? `${STUDIO_LABELS.kapsam[scopeType]}${scopeLabels.length ? `: ${scopeLabels.slice(0, 3).join(', ')}${scopeLabels.length > 3 ? ` +${scopeLabels.length - 3}` : ''}` : ''}${partialProject ? ' · Kısmi projelerde yalnızca görünür görevler' : ''}` : 'Seçilmedi' },
+    { kimlik: 'ayrinti', etiket: 'Ayrıntı', deger: `${STUDIO_LABELS.ayrinti[request.ayrinti ?? 'standart']} · ${STUDIO_LABELS.odak[request.odak ?? 'dengeli']}` },
+    { kimlik: 'secim', etiket: 'Anlatı görevleri', deger: selectionParts.length ? selectionParts.join(' · ') : 'Bütün yetkili görevler' },
+    { kimlik: 'okur', etiket: 'Okur ve üslup', deger: `${STUDIO_LABELS.hedefKitle[config?.yazim?.hedef_kitle ?? 'ust_yonetim']} · ${STUDIO_LABELS.uslup[config?.yazim?.uslup ?? 'analitik']}` },
+    { kimlik: 'notlar', etiket: 'Görev notları', deger: request.notlar === 'dahil' ? 'Dahil (rıza verildi)' : 'Hariç' },
+    { kimlik: 'karsilastirma', etiket: 'Karşılaştırma', deger: STUDIO_LABELS.karsilastirma[request.karsilastirma ?? 'yok']
+      + (comparison ? ` · ${formatDayRange(comparison.baslangic, comparison.bitis)}` : '') },
+    { kimlik: 'sunum', etiket: 'Sunum', deger: `${STUDIO_LABELS.gorseller[config?.sunum?.gorseller ?? 'temel']} · ${STUDIO_LABELS.kapak[config?.sunum?.kapak ?? 'koyu']} · ${appendix}` }
+  ];
+}
+
+/** Kalan süreyi "42 dk" ya da "1 dk 05 sn" biçiminde verir. */
+export function formatRemaining(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return 'süre doldu';
+  const totalSeconds = Math.ceil(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes >= 5) return `${minutes} dk`;
+  return `${minutes} dk ${String(seconds).padStart(2, '0')} sn`;
+}
+
+/** Geçen süre ("1:05"). */
+export function formatElapsed(ms) {
+  const totalSeconds = Math.max(0, Math.floor((ms || 0) / 1000));
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+}
+
+/** Sunucu hata kodunun kullanıcıya dönük kısa açıklaması (korunan içerik içermez). */
+export function studioErrorTitle(code) {
+  switch (code) {
+    case 'STUDIO_DRAFT_EXPIRED': return 'Taslağın süresi doldu';
+    case 'STUDIO_DRAFT_INVALIDATED': return 'Taslak geçersiz kılındı';
+    case 'STUDIO_DRAFT_NOT_FOUND': return 'Taslak bulunamadı';
+    case 'STUDIO_VERSION_CONFLICT': return 'Taslak başka bir pencerede değişti';
+    case 'STUDIO_MODEL_UNAVAILABLE': return 'Nitelikli rapor modeli tanımlı değil';
+    case 'STUDIO_GENERATION_IN_PROGRESS': return 'Süren bir üretim var';
+    case 'STUDIO_GENERATION_SCOPE_CHANGED': return 'Seçilen kapsam değişti';
+    case 'STUDIO_NOT_APPROVED': return 'Güncel onay yok';
+    case 'STUDIO_EVIDENCE_EMPTY': return 'Yeterli kanıt bulunamadı';
+    case 'STUDIO_INVALID_CONFIG': return 'Yapılandırma geçersiz';
+    case 'STUDIO_REFINEMENT_LIMIT': return 'Düzeltme sınırına ulaşıldı';
+    case 'AI_TIMEOUT': return 'Model süre sınırında yanıt vermedi';
+    case 'AI_BUSY':
+    case 'AI_QUEUE_TIMEOUT': return 'Yapay zekâ hizmeti yoğun';
+    case 'AI_PROVIDER_UNAVAILABLE': return 'Yapay zekâ hizmetine ulaşılamıyor';
+    case 'AI_PROVIDER_RESPONSE_INVALID': return 'Model geçerli bir taslak üretemedi';
+    case 'AUTHORIZATION_CHANGED': return 'Yetki kapsamı değişti';
+    default: return 'İşlem tamamlanamadı';
+  }
+}
+
+/** Bölüm numarası ("01"). */
+export function sectionNumber(index) {
+  return String(index + 1).padStart(2, '0');
+}
+
+/** Sunucuya ait korumalı blokların hangi anlatı bölümünden sonra gösterileceği (kanonik şablon sırası). */
+export const PROTECTED_BLOCK_AFTER = Object.freeze({
+  yonetici_degerlendirmesi: 'kartlar',
+  one_cikan_gelismeler: 'sekil1',
+  faaliyetler: 'tablo1'
+});
