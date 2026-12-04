@@ -168,12 +168,19 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
 
   const sectionMeta = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const savedSections = useMemo(() => new Map((draft.belge?.bolumler ?? []).map((section) => [section.kimlik, section])), [draft.belge]);
-  const isReviewed = (section) => {
-    const saved = savedSections.get(section.kimlik);
-    const highlight = section.one_cikan_tespit?.normalize('NFC').trim() || null;
-    return sectionMeta.get(section.kimlik)?.incelendi && saved
-      && richTextSectionKey(saved) === richTextSectionKey({ ...section, one_cikan_tespit: highlight });
-  };
+  const pendingSections = useMemo(() => {
+    const pending = new Set();
+    for (const section of doc.bolumler) {
+      const saved = savedSections.get(section.kimlik);
+      if (!saved) continue;
+      const highlight = section.one_cikan_tespit?.normalize('NFC').trim() || null;
+      if (richTextSectionKey(saved) !== richTextSectionKey({ ...section, one_cikan_tespit: highlight })) pending.add(section.kimlik);
+    }
+    return pending;
+  }, [doc.bolumler, savedSections]);
+  const isReviewed = (section) => sectionMeta.get(section.kimlik)?.incelendi
+    && savedSections.has(section.kimlik) && !pendingSections.has(section.kimlik);
+  const isEdited = (id) => sectionMeta.get(id)?.duzenlendi || pendingSections.has(id);
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
 
   const refreshToolbar = useCallback((view) => {
@@ -326,9 +333,11 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     return true;
   };
   const undoHighlightReplacement = () => {
-    const { sectionId, previous } = highlightReplacement;
+    const { sectionId, previous, next, epoch } = highlightReplacement;
+    const section = docRef.current.bolumler.find(({ kimlik }) => kimlik === sectionId);
+    if (readOnly || epoch !== documentEpoch || section?.one_cikan_tespit !== next) return;
     const patch = { one_cikan_tespit: previous };
-    if (readOnly || !validSectionChange(sectionId, patch, true)) {
+    if (!validSectionChange(sectionId, patch, true)) {
       setEditorNotice('Metin sınırı nedeniyle tespit geri alınamadı.');
       return;
     }
@@ -521,7 +530,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const sectionNumbers = new Map(doc.bolumler.filter((section) => section.bloklar.length || sectionMeta.get(section.kimlik)?.zorunlu)
     .map((section, index) => [section.kimlik, sectionNumber(index)]));
   const activeTitle = sectionMeta.get(active)?.baslik ?? '';
-  const editedCount = draft.bolumler.filter((section) => section.duzenlendi).length;
+  const editedCount = draft.bolumler.filter(({ kimlik }) => isEdited(kimlik)).length;
   const savedApproval = draft.durum === 'onaylandi' && documentSaved;
 
   const findClaim = (claim) => {
@@ -577,7 +586,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
               <span className="ers-outline-num">{sectionNumbers.get(section.kimlik) ?? '—'}</span>
               <span className="ers-outline-title">{meta?.baslik}</span>
               <span className="ers-outline-flags">
-                {meta?.duzenlendi && <span className="ers-flag is-edited" title="Yönetici düzenledi"><Icons.Edit size={11} aria-hidden="true" /><span className="ers-visually-hidden">düzenlendi</span></span>}
+                {isEdited(section.kimlik) && <span className="ers-flag is-edited" title="Yönetici düzenledi"><Icons.Edit size={11} aria-hidden="true" /><span className="ers-visually-hidden">
+                  {pendingSections.has(section.kimlik) ? 'düzenlendi, kaydedilmedi' : 'düzenlendi'}
+                </span></span>}
                 {isReviewed(section) && <span className="ers-flag is-reviewed" title="İncelendi"><Icons.Check size={11} aria-hidden="true" /><span className="ers-visually-hidden">incelendi</span></span>}
               </span>
             </button>
@@ -677,8 +688,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
             <div className="ers-doc-heading-row">
               <h4 className="ers-doc-heading" id={`ers-h-${section.kimlik}`} tabIndex={-1}><span className="ers-doc-num">{sectionNumbers.get(section.kimlik) ?? '—'}</span>{meta?.baslik}</h4>
               <span className="ers-doc-badges">
-                {meta?.duzenlendi && <span className="ers-badge is-edited">Yönetici düzenledi</span>}
-                {!meta?.duzenlendi && <span className="ers-badge is-model">Model taslağı</span>}
+                {isEdited(section.kimlik) ? <span className="ers-badge is-edited">Yönetici düzenledi{pendingSections.has(section.kimlik) && ' · Kaydedilmedi'}</span>
+                  : <span className="ers-badge is-model">Model taslağı</span>}
                 {isReviewed(section) && <span className="ers-badge is-reviewed">İncelendi</span>}
               </span>
             </div>
@@ -704,7 +715,6 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
               onFocus={() => selectSection(section.kimlik, 'tespit')} onChange={(value) => {
                 const patch = { one_cikan_tespit: value };
                 if (validSectionChange(section.kimlik, patch, true)) {
-                  setHighlightReplacement(null);
                   emitSection(section.kimlik, patch);
                   setEditorNotice('');
                 } else setEditorNotice('Metin sınırı aşıldığından değişiklik uygulanmadı.');
@@ -739,6 +749,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       </div>
       {panelTab === 'kanit' && <div role="tabpanel" id="ers-ppanel-kanit" aria-labelledby="ers-ptab-kanit" className="ers-panel-body">
         <EvidencePanel title={activeTitle} meta={sectionMeta.get(active)} evidenceById={evidenceById}
+          pending={pendingSections.has(active)}
           claims={draft.iddialar.filter((claim) => claim.bolum === active)}
           onFindQuote={findClaim} />
       </div>}
@@ -854,7 +865,7 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo }) 
 }
 
 
-function EvidencePanel({ title, meta, evidenceById, claims, onFindQuote }) {
+function EvidencePanel({ title, meta, evidenceById, claims, onFindQuote, pending }) {
   if (!meta) return <p className="ers-hint">Bir bölüme tıklayın; o bölümün kanıtları burada görünür.</p>;
   const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter(Boolean);
   const words = meta.sozcuk ?? 0;
@@ -869,7 +880,7 @@ function EvidencePanel({ title, meta, evidenceById, claims, onFindQuote }) {
       <h5>Bu bölümde karşılanması gereken açıklamalar</h5>
       <ul className="ers-disclosures">{meta.aciklamalar.map((item) => <li key={item.kimlik}><Icons.Shield size={11} aria-hidden="true" /><ReviewDisclosure item={item} /></li>)}</ul>
     </section>}
-    {claims.length > 0 && <section className="ers-evidence-block">
+    {!pending && claims.length > 0 && <section className="ers-evidence-block">
       <h5>Yazarın kanıt beyanları</h5>
       <p className="ers-hint">Yazarın beyanıdır; bağımsız doğrulama değildir. Alıntıya tıklayarak metinde bulun.</p>
       <ul className="ers-claims">{claims.map((claim, index) => <li key={index}>
@@ -883,7 +894,8 @@ function EvidencePanel({ title, meta, evidenceById, claims, onFindQuote }) {
       {!items.length && <p className="ers-hint">Bu bölüm için ayrılmış kanıt yok.</p>}
       <ul className="ers-evidence-list">{items.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
     </section>
-    {meta.duzenlendi && <p className="ers-hint"><Icons.Edit size={12} aria-hidden="true" /> Bu bölüm düzenlendi: yazarın bu bölüm için beyanları ve önceki inceleme düzenlenen metne taşınmaz.</p>}
+    {pending && <p className="ers-hint"><Icons.Edit size={12} aria-hidden="true" /> Bu bölümde kaydedilmemiş yönetici düzenlemeleri var.</p>}
+    {!pending && meta.duzenlendi && <p className="ers-hint"><Icons.Edit size={12} aria-hidden="true" /> Bu bölüm düzenlendi: yazarın bu bölüm için beyanları ve önceki inceleme düzenlenen metne taşınmaz.</p>}
   </div>;
 }
 

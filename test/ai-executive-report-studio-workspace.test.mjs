@@ -278,6 +278,13 @@ test('bulunan tespit odak aramada kalırken görünür ve boş anlatıda değiş
     assert.equal(view.host.querySelector('.ers-badge.is-reviewed'), null);
     assert.equal(view.host.querySelector('#ers-highlight-input').selectionStart, 'önemli risk ve '.length);
     assert.equal(view.host.querySelector('.ers-highlight-match mark').previousSibling.textContent, 'önemli risk ve ');
+    const writeHighlight = (value, inputType) => act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(highlight, value);
+      highlight.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType }));
+    });
+    writeHighlight('önemli risk ve risk Yeni not.', 'insertText');
+    assert.equal(view.host.querySelector('.ers-highlight button'), null);
+    writeHighlight('önemli risk ve risk ', 'historyUndo');
     click(button('Tespit değişikliğini geri al', view.host));
     assert.equal(highlight.value, 'risk ve risk ');
     assert.ok(view.host.querySelector('.ers-badge.is-reviewed'));
@@ -286,6 +293,54 @@ test('bulunan tespit odak aramada kalırken görünür ve boş anlatıda değiş
     view?.unmount();
     window.matchMedia = originalMatchMedia;
     globalThis.ResizeObserver = originalResizeObserver;
+  }
+});
+
+test('kayıt bekleyen yönetici metni önceki yazar beyanını gizler, bölüm kanıtını korur', async () => {
+  const matchMedia = window.matchMedia;
+  const getClientRects = window.Range.prototype.getClientRects;
+  const getBoundingClientRect = window.Range.prototype.getBoundingClientRect;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  window.Range.prototype.getClientRects = () => [];
+  window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Model saptaması' }] }] };
+  const belge = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const draft = { belge, rapor: {}, sunum: { kartlar: [], kaynakNotu: '' },
+    iddialar: [{ bolum: 'riskler', paragraf: 1, alinti: 'Model saptaması', bulundu: true, kanitlar: ['E1'] }],
+    kanitlar: [{ kimlik: 'E1', tur: 'olcu', etiket: 'Açık görev', deger: 2 }],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1'], aciklamalar: [], duzenlendi: false, incelendi: true }] };
+  function Fixture() {
+    const [doc, onDocChange] = React.useState(belge);
+    return React.createElement(StudioWorkspace, { doc, draft, documentSaved: doc === belge, onDocChange });
+  }
+  let view;
+  try {
+    view = mountDom(Fixture);
+    const badge = () => view.host.querySelector('.ers-doc-badges');
+    const claim = () => view.host.querySelector('button.ers-claim');
+    const evidence = () => view.host.querySelector('.ers-evidence-list').textContent;
+    assert.ok(claim());
+    assert.match(badge().textContent, /Model taslağı.*İncelendi/u);
+    click(button('Bul ve değiştir', view.host));
+    enter(view.host.querySelector('input[type="search"]'), 'Model saptaması');
+    enter(view.host.querySelector('.ers-find input[type="text"]'), 'Yönetici değerlendirmesi');
+    click(button('Değiştir', view.host));
+    assert.equal(view.host.querySelector('.ProseMirror').textContent, 'Yönetici değerlendirmesi');
+    assert.match(badge().textContent, /Yönetici düzenledi.*Kaydedilmedi/u);
+    assert.doesNotMatch(badge().textContent, /Model taslağı|İncelendi/u);
+    assert.equal(claim(), null);
+    assert.match(evidence(), /Açık görev: 2/u);
+
+    await act(async () => { await new Promise(requestAnimationFrame); });
+    click(button('Geri al', view.host));
+    assert.equal(view.host.querySelector('.ProseMirror').textContent, 'Model saptaması');
+    assert.ok(claim());
+    assert.match(badge().textContent, /Model taslağı.*İncelendi/u);
+  } finally {
+    view?.unmount();
+    window.matchMedia = matchMedia;
+    window.Range.prototype.getClientRects = getClientRects;
+    window.Range.prototype.getBoundingClientRect = getBoundingClientRect;
   }
 });
 
