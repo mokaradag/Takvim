@@ -200,23 +200,26 @@ const CONFIRMED_SETTINGS_MATCH = `(@checkSettingsVersion = 0 OR EXISTS (
 )))`;
 
 export const LEGACY_DELIVERY_ACTIVE_SQL = "(FailureCode IN ('ABANDONED', 'DELIVERY_IN_PROGRESS') OR FailureCode LIKE 'ABANDONED:%')";
+const UNSTARTED_AUTOMATIC_CLAIM = "FailureCode LIKE 'ABANDONED:%:NEW' AND RecipientDigest IS NULL AND RecipientCount = 0";
 
 export const REMINDER_CLAIM_SQL = `
   SET NOCOUNT ON;
 
   DECLARE @logId bigint = NULL;
   DECLARE @staleBefore datetime2(3) = DATEADD(minute, -@staleMinutes, SYSUTCDATETIME());
-  DECLARE @reclaimed TABLE (TaskReminderLogId bigint);
+  DECLARE @reclaimed TABLE (TaskReminderLogId bigint, HadProgress bit NOT NULL);
   DECLARE @created TABLE (TaskReminderLogId bigint);
 
   UPDATE dbo.MR_TaskReminderLog
   SET Status = 'PENDING',
       RequestedBySicil = @actorSicil,
-      FailureCode = COALESCE(@claimCode, 'ABANDONED'),
+      FailureCode = CASE WHEN ${UNSTARTED_AUTOMATIC_CLAIM} THEN @freshClaimCode ELSE COALESCE(@claimCode, 'ABANDONED') END,
       -- 0021 kurtarmasında CreatedAt, eski aralığın ilk sahiplik kanıtıdır.
       CreatedAt = CASE WHEN @reclaimOnly = 1 THEN CreatedAt ELSE SYSUTCDATETIME() END,
       CompletedAt = CASE WHEN @reclaimOnly = 1 THEN SYSUTCDATETIME() END
-  OUTPUT inserted.TaskReminderLogId INTO @reclaimed
+  OUTPUT inserted.TaskReminderLogId, CASE WHEN deleted.FailureCode LIKE 'ABANDONED:%:NEW'
+      AND deleted.RecipientDigest IS NULL AND deleted.RecipientCount = 0 THEN 0 ELSE 1 END
+    INTO @reclaimed
   WHERE TaskId = @taskId
     AND SlotKey = @slotKey
     AND ReminderKind = 'AUTOMATIC'
@@ -233,15 +236,15 @@ export const REMINDER_CLAIM_SQL = `
     WHERE TaskId = @taskId AND SlotKey = @slotKey AND ReminderKind = 'AUTOMATIC'
   )
   BEGIN
-    INSERT dbo.MR_TaskReminderLog(TaskId, ProjectId, ReminderKind, SlotKey, Status, RequestedBySicil)
+    INSERT dbo.MR_TaskReminderLog(TaskId, ProjectId, ReminderKind, SlotKey, Status, RequestedBySicil, FailureCode)
     OUTPUT inserted.TaskReminderLogId INTO @created
-    SELECT @taskId, @projectId, 'AUTOMATIC', @slotKey, 'PENDING', @actorSicil
+    SELECT @taskId, @projectId, 'AUTOMATIC', @slotKey, 'PENDING', @actorSicil, @freshClaimCode
     WHERE ${CONFIRMED_SETTINGS_MATCH};
 
     SELECT TOP (1) @logId = TaskReminderLogId FROM @created;
   END
 
-  SELECT @logId AS TaskReminderLogId, CAST(CASE WHEN EXISTS (SELECT 1 FROM @reclaimed) THEN 1 ELSE 0 END AS bit) AS Reclaimed;`;
+  SELECT @logId AS TaskReminderLogId, CAST(ISNULL((SELECT TOP (1) HadProgress FROM @reclaimed), 0) AS bit) AS Reclaimed;`;
 
 /**
  * Elle gönderim hakkını ATOMİK olarak sahiplenir.
@@ -298,10 +301,13 @@ export const REMINDER_COMPLETE_SQL = `
   SET Status = @status,
       RecipientCount = CASE WHEN @preserveRecipients = 1 THEN RecipientCount ELSE @recipientCount END,
       RecipientDigest = CASE WHEN @preserveRecipients = 1 THEN RecipientDigest ELSE @recipientDigest END,
-      FailureCode = @failureCode,
+      FailureCode = CASE WHEN @active = 1 AND @claimCode IS NOT NULL THEN @claimCode ELSE @failureCode END,
       CompletedAt = CASE WHEN @active = 0 THEN SYSUTCDATETIME()
         WHEN ReminderKind = 'AUTOMATIC' AND ${LEGACY_DELIVERY_ACTIVE_SQL} THEN CompletedAt END
-  WHERE TaskReminderLogId = @logId;`;
+  OUTPUT inserted.TaskReminderLogId
+  WHERE TaskReminderLogId = @logId AND (@claimCode IS NULL OR (
+    ReminderKind = 'AUTOMATIC' AND Status = 'PENDING' AND FailureCode IN (@claimCode, @freshClaimCode)
+  ));`;
 
 /**
  * Bir kullanıcının o göreve yaptığı SON elle gönderim.
@@ -362,7 +368,15 @@ export function resumeManualReminderSql(consolidationReady) {
 export const REMINDER_DEFER_SQL = `
   UPDATE dbo.MR_TaskReminderLog
   SET CompletedAt = SYSUTCDATETIME(), FailureCode = 'RECIPIENTS_PENDING'
-  WHERE Status = 'PENDING' AND (
-    (TaskReminderLogId = @logId AND (CompletedAt IS NULL OR (ReminderKind = 'AUTOMATIC' AND ${LEGACY_DELIVERY_ACTIVE_SQL})))
-    OR (TaskId = @taskId AND SlotKey = @slotKey AND ReminderKind = 'AUTOMATIC' AND FailureCode = @claimCode)
-  );`;
+  WHERE TaskReminderLogId = @logId AND ReminderKind = 'MANUAL'
+    AND Status = 'PENDING' AND CompletedAt IS NULL;`;
+
+export const REMINDER_RELEASE_AUTOMATIC_SQL = `
+  DELETE dbo.MR_TaskReminderLog
+  WHERE TaskId = @taskId AND SlotKey = @slotKey AND ReminderKind = 'AUTOMATIC'
+    AND Status = 'PENDING' AND FailureCode = @freshClaimCode AND RecipientDigest IS NULL AND RecipientCount = 0;
+
+  UPDATE dbo.MR_TaskReminderLog
+  SET CompletedAt = SYSUTCDATETIME(), FailureCode = 'RECIPIENTS_PENDING'
+  WHERE TaskId = @taskId AND SlotKey = @slotKey AND ReminderKind = 'AUTOMATIC'
+    AND Status = 'PENDING' AND FailureCode = @claimCode;`;

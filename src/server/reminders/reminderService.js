@@ -22,6 +22,7 @@ import {
   deferReminderLog,
   loadLastManualReminderAt,
   loadReminderProgress,
+  releaseAutomaticReminder,
   resumeManualReminder,
   loadReminderCandidates,
   loadReminderRecipientRows,
@@ -51,8 +52,7 @@ import {
 async function finalizeLog(executor, logId, outcome) {
   if (logId == null) return true;
   try {
-    await completeReminderLog(executor, logId, outcome);
-    return true;
+    return await completeReminderLog(executor, logId, outcome);
   } catch (error) {
     console.error('[reminders] gönderim kaydı güncellenemedi', {
       logId,
@@ -104,6 +104,7 @@ export async function deliverTaskReminder(executor, {
   logId = null,
   actorSicil = null,
   reclaimed = false,
+  claimCode = null,
   now = new Date(),
   recovery = null,
   execution = null,
@@ -112,6 +113,8 @@ export async function deliverTaskReminder(executor, {
   send = sendMail
 }) {
   const { rows, recipients, resolved, problems } = await resolveTaskReminderRecipients(executor, task.id);
+  execution?.signal.throwIfAborted();
+  const finalizeOwned = (outcome) => finalizeTaskDelivery(executor, recovery || execution, logId, { ...outcome, claimCode });
   // Uyarılar KİMLİK TAŞIMAZ: kapsam dışı bir eş sorumlunun adı yanıtla dışarı
   // sızmamalıdır (ayrıntılı `problems` sunucuda kalır).
   const warnings = summarizeRecipientProblems(problems);
@@ -120,7 +123,7 @@ export async function deliverTaskReminder(executor, {
   const template = { subject: settings.subject, body: settings.body };
   let rendered = revalidateRecipient || !recipients.length ? null : renderTaskReminder(task, rows, template, now);
   if (rendered?.ok === false) {
-    await finalizeLog(executor, logId, { status: 'FAILED', recipients: [], failureCode: rendered.code, preserveRecipients: reclaimed });
+    await finalizeOwned({ status: 'FAILED', recipients: [], failureCode: rendered.code, preserveRecipients: reclaimed });
     return { ok: false, code: rendered.code, message: rendered.message, problems, warnings };
   }
   // Sınırlı ilerleme zarfı adres içermez. Konumlar tam alıcı kümesine bağlanır;
@@ -128,21 +131,22 @@ export async function deliverTaskReminder(executor, {
   // başka kişilere oynatılamaz. 0 denenmemiş, 1 belirsiz, 2 gönderilmiş, 3 kesin hatadır.
   const { digest: savedProgress, recipientCount: savedRecipientCount } = recipients.length || revalidateRecipient
     ? await loadReminderProgress(executor, logId) : { digest: null, recipientCount: 0 };
+  execution?.signal.throwIfAborted();
   const previous = readRecipientProgress(savedProgress, savedRecipientCount);
   if (!recipients.length) {
     if (revalidateRecipient && fullyAcceptedRecipientProgress(previous, savedRecipientCount)) {
-      const recorded = await finalizeTaskDelivery(executor, recovery, logId, {
+      const recorded = await finalizeOwned({
         status: 'SENT', preserveRecipients: true
       });
       return { ok: true, recipientCount: savedRecipientCount, acceptedThisRun: 0, auditFailed: !recorded, problems, warnings };
     }
-    await finalizeLog(executor, logId, { status: 'FAILED', recipients: [], failureCode: 'NO_RECIPIENTS', preserveRecipients: reclaimed });
+    await finalizeOwned({ status: 'FAILED', recipients: [], failureCode: 'NO_RECIPIENTS', preserveRecipients: reclaimed });
     return { ok: false, code: 'NO_RECIPIENTS', message: describeRecipientProblems(problems), problems, warnings };
   }
   if (revalidateRecipient && recipients.length > MAX_REMINDER_RECIPIENTS && previous
     && previous.states.length <= MAX_REMINDER_RECIPIENTS) {
     const code = 'RECIPIENT_PROGRESS_LIMIT';
-    const recorded = await finalizeTaskDelivery(executor, recovery, logId, {
+    const recorded = await finalizeOwned({
       status: 'PENDING', failureCode: 'RECIPIENTS_PENDING', preserveRecipients: true
     });
     return { ok: false, code, deferredFailureCode: code, retryable: recorded, auditFailed: !recorded,
@@ -154,7 +158,7 @@ export async function deliverTaskReminder(executor, {
   const unattempted = !savedRecipientCount && previous?.states.every((state) => state === '0');
   const matches = previous?.fingerprint === fingerprint && previous.states.length === recipients.length;
   if ((checkpointExists && !previous) || (previous && !unattempted && !matches)) {
-    await finalizeLog(executor, logId, { status: 'PENDING', failureCode: 'MAIL_DELIVERY_UNCERTAIN', preserveRecipients: true });
+    await finalizeOwned({ status: 'PENDING', failureCode: 'MAIL_DELIVERY_UNCERTAIN', preserveRecipients: true });
     return { ok: false, code: 'MAIL_DELIVERY_UNCERTAIN', deliveryMayHaveEscaped: true, problems,
       message: 'Önceki teslimat ilerlemesi doğrulanamadı; yinelenen posta riskine karşı yeniden gönderilmeyecek.',
       warnings: [...warnings, 'Önceki alıcı ilerlemesi güncel listeyle doğrulanamadı; teslimatlar otomatik yinelenmeyecek.'] };
@@ -163,7 +167,7 @@ export async function deliverTaskReminder(executor, {
   if (states.length > MAX_REMINDER_RECIPIENTS) {
     const code = 'RECIPIENT_PROGRESS_LIMIT';
     const message = 'Hatırlatma alıcı sayısı gönderim ilerlemesi sınırını aşıyor.';
-    await finalizeLog(executor, logId, { status: 'FAILED', failureCode: code, preserveRecipients: true });
+    await finalizeOwned({ status: 'FAILED', failureCode: code, preserveRecipients: true });
     return { ok: false, code, message, problems, warnings };
   }
   const delivered = recipients.filter((_email, index) => states[index] === '2');
@@ -175,11 +179,11 @@ export async function deliverTaskReminder(executor, {
     ? writeRecipientProgress(binding.fingerprint, binding.indices.map((index) => states[index] ?? '3'), daily)
     : writeRecipientProgress(fingerprint, states, daily);
   let failed = states.includes('3') ? { code: 'SMTP_SEND_FAILED' } : null;
-  let checkpointFailed = false, failedThisRun = false;
+  let checkpointFailed = false, preSendCheckpointFailed = false, failedThisRun = false;
   let recoveryReason = null, deferredFailureCode = null, temporaryRejections = 0;
   let uncertain = states.includes('1'), uncertainThisRun = false, attempted = states.filter((state) => state !== '0').length;
   const checkpoint = () => completeReminderLog(executor, logId, { status: 'PENDING', recipients: delivered,
-    recipientCount: delivered.length + earlierAcceptances, failureCode: 'DELIVERY_IN_PROGRESS', progress: progress(), active: true });
+    recipientCount: delivered.length + earlierAcceptances, failureCode: 'DELIVERY_IN_PROGRESS', progress: progress(), active: true, claimCode });
   // Kabul süresi devam eden oturumdan ayrı sınırlanır. Yalıtılmış ileti
   // en çok on dört süreli aşama taşır: bağlantı, karşılama, EHLO, STARTTLS, TLS, EHLO,
   // üç LOGIN değişimi, MAIL, RCPT, DATA, kabul ve QUIT. Bu aşamalar korunur.
@@ -196,39 +200,51 @@ export async function deliverTaskReminder(executor, {
   const signal = runSignal ? AbortSignal.any([controller.signal, runSignal]) : controller.signal;
   const exhausted = () => signal.aborted || Date.now() >= deadline || recovery?.budget.remaining === 0;
   const timer = setTimeout(() => controller.abort(), hardBudgetMs);
+  const refreshRecovery = async () => {
+    const current = await revalidateLegacyRecipients(executor, task, settings, recovery, resolved);
+    recoveryReason = current.reason;
+    if (recoveryReason || exhausted()) return null;
+    if (current.recipients.length > MAX_REMINDER_RECIPIENTS) {
+      deferredFailureCode = 'RECIPIENT_PROGRESS_LIMIT';
+      return null;
+    }
+    const removed = skipRemovedRecipients(recipients, states, current.retained);
+    changedRecipients ||= removed > 0 || current.recipients.length > current.retained.size;
+    binding = rebindRecipientProgress(recipients, states, current);
+    return current;
+  };
   try {
     for (const [index, email] of recipients.entries()) {
       if (states[index] !== '0') continue;
       if (exhausted()) break;
       if (revalidateRecipient) {
-        const current = await revalidateLegacyRecipients(executor, task, settings, recovery, resolved);
-        recoveryReason = current.reason;
-        if (recoveryReason || exhausted()) break;
-        if (current.recipients.length > MAX_REMINDER_RECIPIENTS) {
-          deferredFailureCode = 'RECIPIENT_PROGRESS_LIMIT';
-          break;
-        }
-        const removed = skipRemovedRecipients(recipients, states, current.retained);
-        changedRecipients ||= removed > 0 || current.recipients.length > current.retained.size;
-        binding = rebindRecipientProgress(recipients, states, current);
+        if (!await refreshRecovery()) break;
         if (states[index] === '3') continue;
-        rendered = renderTaskReminder(current.task, current.rows, template, recovery.clockNow());
+      }
+      // SMTP başlamadan önce belirsiz konum kalıcıdır. Son doğrulama gönderilemeyeceğini
+      // gösterirse konum geri alınır ve önceki SMTP kabulleri korunur.
+      states[index] = '1';
+      try {
+        if (!await checkpoint()) throw new Error('Sahiplik doğrulanamadı.');
+      } catch {
+        states[index] = '0';
+        checkpointFailed = preSendCheckpointFailed = true;
+        failed = { code: 'UNEXPECTED_ERROR', message: 'Gönderim ilerlemesi kaydedilemedi.' };
+        break;
+      }
+      if (revalidateRecipient) {
+        states[index] = '0';
+        const current = await refreshRecovery();
+        if (!current) break;
+        if (states[index] === '3') continue;
+        rendered = renderTaskReminder(current.task, current.rows, template, current.now);
         if (rendered.ok === false) {
           deferredFailureCode = rendered.code;
           break;
         }
+        states[index] = '1';
       }
-      // Son belirsizlik taşımadan önce saklanır; süreç kaybı kabul edilmiş olabilecek iletiyi
-      // otomatik yeniden gönderime dönüştüremez.
-      states[index] = '1';
-      try { await checkpoint(); } catch {
-        states[index] = '0';
-        checkpointFailed = true;
-        failed = { code: 'UNEXPECTED_ERROR', message: 'Gönderim ilerlemesi kaydedilemedi.' };
-        break;
-      }
-      if (revalidateRecipient && !matchesLegacySlot(task, settings, recovery)) recoveryReason = 'SLOT_CHANGED';
-      if (recoveryReason || exhausted()) {
+      if (exhausted()) {
         states[index] = '0';
         break;
       }
@@ -252,7 +268,9 @@ export async function deliverTaskReminder(executor, {
         else if (retry) recoveryReason = retry;
       } else { failed = sent; failedThisRun = true; states[index] = '3'; }
       if (runSignal?.aborted || recoveryReason) break;
-      try { await checkpoint(); } catch {
+      try {
+        if (!await checkpoint()) throw new Error('Sahiplik doğrulanamadı.');
+      } catch {
         checkpointFailed = true;
         // 0021 öncesi akış tamamlanmamış turun denetim hatasını önceki biçimde bildirir.
         if (!settings.consolidationReady && states.includes('0')) uncertain = uncertainThisRun = true;
@@ -271,8 +289,7 @@ export async function deliverTaskReminder(executor, {
   if (changedRecipients) warnings.push('Gönderimden önce ataması veya adresi değişen sorumlular atlandı.');
   const acceptedThisRun = delivered.length - previouslyAccepted;
   const recipientCount = delivered.length + earlierAcceptances;
-  const finalize = (outcome) => finalizeTaskDelivery(executor, recovery || execution, logId,
-    { ...outcome, recipientCount: outcome.recipients.length + earlierAcceptances });
+  const finalize = (outcome) => finalizeOwned({ ...outcome, recipientCount: outcome.recipients.length + earlierAcceptances });
   if (recoveryReason && ['SLOT_CHANGED', 'TASK_CHANGED'].includes(recoveryReason)) {
     const code = uncertain ? 'MAIL_DELIVERY_UNCERTAIN' : recoveryReason;
     const recorded = await finalize({ status: uncertain ? 'PENDING' : recipientCount ? 'SENT' : 'FAILED',
@@ -281,8 +298,8 @@ export async function deliverTaskReminder(executor, {
       deliveryMayHaveEscaped: uncertain, recipientCount, temporaryRejections, problems, warnings };
   }
   if (remainingRecipients) {
-    const recorded = await finalize({ status: 'PENDING', recipients: delivered,
-      failureCode: 'RECIPIENTS_PENDING', progress: progress() });
+    const outcome = { status: 'PENDING', recipients: delivered, failureCode: 'RECIPIENTS_PENDING', progress: progress() };
+    const recorded = await finalize(outcome) || Boolean(preSendCheckpointFailed && claimCode && await finalize(outcome));
     const code = uncertainThisRun ? 'MAIL_DELIVERY_UNCERTAIN' : recoveryReason || deferredFailureCode || (!recorded || checkpointFailed
       ? 'UNEXPECTED_ERROR' : failedThisRun ? failed.code : temporaryRejections ? 'SMTP_TEMPORARY_REJECTION' : 'RECIPIENTS_PENDING');
     return { ok: false, code, retryable: recorded && !uncertainThisRun && !failedThisRun && !checkpointFailed,
@@ -347,10 +364,6 @@ function pendingRecipientMessage(code, failed) {
 
 const assignmentKey = ({ sicil, email }) => `${sicil}:${email.toLowerCase()}`;
 
-function matchesLegacySlot(task, settings, recovery) {
-  return evaluateConsolidatedReminder(task, settings, recovery.clockNow()).slotKey === recovery.slotKey;
-}
-
 function skipRemovedRecipients(recipients, states, retained) {
   let skipped = 0;
   for (const [index, email] of recipients.entries()) {
@@ -380,10 +393,11 @@ async function revalidateLegacyRecipients(executor, task, settings, recovery, in
     const { recipients, resolved, rows } = await resolveTaskReminderRecipients(executor, task.id);
     const saved = await loadReminderSettings(executor);
     if (saved.rowVersion !== settings.rowVersion) return { reason: 'SETTINGS_CHANGED' };
-    if (!matchesLegacySlot(current, saved, recovery)) return { reason: 'SLOT_CHANGED' };
+    const now = recovery.clockNow();
+    if (evaluateConsolidatedReminder(current, saved, now).slotKey !== recovery.slotKey) return { reason: 'SLOT_CHANGED' };
     const assigned = new Set(resolved.map(assignmentKey));
     const retained = new Set(initial.filter((row) => assigned.has(assignmentKey(row))).map(({ email }) => email.toLowerCase()));
-    return { recipients, retained, task: current, rows };
+    return { recipients, retained, task: current, rows, now };
   } catch (error) {
     if (recovery.signal.aborted) return { reason: 'REMINDER_RUN_TIMEOUT' };
     console.error('[reminders] eski alıcının durumu doğrulanamadı', { code: error?.code || error?.number || null });
@@ -651,7 +665,7 @@ export async function runAutomaticReminders(executor, {
     let claimedLogId = null, reclaimed = false;
     const slotKey = candidate.recoverySlotKey || evaluation.slotKey;
     // SQL sonucu kaybolursa yalnız bu isteğin henüz SMTP'ye ulaşmamış sahipliği bırakılır.
-    const claimCode = recovery ? `ABANDONED:${randomUUID()}` : null;
+    const claimCode = `ABANDONED:${randomUUID()}`;
     try {
       // Aralık ÖNCE sahiplenilir: aynı aralık için ikinci bir gönderim, tur
       // saatte bir çalışsa ya da ikinci bir uygulama örneği aynı anda başlasa
@@ -680,13 +694,19 @@ export async function runAutomaticReminders(executor, {
       reclaimed = claim.reclaimed;
 
       const task = await loadReminderTask(executor, candidate.id);
+      const runSignal = recovery?.signal || signal;
+      runSignal?.throwIfAborted();
+      const finalizeClaim = (outcome) => finalizeTaskDelivery(executor, recovery || execution, logId, {
+        ...outcome, claimCode, preserveRecipients: reclaimed
+      });
       if (!task) {
         // Görev tur sırasında silinmiş YA DA projesi devre dışı bırakılmış
         // olabilir. İkisi de gönderimi durdurur; denetim kaydında tek bir
         // `TASK_NOT_FOUND` görmek, silinmemiş bir görevi araştıran yöneticiyi
         // yanlış yöne sürüklüyordu.
         const reason = await unloadableTaskReason(executor, candidate.id);
-        await finalizeLog(executor, logId, { status: 'FAILED', recipients: [], failureCode: reason, preserveRecipients: reclaimed });
+        runSignal?.throwIfAborted();
+        if (!await finalizeClaim({ status: 'FAILED', failureCode: reason })) auditFailures += 1;
         failed += 1;
         results.push({ taskId: candidate.id, status: 'FAILED', reason });
         continue;
@@ -699,12 +719,8 @@ export async function runAutomaticReminders(executor, {
       const deliveryTime = recovery ? recovery.clockNow() : now;
       const recheck = evaluate(task, settings, deliveryTime);
       if (!recheck.eligible || recheck.slotKey !== evaluation.slotKey) {
-        await finalizeLog(executor, logId, {
-          status: 'FAILED',
-          recipients: [],
-          failureCode: recheck.eligible ? 'SLOT_CHANGED' : (recheck.reason || 'NOT_ELIGIBLE'),
-          preserveRecipients: reclaimed
-        });
+        const failureCode = recheck.eligible ? 'SLOT_CHANGED' : (recheck.reason || 'NOT_ELIGIBLE');
+        if (!await finalizeClaim({ status: 'FAILED', failureCode })) auditFailures += 1;
         skipped += 1;
         results.push({
           taskId: candidate.id,
@@ -720,6 +736,7 @@ export async function runAutomaticReminders(executor, {
         kind: 'AUTOMATIC',
         logId,
         reclaimed,
+        claimCode,
         actorSicil,
         now: deliveryTime,
         send,
@@ -764,25 +781,23 @@ export async function runAutomaticReminders(executor, {
     } catch (error) {
       // Tek bir görevin hatası turu düşürmez; kayıt kodu tutulur, ayrıntı
       // (bağlantı dizesi, parola vb.) günlüğe yazılmaz.
-      if (reclaimed || (claimCode && claimedLogId == null)) {
+      if (reclaimed || claimedLogId == null || signal?.aborted) {
         const cleanup = probeDeadline(5000);
         try {
-          await deferReminderLog(boundedExecutor(recovery?.pool || execution?.pool || executor, cleanup.signal),
-            claimedLogId, { taskId: candidate.id, slotKey, claimCode });
+          await releaseAutomaticReminder(boundedExecutor(recovery?.pool || execution?.pool || executor, cleanup.signal),
+            { taskId: candidate.id, slotKey, claimCode });
         } catch {
           // Etkin kontrol noktası daha sonra kurtarılabilir.
         } finally {
           cleanup.close();
         }
-        if (recovery) {
-          reason = recovery.signal.aborted ? 'REMINDER_RUN_TIMEOUT' : 'DATABASE_QUERY_FAILED';
+        if (recovery || signal?.aborted) {
+          reason = (recovery?.signal || signal).aborted ? 'REMINDER_RUN_TIMEOUT' : 'DATABASE_QUERY_FAILED';
           deferFrom(index);
           break;
         }
-      } else await finalizeLog(executor, claimedLogId, {
-        status: 'FAILED',
-        recipients: [],
-        failureCode: 'UNEXPECTED_ERROR'
+      } else await finalizeTaskDelivery(executor, execution, claimedLogId, {
+        status: 'FAILED', failureCode: 'UNEXPECTED_ERROR', claimCode
       });
       failed += 1;
       results.push({ taskId: candidate.id, status: 'FAILED', reason: 'UNEXPECTED_ERROR' });

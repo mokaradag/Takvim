@@ -244,20 +244,25 @@ export function ReminderSettingsView() {
   const load = useCallback(async (signal) => {
     if (!actual) return;
     setLoading(true);
-    const response = await loadReminderSettingsRequest({ signal });
-    if (signal?.aborted) return;
-    if (response.ok && response.settings) {
-      const persisted = formFrom(response.settings);
-      setForm(persisted);
-      setSaved(persisted);
-      setStatus({ ...response, historyQuery: INITIAL_HISTORY_QUERY });
-      setMode(response.consolidationReady ? 'consolidated' : 'individual');
-      setLoadError(null);
-      setReloadRequired(false);
-      setMessage(null);
-      setSimulation(null);
-    } else setLoadError(response.message || 'Hatırlatma ayarları alınamadı.');
-    setLoading(false);
+    try {
+      const response = await loadReminderSettingsRequest({ signal });
+      if (signal?.aborted) return;
+      if (response.ok && response.settings) {
+        const persisted = formFrom(response.settings);
+        setForm(persisted);
+        setSaved(persisted);
+        setStatus({ ...response, historyQuery: INITIAL_HISTORY_QUERY });
+        setMode(response.consolidationReady ? 'consolidated' : 'individual');
+        setLoadError(null);
+        setReloadRequired(false);
+        setMessage(null);
+        setSimulation(null);
+      } else setLoadError(response.message || 'Hatırlatma ayarları alınamadı.');
+    } catch {
+      if (!signal?.aborted) setLoadError('Hatırlatma ayarları alınamadı.');
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
   }, [actual]);
 
   useEffect(() => {
@@ -307,23 +312,28 @@ export function ReminderSettingsView() {
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const save = async () => {
     setBusy('save');
-    const { overdueEnabled, overdueFrequencyDays, consolidatedSubject, consolidatedBody, ...legacy } = formFrom(form);
-    const payload = modern ? { ...legacy, overdueEnabled, overdueFrequencyDays, consolidatedSubject, consolidatedBody } : legacy;
-    const response = await saveReminderSettingsRequest(payload);
-    if (response.ok) {
-      const persisted = formFrom(response.settings);
-      setForm(persisted);
-      setSaved(persisted);
-      refreshSequence.current += 1;
-      setStatus((current) => ({ ...current, policies: response.policies || persisted }));
-      void refresh();
-      setSimulation(null);
-      setMessage({ type: 'success', text: 'Hatırlatma ayarları kaydedildi.' });
-    } else {
-      if (response.code === 'VERSION_CONFLICT') setReloadRequired(true);
-      setMessage({ type: 'error', text: response.message });
+    try {
+      const { overdueEnabled, overdueFrequencyDays, consolidatedSubject, consolidatedBody, ...legacy } = formFrom(form);
+      const payload = modern ? { ...legacy, overdueEnabled, overdueFrequencyDays, consolidatedSubject, consolidatedBody } : legacy;
+      const response = await saveReminderSettingsRequest(payload);
+      if (response.ok) {
+        const persisted = formFrom(response.settings);
+        setForm(persisted);
+        setSaved(persisted);
+        refreshSequence.current += 1;
+        setStatus((current) => ({ ...current, policies: response.policies || persisted }));
+        void refresh();
+        setSimulation(null);
+        setMessage({ type: 'success', text: 'Hatırlatma ayarları kaydedildi.' });
+      } else {
+        if (response.code === 'VERSION_CONFLICT') setReloadRequired(true);
+        setMessage({ type: 'error', text: response.message });
+      }
+    } catch {
+      setMessage({ type: 'error', text: 'Hatırlatma ayarlarının kaydedildiği doğrulanamadı.' });
+    } finally {
+      setBusy(null);
     }
-    setBusy(null);
   };
 
   const showReminderAction = async (action) => {

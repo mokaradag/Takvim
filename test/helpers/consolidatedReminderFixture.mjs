@@ -50,6 +50,16 @@ export function deliveryFixture({
       lastTaskAttemptAt: params.cursorAttempt.toISOString() } : null;
     return phase.sort(compare).filter((item) => !cursor || compare(item, cursor) > 0).slice(0, params.limit).map(candidateRow);
   }
+  function matchingLegacy({ id, slotKey, legacySeries, slotStart, slotEnd }) {
+    const row = legacy.get(id);
+    if (!row?.LegacySlotKey) return row;
+    if (!legacySeries) return row.LegacySlotKey === slotKey ? row : null;
+    if (row.LegacyFailureCode === 'SLOT_CHANGED') return null;
+    if (slotKey === `${legacySeries}|sdue` && row.LegacySlotKey === slotKey) return row;
+    const createdAt = Date.parse(row.LegacyCreatedAt);
+    return row.LegacySlotKey.startsWith(`${legacySeries}|s`)
+      && createdAt >= Date.parse(`${slotStart}Z`) && createdAt < Date.parse(`${slotEnd}Z`) ? row : null;
+  }
   function claimRows(params) {
     claims.push(params.sicil);
     onClaim?.(params);
@@ -58,7 +68,7 @@ export function deliveryFixture({
     const result = typeof rejection === 'function' ? rejection(tasks) : rejection ? { Reason: rejection } : null;
     if (result) return [result];
     const keys = tasks.map(({ id, slotKey }) => reminderOccurrenceKey(id, params.sicil, slotKey));
-    const blocked = tasks.filter((_task, index) => ownership.has(keys[index]));
+    const blocked = tasks.filter((task, index) => ownership.has(keys[index]) || matchingLegacy(task));
     if (params.trigger !== 'BULK' && blocked.length) {
       return [{ Reason: 'ALREADY_SENT', Blocked: blocked.map(({ id }) => ({ TaskId: id })) }];
     }
@@ -71,13 +81,8 @@ export function deliveryFixture({
   function recordedRows(occurrences) {
     return JSON.parse(occurrences).flatMap(({ id: taskId, sicil, slotKey, legacySeries, slotStart, slotEnd }) => {
       const previous = prior.get(`${taskId}:${sicil}`);
-      const row = legacy.get(taskId);
-      const createdAt = Date.parse(row?.LegacyCreatedAt);
-      const historic = row && (!row.LegacySlotKey || (legacySeries
-        ? row.LegacySlotKey.startsWith(`${legacySeries}|s`) && row.LegacyFailureCode !== 'SLOT_CHANGED'
-          && createdAt >= Date.parse(`${slotStart}Z`) && createdAt < Date.parse(`${slotEnd}Z`)
-        : row.LegacySlotKey === slotKey)) ? row : null;
-      if (row?.LegacySlotKey) legacyQueries.push({ slotKey, legacySeries, slotStart });
+      const historic = matchingLegacy({ id: taskId, slotKey, legacySeries, slotStart, slotEnd });
+      if (legacy.get(taskId)?.LegacySlotKey) legacyQueries.push({ slotKey, legacySeries, slotStart });
       const key = reminderOccurrenceKey(taskId, sicil, slotKey);
       const sent = processed.has(key) || ownership.has(key);
       if (!sent && !previous && !historic) return [];
@@ -86,11 +91,11 @@ export function deliveryFixture({
   }
   function releaseRows(params) {
     released.push(params);
+    onRelease?.(params);
     for (const [key, claim] of ownership) {
       if (claim.runId === params.runId && claim.sicil === params.sicil
         && (params.messageId == null || claim.messageId === params.messageId)) ownership.delete(key);
     }
-    onRelease?.(params);
     return [];
   }
   function resultRows(statement, params) {
@@ -120,7 +125,7 @@ export function deliveryFixture({
     return [];
   }
   return {
-    claims, finalizations, captured, released, acceptanceTimes, legacyQueries,
+    claims, finalizations, captured, released, acceptanceTimes, legacyQueries, ownership,
     pool: {
       request() {
         const params = {};

@@ -110,9 +110,10 @@ export function consolidatedRecipientRowsSql() {
 
 // Eski sunucu saat diliminde başka bir anahtarla sahiplenilen aynı zaman aralığını da koru.
 const LEGACY_SERIES_MATCH = (row, item) => `((${item}.LegacySeries IS NULL AND ${row}.SlotKey = ${item}.SlotKey) OR (
-  ${item}.LegacySeries IS NOT NULL AND ${row}.CreatedAt >= ${item}.SlotStart AND ${row}.CreatedAt < ${item}.SlotEnd
-  AND ISNULL(${row}.FailureCode, '') <> 'SLOT_CHANGED'
-  AND ${row}.SlotKey LIKE CONCAT(${item}.LegacySeries, '|s%')
+  ${item}.LegacySeries IS NOT NULL AND ISNULL(${row}.FailureCode, '') <> 'SLOT_CHANGED'
+  AND ((${item}.SlotKey = CONCAT(${item}.LegacySeries, '|sdue') AND ${row}.SlotKey = ${item}.SlotKey)
+    OR (${row}.CreatedAt >= ${item}.SlotStart AND ${row}.CreatedAt < ${item}.SlotEnd
+      AND ${row}.SlotKey LIKE CONCAT(${item}.LegacySeries, '|s%')))
 ))`;
 
 export const RECORDED_REMINDER_OCCURRENCES_SQL = `

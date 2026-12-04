@@ -210,8 +210,9 @@ function historyCursor(value, selected) {
 
 function historyEntry(row) {
   const recipientCount = Number(row.RecipientCount) || 0;
-  const recordedAcceptances = row.Status === 'FAILED' && row.FailureCode !== 'RECIPIENTS_EXPIRED' ? 0 : recipientCount;
-  const progress = readRecipientProgress(row.RecipientDigest, recordedAcceptances);
+  const progress = readRecipientProgress(row.RecipientDigest, recipientCount);
+  const recordedAcceptances = row.Status === 'FAILED' && row.FailureCode !== 'RECIPIENTS_EXPIRED' && !progress?.daily
+    ? 0 : recipientCount;
   const legacy = row.TriggerCode === 'INDIVIDUAL' || row.TriggerCode === 'LEGACY';
   const acceptedCount = Math.max(recordedAcceptances, progress?.states.filter((state) => state === '2').length || 0);
   const entryId = row.CursorEntryId ?? row.EntryId;

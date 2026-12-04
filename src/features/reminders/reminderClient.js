@@ -45,7 +45,7 @@ export async function saveReminderSettingsRequest(settings) {
 export async function runReminderActionRequest(action, settingsVersion) {
   const response = await requestJson(settingsPath, {
     method: 'POST', body: JSON.stringify({ action, ...(action === 'deliver' ? { confirmDelivery: true, settingsVersion } : {}) })
-  }, { timeoutMs: action === 'deliver' ? 110000 : 40000 });
+  }, { timeoutMs: action === 'simulate' ? 40000 : 110000 });
   if (action === 'test-self') return requireReminderResult(response, response.status === 'SENT');
   return response;
 }

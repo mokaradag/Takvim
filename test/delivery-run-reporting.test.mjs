@@ -419,7 +419,8 @@ test('geç geçmiş yanıtı güncel filtreyi ezmez ve yeni ayar sürümü açı
 
 test('güncel ayar sürümüyle eşleşmeyen onay hiç aday taramadan reddedilir', async (t) => {
   const { db } = await stack(t);
-  db.reminderSettings = { AutomaticEnabled: 1, RowVersion: Buffer.alloc(8, 2), ConsolidationReady: 1 };
+  db.reminderSettings = { AutomaticEnabled: 1, RowVersion: Buffer.alloc(8, 2) };
+  db.reminderConsolidationReady = true;
   const response = await adminReminderAction(new Request('http://localhost/settings', {
     method: 'POST', headers: { origin: 'http://localhost', 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'deliver', confirmDelivery: true, settingsVersion: '0x0101010101010101' })
@@ -706,6 +707,49 @@ test('başarısız durum yenilemesinde farklı ayar sürümünün benzetimi gizl
   assert.ok(findElement(view.output, (node) => node.props?.children === 'Benzetim farklı bir kayıtlı ayar sürümüyle çalıştı. Ayarları yeniden yükleyin.'));
 });
 
+test('ayar isteği beklenmedik biçimde reddedilirse yükleme ve kaydetme yeniden denenebilir', async (t) => {
+  const { activateActualIdAliases } = await import('../src/data/api/activeActualIdAliases.js');
+  const oldMode = DataModeContext._currentValue;
+  t.after(() => { DataModeContext._currentValue = oldMode; activateActualIdAliases(new Map()); });
+  DataModeContext._currentValue = { dataMode: 'actual' };
+  let reject = true;
+  activateActualIdAliases(new Map(), () => {
+    if (reject) throw new Error('Sentetik oturum okuma hatası');
+    return 'sentetik-hesap';
+  });
+  t.mock.method(globalThis, 'fetch', async (input, { method }) => {
+    if (new URL(input, 'http://localhost').searchParams.has('durum')) {
+      return Response.json({ consolidationReady: false, history: [] });
+    }
+    return Response.json({ settings: { ...DEFAULT_REMINDER_SETTINGS, rowVersion: null }, saved: method === 'PUT' });
+  });
+  const view = mountComponent(ReminderSettingsView, {});
+  t.after(() => view.unmount());
+  const find = (predicate) => findElement(view.output, predicate);
+  const settle = async () => { await immediate(); view.render(); await immediate(); view.render(); };
+  await settle();
+  assert.equal(view.output.props.loading, false);
+  assert.equal(view.output.props.error, 'Hatırlatma ayarları alınamadı.');
+  assert.equal(view.output.props.actions.props.disabled, false);
+  reject = false;
+  view.output.props.actions.props.onClick();
+  await settle();
+  const subject = find((node) => node.type === 'input' && node.props?.maxLength === 400);
+  subject.props.onChange({ target: { value: 'Taslak konu' } });
+  view.render();
+  const save = () => find((node) => node.props?.children === 'Ayarları kaydet');
+  reject = true;
+  await save().props.onClick();
+  view.render();
+  assert.equal(save().props.disabled, false);
+  assert.ok(find((node) => node.props?.children === 'Hatırlatma ayarlarının kaydedildiği doğrulanamadı.'));
+  assert.equal(find((node) => node.type === 'input' && node.props?.maxLength === 400).props.value, 'Taslak konu');
+  reject = false;
+  await save().props.onClick();
+  view.render();
+  assert.ok(find((node) => node.props?.children === 'Hatırlatma ayarları kaydedildi.'));
+});
+
 test('0021 sonrasında durum yenilemesi açık taslağı ve modern işlemleri korur', async (t) => {
   const oldFetch = globalThis.fetch, oldMode = DataModeContext._currentValue;
   t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldMode; });
@@ -756,9 +800,49 @@ test('onay denetiminden sonra ayar değişirse yönetici turu Outlook kuyruğunu
   assert.equal(messages.length, 0);
 });
 
+test('öz testte SMTP kabulünden sonra dolan istek süresi kalıcı başarıyı gizlemez', async (t) => {
+  const { pool, db } = await stack(t);
+  db.reminderConsolidationReady = true;
+  const messages = await smtpServer(t);
+  const timer = globalThis.setTimeout;
+  let expireRequest;
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+    if (delay === 90000) expireRequest = () => callback(...args);
+    return timer(callback, delay, ...args);
+  });
+  const original = pool.request.bind(pool);
+  let persisted = null;
+  t.mock.method(pool, 'request', () => {
+    const request = original(), query = request.query.bind(request), input = request.input.bind(request);
+    const params = {};
+    request.input = (name, type, value) => { params[name] = value; return input(name, type, value); };
+    request.query = async (statement) => {
+      if (statement.includes("SELECT @runId, 'TEST'")) return { recordset: [{ MessageId: 1 }] };
+      if (statement.includes('DECLARE @finished')) {
+        assert.equal(messages.length, 1);
+        expireRequest();
+        persisted = { id: params.messageId, status: params.status, acceptedAt: params.acceptedAt };
+        return { recordset: [] };
+      }
+      return query(statement);
+    };
+    return request;
+  });
+  const response = await adminReminderAction(new Request('http://localhost/admin/reminder-settings', {
+    method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost' },
+    body: JSON.stringify({ action: 'test-self' })
+  }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, reason: null, status: 'SENT' });
+  assert.equal(persisted.id, 1);
+  assert.equal(persisted.status, 'SENT');
+  assert.ok(persisted.acceptedAt instanceof Date);
+});
+
 test('öz test kesin SMTP kabulünde SQL sonuçlandırma doğrulanamazsa HTTP 503 döner', async (t) => {
   const { pool, db } = await stack(t);
-  db.reminderSettings = { SettingsId: 1, ConsolidationReady: true };
+  db.reminderSettings = { SettingsId: 1 };
+  db.reminderConsolidationReady = true;
   const messages = await smtpServer(t);
   const originalRequest = pool.request.bind(pool);
   let finalizations = 0;
@@ -979,6 +1063,23 @@ for (const action of ['simulate', 'test-self']) {
     assert.equal(prepareAction, false);
   });
 }
+
+test('eski kurtarma hatasının geçmişi günlük kabulü korur, başarısız denemeyi kabul saymaz', async () => {
+  const { loadReminderOperations } = await import('../src/server/reminders/consolidatedReminderStore.js');
+  const { writeRecipientProgress, orderAndFingerprintRecipients } = await import('../src/server/reminders/reminderRecipientProgress.js');
+  const digest = writeRecipientProgress(orderAndFingerprintRecipients(['kalan@example.test']),
+    ['0'], { day: '2026-12-04', accepted: 1 });
+  const rows = [
+    { EntryId: 1, TriggerCode: 'LEGACY', Status: 'FAILED', FailureCode: 'PROJECT_INACTIVE', RecipientCount: 1, RecipientDigest: digest },
+    { EntryId: 2, TriggerCode: 'LEGACY', Status: 'FAILED', FailureCode: 'SMTP_SEND_FAILED', RecipientCount: 1, RecipientDigest: 'k***@example.test' }
+  ];
+  const executor = { request: () => ({ input() {}, async query() {
+    return { recordsets: [rows, [{ EmailsToday: 1 }]] };
+  } }) };
+  const { history, stats } = await loadReminderOperations(executor);
+  assert.deepEqual(history.map(({ acceptedCount }) => acceptedCount), [1, 0]);
+  assert.equal(stats.emailsToday, 1);
+});
 
 test('süresi dolan eski ilerlemede kesin SMTP kabulleri geçmişte korunur', async () => {
   const { loadReminderOperations } = await import('../src/server/reminders/consolidatedReminderStore.js');

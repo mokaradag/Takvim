@@ -21,6 +21,8 @@ import net from 'node:net';
 import { createFakeDatabase, createFakeSqlServerDriver } from './helpers/fakeSqlServer.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
+registerServerOnlyShim();
+
 const PROJECT_ID = 'A1A1A1A1-1111-4111-8111-111111111111';
 const ROOT_WBS_ID = 'B2B2B2B2-2222-4222-8222-222222222222';
 const TASK_ID = 'C3C3C3C3-3333-4333-8333-333333333333';
@@ -93,7 +95,6 @@ function recordingMailer({ failWith = null, failFor = null } = {}) {
 }
 
 async function withReminderStack(seed, run, { sicil = 900001 } = {}) {
-  registerServerOnlyShim();
   process.env.MERGEN_ROTA_DB_SERVER = 'sqlserver.test.internal';
   process.env.MERGEN_ROTA_DB_DATABASE = 'MERGEN_Rota';
   // Kimlik: yerel geliştirme sağlayıcısı. Rota gövdeleri yetkiyi bu Sicil
@@ -116,6 +117,106 @@ async function withReminderStack(seed, run, { sicil = 900001 } = {}) {
     resetSqlPoolForTests();
   }
 }
+
+test('kesin SMTP reddi gönderim sonucuna ve kalıcı geçmişe başarısız olarak yazılır', async () => {
+  await withReminderStack(reminderSeed(), async ({ db, pool }) => {
+    const { sendManualReminder } = await import('../src/server/reminders/reminderService.js');
+    let attempts = 0;
+    const result = await sendManualReminder(pool, {
+      taskId: TASK_ID, actorSicil: 900001,
+      async send() {
+        attempts += 1;
+        return { ok: false, code: 'SMTP_SEND_FAILED', deliveryMayHaveEscaped: false };
+      }
+    });
+    assert.equal(attempts, 1);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'SMTP_SEND_FAILED');
+    assert.equal(db.taskReminderLog[0].Status, 'FAILED');
+    assert.equal(db.taskReminderLog[0].FailureCode, 'SMTP_SEND_FAILED');
+    assert.ok(db.taskReminderLog[0].CompletedAt);
+  });
+});
+
+test('eski şemada görev okunurken kesilen yeni sahiplik aynı aralıkta yeniden alınabilir', async (t) => {
+  await withReminderStack(reminderSeed(), async ({ db, pool }) => {
+    const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
+    const { REMINDER_TASK_SQL } = await import('../src/server/reminders/reminderQueries.js');
+    const abort = new AbortController();
+    const original = pool.request.bind(pool);
+    t.mock.method(pool, 'request', () => {
+      const request = original(), query = request.query.bind(request);
+      request.query = (statement) => {
+        if (statement === REMINDER_TASK_SQL && !abort.signal.aborted) {
+          assert.equal(db.taskReminderLog.length, 1);
+          abort.abort();
+        }
+        return query(statement);
+      };
+      return request;
+    });
+    const mail = recordingMailer();
+    const options = { now: at(2026, 8, 20), send: mail.send };
+    const interrupted = await runAutomaticReminders(pool, { ...options, signal: abort.signal });
+    assert.equal(interrupted.reason, 'REMINDER_RUN_TIMEOUT');
+    assert.equal(mail.sent.length, 0);
+    assert.equal(db.taskReminderLog.length, 0);
+    const retried = await runAutomaticReminders(pool, options);
+    assert.equal(retried.sent, 1);
+    assert.equal(mail.sent.length, 1);
+    assert.equal(db.taskReminderLog[0].Status, 'SENT');
+  });
+});
+
+test('temizlenemeyen yeni sahiplik süresi dolduğunda belirsiz SMTP kaydı gibi değerlendirilmez', async () => {
+  const now = at(2026, 8, 20);
+  const taskReminderLog = [{ TaskId: TASK_ID, ProjectId: PROJECT_ID, Status: 'PENDING',
+    SlotKey: '2026-08-20|w10080|f2880|sdue', FailureCode: 'ABANDONED:onceki-isci:NEW',
+    CreatedAt: new Date(Date.now() - 31 * 60000).toISOString() }];
+  await withReminderStack(reminderSeed({ taskReminderLog }), async ({ db, pool }) => {
+    const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
+    const mail = recordingMailer();
+    const outcome = await runAutomaticReminders(pool, { now, send: mail.send });
+    assert.equal(outcome.sent, 1);
+    assert.equal(mail.sent.length, 1);
+    assert.equal(db.taskReminderLog[0].Status, 'SENT');
+  });
+});
+
+test('geciken işçi yeni kurtarma sahibinin ilerlemesini değiştiremez veya sahipliğini bırakamaz', async () => {
+  const slotKey = '2026-08-20|w10080|f2880|sdue';
+  const past = new Date(Date.now() - 31 * 60000).toISOString();
+  const digest = 'delivery1:' + 'a'.repeat(64) + ':20';
+  const taskReminderLog = [{ TaskId: TASK_ID, ProjectId: PROJECT_ID, SlotKey: slotKey, Status: 'PENDING',
+    FailureCode: 'RECIPIENTS_PENDING', CreatedAt: past, CompletedAt: past, RecipientCount: 1, RecipientDigest: digest }];
+  await withReminderStack(reminderSeed({ taskReminderLog }), async ({ db, pool }) => {
+    const { claimAutomaticReminder, completeReminderLog, releaseAutomaticReminder } =
+      await import('../src/server/reminders/reminderStore.js');
+    const claim = { taskId: TASK_ID, projectId: PROJECT_ID, slotKey, reclaimOnly: true };
+    const oldOwner = { ...claim, claimCode: 'ABANDONED:onceki-isci' };
+    const newOwner = { ...claim, claimCode: 'ABANDONED:yeni-isci' };
+    const { logId } = await claimAutomaticReminder(pool, oldOwner);
+    db.taskReminderLog[0].CompletedAt = past;
+    assert.equal((await claimAutomaticReminder(pool, newOwner)).logId, logId);
+    const before = { ...db.taskReminderLog[0] };
+    assert.equal(await completeReminderLog(pool, logId, { status: 'FAILED', claimCode: oldOwner.claimCode }), false);
+    await releaseAutomaticReminder(pool, oldOwner);
+    assert.deepEqual(db.taskReminderLog[0], before);
+    await releaseAutomaticReminder(pool, newOwner);
+    assert.equal(db.taskReminderLog[0].FailureCode, 'RECIPIENTS_PENDING');
+    assert.equal(db.taskReminderLog[0].RecipientDigest, digest);
+  });
+});
+
+test('taklit SQL sunucusunda açık şema ayarı eski kayıt alanına üstün gelir', async () => {
+  const seed = reminderSeed({ reminderConsolidationReady: false });
+  seed.reminderSettings.ConsolidationReady = true;
+  await withReminderStack(seed, async ({ pool }) => {
+    const { loadReminderSettings, saveReminderSettings } = await import('../src/server/reminders/reminderStore.js');
+    assert.equal((await loadReminderSettings(pool)).consolidationReady, false);
+    await assert.rejects(saveReminderSettings(pool, 900001, { overdueEnabled: true }), { status: 503 });
+  });
+});
 
 test('eski şemada onaylanan ayar sürümü değişirse tur önceki kabulü koruyarak durur', async () => {
   const seed = reminderSeed();
@@ -143,7 +244,6 @@ test('eski şemada onaylanan ayar sürümü değişirse tur önceki kabulü koru
 });
 
 test('eski kurtarmada periyodik ayar sorgusu hata verirse biriken sonuçlar döner', async (t) => {
-  registerServerOnlyShim();
   const { REMINDER_SETTINGS_SQL } = await import('../src/server/reminders/reminderQueries.js');
   const { orderAndFingerprintRecipients, writeRecipientProgress } = await import('../src/server/reminders/reminderRecipientProgress.js');
   const now = new Date('2026-08-20T07:00:00Z');
@@ -1337,42 +1437,46 @@ test('eski otomatik devam aralık tarihini ve kesin kabulü korur, DATA öncesi 
   const { readRecipientProgress, writeRecipientProgress, orderAndFingerprintRecipients } =
     await import('../src/server/reminders/reminderRecipientProgress.js');
   const addresses = seed.corporateUsers.slice(0, 2).map(({ EmailAddress }) => EmailAddress);
+  const slotKey = '2026-12-04|w10080|f2880|sdue';
+  const now = new Date('2026-12-04T10:00:00Z');
+  const originalClaim = '2026-12-04T09:55:00.000Z';
   const digest = writeRecipientProgress(orderAndFingerprintRecipients(addresses), ['2', '0']);
-  const slotKey = '2026-12-04|w10080|f60|s167';
-  const originalClaim = '2026-12-03T20:59:59.000Z';
   seed.taskReminderLog = [{ TaskId: TASK_ID, ProjectId: PROJECT_ID, SlotKey: slotKey,
-    CreatedAt: originalClaim, CompletedAt: '2026-12-03T21:00:01.000Z',
+    CreatedAt: originalClaim, CompletedAt: '2026-12-04T09:56:00.000Z',
     Status: 'PENDING', FailureCode: 'RECIPIENTS_PENDING', RecipientCount: 1, RecipientDigest: digest }];
   await withReminderStack(seed, async ({ db, pool }) => {
-    const { deliverTaskReminder } = await import('../src/server/reminders/reminderService.js');
+    const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
     const { claimAutomaticReminder, loadReminderSettings, loadReminderTask } = await import('../src/server/reminders/reminderStore.js');
     const settings = await loadReminderSettings(pool), task = await loadReminderTask(pool, TASK_ID);
-    const claim = { taskId: task.id, projectId: task.projectId, slotKey, reclaimOnly: true };
-    const { logId } = await claimAutomaticReminder(pool, claim);
-    assert.equal(db.taskReminderLog[0].CreatedAt, originalClaim);
-    assert.equal(await claimAutomaticReminder(pool, claim), null);
     const abort = new AbortController();
-    const options = { task, settings, kind: 'AUTOMATIC', logId, reclaimed: true };
-    const first = await deliverTaskReminder(pool, {
-      ...options, recovery: { pool, signal: abort.signal, budget: { remaining: 1 } },
-      async send({ to }) {
-        assert.deepEqual(to, [addresses[1]]);
-        abort.abort();
-        return { ok: false, code: 'SMTP_TIMEOUT', deliveryMayHaveEscaped: false };
-      }
+    const run = (signal, send) => runAutomaticReminders(pool, {
+      now, expectedSettingsVersion: settings.rowVersion, legacyCandidates: [{ ...task, slotKey, associations: 1 }],
+      recovery: { pool, signal, clockNow: () => now, budget: { remaining: 1 } }, send
     });
-    assert.equal(first.remainingRecipients, 1);
-    assert.equal(first.retryable, true);
+    let attempts = 0;
+    const first = await run(abort.signal, async ({ to }) => {
+      attempts += 1;
+      assert.deepEqual(to, [addresses[1]]);
+      assert.equal(db.taskReminderLog[0].CreatedAt, originalClaim);
+      assert.equal(await claimAutomaticReminder(pool, { taskId: task.id, projectId: task.projectId, slotKey, reclaimOnly: true }), null);
+      abort.abort();
+      return { ok: false, code: 'SMTP_TIMEOUT', deliveryMayHaveEscaped: false };
+    });
+    assert.equal(attempts, 1);
+    assert.equal(first.deferred, 1);
+    assert.equal(first.results[0].acceptedThisRun, 0);
+    assert.equal(db.taskReminderLog[0].FailureCode, 'RECIPIENTS_PENDING');
     assert.deepEqual(readRecipientProgress(db.taskReminderLog[0].RecipientDigest).states, ['2', '0']);
-    assert.equal((await claimAutomaticReminder(pool, claim)).logId, logId);
-    const second = await deliverTaskReminder(pool, {
-      ...options, async send({ to }) {
-        assert.deepEqual(to, [addresses[1]]);
-        return { ok: true, acceptedAt: new Date('2026-12-03T22:00:00Z') };
-      }
+    const second = await run(new AbortController().signal, async ({ to }) => {
+      attempts += 1;
+      assert.deepEqual(to, [addresses[1]]);
+      return { ok: true, acceptedAt: now };
     });
-    assert.equal(second.acceptedThisRun, 1);
-    assert.equal(second.recipientCount, 2);
+    assert.equal(attempts, 2);
+    assert.equal(second.results[0].acceptedThisRun, 1);
+    assert.equal(second.results[0].recipientCount, 2);
+    assert.equal(db.taskReminderLog[0].Status, 'SENT');
+    assert.equal(db.taskReminderLog[0].CreatedAt, originalClaim);
     assert.deepEqual(readRecipientProgress(db.taskReminderLog[0].RecipientDigest).daily, { day: '2026-12-04', accepted: 1 });
   });
 });
@@ -1381,8 +1485,7 @@ for (const [change, reason] of [
   ['ayar sürümü', 'SETTINGS_CHANGED'], ['İstanbul aralığı', 'SLOT_CHANGED'], ['son SQL yazımında İstanbul aralığı', 'SLOT_CHANGED']
 ]) {
   test('eski kurtarma sırasında ' + change + ' değişince sonraki alıcıya gönderim durur', async (t) => {
-    registerServerOnlyShim();
-    const seed = reminderSeed();
+      const seed = reminderSeed();
     seed.reminderSettings.ConsolidationReady = true;
     seed.tasks[0].TargetFinish = '2026-12-03';
     seed.taskAssignees.push({ TaskId: TASK_ID, Sicil: 900002 });
@@ -1434,8 +1537,120 @@ for (const [change, reason] of [
   });
 }
 
+test('SMTP öncesi kaybolan SQL yanıtından sonra ilk bırakma hatası kesin kabulü kaybettirmez', async (t) => {
+  const seed = reminderSeed({ reminderConsolidationReady: true });
+  seed.tasks[0].TargetFinish = '2026-12-04';
+  seed.taskAssignees.push({ TaskId: TASK_ID, Sicil: 900002 });
+  const now = new Date('2026-12-04T10:00:00Z');
+  const slotKey = '2026-12-04|w10080|f2880|sdue';
+  const { readRecipientProgress, writeRecipientProgress, orderAndFingerprintRecipients } =
+    await import('../src/server/reminders/reminderRecipientProgress.js');
+  const addresses = seed.corporateUsers.slice(0, 2).map(({ EmailAddress }) => EmailAddress);
+  seed.taskReminderLog = [{ TaskId: TASK_ID, ProjectId: PROJECT_ID, SlotKey: slotKey, Status: 'PENDING',
+    FailureCode: 'RECIPIENTS_PENDING', CreatedAt: now.toISOString(), CompletedAt: now.toISOString(), RecipientCount: 1,
+    RecipientDigest: writeRecipientProgress(orderAndFingerprintRecipients(addresses), ['2', '0']) }];
+  await withReminderStack(seed, async ({ db, pool }) => {
+    const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
+    const { loadReminderSettings, loadReminderTask } = await import('../src/server/reminders/reminderStore.js');
+    const { REMINDER_COMPLETE_SQL } = await import('../src/server/reminders/reminderQueries.js');
+    const settings = await loadReminderSettings(pool), task = await loadReminderTask(pool, TASK_ID);
+    const original = pool.request.bind(pool);
+    let writes = 0;
+    t.mock.method(pool, 'request', () => {
+      const request = original(), query = request.query.bind(request);
+      request.query = async (statement) => {
+        if (statement === REMINDER_COMPLETE_SQL) {
+          writes += 1;
+          if (writes === 1) {
+            await query(statement);
+            assert.deepEqual(readRecipientProgress(db.taskReminderLog[0].RecipientDigest).states, ['2', '1']);
+            throw new Error('Sentetik SQL yanıt kaybı');
+          }
+          if (writes === 2) throw new Error('Sentetik geçici SQL kesintisi');
+        }
+        return query(statement);
+      };
+      return request;
+    });
+    const mail = recordingMailer();
+    const run = () => runAutomaticReminders(pool, {
+      now, expectedSettingsVersion: settings.rowVersion, legacyCandidates: [{ ...task, slotKey, associations: 1 }],
+      recovery: { pool, signal: new AbortController().signal, clockNow: () => now, budget: { remaining: 1 } },
+      send: mail.send
+    });
+    assert.equal((await run()).deferred, 1);
+    assert.equal(writes, 3);
+    assert.deepEqual(mail.sent, []);
+    assert.equal(db.taskReminderLog[0].RecipientCount, 1);
+    assert.deepEqual(readRecipientProgress(db.taskReminderLog[0].RecipientDigest).states, ['2', '0']);
+    assert.equal((await run()).sent, 1);
+    assert.deepEqual(mail.sent.map(({ to }) => to[0]), [addresses[1]]);
+    assert.equal(db.taskReminderLog[0].RecipientCount, 2);
+  });
+});
+
+for (const change of ['ayar', 'atama']) {
+  test(`SMTP öncesi SQL yazımı sırasında ${change} değişirse eski kabul korunur ve yeni ileti gönderilmez`, async (t) => {
+    const seed = reminderSeed({ reminderConsolidationReady: true });
+    seed.tasks[0].TargetFinish = '2026-12-04';
+    seed.taskAssignees.push({ TaskId: TASK_ID, Sicil: 900002 });
+    const now = new Date('2026-12-04T10:00:00Z');
+    const slotKey = '2026-12-04|w10080|f2880|sdue';
+    const { readRecipientProgress, writeRecipientProgress, orderAndFingerprintRecipients } =
+      await import('../src/server/reminders/reminderRecipientProgress.js');
+    const addresses = seed.corporateUsers.slice(0, 2).map(({ EmailAddress }) => EmailAddress);
+    const digest = writeRecipientProgress(orderAndFingerprintRecipients(addresses), ['2', '0'], { day: '2026-12-04', accepted: 1 });
+    seed.taskReminderLog = [{ TaskId: TASK_ID, ProjectId: PROJECT_ID, SlotKey: slotKey, Status: 'PENDING',
+      FailureCode: 'RECIPIENTS_PENDING', CreatedAt: now.toISOString(), CompletedAt: now.toISOString(),
+      RecipientDigest: digest, RecipientCount: 1 }];
+    await withReminderStack(seed, async ({ db, pool }) => {
+      const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
+      const { loadReminderSettings, loadReminderTask } = await import('../src/server/reminders/reminderStore.js');
+      const { REMINDER_COMPLETE_SQL } = await import('../src/server/reminders/reminderQueries.js');
+      const settings = await loadReminderSettings(pool), task = await loadReminderTask(pool, TASK_ID);
+      const original = pool.request.bind(pool);
+      let atCheckpoint = true;
+      t.mock.method(pool, 'request', () => {
+        const request = original(), query = request.query.bind(request);
+        request.query = async (statement) => {
+          const result = await query(statement);
+          if (atCheckpoint && statement === REMINDER_COMPLETE_SQL) {
+            atCheckpoint = false;
+            if (change === 'ayar') {
+              db.reminderSettings.AutomaticEnabled = 0;
+              db.reminderSettings.RowVersion = Buffer.alloc(8, 9);
+            } else db.taskAssignees = db.taskAssignees.filter(({ Sicil }) => Sicil !== 900002);
+          }
+          return result;
+        };
+        return request;
+      });
+      const mail = recordingMailer();
+      const result = await runAutomaticReminders(pool, {
+        now, expectedSettingsVersion: settings.rowVersion, legacyCandidates: [{ ...task, slotKey, associations: 1 }],
+        recovery: { pool, signal: new AbortController().signal, clockNow: () => now, budget: { remaining: 1 } },
+        send: mail.send
+      });
+      assert.equal(atCheckpoint, false);
+      assert.deepEqual(mail.sent, []);
+      const record = db.taskReminderLog[0];
+      assert.equal(record.RecipientCount, 1);
+      const progress = readRecipientProgress(record.RecipientDigest, record.RecipientCount);
+      assert.deepEqual(progress.daily, { day: '2026-12-04', accepted: 1 });
+      if (change === 'ayar') {
+        assert.equal(result.reason, 'SETTINGS_CHANGED');
+        assert.equal(record.FailureCode, 'RECIPIENTS_PENDING');
+        assert.deepEqual(progress.states, ['2', '0']);
+      } else {
+        assert.equal(record.Status, 'SENT');
+        assert.equal(record.FailureCode, 'PARTIAL_RECIPIENTS');
+        assert.deepEqual(progress.states, ['2']);
+      }
+    });
+  });
+}
+
 test('eski kurtarma geçici reddi tekrar dener ve son SQL hatasında yeni kabulü sayar', async (t) => {
-  registerServerOnlyShim();
   const seed = reminderSeed();
   seed.reminderSettings.ConsolidationReady = true;
   seed.tasks[0].TargetFinish = '2026-12-03';
@@ -1508,8 +1723,7 @@ test('eski kurtarma geçici reddi tekrar dener ve son SQL hatasında yeni kabul�
 for (const interrupted of [false, true]) {
   const outcome = interrupted ? 'geçici kesintiden sonra yeniden denenir' : 'aynı turda gönderilir';
   test('eski kurtarmada çıkarılan sorumlu atlanır ve kalan sorumlu ' + outcome, async () => {
-    registerServerOnlyShim();
-    const seed = reminderSeed();
+      const seed = reminderSeed();
     seed.reminderSettings.ConsolidationReady = true;
     seed.tasks[0].TargetFinish = '2026-12-03';
     seed.people.push({ Sicil: 900004, DisplayName: 'Son Sorumlu', Username: 'zson' });
@@ -1863,7 +2077,6 @@ test('şablon boyutu geçici olarak aşıldığında eski teslimatın kalan alı
 });
 
 test('eski teslimat sırasında 325 alıcı sınırı aşılırsa kontrol noktası korunur', async () => {
-  registerServerOnlyShim();
   const seed = reminderSeed();
   seed.reminderSettings.ConsolidationReady = true;
   seed.tasks[0].TargetFinish = '2026-12-03';
@@ -1920,8 +2133,7 @@ test('eski teslimat sırasında 325 alıcı sınırı aşılırsa kontrol noktas
 for (const removedAll of [false, true]) {
   test(removedAll ? 'sorumlular kaldırıldığında önceki kesin kabuller SMTP olmadan kapatılır'
     : 'sonradan eklenen sorumluya gönderim yapılmadığı kısmi sonuçta görünür', async () => {
-    registerServerOnlyShim();
-    const seed = reminderSeed();
+      const seed = reminderSeed();
     seed.reminderSettings.ConsolidationReady = true;
     seed.tasks[0].TargetFinish = '2026-12-03';
     seed.taskAssignees = removedAll ? [] : [...seed.taskAssignees, { TaskId: TASK_ID, Sicil: 900002 }];

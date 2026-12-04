@@ -69,6 +69,22 @@ test('eski kaydın saat dilimi farkı iki ardışık İstanbul aralığını kap
   assert.deepEqual(accepted, [0, 1]);
 });
 
+for (const phase of ['tarama', 'sahiplik', 'termin değişikliği']) {
+  test(`gece yarısından önce eski termin kabulü ${phase} aşamasında doğru yorumlanır`, async () => {
+    const task = candidate(1, '2026-12-04');
+    const record = { LegacyStatus: phase === 'termin değişikliği' ? 'FAILED' : 'SENT',
+      LegacySlotKey: '2026-12-04|w10080|f60|sdue', LegacyCreatedAt: '2026-12-03T20:59:30Z',
+      ...(phase === 'termin değişikliği' ? { LegacyFailureCode: 'SLOT_CHANGED' } : {}) };
+    const legacy = new Map(phase === 'sahiplik' ? [] : [[task.id, record]]);
+    const fixture = deliveryFixture({ upcoming: [task], recipients: [recipient(task, 1)], legacy,
+      onClaim() { if (phase === 'sahiplik') legacy.set(task.id, record); } });
+    const clock = new Date('2026-12-03T21:05:00Z');
+    const outcome = await deliverConsolidatedReminders(fixture.pool, settings, { now: clock, clockNow: () => clock, send: fixture.send });
+    assert.equal(outcome.emailsSent, phase === 'termin değişikliği' ? 1 : 0);
+    if (phase === 'sahiplik') assert.equal(outcome.claimSkippedReasons.ALREADY_SENT, 1);
+  });
+}
+
 for (const [lag, accepted, description] of [
   [250, 2, 'ilk ilke bütçenin yarısını aşınca iki ilke de tamamlanır'],
   [650, 1, 'ortak süreyi aşan ilke diğer ilkenin tamamlanan sayfasını engellemez']
@@ -274,6 +290,53 @@ for (const pending of [false, true]) {
     assert.deepEqual(fixture.captured, []);
   });
 }
+
+test('eski kurtarma ayrılan süreyi doldursa da yeni alıcıya aynı turda sıra gelir', async (t) => {
+  const timer = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) =>
+    timer(callback, ms > 30000 && ms <= 45000 ? 5 : ms, ...args));
+  const old = candidate(1, '2026-12-04'), fresh = candidate(2);
+  const legacy = new Map([[old.id, { LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING',
+    LegacyRecipientDigest: writeRecipientProgress(orderAndFingerprintRecipients(['1@example.test']), ['0']) }]]);
+  const fixture = deliveryFixture({ upcoming: [old], overdue: [fresh], recipients: [recipient(old, 1), recipient(fresh, 2)], legacy });
+  const outcome = await deliverConsolidatedReminders(fixture.pool, settings, { ...run, send: fixture.send,
+    async recoverLegacy(_executor, pending, { signal, budget }) {
+      assert.deepEqual(pending.map(({ id }) => id), [old.id]);
+      budget.remaining -= 1;
+      await wait(20);
+      assert.equal(signal.aborted, true);
+      return { reason: 'REMINDER_RUN_TIMEOUT', interrupted: true, deferred: 1 };
+    }
+  });
+  assert.equal(outcome.reason, 'REMINDER_RUN_TIMEOUT');
+  assert.equal(outcome.emailsSent, 1);
+  assert.equal(outcome.deferred, 1);
+  assert.deepEqual(fixture.captured.map(({ to }) => to[0]), ['2@example.test']);
+});
+
+test('SQL aşamasında elenen yeni grupların deneme kotası eski alıcılara kalır', async () => {
+  const old = candidate(1, '2026-12-04');
+  const fresh = Array.from({ length: 200 }, (_, index) => candidate(index + 2));
+  const legacyAddresses = ['1@example.test', '501@example.test'];
+  const legacy = new Map([[old.id, { LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING',
+    LegacyRecipientDigest: writeRecipientProgress(orderAndFingerprintRecipients(legacyAddresses), ['0', '0']) }]]);
+  const fixture = deliveryFixture({ upcoming: [old], overdue: fresh, legacy,
+    recipients: [recipient(old, 1), recipient(old, 501), ...fresh.map((item, index) => recipient(item, index + 2))],
+    rejected: new Map(fresh.map((_item, index) => [index + 2, 'TASK_CHANGED']))
+  });
+  const outcome = await deliverConsolidatedReminders(fixture.pool, settings, { ...run, send: fixture.send,
+    async recoverLegacy(_executor, pending, { budget }) {
+      assert.deepEqual(pending.map(({ associations }) => associations), [2]);
+      assert.equal(budget.remaining, 200);
+      budget.remaining -= 2;
+      return { results: [{ taskId: old.id, status: 'SENT', acceptedThisRun: 2 }] };
+    }
+  });
+  assert.equal(fixture.claims.length, 200);
+  assert.equal(outcome.emailsSent, 2);
+  assert.equal(outcome.tasksSent, 1);
+  assert.equal(outcome.deferred, 0);
+});
 
 test('eski alıcının geçici SMTP reddi birleşik yönetim sonucunda görünür', async () => {
   const task = candidate(1, '2026-12-04');

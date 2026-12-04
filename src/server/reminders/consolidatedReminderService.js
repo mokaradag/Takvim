@@ -491,9 +491,11 @@ async function claimForDelivery(context, values) {
 }
 
 async function deliverGroupTasks(group, remaining, context, report, pending) {
-  const { pool, settings, clock, clockNow, automatic, trigger, actorSicil, link, send, signal } = context;
+  const { pool, settings, clockNow, automatic, trigger, actorSicil, link, send, signal } = context;
+  let today = context.clock.today;
+  let dateRetried = false;
   while (remaining.length) {
-    const { tasks, message, deferred } = renderGroup(group, remaining, settings, clock.today, link, automatic);
+    const { tasks, message, deferred } = renderGroup(group, remaining, settings, today, link, automatic);
     const finish = (outcome) => {
       report.deferred += deferred;
       return { ...outcome, tasks };
@@ -508,10 +510,15 @@ async function deliverGroupTasks(group, remaining, context, report, pending) {
       const now = clockNow();
       const currentClock = reminderBusinessClock(now);
       const current = currentGroupTasks({ tasks }, settings, now, currentClock, automatic);
-      if (current.length !== tasks.length) {
+      const dateChanged = today !== currentClock.today;
+      if (current.length !== tasks.length || dateChanged) {
         if (!await abandonUnsentClaim(pool, { ...values, messageId: claim.id })) {
           return finish({ status: 'FAILED', stop: true, reason: 'REMINDER_CLAIM_RELEASE_FAILED' });
         }
+        if (signal.aborted) return finish({ deferred: true, stop: true, reason: 'REMINDER_RUN_TIMEOUT' });
+        if (dateChanged && dateRetried) return finish({ deferred: true, reason: 'SLOT_CHANGED' });
+        dateRetried ||= dateChanged;
+        today = currentClock.today;
         const valid = currentGroupTasks({ tasks: remaining }, settings, now, currentClock, automatic);
         recordGroupSkip(report, 'SLOT_CHANGED', remaining.length - valid.length);
         remaining = valid;
@@ -590,9 +597,9 @@ function countUnattempted(groups, start) {
   return groups.slice(start).reduce((sum, { tasks }) => sum + tasks.length, 0);
 }
 
-async function deliverGroups(groups, context, report, messageLimit) {
-  const uniqueTasks = new Set(report.results.filter(({ acceptedThisRun }) => acceptedThisRun > 0).map(({ taskId }) => taskId));
-  let index = 0;
+async function deliverGroups(groups, context, report, messageLimit, start = 0) {
+  const uniqueTasks = context.deliveredTasks;
+  let index = start;
   for (; index < groups.length && report.smtpAttempts < messageLimit && !context.signal.aborted; index += 1) {
     const pending = { count: groups[index].tasks.length };
     try {
@@ -603,11 +610,13 @@ async function deliverGroups(groups, context, report, messageLimit) {
         break;
       }
     } catch (error) {
-      report.deferred += pending.count + countUnattempted(groups, index + 1);
+      report.deferred += pending.count;
+      if (context.signal.aborted && error === context.signal.reason) return index + 1;
+      report.deferred += countUnattempted(groups, index + 1);
       throw error;
     }
   }
-  report.deferred += countUnattempted(groups, index);
+  return index;
 }
 
 async function recoverLegacyProgress(tasks, context, report, allowance) {
@@ -626,16 +635,19 @@ async function recoverLegacyProgress(tasks, context, report, allowance) {
     throw error;
   }
   report.smtpAttempts += allowance - budget.remaining;
-  recordLegacyRecovery(report, recovered);
+  recordLegacyRecovery(report, recovered, context.deliveredTasks);
 }
 
 function recordLegacyRecovery(report, {
   results = [], failed = 0, deferred = 0, legacyDeferredUnknown = 0, skipped = 0, partial = 0, auditFailures = 0, failureCodes, reason, interrupted
-}) {
+}, deliveredTasks) {
   for (const result of results) {
     const accepted = result.acceptedThisRun || 0;
     report.emailsSent += accepted;
-    if (accepted) report.tasksSent += 1;
+    if (accepted) {
+      deliveredTasks.add(result.taskId);
+      report.tasksSent = deliveredTasks.size;
+    }
     if (result.status === 'SKIPPED') add(report.legacySkippedReasons, result.reason);
     report.results.push(result);
   }
@@ -674,32 +686,61 @@ function finishDeliveryPlan(report, plan, { automatic, signal }) {
   return finishRun(report, report.skippedReasons.REMINDER_RENDER_TOO_LARGE ? 'REMINDER_RENDER_TOO_LARGE' : null);
 }
 
+async function withDeliveryTimeShare(context, work) {
+  const { pool, signal, report, startedAt } = context;
+  const remainingMs = CONSOLIDATED_RUN_LIMITS.runMs - (performance.now() - startedAt);
+  const share = probeDeadline(Math.max(250, Math.floor(remainingMs / 2)));
+  const deferredBefore = report.deferred + report.legacyDeferredUnknown;
+  const sharedSignal = AbortSignal.any([signal, share.signal]);
+  try {
+    return await work({ ...context, signal: sharedSignal, executor: boundedExecutor(pool, sharedSignal) });
+  } catch (error) {
+    if (!share.signal.aborted || signal.aborted || error !== share.signal.reason) throw error;
+  } finally {
+    if (share.signal.aborted && !signal.aborted) {
+      if (report.stopReason === 'REMINDER_RUN_TIMEOUT') report.stopReason = null;
+      if (report.deferred + report.legacyDeferredUnknown > deferredBefore) report.retryReason ||= 'REMINDER_RUN_TIMEOUT';
+    }
+    share.close();
+  }
+}
+
 async function sendPlannedReminders(pool, settings, plan, context) {
   const { report, signal, verify } = context;
   const { groups } = plan;
   report.deferred = plan.summary.legacyDeferred;
   const readyToClose = plan.legacy.filter(({ associations }) => associations === 0);
   const needsSmtp = groups.length > 0 || readyToClose.length < plan.legacy.length;
-  const recoveryContext = { ...context, pool };
+  const delivery = { ...context, pool, settings, link: outlookApplicationLink(), deliveredTasks: new Set() };
   if (verify && needsSmtp) {
     const connection = await verify({ signal });
     if (!connection.ok) {
       report.deferred += countUnattempted(groups, 0);
       deferLegacy(plan.legacy.filter(({ associations }) => associations !== 0), report);
-      await recoverLegacyProgress(readyToClose, recoveryContext, report, 0);
+      await recoverLegacyProgress(readyToClose, delivery, report, 0);
       return finishRun(report, signal.aborted ? 'REMINDER_RUN_TIMEOUT' : connection.code);
     }
   }
-  // Bekleyen eski alıcıya, yeni gruplar ortak süreyi doldurmadan önce sıra verilir.
-  const allowance = needsSmtp ? legacyMessageAllowance(groups.length) : 0;
+  const limit = CONSOLIDATED_RUN_LIMITS.messages;
+  const legacyAttempts = plan.legacy.reduce((total, task) => total + (task.associations ?? 1), 0);
+  const shareTime = Boolean(context.recoverLegacy && groups.length && legacyAttempts);
+  let nextGroup = 0;
+  // Yeni gruplar kotayı doldurabilecekse eski kurtarmaya en az bir deneme ve süre ayır.
+  // SQL veya oluşturma aşamasında elenen gruplar eski kurtarmanın kotasını tüketmez.
+  const groupsFirst = shareTime && groups.length + legacyAttempts > limit;
+  if (groupsFirst) {
+    nextGroup = await withDeliveryTimeShare(delivery, (slice) => deliverGroups(groups, slice, report, limit - 1));
+  }
+  const recover = (slice) => recoverLegacyProgress(plan.legacy, slice, report, legacyAttempts ? limit - report.smtpAttempts : 0);
   try {
-    await recoverLegacyProgress(plan.legacy, recoveryContext, report, allowance);
+    if (shareTime && !groupsFirst) await withDeliveryTimeShare(delivery, recover);
+    else await recover(delivery);
   } catch (error) {
-    report.deferred += countUnattempted(groups, 0);
+    report.deferred += countUnattempted(groups, nextGroup);
     throw error;
   }
-  if (report.stopReason) report.deferred += countUnattempted(groups, 0);
-  else await deliverGroups(groups, { ...context, pool, settings, link: outlookApplicationLink() }, report, CONSOLIDATED_RUN_LIMITS.messages);
+  if (!report.stopReason) nextGroup = await deliverGroups(groups, delivery, report, limit, nextGroup);
+  report.deferred += countUnattempted(groups, nextGroup);
   return finishDeliveryPlan(report, plan, context);
 }
 
@@ -766,13 +807,14 @@ async function runConfiguredReminderPlan(pool, settings, context) {
 
 export async function deliverConsolidatedReminders(pool, settings, options = {}) {
   if (!settings.consolidationReady) throw unavailableSchema();
+  const startedAt = performance.now();
   const execution = probeDeadline(CONSOLIDATED_RUN_LIMITS.runMs);
   try {
     const signal = options.signal ? AbortSignal.any([execution.signal, options.signal]) : execution.signal;
     const delivery = deliveryOptions(options);
     const report = createRunReport(settings, delivery.automatic);
     const executor = boundedExecutor(pool, signal);
-    return await runConfiguredReminderPlan(pool, settings, { ...delivery, report, executor, signal });
+    return await runConfiguredReminderPlan(pool, settings, { ...delivery, report, executor, signal, startedAt });
   } finally {
     execution.close();
   }

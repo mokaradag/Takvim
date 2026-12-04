@@ -153,9 +153,9 @@ export const POST = withRouteObservability('api.admin.reminder-settings.action',
     if (body?.action === 'simulate' || body?.action === 'test-self') {
       const signal = budget.signal;
       const settings = await loadReminderSettings(boundedExecutor(pool, signal));
-      const result = await raceWithSignal(() => body.action === 'simulate'
-        ? simulateReminderRun(pool, settings, new Date(), signal)
-        : sendReminderSelfTest(pool, actor, settings, signal), signal);
+      const result = body.action === 'simulate'
+        ? await raceWithSignal(() => simulateReminderRun(pool, settings, new Date(), signal), signal)
+        : await sendReminderSelfTest(pool, actor, settings, signal);
       const status = result.ok ? 200 : result.reason === 'SELF_TEST_BLOCKED' ? 429
         : ['REMINDER_RUN_LIMIT', 'NO_RECIPIENTS', 'REMINDER_RENDER_TOO_LARGE', 'REMINDER_TEMPLATE_TOO_LARGE'].includes(result.reason)
           ? 422 : 503;

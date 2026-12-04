@@ -763,6 +763,28 @@ test('SMTP başlamadan alıcı değişir veya aralık kapanırsa denenmemiş sah
   assert.equal((await run()).emailsSent, 1);
 });
 
+for (const expires of [false, true]) {
+  test(`İstanbul günü sahiplik sırasında değişirse kalan içerik güncellenir (aralık kapanır: ${expires})`, async () => {
+    const before = new Date('2026-12-03T20:59:59Z');
+    const after = new Date('2026-12-03T21:00:01Z');
+    const upcoming = [task(1, '2026-12-05'), ...(expires ? [task(2, '2026-12-03')] : [])];
+    let clock = before;
+    const fixture = deliveryFixture({ upcoming, recipients: upcoming.map((item) => member(item, 1)),
+      onStart() { clock = after; } });
+    const settings = { ...activeSettings, ...normalizeReminderSettings({ automaticEnabled: true, frequencyValue: 4, frequencyUnit: 'day' }) };
+    const result = await deliverConsolidatedReminders(fixture.pool, settings,
+      runOptions(fixture, { now: before, clockNow: () => clock }));
+    assert.equal(result.emailsSent, 1);
+    assert.equal(result.tasksSent, 1);
+    assert.equal(result.claimSkippedReasons.SLOT_CHANGED ?? 0, expires ? 1 : 0);
+    assert.equal(fixture.released.length, 1);
+    for (const body of [fixture.captured[0].text, fixture.captured[0].html]) {
+      assert.match(body, /1 gün kaldı/);
+      assert.doesNotMatch(body, /2 gün kaldı|Deneme görevi 2/);
+    }
+  });
+}
+
 test('geçici SMTP retleri sonraki turda denenmemiş alıcıya öncelik verir', async () => {
   const tasks = Array.from({ length: 201 }, (_, index) => task(index + 1));
   const prior = new Map(), taskAttempts = new Map();
@@ -784,21 +806,33 @@ test('geçici SMTP retleri sonraki turda denenmemiş alıcıya öncelik verir', 
   assert.equal(fixture.claims.length, 400);
 });
 
-test('SQL bırakma yeniden denenir ve doğrulanamayan sahiplik ertelenmiş sayılmaz', async () => {
+test('SQL bırakma yeniden denenir ve geri alınan işlem sahipliği korur', async () => {
+  const { claimConsolidatedMessage, releaseConsolidatedClaims } =
+    await import('../src/server/reminders/consolidatedReminderStore.js');
   const item = task(1);
   let failures = 1;
+  let originalClaim;
   const fixture = deliveryFixture({ overdue: [item], recipients: [member(item, 1)],
+    onClaim(params) { originalClaim ??= params; },
     onRelease() { if (failures-- > 0) throw new Error('Sentetik SQL hatası'); } });
   const send = async () => ({ ok: false, code: 'SMTP_AUTH_FAILED', deliveryMayHaveEscaped: false });
   const run = () => deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture, { send }));
   const recovered = await run();
   assert.equal(recovered.deferred, 1);
   assert.equal(fixture.released.length, 2);
+  assert.equal(fixture.ownership.size, 0);
+  originalClaim = null;
   failures = 2;
   const blocked = await run();
   assert.equal(blocked.reason, 'REMINDER_CLAIM_RELEASE_FAILED');
   assert.equal(blocked.deferred, 0);
   assert.equal(blocked.failed, 1);
+  assert.equal(fixture.ownership.size, 1);
+
+  const nextClaim = { ...originalClaim, tasks: JSON.parse(originalClaim.tasks), runId: 'b0000000-0000-4000-8000-000000000001' };
+  assert.equal((await claimConsolidatedMessage(fixture.pool, nextClaim)).reason, 'ALREADY_SENT');
+  await releaseConsolidatedClaims(fixture.pool, originalClaim);
+  assert.ok((await claimConsolidatedMessage(fixture.pool, nextClaim)).id);
 });
 
 test('birleştirilmiş girişin bozuk tablo etiketleri üretilen görev tablosuna taşmaz', async () => {

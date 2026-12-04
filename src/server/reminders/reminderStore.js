@@ -13,7 +13,7 @@ import { sql } from '../db/pool.js';
 import { ServerPersistenceError } from '../errors.js';
 import {
   CONSOLIDATED_SETTINGS_UPSERT_SQL,
-  REMINDER_PROGRESS_SQL, resumeManualReminderSql, REMINDER_DEFER_SQL,
+  REMINDER_PROGRESS_SQL, resumeManualReminderSql, REMINDER_DEFER_SQL, REMINDER_RELEASE_AUTOMATIC_SQL,
   REMINDER_CANDIDATES_SQL,
   REMINDER_CLAIM_SQL,
   REMINDER_COMPLETE_SQL,
@@ -312,7 +312,7 @@ export async function claimAutomaticReminder(executor, {
   request.input('slotKey', sql.NVarChar(200), slotKey);
   request.input('actorSicil', sql.Int, actorSicil);
   request.input('reclaimOnly', sql.Bit, reclaimOnly);
-  request.input('claimCode', sql.VarChar(60), claimCode);
+  bindAutomaticClaim(request, claimCode);
   request.input('expectedSettingsVersion', sql.VarBinary(8), decodeRowVersion(expectedSettingsVersion));
   request.input('checkSettingsVersion', sql.Bit, expectedSettingsVersion !== undefined);
   request.input('staleMinutes', sql.Int, Math.max(1, Math.trunc(Number(staleMinutes) || ABANDONED_CLAIM_MINUTES)));
@@ -403,19 +403,27 @@ export function maskRecipients(recipients = []) {
     .slice(0, 400);
 }
 
+function bindAutomaticClaim(request, claimCode) {
+  request.input('claimCode', sql.VarChar(60), claimCode);
+  request.input('freshClaimCode', sql.VarChar(60), claimCode ? `${claimCode}:NEW` : null);
+}
+
 export async function completeReminderLog(executor, logId, {
-  status, recipients = [], recipientCount = recipients.length, failureCode = null, progress = null, active = false, preserveRecipients = false
+  status, recipients = [], recipientCount = recipients.length, failureCode = null, progress = null,
+  active = false, preserveRecipients = false, claimCode = null
 }) {
-  if (logId == null) return;
+  if (logId == null) return true;
   const request = executor.request();
   request.input('logId', sql.BigInt, logId);
+  bindAutomaticClaim(request, claimCode);
   request.input('active', sql.Bit, active);
   request.input('preserveRecipients', sql.Bit, preserveRecipients);
   request.input('status', sql.VarChar(20), status);
   request.input('recipientCount', sql.Int, recipientCount);
   request.input('recipientDigest', sql.NVarChar(400), progress || maskRecipients(recipients) || null);
   request.input('failureCode', sql.VarChar(60), failureCode);
-  await request.query(REMINDER_COMPLETE_SQL);
+  const result = await request.query(REMINDER_COMPLETE_SQL);
+  return claimCode == null || Boolean(result.recordset?.length);
 }
 
 /** Son gönderim kayıtları (yönetici ekranı için). */
@@ -431,7 +439,7 @@ export async function loadReminderHistory(executor, limit = 20) {
       slotKey: row.SlotKey,
       status: row.Status,
       recipientCount: Number(row.RecipientCount || 0),
-      failureCode: row.FailureCode || null,
+      failureCode: row.FailureCode?.startsWith('ABANDONED:') ? 'ABANDONED' : row.FailureCode || null,
       createdAt: row.CreatedAt ? new Date(row.CreatedAt).toISOString() : null,
       completedAt: row.CompletedAt ? new Date(row.CompletedAt).toISOString() : null
     }));
@@ -458,11 +466,16 @@ export async function resumeManualReminder(executor, taskId, actorSicil, consoli
   return row ? { logId: row.TaskReminderLogId } : null;
 }
 
-export async function deferReminderLog(executor, logId, { taskId = null, slotKey = null, claimCode = null } = {}) {
+export async function deferReminderLog(executor, logId) {
   const request = executor.request();
   request.input('logId', sql.BigInt, logId);
+  await request.query(REMINDER_DEFER_SQL);
+}
+
+export async function releaseAutomaticReminder(executor, { taskId, slotKey, claimCode }) {
+  const request = executor.request();
   request.input('taskId', sql.UniqueIdentifier, taskId);
   request.input('slotKey', sql.NVarChar(200), slotKey);
-  request.input('claimCode', sql.VarChar(60), claimCode);
-  await request.query(REMINDER_DEFER_SQL);
+  bindAutomaticClaim(request, claimCode);
+  await request.query(REMINDER_RELEASE_AUTOMATIC_SQL);
 }
