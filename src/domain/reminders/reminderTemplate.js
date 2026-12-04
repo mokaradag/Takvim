@@ -195,21 +195,12 @@ export const MAX_REMINDER_TEMPLATE_CHARS = 65536;
 // Teslim içeriğinin ayrı sınırı vardır; HTML kaçışı görev metnini altı kat büyütebilir.
 export const MAX_REMINDER_RENDER_CHARS = 16 * 1024 * 1024;
 
-const TABLE_PARENTS = {
-  thead: ['table'], tbody: ['table'], tfoot: ['table'],
-  tr: ['table', 'thead', 'tbody', 'tfoot'], td: ['tr'], th: ['tr']
-};
-
 /** Aşırı büyük girdi veya çıktıda boş değer döner; kısmi şablon ayrıştırılmaz veya döndürülmez. */
-export function sanitizeReminderHtml(input, { maxChars = MAX_REMINDER_TEMPLATE_CHARS, fragment = false } = {}) {
+export function sanitizeReminderHtml(input, { maxChars = MAX_REMINDER_TEMPLATE_CHARS } = {}) {
   const source = String(input ?? '');
   if (source.length > maxChars) return null;
   let output = '';
   let index = 0;
-  const openTags = [];
-  const closeTo = (length) => {
-    while (openTags.length > length) output += `</${openTags.pop()}>`;
-  };
 
   while (index < source.length) {
     const start = source.indexOf('<', index);
@@ -256,29 +247,65 @@ export function sanitizeReminderHtml(input, { maxChars = MAX_REMINDER_TEMPLATE_C
       continue;
     }
 
-    index = end + 1;
     if (closing) {
-      if (!fragment && !VOID_TAGS.has(tag)) output += `</${tag}>`;
-      if (fragment) {
-        const matching = openTags.lastIndexOf(tag);
-        if (matching >= 0) closeTo(matching);
-      }
+      if (!VOID_TAGS.has(tag)) output += `</${tag}>`;
     } else if (VOID_TAGS.has(tag)) {
       output += `<${tag} />`;
     } else {
-      if (fragment && Object.hasOwn(TABLE_PARENTS, tag)) {
-        const table = openTags.lastIndexOf('table');
-        const parent = Math.max(...TABLE_PARENTS[tag].map((name) => openTags.lastIndexOf(name)));
-        if (table < 0 || parent < table) continue;
-        closeTo(parent + 1);
-      }
       output += `<${tag}${sanitizeAttributes(body.slice(tag.length))}>`;
-      if (fragment) openTags.push(tag);
     }
+    index = end + 1;
   }
-  closeTo(0);
 
   return output.length > maxChars ? null : output;
+}
+
+const TABLE_PARENTS = {
+  thead: ['table'], tbody: ['table'], tfoot: ['table'],
+  tr: ['table', 'thead', 'tbody', 'tfoot'], td: ['tr'], th: ['tr']
+};
+
+function closeFragmentTags(openTags, depth) {
+  let closing = '';
+  while (openTags.length > depth) closing += `</${openTags.pop()}>`;
+  return closing;
+}
+
+function balanceFragmentTag(markup, openTags) {
+  // Arındırıcı geçerli etiketleri küçük harfle ve standart ayraçlarla üretir.
+  const [name] = markup.slice(1, -1).split(' ', 1);
+  if (name.startsWith('/')) {
+    const matching = openTags.lastIndexOf(name.slice(1));
+    return matching < 0 ? '' : closeFragmentTags(openTags, matching);
+  }
+  if (VOID_TAGS.has(name)) return markup;
+  let prefix = '';
+  if (Object.hasOwn(TABLE_PARENTS, name)) {
+    const table = openTags.lastIndexOf('table');
+    const parent = Math.max(...TABLE_PARENTS[name].map((tag) => openTags.lastIndexOf(tag)));
+    if (table < 0 || parent < table) return '';
+    prefix = closeFragmentTags(openTags, parent + 1);
+  }
+  openTags.push(name);
+  return prefix + markup;
+}
+
+/** Arındırılmış giriş, onu çevreleyen ileti tablosuna taşmayan bir HTML parçasıdır. */
+export function sanitizeReminderFragment(input) {
+  const source = sanitizeReminderHtml(input);
+  if (source == null) return null;
+  const openTags = [];
+  const parts = [];
+  let position = 0;
+  for (let start = source.indexOf('<'); start !== -1; start = source.indexOf('<', position)) {
+    const end = findTagEnd(source, start);
+    if (end === -1) return null;
+    parts.push(source.slice(position, start), balanceFragmentTag(source.slice(start, end + 1), openTags));
+    position = end + 1;
+  }
+  parts.push(source.slice(position), closeFragmentTags(openTags, 0));
+  const result = parts.join('');
+  return result.length > MAX_REMINDER_TEMPLATE_CHARS ? null : result;
 }
 
 /* ── Yer tutucu yerleştirme ───────────────────────────────────── */

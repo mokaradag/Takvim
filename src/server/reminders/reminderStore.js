@@ -5,7 +5,7 @@ import {
   MAX_REMINDER_TEMPLATE_CHARS,
   DEFAULT_REMINDER_BODY,
   DEFAULT_REMINDER_SUBJECT,
-  sanitizeReminderHtml
+  sanitizeReminderFragment, sanitizeReminderHtml
 } from '../../domain/reminders/reminderTemplate.js';
 import { DEFAULT_CONSOLIDATED_BODY, DEFAULT_CONSOLIDATED_SUBJECT } from '../../domain/reminders/consolidatedReminderTemplate.js';
 import { DEFAULT_REMINDER_SETTINGS, normalizeReminderSettings } from '../../domain/reminders/reminderPolicy.js';
@@ -84,7 +84,7 @@ export async function loadReminderSettings(executor) {
     ...settings,
     consolidationReady: Boolean(row?.ConsolidationReady),
     consolidatedSubject: row?.ConsolidatedSubjectTemplate || DEFAULT_CONSOLIDATED_SUBJECT,
-    consolidatedBody: sanitizeReminderHtml(row?.ConsolidatedBodyTemplate || DEFAULT_CONSOLIDATED_BODY, { fragment: true }) ?? DEFAULT_CONSOLIDATED_BODY,
+    consolidatedBody: sanitizeReminderFragment(row?.ConsolidatedBodyTemplate || DEFAULT_CONSOLIDATED_BODY) ?? DEFAULT_CONSOLIDATED_BODY,
     subject: row?.SubjectTemplate || DEFAULT_REMINDER_SUBJECT,
     // Saklanan gövde okunurken DE temizlenir: kayıt eski bir sürümde ya da
     // doğrudan veritabanından yazılmış olabilir.
@@ -167,7 +167,7 @@ export async function saveReminderSettings(executor, actorSicil, input = {}) {
     if (!(await loadReminderSettings(executor)).consolidationReady) {
       throw new ServerPersistenceError('MUTATION_FAILED', 'Birleştirilmiş hatırlatma ayarları için 0021 veritabanı yükseltmesini uygulayın.', { status: 503 });
     }
-    const consolidatedBody = input.consolidatedBody == null ? null : sanitizeReminderHtml(input.consolidatedBody || DEFAULT_CONSOLIDATED_BODY, { fragment: true });
+    const consolidatedBody = input.consolidatedBody == null ? null : sanitizeReminderFragment(input.consolidatedBody || DEFAULT_CONSOLIDATED_BODY);
     if (input.consolidatedBody != null && consolidatedBody == null) {
       throw new ServerPersistenceError('MUTATION_FAILED', 'Birleştirilmiş e-posta şablonu en fazla 65.536 karakter olabilir.');
     }

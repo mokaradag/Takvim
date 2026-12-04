@@ -89,12 +89,13 @@ test("tarayıcı API giriş ve çıkış yolları açık önek yardımcısını 
 test('hatırlatma hedefi tüketilince diğer URL parametreleri ve dağıtım öneki korunur', async () => {
   const { consumeReminderNavigation } = await import('../src/components/shell/navigation.js');
   const taskId = 'a1000000-0000-4000-8000-000000000001';
-  const location = { href: `https://rota.example.test/rota/?gorunum=gorevler&gorev=${taskId}&kaynak=posta#liste` };
-  const history = { state: { marker: true }, replaceState(state, _title, url) {
-    assert.equal(state, this.state);
-    location.href = String(url);
-  } };
+  const { JSDOM } = await import('jsdom');
+  const { window } = new JSDOM('', { url: `https://rota.example.test/rota/?gorunum=gorevler&gorev=${taskId}&kaynak=posta#liste` });
+  const { history, location } = window;
+  history.replaceState({ marker: true }, '');
   assert.deepEqual(consumeReminderNavigation(location, history), { taskId, hasTask: true });
+  assert.deepEqual(history.state, { marker: true });
   assert.equal(location.href, 'https://rota.example.test/rota/?kaynak=posta#liste');
   assert.equal(consumeReminderNavigation(location, history), null);
+  window.close();
 });
