@@ -5,6 +5,7 @@ import { deliveryFixture } from './helpers/consolidatedReminderFixture.mjs';
 import { normalizeReminderSettings } from '../src/domain/reminders/reminderPolicy.js';
 import { renderConsolidatedReminder } from '../src/domain/reminders/consolidatedReminderTemplate.js';
 import { renderReminderPreview } from '../src/domain/reminders/reminderPreview.js';
+import { deliveryRunMessage } from '../src/features/reminders/deliveryRunPresentation.js';
 
 const { deliverConsolidatedReminders, simulateReminderRun } = await import('../src/server/reminders/consolidatedReminderService.js');
 const { orderAndFingerprintRecipients, writeRecipientProgress } = await import('../src/server/reminders/reminderRecipientProgress.js');
@@ -68,19 +69,40 @@ test('eski kaydın saat dilimi farkı iki ardışık İstanbul aralığını kap
   assert.deepEqual(accepted, [0, 1]);
 });
 
-test('yaklaşan tarama süresini tükettiğinde geciken ilke aynı bütçe içinde ilerler', async (t) => {
+for (const [lag, accepted, description] of [
+  [250, 2, 'ilk ilke bütçenin yarısını aşınca iki ilke de tamamlanır'],
+  [650, 1, 'ortak süreyi aşan ilke diğer ilkenin tamamlanan sayfasını engellemez']
+]) {
+  test(description, async (t) => {
+    const original = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => original(callback, ms === 25000 ? 450 : ms, ...args));
+    const overdue = candidate(1), upcoming = candidate(2, '2026-12-04');
+    const phases = [];
+    const fixture = deliveryFixture({ overdue: [overdue], upcoming: [upcoming],
+      recipients: [recipient(overdue, 1), recipient(upcoming, 2)], async onCandidates(late) {
+        phases.push(late);
+        if (!late) await wait(lag);
+      } });
+    const outcome = await deliverConsolidatedReminders(fixture.pool, settings, { ...run, send: fixture.send });
+    assert.deepEqual(phases, [false, true]);
+    assert.equal(outcome.emailsSent, accepted);
+    assert.equal(outcome.scanIncomplete, accepted === 1);
+    if (accepted === 1) assert.equal(outcome.reason, 'REMINDER_SCAN_TIMEOUT');
+  });
+}
+
+test('bekleyen ilke diğer ilkenin sonraki sayfalarını durdurmaz', async (t) => {
   const original = globalThis.setTimeout;
-  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => original(callback, ms === 12500 ? 15 : ms, ...args));
-  const task = candidate(1);
-  const phases = [];
-  const fixture = deliveryFixture({ overdue: [task], recipients: [recipient(task, 1)], async onCandidates(overdue) {
-    phases.push(overdue);
-    if (!overdue) await wait(250);
+  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => original(callback, ms === 25000 ? 400 : ms, ...args));
+  const overdue = Array.from({ length: 501 }, (_, i) => candidate(i + 1));
+  const fixture = deliveryFixture({ overdue, recipients: [recipient(overdue[500], 1)], async onCandidates(late) {
+    if (!late) await wait(600);
   } });
   const outcome = await deliverConsolidatedReminders(fixture.pool, settings, { ...run, send: fixture.send });
-  assert.deepEqual(phases, [false, true]);
   assert.equal(outcome.reason, 'REMINDER_SCAN_TIMEOUT');
+  assert.equal(outcome.evaluated, 501);
   assert.equal(outcome.emailsSent, 1);
+  assert.match(fixture.captured[0].text, /Deneme görevi 501/);
 });
 
 test('sonraki SQL sayfası hata verirse ilk sayfanın adayları ve gönderimi korunur', async () => {
@@ -96,6 +118,27 @@ test('sonraki SQL sayfası hata verirse ilk sayfanın adayları ve gönderimi ko
   assert.equal(outcome.emailsSent, 1);
 });
 
+test('ilke sırası değiştiğinde SQL hatası ve tarama zaman aşımı birlikte raporlanır', async (t) => {
+  const original = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => original(callback, [10000, 25000].includes(ms) ? 90 : ms, ...args));
+  for (const failingPhase of [false, true]) {
+    const phases = [];
+    const fixture = deliveryFixture({ async onCandidates(overdue) {
+      phases.push(overdue);
+      if (overdue === failingPhase) throw new Error('Sentetik ilke sorgusu hatası');
+      await wait(170);
+    } });
+    const delivered = await deliverConsolidatedReminders(fixture.pool, settings, { ...run, send: fixture.send });
+    const simulated = await simulateReminderRun(fixture.pool, settings, now);
+    assert.deepEqual(phases, [false, true, false, true]);
+    for (const outcome of [delivered, simulated]) {
+      assert.equal(outcome.reason, 'DATABASE_QUERY_FAILED');
+      assert.equal(outcome.scanIncomplete, true);
+      assert.deepEqual(outcome.failureCodes, { DATABASE_QUERY_FAILED: 1, REMINDER_SCAN_TIMEOUT: 1 });
+    }
+  }
+});
+
 test('hazırlanamayan altı bin görev sonraki geçerli alıcının görev kotasını tüketmez', async () => {
   const overdue = Array.from({ length: 6001 }, (_, i) => candidate(i + 1));
   const recipients = overdue.map((task, i) => recipient(task, i < 6000 ? 1 : 2, i < 6000 ? 'Uzun alıcı adı '.repeat(6) : 'Deniz'));
@@ -106,6 +149,35 @@ test('hazırlanamayan altı bin görev sonraki geçerli alıcının görev kotas
   assert.equal(outcome.evaluated, 6001);
   assert.equal(outcome.deliverableTasks, 1);
   assert.equal(outcome.emailsSent, 1);
+});
+
+test('aynı alıcının hazırlanamadığı sayfalar tek başarısız ileti sayılır', async () => {
+  const overdue = Array.from({ length: 1001 }, (_, i) => candidate(i + 1));
+  const recipients = overdue.map((task) => recipient(task, 1, 'Uzun alıcı adı '.repeat(6)));
+  const fixture = deliveryFixture({ overdue, recipients });
+  const result = await deliverConsolidatedReminders(fixture.pool, { ...settings, consolidatedSubject: '{{recipient_name}}'.repeat(22) },
+    { ...run, send: fixture.send });
+  assert.equal(result.failed, 1);
+  assert.equal(result.failureCodes.REMINDER_RENDER_TOO_LARGE, 1);
+  assert.equal(result.skippedReasons.REMINDER_RENDER_TOO_LARGE, 1001);
+});
+
+test('tek başına taşan görev karma kategorili birleşik iletiye dahil edilir', async () => {
+  const earlier = candidate(1, '2026-12-04'), later = candidate(2);
+  const fixture = deliveryFixture({ upcoming: [earlier], overdue: [later], recipients: [recipient(earlier, 1), recipient(later, 1)] });
+  const longSubject = '{{summary}}'.repeat(26);
+  assert.equal(renderConsolidatedReminder({ subject: longSubject }, { tasks: [earlier], today: '2026-12-03' }).ok, false);
+  const configured = { ...settings, consolidatedSubject: longSubject };
+  const simulated = await simulateReminderRun(fixture.pool, configured, now);
+  const result = await deliverConsolidatedReminders(fixture.pool, configured, { ...run, send: fixture.send });
+  assert.equal(simulated.expectedEmails, 1);
+  assert.equal(simulated.associations, 2);
+  assert.equal(result.emailsSent, 1);
+  assert.equal(result.associations, 2);
+  assert.equal(result.failed, 0);
+  assert.equal(result.skippedReasons.REMINDER_RENDER_TOO_LARGE, undefined);
+  assert.match(fixture.captured[0].text, /Deneme görevi 1/);
+  assert.match(fixture.captured[0].text, /Deneme görevi 2/);
 });
 
 test('kabulleri tamamlanmış eski kayıt benzetimde birleştirilmiş ileti hakkı tüketmez', async () => {
@@ -121,6 +193,64 @@ test('kabulleri tamamlanmış eski kayıt benzetimde birleştirilmiş ileti hakk
   assert.equal(simulated.legacyResumable, 1);
   assert.equal(simulated.expectedEmails, 200);
   assert.equal(simulated.deferred, 0);
+});
+
+for (const pending of [false, true]) {
+  test(pending ? 'bağlantı yoklaması yalnız SMTP gereken kayıtları erteler' : 'yalnız eski kabul kapanışı varsa bağlantı yoklanmaz', async () => {
+    const tasks = [candidate(1, '2026-12-04'), ...(pending ? [candidate(2, '2026-12-04'), candidate(3, '2026-12-04')] : [])];
+    const [completed, waiting, unknown] = tasks;
+    const legacyRow = (digest) => ({ LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING', LegacyRecipientDigest: digest });
+    const digest = (sicil, state) => writeRecipientProgress(orderAndFingerprintRecipients([`${sicil}@example.test`]), [state]);
+    const legacy = new Map([[completed.id, legacyRow(digest(1, '2'))]]);
+    if (pending) {
+      legacy.set(waiting.id, legacyRow(digest(2, '0')));
+      legacy.set(unknown.id, legacyRow(null));
+    }
+    const fixture = deliveryFixture({ upcoming: tasks, recipients: tasks.map((task, i) => recipient(task, i + 1)), legacy });
+    let probes = 0;
+    const closed = [];
+    const result = await deliverConsolidatedReminders(fixture.pool, settings, {
+      ...run, send: fixture.send,
+      async verify() {
+        probes += 1;
+        return { ok: false, code: 'SMTP_CONNECTION_FAILED' };
+      },
+      async recoverLegacy(_executor, records, { budget }) {
+        assert.equal(budget.remaining, 0);
+        closed.push(...records.map(({ id }) => id));
+        return { results: [{ taskId: completed.id, status: 'SENT', acceptedThisRun: 0 }] };
+      }
+    });
+    assert.deepEqual(closed, [completed.id]);
+    assert.equal(probes, pending ? 1 : 0);
+    assert.equal(result.ok, !pending);
+    assert.equal(result.reason, pending ? 'SMTP_CONNECTION_FAILED' : undefined);
+    assert.equal(result.deferred, pending ? 1 : 0);
+    assert.equal(result.legacyDeferredUnknown, pending ? 1 : 0);
+    assert.equal(result.emailsSent, 0);
+    assert.deepEqual(fixture.captured, []);
+  });
+}
+
+test('eski alıcının geçici SMTP reddi birleşik yönetim sonucunda görünür', async () => {
+  const task = candidate(1, '2026-12-04');
+  const fixture = deliveryFixture({ upcoming: [task], recipients: [recipient(task, 1)], legacy: new Map([[task.id, {
+    LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING'
+  }]]) });
+  const result = await deliverConsolidatedReminders(fixture.pool, settings, {
+    ...run, send: fixture.send, recoverLegacy: async () => ({
+      deferred: 1, failed: 0, interrupted: false, reason: 'SMTP_TEMPORARY_REJECTION',
+      failureCodes: { SMTP_TEMPORARY_REJECTION: 1 },
+      results: [{ taskId: task.id, status: 'PENDING', reason: 'SMTP_TEMPORARY_REJECTION', acceptedThisRun: 0 }]
+    })
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'SMTP_TEMPORARY_REJECTION');
+  assert.equal(result.failureCodes.SMTP_TEMPORARY_REJECTION, 1);
+  assert.equal(result.emailsSent, 0);
+  assert.equal(result.failed, 0);
+  assert.equal(result.deferred, 1);
+  assert.equal(deliveryRunMessage(result).type, 'error');
 });
 
 test('MIME bölümleri aynı güncelleme talimatını içerir ve Unicode konu sağlam kalır', () => {
@@ -150,6 +280,30 @@ test('tur sonundaki süre aşımı daha önceki kesin kabulün denetim hatasın�
   assert.equal(result.failureCodes.REMINDER_AUDIT_FAILED, 1);
   assert.equal(result.emailsSent, 1);
 });
+
+for (const hasRemainingRecipient of [false, true]) {
+  test(hasRemainingRecipient ? 'sonuç yazılırken süre dolduğunda ikinci alıcı ertelenir'
+    : 'son kabul kaydedilirken süre dolduğunda tamamlanan toplu gönderim başarılı kalır', async () => {
+    const task = candidate(1);
+    const deadline = new AbortController();
+    const recipients = [recipient(task, 1), ...(hasRemainingRecipient ? [recipient(task, 2)] : [])];
+    const fixture = deliveryFixture({ overdue: [task], recipients, onFinalize: () => deadline.abort() });
+    const result = await deliverConsolidatedReminders(fixture.pool, settings, {
+      ...run, send: fixture.send, signal: deadline.signal, selectedIds: [task.id], trigger: 'BULK'
+    });
+    assert.deepEqual(fixture.claims, [1]);
+    assert.equal(fixture.finalizations[0].status, 'SENT');
+    assert.equal(result.emailsSent, 1);
+    assert.equal(result.tasksSent, 1);
+    assert.equal(result.failed, 0);
+    assert.equal(result.auditFailures, 0);
+    assert.equal(result.ok, !hasRemainingRecipient);
+    assert.equal(result.deferred, Number(hasRemainingRecipient));
+    assert.equal(result.partial, Number(hasRemainingRecipient));
+    assert.equal(result.reason, hasRemainingRecipient ? 'REMINDER_RUN_TIMEOUT' : undefined);
+    assert.equal(deliveryRunMessage(result).type, hasRemainingRecipient ? 'error' : 'success');
+  });
+}
 
 test('toplu hız sınırının kalan süresi başka alıcılar işlendikten sonra hesaplanır', async (t) => {
   let wallClock = now.getTime();

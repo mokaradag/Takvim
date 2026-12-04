@@ -210,14 +210,28 @@ function renderPlainMessage({ title, groups, metrics }, safeIntro, link, href) {
   return text.join('\n\n');
 }
 
+function expandReminderTemplate(template, values) {
+  const subject = applyReminderPlaceholders(template?.subject || DEFAULT_CONSOLIDATED_SUBJECT, values, {
+    keys, escape: String, maxChars: 1000
+  });
+  const intro = applyReminderPlaceholders(template?.body || DEFAULT_CONSOLIDATED_BODY, values, { keys, maxChars: 65536 });
+  return { subject, intro };
+}
+
+export function consolidatedTemplateCanFit(template, recipientName) {
+  // En kısa özet ve tek basamaklı sayaçlar bile sığmıyorsa sonraki sayfalar sonucu değiştiremez.
+  const { subject, intro } = expandReminderTemplate(template, {
+    summary: summaryTitle(0, 0, 0, 1), recipient_name: recipientName || 'Kullanıcımız',
+    task_count: '1', overdue_count: '0', today_count: '0', upcoming_count: '0'
+  });
+  return subject.text != null && intro.text != null;
+}
+
 export function renderConsolidatedReminder(template, { tasks, recipientName, today, link = null }) {
   const failure = { ok: false, code: 'REMINDER_RENDER_TOO_LARGE', unknownPlaceholders: [] };
   if (!tasks.length || tasks.length > MAX_CONSOLIDATED_EMAIL_TASKS) return failure;
   const content = reminderContent(tasks, today, recipientName);
-  const subject = applyReminderPlaceholders(template?.subject || DEFAULT_CONSOLIDATED_SUBJECT, content.values, {
-    keys, escape: String, maxChars: 1000
-  });
-  const intro = applyReminderPlaceholders(template?.body || DEFAULT_CONSOLIDATED_BODY, content.values, { keys, maxChars: 65536 });
+  const { subject, intro } = expandReminderTemplate(template, content.values);
   const safeIntro = intro.text == null ? null : sanitizeReminderFragment(intro.text);
   if (safeIntro == null || subject.text == null) return failure;
   const href = taskLink(link);

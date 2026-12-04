@@ -84,14 +84,19 @@ for (const mode of ['stallGreeting', 'stallTls']) {
   test(`SMTP ${mode} süre sınırında bağlantıyı kapatır`, async () => {
     await withSmtpServer(mode, async ({ config, commands, postStartTlsChunks, tlsStarted }) => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), mode === 'stallTls' ? 2500 : 75);
-      const started = Date.now();
+      const started = performance.now();
+      let abortedAt;
+      const abort = () => {
+        abortedAt ??= performance.now();
+        controller.abort();
+      };
+      const timer = setTimeout(abort, mode === 'stallTls' ? 2500 : 75);
       try {
         const rejected = assert.rejects(sendSmtpMail(config, { ...message, signal: controller.signal }),
           (error) => error.deliveryMayHaveEscaped === false && error.code === 'SMTP_TIMEOUT');
-        if (mode === 'stallTls') await Promise.race([tlsStarted, rejected]).then(() => controller.abort());
+        if (mode === 'stallTls') await Promise.race([tlsStarted, rejected]).then(abort);
         await rejected;
-        assert.ok(Date.now() - started < 2500);
+        assert.ok(performance.now() - (mode === 'stallTls' ? abortedAt : started) < 1000);
         if (mode === 'stallTls') {
           assert.ok(postStartTlsChunks.length > 0);
           const postStartTls = Buffer.concat(postStartTlsChunks).toString('latin1');

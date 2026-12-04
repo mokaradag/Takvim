@@ -1,4 +1,4 @@
-import { reminderRunOutcome } from '../../domain/reminders/reminderRunOutcome.js';
+import { reminderRunOutcome, safeReminderFailureCode } from '../../domain/reminders/reminderRunOutcome.js';
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import {
@@ -11,7 +11,7 @@ import { renderReminderEmail } from '../../domain/reminders/reminderTemplate.js'
 import { businessDate } from '../../domain/calendar/businessDate.js';
 import { evaluateConsolidatedReminder, evaluateReminderEligibility } from '../../domain/reminders/reminderPolicy.js';
 import { orderAndFingerprintRecipients, readRecipientProgress, writeRecipientProgress } from './reminderRecipientProgress.js';
-import { deliverConsolidatedReminders } from './consolidatedReminderService.js';
+import { deliverConsolidatedReminders, retryableSmtpReason } from './consolidatedReminderService.js';
 import { sendMail } from '../mail/mailService.js';
 import { boundedExecutor, probeDeadline } from '../observability/boundedExecution.js';
 import { getSmtpConfig, isSmtpConfigured } from '../mail/smtpConfig.js';
@@ -62,6 +62,11 @@ async function finalizeLog(executor, logId, outcome) {
   }
 }
 
+async function resolveTaskReminderRecipients(executor, taskId) {
+  const rows = await loadReminderRecipientRows(executor, taskId);
+  return { rows, ...resolveReminderRecipients(rows) };
+}
+
 /**
  * Tek bir görev için hatırlatma gönderir.
  *
@@ -88,8 +93,7 @@ export async function deliverTaskReminder(executor, {
   // başarı/başarısızlık yollarını sınayabilir. Üretimde varsayılan kullanılır.
   send = sendMail
 }) {
-  const rows = await loadReminderRecipientRows(executor, task.id);
-  const { recipients, problems } = resolveReminderRecipients(rows);
+  const { rows, recipients, resolved, problems } = await resolveTaskReminderRecipients(executor, task.id);
   // Uyarılar KİMLİK TAŞIMAZ: kapsam dışı bir eş sorumlunun adı yanıtla dışarı
   // sızmamalıdır (ayrıntılı `problems` sunucuda kalır).
   const warnings = summarizeRecipientProblems(problems);
@@ -148,13 +152,15 @@ export async function deliverTaskReminder(executor, {
   }
   const delivered = recipients.filter((_email, index) => states[index] === '2');
   const revalidateRecipient = kind === 'AUTOMATIC' && recovery?.slotKey != null;
-  const recipientAssignments = revalidateRecipient ? reminderRecipientAssignments(rows) : null;
   const previouslyAccepted = delivered.length;
   const daily = settings.consolidationReady ? previous?.daily || { day: '', accepted: 0 } : null;
-  const progress = () => writeRecipientProgress(fingerprint, states, daily);
+  let binding = null, changedRecipients = 0;
+  const progress = () => binding
+    ? writeRecipientProgress(binding.fingerprint, binding.indices.map((index) => states[index] ?? '3'), daily)
+    : writeRecipientProgress(fingerprint, states, daily);
   let failed = states.includes('3') ? { code: 'SMTP_SEND_FAILED' } : null;
   let checkpointFailed = false, failedThisRun = false;
-  let recoveryReason = null;
+  let recoveryReason = null, temporaryRejections = 0;
   let uncertain = states.includes('1'), uncertainThisRun = false, attempted = states.filter((state) => state !== '0').length;
   const checkpoint = () => completeReminderLog(executor, logId, { status: 'PENDING', recipients: delivered,
     failureCode: 'DELIVERY_IN_PROGRESS', progress: progress(), active: true });
@@ -178,6 +184,14 @@ export async function deliverTaskReminder(executor, {
     for (const [index, email] of recipients.entries()) {
       if (states[index] !== '0') continue;
       if (exhausted()) break;
+      if (revalidateRecipient) {
+        const current = await revalidateLegacyRecipients(executor, task, settings, recovery, resolved);
+        recoveryReason = current.reason;
+        if (recoveryReason || exhausted()) break;
+        changedRecipients += skipRemovedRecipients(recipients, states, current.retained);
+        binding = rebindRecipientProgress(recipients, states, current);
+        if (states[index] === '3') continue;
+      }
       // Son belirsizlik taşımadan önce saklanır; süreç kaybı kabul edilmiş olabilecek iletiyi
       // otomatik yeniden gönderime dönüştüremez.
       states[index] = '1';
@@ -187,16 +201,10 @@ export async function deliverTaskReminder(executor, {
         failed = { code: 'UNEXPECTED_ERROR', message: 'Gönderim ilerlemesi kaydedilemedi.' };
         break;
       }
-      if (exhausted()) {
+      if (revalidateRecipient && !matchesLegacySlot(task, settings, recovery)) recoveryReason = 'SLOT_CHANGED';
+      if (recoveryReason || exhausted()) {
         states[index] = '0';
         break;
-      }
-      if (revalidateRecipient) {
-        recoveryReason = await revalidateLegacyRecipient(executor, task, settings, recovery, recipientAssignments);
-        if (recoveryReason || exhausted()) {
-          states[index] = '0';
-          break;
-        }
       }
       attempted += 1;
       if (recovery) recovery.budget.remaining -= 1;
@@ -206,45 +214,53 @@ export async function deliverTaskReminder(executor, {
       } catch {
         sent = { ok: false, code: 'SMTP_SEND_FAILED', deliveryMayHaveEscaped: true };
       }
+      const retry = recovery && retryableSmtpReason(sent, safeReminderFailureCode(sent.code), recovery.signal, 'SCHEDULER');
       if (sent.ok) {
         delivered.push(email);
         states[index] = '2';
         if (daily) recordDailyAcceptance(daily, sent.acceptedAt || new Date());
       } else if (sent.deliveryMayHaveEscaped) { uncertain = true; uncertainThisRun = true; }
-      else if (sent.deliveryMayHaveEscaped === false && ((recovery && (sent.temporaryRejection || sent.recipientTimeout))
-        || (runSignal?.aborted && sent.code === 'SMTP_TIMEOUT'))) {
+      else if (retry || (sent.deliveryMayHaveEscaped === false && runSignal?.aborted && sent.code === 'SMTP_TIMEOUT')) {
         states[index] = '0';
+        if (retry === 'SMTP_TEMPORARY_REJECTION') temporaryRejections += 1;
+        else if (retry) recoveryReason = retry;
       } else { failed = sent; failedThisRun = true; states[index] = '3'; }
-      if (runSignal?.aborted) break;
-      try { await checkpoint(); } catch { checkpointFailed = true; uncertain = true; uncertainThisRun = true; break; }
+      if (runSignal?.aborted || recoveryReason) break;
+      try { await checkpoint(); } catch {
+        checkpointFailed = true;
+        // 0021 öncesi akış tamamlanmamış turun denetim hatasını önceki biçimde bildirir.
+        if (!settings.consolidationReady && states.includes('0')) uncertain = uncertainThisRun = true;
+        break;
+      }
     }
   } finally {
     clearTimeout(timer);
   }
-  if (attempted < recipients.length) {
+  const remainingRecipients = states.filter((state) => state === '0').length;
+  if (remainingRecipients && (checkpointFailed || !temporaryRejections)) {
     warnings.push(checkpointFailed
       ? 'Gönderim ilerlemesi kaydedilemediği için kalan sorumlulara gönderim denenmedi.'
       : 'Gönderim süresi dolduğu için kalan sorumlulara gönderim denenmedi.');
   }
-  const remainingRecipients = states.filter((state) => state === '0').length;
+  if (changedRecipients) warnings.push('Gönderimden önce ataması veya adresi değişen sorumlular atlandı.');
   const acceptedThisRun = delivered.length - previouslyAccepted;
   const finalize = (outcome) => finalizeTaskDelivery(executor, recovery || execution, logId, outcome);
-  if (recoveryReason && ['SLOT_CHANGED', 'RECIPIENT_CHANGED', 'TASK_CHANGED'].includes(recoveryReason)) {
+  if (recoveryReason && ['SLOT_CHANGED', 'TASK_CHANGED'].includes(recoveryReason)) {
     const code = uncertain ? 'MAIL_DELIVERY_UNCERTAIN' : recoveryReason;
     const recorded = await finalize({ status: uncertain ? 'PENDING' : delivered.length ? 'SENT' : 'FAILED',
       recipients: delivered, failureCode: code, progress: progress() });
     return { ok: false, skipped: !uncertain, code, auditFailed: !recorded, acceptedThisRun,
-      deliveryMayHaveEscaped: uncertain, recipientCount: delivered.length, problems, warnings };
+      deliveryMayHaveEscaped: uncertain, recipientCount: delivered.length, temporaryRejections, problems, warnings };
   }
   if (remainingRecipients) {
     const recorded = await finalize({ status: 'PENDING', recipients: delivered,
       failureCode: 'RECIPIENTS_PENDING', progress: progress() });
     const code = uncertainThisRun ? 'MAIL_DELIVERY_UNCERTAIN' : recoveryReason || (!recorded || checkpointFailed
-      ? 'UNEXPECTED_ERROR' : failedThisRun ? failed.code : 'RECIPIENTS_PENDING');
+      ? 'UNEXPECTED_ERROR' : failedThisRun ? failed.code : temporaryRejections ? 'SMTP_TEMPORARY_REJECTION' : 'RECIPIENTS_PENDING');
     return { ok: false, code, retryable: recorded && !uncertainThisRun && !failedThisRun && !checkpointFailed,
-      auditFailed: !recorded, recoveryReason,
-      message: uncertainThisRun ? 'Bazı teslimatların sonucu belirsiz.' : code === 'RECIPIENTS_PENDING'
-        ? 'Denenmeyen alıcılara gönderim sonraki çalıştırmada devam edecek.' : failed?.message || 'Gönderim ilerlemesi kaydedilemedi.', deliveryMayHaveEscaped: uncertainThisRun, recipientCount: delivered.length, acceptedThisRun, remainingRecipients, problems,
+      auditFailed: !recorded, recoveryReason, temporaryRejections,
+      message: pendingRecipientMessage(code, failed), deliveryMayHaveEscaped: uncertainThisRun,
+      recipientCount: delivered.length, acceptedThisRun, remainingRecipients, problems,
       warnings: [...warnings, recorded ? 'Denenmeyen alıcılar sonraki gönderimde devam edecek.' : 'Gönderim ilerlemesi doğrulanamadı.'] };
   }
   if (uncertain) {
@@ -257,13 +273,15 @@ export async function deliverTaskReminder(executor, {
     if (!recorded) warnings.push('Gönderim geçmişi kaydının tamamlandığı doğrulanamadı.');
     const result = {
       ok: false, code, message, deliveryMayHaveEscaped: true, recipientCount: delivered.length,
-      acceptedThisRun, remainingRecipients, auditFailed: !recorded, problems, warnings: [...warnings, message]
+      acceptedThisRun, remainingRecipients, temporaryRejections, auditFailed: !recorded, problems, warnings: [...warnings, message]
     };
     return result;
   }
   if (!delivered.length) {
-    await finalize({ status: 'FAILED', recipients: recipients.slice(0, attempted), failureCode: failed?.code });
-    return { ok: false, code: failed?.code, message: failed?.message, problems, warnings };
+    const skipped = Boolean(changedRecipients && !failed);
+    const code = skipped ? 'RECIPIENT_CHANGED' : failed?.code;
+    const recorded = await finalize({ status: 'FAILED', recipients: recipients.slice(0, attempted), failureCode: code });
+    return { ok: false, skipped, code, temporaryRejections, auditFailed: !recorded, message: failed?.message, problems, warnings };
   }
   if (failed) warnings.push('Bazı sorumlulara hatırlatma iletilemedi.');
 
@@ -272,42 +290,75 @@ export async function deliverTaskReminder(executor, {
   const audited = await finalize({
     status: 'SENT',
     recipients: delivered,
-    failureCode: problems.length || failed ? 'PARTIAL_RECIPIENTS' : null,
+    failureCode: problems.length || failed || changedRecipients ? 'PARTIAL_RECIPIENTS' : null,
     progress: daily ? progress() : null
   });
   return {
     ok: true,
     recipientCount: delivered.length,
     acceptedThisRun,
+    temporaryRejections,
     auditFailed: !audited,
     // Adresler istemciye DÖNMEZ: kişisel veri gereksiz yere tarayıcıya taşınmaz.
     message: `Hatırlatma e-postası ${delivered.length} sorumluya gönderildi.`,
     problems,
-    partial: problems.length > 0 || Boolean(failed),
+    partial: problems.length > 0 || Boolean(failed) || changedRecipients > 0,
     warnings: audited
       ? warnings
       : [...warnings, 'Hatırlatma gönderildi; gönderim geçmişi kaydı güncellenemedi.']
   };
 }
 
-function reminderRecipientAssignments(rows) {
-  return JSON.stringify(rows.map(({ sicil, email }) => [String(sicil), email.trim().toLowerCase()]).sort());
+function pendingRecipientMessage(code, failed) {
+  if (code === 'MAIL_DELIVERY_UNCERTAIN') return 'Bazı teslimatların sonucu belirsiz.';
+  if (code === 'SMTP_TEMPORARY_REJECTION') return 'SMTP sunucusu bazı alıcıları geçici olarak reddetti.';
+  if (code === 'RECIPIENTS_PENDING') return 'Denenmeyen alıcılara gönderim sonraki çalıştırmada devam edecek.';
+  return failed?.message || 'Gönderim ilerlemesi kaydedilemedi.';
 }
 
-async function revalidateLegacyRecipient(executor, task, settings, recovery, assignments) {
+const assignmentKey = ({ sicil, email }) => `${sicil}:${email.toLowerCase()}`;
+
+function matchesLegacySlot(task, settings, recovery) {
+  return evaluateConsolidatedReminder(task, settings, recovery.clockNow()).slotKey === recovery.slotKey;
+}
+
+function skipRemovedRecipients(recipients, states, retained) {
+  let skipped = 0;
+  for (const [index, email] of recipients.entries()) {
+    if (states[index] === '0' && !retained.has(email.toLowerCase())) {
+      states[index] = '3';
+      skipped += 1;
+    }
+  }
+  return skipped;
+}
+
+function rebindRecipientProgress(original, states, { recipients, retained }) {
+  // Kesin kabulü veya belirsiz sonucu taşımayan yeni bir zarf, eski teslimatın kanıtını silebilir.
+  if (!recipients.length || states.some((state, index) => (state === '1' || state === '2')
+    && !retained.has(original[index].toLowerCase()))) return null;
+  if (retained.size === original.length && recipients.length === original.length) return null;
+  const positions = new Map(original.map((email, index) => [email.toLowerCase(), index]));
+  const fingerprint = orderAndFingerprintRecipients(recipients);
+  const indices = recipients.map((email) => retained.has(email.toLowerCase()) ? positions.get(email.toLowerCase()) : undefined);
+  return { fingerprint, indices };
+}
+
+async function revalidateLegacyRecipients(executor, task, settings, recovery, initial) {
   try {
     const current = await loadReminderTask(executor, task.id);
-    if (!current || current.projectId !== task.projectId) return 'TASK_CHANGED';
-    const recipients = await loadReminderRecipientRows(executor, task.id);
-    if (reminderRecipientAssignments(recipients) !== assignments) return 'RECIPIENT_CHANGED';
+    if (!current || current.projectId !== task.projectId) return { reason: 'TASK_CHANGED' };
+    const { recipients, resolved } = await resolveTaskReminderRecipients(executor, task.id);
     const saved = await loadReminderSettings(executor);
-    if (saved.rowVersion !== settings.rowVersion) return 'SETTINGS_CHANGED';
-    const now = recovery.clockNow();
-    return evaluateConsolidatedReminder(current, saved, now).slotKey === recovery.slotKey ? null : 'SLOT_CHANGED';
+    if (saved.rowVersion !== settings.rowVersion) return { reason: 'SETTINGS_CHANGED' };
+    if (!matchesLegacySlot(current, saved, recovery)) return { reason: 'SLOT_CHANGED' };
+    const assigned = new Set(resolved.map(assignmentKey));
+    const retained = new Set(initial.filter((row) => assigned.has(assignmentKey(row))).map(({ email }) => email.toLowerCase()));
+    return { recipients, retained };
   } catch (error) {
-    if (recovery.signal.aborted) return 'REMINDER_RUN_TIMEOUT';
+    if (recovery.signal.aborted) return { reason: 'REMINDER_RUN_TIMEOUT' };
     console.error('[reminders] eski alıcının durumu doğrulanamadı', { code: error?.code || error?.number || null });
-    return 'DATABASE_QUERY_FAILED';
+    return { reason: 'DATABASE_QUERY_FAILED' };
   }
 }
 
@@ -510,7 +561,7 @@ export async function runAutomaticReminders(executor, {
   let skipped = 0;
   let failed = 0;
   let partial = 0;
-  let deferred = 0, legacyDeferredUnknown = 0, auditFailures = 0, reason = null;
+  let deferred = 0, legacyDeferredUnknown = 0, auditFailures = 0, temporaryRejections = 0, reason = null;
   const deferFrom = (index) => {
     if (!recovery) return;
     for (const task of candidates.slice(index)) {
@@ -642,6 +693,7 @@ export async function runAutomaticReminders(executor, {
         recovery: recovery ? { ...recovery, slotKey: evaluation.slotKey } : null
       });
       deferred += delivery.remainingRecipients || 0;
+      temporaryRejections += delivery.temporaryRejections || 0;
       if (delivery.auditFailed) auditFailures += 1;
       if (delivery.ok) {
         sent += 1;
@@ -690,8 +742,11 @@ export async function runAutomaticReminders(executor, {
   }
 
   if (signal?.aborted) reason ||= 'REMINDER_RUN_TIMEOUT';
+  const retryReason = temporaryRejections ? 'SMTP_TEMPORARY_REJECTION' : null;
   return reminderRunOutcome({
     enabled: true, evaluated: candidates.length, sent, skipped, failed, partial, results,
-    ...(recovery ? { deferred, legacyDeferredUnknown, auditFailures } : {}), ...(reason ? { ok: false, reason } : {})
+    ...(recovery ? { deferred, legacyDeferredUnknown, auditFailures, interrupted: reason != null } : {}),
+    ...(retryReason ? { failureCodes: { [retryReason]: temporaryRejections } } : {}),
+    ...(reason || retryReason ? { ok: false, reason: reason || retryReason } : {})
   });
 }

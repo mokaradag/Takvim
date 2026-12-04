@@ -6,7 +6,7 @@ import {
 } from '../../domain/reminders/reminderPolicy.js';
 import { resolveReminderRecipients } from '../../domain/reminders/reminderRecipients.js';
 import {
-  MAX_CONSOLIDATED_EMAIL_TASKS, renderConsolidatedReminder
+  consolidatedTemplateCanFit, MAX_CONSOLIDATED_EMAIL_TASKS, renderConsolidatedReminder
 } from '../../domain/reminders/consolidatedReminderTemplate.js';
 import { reminderRunOutcome, safeReminderFailureCode } from '../../domain/reminders/reminderRunOutcome.js';
 import { renderReminderPreview } from '../../domain/reminders/reminderPreview.js';
@@ -30,8 +30,9 @@ function add(counts, reason, n = 1) {
 
 const slotRef = (id, sicil) => `${id}:${sicil}`;
 const MAX_LEGACY_RECOVERIES = 20;
+const SCAN_ISSUES = ['REMINDER_RUN_LIMIT', 'REMINDER_SCAN_TIMEOUT', 'DATABASE_QUERY_FAILED'];
 const emptyPlan = () => ({
-  groups: [], legacy: [], summary: {
+  groups: [], legacy: [], unrenderableRecipients: new Set(), scanFailureCodes: {}, summary: {
     evaluated: 0, eligibleTasks: 0, deliverableTasks: 0, recipients: 0, expectedEmails: 0, associations: 0,
     alreadyProcessed: 0, missingRecipients: 0, deferred: 0, legacyDeferred: 0, legacyDeferredUnknown: 0,
     categories: {}, skippedReasons: {}
@@ -135,6 +136,8 @@ function plannedEmailCount(plan, groups) {
   }
   plan.groups = [...groups.values()].sort((a, b) =>
     a.tasks[0].lastAttemptAt.localeCompare(b.tasks[0].lastAttemptAt) || a.sicil - b.sicil);
+  for (const sicil of groups.keys()) plan.unrenderableRecipients.delete(sicil);
+  plan.renderFailures = plan.unrenderableRecipients.size;
   plan.summary.recipients = groups.size;
   plan.summary.deferred += plan.summary.legacyDeferred;
   const messageLimit = availableGroupMessages(plan);
@@ -212,12 +215,13 @@ async function planCandidatePage(executor, candidates, settings, now, clock, aut
 function mergePage(plan, groups, page) {
   const { summary } = plan;
   const report = page.summary;
-  for (const name of ['evaluated', 'eligibleTasks', 'deliverableTasks', 'associations', 'alreadyProcessed', 'missingRecipients']) {
+  for (const name of ['evaluated', 'eligibleTasks', 'deliverableTasks', 'associations', 'alreadyProcessed', 'missingRecipients',
+    'legacyDeferred', 'legacyDeferredUnknown']) {
     summary[name] += report[name];
   }
   mergeCounts(summary.categories, report.categories);
   mergeCounts(summary.skippedReasons, report.skippedReasons);
-  plan.renderFailures = (plan.renderFailures || 0) + (page.renderFailures || 0);
+  for (const sicil of page.unrenderableRecipients) plan.unrenderableRecipients.add(sicil);
   const available = MAX_LEGACY_RECOVERIES - plan.legacy.length;
   plan.legacy.push(...page.legacy.slice(0, available));
   deferLegacy(page.legacy.slice(available), summary, 'legacyDeferred');
@@ -232,18 +236,18 @@ function mergePage(plan, groups, page) {
   }
 }
 
-function pageCapacity(summary, policyCount) {
+function policyCapacity(policyCount, index) {
   const { tasks, associations } = CONSOLIDATED_RUN_LIMITS;
   return {
-    tasks: Math.min(tasks - summary.deliverableTasks, Math.floor(tasks / policyCount)),
-    associations: Math.min(associations - summary.associations, Math.floor(associations / policyCount))
+    tasks: Math.floor((tasks + index) / policyCount),
+    associations: Math.floor((associations + index) / policyCount)
   };
 }
 
 async function boundedCandidatePage(executor, candidates, { settings, now, clock, capacity }) {
   for (let count = candidates.length; count > 0; count = Math.floor(count / 2)) {
     const page = await planCandidatePage(executor, candidates.slice(0, count), settings, now, clock, true);
-    if (!page.error) excludeUnrenderableGroups(page, settings, clock.today);
+    if (!page.error) excludeUnrenderableGroups(page, settings);
     if (!page.error && page.summary.deliverableTasks <= capacity.tasks && page.summary.associations <= capacity.associations) {
       return { page, count };
     }
@@ -251,51 +255,73 @@ async function boundedCandidatePage(executor, candidates, { settings, now, clock
   return null;
 }
 
-async function advanceCandidatePhase(executor, plan, groups, phase, context) {
+async function scanCandidatePage(pool, phase, context) {
   const { settings, now, capacity } = context;
-  const candidates = await loadConsolidatedCandidates(executor, settings, now, phase.overdue, phase.cursor);
-  if (!candidates.length) return 'complete';
-  const result = await boundedCandidatePage(executor, candidates, context);
-  if (!result) return 'REMINDER_RUN_LIMIT';
-  mergePage(plan, groups, result.page);
-  phase.cursor = candidates[result.count - 1];
-  return result.count === candidates.length && candidates.length < REMINDER_CANDIDATE_PAGE_SIZE ? 'complete' : null;
-}
-
-async function scanCandidatePage(pool, plan, groups, phase, context, initialPhaseMs) {
-  // İlk sayfaya pay ayırmak, yavaş bir ilkenin diğerini her turda engellemesini önler.
-  const firstPage = !phase.cursor && initialPhaseMs ? probeDeadline(initialPhaseMs) : null;
   const { scanSignal } = context;
-  const signal = firstPage ? AbortSignal.any([scanSignal, firstPage.signal]) : scanSignal;
+  const executor = boundedExecutor(pool, scanSignal);
   try {
-    return await advanceCandidatePhase(boundedExecutor(pool, signal), plan, groups, phase, context);
+    const candidates = await loadConsolidatedCandidates(executor, settings, now, phase.overdue, phase.cursor);
+    if (!candidates.length) return {};
+    const result = await boundedCandidatePage(executor, candidates, { ...context, capacity });
+    if (!result) return { reason: 'REMINDER_RUN_LIMIT' };
+    const complete = result.count === candidates.length && candidates.length < REMINDER_CANDIDATE_PAGE_SIZE;
+    return { page: result.page, next: complete ? null : { ...phase, cursor: candidates[result.count - 1] } };
   } catch (error) {
-    if (signal.aborted) return 'REMINDER_SCAN_TIMEOUT';
+    if (scanSignal.aborted) return { reason: 'REMINDER_SCAN_TIMEOUT' };
     console.error('[reminders] aday taraması kesildi', { code: error?.code || error?.number || null });
-    return 'DATABASE_QUERY_FAILED';
-  } finally {
-    firstPage?.close();
+    return { reason: 'DATABASE_QUERY_FAILED' };
   }
 }
 
-async function scanCandidatePhases(pool, plan, groups, context) {
-  const { settings, clock, scanSignal, scanMs } = context;
+function candidatePhases(settings, clock, summary) {
   const phases = [];
   if (settings.automaticEnabled) phases.push({ overdue: false });
   if (settings.overdueEnabled) {
     if (clock.hour >= OVERDUE_DELIVERY_HOUR) phases.push({ overdue: true });
-    else plan.summary.overdueWaiting = true;
+    else summary.overdueWaiting = true;
   }
-  const initialPhaseMs = phases.length > 1 ? Math.floor(scanMs / phases.length) : 0;
-  while (phases.length && !scanSignal.aborted) {
-    const phase = phases.shift();
-    const capacity = pageCapacity(plan.summary, phases.length + 1);
-    const result = await scanCandidatePage(pool, plan, groups, phase, { ...context, capacity }, initialPhaseMs);
-    if (!result) phases.push(phase);
-    else if (result === 'REMINDER_RUN_LIMIT') plan.incomplete ||= result;
-    else if (result !== 'complete') plan.incomplete = result;
+  return phases;
+}
+
+function recordScanIssue(plan, reason) {
+  add(plan.scanFailureCodes, reason);
+  if (SCAN_ISSUES.indexOf(reason) > SCAN_ISSUES.indexOf(plan.incomplete)) plan.incomplete = reason;
+}
+
+async function scanPolicy(pool, plan, groups, phase, context, limit) {
+  const { scanSignal } = context;
+  while (phase && !scanSignal.aborted) {
+    const capacity = { tasks: limit.tasks - plan.summary.deliverableTasks, associations: limit.associations - plan.summary.associations };
+    const { page, next, reason } = await scanCandidatePage(pool, phase, { ...context, capacity });
+    if (reason) return { phase, reason };
+    if (page) mergePage(plan, groups, page);
+    phase = next;
   }
-  if (scanSignal.aborted && plan.incomplete !== 'DATABASE_QUERY_FAILED') plan.incomplete = 'REMINDER_SCAN_TIMEOUT';
+  return phase ? { phase, reason: 'REMINDER_SCAN_TIMEOUT' } : {};
+}
+
+async function collectPolicyPages(pool, phase, context, limit) {
+  const plan = emptyPlan();
+  const groups = new Map();
+  const outcome = await scanPolicy(pool, plan, groups, phase, context, limit);
+  plan.groups = [...groups.values()];
+  return { plan, ...outcome };
+}
+
+async function scanCandidatePhases(pool, plan, groups, context) {
+  const { settings, clock, scanSignal } = context;
+  const phases = candidatePhases(settings, clock, plan.summary);
+  // İlkeler sayfalarını ortak sürede bağımsız ilerletir. Sonuçlar ilke sırasıyla birleştirilir.
+  const scans = await Promise.all(phases.map((phase, index) => collectPolicyPages(pool, phase, context, policyCapacity(phases.length, index))));
+  for (const scan of scans) mergePage(plan, groups, scan.plan);
+  for (const scan of scans) {
+    let { reason } = scan;
+    if (reason === 'REMINDER_RUN_LIMIT' && phases.length > 1 && !scanSignal.aborted) {
+      ({ reason } = await scanPolicy(pool, plan, groups, scan.phase, context, CONSOLIDATED_RUN_LIMITS));
+    }
+    if (reason) recordScanIssue(plan, reason);
+  }
+  if (scanSignal.aborted && !plan.scanFailureCodes.REMINDER_SCAN_TIMEOUT) recordScanIssue(plan, 'REMINDER_SCAN_TIMEOUT');
 }
 
 async function loadAutomaticPlan(pool, settings, now, signal, scanMs) {
@@ -304,7 +330,7 @@ async function loadAutomaticPlan(pool, settings, now, signal, scanMs) {
   const clock = reminderBusinessClock(now);
   const scan = probeDeadline(scanMs);
   try {
-    await scanCandidatePhases(pool, plan, groups, { settings, now, clock, scanSignal: AbortSignal.any([signal, scan.signal]), scanMs });
+    await scanCandidatePhases(pool, plan, groups, { settings, now, clock, scanSignal: AbortSignal.any([signal, scan.signal]) });
   } finally {
     scan.close();
   }
@@ -343,7 +369,7 @@ export async function simulateReminderRun(pool, settings, now = new Date()) {
     } else plan.summary.expectedEmails += 1;
   }
   return { ...plan.summary, ok: !plan.incomplete, reason: plan.incomplete || null, scanIncomplete: Boolean(plan.incomplete),
-    settingsVersion: settings.rowVersion ?? null, legacyResumable: plan.legacy.length };
+    failureCodes: plan.scanFailureCodes, settingsVersion: settings.rowVersion ?? null, legacyResumable: plan.legacy.length };
 }
 
 const SMTP_CONFIGURATION_FAILURES = new Set([
@@ -389,7 +415,7 @@ async function abandonUnsentClaim(pool, claim) {
   }
 }
 
-function retryableSmtpReason(delivery, reason, signal, trigger) {
+export function retryableSmtpReason(delivery, reason, signal, trigger) {
   if (delivery.ok || delivery.deliveryMayHaveEscaped !== false) return null;
   if (signal.aborted || reason === 'REMINDER_RUN_TIMEOUT') return 'REMINDER_RUN_TIMEOUT';
   if (delivery.recipientTimeout) return trigger === 'BULK' ? null : 'SMTP_TEMPORARY_REJECTION';
@@ -440,24 +466,20 @@ function renderGroup(group, tasks, settings, today, link, automatic) {
   }
 }
 
-function excludeUnrenderableGroups(page, settings, today) {
+function excludeUnrenderableGroups(page, settings) {
   const tasks = new Set();
-  const link = outlookApplicationLink();
-  const unrenderable = new Set();
-  for (const group of page.groups) {
-    // İlk eşleşme tek başına hazırlanamıyorsa gönderimde aynı grubu durdurur.
-    const retained = group.tasks.findIndex((task) => renderGroup(group, [task], settings, today, link, true).message.ok);
-    const skipped = retained < 0 ? group.tasks.length : retained;
-    if (skipped) {
-      page.summary.associations -= skipped;
-      add(page.summary.skippedReasons, 'REMINDER_RENDER_TOO_LARGE', skipped);
-      group.tasks = group.tasks.slice(skipped);
+  const unrenderable = page.unrenderableRecipients;
+  const template = { subject: settings.consolidatedSubject, body: settings.consolidatedBody };
+  page.groups = page.groups.filter((group) => {
+    if (!consolidatedTemplateCanFit(template, group.name)) {
+      unrenderable.add(group.sicil);
+      page.summary.associations -= group.tasks.length;
+      add(page.summary.skippedReasons, 'REMINDER_RENDER_TOO_LARGE', group.tasks.length);
+      return false;
     }
-    if (!group.tasks.length) unrenderable.add(group.sicil);
     for (const task of group.tasks) tasks.add(task.id);
-  }
-  if (unrenderable.size) page.groups = page.groups.filter((group) => !unrenderable.has(group.sicil));
-  page.renderFailures = unrenderable.size;
+    return true;
+  });
   page.summary.deliverableTasks = tasks.size;
 }
 
@@ -546,7 +568,10 @@ function recordGroupOutcome(report, uniqueTasks, outcome) {
   if (stop) report.stopReason = reason;
   if (deferred) {
     report.deferred += tasks.length;
-    if (!stop) report.retryReason = reason;
+    if (!stop) {
+      report.retryReason = reason;
+      add(report.failureCodes, reason);
+    }
     return;
   }
   if (skipped) {
@@ -607,7 +632,7 @@ async function recoverLegacyProgress(tasks, context, report, allowance) {
 }
 
 function recordLegacyRecovery(report, {
-  results = [], failed = 0, deferred = 0, legacyDeferredUnknown = 0, skipped = 0, partial = 0, auditFailures = 0, reason
+  results = [], failed = 0, deferred = 0, legacyDeferredUnknown = 0, skipped = 0, partial = 0, auditFailures = 0, failureCodes, reason, interrupted
 }) {
   for (const result of results) {
     const accepted = result.acceptedThisRun || 0;
@@ -622,7 +647,11 @@ function recordLegacyRecovery(report, {
   report.legacyDeferredUnknown += legacyDeferredUnknown;
   report.legacySkipped = skipped;
   report.legacyPartial = partial;
-  if (['SETTINGS_CHANGED', 'DATABASE_QUERY_FAILED', 'REMINDER_RUN_TIMEOUT', 'SMTP_NOT_CONFIGURED'].includes(reason)) {
+  if (failureCodes?.SMTP_TEMPORARY_REJECTION) {
+    add(report.failureCodes, 'SMTP_TEMPORARY_REJECTION', failureCodes.SMTP_TEMPORARY_REJECTION);
+    report.retryReason = 'SMTP_TEMPORARY_REJECTION';
+  }
+  if (interrupted || ['SETTINGS_CHANGED', 'DATABASE_QUERY_FAILED', 'REMINDER_RUN_TIMEOUT', 'SMTP_NOT_CONFIGURED'].includes(reason)) {
     report.stopReason = reason;
   }
 }
@@ -652,7 +681,8 @@ function manualSkipReason(report) {
 
 function finishDeliveryPlan(report, plan, { automatic, signal }) {
   if (report.stopReason === 'REMINDER_CLAIM_RELEASE_FAILED') return finishRun(report);
-  if (signal.aborted) return finishRun(report, 'REMINDER_RUN_TIMEOUT');
+  const workIncomplete = [plan.incomplete, report.deferred, report.legacyDeferredUnknown, report.auditFailures].some(Boolean);
+  if (signal.aborted && workIncomplete) return finishRun(report, 'REMINDER_RUN_TIMEOUT');
   if (report.stopReason) return finishRun(report);
   if (!automatic && !report.tasksSent && !report.failed) return finishRun(report, manualSkipReason(report));
   const reason = plan.incomplete || report.retryReason;
@@ -667,18 +697,22 @@ async function sendPlannedReminders(pool, settings, plan, context) {
   const { report, signal, verify } = context;
   const { groups } = plan;
   report.deferred = plan.summary.legacyDeferred;
-  if (verify && (groups.length || plan.legacy.length)) {
+  const readyToClose = plan.legacy.filter(({ associations }) => associations === 0);
+  const needsSmtp = groups.length > 0 || readyToClose.length < plan.legacy.length;
+  const recoveryContext = { ...context, pool };
+  if (verify && needsSmtp) {
     const connection = await verify({ signal });
     if (!connection.ok) {
       report.deferred += countUnattempted(groups, 0);
-      deferLegacy(plan.legacy, report);
+      deferLegacy(plan.legacy.filter(({ associations }) => associations !== 0), report);
+      await recoverLegacyProgress(readyToClose, recoveryContext, report, 0);
       return finishRun(report, signal.aborted ? 'REMINDER_RUN_TIMEOUT' : connection.code);
     }
   }
   // Bekleyen eski alıcıya, yeni gruplar ortak süreyi doldurmadan önce sıra verilir.
-  const allowance = legacyMessageAllowance(groups.length);
+  const allowance = needsSmtp ? legacyMessageAllowance(groups.length) : 0;
   try {
-    await recoverLegacyProgress(plan.legacy, { ...context, pool }, report, allowance);
+    await recoverLegacyProgress(plan.legacy, recoveryContext, report, allowance);
   } catch (error) {
     report.deferred += countUnattempted(groups, 0);
     throw error;
@@ -697,11 +731,12 @@ async function executeReminderPlan(pool, settings, context) {
   Object.assign(report, plan.summary, {
     trigger,
     skipped: Object.values(plan.summary.skippedReasons).reduce((a, b) => a + b, 0),
-    scanIncomplete: Boolean(plan.incomplete)
+    scanIncomplete: Boolean(plan.incomplete),
+    failureCodes: plan.scanFailureCodes
   });
   if (plan.renderFailures) {
     report.failed += plan.renderFailures;
-    report.failureCodes = { REMINDER_RENDER_TOO_LARGE: plan.renderFailures };
+    report.failureCodes.REMINDER_RENDER_TOO_LARGE = plan.renderFailures;
   }
   if (!automatic && plan.groups.length > CONSOLIDATED_RUN_LIMITS.messages) {
     report.deferred = report.associations;

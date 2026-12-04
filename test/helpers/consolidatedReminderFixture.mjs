@@ -8,7 +8,7 @@ const { OVERDUE_REMINDER_PAGE_SQL, UPCOMING_REMINDER_PAGE_SQL, SELECTED_REMINDER
 
 export function deliveryFixture({
   upcoming = [], overdue = [], recipients, processed = new Set(), rejected = new Map(),
-  prior = new Map(), taskAttempts = new Map(), legacy = new Map(), onClaim, onStart, onRelease, onCandidates, failFinalization = false
+  prior = new Map(), taskAttempts = new Map(), legacy = new Map(), onClaim, onStart, onRelease, onCandidates, onFinalize, failFinalization = false
 }) {
   const candidates = [...upcoming, ...overdue];
   const claims = [];
@@ -75,6 +75,7 @@ export function deliveryFixture({
     }
     if (failFinalization) throw new Error('test SQL finalization unavailable');
     assert.ok(params.messageId, 'Sahiplenilen ileti kapatılmalı');
+    onFinalize?.(params);
     finalizations.push({ id: params.messageId, status: params.status });
     acceptanceTimes.push(params.acceptedAt);
     return [];
