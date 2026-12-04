@@ -293,11 +293,14 @@ test('birincil düğme basılıyken dolgu karşıtlığını ve ayrı bir durum 
   assert.equal(bildirimDegeri(globals, '.btn.primary', 'color'), 'var(--accent-fg)');
 });
 
-test('anımsatma anahtarının seçili düğmesi kehribar izinden ayırt edilir', () => {
+test('ayar ve anımsatma anahtarlarının seçili düğmeleri kehribar izinden ayırt edilir', () => {
   const css = read('src/app/styles/features.css');
   const secili = '.reminder-switch input:checked + .reminder-switch-track';
   assert.equal(bildirimDegeri(css, secili, 'background'), 'var(--accent-fill)');
   assert.equal(bildirimDegeri(css, `${secili}::after`, 'background'), 'var(--accent-fg)');
+  const ayarAnahtari = '.settings-switch[aria-checked="true"]';
+  assert.equal(bildirimDegeri(css, ayarAnahtari, 'background'), 'var(--accent-fill)');
+  assert.equal(bildirimDegeri(css, `${ayarAnahtari} span`, 'background'), 'var(--accent-fg)');
   const amber = ACCENT_PRESETS['#f59e0b'];
   assert.ok(contrast(parseColor(amber.fg), parseColor(amber.fill)) >= 3);
 });

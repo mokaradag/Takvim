@@ -18,7 +18,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { waitForServerReady, stopServer } from './browser-check-server.mjs';
-import { darGorevler, darMenu, darRapor, kisaTakvim, klavyeRayi, sentetikBildirim, sentetikLogo, tabloSecimi, ustCubuk } from './kurumsal-arayuz-davranislari.mjs';
+import { ayarAnahtari, darGorevler, darMenu, darRapor, kisaTakvim, klavyeRayi, sentetikBildirim, sentetikLogo, tabloSecimi, ustCubuk } from './kurumsal-arayuz-davranislari.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -80,7 +80,7 @@ const KUMELER = {
   vurgular(liste) {
     for (const tema of ['dark', 'light']) {
       for (const vurgu of Object.keys(VURGU_RENKLERI)) {
-        liste.push(senaryo(`vurgu-${tema}-${vurgu}`, { tema, vurgu, gorunum: 'dizustu', sayfalar: ['ozet', 'veri', 'ayarlar'] }));
+        liste.push(senaryo(`vurgu-${tema}-${vurgu}`, { tema, vurgu, gorunum: 'dizustu', sayfalar: ['ozet', 'veri', 'ayarlar'], dogrula: ayarAnahtari }));
       }
     }
   },

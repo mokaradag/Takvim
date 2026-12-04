@@ -64,7 +64,8 @@ async function denetimKarsitligi(hedef, kural) {
   return hedef.evaluate((el, kural) => {
     const hesaplanan = getComputedStyle(el);
     const renk = kural === 'odak' ? hesaplanan.outlineColor : hesaplanan.backgroundColor;
-    const zemin = getComputedStyle(el.closest('.topbar')).backgroundColor;
+    const yuzey = kural === 'anahtar' ? el.closest('.settings-switch') : el.closest('.topbar');
+    const zemin = getComputedStyle(yuzey).backgroundColor;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const parlaklik = (renkler) => {
       context.clearRect(0, 0, 1, 1);
@@ -79,9 +80,17 @@ async function denetimKarsitligi(hedef, kural) {
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const a = parlaklik([renk]);
-    const b = kural === 'odak' ? parlaklik([zemin]) : parlaklik([zemin, getComputedStyle(el.parentElement).backgroundColor]);
+    const b = kural === 'gosterge' ? parlaklik([zemin, getComputedStyle(el.parentElement).backgroundColor]) : parlaklik([zemin]);
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   }, kural);
+}
+
+export async function ayarAnahtari(page) {
+  const anahtar = page.getByRole('switch', { name: 'Tamamlanan ve kapatılanları göster' });
+  await anahtar.click();
+  assert.equal(await anahtar.getAttribute('aria-checked'), 'true');
+  const oran = await denetimKarsitligi(anahtar.locator('span'), 'anahtar');
+  assert.ok(oran >= 3, `Ayar anahtarının düğmesi seçili izden ayrılmalı (${oran.toFixed(2)}:1).`);
 }
 
 export async function ustCubuk(page) {

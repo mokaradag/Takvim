@@ -1343,9 +1343,9 @@
 .day-expand-panel { width: min(800px, calc(var(--app-viewport-w, 100vw) - 40px)); }
 .settings-switch { width: 42px; height: 24px; padding: 3px; border: 1px solid var(--border-strong); border-radius: 20px; background: var(--bg-elev-2); flex-shrink: 0; transition: background .2s; }
 .settings-switch span { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--text-muted); transition: transform .2s; }
-.settings-switch[aria-checked="true"] { background: var(--accent-indicator); border-color: var(--accent-indicator); }
-.settings-switch[aria-checked="true"] span { transform: translateX(18px); background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
-.settings-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.settings-switch[aria-checked="true"] { background: var(--accent-fill); border-color: var(--accent-fill); }
+.settings-switch[aria-checked="true"] span { transform: translateX(18px); background: var(--accent-fg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
+.settings-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 
 .app[data-view="takvim"] .drawer { width: min(860px, var(--app-viewport-w, 100vw)); }
 @media (prefers-reduced-motion: reduce) { .settings-switch, .settings-switch span { transition: none; } }
