@@ -38,7 +38,7 @@ function invalidResponse() {
 }
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const isDraftId = (value) => typeof value === 'string' && value.length > 0 && value.length <= 128;
+const isDraftId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{24}$/u.test(value);
 
 function isDraftView(draft, expectedId = null) {
   return draft?.sema === STUDIO_DRAFT_VIEW_SCHEMA && isDraftId(draft.kimlik)
@@ -80,14 +80,13 @@ export function loadStudioOptions({ signal } = {}) {
 }
 
 export async function loadStudioDraft(draftId, { signal } = {}) {
-  const requestedAt = Date.now();
   const result = await json(draftPath(draftId), { method: 'GET' }, { signal, timeoutMs: DRAFT_TIMEOUT_MS }, 'taslak');
   if (!result.ok) return result;
   if (!isDraftView(result.taslak, draftId)) return invalidResponse();
-  if (Date.now() >= requestedAt + result.taslak.kalanMs) {
+  if (result.taslak.kalanMs === 0) {
     return { ok: false, code: 'STUDIO_DRAFT_EXPIRED', message: 'Taslağın geçici süresi doldu.' };
   }
-  return { ...result, requestedAt };
+  return { ...result, measuredAt: performance.now() };
 }
 
 export function saveStudioDraft(draftId, body, { signal } = {}) {
@@ -110,7 +109,7 @@ export function approveStudioDraft(draftId, body, { signal } = {}) {
  * Onaylı taslağın Word belgesini indirir. Belge yalnızca bellek içi nesne bağlantısıyla kaydettirilir ve bağlantı
  * tarayıcıya devretme payı sonunda bırakılır; içerik tarayıcı depolamasına yazılmaz.
  */
-export async function downloadStudioDocument(draftId, surum, { signal } = {}) {
+export async function downloadStudioDocument(draftId, surum, { signal, incelemeSurumu } = {}) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
@@ -124,18 +123,27 @@ export async function downloadStudioDocument(draftId, surum, { signal } = {}) {
       method: 'POST',
       cache: 'no-store',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ surum }),
+      body: JSON.stringify({ surum, incelemeSurumu }),
       signal: controller.signal
     });
     const type = String(response.headers.get('content-type') || '');
     if (!response.ok || !type.startsWith('application/vnd.openxmlformats-officedocument.wordprocessingml.document')) {
-      const body = await readErrorBody(response);
-      // Onayın geçersizliğini bildiren sunucu yanıtı iptalden sonra da işlenir.
-      if (body?.error?.code !== 'STUDIO_NOT_APPROVED') checkCancellation();
+      let body;
+      try {
+        body = await readErrorBody(response);
+      } catch (error) {
+        if (response.status === 409) return { ok: false, code: 'STUDIO_EXPORT_RECHECK', message: 'Belge onayı yeniden doğrulanmalı.' };
+        throw error;
+      }
+      if (response.status === 409 && !body?.error?.code) {
+        return { ok: false, code: 'STUDIO_EXPORT_RECHECK', message: 'Belge onayı yeniden doğrulanmalı.' };
+      }
+      if (response.status !== 409) checkCancellation();
       return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Belge indirilemedi.', details: body?.error?.details ?? null };
     }
     const blob = await response.blob();
     checkCancellation();
+    if (blob.size === 0) return invalidResponse();
     const disposition = String(response.headers.get('content-disposition') || '');
     const fileName = /filename="([A-Za-z0-9_.-]{1,120})"/u.exec(disposition)?.[1] || 'Yonetici_Raporu.docx';
     const url = URL.createObjectURL(blob);
@@ -223,7 +231,8 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
       cleanup();
     }
     if (controller.signal.aborted) return cancelledResult();
-    return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Rapor üretimi başlatılamadı.', details: body?.error?.details ?? null };
+    return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Rapor üretimi başlatılamadı.', details: body?.error?.details ?? null,
+      ...(submitted && !body?.error?.code ? recovery() : {}) };
   }
   const parser = createEventStreamParser({ maxEventChars: MAX_EVENT_CHARS, tooLarge: () => new Error('STREAM_EVENT_TOO_LARGE') });
   const reader = response.body.getReader();
@@ -247,7 +256,7 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
         if (event === 'kabul' && draftId === null && isDraftId(payload?.taslakKimligi)) draftId = payload.taslakKimligi;
         if (event === 'asama' && payload) onStage(payload);
         if (event === 'taslak') {
-          return isDraftView(payload?.taslak, draftId) ? { ok: true, taslak: payload.taslak }
+          return isDraftView(payload?.taslak, draftId) ? { ok: true, taslak: payload.taslak, measuredAt: performance.now() }
             : { ...invalidResponse(), ...recovery() };
         }
         if (event === 'hata') {

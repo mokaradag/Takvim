@@ -323,7 +323,7 @@ function finalizePeriod(range, today) {
 }
 
 /** Rapor dönemini tür ve kapanmış dönem kurallarıyla çözer. */
-function resolveReportPeriod(raporTuru, rawDonem, today, closureDay = today) {
+export function resolveReportPeriod(raporTuru, rawDonem, today, closureDay = today) {
   let range = null;
   if (rawDonem === undefined) {
     if (raporTuru === 'haftalik') {

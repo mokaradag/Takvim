@@ -406,8 +406,8 @@ test('kaydı işleyen sunucunun yanıtı kaybolduğunda gezinme aynı belgeyi ç
 
 test('gecikmiş okuma yanıtı süresi dolan taslağı veya gezinme kopyasını açmaz', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
-    let now = Date.now();
-    t.mock.method(Date, 'now', () => now);
+    let elapsed = performance.now();
+    t.mock.method(performance, 'now', () => elapsed);
     const options = await loadStudioOptions({ deps });
     const draft = { ...await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } }), kalanMs: 1000 };
     const delayed = Promise.withResolvers();
@@ -430,8 +430,8 @@ test('gecikmiş okuma yanıtı süresi dolan taslağı veya gezinme kopyasını 
     try {
       assert.equal(reads, 2);
       await reading.promise;
-      now += 1001;
-    } finally { delayed.resolve(Response.json({ taslak: draft })); }
+      elapsed += 1001;
+    } finally { delayed.resolve(failureResponse('STUDIO_DRAFT_EXPIRED', 410)); }
     await setImmediate();
     assert.equal(studio.stage(), 'yapilandir');
     assert.equal(studio.get('onGenerate').hasDraft, false);
@@ -1209,5 +1209,96 @@ test('geciken değişikliksiz kayıt yeni inceleme sürümünü geri almaz', asy
       saveResponse.resolve(failureResponse('DATABASE_UNAVAILABLE', 503));
       await Promise.allSettled([save, review]);
     }
+  });
+});
+
+test('yanıtı kaybolan kayıt doğrulanır ve istek sürerken eklenen metin de kaydedilir', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const committed = Promise.withResolvers();
+    const disconnected = Promise.withResolvers();
+    const versions = [];
+    const studio = studioClient(t, 'kesilen-kayit', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: initial.kimlik }] });
+      if (init.method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        versions.push(body.surum);
+        const durum = await saveStudioDraft({ deps, draftId: initial.kimlik, body });
+        if (versions.length === 1) {
+          committed.resolve();
+          await disconnected.promise;
+          throw new TypeError('Bağlantı kesildi');
+        }
+        return Response.json({ durum });
+      }
+      return Response.json({ taslak: await readStudioDraft({ deps, draftId: initial.kimlik }) });
+    });
+    await setImmediate();
+    const workspace = studio.get('onDocChange');
+    const first = structuredClone(workspace.doc);
+    first.bolumler[0].bloklar[0].parcalar[0].metin = 'Birinci düzenleme.';
+    workspace.onDocChange(first);
+    const pending = workspace.flushSave();
+    await Promise.race([committed.promise, pending.then(() => assert.fail('İlk kayıt beklenmeden tamamlandı.'))]);
+    const second = structuredClone(first);
+    second.bolumler[0].bloklar[0].parcalar[0].metin = 'Birinci ve ikinci düzenleme.';
+    studio.get('onDocChange').onDocChange(second);
+    disconnected.resolve();
+    const saved = await pending;
+    assert.deepEqual(versions, [1, 2]);
+    assert.equal(saved.surum, 3);
+    assert.deepEqual(saved.belge, second);
+    assert.equal(studio.get('onDocChange').documentSaved, true);
+  });
+});
+
+test('gecikmiş taslak okuması yeni yapılandırmayı korur ve taslağa dönüşü sunar', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const reading = Promise.withResolvers();
+    const deferred = Promise.withResolvers();
+    const studio = studioClient(t, 'yapilandirma-ve-taslak', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      reading.resolve();
+      return deferred.promise;
+    });
+    await reading.promise;
+    const form = studio.get('onGenerate');
+    await form.onChange({ ...form.config, kunye: { baslik: 'Yeni yapılandırma' } });
+    deferred.resolve(Response.json({ taslak }));
+    await setImmediate();
+    assert.equal(studio.stage(), 'yapilandir');
+    assert.equal(studio.get('onGenerate').hasDraft, true);
+    assert.equal(studio.get('onGenerate').config.kunye.baslik, 'Yeni yapılandırma');
+    studio.get('onGenerate').onResume();
+    assert.equal(studio.stage(), 'duzenle');
+    assert.equal(studio.get('onDocChange').draft.kimlik, taslak.kimlik);
+  });
+});
+
+test('üretim kurtarması oturum süresi dolduğunda önceki taslağı bırakır', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const id = 'A1b2C3d4E5f6G7h8I9j0K1l2';
+    const studio = studioClient(t, 'uretim-kurtarma-oturum', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts') && init.method === 'GET') return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      if (url.endsWith('/drafts')) return new Response(`event: kabul\ndata: ${JSON.stringify({ taslakKimligi: id })}\n\n`, {
+        headers: { 'content-type': 'text/event-stream' }
+      });
+      if (url.endsWith(id)) return failureResponse('SESSION_REQUIRED', 401);
+      return Response.json({ taslak });
+    });
+    await setImmediate();
+    studio.select('yapilandir');
+    await studio.get('onGenerate').onGenerate();
+    assert.equal(studio.stage(), 'yapilandir');
+    assert.equal(studio.get('onGenerate').hasDraft, false);
+    assert.equal(studio.get('onSelect').availability.duzenle, false);
   });
 });

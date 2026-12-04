@@ -75,7 +75,7 @@ export function ReportsView() {
     </div>
     {studioEnabled && <div role="tabpanel" id="report-panel-executive" aria-labelledby="report-tab-executive" hidden={tab !== 'executive'}>
       {studioVisited && <StudioLazyPanel load={loadExecutiveReportStudio} errorTitle="Stüdyo yüklenemedi"
-        fallback={<div className="ers-loading" role="status"><span className="ers-loading-bar" aria-hidden="true"><span /></span><span>Stüdyo yükleniyor…</span></div>}
+        fallback={<div className="ers-loading" role="status"><progress aria-hidden="true" /><span>Stüdyo yükleniyor…</span></div>}
         panelProps={{ active: tab === 'executive' }} />}
     </div>}
   </div>;

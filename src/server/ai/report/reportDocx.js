@@ -216,8 +216,8 @@ function isCount(value) {
 }
 
 /** Proje kodu → kanıttaki görünen proje adı (görev kanıtlarından); ad yoksa kod kullanılır. */
-function projectNames(pkg) {
-  const names = new Map();
+function projectNames(pkg, projectLabels = {}) {
+  const names = new Map(Object.entries(projectLabels).map(([code, name]) => [code, evidenceText(name)]));
   for (const item of pkg.kanitlar) {
     if (item?.tur === 'gorev' && item.kesit_sonrasi_degisti !== true
       && typeof item.proje === 'string' && typeof item.proje_adi === 'string' && item.proje_adi.trim()
@@ -345,8 +345,8 @@ function completenessLabel(item) {
   return item?.tamlik === 'complete' ? 'Tam' : 'Kısmi';
 }
 
-function buildFacts(pkg) {
-  const names = projectNames(pkg);
+function buildFacts(pkg, projectLabels) {
+  const names = projectNames(pkg, projectLabels);
   const completions = periodCompletions(pkg);
   const open = snapshotMeasure(pkg, 'acik');
   const overdue = snapshotMeasure(pkg, 'geciken');
@@ -593,7 +593,7 @@ const fill = (xml, name, value) => fillTokens(xml, { [name]: value });
 function replaceRun(xml, name, replacement) {
   const token = `{{${name}}}`;
   for (const run of xml.matchAll(/<w:r(?:\s[^>]*?(?<!\/))?>[\s\S]*?<\/w:r>/gu)) {
-    if (run[0].includes(token)) {
+    if (visibleText(run[0].replace(/<!--[\s\S]*?-->/gu, '')).includes(token)) {
       const updated = typeof replacement === 'function' ? replacement(run[0]) : replacement;
       return xml.slice(0, run.index) + updated + xml.slice(run.index + run[0].length);
     }
@@ -674,10 +674,13 @@ function numberingAllocator(stylesXml, numberingXml, documentRels, types) {
       const entry = wordChildren(xml).find((item) => item.name === name);
       return entry ? elementXml(xml, entry) : '';
     };
-    const style = wordChildren(stylesXml).find(({ name, attributes }) =>
-      name === 'w:style' && attributes['w:type'] === 'paragraph' && attributes['w:styleId'] === 'BilginNumaraliMadde');
-    const numPr = style && child(child(elementXml(stylesXml, style), 'w:pPr'), 'w:numPr');
-    const styleNumId = numPr && wordChildren(numPr).find(({ name }) => name === 'w:numId')?.attributes['w:val'];
+    const styles = wordChildren(stylesXml);
+    const numberingStyle = (styleId) => {
+      const style = styles.find(({ name, attributes }) =>
+        name === 'w:style' && attributes['w:type'] === 'paragraph' && attributes['w:styleId'] === styleId);
+      const properties = style ? child(child(elementXml(stylesXml, style), 'w:pPr'), 'w:numPr') : '';
+      return properties ? wordChildren(properties) : [];
+    };
     const { parser, invalid } = templateParser(reason);
     const definitions = new Map();
     let cleanupAt = -1;
@@ -685,9 +688,11 @@ function numberingAllocator(stylesXml, numberingXml, documentRels, types) {
     let depth = 0;
     let numId = null;
     let abstract = null;
-    let levelZero = false;
+    let level = null;
+    let overriddenLevel = null;
+    const overrides = new Map();
     const id = (value) => {
-      if (!/^\d+$/u.test(value ?? '') || !Number.isSafeInteger(Number(value))) invalid();
+      if (!/^\+?\d+$/u.test(value?.trim() ?? '') || !Number.isSafeInteger(Number(value))) invalid();
       return Number(value);
     };
     parser.on('opentag', ({ uri, local, attributes, ns }) => {
@@ -705,32 +710,52 @@ function numberingAllocator(stylesXml, numberingXml, documentRels, types) {
       if (uri === WORD_NS && depth === 1 && local === 'abstractNum') {
         const key = id(wordAttribute('abstractNumId'));
         if (abstracts.has(key)) invalid();
-        abstract = { levels: 0, formats: [], labels: [] };
+        abstract = new Map();
         abstracts.set(key, abstract);
       }
-      if (uri === WORD_NS && depth === 2 && abstract && local === 'lvl' && id(wordAttribute('ilvl')) === 0) {
-        levelZero = true;
-        abstract.levels += 1;
+      if (uri === WORD_NS && depth === 2 && abstract && local === 'lvl') {
+        const index = id(wordAttribute('ilvl'));
+        if (abstract.has(index)) invalid();
+        level = { formats: [], labels: [] };
+        abstract.set(index, level);
       }
-      if (uri === WORD_NS && depth === 3 && levelZero) {
-        if (local === 'numFmt') abstract.formats.push(wordAttribute('val'));
-        if (local === 'lvlText') abstract.labels.push(wordAttribute('val'));
+      if (uri === WORD_NS && depth === 2 && numId !== null && local === 'lvlOverride') {
+        overriddenLevel = id(wordAttribute('ilvl'));
+      }
+      if (uri === WORD_NS && depth === 3 && overriddenLevel !== null && local === 'lvl') {
+        const key = `${numId}:${overriddenLevel}`;
+        if (overrides.has(key)) invalid();
+        level = { formats: [], labels: [] };
+        overrides.set(key, level);
+      }
+      if (uri === WORD_NS && level && ((depth === 3 && abstract) || (depth === 4 && overriddenLevel !== null))) {
+        if (local === 'numFmt') level.formats.push(wordAttribute('val'));
+        if (local === 'lvlText') level.labels.push(wordAttribute('val'));
       }
       if (uri === WORD_NS && depth === 2 && numId !== null && local === 'abstractNumId') definitions.set(numId, id(wordAttribute('val')));
       depth += 1;
     });
     parser.on('closetag', () => {
       depth -= 1;
-      if (depth === 2) levelZero = false;
+      if (depth === 3 && overriddenLevel !== null) level = null;
+      if (depth === 2) { level = null; overriddenLevel = null; }
       if (depth === 1) { numId = null; abstract = null; }
       if (depth === 0) insertAt = numberingXml.lastIndexOf('</', parser.position - 1);
     });
     parser.write(numberingXml).close();
     if (cleanupAt >= 0) insertAt = cleanupAt;
-    abstractId = definitions.get(id(styleNumId));
-    const level = abstracts.get(abstractId);
-    if (!level || level.levels !== 1 || level.formats.length !== 1 || level.formats[0] !== 'decimal'
-      || level.labels.length !== 1 || level.labels[0] !== '%1.' || insertAt < 0) invalid();
+    const styleValue = (style, name) => numberingStyle(style).find((item) => item.name === name)?.attributes['w:val'];
+    const decimalId = id(styleValue('BilginNumaraliMadde', 'w:numId'));
+    abstractId = definitions.get(decimalId);
+    const decimal = abstracts.get(abstractId)?.get(0);
+    if (decimalId === 0 || decimal?.formats.length !== 1 || decimal.formats[0] !== 'decimal'
+      || decimal.labels.length !== 1 || decimal.labels[0] !== '%1.' || insertAt < 0) invalid();
+
+    const bulletId = id(styleValue('BilginListeMaddesi', 'w:numId'));
+    const bulletLevel = id(styleValue('BilginListeMaddesi', 'w:ilvl') ?? '0');
+    const bullet = overrides.get(`${bulletId}:${bulletLevel}`) ?? abstracts.get(definitions.get(bulletId))?.get(bulletLevel);
+    if (bulletId === 0 || bullet?.formats.length !== 1 || bullet.formats[0] !== 'bullet'
+      || bullet.labels.length !== 1 || !bullet.labels[0]?.trim()) invalid();
   };
   const requireCapacity = (count) => {
     if (insertAt < 0) load();
@@ -1170,11 +1195,17 @@ function projectTableLayout(templateTable) {
     || headers[0].start >= data[0].start || data[0].start >= total[0].start) {
     fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozet_tablosu');
   }
+  const header = elementXml(templateTable, headers[0]);
+  const headerLabels = wordChildren(header).filter(({ name }) => name === 'w:tc')
+    .map((cell) => visibleText(elementXml(header, cell)).trim());
+  if (headerLabels.join('|') !== 'Proje|Dönemde Tamamlanan|Veri Kapsamı') {
+    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozet_tablosu');
+  }
   const dataRow = elementXml(templateTable, data[0]);
   const totalRow = elementXml(templateTable, total[0]);
   validateTemplateTokens(dataRow, ['SATIR_PROJE', 'SATIR_TAM', 'SATIR_KAPSAM']);
   validateTemplateTokens(totalRow, ['TOPLAM_TAM', 'TOPLAM_KAPSAM']);
-  return { header: elementXml(templateTable, headers[0]), dataRow, totalRow, start: rows[0].start, end: rows.at(-1).end };
+  return { header, dataRow, totalRow, start: rows[0].start, end: rows.at(-1).end };
 }
 
 /** Tablo 1: proje bazında dönemde tamamlanan görevler; şablon veri satırı her proje için çoğaltılır. */
@@ -1217,6 +1248,10 @@ function appendixIntro(pkg, appendix) {
   if (omitted > 0) intro.push(`Paket seçim sınırı nedeniyle ${NUMBER.format(omitted)} görev listede yer almaz.`);
   if (appendix.excludedSnapshot > 0) intro.push(`Veri anından sonra değişen ${NUMBER.format(appendix.excludedSnapshot)} görev, kesit anını yansıtmadığı için listelenmemiştir.`);
   return intro.join(' ');
+}
+
+function appendixCaption(pkg, appendix, periodLabel) {
+  return `Kanıt paketindeki görevler (rapor dönemi: ${periodLabel}; ${NUMBER.format(appendix.rows.length)} görev; veri anı ${formatInstant(pkg.veri_ani)})`;
 }
 
 const APPENDIX_COLUMNS = Object.freeze([
@@ -1444,14 +1479,14 @@ function preparationTime(value) {
  * @param {{ style: object, evidencePackage: object, plan: object, secenekler?: object }} input - Doğrulanmış girdiler.
  * @returns {object} Dondurulmuş sunum modeli.
  */
-export function buildExecutiveReportPresentation({ style, evidencePackage, plan, secenekler = {} }) {
+export function buildExecutiveReportPresentation({ style, evidencePackage, plan, secenekler = {}, projectLabels }) {
   requireStyle(style);
   const contract = validateEvidencePackageContract(evidencePackage);
   if (!contract.ok) fail(REPORT_DOCX_ERROR_CODES.EVIDENCE, 'kanit_paketi');
   if (!reportPlanMatchesEvidence(plan, evidencePackage)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kanit_bagi');
   const pkg = evidencePackage;
   const options = requireOptions(secenekler, style, plan);
-  const facts = buildFacts(pkg);
+  const facts = buildFacts(pkg, projectLabels);
   const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions);
   const period = pkg.istek.donem;
   const periodLabel = formatRange(period.baslangic, period.bitis);
@@ -1500,6 +1535,8 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
       ? {
         baslik: 'Ek A. Kanıt paketindeki görevler',
         giris: appendixIntro(pkg, appendix),
+        sira: table ? 2 : 1,
+        aciklama: appendixCaption(pkg, appendix, periodLabel),
         sutunlar: APPENDIX_COLUMNS.map((column) => column.baslik),
         satirlar: appendix.rows
       }
@@ -1597,6 +1634,14 @@ function replaceCoverBackground(block, coverMedia, chosenCover) {
   return applied ? xml : null;
 }
 
+function optionalUnitRow(table) {
+  const rows = wordChildren(table).filter(({ name }) => name === 'w:tr');
+  const unitRows = rows.filter((row) => placeholdersOf(elementXml(table, row)).includes('BIRIM'));
+  if (unitRows.length !== 1) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_birim_satiri');
+  validateTemplateTokens(elementXml(table, unitRows[0]), ['BIRIM']);
+  return unitRows[0];
+}
+
 const HEADER_LOGO_TAB = /<w:r(?:\s[^>]*)?>\s*<w:tab\s*\/>\s*<\/w:r>/u;
 
 function readTemplateHeader(textPart) {
@@ -1624,6 +1669,9 @@ export function validateExecutiveReportTemplate(template, style) {
   }
   const logoBlock = coverBlocks.find((block) => placeholdersOf(block)[0] === 'KURUM_LOGOSU') ?? '';
   replaceRun(logoBlock, 'KURUM_LOGOSU', (run) => run);
+  const chartBlock = grouped.flatMap(({ blocks }) => blocks).find((block) => placeholdersOf(block)[0] === 'SEKIL_1') ?? '';
+  replaceRun(chartBlock, 'SEKIL_1', (run) => run);
+  optionalUnitRow(coverBlocks.find((block) => placeholdersOf(block)[0] === 'DONEM') ?? '<w:tbl/>');
   const cardTable = grouped.find(({ id }) => id === 'yonetici_degerlendirmesi')?.blocks.find((block) => placeholdersOf(block)[0] === 'G1_DEGER');
   projectTableLayout(grouped.flatMap(({ blocks }) => blocks).find((block) => placeholdersOf(block)[0] === 'SATIR_PROJE'));
   const { cardCells } = cardTemplateLayout(cardTable);
@@ -1646,7 +1694,7 @@ export function validateExecutiveReportTemplate(template, style) {
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header) };
 }
 
-export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {} }) {
+export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, headerLogoEnabled = true }) {
   requireStyle(style);
   if (!Buffer.isBuffer(template)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon');
   const contract = validateEvidencePackageContract(evidencePackage);
@@ -1656,7 +1704,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const options = requireOptions(secenekler, style, plan);
   if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
   const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
-  const facts = buildFacts(pkg);
+  const facts = buildFacts(pkg, projectLabels);
   const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions);
   const subtitle = kunye.altBaslik == null ? scope : requireInputText(kunye.altBaslik, 200);
   const preparer = requireInputText(kunye.hazirlayan, 160);
@@ -1677,7 +1725,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const variant = style.gorseller.kapak_varyantlari[options.kapak];
   // Kapak varyantı hangi logo varyantını kullanacağını stil belgesinde ilan eder; uyumsuz varyant ikame edilmez.
   const coverLogo = requireLogo({ koyu_zemin: logolar?.koyuZemin, acik_zemin: logolar?.acikZemin }[variant.logo_varyanti] ?? null);
-  const headerLogo = requireLogo(logolar?.acikZemin ?? null);
+  const headerLogo = headerLogoEnabled ? requireLogo(logolar?.acikZemin ?? null) : null;
 
   // ---- ilişkiler
   const chosenCover = coverMedia.get(options.kapak);
@@ -1777,19 +1825,22 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           break;
         }
         case 'RAPOR_TURU': {
-          const reportTypeBlock = compactCover ? block.replace('w:before="3600"', 'w:before="1800"') : block;
+          const reportTypeBlock = compactCover ? block.replace('w:before="3600"', 'w:before="600"') : block;
           out.push(fill(reportTypeBlock, name, upperTr(reportType)));
           break;
         }
         case 'RAPOR_BASLIGI':
-          out.push(fill(block, name, title));
+          out.push(compactCover && title.length > 95
+            ? replaceRun(block, name, textRun(title, '<w:rPr><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr>'))
+            : fill(block, name, title));
           break;
         case 'RAPOR_ALT_BASLIGI':
-          out.push(fill(block, name, subtitle));
+          out.push(compactCover && subtitle.length > 105
+            ? replaceRun(block, name, textRun(subtitle, '<w:rPr><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr>'))
+            : fill(block, name, subtitle));
           break;
         case 'DONEM': {
-          const table = unit ? block : block.replace(/<w:tr(?:\s[^>]*)?>[\s\S]*?<\/w:tr>/gu,
-            (row) => row.includes('{{BIRIM}}') ? '' : row);
+          const table = unit ? block : replaceElement(block, optionalUnitRow(block), '');
           out.push(fillTokens(table, {
             DONEM: periodLabel, KAPSAM: scope, HAZIRLAYAN: preparer, HAZIRLANMA_TARIHI: formatIstanbulDay(created),
             VERI_ANI: formatInstant(pkg.veri_ani), ...(unit ? { BIRIM: unit } : {})
@@ -1867,7 +1918,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           const columns = APPENDIX_COLUMNS;
           out.push(`<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>${textRun('Ek A. Kanıt paketindeki görevler')}</w:p>`);
           out.push(narrativeParagraphs(block, [appendixIntro(pkg, appendix)]));
-          out.push(caption(tableNumber, `Kanıt paketindeki görevler (rapor dönemi: ${periodLabel}; ${NUMBER.format(appendix.rows.length)} görev; veri anı ${formatInstant(pkg.veri_ani)})`));
+          out.push(caption(tableNumber, appendixCaption(pkg, appendix, periodLabel)));
           out.push(genericTable(columns, appendix.rows, tablePr.replace(/w:lastRow="1"/u, 'w:lastRow="0"').replace(/w:val="0060"/u, 'w:val="0020"')));
           break;
         }

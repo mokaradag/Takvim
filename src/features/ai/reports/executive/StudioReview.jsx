@@ -22,6 +22,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const [selected, setSelected] = useState(firstPending);
   const sectionSelection = useRef(0);
   const [reviewAdvance, setReviewAdvance] = useState('');
+  const sectionNumbers = new Map(reviewable.map((section, index) => [section.kimlik, sectionNumber(index)]));
   const [mode, setMode] = useState('metin');
   const [showEvidence, setShowEvidence] = useState(false);
   const [statement, setStatement] = useState(false);
@@ -90,14 +91,14 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
     <div className="ers-review-body">
       <nav className="ers-review-nav" aria-label="İncelenecek bölümler">
         <ol>
-          {sections.map((item, index) => {
+          {sections.map((item) => {
             const itemMeta = metaById.get(item.kimlik);
             const empty = !item.bloklar.length;
             return <li key={item.kimlik}>
               <button type="button" className={`ers-review-item${section?.kimlik === item.kimlik ? ' is-active' : ''}${itemMeta?.incelendi ? ' is-reviewed' : ''}`}
                 onClick={() => { sectionSelection.current += 1; setSelected(item.kimlik); setReviewAdvance(''); }}
                 disabled={empty} aria-current={section?.kimlik === item.kimlik ? 'true' : undefined}>
-                <span className="ers-review-check" aria-hidden="true">{itemMeta?.incelendi ? <Icons.Check size={12} /> : sectionNumber(index)}</span>
+                <span className="ers-review-check" aria-hidden="true">{itemMeta?.incelendi ? <Icons.Check size={12} /> : (sectionNumbers.get(item.kimlik) ?? '—')}</span>
                 <span className="ers-review-title">{itemMeta?.baslik}</span>
                 <span className="ers-review-tag">{empty ? 'Kaldırılacak' : itemMeta?.incelendi ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>
               </button>
@@ -150,11 +151,11 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
           <button type="button" className="ers-disclosure-toggle" aria-expanded={showEvidence} onClick={() => setShowEvidence((value) => !value)}>
             <Icons.ChevronDown size={14} aria-hidden="true" /> İlgili yetkili kanıtı {showEvidence ? 'gizle' : 'göster'} ({evidence.length})
           </button>
-          {showEvidence && <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} /></li>)}</ul>}
+          {showEvidence && <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>}
         </section>
         <footer className="ers-review-card-foot">
           {!readOnly && !approved && <button type="button" className="btn" onClick={onEdit}><Icons.Edit size={14} aria-hidden="true" /> Düzenle</button>}
-          <button type="button" className={`ers-review-toggle${meta.incelendi ? ' is-on' : ''}`} onClick={toggleReviewed} disabled={busy || readOnly || approved} aria-pressed={meta.incelendi}>
+          <button type="button" className={`ers-review-toggle${meta.incelendi ? ' is-on' : ''}`} onClick={toggleReviewed} disabled={readOnly} aria-disabled={busy || undefined} aria-pressed={meta.incelendi}>
             {meta.incelendi ? <><Icons.Check size={15} aria-hidden="true" /> İncelendi</> : 'Bu bölümü inceledim'}
           </button>
         </footer>
@@ -164,7 +165,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
         <h4 id="ers-approval-title">{invalid ? 'Geçerli onay yok' : approved ? 'Rapor onaylandı' : 'Son onay'}</h4>
         {invalid ? <p className="ers-hint">Taslak geçersiz olduğu için yeniden oluşturulmalıdır.</p> : approved ? <>
           <p><Icons.Check size={14} aria-hidden="true" /> Sürüm {draft.onay?.surum} · {formatApprovalTime(draft.onay?.an)}</p>
-          <p className="ers-hint">Onay bu sürüme ve kanıt kesitine bağlıdır. Metin değişirse onay kendiliğinden düşer.</p>
+          <p className="ers-hint">Onay bu sürüme ve kanıt kesitine bağlıdır. Metin değişirse veya bölüm incelemesi geri alınırsa onay kendiliğinden düşer.</p>
         </> : <>
           <ul className="ers-approval-checks">
             <li className={allReviewed ? 'is-ok' : ''}>{allReviewed ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Circle size={13} aria-hidden="true" />} Bütün bölümler incelendi</li>

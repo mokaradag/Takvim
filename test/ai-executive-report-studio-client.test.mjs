@@ -3,7 +3,7 @@ import test from 'node:test';
 import { REPORT_REFINEMENT_TIMEOUT_MS } from '../src/domain/ai/report/reportRefinementActions.js';
 import { RICH_TEXT_SCHEMA } from '../src/domain/ai/report/reportRichText.js';
 import { defaultStudioConfig, STUDIO_DRAFT_VIEW_SCHEMA } from '../src/domain/ai/report/reportStudioConfig.js';
-import { discardStudioDraft, downloadStudioDocument, refineStudioDraft, saveStudioDraft, streamStudioGeneration } from '../src/features/ai/reports/executive/studioClient.js';
+import { discardStudioDraft, downloadStudioDocument, loadStudioDraft, refineStudioDraft, saveStudioDraft, streamStudioGeneration } from '../src/features/ai/reports/executive/studioClient.js';
 
 test('istemci: gerekçesiz silme geçerli JSON gönderir ve boş başarı yanıtını doğrulanmış saymaz', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ silindi: true }));
@@ -109,11 +109,11 @@ test('istemci: kesilen hata gövdesini bozuk veya geçerli JSON yanıtından ay�
 test('istemci: aşama işleyicisi iptal edince aynı parçadaki taslağı teslim etmez', async (t) => {
   const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [] };
   const taslak = {
-    kimlik: 'yeni', sema: STUDIO_DRAFT_VIEW_SCHEMA, surum: 1, kalanMs: 60_000,
+    kimlik: 'A1b2C3d4E5f6G7h8I9j0K1l2', sema: STUDIO_DRAFT_VIEW_SCHEMA, surum: 1, kalanMs: 60_000,
     yapilandirma: defaultStudioConfig(), belge: doc, ozgun: doc, bolumler: [], iddialar: [],
     kanitlar: [], revizyonlar: [], rapor: {}, sunum: {}, model: {}
   };
-  const accepted = 'event: kabul\ndata: {"taslakKimligi":"yeni"}\n\n';
+  const accepted = 'event: kabul\ndata: {"taslakKimligi":"A1b2C3d4E5f6G7h8I9j0K1l2"}\n\n';
   const frames = accepted + 'event: asama\ndata: {"asama":"kanit","durum":"basladi"}\n\n'
     + `event: taslak\ndata: ${JSON.stringify({ taslak })}\n\n`;
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(frames, { headers: { 'content-type': 'text/event-stream' } }));
@@ -122,18 +122,28 @@ test('istemci: aşama işleyicisi iptal edince aynı parçadaki taslağı teslim
   assert.equal(result.code, 'REQUEST_CANCELLED');
   assert.equal(result.uncertain, true);
   assert.equal(result.draftId, taslak.kimlik);
-  assert.equal((await streamStudioGeneration({})).taslak.kimlik, 'yeni');
+  assert.equal((await streamStudioGeneration({})).taslak.kimlik, taslak.kimlik);
+  let elapsed = 10;
+  t.mock.method(performance, 'now', () => elapsed);
+  fetch.mock.mockImplementationOnce(async () => {
+    elapsed += 40_000;
+    return Response.json({ taslak: { ...taslak, kalanMs: 20_000 } });
+  });
+  const active = await loadStudioDraft(taslak.kimlik);
+  assert.equal(active.ok, true);
+  assert.equal(active.taslak.kalanMs, 20_000);
+  assert.equal(active.measuredAt, elapsed);
   fetch.mock.mockImplementation(async () => new Response(frames.split('event: taslak')[0], { headers: { 'content-type': 'text/event-stream' } }));
   const incomplete = await streamStudioGeneration({});
   assert.equal(incomplete.code, 'STREAM_INCOMPLETE');
-  assert.equal(incomplete.draftId, 'yeni');
+  assert.equal(incomplete.draftId, 'A1b2C3d4E5f6G7h8I9j0K1l2');
   assert.match(incomplete.message, /Yapılandır/u);
-  for (const unusable of [[], { kimlik: 'yeni' }, { ...taslak, kimlik: 'baska' }]) {
+  for (const unusable of [[], { kimlik: 'A1b2C3d4E5f6G7h8I9j0K1l2' }, { ...taslak, kimlik: 'B1b2C3d4E5f6G7h8I9j0K1l2' }]) {
     fetch.mock.mockImplementation(async () => new Response(accepted + `event: taslak\ndata: ${JSON.stringify({ taslak: unusable })}\n\n`,
       { headers: { 'content-type': 'text/event-stream' } }));
     const invalid = await streamStudioGeneration({});
     assert.equal(invalid.code, 'INVALID_RESPONSE');
-    assert.equal(invalid.draftId, 'yeni');
+    assert.equal(invalid.draftId, 'A1b2C3d4E5f6G7h8I9j0K1l2');
     assert.equal(invalid.uncertain, true);
   }
   const count = fetch.mock.callCount();
@@ -141,4 +151,35 @@ test('istemci: aşama işleyicisi iptal edince aynı parçadaki taslağı teslim
   assert.equal(beforeDispatch.code, 'REQUEST_CANCELLED');
   assert.equal(beforeDispatch.uncertain, undefined);
   assert.equal(fetch.mock.callCount(), count);
+});
+
+test('Word isteği boş belgeyi indirmez ve onay çakışmasının kesilen yanıtını yeniden doğrular', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null, {
+    headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }
+  }));
+  assert.equal((await downloadStudioDocument('taslak', 4, { incelemeSurumu: 7 })).code, 'INVALID_RESPONSE');
+  assert.deepEqual(JSON.parse(fetch.mock.calls[0].arguments[1].body), { surum: 4, incelemeSurumu: 7 });
+
+  const controller = new AbortController();
+  const reading = Promise.withResolvers();
+  fetch.mock.mockImplementation(async (_url, { signal }) => ({
+    ok: false, status: 409, headers: new Headers(),
+    json: () => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      reading.resolve();
+    })
+  }));
+  const pending = downloadStudioDocument('taslak', 4, { signal: controller.signal, incelemeSurumu: 7 });
+  await reading.promise;
+  controller.abort();
+  assert.equal((await pending).code, 'STUDIO_EXPORT_RECHECK');
+});
+
+test('vekil sunucunun HTML hatası üretimin sonucunu kesinleştirmez', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('<html>Vekil hatası</html>', {
+    status: 502, headers: { 'content-type': 'text/html' }
+  }));
+  assert.equal((await streamStudioGeneration({})).uncertain, true);
+  fetch.mock.mockImplementation(async () => Response.json({ error: { code: 'AI_BUSY' } }, { status: 503 }));
+  assert.equal((await streamStudioGeneration({})).uncertain, undefined);
 });

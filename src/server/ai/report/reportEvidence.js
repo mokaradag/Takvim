@@ -1971,6 +1971,11 @@ export async function buildExecutiveReportEvidence({
       }
     }
 
+    const renderedProjectCodes = new Set(scopeCodes);
+    for (const item of evidencePackage.kanitlar) {
+      if (item.tur === 'olcu') for (const code of item.kapsam ?? []) renderedProjectCodes.add(code);
+      if (item.tur === 'gorev' && !item.kesit_sonrasi_degisti) renderedProjectCodes.add(item.proje);
+    }
     // Sunucuya ait yetki ve ölçüm bağlamı model girdisinden ayrı döndürülür (Mimari §5).
     const serverContext = Object.freeze({
       sicil: trustedSicil,
@@ -1982,6 +1987,9 @@ export async function buildExecutiveReportEvidence({
           level: project.accessLevel === 'FULL' ? 'FULL' : (project.readGrant ? 'READ' : 'PARTIAL')
         }))
       ),
+      projectLabels: Object.freeze(Object.fromEntries([...allPackageProjects.values()]
+        .map((project) => [projectLabelOf(project.projectId), project.name])
+        .filter(([code, name]) => name && renderedProjectCodes.has(code)))),
       stats: Object.freeze(turn.stats())
     });
 

@@ -503,7 +503,7 @@
 .ers-editor .ers-prose[contenteditable="true"]:focus { background: color-mix(in oklab, var(--ers-accent-soft) 60%, transparent); box-shadow: inset 0 0 0 1px var(--ers-accent-line); }
 .ers-editor .ers-prose:focus-visible { outline: 2px solid var(--ers-accent-ink); outline-offset: 2px; }
 .ers-prose p { margin: 0 0 11px; }
-.ers-prose h3.ers-subheading { margin: 16px 0 6px; font-size: 16.5px; line-height: 1.35; color: var(--ers-heading); }
+.ers-prose .ers-subheading { margin: 16px 0 6px; font-size: 16.5px; line-height: 1.35; color: var(--ers-heading); }
 .ers-prose .ers-list { margin: 0 0 11px; padding-left: 26px; }
 .ers-prose .ers-list li { margin: 0 0 5px; padding-left: 4px; }
 .ers-prose .ers-list li p { margin: 0; }
@@ -677,7 +677,7 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 }
 .ers-review-toggle:hover:not(:disabled, .is-on) { background: var(--ers-accent-soft); }
 .ers-review-toggle.is-on { border-color: var(--ers-success); background: var(--ers-success); color: var(--ers-success-on-fill); }
-.ers-review-toggle:disabled { opacity: 0.55; cursor: not-allowed; }
+.ers-review-toggle:disabled, .ers-review-toggle[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .ers-approval { position: sticky; top: calc(var(--ers-sticky-top) + 10px); display: flex; flex-direction: column; gap: 12px; padding: 18px; border: 1px solid var(--ers-line); border-radius: var(--ers-radius); background: var(--ers-surface); }
 .ers-approval h4 { margin: 0; font-size: 15px; }
 .ers-approval.is-ready { border-color: var(--ers-accent-line); box-shadow: var(--ers-shadow); }

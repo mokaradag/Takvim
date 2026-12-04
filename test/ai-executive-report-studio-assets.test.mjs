@@ -8,6 +8,8 @@ import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
 const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
+const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+const { load: loadYaml } = await import('js-yaml');
 const { loadStudioAssets, resetStudioAssetsForTests, StudioAssetError } = await import('../src/server/ai/report/reportStudioAssets.js');
 
 test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başarısız yükleme yeniden denenebilir', async (t) => {
@@ -44,6 +46,13 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   await assert.rejects(loadStudioAssets(), { name: 'StudioAssetError', reason: 'stil' });
 
   await writeFile(stylePath, style);
+  const styleModel = loadYaml(style);
+  const repacked = writeOoxmlPackage([...readZipEntries(template)]);
+  assert.deepEqual(validateExecutiveReportTemplate(repacked, styleModel), { supportsHeaderLogo: true });
+  const signed = readZipEntries(template);
+  const numbering = signed.get('word/numbering.xml').toString('utf8');
+  signed.set('word/numbering.xml', Buffer.from(numbering.replace(/w:numId="3"/u, 'w:numId="+3"')));
+  assert.deepEqual(validateExecutiveReportTemplate(writeOoxmlPackage([...signed]), styleModel), { supportsHeaderLogo: true });
   const broken = readZipEntries(template);
   broken.set('[Content_Types].xml', Buffer.from('<Other/>'));
   await writeFile(templatePath, writeOoxmlPackage([...broken]));
@@ -72,6 +81,10 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
     ['word/header1.xml', '{{DONEM}}', 'Dönem'],
     ['word/header1.xml', /<w:r><w:rPr><w:color w:val="595959"\/><\/w:rPr><w:t xml:space="preserve">\{\{DONEM\}\}<\/w:t><\/w:r>/u, '<!-- {{DONEM}} -->'],
     ['word/document.xml', '<w:r><w:t xml:space="preserve">{{KURUM_LOGOSU}}</w:t></w:r>', '<!-- {{KURUM_LOGOSU}} -->'],
+    ['word/document.xml', '<w:r><w:t xml:space="preserve">{{SEKIL_1}}</w:t></w:r>', '<!-- {{SEKIL_1}} -->'],
+    ['word/document.xml', /\{\{HAZIRLAYAN\}\}([\s\S]*?)\{\{BIRIM\}\}/u, '{{HAZIRLAYAN}}{{BIRIM}}$1'],
+    ['word/document.xml', /Dönemde Tamamlanan([\s\S]*?)Veri Kapsamı/u, 'Veri Kapsamı$1Dönemde Tamamlanan'],
+    ['word/styles.xml', /(<w:style\b[^>]*w:styleId="BilginListeMaddesi"[^>]*>[\s\S]*?<w:numId w:val=")2"/u, '$10"'],
     ['word/document.xml', /(<w:p><w:pPr><w:pStyle w:val="Heading1"\/><\/w:pPr><w:r><w:t xml:space="preserve">Riskler, Engeller ve Bağımlılıklar<\/w:t><\/w:r><\/w:p>)(\s*<w:p><w:pPr><w:pStyle w:val="BilginGovde"\/><\/w:pPr><w:r><w:t xml:space="preserve">\{\{RISKLER\}\}<\/w:t><\/w:r><\/w:p>)/u, '$2$1'],
     ['word/numbering.xml', '<w:numFmt w:val="decimal"/>', '<w:numFmt w:val="upperRoman"/>'],
     ['word/numbering.xml', '<w:lvlText w:val="%1."/>', '<w:lvlText w:val="■"/>'],

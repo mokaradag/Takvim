@@ -155,8 +155,8 @@ function boundedSignal(signal, timeoutMs = OPTIONS_TIMEOUT_MS) {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-function evidenceDigest(pkg) {
-  return createHash('sha256').update(canonicalJson(pkg)).digest('hex');
+function evidenceDigest(pkg, projectLabels = {}) {
+  return createHash('sha256').update(canonicalJson({ pkg, projectLabels })).digest('hex');
 }
 
 // ------------------------------------------------------------------ kullanılabilirlik ve model
@@ -370,7 +370,7 @@ async function revalidateEntry(entry, deps, signal) {
     signal?.throwIfAborted();
     if (serverContext?.sicil !== entry.sicil || serverContext?.consent !== entry.istek.notlar
       || (entry.yetkiDonemi != null && serverContext.authorizationEpoch !== entry.yetkiDonemi)) return 'yetki';
-    return evidenceDigest(evidencePackage) === entry.kanitOzeti ? 'ok' : 'kanit';
+    return evidenceDigest(evidencePackage, serverContext?.projectLabels) === entry.kanitOzeti ? 'ok' : 'kanit';
   } catch (error) {
     if (isCancellation(error, signal)) throw error;
     if (error instanceof ServerPersistenceError && !(error instanceof AiError) && AUTH_CHANGE_CODES.has(error.code)) return 'yetki';
@@ -399,8 +399,8 @@ function requireValid(entry, status, deps, signal) {
   return live;
 }
 
-function lookup(draftId, sicil, deps) {
-  const found = findStudioDraft(draftId, sicil, deps.now().getTime());
+function lookup(draftId, sicil, deps, now = deps.now().getTime()) {
+  const found = findStudioDraft(draftId, sicil, now);
   if (found.entry) return found.entry;
   switch (found.missing) {
     case 'suresi_doldu':
@@ -609,7 +609,7 @@ function draftView(entry, style, now) {
   }));
   const edited = new Set(editedSectionIds(entry.ozgunBelge, entry.belge));
   const presentation = buildExecutiveReportPresentation({
-    style, evidencePackage: entry.evidencePackage, plan: entry.plan,
+    style, evidencePackage: entry.evidencePackage, plan: entry.plan, projectLabels: entry.projectLabels,
     secenekler: { ...docxOptions(entry), ...(approved ? { onay: 'onaylandi', onayAni: entry.onay.an, taslakSurumu: entry.surum, duzenlenenBolumler: [...edited] } : {}) }
   });
   const planById = new Map(entry.plan.bolumler.map((section) => [section.kimlik, section]));
@@ -787,7 +787,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     stage('kanit', 'basladi');
     const { evidencePackage, serverContext } = await evidenceRequest(entryBase, deps, signal);
     const evidenceContext = {
-      ...entryBase, kanitOzeti: evidenceDigest(evidencePackage), yetkiDonemi: serverContext?.authorizationEpoch ?? null
+      ...entryBase, kanitOzeti: evidenceDigest(evidencePackage, serverContext?.projectLabels), yetkiDonemi: serverContext?.authorizationEpoch ?? null
     };
     stage('kanit', 'tamamlandi');
     stage('plan', 'basladi');
@@ -840,6 +840,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       hazirlayan: preparer.ad,
       birim: preparer.birim,
       evidencePackage,
+      projectLabels: serverContext?.projectLabels,
       plan: written.plan,
       draft: written.draft,
       meta: written.meta,
@@ -859,7 +860,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     stage('taslak', 'tamamlandi');
     return view;
   } catch (error) {
-    if (evidenceFailure && error === evidenceFailure) throw draftInvalidationError('kanit');
+    if (evidenceFailure && error === evidenceFailure) throw generationScopeChanged('kanit');
     throw mapGenerationError(error);
   } finally {
     releaseStudioGeneration(sicil, token);
@@ -949,18 +950,18 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       reviews.push({ section, reviewed: item.incelendi });
     }
   }
+  const changed = nextDocument ? changedAgainst(entry.belge, nextDocument) : [];
+  const committedAt = deps.now().getTime();
+  lookup(draftId, sicil, deps, committedAt);
   let reviewChanged = false;
-  if (nextDocument) {
-    const changed = changedAgainst(entry.belge, nextDocument);
-    if (changed.length) {
-      entry.belge = nextDocument;
-      entry.surum += 1;
-      // İçeriği değişen bölümün incelemesi ve taslağın onayı geçerliliğini yitirir.
-      for (const id of changed) entry.inceleme.delete(id);
-      entry.onay = null;
-      reviewChanged = true;
-      addRevision(entry, reason, changed, deps.now().getTime());
-    }
+  if (changed.length) {
+    entry.belge = nextDocument;
+    entry.surum += 1;
+    // İçeriği değişen bölümün incelemesi ve taslağın onayı geçerliliğini yitirir.
+    for (const id of changed) entry.inceleme.delete(id);
+    entry.onay = null;
+    reviewChanged = true;
+    addRevision(entry, reason, changed, committedAt);
   }
   for (const { section, reviewed } of reviews) {
     if (reviewed) {
@@ -975,7 +976,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     }
   }
   if (reviewChanged) entry.incelemeSurumu += 1;
-  return statusView(entry, deps.now().getTime());
+  return statusView(entry, committedAt);
 }
 
 /**
@@ -1191,13 +1192,15 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
   const sicil = await trustedSicil(deps);
   requireStudio(deps);
   const candidate = lookup(draftId, sicil, deps);
-  if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'surum')) throw invalidRequest('govde');
+  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'incelemeSurumu'].includes(key))) throw invalidRequest('govde');
   requireVersion(candidate, body);
+  if (body.incelemeSurumu !== undefined) requireReviewVersion(candidate, body);
   if (!approvalValid(candidate)) throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   const [assets, logos] = await Promise.all([requireStudioAssets(deps), deps.loadLogos()]);
   const current = lookup(draftId, sicil, deps);
   const entry = requireValid(current, await revalidateEntry(current, deps, signal), deps, signal);
   requireVersion(entry, body);
+  if (body.incelemeSurumu !== undefined) requireReviewVersion(entry, body);
   if (!approvalValid(entry)) throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   const { draft, editedSections } = applyStudioDocument({
     originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage
@@ -1206,6 +1209,8 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
     template: assets.template,
     style: assets.style,
     evidencePackage: entry.evidencePackage,
+    projectLabels: entry.projectLabels,
+    headerLogoEnabled: assets.supportsHeaderLogo !== false,
     plan: entry.plan,
     draft,
     kunye: {

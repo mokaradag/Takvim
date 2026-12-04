@@ -10,8 +10,10 @@ const { TaskTablePagination } = await import('../src/features/tasks/TaskTablePag
 const { SearchableSelect } = await import('../src/components/SearchableSelect.jsx');
 const delay = () => new Promise((resolve) => setTimeout(resolve, 230));
 
-test('Raporlar Bilgin kapalıyken iki klavye erişimli iç sekme sunar ve Performans görünümü bağlı kalır', () => {
-  globalThis.__MERGEN_ROTA_FEATURES__ = { assistant: false };
+test('Raporlar Bilgin kapalıyken iki klavye erişimli iç sekme sunar ve Performans görünümü bağlı kalır', (t) => {
+  const oldDocument = globalThis.document;
+  t.after(() => { if (oldDocument) globalThis.document = oldDocument; else delete globalThis.document; });
+  globalThis.document = { cookie: `${RUNTIME_FEATURES_COOKIE}=disabled; ${STUDIO_FEATURE_COOKIE}=enabled` };
   const view = mountComponent(ReportsView, {});
   try {
     const tab = (id) => findElement(view.output, (node) => node.props?.id === `report-tab-${id}`);
@@ -27,7 +29,7 @@ test('Raporlar Bilgin kapalıyken iki klavye erişimli iç sekme sunar ve Perfor
     assert.equal(findElement(view.output, (node) => node.type === TaskActivitiesView).props.active, true);
     tab('activities').props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }); view.render();
     assert.equal(findElement(view.output, (node) => node.type === TaskActivitiesView).props.active, false);
-  } finally { view.unmount(); delete globalThis.__MERGEN_ROTA_FEATURES__; }
+  } finally { view.unmount(); }
 });
 
 test('Raporlar iki bayrak açıkken Yönetici Raporu sekmesini sunar; Stüdyo yalnızca sekme açılınca bağlanır', (t) => {

@@ -222,6 +222,7 @@ test('boş bloklarla birlikte eski seçim konumu kaybolursa pasaj önerisi belge
     click(button('Bilgin ile düzelt', view.host));
     await act(async () => click(button('Öneri iste', view.host)));
     assert.equal(requests[0]?.secim, 'Mevcut');
+    assert.deepEqual(requests[0]?.secimKonumu, { blok: 0, baslangic: 0 });
     view.render({ ...props, doc: reloadedDoc, documentEpoch: 2 });
     click(button('Öneriyi uygula', view.host));
     assert.match(view.host.querySelector('[role="alert"]').textContent, /Seçili metin öneri istendikten sonra değişti/u);
@@ -357,9 +358,15 @@ test('daralan bağlamsal panel düzeltme kutusunu etkisiz bırakmaz', async () =
       document.dispatchEvent(new Event('selectionchange'));
     });
     act(() => view.host.querySelector('#ers-highlight-input').focus());
+    assert.ok(button('Bilgin ile düzelt', view.host).disabled);
+    act(() => {
+      editor.focus();
+      document.getSelection().setBaseAndExtent(editor.querySelector('p').firstChild, 0, editor.querySelector('p').firstChild, 4);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
     click(button('Bilgin ile düzelt', view.host));
     const backdrop = view.host.querySelector('.ers-modal-backdrop');
-    assert.ok(backdrop.querySelectorAll('input[name="ers-refine-scope"]')[0].checked);
+    assert.equal(backdrop.querySelector('input[name="ers-refine-scope"]:checked')?.parentElement.textContent, 'Seçili metin');
     resize(true);
     assert.equal(backdrop.closest('[inert]'), null);
     assert.equal(panel.hasAttribute('aria-modal'), false);

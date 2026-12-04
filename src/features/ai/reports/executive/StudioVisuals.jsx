@@ -131,7 +131,7 @@ export function RichBlocks({ blocks = [], className = '' }) {
       continue;
     }
     out.push(block.tur === 'alt_baslik'
-      ? <h3 key={index} className="ers-subheading"><Runs runs={block.parcalar} /></h3>
+      ? <h5 key={index} className="ers-subheading"><Runs runs={block.parcalar} /></h5>
       : <p key={index}><Runs runs={block.parcalar} /></p>);
     index += 1;
   }
@@ -238,6 +238,7 @@ export function AppendixTable({ appendix }) {
     <p className="ers-caption">{appendix.giris}</p>
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={appendix.baslik}>
       <table className="ers-table ers-table-dense" aria-label={appendix.baslik}>
+        <caption className="ers-caption">Tablo {appendix.sira}. {appendix.aciklama}</caption>
         <thead><tr>{appendix.sutunlar.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
         <tbody>{appendix.satirlar.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => cellIndex === 0
           ? <th key={cellIndex} scope="row">{cell}</th> : <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>
@@ -264,7 +265,7 @@ export function ReviewDisclosure({ item }) {
 }
 
 /** Yetkili kanıt öğesinin inceleme gösterimi; not metni kayıtlı kullanıcı metni olarak işaretlenir. */
-export function EvidenceItem({ item }) {
+export function EvidenceItem({ item, evidenceById }) {
   return <div className={`ers-ev ers-ev-${item.tur}`}>
     <span className="ers-ev-type"><span className="ers-ev-id">{item.kimlik}</span>{TYPE_LABELS[item.tur] ?? item.tur}</span>
     {item.tur === 'olcu' && <span className="ers-ev-main">{item.etiket}: <strong>{item.deger ?? 'bilinmiyor'}</strong> <span className="ers-ev-meta">{[item.kapsam, item.zaman, item.kismi ? 'kısmi' : null].filter(Boolean).join(' · ')}</span></span>}
@@ -275,7 +276,10 @@ export function EvidenceItem({ item }) {
         item.tamamlandigiProje ? `tamamlandığı proje ${item.tamamlandigiProje}` : null,
         item.gecikmeGun ? `${item.gecikmeGun} gün gecikme` : null].filter(Boolean).join(' · ')}</span>
       {Object.entries({ oncul: 'Öncül', ardil: 'Ardıl' }).map(([key, label]) => item.bagimliliklar?.[key]?.length > 0 &&
-        <span key={key} className="ers-ev-meta">{label}: {item.bagimliliklar[key].join(', ')}
+        <span key={key} className="ers-ev-meta">{label}: {item.bagimliliklar[key].map((id) => {
+          const related = evidenceById?.get(id);
+          return related?.tur === 'gorev' ? `${id} · ${related.baslik}` : id;
+        }).join(', ')}
           {item.bagimliliklar[`${key}_gosterilmeyen_sayi`] ? ` (+${item.bagimliliklar[`${key}_gosterilmeyen_sayi`]} gösterilmeyen)` : ''}</span>)}
       {item.isaretler.length > 0 && <span className="ers-ev-tags">{item.isaretler.map((tag) => <span key={tag}>{tag}</span>)}</span>}
     </>}

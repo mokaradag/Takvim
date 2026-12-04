@@ -143,7 +143,7 @@ export function studioScopeLabel(choices, value) {
 }
 
 /** Yapılandırmanın okunur özeti (seçenek etiketleri sunucu seçeneklerinden çözülür). */
-export function summarizeStudioConfig(config, { options = null, normalized = null } = {}) {
+export function summarizeStudioConfig(config, { options = null, normalized = null, period = normalized?.istek?.donem } = {}) {
   const request = config?.istek ?? {};
   const scopeType = request.kapsam?.tur;
   const choices = options?.kapsam?.[scopeType] ?? [];
@@ -152,10 +152,10 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
   const selectionParts = [];
   if (selection?.oncelik && selection.oncelik !== 'tum') selectionParts.push(STUDIO_LABELS.oncelik[selection.oncelik]);
   if (selection?.odaklar?.length) selectionParts.push(selection.odaklar.map((lens) => STUDIO_LABELS.odaklar[lens]).join(', '));
-  const period = normalized?.istek?.donem;
+  const partialProject = choices.some((choice) => choice.erisim && choice.erisim !== 'tam' && request.kapsam.kimlikler.includes(choice.deger));
   return [
     { kimlik: 'tur', etiket: 'Rapor', deger: `${STUDIO_LABELS.raporTuru[request.rapor_turu] ?? '—'}${period ? ` · ${formatDayRange(period.baslangic, period.bitis)}` : ''}` },
-    { kimlik: 'kapsam', etiket: 'Kapsam', deger: scopeType ? `${STUDIO_LABELS.kapsam[scopeType]}${scopeLabels.length ? `: ${scopeLabels.slice(0, 3).join(', ')}${scopeLabels.length > 3 ? ` +${scopeLabels.length - 3}` : ''}` : ''}` : 'Seçilmedi' },
+    { kimlik: 'kapsam', etiket: 'Kapsam', deger: scopeType ? `${STUDIO_LABELS.kapsam[scopeType]}${scopeLabels.length ? `: ${scopeLabels.slice(0, 3).join(', ')}${scopeLabels.length > 3 ? ` +${scopeLabels.length - 3}` : ''}` : ''}${partialProject ? ' · Kısmi projelerde yalnızca görünür görevler' : ''}` : 'Seçilmedi' },
     { kimlik: 'ayrinti', etiket: 'Ayrıntı', deger: `${STUDIO_LABELS.ayrinti[request.ayrinti ?? 'standart']} · ${STUDIO_LABELS.odak[request.odak ?? 'dengeli']}` },
     { kimlik: 'secim', etiket: 'Anlatı görevleri', deger: selectionParts.length ? selectionParts.join(' · ') : 'Bütün yetkili görevler' },
     { kimlik: 'okur', etiket: 'Okur ve üslup', deger: `${STUDIO_LABELS.hedefKitle[config?.yazim?.hedef_kitle ?? 'ust_yonetim']} · ${STUDIO_LABELS.uslup[config?.yazim?.uslup ?? 'analitik']}` },

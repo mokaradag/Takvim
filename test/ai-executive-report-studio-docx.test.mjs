@@ -223,9 +223,11 @@ test('önizleme: kartlar, tablo ve grafik değerleri ile grafik renkleri Word ç
     const chart = parseDocxXml(xml(chartPart), chartPart);
     assert.deepEqual([...chart.getElementsByTagName('c:dPt')].map((point) => attr(all(point, 'a:srgbClr')[0], 'val')),
       view.sunum.sekil1.noktalar.map(({ renk }) => renk));
-    const values = chart.getElementsByTagName('c:numCache')[0].getElementsByTagName('c:v');
-    assert.deepEqual([...values].map((value) => Number(value.textContent)),
-      view.sunum.sekil1.noktalar.map(({ deger }) => deger));
+    const labels = [...chart.getElementsByTagName('c:cat')[0].getElementsByTagName('c:v')];
+    const values = [...chart.getElementsByTagName('c:numCache')[0].getElementsByTagName('c:v')];
+    assert.equal(labels.length, values.length);
+    assert.deepEqual(labels.map((label, index) => [label.textContent, Number(values[index].textContent)]),
+      view.sunum.sekil1.noktalar.map(({ etiket, deger }) => [etiket, deger]));
   });
 });
 

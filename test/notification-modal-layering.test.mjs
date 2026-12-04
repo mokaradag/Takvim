@@ -599,6 +599,9 @@ test('Her odak tuzağının önceliği yüzeyinin CSS katmanına eşittir', () =
     });
   }
   assert.ok(narrowDrawer?.nodes.some((node) => node.prop === 'z-index' && node.value === 'var(--z-drawer)'));
+  const openDrawerPositions = subjectValues(sheets, 'ers-panel', 'position')
+    .filter(({ at }) => at.includes('.ers-workspace.has-panel'));
+  assert.ok(openDrawerPositions.every(({ value }) => value === 'fixed'), 'açık çekmece sabit konumunu korur');
 });
 
 /* ── Tuzaklar arası klavye ve odak sahipliği ────────────────── */

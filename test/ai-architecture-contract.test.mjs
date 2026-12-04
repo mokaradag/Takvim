@@ -47,9 +47,10 @@ function importsOf(file, source = fs.readFileSync(file, 'utf8')) {
   const imports = [];
   const visit = (node) => {
     if (!node || typeof node.type !== 'string') return;
+    const specifier = node.source?.type === 'TemplateLiteral' && node.source.expressions.length === 0
+      ? node.source.quasis[0].value.cooked : node.source?.value;
     if (['ImportDeclaration', 'ImportExpression', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)
-      && typeof node.source?.value === 'string') {
-      const specifier = node.source.value;
+      && typeof specifier === 'string') {
       const clause = node.type === 'ImportExpression' ? ''
         : source.slice(node.range[0] + 6, node.source.range[0]).replace(/\s+from\s*$/u, '').trim();
       const target = specifier.startsWith('.')
@@ -67,8 +68,8 @@ function importsOf(file, source = fs.readFileSync(file, 'utf8')) {
 }
 
 test('içe aktarma envanteri yorumları atlar ve çalışan JSX içe aktarmalarını sayar', () => {
-  const source = "// import('ornek')\nexport default <button onClick={() => import('etkin')} />;";
-  assert.deepEqual(importsOf(path.join(SRC, 'ornek.jsx'), source).map(({ specifier }) => specifier), ['etkin']);
+  const source = "// import('ornek')\nexport default <button onClick={() => import('etkin')} />; import(`sabit`); import(`dinamik/${ad}`);";
+  assert.deepEqual(importsOf(path.join(SRC, 'ornek.jsx'), source).map(({ specifier }) => specifier), ['etkin', 'sabit']);
 });
 
 const isAiPath = (relativePath) => AI_DIRECTORIES.some((directory) => relativePath.startsWith(`${directory}/`));

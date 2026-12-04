@@ -727,7 +727,7 @@ test('üretim: yazım öncesinde veya sonrasında değişen kanıt kendi nedeniy
         return result;
       };
       await assert.rejects(generate({ ...deps, buildEvidence }),
-        (error) => error.code === 'STUDIO_DRAFT_INVALIDATED' && error.details.neden === 'kanit');
+        (error) => error.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && error.details.neden === 'kanit');
       assert.equal(dispatched, changedOnRead - 2);
       assert.equal(studioStoreStatus().drafts, 0);
     });
@@ -1131,5 +1131,22 @@ test('kadro kırpılırsa yönetici adı korunur; yönetici kendi direktörlük 
     const executiveOptions = await svc.loadStudioOptions({ deps });
     assert.deepEqual(executiveOptions.kapsam.kisi.find(({ deger }) => deger === String(YONETICI)),
       { deger: String(YONETICI), etiket: executive.DisplayName, ust: 'Kendim' });
+  });
+});
+
+test('Word indirmesi aynı belgeye verilen yeni onayı eski inceleme sürümüyle kullanmaz', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const draftId = view.kimlik;
+    const first = await approve(deps, draftId, await reviewAll(deps, draftId, view, view.belge.bolumler));
+    const unreviewed = await svc.saveStudioDraft({ deps, draftId, body: {
+      surum: first.surum, incelemeSurumu: first.incelemeSurumu, inceleme: [{ bolum: view.belge.bolumler[0].kimlik, incelendi: false }]
+    } });
+    const second = await approve(deps, draftId, await reviewAll(deps, draftId, unreviewed, view.belge.bolumler));
+    assert.equal(second.surum, first.surum);
+    assert.ok(second.incelemeSurumu > first.incelemeSurumu);
+    await rejects(svc.exportStudioDraft({ deps, draftId, body: { surum: first.surum, incelemeSurumu: first.incelemeSurumu } }), 'STUDIO_VERSION_CONFLICT');
+    const document = await svc.exportStudioDraft({ deps, draftId, body: { surum: second.surum, incelemeSurumu: second.incelemeSurumu } });
+    assert.equal(document.buffer.subarray(0, 2).toString('latin1'), 'PK');
   });
 });

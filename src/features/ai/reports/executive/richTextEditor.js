@@ -2,7 +2,7 @@ import { baseKeymap, chainCommands, setBlockType, toggleMark } from 'prosemirror
 import { closeHistory, history, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Schema, Slice } from 'prosemirror-model';
-import { liftListItem, splitListItem } from 'prosemirror-schema-list';
+import { splitListItem } from 'prosemirror-schema-list';
 import { AllSelection, EditorState, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
 import { canJoin } from 'prosemirror-transform';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
@@ -33,7 +33,7 @@ export const reportSchema = new Schema({
       marks: '',
       defining: true,
       parseDOM: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((tag) => ({ tag })),
-      toDOM: () => ['h3', { class: 'ers-subheading' }, 0]
+      toDOM: () => ['h5', { class: 'ers-subheading' }, 0]
     },
     bullet_list: {
       group: 'block',
@@ -228,17 +228,26 @@ export function findMatches(doc, query, limit = RICH_TEXT_LIMITS.maxDocumentChar
 }
 
 function findPlugin() {
+  let previousDoc;
+  let previousQuery;
+  let previousLiteral;
+  let matches = [];
   return new Plugin({
     key: findKey,
     state: {
-      init: () => ({ query: '', active: -1 }),
+      init: () => ({ query: '', active: -1, literal: false }),
       apply: (tr, value) => tr.getMeta(findKey) ?? value
     },
     props: {
       decorations(state) {
         const { query, active, literal } = findKey.getState(state);
         if (!query) return null;
-        const matches = findMatches(state.doc, query, undefined, literal);
+        if (state.doc !== previousDoc || query !== previousQuery || literal !== previousLiteral) {
+          previousDoc = state.doc;
+          previousQuery = query;
+          previousLiteral = literal;
+          matches = findMatches(state.doc, query, undefined, literal);
+        }
         const decorated = matches.slice(0, 500).map((match, index) => [match, index === active]);
         if (active >= 500 && matches[active]) decorated.push([matches[active], true]);
         return DecorationSet.create(state.doc, decorated.map(([match, selected]) => Decoration.inline(match.from, match.to, {
@@ -250,6 +259,8 @@ function findPlugin() {
 }
 
 export function setFindQuery(view, query, active = -1, literal = false) {
+  const previous = findKey.getState(view.state);
+  if (previous.query === query && previous.active === active && previous.literal === literal) return;
   view.dispatch(view.state.tr.setMeta(findKey, { query, active, literal }).setMeta('addToHistory', false));
 }
 
@@ -261,7 +272,7 @@ export function replaceMatch(view, match, replacement, isValid = validEditorDocu
   const marks = state.doc.resolve(match.from).marksAcross(state.doc.resolve(match.to)) ?? [];
   const tr = text ? state.tr.replaceWith(match.from, match.to, reportSchema.text(text, marks)) : state.tr.delete(match.from, match.to);
   if (!isValid(tr.doc)) return false;
-  view.dispatch(tr);
+  view.dispatch(closeHistory(tr));
   return view.state !== state;
 }
 
@@ -398,7 +409,7 @@ const contiguousLists = new Plugin({
 });
 
 export function toggleListCommand(kind) {
-  const target = kind === 'numara' ? orderedList : bulletList;
+  const target = kind === 'paragraf' ? null : kind === 'numara' ? orderedList : bulletList;
   return (state, dispatch) => {
     const { selection, doc } = state;
     const { empty, anchor, head } = selection;
@@ -411,7 +422,8 @@ export function toggleListCommand(kind) {
     const last = previousEnd && previousEnd.pos >= $from.pos ? previousEnd : $to;
     const firstIndex = $from.index(0);
     const lastIndex = last.index(0);
-    const lift = firstIndex === lastIndex && state.doc.child(firstIndex).type === target;
+    const lift = !target || (firstIndex === lastIndex && state.doc.child(firstIndex).type === target);
+    if (!target && !doc.content.cut($from.before(1), last.after(1)).content.some((block) => block.type !== paragraph)) return false;
     const items = [];
     let before = null;
     let after = null;
@@ -461,20 +473,19 @@ export function setBlockCommand(kind) {
       });
       return fits && setBlockType(heading)(state, dispatch, view);
     }
-    if (listTypeAt(state)) return liftListItem(listItem)(state, dispatch, view);
-    return setBlockType(paragraph)(state, dispatch, view);
+    return toggleListCommand('paragraf')(state, dispatch, view);
   };
 }
 
 /** Biçimi temizle: seçimdeki biçim işaretlerini kaldırır, alt başlığı paragrafa çevirir. */
 export function clearFormattingCommand(state, dispatch) {
-  const { from, to } = state.selection;
   if (!dispatch) return true;
-  let tr = state.tr;
-  for (const type of Object.values(MARK_BY_NAME)) tr = tr.removeMark(from, to, type);
-  tr = tr.setBlockType(from, to, paragraph);
-  tr.setStoredMarks([]);
-  dispatch(tr);
+  const clearMarks = (tr) => {
+    for (const type of Object.values(MARK_BY_NAME)) tr.removeMark(tr.selection.from, tr.selection.to, type);
+    dispatch(tr.setStoredMarks([]));
+  };
+  if (!setBlockCommand('paragraf')(state, clearMarks)) clearMarks(state.tr);
+  return true;
   return true;
 }
 
@@ -533,6 +544,21 @@ export function transformPastedHTML(html, ownerDocument = document) {
     if (container !== target) pendingBreaks.delete(target);
     for (let child = node.lastChild; child; child = child.previousSibling) {
       stack.push({ node: child, target: container, marks: nextMarks });
+    }
+  }
+  for (const pre of output.content.querySelectorAll('pre')) {
+    const lines = pre.textContent.split(/\r\n?|\n/u);
+    if (lines.length > 2 * RICH_TEXT_LIMITS.maxBlocksPerSection + 1) return '';
+    const paragraphs = lines.map((line) => {
+      const paragraph = ownerDocument.createElement('p');
+      paragraph.textContent = line;
+      return paragraph;
+    });
+    pre.replaceWith(...paragraphs);
+  }
+  for (const item of output.content.querySelectorAll('li')) {
+    for (const block of Array.from(item.children).filter((child) => !['ol', 'ul', 'strong', 'em', 'u'].includes(child.localName))) {
+      block.replaceWith(ownerDocument.createTextNode(' '), ...block.childNodes, ownerDocument.createTextNode(' '));
     }
   }
   if (slice && output.content.firstElementChild) {
@@ -644,7 +670,7 @@ export function createSectionEditor(mount, {
       return value.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars ? value.replace(/\r\n?/gu, '\n') : '';
     },
     handlePaste(current, _event, slice) {
-      if (slice.size <= 0) return true;
+      if (slice.size <= 0 || !slice.content.textBetween(0, slice.content.size).trim()) return true;
       const candidate = current.state.tr.replaceSelection(slice).doc;
       if (withinLiveBlockLimit(candidate) && canPaste(candidate)) return false;
       onPasteLimit?.();

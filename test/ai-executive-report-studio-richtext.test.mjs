@@ -7,7 +7,7 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { baseKeymap } from 'prosemirror-commands';
 import { DOMParser } from 'prosemirror-model';
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { AllSelection, EditorState, TextSelection } from 'prosemirror-state';
 import {
   draftToRichTextDocument,
   RICH_TEXT_LIMITS,
@@ -540,12 +540,12 @@ test('normal yazım kanonik başlık sınırını aşamaz; silme ve geri alma ku
   let rejected = 0;
   const metin = 'e' + 'a'.repeat(RICH_TEXT_LIMITS.maxHeadingChars - 1);
   await withSectionEditor([{ tur: 'alt_baslik', parcalar: [{ metin }] }], async (editor) => {
-    const heading = editor.dom.querySelector('h3');
+    const heading = editor.dom.querySelector('h5');
     heading.firstChild.data += 'b';
     await new Promise(setImmediate);
     assert.equal(rejected, 1);
     assert.equal(editor.state.doc.textContent, metin);
-    assert.equal(editor.dom.querySelector('h3').textContent, metin);
+    assert.equal(editor.dom.querySelector('h5').textContent, metin);
     editor.dispatch(editor.state.tr.insertText('\u0301', 2));
     assert.equal(blocksFromDoc(editor.state.doc)[0].parcalar[0].metin, 'é' + metin.slice(1));
     editor.dispatch(editor.state.tr.delete(3, 4));
@@ -651,10 +651,48 @@ test('değiştirme canlı belgeye uygulanmayan boşluklar için başarı bildirm
 test('tarayıcıdaki sınır dışı yazım reddedilince gözlemci metni geri çizer', async () => {
   let rejected = 0;
   await withSectionEditor([{ tur: 'alt_baslik', parcalar: [{ metin: 'Sınırdaki başlık' }] }], async (editor) => {
-    editor.dom.querySelector('h3').firstChild.data += 'x'.repeat(201);
+    editor.dom.querySelector('h5').firstChild.data += 'x'.repeat(201);
     await Promise.resolve();
     assert.equal(rejected, 1);
     assert.equal(editor.state.doc.textContent, 'Sınırdaki başlık');
-    assert.equal(editor.dom.querySelector('h3').textContent, 'Sınırdaki başlık');
+    assert.equal(editor.dom.querySelector('h5').textContent, 'Sınırdaki başlık');
   }, { onChangeLimit: () => { rejected += 1; } });
+});
+
+test('karma seçimde paragraf ve biçimi temizle komutları bütün seçili liste maddelerini dönüştürür', () => {
+  const blocks = [
+    { tur: 'paragraf', parcalar: [{ metin: 'Giriş', kalin: true }] },
+    { tur: 'numara', parcalar: [{ metin: 'Bir', italik: true }] },
+    { tur: 'numara', parcalar: [{ metin: 'İki' }] },
+    { tur: 'alt_baslik', parcalar: [{ metin: 'Sonuç' }] }
+  ];
+  for (const command of [setBlockCommand('paragraf'), clearFormattingCommand]) {
+    let state = EditorState.create({ doc: docFromBlocks(blocks) });
+    const dispatch = (tr) => { state = state.apply(tr); };
+    dispatch(state.tr.setSelection(new AllSelection(state.doc)));
+    assert.equal(command(state, dispatch), true);
+    assert.deepEqual(blocksFromDoc(state.doc).map(({ tur }) => tur), Array(4).fill('paragraf'));
+    assert.equal(blocksFromDoc(state.doc)[1].parcalar[0].italik, command === clearFormattingCommand ? undefined : true);
+  }
+});
+
+test('tek eşleşmenin değiştirilmesi önceki yazımı geri almaz', async () => {
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'görev' }] }], (editor) => {
+    editor.dispatch(editor.state.tr.insertText('A', 1));
+    assert.equal(replaceMatch(editor, findMatches(editor.state.doc, 'görev')[0], 'iş'), true);
+    assert.equal(editor.state.doc.textContent, 'Aiş');
+    assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+    assert.equal(editor.state.doc.textContent, 'Agörev');
+  });
+});
+
+test('biçimli pano ön biçimli satırları ve liste maddesi sınırlarını korur', () => {
+  const { document } = new JSDOM().window;
+  const fragment = document.createElement('template');
+  fragment.innerHTML = transformPastedHTML('<pre>Ad: Kuzey\nDurum: Tamamlandı</pre><ol><li><p>İlk madde</p><p>Ek açıklama</p></li><li>İkinci madde</li></ol>', document);
+  const blocks = blocksFromDoc(DOMParser.fromSchema(reportSchema).parse(fragment.content));
+  assert.deepEqual(blocks.map(({ tur, parcalar }) => [tur, parcalar.map(({ metin }) => metin).join('')]), [
+    ['paragraf', 'Ad: Kuzey'], ['paragraf', 'Durum: Tamamlandı'],
+    ['numara', 'İlk madde Ek açıklama'], ['numara', 'İkinci madde']
+  ]);
 });

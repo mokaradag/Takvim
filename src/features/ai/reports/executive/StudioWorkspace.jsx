@@ -1,4 +1,5 @@
 'use client';
+import { closeHistory } from 'prosemirror-history';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion';
@@ -39,23 +40,25 @@ import { AppendixTable, ClaimSummary, DiffView, ReviewDisclosure, EvidenceItem, 
  * sürümlü olarak kaydedilir; geç dönen düzeltme önerisi yeni düzenlemenin üzerine yazılamaz.
  */
 
+const NO_MATCHES = Object.freeze([]);
 const EMPTY_TOOLBAR = Object.freeze({ kalin: false, italik: false, alti_cizili: false, blok: 'paragraf', undo: 0, redo: 0 });
 
 function collectStudioMatches(doc, views, find) {
-  if (!find.open || !find.query) return [];
+  if (!find.open || !find.query) return NO_MATCHES;
   const out = [];
   for (const section of doc.bolumler) {
     if (find.sectionId && find.sectionId !== section.kimlik) continue;
+    const view = views.get(section.kimlik);
+    if (view) {
+      const editorDoc = view.state.doc;
+      findMatches(editorDoc, find.query, undefined, Boolean(find.sectionId)).forEach((match, localIndex) => {
+        out.push({ ...match, sectionId: section.kimlik, editorDoc, localIndex });
+      });
+    }
     if (!find.sectionId && section.one_cikan_tespit) {
       const text = section.one_cikan_tespit;
       for (const match of findTextMatches(text, find.query)) out.push({ ...match, sectionId: section.kimlik, highlight: text });
     }
-    const view = views.get(section.kimlik);
-    if (!view) continue;
-    const editorDoc = view.state.doc;
-    findMatches(editorDoc, find.query, undefined, Boolean(find.sectionId)).forEach((match, localIndex) => {
-      out.push({ ...match, sectionId: section.kimlik, editorDoc, localIndex });
-    });
   }
   return out;
 }
@@ -72,7 +75,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   const chromeStyle = chrome ? getComputedStyle(chrome) : null;
   const margin = chromeStyle?.position === 'sticky'
     ? (parseFloat(chromeStyle.top) || 0) + chrome.getBoundingClientRect().height + 8 : 0;
-  const offset = box.top - viewport.top - (target ? Math.max(0, (viewport.height - (box.bottom - box.top)) / 2) : margin);
+  const offset = box.top - viewport.top - (target ? margin + Math.max(0, (viewport.height - margin - (box.bottom - box.top)) / 2) : margin);
   scroller.scrollBy({ top: offset, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
@@ -101,6 +104,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   useEffect(() => () => refinementRequest.current?.abort(), []);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outlineRef = useRef(null);
+  const outlineTrigger = useRef(null);
   useLayoutEffect(() => {
     if (!outlineOpen) return;
     const outline = outlineRef.current;
@@ -272,7 +276,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     try {
       const canonical = validateRichTextDocument(candidate, { sectionIds: candidate.bolumler.map((section) => section.kimlik) });
       const updated = canonical.bolumler.find((section) => section.kimlik === sectionId);
-      return allowEmptyRequired || !sectionMeta.get(sectionId)?.zorunlu || Boolean(updated?.bloklar.length);
+      return allowEmptyRequired || !sectionMeta.get(sectionId)?.zorunlu || Boolean(updated?.bloklar.some((block) => block.tur !== 'alt_baslik'));
     } catch (error) {
       if (error instanceof RichTextError) return false;
       throw error;
@@ -289,7 +293,6 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     if (length > RICH_TEXT_LIMITS.maxHighlightChars * 2) return false;
     let next = text;
     for (const match of [...matches].reverse()) next = next.slice(0, match.from) + replacement + next.slice(match.to);
-    if (Array.from(next).length > RICH_TEXT_LIMITS.maxHighlightChars) return false;
     const patch = { one_cikan_tespit: next };
     if (!validSectionChange(sectionId, patch, true)) return false;
     emitSection(sectionId, patch);
@@ -309,12 +312,13 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     const sectionOrder = updated.bolumler.map(({ kimlik }) => kimlik);
     const currentOrder = sectionOrder.indexOf(current.sectionId);
     const after = current.from + sanitizeRichTextInput(find.replace).length;
-    const index = collectStudioMatches(updated, views.current, find).findIndex((match) => {
+    const remaining = collectStudioMatches(updated, views.current, find);
+    const index = remaining.findIndex((match) => {
       if (match.sectionId !== current.sectionId) return sectionOrder.indexOf(match.sectionId) > currentOrder;
-      if (Boolean(match.highlight) !== Boolean(current.highlight)) return Boolean(current.highlight);
+      if (Boolean(match.highlight) !== Boolean(current.highlight)) return Boolean(match.highlight);
       return match.from >= after;
     });
-    setFind((state) => ({ ...state, index, navigation: state.navigation + 1 }));
+    setFind((state) => ({ ...state, index: index < 0 && remaining.length ? 0 : index, navigation: state.navigation + 1 }));
   };
   const replaceEverywhere = () => {
     if (readOnly || !find.query) return;
@@ -350,7 +354,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
 
   // ---- yapay zekâ düzeltmesi
   const openRefine = (sectionId) => {
-    const view = editingHighlight ? null : views.current.get(sectionId);
+    if (editingHighlight) return;
+    const view = views.current.get(sectionId);
     const selection = view ? selectionInBlock(view) : null;
     if (view && !view.state.selection.empty && !selection) {
       setEditorNotice(`Düzeltme için tek paragraftan en çok ${REPORT_REFINEMENT_SELECTION_MAX_CHARS} karakterlik bir metin seçin.`);
@@ -438,7 +443,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       setRefine((state) => ({ ...state, applyError: 'Öneri, raporun metin sınırlarını aşıyor. Daha kısa bir öneri isteyin.' }));
       return;
     }
-    view.dispatch(transaction);
+    const previous = view.state;
+    view.dispatch(closeHistory(transaction));
+    if (view.state === previous) return;
     announce('Öneri uygulandı. Bölümün incelemesi yenilenmelidir.');
     setRefine(null);
     view.focus();
@@ -464,6 +471,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     scrollStudioSection(sectionId, reducedMotion);
   };
 
+  const sectionNumbers = new Map(doc.bolumler.filter((section) => section.bloklar.length || sectionMeta.get(section.kimlik)?.zorunlu)
+    .map((section, index) => [section.kimlik, sectionNumber(index)]));
   const activeTitle = sectionMeta.get(active)?.baslik ?? '';
   const editedCount = draft.bolumler.filter((section) => section.duzenlendi).length;
   const savedApproval = draft.durum === 'onaylandi' && documentSaved;
@@ -504,15 +513,20 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   };
 
   return <div className={`ers-workspace${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
-    <aside ref={outlineRef} className={`ers-outline${outlineOpen ? ' is-open' : ''}`} aria-label="Belge anahattı">
+    <aside ref={outlineRef} onKeyDown={(event) => {
+      if (event.key !== 'Escape' || !outlineOpen || !window.matchMedia('(max-width: 1500px)').matches) return;
+      event.stopPropagation();
+      setOutlineOpen(false);
+      outlineTrigger.current?.focus({ preventScroll: true });
+    }} className={`ers-outline${outlineOpen ? ' is-open' : ''}`} aria-label="Belge anahattı">
       <div className="ers-outline-head"><span>Anahat</span><span className="ers-outline-count">{editedCount ? `${editedCount} düzenlendi` : 'Model taslağı'}</span></div>
       <ol className="ers-outline-list">
-        {doc.bolumler.map((section, index) => {
+        {doc.bolumler.map((section) => {
           const meta = sectionMeta.get(section.kimlik);
           return <li key={section.kimlik}>
             <button type="button" className={`ers-outline-item${active === section.kimlik ? ' is-active' : ''}`} onClick={() => scrollToSection(section.kimlik)}
               aria-current={active === section.kimlik ? 'location' : undefined}>
-              <span className="ers-outline-num">{sectionNumber(index)}</span>
+              <span className="ers-outline-num">{sectionNumbers.get(section.kimlik) ?? '—'}</span>
               <span className="ers-outline-title">{meta?.baslik}</span>
               <span className="ers-outline-flags">
                 {meta?.duzenlendi && <span className="ers-flag is-edited" title="Yönetici düzenledi"><Icons.Edit size={11} aria-hidden="true" /><span className="ers-visually-hidden">düzenlendi</span></span>}
@@ -538,7 +552,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       {/* Araç çubuğu ve Bul/Değiştir aynı yapışkan başlıkta durur: belgenin herhangi bir yerinde açılan arama görünür kalır. */}
       <div className="ers-canvas-chrome">
       <div className="ers-toolbar" role="toolbar" aria-label="Biçim araç çubuğu" aria-controls={active ? `ers-editor-${active}` : undefined}>
-        <button type="button" className="ers-tool ers-outline-trigger" onClick={() => setOutlineOpen((value) => !value)} aria-expanded={outlineOpen} aria-label="Anahattı göster">
+        <button type="button" ref={outlineTrigger} className="ers-tool ers-outline-trigger" onClick={() => setOutlineOpen((value) => !value)} aria-expanded={outlineOpen} aria-label="Anahattı göster">
           <Icons.Menu size={15} aria-hidden="true" />
         </button>
         <div className="ers-tool-group" role="group" aria-label="Blok biçimi">
@@ -561,8 +575,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
         </div>
         <span className="ers-tool-spacer" />
         <ToolButton label="Bul ve değiştir" shortcut="Ctrl+F" active={find.open} onRun={() => (find.open ? closeFind() : openFind())}><Icons.Search size={14} aria-hidden="true" /></ToolButton>
-        <button type="button" className="ers-tool ers-tool-ai" disabled={readOnly || !doc.bolumler.some((section) => section.kimlik === active && section.bloklar.length > 0)} onMouseDown={(event) => event.preventDefault()} onClick={() => openRefine(active)}
-          title="Etkin bölüm ya da seçili metin için Bilgin'den düzeltme önerisi iste">
+        <button type="button" className="ers-tool ers-tool-ai" disabled={readOnly || editingHighlight || !doc.bolumler.some((section) => section.kimlik === active && section.bloklar.length > 0)} onMouseDown={(event) => event.preventDefault()} onClick={() => openRefine(active)}
+          title={editingHighlight ? 'Öne Çıkan Tespit için Bilgin ile düzeltme kullanılamaz.'
+            : "Etkin bölüm ya da seçili metin için Bilgin'den düzeltme önerisi iste"}>
           <Icons.Wand size={14} aria-hidden="true" /><span className="ers-tool-text">Bilgin ile düzelt</span>
         </button>
         <ToolButton label={focusMode ? 'Odak kipinden çık' : 'Odak kipi'} active={focusMode} onRun={() => setFocusMode((value) => !value)}>
@@ -574,11 +589,11 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       </div>
 
       {find.open && <div className="ers-find" role="search" aria-label="Bul ve değiştir" onKeyDown={(event) => {
-        if (event.key === 'Escape') { event.stopPropagation(); closeFind(); }
+        if (!event.nativeEvent.isComposing && event.key === 'Escape') { event.stopPropagation(); closeFind(); }
       }}>
         <label className="ers-find-field"><Icons.Search size={13} aria-hidden="true" /><span className="ers-visually-hidden">Bul</span>
           <input ref={findInputRef} type="search" value={find.query} placeholder="Bul" onChange={(event) => setFind((state) => ({ ...state, query: event.target.value, sectionId: null, index: event.target.value ? 0 : -1, navigation: state.navigation + 1 }))}
-            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); } }} />
+            onKeyDown={(event) => { if (!event.nativeEvent.isComposing && event.key === 'Enter') { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); } }} />
         </label>
         <span className="ers-find-count" aria-live="polite">{find.query && (findTotal ? findCount : 'Sonuç yok')}</span>
         <button type="button" className="ers-tool" onClick={() => stepFind(-1)} disabled={!findTotal} aria-label="Önceki eşleşme"><Icons.ChevronUp size={14} /></button>
@@ -603,13 +618,13 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           {readOnly && <p className="ers-paper-readonly"><Icons.Shield size={12} aria-hidden="true" /> Salt okunur: taslak artık düzenlenemiyor.</p>}
           {!readOnly && savedApproval && <p className="ers-paper-readonly is-approved"><Icons.Check size={12} aria-hidden="true" /> Bu taslak onaylı. Metni değiştirirseniz onay düşer ve değişen bölümler yeniden incelenmelidir.</p>}
         </header>
-        {doc.bolumler.map((section, index) => {
+        {doc.bolumler.map((section) => {
           const meta = sectionMeta.get(section.kimlik);
           const after = PROTECTED_BLOCK_AFTER[section.kimlik];
           return <section key={section.kimlik} id={`ers-sec-${section.kimlik}`} className={`ers-doc-section${active === section.kimlik ? ' is-active' : ''}`}
             aria-labelledby={`ers-h-${section.kimlik}`}>
             <div className="ers-doc-heading-row">
-              <h4 className="ers-doc-heading" id={`ers-h-${section.kimlik}`} tabIndex={-1}><span className="ers-doc-num">{sectionNumber(index)}</span>{meta?.baslik}</h4>
+              <h4 className="ers-doc-heading" id={`ers-h-${section.kimlik}`} tabIndex={-1}><span className="ers-doc-num">{sectionNumbers.get(section.kimlik) ?? '—'}</span>{meta?.baslik}</h4>
               <span className="ers-doc-badges">
                 {meta?.duzenlendi && <span className="ers-badge is-edited">Yönetici düzenledi</span>}
                 {!meta?.duzenlendi && <span className="ers-badge is-model">Model taslağı</span>}

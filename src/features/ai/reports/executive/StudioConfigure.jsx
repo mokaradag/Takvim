@@ -1,5 +1,6 @@
 'use client';
 import React, { useId, useMemo, useState } from 'react';
+import { ReportRequestError, resolveReportPeriod } from '../../../../domain/ai/report/reportRequest.js';
 import { businessDate } from '../../../../domain/calendar/businessDate.js';
 import { Icons } from '../../../../components/icons';
 import { SearchableSelect } from '../../../../components/SearchableSelect';
@@ -40,8 +41,18 @@ function update(config, path, value) {
 export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, busy, now }) {
   const [advanced, setAdvanced] = useState(false);
   const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now) }), [config, now]);
-  const summary = useMemo(() => summarizeStudioConfig(config, { options, normalized: check.ok ? check.normalized : null }), [config, options, check]);
   const request = config.istek;
+  const today = businessDate(new Date(now));
+  const period = useMemo(() => {
+    try {
+      const { dateFrom, dateTo } = resolveReportPeriod(request.rapor_turu, request.donem, today);
+      return { baslangic: dateFrom, bitis: dateTo };
+    } catch (error) {
+      if (error instanceof ReportRequestError) return null;
+      throw error;
+    }
+  }, [request.rapor_turu, request.donem, today]);
+  const summary = useMemo(() => summarizeStudioConfig(config, { options, period }), [config, options, period]);
   const modelChoices = options.modeller ?? [];
   const advancedCount = [
     request.gorev_secimi ? 1 : 0,
@@ -79,8 +90,8 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
 
       <section className="ers-card" aria-labelledby="ers-basic-title">
         <div className="ers-section-head"><h3 id="ers-basic-title">Rapor</h3></div>
-        <PeriodField today={businessDate(new Date(now))} config={config} onChange={onChange} error={check.ok ? null : (check.field === 'donem' ? check.message : null)}
-          resolved={check.ok ? check.normalized.istek.donem : null} />
+        <PeriodField today={today} config={config} onChange={onChange} error={check.ok ? null : (check.field === 'donem' ? check.message : null)}
+          resolved={period} />
         <ScopeField options={options} config={config} onChange={onChange} disabled={busy} />
         <DetailField config={config} onChange={onChange} />
       </section>
@@ -110,7 +121,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
       <div className="ers-summary">
         <div className="ers-summary-cover">
           <CoverPreview variant={config.sunum.kapak} reportType={request.rapor_turu} title={config.kunye?.baslik || DEFAULT_REPORT_TITLE} subtitle={config.kunye?.alt_baslik}
-            period={check.ok ? formatDayRange(check.normalized.istek.donem.baslangic, check.normalized.istek.donem.bitis) : ''}
+            period={period ? formatDayRange(period.baslangic, period.bitis) : ''}
             scope={summary.find((line) => line.kimlik === 'kapsam')?.deger.replace(/^[^:]+:\s*/u, '') ?? ''} size="sm" />
         </div>
         <dl className="ers-summary-list">
@@ -160,7 +171,7 @@ function PeriodField({ today, config, onChange, error, resolved }) {
     const next = { ...request, rapor_turu };
     if (rapor_turu === 'ozel') {
       const fallback = shortcuts.find((item) => item.kimlik === 'gecen_ay')?.aralik;
-      next.donem = request.donem && typeof request.donem === 'object' ? request.donem : (fallback ? { ...fallback } : undefined);
+      next.donem = (resolved ?? fallback) ? { ...(resolved ?? fallback) } : undefined;
     } else {
       delete next.donem;
     }
@@ -197,10 +208,14 @@ function ScopeField({ options, config, onChange, disabled }) {
   const scopes = options.kapsam ?? {};
   const available = SCOPE_ORDER.filter((type) => scopes[type]?.length);
   const scope = config.istek.kapsam ?? { tur: available[0], kimlikler: [] };
-  const choices = (scopes[scope.tur] ?? []).map((option) => ({ value: option.deger, label: option.etiket, description: option.ust ?? undefined }));
+  const choices = (scopes[scope.tur] ?? []).map((option) => ({ value: option.deger, label: option.etiket, description: [option.ust, option.erisim && option.erisim !== 'tam' ? 'Yalnızca görünür görevler' : null].filter(Boolean).join(' · ') || undefined }));
   const setType = (tur) => {
     const first = scopes[tur]?.[0]?.deger;
-    onChange(update(config, ['istek', 'kapsam'], { tur, kimlikler: tur === 'projeler' || !first ? [] : [first] }));
+    const bothProjectTypes = ['proje', 'projeler'].includes(tur) && ['proje', 'projeler'].includes(scope.tur);
+    const valid = bothProjectTypes && scope.kimlikler?.length === 1
+      && scopes[tur]?.some((option) => option.deger === scope.kimlikler[0]);
+    const kimlikler = bothProjectTypes ? (valid ? scope.kimlikler : []) : tur === 'projeler' || !first ? [] : [first];
+    onChange(update(config, ['istek', 'kapsam'], { tur, kimlikler }));
   };
   const multi = scope.tur === 'projeler';
   const selected = new Set(scope.kimlikler ?? []);
@@ -261,7 +276,7 @@ function TaskSelectionField({ config, onChange }) {
   };
   return <fieldset className="ers-group">
     <legend>Anlatıda ayrıntılı ele alınacak görevler</legend>
-    <p className="ers-group-note"><Icons.Info size={13} aria-hidden="true" /> Bu seçim yalnızca anlatıda ayrıntılı anlatılan görevleri daraltır. Gösterge kartları, tablolar, grafik ve toplamlar her zaman bütün yetkili kapsamı yansıtır; seçim raporda açıkça belirtilir. Hedef tarihi geçmiş yüksek ya da kritik işler seçimden bağımsız olarak anlatıda kalır.</p>
+    <p className="ers-group-note"><Icons.Info size={13} aria-hidden="true" /> Bu seçim anlatıda ele alınan görevleri ve Ekler’deki görev tablosunu daraltır. Gösterge kartları, proje özeti, grafik ve toplamlar bütün yetkili kapsamı yansıtır; seçim raporda açıkça belirtilir. Hedef tarihi geçmiş yüksek ya da kritik işler seçimden bağımsız olarak anlatıda kalır.</p>
     <Field label="Öncelik eşiği" id={id}>
       <Segmented labelledBy={id} name={`${id}-oncelik`} value={selection.oncelik}
         items={STUDIO_OPTIONS.oncelikEsikleri.map((value) => ({ value, label: STUDIO_LABELS.oncelik[value] }))}

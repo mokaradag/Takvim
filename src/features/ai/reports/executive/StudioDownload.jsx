@@ -31,6 +31,10 @@ export function StudioDownload({ draft, onDownload, onNew, onEdit }) {
       }
     }
   };
+  const cancel = () => {
+    requestRef.current?.abort();
+    setState({ busy: false, result: null });
+  };
   return <div className="ers-download">
     <div className="ers-download-cover">
       <CoverPreview variant={config.sunum.kapak} reportType={config.istek.rapor_turu} title={draft.rapor.baslik || ''} subtitle={draft.rapor.altBaslik} period={draft.rapor.donem} scope={draft.rapor.kapsam} size="lg" />
@@ -50,7 +54,7 @@ export function StudioDownload({ draft, onDownload, onNew, onEdit }) {
         {state.busy ? <span className="ers-save-spinner" aria-hidden="true" /> : <Icons.ArrowDown size={16} aria-hidden="true" />}
         <span>{state.busy ? 'Belge hazırlanıyor' : 'Word belgesini indir'}</span>
       </button>
-      {state.busy && <button type="button" className="btn" onClick={() => requestRef.current?.abort()}>İndirmeyi iptal et</button>}
+      {state.busy && <button type="button" className="btn" onClick={cancel}>İndirmeyi iptal et</button>}
       <div role="status" aria-live="polite">
         {state.result?.ok && <p className="ers-success"><Icons.Check size={14} aria-hidden="true" /> {state.result.fileName} tarayıcıya gönderildi ({Math.round(state.result.size / 1024)} KB).</p>}
         {state.result && !state.result.ok && <p className="ers-field-error"><Icons.Alert size={13} aria-hidden="true" /> {state.result.message}</p>}
