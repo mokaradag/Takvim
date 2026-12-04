@@ -170,6 +170,17 @@ function foldText(text) {
   return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ');
 }
 
+function enclosingGraphemeRange(offsets) {
+  const boundaries = [...offsets.keys()];
+  let start = 0;
+  let end = 0;
+  return (from, to) => {
+    while (boundaries[start + 1] <= from) start += 1;
+    while (boundaries[end] < to) end += 1;
+    return { from: offsets.get(boundaries[start]), to: offsets.get(boundaries[end]), replaceable: false };
+  };
+}
+
 function findTextRanges(text, needle, limit, normalize, literal = false) {
   if (!needle) return [];
   const matches = [];
@@ -179,22 +190,15 @@ function findTextRanges(text, needle, limit, normalize, literal = false) {
     haystack += normalize(segment);
     offsets.set(haystack.length, index + segment.length);
   }
-  const boundaries = literal ? [...offsets.keys()] : [];
-  let start = 0;
-  let end = 0;
+  // Birebir alıntı bir grafemin parçasıysa tam grafemi göster ve düzenleme sınırını koru.
+  const enclose = literal ? enclosingGraphemeRange(offsets) : null;
   let from = haystack.indexOf(needle);
   while (from >= 0 && matches.length < limit) {
     const to = from + needle.length;
     const aligned = offsets.has(from) && offsets.has(to);
-    if (aligned) {
-      matches.push({ from: offsets.get(from), to: offsets.get(to) });
-    } else if (literal) {
-      // Alıntı bir grafemin parçasıysa tam grafemi göster, düzenleme sınırını koru.
-      while (boundaries[start + 1] <= from) start += 1;
-      while (boundaries[end] < to) end += 1;
-      const range = { from: offsets.get(boundaries[start]), to: offsets.get(boundaries[end]), replaceable: false };
-      if (matches.at(-1)?.from !== range.from || matches.at(-1)?.to !== range.to) matches.push(range);
-    }
+    const match = aligned ? { from: offsets.get(from), to: offsets.get(to) } : enclose?.(from, to);
+    const previous = matches.at(-1);
+    if (match && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
     from = haystack.indexOf(needle, aligned || literal ? to : from + 1);
   }
   return matches;

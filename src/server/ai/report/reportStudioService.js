@@ -63,7 +63,7 @@ import {
   removeStudioDraft,
   STUDIO_DRAFT_LIMITS
 } from './reportStudioStore.js';
-import { assessReportWriterModelIdentity, REPORT_WRITER_QUALITY, REPORT_WRITER_SAMPLING, throwIfAbnormalFinishReason, writeExecutiveReportDraft } from './reportWriter.js';
+import { assessReportWriterModelIdentity, notifyReportProgress, REPORT_WRITER_QUALITY, REPORT_WRITER_SAMPLING, throwIfAbnormalFinishReason, writeExecutiveReportDraft } from './reportWriter.js';
 
 /**
  * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu sunucu düzenlemesi.
@@ -759,12 +759,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   const deps = withDeps(overrides);
   const sicil = await trustedSicil(deps);
   const config = requireStudio(deps);
-  const stage = (asama, durum) => {
-    try {
-      const observed = emit({ asama, durum });
-      if (typeof observed?.then === 'function') void Promise.resolve(observed).catch(() => {});
-    } catch { /* İlerleme gözlemcisi üretimi durduramaz. */ }
-  };
+  const stage = (asama, durum) => notifyReportProgress(emit, { asama, durum });
   const cutoff = deps.now();
   stage('yapilandirma', 'basladi');
   let studio;
@@ -784,24 +779,18 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   stage('yapilandirma', 'tamamlandi');
   const token = acquireStudioGeneration(sicil);
   if (!token) throw new StudioError('STUDIO_GENERATION_IN_PROGRESS', 'Zaten süren bir rapor üretiminiz var. Tamamlanmasını bekleyin ya da iptal edin.');
+  let evidenceFailure;
   try {
     const detailLimits = STUDIO_DETAIL_EVIDENCE_LIMITS[studio.istek.ayrinti];
     const limits = { ...REPORT_EVIDENCE_LIMITS, ...detailLimits };
     const entryBase = { sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits };
     stage('kanit', 'basladi');
-    let built;
-    try {
-      built = await evidenceRequest(entryBase, deps, signal);
-    } catch (error) {
-      throw mapGenerationError(error);
-    }
-    const { evidencePackage, serverContext } = built;
+    const { evidencePackage, serverContext } = await evidenceRequest(entryBase, deps, signal);
     const evidenceContext = {
       ...entryBase, kanitOzeti: evidenceDigest(evidencePackage), yetkiDonemi: serverContext?.authorizationEpoch ?? null
     };
     stage('kanit', 'tamamlandi');
     stage('plan', 'basladi');
-    let evidenceFailure;
     const revalidateForWriter = async ({ signal: revalidationSignal } = {}) => {
       const status = await revalidateEntry(evidenceContext, deps, revalidationSignal ?? signal);
       if (status === 'kanit') {
@@ -810,28 +799,22 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       }
       return status === 'ok';
     };
-    let written;
-    try {
-      written = await deps.writeDraft({
-        evidencePackage,
-        style: assets.style,
-        gateway: deps.gateway(),
-        revalidate: revalidateForWriter,
-        revalidationTimeoutMs: REPORT_EVIDENCE_TIMEOUT_MS,
-        quality: QUALITY_BY_CHOICE[studio.yazim.model],
-        kapaliBolumler: [...studio.yazim.kapali_bolumler],
-        editoryal: studio.yazim.editoryal,
-        signal,
-        onStage: (name) => {
-          if (name === 'plan_hazir') stage('plan', 'tamamlandi');
-          if (name === 'yazim_basladi') stage('yazim', 'basladi');
-          if (name === 'yanit_dogrulaniyor') { stage('yazim', 'tamamlandi'); stage('taslak', 'basladi'); }
-        }
-      });
-    } catch (error) {
-      if (evidenceFailure && error === evidenceFailure) throw draftInvalidationError('kanit');
-      throw mapGenerationError(error);
-    }
+    const written = await deps.writeDraft({
+      evidencePackage,
+      style: assets.style,
+      gateway: deps.gateway(),
+      revalidate: revalidateForWriter,
+      revalidationTimeoutMs: REPORT_EVIDENCE_TIMEOUT_MS,
+      quality: QUALITY_BY_CHOICE[studio.yazim.model],
+      kapaliBolumler: [...studio.yazim.kapali_bolumler],
+      editoryal: studio.yazim.editoryal,
+      signal,
+      onStage: (name) => {
+        if (name === 'plan_hazir') stage('plan', 'tamamlandi');
+        if (name === 'yazim_basladi') stage('yazim', 'basladi');
+        if (name === 'yanit_dogrulaniyor') { stage('yazim', 'tamamlandi'); stage('taslak', 'basladi'); }
+      }
+    });
     const preparer = await readPreparer(sicil, deps, signal);
     const validity = await revalidateEntry(evidenceContext, deps, signal);
     if (validity !== 'ok') {
@@ -875,6 +858,9 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     putStudioDraft(entry, storedAt);
     stage('taslak', 'tamamlandi');
     return view;
+  } catch (error) {
+    if (evidenceFailure && error === evidenceFailure) throw draftInvalidationError('kanit');
+    throw mapGenerationError(error);
   } finally {
     releaseStudioGeneration(sicil, token);
   }

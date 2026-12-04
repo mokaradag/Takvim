@@ -1565,15 +1565,12 @@ function readTemplateLayout(documentXml, style) {
     }
   }
   const expectedGroups = style.yapi.bolumler.map(({ kimlik }) => kimlik);
+  const narrativeSlotsMatch = Object.entries(NARRATIVE_PLACEHOLDERS).every(([slot, sectionId]) =>
+    grouped.find(({ id }) => id === sectionId)?.blocks.some((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === slot)
+  );
   if (grouped.length !== expectedGroups.length + 1
-    || expectedGroups.some((id, index) => grouped[index].id !== id)) {
+    || expectedGroups.some((id, index) => grouped[index].id !== id) || !narrativeSlotsMatch) {
     fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_basligi');
-  }
-  for (const [slot, sectionId] of Object.entries(NARRATIVE_PLACEHOLDERS)) {
-    const section = grouped.find(({ id }) => id === sectionId);
-    if (!section?.blocks.some((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === slot)) {
-      fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_basligi');
-    }
   }
 
   const tablePr = /<w:tblPr><w:tblStyle w:val="BilginTablo"\/>[\s\S]*?<\/w:tblPr>/u.exec(documentXml)?.[0];

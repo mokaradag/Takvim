@@ -195,6 +195,15 @@ export function finalizeReportWriterResponse({ text, finishReason = null, plan, 
   }
 }
 
+/** Gerçek üretim evresini bildirir. Gözlemci hatası yazımı ya da üretimi durduramaz. */
+export function notifyReportProgress(observer, event) {
+  if (typeof observer !== 'function') return;
+  try {
+    const result = observer(event);
+    if (typeof result?.then === 'function') void Promise.resolve(result).catch(() => {});
+  } catch { /* İlerleme gözlemcisi sonuca katılmaz. */ }
+}
+
 /**
  * Yetkili kanıt paketinden doğrulanmış yönetici raporu taslağı üretir.
  *
@@ -225,14 +234,7 @@ export async function writeExecutiveReportDraft({
   now = () => performance.now(),
   onStage = null
 }) {
-  // İlerleme bildirimi yalnızca gerçekleşen evreleri taşır; içerik ve model ayrıntısı içermez, hatası akışı bozmaz.
-  const stage = (name) => {
-    if (typeof onStage !== 'function') return;
-    try {
-      const result = onStage(name);
-      if (typeof result?.then === 'function') void Promise.resolve(result).catch(() => {});
-    } catch { /* İlerleme gözlemcisi yazımı durduramaz. */ }
-  };
+  const stage = (name) => notifyReportProgress(onStage, name);
   cancelled(signal);
   if (typeof gateway?.completeChat !== 'function') throw writerFailure(AI_ERROR_CODES.AI_CONFIGURATION_ERROR, 'REPORT_WRITER_GATEWAY_MISSING');
   if (typeof revalidate !== 'function') throw writerFailure(AI_ERROR_CODES.AI_CONFIGURATION_ERROR, 'REPORT_WRITER_REVALIDATION_MISSING');

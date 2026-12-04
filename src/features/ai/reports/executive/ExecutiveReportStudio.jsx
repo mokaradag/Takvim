@@ -70,6 +70,13 @@ function matchesSavedDocument(local, saved) {
   }
 }
 
+function takeNavigationRecovery(owner, draft) {
+  const record = navigationSave;
+  if (!record?.recovery || record.owner !== owner || record.id !== draft.kimlik || record.expiresAt <= Date.now()) return null;
+  clearNavigationSave(record);
+  return matchesSavedDocument(record.recovery.document, draft.belge) ? null : record.recovery;
+}
+
 function consentNotice(result) {
   return result.ok
     ? { ton: 'bilgi', baslik: 'Rıza geri çekildi', metin: 'Notlarla hazırlanmış taslak artık sunucuda bulunmuyor. Yeni rapor notlar olmadan oluşturulacak.' }
@@ -235,44 +242,47 @@ function StudioSession({ owner, ownerRef, active }) {
     setSaveState(EMPTY_SAVE_STATE);
   }, [installDoc, installDraft, markInvalid, owner, setSaveState]);
 
-  const openDraft = useCallback(async (draftId, { quiet = false, signal, keepConfig = false, recovering = false, canAdopt = () => true } = {}) => {
-    const requestedAt = Date.now();
-    let result = await loadStudioDraft(draftId, { signal });
-    if (!mounted.current || signal?.aborted || ownerRef.current !== owner || !canAdopt()) return null;
-    const receivedAt = Date.now();
-    if (result.ok && requestedAt + result.taslak.kalanMs <= receivedAt) {
-      result = { ok: false, code: 'STUDIO_DRAFT_EXPIRED', message: 'Taslağın geçici süresi doldu.' };
+  const handleOpenFailure = useCallback((draftId, result, purpose) => {
+    const invalid = invalidFromFailure(result);
+    const sessionLost = ['SESSION_REQUIRED', 'UNAUTHORIZED'].includes(result.code);
+    if (invalid && (purpose !== 'generation' || sessionLost)) {
+      if (purpose !== 'resume' || sessionLost) markInvalid(invalid);
+      if (rememberedDraft?.owner === owner && rememberedDraft.id === draftId) rememberedDraft = null;
+      if (navigationSave?.owner === owner && navigationSave.id === draftId) clearNavigationSave(navigationSave);
+    } else if (purpose === 'resume') {
+      rememberedDraft = { owner, id: draftId };
+      setResumeFailure(result);
+    } else {
+      setNotice((previous) => ({ ton: 'hata', baslik: studioErrorTitle(result.code), metin: result.message, reload: previous?.reload }));
     }
+  }, [markInvalid, owner]);
+
+  const openDraft = useCallback(async (draftId, { purpose = 'reload', signal, canAdopt = () => true } = {}) => {
+    const result = await loadStudioDraft(draftId, { signal });
+    if (!mounted.current || signal?.aborted || ownerRef.current !== owner || !canAdopt()) return null;
     if (!result.ok) {
-      const nextInvalid = invalidFromFailure(result);
-      const sessionLost = ['SESSION_REQUIRED', 'UNAUTHORIZED'].includes(result.code);
-      if (nextInvalid && (!recovering || sessionLost)) {
-        if (!quiet || sessionLost) markInvalid(nextInvalid);
-        if (rememberedDraft?.owner === owner && rememberedDraft.id === draftId) rememberedDraft = null;
-        if (navigationSave?.owner === owner && navigationSave.id === draftId) clearNavigationSave(navigationSave);
-      } else if (quiet) {
-        rememberedDraft = { owner, id: draftId };
-        setResumeFailure(result);
-      } else setNotice((previous) => ({ ton: 'hata', baslik: studioErrorTitle(result.code), metin: result.message, reload: previous?.reload }));
+      handleOpenFailure(draftId, result, purpose);
       return result;
     }
     if (discardRef.current || consentWithdrawals.has(owner)
-      || (!recovering && draftRef.current && draftRef.current.kimlik !== draftId)) return null;
-    const record = navigationSave;
-    const recovery = quiet && record?.owner === owner && record.id === draftId && record.expiresAt > receivedAt ? record.recovery : null;
-    const restoreLocal = recovery && !matchesSavedDocument(recovery.document, result.taslak.belge);
-    adoptDraft(result.taslak, requestedAt);
-    if (!keepConfig) setConfig(result.taslak.yapilandirma);
-    if (recovery) clearNavigationSave(record);
-    if (restoreLocal) {
+      || (purpose !== 'generation' && draftRef.current && draftRef.current.kimlik !== draftId)) return null;
+    const incoming = result.taslak;
+    const recovery = purpose === 'resume' ? takeNavigationRecovery(owner, incoming) : null;
+    adoptDraft(incoming, result.requestedAt);
+    if (purpose === 'reload') return result;
+    setConfig(incoming.yapilandirma);
+    if (recovery) {
       installDoc(recovery.document);
       setSaveState({ ...EMPTY_SAVE_STATE, pending: true, error: { message: 'Önceki düzenleme kaydedilemedi.' },
-        conflictVersion: recovery.version === result.taslak.surum ? null : recovery.version });
+        conflictVersion: recovery.version === incoming.surum ? null : recovery.version });
     }
-    if (quiet) setStage((current) => current === 'yapilandir' ? (result.taslak.durum === 'onaylandi' && !restoreLocal ? 'indir' : 'duzenle') : current);
-    if (recovering) setStage('duzenle');
+    if (purpose === 'generation') setStage('duzenle');
+    else {
+      const next = incoming.durum === 'onaylandi' && !recovery ? 'indir' : 'duzenle';
+      setStage((current) => current === 'yapilandir' ? next : current);
+    }
     return result;
-  }, [adoptDraft, installDoc, markInvalid, owner, ownerRef, setSaveState]);
+  }, [adoptDraft, handleOpenFailure, installDoc, owner, ownerRef, setSaveState]);
 
   useEffect(() => {
     if (rememberedDraft?.owner !== owner) rememberedDraft = null;
@@ -298,7 +308,7 @@ function StudioSession({ owner, ownerRef, active }) {
       if (record?.owner === owner) await record.promise;
       if (signal.aborted) return;
       const tryOpen = async (id) => {
-        const result = await openDraft(id, { quiet: true, signal });
+        const result = await openDraft(id, { purpose: 'resume', signal });
         return !result || result.ok || !invalidFromFailure(result) || ['SESSION_REQUIRED', 'UNAUTHORIZED'].includes(result.code);
       };
       const stored = (navigationSave?.owner === owner ? navigationSave.id : null) ?? rememberedDraft?.id;
@@ -489,10 +499,12 @@ function StudioSession({ owner, ownerRef, active }) {
     });
     if (request !== stageRequest.current || ownerRef.current !== owner) return;
     if (result.uncertain && result.draftId && !controller.signal.aborted) {
-      requestedAt = Date.now();
       const candidate = await loadStudioDraft(result.draftId, { signal: controller.signal });
       if (request !== stageRequest.current || ownerRef.current !== owner) return;
-      if (candidate.ok && !controller.signal.aborted && requestedAt + candidate.taslak.kalanMs > Date.now()) result = candidate;
+      if (candidate.ok && !controller.signal.aborted) {
+        result = candidate;
+        requestedAt = candidate.requestedAt;
+      }
     }
     if (controller.signal.aborted) result = { ...result, ok: false, cancelled: true };
     if (!result.ok) {
@@ -501,11 +513,10 @@ function StudioSession({ owner, ownerRef, active }) {
       if (result.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && result.details?.neden === 'yetki' && draftRef.current) {
         const draftId = draftRef.current.kimlik;
         markInvalid({ kind: 'authorization', message: 'Önceki taslağın yetkisi yeniden doğrulanıyor.', purge: true });
-        const recheckStarted = Date.now();
         const rechecked = await loadStudioDraft(draftId, { signal: controller.signal });
         if (request !== stageRequest.current || ownerRef.current !== owner) return;
-        if (rechecked.ok && !controller.signal.aborted && recheckStarted + rechecked.taslak.kalanMs > Date.now()) {
-          adoptDraft(rechecked.taslak, recheckStarted);
+        if (rechecked.ok && !controller.signal.aborted) {
+          adoptDraft(rechecked.taslak, rechecked.requestedAt);
         } else {
           const failure = !controller.signal.aborted && !rechecked.ok ? invalidFromFailure(rechecked) : null;
           markInvalid({ kind: failure?.kind ?? 'authorization',
@@ -547,7 +558,7 @@ function StudioSession({ owner, ownerRef, active }) {
     loadRef.current?.abort();
     const controller = new AbortController();
     loadRef.current = controller;
-    const result = await openDraft(draftId, { signal: controller.signal, recovering: true, canAdopt: () =>
+    const result = await openDraft(draftId, { signal: controller.signal, purpose: 'generation', canAdopt: () =>
       request === stageRequest.current && docRef.current === savedDocRef.current
     });
     if (result?.ok) {
@@ -636,7 +647,7 @@ function StudioSession({ owner, ownerRef, active }) {
     loadRef.current = controller;
     const document = docRef.current;
     const lifecycle = draftLifecycle.current;
-    const result = await openDraft(current.kimlik, { signal: controller.signal, keepConfig: true, canAdopt: () =>
+    const result = await openDraft(current.kimlik, { signal: controller.signal, canAdopt: () =>
       isCurrent(current) && draftLifecycle.current === lifecycle && docRef.current === document
       && draftRef.current.surum === current.surum && (replacingContent || draftRef.current.incelemeSurumu === current.incelemeSurumu)
     });

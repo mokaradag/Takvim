@@ -80,8 +80,14 @@ export function loadStudioOptions({ signal } = {}) {
 }
 
 export async function loadStudioDraft(draftId, { signal } = {}) {
+  const requestedAt = Date.now();
   const result = await json(draftPath(draftId), { method: 'GET' }, { signal, timeoutMs: DRAFT_TIMEOUT_MS }, 'taslak');
-  return result.ok && !isDraftView(result.taslak, draftId) ? invalidResponse() : result;
+  if (!result.ok) return result;
+  if (!isDraftView(result.taslak, draftId)) return invalidResponse();
+  if (Date.now() >= requestedAt + result.taslak.kalanMs) {
+    return { ok: false, code: 'STUDIO_DRAFT_EXPIRED', message: 'Taslağın geçici süresi doldu.' };
+  }
+  return { ...result, requestedAt };
 }
 
 export function saveStudioDraft(draftId, body, { signal } = {}) {

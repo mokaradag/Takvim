@@ -211,12 +211,12 @@ function ScopeField({ options, config, onChange, disabled }) {
       <select className="ers-select" aria-labelledby={id} value={scope.tur ?? ''} onChange={(event) => setType(event.target.value)}>
         {available.map((type) => <option key={type} value={type}>{STUDIO_LABELS.kapsam[type]}</option>)}
       </select>
-      {!multi && <SearchableSelect className="ers-scope-select" ariaLabel={`${STUDIO_LABELS.kapsam[scope.tur] ?? 'Kapsam'} seçimi`}
-        value={scope.kimlikler?.[0] ?? ''} options={choices} placeholder="Seçim yapın" searchPlaceholder="Ara…" disabled={disabled}
-        onChange={(value) => onChange(update(config, ['istek', 'kapsam'], { tur: scope.tur, kimlikler: value ? [value] : [] }))} />}
-      {multi && <SearchableSelect className="ers-scope-select" ariaLabel="Proje ekle" value="" placeholder={selected.size >= 25 ? 'En çok 25 proje' : 'Proje ekle'}
+      {multi ? <SearchableSelect key="projeler" className="ers-scope-select" ariaLabel="Proje ekle" value="" placeholder={selected.size >= 25 ? 'En çok 25 proje' : 'Proje ekle'}
         options={choices.filter((choice) => !selected.has(choice.value))} disabled={disabled || selected.size >= 25} searchPlaceholder="Proje ara…"
-        onChange={(value) => value && onChange(update(config, ['istek', 'kapsam'], { tur: 'projeler', kimlikler: [...selected, value] }))} />}
+        onChange={(value) => value && onChange(update(config, ['istek', 'kapsam'], { tur: 'projeler', kimlikler: [...selected, value] }))} />
+        : <SearchableSelect key="tek-kapsam" className="ers-scope-select" ariaLabel={`${STUDIO_LABELS.kapsam[scope.tur] ?? 'Kapsam'} seçimi`}
+          value={scope.kimlikler?.[0] ?? ''} options={choices} placeholder="Seçim yapın" searchPlaceholder="Ara…" disabled={disabled}
+          onChange={(value) => onChange(update(config, ['istek', 'kapsam'], { tur: scope.tur, kimlikler: value ? [value] : [] }))} />}
     </div>
     {multi && <ul className="ers-token-list" aria-label="Seçili projeler">
       {[...selected].map((value) => {
