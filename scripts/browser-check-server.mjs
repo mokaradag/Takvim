@@ -12,7 +12,7 @@ export function waitForServerReady(server, timeoutMs = 30000) {
       server.off('error', onError);
       server.off('exit', onExit);
       if (error) reject(error);
-      else resolve();
+      else resolve(output);
     };
     const onOutput = (chunk) => {
       const text = output + chunk;

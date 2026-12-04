@@ -139,8 +139,8 @@ export function CalendarView({
         </div>
         <div className="calendar-toolbar-end">
           <div className="seg" title="Gün kutusu boyutu">
-            <button className={!calLarge ? 'active' : ''} onClick={() => setTweak && setTweak('calLarge', false)}>Normal</button>
-            <button className={calLarge ? 'active' : ''} onClick={() => setTweak && setTweak('calLarge', true)}>Büyük</button>
+            <button aria-pressed={!calLarge} className={!calLarge ? 'active' : ''} onClick={() => setTweak && setTweak('calLarge', false)}>Normal</button>
+            <button aria-pressed={calLarge} className={calLarge ? 'active' : ''} onClick={() => setTweak && setTweak('calLarge', true)}>Büyük</button>
           </div>
           <span className="muted tabular" style={{ fontSize: 12.5 }}>
             <Icons.Gift size={11} style={{ verticalAlign: 'middle', marginRight: 4, color: 'var(--status-overdue)' }} />

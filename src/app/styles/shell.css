@@ -34,7 +34,7 @@
   --text-muted: oklch(86% 0.018 262);
   --text-dim: oklch(77% 0.024 262);
   --accent-ink: var(--accent-ink-dark);
-  --accent-indicator: var(--accent);
+  --accent-indicator: var(--accent-indicator-dark, var(--accent));
   --focus-ring: var(--accent-ink-dark);
   color-scheme: dark;
   min-height: 0;
@@ -47,6 +47,14 @@
   position: relative;
   transition: width .32s cubic-bezier(.4, 0, .2, 1), box-shadow .32s ease;
   z-index: calc(var(--z-chrome) + 1);
+}
+body.high-contrast .sidebar {
+  --border: color-mix(in oklab, white 43%, var(--sidebar-bg));
+  --border-strong: color-mix(in oklab, white 60%, var(--sidebar-bg));
+  --control-border: var(--border-strong);
+  --control-border-hover: white;
+  --text-muted: white;
+  --text-dim: oklch(90% 0.012 262);
 }
 /* Ayırıcı çizgi üst çubuğun altından başlar: ürün kimliği ile sayfa başlığı
    arasında kesintisiz tek bir kurumsal mavi şerit kalır. */
@@ -285,11 +293,11 @@
    yardımcı satır, sürüm) tümüyle kaldırılır; etiketler saydamlaşır ve ray
    genişliği tarafından kırpılır. Gezinme bölgesi kalan GERÇEK yüksekliği
    alır ve yalnızca öğeler gerçekten sığmadığında kayar. */
-:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.brand-copy, .nav-label, .nav-count, .cmd-trigger-label, .cmd-trigger .kbd, .user-chip .col, .searchable-select-value, .searchable-select-trigger > svg:last-child) {
+:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.brand-copy, .nav-label, .nav-count, .cmd-trigger-label, .cmd-trigger .kbd, .searchable-select-value, .searchable-select-trigger > svg:last-child) {
   opacity: 0;
   transition: none;
 }
-:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.sidebar-workspace-meta, .workspace-back-btn, .sidebar-utility-row > :not(.sidebar-pin-button), .sidebar-version, .sidebar-simple-mode, .sidebar-section-title, .sidebar-company-logo) {
+:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.user-chip-copy, .sidebar-workspace-meta, .workspace-back-btn, .sidebar-utility-row > :not(.sidebar-pin-button), .sidebar-version, .sidebar-simple-mode, .sidebar-section-title, .sidebar-company-logo) {
   display: none;
 }
 /* Rayda denetim satırında yalnız sabitleme düğmesi kalır ve avatarın altında ortalanır. */
@@ -323,6 +331,8 @@
 /* Yatay telefon gibi çok kısa ekranlarda ikincil meta metinler gizlenir;
    gezinme satırlarına yer kalır. Sabitleme düğmesi ve kip seçimi erişilebilir kalır. */
 @media (max-height: 480px) {
+  .sidebar { overflow: hidden auto; }
+  .sidebar .nav { flex: 1 0 auto; overflow: visible; }
   .sidebar-workspace-meta,
   .sidebar-version { display: none; }
   .sidebar-workspace-context { padding-block: 8px 4px; }
@@ -363,11 +373,13 @@
   --focus-ring: #fff;
   --topbar-motif-w: 116px;
   color-scheme: dark;
-  height: var(--topbar-h);
-  padding: 0 20px 0 calc(var(--topbar-motif-w) + 12px);
+  min-height: var(--topbar-h);
+  padding: 6px 20px 6px calc(var(--topbar-motif-w) + 12px);
   display: flex;
+  flex-wrap: wrap;
+  align-content: center;
   align-items: center;
-  gap: 14px;
+  gap: 4px 14px;
   position: relative;
   z-index: var(--z-chrome);
   overflow: visible;
@@ -398,7 +410,6 @@
 }
 .topbar h1.hero-title { letter-spacing: -0.01em; }
 .topbar .sub { font-size: 12px; line-height: 1.3; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.topbar-spacer { flex: 1; }
 .topbar-search {
   display: flex;
   align-items: center;
@@ -431,7 +442,7 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  z-index: 1;
+  z-index: -1;
 }
 .topbar-emblem-clip .hept-contour-masthead {
   position: absolute;
@@ -444,23 +455,17 @@
 .topbar-emblem-clip .hept-teal { stroke: color-mix(in oklab, var(--brand-motif-teal) 85%, var(--topbar-bg)); }
 .topbar-emblem-clip .hept-orange { stroke: color-mix(in oklab, var(--brand-motif-orange) 82%, var(--topbar-bg)); }
 body.no-emblem .topbar { --topbar-motif-w: 12px; }
-.topbar > :not(.topbar-emblem-clip):not(.topbar-project-context) { position: relative; z-index: 2; }
-.topbar-page-copy { min-width: 140px; flex: 0 1 auto; overflow: hidden; }
+.topbar-page-copy { min-width: 0; flex: 1 1 8rem; overflow: hidden; }
 .topbar-project-context {
-  position: absolute;
-  top: 50%;
-  right: auto;
-  bottom: auto;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 4;
-  width: max-content;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   min-height: 32px;
   height: 32px;
   max-width: min(calc(var(--app-viewport-w, 100vw) * 0.36), 560px);
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 0;
   padding: 3px;
   border: 1px solid var(--border);
@@ -471,10 +476,11 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 }
 .topbar-project-code {
   align-self: stretch;
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  padding: 0 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 6px 8px 0;
   border-radius: calc(var(--r-pill) - 3px);
   background: rgb(255 255 255 / 0.12);
   color: var(--text-muted);
@@ -497,9 +503,6 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 }
 /* Proje adı kurumsal mavi üzerinde beyazdır; vurgu rengiyle boyanmaz. */
 .topbar-project-context strong.topbar-project-name {
-  align-self: stretch;
-  display: inline-flex;
-  align-items: center;
   min-width: 0;
   max-width: 100%;
   padding: 0 10px 0 6px;
@@ -512,7 +515,24 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.topbar-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: 0 0 auto; }
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-left: auto;
+  max-width: 100%;
+}
+.topbar-actions > * { flex-shrink: 0; }
+/* Panel genişliği ve hizası zilin konumundan bağımsız olarak çalışma alanına bağlıdır. */
+.topbar .schedule-request-center,
+.topbar .export-menu { position: static; }
+.topbar .schedule-request-popover,
+.topbar .export-menu-pop {
+  right: 8px;
+  max-width: calc(100% - 16px);
+}
 .topbar .btn { background: var(--bg-elev); border-color: var(--border-strong); color: var(--text); }
 .topbar .btn:hover { background: var(--bg-hover); border-color: var(--control-border-hover); }
 .topbar .icon-btn { color: var(--text-muted); }
@@ -523,7 +543,6 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  height: 100%;
   margin-left: 4px;
   padding-left: 16px;
   border-left: 1px solid var(--border);
@@ -593,6 +612,12 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 .export-menu-pop strong { font-size: 12.5px; }
 .export-menu-pop small { color: var(--text-dim); font-size: 10.5px; line-height: 1.35; }
 
+/* Geniş düzende iki yan eşit pay alır; dar düzende denetimler alt sıraya geçebilir. */
+@media (min-width: 1281px) {
+  .topbar-page-copy,
+  .topbar-actions { flex: 1 1 0; }
+  .topbar-actions { min-width: max-content; }
+}
 /* Dar alanda önce süsleme küçülür, sonra logo; işlevsel denetimler korunur. */
 @media (max-width: 1280px) {
   .topbar { --topbar-motif-w: 84px; padding-right: 16px; }
@@ -601,8 +626,6 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 }
 @media (max-width: 1080px) {
   .topbar-project-context { max-width: calc(var(--app-viewport-w, 100vw) * 0.3); }
-  .data-refresh-control span { display: none; }
-  .data-refresh-control { width: 30px; justify-content: center; padding: 5px; }
 }
 @media (max-width: 900px) {
   .topbar { --topbar-motif-w: 12px; }
@@ -610,16 +633,9 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 }
 
 @media (max-width: 760px) {
-  .topbar-project-context {
-    display: none;
-    max-width: calc(var(--app-viewport-w, 100vw) * 0.46);
-    height: 30px;
-    min-height: 30px;
-  }
-  .topbar-project-code { padding: 0 6px; font-size: 9.5px; }
-  .topbar-project-context strong.topbar-project-name { padding: 0 7px 0 5px; font-size: 12.5px; }
+  .topbar-project-context { display: none; }
+  .topbar-page-copy { flex-basis: 6rem; }
   .topbar .sub { display: none; }
-  .topbar-company-logo { display: none; }
   :is(.sidebar-is-expanded .sidebar, .sidebar-is-unpinned .sidebar:is(:hover, [data-keyboard-open="true"])) .sidebar-company-logo { display: block; }
 }
 

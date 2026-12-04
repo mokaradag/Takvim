@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import postcss from 'postcss';
+import { ACCENT_PRESETS, applyAccent, TWEAKS_BOOTSTRAP_SCRIPT } from '../src/lib/tweaksBootstrap.js';
 
 // Tema ve vurgu uyumu: kurumsal renk katmanları ile kullanıcı vurgusunun
 // türetilmiş tonları, GERÇEK CSS belirteçlerinden okunur ve WCAG 2.2 kontrast
@@ -14,7 +17,6 @@ const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'u
 
 const globals = read('src/app/globals.css');
 const shellCss = read('src/app/styles/shell.css');
-const tweaksSource = read('src/hooks/useApplyTweaks.js');
 
 // ── Renk dönüşümleri (sRGB ⇄ OKLab/OKLCH) ─────────────────────────────
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -97,9 +99,7 @@ const brandBlue = parseColor(token(rootBlock, '--brand-blue'));
 const WHITE = parseColor('#ffffff');
 
 function accentPresets() {
-  const block = tweaksSource.slice(tweaksSource.indexOf('export const ACCENT_PRESETS'), tweaksSource.indexOf('};', tweaksSource.indexOf('export const ACCENT_PRESETS')));
-  return [...block.matchAll(/'(#[0-9a-f]{6})': \{ fg: '([^']+)', fill: '([^']+)', inkLight: '([^']+)', inkDark: '([^']+)' \}/g)]
-    .map(([, accent, fg, fill, inkLight, inkDark]) => ({ accent, fg, fill, inkLight, inkDark }));
+  return Object.entries(ACCENT_PRESETS).map(([accent, tones]) => ({ accent, ...tones }));
 }
 
 test('kurumsal sabit renkler belirteç olarak tanımlıdır ve kullanıcı vurgusundan bağımsızdır', () => {
@@ -126,9 +126,10 @@ test('altı vurgu ön ayarının saklanan değerleri korunur ve her biri için t
     ['#10b981', 'Zümrüt'], ['#f59e0b', 'Kehribar'], ['#0ea5e9', 'Camgöbeği']
   ]);
   assert.deepEqual(accentPresets().map((preset) => preset.accent), stored.map(([hex]) => hex));
-  for (const name of ['--accent', '--accent-fill', '--accent-fg', '--accent-ink-light', '--accent-ink-dark', '--accent-soft', '--accent-strong']) {
-    assert.ok(tweaksSource.includes(`setProperty('${name}'`), `${name} uygulanmalı`);
-  }
+  const properties = new Map();
+  applyAccent({ setProperty: (name, value) => properties.set(name, value) }, '#3B82F6', ACCENT_PRESETS, '#3b82f6');
+  assert.equal(properties.get('--accent'), '#3b82f6');
+  assert.equal(properties.get('--accent-fill'), ACCENT_PRESETS['#3b82f6'].fill);
 });
 
 test('vurgu dolgusundaki metin her ön ayarda en az 4.5:1 kontrast sağlar', () => {
@@ -158,7 +159,7 @@ test('vurgu rengindeki metin açık ve koyu temanın zemin ve kart yüzeylerinde
 });
 
 test('kenar çubuğu göstergeleri iki temada da her vurguyla en az 3:1, etkin metin 4.5:1 ayrışır', () => {
-  assert.match(shellCss, /\.sidebar \{[^}]*--accent-ink: var\(--accent-ink-dark\);[^}]*--accent-indicator: var\(--accent\);/s);
+  assert.match(shellCss, /\.sidebar \{[^}]*--accent-ink: var\(--accent-ink-dark\);[^}]*--accent-indicator: var\(--accent-indicator-dark, var\(--accent\)\);/s);
   for (const block of [dark, light]) {
     const sidebar = parseColor(token(block, '--sidebar-bg'));
     for (const preset of accentPresets()) {
@@ -194,13 +195,13 @@ test('kurumsal mavi üst çubuk ve tablo başlığında beyaz metin iki temada d
 
 test('tablo başlığındaki "tümünü seç" kutusu beyaz delik bırakmaz; kenarı şeritte en az 3:1 seçilir', () => {
   const components = read('src/app/styles/components.css');
-  const rule = components.slice(components.indexOf('.tbl thead th input[type="checkbox"] {'));
+  const rule = components.slice(components.indexOf('.tbl thead th .tasks-select-box {'));
   const box = rule.slice(0, rule.indexOf('}'));
   assert.match(box, /appearance: none;/);
   assert.match(box, /border: 1\.5px solid color-mix\(in oklab, white 78%, var\(--table-head-bg\)\);/);
   assert.match(box, /background: color-mix\(in oklab, white 14%, var\(--table-head-bg\)\);/);
-  assert.match(components, /\.tbl thead th input\[type="checkbox"\]:is\(:checked, :indeterminate\) \{[^}]*background: var\(--brand-orange-support\);/s);
-  assert.match(components, /\.tbl thead th input\[type="checkbox"\]:indeterminate::before \{/);
+  assert.match(components, /\.tbl thead th \.tasks-select-box:is\(:checked, :indeterminate\) \{[^}]*background: var\(--brand-orange-support\);/s);
+  assert.match(components, /\.tbl thead th \.tasks-select-box:indeterminate::before \{/);
   // WCAG 1.4.11: denetim kenarı bitişik şerit rengine karşı en az 3:1.
   const darkHead = mixOklab(brandBlue, parseColor(token(dark, '--bg-elev')), 0.62);
   for (const [label, head] of [['açık', brandBlue], ['koyu', darkHead]]) {
@@ -238,4 +239,74 @@ test('üst çubuk içinde çizilen açılır paneller temanın olağan yüzeyine
   assert.match(read('src/features/schedule-change/ScheduleRequestCenter.jsx'), /className="schedule-request-popover chrome-popover"/);
   // Üst çubuk adası beyaz metin belirteçleri tanımlar; açılır panel bunları devralmamalıdır.
   assert.match(shellCss, /\.topbar \{[^}]*--text: #fff;/s);
+});
+
+
+test('açılış betiği ve canlı tercih aynı vurgu tonlarını verir', () => {
+  for (const accent of ['#F59E0B', '#fff', '#000', '#e7c', '#ccaa33', 'geçersiz renk']) {
+    const expected = new Map();
+    const actual = new Map();
+    const style = { setProperty: (name, value) => actual.set(name, value) };
+    runInNewContext(TWEAKS_BOOTSTRAP_SCRIPT, {
+      document: { body: { classList: { toggle() {} }, style: {} }, documentElement: { style } },
+      localStorage: { getItem: () => JSON.stringify({ accent }) }
+    });
+    applyAccent({ setProperty: (name, value) => expected.set(name, value) }, accent, ACCENT_PRESETS, '#3b82f6');
+    for (const [name, value] of expected) assert.equal(actual.get(name), value, `${accent} · ${name}`);
+    assert.ok(contrast(parseColor(actual.get('--accent-fill')), parseColor(actual.get('--accent-fg'))) >= 4.5);
+    assert.ok(contrast(parseColor(actual.get('--accent-ink-light')), parseColor('#dfe5ef')) >= 4.5);
+    assert.ok(contrast(parseColor(actual.get('--accent-ink-dark')), parseColor('#2a3240')) >= 4.5);
+  }
+});
+
+test('açık temada kehribar üzerine gelindiğinde renkli yüzeyde okunur', () => {
+  const amber = ACCENT_PRESETS['#f59e0b'];
+  const surface = parseColor(token(light, '--bg-elev-2'));
+  const tinted = mixOklab(parseColor('#f59e0b'), surface, 0.1);
+  assert.ok(contrast(parseColor(amber.inkLight), tinted) >= 4.5);
+});
+
+test('koyu temadaki gecikme metni normal ve üzerine gelinen satırda okunur', () => {
+  const ink = parseColor(token(dark, '--status-overdue-ink'));
+  for (const surface of ['--bg-elev', '--bg-hover']) {
+    assert.ok(contrast(ink, parseColor(token(dark, surface))) >= 4.5, surface);
+  }
+});
+
+function bildirimDegeri(css, secici, ozellik) {
+  let deger;
+  postcss.parse(css).walkRules((kural) => {
+    if (!kural.selectors.includes(secici)) return;
+    kural.walkDecls(ozellik, (bildirim) => { deger = bildirim.value; });
+  });
+  return deger;
+}
+
+test('birincil düğme basılıyken dolgu karşıtlığını ve ayrı bir durum işaretini korur', () => {
+  for (const [durum, dolgu] of [[':hover', undefined], [':active:not(:disabled)', 'var(--accent-fill)']]) {
+    const secici = `.btn.primary${durum}`;
+    assert.equal(bildirimDegeri(globals, secici, 'background'), dolgu);
+    assert.equal(bildirimDegeri(globals, secici, 'color'), undefined);
+    assert.match(bildirimDegeri(globals, secici, 'box-shadow'), /inset .*var\(--accent-fg\)/);
+  }
+  assert.equal(bildirimDegeri(globals, '.btn.primary', 'background'), 'var(--accent-fill)');
+  assert.equal(bildirimDegeri(globals, '.btn.primary', 'color'), 'var(--accent-fg)');
+});
+
+test('anımsatma anahtarının seçili düğmesi kehribar izinden ayırt edilir', () => {
+  const css = read('src/app/styles/features.css');
+  const secili = '.reminder-switch input:checked + .reminder-switch-track';
+  assert.equal(bildirimDegeri(css, secili, 'background'), 'var(--accent-fill)');
+  assert.equal(bildirimDegeri(css, `${secili}::after`, 'background'), 'var(--accent-fg)');
+  const amber = ACCENT_PRESETS['#f59e0b'];
+  assert.ok(contrast(parseColor(amber.fg), parseColor(amber.fill)) >= 3);
+});
+
+test('başlık seçim işareti normal ve karışık durumda turuncu zeminden ayırt edilir', () => {
+  const css = read('src/app/styles/components.css');
+  const kutu = '.tbl thead th .tasks-select-box';
+  assert.equal(bildirimDegeri(css, `${kutu}::before`, 'background'), 'currentColor');
+  assert.equal(bildirimDegeri(css, `${kutu}::before`, 'color'), 'var(--brand-blue)');
+  assert.equal(bildirimDegeri(css, `${kutu}:is(:checked, :indeterminate)`, 'background'), 'var(--brand-orange-support)');
+  assert.ok(contrast(brandBlue, parseColor(token(rootBlock, '--brand-orange-support'))) >= 3);
 });

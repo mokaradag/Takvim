@@ -58,7 +58,7 @@
   transform: translateY(-1px);
 }
 .rota-assistant-launcher:active { transform: none; }
-.rota-assistant-launcher:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rota-assistant-launcher:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rota-assistant-launcher.is-open {
   background: linear-gradient(120deg, var(--accent), var(--c-purple)) border-box;
   color: var(--accent-fg);
@@ -84,7 +84,7 @@
 /* ── Panel ─────────────────────────────────────────────────────── */
 .rota-assistant {
   /* Üst çubuğun yüksekliği (shell.css · .topbar). */
-  --assistant-top: var(--topbar-h);
+  --assistant-top: var(--topbar-actual-h, var(--topbar-h));
   /* Kanıtlı yanıtlar için genişlik: görünüm alanının ~%42'si, 460–600 px;
      çalışma alanına her durumda en az 96 px kalır. */
   --assistant-w: min(600px, max(460px, calc(var(--app-viewport-w, 100vw) * .42)));

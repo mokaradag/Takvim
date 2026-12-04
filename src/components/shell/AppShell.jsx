@@ -45,7 +45,7 @@ import { usePresenceHeartbeat } from '../../hooks/usePresenceHeartbeat.js';
 import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
 import { TaskOrganizationFilterProvider } from '../../features/tasks/TaskOrganizationFilterContext.jsx';
 import { AppLogo } from './AppLogo';
-import { CompanyLogo } from './CompanyLogo.jsx';
+import { CompanyLogo, useCompanyLogo } from './CompanyLogo.jsx';
 import { hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
 import { CommandPalette } from './CommandPalette';
 import { ModeChooser } from './ModeChooser';
@@ -139,6 +139,18 @@ function compactSidebar() {
   return globalThis.window?.matchMedia?.(COMPACT_SIDEBAR_QUERY)?.matches ?? false;
 }
 
+const SIDEBAR_LOGO_QUERY = '(max-width: 760px)';
+
+function subscribeSidebarLogo(onChange) {
+  const media = globalThis.window?.matchMedia?.(SIDEBAR_LOGO_QUERY);
+  media?.addEventListener?.('change', onChange);
+  return () => media?.removeEventListener?.('change', onChange);
+}
+
+function sidebarHasLogo() {
+  return globalThis.window?.matchMedia?.(SIDEBAR_LOGO_QUERY)?.matches ?? false;
+}
+
 const AssistantShell = dynamic(() => import('./AssistantShell.jsx'), { ssr: false });
 
 export default function AppShell() {
@@ -184,6 +196,8 @@ export default function AppShell() {
   const workspacePickerRef = useRef(null);
   const compactMenuLabel = sidebarKeyboardOpen ? 'Kenar çubuğunu daralt' : 'Kenar çubuğunu genişlet';
   const narrowSidebar = useSyncExternalStore(subscribeCompactSidebar, compactSidebar, () => false);
+  const logoInSidebar = useSyncExternalStore(subscribeSidebarLogo, sidebarHasLogo, () => false);
+  const companyLogo = useCompanyLogo();
   const sidebarPinned = narrowSidebar || sidebarPreference.pinned;
   const sidebarCollapsed = narrowSidebar ? !sidebarKeyboardOpen : sidebarPreference.collapsed;
 
@@ -402,6 +416,21 @@ export default function AppShell() {
   const exportVisible = !simpleMode && !globalPage;
   const calendarContentActive = view === 'takvim' && (!simpleMode || simpleCalendarTab === 'calendar');
 
+  const topbarRef = useRef(null);
+  useEffect(() => {
+    const topbar = topbarRef.current;
+    if (!topbar) return undefined;
+    const style = document.documentElement.style;
+    const olc = () => style.setProperty('--topbar-actual-h', `${topbar.offsetHeight}px`);
+    olc();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(olc) : null;
+    observer?.observe(topbar);
+    return () => {
+      observer?.disconnect();
+      style.removeProperty('--topbar-actual-h');
+    };
+  }, [modePickerOpen, welcomeOpen, simpleMode]);
+
   // İlk açılış akışlarında ana uygulama hiç render edilmez. Böylece Özet üst çubuğu,
   // sidebar veya başka bir sayfa parçası karşılama/kip seçim ekranının arkasından görünmez.
   if (modePickerOpen) return <ModeChooser onChoose={chooseMode} />;
@@ -426,8 +455,6 @@ export default function AppShell() {
       <aside
         className="sidebar"
         data-keyboard-open={sidebarKeyboardOpen}
-        onPointerDownCapture={() => { if (!narrowSidebar) setSidebarKeyboardOpen(false); }}
-        onPointerLeave={() => { if (!narrowSidebar) setSidebarKeyboardOpen(false); }}
         onFocusCapture={(event) => {
           if (!narrowSidebar && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
         }}
@@ -467,7 +494,7 @@ export default function AppShell() {
           </div>
         </div>
         {/* Dar ekranda kurum logosu üst çubuktan açılan gezinme menüsüne taşınır. */}
-        <CompanyLogo className="sidebar-company-logo" />
+        {logoInSidebar && <CompanyLogo className="sidebar-company-logo" {...companyLogo} />}
         <div className="sidebar-workspace-context col">
           <SearchableSelect
             value={selectedProjectId || ''}
@@ -539,7 +566,7 @@ export default function AppShell() {
       </aside>
 
       <div className="main" onPointerDownCapture={() => { if (narrowSidebar && sidebarKeyboardOpen) setSidebarKeyboardOpen(false); }}>
-        <header className="topbar">
+        <header className="topbar" ref={topbarRef}>
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
           <div className="topbar-page-copy col" style={{ gap: 2 }}>
             <h1 className="hero-title">{meta.title}</h1>
@@ -552,7 +579,6 @@ export default function AppShell() {
               <strong className="topbar-project-name">{selectedProject.name}</strong>
             </div>
           )}
-          <div className="topbar-spacer" />
           <div className="topbar-actions">
             {assistant.enabled && <AssistantShell onChange={setAssistantActions} onOpenSettings={() => navigate('ayarlar')} answerDetail={t.assistantDetail} />}
             <ScheduleRequestCenter key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
@@ -571,9 +597,8 @@ export default function AppShell() {
                 <p>Görevleri listele, filtrele ve düzenle. Proje çalışma alanında liste seçili proje ile otomatik olarak sınırlandırılır.</p>
               </InfoButton>
             )}
+            {!logoInSidebar && <CompanyLogo className="topbar-company-logo" {...companyLogo} />}
           </div>
-          {/* Kurum logosu üst çubuğun en sağındadır; dar ekranda gezinme menüsüne geçer. */}
-          <CompanyLogo className="topbar-company-logo" />
         </header>
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı veya
             kip değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}

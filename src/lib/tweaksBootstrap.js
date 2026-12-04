@@ -23,6 +23,67 @@ import { mergeTweakPreferences, TWEAK_DEFAULTS } from './tweaks-defaults.js';
 
 export const TWEAKS_STORAGE_KEY = 'mergen_rota_tweaks_v1';
 
+// Vurgu ön ayarlarının SAKLANAN değerleri değişmez. Her ön ayar için,
+// kontrast güvenli türetilmiş tonlar burada tanımlanır:
+//   fill    — dolgulu yüzeyler (birincil düğme, seçili bölüm); `fg` ile en az 4.5:1.
+//   inkLight/inkDark — açık ve koyu yüzeylerde vurgu renginde METİN için 4.5:1 tonu.
+// Göstergelerde (seçim çubuğu, odak halkası) vurgunun kendisi kullanılır.
+export const ACCENT_PRESETS = {
+  '#3b82f6': { fg: 'white', fill: '#2563eb', inkLight: '#1d4ed8', inkDark: '#60a5fa' },
+  '#8b5cf6': { fg: 'white', fill: '#7c3aed', inkLight: '#6d28d9', inkDark: '#a78bfa' },
+  '#f43f5e': { fg: 'white', fill: '#e11d48', inkLight: '#be123c', inkDark: '#fb7185' },
+  '#10b981': { fg: 'white', fill: '#047857', inkLight: '#047857', inkDark: '#34d399' },
+  '#f59e0b': { fg: '#1c1400', fill: '#f59e0b', inkLight: '#92400e', inkDark: '#fbbf24' },
+  '#0ea5e9': { fg: 'white', fill: '#0369a1', inkLight: '#0369a1', inkDark: '#38bdf8' }
+};
+
+/** Saklanan özel renkleri korur ve ön plan ile dolgu tonlarını okunur tutar. */
+export function applyAccent(style, value, presets, defaultAccent) {
+  const hex = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  const accent = /^#[0-9a-f]{6}$/.test(hex) ? hex
+    : /^#[0-9a-f]{3}$/.test(hex) ? '#' + [...hex.slice(1)].map((digit) => digit.repeat(2)).join('')
+    : defaultAccent;
+  const preset = presets[accent];
+
+  function luminance(rgb) {
+    const [red, green, blue] = rgb.map((channel) => {
+      const srgb = channel / 255;
+      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  }
+
+  function accessibleInk(rgb, background, endpoint) {
+    const base = luminance(background);
+    for (let step = 0; step <= 20; step++) {
+      const candidate = rgb.map((channel) => Math.round(channel + (endpoint - channel) * step / 20));
+      const light = luminance(candidate);
+      if ((Math.max(light, base) + 0.05) / (Math.min(light, base) + 0.05) >= 4.5) {
+        return '#' + candidate.map((channel) => channel.toString(16).padStart(2, '0')).join('');
+      }
+    }
+  }
+
+  let tones = preset;
+  if (!tones) {
+    const rgb = accent.slice(1).match(/../g).map((channel) => parseInt(channel, 16));
+    tones = {
+      fg: 'white',
+      fill: accessibleInk(rgb, [255, 255, 255], 0),
+      inkLight: accessibleInk(rgb, [223, 229, 239], 0),
+      inkDark: accessibleInk(rgb, [42, 50, 64], 255)
+    };
+  }
+  style.setProperty('--accent', accent);
+  style.setProperty('--accent-strong', tones.fill);
+  style.setProperty('--accent-soft', accent + '20');
+  style.setProperty('--accent-fg', tones.fg);
+  style.setProperty('--accent-fill', tones.fill);
+  style.setProperty('--accent-ink-light', tones.inkLight);
+  style.setProperty('--accent-ink-dark', tones.inkDark);
+  style.setProperty('--accent-indicator-dark', preset ? accent : tones.inkDark);
+}
+
 /** Gövde sınıflarını saklanan tercihlerden türetir. */
 export function bodyClassesForTweaks(tweaks = {}) {
   tweaks = mergeTweakPreferences(TWEAK_DEFAULTS, tweaks);
@@ -68,6 +129,7 @@ c.toggle('no-emblem',t.showEmblem===false);
 var s=Number(t.fontScale)||1;
 document.body.style.zoom=String(s);
 var r=document.documentElement.style;
+(${applyAccent.toString()})(r,t.accent,${JSON.stringify(ACCENT_PRESETS)},${JSON.stringify(TWEAK_DEFAULTS.accent)});
 r.setProperty('--app-viewport-h','calc(100vh / '+s+')');
 r.setProperty('--app-viewport-w','calc(100vw / '+s+')');
 }catch(e){}})();`;

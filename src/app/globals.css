@@ -12,7 +12,7 @@
   --accent-strong: oklch(58% 0.21 256);
   --accent-soft: oklch(63% 0.19 256 / 0.12);
   --accent-fg: white;
-  /* Kontrast güvenli türevler (bkz. hooks/useApplyTweaks.js · ACCENT_PRESETS). */
+  /* Kontrast güvenli türevler (bkz. lib/tweaksBootstrap.js · ACCENT_PRESETS). */
   --accent-fill: oklch(54% 0.21 262);
   --accent-ink-light: oklch(48% 0.2 262);
   --accent-ink-dark: oklch(72% 0.14 256);
@@ -119,9 +119,10 @@
   --header-band-icon: oklch(78% 0.1 255);
   --table-head-bg: color-mix(in oklab, var(--brand-blue) 62%, var(--bg-elev));
   --table-head-fg: #fff;
+  --status-overdue-ink: oklch(73% 0.17 22);
   --accent-ink: var(--accent-ink-dark);
   --focus-ring: var(--accent-ink);
-  --accent-indicator: var(--accent);
+  --accent-indicator: var(--accent-indicator-dark, var(--accent));
   /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
   --control-border: oklch(52% 0.022 262);
   --control-border-hover: oklch(62% 0.024 262);
@@ -156,6 +157,7 @@
   --header-band-icon: var(--brand-blue);
   --table-head-bg: var(--brand-blue);
   --table-head-fg: #fff;
+  --status-overdue-ink: oklch(48% 0.19 22);
   --accent-ink: var(--accent-ink-light);
   --focus-ring: var(--accent-ink);
   --accent-indicator: var(--accent-ink-light);
@@ -427,10 +429,12 @@ input, textarea, select { font-family: inherit; }
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
 .btn.primary:hover {
-  background: color-mix(in oklab, var(--accent-fill) 86%, black);
-  border-color: color-mix(in oklab, var(--accent-fill) 86%, black);
+  box-shadow: inset 0 0 0 1px var(--accent-fg);
 }
-.btn.primary:active:not(:disabled) { background: color-mix(in oklab, var(--accent-fill) 76%, black); }
+.btn.primary:active:not(:disabled) {
+  background: var(--accent-fill);
+  box-shadow: inset 0 0 0 2px var(--accent-fg);
+}
 .btn.ghost { background: transparent; border-color: transparent; }
 .btn.ghost:hover { background: var(--bg-hover); border-color: transparent; }
 .btn.sm { min-height: 28px; padding: 4px 9px; font-size: 12px; }
@@ -762,6 +766,11 @@ img.avatar-photo {
   overflow: auto;
   border-radius: var(--r-lg);
   background: var(--bg-elev);
+}
+/* Bölünmüş kısa pencerelerde dış alan kayar; takvim günleri başlığın altında kalır. */
+@media (max-height: 420px) {
+  .content.calendar-content-active { overflow: auto; }
+  .calendar-scroll { min-height: 150px; flex-shrink: 0; }
 }
 .cal-month-picker {
   display: flex;

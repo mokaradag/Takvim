@@ -10,6 +10,7 @@ import { CALENDARS } from '../src/data/mock/calendars.js';
 import { getAppRepository } from '../src/data/index.js';
 import { assertAppRepository } from '../src/data/contracts/appRepository.js';
 import { DEFAULT_CALENDAR } from '../src/scheduling/calendars/index.js';
+import { ACCENT_PRESETS } from '../src/lib/tweaksBootstrap.js';
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
 import { NAV_ITEMS, PAGE_META } from '../src/components/shell/navigation.js';
 
@@ -360,7 +361,8 @@ test("ince ayar uygulama kancası bütün desteklenen yoğunluk kiplerini eşler
 
 test("ince ayar uygulama kancası yapılandırılmış varsayılan vurguyu destekler", () => {
   const source = read('src/hooks/useApplyTweaks.js');
-  assert.ok(source.includes(`'${TWEAK_DEFAULTS.accent}'`) || source.includes(`"${TWEAK_DEFAULTS.accent}"`));
+  assert.ok(Object.hasOwn(ACCENT_PRESETS, TWEAK_DEFAULTS.accent));
+  assert.match(source, /applyAccent\(document.documentElement.style, tweaks.accent, ACCENT_PRESETS, TWEAK_DEFAULTS.accent\)/);
 });
 
 test("React kancası kullanan bütün istemci kabukları istemci sınırı bildirir", () => {

@@ -1035,9 +1035,9 @@
   border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-elev-2);
 }
 .reminder-switch-track::after { content: ''; width: 12px; height: 12px; border-radius: 50%; background: var(--text-muted); }
-.reminder-switch input:checked + .reminder-switch-track { background: var(--accent); border-color: var(--accent); }
-.reminder-switch input:checked + .reminder-switch-track::after { transform: translateX(13px); background: #fff; }
-.reminder-switch input:focus-visible + .reminder-switch-track { outline: 2px solid var(--accent); outline-offset: 3px; }
+.reminder-switch input:checked + .reminder-switch-track { background: var(--accent-fill); border-color: var(--accent-fill); }
+.reminder-switch input:checked + .reminder-switch-track::after { transform: translateX(13px); background: var(--accent-fg); }
+.reminder-switch input:focus-visible + .reminder-switch-track { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .reminder-summary {
   margin: 0; display: flex; align-items: center; gap: 7px; padding: 9px 11px;
   border: 1px solid var(--chrome-border); border-radius: var(--r-md); background: var(--accent-soft);
@@ -1588,7 +1588,7 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
 }
 .schedule-inbox-actions { display: flex; flex-wrap: wrap; gap: 5px; padding: 12px; border-top: 1px solid var(--border); }
 .schedule-inbox-actions > :last-child { width: 100%; justify-content: space-between; }
-.schedule-action-dot { position: absolute; bottom: 3px; right: 3px; width: 5px; height: 5px; background: var(--accent); border-radius: 50%; }
+.schedule-action-dot { position: absolute; bottom: 3px; right: 3px; width: 5px; height: 5px; background: var(--accent-ink); border-radius: 50%; }
 .schedule-new-label { color: var(--accent-ink); font-size: 10px; font-weight: 500; margin-left: 8px; }
 .cmd-row { width: 100%; border: 0; background: none; text-align: left; color: var(--text); font: inherit; }
 @media (max-width: 640px) {

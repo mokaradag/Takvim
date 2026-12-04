@@ -71,12 +71,12 @@
 /* ── Kişi ölçüm tablosu (Ekip iş yükü · Kaynak kullanımı) ──────────
    Ad esnek sütunu alır ve kırpılmadan okunur; kartın kalan yatay alanı boş
    kalmak yerine sayısal sütunlara ayrılır. */
-.pm-table { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pm-table { display: flex; flex-direction: column; gap: 2px; min-width: 0; container-type: inline-size; }
 .pm-row {
   display: grid;
   /* Kişi sütunu okunabilir bir alt genişliği korur; dar kartta önce dağılım
      çubuğu daralır, ad hece hece kırılmaz. */
-  grid-template-columns: minmax(min(8.5rem, 34%), 1.25fr) minmax(36px, 1fr) var(--pm-metric-cols, repeat(3, minmax(44px, auto)));
+  grid-template-columns: minmax(min(8.5rem, 34%), 1.25fr) minmax(36px, 1fr) var(--pm-metric-cols, repeat(3, minmax(var(--pm-metric-min, 44px), auto)));
   align-items: center;
   gap: 12px;
   padding: 6px;
@@ -121,8 +121,17 @@
 .pm-bar .bar-fill { display: block; }
 .pm-metric { font-size: 12px; text-align: right; white-space: nowrap; }
 
+@container (max-width: 420px) {
+  .pm-row {
+    --pm-metric-min: 0px;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) var(--pm-metric-cols, repeat(3, minmax(var(--pm-metric-min), auto)));
+    gap: 4px;
+    padding-inline: 2px;
+  }
+  .pm-head > span { overflow-wrap: anywhere; }
+  .pm-metric { white-space: normal; overflow-wrap: anywhere; }
+}
 @media (max-width: 900px) {
-  .pm-row { gap: 8px; }
   .pm-sub { display: none; }
 }
 

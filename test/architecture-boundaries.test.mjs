@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { NAV_ITEMS, PAGE_META } from '../src/components/shell/navigation.js';
 import { COLOR_MAP } from '../src/lib/colors.js';
+import { ACCENT_PRESETS } from '../src/lib/tweaksBootstrap.js';
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -336,7 +337,8 @@ test("paket kilidinin kök bildirimi paket bağımlılıklarıyla eş kalır", (
 
 test("varsayılan vurgu DOM ince ayar kancasınca desteklenir", () => {
   const source = read('src/hooks/useApplyTweaks.js');
-  assert.match(source, new RegExp(`['\"]${TWEAK_DEFAULTS.accent.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}['\"]\\s*:`));
+  assert.ok(Object.hasOwn(ACCENT_PRESETS, TWEAK_DEFAULTS.accent));
+  assert.match(source, /applyAccent\(document.documentElement.style, tweaks.accent, ACCENT_PRESETS, TWEAK_DEFAULTS.accent\)/);
 });
 
 test("depo kaynak ağacında boş JavaScript modülü yoktur", () => {

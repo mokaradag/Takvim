@@ -295,7 +295,8 @@ body.high-contrast.theme-dark .ai-access-card {
 /* ── Yüksek karşıtlık ──────────────────────────────────────────────
    Sınırlar ve ikincil metin koyulaştırılır. Renk değişkenleri üzerinden
    çalıştığı için bileşenlerin hiçbirinin ayrıca ele alınması gerekmez. */
-body.high-contrast.theme-light {
+body.high-contrast.theme-light,
+body.high-contrast.theme-light .chrome-popover {
   --border: oklch(74% 0.018 270);
   --border-strong: oklch(58% 0.026 270);
   --text-muted: oklch(30% 0.02 270);
@@ -303,7 +304,8 @@ body.high-contrast.theme-light {
   --bg-elev-2: oklch(95% 0.008 270);
   --bg-hover: oklch(90% 0.014 270);
 }
-body.high-contrast.theme-dark {
+body.high-contrast.theme-dark,
+body.high-contrast.theme-dark .chrome-popover {
   --border: oklch(45% 0.02 270);
   --border-strong: oklch(58% 0.024 270);
   --text-muted: oklch(88% 0.008 270);

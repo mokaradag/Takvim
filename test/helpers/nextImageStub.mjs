@@ -3,6 +3,6 @@
 // açmaz; istemci bileşeni sınamaları yalnız bu davranışa ihtiyaç duyar.
 import React from 'react';
 
-export default function Image({ src, alt, width, height, className, onError, draggable }) {
-  return React.createElement('img', { src, alt, width, height, className, onError, draggable });
-}
+export default React.forwardRef(function Image({ src, alt, width, height, className, onError, draggable }, ref) {
+  return React.createElement('img', { src, alt, width, height, className, onError, draggable, ref });
+});

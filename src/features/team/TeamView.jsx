@@ -417,7 +417,7 @@ export function TeamView() {
                     <td>{organizationValue(member.person, 'unit') || <span className="muted">{member.person.team || '—'}</span>}</td>
                     <td className="tabular">{member.total}</td>
                     <td className="tabular">{member.active}</td>
-                    <td className="tabular" style={member.late > 0 ? { color: 'var(--status-overdue)', fontWeight: 700 } : null}>{member.late}</td>
+                    <td className="tabular" style={member.late > 0 ? { color: 'var(--status-overdue-ink)', fontWeight: 700 } : null}>{member.late}</td>
                     <td>
                       <div className="col" style={{ gap: 3 }}>
                         {member.openTasks.slice(0, 2).map((task) => (

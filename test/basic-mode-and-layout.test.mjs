@@ -111,13 +111,13 @@ test("görünür tarih gün ay yıl biçimindedir; eksik tarih bugün çizilmez"
   assert.match(gantt, /<DateInput value=\{rangeStart\}/);
 });
 
-test("üst çubuk proje bağlamı ortalanır ve yedigen kendi başlık sarmalayıcısında kırpılır", () => {
+test("üst çubuk proje bağlamını akışta tutar ve yedigen kendi başlık sarmalayıcısında kırpılır", () => {
   const shell = read('src/components/shell/AppShell.jsx');
   const css = read('src/app/styles/shell.css');
 
   assert.doesNotMatch(shell, />Aktif Proje</);
   assert.match(shell, /topbar-emblem-clip/);
-  assert.match(css, /\.topbar-project-context\s*\{[^}]*top:\s*50%;[^}]*left:\s*50%;[^}]*transform:\s*translate\(-50%,\s*-50%\)/s);
+  assert.match(css, /\.topbar-project-context\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*font-size:\s*14\.5px;/s);
   assert.match(css, /\.topbar-emblem-clip\s*\{[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.topbar\s*\{[^}]*overflow:\s*visible;/s);
