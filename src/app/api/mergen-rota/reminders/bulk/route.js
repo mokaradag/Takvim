@@ -7,16 +7,17 @@ import { safeErrorResponse, ServerPersistenceError } from '../../../../../server
 import { readBoundedJsonBody } from '../../../../../server/http/boundedJsonBody.js';
 import { assertBrowserMutationIntent } from '../../../../../server/identity/sameOriginRequest.js';
 import { withRouteObservability } from '../../../../../server/observability/observeOperation.js';
+import { boundedExecutor, probeDeadline, raceWithSignal } from '../../../../../server/observability/boundedExecution.js';
 import { sendSelectedReminders } from '../../../../../server/reminders/consolidatedReminderService.js';
+import { CONSOLIDATED_RUN_LIMITS } from '../../../../../server/reminders/consolidatedReminderStore.js';
 import { loadReminderSettings } from '../../../../../server/reminders/reminderStore.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-async function handleBulkReminders(request) {
-  assertBrowserMutationIntent(request, { json: true });
+async function loadBulkReminderRequest(request, signal) {
   const pool = await getSqlPool();
-  const actor = await loadAuthorizationContext(pool);
+  const actor = await loadAuthorizationContext(boundedExecutor(pool, signal));
   const body = await readBoundedJsonBody(request, {
     maxBytes: 8192,
     sizeMessage: 'Görev seçimi boyut sınırını aşıyor.',
@@ -28,7 +29,25 @@ async function handleBulkReminders(request) {
   }
   const ids = body.taskIds.map((id) => typeof id === 'string' ? extractActualId(id) : null);
   if (ids.includes(null)) throw new ServerPersistenceError('MUTATION_FAILED', 'Seçimde geçersiz görev kimliği var.', { status: 400 });
-  const result = await sendSelectedReminders(pool, actor, [...new Set(ids)].sort());
+  return { pool, actor, ids: [...new Set(ids)].sort() };
+}
+
+async function handleBulkReminders(request) {
+  const budget = probeDeadline(CONSOLIDATED_RUN_LIMITS.runMs);
+  try {
+    assertBrowserMutationIntent(request, { json: true });
+    const { signal } = budget;
+    const { pool, actor, ids } = await raceWithSignal(() => loadBulkReminderRequest(request, signal), signal);
+    return bulkResponse(await sendSelectedReminders(pool, actor, ids, { signal }));
+  } catch (error) {
+    if (budget.signal.aborted) return bulkResponse({ ok: false, reason: 'REMINDER_RUN_TIMEOUT' });
+    throw error;
+  } finally {
+    budget.close();
+  }
+}
+
+function bulkResponse(result) {
   const status = result.ok ? 200 : result.reason === 'MANUAL_REMINDER_RATE_LIMITED' ? 429
     : ['NO_RECIPIENTS', 'BULK_RECIPIENT_LIMIT', 'REMINDER_RUN_LIMIT', 'TASK_CLOSED'].includes(result.reason) ? 422
       : ['SETTINGS_CHANGED', 'TASK_CHANGED', 'TASK_ACCESS_CHANGED', 'RECIPIENT_CHANGED', 'ALREADY_SENT'].includes(result.reason) ? 409 : 503;

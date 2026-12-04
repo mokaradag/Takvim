@@ -49,14 +49,14 @@ export function TasksView() {
   const projects = useProjects();
   const people = usePeople();
   const { openTask: onOpenTask, beginTaskDraft, deleteTask: onDeleteTask, deleteTasks } = useTaskActions();
-  const { selection: organizationFilter, setSelection: onOrganizationFilterChange } = useSharedTaskOrganizationFilter();
+  const { selection: organizationFilter, setSelection: onOrganizationFilterChange, initialAssigneeId } = useSharedTaskOrganizationFilter();
   const [search, setSearch] = useState1('');
   const [sort, setSort] = useState1({ key: 'plannedStart', dir: 'asc' });
   const [colFilter, setColFilter] = useState1({
     proje: [],
     task: '',
     keyword: [],
-    sorumlu: [],
+    sorumlu: initialAssigneeId == null ? [] : [String(initialAssigneeId)],
     status: [],
     priority: [],
     plannedStart: null,

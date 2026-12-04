@@ -236,13 +236,17 @@ export default function AppShell() {
     if (session?.dataMode !== 'actual' || !workspaceRestored || modePickerOpen || welcomeVisible) return;
     const destination = consumeReminderNavigation(window.location, window.history);
     if (!destination) return;
+    if (!destination.hasTask) {
+      selectWorkspace(null);
+      navigate('veri', 'my-tasks');
+      return;
+    }
     navigate('veri');
-    if (!destination.hasTask) return;
     // Görev bağlantısı yalnızca yetkili anlık görüntüde bulunan satırı açabilir.
     const task = destination.taskId && allTasks.find((item) => resolveActualTaskId(item.id) === destination.taskId);
     if (task) openTask(task);
     else setReminderUnavailable(true);
-  }, [allTasks, modePickerOpen, navigate, openTask, session?.dataMode, welcomeVisible, workspaceRestored]);
+  }, [allTasks, modePickerOpen, navigate, openTask, selectWorkspace, session?.dataMode, welcomeVisible, workspaceRestored]);
 
   const toggleSidebarPin = () => {
     setSidebarPreference((current) => current.pinned
@@ -326,6 +330,7 @@ export default function AppShell() {
   }), [tasks.length, wbs.length, projects.length, people.length, workspaceMode]);
 
   const visibleNavItems = navigationItems(simpleMode, isSystemAdmin);
+  const reminderTasks = view === 'veri' && viewIntent === 'my-tasks';
 
   const renderView = () => {
     if (simpleMode && !SIMPLE_NAV_IDS.has(view) && !ADMIN_NAV_IDS.has(view)) return null;
@@ -572,7 +577,9 @@ export default function AppShell() {
               Bağlantıdaki görev görüntülenemiyor.{' '}
               <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Kapat</button>
             </div>}
-            {renderView()}
+            {reminderTasks ? <TaskOrganizationFilterProvider initialAssigneeId={currentUser?.id}>
+              {renderView()}
+            </TaskOrganizationFilterProvider> : renderView()}
           </main>
         </TaskOrganizationFilterProvider>
       </div>

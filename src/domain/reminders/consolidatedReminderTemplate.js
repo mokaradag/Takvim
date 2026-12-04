@@ -31,6 +31,7 @@ const turkish = new Intl.Collator('tr');
 const number = new Intl.NumberFormat('tr-TR');
 const cell = 'padding:10px 8px;border-bottom:1px solid #dce4ef;vertical-align:top;';
 const ACTION_LABEL = "MERGEN Rota'da Görevlerimi Görüntüle";
+const UPDATE_TASKS = 'Görevlerin durumunu gözden geçirmenizi ve gerekli güncellemeleri MERGEN Rota üzerinden yapmanızı rica ederiz.';
 const FOOTER = 'MERGEN Rota · Görev hatırlatma hizmeti';
 const headings = ['Görev / Proje', 'Termin', 'Süre', 'Öncelik', 'Durum'];
 
@@ -186,7 +187,7 @@ function renderHtmlMessage({ title, groups, metrics }, safeIntro, link, href) {
     ${renderMetrics(metrics)}
     </tr></table>
     ${sections}
-    <p style="margin:22px 0 14px;">Görevlerin durumunu gözden geçirmenizi ve gerekli güncellemeleri MERGEN Rota üzerinden yapmanızı rica ederiz.</p>
+    <p style="margin:22px 0 14px;">${UPDATE_TASKS}</p>
     ${renderAction(href)}
     </td></tr><tr bgcolor="#eaf0f7"><td style="padding:13px 16px;color:#475569;font-size:12px;">${FOOTER}</td></tr></table>
     <!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>`.markup;
@@ -203,6 +204,7 @@ function renderPlainMessage({ title, groups, metrics }, safeIntro, link, href) {
     `${total} görev · ${overdue} geciken · ${high} yüksek / kritik · En uzun gecikme: ${longest}`,
     ...groups.flatMap((group) => [group.title, ...group.tasks.map((task) => [plainTaskLine(task), taskLink(link, task.id)].filter(Boolean).join('\n'))])
   ];
+  text.push(UPDATE_TASKS);
   if (href) text.push(`${ACTION_LABEL} — ${href}`);
   text.push(FOOTER);
   return text.join('\n\n');
@@ -222,8 +224,9 @@ export function renderConsolidatedReminder(template, { tasks, recipientName, tod
   const markup = renderHtmlMessage(content, safeIntro, link, href);
   const text = renderPlainMessage(content, safeIntro, link, href);
   if (markup.length + text.length > MAX_CONSOLIDATED_EMAIL_CHARS) return failure;
+  const subjectLine = subject.text.replace(/[\r\n]+/g, ' ').trim().slice(0, 400).replace(/[\uD800-\uDBFF]$/u, '');
   return {
-    ok: true, html: markup, text, subject: subject.text.replace(/[\r\n]+/g, ' ').trim().slice(0, 400) || content.title,
+    ok: true, html: markup, text, subject: subjectLine || content.title,
     categoryMask: content.groups.reduce((mask, section) => mask | section.bit, 0),
     unknownPlaceholders: [...new Set([...subject.unknown, ...intro.unknown])]
   };

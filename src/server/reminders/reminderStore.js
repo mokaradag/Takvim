@@ -20,6 +20,8 @@ import {
   REMINDER_HISTORY_SQL,
   REMINDER_LAST_MANUAL_SQL,
   REMINDER_MANUAL_LOG_SQL,
+  REMINDER_MODERN_LAST_MANUAL_SQL,
+  REMINDER_MODERN_MANUAL_LOG_SQL,
   REMINDER_SETTINGS_SQL,
   REMINDER_SETTINGS_UPSERT_SQL,
   REMINDER_TASK_PROJECT_STATE_SQL,
@@ -323,13 +325,13 @@ export async function claimAutomaticReminder(executor, {
  *
  * @returns {Promise<Date|null>} kayıt yoksa (ya da şema henüz kurulmamışsa) `null`
  */
-export async function loadLastManualReminderAt(executor, taskId, actorSicil) {
+export async function loadLastManualReminderAt(executor, taskId, actorSicil, consolidationReady = false) {
   if (actorSicil == null) return null;
   try {
     const request = executor.request();
     request.input('taskId', sql.UniqueIdentifier, taskId);
     request.input('actorSicil', sql.Int, actorSicil);
-    const result = await request.query(REMINDER_LAST_MANUAL_SQL);
+    const result = await request.query(consolidationReady ? REMINDER_MODERN_LAST_MANUAL_SQL : REMINDER_LAST_MANUAL_SQL);
     const createdAt = result.recordset?.[0]?.CreatedAt;
     if (!createdAt) return null;
     const value = new Date(createdAt);
@@ -358,7 +360,8 @@ export async function logManualReminder(executor, {
   projectId,
   slotKey,
   actorSicil = null,
-  intervalStart = null
+  intervalStart = null,
+  consolidationReady = false
 }) {
   const boundary = intervalStart instanceof Date && !Number.isNaN(intervalStart.getTime())
     ? intervalStart
@@ -369,7 +372,7 @@ export async function logManualReminder(executor, {
   request.input('slotKey', sql.NVarChar(200), slotKey);
   request.input('actorSicil', sql.Int, actorSicil);
   request.input('intervalStart', sql.DateTime2, boundary);
-  const result = await request.query(REMINDER_MANUAL_LOG_SQL);
+  const result = await request.query(consolidationReady ? REMINDER_MODERN_MANUAL_LOG_SQL : REMINDER_MANUAL_LOG_SQL);
   const logId = result.recordset?.[0]?.TaskReminderLogId;
   return logId == null ? null : Number(logId);
 }

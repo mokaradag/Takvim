@@ -6,11 +6,11 @@ import { createEmptyOrgFilter } from '../../domain/organization/organizationHier
 const TaskOrganizationFilterContext = createContext(null);
 
 /** Kipler ve görünüm yeniden montajları arasında yaşayan oturumluk görev kapsamı. */
-export function TaskOrganizationFilterProvider({ children, initialSelection = null }) {
+export function TaskOrganizationFilterProvider({ children, initialSelection = null, initialAssigneeId = null }) {
   const [selection, setSelection] = useState(
     () => initialSelection ? { ...initialSelection } : createEmptyOrgFilter()
   );
-  const value = useMemo(() => ({ selection, setSelection }), [selection]);
+  const value = useMemo(() => ({ selection, setSelection, initialAssigneeId }), [selection, initialAssigneeId]);
   return (
     <TaskOrganizationFilterContext.Provider value={value}>
       {children}

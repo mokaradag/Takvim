@@ -273,6 +273,16 @@ export const REMINDER_MANUAL_LOG_SQL = `
 
   SELECT TOP (1) TaskReminderLogId FROM @claimed;`;
 
+export function excludeExpiredBulkClaim(log, now = 'SYSUTCDATETIME()') {
+  return `NOT EXISTS (SELECT 1 FROM dbo.MR_ReminderMessages expired
+    WHERE expired.ReminderMessageId = ${log}.ReminderMessageId AND expired.Status = 'PENDING'
+      AND expired.FailureCode = 'CLAIMED_NOT_STARTED' AND expired.CreatedAt < DATEADD(second, -90, ${now}))`;
+}
+
+export const REMINDER_MODERN_MANUAL_LOG_SQL = REMINDER_MANUAL_LOG_SQL
+  .replace('FROM dbo.MR_TaskReminderLog WITH (UPDLOCK, HOLDLOCK)', 'FROM dbo.MR_TaskReminderLog blocked WITH (UPDLOCK, HOLDLOCK)')
+  .replace('AND CreatedAt > @intervalStart', `AND CreatedAt > @intervalStart AND ${excludeExpiredBulkClaim('blocked')}`);
+
 export const REMINDER_COMPLETE_SQL = `
   UPDATE dbo.MR_TaskReminderLog
   SET Status = @status,
@@ -303,6 +313,10 @@ export const REMINDER_LAST_MANUAL_SQL = `
     AND Status <> 'FAILED'
   ORDER BY CreatedAt DESC, TaskReminderLogId DESC;`;
 
+export const REMINDER_MODERN_LAST_MANUAL_SQL = REMINDER_LAST_MANUAL_SQL
+  .replace('FROM dbo.MR_TaskReminderLog', 'FROM dbo.MR_TaskReminderLog blocked')
+  .replace("AND Status <> 'FAILED'", `AND Status <> 'FAILED' AND ${excludeExpiredBulkClaim('blocked')}`);
+
 export const REMINDER_HISTORY_SQL = `
   SELECT TOP (@limit) TaskReminderLogId, TaskId, ReminderKind, SlotKey, Status,
     RecipientCount, FailureCode, CreatedAt, CompletedAt
@@ -320,6 +334,7 @@ export function resumeManualReminderSql(consolidationReady) {
         AND newer.ReminderMessageId IS NOT NULL AND newer.Status <> 'FAILED'
         AND newer.TaskReminderLogId > pending.TaskReminderLogId
         AND newer.CreatedAt > DATEADD(minute, -5, SYSUTCDATETIME())
+        AND ${excludeExpiredBulkClaim('newer')}
     )` : '';
   return `
   UPDATE pending

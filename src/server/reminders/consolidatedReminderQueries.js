@@ -2,6 +2,7 @@ import 'server-only';
 import { corporateUserTable } from '../identity/corporateDirectory.js';
 import { taskReminderAccessSql } from './reminderAccess.js';
 import { CLOSED_TASK_STATUSES } from '../../domain/reminders/reminderPolicy.js';
+import { excludeExpiredBulkClaim } from './reminderQueries.js';
 
 const CLOSED_STATUSES = CLOSED_TASK_STATUSES.map((status) => `'${status}'`).join(', ');
 const ACTIVE_TASK_COLUMNS = `t.TaskId, t.ProjectId, t.Title, t.Status, t.Priority, t.TargetFinish,
@@ -98,8 +99,8 @@ export function consolidatedRecipientRowsSql() {
 }
 
 // Eski sunucu saat diliminde başka bir anahtarla sahiplenilen aynı zaman aralığını da koru.
-const LEGACY_SERIES_MATCH = (row, item) => `(${row}.SlotKey = ${item}.SlotKey OR (
-  ${item}.LegacySeries IS NOT NULL AND ${row}.CreatedAt >= ${item}.SlotStart
+const LEGACY_SERIES_MATCH = (row, item) => `((${item}.LegacySeries IS NULL AND ${row}.SlotKey = ${item}.SlotKey) OR (
+  ${item}.LegacySeries IS NOT NULL AND ${row}.CreatedAt >= ${item}.SlotStart AND ${row}.CreatedAt < ${item}.SlotEnd
   AND ISNULL(${row}.FailureCode, '') <> 'SLOT_CHANGED'
   AND ${row}.SlotKey LIKE CONCAT(${item}.LegacySeries, '|s%')
 ))`;
@@ -110,7 +111,7 @@ export const RECORDED_REMINDER_OCCURRENCES_SQL = `
     legacy.CreatedAt AS LegacyCreatedAt, CASE WHEN unstarted.ReminderMessageId IS NULL THEN owned.TaskReminderLogId END AS Recorded,
     legacy.SlotKey AS LegacySlotKey, legacy.RecipientDigest AS LegacyRecipientDigest, prior.LastAttemptAt
   FROM OPENJSON(@occurrences) WITH (TaskId uniqueidentifier '$.id', SlotKey nvarchar(200) '$.slotKey', Sicil int '$.sicil',
-    LegacySeries nvarchar(200) '$.legacySeries', SlotStart datetime2(3) '$.slotStart') wanted
+    LegacySeries nvarchar(200) '$.legacySeries', SlotStart datetime2(3) '$.slotStart', SlotEnd datetime2(3) '$.slotEnd') wanted
   OUTER APPLY (
     SELECT TOP (1) l.* FROM dbo.MR_TaskReminderLog l
     WHERE l.TaskId = wanted.TaskId AND l.ReminderKind = 'AUTOMATIC' AND l.ReminderMessageId IS NULL
@@ -137,11 +138,11 @@ const MESSAGE_ITEMS = `
     DECLARE @blocked TABLE (TaskId uniqueidentifier NOT NULL PRIMARY KEY, BlockedAt datetime2(3) NULL);
     DECLARE @items TABLE (TaskId uniqueidentifier NOT NULL PRIMARY KEY, ProjectId uniqueidentifier NOT NULL,
       TaskVersion varchar(18) NOT NULL, ProjectVersion varchar(18) NOT NULL, SlotKey nvarchar(200) NULL,
-      LegacySeries nvarchar(200) NULL, SlotStart datetime2(3) NULL);
-    INSERT @items SELECT TaskId, ProjectId, TaskVersion, ProjectVersion, SlotKey, LegacySeries, SlotStart
+      LegacySeries nvarchar(200) NULL, SlotStart datetime2(3) NULL, SlotEnd datetime2(3) NULL);
+    INSERT @items SELECT TaskId, ProjectId, TaskVersion, ProjectVersion, SlotKey, LegacySeries, SlotStart, SlotEnd
       FROM OPENJSON(@tasks) WITH (TaskId uniqueidentifier '$.id', ProjectId uniqueidentifier '$.projectId',
         TaskVersion varchar(18) '$.taskVersion', ProjectVersion varchar(18) '$.projectVersion', SlotKey nvarchar(200) '$.slotKey',
-        LegacySeries nvarchar(200) '$.legacySeries', SlotStart datetime2(3) '$.slotStart');`;
+        LegacySeries nvarchar(200) '$.legacySeries', SlotStart datetime2(3) '$.slotStart', SlotEnd datetime2(3) '$.slotEnd');`;
 
 const CHECK_DELIVERY_SETTINGS = `
     DECLARE @currentSettingsVersion binary(8);
@@ -223,6 +224,10 @@ export function claimConsolidatedMessageSql() {
             WHERE old.TaskId = items.TaskId AND old.ReminderKind = 'MANUAL' AND old.RequestedBySicil = @actorSicil
               AND old.Status <> 'FAILED' AND old.SlotKey <> @manualSlot
               AND old.CreatedAt > DATEADD(minute, -5, @now)
+              AND ${excludeExpiredBulkClaim('old', '@now')}
+              AND (old.ReminderMessageId IS NULL OR EXISTS (
+                SELECT 1 FROM dbo.MR_ReminderMessages prior
+                WHERE prior.ReminderMessageId = old.ReminderMessageId AND prior.RecipientSicil = @sicil))
           ) recent WHERE recent.BlockedAt IS NOT NULL;
           IF @@ROWCOUNT > 0
           BEGIN
@@ -364,22 +369,44 @@ export function reserveReminderTestSql() {
   ].join('\n');
 }
 
+export function reminderTestRecipientSql() {
+  return `SELECT TOP (1) pd.Sicil, directory.EmailAddress AS Email
+    FROM dbo.MR_V_PeopleDirectory pd
+    ${emailSelection()}
+    WHERE pd.Sicil = @sicil;`;
+}
+
 const REMINDER_SCHEDULER_FILTER = `FROM dbo.MR_TelemetryOperationSamples
   WHERE Operation = 'background.reminders.delivery'`;
 
 export const REMINDER_SCHEDULER_COLUMNS = `
   (SELECT MAX(BucketStart) ${REMINDER_SCHEDULER_FILTER} AND SampleCount > ErrorCount) AS SchedulerSuccessBucket,
-  (SELECT MAX(BucketStart) ${REMINDER_SCHEDULER_FILTER} AND ErrorCount > 0) AS SchedulerFailureBucket`;
+  (SELECT MAX(BucketStart) ${REMINDER_SCHEDULER_FILTER} AND ErrorCount > 0) AS SchedulerFailureBucket,
+  (SELECT TOP (1) TopFailureCode ${REMINDER_SCHEDULER_FILTER} AND ErrorCount > 0
+    ORDER BY BucketStart DESC, CASE WHEN TopFailureCode IS NULL THEN 1 ELSE 0 END, ErrorCount DESC, InstanceId) AS SchedulerFailureCode`;
 
 const historyAfter = (trigger, id, at = 'CreatedAt') => `(@beforeAt IS NULL OR ${at} < @beforeAt OR (${at} = @beforeAt AND
   (${trigger} > @beforeTrigger OR (${trigger} = @beforeTrigger AND ${id} < @beforeId))))`;
 
-// Eski otomatik aralıkların son sınırı slot anahtarındaki termin günüdür.
-const LEGACY_SLOT_DUE = 'TRY_CONVERT(date, LEFT(SlotKey, 10), 23)';
 const LEGACY_ACTIVE_SINCE = "CASE WHEN FailureCode IN ('ABANDONED', 'DELIVERY_IN_PROGRESS') OR CompletedAt IS NULL THEN COALESCE(CompletedAt, CreatedAt) END";
+
+// Kurtarma, eski anahtarın numarasını değil ilk sahipliğin İstanbul aralığını kullanır.
+const LEGACY_WINDOW = `
+    CROSS APPLY (VALUES (TRY_CONVERT(date, LEFT(SlotKey, 10), 23))) due(DueDate)
+    CROSS APPLY (VALUES (CONVERT(bigint, DATEDIFF(day, @businessDay, due.DueDate)) * 1440
+      - DATEDIFF(minute, @today, @now))) timing(RemainingMinutes)
+    CROSS APPLY (VALUES (CASE
+      WHEN due.DueDate < @businessDay THEN 1
+      WHEN due.DueDate IS NULL THEN 0
+      WHEN SlotKey NOT LIKE CONCAT(CONVERT(char(10), due.DueDate, 23), '|w', @legacyWindowMinutes, '|f', @legacyFrequencyMinutes, '|s%') THEN 1
+      WHEN timing.RemainingMinutes > @legacyWindowMinutes THEN 1
+      WHEN CreatedAt < CASE WHEN due.DueDate = @businessDay THEN @today
+        ELSE DATEADD(minute, CONVERT(int, -( (@legacyWindowMinutes - timing.RemainingMinutes) % @legacyFrequencyMinutes)), @nowMinute) END THEN 1
+      ELSE 0 END)) legacyWindow(Expired)`;
 
 export const REMINDER_OPERATIONS_SQL = [ `
   DECLARE @now datetime2(3) = SYSUTCDATETIME();
+  DECLARE @nowMinute datetime2(3) = DATEADD(second, -DATEPART(second, @now), DATEADD(millisecond, -DATEPART(millisecond, @now), @now));
   DECLARE @businessDay date = CONVERT(date, @now AT TIME ZONE 'UTC' AT TIME ZONE 'Turkey Standard Time');
   DECLARE @today datetime2(3) = CAST(CONVERT(datetime2(3), @businessDay)
     AT TIME ZONE 'Turkey Standard Time' AT TIME ZONE 'UTC' AS datetime2(3));
@@ -389,24 +416,27 @@ export const REMINDER_OPERATIONS_SQL = [ `
   WITH RecentMessages AS (
     SELECT TOP (@historyBound) ReminderMessageId AS EntryId, TriggerCode, Status, TaskCount,
       CAST(1 AS int) AS RecipientCount, CategoryMask, FailureCode, CreatedAt, CompletedAt, CAST(NULL AS varchar(400)) AS RecipientDigest,
-      CAST(NULL AS nvarchar(200)) AS SlotKey, CASE WHEN Status = 'PENDING' THEN CreatedAt END AS ActiveSince
+      CASE WHEN Status = 'PENDING' THEN CreatedAt END AS ActiveSince, occurrence.RecordedAt AS HistoryAt, 0 AS LegacyExpired
     FROM dbo.MR_ReminderMessages
+    CROSS APPLY (VALUES (COALESCE(CompletedAt, CreatedAt))) occurrence(RecordedAt)
     WHERE TriggerCode <> 'TEST' AND (@trigger IS NULL OR TriggerCode = @trigger)
-      AND ${historyAfter('TriggerCode', 'ReminderMessageId')}
-    ORDER BY CreatedAt DESC, TriggerCode, EntryId DESC
+      AND ${historyAfter('TriggerCode', 'ReminderMessageId', 'occurrence.RecordedAt')}
+    ORDER BY occurrence.RecordedAt DESC, TriggerCode, EntryId DESC
   ), Legacy AS (
     SELECT TOP (@historyBound) TaskReminderLogId AS EntryId, kind.TriggerCode,
-      Status, 1 AS TaskCount, RecipientCount, CAST(0 AS tinyint) AS CategoryMask, FailureCode, occurrence.RecordedAt AS CreatedAt,
-      CASE WHEN active.Since IS NULL THEN CompletedAt END AS CompletedAt, RecipientDigest, SlotKey, active.Since AS ActiveSince
+      Status, 1 AS TaskCount, RecipientCount, CAST(0 AS tinyint) AS CategoryMask, FailureCode, CreatedAt,
+      CASE WHEN active.Since IS NULL THEN CompletedAt END AS CompletedAt, RecipientDigest, active.Since AS ActiveSince,
+      occurrence.RecordedAt AS HistoryAt, legacyWindow.Expired AS LegacyExpired
     FROM dbo.MR_TaskReminderLog
     CROSS APPLY (VALUES (CASE ReminderKind WHEN 'MANUAL' THEN 'INDIVIDUAL' ELSE 'LEGACY' END)) kind(TriggerCode)
     CROSS APPLY (VALUES (CASE WHEN Status = 'PENDING' THEN ${LEGACY_ACTIVE_SINCE} END)) active(Since)
-    CROSS APPLY (VALUES (CASE WHEN ReminderKind = 'AUTOMATIC' THEN COALESCE(CompletedAt, CreatedAt) ELSE CreatedAt END)) occurrence(RecordedAt)
+    CROSS APPLY (VALUES (COALESCE(CASE WHEN active.Since IS NULL THEN CompletedAt END, CreatedAt))) occurrence(RecordedAt)
+    ${LEGACY_WINDOW}
     WHERE ReminderMessageId IS NULL AND (@trigger IS NULL
         OR (@trigger = 'INDIVIDUAL' AND ReminderKind = 'MANUAL')
         OR (@trigger = 'LEGACY' AND ReminderKind = 'AUTOMATIC'))
       AND ${historyAfter('kind.TriggerCode', 'TaskReminderLogId', 'occurrence.RecordedAt')}
-    ORDER BY CreatedAt DESC, TriggerCode, EntryId DESC
+    ORDER BY occurrence.RecordedAt DESC, TriggerCode, EntryId DESC
   ), Entries AS (
     SELECT * FROM RecentMessages UNION ALL SELECT * FROM Legacy
   ), History AS (
@@ -414,7 +444,7 @@ export const REMINDER_OPERATIONS_SQL = [ `
       WHEN Status = 'PENDING' AND FailureCode = 'CLAIMED_NOT_STARTED' AND CreatedAt < @unstartedBefore THEN 'DELIVERY_NOT_SUBMITTED'
       WHEN Status = 'PENDING' AND FailureCode = 'RECIPIENTS_PENDING' AND (
         (TriggerCode = 'INDIVIDUAL' AND CompletedAt < @staleBefore)
-        OR (TriggerCode = 'LEGACY' AND ${LEGACY_SLOT_DUE} < @businessDay)) THEN 'RECIPIENTS_EXPIRED'
+        OR (TriggerCode = 'LEGACY' AND LegacyExpired = 1)) THEN 'RECIPIENTS_EXPIRED'
       ELSE NULLIF(FailureCode, 'CLAIMED_NOT_STARTED') END AS OutcomeCode
     FROM Entries
   )
@@ -423,9 +453,9 @@ export const REMINDER_OPERATIONS_SQL = [ `
     WHEN Status = 'PENDING' AND
       (FailureCode = 'MAIL_DELIVERY_UNCERTAIN' OR ActiveSince < @staleBefore)
       THEN 'UNCERTAIN' ELSE Status END AS Status,
-    TaskCount, RecipientCount, CategoryMask, OutcomeCode AS FailureCode, CreatedAt, CompletedAt, RecipientDigest
+    TaskCount, RecipientCount, CategoryMask, OutcomeCode AS FailureCode, CreatedAt, CompletedAt, RecipientDigest, HistoryAt
   FROM History
-  ORDER BY CreatedAt DESC, TriggerCode, EntryId DESC
+  ORDER BY HistoryAt DESC, TriggerCode, EntryId DESC
   OFFSET @offset ROWS FETCH NEXT @take ROWS ONLY;
 
   WITH AcceptedLegacy AS (
@@ -433,7 +463,8 @@ export const REMINDER_OPERATIONS_SQL = [ `
       WHEN LEFT(RecipientDigest, 10) = 'delivery2:' THEN
         CASE WHEN SUBSTRING(RecipientDigest, 76, 10) = @businessDayText
           THEN TRY_CONVERT(int, SUBSTRING(RecipientDigest, 87, 3)) ELSE 0 END
-      WHEN Status IN ('SENT', 'PENDING') AND ISNULL(LEFT(RecipientDigest, 10), '') <> 'delivery1:' THEN RecipientCount
+      WHEN Status IN ('SENT', 'PENDING') AND CompletedAt >= @today
+        AND ISNULL(LEFT(RecipientDigest, 10), '') <> 'delivery1:' THEN RecipientCount
       ELSE 0 END AS AcceptedToday
     FROM dbo.MR_TaskReminderLog
     WHERE ReminderMessageId IS NULL AND RecipientCount > 0
@@ -451,10 +482,10 @@ export const REMINDER_OPERATIONS_SQL = [ `
     (SELECT COUNT(*) FROM NotifiedTasks) AS TasksToday,
     (SELECT COUNT_BIG(*) FROM dbo.MR_ReminderMessages WHERE TriggerCode <> 'TEST' AND Status = 'PENDING'
       AND CreatedAt >= CASE WHEN FailureCode = 'CLAIMED_NOT_STARTED' THEN @unstartedBefore ELSE @staleBefore END)
-    + (SELECT COUNT_BIG(*) FROM dbo.MR_TaskReminderLog WHERE ReminderMessageId IS NULL AND Status = 'PENDING'
+    + (SELECT COUNT_BIG(*) FROM dbo.MR_TaskReminderLog ${LEGACY_WINDOW} WHERE ReminderMessageId IS NULL AND Status = 'PENDING'
       AND ((FailureCode = 'RECIPIENTS_PENDING' AND (
         (ReminderKind = 'MANUAL' AND CompletedAt >= @staleBefore)
-        OR (ReminderKind = 'AUTOMATIC' AND COALESCE(${LEGACY_SLOT_DUE}, @businessDay) >= @businessDay)))
+        OR (ReminderKind = 'AUTOMATIC' AND legacyWindow.Expired = 0)))
         OR (${LEGACY_ACTIVE_SINCE}) >= @staleBefore)) AS Pending,
     (SELECT COUNT_BIG(*) FROM dbo.MR_ReminderMessages WHERE TriggerCode <> 'TEST'
       AND ISNULL(FailureCode, '') NOT IN ('DELIVERY_NOT_SUBMITTED', 'CLAIMED_NOT_STARTED')

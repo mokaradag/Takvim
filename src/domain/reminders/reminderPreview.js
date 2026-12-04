@@ -11,10 +11,13 @@ const PREVIEW_TITLES = [
   'Kabul planının gözden geçirilmesi',
   'Saha hazırlık toplantısının planlanması'
 ];
-const SCENARIOS = { single: [2], overdue: [-8, -5, -2], upcoming: [2, 5, 9], mixed: [-8, -5, 0, 2, 5] };
+const SCENARIOS = { single: [2], overdue: [-8, -5, -2], today: [0], upcoming: [2, 5, 9], mixed: [-8, -5, 0, 2, 5] };
 
 export const REMINDER_PREVIEW_SCENARIOS = Object.freeze([
   ['single', 'Tek görev'], ['overdue', 'Geciken görevler'], ['upcoming', 'Yaklaşan görevler'], ['mixed', 'Karma gönderim']
+]);
+export const INDIVIDUAL_REMINDER_PREVIEW_SCENARIOS = Object.freeze([
+  ['upcoming', 'Yaklaşan görev'], ['today', 'Bugün terminli görev'], ['overdue', 'Geciken görev']
 ]);
 
 export function renderReminderPreview(settings, {

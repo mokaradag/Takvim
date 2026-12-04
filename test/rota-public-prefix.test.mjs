@@ -97,5 +97,7 @@ test('hatırlatma hedefi tüketilince diğer URL parametreleri ve dağıtım ön
   assert.deepEqual(history.state, { marker: true });
   assert.equal(location.href, 'https://rota.example.test/rota/?kaynak=posta#liste');
   assert.equal(consumeReminderNavigation(location, history), null);
+  history.replaceState(null, '', '/rota/?gorunum=gorevler');
+  assert.deepEqual(consumeReminderNavigation(location, history), { taskId: null, hasTask: false });
   window.close();
 });

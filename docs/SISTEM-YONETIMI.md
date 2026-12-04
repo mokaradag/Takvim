@@ -287,8 +287,7 @@ kimliği ve ileti içeriği hiçbir koşulda gösterilmez.**
 
 ### Hatırlatma turları
 
-Otomatik gönderimin açık/kapalı olması, okunur plan özeti ve son turların
-geçmişi (tür, durum, alıcı sayısı, aralık anahtarı, zaman).
+Kuyruklar ve İşler otomatik gönderim ilkelerinin durumunu gösterir. 0021 geçişinden sonra teslimat geçmişi için **Hatırlatma E-postaları → Gönderim geçmişi** bölümünü açın. Zamanı, tetikleyiciyi, SMTP kabulünü ve görev sayılarını buradan izleyebilirsiniz.
 
 ### Atama bildirimi postaları
 
@@ -317,10 +316,7 @@ pencerenin açık olup olmadığı.
 | **Gerçek Gönderimi Başlat** (hatırlatma) | Yönetici onayıyla kayıtlı ilkeleri çalıştırır | Yalnızca görev hatırlatma e-postaları gönderilir |
 
 Etkisi olan eylemler **iki adımlıdır**: düğme önce onay ister, sonra çalışır.
-Kuyruk eylemleri ve entegrasyon testleri SQL Server `sp_getapplock` ile bütün
-uygulama örnekleri arasında korunur; aynı eylemin ikinci isteği `409 CONFLICT`
-alır. Kilit ayrı bir SQL işleminde tutulur ve başarıda veya hatada bırakılır;
-eylemin mevcut kalıcılık ve teslimat sınırları korunur.
+Outlook ve CN43N kuyruk eylemleri ile entegrasyon testleri SQL Server `sp_getapplock` ile bütün uygulama örnekleri arasında korunur. Aynı eylemin ikinci isteği `409 CONFLICT` alır. Gerçek hatırlatma gönderimi, ayar sürümünü doğrular ve görev–alıcı aralıklarını SQL işleminde sahiplenir.
 
 Bilinçli olarak **"Kuyruğu Temizle" ya da yıkıcı bir sıfırlama eylemi yoktur**:
 mevcut mimaride böyle bir işletim gereksinimi kanıtlanmamıştır ve kuyruk

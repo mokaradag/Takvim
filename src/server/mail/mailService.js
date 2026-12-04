@@ -85,6 +85,7 @@ export async function sendMail({ to = [], subject = '', html = '', text = '', ca
     const status = error instanceof SmtpError ? error.statusCode : null;
     return {
       ok: false, code, deliveryMayHaveEscaped: error?.deliveryMayHaveEscaped !== false,
+      ...(error?.recipientTimeout === true ? { recipientTimeout: true } : {}),
       ...(status != null ? { temporaryRejection: status >= 400 && status < 500 } : {}),
       message: mailErrorMessage(code, error?.message || MAIL_ERROR_MESSAGES.SMTP_SEND_FAILED)
     };

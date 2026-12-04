@@ -330,14 +330,16 @@ export async function probeOutlook(executor, { now = Date.now(), timeoutMs = 400
 const REMINDER_SCHEDULER_FRESH_MS = 75 * 60000;
 
 function consolidatedSchedulerHealth(settings, observations, now, durationMs) {
-  const { schedulerSuccessBucket, schedulerFailureBucket } = observations;
+  const { schedulerSuccessBucket, schedulerFailureBucket, schedulerFailureCode } = observations;
   const enabled = settings.automaticEnabled || settings.overdueEnabled;
   const latestFailed = schedulerFailureBucket && (!schedulerSuccessBucket || schedulerFailureBucket >= schedulerSuccessBucket);
-  const detail = { ...observations, automaticEnabled: settings.automaticEnabled, overdueEnabled: settings.overdueEnabled, schemaReady: true };
+  const observedAt = latestFailed ? schedulerFailureBucket : schedulerSuccessBucket;
+  const lastRun = observedAt ? { status: latestFailed ? 'FAILED' : 'SENT', observedAt,
+    failureCode: latestFailed ? schedulerFailureCode : null } : null;
+  const detail = { ...observations, lastRun, automaticEnabled: settings.automaticEnabled, overdueEnabled: settings.overdueEnabled, schemaReady: true };
   const metrics = { durationMs, detail, lastSuccessAt: schedulerSuccessBucket };
   if (!enabled) return component(COMPONENTS.REMINDER, HEALTH_STATES.NOT_CONFIGURED, 'Otomatik hatırlatma ilkeleri kapalı.', metrics);
   if (latestFailed) {
-    detail.lastRun = { status: 'FAILED', failureCode: null };
     return component(COMPONENTS.REMINDER, HEALTH_STATES.WARNING, 'Son ölçülen zamanlayıcı döneminde hatırlatma hatası kaydedildi.', metrics);
   }
   const fresh = schedulerSuccessBucket && ageMs(schedulerSuccessBucket, now) <= REMINDER_SCHEDULER_FRESH_MS;

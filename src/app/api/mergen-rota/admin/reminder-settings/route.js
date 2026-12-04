@@ -6,12 +6,13 @@ import { getSqlPool } from '../../../../../server/db/pool.js';
 import { safeErrorResponse, ServerPersistenceError } from '../../../../../server/errors.js';
 import { assertBrowserMutationIntent } from '../../../../../server/identity/sameOriginRequest.js';
 import { withRouteObservability } from '../../../../../server/observability/observeOperation.js';
+import { boundedExecutor, probeDeadline, raceWithSignal } from '../../../../../server/observability/boundedExecution.js';
 import { assertReminderAdmin } from '../../../../../server/reminders/reminderAccess.js';
 import { readBoundedJsonBody } from '../../../../../server/http/boundedJsonBody.js';
 import { probeSmtp } from '../../../../../server/observability/healthProbes.js';
 import { INTEGRATIONS, history as integrationHistory } from '../../../../../server/observability/integrationsService.js';
 import { sendReminderSelfTest, simulateReminderRun } from '../../../../../server/reminders/consolidatedReminderService.js';
-import { loadReminderOperations } from '../../../../../server/reminders/consolidatedReminderStore.js';
+import { CONSOLIDATED_RUN_LIMITS, loadReminderOperations } from '../../../../../server/reminders/consolidatedReminderStore.js';
 import { runAutomaticReminders } from '../../../../../server/reminders/reminderService.js';
 import { isSmtpConfigured, smtpConfigurationProblem } from '../../../../../server/mail/smtpConfig.js';
 import {
@@ -76,13 +77,14 @@ async function handleLoadReminderSettings(request) {
     const query = new URLSearchParams(request?.url ? new URL(request.url).search : '');
     const statusOnly = query.get('durum') === '1';
     const operations = settings.consolidationReady ? await loadReminderOperations(pool, {
-      page: query.get('sayfa'), trigger: query.get('tetikleyici'), cursor: query.get('imlec')
+      page: query.get('sayfa'), trigger: query.get('tetikleyici'), cursor: query.get('imlec'), settings
     }) : null;
     const history = operations ? [] : await loadReminderHistory(pool, 20);
     const smtp = { ...probeSmtp(), problem: smtpConfigurationProblem(), ...integrationHistory(INTEGRATIONS.SMTP) };
     const schedulerKeyConfigured = Boolean(process.env.MERGEN_ROTA_REMINDER_CRON_SECRET?.trim());
     return Response.json({
       ...(statusOnly ? { history, smtpConfigured: isSmtpConfigured(),
+        schemaReady: settings.schemaReady !== false, consolidationReady: Boolean(settings.consolidationReady),
         policies: reminderOperationalSettings(settings) } : settingsResponse(settings, history)),
       operations, smtp, schedulerKeyConfigured
     }, {
@@ -126,20 +128,24 @@ export const PUT = withRouteObservability('api.admin.reminder-settings.save', ha
 
 
 export const POST = withRouteObservability('api.admin.reminder-settings.action', async (request) => {
+  const budget = probeDeadline(CONSOLIDATED_RUN_LIMITS.runMs);
+  const response = (result, status = 200) => Response.json(result, { status, headers: { 'cache-control': 'no-store' } });
   try {
     assertBrowserMutationIntent(request, { json: true });
-    const pool = await getSqlPool();
-    const actor = await loadAuthorizationContext(pool);
-    assertReminderAdmin(actor);
-    const body = await readBoundedJsonBody(request, {
-      maxBytes: 512,
-      sizeMessage: 'Hatırlatma işlemi isteği çok büyük.',
-      invalidMessage: 'Geçerli bir hatırlatma işlemi gönderin.'
-    });
-    const response = (result, status = 200) => Response.json(result, { status, headers: { 'cache-control': 'no-store' } });
+    const { pool, actor, body } = await raceWithSignal(async () => {
+      const pool = await getSqlPool();
+      const actor = await loadAuthorizationContext(boundedExecutor(pool, budget.signal));
+      assertReminderAdmin(actor);
+      const body = await readBoundedJsonBody(request, {
+        maxBytes: 512,
+        sizeMessage: 'Hatırlatma işlemi isteği çok büyük.',
+        invalidMessage: 'Geçerli bir hatırlatma işlemi gönderin.'
+      });
+      return { pool, actor, body };
+    }, budget.signal);
     if (body?.action === 'deliver' && body.confirmDelivery === true) {
       const result = await runAutomaticReminders(pool, {
-        actorSicil: actor.sicil, expectedSettingsVersion: confirmedReminderSettingsVersion(body.settingsVersion)
+        actorSicil: actor.sicil, expectedSettingsVersion: confirmedReminderSettingsVersion(body.settingsVersion), signal: budget.signal
       });
       return response({ ...result, reminders: result }, result.ok ? 200 : result.reason === 'SETTINGS_CHANGED' ? 409 : 503);
     }
@@ -147,7 +153,7 @@ export const POST = withRouteObservability('api.admin.reminder-settings.action',
       const settings = await loadReminderSettings(pool);
       const result = body.action === 'simulate' ? await simulateReminderRun(pool, settings) : await sendReminderSelfTest(pool, actor, settings);
       const status = result.ok ? 200 : result.reason === 'SELF_TEST_BLOCKED' ? 429
-        : body.action === 'simulate' || ['NO_RECIPIENTS', 'REMINDER_RENDER_TOO_LARGE', 'REMINDER_TEMPLATE_TOO_LARGE'].includes(result.reason)
+        : ['REMINDER_RUN_LIMIT', 'NO_RECIPIENTS', 'REMINDER_RENDER_TOO_LARGE', 'REMINDER_TEMPLATE_TOO_LARGE'].includes(result.reason)
           ? 422 : 503;
       return response(result.ok ? result : {
         ...result, error: { code: result.reason, message: reminderFailureMessage(result.reason) }
@@ -155,6 +161,12 @@ export const POST = withRouteObservability('api.admin.reminder-settings.action',
     }
     throw new ServerPersistenceError('MUTATION_FAILED', 'Geçerli ve gerekliyse onaylanmış bir hatırlatma işlemi gönderin.', { status: 400 });
   } catch (error) {
+    if (budget.signal.aborted) {
+      const code = 'REMINDER_RUN_TIMEOUT';
+      return response({ error: { code, message: reminderFailureMessage(code) } }, 503);
+    }
     return safeErrorResponse(error);
+  } finally {
+    budget.close();
   }
 });

@@ -12,7 +12,7 @@ import {
   REMINDER_CATEGORY_LABELS, reminderCategoryLabels
 } from '../../domain/reminders/consolidatedReminderTemplate.js';
 import { DEFAULT_REMINDER_SUBJECT, DEFAULT_REMINDER_BODY, REMINDER_PLACEHOLDERS } from '../../domain/reminders/reminderTemplate.js';
-import { renderReminderPreview, REMINDER_PREVIEW_SCENARIOS } from '../../domain/reminders/reminderPreview.js';
+import { renderReminderPreview, INDIVIDUAL_REMINDER_PREVIEW_SCENARIOS, REMINDER_PREVIEW_SCENARIOS } from '../../domain/reminders/reminderPreview.js';
 import { reminderFailureMessage } from '../../domain/reminders/reminderRunOutcome.js';
 import { AdminSection } from '../system-admin/components/AdminSection.jsx';
 import { testIntegrationRequest } from '../system-admin/systemAdminClient.js';
@@ -107,7 +107,8 @@ function Operations({ status, policies, refresh, busy, run, canDeliver, modern, 
       description="Her alıcı, sorumluluğundaki uygun görevleri tek bir kişiselleştirilmiş e-postada görür."
       actions={<button type="button" className="btn sm" onClick={refresh}><Icons.Refresh size={13} /> Yenile</button>}>
       <dl className="reminder-metrics">
-        {metric('SMTP posta sunucusu', smtpLabel(smtp, smtpConfigured), check ? `Son bağlantı testi · ${dateLabel(check)}` : null)}
+        {metric('SMTP posta sunucusu', smtpLabel(smtp, smtpConfigured), check
+          ? `Bu isteği yanıtlayan sunucudaki son test · ${dateLabel(check)}` : 'Bu isteği yanıtlayan sunucunun durumu')}
         {metric('Zamanlayıcı', policiesEnabled ? schedulerKeyConfigured ? 'Anahtar tanımlı' : 'Anahtar tanımlı değil' : 'Otomatik ilkeler kapalı',
           stats?.schedulerSuccessBucket ? `Son başarılı dönem · ${dateLabel(stats.schedulerSuccessBucket)}` : 'Başarılı tur kaydı henüz yok')}
         {metric('Bugün SMTP kabulü', numeric(stats?.emailsToday), `${numeric(stats?.tasksToday)} farklı görev`)}
@@ -299,7 +300,9 @@ export function ReminderSettingsView() {
     };
   }, [actual, hasSaved, loading, query, refresh]);
 
-  const preview = useMemo(() => renderReminderPreview(form, { mode, scenario }), [form, mode, scenario]);
+  const previewScenarios = mode === 'individual' ? INDIVIDUAL_REMINDER_PREVIEW_SCENARIOS : REMINDER_PREVIEW_SCENARIOS;
+  const activeScenario = previewScenarios.some(([value]) => value === scenario) ? scenario : 'upcoming';
+  const preview = useMemo(() => renderReminderPreview(form, { mode, scenario: activeScenario }), [form, mode, activeScenario]);
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const save = async () => {
     setBusy('save');
@@ -325,6 +328,12 @@ export function ReminderSettingsView() {
   const showReminderAction = async (action) => {
     const response = await runReminderActionRequest(action, confirmation?.rowVersion);
     if (action === 'simulate') {
+      if ((response.ok || response.scanIncomplete) && response.settingsVersion !== saved.rowVersion) {
+        setSimulation(null);
+        setReloadRequired(true);
+        setMessage({ type: 'warning', text: 'Benzetim farklı bir kayıtlı ayar sürümüyle çalıştı. Ayarları yeniden yükleyin.' });
+        return;
+      }
       setSimulation(response.ok || response.scanIncomplete ? response : null);
       if (!response.ok) setMessage({ type: 'error', text: response.message });
     } else if (action === 'test-self') {
@@ -349,7 +358,7 @@ export function ReminderSettingsView() {
         const response = await testIntegrationRequest('smtp');
         const ok = response.ok && response.result?.ok;
         setMessage({ type: ok ? 'success' : 'error', text: ok
-          ? 'SMTP bağlantısı doğrulandı. Bu işlem e-posta göndermez.' : response.result?.message || response.message });
+          ? 'SMTP bağlantısı, testi çalıştıran sunucuda doğrulandı.' : response.result?.message || response.message });
       } else await showReminderAction(action);
     } finally {
       setBusy(null);
@@ -360,7 +369,7 @@ export function ReminderSettingsView() {
   if (!actual) return <div className="card muted">Hatırlatma ayarları Gerçek Sistem kipinde kullanılabilir.</div>;
   if (loading || !saved) return (
     <AdminSection title="Hatırlatma e-postaları" icon="Mail" loading={loading} error={loadError}
-      actions={loadError && <button type="button" className="btn sm" onClick={() => load()}>Yeniden dene</button>} />
+      actions={loadError && <button type="button" className="btn sm" disabled={loading} onClick={() => load()}>Yeniden dene</button>} />
   );
 
   const consolidated = mode === 'consolidated';
@@ -390,8 +399,10 @@ export function ReminderSettingsView() {
       {busy && <p role="status" className="reminder-summary">{busy === 'save' ? 'Ayarlar kaydediliyor…' : 'İşlem sürüyor…'}</p>}
       {message && <p role="status" className={`reminder-message reminder-result ${message.type}`}>{message.text}</p>}
       {loadError && <p role="alert" className="reminder-message error">{loadError}</p>}
-      <SimulationResults result={reviewedVersionCurrent ? simulation : null} />
-      {!modern && <p className="reminder-summary"><Icons.Info size={14} /> Birleştirilmiş gönderim ve gecikme ilkesi için 0021 veritabanı yükseltmesini uygulayın.</p>}
+      <SimulationResults result={reviewedVersionCurrent && simulation?.settingsVersion === saved.rowVersion ? simulation : null} />
+      {status.schemaReady === false ? <p className="reminder-summary"><Icons.Database size={14} /> Hatırlatma tabloları bulunamadı.
+        Temel yapılandırma için <code>database/MR_Upgrade_0005_Task_Reminders.sql</code> betiğini çalıştırın.</p>
+        : !modern && <p className="reminder-summary"><Icons.Info size={14} /> Birleştirilmiş gönderim ve gecikme ilkesi için 0021 veritabanı yükseltmesini uygulayın.</p>}
       <div className="reminder-policies">
         <AdminSection title="Termini yaklaşan görevler" icon="Calendar" description="Termin günü ayrı bir hatırlatma aralığı içerir."
           actions={<PolicySwitch label="Yaklaşan görevler için otomatik hatırlatma" enabled={form.automaticEnabled}
@@ -415,7 +426,11 @@ export function ReminderSettingsView() {
         </AdminSection>
       </div>
       <AdminSection title="E-posta şablonları" icon="Mail"
-        actions={<select className="input" aria-label="E-posta şablonu türü" value={mode} onChange={(event) => setMode(event.target.value)}>
+        actions={<select className="input" aria-label="E-posta şablonu türü" value={mode} onChange={(event) => {
+          const type = event.target.value;
+          setMode(type);
+          setScenario(type === 'individual' ? 'upcoming' : 'mixed');
+        }}>
           <option value="individual">Tek Görev Hatırlatması</option>
           {modern && <option value="consolidated">Birleştirilmiş Görev Hatırlatması</option>}
         </select>}>
@@ -437,9 +452,9 @@ export function ReminderSettingsView() {
           </div>
           <div className="reminder-email-preview">
             <div className="reminder-preview-heading"><h4>E-posta önizlemesi</h4>
-              <select className="input" aria-label="Önizleme senaryosu" value={scenario}
+              <select className="input" aria-label="Önizleme senaryosu" value={activeScenario}
                 onChange={(event) => setScenario(event.target.value)}>
-                {REMINDER_PREVIEW_SCENARIOS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                {previewScenarios.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </div>
             {preview.ok === false ? <p className="reminder-message error" role="alert">Şablon önizlemesi üretilemedi. İçeriğin boyutunu gözden geçirin.</p> : (

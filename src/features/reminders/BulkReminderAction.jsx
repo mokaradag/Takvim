@@ -13,6 +13,7 @@ export function BulkReminderAction({ tasks }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [availability, setAvailability] = useState(null);
+  const [availabilityAttempt, setAvailabilityAttempt] = useState(0);
   const hintId = useId();
   const button = useRef(null);
   useEffect(() => {
@@ -21,8 +22,8 @@ export function BulkReminderAction({ tasks }) {
       if (!controller.signal.aborted) setAvailability(response);
     });
     return () => controller.abort();
-  }, []);
-  const available = availability?.consolidationReady === true;
+  }, [availabilityAttempt]);
+  const available = availability?.ok === true && availability.consolidationReady === true;
   const hint = !availability ? 'Toplu hatırlatma kullanılabilirliği denetleniyor…'
     : !availability.ok ? 'Toplu hatırlatma kullanılabilirliği doğrulanamadı.'
       : !available ? 'Toplu hatırlatma için 0021 veritabanı yükseltmesi gerekir.' : null;
@@ -55,6 +56,10 @@ export function BulkReminderAction({ tasks }) {
         <Icons.Mail size={14} aria-hidden="true" /> Hatırlatma Gönder
       </button>
       {hint && <p id={hintId} className="tasks-bulk-hint" role="status">{hint}</p>}
+      {availability?.ok === false && <button type="button" className="btn sm" onClick={() => {
+        setAvailability(null);
+        setAvailabilityAttempt((attempt) => attempt + 1);
+      }}>Kullanılabilirliği yeniden denetle</button>}
       {result && <p className={`reminder-message ${result.type}`} role="status">{result.text}</p>}
       {selection && <TaskActionDialog title="Seçili görevler hatırlatılsın mı?" icon={Icons.Mail} destructive
         onClose={close} restoreFocusRef={button} busy={busy} busyLabel="Hatırlatmalar gönderiliyor…"

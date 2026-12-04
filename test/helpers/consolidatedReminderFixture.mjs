@@ -23,7 +23,6 @@ export function deliveryFixture({
     LastTaskAttemptAt: taskAttempts.get(taskId) || '1970-01-01T00:00:00.000Z'
   });
   function candidatePage(late, params) {
-    onCandidates?.(late);
     const phase = [...(late ? overdue : upcoming)];
     if (taskAttempts.size) phase.sort((a, b) =>
       (taskAttempts.get(a.id) || '').localeCompare(taskAttempts.get(b.id) || '')
@@ -40,11 +39,14 @@ export function deliveryFixture({
       return candidates.filter(({ id: taskId }) => ids.includes(taskId)).map(candidateRow);
     }
     if (params.occurrences) {
-      return JSON.parse(params.occurrences).flatMap(({ id: taskId, sicil, slotKey, legacySeries, slotStart }) => {
+      return JSON.parse(params.occurrences).flatMap(({ id: taskId, sicil, slotKey, legacySeries, slotStart, slotEnd }) => {
         const previous = prior.get(`${taskId}:${sicil}`);
         const row = legacy.get(taskId);
-        const historic = row && (!row.LegacySlotKey || row.LegacySlotKey === slotKey ||
-          (legacySeries && row.LegacySlotKey.startsWith(`${legacySeries}|s`) && Date.parse(row.LegacyCreatedAt) >= Date.parse(`${slotStart}Z`))) ? row : null;
+        const createdAt = Date.parse(row?.LegacyCreatedAt);
+        const historic = row && (!row.LegacySlotKey || (legacySeries
+          ? row.LegacySlotKey.startsWith(`${legacySeries}|s`) && row.LegacyFailureCode !== 'SLOT_CHANGED'
+            && createdAt >= Date.parse(`${slotStart}Z`) && createdAt < Date.parse(`${slotEnd}Z`)
+          : row.LegacySlotKey === slotKey)) ? row : null;
         if (row?.LegacySlotKey) legacyQueries.push({ slotKey, legacySeries, slotStart });
         if (!processed.has(taskId) && !previous && !historic) return [];
         return [{ TaskId: taskId, Sicil: sicil, Recorded: processed.has(taskId) ? 1 : null, LastAttemptAt: previous, ...historic }];
@@ -85,6 +87,9 @@ export function deliveryFixture({
         return {
           input(name, type, value) { params[name] = value; },
           async query(statement) {
+            if (statement === UPCOMING_REMINDER_PAGE_SQL || statement === OVERDUE_REMINDER_PAGE_SQL) {
+              await onCandidates?.(statement === OVERDUE_REMINDER_PAGE_SQL, params);
+            }
             const recordset = resultRows(statement, params);
             return { recordset, recordsets: [recordset, recordset[0]?.Blocked || []] };
           }

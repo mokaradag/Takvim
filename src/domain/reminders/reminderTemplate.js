@@ -353,9 +353,11 @@ const PLAIN_BREAKS = new Set(['br', 'hr', '/p', '/div', '/h1', '/h2', '/h3', '/h
 
 function plainTagText(source, start, end, links) {
   const raw = source.slice(start + 1, end);
-  const tag = /^\s*(\/?)\s*([a-z][a-z0-9]*)/i.exec(raw);
+  const leading = raw.trimStart();
+  const closing = leading.startsWith('/');
+  const tag = /^[a-z][a-z0-9]*/i.exec(closing ? leading.slice(1).trimStart() : leading);
   if (!tag) return '';
-  const name = tag[1] + tag[2].toLowerCase();
+  const name = (closing ? '/' : '') + tag[0].toLowerCase();
   if (PLAIN_BREAKS.has(name)) return '\n';
   if (name === 'li') return '• ';
   if (name === 'td' || name === 'th') return '\t';

@@ -312,9 +312,10 @@ export function SystemOverviewTab({
           <MetricTile label="Son CN43N eşitlemesi" icon="Database" unit="raw"
             value={wbs?.detail?.lastSuccessfulSyncAt ? formatRelativeTime(wbs.detail.lastSuccessfulSyncAt) : '—'} />
           <MetricTile label="Son hatırlatma turu" icon="MailCheck" unit="raw"
-            value={reminder?.detail?.lastRun?.completedAt
-              ? formatRelativeTime(reminder.detail.lastRun.completedAt)
-              : reminder?.detail?.automaticEnabled ? 'henüz yok' : 'kapalı'} />
+            hint={reminder?.detail?.lastRun?.observedAt ? 'Beş dakikalık zamanlayıcı ölçümü' : undefined}
+            value={reminder?.detail?.lastRun?.observedAt || reminder?.detail?.lastRun?.completedAt
+              ? formatRelativeTime(reminder.detail.lastRun.observedAt || reminder.detail.lastRun.completedAt)
+              : reminder?.detail?.automaticEnabled || reminder?.detail?.overdueEnabled ? 'henüz yok' : 'kapalı'} />
           <MetricTile label="Süreç belleği" icon="Layers" unit="raw"
             value={resources?.heapUsed != null ? formatBytes(resources.heapUsed) : '—'} trend={trends.memory} />
           <MetricTile label="Çalışma süresi" icon="Activity" unit="raw" value={formatUptime(uptimeOf(components))} />

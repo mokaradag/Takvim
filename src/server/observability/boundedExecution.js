@@ -18,7 +18,7 @@ export function probeDeadline(timeoutMs = PROBE_TIMEOUT_MS) {
   return { signal: controller.signal, close: () => clearTimeout(timer) };
 }
 
-async function raceWithSignal(operation, signal, cancel = () => {}) {
+export async function raceWithSignal(operation, signal, cancel = () => {}) {
   signal.throwIfAborted();
   let onAbort;
   const aborted = new Promise((resolve, reject) => {

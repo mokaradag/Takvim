@@ -1408,7 +1408,7 @@ test('birleştirilmiş hatırlatma sağlığı saatlik zamanlayıcıyı, süreyi
       async query(statement) {
         const row = statement === REMINDER_SETTINGS_SQL
           ? { SettingsId: 1, ConsolidationReady: true, OverdueEnabled: true, OverdueFrequencyDays: 365 }
-          : { SchedulerSuccessBucket: success, SchedulerFailureBucket: failure };
+          : { SchedulerSuccessBucket: success, SchedulerFailureBucket: failure, SchedulerFailureCode: failure ? 'SMTP_TIMEOUT' : null };
         return { recordset: [row] };
       }
     })
@@ -1418,11 +1418,14 @@ test('birleştirilmiş hatırlatma sağlığı saatlik zamanlayıcıyı, süreyi
   assert.equal(fresh.state, HEALTH_STATES.HEALTHY);
   assert.equal(fresh.detail.automaticEnabled, false);
   assert.equal(fresh.detail.overdueEnabled, true);
+  assert.equal(Date.parse(fresh.detail.lastRun.observedAt), Date.parse(success));
   assert.ok(Number.isFinite(fresh.durationMs));
   assert.equal((await observed('2026-12-03T09:16:00Z')).state, HEALTH_STATES.UNKNOWN);
   failure = '2026-12-03T09:00:00Z';
   const failed = await observed('2026-12-03T09:01:00Z');
   assert.equal(failed.state, HEALTH_STATES.WARNING);
+  assert.equal(Date.parse(failed.detail.lastRun.observedAt), Date.parse(failure));
+  assert.equal(failed.detail.lastRun.failureCode, 'SMTP_TIMEOUT');
   assert.ok(Number.isFinite(failed.durationMs));
   assert.ok(deriveAlertConditions({ components: [failed] }).some(({ code }) => code === 'REMINDER_RUN_FAILED'));
 });

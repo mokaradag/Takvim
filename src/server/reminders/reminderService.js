@@ -83,6 +83,7 @@ export async function deliverTaskReminder(executor, {
   reclaimed = false,
   now = new Date(),
   recovery = null,
+  execution = null,
   // Posta hizmeti ENJEKTE EDİLEBİLİR: testler SMTP sunucusu olmadan da
   // başarı/başarısızlık yollarını sınayabilir. Üretimde varsayılan kullanılır.
   send = sendMail
@@ -146,11 +147,14 @@ export async function deliverTaskReminder(executor, {
     return { ok: false, code, message, problems, warnings };
   }
   const delivered = recipients.filter((_email, index) => states[index] === '2');
+  const revalidateRecipient = kind === 'AUTOMATIC' && recovery?.slotKey != null;
+  const recipientAssignments = revalidateRecipient ? reminderRecipientAssignments(rows) : null;
   const previouslyAccepted = delivered.length;
   const daily = settings.consolidationReady ? previous?.daily || { day: '', accepted: 0 } : null;
   const progress = () => writeRecipientProgress(fingerprint, states, daily);
   let failed = states.includes('3') ? { code: 'SMTP_SEND_FAILED' } : null;
   let checkpointFailed = false, failedThisRun = false;
+  let recoveryReason = null;
   let uncertain = states.includes('1'), uncertainThisRun = false, attempted = states.filter((state) => state !== '0').length;
   const checkpoint = () => completeReminderLog(executor, logId, { status: 'PENDING', recipients: delivered,
     failureCode: 'DELIVERY_IN_PROGRESS', progress: progress(), active: true });
@@ -166,7 +170,8 @@ export async function deliverTaskReminder(executor, {
   // Mevcut terk edilmiş sahiplik penceresinin yarısı okuma ve sonuçlandırmaya ayrılır;
   // uzun ayarlı zaman aşımı otomatik sahiplik ömrünü aşmamalıdır.
   const hardBudgetMs = Math.min(budgetMs + 14 * timeoutMs, ABANDONED_CLAIM_MINUTES * 30000);
-  const signal = recovery ? AbortSignal.any([controller.signal, recovery.signal]) : controller.signal;
+  const runSignal = recovery?.signal || execution?.signal;
+  const signal = runSignal ? AbortSignal.any([controller.signal, runSignal]) : controller.signal;
   const exhausted = () => signal.aborted || Date.now() >= deadline || recovery?.budget.remaining === 0;
   const timer = setTimeout(() => controller.abort(), hardBudgetMs);
   try {
@@ -186,6 +191,13 @@ export async function deliverTaskReminder(executor, {
         states[index] = '0';
         break;
       }
+      if (revalidateRecipient) {
+        recoveryReason = await revalidateLegacyRecipient(executor, task, settings, recovery, recipientAssignments);
+        if (recoveryReason || exhausted()) {
+          states[index] = '0';
+          break;
+        }
+      }
       attempted += 1;
       if (recovery) recovery.budget.remaining -= 1;
       let sent;
@@ -199,10 +211,11 @@ export async function deliverTaskReminder(executor, {
         states[index] = '2';
         if (daily) recordDailyAcceptance(daily, sent.acceptedAt || new Date());
       } else if (sent.deliveryMayHaveEscaped) { uncertain = true; uncertainThisRun = true; }
-      else if (recovery?.signal.aborted && sent.deliveryMayHaveEscaped === false && sent.code === 'SMTP_TIMEOUT') {
+      else if (sent.deliveryMayHaveEscaped === false && ((recovery && (sent.temporaryRejection || sent.recipientTimeout))
+        || (runSignal?.aborted && sent.code === 'SMTP_TIMEOUT'))) {
         states[index] = '0';
       } else { failed = sent; failedThisRun = true; states[index] = '3'; }
-      if (recovery?.signal.aborted) break;
+      if (runSignal?.aborted) break;
       try { await checkpoint(); } catch { checkpointFailed = true; uncertain = true; uncertainThisRun = true; break; }
     }
   } finally {
@@ -215,12 +228,21 @@ export async function deliverTaskReminder(executor, {
   }
   const remainingRecipients = states.filter((state) => state === '0').length;
   const acceptedThisRun = delivered.length - previouslyAccepted;
-  const finalize = (outcome) => finalizeTaskDelivery(executor, recovery, logId, outcome);
+  const finalize = (outcome) => finalizeTaskDelivery(executor, recovery || execution, logId, outcome);
+  if (recoveryReason && ['SLOT_CHANGED', 'RECIPIENT_CHANGED', 'TASK_CHANGED'].includes(recoveryReason)) {
+    const code = uncertain ? 'MAIL_DELIVERY_UNCERTAIN' : recoveryReason;
+    const recorded = await finalize({ status: uncertain ? 'PENDING' : delivered.length ? 'SENT' : 'FAILED',
+      recipients: delivered, failureCode: code, progress: progress() });
+    return { ok: false, skipped: !uncertain, code, auditFailed: !recorded, acceptedThisRun,
+      deliveryMayHaveEscaped: uncertain, recipientCount: delivered.length, problems, warnings };
+  }
   if (remainingRecipients) {
     const recorded = await finalize({ status: 'PENDING', recipients: delivered,
       failureCode: 'RECIPIENTS_PENDING', progress: progress() });
-    const code = uncertainThisRun ? 'MAIL_DELIVERY_UNCERTAIN' : !recorded || checkpointFailed ? 'UNEXPECTED_ERROR' : failedThisRun ? failed.code : 'RECIPIENTS_PENDING';
+    const code = uncertainThisRun ? 'MAIL_DELIVERY_UNCERTAIN' : recoveryReason || (!recorded || checkpointFailed
+      ? 'UNEXPECTED_ERROR' : failedThisRun ? failed.code : 'RECIPIENTS_PENDING');
     return { ok: false, code, retryable: recorded && !uncertainThisRun && !failedThisRun && !checkpointFailed,
+      auditFailed: !recorded, recoveryReason,
       message: uncertainThisRun ? 'Bazı teslimatların sonucu belirsiz.' : code === 'RECIPIENTS_PENDING'
         ? 'Denenmeyen alıcılara gönderim sonraki çalıştırmada devam edecek.' : failed?.message || 'Gönderim ilerlemesi kaydedilemedi.', deliveryMayHaveEscaped: uncertainThisRun, recipientCount: delivered.length, acceptedThisRun, remainingRecipients, problems,
       warnings: [...warnings, recorded ? 'Denenmeyen alıcılar sonraki gönderimde devam edecek.' : 'Gönderim ilerlemesi doğrulanamadı.'] };
@@ -235,7 +257,7 @@ export async function deliverTaskReminder(executor, {
     if (!recorded) warnings.push('Gönderim geçmişi kaydının tamamlandığı doğrulanamadı.');
     const result = {
       ok: false, code, message, deliveryMayHaveEscaped: true, recipientCount: delivered.length,
-      acceptedThisRun, remainingRecipients, problems, warnings: [...warnings, message]
+      acceptedThisRun, remainingRecipients, auditFailed: !recorded, problems, warnings: [...warnings, message]
     };
     return result;
   }
@@ -257,6 +279,7 @@ export async function deliverTaskReminder(executor, {
     ok: true,
     recipientCount: delivered.length,
     acceptedThisRun,
+    auditFailed: !audited,
     // Adresler istemciye DÖNMEZ: kişisel veri gereksiz yere tarayıcıya taşınmaz.
     message: `Hatırlatma e-postası ${delivered.length} sorumluya gönderildi.`,
     problems,
@@ -265,6 +288,27 @@ export async function deliverTaskReminder(executor, {
       ? warnings
       : [...warnings, 'Hatırlatma gönderildi; gönderim geçmişi kaydı güncellenemedi.']
   };
+}
+
+function reminderRecipientAssignments(rows) {
+  return JSON.stringify(rows.map(({ sicil, email }) => [String(sicil), email.trim().toLowerCase()]).sort());
+}
+
+async function revalidateLegacyRecipient(executor, task, settings, recovery, assignments) {
+  try {
+    const current = await loadReminderTask(executor, task.id);
+    if (!current || current.projectId !== task.projectId) return 'TASK_CHANGED';
+    const recipients = await loadReminderRecipientRows(executor, task.id);
+    if (reminderRecipientAssignments(recipients) !== assignments) return 'RECIPIENT_CHANGED';
+    const saved = await loadReminderSettings(executor);
+    if (saved.rowVersion !== settings.rowVersion) return 'SETTINGS_CHANGED';
+    const now = recovery.clockNow();
+    return evaluateConsolidatedReminder(current, saved, now).slotKey === recovery.slotKey ? null : 'SLOT_CHANGED';
+  } catch (error) {
+    if (recovery.signal.aborted) return 'REMINDER_RUN_TIMEOUT';
+    console.error('[reminders] eski alıcının durumu doğrulanamadı', { code: error?.code || error?.number || null });
+    return 'DATABASE_QUERY_FAILED';
+  }
 }
 
 function recordDailyAcceptance(daily, at) {
@@ -352,7 +396,7 @@ export async function sendManualReminder(executor, {
   // bir okuma tek başına yarışa açıktı: aynı kullanıcının iki eşzamanlı isteği
   // de "son gönderim yok" görüp ikisi de posta gönderiyordu.
   const rateLimited = async () => {
-    const lastAt = await loadLastManualReminderAt(executor, task.id, actorSicil);
+    const lastAt = await loadLastManualReminderAt(executor, task.id, actorSicil, settings.consolidationReady);
     const elapsedMs = lastAt ? now.getTime() - lastAt.getTime() : 0;
     const remainingMs = Math.max(1000, minIntervalMs - Math.max(0, elapsedMs));
     const waitSeconds = Math.ceil(remainingMs / 1000);
@@ -364,7 +408,7 @@ export async function sendManualReminder(executor, {
     };
   };
 
-  const lastManualAt = resumedLogId == null ? await loadLastManualReminderAt(executor, task.id, actorSicil) : null;
+  const lastManualAt = resumedLogId == null ? await loadLastManualReminderAt(executor, task.id, actorSicil, settings.consolidationReady) : null;
   if (lastManualAt && minIntervalMs > 0) {
     const elapsedMs = now.getTime() - lastManualAt.getTime();
     if (elapsedMs >= 0 && elapsedMs < minIntervalMs) return rateLimited();
@@ -376,6 +420,7 @@ export async function sendManualReminder(executor, {
     projectId: task.projectId,
     slotKey: `manual:${randomUUID()}`,
     actorSicil,
+    consolidationReady: settings.consolidationReady,
     intervalStart: minIntervalMs > 0 ? new Date(now.getTime() - minIntervalMs) : null
   });
   // Sahiplenme başarısız: aralık henüz dolmamış ya da eşzamanlı bir istek
@@ -412,12 +457,13 @@ export async function runAutomaticReminders(executor, {
   legacyCandidates = null,
   expectedSettingsVersion,
   recovery = null,
+  signal = null,
   send = sendMail,
   // Yapılandırma denetimi YALNIZCA gerçek posta hizmeti için anlamlıdır;
   // enjekte edilen bir taşıyıcı tanımı gereği hazırdır.
   mailConfigured = send === sendMail ? isSmtpConfigured() : true
 } = {}) {
-  let settings = await loadReminderSettings(executor);
+  let settings = await loadReminderSettings(signal ? boundedExecutor(executor, signal) : executor);
   if (expectedSettingsVersion !== undefined && expectedSettingsVersion !== (settings.rowVersion ?? null)) {
     return reminderRunOutcome({
       ok: false, reason: 'SETTINGS_CHANGED', enabled: settings.automaticEnabled || settings.overdueEnabled,
@@ -428,13 +474,15 @@ export async function runAutomaticReminders(executor, {
   }
   if (settings.consolidationReady && !legacyCandidates) {
     return deliverConsolidatedReminders(executor, settings, {
-      now, actorSicil, send, trigger: actorSicil == null ? 'SCHEDULER' : 'ADMIN',
+      now, actorSicil, send, signal, trigger: actorSicil == null ? 'SCHEDULER' : 'ADMIN',
       recoverLegacy: (bounded, candidates, execution) => runAutomaticReminders(bounded, {
         actorSicil, send, mailConfigured, legacyCandidates: candidates,
         expectedSettingsVersion: settings.rowVersion, recovery: execution
       })
     });
   }
+  const execution = signal ? { signal, pool: executor } : null;
+  if (execution) executor = boundedExecutor(executor, signal);
   if (!settings.automaticEnabled) {
     return { ok: true, enabled: false, evaluated: 0, sent: 0, skipped: 0, failed: 0, partial: 0, results: [] };
   }
@@ -462,7 +510,7 @@ export async function runAutomaticReminders(executor, {
   let skipped = 0;
   let failed = 0;
   let partial = 0;
-  let deferred = 0, legacyDeferredUnknown = 0, reason = null;
+  let deferred = 0, legacyDeferredUnknown = 0, auditFailures = 0, reason = null;
   const deferFrom = (index) => {
     if (!recovery) return;
     for (const task of candidates.slice(index)) {
@@ -475,7 +523,11 @@ export async function runAutomaticReminders(executor, {
   let settingsReadAt = Date.now();
 
   for (const [index, candidate] of candidates.entries()) {
-    if (recovery && (recovery.signal.aborted || recovery.budget.remaining === 0)) {
+    if (signal?.aborted) {
+      reason = 'REMINDER_RUN_TIMEOUT';
+      break;
+    }
+    if (recovery && recovery.signal.aborted) {
       deferFrom(index);
       break;
     }
@@ -586,9 +638,11 @@ export async function runAutomaticReminders(executor, {
         actorSicil,
         now: deliveryTime,
         send,
-        recovery
+        execution,
+        recovery: recovery ? { ...recovery, slotKey: evaluation.slotKey } : null
       });
       deferred += delivery.remainingRecipients || 0;
+      if (delivery.auditFailed) auditFailures += 1;
       if (delivery.ok) {
         sent += 1;
         if (delivery.partial) partial += 1;
@@ -603,14 +657,20 @@ export async function runAutomaticReminders(executor, {
           warnings: delivery.warnings || []
         });
       } else {
-        if (!delivery.retryable) failed += 1;
+        if (delivery.skipped) skipped += 1;
+        else if (!delivery.retryable) failed += 1;
         results.push({
           taskId: candidate.id,
-          status: delivery.retryable || delivery.deliveryMayHaveEscaped ? 'PENDING' : 'FAILED',
+          status: delivery.skipped ? 'SKIPPED' : delivery.retryable || delivery.deliveryMayHaveEscaped ? 'PENDING' : 'FAILED',
           reason: delivery.code,
           acceptedThisRun: delivery.acceptedThisRun,
           warnings: delivery.warnings || []
         });
+      }
+      if (delivery.recoveryReason) {
+        reason = delivery.recoveryReason;
+        deferFrom(index + 1);
+        break;
       }
     } catch (error) {
       // Tek bir görevin hatası turu düşürmez; kayıt kodu tutulur, ayrıntı
@@ -629,8 +689,9 @@ export async function runAutomaticReminders(executor, {
     }
   }
 
+  if (signal?.aborted) reason ||= 'REMINDER_RUN_TIMEOUT';
   return reminderRunOutcome({
     enabled: true, evaluated: candidates.length, sent, skipped, failed, partial, results,
-    ...(recovery ? { deferred, legacyDeferredUnknown } : {}), ...(reason ? { ok: false, reason } : {})
+    ...(recovery ? { deferred, legacyDeferredUnknown, auditFailures } : {}), ...(reason ? { ok: false, reason } : {})
   });
 }

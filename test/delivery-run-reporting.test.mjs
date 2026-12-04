@@ -577,6 +577,38 @@ test('bilinen sahiplik çakışması ve atlama adetleri hata özetinde korunur',
   assert.equal(result.text.split('\n').length, 3);
 });
 
+test('eski atlama nedeni bir kez, toplu bekleme ise güncel süreyle gösterilir', () => {
+  const legacy = deliveryRunMessage({ ok: false, enabled: true, reason: 'OVERDUE_DISABLED', emailsSent: 0,
+    legacySkippedReasons: { OVERDUE_DISABLED: 1 } });
+  assert.equal(legacy.text.match(/Gecikme ilkesi kapalı/g)?.length, 1);
+  assert.doesNotMatch(legacy.text, /UNEXPECTED_ERROR/);
+  const bulk = deliveryRunMessage({ enabled: true, trigger: 'BULK', emailsSent: 1, partial: 1, retryAfterSeconds: 23,
+    claimSkippedReasons: { MANUAL_REMINDER_RATE_LIMITED: 1, TASK_CHANGED: 1 } });
+  assert.match(bulk.text, /23 saniye sonra/);
+  assert.match(bulk.text, /güncel seçimi yeniden onaylayın/);
+  assert.doesNotMatch(bulk.text, /sonraki turda/);
+});
+
+test('toplu kullanılabilirlik geçici hatadan sonra seçim korunarak yeniden denetlenir', async (t) => {
+  const oldFetch = globalThis.fetch, oldState = globalThis[CLIENT_STATE];
+  t.after(() => { globalThis.fetch = oldFetch; globalThis[CLIENT_STATE] = oldState; });
+  globalThis[CLIENT_STATE] = { actions: {} };
+  let attempts = 0;
+  globalThis.fetch = async () => ++attempts === 1 ? new Response(null, { status: 503 }) : Response.json({ consolidationReady: true });
+  const view = mountComponent(BulkReminderAction, { tasks: [{ id: TASK }] });
+  t.after(() => view.unmount());
+  await immediate(); view.render();
+  assert.equal(findElement(view.output, (node) => node.type === 'button').props.disabled, true);
+  findElement(view.output, (node) => node.props?.children === 'Kullanılabilirliği yeniden denetle').props.onClick();
+  view.render(); await immediate(); view.render();
+  const button = findElement(view.output, (node) => node.type === 'button');
+  assert.equal(button.props.disabled, false);
+  button.props.onClick(); view.render();
+  const dialog = findElement(view.output, (node) => node.type?.name === 'TaskActionDialog');
+  assert.ok(dialog);
+  assert.equal(attempts, 2);
+});
+
 test('0021 yokken toplu eylem kapalı kalır ve modern ayarlar sessizce atılmaz', async (t) => {
   const { db } = await stack(t);
   const availability = await bulkReminderAvailability(new Request('http://localhost/reminders/bulk'));
@@ -609,7 +641,7 @@ test('ayar çakışmasında taslak yalnız onaylı başarılı yenilemede bırak
   DataModeContext._currentValue = { dataMode: 'actual' };
   let version = 'v1', rejectReload = false;
   globalThis.fetch = async (input, { method }) => {
-    if (method === 'POST') return Response.json({ expectedEmails: 3 });
+    if (method === 'POST') return Response.json({ expectedEmails: 3, settingsVersion: version });
     if (method === 'PUT') return Response.json({ error: { code: 'VERSION_CONFLICT', message: 'Çakışma' } }, { status: 409 });
     const policies = { automaticEnabled: true, rowVersion: version };
     const operations = { history: [] };
@@ -648,6 +680,74 @@ test('ayar çakışmasında taslak yalnız onaylı başarılı yenilemede bırak
   assert.equal(subject().props.value, 'v2');
   assert.equal(find((node) => node.type?.name === 'SimulationResults').props.result, null);
   assert.equal(find((node) => node.props?.role === 'alert'), null);
+});
+
+test('başarısız durum yenilemesinde farklı ayar sürümünün benzetimi gizlenir', async (t) => {
+  const oldFetch = globalThis.fetch, oldMode = DataModeContext._currentValue;
+  t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldMode; });
+  DataModeContext._currentValue = { dataMode: 'actual' };
+  globalThis.fetch = async (input, { method }) => {
+    if (method === 'POST') return Response.json({ expectedEmails: 42, settingsVersion: 'v2' });
+    if (new URL(input, 'http://localhost').searchParams.has('durum')) return new Response(null, { status: 503 });
+    return Response.json({ settings: { ...DEFAULT_REMINDER_SETTINGS, rowVersion: 'v1' }, consolidationReady: true });
+  };
+  const view = mountComponent(ReminderSettingsView, {});
+  t.after(() => view.unmount());
+  await immediate(); view.render();
+  await findElement(view.output, (node) => node.type?.name === 'Operations').props.run('simulate');
+  view.render();
+  assert.equal(findElement(view.output, (node) => node.type?.name === 'SimulationResults').props.result, null);
+  assert.ok(findElement(view.output, (node) => node.props?.children === 'Benzetim farklı bir kayıtlı ayar sürümüyle çalıştı. Ayarları yeniden yükleyin.'));
+});
+
+test('0021 sonrasında durum yenilemesi açık taslağı ve modern işlemleri korur', async (t) => {
+  const oldFetch = globalThis.fetch, oldMode = DataModeContext._currentValue;
+  t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldMode; });
+  DataModeContext._currentValue = { dataMode: 'actual' };
+  let migrated = false;
+  globalThis.fetch = async (input) => {
+    if (new URL(input, 'http://localhost').searchParams.has('durum')) {
+      return Response.json({ schemaReady: true, consolidationReady: migrated, policies: { rowVersion: null } });
+    }
+    return Response.json({ settings: DEFAULT_REMINDER_SETTINGS, schemaReady: true, consolidationReady: false });
+  };
+  const view = mountComponent(ReminderSettingsView, {});
+  t.after(() => view.unmount());
+  await immediate(); view.render(); await immediate(); view.render();
+  const operations = () => findElement(view.output, (node) => node.type?.name === 'Operations');
+  const subject = () => findElement(view.output, (node) => node.type === 'input' && node.props?.maxLength === 400);
+  assert.equal(operations().props.modern, false);
+  subject().props.onChange({ target: { value: 'Açık taslak' } });
+  view.render();
+  migrated = true;
+  await operations().props.refresh(); view.render();
+  assert.equal(operations().props.modern, true);
+  assert.equal(subject().props.value, 'Açık taslak');
+});
+
+test('onay denetiminden sonra ayar değişirse yönetici turu Outlook kuyruğunu başlatmaz', async (t) => {
+  const { db, pool } = await stack(t);
+  db.reminderSettings = { SettingsId: 1, RowVersion: Buffer.from('0101010101010101', 'hex') };
+  const messages = await smtpServer(t);
+  await addTaskToOutlook(pool, { taskId: TASK, sicil: SICIL, queueOnly: true });
+  const request = pool.request.bind(pool);
+  let settingsLoads = 0;
+  t.mock.method(pool, 'request', () => {
+    const req = request(), query = req.query.bind(req);
+    req.query = (statement) => {
+      if (statement.includes('OUTER APPLY (SELECT TOP (1) * FROM dbo.MR_ReminderSettings') && ++settingsLoads === 2) {
+        db.reminderSettings.RowVersion = Buffer.from('0202020202020202', 'hex');
+      }
+      return query(statement);
+    };
+    return req;
+  });
+  const result = await POST(new Request('http://localhost/reminders/run', { method: 'POST', headers: {
+    origin: 'http://localhost', 'x-mergen-rota-confirm-delivery': '1', 'x-mergen-rota-settings-version': '0x0101010101010101'
+  } }));
+  assert.equal(result.status, 409);
+  assert.equal((await result.json()).outlook.skipped, true);
+  assert.equal(messages.length, 0);
 });
 
 test('öz test kesin SMTP kabulünde SQL sonuçlandırma doğrulanamazsa HTTP 503 döner', async (t) => {

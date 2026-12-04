@@ -13,8 +13,15 @@ function failures(summary, format = outlookFailureMessage, counted = {}) {
   return [...new Set([...codes].filter((code) => !(counted[code] > 0)).map(format))].join(' ');
 }
 
-function claimSkipMessage(code, value) {
-  return `${count(value)} görev–alıcı eşleşmesi atlandı. ${reminderFailureMessage(code)}`;
+function claimSkipMessage(code, value, summary) {
+  let message = reminderFailureMessage(code);
+  if (code === 'TASK_CHANGED' && summary.trigger === 'BULK') {
+    message = 'Görev veya proje değişti. Görevleri yenileyip güncel seçimi yeniden onaylayın.';
+  }
+  if (code === 'MANUAL_REMINDER_RATE_LIMITED' && summary.retryAfterSeconds > 0) {
+    message = `Seçimde yakın zamanda hatırlatma denenmiş bir görev–alıcı eşleşmesi var. ${summary.retryAfterSeconds} saniye sonra yeniden deneyin.`;
+  }
+  return `${count(value)} görev–alıcı eşleşmesi atlandı. ${message}`;
 }
 
 export function outlookRunSummary(summary) {
@@ -47,18 +54,27 @@ function reminderRunLines(summary) {
   }
   if (summary.missingRecipients > 0) lines.push(`${summary.missingRecipients} görev–alıcı eşleşmesinde adres doğrulanamadı.`);
   for (const [code, value] of Object.entries(summary.claimSkippedReasons || {})) {
-    lines.push(claimSkipMessage(code, value));
+    if (value > 0) lines.push(claimSkipMessage(code, value, summary));
   }
   if (summary.skippedReasons?.TASK_CLOSED > 0) {
     lines.push(`${summary.skippedReasons.TASK_CLOSED} kapalı görev atlandı.`);
   }
   for (const [code, value] of Object.entries(summary.legacySkippedReasons || {})) {
-    lines.push(`${value} eski görev atlandı. ${reminderFailureMessage(code)}`);
+    if (value > 0) lines.push(`${value} eski görev atlandı. ${reminderFailureMessage(code)}`);
   }
   if (summary.legacyDeferredUnknown > 0) {
     lines.push(`${summary.legacyDeferredUnknown} eski görev için kalan alıcı sayısı doğrulanamadı.`);
   }
-  const reminderFailures = failures(summary, reminderFailureMessage, summary.claimSkippedReasons);
+  const counted = { ...summary.claimSkippedReasons };
+  for (const [code, value] of Object.entries(summary.legacySkippedReasons || {})) {
+    if (value > 0) counted[code] = value;
+  }
+  const renderSkipped = summary.skippedReasons?.REMINDER_RENDER_TOO_LARGE;
+  if (renderSkipped > 0) {
+    lines.push(`${renderSkipped} görev–alıcı eşleşmesi ileti boyutu nedeniyle atlandı.`);
+    counted.REMINDER_RENDER_TOO_LARGE = renderSkipped;
+  }
+  const reminderFailures = failures(summary, reminderFailureMessage, counted);
   if (reminderFailures) lines.push(reminderFailures);
   return lines;
 }

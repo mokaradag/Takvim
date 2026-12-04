@@ -9,6 +9,9 @@ async function withSmtpServer(mode, run) {
   const sockets = new Set();
   const commands = [];
   const postStartTlsChunks = [];
+  let observeTls, observeQuit;
+  const tlsStarted = new Promise((resolve) => { observeTls = resolve; });
+  const quitReceived = new Promise((resolve) => { observeQuit = resolve; });
   const server = net.createServer((socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
@@ -36,6 +39,7 @@ async function withSmtpServer(mode, run) {
           socket.removeAllListeners('data');
           socket.on('data', (rawChunk) => {
             postStartTlsChunks.push(Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk));
+            observeTls();
           });
           return;
         }
@@ -43,9 +47,14 @@ async function withSmtpServer(mode, run) {
           if (mode === 'resetBeforeData') { socket.resetAndDestroy(); return; }
           socket.write('250 sender\r\n');
         }
-        else if (line.startsWith('RCPT TO')) socket.write(mode === 'rejectRecipient' ? '550 no mailbox\r\n' : '250 recipient\r\n');
+        else if (line.startsWith('RCPT TO')) {
+          if (mode !== 'stallRecipient') socket.write(mode === 'rejectRecipient' ? '550 no mailbox\r\n' : '250 recipient\r\n');
+        }
         else if (line === 'DATA') { data = true; socket.write('354 send data\r\n'); }
-        else if (line === 'QUIT') socket.end('221 bye\r\n');
+        else if (line === 'QUIT') {
+          observeQuit();
+          if (mode !== 'stallQuit') socket.end('221 bye\r\n');
+        }
       }
     });
   });
@@ -55,7 +64,7 @@ async function withSmtpServer(mode, run) {
       host: '127.0.0.1', port: server.address().port, timeoutMs: 20000,
       from: 'sender@example.internal', fromName: 'MERGEN', useStartTls: mode === 'stallTls',
       rejectUnauthorized: false, username: '', password: ''
-    }, commands, postStartTlsChunks });
+    }, commands, postStartTlsChunks, tlsStarted, quitReceived });
   } finally {
     for (const socket of sockets) socket.destroy();
     await new Promise((resolve) => server.close(resolve));
@@ -73,15 +82,18 @@ for (const [mode, uncertain] of [['rejectRecipient', false], ['rejectData', fals
 
 for (const mode of ['stallGreeting', 'stallTls']) {
   test(`SMTP ${mode} süre sınırında bağlantıyı kapatır`, async () => {
-    await withSmtpServer(mode, async ({ config, commands, postStartTlsChunks }) => {
+    await withSmtpServer(mode, async ({ config, commands, postStartTlsChunks, tlsStarted }) => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 75);
+      const timer = setTimeout(() => controller.abort(), mode === 'stallTls' ? 2500 : 75);
       const started = Date.now();
       try {
-        await assert.rejects(sendSmtpMail(config, { ...message, signal: controller.signal }),
+        const rejected = assert.rejects(sendSmtpMail(config, { ...message, signal: controller.signal }),
           (error) => error.deliveryMayHaveEscaped === false && error.code === 'SMTP_TIMEOUT');
-        assert.ok(Date.now() - started < 1000);
+        if (mode === 'stallTls') await Promise.race([tlsStarted, rejected]).then(() => controller.abort());
+        await rejected;
+        assert.ok(Date.now() - started < 2500);
         if (mode === 'stallTls') {
+          assert.ok(postStartTlsChunks.length > 0);
           const postStartTls = Buffer.concat(postStartTlsChunks).toString('latin1');
           assert.equal(/(?:^|\r\n)MAIL FROM:<[^>]+>\r\n/.test(postStartTls), false);
         } else {
@@ -130,6 +142,27 @@ test('SMTP ağ sıfırlamasını DATA öncesi kesin bağlantı hatası olarak bi
   await withSmtpServer('resetBeforeData', async ({ config, commands }) => {
     await assert.rejects(sendSmtpMail(config, message),
       (error) => error.deliveryMayHaveEscaped === false && error.code === 'SMTP_CONNECTION_FAILED');
+    assert.ok(commands.some((line) => line.startsWith('MAIL FROM')));
     assert.equal(commands.includes('DATA'), false);
+  });
+});
+
+test('alıcı komutundaki zaman aşımı DATA öncesi ve alıcıya özgü bildirilir', async () => {
+  await withSmtpServer('stallRecipient', async ({ config, commands }) => {
+    await assert.rejects(sendSmtpMail({ ...config, timeoutMs: 250 }, message),
+      (error) => error.code === 'SMTP_TIMEOUT' && error.recipientTimeout && error.deliveryMayHaveEscaped === false);
+    assert.ok(commands.some((line) => line.startsWith('RCPT TO')));
+    assert.ok(!commands.includes('DATA'));
+  });
+});
+
+test('QUIT yanıtı gelmeden kesin SMTP kabulü çağırana teslim edilir', async () => {
+  await withSmtpServer('stallQuit', async ({ config, quitReceived }) => {
+    const start = Date.now();
+    const outcome = await sendSmtpMail({ ...config, timeoutMs: 3500 }, message);
+    assert.deepEqual(outcome.accepted, message.to);
+    assert.ok(outcome.acceptedAt instanceof Date);
+    assert.ok(Date.now() - start < 1000);
+    await quitReceived;
   });
 });

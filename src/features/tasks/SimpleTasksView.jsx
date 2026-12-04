@@ -59,10 +59,11 @@ export function SimpleTasksView({ onNewTask }) {
   const assignableProjects = useTaskAssignableProjects();
   const appState = useAppState();
   const { openTask, deleteTask, deleteTasks } = useTaskActions();
-  const { selection: organizationFilter, setSelection: onOrganizationFilterChange } = useSharedTaskOrganizationFilter();
+  const { selection: organizationFilter, setSelection: onOrganizationFilterChange, initialAssigneeId } = useSharedTaskOrganizationFilter();
   const initialFilterState = useMemo(() => createEmptySimpleTaskFilterState(), []);
   const [search, setSearch] = useState(initialFilterState.search);
-  const [filters, setFilters] = useState(initialFilterState.filters);
+  const [filters, setFilters] = useState(() => initialAssigneeId == null ? initialFilterState.filters
+    : { ...initialFilterState.filters, sorumlu: [String(initialAssigneeId)] });
   const [sort, setSort] = useState({ key: 'targetFinish', dir: 'asc' });
   const organization = useTaskOrganizationFilter(
     tasks,

@@ -77,16 +77,20 @@ async function handleReminderRun(request) {
       }
 
       const outlookEnabled = isOutlookCalendarEnabled();
-      const [reminderResult, outlookResult] = await Promise.all([
-        runSafely('reminders', () => {
-          const run = () => runAutomaticReminders(pool, { actorSicil, expectedSettingsVersion });
-          return automatic ? observeReminderDelivery(run) : run();
-        }),
-        outlookEnabled ? runSafely('outlook', () => runOutlookCalendarOutbox(pool, {
+      const runReminders = () => runSafely('reminders', () => {
+        const run = () => runAutomaticReminders(pool, { actorSicil, expectedSettingsVersion });
+        return automatic ? observeReminderDelivery(run) : run();
+      });
+      const runOutlook = () => outlookEnabled ? runSafely('outlook', () => runOutlookCalendarOutbox(pool, {
           link: outlookApplicationLink(),
           budgetMs: automatic ? outlookRunBudgetMs() : Math.min(10000, outlookRunBudgetMs())
-        })) : Promise.resolve({ ok: true })
-      ]);
+        })) : Promise.resolve({ ok: true });
+      let reminderResult, outlookResult;
+      if (automatic) [reminderResult, outlookResult] = await Promise.all([runReminders(), runOutlook()]);
+      else {
+        reminderResult = await runReminders();
+        outlookResult = reminderResult.reason === 'SETTINGS_CHANGED' ? { ok: true, skipped: true } : await runOutlook();
+      }
       return {
         ok: reminderResult?.ok !== false && outlookResult?.ok !== false,
         reason: outlookResult?.ok === false ? safeOutlookFailureCode(outlookResult.reason) : reminderResult?.reason,

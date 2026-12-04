@@ -4,12 +4,13 @@ import { sql } from '../db/pool.js';
 import { canonicalActualId } from '../../domain/identity/actualId.js';
 import { businessDate } from '../../domain/calendar/businessDate.js';
 import { safeReminderFailureCode } from '../../domain/reminders/reminderRunOutcome.js';
+import { normalizeReminderSettings } from '../../domain/reminders/reminderPolicy.js';
 import { decodeRowVersion } from './reminderStore.js';
 import { readRecipientProgress } from './reminderRecipientProgress.js';
 import {
   UPCOMING_REMINDER_PAGE_SQL, OVERDUE_REMINDER_PAGE_SQL, SELECTED_REMINDER_TASKS_SQL, RECORDED_REMINDER_OCCURRENCES_SQL,
   FINISH_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL, REMINDER_OPERATIONS_SQL, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
-  claimConsolidatedMessageSql, reserveReminderTestSql, startConsolidatedMessageSql
+  claimConsolidatedMessageSql, reminderTestRecipientSql, reserveReminderTestSql, startConsolidatedMessageSql
 } from './consolidatedReminderQueries.js';
 
 export const CONSOLIDATED_RUN_LIMITS = Object.freeze({ tasks: 6000, associations: 24000, messages: 200, runMs: 90000 });
@@ -157,15 +158,25 @@ export async function reserveReminderTest(executor, runId, sicil, email) {
   return (await rows(request, reserveReminderTestSql()))[0]?.MessageId ?? null;
 }
 
+export async function loadReminderTestRecipient(executor, sicil) {
+  const request = executor.request();
+  request.input('sicil', sql.Int, sicil);
+  return (await rows(request, reminderTestRecipientSql()))[0] || null;
+}
+
 function schedulerObservations(stats) {
   let success = stats?.SchedulerSuccessBucket ? new Date(stats.SchedulerSuccessBucket).getTime() : 0;
   let failure = stats?.SchedulerFailureBucket ? new Date(stats.SchedulerFailureBucket).getTime() : 0;
+  let failureCode = stats?.SchedulerFailureCode ?? null;
   for (const bucket of snapshotOperations()) {
     if (bucket.operation !== 'background.reminders.delivery') continue;
     if (bucket.count > bucket.errorCount) success = Math.max(success, bucket.bucketStart);
-    if (bucket.errorCount > 0) failure = Math.max(failure, bucket.bucketStart);
+    if (!bucket.errorCount || bucket.bucketStart < failure) continue;
+    if (bucket.bucketStart > failure || failureCode == null) failureCode = bucket.topFailureCode;
+    failure = bucket.bucketStart;
   }
-  return { schedulerSuccessBucket: date(success), schedulerFailureBucket: date(failure) };
+  return { schedulerSuccessBucket: date(success), schedulerFailureBucket: date(failure),
+    schedulerFailureCode: failureCode ? safeReminderFailureCode(failureCode) : null };
 }
 
 export async function loadReminderSchedulerObservations(executor) {
@@ -208,7 +219,8 @@ function reminderHistoryPage(entries, page) {
   const hasMore = page < HISTORY_PAGE_LIMIT && entries.length > HISTORY_PAGE_SIZE;
   const last = entries[HISTORY_PAGE_SIZE - 1];
   const nextCursor = hasMore
-    ? Buffer.from(JSON.stringify([date(last.CreatedAt), last.TriggerCode, String(last.CursorEntryId ?? last.EntryId)])).toString('base64url')
+    ? Buffer.from(JSON.stringify([date(last.HistoryAt || last.CompletedAt || last.CreatedAt), last.TriggerCode,
+      String(last.CursorEntryId ?? last.EntryId)])).toString('base64url')
     : null;
   return { page, hasMore, nextCursor, history: entries.slice(0, HISTORY_PAGE_SIZE).map(historyEntry) };
 }
@@ -223,12 +235,15 @@ function operationCounts(stats = {}) {
   };
 }
 
-export async function loadReminderOperations(executor, { page = 1, trigger = null, cursor = null } = {}) {
+export async function loadReminderOperations(executor, { page = 1, trigger = null, cursor = null, settings } = {}) {
   const currentPage = Math.max(1, Math.min(HISTORY_PAGE_LIMIT, Math.trunc(Number(page) || 1)));
   const selected = HISTORY_TRIGGERS.includes(trigger) ? trigger : null;
   const before = currentPage > 1 ? historyCursor(cursor, selected) : null;
   const offset = before ? 0 : (currentPage - 1) * HISTORY_PAGE_SIZE;
   const request = executor.request();
+  const policy = normalizeReminderSettings(settings);
+  request.input('legacyWindowMinutes', sql.Int, policy.windowMinutes);
+  request.input('legacyFrequencyMinutes', sql.Int, policy.frequencyMinutes);
   request.input('trigger', sql.VarChar(12), selected);
   request.input('offset', sql.Int, offset);
   request.input('take', sql.Int, HISTORY_PAGE_SIZE + 1);
