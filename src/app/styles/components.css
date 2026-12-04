@@ -70,7 +70,46 @@
 .tbl thead th .col-th-btn.has-filter { color: var(--table-head-fg); }
 .tbl thead th .col-th-btn.has-filter .col-th-filter-ico { color: var(--brand-orange-support); }
 .tbl thead th :focus-visible { outline-color: #fff; }
-.tbl thead th input[type="checkbox"] { accent-color: var(--brand-orange-support); }
+/* Başlıktaki "tümünü seç" kutusu lacivert şeritte beyaz bir delik bırakmasın:
+   yerel kutu yerine şeridin içinden açılan yarı saydam bir yüzey çizilir.
+   İşaret ve karışık durum çizgisi clip-path ile çizilir; görsel varlık yüklenmez. */
+.tbl thead th input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1.5px solid color-mix(in oklab, white 78%, var(--table-head-bg));
+  border-radius: 4px;
+  background: color-mix(in oklab, white 14%, var(--table-head-bg));
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease;
+}
+.tbl thead th input[type="checkbox"]::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+  color: #fff;
+  clip-path: polygon(14% 44%, 0 59%, 40% 96%, 100% 22%, 86% 8%, 39% 66%);
+  visibility: hidden;
+}
+.tbl thead th input[type="checkbox"]:hover:not(:disabled) {
+  border-color: #fff;
+  background: color-mix(in oklab, white 24%, var(--table-head-bg));
+}
+.tbl thead th input[type="checkbox"]:is(:checked, :indeterminate) {
+  border-color: var(--brand-orange-support);
+  background: var(--brand-orange-support);
+}
+.tbl thead th input[type="checkbox"]:checked::before { visibility: visible; }
+.tbl thead th input[type="checkbox"]:indeterminate::before {
+  height: 2px;
+  clip-path: none;
+  visibility: visible;
+}
+.tbl thead th input[type="checkbox"]:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .gantt-left-head, .kanban-col-head {
   background: var(--chrome-bg-soft);
   border-color: var(--chrome-border);

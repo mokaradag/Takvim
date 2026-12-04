@@ -192,6 +192,23 @@ test('kurumsal mavi üst çubuk ve tablo başlığında beyaz metin iki temada d
   assert.ok(contrast(WHITE, darkHead) >= 4.5, `koyu tema tablo başlığı ${contrast(WHITE, darkHead).toFixed(2)}:1`);
 });
 
+test('tablo başlığındaki "tümünü seç" kutusu beyaz delik bırakmaz; kenarı şeritte en az 3:1 seçilir', () => {
+  const components = read('src/app/styles/components.css');
+  const rule = components.slice(components.indexOf('.tbl thead th input[type="checkbox"] {'));
+  const box = rule.slice(0, rule.indexOf('}'));
+  assert.match(box, /appearance: none;/);
+  assert.match(box, /border: 1\.5px solid color-mix\(in oklab, white 78%, var\(--table-head-bg\)\);/);
+  assert.match(box, /background: color-mix\(in oklab, white 14%, var\(--table-head-bg\)\);/);
+  assert.match(components, /\.tbl thead th input\[type="checkbox"\]:is\(:checked, :indeterminate\) \{[^}]*background: var\(--brand-orange-support\);/s);
+  assert.match(components, /\.tbl thead th input\[type="checkbox"\]:indeterminate::before \{/);
+  // WCAG 1.4.11: denetim kenarı bitişik şerit rengine karşı en az 3:1.
+  const darkHead = mixOklab(brandBlue, parseColor(token(dark, '--bg-elev')), 0.62);
+  for (const [label, head] of [['açık', brandBlue], ['koyu', darkHead]]) {
+    const edge = mixOklab(WHITE, head, 0.78);
+    assert.ok(contrast(edge, head) >= 3, `${label} tema kutu kenarı ${contrast(edge, head).toFixed(2)}:1`);
+  }
+});
+
 test('kart başlık şeridi hafif kurumsal tondadır; başlık metni iki temada da en az 4.5:1 okunur', () => {
   // Açık tema: lacivert başlık metni, kart yüzeyine %6 karışmış mavi şerit üzerinde.
   assert.match(token(light, '--header-band-bg'), /^color-mix\(in oklab, var\(--brand-blue\) 6%, var\(--bg-elev\)\)$/);

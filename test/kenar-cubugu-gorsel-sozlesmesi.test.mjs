@@ -43,7 +43,7 @@ test('ray simgeleri ray genişliğinden hesaplanan tek dikey eksende hizalanır'
 
 test('daraltılmış ray gizli blokları yerleşimden tümüyle kaldırır; yalnızca gerçek taşmada kayar', () => {
   const removed = railRule(':is(.sidebar-workspace-meta');
-  for (const name of ['.sidebar-workspace-meta', '.workspace-back-btn', '.sidebar-utility-row', '.sidebar-version', '.sidebar-simple-mode', '.sidebar-section-title', '.sidebar-company-logo']) {
+  for (const name of ['.sidebar-workspace-meta', '.workspace-back-btn', '.sidebar-utility-row > :not(.sidebar-pin-button)', '.sidebar-version', '.sidebar-simple-mode', '.sidebar-section-title', '.sidebar-company-logo']) {
     assert.ok(removed.includes(name), `${name} rayda yer kaplamamalı`);
   }
   assert.match(removed, /display: none;/);
@@ -72,13 +72,16 @@ test('çalışma alanı, arama, tema, kip ve çıkış denetimleri erişilebilir
   assert.match(panel, /aria-label="Temayı değiştir"/);
   assert.match(panel, /sidebar-mode-toggle/);
   assert.match(panel, /title="Oturumu kapat"/);
-  // Alt bilgi satırı: solda sürüm, sağda çerçevesiz sabitleme simgesi. Sabitleme düğmesi
-  // rayda görünür kalır ve ortalanır: dokunmatik tablette menüye ulaşmanın yoludur.
-  assert.ok(panel.indexOf('sidebar-version') < panel.indexOf('sidebar-pin-button'));
-  assert.match(css, /\.sidebar-meta-row \{[^}]*justify-content: space-between;[^}]*border-top: 1px solid var\(--border\);/s);
-  assert.match(css, /\.sidebar \.sidebar-pin-button \{[^}]*background: transparent;[^}]*border-color: transparent;/s);
-  assert.match(railRule('.sidebar-meta-row'), /justify-content: center;/);
-  assert.doesNotMatch(railRule(':is(.sidebar-workspace-meta'), /sidebar-pin-button|sidebar-meta-row/);
+  // Alt bilgi: kip seçimi ve çerçevesiz simge düğmeleri tek 30px'lik satırı paylaşır;
+  // sürüm en altta tek başına durur. Sabitleme düğmesi rayda görünür kalır ve
+  // ortalanır: dokunmatik tablette menüye ulaşmanın yoludur.
+  assert.ok(panel.indexOf('sidebar-mode-toggle') < panel.indexOf('onClick={onToggleTheme}'));
+  assert.ok(panel.indexOf('onClick={onToggleTheme}') < panel.indexOf('sidebar-pin-button'));
+  assert.ok(panel.indexOf('sidebar-pin-button') < panel.indexOf('className="sidebar-version"'));
+  assert.match(css, /\.sidebar-utility-button,\n\.sidebar-pin-button \{[^}]*width: 30px;[^}]*height: 30px;[^}]*background: transparent;[^}]*border: 1px solid transparent;/s);
+  assert.match(css, /\.sidebar-mode-toggle \{[^}]*height: 30px;/s);
+  assert.match(railRule('.sidebar-utility-row {'), /justify-content: center;/);
+  assert.doesNotMatch(css, /sidebar-meta-row/);
   // Etkin gezinme öğesi yalnız renge değil, kalın yazı ve iç çizgi göstergesine de dayanır.
   assert.match(css, /\.sidebar \.nav-item\.active \{[^}]*font-weight: 650;[^}]*box-shadow: inset 3px 0 0 var\(--accent-indicator\);/s);
 });
@@ -116,6 +119,10 @@ test('kenar çubuğu ve üst çubuk kurumsal laciverttir; dönen veya parlayan �
   assert.match(css, /\.sidebar \{[^}]*background: var\(--sidebar-bg\);/s);
   assert.match(css, /\.topbar \{[^}]*background: var\(--topbar-bg\);/s);
   assert.doesNotMatch(shell, /brand-dot|<Heptagon\b/);
+  // Özgün sol alt köşe amblemi yerinde ve durağandır; içeriğin altında kalır.
+  assert.match(shell, /<HeptagonContour variant="sidebar" className="sidebar-emblem" \/>/);
+  assert.match(css, /\.sidebar-emblem \{[^}]*position: absolute;[^}]*left: -150px;[^}]*bottom: -126px;[^}]*z-index: -1;/s);
+  assert.doesNotMatch(css, /\.sidebar-emblem[^{]*\{[^}]*(?:animation|transform)/s);
   // Kabukta sonsuz canlandırma yalnızca işlem süren durum göstergelerinde kalır
   // (veri yenileme, kayıt, açılış perdesi); dekoratif amblem dönmez.
   const allowed = /^(?:data-refresh-spin|app-spin|saving-sweep|app-boot-[a-z]+)$/;

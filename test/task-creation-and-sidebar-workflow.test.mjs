@@ -211,8 +211,8 @@ test('alt araç alanı tema, kip ve çıkışı sıralar; üst çubuk yinelenen 
   const globals = read('src/app/globals.css');
 
   assert.doesNotMatch(shell, /QuickActions/);
-  assert.ok(panel.indexOf('onToggleTheme') < panel.indexOf('sidebar-mode-toggle'));
-  assert.ok(panel.indexOf('sidebar-mode-toggle') < panel.indexOf('onClick={signOut}'));
+  assert.ok(panel.indexOf('sidebar-mode-toggle') < panel.indexOf('onClick={onToggleTheme}'));
+  assert.ok(panel.indexOf('onClick={onToggleTheme}') < panel.indexOf('onClick={signOut}'));
   assert.match(panel, /MERGEN Rota/);
   assert.match(panel, /Sürüm 1\.0/);
   assert.doesNotMatch(panel, /Kapsamlı Kip<\/div>/);
@@ -223,7 +223,8 @@ test('alt araç alanı tema, kip ve çıkışı sıralar; üst çubuk yinelenen 
   assert.match(css, /\.app\.sidebar-is-collapsed,\n\.app\.sidebar-is-unpinned \{ grid-template-columns: var\(--rail-w\) minmax\(0, 1fr\); \}/);
   assert.match(css, /\.sidebar-is-unpinned \.sidebar:hover/);
   assert.match(panel, /sidebar-pin-button/);
-  // Kenar çubuğu dönen amblem taşımaz; yedigen motifi yalnız üst çubukta ve kart başlıklarındadır.
+  // Kenar çubuğu amblemi korunur ama dönmez: eski dönen .hept-sidebar katmanı yerine
+  // statik kontur bileşeni aynı sol alt köşede durur.
   assert.doesNotMatch(globals + css, /\.hept-sidebar/);
-  assert.doesNotMatch(shell, /hept-sidebar/);
+  assert.match(shell, /<HeptagonContour variant="sidebar"/);
 });

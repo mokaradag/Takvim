@@ -444,6 +444,8 @@ export default function AppShell() {
           setSidebarKeyboardOpen(false);
         }}
       >
+        {/* Özgün yedigen amblem sol alt köşede durağan durur; içerik onun üstünde çizilir. */}
+        <HeptagonContour variant="sidebar" className="sidebar-emblem" />
         {narrowSidebar && (
           <button
             type="button"
