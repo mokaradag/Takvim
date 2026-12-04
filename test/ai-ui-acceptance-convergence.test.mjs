@@ -114,6 +114,11 @@ test('betikli Stüdyo ucu: geçersiz plan sonrasında sınırdaki paragrafı ge�
   });
   assert.equal((await post('', 'PLAN\n{"bolumler":[]}')).status, 400);
   assert.equal((await post('', 'PLAN\n{"bolumler":[{"kimlik":"riskler"}]}', null)).status, 200);
+  const planned = await post('', 'PLAN\n{"bolumler":[{"kimlik":"riskler","paragraf_araligi":[5,6]}]}');
+  assert.equal(planned.status, 200);
+  const output = await planned.json();
+  const report = JSON.parse(output.choices[0].message.content);
+  assert.equal(report.bolumler[0].paragraflar.length, 5);
 
   const paragraph = '🗓'.repeat(RICH_TEXT_LIMITS.maxBlockChars);
   for (const [action, expected] of [

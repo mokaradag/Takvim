@@ -127,6 +127,7 @@ test('olay akışı: kabul, gerçek evreler ve tek sonlandırıcı taslak olayı
     assert.equal(terminal[0].event, 'taslak');
     assert.equal(events.at(-1), terminal[0], 'sonlandırıcı olay son ilerleme olayından sonra gelir');
     assert.equal(terminal[0].data.taslak.sema, '4i-studyo-taslak-1');
+    assert.equal(events[0].data.taslakKimligi, terminal[0].data.taslak.kimlik);
     for (const item of events.filter((entry) => entry.event === 'asama')) assert.ok(!('yuzde' in item.data), 'uydurma yüzde yoktur');
   });
 });
@@ -141,7 +142,7 @@ test('olay akışı: geçersiz yapılandırma sonlandırıcı hata olayına dön
     const [terminal] = terminalEvents;
     assert.equal(terminal.event, 'hata');
     assert.equal(terminal.data.kod, 'STUDIO_INVALID_CONFIG');
-    assert.equal(JSON.stringify(terminal).includes('SIR-123'), false);
+    for (const frame of events) assert.doesNotMatch(JSON.stringify(frame), /SIR-123/u);
     assert.equal(gateway.calls.length, 0);
   });
 });
@@ -185,8 +186,13 @@ test('HTTP gövdesi: biçimli Unicode belge sınır içinde kalır ve silme yaln
   const request = new Request(ORIGIN, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body });
   const parsed = await readStudioBody(request, { maxBytes: STUDIO_SAVE_BODY_BYTES });
   assert.equal(validateRichTextDocument(parsed.belge, { sectionIds: ids }).bolumler.length, 6);
-  const wrongType = new Request(ORIGIN, { method: 'DELETE', headers: { 'content-type': 'text/plain' }, body: '{"neden":"riza_geri_cekildi"}' });
-  await assert.rejects(readOptionalStudioBody(wrongType), (error) => error.details?.reason === 'CONTENT_TYPE');
+  const deleteBody = '{"neden":"riza_geri_cekildi"}';
+  for (const type of ['text/plain', 'application/json-seq']) {
+    const wrongType = new Request(ORIGIN, { method: 'DELETE', headers: { 'content-type': type }, body: deleteBody });
+    await assert.rejects(readOptionalStudioBody(wrongType), (error) => error.details?.reason === 'CONTENT_TYPE');
+  }
+  const jsonDelete = new Request(ORIGIN, { method: 'DELETE', headers: { 'content-type': 'application/json; charset=utf-8' }, body: deleteBody });
+  assert.deepEqual(await readOptionalStudioBody(jsonDelete), { neden: 'riza_geri_cekildi' });
   assert.equal(await readOptionalStudioBody(new Request(ORIGIN, { method: 'DELETE' })), null);
   const emptyStream = new Request(ORIGIN, {
     method: 'DELETE', duplex: 'half', headers: { 'content-length': '0' },

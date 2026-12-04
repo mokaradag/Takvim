@@ -395,9 +395,11 @@ export function createAiGateway({
       let startedAt = null;
       try {
         const result = await raceWithAbort(() => {
-          const failure = deadline.failure();
+          let failure = deadline.failure();
           if (failure) throw failure;
           onProviderAttempt?.();
+          failure = deadline.failure();
+          if (failure) throw failure;
           startedAt = now();
           if (context) context.attempts = attempt;
           if (attempt > 1) recordAiRetry({ networkCode: retryNetworkCode });

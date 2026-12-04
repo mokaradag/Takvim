@@ -170,7 +170,7 @@ function foldText(text) {
   return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ');
 }
 
-function findTextRanges(text, needle, limit, normalize) {
+function findTextRanges(text, needle, limit, normalize, literal = false) {
   if (!needle) return [];
   const matches = [];
   let haystack = '';
@@ -179,12 +179,23 @@ function findTextRanges(text, needle, limit, normalize) {
     haystack += normalize(segment);
     offsets.set(haystack.length, index + segment.length);
   }
+  const boundaries = literal ? [...offsets.keys()] : [];
+  let start = 0;
+  let end = 0;
   let from = haystack.indexOf(needle);
   while (from >= 0 && matches.length < limit) {
     const to = from + needle.length;
     const aligned = offsets.has(from) && offsets.has(to);
-    if (aligned) matches.push({ from: offsets.get(from), to: offsets.get(to) });
-    from = haystack.indexOf(needle, aligned ? to : from + 1);
+    if (aligned) {
+      matches.push({ from: offsets.get(from), to: offsets.get(to) });
+    } else if (literal) {
+      // Alıntı bir grafemin parçasıysa tam grafemi göster, düzenleme sınırını koru.
+      while (boundaries[start + 1] <= from) start += 1;
+      while (boundaries[end] < to) end += 1;
+      const range = { from: offsets.get(boundaries[start]), to: offsets.get(boundaries[end]), replaceable: false };
+      if (matches.at(-1)?.from !== range.from || matches.at(-1)?.to !== range.to) matches.push(range);
+    }
+    from = haystack.indexOf(needle, aligned || literal ? to : from + 1);
   }
   return matches;
 }
@@ -204,8 +215,8 @@ export function findMatches(doc, query, limit = RICH_TEXT_LIMITS.maxDocumentChar
     if (matches.length >= limit) return false;
     if (!node.isTextblock) return true;
     const text = node.textContent;
-    for (const match of findTextRanges(text, needle, limit - matches.length, normalize)) {
-      matches.push({ from: pos + 1 + match.from, to: pos + 1 + match.to });
+    for (const match of findTextRanges(text, needle, limit - matches.length, normalize, literal)) {
+      matches.push({ ...match, from: pos + 1 + match.from, to: pos + 1 + match.to });
     }
     return false;
   });
@@ -240,18 +251,21 @@ export function setFindQuery(view, query, active = -1, literal = false) {
 
 /** Tek eşleşmeyi değiştirir; değiştirme geri alınabilir. */
 export function replaceMatch(view, match, replacement, isValid = validEditorDocument) {
+  if (match.replaceable === false) return false;
+  const state = view.state;
   const text = sanitizeRichTextInput(replacement);
-  const marks = view.state.doc.resolve(match.from).marksAcross(view.state.doc.resolve(match.to)) ?? [];
-  const tr = text ? view.state.tr.replaceWith(match.from, match.to, reportSchema.text(text, marks)) : view.state.tr.delete(match.from, match.to);
+  const marks = state.doc.resolve(match.from).marksAcross(state.doc.resolve(match.to)) ?? [];
+  const tr = text ? state.tr.replaceWith(match.from, match.to, reportSchema.text(text, marks)) : state.tr.delete(match.from, match.to);
   if (!isValid(tr.doc)) return false;
   view.dispatch(tr);
-  return true;
+  return view.state !== state;
 }
 
 /** Bütün eşleşmeleri tek geri alınabilir adımda değiştirir; değiştirilen sayıyı döndürür. */
 export function replaceAll(view, query, replacement, isValid = validEditorDocument, literal = false) {
-  const { doc } = view.state;
-  const matches = findMatches(doc, query, RICH_TEXT_LIMITS.maxDocumentChars + 1, literal);
+  const state = view.state;
+  const { doc } = state;
+  const matches = findMatches(doc, query, RICH_TEXT_LIMITS.maxDocumentChars + 1, literal).filter((match) => match.replaceable !== false);
   if (!matches.length) return 0;
   if (matches.length > RICH_TEXT_LIMITS.maxDocumentChars) return -1;
   const text = sanitizeRichTextInput(replacement);
@@ -284,7 +298,7 @@ export function replaceAll(view, query, replacement, isValid = validEditorDocume
   }
   if (!isValid(tr.doc)) return -1;
   view.dispatch(closeHistory(tr));
-  return matches.length;
+  return view.state !== state ? matches.length : -1;
 }
 
 function validEditorDocument(doc) {
@@ -504,8 +518,9 @@ export function transformPastedHTML(html, ownerDocument = document) {
     }
     const style = node.style;
     const nextMarks = {
-      strong: style.fontWeight ? /^(bold(er)?|[6-9]\d{2})$/u.test(style.fontWeight) : marks.strong || tag === 'b' || tag === 'strong',
-      em: style.fontStyle ? style.fontStyle === 'italic' : marks.em || tag === 'i' || tag === 'em',
+      strong: style.fontWeight === 'inherit' ? marks.strong
+        : style.fontWeight ? /^(bold(er)?|[6-9]\d{2})$/u.test(style.fontWeight) : marks.strong || tag === 'b' || tag === 'strong',
+      em: style.fontStyle === 'inherit' ? marks.em : style.fontStyle ? style.fontStyle === 'italic' : marks.em || tag === 'i' || tag === 'em',
       u: marks.u || tag === 'u' || /\bunderline\b/u.test(style.textDecorationLine || style.textDecoration)
     };
     // Belge şemasında karşılığı bulunmayan blokların metin sınırları korunur.
@@ -625,7 +640,7 @@ export function createSectionEditor(mount, {
       return value.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars ? value.replace(/\r\n?/gu, '\n') : '';
     },
     handlePaste(current, _event, slice) {
-      if (!slice.content.size) return true;
+      if (slice.size <= 0) return true;
       const candidate = current.state.tr.replaceSelection(slice).doc;
       if (withinLiveBlockLimit(candidate) && canPaste(candidate)) return false;
       onPasteLimit?.();

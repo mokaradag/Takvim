@@ -1,7 +1,7 @@
 'use client';
 import { TaskActivitiesView } from './TaskActivitiesView.jsx';
 import React, { useMemo as useMemo2, useState as useState2 } from 'react';
-import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
+import { studioEnabledInDocument } from '../../lib/runtimeFeatures.js';
 import { Icons } from '../../components/icons';
 import { PRIORITIES, normalizePriorityId } from '../../domain/constants';
 import { parseDate, fmt, fmtAxisDate, addDays, diffDays, startOfWeek, endOfWeek, today } from '../../scheduling/dates';
@@ -30,8 +30,7 @@ export function ReportsView() {
   const [tab, setTab] = useState2('performance');
   const [activityVisited, setActivityVisited] = useState2(false);
   const [studioVisited, setStudioVisited] = useState2(false);
-  // Bilgin kapalı kurulumda Stüdyo sekmesi gösterilmez; sunucu ayrıca özellik bayrağı ve nitelikli modeli denetler.
-  const [studioEnabled] = useState2(() => assistantEnabledInDocument());
+  const [studioEnabled] = useState2(() => studioEnabledInDocument());
   const REPORT_TABS = studioEnabled ? [...BASE_REPORT_TABS, { id: 'executive', label: 'Yönetici Raporu' }] : BASE_REPORT_TABS;
   const tabsRef = React.useRef(null);
   const moduleRef = React.useRef(null);

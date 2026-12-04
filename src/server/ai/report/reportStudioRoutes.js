@@ -8,6 +8,7 @@ import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { RICH_TEXT_LIMITS } from '../../../domain/ai/report/reportRichText.js';
 import { TOOL_ERROR_CODES, ToolError } from '../tools/toolErrors.js';
 import { generateStudioDraft, normalizeStudioFailure, StudioError } from './reportStudioService.js';
+import { createStudioDraftId } from './reportStudioStore.js';
 
 /**
  * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu HTTP yardımcıları.
@@ -125,9 +126,11 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
       keepalive = setInterval(() => write(': canli\n\n'), STUDIO_KEEPALIVE_MS);
       keepalive.unref?.();
       const startedAt = Date.now();
-      send('kabul', { an: new Date(startedAt).toISOString() });
+      const draftId = createStudioDraftId();
+      send('kabul', { an: new Date(startedAt).toISOString(), taslakKimligi: draftId });
       generateStudioDraft({
         body,
+        draftId,
         signal: controller.signal,
         emit: ({ asama, durum }) => send('asama', { asama, durum, gecenMs: Date.now() - startedAt }),
         ...(deps ? { deps } : {})

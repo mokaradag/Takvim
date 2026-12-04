@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
 import { formatApprovalTime, sectionNumber } from './studioModel.js';
@@ -20,6 +20,8 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const reviewedCount = reviewable.filter((section) => metaById.get(section.kimlik)?.incelendi).length;
   const firstPending = reviewable.find((section) => !metaById.get(section.kimlik)?.incelendi)?.kimlik ?? reviewable[0]?.kimlik;
   const [selected, setSelected] = useState(firstPending);
+  const sectionSelection = useRef(0);
+  const [reviewAdvance, setReviewAdvance] = useState('');
   const [mode, setMode] = useState('metin');
   const [showEvidence, setShowEvidence] = useState(false);
   const [statement, setStatement] = useState(false);
@@ -46,12 +48,16 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
 
   const toggleReviewed = async () => {
     if (!section || busy || readOnly) return;
+    const selection = sectionSelection.current;
     setBusy(true);
     try {
       const saved = await onReviewed(section.kimlik, !meta.incelendi, draft.surum);
-      if (saved && !meta.incelendi) {
+      if (saved && !meta.incelendi && sectionSelection.current === selection) {
         const next = reviewable.find((item) => item.kimlik !== section.kimlik && !metaById.get(item.kimlik)?.incelendi);
-        if (next) setSelected((current) => current === selected ? next.kimlik : current);
+        if (next) {
+          setSelected(next.kimlik);
+          setReviewAdvance(`Sıradaki bölüm: ${metaById.get(next.kimlik).baslik}`);
+        }
       }
     } finally {
       setBusy(false);
@@ -69,6 +75,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   };
 
   return <div className="ers-review">
+    <div className="ers-visually-hidden" role="status">{reviewAdvance}</div>
     <div className="ers-review-head">
       <div>
         <h3>İnsan incelemesi</h3>
@@ -88,7 +95,8 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             const empty = !item.bloklar.length;
             return <li key={item.kimlik}>
               <button type="button" className={`ers-review-item${section?.kimlik === item.kimlik ? ' is-active' : ''}${itemMeta?.incelendi ? ' is-reviewed' : ''}`}
-                onClick={() => setSelected(item.kimlik)} disabled={empty} aria-current={section?.kimlik === item.kimlik ? 'true' : undefined}>
+                onClick={() => { sectionSelection.current += 1; setSelected(item.kimlik); setReviewAdvance(''); }}
+                disabled={empty} aria-current={section?.kimlik === item.kimlik ? 'true' : undefined}>
                 <span className="ers-review-check" aria-hidden="true">{itemMeta?.incelendi ? <Icons.Check size={12} /> : sectionNumber(index)}</span>
                 <span className="ers-review-title">{itemMeta?.baslik}</span>
                 <span className="ers-review-tag">{empty ? 'Kaldırılacak' : itemMeta?.incelendi ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>

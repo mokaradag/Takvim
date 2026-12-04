@@ -1,4 +1,3 @@
-import { REPORT_TASK_FOCUS_LENSES } from '../../../../domain/ai/report/reportRequest.js';
 import { describeStudioConfigError, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 
 /**
@@ -88,16 +87,8 @@ export function sameStudioConfig(left, right, { now = new Date() } = {}) {
     const normalized = preflightStudioConfig(config, { now }).normalized;
     const editorial = normalized?.yazim ?? config.yazim;
     const yazim = { ...editorial, kapali_bolumler: [...(editorial?.kapali_bolumler ?? [])].sort() };
-    const istek = { ...config.istek };
-    const period = normalized?.istek.donem;
-    if (period) istek.donem = { baslangic: period.baslangic, bitis: period.bitis };
-    const selection = istek.gorev_secimi;
-    if (Array.isArray(selection?.odaklar)) {
-      const order = (a, b) => REPORT_TASK_FOCUS_LENSES.indexOf(a) - REPORT_TASK_FOCUS_LENSES.indexOf(b);
-      istek.gorev_secimi = (selection.oncelik ?? 'tum') === 'tum' && selection.odaklar.length === 0
-        ? null : { ...selection, odaklar: [...selection.odaklar].sort(order) };
-    }
-    return { ...config, istek, yazim, sunum: normalized?.sunum ?? config.sunum, kunye: normalized?.kunye ?? config.kunye };
+    return { ...config, istek: normalized?.istek ?? config.istek, yazim,
+      sunum: normalized?.sunum ?? config.sunum, kunye: normalized?.kunye ?? config.kunye };
   };
   return JSON.stringify(stable(canonical(left))) === JSON.stringify(stable(canonical(right)));
 }
@@ -142,11 +133,10 @@ export function formatDayRange(start, end) {
   return `${a.d} ${MONTHS[a.m - 1]} ${a.y} – ${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
 }
 
-export function studioScopeLabel(choices, scopeType, value) {
+export function studioScopeLabel(choices, value) {
   const choice = choices.find((option) => option.deger === value);
   if (!choice) return value;
-  if ((scopeType === 'proje' || scopeType === 'projeler')
-    && choices.some((option) => option !== choice && option.etiket === choice.etiket)) {
+  if (choices.some((option) => option !== choice && option.etiket === choice.etiket)) {
     return `${choice.etiket} (${choice.ust ?? value})`;
   }
   return choice.etiket;
@@ -157,7 +147,7 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
   const request = config?.istek ?? {};
   const scopeType = request.kapsam?.tur;
   const choices = options?.kapsam?.[scopeType] ?? [];
-  const scopeLabels = (request.kapsam?.kimlikler ?? []).map((value) => studioScopeLabel(choices, scopeType, value));
+  const scopeLabels = (request.kapsam?.kimlikler ?? []).map((value) => studioScopeLabel(choices, value));
   const selection = request.gorev_secimi;
   const selectionParts = [];
   if (selection?.oncelik && selection.oncelik !== 'tum') selectionParts.push(STUDIO_LABELS.oncelik[selection.oncelik]);

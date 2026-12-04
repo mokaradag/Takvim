@@ -103,7 +103,7 @@ test('belge: ayrı numaralı listeler 1\'den yeniden başlar; numaralandırma ö
     const source = parts.get('word/numbering.xml').toString('utf8');
     assert.ok(source.includes('</w:numbering>'));
     parts.set('word/numbering.xml', Buffer.from(source.replace('</w:numbering>',
-      "<w:num w:numId='42'><w:abstractNumId w:val='3'/></w:num><w:numIdMacAtCleanup w:val='42'/></w:numbering >")));
+      "<w:num w:numId='42'><w:abstractNumId w:val='1'/></w:num><w:numIdMacAtCleanup w:val='42'/></w:numbering >")));
     const template = writeOoxmlPackage([...parts]);
     validateExecutiveReportTemplate(template, assets.style);
     const { xml } = await approvedDocument({ ...deps, loadAssets: async () => ({ ...assets, template }) }, CONFIG, (belge) => {
@@ -196,9 +196,9 @@ test('belge: Türkçe tam ekip takma adları ile açıkça seçilen aynı adlı 
   });
 });
 
-test('önizleme sunum modeli: gösterge kartları ve tablo belgedeki sunucu olgularıyla aynı değerleri taşır', async () => {
+test('önizleme: kartlar, tablo ve grafik değerleri ile grafik renkleri Word çıktısıyla eşleşir', async () => {
   await withStudioStack({}, async ({ deps }) => {
-    const { xml, view } = await approvedDocument(deps, { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM', 'PRJ-PUSULA'] } } });
+    const { xml, view, parts } = await approvedDocument(deps, { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM', 'PRJ-PUSULA'] } } });
     const documentXml = xml('word/document.xml');
     assert.ok(view.sunum.kartlar.length >= 3);
     const document = parseDocxXml(documentXml, 'word/document.xml');
@@ -218,6 +218,14 @@ test('önizleme sunum modeli: gösterge kartları ve tablo belgedeki sunucu olgu
     ));
     assert.deepEqual(rows.slice(1, -1), view.sunum.tablo1.satirlar.map((row) => [row.proje, row.degerMetni, row.kapsam]));
     assert.deepEqual(rows.at(-1).slice(1), [view.sunum.tablo1.toplam.degerMetni, view.sunum.tablo1.toplam.kapsam]);
+    const chartPart = [...parts.keys()].find((name) => /^word\/charts\/[^/]+\.xml$/u.test(name));
+    assert.ok(chartPart);
+    const chart = parseDocxXml(xml(chartPart), chartPart);
+    assert.deepEqual([...chart.getElementsByTagName('c:dPt')].map((point) => attr(all(point, 'a:srgbClr')[0], 'val')),
+      view.sunum.sekil1.noktalar.map(({ renk }) => renk));
+    const values = chart.getElementsByTagName('c:numCache')[0].getElementsByTagName('c:v');
+    assert.deepEqual([...values].map((value) => Number(value.textContent)),
+      view.sunum.sekil1.noktalar.map(({ deger }) => deger));
   });
 });
 

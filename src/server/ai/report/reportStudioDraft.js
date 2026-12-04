@@ -1,6 +1,7 @@
 import 'server-only';
 import { bindReportDraft } from '../../../domain/ai/report/reportProvenance.js';
 import {
+  canonicalRichTextRuns,
   draftToRichTextDocument,
   RichTextError,
   richTextBlocksToDraftParagraphs,
@@ -69,7 +70,8 @@ export function validateStudioRefinement(entry, section, proposal, selection) {
       if (end > to) after.push({ ...run, metin: run.metin.slice(Math.max(0, to - offset)) });
       offset = end;
     }
-    blocks = section.bloklar.map((item, index) => index === blockIndex ? { ...item, parcalar: [...before, replacement, ...after] } : item);
+    const parcalar = canonicalRichTextRuns([...before, replacement, ...after]);
+    blocks = section.bloklar.map((item, index) => index === blockIndex ? { ...item, parcalar } : item);
   } else {
     blocks = proposal.paragraflar.map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] }));
   }

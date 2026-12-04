@@ -20,7 +20,7 @@ import {
   ReportRequestError
 } from '../src/domain/ai/report/reportRequest.js';
 import { normalizeUntrustedShortText, validateReportEditorial } from '../src/domain/ai/report/reportEditorial.js';
-import { preflightStudioConfig, sameStudioConfig, stageAvailability, draftStatus, formatRemaining } from '../src/features/ai/reports/executive/studioModel.js';
+import { preflightStudioConfig, sameStudioConfig, stageAvailability, draftStatus, formatRemaining, summarizeStudioConfig } from '../src/features/ai/reports/executive/studioModel.js';
 
 const NOW = new Date('2026-12-01T10:00:00+03:00');
 const base = (overrides = {}) => ({
@@ -173,6 +173,27 @@ test('istemci ön denetimi: kapsamsız yapılandırma üretilemez; aynı yapıla
   const withClosedSections = { ...ready, yazim: { ...ready.yazim, kapali_bolumler: ['riskler', 'oncelikler'] } };
   assert.equal(sameStudioConfig(withClosedSections, { ...withClosedSections, yazim: { ...withClosedSections.yazim, kapali_bolumler: ['oncelikler', 'riskler'] } }), true);
   assert.equal(sameStudioConfig(withClosedSections, ready), false);
+});
+
+test('yapılandırma karşılaştırması varsayılan ayrıntı, odak ve görev seçimini açık değerlerle eşler', () => {
+  const implicit = base();
+  const explicit = { ...implicit, istek: { ...implicit.istek, ayrinti: 'standart', odak: 'dengeli', gorev_secimi: { oncelik: 'tum' } } };
+  assert.equal(sameStudioConfig(implicit, explicit, { now: NOW }), true);
+  assert.equal(sameStudioConfig(implicit, { ...explicit, istek: { ...explicit.istek, ayrinti: 'kisa' } }, { now: NOW }), false);
+  assert.equal(sameStudioConfig(implicit, { ...explicit, istek: { ...explicit.istek, odak: 'riskler' } }, { now: NOW }), false);
+});
+
+test('yapılandırma özeti aynı adlı birimleri bağlı oldukları müdürlükle ayırır', () => {
+  const options = { kapsam: { birim: [
+    { deger: 'a', etiket: 'Planlama', ust: 'Kuzey › İşletme' },
+    { deger: 'b', etiket: 'Planlama', ust: 'Güney › İşletme' },
+    { deger: 'c', etiket: 'Arşiv', ust: 'Güney › İşletme' }
+  ] } };
+  const scope = (id) => summarizeStudioConfig(base({ istek: { kapsam: { tur: 'birim', kimlikler: [id] } } }), { options })
+    .find(({ kimlik }) => kimlik === 'kapsam').deger;
+  assert.equal(scope('a'), 'Birim: Planlama (Kuzey › İşletme)');
+  assert.equal(scope('b'), 'Birim: Planlama (Güney › İşletme)');
+  assert.equal(scope('c'), 'Birim: Arşiv');
 });
 
 test('aşama erişimi ve durum etiketi: taslaksız yalnızca Yapılandır açıktır; onaylı taslakta İndir açılır', () => {

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { REPORT_REFINEMENT_TIMEOUT_MS } from '../src/domain/ai/report/reportRefinementActions.js';
+import { RICH_TEXT_SCHEMA } from '../src/domain/ai/report/reportRichText.js';
+import { defaultStudioConfig, STUDIO_DRAFT_VIEW_SCHEMA } from '../src/domain/ai/report/reportStudioConfig.js';
 import { discardStudioDraft, downloadStudioDocument, refineStudioDraft, saveStudioDraft, streamStudioGeneration } from '../src/features/ai/reports/executive/studioClient.js';
 
 test('istemci: gerekçesiz silme geçerli JSON gönderir ve boş başarı yanıtını doğrulanmış saymaz', async (t) => {
@@ -40,7 +42,7 @@ test('istemci: başarısız HTTP yanıtı okunurken iptal sonucu korunur', async
   const controller = new AbortController();
   const reading = Promise.withResolvers();
   t.mock.method(globalThis, 'fetch', async (_url, options) => ({
-    ok: false, headers: new Headers({ 'content-type': 'application/json' }),
+    ok: false, status: 400, headers: new Headers({ 'content-type': 'application/json' }),
     json: () => new Promise((_resolve, reject) => {
       options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
       reading.resolve();
@@ -105,14 +107,38 @@ test('istemci: kesilen hata gövdesini bozuk veya geçerli JSON yanıtından ay�
 });
 
 test('istemci: aşama işleyicisi iptal edince aynı parçadaki taslağı teslim etmez', async (t) => {
-  const frames = 'event: asama\ndata: {"asama":"kanit","durum":"basladi"}\n\nevent: taslak\ndata: {"taslak":{"kimlik":"yeni"}}\n\n';
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [] };
+  const taslak = {
+    kimlik: 'yeni', sema: STUDIO_DRAFT_VIEW_SCHEMA, surum: 1, kalanMs: 60_000,
+    yapilandirma: defaultStudioConfig(), belge: doc, ozgun: doc, bolumler: [], iddialar: [],
+    kanitlar: [], revizyonlar: [], rapor: {}, sunum: {}, model: {}
+  };
+  const accepted = 'event: kabul\ndata: {"taslakKimligi":"yeni"}\n\n';
+  const frames = accepted + 'event: asama\ndata: {"asama":"kanit","durum":"basladi"}\n\n'
+    + `event: taslak\ndata: ${JSON.stringify({ taslak })}\n\n`;
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(frames, { headers: { 'content-type': 'text/event-stream' } }));
   const controller = new AbortController();
   const result = await streamStudioGeneration({}, { signal: controller.signal, onStage: () => controller.abort() });
   assert.equal(result.code, 'REQUEST_CANCELLED');
+  assert.equal(result.uncertain, true);
+  assert.equal(result.draftId, taslak.kimlik);
   assert.equal((await streamStudioGeneration({})).taslak.kimlik, 'yeni');
   fetch.mock.mockImplementation(async () => new Response(frames.split('event: taslak')[0], { headers: { 'content-type': 'text/event-stream' } }));
   const incomplete = await streamStudioGeneration({});
   assert.equal(incomplete.code, 'STREAM_INCOMPLETE');
+  assert.equal(incomplete.draftId, 'yeni');
   assert.match(incomplete.message, /Yapılandır/u);
+  for (const unusable of [[], { kimlik: 'yeni' }, { ...taslak, kimlik: 'baska' }]) {
+    fetch.mock.mockImplementation(async () => new Response(accepted + `event: taslak\ndata: ${JSON.stringify({ taslak: unusable })}\n\n`,
+      { headers: { 'content-type': 'text/event-stream' } }));
+    const invalid = await streamStudioGeneration({});
+    assert.equal(invalid.code, 'INVALID_RESPONSE');
+    assert.equal(invalid.draftId, 'yeni');
+    assert.equal(invalid.uncertain, true);
+  }
+  const count = fetch.mock.callCount();
+  const beforeDispatch = await streamStudioGeneration({}, { signal: controller.signal });
+  assert.equal(beforeDispatch.code, 'REQUEST_CANCELLED');
+  assert.equal(beforeDispatch.uncertain, undefined);
+  assert.equal(fetch.mock.callCount(), count);
 });

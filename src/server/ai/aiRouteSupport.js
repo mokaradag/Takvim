@@ -52,7 +52,8 @@ export function assertSameOriginAiRequest(request) {
  * `signal.reason` fırlatılır.
  */
 export async function readJsonBody(request, { maxBytes = MAX_BODY_BYTES, signal = null, allowEmpty = false } = {}) {
-  const isJson = /^application\/json\b/i.test(String(request.headers.get('content-type') || ''));
+  const mediaType = (request.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+  const isJson = mediaType === 'application/json';
   if (!isJson && !allowEmpty) throw invalidBody('CONTENT_TYPE');
   signal?.throwIfAborted();
   const reader = request.body?.getReader();

@@ -194,7 +194,7 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   assert.deepEqual(reportAiImports, ['src/features/ai/reports/executive/ExecutiveReportStudio.jsx']);
   assert.deepEqual(importsOf(path.join(ROOT, 'src/features/reports/StudioLazyPanel.jsx')).map(({ specifier }) => specifier), ['react']);
   assert.match(reports, /const loadExecutiveReportStudio = \(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)/);
-  assert.match(reports, /useState2\(\(\) => assistantEnabledInDocument\(\)\)/u);
+  assert.match(reports, /useState2\(\(\) => studioEnabledInDocument\(\)\)/u);
   assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <StudioLazyPanel load=\{loadExecutiveReportStudio\}[\s\S]*?panelProps=\{\{ active: tab === 'executive' \}\}\s*\/>\}/u);
 });
 

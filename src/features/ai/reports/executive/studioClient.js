@@ -1,5 +1,7 @@
 import { createEventStreamParser } from '../../../../domain/ai/eventStreamParser.js';
 import { REPORT_REFINEMENT_TIMEOUT_MS } from '../../../../domain/ai/report/reportRefinementActions.js';
+import { RICH_TEXT_SCHEMA } from '../../../../domain/ai/report/reportRichText.js';
+import { STUDIO_CONFIG_SCHEMA, STUDIO_DRAFT_VIEW_SCHEMA } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { publicRotaPath } from '../../../../lib/publicPath.js';
 import { requestJson } from '../../../shared/jsonRequest.js';
 
@@ -31,6 +33,25 @@ function failure(response) {
   };
 }
 
+function invalidResponse() {
+  return { ok: false, code: 'INVALID_RESPONSE', message: 'Sunucu işlemin sonucunu doğrulamadı.' };
+}
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isDraftId = (value) => typeof value === 'string' && value.length > 0 && value.length <= 128;
+
+function isDraftView(draft, expectedId = null) {
+  return draft?.sema === STUDIO_DRAFT_VIEW_SCHEMA && isDraftId(draft.kimlik)
+    && (expectedId === null || expectedId === draft.kimlik)
+    && Number.isSafeInteger(draft.surum) && draft.surum > 0
+    && Number.isFinite(draft.kalanMs) && draft.kalanMs >= 0
+    && draft.yapilandirma?.sema === STUDIO_CONFIG_SCHEMA
+    && ['istek', 'yazim', 'sunum', 'kunye'].every((field) => isObject(draft.yapilandirma[field]))
+    && [draft.belge, draft.ozgun].every((doc) => doc?.sema === RICH_TEXT_SCHEMA && Array.isArray(doc.bolumler))
+    && [draft.bolumler, draft.iddialar, draft.kanitlar, draft.revizyonlar].every(Array.isArray)
+    && [draft.rapor, draft.sunum, draft.model].every(isObject);
+}
+
 async function readErrorBody(response) {
   try {
     return await response.json();
@@ -44,7 +65,7 @@ async function json(path, init, options, field, type = 'object') {
   const response = await requestJson(path, init, options);
   if (!response.ok) return failure(response);
   if (!Object.hasOwn(response, field) || (type === 'array' ? !Array.isArray(response[field]) : typeof response[field] !== type || response[field] === null)) {
-    return { ok: false, code: 'INVALID_RESPONSE', message: 'Sunucu işlemin sonucunu doğrulamadı.' };
+    return invalidResponse();
   }
   return response;
 }
@@ -58,8 +79,9 @@ export function loadStudioOptions({ signal } = {}) {
   return json(`${BASE}/options`, { method: 'GET' }, { signal, timeoutMs: 30000 }, 'durum', 'string');
 }
 
-export function loadStudioDraft(draftId, { signal } = {}) {
-  return json(draftPath(draftId), { method: 'GET' }, { signal, timeoutMs: DRAFT_TIMEOUT_MS }, 'taslak');
+export async function loadStudioDraft(draftId, { signal } = {}) {
+  const result = await json(draftPath(draftId), { method: 'GET' }, { signal, timeoutMs: DRAFT_TIMEOUT_MS }, 'taslak');
+  return result.ok && !isDraftView(result.taslak, draftId) ? invalidResponse() : result;
 }
 
 export function saveStudioDraft(draftId, body, { signal } = {}) {
@@ -147,6 +169,8 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
   }
   let inactivity = null;
   let timedOut = false;
+  let submitted = false;
+  let draftId = null;
   const resetInactivity = () => {
     if (inactivity) clearTimeout(inactivity);
     inactivity = setTimeout(() => { timedOut = true; controller.abort(); }, STUDIO_STREAM_INACTIVITY_MS);
@@ -155,15 +179,21 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
     if (inactivity) clearTimeout(inactivity);
     signal?.removeEventListener?.('abort', abort);
   };
+  const recovery = () => ({ uncertain: true, ...(draftId ? { draftId } : {}) });
   const cancelledResult = () => (timedOut
-    ? { ok: false, code: 'STREAM_INACTIVE', retryable: true, uncertain: true, message: 'Sunucu bağlantısı yanıt vermez oldu. Yeniden deneyin.' }
-    : { ok: false, code: 'REQUEST_CANCELLED', message: 'Rapor üretimi iptal edildi.', cancelled: true });
+    ? { ok: false, code: 'STREAM_INACTIVE', ...recovery(), message: 'Sunucu bağlantısı yanıt vermez oldu.' }
+    : { ok: false, code: 'REQUEST_CANCELLED', message: 'Rapor üretimi iptal edildi.', cancelled: true, ...(submitted ? recovery() : {}) });
   const interrupted = (code, message) => ({
-    ok: false, code, uncertain: true, message: message + ' Yeniden oluşturmak için Yapılandır aşamasını kullanın.'
+    ok: false, code, ...recovery(), message: message + ' Yeniden oluşturmak için Yapılandır aşamasını kullanın.'
   });
+  if (controller.signal.aborted) {
+    cleanup();
+    return cancelledResult();
+  }
   let response;
   try {
     resetInactivity();
+    submitted = true;
     response = await fetch(publicRotaPath(`${BASE}/drafts`), {
       method: 'POST',
       cache: 'no-store',
@@ -176,6 +206,7 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
     return controller.signal.aborted ? cancelledResult() : interrupted('NETWORK', 'Sunucuya ulaşılamadı.');
   }
   const type = String(response.headers.get('content-type') || '');
+  if (response.status >= 400 && response.status < 500) submitted = false;
   if (!response.ok || !type.startsWith('text/event-stream') || !response.body) {
     let body;
     try {
@@ -207,8 +238,12 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
         if (controller.signal.aborted) return cancelledResult();
         let payload = null;
         try { payload = JSON.parse(data); } catch { payload = null; }
+        if (event === 'kabul' && draftId === null && isDraftId(payload?.taslakKimligi)) draftId = payload.taslakKimligi;
         if (event === 'asama' && payload) onStage(payload);
-        if (event === 'taslak' && payload?.taslak) return { ok: true, taslak: payload.taslak };
+        if (event === 'taslak') {
+          return isDraftView(payload?.taslak, draftId) ? { ok: true, taslak: payload.taslak }
+            : { ...invalidResponse(), ...recovery() };
+        }
         if (event === 'hata') {
           return { ok: false, code: payload?.kod || 'REQUEST_FAILED', message: payload?.ileti || 'Rapor üretilemedi.', details: payload?.ayrinti ?? null, retryable: Boolean(payload?.yenidenDenenebilir) };
         }
@@ -216,7 +251,7 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
     }
     return controller.signal.aborted ? cancelledResult() : interrupted('STREAM_INCOMPLETE', 'Rapor üretimi beklenmedik biçimde sonlandı.');
   } catch {
-    return { ok: false, code: 'INVALID_RESPONSE', message: 'Sunucu yanıtı çözümlenemedi.' };
+    return controller.signal.aborted ? cancelledResult() : { ...invalidResponse(), ...recovery() };
   } finally {
     cleanup();
     reader.cancel().catch(() => {});

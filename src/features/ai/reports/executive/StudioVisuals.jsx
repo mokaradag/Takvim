@@ -1,5 +1,5 @@
 'use client';
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
 import { wordDiff } from '../../../../domain/ai/report/reportRichText.js';
@@ -29,6 +29,22 @@ export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title 
   const wrapped = wrapWords(shownTitle, 22);
   const lines = wrapped.slice(0, 3);
   if (wrapped.length > lines.length) lines[2] = truncate(lines[2] + '…', 22);
+  const titleRef = useRef(null);
+  useLayoutEffect(() => {
+    const group = titleRef.current;
+    let active = true;
+    const fit = () => {
+      if (!active) return;
+      for (const line of group.children) {
+        line.removeAttribute('textLength');
+        const width = 210 - 2 * Number(line.getAttribute('x'));
+        if (line.getComputedTextLength?.() > width) line.setAttribute('textLength', width);
+      }
+    };
+    fit();
+    void group.ownerDocument.fonts?.ready.then(fit);
+    return () => { active = false; };
+  }, [shownTitle]);
   return <svg className={`ers-cover ers-cover-${size}`} viewBox="0 0 210 297" role={decorative ? 'presentation' : 'img'}
     aria-label={decorative ? undefined : `${dark ? 'Lacivert' : 'Beyaz'} kapak önizlemesi: ${shownTitle}`} aria-hidden={decorative ? 'true' : undefined}>
     <rect x="0" y="0" width="210" height="297" fill={dark ? COVER_NAVY : '#FFFFFF'} />
@@ -40,7 +56,9 @@ export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title 
     <text x="22" y="34" fontSize="5.4" fontWeight="700" letterSpacing="1.4" fill={dark ? '#FFFFFF' : COVER_NAVY}>YÖNETİM RAPORU</text>
     <rect x="22" y="38" width="16" height="1.2" fill={COVER_ORANGE} />
     <text x="22" y="92" fontSize="5.6" fontWeight="700" letterSpacing="0.6" fill={ink}>{upperTr(REPORT_TYPE_COVER_LABELS[reportType] ?? REPORT_TYPE_COVER_LABELS.haftalik)}</text>
-    {lines.map((line, index) => <text key={line + index} x="22" y={108 + index * 15} fontSize="13" fontWeight="700" fill={ink}>{line}</text>)}
+    <g ref={titleRef}>
+      {lines.map((line, index) => <text key={line + index} x="22" y={108 + index * 15} fontSize="13" fontWeight="700" fill={ink} lengthAdjust="spacingAndGlyphs">{line}</text>)}
+    </g>
     {(subtitle || scope) && <text x="22" y={112 + lines.length * 15} fontSize="6.2" fill={soft}>{truncate(subtitle || scope, 46)}</text>}
     <g transform={`translate(22 ${152 + lines.length * 6})`}>
       {[['Rapor Dönemi', period], ['Kapsam', scope]].map(([label, value], index) => <g key={label} transform={`translate(0 ${index * 13})`}>

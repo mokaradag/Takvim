@@ -148,7 +148,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const savedSections = useMemo(() => new Map((draft.belge?.bolumler ?? []).map((section) => [section.kimlik, section])), [draft.belge]);
   const isReviewed = (section) => {
     const saved = savedSections.get(section.kimlik);
-    return sectionMeta.get(section.kimlik)?.incelendi && saved && richTextSectionKey(saved) === richTextSectionKey(section);
+    const highlight = section.one_cikan_tespit?.normalize('NFC').trim() || null;
+    return sectionMeta.get(section.kimlik)?.incelendi && saved
+      && richTextSectionKey(saved) === richTextSectionKey({ ...section, one_cikan_tespit: highlight });
   };
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
 
@@ -251,8 +253,11 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     setFind((state) => ({ ...state, open: false }));
     const origin = findOriginRef.current;
     findOriginRef.current = null;
-    if (origin instanceof HTMLElement && origin !== document.body && origin.isConnected && !origin.closest('[inert]')) origin.focus({ preventScroll: true });
-    else activeView()?.focus();
+    if (origin instanceof HTMLElement && origin !== document.body && origin.isConnected && !origin.closest('[inert]')) {
+      origin.focus({ preventScroll: true });
+      if (document.activeElement === origin) return;
+    }
+    activeView()?.focus();
   };
   const stepFind = (delta) => {
     if (!findTotal) return;
@@ -292,7 +297,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   };
   const replaceCurrent = () => {
     const current = currentMatch;
-    if (!current || readOnly) return;
+    if (!current || current.replaceable === false || readOnly) return;
     const view = views.current.get(current.sectionId);
     if (!current.highlight && view?.state.doc !== current.editorDoc) return;
     const replaced = current.highlight ? replaceHighlight(current.sectionId, [current])
@@ -492,7 +497,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       setEditorNotice('Alıntı doğrulandığı paragrafta bulunamadı.');
       return;
     }
-    if (!findInputRef.current) findOriginRef.current = document.activeElement;
+    if (modalPanel) findOriginRef.current = panelTriggerRef.current;
+    else if (!findInputRef.current) findOriginRef.current = document.activeElement;
     setFind((state) => ({ ...state, open: true, query, replace: '', index, sectionId: claim.bolum, navigation: state.navigation + 1 }));
     focusOutsidePanel(() => findInputRef.current?.focus({ preventScroll: true }));
   };
@@ -581,8 +587,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           <label className="ers-find-field"><span className="ers-visually-hidden">Şununla değiştir</span>
             <input type="text" value={find.replace} placeholder="Şununla değiştir" onChange={(event) => setFind((state) => ({ ...state, replace: event.target.value }))} />
           </label>
-          <button type="button" className="btn sm" onClick={replaceCurrent} disabled={matchIndex < 0}>Değiştir</button>
-          <button type="button" className="btn sm" onClick={replaceEverywhere} disabled={!findTotal}>Tümünü değiştir</button>
+          <button type="button" className="btn sm" onClick={replaceCurrent} disabled={!currentMatch || currentMatch.replaceable === false}>Değiştir</button>
+          <button type="button" className="btn sm" onClick={replaceEverywhere} disabled={!allMatches.some((match) => match.replaceable !== false)}>Tümünü değiştir</button>
         </>}
         <button type="button" className="ers-tool" onClick={closeFind} aria-label="Bul ve değiştiri kapat"><Icons.Close size={14} /></button>
       </div>}

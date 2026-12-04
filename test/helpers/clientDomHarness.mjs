@@ -87,21 +87,27 @@ export function mountDom(Component, props = {}, state = {}) {
   globalThis[CLIENT_STATE] = state;
   const host = document.createElement('div');
   document.body.append(host);
-  const root = createRoot(host);
+  let root;
+  const unmount = () => {
+    try {
+      if (root) act(() => root.unmount());
+    } finally {
+      host.remove();
+      delete globalThis[CLIENT_STATE];
+    }
+  };
   const render = (nextProps = props) =>
     act(() =>
       root.render(
         React.createElement(React.StrictMode, null, React.createElement(Component, nextProps))
       )
     );
-  render();
-  return {
-    host,
-    render,
-    unmount() {
-      act(() => root.unmount());
-      host.remove();
-      delete globalThis[CLIENT_STATE];
-    }
-  };
+  try {
+    root = createRoot(host);
+    render();
+    return { host, render, unmount };
+  } catch (error) {
+    unmount();
+    throw error;
+  }
 }

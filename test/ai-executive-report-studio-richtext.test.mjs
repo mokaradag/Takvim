@@ -317,11 +317,24 @@ test('yapıştırma: desteklenen içerik yoksa seçili metin korunur', async () 
   await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Mevcut metin' }] }], (editor, window) => {
     editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 7)));
 
-    editor.pasteHTML('<img alt="Rapor görseli">', new window.Event('paste'));
+    for (const html of ['<img alt="Rapor görseli">', '<p><img alt="Rapor görseli"></p>']) {
+      editor.pasteHTML(html, new window.Event('paste'));
+      assert.equal(editor.state.doc.textContent, 'Mevcut metin');
+      assert.equal(editor.state.selection.from, 1);
+      assert.equal(editor.state.selection.to, 7);
+    }
+    editor.pasteHTML('<p>Güncel</p>', new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, 'Güncel metin');
+  });
+});
 
-    assert.equal(editor.state.doc.textContent, 'Mevcut metin');
-    assert.equal(editor.state.selection.from, 1);
-    assert.equal(editor.state.selection.to, 7);
+test('yapıştırma: kalıtılan işaretler korunur ve açık normal biçim işaretleri kaldırır', async () => {
+  await withSectionEditor([], (editor, window) => {
+    editor.pasteHTML('<p><strong><em><span style="font-weight:inherit;font-style:inherit">Önemli</span>'
+      + '<span style="font-weight:normal;font-style:normal"> metin</span></em></strong></p>', new window.Event('paste'));
+    assert.deepEqual(blocksFromDoc(editor.state.doc)[0].parcalar, [
+      { metin: 'Önemli', kalin: true, italik: true }, { metin: ' metin' }
+    ]);
   });
 });
 
@@ -606,6 +619,33 @@ test('beyan alıntısı, büyük küçük harfi farklı önceki eşleşme yerine
   const live = reportSchema.node('doc', null, block);
   const quote = findMatches(live, 'Café', undefined, true);
   assert.deepEqual(quote, [{ from: 1, to: 6 }]);
+});
+
+test('beyan alıntısı grafemin içini bulur ve bul-değiştir grafemi parçalamaz', async () => {
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Durum: 👍🏽' }] }], (editor) => {
+    const { doc: document } = editor.state;
+    const index = findMatchInParagraph(document, '👍', 1);
+    assert.equal(index, 0);
+    const match = findMatches(document, '👍', undefined, true)[index];
+    assert.equal(document.textBetween(match.from, match.to), '👍🏽');
+    assert.equal(replaceMatch(editor, match, 'hazır'), false);
+    assert.equal(replaceAll(editor, '👍', 'hazır'), 0);
+    assert.equal(editor.state.doc, document);
+  });
+});
+
+test('değiştirme canlı belgeye uygulanmayan boşluklar için başarı bildirmez', async () => {
+  const blocks = ['x'.repeat(2500), 'korunan'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] }));
+  await withSectionEditor(blocks, (editor) => {
+    const initial = editor.state.doc;
+    const [match] = findMatches(initial, 'x'.repeat(2500));
+    assert.equal(replaceMatch(editor, match, ' '.repeat(4001)), false);
+    assert.equal(replaceAll(editor, 'x', '  '), -1);
+    assert.equal(editor.state.doc, initial);
+    assert.equal(replaceMatch(editor, match, ' '), true);
+    assert.equal(editor.state.doc.firstChild.textContent, ' ');
+    assert.ok(historyDepth(editor.state).undo > 0);
+  });
 });
 
 test('tarayıcıdaki sınır dışı yazım reddedilince gözlemci metni geri çizer', async () => {

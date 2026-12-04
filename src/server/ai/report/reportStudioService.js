@@ -27,6 +27,7 @@ import {
 import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount } from '../../../domain/ai/report/reportRichText.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
+  STUDIO_DRAFT_VIEW_SCHEMA,
   STUDIO_LABELS,
   StudioConfigError,
   studioPeriodShortcuts,
@@ -82,7 +83,6 @@ import { assessReportWriterModelIdentity, REPORT_WRITER_QUALITY, REPORT_WRITER_S
  */
 
 export const STUDIO_FLAG = 'MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED';
-export const STUDIO_DRAFT_VIEW_SCHEMA = '4i-studyo-taslak-1';
 export const STUDIO_STAGES = Object.freeze(['yapilandirma', 'kanit', 'plan', 'yazim', 'taslak']);
 const MAX_PROJECT_OPTIONS = 300;
 const MAX_ROSTER_OPTIONS = REPORT_SCOPE_ROSTER_MAX_ROWS;
@@ -726,6 +726,11 @@ async function requireStudioAssets(deps) {
   }
 }
 
+function generationScopeChanged(neden) {
+  return new StudioError('STUDIO_GENERATION_SCOPE_CHANGED',
+    'Üretim sırasında seçilen kapsamın yetkisi ya da kayıtları değişti. Raporu yeniden oluşturun.', { neden });
+}
+
 function mapGenerationError(error) {
   if (error instanceof StudioConfigError || error instanceof ReportRequestError) {
     let alanlar = [...(error.details ?? [])].slice(0, 8);
@@ -741,6 +746,7 @@ function mapGenerationError(error) {
   if (error instanceof AiError && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID && error.details?.reason === 'REPORT_WRITER_EVIDENCE_EMPTY') {
     return new StudioError('STUDIO_EVIDENCE_EMPTY', 'Seçilen kapsam ve dönemde rapor yazmaya yetecek yetkili kanıt bulunamadı.');
   }
+  if (error instanceof ServerPersistenceError && error.code === 'AUTHORIZATION_CHANGED') return generationScopeChanged('yetki');
   return error;
 }
 
@@ -749,12 +755,15 @@ function mapGenerationError(error) {
  * gerçekleştikçe `emit({ asama, durum })` ile bildirilir; yüzde ya da kalan süre uydurulmaz. İstemci bağlantıyı
  * keserse `signal` kanıt sorgularını ve sağlayıcı çağrısını durdurur.
  */
-export async function generateStudioDraft({ body, signal = null, emit = () => {}, deps: overrides = null }) {
+export async function generateStudioDraft({ body, signal = null, emit = () => {}, draftId = createStudioDraftId(), deps: overrides = null }) {
   const deps = withDeps(overrides);
   const sicil = await trustedSicil(deps);
   const config = requireStudio(deps);
   const stage = (asama, durum) => {
-    try { emit({ asama, durum }); } catch { /* ilerleme gözlemcisi üretimi durduramaz */ }
+    try {
+      const observed = emit({ asama, durum });
+      if (typeof observed?.then === 'function') void Promise.resolve(observed).catch(() => {});
+    } catch { /* İlerleme gözlemcisi üretimi durduramaz. */ }
   };
   const cutoff = deps.now();
   stage('yapilandirma', 'basladi');
@@ -826,8 +835,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     const preparer = await readPreparer(sicil, deps, signal);
     const validity = await revalidateEntry(evidenceContext, deps, signal);
     if (validity !== 'ok') {
-      throw new StudioError('STUDIO_GENERATION_SCOPE_CHANGED',
-        'Üretim sırasında seçilen kapsamın yetkisi ya da kayıtları değişti. Raporu yeniden oluşturun.', { neden: validity });
+      throw generationScopeChanged(validity);
     }
     let originalDocument;
     try {
@@ -838,7 +846,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     }
     const nowMs = deps.now().getTime();
     const entry = {
-      id: createStudioDraftId(),
+      id: draftId,
       ...evidenceContext,
       yapilandirmaSemasi: studio.sema,
       olusturma: nowMs,

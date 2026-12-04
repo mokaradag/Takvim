@@ -52,7 +52,7 @@ export function StudioDownload({ draft, onDownload, onNew, onEdit }) {
       </button>
       {state.busy && <button type="button" className="btn" onClick={() => requestRef.current?.abort()}>İndirmeyi iptal et</button>}
       <div role="status" aria-live="polite">
-        {state.result?.ok && <p className="ers-success"><Icons.Check size={14} aria-hidden="true" /> {state.result.fileName} indirildi ({Math.round(state.result.size / 1024)} KB).</p>}
+        {state.result?.ok && <p className="ers-success"><Icons.Check size={14} aria-hidden="true" /> {state.result.fileName} tarayıcıya gönderildi ({Math.round(state.result.size / 1024)} KB).</p>}
         {state.result && !state.result.ok && <p className="ers-field-error"><Icons.Alert size={13} aria-hidden="true" /> {state.result.message}</p>}
       </div>
       <ul className="ers-download-notes">

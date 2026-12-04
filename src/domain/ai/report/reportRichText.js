@@ -114,7 +114,8 @@ function sameMarks(left, right) {
   return RICH_TEXT_MARKS.every((mark) => Boolean(left[mark]) === Boolean(right[mark]));
 }
 
-function canonicalRuns(runs, { allowMarks }) {
+/** Doğrulanmış metin parçalarını aynı biçim sınırlarında birleştirir. */
+export function canonicalRichTextRuns(runs, { allowMarks = true } = {}) {
   const out = [];
   for (const run of runs) {
     if (!run.metin) continue;
@@ -164,7 +165,7 @@ export function validateRichTextDocument(document, { sectionIds }) {
         }
         return run;
       });
-      const parcalar = canonicalRuns(runs, { allowMarks: block.tur !== 'alt_baslik' })
+      const parcalar = canonicalRichTextRuns(runs, { allowMarks: block.tur !== 'alt_baslik' })
         .map((run) => ({ ...run, metin: run.metin.normalize('NFC') }));
       const text = parcalar.map((run) => run.metin).join('');
       const limit = block.tur === 'alt_baslik' ? RICH_TEXT_LIMITS.maxHeadingChars : RICH_TEXT_LIMITS.maxBlockChars;

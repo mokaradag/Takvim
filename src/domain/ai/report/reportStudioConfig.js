@@ -38,6 +38,7 @@ import {
  */
 
 export const STUDIO_CONFIG_SCHEMA = '4i-studyo-1';
+export const STUDIO_DRAFT_VIEW_SCHEMA = '4i-studyo-taslak-1';
 export const STUDIO_OPTIONAL_SECTIONS = Object.freeze(['riskler', 'oncelikler']);
 export const STUDIO_VISUAL_PREFERENCES = Object.freeze(['duzyazi_agirlikli', 'temel', 'ayrintili']);
 export const STUDIO_COVER_VARIANTS = Object.freeze(['koyu', 'acik']);

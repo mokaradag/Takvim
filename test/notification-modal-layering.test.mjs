@@ -581,13 +581,24 @@ test('Her odak tuzağının önceliği yüzeyinin CSS katmanına eşittir', () =
       }
       assert.match(source, new RegExp(`\\b${className}\\b`), `${path} yüzeyi ${className} sınıfını kullanır`);
       const declared = subjectValues(sheets, className, 'z-index').map(({ value }) => value);
-      if (className === 'ers-panel') {
-        assert.deepEqual([...new Set(declared)], [`var(${token})`], 'Dar ekran çekmecesinde çakışan bir katman tanımlanamaz');
+      if (['ers-panel', 'ers-modal-backdrop'].includes(className)) {
+        assert.deepEqual([...new Set(declared)], [`var(${token})`], `${className} için çakışan bir katman tanımlanamaz`);
       } else {
         assert.ok(declared.includes(`var(${token})`), `${className} katmanı ${token} (${declared})`);
       }
     }
   }
+  let narrowDrawer;
+  for (const [, root] of sheets) {
+    root.walkAtRules('media', (media) => {
+      if (media.params !== '(max-width: 1400px)') return;
+      media.walkRules((rule) => {
+        if (!rule.selectors.includes('.ers-panel')) return;
+        if (rule.nodes.some((node) => node.prop === 'position' && node.value === 'fixed')) narrowDrawer = rule;
+      });
+    });
+  }
+  assert.ok(narrowDrawer?.nodes.some((node) => node.prop === 'z-index' && node.value === 'var(--z-drawer)'));
 });
 
 /* ── Tuzaklar arası klavye ve odak sahipliği ────────────────── */

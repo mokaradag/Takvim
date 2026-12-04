@@ -70,6 +70,12 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
 
   for (const [part, before, after] of [
     ['word/header1.xml', '{{DONEM}}', 'Dönem'],
+    ['word/header1.xml', /<w:r><w:rPr><w:color w:val="595959"\/><\/w:rPr><w:t xml:space="preserve">\{\{DONEM\}\}<\/w:t><\/w:r>/u, '<!-- {{DONEM}} -->'],
+    ['word/document.xml', '<w:r><w:t xml:space="preserve">{{KURUM_LOGOSU}}</w:t></w:r>', '<!-- {{KURUM_LOGOSU}} -->'],
+    ['word/document.xml', /(<w:p><w:pPr><w:pStyle w:val="Heading1"\/><\/w:pPr><w:r><w:t xml:space="preserve">Riskler, Engeller ve Bağımlılıklar<\/w:t><\/w:r><\/w:p>)(\s*<w:p><w:pPr><w:pStyle w:val="BilginGovde"\/><\/w:pPr><w:r><w:t xml:space="preserve">\{\{RISKLER\}\}<\/w:t><\/w:r><\/w:p>)/u, '$2$1'],
+    ['word/numbering.xml', '<w:numFmt w:val="decimal"/>', '<w:numFmt w:val="upperRoman"/>'],
+    ['word/numbering.xml', '<w:lvlText w:val="%1."/>', '<w:lvlText w:val="■"/>'],
+    ['word/styles.xml', /<w:style\b[^>]*w:styleId="Heading2"[^>]*>[\s\S]*?<\/w:style>/u, ''],
     ['word/document.xml', /<wp:anchor(?=[\s>])[^>]*>[\s\S]*?<\/wp:anchor>/u, ''],
     ['word/_rels/document.xml.rels', /<Relationship\b[^>]*Type="[^"]*\/numbering"[^>]*\/>/u, '']
   ]) {

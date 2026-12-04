@@ -4,6 +4,7 @@ import { businessDate } from '../../../../domain/calendar/businessDate.js';
 import { Icons } from '../../../../components/icons';
 import { SearchableSelect } from '../../../../components/SearchableSelect';
 import {
+  normalizeUntrustedShortText,
   REPORT_EDITORIAL_DEFAULTS,
   REPORT_EDITORIAL_REQUEST_MAX_CHARS,
   REPORT_AUDIENCES,
@@ -29,6 +30,7 @@ import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 const PRESET_ICONS = Object.freeze({ ust_yonetim_ozeti: 'Briefcase', aylik_faaliyet: 'Calendar', risk_oncelik: 'Alert', kapsamli_direktorluk: 'Layers' });
 const SCOPE_ORDER = ['ekip', 'proje', 'projeler', 'kisi', 'birim', 'mudurluk', 'direktorluk'];
 const MANDATORY_SECTIONS = ['Yönetici Değerlendirmesi', 'Dönemin Öne Çıkan Gelişmeleri', 'Proje Faaliyetleri ve İlerleme', 'Genel Sonuç ve Değerlendirme', 'Kaynak ve Yöntem Notu'];
+const SHORT_TEXT_ERROR = 'Görünmez veya desteklenmeyen karakterleri kaldırın.';
 
 function update(config, path, value) {
   const [layer, key] = path;
@@ -58,7 +60,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
   const selectedModelAvailable = modelChoices.some((choice) => choice.kimlik === config.yazim.model);
 
   return <div className="ers-configure">
-    <div className="ers-configure-main">
+    <fieldset className="ers-configure-main" disabled={busy} aria-label="Rapor yapılandırması">
       <section className="ers-presets" aria-labelledby="ers-presets-title">
         <div className="ers-section-head">
           <h3 id="ers-presets-title">Hazır ayarlar</h3>
@@ -79,7 +81,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         <div className="ers-section-head"><h3 id="ers-basic-title">Rapor</h3></div>
         <PeriodField today={businessDate(new Date(now))} config={config} onChange={onChange} error={check.ok ? null : (check.field === 'donem' ? check.message : null)}
           resolved={check.ok ? check.normalized.istek.donem : null} />
-        <ScopeField options={options} config={config} onChange={onChange} />
+        <ScopeField options={options} config={config} onChange={onChange} disabled={busy} />
         <DetailField config={config} onChange={onChange} />
       </section>
 
@@ -102,7 +104,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
           <ModelField choices={modelChoices} config={config} onChange={onChange} />
         </div>}
       </section>
-    </div>
+    </fieldset>
 
     <aside className="ers-configure-side" aria-label="Rapor özeti">
       <div className="ers-summary">
@@ -121,7 +123,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
           <Icons.Sparkles size={16} aria-hidden="true" />
           <span>{hasDraft ? 'Raporu yeniden oluştur' : 'Rapor oluştur'}</span>
         </button>
-        {hasDraft && <button type="button" className="btn ers-resume" onClick={onResume}>
+        {hasDraft && <button type="button" className="btn ers-resume" onClick={onResume} disabled={busy}>
           <Icons.Edit size={14} aria-hidden="true" /> {dirtyConfig ? 'Mevcut taslağa dön (önceki yapılandırma)' : 'Taslağa dön'}
         </button>}
         <p className="ers-hint">Rapor yetkili kayıtlarınızdan sunucuda hazırlanır. Sayılar, tablolar ve grafikler sunucunundur; anlatıyı Bilgin yazar, siz inceleyip onaylarsınız.</p>
@@ -190,7 +192,7 @@ function PeriodField({ today, config, onChange, error, resolved }) {
   </Field>;
 }
 
-function ScopeField({ options, config, onChange }) {
+function ScopeField({ options, config, onChange, disabled }) {
   const id = useId();
   const scopes = options.kapsam ?? {};
   const available = SCOPE_ORDER.filter((type) => scopes[type]?.length);
@@ -202,7 +204,7 @@ function ScopeField({ options, config, onChange }) {
   };
   const multi = scope.tur === 'projeler';
   const selected = new Set(scope.kimlikler ?? []);
-  const projectLabel = (value) => studioScopeLabel(scopes[scope.tur] ?? [], scope.tur, value);
+  const projectLabel = (value) => studioScopeLabel(scopes[scope.tur] ?? [], value);
   const warnings = options.kapsamUyarilari ?? {};
   return <Field label="Yetkili kapsam" id={id} hint={`${available.length} kapsam türü`}>
     <div className="ers-scope">
@@ -210,10 +212,10 @@ function ScopeField({ options, config, onChange }) {
         {available.map((type) => <option key={type} value={type}>{STUDIO_LABELS.kapsam[type]}</option>)}
       </select>
       {!multi && <SearchableSelect className="ers-scope-select" ariaLabel={`${STUDIO_LABELS.kapsam[scope.tur] ?? 'Kapsam'} seçimi`}
-        value={scope.kimlikler?.[0] ?? ''} options={choices} placeholder="Seçim yapın" searchPlaceholder="Ara…"
+        value={scope.kimlikler?.[0] ?? ''} options={choices} placeholder="Seçim yapın" searchPlaceholder="Ara…" disabled={disabled}
         onChange={(value) => onChange(update(config, ['istek', 'kapsam'], { tur: scope.tur, kimlikler: value ? [value] : [] }))} />}
-      {multi && <SearchableSelect className="ers-scope-select" ariaLabel="Projeye ekle" value="" placeholder={selected.size >= 25 ? 'En çok 25 proje' : 'Proje ekle'}
-        options={choices.filter((choice) => !selected.has(choice.value))} disabled={selected.size >= 25} searchPlaceholder="Proje ara…"
+      {multi && <SearchableSelect className="ers-scope-select" ariaLabel="Proje ekle" value="" placeholder={selected.size >= 25 ? 'En çok 25 proje' : 'Proje ekle'}
+        options={choices.filter((choice) => !selected.has(choice.value))} disabled={disabled || selected.size >= 25} searchPlaceholder="Proje ara…"
         onChange={(value) => value && onChange(update(config, ['istek', 'kapsam'], { tur: 'projeler', kimlikler: [...selected, value] }))} />}
     </div>
     {multi && <ul className="ers-token-list" aria-label="Seçili projeler">
@@ -283,6 +285,7 @@ function NarrativeField({ config, onChange }) {
   const id = useId();
   const request = config.istek;
   const text = config.yazim.yonetici_istegi ?? '';
+  const invalidText = !normalizeUntrustedShortText(text, REPORT_EDITORIAL_REQUEST_MAX_CHARS).ok;
   return <fieldset className="ers-group">
     <legend>Anlatı odağı ve okur</legend>
     <Field label="Yönetim odağı" id={`${id}-odak`} hint="Risk ve gecikme her durumda Yönetici Değerlendirmesi'nde anılır">
@@ -308,8 +311,10 @@ function NarrativeField({ config, onChange }) {
       <span className="ers-field-head"><span className="ers-field-label">Ek editoryal istek (isteğe bağlı)</span>
         <span className="ers-field-hint">{Array.from(text).length}/{REPORT_EDITORIAL_REQUEST_MAX_CHARS}</span></span>
       <textarea className="ers-textarea" rows={3} value={text}
+        aria-invalid={invalidText || undefined} aria-describedby={invalidText ? `${id}-istek-hata` : undefined}
         placeholder="Örn. Kuzey hattındaki koordinasyon ihtiyacını daha görünür anlat."
         onChange={(event) => onChange(update(config, ['yazim', 'yonetici_istegi'], limitStudioText(event.target.value.replace(/[\r\n]+/gu, ' '), REPORT_EDITORIAL_REQUEST_MAX_CHARS)))} />
+      {invalidText && <small className="ers-field-error" id={`${id}-istek-hata`}>{SHORT_TEXT_ERROR}</small>}
       <small className="ers-hint">Yalnızca üslup ve vurguya uygulanır; kanıt, sayı, yetki ve zorunlu açıklamaları değiştiremez.</small>
     </label>
   </fieldset>;
@@ -366,6 +371,10 @@ function NotesField({ config, onChange }) {
 function PresentationField({ config, onChange }) {
   const id = useId();
   const sunum = config.sunum;
+  const title = config.kunye?.baslik ?? '';
+  const subtitle = config.kunye?.alt_baslik ?? '';
+  const invalidTitle = !normalizeUntrustedShortText(title, STUDIO_TITLE_MAX_CHARS).ok;
+  const invalidSubtitle = !normalizeUntrustedShortText(subtitle, STUDIO_SUBTITLE_MAX_CHARS).ok;
   return <fieldset className="ers-group">
     <legend>Sunum ve kapak</legend>
     <Field label="Görsel sunum" id={id}>
@@ -391,13 +400,17 @@ function PresentationField({ config, onChange }) {
     <div className="ers-two">
       <label className="ers-field">
         <span className="ers-field-label">Kapak başlığı</span>
-        <input className="ers-input" type="text" placeholder={DEFAULT_REPORT_TITLE} value={config.kunye?.baslik ?? ''}
+        <input className="ers-input" type="text" placeholder={DEFAULT_REPORT_TITLE} value={title}
+          aria-invalid={invalidTitle || undefined} aria-describedby={invalidTitle ? `${id}-baslik-hata` : undefined}
           onChange={(event) => onChange(update(config, ['kunye', 'baslik'], limitStudioText(event.target.value, STUDIO_TITLE_MAX_CHARS)))} />
+        {invalidTitle && <small className="ers-field-error" id={`${id}-baslik-hata`}>{SHORT_TEXT_ERROR}</small>}
       </label>
       <label className="ers-field">
         <span className="ers-field-label">Alt başlık</span>
-        <input className="ers-input" type="text" placeholder="Varsayılan: kapsam adı" value={config.kunye?.alt_baslik ?? ''}
+        <input className="ers-input" type="text" placeholder="Varsayılan: kapsam adı" value={subtitle}
+          aria-invalid={invalidSubtitle || undefined} aria-describedby={invalidSubtitle ? `${id}-alt-baslik-hata` : undefined}
           onChange={(event) => onChange(update(config, ['kunye', 'alt_baslik'], limitStudioText(event.target.value, STUDIO_SUBTITLE_MAX_CHARS)))} />
+        {invalidSubtitle && <small className="ers-field-error" id={`${id}-alt-baslik-hata`}>{SHORT_TEXT_ERROR}</small>}
       </label>
     </div>
   </fieldset>;

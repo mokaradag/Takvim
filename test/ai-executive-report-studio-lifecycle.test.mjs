@@ -79,6 +79,18 @@ test('üretim: gerçek evreler sırayla bildirilir, tek yazım çağrısı yapı
   });
 });
 
+test('üretim: reddedilen ilerleme bildirimi diğer evreleri ve taslağı engellemez', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const phases = [];
+    const { view } = await generate(deps, CONFIG, { emit: async ({ asama, durum }) => {
+      phases.push(`${asama}:${durum}`);
+      if (asama === 'kanit') throw new Error('İlerleme gözlemcisi durdu.');
+    } });
+    assert.equal(view.durum, 'taslak');
+    assert.equal(phases.at(-1), 'taslak:tamamlandi');
+  });
+});
+
 test('üretim: editoryal tercih ve güvenilmez yönetici isteği yazar istemine yalnızca işaretli alanda girer', async () => {
   await withStudioStack({}, async ({ deps, gateway }) => {
     await generate(deps, withConfig({ yazim: { hedef_kitle: 'direktorluk_yonetimi', uslup: 'resmi', yonetici_istegi: 'Bağımlılıkları öne al.' } }));
@@ -120,17 +132,24 @@ test('üretim: aynı kullanıcı için ikinci eşzamanlı üretim reddedilir; ki
 
 test('üretim: istemci iptali taslak bırakmaz ve kilidi serbest bırakır', async () => {
   const dispatched = Promise.withResolvers();
-  const gateway = studioGateway(({ signal }) => new Promise((resolve, reject) => {
+  const release = Promise.withResolvers();
+  const gateway = studioGateway(({ signal, messages }) => new Promise((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    void release.promise.then(() => resolve({ text: writerResponseFor(messages) }));
     dispatched.resolve(signal);
   }));
   await withStudioStack({ gateway }, async ({ deps }) => {
     const controller = new AbortController();
     const pending = generate(deps, CONFIG, { signal: controller.signal });
     const providerSignal = await awaitPhase(dispatched, pending);
-    controller.abort();
-    await assert.rejects(pending);
-    assert.equal(providerSignal.aborted, true);
+    try {
+      controller.abort();
+      assert.equal(providerSignal.aborted, true);
+      await assert.rejects(pending);
+    } finally {
+      release.resolve();
+      await pending.catch(() => {});
+    }
     assert.equal(studioStoreStatus().drafts, 0);
     assert.equal(studioStoreStatus().generating, 0, 'kilit bırakılır');
   });
@@ -362,6 +381,25 @@ test('düzeltme: kaydedilmiş paragrafa sığmayan pasaj önerisi hazırlanmış
     const after = await svc.readStudioDraft({ draftId, deps });
     assert.deepEqual(after.belge, belge);
     assert.equal(after.model.duzeltmeCagrisi, 1);
+  });
+});
+
+test('düzeltme: aynı biçim parçaları birleşince 64 parçalı paragraf öneriyi kabul eder', async () => {
+  const gateway = studioGateway((options, count) => count === 1 ? { text: writerResponseFor(options.messages) }
+    : { text: JSON.stringify({ sozlesme: '4i-duzeltme-1', metin: 'yeni' }) });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const bolum = view.belge.bolumler[0].kimlik;
+    const belge = edited(view, (doc) => {
+      doc.bolumler[0].bloklar[0].parcalar = Array.from({ length: 64 }, (_, index) =>
+        index === 0 ? { metin: 'İş eski bitti. ' } : { metin: 'metin ', ...(index % 2 ? { kalin: true } : {}) });
+    });
+    const { surum } = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, belge } });
+    const result = await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum, bolum, kapsam: 'secim', eylem: 'netlestir', secim: 'eski', secimKonumu: { blok: 0, baslangic: 'İş '.length }
+    } });
+    assert.equal(result.oneri.metin, 'yeni');
+    assert.deepEqual((await svc.readStudioDraft({ draftId: view.kimlik, deps })).belge, belge);
   });
 });
 
@@ -656,11 +694,11 @@ test('üretim: değişen yetki dönemi sağlayıcı çağrısını ve yazım ba�
       reads += 1;
       return { ...result, serverContext: { ...result.serverContext, authorizationEpoch: reads === 1 ? 'ilk-donem' : 'guncel-donem' } };
     };
-    await rejects(svc.generateStudioDraft({
+    await assert.rejects(svc.generateStudioDraft({
       deps: { ...deps, buildEvidence },
       body: { yapilandirma: CONFIG },
       emit: (event) => events.push(event)
-    }), 'AUTHORIZATION_CHANGED');
+    }), { code: 'STUDIO_GENERATION_SCOPE_CHANGED', details: { neden: 'yetki' } });
     assert.equal(reads, 2);
     assert.equal(dispatched, false);
     assert.ok(events.some(({ asama, durum }) => asama === 'plan' && durum === 'tamamlandi'));

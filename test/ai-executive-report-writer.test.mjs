@@ -1130,6 +1130,13 @@ test('yazar ve ağ geçidi gerileme: kalite prototipi, kanıt anlık görüntüs
   assert.equal(providerCalls, 1);
   assert.deepEqual(capturedSampling, writer.REPORT_WRITER_SAMPLING);
 
+  const stopAtDispatch = new AbortController();
+  await assert.rejects(writer.writeExecutiveReportDraft({
+    evidencePackage: pkg, style, gateway: realGateway, revalidate: async () => true, signal: stopAtDispatch.signal,
+    onStage: (stage) => { if (stage === 'yazim_basladi') stopAtDispatch.abort(); }
+  }), { code: 'AI_CANCELLED' });
+  assert.equal(providerCalls, 1, 'Gönderim bildiriminde iptal edilen istek sağlayıcıya ulaşmamalıdır.');
+
   const gatewayInput = { profile: 'report.writer', messages: request.messages };
   await assert.rejects(realGateway.completeChat({
     ...gatewayInput,

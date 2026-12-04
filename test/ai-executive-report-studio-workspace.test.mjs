@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { act } from 'react';
 import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
-import { button, click, enter, mountDom } from './helpers/clientDomHarness.mjs';
+import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 
 const { default: StudioLazyPanel } = await import('../src/features/reports/StudioLazyPanel.jsx');
 const { default: StudioWorkspace } = await import('../src/features/ai/reports/executive/StudioWorkspace.jsx');
@@ -59,12 +59,13 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
     const [doc, onDocChange] = React.useState(initialDoc);
     return React.createElement(StudioWorkspace, { draft, doc, documentEpoch, onDocChange });
   }
-  const view = mountDom(Fixture, { documentEpoch: 1 });
+  let view;
   const control = (label) => button(label, view.host);
   const frame = () => act(async () => { await new Promise(requestAnimationFrame); });
   const editor = (id) => view.host.querySelector(`#ers-editor-${id}`);
   const count = () => view.host.querySelector('.ers-find-count').textContent;
   try {
+    view = mountDom(Fixture, { documentEpoch: 1 });
     const outlineItems = view.host.querySelectorAll('.ers-outline-item');
     click(control('Anahattı göster'));
     assert.equal(document.activeElement, outlineItems[0]);
@@ -121,7 +122,7 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
     assert.equal(editor('riskler').textContent, 'Betamax Betamax');
     assert.equal(control('Geri al').disabled, true, 'aynı içerikteki sunucu sürümü geçmişi temizler');
   } finally {
-    view.unmount();
+    view?.unmount();
     window.matchMedia = originalMatchMedia;
     window.Range.prototype.getClientRects = originalGetClientRects;
     window.Range.prototype.getBoundingClientRect = originalGetBoundingClientRect;
@@ -150,8 +151,9 @@ test('öne çıkan tespit belge sınırını aşamaz ve anlatı geçmişini kull
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   window.Range.prototype.getClientRects = () => [];
   window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
-  const view = mountDom(Fixture);
+  let view;
   try {
+    view = mountDom(Fixture);
     const highlight = view.host.querySelector('#ers-highlight-input');
     const narrative = view.host.querySelector('.ProseMirror');
     const writeHighlight = (value) => act(() => {
@@ -177,7 +179,7 @@ test('öne çıkan tespit belge sınırını aşamaz ve anlatı geçmişini kull
     await frame();
     assert.equal(button('Geri al', view.host).disabled, false);
   } finally {
-    view.unmount();
+    view?.unmount();
     window.matchMedia = originalMatchMedia;
     globalThis.ResizeObserver = originalResizeObserver;
     window.Range.prototype.getClientRects = originalGetClientRects;
@@ -207,8 +209,9 @@ test('boş bloklarla birlikte eski seçim konumu kaybolursa pasaj önerisi belge
       bolumAnahtari: richTextSectionKey(section), oneri: { metin: 'Güncel' }, model: { kalanDuzeltme: 0 }
     } });
   });
-  const view = mountDom(StudioWorkspace, props);
+  let view;
   try {
+    view = mountDom(StudioWorkspace, props);
     const editor = () => view.host.querySelector('#ers-editor-riskler');
     act(() => {
       editor().focus();
@@ -224,7 +227,7 @@ test('boş bloklarla birlikte eski seçim konumu kaybolursa pasaj önerisi belge
     assert.match(view.host.querySelector('[role="alert"]').textContent, /Seçili metin öneri istendikten sonra değişti/u);
     assert.equal(editor().textContent, 'Mevcut inceleme');
   } finally {
-    view.unmount();
+    view?.unmount();
     window.matchMedia = originalMatchMedia;
   }
 });
@@ -246,14 +249,22 @@ test('bulunan tespit odak aramada kalırken görünür ve boş anlatıda değiş
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   const section = { kimlik: 'yonetici_degerlendirmesi', bloklar: [], one_cikan_tespit: 'risk ve risk' };
-  const draft = { rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [],
-    bolumler: [{ kimlik: section.kimlik, baslik: 'Yönetici Değerlendirmesi', zorunlu: true, kanitlar: [], aciklamalar: [] }] };
+  const draft = { rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [], belge: { bolumler: [section] },
+    bolumler: [{ kimlik: section.kimlik, baslik: 'Yönetici Değerlendirmesi', zorunlu: true, incelendi: true, kanitlar: [], aciklamalar: [] }] };
   function Fixture() {
     const [doc, onDocChange] = React.useState({ sema: RICH_TEXT_SCHEMA, bolumler: [section] });
     return React.createElement(StudioWorkspace, { draft, doc, onDocChange });
   }
-  const view = mountDom(Fixture);
+  let view;
   try {
+    view = mountDom(Fixture);
+    const highlight = view.host.querySelector('#ers-highlight-input');
+    act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(highlight, 'risk ve risk ');
+      highlight.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(highlight.value, 'risk ve risk ');
+    assert.ok(view.host.querySelector('.ers-badge.is-reviewed'));
     click(button('Bul ve değiştir', view.host));
     const query = view.host.querySelector('input[type="search"]');
     enter(query, 'risk');
@@ -262,11 +273,12 @@ test('bulunan tespit odak aramada kalırken görünür ve boş anlatıda değiş
     assert.equal(view.host.querySelector('#ers-highlight-input').selectionStart, 0);
     enter(view.host.querySelector('.ers-find input[type="text"]'), 'önemli risk');
     click(button('Değiştir', view.host));
-    assert.equal(view.host.querySelector('#ers-highlight-input').value, 'önemli risk ve risk');
+    assert.equal(view.host.querySelector('#ers-highlight-input').value, 'önemli risk ve risk ');
+    assert.equal(view.host.querySelector('.ers-badge.is-reviewed'), null);
     assert.equal(view.host.querySelector('#ers-highlight-input').selectionStart, 'önemli risk ve '.length);
     assert.equal(view.host.querySelector('.ers-highlight-match mark').previousSibling.textContent, 'önemli risk ve ');
   } finally {
-    view.unmount();
+    view?.unmount();
     window.matchMedia = originalMatchMedia;
     globalThis.ResizeObserver = originalResizeObserver;
   }
@@ -308,15 +320,25 @@ test('daralan bağlamsal panel düzeltme kutusunu etkisiz bırakmaz', async () =
   const kimlik = 'yonetici_degerlendirmesi';
   const section = { kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }], one_cikan_tespit: 'Tespit metni' };
   const draft = { rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, model: { kalanDuzeltme: 1 }, kanitlar: [],
-    iddialar: [{ bolum: kimlik, paragraf: 'one_cikan_tespit', alinti: 'Tespit', bulundu: true, kanitlar: [] }],
+    iddialar: [
+      { bolum: kimlik, paragraf: 'one_cikan_tespit', alinti: 'Tespit', bulundu: true, kanitlar: [] },
+      { bolum: kimlik, paragraf: 1, alinti: 'Risk', bulundu: true, kanitlar: [] }
+    ],
     bolumler: [{ kimlik, baslik: 'Değerlendirme', kanitlar: [], aciklamalar: [] }] };
   const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
-  const view = mountDom(StudioWorkspace, { draft, doc, onDocChange() {} });
+  let view;
   try {
+    view = mountDom(StudioWorkspace, { draft, doc, onDocChange() {} });
     const panel = view.host.querySelector('#ers-context-panel');
     const trigger = view.host.querySelector('.ers-panel-trigger');
     click(trigger);
     assert.equal(panel.getAttribute('aria-modal'), 'true');
+    click(panel.querySelectorAll('button.ers-claim')[1]);
+    const search = view.host.querySelector('.ers-find input[type="search"]');
+    assert.equal(document.activeElement, search);
+    key('Escape', search);
+    assert.equal(document.activeElement, trigger, 'çekmecedeki alıntının ardından odak görünür düğmeye döner');
+    click(trigger);
     resize(false);
     click(panel.querySelector('button.ers-claim'));
     const previousFocus = document.activeElement;
@@ -345,7 +367,7 @@ test('daralan bağlamsal panel düzeltme kutusunu etkisiz bırakmaz', async () =
     assert.equal(view.host.querySelector('.ers-modal-backdrop'), null);
     assert.equal(panel.getAttribute('aria-modal'), 'true');
   } finally {
-    view.unmount();
+    view?.unmount();
     window.matchMedia = originalMatchMedia;
     globalThis.ResizeObserver = originalResizeObserver;
     window.Range.prototype.getClientRects = originalGetClientRects;
@@ -373,5 +395,67 @@ test('inceleme biçim farkını gösterir ve eski onayı geçersiz taslakta etki
     view.render({ ...props, doc: { bolumler: [original] }, draft: { ...draft, bolumler: [{ ...draft.bolumler[0], duzenlendi: false }] } });
     assert.equal(view.host.querySelector('.ers-diff'), null);
     assert.equal(view.host.querySelector('.ers-review-text .ers-prose').textContent, 'Risk özeti');
+  } finally { view.unmount(); }
+});
+
+test('inceleme yalnızca başarılı otomatik geçişte yeni bölümün adını duyurur', async () => {
+  const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
+  const sections = ['faaliyetler', 'riskler', 'genel_sonuc'].map((kimlik) => ({
+    kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: kimlik }] }]
+  }));
+  const doc = { bolumler: sections };
+  const draft = { kimlik: 'inceleme', durum: 'taslak', surum: 1, incelemeSurumu: 1, ozgun: doc, iddialar: [], kanitlar: [],
+    bolumler: sections.map(({ kimlik }, index) => ({ kimlik, baslik: ['Faaliyetler', 'Riskler', 'Sonuç'][index], incelendi: false, aciklamalar: [] })) };
+  let saved = Promise.withResolvers();
+  const view = mountDom(StudioReview, { draft, doc, onReviewed: () => saved.promise });
+  const status = () => view.host.querySelector('.ers-visually-hidden[role="status"]').textContent;
+  const section = () => view.host.querySelector('#ers-review-section-title').textContent;
+  try {
+    click(button('Bu bölümü inceledim', view.host));
+    await act(async () => saved.resolve(false));
+    assert.equal(section(), 'Faaliyetler');
+    assert.equal(status(), '');
+
+    saved = Promise.withResolvers();
+    click(button('Bu bölümü inceledim', view.host));
+    await act(async () => saved.resolve(true));
+    assert.equal(section(), 'Riskler');
+    assert.equal(status(), 'Sıradaki bölüm: Riskler');
+
+    saved = Promise.withResolvers();
+    click(button('Bu bölümü inceledim', view.host));
+    click([...view.host.querySelectorAll('.ers-review-item')].at(-1));
+    await act(async () => saved.resolve(true));
+    assert.equal(section(), 'Sonuç');
+    assert.equal(status(), '');
+  } finally { view.unmount(); }
+});
+
+test('yapılandırma geçersiz metin alanlarını belirtir ve rıza işlemi sırasında denetimleri kilitler', async () => {
+  const { StudioConfigure } = await import('../src/features/ai/reports/executive/StudioConfigure.jsx');
+  const { defaultStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
+  const config = defaultStudioConfig();
+  config.istek.kapsam = { tur: 'projeler', kimlikler: ['PROJE-1'] };
+  config.kunye = { baslik: 'Baş\u200Blık', alt_baslik: 'Alt\u200B başlık' };
+  config.yazim.yonetici_istegi = 'Metin\u200B';
+  const props = { now: Date.now(), config, options: { modeller: [{ kimlik: 'otomatik' }], kapsam: {
+    projeler: [{ deger: 'PROJE-1', etiket: 'Birinci proje' }, { deger: 'PROJE-2', etiket: 'İkinci proje' }]
+  } } };
+  const view = mountDom(StudioConfigure, props);
+  try {
+    click(view.host.querySelector('.ers-advanced-toggle'));
+    const invalidFields = [...view.host.querySelectorAll('[aria-invalid="true"]')];
+    assert.equal(invalidFields.length, 3);
+    for (const input of invalidFields) {
+      assert.match(document.getElementById(input.getAttribute('aria-describedby')).textContent, /Görünmez/u);
+    }
+    const project = button('Proje ekle', view.host);
+    assert.equal(project.disabled, false);
+    view.render({ ...props, busy: true });
+    assert.equal(project.disabled, true);
+    assert.equal(view.host.querySelector('.ers-preset').matches(':disabled'), true);
+    assert.equal(view.host.querySelector('.ers-select').matches(':disabled'), true);
+    view.render({ ...props, busy: false });
+    assert.equal(project.disabled, false);
   } finally { view.unmount(); }
 });

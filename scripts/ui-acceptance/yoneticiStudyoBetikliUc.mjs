@@ -62,7 +62,7 @@ function sectionParagraphs(section, evidence, fallbackRef) {
     return ids.length ? ids : [section.odak_kanitlar?.[0] ?? fallbackRef];
   };
   const names = (list) => list.slice(0, 3).map((item) => `“${item.baslik}”`).join(', ');
-  const want = Math.max(1, Math.min(section.paragraf_araligi?.[0] ?? 1, 4));
+  const want = Math.max(1, Math.min(section.paragraf_araligi?.[0] ?? 1, MAX_PARAGRAPHS_PER_SECTION));
   const pool = [];
   switch (section.kimlik) {
     case 'yonetici_degerlendirmesi':

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
+import { RUNTIME_FEATURES_COOKIE, STUDIO_FEATURE_COOKIE } from '../src/lib/runtimeFeatures.js';
 const { ReportsView, PerformanceReportsView } = await import('../src/features/reports/ReportsView.jsx');
 const { default: StudioLazyPanel } = await import('../src/features/reports/StudioLazyPanel.jsx');
 const { TaskActivitiesView } = await import('../src/features/reports/TaskActivitiesView.jsx');
@@ -29,8 +30,15 @@ test('Raporlar Bilgin kapalıyken iki klavye erişimli iç sekme sunar ve Perfor
   } finally { view.unmount(); delete globalThis.__MERGEN_ROTA_FEATURES__; }
 });
 
-test('Raporlar Bilgin açıkken üçüncü Yönetici Raporu sekmesini sunar; Stüdyo yalnızca sekme açılınca bağlanır', () => {
-  globalThis.__MERGEN_ROTA_FEATURES__ = { assistant: true };
+test('Raporlar iki bayrak açıkken Yönetici Raporu sekmesini sunar; Stüdyo yalnızca sekme açılınca bağlanır', (t) => {
+  const oldDocument = globalThis.document;
+  t.after(() => { if (oldDocument) globalThis.document = oldDocument; else delete globalThis.document; });
+  globalThis.document = { cookie: `${RUNTIME_FEATURES_COOKIE}=enabled; ${STUDIO_FEATURE_COOKIE}=disabled` };
+  const disabled = mountComponent(ReportsView, {});
+  try {
+    assert.equal(findElement(disabled.output, (node) => node.props?.id === 'report-tab-executive'), null);
+  } finally { disabled.unmount(); }
+  globalThis.document.cookie = `${RUNTIME_FEATURES_COOKIE}=enabled; ${STUDIO_FEATURE_COOKIE}=enabled`;
   const view = mountComponent(ReportsView, {});
   try {
     const tab = (id) => findElement(view.output, (node) => node.props?.id === `report-tab-${id}`);
@@ -47,7 +55,7 @@ test('Raporlar Bilgin açıkken üçüncü Yönetici Raporu sekmesini sunar; St�
     tab('performance').props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }); view.render();
     assert.equal(tab('executive').props['aria-selected'], true);
     assert.equal(panel().props.hidden, false);
-  } finally { view.unmount(); delete globalThis.__MERGEN_ROTA_FEATURES__; }
+  } finally { view.unmount(); }
 });
 
 test('Performans mevcut görev aralığı filtresini ve hesaplama içeriğini korur', () => {
