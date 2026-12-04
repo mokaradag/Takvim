@@ -13,8 +13,9 @@ const { ReminderSettingsView } = await import('../src/features/reminders/Reminde
 const { BulkReminderAction } = await import('../src/features/reminders/BulkReminderAction.jsx');
 const { DataModeContext } = await import('../src/components/shell/DataModeContext.jsx');
 const { DEFAULT_REMINDER_SETTINGS } = await import('../src/domain/reminders/reminderPolicy.js');
-const { POST: adminReminderAction } = await import('../src/app/api/mergen-rota/admin/reminder-settings/route.js');
+const { POST: adminReminderAction, PUT: saveReminderSettings } = await import('../src/app/api/mergen-rota/admin/reminder-settings/route.js');
 const { POST, GET } = await import('../src/app/api/mergen-rota/reminders/run/route.js');
+const { GET: bulkReminderAvailability } = await import('../src/app/api/mergen-rota/reminders/bulk/route.js');
 const { addTaskToOutlook } = await import('../src/server/outlook/outlookCalendarService.js');
 const poolApi = await import('../src/server/db/pool.js');
 const TASK = 'C3C3C3C3-3333-4333-8333-333333333333';
@@ -529,12 +530,15 @@ for (const persisted of [true, false]) {
     globalThis[CLIENT_STATE] = { actions: {
       flushTaskEdits: () => new Promise((resolve) => { settle = resolve; })
     } };
-    globalThis.fetch = async () => {
+    globalThis.fetch = async (_input, { method }) => {
+      if (method === 'GET') return Response.json({ consolidationReady: true });
       calls += 1;
       return Response.json({ ok: true, enabled: true, emailsSent: 1, tasksSent: 1 });
     };
     const view = mountComponent(BulkReminderAction, { tasks: [{ id: TASK }] });
     t.after(() => view.unmount());
+    await immediate();
+    view.render();
     findElement(view.output, (node) => node.type === 'button').props.onClick();
     view.render();
     const delivery = findElement(view.output, (node) => node.type?.name === 'TaskActionDialog').props.primary.onClick();
@@ -562,4 +566,117 @@ test('ortak JSON okuyucu gövdesiz ve geçersiz boş istekleri ayırır', async 
   const payload = new Response('{"ok":true}').body;
   assert.deepEqual(await readBoundedJsonBody({ body: payload }, opts), { ok: true });
   await assert.rejects(() => readBoundedJsonBody({ body: new Response('').body }, opts), { status: 400 });
+});
+
+test('bilinen sahiplik çakışması ve atlama adetleri hata özetinde korunur', () => {
+  const result = deliveryRunMessage({ ok: false, enabled: true, reason: 'ALREADY_SENT', emailsSent: 0,
+    claimSkippedReasons: { ALREADY_SENT: 2 }, legacySkippedReasons: { ALREADY_SENT: 1 } });
+  assert.match(result.text, /2 görev–alıcı eşleşmesi atlandı/);
+  assert.match(result.text, /1 eski görev atlandı/);
+  assert.doesNotMatch(result.text, /UNEXPECTED_ERROR/);
+  assert.equal(result.text.split('\n').length, 3);
+});
+
+test('0021 yokken toplu eylem kapalı kalır ve modern ayarlar sessizce atılmaz', async (t) => {
+  const { db } = await stack(t);
+  const availability = await bulkReminderAvailability(new Request('http://localhost/reminders/bulk'));
+  assert.deepEqual(await availability.json(), { consolidationReady: false });
+  const prevFetch = globalThis.fetch, prevState = globalThis[CLIENT_STATE];
+  t.after(() => { globalThis.fetch = prevFetch; globalThis[CLIENT_STATE] = prevState; });
+  globalThis.fetch = async () => new Response(JSON.stringify({ consolidationReady: false }));
+  globalThis[CLIENT_STATE] = { actions: { flushTaskEdits: () => assert.fail('Görev kaydedilmemeli') } };
+  const view = mountComponent(BulkReminderAction, { tasks: [{ id: TASK }] });
+  t.after(() => view.unmount());
+  await immediate();
+  view.render();
+  assert.equal(findElement(view.output, (node) => node.type === 'button').props.disabled, true);
+  assert.match(findElement(view.output, (node) => node.props?.role === 'status').props.children, /0021/);
+
+  const before = db.reminderSettings;
+  const request = (body) => new Request('http://localhost/reminder-settings', {
+    method: 'PUT', headers: { 'content-type': 'application/json', origin: 'http://localhost' }, body: JSON.stringify(body)
+  });
+  const modern = await saveReminderSettings(request({ automaticEnabled: true, overdueEnabled: true }));
+  assert.equal(modern.status, 503);
+  assert.equal(db.reminderSettings, before);
+  const legacy = await saveReminderSettings(request({ automaticEnabled: true }));
+  assert.equal(legacy.status, 200);
+});
+
+test('ayar çakışmasında taslak yalnız onaylı başarılı yenilemede bırakılır', async (t) => {
+  const oldFetch = globalThis.fetch, oldMode = DataModeContext._currentValue;
+  t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldMode; });
+  DataModeContext._currentValue = { dataMode: 'actual' };
+  let version = 'v1', rejectReload = false;
+  globalThis.fetch = async (input, { method }) => {
+    if (method === 'POST') return Response.json({ expectedEmails: 3 });
+    if (method === 'PUT') return Response.json({ error: { code: 'VERSION_CONFLICT', message: 'Çakışma' } }, { status: 409 });
+    const policies = { automaticEnabled: true, rowVersion: version };
+    const operations = { history: [] };
+    if (new URL(input, 'http://localhost').searchParams.has('durum')) return Response.json({ policies, operations });
+    if (rejectReload) return Response.json({ message: 'Geçici yükleme hatası' }, { status: 503 });
+    return Response.json({ settings: { ...DEFAULT_REMINDER_SETTINGS, ...policies, consolidatedSubject: version },
+      policies, smtpConfigured: true, consolidationReady: true, operations });
+  };
+  const view = mountComponent(ReminderSettingsView, {});
+  t.after(() => view.unmount());
+  const settle = async () => { await immediate(); view.render(); await immediate(); view.render(); };
+  await settle();
+  const find = (predicate) => findElement(view.output, predicate);
+  const subject = () => find((node) => node.type === 'input' && node.props?.maxLength === 400);
+  await find((node) => node.type?.name === 'Operations').props.run('simulate');
+  await settle();
+  assert.equal(find((node) => node.type?.name === 'SimulationResults').props.result.expectedEmails, 3);
+  subject().props.onChange({ target: { value: 'Taslak' } });
+  view.render();
+  version = 'v2';
+  await find((node) => node.props?.children === 'Ayarları kaydet').props.onClick();
+  view.render();
+  const reload = () => find((node) => node.props?.children === 'Ayarları yeniden yükle').props.onClick();
+  const dialog = () => find((node) => node.type?.name === 'TaskActionDialog');
+  reload(); view.render();
+  dialog().props.secondary.onClick(); view.render();
+  assert.equal(subject().props.value, 'Taslak');
+  rejectReload = true;
+  reload(); view.render(); dialog().props.primary.onClick();
+  await settle();
+  assert.equal(find((node) => node.props?.role === 'alert').props.children, 'Geçici yükleme hatası');
+  assert.equal(subject().props.value, 'Taslak');
+  rejectReload = false;
+  reload(); view.render(); dialog().props.primary.onClick();
+  await settle();
+  assert.equal(subject().props.value, 'v2');
+  assert.equal(find((node) => node.type?.name === 'SimulationResults').props.result, null);
+  assert.equal(find((node) => node.props?.role === 'alert'), null);
+});
+
+test('öz test kesin SMTP kabulünde SQL sonuçlandırma doğrulanamazsa HTTP 503 döner', async (t) => {
+  const { pool, db } = await stack(t);
+  db.reminderSettings = { SettingsId: 1, ConsolidationReady: true };
+  const messages = await smtpServer(t);
+  const originalRequest = pool.request.bind(pool);
+  let finalizations = 0;
+  t.mock.method(pool, 'request', () => {
+    const request = originalRequest();
+    const query = request.query.bind(request);
+    request.query = (statement) => {
+      if (statement.includes("SELECT @runId, 'TEST'")) return Promise.resolve({ recordset: [{ MessageId: 1 }] });
+      if (statement.includes('DECLARE @finished')) {
+        finalizations += 1;
+        return Promise.reject(new Error('Sentetik SQL hatası'));
+      }
+      return query(statement);
+    };
+    return request;
+  });
+  const response = await adminReminderAction(new Request('http://localhost/admin/reminder-settings', {
+    method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost' },
+    body: JSON.stringify({ action: 'test-self' })
+  }));
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error.code, 'REMINDER_AUDIT_FAILED');
+  assert.equal(body.status, 'SENT');
+  assert.equal(finalizations, 2);
+  assert.equal(messages.length, 1);
 });

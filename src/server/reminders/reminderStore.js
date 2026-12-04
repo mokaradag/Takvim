@@ -84,7 +84,7 @@ export async function loadReminderSettings(executor) {
     ...settings,
     consolidationReady: Boolean(row?.ConsolidationReady),
     consolidatedSubject: row?.ConsolidatedSubjectTemplate || DEFAULT_CONSOLIDATED_SUBJECT,
-    consolidatedBody: sanitizeReminderHtml(row?.ConsolidatedBodyTemplate || DEFAULT_CONSOLIDATED_BODY) ?? DEFAULT_CONSOLIDATED_BODY,
+    consolidatedBody: sanitizeReminderHtml(row?.ConsolidatedBodyTemplate || DEFAULT_CONSOLIDATED_BODY, { fragment: true }) ?? DEFAULT_CONSOLIDATED_BODY,
     subject: row?.SubjectTemplate || DEFAULT_REMINDER_SUBJECT,
     // Saklanan gövde okunurken DE temizlenir: kayıt eski bir sürümde ya da
     // doğrudan veritabanından yazılmış olabilir.
@@ -162,9 +162,12 @@ export async function saveReminderSettings(executor, actorSicil, input = {}) {
   request.input('actorSicil', sql.Int, actorSicil);
   request.input('rowVersion', sql.VarBinary(8), decodeRowVersion(input.rowVersion));
   const modern = ['overdueEnabled', 'overdueFrequencyDays', 'consolidatedSubject', 'consolidatedBody']
-    .some((field) => Object.hasOwn(input, field)) && (await loadReminderSettings(executor)).consolidationReady;
+    .some((field) => Object.hasOwn(input, field));
   if (modern) {
-    const consolidatedBody = input.consolidatedBody == null ? null : sanitizeReminderHtml(input.consolidatedBody || DEFAULT_CONSOLIDATED_BODY);
+    if (!(await loadReminderSettings(executor)).consolidationReady) {
+      throw new ServerPersistenceError('MUTATION_FAILED', 'Birleştirilmiş hatırlatma ayarları için 0021 veritabanı yükseltmesini uygulayın.', { status: 503 });
+    }
+    const consolidatedBody = input.consolidatedBody == null ? null : sanitizeReminderHtml(input.consolidatedBody || DEFAULT_CONSOLIDATED_BODY, { fragment: true });
     if (input.consolidatedBody != null && consolidatedBody == null) {
       throw new ServerPersistenceError('MUTATION_FAILED', 'Birleştirilmiş e-posta şablonu en fazla 65.536 karakter olabilir.');
     }
@@ -305,7 +308,7 @@ export async function claimAutomaticReminder(executor, {
     const result = await request.query(REMINDER_CLAIM_SQL);
     const logId = result.recordset?.[0]?.TaskReminderLogId;
     return logId == null ? null : {
-      logId: Number(logId), reclaimed: Boolean(result.recordset[0].Reclaimed), previousAt: result.recordset[0].PreviousAt
+      logId: Number(logId), reclaimed: Boolean(result.recordset[0].Reclaimed)
     };
   } catch (error) {
     // Benzersiz dizin ihlali: aralığı başka bir çalıştırma (ya da başka bir
@@ -436,7 +439,7 @@ export async function resumeManualReminder(executor, taskId, actorSicil, consoli
   request.input('actorSicil', sql.Int, actorSicil);
   request.input('resumeWindowMinutes', sql.Int, ABANDONED_CLAIM_MINUTES);
   const row = (await request.query(resumeManualReminderSql(consolidationReady))).recordset?.[0];
-  return row ? { logId: row.TaskReminderLogId, previousAt: row.PreviousAt } : null;
+  return row ? { logId: row.TaskReminderLogId } : null;
 }
 
 export async function deferReminderLog(executor, logId) {

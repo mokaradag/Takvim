@@ -196,23 +196,25 @@ export const REMINDER_CLAIM_SQL = `
 
   DECLARE @logId bigint = NULL;
   DECLARE @staleBefore datetime2(3) = DATEADD(minute, -@staleMinutes, SYSUTCDATETIME());
-  DECLARE @reclaimed TABLE (TaskReminderLogId bigint, PreviousAt datetime2(3));
+  DECLARE @reclaimed TABLE (TaskReminderLogId bigint);
   DECLARE @created TABLE (TaskReminderLogId bigint);
 
   UPDATE dbo.MR_TaskReminderLog
   SET Status = 'PENDING',
       RequestedBySicil = @actorSicil,
       FailureCode = 'ABANDONED',
-      CreatedAt = SYSUTCDATETIME(),
-      CompletedAt = NULL
-  OUTPUT inserted.TaskReminderLogId, COALESCE(deleted.CompletedAt, deleted.CreatedAt) INTO @reclaimed
+      -- 0021 kurtarmasında CreatedAt, eski aralığın ilk sahiplik kanıtıdır.
+      CreatedAt = CASE WHEN @reclaimOnly = 1 THEN CreatedAt ELSE SYSUTCDATETIME() END,
+      CompletedAt = CASE WHEN @reclaimOnly = 1 THEN SYSUTCDATETIME() END
+  OUTPUT inserted.TaskReminderLogId INTO @reclaimed
   WHERE TaskId = @taskId
     AND SlotKey = @slotKey
     AND ReminderKind = 'AUTOMATIC'
     AND Status = 'PENDING'
     AND ${CONFIRMED_SETTINGS_MATCH}
     AND ((CompletedAt IS NULL AND CreatedAt < @staleBefore)
-      OR (CompletedAt IS NOT NULL AND FailureCode = 'RECIPIENTS_PENDING'));
+      OR (FailureCode = 'RECIPIENTS_PENDING' AND CompletedAt IS NOT NULL)
+      OR (FailureCode IN ('ABANDONED', 'DELIVERY_IN_PROGRESS') AND CompletedAt < @staleBefore));
 
   SELECT TOP (1) @logId = TaskReminderLogId FROM @reclaimed;
 
@@ -229,8 +231,7 @@ export const REMINDER_CLAIM_SQL = `
     SELECT TOP (1) @logId = TaskReminderLogId FROM @created;
   END
 
-  SELECT @logId AS TaskReminderLogId, CAST(CASE WHEN EXISTS (SELECT 1 FROM @reclaimed) THEN 1 ELSE 0 END AS bit) AS Reclaimed,
-    (SELECT TOP (1) PreviousAt FROM @reclaimed) AS PreviousAt;`;
+  SELECT @logId AS TaskReminderLogId, CAST(CASE WHEN EXISTS (SELECT 1 FROM @reclaimed) THEN 1 ELSE 0 END AS bit) AS Reclaimed;`;
 
 /**
  * Elle gönderim hakkını ATOMİK olarak sahiplenir.
@@ -278,7 +279,8 @@ export const REMINDER_COMPLETE_SQL = `
       RecipientCount = CASE WHEN @preserveRecipients = 1 THEN RecipientCount ELSE @recipientCount END,
       RecipientDigest = CASE WHEN @preserveRecipients = 1 THEN RecipientDigest ELSE @recipientDigest END,
       FailureCode = @failureCode,
-      CompletedAt = CASE WHEN @active = 1 THEN NULL ELSE SYSUTCDATETIME() END
+      CompletedAt = CASE WHEN @active = 0 THEN SYSUTCDATETIME()
+        WHEN ReminderKind = 'AUTOMATIC' AND FailureCode IN ('ABANDONED', 'DELIVERY_IN_PROGRESS') THEN CompletedAt END
   WHERE TaskReminderLogId = @logId;`;
 
 /**
@@ -322,7 +324,7 @@ export function resumeManualReminderSql(consolidationReady) {
   return `
   UPDATE pending
   SET CompletedAt = NULL, CreatedAt = SYSUTCDATETIME(), FailureCode = 'DELIVERY_IN_PROGRESS'
-  OUTPUT inserted.TaskReminderLogId, COALESCE(deleted.CompletedAt, deleted.CreatedAt) AS PreviousAt
+  OUTPUT inserted.TaskReminderLogId
   FROM dbo.MR_TaskReminderLog pending WITH (UPDLOCK, HOLDLOCK)
   WHERE pending.TaskReminderLogId = (SELECT MAX(TaskReminderLogId) FROM dbo.MR_TaskReminderLog
     WHERE TaskId = @taskId AND ReminderKind = 'MANUAL' AND RequestedBySicil = @actorSicil${individualCondition})
@@ -335,4 +337,5 @@ export function resumeManualReminderSql(consolidationReady) {
 export const REMINDER_DEFER_SQL = `
   UPDATE dbo.MR_TaskReminderLog
   SET CompletedAt = SYSUTCDATETIME(), FailureCode = 'RECIPIENTS_PENDING'
-  WHERE TaskReminderLogId = @logId AND Status = 'PENDING' AND CompletedAt IS NULL;`;
+  WHERE TaskReminderLogId = @logId AND Status = 'PENDING'
+    AND (CompletedAt IS NULL OR (ReminderKind = 'AUTOMATIC' AND FailureCode IN ('ABANDONED', 'DELIVERY_IN_PROGRESS')));`;

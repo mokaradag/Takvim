@@ -112,3 +112,15 @@ export function reminderNavigation(search) {
   if (params.get('gorunum') !== 'gorevler') return null;
   return { taskId: extractActualId(params.get('gorev')) };
 }
+
+/** Hatırlatma hedefi, yetkili anlık görüntü hazır olduğunda bir kez tüketilir. */
+export function consumeReminderNavigation(location, history) {
+  const url = new URL(location.href);
+  const destination = reminderNavigation(url.search);
+  if (!destination) return null;
+  const hasTask = url.searchParams.has('gorev');
+  url.searchParams.delete('gorunum');
+  url.searchParams.delete('gorev');
+  history.replaceState(history.state, '', url);
+  return { ...destination, hasTask };
+}

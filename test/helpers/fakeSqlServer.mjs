@@ -306,6 +306,7 @@ export function createFakeDatabase(seed = {}) {
       Status: entry.Status || 'SENT',
       RecipientCount: entry.RecipientCount ?? 0,
       RecipientDigest: entry.RecipientDigest ?? null,
+      ReminderMessageId: entry.ReminderMessageId ?? null,
       FailureCode: entry.FailureCode ?? null,
       RequestedBySicil: entry.RequestedBySicil ?? null,
       CreatedAt: entry.CreatedAt || new Date().toISOString(),
@@ -1904,17 +1905,18 @@ function runQuery(db, statement, params, { database }) {
       // yeniden denenebilir olmalıdır.
       const staleMinutes = Math.max(1, Number(params.staleMinutes) || 30);
       const staleBefore = Date.now() - (staleMinutes * 60000);
-      const abandoned = existing.Status === 'PENDING' && ((existing.CompletedAt == null
-        && new Date(existing.CreatedAt).getTime() < staleBefore)
+      const active = existing.CompletedAt == null || ['ABANDONED', 'DELIVERY_IN_PROGRESS'].includes(existing.FailureCode);
+      const abandoned = existing.Status === 'PENDING' && (
+        (active && Date.parse(existing.CompletedAt || existing.CreatedAt) < staleBefore)
         || (existing.CompletedAt != null && existing.FailureCode === 'RECIPIENTS_PENDING'));
       if (!abandoned) return result([[{ TaskReminderLogId: null }]]);
-      const previousAt = existing.CompletedAt || existing.CreatedAt;
       existing.Status = 'PENDING';
       existing.RequestedBySicil = params.actorSicil ?? null;
       existing.FailureCode = 'ABANDONED';
-      existing.CreatedAt = new Date().toISOString();
-      existing.CompletedAt = null;
-      return result([[{ TaskReminderLogId: existing.TaskReminderLogId, Reclaimed: true, PreviousAt: previousAt }]]);
+      const now = new Date().toISOString();
+      if (!params.reclaimOnly) existing.CreatedAt = now;
+      existing.CompletedAt = params.reclaimOnly ? now : null;
+      return result([[{ TaskReminderLogId: existing.TaskReminderLogId, Reclaimed: true }]]);
     }
     if (params.reclaimOnly) return result([[{ TaskReminderLogId: null }]]);
     const logId = db.taskReminderLog.length + 1;
@@ -1985,13 +1987,13 @@ function runQuery(db, statement, params, { database }) {
         && row.Status !== 'FAILED' && row.TaskReminderLogId > entry.TaskReminderLogId
         && new Date(row.CreatedAt).getTime() > Date.now() - 5 * 60000);
     if (blockedByBulk) return result([[]]);
-    const previousAt = entry.CompletedAt || entry.CreatedAt;
     entry.CompletedAt = null; entry.CreatedAt = new Date().toISOString(); entry.FailureCode = 'DELIVERY_IN_PROGRESS';
-    return result([[{ TaskReminderLogId: entry.TaskReminderLogId, PreviousAt: previousAt }]]);
+    return result([[{ TaskReminderLogId: entry.TaskReminderLogId }]]);
   }
   if (sqlText.includes("SET CompletedAt = SYSUTCDATETIME(), FailureCode = 'RECIPIENTS_PENDING'")) {
     const entry = db.taskReminderLog.find((row) => row.TaskReminderLogId === Number(params.logId));
-    if (entry?.Status === 'PENDING' && entry.CompletedAt == null) {
+    if (entry?.Status === 'PENDING' && (entry.CompletedAt == null ||
+      (entry.ReminderKind === 'AUTOMATIC' && ['ABANDONED', 'DELIVERY_IN_PROGRESS'].includes(entry.FailureCode)))) {
       entry.CompletedAt = new Date().toISOString(); entry.FailureCode = 'RECIPIENTS_PENDING';
     }
     return result([[]]);
@@ -2007,8 +2009,9 @@ function runQuery(db, statement, params, { database }) {
         entry.RecipientCount = params.recipientCount ?? 0;
         entry.RecipientDigest = params.recipientDigest ?? null;
       }
+      const leased = entry.ReminderKind === 'AUTOMATIC' && ['ABANDONED', 'DELIVERY_IN_PROGRESS'].includes(entry.FailureCode);
       entry.FailureCode = params.failureCode ?? null;
-      entry.CompletedAt = params.active ? null : new Date().toISOString();
+      entry.CompletedAt = params.active ? (leased ? entry.CompletedAt : null) : new Date().toISOString();
     }
     return result([[]]);
   }

@@ -81,7 +81,6 @@ export async function deliverTaskReminder(executor, {
   logId = null,
   actorSicil = null,
   reclaimed = false,
-  previousAt = null,
   now = new Date(),
   recovery = null,
   // Posta hizmeti ENJEKTE EDİLEBİLİR: testler SMTP sunucusu olmadan da
@@ -148,9 +147,7 @@ export async function deliverTaskReminder(executor, {
   }
   const delivered = recipients.filter((_email, index) => states[index] === '2');
   const previouslyAccepted = delivered.length;
-  const daily = settings.consolidationReady
-    ? previous?.daily || { day: previousAt ? businessDate(new Date(previousAt)) : '', accepted: previousAt ? previouslyAccepted : 0 }
-    : null;
+  const daily = settings.consolidationReady ? previous?.daily || { day: '', accepted: 0 } : null;
   const progress = () => writeRecipientProgress(fingerprint, states, daily);
   let failed = states.includes('3') ? { code: 'SMTP_SEND_FAILED' } : null;
   let checkpointFailed = false, failedThisRun = false;
@@ -202,7 +199,9 @@ export async function deliverTaskReminder(executor, {
         states[index] = '2';
         if (daily) recordDailyAcceptance(daily, sent.acceptedAt || new Date());
       } else if (sent.deliveryMayHaveEscaped) { uncertain = true; uncertainThisRun = true; }
-      else { failed = sent; failedThisRun = true; states[index] = '3'; }
+      else if (recovery?.signal.aborted && sent.deliveryMayHaveEscaped === false && sent.code === 'SMTP_TIMEOUT') {
+        states[index] = '0';
+      } else { failed = sent; failedThisRun = true; states[index] = '3'; }
       if (recovery?.signal.aborted) break;
       try { await checkpoint(); } catch { checkpointFailed = true; uncertain = true; uncertainThisRun = true; break; }
     }
@@ -384,7 +383,7 @@ export async function sendManualReminder(executor, {
   if (logId == null && minIntervalMs > 0) return rateLimited();
 
   try {
-    return await deliverTaskReminder(executor, { task, settings, kind: 'MANUAL', logId, actorSicil, reclaimed: resumedLogId != null, previousAt: resumed?.previousAt, now, send });
+    return await deliverTaskReminder(executor, { task, settings, kind: 'MANUAL', logId, actorSicil, reclaimed: resumedLogId != null, now, send });
   } catch (error) {
     // Devamdan beri onaylanan gönderimler dahil son kalıcı alıcı kontrol noktası korunur.
     // Bu kontrol noktasının üzerine eski kopya geri yüklenmez.
@@ -584,7 +583,6 @@ export async function runAutomaticReminders(executor, {
         kind: 'AUTOMATIC',
         logId,
         reclaimed,
-        previousAt: claim.previousAt,
         actorSicil,
         now: deliveryTime,
         send,

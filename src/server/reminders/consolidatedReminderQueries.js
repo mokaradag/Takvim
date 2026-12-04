@@ -69,29 +69,38 @@ function sharedAddress() {
 }
 
 export function consolidatedRecipientRowsSql() {
-  const shared = sharedAddress();
-  return [ `
+  return `
     WITH Membership AS (
       SELECT TOP (@limit) selected.TaskId, ta.Sicil
       FROM OPENJSON(@ids) WITH (TaskId uniqueidentifier '$') selected
       JOIN dbo.MR_TaskAssignees ta ON ta.TaskId = selected.TaskId
       ORDER BY selected.TaskId, ta.Sicil
-    ), Recipients AS (
-      SELECT pd.Sicil, pd.DisplayName AS Name, pd.Username, directory.EmailAddress AS Email,
-        CASE WHEN ${shared} THEN 1 ELSE 0 END AS SharedAddress
+    ), DirectoryMatches AS (
+      SELECT person.Sicil, source.EmailAddress AS SourceEmail, address.Email
+      FROM ${corporateUserTable()} source
+      JOIN dbo.MR_V_PeopleDirectory person ON LTRIM(RTRIM(source.Name)) = LTRIM(RTRIM(person.Username))
+      CROSS APPLY (VALUES (${normalizedEmail('source.EmailAddress')} COLLATE Latin1_General_100_CI_AS)) address(Email)
+      WHERE NULLIF(address.Email, '') IS NOT NULL
+    ), SharedAddresses AS (
+      SELECT Email FROM DirectoryMatches GROUP BY Email HAVING MIN(Sicil) <> MAX(Sicil)
+    ), RecipientAddresses AS (
+      SELECT people.Sicil, ${normalizedEmail('MIN(directory.SourceEmail)')} AS Email
       FROM (SELECT DISTINCT Sicil FROM Membership) people
-      JOIN dbo.MR_V_PeopleDirectory pd ON pd.Sicil = people.Sicil`,
-    emailSelection(), `
+      JOIN DirectoryMatches directory ON directory.Sicil = people.Sicil
+      GROUP BY people.Sicil
     )
-    SELECT m.TaskId, m.Sicil, r.Name, r.Username, r.Email, r.SharedAddress
+    SELECT m.TaskId, m.Sicil, pd.DisplayName AS Name, pd.Username, r.Email,
+      CASE WHEN shared.Email IS NULL THEN 0 ELSE 1 END AS SharedAddress
     FROM Membership m
-    LEFT JOIN Recipients r ON r.Sicil = m.Sicil;`
-  ].join('\n');
+    LEFT JOIN dbo.MR_V_PeopleDirectory pd ON pd.Sicil = m.Sicil
+    LEFT JOIN RecipientAddresses r ON r.Sicil = m.Sicil
+    LEFT JOIN SharedAddresses shared ON shared.Email = r.Email;`;
 }
 
 // Eski sunucu saat diliminde başka bir anahtarla sahiplenilen aynı zaman aralığını da koru.
 const LEGACY_SERIES_MATCH = (row, item) => `(${row}.SlotKey = ${item}.SlotKey OR (
   ${item}.LegacySeries IS NOT NULL AND ${row}.CreatedAt >= ${item}.SlotStart
+  AND ISNULL(${row}.FailureCode, '') <> 'SLOT_CHANGED'
   AND ${row}.SlotKey LIKE CONCAT(${item}.LegacySeries, '|s%')
 ))`;
 
@@ -169,6 +178,17 @@ const CHECK_DELIVERY_TASKS = [`
       IF @@ROWCOUNT > 0 SET @reason = 'TASK_ACCESS_CHANGED';
     END;`].join('');
 
+function checkDeliveryRecipient() {
+  return [`
+    IF @reason IS NULL AND NOT EXISTS (
+      SELECT 1 FROM dbo.MR_V_PeopleDirectory pd`,
+    emailSelection(), `
+      WHERE pd.Sicil = @sicil AND directory.EmailAddress COLLATE Latin1_General_100_CI_AS = @email
+        AND NOT ${sharedAddress()}
+    )
+      SET @reason = 'RECIPIENT_CHANGED';`].join('\n');
+}
+
 /** Görev aralıkları ve ileti başlığı tek SQL işleminde sahiplenilir. */
 export function claimConsolidatedMessageSql() {
   return [ `
@@ -182,15 +202,7 @@ export function claimConsolidatedMessageSql() {
     DECLARE @manualSlot nvarchar(200) = CONCAT('bulk:', CONVERT(varchar(36), @runId));
     BEGIN TRY
       BEGIN TRANSACTION;`,
-    CHECK_DELIVERY_SETTINGS, CHECK_DELIVERY_TASKS, `
-      IF @reason IS NULL AND NOT EXISTS (
-        SELECT 1 FROM dbo.MR_V_PeopleDirectory pd`,
-    emailSelection(), `
-        WHERE pd.Sicil = @sicil AND directory.EmailAddress COLLATE Latin1_General_100_CI_AS = @email
-          AND NOT ${sharedAddress()}
-      )
-        SET @reason = 'RECIPIENT_CHANGED';
-
+    CHECK_DELIVERY_SETTINGS, CHECK_DELIVERY_TASKS, checkDeliveryRecipient(), `
       IF @reason IS NULL
       BEGIN
         DECLARE @abandoned TABLE (MessageId bigint NOT NULL PRIMARY KEY);
@@ -255,14 +267,15 @@ export function claimConsolidatedMessageSql() {
 }
 
 // SMTP'den önceki tek yönlü geçiş, eski işaretlenmemiş PENDING kayıtlarını da korur.
-export const START_CONSOLIDATED_MESSAGE_SQL = [`
+export function startConsolidatedMessageSql() {
+  return [`
   SET NOCOUNT ON;
   SET XACT_ABORT ON;
   DECLARE @started bigint, @reason varchar(60);`,
   MESSAGE_ITEMS, `
   BEGIN TRY
     BEGIN TRANSACTION;`,
-  CHECK_DELIVERY_SETTINGS, CHECK_DELIVERY_TASKS, `
+  CHECK_DELIVERY_SETTINGS, CHECK_DELIVERY_TASKS, checkDeliveryRecipient(), `
     IF @reason IS NULL
     BEGIN
       UPDATE dbo.MR_ReminderMessages SET FailureCode = 'DELIVERY_IN_PROGRESS'
@@ -279,6 +292,7 @@ export const START_CONSOLIDATED_MESSAGE_SQL = [`
   END CATCH;
   SELECT @started AS MessageId, @reason AS Reason;
   SELECT TaskId FROM @blocked;`].join('\n');
+}
 
 export const RELEASE_CONSOLIDATED_CLAIMS_SQL = `
   SET NOCOUNT ON;
@@ -286,12 +300,21 @@ export const RELEASE_CONSOLIDATED_CLAIMS_SQL = `
   BEGIN TRY
     BEGIN TRANSACTION;
     DECLARE @released TABLE (MessageId bigint NOT NULL PRIMARY KEY);
+    DECLARE @completed datetime2(3) = SYSUTCDATETIME();
+    DECLARE @failure varchar(60) = CASE WHEN @attempted = 1 THEN 'SMTP_TEMPORARY_REJECTION' ELSE 'DELIVERY_NOT_SUBMITTED' END;
     UPDATE dbo.MR_ReminderMessages
-    SET Status = 'FAILED', FailureCode = 'DELIVERY_NOT_SUBMITTED', CompletedAt = SYSUTCDATETIME()
+    SET Status = 'FAILED', FailureCode = @failure, CompletedAt = @completed
     OUTPUT inserted.ReminderMessageId INTO @released
     WHERE RunId = @runId AND TriggerCode = @trigger AND RecipientSicil = @sicil AND Status = 'PENDING'
+      AND (@messageId IS NULL OR ReminderMessageId = @messageId)
       AND FailureCode IN ('CLAIMED_NOT_STARTED', 'DELIVERY_IN_PROGRESS');
-    DELETE log FROM dbo.MR_TaskReminderLog log JOIN @released claimed ON claimed.MessageId = log.ReminderMessageId;
+    IF @attempted = 1
+      -- Deneme geçmişi saklanır. Geçici ret sonraki turun aynı aralığı almasını engellemez.
+      UPDATE log SET Status = 'FAILED', FailureCode = @failure, CompletedAt = @completed,
+        SlotKey = CONCAT('retry:', claimed.MessageId)
+      FROM dbo.MR_TaskReminderLog log JOIN @released claimed ON claimed.MessageId = log.ReminderMessageId;
+    ELSE
+      DELETE log FROM dbo.MR_TaskReminderLog log JOIN @released claimed ON claimed.MessageId = log.ReminderMessageId;
     COMMIT TRANSACTION;
   END TRY
   BEGIN CATCH
@@ -348,48 +371,57 @@ export const REMINDER_SCHEDULER_COLUMNS = `
   (SELECT MAX(BucketStart) ${REMINDER_SCHEDULER_FILTER} AND SampleCount > ErrorCount) AS SchedulerSuccessBucket,
   (SELECT MAX(BucketStart) ${REMINDER_SCHEDULER_FILTER} AND ErrorCount > 0) AS SchedulerFailureBucket`;
 
-const historyAfter = (trigger, id) => `(@beforeAt IS NULL OR CreatedAt < @beforeAt OR (CreatedAt = @beforeAt AND
+const historyAfter = (trigger, id, at = 'CreatedAt') => `(@beforeAt IS NULL OR ${at} < @beforeAt OR (${at} = @beforeAt AND
   (${trigger} > @beforeTrigger OR (${trigger} = @beforeTrigger AND ${id} < @beforeId))))`;
 
+// Eski otomatik aralıkların son sınırı slot anahtarındaki termin günüdür.
+const LEGACY_SLOT_DUE = 'TRY_CONVERT(date, LEFT(SlotKey, 10), 23)';
+const LEGACY_ACTIVE_SINCE = "CASE WHEN FailureCode IN ('ABANDONED', 'DELIVERY_IN_PROGRESS') OR CompletedAt IS NULL THEN COALESCE(CompletedAt, CreatedAt) END";
+
 export const REMINDER_OPERATIONS_SQL = [ `
-  DECLARE @businessDay date = CONVERT(date, SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'Turkey Standard Time');
+  DECLARE @now datetime2(3) = SYSUTCDATETIME();
+  DECLARE @businessDay date = CONVERT(date, @now AT TIME ZONE 'UTC' AT TIME ZONE 'Turkey Standard Time');
   DECLARE @today datetime2(3) = CAST(CONVERT(datetime2(3), @businessDay)
     AT TIME ZONE 'Turkey Standard Time' AT TIME ZONE 'UTC' AS datetime2(3));
   DECLARE @businessDayText char(10) = CONVERT(char(10), @businessDay, 23);
-  DECLARE @now datetime2(3) = SYSUTCDATETIME();
   DECLARE @staleBefore datetime2(3) = DATEADD(minute, -30, @now);
   DECLARE @unstartedBefore datetime2(3) = DATEADD(second, -90, @now);
   WITH RecentMessages AS (
     SELECT TOP (@historyBound) ReminderMessageId AS EntryId, TriggerCode, Status, TaskCount,
-      CAST(1 AS int) AS RecipientCount, CategoryMask, FailureCode, CreatedAt, CompletedAt, CAST(NULL AS varchar(400)) AS RecipientDigest
+      CAST(1 AS int) AS RecipientCount, CategoryMask, FailureCode, CreatedAt, CompletedAt, CAST(NULL AS varchar(400)) AS RecipientDigest,
+      CAST(NULL AS nvarchar(200)) AS SlotKey, CASE WHEN Status = 'PENDING' THEN CreatedAt END AS ActiveSince
     FROM dbo.MR_ReminderMessages
     WHERE TriggerCode <> 'TEST' AND (@trigger IS NULL OR TriggerCode = @trigger)
       AND ${historyAfter('TriggerCode', 'ReminderMessageId')}
     ORDER BY CreatedAt DESC, TriggerCode, EntryId DESC
   ), Legacy AS (
     SELECT TOP (@historyBound) TaskReminderLogId AS EntryId, kind.TriggerCode,
-      Status, 1 AS TaskCount, RecipientCount, CAST(0 AS tinyint) AS CategoryMask, FailureCode, CreatedAt, CompletedAt, RecipientDigest
+      Status, 1 AS TaskCount, RecipientCount, CAST(0 AS tinyint) AS CategoryMask, FailureCode, occurrence.RecordedAt AS CreatedAt,
+      CASE WHEN active.Since IS NULL THEN CompletedAt END AS CompletedAt, RecipientDigest, SlotKey, active.Since AS ActiveSince
     FROM dbo.MR_TaskReminderLog
     CROSS APPLY (VALUES (CASE ReminderKind WHEN 'MANUAL' THEN 'INDIVIDUAL' ELSE 'LEGACY' END)) kind(TriggerCode)
+    CROSS APPLY (VALUES (CASE WHEN Status = 'PENDING' THEN ${LEGACY_ACTIVE_SINCE} END)) active(Since)
+    CROSS APPLY (VALUES (CASE WHEN ReminderKind = 'AUTOMATIC' THEN COALESCE(CompletedAt, CreatedAt) ELSE CreatedAt END)) occurrence(RecordedAt)
     WHERE ReminderMessageId IS NULL AND (@trigger IS NULL
         OR (@trigger = 'INDIVIDUAL' AND ReminderKind = 'MANUAL')
         OR (@trigger = 'LEGACY' AND ReminderKind = 'AUTOMATIC'))
-      AND ${historyAfter('kind.TriggerCode', 'TaskReminderLogId')}
+      AND ${historyAfter('kind.TriggerCode', 'TaskReminderLogId', 'occurrence.RecordedAt')}
     ORDER BY CreatedAt DESC, TriggerCode, EntryId DESC
   ), Entries AS (
     SELECT * FROM RecentMessages UNION ALL SELECT * FROM Legacy
   ), History AS (
     SELECT *, CASE
       WHEN Status = 'PENDING' AND FailureCode = 'CLAIMED_NOT_STARTED' AND CreatedAt < @unstartedBefore THEN 'DELIVERY_NOT_SUBMITTED'
-      WHEN TriggerCode = 'INDIVIDUAL' AND Status = 'PENDING' AND FailureCode = 'RECIPIENTS_PENDING'
-        AND CompletedAt < @staleBefore THEN 'RECIPIENTS_EXPIRED'
+      WHEN Status = 'PENDING' AND FailureCode = 'RECIPIENTS_PENDING' AND (
+        (TriggerCode = 'INDIVIDUAL' AND CompletedAt < @staleBefore)
+        OR (TriggerCode = 'LEGACY' AND ${LEGACY_SLOT_DUE} < @businessDay)) THEN 'RECIPIENTS_EXPIRED'
       ELSE NULLIF(FailureCode, 'CLAIMED_NOT_STARTED') END AS OutcomeCode
     FROM Entries
   )
   SELECT EntryId, CONVERT(varchar(20), EntryId) AS CursorEntryId, TriggerCode, CASE
     WHEN OutcomeCode IN ('DELIVERY_NOT_SUBMITTED', 'RECIPIENTS_EXPIRED') THEN 'FAILED'
     WHEN Status = 'PENDING' AND
-      (FailureCode = 'MAIL_DELIVERY_UNCERTAIN' OR (CompletedAt IS NULL AND CreatedAt < @staleBefore))
+      (FailureCode = 'MAIL_DELIVERY_UNCERTAIN' OR ActiveSince < @staleBefore)
       THEN 'UNCERTAIN' ELSE Status END AS Status,
     TaskCount, RecipientCount, CategoryMask, OutcomeCode AS FailureCode, CreatedAt, CompletedAt, RecipientDigest
   FROM History
@@ -401,7 +433,7 @@ export const REMINDER_OPERATIONS_SQL = [ `
       WHEN LEFT(RecipientDigest, 10) = 'delivery2:' THEN
         CASE WHEN SUBSTRING(RecipientDigest, 76, 10) = @businessDayText
           THEN TRY_CONVERT(int, SUBSTRING(RecipientDigest, 87, 3)) ELSE 0 END
-      WHEN Status IN ('SENT', 'PENDING') THEN RecipientCount
+      WHEN Status IN ('SENT', 'PENDING') AND ISNULL(LEFT(RecipientDigest, 10), '') <> 'delivery1:' THEN RecipientCount
       ELSE 0 END AS AcceptedToday
     FROM dbo.MR_TaskReminderLog
     WHERE ReminderMessageId IS NULL AND RecipientCount > 0
@@ -420,15 +452,18 @@ export const REMINDER_OPERATIONS_SQL = [ `
     (SELECT COUNT_BIG(*) FROM dbo.MR_ReminderMessages WHERE TriggerCode <> 'TEST' AND Status = 'PENDING'
       AND CreatedAt >= CASE WHEN FailureCode = 'CLAIMED_NOT_STARTED' THEN @unstartedBefore ELSE @staleBefore END)
     + (SELECT COUNT_BIG(*) FROM dbo.MR_TaskReminderLog WHERE ReminderMessageId IS NULL AND Status = 'PENDING'
-      AND ((FailureCode = 'RECIPIENTS_PENDING' AND (ReminderKind <> 'MANUAL' OR CompletedAt >= @staleBefore))
-        OR (CompletedAt IS NULL AND CreatedAt >= @staleBefore))) AS Pending,
+      AND ((FailureCode = 'RECIPIENTS_PENDING' AND (
+        (ReminderKind = 'MANUAL' AND CompletedAt >= @staleBefore)
+        OR (ReminderKind = 'AUTOMATIC' AND COALESCE(${LEGACY_SLOT_DUE}, @businessDay) >= @businessDay)))
+        OR (${LEGACY_ACTIVE_SINCE}) >= @staleBefore)) AS Pending,
     (SELECT COUNT_BIG(*) FROM dbo.MR_ReminderMessages WHERE TriggerCode <> 'TEST'
       AND ISNULL(FailureCode, '') NOT IN ('DELIVERY_NOT_SUBMITTED', 'CLAIMED_NOT_STARTED')
       AND ((Status IN ('FAILED', 'UNCERTAIN') AND CompletedAt >= @today)
-        OR (Status = 'PENDING' AND CreatedAt < @staleBefore)))
+        OR (Status = 'PENDING' AND CreatedAt < @staleBefore AND CreatedAt >= DATEADD(minute, -30, @today))))
     + (SELECT COUNT_BIG(*) FROM dbo.MR_TaskReminderLog WHERE ReminderMessageId IS NULL
       AND ((Status = 'FAILED' AND CompletedAt >= @today)
         OR (Status = 'PENDING' AND FailureCode = 'MAIL_DELIVERY_UNCERTAIN' AND CompletedAt >= @today)
-        OR (Status = 'PENDING' AND CompletedAt IS NULL AND CreatedAt < @staleBefore))) AS Unsuccessful,`,
+        OR (Status = 'PENDING' AND (${LEGACY_ACTIVE_SINCE}) < @staleBefore
+          AND (${LEGACY_ACTIVE_SINCE}) >= DATEADD(minute, -30, @today)))) AS Unsuccessful,`,
   REMINDER_SCHEDULER_COLUMNS, ';'
 ].join('\n');

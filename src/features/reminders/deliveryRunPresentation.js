@@ -3,20 +3,18 @@ import { outlookFailureMessage } from '../../domain/outlook/outlookFailures.js';
 
 const count = (value) => Number(value) || 0;
 
-function failures(summary, format = outlookFailureMessage) {
+function failures(summary, format = outlookFailureMessage, counted = {}) {
   const codes = new Set([
     summary.reason,
     ...Object.keys(summary.failureCodes || {}),
     ...(summary.results || []).filter((item) => item.status === 'FAILED').map((item) => item.reason || item.code)
   ].filter(Boolean));
   if (summary.ok === false && !codes.size) codes.add('UNEXPECTED_ERROR');
-  return [...new Set([...codes].map(format))].join(' ');
+  return [...new Set([...codes].filter((code) => !(counted[code] > 0)).map(format))].join(' ');
 }
 
 function claimSkipMessage(code, value) {
-  const label = code === 'ALREADY_SENT' ? 'Eşleşme başka bir turda işleniyor veya daha önce işlendi.'
-    : reminderFailureMessage(code);
-  return `${count(value)} görev–alıcı eşleşmesi atlandı. ${label}`;
+  return `${count(value)} görev–alıcı eşleşmesi atlandı. ${reminderFailureMessage(code)}`;
 }
 
 export function outlookRunSummary(summary) {
@@ -49,7 +47,7 @@ function reminderRunLines(summary) {
   }
   if (summary.missingRecipients > 0) lines.push(`${summary.missingRecipients} görev–alıcı eşleşmesinde adres doğrulanamadı.`);
   for (const [code, value] of Object.entries(summary.claimSkippedReasons || {})) {
-    if (code !== summary.reason) lines.push(claimSkipMessage(code, value));
+    lines.push(claimSkipMessage(code, value));
   }
   if (summary.skippedReasons?.TASK_CLOSED > 0) {
     lines.push(`${summary.skippedReasons.TASK_CLOSED} kapalı görev atlandı.`);
@@ -60,7 +58,7 @@ function reminderRunLines(summary) {
   if (summary.legacyDeferredUnknown > 0) {
     lines.push(`${summary.legacyDeferredUnknown} eski görev için kalan alıcı sayısı doğrulanamadı.`);
   }
-  const reminderFailures = failures(summary, reminderFailureMessage);
+  const reminderFailures = failures(summary, reminderFailureMessage, summary.claimSkippedReasons);
   if (reminderFailures) lines.push(reminderFailures);
   return lines;
 }

@@ -333,7 +333,7 @@ function consolidatedSchedulerHealth(settings, observations, now, durationMs) {
   const { schedulerSuccessBucket, schedulerFailureBucket } = observations;
   const enabled = settings.automaticEnabled || settings.overdueEnabled;
   const latestFailed = schedulerFailureBucket && (!schedulerSuccessBucket || schedulerFailureBucket >= schedulerSuccessBucket);
-  const detail = { ...observations, automaticEnabled: enabled, overdueEnabled: settings.overdueEnabled, schemaReady: true };
+  const detail = { ...observations, automaticEnabled: settings.automaticEnabled, overdueEnabled: settings.overdueEnabled, schemaReady: true };
   const metrics = { durationMs, detail, lastSuccessAt: schedulerSuccessBucket };
   if (!enabled) return component(COMPONENTS.REMINDER, HEALTH_STATES.NOT_CONFIGURED, 'Otomatik hatırlatma ilkeleri kapalı.', metrics);
   if (latestFailed) {

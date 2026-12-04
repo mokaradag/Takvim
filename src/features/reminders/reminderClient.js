@@ -6,8 +6,14 @@ export function sendTaskReminderRequest(taskId) {
   return requestJson(`/api/mergen-rota/tasks/${encodeURIComponent(taskId)}/reminder`, { method: 'POST' });
 }
 
+const bulkPath = '/api/mergen-rota/reminders/bulk';
+
+export function loadBulkReminderAvailability(options = {}) {
+  return requestJson(bulkPath, { method: 'GET' }, options);
+}
+
 export function sendBulkTaskRemindersRequest(taskIds) {
-  return requestJson('/api/mergen-rota/reminders/bulk', {
+  return requestJson(bulkPath, {
     method: 'POST', body: JSON.stringify({ taskIds, confirmDelivery: true })
   }, { timeoutMs: 110000 });
 }

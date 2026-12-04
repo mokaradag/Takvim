@@ -8,8 +8,8 @@ import { decodeRowVersion } from './reminderStore.js';
 import { readRecipientProgress } from './reminderRecipientProgress.js';
 import {
   UPCOMING_REMINDER_PAGE_SQL, OVERDUE_REMINDER_PAGE_SQL, SELECTED_REMINDER_TASKS_SQL, RECORDED_REMINDER_OCCURRENCES_SQL,
-  FINISH_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL, START_CONSOLIDATED_MESSAGE_SQL, REMINDER_OPERATIONS_SQL, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
-  claimConsolidatedMessageSql, reserveReminderTestSql
+  FINISH_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL, REMINDER_OPERATIONS_SQL, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
+  claimConsolidatedMessageSql, reserveReminderTestSql, startConsolidatedMessageSql
 } from './consolidatedReminderQueries.js';
 
 export const CONSOLIDATED_RUN_LIMITS = Object.freeze({ tasks: 6000, associations: 24000, messages: 200, runMs: 90000 });
@@ -96,6 +96,7 @@ function messageRequest(executor, values) {
   request.input('trigger', sql.VarChar(12), values.trigger);
   request.input('sicil', sql.Int, values.sicil);
   request.input('actorSicil', sql.Int, values.actorSicil);
+  request.input('email', sql.NVarChar(254), values.email);
   return request;
 }
 
@@ -113,7 +114,6 @@ function messageClaim(result) {
 export async function claimConsolidatedMessage(executor, values) {
   const request = messageRequest(executor, values);
   request.input('runId', sql.UniqueIdentifier, values.runId);
-  request.input('email', sql.NVarChar(254), values.email);
   request.input('categoryMask', sql.TinyInt, values.categoryMask);
   try {
     return messageClaim(await request.query(claimConsolidatedMessageSql()));
@@ -127,14 +127,16 @@ export async function claimConsolidatedMessage(executor, values) {
 export async function startConsolidatedMessage(executor, messageId, values) {
   const request = messageRequest(executor, values);
   request.input('messageId', sql.BigInt, messageId);
-  return messageClaim(await request.query(START_CONSOLIDATED_MESSAGE_SQL));
+  return messageClaim(await request.query(startConsolidatedMessageSql()));
 }
 
-export async function releaseConsolidatedClaims(executor, { runId, trigger, sicil }) {
+export async function releaseConsolidatedClaims(executor, { runId, trigger, sicil, messageId = null, attempted = false }) {
   const request = executor.request();
   request.input('runId', sql.UniqueIdentifier, runId);
   request.input('trigger', sql.VarChar(12), trigger);
   request.input('sicil', sql.Int, sicil);
+  request.input('messageId', sql.BigInt, messageId);
+  request.input('attempted', sql.Bit, attempted);
   await request.query(RELEASE_CONSOLIDATED_CLAIMS_SQL);
 }
 

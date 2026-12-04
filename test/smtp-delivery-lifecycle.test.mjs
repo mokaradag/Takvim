@@ -39,7 +39,10 @@ async function withSmtpServer(mode, run) {
           });
           return;
         }
-        else if (line.startsWith('MAIL FROM')) socket.write('250 sender\r\n');
+        else if (line.startsWith('MAIL FROM')) {
+          if (mode === 'resetBeforeData') { socket.resetAndDestroy(); return; }
+          socket.write('250 sender\r\n');
+        }
         else if (line.startsWith('RCPT TO')) socket.write(mode === 'rejectRecipient' ? '550 no mailbox\r\n' : '250 recipient\r\n');
         else if (line === 'DATA') { data = true; socket.write('354 send data\r\n'); }
         else if (line === 'QUIT') socket.end('221 bye\r\n');
@@ -71,13 +74,12 @@ for (const [mode, uncertain] of [['rejectRecipient', false], ['rejectData', fals
 for (const mode of ['stallGreeting', 'stallTls']) {
   test(`SMTP ${mode} süre sınırında bağlantıyı kapatır`, async () => {
     await withSmtpServer(mode, async ({ config, commands, postStartTlsChunks }) => {
-      const expectedCode = mode === 'stallTls' ? 'SMTP_TIMEOUT' : 'SMTP_CONNECTION_FAILED';
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 75);
       const started = Date.now();
       try {
         await assert.rejects(sendSmtpMail(config, { ...message, signal: controller.signal }),
-          (error) => error.deliveryMayHaveEscaped === false && error.code === expectedCode);
+          (error) => error.deliveryMayHaveEscaped === false && error.code === 'SMTP_TIMEOUT');
         assert.ok(Date.now() - started < 1000);
         if (mode === 'stallTls') {
           const postStartTls = Buffer.concat(postStartTlsChunks).toString('latin1');
@@ -122,4 +124,12 @@ test("SMTP çok satırlı yanıt CRLF ve UTF-8 parçaları dahil her TCP bölün
   const dialogue = createSmtpDialogue(socket, 1000), waiting = dialogue.read();
   for (const character of reply) socket.emit('data', character);
   assert.equal((await waiting).lastLine, '250 sıra'); dialogue.dispose();
+});
+
+test('SMTP ağ sıfırlamasını DATA öncesi kesin bağlantı hatası olarak bildirir', async () => {
+  await withSmtpServer('resetBeforeData', async ({ config, commands }) => {
+    await assert.rejects(sendSmtpMail(config, message),
+      (error) => error.deliveryMayHaveEscaped === false && error.code === 'SMTP_CONNECTION_FAILED');
+    assert.equal(commands.includes('DATA'), false);
+  });
 });

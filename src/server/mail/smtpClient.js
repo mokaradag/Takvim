@@ -44,10 +44,11 @@ export function createSmtpDialogue(socket, timeoutMs) {
   const waiters = [];
 
   const onError = (error) => {
-    failure = error;
+    failure = error instanceof SmtpError ? error
+      : new SmtpError('SMTP_CONNECTION_FAILED', 'SMTP bağlantısı kesildi.', { cause: error });
     lineParts = [];
     pending = [];
-    while (waiters.length) waiters.shift().reject(error);
+    while (waiters.length) waiters.shift().reject(failure);
   };
   const rejectReply = () => {
     onError(new SmtpError('SMTP_SEND_FAILED', 'SMTP yanıtı geçersiz veya çok büyük.'));
@@ -112,6 +113,7 @@ export function createSmtpDialogue(socket, timeoutMs) {
 
   return {
     read,
+    abort() { onError(new SmtpError('SMTP_TIMEOUT', 'SMTP gönderimi süre sınırına ulaştı.')); },
     async command(line, { expect = [250], code = 'SMTP_SEND_FAILED', description = 'SMTP komutu' } = {}) {
       socket.write(`${line}\r\n`);
       const response = await read();
@@ -156,10 +158,11 @@ function connect({ host, port, timeoutMs }, signal) {
     const fail = (error) => {
       cleanup();
       socket.destroy();
-      reject(new SmtpError('SMTP_CONNECTION_FAILED', 'SMTP sunucusuna bağlanılamadı.', { cause: error }));
+      reject(error instanceof SmtpError ? error
+        : new SmtpError('SMTP_CONNECTION_FAILED', 'SMTP sunucusuna bağlanılamadı.', { cause: error }));
     };
     const onTimeout = () => fail(new Error('timeout'));
-    const onAbort = () => fail(new Error('aborted'));
+    const onAbort = () => fail(new SmtpError('SMTP_TIMEOUT', 'SMTP gönderimi süre sınırına ulaştı.'));
     const onConnect = () => { cleanup(); socket.setTimeout(0); resolve(socket); };
     socket.setTimeout(timeoutMs);
     socket.once('error', fail);
@@ -375,7 +378,10 @@ export async function sendSmtpMail(config, message) {
   let socket;
   let dialogue;
   let deliveryMayHaveEscaped = false;
-  const onAbort = () => socket?.destroy();
+  const onAbort = () => {
+    dialogue?.abort();
+    socket?.destroy();
+  };
   try {
     socket = await connect(config, signal);
     signal?.addEventListener('abort', onAbort, { once: true });

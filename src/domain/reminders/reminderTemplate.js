@@ -195,12 +195,21 @@ export const MAX_REMINDER_TEMPLATE_CHARS = 65536;
 // Teslim içeriğinin ayrı sınırı vardır; HTML kaçışı görev metnini altı kat büyütebilir.
 export const MAX_REMINDER_RENDER_CHARS = 16 * 1024 * 1024;
 
+const TABLE_PARENTS = {
+  thead: ['table'], tbody: ['table'], tfoot: ['table'],
+  tr: ['table', 'thead', 'tbody', 'tfoot'], td: ['tr'], th: ['tr']
+};
+
 /** Aşırı büyük girdi veya çıktıda boş değer döner; kısmi şablon ayrıştırılmaz veya döndürülmez. */
-export function sanitizeReminderHtml(input, { maxChars = MAX_REMINDER_TEMPLATE_CHARS } = {}) {
+export function sanitizeReminderHtml(input, { maxChars = MAX_REMINDER_TEMPLATE_CHARS, fragment = false } = {}) {
   const source = String(input ?? '');
   if (source.length > maxChars) return null;
   let output = '';
   let index = 0;
+  const openTags = [];
+  const closeTo = (length) => {
+    while (openTags.length > length) output += `</${openTags.pop()}>`;
+  };
 
   while (index < source.length) {
     const start = source.indexOf('<', index);
@@ -247,15 +256,27 @@ export function sanitizeReminderHtml(input, { maxChars = MAX_REMINDER_TEMPLATE_C
       continue;
     }
 
+    index = end + 1;
     if (closing) {
-      if (!VOID_TAGS.has(tag)) output += `</${tag}>`;
+      if (!fragment && !VOID_TAGS.has(tag)) output += `</${tag}>`;
+      if (fragment) {
+        const matching = openTags.lastIndexOf(tag);
+        if (matching >= 0) closeTo(matching);
+      }
     } else if (VOID_TAGS.has(tag)) {
       output += `<${tag} />`;
     } else {
+      if (fragment && Object.hasOwn(TABLE_PARENTS, tag)) {
+        const table = openTags.lastIndexOf('table');
+        const parent = Math.max(...TABLE_PARENTS[tag].map((name) => openTags.lastIndexOf(name)));
+        if (table < 0 || parent < table) continue;
+        closeTo(parent + 1);
+      }
       output += `<${tag}${sanitizeAttributes(body.slice(tag.length))}>`;
+      if (fragment) openTags.push(tag);
     }
-    index = end + 1;
   }
+  closeTo(0);
 
   return output.length > maxChars ? null : output;
 }

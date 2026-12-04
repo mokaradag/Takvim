@@ -99,8 +99,10 @@ function groupRecipientTasks(tasks, rows, recorded, summary, now) {
 }
 
 function legacyCanResume(row, now) {
-  return row.legacyStatus === 'PENDING' && (row.legacyFailureCode === 'RECIPIENTS_PENDING'
-    || (!row.legacyCompletedAt && Date.parse(row.legacyCreatedAt) < now.getTime() - ABANDONED_CLAIM_MINUTES * 60000));
+  if (row.legacyStatus !== 'PENDING') return false;
+  if (row.legacyFailureCode === 'RECIPIENTS_PENDING') return true;
+  const active = !row.legacyCompletedAt || ['ABANDONED', 'DELIVERY_IN_PROGRESS'].includes(row.legacyFailureCode);
+  return active && Date.parse(row.legacyCompletedAt || row.legacyCreatedAt) < now.getTime() - ABANDONED_CLAIM_MINUTES * 60000;
 }
 
 function remainingLegacyRecipients(legacy, rows) {
@@ -345,9 +347,17 @@ async function finalizeConsolidatedDelivery(pool, id, status, reason, acceptedAt
 async function abandonUnsentClaim(pool, claim) {
   const cleanup = probeDeadline(5000);
   try {
-    await releaseConsolidatedClaims(boundedExecutor(pool, cleanup.signal), claim);
-  } catch (error) {
-    console.error('[reminders] denenmemiş sahiplik bırakılamadı', { code: error?.code || error?.number || null });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await releaseConsolidatedClaims(boundedExecutor(pool, cleanup.signal), claim);
+        return true;
+      } catch (error) {
+        if (attempt === 1 || cleanup.signal.aborted) {
+          console.error('[reminders] gönderilmemiş sahiplik bırakılamadı', { code: error?.code || error?.number || null });
+          return false;
+        }
+      }
+    }
   } finally {
     cleanup.close();
   }
@@ -368,7 +378,8 @@ async function sendClaimedMessage(pool, id, email, message, send, signal, claim 
   const reason = safeReminderFailureCode(delivery.code);
   const retry = claim && retryableSmtpReason(delivery, reason, signal, claim.trigger);
   if (retry) {
-    await abandonUnsentClaim(pool, claim);
+    const released = await abandonUnsentClaim(pool, { ...claim, messageId: id, attempted: delivery.temporaryRejection === true });
+    if (!released) return { status: 'FAILED', stop: true, reason: 'REMINDER_CLAIM_RELEASE_FAILED' };
     return { deferred: true, stop: retry !== 'SMTP_TEMPORARY_REJECTION', reason: retry };
   }
   if (delivery.ok) return finalizeConsolidatedDelivery(pool, id, 'SENT', null, delivery.acceptedAt);
@@ -408,16 +419,15 @@ async function claimForDelivery(context, values) {
     const claim = await claimConsolidatedMessage(executor, values);
     if (!claim.id) return claim;
     const started = await startConsolidatedMessage(executor, claim.id, values);
-    if (!started.id) await abandonUnsentClaim(pool, values);
-    return started;
+    if (started.id || await abandonUnsentClaim(pool, { ...values, messageId: claim.id })) return started;
   } catch (error) {
-    await abandonUnsentClaim(pool, values);
-    throw error;
+    if (await abandonUnsentClaim(pool, values)) throw error;
   }
+  return { reason: 'REMINDER_CLAIM_RELEASE_FAILED' };
 }
 
 async function deliverGroupTasks(group, tasks, context, report, pending) {
-  const { pool, settings, clock, automatic, trigger, actorSicil, link, send, signal } = context;
+  const { pool, settings, clock, clockNow, automatic, trigger, actorSicil, link, send, signal } = context;
   while (tasks.length) {
     const rendered = renderGroup(group, tasks, settings, clock.today, link, automatic);
     tasks = rendered.tasks;
@@ -430,9 +440,23 @@ async function deliverGroupTasks(group, tasks, context, report, pending) {
     };
     const claim = await claimForDelivery(context, values);
     if (claim.id) {
-      report.smtpAttempts += 1;
+      const now = clockNow();
+      const current = currentGroupTasks({ tasks }, settings, now, reminderBusinessClock(now), automatic);
+      if (current.length !== tasks.length) {
+        if (!await abandonUnsentClaim(pool, { ...values, messageId: claim.id })) {
+          return { status: 'FAILED', stop: true, reason: 'REMINDER_CLAIM_RELEASE_FAILED', tasks };
+        }
+        recordGroupSkip(report, 'SLOT_CHANGED', tasks.length - current.length);
+        tasks = current;
+        pending.count = tasks.length;
+        continue;
+      }
+      if (!signal.aborted) report.smtpAttempts += 1;
       const outcome = await sendClaimedMessage(pool, claim.id, group.email, rendered.message, send, signal, values);
       return { ...outcome, tasks };
+    }
+    if (claim.reason === 'REMINDER_CLAIM_RELEASE_FAILED') {
+      return { status: 'FAILED', stop: true, reason: claim.reason, tasks };
     }
     if (claim.reason === 'REMINDER_RUN_TIMEOUT' || claim.reason === 'SETTINGS_CHANGED') {
       return { deferred: true, stop: true, reason: claim.reason, tasks };
@@ -471,10 +495,10 @@ function recordGroupOutcome(report, uniqueTasks, outcome) {
   if (!outcome) return;
   const { tasks, status, reason, skipped, deferred, stop, auditFailed } = outcome;
   if (auditFailed) report.auditFailures += 1;
+  if (stop) report.stopReason = reason;
   if (deferred) {
     report.deferred += tasks.length;
-    if (stop) report.stopReason = reason;
-    else report.retryReason = reason;
+    if (!stop) report.retryReason = reason;
     return;
   }
   if (skipped) {
@@ -496,7 +520,7 @@ function countUnattempted(groups, start) {
 }
 
 async function deliverGroups(groups, context, report, messageLimit) {
-  const uniqueTasks = new Set();
+  const uniqueTasks = new Set(report.results.filter(({ acceptedThisRun }) => acceptedThisRun > 0).map(({ taskId }) => taskId));
   let index = 0;
   for (; index < groups.length && report.smtpAttempts < messageLimit && !context.signal.aborted; index += 1) {
     const pending = { count: groups[index].tasks.length };
@@ -515,14 +539,14 @@ async function deliverGroups(groups, context, report, messageLimit) {
   report.deferred += countUnattempted(groups, index);
 }
 
-async function recoverLegacyProgress(tasks, context, report) {
+async function recoverLegacyProgress(tasks, context, report, allowance) {
   const { recoverLegacy, pool, executor, signal, clockNow } = context;
   if (!recoverLegacy || !tasks.length) return;
   if (signal.aborted || report.stopReason) {
     deferLegacy(tasks, report);
     return;
   }
-  const budget = { remaining: CONSOLIDATED_RUN_LIMITS.messages - report.smtpAttempts };
+  const budget = { remaining: allowance };
   let recovered;
   try {
     recovered = await recoverLegacy(executor, tasks, { pool, clockNow, signal, budget });
@@ -530,6 +554,7 @@ async function recoverLegacyProgress(tasks, context, report) {
     deferLegacy(tasks, report);
     throw error;
   }
+  report.smtpAttempts += allowance - budget.remaining;
   recordLegacyRecovery(report, recovered);
 }
 
@@ -572,6 +597,7 @@ function manualSkipReason(report) {
 }
 
 function finishDeliveryPlan(report, plan, { automatic, signal }) {
+  if (report.stopReason === 'REMINDER_CLAIM_RELEASE_FAILED') return finishRun(report);
   if (signal.aborted) return finishRun(report, 'REMINDER_RUN_TIMEOUT');
   if (report.stopReason) return finishRun(report);
   if (!automatic && !report.tasksSent && !report.failed) return finishRun(report, manualSkipReason(report));
@@ -592,13 +618,16 @@ async function sendPlannedReminders(pool, settings, plan, context) {
       return finishRun(report, signal.aborted ? 'REMINDER_RUN_TIMEOUT' : connection.code);
     }
   }
+  // Bekleyen eski alıcıya, yeni gruplar ortak süreyi doldurmadan önce sıra verilir.
+  const allowance = Math.max(1, CONSOLIDATED_RUN_LIMITS.messages - groups.length);
   try {
-    await deliverGroups(groups, { ...context, pool, settings, link: outlookApplicationLink() }, report, availableGroupMessages(plan));
+    await recoverLegacyProgress(plan.legacy, { ...context, pool }, report, allowance);
   } catch (error) {
-    deferLegacy(plan.legacy, report);
+    report.deferred += countUnattempted(groups, 0);
     throw error;
   }
-  await recoverLegacyProgress(plan.legacy, { ...context, pool }, report);
+  if (report.stopReason) report.deferred += countUnattempted(groups, 0);
+  else await deliverGroups(groups, { ...context, pool, settings, link: outlookApplicationLink() }, report, CONSOLIDATED_RUN_LIMITS.messages);
   return finishDeliveryPlan(report, plan, context);
 }
 
@@ -698,7 +727,8 @@ export async function sendReminderSelfTest(pool, actor, settings) {
     const result = await sendClaimedMessage(pool, id, email, {
       ...rendered, subject: `[Deneme] ${rendered.subject}`
     }, sendMail, execution.signal);
-    return { ok: result.status === 'SENT', reason: result.reason, status: result.status };
+    return { ok: result.status === 'SENT' && !result.auditFailed,
+      reason: result.auditFailed ? 'REMINDER_AUDIT_FAILED' : result.reason, status: result.status };
   } finally {
     execution.close();
   }

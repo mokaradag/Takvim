@@ -216,6 +216,8 @@ export function ReminderSettingsView() {
   const [status, setStatus] = useState({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [reloadRequired, setReloadRequired] = useState(false);
+  const [confirmReload, setConfirmReload] = useState(false);
   const [activityError, setActivityError] = useState(null);
   const [message, setMessage] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -234,6 +236,7 @@ export function ReminderSettingsView() {
     updateQuery(next);
   };
   const runButton = useRef(null);
+  const reloadButton = useRef(null);
   const modern = status.consolidationReady === true;
   const dirty = saved != null && JSON.stringify(formFrom(form)) !== JSON.stringify(saved);
 
@@ -249,6 +252,8 @@ export function ReminderSettingsView() {
       setStatus({ ...response, historyQuery: INITIAL_HISTORY_QUERY });
       setMode(response.consolidationReady ? 'consolidated' : 'individual');
       setLoadError(null);
+      setReloadRequired(false);
+      setSimulation(null);
     } else setLoadError(response.message || 'Hatırlatma ayarları alınamadı.');
     setLoading(false);
   }, [actual]);
@@ -298,7 +303,8 @@ export function ReminderSettingsView() {
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const save = async () => {
     setBusy('save');
-    const payload = formFrom(form);
+    const { overdueEnabled, overdueFrequencyDays, consolidatedSubject, consolidatedBody, ...legacy } = formFrom(form);
+    const payload = modern ? { ...legacy, overdueEnabled, overdueFrequencyDays, consolidatedSubject, consolidatedBody } : legacy;
     const response = await saveReminderSettingsRequest(payload);
     if (response.ok) {
       const persisted = formFrom(response.settings);
@@ -310,6 +316,7 @@ export function ReminderSettingsView() {
       setSimulation(null);
       setMessage({ type: 'success', text: 'Hatırlatma ayarları kaydedildi.' });
     } else {
+      if (response.code === 'VERSION_CONFLICT') setReloadRequired(true);
       setMessage({ type: 'error', text: response.message });
     }
     setBusy(null);
@@ -362,7 +369,7 @@ export function ReminderSettingsView() {
   const placeholders = consolidated ? CONSOLIDATED_PLACEHOLDERS : REMINDER_PLACEHOLDERS;
   const formDisabled = Boolean(busy) || status.schemaReady === false;
   const policies = status.policies || saved;
-  const reviewedVersionCurrent = saved.rowVersion === policies.rowVersion;
+  const reviewedVersionCurrent = !reloadRequired && saved.rowVersion === policies.rowVersion;
   const canDeliver = !dirty && reviewedVersionCurrent && status.smtpConfigured && (policies.automaticEnabled || policies.overdueEnabled);
   const confirmationCurrent = reviewedVersionCurrent && confirmation?.rowVersion === saved.rowVersion;
   const canSubmitDelivery = canDeliver && Boolean(confirmation) && confirmationCurrent;
@@ -373,12 +380,17 @@ export function ReminderSettingsView() {
         canDeliver={canDeliver} modern={modern} runButton={runButton} />
       {!reviewedVersionCurrent && <p role="status" className="reminder-summary">
         Ayarlar başka bir oturumda değişti. Gönderimden önce güncel ayarları inceleyin.{' '}
-        <button type="button" className="btn sm" disabled={dirty || Boolean(busy)}
-          onClick={() => { setConfirmation(null); void load(); }}>Ayarları yeniden yükle</button>
+        <button type="button" className="btn sm" ref={reloadButton} disabled={Boolean(busy)}
+          onClick={() => {
+            setConfirmation(null);
+            if (dirty) setConfirmReload(true);
+            else void load();
+          }}>Ayarları yeniden yükle</button>
       </p>}
       {busy && <p role="status" className="reminder-summary">{busy === 'save' ? 'Ayarlar kaydediliyor…' : 'İşlem sürüyor…'}</p>}
       {message && <p role="status" className={`reminder-message reminder-result ${message.type}`}>{message.text}</p>}
-      <SimulationResults result={simulation} />
+      {loadError && <p role="alert" className="reminder-message error">{loadError}</p>}
+      <SimulationResults result={reviewedVersionCurrent ? simulation : null} />
       {!modern && <p className="reminder-summary"><Icons.Info size={14} /> Birleştirilmiş gönderim ve gecikme ilkesi için 0021 veritabanı yükseltmesini uygulayın.</p>}
       <div className="reminder-policies">
         <AdminSection title="Termini yaklaşan görevler" icon="Calendar" description="Termin günü ayrı bir hatırlatma aralığı içerir."
@@ -442,6 +454,12 @@ export function ReminderSettingsView() {
         <span>{dirty ? 'Kaydedilmemiş değişiklikler var. Gönderimler kayıtlı ayarlarla çalışır.' : 'Ayarlar kayıtlı.'}</span>
         <button className="btn primary" type="button" disabled={!dirty || formDisabled} onClick={save}>Ayarları kaydet</button>
       </div>
+      {confirmReload && <TaskActionDialog title="Taslak değişiklikleri bırakılsın mı?" icon={Icons.Alert}
+        onClose={() => setConfirmReload(false)} restoreFocusRef={reloadButton}
+        secondary={{ label: 'Vazgeç', onClick: () => setConfirmReload(false) }}
+        primary={{ label: 'Taslağı bırak ve yeniden yükle', onClick: () => { setConfirmReload(false); void load(); } }}>
+        <p>Güncel ayarlar yüklendiğinde kaydedilmemiş değişiklikleriniz silinecek.</p>
+      </TaskActionDialog>}
       {confirmation && <TaskActionDialog title="Gerçek gönderim başlatılsın mı?" icon={Icons.Mail} destructive
         onClose={() => setConfirmation(null)} restoreFocusRef={runButton} busy={busy === 'deliver'} busyLabel="Gönderim sürüyor…"
         secondary={{ label: 'Vazgeç', onClick: () => setConfirmation(null) }}

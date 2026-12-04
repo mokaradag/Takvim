@@ -216,7 +216,7 @@ export function renderConsolidatedReminder(template, { tasks, recipientName, tod
     keys, escape: String, maxChars: 1000
   });
   const intro = applyReminderPlaceholders(template?.body || DEFAULT_CONSOLIDATED_BODY, content.values, { keys, maxChars: 65536 });
-  const safeIntro = intro.text == null ? null : sanitizeReminderHtml(intro.text);
+  const safeIntro = intro.text == null ? null : sanitizeReminderHtml(intro.text, { fragment: true });
   if (safeIntro == null || subject.text == null) return failure;
   const href = taskLink(link);
   const markup = renderHtmlMessage(content, safeIntro, link, href);

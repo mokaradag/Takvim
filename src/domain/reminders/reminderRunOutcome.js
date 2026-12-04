@@ -3,6 +3,8 @@ import { outlookFailureMessage, safeOutlookFailureCode } from '../outlook/outloo
 const MESSAGES = Object.freeze({
   REMINDER_RUN_LIMIT: 'Güvenli görev veya alıcı sınırına ulaşıldı. Sonuç yalnızca değerlendirilen kayıtları kapsar.',
   BULK_RECIPIENT_LIMIT: 'Seçim tek gönderim turunun alıcı sınırını aşıyor. Görevleri daha küçük gruplar halinde seçip yeniden onaylayın.',
+  ALREADY_SENT: 'Başka bir gönderim bu hatırlatmayı işliyor veya daha önce işledi.',
+  REMINDER_CLAIM_RELEASE_FAILED: 'SMTP kabulü gerçekleşmedi ve gönderim sahipliğinin bırakıldığı doğrulanamadı.',
   REMINDER_AUDIT_FAILED: 'SMTP sonucu alındı ancak gönderim kaydının güncellendiği doğrulanamadı.',
   REMINDER_SCAN_TIMEOUT: 'Aday taramasının süresi doldu. Sonuç yalnızca değerlendirilen kayıtları kapsar.',
   REMINDER_RUN_TIMEOUT: 'Tur süre sınırına ulaştı.',

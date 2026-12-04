@@ -1416,6 +1416,8 @@ test('birleştirilmiş hatırlatma sağlığı saatlik zamanlayıcıyı, süreyi
   const observed = (now) => probeReminders(executor, { now: Date.parse(now) });
   const fresh = await observed('2026-12-03T09:15:00Z');
   assert.equal(fresh.state, HEALTH_STATES.HEALTHY);
+  assert.equal(fresh.detail.automaticEnabled, false);
+  assert.equal(fresh.detail.overdueEnabled, true);
   assert.ok(Number.isFinite(fresh.durationMs));
   assert.equal((await observed('2026-12-03T09:16:00Z')).state, HEALTH_STATES.UNKNOWN);
   failure = '2026-12-03T09:00:00Z';

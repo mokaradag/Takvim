@@ -1,5 +1,5 @@
 'use client';
-import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems, reminderNavigation } from './navigation.js';
+import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems, consumeReminderNavigation } from './navigation.js';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
@@ -186,8 +186,7 @@ export default function AppShell() {
   // Açılış sayfası SAKLANAN tercihten gelir. `TWEAK_DEFAULTS` okunduğunda
   // kullanıcının Ayarlar seçimi her yenilemede yok sayılıyor ve uygulama her
   // zaman Özet ile açılıyordu (bkz. navigation.js · initialLandingView).
-  const [reminderDestination] = useState(() => session?.dataMode === 'actual'
-    ? reminderNavigation(globalThis.location?.search) : null);
+  const [reminderUnavailable, setReminderUnavailable] = useState(false);
   const [view, setView] = useState(() => initialLandingView(t));
   // Gezinme niyeti: bir sayfanın hangi alt görünümle açılacağını taşır.
   const [viewIntent, setViewIntent] = useState(null);
@@ -233,17 +232,17 @@ export default function AppShell() {
   };
 
   const welcomeVisible = welcomeOpen && !simpleMode;
-  const reminderOpened = useRef(false);
   useEffect(() => {
-    if (!reminderDestination || reminderOpened.current || modePickerOpen || welcomeVisible) return;
-    if (!workspaceRestored) return;
-    reminderOpened.current = true;
+    if (session?.dataMode !== 'actual' || !workspaceRestored || modePickerOpen || welcomeVisible) return;
+    const destination = consumeReminderNavigation(window.location, window.history);
+    if (!destination) return;
     navigate('veri');
-    if (!reminderDestination.taskId) return;
+    if (!destination.hasTask) return;
     // Görev bağlantısı yalnızca yetkili anlık görüntüde bulunan satırı açabilir.
-    const task = allTasks.find((item) => resolveActualTaskId(item.id) === reminderDestination.taskId);
+    const task = destination.taskId && allTasks.find((item) => resolveActualTaskId(item.id) === destination.taskId);
     if (task) openTask(task);
-  }, [allTasks, modePickerOpen, navigate, openTask, reminderDestination, welcomeVisible, workspaceRestored]);
+    else setReminderUnavailable(true);
+  }, [allTasks, modePickerOpen, navigate, openTask, session?.dataMode, welcomeVisible, workspaceRestored]);
 
   const toggleSidebarPin = () => {
     setSidebarPreference((current) => current.pinned
@@ -569,6 +568,10 @@ export default function AppShell() {
             key={globalPage ? `global:${view}` : workspaceKey}
             className={contentClassName(view, { calendarActive: calendarContentActive })}
           >
+            {view === 'veri' && reminderUnavailable && <div className="card" role="status">
+              Bağlantıdaki görev görüntülenemiyor.{' '}
+              <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Kapat</button>
+            </div>}
             {renderView()}
           </main>
         </TaskOrganizationFilterProvider>

@@ -8,6 +8,7 @@ import { readBoundedJsonBody } from '../../../../../server/http/boundedJsonBody.
 import { assertBrowserMutationIntent } from '../../../../../server/identity/sameOriginRequest.js';
 import { withRouteObservability } from '../../../../../server/observability/observeOperation.js';
 import { sendSelectedReminders } from '../../../../../server/reminders/consolidatedReminderService.js';
+import { loadReminderSettings } from '../../../../../server/reminders/reminderStore.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,4 +40,12 @@ async function handleBulkReminders(request) {
   } });
 }
 
+async function handleBulkReminderAvailability() {
+  const pool = await getSqlPool();
+  await loadAuthorizationContext(pool);
+  const { consolidationReady } = await loadReminderSettings(pool);
+  return Response.json({ consolidationReady: Boolean(consolidationReady) }, { headers: { 'cache-control': 'no-store' } });
+}
+
+export const GET = withRouteObservability('api.reminders.bulk.availability', () => handleBulkReminderAvailability().catch(safeErrorResponse));
 export const POST = withRouteObservability('api.reminders.bulk', (request) => handleBulkReminders(request).catch(safeErrorResponse));
