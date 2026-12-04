@@ -109,7 +109,7 @@ test('istemci: kesilen hata gövdesini bozuk veya geçerli JSON yanıtından ay�
 test('istemci: aşama işleyicisi iptal edince aynı parçadaki taslağı teslim etmez', async (t) => {
   const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [] };
   const taslak = {
-    kimlik: 'A1b2C3d4E5f6G7h8I9j0K1l2', sema: STUDIO_DRAFT_VIEW_SCHEMA, surum: 1, kalanMs: 60_000,
+    kimlik: 'A1b2C3d4E5f6G7h8I9j0K1l2', sema: STUDIO_DRAFT_VIEW_SCHEMA, surum: 1, incelemeSurumu: 1, kalanMs: 60_000,
     yapilandirma: defaultStudioConfig(), belge: doc, ozgun: doc, bolumler: [], iddialar: [],
     kanitlar: [], revizyonlar: [], rapor: {}, sunum: {}, model: {}
   };
@@ -161,6 +161,24 @@ test('istemci: aşama işleyicisi iptal edince aynı parçadaki taslağı teslim
   assert.equal(fetch.mock.callCount(), count);
 });
 
+test('istemci: eksik veya geçersiz inceleme sürümüyle taslak görüntülenmez', async (t) => {
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [] };
+  const kimlik = 'A1b2C3d4E5f6G7h8I9j0K1l2';
+  const fetch = t.mock.method(globalThis, 'fetch');
+  for (const incelemeSurumu of [undefined, null, 0, 1.5, '1']) {
+    const taslak = { kimlik, sema: STUDIO_DRAFT_VIEW_SCHEMA, surum: 1, incelemeSurumu, kalanMs: 60_000,
+      yapilandirma: defaultStudioConfig(), belge: doc, ozgun: doc, bolumler: [], iddialar: [],
+      kanitlar: [], revizyonlar: [], rapor: {}, sunum: {}, model: {} };
+    fetch.mock.mockImplementationOnce(async () => Response.json({ taslak }));
+    assert.equal((await loadStudioDraft(kimlik)).code, 'INVALID_RESPONSE');
+    fetch.mock.mockImplementationOnce(async () => new Response(
+      `event: kabul\ndata: ${JSON.stringify({ taslakKimligi: kimlik })}\n\nevent: taslak\ndata: ${JSON.stringify({ taslak })}\n\n`,
+      { headers: { 'content-type': 'text/event-stream' } }
+    ));
+    assert.equal((await streamStudioGeneration({})).code, 'INVALID_RESPONSE');
+  }
+});
+
 test('Word isteği boş belgeyi indirmez ve onay çakışmasının kesilen yanıtını yeniden doğrular', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null, {
     headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }
@@ -178,7 +196,7 @@ test('Word isteği boş belgeyi indirmez ve onay çakışmasının kesilen yanı
     })
   }));
   const pending = downloadStudioDocument('taslak', 4, { signal: controller.signal, incelemeSurumu: 7 });
-  await reading.promise;
+  await Promise.race([reading.promise, pending.then(() => assert.fail('İstemci indirme hatasının gövdesini okumadan döndü.'))]);
   controller.abort();
   assert.equal((await pending).code, 'STUDIO_EXPORT_RECHECK');
 });

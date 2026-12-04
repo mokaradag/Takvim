@@ -29,6 +29,7 @@ import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
   STUDIO_DRAFT_VIEW_SCHEMA,
   STUDIO_LABELS,
+  studioPersonScopeName,
   StudioConfigError,
   studioPeriodShortcuts,
   validateStudioConfig
@@ -48,7 +49,7 @@ import { createToolTurnContext } from '../tools/toolContext.js';
 import { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } from '../tools/toolErrors.js';
 import { readReportNamedTeamOptions, readReportOrganizationOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
 import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx } from './reportDocx.js';
-import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS } from './reportEvidence.js';
+import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPersonScopeOrdinals } from './reportEvidence.js';
 import { loadStudioAssets, StudioAssetError } from './reportStudioAssets.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, requireStudioNarrative, validateStudioDocument, validateStudioRefinement } from './reportStudioDraft.js';
 import {
@@ -155,8 +156,10 @@ function boundedSignal(signal, timeoutMs = OPTIONS_TIMEOUT_MS) {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-function evidenceDigest(pkg, projectLabels = {}) {
-  return createHash('sha256').update(canonicalJson({ pkg, projectLabels })).digest('hex');
+function evidenceDigest(pkg, { projectLabels = {}, personScopeOrdinal = null } = {}) {
+  return createHash('sha256').update(canonicalJson({ pkg, projectLabels,
+    ...(personScopeOrdinal === null ? {} : { personScopeOrdinal })
+  })).digest('hex');
 }
 
 // ------------------------------------------------------------------ kullanılabilirlik ve model
@@ -267,10 +270,14 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     ? await turn.sql(bounded, (executor) => readReportScopeRoster(executor, scope, { maxRows: MAX_ROSTER_OPTIONS, mode: 'admin_catalog' }))
     : rosterResult;
   const eligiblePeople = admin ? catalog.members.filter((member) => member.sicil !== sicil) : managed;
+  const ordinals = studioPersonScopeOrdinals([...(self ? [self] : []), ...(executive || admin ? eligiblePeople : [])]);
   const people = collate(disambiguatePeople([
     ...(self?.name ? [{ deger: String(sicil), etiket: self.name, ust: 'Kendim' }] : [{ deger: String(sicil), etiket: 'Kendim', ust: null }]),
     ...(executive || admin ? eligiblePeople.filter((member) => member.name).map((member) => ({ deger: String(member.sicil), etiket: member.name, ust: member.team || member.unit || null })) : [])
-  ]));
+  ].map((person) => {
+    const ordinal = ordinals.get(Number(person.deger));
+    return ordinal ? { ...person, raporEtiketi: studioPersonScopeName(person.etiket, ordinal) } : person;
+  })));
   const projects = collate(projectResult.rows.map((row) => ({
     deger: canonicalActualId(row.ProjectId),
     etiket: String(row.ProjectName || row.ProjectCode || 'Adsız proje'),
@@ -370,7 +377,7 @@ async function revalidateEntry(entry, deps, signal) {
     signal?.throwIfAborted();
     if (serverContext?.sicil !== entry.sicil || serverContext?.consent !== entry.istek.notlar
       || (entry.yetkiDonemi != null && serverContext.authorizationEpoch !== entry.yetkiDonemi)) return 'yetki';
-    return evidenceDigest(evidencePackage, serverContext?.projectLabels) === entry.kanitOzeti ? 'ok' : 'kanit';
+    return evidenceDigest(evidencePackage, serverContext) === entry.kanitOzeti ? 'ok' : 'kanit';
   } catch (error) {
     if (isCancellation(error, signal)) throw error;
     if (error instanceof ServerPersistenceError && !(error instanceof AiError) && AUTH_CHANGE_CODES.has(error.code)) return 'yetki';
@@ -628,7 +635,7 @@ function draftView(entry, style, now) {
   }));
   const edited = new Set(editedSectionIds(entry.ozgunBelge, entry.belge));
   const presentation = buildExecutiveReportPresentation({
-    style, evidencePackage: entry.evidencePackage, plan: entry.plan, projectLabels: entry.projectLabels,
+    style, evidencePackage: entry.evidencePackage, plan: entry.plan, projectLabels: entry.projectLabels, personScopeOrdinal: entry.personScopeOrdinal,
     secenekler: { ...docxOptions(entry), ...(approved ? { onay: 'onaylandi', onayAni: entry.onay.an, taslakSurumu: entry.surum, duzenlenenBolumler: [...edited] } : {}) }
   });
   const planById = new Map(entry.plan.bolumler.map((section) => [section.kimlik, section]));
@@ -805,7 +812,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     stage('kanit', 'basladi');
     const { evidencePackage, serverContext } = await evidenceRequest(entryBase, deps, signal);
     const evidenceContext = {
-      ...entryBase, kanitOzeti: evidenceDigest(evidencePackage, serverContext?.projectLabels), yetkiDonemi: serverContext?.authorizationEpoch ?? null
+      ...entryBase, kanitOzeti: evidenceDigest(evidencePackage, serverContext), yetkiDonemi: serverContext?.authorizationEpoch ?? null
     };
     stage('kanit', 'tamamlandi');
     stage('plan', 'basladi');
@@ -859,6 +866,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       birim: preparer.birim,
       evidencePackage,
       projectLabels: serverContext?.projectLabels,
+      personScopeOrdinal: serverContext?.personScopeOrdinal,
       plan: written.plan,
       draft: written.draft,
       meta: written.meta,
@@ -1212,13 +1220,14 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
   const candidate = lookup(draftId, sicil, deps);
   if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'incelemeSurumu'].includes(key))) throw invalidRequest('govde');
   requireVersion(candidate, body);
+  const review = { incelemeSurumu: body.incelemeSurumu ?? candidate.incelemeSurumu };
   if (body.incelemeSurumu !== undefined) requireReviewVersion(candidate, body);
   if (!approvalValid(candidate)) throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   const [assets, logos] = await Promise.all([requireStudioAssets(deps), deps.loadLogos()]);
   const current = lookup(draftId, sicil, deps);
   const entry = requireValid(current, await revalidateEntry(current, deps, signal), deps, signal);
   requireVersion(entry, body);
-  if (body.incelemeSurumu !== undefined) requireReviewVersion(entry, body);
+  requireReviewVersion(entry, review);
   if (!approvalValid(entry)) throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   const { draft, editedSections } = applyStudioDocument({
     originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage
@@ -1228,6 +1237,7 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
     style: assets.style,
     evidencePackage: entry.evidencePackage,
     projectLabels: entry.projectLabels,
+    personScopeOrdinal: entry.personScopeOrdinal,
     headerLogoEnabled: assets.supportsHeaderLogo !== false,
     plan: entry.plan,
     draft,

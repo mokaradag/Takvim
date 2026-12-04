@@ -2,7 +2,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
-import { findStudioScrollContainer, formatApprovalTime, sectionNumber } from './studioModel.js';
+import { findStudioScrollContainer, formatApprovalTime, sectionNumber, studioPendingSections } from './studioModel.js';
 import { ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
 /**
@@ -16,9 +16,11 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const metaById = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const originalById = useMemo(() => new Map(draft.ozgun.bolumler.map((section) => [section.kimlik, section])), [draft.ozgun]);
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
-  const reviewable = sections.filter((section) => section.bloklar.length);
-  const reviewedCount = reviewable.filter((section) => metaById.get(section.kimlik)?.incelendi).length;
-  const firstPending = reviewable.find((section) => !metaById.get(section.kimlik)?.incelendi)?.kimlik ?? reviewable[0]?.kimlik;
+  const pendingSections = useMemo(() => studioPendingSections(doc, draft.belge), [doc, draft.belge]);
+  const isReviewed = (id) => !pendingSections.has(id) && Boolean(metaById.get(id)?.incelendi);
+  const reviewable = sections.filter((section) => section.bloklar.length || (pendingSections.has(section.kimlik) && metaById.get(section.kimlik)?.zorunlu));
+  const reviewedCount = reviewable.filter((section) => isReviewed(section.kimlik)).length;
+  const firstPending = reviewable.find((section) => !isReviewed(section.kimlik))?.kimlik ?? reviewable[0]?.kimlik;
   const [selected, setSelected] = useState(firstPending);
   const sectionSelection = useRef(0);
   const sectionHeadingRef = useRef(null);
@@ -37,9 +39,11 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   useEffect(() => { setMode('metin'); setShowEvidence(false); }, [selected]);
   useEffect(() => { setStatement(null); }, [statementKey]);
   useLayoutEffect(() => {
-    if (autoAdvance.current !== selected) return;
+    const advance = autoAdvance.current;
+    if (advance?.section !== selected) return;
     autoAdvance.current = null;
     const heading = sectionHeadingRef.current;
+    if (advance.origin && document.activeElement === advance.origin) heading?.focus({ preventScroll: true });
     const scroller = heading && findStudioScrollContainer(heading);
     if (!scroller) return;
     const headingBounds = heading.getBoundingClientRect();
@@ -52,26 +56,29 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
 
   const section = reviewable.find((item) => item.kimlik === selected) ?? reviewable[0];
   const meta = section ? metaById.get(section.kimlik) : null;
+  const unsaved = pendingSections.has(section?.kimlik);
+  const reviewed = isReviewed(section?.kimlik);
   const original = section ? originalById.get(section.kimlik) : null;
-  const canCompare = Boolean(meta?.duzenlendi && original);
+  const canCompare = Boolean((unsaved || meta?.duzenlendi) && original);
   const comparing = canCompare && mode === 'fark';
   const before = comparing ? richTextSectionText(original) : '';
   const after = comparing ? richTextSectionText(section) : '';
   const blocksChanged = comparing && JSON.stringify(original.bloklar) !== JSON.stringify(section.bloklar);
   useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
-  const claims = draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
+  const claims = unsaved ? [] : draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
   const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter(Boolean);
 
-  const toggleReviewed = async () => {
+  const toggleReviewed = async (event) => {
     if (!section || busy || readOnly) return;
+    const origin = event.currentTarget;
     const selection = sectionSelection.current;
     setBusy(true);
     try {
-      const saved = await onReviewed(section.kimlik, !meta.incelendi, draft.surum);
-      if (saved && !meta.incelendi && sectionSelection.current === selection) {
-        const next = reviewable.find((item) => item.kimlik !== section.kimlik && !metaById.get(item.kimlik)?.incelendi);
+      const saved = await onReviewed(section.kimlik, !reviewed, draft.surum);
+      if (saved && !reviewed && sectionSelection.current === selection) {
+        const next = reviewable.find((item) => item.kimlik !== section.kimlik && !isReviewed(item.kimlik));
         if (next) {
-          autoAdvance.current = next.kimlik;
+          autoAdvance.current = { section: next.kimlik, origin };
           setSelected(next.kimlik);
           setReviewAdvance(`Sıradaki bölüm: ${metaById.get(next.kimlik).baslik}`);
         }
@@ -109,14 +116,16 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
         <ol>
           {sections.map((item) => {
             const itemMeta = metaById.get(item.kimlik);
-            const empty = !item.bloklar.length;
+            const empty = !reviewable.includes(item);
+            const itemReviewed = isReviewed(item.kimlik);
             return <li key={item.kimlik}>
-              <button type="button" className={`ers-review-item${section?.kimlik === item.kimlik ? ' is-active' : ''}${itemMeta?.incelendi ? ' is-reviewed' : ''}`}
+              <button type="button" className={`ers-review-item${section?.kimlik === item.kimlik ? ' is-active' : ''}${itemReviewed ? ' is-reviewed' : ''}`}
                 onClick={() => { sectionSelection.current += 1; autoAdvance.current = null; setSelected(item.kimlik); setReviewAdvance(''); }}
                 disabled={empty} aria-current={section?.kimlik === item.kimlik ? 'true' : undefined}>
-                <span className="ers-review-check" aria-hidden="true">{itemMeta?.incelendi ? <Icons.Check size={12} /> : (sectionNumbers.get(item.kimlik) ?? '—')}</span>
+                <span className="ers-review-check" aria-hidden="true">{itemReviewed ? <Icons.Check size={12} /> : (sectionNumbers.get(item.kimlik) ?? '—')}</span>
                 <span className="ers-review-title">{itemMeta?.baslik}</span>
-                <span className="ers-review-tag">{empty ? 'Kaldırılacak' : itemMeta?.incelendi ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>
+                <span className="ers-review-tag">{pendingSections.has(item.kimlik) ? 'Kaydedilmedi'
+                  : empty ? 'Kaldırılacak' : itemReviewed ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>
               </button>
             </li>;
           })}
@@ -126,8 +135,9 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
       {section && meta && <article className="ers-review-card" aria-labelledby="ers-review-section-title">
         <header className="ers-review-card-head">
           <div>
-            <span className="ers-review-kicker">{meta.duzenlendi ? 'Yönetici tarafından düzenlenmiş anlatı' : 'Bilgin tarafından yazılmış anlatı (model taslağı)'}</span>
-            <h4 id="ers-review-section-title" ref={sectionHeadingRef}>{meta.baslik}</h4>
+            <span className="ers-review-kicker">{unsaved ? 'Yönetici düzenledi · Kaydedilmedi'
+              : meta.duzenlendi ? 'Yönetici tarafından düzenlenmiş anlatı' : 'Bilgin tarafından yazılmış anlatı (model taslağı)'}</span>
+            <h4 id="ers-review-section-title" ref={sectionHeadingRef} tabIndex={-1}>{meta.baslik}</h4>
           </div>
           {canCompare && <div className="ers-segmented ers-segmented-sm" role="radiogroup" aria-label="Görünüm">
             <label className={`ers-segment${mode === 'metin' ? ' is-active' : ''}`}><input type="radio" name="ers-review-mode" checked={mode === 'metin'} onChange={() => setMode('metin')} /><span>Güncel metin</span></label>
@@ -171,8 +181,8 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
         </section>
         <footer className="ers-review-card-foot">
           {!readOnly && !approved && <button type="button" className="btn" onClick={onEdit}><Icons.Edit size={14} aria-hidden="true" /> Düzenle</button>}
-          <button type="button" className={`ers-review-toggle${meta.incelendi ? ' is-on' : ''}`} onClick={toggleReviewed} disabled={readOnly} aria-disabled={busy || undefined} aria-pressed={meta.incelendi}>
-            {meta.incelendi ? <><Icons.Check size={15} aria-hidden="true" /> İncelendi</> : 'Bu bölümü inceledim'}
+          <button type="button" className={`ers-review-toggle${reviewed ? ' is-on' : ''}`} onClick={toggleReviewed} disabled={readOnly} aria-disabled={busy || undefined} aria-pressed={reviewed}>
+            {reviewed ? <><Icons.Check size={15} aria-hidden="true" /> İncelendi</> : 'Bu bölümü inceledim'}
           </button>
         </footer>
       </article>}

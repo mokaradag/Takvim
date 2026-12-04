@@ -1138,8 +1138,9 @@ test('logolu üst bilgi görünür sekmeyle ayrılan metni dönem yer tutucusu o
   });
   const { parts } = render('S07', { reportTemplate, logolar: { acikZemin: syntheticLogo() } });
   const header = xmlOf(parts, 'word/header1.xml');
-  assert.ok(all(header, 'w:r').some((run) => child(run, 'w:tab') && all(run, 'w:t').length === 2));
-  assert.doesNotMatch(text(parts, 'word/header1.xml'), /\{\{DONEM\}\}/u);
+  const split = all(header, 'w:r').find((run) => child(run, 'w:tab') && all(run, 'w:t').length === 2);
+  assert.ok(split);
+  assert.deepEqual(all(split, 'w:t').map((node) => node.textContent), ['{{DO', 'NEM}}']);
   assert.equal(all(header, 'wp:docPr').length, 1);
 });
 

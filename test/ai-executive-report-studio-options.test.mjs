@@ -7,6 +7,8 @@ const { loadStudioOptions } = await import('../src/server/ai/report/reportStudio
 const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
 const { loadAuthorizationContext } = await import('../src/server/authorization/loadAuthorizationContext.js');
 const { AI_TOOL_REPORT_SCOPE_ROSTER_SQL } = await import('../src/server/ai/tools/rota/rotaToolQueries.js');
+const { readReportScopeRoster } = await import('../src/server/ai/tools/rota/rotaToolStore.js');
+const { createToolTurnContext } = await import('../src/server/ai/tools/toolContext.js');
 
 const { ADMIN, CAN, MERT, YONETICI } = REPORT_BENCH_USERS;
 
@@ -63,6 +65,22 @@ test('müdürlük ve birim seçicileri Unicode kenar boşlukları olan üyeleri 
       `CASE WHEN labelStart.${field} > 0 THEN SUBSTRING(r.${field} COLLATE Latin1_General_100_BIN2,`
     ));
   }
+});
+
+test('adlandırılmış ekip sınaması sondaki ASCII boşluğunu SQL Server gibi karşılaştırır', async () => {
+  await withStudioStack({}, async ({ deps, stack }) => {
+    stack.db.people.find(({ Sicil }) => Sicil === CAN).Team = 'Planlama';
+    stack.db.people.find(({ Sicil }) => Sicil === MERT).Team = 'planlama';
+    const signal = AbortSignal.timeout(5000);
+    const turn = createToolTurnContext({ sicil: YONETICI, now: deps.now() });
+    turn.beginRound();
+    const { scope } = await turn.authorization(signal);
+    const read = (text) => turn.sql(signal, (executor) =>
+      readReportScopeRoster(executor, scope, { mode: 'named_team', includeSelf: false, text }));
+    assert.deepEqual([...new Set((await read('Planlama ')).members.map(({ sicil }) => sicil))], [CAN]);
+    assert.deepEqual((await read(' Planlama')).members, []);
+    assert.deepEqual((await read('Planlama\u00a0')).members, []);
+  });
 });
 
 test('kesik kadroda büyük örgüt yolları elenir ve küçük alt kapsamlar ile ayrı ekip yazımları korunur', async () => {

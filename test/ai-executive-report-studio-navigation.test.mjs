@@ -1054,7 +1054,7 @@ test('kanıtı değişen onaylı taslak incelenebilir ve aşama tamamlanmış g�
 
 test('üretim canlı bölgesi yalnızca sunucunun başladığını bildirdiği ilk aşamayı duyurur', () => {
   const config = defaultStudioConfig();
-  const generation = { startedAt: Date.now(), stages: {} };
+  const generation = { startedAt: performance.now(), stages: {} };
   const view = mountComponent(StudioGenerating, { config, generation });
   const status = (output) => {
     const { props } = findElement(output, (node) => node.props?.className === 'ers-generating-lede');
@@ -1489,5 +1489,92 @@ test('kabul edilen üretim erken bulunamadığında aynı taslak daha sonra yeni
     await retry();
     assert.equal(studio.stage(), 'duzenle');
     assert.equal(studio.get('onDocChange').draft.kimlik, taslak.kimlik);
+  });
+});
+
+test('gezinmeden sonra geç tamamlanan ilk yazım yerel ikinci düzenlemeyi çakışmaya düşürmez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const draftId = initial.kimlik;
+    const versions = [];
+    let delayed;
+    let failedReads = 0;
+    const studio = studioClient(t, 'gec-tamamlanan-kayit', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draftId }] });
+      if (init.method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        versions.push(body.surum);
+        if (versions.length === 1) {
+          delayed = body;
+          failedReads = 2;
+          return Response.json({}, { status: 503 });
+        }
+        if (versions.length === 2) {
+          await saveStudioDraft({ deps, draftId, body: delayed });
+          return failureResponse('STUDIO_VERSION_CONFLICT', 409);
+        }
+        return Response.json({ durum: await saveStudioDraft({ deps, draftId, body }) });
+      }
+      if (failedReads > 0) {
+        failedReads -= 1;
+        return Response.json({}, { status: 503 });
+      }
+      return Response.json({ taslak: await readStudioDraft({ deps, draftId }) });
+    });
+    await setImmediate();
+    const edit = (text) => {
+      const workspace = studio.get('onDocChange');
+      const doc = structuredClone(workspace.doc);
+      doc.bolumler[0].bloklar[0].parcalar[0].metin = text;
+      workspace.onDocChange(doc);
+      return doc;
+    };
+    edit('Bağlantısı kesilen ilk yazım.');
+    assert.equal(await studio.get('onDocChange').flushSave(), null);
+    const second = edit('Geç yazımdan sonra korunacak metin.');
+    studio.remount();
+    await setImmediate();
+    assert.deepEqual(studio.get('onDocChange').doc, second);
+    assert.equal(studio.get('onDocChange').draft.surum, 1);
+    const saved = await studio.get('onDocChange').flushSave();
+    assert.deepEqual(versions, [1, 1, 2]);
+    assert.equal(saved.surum, 3);
+    assert.deepEqual(saved.belge, second);
+    assert.equal(studio.get('onDocChange').readOnly, false);
+  });
+});
+
+test('kabul edilmiş üretimin kurtarma eylemi gezinince önceki taslakla birlikte korunur', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const first = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const second = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    let production = 0;
+    let recoveryReads = 0;
+    const studio = studioClient(t, 'gezinilen-uretim', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts') && init.method === 'GET') return Response.json({ taslaklar: [{ kimlik: first.kimlik }] });
+      if (url.endsWith('/drafts')) {
+        production += 1;
+        return new Response(`event: kabul\ndata: ${JSON.stringify({ taslakKimligi: second.kimlik })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      if (url.endsWith(first.kimlik)) return Response.json({ taslak: first });
+      assert.ok(url.endsWith(second.kimlik));
+      return ++recoveryReads === 1 ? Response.json({}, { status: 503 }) : Response.json({ taslak: second });
+    });
+    await setImmediate();
+    studio.select('yapilandir');
+    await studio.get('onGenerate').onGenerate();
+    studio.remount();
+    await setImmediate();
+    assert.equal(studio.get('onDocChange').draft.kimlik, first.kimlik);
+    const notice = studio.find((node) => node.props?.action?.label === 'Bu üretimin taslağını denetle');
+    assert.ok(notice);
+    await notice.props.action.onClick();
+    assert.equal(studio.get('onDocChange').draft.kimlik, second.kimlik);
+    assert.equal(production, 1);
+    assert.equal(recoveryReads, 2);
   });
 });

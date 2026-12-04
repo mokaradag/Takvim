@@ -14,10 +14,10 @@ import { HeptagonMotion } from './StudioVisuals.jsx';
 
 export function StudioGenerating({ generation, onCancel, config }) {
   const reducedMotion = useReducedMotion();
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => performance.now());
   const cancelRef = useRef(null);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow(performance.now()), 1000);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => { cancelRef.current?.focus({ preventScroll: true }); }, []);

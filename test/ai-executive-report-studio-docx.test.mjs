@@ -219,7 +219,7 @@ test('önizleme: kartlar, tablo ve grafik değerleri ile grafik renkleri Word ç
       all(cell, 'w:t').map((text) => text.textContent).join('')
     ));
     assert.deepEqual(rows.slice(1, -1), view.sunum.tablo1.satirlar.map((row) => [row.proje, row.degerMetni, row.kapsam]));
-    assert.deepEqual(rows.at(-1).slice(1), [view.sunum.tablo1.toplam.degerMetni, view.sunum.tablo1.toplam.kapsam]);
+    assert.deepEqual(rows.at(-1), ['Kapsam Toplamı', view.sunum.tablo1.toplam.degerMetni, view.sunum.tablo1.toplam.kapsam]);
     const chartPart = [...parts.keys()].find((name) => /^word\/charts\/[^/]+\.xml$/u.test(name));
     assert.ok(chartPart);
     const chart = parseDocxXml(xml(chartPart), chartPart);
@@ -246,12 +246,21 @@ test('önizleme: kartlar, tablo ve grafik değerleri ile grafik renkleri Word ç
 
 test('Belge: düzenlenmeyen bölümün satır yapısı incelenen metne uyar', async () => {
   const gateway = studioGateway(({ messages }) => ({
-    text: writerResponseFor(messages, { paragraphText: () => 'Birinci satır.\nİkinci satır.' })
+    text: writerResponseFor(messages, { paragraphText: (section) => section.kimlik === 'yonetici_degerlendirmesi'
+      ? 'Birinci satır.\nİkinci satır.' : 'Başka bölümün metni.' })
   }));
   await withStudioStack({ gateway }, async ({ deps }) => {
     const { view, xml } = await approvedDocument(deps, CONFIG);
-    assert.equal(view.belge.bolumler[0].bloklar[0].parcalar[0].metin, 'Birinci satır. İkinci satır.');
-    assert.match(xml('word/document.xml'), /Birinci satır\. İkinci satır\./u);
+    const expected = 'Birinci satır. İkinci satır.';
+    assert.equal(view.belge.bolumler[0].bloklar[0].parcalar[0].metin, expected);
+    const doc = parseDocxXml(xml('word/document.xml'), 'word/document.xml');
+    const heading = all(doc, 'w:p').find((p) => all(p, 'w:t').some((node) => node.textContent === 'Yönetici Değerlendirmesi'));
+    assert.ok(heading);
+    const paragraph = all(doc, 'w:p').slice(all(doc, 'w:p').indexOf(heading) + 1)
+      .find((p) => all(p, 'w:t').some((node) => node.textContent.startsWith('Birinci satır.')));
+    assert.ok(paragraph);
+    assert.equal(all(paragraph, 'w:t').map((node) => node.textContent).join(''), expected);
+    assert.equal(all(paragraph, 'w:br').length, 0);
   });
 });
 
@@ -319,6 +328,79 @@ test('şablon ön denetimi proje tablosu, çizim parçaları ve kart stillerini 
   const badPalette = structuredClone(style);
   delete badPalette.palet.destek.camgobegi;
   assert.throws(() => validateExecutiveReportTemplate(template, badPalette), { code: 'REPORT_DOCX_STYLE_INVALID' });
+});
+
+test('şablonun eksik eksen rengi, yanlış kapsam toplamı ve başka bölüme taşınmış şekil başlığı reddedilir', async () => {
+  const { template, style } = await loadStudioAssets();
+  const badPalette = structuredClone(style);
+  delete badPalette.palet.tonlar.lacivert['20'];
+  assert.throws(() => validateExecutiveReportTemplate(template, badPalette), { code: 'REPORT_DOCX_STYLE_INVALID' });
+  const part = 'word/document.xml';
+  for (const [edit, reason] of [
+    [(xml) => xml.replace('Kapsam Toplamı', 'Satırların aritmetik toplamı'), 'ozet_tablosu'],
+    [(xml) => xml.replace(/(<w:p><w:pPr><w:pStyle w:val="Caption"\/><\/w:pPr>(?:(?!<\/w:p>)[\s\S])+?\{\{SEKIL_1_BASLIGI\}\}<\/w:t><\/w:r><\/w:p>)(<w:p><w:pPr><w:pStyle w:val="Heading1"\/><\/w:pPr><w:r><w:t(?: [^>]*)?>Proje Faaliyetleri ve İlerleme<\/w:t><\/w:r><\/w:p>)/u, '$2$1'), 'sekil_sablonu']
+  ]) {
+    const entries = readZipEntries(template);
+    const original = entries.get(part).toString();
+    const updated = edit(original);
+    assert.notEqual(updated, original);
+    entries.set(part, Buffer.from(updated));
+    assert.throws(() => validateExecutiveReportTemplate(writeOoxmlPackage([...entries]), style), { reason });
+  }
+});
+
+test('Word tablo sıra alanının biçimini korur ve ek tablonun önbellekteki numarasını günceller', async () => {
+  const assets = await loadStudioAssets();
+  const part = 'word/document.xml';
+  const entries = readZipEntries(assets.template);
+  const original = entries.get(part).toString();
+  const sequence = /(<w:fldSimple w:instr=" SEQ Tablo \\\* ARABIC ">)(<w:r>)(<w:t>1<\/w:t>)(<\/w:r><\/w:fldSimple>)/u;
+  const literal = original.replace(sequence, '<w:r>$3</w:r>');
+  assert.notEqual(literal, original);
+  entries.set(part, Buffer.from(literal));
+  assert.throws(() => validateExecutiveReportTemplate(writeOoxmlPackage([...entries]), assets.style), { reason: 'baslik_sira_alani' });
+  entries.set(part, Buffer.from(original.replace(sequence, '$1$2<w:rPr><w:b/></w:rPr>$3$4')));
+  const template = writeOoxmlPackage([...entries]);
+  validateExecutiveReportTemplate(template, assets.style);
+  await withStudioStack({}, async ({ deps }) => {
+    const config = { ...CONFIG,
+      istek: { ...CONFIG.istek, kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM', 'PRJ-PUSULA'] } },
+      sunum: { ...CONFIG.sunum, gorseller: 'ayrintili' } };
+    const { view, xml } = await approvedDocument({ ...deps, loadAssets: async () => ({ ...assets, template }) }, config);
+    assert.equal(view.sunum.ekler.sira, 2);
+    const doc = parseDocxXml(xml(part), part);
+    const fields = all(doc, 'w:fldSimple').filter((field) => attr(field, 'w:instr').includes('SEQ Tablo'));
+    assert.deepEqual(fields.map((field) => all(field, 'w:t')[0].textContent), ['1', '2']);
+    assert.ok(fields.every((field) => all(field, 'w:b').length === 1));
+  });
+});
+
+test('aynı adlı tekil proje ve kişi raporları önizlemede ve Word kapağında ayırt edilir', async () => {
+  await withStudioStack({}, async ({ deps, stack }) => {
+    const { CAN, MERT, DISARIDAN } = REPORT_BENCH_USERS;
+    const projects = ['PRJ-KUZEY', 'PRJ-MELTEM'];
+    for (const project of stack.db.projects.filter(({ ProjectCode }) => projects.includes(ProjectCode))) project.ProjectName = 'Pilot Proje';
+    for (const member of stack.db.people.filter(({ Sicil }) => [CAN, MERT, DISARIDAN].includes(Sicil))) {
+      Object.assign(member, { DisplayName: 'Ortak İsim', Team: 'Saha Ekibi' });
+    }
+    const options = await svc.loadStudioOptions({ deps });
+    for (const [tur, id, label] of [
+      ...projects.map((code) => ['proje', code, `Pilot Proje (${code}) Projesi`]),
+      ...[CAN, MERT].map((sicil) => ['kisi', String(sicil), `${options.kapsam.kisi.find(({ deger }) => deger === String(sicil)).raporEtiketi} (bireysel)`])
+    ]) {
+      const config = { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur, kimlikler: [id] } } };
+      const { view, xml } = await approvedDocument(deps, config);
+      assert.ok(label);
+      assert.equal(view.rapor.kapsam, label);
+      assert.ok(xml('word/document.xml').includes('>' + label + '<'));
+      for (const sicil of [CAN, MERT, DISARIDAN]) {
+        assert.ok(!xml('word/document.xml').includes('Sicil ' + sicil));
+      }
+    }
+    assert.deepEqual([CAN, MERT].map((sicil) =>
+      options.kapsam.kisi.find(({ deger }) => deger === String(sicil)).raporEtiketi),
+    ['Ortak İsim (eş ad 1)', 'Ortak İsim (eş ad 2)']);
+  });
 });
 
 test('üst bilgi sekmesi yalnızca üst bilgi logosu kullanılan kurulumda üretimden önce aranır', async () => {

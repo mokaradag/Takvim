@@ -223,6 +223,24 @@ function clampReportLimits(rawLimits = {}) {
   };
 }
 
+/** Yetkili kadroda eş adları, belgeye sicil taşımadan ayırır. */
+export function studioPersonScopeOrdinals(members) {
+  const groups = new Map();
+  for (const { sicil, name } of members) {
+    if (!name) continue;
+    const key = name.normalize('NFC');
+    const group = groups.get(key) ?? new Set();
+    group.add(sicil);
+    groups.set(key, group);
+  }
+  const ordinals = new Map();
+  for (const group of groups.values()) {
+    if (group.size < 2) continue;
+    [...group].sort((left, right) => left - right).forEach((sicil, index) => ordinals.set(sicil, index + 1));
+  }
+  return ordinals;
+}
+
 /**
  * İstek kapsamını güvenilir oturumun yetkili sınırları içinde çözer.
  * Yetkisiz, kesik veya belirsiz proje, kişi, ekip ya da örgüt birimi seçimini kapalı reddeder.
@@ -399,6 +417,14 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
       });
     }
     const isSelf = target.sicil === Number(auth.sicil);
+    let personScopeOrdinal = null;
+    if (studioTeamSelectors && numericPersonMatch != null && target.name && (auth.isExecutive || auth.isSystemAdmin)) {
+      // Aynı adın yetkili kadrodaki sırası yalnızca kapakta kullanılır. Sicil, kanıt ve belge dışındadır.
+      const namesakes = await turn.sql(signal, (executor) => readReportScopeRoster(executor, scope, {
+        maxRows: REPORT_SCOPE_ROSTER_MAX_ROWS, mode: 'person_name', includeSelf: true, text: target.name
+      }));
+      personScopeOrdinal = studioPersonScopeOrdinals(namesakes.members).get(target.sicil) ?? null;
+    }
     return {
       tur,
       projectIds: [],
@@ -408,6 +434,7 @@ async function resolveAuthorizedScope({ turn, auth, scope, signal, normalizedReq
       teamLevel: null,
       allowedAssigneeSicils: new Set([target.sicil]),
       targetPerson: target,
+      personScopeOrdinal,
       scopeSummary: null
     };
   }
@@ -1991,6 +2018,7 @@ export async function buildExecutiveReportEvidence({
       sicil: trustedSicil,
       authorizationEpoch: initialEpoch,
       consent: consentAtStart,
+      ...(resolvedScope.personScopeOrdinal ? { personScopeOrdinal: resolvedScope.personScopeOrdinal } : {}),
       projectAccessLevels: Object.freeze(
         [...projects.values()].map((project) => Object.freeze({
           projectId: project.projectId,

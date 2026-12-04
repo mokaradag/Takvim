@@ -689,6 +689,9 @@ test('tek eşleşmenin değiştirilmesi önceki yazımı geri almaz', async () =
     editor.dispatch(editor.state.tr.insertText('A', 1));
     assert.equal(replaceMatch(editor, findMatches(editor.state.doc, 'görev')[0], 'iş'), true);
     assert.equal(editor.state.doc.textContent, 'Aiş');
+    editor.dispatch(editor.state.tr.insertText('!', 4));
+    assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+    assert.equal(editor.state.doc.textContent, 'Aiş');
     assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
     assert.equal(editor.state.doc.textContent, 'Agörev');
   });
@@ -718,6 +721,22 @@ test('pano, ön biçimli satır işaretlerini ve iç içe listeden sonraki dış
       { tur: 'madde', parcalar: [{ metin: 'Alt A' }] },
       { tur: 'madde', parcalar: [{ metin: 'Alt B' }] },
       { tur: 'numara', parcalar: [{ metin: 'İki' }] }
+    ]);
+  });
+});
+
+test('yapıştırma ön biçimli satır sonlarını ve alt listeden sonraki metnin sırasını korur', async () => {
+  await withSectionEditor([], (editor, window) => {
+    editor.pasteHTML('<pre><strong>İlk satır<br>İkinci satır</strong></pre>'
+      + '<ol><li><p><em>Hazırlık</em></p><ul><li>Kontrol</li></ul><p><u>Onay</u></p></li><li>Teslim</li></ol>',
+    new window.Event('paste'));
+    assert.deepEqual(blocksFromDoc(editor.state.doc), [
+      { tur: 'paragraf', parcalar: [{ metin: 'İlk satır', kalin: true }] },
+      { tur: 'paragraf', parcalar: [{ metin: 'İkinci satır', kalin: true }] },
+      { tur: 'numara', parcalar: [{ metin: 'Hazırlık', italik: true }] },
+      { tur: 'madde', parcalar: [{ metin: 'Kontrol' }] },
+      { tur: 'numara', parcalar: [{ metin: 'Onay', alti_cizili: true }] },
+      { tur: 'numara', parcalar: [{ metin: 'Teslim' }] }
     ]);
   });
 });

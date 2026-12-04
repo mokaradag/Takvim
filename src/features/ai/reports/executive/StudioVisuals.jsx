@@ -26,6 +26,7 @@ export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title 
   const ink = dark ? '#FFFFFF' : COVER_NAVY;
   const soft = dark ? '#CCD6E7' : '#595959';
   const shownTitle = title.trim() || DEFAULT_REPORT_TITLE;
+  const shownSubtitle = subtitle?.trim() || scope;
   const wrapped = wrapWords(shownTitle, 22);
   const lines = wrapped.slice(0, 3);
   if (wrapped.length > lines.length) lines[2] = truncate(lines[2] + '…', 22);
@@ -60,7 +61,7 @@ export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title 
     <g>
       {lines.map((line, index) => <text key={line + index} x="22" y={108 + index * 15} fontSize="13" fontWeight="700" fill={ink} data-fit-cover="" lengthAdjust="spacingAndGlyphs">{line}</text>)}
     </g>
-    {(subtitle || scope) && <text x="22" y={112 + lines.length * 15} fontSize="6.2" fill={soft} data-fit-cover="" lengthAdjust="spacingAndGlyphs">{truncate(subtitle || scope, 46)}</text>}
+    {shownSubtitle && <text x="22" y={112 + lines.length * 15} fontSize="6.2" fill={soft} data-fit-cover="" lengthAdjust="spacingAndGlyphs">{truncate(shownSubtitle, 46)}</text>}
     <g transform={`translate(22 ${152 + lines.length * 6})`}>
       {[['Rapor Dönemi', period], ['Kapsam', scope]].map(([label, value], index) => <g key={label} transform={`translate(0 ${index * 13})`}>
         <text x="0" y="0" fontSize="4.6" fontWeight="700" fill={soft}>{label}</text>
@@ -183,7 +184,7 @@ export function ProtectedFrame({ title, reason = 'Sunucunun yetkili kayıtlardan
 export function KpiCards({ cards = [] }) {
   if (!cards.length) return null;
   return <ProtectedFrame title="Gösterge kartları">
-    <div className="ers-kpis" style={{ '--ers-kpi-count': cards.length }}>
+    <div className="ers-kpis">
       {cards.map((card) => <div key={card.name} className="ers-kpi" style={{ '--ers-kpi-accent': `#${card.renk}` }}>
         <span className="ers-kpi-value">{card.degerMetni}</span>
         <span className="ers-kpi-label">{card.etiket}</span>

@@ -265,7 +265,7 @@ export function setFindQuery(view, query, active = -1, literal = false) {
   view.dispatch(view.state.tr.setMeta(findKey, { query, active, literal }).setMeta('addToHistory', false));
 }
 
-function dispatchReplacement(view, transaction) {
+export function dispatchReplacement(view, transaction) {
   const before = view.state;
   view.dispatch(closeHistory(transaction));
   if (view.state === before) return false;
@@ -551,12 +551,23 @@ function flattenPastedLists(root) {
     const flattened = root.ownerDocument.createDocumentFragment();
     let outer = list.cloneNode(false);
     for (const item of items) {
-      outer.appendChild(item);
-      for (const nested of Array.from(item.children ?? []).filter(isListElement)) {
-        if (outer.hasChildNodes()) flattened.appendChild(outer);
-        flattened.appendChild(nested);
-        outer = list.cloneNode(false);
+      if (!Array.from(item.children ?? []).some(isListElement)) {
+        outer.appendChild(item);
+        continue;
       }
+      let segment = item.cloneNode(false);
+      for (const child of Array.from(item.childNodes)) {
+        if (!isListElement(child)) {
+          segment.appendChild(child);
+          continue;
+        }
+        if (segment.textContent.trim()) outer.appendChild(segment);
+        if (outer.hasChildNodes()) flattened.appendChild(outer);
+        flattened.appendChild(child);
+        outer = list.cloneNode(false);
+        segment = item.cloneNode(false);
+      }
+      if (segment.textContent.trim()) outer.appendChild(segment);
     }
     if (outer.hasChildNodes()) flattened.appendChild(outer);
     list.replaceWith(flattened);
@@ -573,7 +584,7 @@ export function transformPastedHTML(html, ownerDocument = document, onLimit) {
   const pendingBreaks = new WeakSet();
   const stack = Array.from(source.content.childNodes).reverse().map((node) => ({ node, target: output.content, marks: {} }));
   while (stack.length) {
-    const { node, target, marks } = stack.pop();
+    const { node, target, marks, preformatted } = stack.pop();
     if (node.nodeType === 3) {
       if (node.textContent.trim() && pendingBreaks.delete(target)) target.appendChild(ownerDocument.createTextNode(' '));
       appendMarkedText(target, node.textContent, marks);
@@ -582,7 +593,8 @@ export function transformPastedHTML(html, ownerDocument = document, onLimit) {
     if (node.nodeType !== 1 || node.namespaceURI !== 'http://www.w3.org/1999/xhtml' || PASTE_OMIT.has(node.localName)) continue;
     const tag = node.localName;
     if (tag === 'br') {
-      pendingBreaks.add(target);
+      if (preformatted) target.appendChild(ownerDocument.createTextNode('\n'));
+      else pendingBreaks.add(target);
       continue;
     }
     const style = node.style;
@@ -597,7 +609,7 @@ export function transformPastedHTML(html, ownerDocument = document, onLimit) {
     const container = PASTE_BLOCKS.has(blockTag) ? target.appendChild(ownerDocument.createElement(blockTag)) : target;
     if (container !== target) pendingBreaks.delete(target);
     for (let child = node.lastChild; child; child = child.previousSibling) {
-      stack.push({ node: child, target: container, marks: nextMarks });
+      stack.push({ node: child, target: container, marks: nextMarks, preformatted: preformatted || tag === 'pre' });
     }
   }
   for (const pre of output.content.querySelectorAll('pre')) {
@@ -620,6 +632,10 @@ export function transformPastedHTML(html, ownerDocument = document, onLimit) {
     }
   }
   flattenPastedLists(output.content);
+  if (output.content.querySelectorAll('li').length > MAX_PASTED_BLOCKS) {
+    onLimit?.();
+    return '';
+  }
   if (slice && output.content.firstElementChild) {
     // Yalnızca kendi şemamızın özniteliksiz liste bağlamını geri yükle.
     try {

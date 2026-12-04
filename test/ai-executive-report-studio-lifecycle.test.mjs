@@ -14,6 +14,7 @@ import { REPORT_EVIDENCE_TIMEOUT_MS } from '../src/domain/ai/report/reportReques
 
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
+const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
 const { findStudioDraft, removeStudioDraft, STUDIO_DRAFT_LIMITS, studioStoreStatus } = await import('../src/server/ai/report/reportStudioStore.js');
 const { applyStudioDocument } = await import('../src/server/ai/report/reportStudioDraft.js');
 const { writeExecutiveReportDraft } = await import('../src/server/ai/report/reportWriter.js');
@@ -1168,5 +1169,37 @@ test('Word indirmesi aynı belgeye verilen yeni onayı eski inceleme sürümüyl
     await rejects(svc.exportStudioDraft({ deps, draftId, body: { surum: first.surum, incelemeSurumu: first.incelemeSurumu } }), 'STUDIO_VERSION_CONFLICT');
     const document = await svc.exportStudioDraft({ deps, draftId, body: { surum: second.surum, incelemeSurumu: second.incelemeSurumu } });
     assert.equal(document.buffer.subarray(0, 2).toString('latin1'), 'PK');
+  });
+});
+
+test('inceleme sürümü gönderilmese de Word isteği başladığı andaki onaya bağlı kalır', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const draftId = view.kimlik;
+    const first = await approve(deps, draftId, await reviewAll(deps, draftId, view, view.belge.bolumler));
+    const started = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    const loading = svc.exportStudioDraft({ draftId, body: { surum: first.surum }, deps: {
+      ...deps, async loadAssets() {
+        started.resolve();
+        await resume.promise;
+        return loadStudioAssets();
+      }
+    } });
+    const rejected = rejects(loading, 'STUDIO_VERSION_CONFLICT');
+    try {
+      await awaitPhase(started, loading);
+      const changed = await svc.saveStudioDraft({ deps, draftId, body: {
+        surum: first.surum, incelemeSurumu: first.incelemeSurumu,
+        inceleme: [{ bolum: view.belge.bolumler[0].kimlik, incelendi: false }]
+      } });
+      const approved = await approve(deps, draftId, await reviewAll(deps, draftId, changed, view.belge.bolumler));
+      assert.equal(approved.surum, first.surum);
+      assert.ok(approved.incelemeSurumu > first.incelemeSurumu);
+    } finally {
+      resume.resolve();
+    }
+    await rejected;
+    assert.ok((await svc.exportStudioDraft({ deps, draftId, body: { surum: first.surum } })).buffer.length > 0);
   });
 });

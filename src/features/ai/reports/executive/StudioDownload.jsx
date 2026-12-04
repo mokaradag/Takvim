@@ -82,8 +82,8 @@ export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit })
         <li>Belge sunucuda saklanmaz; taslak en çok 60 dakika geçici olarak tutulur.</li>
       </ul>
       <div className="ers-download-actions">
-        <button type="button" className="btn" onClick={() => {
-          if (window.confirm('Metni düzenlerseniz mevcut onay düşer ve rapor yeniden incelenip onaylanmalıdır. Devam edilsin mi?')) onEdit();
+        <button type="button" className="btn" onClick={(event) => {
+          if (window.confirm('Metni düzenlerseniz mevcut onay düşer ve rapor yeniden incelenip onaylanmalıdır. Devam edilsin mi?')) onEdit(event);
         }}><Icons.Edit size={14} aria-hidden="true" /> Düzenlemeye dön</button>
         <button type="button" className="btn ghost" onClick={onNew}><Icons.Plus size={14} aria-hidden="true" /> Yeni rapor yapılandır</button>
       </div>

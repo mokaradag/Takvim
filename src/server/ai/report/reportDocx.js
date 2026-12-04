@@ -6,7 +6,7 @@ import {
   parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
 } from '../../../domain/ai/report/reportRequest.js';
 import { reportDraftMatchesPlan, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
-import { reportApprovalNote } from '../../../domain/ai/report/reportStudioConfig.js';
+import { reportAppendixAvailable, reportApprovalNote, studioPersonScopeName } from '../../../domain/ai/report/reportStudioConfig.js';
 import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSectionPlan.js';
 import { RICH_TEXT_BLOCK_TYPES, RICH_TEXT_LIMITS, RICH_TEXT_MARKS } from '../../../domain/ai/report/reportRichText.js';
 import {
@@ -256,11 +256,13 @@ const TEAM_SCOPE_LABELS = Object.freeze({
   directorate: 'Direktörlük düzeyindeki ekip'
 });
 
-function reportScope(pkg, names, completions) {
+function reportScope(pkg, names, completions, personScopeOrdinal) {
   const { tur, kimlikler } = pkg.istek.kapsam;
   const codes = kimlikler.map(evidenceText);
   if (tur === 'proje') {
-    const label = `${names.get(kimlikler[0])} Projesi`;
+    const name = names.get(kimlikler[0]);
+    const codeSuffix = ` (${codes[0]})`;
+    const label = `${name === codes[0] || name.includes(codeSuffix) ? name : name + codeSuffix} Projesi`;
     return { label: label.length <= 200 ? label : `${codes[0]} Projesi` };
   }
   if (tur === 'projeler') {
@@ -278,7 +280,7 @@ function reportScope(pkg, names, completions) {
   const folded = foldText(name);
   const teamAlias = tur === 'ekip' && Object.hasOwn(REPORT_TEAM_SCOPE_ALIASES, folded)
     ? TEAM_SCOPE_LABELS[REPORT_TEAM_SCOPE_ALIASES[folded]] : undefined;
-  const label = tur === 'kisi' ? `${name} (bireysel)` : teamAlias ?? name;
+  const label = tur === 'kisi' ? `${studioPersonScopeName(name, personScopeOrdinal)} (bireysel)` : teamAlias ?? name;
   return { label };
 }
 
@@ -534,6 +536,7 @@ const placeholdersOf = (xml) => [...xml.matchAll(/\{\{([A-Z0-9_]+)\}\}/gu)].map(
 const unescapeXml = (text) => text.replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&quot;/gu, '"').replace(/&amp;/gu, '&');
 const WORD_TEXT = /(<w:t(?:\s[^>]*)?>)([^<]*)(<\/w:t>)/gu;
 const visibleText = (xml) => unescapeXml([...xml.matchAll(WORD_TEXT)].map((match) => match[2]).join(''));
+const SCOPE_TOTAL_LABEL = 'Kapsam Toplamı';
 
 // Şablon parçalarının doğrudan çocuklarını bulur, özgün XML'i yalnızca düzenlenen özelliklerde değiştirir.
 function wordChildren(xml) {
@@ -574,6 +577,22 @@ function replaceHeading(xml, title) {
     placed = true;
     return open + content + close;
   });
+}
+
+function numberCaption(xml, kind, number) {
+  const fields = wordChildren(xml).filter(({ name }) => name === 'w:fldSimple');
+  const field = fields[0];
+  const instruction = field?.attributes['w:instr']?.trim().replace(/\s+/gu, ' ');
+  if (fields.length !== 1 || instruction !== ('SEQ ' + kind + ' \\* ARABIC')) {
+    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'baslik_sira_alani');
+  }
+  const fieldXml = elementXml(xml, field);
+  const runs = wordChildren(fieldXml);
+  if (!/^\d+$/u.test(visibleText(fieldXml)) || !runs.every(({ name }) => name === 'w:r')
+    || runs.some((run) => wordChildren(elementXml(fieldXml, run)).some(({ name }) => name !== 'w:rPr' && name !== 'w:t'))) {
+    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'baslik_sira_alani');
+  }
+  return replaceElement(xml, field, replaceHeading(fieldXml, String(number)));
 }
 
 function fillTokens(xml, values) {
@@ -1064,6 +1083,7 @@ function requireChartColours(style) {
     fail(REPORT_DOCX_ERROR_CODES.STYLE, 'sekil_1');
   }
   for (const key of ['geciken', 'yaklasan', 'diger']) paletteHex(style, colours[key]);
+  for (const key of ['metin', 'lacivert_20', 'ana_lacivert']) paletteHex(style, key);
   return colours;
 }
 
@@ -1257,6 +1277,9 @@ function projectTableLayout(templateTable) {
   for (const [row, tokens] of [[dataRow, ['SATIR_PROJE', 'SATIR_TAM', 'SATIR_KAPSAM']], [totalRow, [null, 'TOPLAM_TAM', 'TOPLAM_KAPSAM']]]) {
     const cells = wordChildren(row).filter(({ name }) => name === 'w:tc');
     if (cells.length !== tokens.length) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozet_tablosu');
+    if (row === totalRow && visibleText(elementXml(row, cells[0])).trim() !== SCOPE_TOTAL_LABEL) {
+      fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozet_tablosu');
+    }
     validateTemplateTokens(row, tokens.filter(Boolean));
     cells.forEach((cell, index) => validateTemplateTokens(elementXml(row, cell), tokens[index] ? [tokens[index]] : []));
   }
@@ -1537,7 +1560,7 @@ function preparationTime(value) {
  * @param {{ style: object, evidencePackage: object, plan: object, secenekler?: object }} input - Doğrulanmış girdiler.
  * @returns {object} Dondurulmuş sunum modeli.
  */
-export function buildExecutiveReportPresentation({ style, evidencePackage, plan, secenekler = {}, projectLabels }) {
+export function buildExecutiveReportPresentation({ style, evidencePackage, plan, secenekler = {}, projectLabels, personScopeOrdinal }) {
   requireStyle(style);
   const contract = validateEvidencePackageContract(evidencePackage);
   if (!contract.ok) fail(REPORT_DOCX_ERROR_CODES.EVIDENCE, 'kanit_paketi');
@@ -1545,7 +1568,7 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
   const pkg = evidencePackage;
   const options = requireOptions(secenekler, style, plan);
   const facts = buildFacts(pkg, projectLabels);
-  const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions);
+  const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions, personScopeOrdinal);
   const period = pkg.istek.donem;
   const periodLabel = formatRange(period.baslangic, period.bitis);
   const visualsEnabled = options.gorseller !== 'duzyazi_agirlikli';
@@ -1563,7 +1586,7 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
       notlar: projectTableNotes(pkg, facts)
     }
     : null;
-  const appendix = visualsEnabled && !options.ekleriKapat && (options.gorseller === 'ayrintili' || pkg.istek.ayrinti === 'kapsamli')
+  const appendix = !options.ekleriKapat && reportAppendixAvailable(options.gorseller, pkg.istek.ayrinti)
     ? appendixTaskRows(pkg, facts) : null;
   const deepFreeze = (value) => {
     if (value && typeof value === 'object') {
@@ -1669,8 +1692,15 @@ function readTemplateLayout(documentXml, style) {
   }
 
   const tablePr = /<w:tblPr><w:tblStyle w:val="BilginTablo"\/>[\s\S]*?<\/w:tblPr>/u.exec(documentXml)?.[0];
-  const tableCaption = blocks.find((block) => block.includes('{{TABLO_1_BASLIGI}}'));
+  const blockFor = (section, slot) => grouped.find(({ id }) => id === section)?.blocks
+    .find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === slot);
+  const tableCaption = blockFor('faaliyetler', 'TABLO_1_BASLIGI');
+  const figure = blockFor('one_cikan_gelismeler', 'SEKIL_1');
+  const figureCaption = blockFor('one_cikan_gelismeler', 'SEKIL_1_BASLIGI');
   if (!tablePr || !tableCaption) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'tablo_sablonu');
+  if (!figure || !figureCaption) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sekil_sablonu');
+  numberCaption(tableCaption, 'Tablo', 1);
+  numberCaption(figureCaption, 'Şekil', 1);
   return { bodyStart, bodyEnd, grouped, tablePr, tableCaption };
 }
 
@@ -1755,7 +1785,7 @@ export function validateExecutiveReportTemplate(template, style) {
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header) };
 }
 
-export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, headerLogoEnabled = true }) {
+export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true }) {
   requireStyle(style);
   if (!Buffer.isBuffer(template)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon');
   const contract = validateEvidencePackageContract(evidencePackage);
@@ -1766,7 +1796,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
   const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
   const facts = buildFacts(pkg, projectLabels);
-  const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions);
+  const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions, personScopeOrdinal);
   const subtitle = kunye.altBaslik == null ? scope : requireInputText(kunye.altBaslik, 200);
   const preparer = requireInputText(kunye.hazirlayan, 160);
   const unit = requireInputText(kunye.birim, 200, { optional: true });
@@ -1821,11 +1851,10 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   let coverApplied = false;
   const renderedSections = [];
   const out = [];
-  const caption = (number, text) => fill(tableCaption, 'TABLO_1_BASLIGI', text)
-    .replace(/(<w:fldSimple w:instr=" SEQ Tablo \\\* ARABIC "><w:r(?:\s[^>]*)?><w:t(?:\s[^>]*)?>)\d+(<\/w:t>)/u, `$1${number}$2`);
+  const caption = (number, text) => fill(numberCaption(tableCaption, 'Tablo', number), 'TABLO_1_BASLIGI', text);
 
   // Ek görev tablosu: ayrıntılı görsel tercihi ya da kapsamlı ayrıntı; düzyazı ağırlıklı tercihte ve kapatılmışsa yoktur.
-  const appendix = visualsEnabled && !options.ekleriKapat && (options.gorseller === 'ayrintili' || pkg.istek.ayrinti === 'kapsamli')
+  const appendix = !options.ekleriKapat && reportAppendixAvailable(options.gorseller, pkg.istek.ayrinti)
     ? appendixTaskRows(pkg, facts) : null;
   const hasAppendix = Boolean(appendix?.rows.length);
 
@@ -1951,8 +1980,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         case 'SEKIL_1_BASLIGI': {
           if (!group.chart) break;
           const partial = group.chart.kismi ? '; yalnızca görünür görevler' : '';
-          out.push(fill(block, name, `Açık görevlerin termin durumu (rapor dönemi: ${periodLabel}; veri anı: ${formatInstant(pkg.veri_ani)}; toplam ${NUMBER.format(group.chart.toplam)} açık görev${partial})`)
-            .replace(/(<w:fldSimple w:instr=" SEQ Şekil \\\* ARABIC "><w:r(?:\s[^>]*)?><w:t(?:\s[^>]*)?>)\d+(<\/w:t>)/u, `$1${figureNumber}$2`));
+          out.push(fill(numberCaption(block, 'Şekil', figureNumber), name,
+            `Açık görevlerin termin durumu (rapor dönemi: ${periodLabel}; veri anı: ${formatInstant(pkg.veri_ani)}; toplam ${NUMBER.format(group.chart.toplam)} açık görev${partial})`));
           break;
         }
         case 'TABLO_1_BASLIGI':

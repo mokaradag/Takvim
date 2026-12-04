@@ -1,4 +1,5 @@
-import { describeStudioConfigError, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
 
 /**
  * Yönetici Rapor Stüdyosu arayüz modeli (saf; tarayıcı API'si kullanmaz).
@@ -28,10 +29,10 @@ export const GENERATION_STAGES = Object.freeze([
  * Hangi aşamaya geçilebileceği: yapılandırma her zaman açık; düzenleme ve inceleme geçerli bir taslak ister;
  * indirme yalnızca sunucunun bildirdiği geçerli onayla açılır. Üretim sürerken yalnızca Oluştur görünür.
  */
-export function stageAvailability({ draft = null, generating = false, blocked = false, readOnly = false } = {}) {
-  const hasDraft = Boolean(draft) && !blocked;
+export function stageAvailability({ draft = null, generating = false, blocked = false, readOnly = false, restoring = false } = {}) {
+  const hasDraft = Boolean(draft) && !blocked && !restoring;
   return {
-    yapilandir: !generating,
+    yapilandir: !generating && !restoring,
     olustur: generating,
     duzenle: hasDraft && !generating,
     incele: hasDraft && !generating,
@@ -121,8 +122,20 @@ export function findStudioScrollContainer(element) {
   return parent;
 }
 
-export function limitStudioText(text, max) {
-  return Array.from(text.normalize('NFC')).slice(0, max).join('');
+export function limitStudioText(text, max, fallback) {
+  const normalized = text.normalize('NFC');
+  const characters = Array.from(normalized);
+  return characters.length <= max ? normalized : fallback === undefined ? characters.slice(0, max).join('') : fallback;
+}
+
+export function studioPendingSections(doc, savedDoc) {
+  if (doc === savedDoc) return new Set();
+  const savedSections = new Map((savedDoc?.bolumler ?? []).map((section) => [section.kimlik, section]));
+  return new Set(doc.bolumler.filter((section) => {
+    const saved = savedSections.get(section.kimlik);
+    const highlight = section.one_cikan_tespit?.normalize('NFC').trim() || null;
+    return saved && richTextSectionKey(saved) !== richTextSectionKey({ ...section, one_cikan_tespit: highlight });
+  }).map(({ kimlik }) => kimlik));
 }
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -142,6 +155,7 @@ export function formatDayRange(start, end) {
 export function studioScopeLabel(choices, value) {
   const choice = choices.find((option) => option.deger === value);
   if (!choice) return value;
+  if (choice.raporEtiketi) return choice.raporEtiketi;
   if (choices.some((option) => option !== choice && option.etiket === choice.etiket)) {
     return `${choice.etiket} (${choice.ust ?? value})`;
   }
@@ -160,6 +174,8 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
   if (selection?.oncelik && selection.oncelik !== 'tum') selectionParts.push(STUDIO_LABELS.oncelik[selection.oncelik]);
   if (selection?.odaklar?.length) selectionParts.push(selection.odaklar.map((lens) => STUDIO_LABELS.odaklar[lens]).join(', '));
   const partialProject = choices.some((choice) => choice.erisim === 'kismi' && request.kapsam.kimlikler.includes(choice.deger));
+  const appendix = !reportAppendixAvailable(config?.sunum?.gorseller, request.ayrinti)
+    ? 'Ekler uygulanmaz' : config?.sunum?.ekler === false ? 'Ekler kapalı' : 'Ekler, uygun görev varsa';
   return [
     { kimlik: 'tur', etiket: 'Rapor', deger: `${STUDIO_LABELS.raporTuru[request.rapor_turu] ?? '—'}${period ? ` · ${formatDayRange(period.baslangic, period.bitis)}` : ''}` },
     { kimlik: 'kapsam', etiket: 'Kapsam', deger: scopeType ? `${STUDIO_LABELS.kapsam[scopeType]}${scopeLabels.length ? `: ${scopeLabels.slice(0, 3).join(', ')}${scopeLabels.length > 3 ? ` +${scopeLabels.length - 3}` : ''}` : ''}${partialProject ? ' · Kısmi projelerde yalnızca görünür görevler' : ''}` : 'Seçilmedi' },
@@ -169,7 +185,7 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
     { kimlik: 'notlar', etiket: 'Görev notları', deger: request.notlar === 'dahil' ? 'Dahil (rıza verildi)' : 'Hariç' },
     { kimlik: 'karsilastirma', etiket: 'Karşılaştırma', deger: STUDIO_LABELS.karsilastirma[request.karsilastirma ?? 'yok']
       + (comparison ? ` · ${formatDayRange(comparison.baslangic, comparison.bitis)}` : '') },
-    { kimlik: 'sunum', etiket: 'Sunum', deger: `${STUDIO_LABELS.gorseller[config?.sunum?.gorseller ?? 'temel']} · ${STUDIO_LABELS.kapak[config?.sunum?.kapak ?? 'koyu']}` }
+    { kimlik: 'sunum', etiket: 'Sunum', deger: `${STUDIO_LABELS.gorseller[config?.sunum?.gorseller ?? 'temel']} · ${STUDIO_LABELS.kapak[config?.sunum?.kapak ?? 'koyu']} · ${appendix}` }
   ];
 }
 

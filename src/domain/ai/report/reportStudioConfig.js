@@ -54,6 +54,15 @@ export function reportApprovalNote(approved, editedCount = 0) {
 export const STUDIO_TITLE_MAX_CHARS = 160;
 export const STUDIO_SUBTITLE_MAX_CHARS = 200;
 
+/** Ek görev tablosuna izin veren sunum ve ayrıntı birleşimleri. */
+export function reportAppendixAvailable(gorseller, ayrinti) {
+  return gorseller !== 'duzyazi_agirlikli' && (gorseller === 'ayrintili' || ayrinti === 'kapsamli');
+}
+
+export function studioPersonScopeName(name, ordinal) {
+  return ordinal ? `${name} (eş ad ${ordinal})` : name;
+}
+
 /**
  * Ayrıntı düzeyinin kanıt önceliklendirmesine gerçek etkisi: anlatı için pakete alınabilecek en çok görev ve not.
  * Toplu ölçüler bu sınırdan etkilenmez; kısa raporda daha az ama daha önemli kanıt yazara gider.

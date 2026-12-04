@@ -12,6 +12,7 @@ import {
   REPORT_PROSE_STYLES
 } from '../../../../domain/ai/report/reportEditorial.js';
 import {
+  reportAppendixAvailable,
   STUDIO_LABELS,
   STUDIO_OPTIONS,
   STUDIO_PRESETS,
@@ -36,6 +37,25 @@ const SHORT_TEXT_ERROR = 'Görünmez veya desteklenmeyen karakterleri kaldırın
 function update(config, path, value) {
   const [layer, key] = path;
   return { ...config, [layer]: { ...config[layer], [key]: value } };
+}
+
+function useStudioTextEdit(previous, limit, onChange) {
+  const [rejectedValue, setRejectedValue] = useState(null);
+  const rejected = rejectedValue === previous;
+  const change = (event) => {
+    const input = event.target;
+    const next = limitStudioText(input.value.replace(/[\r\n]+/gu, ' '), limit, null);
+    if (next !== null) {
+      setRejectedValue(null);
+      onChange(next);
+      return;
+    }
+    const position = Math.max(0, (input.selectionStart ?? input.value.length) - (input.value.length - previous.length));
+    input.value = previous;
+    input.setSelectionRange(position, position);
+    setRejectedValue(previous);
+  };
+  return { change, rejected };
 }
 
 export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, busy, now }) {
@@ -195,9 +215,9 @@ function PeriodField({ today, config, onChange, error, resolved }) {
       </button>)}
     </div>
     {request.rapor_turu === 'ozel' && <div className="ers-range">
-      <label><span>Başlangıç</span><input type="date" value={request.donem?.baslangic ?? ''}
+      <label><span>Başlangıç</span><input type="date" aria-label="Raporlama dönemi başlangıcı" value={request.donem?.baslangic ?? ''}
         onChange={(event) => onChange(update(config, ['istek', 'donem'], { ...request.donem, baslangic: event.target.value }))} /></label>
-      <label><span>Bitiş</span><input type="date" value={request.donem?.bitis ?? ''}
+      <label><span>Bitiş</span><input type="date" aria-label="Raporlama dönemi bitişi" value={request.donem?.bitis ?? ''}
         onChange={(event) => onChange(update(config, ['istek', 'donem'], { ...request.donem, bitis: event.target.value }))} /></label>
     </div>}
   </Field>;
@@ -208,7 +228,8 @@ function ScopeField({ options, config, onChange, disabled }) {
   const scopes = options.kapsam ?? {};
   const available = SCOPE_ORDER.filter((type) => scopes[type]?.length);
   const scope = config.istek.kapsam ?? { tur: available[0], kimlikler: [] };
-  const choices = (scopes[scope.tur] ?? []).map((option) => ({ value: option.deger, label: option.etiket, description: [option.ust, option.erisim === 'kismi' ? 'Yalnızca görünür görevler' : null].filter(Boolean).join(' · ') || undefined }));
+  const choices = (scopes[scope.tur] ?? []).map((option) => ({ value: option.deger, label: option.etiket,
+    description: [option.ust, option.raporEtiketi, option.erisim === 'kismi' ? 'Yalnızca görünür görevler' : null].filter(Boolean).join(' · ') || undefined }));
   const setType = (tur) => {
     const first = scopes[tur]?.[0]?.deger;
     const bothProjectTypes = ['proje', 'projeler'].includes(tur) && ['proje', 'projeler'].includes(scope.tur);
@@ -235,9 +256,13 @@ function ScopeField({ options, config, onChange, disabled }) {
     </div>
     {multi && <ul className="ers-token-list" aria-label="Seçili projeler">
       {[...selected].map((value) => {
-        const label = projectLabel(value);
+        const project = scopes[scope.tur]?.find((option) => option.deger === value);
+        const partial = project?.erisim === 'kismi';
+        const label = projectLabel(value) + (partial ? ' · Yalnızca görünür görevler' : '');
         return <li key={value} className="ers-token">
-          <span>{label}</span>
+          {project?.ust && <span className="ers-token-code">{project.ust}</span>}
+          <span className="ers-token-name" title={label}>{project?.etiket ?? label}</span>
+          {partial && <small title="Yalnızca görünür görevler">Kısmi</small>}
           <button type="button" aria-label={`${label} projesini çıkar`}
             onClick={() => onChange(update(config, ['istek', 'kapsam'], { tur: 'projeler', kimlikler: [...selected].filter((item) => item !== value) }))}>
             <Icons.Close size={12} />
@@ -301,6 +326,7 @@ function NarrativeField({ config, onChange }) {
   const request = config.istek;
   const text = config.yazim.yonetici_istegi ?? '';
   const invalidText = !normalizeUntrustedShortText(text, REPORT_EDITORIAL_REQUEST_MAX_CHARS).ok;
+  const edit = useStudioTextEdit(text, REPORT_EDITORIAL_REQUEST_MAX_CHARS, (value) => onChange(update(config, ['yazim', 'yonetici_istegi'], value)));
   return <fieldset className="ers-group">
     <legend>Anlatı odağı ve okur</legend>
     <Field label="Yönetim odağı" id={`${id}-odak`} hint="Risk ve gecikme her durumda Yönetici Değerlendirmesi'nde anılır">
@@ -326,10 +352,11 @@ function NarrativeField({ config, onChange }) {
       <span className="ers-field-head"><span className="ers-field-label">Ek editoryal istek (isteğe bağlı)</span>
         <span className="ers-field-hint">{Array.from(text).length}/{REPORT_EDITORIAL_REQUEST_MAX_CHARS}</span></span>
       <textarea className="ers-textarea" rows={3} value={text}
-        aria-invalid={invalidText || undefined} aria-describedby={invalidText ? `${id}-istek-hata` : undefined}
+        aria-invalid={invalidText || undefined} aria-describedby={invalidText || edit.rejected ? `${id}-istek-hata` : undefined}
         placeholder="Örn. Kuzey hattındaki koordinasyon ihtiyacını daha görünür anlat."
-        onChange={(event) => onChange(update(config, ['yazim', 'yonetici_istegi'], limitStudioText(event.target.value.replace(/[\r\n]+/gu, ' '), REPORT_EDITORIAL_REQUEST_MAX_CHARS)))} />
-      {invalidText && <small className="ers-field-error" id={`${id}-istek-hata`}>{SHORT_TEXT_ERROR}</small>}
+        onChange={edit.change} />
+      {(invalidText || edit.rejected) && <small className="ers-field-error" id={`${id}-istek-hata`} role="status">
+        {invalidText ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}
       <small className="ers-hint">Yalnızca üslup ve vurguya uygulanır; kanıt, sayı, yetki ve zorunlu açıklamaları değiştiremez.</small>
     </label>
   </fieldset>;
@@ -364,9 +391,9 @@ function SectionsField({ config, onChange, error }) {
         items={STUDIO_OPTIONS.karsilastirmalar.slice().sort((a, b) => (a === 'yok' ? -1 : b === 'yok' ? 1 : 0)).map((value) => ({ value, label: STUDIO_LABELS.karsilastirma[value] }))}
         onChange={setComparison} />
       {request.karsilastirma === 'ozel_donem' && <div className="ers-range">
-        <label><span>Başlangıç</span><input type="date" value={request.karsilastirma_donemi?.baslangic ?? ''}
+        <label><span>Başlangıç</span><input type="date" aria-label="Karşılaştırma dönemi başlangıcı" value={request.karsilastirma_donemi?.baslangic ?? ''}
           onChange={(event) => onChange(update(config, ['istek', 'karsilastirma_donemi'], { ...request.karsilastirma_donemi, baslangic: event.target.value }))} /></label>
-        <label><span>Bitiş</span><input type="date" value={request.karsilastirma_donemi?.bitis ?? ''}
+        <label><span>Bitiş</span><input type="date" aria-label="Karşılaştırma dönemi bitişi" value={request.karsilastirma_donemi?.bitis ?? ''}
           onChange={(event) => onChange(update(config, ['istek', 'karsilastirma_donemi'], { ...request.karsilastirma_donemi, bitis: event.target.value }))} /></label>
       </div>}
     </Field>
@@ -390,6 +417,11 @@ function PresentationField({ config, onChange }) {
   const subtitle = config.kunye?.alt_baslik ?? '';
   const invalidTitle = !normalizeUntrustedShortText(title, STUDIO_TITLE_MAX_CHARS).ok;
   const invalidSubtitle = !normalizeUntrustedShortText(subtitle, STUDIO_SUBTITLE_MAX_CHARS).ok;
+  const editTitle = useStudioTextEdit(title, STUDIO_TITLE_MAX_CHARS, (value) => onChange(update(config, ['kunye', 'baslik'], value)));
+  const editSubtitle = useStudioTextEdit(subtitle, STUDIO_SUBTITLE_MAX_CHARS, (value) => onChange(update(config, ['kunye', 'alt_baslik'], value)));
+  const appendixAvailable = reportAppendixAvailable(sunum.gorseller, config.istek.ayrinti);
+  const appendixDescription = sunum.gorseller === 'duzyazi_agirlikli' ? 'Anlatı odaklı sunumda ekler yer almaz.'
+    : 'Veri zengin sunumda veya kapsamlı ayrıntıda uygun görev varsa ek görev tablosu eklenir.';
   return <fieldset className="ers-group">
     <legend>Sunum ve kapak</legend>
     <Field label="Görsel sunum" id={id}>
@@ -401,7 +433,7 @@ function PresentationField({ config, onChange }) {
         </label>)}
       </div>
     </Field>
-    <ToggleField label="Ekler" description="Veri zengin sunumda ya da kapsamlı ayrıntıda görev tablosu Ekler'e alınır." checked={sunum.ekler !== false}
+    <ToggleField label="Ekler" description={appendixDescription} checked={appendixAvailable && sunum.ekler !== false} disabled={!appendixAvailable}
       onChange={(value) => onChange(update(config, ['sunum', 'ekler'], value))} />
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
@@ -416,16 +448,18 @@ function PresentationField({ config, onChange }) {
       <label className="ers-field">
         <span className="ers-field-label">Kapak başlığı</span>
         <input className="ers-input" type="text" placeholder={DEFAULT_REPORT_TITLE} value={title}
-          aria-invalid={invalidTitle || undefined} aria-describedby={invalidTitle ? `${id}-baslik-hata` : undefined}
-          onChange={(event) => onChange(update(config, ['kunye', 'baslik'], limitStudioText(event.target.value, STUDIO_TITLE_MAX_CHARS)))} />
-        {invalidTitle && <small className="ers-field-error" id={`${id}-baslik-hata`}>{SHORT_TEXT_ERROR}</small>}
+          aria-invalid={invalidTitle || undefined} aria-describedby={invalidTitle || editTitle.rejected ? `${id}-baslik-hata` : undefined}
+          onChange={editTitle.change} />
+        {(invalidTitle || editTitle.rejected) && <small className="ers-field-error" id={`${id}-baslik-hata`} role="status">
+          {invalidTitle ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}
       </label>
       <label className="ers-field">
         <span className="ers-field-label">Alt başlık</span>
         <input className="ers-input" type="text" placeholder="Varsayılan: kapsam adı" value={subtitle}
-          aria-invalid={invalidSubtitle || undefined} aria-describedby={invalidSubtitle ? `${id}-alt-baslik-hata` : undefined}
-          onChange={(event) => onChange(update(config, ['kunye', 'alt_baslik'], limitStudioText(event.target.value, STUDIO_SUBTITLE_MAX_CHARS)))} />
-        {invalidSubtitle && <small className="ers-field-error" id={`${id}-alt-baslik-hata`}>{SHORT_TEXT_ERROR}</small>}
+          aria-invalid={invalidSubtitle || undefined} aria-describedby={invalidSubtitle || editSubtitle.rejected ? `${id}-alt-baslik-hata` : undefined}
+          onChange={editSubtitle.change} />
+        {(invalidSubtitle || editSubtitle.rejected) && <small className="ers-field-error" id={`${id}-alt-baslik-hata`} role="status">
+          {invalidSubtitle ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}
       </label>
     </div>
   </fieldset>;
@@ -451,9 +485,11 @@ function ModelField({ choices, config, onChange }) {
   </fieldset>;
 }
 
-function ToggleField({ label, description, checked, onChange }) {
-  return <button type="button" role="switch" aria-checked={checked} className={`toggle-field ers-toggle${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}>
+function ToggleField({ label, description, checked, onChange, disabled = false }) {
+  const id = useId();
+  return <button type="button" role="switch" aria-checked={checked} aria-labelledby={id}
+    aria-describedby={description ? `${id}-aciklama` : undefined} disabled={disabled} className={`toggle-field ers-toggle${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}>
     <span className="toggle-switch" aria-hidden="true"><span className="toggle-knob" /></span>
-    <span className="toggle-field-text"><strong>{label}</strong>{description && <small>{description}</small>}</span>
+    <span className="toggle-field-text"><strong id={id}>{label}</strong>{description && <small id={`${id}-aciklama`}>{description}</small>}</span>
   </button>;
 }

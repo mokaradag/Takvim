@@ -44,6 +44,7 @@ function isDraftView(draft, expectedId = null) {
   return draft?.sema === STUDIO_DRAFT_VIEW_SCHEMA && isDraftId(draft.kimlik)
     && (expectedId === null || expectedId === draft.kimlik)
     && Number.isSafeInteger(draft.surum) && draft.surum > 0
+    && Number.isSafeInteger(draft.incelemeSurumu) && draft.incelemeSurumu > 0
     && Number.isFinite(draft.kalanMs) && draft.kalanMs >= 0
     && draft.yapilandirma?.sema === STUDIO_CONFIG_SCHEMA
     && ['istek', 'yazim', 'sunum', 'kunye'].every((field) => isObject(draft.yapilandirma[field]))
@@ -99,7 +100,7 @@ async function writeDraftStatus(path, method, body, signal, timeoutMs) {
   if (!result.ok) return result;
   const status = result.durum;
   return Number.isSafeInteger(status.surum) && status.surum > 0
-    && Number.isSafeInteger(status.incelemeSurumu) && status.incelemeSurumu >= 0
+    && Number.isSafeInteger(status.incelemeSurumu) && status.incelemeSurumu > 0
     && ['taslak', 'onaylandi'].includes(status.durum)
     && Array.isArray(status.bolumler) && status.bolumler.every((section) => typeof section?.kimlik === 'string'
       && typeof section.duzenlendi === 'boolean' && typeof section.incelendi === 'boolean')
@@ -193,7 +194,7 @@ export async function downloadStudioDocument(draftId, surum, { signal, incelemeS
  * `signal`'ı kullanılır: bağlantı kapanınca sunucu kanıt sorgularını ve sağlayıcı çağrısını durdurur. Canlı tutma
  * yorumu ilerleme sayılmaz; `STUDIO_STREAM_INACTIVITY_MS` boyunca hiç bayt gelmezse bağlantı kopmuş sayılır.
  */
-export async function streamStudioGeneration(config, { signal, onStage = () => {} } = {}) {
+export async function streamStudioGeneration(config, { signal, onStage = () => {}, onAccepted } = {}) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal) {
@@ -272,7 +273,10 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
         if (controller.signal.aborted) return cancelledResult();
         let payload = null;
         try { payload = JSON.parse(data); } catch { payload = null; }
-        if (event === 'kabul' && draftId === null && isDraftId(payload?.taslakKimligi)) draftId = payload.taslakKimligi;
+        if (event === 'kabul' && draftId === null && isDraftId(payload?.taslakKimligi)) {
+          draftId = payload.taslakKimligi;
+          onAccepted?.(draftId);
+        }
         if (event === 'asama' && payload) onStage(payload);
         if (event === 'taslak') {
           return isDraftView(payload?.taslak, draftId) ? { ok: true, taslak: payload.taslak, measuredAt: performance.now() }
