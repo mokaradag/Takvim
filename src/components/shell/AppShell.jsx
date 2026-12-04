@@ -239,11 +239,11 @@ export default function AppShell() {
   useEffect(() => {
     setDemoReminderLink(session?.dataMode === 'demo' && Boolean(reminderNavigation(window.location.search)));
     if (session?.dataMode !== 'actual' || !workspaceRestored || modePickerOpen || welcomeVisible) return;
-    const destination = consumeReminderNavigation(window.location, window.history);
+    const destination = consumeReminderNavigation(window.location, window.history, { canOpenTaskList: currentUser?.id != null });
     if (!destination) return;
     if (!destination.hasTask) {
       selectWorkspace(null);
-      navigate('veri', 'my-tasks');
+      navigate('veri', { assigneeId: currentUser.id });
       return;
     }
     navigate('veri');
@@ -251,7 +251,7 @@ export default function AppShell() {
     const task = destination.taskId && allTasks.find((item) => resolveActualTaskId(item.id) === destination.taskId);
     if (task) openTask(task);
     else setReminderUnavailable(true);
-  }, [allTasks, modePickerOpen, navigate, openTask, selectWorkspace, session?.dataMode, welcomeVisible, workspaceRestored]);
+  }, [allTasks, currentUser?.id, modePickerOpen, navigate, openTask, selectWorkspace, session?.dataMode, welcomeVisible, workspaceRestored]);
 
   const toggleSidebarPin = () => {
     setSidebarPreference((current) => current.pinned
@@ -335,7 +335,6 @@ export default function AppShell() {
   }), [tasks.length, wbs.length, projects.length, people.length, workspaceMode]);
 
   const visibleNavItems = navigationItems(simpleMode, isSystemAdmin);
-  const reminderTasks = view === 'veri' && viewIntent === 'my-tasks';
 
   const renderView = () => {
     if (simpleMode && !SIMPLE_NAV_IDS.has(view) && !ADMIN_NAV_IDS.has(view)) return null;
@@ -570,7 +569,7 @@ export default function AppShell() {
         </header>
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı veya
             kip değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}
-        <TaskOrganizationFilterProvider>
+        <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
           {/* GENEL sayfalar çalışma alanı anahtarına bağlanmaz: proje ya da kip
               değişimi Sistem Yönetimi'ni yeniden bağlayıp açık sekmeyi, çekmeceyi
               ve süren isteği düşürürdü. */}
@@ -589,9 +588,7 @@ export default function AppShell() {
               Bağlantıdaki görev görüntülenemiyor.{' '}
               <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Kapat</button>
             </div>}
-            {reminderTasks ? <TaskOrganizationFilterProvider initialAssigneeId={currentUser?.id}>
-              {renderView()}
-            </TaskOrganizationFilterProvider> : renderView()}
+            {renderView()}
           </main>
         </TaskOrganizationFilterProvider>
       </div>

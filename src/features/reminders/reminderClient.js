@@ -28,11 +28,13 @@ export function loadReminderSettingsRequest(options = {}) {
   return requestJson(settingsPath, { method: 'GET' }, options);
 }
 
-export function loadReminderOperationsRequest(page = 1, trigger = '', { cursor, ...options } = {}) {
+export async function loadReminderOperationsRequest(page = 1, trigger = '', { cursor, ...options } = {}) {
   const query = new URLSearchParams({ durum: '1', sayfa: String(page) });
   if (trigger) query.set('tetikleyici', trigger);
   if (cursor) query.set('imlec', cursor);
-  return requestJson(`${settingsPath}?${query}`, { method: 'GET' }, options);
+  const response = await requestJson(`${settingsPath}?${query}`, { method: 'GET' }, options);
+  const history = response.consolidationReady === true ? response.operations?.history : response.history;
+  return requireReminderResult(response, typeof response.consolidationReady === 'boolean' && Array.isArray(history));
 }
 
 export async function saveReminderSettingsRequest(settings) {

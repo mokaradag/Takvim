@@ -514,3 +514,85 @@ test('ertelenen eski görev diğer alıcıların gönderimini durdurmaz', async 
   assert.deepEqual(result.failureCodes, { RECIPIENT_PROGRESS_LIMIT: 1 });
   assert.deepEqual(fixture.captured.map(({ to }) => to), [['2@example.test']]);
 });
+
+test('adresi olmayan atanmış adaylar daha önce bildirilen gönderilebilir görevi ilk sayfadan çıkarmaz', async () => {
+  const addressless = Array.from({ length: 501 }, (_, i) => candidate(i + 1, '2026-12-03'));
+  const ready = candidate(502, '2026-12-03');
+  const fixture = deliveryFixture({
+    upcoming: [...addressless, ready],
+    recipients: [...addressless.map((item) => ({ ...recipient(item, 1), email: '' })), recipient(ready, 2)],
+    taskAttempts: new Map([[ready.id, '2026-12-02T14:00:00.000Z']]),
+    onCandidates: (_late, { cursorId }) => { if (cursorId) throw new Error('Sonraki sayfa alınamadı.'); }
+  });
+  const result = await deliverConsolidatedReminders(fixture.pool, { ...scheduledDeliverySettings, overdueEnabled: false },
+    { ...run, send: fixture.send });
+  assert.equal(result.scanIncomplete, true);
+  assert.deepEqual(fixture.captured.map(({ to }) => to), [['2@example.test']]);
+  assert.equal(result.skippedReasons.NO_EMAIL, 499);
+});
+
+test('ilk ileti bütçesindeki görevler değişirse sonraki uygun aday aynı turda gönderilir', async () => {
+  const tasks = Array.from({ length: 151 }, (_, i) => candidate(i + 1, '2026-12-03'));
+  const claims = [];
+  const fixture = deliveryFixture({
+    upcoming: tasks,
+    recipients: tasks.map((item) => recipient(item, 1)),
+    onClaim: ({ tasks: payload }) => claims.push(JSON.parse(payload)),
+    rejected: new Map([[1, (batch) => claims.length === 1
+      ? { Reason: 'TASK_CHANGED', Blocked: batch.map(({ id }) => ({ TaskId: id })) } : null]])
+  });
+  const result = await deliverConsolidatedReminders(fixture.pool, scheduledDeliverySettings, { ...run, send: fixture.send });
+  assert.equal(claims[0].length, 150);
+  assert.deepEqual(claims[1].map(({ id }) => id), [tasks.at(-1).id]);
+  assert.equal(result.claimSkippedReasons.TASK_CHANGED, 150);
+  assert.equal(result.deferred, 0);
+  assert.equal(result.emailsSent, 1);
+  assert.match(fixture.captured[0].text, /Deneme görevi 151/);
+});
+
+test('toplu gönderimin tek denemesi geçici SMTP kesintisinde doğru gerekçeyle ertelenir', async () => {
+  const item = candidate(1);
+  const fixture = deliveryFixture({ overdue: [item], recipients: [recipient(item, 1)] });
+  const result = await deliverConsolidatedReminders(fixture.pool, scheduledDeliverySettings, {
+    ...run, selectedIds: [item.id], trigger: 'BULK',
+    send: async () => ({ ok: false, code: 'SMTP_CONNECTION_FAILED', recipientInterrupted: true, deliveryMayHaveEscaped: false })
+  });
+  assert.equal(result.reason, 'SMTP_TEMPORARY_REJECTION');
+  assert.equal(result.deferred, 1);
+  assert.equal(result.emailsSent, 0);
+  assert.equal(result.failureCodes.SMTP_TEMPORARY_REJECTION, 1);
+});
+
+test('tarama ve son render farklı alıcılarda başarısızsa her ikisi hata kodunda sayılır', async () => {
+  const scanFailure = candidate(1);
+  const renderFailure = { ...candidate(2), task: 'A'.repeat(390000) };
+  const ready = candidate(3);
+  const fixture = deliveryFixture({
+    overdue: [scanFailure, renderFailure, ready],
+    recipients: [recipient(scanFailure, 1, 'Uzun alıcı adı '.repeat(6)), recipient(renderFailure, 2), recipient(ready, 3)]
+  });
+  const result = await deliverConsolidatedReminders(fixture.pool, {
+    ...scheduledDeliverySettings, automaticEnabled: false, consolidatedSubject: '{{recipient_name}}'.repeat(22)
+  }, { ...run, send: fixture.send });
+  assert.equal(result.failed, 2);
+  assert.equal(result.failureCodes.REMINDER_RENDER_TOO_LARGE, 2);
+  assert.deepEqual(fixture.captured.map(({ to }) => to), [['3@example.test']]);
+});
+
+test('atanan sorumlu kalmadığında kesin kabullü eski kayıt SMTP olmadan kurtarmaya alınır', async () => {
+  const item = candidate(1, '2026-12-03');
+  const digest = writeRecipientProgress(orderAndFingerprintRecipients(['a@example.test', 'b@example.test']), ['2', '2']);
+  const fixture = deliveryFixture({ upcoming: [item], legacy: new Map([[item.id, {
+    LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING', LegacyRecipientDigest: digest, LegacyRecipientCount: 2
+  }]]) });
+  const result = await deliverConsolidatedReminders(fixture.pool, scheduledDeliverySettings, {
+    ...run, send: () => assert.fail('SMTP çağrılmamalıdır'), verify: () => assert.fail('SMTP doğrulaması gerekmemelidir'),
+    recoverLegacy: async (_executor, tasks, { budget }) => {
+      assert.deepEqual(tasks.map(({ id, associations }) => ({ id, associations })), [{ id: item.id, associations: 0 }]);
+      assert.equal(budget.remaining, 0);
+      return { results: [{ status: 'SENT', recipientCount: 2, acceptedThisRun: 0 }] };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.emailsSent, 0);
+});

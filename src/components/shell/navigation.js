@@ -114,11 +114,12 @@ export function reminderNavigation(search) {
 }
 
 /** Hatırlatma hedefi, yetkili anlık görüntü hazır olduğunda bir kez tüketilir. */
-export function consumeReminderNavigation(location, history) {
+export function consumeReminderNavigation(location, history, { canOpenTaskList = true } = {}) {
   const url = new URL(location.href);
   const destination = reminderNavigation(url.search);
   if (!destination) return null;
   destination.hasTask = url.searchParams.has('gorev');
+  if (!destination.hasTask && !canOpenTaskList) return null;
   url.searchParams.delete('gorunum');
   url.searchParams.delete('gorev');
   history.replaceState(history.state, '', url);

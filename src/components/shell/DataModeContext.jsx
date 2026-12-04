@@ -26,6 +26,8 @@ export function useDataModeTransition(flushPendingChanges) {
         return;
       }
       await setDataMode(mode);
+    } catch {
+      setSwitchError('Veri kipi değiştirilemedi. Yeniden deneyin.');
     } finally {
       setSwitching(false);
     }

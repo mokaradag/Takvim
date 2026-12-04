@@ -9,7 +9,7 @@ const ACTIVE_TASK_COLUMNS = `t.TaskId, t.ProjectId, t.Title, t.Status, t.Priorit
   p.ProjectCode, p.ProjectName, CONVERT(varchar(18), CONVERT(binary(8), t.RowVersion), 1) AS TaskVersion,
   CONVERT(varchar(18), CONVERT(binary(8), p.RowVersion), 1) AS ProjectVersion`;
 
-function reminderCandidatePageSql(overdue) {
+export function reminderCandidatePageSql(overdue) {
   const range = overdue ? 't.TargetFinish < @businessDate' :
     't.TargetFinish >= @businessDate AND t.TargetFinish <= DATEADD(day, @horizonDays, @businessDate)';
   const comparison = overdue ? '<' : '>';
@@ -27,7 +27,14 @@ function reminderCandidatePageSql(overdue) {
     ORDER BY prior.CreatedAt DESC
   ) attempts
   CROSS APPLY (VALUES (CASE
-    WHEN NOT EXISTS (SELECT 1 FROM dbo.MR_TaskAssignees ta WHERE ta.TaskId = t.TaskId)
+    WHEN NOT EXISTS (
+      SELECT 1
+      FROM dbo.MR_TaskAssignees ta
+      JOIN dbo.MR_V_PeopleDirectory person ON person.Sicil = ta.Sicil
+      JOIN ${corporateUserTable()} source ON LTRIM(RTRIM(source.Name)) = LTRIM(RTRIM(person.Username))
+      WHERE ta.TaskId = t.TaskId AND NULLIF(LTRIM(RTRIM(person.Username)), '') IS NOT NULL
+        AND NULLIF(${normalizedEmail('source.EmailAddress')}, '') IS NOT NULL
+    )
       THEN CONVERT(datetime2(3), '9999-12-31', 23)
     ELSE ISNULL(attempts.LastAttemptAt, CONVERT(datetime2(3), '1970-01-01', 23))
   END)) priority(LastTaskAttemptAt)
@@ -38,9 +45,6 @@ function reminderCandidatePageSql(overdue) {
         OR (t.TargetFinish = @cursorDate AND t.TaskId > @cursorId))))
   ORDER BY priority.LastTaskAttemptAt, t.TargetFinish ${direction}, t.TaskId;`;
 }
-
-export const UPCOMING_REMINDER_PAGE_SQL = reminderCandidatePageSql(false);
-export const OVERDUE_REMINDER_PAGE_SQL = reminderCandidatePageSql(true);
 
 export const SELECTED_REMINDER_TASKS_SQL = `
   SELECT ${ACTIVE_TASK_COLUMNS}
@@ -127,7 +131,7 @@ export const RECORDED_REMINDER_OCCURRENCES_SQL = `
   ) legacy
   LEFT JOIN dbo.MR_TaskReminderLog owned
     ON owned.TaskId = wanted.TaskId AND owned.ReminderKind = 'AUTOMATIC'
-    AND owned.SlotKey = CONCAT(wanted.SlotKey, '|r', wanted.Sicil)
+    AND wanted.Sicil IS NOT NULL AND owned.SlotKey = CONCAT(wanted.SlotKey, '|r', wanted.Sicil)
   OUTER APPLY (
     SELECT MAX(previous.CompletedAt) AS LastAttemptAt FROM dbo.MR_TaskReminderLog previous
     JOIN dbo.MR_ReminderMessages message ON message.ReminderMessageId = previous.ReminderMessageId
@@ -416,6 +420,24 @@ const LEGACY_WINDOW = `
         ELSE DATEADD(minute, CONVERT(int, -( (@legacyWindowMinutes - timing.RemainingMinutes) % @legacyFrequencyMinutes)), @nowMinute) END THEN 1
       ELSE 0 END)) legacyWindow(Expired)`;
 
+// Sayaç, son yazım anı yerine ilk sahipliğe ait aralığın kapanışını izler.
+const LEGACY_EXPIRY = `
+    CROSS APPLY (VALUES (
+      CONVERT(datetime2(3), CAST(due.DueDate AS datetime2(3)) AT TIME ZONE 'Turkey Standard Time' AT TIME ZONE 'UTC'),
+      CONVERT(datetime2(3), DATEADD(day, 1, CAST(CASE WHEN due.DueDate < @businessDay THEN due.DueDate END AS datetime2(3)))
+        AT TIME ZONE 'Turkey Standard Time' AT TIME ZONE 'UTC')
+    )) dueClock(Utc, EndUtc)
+    CROSS APPLY (VALUES (DATEDIFF_BIG(minute, CreatedAt, dueClock.Utc))) original(MinutesToDue)
+    CROSS APPLY (VALUES (@legacyFrequencyMinutes
+      - ((@legacyWindowMinutes - original.MinutesToDue) % @legacyFrequencyMinutes))) nextSlot(MinutesUntil)
+    CROSS APPLY (VALUES (CASE
+      WHEN SlotKey NOT LIKE CONCAT(CONVERT(char(10), due.DueDate, 23), '|w', @legacyWindowMinutes, '|f', @legacyFrequencyMinutes, '|s%') THEN NULL
+      WHEN original.MinutesToDue BETWEEN 1 AND @legacyWindowMinutes
+        THEN DATEADD(minute, TRY_CONVERT(int, CASE WHEN original.MinutesToDue > nextSlot.MinutesUntil
+          THEN nextSlot.MinutesUntil - original.MinutesToDue ELSE 0 END), dueClock.Utc)
+      WHEN CreatedAt >= dueClock.Utc AND CreatedAt < dueClock.EndUtc THEN dueClock.EndUtc
+    END)) legacyExpiry(At)`;
+
 export const REMINDER_OPERATIONS_SQL = [ `
   DECLARE @now datetime2(3) = SYSUTCDATETIME();
   DECLARE @nowMinute datetime2(3) = DATEADD(second, -DATEPART(second, @now), DATEADD(millisecond, -DATEPART(millisecond, @now), @now));
@@ -504,11 +526,13 @@ export const REMINDER_OPERATIONS_SQL = [ `
       AND ISNULL(FailureCode, '') NOT IN ('DELIVERY_NOT_SUBMITTED', 'CLAIMED_NOT_STARTED')
       AND ((Status IN ('FAILED', 'UNCERTAIN') AND CompletedAt >= @today)
         OR (Status = 'PENDING' AND CreatedAt < @staleBefore AND CreatedAt >= DATEADD(minute, -30, @today))))
-    + (SELECT COUNT_BIG(*) FROM dbo.MR_TaskReminderLog WHERE ReminderMessageId IS NULL
+    + (SELECT COUNT_BIG(*) FROM dbo.MR_TaskReminderLog ${LEGACY_WINDOW} ${LEGACY_EXPIRY} WHERE ReminderMessageId IS NULL
       AND ((Status = 'FAILED' AND CompletedAt >= @today)
         OR (Status = 'PENDING' AND FailureCode = 'MAIL_DELIVERY_UNCERTAIN' AND CompletedAt >= @today)
         OR (Status = 'PENDING' AND FailureCode = 'RECIPIENTS_PENDING' AND ReminderKind = 'MANUAL'
           AND CompletedAt < @staleBefore AND CompletedAt >= DATEADD(minute, -30, @today))
+        OR (Status = 'PENDING' AND FailureCode = 'RECIPIENTS_PENDING' AND ReminderKind = 'AUTOMATIC'
+          AND legacyWindow.Expired = 1 AND legacyExpiry.At >= @today AND legacyExpiry.At <= @now)
         OR (Status = 'PENDING' AND (${LEGACY_ACTIVE_SINCE}) < @staleBefore
           AND (${LEGACY_ACTIVE_SINCE}) >= DATEADD(minute, -30, @today)))) AS Unsuccessful,`,
   REMINDER_SCHEDULER_COLUMNS, ';'

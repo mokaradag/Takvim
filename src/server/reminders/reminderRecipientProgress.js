@@ -42,10 +42,16 @@ export function readRecipientProgress(value, recipientCount = 0) {
   return progress;
 }
 
+export function fullyAcceptedRecipientProgress(progress, recipientCount) {
+  return Boolean(progress && recipientCount >= progress.states.length
+    && progress.states.every((state) => state === '2'));
+}
+
 export function countRemainingReminderRecipients(digest, recipientCount, rows) {
   const progress = readRecipientProgress(digest, recipientCount);
   if (!progress) return null;
   const { recipients } = resolveReminderRecipients(rows);
+  if (!recipients.length && fullyAcceptedRecipientProgress(progress, recipientCount)) return 0;
   if (!recipientCount && progress.states.every((state) => state === '0')) return recipients.length;
   if (progress.states.length !== recipients.length || progress.fingerprint !== orderAndFingerprintRecipients(recipients)) return null;
   return progress.states.filter((state) => state === '0').length;

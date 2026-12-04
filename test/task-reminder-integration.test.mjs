@@ -1863,6 +1863,7 @@ test('şablon boyutu geçici olarak aşıldığında eski teslimatın kalan alı
 });
 
 test('eski teslimat sırasında 325 alıcı sınırı aşılırsa kontrol noktası korunur', async () => {
+  registerServerOnlyShim();
   const seed = reminderSeed();
   seed.reminderSettings.ConsolidationReady = true;
   seed.tasks[0].TargetFinish = '2026-12-03';
@@ -1904,8 +1905,69 @@ test('eski teslimat sırasında 325 alıcı sınırı aşılırsa kontrol noktas
     assert.equal(first.interrupted, false);
     assert.deepEqual(sent, [addresses[0]]);
     assert.deepEqual(readRecipientProgress(db.taskReminderLog[0].RecipientDigest).states, ['2', '0']);
+    const second = await run();
+    assert.equal(second.reason, 'RECIPIENT_PROGRESS_LIMIT');
+    assert.equal(second.interrupted, false);
+    assert.equal(db.taskReminderLog[0].FailureCode, 'RECIPIENTS_PENDING');
+    assert.deepEqual(sent, [addresses[0]]);
+    assert.deepEqual(readRecipientProgress(db.taskReminderLog[0].RecipientDigest).states, ['2', '0']);
     db.taskAssignees = db.taskAssignees.filter(({ Sicil }) => Sicil < 910000);
     assert.equal((await run()).ok, true);
     assert.deepEqual(sent, addresses);
   });
 });
+
+for (const removedAll of [false, true]) {
+  test(removedAll ? 'sorumlular kaldırıldığında önceki kesin kabuller SMTP olmadan kapatılır'
+    : 'sonradan eklenen sorumluya gönderim yapılmadığı kısmi sonuçta görünür', async () => {
+    registerServerOnlyShim();
+    const seed = reminderSeed();
+    seed.reminderSettings.ConsolidationReady = true;
+    seed.tasks[0].TargetFinish = '2026-12-03';
+    seed.taskAssignees = removedAll ? [] : [...seed.taskAssignees, { TaskId: TASK_ID, Sicil: 900002 }];
+    const date = new Date('2026-12-03T18:00:00Z');
+    const slotKey = '2026-12-03|w10080|f2880|sdue';
+    const addresses = seed.corporateUsers.slice(0, 2).map(({ EmailAddress }) => EmailAddress);
+    const { writeRecipientProgress, orderAndFingerprintRecipients, readRecipientProgress } =
+      await import('../src/server/reminders/reminderRecipientProgress.js');
+    const initialProgress = writeRecipientProgress(orderAndFingerprintRecipients(addresses), removedAll ? ['2', '2'] : ['0', '0']);
+    seed.taskReminderLog = [{
+      TaskId: TASK_ID, ProjectId: PROJECT_ID, SlotKey: slotKey, Status: 'PENDING', FailureCode: 'RECIPIENTS_PENDING',
+      CreatedAt: date.toISOString(), CompletedAt: date.toISOString(), RecipientCount: removedAll ? 2 : 0,
+      RecipientDigest: initialProgress
+    }];
+    await withReminderStack(seed, async ({ db, pool }) => {
+      const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
+      const { loadReminderSettings, loadReminderTask } = await import('../src/server/reminders/reminderStore.js');
+      const task = await loadReminderTask(pool, TASK_ID);
+      const settings = await loadReminderSettings(pool);
+      const sent = [];
+      const result = await runAutomaticReminders(pool, {
+        expectedSettingsVersion: settings.rowVersion, legacyCandidates: [{ ...task, slotKey, associations: removedAll ? 0 : 2 }],
+        recovery: { pool, signal: new AbortController().signal, clockNow: () => date, budget: { remaining: removedAll ? 0 : 2 } },
+        async send({ to: [address] }) {
+          sent.push(address);
+          if (sent.length === 1) {
+            db.corporateUsers.find(({ Name }) => Name === 'adressiz').EmailAddress = 'eklenen@example.test';
+            db.taskAssignees.push({ TaskId: TASK_ID, Sicil: 900003 });
+          }
+          return { ok: true, acceptedAt: date };
+        }
+      });
+      const log = db.taskReminderLog[0];
+      assert.equal(result.ok, true);
+      assert.equal(log.Status, 'SENT');
+      assert.equal(log.RecipientCount, 2);
+      assert.deepEqual(sent, removedAll ? [] : addresses);
+      if (removedAll) {
+        assert.equal(log.RecipientDigest, initialProgress);
+        assert.equal(result.results[0].acceptedThisRun, 0);
+      } else {
+        assert.equal(log.FailureCode, 'PARTIAL_RECIPIENTS');
+        assert.equal(result.partial, 1);
+        assert.match(result.results[0].warnings.join(' '), /sorumlular atlandı/);
+        assert.equal(readRecipientProgress(log.RecipientDigest, 2).states.includes('3'), true);
+      }
+    });
+  });
+}

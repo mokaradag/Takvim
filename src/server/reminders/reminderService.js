@@ -10,7 +10,7 @@ import { buildReminderValues } from '../../domain/reminders/reminderValues.js';
 import { renderReminderEmail } from '../../domain/reminders/reminderTemplate.js';
 import { businessDate } from '../../domain/calendar/businessDate.js';
 import { evaluateConsolidatedReminder, evaluateReminderEligibility } from '../../domain/reminders/reminderPolicy.js';
-import { MAX_REMINDER_RECIPIENTS, orderAndFingerprintRecipients, readRecipientProgress, writeRecipientProgress } from './reminderRecipientProgress.js';
+import { MAX_REMINDER_RECIPIENTS, fullyAcceptedRecipientProgress, orderAndFingerprintRecipients, readRecipientProgress, writeRecipientProgress } from './reminderRecipientProgress.js';
 import { deliverConsolidatedReminders } from './consolidatedReminderService.js';
 import { sendMail } from '../mail/mailService.js';
 import { boundedExecutor, probeDeadline } from '../observability/boundedExecution.js';
@@ -116,20 +116,9 @@ export async function deliverTaskReminder(executor, {
   // sızmamalıdır (ayrıntılı `problems` sunucuda kalır).
   const warnings = summarizeRecipientProblems(problems);
 
-  if (!recipients.length) {
-    await finalizeLog(executor, logId, { status: 'FAILED', recipients: [], failureCode: 'NO_RECIPIENTS', preserveRecipients: reclaimed });
-    return {
-      ok: false,
-      code: 'NO_RECIPIENTS',
-      message: describeRecipientProblems(problems),
-      problems,
-      warnings
-    };
-  }
-
   const revalidateRecipient = kind === 'AUTOMATIC' && recovery?.slotKey != null;
   const template = { subject: settings.subject, body: settings.body };
-  let rendered = revalidateRecipient ? null : renderTaskReminder(task, rows, template, now);
+  let rendered = revalidateRecipient || !recipients.length ? null : renderTaskReminder(task, rows, template, now);
   if (rendered?.ok === false) {
     await finalizeLog(executor, logId, { status: 'FAILED', recipients: [], failureCode: rendered.code, preserveRecipients: reclaimed });
     return { ok: false, code: rendered.code, message: rendered.message, problems, warnings };
@@ -137,9 +126,30 @@ export async function deliverTaskReminder(executor, {
   // Sınırlı ilerleme zarfı adres içermez. Konumlar tam alıcı kümesine bağlanır;
   // böylece dizin veya atama değişimi konumları yeniden oynatamaz.
   // başka kişilere oynatılamaz. 0 denenmemiş, 1 belirsiz, 2 gönderilmiş, 3 kesin hatadır.
-  const fingerprint = orderAndFingerprintRecipients(recipients);
-  const { digest: savedProgress, recipientCount: savedRecipientCount } = await loadReminderProgress(executor, logId);
+  const { digest: savedProgress, recipientCount: savedRecipientCount } = recipients.length || revalidateRecipient
+    ? await loadReminderProgress(executor, logId) : { digest: null, recipientCount: 0 };
   const previous = readRecipientProgress(savedProgress, savedRecipientCount);
+  if (!recipients.length) {
+    if (revalidateRecipient && fullyAcceptedRecipientProgress(previous, savedRecipientCount)) {
+      const recorded = await finalizeTaskDelivery(executor, recovery, logId, {
+        status: 'SENT', preserveRecipients: true
+      });
+      return { ok: true, recipientCount: savedRecipientCount, acceptedThisRun: 0, auditFailed: !recorded, problems, warnings };
+    }
+    await finalizeLog(executor, logId, { status: 'FAILED', recipients: [], failureCode: 'NO_RECIPIENTS', preserveRecipients: reclaimed });
+    return { ok: false, code: 'NO_RECIPIENTS', message: describeRecipientProblems(problems), problems, warnings };
+  }
+  if (revalidateRecipient && recipients.length > MAX_REMINDER_RECIPIENTS && previous
+    && previous.states.length <= MAX_REMINDER_RECIPIENTS) {
+    const code = 'RECIPIENT_PROGRESS_LIMIT';
+    const recorded = await finalizeTaskDelivery(executor, recovery, logId, {
+      status: 'PENDING', failureCode: 'RECIPIENTS_PENDING', preserveRecipients: true
+    });
+    return { ok: false, code, deferredFailureCode: code, retryable: recorded, auditFailed: !recorded,
+      remainingRecipients: previous.states.filter((state) => state === '0').length, recipientCount: savedRecipientCount,
+      acceptedThisRun: 0, problems, warnings };
+  }
+  const fingerprint = orderAndFingerprintRecipients(recipients);
   const checkpointExists = reclaimed || savedProgress?.startsWith('delivery1:') || savedProgress?.startsWith('delivery2:');
   const unattempted = !savedRecipientCount && previous?.states.every((state) => state === '0');
   const matches = previous?.fingerprint === fingerprint && previous.states.length === recipients.length;
@@ -160,7 +170,7 @@ export async function deliverTaskReminder(executor, {
   const previouslyAccepted = delivered.length;
   const earlierAcceptances = Math.max(0, savedRecipientCount - previouslyAccepted);
   const daily = settings.consolidationReady ? previous?.daily || { day: '', accepted: 0 } : null;
-  let binding = null, changedRecipients = 0;
+  let binding = null, changedRecipients = false;
   const progress = () => binding
     ? writeRecipientProgress(binding.fingerprint, binding.indices.map((index) => states[index] ?? '3'), daily)
     : writeRecipientProgress(fingerprint, states, daily);
@@ -198,7 +208,8 @@ export async function deliverTaskReminder(executor, {
           deferredFailureCode = 'RECIPIENT_PROGRESS_LIMIT';
           break;
         }
-        changedRecipients += skipRemovedRecipients(recipients, states, current.retained);
+        const removed = skipRemovedRecipients(recipients, states, current.retained);
+        changedRecipients ||= removed > 0 || current.recipients.length > current.retained.size;
         binding = rebindRecipientProgress(recipients, states, current);
         if (states[index] === '3') continue;
         rendered = renderTaskReminder(current.task, current.rows, template, recovery.clockNow());
@@ -319,7 +330,7 @@ export async function deliverTaskReminder(executor, {
     // Adresler istemciye DÖNMEZ: kişisel veri gereksiz yere tarayıcıya taşınmaz.
     message: `Hatırlatma e-postası ${recipientCount} sorumluya gönderildi.`,
     problems,
-    partial: problems.length > 0 || Boolean(failed) || changedRecipients > 0,
+    partial: problems.length > 0 || Boolean(failed) || changedRecipients,
     ...(failedThisRun ? { definitiveFailureCode: failed.code } : {}),
     warnings: audited
       ? warnings

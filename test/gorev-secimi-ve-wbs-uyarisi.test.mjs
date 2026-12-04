@@ -52,10 +52,14 @@ for (const [mode, View] of [['Kapsamlı Kip', TasksView], ['Temel Kip', SimpleTa
     ];
     const tasks = [...mine, { ...task, id: 'baska', task: 'Başka sorumlunun görevi', assigneeIds: ['102'] }];
     const state = durum(tasks);
-    const view = mountDom(() => createElement(TaskOrganizationFilterProvider, { initialAssigneeId: state.currentUser.id },
+    const view = mountDom(({ assigneeId }) => createElement(TaskOrganizationFilterProvider, { assigneeId },
       createElement(View)), {}, state);
     t.after(() => view.unmount());
-    const displayed = [...view.host.querySelectorAll('tbody tr[data-task-id]')].map(({ dataset }) => dataset.taskId).sort();
+    const table = view.host.querySelector('tbody');
+    assert.equal(table.querySelectorAll('tr[data-task-id]').length, 3);
+    view.render({ assigneeId: state.currentUser.id });
+    assert.equal(view.host.querySelector('tbody'), table);
+    const displayed = [...table.querySelectorAll('tr[data-task-id]')].map(({ dataset }) => dataset.taskId).sort();
     assert.deepEqual(displayed, mine.map(({ id }) => id).sort());
   });
 

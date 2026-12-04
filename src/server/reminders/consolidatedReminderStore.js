@@ -7,7 +7,7 @@ import { normalizeReminderSettings, reminderBusinessClock } from '../../domain/r
 import { decodeRowVersion } from './reminderStore.js';
 import { readRecipientProgress } from './reminderRecipientProgress.js';
 import {
-  UPCOMING_REMINDER_PAGE_SQL, OVERDUE_REMINDER_PAGE_SQL, SELECTED_REMINDER_TASKS_SQL, RECORDED_REMINDER_OCCURRENCES_SQL,
+  reminderCandidatePageSql, SELECTED_REMINDER_TASKS_SQL, RECORDED_REMINDER_OCCURRENCES_SQL,
   FINISH_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL, REMINDER_OPERATIONS_SQL, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
   claimConsolidatedMessageSql, reminderTestRecipientSql, reserveReminderTestSql, startConsolidatedMessageSql
 } from './consolidatedReminderQueries.js';
@@ -55,8 +55,7 @@ export async function loadConsolidatedCandidates(executor, settings, now, overdu
   request.input('cursorDate', sql.Date, cursor?.targetFinish ?? null);
   request.input('cursorId', sql.UniqueIdentifier, cursor?.id ?? null);
   request.input('cursorAttempt', sql.DateTime2(3), cursor?.lastTaskAttemptAt ? new Date(cursor.lastTaskAttemptAt) : null);
-  const statement = overdue ? OVERDUE_REMINDER_PAGE_SQL : UPCOMING_REMINDER_PAGE_SQL;
-  return (await rows(request, statement)).map(task);
+  return (await rows(request, reminderCandidatePageSql(overdue))).map(task);
 }
 
 export async function loadSelectedReminderTasks(executor, ids) {
@@ -77,8 +76,15 @@ export async function loadConsolidatedRecipientRows(executor, ids, limit = CONSO
   }));
 }
 
-export async function loadRecordedOccurrences(executor, occurrences) {
-  if (!occurrences.length) return [];
+export async function loadRecordedOccurrences(executor, tasks, recipients) {
+  if (!tasks.length) return [];
+  const slots = new Map(tasks.map(({ id, slotKey, legacySeries, slotStart, slotEnd }) =>
+    [id, { id, slotKey, legacySeries, slotStart, slotEnd }]));
+  const assigned = new Set(recipients.map(({ taskId }) => taskId));
+  const occurrences = [
+    ...recipients.map(({ taskId, sicil }) => ({ ...slots.get(taskId), sicil })),
+    ...[...slots.values()].filter(({ id }) => !assigned.has(id))
+  ];
   return (await rows(json(executor.request(), 'occurrences', occurrences), RECORDED_REMINDER_OCCURRENCES_SQL)).map((row) => ({
     id: canonicalActualId(row.TaskId), sicil: Number(row.Sicil),
     recorded: row.Recorded != null, lastAttemptAt: date(row.LastAttemptAt),

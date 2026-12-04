@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { registerServerOnlyShim } from './serverOnlyShim.mjs';
 
 registerServerOnlyShim();
-const { OVERDUE_REMINDER_PAGE_SQL, UPCOMING_REMINDER_PAGE_SQL, SELECTED_REMINDER_TASKS_SQL,
+const { reminderCandidatePageSql, SELECTED_REMINDER_TASKS_SQL,
   startConsolidatedMessageSql, RELEASE_CONSOLIDATED_CLAIMS_SQL } =
   await import('../../src/server/reminders/consolidatedReminderQueries.js');
+const UPCOMING_REMINDER_PAGE_SQL = reminderCandidatePageSql(false);
+const OVERDUE_REMINDER_PAGE_SQL = reminderCandidatePageSql(true);
 
 export const reminderOccurrenceKey = (taskId, sicil, slotKey) => `${taskId}:${sicil}:${slotKey}`;
 
@@ -20,9 +22,9 @@ export function deliveryFixture({
   const acceptanceTimes = [];
   const legacyQueries = [];
   const ownership = new Map();
-  const assignedIds = new Set(recipients.map(({ taskId }) => taskId));
+  const addressableIds = new Set(recipients.filter(({ email, username }) => email?.trim() && username).map(({ taskId }) => taskId));
   function attemptAt(id) {
-    if (!assignedIds.has(id)) return '9999-12-31T00:00:00.000Z';
+    if (!addressableIds.has(id)) return '9999-12-31T00:00:00.000Z';
     const row = legacy.get(id);
     const legacyAttempt = ['SENT', 'FAILED'].includes(row?.LegacyStatus) || row?.LegacyFailureCode === 'MAIL_DELIVERY_UNCERTAIN'
       ? row.LegacyCreatedAt : null;

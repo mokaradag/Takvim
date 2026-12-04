@@ -391,7 +391,7 @@ test('geç geçmiş yanıtı güncel filtreyi ezmez ve yeni ayar sürümü açı
     const trigger = url.searchParams.get('tetikleyici');
     if (!trigger) return new Promise((resolve) => { releaseOld = resolve; });
     return Response.json({
-      smtpConfigured: true, policies: { automaticEnabled: true, overdueEnabled: false, rowVersion: statusVersion },
+      smtpConfigured: true, consolidationReady: true, policies: { automaticEnabled: true, overdueEnabled: false, rowVersion: statusVersion },
       operations: { history: [{ id: trigger }], page: 1 }
     });
   };
@@ -411,7 +411,7 @@ test('geç geçmiş yanıtı güncel filtreyi ezmez ve yeni ayar sürümü açı
   view.render();
   assert.equal(history().props.status.operations.history[0].id, 'BULK');
   assert.equal(findElement(view.output, (node) => node.type?.name === 'TaskActionDialog').props.primary.disabled, true);
-  oldResponse(Response.json({ operations: { history: [{ id: 'old' }] } }));
+  oldResponse(Response.json({ consolidationReady: true, operations: { history: [{ id: 'old' }] } }));
   await immediate();
   view.render();
   assert.equal(history().props.status.operations.history[0].id, 'BULK');
@@ -449,42 +449,47 @@ test('tarayıcıdan gelen iki gerçek gönderim yolu onaylanan sürüm olmadan �
   assert.ok(db.statements.every(({ sql }) => !sql.includes('TargetFinish >= @businessDate') && !sql.includes('TargetFinish >= @today')));
 });
 
-test('geciken durum yanıtı uygulanır ve başarısız filtre önceki satırları göstermez', async (t) => {
-  const oldFetch = globalThis.fetch, oldMode = DataModeContext._currentValue;
-  t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldMode; });
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  DataModeContext._currentValue = { dataMode: 'actual' };
-  const pending = [];
-  globalThis.fetch = async (input) => {
-    const url = new URL(input, 'http://localhost');
-    if (!url.searchParams.has('durum')) return Response.json({
-      settings: DEFAULT_REMINDER_SETTINGS, consolidationReady: true, operations: { history: [] }
-    });
-    if (url.searchParams.has('tetikleyici')) return Response.json({}, { status: 503 });
-    return new Promise((resolve) => pending.push(resolve));
-  };
-  const view = mountComponent(ReminderSettingsView, {});
-  t.after(() => view.unmount());
-  await immediate(); view.render();
-  assert.equal(pending.length, 1);
-  t.mock.timers.tick(16000);
-  assert.equal(pending.length, 1);
-  pending[0](Response.json({ operations: {
-    page: 1, hasMore: true, nextCursor: 'ikinci-sayfa', history: [{ id: 'unfiltered', trigger: 'ADMIN', status: 'SENT' }]
-  } }));
-  await immediate(); view.render();
-  const history = () => findElement(view.output, (node) => node.type?.name === 'History');
-  const table = () => {
+for (const invalidBody of [false, true]) {
+  test(`durum yenilemesinde ${invalidBody ? 'HTML yanıtı' : 'HTTP hatası'} önceki geçmişi yeni filtreye taşımaz`, async (t) => {
+    const oldFetch = globalThis.fetch, oldMode = DataModeContext._currentValue;
+    t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldMode; });
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    DataModeContext._currentValue = { dataMode: 'actual' };
+    const pending = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(input, 'http://localhost');
+      if (!url.searchParams.has('durum')) return Response.json({
+        settings: DEFAULT_REMINDER_SETTINGS, consolidationReady: true, operations: { history: [] }
+      });
+      if (url.searchParams.has('tetikleyici')) return invalidBody
+        ? new Response('<html>Oturum açın</html>', { headers: { 'content-type': 'text/html' } })
+        : Response.json({}, { status: 503 });
+      return new Promise((resolve) => pending.push(resolve));
+    };
+    const view = mountComponent(ReminderSettingsView, {});
+    t.after(() => view.unmount());
+    await immediate(); view.render();
+    assert.equal(pending.length, 1);
+    t.mock.timers.tick(16000);
+    assert.equal(pending.length, 1);
+    pending[0](Response.json({ consolidationReady: true, operations: {
+      page: 1, hasMore: true, nextCursor: 'ikinci-sayfa', history: [{ id: 'unfiltered', trigger: 'ADMIN', status: 'SENT' }]
+    } }));
+    await immediate(); view.render();
+    const history = () => findElement(view.output, (node) => node.type?.name === 'History');
+    const table = () => {
+      const section = history();
+      return findElement(section.type(section.props), (node) => node.type === 'table');
+    };
+    assert.ok(table());
+    history().props.setQuery({ ...history().props.query, trigger: 'BULK' });
+    view.render(); await immediate(); view.render();
+    assert.equal(table(), null);
     const section = history();
-    return findElement(section.type(section.props), (node) => node.type === 'table');
-  };
-  assert.ok(table());
-  history().props.setQuery({ ...history().props.query, trigger: 'BULK' });
-  view.render(); await immediate(); view.render();
-  assert.equal(table(), null);
-  const section = history();
-  assert.equal(findElement(section.type(section.props), (node) => node.props?.children === 'Sonraki').props.disabled, true);
-});
+    assert.ok(section.props.error);
+    assert.equal(findElement(section.type(section.props), (node) => node.props?.children === 'Sonraki').props.disabled, true);
+  });
+}
 
 test('durumdan yeni ilke sürümü gelirse yönetici formu yeniden yükleyip onaylar', async (t) => {
   const oldFetch = globalThis.fetch, oldMode = DataModeContext._currentValue;
@@ -498,7 +503,7 @@ test('durumdan yeni ilke sürümü gelirse yönetici formu yeniden yükleyip ona
       return Response.json({ ok: true, enabled: true });
     }
     if (url.searchParams.has('durum')) return Response.json({
-      smtpConfigured: true, policies: { automaticEnabled: true, rowVersion: 'v2' }, operations: { history: [] }
+      smtpConfigured: true, consolidationReady: true, policies: { automaticEnabled: true, rowVersion: 'v2' }, operations: { history: [] }
     });
     return Response.json({
       settings: { ...DEFAULT_REMINDER_SETTINGS, automaticEnabled: true, rowVersion: ++reads === 1 ? 'v1' : 'v2' },
@@ -645,7 +650,7 @@ test('ayar çakışmasında taslak yalnız onaylı başarılı yenilemede bırak
     if (method === 'PUT') return Response.json({ error: { code: 'VERSION_CONFLICT', message: 'Çakışma' } }, { status: 409 });
     const policies = { automaticEnabled: true, rowVersion: version };
     const operations = { history: [] };
-    if (new URL(input, 'http://localhost').searchParams.has('durum')) return Response.json({ policies, operations });
+    if (new URL(input, 'http://localhost').searchParams.has('durum')) return Response.json({ consolidationReady: true, policies, operations });
     if (rejectReload) return Response.json({ message: 'Geçici yükleme hatası' }, { status: 503 });
     return Response.json({ settings: { ...DEFAULT_REMINDER_SETTINGS, ...policies, consolidatedSubject: version },
       policies, smtpConfigured: true, consolidationReady: true, operations });
@@ -708,7 +713,7 @@ test('0021 sonrasında durum yenilemesi açık taslağı ve modern işlemleri ko
   let migrated = false;
   globalThis.fetch = async (input) => {
     if (new URL(input, 'http://localhost').searchParams.has('durum')) {
-      return Response.json({ schemaReady: true, consolidationReady: migrated, policies: { rowVersion: null } });
+      return Response.json({ schemaReady: true, consolidationReady: migrated, history: [], operations: migrated ? { history: [] } : null, policies: { rowVersion: null } });
     }
     return Response.json({ settings: DEFAULT_REMINDER_SETTINGS, schemaReady: true, consolidationReady: false });
   };
@@ -872,7 +877,7 @@ test('HTML başarı yanıtı açık taslağı veya öz test sonucunu değiştirm
   DataModeContext._currentValue = { dataMode: 'actual' };
   globalThis.fetch = async (url, { method }) => {
     if (method !== 'GET') return new Response('<html>Oturum</html>');
-    if (String(url).includes('durum=1')) return Response.json({ operations: { history: [] } });
+    if (String(url).includes('durum=1')) return Response.json({ consolidationReady: true, operations: { history: [] } });
     return Response.json({ settings: { ...DEFAULT_REMINDER_SETTINGS, rowVersion: null }, consolidationReady: true });
   };
   const view = mountComponent(ReminderSettingsView, {});
@@ -1019,4 +1024,36 @@ test('hatırlatma bağlantısından veri kipi değişirken önce açık düzenle
   view.render();
   assert.deepEqual(modes, ['actual']);
   assert.equal(transition.switchError, null);
+});
+
+for (const failure of ['kaydetme', 'geçiş']) {
+  test(`veri kipi değişiminde ${failure} reddi ekranda gösterilir ve yeniden denemeye izin verir`, async (t) => {
+    const previous = DataModeContext._currentValue;
+    t.after(() => { DataModeContext._currentValue = previous; });
+    let transition, attempted = 0;
+    DataModeContext._currentValue = { dataMode: 'demo', async setDataMode() {
+      attempted += 1;
+      throw new Error('Sentetik kip hatası');
+    } };
+    const view = mountComponent(() => {
+      transition = useDataModeTransition(async () => {
+        if (failure === 'kaydetme') throw new Error('Sentetik yazma hatası');
+        return { ok: true };
+      });
+      return null;
+    }, {});
+    t.after(() => view.unmount());
+    await transition.switchMode('actual');
+    view.render();
+    assert.equal(transition.switching, false);
+    assert.equal(transition.switchError, 'Veri kipi değiştirilemedi. Yeniden deneyin.');
+    assert.equal(attempted, Number(failure === 'geçiş'));
+  });
+}
+
+test('günlük hata sayacı eski otomatik teslimatın ilk aralık kapanışını kullanır', async () => {
+  const { REMINDER_OPERATIONS_SQL } = await import('../src/server/reminders/consolidatedReminderQueries.js');
+  const counts = REMINDER_OPERATIONS_SQL.slice(REMINDER_OPERATIONS_SQL.indexOf('AS Pending,'));
+  assert.match(counts, /DATEDIFF_BIG\(minute, CreatedAt, dueClock\.Utc\)/);
+  assert.match(counts, /FailureCode = 'RECIPIENTS_PENDING' AND ReminderKind = 'AUTOMATIC'\s+AND legacyWindow\.Expired = 1 AND legacyExpiry\.At >= @today AND legacyExpiry\.At <= @now/);
 });
