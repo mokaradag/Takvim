@@ -891,3 +891,29 @@ test('ilk aday sayfası sorumlusuz ve tamamlanmış eski işlerden önce denenme
   assert.equal(result.emailsSent, 1);
   assert.match(fixture.captured[0].text, /Deneme görevi 1001/);
 });
+
+test('ertelenen eski görev diğer alıcıların gönderimini durdurmaz', async () => {
+  const legacyTask = task(1, '2026-12-04');
+  const fresh = task(2);
+  const digest = writeRecipientProgress(orderAndFingerprintRecipients(['1@example.test']), ['0']);
+  const legacy = new Map([[legacyTask.id, {
+    LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING', LegacyRecipientDigest: digest
+  }]]);
+  const fixture = deliveryFixture({
+    upcoming: [legacyTask], overdue: [fresh], recipients: [member(legacyTask, 1), member(fresh, 2)], legacy
+  });
+  const result = await deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture, {
+    recoverLegacy: async () => ({
+      ok: false, reason: 'RECIPIENT_PROGRESS_LIMIT', deferred: 1, failed: 1,
+      failureCodes: { RECIPIENT_PROGRESS_LIMIT: 1 },
+      results: [{ taskId: legacyTask.id, status: 'PENDING', reason: 'RECIPIENT_PROGRESS_LIMIT',
+        deferredFailureCode: 'RECIPIENT_PROGRESS_LIMIT' }]
+    })
+  }));
+  assert.equal(result.ok, false);
+  assert.equal(result.failed, 1);
+  assert.equal(result.deferred, 1);
+  assert.equal(result.emailsSent, 1);
+  assert.deepEqual(result.failureCodes, { RECIPIENT_PROGRESS_LIMIT: 1 });
+  assert.deepEqual(fixture.captured.map(({ to }) => to), [['2@example.test']]);
+});

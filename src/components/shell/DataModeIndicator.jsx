@@ -1,8 +1,7 @@
 'use client';
-import { useState } from 'react';
 import { Icons } from '../icons';
 import { useAppState } from '../../state/AppStateProvider';
-import { useDataMode } from './DataModeContext';
+import { useDataMode, useDataModeTransition } from './DataModeContext';
 
 const MODE_COPY = Object.freeze({
   demo: { label: 'Demo', hint: 'Örnek veri', icon: 'Sparkle' },
@@ -14,29 +13,13 @@ const MODE_COPY = Object.freeze({
  * Ayarlar sayfasında (`variant="settings"`) yaşar.
  */
 export function DataModeIndicator({ variant = 'settings' }) {
-  const { dataMode, setDataMode } = useDataMode();
+  const { dataMode } = useDataMode();
   const { actions } = useAppState();
-  const [switching, setSwitching] = useState(false);
-  const [switchError, setSwitchError] = useState(null);
+  const { switching, switchError, switchMode } = useDataModeTransition(actions.flushPendingChanges);
   const nextMode = dataMode === 'demo' ? 'actual' : 'demo';
   const current = MODE_COPY[dataMode] || MODE_COPY.demo;
   const next = MODE_COPY[nextMode];
   const CurrentIcon = Icons[current.icon] || Icons.Database;
-
-  const switchMode = async () => {
-    setSwitching(true);
-    setSwitchError(null);
-    try {
-      const flushResult = await actions.flushPendingChanges();
-      if (!flushResult?.ok) {
-        setSwitchError(flushResult?.error?.message || 'Değişiklikler kaydedilemedi.');
-        return;
-      }
-      await setDataMode(nextMode);
-    } finally {
-      setSwitching(false);
-    }
-  };
 
   return (
     <div
@@ -50,7 +33,7 @@ export function DataModeIndicator({ variant = 'settings' }) {
           <small>{current.hint}</small>
         </span>
       </span>
-      <button type="button" onClick={switchMode} disabled={switching} title={`${next.label} kipine geç`}>
+      <button type="button" onClick={() => switchMode(nextMode)} disabled={switching} title={`${next.label} kipine geç`}>
         {switching ? 'Geçiliyor…' : `${next.label} kipine geç`}
       </button>
       {switchError && <span role="alert">{switchError}</span>}

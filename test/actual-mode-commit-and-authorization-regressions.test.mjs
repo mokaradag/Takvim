@@ -184,7 +184,9 @@ test("kip değişimi bekleyen düzenlemeleri boşaltır ve sıralı değişiklik
   orchestrator.dispose();
 
   const indicator = read('src/components/shell/DataModeIndicator.jsx');
-  assert.ok(indicator.indexOf('await actions.flushPendingChanges()') < indicator.indexOf('await setDataMode(nextMode)'));
+  assert.match(indicator, /useDataModeTransition\(actions\.flushPendingChanges\)/);
+  const transition = read('src/components/shell/DataModeContext.jsx');
+  assert.match(transition, /await flushPendingChanges\(\)[\s\S]+if \(!flushResult\?\.ok\)[\s\S]+return;[\s\S]+await setDataMode\(mode\)/);
 });
 
 test("proje oluşturma kaydedilmiş kök WBS kaydını yeniden eklemez", () => {

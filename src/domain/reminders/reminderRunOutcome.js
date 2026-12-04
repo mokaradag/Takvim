@@ -30,6 +30,7 @@ const MESSAGES = Object.freeze({
   SMTP_TEMPORARY_REJECTION: 'SMTP sunucusu iletiyi geçici olarak reddetti.',
   TASK_NOT_FOUND: 'Hatırlatma gönderilecek görev bulunamadı.',
   PROJECT_INACTIVE: 'Görevin projesi devre dışı olduğu için hatırlatma gönderilemedi.',
+  RECIPIENT_PROGRESS_LIMIT: 'Hatırlatma alıcı sayısı gönderim ilerlemesi sınırını aşıyor.',
   NO_RECIPIENTS: 'Hatırlatma için geçerli alıcı adresi bulunamadı.',
   MAIL_DELIVERY_UNCERTAIN: 'Bazı teslimatların sonucu belirsiz; otomatik yeniden gönderilmeyecek.',
   REMINDER_TEMPLATE_TOO_LARGE: 'Hatırlatma şablonu boyut sınırını aşıyor.',
@@ -61,13 +62,13 @@ export function retryableSmtpReason(delivery, reason, signal, trigger) {
 }
 
 export function reminderRunOutcome(summary = {}) {
-  const failedItems = (summary.results || []).filter((item) => item.status === 'FAILED' || item.reason === 'MAIL_DELIVERY_UNCERTAIN' || item.definitiveFailureCode);
+  const failedItems = (summary.results || []).filter((item) => item.status === 'FAILED' || item.reason === 'MAIL_DELIVERY_UNCERTAIN' || item.definitiveFailureCode || item.deferredFailureCode);
   const failed = Math.max(Number(summary.failed) || 0, failedItems.length);
   const ok = summary.ok !== false && failed === 0;
   const failureCodes = { ...summary.failureCodes };
   const observedCodes = {};
   for (const item of failedItems) {
-    const code = safeReminderFailureCode(item.definitiveFailureCode || item.reason || item.code);
+    const code = safeReminderFailureCode(item.definitiveFailureCode || item.deferredFailureCode || item.reason || item.code);
     observedCodes[code] = (observedCodes[code] || 0) + 1;
     failureCodes[code] = Math.max(Number(summary.failureCodes?.[code]) || 0, observedCodes[code]);
   }

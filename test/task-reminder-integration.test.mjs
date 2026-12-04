@@ -1820,3 +1820,92 @@ for (const cutAt of ['sahiplikten önce', 'sahiplikten sonra', 'görev okunurken
     });
   });
 }
+
+test('şablon boyutu geçici olarak aşıldığında eski teslimatın kalan alıcısı kurtarılabilir', async () => {
+  const seed = reminderSeed();
+  seed.reminderSettings.ConsolidationReady = true;
+  seed.reminderSettings.BodyTemplate = '<p>{{description}}</p>'.repeat(1000);
+  seed.tasks[0].TargetFinish = '2026-12-03';
+  seed.tasks[0].Description = 'A'.repeat(18000);
+  seed.taskAssignees.push({ TaskId: TASK_ID, Sicil: 900002 });
+  const date = new Date('2026-12-03T18:00:00Z');
+  const slotKey = '2026-12-03|w10080|f2880|sdue';
+  const addresses = seed.corporateUsers.slice(0, 2).map(({ EmailAddress }) => EmailAddress);
+  const { writeRecipientProgress, orderAndFingerprintRecipients, readRecipientProgress } =
+    await import('../src/server/reminders/reminderRecipientProgress.js');
+  seed.taskReminderLog = [{
+    TaskId: TASK_ID, ProjectId: PROJECT_ID, SlotKey: slotKey, Status: 'PENDING', FailureCode: 'RECIPIENTS_PENDING',
+    CreatedAt: date.toISOString(), CompletedAt: date.toISOString(), RecipientCount: 1,
+    RecipientDigest: writeRecipientProgress(orderAndFingerprintRecipients(addresses), ['2', '0'])
+  }];
+  await withReminderStack(seed, async ({ db, pool }) => {
+    const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
+    const { loadReminderSettings, loadReminderTask } = await import('../src/server/reminders/reminderStore.js');
+    const task = await loadReminderTask(pool, TASK_ID);
+    const sent = [];
+    const run = async () => runAutomaticReminders(pool, {
+      expectedSettingsVersion: (await loadReminderSettings(pool)).rowVersion, legacyCandidates: [{ ...task, slotKey, associations: 1 }],
+      recovery: { pool, signal: new AbortController().signal, clockNow: () => date, budget: { remaining: 1 } },
+      async send({ to: [address] }) { sent.push(address); return { ok: true, acceptedAt: date }; }
+    });
+    const first = await run();
+    assert.equal(first.reason, 'REMINDER_RENDER_TOO_LARGE');
+    assert.equal(first.deferred, 1);
+    assert.deepEqual(sent, []);
+    assert.equal(db.taskReminderLog[0].FailureCode, 'RECIPIENTS_PENDING');
+    assert.deepEqual(readRecipientProgress(db.taskReminderLog[0].RecipientDigest).states, ['2', '0']);
+    db.reminderSettings.BodyTemplate = '<p>Güncel ve kısa hatırlatma.</p>';
+    const second = await run();
+    assert.deepEqual(sent, [addresses[1]]);
+    assert.equal(second.results[0].acceptedThisRun, 1);
+    assert.equal(db.taskReminderLog[0].RecipientCount, 2);
+  });
+});
+
+test('eski teslimat sırasında 325 alıcı sınırı aşılırsa kontrol noktası korunur', async () => {
+  const seed = reminderSeed();
+  seed.reminderSettings.ConsolidationReady = true;
+  seed.tasks[0].TargetFinish = '2026-12-03';
+  seed.taskAssignees.push({ TaskId: TASK_ID, Sicil: 900002 });
+  const date = new Date('2026-12-03T18:00:00Z');
+  const slotKey = '2026-12-03|w10080|f2880|sdue';
+  const addresses = seed.corporateUsers.slice(0, 2).map(({ EmailAddress }) => EmailAddress);
+  const { writeRecipientProgress, orderAndFingerprintRecipients, readRecipientProgress } =
+    await import('../src/server/reminders/reminderRecipientProgress.js');
+  seed.taskReminderLog = [{
+    TaskId: TASK_ID, ProjectId: PROJECT_ID, SlotKey: slotKey, Status: 'PENDING', FailureCode: 'RECIPIENTS_PENDING',
+    CreatedAt: date.toISOString(), CompletedAt: date.toISOString(),
+    RecipientDigest: writeRecipientProgress(orderAndFingerprintRecipients(addresses), ['0', '0'])
+  }];
+  await withReminderStack(seed, async ({ db, pool }) => {
+    const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
+    const { loadReminderSettings, loadReminderTask } = await import('../src/server/reminders/reminderStore.js');
+    const task = await loadReminderTask(pool, TASK_ID);
+    const settings = await loadReminderSettings(pool);
+    const sent = [];
+    const extraAssignees = Array.from({ length: 324 }, (_, index) => {
+      const sicil = 910000 + index;
+      const username = `deneme${sicil}`;
+      db.people.push({ Sicil: sicil, DisplayName: username, Username: username });
+      db.corporateUsers.push({ Name: username, EmailAddress: `${username}@example.test` });
+      return { TaskId: TASK_ID, Sicil: sicil };
+    });
+    const run = () => runAutomaticReminders(pool, {
+      expectedSettingsVersion: settings.rowVersion, legacyCandidates: [{ ...task, slotKey, associations: 2 }],
+      recovery: { pool, signal: new AbortController().signal, clockNow: () => date, budget: { remaining: 2 } },
+      async send({ to: [address] }) {
+        sent.push(address);
+        if (sent.length === 1) db.taskAssignees.push(...extraAssignees);
+        return { ok: true, acceptedAt: date };
+      }
+    });
+    const first = await run();
+    assert.equal(first.reason, 'RECIPIENT_PROGRESS_LIMIT');
+    assert.equal(first.interrupted, false);
+    assert.deepEqual(sent, [addresses[0]]);
+    assert.deepEqual(readRecipientProgress(db.taskReminderLog[0].RecipientDigest).states, ['2', '0']);
+    db.taskAssignees = db.taskAssignees.filter(({ Sicil }) => Sicil < 910000);
+    assert.equal((await run()).ok, true);
+    assert.deepEqual(sent, addresses);
+  });
+});

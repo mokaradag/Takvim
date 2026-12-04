@@ -52,7 +52,8 @@ async function withSmtpServer(mode, run) {
         }
         else if (line.startsWith('RCPT TO')) {
           if (mode === 'resetRecipient') { socket.resetAndDestroy(); return; }
-          if (mode === 'mixedRejections') socket.write(line.includes('temporary') ? '450 try again\r\n' : '550 no mailbox\r\n');
+          if (mode === 'partialRejection' && line.includes('permanent')) socket.write('550 no mailbox\r\n');
+          else if (mode === 'mixedRejections') socket.write(line.includes('temporary') ? '450 try again\r\n' : '550 no mailbox\r\n');
           else if (mode !== 'stallRecipient') socket.write(mode === 'rejectRecipient' ? '550 no mailbox\r\n' : '250 recipient\r\n');
         }
         else if (line === 'DATA') { data = true; socket.write('354 send data\r\n'); }
@@ -246,5 +247,14 @@ test('alıcı komutundaki bağlantı kesintisi diğer alıcıları durdurmayan e
     await assert.rejects(sendSmtpMail(config, message), {
       code: 'SMTP_CONNECTION_FAILED', recipientInterrupted: true, deliveryMayHaveEscaped: false
     });
+  });
+});
+
+test('kesin posta kutusu reddi diğer alıcıya DATA gönderimini engellemez', async () => {
+  await withSmtpServer('partialRejection', async ({ config, commands }) => {
+    const result = await sendSmtpMail(config, { ...message, to: ['permanent@example.internal', ...message.to] });
+    assert.deepEqual(result.accepted, message.to);
+    assert.deepEqual(result.rejected, [{ address: 'permanent@example.internal', statusCode: 550 }]);
+    assert.ok(commands.includes('DATA'));
   });
 });

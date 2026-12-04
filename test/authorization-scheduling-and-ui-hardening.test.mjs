@@ -126,7 +126,7 @@ test('yapılandırma upsert’i eşzamanlı ilk kayıtta birincil anahtar ihlali
     // Tarama şablon değişmezinin İÇİNDE kalır. `[\s\S]*?` sabit sınırını
     // aşabildiği için `SELECT 1,` ve `WHERE NOT EXISTS` başka bir SQL
     // sabitinden eşleşebiliyor, koruma kaybolsa bile sınama yeşil kalıyordu.
-    /INSERT dbo\.MR_ReminderSettings\([^`]*?\)\s*SELECT 1,[^`]*?WHERE NOT EXISTS/
+    /INSERT dbo\.MR_ReminderSettings\([^`]*?\)\s*\$\{output\}\s*SELECT 1,[^`]*?WHERE NOT EXISTS\s*\(\s*SELECT 1 FROM dbo\.MR_ReminderSettings WITH \(UPDLOCK, HOLDLOCK\)/
   );
 });
 

@@ -1,6 +1,6 @@
 'use client';
 import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems, consumeReminderNavigation, reminderNavigation } from './navigation.js';
-import { DataModeIndicator } from './DataModeIndicator.jsx';
+import { useDataModeTransition } from './DataModeContext.jsx';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
@@ -161,7 +161,9 @@ export default function AppShell() {
   const stats = useTaskStats();
   const portfolioStats = usePortfolioTaskStats();
   const currentUser = useCurrentUser();
-  const { isSystemAdmin, session, workspaceRestored, defaultTaskFinishOffset, setDefaultTaskFinishOffset } = useAppState();
+  const { isSystemAdmin, session, workspaceRestored, defaultTaskFinishOffset, setDefaultTaskFinishOffset,
+    actions: { flushPendingChanges } } = useAppState();
+  const reminderMode = useDataModeTransition(flushPendingChanges);
   // Nabız YALNIZCA Gerçek Sistem kipinde ve uygulama açıkken gönderilir; olağan
   // API istekleri varlık yazmaz (bkz. hooks/usePresenceHeartbeat.js).
   usePresenceHeartbeat(String(session?.dataMode || '').toLowerCase() === 'actual');
@@ -578,7 +580,10 @@ export default function AppShell() {
           >
             {demoReminderLink && <div className="card" role="status">
               Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.
-              <DataModeIndicator />
+              {' '}<button type="button" className="btn sm" disabled={reminderMode.switching} onClick={() => reminderMode.switchMode('actual')}>
+                {reminderMode.switching ? 'Geçiliyor…' : 'Gerçek Sistem kipine geç'}
+              </button>
+              {reminderMode.switchError && <span role="alert">{reminderMode.switchError}</span>}
             </div>}
             {view === 'veri' && reminderUnavailable && <div className="card" role="status">
               Bağlantıdaki görev görüntülenemiyor.{' '}

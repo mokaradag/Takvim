@@ -11,7 +11,7 @@ import { deliveryRunMessage } from '../src/features/reminders/deliveryRunPresent
 registerServerOnlyShim();
 const { ReminderSettingsView } = await import('../src/features/reminders/ReminderSettingsView.jsx');
 const { BulkReminderAction } = await import('../src/features/reminders/BulkReminderAction.jsx');
-const { DataModeContext } = await import('../src/components/shell/DataModeContext.jsx');
+const { DataModeContext, useDataModeTransition } = await import('../src/components/shell/DataModeContext.jsx');
 const { DEFAULT_REMINDER_SETTINGS } = await import('../src/domain/reminders/reminderPolicy.js');
 const { GET: loadAdminReminderSettings, POST: adminReminderAction, PUT: saveReminderSettings } = await import('../src/app/api/mergen-rota/admin/reminder-settings/route.js');
 const { POST, GET } = await import('../src/app/api/mergen-rota/reminders/run/route.js');
@@ -996,4 +996,27 @@ test('süresi dolan eski ilerlemede kesin SMTP kabulleri geçmişte korunur', as
 test('gecikme ilkesi bekleme durumu yönetici gönderim özetinde görünür', () => {
   const result = deliveryRunMessage({ enabled: true, emailsSent: 0, tasksSent: 0, overdueWaiting: true });
   assert.match(result.text, /09\.00’ı bekliyor/);
+});
+
+test('hatırlatma bağlantısından veri kipi değişirken önce açık düzenlemeler kaydedilir', async (t) => {
+  const previous = DataModeContext._currentValue;
+  t.after(() => { DataModeContext._currentValue = previous; });
+  let transition, canSave = false;
+  const modes = [];
+  DataModeContext._currentValue = { dataMode: 'demo', async setDataMode(mode) { modes.push(mode); } };
+  const view = mountComponent(() => {
+    transition = useDataModeTransition(async () => canSave
+      ? { ok: true } : { ok: false, error: { message: 'Veri kaydedilemedi.' } });
+    return null;
+  }, {});
+  t.after(() => view.unmount());
+  await transition.switchMode('actual');
+  view.render();
+  assert.equal(transition.switchError, 'Veri kaydedilemedi.');
+  assert.deepEqual(modes, []);
+  canSave = true;
+  await transition.switchMode('actual');
+  view.render();
+  assert.deepEqual(modes, ['actual']);
+  assert.equal(transition.switchError, null);
 });
