@@ -281,7 +281,7 @@ export function ScheduleRequestCenter({ onNavigate }) {
           {pendingCount > 0 && <span className="schedule-action-dot" title="Kararınızı bekleyen kayıtlar var" />}
         </button>
         {requestCenterOpen && (
-          <section ref={popoverRef} tabIndex={-1} className="schedule-request-popover" role="dialog" aria-label="Bildirimler">
+          <section ref={popoverRef} tabIndex={-1} className="schedule-request-popover chrome-popover" role="dialog" aria-label="Bildirimler">
             <header>
               <div><strong>Bildirimler</strong><small>{pendingCount ? `${pendingCount} kayıt kararınızı bekliyor` : 'Son bildirimler'}</small></div>
               <span>{unreadCount} yeni</span>

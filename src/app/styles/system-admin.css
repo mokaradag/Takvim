@@ -178,7 +178,7 @@
   transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
 }
 .sysadmin-tab:hover { color: var(--text); background: var(--bg-hover); }
-.sysadmin-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.sysadmin-tab.active { color: var(--accent-ink); border-bottom-color: var(--accent); }
 .sysadmin-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sysadmin-panel {
   flex: 1 1 0;

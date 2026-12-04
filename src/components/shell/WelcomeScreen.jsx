@@ -16,7 +16,7 @@ import { greetingForHour, welcomeFirstName } from './welcomeGreeting.js';
  */
 
 const FEATURES = [
-  { ico: 'Dashboard', color: 'var(--accent)', view: 'ozet', title: 'Yönetici özet panosu',
+  { ico: 'Dashboard', color: 'var(--accent-ink)', view: 'ozet', title: 'Yönetici özet panosu',
     desc: 'Tamamlama oranı, bekleyen iş yükü, geciken görevler ve eğilimler tek ekranda.' },
   // `intent` sayfanın hangi alt görünümle açılacağını taşır: bu kart adını
   // taşıdığı ağacı açmalıdır, Proje Tanımı sekmesini değil.

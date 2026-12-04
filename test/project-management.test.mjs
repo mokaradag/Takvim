@@ -294,7 +294,7 @@ test("proje oluşturma ve düzenleme tek kurumsal takvim ve birleşik yapı sayf
 
 test("ortak çizgi grafik net kalır bütün noktaları bağlar ve ipucunu görünür tutar", () => {
   const ui = fs.readFileSync(path.join(ROOT, 'src/components/ui.jsx'), 'utf8');
-  const areaChart = ui.slice(ui.indexOf('export function AreaChart'), ui.indexOf('// ── Heptagon emblem'));
+  const areaChart = ui.slice(ui.indexOf('export function AreaChart'), ui.indexOf('// Kurumsal yedigen geometrisi'));
 
   assert.doesNotMatch(areaChart, /preserveAspectRatio="none"/);
   assert.match(areaChart, /preserveAspectRatio="xMidYMid meet"/);

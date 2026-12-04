@@ -704,9 +704,10 @@ test('yardımcı panel katman sözleşmesine bağlıdır ve ölçekli görünüm
   assert.match(css, /\.rota-assistant-toolbar \{ display: flex; align-items: center; gap: 6px; min-width: 0;/);
   assert.doesNotMatch(css, /\.rota-assistant-(?:toolbar|composer-box|composer) \{[^}]*flex-wrap/);
   assert.match(css, /container: rota-composer \/ inline-size;/);
-  // Panelin üst konumu üst çubuğun yüksekliğidir.
-  const topbarHeight = read('src/app/styles/shell.css').match(/\.topbar \{\s*height: (\d+px);/)[1];
-  assert.match(css, new RegExp(`--assistant-top: ${topbarHeight};`));
+  // Panelin üst konumu üst çubuğun yüksekliğidir: ikisi de ortak --topbar-h belirtecini okur.
+  assert.match(globals, /--topbar-h: \d+px;/);
+  assert.match(read('src/app/styles/shell.css'), /\.topbar \{[^}]*\n  height: var\(--topbar-h\);/);
+  assert.match(css, /--assistant-top: var\(--topbar-h\);/);
   // Bildirim paneli açıkken üst çubuk açılır panel katmanına çıkar; yardımcı paneli onu örtmez.
   assert.match(read('src/app/styles/shell.css'), /\.topbar:has\(\.schedule-request-popover\) \{\s*z-index: var\(--z-popover\);\s*\}/);
   for (const file of cssFilesOutside('src/app/styles/assistant.css')) {

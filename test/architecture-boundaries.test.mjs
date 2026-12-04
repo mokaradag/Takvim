@@ -290,7 +290,9 @@ test("bütün yapılandırılmış proje renk değişkenleri genel CSS içinde t
 test("genel CSS koyu ve açık temanın tam belirteç bloklarını tanımlar", () => {
   const css = read('src/app/globals.css');
   for (const theme of ['dark', 'light']) {
-    assert.match(css, new RegExp(`\\.theme-${theme}\\s*\\{`));
+    // Tema bloğu, üst çubuk içinde çizilen açılır paneller (.chrome-popover) için
+    // aynı belirteçleri geri yükleyen bir seçici listesiyle birlikte tanımlanabilir.
+    assert.match(css, new RegExp(`(?:^|\\n)\\.theme-${theme}(?:,\\s*\\.theme-${theme} \\.chrome-popover)?\\s*\\{`));
   }
   for (const variable of ['--bg', '--bg-elev', '--border', '--text', '--text-muted', '--shadow-sm', '--cal-weekend-bg', '--cal-holiday-bg']) {
     const occurrences = [...css.matchAll(new RegExp(`${variable.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'g'))].length;

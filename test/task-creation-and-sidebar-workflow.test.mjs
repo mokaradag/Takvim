@@ -218,8 +218,12 @@ test('alt araç alanı tema, kip ve çıkışı sıralar; üst çubuk yinelenen 
   assert.doesNotMatch(panel, /Kapsamlı Kip<\/div>/);
 
   assert.match(shell, /sidebar-is-\$\{sidebarPinned \? 'pinned' : 'unpinned'\}/);
-  assert.match(css, /\.app\.sidebar-is-collapsed,[\s\S]*grid-template-columns: 72px/);
+  // Daraltılmış ray genişliği tek belirteçten gelir; simge merkezi bu genişlikten hesaplanır.
+  assert.match(globals, /--rail-w: 64px;/);
+  assert.match(css, /\.app\.sidebar-is-collapsed,\n\.app\.sidebar-is-unpinned \{ grid-template-columns: var\(--rail-w\) minmax\(0, 1fr\); \}/);
   assert.match(css, /\.sidebar-is-unpinned \.sidebar:hover/);
   assert.match(panel, /sidebar-pin-button/);
-  assert.match(globals, /\.hept-sidebar \{[\s\S]*bottom: -126px;/);
+  // Kenar çubuğu dönen amblem taşımaz; yedigen motifi yalnız üst çubukta ve kart başlıklarındadır.
+  assert.doesNotMatch(globals + css, /\.hept-sidebar/);
+  assert.doesNotMatch(shell, /hept-sidebar/);
 });

@@ -661,6 +661,10 @@ async function loadAppShell() {
   // Node, Next'in uzantısız paket yolunu ve biçim içe aktarmasını kendisi çözmez.
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
+      // Kurum logosu bileşeni next/image kullanır; sınamada sade <img> taslağı çizilir.
+      if (specifier === 'next/image') {
+        return { url: new URL('./helpers/nextImageStub.mjs', import.meta.url).href, shortCircuit: true };
+      }
       return nextResolve(specifier === 'next/dynamic' ? 'next/dynamic.js' : specifier, context);
     },
     load(url, context, nextLoad) {

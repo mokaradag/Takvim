@@ -1,16 +1,48 @@
 /* MERGEN Rota ortak görsel bileşen sahipliği */
 
+/* ── Kart ve grafik başlıkları ─────────────────────────────────
+   Büyük kart/grafik başlığı kurumsal mavi bir başlık şerididir (koyu temada
+   yüzeye doğru yumuşatılmış mavi). Şerit yerel bir koyu yüzey "ada"sıdır:
+   başlıktaki seçici, düğme ve rozetler bu belirteçlerle okunur kalır.
+   Kartın gövdesi, verisi ve denetimleri değişmez. */
+.card-head-wrap,
+.card > .row:first-child:has(.card-title) {
+  --bg-elev: color-mix(in oklab, white 10%, var(--header-band-bg));
+  --bg-elev-2: color-mix(in oklab, white 13%, var(--header-band-bg));
+  --bg-hover: color-mix(in oklab, white 18%, var(--header-band-bg));
+  --bg-input: color-mix(in oklab, white 9%, var(--header-band-bg));
+  --border: color-mix(in oklab, white 26%, var(--header-band-bg));
+  --border-strong: color-mix(in oklab, white 40%, var(--header-band-bg));
+  --control-border: color-mix(in oklab, white 44%, var(--header-band-bg));
+  --control-border-hover: color-mix(in oklab, white 62%, var(--header-band-bg));
+  --text: #fff;
+  --text-muted: color-mix(in oklab, white 86%, var(--header-band-bg));
+  --text-dim: color-mix(in oklab, white 78%, var(--header-band-bg));
+  --accent-ink: #fff;
+  --focus-ring: #fff;
+  /* Durum anlamları korunur; tonlar mavi şerit üzerinde 4.5:1 okunacak kadar açılır. */
+  --status-done: oklch(84% 0.13 155);
+  --status-overdue: oklch(82% 0.11 22);
+  --status-progress: oklch(84% 0.09 250);
+  --status-blocked: oklch(86% 0.12 70);
+  --status-todo: oklch(86% 0.01 250);
+  color-scheme: dark;
+  color: var(--text);
+  background: var(--header-band-bg);
+  border-bottom: 1px solid color-mix(in oklab, black 22%, var(--header-band-bg));
+  border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0;
+}
 .card-head-wrap {
   position: relative;
+  container: kart-basligi / inline-size;
   margin-top: calc(var(--pad-card) * -1);
   margin-left: calc(var(--pad-card) * -1);
   margin-right: calc(var(--pad-card) * -1);
-  padding: 9px calc(var(--pad-card) + 38px) 8px var(--pad-card);
-  background: var(--chrome-bg-soft);
-  border-bottom: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  padding: 9px calc(var(--pad-card) + 38px) 9px var(--pad-card);
 }
-.card-head-row { min-height: 31px; align-items: center; gap: 10px; justify-content: space-between; }
+.card-head-row { position: relative; z-index: 1; min-height: 31px; align-items: center; gap: 10px; justify-content: space-between; }
+.card-head-wrap .card-title { font-size: 13.5px; font-weight: 650; letter-spacing: 0; }
+.card-head-wrap .card-title svg { color: var(--text-muted); }
 .card-head-wrap .card-info-corner {
   position: absolute;
   right: var(--pad-card);
@@ -20,30 +52,60 @@
   align-items: center;
   z-index: 3;
 }
-.card-head-wrap .card-info-corner .info-btn { margin: 0; }
+.card-head-wrap .card-info-corner .info-btn { margin: 0; color: var(--text-muted); }
+.card-head-wrap .card-info-corner .info-btn:hover { color: var(--text); background: var(--bg-hover); }
+/* Sağ üst köşe konturu: yalnızca geniş başlıklarda görünür; başlık, simge ve
+   menüler için ayrılan alan konturun dışında kalır. */
+.card-head-motif {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  overflow: hidden;
+  pointer-events: none;
+  border-top-right-radius: inherit;
+}
+.card-head-motif .hept-contour { position: absolute; top: 0; right: 0; width: 64px; height: 100%; opacity: 0.8; }
+@container kart-basligi (min-width: 620px) {
+  .card-head-motif { width: 64px; }
+  .card-head-row { padding-right: 44px; }
+  .card-info-corner { margin-right: 44px; }
+}
 .card > .row:first-child:has(.card-title) {
   margin: calc(var(--pad-card) * -1) calc(var(--pad-card) * -1) 14px;
-  padding: 9px calc(var(--pad-card) + 38px) 8px var(--pad-card);
+  padding: 9px calc(var(--pad-card) + 38px) 9px var(--pad-card);
   min-height: 48px;
-  background: var(--chrome-bg-soft);
-  border-bottom: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg) var(--r-lg) 0 0;
 }
 
-.tbl thead th, .gantt-left-head, .kanban-col-head {
+/* Tablo sütun başlıkları başlık şeridinden ayrıdır: yoğun veri satırını
+   bastırmayan sakin, kurumsal tonlu bir yüzey ve güçlü okunur metin. */
+.tbl thead th {
+  background: var(--table-head-bg);
+  border-color: var(--chrome-border);
+  color: var(--table-head-fg);
+  font-weight: 650;
+}
+.tbl thead th .col-th-btn { color: inherit; }
+.gantt-left-head, .kanban-col-head {
   background: var(--chrome-bg-soft);
   border-color: var(--chrome-border);
 }
 
-.seg { border-color: var(--chrome-border); background: color-mix(in oklab, var(--accent) 7%, var(--bg-elev-2)); }
-.seg button { color: var(--text-muted); }
-.seg button:hover { color: var(--accent); background: color-mix(in oklab, var(--accent) 8%, transparent); }
+/* Bölümlü denetim: kap nötr, seçili bölüm kullanıcı vurgusunun dolgusudur. */
+.seg { border-color: var(--border-strong); background: var(--bg-elev-2); }
+.seg button { color: var(--text-muted); font-weight: 550; }
+.seg button:hover:not(.active) { color: var(--accent-ink); background: color-mix(in oklab, var(--accent) 10%, transparent); }
 .seg button.active {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-fg);
-  box-shadow: 0 2px 8px color-mix(in oklab, var(--accent) 25%, transparent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.16);
 }
-input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--accent); }
+.seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Yerel onay kutusu, seçim düğmesi ve kaydırıcı: seçili durumun göstergesi
+   bitişik yüzeye karşı en az 3:1 karşıtlıkta vurgu tonudur. */
+input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--accent-indicator); }
+input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allowed; opacity: 0.55; }
 
 .calendar-warning {
   padding: 10px 12px;
@@ -124,7 +186,7 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
 }
 
 .project-source-note { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev-2); color: var(--text-muted); font-size: 11.5px; line-height: 1.5; }
-.project-source-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent); }
+.project-source-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent-ink); }
 
 /* Alan grafiği eksen etiketleri: SVG ölçeklense de metin sabit boyutta kalır. */
 .chart-axis-labels { position: absolute; left: 0; right: 0; bottom: 2px; height: 0; pointer-events: none; }
@@ -194,7 +256,7 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
   cursor: pointer;
   z-index: 2;
 }
-.date-input-button:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); }
+.date-input-button:hover:not(:disabled) { color: var(--accent-ink); background: var(--accent-soft); }
 .date-input-button:disabled { cursor: default; opacity: .45; }
 .date-input-shell.invalid > .input {
   border-color: var(--status-overdue);
@@ -259,7 +321,7 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
 .date-picker-grid button:hover:not(:disabled) {
   border-color: color-mix(in oklab, var(--accent) 48%, var(--border));
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .date-picker-grid button.other-month { color: var(--text-dim); opacity: .58; }
 .date-picker-grid button.today { border-color: var(--accent); }
@@ -333,7 +395,7 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
   white-space: nowrap;
 }
 .task-org-overflow > summary::-webkit-details-marker { display: none; }
-.task-org-overflow.is-active > summary { color: var(--accent); border-color: var(--accent); }
+.task-org-overflow.is-active > summary { color: var(--accent-ink); border-color: var(--accent); }
 .task-org-overflow-panel {
   position: absolute;
   z-index: var(--z-popover);
@@ -406,10 +468,11 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
   border: 1px solid var(--chrome-border);
   border-radius: var(--r-md);
   background: var(--bg-elev);
-  box-shadow: 0 22px 52px rgb(0 0 0 / .38), 0 0 0 1px color-mix(in oklab, var(--accent) 10%, transparent);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   isolation: isolate;
 }
+.searchable-select-search:focus-within { box-shadow: inset 0 -2px 0 var(--accent-ink); }
 .searchable-select-search {
   flex: 0 0 auto;
   display: flex;
@@ -417,12 +480,13 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
   gap: 8px;
   padding: 10px;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in oklab, var(--accent) 6%, var(--bg-elev-2));
+  background: var(--bg-elev-2);
 }
 .searchable-select-search > input {
   width: 100%;
   border: 0;
   outline: 0;
+  min-height: 22px;
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -460,8 +524,15 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
   text-align: left;
   cursor: pointer;
 }
-.searchable-select-option.is-active,
-.searchable-select-option.is-selected { background: var(--bg-hover); }
+.searchable-select-option:hover,
+.searchable-select-option.is-active { background: var(--bg-hover); }
+/* Seçili seçenek kullanıcı vurgusuyla işaretlenir: ton + sol gösterge + kalın etiket. */
+.searchable-select-option.is-selected {
+  background: color-mix(in oklab, var(--accent) 12%, var(--bg-elev));
+  box-shadow: inset 3px 0 0 var(--accent-indicator);
+}
+.searchable-select-option.is-selected.is-active { background: color-mix(in oklab, var(--accent) 18%, var(--bg-elev)); }
+.searchable-select-trigger:disabled { opacity: 0.6; }
 .searchable-select-option-icon { display: inline-flex; flex-shrink: 0; }
 .searchable-select-option-copy { min-width: 0; flex: 1; }
 .searchable-select-option-label {
@@ -529,7 +600,7 @@ input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color:
   font-size: 12.5px;
   font-weight: 600;
 }
-.saving-overlay-card .app-spinner { color: var(--accent); }
+.saving-overlay-card .app-spinner { color: var(--accent-ink); }
 .saving-overlay-track,
 .persistence-progress {
   position: relative;

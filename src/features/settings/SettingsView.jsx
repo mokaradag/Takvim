@@ -220,7 +220,7 @@ export function SettingsView({
 
           <div className="set-sep" />
 
-          <SettingsRow title="Marka amblemi" desc="Başlıklarda ve kenar çubuğunda yedigen amblemi.">
+          <SettingsRow title="Marka amblemi" desc="Üst çubukta ve büyük kart başlıklarında yedigen konturları.">
             <ToggleSeg value={t.showEmblem !== false} onChange={(v) => setTweak('showEmblem', v)} />
           </SettingsRow>
         </div>

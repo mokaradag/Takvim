@@ -924,7 +924,9 @@ test('kişi ölçüm tablosu Özet sütunlarını korur, Raporlar saat ölçüml
   const reports = read('src/features/reports/ReportsView.jsx');
   const css = read('src/app/styles/dashboard.css');
 
-  assert.match(css, /\.pm-row \{[^}]*grid-template-columns: minmax\(0, 1fr\)/s);
+  // Kişi sütunu okunabilir bir alt genişliği korur (ad hece hece kırılmaz) ama
+  // dar kartta yüzdeyle sınırlanır; önce dağılım çubuğu daralır.
+  assert.match(css, /\.pm-row \{[^}]*grid-template-columns: minmax\(min\(8\.5rem, 34%\), 1\.25fr\) minmax\(36px, 1fr\)/s);
   assert.match(table, /className="pm-name"/);
   assert.match(table, /className="pm-sub"/);
   // Özet · Ekip iş yükü

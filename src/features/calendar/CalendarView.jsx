@@ -230,7 +230,7 @@ export function CalendarView({
                   {extra > 0 && (
                     <button
                       style={{
-                        fontSize: 10.5, color: 'var(--accent)', padding: '2px 6px', textAlign: 'left',
+                        fontSize: 10.5, color: 'var(--accent-ink)', padding: '2px 6px', textAlign: 'left',
                         background: 'transparent', border: 0, cursor: 'pointer', fontWeight: 600, borderRadius: 4
                       }}
                       onClick={(e) => { e.stopPropagation(); setDayOpen(k); }}

@@ -26,45 +26,46 @@ test("üst çubuk ve pano görsel sözleşmesi kronolojik yamalar yerine anlamsa
   assert.doesNotMatch(layout, /enhancements\.css|fixes\.css|followup-fixes\.css|topbar-dashboard-polish\.css/);
 });
 
-test("üst çubuk açılırı görünür tutar; yedigeni yalnız dekoratif katman kırpar", () => {
+test("üst çubuk açılırı görünür tutar; yedigen konturunu yalnız dekoratif katman kırpar", () => {
   const shell = read('src/components/shell/AppShell.jsx');
   const css = read('src/app/styles/shell.css');
 
-  assert.match(shell, /<header className="topbar">[\s\S]*?<div className="topbar-emblem-clip"><Heptagon variant="hept-topbar" \/><\/div>/);
+  assert.match(shell, /<header className="topbar">[\s\S]*?<div className="topbar-emblem-clip"><HeptagonContour variant="masthead" \/><\/div>/);
   assert.match(css, /\.topbar\s*\{[^}]*overflow:\s*visible;/s);
   assert.doesNotMatch(css, /\.topbar\s*\{[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.topbar-emblem-clip\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*overflow:\s*hidden;[^}]*pointer-events:\s*none;/s);
-  assert.match(css, /\.topbar-emblem-clip \.hept-topbar\s*\{[^}]*top:\s*-190px;[^}]*right:\s*-205px;[^}]*left:\s*auto;[^}]*width:\s*320px;[^}]*height:\s*320px;[^}]*transform:\s*none;/s);
-  assert.match(css, /\.theme-light \.topbar-emblem-clip \.hept-topbar\s*\{[^}]*opacity:\s*0\.24;/s);
-
-  assert.ok(-190 + 320 / 2 < 0);
-  assert.ok(-205 + 320 / 2 < 0);
+  // Kontur ürün kimliğinin hemen yanında, üst çubuğun sol kenarına yaslı sabit bir kanattır;
+  // başlık metni kanadın genişliği kadar içeriden başlar ve konturla çakışmaz.
+  assert.match(css, /\.topbar-emblem-clip \.hept-contour-masthead\s*\{[^}]*position:\s*absolute;[^}]*left:\s*0;[^}]*width:\s*var\(--topbar-motif-w\);/s);
+  assert.match(css, /\.topbar\s*\{[^}]*padding:\s*0 20px 0 calc\(var\(--topbar-motif-w\) \+ 12px\);/s);
 });
 
-test('marka amblemi dönüşü filtreli SVG yerine tek transform katmanında çalışır', () => {
+test("marka amblemi statik kırpılmış konturdur; dönüş, filtre veya sonsuz animasyon taşımaz", () => {
   const ui = read('src/components/ui.jsx');
+  const allCss = readAppCss();
+
+  assert.match(ui, /export function HeptagonContour\(\{ variant = 'masthead', className = '' \}\)/);
+  assert.match(ui, /<span className=\{`hept-contour hept-contour-\$\{variant\}[\s\S]{0,80}?\} aria-hidden="true">/);
+  assert.match(ui, /<svg viewBox=\{crop\.viewBox\} preserveAspectRatio=\{crop\.aspect\} fill="none" focusable="false">/);
+  assert.doesNotMatch(ui, /hept-spin|export function Heptagon\(/);
+
+  for (const removed of ['heptSpin', 'hept-spin', 'brand-dot', 'brandPulse', 'rotaSpin', 'logo-compass-needle']) {
+    assert.equal(allCss.includes(removed), false, `${removed} kaldırılmış kalmalıdır`);
+  }
+  assert.doesNotMatch(allCss, /\.hept-[a-z-]+\s*\{[^}]*(?:animation|filter|transform):/s);
+  assert.match(allCss, /\.hept-p\s*\{[^}]*fill:\s*none;[^}]*vector-effect:\s*non-scaling-stroke;/s);
+});
+
+test("marka amblemi tercihi yedigen motiflerini gizler, kurum ve ürün logolarını gizlemez", () => {
+  const tweaks = read('src/hooks/useApplyTweaks.js');
   const globalCss = read('src/app/globals.css');
   const shellCss = read('src/app/styles/shell.css');
 
-  assert.match(ui, /<span className=\{\`hept-emblem \$\{variant\}\`\} aria-hidden="true" style=\{style\}>/);
-  assert.match(ui, /<svg className="hept-spin"[^>]*focusable="false">/);
-  assert.doesNotMatch(ui, /<g className="hept-spin">/);
-
-  assert.match(globalCss, /\.hept-emblem \.hept-spin\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*animation:\s*heptSpin 120s linear infinite;[^}]*will-change:\s*transform;/s);
-  assert.match(globalCss, /body\.no-emblem \.hept-emblem \.hept-spin,\s*body\.reduce-motion \.hept-emblem \.hept-spin,\s*body\.reduce-motion \.brand-dot\s*\{[^}]*animation:\s*none\s*!important;[^}]*\}/s);
-  assert.match(globalCss, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.hept-emblem \.hept-spin\s*\{[^}]*animation:\s*none;[^}]*will-change:\s*auto;/s);
-
-  assert.doesNotMatch(shellCss, /\.topbar-emblem-clip \.hept-topbar\s*\{[^}]*filter:/s);
-  assert.doesNotMatch(shellCss, /\.theme-light \.topbar-emblem-clip \.hept-topbar\s*\{[^}]*filter:/s);
-  assert.match(shellCss, /\.topbar-emblem-clip \.hept-topbar::before\s*\{[^}]*background:\s*radial-gradient\(/s);
-});
-
-test("marka amblemi tercihi üst çubuk ve kenar çubuk amblemini gizler", () => {
-  const tweaks = read('src/hooks/useApplyTweaks.js');
-  const css = read('src/app/styles/shell.css');
-
   assert.match(tweaks, /classList\.toggle\('no-emblem',\s*!tweaks\.showEmblem\)/);
-  assert.match(css, /body\.no-emblem \.topbar-emblem-clip \.hept-topbar\s*\{[^}]*display:\s*none;[^}]*visibility:\s*hidden;/s);
+  assert.match(globalCss, /body\.no-emblem \.hept-contour\s*\{\s*display:\s*none;\s*\}/);
+  // Motif kalkınca başlık boşluğu da kapanır; logolar tercihten etkilenmez.
+  assert.match(shellCss, /body\.no-emblem \.topbar\s*\{\s*--topbar-motif-w:\s*12px;\s*\}/);
+  assert.doesNotMatch(globalCss + shellCss, /no-emblem[^{]*(?:company-logo|brand-mark)/);
 });
 
 test("seçili proje kimliği ayrı kod ve ad biçimiyle gerçek yatay merkezde kalır", () => {
@@ -78,8 +79,10 @@ test("seçili proje kimliği ayrı kod ve ad biçimiyle gerçek yatay merkezde k
   assert.match(css, /\.topbar-project-context\s*\{[^}]*position:\s*absolute;[^}]*right:\s*auto;[^}]*left:\s*50%;[^}]*transform:\s*translate\(-50%, -50%\);[^}]*height:\s*32px;/s);
   assert.match(css, /\.topbar-project-code\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*color:\s*var\(--text-muted\);/s);
   assert.match(css, /\.topbar-project-separator\s*\{[^}]*width:\s*1px;[^}]*height:\s*15px;[^}]*font-size:\s*0;/s);
-  assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*color:\s*color-mix\(in oklab, var\(--accent\) 78%, var\(--text\)\);[^}]*line-height:\s*1;/s);
-  assert.match(css, /\.theme-light \.topbar-project-context strong\.topbar-project-name\s*\{[^}]*color:\s*color-mix\(in oklab, var\(--accent\) 68%, var\(--text\)\);/s);
+  // Üst çubuk iki temada da kurumsal mavidir: proje adı vurgu rengine değil,
+  // mavi zemindeki beyaz metin belirtecine bağlıdır ve her vurguda okunur kalır.
+  assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*color:\s*var\(--text\);[^}]*line-height:\s*1;/s);
+  assert.doesNotMatch(css, /\.theme-light \.topbar-project-context strong\.topbar-project-name/);
 });
 
 test("durum dağılımı kabul edilmiş tam boyutlarla anlamsal pano yapısını kullanır", () => {

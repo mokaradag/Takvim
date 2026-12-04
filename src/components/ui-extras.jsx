@@ -7,6 +7,8 @@ import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { Icons } from './icons';
+// Döngüsel içe aktarma güvenlidir: kontur yalnızca çizim sırasında kullanılır.
+import { HeptagonContour } from './ui';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
 import { measureNaturalRect } from './overlayMeasurement.js';
@@ -252,9 +254,12 @@ export function InfoButton({ title, children, icon, size = 13, corner = false, a
 }
 
 // CardHead: kart başlığı ve sağ üst bilgi düğmesi.
+// Büyük kart ve grafik başlıklarında sağ üst köşede statik yedigen kontur
+// görünür; dar başlıklarda kapsayıcı sorgusuyla gizlenir (bkz. components.css).
 export function CardHead({ icon, title, subtitle, info, infoTitle, infoAccent, infoIcon, right, children }) {
   return (
     <div className="card-head-wrap" style={{ marginBottom: 14 }}>
+      <span className="card-head-motif" aria-hidden="true"><HeptagonContour variant="corner" /></span>
       <div className="row card-head-row">
         <div className="col" style={{ gap: 2, flex: 1, minWidth: 0 }}>
           <div className="card-title" style={{ margin: 0 }}>

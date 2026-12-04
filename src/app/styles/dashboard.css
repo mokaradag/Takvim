@@ -74,7 +74,9 @@
 .pm-table { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pm-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(64px, 1.1fr) var(--pm-metric-cols, repeat(3, minmax(56px, auto)));
+  /* Kişi sütunu okunabilir bir alt genişliği korur; dar kartta önce dağılım
+     çubuğu daralır, ad hece hece kırılmaz. */
+  grid-template-columns: minmax(min(8.5rem, 34%), 1.25fr) minmax(36px, 1fr) var(--pm-metric-cols, repeat(3, minmax(44px, auto)));
   align-items: center;
   gap: 12px;
   padding: 6px;

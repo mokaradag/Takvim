@@ -12,6 +12,11 @@
   --accent-strong: oklch(58% 0.21 256);
   --accent-soft: oklch(63% 0.19 256 / 0.12);
   --accent-fg: white;
+  /* Kontrast güvenli türevler (bkz. hooks/useApplyTweaks.js · ACCENT_PRESETS). */
+  --accent-fill: oklch(54% 0.21 262);
+  --accent-ink-light: oklch(48% 0.2 262);
+  --accent-ink-dark: oklch(72% 0.14 256);
+  --accent-ink: var(--accent-ink-dark);
 
   /* Durum anlamları iki temada da çalışır */
   --status-todo: oklch(60% 0.01 250);
@@ -57,50 +62,102 @@
   /* Aranabilir seçim panelleri gövdeye taşınır; kip pencerelerinin de üstünde kalmalıdır. */
   --z-select-popover: 550;
   --z-tooltip: 600;
+
+  /* Kurumsal kimlik katmanı: temadan ve kullanıcı vurgusundan BAĞIMSIZDIR.
+     Değerler kurumsal renk belirtimindendir; başka resmî renk türetilmez.
+     Turuncu yalnızca maviyle birlikte ve onun en fazla dörtte biri kadar
+     alanda, ince çizgilerde kullanılır. */
+  --brand-blue: #003087;
+  --brand-orange: #ff5620;
+  --brand-teal: #077780;
+  --brand-orange-support: #ff8022;
+  --brand-grey: #ebebee;
+  /* Kurumsal mavi yüzey üzerindeki ön plan ve yardımcı tonlar. */
+  --brand-on-blue: #ffffff;
+  --brand-on-blue-muted: rgb(255 255 255 / 0.8);
+  --brand-blue-line: rgb(255 255 255 / 0.18);
+  /* Kurumsal mavi yüzeylerdeki ince yedigen hatları (çizgi rengi). */
+  --brand-motif-teal: #2a97a0;
+  --brand-motif-orange: var(--brand-orange);
+
+  /* Üst çubuk ve kenar çubuğu başlığı iki temada da kurumsal mavidir. */
+  --topbar-bg: var(--brand-blue);
+  --topbar-h: 56px;
+  --rail-w: 64px;
 }
 
 
-/* Varsayılan koyu tema */
-.theme-dark {
-  --bg: oklch(15% 0.005 270);
-  --bg-elev: oklch(18% 0.006 270);
-  --bg-elev-2: oklch(22% 0.007 270);
-  --bg-hover: oklch(24% 0.008 270);
-  --bg-input: oklch(13% 0.005 270);
-  --border: oklch(28% 0.008 270);
-  --border-strong: oklch(36% 0.01 270);
-  --text: oklch(96% 0.002 270);
-  --text-muted: oklch(78% 0.008 270);
-  --text-dim: oklch(66% 0.01 270);
+/* Varsayılan koyu tema.
+   Yüzeyler kurumsal laciverte hafifçe çekilmiş nötr kömür tonlarıdır: uzun
+   süreli kullanımda doygun mavi yorgunluk yaratmaz, katmanlar ise ayırt
+   edilebilir kalır. `.chrome-popover`, kurumsal mavi kabuğun İÇİNDE açılan
+   açılır pencereleri temanın olağan yüzeyine döndürür. */
+.theme-dark,
+.theme-dark .chrome-popover {
+  --bg: oklch(18.5% 0.012 262);
+  --bg-elev: oklch(22.5% 0.016 262);
+  --bg-elev-2: oklch(26% 0.018 262);
+  --bg-hover: oklch(30% 0.02 262);
+  --bg-input: oklch(20% 0.013 262);
+  --border: oklch(33% 0.018 262);
+  --border-strong: oklch(43% 0.022 262);
+  --text: oklch(96% 0.004 262);
+  --text-muted: oklch(80% 0.012 262);
+  --text-dim: oklch(69% 0.014 262);
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
   --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.4);
   --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.6);
   --cal-weekend-bg: oklch(22% 0.025 256 / 0.6);
   --cal-holiday-bg: oklch(28% 0.06 22 / 0.45);
+  /* Kabuk ve başlık tonları kurumsal maviden türetilir; vurgu rengini izlemez. */
+  --chrome-bg: color-mix(in oklab, var(--brand-blue) 26%, var(--bg-elev));
+  --chrome-bg-soft: color-mix(in oklab, var(--brand-blue) 14%, var(--bg-elev));
+  --chrome-border: color-mix(in oklab, var(--brand-blue) 34%, var(--border));
+  --sidebar-bg: oklch(21% 0.032 264);
+  --header-band-bg: color-mix(in oklab, var(--brand-blue) 70%, var(--bg-elev));
+  --table-head-bg: color-mix(in oklab, var(--brand-blue) 20%, var(--bg-elev-2));
+  --table-head-fg: var(--text-muted);
+  --accent-ink: var(--accent-ink-dark);
+  --focus-ring: var(--accent-ink);
+  --accent-indicator: var(--accent);
+  /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
+  --control-border: oklch(52% 0.022 262);
+  --control-border-hover: oklch(62% 0.024 262);
   color-scheme: dark;
 }
 
-/* Açık tema */
-/* Açık tema soluk duruyordu: zemin ile kart neredeyse aynı beyazdı, sınırlar
-   ve ikincil metin arka planla kaynaşıyordu. Zeminler birbirinden ayrıştırıldı,
-   sınırlar ve metin tonları koyulaştırıldı; gölgeler de görünür hâle getirildi.
-   Koyu temanın basamak farkları örnek alındı. */
-.theme-light {
-  --bg: oklch(96.4% 0.004 270);
+/* Açık tema: kurumsal mavi kabuk, nötr açık çalışma alanı ve beyaz kartlar.
+   Zemin ile kart arasında ayrım korunur; metin tonları lacivert eğilimlidir. */
+.theme-light,
+.theme-light .chrome-popover {
+  --bg: oklch(96.4% 0.006 262);
   --bg-elev: oklch(100% 0 0);
-  --bg-elev-2: oklch(97.6% 0.005 270);
-  --bg-hover: oklch(94% 0.008 270);
+  --bg-elev-2: oklch(97.6% 0.006 262);
+  --bg-hover: oklch(94.2% 0.01 262);
   --bg-input: oklch(100% 0 0);
-  --border: oklch(87% 0.009 270);
-  --border-strong: oklch(76% 0.014 270);
-  --text: oklch(17% 0.014 270);
-  --text-muted: oklch(40% 0.016 270);
-  --text-dim: oklch(53% 0.014 270);
+  --border: oklch(87.5% 0.012 262);
+  --border-strong: oklch(75% 0.018 262);
+  --text: oklch(21% 0.03 262);
+  --text-muted: oklch(40% 0.026 262);
+  --text-dim: oklch(51% 0.02 262);
   --shadow-sm: 0 1px 2px 0 rgb(16 20 34 / 0.07);
   --shadow-md: 0 6px 16px -4px rgb(16 20 34 / 0.13);
   --shadow-lg: 0 26px 52px -14px rgb(16 20 34 / 0.26);
   --cal-weekend-bg: oklch(93.5% 0.03 256);
   --cal-holiday-bg: oklch(92% 0.06 22);
+  --chrome-bg: color-mix(in oklab, var(--brand-blue) 7%, var(--bg-elev));
+  --chrome-bg-soft: color-mix(in oklab, var(--brand-blue) 4%, var(--bg-elev));
+  --chrome-border: color-mix(in oklab, var(--brand-blue) 20%, var(--border));
+  --sidebar-bg: oklch(25% 0.09 264);
+  --header-band-bg: var(--brand-blue);
+  --table-head-bg: color-mix(in oklab, var(--brand-blue) 8%, var(--bg-elev));
+  --table-head-fg: var(--text-muted);
+  --accent-ink: var(--accent-ink-light);
+  --focus-ring: var(--accent-ink);
+  --accent-indicator: var(--accent-ink-light);
+  /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
+  --control-border: oklch(64% 0.022 262);
+  --control-border-hover: oklch(52% 0.026 262);
   color-scheme: light;
 }
 
@@ -118,6 +175,13 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 button { font-family: inherit; cursor: pointer; }
+/* Ortak klavye odağı: bütün etkileşimli öğelerde görünür, vurgunun kontrast
+   güvenli tonunu kullanır. `:where` özgüllüğü sıfırdır; bileşen kendi odak
+   biçimini tanımlıyorsa o geçerlidir. */
+:where(button, a, summary, select, textarea, input, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
 input, textarea, select { font-family: inherit; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -179,17 +243,6 @@ input, textarea, select { font-family: inherit; }
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.brand-name .brand-dot {
-  width: 5px; height: 5px;
-  border-radius: 99px;
-  background: var(--accent);
-  box-shadow: 0 0 8px var(--accent);
-  animation: brandPulse 2.4s ease-in-out infinite;
-}
-@keyframes brandPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.5; transform: scale(0.8); }
 }
 .brand-sub {
   font-size: 10.5px;
@@ -256,11 +309,11 @@ input, textarea, select { font-family: inherit; }
 .nav-item:hover { background: var(--bg-hover); color: var(--text); }
 .nav-item.active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
-.nav-item.active .nav-icon { color: var(--accent); }
+.nav-item.active .nav-icon { color: var(--accent-ink); }
 .nav-icon { width: 16px; height: 16px; flex-shrink: 0; color: var(--text-dim); }
-.nav-item.active .nav-icon { color: var(--accent); }
+.nav-item.active .nav-icon { color: var(--accent-ink); }
 .nav-item .nav-count {
   margin-left: auto;
   font-size: 11px;
@@ -342,31 +395,43 @@ input, textarea, select { font-family: inherit; }
   padding: var(--workspace-padding-top) var(--workspace-padding-inline) 40px;
 }
 
-/* Temel öğeler */
+/* Temel öğeler: düğme ailesi.
+   Birincil düğme kullanıcı vurgusunun kontrast güvenli dolgusunu kullanır;
+   ikincil, hayalet ve yıkıcı düğmeler aynı ölçü, yarıçap ve durum dilini paylaşır. */
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 7px 13px;
+  min-height: 32px;
+  padding: 6px 13px;
   border-radius: var(--r-md);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--bg-elev);
   color: var(--text);
   font-size: 13px;
-  font-weight: 500;
-  transition: all 0.12s ease;
+  font-weight: 550;
+  line-height: 1.25;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 .btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.btn:active:not(:disabled) { background: color-mix(in oklab, var(--text) 8%, var(--bg-hover)); }
 .btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: var(--accent-fg);
-  box-shadow: 0 1px 2px var(--accent-soft);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
-.btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+.btn.primary:hover {
+  background: color-mix(in oklab, var(--accent-fill) 86%, black);
+  border-color: color-mix(in oklab, var(--accent-fill) 86%, black);
+}
+.btn.primary:active:not(:disabled) { background: color-mix(in oklab, var(--accent-fill) 76%, black); }
 .btn.ghost { background: transparent; border-color: transparent; }
 .btn.ghost:hover { background: var(--bg-hover); border-color: transparent; }
-.btn.sm { padding: 4px 9px; font-size: 12px; }
+.btn.sm { min-height: 28px; padding: 4px 9px; font-size: 12px; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+.btn[aria-busy="true"] { cursor: progress; }
 /* Yıkıcı eylem onayı: silme gibi geri alınamayan işlemler için. */
 .btn.danger {
   border-color: color-mix(in oklab, var(--status-overdue) 55%, var(--border));
@@ -375,9 +440,9 @@ input, textarea, select { font-family: inherit; }
   font-weight: 600;
 }
 .btn.danger:hover {
-  background: var(--status-overdue);
-  border-color: var(--status-overdue);
-  color: var(--accent-fg);
+  background: oklch(52% 0.2 25);
+  border-color: oklch(52% 0.2 25);
+  color: #fff;
 }
 
 .card {
@@ -650,7 +715,8 @@ img.avatar-photo {
   z-index: var(--z-sticky);
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   flex: 0 0 auto;
   min-width: 0;
   padding: 3px 0;
@@ -663,13 +729,16 @@ img.avatar-photo {
   align-items: center;
   gap: 6px;
 }
-.calendar-toolbar-main { min-width: 0; }
+/* Gezinme grubu sıkıştırılmaz; alan yetmediğinde kurumsal süzgeçler üst üste
+   binmek yerine bir alt satıra iner. Karar görünüm genişliğine değil, araç
+   çubuğunun gerçek boş alanına göre verilir (kenar çubuğu açık/kapalı). */
+.calendar-toolbar-main { flex: 0 0 auto; max-width: 100%; }
 .calendar-organization-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
   gap: 6px;
-  flex: 1 1 auto;
+  flex: 1 1 300px;
   min-width: 0;
 }
 .calendar-organization-toolbar > .muted { font-size: 11px; white-space: nowrap; }
@@ -714,7 +783,7 @@ img.avatar-photo {
   transition: border-color 0.12s, background 0.12s;
 }
 .cal-mp-select:hover { border-color: var(--border-strong); }
-.cal-mp-select:focus { outline: none; border-color: var(--accent); }
+.cal-mp-select:focus { outline: none; border-color: var(--accent-ink); }
 .cal-legend {
   display: flex;
   gap: 14px;
@@ -830,7 +899,6 @@ img.avatar-photo {
 .theme-light .cal-event { background: color-mix(in oklab, var(--ev-color) 14%, white); }
 
 @media (max-width: 1180px) {
-  .calendar-toolbar { flex-wrap: wrap; }
   .calendar-toolbar-main { flex: 1 1 100%; flex-wrap: wrap; }
   .calendar-toolbar-end { margin-left: 0; }
 }
@@ -987,7 +1055,7 @@ img.avatar-photo {
 }
 .cmd-row.active { background: var(--bg-hover); }
 .cmd-row .cmd-icon { color: var(--text-dim); }
-.cmd-row.active .cmd-icon { color: var(--accent); }
+.cmd-row.active .cmd-icon { color: var(--accent-ink); }
 .cmd-row .cmd-meta { margin-left: auto; font-size: 11px; color: var(--text-dim); }
 
 /* İstatistik ve grafik kartları */
@@ -1050,16 +1118,21 @@ img.avatar-photo {
 
 .input {
   background: var(--bg-input);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: var(--r-md);
   padding: 7px 10px;
   font-size: 13px;
   color: var(--text);
   outline: none;
-  transition: border-color 0.12s;
+  transition: border-color 0.12s, box-shadow 0.12s;
   width: 100%;
 }
-.input:focus { border-color: var(--accent); }
+.input::placeholder { color: var(--text-dim); opacity: 1; }
+.input:hover:not(:disabled) { border-color: var(--control-border-hover); }
+.input:focus { border-color: var(--accent-ink); }
+.input:focus-visible { box-shadow: 0 0 0 1px var(--accent-ink); }
+.input:disabled { opacity: 0.6; cursor: not-allowed; background: var(--bg-elev-2); }
+.input[aria-invalid="true"], .input.is-invalid { border-color: var(--status-overdue); }
 .label {
   font-size: 12px;
   font-weight: 600;
@@ -1134,7 +1207,7 @@ img.avatar-photo {
 }
 .info-btn > svg { display: block; }
 .info-btn:hover {
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-soft);
   border-color: color-mix(in oklab, var(--accent) 25%, transparent);
 }
@@ -1396,7 +1469,7 @@ img.avatar-photo {
   font-weight: 500;
 }
 .col-filter-sort button:hover { background: var(--bg-hover); color: var(--text); }
-.col-filter-sort button.active { background: var(--accent-soft); color: var(--accent); }
+.col-filter-sort button.active { background: var(--accent-soft); color: var(--accent-ink); }
 .col-filter-body { padding: 8px; }
 .col-filter-opt {
   display: flex; align-items: center; gap: 8px;
@@ -1477,7 +1550,7 @@ img.avatar-photo {
 .col-th-btn:hover .col-th-filter-ico { opacity: 1; }
 .col-th-btn.has-filter .col-th-filter-ico,
 .col-th-btn.is-sorted .col-th-filter-ico { opacity: 1; }
-.col-th-btn.has-filter { color: var(--accent); }
+.col-th-btn.has-filter { color: var(--accent-ink); }
 .col-th-dot {
   width: 5px; height: 5px;
   border-radius: 99px;
@@ -1666,7 +1739,7 @@ img.avatar-photo {
 }
 .gantt-day-cell.holiday .dnum { color: var(--status-overdue); }
 .gantt-day-cell.today .dnum {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-fg);
   display: inline-grid; place-items: center;
   width: 22px; height: 22px; border-radius: 99px;
@@ -1727,7 +1800,7 @@ img.avatar-photo {
   left: 4px;
   font-size: 9.5px;
   font-weight: 700;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-fg);
   padding: 1px 5px;
   border-radius: 4px;
@@ -1846,7 +1919,7 @@ img.avatar-photo {
   color: var(--text-muted);
   line-height: 1.5;
 }
-.rel-type-help strong { color: var(--accent); }
+.rel-type-help strong { color: var(--accent-ink); }
 
 /* Tablo başlığında sütun süzgeci noktası */
 .tbl thead th .col-th-btn { color: var(--text-dim); text-transform: none; }
@@ -1937,7 +2010,7 @@ img.avatar-photo {
   font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: none;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .welcome-user-name {
   font-size: 19px;
@@ -1966,7 +2039,7 @@ img.avatar-photo {
   background: var(--bg-elev-2);
 }
 .welcome-brand-name { font-size: 13px; font-weight: 500; letter-spacing: -0.01em; color: var(--text-muted); }
-.welcome-brand-name strong { color: var(--accent); font-weight: 750; }
+.welcome-brand-name strong { color: var(--accent-ink); font-weight: 750; }
 .welcome-brand-sub { font-size: 10.5px; color: var(--text-dim); }
 .welcome-close { position: relative; flex-shrink: 0; }
 
@@ -2148,7 +2221,7 @@ img.avatar-photo {
   font-weight: 500;
   box-shadow: var(--shadow-md);
 }
-.welcome-help-btn:hover { color: var(--accent); border-color: var(--accent); }
+.welcome-help-btn:hover { color: var(--accent-ink); border-color: var(--accent); }
 
 /* Gün genişletme açılırı */
 .day-expand-backdrop {
@@ -2179,7 +2252,7 @@ img.avatar-photo {
 }
 .day-expand-head .day-num {
   width: 44px; height: 44px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-fg);
   border-radius: 10px;
   display: grid; place-items: center;
@@ -2585,7 +2658,7 @@ img.avatar-photo {
 .date-filter-preset button:hover { color: var(--text); border-color: var(--border-strong); }
 .date-filter-preset button.active {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
   border-color: color-mix(in oklab, var(--accent) 35%, var(--border));
 }
 .date-filter-mode {
@@ -2685,7 +2758,7 @@ img.avatar-photo {
   background: var(--bg-elev-2);
   border: 1px solid var(--border);
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-ink);
   flex-shrink: 0;
 }
 .swatch-grid {
@@ -2748,17 +2821,6 @@ img.avatar-photo {
 /* Rota marka yazısı vurgusu */
 .brand-name { gap: 5px; }
 
-/* Rota pusulası uygulama amblemidir ve yavaş döner. */
-.brand-mark .logo-compass-needle {
-  transform-box: view-box;
-  transform-origin: 50% 50%;
-  animation: rotaSpin 16s linear infinite;
-}
-body.reduce-motion .brand-mark .logo-compass-needle { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  .brand-mark .logo-compass-needle { animation: none; }
-}
-@keyframes rotaSpin { to { transform: rotate(360deg); } }
 .brand-name .brand-accent {
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -2803,68 +2865,31 @@ body.reduce-motion .brand-mark .logo-compass-needle { animation: none; }
 }
 .hero-head-text { position: relative; z-index: 1; }
 
-/* Kısmen görünen dekoratif yedigen amblem */
-.hept-emblem {
-  position: absolute;
+/* Statik kurumsal yedigen konturu (bkz. ui.jsx · HeptagonContour).
+   Döndürme, nabız veya parıltı yoktur; çizgiler kendi kırpma katmanında
+   kalır ve işaretçi olaylarını almaz. */
+.hept-contour {
   display: block;
   pointer-events: none;
-  overflow: visible;
-  z-index: 0;
+  user-select: none;
 }
-.hept-emblem .hept-spin {
+.hept-contour > svg {
   display: block;
   width: 100%;
   height: 100%;
-  overflow: visible;
-  transform-box: border-box;
-  transform-origin: center;
-  animation: heptSpin 120s linear infinite;
-  will-change: transform;
+  overflow: hidden;
 }
-@keyframes heptSpin { to { transform: rotate(360deg); } }
 .hept-p {
   fill: none;
-  stroke-width: 1.8;
+  stroke-width: 1.35;
   vector-effect: non-scaling-stroke;
 }
-.hept-teal { stroke: var(--mb-teal); }
-.hept-orange { stroke: var(--mb-orange); }
+.hept-teal { stroke: var(--brand-motif-teal); }
+.hept-orange { stroke: var(--brand-motif-orange); }
 
-.hept-hero { display: none; }
-
-/* Kenar çubuğunun sol alt köşesinde tek amblem. */
-.hept-sidebar {
-  bottom: -126px;
-  left: -150px;
-  right: auto;
-  top: auto;
-  width: 300px;
-  height: 300px;
-  opacity: 0.26;
-}
-.theme-light .hept-sidebar { opacity: 0.16; }
-
-/* Gerçek içerik amblem katmanının üstünde kalır. */
-.sidebar { position: relative; }
-.sidebar > *:not(.hept-emblem) { position: relative; z-index: 1; }
-
-/* Tercih anahtarları */
-body.no-emblem .hept-emblem { display: none; }
-body.no-emblem .hept-emblem .hept-spin,
-body.reduce-motion .hept-emblem .hept-spin,
-body.reduce-motion .brand-dot { animation: none !important; }
-body.no-emblem .hept-emblem .hept-spin,
-body.reduce-motion .hept-emblem .hept-spin {
-  transform: none;
-  will-change: auto;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hept-emblem .hept-spin {
-    animation: none;
-    transform: none;
-    will-change: auto;
-  }
-}
+/* Marka amblemi tercihi kapalıyken bütün yedigen konturları gizlenir;
+   ürün kimliği, kurum logosu ve başlık metinleri etkilenmez. */
+body.no-emblem .hept-contour { display: none; }
 
 /* Takvim büyük gün kovaları */
 .cal.cal-lg .cal-body { grid-auto-rows: minmax(168px, 1fr); }
@@ -2877,7 +2902,7 @@ body.reduce-motion .hept-emblem .hept-spin {
 .set-select {
   appearance: none;
   background: var(--bg-elev-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   color: var(--text);
   font: inherit;
   font-size: 13px;
@@ -2894,5 +2919,6 @@ body.reduce-motion .hept-emblem .hept-spin {
   background-repeat: no-repeat;
   transition: border-color 0.12s;
 }
-.set-select:hover { border-color: var(--border-strong); }
-.set-select:focus { outline: none; border-color: var(--accent); }
+.set-select:hover { border-color: var(--control-border-hover); }
+.set-select:focus { outline: none; border-color: var(--accent-ink); }
+.set-select:focus-visible { box-shadow: 0 0 0 1px var(--accent-ink); }

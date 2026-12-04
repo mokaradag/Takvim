@@ -84,7 +84,7 @@
 /* ── Panel ─────────────────────────────────────────────────────── */
 .rota-assistant {
   /* Üst çubuğun yüksekliği (shell.css · .topbar). */
-  --assistant-top: 56px;
+  --assistant-top: var(--topbar-h);
   /* Kanıtlı yanıtlar için genişlik: görünüm alanının ~%42'si, 460–600 px;
      çalışma alanına her durumda en az 96 px kalır. */
   --assistant-w: min(600px, max(460px, calc(var(--app-viewport-w, 100vw) * .42)));
@@ -136,7 +136,7 @@
   white-space: nowrap;
 }
 .rota-assistant-head-actions { flex: 0 0 auto; display: flex; gap: 2px; }
-.rota-assistant-head-actions .icon-btn.is-active { background: var(--accent-soft); color: var(--accent); }
+.rota-assistant-head-actions .icon-btn.is-active { background: var(--accent-soft); color: var(--accent-ink); }
 .rota-assistant-head-actions .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Gövde esnek kutuda kalan yüksekliği alır; kaydırma iç bölgelerdedir. */
@@ -241,7 +241,7 @@
 .rota-assistant-history-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rota-assistant-history-title { overflow: hidden; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .rota-assistant-history-meta { color: var(--text-dim); font-size: 11px; }
-.rota-assistant-history-live { color: var(--accent); font-weight: 650; }
+.rota-assistant-history-live { color: var(--accent-ink); font-weight: 650; }
 .rota-assistant-history-item.is-confirming {
   flex-direction: column;
   align-items: stretch;
@@ -471,7 +471,7 @@
   font-weight: 600;
   box-shadow: 0 1px 2px rgb(0 0 0 / .16), inset 0 0 0 1px color-mix(in oklab, var(--text) 9%, transparent);
 }
-.rota-assistant-seg button.is-active > svg { color: var(--accent); }
+.rota-assistant-seg button.is-active > svg { color: var(--accent-ink); }
 .rota-assistant-seg button:disabled { opacity: .45; cursor: not-allowed; }
 .rota-assistant-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
@@ -550,7 +550,7 @@
   transition: background-color .15s ease, color .15s ease, box-shadow .15s ease;
 }
 .rota-assistant-send {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-fg);
   box-shadow: inset 0 1px 0 color-mix(in oklab, var(--accent-fg) 25%, transparent),
     0 4px 12px -6px color-mix(in oklab, var(--accent) 85%, transparent);
@@ -641,7 +641,7 @@
 .assistant-md h5.assistant-md-heading { margin: .2em 0 .55em; padding-left: 9px; border-left: 3px solid var(--accent); font-size: 14.5px; line-height: 1.3; }
 .assistant-md blockquote strong:first-child { color: var(--text); font-weight: 650; }
 .assistant-md hr { margin: 1em 0; border: 0; border-top: 1px solid var(--border); }
-.assistant-md a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.assistant-md a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
 .assistant-md a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
 .assistant-md-inline-code {
   padding: 1px 5px;
@@ -863,7 +863,7 @@
   border-top-color: transparent;
   background: var(--bg);
 }
-.rota-assistant-head-actions .rota-assistant-focus-toggle.is-active { background: var(--accent-soft); color: var(--accent); }
+.rota-assistant-head-actions .rota-assistant-focus-toggle.is-active { background: var(--accent-soft); color: var(--accent-ink); }
 
 /* ── Dar ekran: tam ekran kipli sayfa ──────────────────────────── */
 /* Ekran klavyesi açılınca görünür alan küçülür; yükseklik ve üst konum

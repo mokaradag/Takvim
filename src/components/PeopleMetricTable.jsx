@@ -62,7 +62,7 @@ export function PeopleMetricTable({
     // düzeltilmek istenen sorunun aynısı. Boş değer `var()` yerine hiçbir şey
     // koyar, geriye iki geçerli iz kalır.
     '--pm-metric-cols': columns.length
-      ? `repeat(${columns.length}, minmax(56px, auto))`
+      ? `repeat(${columns.length}, minmax(44px, auto))`
       : ' '
   };
 

@@ -81,7 +81,7 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
       <summary className="btn sm" title="Dışa aktar">
         {busy ? <Spinner size={13} /> : <Icons.Table size={13} />} Dışa aktar
       </summary>
-      <div className="export-menu-pop">
+      <div className="export-menu-pop chrome-popover">
         <button type="button" onClick={exportExcel} disabled={Boolean(busy)}>
           <Icons.Table size={14} />
           <span><strong>Excel çalışma kitabı</strong><small>Özet, görevler, dağılım ağacı · süzgeçli ve dondurulmuş başlık</small></span>
