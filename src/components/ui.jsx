@@ -437,12 +437,9 @@ export const HEPT_PATHS = [
  * kapatıldığında `body.no-emblem` ile gizlenir.
  *
  *  - `masthead`: üst çubukta ürün kimliğinin yanında sağ kanat; beş hat.
- *  - `corner`: büyük kart başlığının sağ üst köşesinde, üst kenardan girip
- *    yuvarlak dönüşle sağ kenardan çıkan iki dış hat.
  */
 export const HEPT_CONTOUR_VARIANTS = Object.freeze({
-  masthead: { viewBox: '0 96 125 70', aspect: 'xMinYMid slice', tones: [0, 1, 2, 3, 4] },
-  corner: { viewBox: '-136 184 118 90', aspect: 'xMaxYMin slice', tones: [3, 4] }
+  masthead: { viewBox: '0 96 125 70', aspect: 'xMinYMid slice', tones: [0, 1, 2, 3, 4] }
 });
 
 export function HeptagonContour({ variant = 'masthead', className = '' }) {

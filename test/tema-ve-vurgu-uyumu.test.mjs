@@ -180,12 +180,29 @@ test('açık temada seçim göstergesi ve form kenarlığı kart yüzeyinde en a
   assert.ok(contrast(parseColor(token(dark, '--control-border')), darkCard) >= 3, 'koyu tema form kenarlığı');
 });
 
-test('kurumsal mavi yüzeylerdeki beyaz metin iki temada da en az 4.5:1 okunur', () => {
+test('kurumsal mavi üst çubuk ve tablo başlığında beyaz metin iki temada da en az 4.5:1 okunur', () => {
   assert.ok(contrast(WHITE, brandBlue) >= 7, 'üst çubuk metni AAA düzeyindedir');
-  assert.equal(token(light, '--header-band-bg'), 'var(--brand-blue)');
-  assert.match(token(dark, '--header-band-bg'), /^color-mix\(in oklab, var\(--brand-blue\) 70%, var\(--bg-elev\)\)$/);
-  const darkBand = mixOklab(brandBlue, parseColor(token(dark, '--bg-elev')), 0.7);
-  assert.ok(contrast(WHITE, darkBand) >= 4.5, `koyu tema başlık bandı ${contrast(WHITE, darkBand).toFixed(2)}:1`);
+  assert.equal(token(light, '--table-head-bg'), 'var(--brand-blue)');
+  assert.equal(token(light, '--table-head-fg'), '#fff');
+  assert.equal(token(dark, '--table-head-fg'), '#fff');
+  assert.match(token(dark, '--table-head-bg'), /^color-mix\(in oklab, var\(--brand-blue\) 62%, var\(--bg-elev\)\)$/);
+  const darkHead = mixOklab(brandBlue, parseColor(token(dark, '--bg-elev')), 0.62);
+  assert.ok(contrast(WHITE, darkHead) >= 4.5, `koyu tema tablo başlığı ${contrast(WHITE, darkHead).toFixed(2)}:1`);
+});
+
+test('kart başlık şeridi hafif kurumsal tondadır; başlık metni iki temada da en az 4.5:1 okunur', () => {
+  // Açık tema: lacivert başlık metni, kart yüzeyine %6 karışmış mavi şerit üzerinde.
+  assert.match(token(light, '--header-band-bg'), /^color-mix\(in oklab, var\(--brand-blue\) 6%, var\(--bg-elev\)\)$/);
+  assert.equal(token(light, '--header-band-ink'), 'var(--brand-blue)');
+  const lightBand = mixOklab(brandBlue, parseColor(token(light, '--bg-elev')), 0.06);
+  assert.ok(contrast(brandBlue, lightBand) >= 4.5, `açık tema kart başlığı ${contrast(brandBlue, lightBand).toFixed(2)}:1`);
+  assert.ok(contrast(parseColor(token(light, '--text-dim')), lightBand) >= 4.5, 'açık tema alt başlık');
+  // Koyu tema: tema metni, yüzeye %14 karışmış mavi şerit üzerinde.
+  assert.match(token(dark, '--header-band-bg'), /^color-mix\(in oklab, var\(--brand-blue\) 14%, var\(--bg-elev\)\)$/);
+  assert.equal(token(dark, '--header-band-ink'), 'var(--text)');
+  const darkBand = mixOklab(brandBlue, parseColor(token(dark, '--bg-elev')), 0.14);
+  assert.ok(contrast(parseColor(token(dark, '--text')), darkBand) >= 4.5, 'koyu tema kart başlığı');
+  assert.ok(contrast(parseColor(token(dark, '--text-dim')), darkBand) >= 4.5, 'koyu tema alt başlık');
 });
 
 test('vurgu rengindeki metin ham vurgu yerine kontrast güvenli mürekkep tonunu kullanır', () => {

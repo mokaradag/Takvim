@@ -82,6 +82,7 @@ export function SidebarUserPanel({
         )}
       </div>
       <div className="sidebar-meta-row">
+        <div className="sidebar-version"><span>MERGEN Rota</span><span>· Sürüm 1.0</span></div>
         {showSidebarPin && (
           <button
             type="button"
@@ -94,7 +95,6 @@ export function SidebarUserPanel({
             <SidebarIcon size={15} />
           </button>
         )}
-        <div className="sidebar-version"><span>MERGEN Rota</span><span>· Sürüm 1.0</span></div>
       </div>
       {signOutError && (
         <span role="alert" className="sidebar-signout-error">{signOutError}</span>

@@ -454,7 +454,7 @@
 /* ── Tablolar ────────────────────────────────────────────── */
 .sysadmin-table-wrap { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
 .sysadmin-table { font-size: 12px; }
-.sysadmin-table thead th { background: var(--bg-elev-2); z-index: var(--z-sticky); }
+.sysadmin-table thead th { background: var(--table-head-bg); z-index: var(--z-sticky); }
 .sysadmin-table-caption {
   caption-side: top;
   text-align: left;

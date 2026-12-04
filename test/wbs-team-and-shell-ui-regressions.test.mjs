@@ -180,7 +180,8 @@ test('Ekip tablosunun başlığı ve dizin kartı kaydırmada görünür kalır'
   assert.match(css, /\.team-page \{[^}]*height: 100%/s);
   assert.match(css, /\.team-directory-card \{ flex: 0 0 auto; \}/);
   assert.match(css, /\.team-table-scroll \{[^}]*overflow: auto/s);
-  assert.match(css, /\.team-table-scroll \.tbl thead th \{[^}]*background: var\(--bg-elev\)/s);
+  // Yapışkan başlık opak kalır: ortak kurumsal tablo başlığı belirtecini kullanır.
+  assert.match(css, /\.team-table-scroll \.tbl thead th \{[^}]*background: var\(--table-head-bg\)/s);
 });
 
 /* ── Kabuk · açılış perdesi, Temel Kip Gantt, vurgu rengi ────────── */

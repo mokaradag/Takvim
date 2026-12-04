@@ -646,7 +646,7 @@
   scrollbar-gutter: stable;
 }
 /* Yatay kaydırmada başlık hücrelerinin arkası saydam kalmamalıdır. */
-.team-table-scroll .tbl thead th { background: var(--bg-elev); z-index: 2; }
+.team-table-scroll .tbl thead th { background: var(--table-head-bg); z-index: 2; }
 
 /* ── Personel ayrıntı penceresi ───────────────────────────────────
    Ekip tablosunda bir satır yalnızca ilk iki görevi gösterebiliyordu; kişinin
@@ -1071,7 +1071,7 @@
   overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md);
 }
 .reminder-history-scroll .tbl { min-width: 655px; }
-.reminder-history-scroll .tbl thead th { background: var(--bg-elev-2); z-index: var(--z-sticky); }
+.reminder-history-scroll .tbl thead th { background: var(--table-head-bg); z-index: var(--z-sticky); }
 .reminder-history-reason { display: block; max-width: 260px; color: var(--text-muted); white-space: normal; }
 .reminder-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font-size: 12px; }
 .rich-editor-placeholder { max-width: 160px; font-size: 11px; }

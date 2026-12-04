@@ -7,8 +7,6 @@ import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { Icons } from './icons';
-// Döngüsel içe aktarma güvenlidir: kontur yalnızca çizim sırasında kullanılır.
-import { HeptagonContour } from './ui';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
 import { measureNaturalRect } from './overlayMeasurement.js';
@@ -259,15 +257,15 @@ export function InfoButton({ title, children, icon, size = 13, corner = false, a
 export function CardHead({ icon, title, subtitle, info, infoTitle, infoAccent, infoIcon, right, children }) {
   return (
     <div className="card-head-wrap" style={{ marginBottom: 14 }}>
-      <span className="card-head-motif" aria-hidden="true"><HeptagonContour variant="corner" /></span>
       <div className="row card-head-row">
-        <div className="col" style={{ gap: 2, flex: 1, minWidth: 0 }}>
+        <div className="col card-head-copy">
           <div className="card-title" style={{ margin: 0 }}>
             {icon}
             <span>{title}</span>
             {children}
           </div>
-          {subtitle && <div className="muted" style={{ fontSize: 12 }}>{subtitle}</div>}
+          {/* Alt başlık tek satırdır; kırpılırsa tam metin ipucunda okunur. */}
+          {subtitle && <div className="card-head-sub" title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</div>}
         </div>
         {right && <div className="row" style={{ gap: 6 }}>{right}</div>}
       </div>

@@ -68,8 +68,12 @@ test('çalışma alanı, arama, tema, kip ve çıkış denetimleri erişilebilir
   assert.match(panel, /aria-label="Temayı değiştir"/);
   assert.match(panel, /sidebar-mode-toggle/);
   assert.match(panel, /title="Oturumu kapat"/);
-  // Sabitleme düğmesi rayda görünür kalır: dokunmatik tablette menüye ulaşmanın yoludur.
-  assert.ok(panel.indexOf('sidebar-pin-button') < panel.indexOf('sidebar-version'));
+  // Alt bilgi satırı: solda sürüm, sağda çerçevesiz sabitleme simgesi. Sabitleme düğmesi
+  // rayda görünür kalır ve ortalanır: dokunmatik tablette menüye ulaşmanın yoludur.
+  assert.ok(panel.indexOf('sidebar-version') < panel.indexOf('sidebar-pin-button'));
+  assert.match(css, /\.sidebar-meta-row \{[^}]*justify-content: space-between;[^}]*border-top: 1px solid var\(--border\);/s);
+  assert.match(css, /\.sidebar \.sidebar-pin-button \{[^}]*background: transparent;[^}]*border-color: transparent;/s);
+  assert.match(railRule('.sidebar-meta-row'), /justify-content: center;/);
   assert.doesNotMatch(railRule(':is(.sidebar-workspace-meta'), /sidebar-pin-button|sidebar-meta-row/);
   // Etkin gezinme öğesi yalnız renge değil, kalın yazı ve iç çizgi göstergesine de dayanır.
   assert.match(css, /\.sidebar \.nav-item\.active \{[^}]*font-weight: 650;[^}]*box-shadow: inset 3px 0 0 var\(--accent-indicator\);/s);
@@ -96,6 +100,12 @@ test('logo geniş ekranda üst çubuğun en sağında, dar ekranda yalnız açı
   // Logo yeniden renklendirilmez veya kırpılmaz; en-boy oranı korunur.
   assert.match(css, /\.topbar-company-logo img \{[^}]*width: auto;[^}]*object-fit: contain;/s);
   assert.doesNotMatch(css, /company-logo[^{]*\{[^}]*filter:/s);
+});
+
+test('kenar çubuğu ile üst çubuk arasında ayırıcı çizgi yoktur; çizgi mavi şeridin altından başlar', () => {
+  assert.match(css, /\.sidebar \{[^}]*border-right: 0;[^}]*position: relative;/s);
+  assert.match(css, /\.sidebar::after \{[^}]*position: absolute;[^}]*top: var\(--topbar-h\);[^}]*right: 0;[^}]*bottom: 0;[^}]*width: 1px;/s);
+  assert.match(css, /\.sidebar-header \{[^}]*height: var\(--topbar-h\);[^}]*background: var\(--topbar-bg\);/s);
 });
 
 test('kenar çubuğu ve üst çubuk kurumsal laciverttir; dönen veya parlayan öğe taşımaz', () => {

@@ -1,48 +1,42 @@
 /* MERGEN Rota ortak görsel bileşen sahipliği */
 
 /* ── Kart ve grafik başlıkları ─────────────────────────────────
-   Büyük kart/grafik başlığı kurumsal mavi bir başlık şerididir (koyu temada
-   yüzeye doğru yumuşatılmış mavi). Şerit yerel bir koyu yüzey "ada"sıdır:
-   başlıktaki seçici, düğme ve rozetler bu belirteçlerle okunur kalır.
+   Başlık, kartın üstünde ince ve hafif kurumsal tonlu bir şerittir: lacivert
+   başlık metni, tek satırlık soluk alt başlık ve ince ayırıcı çizgi. Yoğun dolgu
+   ve dekoratif kırpılmış motif kullanılmaz; başlık içeriğin önüne geçmez.
    Kartın gövdesi, verisi ve denetimleri değişmez. */
 .card-head-wrap,
 .card > .row:first-child:has(.card-title) {
-  --bg-elev: color-mix(in oklab, white 10%, var(--header-band-bg));
-  --bg-elev-2: color-mix(in oklab, white 13%, var(--header-band-bg));
-  --bg-hover: color-mix(in oklab, white 18%, var(--header-band-bg));
-  --bg-input: color-mix(in oklab, white 9%, var(--header-band-bg));
-  --border: color-mix(in oklab, white 26%, var(--header-band-bg));
-  --border-strong: color-mix(in oklab, white 40%, var(--header-band-bg));
-  --control-border: color-mix(in oklab, white 44%, var(--header-band-bg));
-  --control-border-hover: color-mix(in oklab, white 62%, var(--header-band-bg));
-  --text: #fff;
-  --text-muted: color-mix(in oklab, white 86%, var(--header-band-bg));
-  --text-dim: color-mix(in oklab, white 78%, var(--header-band-bg));
-  --accent-ink: #fff;
-  --focus-ring: #fff;
-  /* Durum anlamları korunur; tonlar mavi şerit üzerinde 4.5:1 okunacak kadar açılır. */
-  --status-done: oklch(84% 0.13 155);
-  --status-overdue: oklch(82% 0.11 22);
-  --status-progress: oklch(84% 0.09 250);
-  --status-blocked: oklch(86% 0.12 70);
-  --status-todo: oklch(86% 0.01 250);
-  color-scheme: dark;
-  color: var(--text);
   background: var(--header-band-bg);
-  border-bottom: 1px solid color-mix(in oklab, black 22%, var(--header-band-bg));
+  border-bottom: 1px solid var(--border);
   border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0;
 }
 .card-head-wrap {
   position: relative;
-  container: kart-basligi / inline-size;
   margin-top: calc(var(--pad-card) * -1);
   margin-left: calc(var(--pad-card) * -1);
   margin-right: calc(var(--pad-card) * -1);
-  padding: 9px calc(var(--pad-card) + 38px) 9px var(--pad-card);
+  padding: 8px calc(var(--pad-card) + 38px) 8px var(--pad-card);
 }
-.card-head-row { position: relative; z-index: 1; min-height: 31px; align-items: center; gap: 10px; justify-content: space-between; }
-.card-head-wrap .card-title { font-size: 13.5px; font-weight: 650; letter-spacing: 0; }
-.card-head-wrap .card-title svg { color: var(--text-muted); }
+.card-head-row { position: relative; min-height: 30px; align-items: center; gap: 10px; justify-content: space-between; }
+.card-head-copy { gap: 1px; flex: 1; min-width: 0; }
+:is(.card-head-wrap, .card > .row:first-child) .card-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--header-band-ink);
+  min-width: 0;
+}
+:is(.card-head-wrap, .card > .row:first-child) .card-title svg { flex: 0 0 auto; color: var(--header-band-icon); }
+/* Alt başlık tek satırdır; uzun açıklama kırpılır ve tam metin ipucunda okunur. */
+.card-head-sub {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .card-head-wrap .card-info-corner {
   position: absolute;
   right: var(--pad-card);
@@ -52,41 +46,31 @@
   align-items: center;
   z-index: 3;
 }
-.card-head-wrap .card-info-corner .info-btn { margin: 0; color: var(--text-muted); }
-.card-head-wrap .card-info-corner .info-btn:hover { color: var(--text); background: var(--bg-hover); }
-/* Sağ üst köşe konturu: yalnızca geniş başlıklarda görünür; başlık, simge ve
-   menüler için ayrılan alan konturun dışında kalır. */
-.card-head-motif {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 0;
-  overflow: hidden;
-  pointer-events: none;
-  border-top-right-radius: inherit;
-}
-.card-head-motif .hept-contour { position: absolute; top: 0; right: 0; width: 64px; height: 100%; opacity: 0.8; }
-@container kart-basligi (min-width: 620px) {
-  .card-head-motif { width: 64px; }
-  .card-head-row { padding-right: 44px; }
-  .card-info-corner { margin-right: 44px; }
-}
+.card-head-wrap .card-info-corner .info-btn { margin: 0; color: var(--text-dim); }
+.card-head-wrap .card-info-corner .info-btn:hover { color: var(--header-band-ink); background: var(--bg-hover); }
 .card > .row:first-child:has(.card-title) {
   margin: calc(var(--pad-card) * -1) calc(var(--pad-card) * -1) 14px;
-  padding: 9px calc(var(--pad-card) + 38px) 9px var(--pad-card);
-  min-height: 48px;
+  padding: 8px calc(var(--pad-card) + 38px) 8px var(--pad-card);
+  min-height: 46px;
 }
 
 /* Tablo sütun başlıkları başlık şeridinden ayrıdır: yoğun veri satırını
    bastırmayan sakin, kurumsal tonlu bir yüzey ve güçlü okunur metin. */
+/* Tablo başlığı kurumsal mavi bir şerittir (koyu temada yüzeye yumuşatılmış).
+   Renk yalnız başlık metnine ve düğmelerine verilir; hücre içinde açılan
+   sütun süzgeci kendi yüzey rengini korur. Etkin süzgeç destek turuncusuyla işaretlenir. */
 .tbl thead th {
   background: var(--table-head-bg);
-  border-color: var(--chrome-border);
+  border-bottom-color: color-mix(in oklab, black 22%, var(--table-head-bg));
   color: var(--table-head-fg);
   font-weight: 650;
 }
 .tbl thead th .col-th-btn { color: inherit; }
+.tbl thead th .col-th-btn:hover { color: var(--table-head-fg); text-decoration: underline; text-underline-offset: 3px; }
+.tbl thead th .col-th-btn.has-filter { color: var(--table-head-fg); }
+.tbl thead th .col-th-btn.has-filter .col-th-filter-ico { color: var(--brand-orange-support); }
+.tbl thead th :focus-visible { outline-color: #fff; }
+.tbl thead th input[type="checkbox"] { accent-color: var(--brand-orange-support); }
 .gantt-left-head, .kanban-col-head {
   background: var(--chrome-bg-soft);
   border-color: var(--chrome-border);
@@ -356,6 +340,8 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 .col-filter-pop,
 .gantt-cols-pop {
   z-index: var(--z-popover);
+  color: var(--text);
+  font-weight: 400;
   background: color-mix(in oklab, var(--accent) 5%, var(--bg-elev));
   border-color: var(--chrome-border);
   box-shadow: 0 20px 48px rgb(0 0 0 / .32), 0 0 0 1px color-mix(in oklab, var(--accent) 10%, transparent);
@@ -424,7 +410,8 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   min-height: 0;
   max-height: none;
   overflow: auto;
-  scrollbar-gutter: stable;
+  /* Kaydırma çubuğu için boş oluk ayrılmaz: ayrılırsa tablo kaydırmadığında
+     başlık şeridi sağ kenara ulaşmaz ve beyaz bir aralık kalır. */
 }
 
 @media (max-width: 760px) {
@@ -735,7 +722,8 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   text-align: center;
   background: var(--bg-elev);
 }
-.tbl th.tasks-select-col { z-index: calc(var(--z-sticky) + 2); }
+/* Başlık hücreleri yapışkan sütunlarda da kurumsal başlık şeridini sürdürür. */
+.tbl thead th.tasks-select-col { z-index: calc(var(--z-sticky) + 2); background: var(--table-head-bg); }
 .tbl td.tasks-select-cell { z-index: 3; }
 .tbl tbody tr:hover .tasks-select-cell { background: var(--bg-hover); }
 .tasks-select-hit {
@@ -766,7 +754,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   /* Kaydırma sırasında sabit sütunun sınırı belirgin kalsın. */
   box-shadow: -8px 0 12px -10px rgb(0 0 0 / .55);
 }
-.tbl thead th.tasks-actions-col { z-index: calc(var(--z-sticky) + 1); }
+.tbl thead th.tasks-actions-col { z-index: calc(var(--z-sticky) + 1); background: var(--table-head-bg); box-shadow: none; }
 .tbl tbody tr:hover .tasks-actions-cell { background: var(--bg-hover); }
 
 /* Dar alanda tablo kendini toplar. Ölçüt KAPSAYICININ genişliğidir, görünüm
