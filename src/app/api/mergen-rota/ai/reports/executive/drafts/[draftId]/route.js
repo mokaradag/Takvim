@@ -17,9 +17,12 @@ export const fetchCache = 'force-no-store';
 
 /** Taslak önizlemesi: her okumada güncel yetki ve kanıtla yeniden doğrulanır; başka kullanıcının taslağı 404 alır. */
 export const GET = withRouteObservability('ai.api.report.studio.draft.read', async (request, context) => {
+  const startedAt = Date.now();
   try {
     assertStudioRequest(request);
-    return studioJson({ ok: true, taslak: await readStudioDraft({ draftId: context?.params?.draftId, signal: request.signal }) });
+    const taslak = await readStudioDraft({ draftId: context?.params?.draftId, signal: request.signal });
+    const measuredAt = Date.parse(taslak.sonaErme) - taslak.kalanMs;
+    return studioJson({ ok: true, taslak, okumaIslemMs: Math.max(0, measuredAt - startedAt) });
   } catch (error) {
     return studioErrorResponse(error, request.signal);
   }

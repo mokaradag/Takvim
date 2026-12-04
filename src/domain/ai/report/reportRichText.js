@@ -79,13 +79,20 @@ function codePoints(text) {
   return Array.from(text).length;
 }
 
+// Unicode kipinde bu aralık yalnızca eşlenmemiş UTF-16 vekil kod birimlerini yakalar.
+const UNPAIRED_SURROGATE = /[\uD800-\uDFFF]/gu;
+
+export function isWellFormedReportText(text) {
+  return text.search(UNPAIRED_SURROGATE) < 0;
+}
+
 /**
  * Yapıştırılan ya da modelden gelen düz metni tek satırlı blok metnine indirger: satır sonları boşluk olur,
  * denetim ve görünmez biçim karakterleri silinir, NFC uygulanır. Anlam değiştiren düzeltme yapılmaz.
  */
 export function sanitizeRichTextInput(text) {
   if (typeof text !== 'string') return '';
-  const wellFormed = text.isWellFormed() ? text : text.toWellFormed();
+  const wellFormed = text.replace(UNPAIRED_SURROGATE, '\uFFFD');
   return wellFormed.normalize('NFC').replace(LINE_BREAKS, ' ').replace(/\t/gu, ' ').replace(STRIPPABLE_CHARS, '');
 }
 
@@ -157,7 +164,7 @@ export function validateRichTextDocument(document, { sectionIds }) {
       const runs = denseArray(block.parcalar, RICH_TEXT_LIMITS.maxRunsPerBlock, `${blockPath}.parcalar`).map((run, runIndex) => {
         const runPath = `${blockPath}.parcalar[${runIndex}]`;
         closed(run, RUN_KEYS, runPath);
-        if (typeof run.metin !== 'string' || !run.metin.isWellFormed() || FORBIDDEN_RUN_CHARS.test(run.metin)) {
+        if (typeof run.metin !== 'string' || !isWellFormedReportText(run.metin) || FORBIDDEN_RUN_CHARS.test(run.metin)) {
           throw new RichTextError('RICH_TEXT_TEXT', `${runPath}.metin`);
         }
         for (const mark of RICH_TEXT_MARKS) {
@@ -177,7 +184,7 @@ export function validateRichTextDocument(document, { sectionIds }) {
     if (Object.hasOwn(section, 'one_cikan_tespit') && section.one_cikan_tespit !== undefined && section.one_cikan_tespit !== null) {
       if (section.kimlik !== HIGHLIGHT_SECTION) throw new RichTextError('RICH_TEXT_SCHEMA', `${path}.one_cikan_tespit`);
       const raw = section.one_cikan_tespit;
-      if (typeof raw !== 'string' || !raw.isWellFormed() || FORBIDDEN_RUN_CHARS.test(raw)) throw new RichTextError('RICH_TEXT_TEXT', `${path}.one_cikan_tespit`);
+      if (typeof raw !== 'string' || !isWellFormedReportText(raw) || FORBIDDEN_RUN_CHARS.test(raw)) throw new RichTextError('RICH_TEXT_TEXT', `${path}.one_cikan_tespit`);
       const normalized = raw.normalize('NFC').trim();
       if (codePoints(normalized) > RICH_TEXT_LIMITS.maxHighlightChars) throw new RichTextError('RICH_TEXT_LIMIT', `${path}.one_cikan_tespit`);
       highlight = hasRenderableReportText(normalized) ? normalized : null;

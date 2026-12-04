@@ -79,6 +79,23 @@ test('üretim: gerçek evreler sırayla bildirilir, tek yazım çağrısı yapı
   });
 });
 
+test('doğrulanan alıntının konumu NFC dönüşümünden sonra tam grafemi işaretler', async () => {
+  const gateway = studioGateway(({ messages }) => {
+    const draft = JSON.parse(writerResponseFor(messages, { paragraphText: () => 'Önce Café, sonra Cafe\u0301 teslim edildi.' }));
+    draft.iddialar[0].alinti = 'Cafe';
+    return { text: JSON.stringify(draft) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view } = await generate(deps);
+    const [claim] = view.iddialar;
+    assert.equal(claim.bulundu, true);
+    assert.equal(claim.alinti, 'Cafe');
+    assert.deepEqual(claim.aramaKonumu, { baslangic: 'Önce Café, sonra '.length, metin: 'Café' });
+    const paragraph = view.belge.bolumler[0].bloklar[0].parcalar[0].metin;
+    assert.equal(paragraph.slice(claim.aramaKonumu.baslangic, claim.aramaKonumu.baslangic + claim.aramaKonumu.metin.length), 'Café');
+  });
+});
+
 test('üretim: reddedilen ilerleme bildirimi diğer evreleri ve taslağı engellemez', async () => {
   await withStudioStack({}, async ({ deps }) => {
     const phases = [];
@@ -789,6 +806,8 @@ test('onay ve dışa aktarma: son doğrulama ile taslak kullanımı arasında ba
     for (const operation of [svc.approveStudioDraft, svc.exportStudioDraft]) {
       const { view } = await generate(deps);
       const { kimlik: draftId, surum } = view;
+      const retained = findStudioDraft(draftId, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+      assert.ok(retained.projectLabels);
       const reviewed = await reviewAll(deps, draftId, view, view.belge.bolumler);
       const body = operation === svc.approveStudioDraft
         ? { surum, incelemeSurumu: reviewed.incelemeSurumu, beyan: true }
@@ -818,6 +837,7 @@ test('onay ve dışa aktarma: son doğrulama ile taslak kullanımı arasında ba
       assert.ok(result.buffer ?? result.onay);
       assert.equal(deletionQueued, true, 'son kanıt doğrulamasından sonra silme işi sıraya alındı');
       assert.equal(await discarded.promise, true);
+      assert.equal(retained.projectLabels, null);
       await rejects(svc.readStudioDraft({ draftId, deps }), 'STUDIO_DRAFT_NOT_FOUND');
     }
   });

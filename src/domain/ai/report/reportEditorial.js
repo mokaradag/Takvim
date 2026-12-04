@@ -1,4 +1,4 @@
-import { hasRenderableReportText } from './reportRichText.js';
+import { hasRenderableReportText, isWellFormedReportText } from './reportRichText.js';
 
 /**
  * Bilgin Aşama 4I-D — yönetici raporu editoryal tercihleri (saf, istemci ve sunucuda ortak).
@@ -53,7 +53,7 @@ function isPlainObject(value) {
  */
 export function normalizeUntrustedShortText(value, maxChars) {
   if (value === undefined || value === null) return { ok: true, value: null };
-  if (typeof value !== 'string' || !value.isWellFormed() || EDITORIAL_FORBIDDEN_CHARS.test(value)) return { ok: false };
+  if (typeof value !== 'string' || !isWellFormedReportText(value) || EDITORIAL_FORBIDDEN_CHARS.test(value)) return { ok: false };
   const trimmed = value.normalize('NFC').trim();
   if (!trimmed) return { ok: true, value: null };
   if (Array.from(trimmed).length > maxChars || !hasRenderableReportText(trimmed)) return { ok: false };

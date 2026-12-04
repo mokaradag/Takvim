@@ -473,11 +473,14 @@ function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned) {
   const taskSelection = own(pkg.istek, 'gorev_secimi');
   if (isPlainObject(taskSelection)) {
     // Anlatı seçimi bir sunum tercihidir: seçili alt küme kapsamın tamamı gibi sunulamaz, toplu ölçüler değişmez.
-    const riskFloor = own(own(tamlik, 'gorev_secimi'), 'risk_tabani_dahil') ?? own(own(tamlik, 'gorev_secimi'), 'risk_tabani');
+    const completeness = own(tamlik, 'gorev_secimi');
+    const riskFloor = own(completeness, 'risk_tabani_dahil') ?? own(completeness, 'risk_tabani');
+    const omittedRiskFloor = own(completeness, 'risk_tabani_disarida');
     out.push({
       kimlik: 'gorev_secimi', bolum: 'yonetici_degerlendirmesi', kanitlar: [],
       yonerge: 'Bu raporda ayrıntılı anlatılan görevler yöneticinin seçtiği alt kümeyle sınırlıdır (istek.gorev_secimi). Ölçü kanıtları ("olcu") ve sunucu türetimleri bütün yetkili kapsamı yansıtır. Seçimi bir kez doğal dille belirt; seçili görevlerden kapsamın tamamı için sonuç, toplam ya da oran çıkarma ve seçili alt kümeyi kapsamın bütünü gibi sunma.'
-        + (riskFloor > 0 ? ' Hedef tarihi geçmiş yüksek ya da kritik öncelikli işler, seçimden bağımsız olarak yönetim dikkati için pakete alınmıştır.' : '')
+        + (riskFloor > 0 ? ` Hedef tarihi geçmiş ${riskFloor} yüksek ya da kritik öncelikli iş, seçimden bağımsız olarak yönetim dikkati için pakete alınmıştır.` : '')
+        + (omittedRiskFloor > 0 ? ` Hedef tarihi geçmiş ${omittedRiskFloor} yüksek ya da kritik öncelikli iş, kanıt sınırı nedeniyle anlatı paketinin dışında kalmıştır.` : '')
     });
   }
   if (tamlik.paket_kesildi === true) {

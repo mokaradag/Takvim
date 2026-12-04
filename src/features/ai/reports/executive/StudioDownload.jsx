@@ -10,38 +10,53 @@ import { CoverPreview } from './StudioVisuals.jsx';
  * onay bağı, yetki ve kanıt yeniden doğrulanır. Başarılı indirme anlatıdaki her ifadenin doğru olduğunun kanıtı değildir.
  */
 
-export function StudioDownload({ draft, onDownload, onNew, onEdit }) {
-  const [state, setState] = useState({ busy: false, result: null });
+export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit }) {
+  const [state, setState] = useState({ busy: false, checking: false, cancelling: false, result: null });
   const requestRef = useRef(null);
-  useEffect(() => () => requestRef.current?.abort(), []);
+  const downloadButton = useRef(null);
+  const cancelButton = useRef(null);
+  useEffect(() => () => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+  }, []);
   const config = draft.yapilandirma;
   const edited = draft.bolumler.filter((section) => section.duzenlendi);
+  const restoreDownloadFocus = () => {
+    const button = cancelButton.current;
+    if (button?.ownerDocument.activeElement === button) downloadButton.current?.focus({ preventScroll: true });
+  };
   const download = async () => {
-    if (requestRef.current) return;
+    if (requestRef.current || draft.durum !== 'onaylandi') return;
     const controller = new AbortController();
     requestRef.current = controller;
-    setState({ busy: true, result: null });
+    setState({ busy: true, checking: false, cancelling: false, result: null });
     try {
-      const result = await onDownload({ signal: controller.signal });
-      if (requestRef.current === controller && !controller.signal.aborted) setState({ busy: false, result });
+      const result = await onDownload({ signal: controller.signal, onApprovalRecheck: () => {
+        if (requestRef.current === controller) setState((current) => ({ ...current, checking: true }));
+      } });
+      if (requestRef.current === controller && !controller.signal.aborted) setState((current) => ({ ...current, result }));
     } finally {
       if (requestRef.current === controller) {
         requestRef.current = null;
-        setState((current) => ({ ...current, busy: false }));
+        restoreDownloadFocus();
+        setState((current) => ({ ...current, busy: false, checking: false, cancelling: false }));
       }
     }
   };
   const cancel = () => {
     requestRef.current?.abort();
-    setState({ busy: false, result: null });
+    restoreDownloadFocus();
+    setState((current) => ({ ...current, cancelling: true, result: null }));
   };
+  const downloadLabel = state.checking ? 'Belge onayı denetleniyor'
+    : state.cancelling ? 'İndirme iptal ediliyor' : state.busy ? 'Belge hazırlanıyor' : 'Word belgesini indir';
   return <div className="ers-download">
     <div className="ers-download-cover">
       <CoverPreview variant={config.sunum.kapak} reportType={config.istek.rapor_turu} title={draft.rapor.baslik || ''} subtitle={draft.rapor.altBaslik} period={draft.rapor.donem} scope={draft.rapor.kapsam} size="lg" />
     </div>
     <div className="ers-download-copy">
       <span className="ers-eyebrow"><span className="ers-eyebrow-mark" aria-hidden="true" />Onaylı kurumsal rapor</span>
-      <h3>{draft.rapor.baslik || 'Yönetici Değerlendirmesi ve Dönem Özeti'}</h3>
+      <h3 ref={headingRef} tabIndex={-1}>{draft.rapor.baslik || 'Yönetici Değerlendirmesi ve Dönem Özeti'}</h3>
       <dl className="ers-download-facts">
         <div><dt>Dönem</dt><dd>{draft.rapor.donem}</dd></div>
         <div><dt>Kapsam</dt><dd>{draft.rapor.kapsam}</dd></div>
@@ -50,12 +65,14 @@ export function StudioDownload({ draft, onDownload, onNew, onEdit }) {
         <div><dt>Kapak ve sunum</dt><dd>{STUDIO_LABELS.kapak[config.sunum.kapak]} · {STUDIO_LABELS.gorseller[config.sunum.gorseller]}</dd></div>
         <div><dt>Model</dt><dd>{draft.model.profil}{draft.model.bildirilenModel ? ` · ${draft.model.bildirilenModel}` : ''} · yazım 1, düzeltme {draft.model.duzeltmeCagrisi}</dd></div>
       </dl>
-      <button type="button" className="ers-generate ers-download-button" onClick={download} disabled={state.busy || draft.durum !== 'onaylandi'}>
+      <button ref={downloadButton} type="button" className="ers-generate ers-download-button" onClick={download}
+        disabled={draft.durum !== 'onaylandi'} aria-disabled={state.busy || undefined}>
         {state.busy ? <span className="ers-save-spinner" aria-hidden="true" /> : <Icons.ArrowDown size={16} aria-hidden="true" />}
-        <span>{state.busy ? 'Belge hazırlanıyor' : 'Word belgesini indir'}</span>
+        <span>{downloadLabel}</span>
       </button>
-      {state.busy && <button type="button" className="btn" onClick={cancel}>İndirmeyi iptal et</button>}
+      {state.busy && !state.cancelling && <button ref={cancelButton} type="button" className="btn" onClick={cancel}>İndirmeyi iptal et</button>}
       <div role="status" aria-live="polite">
+        {state.busy && <span className="ers-visually-hidden">{downloadLabel}</span>}
         {state.result?.ok && <p className="ers-success"><Icons.Check size={14} aria-hidden="true" /> {state.result.fileName} tarayıcıya gönderildi ({Math.round(state.result.size / 1024)} KB).</p>}
         {state.result && !state.result.ok && <p className="ers-field-error"><Icons.Alert size={13} aria-hidden="true" /> {state.result.message}</p>}
       </div>

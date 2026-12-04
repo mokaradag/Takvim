@@ -115,6 +115,12 @@ export function formatApprovalTime(timestamp) {
   return timestamp ? new Date(timestamp).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' }) : '';
 }
 
+export function findStudioScrollContainer(element) {
+  let parent = element.parentElement;
+  while (parent && !/^(auto|scroll)$/u.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
+  return parent;
+}
+
 export function limitStudioText(text, max) {
   return Array.from(text.normalize('NFC')).slice(0, max).join('');
 }
@@ -145,6 +151,7 @@ export function studioScopeLabel(choices, value) {
 /** Yapılandırmanın okunur özeti (seçenek etiketleri sunucu seçeneklerinden çözülür). */
 export function summarizeStudioConfig(config, { options = null, normalized = null, period = normalized?.istek?.donem } = {}) {
   const request = config?.istek ?? {};
+  const comparison = normalized?.istek?.karsilastirma_donemi;
   const scopeType = request.kapsam?.tur;
   const choices = options?.kapsam?.[scopeType] ?? [];
   const scopeLabels = (request.kapsam?.kimlikler ?? []).map((value) => studioScopeLabel(choices, value));
@@ -152,7 +159,7 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
   const selectionParts = [];
   if (selection?.oncelik && selection.oncelik !== 'tum') selectionParts.push(STUDIO_LABELS.oncelik[selection.oncelik]);
   if (selection?.odaklar?.length) selectionParts.push(selection.odaklar.map((lens) => STUDIO_LABELS.odaklar[lens]).join(', '));
-  const partialProject = choices.some((choice) => choice.erisim && choice.erisim !== 'tam' && request.kapsam.kimlikler.includes(choice.deger));
+  const partialProject = choices.some((choice) => choice.erisim === 'kismi' && request.kapsam.kimlikler.includes(choice.deger));
   return [
     { kimlik: 'tur', etiket: 'Rapor', deger: `${STUDIO_LABELS.raporTuru[request.rapor_turu] ?? '—'}${period ? ` · ${formatDayRange(period.baslangic, period.bitis)}` : ''}` },
     { kimlik: 'kapsam', etiket: 'Kapsam', deger: scopeType ? `${STUDIO_LABELS.kapsam[scopeType]}${scopeLabels.length ? `: ${scopeLabels.slice(0, 3).join(', ')}${scopeLabels.length > 3 ? ` +${scopeLabels.length - 3}` : ''}` : ''}${partialProject ? ' · Kısmi projelerde yalnızca görünür görevler' : ''}` : 'Seçilmedi' },
@@ -160,7 +167,8 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
     { kimlik: 'secim', etiket: 'Anlatı görevleri', deger: selectionParts.length ? selectionParts.join(' · ') : 'Bütün yetkili görevler' },
     { kimlik: 'okur', etiket: 'Okur ve üslup', deger: `${STUDIO_LABELS.hedefKitle[config?.yazim?.hedef_kitle ?? 'ust_yonetim']} · ${STUDIO_LABELS.uslup[config?.yazim?.uslup ?? 'analitik']}` },
     { kimlik: 'notlar', etiket: 'Görev notları', deger: request.notlar === 'dahil' ? 'Dahil (rıza verildi)' : 'Hariç' },
-    { kimlik: 'karsilastirma', etiket: 'Karşılaştırma', deger: STUDIO_LABELS.karsilastirma[request.karsilastirma ?? 'yok'] },
+    { kimlik: 'karsilastirma', etiket: 'Karşılaştırma', deger: STUDIO_LABELS.karsilastirma[request.karsilastirma ?? 'yok']
+      + (comparison ? ` · ${formatDayRange(comparison.baslangic, comparison.bitis)}` : '') },
     { kimlik: 'sunum', etiket: 'Sunum', deger: `${STUDIO_LABELS.gorseller[config?.sunum?.gorseller ?? 'temel']} · ${STUDIO_LABELS.kapak[config?.sunum?.kapak ?? 'koyu']}` }
   ];
 }

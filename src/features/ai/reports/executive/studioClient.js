@@ -80,17 +80,36 @@ export function loadStudioOptions({ signal } = {}) {
 }
 
 export async function loadStudioDraft(draftId, { signal } = {}) {
+  const startedAt = performance.now();
   const result = await json(draftPath(draftId), { method: 'GET' }, { signal, timeoutMs: DRAFT_TIMEOUT_MS }, 'taslak');
   if (!result.ok) return result;
   if (!isDraftView(result.taslak, draftId)) return invalidResponse();
-  if (result.taslak.kalanMs === 0) {
+  const receivedAt = performance.now();
+  // Sunucu doğrulamayı kalan ömrü ölçmeden önce yapar. İletim gecikmesini hesaplarken o işlem süresini çıkar.
+  const serverTime = result.okumaIslemMs;
+  const measuredAt = Number.isFinite(serverTime) && serverTime >= 0 ? Math.min(receivedAt, startedAt + serverTime) : receivedAt;
+  if (result.taslak.kalanMs <= receivedAt - measuredAt) {
     return { ok: false, code: 'STUDIO_DRAFT_EXPIRED', message: 'Taslağın geçici süresi doldu.' };
   }
-  return { ...result, measuredAt: performance.now() };
+  return { ...result, measuredAt };
+}
+
+async function writeDraftStatus(path, method, body, signal, timeoutMs) {
+  const result = await json(path, { method, body: JSON.stringify(body) }, { signal, timeoutMs }, 'durum');
+  if (!result.ok) return result;
+  const status = result.durum;
+  return Number.isSafeInteger(status.surum) && status.surum > 0
+    && Number.isSafeInteger(status.incelemeSurumu) && status.incelemeSurumu >= 0
+    && ['taslak', 'onaylandi'].includes(status.durum)
+    && Array.isArray(status.bolumler) && status.bolumler.every((section) => typeof section?.kimlik === 'string'
+      && typeof section.duzenlendi === 'boolean' && typeof section.incelendi === 'boolean')
+    && (status.revizyonlar === undefined || Array.isArray(status.revizyonlar))
+    && (status.kalanMs === undefined || (Number.isFinite(status.kalanMs) && status.kalanMs >= 0))
+    ? result : invalidResponse();
 }
 
 export function saveStudioDraft(draftId, body, { signal } = {}) {
-  return json(draftPath(draftId), { method: 'PATCH', body: JSON.stringify(body) }, { signal, timeoutMs: 30000 }, 'durum');
+  return writeDraftStatus(draftPath(draftId), 'PATCH', body, signal, 30000);
 }
 
 export function discardStudioDraft(draftId, { reason = null, signal } = {}) {
@@ -102,7 +121,7 @@ export function refineStudioDraft(draftId, body, { signal } = {}) {
 }
 
 export function approveStudioDraft(draftId, body, { signal } = {}) {
-  return json(draftPath(draftId, '/approval'), { method: 'POST', body: JSON.stringify(body) }, { signal, timeoutMs: DRAFT_TIMEOUT_MS }, 'durum');
+  return writeDraftStatus(draftPath(draftId, '/approval'), 'POST', body, signal, DRAFT_TIMEOUT_MS);
 }
 
 /**

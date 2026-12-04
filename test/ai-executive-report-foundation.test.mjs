@@ -3052,7 +3052,7 @@ test('4I-0/4I-D sınırı: kanonik stil ve şablon yalnızca Stüdyo varlık yü
     for (const entry of await readdir(path.join(ROOT, directory), { withFileTypes: true })) {
       const relative = path.posix.join(directory, entry.name);
       if (entry.isDirectory()) await walk(relative);
-      else if (/\.(m?js|jsx|tsx?)$/.test(entry.name)) {
+      else if (/\.([cm]?js|jsx|tsx?)$/.test(entry.name)) {
         const body = await read(relative);
         if (/bilgin-executive-report-benchmark/.test(body)) offenders.push(relative);
         else if (/bilgin_rapor_stili|bilgin_kurumsal_rapor_sablonu/.test(body)) {

@@ -52,7 +52,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
       throw error;
     }
   }, [request.rapor_turu, request.donem, today]);
-  const summary = useMemo(() => summarizeStudioConfig(config, { options, period }), [config, options, period]);
+  const summary = useMemo(() => summarizeStudioConfig(config, { options, normalized: check.normalized, period }), [config, options, check, period]);
   const modelChoices = options.modeller ?? [];
   const advancedCount = [
     request.gorev_secimi ? 1 : 0,
@@ -208,7 +208,7 @@ function ScopeField({ options, config, onChange, disabled }) {
   const scopes = options.kapsam ?? {};
   const available = SCOPE_ORDER.filter((type) => scopes[type]?.length);
   const scope = config.istek.kapsam ?? { tur: available[0], kimlikler: [] };
-  const choices = (scopes[scope.tur] ?? []).map((option) => ({ value: option.deger, label: option.etiket, description: [option.ust, option.erisim && option.erisim !== 'tam' ? 'Yalnızca görünür görevler' : null].filter(Boolean).join(' · ') || undefined }));
+  const choices = (scopes[scope.tur] ?? []).map((option) => ({ value: option.deger, label: option.etiket, description: [option.ust, option.erisim === 'kismi' ? 'Yalnızca görünür görevler' : null].filter(Boolean).join(' · ') || undefined }));
   const setType = (tur) => {
     const first = scopes[tur]?.[0]?.deger;
     const bothProjectTypes = ['proje', 'projeler'].includes(tur) && ['proje', 'projeler'].includes(scope.tur);
@@ -276,7 +276,7 @@ function TaskSelectionField({ config, onChange }) {
   };
   return <fieldset className="ers-group">
     <legend>Anlatıda ayrıntılı ele alınacak görevler</legend>
-    <p className="ers-group-note"><Icons.Info size={13} aria-hidden="true" /> Bu seçim anlatıda ele alınan görevleri ve Ekler’deki görev tablosunu daraltır. Gösterge kartları, proje özeti, grafik ve toplamlar bütün yetkili kapsamı yansıtır; seçim raporda açıkça belirtilir. Hedef tarihi geçmiş yüksek ya da kritik işler seçimden bağımsız olarak anlatıda kalır.</p>
+    <p className="ers-group-note"><Icons.Info size={13} aria-hidden="true" /> Bu seçim anlatıda ele alınan görevleri ve Ekler’deki görev tablosunu daraltır. Gösterge kartları, proje özeti, grafik ve toplamlar bütün yetkili kapsamı yansıtır. Hedef tarihi geçmiş yüksek ya da kritik işlere seçimden bağımsız olarak öncelik verilir. Kanıt sınırı nedeniyle dışarıda kalan risklerin sayısı raporda belirtilir.</p>
     <Field label="Öncelik eşiği" id={id}>
       <Segmented labelledBy={id} name={`${id}-oncelik`} value={selection.oncelik}
         items={STUDIO_OPTIONS.oncelikEsikleri.map((value) => ({ value, label: STUDIO_LABELS.oncelik[value] }))}

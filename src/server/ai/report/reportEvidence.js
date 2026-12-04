@@ -586,6 +586,7 @@ function prioritizeTasks({
 function finalizeBoundedPackage({
   baseMeta,
   taskSelectionSummary = null,
+  riskFloorCount = 0,
   coreMetrics,
   secondaryMetrics,
   activitySummaryItem,
@@ -632,7 +633,7 @@ function finalizeBoundedPackage({
   ));
 
   // Çok projeli dar bütçelerde proje kırılım ölçüleri en öncelikli görevleri tamamen aç bırakmaz.
-  const reservedTopTasks = Math.min(taskCandidates.length, 5);
+  const reservedTopTasks = Math.min(taskCandidates.length, Math.max(5, taskCandidates.filter((task) => task._riskFloor).length));
   const droppable = [
     ...taskCandidates.slice(0, reservedTopTasks),
     ...secondaryMetrics,
@@ -679,7 +680,7 @@ function finalizeBoundedPackage({
       const raw = rawItems[index];
       const {
         _kind, _metricKey, _taskId, _projectId, _auditId, _dedupeKey,
-        _versionIdentity, _precededByGap, _taskPriorityRank, _selectionOrder, _riskFloor, ...clean
+        _versionIdentity, _precededByGap, _taskPriorityRank, _selectionOrder, _riskFloor, _riskFloorException, ...clean
       } = raw;
       const item = { id, ...clean };
       if (item.tur === 'gorev' && _taskId) {
@@ -760,11 +761,16 @@ function finalizeBoundedPackage({
           kesildi: omittedTasks > 0 || !factsComplete
         },
         // Anlatı seçimi açıkça kayda geçer; seçili alt küme hiçbir yerde kapsamın tamamı gibi sunulmaz.
-        ...(taskSelectionSummary ? { gorev_secimi: { ...taskSelectionSummary, odaklar: [...taskSelectionSummary.odaklar], risk_tabani_dahil: retainedTasks.filter((task) => task._riskFloor).length } } : {}),
+        ...(taskSelectionSummary ? { gorev_secimi: {
+          ...taskSelectionSummary,
+          odaklar: [...taskSelectionSummary.odaklar],
+          risk_tabani_dahil: retainedTasks.filter((task) => task._riskFloorException).length,
+          risk_tabani_disarida: riskFloorCount - retainedTasks.filter((task) => task._riskFloor).length
+        } } : {}),
         notlar: noteCompleteness.riza
-          ? (omittedNotes > 0
+          ? ((taskSelectionSummary?.secim_disi > 0 ? 'Anlatı için seçilen görevlerde ' : '') + (omittedNotes > 0
             ? `${includedNotes > 0 ? `ilk ${includedNotes} not` : '0 not'} (${omittedNotes} not sınır nedeniyle dışarıda)${effectiveNotesWithoutTasks != null && effectiveNotesWithoutTasks > 0 ? `; ${effectiveNotesWithoutTasks} görev notsuz` : ''}${noteAuditIncomplete ? '; denetim/not okuması kesik veya eksik' : ''}`
-            : noteCompleteness.metin)
+            : noteCompleteness.metin))
           : 'hariç (rıza yok)',
         not_ozeti: {
           riza: noteCompleteness.riza,
@@ -1315,9 +1321,10 @@ export async function buildExecutiveReportEvidence({
       })
       : null;
 
+    const floorTasks = taskSelection ? narrativeTasks.filter((task) => isReportTaskRiskFloor(selectionFlags(task))) : [];
+    const floorTaskIds = new Set(floorTasks.map((task) => task.id));
     const orderedNarrativeTasks = taskSelection
-      ? [...narrativeTasks.filter((task) => isReportTaskRiskFloor(selectionFlags(task))),
-        ...narrativeTasks.filter((task) => !isReportTaskRiskFloor(selectionFlags(task)))]
+      ? [...floorTasks, ...narrativeTasks.filter((task) => !floorTaskIds.has(task.id))]
       : narrativeTasks;
 
     // 8. Açık `notlar: dahil` rızası varsa zengin görev notlarını ve MR_AuditLog sürümlerini oku.
@@ -1637,9 +1644,11 @@ export async function buildExecutiveReportEvidence({
         completedProjectId && (completedProjectId !== task.projectId || task._postCutoffModified)
       );
       const completedProjectLabel = shouldEmitCompletedProject ? projectLabelOf(completedProjectId) : null;
+      const isFloorTask = floorTaskIds.has(task.id);
       const taskItemObj = {
         _taskId: task.id,
-        _riskFloor: taskSelection && isReportTaskRiskFloor(selectionFlags(task)) && !matchesReportTaskSelection(selectionFlags(task), taskSelection),
+        _riskFloor: isFloorTask,
+        _riskFloorException: isFloorTask && !matchesReportTaskSelection(selectionFlags(task), taskSelection),
         tur: 'gorev',
         kaynak: 'rota_task_search',
         gorev: task.id,
@@ -1855,6 +1864,7 @@ export async function buildExecutiveReportEvidence({
         veri_ani: veriAni
       },
       taskSelectionSummary,
+      riskFloorCount: floorTasks.length,
       coreMetrics,
       secondaryMetrics,
       activitySummaryItem,

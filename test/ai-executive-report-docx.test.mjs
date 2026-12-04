@@ -1107,6 +1107,42 @@ test('belge: uzun kapsam varsayılan alt başlıkta ve uzun künye sıkışık k
   assert.doesNotMatch(text(parts, 'word/document.xml'), /<w:spacing w:before="2400" w:after="0"\/>/u);
 });
 
+test('belge: sıkışık kapak başlığı şablonun önekini ve italik biçimini korur', () => {
+  const reportTemplate = patchedTemplate((entries) => {
+    const part = 'word/document.xml';
+    const source = text(entries, part);
+    const mutated = source.replace(/<w:r>(?=<w:t(?:\s[^>]*)?>\{\{RAPOR_(?:ALT_)?BASLIGI\}\})/gu, '<w:r><w:rPr><w:i/></w:rPr>')
+      .replace(/\{\{RAPOR_(?:ALT_)?BASLIGI\}\}/gu, 'Kurumsal dosya: $&');
+    assert.notEqual(mutated, source);
+    entries.set(part, Buffer.from(mutated));
+  });
+  for (const title of ['Kısa başlık', 'Kurumsal inceleme '.repeat(6).trim()]) {
+    const subtitle = title + ' ve değerlendirme';
+    const { parts } = render('S07', { reportTemplate, kunye: { ...KUNYE, baslik: title, altBaslik: subtitle } });
+    for (const [value, size] of [[title, '48'], [subtitle, '32']]) {
+      const run = all(xmlOf(parts, 'word/document.xml'), 'w:r').find((candidate) => paragraphText(candidate) === 'Kurumsal dosya: ' + value);
+      const properties = child(run, 'w:rPr');
+      assert.ok(child(properties, 'w:i'), value);
+      if (value.length > (size === '48' ? 95 : 105)) assert.equal(attr(child(properties, 'w:sz')), size);
+    }
+  }
+});
+
+test('logolu üst bilgi görünür sekmeyle ayrılan metni dönem yer tutucusu olarak almaz', () => {
+  const reportTemplate = patchedTemplate((entries) => {
+    const part = 'word/header1.xml';
+    const source = text(entries, part);
+    const mutated = source.replace('<w:r><w:tab/></w:r>', '<w:r><w:t>{{DO</w:t><w:tab/><w:t>NEM}}</w:t></w:r>$&');
+    assert.notEqual(mutated, source);
+    entries.set(part, Buffer.from(mutated));
+  });
+  const { parts } = render('S07', { reportTemplate, logolar: { acikZemin: syntheticLogo() } });
+  const header = xmlOf(parts, 'word/header1.xml');
+  assert.ok(all(header, 'w:r').some((run) => child(run, 'w:tab') && all(run, 'w:t').length === 2));
+  assert.doesNotMatch(text(parts, 'word/header1.xml'), /\{\{DONEM\}\}/u);
+  assert.equal(all(header, 'wp:docPr').length, 1);
+});
+
 test('önizleme: korunan hedefler, bilinmeyen seçenekler ve PDF hatası doğru çıkış durumunu verir', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bilgin-docx-cli-'));
   const script = path.join(ROOT, 'scripts/yonetici-belgesi-onizleme.mjs');

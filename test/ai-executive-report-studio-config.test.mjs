@@ -20,6 +20,7 @@ import {
   ReportRequestError
 } from '../src/domain/ai/report/reportRequest.js';
 import { normalizeUntrustedShortText, validateReportEditorial } from '../src/domain/ai/report/reportEditorial.js';
+import { sanitizeRichTextInput } from '../src/domain/ai/report/reportRichText.js';
 import { preflightStudioConfig, sameStudioConfig, stageAvailability, draftStatus, formatRemaining, summarizeStudioConfig } from '../src/features/ai/reports/executive/studioModel.js';
 
 const NOW = new Date('2026-12-01T10:00:00+03:00');
@@ -39,6 +40,33 @@ test('yapılandırma: varsayılanlar kanonik dört katmana çevrilir ve geçen h
   assert.deepEqual(result.sunum, { gorseller: 'temel', kapak: 'koyu', ekler: true });
   assert.deepEqual(result.kunye, {});
   assert.ok(Object.isFrozen(result) && Object.isFrozen(result.yazim) && Object.isFrozen(result.sunum));
+});
+
+test('kısa metin eski tarayıcıda geçerli Unicode çiftlerini kabul eder, eşlenmemiş birimleri reddeder', (t) => {
+  t.mock.method(String.prototype, 'isWellFormed', () => { throw new Error('Yerleşik yöntem kullanılamıyor.'); });
+  t.mock.method(String.prototype, 'toWellFormed', () => { throw new Error('Yerleşik yöntem kullanılamıyor.'); });
+  assert.equal(normalizeUntrustedShortText('I\u0307ş 👍', 20).value, 'İş 👍');
+  assert.equal(normalizeUntrustedShortText('Metin\uD800', 20).ok, false);
+  assert.equal(sanitizeRichTextInput('Metin\uD800👍'), 'Metin�👍');
+  assert.equal(validateStudioConfig(base({ yazim: { yonetici_istegi: 'İş 👍' } }), { now: NOW }).yazim.editoryal.yonetici_istegi, 'İş 👍');
+});
+
+test('özet yalnızca kısmi projeleri uyarır ve çözümlenen karşılaştırma aralığını gösterir', () => {
+  const dateRange = { baslangic: '2026-11-16', bitis: '2026-11-22' };
+  const config = base({ istek: {
+    kapsam: { tur: 'proje', kimlikler: ['PRJ-KUZEY'] }, karsilastirma: 'ozel_donem', karsilastirma_donemi: dateRange
+  } });
+  const { normalized } = preflightStudioConfig(config, { now: NOW });
+  const read = { deger: 'PRJ-KUZEY', etiket: 'Kuzey', erisim: 'okuma' };
+  const summary = (choice, validated = normalized) => summarizeStudioConfig(config, {
+    options: { kapsam: { proje: [choice] } }, normalized: validated, period: normalized.istek.donem
+  });
+  const value = (rows, id) => rows.find(({ kimlik }) => kimlik === id).deger;
+  assert.doesNotMatch(value(summary(read), 'kapsam'), /Kısmi/u);
+  assert.match(value(summary({ ...read, erisim: 'kismi' }), 'kapsam'), /yalnızca görünür görevler/u);
+  assert.match(value(summary(read), 'karsilastirma'), /16–22 Kasım 2026/u);
+  assert.equal(value(summary(read, null), 'karsilastirma'), 'Özel karşılaştırma dönemi');
+  assert.match(value(summary(read, null), 'tur'), /23–29 Kasım 2026/u);
 });
 
 test('yapılandırma: bilinmeyen alanlar her katmanda kapalı biçimde reddedilir', () => {

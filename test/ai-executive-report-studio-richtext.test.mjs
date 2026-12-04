@@ -634,6 +634,14 @@ test('beyan alıntısı grafemin içini bulur ve bul-değiştir grafemi parçala
   });
 });
 
+test('kanıt alıntısının kanonik konumu aynı paragraftaki önceki benzer metni atlar', () => {
+  const source = 'Café ve Café teslim edildi.';
+  const document = docFromBlocks([{ tur: 'paragraf', parcalar: [{ metin: source }] }]);
+  const match = findMatches(document, 'Café', undefined, true)[findMatchInParagraph(document, 'Café', 1, 'Café ve '.length)];
+  assert.equal(match.from, 1 + 'Café ve '.length);
+  assert.equal(document.textBetween(match.from, match.to), 'Café');
+});
+
 test('değiştirme canlı belgeye uygulanmayan boşluklar için başarı bildirmez', async () => {
   const blocks = ['x'.repeat(2500), 'korunan'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] }));
   await withSectionEditor(blocks, (editor) => {
@@ -695,4 +703,63 @@ test('biçimli pano ön biçimli satırları ve liste maddesi sınırlarını ko
     ['paragraf', 'Ad: Kuzey'], ['paragraf', 'Durum: Tamamlandı'],
     ['numara', 'İlk madde Ek açıklama'], ['numara', 'İkinci madde']
   ]);
+});
+
+test('pano, ön biçimli satır işaretlerini ve iç içe listeden sonraki dış madde türünü korur', async () => {
+  await withSectionEditor([], (editor, window) => {
+    const html = '<pre><strong>Durum: Kritik\n<em>İnceleme gerekli</em></strong>\n<u>Sonuç</u></pre>'
+      + '<ol><li>Bir<ul><li>Alt A</li><li>Alt B</li></ul></li><li>İki</li></ol>';
+    editor.pasteHTML(html, new window.Event('paste'));
+    assert.deepEqual(blocksFromDoc(editor.state.doc), [
+      { tur: 'paragraf', parcalar: [{ metin: 'Durum: Kritik', kalin: true }] },
+      { tur: 'paragraf', parcalar: [{ metin: 'İnceleme gerekli', kalin: true, italik: true }] },
+      { tur: 'paragraf', parcalar: [{ metin: 'Sonuç', alti_cizili: true }] },
+      { tur: 'numara', parcalar: [{ metin: 'Bir' }] },
+      { tur: 'madde', parcalar: [{ metin: 'Alt A' }] },
+      { tur: 'madde', parcalar: [{ metin: 'Alt B' }] },
+      { tur: 'numara', parcalar: [{ metin: 'İki' }] }
+    ]);
+  });
+});
+
+test('listeye yapıştırılan çok sayıda biçimli parça tek parça olarak taşınır ve sınırı aşarsa reddedilir', async (t) => {
+  let rejected = 0;
+  await withSectionEditor([], (editor, window) => {
+    const replace = window.Element.prototype.replaceWith;
+    t.mock.method(window.Element.prototype, 'replaceWith', function (...nodes) {
+      assert.ok(nodes.length < 64, 'düğüm sayısı çağrı argümanlarının sayısını büyütmemeli');
+      return Reflect.apply(replace, this, nodes);
+    });
+    const html = '<ol><li><p>' + '<strong>Sentetik görev açıklaması.</strong>'.repeat(220) + '</p></li></ol>';
+    editor.pasteHTML(html, new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, '');
+    assert.equal(rejected, 1);
+  }, { onPasteLimit: () => { rejected += 1; } });
+});
+
+test('ham metin sınırı aşıldığında yapıştırma mevcut seçimi korur ve bir kez bildirim verir', async () => {
+  let rejected = 0;
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Korunan metin' }] }], (editor, window) => {
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 8)));
+    editor.pasteText('a'.repeat(2 * RICH_TEXT_LIMITS.maxDocumentChars + 1), new window.Event('paste'));
+    assert.equal(editor.state.doc.textContent, 'Korunan metin');
+    assert.equal(editor.state.selection.from, 1);
+    assert.equal(editor.state.selection.to, 8);
+    assert.equal(rejected, 1);
+  }, { onPasteLimit: () => { rejected += 1; } });
+});
+
+test('tekli ve toplu değiştirmeyi izleyen bitişik yazım ayrı bir geri alma adımıdır', async () => {
+  for (const replaceEverywhere of [false, true]) {
+    await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'görev' }] }], (editor) => {
+      if (replaceEverywhere) assert.equal(replaceAll(editor, 'görev', 'iş'), 1);
+      else assert.equal(replaceMatch(editor, findMatches(editor.state.doc, 'görev')[0], 'iş'), true);
+      editor.dispatch(editor.state.tr.insertText('!', 3));
+      assert.equal(editor.state.doc.textContent, 'iş!');
+      assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+      assert.equal(editor.state.doc.textContent, 'iş');
+      assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+      assert.equal(editor.state.doc.textContent, 'görev');
+    });
+  }
 });

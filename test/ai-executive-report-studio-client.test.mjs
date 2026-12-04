@@ -133,6 +133,14 @@ test('istemci: aşama işleyicisi iptal edince aynı parçadaki taslağı teslim
   assert.equal(active.ok, true);
   assert.equal(active.taslak.kalanMs, 20_000);
   assert.equal(active.measuredAt, elapsed);
+  const beforeRead = elapsed;
+  fetch.mock.mockImplementationOnce(async () => {
+    elapsed += 40_000;
+    return Response.json({ taslak: { ...taslak, kalanMs: 20_000 }, okumaIslemMs: 39_500 });
+  });
+  const verified = await loadStudioDraft(taslak.kimlik);
+  assert.equal(verified.ok, true);
+  assert.equal(verified.measuredAt, beforeRead + 39_500);
   fetch.mock.mockImplementation(async () => new Response(frames.split('event: taslak')[0], { headers: { 'content-type': 'text/event-stream' } }));
   const incomplete = await streamStudioGeneration({});
   assert.equal(incomplete.code, 'STREAM_INCOMPLETE');

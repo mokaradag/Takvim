@@ -602,7 +602,10 @@ function replaceRun(xml, name, replacement) {
       openRuns.push({ start: xml.lastIndexOf('<', parser.position - 1), depth, text: '', textDepth: 0 });
     } else {
       const run = openRuns.at(-1);
-      if (tag === 'w:t' && run?.depth === depth - 1) run.textDepth = depth;
+      if (run?.depth === depth - 1) {
+        if (tag === 'w:t') run.textDepth = depth;
+        else if (tag !== 'w:rPr') run.text += '\n';
+      }
     }
   });
   const appendText = (text) => {
@@ -628,6 +631,25 @@ function replaceRun(xml, name, replacement) {
     return replaceElement(xml, matched, updated);
   }
   fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `yer_tutucu:${name}`);
+}
+
+function resizeTitleRun(run, size) {
+  const sizes = `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>`;
+  const properties = wordChildren(run).find(({ name }) => name === 'w:rPr');
+  if (!properties) {
+    const start = run.indexOf('>') + 1;
+    return run.slice(0, start) + `<w:rPr>${sizes}</w:rPr>` + run.slice(start);
+  }
+  let xml = elementXml(run, properties);
+  if (xml.endsWith('/>')) {
+    xml = xml.slice(0, -2) + `>${sizes}</w:rPr>`;
+  } else {
+    const oldSizes = wordChildren(xml).filter(({ name }) => name === 'w:sz' || name === 'w:szCs');
+    const start = oldSizes[0]?.start ?? xml.lastIndexOf('</');
+    for (const element of oldSizes.reverse()) xml = replaceElement(xml, element, '');
+    xml = xml.slice(0, start) + sizes + xml.slice(start);
+  }
+  return replaceElement(run, properties, xml);
 }
 
 function validateTemplateTokens(xml, expected) {
@@ -1232,8 +1254,12 @@ function projectTableLayout(templateTable) {
   }
   const dataRow = elementXml(templateTable, data[0]);
   const totalRow = elementXml(templateTable, total[0]);
-  validateTemplateTokens(dataRow, ['SATIR_PROJE', 'SATIR_TAM', 'SATIR_KAPSAM']);
-  validateTemplateTokens(totalRow, ['TOPLAM_TAM', 'TOPLAM_KAPSAM']);
+  for (const [row, tokens] of [[dataRow, ['SATIR_PROJE', 'SATIR_TAM', 'SATIR_KAPSAM']], [totalRow, [null, 'TOPLAM_TAM', 'TOPLAM_KAPSAM']]]) {
+    const cells = wordChildren(row).filter(({ name }) => name === 'w:tc');
+    if (cells.length !== tokens.length) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozet_tablosu');
+    validateTemplateTokens(row, tokens.filter(Boolean));
+    cells.forEach((cell, index) => validateTemplateTokens(elementXml(row, cell), tokens[index] ? [tokens[index]] : []));
+  }
   return { header, dataRow, totalRow, start: rows[0].start, end: rows.at(-1).end };
 }
 
@@ -1340,9 +1366,12 @@ function taskSelectionSentence(pkg) {
   const parts = [];
   if (selection.oncelik !== 'tum') parts.push(SELECTION_PRIORITY_LABELS[selection.oncelik]);
   if (selection.odaklar.length) parts.push(`odak: ${LIST.format(selection.odaklar.map((lens) => SELECTION_LENS_LABELS[lens]))}`);
-  const floor = pkg.tamlik?.gorev_secimi?.risk_tabani_dahil ?? pkg.tamlik?.gorev_secimi?.risk_tabani;
+  const completeness = pkg.tamlik?.gorev_secimi;
+  const floor = completeness?.risk_tabani_dahil ?? completeness?.risk_tabani;
+  const omitted = completeness?.risk_tabani_disarida;
   return `Anlatıda ayrıntılı ele alınan görevler yönetici seçimiyle sınırlandırılmıştır (${parts.join('; ')}). Toplu hesaplamalar bu seçimle süzülmez.`
-    + (isCount(floor) && floor > 0 ? ` Hedef tarihi geçmiş ${NUMBER.format(floor)} yüksek ya da kritik öncelikli görev, seçimden bağımsız olarak anlatı kanıtına alınmıştır.` : '');
+    + (isCount(floor) && floor > 0 ? ` Hedef tarihi geçmiş ${NUMBER.format(floor)} yüksek ya da kritik öncelikli görev, seçimden bağımsız olarak anlatı kanıtına alınmıştır.` : '')
+    + (isCount(omitted) && omitted > 0 ? ` Hedef tarihi geçmiş ${NUMBER.format(omitted)} yüksek ya da kritik öncelikli görev, kanıt sınırı nedeniyle anlatı paketinin dışında kalmıştır.` : '');
 }
 
 function appendixIntroSentence(pkg) {
@@ -1698,8 +1727,11 @@ export function validateExecutiveReportTemplate(template, style) {
   }
   const logoBlock = coverBlocks.find((block) => placeholdersOf(block)[0] === 'KURUM_LOGOSU') ?? '';
   replaceRun(logoBlock, 'KURUM_LOGOSU', (run) => run);
-  const chartBlock = grouped.flatMap(({ blocks }) => blocks).find((block) => placeholdersOf(block)[0] === 'SEKIL_1') ?? '';
-  replaceRun(chartBlock, 'SEKIL_1', (run) => run);
+  const documentBlocks = grouped.flatMap(({ blocks }) => blocks);
+  for (const name of ['SEKIL_1', 'ONE_CIKAN_TESPIT', 'RAPOR_BASLIGI', 'RAPOR_ALT_BASLIGI']) {
+    const block = documentBlocks.find((candidate) => placeholdersOf(candidate)[0] === name) ?? '';
+    replaceRun(block, name, (run) => run);
+  }
   optionalUnitRow(coverBlocks.find((block) => placeholdersOf(block)[0] === 'DONEM') ?? '<w:tbl/>');
   const cardTable = grouped.find(({ id }) => id === 'yonetici_degerlendirmesi')?.blocks.find((block) => placeholdersOf(block)[0] === 'G1_DEGER');
   projectTableLayout(grouped.flatMap(({ blocks }) => blocks).find((block) => placeholdersOf(block)[0] === 'SATIR_PROJE'));
@@ -1860,12 +1892,12 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         }
         case 'RAPOR_BASLIGI':
           out.push(compactCover && title.length > 95
-            ? replaceRun(block, name, textRun(title, '<w:rPr><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr>'))
+            ? replaceRun(block, name, (run) => resizeTitleRun(fill(run, name, title), 48))
             : fill(block, name, title));
           break;
         case 'RAPOR_ALT_BASLIGI':
           out.push(compactCover && subtitle.length > 105
-            ? replaceRun(block, name, textRun(subtitle, '<w:rPr><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr>'))
+            ? replaceRun(block, name, (run) => resizeTitleRun(fill(run, name, subtitle), 32))
             : fill(block, name, subtitle));
           break;
         case 'DONEM': {

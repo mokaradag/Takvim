@@ -346,9 +346,10 @@
   box-shadow: 0 1px 0 rgb(255 255 255 / 0.12) inset, 0 8px 22px -12px color-mix(in oklab, var(--ers-accent) 80%, transparent);
   transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
-.ers-generate:not(:disabled):hover { background: var(--ers-accent-strong); transform: translateY(-1px); }
-.ers-generate:not(:disabled):active { transform: none; }
-.ers-generate:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.ers-generate:not(:disabled, [aria-disabled="true"]):hover { background: var(--ers-accent-strong); transform: translateY(-1px); }
+.ers-generate:not(:disabled, [aria-disabled="true"]):active { transform: none; }
+.ers-generate:disabled, .ers-generate[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.ers-history .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .ers-resume { justify-content: center; }
 
 /* ── Kapak minyatürü ─────────────────────────────────────── */

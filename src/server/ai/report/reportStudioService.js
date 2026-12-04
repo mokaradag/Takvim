@@ -24,7 +24,7 @@ import {
   REPORT_REQUEST_ERROR_CODES,
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
-import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount } from '../../../domain/ai/report/reportRichText.js';
+import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
   STUDIO_DRAFT_VIEW_SCHEMA,
@@ -602,10 +602,29 @@ function docxOptions(entry) {
   };
 }
 
+const claimGraphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
+
+function studioClaimLocation(section, claim) {
+  if (!claim.alinti_bulundu) return null;
+  const highlight = claim.paragraf === 'one_cikan_tespit';
+  const text = highlight ? section?.one_cikan_tespit?.metin : section?.paragraflar[claim.paragraf - 1]?.metin;
+  const index = text?.indexOf(claim.alinti) ?? -1;
+  if (index < 0) return null;
+  // Doğrulanan ham aralığı, NFC dönüşümünden önce tam grafemlere genişlet.
+  const segments = claimGraphemes.segment(text);
+  const first = segments.containing(index);
+  const last = segments.containing(index + claim.alinti.length - 1);
+  const prefix = sanitizeRichTextInput(text.slice(0, first.index));
+  const metin = sanitizeRichTextInput(text.slice(first.index, last.index + last.segment.length));
+  return { baslangic: (highlight ? prefix.trimStart() : prefix).length, metin };
+}
+
 function draftView(entry, style, now) {
   const approved = approvalValid(entry);
+  const originalById = new Map(entry.draft.bolumler.map((section) => [section.kimlik, section]));
   const originalClaims = entry.draft.iddialar.map((claim) => ({
-    bolum: claim.bolum, paragraf: claim.paragraf, alinti: claim.alinti, sinif: claim.sinif, kanitlar: [...claim.kanitlar], bulundu: claim.alinti_bulundu
+    bolum: claim.bolum, paragraf: claim.paragraf, alinti: claim.alinti, sinif: claim.sinif, kanitlar: [...claim.kanitlar], bulundu: claim.alinti_bulundu,
+    aramaKonumu: studioClaimLocation(originalById.get(claim.bolum), claim)
   }));
   const edited = new Set(editedSectionIds(entry.ozgunBelge, entry.belge));
   const presentation = buildExecutiveReportPresentation({
@@ -613,7 +632,6 @@ function draftView(entry, style, now) {
     secenekler: { ...docxOptions(entry), ...(approved ? { onay: 'onaylandi', onayAni: entry.onay.an, taslakSurumu: entry.surum, duzenlenenBolumler: [...edited] } : {}) }
   });
   const planById = new Map(entry.plan.bolumler.map((section) => [section.kimlik, section]));
-  const originalById = new Map(entry.draft.bolumler.map((section) => [section.kimlik, section]));
   return {
     sema: STUDIO_DRAFT_VIEW_SCHEMA,
     kimlik: entry.id,

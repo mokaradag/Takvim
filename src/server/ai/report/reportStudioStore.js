@@ -52,6 +52,7 @@ function evict(id, entry, reason) {
   clearTimeout(entry.expiryTimer);
   remember(id, entry.sicil, reason);
   entry.evidencePackage = null;
+  entry.projectLabels = null;
   entry.plan = null;
   entry.draft = null;
   entry.kunye = null;

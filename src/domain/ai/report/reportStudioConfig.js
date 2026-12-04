@@ -73,7 +73,7 @@ export const STUDIO_LABELS = Object.freeze({
   ayrintiAciklama: Object.freeze({
     kisa: 'Sonuç ve karar gerektiren konular; 1–2 sayfa.',
     standart: 'Bütün zorunlu bölümler; 2–3 sayfa.',
-    kapsamli: 'Derin proje ve risk anlatısı; ekler dahil 3–5 sayfa.'
+    kapsamli: 'Derin proje ve risk anlatısı. Kapak ve ekler hariç yaklaşık 3–5 sayfa.'
   }),
   odak: Object.freeze({
     dengeli: 'Dengeli', basarilar: 'Başarı odaklı', riskler: 'Risk odaklı', stratejik_oncelikler: 'Stratejik öncelik odaklı'

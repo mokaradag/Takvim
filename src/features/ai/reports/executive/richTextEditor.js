@@ -155,14 +155,15 @@ const findKey = new PluginKey('ers-bul');
 const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
 
 /** Doğrulanmış alıntının bölüm içindeki arama sırası, liste öğeleri dâhil. */
-export function findMatchInParagraph(doc, query, paragraphNumber) {
+export function findMatchInParagraph(doc, query, paragraphNumber, offset = null) {
   if (!doc) return -1;
   const positions = new Map();
   const blocks = blocksFromDoc(doc, (node, block, offset) => {
     positions.set(block, { from: offset + 1, to: offset + node.nodeSize - 1 });
   });
   const bounds = positions.get(blocks[paragraphNumber - 1]);
-  return bounds ? findMatches(doc, query, undefined, true).findIndex((match) => match.from >= bounds.from && match.to <= bounds.to) : -1;
+  return bounds ? findMatches(doc, query, undefined, true).findIndex((match) =>
+    match.from >= bounds.from && match.to <= bounds.to && (offset === null || match.from === bounds.from + offset)) : -1;
 }
 
 function foldText(text) {
@@ -264,6 +265,14 @@ export function setFindQuery(view, query, active = -1, literal = false) {
   view.dispatch(view.state.tr.setMeta(findKey, { query, active, literal }).setMeta('addToHistory', false));
 }
 
+function dispatchReplacement(view, transaction) {
+  const before = view.state;
+  view.dispatch(closeHistory(transaction));
+  if (view.state === before) return false;
+  view.dispatch(closeHistory(view.state.tr));
+  return true;
+}
+
 /** Tek eşleşmeyi değiştirir; değiştirme geri alınabilir. */
 export function replaceMatch(view, match, replacement, isValid = validEditorDocument) {
   if (match.replaceable === false) return false;
@@ -272,8 +281,7 @@ export function replaceMatch(view, match, replacement, isValid = validEditorDocu
   const marks = state.doc.resolve(match.from).marksAcross(state.doc.resolve(match.to)) ?? [];
   const tr = text ? state.tr.replaceWith(match.from, match.to, reportSchema.text(text, marks)) : state.tr.delete(match.from, match.to);
   if (!isValid(tr.doc)) return false;
-  view.dispatch(closeHistory(tr));
-  return view.state !== state;
+  return dispatchReplacement(view, tr);
 }
 
 /** Bütün eşleşmeleri tek geri alınabilir adımda değiştirir; değiştirilen sayıyı döndürür. */
@@ -312,8 +320,7 @@ export function replaceAll(view, query, replacement, isValid = validEditorDocume
     tr.replaceWith(start, start + block.content.size, Fragment.fromArray(nodes));
   }
   if (!isValid(tr.doc)) return -1;
-  view.dispatch(closeHistory(tr));
-  return view.state !== state ? matches.length : -1;
+  return dispatchReplacement(view, tr) ? matches.length : -1;
 }
 
 function validEditorDocument(doc) {
@@ -503,9 +510,61 @@ const PASTE_PLAIN_BLOCKS = new Set(['td', 'th', 'section', 'article', 'aside', '
 const PASTE_OMIT = new Set(['script', 'style', 'template', 'noscript', 'iframe', 'object', 'embed', 'svg', 'math']);
 // Biçim ve gömülü öğeler pano HTML'ini görünür metinden çok daha büyük yapabilir.
 const MAX_PASTED_HTML_LENGTH = 2 * 1024 * 1024;
+const MAX_PASTED_BLOCKS = 2 * RICH_TEXT_LIMITS.maxBlocksPerSection + 1;
+const PASTE_MARKS = ['strong', 'em', 'u'];
+const isListElement = (element) => ['ol', 'ul'].includes(element.localName);
+
+function appendMarkedText(target, text, marks) {
+  const doc = target.ownerDocument;
+  let parent = target;
+  for (const tag of PASTE_MARKS) {
+    if (marks[tag]) parent = parent.appendChild(doc.createElement(tag));
+  }
+  parent.appendChild(doc.createTextNode(text));
+}
+
+function splitPastedPre(pre) {
+  const doc = pre.ownerDocument;
+  const paragraphs = doc.createDocumentFragment();
+  let paragraph = paragraphs.appendChild(doc.createElement('p'));
+  let lineCount = 1;
+  const walker = doc.createTreeWalker(pre, 4);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    const lines = text.data.split(/\r\n?|\n/u);
+    lineCount += lines.length - 1;
+    if (lineCount > MAX_PASTED_BLOCKS) return false;
+    const marks = {};
+    for (let ancestor = text.parentNode; ancestor !== pre; ancestor = ancestor.parentNode) marks[ancestor.localName] = true;
+    lines.forEach((line, index) => {
+      if (index) paragraph = paragraphs.appendChild(doc.createElement('p'));
+      if (line) appendMarkedText(paragraph, line, marks);
+    });
+  }
+  pre.replaceWith(paragraphs);
+  return true;
+}
+
+function flattenPastedLists(root) {
+  for (const list of Array.from(root.querySelectorAll('ul, ol')).reverse()) {
+    const items = Array.from(list.childNodes);
+    if (!items.some((item) => Array.from(item.children ?? []).some(isListElement))) continue;
+    const flattened = root.ownerDocument.createDocumentFragment();
+    let outer = list.cloneNode(false);
+    for (const item of items) {
+      outer.appendChild(item);
+      for (const nested of Array.from(item.children ?? []).filter(isListElement)) {
+        if (outer.hasChildNodes()) flattened.appendChild(outer);
+        flattened.appendChild(nested);
+        outer = list.cloneNode(false);
+      }
+    }
+    if (outer.hasChildNodes()) flattened.appendChild(outer);
+    list.replaceWith(flattened);
+  }
+}
 
 /** Kaynak HTML atıl bir şablonda ayrıştırılır. Yalnızca yeni metin ve şemanın desteklediği öğeler üretilir. */
-export function transformPastedHTML(html, ownerDocument = document) {
+export function transformPastedHTML(html, ownerDocument = document, onLimit) {
   const source = ownerDocument.createElement('template');
   const output = ownerDocument.createElement('template');
   source.innerHTML = String(html ?? '');
@@ -517,12 +576,7 @@ export function transformPastedHTML(html, ownerDocument = document) {
     const { node, target, marks } = stack.pop();
     if (node.nodeType === 3) {
       if (node.textContent.trim() && pendingBreaks.delete(target)) target.appendChild(ownerDocument.createTextNode(' '));
-      let parent = target;
-      for (const tag of ['strong', 'em', 'u']) {
-        if (!marks[tag]) continue;
-        parent = parent.appendChild(ownerDocument.createElement(tag));
-      }
-      parent.appendChild(ownerDocument.createTextNode(node.textContent));
+      appendMarkedText(target, node.textContent, marks);
       continue;
     }
     if (node.nodeType !== 1 || node.namespaceURI !== 'http://www.w3.org/1999/xhtml' || PASTE_OMIT.has(node.localName)) continue;
@@ -547,20 +601,25 @@ export function transformPastedHTML(html, ownerDocument = document) {
     }
   }
   for (const pre of output.content.querySelectorAll('pre')) {
-    const lines = pre.textContent.split(/\r\n?|\n/u);
-    if (lines.length > 2 * RICH_TEXT_LIMITS.maxBlocksPerSection + 1) return '';
-    const paragraphs = lines.map((line) => {
-      const paragraph = ownerDocument.createElement('p');
-      paragraph.textContent = line;
-      return paragraph;
-    });
-    pre.replaceWith(...paragraphs);
+    if (splitPastedPre(pre)) continue;
+    onLimit?.();
+    return '';
   }
-  for (const item of output.content.querySelectorAll('li')) {
-    for (const block of Array.from(item.children).filter((child) => !['ol', 'ul', 'strong', 'em', 'u'].includes(child.localName))) {
-      block.replaceWith(ownerDocument.createTextNode(' '), ...block.childNodes, ownerDocument.createTextNode(' '));
+  const listItems = output.content.querySelectorAll('li');
+  if (listItems.length > MAX_PASTED_BLOCKS) {
+    onLimit?.();
+    return '';
+  }
+  for (const item of listItems) {
+    for (const block of Array.from(item.children).filter((child) => !isListElement(child) && !PASTE_MARKS.includes(child.localName))) {
+      const inline = ownerDocument.createDocumentFragment();
+      inline.append(' ');
+      while (block.firstChild) inline.appendChild(block.firstChild);
+      inline.append(' ');
+      block.replaceWith(inline);
     }
   }
+  flattenPastedLists(output.content);
   if (slice && output.content.firstElementChild) {
     // Yalnızca kendi şemamızın özniteliksiz liste bağlamını geri yükle.
     try {
@@ -595,7 +654,7 @@ function transformPasted(slice) {
 
 function withinLiveBlockLimit(doc) {
   // Her kanonik blok için bir düzenleme boşluğuna izin ver, geçici yapıyı da sınırlı tut.
-  const limit = 2 * RICH_TEXT_LIMITS.maxBlocksPerSection + 1;
+  const limit = MAX_PASTED_BLOCKS;
   let count = doc.childCount;
   if (count > limit) return false;
   for (let index = 0; index < doc.childCount; index += 1) {
@@ -660,14 +719,16 @@ export function createSectionEditor(mount, {
       class: 'ers-prose'
     },
     transformPastedHTML(html) {
-      if (html.length <= MAX_PASTED_HTML_LENGTH) return transformPastedHTML(html, mount.ownerDocument);
+      if (html.length <= MAX_PASTED_HTML_LENGTH) return transformPastedHTML(html, mount.ownerDocument, onPasteLimit);
       onPasteLimit?.();
       return '';
     },
     transformPasted,
     transformPastedText(text) {
       const value = String(text ?? '');
-      return value.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars ? value.replace(/\r\n?/gu, '\n') : '';
+      if (value.length <= 2 * RICH_TEXT_LIMITS.maxDocumentChars) return value.replace(/\r\n?/gu, '\n');
+      onPasteLimit?.();
+      return '';
     },
     handlePaste(current, _event, slice) {
       if (slice.size <= 0 || !slice.content.textBetween(0, slice.content.size).trim()) return true;

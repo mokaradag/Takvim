@@ -85,7 +85,9 @@ test('belge: zengin metin blokları şablon stillerine, biçimler w:b, w:i ve w:
         else assert.ok([null, '1', 'true', 'on'].includes(value), `${mark}: ${value}`);
       }
     }
-    assert.equal(/<w:hyperlink|<w:instrText|<w:object|<w:pict|<w:altChunk/u.test(documentXml), false, 'güvensiz OOXML öğesi üretilmez');
+    for (const tag of ['w:hyperlink', 'w:instrText', 'w:object', 'w:pict', 'w:altChunk']) {
+      assert.equal(all(document, tag).length, 0, `belgede üretilmeyen OOXML öğesi: ${tag}`);
+    }
     // Belgedeki tek alan kodları üreticinin Şekil/Tablo sıra numaralarıdır; düzenlenen metinden alan kodu doğmaz.
     for (const field of all(document, 'w:fldSimple')) assert.match(attr(field, 'w:instr'), /^ SEQ (Tablo|Şekil) \\\* ARABIC $/u);
     // Bütün XML parçaları iyi biçimlidir; paket gömülü nesne ya da makro taşımaz.
@@ -221,13 +223,24 @@ test('önizleme: kartlar, tablo ve grafik değerleri ile grafik renkleri Word ç
     const chartPart = [...parts.keys()].find((name) => /^word\/charts\/[^/]+\.xml$/u.test(name));
     assert.ok(chartPart);
     const chart = parseDocxXml(xml(chartPart), chartPart);
-    assert.deepEqual([...chart.getElementsByTagName('c:dPt')].map((point) => attr(all(point, 'a:srgbClr')[0], 'val')),
-      view.sunum.sekil1.noktalar.map(({ renk }) => renk));
-    const labels = [...chart.getElementsByTagName('c:cat')[0].getElementsByTagName('c:v')];
-    const values = [...chart.getElementsByTagName('c:numCache')[0].getElementsByTagName('c:v')];
-    assert.equal(labels.length, values.length);
-    assert.deepEqual(labels.map((label, index) => [label.textContent, Number(values[index].textContent)]),
-      view.sunum.sekil1.noktalar.map(({ etiket, deger }) => [etiket, deger]));
+    const expected = view.sunum.sekil1.noktalar;
+    const orderedPoints = (points, readIndex, readValue) => {
+      const indexed = new Map();
+      for (const point of points) {
+        const raw = readIndex(point);
+        const index = Number(raw);
+        assert.ok(raw !== null && /^\d+$/u.test(raw) && index < expected.length, 'nokta dizini aralık içinde olmalı');
+        assert.equal(indexed.has(index), false, 'nokta dizini benzersiz olmalı');
+        indexed.set(index, readValue(point));
+      }
+      assert.equal(indexed.size, expected.length, 'her beklenen nokta dizini bulunmalı');
+      return expected.map((_, index) => indexed.get(index));
+    };
+    const colors = orderedPoints(all(chart, 'c:dPt'), (point) => attr(child(point, 'c:idx'), 'val'), (point) => attr(all(point, 'a:srgbClr')[0], 'val'));
+    const labels = orderedPoints(all(all(chart, 'c:cat')[0], 'c:pt'), (point) => attr(point, 'idx'), (point) => child(point, 'c:v').textContent);
+    const values = orderedPoints(all(all(chart, 'c:numCache')[0], 'c:pt'), (point) => attr(point, 'idx'), (point) => Number(child(point, 'c:v').textContent));
+    assert.deepEqual(labels.map((label, index) => [label, values[index], colors[index]]),
+      expected.map(({ etiket, deger, renk }) => [etiket, deger, renk]));
   });
 });
 
@@ -277,6 +290,12 @@ test('şablon ön denetimi proje tablosu, çizim parçaları ve kart stillerini 
   };
   assert.throws(() => validateExecutiveReportTemplate(
     changed('word/document.xml', (xml) => xml.replace('<w:tblHeader/>', '')), style), { reason: 'ozet_tablosu' });
+  assert.throws(() => validateExecutiveReportTemplate(changed('word/document.xml', (xml) => (
+    xml.replace(/\{\{SATIR_PROJE\}\}([\s\S]*?)\{\{SATIR_TAM\}\}/u, '{{SATIR_PROJE}}{{SATIR_TAM}}$1')
+  )), style), { reason: 'yer_tutucular' });
+  assert.throws(() => validateExecutiveReportTemplate(changed('word/document.xml', (xml) => (
+    xml.replace(/<w:t(?:\s[^>]*)?>\{\{ONE_CIKAN_TESPIT\}\}<\/w:t>/u, '<w:delText>{{ONE_CIKAN_TESPIT}}</w:delText>')
+  )), style), { reason: 'yer_tutucu:ONE_CIKAN_TESPIT' });
   assert.throws(() => validateExecutiveReportTemplate(
     changed('word/footer1.xml', (xml) => xml.replace('</w:ftr>', '')), style), { reason: 'cizim_kimligi' });
   assert.throws(() => validateExecutiveReportTemplate(

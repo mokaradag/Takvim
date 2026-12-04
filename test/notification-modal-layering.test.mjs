@@ -589,16 +589,23 @@ test('Her odak tuzağının önceliği yüzeyinin CSS katmanına eşittir', () =
     }
   }
   let narrowDrawer;
+  const narrowPositions = [];
   for (const [, root] of sheets) {
     root.walkAtRules('media', (media) => {
-      if (media.params !== '(max-width: 1400px)') return;
+      const width = /\(max-width:\s*(\d+)px\)/u.exec(media.params);
+      if (!width || Number(width[1]) > 1400) return;
       media.walkRules((rule) => {
+        if (rule.selectors.some((selector) => targetsClass(selector, 'ers-panel'))) {
+          rule.each((node) => { if (node.type === 'decl' && node.prop === 'position') narrowPositions.push(node.value); });
+        }
+        if (media.params !== '(max-width: 1400px)') return;
         if (!rule.selectors.includes('.ers-panel')) return;
         if (rule.nodes.some((node) => node.prop === 'position' && node.value === 'fixed')) narrowDrawer = rule;
       });
     });
   }
   assert.ok(narrowDrawer?.nodes.some((node) => node.prop === 'z-index' && node.value === 'var(--z-drawer)'));
+  assert.deepEqual([...new Set(narrowPositions)], ['fixed'], 'dar düzende daha sonraki bildirimler açık çekmecenin sabit konumunu bozmamalı');
   const openDrawerPositions = subjectValues(sheets, 'ers-panel', 'position')
     .filter(({ at }) => at.includes('.ers-workspace.has-panel'));
   assert.ok(openDrawerPositions.every(({ value }) => value === 'fixed'), 'açık çekmece sabit konumunu korur');
