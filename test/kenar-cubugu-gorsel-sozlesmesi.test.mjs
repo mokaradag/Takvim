@@ -30,10 +30,14 @@ test('ray simgeleri ray genişliğinden hesaplanan tek dikey eksende hizalanır'
   assert.match(css, /\.sidebar \{[^}]*--rail-pad: 8px;[^}]*--nav-icon: 18px;[^}]*--rail-inset: calc\(\(var\(--rail-w\) - 2 \* var\(--rail-pad\) - var\(--nav-icon\)\) \/ 2\);/s);
   assert.match(css, /\.sidebar \.nav-item \{[^}]*padding: 8px 10px 8px var\(--rail-inset\);/s);
   assert.match(css, /\.nav \{[^}]*padding: 8px var\(--rail-pad\) 10px;/s);
-  // Simge merkezi = rail-pad + rail-inset + nav-icon / 2 = rail-w / 2 → 64px rayda 32px.
-  const railW = 64; const pad = 8; const icon = 18;
+  // Simge merkezi = rail-pad + rail-inset + nav-icon / 2 = rail-w / 2. Değerler
+  // doğrudan stil dosyalarından okunur; biri değişirse eksen hesabı yeniden denetlenir.
+  const px = (source, name) => Number.parseFloat(source.slice(source.indexOf(`${name}: `) + name.length + 2));
+  const railW = px(globals, '--rail-w'); const pad = px(css, '--rail-pad'); const icon = px(css, '--nav-icon');
+  assert.ok(railW > 0 && pad > 0 && icon > 0, 'ray ölçüleri stil dosyalarından okunmalı');
   const inset = (railW - 2 * pad - icon) / 2;
   assert.equal(pad + inset + icon / 2, railW / 2);
+  assert.ok(inset >= 0, 'simge ray içine sığmalı');
   assert.match(shell, /<Icon className="nav-icon" size=\{18\} \/>/);
 });
 

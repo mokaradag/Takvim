@@ -256,7 +256,7 @@
 .sidebar .sidebar-pin-button:hover { color: var(--text); background: var(--bg-hover); border-color: transparent; }
 .sidebar .sidebar-pin-button.active { color: var(--accent-ink); border-color: transparent; }
 /* Oturum kapatma hatası: kullanıcı çıkış yaptığını sanmamalıdır. */
-.sidebar-signout-error { flex: 1 0 100%; color: oklch(78% 0.14 25); font-size: 11px; line-height: 1.35; }
+.sidebar-signout-error { flex: 1 0 100%; color: color-mix(in oklab, var(--status-overdue) 50%, white); font-size: 11px; line-height: 1.35; }
 /* Portföye dönüş, proje çalışma alanı seçiliyken kenar çubuğunda görünür. */
 .workspace-back-btn { width: 100%; justify-content: center; gap: 6px; }
 .sidebar-version { display: flex; gap: 4px; min-width: 0; white-space: nowrap; overflow: hidden; font-size: 10.5px; color: var(--text-dim); letter-spacing: 0.02em; }
@@ -560,8 +560,9 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 }
 .data-refresh-control:disabled { cursor: wait; opacity: .72; }
 .data-refresh-control.is-error {
-  border-color: oklch(75% 0.15 25);
-  color: oklch(88% 0.08 25);
+  /* Lacivert şerit üzerinde okunabilir kalması için durum rengi beyaza doğru açılır. */
+  border-color: color-mix(in oklab, var(--status-overdue) 60%, white);
+  color: color-mix(in oklab, var(--status-overdue) 35%, white);
 }
 .data-refresh-control .is-spinning {
   transform-box: view-box;

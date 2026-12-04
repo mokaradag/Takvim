@@ -27,7 +27,7 @@ const port = Number(process.env.MERGEN_ROTA_ARAYUZ_KABUL_PORT || 18019);
 mkdirSync(outDir, { recursive: true });
 
 /** Ayarlar sayfasındaki mevcut vurgu ön ayarlarıyla birebir aynıdır. */
-export const VURGU_RENKLERI = {
+const VURGU_RENKLERI = {
   mavi: '#3b82f6', mor: '#8b5cf6', gul: '#f43f5e', zumrut: '#10b981', kehribar: '#f59e0b', camgobegi: '#0ea5e9'
 };
 
@@ -283,4 +283,12 @@ try {
   writeFileSync(path.join(outDir, `olcumler-${suite}.json`), JSON.stringify(rapor, null, 2));
   await browser?.close();
   await stopServer(server);
+}
+
+// Başarısız senaryo rapora yazılır VE süreç sıfırdan farklı kodla biter; böylece
+// bozuk bir kabul turu yeşil görünmez.
+const basarisiz = rapor.filter((kayit) => kayit.hata || kayit.sayfaHatalari.length);
+if (basarisiz.length) {
+  process.stderr.write(`Başarısız senaryolar: ${basarisiz.map((kayit) => kayit.senaryo).join(', ')}\n`);
+  process.exitCode = 1;
 }

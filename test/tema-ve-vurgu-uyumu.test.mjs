@@ -82,10 +82,12 @@ function themeBlock(theme) {
   return globals.slice(start, globals.indexOf('\n}', start));
 }
 
+// Belirteç değeri satır taramasıyla okunur; dinamik düzenli ifade kurulmaz.
 function token(block, name) {
-  const match = block.match(new RegExp(`\\n\\s*${name}:\\s*([^;]+);`));
-  assert.ok(match, `${name} tanımlı olmalı`);
-  return match[1].trim();
+  const marker = `${name}:`;
+  const line = block.split('\n').map((entry) => entry.trim()).find((entry) => entry.startsWith(marker));
+  assert.ok(line, `${name} tanımlı olmalı`);
+  return line.slice(marker.length, line.indexOf(';')).trim();
 }
 
 const rootBlock = globals.slice(globals.indexOf(':root {'), globals.indexOf('\n}', globals.indexOf(':root {')));
@@ -125,7 +127,7 @@ test('altı vurgu ön ayarının saklanan değerleri korunur ve her biri için t
   ]);
   assert.deepEqual(accentPresets().map((preset) => preset.accent), stored.map(([hex]) => hex));
   for (const name of ['--accent', '--accent-fill', '--accent-fg', '--accent-ink-light', '--accent-ink-dark', '--accent-soft', '--accent-strong']) {
-    assert.match(tweaksSource, new RegExp(`setProperty\\('${name}'`), `${name} uygulanmalı`);
+    assert.ok(tweaksSource.includes(`setProperty('${name}'`), `${name} uygulanmalı`);
   }
 });
 
