@@ -151,7 +151,7 @@ export const POST = withRouteObservability('api.admin.reminder-settings.action',
       return response({ ...result, reminders: result }, result.ok ? 200 : result.reason === 'SETTINGS_CHANGED' ? 409 : 503);
     }
     if (body?.action === 'simulate' || body?.action === 'test-self') {
-      const { signal } = budget;
+      const signal = budget.signal;
       const settings = await loadReminderSettings(boundedExecutor(pool, signal));
       const result = await raceWithSignal(() => body.action === 'simulate'
         ? simulateReminderRun(pool, settings, new Date(), signal)

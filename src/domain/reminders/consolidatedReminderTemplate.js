@@ -248,3 +248,26 @@ export function renderConsolidatedReminder(template, { tasks, recipientName, tod
     unknownPlaceholders: [...new Set([...subject.unknown, ...intro.unknown])]
   };
 }
+
+function fitReminderGroup(render, ordered, minimum) {
+  let tasks = ordered.slice(0, MAX_CONSOLIDATED_EMAIL_TASKS);
+  for (;;) {
+    const message = render(tasks);
+    if (message.ok || tasks.length <= minimum) return { message, tasks };
+    tasks = tasks.slice(0, Math.max(minimum, Math.ceil(tasks.length / 2)));
+  }
+}
+
+export function renderConsolidatedReminderBatch(template, { tasks, recipientName, today, link, automatic }) {
+  const render = (items) => renderConsolidatedReminder(template, { tasks: items, recipientName, today, link });
+  if (!automatic) return { message: render(tasks), tasks, deferred: 0 };
+  let outcome = fitReminderGroup(render, tasks, 1);
+  if (!outcome.message.ok) {
+    const other = tasks.find((task) => task.category !== tasks[0].category);
+    if (other) {
+      // Karma özet, tek kategorinin özetinden daha kısa olabilir.
+      outcome = fitReminderGroup(render, [tasks[0], other, ...tasks.slice(1).filter((task) => task !== other)], 2);
+    }
+  }
+  return { ...outcome, deferred: tasks.length - outcome.tasks.length };
+}

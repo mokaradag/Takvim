@@ -122,7 +122,7 @@ function reminderSettingsUpsertSql(consolidated) {
     : '';
   const output = `OUTPUT inserted.SettingsId, inserted.AutomaticEnabled, inserted.WindowValue, inserted.WindowUnit,
     inserted.FrequencyValue, inserted.FrequencyUnit, inserted.SubjectTemplate, inserted.BodyTemplate,
-    inserted.UpdatedAt, inserted.UpdatedBySicil, inserted.RowVersion${columns.replaceAll(', ', ', inserted.')}
+    inserted.UpdatedAt, inserted.UpdatedBySicil, inserted.RowVersion${columns.replace(/, /g, ', inserted.')}
     INTO @saved`;
   return `
   SET NOCOUNT ON;
@@ -142,8 +142,7 @@ function reminderSettingsUpsertSql(consolidated) {
       SubjectTemplate = @subjectTemplate,
       BodyTemplate = @bodyTemplate,${update}
       UpdatedAt = SYSUTCDATETIME(),
-      UpdatedBySicil = @actorSicil
-  ${output}
+      UpdatedBySicil = @actorSicil ${output}
   WHERE SettingsId = 1
     AND (@checkRowVersion = 0 OR RowVersion = @rowVersion);
 

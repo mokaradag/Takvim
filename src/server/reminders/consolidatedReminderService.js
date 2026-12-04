@@ -6,7 +6,7 @@ import {
   singleAutomaticReminderCategory
 } from '../../domain/reminders/reminderPolicy.js';
 import {
-  consolidatedTemplateCanFit, MAX_CONSOLIDATED_EMAIL_TASKS, renderConsolidatedReminder
+  consolidatedTemplateCanFit, MAX_CONSOLIDATED_EMAIL_TASKS, renderConsolidatedReminderBatch
 } from '../../domain/reminders/consolidatedReminderTemplate.js';
 import { finishConsolidatedReminderRun as finishRun, retryableSmtpReason, safeReminderFailureCode } from '../../domain/reminders/reminderRunOutcome.js';
 import { renderReminderPreview } from '../../domain/reminders/reminderPreview.js';
@@ -455,28 +455,9 @@ function currentGroupTasks(group, settings, now, clock, automatic) {
   });
 }
 
-function fitReminderGroup(render, ordered, minimum) {
-  let tasks = ordered.slice(0, MAX_CONSOLIDATED_EMAIL_TASKS);
-  for (;;) {
-    const message = render(tasks);
-    if (message.ok || tasks.length <= minimum) return { message, tasks };
-    tasks = tasks.slice(0, Math.max(minimum, Math.ceil(tasks.length / 2)));
-  }
-}
-
 function renderGroup(group, tasks, settings, today, link, automatic) {
-  const template = { subject: settings.consolidatedSubject, body: settings.consolidatedBody };
-  const render = (items) => renderConsolidatedReminder(template, { tasks: items, recipientName: group.name, today, link });
-  if (!automatic) return { message: render(tasks), tasks, deferred: 0 };
-  let outcome = fitReminderGroup(render, tasks, 1);
-  if (!outcome.message.ok) {
-    const other = tasks.find((task) => task.category !== tasks[0].category);
-    if (other) {
-      // Karma özet, tek kategorinin özetinden daha kısa olabilir.
-      outcome = fitReminderGroup(render, [tasks[0], other, ...tasks.slice(1).filter((task) => task !== other)], 2);
-    }
-  }
-  return { ...outcome, deferred: tasks.length - outcome.tasks.length };
+  return renderConsolidatedReminderBatch({ subject: settings.consolidatedSubject, body: settings.consolidatedBody },
+    { tasks, recipientName: group.name, today, link, automatic });
 }
 
 function excludeUnrenderableGroups(page, settings, singleCategory) {
@@ -658,7 +639,7 @@ function recordLegacyRecovery(report, {
   report.legacyDeferredUnknown += legacyDeferredUnknown;
   report.legacySkipped = skipped;
   report.legacyPartial = partial;
-  if (failureCodes) mergeCounts(report.failureCodes, failureCodes);
+  mergeCounts(report.failureCodes, failureCodes ?? {});
   if (failureCodes?.SMTP_TEMPORARY_REJECTION) {
     report.retryReason = 'SMTP_TEMPORARY_REJECTION';
   }

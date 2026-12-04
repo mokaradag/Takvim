@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
-import { deliveryFixture } from './helpers/consolidatedReminderFixture.mjs';
-import { normalizeReminderSettings } from '../src/domain/reminders/reminderPolicy.js';
+import { deliveryFixture, reminderOccurrenceKey } from './helpers/consolidatedReminderFixture.mjs';
+import { evaluateConsolidatedReminder, normalizeReminderSettings } from '../src/domain/reminders/reminderPolicy.js';
 import { renderConsolidatedReminder } from '../src/domain/reminders/consolidatedReminderTemplate.js';
 import { renderReminderPreview } from '../src/domain/reminders/reminderPreview.js';
 import { deliveryRunMessage } from '../src/features/reminders/deliveryRunPresentation.js';
@@ -405,4 +405,112 @@ test('birleşik tur birden çok kısmi eski teslimatın sayısını korur', asyn
   });
   assert.equal(result.partial, 2);
   assert.equal(result.tasksSent, 2);
+});
+
+const scheduledDeliverySettings = {
+  ...normalizeReminderSettings({ automaticEnabled: true, overdueEnabled: true }),
+  consolidationReady: true, rowVersion: settings.rowVersion
+};
+
+test('150 görev sınırında karma özete sığan görevler birlikte gönderilir', async () => {
+  const upcoming = Array.from({ length: 150 }, (_, index) => candidate(index + 1, '2026-12-04'));
+  const overdue = candidate(151);
+  const fixture = deliveryFixture({
+    upcoming, overdue: [overdue], recipients: [...upcoming, overdue].map((item) => recipient(item, 1))
+  });
+  const settings = { ...scheduledDeliverySettings, consolidatedSubject: '{{summary}}'.repeat(26) };
+  const simulation = await simulateReminderRun(fixture.pool, settings, now);
+  assert.equal(simulation.expectedEmails, 1);
+  assert.equal(simulation.deferred, 1);
+  const result = await deliverConsolidatedReminders(fixture.pool, settings, { ...run, send: fixture.send });
+  assert.equal(result.emailsSent, 1);
+  assert.equal(result.tasksSent, 150);
+  assert.equal(result.deferred, 1);
+  assert.match(fixture.captured[0].text, /Deneme görevi 151/);
+});
+
+test('bir saatlik pencere İstanbul öğleninde yarını sorgulamadan termin gününü tarar', async () => {
+  const sameDay = candidate(1, '2026-12-03');
+  const nextDay = candidate(2, '2026-12-04');
+  const fixture = deliveryFixture({
+    upcoming: [nextDay, sameDay], recipients: [recipient(nextDay, 1), recipient(sameDay, 1)]
+  });
+  const settings = { ...scheduledDeliverySettings, ...normalizeReminderSettings({ automaticEnabled: true, windowValue: 1, windowUnit: 'hour' }) };
+  const result = await simulateReminderRun(fixture.pool, settings, new Date('2026-12-03T08:00:00Z'));
+  assert.equal(result.evaluated, 1);
+  assert.equal(result.eligibleTasks, 1);
+  assert.equal(result.expectedEmails, 1);
+});
+
+test('sayfalar arasında sırası değişen görev yalnız bir kez sayılır', async () => {
+  const upcoming = Array.from({ length: 501 }, (_, index) => candidate(index + 1, '2026-12-04'));
+  const taskAttempts = new Map();
+  const fixture = deliveryFixture({
+    upcoming, recipients: upcoming.map((item) => recipient(item, 1)), taskAttempts,
+    onCandidates: (_late, { cursorId }) => {
+      if (cursorId) taskAttempts.set(upcoming[0].id, '2026-12-03T01:00:00.000Z');
+    }
+  });
+  const result = await simulateReminderRun(fixture.pool, scheduledDeliverySettings, now);
+  assert.equal(result.evaluated, 501);
+  assert.equal(result.eligibleTasks, 501);
+  assert.equal(result.deliverableTasks, 501);
+  assert.equal(result.associations, 501);
+});
+
+test('işlenmiş görev başka Sicile ait eşleşmeyi engellemez', async () => {
+  const overdue = candidate(1);
+  const slot = evaluateConsolidatedReminder(overdue, scheduledDeliverySettings, now).slotKey;
+  const fixture = deliveryFixture({
+    overdue: [overdue], recipients: [recipient(overdue, 1), recipient(overdue, 2)],
+    processed: new Set([reminderOccurrenceKey(overdue.id, 1, slot)])
+  });
+  const result = await deliverConsolidatedReminders(fixture.pool, scheduledDeliverySettings, { ...run, send: fixture.send });
+  assert.equal(result.alreadyProcessed, 1);
+  assert.equal(result.emailsSent, 1);
+  assert.deepEqual(fixture.captured.map(({ to }) => to), [['2@example.test']]);
+});
+
+test('ilk aday sayfası sorumlusuz ve tamamlanmış eski işlerden önce denenmemiş görevi içerir', async () => {
+  const skipped = Array.from({ length: 1000 }, (_, index) => candidate(index + 1, '2026-12-03'));
+  const fresh = candidate(1001, '2026-12-03');
+  const legacy = new Map(skipped.slice(0, 500).map(({ id }) => [id, {
+    LegacyStatus: 'SENT', LegacyCreatedAt: '2026-12-03T01:00:00.000Z', LegacyCompletedAt: '2026-12-03T01:00:01.000Z'
+  }]));
+  const fixture = deliveryFixture({
+    upcoming: [...skipped, fresh], legacy,
+    recipients: [...skipped.slice(0, 500), fresh].map((item) => recipient(item, 1)),
+    onCandidates: (_late, { cursorId }) => { if (cursorId) throw new Error('Sonraki sayfa alınamadı.'); }
+  });
+  const settings = { ...scheduledDeliverySettings, overdueEnabled: false };
+  const result = await deliverConsolidatedReminders(fixture.pool, settings, { ...run, send: fixture.send });
+  assert.equal(result.scanIncomplete, true);
+  assert.equal(result.emailsSent, 1);
+  assert.match(fixture.captured[0].text, /Deneme görevi 1001/);
+});
+
+test('ertelenen eski görev diğer alıcıların gönderimini durdurmaz', async () => {
+  const legacyTask = candidate(1, '2026-12-04');
+  const fresh = candidate(2);
+  const digest = writeRecipientProgress(orderAndFingerprintRecipients(['1@example.test']), ['0']);
+  const legacy = new Map([[legacyTask.id, {
+    LegacyStatus: 'PENDING', LegacyFailureCode: 'RECIPIENTS_PENDING', LegacyRecipientDigest: digest
+  }]]);
+  const fixture = deliveryFixture({
+    upcoming: [legacyTask], overdue: [fresh], recipients: [recipient(legacyTask, 1), recipient(fresh, 2)], legacy
+  });
+  const result = await deliverConsolidatedReminders(fixture.pool, scheduledDeliverySettings, { ...run, send: fixture.send,
+    recoverLegacy: async () => ({
+      ok: false, reason: 'RECIPIENT_PROGRESS_LIMIT', deferred: 1, failed: 1,
+      failureCodes: { RECIPIENT_PROGRESS_LIMIT: 1 },
+      results: [{ taskId: legacyTask.id, status: 'PENDING', reason: 'RECIPIENT_PROGRESS_LIMIT',
+        deferredFailureCode: 'RECIPIENT_PROGRESS_LIMIT' }]
+    })
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.failed, 1);
+  assert.equal(result.deferred, 1);
+  assert.equal(result.emailsSent, 1);
+  assert.deepEqual(result.failureCodes, { RECIPIENT_PROGRESS_LIMIT: 1 });
+  assert.deepEqual(fixture.captured.map(({ to }) => to), [['2@example.test']]);
 });

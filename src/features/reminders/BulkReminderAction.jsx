@@ -7,6 +7,12 @@ import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
 import { deliveryRunMessage } from './deliveryRunPresentation.js';
 import { loadBulkReminderAvailability, sendBulkTaskRemindersRequest } from './reminderClient.js';
 
+function availabilityMessage(response) {
+  if (!response) return 'Toplu hatırlatma kullanılabilirliği denetleniyor…';
+  if (!response.ok) return 'Toplu hatırlatma kullanılabilirliği doğrulanamadı.';
+  return response.consolidationReady ? null : 'Toplu hatırlatma için 0021 veritabanı yükseltmesi gerekir.';
+}
+
 export function BulkReminderAction({ tasks }) {
   const { flushTaskEdits } = useTaskActions();
   const [selection, setSelection] = useState(null);
@@ -32,10 +38,8 @@ export function BulkReminderAction({ tasks }) {
     return () => { currentSelection.current = null; };
   }, [selectionKey]);
   const limitExceeded = ids.length > MAX_MANUAL_REMINDER_TASKS;
-  const availabilityHint = !availability ? 'Toplu hatırlatma kullanılabilirliği denetleniyor…'
-    : !availability.ok ? 'Toplu hatırlatma kullanılabilirliği doğrulanamadı.'
-      : !available ? 'Toplu hatırlatma için 0021 veritabanı yükseltmesi gerekir.' : null;
   const limitHint = limitExceeded ? `En fazla ${MAX_MANUAL_REMINDER_TASKS} görev seçebilirsiniz.` : null;
+  const hint = [availabilityMessage(availability), limitHint].filter(Boolean).join(' ');
   const changed = selection && selectionKey !== JSON.stringify(selection);
   const close = () => setSelection(null);
   const send = async () => {
@@ -62,11 +66,11 @@ export function BulkReminderAction({ tasks }) {
   return (
     <>
       <button type="button" className="btn sm" ref={button} disabled={limitExceeded || busy || !available}
-        aria-describedby={availabilityHint || limitHint ? hintId : undefined} title="Seçili görevler için hatırlatma gönder"
+        aria-describedby={hint ? hintId : undefined} title="Seçili görevler için hatırlatma gönder"
         onClick={() => { setResult(null); setSelection(ids); }}>
         <Icons.Mail size={14} aria-hidden="true" /> Hatırlatma Gönder
       </button>
-      {(availabilityHint || limitHint) && <p id={hintId} className="tasks-bulk-hint" role="status">{[availabilityHint, limitHint].filter(Boolean).join(' ')}</p>}
+      {hint && <p id={hintId} className="tasks-bulk-hint" role="status">{hint}</p>}
       {availability && !available && <button type="button" className="btn sm" onClick={() => {
         setAvailability(null);
         setAvailabilityAttempt((attempt) => attempt + 1);

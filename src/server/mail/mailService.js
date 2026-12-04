@@ -55,6 +55,20 @@ export async function verifyMailConnection({ signal = null } = {}) {
   }
 }
 
+function mailFailure(error) {
+  // Hata gövdesi kullanıcıya gider: kimlik bilgisi, parola ve ham yığın izi
+  // asla taşınmaz.
+  const status = error instanceof SmtpError ? error.statusCode : null;
+  const code = status === 421 ? 'SMTP_CONNECTION_FAILED' : error instanceof SmtpError ? error.code : 'SMTP_SEND_FAILED';
+  return {
+    ok: false, code, deliveryMayHaveEscaped: error?.deliveryMayHaveEscaped !== false,
+    ...(error?.recipientInterrupted === true ? { recipientInterrupted: true } : {}),
+    ...(error?.recipientTimeout === true ? { recipientTimeout: true } : {}),
+    ...(status != null ? { temporaryRejection: status >= 400 && status < 500 } : {}),
+    message: mailErrorMessage(code, error?.message || MAIL_ERROR_MESSAGES.SMTP_SEND_FAILED)
+  };
+}
+
 /**
  * İletiyi gönderir.
  *
@@ -80,16 +94,6 @@ export async function sendMail({ to = [], subject = '', html = '', text = '', ca
     const result = await sendSmtpMail(config, { to, subject, html, text, calendar, signal, waitForClose });
     return { ok: true, accepted: result.accepted, rejected: result.rejected || [], messageId: result.messageId, acceptedAt: result.acceptedAt };
   } catch (error) {
-    // Hata gövdesi kullanıcıya gider: kimlik bilgisi, parola ve ham yığın izi
-    // asla taşınmaz.
-    const status = error instanceof SmtpError ? error.statusCode : null;
-    const code = status === 421 ? 'SMTP_CONNECTION_FAILED' : error instanceof SmtpError ? error.code : 'SMTP_SEND_FAILED';
-    return {
-      ok: false, code, deliveryMayHaveEscaped: error?.deliveryMayHaveEscaped !== false,
-      ...(error?.recipientInterrupted === true ? { recipientInterrupted: true } : {}),
-      ...(error?.recipientTimeout === true ? { recipientTimeout: true } : {}),
-      ...(status != null ? { temporaryRejection: status >= 400 && status < 500 } : {}),
-      message: mailErrorMessage(code, error?.message || MAIL_ERROR_MESSAGES.SMTP_SEND_FAILED)
-    };
+    return mailFailure(error);
   }
 }

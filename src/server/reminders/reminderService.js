@@ -758,8 +758,11 @@ export async function runAutomaticReminders(executor, {
         try {
           await deferReminderLog(boundedExecutor(recovery?.pool || execution?.pool || executor, cleanup.signal),
             claimedLogId, { taskId: candidate.id, slotKey, claimCode });
-        } catch { /* Etkin kontrol noktası daha sonra kurtarılabilir. */ }
-        finally { cleanup.close(); }
+        } catch {
+          // Etkin kontrol noktası daha sonra kurtarılabilir.
+        } finally {
+          cleanup.close();
+        }
         if (recovery) {
           reason = recovery.signal.aborted ? 'REMINDER_RUN_TIMEOUT' : 'DATABASE_QUERY_FAILED';
           deferFrom(index);
