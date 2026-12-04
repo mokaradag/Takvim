@@ -393,14 +393,16 @@ export function maskRecipients(recipients = []) {
     .slice(0, 400);
 }
 
-export async function completeReminderLog(executor, logId, { status, recipients = [], failureCode = null, progress = null, active = false, preserveRecipients = false }) {
+export async function completeReminderLog(executor, logId, {
+  status, recipients = [], recipientCount = recipients.length, failureCode = null, progress = null, active = false, preserveRecipients = false
+}) {
   if (logId == null) return;
   const request = executor.request();
   request.input('logId', sql.BigInt, logId);
   request.input('active', sql.Bit, active);
   request.input('preserveRecipients', sql.Bit, preserveRecipients);
   request.input('status', sql.VarChar(20), status);
-  request.input('recipientCount', sql.Int, recipients.length);
+  request.input('recipientCount', sql.Int, recipientCount);
   request.input('recipientDigest', sql.NVarChar(400), progress || maskRecipients(recipients) || null);
   request.input('failureCode', sql.VarChar(60), failureCode);
   await request.query(REMINDER_COMPLETE_SQL);
@@ -430,10 +432,11 @@ export async function loadReminderHistory(executor, limit = 20) {
 }
 
 export async function loadReminderProgress(executor, logId) {
-  if (logId == null) return null;
+  if (logId == null) return { digest: null, recipientCount: 0 };
   const request = executor.request();
   request.input('logId', sql.BigInt, logId);
-  return (await request.query(REMINDER_PROGRESS_SQL)).recordset?.[0]?.RecipientDigest || null;
+  const row = (await request.query(REMINDER_PROGRESS_SQL)).recordset?.[0];
+  return { digest: row?.RecipientDigest || null, recipientCount: Number(row?.RecipientCount) || 0 };
 }
 
 export async function resumeManualReminder(executor, taskId, actorSicil, consolidationReady) {

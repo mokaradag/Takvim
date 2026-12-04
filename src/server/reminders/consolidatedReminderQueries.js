@@ -109,7 +109,8 @@ export const RECORDED_REMINDER_OCCURRENCES_SQL = `
   SELECT wanted.TaskId, wanted.SlotKey, wanted.Sicil, legacy.Status AS LegacyStatus,
     legacy.FailureCode AS LegacyFailureCode, legacy.CompletedAt AS LegacyCompletedAt,
     legacy.CreatedAt AS LegacyCreatedAt, CASE WHEN unstarted.ReminderMessageId IS NULL THEN owned.TaskReminderLogId END AS Recorded,
-    legacy.SlotKey AS LegacySlotKey, legacy.RecipientDigest AS LegacyRecipientDigest, prior.LastAttemptAt
+    legacy.SlotKey AS LegacySlotKey, legacy.RecipientDigest AS LegacyRecipientDigest, legacy.RecipientCount AS LegacyRecipientCount,
+    prior.LastAttemptAt
   FROM OPENJSON(@occurrences) WITH (TaskId uniqueidentifier '$.id', SlotKey nvarchar(200) '$.slotKey', Sicil int '$.sicil',
     LegacySeries nvarchar(200) '$.legacySeries', SlotStart datetime2(3) '$.slotStart', SlotEnd datetime2(3) '$.slotEnd') wanted
   OUTER APPLY (

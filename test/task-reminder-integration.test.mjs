@@ -1611,6 +1611,58 @@ test('alıcı doğrulamasında kesilen süreç yeniden başladığında yalnız 
   });
 });
 
+for (const reassigned of [false, true]) {
+  test(reassigned ? 'çıkarılan kabul edilmiş alıcı geri atanırsa aynı aralık yeniden gönderilmez'
+    : 'kabul edilen sorumlu çıkarılsa da geçici ret alan sorumlu sonraki turda gönderilir', async () => {
+    const seed = reminderSeed();
+    seed.reminderSettings.ConsolidationReady = true;
+    seed.tasks[0].TargetFinish = '2026-12-03';
+    const firstAssignee = seed.taskAssignees[0];
+    seed.taskAssignees.push({ TaskId: TASK_ID, Sicil: 900002 });
+    const addresses = seed.corporateUsers.slice(0, 2).map(({ EmailAddress }) => EmailAddress);
+    const { readRecipientProgress, writeRecipientProgress, orderAndFingerprintRecipients } =
+      await import('../src/server/reminders/reminderRecipientProgress.js');
+    const now = new Date('2026-12-03T17:00:00Z');
+    const slotKey = '2026-12-03|w10080|f2880|sdue';
+    seed.taskReminderLog = [{ TaskId: TASK_ID, ProjectId: PROJECT_ID, SlotKey: slotKey, Status: 'PENDING',
+      FailureCode: 'RECIPIENTS_PENDING', CreatedAt: now.toISOString(), CompletedAt: now.toISOString(), RecipientCount: 0,
+      RecipientDigest: writeRecipientProgress(orderAndFingerprintRecipients(addresses), ['0', '0']) }];
+    await withReminderStack(seed, async ({ db, pool }) => {
+      const { runAutomaticReminders } = await import('../src/server/reminders/reminderService.js');
+      const { loadReminderSettings, loadReminderTask } = await import('../src/server/reminders/reminderStore.js');
+      const settings = await loadReminderSettings(pool), task = await loadReminderTask(pool, TASK_ID);
+      const sent = [];
+      const run = (send) => runAutomaticReminders(pool, {
+        expectedSettingsVersion: settings.rowVersion, legacyCandidates: [{ ...task, slotKey, associations: 2 }],
+        recovery: { pool, signal: new AbortController().signal, clockNow: () => now, budget: { remaining: 2 } }, send
+      });
+      const first = await run(async ({ to: [email] }) => {
+        sent.push(email);
+        if (email === addresses[1]) return { ok: false, code: 'SMTP_NO_RECIPIENTS', temporaryRejection: true, deliveryMayHaveEscaped: false };
+        db.taskAssignees = db.taskAssignees.filter(({ Sicil }) => Sicil !== firstAssignee.Sicil);
+        return { ok: true, acceptedAt: now };
+      });
+      assert.equal(first.results[0].acceptedThisRun, 1);
+      assert.equal(first.reason, 'SMTP_TEMPORARY_REJECTION');
+      const row = db.taskReminderLog[0];
+      assert.equal(row.RecipientCount, 1);
+      assert.deepEqual(readRecipientProgress(row.RecipientDigest, row.RecipientCount), {
+        fingerprint: orderAndFingerprintRecipients([addresses[1]]), states: ['0'], daily: { day: '2026-12-03', accepted: 1 }
+      });
+      if (reassigned) db.taskAssignees.push(firstAssignee);
+      const next = await run(async ({ to: [email] }) => { sent.push(email); return { ok: true, acceptedAt: now }; });
+      assert.deepEqual(sent, reassigned ? addresses : [...addresses, addresses[1]]);
+      assert.equal(row.RecipientCount, reassigned ? 1 : 2);
+      assert.equal(row.Status, reassigned ? 'PENDING' : 'SENT');
+      if (reassigned) assert.equal(next.reason, 'MAIL_DELIVERY_UNCERTAIN');
+      else {
+        assert.equal(next.results[0].acceptedThisRun, 1);
+        assert.deepEqual(readRecipientProgress(row.RecipientDigest, row.RecipientCount).daily, { day: '2026-12-03', accepted: 2 });
+      }
+    });
+  });
+}
+
 for (const accepted of [true, false]) {
   test(accepted ? 'son SQL yazımı başarılıysa önceki ara yazım hatası kesin kabulü bozmaz'
     : 'son SQL yazımı başarılı olsa da gerçek SMTP belirsizliği korunur', async (t) => {

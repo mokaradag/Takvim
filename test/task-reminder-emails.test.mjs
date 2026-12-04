@@ -363,7 +363,8 @@ test('gönderim kaydı ÖNCE sahiplenilir, sonra gönderilir', () => {
 
 test('SMTP başarısızlığı asla "gönderildi" olarak raporlanmaz', () => {
   const service = read('src/server/reminders/reminderService.js');
-  assert.match(service, /if \(!delivered\.length\) \{[\s\S]*?status: 'FAILED'[\s\S]*?return \{ ok: false/);
+  assert.match(service, /const recipientCount = delivered\.length \+ earlierAcceptances;/);
+  assert.match(service, /if \(!recipientCount\) \{[\s\S]*?status: 'FAILED'[\s\S]*?return \{ ok: false/);
   const client = read('src/server/mail/smtpClient.js');
   // Söz yalnızca sunucu 250 döndüğünde çözülür.
   assert.match(client, /if \(accepted\.code !== 250\) \{[\s\S]*?throw new SmtpError\('SMTP_SEND_FAILED'/);

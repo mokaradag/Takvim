@@ -2013,8 +2013,10 @@ function runQuery(db, statement, params, { database }) {
     }
     return result([[]]);
   }
-  if (sqlText.includes('SELECT RecipientDigest FROM dbo.MR_TaskReminderLog')) {
-    return result([db.taskReminderLog.filter((row) => row.TaskReminderLogId === Number(params.logId)).map((row) => ({ RecipientDigest: row.RecipientDigest }))]);
+  if (sqlText.includes('SELECT RecipientDigest, RecipientCount FROM dbo.MR_TaskReminderLog')) {
+    return result([db.taskReminderLog.filter((row) => row.TaskReminderLogId === Number(params.logId)).map((row) => ({
+      RecipientDigest: row.RecipientDigest, RecipientCount: row.RecipientCount
+    }))]);
   }
   if (sqlText.includes('UPDATE dbo.MR_TaskReminderLog')) {
     const entry = db.taskReminderLog.find((row) => row.TaskReminderLogId === Number(params.logId));

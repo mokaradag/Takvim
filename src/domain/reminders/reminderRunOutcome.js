@@ -35,6 +35,10 @@ const MESSAGES = Object.freeze({
   REMINDER_RENDER_TOO_LARGE: 'Hatırlatma içeriği gönderim boyutu sınırını aşıyor.'
 });
 
+const SMTP_CONFIGURATION_FAILURES = new Set([
+  'SMTP_AUTH_FAILED', 'SMTP_AUTH_UNSUPPORTED', 'SMTP_INSECURE_AUTH', 'SMTP_NOT_CONFIGURED', 'SMTP_CONFIG_INVALID', 'SMTP_TLS_FAILED'
+]);
+
 export function safeReminderFailureCode(code) {
   return Object.hasOwn(MESSAGES, code) ? code : safeOutlookFailureCode(code);
 }
@@ -42,6 +46,15 @@ export function safeReminderFailureCode(code) {
 export function reminderFailureMessage(code) {
   const safe = safeReminderFailureCode(code);
   return Object.hasOwn(MESSAGES, safe) ? `${safe}: ${MESSAGES[safe]}` : outlookFailureMessage(safe);
+}
+
+export function retryableSmtpReason(delivery, reason, signal, trigger) {
+  if (delivery.ok || delivery.deliveryMayHaveEscaped !== false) return null;
+  if (signal.aborted || reason === 'REMINDER_RUN_TIMEOUT') return 'REMINDER_RUN_TIMEOUT';
+  if (delivery.recipientTimeout) return trigger === 'BULK' ? null : 'SMTP_TEMPORARY_REJECTION';
+  const connectionInterrupted = delivery.temporaryRejection !== false && ['SMTP_CONNECTION_FAILED', 'SMTP_TIMEOUT'].includes(reason);
+  if (connectionInterrupted || SMTP_CONFIGURATION_FAILURES.has(reason)) return reason;
+  return trigger !== 'BULK' && delivery.temporaryRejection === true ? 'SMTP_TEMPORARY_REJECTION' : null;
 }
 
 export function reminderRunOutcome(summary = {}) {
@@ -57,4 +70,22 @@ export function reminderRunOutcome(summary = {}) {
   }
   return { ...summary, failed, ok, failureCodes,
     ...(!ok ? { reason: safeReminderFailureCode(summary.reason || failedItems[0]?.reason || failedItems[0]?.code) } : {}) };
+}
+
+export function finishConsolidatedReminderRun(report, reason = report.stopReason) {
+  reason ||= report.auditFailures ? 'REMINDER_AUDIT_FAILED' : null;
+  const { stopReason: _stopReason, retryReason: _retryReason, smtpAttempts: _smtpAttempts, legacyPartial = 0, retryUntil, ...summary } = report;
+  const incomplete = [
+    report.failed, report.missingRecipients, report.skippedReasons.NO_ASSIGNEES, report.skippedReasons.TASK_CLOSED,
+    report.deferred, report.legacyDeferredUnknown, report.legacySkipped, report.skippedReasons.REMINDER_RENDER_TOO_LARGE,
+    Object.keys(report.claimSkippedReasons).length, reason
+  ].some(Boolean);
+  const failureCodes = { ...report.failureCodes };
+  if (report.auditFailures) failureCodes.REMINDER_AUDIT_FAILED = report.auditFailures;
+  return reminderRunOutcome({
+    ...summary, sent: report.tasksSent, partial: legacyPartial || (report.emailsSent && incomplete ? 1 : 0),
+    ...(retryUntil ? { retryAfterSeconds: Math.max(0, Math.ceil((retryUntil - Date.now()) / 1000)) } : {}),
+    failureCodes,
+    ...(reason ? { ok: false, reason } : {})
+  });
 }

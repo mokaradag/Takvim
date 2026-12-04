@@ -324,7 +324,7 @@ export const REMINDER_HISTORY_SQL = `
   ORDER BY TaskReminderLogId DESC;`;
 
 export const REMINDER_PROGRESS_SQL = `
-  SELECT RecipientDigest FROM dbo.MR_TaskReminderLog WHERE TaskReminderLogId = @logId;`;
+  SELECT RecipientDigest, RecipientCount FROM dbo.MR_TaskReminderLog WHERE TaskReminderLogId = @logId;`;
 
 export function resumeManualReminderSql(consolidationReady) {
   const individualCondition = consolidationReady ? ' AND ReminderMessageId IS NULL' : '';

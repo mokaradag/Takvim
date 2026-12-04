@@ -87,7 +87,8 @@ export async function loadRecordedOccurrences(executor, occurrences) {
     legacyCreatedAt: date(row.LegacyCreatedAt),
     legacyCompletedAt: date(row.LegacyCompletedAt),
     legacySlotKey: row.LegacySlotKey,
-    legacyRecipientDigest: row.LegacyRecipientDigest
+    legacyRecipientDigest: row.LegacyRecipientDigest,
+    legacyRecipientCount: Number(row.LegacyRecipientCount) || 0
   }));
 }
 
@@ -202,14 +203,15 @@ function historyCursor(value, selected) {
 }
 
 function historyEntry(row) {
-  const progress = readRecipientProgress(row.RecipientDigest);
+  const recipientCount = Number(row.RecipientCount) || 0;
+  const recordedAcceptances = row.Status === 'FAILED' ? 0 : recipientCount;
+  const progress = readRecipientProgress(row.RecipientDigest, recordedAcceptances);
   const legacy = row.TriggerCode === 'INDIVIDUAL' || row.TriggerCode === 'LEGACY';
-  const acceptedCount = progress ? progress.states.filter((state) => state === '2').length
-    : row.Status === 'FAILED' ? 0 : Number(row.RecipientCount);
+  const acceptedCount = Math.max(recordedAcceptances, progress?.states.filter((state) => state === '2').length || 0);
   const entryId = row.CursorEntryId ?? row.EntryId;
   return {
     id: `${row.TriggerCode}:${entryId}`, trigger: row.TriggerCode, status: row.Status,
-    taskCount: Number(row.TaskCount), recipientCount: Number(row.RecipientCount), categoryMask: Number(row.CategoryMask),
+    taskCount: Number(row.TaskCount), recipientCount, categoryMask: Number(row.CategoryMask),
     acceptedCount: legacy ? acceptedCount : row.Status === 'SENT' ? 1 : 0,
     failureCode: row.FailureCode, createdAt: date(row.CreatedAt), completedAt: date(row.CompletedAt)
   };

@@ -218,11 +218,14 @@ function expandReminderTemplate(template, values) {
   return { subject, intro };
 }
 
-export function consolidatedTemplateCanFit(template, recipientName) {
-  // En kısa özet ve tek basamaklı sayaçlar bile sığmıyorsa sonraki sayfalar sonucu değiştiremez.
+export function consolidatedTemplateCanFit(template, recipientName, singleCategory) {
+  // Etkin ilkelerin üretebildiği en kısa özetle görev ve alıcı kotası hesaplanır.
+  const overdue = Number(singleCategory === REMINDER_CATEGORY.OVERDUE);
+  const today = Number(singleCategory === REMINDER_CATEGORY.TODAY);
+  const upcoming = Number(singleCategory === REMINDER_CATEGORY.UPCOMING);
   const { subject, intro } = expandReminderTemplate(template, {
-    summary: summaryTitle(0, 0, 0, 1), recipient_name: recipientName || 'Kullanıcımız',
-    task_count: '1', overdue_count: '0', today_count: '0', upcoming_count: '0'
+    summary: summaryTitle(overdue, today, upcoming, 1), recipient_name: recipientName || 'Kullanıcımız',
+    task_count: '1', overdue_count: String(overdue), today_count: String(today), upcoming_count: String(upcoming)
   });
   return subject.text != null && intro.text != null;
 }

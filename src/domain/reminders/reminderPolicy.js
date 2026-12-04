@@ -261,6 +261,13 @@ export function reminderBusinessClock(now = new Date()) {
   return { today, hour, minuteOfDay: hour * 60 + minute };
 }
 
+export function singleAutomaticReminderCategory(settings, clock) {
+  const includesOverdue = settings.overdueEnabled && clock.hour >= OVERDUE_DELIVERY_HOUR;
+  if (!settings.automaticEnabled) return includesOverdue ? REMINDER_CATEGORY.OVERDUE : null;
+  const includesUpcoming = settings.windowMinutes >= MINUTES_PER_UNIT.day - clock.minuteOfDay;
+  return includesOverdue || includesUpcoming ? null : REMINDER_CATEGORY.TODAY;
+}
+
 /** Yaklaşan görevlerin mevcut aralık anahtarlarını korur. Gecikme, Rota takviminde hesaplanır. */
 function overdueEligibility(task, settings, clock, timing) {
   if (!settings.overdueEnabled) return { ...timing, eligible: false, reason: 'OVERDUE_DISABLED' };

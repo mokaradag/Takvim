@@ -1,9 +1,11 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { resolveReminderRecipients } from '../../domain/reminders/reminderRecipients.js';
 
 const RAW_PROGRESS = 'delivery1';
 const DATED_PROGRESS = 'delivery2';
 const NO_ACCEPTANCE_DATE = '0000-00-00';
+export const MAX_REMINDER_RECIPIENTS = 325;
 
 export function orderAndFingerprintRecipients(recipients) {
   recipients.sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0);
@@ -16,25 +18,37 @@ function unpackStates(value, length) {
   return Array.from({ length }, (_, i) => String((bytes[i >> 2] >> (2 * (i % 4))) & 3));
 }
 
-function readDatedProgress(fingerprint, [day, acceptedText, lengthText, packed]) {
+function readDatedProgress(fingerprint, [day, acceptedText, lengthText, packed], recipientCount) {
   const accepted = Number(acceptedText);
   const length = Number(lengthText);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{3}$/.test(acceptedText)
-      || !/^\d{3}$/.test(lengthText) || length < 1 || length > 325 || accepted > length) return null;
+      || !/^\d{3}$/.test(lengthText) || length < 1 || length > MAX_REMINDER_RECIPIENTS) return null;
   const states = unpackStates(packed, length);
-  if (!states || accepted > states.filter((state) => state === '2').length) return null;
+  if (!states) return null;
+  const acceptedInEnvelope = states.filter((state) => state === '2').length;
+  const auditedCount = Number.isInteger(recipientCount) && recipientCount <= MAX_REMINDER_RECIPIENTS ? recipientCount : 0;
+  if (accepted > Math.max(acceptedInEnvelope, auditedCount)) return null;
   return { fingerprint, states, daily: { day, accepted } };
 }
 
-export function readRecipientProgress(value) {
+export function readRecipientProgress(value, recipientCount = 0) {
   if (!value) return null;
   const [version, fingerprint, ...fields] = value.split(':');
   if (!/^[a-f0-9]{64}$/.test(fingerprint || '')) return null;
-  if (version === DATED_PROGRESS && fields.length === 4) return readDatedProgress(fingerprint, fields);
+  if (version === DATED_PROGRESS && fields.length === 4) return readDatedProgress(fingerprint, fields, recipientCount);
   const [raw] = fields;
   if (version !== RAW_PROGRESS || fields.length !== 1 || !/^[0-3]+$/.test(raw)) return null;
   const progress = { fingerprint, states: Array.from(raw), daily: null };
   return progress;
+}
+
+export function countRemainingReminderRecipients(digest, recipientCount, rows) {
+  const progress = readRecipientProgress(digest, recipientCount);
+  if (!progress) return null;
+  const { recipients } = resolveReminderRecipients(rows);
+  if (!recipientCount && progress.states.every((state) => state === '0')) return recipients.length;
+  if (progress.states.length !== recipients.length || progress.fingerprint !== orderAndFingerprintRecipients(recipients)) return null;
+  return progress.states.filter((state) => state === '0').length;
 }
 
 export function writeRecipientProgress(fingerprint, states, daily) {
