@@ -43,6 +43,17 @@ function reminderSummary(summary) {
     + (summary.partial ? ` ${count(summary.partial)} kısmi alıcı teslimatı.` : '');
 }
 
+function legacySkipMessages(lines, counts) {
+  const counted = {};
+  for (const [code, value] of Object.entries(counts || {})) {
+    if (value > 0) {
+      lines.push(`${value} eski görev atlandı. ${reminderFailureMessage(code)}`);
+      counted[code] = value;
+    }
+  }
+  return counted;
+}
+
 function reminderRunLines(summary) {
   const lines = [reminderSummary(summary)];
   if (summary.deferred > 0) {
@@ -59,15 +70,9 @@ function reminderRunLines(summary) {
   if (summary.skippedReasons?.TASK_CLOSED > 0) {
     lines.push(`${summary.skippedReasons.TASK_CLOSED} kapalı görev atlandı.`);
   }
-  for (const [code, value] of Object.entries(summary.legacySkippedReasons || {})) {
-    if (value > 0) lines.push(`${value} eski görev atlandı. ${reminderFailureMessage(code)}`);
-  }
+  const counted = { ...summary.claimSkippedReasons, ...legacySkipMessages(lines, summary.legacySkippedReasons) };
   if (summary.legacyDeferredUnknown > 0) {
     lines.push(`${summary.legacyDeferredUnknown} eski görev için kalan alıcı sayısı doğrulanamadı.`);
-  }
-  const counted = { ...summary.claimSkippedReasons };
-  for (const [code, value] of Object.entries(summary.legacySkippedReasons || {})) {
-    if (value > 0) counted[code] = value;
   }
   const renderSkipped = summary.skippedReasons?.REMINDER_RENDER_TOO_LARGE;
   if (renderSkipped > 0) {

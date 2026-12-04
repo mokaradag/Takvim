@@ -256,10 +256,26 @@ async function advanceCandidatePhase(executor, plan, groups, phase, context) {
   const candidates = await loadConsolidatedCandidates(executor, settings, now, phase.overdue, phase.cursor);
   if (!candidates.length) return 'complete';
   const result = await boundedCandidatePage(executor, candidates, context);
-  if (!result) return 'limited';
+  if (!result) return 'REMINDER_RUN_LIMIT';
   mergePage(plan, groups, result.page);
   phase.cursor = candidates[result.count - 1];
   return result.count === candidates.length && candidates.length < REMINDER_CANDIDATE_PAGE_SIZE ? 'complete' : null;
+}
+
+async function scanCandidatePage(pool, plan, groups, phase, context, initialPhaseMs) {
+  // İlk sayfaya pay ayırmak, yavaş bir ilkenin diğerini her turda engellemesini önler.
+  const firstPage = !phase.cursor && initialPhaseMs ? probeDeadline(initialPhaseMs) : null;
+  const { scanSignal } = context;
+  const signal = firstPage ? AbortSignal.any([scanSignal, firstPage.signal]) : scanSignal;
+  try {
+    return await advanceCandidatePhase(boundedExecutor(pool, signal), plan, groups, phase, context);
+  } catch (error) {
+    if (signal.aborted) return 'REMINDER_SCAN_TIMEOUT';
+    console.error('[reminders] aday taraması kesildi', { code: error?.code || error?.number || null });
+    return 'DATABASE_QUERY_FAILED';
+  } finally {
+    firstPage?.close();
+  }
 }
 
 async function scanCandidatePhases(pool, plan, groups, context) {
@@ -274,23 +290,10 @@ async function scanCandidatePhases(pool, plan, groups, context) {
   while (phases.length && !scanSignal.aborted) {
     const phase = phases.shift();
     const capacity = pageCapacity(plan.summary, phases.length + 1);
-    // İlk sayfaya pay ayırmak, yavaş bir ilkenin diğerini her turda engellemesini önler.
-    const firstPage = !phase.cursor && initialPhaseMs ? probeDeadline(initialPhaseMs) : null;
-    const signal = firstPage ? AbortSignal.any([scanSignal, firstPage.signal]) : scanSignal;
-    try {
-      const executor = boundedExecutor(pool, signal);
-      const result = await advanceCandidatePhase(executor, plan, groups, phase, { ...context, capacity });
-      if (!result) phases.push(phase);
-      if (result === 'limited') plan.incomplete ||= 'REMINDER_RUN_LIMIT';
-    } catch (error) {
-      if (signal.aborted) plan.incomplete = 'REMINDER_SCAN_TIMEOUT';
-      else {
-        console.error('[reminders] aday taraması kesildi', { code: error?.code || error?.number || null });
-        plan.incomplete = 'DATABASE_QUERY_FAILED';
-      }
-    } finally {
-      firstPage?.close();
-    }
+    const result = await scanCandidatePage(pool, plan, groups, phase, { ...context, capacity }, initialPhaseMs);
+    if (!result) phases.push(phase);
+    else if (result === 'REMINDER_RUN_LIMIT') plan.incomplete ||= result;
+    else if (result !== 'complete') plan.incomplete = result;
   }
   if (scanSignal.aborted && plan.incomplete !== 'DATABASE_QUERY_FAILED') plan.incomplete = 'REMINDER_SCAN_TIMEOUT';
 }
@@ -652,12 +655,12 @@ function finishDeliveryPlan(report, plan, { automatic, signal }) {
   if (signal.aborted) return finishRun(report, 'REMINDER_RUN_TIMEOUT');
   if (report.stopReason) return finishRun(report);
   if (!automatic && !report.tasksSent && !report.failed) return finishRun(report, manualSkipReason(report));
-  const unresolvedRecipients = report.missingRecipients || report.skippedReasons.NO_ASSIGNEES;
-  const noDelivery = !report.emailsSent && !report.smtpAttempts && !report.failed;
-  const renderFailed = report.skippedReasons.REMINDER_RENDER_TOO_LARGE;
-  const noDeliveryReason = unresolvedRecipients ? 'NO_RECIPIENTS' : renderFailed ? 'REMINDER_RENDER_TOO_LARGE' : null;
-  return finishRun(report, plan.incomplete || report.retryReason
-    || (noDelivery ? noDeliveryReason : plan.renderFailures ? 'REMINDER_RENDER_TOO_LARGE' : null));
+  const reason = plan.incomplete || report.retryReason;
+  if (reason) return finishRun(report, reason);
+  if (plan.renderFailures) return finishRun(report, 'REMINDER_RENDER_TOO_LARGE');
+  if ([report.emailsSent, report.smtpAttempts, report.failed].some(Boolean)) return finishRun(report);
+  if (report.missingRecipients || report.skippedReasons.NO_ASSIGNEES) return finishRun(report, 'NO_RECIPIENTS');
+  return finishRun(report, report.skippedReasons.REMINDER_RENDER_TOO_LARGE ? 'REMINDER_RENDER_TOO_LARGE' : null);
 }
 
 async function sendPlannedReminders(pool, settings, plan, context) {

@@ -126,7 +126,7 @@ test('kabulleri tamamlanmış eski kayıt benzetimde birleştirilmiş ileti hakk
 test('MIME bölümleri aynı güncelleme talimatını içerir ve Unicode konu sağlam kalır', () => {
   const letter = 'a'.repeat(380);
   const options = { tasks: [candidate(1)], today: '2026-12-03', recipientName: 'b'.repeat(19) + '🌱' };
-  const rendered = renderConsolidatedReminder({ subject: `${letter}{{recipient_name}}` }, options);
+  const rendered = renderConsolidatedReminder({ subject: letter + '{{recipient_name}}' }, options);
   assert.equal(rendered.subject, letter + 'b'.repeat(19));
   for (const part of [rendered.html, rendered.text]) assert.match(part, /gerekli güncellemeleri MERGEN Rota üzerinden yapmanızı/);
   const preview = renderReminderPreview({ subject: '{{remaining_days}}' }, { mode: 'individual', scenario: 'today', now });
