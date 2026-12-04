@@ -45,6 +45,24 @@ const checkbox = (name, scope = document) => scope.querySelector(`input[type="ch
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 for (const [mode, View] of [['Kapsamlı Kip', TasksView], ['Temel Kip', SimpleTasksView]]) {
+  test(`${mode} hatırlatma hedefi portföyde oturum sahibinin farklı projelerdeki görevlerini gösterir`, (t) => {
+    const mine = [
+      { ...task, id: 'benim-bir', task: 'Portföydeki birinci görevim', assigneeIds: ['101'] },
+      { ...task, id: 'benim-iki', task: 'Portföydeki ikinci görevim', projectId: other.id, assigneeIds: ['101'] }
+    ];
+    const tasks = [...mine, { ...task, id: 'baska', task: 'Başka sorumlunun görevi', assigneeIds: ['102'] }];
+    const state = durum(tasks);
+    const view = mountDom(({ assigneeId }) => createElement(TaskOrganizationFilterProvider, { assigneeId },
+      createElement(View)), {}, state);
+    t.after(() => view.unmount());
+    const table = view.host.querySelector('tbody');
+    assert.equal(table.querySelectorAll('tr[data-task-id]').length, 3);
+    view.render({ assigneeId: state.currentUser.id });
+    assert.equal(view.host.querySelector('tbody'), table);
+    const displayed = [...table.querySelectorAll('tr[data-task-id]')].map(({ dataset }) => dataset.taskId).sort();
+    assert.deepEqual(displayed, mine.map(({ id }) => id).sort());
+  });
+
   test(`${mode} seçim, sayfa kapsamı, karma durum ve çalışma alanı geçişini doğru işler`, (t) => {
     const tasks = Array.from({ length: TASK_TABLE_PAGE_SIZE + 1 }, (_, index) => ({
       ...task, id: String(index), task: index === 0 ? 'Öncelikli iş' : `İş ${index}`

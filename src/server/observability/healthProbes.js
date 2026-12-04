@@ -8,6 +8,7 @@ import { smtpConfigurationProblem } from '../mail/smtpConfig.js';
 import { isOutlookCalendarEnabled, outlookMaxAttempts } from '../outlook/outlookConfig.js';
 import { outlookQueueStatus } from '../outlook/outlookStore.js';
 import { outlookWorkerStatus } from '../outlook/outlookWorker.js';
+import { loadReminderSchedulerObservations } from '../reminders/consolidatedReminderStore.js';
 import { loadReminderSettings } from '../reminders/reminderStore.js';
 import { AUTH_MODES, keycloakConfigurationIssues, readKeycloakConfig, resolveAuthMode } from '../identity/keycloakConfig.js';
 import {
@@ -325,6 +326,28 @@ export async function probeOutlook(executor, { now = Date.now(), timeoutMs = 400
     { durationMs, detail, lastSuccessAt: successAt });
 }
 
+// Kurumsal zamanlayıcı saatte bir çalışır. Gecikme payı beş dakikalık ölçüm kovalarını da kapsar.
+const REMINDER_SCHEDULER_FRESH_MS = 75 * 60000;
+
+function consolidatedSchedulerHealth(settings, observations, now, durationMs) {
+  const { schedulerSuccessBucket, schedulerFailureBucket, schedulerFailureCode } = observations;
+  const enabled = settings.automaticEnabled || settings.overdueEnabled;
+  const latestFailed = schedulerFailureBucket && (!schedulerSuccessBucket || schedulerFailureBucket >= schedulerSuccessBucket);
+  const observedAt = latestFailed ? schedulerFailureBucket : schedulerSuccessBucket;
+  const lastRun = observedAt ? { status: latestFailed ? 'FAILED' : 'SENT', observedAt,
+    failureCode: latestFailed ? schedulerFailureCode : null } : null;
+  const detail = { ...observations, lastRun, automaticEnabled: settings.automaticEnabled, overdueEnabled: settings.overdueEnabled, schemaReady: true };
+  const metrics = { durationMs, detail, lastSuccessAt: schedulerSuccessBucket };
+  if (!enabled) return component(COMPONENTS.REMINDER, HEALTH_STATES.NOT_CONFIGURED, 'Otomatik hatırlatma ilkeleri kapalı.', metrics);
+  if (latestFailed) {
+    return component(COMPONENTS.REMINDER, HEALTH_STATES.WARNING, 'Son ölçülen zamanlayıcı döneminde hatırlatma hatası kaydedildi.', metrics);
+  }
+  const fresh = schedulerSuccessBucket && ageMs(schedulerSuccessBucket, now) <= REMINDER_SCHEDULER_FRESH_MS;
+  return component(COMPONENTS.REMINDER, fresh ? HEALTH_STATES.HEALTHY : HEALTH_STATES.UNKNOWN,
+    fresh ? 'Zamanlayıcının son ölçülen hatırlatma dönemi başarılı.' : 'Zamanlayıcının güncel hatırlatma sonucu doğrulanamadı.',
+    metrics);
+}
+
 /** Hatırlatma hizmeti: zamanlayıcı durumu ve son turun sonucu. */
 export async function probeReminders(executor, { now = Date.now(), timeoutMs = 4000 } = {}) {
   const deadline = probeDeadline(timeoutMs);
@@ -332,6 +355,10 @@ export async function probeReminders(executor, { now = Date.now(), timeoutMs = 4
   try {
     const bounded = boundedExecutor(executor, deadline.signal);
     const settings = await loadReminderSettings(bounded);
+    if (settings.consolidationReady) {
+      const observations = await loadReminderSchedulerObservations(bounded);
+      return consolidatedSchedulerHealth(settings, observations, now, Date.now() - startedAt);
+    }
     let lastRun = null;
     try {
       const result = await bounded.request().query(REMINDER_RUN_STATE_SQL);

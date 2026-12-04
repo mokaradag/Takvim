@@ -556,6 +556,7 @@
 .sysadmin-confirm-text { font-size: 11px; color: var(--sys-warn); }
 .sysadmin-action-result { display: flex; align-items: center; gap: 9px; padding: 11px 14px; font-size: 12.5px; }
 .sysadmin-action-success { border-left: 3px solid var(--sys-ok); }
+.sysadmin-action-warning { border-left: 3px solid var(--sys-warn); }
 .sysadmin-action-error { border-left: 3px solid var(--sys-crit); color: var(--text); }
 
 /* ── Kaynak listesi ──────────────────────────────────────── */

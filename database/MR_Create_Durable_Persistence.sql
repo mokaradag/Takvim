@@ -705,12 +705,37 @@ BEGIN TRY
         UpdatedAt datetime2(3) NOT NULL CONSTRAINT DF_MR_ReminderSettings_UpdatedAt DEFAULT SYSUTCDATETIME(),
         UpdatedBySicil int NULL,
         RowVersion rowversion NOT NULL,
+        OverdueEnabled bit NOT NULL CONSTRAINT DF_MR_ReminderSettings_OverdueEnabled DEFAULT (0),
+        OverdueFrequencyDays int NOT NULL CONSTRAINT DF_MR_ReminderSettings_OverdueFrequency DEFAULT (1),
+        ConsolidatedSubjectTemplate nvarchar(400) NULL,
+        ConsolidatedBodyTemplate nvarchar(max) NULL,
+        CONSTRAINT CK_MR_ReminderSettings_OverdueFrequency CHECK (OverdueFrequencyDays BETWEEN 1 AND 365),
         CONSTRAINT CK_MR_ReminderSettings_Single CHECK (SettingsId = 1),
         CONSTRAINT CK_MR_ReminderSettings_WindowUnit CHECK (WindowUnit IN ('day', 'hour')),
         CONSTRAINT CK_MR_ReminderSettings_FreqUnit CHECK (FrequencyUnit IN ('day', 'hour')),
         CONSTRAINT CK_MR_ReminderSettings_WindowValue CHECK (WindowValue > 0),
         CONSTRAINT CK_MR_ReminderSettings_FreqValue CHECK (FrequencyValue > 0)
     );
+
+    CREATE TABLE dbo.MR_ReminderMessages (
+        ReminderMessageId bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_MR_ReminderMessages PRIMARY KEY,
+        RunId uniqueidentifier NOT NULL,
+        TriggerCode varchar(12) NOT NULL,
+        RecipientSicil int NOT NULL,
+        ActorSicil int NULL,
+        Status varchar(12) NOT NULL,
+        TaskCount int NOT NULL,
+        CategoryMask tinyint NOT NULL,
+        FailureCode varchar(60) NULL,
+        CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_MR_ReminderMessages_CreatedAt DEFAULT SYSUTCDATETIME(),
+        CompletedAt datetime2(3) NULL,
+        CONSTRAINT CK_MR_ReminderMessages_Trigger CHECK (TriggerCode IN ('SCHEDULER','ADMIN','BULK','TEST')),
+        CONSTRAINT CK_MR_ReminderMessages_Status CHECK (Status IN ('PENDING','SENT','FAILED','UNCERTAIN')),
+        CONSTRAINT CK_MR_ReminderMessages_TaskCount CHECK (TaskCount BETWEEN 0 AND 150),
+        CONSTRAINT CK_MR_ReminderMessages_Categories CHECK (CategoryMask BETWEEN 0 AND 15)
+    );
+    CREATE INDEX IX_MR_ReminderMessages_Completed ON dbo.MR_ReminderMessages(CompletedAt) INCLUDE (TriggerCode, TaskCount, Status);
+    CREATE INDEX IX_MR_ReminderMessages_Recipient ON dbo.MR_ReminderMessages(RecipientSicil, TriggerCode, CreatedAt DESC);
 
     -- KALICI gönderim geçmişi. Otomatik gönderimde (TaskId, SlotKey) benzersizdir:
     -- zamanlayıcı saatte bir çalışsa, iki uygulama örneği aynı anda başlasa ya da
@@ -728,6 +753,7 @@ BEGIN TRY
         RequestedBySicil int NULL,
         CreatedAt datetime2(3) NOT NULL CONSTRAINT DF_MR_TaskReminderLog_CreatedAt DEFAULT SYSUTCDATETIME(),
         CompletedAt datetime2(3) NULL,
+        ReminderMessageId bigint NULL CONSTRAINT FK_MR_TaskReminderLog_Message REFERENCES dbo.MR_ReminderMessages(ReminderMessageId),
         CONSTRAINT CK_MR_TaskReminderLog_Kind CHECK (ReminderKind IN ('MANUAL', 'AUTOMATIC')),
         CONSTRAINT CK_MR_TaskReminderLog_Status CHECK (Status IN ('PENDING', 'SENT', 'FAILED'))
     );
@@ -737,6 +763,8 @@ BEGIN TRY
         WHERE ReminderKind = 'AUTOMATIC';
     CREATE INDEX IX_MR_TaskReminderLog_Task_Created
         ON dbo.MR_TaskReminderLog(TaskId, CreatedAt DESC);
+    CREATE INDEX IX_MR_TaskReminderLog_Message ON dbo.MR_TaskReminderLog(ReminderMessageId)
+        WHERE ReminderMessageId IS NOT NULL;
 
     -- Gorev + Sicil iliskisinin KALICI Outlook takvim aboneligi ve dayanikli
     -- gonderim kuyrugu. Benzersiz kisit (TaskId, UserSicil) uzerindedir: cift
@@ -1057,7 +1085,8 @@ Bu ileti {{app_name}} tarafından {{today}} tarihinde otomatik olarak hazırlanm
            (N'0017_ai_assistant_conversations', N'Rota AI konuşma geçmişi: Sicil sahipli konuşmalar ve sıralı iletiler (akıl yürütme ve ham akış saklanmaz)'),
            (N'0018_ai_message_evidence', N'Rota AI yanıt kanıtları: iletiye bağlı sınırlı ve güvenli araç sonucu görünümü (SQL, yetki ayrıntısı ve anahtar saklanmaz)'),
            (N'0019_creation_allocations', N'Caller-bound, expiring one-use server creation IDs'),
-           (N'0020_coordination_recipient_history', N'Eski atama koordinasyonu karar alıcılarının rolünü düzeltir');
+           (N'0020_coordination_recipient_history', N'Eski atama koordinasyonu karar alıcılarının rolünü düzeltir'),
+           (N'0021_recipient_reminders', N'Alıcı bazında hatırlatmalar, gecikme ilkesi ve ileti denetimi');
 
     COMMIT TRANSACTION;
 END TRY

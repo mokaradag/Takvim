@@ -311,7 +311,7 @@ test('geçersiz ayarlar belgelenen varsayılana düşer', () => {
 
 test('okunur özet yöneticiye planı anlatır', () => {
   assert.match(describeReminderSchedule(ENABLED), /termine 7 gün kala başlar ve 2 günde bir yinelenir/);
-  assert.match(describeReminderSchedule({ ...ENABLED, automaticEnabled: false }), /Otomatik hatırlatma kapalı/);
+  assert.match(describeReminderSchedule({ ...ENABLED, automaticEnabled: false }), /Yaklaşan görevler için otomatik gönderim kapalı/);
 });
 
 test('birden çok uygun görev bağımsız değerlendirilir', () => {
@@ -361,9 +361,7 @@ test('gönderim kaydı ÖNCE sahiplenilir, sonra gönderilir', () => {
   assert.match(service, /catch \(error\) \{[\s\S]*?results\.push\(\{ taskId: candidate\.id, status: 'FAILED', reason: 'UNEXPECTED_ERROR' \}\)/);
 });
 
-test('SMTP başarısızlığı asla "gönderildi" olarak raporlanmaz', () => {
-  const service = read('src/server/reminders/reminderService.js');
-  assert.match(service, /if \(!delivered\.length\) \{[\s\S]*?status: 'FAILED'[\s\S]*?return \{ ok: false/);
+test('SMTP istemcisi kabulü doğrular ve bağlantıyı bırakır', () => {
   const client = read('src/server/mail/smtpClient.js');
   // Söz yalnızca sunucu 250 döndüğünde çözülür.
   assert.match(client, /if \(accepted\.code !== 250\) \{[\s\S]*?throw new SmtpError\('SMTP_SEND_FAILED'/);

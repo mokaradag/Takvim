@@ -27,7 +27,7 @@ import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, taskTableMatches } from '.
 import { TaskTablePagination, useTaskTablePagination } from './TaskTablePagination.jsx';
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
 import { TaskOrganizationFilterControls } from './TaskOrganizationFilterControls.jsx';
-import { useSharedTaskOrganizationFilter } from './TaskOrganizationFilterContext.jsx';
+import { useSharedTaskOrganizationFilter, useTaskAssigneeIntent } from './TaskOrganizationFilterContext.jsx';
 import { useTaskOrganizationFilter } from './useTaskOrganizationFilter.js';
 import { taskSelectionScope } from '../../state/taskDeletion.js';
 import { PageSelectionCheckbox, RowSelectionCheckbox } from './TaskTableSelectionCheckboxes.jsx';
@@ -49,14 +49,14 @@ export function TasksView() {
   const projects = useProjects();
   const people = usePeople();
   const { openTask: onOpenTask, beginTaskDraft, deleteTask: onDeleteTask, deleteTasks } = useTaskActions();
-  const { selection: organizationFilter, setSelection: onOrganizationFilterChange } = useSharedTaskOrganizationFilter();
+  const { selection: organizationFilter, setSelection: onOrganizationFilterChange, assigneeId } = useSharedTaskOrganizationFilter();
   const [search, setSearch] = useState1('');
   const [sort, setSort] = useState1({ key: 'plannedStart', dir: 'asc' });
   const [colFilter, setColFilter] = useState1({
     proje: [],
     task: '',
     keyword: [],
-    sorumlu: [],
+    sorumlu: assigneeId == null ? [] : [String(assigneeId)],
     status: [],
     priority: [],
     plannedStart: null,
@@ -64,6 +64,7 @@ export function TasksView() {
     targetFinish: null,
     progress: null
   });
+  useTaskAssigneeIntent(assigneeId, setColFilter);
   const organization = useTaskOrganizationFilter(
     tasks,
     people,

@@ -102,7 +102,11 @@ test('aynı kaynaktan gelen tarayıcı isteği ve zamanlayıcı anahtarlı tur n
     for (const route of MUTATING_ROUTES) {
       const [label, , , json, , [status, code]] = route;
       for (const headers of [{ origin: ORIGIN, 'sec-fetch-site': 'same-origin' }, {}]) {
-        const outcome = await callRoute(route, { ...(json ? { 'content-type': 'application/json; charset=utf-8' } : {}), ...headers });
+        const content = json ? { 'content-type': 'application/json; charset=utf-8' } : {};
+        const version = stack.db.reminderSettings?.RowVersion;
+        const confirmation = label === 'yönetici hatırlatma turu'
+          ? { 'x-mergen-rota-confirm-delivery': '1', 'x-mergen-rota-settings-version': version ? `0x${version.toString('hex')}` : 'null' } : {};
+        const outcome = await callRoute(route, { ...content, ...confirmation, ...headers });
         assert.deepEqual([outcome.status, outcome.code], [status, code], `${label} ${JSON.stringify(headers)}: ${outcome.message}`);
         assert.notEqual(outcome.message, 'İstek aynı kaynaktan gelmelidir.', `${label} ${JSON.stringify(headers)}`);
       }

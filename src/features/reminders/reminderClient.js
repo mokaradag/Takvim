@@ -1,36 +1,55 @@
 import { requestJson } from '../shared/jsonRequest.js';
 
-/**
- * Hatırlatma uçlarının istemci sarmalayıcısı.
- *
- * İstemci hiçbir zaman ALICI göndermez: gövde boştur ve sunucu alıcıları
- * görevin kendisinden çözer. Böylece uç açık bir posta rölesine dönüşemez.
- *
- * Zaman aşımı ve hata sözleşmesi ORTAK katmandadır (bkz. shared/jsonRequest.js);
- * Outlook takvim ucu da aynı sarmalayıcıyı kullanır.
- */
+const settingsPath = '/api/mergen-rota/admin/reminder-settings';
 
-/** Tek bir görev için hatırlatma gönderir. */
+function requireReminderResult(response, valid) {
+  if (!response.ok || valid) return response;
+  return { ok: false, code: 'INVALID_RESPONSE', message: 'Sunucu yanıtı doğrulanamadı. İşlemin sonucunu yeniden denetleyin.' };
+}
+
 export function sendTaskReminderRequest(taskId) {
   return requestJson(`/api/mergen-rota/tasks/${encodeURIComponent(taskId)}/reminder`, { method: 'POST' });
 }
 
-export function loadReminderSettingsRequest() {
-  return requestJson('/api/mergen-rota/admin/reminder-settings', { method: 'GET' });
+const bulkPath = '/api/mergen-rota/reminders/bulk';
+
+export async function loadBulkReminderAvailability(options = {}) {
+  const response = await requestJson(bulkPath, { method: 'GET' }, options);
+  return requireReminderResult(response, typeof response.consolidationReady === 'boolean');
 }
 
-export function saveReminderSettingsRequest(settings) {
-  return requestJson('/api/mergen-rota/admin/reminder-settings', {
-    method: 'PUT',
-    body: JSON.stringify(settings)
-  });
+export function sendBulkTaskRemindersRequest(taskIds) {
+  return requestJson(bulkPath, {
+    method: 'POST', body: JSON.stringify({ taskIds, confirmDelivery: true })
+  }, { timeoutMs: 110000 });
 }
 
-/** Yönetici, zamanlanmış turu elle de başlatabilir (deneme amaçlı). */
-export function runAutomaticRemindersRequest() {
-  return requestJson('/api/mergen-rota/reminders/run', { method: 'POST' });
+export function loadReminderSettingsRequest(options = {}) {
+  return requestJson(settingsPath, { method: 'GET' }, options);
 }
 
-export function loadDeliveryStatusRequest(options = {}) {
-  return requestJson('/api/mergen-rota/reminders/run', { method: 'GET' }, options);
+export async function loadReminderOperationsRequest(page = 1, trigger = '', { cursor, ...options } = {}) {
+  const query = new URLSearchParams({ durum: '1', sayfa: String(page) });
+  if (trigger) query.set('tetikleyici', trigger);
+  if (cursor) query.set('imlec', cursor);
+  const response = await requestJson(`${settingsPath}?${query}`, { method: 'GET' }, options);
+  const history = response.consolidationReady === true ? response.operations?.history : response.history;
+  return requireReminderResult(response, typeof response.consolidationReady === 'boolean' && Array.isArray(history));
+}
+
+export async function saveReminderSettingsRequest(settings) {
+  const response = await requestJson(settingsPath, { method: 'PUT', body: JSON.stringify(settings) });
+  return requireReminderResult(response, response.saved === true && response.settings && Object.hasOwn(response.settings, 'rowVersion'));
+}
+
+export async function runReminderActionRequest(action, settingsVersion) {
+  const response = await requestJson(settingsPath, {
+    method: 'POST', body: JSON.stringify({ action, ...(action === 'deliver' ? { confirmDelivery: true, settingsVersion } : {}) })
+  }, { timeoutMs: action === 'simulate' ? 40000 : 110000 });
+  if (action === 'test-self') return requireReminderResult(response, response.status === 'SENT');
+  return response;
+}
+
+export function runAutomaticRemindersRequest(settingsVersion) {
+  return runReminderActionRequest('deliver', settingsVersion);
 }

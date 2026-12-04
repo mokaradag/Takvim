@@ -29,6 +29,7 @@ BEGIN TRY
     IF OBJECT_ID(N'dbo.MR_TelemetryOperationSamples', N'U') IS NOT NULL DROP TABLE dbo.MR_TelemetryOperationSamples;
     IF OBJECT_ID(N'dbo.MR_TaskOutlookSubscriptions', N'U') IS NOT NULL DROP TABLE dbo.MR_TaskOutlookSubscriptions;
     IF OBJECT_ID(N'dbo.MR_TaskReminderLog', N'U') IS NOT NULL DROP TABLE dbo.MR_TaskReminderLog;
+    IF OBJECT_ID(N'dbo.MR_ReminderMessages', N'U') IS NOT NULL DROP TABLE dbo.MR_ReminderMessages;
     IF OBJECT_ID(N'dbo.MR_ReminderSettings', N'U') IS NOT NULL DROP TABLE dbo.MR_ReminderSettings;
     IF OBJECT_ID(N'dbo.MR_CorporateWbsSyncRunState', N'U') IS NOT NULL DROP TABLE dbo.MR_CorporateWbsSyncRunState;
     IF OBJECT_ID(N'dbo.MR_CorporateWbsSyncState', N'U') IS NOT NULL DROP TABLE dbo.MR_CorporateWbsSyncState;

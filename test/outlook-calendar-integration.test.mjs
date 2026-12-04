@@ -1662,7 +1662,9 @@ test('hatırlatma sorgusu hata verse de Outlook kuyruğu çalışır ve uç 503 
 test('etkin Outlook şeması eksikse zamanlayıcı sağlıklı görünmez', async () => {
   await withOutlookStack(outlookSeed({ outlookSchemaMissing: true, systemAdminSicils: [OWNER] }), async () => {
     const { POST } = await import('../src/app/api/mergen-rota/reminders/run/route.js');
-    const response = await POST(new Request('http://localhost/reminders/run', { method: 'POST' }));
+    const response = await POST(new Request('http://localhost/reminders/run', {
+      method: 'POST', headers: { 'x-mergen-rota-confirm-delivery': '1', 'x-mergen-rota-settings-version': 'null' }
+    }));
     assert.equal(response.status, 503);
     const body = await response.json();
     assert.equal(body.outlook.ok, false);

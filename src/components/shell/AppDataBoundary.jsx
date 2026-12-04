@@ -5,6 +5,7 @@ import { useDataLifecycle } from '../../state/hooks';
 import Image from 'next/image';
 import { AppLogo } from './AppLogo';
 import { DATA_MODES } from '../../data/dataMode';
+import { corporateLoginHref } from './actualAuthBootstrap.js';
 import { publicRotaPath } from '../../lib/publicPath.js';
 import { useDataMode } from './DataModeContext';
 
@@ -85,8 +86,7 @@ export function AppDataBoundary({ children }) {
   const { dataStatus, hasLoadedOnce, loadError, reloadData } = useDataLifecycle();
   const sessionRequired = loadError?.code === 'SESSION_REQUIRED';
   const authenticationRejected = loadError?.code === 'UNAUTHORIZED';
-  const appRoot = publicRotaPath('/');
-  const loginHref = `${publicRotaPath('/api/mergen-rota/auth/login')}?returnTo=${encodeURIComponent(appRoot)}`;
+  const loginHref = corporateLoginHref();
 
   useEffect(() => {
     if (sessionRequired) window.location.replace(loginHref);

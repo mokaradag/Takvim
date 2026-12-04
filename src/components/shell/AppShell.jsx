@@ -1,5 +1,6 @@
 'use client';
-import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems } from './navigation.js';
+import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems, consumeReminderNavigation, reminderNavigation } from './navigation.js';
+import { useDataModeTransition } from './DataModeContext.jsx';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
@@ -26,6 +27,7 @@ import { ScheduleRequestCenter } from '../../features/schedule-change/ScheduleRe
 import {
   useAllPeople,
   useAllProjects,
+  useAllTasks,
   useCurrentUser,
   usePeople,
   useTaskActions,
@@ -63,6 +65,7 @@ import { SidebarUserPanel } from './SidebarUserPanel';
 import { readSidebarPreference, writeSidebarPreference } from './sidebarPreference.js';
 import { WelcomeScreen } from './WelcomeScreen';
 import { useSignOut } from './useSignOut.js';
+import { resolveActualTaskId } from '../../data/api/activeActualIdAliases.js';
 import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
 
 // Temel Kip, Kapsamlı Kip ile aynı Gantt görünümünü paylaşır: hızlı görev
@@ -141,6 +144,7 @@ export default function AppShell() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
   useApplyTweaks(t);
   const tasks = useTasks();
+  const allTasks = useAllTasks();
   const people = usePeople();
   // Avatar fotoğrafı çözümü çalışma alanı kapsamına değil, tüm kişi dizinine
   // bakar: başka projede görünen bir sorumlunun fotoğrafı da bulunabilmelidir.
@@ -157,7 +161,9 @@ export default function AppShell() {
   const stats = useTaskStats();
   const portfolioStats = usePortfolioTaskStats();
   const currentUser = useCurrentUser();
-  const { isSystemAdmin, session, defaultTaskFinishOffset, setDefaultTaskFinishOffset } = useAppState();
+  const { isSystemAdmin, session, workspaceRestored, defaultTaskFinishOffset, setDefaultTaskFinishOffset,
+    actions: { flushPendingChanges } } = useAppState();
+  const reminderMode = useDataModeTransition(flushPendingChanges);
   // Nabız YALNIZCA Gerçek Sistem kipinde ve uygulama açıkken gönderilir; olağan
   // API istekleri varlık yazmaz (bkz. hooks/usePresenceHeartbeat.js).
   usePresenceHeartbeat(String(session?.dataMode || '').toLowerCase() === 'actual');
@@ -183,6 +189,8 @@ export default function AppShell() {
   // Açılış sayfası SAKLANAN tercihten gelir. `TWEAK_DEFAULTS` okunduğunda
   // kullanıcının Ayarlar seçimi her yenilemede yok sayılıyor ve uygulama her
   // zaman Özet ile açılıyordu (bkz. navigation.js · initialLandingView).
+  const [reminderUnavailable, setReminderUnavailable] = useState(false);
+  const [demoReminderLink, setDemoReminderLink] = useState(false);
   const [view, setView] = useState(() => initialLandingView(t));
   // Gezinme niyeti: bir sayfanın hangi alt görünümle açılacağını taşır.
   const [viewIntent, setViewIntent] = useState(null);
@@ -226,6 +234,24 @@ export default function AppShell() {
       navigate(SIMPLE_LANDING_VIEW);
     }
   };
+
+  const welcomeVisible = welcomeOpen && !simpleMode;
+  useEffect(() => {
+    setDemoReminderLink(session?.dataMode === 'demo' && Boolean(reminderNavigation(window.location.search)));
+    if (session?.dataMode !== 'actual' || !workspaceRestored || modePickerOpen || welcomeVisible) return;
+    const destination = consumeReminderNavigation(window.location, window.history, { canOpenTaskList: currentUser?.id != null });
+    if (!destination) return;
+    if (!destination.hasTask) {
+      selectWorkspace(null);
+      navigate('veri', { assigneeId: currentUser.id });
+      return;
+    }
+    navigate('veri');
+    // Görev bağlantısı yalnızca yetkili anlık görüntüde bulunan satırı açabilir.
+    const task = destination.taskId && allTasks.find((item) => resolveActualTaskId(item.id) === destination.taskId);
+    if (task) openTask(task);
+    else setReminderUnavailable(true);
+  }, [allTasks, currentUser?.id, modePickerOpen, navigate, openTask, selectWorkspace, session?.dataMode, welcomeVisible, workspaceRestored]);
 
   const toggleSidebarPin = () => {
     setSidebarPreference((current) => current.pinned
@@ -543,7 +569,7 @@ export default function AppShell() {
         </header>
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı veya
             kip değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}
-        <TaskOrganizationFilterProvider>
+        <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
           {/* GENEL sayfalar çalışma alanı anahtarına bağlanmaz: proje ya da kip
               değişimi Sistem Yönetimi'ni yeniden bağlayıp açık sekmeyi, çekmeceyi
               ve süren isteği düşürürdü. */}
@@ -551,6 +577,17 @@ export default function AppShell() {
             key={globalPage ? `global:${view}` : workspaceKey}
             className={contentClassName(view, { calendarActive: calendarContentActive })}
           >
+            {demoReminderLink && <div className="card" role="status">
+              Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.
+              {' '}<button type="button" className="btn sm" disabled={reminderMode.switching} onClick={() => reminderMode.switchMode('actual')}>
+                {reminderMode.switching ? 'Geçiliyor…' : 'Gerçek Sistem kipine geç'}
+              </button>
+              {reminderMode.switchError && <span role="alert">{reminderMode.switchError}</span>}
+            </div>}
+            {view === 'veri' && reminderUnavailable && <div className="card" role="status">
+              Bağlantıdaki görev görüntülenemiyor.{' '}
+              <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Kapat</button>
+            </div>}
             {renderView()}
           </main>
         </TaskOrganizationFilterProvider>

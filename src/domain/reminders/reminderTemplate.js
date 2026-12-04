@@ -260,6 +260,54 @@ export function sanitizeReminderHtml(input, { maxChars = MAX_REMINDER_TEMPLATE_C
   return output.length > maxChars ? null : output;
 }
 
+const TABLE_PARENTS = {
+  thead: ['table'], tbody: ['table'], tfoot: ['table'],
+  tr: ['table', 'thead', 'tbody', 'tfoot'], td: ['tr'], th: ['tr']
+};
+
+function closeFragmentTags(openTags, depth) {
+  let closing = '';
+  while (openTags.length > depth) closing += `</${openTags.pop()}>`;
+  return closing;
+}
+
+function balanceFragmentTag(markup, openTags) {
+  // Arındırıcı geçerli etiketleri küçük harfle ve standart ayraçlarla üretir.
+  const [name] = markup.slice(1, -1).split(' ', 1);
+  if (name.startsWith('/')) {
+    const matching = openTags.lastIndexOf(name.slice(1));
+    return matching < 0 ? '' : closeFragmentTags(openTags, matching);
+  }
+  if (VOID_TAGS.has(name)) return markup;
+  let prefix = '';
+  if (Object.hasOwn(TABLE_PARENTS, name)) {
+    const table = openTags.lastIndexOf('table');
+    const parent = Math.max(...TABLE_PARENTS[name].map((tag) => openTags.lastIndexOf(tag)));
+    if (table < 0 || parent < table) return '';
+    prefix = closeFragmentTags(openTags, parent + 1);
+  }
+  openTags.push(name);
+  return prefix + markup;
+}
+
+/** Arındırılmış giriş, onu çevreleyen ileti tablosuna taşmayan bir HTML parçasıdır. */
+export function sanitizeReminderFragment(input) {
+  const source = sanitizeReminderHtml(input);
+  if (source == null) return null;
+  const openTags = [];
+  const parts = [];
+  let position = 0;
+  for (let start = source.indexOf('<'); start !== -1; start = source.indexOf('<', position)) {
+    const end = findTagEnd(source, start);
+    if (end === -1) return null;
+    parts.push(source.slice(position, start), balanceFragmentTag(source.slice(start, end + 1), openTags));
+    position = end + 1;
+  }
+  parts.push(source.slice(position), closeFragmentTags(openTags, 0));
+  const result = parts.join('');
+  return result.length > MAX_REMINDER_TEMPLATE_CHARS ? null : result;
+}
+
 /* ── Yer tutucu yerleştirme ───────────────────────────────────── */
 
 const PLACEHOLDER_PATTERN = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
@@ -274,7 +322,7 @@ const PLACEHOLDER_PATTERN = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
  *   DEĞİŞTİRİLMEZ: metin olduğu gibi kalır ve ayrıca raporlanır. Böylece
  *   yönetici yazım hatasını görür, ileti ise sessizce bozulmaz.
  */
-export function applyReminderPlaceholders(template, values = {}, { escape = escapeHtml, maxChars = Infinity } = {}) {
+export function applyReminderPlaceholders(template, values = {}, { escape = escapeHtml, maxChars = Infinity, keys = REMINDER_PLACEHOLDER_KEYS } = {}) {
   const unknown = new Set();
   const source = String(template ?? '');
   const parts = [];
@@ -282,7 +330,7 @@ export function applyReminderPlaceholders(template, values = {}, { escape = esca
   for (const match of source.matchAll(PLACEHOLDER_PATTERN)) {
     const key = match[1];
     let replacement = match[0];
-    if (!REMINDER_PLACEHOLDER_KEYS.includes(key)) {
+    if (!keys.includes(key)) {
       unknown.add(key);
     } else {
       const value = values[key];
@@ -301,14 +349,42 @@ export function applyReminderPlaceholders(template, values = {}, { escape = esca
   return { text: parts.join(''), unknown: [...unknown] };
 }
 
-/** HTML gövdesinden okunabilir düz metin karşılığı üretir. */
-export function htmlToPlainText(html) {
-  return String(html ?? '')
-    .replace(/<\s*(br|hr)\s*\/?>/gi, '\n')
-    .replace(/<\/\s*(p|div|h[1-4]|li|tr|blockquote)\s*>/gi, '\n')
-    .replace(/<\s*li[^>]*>/gi, '• ')
-    .replace(/<\s*t[dh][^>]*>/gi, '\t')
-    .replace(/<[^>]+>/g, '')
+const PLAIN_BREAKS = new Set(['br', 'hr', '/p', '/div', '/h1', '/h2', '/h3', '/h4', '/li', '/tr', '/blockquote']);
+
+function plainTagText(source, start, end, links) {
+  const raw = source.slice(start + 1, end);
+  const leading = raw.trimStart();
+  const closing = leading.startsWith('/');
+  const tag = /^[a-z][a-z0-9]*/i.exec(closing ? leading.slice(1).trimStart() : leading);
+  if (!tag) return '';
+  const name = (closing ? '/' : '') + tag[0].toLowerCase();
+  if (PLAIN_BREAKS.has(name)) return '\n';
+  if (name === 'li') return '• ';
+  if (name === 'td' || name === 'th') return '\t';
+  if (links && name === 'a') {
+    // Temizleyici geçerli bağlantıları çift tırnaklı href olarak üretir.
+    links.push({ href: /\shref="([^"]+)"/.exec(raw)?.[1], start: end + 1 });
+  }
+  if (!links || name !== '/a') return '';
+  const link = links.pop();
+  if (!link?.href || (start - link.start === link.href.length && source.startsWith(link.href, link.start))) return '';
+  return ` (${link.href})`;
+}
+
+/** Temizlenmiş gövdeyi MIME iletisinin düz metin bölümüne dönüştürür. */
+export function htmlToPlainText(html, { preserveLinks = false } = {}) {
+  const source = String(html ?? '');
+  const links = preserveLinks ? [] : null;
+  const text = [];
+  let position = 0;
+  for (let start = source.indexOf('<'); start !== -1; start = source.indexOf('<', position)) {
+    const end = findTagEnd(source, start);
+    if (end === -1) break;
+    text.push(source.slice(position, start), plainTagText(source, start, end, links));
+    position = end + 1;
+  }
+  text.push(source.slice(position));
+  return text.join('')
     // Varlıklar TEK GEÇİŞTE çözülür. Zincirlenmiş `replaceAll` çağrıları
     // birbirinin çıktısı üzerinde çalışıyordu: `&amp;lt;` önce `&lt;` oluyor,
     // sonraki adım onu `<` yapıyordu; HTML'de `<` gösteren metin düz metin

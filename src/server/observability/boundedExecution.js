@@ -11,6 +11,13 @@ import 'server-only';
 
 export const PROBE_TIMEOUT_MS = 4000;
 
+export function availableSqlConnections(pool) {
+  const { borrowed, pending } = pool;
+  if (!Number.isInteger(borrowed) || !Number.isInteger(pending)) return Infinity;
+  const max = pool.config?.pool?.max || 10;
+  return Math.max(0, max - borrowed - pending);
+}
+
 export function probeDeadline(timeoutMs = PROBE_TIMEOUT_MS) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error('PROBE_TIMEOUT')), Math.max(250, Number(timeoutMs) || PROBE_TIMEOUT_MS));
@@ -18,7 +25,7 @@ export function probeDeadline(timeoutMs = PROBE_TIMEOUT_MS) {
   return { signal: controller.signal, close: () => clearTimeout(timer) };
 }
 
-async function raceWithSignal(operation, signal, cancel = () => {}) {
+export async function raceWithSignal(operation, signal, cancel = () => {}) {
   signal.throwIfAborted();
   let onAbort;
   const aborted = new Promise((resolve, reject) => {

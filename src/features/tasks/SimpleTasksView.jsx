@@ -23,7 +23,7 @@ import { SIMPLE_TASK_FACET_KEYS, simpleTaskFacetValues, simpleTaskMatches } from
 import { TaskTablePagination, useTaskTablePagination } from './TaskTablePagination.jsx';
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
 import { TaskOrganizationFilterControls } from './TaskOrganizationFilterControls.jsx';
-import { useSharedTaskOrganizationFilter } from './TaskOrganizationFilterContext.jsx';
+import { useSharedTaskOrganizationFilter, useTaskAssigneeIntent } from './TaskOrganizationFilterContext.jsx';
 import { useTaskOrganizationFilter } from './useTaskOrganizationFilter.js';
 import { taskSelectionScope } from '../../state/taskDeletion.js';
 import { PageSelectionCheckbox, RowSelectionCheckbox } from './TaskTableSelectionCheckboxes.jsx';
@@ -59,11 +59,13 @@ export function SimpleTasksView({ onNewTask }) {
   const assignableProjects = useTaskAssignableProjects();
   const appState = useAppState();
   const { openTask, deleteTask, deleteTasks } = useTaskActions();
-  const { selection: organizationFilter, setSelection: onOrganizationFilterChange } = useSharedTaskOrganizationFilter();
+  const { selection: organizationFilter, setSelection: onOrganizationFilterChange, assigneeId } = useSharedTaskOrganizationFilter();
   const initialFilterState = useMemo(() => createEmptySimpleTaskFilterState(), []);
   const [search, setSearch] = useState(initialFilterState.search);
-  const [filters, setFilters] = useState(initialFilterState.filters);
+  const [filters, setFilters] = useState(() => assigneeId == null ? initialFilterState.filters
+    : { ...initialFilterState.filters, sorumlu: [String(assigneeId)] });
   const [sort, setSort] = useState({ key: 'targetFinish', dir: 'asc' });
+  useTaskAssigneeIntent(assigneeId, setFilters);
   const organization = useTaskOrganizationFilter(
     tasks,
     people,

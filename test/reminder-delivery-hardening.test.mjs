@@ -88,8 +88,8 @@ test('reddedilen tek alıcı ötekilerin iletiyi almasını engellemez', () => {
   const client = readSource('src/server/mail/smtpClient.js');
   assert.match(client, /const acceptedRecipients = \[\];/);
   assert.match(client, /if \(!acceptedRecipients\.length\) \{[\s\S]*?SMTP_NO_RECIPIENTS/);
-  // Bağlantı ve zaman aşımı hataları alıcıya özel sayılmaz.
-  assert.match(client, /if \(error instanceof SmtpError && error\.statusCode != null\) return error;/);
+  // 421 yanıtı ve durum kodu bulunmayan kesintiler SMTP oturumunu kapatır.
+  assert.match(client, /if \(error instanceof SmtpError && error\.statusCode != null && error\.statusCode !== 421\) return error;/);
 });
 
 test('STARTTLS el sıkışması zaman aşımında sözü reddeder', () => {

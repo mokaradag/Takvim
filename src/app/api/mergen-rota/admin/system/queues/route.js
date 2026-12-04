@@ -124,8 +124,8 @@ async function loadCorporateWbsSection(pool) {
 
 async function loadReminderSection(pool) {
   const settings = await loadReminderSettings(pool);
-  const history = await loadReminderHistory(pool, 10);
-  const row = settings.schemaReady === false ? null : (await pool.request().query(REMINDER_RUN_STATE_SQL)).recordset?.[0];
+  const history = settings.consolidationReady ? [] : await loadReminderHistory(pool, 10);
+  const row = (settings.schemaReady === false || settings.consolidationReady) ? null : (await pool.request().query(REMINDER_RUN_STATE_SQL)).recordset?.[0];
   const lastRun = row ? {
     kind: 'AUTOMATIC', status: row.Status, failureCode: row.FailureCode || null,
     createdAt: row.CreatedAt ? new Date(row.CreatedAt).toISOString() : null,
@@ -133,6 +133,10 @@ async function loadReminderSection(pool) {
   } : null;
   return {
     automaticEnabled: Boolean(settings.automaticEnabled),
+    consolidationReady: Boolean(settings.consolidationReady),
+    rowVersion: settings.rowVersion ?? null,
+    overdueEnabled: settings.overdueEnabled,
+    overdueFrequencyDays: settings.overdueFrequencyDays,
     schemaReady: settings.schemaReady !== false,
     windowValue: settings.windowValue,
     windowUnit: settings.windowUnit,

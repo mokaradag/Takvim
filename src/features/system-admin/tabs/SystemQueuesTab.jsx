@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Icons } from '../../../components/icons';
 import { formatDuration, formatRelativeTime } from '../../../domain/observability/metrics.js';
 import { outlookFailureMessage } from '../../../domain/outlook/outlookFailures.js';
-import { describeReminderSchedule } from '../../../domain/reminders/reminderPolicy.js';
+import { describeOverdueSchedule, describeReminderSchedule } from '../../../domain/reminders/reminderPolicy.js';
 import { runAutomaticRemindersRequest } from '../../reminders/reminderClient.js';
 import { deliveryRunMessage } from '../../reminders/deliveryRunPresentation.js';
 import { AdminSection } from '../components/AdminSection.jsx';
@@ -30,30 +30,31 @@ const QUEUES_REFRESH_MS = 15000;
  * Onay satır içinde alınır: bilgi çekmecede, onay yerinde — bilgi için kip
  * penceresi açılmaz.
  */
-function ActionButton({ label, confirmLabel, description, icon = 'Play', busy, disabled, onRun }) {
-  const [armed, setArmed] = useState(false);
+function ActionButton({ label, confirmLabel, confirmationVersion, description, icon = 'Play', busy, disabled, onRun }) {
+  const [armed, setArmed] = useState(null);
   const Icon = Icons[icon] || Icons.Play;
   if (!armed) {
     return (
-      <button type="button" className="btn sm" disabled={disabled || busy} onClick={() => setArmed(true)} title={description}>
+      <button type="button" className="btn sm" disabled={disabled || busy} onClick={() => setArmed({ version: confirmationVersion })} title={description}>
         <Icon size={13} /> {label}
       </button>
     );
   }
+  const stale = armed.version !== confirmationVersion;
   return (
     <span className="sysadmin-confirm" role="group" aria-label={`${label} onayı`}>
-      <span className="sysadmin-confirm-text">{confirmLabel}</span>
+      <span className="sysadmin-confirm-text">{stale ? 'Ayarlar değişti. Gönderimi yeniden onaylayın.' : confirmLabel}</span>
       {/* Kurulu onay düğmesi de `disabled` denetimine uyar: başka bir eylem
           sürerken onaylamak, çakışan ikinci bir isteği başlatırdı. */}
       <button
         type="button"
         className="btn primary sm"
-        disabled={disabled || busy}
-        onClick={async () => { setArmed(false); await onRun(); }}
+        disabled={disabled || busy || stale}
+        onClick={async () => { setArmed(null); await onRun(armed.version); }}
       >
         {busy ? 'Çalışıyor…' : 'Onayla'}
       </button>
-      <button type="button" className="btn ghost sm" disabled={busy} onClick={() => setArmed(false)}>Vazgeç</button>
+      <button type="button" className="btn ghost sm" disabled={busy} onClick={() => setArmed(null)}>Vazgeç</button>
     </span>
   );
 }
@@ -80,7 +81,7 @@ export function SystemQueuesTab({ enabled = true }) {
     try {
       const response = await request();
       setMessage(response?.ok
-        ? { type: 'success', text: response.message || 'İşlem tamamlandı.' }
+        ? { type: response.warning ? 'warning' : 'success', text: response.message || 'İşlem tamamlandı.' }
         : { type: 'error', text: response?.message || 'İşlem tamamlanamadı.' });
       await resource.refresh();
     } catch (error) {
@@ -257,16 +258,17 @@ export function SystemQueuesTab({ enabled = true }) {
         error={requestError}
         actions={(
           <ActionButton
-            label="Turu Şimdi Çalıştır"
-            confirmLabel="Tur kayıtlı ayarlarla hatırlatma GÖNDERİR."
+            label="Gerçek gönderimi başlat"
+            confirmLabel="Kayıtlı ayarlarla gerçek hatırlatma e-postaları gönderilecek."
             description="Kayıtlı yapılandırmayla otomatik hatırlatma turunu başlatır."
             icon="Clock"
             busy={busyAction === 'reminder-run'}
-            disabled={actionBusy && busyAction !== 'reminder-run'}
-            onRun={() => runAction('reminder-run', async () => {
-              const response = await runAutomaticRemindersRequest();
+            disabled={reminders?.rowVersion === undefined || (actionBusy && busyAction !== 'reminder-run')}
+            confirmationVersion={reminders?.rowVersion}
+            onRun={(rowVersion) => runAction('reminder-run', async () => {
+              const response = await runAutomaticRemindersRequest(rowVersion);
               const summary = deliveryRunMessage(response);
-              return { ok: response.ok, message: summary.text };
+              return { ok: response.ok, warning: summary.type === 'warning', message: summary.text };
             })}
           />
         )}
@@ -274,15 +276,16 @@ export function SystemQueuesTab({ enabled = true }) {
         {reminders && (
           <>
             <div className="sysadmin-worker-line">
-              <HealthDot state={reminders.automaticEnabled ? HEALTH_STATES.HEALTHY : HEALTH_STATES.NOT_CONFIGURED} size={12} />
+              <HealthDot state={reminders.automaticEnabled || reminders.overdueEnabled ? HEALTH_STATES.UNKNOWN : HEALTH_STATES.NOT_CONFIGURED} size={12} />
               <span>
                 {reminders.automaticEnabled
                   ? describeReminderSchedule(reminders)
-                  : 'Otomatik hatırlatma kapalı. Elle gönderim bundan etkilenmez.'}
+                  : 'Yaklaşan görevler için otomatik gönderim kapalı.'}
               </span>
               {reminders.schemaReady === false && <span className="sysadmin-chip sysadmin-chip-warn">şema eksik</span>}
             </div>
-            {reminders.history?.length ? (
+            {reminders.consolidationReady && <p className="muted">{describeOverdueSchedule(reminders)} İleti geçmişi Hatırlatma E-postaları sekmesindedir.</p>}
+            {!reminders.consolidationReady && (reminders.history?.length ? (
               <div className="sysadmin-table-wrap">
                 {/* Sayfada birden çok tablo var; ekran okuyucu kullanıcısı bu
                     tabloyu Outlook kuyruğundan ADIYLA ayırabilmelidir. */}
@@ -303,7 +306,7 @@ export function SystemQueuesTab({ enabled = true }) {
                   </tbody>
                 </table>
               </div>
-            ) : <p className="muted">Henüz hatırlatma turu kaydı yok.</p>}
+            ) : <p className="muted">Henüz hatırlatma turu kaydı yok.</p>)}
           </>
         )}
       </AdminSection>

@@ -21,6 +21,7 @@ import { buildMimeMessage, dotStuff, isValidEmailAddress } from './mimeMessage.j
 
 /** AUTH PLAIN ayracı (RFC 4616): kullanıcı ve parola NUL ile ayrılır. */
 const NUL = String.fromCharCode(0);
+const SMTP_QUIT_WAIT_MS = 1000;
 
 export class SmtpError extends Error {
   constructor(code, message, { statusCode = null, cause = null } = {}) {
@@ -44,10 +45,11 @@ export function createSmtpDialogue(socket, timeoutMs) {
   const waiters = [];
 
   const onError = (error) => {
-    failure = error;
+    failure = error instanceof SmtpError ? error
+      : new SmtpError('SMTP_CONNECTION_FAILED', 'SMTP bağlantısı kesildi.', { cause: error });
     lineParts = [];
     pending = [];
-    while (waiters.length) waiters.shift().reject(error);
+    while (waiters.length) waiters.shift().reject(failure);
   };
   const rejectReply = () => {
     onError(new SmtpError('SMTP_SEND_FAILED', 'SMTP yanıtı geçersiz veya çok büyük.'));
@@ -93,7 +95,7 @@ export function createSmtpDialogue(socket, timeoutMs) {
   socket.on('error', onError);
   socket.on('close', onClose);
 
-  const read = () => new Promise((resolve, reject) => {
+  const read = (waitMs = timeoutMs) => new Promise((resolve, reject) => {
     if (failure) { reject(failure); return; }
     // Zaman aşımına uğrayan bekleyici KUYRUKTAN DÜŞÜRÜLÜR. Ölü kayıt kuyrukta
     // kalınca sunucunun bir sonraki satırı ona teslim ediliyor ve bundan sonraki
@@ -104,7 +106,7 @@ export function createSmtpDialogue(socket, timeoutMs) {
       const index = waiters.indexOf(entry);
       if (index >= 0) waiters.splice(index, 1);
       reject(new SmtpError('SMTP_TIMEOUT', 'SMTP sunucusu zamanında yanıt vermedi.'));
-    }, timeoutMs);
+    }, waitMs);
     entry.resolve = (value) => { clearTimeout(timer); resolve(value); };
     entry.reject = (error) => { clearTimeout(timer); reject(error); };
     waiters.push(entry);
@@ -112,9 +114,10 @@ export function createSmtpDialogue(socket, timeoutMs) {
 
   return {
     read,
-    async command(line, { expect = [250], code = 'SMTP_SEND_FAILED', description = 'SMTP komutu' } = {}) {
+    abort() { onError(new SmtpError('SMTP_TIMEOUT', 'SMTP gönderimi süre sınırına ulaştı.')); },
+    async command(line, { expect = [250], code = 'SMTP_SEND_FAILED', description = 'SMTP komutu', waitMs } = {}) {
       socket.write(`${line}\r\n`);
-      const response = await read();
+      const response = await read(waitMs);
       if (!expect.includes(response.code)) {
         throw new SmtpError(code, `${description} reddedildi (${response.code}).`, { statusCode: response.code });
       }
@@ -156,10 +159,11 @@ function connect({ host, port, timeoutMs }, signal) {
     const fail = (error) => {
       cleanup();
       socket.destroy();
-      reject(new SmtpError('SMTP_CONNECTION_FAILED', 'SMTP sunucusuna bağlanılamadı.', { cause: error }));
+      reject(error instanceof SmtpError ? error
+        : new SmtpError('SMTP_CONNECTION_FAILED', 'SMTP sunucusuna bağlanılamadı.', { cause: error }));
     };
     const onTimeout = () => fail(new Error('timeout'));
-    const onAbort = () => fail(new Error('aborted'));
+    const onAbort = () => fail(new SmtpError('SMTP_TIMEOUT', 'SMTP gönderimi süre sınırına ulaştı.'));
     const onConnect = () => { cleanup(); socket.setTimeout(0); resolve(socket); };
     socket.setTimeout(timeoutMs);
     socket.once('error', fail);
@@ -334,7 +338,7 @@ export async function verifySmtpConnection(config, { signal = null } = {}) {
         description: 'EHLO (TLS sonrası)'
       });
     }
-    await dialogue.command('QUIT', { expect: [221], description: 'QUIT' }).catch(() => null);
+    await dialogue.command('QUIT', { expect: [221], description: 'QUIT', waitMs: Math.min(config.timeoutMs, SMTP_QUIT_WAIT_MS) }).catch(() => null);
     return {
       greetingCode: greeting.code,
       startTls: Boolean(config.useStartTls),
@@ -347,6 +351,17 @@ export async function verifySmtpConnection(config, { signal = null } = {}) {
     signal?.removeEventListener('abort', onAbort);
     socket?.destroy();
     dialogue?.dispose();
+  }
+}
+
+async function closeAcceptedSession(socket, dialogue, reply) {
+  try {
+    await reply;
+  } catch {
+    // Kapanış hatası kesin SMTP kabulünü değiştirmez.
+  } finally {
+    socket.destroy();
+    dialogue.dispose();
   }
 }
 
@@ -375,7 +390,10 @@ export async function sendSmtpMail(config, message) {
   let socket;
   let dialogue;
   let deliveryMayHaveEscaped = false;
-  const onAbort = () => socket?.destroy();
+  const onAbort = () => {
+    dialogue?.abort();
+    socket?.destroy();
+  };
   try {
     socket = await connect(config, signal);
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -409,7 +427,7 @@ export async function sendSmtpMail(config, message) {
       secureChannel: Boolean(config.useStartTls),
       allowInsecureAuth: Boolean(config.allowInsecureAuth)
     });
-    await dialogue.command(`MAIL FROM:<${config.from}>`, { description: 'MAIL FROM' });
+    await dialogue.command(`MAIL FROM:<${config.from}>`, { code: 'SMTP_SENDER_REJECTED', description: 'MAIL FROM' });
     // Alıcı çözümü kısmi sorunlarla sürdüğü gibi SMTP de sürer: kapatılmış tek
     // bir kutu, öteki sorumluların hatırlatmayı almasını engellemez.
     const acceptedRecipients = [];
@@ -418,17 +436,22 @@ export async function sendSmtpMail(config, message) {
       const outcome = await dialogue
         .command(`RCPT TO:<${address}>`, { expect: [250, 251], description: `RCPT TO ${address}` })
         .catch((error) => {
-          // Yalnızca sunucunun DURUM KODUYLA reddi alıcıya özeldir; bağlantı ve
-          // zaman aşımı hataları bütün gönderimi düşürmeye devam eder.
-          if (error instanceof SmtpError && error.statusCode != null) return error;
+          // Durum kodu yoksa bu oturum sürdürülmez. Çağıran, alıcı
+          // yanıtındaki süre aşımını genel bağlantı hatasından ayırabilir.
+          if (error instanceof SmtpError && error.statusCode != null && error.statusCode !== 421) return error;
+          if (error instanceof SmtpError && ['SMTP_TIMEOUT', 'SMTP_CONNECTION_FAILED'].includes(error.code) && !signal?.aborted) {
+            error.recipientInterrupted = true;
+            if (error.code === 'SMTP_TIMEOUT') error.recipientTimeout = true;
+          }
           throw error;
         });
       if (outcome instanceof SmtpError) rejectedRecipients.push({ address, statusCode: outcome.statusCode });
       else acceptedRecipients.push(address);
     }
     if (!acceptedRecipients.length) {
+      const temporary = rejectedRecipients.find(({ statusCode }) => statusCode >= 400 && statusCode < 500);
       throw new SmtpError('SMTP_NO_RECIPIENTS', 'Sunucu hiçbir alıcı adresini kabul etmedi.', {
-        statusCode: rejectedRecipients[0]?.statusCode ?? null
+        statusCode: temporary?.statusCode ?? rejectedRecipients[0]?.statusCode ?? null
       });
     }
     await dialogue.command('DATA', { expect: [354], description: 'DATA' });
@@ -439,8 +462,14 @@ export async function sendSmtpMail(config, message) {
       deliveryMayHaveEscaped = false;
       throw new SmtpError('SMTP_SEND_FAILED', `Sunucu iletiyi kabul etmedi (${accepted.code}).`, { statusCode: accepted.code });
     }
-    await dialogue.command('QUIT', { expect: [221], description: 'QUIT' }).catch(() => null);
-    return { accepted: acceptedRecipients, rejected: rejectedRecipients, messageId };
+    const outcome = { accepted: acceptedRecipients, rejected: rejectedRecipients, messageId, acceptedAt: new Date() };
+    // DATA kabulü kaydedilirken QUIT yanıtı kısa bir süre bağımsız beklenir.
+    const quit = dialogue.command('QUIT', { expect: [221], description: 'QUIT', waitMs: Math.min(config.timeoutMs, SMTP_QUIT_WAIT_MS) });
+    const closed = closeAcceptedSession(socket, dialogue, quit);
+    if (message.waitForClose) await closed;
+    socket = null;
+    dialogue = null;
+    return outcome;
   } catch (error) {
     error.deliveryMayHaveEscaped = deliveryMayHaveEscaped;
     throw error;

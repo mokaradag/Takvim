@@ -2,6 +2,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { matchesTaskDeletionTarget, taskDeletionAccessIssue, taskDeletionTarget } from '../../state/taskDeletion.js';
+import { BulkReminderAction } from '../reminders/BulkReminderAction.jsx';
 import { OutlookBulkAction } from '../outlook/OutlookBulkAction.jsx';
 import { TaskActionDialog } from './TaskActionDialog.jsx';
 
@@ -51,6 +52,7 @@ function SelectedTaskActions({ selectedTasks, actualDataMode, clear, clearIfUnch
     <div className="tasks-bulk-bar" role="region" aria-label="Seçili görev işlemleri">
       <span className="tasks-bulk-count tabular" role="status">{selectedTasks.length} görev seçildi</span>
       <div className="tasks-bulk-actions">
+        {actualDataMode && <BulkReminderAction tasks={selectedTasks} />}
         {actualDataMode && <OutlookBulkAction tasks={selectedTasks} onCompleted={clearIfUnchanged} />}
         <button
           type="button"

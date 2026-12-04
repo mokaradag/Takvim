@@ -36,7 +36,7 @@ const TABLE_SNIPPET = [
   '</table>'
 ].join('');
 
-export function RichTextEditor({ value, onChange, ariaLabel = 'E-posta gövdesi', disabled = false }) {
+export function RichTextEditor({ value, onChange, ariaLabel = 'E-posta gövdesi', disabled = false, placeholders = [] }) {
   const editorRef = useRef(null);
   const lastValueRef = useRef('');
   const [sizeError, setSizeError] = useState(false);
@@ -144,6 +144,16 @@ export function RichTextEditor({ value, onChange, ariaLabel = 'E-posta gövdesi'
         >
           <Icons.Table size={12} />
         </button>
+        {placeholders.length > 0 && (
+          <select className="input rich-editor-placeholder" aria-label="Gövdeye yer tutucu ekle" value=""
+            disabled={disabled} onChange={(event) => {
+              const key = event.target.value;
+              if (placeholders.some((item) => item.key === key)) insertHtml(`{{${key}}}`);
+            }}>
+            <option value="">Yer tutucu ekle</option>
+            {placeholders.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        )}
       </div>
       <RichEditorSurface
         ref={editorRef}
