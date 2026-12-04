@@ -592,11 +592,40 @@ const fill = (xml, name, value) => fillTokens(xml, { [name]: value });
 /** Yer tutucuyu taşıyan metin parçasını (w:r) verilen XML ile değiştirir. */
 function replaceRun(xml, name, replacement) {
   const token = `{{${name}}}`;
-  for (const run of xml.matchAll(/<w:r(?:\s[^>]*?(?<!\/))?>[\s\S]*?<\/w:r>/gu)) {
-    if (visibleText(run[0].replace(/<!--[\s\S]*?-->/gu, '')).includes(token)) {
-      const updated = typeof replacement === 'function' ? replacement(run[0]) : replacement;
-      return xml.slice(0, run.index) + updated + xml.slice(run.index + run[0].length);
+  const { parser } = templateParser('word_bicimi', false);
+  const openRuns = [];
+  let depth = 0;
+  let matched = null;
+  parser.on('opentag', ({ name: tag }) => {
+    depth += 1;
+    if (tag === 'w:r') {
+      openRuns.push({ start: xml.lastIndexOf('<', parser.position - 1), depth, text: '', textDepth: 0 });
+    } else {
+      const run = openRuns.at(-1);
+      if (tag === 'w:t' && run?.depth === depth - 1) run.textDepth = depth;
     }
+  });
+  const appendText = (text) => {
+    const run = openRuns.at(-1);
+    if (run?.textDepth === depth) run.text += text;
+  };
+  parser.on('text', appendText);
+  parser.on('cdata', appendText);
+  parser.on('closetag', () => {
+    const run = openRuns.at(-1);
+    if (run?.textDepth === depth) run.textDepth = 0;
+    if (run?.depth === depth) {
+      openRuns.pop();
+      if (run.text.includes(token) && (!matched || run.start < matched.start)) {
+        matched = { start: run.start, end: parser.position };
+      }
+    }
+    depth -= 1;
+  });
+  parser.write(xml).close();
+  if (matched) {
+    const updated = typeof replacement === 'function' ? replacement(elementXml(xml, matched)) : replacement;
+    return replaceElement(xml, matched, updated);
   }
   fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, `yer_tutucu:${name}`);
 }

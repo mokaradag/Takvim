@@ -82,6 +82,8 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
     ['word/header1.xml', /<w:r><w:rPr><w:color w:val="595959"\/><\/w:rPr><w:t xml:space="preserve">\{\{DONEM\}\}<\/w:t><\/w:r>/u, '<!-- {{DONEM}} -->'],
     ['word/document.xml', '<w:r><w:t xml:space="preserve">{{KURUM_LOGOSU}}</w:t></w:r>', '<!-- {{KURUM_LOGOSU}} -->'],
     ['word/document.xml', '<w:r><w:t xml:space="preserve">{{SEKIL_1}}</w:t></w:r>', '<!-- {{SEKIL_1}} -->'],
+    ['word/document.xml', '<w:r><w:t xml:space="preserve">{{SEKIL_1}}</w:t></w:r>',
+      '<!-- <w:r><w:t>{{SEKIL_1}}</w:t></w:r> --><w:r><w:t>Yer tutucu yok</w:t></w:r>'],
     ['word/document.xml', /\{\{HAZIRLAYAN\}\}([\s\S]*?)\{\{BIRIM\}\}/u, '{{HAZIRLAYAN}}{{BIRIM}}$1'],
     ['word/document.xml', /Dönemde Tamamlanan([\s\S]*?)Veri Kapsamı/u, 'Veri Kapsamı$1Dönemde Tamamlanan'],
     ['word/styles.xml', /(<w:style\b[^>]*w:styleId="BilginListeMaddesi"[^>]*>[\s\S]*?<w:numId w:val=")2"/u, '$10"'],

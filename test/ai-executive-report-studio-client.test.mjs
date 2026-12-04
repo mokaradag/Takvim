@@ -179,7 +179,9 @@ test('vekil sunucunun HTML hatası üretimin sonucunu kesinleştirmez', async (t
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('<html>Vekil hatası</html>', {
     status: 502, headers: { 'content-type': 'text/html' }
   }));
-  assert.equal((await streamStudioGeneration({})).uncertain, true);
+  const result = await streamStudioGeneration({});
+  assert.equal(result.uncertain, true);
+  assert.match(result.message, /Taslak kaydedilmiş olabilir/u);
   fetch.mock.mockImplementation(async () => Response.json({ error: { code: 'AI_BUSY' } }, { status: 503 }));
   assert.equal((await streamStudioGeneration({})).uncertain, undefined);
 });

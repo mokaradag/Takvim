@@ -231,7 +231,7 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
       cleanup();
     }
     if (controller.signal.aborted) return cancelledResult();
-    return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || 'Rapor üretimi başlatılamadı.', details: body?.error?.details ?? null,
+    return { ok: false, code: body?.error?.code || 'REQUEST_FAILED', message: body?.error?.message || (submitted ? 'Üretimin sonucu doğrulanamadı. Taslak kaydedilmiş olabilir.' : 'Rapor üretimi başlatılamadı.'), details: body?.error?.details ?? null,
       ...(submitted && !body?.error?.code ? recovery() : {}) };
   }
   const parser = createEventStreamParser({ maxEventChars: MAX_EVENT_CHARS, tooLarge: () => new Error('STREAM_EVENT_TOO_LARGE') });
