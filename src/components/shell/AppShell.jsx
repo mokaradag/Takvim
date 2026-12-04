@@ -1,5 +1,6 @@
 'use client';
-import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems, consumeReminderNavigation } from './navigation.js';
+import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems, consumeReminderNavigation, reminderNavigation } from './navigation.js';
+import { DataModeIndicator } from './DataModeIndicator.jsx';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
@@ -187,6 +188,7 @@ export default function AppShell() {
   // kullanıcının Ayarlar seçimi her yenilemede yok sayılıyor ve uygulama her
   // zaman Özet ile açılıyordu (bkz. navigation.js · initialLandingView).
   const [reminderUnavailable, setReminderUnavailable] = useState(false);
+  const [demoReminderLink, setDemoReminderLink] = useState(false);
   const [view, setView] = useState(() => initialLandingView(t));
   // Gezinme niyeti: bir sayfanın hangi alt görünümle açılacağını taşır.
   const [viewIntent, setViewIntent] = useState(null);
@@ -233,6 +235,7 @@ export default function AppShell() {
 
   const welcomeVisible = welcomeOpen && !simpleMode;
   useEffect(() => {
+    setDemoReminderLink(session?.dataMode === 'demo' && Boolean(reminderNavigation(window.location.search)));
     if (session?.dataMode !== 'actual' || !workspaceRestored || modePickerOpen || welcomeVisible) return;
     const destination = consumeReminderNavigation(window.location, window.history);
     if (!destination) return;
@@ -573,6 +576,10 @@ export default function AppShell() {
             key={globalPage ? `global:${view}` : workspaceKey}
             className={contentClassName(view, { calendarActive: calendarContentActive })}
           >
+            {demoReminderLink && <div className="card" role="status">
+              Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.
+              <DataModeIndicator />
+            </div>}
             {view === 'veri' && reminderUnavailable && <div className="card" role="status">
               Bağlantıdaki görev görüntülenemiyor.{' '}
               <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Kapat</button>

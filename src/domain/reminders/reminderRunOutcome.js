@@ -26,6 +26,7 @@ const MESSAGES = Object.freeze({
   RECIPIENTS_PENDING: 'Denenmeyen alıcılar için gönderim bekliyor.',
   RECIPIENTS_EXPIRED: 'Gönderime devam etme süresi doldu.',
   DELIVERY_NOT_SUBMITTED: 'İleti SMTP tarafından kabul edilmeden gönderim durdu.',
+  SMTP_SENDER_REJECTED: 'SMTP sunucusu gönderen adresini reddetti.',
   SMTP_TEMPORARY_REJECTION: 'SMTP sunucusu iletiyi geçici olarak reddetti.',
   TASK_NOT_FOUND: 'Hatırlatma gönderilecek görev bulunamadı.',
   PROJECT_INACTIVE: 'Görevin projesi devre dışı olduğu için hatırlatma gönderilemedi.',
@@ -36,7 +37,7 @@ const MESSAGES = Object.freeze({
 });
 
 const SMTP_CONFIGURATION_FAILURES = new Set([
-  'SMTP_AUTH_FAILED', 'SMTP_AUTH_UNSUPPORTED', 'SMTP_INSECURE_AUTH', 'SMTP_NOT_CONFIGURED', 'SMTP_CONFIG_INVALID', 'SMTP_TLS_FAILED'
+  'SMTP_SENDER_REJECTED', 'SMTP_AUTH_FAILED', 'SMTP_AUTH_UNSUPPORTED', 'SMTP_INSECURE_AUTH', 'SMTP_NOT_CONFIGURED', 'SMTP_CONFIG_INVALID', 'SMTP_TLS_FAILED'
 ]);
 
 export function safeReminderFailureCode(code) {
@@ -51,25 +52,27 @@ export function reminderFailureMessage(code) {
 export function retryableSmtpReason(delivery, reason, signal, trigger) {
   if (delivery.ok || delivery.deliveryMayHaveEscaped !== false) return null;
   if (signal.aborted || reason === 'REMINDER_RUN_TIMEOUT') return 'REMINDER_RUN_TIMEOUT';
-  if (delivery.recipientTimeout) return trigger === 'BULK' ? null : 'SMTP_TEMPORARY_REJECTION';
+  if (delivery.recipientInterrupted || delivery.recipientTimeout) {
+    return trigger === 'BULK' && delivery.recipientTimeout ? null : 'SMTP_TEMPORARY_REJECTION';
+  }
   const connectionInterrupted = delivery.temporaryRejection !== false && ['SMTP_CONNECTION_FAILED', 'SMTP_TIMEOUT'].includes(reason);
   if (connectionInterrupted || SMTP_CONFIGURATION_FAILURES.has(reason)) return reason;
   return trigger !== 'BULK' && delivery.temporaryRejection === true ? 'SMTP_TEMPORARY_REJECTION' : null;
 }
 
 export function reminderRunOutcome(summary = {}) {
-  const failedItems = (summary.results || []).filter((item) => item.status === 'FAILED' || item.reason === 'MAIL_DELIVERY_UNCERTAIN');
+  const failedItems = (summary.results || []).filter((item) => item.status === 'FAILED' || item.reason === 'MAIL_DELIVERY_UNCERTAIN' || item.definitiveFailureCode);
   const failed = Math.max(Number(summary.failed) || 0, failedItems.length);
   const ok = summary.ok !== false && failed === 0;
   const failureCodes = { ...summary.failureCodes };
   const observedCodes = {};
   for (const item of failedItems) {
-    const code = safeReminderFailureCode(item.reason || item.code);
+    const code = safeReminderFailureCode(item.definitiveFailureCode || item.reason || item.code);
     observedCodes[code] = (observedCodes[code] || 0) + 1;
     failureCodes[code] = Math.max(Number(summary.failureCodes?.[code]) || 0, observedCodes[code]);
   }
   return { ...summary, failed, ok, failureCodes,
-    ...(!ok ? { reason: safeReminderFailureCode(summary.reason || failedItems[0]?.reason || failedItems[0]?.code) } : {}) };
+    ...(!ok ? { reason: safeReminderFailureCode(summary.reason || failedItems[0]?.definitiveFailureCode || failedItems[0]?.reason || failedItems[0]?.code) } : {}) };
 }
 
 export function finishConsolidatedReminderRun(report, reason = report.stopReason) {

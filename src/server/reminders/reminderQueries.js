@@ -106,10 +106,8 @@ export const REMINDER_SETTINGS_SQL = `
 /**
  * Yapılandırmayı İYİMSER KİLİTLE yazar.
  *
- * `@rowVersion` verildiğinde güncelleme yalnızca satır o sürümdeyken uygulanır.
- * Koşulsuz upsert'te iki yönetici aynı şablonu yükleyip ayrı düzenlemeler
- * kaydettiğinde ikinci yazma birincisini sessizce siliyordu; artık etkilenen
- * satır sayısı sıfır dönerek çakışma bildirilir.
+ * Sürüm denetiminde boş belirteç yalnızca ilk kayda izin verir. Kaydedilen
+ * satır, sonraki yazmalardan etkilenmeden aynı işlemden döner.
  */
 function reminderSettingsUpsertSql(consolidated) {
   const update = consolidated ? `
@@ -119,10 +117,21 @@ function reminderSettingsUpsertSql(consolidated) {
       ConsolidatedBodyTemplate = COALESCE(@consolidatedBody, ConsolidatedBodyTemplate),` : '';
   const columns = consolidated ? ', OverdueEnabled, OverdueFrequencyDays, ConsolidatedSubjectTemplate, ConsolidatedBodyTemplate' : '';
   const values = consolidated ? ', COALESCE(@overdueEnabled, 0), COALESCE(@overdueFrequencyDays, 1), @consolidatedSubject, @consolidatedBody' : '';
+  const savedColumns = consolidated
+    ? ', OverdueEnabled bit, OverdueFrequencyDays int, ConsolidatedSubjectTemplate nvarchar(400), ConsolidatedBodyTemplate nvarchar(max)'
+    : '';
+  const output = `OUTPUT inserted.SettingsId, inserted.AutomaticEnabled, inserted.WindowValue, inserted.WindowUnit,
+    inserted.FrequencyValue, inserted.FrequencyUnit, inserted.SubjectTemplate, inserted.BodyTemplate,
+    inserted.UpdatedAt, inserted.UpdatedBySicil, inserted.RowVersion${columns.replaceAll(', ', ', inserted.')}
+    INTO @saved`;
   return `
   SET NOCOUNT ON;
 
-  DECLARE @affected int = 0;
+  DECLARE @saved TABLE (
+    SettingsId int, AutomaticEnabled bit, WindowValue int, WindowUnit varchar(10),
+    FrequencyValue int, FrequencyUnit varchar(10), SubjectTemplate nvarchar(400), BodyTemplate nvarchar(max),
+    UpdatedAt datetime2(3), UpdatedBySicil int, RowVersion binary(8)${savedColumns}
+  );
 
   UPDATE dbo.MR_ReminderSettings WITH (UPDLOCK, HOLDLOCK)
   SET AutomaticEnabled = @automaticEnabled,
@@ -134,11 +143,11 @@ function reminderSettingsUpsertSql(consolidated) {
       BodyTemplate = @bodyTemplate,${update}
       UpdatedAt = SYSUTCDATETIME(),
       UpdatedBySicil = @actorSicil
+  ${output}
   WHERE SettingsId = 1
-    AND (@rowVersion IS NULL OR RowVersion = @rowVersion);
-  SET @affected = @@ROWCOUNT;
+    AND (@checkRowVersion = 0 OR RowVersion = @rowVersion);
 
-  IF @affected = 0
+  IF NOT EXISTS (SELECT 1 FROM @saved) AND (@checkRowVersion = 0 OR @rowVersion IS NULL)
   BEGIN
     -- Koşullu ekleme TEK deyimdir: iki yönetici satır hiç yokken aynı anda
     -- kaydettiğinde ayrı \`IF EXISTS\` + \`INSERT\` adımları ikisini de ekleme
@@ -148,15 +157,15 @@ function reminderSettingsUpsertSql(consolidated) {
       SettingsId, AutomaticEnabled, WindowValue, WindowUnit, FrequencyValue, FrequencyUnit,
       SubjectTemplate, BodyTemplate, UpdatedBySicil${columns}
     )
+    ${output}
     SELECT 1, @automaticEnabled, @windowValue, @windowUnit, @frequencyValue, @frequencyUnit,
       @subjectTemplate, @bodyTemplate, @actorSicil${values}
     WHERE NOT EXISTS (
       SELECT 1 FROM dbo.MR_ReminderSettings WITH (UPDLOCK, HOLDLOCK) WHERE SettingsId = 1
     );
-    SET @affected = @@ROWCOUNT;
   END
 
-  SELECT @affected AS AffectedRows;`;
+  SELECT *, CAST(${consolidated ? 1 : 0} AS bit) AS ConsolidationReady FROM @saved;`;
 }
 
 export const REMINDER_SETTINGS_UPSERT_SQL = reminderSettingsUpsertSql(false);
@@ -191,6 +200,8 @@ const CONFIRMED_SETTINGS_MATCH = `(@checkSettingsVersion = 0 OR EXISTS (
   SELECT 1 FROM dbo.MR_ReminderSettings WITH (HOLDLOCK) WHERE SettingsId = 1
 )))`;
 
+export const LEGACY_DELIVERY_ACTIVE_SQL = "(FailureCode IN ('ABANDONED', 'DELIVERY_IN_PROGRESS') OR FailureCode LIKE 'ABANDONED:%')";
+
 export const REMINDER_CLAIM_SQL = `
   SET NOCOUNT ON;
 
@@ -202,7 +213,7 @@ export const REMINDER_CLAIM_SQL = `
   UPDATE dbo.MR_TaskReminderLog
   SET Status = 'PENDING',
       RequestedBySicil = @actorSicil,
-      FailureCode = 'ABANDONED',
+      FailureCode = COALESCE(@claimCode, 'ABANDONED'),
       -- 0021 kurtarmasında CreatedAt, eski aralığın ilk sahiplik kanıtıdır.
       CreatedAt = CASE WHEN @reclaimOnly = 1 THEN CreatedAt ELSE SYSUTCDATETIME() END,
       CompletedAt = CASE WHEN @reclaimOnly = 1 THEN SYSUTCDATETIME() END
@@ -214,7 +225,7 @@ export const REMINDER_CLAIM_SQL = `
     AND ${CONFIRMED_SETTINGS_MATCH}
     AND ((CompletedAt IS NULL AND CreatedAt < @staleBefore)
       OR (FailureCode = 'RECIPIENTS_PENDING' AND CompletedAt IS NOT NULL)
-      OR (FailureCode IN ('ABANDONED', 'DELIVERY_IN_PROGRESS') AND CompletedAt < @staleBefore));
+      OR (${LEGACY_DELIVERY_ACTIVE_SQL} AND CompletedAt < @staleBefore));
 
   SELECT TOP (1) @logId = TaskReminderLogId FROM @reclaimed;
 
@@ -290,7 +301,7 @@ export const REMINDER_COMPLETE_SQL = `
       RecipientDigest = CASE WHEN @preserveRecipients = 1 THEN RecipientDigest ELSE @recipientDigest END,
       FailureCode = @failureCode,
       CompletedAt = CASE WHEN @active = 0 THEN SYSUTCDATETIME()
-        WHEN ReminderKind = 'AUTOMATIC' AND FailureCode IN ('ABANDONED', 'DELIVERY_IN_PROGRESS') THEN CompletedAt END
+        WHEN ReminderKind = 'AUTOMATIC' AND ${LEGACY_DELIVERY_ACTIVE_SQL} THEN CompletedAt END
   WHERE TaskReminderLogId = @logId;`;
 
 /**
@@ -352,5 +363,7 @@ export function resumeManualReminderSql(consolidationReady) {
 export const REMINDER_DEFER_SQL = `
   UPDATE dbo.MR_TaskReminderLog
   SET CompletedAt = SYSUTCDATETIME(), FailureCode = 'RECIPIENTS_PENDING'
-  WHERE TaskReminderLogId = @logId AND Status = 'PENDING'
-    AND (CompletedAt IS NULL OR (ReminderKind = 'AUTOMATIC' AND FailureCode IN ('ABANDONED', 'DELIVERY_IN_PROGRESS')));`;
+  WHERE Status = 'PENDING' AND (
+    (TaskReminderLogId = @logId AND (CompletedAt IS NULL OR (ReminderKind = 'AUTOMATIC' AND ${LEGACY_DELIVERY_ACTIVE_SQL})))
+    OR (TaskId = @taskId AND SlotKey = @slotKey AND ReminderKind = 'AUTOMATIC' AND FailureCode = @claimCode)
+  );`;

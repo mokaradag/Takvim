@@ -72,6 +72,10 @@ export async function loadReminderSettings(executor) {
     };
   }
 
+  return reminderSettingsFromRow(row);
+}
+
+function reminderSettingsFromRow(row) {
   const settings = normalizeReminderSettings(row?.SettingsId != null ? {
     automaticEnabled: Boolean(row.AutomaticEnabled),
     windowValue: row.WindowValue,
@@ -162,13 +166,20 @@ export async function saveReminderSettings(executor, actorSicil, input = {}) {
   request.input('subjectTemplate', sql.NVarChar(400), subject);
   request.input('bodyTemplate', sql.NVarChar(sql.MAX), body);
   request.input('actorSicil', sql.Int, actorSicil);
-  request.input('rowVersion', sql.VarBinary(8), decodeRowVersion(input.rowVersion));
+  const checkRowVersion = Object.hasOwn(input, 'rowVersion');
+  request.input('checkRowVersion', sql.Bit, checkRowVersion);
+  const rowVersion = decodeRowVersion(input.rowVersion);
+  if (checkRowVersion && input.rowVersion !== null && (rowVersion?.length !== 8 || String(input.rowVersion).trim().length !== 18)) {
+    throw new ServerPersistenceError('MUTATION_FAILED', 'Geçersiz satır sürümü gönderildi. Ayarları yeniden yükleyin.', { status: 400 });
+  }
+  request.input('rowVersion', sql.VarBinary(8), rowVersion);
   const modern = ['overdueEnabled', 'overdueFrequencyDays', 'consolidatedSubject', 'consolidatedBody']
     .some((field) => Object.hasOwn(input, field));
-  if (modern) {
-    if (!(await loadReminderSettings(executor)).consolidationReady) {
-      throw new ServerPersistenceError('MUTATION_FAILED', 'Birleştirilmiş hatırlatma ayarları için 0021 veritabanı yükseltmesini uygulayın.', { status: 503 });
-    }
+  const { consolidationReady } = await loadReminderSettings(executor);
+  if (modern && !consolidationReady) {
+    throw new ServerPersistenceError('MUTATION_FAILED', 'Birleştirilmiş hatırlatma ayarları için 0021 veritabanı yükseltmesini uygulayın.', { status: 503 });
+  }
+  if (consolidationReady) {
     const consolidatedBody = input.consolidatedBody == null ? null : sanitizeReminderFragment(input.consolidatedBody || DEFAULT_CONSOLIDATED_BODY);
     if (input.consolidatedBody != null && consolidatedBody == null) {
       throw new ServerPersistenceError('MUTATION_FAILED', 'Birleştirilmiş e-posta şablonu en fazla 65.536 karakter olabilir.');
@@ -179,12 +190,9 @@ export async function saveReminderSettings(executor, actorSicil, input = {}) {
       ? null : (String(input.consolidatedSubject).replace(/[\r\n]+/g, ' ').trim().slice(0, 400) || DEFAULT_CONSOLIDATED_SUBJECT));
     request.input('consolidatedBody', sql.NVarChar(sql.MAX), consolidatedBody);
   }
-  const result = await request.query(modern ? CONSOLIDATED_SETTINGS_UPSERT_SQL : REMINDER_SETTINGS_UPSERT_SQL);
-
-  // Okunamayan sonuç ÇAKIŞMA sayılır: 1 varsaymak, kaybolan bir güncellemeyi
-  // yöneticiye "kaydedildi" diye bildiriyordu.
-  const affected = Number(result?.recordset?.[0]?.AffectedRows ?? 0);
-  if (!affected) {
+  const result = await request.query(consolidationReady ? CONSOLIDATED_SETTINGS_UPSERT_SQL : REMINDER_SETTINGS_UPSERT_SQL);
+  const saved = result?.recordset?.[0];
+  if (!saved) {
     throw new ServerPersistenceError(
       'VERSION_CONFLICT',
       'Hatırlatma yapılandırması başka bir yönetici tarafından güncellendi. Sayfayı yenileyip değişikliğinizi yeniden uygulayın.',
@@ -192,7 +200,7 @@ export async function saveReminderSettings(executor, actorSicil, input = {}) {
     );
   }
 
-  return { ...settings, subject, body };
+  return reminderSettingsFromRow(saved);
 }
 
 /** Hatırlatma için gereken görev alanları. */
@@ -295,7 +303,8 @@ export async function claimAutomaticReminder(executor, {
   actorSicil = null,
   staleMinutes = ABANDONED_CLAIM_MINUTES,
   expectedSettingsVersion,
-  reclaimOnly = false
+  reclaimOnly = false,
+  claimCode = null
 }) {
   const request = executor.request();
   request.input('taskId', sql.UniqueIdentifier, taskId);
@@ -303,6 +312,7 @@ export async function claimAutomaticReminder(executor, {
   request.input('slotKey', sql.NVarChar(200), slotKey);
   request.input('actorSicil', sql.Int, actorSicil);
   request.input('reclaimOnly', sql.Bit, reclaimOnly);
+  request.input('claimCode', sql.VarChar(60), claimCode);
   request.input('expectedSettingsVersion', sql.VarBinary(8), decodeRowVersion(expectedSettingsVersion));
   request.input('checkSettingsVersion', sql.Bit, expectedSettingsVersion !== undefined);
   request.input('staleMinutes', sql.Int, Math.max(1, Math.trunc(Number(staleMinutes) || ABANDONED_CLAIM_MINUTES)));
@@ -448,8 +458,11 @@ export async function resumeManualReminder(executor, taskId, actorSicil, consoli
   return row ? { logId: row.TaskReminderLogId } : null;
 }
 
-export async function deferReminderLog(executor, logId) {
+export async function deferReminderLog(executor, logId, { taskId = null, slotKey = null, claimCode = null } = {}) {
   const request = executor.request();
   request.input('logId', sql.BigInt, logId);
+  request.input('taskId', sql.UniqueIdentifier, taskId);
+  request.input('slotKey', sql.NVarChar(200), slotKey);
+  request.input('claimCode', sql.VarChar(60), claimCode);
   await request.query(REMINDER_DEFER_SQL);
 }

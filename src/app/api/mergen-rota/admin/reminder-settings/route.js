@@ -9,6 +9,7 @@ import { withRouteObservability } from '../../../../../server/observability/obse
 import { boundedExecutor, probeDeadline, raceWithSignal } from '../../../../../server/observability/boundedExecution.js';
 import { assertReminderAdmin } from '../../../../../server/reminders/reminderAccess.js';
 import { readBoundedJsonBody } from '../../../../../server/http/boundedJsonBody.js';
+import { outlookApplicationLink } from '../../../../../server/outlook/outlookConfig.js';
 import { probeSmtp } from '../../../../../server/observability/healthProbes.js';
 import { INTEGRATIONS, history as integrationHistory } from '../../../../../server/observability/integrationsService.js';
 import { sendReminderSelfTest, simulateReminderRun } from '../../../../../server/reminders/consolidatedReminderService.js';
@@ -38,7 +39,7 @@ function reminderOperationalSettings(settings) {
   return { automaticEnabled, overdueEnabled, rowVersion: rowVersion ?? null };
 }
 
-function settingsResponse(settings, history) {
+function settingsResponse(settings) {
   return {
     settings: {
       automaticEnabled: settings.automaticEnabled,
@@ -64,7 +65,7 @@ function settingsResponse(settings, history) {
     smtpConfigured: isSmtpConfigured(),
     schemaReady: settings.schemaReady !== false,
     consolidationReady: Boolean(settings.consolidationReady),
-    history
+    deliveryLinksConfigured: Boolean(outlookApplicationLink())
   };
 }
 
@@ -76,16 +77,16 @@ async function handleLoadReminderSettings(request) {
     const settings = await loadReminderSettings(pool);
     const query = new URLSearchParams(request?.url ? new URL(request.url).search : '');
     const statusOnly = query.get('durum') === '1';
-    const operations = settings.consolidationReady ? await loadReminderOperations(pool, {
+    const operations = statusOnly && settings.consolidationReady ? await loadReminderOperations(pool, {
       page: query.get('sayfa'), trigger: query.get('tetikleyici'), cursor: query.get('imlec'), settings
     }) : null;
-    const history = operations ? [] : await loadReminderHistory(pool, 20);
+    const history = statusOnly && !settings.consolidationReady ? await loadReminderHistory(pool, 20) : [];
     const smtp = { ...probeSmtp(), problem: smtpConfigurationProblem(), ...integrationHistory(INTEGRATIONS.SMTP) };
     const schedulerKeyConfigured = Boolean(process.env.MERGEN_ROTA_REMINDER_CRON_SECRET?.trim());
     return Response.json({
       ...(statusOnly ? { history, smtpConfigured: isSmtpConfigured(),
         schemaReady: settings.schemaReady !== false, consolidationReady: Boolean(settings.consolidationReady),
-        policies: reminderOperationalSettings(settings) } : settingsResponse(settings, history)),
+        policies: reminderOperationalSettings(settings) } : settingsResponse(settings)),
       operations, smtp, schedulerKeyConfigured
     }, {
       headers: { 'cache-control': 'no-store' }
@@ -111,9 +112,8 @@ async function handleSaveReminderSettings(request) {
       throw new ServerPersistenceError('MUTATION_FAILED', 'Geçerli bir yapılandırma gönderilmelidir.', { status: 400 });
     }
     const saved = await saveReminderSettings(pool, actor.sicil, body);
-    const settings = await loadReminderSettings(pool);
     return Response.json(
-      { ...settingsResponse(settings, await loadReminderHistory(pool, 20)), saved: true, appliedSubject: saved.subject },
+      { ...settingsResponse(saved), saved: true, appliedSubject: saved.subject },
       { headers: { 'cache-control': 'no-store' } }
     );
   } catch (error) {
@@ -138,6 +138,7 @@ export const POST = withRouteObservability('api.admin.reminder-settings.action',
       assertReminderAdmin(actor);
       const body = await readBoundedJsonBody(request, {
         maxBytes: 512,
+        signal: budget.signal,
         sizeMessage: 'Hatırlatma işlemi isteği çok büyük.',
         invalidMessage: 'Geçerli bir hatırlatma işlemi gönderin.'
       });
@@ -150,8 +151,11 @@ export const POST = withRouteObservability('api.admin.reminder-settings.action',
       return response({ ...result, reminders: result }, result.ok ? 200 : result.reason === 'SETTINGS_CHANGED' ? 409 : 503);
     }
     if (body?.action === 'simulate' || body?.action === 'test-self') {
-      const settings = await loadReminderSettings(pool);
-      const result = body.action === 'simulate' ? await simulateReminderRun(pool, settings) : await sendReminderSelfTest(pool, actor, settings);
+      const { signal } = budget;
+      const settings = await loadReminderSettings(boundedExecutor(pool, signal));
+      const result = await raceWithSignal(() => body.action === 'simulate'
+        ? simulateReminderRun(pool, settings, new Date(), signal)
+        : sendReminderSelfTest(pool, actor, settings, signal), signal);
       const status = result.ok ? 200 : result.reason === 'SELF_TEST_BLOCKED' ? 429
         : ['REMINDER_RUN_LIMIT', 'NO_RECIPIENTS', 'REMINDER_RENDER_TOO_LARGE', 'REMINDER_TEMPLATE_TOO_LARGE'].includes(result.reason)
           ? 422 : 503;

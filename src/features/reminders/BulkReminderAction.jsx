@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { MAX_MANUAL_REMINDER_TASKS } from '../../domain/reminders/reminderPolicy.js';
 import { useTaskActions } from '../../state/hooks';
@@ -24,12 +24,19 @@ export function BulkReminderAction({ tasks }) {
     return () => controller.abort();
   }, [availabilityAttempt]);
   const available = availability?.ok === true && availability.consolidationReady === true;
-  const hint = !availability ? 'Toplu hatırlatma kullanılabilirliği denetleniyor…'
+  const ids = tasks.map(({ id }) => id).sort();
+  const selectionKey = JSON.stringify(ids);
+  const currentSelection = useRef(selectionKey);
+  useLayoutEffect(() => {
+    currentSelection.current = selectionKey;
+    return () => { currentSelection.current = null; };
+  }, [selectionKey]);
+  const limitExceeded = ids.length > MAX_MANUAL_REMINDER_TASKS;
+  const availabilityHint = !availability ? 'Toplu hatırlatma kullanılabilirliği denetleniyor…'
     : !availability.ok ? 'Toplu hatırlatma kullanılabilirliği doğrulanamadı.'
       : !available ? 'Toplu hatırlatma için 0021 veritabanı yükseltmesi gerekir.' : null;
-  const ids = tasks.map(({ id }) => id).sort();
-  const changed = selection && JSON.stringify(ids) !== JSON.stringify(selection);
-  const limitExceeded = ids.length > MAX_MANUAL_REMINDER_TASKS;
+  const limitHint = limitExceeded ? `En fazla ${MAX_MANUAL_REMINDER_TASKS} görev seçebilirsiniz.` : null;
+  const changed = selection && selectionKey !== JSON.stringify(selection);
   const close = () => setSelection(null);
   const send = async () => {
     if (!selection || changed || busy || !available) return;
@@ -38,6 +45,10 @@ export function BulkReminderAction({ tasks }) {
       const saved = await Promise.all(selection.map((id) => flushTaskEdits(id)));
       if (saved.some((item) => item?.ok === false)) {
         setResult({ type: 'error', text: 'Görev değişiklikleri kaydedilemedi. Hatırlatmalar gönderilmedi.' });
+        return;
+      }
+      if (currentSelection.current !== selectionKey) {
+        setResult({ type: 'warning', text: 'Görev seçimi değişti. Gönderim için güncel seçimi onaylayın.' });
         return;
       }
       setResult(deliveryRunMessage(await sendBulkTaskRemindersRequest(selection)));
@@ -51,12 +62,12 @@ export function BulkReminderAction({ tasks }) {
   return (
     <>
       <button type="button" className="btn sm" ref={button} disabled={limitExceeded || busy || !available}
-        aria-describedby={hint ? hintId : undefined} title={limitExceeded ? `En fazla ${MAX_MANUAL_REMINDER_TASKS} görev seçebilirsiniz.` : 'Seçili görevler için hatırlatma gönder'}
+        aria-describedby={availabilityHint || limitHint ? hintId : undefined} title="Seçili görevler için hatırlatma gönder"
         onClick={() => { setResult(null); setSelection(ids); }}>
         <Icons.Mail size={14} aria-hidden="true" /> Hatırlatma Gönder
       </button>
-      {hint && <p id={hintId} className="tasks-bulk-hint" role="status">{hint}</p>}
-      {availability?.ok === false && <button type="button" className="btn sm" onClick={() => {
+      {(availabilityHint || limitHint) && <p id={hintId} className="tasks-bulk-hint" role="status">{[availabilityHint, limitHint].filter(Boolean).join(' ')}</p>}
+      {availability && !available && <button type="button" className="btn sm" onClick={() => {
         setAvailability(null);
         setAvailabilityAttempt((attempt) => attempt + 1);
       }}>Kullanılabilirliği yeniden denetle</button>}

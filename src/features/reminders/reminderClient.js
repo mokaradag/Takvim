@@ -2,14 +2,20 @@ import { requestJson } from '../shared/jsonRequest.js';
 
 const settingsPath = '/api/mergen-rota/admin/reminder-settings';
 
+function requireReminderResult(response, valid) {
+  if (!response.ok || valid) return response;
+  return { ok: false, code: 'INVALID_RESPONSE', message: 'Sunucu yanıtı doğrulanamadı. İşlemin sonucunu yeniden denetleyin.' };
+}
+
 export function sendTaskReminderRequest(taskId) {
   return requestJson(`/api/mergen-rota/tasks/${encodeURIComponent(taskId)}/reminder`, { method: 'POST' });
 }
 
 const bulkPath = '/api/mergen-rota/reminders/bulk';
 
-export function loadBulkReminderAvailability(options = {}) {
-  return requestJson(bulkPath, { method: 'GET' }, options);
+export async function loadBulkReminderAvailability(options = {}) {
+  const response = await requestJson(bulkPath, { method: 'GET' }, options);
+  return requireReminderResult(response, typeof response.consolidationReady === 'boolean');
 }
 
 export function sendBulkTaskRemindersRequest(taskIds) {
@@ -29,14 +35,17 @@ export function loadReminderOperationsRequest(page = 1, trigger = '', { cursor, 
   return requestJson(`${settingsPath}?${query}`, { method: 'GET' }, options);
 }
 
-export function saveReminderSettingsRequest(settings) {
-  return requestJson(settingsPath, { method: 'PUT', body: JSON.stringify(settings) });
+export async function saveReminderSettingsRequest(settings) {
+  const response = await requestJson(settingsPath, { method: 'PUT', body: JSON.stringify(settings) });
+  return requireReminderResult(response, response.saved === true && response.settings && Object.hasOwn(response.settings, 'rowVersion'));
 }
 
-export function runReminderActionRequest(action, settingsVersion) {
-  return requestJson(settingsPath, {
+export async function runReminderActionRequest(action, settingsVersion) {
+  const response = await requestJson(settingsPath, {
     method: 'POST', body: JSON.stringify({ action, ...(action === 'deliver' ? { confirmDelivery: true, settingsVersion } : {}) })
   }, { timeoutMs: action === 'deliver' ? 110000 : 40000 });
+  if (action === 'test-self') return requireReminderResult(response, response.status === 'SENT');
+  return response;
 }
 
 export function runAutomaticRemindersRequest(settingsVersion) {

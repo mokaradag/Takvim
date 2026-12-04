@@ -254,6 +254,7 @@ export function ReminderSettingsView() {
       setMode(response.consolidationReady ? 'consolidated' : 'individual');
       setLoadError(null);
       setReloadRequired(false);
+      setMessage(null);
       setSimulation(null);
     } else setLoadError(response.message || 'Hatırlatma ayarları alınamadı.');
     setLoading(false);
@@ -457,6 +458,9 @@ export function ReminderSettingsView() {
                 {previewScenarios.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </div>
+            {consolidated && status.deliveryLinksConfigured === false && <p className="muted reminder-note">
+              Önizlemedeki bağlantılar örnektir. Uygulama adresi yapılandırılmadığı için gönderilen e-postalarda görev ve uygulama bağlantıları yer almaz.
+            </p>}
             {preview.ok === false ? <p className="reminder-message error" role="alert">Şablon önizlemesi üretilemedi. İçeriğin boyutunu gözden geçirin.</p> : (
               <><p className="reminder-preview-subject"><strong>Konu</strong> {preview.subject}</p>
                 <iframe sandbox="" title="E-posta önizlemesi" srcDoc={preview.html} /></>

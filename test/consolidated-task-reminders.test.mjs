@@ -2,7 +2,7 @@ import test from 'node:test';
 import net from 'node:net';
 import assert from 'node:assert/strict';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
-import { deliveryFixture } from './helpers/consolidatedReminderFixture.mjs';
+import { deliveryFixture, reminderOccurrenceKey } from './helpers/consolidatedReminderFixture.mjs';
 import {
   evaluateConsolidatedReminder, normalizeReminderSettings, reminderCalendarTiming
 } from '../src/domain/reminders/reminderPolicy.js';
@@ -145,7 +145,8 @@ test('altı binden fazla işlenmiş görev yeni gecikmeyi veya yaklaşan görevi
   const fresh = task(6002, '2026-11-29');
   const dueToday = task(6003, '2026-12-03');
   const fixture = deliveryFixture({
-    upcoming: [dueToday], overdue: [...previous, fresh], processed: new Set(previous.map(({ id: taskId }) => taskId)),
+    upcoming: [dueToday], overdue: [...previous, fresh], processed: new Set(previous.map((item) =>
+      reminderOccurrenceKey(item.id, 1, evaluateConsolidatedReminder(item, activeSettings, NOW).slotKey))),
     recipients: [...previous, fresh, dueToday].map((item) => member(item, 1))
   });
   const plan = await simulateReminderRun(fixture.pool, activeSettings, NOW);
@@ -812,4 +813,81 @@ test('birleştirilmiş girişin bozuk tablo etiketleri üretilen görev tablosun
   assert.equal(intro.rows[0].cells[1].textContent, 'İkinci hücre');
   assert.doesNotMatch(intro.textContent, /Deneme görevi/);
   assert.match(document.body.textContent, /Deneme görevi 1/);
+});
+
+test('150 görev sınırında karma özete sığan görevler birlikte gönderilir', async () => {
+  const upcoming = Array.from({ length: 150 }, (_, index) => task(index + 1, '2026-12-04'));
+  const overdue = task(151);
+  const fixture = deliveryFixture({
+    upcoming, overdue: [overdue], recipients: [...upcoming, overdue].map((item) => member(item, 1))
+  });
+  const settings = { ...activeSettings, consolidatedSubject: '{{summary}}'.repeat(26) };
+  const simulation = await simulateReminderRun(fixture.pool, settings, NOW);
+  assert.equal(simulation.expectedEmails, 1);
+  assert.equal(simulation.deferred, 1);
+  const result = await deliverConsolidatedReminders(fixture.pool, settings, runOptions(fixture));
+  assert.equal(result.emailsSent, 1);
+  assert.equal(result.tasksSent, 150);
+  assert.equal(result.deferred, 1);
+  assert.match(fixture.captured[0].text, /Deneme görevi 151/);
+});
+
+test('bir saatlik pencere İstanbul öğleninde yarını sorgulamadan termin gününü tarar', async () => {
+  const sameDay = task(1, '2026-12-03');
+  const nextDay = task(2, '2026-12-04');
+  const fixture = deliveryFixture({
+    upcoming: [nextDay, sameDay], recipients: [member(nextDay, 1), member(sameDay, 1)]
+  });
+  const settings = { ...activeSettings, ...normalizeReminderSettings({ automaticEnabled: true, windowValue: 1, windowUnit: 'hour' }) };
+  const result = await simulateReminderRun(fixture.pool, settings, new Date('2026-12-03T08:00:00Z'));
+  assert.equal(result.evaluated, 1);
+  assert.equal(result.eligibleTasks, 1);
+  assert.equal(result.expectedEmails, 1);
+});
+
+test('sayfalar arasında sırası değişen görev yalnız bir kez sayılır', async () => {
+  const upcoming = Array.from({ length: 501 }, (_, index) => task(index + 1, '2026-12-04'));
+  const taskAttempts = new Map();
+  const fixture = deliveryFixture({
+    upcoming, recipients: upcoming.map((item) => member(item, 1)), taskAttempts,
+    onCandidates: (_late, { cursorId }) => {
+      if (cursorId) taskAttempts.set(upcoming[0].id, '2026-12-03T01:00:00.000Z');
+    }
+  });
+  const result = await simulateReminderRun(fixture.pool, activeSettings, NOW);
+  assert.equal(result.evaluated, 501);
+  assert.equal(result.eligibleTasks, 501);
+  assert.equal(result.deliverableTasks, 501);
+  assert.equal(result.associations, 501);
+});
+
+test('işlenmiş görev başka Sicile ait eşleşmeyi engellemez', async () => {
+  const overdue = task(1);
+  const slot = evaluateConsolidatedReminder(overdue, activeSettings, NOW).slotKey;
+  const fixture = deliveryFixture({
+    overdue: [overdue], recipients: [member(overdue, 1), member(overdue, 2)],
+    processed: new Set([reminderOccurrenceKey(overdue.id, 1, slot)])
+  });
+  const result = await deliverConsolidatedReminders(fixture.pool, activeSettings, runOptions(fixture));
+  assert.equal(result.alreadyProcessed, 1);
+  assert.equal(result.emailsSent, 1);
+  assert.deepEqual(fixture.captured.map(({ to }) => to), [['2@example.test']]);
+});
+
+test('ilk aday sayfası sorumlusuz ve tamamlanmış eski işlerden önce denenmemiş görevi içerir', async () => {
+  const skipped = Array.from({ length: 1000 }, (_, index) => task(index + 1, '2026-12-03'));
+  const fresh = task(1001, '2026-12-03');
+  const legacy = new Map(skipped.slice(0, 500).map(({ id }) => [id, {
+    LegacyStatus: 'SENT', LegacyCreatedAt: '2026-12-03T01:00:00.000Z', LegacyCompletedAt: '2026-12-03T01:00:01.000Z'
+  }]));
+  const fixture = deliveryFixture({
+    upcoming: [...skipped, fresh], legacy,
+    recipients: [...skipped.slice(0, 500), fresh].map((item) => member(item, 1)),
+    onCandidates: (_late, { cursorId }) => { if (cursorId) throw new Error('Sonraki sayfa alınamadı.'); }
+  });
+  const settings = { ...activeSettings, overdueEnabled: false };
+  const result = await deliverConsolidatedReminders(fixture.pool, settings, runOptions(fixture));
+  assert.equal(result.scanIncomplete, true);
+  assert.equal(result.emailsSent, 1);
+  assert.match(fixture.captured[0].text, /Deneme görevi 1001/);
 });

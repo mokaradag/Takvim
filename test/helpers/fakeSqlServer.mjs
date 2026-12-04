@@ -50,6 +50,10 @@ function nextVersion() {
   return buffer;
 }
 
+function legacyDeliveryActive(code) {
+  return ['ABANDONED', 'DELIVERY_IN_PROGRESS'].includes(code) || code?.startsWith('ABANDONED:');
+}
+
 function sameVersion(left, right) {
   if (!Buffer.isBuffer(left) || !Buffer.isBuffer(right)) return false;
   return left.equals(right);
@@ -297,6 +301,7 @@ export function createFakeDatabase(seed = {}) {
     reminderSettings: seed.reminderSettings === null
       ? null
       : (seed.reminderSettings ? { RowVersion: nextVersion(), ...seed.reminderSettings } : undefined),
+    reminderConsolidationReady: Boolean(seed.reminderConsolidationReady ?? seed.reminderSettings?.ConsolidationReady),
     reminderMessages: (seed.reminderMessages || []).map((entry) => ({ ...entry })),
     taskReminderLog: (seed.taskReminderLog || []).map((entry, index) => ({
       TaskReminderLogId: index + 1,
@@ -1783,9 +1788,9 @@ function runQuery(db, statement, params, { database }) {
       throw error;
     }
     // İyimser kilit: satır sürümü verilmişse ve eşleşmiyorsa hiçbir alan yazılmaz.
-    if (db.reminderSettings && params.rowVersion != null
-      && !sameVersion(db.reminderSettings.RowVersion, params.rowVersion)) {
-      return result([[{ AffectedRows: 0 }]]);
+    if (params.checkRowVersion && (db.reminderSettings
+      ? !sameVersion(db.reminderSettings.RowVersion, params.rowVersion) : params.rowVersion != null)) {
+      return result([[]]);
     }
     const existing = db.reminderSettings;
     db.reminderSettings = {
@@ -1807,7 +1812,7 @@ function runQuery(db, statement, params, { database }) {
       db.reminderSettings.ConsolidatedSubjectTemplate = params.consolidatedSubject ?? existing?.ConsolidatedSubjectTemplate ?? null;
       db.reminderSettings.ConsolidatedBodyTemplate = params.consolidatedBody ?? existing?.ConsolidatedBodyTemplate ?? null;
     }
-    return result([[{ AffectedRows: 1 }]]);
+    return result([[{ ...db.reminderSettings, SettingsId: 1, ConsolidationReady: sqlText.includes('OverdueEnabled') }]]);
   }
   if (sqlText.includes('OUTER APPLY (SELECT TOP (1) * FROM dbo.MR_ReminderSettings')) {
     if (db.reminderSchemaMissing) {
@@ -1815,7 +1820,9 @@ function runQuery(db, statement, params, { database }) {
       error.number = 208;
       throw error;
     }
-    return result([[db.reminderSettings ? { SettingsId: 1, ...db.reminderSettings } : { SettingsId: null }]]);
+    const settings = db.reminderSettings;
+    return result([[{ SettingsId: settings ? 1 : null, ...settings,
+      ConsolidationReady: settings?.ConsolidationReady ?? db.reminderConsolidationReady }]]);
   }
   if (sqlText.includes('FROM dbo.MR_Tasks t') && sqlText.includes('p.ProjectCode, p.ProjectName') && sqlText.includes('WHERE t.TaskId = @taskId')) {
     const task = db.tasks.find((entry) => sameGuid(entry.TaskId, params.taskId));
@@ -1914,14 +1921,14 @@ function runQuery(db, statement, params, { database }) {
       // yeniden denenebilir olmalıdır.
       const staleMinutes = Math.max(1, Number(params.staleMinutes) || 30);
       const staleBefore = Date.now() - (staleMinutes * 60000);
-      const active = existing.CompletedAt == null || ['ABANDONED', 'DELIVERY_IN_PROGRESS'].includes(existing.FailureCode);
+      const active = existing.CompletedAt == null || legacyDeliveryActive(existing.FailureCode);
       const abandoned = existing.Status === 'PENDING' && (
         (active && Date.parse(existing.CompletedAt || existing.CreatedAt) < staleBefore)
         || (existing.CompletedAt != null && existing.FailureCode === 'RECIPIENTS_PENDING'));
       if (!abandoned) return result([[{ TaskReminderLogId: null }]]);
       existing.Status = 'PENDING';
       existing.RequestedBySicil = params.actorSicil ?? null;
-      existing.FailureCode = 'ABANDONED';
+      existing.FailureCode = params.claimCode ?? 'ABANDONED';
       const now = new Date().toISOString();
       if (!params.reclaimOnly) existing.CreatedAt = now;
       existing.CompletedAt = params.reclaimOnly ? now : null;
@@ -2006,9 +2013,11 @@ function runQuery(db, statement, params, { database }) {
     return result([[{ TaskReminderLogId: entry.TaskReminderLogId }]]);
   }
   if (sqlText.includes("SET CompletedAt = SYSUTCDATETIME(), FailureCode = 'RECIPIENTS_PENDING'")) {
-    const entry = db.taskReminderLog.find((row) => row.TaskReminderLogId === Number(params.logId));
+    const entry = db.taskReminderLog.find((row) => row.TaskReminderLogId === Number(params.logId)
+      || (params.claimCode && row.FailureCode === params.claimCode && row.ReminderKind === 'AUTOMATIC'
+        && sameGuid(row.TaskId, params.taskId) && row.SlotKey === params.slotKey));
     if (entry?.Status === 'PENDING' && (entry.CompletedAt == null ||
-      (entry.ReminderKind === 'AUTOMATIC' && ['ABANDONED', 'DELIVERY_IN_PROGRESS'].includes(entry.FailureCode)))) {
+      (entry.ReminderKind === 'AUTOMATIC' && legacyDeliveryActive(entry.FailureCode)))) {
       entry.CompletedAt = new Date().toISOString(); entry.FailureCode = 'RECIPIENTS_PENDING';
     }
     return result([[]]);
@@ -2026,7 +2035,7 @@ function runQuery(db, statement, params, { database }) {
         entry.RecipientCount = params.recipientCount ?? 0;
         entry.RecipientDigest = params.recipientDigest ?? null;
       }
-      const leased = entry.ReminderKind === 'AUTOMATIC' && ['ABANDONED', 'DELIVERY_IN_PROGRESS'].includes(entry.FailureCode);
+      const leased = entry.ReminderKind === 'AUTOMATIC' && legacyDeliveryActive(entry.FailureCode);
       entry.FailureCode = params.failureCode ?? null;
       entry.CompletedAt = params.active ? (leased ? entry.CompletedAt : null) : new Date().toISOString();
     }

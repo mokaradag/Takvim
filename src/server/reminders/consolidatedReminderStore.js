@@ -2,9 +2,8 @@ import 'server-only';
 import { snapshotOperations } from '../observability/telemetryRegistry.js';
 import { sql } from '../db/pool.js';
 import { canonicalActualId } from '../../domain/identity/actualId.js';
-import { businessDate } from '../../domain/calendar/businessDate.js';
 import { safeReminderFailureCode } from '../../domain/reminders/reminderRunOutcome.js';
-import { normalizeReminderSettings } from '../../domain/reminders/reminderPolicy.js';
+import { normalizeReminderSettings, reminderBusinessClock } from '../../domain/reminders/reminderPolicy.js';
 import { decodeRowVersion } from './reminderStore.js';
 import { readRecipientProgress } from './reminderRecipientProgress.js';
 import {
@@ -49,8 +48,9 @@ async function rows(request, statement) {
 export async function loadConsolidatedCandidates(executor, settings, now, overdue, cursor) {
   const request = executor.request();
   request.input('limit', sql.Int, REMINDER_CANDIDATE_PAGE_SIZE);
-  request.input('businessDate', sql.Date, businessDate(now));
-  request.input('horizonDays', sql.Int, Math.ceil(settings.windowMinutes / 1440) + 1);
+  const clock = reminderBusinessClock(now);
+  request.input('businessDate', sql.Date, clock.today);
+  request.input('horizonDays', sql.Int, Math.floor((settings.windowMinutes + clock.minuteOfDay) / 1440));
   request.input('asOf', sql.DateTime2(3), now);
   request.input('cursorDate', sql.Date, cursor?.targetFinish ?? null);
   request.input('cursorId', sql.UniqueIdentifier, cursor?.id ?? null);
@@ -204,7 +204,7 @@ function historyCursor(value, selected) {
 
 function historyEntry(row) {
   const recipientCount = Number(row.RecipientCount) || 0;
-  const recordedAcceptances = row.Status === 'FAILED' ? 0 : recipientCount;
+  const recordedAcceptances = row.Status === 'FAILED' && row.FailureCode !== 'RECIPIENTS_EXPIRED' ? 0 : recipientCount;
   const progress = readRecipientProgress(row.RecipientDigest, recordedAcceptances);
   const legacy = row.TriggerCode === 'INDIVIDUAL' || row.TriggerCode === 'LEGACY';
   const acceptedCount = Math.max(recordedAcceptances, progress?.states.filter((state) => state === '2').length || 0);
@@ -245,7 +245,7 @@ export async function loadReminderOperations(executor, { page = 1, trigger = nul
   const request = executor.request();
   const policy = normalizeReminderSettings(settings);
   request.input('legacyWindowMinutes', sql.Int, policy.windowMinutes);
-  request.input('legacyFrequencyMinutes', sql.Int, policy.frequencyMinutes);
+  request.input('legacyFrequencyMinutes', sql.BigInt, policy.frequencyMinutes);
   request.input('trigger', sql.VarChar(12), selected);
   request.input('offset', sql.Int, offset);
   request.input('take', sql.Int, HISTORY_PAGE_SIZE + 1);

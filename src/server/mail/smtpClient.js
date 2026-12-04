@@ -21,6 +21,7 @@ import { buildMimeMessage, dotStuff, isValidEmailAddress } from './mimeMessage.j
 
 /** AUTH PLAIN ayracı (RFC 4616): kullanıcı ve parola NUL ile ayrılır. */
 const NUL = String.fromCharCode(0);
+const SMTP_QUIT_WAIT_MS = 1000;
 
 export class SmtpError extends Error {
   constructor(code, message, { statusCode = null, cause = null } = {}) {
@@ -337,7 +338,7 @@ export async function verifySmtpConnection(config, { signal = null } = {}) {
         description: 'EHLO (TLS sonrası)'
       });
     }
-    await dialogue.command('QUIT', { expect: [221], description: 'QUIT' }).catch(() => null);
+    await dialogue.command('QUIT', { expect: [221], description: 'QUIT', waitMs: Math.min(config.timeoutMs, SMTP_QUIT_WAIT_MS) }).catch(() => null);
     return {
       greetingCode: greeting.code,
       startTls: Boolean(config.useStartTls),
@@ -426,7 +427,7 @@ export async function sendSmtpMail(config, message) {
       secureChannel: Boolean(config.useStartTls),
       allowInsecureAuth: Boolean(config.allowInsecureAuth)
     });
-    await dialogue.command(`MAIL FROM:<${config.from}>`, { description: 'MAIL FROM' });
+    await dialogue.command(`MAIL FROM:<${config.from}>`, { code: 'SMTP_SENDER_REJECTED', description: 'MAIL FROM' });
     // Alıcı çözümü kısmi sorunlarla sürdüğü gibi SMTP de sürer: kapatılmış tek
     // bir kutu, öteki sorumluların hatırlatmayı almasını engellemez.
     const acceptedRecipients = [];
@@ -437,16 +438,20 @@ export async function sendSmtpMail(config, message) {
         .catch((error) => {
           // Durum kodu yoksa bu oturum sürdürülmez. Çağıran, alıcı
           // yanıtındaki süre aşımını genel bağlantı hatasından ayırabilir.
-          if (error instanceof SmtpError && error.statusCode != null) return error;
-          if (error instanceof SmtpError && error.code === 'SMTP_TIMEOUT' && !signal?.aborted) error.recipientTimeout = true;
+          if (error instanceof SmtpError && error.statusCode != null && error.statusCode !== 421) return error;
+          if (error instanceof SmtpError && ['SMTP_TIMEOUT', 'SMTP_CONNECTION_FAILED'].includes(error.code) && !signal?.aborted) {
+            error.recipientInterrupted = true;
+            if (error.code === 'SMTP_TIMEOUT') error.recipientTimeout = true;
+          }
           throw error;
         });
       if (outcome instanceof SmtpError) rejectedRecipients.push({ address, statusCode: outcome.statusCode });
       else acceptedRecipients.push(address);
     }
     if (!acceptedRecipients.length) {
+      const temporary = rejectedRecipients.find(({ statusCode }) => statusCode >= 400 && statusCode < 500);
       throw new SmtpError('SMTP_NO_RECIPIENTS', 'Sunucu hiçbir alıcı adresini kabul etmedi.', {
-        statusCode: rejectedRecipients[0]?.statusCode ?? null
+        statusCode: temporary?.statusCode ?? rejectedRecipients[0]?.statusCode ?? null
       });
     }
     await dialogue.command('DATA', { expect: [354], description: 'DATA' });
@@ -459,8 +464,9 @@ export async function sendSmtpMail(config, message) {
     }
     const outcome = { accepted: acceptedRecipients, rejected: rejectedRecipients, messageId, acceptedAt: new Date() };
     // DATA kabulü kaydedilirken QUIT yanıtı kısa bir süre bağımsız beklenir.
-    const quit = dialogue.command('QUIT', { expect: [221], description: 'QUIT', waitMs: Math.min(config.timeoutMs, 1000) });
-    void closeAcceptedSession(socket, dialogue, quit);
+    const quit = dialogue.command('QUIT', { expect: [221], description: 'QUIT', waitMs: Math.min(config.timeoutMs, SMTP_QUIT_WAIT_MS) });
+    const closed = closeAcceptedSession(socket, dialogue, quit);
+    if (message.waitForClose) await closed;
     socket = null;
     dialogue = null;
     return outcome;

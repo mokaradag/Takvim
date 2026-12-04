@@ -24,6 +24,7 @@ const MAIL_ERROR_MESSAGES = Object.freeze({
   // `mailErrorMessage` ham hata metnine düşüyor ve kullanıcıya sunucu
   // yapılandırma değişkeninin adını (`SMTP_ALLOW_INSECURE_AUTH`) gösteriyordu.
   SMTP_INSECURE_AUTH: 'Şifrelenmemiş e-posta bağlantısında kimlik doğrulama yapılamaz.',
+  SMTP_SENDER_REJECTED: 'E-posta sunucusu gönderen adresini reddetti.',
   SMTP_SEND_FAILED: 'E-posta gönderilemedi.'
 });
 
@@ -66,7 +67,7 @@ export async function verifyMailConnection({ signal = null } = {}) {
  *   | {ok: false, code: string, message: string}>}
  *   Başarı YALNIZCA SMTP sunucusu iletiyi kabul ettiğinde bildirilir.
  */
-export async function sendMail({ to = [], subject = '', html = '', text = '', calendar = null, signal = null } = {}) {
+export async function sendMail({ to = [], subject = '', html = '', text = '', calendar = null, signal = null, waitForClose = false } = {}) {
   // Yapılandırma ÇÖZÜMLEMESİ de denetlenir: bozuk `SMTP_PORT`/`SMTP_TIMEOUT_MS`
   // değeri genel bir sunucu hatası olarak dışarı sızmaz, sözleşmedeki
   // `{ ok: false, code, message }` biçiminde döner.
@@ -76,15 +77,16 @@ export async function sendMail({ to = [], subject = '', html = '', text = '', ca
   }
   const config = getSmtpConfig();
   try {
-    const result = await sendSmtpMail(config, { to, subject, html, text, calendar, signal });
+    const result = await sendSmtpMail(config, { to, subject, html, text, calendar, signal, waitForClose });
     return { ok: true, accepted: result.accepted, rejected: result.rejected || [], messageId: result.messageId, acceptedAt: result.acceptedAt };
   } catch (error) {
     // Hata gövdesi kullanıcıya gider: kimlik bilgisi, parola ve ham yığın izi
     // asla taşınmaz.
-    const code = error instanceof SmtpError ? error.code : 'SMTP_SEND_FAILED';
     const status = error instanceof SmtpError ? error.statusCode : null;
+    const code = status === 421 ? 'SMTP_CONNECTION_FAILED' : error instanceof SmtpError ? error.code : 'SMTP_SEND_FAILED';
     return {
       ok: false, code, deliveryMayHaveEscaped: error?.deliveryMayHaveEscaped !== false,
+      ...(error?.recipientInterrupted === true ? { recipientInterrupted: true } : {}),
       ...(error?.recipientTimeout === true ? { recipientTimeout: true } : {}),
       ...(status != null ? { temporaryRejection: status >= 400 && status < 500 } : {}),
       message: mailErrorMessage(code, error?.message || MAIL_ERROR_MESSAGES.SMTP_SEND_FAILED)

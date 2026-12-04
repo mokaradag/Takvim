@@ -67,6 +67,20 @@ async function resolveTaskReminderRecipients(executor, taskId) {
   return { rows, ...resolveReminderRecipients(rows) };
 }
 
+function reminderAssigneeNames(rows) {
+  // Doğrudan görev sorumlusu kanonik görüntüde ortak sorumlu adını görebilir.
+  // Kullanıcı adı ve dizin kimliği dönüş seçeneği değildir.
+  const assigneeNames = [], seenSicils = new Set();
+  for (const row of rows) {
+    const sicil = String(row?.sicil ?? '').trim();
+    if (sicil && seenSicils.has(sicil)) continue;
+    if (sicil) seenSicils.add(sicil);
+    const name = String(row?.name || '').trim();
+    if (name) assigneeNames.push(name);
+  }
+  return assigneeNames;
+}
+
 /**
  * Tek bir görev için hatırlatma gönderir.
  *
@@ -109,21 +123,11 @@ export async function deliverTaskReminder(executor, {
     };
   }
 
-  // Doğrudan görev sorumlusu kanonik görüntüde ortak sorumlu adını görebilir.
-  // Kullanıcı adı ve dizin kimliği dönüş seçeneği değildir.
-  const assigneeNames = [], seenSicils = new Set();
-  for (const row of rows) {
-    const sicil = String(row?.sicil ?? '').trim();
-    if (sicil && seenSicils.has(sicil)) continue;
-    if (sicil) seenSicils.add(sicil);
-    const name = String(row?.name || '').trim();
-    if (name) assigneeNames.push(name);
-  }
   const values = buildReminderValues(task, {
-    assigneeNames,
+    assigneeNames: reminderAssigneeNames(rows),
     now
   });
-  const rendered = renderReminderEmail({ subject: settings.subject, body: settings.body }, values);
+  let rendered = renderReminderEmail({ subject: settings.subject, body: settings.body }, values);
   if (rendered.ok === false) {
     await finalizeLog(executor, logId, { status: 'FAILED', recipients: [], failureCode: rendered.code, preserveRecipients: reclaimed });
     return { ok: false, code: rendered.code, message: rendered.message, problems, warnings };
@@ -189,9 +193,19 @@ export async function deliverTaskReminder(executor, {
         const current = await revalidateLegacyRecipients(executor, task, settings, recovery, resolved);
         recoveryReason = current.reason;
         if (recoveryReason || exhausted()) break;
+        if (current.recipients.length > MAX_REMINDER_RECIPIENTS) {
+          recoveryReason = 'RECIPIENT_PROGRESS_LIMIT';
+          break;
+        }
         changedRecipients += skipRemovedRecipients(recipients, states, current.retained);
         binding = rebindRecipientProgress(recipients, states, current);
         if (states[index] === '3') continue;
+        rendered = renderReminderEmail({ subject: settings.subject, body: settings.body },
+          buildReminderValues(current.task, { assigneeNames: reminderAssigneeNames(current.rows), now: recovery.clockNow() }));
+        if (rendered.ok === false) {
+          recoveryReason = rendered.code;
+          break;
+        }
       }
       // Son belirsizlik taşımadan önce saklanır; süreç kaybı kabul edilmiş olabilecek iletiyi
       // otomatik yeniden gönderime dönüştüremez.
@@ -211,7 +225,7 @@ export async function deliverTaskReminder(executor, {
       if (recovery) recovery.budget.remaining -= 1;
       let sent;
       try {
-        sent = await send({ to: [email], subject: rendered.subject, html: rendered.html, text: rendered.text, signal });
+        sent = await send({ to: [email], subject: rendered.subject, html: rendered.html, text: rendered.text, signal, waitForClose: true });
       } catch {
         sent = { ok: false, code: 'SMTP_SEND_FAILED', deliveryMayHaveEscaped: true };
       }
@@ -306,6 +320,7 @@ export async function deliverTaskReminder(executor, {
     message: `Hatırlatma e-postası ${recipientCount} sorumluya gönderildi.`,
     problems,
     partial: problems.length > 0 || Boolean(failed) || changedRecipients > 0,
+    ...(failedThisRun ? { definitiveFailureCode: failed.code } : {}),
     warnings: audited
       ? warnings
       : [...warnings, 'Hatırlatma gönderildi; gönderim geçmişi kaydı güncellenemedi.']
@@ -351,13 +366,13 @@ async function revalidateLegacyRecipients(executor, task, settings, recovery, in
   try {
     const current = await loadReminderTask(executor, task.id);
     if (!current || current.projectId !== task.projectId) return { reason: 'TASK_CHANGED' };
-    const { recipients, resolved } = await resolveTaskReminderRecipients(executor, task.id);
+    const { recipients, resolved, rows } = await resolveTaskReminderRecipients(executor, task.id);
     const saved = await loadReminderSettings(executor);
     if (saved.rowVersion !== settings.rowVersion) return { reason: 'SETTINGS_CHANGED' };
     if (!matchesLegacySlot(current, saved, recovery)) return { reason: 'SLOT_CHANGED' };
     const assigned = new Set(resolved.map(assignmentKey));
     const retained = new Set(initial.filter((row) => assigned.has(assignmentKey(row))).map(({ email }) => email.toLowerCase()));
-    return { recipients, retained };
+    return { recipients, retained, task: current, rows };
   } catch (error) {
     if (recovery.signal.aborted) return { reason: 'REMINDER_RUN_TIMEOUT' };
     console.error('[reminders] eski alıcının durumu doğrulanamadı', { code: error?.code || error?.number || null });
@@ -540,7 +555,7 @@ export async function runAutomaticReminders(executor, {
   if (!settings.automaticEnabled) {
     return { ok: true, enabled: false, evaluated: 0, sent: 0, skipped: 0, failed: 0, partial: 0, results: [] };
   }
-  if (!mailConfigured) {
+  if (!mailConfigured && !recovery) {
     // Aralık SAHİPLENİLMEZ. SMTP yapılandırılmadan iddia edilen aralık kalıcı
     // olarak tüketilir; yapılandırma sonradan tamamlandığında o hatırlatma bir
     // daha gönderilemez ve uzun sıklıkta görev termine kadar hiç posta almaz.
@@ -582,6 +597,7 @@ export async function runAutomaticReminders(executor, {
       break;
     }
     if (recovery && recovery.signal.aborted) {
+      reason = 'REMINDER_RUN_TIMEOUT';
       deferFrom(index);
       break;
     }
@@ -622,6 +638,9 @@ export async function runAutomaticReminders(executor, {
     // hata satırı `PENDING` bırakırsa benzersiz aralık kısıtı, sorun giderilse
     // bile o aralığı sonsuza dek gönderilmiş sayar.
     let claimedLogId = null, reclaimed = false;
+    const slotKey = candidate.recoverySlotKey || evaluation.slotKey;
+    // SQL sonucu kaybolursa yalnız bu isteğin henüz SMTP'ye ulaşmamış sahipliği bırakılır.
+    const claimCode = recovery ? `ABANDONED:${randomUUID()}` : null;
     try {
       // Aralık ÖNCE sahiplenilir: aynı aralık için ikinci bir gönderim, tur
       // saatte bir çalışsa ya da ikinci bir uygulama örneği aynı anda başlasa
@@ -629,8 +648,9 @@ export async function runAutomaticReminders(executor, {
       const claim = await claimAutomaticReminder(executor, {
         taskId: candidate.id,
         projectId: candidate.projectId,
-        slotKey: candidate.recoverySlotKey || evaluation.slotKey,
+        slotKey,
         reclaimOnly: legacyCandidates != null,
+        claimCode,
         expectedSettingsVersion,
         actorSicil
       });
@@ -701,11 +721,13 @@ export async function runAutomaticReminders(executor, {
       if (delivery.ok) {
         sent += 1;
         if (delivery.partial) partial += 1;
+        if (recovery && delivery.definitiveFailureCode) failed += 1;
         results.push({
           taskId: candidate.id,
           status: 'SENT',
           recipientCount: delivery.recipientCount,
           acceptedThisRun: delivery.acceptedThisRun,
+          ...(recovery && delivery.definitiveFailureCode ? { definitiveFailureCode: delivery.definitiveFailureCode } : {}),
           // Kısmi alıcı çözümü özette KAYBOLMAZ: sahiplenilen aralık bir daha
           // denenmeyeceği için eksik sorumlu bilgisi burada görünmelidir.
           partial: Boolean(delivery.partial),
@@ -730,9 +752,18 @@ export async function runAutomaticReminders(executor, {
     } catch (error) {
       // Tek bir görevin hatası turu düşürmez; kayıt kodu tutulur, ayrıntı
       // (bağlantı dizesi, parola vb.) günlüğe yazılmaz.
-      if (reclaimed) {
-        try { await deferReminderLog(executor, claimedLogId); }
-        catch { /** Erteleme de kullanılamıyorsa eski sahiplik kurtarması için etkin kontrol noktası korunur. */ }
+      if (reclaimed || (claimCode && claimedLogId == null)) {
+        const cleanup = probeDeadline(5000);
+        try {
+          await deferReminderLog(boundedExecutor(recovery?.pool || execution?.pool || executor, cleanup.signal),
+            claimedLogId, { taskId: candidate.id, slotKey, claimCode });
+        } catch { /* Etkin kontrol noktası daha sonra kurtarılabilir. */ }
+        finally { cleanup.close(); }
+        if (recovery) {
+          reason = recovery.signal.aborted ? 'REMINDER_RUN_TIMEOUT' : 'DATABASE_QUERY_FAILED';
+          deferFrom(index);
+          break;
+        }
       } else await finalizeLog(executor, claimedLogId, {
         status: 'FAILED',
         recipients: [],

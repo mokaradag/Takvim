@@ -56,6 +56,7 @@ function legacySkipMessages(lines, counts) {
 
 function reminderRunLines(summary) {
   const lines = [reminderSummary(summary)];
+  if (summary.overdueWaiting) lines.push('Geciken görev ilkesi Türkiye saatiyle 09.00’ı bekliyor.');
   if (summary.deferred > 0) {
     const next = summary.trigger === 'BULK' ? 'bu istekte tamamlanmadı' : 'sonraki turlarda yeniden değerlendirilecek';
     lines.push(`${summary.deferred} görev–alıcı eşleşmesi ${next}.`);

@@ -6,8 +6,10 @@ const { OVERDUE_REMINDER_PAGE_SQL, UPCOMING_REMINDER_PAGE_SQL, SELECTED_REMINDER
   startConsolidatedMessageSql, RELEASE_CONSOLIDATED_CLAIMS_SQL } =
   await import('../../src/server/reminders/consolidatedReminderQueries.js');
 
+export const reminderOccurrenceKey = (taskId, sicil, slotKey) => `${taskId}:${sicil}:${slotKey}`;
+
 export function deliveryFixture({
-  upcoming = [], overdue = [], recipients, processed = new Set(), rejected = new Map(),
+  upcoming = [], overdue = [], recipients = [], processed = new Set(), rejected = new Map(),
   prior = new Map(), taskAttempts = new Map(), legacy = new Map(), onClaim, onStart, onRelease, onCandidates, onFinalize, failFinalization = false
 }) {
   const candidates = [...upcoming, ...overdue];
@@ -17,19 +19,34 @@ export function deliveryFixture({
   const released = [];
   const acceptanceTimes = [];
   const legacyQueries = [];
+  const ownership = new Map();
+  const assignedIds = new Set(recipients.map(({ taskId }) => taskId));
+  function attemptAt(id) {
+    if (!assignedIds.has(id)) return '9999-12-31T00:00:00.000Z';
+    const row = legacy.get(id);
+    const legacyAttempt = ['SENT', 'FAILED'].includes(row?.LegacyStatus) || row?.LegacyFailureCode === 'MAIL_DELIVERY_UNCERTAIN'
+      ? row.LegacyCreatedAt : null;
+    return [taskAttempts.get(id), legacyAttempt, '1970-01-01T00:00:00.000Z'].filter(Boolean).sort().at(-1);
+  }
   const candidateRow = ({ id: taskId, task: title, targetFinish, status, priority, projectCode, projectName }) => ({
     TaskId: taskId, ProjectId: 'a0000000-0000-4000-8000-000000099999', Title: title, TargetFinish: targetFinish, Status: status, Priority: priority,
     ProjectCode: projectCode, ProjectName: projectName, TaskVersion: '0x0000000000000001', ProjectVersion: '0x0000000000000001',
-    LastTaskAttemptAt: taskAttempts.get(taskId) || '1970-01-01T00:00:00.000Z'
+    LastTaskAttemptAt: attemptAt(taskId)
   });
   function candidatePage(late, params) {
-    const phase = [...(late ? overdue : upcoming)];
-    if (taskAttempts.size) phase.sort((a, b) =>
-      (taskAttempts.get(a.id) || '').localeCompare(taskAttempts.get(b.id) || '')
+    const attempt = ({ id }) => attemptAt(id);
+    const compare = (a, b) => attempt(a).localeCompare(b.lastTaskAttemptAt || attempt(b))
       || (late ? b.targetFinish.localeCompare(a.targetFinish) : a.targetFinish.localeCompare(b.targetFinish))
-      || a.id.localeCompare(b.id));
-    const offset = params.cursorId ? phase.findIndex(({ id: taskId }) => taskId === params.cursorId) + 1 : 0;
-    return phase.slice(offset, offset + params.limit).map(candidateRow);
+      || a.id.localeCompare(b.id);
+    const source = late ? overdue : upcoming;
+    const end = new Date(params.businessDate);
+    end.setUTCDate(end.getUTCDate() + params.horizonDays);
+    const lastDate = end.toISOString().slice(0, 10);
+    const phase = source.filter(({ targetFinish }) => late ? targetFinish < params.businessDate
+      : targetFinish >= params.businessDate && targetFinish <= lastDate);
+    const cursor = params.cursorId ? { id: params.cursorId, targetFinish: params.cursorDate,
+      lastTaskAttemptAt: params.cursorAttempt.toISOString() } : null;
+    return phase.sort(compare).filter((item) => !cursor || compare(item, cursor) > 0).slice(0, params.limit).map(candidateRow);
   }
   function resultRows(statement, params) {
     if (statement === UPCOMING_REMINDER_PAGE_SQL) return candidatePage(false, params);
@@ -48,8 +65,10 @@ export function deliveryFixture({
             && createdAt >= Date.parse(`${slotStart}Z`) && createdAt < Date.parse(`${slotEnd}Z`)
           : row.LegacySlotKey === slotKey)) ? row : null;
         if (row?.LegacySlotKey) legacyQueries.push({ slotKey, legacySeries, slotStart });
-        if (!processed.has(taskId) && !previous && !historic) return [];
-        return [{ TaskId: taskId, Sicil: sicil, Recorded: processed.has(taskId) ? 1 : null, LastAttemptAt: previous, ...historic }];
+        const key = reminderOccurrenceKey(taskId, sicil, slotKey);
+        const sent = processed.has(key) || ownership.has(key);
+        if (!sent && !previous && !historic) return [];
+        return [{ TaskId: taskId, Sicil: sicil, Recorded: sent ? 1 : null, LastAttemptAt: previous, ...historic }];
       });
     }
     if (params.ids) {
@@ -63,6 +82,10 @@ export function deliveryFixture({
     }
     if (statement === RELEASE_CONSOLIDATED_CLAIMS_SQL) {
       released.push(params);
+      for (const [key, claim] of ownership) {
+        if (claim.runId === params.runId && claim.sicil === params.sicil
+          && (params.messageId == null || claim.messageId === params.messageId)) ownership.delete(key);
+      }
       onRelease?.(params);
       return [];
     }
@@ -70,8 +93,19 @@ export function deliveryFixture({
       claims.push(params.sicil);
       onClaim?.(params);
       const rejection = rejected.get(params.sicil);
-      if (typeof rejection === 'function') return [rejection(JSON.parse(params.tasks)) || { MessageId: claims.length }];
-      return [rejection ? { Reason: rejection } : { MessageId: claims.length }];
+      const tasks = JSON.parse(params.tasks);
+      const result = typeof rejection === 'function' ? rejection(tasks) : rejection ? { Reason: rejection } : null;
+      if (result) return [result];
+      const keys = tasks.map(({ id, slotKey }) => reminderOccurrenceKey(id, params.sicil, slotKey));
+      const blocked = tasks.filter((_task, index) => ownership.has(keys[index]));
+      if (params.trigger !== 'BULK' && blocked.length) {
+        return [{ Reason: 'ALREADY_SENT', Blocked: blocked.map(({ id }) => ({ TaskId: id })) }];
+      }
+      const messageId = claims.length;
+      if (params.trigger !== 'BULK') {
+        for (const key of keys) ownership.set(key, { ...params, messageId });
+      }
+      return [{ MessageId: messageId }];
     }
     if (failFinalization) throw new Error('test SQL finalization unavailable');
     assert.ok(params.messageId, 'Sahiplenilen ileti kapatılmalı');

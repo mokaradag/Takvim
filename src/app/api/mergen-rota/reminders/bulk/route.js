@@ -20,6 +20,7 @@ async function loadBulkReminderRequest(request, signal) {
   const actor = await loadAuthorizationContext(boundedExecutor(pool, signal));
   const body = await readBoundedJsonBody(request, {
     maxBytes: 8192,
+    signal,
     sizeMessage: 'Görev seçimi boyut sınırını aşıyor.',
     invalidMessage: 'Geçerli bir görev seçimi gönderin.'
   });
