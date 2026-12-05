@@ -1,5 +1,6 @@
 import 'server-only';
-import { inflateRawSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { inflateRaw } from 'node:zlib';
 import { crc32 } from './ooxmlPackage.js';
 import { ReportSourceError } from './reportSourceErrors.js';
 
@@ -21,6 +22,7 @@ export const SOURCE_ZIP_LIMITS = Object.freeze({
   maxTotalBytes: 64 * 1024 * 1024
 });
 const utf8 = new TextDecoder('utf-8', { fatal: true });
+const inflate = promisify(inflateRaw);
 
 function corrupt() {
   return new ReportSourceError('SOURCE_CORRUPT');
@@ -28,10 +30,10 @@ function corrupt() {
 
 /**
  * @param {Buffer} buffer - Paket baytları.
- * @param {{ want: (name: string) => boolean }} options - Açılacak parçaları seçer.
- * @returns {{ names: string[], parts: Map<string, Buffer> }} Bütün girdi adları ve açılan parçalar.
+ * @param {{ want: (name: string) => boolean, checkpoint: () => void }} options - Parça seçimi ve süre denetimi.
+ * @returns {Promise<{ names: string[], parts: Map<string, Buffer> }>} Bütün girdi adları ve açılan parçalar.
  */
-export function readSourceZip(buffer, { want }) {
+export async function readSourceZip(buffer, { want, checkpoint }) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 22) throw corrupt();
   let end = -1;
   for (let offset = buffer.length - 22; offset >= Math.max(0, buffer.length - 22 - 0xffff); offset -= 1) {
@@ -56,6 +58,7 @@ export function readSourceZip(buffer, { want }) {
   let total = 0;
   let offset = centralStart;
   for (let index = 0; index < count; index += 1) {
+    if (index % 128 === 0) checkpoint();
     if (offset + 46 > end || buffer.readUInt32LE(offset) !== CENTRAL) throw corrupt();
     const flags = buffer.readUInt16LE(offset + 8);
     const method = buffer.readUInt16LE(offset + 10);
@@ -93,13 +96,15 @@ export function readSourceZip(buffer, { want }) {
       const dataStart = localOffset + 30 + localNameLength + buffer.readUInt16LE(localOffset + 28);
       if (dataStart + compressedSize > buffer.length || buffer.readUInt16LE(localOffset + 8) !== method) throw corrupt();
       const raw = buffer.subarray(dataStart, dataStart + compressedSize);
+      if (method === 0 && compressedSize !== size) throw corrupt();
       let data;
       try {
-        data = method === 8 ? (size === 0 ? Buffer.alloc(0) : inflateRawSync(raw, { maxOutputLength: size })) : Buffer.from(raw);
+        data = method === 8 ? await inflate(raw, { maxOutputLength: Math.max(1, size) }) : raw;
       } catch {
         // Bildirilen boyutu aşan açılım da burada durur.
         throw corrupt();
       }
+      checkpoint();
       if (data.length !== size || crc32(data) !== checksum) throw corrupt();
       parts.set(name, data);
     }

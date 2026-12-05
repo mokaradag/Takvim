@@ -18,10 +18,16 @@ const S = OOXML_NS.S;
 const R = OOXML_NS.R;
 const NO_NAMESPACE = new Set();
 const BUILTIN_DATE_FORMATS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
-const BUILTIN_TIME_FORMATS = new Set([18, 19, 20, 21, 22, 45, 46, 47]);
+const BUILTIN_TIME_FORMATS = new Set([18, 19, 20, 21, 45, 46, 47]);
+const BUILTIN_SECONDS_FORMATS = new Set([19, 21, 45, 46, 47]);
 const BUILTIN_PERCENT_FORMATS = new Set([9, 10]);
-const NUMBER = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 10 });
+const NUMBER_FORMATS = Object.fromEntries(['decimal', 'percent'].map((style) => [style, {
+  ordinary: new Intl.NumberFormat('tr-TR', { style, maximumFractionDigits: 100 }),
+  scientific: new Intl.NumberFormat('tr-TR', { style, maximumFractionDigits: 100, notation: 'scientific' })
+}]));
 const CELL_REF = /^([A-Z]{1,3})([1-9]\d{0,6})$/u;
+const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
+const DAY_SECONDS = 86400;
 
 function columnIndex(letters) {
   let index = 0;
@@ -40,31 +46,88 @@ function columnLetters(index) {
   return letters;
 }
 
-/** Özel sayı biçiminin ilk bölümünde (metin, kaçış ve renk/yerel ayar köşeli ayraçları atılarak) tarih/saat işareti. */
-function classifyFormatCode(code) {
-  const section = String(code ?? '').split(';')[0].replace(/"[^"]*"/gu, '').replace(/\\./gu, '').replace(/[_*]./gu, '');
-  const elapsed = /\[(?:h+|m+|s+)\]/iu.test(section);
-  const stripped = section.replace(/\[[^\]]*\]/gu, '');
-  if (/%/u.test(stripped)) return { percent: true };
-  if (elapsed || /[dmyhs]/iu.test(stripped)) return { date: /[dy]/iu.test(stripped), time: elapsed || /[hs]/iu.test(stripped) };
-  return {};
+function formatSections(code) {
+  const sections = [{ tokens: '' }];
+  for (const token of code.split(/("[^"]*"|\\.|[_*].|\[[^\]]*\]|;)/gu)) {
+    const current = sections.at(-1);
+    if (token === ';') sections.push({ tokens: '' });
+    else if (token.startsWith('[')) {
+      const elapsed = /^\[([hms])\1*\]$/iu.exec(token);
+      const condition = /^\[(<=|>=|<>|=|<|>)(.+)\]$/u.exec(token);
+      if (elapsed) current.elapsed = elapsed[1].toLowerCase();
+      if (condition && DECIMAL.test(condition[2])) current.condition = [condition[1], Number(condition[2])];
+    } else if (!/^["\\_*]/u.test(token)) current.tokens += token.toLowerCase();
+  }
+  return sections.slice(0, 3);
+}
+
+const FORMAT_CONDITIONS = {
+  '<': (value, limit) => value < limit,
+  '>': (value, limit) => value > limit,
+  '<=': (value, limit) => value <= limit,
+  '>=': (value, limit) => value >= limit,
+  '<>': (value, limit) => value !== limit,
+  '=': (value, limit) => value === limit
+};
+
+function classifyFormat(sections, value) {
+  const selected = sections.some(({ condition }) => condition)
+    ? sections.find(({ condition }) => condition && FORMAT_CONDITIONS[condition[0]](value, condition[1]))
+      ?? sections.find(({ condition }) => !condition)
+    : sections[value === 0 && sections.length === 3 ? 2 : value < 0 && sections.length > 1 ? 1 : 0];
+  if (!selected) return {};
+  const { tokens, elapsed } = selected;
+  const date = /[dy]/u.test(tokens);
+  const time = !date && !elapsed && /[hs]/u.test(tokens);
+  return {
+    date, time: time || (date && /[hs]/u.test(tokens)), elapsed,
+    month: !date && !time && !elapsed ? /m+/u.exec(tokens)?.[0].length : null,
+    minutes: tokens.includes('m'), seconds: tokens.includes('s'), percent: tokens.includes('%')
+  };
 }
 
 function pad(value) {
   return String(value).padStart(2, '0');
 }
 
-function formatSerialDate(serial, date1904, withTime) {
-  if (!Number.isFinite(serial) || serial < 0 || serial > 2958465) return NUMBER.format(serial);
-  const days = Math.floor(serial);
-  // 1900 sisteminde Excel 29 Şubat 1900'ü (60) var sayar; 61 ve sonrası bir gün kaydırılır.
+function formatSerial(serial, date1904, kind) {
+  if (kind.elapsed) {
+    const total = Math.round(Math.abs(serial) * DAY_SECONDS);
+    if (!Number.isSafeInteger(total)) return null;
+    const sign = serial < 0 ? '-' : '';
+    if (kind.elapsed === 's') return `${sign}${total}`;
+    const parts = [String(Math.floor(total / (kind.elapsed === 'h' ? 3600 : 60)))];
+    if (kind.elapsed === 'h' && (kind.minutes || kind.seconds)) parts.push(pad(Math.floor(total / 60) % 60));
+    if (kind.seconds) parts.push(pad(total % 60));
+    return sign + parts.join(':');
+  }
+  if (serial < 0 || serial >= 2958466) return null;
+  const exactDays = Math.floor(serial);
+  const total = kind.time ? Math.round((serial - exactDays) * DAY_SECONDS) : 0;
+  const days = exactDays + Math.floor(total / DAY_SECONDS);
+  const time = `${pad(Math.floor(total / 3600) % 24)}:${pad(Math.floor(total / 60) % 60)}${kind.seconds ? `:${pad(total % 60)}` : ''}`;
+  if (kind.time && !kind.date) return time;
+  // Excel 1900 sistemindeki uyumluluk günü olan 29 Şubat, 1 Marttan ayrı tutulur.
   const offset = date1904 ? 24107 : (days >= 61 ? 25569 : 25568);
-  const ms = Math.round((serial - days) * 86400) * 1000;
-  const date = new Date((days - offset) * 86400000 + ms);
-  const day = `${pad(date.getUTCDate())}.${pad(date.getUTCMonth() + 1)}.${date.getUTCFullYear()}`;
-  if (!withTime) return day;
-  const time = `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
-  return days === 0 && !date1904 ? time : `${day} ${time}`;
+  const date = new Date((days - offset) * DAY_SECONDS * 1000);
+  if (kind.month) {
+    const month = !date1904 && days === 60 ? new Date(Date.UTC(1900, 1, 28)) : date;
+    const names = ['numeric', '2-digit', 'short', 'long'];
+    return new Intl.DateTimeFormat('tr-TR', { month: names[Math.min(kind.month, names.length) - 1], timeZone: 'UTC' }).format(month);
+  }
+  const day = !date1904 && days === 60 ? '29.02.1900' : `${pad(date.getUTCDate())}.${pad(date.getUTCMonth() + 1)}.${date.getUTCFullYear()}`;
+  return kind.time ? `${day} ${time}` : day;
+}
+
+function formatNumber(raw, number, { percent }) {
+  const formats = NUMBER_FORMATS[percent ? 'percent' : 'decimal'];
+  const formatter = Math.abs(number) < 1e-90 ? formats.scientific : formats.ordinary;
+  return /^[-+]?0*(?:\.0*)?(?:e[+-]?\d+)?$/iu.test(raw) ? formats.ordinary.format(raw) : formatter.format(raw);
+}
+
+function decodeSpreadsheetString(text) {
+  // ST_Xstring tek geçişte çözülür. Kaçırılmış bir alt çizgi, ardından gelen belirteci ikinci kez çözmez.
+  return text.replace(/_x([0-9a-f]{4})_/giu, (_, code) => String.fromCharCode(Number.parseInt(code, 16)));
 }
 
 async function readStyles(buffer, checkpoint) {
@@ -102,7 +165,7 @@ async function readSharedStrings(buffer, checkpoint) {
     close(node) {
       if (!S.has(node.uri)) return;
       if (node.local === 'si') {
-        strings.push(item.join(''));
+        strings.push(decodeSpreadsheetString(item.join('')));
         item = null;
       } else if (node.local === 'rPh') phonetic -= 1;
       else if (node.local === 't') inText = false;
@@ -123,7 +186,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   const baseDir = lowerMain.includes('/') ? mainPart.slice(0, mainPart.lastIndexOf('/')) : '';
   const relsName = `${baseDir ? baseDir + '/' : ''}_rels/${mainPart.slice(mainPart.lastIndexOf('/') + 1)}.rels`;
   // Önce çalışma kitabı ve ilişkileri; sayfa parçaları ilişkilerden çözülür.
-  const head = readSourceZip(buffer, { want: (name) => name.toLowerCase() === lowerMain || name.toLowerCase() === relsName.toLowerCase() });
+  const head = await readSourceZip(buffer, { want: (name) => name.toLowerCase() === lowerMain || name.toLowerCase() === relsName.toLowerCase(), checkpoint });
   const workbookPart = findPart(head.names, mainPart);
   const relationsPart = findPart(head.names, relsName);
   if (!workbookPart || !relationsPart) throw new ReportSourceError('SOURCE_CORRUPT');
@@ -136,7 +199,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
     open(node) {
       if (!S.has(node.uri)) return;
       if (node.local === 'sheet') {
-        sheets.push({ name: attribute(node, 'name', NO_NAMESPACE) ?? '', state: attribute(node, 'state', NO_NAMESPACE) ?? 'visible', rid: attribute(node, 'id', R) });
+        sheets.push({ name: decodeSpreadsheetString(attribute(node, 'name', NO_NAMESPACE) ?? ''), state: attribute(node, 'state', NO_NAMESPACE) ?? 'visible', rid: attribute(node, 'id', R) });
       } else if (node.local === 'workbookPr') {
         const value = attribute(node, 'date1904', NO_NAMESPACE);
         date1904 = value === '1' || value === 'true';
@@ -157,7 +220,9 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
     return { ...sheet, part: isWorksheet ? target(relation) : null, chart: Boolean(relation?.type.endsWith('/chartsheet')) };
   });
   const wanted = new Set([sharedName, stylesName, ...visible.map((sheet) => sheet.part)].filter(Boolean).map((name) => name.toLowerCase()));
-  const body = readSourceZip(buffer, { want: (name) => wanted.has(name.toLowerCase()) });
+  const sheetCount = visible.filter((sheet) => !sheet.chart).length;
+  if (sheetCount > sheetsLeft) throw new ReportSourceError('SOURCE_SHEET_LIMIT', { sayfa: sheetCount, kalan: sheetsLeft });
+  const body = await readSourceZip(buffer, { want: (name) => wanted.has(name.toLowerCase()), checkpoint });
   const part = (name) => {
     const found = name ? findPart(body.names, name) : null;
     return found ? body.parts.get(found) : null;
@@ -165,19 +230,20 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   const styles = await readStyles(part(stylesName), checkpoint);
   const strings = await readSharedStrings(part(sharedName), checkpoint);
   const formatKind = new Map();
-  const kindOfStyle = (styleIndex) => {
-    if (formatKind.has(styleIndex)) return formatKind.get(styleIndex);
+  const kindOfStyle = (styleIndex, value) => {
     const id = styles.formats[styleIndex] ?? 0;
-    let kind = {};
-    if (BUILTIN_DATE_FORMATS.has(id)) kind = { date: true, time: BUILTIN_TIME_FORMATS.has(id) };
-    else if (BUILTIN_PERCENT_FORMATS.has(id)) kind = { percent: true };
-    else if (styles.custom.has(id)) kind = classifyFormatCode(styles.custom.get(id));
-    formatKind.set(styleIndex, kind);
-    return kind;
+    if (id === 46) return { elapsed: 'h', minutes: true, seconds: true };
+    if (BUILTIN_TIME_FORMATS.has(id)) return { time: true, seconds: BUILTIN_SECONDS_FORMATS.has(id) };
+    if (BUILTIN_DATE_FORMATS.has(id)) return { date: true, time: id === 22 };
+    if (BUILTIN_PERCENT_FORMATS.has(id)) return { percent: true };
+    if (!styles.custom.has(id)) return {};
+    if (!formatKind.has(id)) formatKind.set(id, formatSections(styles.custom.get(id) ?? ''));
+    return classifyFormat(formatKind.get(id), value);
   };
 
   const sections = [];
-  const counts = { sheets: 0, cells: 0, cached: 0, missing: 0, empty: 0, charts: 0 };
+  const counts = { cells: 0, cached: 0, missing: 0, empty: 0, charts: 0 };
+  let sawComments = false;
   for (const sheet of visible) {
     checkpoint();
     if (sheet.chart) {
@@ -191,6 +257,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
     let rowNumber = 0;
     let columnCursor = 0;
     let textTarget = null;
+    let phonetic = 0;
     await parseSourceXml(xml, {
       open(node) {
         if (!S.has(node.uri)) return;
@@ -220,10 +287,13 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
             }
             break;
           case 't':
-            if (cellNode && cellNode.type === 'inlineStr') textTarget = 'is';
+            if (cellNode?.type === 'inlineStr' && !phonetic) textTarget = 'is';
             break;
           case 'rPh':
-            textTarget = null;
+            phonetic += 1;
+            break;
+          case 'legacyDrawing':
+            sawComments = true;
             break;
           default:
             break;
@@ -231,13 +301,14 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
       },
       close(node) {
         if (!S.has(node.uri)) return;
+        if (node.local === 'rPh') phonetic -= 1;
         if (node.local === 'v' || node.local === 't') textTarget = null;
         if (node.local !== 'c' || !cellNode) return;
         const cell = cellNode;
         cellNode = null;
         let text = null;
-        if (cell.type === 'inlineStr') text = cell.inline.join('');
-        else if (cell.value !== null) {
+        if (cell.type === 'inlineStr') text = decodeSpreadsheetString(cell.inline.join(''));
+        else if (cell.value?.trim()) {
           const raw = cell.value.trim();
           switch (cell.type) {
             case 's': {
@@ -247,29 +318,29 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
               break;
             }
             case 'str':
-              text = cell.value;
+              text = decodeSpreadsheetString(cell.value);
               break;
             case 'b':
+              if (raw !== '1' && raw !== '0') throw new ReportSourceError('SOURCE_CORRUPT');
               text = raw === '1' ? 'DOĞRU' : 'YANLIŞ';
               break;
             case 'e':
               text = raw;
               break;
             case 'd': {
-              const day = /^(\d{4})-(\d{2})-(\d{2})/u.exec(raw);
-              text = day ? `${day[3]}.${day[2]}.${day[1]}` : raw;
+              const date = /^(\d{4})-(\d{2})-(\d{2})(?:T(.+))?$/u.exec(raw);
+              text = date ? `${date[3]}.${date[2]}.${date[1]}${date[4] ? ` ${date[4]}` : ''}` : raw;
               break;
             }
             default: {
               const number = Number(raw);
-              if (!raw || !Number.isFinite(number)) {
+              if (!DECIMAL.test(raw) || !Number.isFinite(number)) {
                 text = raw;
                 break;
               }
-              const kind = kindOfStyle(cell.style);
-              if (kind.date || kind.time) text = formatSerialDate(number, date1904, Boolean(kind.time));
-              else if (kind.percent) text = '%' + NUMBER.format(number * 100);
-              else text = NUMBER.format(number);
+              const kind = kindOfStyle(cell.style, number);
+              if (kind.date || kind.time || kind.elapsed || kind.month) text = formatSerial(number, date1904, kind);
+              text ??= formatNumber(raw, number, kind);
             }
           }
         }
@@ -280,12 +351,16 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
           }
           counts.cached += 1;
         }
-        const clean = text === null ? '' : cleanExtractedText(text).replace(/\n+/gu, ' ');
+        const clean = text === null ? '' : cleanExtractedText(text);
         if (!clean) return;
         counts.cells += 1;
         if (counts.cells > cellsLeft) throw new ReportSourceError('SOURCE_CELL_LIMIT', { hucre: counts.cells, kalan: cellsLeft, enAz: true });
-        if (!rows.has(cell.row)) rows.set(cell.row, []);
-        rows.get(cell.row).push({ column: cell.column, text: clean });
+        const row = rows.get(cell.row);
+        const value = /[|"\\\t\n]/u.test(clean) ? JSON.stringify(clean) : clean;
+        const entry = `${columnLetters(cell.column)}=${value}`;
+        budget.add((row ? ' | ' : `Satır ${cell.row}: `) + entry);
+        if (!row) rows.set(cell.row, []);
+        rows.get(cell.row).push({ column: cell.column, entry });
       },
       text(value) {
         if (!cellNode || !textTarget) return;
@@ -297,27 +372,25 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
       counts.empty += 1;
       continue;
     }
-    counts.sheets += 1;
-    if (counts.sheets > sheetsLeft) throw new ReportSourceError('SOURCE_SHEET_LIMIT', { sayfa: visible.length - counts.charts, kalan: sheetsLeft });
     const lines = [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([row, cells]) => {
       cells.sort((a, b) => a.column - b.column);
       return {
         row,
         min: cells[0].column,
         max: cells.at(-1).column,
-        text: `Satır ${row}: ` + cells.map((cell) => `${columnLetters(cell.column)}=${cell.text}`).join(' | ')
+        text: `Satır ${row}: ` + cells.map((cell) => cell.entry).join(' | ')
       };
     });
-    for (const line of lines) budget.add(line.text);
-    const sheetName = cleanExtractedText(sheet.name) || 'Adsız sayfa';
+    const sheetName = sheet.name || 'Adsız sayfa';
     for (const group of splitLines(lines, REPORT_SOURCE_LIMITS.maxChunkChars)) {
+      budget.add('\n'.repeat(group.length - 1));
       const minColumn = Math.min(...group.map((line) => line.min));
       const maxColumn = Math.max(...group.map((line) => line.max));
       const first = `${columnLetters(minColumn)}${group[0].row}`;
       const last = `${columnLetters(maxColumn)}${group.at(-1).row}`;
       sections.push({
         icerik: 'tablo',
-        konum: { tur: 'hucre', sayfa: Array.from(sheetName).slice(0, 64).join(''), aralik: first === last ? first : `${first}:${last}` },
+        konum: { tur: 'hucre', sayfa: sheetName, aralik: first === last ? first : `${first}:${last}` },
         metin: group.map((line) => line.text).join('\n')
       });
     }
@@ -332,12 +405,15 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   if (counts.empty) warnings.push({ kod: 'bos_calisma_sayfasi', sayi: counts.empty });
   if (counts.cached) warnings.push({ kod: 'formul_onbellek', sayi: counts.cached });
   if (counts.missing) warnings.push({ kod: 'formul_degeri_yok', sayi: counts.missing });
+  if (sawComments || body.names.some((name) => /(?:^|\/)(?:comments\d*\.xml|threadedComments\/)/iu.test(name))) {
+    warnings.push({ kod: 'xlsx_aciklama_islenmedi' });
+  }
   if (visuals) warnings.push({ kod: 'gorsel_islenmedi', sayi: visuals });
   if (external) warnings.push({ kod: 'dis_baglanti_izlenmedi' });
   return {
     dosya_turu: 'xlsx',
     bolumler: sections,
-    ozet: { calisma_sayfasi: counts.sheets, hucre: counts.cells },
+    ozet: { calisma_sayfasi: sheetCount, hucre: counts.cells },
     uyarilar: warnings
   };
 }

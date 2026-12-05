@@ -25,6 +25,7 @@ export const REPORT_SOURCE_SESSION_LIMITS = Object.freeze({
   maxSessions: 32,
   maxTombstones: 256,
   maxUploadsPerSession: 15,
+  maxConcurrentBodyReads: 4,
   maxConcurrentParses: 2
 });
 
@@ -154,6 +155,15 @@ export function releaseSourceProcessing(session, controller) {
     session.isleniyor = false;
     session.controller = null;
   }
+}
+
+/** Gövde belleği, ayrıştırma yuvalarından bağımsız ve süreç genelinde sınırlıdır. */
+export function acquireSourceBodyRead() {
+  const store = state();
+  store.bodyReads ??= 0;
+  if (store.bodyReads >= REPORT_SOURCE_SESSION_LIMITS.maxConcurrentBodyReads) return null;
+  store.bodyReads += 1;
+  return () => { store.bodyReads -= 1; };
 }
 
 /** Süreç geneli ayrıştırma yuvası. */

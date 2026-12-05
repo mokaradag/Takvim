@@ -75,7 +75,7 @@ function packageRels(mainPart) {
   return `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R_NS}/officeDocument" Target="${mainPart}"/></Relationships>`;
 }
 
-const escapeXml = (text) => text.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+const escapeXml = (text) => text.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;');
 
 /** Paragraf listesinden belge gövdesi: `{ metin, baslik?, gizli? }` ya da ham XML dizgesi. */
 export function docxBody(paragraphs) {
@@ -91,13 +91,13 @@ const HEADING_STYLES = `<?xml version="1.0" encoding="UTF-8"?><w:styles xmlns:w=
   + [1, 2].map((level) => `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/></w:style>`).join('') + '</w:styles>';
 
 /** En küçük geçerli DOCX. `mainType` makrolu tür gibi sınamalar için değiştirilebilir. */
-export function minimalDocx(paragraphs, { mainType = DOCX_MAIN_TYPE, extraEntries = [], doctype = '' } = {}) {
+export function minimalDocx(paragraphs, { mainType = DOCX_MAIN_TYPE, extraEntries = [], doctype = '', stylesXml = HEADING_STYLES } = {}) {
   const body = `<?xml version="1.0" encoding="UTF-8"?>${doctype}<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>${docxBody(paragraphs)}</w:body></w:document>`;
   return rawZip([
     { name: '[Content_Types].xml', data: contentTypes('word/document.xml', mainType) },
     { name: '_rels/.rels', data: packageRels('word/document.xml') },
     { name: 'word/document.xml', data: body },
-    { name: 'word/styles.xml', data: HEADING_STYLES },
+    { name: 'word/styles.xml', data: stylesXml },
     ...extraEntries
   ]);
 }
@@ -109,12 +109,17 @@ function columnName(index) {
 }
 
 /** En küçük XLSX: `sheets` = `[{ ad, satirlar: [[değer, ...]], gizli? }]`; değerler satır içi dizge ya da sayıdır. */
-export function minimalXlsx(sheets) {
-  const workbook = `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="${S_NS}" xmlns:r="${R_NS}"><sheets>`
+export function minimalXlsx(sheets, { date1904 = false, formats = [], custom = [], extraEntries = [] } = {}) {
+  const workbook = `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="${S_NS}" xmlns:r="${R_NS}">`
+    + `<workbookPr date1904="${date1904 ? 1 : 0}"/><sheets>`
     + sheets.map((sheet, index) => `<sheet name="${escapeXml(sheet.ad)}" sheetId="${index + 1}"${sheet.gizli ? ' state="hidden"' : ''} r:id="rId${index + 1}"/>`).join('')
     + '</sheets></workbook>';
   const rels = '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-    + sheets.map((_, index) => `<Relationship Id="rId${index + 1}" Type="${R_NS}/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join('') + '</Relationships>';
+    + sheets.map((_, index) => `<Relationship Id="rId${index + 1}" Type="${R_NS}/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join('')
+    + `<Relationship Id="styles" Type="${R_NS}/styles" Target="styles.xml"/></Relationships>`;
+  const styles = `<styleSheet xmlns="${S_NS}"><numFmts>`
+    + custom.map(([id, code]) => `<numFmt numFmtId="${id}" formatCode="${escapeXml(code)}"/>`).join('') + '</numFmts><cellXfs>'
+    + [0, ...formats].map((id) => `<xf numFmtId="${id}"/>`).join('') + '</cellXfs></styleSheet>';
   const sheetXml = (rows) => `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${S_NS}"><sheetData>`
     + rows.map((row, rowIndex) => `<row r="${rowIndex + 1}">${row.map((value, columnIndex) => {
       const ref = `${columnName(columnIndex)}${rowIndex + 1}`;
@@ -126,7 +131,9 @@ export function minimalXlsx(sheets) {
     { name: '_rels/.rels', data: packageRels('xl/workbook.xml') },
     { name: 'xl/workbook.xml', data: workbook },
     { name: 'xl/_rels/workbook.xml.rels', data: rels },
-    ...sheets.map((sheet, index) => ({ name: `xl/worksheets/sheet${index + 1}.xml`, data: sheetXml(sheet.satirlar) }))
+    { name: 'xl/styles.xml', data: styles },
+    ...sheets.map((sheet, index) => ({ name: `xl/worksheets/sheet${index + 1}.xml`, data: sheet.xml ?? sheetXml(sheet.satirlar) })),
+    ...extraEntries
   ]);
 }
 

@@ -5,7 +5,9 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
+import zlib from 'node:zlib';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 import { minimalDocx, minimalPdf, minimalXlsx, rawZip, toUnicodeFont } from './helpers/reportSourceFixtures.mjs';
 
@@ -14,7 +16,10 @@ const { extractReportSource } = await import('../src/server/ai/report/reportSour
 const { ReportSourceError } = await import('../src/server/ai/report/reportSourceErrors.js');
 
 const FIXTURES = new URL('./fixtures/report-sources/', import.meta.url);
-const fixture = (name) => fs.readFileSync(new URL(name, FIXTURES));
+const fixture = (name) => {
+  assert.match(name, /^[a-z0-9-]+\.(?:docx|pdf|xlsx)$/u);
+  return fs.readFileSync(new URL(name, FIXTURES));
+};
 const FULL = Object.freeze({ chars: 100000, pages: 100, sheets: 10, cells: 10000 });
 const extract = (buffer, declaredType, remaining = FULL, extra = {}) => extractReportSource({ buffer, declaredType, remaining, ...extra });
 const textOf = (result) => result.extraction.bolumler.map((section) => section.metin).join('\n');
@@ -56,13 +61,16 @@ test('DOCX: gizli metin dışarıda kalır ve uyarılır; Türkçe karakterler b
 test('XLSX: önbellekli formül değeri kullanılır, önbelleksiz formül uydurulmaz; sayılar Türkçe biçimlenir', async () => {
   const cached = await extract(fixture('sentetik-butce-libreoffice.xlsx'), 'xlsx');
   assert.ok(cached.extraction.uyarilar.some((warning) => warning.kod === 'formul_onbellek'));
+  assert.match(textOf(cached), /C=2\.230\.000,5/u);
   const missing = await extract(fixture('sentetik-butce-onbelleksiz.xlsx'), 'xlsx');
   assert.ok(missing.extraction.uyarilar.some((warning) => warning.kod === 'formul_degeri_yok'));
   const crafted = await extract(minimalXlsx([{ ad: 'Bütçe', satirlar: [['Kalem', 'Tutar'], ['Donanım', 1234.5]] }, { ad: 'Gizli', gizli: true, satirlar: [['g']] }]), 'xlsx');
   assert.deepEqual(crafted.extraction.bolumler[0].konum, { tur: 'hucre', sayfa: 'Bütçe', aralik: 'A1:B2' });
   assert.match(textOf(crafted), /B=1\.234,5/u);
   assert.deepEqual(crafted.extraction.uyarilar, [{ kod: 'gizli_calisma_sayfasi', sayi: 1 }]);
-  assert.deepEqual(crafted.usage, { chars: crafted.usage.chars, pages: 0, sheets: 1, cells: 4 });
+  const chars = crafted.extraction.bolumler.reduce((sum, section) => sum + [...section.metin].length, 0);
+  assert.deepEqual(crafted.usage, { chars, pages: 0, sheets: 1, cells: 4 });
+  await rejects(extract(minimalXlsx([{ ad: 'Bütçe', satirlar: [['a'], ['b']] }]), 'xlsx', { ...FULL, chars: [...'Satır 1: A=aSatır 2: A=b'].length }), 'SOURCE_TEXT_LIMIT');
 });
 
 test('PDF: LibreOffice ve Chromium çıktısı sayfa konumlarıyla okunur; gömülü talimat yalnızca veri olarak çıkar', async () => {
@@ -116,6 +124,27 @@ test('paket güvenliği: şifreli girdi, yol geçişi, DTD ve bildirilen boyutu 
   await rejects(extract(rawZip([{ name: '[Content_Types].xml', data: '<Types/>', crc: 1 }]), 'docx'), 'SOURCE_CORRUPT');
 });
 
+test('ZIP: bildirilenden uzun bir parça açılım sırasında durdurulur', async (t) => {
+  const original = zlib.inflateRaw;
+  let seen;
+  const inflate = t.mock.method(zlib, 'inflateRaw', (input, options, callback) => {
+    original(input, options, (error, output) => {
+      seen = { limit: options.maxOutputLength, error: error?.code };
+      callback(error, output);
+    });
+  });
+  syncBuiltinESMExports();
+  try {
+    const { readSourceZip } = await import('../src/server/ai/report/reportSourceZip.js?sinama=acilim');
+    const packet = rawZip([{ name: 'icerik.xml', data: 'Bir küçük belge', declaredSize: 5 }]);
+    await rejects(readSourceZip(packet, { want: () => true, checkpoint() {} }), 'SOURCE_CORRUPT');
+    assert.deepEqual(seen, { limit: 5, error: 'ERR_BUFFER_TOO_LARGE' });
+  } finally {
+    inflate.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test('birikimli bütçe: kalan metin, çalışma sayfası ve hücre sınırı aşılırsa belge kırpılmadan reddedilir', async () => {
   await rejects(extract(minimalDocx([{ metin: 'a'.repeat(5000) }]), 'docx', { ...FULL, chars: 1000 }), 'SOURCE_TEXT_LIMIT', (error) => assert.equal(error.details.kalan, 1000));
   await rejects(extract(minimalXlsx([{ ad: 'A', satirlar: [['x']] }, { ad: 'B', satirlar: [['y']] }]), 'xlsx', { ...FULL, sheets: 1 }), 'SOURCE_SHEET_LIMIT');
@@ -126,9 +155,82 @@ test('birikimli bütçe: kalan metin, çalışma sayfası ve hücre sınırı a�
 });
 
 test('süre ve iptal: süresi dolan ya da iptal edilen işlem sonuç üretmez', async () => {
-  // Son süre başlangıçta geçmiş: ilk denetim noktası işlemi durdurur.
-  await rejects(extract(fixture('sentetik-rapor-libreoffice.pdf'), 'pdf', FULL, { timeoutMs: 1, now: () => Date.now() - 10000 }), 'SOURCE_TIMEOUT');
+  let calls = 0;
+  await rejects(extract(fixture('sentetik-rapor-libreoffice.pdf'), 'pdf', FULL, { timeoutMs: 1, now: () => calls++ }), 'SOURCE_TIMEOUT');
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(extract(fixture('sentetik-rapor-libreoffice.docx'), 'docx', FULL, { signal: controller.signal }), (error) => error.name === 'AbortError');
+});
+
+test('DOCX: stil katmanları, güncel paragraf özellikleri ve tablo sütunları korunur', async () => {
+  const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const stylesXml = `<w:styles xmlns:w="${word}">
+    <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style>
+    <w:style w:type="paragraph" w:styleId="NormalHeading"><w:basedOn w:val="Heading1"/><w:pPr><w:outlineLvl w:val="9"/><w:numPr><w:numId w:val="4"/></w:numPr></w:pPr></w:style>
+    <w:style w:type="character" w:styleId="Hidden"><w:rPr><w:vanish/></w:rPr></w:style>
+    <w:style w:type="character" w:styleId="Derived"><w:basedOn w:val="Hidden"/></w:style>
+  </w:styles>`;
+  const p = (text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const tc = (text, span) => `<w:tc>${span ? `<w:tcPr><w:gridSpan w:val="${span}"/></w:tcPr>` : ''}${p(text)}</w:tc>`;
+  const body = [
+    { metin: 'Ekip 👩‍💻', baslik: 1 },
+    '<w:p><w:pPr><w:pStyle w:val="NormalHeading"/><w:pPrChange><w:pPr><w:pStyle w:val="Heading1"/></w:pPr></w:pPrChange></w:pPr>'
+      + '<w:r><w:rPr><w:rStyle w:val="Derived"/></w:rPr><w:t>çıkarılmayan metin</w:t></w:r>'
+      + '<w:r><w:t>12</w:t><w:ptab/><w:t>34</w:t><w:sym w:font="Wingdings" w:char="F0FC"/></w:r></w:p>',
+    `<w:tbl><w:tr>${tc('Kalem')}${tc('Plan')}${tc('Gerçek')}</w:tr>
+      <w:tr><w:trPr><w:del/></w:trPr>${tc('Silinen satır')}</w:tr>
+      <w:tr>${tc('Toplam', 2)}<w:tc>${p('5')}<w:tbl><w:tr>${tc('İç satır')}</w:tr></w:tbl></w:tc></w:tr></w:tbl>`,
+    '<w:altChunk/>'
+  ];
+  const footer = `<?xml version="1.0" encoding="UTF-16"?><alt:ftr xmlns:alt="${word}"><alt:p><alt:r><alt:t>Alt bilgi</alt:t></alt:r></alt:p></alt:ftr>`;
+  const data = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(footer, 'utf16le')]);
+  const result = await extract(minimalDocx(body, { stylesXml, extraEntries: [{ name: 'word/footer1.xml', data }] }), 'docx');
+  assert.match(textOf(result), /- 12 34/u);
+  assert.match(textOf(result), /Toplam \|  \| 5/u);
+  assert.doesNotMatch(textOf(result), /çıkarılmayan metin|Silinen satır|İç satır|Alt bilgi/u);
+  assert.equal(result.extraction.ozet.baslik, 1);
+  assert.deepEqual(result.extraction.uyarilar.map(({ kod }) => kod), [
+    'gizli_metin_dislandi', 'silinen_metin_dislandi', 'docx_ic_tablo_islenmedi', 'docx_aktarilan_icerik_islenmedi', 'docx_simge_islenmedi', 'ek_parcalar_islenmedi'
+  ]);
+});
+
+test('XLSX: sayı hassasiyeti, tarih ve süre ayrımı, açıklamalar ve çalışma sayfası kimliği korunur', async () => {
+  const sheetNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const xml = `<worksheet xmlns="${sheetNs}"><sheetData><row r="1">
+    <c r="A1"><v>9007199254740993</v></c><c r="B1"><v>1e-12</v></c>
+    <c r="C1" t="d"><v>2026-12-05T09:15:56</v></c>
+    <c r="D1" s="1"><v>0.5</v></c><c r="E1" s="2"><v>1.25</v></c>
+    <c r="F1" s="3"><v>44899</v></c><c r="G1" s="4"><v>-0.5</v></c>
+    <c r="H1" t="b"><f>1=1</f><v/></c><c r="I1" t="b"><v>0</v></c>
+    <c r="J1" t="inlineStr"><is><t>Kod _x005F_x0041_ | Son</t><rPh><t>fonetik</t></rPh></is></c>
+  </row></sheetData></worksheet>`;
+  const book = minimalXlsx([{ ad: 'Proje A', xml }, { ad: 'Proje  A', satirlar: [['ikinci']] }, { ad: 'Boş', satirlar: [] }], {
+    date1904: true, formats: [21, 46, 164, 165], custom: [[164, 'mmmm'], [165, '0.0%;-0.0;0.0']],
+    extraEntries: [{ name: 'xl/comments1.xml', data: '<comments/>' }]
+  });
+  const result = await extract(book, 'xlsx');
+  assert.deepEqual(result.extraction.bolumler.map(({ konum }) => konum.sayfa), ['Proje A', 'Proje  A']);
+  assert.equal(result.usage.sheets, 3);
+  const text = textOf(result);
+  assert.match(text, /A=9\.007\.199\.254\.740\.993 \| B=0,000000000001 \| C=05\.12\.2026 09:15:56/u);
+  assert.match(text, /D=12:00:00 \| E=30:00:00 \| F=Aralık \| G=-0,5 \| I=YANLIŞ \| J="Kod _x0041_ \| Son"/u);
+  assert.deepEqual(result.extraction.uyarilar, [
+    { kod: 'bos_calisma_sayfasi', sayi: 1 }, { kod: 'formul_degeri_yok', sayi: 1 }, { kod: 'xlsx_aciklama_islenmedi' }
+  ]);
+  await rejects(extract(book, 'xlsx', { ...FULL, sheets: 2 }), 'SOURCE_SHEET_LIMIT');
+  const earlyDates = `<worksheet xmlns="${sheetNs}"><sheetData><row r="1">
+    <c r="A1" s="1"><v>60</v></c><c r="B1" s="1"><v>61</v></c></row></sheetData></worksheet>`;
+  const dates = await extract(minimalXlsx([{ ad: 'Dönem "A"', xml: earlyDates }], { formats: [14] }), 'xlsx');
+  assert.equal(dates.extraction.bolumler[0].konum.sayfa, 'Dönem "A"');
+  assert.match(textOf(dates), /A=29\.02\.1900 \| B=01\.03\.1900/u);
+});
+
+test('PDF: metin nesneleri arasındaki boşluk ve saklanan yazı tipi korunur, kısmi metin uyarılır', async () => {
+  const fonts = { F2: toUnicodeFont({ '0001': 'İ', '0002': 'Ş', '0003': 'ü' }), F3: toUnicodeFont({ '0001': 'K' }) };
+  const page = { akis: 'BT /F1 12 Tf 72 710 Td (100) Tj ET BT /F1 12 Tf 144 710 Td (200) Tj ET '
+    + 'BT /F2 12 Tf 72 680 Td <000100020003> Tj q /F3 12 Tf <0001> Tj Q <000100020003000400010002> Tj ET' };
+  const result = await extract(minimalPdf([page], { fonts }), 'pdf');
+  assert.match(textOf(result), /100 200\nİŞüKİŞü�İŞ/u);
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'pdf_kismi_metin', sayi: 1 }]);
+  await rejects(extract(minimalPdf([{ metin: 'Toplantı '.repeat(180) }]), 'pdf', { ...FULL, chars: 300 }), 'SOURCE_TEXT_LIMIT');
 });

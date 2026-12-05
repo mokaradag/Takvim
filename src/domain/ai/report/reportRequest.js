@@ -54,6 +54,8 @@ export const REPORT_EVIDENCE_LIMITS = Object.freeze({
   maxSelectedNotes: 40
 });
 export const REPORT_EVIDENCE_TIMEOUT_MS = 45_000;
+/** Bölüm planı, taslak ve kompozisyonun kullandığı ortak anlatı sınırları. */
+export const REPORT_NARRATIVE_LIMITS = Object.freeze({ maxParagraphsPerSection: 14, maxRefsPerParagraph: 60 });
 
 export const REPORT_REQUEST_ERROR_CODES = Object.freeze({
   INVALID_REQUEST: 'REPORT_INVALID_REQUEST',

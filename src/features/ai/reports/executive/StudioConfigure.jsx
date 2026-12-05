@@ -20,8 +20,8 @@ import {
   STUDIO_TITLE_MAX_CHARS,
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { formatDayRange, limitStudioText, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel } from './studioModel.js';
-import { StudioSources, studioSourceNoteError } from './StudioSources.jsx';
+import { formatDayRange, limitStudioText, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError, studioSourcesPending } from './studioModel.js';
+import { StudioSources } from './StudioSources.jsx';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
 /**
@@ -91,7 +91,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
   const noModel = modelChoices.length === 0;
   // 4I-E1: ek kaynak yüklenirken ya da ek bilgi geçersizken rapor oluşturulmaz (metin sessizce kırpılmaz).
   const sourcesOpen = Boolean(sources && onSourcesChange && options.kaynaklar?.durum === 'acik');
-  const sourcesBlocked = sourcesOpen && (sources.yukleniyor || Boolean(studioSourceNoteError(sources.ekBilgi)));
+  const sourcesBlocked = sourcesOpen && (studioSourcesPending(sources, performance.now()) || Boolean(studioSourceNoteError(sources.ekBilgi)));
   const sourceSummary = sourcesOpen ? [
     sources.belgeSayisi > 0 ? `${sources.belgeSayisi} belge` : null,
     sources.ekBilgi?.trim() ? 'ek bilgi' : null

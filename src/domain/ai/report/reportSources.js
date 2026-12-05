@@ -49,17 +49,29 @@ export const REPORT_SOURCE_WARNINGS = Object.freeze({
   silinen_metin_dislandi: (n) => `İzlenen değişikliklerde silinmiş ${n} metin parçası dışarıda bırakıldı.`,
   izlenen_ekleme_dahil: (n) => `İzlenen değişikliklerde eklenmiş ${n} metin parçası, kabul edilmiş gibi dahil edildi.`,
   ek_parcalar_islenmedi: () => 'Yorumlar, dipnotlar, üst ve alt bilgiler işlenmedi.',
+  docx_ic_tablo_islenmedi: (n) => `${n} iç içe Word tablosu işlenmedi.`,
+  docx_aktarilan_icerik_islenmedi: (n) => `Belgeye aktarılan ${n} içerik parçası işlenmedi.`,
+  docx_simge_islenmedi: (n) => `Yazı tipine bağlı ${n} Word simgesi okunamadı.`,
   okunamayan_sayfa: (n) => `${n} PDF sayfasında okunabilir metin bulunamadı (taranmış görüntü ya da desteklenmeyen yazı tipi olabilir); bu sayfalar incelenmedi.`,
+  pdf_kismi_metin: (n) => `${n} PDF sayfasının bazı karakterleri çözülemedi; metin kısmen okundu.`,
+  pdf_form_islenmedi: (n) => `${n} PDF Form içeriği okunamadı; metin kısmen işlenmiş olabilir.`,
   gizli_calisma_sayfasi: (n) => `${n} gizli çalışma sayfası işlenmedi.`,
   bos_calisma_sayfasi: (n) => `${n} boş çalışma sayfası atlandı.`,
   formul_onbellek: (n) => `${n} formül hücresinde dosyada kayıtlı son hesaplanmış değer kullanıldı; formüller yeniden hesaplanmadı.`,
   formul_degeri_yok: (n) => `${n} formül hücresinin kayıtlı değeri yok; bu hücreler boş gösterildi.`,
+  xlsx_aciklama_islenmedi: () => 'Excel hücre notları ve açıklamaları işlenmedi.',
   dis_baglanti_izlenmedi: () => 'Dış bağlantılar ve veri bağlantıları izlenmedi.',
   pdf_ek_icerik_islenmedi: () => 'PDF içindeki form alanları, açıklamalar ve ekli dosyalar işlenmedi.'
 });
 const WARNING_CODES = new Set(Object.keys(REPORT_SOURCE_WARNINGS));
 const COUNTED_WARNINGS = new Set(['gorsel_islenmedi', 'gizli_metin_dislandi', 'silinen_metin_dislandi', 'izlenen_ekleme_dahil',
-  'okunamayan_sayfa', 'gizli_calisma_sayfasi', 'bos_calisma_sayfasi', 'formul_onbellek', 'formul_degeri_yok']);
+  'okunamayan_sayfa', 'gizli_calisma_sayfasi', 'bos_calisma_sayfasi', 'formul_onbellek', 'formul_degeri_yok',
+  'docx_ic_tablo_islenmedi', 'docx_aktarilan_icerik_islenmedi', 'docx_simge_islenmedi', 'pdf_kismi_metin', 'pdf_form_islenmedi']);
+const INFORMATIONAL_WARNINGS = new Set(['bos_calisma_sayfasi', 'formul_onbellek', 'izlenen_ekleme_dahil']);
+
+export function reportSourceHasUnprocessedContent(warnings) {
+  return warnings.some(({ kod }) => !INFORMATIONAL_WARNINGS.has(kod));
+}
 
 const SUMMARY_KEYS = Object.freeze({
   docx: ['paragraf', 'baslik', 'tablo'],
@@ -75,6 +87,7 @@ const SHEET_RANGE = /^[A-Z]{1,3}[1-9]\d{0,6}(?::[A-Z]{1,3}[1-9]\d{0,6})?$/u;
 // Güvenilmez ek bilgide satır sonu ve sekme dışındaki denetim, çift yönlü metin ve görünmez biçim karakterleri reddedilir.
 // eslint-disable-next-line no-control-regex -- güvenilmez yönetici metnindeki denetim karakterleri bilinçli olarak eşleştirilir
 const NOTE_FORBIDDEN_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u{200B}-\u{200D}\u{2028}\u{2029}\u{2060}-\u{2065}\u{FEFF}\u{FFFE}\u{FFFF}\u{E0000}-\u{E007F}\p{Bidi_Control}]/u;
+const NAME_FORBIDDEN_CHARS = new RegExp(NOTE_FORBIDDEN_CHARS, 'gu');
 // Çıkarılan belge metni sunucuda temizlenmiş olmalıdır; paket doğrulaması aynı kuralı yeniden uygular.
 // eslint-disable-next-line no-control-regex -- paket metninde kalmaması gereken denetim karakterleri
 const EXTRACTED_FORBIDDEN_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u{FFFE}\u{FFFF}\p{Bidi_Control}]/u;
@@ -126,7 +139,7 @@ export function normalizeReportSourceNote(value) {
 /** Dosya adını yalnızca gösterim için güvenli kısa metne indirger; yol bileşenleri ve denetim karakterleri atılır. */
 export function normalizeReportSourceName(value) {
   if (typeof value !== 'string' || !isWellFormedReportText(value)) return null;
-  const base = value.normalize('NFC').split(/[\\/]/u).at(-1).replace(NOTE_FORBIDDEN_CHARS, '').replace(/\s+/gu, ' ').trim();
+  const base = value.normalize('NFC').split(/[\\/]/u).at(-1).replace(NAME_FORBIDDEN_CHARS, '').replace(/\s+/gu, ' ').trim();
   if (!base || !hasRenderableReportText(base)) return null;
   const chars = Array.from(base);
   if (chars.length <= REPORT_SOURCE_LIMITS.maxNameChars) return base;
@@ -175,8 +188,8 @@ function requirePair(value, path, max = Number.MAX_SAFE_INTEGER) {
   return Object.freeze([value[0], value[1]]);
 }
 
-function requireShortText(value, path, max) {
-  if (typeof value !== 'string' || !value || !isWellFormedReportText(value) || NOTE_FORBIDDEN_CHARS.test(value) || codePoints(value) > max) {
+function requireShortText(value, path, max, forbidden = NOTE_FORBIDDEN_CHARS) {
+  if (typeof value !== 'string' || !value || !isWellFormedReportText(value) || forbidden.test(value) || codePoints(value) > max) {
     throw new ReportSourceContractError('METIN', path);
   }
   return value;
@@ -193,7 +206,7 @@ function requireLocation(location, fileType, path) {
       if (fileType !== 'docx' || keys !== 'baslik,paragraf,tur') break;
       return Object.freeze({
         tur: 'bolum',
-        baslik: location.baslik === null ? null : requireShortText(location.baslik, `${path}.baslik`, 200),
+        baslik: location.baslik === null ? null : requireShortText(location.baslik, `${path}.baslik`, 200, EXTRACTED_FORBIDDEN_CHARS),
         paragraf: requirePair(location.paragraf, `${path}.paragraf`)
       });
     case 'tablo':
@@ -204,7 +217,7 @@ function requireLocation(location, fileType, path) {
       return Object.freeze({ tur: 'sayfa', sayfa: requirePair(location.sayfa, `${path}.sayfa`, REPORT_SOURCE_LIMITS.maxPdfPages) });
     case 'hucre':
       if (fileType !== 'xlsx' || keys !== 'aralik,sayfa,tur' || typeof location.aralik !== 'string' || !SHEET_RANGE.test(location.aralik)) break;
-      return Object.freeze({ tur: 'hucre', sayfa: requireShortText(location.sayfa, `${path}.sayfa`, 64), aralik: location.aralik });
+      return Object.freeze({ tur: 'hucre', sayfa: requireShortText(location.sayfa, `${path}.sayfa`, 64, EXTRACTED_FORBIDDEN_CHARS), aralik: location.aralik });
     default:
       break;
   }
@@ -275,7 +288,7 @@ export function validateReportSourceExtraction(extraction) {
 
 // ------------------------------------------------------------------ paket
 
-/** Uzun bölümü satır sınırlarında parçalara ayırır; satır parçalanmaz, tek satır sınırı aşarsa kod noktası sınırında bölünür. */
+/** Uzun bölüm önce satır, sonra boşluk sınırlarında parçalanır. Tek sözcük sınırı aşarsa kod noktasında bölünür. */
 function splitText(text, maxChars) {
   if (codePoints(text) <= maxChars) return [text];
   const parts = [];
@@ -291,7 +304,17 @@ function splitText(text, maxChars) {
     if (length > maxChars) {
       flush();
       const chars = Array.from(line);
-      for (let index = 0; index < chars.length; index += maxChars) parts.push(chars.slice(index, index + maxChars).join(''));
+      for (let index = 0; index < chars.length;) {
+        let end = Math.min(index + maxChars, chars.length);
+        if (end < chars.length && !/\s/u.test(chars[end])) {
+          const minimum = index + Math.floor(maxChars / 2);
+          let boundary = end;
+          while (boundary > minimum && !/\s/u.test(chars[boundary - 1])) boundary -= 1;
+          if (boundary > minimum) end = boundary;
+        }
+        parts.push(chars.slice(index, end).join(''));
+        index = end;
+      }
       continue;
     }
     if (size + length + (current.length ? 1 : 0) > maxChars) flush();
@@ -305,7 +328,9 @@ function splitText(text, maxChars) {
 /** Birleştirilebilen ardışık küçük bölümler: aynı içerik türünde, aynı belge yapısında ve konumu genişletilebilir olanlar. */
 function mergeLocation(previous, next) {
   if (previous.tur !== next.tur) return null;
-  if (previous.tur === 'sayfa') return { tur: 'sayfa', sayfa: [previous.sayfa[0], next.sayfa[1]] };
+  if (previous.tur === 'sayfa' && next.sayfa[0] >= previous.sayfa[0] && next.sayfa[0] <= previous.sayfa[1] + 1) {
+    return { tur: 'sayfa', sayfa: [previous.sayfa[0], Math.max(previous.sayfa[1], next.sayfa[1])] };
+  }
   if (previous.tur === 'bolum' && previous.baslik === next.baslik) return { ...previous, paragraf: [previous.paragraf[0], next.paragraf[1]] };
   return null;
 }
@@ -391,7 +416,6 @@ export function buildReportSourcePackage({ note = null, documents = [] } = {}) {
     }
     flush();
   });
-  if (total > REPORT_SOURCE_LIMITS.maxExtractedChars + REPORT_SOURCE_LIMITS.maxNoteChars) throw new ReportSourceContractError('SINIR', '$');
   return validateReportSourcePackage({
     sema: REPORT_SOURCE_SCHEMA,
     kaynaklar: sources,
@@ -411,6 +435,7 @@ export function validateReportSourcePackage(pkg) {
   if (!Array.isArray(pkg.kaynaklar) || !pkg.kaynaklar.length || pkg.kaynaklar.length > REPORT_SOURCE_LIMITS.maxDocuments + 1) throw new ReportSourceContractError('KAYNAK', '$.kaynaklar');
   const sourceTypes = new Map();
   let documentCount = 0;
+  let documentChars = 0;
   let declaredChars = 0;
   const sources = pkg.kaynaklar.map((source, index) => {
     const path = `$.kaynaklar[${index}]`;
@@ -431,6 +456,10 @@ export function validateReportSourcePackage(pkg) {
       throw new ReportSourceContractError('KAYNAK', path);
     }
     documentCount += 1;
+    documentChars += chars;
+    if (documentCount > REPORT_SOURCE_LIMITS.maxDocuments || documentChars > REPORT_SOURCE_LIMITS.maxExtractedChars) {
+      throw new ReportSourceContractError('SINIR', '$.kaynaklar');
+    }
     sourceTypes.set(source.kimlik, source.dosya_turu);
     const expected = SUMMARY_KEYS[source.dosya_turu];
     if (!isPlainObject(source.ozet) || Object.keys(source.ozet).sort().join(',') !== [...expected].sort().join(',')) throw new ReportSourceContractError('OZET', `${path}.ozet`);

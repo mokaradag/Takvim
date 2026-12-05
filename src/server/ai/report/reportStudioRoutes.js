@@ -49,9 +49,9 @@ export function studioErrorResponse(error, signal) {
 }
 
 /** Gövdeyi sınırlı ve süreli okur; gövdesi gecikmeli damlatılan istek işlemi tutamaz. */
-export async function readStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYTES, allowEmpty = false, timeoutMs = BODY_TIMEOUT_MS } = {}) {
+export async function readStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYTES, allowEmpty = false, timeoutMs = BODY_TIMEOUT_MS, signal = request.signal } = {}) {
   const timeout = AbortSignal.timeout(timeoutMs);
-  const deadline = AbortSignal.any([request.signal, timeout]);
+  const deadline = AbortSignal.any([signal, timeout]);
   try {
     return await readJsonBody(request, { maxBytes, signal: deadline, allowEmpty });
   } catch (error) {
@@ -145,7 +145,7 @@ export function studioGenerationResponse({ body, signal, deps = null }) {
         if (closed) return;
         const failure = normalizeStudioFailure(error);
         const payload = errorPayload(failure);
-        if ((failure?.status >= 500 && payload.kod !== 'STUDIO_DISABLED') || payload.kod === 'STUDIO_INTERNAL_ERROR'
+        if ((failure?.status >= 500 && payload.kod !== 'STUDIO_DISABLED' && !(failure instanceof ReportSourceError)) || payload.kod === 'STUDIO_INTERNAL_ERROR'
           || (failure instanceof ToolError && failure.code === TOOL_ERROR_CODES.INTERNAL)) {
           logEvent({
             severity: EVENT_SEVERITIES.ERROR,

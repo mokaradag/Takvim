@@ -156,6 +156,7 @@ atıfların varlığını ve kapsamını denetler; anlamsal karar vermez.
 | Oturum | kullanıcı başına 2, süreç başına 32 | Kapasite hatası Türkçe |
 | Yükleme denemesi | 15 / oturum | Başarısız denemeler dahil |
 | Eşzamanlı ayrıştırma | süreç başına 2; oturum başına 1 | `SOURCE_CAPACITY`, `SOURCE_BUSY` |
+| Eşzamanlı yükleme gövdesi okuma | süreç başına 4; oturum başına 1 | Ayrıştırma yuvası gövde doğrulamasından sonra alınır |
 | Ayrıştırma süresi | 20 saniye | Parça başına süre ve iptal denetimi |
 | Yükleme gövdesi | ≈ 13,4 MiB (base64), 60 saniye okuma | Vekil sınırı için `docs/NGINX-ROTA-ON-EKI.md` |
 | Üretim isteği gövdesi | 64 KiB | Yapılandırma + ek bilgi + oturum bağı |
@@ -174,8 +175,10 @@ gömülü nesneler, taranmış/okunamayan sayfalar, açıklamalar ve formlar inc
 "işlenmeyen içerik" olarak bildirilir.
 
 **Yaşam döngüsü:** oturum açma → belge yükleme/silme → üretimde oturumun anlık görüntüsünün taslağa bağlanması
-(taslak ömrü oturum ömrünü aşamaz) → süre dolumu, açık silme, özellik bayrağının kapanması ya da Stüdyonun
-kapanması durumunda içerikle birlikte silme. Silinen belge ya da oturuma bağlı taslak `kaynak` nedeniyle geçersiz
+(taslak ömrü oturum ömrünü aşamaz) → süre dolumu, açık silme ya da özellik bayrağının kapanması durumunda içerikle
+birlikte silme. Uygulama içi gezinmede oturum kimliği bellekte tutulur. Sayfa yenilenirse Stüdyo kullanıcının
+açık oturumlarını sunucudan listeler ve seçilen oturumu yeniden doğrular.
+Silinen belge ya da oturuma bağlı taslak `kaynak` nedeniyle geçersiz
 sayılır ve kullanıcıya açıklanır; oturum kimliği yeniden kullanılmaz. Taslağı silmek kaynak oturumunu silmez
 (aynı kaynaklarla yeniden üretilebilir). Temizlik başarısızlığı içeriksiz operasyon olayıdır.
 
@@ -358,7 +361,7 @@ varken ilerlenmez.
 | 2026-12-05 | Tür imzadan belirlenir; uzantı yalnızca beyan; uyuşmazlık reddedilir | Sahte uzantı ve gizli makro riski |
 | 2026-12-05 | Ham baytlar saklanmaz; oturumda yalnızca sınırlı çıkarım | Geçicilik ve bellek sınırı |
 | 2026-12-05 | Kaynak oturumu taslaktan bağımsızdır; üretimde anlık görüntü taslağa bağlanır, taslak ömrü oturumu aşamaz; belge/oturum silinirse taslak geçersizleşir | Aynı kaynaklarla yeniden üretim; silinen içerik taslakta yaşamaz |
-| 2026-12-05 | Ek kaynaklar yazar istemine ayrı güvenilmez iletiler olarak, sistem istemi değişmeden eklenir; kaynaksız istem bayt düzeyinde aynı | İstem enjeksiyonu yalıtımı ve sıfır regresyon |
+| 2026-12-05 | Ek kaynaklar ayrı güvenilmez iletilerle verilir. Kaynaklı üretimde B atfı ve Rota kökeni sistem talimatında açıklanır; kaynaksız istem bayt düzeyinde aynıdır | Çıktı sözleşmesi, talimat yalıtımı ve geriye uyum |
 | 2026-12-05 | Çelişki, ilgi ve kapsam kararları modelde; sunucu yalnızca atıf varlığı ve yapı denetler | Mekanik Türkçe kuralı yasağı |
 | 2026-12-05 | Onay, kompozisyon özetine de bağlandı | Yöneticinin onayladığı yapı ile indirilen yapı aynı |
 | 2026-12-05 | Word'e dosya adı yazılmaz; kaynak notu yalnızca tür ve sayıları anar | Kurumsal belge sızıntısı riski |

@@ -60,6 +60,8 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
   const claims = unsaved ? [] : draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
   const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter(Boolean);
+  const hasSupplementaryEvidence = evidence.some((item) => item.tur === 'kaynak');
+  const sourceWarnings = (draft.kaynaklar?.belgeler ?? []).filter((document) => document.uyarilar.length);
 
   const toggleReviewed = async (event) => {
     if (!section || busy || readOnly) return;
@@ -168,7 +170,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
         </section>}
         <section className="ers-review-block">
           <button type="button" className="ers-disclosure-toggle" aria-expanded={showEvidence} onClick={() => setShowEvidence((value) => !value)}>
-            <Icons.ChevronDown size={14} aria-hidden="true" /> İlgili yetkili kanıtı {showEvidence ? 'gizle' : 'göster'} ({evidence.length})
+            <Icons.ChevronDown size={14} aria-hidden="true" /> {hasSupplementaryEvidence ? 'İlgili kanıt ve kaynakları' : 'İlgili yetkili kanıtı'} {showEvidence ? 'gizle' : 'göster'} ({evidence.length})
           </button>
           {showEvidence && <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>}
         </section>
@@ -181,6 +183,14 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
       </article>}
 
       <aside className={`ers-approval${allReviewed ? ' is-ready' : ''}${approved ? ' is-approved' : ''}`} aria-labelledby="ers-approval-title">
+        {sourceWarnings.length > 0 && <section className="ers-review-block" aria-labelledby="ers-review-source-warnings">
+          <h5 id="ers-review-source-warnings">Ek kaynak uyarıları</h5>
+          <ul className="ers-source-warnings">
+            {sourceWarnings.map((document) => <li key={document.kimlik}><strong>{document.ad}</strong>
+              <ul>{document.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}</ul>
+            </li>)}
+          </ul>
+        </section>}
         <h4 id="ers-approval-title">{invalid ? 'Geçerli onay yok' : approved ? 'Rapor onaylandı' : 'Son onay'}</h4>
         {invalid ? <p className="ers-hint">Taslak geçersiz olduğu için yeniden oluşturulmalıdır.</p> : approved ? <>
           <p><Icons.Check size={14} aria-hidden="true" /> Sürüm {draft.onay?.surum} · {formatApprovalTime(draft.onay?.an)}</p>

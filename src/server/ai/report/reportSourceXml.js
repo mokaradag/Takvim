@@ -12,6 +12,8 @@ import { ReportSourceError, yieldToEventLoop } from './reportSourceErrors.js';
 
 const CHUNK_CHARS = 256 * 1024;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
+const utf16le = new TextDecoder('utf-16le', { fatal: true });
+const utf16be = new TextDecoder('utf-16be', { fatal: true });
 
 export const OOXML_NS = Object.freeze({
   W: new Set(['http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'http://purl.oclc.org/ooxml/wordprocessingml/main']),
@@ -39,14 +41,16 @@ export function attribute(node, local, namespaces = null) {
 /**
  * XML parçasını olay işleyicilerle akışlı okur.
  *
- * @param {Buffer} buffer - UTF-8 XML.
+ * @param {Buffer} buffer - UTF-8 ya da bayt sırası işaretli UTF-16 XML.
  * @param {{ open?: Function, close?: Function, text?: Function }} handlers - `open(node)`, `close(node)`, `text(value)`.
  * @param {() => void} checkpoint - Süre ve iptal denetimi.
  */
 export async function parseSourceXml(buffer, handlers, checkpoint) {
   let xml;
   try {
-    xml = utf8.decode(buffer);
+    const signature = buffer.length >= 2 ? buffer.readUInt16BE(0) : 0;
+    const decoder = signature === 0xfffe ? utf16le : signature === 0xfeff ? utf16be : utf8;
+    xml = decoder.decode(buffer);
   } catch {
     throw corrupt();
   }

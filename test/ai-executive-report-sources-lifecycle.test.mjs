@@ -71,6 +71,27 @@ const upload = (deps, sessionId, payload = body(), extra = {}) => sources.upload
 
 test.afterEach(() => resetSourceStoreForTests());
 
+test('yükleme: gövde beklerken ayrıştırma yuvası tutulmaz ve silme bekleyen okumayı iptal eder', async () => {
+  const { deps } = harness();
+  const waiting = await create(deps);
+  const ready = await create(deps);
+  const reading = Promise.withResolvers();
+  const pending = sources.uploadReportSource({
+    sessionId: waiting.oturum, deps,
+    readBody: (signal) => {
+      reading.resolve();
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    }
+  });
+  const cancelled = assert.rejects(pending, { name: 'AbortError' });
+  await reading.promise;
+  assert.equal(sourceStoreStatus().parses, 0);
+  assert.equal((await upload(deps, ready.oturum)).kaynakOturumu.isleniyor, false);
+  await sources.deleteReportSource({ sessionId: waiting.oturum, deps });
+  await cancelled;
+  assert.equal(sourceStoreStatus().parses, 0);
+});
+
 test('bayrak: özellik ya da Stüdyo kapalıyken uçlar reddeder; kapatma var olan oturumları içerikleriyle siler', async () => {
   const { deps, state } = harness();
   const session = await create(deps);

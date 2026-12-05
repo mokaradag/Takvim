@@ -1690,7 +1690,7 @@ export async function raporStudyosuEkKaynaklari(page, { url }) {
     await kart.getByText(/Belge 2\/5/u).waitFor();
     assert.equal(await calismaAlaniTasmasi(page), 0, 'Ek kaynak kartı çalışma alanını yatay kaydırmamalı.');
     assert.ok(await kart.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Ek kaynak kartı kendi içinde taşmamalı.');
-    const olustur = page.getByRole('button', { name: /Raporu oluştur|Oluştur/ }).last();
+    const olustur = page.getByRole('button', { name: /^(?:Rapor oluştur|Raporu yeniden oluştur)$/u });
     await not.fill('ğ'.repeat(8001));
     await kart.getByRole('status').filter({ hasText: /8\.000/u }).waitFor();
     assert.equal(await not.inputValue(), 'ğ'.repeat(8001), 'Sınırı aşan ek bilgi sessizce kırpılmamalı.');

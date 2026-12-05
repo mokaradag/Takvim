@@ -89,14 +89,14 @@ export class ReportSourceError extends ServerPersistenceError {
  * Süre ve iptal denetimi. Ayrıştırıcılar uzun döngülerde çağırır; süre dolarsa ya da istemci bağlantıyı keserse
  * işlem içerik üretmeden durur.
  */
-export function createSourceCheckpoint({ deadline, signal = null }) {
+export function createSourceCheckpoint({ deadline, signal = null, now = Date.now }) {
   return () => {
     if (signal?.aborted) {
       const error = new Error('Belge işleme iptal edildi.');
       error.name = 'AbortError';
       throw error;
     }
-    if (Date.now() > deadline) throw new ReportSourceError('SOURCE_TIMEOUT');
+    if (now() >= deadline) throw new ReportSourceError('SOURCE_TIMEOUT');
   };
 }
 
@@ -110,9 +110,10 @@ export function yieldToEventLoop() {
 // eslint-disable-next-line no-control-regex -- çıkarılan metindeki denetim karakterleri bilinçli olarak temizlenir
 const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u{FFFE}\u{FFFF}\p{Bidi_Control}]/gu;
 
-export function cleanExtractedText(text) {
-  return text.toWellFormed().normalize('NFC').replace(/\r\n?/gu, '\n').replace(CONTROL, '').replace(/[  ]{2,}/gu, ' ')
-    .replace(/[ \t]+\n/gu, '\n').replace(/\n{3,}/gu, '\n\n').trim();
+export function cleanExtractedText(text, trim = true) {
+  const clean = text.toWellFormed().normalize('NFC').replace(/\r\n?/gu, '\n').replace(CONTROL, '').replace(/[  ]{2,}/gu, ' ')
+    .replace(/[ \t]+\n/gu, '\n').replace(/\n{3,}/gu, '\n\n');
+  return trim ? clean.trim() : clean;
 }
 
 export function codePointLength(text) {
@@ -127,10 +128,15 @@ export function codePointLength(text) {
  */
 export function createTextBudget(remaining) {
   let used = 0;
+  const check = (additional) => {
+    if (used + additional > remaining) throw new ReportSourceError('SOURCE_TEXT_LIMIT', { karakter: used + additional, kalan: remaining, enAz: true });
+  };
   return {
+    check,
     add(text) {
-      used += codePointLength(text);
-      if (used > remaining) throw new ReportSourceError('SOURCE_TEXT_LIMIT', { karakter: used, kalan: remaining, enAz: true });
+      const count = codePointLength(text);
+      check(count);
+      used += count;
     },
     get used() { return used; }
   };

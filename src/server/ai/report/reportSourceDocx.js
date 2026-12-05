@@ -1,8 +1,8 @@
 import 'server-only';
 import { REPORT_SOURCE_LIMITS } from '../../../domain/ai/report/reportSources.js';
 import { cleanExtractedText, ReportSourceError, splitLines } from './reportSourceErrors.js';
-import { attribute, OOXML_NS, parseSourceXml } from './reportSourceXml.js';
-import { findPart, readSourceZip } from './reportSourceZip.js';
+import { attribute, OOXML_NS, parseSourceXml, readRelationships } from './reportSourceXml.js';
+import { findPart, readSourceZip, resolvePartTarget } from './reportSourceZip.js';
 
 /**
  * Bilgin Aşama 4I-E1 — Word (DOCX) belgesinden sınırlı, yapı korumalı metin çıkarımı.
@@ -17,56 +17,89 @@ const W = OOXML_NS.W;
 const SKIP_VISUAL = new Set(['drawing', 'pict', 'object']);
 const SKIP_DELETED = new Set(['del', 'moveFrom']);
 const INSERTED = new Set(['ins', 'moveTo']);
+const PAST_PROPERTIES = new Set(['pPrChange', 'rPrChange', 'trPrChange', 'tcPrChange', 'tblPrChange']);
 const LABEL_CHARS = 200;
-const AUXILIARY_PART = /^word\/(?:comments|footnotes|endnotes|header\d*|footer\d*)\.xml$/iu;
-const VISIBLE_WORD_TEXT = /<w:t(?:\s[^>]*)?>\s*[^<\s]/u;
+const MAX_TABLE_COLUMNS = 63;
+const AUXILIARY_PART = /^word\/(?:comments\d*|footnotes|endnotes|header\d*|footer\d*)\.xml$/iu;
+
+function isWord(node, local) {
+  return node?.local === local && W.has(node.uri);
+}
+
+function onOff(node) {
+  return !['false', '0', 'off'].includes(attribute(node, 'val', W));
+}
+
+function outlineLevel(node) {
+  const raw = attribute(node, 'val', W);
+  if (raw === null) return undefined;
+  const level = Number(raw);
+  return Number.isInteger(level) && level >= 0 && level <= 9 ? (level === 9 ? null : level + 1) : undefined;
+}
 
 function label(text) {
   const chars = Array.from(text.replace(/\s+/gu, ' ').trim());
   return chars.length <= LABEL_CHARS ? chars.join('') : chars.slice(0, LABEL_CHARS - 1).join('') + '…';
 }
 
-async function readHeadingStyles(buffer, checkpoint) {
+async function readWordStyles(buffer, checkpoint) {
   const styles = new Map();
-  if (!buffer) return () => null;
+  const defaults = new Map();
+  const ancestors = [];
+  let defaultHidden = false;
   let current = null;
-  let inParagraphProperties = false;
-  await parseSourceXml(buffer, {
+  if (buffer) await parseSourceXml(buffer, {
     open(node) {
+      const parent = ancestors.at(-1);
+      const grandparent = ancestors.at(-2);
+      ancestors.push(node);
       if (!W.has(node.uri)) return;
-      if (node.local === 'style' && attribute(node, 'type', W) === 'paragraph') {
-        current = { id: attribute(node, 'styleId', W), name: null, basedOn: null, outline: null };
-      } else if (current && node.local === 'name') {
-        current.name = attribute(node, 'val', W);
-      } else if (current && node.local === 'basedOn') {
-        current.basedOn = attribute(node, 'val', W);
-      } else if (current && node.local === 'pPr') {
-        inParagraphProperties = true;
-      } else if (current && inParagraphProperties && node.local === 'outlineLvl') {
-        current.outline = Number(attribute(node, 'val', W));
+      if (node.local === 'style' && isWord(parent, 'styles')) {
+        current = { id: attribute(node, 'styleId', W), type: attribute(node, 'type', W), toggleHidden: false };
+        if (['1', 'true', 'on'].includes(attribute(node, 'default', W))) defaults.set(current.type, current.id);
+      } else if (current && isWord(parent, 'style')) {
+        if (node.local === 'name') current.name = attribute(node, 'val', W);
+        if (node.local === 'basedOn') current.basedOn = attribute(node, 'val', W);
+      } else if (current && isWord(grandparent, 'style') && isWord(parent, 'pPr') && node.local === 'outlineLvl') {
+        current.outline = outlineLevel(node);
+      } else if (current && isWord(grandparent, 'pPr') && isWord(parent, 'numPr') && node.local === 'numId') {
+        current.list = attribute(node, 'val', W) !== '0';
+      } else if (node.local === 'vanish' && isWord(parent, 'rPr') && onOff(node)) {
+        if (current?.type === 'table') current.uncertainVisibility = true;
+        else if (current && isWord(grandparent, 'style')) current.toggleHidden = true;
+        else if (!current && isWord(grandparent, 'rPrDefault')) defaultHidden = true;
       }
     },
     close(node) {
-      if (!W.has(node.uri)) return;
-      if (node.local === 'pPr') inParagraphProperties = false;
-      if (node.local === 'style' && current) {
+      ancestors.pop();
+      if (isWord(node, 'style') && current) {
         if (current.id) styles.set(current.id, current);
         current = null;
       }
     }
   }, checkpoint);
-  // Yerleşik başlık stillerinin teknik adları (`heading 1` … `heading 9`, `Title`) ve anahat düzeyi kullanılır.
-  const level = (id, depth = 0) => {
-    const style = styles.get(id);
-    if (!style || depth > 10) return null;
-    if (Number.isInteger(style.outline) && style.outline >= 0 && style.outline <= 8) return style.outline + 1;
-    const name = String(style.name ?? '').toLowerCase();
-    const match = /^heading ([1-9])$/u.exec(name);
-    if (match) return Number(match[1]);
-    if (name === 'title') return 1;
-    return style.basedOn ? level(style.basedOn, depth + 1) : null;
+  const cache = new Map();
+  const resolve = (id, type) => {
+    const selected = styles.get(id)?.type === type ? id : defaults.get(type);
+    if (cache.has(selected)) return cache.get(selected);
+    const seen = new Set();
+    const result = { outline: undefined, list: undefined, toggleHidden: false, uncertainVisibility: false };
+    for (let style = styles.get(selected); style?.type === type; style = styles.get(style.basedOn)) {
+      if (seen.has(style.id) || seen.size >= 128) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
+      seen.add(style.id);
+      result.toggleHidden = result.toggleHidden !== style.toggleHidden;
+      result.uncertainVisibility ||= Boolean(style.uncertainVisibility);
+      result.list ??= style.list;
+      if (result.outline === undefined) {
+        const name = String(style.name ?? '').toLowerCase();
+        const heading = /^heading ([1-9])$/u.exec(name);
+        result.outline = style.outline !== undefined ? style.outline : heading ? Number(heading[1]) : name === 'title' ? 1 : undefined;
+      }
+    }
+    if (selected) cache.set(selected, result);
+    return result;
   };
-  return level;
+  return { resolve, defaultHidden };
 }
 
 /**
@@ -75,22 +108,39 @@ async function readHeadingStyles(buffer, checkpoint) {
  * @returns {Promise<object>} `4i-ek-kaynak-1` çıkarım sonucu.
  */
 export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }) {
-  const { names, parts } = readSourceZip(buffer, {
-    want: (name) => name.toLowerCase() === mainPart.toLowerCase() || /^word\/styles\.xml$/iu.test(name) || AUXILIARY_PART.test(name)
+  const fileName = mainPart.slice(mainPart.lastIndexOf('/') + 1);
+  const baseDir = mainPart.slice(0, Math.max(0, mainPart.lastIndexOf('/')));
+  const relsName = `${baseDir ? baseDir + '/' : ''}_rels/${fileName}.rels`;
+  const head = await readSourceZip(buffer, { want: (name) => name.toLowerCase() === relsName.toLowerCase(), checkpoint });
+  const relsPart = findPart(head.names, relsName);
+  const relations = relsPart ? await readRelationships(head.parts.get(relsPart), checkpoint) : new Map();
+  const stylesRelation = [...relations.values()].find((relation) => relation.type.endsWith('/styles'));
+  const stylesName = stylesRelation
+    ? (!stylesRelation.external && resolvePartTarget(baseDir, stylesRelation.target))
+    : 'word/styles.xml';
+  if (!stylesName || (stylesRelation && !findPart(head.names, stylesName))) throw new ReportSourceError('SOURCE_CORRUPT');
+  const auxTargets = new Set([...relations.values()]
+    .filter((relation) => !relation.external && /\/(?:comments|footnotes|endnotes|header|footer)$/u.test(relation.type))
+    .map((relation) => resolvePartTarget(baseDir, relation.target)?.toLowerCase()).filter(Boolean));
+  const isAuxiliary = (name) => AUXILIARY_PART.test(name) || auxTargets.has(name.toLowerCase());
+  const { names, parts } = await readSourceZip(buffer, {
+    want: (name) => name.toLowerCase() === mainPart.toLowerCase() || name.toLowerCase() === stylesName.toLowerCase() || isAuxiliary(name),
+    checkpoint
   });
   const documentPart = findPart(names, mainPart);
   if (!documentPart || !parts.has(documentPart)) throw new ReportSourceError('SOURCE_CORRUPT');
   checkpoint();
-  const stylesPart = findPart(names, 'word/styles.xml');
-  const headingLevel = await readHeadingStyles(stylesPart ? parts.get(stylesPart) : null, checkpoint);
+  const stylesPart = findPart(names, stylesName);
+  const styles = await readWordStyles(stylesPart ? parts.get(stylesPart) : null, checkpoint);
 
   const sections = [];
-  const counts = { paragraf: 0, baslik: 0, tablo: 0, gorsel: 0, gizli: 0, silinen: 0, eklenen: 0 };
+  const counts = { paragraf: 0, baslik: 0, tablo: 0, gorsel: 0, gizli: 0, silinen: 0, eklenen: 0, icTablo: 0, aktarilan: 0, simge: 0 };
   let paragraphIndex = 0;
   let textSection = null;
   const flushText = () => {
     if (!textSection?.lines.length) return;
     for (const group of splitLines(textSection.lines, REPORT_SOURCE_LIMITS.maxChunkChars)) {
+      budget.add('\n'.repeat(group.length - 1));
       sections.push({
         icerik: 'metin',
         konum: { tur: 'bolum', baslik: textSection.baslik, paragraf: [group[0].index, group.at(-1).index] },
@@ -104,30 +154,27 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   const stack = [];
   let skipDepth = 0;
   let paragraph = null;
-  let paragraphProperties = false;
   let run = null;
   let inText = false;
-  let tableDepth = 0;
   let table = null;
   let row = null;
   let cell = null;
 
-  const appendText = (value) => {
-    if (paragraph) paragraph.parts.push(value);
-  };
+  const appendRun = (value) => { if (run) run.parts.push(value); };
   const finishParagraph = () => {
     const text = cleanExtractedText(paragraph.parts.join('').replace(/\t/gu, ' '));
     const info = paragraph;
     paragraph = null;
     if (!text) return;
     if (cell) {
-      cell.push(text);
+      cell.parts.push(text);
       return;
     }
-    budget.add(text);
     paragraphIndex += 1;
-    const level = info.outline ?? (info.style ? headingLevel(info.style) : null);
-    if (level !== null) {
+    const style = styles.resolve(info.style, 'paragraph');
+    const level = info.outline === undefined ? style.outline : info.outline;
+    if (level != null) {
+      budget.add(text);
       counts.baslik += 1;
       flushText();
       textSection = { baslik: label(text), lines: [{ index: paragraphIndex, text }] };
@@ -135,17 +182,18 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
     }
     counts.paragraf += 1;
     textSection ??= { baslik: null, lines: [] };
-    textSection.lines.push({ index: paragraphIndex, text: info.list ? `- ${text}` : text });
+    const line = (info.list ?? style.list) ? `- ${text}` : text;
+    budget.add(line);
+    textSection.lines.push({ index: paragraphIndex, text: line });
   };
   const finishTable = () => {
     const rows = table.rows;
     table = null;
     counts.tablo += 1;
-    const lines = rows.map((cells, index) => ({ index: index + 1, text: cells.join(' | ') })).filter((line) => line.text.replace(/[|\s]/gu, ''));
-    if (!lines.length) return;
+    if (!rows.length) return;
     flushText();
-    for (const line of lines) budget.add(line.text);
-    for (const group of splitLines(lines, REPORT_SOURCE_LIMITS.maxChunkChars)) {
+    for (const group of splitLines(rows, REPORT_SOURCE_LIMITS.maxChunkChars)) {
+      budget.add('\n'.repeat(group.length - 1));
       sections.push({ icerik: 'tablo', konum: { tur: 'tablo', sira: counts.tablo, satir: [group[0].index, group.at(-1).index] }, metin: group.map((line) => line.text).join('\n') });
     }
   };
@@ -164,6 +212,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
       }
       if (!W.has(node.uri)) return;
       const local = node.local;
+      const grandparent = stack.at(-3);
       if (SKIP_VISUAL.has(local)) {
         counts.gorsel += 1;
         skipDepth = 1;
@@ -171,62 +220,88 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
       }
       if (SKIP_DELETED.has(local)) {
         counts.silinen += 1;
+        if (row && local === 'del' && isWord(parent, 'trPr')) row.deleted = true;
         skipDepth = 1;
         return;
       }
-      if (local === 'instrText' || local === 'delInstrText') {
+      if (PAST_PROPERTIES.has(local) || local === 'instrText' || local === 'delInstrText') {
         skipDepth = 1;
         return;
       }
       if (INSERTED.has(local)) counts.eklenen += 1;
       switch (local) {
         case 'tbl':
-          tableDepth += 1;
-          if (tableDepth === 1) table = { rows: [] };
+          if (table) {
+            counts.icTablo += 1;
+            skipDepth = 1;
+          } else table = { rows: [], rowNumber: 0 };
+          break;
+        case 'tblStyle':
+          if (table && isWord(parent, 'tblPr')) table.style = attribute(node, 'val', W);
           break;
         case 'tr':
-          if (tableDepth === 1) row = [];
+          if (table) {
+            if (styles.resolve(table.style, 'table').uncertainVisibility) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
+            row = { cells: [], deleted: false, index: ++table.rowNumber };
+          }
           break;
         case 'tc':
-          if (tableDepth === 1) cell = [];
+          if (row?.deleted) skipDepth = 1;
+          else if (row) cell = { parts: [], span: 1 };
+          break;
+        case 'gridBefore':
+        case 'gridSpan':
+          if ((row && local === 'gridBefore' && isWord(parent, 'trPr')) || (cell && local === 'gridSpan' && isWord(parent, 'tcPr'))) {
+            const columns = Number(attribute(node, 'val', W));
+            if (!Number.isSafeInteger(columns) || columns < 0 || columns > MAX_TABLE_COLUMNS) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
+            if (local === 'gridBefore') row.cells.push(...Array(columns).fill(''));
+            else cell.span = Math.max(1, columns);
+          }
           break;
         case 'p':
-          paragraph = { parts: [], style: null, outline: null, list: false };
-          break;
-        case 'pPr':
-          paragraphProperties = true;
+          paragraph = { parts: [] };
           break;
         case 'pStyle':
-          if (paragraph && paragraphProperties) paragraph.style = attribute(node, 'val', W);
+          if (paragraph && isWord(parent, 'pPr')) paragraph.style = attribute(node, 'val', W);
           break;
-        case 'outlineLvl': {
-          const value = Number(attribute(node, 'val', W));
-          if (paragraph && paragraphProperties && Number.isInteger(value) && value >= 0 && value <= 8) paragraph.outline = value + 1;
+        case 'outlineLvl':
+          if (paragraph && isWord(parent, 'pPr')) paragraph.outline = outlineLevel(node);
           break;
-        }
-        case 'numPr':
-          if (paragraph && paragraphProperties) paragraph.list = true;
+        case 'numId':
+          if (paragraph && isWord(parent, 'numPr') && isWord(grandparent, 'pPr')) paragraph.list = attribute(node, 'val', W) !== '0';
           break;
         case 'r':
-          run = { hidden: false, hasText: false };
+          if (paragraph) run = { parts: [], symbols: 0 };
           break;
-        case 'vanish': {
-          const value = attribute(node, 'val', W);
-          if (run && parent?.local === 'rPr' && stack.at(-3)?.local === 'r' && value !== 'false' && value !== '0' && value !== 'off') run.hidden = true;
+        case 'rStyle':
+          if (run && isWord(parent, 'rPr') && isWord(grandparent, 'r')) run.style = attribute(node, 'val', W);
           break;
-        }
+        case 'vanish':
+          if (run && isWord(parent, 'rPr') && isWord(grandparent, 'r')) run.hidden = onOff(node);
+          break;
         case 't':
-          inText = Boolean(paragraph && run);
+          inText = Boolean(run && isWord(parent, 'r'));
           break;
         case 'tab':
-          if (run && !run.hidden && parent?.local === 'r') appendText('\t');
+        case 'ptab':
+          if (isWord(parent, 'r')) appendRun('\t');
           break;
         case 'br':
         case 'cr':
-          if (run && !run.hidden && parent?.local === 'r') appendText('\n');
+          if (isWord(parent, 'r')) appendRun('\n');
           break;
         case 'noBreakHyphen':
-          if (run && !run.hidden) appendText('-');
+          if (isWord(parent, 'r')) appendRun('-');
+          break;
+        case 'altChunk':
+          counts.aktarilan += 1;
+          skipDepth = 1;
+          break;
+        case 'sym':
+          if (run && isWord(parent, 'r')) {
+            run.symbols += 1;
+            appendRun(' ');
+          }
           break;
         default:
           break;
@@ -243,43 +318,49 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         case 't':
           inText = false;
           break;
-        case 'r':
-          if (run?.hidden && run.hasText) counts.gizli += 1;
+        case 'r': {
+          if (!run || !paragraph) break;
+          const paragraphHidden = styles.defaultHidden !== styles.resolve(paragraph.style, 'paragraph').toggleHidden;
+          const hidden = run.hidden ?? (paragraphHidden !== styles.resolve(run.style, 'character').toggleHidden);
+          if (hidden) {
+            if (run.symbols || run.parts.some((part) => part.trim())) counts.gizli += 1;
+          } else {
+            paragraph.parts.push(run.parts.join(''));
+            counts.simge += run.symbols;
+          }
           run = null;
           break;
-        case 'pPr':
-          paragraphProperties = false;
-          break;
+        }
         case 'p':
           if (paragraph) finishParagraph();
           break;
         case 'tc':
-          if (tableDepth === 1 && cell && row) {
-            row.push(cell.join(' '));
+          if (cell && row) {
+            if (row.cells.length + cell.span > MAX_TABLE_COLUMNS) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
+            const text = cell.parts.join(' ');
+            row.cells.push(/[|"\\\n]/u.test(text) ? JSON.stringify(text) : text, ...Array(cell.span - 1).fill(''));
             cell = null;
           }
           break;
         case 'tr':
-          if (tableDepth === 1 && row && table) {
-            table.rows.push(row);
+          if (row && table) {
+            if (!row.deleted && row.cells.some(Boolean)) {
+              const text = row.cells.join(' | ');
+              budget.add(text);
+              table.rows.push({ index: row.index, text });
+            }
             row = null;
           }
           break;
         case 'tbl':
-          if (tableDepth === 1 && table) finishTable();
-          tableDepth = Math.max(0, tableDepth - 1);
+          if (table) finishTable();
           break;
         default:
           break;
       }
     },
     text(value) {
-      if (skipDepth || !inText || !run) return;
-      if (run.hidden) {
-        if (value.trim()) run.hasText = true;
-        return;
-      }
-      appendText(value);
+      if (!skipDepth && inText) appendRun(value);
     }
   }, checkpoint);
   flushText();
@@ -291,7 +372,23 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   if (counts.gizli) warnings.push({ kod: 'gizli_metin_dislandi', sayi: counts.gizli });
   if (counts.silinen) warnings.push({ kod: 'silinen_metin_dislandi', sayi: counts.silinen });
   if (counts.eklenen) warnings.push({ kod: 'izlenen_ekleme_dahil', sayi: counts.eklenen });
-  if ([...parts].some(([name, data]) => AUXILIARY_PART.test(name) && VISIBLE_WORD_TEXT.test(data.toString('utf8')))) warnings.push({ kod: 'ek_parcalar_islenmedi' });
+  if (counts.icTablo) warnings.push({ kod: 'docx_ic_tablo_islenmedi', sayi: counts.icTablo });
+  if (counts.aktarilan) warnings.push({ kod: 'docx_aktarilan_icerik_islenmedi', sayi: counts.aktarilan });
+  if (counts.simge) warnings.push({ kod: 'docx_simge_islenmedi', sayi: counts.simge });
+  for (const [name, data] of parts) {
+    if (!isAuxiliary(name)) continue;
+    let textTag = false;
+    let hasText = false;
+    await parseSourceXml(data, {
+      open(node) { if (isWord(node, 't')) textTag = true; },
+      close(node) { if (isWord(node, 't')) textTag = false; },
+      text(value) { hasText ||= textTag && Boolean(value.trim()); }
+    }, checkpoint);
+    if (hasText) {
+      warnings.push({ kod: 'ek_parcalar_islenmedi' });
+      break;
+    }
+  }
   return {
     dosya_turu: 'docx',
     bolumler: sections,

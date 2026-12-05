@@ -1,8 +1,9 @@
 'use client';
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
-import { normalizeReportSourceNote, REPORT_SOURCE_LIMITS, reportSourceDeclaredType, reportSourceNoteLength } from '../../../../domain/ai/report/reportSources.js';
-import { createReportSourceSession, deleteReportSource, readFileAsBase64, readReportSourceSession, uploadReportSource } from './studioClient.js';
+import { reportSourceDeclaredType, reportSourceNoteLength } from '../../../../domain/ai/report/reportSources.js';
+import { createReportSourceSession, deleteReportSource, listReportSourceSessions, readFileAsBase64, readReportSourceSession, uploadReportSource } from './studioClient.js';
+import { studioSourceNoteError, studioSourcesPending } from './studioModel.js';
 
 /**
  * Bilgin Aşama 4I-E1 — Yapılandır aşamasındaki "Ek kaynaklar" kartı (asgari arayüz).
@@ -12,19 +13,15 @@ import { createReportSourceSession, deleteReportSource, readFileAsBase64, readRe
  * yazılmaz; sunucu belleğinde en çok 60 dakika tutulur. Kaynak kullanılmazsa kart üretim isteğini değiştirmez.
  */
 
-export const EMPTY_STUDIO_SOURCES = Object.freeze({ oturum: null, ekBilgi: '', belgeSayisi: 0, yukleniyor: false });
-
 const NUMBER = new Intl.NumberFormat('tr-TR');
 const FILE_TYPE_LABELS = Object.freeze({ docx: 'Word', pdf: 'PDF', xlsx: 'Excel' });
 const ACCEPT = '.docx,.pdf,.xlsx';
-const SESSION_GONE = new Set(['SOURCE_SESSION_EXPIRED', 'SOURCE_SESSION_NOT_FOUND']);
-const NOTE_ERRORS = Object.freeze({
-  uzunluk: `Ek bilgi en çok ${NUMBER.format(REPORT_SOURCE_LIMITS.maxNoteChars)} karakter olabilir. Metin kırpılmaz; lütfen kısaltın.`,
-  karakter: 'Ek bilgide görünmez ya da desteklenmeyen karakterler var. Lütfen kaldırın.',
-  bicim: 'Ek bilgi okunabilir metin içermelidir.'
-});
+const SESSION_GONE = new Set(['SOURCE_SESSION_EXPIRED', 'SOURCE_SESSION_NOT_FOUND', 'SOURCES_DISABLED']);
+const UNCERTAIN_RESULT = new Set(['NETWORK', 'REQUEST_TIMEOUT', 'REQUEST_FAILED', 'INVALID_RESPONSE', 'REQUEST_CANCELLED', 'SOURCE_BUSY', 'SOURCE_DOCUMENT_NOT_FOUND']);
+const EXPIRED_SESSION = 'Önceki kaynak oturumu kullanılamıyor. Gerekirse belgeleri yeniden yükleyin.';
 
 function formatBytes(bytes) {
+  if (bytes === 0) return '0 KB';
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`;
   return `${NUMBER.format(Math.max(1, Math.round(bytes / 1024)))} KB`;
 }
@@ -39,30 +36,18 @@ function documentSummary(document) {
   return `${NUMBER.format(summary.paragraf ?? 0)} paragraf · ${NUMBER.format(summary.baslik ?? 0)} başlık · ${NUMBER.format(summary.tablo ?? 0)} tablo`;
 }
 
-/** Ek bilgi metninin geçerliliği (Yapılandır aşaması "Rapor oluştur" düğmesini de bu belirler). */
-export function studioSourceNoteError(text) {
-  const result = normalizeReportSourceNote(text || null);
-  return result.ok ? null : (NOTE_ERRORS[result.reason] ?? NOTE_ERRORS.bicim);
-}
-
-/** Üretim isteğinin `kaynaklar` alanı; kaynak yoksa `null` (istek bugünküyle aynı kalır). */
-export function studioSourceRequest(sources) {
-  const note = normalizeReportSourceNote(sources?.ekBilgi || null);
-  const ekBilgi = note.ok ? note.value : null;
-  const oturum = sources?.oturum && sources.belgeSayisi > 0 ? sources.oturum : null;
-  if (!ekBilgi && !oturum) return null;
-  return { ...(oturum ? { oturum } : {}), ...(ekBilgi ? { ekBilgi } : {}) };
-}
-
 export function StudioSources({ options, value, onChange, now }) {
   const id = useId();
   const [session, setSession] = useState(null);
-  const [expiry, setExpiry] = useState(null);
+  const [availableSessions, setAvailableSessions] = useState([]);
+  const [listAttempt, setListAttempt] = useState(0);
   const [progress, setProgress] = useState(null);
   const [problems, setProblems] = useState([]);
-  const [removing, setRemoving] = useState(null);
   const [dragging, setDragging] = useState(false);
   const controllerRef = useRef(null);
+  const refreshRef = useRef(null);
+  const mounted = useRef(true);
+  const checkedSession = useRef(null);
   const valueRef = useRef(value);
   valueRef.current = value;
   const inputRef = useRef(null);
@@ -71,34 +56,74 @@ export function StudioSources({ options, value, onChange, now }) {
   const limits = options?.sinirlar;
   const open = options?.durum === 'acik' && limits;
   // Aynı eşzamansız akıştaki ardışık güncellemeler birbirini ezmesin diye son değer hemen yazılır.
-  const update = (patch) => {
+  const update = useCallback((patch) => {
     valueRef.current = { ...valueRef.current, ...patch };
     onChange(valueRef.current);
-  };
-  const adopt = (view) => {
+  }, [onChange]);
+  const adopt = useCallback((view) => {
     setSession(view);
-    // Kalan süre, taslak sayacındaki gibi tekdüze saatle ölçülür; duvar saati kayması süreyi uzatmaz.
-    setExpiry(view ? { kalanMs: view.kalanMs, olcumAni: performance.now() } : null);
-    update({ oturum: view?.oturum ?? null, belgeSayisi: view?.belgeler.length ?? 0 });
-  };
+    checkedSession.current = view?.oturum ?? null;
+    update({
+      oturum: view?.oturum ?? null, belgeSayisi: view?.belgeler.length ?? 0, belgeKimlikleri: view?.belgeler.map(({ kimlik }) => kimlik) ?? [],
+      dogrulandi: !view?.isleniyor, sureSonu: view ? performance.now() + view.kalanMs : null
+    });
+  }, [update]);
 
-  // Aşamalar arasında dönüldüğünde var olan oturum yeniden okunur; süresi dolduysa kart sıfırlanır.
-  useEffect(() => {
-    if (!open || !value.oturum || session?.oturum === value.oturum) return undefined;
+  const refreshSession = useCallback(async (sessionId) => {
+    refreshRef.current?.abort();
     const controller = new AbortController();
-    readReportSourceSession(value.oturum, { signal: controller.signal }).then((result) => {
-      if (controller.signal.aborted) return;
-      if (result.ok) adopt(result.kaynakOturumu);
-      else if (SESSION_GONE.has(result.code)) {
-        adopt(null);
-        setProblems(['Önceki kaynak oturumunun süresi doldu; belgeler silindi. Gerekirse yeniden yükleyin.']);
+    refreshRef.current = controller;
+    update({ dogrulandi: false });
+    try {
+      const result = await readReportSourceSession(sessionId, { signal: controller.signal });
+      if (controller.signal.aborted || !mounted.current || valueRef.current.oturum !== sessionId) return null;
+      if (result.ok) {
+        adopt(result.kaynakOturumu);
+        return result.kaynakOturumu;
       }
+      if (SESSION_GONE.has(result.code)) adopt(null);
+      else setProblems([result.message]);
+      if (SESSION_GONE.has(result.code)) setProblems([EXPIRED_SESSION]);
+      return null;
+    } finally {
+      if (refreshRef.current === controller) refreshRef.current = null;
+    }
+  }, [adopt, update]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      controllerRef.current?.abort();
+      refreshRef.current?.abort();
+      checkedSession.current = null;
+    };
+  }, []);
+
+  // Yenilemede yalnız bu sekmenin seçtiği kaynak oturumu yeniden okunur.
+  useEffect(() => {
+    if (!open || !value.oturum || checkedSession.current === value.oturum) return;
+    checkedSession.current = value.oturum;
+    void refreshSession(value.oturum);
+  }, [open, value.oturum, refreshSession]);
+
+  useEffect(() => {
+    if (!open || value.oturum) return undefined;
+    const controller = new AbortController();
+    listReportSourceSessions({ signal: controller.signal }).then((result) => {
+      if (!controller.signal.aborted && result.ok) setAvailableSessions(result.kaynakOturumlari);
     });
     return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- yalnızca oturum kimliği değiştiğinde okunur
-  }, [open, value.oturum]);
+  }, [open, value.oturum, listAttempt]);
 
-  useEffect(() => () => controllerRef.current?.abort(), []);
+  const expired = Boolean(value.oturum && value.sureSonu != null && value.sureSonu <= performance.now());
+  useEffect(() => {
+    if (expired && !value.yukleniyor) {
+      refreshRef.current?.abort();
+      adopt(null);
+      setProblems([EXPIRED_SESSION]);
+    }
+  }, [adopt, expired, value.yukleniyor, now]);
 
   // Kaldırılan belgenin düğmesi kaybolunca klavye odağı sıradaki belgeye, liste boşsa dosya seçimine geçer.
   useEffect(() => {
@@ -115,15 +140,15 @@ export function StudioSources({ options, value, onChange, now }) {
   const noteError = studioSourceNoteError(noteText);
   const documents = session?.belgeler ?? [];
   const budget = session?.butce;
-  const busy = Boolean(progress);
-  // `now` yalnızca periyodik yeniden çizimi tetikler; süre tekdüze ölçümden hesaplanır ve ömrü aşamaz.
-  const remainingMinutes = expiry && now
-    ? Math.min(limits.omurDakika, Math.max(0, Math.ceil((expiry.kalanMs - Math.max(0, performance.now() - expiry.olcumAni)) / 60000)))
+  const busy = studioSourcesPending(value, performance.now());
+  const remainingMinutes = value.sureSonu != null
+    ? Math.min(limits.omurDakika, Math.max(0, Math.ceil((value.sureSonu - performance.now()) / 60000)))
     : null;
 
   const upload = async (fileList) => {
     const files = [...fileList];
-    if (!files.length || busy) return;
+    if (!files.length || controllerRef.current || (valueRef.current.oturum && !session)
+      || studioSourcesPending(valueRef.current, performance.now())) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     const issues = [];
@@ -141,12 +166,6 @@ export function StudioSources({ options, value, onChange, now }) {
         if (count >= limits.belge) { issues.push(`${file.name}: en çok ${NUMBER.format(limits.belge)} belge eklenebilir.`); continue; }
         if (usedBytes + file.size > limits.toplamBoyut) { issues.push(`${file.name}: toplam ${formatBytes(limits.toplamBoyut)} sınırı aşılır.`); continue; }
         setProgress({ ad: file.name, sira: index + 1, toplam: files.length });
-        if (!current) {
-          const created = await createReportSourceSession({ signal: controller.signal });
-          if (!created.ok) { if (created.code !== 'REQUEST_CANCELLED') issues.push(created.message); break; }
-          current = created.kaynakOturumu;
-          adopt(current);
-        }
         let icerik;
         try {
           icerik = await readFileAsBase64(file, { signal: controller.signal });
@@ -154,49 +173,71 @@ export function StudioSources({ options, value, onChange, now }) {
           if (!controller.signal.aborted) issues.push(`${file.name}: dosya okunamadı.`);
           continue;
         }
+        if (controller.signal.aborted) break;
+        if (!current) {
+          const created = await createReportSourceSession({ signal: controller.signal });
+          if (!mounted.current) break;
+          if (!created.ok) {
+            if (created.code !== 'REQUEST_CANCELLED') issues.push(created.message);
+            if (created.code === 'SOURCE_SESSION_LIMIT') setListAttempt((attempt) => attempt + 1);
+            break;
+          }
+          current = created.kaynakOturumu;
+          adopt(current);
+        }
         const result = await uploadReportSource(current.oturum, { ad: file.name, icerik }, { signal: controller.signal });
+        if (!mounted.current) break;
         if (result.ok) {
           current = result.kaynakOturumu;
           usedBytes = current.butce.boyut.kullanilan;
           count = current.belgeler.length;
           adopt(current);
-        } else if (result.code === 'REQUEST_CANCELLED') {
-          break;
         } else {
+          if (SESSION_GONE.has(result.code)) {
+            adopt(null);
+            issues.push(EXPIRED_SESSION);
+            break;
+          }
+          if (UNCERTAIN_RESULT.has(result.code)) {
+            const refreshed = await refreshSession(current.oturum);
+            if (result.code !== 'REQUEST_CANCELLED') issues.push(refreshed && !refreshed.isleniyor
+              ? `${file.name}: Yükleme yanıtı doğrulanamadı. Sunucudaki güncel belge listesi getirildi.`
+              : `${file.name}: Yükleme sonucu doğrulanamadı. Devam etmeden önce oturumu yeniden denetleyin.`);
+            break;
+          }
           issues.push(`${file.name}: ${result.message}`);
-          if (SESSION_GONE.has(result.code)) { adopt(null); current = null; usedBytes = 0; count = 0; }
         }
       }
     } finally {
       if (controller.signal.aborted) issues.push('Yükleme durduruldu. Tamamlanan belgeler listede kalır.');
       controllerRef.current = null;
-      setProgress(null);
-      setProblems(issues);
-      update({ yukleniyor: false });
-      if (inputRef.current) inputRef.current.value = '';
+      if (mounted.current) {
+        setProgress(null);
+        if (issues.length || valueRef.current.dogrulandi) setProblems(issues);
+        update({ yukleniyor: false });
+        if (inputRef.current) inputRef.current.value = '';
+      }
     }
   };
 
-  const removeDocument = async (document) => {
-    if (!session || busy) return;
-    const index = documents.findIndex((item) => item.kimlik === document.kimlik);
-    setRemoving(document.kimlik);
-    const result = await deleteReportSource(session.oturum, document.kimlik);
-    pendingFocusRef.current = Math.max(0, index);
-    setRemoving(null);
-    if (result.ok && result.kaynakOturumu) adopt(result.kaynakOturumu);
-    else if (!result.ok && SESSION_GONE.has(result.code)) adopt(null);
-    setProblems(result.ok ? [] : [result.message]);
-  };
-
-  const clearAll = async () => {
-    if (!session || busy) return;
-    setRemoving('hepsi');
-    const result = await deleteReportSource(session.oturum);
-    pendingFocusRef.current = 0;
-    setRemoving(null);
-    if (result.ok || SESSION_GONE.has(result.code)) adopt(null);
-    setProblems(result.ok || SESSION_GONE.has(result.code) ? [] : [result.message]);
+  const remove = async (documentId = null) => {
+    if (!session || controllerRef.current || studioSourcesPending(valueRef.current, performance.now())) return;
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setProblems([]);
+    update({ yukleniyor: true });
+    try {
+      const result = await deleteReportSource(session.oturum, documentId, { signal: controller.signal });
+      if (!mounted.current) return;
+      pendingFocusRef.current = Math.max(0, documents.findIndex((item) => item.kimlik === documentId));
+      if (SESSION_GONE.has(result.code) || (result.ok && !documentId)) adopt(null);
+      else if (result.ok && result.kaynakOturumu) adopt(result.kaynakOturumu);
+      else if (result.ok || UNCERTAIN_RESULT.has(result.code)) await refreshSession(session.oturum);
+      else setProblems([result.message]);
+    } finally {
+      controllerRef.current = null;
+      if (mounted.current) update({ yukleniyor: false });
+    }
   };
 
   return <section className="ers-card ers-sources" aria-labelledby={`${id}-baslik`}>
@@ -221,8 +262,24 @@ export function StudioSources({ options, value, onChange, now }) {
         <span className="ers-field-label" id={`${id}-belgeler`}>Belgeler</span>
         <span className="ers-field-hint">DOCX, metin tabanlı PDF, XLSX · dosya başına {formatBytes(limits.dosyaBoyutu)}</span>
       </div>
+      {!value.oturum && availableSessions.length > 0 && <details>
+        <summary>Önceki kaynak oturumları ({availableSessions.length})</summary>
+        <ul className="ers-sources-list">
+          {availableSessions.map((item) => <li key={item.oturum} className="ers-source-item">
+            <span className="ers-source-copy">
+              <strong>{item.belgeler[0]?.ad ?? 'Boş kaynak oturumu'}</strong>
+              <small>{NUMBER.format(item.belgeler.length)} belge · {NUMBER.format(Math.ceil(item.kalanMs / 60000))} dakika</small>
+            </span>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => {
+              if (controllerRef.current || valueRef.current.oturum) return;
+              setProblems([]);
+              update({ oturum: item.oturum, dogrulandi: false });
+            }}>Oturumu aç</button>
+          </li>)}
+        </ul>
+      </details>}
       <label className={`ers-dropzone${dragging ? ' is-dragging' : ''}${busy ? ' is-busy' : ''}`}
-        onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+        onDragOver={(event) => { event.preventDefault(); if (!busy) setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={(event) => { event.preventDefault(); setDragging(false); upload(event.dataTransfer.files); }}>
         <input ref={inputRef} type="file" className="ers-visually-hidden" multiple accept={ACCEPT} disabled={busy}
@@ -245,6 +302,10 @@ export function StudioSources({ options, value, onChange, now }) {
       <Icons.Alert size={13} aria-hidden="true" />
       <ul>{problems.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
     </div>}
+    {value.oturum && !value.dogrulandi && !value.yukleniyor && <button type="button" className="btn btn-ghost" onClick={() => {
+      setProblems([]);
+      if (!refreshRef.current) void refreshSession(value.oturum);
+    }}>Kaynak oturumunu yeniden denetle</button>}
 
     {documents.length > 0 && <ul ref={listRef} className="ers-sources-list" aria-label="Yüklenen belgeler">
       {documents.map((document) => <li key={document.kimlik} className="ers-source-item">
@@ -256,8 +317,8 @@ export function StudioSources({ options, value, onChange, now }) {
             {document.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}
           </ul>}
         </span>
-        <button type="button" className="btn btn-ghost ers-source-remove" disabled={busy || Boolean(removing)}
-          aria-label={`${document.ad} belgesini kaldır`} onClick={() => removeDocument(document)}>
+        <button type="button" className="btn btn-ghost ers-source-remove" disabled={busy}
+          aria-label={`${document.ad} belgesini kaldır`} onClick={() => remove(document.kimlik)}>
           <Icons.Trash size={14} aria-hidden="true" />
         </button>
       </li>)}
@@ -265,10 +326,10 @@ export function StudioSources({ options, value, onChange, now }) {
 
     {session && <div className="ers-sources-foot">
       <span>
-        {budget && `Belge ${NUMBER.format(budget.belge.kullanilan)}/${NUMBER.format(budget.belge.sinir)} · metin ${NUMBER.format(budget.karakter.kullanilan)}/${NUMBER.format(budget.karakter.sinir)} karakter · PDF ${NUMBER.format(budget.pdfSayfa.kullanilan)}/${NUMBER.format(budget.pdfSayfa.sinir)} sayfa`}
+        {budget && `Belge ${NUMBER.format(budget.belge.kullanilan)}/${NUMBER.format(budget.belge.sinir)} · metin ${NUMBER.format(budget.karakter.kullanilan)}/${NUMBER.format(budget.karakter.sinir)} karakter · PDF ${NUMBER.format(budget.pdfSayfa.kullanilan)}/${NUMBER.format(budget.pdfSayfa.sinir)} sayfa · dosya boyutu ${formatBytes(budget.boyut.kullanilan)}/${formatBytes(budget.boyut.sinir)} · Excel ${NUMBER.format(budget.calismaSayfasi.kullanilan)}/${NUMBER.format(budget.calismaSayfasi.sinir)} çalışma sayfası, ${NUMBER.format(budget.hucre.kullanilan)}/${NUMBER.format(budget.hucre.sinir)} hücre`}
         {remainingMinutes !== null && ` · ${remainingMinutes > 0 ? `${NUMBER.format(remainingMinutes)} dakika sonra silinir` : 'süresi doldu'}`}
       </span>
-      <button type="button" className="btn btn-ghost" disabled={busy || Boolean(removing)} onClick={clearAll}>Tümünü temizle</button>
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => remove()}>Tümünü temizle</button>
     </div>}
   </section>;
 }

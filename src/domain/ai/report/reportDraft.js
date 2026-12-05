@@ -1,4 +1,5 @@
 import { bindReportDraft } from './reportProvenance.js';
+import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
 
@@ -23,7 +24,7 @@ export const REPORT_DRAFT_LIMITS = Object.freeze({
   maxParagraphsPerSection: MAX_PARAGRAPHS_PER_SECTION,
   maxParagraphChars: 4000,
   maxHighlightChars: 600,
-  maxRefsPerParagraph: 60,
+  maxRefsPerParagraph: REPORT_NARRATIVE_LIMITS.maxRefsPerParagraph,
   maxClaims: 400,
   maxQuoteChars: 400
 });
@@ -296,14 +297,14 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   if (!known.size) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SCHEMA, 'kanit_paketi');
   // Ek kaynak paketi verildiyse B göndergeleri kapalı üyelik kümesine eklenir; verilmediyse hiçbir B kabul edilmez.
   const sources = Boolean(sourcePackage);
+  let validatedSources = null;
   if (sources) {
-    let validated;
     try {
-      validated = validateReportSourcePackage(sourcePackage);
+      validatedSources = validateReportSourcePackage(sourcePackage);
     } catch {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SCHEMA, 'ek_kaynak_paketi');
     }
-    for (const id of reportSourceRefs(validated)) known.add(id);
+    for (const id of reportSourceRefs(validatedSources)) known.add(id);
   }
   const refOptions = { sources };
 
@@ -383,6 +384,9 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     if (typeof claim.sinif !== 'string' || !CLAIM_CLASSES.has(claim.sinif)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.sinif`);
     const alinti = requireText(claim.alinti, REPORT_DRAFT_LIMITS.maxQuoteChars, `${path}.alinti`);
     const kanitlar = requireRefs(claim.kanitlar, known, `${path}.kanitlar`, refOptions);
+    if (claim.sinif === 'nesnel_olgu' && kanitlar.length && kanitlar.every((ref) => SOURCE_REF_PATTERN.test(ref))) {
+      throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.sinif`, 'objective_claim_only_supplementary_sources');
+    }
     const targetBlock = isHighlightClaim ? section.one_cikan_tespit : section.paragraflar[claim.paragraf - 1];
     const targetRefs = new Set(targetBlock.kanitlar);
     // İddianın dayandığı her kanıt göndergesi, ait olduğu paragrafın veya öne çıkan tespitin `kanitlar` listesinde de bulunmalıdır.
@@ -417,7 +421,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     // Yazar beyanı: doğrulanmış olgu listesi değildir.
     iddialar: Object.freeze(claims),
     uyarilar: Object.freeze(warnings.map((entry) => Object.freeze(entry)))
-  }), plan, evidencePackage);
+  }), plan, evidencePackage, validatedSources);
 }
 
 /** Taslağı okunur düz metne çevirir (geliştirici önizlemesi); model paragraflarının sonundaki boşluklar dâhil metin aynen korunur. */

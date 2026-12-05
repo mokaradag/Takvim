@@ -1,7 +1,7 @@
 import 'server-only';
 import { constants as zlibConstants, inflateSync } from 'node:zlib';
 import { REPORT_SOURCE_LIMITS } from '../../../domain/ai/report/reportSources.js';
-import { cleanExtractedText, ReportSourceError, splitLines, yieldToEventLoop } from './reportSourceErrors.js';
+import { cleanExtractedText, codePointLength, ReportSourceError, splitLines, yieldToEventLoop } from './reportSourceErrors.js';
 
 /**
  * Bilgin Aşama 4I-E1 — metin tabanlı PDF'ten sınırlı metin çıkarımı (harici kitaplık ya da hizmet kullanılmaz).
@@ -54,6 +54,28 @@ const tooComplex = () => new ReportSourceError('SOURCE_TOO_COMPLEX');
 const isWhite = (b) => b === 0x20 || b === 0x0a || b === 0x0d || b === 0x09 || b === 0x0c || b === 0x00;
 const isDelim = (b) => b === 0x28 || b === 0x29 || b === 0x3c || b === 0x3e || b === 0x5b || b === 0x5d || b === 0x7b || b === 0x7d || b === 0x2f || b === 0x25;
 const hexValue = (b) => (b >= 0x30 && b <= 0x39 ? b - 0x30 : (b >= 0x41 && b <= 0x46 ? b - 55 : (b >= 0x61 && b <= 0x66 ? b - 87 : -1)));
+
+class PdfBytes {
+  constructor(max) {
+    this.max = max;
+    this.buffer = Buffer.allocUnsafe(Math.min(256, max));
+    this.length = 0;
+  }
+
+  push(value) {
+    if (this.length === this.max) throw corrupt();
+    if (this.length === this.buffer.length) {
+      const next = Buffer.allocUnsafe(Math.min(this.max, this.buffer.length * 2));
+      this.buffer.copy(next);
+      this.buffer = next;
+    }
+    this.buffer[this.length++] = value;
+  }
+
+  result() {
+    return this.buffer.subarray(0, this.length);
+  }
+}
 
 class Lexer {
   constructor(buffer, position = 0, end = buffer.length) {
@@ -113,7 +135,7 @@ class Lexer {
   name() {
     const { buf } = this;
     this.pos += 1;
-    const bytes = [];
+    const bytes = new PdfBytes(this.end - this.pos);
     while (this.pos < this.end && !isWhite(buf[this.pos]) && !isDelim(buf[this.pos])) {
       const b = buf[this.pos];
       if (b === 0x23 && hexValue(buf[this.pos + 1]) >= 0 && hexValue(buf[this.pos + 2]) >= 0) {
@@ -124,13 +146,13 @@ class Lexer {
         this.pos += 1;
       }
     }
-    return Buffer.from(bytes).latin1Slice();
+    return bytes.result().latin1Slice();
   }
 
   hexString() {
     const { buf } = this;
     this.pos += 1;
-    const bytes = [];
+    const bytes = new PdfBytes(Math.ceil((this.end - this.pos) / 2));
     let high = -1;
     while (this.pos < this.end && buf[this.pos] !== 0x3e) {
       const value = hexValue(buf[this.pos]);
@@ -144,13 +166,13 @@ class Lexer {
     }
     if (high >= 0) bytes.push(high * 16);
     this.pos += 1;
-    return Buffer.from(bytes);
+    return bytes.result();
   }
 
   literalString() {
     const { buf } = this;
     this.pos += 1;
-    const bytes = [];
+    const bytes = new PdfBytes(this.end - this.pos);
     let depth = 1;
     while (this.pos < this.end) {
       const b = buf[this.pos];
@@ -187,7 +209,7 @@ class Lexer {
       }
       bytes.push(b);
     }
-    return Buffer.from(bytes);
+    return bytes.result();
   }
 }
 
@@ -248,17 +270,20 @@ const nameOf = (value) => (value instanceof PdfName ? value.v : null);
 function pngUnpredict(data, columns, colors, bits) {
   const bpp = Math.max(1, Math.ceil((colors * bits) / 8));
   const rowLength = Math.ceil((columns * colors * bits) / 8);
-  const rows = Math.floor(data.length / (rowLength + 1));
+  if (!data.length) return data;
+  if (data.length % (rowLength + 1) !== 0) throw new NotDecodable();
+  const rows = data.length / (rowLength + 1);
   const out = Buffer.alloc(rows * rowLength);
-  let previous = Buffer.alloc(rowLength);
+  let previous = null;
   for (let row = 0; row < rows; row += 1) {
     const type = data[row * (rowLength + 1)];
+    if (type > 4) throw new NotDecodable();
     const line = data.subarray(row * (rowLength + 1) + 1, (row + 1) * (rowLength + 1));
     const current = out.subarray(row * rowLength, (row + 1) * rowLength);
     for (let index = 0; index < rowLength; index += 1) {
       const left = index >= bpp ? current[index - bpp] : 0;
-      const up = previous[index];
-      const upLeft = index >= bpp ? previous[index - bpp] : 0;
+      const up = previous ? previous[index] : 0;
+      const upLeft = previous && index >= bpp ? previous[index - bpp] : 0;
       let value = line[index];
       if (type === 1) value += left;
       else if (type === 2) value += up;
@@ -277,13 +302,33 @@ function pngUnpredict(data, columns, colors, bits) {
   return out;
 }
 
-function tiffUnpredict(data, columns, colors) {
+function tiffUnpredict(data, columns, colors, bits) {
+  if (bits !== 8 && bits !== 16) throw new NotDecodable();
+  const stride = colors * (bits / 8);
+  const rowLength = columns * stride;
+  if (data.length % rowLength !== 0) throw new NotDecodable();
   const out = Buffer.from(data);
-  const rowLength = columns * colors;
   for (let start = 0; start + rowLength <= out.length; start += rowLength) {
-    for (let index = colors; index < rowLength; index += 1) out[start + index] = (out[start + index] + out[start + index - colors]) & 0xff;
+    for (let index = start + stride; index < start + rowLength; index += bits / 8) {
+      if (bits === 8) out[index] = (out[index] + out[index - stride]) & 0xff;
+      else out.writeUInt16BE((out.readUInt16BE(index) + out.readUInt16BE(index - stride)) & 0xffff, index);
+    }
   }
   return out;
+}
+
+function applyPredictor(data, parms) {
+  const predictor = parms.get('Predictor') ?? 1;
+  if (predictor === 1) return data;
+  const columns = parms.get('Columns') ?? 1;
+  const colors = parms.get('Colors') ?? 1;
+  const bits = parms.get('BitsPerComponent') ?? 8;
+  if (![columns, colors].every((value) => Number.isSafeInteger(value) && value > 0 && value <= 65536) || ![1, 2, 4, 8, 16].includes(bits)) {
+    throw new NotDecodable();
+  }
+  if (predictor === 2) return tiffUnpredict(data, columns, colors, bits);
+  if (Number.isInteger(predictor) && predictor >= 10 && predictor <= 15) return pngUnpredict(data, columns, colors, bits);
+  throw new NotDecodable();
 }
 
 function asciiHex(data) {
@@ -408,7 +453,7 @@ class PdfDocument {
       try {
         ok = Number.isSafeInteger(offset) && this.readXref(offset, new Set());
       } catch (error) {
-        if (error instanceof ReportSourceError && error.code !== 'SOURCE_CORRUPT') throw error;
+        if (error?.name === 'AbortError' || (error instanceof ReportSourceError && error.code !== 'SOURCE_CORRUPT')) throw error;
         ok = false;
       }
     }
@@ -417,7 +462,10 @@ class PdfDocument {
   }
 
   readXref(offset, visited) {
-    if (visited.has(offset) || visited.size >= LIMITS.maxXrefSections || offset < 0 || offset >= this.buf.length) return visited.size > 0;
+    if (visited.has(offset)) return true;
+    if (visited.size >= LIMITS.maxXrefSections) throw tooComplex();
+    if (offset < 0 || offset >= this.buf.length) return false;
+    this.checkpoint();
     visited.add(offset);
     const lexer = new Lexer(this.buf, offset);
     const first = lexer.next();
@@ -445,7 +493,7 @@ class PdfDocument {
       trailer = parseObject(lexer);
       if (!(trailer instanceof Map)) return false;
       const stream = trailer.get('XRefStm');
-      if (Number.isSafeInteger(stream)) this.readXref(stream, visited);
+      if (Number.isSafeInteger(stream) && !this.readXref(stream, visited)) return false;
     } else if (first.t === 'num') {
       lexer.next();
       const keyword = lexer.next();
@@ -459,7 +507,7 @@ class PdfDocument {
     }
     for (const [key, value] of trailer) if (!this.trailer.has(key)) this.trailer.set(key, value);
     const previous = trailer.get('Prev');
-    if (Number.isSafeInteger(previous)) this.readXref(previous, visited);
+    if (Number.isSafeInteger(previous) && !this.readXref(previous, visited)) return false;
     return true;
   }
 
@@ -679,13 +727,7 @@ class PdfDocument {
             if (error?.code === 'ERR_BUFFER_TOO_LARGE' || error instanceof RangeError) throw tooComplex();
             throw new NotDecodable();
           }
-          const predictor = parms.get('Predictor') ?? 1;
-          const columns = parms.get('Columns') ?? 1;
-          const colors = parms.get('Colors') ?? 1;
-          const bits = parms.get('BitsPerComponent') ?? 8;
-          if (![columns, colors, bits].every((value) => Number.isSafeInteger(value) && value > 0 && value <= 65536)) throw new NotDecodable();
-          if (predictor >= 10) data = pngUnpredict(data, columns, colors, bits);
-          else if (predictor === 2 && bits === 8) data = tiffUnpredict(data, columns, colors);
+          data = applyPredictor(data, parms);
           break;
         }
         case 'ASCIIHexDecode':
@@ -698,7 +740,7 @@ class PdfDocument {
           break;
         case 'LZWDecode':
         case 'LZW':
-          data = lzw(data, parms.get('EarlyChange') === 0 ? 0 : 1, remaining());
+          data = applyPredictor(lzw(data, parms.get('EarlyChange') === 0 ? 0 : 1, remaining()), parms);
           break;
         case 'RunLengthDecode':
         case 'RL':
@@ -772,7 +814,11 @@ function baseEncoding(name) {
     table[0x60] = '‘';
     return table;
   }
-  if (name === 'MacRomanEncoding') return table;
+  if (name === 'MacRomanEncoding') {
+    const decoder = new TextDecoder('macintosh');
+    for (let code = 0x80; code <= 0xff; code += 1) table[code] = decoder.decode(Uint8Array.of(code));
+    return table;
+  }
   // WinAnsiEncoding (varsayılan): Windows-1252.
   WIN_ANSI_HIGH.forEach((code, index) => { if (code) table[0x80 + index] = String.fromCharCode(code); });
   for (let code = 0xa0; code <= 0xff; code += 1) table[code] = String.fromCharCode(code);
@@ -918,8 +964,7 @@ class PdfFont {
   }
 
   /** Bayt dizisini kodlara ayırır: `{ text, width }` (genişlik 1/1000 em). */
-  decode(bytes) {
-    const out = [];
+  *decode(bytes) {
     let index = 0;
     const spaces = this.toUnicode?.spaces ?? [];
     while (index < bytes.length) {
@@ -937,9 +982,8 @@ class PdfFont {
       let text = this.toUnicode?.maps.get(length)?.get(code) ?? null;
       if (text === null) text = this.composite ? '�' : (this.table[code] ?? '�');
       const width = this.widths.get(code);
-      out.push({ text, width: (typeof width === 'number' ? width : this.defaultWidth) * (this.widthScale ?? 1), space: length === 1 && code === 32 });
+      yield { text, width: (typeof width === 'number' ? width : this.defaultWidth) * (this.widthScale ?? 1) };
     }
-    return out;
   }
 }
 
@@ -965,12 +1009,14 @@ function skipInlineImage(lexer) {
 }
 
 class PageReader {
-  constructor(doc, state) {
+  constructor(doc, state, budget) {
     this.doc = doc;
     this.state = state;
-    this.fonts = new Map();
+    this.budget = budget;
     this.parts = [];
     this.forms = 0;
+    this.skippedForms = 0;
+    this.pendingChars = 0;
   }
 
   font(resources, name) {
@@ -986,43 +1032,56 @@ class PageReader {
   }
 
   newline() {
-    if (this.parts.length && this.parts.at(-1) !== '\n') this.parts.push('\n');
+    if (this.parts.length && !this.parts.at(-1).endsWith('\n')) this.append('\n');
   }
 
   space() {
     const last = this.parts.at(-1);
-    if (last && last !== '\n' && last !== ' ' && !last.endsWith(' ')) this.parts.push(' ');
+    if (last && !/\s$/u.test(last)) this.append(' ');
   }
 
-  run(data, resources, depth) {
+  append(text) {
+    this.parts.push(text);
+    this.pendingChars += text.length;
+    if (this.pendingChars < 1024) return;
+    this.state.checkpoint();
+    const cleaned = cleanExtractedText(this.parts.join('').replace(/[^\S\n]+/gu, ' '), false);
+    this.budget.check(codePointLength(cleaned.trim()));
+    this.parts = [cleaned];
+    this.pendingChars = 0;
+  }
+
+  run(data, resources, depth, inherited = {}) {
     const lexer = new Lexer(data);
     const operands = [];
-    let font = null;
-    let size = 1;
-    let leading = 0;
+    const savedStates = [];
+    let { font = null, size = 1, leading = 0 } = inherited;
     let matrix = [1, 0, 0, 1, 0, 0];
     let line = [1, 0, 0, 1, 0, 0];
     let lastY = null;
     let lastXEnd = null;
     const moveTo = (next) => {
-      const y = next[5];
-      const x = next[4];
-      if (lastY !== null && Math.abs(y - lastY) > Math.max(1, Math.abs(size * next[3]) * 0.4)) this.newline();
-      else if (lastXEnd !== null && x - lastXEnd > Math.abs(size * next[0]) * 0.15) this.space();
-      lastY = y;
-      lastXEnd = x;
       matrix = next;
       line = next;
     };
     const show = (bytes) => {
-      if (!font || !Buffer.isBuffer(bytes)) return;
+      if (!Buffer.isBuffer(bytes) || !bytes.length) return;
+      if (!font) {
+        this.append('�');
+        return;
+      }
+      const x = matrix[4];
+      const y = matrix[5];
+      if (lastY !== null && Math.abs(y - lastY) > Math.max(1, Math.abs(size * matrix[3]) * 0.4)) this.newline();
+      else if (lastXEnd !== null && x - lastXEnd > Math.abs(size * matrix[0]) * 0.15) this.space();
       let advance = 0;
       for (const glyph of font.decode(bytes)) {
-        this.parts.push(glyph.text);
+        this.append(glyph.text);
         advance += (glyph.width / 1000) * size;
       }
-      lastXEnd = (lastXEnd ?? matrix[4]) + advance * matrix[0];
-      if (lastY === null) lastY = matrix[5];
+      matrix = [matrix[0], matrix[1], matrix[2], matrix[3], x + advance * matrix[0], y + advance * matrix[1]];
+      lastXEnd = matrix[4];
+      lastY = y;
     };
     for (;;) {
       this.state.tokens += 1;
@@ -1042,7 +1101,13 @@ class PageReader {
         case 'BT':
           matrix = [1, 0, 0, 1, 0, 0];
           line = [1, 0, 0, 1, 0, 0];
-          lastXEnd = null;
+          break;
+        case 'q':
+          if (savedStates.length >= LIMITS.maxDepth) throw tooComplex();
+          savedStates.push({ font, size, leading });
+          break;
+        case 'Q':
+          if (savedStates.length) ({ font, size, leading } = savedStates.pop());
           break;
         case 'Tf':
           font = operands[0] instanceof PdfName ? this.font(resources, operands[0].v) : null;
@@ -1083,7 +1148,8 @@ class PageReader {
           if (Array.isArray(operands[0])) {
             for (const item of operands[0]) {
               if (typeof item === 'number') {
-                lastXEnd = (lastXEnd ?? matrix[4]) - (item / 1000) * size * matrix[0];
+                const advance = (item / 1000) * size;
+                matrix = [matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] - advance * matrix[0], matrix[5] - advance * matrix[1]];
                 if (item < -180) this.space();
               } else show(item);
             }
@@ -1092,15 +1158,20 @@ class PageReader {
         case 'Do': {
           const name = operands[0] instanceof PdfName ? operands[0].v : null;
           const object = name ? this.doc.resolve(this.doc.dict(resources?.get('XObject'))?.get(name)) : null;
-          if (!(object instanceof PdfStream)) break;
+          if (!(object instanceof PdfStream)) {
+            this.skippedForms += 1;
+            break;
+          }
           const subtype = nameOf(object.dict.get('Subtype'));
           if (subtype === 'Image') this.state.images += 1;
-          else if (subtype === 'Form' && depth < LIMITS.maxFormDepth && this.forms < LIMITS.maxFormsPerPage) {
+          else if (subtype === 'Form') {
+            if (depth >= LIMITS.maxFormDepth || this.forms >= LIMITS.maxFormsPerPage) throw tooComplex();
             this.forms += 1;
             try {
-              this.run(this.doc.decode(object), this.doc.dict(object.dict.get('Resources')) ?? resources, depth + 1);
+              this.run(this.doc.decode(object), this.doc.dict(object.dict.get('Resources')) ?? resources, depth + 1, { font, size, leading });
             } catch (error) {
               if (!(error instanceof NotDecodable)) throw error;
+              this.skippedForms += 1;
             }
           }
           break;
@@ -1127,7 +1198,7 @@ function readable(text) {
     const code = char.codePointAt(0);
     if (code === 0xfffd || code < 0x20 || (code >= 0xe000 && code <= 0xf8ff) || (code >= 0xf0000)) bad += 1;
   }
-  return visible > 0 && bad / visible <= LIMITS.unreadableRatio;
+  return { readable: visible > 0 && bad / visible <= LIMITS.unreadableRatio, partial: bad > 0 };
 }
 
 /**
@@ -1141,7 +1212,7 @@ export async function extractPdfSource(buffer, { checkpoint, budget, pagesLeft }
   try {
     doc.load();
   } catch (error) {
-    if (error instanceof ReportSourceError) throw error;
+    if (error instanceof ReportSourceError || error?.name === 'AbortError') throw error;
     if (error instanceof NotDecodable) throw corrupt();
     throw corrupt();
   }
@@ -1161,7 +1232,8 @@ export async function extractPdfSource(buffer, { checkpoint, budget, pagesLeft }
     if (Array.isArray(kids) && nameOf(node.get('Type')) !== 'Page') {
       for (const kid of kids) {
         const child = doc.dict(kid);
-        if (child) walk(child, resources, depth + 1);
+        if (!child) throw corrupt();
+        walk(child, resources, depth + 1);
       }
       return;
     }
@@ -1180,10 +1252,12 @@ export async function extractPdfSource(buffer, { checkpoint, budget, pagesLeft }
   const state = { tokens: 0, images: 0, fontCache: new Map(), checkpoint };
   const sections = [];
   let readablePages = 0;
+  let partialPages = 0;
+  let skippedForms = 0;
   let extras = Boolean(catalog.get('AcroForm')) || Boolean(doc.dict(catalog.get('Names'))?.get('EmbeddedFiles'));
   for (const [index, page] of pages.entries()) {
     checkpoint();
-    const reader = new PageReader(doc, state);
+    const reader = new PageReader(doc, state, budget);
     try {
       const contents = doc.resolve(page.node.get('Contents'));
       const streams = (Array.isArray(contents) ? contents.map((item) => doc.resolve(item)) : [contents]).filter((item) => item instanceof PdfStream);
@@ -1199,12 +1273,15 @@ export async function extractPdfSource(buffer, { checkpoint, budget, pagesLeft }
       const subtype = nameOf(doc.dict(item)?.get('Subtype'));
       return subtype && subtype !== 'Link';
     })) extras = true;
-    const text = cleanExtractedText(reader.parts.join(''));
-    if (!text || !readable(text)) {
+    skippedForms += reader.skippedForms;
+    const text = cleanExtractedText(reader.parts.join('').replace(/[^\S\n]+/gu, ' '));
+    const quality = readable(text);
+    if (!quality.readable) {
       await yieldToEventLoop();
       continue;
     }
     readablePages += 1;
+    if (quality.partial) partialPages += 1;
     const pageNumber = index + 1;
     const lines = text.split('\n').filter((lineText) => lineText.trim()).map((lineText) => ({ text: lineText }));
     for (const group of splitLines(lines, REPORT_SOURCE_LIMITS.maxChunkChars)) {
@@ -1219,6 +1296,8 @@ export async function extractPdfSource(buffer, { checkpoint, budget, pagesLeft }
   const warnings = [];
   const unreadable = pages.length - readablePages;
   if (unreadable) warnings.push({ kod: 'okunamayan_sayfa', sayi: unreadable });
+  if (partialPages) warnings.push({ kod: 'pdf_kismi_metin', sayi: partialPages });
+  if (skippedForms) warnings.push({ kod: 'pdf_form_islenmedi', sayi: skippedForms });
   if (state.images) warnings.push({ kod: 'gorsel_islenmedi', sayi: state.images });
   if (extras) warnings.push({ kod: 'pdf_ek_icerik_islenmedi' });
   return {

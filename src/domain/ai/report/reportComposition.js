@@ -1,4 +1,5 @@
-import { REPORT_SOURCE_REF_PATTERN } from './reportSources.js';
+import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
+import { REPORT_SOURCE_FILE_TYPES, REPORT_SOURCE_LIMITS, REPORT_SOURCE_REF_PATTERN, REPORT_SOURCE_SCHEMA, reportSourceRefs } from './reportSources.js';
 
 /**
  * Bilgin Aşama 4I-E1 — ortak rapor kompozisyon sözleşmesi (`4i-kompozisyon-1`; saf, istemci ve sunucuda ortak).
@@ -65,7 +66,7 @@ const DIGEST = /^[0-9a-f]{64}$/u;
 const SECTION_ID = /^[a-z][a-z0-9_]{1,40}$/u;
 const ROTA_REF = /^[EF][1-9]\d{0,14}$/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
-const MAX_REFS = 400;
+const MAX_REFS = REPORT_NARRATIVE_LIMITS.maxRefsPerParagraph * (REPORT_NARRATIVE_LIMITS.maxParagraphsPerSection + 1);
 
 export class ReportCompositionError extends Error {
   constructor(code, path = null) {
@@ -84,16 +85,62 @@ function closed(value, keys, path) {
   if (!isPlainObject(value) || Object.keys(value).sort().join(',') !== [...keys].sort().join(',')) throw new ReportCompositionError('ALAN', path);
 }
 
-function refsOf(value, path, known) {
+function refsOf(value, path, known, sourceCount, sourceRefs) {
   if (!Array.isArray(value) || value.length > MAX_REFS) throw new ReportCompositionError('GONDERGE', path);
   const seen = new Set();
   for (const [index, ref] of value.entries()) {
-    if (typeof ref !== 'string' || !(ROTA_REF.test(ref) || REPORT_SOURCE_REF_PATTERN.test(ref)) || seen.has(ref) || (known && !known.has(ref))) {
+    const allowed = typeof ref === 'string' && (!known || known.has(ref)) && (REPORT_SOURCE_REF_PATTERN.test(ref)
+      ? Number(ref.slice(1)) <= sourceCount && (!sourceRefs || sourceRefs.has(ref))
+      : ROTA_REF.test(ref));
+    if (!allowed || seen.has(ref)) {
       throw new ReportCompositionError('GONDERGE', `${path}[${index}]`);
     }
     seen.add(ref);
   }
   return Object.freeze([...value]);
+}
+
+function summarizedSources(sourcePackage) {
+  return sourcePackage ? {
+    sema: sourcePackage.sema,
+    kaynaklar: sourcePackage.kaynaklar.map((source) => ({ kimlik: source.kimlik, tur: source.tur, dosya_turu: source.dosya_turu ?? null, ad: source.ad })),
+    parca_sayisi: sourcePackage.parcalar.length
+  } : null;
+}
+
+function requireCompositionSources(sources, digest, sourcePackage) {
+  const path = '$.ek_kaynaklar';
+  if ((sources === null) !== (digest === null) || (sourcePackage !== undefined && (sources === null) !== (sourcePackage === null))) {
+    throw new ReportCompositionError('KAYNAK', path);
+  }
+  if (sources === null) return;
+  closed(sources, ['sema', 'kaynaklar', 'parca_sayisi'], path);
+  if (sources.sema !== REPORT_SOURCE_SCHEMA || !Array.isArray(sources.kaynaklar) || !sources.kaynaklar.length
+    || sources.kaynaklar.length > REPORT_SOURCE_LIMITS.maxDocuments + 1
+    || !Number.isSafeInteger(sources.parca_sayisi) || sources.parca_sayisi < 1 || sources.parca_sayisi > 9999) {
+    throw new ReportCompositionError('KAYNAK', path);
+  }
+  const expected = summarizedSources(sourcePackage);
+  if (expected && (sources.parca_sayisi !== expected.parca_sayisi || sources.kaynaklar.length !== expected.kaynaklar.length)) {
+    throw new ReportCompositionError('KAYNAK', path);
+  }
+  const seen = new Set();
+  let documents = 0;
+  for (const [index, source] of sources.kaynaklar.entries()) {
+    const sourcePath = `${path}.kaynaklar[${index}]`;
+    const keys = ['kimlik', 'tur', 'dosya_turu', 'ad'];
+    closed(source, keys, sourcePath);
+    const document = source.tur === 'belge' && /^Y[1-9]\d{0,2}$/u.test(source.kimlik) && REPORT_SOURCE_FILE_TYPES.includes(source.dosya_turu);
+    const note = source.kimlik === 'Y0' && source.tur === 'yonetici_notu' && source.dosya_turu === null;
+    if (typeof source.kimlik !== 'string' || (!document && !note) || seen.has(source.kimlik)
+      || typeof source.ad !== 'string' || !source.ad || [...source.ad].length > REPORT_SOURCE_LIMITS.maxNameChars
+      || (expected && keys.some((key) => expected.kaynaklar[index][key] !== source[key]))) {
+      throw new ReportCompositionError('KAYNAK', sourcePath);
+    }
+    seen.add(source.kimlik);
+    if (document) documents += 1;
+  }
+  if (documents > REPORT_SOURCE_LIMITS.maxDocuments) throw new ReportCompositionError('KAYNAK', path);
 }
 
 function nullableDigest(value, path) {
@@ -105,10 +152,10 @@ function nullableDigest(value, path) {
  * Kompozisyonu kapalı şemayla doğrular. `knownRefs` verilirse anlatı göndergeleri bu kümeyle sınırlanır.
  *
  * @param {object} composition - Aday kompozisyon.
- * @param {{ knownRefs?: Set<string> }} [options] - Seçenekler.
+ * @param {{ knownRefs?: Set<string>, sourcePackage?: object|null }} [options] - Doğrulanmış yetkili göndergeler ve kaynak paketi.
  * @returns {object} Dondurulmuş kompozisyon.
  */
-export function validateReportComposition(composition, { knownRefs = null } = {}) {
+export function validateReportComposition(composition, { knownRefs = null, sourcePackage } = {}) {
   closed(composition, ['sema', 'rapor', 'bolumler', 'ek_kaynaklar'], '$');
   if (composition.sema !== REPORT_COMPOSITION_SCHEMA) throw new ReportCompositionError('SEMA', '$.sema');
   const report = composition.rapor;
@@ -124,21 +171,9 @@ export function validateReportComposition(composition, { knownRefs = null } = {}
     if (typeof report[key] !== 'string' || !report[key] || report[key].length > 64) throw new ReportCompositionError('ALAN', `$.rapor.${key}`);
   }
   const sources = composition.ek_kaynaklar;
-  if ((sources === null) !== (report.kaynak_ozeti === null)) throw new ReportCompositionError('KAYNAK', '$.ek_kaynaklar');
-  if (sources !== null) {
-    closed(sources, ['sema', 'kaynaklar', 'parca_sayisi'], '$.ek_kaynaklar');
-    if (typeof sources.sema !== 'string' || !Array.isArray(sources.kaynaklar) || !sources.kaynaklar.length || !Number.isSafeInteger(sources.parca_sayisi) || sources.parca_sayisi < 1) {
-      throw new ReportCompositionError('KAYNAK', '$.ek_kaynaklar');
-    }
-    sources.kaynaklar.forEach((source, index) => {
-      const path = `$.ek_kaynaklar.kaynaklar[${index}]`;
-      closed(source, ['kimlik', 'tur', 'dosya_turu', 'ad'], path);
-      if (!/^Y\d{1,3}$/u.test(source.kimlik) || !['yonetici_notu', 'belge'].includes(source.tur) || typeof source.ad !== 'string' || !source.ad
-        || (source.tur === 'belge' ? !['docx', 'pdf', 'xlsx'].includes(source.dosya_turu) : source.dosya_turu !== null)) {
-        throw new ReportCompositionError('KAYNAK', path);
-      }
-    });
-  }
+  requireCompositionSources(sources, report.kaynak_ozeti, sourcePackage);
+  const sourceCount = sources?.parca_sayisi ?? 0;
+  const sourceRefs = sourcePackage ? reportSourceRefs(sourcePackage) : null;
   if (!Array.isArray(composition.bolumler) || !composition.bolumler.length || composition.bolumler.length > REPORT_SECTION_ROLES.length) {
     throw new ReportCompositionError('BOLUM', '$.bolumler');
   }
@@ -175,7 +210,7 @@ export function validateReportComposition(composition, { knownRefs = null } = {}
         throw new ReportCompositionError('SAHIP', `${blockPath}.sahip`);
       }
       if (block.icerik === 'anlati') narrative += 1;
-      const refs = refsOf(block.kaynaklar, `${blockPath}.kaynaklar`, knownRefs);
+      const refs = refsOf(block.kaynaklar, `${blockPath}.kaynaklar`, knownRefs, sourceCount, sourceRefs);
       // Sunucu bloğu değerini kanıt paketinden kendisi hesaplar; model göndergesi taşımaz.
       if (block.sahip === 'sunucu' && refs.length) throw new ReportCompositionError('GONDERGE', `${blockPath}.kaynaklar`);
       blockIds.add(block.kimlik);
@@ -183,7 +218,7 @@ export function validateReportComposition(composition, { knownRefs = null } = {}
     });
     if (serverSection ? narrative !== 0 : narrative !== 1) throw new ReportCompositionError('BLOK', `${path}.bloklar`);
     if (section.rol === 'kaynak_yontem' && (blocks.length !== 1 || blocks[0].icerik !== 'kaynak_notu')) throw new ReportCompositionError('BLOK', `${path}.bloklar`);
-    const sectionRefs = refsOf(section.kaynaklar, `${path}.kaynaklar`, knownRefs);
+    const sectionRefs = refsOf(section.kaynaklar, `${path}.kaynaklar`, knownRefs, sourceCount, sourceRefs);
     const blockRefs = new Set(blocks.flatMap((block) => block.kaynaklar));
     if (sectionRefs.length !== blockRefs.size || sectionRefs.some((ref) => !blockRefs.has(ref))) throw new ReportCompositionError('GONDERGE', `${path}.kaynaklar`);
     return Object.freeze({
@@ -226,7 +261,7 @@ function uniqueRefs(list) {
  * @param {object} input - `{ draftId, style, plan, draft, activeSections, serverBlocks, period, dataInstant, digests, sourcePackage }`.
  * @returns {object} Doğrulanmış kompozisyon.
  */
-export function buildReportComposition({ draftId, style, plan, draft, activeSections = null, serverBlocks, period, dataInstant, digests, sourcePackage = null }) {
+export function buildReportComposition({ draftId, style, plan, draft, activeSections = null, serverBlocks, period, dataInstant, digests, sourcePackage = null, knownRefs = null }) {
   const planById = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
   const draftById = new Map((draft?.bolumler ?? []).map((section) => [section.kimlik, section]));
   const active = activeSections ? new Set(activeSections) : null;
@@ -280,10 +315,6 @@ export function buildReportComposition({ draftId, style, plan, draft, activeSect
       yazim_sozlesmesi: plan.sozlesme
     },
     bolumler: sections,
-    ek_kaynaklar: sourcePackage ? {
-      sema: sourcePackage.sema,
-      kaynaklar: sourcePackage.kaynaklar.map((source) => ({ kimlik: source.kimlik, tur: source.tur, dosya_turu: source.dosya_turu ?? null, ad: source.ad })),
-      parca_sayisi: sourcePackage.parcalar.length
-    } : null
-  });
+    ek_kaynaklar: summarizedSources(sourcePackage)
+  }, { knownRefs, sourcePackage });
 }

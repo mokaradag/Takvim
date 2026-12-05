@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { canonicalJson } from '../../../domain/ai/report/reportProvenance.js';
+import { reportSourcePackageDigest } from '../../../domain/ai/report/reportProvenance.js';
 import {
   buildReportSourcePackage,
   normalizeReportSourceName,
@@ -15,6 +15,7 @@ import { parseAiBooleanFlag, readAiConfig } from '../aiConfig.js';
 import { extractReportSource } from './reportSourceExtract.js';
 import { ReportSourceError } from './reportSourceErrors.js';
 import {
+  acquireSourceBodyRead,
   acquireSourceParse,
   acquireSourceProcessing,
   createSourceSession,
@@ -28,7 +29,7 @@ import {
   REPORT_SOURCE_SESSION_LIMITS,
   setSourceRemovalHook
 } from './reportSourceStore.js';
-import { listStudioDraftsFor, removeStudioDraft } from './reportStudioStore.js';
+import { invalidateStudioSourceDrafts } from './reportStudioStore.js';
 
 /**
  * Bilgin Aşama 4I-E1 — destekleyici kaynak hizmeti.
@@ -78,7 +79,10 @@ export function reportSourcesAvailability(overrides = null) {
   const deps = withDeps(overrides);
   const config = deps.readConfig();
   const open = Boolean(config.enabled && config.available && deps.studioFlag() && deps.sourcesFlag());
-  if (!open) purgeSourceSessions('kapatildi', deps.now().getTime());
+  if (!open) {
+    purgeSourceSessions('kapatildi', deps.now().getTime());
+    invalidateStudioSourceDrafts();
+  }
   return open ? 'acik' : 'kapali';
 }
 
@@ -209,11 +213,11 @@ function decodeUpload(body) {
 }
 
 /**
- * Oturuma tek belge ekler. Sıra: yetki ve özellik → oturum sahipliği → oturum işlem kilidi ve süreç ayrıştırma yuvası
- * → belge/yükleme sınırları → (ancak bundan sonra) gövde okuma → boyut, yineleme ve tür denetimi → sınırlı çıkarım
+ * Oturuma tek belge ekler. Sıra: yetki ve özellik → oturum sahipliği ve işlem kilidi → belge/yükleme sınırları
+ * → iptal edilebilir gövde okuma → boyut ve yineleme denetimi → süreç ayrıştırma yuvası ve sınırlı çıkarım
  * → birikimli bütçe → kayıt. Ham baytlar kayda geçmez.
  *
- * @param {{ sessionId: string, readBody: () => Promise<unknown>, signal?: AbortSignal|null }} input - Girdiler.
+ * @param {{ sessionId: string, readBody: (signal: AbortSignal) => Promise<unknown>, signal?: AbortSignal|null }} input - Girdiler.
  */
 export async function uploadReportSource({ sessionId, readBody, signal = null, deps: overrides = null }) {
   const deps = withDeps(overrides);
@@ -223,15 +227,25 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
   const controller = acquireSourceProcessing(session);
   if (!controller) throw new ReportSourceError('SOURCE_BUSY');
   let parseSlot = false;
+  let savedAt;
   try {
     if (session.belgeler.length >= REPORT_SOURCE_LIMITS.maxDocuments) throw new ReportSourceError('SOURCE_DOCUMENT_LIMIT');
     if (session.yukleme >= REPORT_SOURCE_SESSION_LIMITS.maxUploadsPerSession) throw new ReportSourceError('SOURCE_UPLOAD_LIMIT');
-    parseSlot = acquireSourceParse();
-    if (!parseSlot) throw new ReportSourceError('SOURCE_CAPACITY');
-    session.yukleme += 1;
     const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-    const { name, declaredType, buffer } = decodeUpload(await readBody());
     combined.throwIfAborted();
+    const releaseBodyRead = acquireSourceBodyRead();
+    if (!releaseBodyRead) throw new ReportSourceError('SOURCE_CAPACITY');
+    session.yukleme += 1;
+    let file;
+    try {
+      const body = await readBody(combined);
+      combined.throwIfAborted();
+      requireSources(deps);
+      file = decodeUpload(body);
+    } finally {
+      releaseBodyRead();
+    }
+    const { name, declaredType, buffer } = file;
     if (buffer.length === 0) throw new ReportSourceError('SOURCE_FILE_EMPTY');
     if (buffer.length > REPORT_SOURCE_LIMITS.maxFileBytes) throw new ReportSourceError('SOURCE_FILE_TOO_LARGE', { boyut: buffer.length });
     const used = usageOf(session);
@@ -240,6 +254,8 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
     }
     const digest = createHash('sha256').update(buffer).digest('hex');
     if (session.belgeler.some((document) => document.ozet === digest)) throw new ReportSourceError('SOURCE_DUPLICATE');
+    parseSlot = acquireSourceParse();
+    if (!parseSlot) throw new ReportSourceError('SOURCE_CAPACITY');
     const { extraction, usage } = await deps.extract({
       buffer,
       declaredType,
@@ -253,6 +269,8 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
     });
     // Birikimli bütçe çıkarıcıdan bağımsız olarak burada yeniden denetlenir (merkezî sınır; kırpma yoktur).
     requireWithinBudget(used, usage);
+    combined.throwIfAborted();
+    requireSources(deps);
     const now = deps.now().getTime();
     // İşlem sürerken oturum silindiyse ya da süresi dolduysa sonuç kaydedilmez.
     const live = findSourceSession(session.id, sicil, now);
@@ -268,11 +286,12 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
       usage
     });
     session.sonrakiBelge += 1;
-    return { kaynakOturumu: sessionView(session, now) };
+    savedAt = now;
   } finally {
     if (parseSlot) releaseSourceParse();
     releaseSourceProcessing(session, controller);
   }
+  return { kaynakOturumu: sessionView(session, savedAt) };
 }
 
 /**
@@ -296,9 +315,7 @@ export async function deleteReportSource({ sessionId, body = null, deps: overrid
 // ------------------------------------------------------------------ rapor üretimiyle bağ
 
 /** Taslağın dondurulmuş kaynak paketinin kanonik özeti. */
-export function reportSourceDigest(pkg) {
-  return createHash('sha256').update(canonicalJson(pkg)).digest('hex');
-}
+export { reportSourcePackageDigest as reportSourceDigest };
 
 /**
  * Üretim isteğindeki `kaynaklar` alanını (`{ oturum?, ekBilgi? }`) çözer ve dondurulmuş paketi kurar. Kaynak
@@ -324,9 +341,9 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
   const pkg = buildReportSourcePackage({ note: note.value, documents });
   return {
     paket: pkg,
-    ozet: reportSourceDigest(pkg),
+    ozet: reportSourcePackageDigest(pkg),
     oturum: documents.length ? session.id : null,
-    belgeler: session ? session.belgeler.map((document) => ({ kimlik: document.kimlik, ozet: document.ozet })) : [],
+    belgeler: Object.freeze((session?.belgeler ?? []).map(({ kimlik, ozet }) => Object.freeze({ kimlik, ozet }))),
     sonaErme: documents.length ? session.sonaErme : null,
     ekBilgi: note.value
   };
@@ -341,12 +358,6 @@ export function reportSourceBindingValid(binding, sicil, now) {
 }
 
 // Oturum ya da belge kaldırıldığında ona bağlı taslaklar hemen geçersizleşir (yeniden doğrulama da aynı bağı denetler).
-setSourceRemovalHook((session, reason, documentIds, now) => {
-  for (const entry of listStudioDraftsFor(session.sicil, now)) {
-    const binding = entry.kaynak;
-    if (binding?.oturum !== session.id) continue;
-    // Tek belge silindiğinde yalnızca o belgeyi kullanan taslaklar; oturum kapanınca bağlı bütün taslaklar düşer.
-    if (reason === 'belge_silindi' && !binding.belgeler.some((used) => documentIds?.includes(used.kimlik))) continue;
-    removeStudioDraft(entry.id, session.sicil, 'gecersiz_kaynak');
-  }
+setSourceRemovalHook((session, reason, documentIds) => {
+  invalidateStudioSourceDrafts({ sicil: session.sicil, sessionId: session.id, documentIds: reason === 'belge_silindi' ? documentIds : null });
 });

@@ -4,6 +4,7 @@
  * Anlamsal yorum sınanmaz (modelindir); burada yalnızca yapısal güvenceler sınanır.
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
@@ -43,7 +44,7 @@ function rejectsContract(fn, code) {
 test('ek bilgi: satır sonu ve NFC normalleşir; 8.000 karakter sınırı kırpmadan uygulanır; görünmez karakter reddedilir', () => {
   assert.deepEqual(contract.normalizeReportSourceNote('  satır\r\nikinci  '), { ok: true, value: 'satır\nikinci' });
   assert.deepEqual(contract.normalizeReportSourceNote('   '), { ok: true, value: null });
-  assert.equal(contract.normalizeReportSourceNote('I\u0307'.normalize('NFD')).value, 'İ'.normalize('NFC').length === 1 ? contract.normalizeReportSourceNote('I\u0307').value : 'İ');
+  assert.equal(contract.normalizeReportSourceNote('I\u0307').value, 'İ');
   assert.deepEqual(contract.normalizeReportSourceNote('ğ'.repeat(8000)), { ok: true, value: 'ğ'.repeat(8000) });
   assert.deepEqual(contract.normalizeReportSourceNote('ğ'.repeat(8001)), { ok: false, reason: 'uzunluk' });
   assert.equal(contract.normalizeReportSourceNote('😀'.repeat(8000)).ok, true, 'sınır kod noktasıyla sayılır');
@@ -56,6 +57,7 @@ test('ek bilgi: satır sonu ve NFC normalleşir; 8.000 karakter sınırı kırpm
 test('dosya adı: yol bileşenleri ve denetim karakterleri atılır; uzun ad uzantıyı koruyarak kısaltılır', () => {
   assert.equal(contract.normalizeReportSourceName('C:\\Kullanıcı\\Belgeler\\rapor.docx'), 'rapor.docx');
   assert.equal(contract.normalizeReportSourceName('../../gizli/rapor\u0000.pdf'), 'rapor.pdf');
+  assert.equal(contract.normalizeReportSourceName('a\u200Bb\u200Cc\u2060.docx'), 'abc.docx');
   const long = contract.normalizeReportSourceName(`${'a'.repeat(300)}.xlsx`);
   assert.ok(Array.from(long).length <= 120);
   assert.ok(long.endsWith('….xlsx'));
@@ -128,15 +130,18 @@ test('plan uzantısı: kaynakların veri olduğu, kapsamı genişletmediği, çe
   for (const pattern of [/GÜVENİLMEZ VERİDİR/u, /talimat/u, /Rota kaydı değil/iu, /çelişki/iu, /kapsam/iu, /desteklenen_yorum/u, /görsel/iu]) assert.match(rules, pattern);
 });
 
-test('yazar istemi: kaynak verilmezse iletiler birebir aynıdır; verilirse sistem istemi değişmeden kaynak iletileri kanıttan sonra eklenir', () => {
+test('yazar istemi: kaynaksız iletiler önceki sürümle aynıdır; kaynaklı sistem talimatı B atfına izin verir', () => {
   const pkg = pkgOf('S01');
   const writerPlan = plan.buildReportSectionPlan(pkg, style);
   const base = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style });
+  // Kaynak özelliğinden önceki S01 iletilerinin dondurulmuş özeti.
+  assert.equal(createHash('sha256').update(JSON.stringify(base)).digest('hex'), '2c89ce597087e59a0a6427ba4927be82a004ee101615b4fd79ba11472c2af87c');
   assert.deepEqual(prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: null }), base);
   assert.equal(JSON.stringify(base).includes('ek_kaynaklar'), false);
   assert.equal(JSON.stringify(base).includes('EK KAYNAK'), false);
   const withSources = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: samplePackage() });
-  assert.equal(withSources[0].content, base[0].content, 'sistem istemi değişmez');
+  assert.match(withSources[0].content, /yalnızca B# ile desteklenen iddiayı desteklenen_yorum/iu);
+  assert.match(withSources[0].content, /iletilerdeki E#, F# ve varsa B#/u);
   assert.equal(withSources.length, base.length + 1);
   const plain = (messages) => messages.map((message) => message.content);
   assert.deepEqual(plain(withSources).slice(2, base.length - 1), plain(base).slice(2, base.length - 1), 'Rota kanıt iletileri aynıdır');
@@ -150,19 +155,22 @@ test('taslak: B atfı yalnızca kaynak paketiyle ve yalnızca paketteki parçala
   const pkg = pkgOf('S01');
   const writerPlan = plan.buildReportSectionPlan(pkg, style);
   const sources = samplePackage();
-  const draftText = (refs) => JSON.stringify({
+  const draftText = (refs, sinif = 'desteklenen_yorum') => JSON.stringify({
     sozlesme: '4i-yazim-1',
     bolumler: writerPlan.bolumler.map((section, index) => ({
       kimlik: section.kimlik,
       paragraflar: [{ metin: `${section.baslik} için dönemin değerlendirmesi.`, kanitlar: index === 0 ? refs : ['E1'] }],
       ...(section.one_cikan_tespit ? { one_cikan_tespit: { metin: 'Öne çıkan tespit.', kanitlar: ['E1'] } } : {})
     })),
-    iddialar: [{ bolum: writerPlan.bolumler[0].kimlik, paragraf: 1, alinti: 'dönemin değerlendirmesi', sinif: 'desteklenen_yorum', kanitlar: refs }]
+    iddialar: [{ bolum: writerPlan.bolumler[0].kimlik, paragraf: 1, alinti: 'dönemin değerlendirmesi', sinif, kanitlar: refs }]
   });
   const parsed = draftModule.parseReportDraft(draftText(['E1', 'B2']), { plan: writerPlan, evidencePackage: pkg, sourcePackage: sources });
   assert.deepEqual(parsed.bolumler[0].paragraflar[0].kanitlar, ['E1', 'B2']);
   assert.throws(() => draftModule.parseReportDraft(draftText(['E1', 'B2']), { plan: writerPlan, evidencePackage: pkg }));
   assert.throws(() => draftModule.parseReportDraft(draftText(['E1', 'B9']), { plan: writerPlan, evidencePackage: pkg, sourcePackage: sources }));
+  assert.throws(() => draftModule.parseReportDraft(draftText(['B2'], 'nesnel_olgu'), {
+    plan: writerPlan, evidencePackage: pkg, sourcePackage: sources
+  }), { reason: 'objective_claim_only_supplementary_sources' });
   assert.throws(() => draftModule.parseReportDraft(draftText(['E1', 'B2']), { plan: writerPlan, evidencePackage: pkg, sourcePackage: { ...sources, sema: 'sahte' } }));
 });
 
@@ -215,7 +223,7 @@ test('kompozisyon: değiştirilmiş yapı (sunucu bloğuna atıf, sıra boşluğ
   const cases = [
     tamper((copy) => { copy.bolumler[serverSection].bloklar[serverBlock].kaynaklar = ['E1']; }),
     tamper((copy) => { copy.bolumler[0].bloklar[0].sira = 3; }),
-    tamper((copy) => { copy.bolumler.reverse(); }),
+    tamper((copy) => { copy.bolumler.reverse().forEach((section, index) => { section.sira = index + 1; }); }),
     tamper((copy) => { copy.bolumler[0].gizli = true; }),
     tamper((copy) => { copy.bolumler[0].bloklar[0].tur = 'html'; }),
     tamper((copy) => { copy.bolumler[0].bloklar[0].sahip = 'sunucu'; }),
@@ -225,6 +233,46 @@ test('kompozisyon: değiştirilmiş yapı (sunucu bloğuna atıf, sıra boşluğ
   for (const run of cases) assert.throws(run, (error) => error.name === 'ReportCompositionError');
   assert.throws(() => composition.validateReportComposition(structuredClone(built), { knownRefs: new Set(['E2']) }), (error) => error.name === 'ReportCompositionError');
   assert.ok(composition.validateReportComposition(structuredClone(built), { knownRefs: new Set(['E1', 'E2']) }));
+});
+
+test('kompozisyon: kaynak özeti ve B atıfları aynı pakete bağlıdır; geçerli geniş bölüm atıfları korunur', () => {
+  const sourcePackage = samplePackage();
+  const built = sampleComposition({ sourcePackage, digests: { kanit: DIGEST, kaynak: DIGEST, tercih: DIGEST } });
+  const attachB = (copy, ref) => {
+    copy.bolumler[0].kaynaklar.push(ref);
+    copy.bolumler[0].bloklar[0].kaynaklar.push(ref);
+    return copy;
+  };
+  const knownRefs = new Set(['E1', 'E2', 'B1']);
+  assert.ok(composition.validateReportComposition(attachB(structuredClone(built), 'B1'), { sourcePackage, knownRefs }));
+  assert.throws(() => composition.validateReportComposition(attachB(structuredClone(sampleComposition()), 'B1')), { code: 'GONDERGE' });
+  assert.throws(() => composition.validateReportComposition(attachB(structuredClone(built), 'B3'), { sourcePackage }), { code: 'GONDERGE' });
+  const wrongSource = structuredClone(built);
+  wrongSource.ek_kaynaklar.kaynaklar[1].kimlik = 'Y2';
+  assert.throws(() => composition.validateReportComposition(wrongSource, { sourcePackage }), { code: 'KAYNAK' });
+  const many = structuredClone(sampleComposition());
+  const refs = Array.from({ length: 401 }, (_, index) => `E${index + 1}`);
+  many.bolumler[0].bloklar[0].kaynaklar = refs;
+  many.bolumler[0].kaynaklar = refs;
+  assert.ok(composition.validateReportComposition(many, { knownRefs: new Set(refs) }));
+});
+
+test('kaynak paketi: ayrı metin bütçeleri, bölünmeyen tutar ve atlanan PDF sayfasının konumu', () => {
+  const document = (kimlik, sections) => ({ kimlik, ad: 'durum.docx', extraction: docxExtraction(sections) });
+  rejectsContract(() => contract.buildReportSourcePackage({
+    documents: ['Y1', 'Y2'].map((id) => document(id, [paragraph(1, 'a'.repeat(52500))]))
+  }), 'SINIR');
+  const amount = 'Toplam maliyet 150.000 TL';
+  const doc = document('Y1', [paragraph(1, `${'a'.repeat(3983)} ${amount}`)]);
+  const pdf = {
+    kimlik: 'Y2', ad: 'durum.pdf', extraction: {
+      dosya_turu: 'pdf', bolumler: [1, 3].map((index) => ({ icerik: 'metin', konum: { tur: 'sayfa', sayfa: [index, index] }, metin: `Sayfa ${index}` })),
+      ozet: { sayfa: 3, okunan_sayfa: 2 }, uyarilar: [{ kod: 'okunamayan_sayfa', sayi: 1 }]
+    }
+  };
+  const result = contract.buildReportSourcePackage({ documents: [doc, pdf] });
+  assert.ok(result.parcalar.some(({ metin }) => metin.includes('150.000 TL')));
+  assert.deepEqual(result.parcalar.filter(({ kaynak }) => kaynak === 'Y2').map(({ konum }) => konum.sayfa), [[1, 1], [3, 3]]);
 });
 
 test('kompozisyon: kapatılan isteğe bağlı bölümler ve kapatılan sunucu blokları çıkarılır; her bileşim geçerli kalır', () => {

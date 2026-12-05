@@ -5,10 +5,10 @@ import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
   parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
 } from '../../../domain/ai/report/reportRequest.js';
-import { reportDraftMatchesPlan, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
+import { reportDraftMatchesPlan, reportDraftMatchesSources, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
 import { reportAppendixAvailable, reportApprovalNote, studioPersonScopeName } from '../../../domain/ai/report/reportStudioConfig.js';
 import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSectionPlan.js';
-import { REPORT_SOURCE_LIMITS, REPORT_SOURCE_SCHEMA } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_SOURCE_SCHEMA, reportSourceHasUnprocessedContent, validateReportSourcePackage } from '../../../domain/ai/report/reportSources.js';
 import { RICH_TEXT_BLOCK_TYPES, RICH_TEXT_LIMITS, RICH_TEXT_MARKS } from '../../../domain/ai/report/reportRichText.js';
 import {
   ORGANIZATION_PATH_SEPARATOR, UNASSIGNED_DIRECTORATE, UNASSIGNED_DIRECTORATE_LABEL
@@ -474,7 +474,7 @@ function requireRichParagraph(paragraph) {
 
 const APPROVAL_STATES = Object.freeze(['taslak', 'onaylandi']);
 
-function requireOptions(options, style, plan) {
+function requireOptions(options, style, plan, sourcePackage) {
   const raw = options ?? {};
   if (!isPlainObject(raw)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'secenekler');
   const variants = style.gorseller.kapak_varyantlari;
@@ -507,22 +507,28 @@ function requireOptions(options, style, plan) {
     fail(REPORT_DOCX_ERROR_CODES.INPUT, 'duzenlenen_bolumler');
   }
   // 4I-E1: ek kaynakların içeriksiz özeti; verilmezse belge bugünküyle birebir aynıdır.
-  const ekKaynaklar = raw.ekKaynaklar === undefined || raw.ekKaynaklar === null ? null : requireSourceSummary(raw.ekKaynaklar);
+  if (raw.ekKaynaklar != null) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
+  const ekKaynaklar = sourcePackage ? summarizeSources(sourcePackage) : null;
   return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar };
 }
 
-const SOURCE_SUMMARY_KEYS = Object.freeze(['docx', 'ekBilgi', 'islenmeyenIcerik', 'pdf', 'xlsx']);
-
-function requireSourceSummary(value) {
-  if (!isPlainObject(value) || Object.keys(value).sort().join(',') !== SOURCE_SUMMARY_KEYS.join(',')) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
-  const counts = ['docx', 'pdf', 'xlsx'].map((type) => value[type]);
-  if (counts.some((count) => !Number.isSafeInteger(count) || count < 0 || count > REPORT_SOURCE_LIMITS.maxDocuments)
-    || counts.reduce((sum, count) => sum + count, 0) > REPORT_SOURCE_LIMITS.maxDocuments
-    || typeof value.ekBilgi !== 'boolean' || typeof value.islenmeyenIcerik !== 'boolean'
-    || (!value.ekBilgi && counts.every((count) => count === 0))) {
+function requireSourcePackage(value) {
+  if (value === null) return null;
+  try {
+    return validateReportSourcePackage(value);
+  } catch {
     fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
   }
-  return Object.freeze({ docx: value.docx, pdf: value.pdf, xlsx: value.xlsx, ekBilgi: value.ekBilgi, islenmeyenIcerik: value.islenmeyenIcerik });
+}
+
+function summarizeSources(sourcePackage) {
+  const documents = sourcePackage.kaynaklar.filter((source) => source.tur === 'belge');
+  const count = (type) => documents.filter((source) => source.dosya_turu === type).length;
+  return {
+    docx: count('docx'), pdf: count('pdf'), xlsx: count('xlsx'),
+    ekBilgi: sourcePackage.kaynaklar.some((source) => source.tur === 'yonetici_notu'),
+    islenmeyenIcerik: documents.some((document) => reportSourceHasUnprocessedContent(document.uyarilar))
+  };
 }
 
 /**
@@ -537,7 +543,7 @@ function supplementarySourceSentences(summary) {
     summary.ekBilgi ? 'yöneticinin ek bilgi notu' : null
   ].filter(Boolean);
   const documents = summary.docx + summary.pdf + summary.xlsx;
-  const sentences = [`Rapor ayrıca yöneticinin sağladığı ek kaynaklarla desteklenmiştir: ${LIST.format(parts)}.`];
+  const sentences = [`Rapor hazırlanırken yönetici şu ek kaynakları sağlamıştır: ${LIST.format(parts)}.`];
   sentences.push(documents
     ? 'Bu kaynaklar doğrulanmış Rota kaydı değildir; yalnızca metin ve tablo içerikleri bu rapor için geçici olarak işlenmiş, belgelerdeki görseller, grafikler, diyagramlar ve taranmış sayfalar analiz edilmemiştir.'
     : 'Ek bilgi notu doğrulanmış Rota kaydı değildir.');
@@ -1598,13 +1604,13 @@ function preparationTime(value) {
  * @param {{ style: object, evidencePackage: object, plan: object, secenekler?: object }} input - Doğrulanmış girdiler.
  * @returns {object} Dondurulmuş sunum modeli.
  */
-export function buildExecutiveReportPresentation({ style, evidencePackage, plan, secenekler = {}, projectLabels, personScopeOrdinal }) {
+export function buildExecutiveReportPresentation({ style, evidencePackage, plan, secenekler = {}, projectLabels, personScopeOrdinal, sourcePackage = null }) {
   requireStyle(style);
   const contract = validateEvidencePackageContract(evidencePackage);
   if (!contract.ok) fail(REPORT_DOCX_ERROR_CODES.EVIDENCE, 'kanit_paketi');
   if (!reportPlanMatchesEvidence(plan, evidencePackage)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kanit_bagi');
   const pkg = evidencePackage;
-  const options = requireOptions(secenekler, style, plan);
+  const options = requireOptions(secenekler, style, plan, requireSourcePackage(sourcePackage));
   const facts = buildFacts(pkg, projectLabels);
   const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions, personScopeOrdinal);
   const period = pkg.istek.donem;
@@ -1823,14 +1829,16 @@ export function validateExecutiveReportTemplate(template, style) {
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header) };
 }
 
-export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true }) {
+export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true, sourcePackage = null }) {
   requireStyle(style);
   if (!Buffer.isBuffer(template)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon');
   const contract = validateEvidencePackageContract(evidencePackage);
   if (!contract.ok) fail(REPORT_DOCX_ERROR_CODES.EVIDENCE, 'kanit_paketi');
   const pkg = evidencePackage;
   const written = requirePlanAndDraft(plan, draft, style, pkg);
-  const options = requireOptions(secenekler, style, plan);
+  const verifiedSources = requireSourcePackage(sourcePackage);
+  if (!reportDraftMatchesSources(draft, verifiedSources)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kaynak_bagi');
+  const options = requireOptions(secenekler, style, plan, verifiedSources);
   if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
   const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
   const facts = buildFacts(pkg, projectLabels);

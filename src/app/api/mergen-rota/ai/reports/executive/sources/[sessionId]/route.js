@@ -40,7 +40,7 @@ export const POST = withRouteObservability('ai.api.report.sources.upload', async
     return studioJson({ ok: true, ...(await uploadReportSource({
       sessionId: context?.params?.sessionId,
       signal: request.signal,
-      readBody: () => readStudioBody(request, { maxBytes: REPORT_SOURCE_UPLOAD_BODY_BYTES, timeoutMs: REPORT_SOURCE_UPLOAD_TIMEOUT_MS })
+      readBody: (signal) => readStudioBody(request, { maxBytes: REPORT_SOURCE_UPLOAD_BODY_BYTES, timeoutMs: REPORT_SOURCE_UPLOAD_TIMEOUT_MS, signal })
     })) });
   } catch (error) {
     return studioErrorResponse(error, request.signal);

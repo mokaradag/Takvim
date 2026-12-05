@@ -34,7 +34,7 @@ const MACRO_TYPES = new Set([
 
 /** Paketin ana parçası ve türü (`docx`/`xlsx`), içerik türleri parçasından. */
 async function classifyPackage(buffer, checkpoint) {
-  const { names, parts } = readSourceZip(buffer, { want: (name) => name === '[Content_Types].xml' });
+  const { names, parts } = await readSourceZip(buffer, { want: (name) => name === '[Content_Types].xml', checkpoint });
   const typesPart = parts.get('[Content_Types].xml');
   if (!typesPart) throw new ReportSourceError('SOURCE_TYPE_UNSUPPORTED');
   if (names.some((name) => /(?:^|\/)vbaProject\.bin$/iu.test(name))) throw new ReportSourceError('SOURCE_MACRO');
@@ -65,7 +65,7 @@ async function classifyPackage(buffer, checkpoint) {
 export async function extractReportSource({ buffer, declaredType, remaining, signal = null, timeoutMs = REPORT_SOURCE_PARSE_TIMEOUT_MS, now = () => Date.now() }) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new ReportSourceError('SOURCE_FILE_EMPTY');
   if (buffer.length > REPORT_SOURCE_LIMITS.maxFileBytes) throw new ReportSourceError('SOURCE_FILE_TOO_LARGE', { boyut: buffer.length });
-  const checkpoint = createSourceCheckpoint({ deadline: now() + timeoutMs, signal });
+  const checkpoint = createSourceCheckpoint({ deadline: now() + timeoutMs, signal, now });
   checkpoint();
   if (buffer.subarray(0, 8).equals(OLE)) throw new ReportSourceError('SOURCE_LEGACY_OR_ENCRYPTED');
   let actual;
@@ -95,6 +95,7 @@ export async function extractReportSource({ buffer, declaredType, remaining, sig
     throw new ReportSourceError('SOURCE_TOO_COMPLEX');
   }
   if (extraction.karakter > remaining.chars) throw new ReportSourceError('SOURCE_TEXT_LIMIT', { karakter: extraction.karakter, kalan: remaining.chars });
+  checkpoint();
   const { karakter, ...result } = extraction;
   return {
     extraction: result,

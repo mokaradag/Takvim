@@ -34,6 +34,10 @@ function provenance() {
 
 const evidenceDigest = (evidence) => createHash('sha256').update(canonicalJson(evidence)).digest('hex');
 
+export function reportSourcePackageDigest(sourcePackage) {
+  return createHash('sha256').update(canonicalJson(sourcePackage)).digest('hex');
+}
+
 export function bindReportPlan(plan, evidence) {
   provenance().planDigests.set(plan, evidenceDigest(evidence));
   return plan;
@@ -50,9 +54,19 @@ export function reportPlanMatchesEvidence(plan, evidence) {
   }
 }
 
-export function bindReportDraft(draft, plan, evidence) {
-  if (reportPlanMatchesEvidence(plan, evidence)) provenance().draftContexts.set(draft, plan);
+export function bindReportDraft(draft, plan, evidence, sourcePackage = null) {
+  if (reportPlanMatchesEvidence(plan, evidence)) {
+    const store = provenance();
+    store.draftContexts.set(draft, plan);
+    store.draftSourceDigests ??= new WeakMap();
+    store.draftSourceDigests.set(draft, sourcePackage ? reportSourcePackageDigest(sourcePackage) : null);
+  }
   return draft;
+}
+
+export function reportDraftMatchesSources(draft, sourcePackage) {
+  const expected = provenance().draftSourceDigests?.get(draft) ?? null;
+  return expected === (sourcePackage ? reportSourcePackageDigest(sourcePackage) : null);
 }
 
 export function reportDraftMatchesPlan(draft, plan) {

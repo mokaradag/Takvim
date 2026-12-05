@@ -90,6 +90,9 @@ export async function loadStudioDraft(draftId, { signal } = {}) {
   const serverTime = result.okumaIslemMs;
   const measuredAt = Number.isFinite(serverTime) && serverTime >= 0 ? Math.min(receivedAt, startedAt + serverTime) : receivedAt;
   if (result.taslak.kalanMs <= receivedAt - measuredAt) {
+    if (result.taslak.kaynaklar?.sonaErme && result.taslak.kaynaklar.sonaErme === result.taslak.sonaErme) {
+      return { ok: false, code: 'STUDIO_DRAFT_INVALIDATED', message: 'Rapora eklenen kaynakların süresi doldu. Raporu yeniden oluşturun.', details: { neden: 'kaynak' } };
+    }
     return { ok: false, code: 'STUDIO_DRAFT_EXPIRED', message: 'Taslağın geçici süresi doldu.' };
   }
   return { ...result, measuredAt };
@@ -313,6 +316,13 @@ function sourcePath(sessionId) {
   return `${BASE}/sources/${encodeURIComponent(sessionId)}`;
 }
 
+/** Kullanıcının açık geçici kaynak oturumlarını içeriksiz üstveriyle listeler. */
+export async function listReportSourceSessions({ signal } = {}) {
+  const result = await json(`${BASE}/sources`, { method: 'GET' }, { signal, timeoutMs: 15000 }, 'kaynakOturumlari', 'array');
+  if (!result.ok) return result;
+  return result.kaynakOturumlari.every(isSourceSession) ? result : invalidResponse();
+}
+
 /** Geçici kaynak oturumu açar (60 dakika; içerik yalnızca sunucu belleğinde). */
 export function createReportSourceSession({ signal } = {}) {
   return sourceSession(`${BASE}/sources`, { method: 'POST', body: '{}' }, { signal, timeoutMs: 15000 });
@@ -325,6 +335,10 @@ export function readReportSourceSession(sessionId, { signal } = {}) {
 /** Dosyayı base64 olarak okur; içerik tarayıcı depolamasına yazılmaz. */
 export function readFileAsBase64(file, { signal } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
     const reader = new FileReader();
     const abort = () => reader.abort();
     signal?.addEventListener('abort', abort, { once: true });
@@ -349,5 +363,7 @@ export function uploadReportSource(sessionId, { ad, icerik }, { signal } = {}) {
 
 /** `documentId` verilirse tek belgeyi, verilmezse bütün oturumu siler. */
 export function deleteReportSource(sessionId, documentId = null, { signal } = {}) {
-  return json(sourcePath(sessionId), { method: 'DELETE', body: JSON.stringify(documentId ? { belge: documentId } : {}) }, { signal, timeoutMs: 15000 }, 'silindi', 'boolean');
+  const init = { method: 'DELETE', body: JSON.stringify(documentId ? { belge: documentId } : {}) };
+  const options = { signal, timeoutMs: 15000 };
+  return documentId ? sourceSession(sourcePath(sessionId), init, options) : json(sourcePath(sessionId), init, options, 'silindi', 'boolean');
 }
