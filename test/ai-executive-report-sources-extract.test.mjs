@@ -277,6 +277,27 @@ test('XLSX: sayı hassasiyeti, tarih ve süre ayrımı, açıklamalar ve çalı�
   assert.match(textOf(dates), /A=29\.02\.1900 \| B=01\.03\.1900/u);
 });
 
+test('XLSX: açık hücre biçimi, özel satır biçimi ve sütun varsayılanı doğru sırada uygulanır', async () => {
+  const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const xml = `<worksheet xmlns="${ns}">
+    <cols><col min="1" max="1" style="1"/><col min="2" max="2" style="2"/></cols>
+    <sheetData>
+      <row r="1"><c r="A1"><v>44927</v></c><c r="B1"><v>0.25</v></c></row>
+      <row r="2" s="1" customFormat="1"><c r="A2" s="0"><v>44927</v></c><c r="B2"><v>44927</v></c></row>
+      <row r="3" s="2" customFormat="0"><c r="A3"><v>44927</v></c><c r="B3" s="0"><v>0.25</v></c><c r="C3"><v>0.25</v></c></row>
+      <row r="4" s="2" customFormat="true"><c r="A4"><v>0.25</v></c><c r="B4"><v>0.25</v></c></row>
+    </sheetData>
+  </worksheet>`;
+  const result = await extract(minimalXlsx([{ ad: 'Biçimler', xml }, { ad: 'Varsayılan', satirlar: [[44927, 0.25]] }], { formats: [14, 9] }), 'xlsx');
+  assert.deepEqual(textOf(result).split('\n'), [
+    'Satır 1: A=01.01.2023 | B=%25',
+    'Satır 2: A=44.927 | B=01.01.2023',
+    'Satır 3: A=01.01.2023 | B=0,25 | C=0,25',
+    'Satır 4: A=%25 | B=%25',
+    'Satır 1: A=44.927 | B=0,25'
+  ]);
+});
+
 test('PDF: metin nesneleri arasındaki boşluk ve saklanan yazı tipi korunur, kısmi metin uyarılır', async () => {
   const fonts = { F2: toUnicodeFont({ '0001': 'İ', '0002': 'Ş', '0003': 'ü' }), F3: toUnicodeFont({ '0001': 'K' }) };
   const page = { akis: 'BT /F1 12 Tf 72 710 Td (100) Tj ET BT /F1 12 Tf 144 710 Td (200) Tj ET '

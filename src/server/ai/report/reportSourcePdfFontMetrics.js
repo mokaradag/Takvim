@@ -60,7 +60,7 @@ const LATIN_GLYPHS = [
   'six', 'slash', 'space', 'sterling', 't', 'thorn', 'three', 'threequarters',
   'threesuperior', 'tilde', 'trademark', 'two', 'twosuperior', 'u', 'uacute', 'ucircumflex',
   'udieresis', 'ugrave', 'underscore', 'v', 'w', 'x', 'y', 'yacute',
-  'ydieresis', 'yen', 'z', 'zcaron', 'zero',
+  'ydieresis', 'yen', 'z', 'zcaron', 'zero'
 ];
 
 function glyphWidths(names, widths) {
@@ -88,7 +88,7 @@ const WIDTHS = new Map([
     278, 278, 1000, 584, 584, 556, 556, 611, 355, 333, 333, 333, 222, 222, 222, 191,
     333, 737, 333, 500, 500, 556, 278, 556, 556, 278, 278, 556, 278, 556, 556, 834,
     333, 333, 1000, 556, 333, 556, 556, 556, 556, 556, 556, 500, 722, 500, 500, 500,
-    500, 556, 500, 500, 556,
+    500, 556, 500, 500, 556
   ])],
   ['Helvetica-Bold', glyphWidths(LATIN_GLYPHS, [
     722, 1000, 722, 722, 722, 722, 722, 722, 722, 722, 722, 722, 667, 667, 667, 667,
@@ -105,7 +105,7 @@ const WIDTHS = new Map([
     278, 278, 1000, 584, 584, 611, 611, 611, 474, 500, 500, 500, 278, 278, 278, 238,
     389, 737, 333, 556, 556, 556, 333, 556, 556, 278, 278, 556, 333, 611, 556, 834,
     333, 333, 1000, 556, 333, 611, 611, 611, 611, 611, 556, 556, 778, 556, 556, 556,
-    556, 556, 500, 500, 556,
+    556, 556, 500, 500, 556
   ])],
   ['Times-Roman', glyphWidths(LATIN_GLYPHS, [
     722, 889, 722, 722, 722, 722, 722, 722, 667, 667, 667, 722, 611, 611, 611, 611,
@@ -122,7 +122,7 @@ const WIDTHS = new Map([
     250, 250, 1000, 564, 564, 500, 444, 444, 408, 444, 444, 444, 333, 333, 333, 180,
     333, 760, 333, 389, 389, 500, 278, 500, 500, 278, 250, 500, 278, 500, 500, 750,
     300, 333, 980, 500, 300, 500, 500, 500, 500, 500, 500, 500, 722, 500, 500, 500,
-    500, 500, 444, 444, 500,
+    500, 500, 444, 444, 500
   ])],
   ['Times-Bold', glyphWidths(LATIN_GLYPHS, [
     722, 1000, 722, 722, 722, 722, 722, 722, 667, 722, 722, 722, 667, 667, 667, 667,
@@ -139,7 +139,7 @@ const WIDTHS = new Map([
     250, 250, 1000, 570, 570, 556, 500, 500, 555, 500, 500, 500, 333, 333, 333, 278,
     444, 747, 333, 389, 389, 500, 333, 500, 500, 278, 250, 500, 333, 556, 500, 750,
     300, 333, 1000, 500, 300, 556, 556, 556, 556, 556, 500, 500, 722, 500, 500, 500,
-    500, 500, 444, 444, 500,
+    500, 500, 444, 444, 500
   ])],
   ['Times-Italic', glyphWidths(LATIN_GLYPHS, [
     611, 889, 611, 611, 611, 611, 611, 611, 611, 667, 667, 722, 611, 611, 611, 611,
@@ -156,7 +156,7 @@ const WIDTHS = new Map([
     250, 250, 1000, 675, 675, 500, 500, 500, 420, 556, 556, 556, 333, 333, 333, 214,
     389, 760, 333, 389, 389, 500, 333, 500, 500, 278, 250, 500, 278, 500, 500, 750,
     300, 333, 980, 500, 300, 500, 500, 500, 500, 500, 500, 444, 667, 444, 444, 444,
-    444, 500, 389, 389, 500,
+    444, 500, 389, 389, 500
   ])],
   ['Times-BoldItalic', glyphWidths(LATIN_GLYPHS, [
     667, 944, 667, 667, 667, 667, 667, 667, 667, 667, 667, 722, 667, 667, 667, 667,
@@ -173,8 +173,8 @@ const WIDTHS = new Map([
     250, 250, 1000, 570, 570, 500, 500, 500, 555, 500, 500, 500, 333, 333, 333, 278,
     389, 747, 333, 389, 389, 500, 333, 500, 500, 278, 250, 500, 278, 500, 500, 750,
     300, 333, 1000, 500, 300, 556, 556, 556, 556, 556, 500, 444, 667, 500, 444, 444,
-    444, 500, 389, 389, 500,
-  ])],
+    444, 500, 389, 389, 500
+  ])]
 ]);
 WIDTHS.set('Helvetica-Oblique', WIDTHS.get('Helvetica'));
 WIDTHS.set('Helvetica-BoldOblique', WIDTHS.get('Helvetica-Bold'));
@@ -202,7 +202,7 @@ WIDTHS.set('Symbol', glyphWidths([
   'registerserif', 'rho', 'second', 'semicolon', 'seven', 'sigma', 'sigma1', 'similar',
   'six', 'slash', 'space', 'spade', 'suchthat', 'summation', 'tau', 'therefore',
   'theta', 'theta1', 'three', 'trademarksans', 'trademarkserif', 'two', 'underscore', 'union',
-  'universal', 'upsilon', 'weierstrass', 'xi', 'zero', 'zeta',
+  'universal', 'upsilon', 'weierstrass', 'xi', 'zero', 'zeta'
 ], [
   722, 667, 722, 612, 611, 722, 750, 603, 686, 333, 722, 686, 889, 722, 768, 722,
   763, 768, 795, 795, 556, 592, 611, 741, 690, 620, 645, 611, 823, 631, 778, 768,
@@ -215,7 +215,7 @@ WIDTHS.set('Symbol', glyphWidths([
   686, 713, 549, 500, 333, 384, 384, 384, 333, 384, 384, 384, 494, 833, 250, 658,
   521, 603, 549, 549, 549, 823, 713, 713, 713, 686, 444, 549, 500, 713, 713, 790,
   790, 549, 411, 278, 500, 603, 439, 549, 500, 278, 250, 753, 439, 713, 439, 863,
-  521, 631, 500, 786, 890, 500, 500, 768, 713, 576, 987, 493, 500, 494,
+  521, 631, 500, 786, 890, 500, 500, 768, 713, 576, 987, 493, 500, 494
 ]));
 WIDTHS.set('ZapfDingbats', glyphWidths([
   'a1', 'a10', 'a100', 'a101', 'a102', 'a103', 'a104', 'a105',
@@ -243,7 +243,7 @@ WIDTHS.set('ZapfDingbats', glyphWidths([
   'a76', 'a77', 'a78', 'a79', 'a8', 'a81', 'a82', 'a83',
   'a84', 'a85', 'a86', 'a87', 'a88', 'a89', 'a9', 'a90',
   'a91', 'a92', 'a93', 'a94', 'a95', 'a96', 'a97', 'a98',
-  'a99', 'space',
+  'a99', 'space'
 ], [
   974, 692, 668, 732, 544, 544, 910, 911, 667, 760, 760, 626, 960, 694, 595, 776,
   690, 791, 790, 939, 788, 788, 788, 788, 788, 788, 788, 788, 788, 788, 549, 788,
@@ -257,7 +257,7 @@ WIDTHS.set('ZapfDingbats', glyphWidths([
   790, 792, 695, 789, 776, 768, 792, 759, 707, 708, 682, 701, 826, 815, 494, 789,
   789, 707, 687, 696, 689, 786, 787, 713, 791, 552, 785, 791, 873, 761, 762, 759,
   892, 892, 788, 784, 537, 438, 138, 277, 415, 509, 410, 234, 234, 390, 577, 390,
-  276, 276, 317, 317, 334, 334, 392, 392, 668, 278,
+  276, 276, 317, 317, 334, 334, 392, 392, 668, 278
 ]));
 
 // Kodlama vektörleri 32. karakter kodundan başlar; önceki kodlara glif atanmaz.
@@ -290,7 +290,7 @@ const ENCODINGS = new Map([
     null, 'AE', null, 'ordfeminine', null, null, null, null,
     'Lslash', 'Oslash', 'OE', 'ordmasculine', null, null, null, null,
     null, 'ae', null, null, null, 'dotlessi', null, null,
-    'lslash', 'oslash', 'oe', 'germandbls', null, null, null, null,
+    'lslash', 'oslash', 'oe', 'germandbls', null, null, null, null
   ]],
   ['WinAnsiEncoding', [
     'space', 'exclam', 'quotedbl', 'numbersign', 'dollar', 'percent', 'ampersand', 'quotesingle',
@@ -320,7 +320,7 @@ const ENCODINGS = new Map([
     'agrave', 'aacute', 'acircumflex', 'atilde', 'adieresis', 'aring', 'ae', 'ccedilla',
     'egrave', 'eacute', 'ecircumflex', 'edieresis', 'igrave', 'iacute', 'icircumflex', 'idieresis',
     'eth', 'ntilde', 'ograve', 'oacute', 'ocircumflex', 'otilde', 'odieresis', 'divide',
-    'oslash', 'ugrave', 'uacute', 'ucircumflex', 'udieresis', 'yacute', 'thorn', 'ydieresis',
+    'oslash', 'ugrave', 'uacute', 'ucircumflex', 'udieresis', 'yacute', 'thorn', 'ydieresis'
   ]],
   ['MacRomanEncoding', [
     'space', 'exclam', 'quotedbl', 'numbersign', 'dollar', 'percent', 'ampersand', 'quotesingle',
@@ -350,7 +350,7 @@ const ENCODINGS = new Map([
     'daggerdbl', 'periodcentered', 'quotesinglbase', 'quotedblbase', 'perthousand', 'Acircumflex', 'Ecircumflex', 'Aacute',
     'Edieresis', 'Egrave', 'Iacute', 'Icircumflex', 'Idieresis', 'Igrave', 'Oacute', 'Ocircumflex',
     null, 'Ograve', 'Uacute', 'Ucircumflex', 'Ugrave', 'dotlessi', 'circumflex', 'tilde',
-    'macron', 'breve', 'dotaccent', 'ring', 'cedilla', 'hungarumlaut', 'ogonek', 'caron',
+    'macron', 'breve', 'dotaccent', 'ring', 'cedilla', 'hungarumlaut', 'ogonek', 'caron'
   ]],
   ['SymbolEncoding', [
     'space', 'exclam', 'universal', 'numbersign', 'existential', 'percent', 'ampersand', 'suchthat',
@@ -380,7 +380,7 @@ const ENCODINGS = new Map([
     'lozenge', 'angleleft', 'registersans', 'copyrightsans', 'trademarksans', 'summation', 'parenlefttp', 'parenleftex',
     'parenleftbt', 'bracketlefttp', 'bracketleftex', 'bracketleftbt', 'bracelefttp', 'braceleftmid', 'braceleftbt', 'braceex',
     null, 'angleright', 'integral', 'integraltp', 'integralex', 'integralbt', 'parenrighttp', 'parenrightex',
-    'parenrightbt', 'bracketrighttp', 'bracketrightex', 'bracketrightbt', 'bracerighttp', 'bracerightmid', 'bracerightbt', null,
+    'parenrightbt', 'bracketrighttp', 'bracketrightex', 'bracketrightbt', 'bracerighttp', 'bracerightmid', 'bracerightbt', null
   ]],
   ['ZapfDingbatsEncoding', [
     'space', 'a1', 'a2', 'a202', 'a3', 'a4', 'a5', 'a119',
@@ -410,8 +410,8 @@ const ENCODINGS = new Map([
     'a171', 'a172', 'a173', 'a162', 'a174', 'a175', 'a176', 'a177',
     'a178', 'a179', 'a193', 'a180', 'a199', 'a181', 'a200', 'a182',
     null, 'a201', 'a183', 'a184', 'a197', 'a185', 'a194', 'a198',
-    'a186', 'a195', 'a187', 'a188', 'a189', 'a190', 'a191', null,
-  ]],
+    'a186', 'a195', 'a187', 'a188', 'a189', 'a190', 'a191', null
+  ]]
 ]);
 const SYMBOL_ENCODINGS = new Map([
   ['Symbol', 'SymbolEncoding'],

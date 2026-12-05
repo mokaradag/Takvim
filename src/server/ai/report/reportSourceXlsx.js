@@ -28,6 +28,7 @@ const NUMBER_FORMATS = Object.fromEntries(['decimal', 'percent'].map((style) => 
 const CELL_REF = /^([A-Z]{1,3})([1-9]\d{0,6})$/u;
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
 const DAY_SECONDS = 86400;
+const MAX_XLSX_COLUMNS = 16384;
 
 function columnIndex(letters) {
   let index = 0;
@@ -256,6 +257,9 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
     const rows = new Map();
     let cellNode = null;
     let rowNumber = 0;
+    let rowStyle = null;
+    let columnStyles = null;
+    let inColumns = false;
     let columnCursor = 0;
     let textTarget = null;
     let phonetic = 0;
@@ -263,10 +267,27 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
       open(node) {
         if (!S.has(node.uri)) return;
         switch (node.local) {
+          case 'cols':
+            inColumns = true;
+            break;
+          case 'col': {
+            if (!inColumns) break;
+            const min = Number(attribute(node, 'min', NO_NAMESPACE));
+            const max = Number(attribute(node, 'max', NO_NAMESPACE));
+            const style = Number(attribute(node, 'style', NO_NAMESPACE) ?? NaN);
+            if (Number.isInteger(min) && Number.isInteger(max) && min >= 1 && min <= max && max <= MAX_XLSX_COLUMNS
+              && Number.isInteger(style) && style >= 0 && style < styles.formats.length) {
+              columnStyles ??= new Uint32Array(MAX_XLSX_COLUMNS + 1);
+              columnStyles.fill(style, min, max + 1);
+            }
+            break;
+          }
           case 'row': {
             const declared = Number(attribute(node, 'r', NO_NAMESPACE));
             rowNumber = Number.isSafeInteger(declared) && declared > 0 ? declared : rowNumber + 1;
             columnCursor = 0;
+            const customFormat = attribute(node, 'customFormat', NO_NAMESPACE);
+            rowStyle = customFormat === '1' || customFormat === 'true' ? Number(attribute(node, 's', NO_NAMESPACE) ?? 0) : null;
             break;
           }
           case 'c': {
@@ -275,7 +296,10 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
             const column = match ? columnIndex(match[1]) : columnCursor + 1;
             const row = match ? Number(match[2]) : rowNumber;
             columnCursor = column;
-            cellNode = { row, column, type: attribute(node, 't', NO_NAMESPACE) ?? 'n', style: Number(attribute(node, 's', NO_NAMESPACE) ?? 0), value: null, inline: [], formula: false };
+            const explicitStyle = attribute(node, 's', NO_NAMESPACE);
+            // Açık s=0 bile satır ve sütun biçimine göre önceliklidir.
+            const style = explicitStyle === null ? (rowStyle ?? columnStyles?.[column] ?? 0) : Number(explicitStyle);
+            cellNode = { row, column, type: attribute(node, 't', NO_NAMESPACE) ?? 'n', style, value: null, inline: [], formula: false };
             break;
           }
           case 'f':
@@ -302,6 +326,8 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
       },
       close(node) {
         if (!S.has(node.uri)) return;
+        if (node.local === 'cols') inColumns = false;
+        if (node.local === 'row') rowStyle = null;
         if (node.local === 'rPh') phonetic -= 1;
         if (node.local === 'v' || node.local === 't') textTarget = null;
         if (node.local !== 'c' || !cellNode) return;
