@@ -277,7 +277,7 @@ export function SearchableSelect({
                   </span>
                 )}
               </span>
-              {selectedOption && <Icons.Check size={13} style={{ color: 'var(--accent-ink)', flexShrink: 0 }} />}
+              {selectedOption && <Icons.Check size={13} className="searchable-select-option-check" />}
             </button>
           );
         })}

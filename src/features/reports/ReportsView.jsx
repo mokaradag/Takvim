@@ -33,6 +33,7 @@ export function ReportsView() {
   const [studioVisited, setStudioVisited] = useState2(false);
   const [studioEnabled] = useState2(() => studioEnabledInDocument());
   const REPORT_TABS = studioEnabled ? [...BASE_REPORT_TABS, { id: 'executive', label: 'Yönetici Raporu' }] : BASE_REPORT_TABS;
+  const [editorChrome, setEditorChrome] = useState2(null);
   const tabsRef = React.useRef(null);
   const moduleRef = React.useRef(null);
   const select = (id) => {
@@ -41,29 +42,29 @@ export function ReportsView() {
     if (id === 'executive') setStudioVisited(true);
   };
 
-  // Sekmeler ve tarih şeridi, içerik için yer kaldığı sürece yapışır.
-  // Özel tarih alanı veya yazı ölçeği değişince gerçek yükseklik tekrar ölçülür.
+  // Etkin sekmenin araçları ile sekme şeridi, içerik için yer kaldığı sürece yapışır.
   React.useLayoutEffect(() => {
     const tabs = tabsRef.current;
     const container = moduleRef.current;
     const workspace = container?.closest('.content');
     if (!tabs || !workspace || typeof ResizeObserver !== 'function') return undefined;
-    const filters = container.querySelector('.date-range-filter.workspace-sticky');
+    const filters = tab === 'performance' ? container.querySelector('.date-range-filter.workspace-sticky') : null;
     const apply = () => {
       const tabHeight = tabs.getBoundingClientRect().height;
-      const filterHeight = filters?.getBoundingClientRect().height ?? 0;
+      const controlsHeight = filters?.getBoundingClientRect().height
+        ?? (tab === 'executive' ? editorChrome?.reduce((height, el) => height + Math.max(el.offsetHeight, el.scrollHeight) * appZoom(), 0) : 0)
+        ?? 0;
       const lineHeight = parseFloat(getComputedStyle(workspace).lineHeight) || 21;
       const gap = 12;
-      container.style.setProperty('--reports-tabs-height', `${tabs.offsetHeight}px`);
-      container.dataset.stickyFits = String(tabHeight + filterHeight + (gap + 2 * lineHeight) * appZoom() < workspace.getBoundingClientRect().height);
+      const fits = tabHeight + controlsHeight + (gap + 2 * lineHeight) * appZoom() < workspace.clientHeight * appZoom();
+      container.style.setProperty('--reports-tabs-height', `${fits ? tabs.offsetHeight : 0}px`);
+      container.dataset.stickyFits = String(fits);
     };
     apply();
     const observer = new ResizeObserver(apply);
-    observer.observe(tabs);
-    observer.observe(workspace);
-    if (filters) observer.observe(filters);
+    [tabs, workspace, filters, ...(editorChrome ?? [])].filter(Boolean).forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, []);
+  }, [tab, editorChrome]);
 
   return <div className="reports-module" data-report-tab={tab} ref={moduleRef}>
     <HeroHeader title="Raporlar"><span className="muted">Performans ve görev değişiklikleri.</span></HeroHeader>
@@ -88,7 +89,7 @@ export function ReportsView() {
     {studioEnabled && <div role="tabpanel" id="report-panel-executive" aria-labelledby="report-tab-executive" hidden={tab !== 'executive'}>
       {studioVisited && <StudioLazyPanel load={loadExecutiveReportStudio} errorTitle="Stüdyo yüklenemedi"
         fallback={<div className="ers-loading" role="status"><progress aria-hidden="true" /><span>Stüdyo yükleniyor…</span></div>}
-        panelProps={{ active: tab === 'executive' }} />}
+        panelProps={{ active: tab === 'executive', onEditorChromeChange: setEditorChrome }} />}
     </div>}
   </div>;
 }

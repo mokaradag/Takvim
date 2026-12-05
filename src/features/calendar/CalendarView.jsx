@@ -49,6 +49,7 @@ export function CalendarView({
   const [jumpOpen, setJumpOpen] = useState(false);
   const jumpAnchorRef = useRef(null);
   const jumpNextRef = useRef(null);
+  const calendarScrollRef = useRef(null);
   const closeJump = useCallback(() => setJumpOpen(false), []);
 
   const days = useMemo(() => {
@@ -129,7 +130,7 @@ export function CalendarView({
           </button>
           <button ref={jumpNextRef} className="btn sm" onClick={goToday}>Bugün</button>
           {jumpOpen && (
-            <DateJumpPopover anchor={jumpAnchorRef.current} nextRef={jumpNextRef} onClose={closeJump} onJump={(d) => { setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setJumpOpen(false); }} />
+            <DateJumpPopover anchor={jumpAnchorRef.current} nextRef={jumpNextRef} calendarScrollRef={calendarScrollRef} onClose={closeJump} onJump={(d) => { setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setJumpOpen(false); }} />
           )}
           </div>
         </div>
@@ -170,7 +171,7 @@ export function CalendarView({
       </div>
 
 
-      <div className="calendar-scroll">
+      <div className="calendar-scroll" ref={calendarScrollRef} tabIndex={-1} role="region" aria-label="Takvim ızgarası">
         <div className={`cal anim-in${calLarge ? ' cal-lg' : ''}`}>
           <div className="cal-head">
             {TR_DAYS.map(d => <div className="dow" key={d}>{d}</div>)}
@@ -327,7 +328,7 @@ function DayExpandModal({ iso, events, onClose, onOpenTask }) {
   );
 }
 
-function DateJumpPopover({ anchor, nextRef, onClose, onJump }) {
+function DateJumpPopover({ anchor, nextRef, calendarScrollRef, onClose, onJump }) {
   const [pos, setPos] = useState(null);
   const ref = useRef(null);
   const cancelRef = useRef(null);
@@ -339,7 +340,8 @@ function DateJumpPopover({ anchor, nextRef, onClose, onJump }) {
     const konumlandir = () => {
       if (!anchorVisible(anchor)) {
         if (ref.current?.contains(document.activeElement) || isOwnedDatePickerEvent(ref.current, document.activeElement)) {
-          nextRef.current?.focus({ preventScroll: true });
+          const target = [nextRef.current, calendarScrollRef.current].find(anchorVisible);
+          target?.focus({ preventScroll: true });
         }
         onClose();
         return;
@@ -353,7 +355,8 @@ function DateJumpPopover({ anchor, nextRef, onClose, onJump }) {
         { width: box.width / scale, height: box.height / scale },
         { width: window.innerWidth / scale, height: window.innerHeight / scale }
       );
-      setPos(next);
+      setPos((current) => current?.left === next.left && current?.top === next.top
+        && current?.maxHeight === next.maxHeight ? current : next);
     };
     konumlandir();
     const kaydirma = (event) => {
@@ -366,7 +369,7 @@ function DateJumpPopover({ anchor, nextRef, onClose, onJump }) {
       window.removeEventListener('resize', konumlandir);
       window.removeEventListener('scroll', kaydirma, true);
     };
-  }, [anchor, nextRef, onClose]);
+  }, [anchor, nextRef, calendarScrollRef, onClose]);
   const positioned = Boolean(pos);
   useLayoutEffect(() => {
     if (positioned) ref.current?.querySelector('input')?.focus({ preventScroll: true });
@@ -429,9 +432,9 @@ function DateJumpPopover({ anchor, nextRef, onClose, onJump }) {
 
   const quick = [
     { l: 'Bugün', d: today_ },
-    { l: 'Sonraki ay', d: addDays(today_, 30) },
+    { l: 'Sonraki ay', d: new Date(today_.getFullYear(), today_.getMonth() + 1, 1) },
     { l: 'Sonraki çeyrek', d: addDays(today_, 90) },
-    { l: 'Önceki ay', d: addDays(today_, -30) }
+    { l: 'Önceki ay', d: new Date(today_.getFullYear(), today_.getMonth() - 1, 1) }
   ];
 
   return createPortal(
@@ -446,7 +449,7 @@ function DateJumpPopover({ anchor, nextRef, onClose, onJump }) {
     >
       <div className="col" style={{ gap: 8 }}>
         <span className="dff-label">Bir tarihe atla</span>
-        <DateInput value={val} onChange={setVal} allowEmpty={false} pickerTabExitRef={cancelRef} />
+        <DateInput value={val} onChange={setVal} allowEmpty={false} pickerTabExitRef={cancelRef} anchorLayout={pos} />
         <div className="row" style={{ gap: 6 }}>
           <button ref={cancelRef} className="btn ghost sm" onClick={iptal}>İptal</button>
           <div style={{ flex: 1 }} />

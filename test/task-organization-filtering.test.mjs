@@ -415,7 +415,7 @@ test('görev künyesi oluşturma saatini korur; Gantt görev kapsamlı fotoğraf
 
 test('masaüstü araç çubuğu tek satırdır, dar genişlikte kurumsal açılır panel kullanır', () => {
   const controls = read('src/features/tasks/TaskOrganizationFilterControls.jsx');
-  const styles = read('src/app/styles/components.css');
+  const styles = read('src/app/styles/components.css').replace(/\r\n/g, '\n');
   assert.match(controls, /Direktörlük filtresi/);
   assert.match(controls, /Müdürlük filtresi/);
   assert.match(controls, /Birim filtresi/);

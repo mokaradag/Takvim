@@ -203,6 +203,15 @@ body.high-contrast .sidebar {
   background: var(--accent-indicator);
 }
 .sidebar .nav-item.active .nav-icon { color: var(--accent-ink); }
+@media (forced-colors: active) {
+  .sidebar .nav-item .nav-icon,
+  .sidebar .nav-item:hover .nav-icon,
+  .sidebar .nav-item.active .nav-icon { color: ButtonText; }
+  .sidebar .nav-item.active::before {
+    background: transparent;
+    border-inline-start: 3px solid ButtonText;
+  }
+}
 .sidebar .nav-item:focus-visible { outline-offset: -2px; }
 .nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sidebar .nav-count { color: var(--text-dim); font-size: 11px; font-weight: 400; }
@@ -815,7 +824,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   position: fixed;
   right: 18px;
   bottom: 18px;
-  z-index: var(--z-popover);
+  z-index: var(--z-status);
   width: min(400px, calc(var(--app-viewport-w, 100vw) - 32px));
   padding: 11px 13px;
   border: 1px solid var(--border);
@@ -972,7 +981,9 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 .reduce-motion .app-boot-nebula { animation: none; }
 
 .export-menu-error {
-  margin: 6px 8px 2px;
+  position: sticky;
+  top: 0;
+  margin: 2px 8px 6px;
   padding: 7px 9px;
   border: 1px solid color-mix(in oklab, var(--status-overdue) 45%, var(--border));
   border-radius: var(--r-sm, 6px);
@@ -981,7 +992,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   font-size: 11.5px;
   line-height: 1.45;
 }
-.export-menu-pop button:disabled { opacity: 0.55; cursor: progress; }
+.export-menu-pop button[aria-disabled="true"] { opacity: 0.55; cursor: progress; }
 
 .reduce-motion .app, .reduce-motion .sidebar, .reduce-motion .sidebar * { transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .sidebar * { transition: none !important; } }

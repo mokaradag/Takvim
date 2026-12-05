@@ -1,7 +1,7 @@
 import { createServer, request } from 'node:http';
 
 /** Sunucu çıktısı parçalı gelse de hazırlığı süre ve bellek sınırıyla bekler. */
-export function waitForServerReady(server, timeoutMs = 30000) {
+export function waitForServerReady(server, timeoutMs = 30000, signal) {
   server.stdout.setEncoding('utf8');
   server.stderr.setEncoding('utf8');
   return new Promise((resolve, reject) => {
@@ -13,6 +13,7 @@ export function waitForServerReady(server, timeoutMs = 30000) {
       server.stderr.off('data', onErrorOutput);
       server.off('error', onError);
       server.off('exit', onExit);
+      signal?.removeEventListener('abort', onAbort);
       if (error) reject(error);
       else resolve(output);
     };
@@ -24,11 +25,14 @@ export function waitForServerReady(server, timeoutMs = 30000) {
     const onErrorOutput = (chunk) => { errors = (errors + chunk).slice(-8192); };
     const onError = (error) => finish(error);
     const onExit = (code, signal) => finish(new Error(`Sunucu hazır olmadan kapandı (${code ?? signal}): ${errors || output}`));
+    const onAbort = () => finish(signal.reason);
     const timer = setTimeout(() => finish(new Error(`Sunucu ${timeoutMs} ms içinde hazır olmadı: ${errors || output}`)), timeoutMs);
     server.stdout.on('data', onOutput);
     server.stderr.on('data', onErrorOutput);
     server.once('error', onError);
     server.once('exit', onExit);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
   });
 }
 
@@ -56,9 +60,17 @@ export async function startPrefixRelay(adres, onEk, port) {
   const hedef = new URL(adres);
   const relay = createServer((istek, yanit) => {
     const yol = istek.url || '/';
-    const sinir = yol[onEk.length];
-    const goreli = yol.startsWith(onEk) && (!sinir || sinir === '/' || sinir === '?') ? yol.slice(onEk.length) : yol;
-    const baglanti = request({ hostname: '127.0.0.1', port: hedef.port, path: goreli.startsWith('/') ? goreli : '/' + goreli,
+    const sorgu = yol.indexOf('?');
+    const konum = sorgu < 0 ? yol : yol.slice(0, sorgu);
+    if (konum === onEk) {
+      yanit.writeHead(308, { Location: onEk + '/' + (sorgu < 0 ? '' : yol.slice(sorgu)) }).end();
+      return;
+    }
+    if (!konum.startsWith(onEk + '/')) {
+      yanit.writeHead(404).end();
+      return;
+    }
+    const baglanti = request({ hostname: '127.0.0.1', port: hedef.port, path: yol.slice(onEk.length),
       method: istek.method, headers: istek.headers }, (gelen) => {
       yanit.writeHead(gelen.statusCode, gelen.headers);
       gelen.pipe(yanit);

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as bekle } from 'node:timers/promises';
+import { existsSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +10,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { disDizin, kume, yalitilmisSunucu } from '../scripts/kurumsal-arayuz-kabul.mjs';
 
+import { csvIndirmesiniDogrula } from '../scripts/kurumsal-arayuz-davranislari.mjs';
 import { startAcceptanceDenyProxy, startPrefixRelay } from '../scripts/browser-check-server.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -140,13 +143,20 @@ test('önek aktarımı yerel sunucuya yolu doğru taşır ve yanıt önbelleğin
   let aktarim;
   try {
     aktarim = await startPrefixRelay(`http://127.0.0.1:${kaynak.address().port}`, '/rota', 0);
-    for (const gelen of ['/rota/', '/rota/api/logo?yenile=1', '/rotalar']) {
+    for (const gelen of ['/rota/', '/rota/api/logo?yenile=1']) {
       const yanit = await fetch(aktarim.origin + gelen);
       assert.equal(await yanit.text(), 'Yerel sınama yanıtı');
       assert.equal(yanit.headers.get('cache-control'), 'public, max-age=300');
       assert.equal(yanit.headers.get('content-type'), 'text/plain; charset=utf-8');
     }
-    assert.deepEqual(kaynakYollari, ['/', '/api/logo?yenile=1', '/rotalar']);
+    const yonlendirme = await fetch(aktarim.origin + '/rota?kip=demo', { redirect: 'manual' });
+    assert.equal(yonlendirme.status, 308);
+    assert.equal(yonlendirme.headers.get('location'), '/rota/?kip=demo');
+    for (const gelen of ['/api/logo?yenile=1', '/rotalar']) {
+      const yanit = await fetch(aktarim.origin + gelen);
+      assert.equal(yanit.status, 404);
+    }
+    assert.deepEqual(kaynakYollari, ['/', '/api/logo?yenile=1']);
   } finally {
     try {
       await aktarim?.close();
@@ -155,3 +165,65 @@ test('önek aktarımı yerel sunucuya yolu doğru taşır ve yanıt önbelleğin
     }
   }
 });
+
+test('doğru adlı CSV indirmesi iptal edilirse kabul başarısız olur', async () => {
+  const suggestedFilename = () => 'Portfoy_Gorevler.csv';
+  await csvIndirmesiniDogrula({ suggestedFilename, failure: async () => null });
+  await assert.rejects(csvIndirmesiniDogrula({ suggestedFilename, failure: async () => 'canceled' }), /CSV indirmesi tamamlanmalı/);
+});
+
+test('başlangıçta SIGTERM alan kabul koşucusu çocuğu ve geçici çalışma dizinini temizler',
+  { skip: process.platform === 'win32' }, async (t) => {
+    const dis = mkdtempSync(path.join(os.tmpdir(), 'rota-kabul-kesinti-'));
+    t.after(() => rmSync(dis, { recursive: true, force: true }));
+    const depo = path.join(dis, 'depo');
+    const cikti = path.join(dis, 'sonuc');
+    const isaret = path.join(dis, 'sunucu.json');
+    for (const dizin of ['scripts', 'src/lib', '.next', 'node_modules/playwright', 'node_modules/next/dist/bin']) {
+      mkdirSync(path.join(depo, dizin), { recursive: true });
+    }
+    for (const ad of ['kurumsal-arayuz-kabul.mjs', 'browser-check-server.mjs', 'kurumsal-arayuz-davranislari.mjs']) {
+      copyFileSync(path.join(root, 'scripts', ad), path.join(depo, 'scripts', ad));
+    }
+    for (const [ad, icerik] of Object.entries({
+      '.next/BUILD_ID': 'sentetik',
+      '.next/required-server-files.json': '{"config":{}}',
+      'next.config.mjs': 'export default {};',
+      'src/lib/publicPath.js': '',
+      'node_modules/playwright/package.json': '{"version":"1.56.1","main":"index.js"}',
+      'node_modules/playwright/index.js': 'module.exports = {};',
+      'node_modules/next/dist/bin/next': `
+        require('node:fs').writeFileSync(${JSON.stringify(isaret)}, JSON.stringify([process.pid, process.cwd()]));
+        setInterval(() => {}, 1000);
+      `
+    })) writeFileSync(path.join(depo, ad), icerik);
+
+    const kosucu = spawn(process.execPath, [path.join(depo, 'scripts', path.basename(script)), cikti], {
+      env: { ...process.env, TMPDIR: dis }, stdio: 'ignore'
+    });
+    const kapanis = once(kosucu, 'close');
+    t.after(() => kosucu.kill('SIGKILL'));
+    const son = Date.now() + 5000;
+    while (!existsSync(isaret) && Date.now() < son) await bekle(20);
+    const [pid, geciciDizin] = JSON.parse(readFileSync(isaret, 'utf8'));
+    assert.ok(existsSync(geciciDizin));
+    t.after(() => {
+      try { process.kill(pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+    });
+    kosucu.kill('SIGTERM');
+    let zamanAsimi;
+    try {
+      const sonuc = await Promise.race([
+        kapanis,
+        new Promise((_, reddet) => { zamanAsimi = setTimeout(() => reddet(new Error('Koşucu kapanmadı.')), 7000); })
+      ]);
+      assert.deepEqual(sonuc, [143, null]);
+    } finally {
+      clearTimeout(zamanAsimi);
+    }
+    assert.equal(existsSync(geciciDizin), false);
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    const [tur] = readdirSync(cikti);
+    const [kayit] = JSON.parse(readFileSync(path.join(cikti, tur, 'olcumler-temel.json'), 'utf8'));
+    assert.equal(kayit.senaryo, 'kabul-kesintisi');
+  });

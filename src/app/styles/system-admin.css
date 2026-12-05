@@ -197,6 +197,7 @@
 /* Başlık şeridi kartın dolgusunu örter; bölüm aralığı flex boşluğundan gelir. */
 .sysadmin-section { --band-pad-y: 16px; --band-pad-x: 18px; }
 .card.sysadmin-section > .band-head { margin-bottom: 0; }
+.band-head :is(.sysadmin-stale-note, .sysadmin-confirm-text) { color: var(--status-blocked-ink); }
 .sysadmin-section-head {
   display: flex;
   align-items: center;

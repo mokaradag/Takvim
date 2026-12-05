@@ -109,19 +109,19 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
         <span className="topbar-tool-label">Dışa aktar</span>
       </summary>
       <div className="export-menu-pop chrome-popover">
-        <button type="button" onClick={exportExcel} disabled={Boolean(busy)}>
+        {failure && <p className="export-menu-error" role="alert">{failure}</p>}
+        <button type="button" onClick={exportExcel} aria-disabled={Boolean(busy)}>
           <Icons.Table size={14} />
           <span><strong>Excel çalışma kitabı</strong><small>Özet, görevler, dağılım ağacı · süzgeçli ve dondurulmuş başlık</small></span>
         </button>
-        <button type="button" onClick={exportCsvBundle} disabled={Boolean(busy)}>
+        <button type="button" onClick={exportCsvBundle} aria-disabled={Boolean(busy)}>
           <Icons.Layers size={14} />
           <span><strong>CSV paketi (ZIP)</strong><small>Her sayfa ayrı CSV dosyası</small></span>
         </button>
-        <button type="button" onClick={exportCsv} disabled={Boolean(busy)}>
+        <button type="button" onClick={exportCsv} aria-disabled={Boolean(busy)}>
           <Icons.ArrowRight size={14} />
           <span><strong>Görev listesi (CSV)</strong><small>Tek dosya · veri aktarımı için</small></span>
         </button>
-        {failure && <p className="export-menu-error" role="alert">{failure}</p>}
       </div>
     </details>
   );

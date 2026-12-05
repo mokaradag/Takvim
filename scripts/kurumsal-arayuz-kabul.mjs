@@ -2,8 +2,8 @@
 // sayfaları, temaları, vurgu renklerini ve görünüm boyutlarını gezer; ekran
 // görüntüsü ile kabuk yerleşim ölçümlerini depo DIŞINDAKİ bir dizine yazar.
 //
-// Ön koşul: npm run build. Tarayıcı: ortamdaki Playwright/Chromium kullanılır;
-// yoksa npm install --no-save --package-lock=false playwright çalıştırın.
+// Ön koşul: npm run build. Tarayıcı: Playwright 1.56.1 ve uyumlu Chromium.
+// Kurulum: npm install --no-save --package-lock=false playwright@1.56.1
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme]
@@ -19,10 +19,10 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { startAcceptanceDenyProxy, startPrefixRelay, waitForServerReady, stopServer } from './browser-check-server.mjs';
 import {
-  ayarAnahtari, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
+  ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
-  tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi
+  tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
@@ -149,11 +149,11 @@ const KUMELER = {
       ['gantt-satiri', [1024, 650], 'gantt', kisaGantt],
       ['dagilim-dugumu', [1024, 740], 'wbs', kisaDagilimAgaci],
       ['takvim-gunu', [761, 421], 'takvim', kisaTakvim],
-      ['tarih-secici', [390, 500], 'takvim', kisaTarihSecici],
+      ['tarih-secici', [390, 500], 'takvim', kisaTarihSecici, { saat: '2026-12-01T09:00:00Z' }],
       ['rapor-suzgeci', [1024, 390], 'rapor', kisaRaporFiltresi],
       ['disa-aktarma', [1024, 300], 'veri', kisaDisaAktarma],
-      ['bilgin-gonder', [1024, 320], 'veri', kisaBilgin, { sentetik: true }],
-      ['ust-cubuk-denetimleri', [320, 640], 'veri', ustCubukDenetimleri],
+      ['bilgin-gonder', [1024, 315], 'veri', kisaBilgin, { sentetik: true }],
+      ['ust-cubuk-denetimleri', [320, 640], 'veri', ustCubukDenetimleri, { sentetik: true }],
       ['proje-basligi', [1281, 850], 'veri', yakinPenceredeBaslik, { logo: true }]
     ];
     for (const [ad, gorunum, sayfa, dogrula, ek] of darDuzenler) {
@@ -163,8 +163,14 @@ const KUMELER = {
       liste.push(senaryo(`kenar-denetimleri-${height}`, { gorunum: [600, height], logo: true, tweaks: { fontScale: 1.4 }, dogrula: darMenu }));
     }
     liste.push(senaryo('gezinme-isaretci-denetimi', { dogrula: gezinmeIsaretciDenetimi }));
+    liste.push(senaryo('tekerlek-yapisik-alan', { dogrula: tekerlekYapisikAlan }));
     liste.push(senaryo('takvim-tarih-paneli-klavye', { sayfalar: ['takvim'], dogrula: takvimTarihKlavyesi }));
     liste.push(senaryo('takvim-tarih-paneli-isaretci', { gorunum: [820, 760], sayfalar: ['takvim'], dogrula: takvimTarihPaneliIsaretci }));
+    liste.push(senaryo('takvim-tarih-paneli-odak-ve-konum', { gorunum: [900, 680], sayfalar: ['takvim'], dogrula: darTakvimOdakVeKonum }));
+    liste.push(senaryo('bildirim-ve-yenileme-hatasi', { gorunum: [1024, 340], sayfalar: ['veri'], sentetik: true, tweaks: { fontScale: 1.4 }, dogrula: darBildirimHatasi }));
+    liste.push(senaryo('disa-aktarma-hatasi', { gorunum: [760, 370], sayfalar: ['veri'], tweaks: { fontScale: 1.4 }, dogrula: darDisaAktarmaHatasi }));
+    liste.push(senaryo('zorunlu-renk-secim-isaretleri', { gorunum: [1024, 640], sayfalar: ['veri'], kenar: 'gecici', tweaks: { fontScale: 1.4 }, dogrula: zorunluRenkSecimIsaretleri }));
+    liste.push(senaryo('dar-rapor-studyosu-aramasi', { gorunum: [390, 640], sayfalar: ['rapor'], sentetik: true, tweaks: { fontScale: 1.4 }, dogrula: darRaporStudyosuAramasi }));
     liste.push(senaryo('yatay-tasma-olcumu', { gorunum: [390, 844], sayfalar: ['ayarlar'], dogrula: yatayTasmaOlcumu }));
     for (const [genislik, fontScale] of [[355, 1], [320, 1], [320, 1.4]]) {
       liste.push(senaryo(`ayarlar-dar-${genislik}-${fontScale}`, { gorunum: [genislik, 760], tweaks: { fontScale }, sayfalar: ['ayarlar'], dogrula: ayarlarDarTasmaz }));
@@ -238,11 +244,12 @@ async function kabukOlcumu(page) {
       çalışmaAlanıTaşma: (() => { const alan = document.querySelector('.main .content'); return alan ? Math.max(0, alan.scrollWidth - alan.clientWidth) : 0; })(),
       topbar: rect(document.querySelector('.topbar')),
       logo: rect(document.querySelector('.topbar-company-logo img')),
-      dönenÖğe: [...document.querySelectorAll('*')].filter((el) => {
-        const s = getComputedStyle(el);
-        return s.animationName && s.animationName !== 'none' && s.animationIterationCount === 'infinite'
-          && s.animationPlayState === 'running' && el.getClientRects().length > 0;
-      }).map((el) => `${el.tagName.toLowerCase()}.${String(el.className?.baseVal ?? el.className).split(' ').join('.')}`)
+      dönenÖğe: document.getAnimations().filter(({ effect, playState }) =>
+        playState === 'running' && effect?.getComputedTiming().iterations === Infinity
+        && effect.target?.getClientRects().length > 0).map(({ effect }) => ({
+        öğe: effect.target.localName + '.' + Array.from(effect.target.classList).join('.'),
+        amblem: Boolean(effect.target.closest('.hept-contour, .brand-mark'))
+      }))
     };
   });
 }
@@ -261,10 +268,11 @@ async function hazirla(context, s, url, hatalar) {
   }, { tweaks, kenar: s.kenar, sentetik: Boolean(s.sentetik) });
   const page = await context.newPage();
   page.on('pageerror', (error) => hatalar.push(error.message));
-  await page.clock.install({ time: new Date('2026-11-05T09:00:00Z') });
+  await page.clock.install({ time: new Date(s.saat ?? '2026-11-05T09:00:00Z') });
   await page.goto(url);
   await page.locator('.app .topbar').waitFor();
   await page.locator('.content').waitFor();
+  await page.locator(`body.theme-${s.tema}`).waitFor({ state: 'attached' });
   return page;
 }
 
@@ -282,7 +290,7 @@ async function sayfayaGit(page, id) {
 /*
  * Sayfa giriş canlandırmaları (ör. fadeSlideIn) sonlu sürelidir; ekran görüntüsü
  * bunlar bitmeden alınırsa içerik soluk görünür. Yalnız sonlu canlandırmalar
- * beklenir; sonsuz olanlar ayrıca "dönenÖğe" ölçümüyle denetlenir.
+ * beklenir. Sürekli canlandırmalar ölçümde gösterilir; kurum amblemlerinde sınama hatasıdır.
  */
 async function girisCanlandirmalariniBekle(page) {
   await page.waitForFunction(() => document.getAnimations().every((animasyon) => {
@@ -392,11 +400,32 @@ async function calistir(outDir, suite, senaryolar) {
   let geciciDizin;
   let onEkAktarimi;
   let disAgEngeli;
+  let browserKapanisi;
+  const durdurma = new AbortController();
+  const { signal } = durdurma;
+  const tarayiciyiKapat = () => browserKapanisi ??= browser?.close();
+  let kesintiKodu = 0;
+  const kes = (ad, kod) => {
+    if (signal.aborted) return;
+    kesintiKodu = kod;
+    durdurma.abort(new Error(`Kabul ${ad} sinyaliyle durduruldu.`));
+    tarayiciyiKapat()?.catch(() => {});
+  };
+  const sigint = () => kes('SIGINT', 130);
+  const sigterm = () => kes('SIGTERM', 143);
+  process.on('SIGINT', sigint);
+  process.on('SIGTERM', sigterm);
+
   try {
     assert.ok(existsSync(path.join(root, '.next', 'BUILD_ID')), 'Üretim derlemesi bulunamadı. Önce npm run build çalıştırın.');
     const port = Number(process.env.MERGEN_ROTA_ARAYUZ_KABUL_PORT || 0);
     assert.ok(Number.isInteger(port) && port >= 0 && port <= 65535, 'Kabul sunucusu için geçerli bir port belirtin.');
-    const { chromium } = createRequire(import.meta.url)('playwright');
+    const require = createRequire(import.meta.url);
+    const surum = require('playwright/package.json').version;
+    const [ana, alt] = surum.split('.').map(Number);
+    assert.ok(ana > 1 || (ana === 1 && alt >= 45),
+      `Playwright ${surum}, tarayıcı saati API'sini desteklemiyor. Playwright 1.56.1 kurun.`);
+    const { chromium } = require('playwright');
     geciciDizin = mkdtempSync(path.join(os.tmpdir(), 'rota-kabul-sunucusu-'));
     const { logo, onEk, env } = yalitilmisSunucu(geciciDizin);
     server = spawn(process.execPath, [path.join(root, 'node_modules/next/dist/bin/next'), 'start', '-H', '127.0.0.1', '-p', String(onEk ? 0 : port)], {
@@ -404,14 +433,17 @@ async function calistir(outDir, suite, senaryolar) {
       stdio: ['ignore', 'pipe', 'pipe'],
       env
     });
-    const cikti = await waitForServerReady(server, 60000);
+    const cikti = await waitForServerReady(server, 60000, signal);
+    signal.throwIfAborted();
     server.stdout.resume();
     server.stderr.resume();
     const adres = cikti.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
     assert.ok(adres, 'Kabul sunucusunun yerel adresi bulunamadı.');
     if (onEk) onEkAktarimi = await startPrefixRelay(adres, onEk, port);
+    signal.throwIfAborted();
     const url = new URL(onEk + '/', onEkAktarimi?.origin ?? adres).href;
     disAgEngeli = await startAcceptanceDenyProxy();
+    signal.throwIfAborted();
     // Yalnız kabul kökeni vekili atlar. Chromium önbelleği ve yönlendirmeler
     // normal çalışır; derlemeye gömülü fotoğraf adresleri yerel vekilde engellenir.
     browser = await chromium.launch({
@@ -419,6 +451,7 @@ async function calistir(outDir, suite, senaryolar) {
       args: [`--proxy-server=${disAgEngeli.origin}`, `--proxy-bypass-list=<-loopback>;${new URL(url).origin}`]
     });
     for (const s of senaryolar) {
+      signal.throwIfAborted();
       const gorunum = Array.isArray(s.gorunum) ? s.gorunum : GORUNUMLER[s.gorunum] || EK_GORUNUMLER[s.gorunum];
       const [width, height] = gorunum;
       const kayit = { senaryo: s.ad, gorunum, tema: s.tema, vurgu: s.vurgu, kip: s.kip, kenar: s.kenar, sayfalar: {}, sayfaHatalari: [] };
@@ -433,8 +466,11 @@ async function calistir(outDir, suite, senaryolar) {
         const page = await hazirla(context, s, url, kayit.sayfaHatalari);
         for (const id of s.sayfalar) {
           await sayfayaGit(page, id);
-          await page.screenshot({ path: path.join(outDir, `${s.ad}-${id}.png`) });
-          kayit.sayfalar[id] = { ...await kabukOlcumu(page), ekranGoruntusu: `${s.ad}-${id}.png` };
+          const olcum = await kabukOlcumu(page);
+          assert.ok(!olcum.dönenÖğe.some(({ amblem }) => amblem), 'Kurum amblemleri sürekli hareket etmemeli.');
+          const ekranGoruntusu = `${s.ad}-${id}.png`;
+          await page.screenshot({ path: path.join(outDir, ekranGoruntusu) });
+          kayit.sayfalar[id] = { ...olcum, ekranGoruntusu };
         }
         if (s.dogrula) {
           await s.dogrula(page, { url, logo, senaryo: s });
@@ -458,11 +494,12 @@ async function calistir(outDir, suite, senaryolar) {
       }
       process.stdout.write(`${s.ad} ${kayit.hata || kayit.sayfaHatalari.length ? 'başarısız' : 'tamam'}\n`);
     }
+    signal.throwIfAborted();
   } catch (error) {
-    rapor.push({ senaryo: 'kabul-kurulumu', hata: error.message, sayfaHatalari: [] });
+    rapor.push({ senaryo: signal.aborted ? 'kabul-kesintisi' : 'kabul-kurulumu', hata: error.message, sayfaHatalari: [] });
   } finally {
     const kaynaklar = [
-      ['tarayıcı', () => browser?.close()],
+      ['tarayıcı', tarayiciyiKapat],
       ['dış ağ engeli', () => disAgEngeli?.close()],
       ['önek aktarımı', () => onEkAktarimi?.close()],
       ['sunucu', () => server && stopServer(server)],
@@ -475,12 +512,20 @@ async function calistir(outDir, suite, senaryolar) {
         rapor.push({ senaryo: 'kabul-temizligi', hata: `${ad}: ${error.message}`, sayfaHatalari: [] });
       }
     }
+    process.off('SIGINT', sigint);
+    process.off('SIGTERM', sigterm);
+    if (kesintiKodu) {
+      if (!rapor.some(({ senaryo }) => senaryo === 'kabul-kesintisi')) {
+        rapor.push({ senaryo: 'kabul-kesintisi', hata: signal.reason.message, sayfaHatalari: [] });
+      }
+      process.exitCode = kesintiKodu;
+    }
     writeFileSync(path.join(outDir, `olcumler-${suite}.json`), JSON.stringify(rapor, null, 2));
   }
   const basarisiz = rapor.filter((kayit) => kayit.hata || kayit.sayfaHatalari.length);
   if (basarisiz.length) {
     process.stderr.write(`Başarısız senaryolar: ${basarisiz.map((kayit) => kayit.senaryo).join(', ')}\n`);
-    process.exitCode = 1;
+    process.exitCode ||= 1;
   }
 }
 

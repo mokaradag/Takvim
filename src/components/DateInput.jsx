@@ -40,7 +40,8 @@ export function DateInput({
   title,
   minDate = '',
   maxDate = '',
-  pickerTabExitRef
+  pickerTabExitRef,
+  anchorLayout
 }) {
   const dateFormat = getAppDateDisplayFormat();
   const ownerId = useId();
@@ -117,9 +118,13 @@ export function DateInput({
     ));
   }, []);
 
+  // Üst panel yer değiştirdiğinde yeni çapa, DOM güncellendikten sonra ölçülür.
+  useLayoutEffect(() => {
+    if (open) measure();
+  }, [open, measure, anchorLayout]);
+
   useLayoutEffect(() => {
     if (!open) return undefined;
-    measure();
     const onViewportChange = () => measure();
     window.addEventListener('scroll', onViewportChange, true);
     window.addEventListener('resize', onViewportChange);

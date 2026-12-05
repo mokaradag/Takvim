@@ -732,6 +732,10 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 .searchable-select-option.is-selected.is-active { background: color-mix(in oklab, var(--accent) 18%, var(--bg-elev)); }
 .searchable-select-trigger:disabled { opacity: 0.6; }
 .searchable-select-option-icon { display: inline-flex; flex-shrink: 0; }
+.searchable-select-option-check { color: var(--accent-ink); flex-shrink: 0; }
+@media (forced-colors: active) {
+  .searchable-select-option-check { color: ButtonText; }
+}
 .searchable-select-option-copy { min-width: 0; flex: 1; }
 .searchable-select-option-label {
   display: block;

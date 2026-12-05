@@ -139,7 +139,7 @@ test('kurumsal sabit renkler belirteç olarak tanımlıdır ve kullanıcı vurgu
       assert.doesNotMatch(token(block, name), /--accent/, `${name} vurguya bağlı olmamalı`);
     }
   }
-  assert.doesNotMatch(shellCss.match(/\n\.topbar \{[^}]*\}/s)[0], /--accent\b(?!-)/);
+  assert.equal(bildirimDegeri(shellCss, '.topbar', 'background'), 'var(--topbar-bg)');
 });
 
 test('altı vurgu ailesi kurumsal turuncuyla başlar; önceki ön ayarlar korunur ve her aileye iki tema tonu vardır', () => {
@@ -316,9 +316,14 @@ test('açılış betiği ve canlı tercih aynı vurgu tonlarını verir', () => 
 test('açık temada kehribar üzerine gelindiğinde renkli yüzeyde okunur', () => {
   const amber = ACCENT_PRESETS['#f59e0b'].light;
   const surface = parseColor(token(light, '--bg-elev-2'));
-  // --accent-soft açık temada mürekkep tonunun %10'udur.
-  const tinted = mixOklab(parseColor(amber.ink), surface, 0.1);
-  assert.ok(contrast(parseColor(amber.ink), tinted) >= 4.5);
+  const ink = parseColor(amber.ink);
+  const tint = token(lightAccent, '--accent-soft');
+  const match = /^color-mix\(in srgb, var\(--accent-light-ink\) ([\d.]+)%, transparent\)$/.exec(tint);
+  assert.ok(match, 'Üzerine gelme tonu sRGB mürekkebinden elde edilmeli.');
+  const opacity = Number(match[1]) / 100;
+  const srgb = (linear) => linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055;
+  const tinted = ink.map((channel, i) => toLinear(srgb(channel) * opacity + srgb(surface[i]) * (1 - opacity)));
+  assert.ok(contrast(ink, tinted) >= 4.5);
 });
 
 test('koyu temadaki gecikme metni normal ve üzerine gelinen satırda okunur', () => {
@@ -369,4 +374,29 @@ test('başlık seçim işareti normal ve karışık durumda turuncu zeminden ay�
   assert.equal(bildirimDegeri(css, `${kutu}::before`, 'color'), 'var(--brand-blue)');
   assert.equal(bildirimDegeri(css, `${kutu}:is(:checked, :indeterminate)`, 'background'), 'var(--brand-orange-support)');
   assert.ok(contrast(brandBlue, parseColor(token(rootBlock, '--brand-orange-support'))) >= 3);
+});
+
+test('hatırlatma e-postasının beyaz düzenleme alanında odak çizgisi okunur', () => {
+  const css = read('src/app/styles/features.css');
+  const canvas = parseColor(bildirimDegeri(css, '.rich-editor-surface', 'background'));
+  const outline = bildirimDegeri(css, '.rich-editor-surface:focus', 'outline');
+  assert.equal(outline, '2px solid var(--accent-light-ink)');
+  for (const family of ALL_FAMILIES) {
+    assert.ok(contrast(parseColor(ACCENT_PRESETS[family.value].light.ink), canvas) >= 3, family.name);
+  }
+});
+
+test('yönetim başlığındaki iki uyarı ortak başlık mürekkebini kullanır', () => {
+  const css = read('src/app/styles/system-admin.css');
+  assert.equal(bildirimDegeri(css, '.band-head :is(.sysadmin-stale-note, .sysadmin-confirm-text)', 'color'),
+    'var(--status-blocked-ink)');
+  const components = read('src/app/styles/components.css');
+  const tone = bildirimDegeri(components, '.band-head', '--status-blocked-ink');
+  assert.equal(tone, 'color-mix(in oklab, var(--status-blocked) 42%, white)');
+  for (const theme of [light, dark]) {
+    const band = theme === light ? brandBlue
+      : mixOklab(brandBlue, parseColor(token(theme, '--bg-elev')), 0.62);
+    const ink = mixOklab(parseColor(token(rootBlock, '--status-blocked')), WHITE, 0.42);
+    assert.ok(contrast(ink, band) >= 4.5);
+  }
 });
