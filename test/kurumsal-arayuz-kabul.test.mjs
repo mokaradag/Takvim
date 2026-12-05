@@ -92,19 +92,24 @@ test('kabul sunucusu derlemenin önekini kullanır ve kurumsal ortamı devralmaz
 });
 
 test('önek aktarımı yerel sunucuya yolu doğru taşır ve yanıt önbelleğini değiştirmez', async () => {
+  const kaynakYollari = [];
   const kaynak = createServer((istek, yanit) => {
+    kaynakYollari.push(istek.url);
     yanit.setHeader('Cache-Control', 'public, max-age=300');
-    yanit.end(istek.url);
+    yanit.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    yanit.end('Yerel sınama yanıtı');
   });
   await new Promise((resolve) => kaynak.listen(0, '127.0.0.1', resolve));
   let aktarim;
   try {
     aktarim = await startPrefixRelay(`http://127.0.0.1:${kaynak.address().port}`, '/rota', 0);
-    for (const [gelen, giden] of [['/rota/', '/'], ['/rota/api/logo?yenile=1', '/api/logo?yenile=1'], ['/rotalar', '/rotalar']]) {
+    for (const gelen of ['/rota/', '/rota/api/logo?yenile=1', '/rotalar']) {
       const yanit = await fetch(aktarim.origin + gelen);
-      assert.equal(await yanit.text(), giden);
+      assert.equal(await yanit.text(), 'Yerel sınama yanıtı');
       assert.equal(yanit.headers.get('cache-control'), 'public, max-age=300');
+      assert.equal(yanit.headers.get('content-type'), 'text/plain; charset=utf-8');
     }
+    assert.deepEqual(kaynakYollari, ['/', '/api/logo?yenile=1', '/rotalar']);
   } finally {
     try {
       await aktarim?.close();
