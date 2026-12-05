@@ -169,6 +169,7 @@ const KUMELER = {
     liste.push(senaryo('takvim-tarih-paneli-odak-ve-konum', { gorunum: [900, 680], sayfalar: ['takvim'], dogrula: darTakvimOdakVeKonum }));
     liste.push(senaryo('bildirim-ve-yenileme-hatasi', { gorunum: [1024, 340], sayfalar: ['veri'], sentetik: true, tweaks: { fontScale: 1.4 }, dogrula: darBildirimHatasi }));
     liste.push(senaryo('disa-aktarma-hatasi', { gorunum: [760, 370], sayfalar: ['veri'], tweaks: { fontScale: 1.4 }, dogrula: darDisaAktarmaHatasi }));
+    liste.push(senaryo('cok-kisa-disa-aktarma-hatasi', { gorunum: [390, 270], sayfalar: ['veri'], tweaks: { fontScale: 1.4 }, dogrula: darDisaAktarmaHatasi }));
     liste.push(senaryo('zorunlu-renk-secim-isaretleri', { gorunum: [1024, 640], sayfalar: ['veri'], kenar: 'gecici', tweaks: { fontScale: 1.4 }, dogrula: zorunluRenkSecimIsaretleri }));
     liste.push(senaryo('dar-rapor-studyosu-aramasi', { gorunum: [390, 640], sayfalar: ['rapor'], sentetik: true, tweaks: { fontScale: 1.4 }, dogrula: darRaporStudyosuAramasi }));
     liste.push(senaryo('yatay-tasma-olcumu', { gorunum: [390, 844], sayfalar: ['ayarlar'], dogrula: yatayTasmaOlcumu }));

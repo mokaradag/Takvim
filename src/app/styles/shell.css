@@ -981,8 +981,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 .reduce-motion .app-boot-nebula { animation: none; }
 
 .export-menu-error {
-  position: sticky;
-  top: 0;
+  /* Kısa menüde uyarı eylemleri örtmemeli; içerikle birlikte kayar. */
   margin: 2px 8px 6px;
   padding: 7px 9px;
   border: 1px solid color-mix(in oklab, var(--status-overdue) 45%, var(--border));

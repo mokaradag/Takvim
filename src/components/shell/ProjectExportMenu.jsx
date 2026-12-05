@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icons } from '../icons';
 import { Spinner } from '../Loader';
 import {
@@ -31,6 +31,12 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
   const [failure, setFailure] = useState('');
   const menuRef = useRef(null);
   const triggerRef = useRef(null);
+  const panelRef = useRef(null);
+
+  // Yeni hata önce görünür; kullanıcı ardından uyarıyı kaydırıp yeniden deneyebilir.
+  useLayoutEffect(() => {
+    if (failure && menuRef.current?.open && panelRef.current) panelRef.current.scrollTop = 0;
+  }, [failure]);
 
   useEffect(() => {
     const menu = menuRef.current;
@@ -108,7 +114,7 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
         {busy ? <Spinner size={16} /> : <Icons.Download size={18} aria-hidden="true" />}
         <span className="topbar-tool-label">Dışa aktar</span>
       </summary>
-      <div className="export-menu-pop chrome-popover">
+      <div ref={panelRef} className="export-menu-pop chrome-popover">
         {failure && <p className="export-menu-error" role="alert">{failure}</p>}
         <button type="button" onClick={exportExcel} aria-disabled={Boolean(busy)}>
           <Icons.Table size={14} />

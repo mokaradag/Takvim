@@ -1429,6 +1429,25 @@ export async function darDisaAktarmaHatasi(page) {
   assert.ok(await isaretciNoktasi(uyari), 'Dışa aktarma hatası kaydırmadan okunabilmeli.');
   await page.keyboard.press('Escape');
   assert.ok(await menu.evaluate((el) => document.activeElement === el), 'Escape odağı dışa aktarma düğmesine döndürmeli.');
+  await menu.click();
+  await excel.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await kareyiBekle(page);
+  const erisilebilirYukseklik = await excel.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const x = (r.left + r.right) / 2;
+    let yukseklik = 0;
+    for (let y = Math.max(0, Math.ceil(r.top)); y < Math.min(innerHeight, r.bottom); y++) {
+      if (el.contains(document.elementFromPoint(x, y))) yukseklik++;
+    }
+    return { yukseklik, gereken: Math.min(24, Math.floor(r.height)) };
+  });
+  assert.ok(erisilebilirYukseklik.gereken > 0 && erisilebilirYukseklik.yukseklik >= erisilebilirYukseklik.gereken,
+    'Uyarı kaydırılınca yeniden deneme düğmesinin erişilebilir alanı korunmalı.');
+  const nokta = await isaretciNoktasi(excel.locator('strong'));
+  assert.ok(nokta, 'Excel düğmesinin başlığı uyarı altında kalmamalı.');
+  const [dosya] = await Promise.all([page.waitForEvent('download'), page.mouse.click(nokta.x, nokta.y)]);
+  assert.match(dosya.suggestedFilename(), /_Raporu\.xlsx$/);
+  assert.equal(await dosya.failure(), null, 'Hata sonrasında Excel yeniden indirilebilmeli.');
 }
 
 export async function zorunluRenkSecimIsaretleri(page) {
