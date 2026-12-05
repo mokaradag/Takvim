@@ -2,6 +2,7 @@ import 'server-only';
 import { constants as zlibConstants, inflateSync } from 'node:zlib';
 import { REPORT_SOURCE_LIMITS } from '../../../domain/ai/report/reportSources.js';
 import { cleanExtractedText, codePointLength, ReportSourceError, splitLines, yieldToEventLoop } from './reportSourceErrors.js';
+import { standardPdfFontMetrics } from './reportSourcePdfFontMetrics.js';
 
 /**
  * Bilgin Aşama 4I-E1 — metin tabanlı PDF'ten sınırlı metin çıkarımı (harici kitaplık ya da hizmet kullanılmaz).
@@ -950,11 +951,24 @@ class PdfFont {
     } else {
       const encoding = doc.resolve(fontDict.get('Encoding'));
       const encodingDict = encoding instanceof Map ? encoding : null;
-      const baseFont = nameOf(doc.resolve(fontDict.get('BaseFont')));
-      const symbolic = /^(?:[A-Z]{6}\+)?(?:Symbol|ZapfDingbats)$/u.test(baseFont ?? '');
+      const baseFont = nameOf(doc.resolve(fontDict.get('BaseFont')))?.replace(/^[A-Z]{6}\+/u, '');
+      const symbolic = baseFont === 'Symbol' || baseFont === 'ZapfDingbats';
       // Yerleşik simge kodlaması çözülemediğinde ToUnicode ve Differences eşlemeleri kullanılabilir.
       const defaultEncoding = symbolic ? null : (subtype === 'Type1' ? 'StandardEncoding' : 'WinAnsiEncoding');
-      this.table = baseEncoding(nameOf(encoding) ?? nameOf(encodingDict?.get('BaseEncoding')) ?? defaultEncoding);
+      const encodingName = nameOf(encoding) ?? nameOf(doc.resolve(encodingDict?.get('BaseEncoding'))) ?? defaultEncoding;
+      this.table = baseEncoding(encodingName);
+      const firstChar = doc.resolve(fontDict.get('FirstChar'));
+      const widths = doc.resolve(fontDict.get('Widths'));
+      const explicitWidths = Number.isInteger(firstChar) && Array.isArray(widths);
+      const descriptor = doc.dict(fontDict.get('FontDescriptor'));
+      const missingWidth = doc.resolve(descriptor?.get('MissingWidth'));
+      if (Number.isFinite(missingWidth) && missingWidth >= 0) this.defaultWidth = missingWidth;
+      else if (descriptor && explicitWidths) this.defaultWidth = 0;
+      const standard = !explicitWidths && subtype === 'Type1' ? standardPdfFontMetrics(baseFont, encodingName) : null;
+      standard?.glyphs?.forEach((glyph, index) => {
+        const width = standard.widths.get(glyph);
+        if (width !== undefined) this.widths.set(0x20 + index, width);
+      });
       const differences = doc.resolve(encodingDict?.get('Differences'));
       if (Array.isArray(differences)) {
         let code = 0;
@@ -962,20 +976,25 @@ class PdfFont {
           const value = doc.resolve(item);
           if (typeof value === 'number') code = value;
           else if (value instanceof PdfName) {
-            if (code >= 0 && code < 256) this.table[code] = glyphToText(value.v) ?? '�';
+            if (code >= 0 && code < 256) {
+              this.table[code] = glyphToText(value.v) ?? '�';
+              if (standard) {
+                const width = standard.widths.get(value.v);
+                if (width === undefined) this.widths.delete(code);
+                else this.widths.set(code, width);
+              }
+            }
             code += 1;
           }
         }
       }
-      const firstChar = doc.resolve(fontDict.get('FirstChar'));
-      const widths = doc.resolve(fontDict.get('Widths'));
-      if (Number.isInteger(firstChar) && Array.isArray(widths)) widths.slice(0, 256).forEach((width, index) => this.widths.set(firstChar + index, doc.resolve(width)));
+      if (explicitWidths) widths.slice(0, 256).forEach((width, index) => this.widths.set(firstChar + index, doc.resolve(width)));
       const matrix = doc.resolve(fontDict.get('FontMatrix'));
       this.widthScale = subtype === 'Type3' && Array.isArray(matrix) && typeof matrix[0] === 'number' ? matrix[0] * 1000 : 1;
     }
   }
 
-  /** Bayt dizisini kodlara ayırır: `{ text, width }` (genişlik 1/1000 em). */
+  /** Bayt dizisini metin, 1/1000 em genişliği ve sözcük aralığı uygulanacak kodlara ayırır. */
   *decode(bytes) {
     let index = 0;
     const spaces = this.toUnicode?.spaces ?? [];
@@ -994,7 +1013,11 @@ class PdfFont {
       let text = this.toUnicode?.maps.get(length)?.get(code) ?? null;
       if (text === null) text = this.composite ? '�' : (this.table[code] ?? '�');
       const width = this.widths.get(code);
-      yield { text, width: (typeof width === 'number' ? width : this.defaultWidth) * (this.widthScale ?? 1) };
+      yield {
+        text,
+        width: (Number.isFinite(width) ? width : this.defaultWidth) * (this.widthScale ?? 1),
+        spaceCode: length === 1 && code === 0x20
+      };
     }
   }
 }
@@ -1085,7 +1108,7 @@ class PageReader {
     const lexer = new Lexer(data);
     const operands = [];
     const savedStates = [];
-    let { font = null, size = 1, leading = 0, ctm = IDENTITY_MATRIX } = inherited;
+    let { font = null, size = 1, leading = 0, ctm = IDENTITY_MATRIX, characterSpace = 0, wordSpace = 0, horizontalScale = 1 } = inherited;
     let matrix = IDENTITY_MATRIX;
     let line = IDENTITY_MATRIX;
     const moveTo = (next) => {
@@ -1102,19 +1125,21 @@ class PageReader {
       const scale = Math.hypot(a, b);
       if (this.textEnd && scale > 0) {
         // Satır ve sözcük aralıkları, sayfa uzayındaki metin doğrultusuna göre ölçülür.
-        const alongX = a / scale;
-        const alongY = b / scale;
+        const direction = horizontalScale < 0 ? -1 : 1;
+        const alongX = direction * a / scale;
+        const alongY = direction * b / scale;
         const dx = x - this.textEnd.x;
         const dy = y - this.textEnd.y;
         const lineHeight = Math.abs(size * (d * alongX - c * alongY));
         if (Math.abs(dy * alongX - dx * alongY) > Math.max(1, lineHeight * 0.4)) this.newline();
-        else if (dx * alongX + dy * alongY > Math.abs(size) * scale * 0.15) this.space();
+        else if (dx * alongX + dy * alongY > Math.abs(size * horizontalScale) * scale * 0.15) this.space();
       }
       let advance = 0;
       for (const glyph of font.decode(bytes)) {
         this.append(glyph.text);
-        advance += (glyph.width / 1000) * size;
+        advance += (glyph.width / 1000) * size + characterSpace + (glyph.spaceCode ? wordSpace : 0);
       }
+      advance *= horizontalScale;
       matrix = [matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] + advance * matrix[0], matrix[5] + advance * matrix[1]];
       this.textEnd = { x: x + advance * a, y: y + advance * b };
     };
@@ -1138,10 +1163,10 @@ class PageReader {
           break;
         case 'q':
           if (savedStates.length >= LIMITS.maxDepth) throw tooComplex();
-          savedStates.push({ font, size, leading, ctm });
+          savedStates.push({ font, size, leading, ctm, characterSpace, wordSpace, horizontalScale });
           break;
         case 'Q':
-          if (savedStates.length) ({ font, size, leading, ctm } = savedStates.pop());
+          if (savedStates.length) ({ font, size, leading, ctm, characterSpace, wordSpace, horizontalScale } = savedStates.pop());
           break;
         case 'cm':
           if (isTransformMatrix(operands)) ctm = composeMatrices(ctm, operands);
@@ -1149,6 +1174,15 @@ class PageReader {
         case 'Tf':
           font = operands[0] instanceof PdfName ? this.font(resources, operands[0].v) : null;
           size = number(1) || 1;
+          break;
+        case 'Tc':
+          characterSpace = number(0);
+          break;
+        case 'Tw':
+          wordSpace = number(0);
+          break;
+        case 'Tz':
+          horizontalScale = number(0) / 100;
           break;
         case 'TL':
           leading = number(0);
@@ -1177,6 +1211,8 @@ class PageReader {
           show(operands[0]);
           break;
         case '"':
+          wordSpace = number(0);
+          characterSpace = number(1);
           moveTo([line[0], line[1], line[2], line[3], line[4] - leading * line[2], line[5] - leading * line[3]]);
           this.newline();
           show(operands[2]);
@@ -1185,7 +1221,7 @@ class PageReader {
           if (Array.isArray(operands[0])) {
             for (const item of operands[0]) {
               if (typeof item === 'number') {
-                const advance = (item / 1000) * size;
+                const advance = (item / 1000) * size * horizontalScale;
                 matrix = [matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] - advance * matrix[0], matrix[5] - advance * matrix[1]];
                 if (item < -180) this.space();
               } else show(item);
@@ -1207,7 +1243,8 @@ class PageReader {
             try {
               const formMatrix = this.doc.resolve(object.dict.get('Matrix'));
               const formCtm = isTransformMatrix(formMatrix) ? composeMatrices(ctm, formMatrix) : ctm;
-              this.run(this.doc.decode(object), this.doc.dict(object.dict.get('Resources')) ?? resources, depth + 1, { font, size, leading, ctm: formCtm });
+              this.run(this.doc.decode(object), this.doc.dict(object.dict.get('Resources')) ?? resources, depth + 1,
+                { font, size, leading, ctm: formCtm, characterSpace, wordSpace, horizontalScale });
             } catch (error) {
               if (!(error instanceof NotDecodable)) throw error;
               this.skippedForms += 1;

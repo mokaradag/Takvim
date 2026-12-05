@@ -307,3 +307,25 @@ test('PDF: sayfa ve form dönüşümleri farklı satırlardaki tutarları ayır�
   assert.equal(textOf(result), '1234\n5678 99\n90 12\nSon\nA B\nC');
   assert.deepEqual(result.extraction.uyarilar, []);
 });
+
+test('PDF: standart glif genişliği, Differences ve yazı tipi tanımlayıcısı sayı sınırlarını korur', async () => {
+  const result = await extract(minimalPdf([{
+    akis: [
+      'BT /F1 12 Tf 72 710 Td (1234) Tj ET BT /F1 12 Tf 98.688 710 Td (5678) Tj ET',
+      'BT /F2 12 Tf 72 680 Td (42) Tj ET BT /F2 12 Tf 86.4 680 Td (56) Tj ET',
+      'BT /F3 12 Tf 72 650 Td (1) Tj ET BT /F3 12 Tf 83.328 650 Td (2) Tj ET',
+      'BT /F4 12 Tf 72 620 Td (21) Tj ET BT /F4 12 Tf 85.2 620 Td (3) Tj ET',
+      'q BT /F1 12 Tf 4 Tc 75 Tz 72 590 Td (12) Tj ET BT /F1 12 Tf 88.008 590 Td (34) Tj ET Q',
+      'q BT /F1 12 Tf 6 Tw 72 560 Td (12 3) Tj ET BT /F1 12 Tf 101.352 560 Td (4) Tj ET Q'
+    ].join(' ')
+  }], { fonts: {
+    F2: '<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Oblique >>',
+    F3: '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [49 /W] >> >>',
+    F4: (add) => {
+      const descriptor = add('<< /Type /FontDescriptor /FontName /Sentetik /MissingWidth 700 >>');
+      return `<< /Type /Font /Subtype /Type1 /BaseFont /Sentetik /FirstChar 50 /LastChar 50 /Widths [400] /FontDescriptor ${descriptor} 0 R >>`;
+    }
+  } }), 'pdf');
+  assert.equal(textOf(result), '12345678\n4256\nW2\n213\n1234\n12 34');
+  assert.deepEqual(result.extraction.uyarilar, []);
+});
