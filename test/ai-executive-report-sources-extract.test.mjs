@@ -286,3 +286,24 @@ test('PDF: metin nesneleri arasındaki boşluk ve saklanan yazı tipi korunur, k
   assert.deepEqual(result.extraction.uyarilar, [{ kod: 'pdf_kismi_metin', sayi: 1 }]);
   await rejects(extract(minimalPdf([{ metin: 'Toplantı '.repeat(180) }]), 'pdf', { ...FULL, chars: 300 }), 'SOURCE_TEXT_LIMIT');
 });
+
+test('PDF: sayfa ve form dönüşümleri farklı satırlardaki tutarları ayırır, döndürülmüş satırı korur', async () => {
+  const result = await extract(minimalPdf([{
+    akis: [
+      'q 2 0 0 2 10 600 cm',
+      'q 1 0 0 1 20 25 cm BT /F1 12 Tf 0 2 Td (1234) Tj ET Q',
+      'q 1 0 0 1 20 10 cm BT /F1 12 Tf 0 2 Td (5678) Tj ET Q',
+      'BT /F1 12 Tf 65 12 Td (99) Tj ET',
+      'BT /F1 12 Tf 20 0 Td (90) Tj ET /Fm1 Do Q',
+      'BT /F1 12 Tf 16 520 Td (Son) Tj ET'
+    ].join(' ')
+  }, {
+    akis: 'q 0 1 -1 0 200 300 cm BT /F1 12 Tf (A) Tj ET '
+      + 'BT /F1 12 Tf 50 0 Td (B) Tj ET BT /F1 12 Tf 0 15 Td (C) Tj ET Q'
+  }], { forms: { Fm1: {
+    dict: '/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Matrix [1 0 0 1 60 0]',
+    stream: Buffer.from('BT /F1 12 Tf (12) Tj ET', 'latin1')
+  } } }), 'pdf');
+  assert.equal(textOf(result), '1234\n5678 99\n90 12\nSon\nA B\nC');
+  assert.deepEqual(result.extraction.uyarilar, []);
+});

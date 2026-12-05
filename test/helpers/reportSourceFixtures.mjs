@@ -141,9 +141,10 @@ const pdfLiteral = (text) => `(${text.replace(/[\\()]/gu, (char) => `\\${char}`)
 
 /**
  * En küçük PDF. Her sayfa `{ metin }` (WinAnsi Helvetica), `{ akis }` (ham içerik akışı) ya da `{ gorsel: true }`
- * (yalnızca görüntü çizen taranmış sayfa benzeri). `fonts` ek yazı tipi nesneleri, `trailerExtra` ek sözlük girdisidir.
+ * (yalnızca görüntü çizen taranmış sayfa benzeri). `fonts` ek yazı tipleri, `forms` ek form nesneleri,
+ * `trailerExtra` ek sözlük girdisidir.
  */
-export function minimalPdf(pages, { fonts = null, trailerExtra = '', extraObjects = [] } = {}) {
+export function minimalPdf(pages, { fonts = null, forms = {}, trailerExtra = '', extraObjects = [] } = {}) {
   const objects = [];
   const add = (body) => { objects.push(body); return objects.length; };
   const catalog = add(null);
@@ -154,11 +155,12 @@ export function minimalPdf(pages, { fonts = null, trailerExtra = '', extraObject
   objects[image - 1] = { stream: imageData, dict: '/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8' };
   // Yazı tipi gövdesi dizge ya da (ToUnicode akışı gibi ek nesne isteyen) `add => dizge` işlevidir.
   const fontEntries = { F1: `${helvetica} 0 R`, ...(fonts ? Object.fromEntries(Object.entries(fonts).map(([name, body]) => [name, `${add(typeof body === 'function' ? body(add) : body)} 0 R`])) : {}) };
+  const xObjects = [`/Im1 ${image} 0 R`, ...Object.entries(forms).map(([name, body]) => `/${name} ${add(body)} 0 R`)].join(' ');
   for (const body of extraObjects) add(body);
   const pageIds = pages.map((page) => {
     const content = page.akis ?? (page.gorsel ? 'q 100 0 0 100 0 0 cm /Im1 Do Q' : `BT /F1 12 Tf 72 720 Td ${pdfLiteral(page.metin)} Tj ET`);
     const contentId = add({ stream: Buffer.from(content, 'latin1'), dict: '' });
-    return add(`<< /Type /Page /Parent ${pagesRoot} 0 R /MediaBox [0 0 612 792] /Contents ${contentId} 0 R /Resources << /Font << ${Object.entries(fontEntries).map(([name, ref]) => `/${name} ${ref}`).join(' ')} >> /XObject << /Im1 ${image} 0 R >> >>${page.ek ?? ''} >>`);
+    return add(`<< /Type /Page /Parent ${pagesRoot} 0 R /MediaBox [0 0 612 792] /Contents ${contentId} 0 R /Resources << /Font << ${Object.entries(fontEntries).map(([name, ref]) => `/${name} ${ref}`).join(' ')} >> /XObject << ${xObjects} >> >>${page.ek ?? ''} >>`);
   });
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesRoot} 0 R >>`;
   objects[pagesRoot - 1] = `<< /Type /Pages /Kids [${pageIds.map((pageId) => `${pageId} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;

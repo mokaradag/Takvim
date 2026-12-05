@@ -1001,6 +1001,23 @@ class PdfFont {
 
 // ------------------------------------------------------------------ içerik yorumlayıcısı
 
+const IDENTITY_MATRIX = Object.freeze([1, 0, 0, 1, 0, 0]);
+
+function isTransformMatrix(values) {
+  return Array.isArray(values) && values.length === 6 && values.every(Number.isFinite);
+}
+
+/** Noktayı önce iç, sonra dış dönüşümün koordinat sistemine taşır. */
+function composeMatrices(outer, inner) {
+  const [a, b, c, d, e, f] = outer;
+  const [g, h, i, j, x, y] = inner;
+  return [
+    a * g + c * h, b * g + d * h,
+    a * i + c * j, b * i + d * j,
+    a * x + c * y + e, b * x + d * y + f
+  ];
+}
+
 function skipInlineImage(lexer) {
   // BI … ID <ikili veri> EI: veri, ayraçla çevrili "EI" belirtecine kadar atlanır.
   for (;;) {
@@ -1029,6 +1046,7 @@ class PageReader {
     this.forms = 0;
     this.skippedForms = 0;
     this.pendingChars = 0;
+    this.textEnd = null;
   }
 
   font(resources, name) {
@@ -1067,11 +1085,9 @@ class PageReader {
     const lexer = new Lexer(data);
     const operands = [];
     const savedStates = [];
-    let { font = null, size = 1, leading = 0 } = inherited;
-    let matrix = [1, 0, 0, 1, 0, 0];
-    let line = [1, 0, 0, 1, 0, 0];
-    let lastY = null;
-    let lastXEnd = null;
+    let { font = null, size = 1, leading = 0, ctm = IDENTITY_MATRIX } = inherited;
+    let matrix = IDENTITY_MATRIX;
+    let line = IDENTITY_MATRIX;
     const moveTo = (next) => {
       matrix = next;
       line = next;
@@ -1082,18 +1098,25 @@ class PageReader {
         this.append('�');
         return;
       }
-      const x = matrix[4];
-      const y = matrix[5];
-      if (lastY !== null && Math.abs(y - lastY) > Math.max(1, Math.abs(size * matrix[3]) * 0.4)) this.newline();
-      else if (lastXEnd !== null && x - lastXEnd > Math.abs(size * matrix[0]) * 0.15) this.space();
+      const [a, b, c, d, x, y] = composeMatrices(ctm, matrix);
+      const scale = Math.hypot(a, b);
+      if (this.textEnd && scale > 0) {
+        // Satır ve sözcük aralıkları, sayfa uzayındaki metin doğrultusuna göre ölçülür.
+        const alongX = a / scale;
+        const alongY = b / scale;
+        const dx = x - this.textEnd.x;
+        const dy = y - this.textEnd.y;
+        const lineHeight = Math.abs(size * (d * alongX - c * alongY));
+        if (Math.abs(dy * alongX - dx * alongY) > Math.max(1, lineHeight * 0.4)) this.newline();
+        else if (dx * alongX + dy * alongY > Math.abs(size) * scale * 0.15) this.space();
+      }
       let advance = 0;
       for (const glyph of font.decode(bytes)) {
         this.append(glyph.text);
         advance += (glyph.width / 1000) * size;
       }
-      matrix = [matrix[0], matrix[1], matrix[2], matrix[3], x + advance * matrix[0], y + advance * matrix[1]];
-      lastXEnd = matrix[4];
-      lastY = y;
+      matrix = [matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] + advance * matrix[0], matrix[5] + advance * matrix[1]];
+      this.textEnd = { x: x + advance * a, y: y + advance * b };
     };
     for (;;) {
       this.state.tokens += 1;
@@ -1111,15 +1134,17 @@ class PageReader {
       const number = (index) => (typeof operands[index] === 'number' ? operands[index] : 0);
       switch (token.v) {
         case 'BT':
-          matrix = [1, 0, 0, 1, 0, 0];
-          line = [1, 0, 0, 1, 0, 0];
+          moveTo(IDENTITY_MATRIX);
           break;
         case 'q':
           if (savedStates.length >= LIMITS.maxDepth) throw tooComplex();
-          savedStates.push({ font, size, leading });
+          savedStates.push({ font, size, leading, ctm });
           break;
         case 'Q':
-          if (savedStates.length) ({ font, size, leading } = savedStates.pop());
+          if (savedStates.length) ({ font, size, leading, ctm } = savedStates.pop());
+          break;
+        case 'cm':
+          if (isTransformMatrix(operands)) ctm = composeMatrices(ctm, operands);
           break;
         case 'Tf':
           font = operands[0] instanceof PdfName ? this.font(resources, operands[0].v) : null;
@@ -1180,7 +1205,9 @@ class PageReader {
             if (depth >= LIMITS.maxFormDepth || this.forms >= LIMITS.maxFormsPerPage) throw tooComplex();
             this.forms += 1;
             try {
-              this.run(this.doc.decode(object), this.doc.dict(object.dict.get('Resources')) ?? resources, depth + 1, { font, size, leading });
+              const formMatrix = this.doc.resolve(object.dict.get('Matrix'));
+              const formCtm = isTransformMatrix(formMatrix) ? composeMatrices(ctm, formMatrix) : ctm;
+              this.run(this.doc.decode(object), this.doc.dict(object.dict.get('Resources')) ?? resources, depth + 1, { font, size, leading, ctm: formCtm });
             } catch (error) {
               if (!(error instanceof NotDecodable)) throw error;
               this.skippedForms += 1;
