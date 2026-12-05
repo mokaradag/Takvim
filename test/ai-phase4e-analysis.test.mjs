@@ -1316,14 +1316,15 @@ test('109 son: bölümlü ayarlar etiketli grup ve tam bir basılı seçenek bil
     return result;
   };
   const groups = visit(tree);
-  assert.deepEqual(groups.map((node) => node.props['aria-label']).sort(), ['Tema', 'Yoğunluk', 'Tarih biçimi', 'Yanıt ayrıntısı'].sort());
+  assert.deepEqual(groups.map((node) => node.props['aria-label']).sort(), ['Tema', 'Yoğunluk', 'Tarih biçimi', 'Yanıt ayrıntısı', 'Yazı tipi boyutu önayarları'].sort());
   for (const group of groups) {
     const buttons = group.props.children;
     assert.equal(buttons.filter((button) => button.props['aria-pressed'] === true).length, 1);
     assert.ok(buttons.every((button) => typeof button.props['aria-pressed'] === 'boolean'));
   }
   groups.find((node) => node.props['aria-label'] === 'Yanıt ayrıntısı').props.children[0].props.onClick();
-  assert.deepEqual(edits, [['assistantDetail', 'short']]);
+  groups.find((node) => node.props['aria-label'] === 'Yazı tipi boyutu önayarları').props.children[3].props.onClick();
+  assert.deepEqual(edits, [['assistantDetail', 'short'], ['fontScale', 1.25]]);
 });
 
 test('109 son: kısa kip açık tablo ve grafik isteğini korurken modelin seçtiği tabloları sadeleştirir', async (t) => {

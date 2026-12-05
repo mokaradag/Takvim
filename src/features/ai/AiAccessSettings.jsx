@@ -553,7 +553,7 @@ export function AiAccessSettings() {
 
   return (
     <section ref={sectionRef} tabIndex={-1} className="card ai-access-card" aria-labelledby={titleId}>
-      <div className="ai-access-head">
+      <div className="ai-access-head band-head">
         <div className="ai-access-heading">
           <div className="card-title" id={titleId}><Icons.Sparkles size={14} /><span>Yapay zekâ erişimi</span></div>
           <div className="card-sub">Yapay zekâ isteklerinde kullanılacak API anahtarı ve bağlantı denemesi.</div>

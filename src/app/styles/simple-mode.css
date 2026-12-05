@@ -9,11 +9,11 @@
 .simple-entry-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .simple-entry-head h2 { margin: 7px 0 4px; font-size: 19px; letter-spacing: -.025em; }
 .simple-entry-head p { margin: 0; max-width: 760px; color: var(--text-muted); font-size: 12px; line-height: 1.55; }
-.simple-mode-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent); font-size: 10.5px; font-weight: 800; }
+.simple-mode-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent-ink); font-size: 10.5px; font-weight: 800; }
 /* Akış göstergesi ve "Yeni proje" düğmesi başlığın sağ kolonunda alt alta durur. */
 .simple-entry-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 9px; flex: 0 0 auto; }
 .simple-entry-flow { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--bg-elev-2); color: var(--text-muted); font-size: 10.5px; }
-.simple-entry-flow i { color: var(--accent); font-style: normal; }
+.simple-entry-flow i { color: var(--accent-ink); font-style: normal; }
 .simple-entry-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
 .simple-field { display: grid; gap: 6px; min-width: 0; }
 .simple-field > span { color: var(--text-muted); font-size: 11px; font-weight: 700; }
@@ -30,11 +30,11 @@
 .simple-person > span { display: grid; min-width: 0; flex: 1; }
 .simple-person strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
 .simple-person small { color: var(--text-dim); font-size: 9.5px; font-family: var(--font-mono); }
-.simple-person > svg { color: var(--accent); flex: 0 0 auto; }
+.simple-person > svg { color: var(--accent-ink); flex: 0 0 auto; }
 .simple-entry-foot { display: flex; gap: 12px; justify-content: flex-end; align-items: center; margin-top: 16px; }
 .simple-message { flex: 1; padding: 8px 10px; border-radius: var(--r-md); font-size: 11.5px; }
-.simple-message.success { color: var(--status-done); background: color-mix(in oklab, var(--status-done) 10%, transparent); }
-.simple-message.error { color: var(--status-overdue); background: color-mix(in oklab, var(--status-overdue) 10%, transparent); }
+.simple-message.success { color: var(--status-done-ink); background: color-mix(in oklab, var(--status-done) 10%, transparent); }
+.simple-message.error { color: var(--status-overdue-ink); background: color-mix(in oklab, var(--status-overdue) 10%, transparent); }
 /* Kayıt başarılı ancak ikincil bir yazma (etiket kataloğu) tamamlanamadı. */
 .simple-message.warning { color: var(--c-amber); background: color-mix(in oklab, var(--c-amber) 12%, transparent); }
 .simple-project-back { grid-column: 1 / -1; justify-self: start; }
@@ -179,7 +179,7 @@
    `overflow: auto` hiç devreye girmiyor ve yapışkan `th` için kaydırılabilir bir
    ata kalmıyordu — uzun listede başlık ekrandan çıkıyor, tablo yerine sayfa
    kayıyordu. */
-.simple-tasks-card { flex: 1 1 0; padding: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.simple-tasks-card { flex: 1 1 0; padding: 0; min-height: var(--workspace-scroll-min); display: flex; flex-direction: column; overflow: hidden; }
 .simple-tasks-scroll { flex: 1 1 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
 .simple-tasks-table th { position: sticky; top: 0; z-index: 1; background: var(--bg-elev); }
 .simple-tasks-project { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -199,7 +199,7 @@
 }
 .simple-tasks-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .simple-tasks-priority { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 650; }
-.simple-tasks-late { color: var(--status-overdue); font-weight: 650; }
+.simple-tasks-late { color: var(--status-overdue-ink); font-weight: 650; }
 .simple-tasks-actions { justify-content: flex-end; }
 .simple-tasks-legend {
   display: flex;

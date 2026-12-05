@@ -539,12 +539,12 @@ function PortfolioProjectBrowser({ projects, onSelect }) {
   useEffect(() => setLimit(INITIAL_PROJECT_LIMIT), [query, selectedTypeCode, showArchived]);
 
   return (
-    /* Arama, tür süzgeçleri ve başlık donuk kalır; yalnızca proje listesi kaydırılır. */
+    /* Kartta yeterli alan varsa yalnız liste kaydırılır; kısa görünümde kart da kayabilir. */
     <div className="card project-browser">
       <div className="project-browser-head">
-        <div className="row" style={{ justifyContent: 'space-between', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <div className="row band-head" style={{ justifyContent: 'space-between', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <div className="col" style={{ gap: 4 }}>
-            <div style={{ fontSize: 17, fontWeight: 700 }}>Proje seçin</div>
+            <div className="band-title">Proje seçin</div>
             <div className="muted" style={{ maxWidth: 760, lineHeight: 1.6 }}>
               Projeler türlerine göre gruplanır. Arama alanı proje kodu, adı ve türü üzerinde canlı çalışır; tamamlanan ve kapatılan projeler başlangıçta gizlidir.
             </div>
@@ -574,7 +574,8 @@ function PortfolioProjectBrowser({ projects, onSelect }) {
         <div className="project-browser-types">
           <button
             type="button"
-            className={`btn${selectedTypeCode === '' ? ' primary' : ''}`}
+            className={`btn project-type-filter${selectedTypeCode === '' ? ' is-selected' : ''}`}
+            aria-pressed={selectedTypeCode === ''}
             onClick={() => setSelectedTypeCode('')}
             style={{ minHeight: 48, justifyContent: 'flex-start' }}
           >
@@ -588,7 +589,8 @@ function PortfolioProjectBrowser({ projects, onSelect }) {
               <button
                 key={group.code}
                 type="button"
-                className={`btn${selectedTypeCode === group.code ? ' primary' : ''}`}
+                className={`btn project-type-filter${selectedTypeCode === group.code ? ' is-selected' : ''}`}
+                aria-pressed={selectedTypeCode === group.code}
                 onClick={() => setSelectedTypeCode((current) => current === group.code ? '' : group.code)}
                 style={{ minHeight: 48, justifyContent: 'flex-start' }}
                 title={group.name}

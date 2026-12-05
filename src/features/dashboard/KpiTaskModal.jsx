@@ -21,6 +21,7 @@ import { TaskDate } from '../tasks/TaskDate.jsx';
 import { TaskTablePagination, useTaskTablePagination } from '../tasks/TaskTablePagination.jsx';
 import { useSelectedTask, useAllPeople } from '../../state/hooks/index.js';
 import { resolveDashboardVariant } from './dashboardVariant.js';
+import { dataInk } from '../../lib/colors';
 
 export function filterKpiTasks(tasks, { search = '', project = '', assignee = '', filters = {}, dateMode = 'effective' }, referenceDay = today()) {
   return tasks.filter((task) => (!project || String(task.projectId) === project)
@@ -134,7 +135,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
     if (key === 'sorumlu') return <><AvatarStack names={task.sorumlu || []} personIds={task.assigneeIds} people={task.assigneeAvatarIdentities} max={3} /><span className="detail-assignee-names">{(task.sorumlu || []).join(', ') || '—'}</span></>;
     if (key === 'priority') {
       const priority = resolvePriority(task.priority);
-      return <span className="simple-tasks-priority" style={{ color: priority.color }}><Icons.Flag size={11} /> {priority.label}</span>;
+      return <span className="simple-tasks-priority" style={{ color: dataInk(priority.color) }}><Icons.Flag size={11} /> {priority.label}</span>;
     }
     if (key === 'status') return <StatusPill task={task} />;
     return <TaskDate task={task} field={key} />;

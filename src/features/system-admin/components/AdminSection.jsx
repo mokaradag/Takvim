@@ -24,7 +24,7 @@ export function AdminSection({
   const Icon = Icons[icon] || Icons.Activity;
   return (
     <section className={`card sysadmin-section ${className}`.trim()}>
-      <header className="sysadmin-section-head">
+      <header className="sysadmin-section-head band-head">
         <div className="sysadmin-section-title">
           <Icon size={14} aria-hidden="true" />
           <h3>{title}</h3>

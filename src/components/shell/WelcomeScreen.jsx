@@ -16,7 +16,7 @@ import { greetingForHour, welcomeFirstName } from './welcomeGreeting.js';
  */
 
 const FEATURES = [
-  { ico: 'Dashboard', color: 'var(--accent)', view: 'ozet', title: 'Yönetici özet panosu',
+  { ico: 'Dashboard', color: 'var(--accent-ink)', view: 'ozet', title: 'Yönetici özet panosu',
     desc: 'Tamamlama oranı, bekleyen iş yükü, geciken görevler ve eğilimler tek ekranda.' },
   // `intent` sayfanın hangi alt görünümle açılacağını taşır: bu kart adını
   // taşıdığı ağacı açmalıdır, Proje Tanımı sekmesini değil.
@@ -114,7 +114,7 @@ export function WelcomeScreen({ onClose, onNavigate, onShowAgainChange, showAgai
             </button>
             <button type="button" className="welcome-callout" onClick={() => { onNavigate('ozet'); onClose(); }}>
               <span className="wc-k"><Icons.Check size={11} /> Tamamlama</span>
-              <span className="wc-v" style={{ color: 'var(--status-done)' }}>{stats.compRate}%</span>
+              <span className="wc-v" style={{ color: 'var(--status-done-ink)' }}>{stats.compRate}%</span>
               <span className="wc-s">{stats.done} / {stats.total} görev</span>
               <span className="wc-bar"><span style={{ width: `${Math.min(100, Math.max(0, stats.compRate))}%` }} /></span>
             </button>
@@ -124,7 +124,7 @@ export function WelcomeScreen({ onClose, onNavigate, onShowAgainChange, showAgai
               onClick={() => { onNavigate('ozet'); onClose(); }}
             >
               <span className="wc-k"><Icons.Alert size={11} /> Geciken</span>
-              <span className="wc-v" style={{ color: stats.overdue > 0 ? 'var(--status-overdue)' : 'var(--text)' }}>{stats.overdue}</span>
+              <span className="wc-v" style={{ color: stats.overdue > 0 ? 'var(--status-overdue-ink)' : 'var(--text)' }}>{stats.overdue}</span>
               <span className="wc-s">{stats.overdue > 0 ? 'müdahale gerekli' : 'tertip · sıfır geciken'}</span>
             </button>
           </div>

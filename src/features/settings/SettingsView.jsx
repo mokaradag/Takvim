@@ -4,16 +4,36 @@ import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
 import { HeroHeader } from '../../components/ui';
 import { DEFAULT_TASK_FINISH_OFFSET, MAX_TASK_FINISH_OFFSET } from '../../domain/calendar/taskCreationDates.js';
 import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
+import { ACCENT_FAMILIES, ACCENT_PRESETS, accentFamilyFor, applyAccent, normalizeAccent } from '../../lib/tweaksBootstrap.js';
 import { AiAccessSettings } from '../ai/AiAccessSettings.jsx';
 import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
 import { ANSWER_DETAIL_LABELS, ANSWER_DETAILS, normalizeAnswerDetail } from '../../domain/ai/answerDetail.js';
 
 const MODE_STORAGE_KEY = 'mergen_rota_mode_selected_v1';
 
+/**
+ * Ayarlar'daki vurgu seçenekleri: altı aile ve — saklanan değer bunlardan biri
+ * değilse — kullanıcının mevcut (önceki ya da özel) rengi. Örnek renk etkin
+ * temadaki gerçek dolgu ve ön plan tonuyla çizilir.
+ */
+function accentChoices(value, mode) {
+  const tones = (value) => {
+    const values = new Map();
+    applyAccent({ setProperty: (name, tone) => values.set(name, tone) }, value, ACCENT_PRESETS, TWEAK_DEFAULTS.accent);
+    return { fill: values.get(`--accent-${mode}-fill`), fg: values.get(`--accent-${mode}-fg`) };
+  };
+  const choices = ACCENT_FAMILIES.map(({ value, name }) => ({ value, name, ...tones(value) }));
+  if (!choices.some((choice) => choice.value === value)) {
+    const legacy = accentFamilyFor(value);
+    choices.push({ value, name: legacy ? `${legacy.name} (önceki seçim)` : 'Özel renk', ...tones(value) });
+  }
+  return choices;
+}
+
 function SettingsRow({ title, desc, children }) {
   return (
     <div className="set-row">
-      <div className="col" style={{ gap: 3, flex: 1, minWidth: 0 }}>
+      <div className="col" style={{ gap: 3, flex: '1 1 9rem', minWidth: 0 }}>
         <div className="set-row-title">{title}</div>
         {desc && <div className="set-row-desc">{desc}</div>}
       </div>
@@ -22,9 +42,9 @@ function SettingsRow({ title, desc, children }) {
   );
 }
 
-function Segmented({ value, options, onChange, label }) {
+function Segmented({ value, options, onChange, label, style }) {
   return (
-    <div className="seg" role="group" aria-label={label}>
+    <div className="seg" role="group" aria-label={label} style={style}>
       {options.map(([val, label]) => (
         <button
           key={String(val)}
@@ -74,10 +94,12 @@ function AssistantAnswerSettings({ value, onChange }) {
   const detail = normalizeAnswerDetail(value);
   return (
     <div className="card" data-testid="assistant-answer-settings">
-      <div className="card-title" style={{ marginBottom: 4 }}>
-        <Icons.Sparkle size={14} /><span>Bilgin yanıtları</span>
+      <div className="band-head">
+        <div className="card-title">
+          <Icons.Sparkle size={14} /><span>Bilgin yanıtları</span>
+        </div>
+        <div className="card-sub">Bilgin&apos;in Rota analizlerini ne kadar ayrıntılı anlatacağı. Yanıtlar her zaman doğrulanmış veriye dayanır.</div>
       </div>
-      <div className="card-sub">Bilgin&apos;in Rota analizlerini ne kadar ayrıntılı anlatacağı. Yanıtlar her zaman doğrulanmış veriye dayanır.</div>
       <SettingsRow title="Yanıt ayrıntısı" desc={ANSWER_DETAIL_LABELS[detail].description}>
         <Segmented label="Yanıt ayrıntısı" value={detail} onChange={(v) => onChange(v)}
           options={ANSWER_DETAILS.map((key) => [key, ANSWER_DETAIL_LABELS[key].label])} />
@@ -92,12 +114,10 @@ export function SettingsView({
   const assistantEnabled = assistantEnabledInDocument();
   const fontScale = t.fontScale || 1;
   const appMode = t.appMode || 'advanced';
-  const accents = [
-    ['#3b82f6', 'Mavi'], ['#8b5cf6', 'Mor'], ['#f43f5e', 'Gül'],
-    // Vurgu rengi adları Türkçedir; proje renk kataloğuyla aynı sözcük kullanılır.
-    ['#10b981', 'Zümrüt'], ['#f59e0b', 'Kehribar'], ['#0ea5e9', 'Camgöbeği']
-  ];
-  const fontPresets = [['0.9', 'Küçük'], ['1', 'Normal'], ['1.1', 'Büyük'], ['1.25', 'Çok büyük']];
+  const currentAccent = normalizeAccent(t.accent) ?? TWEAK_DEFAULTS.accent;
+  const accents = accentChoices(currentAccent, t.theme === 'light' ? 'light' : 'dark');
+  const fontPresets = [[0.9, 'Küçük'], [1, 'Normal'], [1.1, 'Büyük'], [1.25, 'Çok büyük']];
+  const fontPreset = fontPresets.find(([value]) => Math.abs(fontScale - value) < 0.001)?.[0];
   const landingOpts = [
     ['ozet', 'Özet'], ['veri', 'Görevler'], ['takvim', 'Takvim'], ['gantt', 'Gantt'],
     ['kanban', 'Kanban'], ['rapor', 'Raporlar'], ['kisi', 'Ekip']
@@ -166,10 +186,12 @@ export function SettingsView({
 
       <div className="settings-grid">
         <section className="card task-creation-settings" aria-labelledby="task-creation-settings-title">
-          <h2 className="card-title" id="task-creation-settings-title">
-            <Icons.Calendar size={14} /><span>Görev Oluşturma Tercihleri</span>
-          </h2>
-          <p className="card-sub" id="task-creation-settings-desc">Bu tercih tarayıcıda hesabınıza özel saklanır ve her iki kipte geçerlidir.</p>
+          <div className="band-head">
+            <h2 className="card-title" id="task-creation-settings-title">
+              <Icons.Calendar size={14} /><span>Görev Oluşturma Tercihleri</span>
+            </h2>
+            <p className="card-sub" id="task-creation-settings-desc">Bu tercih tarayıcıda hesabınıza özel saklanır ve her iki kipte geçerlidir.</p>
+          </div>
           <SettingsRow title="Varsayılan görev süresi" desc="Yeni görevlerin bitiş tarihini bugünden itibaren takvim günü olarak belirler.">
             <select
               className="input task-finish-offset"
@@ -187,10 +209,12 @@ export function SettingsView({
         </section>
         {/* Gerçek Sistem / Demo anahtarı kenar çubuğundan buraya taşındı. */}
         <div className="card">
-          <div className="card-title" style={{ marginBottom: 4 }}>
-            <Icons.Database size={14} /><span>Veri kaynağı</span>
+          <div className="band-head">
+            <div className="card-title">
+              <Icons.Database size={14} /><span>Veri kaynağı</span>
+            </div>
+            <div className="card-sub">Uygulamanın hangi veri kaynağıyla çalıştığını belirler.</div>
           </div>
-          <div className="card-sub">Uygulamanın hangi veri kaynağıyla çalıştığını belirler.</div>
 
           <SettingsRow
             title="Çalışma verisi"
@@ -201,10 +225,12 @@ export function SettingsView({
         </div>
 
         <div className="card">
-          <div className="card-title" style={{ marginBottom: 4 }}>
-            <Icons.Sun size={14} /><span>Görünüm</span>
+          <div className="band-head">
+            <div className="card-title">
+              <Icons.Sun size={14} /><span>Görünüm</span>
+            </div>
+            <div className="card-sub">Tema ve arayüz yoğunluğu.</div>
           </div>
-          <div className="card-sub">Tema ve arayüz yoğunluğu.</div>
 
           <SettingsRow title="Tema" desc="Açık veya koyu arayüz.">
             <Segmented label="Tema" value={t.theme} onChange={(v) => setTweak('theme', v)}
@@ -220,34 +246,34 @@ export function SettingsView({
 
           <div className="set-sep" />
 
-          <SettingsRow title="Marka amblemi" desc="Başlıklarda ve kenar çubuğunda yedigen amblemi.">
+          <SettingsRow title="Marka amblemi" desc="Üst çubuk ve kenar çubuğundaki yedigen konturları.">
             <ToggleSeg value={t.showEmblem !== false} onChange={(v) => setTweak('showEmblem', v)} />
           </SettingsRow>
         </div>
 
         <div className="card">
-          <div className="card-title" style={{ marginBottom: 4 }}>
-            <Icons.Table size={14} /><span>Yazı tipi boyutu</span>
+          <div className="band-head">
+            <div className="card-title">
+              <Icons.Table size={14} /><span>Yazı tipi boyutu</span>
+            </div>
+            <div className="card-sub">Tüm uygulama metnini ölçeklendirir.</div>
           </div>
-          <div className="card-sub">Tüm uygulama metnini ölçeklendirir.</div>
 
           <div className="set-row" style={{ alignItems: 'flex-start' }}>
-            <div className="col" style={{ gap: 3, flex: 1, minWidth: 0 }}>
+            <div className="col" style={{ gap: 3, flex: '1 1 9rem', minWidth: 0 }}>
               <div className="set-row-title">Ölçek</div>
               <div className="set-row-desc">Önayar seçin veya kaydırıcıyla ince ayar yapın.</div>
             </div>
             <div className="font-preview" style={{ fontSize: `${14 * fontScale}px` }}>Aa</div>
           </div>
 
-          <div className="seg" style={{ marginTop: 10 }}>
-            {fontPresets.map(([val, label]) => (
-              <button key={val} type="button"
-                className={`seg-btn${Math.abs(fontScale - parseFloat(val)) < 0.001 ? ' active' : ''}`}
-                onClick={() => setTweak('fontScale', parseFloat(val))}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Yazı tipi boyutu önayarları"
+            options={fontPresets}
+            value={fontPreset}
+            onChange={(value) => setTweak('fontScale', value)}
+            style={{ marginTop: 10 }}
+          />
 
           <div className="row" style={{ gap: 12, marginTop: 14, alignItems: 'center' }}>
             {/* `SettingsRow` başlığı bir `div`'dir ve hiçbir denetimi
@@ -256,35 +282,43 @@ export function SettingsView({
             <input type="range" min="0.8" max="1.4" step="0.05" value={fontScale}
               aria-label="Yazı tipi ölçeği"
               onChange={(e) => setTweak('fontScale', parseFloat(e.target.value))}
-              style={{ flex: 1, accentColor: 'var(--accent)' }} />
+              style={{ flex: 1, minWidth: 0, accentColor: 'var(--accent)' }} />
             <span className="tabular" style={{ fontSize: 13, fontWeight: 600, minWidth: 44, textAlign: 'right' }}>%{pct}</span>
           </div>
         </div>
 
         <div className="card">
-          <div className="card-title" style={{ marginBottom: 4 }}>
-            <Icons.Sparkle size={14} /><span>Vurgu rengi</span>
+          <div className="band-head">
+            <div className="card-title">
+              <Icons.Sparkle size={14} /><span>Vurgu rengi</span>
+            </div>
+            <div className="card-sub">Düğmeler, bağlantılar ve seçili öğeler. Açık ve koyu temada aynı ailenin uygun tonu kullanılır.</div>
           </div>
-          <div className="card-sub">Düğmeler, bağlantılar, başlıklar ve seçili öğeler.</div>
           <div className="swatch-grid">
-            {accents.map(([hex, name]) => (
-              <button key={hex} type="button"
-                className={`swatch${t.accent === hex ? ' active' : ''}`}
-                onClick={() => setTweak('accent', hex)} title={name}>
-                <span className="swatch-dot" style={{ background: hex }}>
-                  {t.accent === hex && <Icons.Check size={13} />}
-                </span>
-                <span className="swatch-name">{name}</span>
-              </button>
-            ))}
+            {accents.map(({ value, name, fill, fg }) => {
+              const active = currentAccent === value;
+              return (
+                <button key={value} type="button" aria-pressed={active}
+                  className={`swatch${active ? ' active' : ''}`}
+                  onClick={() => setTweak('accent', value)} title={name}
+                  style={{ '--swatch-fill': fill, '--swatch-fg': fg }}>
+                  <span className="swatch-dot" aria-hidden="true">
+                    {active && <Icons.Check size={13} />}
+                  </span>
+                  <span className="swatch-name">{name}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
         <div className="card">
-          <div className="card-title" style={{ marginBottom: 4 }}>
-            <Icons.Dashboard size={14} /><span>Çalışma alanı</span>
+          <div className="band-head">
+            <div className="card-title">
+              <Icons.Dashboard size={14} /><span>Çalışma alanı</span>
+            </div>
+            <div className="card-sub">Başlangıç ve görünüm davranışı.</div>
           </div>
-          <div className="card-sub">Başlangıç ve görünüm davranışı.</div>
 
           <SettingsRow title="Tamamlanan ve kapatılanları göster" desc="Her iki kipte kenar çubuğunun proje seçicisine arşivlenmiş projeleri de ekler.">
             <button type="button" role="switch" aria-checked={!!t.showArchivedProjects}
@@ -350,10 +384,12 @@ export function SettingsView({
         </div>
 
         <div className="card">
-          <div className="card-title" style={{ marginBottom: 4 }}>
-            <Icons.Help size={14} /><span>Uygulama</span>
+          <div className="band-head">
+            <div className="card-title">
+              <Icons.Help size={14} /><span>Uygulama</span>
+            </div>
+            <div className="card-sub">Yardım, kısayollar ve sıfırlama.</div>
           </div>
-          <div className="card-sub">Yardım, kısayollar ve sıfırlama.</div>
 
           <SettingsRow title="Kip seçim ekranı" desc="Bir sonraki açılışta Temel / Kapsamlı Kip seçimini yeniden gösterir.">
             <button className="btn sm" type="button" onClick={resetModeChoice}>

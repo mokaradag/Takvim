@@ -7,9 +7,12 @@ import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { Icons } from './icons';
+// Döngüsel içe aktarma yalnız çizim anında kullanılan bir işlev bildirimidir;
+// modül değerlendirmesi sırasında çağrılmaz.
+import { HeptagonContour } from './ui';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
-import { measureNaturalRect } from './overlayMeasurement.js';
+import { anchorVisible, measureNaturalRect } from './overlayMeasurement.js';
 import { addDays, diffDays, endOfWeek, parseDate, startOfWeek, today } from '../scheduling/dates';
 import { OPTION_SEARCH_THRESHOLD, matchesOptionQuery } from './columnFilterSearch.js';
 
@@ -252,25 +255,28 @@ export function InfoButton({ title, children, icon, size = 13, corner = false, a
 }
 
 // CardHead: kart başlığı ve sağ üst bilgi düğmesi.
+// Başlık şeridinin sağ ucunda statik, kırpılmış yedigen hatları görünür;
+// şerit daraldıkça motif soldan kırpılır ve dar başlıklarda tamamen kaybolur
+// (bkz. components.css · .card-hept-clip).
 export function CardHead({ icon, title, subtitle, info, infoTitle, infoAccent, infoIcon, right, children }) {
   return (
     <div className="card-head-wrap" style={{ marginBottom: 14 }}>
+      <div className="card-hept-clip"><HeptagonContour variant="card" /></div>
       <div className="row card-head-row">
-        <div className="col" style={{ gap: 2, flex: 1, minWidth: 0 }}>
+        <div className="col card-head-copy">
           <div className="card-title" style={{ margin: 0 }}>
             {icon}
-            <span>{title}</span>
+            {/* Bilgi düğmesi başlık metninin içinde, son sözcüğün ardındadır:
+                başlık iki satıra kırılsa da metne bitişik kalır. Şeridin sağ
+                ucu denetimlere ve yedigen hatlarına bırakılır. */}
+            <span>{title}{info && <>{' '}<InfoButton title={infoTitle || title} icon={infoIcon} accent={infoAccent}>{info}</InfoButton></>}</span>
             {children}
           </div>
-          {subtitle && <div className="muted" style={{ fontSize: 12 }}>{subtitle}</div>}
+          {/* Alt başlık tek satırdır; kırpılırsa tam metin ipucunda okunur. */}
+          {subtitle && <div className="card-head-sub" title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</div>}
         </div>
         {right && <div className="row" style={{ gap: 6 }}>{right}</div>}
       </div>
-      {info && (
-        <div className="card-info-corner">
-          <InfoButton title={infoTitle || title} icon={infoIcon} accent={infoAccent} corner>{info}</InfoButton>
-        </div>
-      )}
     </div>
   );
 }
@@ -441,7 +447,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
     // bu kırpmanın engellemesi gereken biçimde görünüm alanının dışına taşıyordu.
     <div
       ref={ref}
-      className="col-filter-pop"
+      className="col-filter-pop chrome-popover"
       data-modal-owner={anchor?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope')}
       style={{
         position: 'fixed',
@@ -730,60 +736,6 @@ export function useReveal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return [ref, visible];
-}
-
-function createsFixedContainingBlock(style) {
-  return [style.transform, style.translate, style.rotate, style.scale, style.perspective, style.filter, style.backdropFilter]
-    .some(value => value && value !== 'none')
-    || /\b(?:layout|paint|strict|content)\b/u.test(style.contain)
-    || /\b(?:transform|translate|rotate|scale|perspective|filter|backdrop-filter|contain)\b/u.test(style.willChange)
-    || style.contentVisibility === 'auto';
-}
-
-function scrollportBounds(node) {
-  const rect = node.getBoundingClientRect();
-  const scaleX = node.offsetWidth ? rect.width / node.offsetWidth : 1;
-  const scaleY = node.offsetHeight ? rect.height / node.offsetHeight : 1;
-  const left = rect.left + node.clientLeft * scaleX;
-  const top = rect.top + node.clientTop * scaleY;
-  return {
-    left, top,
-    right: node.offsetWidth ? left + node.clientWidth * scaleX : rect.right,
-    bottom: node.offsetHeight ? top + node.clientHeight * scaleY : rect.bottom
-  };
-}
-
-/**
- * Öğe pencerede ve onu kırpan bütün kaydırma kaplarında en az kısmen görünür mü? Boyutsuz (çizilmemiş) öğe görünür sayılmaz.
- */
-function anchorVisible(element) {
-  if (!element?.isConnected) return false;
-  const rect = element.getBoundingClientRect();
-  if (!rect.width && !rect.height) return false;
-  let top = Math.max(rect.top, 0);
-  let left = Math.max(rect.left, 0);
-  let bottom = Math.min(rect.bottom, window.innerHeight);
-  let right = Math.min(rect.right, window.innerWidth);
-  const clips = (value) => value === 'auto' || value === 'scroll' || value === 'hidden' || value === 'clip';
-  let outsideFixed = window.getComputedStyle(element).position === 'fixed';
-  for (let node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
-    const style = window.getComputedStyle(node);
-    if (style.display === 'contents' || (outsideFixed && !createsFixedContainingBlock(style))) continue;
-    outsideFixed = style.position === 'fixed';
-    const clipY = clips(style.overflowY);
-    const clipX = clips(style.overflowX);
-    if (!clipY && !clipX) continue;
-    const clip = scrollportBounds(node);
-    if (clipY) {
-      top = Math.max(top, clip.top);
-      bottom = Math.min(bottom, clip.bottom);
-    }
-    if (clipX) {
-      left = Math.max(left, clip.left);
-      right = Math.min(right, clip.right);
-    }
-  }
-  return bottom > top && right > left;
 }
 
 // HoverListCard imlece bağlı olmayan etkileşimli karttır;

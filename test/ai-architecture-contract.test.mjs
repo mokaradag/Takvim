@@ -196,7 +196,7 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   assert.deepEqual(importsOf(path.join(ROOT, 'src/features/reports/StudioLazyPanel.jsx')).map(({ specifier }) => specifier), ['react']);
   assert.match(reports, /const loadExecutiveReportStudio = \(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)/);
   assert.match(reports, /useState2\(\(\) => studioEnabledInDocument\(\)\)/u);
-  assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <StudioLazyPanel load=\{loadExecutiveReportStudio\}[\s\S]*?panelProps=\{\{ active: tab === 'executive' \}\}\s*\/>\}/u);
+  assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <StudioLazyPanel load=\{loadExecutiveReportStudio\}[\s\S]*?panelProps=\{\{ active: tab === 'executive', onEditorChromeChange: setEditorChrome \}\}\s*\/>\}/u);
 });
 
 test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve genel SQL yüzeyi açmaz', () => {
@@ -704,9 +704,10 @@ test('yardımcı panel katman sözleşmesine bağlıdır ve ölçekli görünüm
   assert.match(css, /\.rota-assistant-toolbar \{ display: flex; align-items: center; gap: 6px; min-width: 0;/);
   assert.doesNotMatch(css, /\.rota-assistant-(?:toolbar|composer-box|composer) \{[^}]*flex-wrap/);
   assert.match(css, /container: rota-composer \/ inline-size;/);
-  // Panelin üst konumu üst çubuğun yüksekliğidir.
-  const topbarHeight = read('src/app/styles/shell.css').match(/\.topbar \{\s*height: (\d+px);/)[1];
-  assert.match(css, new RegExp(`--assistant-top: ${topbarHeight};`));
+  // Panelin üst konumu ölçülen üst çubuk yüksekliğidir.
+  assert.match(globals, /--topbar-h: \d+px;/);
+  assert.match(read('src/app/styles/shell.css'), /\.topbar \{[^}]*\n  min-height: var\(--topbar-h\);/);
+  assert.match(css, /--assistant-top: var\(--topbar-actual-h, var\(--topbar-h\)\);/);
   // Bildirim paneli açıkken üst çubuk açılır panel katmanına çıkar; yardımcı paneli onu örtmez.
   assert.match(read('src/app/styles/shell.css'), /\.topbar:has\(\.schedule-request-popover\) \{\s*z-index: var\(--z-popover\);\s*\}/);
   for (const file of cssFilesOutside('src/app/styles/assistant.css')) {

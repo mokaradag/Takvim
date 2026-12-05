@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { NAV_ITEMS, PAGE_META } from '../src/components/shell/navigation.js';
 import { COLOR_MAP } from '../src/lib/colors.js';
+import { ACCENT_PRESETS } from '../src/lib/tweaksBootstrap.js';
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -289,9 +290,10 @@ test("bütün yapılandırılmış proje renk değişkenleri genel CSS içinde t
 
 test("genel CSS koyu ve açık temanın tam belirteç bloklarını tanımlar", () => {
   const css = read('src/app/globals.css');
-  for (const theme of ['dark', 'light']) {
-    assert.match(css, new RegExp(`\\.theme-${theme}\\s*\\{`));
-  }
+  // Tema bloğu, üst çubuk içinde çizilen açılır paneller (.chrome-popover) için
+  // aynı belirteçleri geri yükleyen bir seçici listesiyle birlikte tanımlanabilir.
+  assert.match(css, /(?:^|\n)\.theme-dark(?:,\s*\.theme-dark \.chrome-popover)?\s*\{/);
+  assert.match(css, /(?:^|\n)\.theme-light(?:,\s*\.theme-light \.chrome-popover)?\s*\{/);
   for (const variable of ['--bg', '--bg-elev', '--border', '--text', '--text-muted', '--shadow-sm', '--cal-weekend-bg', '--cal-holiday-bg']) {
     const occurrences = [...css.matchAll(new RegExp(`${variable.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'g'))].length;
     assert.ok(occurrences >= 2, `${variable} should be defined for both themes`);
@@ -335,7 +337,8 @@ test("paket kilidinin kök bildirimi paket bağımlılıklarıyla eş kalır", (
 
 test("varsayılan vurgu DOM ince ayar kancasınca desteklenir", () => {
   const source = read('src/hooks/useApplyTweaks.js');
-  assert.match(source, new RegExp(`['\"]${TWEAK_DEFAULTS.accent.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}['\"]\\s*:`));
+  assert.ok(Object.hasOwn(ACCENT_PRESETS, TWEAK_DEFAULTS.accent));
+  assert.match(source, /applyAccent\(document.documentElement.style, tweaks.accent, ACCENT_PRESETS, TWEAK_DEFAULTS.accent\)/);
 });
 
 test("depo kaynak ağacında boş JavaScript modülü yoktur", () => {

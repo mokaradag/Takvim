@@ -5,7 +5,7 @@ import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleReq
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { Icons } from '../icons';
-import { Heptagon } from '../ui';
+import { HeptagonContour } from '../ui';
 import { InfoButton } from '../ui-extras';
 import { PeopleDirectoryProvider } from '../PeopleDirectoryContext.jsx';
 import { SearchableSelect } from '../SearchableSelect';
@@ -45,6 +45,7 @@ import { usePresenceHeartbeat } from '../../hooks/usePresenceHeartbeat.js';
 import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
 import { TaskOrganizationFilterProvider } from '../../features/tasks/TaskOrganizationFilterContext.jsx';
 import { AppLogo } from './AppLogo';
+import { CompanyLogo, useCompanyLogo } from './CompanyLogo.jsx';
 import { hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
 import { CommandPalette } from './CommandPalette';
 import { ModeChooser } from './ModeChooser';
@@ -138,6 +139,18 @@ function compactSidebar() {
   return globalThis.window?.matchMedia?.(COMPACT_SIDEBAR_QUERY)?.matches ?? false;
 }
 
+const SIDEBAR_LOGO_QUERY = '(max-width: 760px)';
+
+function subscribeSidebarLogo(onChange) {
+  const media = globalThis.window?.matchMedia?.(SIDEBAR_LOGO_QUERY);
+  media?.addEventListener?.('change', onChange);
+  return () => media?.removeEventListener?.('change', onChange);
+}
+
+function sidebarHasLogo() {
+  return globalThis.window?.matchMedia?.(SIDEBAR_LOGO_QUERY)?.matches ?? false;
+}
+
 const AssistantShell = dynamic(() => import('./AssistantShell.jsx'), { ssr: false });
 
 export default function AppShell() {
@@ -183,6 +196,8 @@ export default function AppShell() {
   const workspacePickerRef = useRef(null);
   const compactMenuLabel = sidebarKeyboardOpen ? 'Kenar çubuğunu daralt' : 'Kenar çubuğunu genişlet';
   const narrowSidebar = useSyncExternalStore(subscribeCompactSidebar, compactSidebar, () => false);
+  const logoInSidebar = useSyncExternalStore(subscribeSidebarLogo, sidebarHasLogo, () => false);
+  const companyLogo = useCompanyLogo();
   const sidebarPinned = narrowSidebar || sidebarPreference.pinned;
   const sidebarCollapsed = narrowSidebar ? !sidebarKeyboardOpen : sidebarPreference.collapsed;
 
@@ -401,6 +416,21 @@ export default function AppShell() {
   const exportVisible = !simpleMode && !globalPage;
   const calendarContentActive = view === 'takvim' && (!simpleMode || simpleCalendarTab === 'calendar');
 
+  const topbarRef = useRef(null);
+  useEffect(() => {
+    const topbar = topbarRef.current;
+    if (!topbar) return undefined;
+    const style = document.documentElement.style;
+    const olc = () => style.setProperty('--topbar-actual-h', `${topbar.offsetHeight}px`);
+    olc();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(olc) : null;
+    observer?.observe(topbar);
+    return () => {
+      observer?.disconnect();
+      style.removeProperty('--topbar-actual-h');
+    };
+  }, [modePickerOpen, welcomeOpen, simpleMode]);
+
   // İlk açılış akışlarında ana uygulama hiç render edilmez. Böylece Özet üst çubuğu,
   // sidebar veya başka bir sayfa parçası karşılama/kip seçim ekranının arkasından görünmez.
   if (modePickerOpen) return <ModeChooser onChoose={chooseMode} />;
@@ -425,8 +455,6 @@ export default function AppShell() {
       <aside
         className="sidebar"
         data-keyboard-open={sidebarKeyboardOpen}
-        onPointerDownCapture={() => { if (!narrowSidebar) setSidebarKeyboardOpen(false); }}
-        onPointerLeave={() => { if (!narrowSidebar) setSidebarKeyboardOpen(false); }}
         onFocusCapture={(event) => {
           if (!narrowSidebar && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
         }}
@@ -443,7 +471,8 @@ export default function AppShell() {
           setSidebarKeyboardOpen(false);
         }}
       >
-        <Heptagon variant="hept-sidebar" />
+        {/* Özgün yedigen amblem sol alt köşede durağan durur; içerik onun üstünde çizilir. */}
+        <div className="sidebar-emblem-clip"><HeptagonContour variant="sidebar" className="sidebar-emblem" /></div>
         {narrowSidebar && (
           <button
             type="button"
@@ -460,11 +489,13 @@ export default function AppShell() {
         <div className="sidebar-header">
           <AppLogo size={34} />
           <div className="brand-copy col" style={{ gap: 0 }}>
-            <div className="brand-name"><span>MERGEN</span><span className="brand-accent">Rota</span><span className="brand-dot" /></div>
+            <div className="brand-name"><span>MERGEN</span><span className="brand-accent">Rota</span></div>
             <div className="brand-sub">Görev Yönetimi</div>
           </div>
         </div>
-        <div className="sidebar-workspace-context col" style={{ gap: 6, padding: '0 12px 10px' }}>
+        {/* Dar ekranda kurum logosu üst çubuktan açılan gezinme menüsüne taşınır. */}
+        {logoInSidebar && <CompanyLogo className="sidebar-company-logo" {...companyLogo} />}
+        <div className="sidebar-workspace-context col">
           <SearchableSelect
             value={selectedProjectId || ''}
             options={workspaceProjectOptions}
@@ -485,33 +516,38 @@ export default function AppShell() {
               <Icons.ArrowLeft size={12} /> Portföye dön
             </button>
           )}
-          <div className="muted" style={{ fontSize: 10.5, paddingLeft: 2 }}>
+          <div className="muted sidebar-workspace-meta">
             {workspaceMode === 'project' ? `${tasks.length} görev · ${wbs.length} dağılım düğümü` : `${projects.length} proje · ${tasks.length} görev`}
           </div>
         </div>
 
-        <button className="cmd-trigger" onClick={() => { if (!hasBlockingModal()) setCmdOpen(true); }}>
-          <Icons.Search size={13} />
-          <span>Ara veya komut çalıştır...</span>
-          <span className="kbd">Ctrl K</span>
+        <button type="button" className="cmd-trigger" aria-label="Ara veya komut çalıştır (Ctrl K)" onClick={() => { if (!hasBlockingModal()) setCmdOpen(true); }}>
+          <Icons.Search size={14} />
+          <span className="cmd-trigger-label">Ara veya komut çalıştır...</span>
+          <span className="kbd" aria-hidden="true">Ctrl K</span>
         </button>
 
         <nav className="nav">
           {visibleNavItems.map((item) => {
             const Icon = Icons[item.icon];
+            const count = totalsByView[item.id];
+            const countId = count == null ? undefined : `nav-count-${item.id}`;
             return (
               <button
                 key={item.id}
+                type="button"
                 aria-label={item.label}
+                aria-describedby={countId}
+                aria-current={view === item.id ? 'page' : undefined}
                 className={`nav-item${view === item.id ? ' active' : ''}`}
                 onClick={() => {
                   if (simpleMode && item.id === 'takvim') setSimpleCalendarTab('calendar');
                   navigate(item.id);
                 }}
               >
-                <Icon className="nav-icon" size={15} />
+                <Icon className="nav-icon" size={18} />
                 <span className="nav-label">{item.label}</span>
-                {totalsByView[item.id] != null && <span className="nav-count">{totalsByView[item.id]}</span>}
+                {countId && <span className="nav-count" id={countId}><span className="sr-only">Toplam </span>{count}</span>}
               </button>
             );
           })}
@@ -533,8 +569,8 @@ export default function AppShell() {
       </aside>
 
       <div className="main" onPointerDownCapture={() => { if (narrowSidebar && sidebarKeyboardOpen) setSidebarKeyboardOpen(false); }}>
-        <header className="topbar">
-          <div className="topbar-emblem-clip"><Heptagon variant="hept-topbar" /></div>
+        <header className="topbar" ref={topbarRef}>
+          <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
           <div className="topbar-page-copy col" style={{ gap: 2 }}>
             <h1 className="hero-title">{meta.title}</h1>
             <div className="sub">{meta.sub}</div>
@@ -546,7 +582,6 @@ export default function AppShell() {
               <strong className="topbar-project-name">{selectedProject.name}</strong>
             </div>
           )}
-          <div className="topbar-spacer" />
           <div className="topbar-actions">
             {assistant.enabled && <AssistantShell onChange={setAssistantActions} onOpenSettings={() => navigate('ayarlar')} answerDetail={t.assistantDetail} />}
             <ScheduleRequestCenter key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
@@ -565,6 +600,7 @@ export default function AppShell() {
                 <p>Görevleri listele, filtrele ve düzenle. Proje çalışma alanında liste seçili proje ile otomatik olarak sınırlandırılır.</p>
               </InfoButton>
             )}
+            {!logoInSidebar && <CompanyLogo className="topbar-company-logo" {...companyLogo} />}
           </div>
         </header>
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı veya

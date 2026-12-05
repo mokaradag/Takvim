@@ -123,11 +123,11 @@ export function WorkspaceGanttView() {
         {/* Otomatik kırpma uyarısı YALNIZCA otomatik kipte anlamlıdır; özel
             aralığın kırpılması `rangeError` ile ayrıca bildirilir. */}
         {rangeMode === 'auto' && automaticRange.truncated && (
-          <span style={{ marginLeft: 10, color: 'var(--status-overdue)', fontWeight: 600 }}>
+          <span style={{ marginLeft: 10, color: 'var(--status-overdue-ink)', fontWeight: 600 }}>
             {`Görüntü aralığı ${MAX_GANTT_RANGE_DAYS} güne kısaltıldı; planda çok uzak tarihli görevler var.`}
           </span>
         )}
-        {rangeError && <span style={{ marginLeft: 10, color: 'var(--status-overdue)', fontWeight: 600 }}>{rangeError}</span>}
+        {rangeError && <span style={{ marginLeft: 10, color: 'var(--status-overdue-ink)', fontWeight: 600 }}>{rangeError}</span>}
       </div>
 
       <div className="gantt-chart-host">

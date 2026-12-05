@@ -2,7 +2,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
-import { findStudioScrollContainer, formatApprovalTime, sectionNumber, studioPendingSections } from './studioModel.js';
+import { formatApprovalTime, revealStudioElement, sectionNumber, studioPendingSections } from './studioModel.js';
 import { ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
 /**
@@ -44,14 +44,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
     autoAdvance.current = null;
     const heading = sectionHeadingRef.current;
     if (advance.origin && document.activeElement === advance.origin) heading?.focus({ preventScroll: true });
-    const scroller = heading && findStudioScrollContainer(heading);
-    if (!scroller) return;
-    const headingBounds = heading.getBoundingClientRect();
-    const viewport = scroller.getBoundingClientRect();
-    const margin = parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
-    if (headingBounds.top < viewport.top + margin || headingBounds.bottom > viewport.bottom) {
-      scroller.scrollTop += headingBounds.top - viewport.top - margin;
-    }
+    if (heading) revealStudioElement(heading);
   }, [selected]);
 
   const section = reviewable.find((item) => item.kimlik === selected) ?? reviewable[0];

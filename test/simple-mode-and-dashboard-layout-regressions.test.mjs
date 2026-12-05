@@ -59,10 +59,12 @@ test('üst çubuk yedigeni ve proje kimliği tek shell sahibi altında kabul edi
 
   assert.match(shell, /topbar-project-code/);
   assert.match(shell, /topbar-project-name/);
-  assert.match(css, /\.topbar-emblem-clip \.hept-topbar\s*\{[^}]*top:\s*-190px;[^}]*right:\s*-205px;[^}]*width:\s*320px;[^}]*height:\s*320px;/s);
-  assert.match(globalCss, /\.hept-emblem \.hept-spin\s*\{[^}]*animation:\s*heptSpin 120s linear infinite;/s);
+  // Üst çubuk amblemi ürün kimliğinin yanında sabit, kırpılmış bir kontur kanadıdır; dönmez.
+  assert.match(shell, /<div className="topbar-emblem-clip"><HeptagonContour variant="masthead" \/><\/div>/);
+  assert.match(css, /\.topbar-emblem-clip \.hept-contour-masthead\s*\{[^}]*left:\s*0;[^}]*width:\s*var\(--topbar-motif-w\);/s);
+  assert.doesNotMatch(globalCss, /heptSpin|hept-spin/);
   assert.match(css, /\.topbar-project-code\s*\{[^}]*color:\s*var\(--text-muted\)/s);
-  assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*color:\s*color-mix\(in oklab, var\(--accent\) 78%, var\(--text\)\)/s);
+  assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*color:\s*var\(--text\)/s);
 });
 
 test('Özet hizalaması semantik grid ve kart sınıflarıyla tanımlanır', () => {

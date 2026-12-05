@@ -593,7 +593,7 @@ test('inceleme bulguları: dışa aktarma menüsü, kayıt perdesi ve erişilebi
   // Yeniden giriş engellenir ve düğmeler kapanır: iki tıklama iki çalışma
   // kitabı kurup iki indirme başlatıyordu.
   assert.match(menu, /if \(runningRef\.current\) return;/);
-  assert.match(menu, /disabled=\{Boolean\(busy\)\}/);
+  assert.match(menu, /aria-disabled=\{Boolean\(busy\)\}/);
   // Hata yutulmaz.
   assert.match(menu, /catch \(error\)/);
   assert.match(menu, /setFailure\(/);

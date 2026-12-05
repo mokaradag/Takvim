@@ -200,8 +200,8 @@ export function SystemPerformanceTab({ enabled = true }) {
           bucketSeconds={bucketSeconds}
           series={[
             { id: 'p95', label: 'P95', color: 'var(--accent)', points: (data?.series || []).map((row) => ({ bucketStart: row.bucketStart, value: row.p95Ms })) },
-            { id: 'p50', label: 'P50', color: 'var(--status-done)', points: (data?.series || []).map((row) => ({ bucketStart: row.bucketStart, value: row.p50Ms })) },
-            { id: 'p99', label: 'P99', color: 'var(--status-blocked)', dashed: true, points: (data?.series || []).map((row) => ({ bucketStart: row.bucketStart, value: row.p99Ms })) }
+            { id: 'p50', label: 'P50', color: 'var(--status-done-ink)', points: (data?.series || []).map((row) => ({ bucketStart: row.bucketStart, value: row.p50Ms })) },
+            { id: 'p99', label: 'P99', color: 'var(--status-blocked-ink)', dashed: true, points: (data?.series || []).map((row) => ({ bucketStart: row.bucketStart, value: row.p99Ms })) }
           ]}
         />
       </AdminSection>
@@ -212,7 +212,7 @@ export function SystemPerformanceTab({ enabled = true }) {
             label="Hata oranı eğilimi"
             unit="ratio"
             bucketSeconds={bucketSeconds}
-            series={[{ id: 'error', label: 'Hata oranı', color: 'var(--status-overdue)', points: (data?.series || []).map((row) => ({ bucketStart: row.bucketStart, value: row.errorRate })) }]}
+            series={[{ id: 'error', label: 'Hata oranı', color: 'var(--status-overdue-ink)', points: (data?.series || []).map((row) => ({ bucketStart: row.bucketStart, value: row.errorRate })) }]}
           />
         </AdminSection>
         <AdminSection title="İstek hacmi" icon="TrendUp" loading={resource.loading}>
@@ -252,7 +252,7 @@ export function SystemPerformanceTab({ enabled = true }) {
             unit="minutes"
             bucketSeconds={bucketSeconds}
             series={[
-              { id: 'oldest', label: 'En eski (dk)', color: 'var(--status-blocked)', points: gaugePoints(data?.gauges, GAUGE_KEYS.OUTLOOK_QUEUE_OLDEST_MINUTES) }
+              { id: 'oldest', label: 'En eski (dk)', color: 'var(--status-blocked-ink)', points: gaugePoints(data?.gauges, GAUGE_KEYS.OUTLOOK_QUEUE_OLDEST_MINUTES) }
             ]}
           />
         </AdminSection>
@@ -269,7 +269,7 @@ export function SystemPerformanceTab({ enabled = true }) {
             bucketSeconds={bucketSeconds}
             series={[
               { id: 'ai-active', label: `${GAUGE_LABELS[GAUGE_KEYS.AI_ACTIVE_REQUESTS]} (süreç başı)`, color: 'var(--accent)', points: gaugePoints(data?.gauges, GAUGE_KEYS.AI_ACTIVE_REQUESTS) },
-              { id: 'ai-queued', label: `${GAUGE_LABELS[GAUGE_KEYS.AI_QUEUED_REQUESTS]} (süreç başı)`, color: 'var(--status-blocked)', dashed: true, points: gaugePoints(data?.gauges, GAUGE_KEYS.AI_QUEUED_REQUESTS) }
+              { id: 'ai-queued', label: `${GAUGE_LABELS[GAUGE_KEYS.AI_QUEUED_REQUESTS]} (süreç başı)`, color: 'var(--status-blocked-ink)', dashed: true, points: gaugePoints(data?.gauges, GAUGE_KEYS.AI_QUEUED_REQUESTS) }
             ]}
           />
         </AdminSection>

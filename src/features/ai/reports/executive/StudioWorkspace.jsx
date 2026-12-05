@@ -8,7 +8,7 @@ import { normalizeUntrustedShortText } from '../../../../domain/ai/report/report
 import { RICH_TEXT_LIMITS, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { refineStudioDraft } from './studioClient.js';
-import { findStudioScrollContainer, formatApprovalTime, limitStudioText, PROTECTED_BLOCK_AFTER, sectionNumber, studioErrorTitle, studioPendingSections } from './studioModel.js';
+import { findStudioScrollContainer, formatApprovalTime, limitStudioText, PROTECTED_BLOCK_AFTER, revealStudioElement, sectionNumber, studioErrorTitle, studioPendingSections } from './studioModel.js';
 import {
   blockTypeAt,
   blocksFromDoc,
@@ -79,7 +79,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   scroller.scrollBy({ top: offset / scale, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
-export default function StudioWorkspace({ visible = true, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, announce }) {
+export default function StudioWorkspace({ visible = true, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, announce, onEditorChromeChange }) {
   const views = useRef(new Map());
   const [viewRevision, setViewRevision] = useState(0);
   const updateSearchViews = useCallback(() => setViewRevision((revision) => revision + 1), []);
@@ -98,6 +98,14 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const restorePanelFocus = useRef(true);
   const focusAfterPanel = useRef(null);
   const [find, setFind] = useState({ open: false, query: '', replace: '', index: -1, navigation: 0 });
+  const canvasChromeRef = useRef(null);
+  const findOpen = find.open;
+  useLayoutEffect(() => {
+    if (!visible || !canvasChromeRef.current || !onEditorChromeChange) return undefined;
+    // Çubuk ve arama paneli ayrı ölçülür; kısa ekranda ortak kutu yerleşimden çıkar.
+    onEditorChromeChange(Array.from(canvasChromeRef.current.children));
+    return () => onEditorChromeChange(null);
+  }, [visible, findOpen, onEditorChromeChange]);
   const findNavigated = useRef(0);
   const [editorNotice, setEditorNotice] = useState('');
   const [refine, setRefine] = useState(null);
@@ -167,6 +175,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     enabled: modalPanel, onClose: closePanel, priority: 310, blocksCommandPalette: true });
   const findInputRef = useRef(null);
   const findOriginRef = useRef(null);
+  const restoredFindFocus = useRef(null);
   const toolbarFrame = useRef(0);
 
   useLayoutEffect(() => { docRef.current = doc; }, [doc]);
@@ -279,13 +288,23 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     return () => document.removeEventListener('keydown', onKey);
   }, [modalPanel, openFind, refine, visible]);
 
+  useLayoutEffect(() => {
+    if (findOpen) return;
+    const target = restoredFindFocus.current;
+    restoredFindFocus.current = null;
+    if (target && document.activeElement === target) revealStudioElement(target);
+  }, [findOpen]);
+
   const closeFind = () => {
     setFind((state) => ({ ...state, open: false }));
     const origin = findOriginRef.current;
     findOriginRef.current = null;
     if (origin instanceof HTMLElement && origin !== document.body && origin.isConnected && !origin.closest('[inert]')) {
       origin.focus({ preventScroll: true });
-      if (document.activeElement === origin) return;
+      if (document.activeElement === origin) {
+        restoredFindFocus.current = origin;
+        return;
+      }
     }
     activeView()?.focus();
   };
@@ -603,7 +622,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
 
     <div className="ers-canvas">
       {/* Kısa görünümde yalnızca Bul ve Değiştir denetimleri yapışkan kalır. */}
-      <div className="ers-canvas-chrome">
+      <div className="ers-canvas-chrome" ref={canvasChromeRef}>
       <div className="ers-toolbar" role="toolbar" aria-label="Biçim araç çubuğu" aria-controls={active ? `ers-editor-${active}` : undefined}>
         <button type="button" ref={outlineTrigger} className="ers-tool ers-outline-trigger" onClick={() => {
           if (!outlineOpen && find.open) closeFind();

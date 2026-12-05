@@ -304,13 +304,15 @@ test('Gövdeye taşınan pencere tema kapsamını ve kök değişkenlerini devra
     view.unmount();
     document.body.classList.remove('theme-light', 'theme-dark');
     document.body.style.removeProperty('zoom');
-    for (const name of ['--accent', '--accent-strong', '--accent-soft', '--accent-fg', '--density']) document.documentElement.style.removeProperty(name);
+    for (const name of ['--accent-base', '--accent-light-fill', '--accent-light-fg', '--accent-light-ink', '--accent-dark-fill', '--accent-dark-fg', '--accent-dark-ink', '--density']) document.documentElement.style.removeProperty(name);
   });
 
   await openNotification(view.host.querySelector('.schedule-request-toggle'), /Kararınız bekleniyor.*Mehmet Kaya/);
   const layer = document.querySelector('.schedule-modal-layer');
   assert.ok(layer.closest('.theme-light') === document.body, 'pencere uygulanan açık tema kapsamındadır');
-  assert.equal(document.documentElement.style.getPropertyValue('--accent'), '#10b981', 'vurgu değişkeni köktedir; pencere de devralır');
+  // Vurgu ailesi kökte temel renk ve iki temanın tonları olarak durur; `--accent` CSS'te tema kapsamında türetilir.
+  assert.equal(document.documentElement.style.getPropertyValue('--accent-base'), '#10b981', 'vurgu değişkeni köktedir; pencere de devralır');
+  assert.notEqual(document.documentElement.style.getPropertyValue('--accent-light-fill'), '', 'açık tema vurgu tonu köktedir');
   assert.notEqual(document.body.style.zoom, '', 'yazı ölçeği gövdededir; gövdedeki pencere de ölçeklenir');
 
   // Tema pencere açıkken değişirse gövdedeki pencere yeni temayı alır.
@@ -661,6 +663,10 @@ async function loadAppShell() {
   // Node, Next'in uzantısız paket yolunu ve biçim içe aktarmasını kendisi çözmez.
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
+      // Kurum logosu bileşeni next/image kullanır; sınamada sade <img> taslağı çizilir.
+      if (specifier === 'next/image') {
+        return { url: new URL('./helpers/nextImageStub.mjs', import.meta.url).href, shortCircuit: true };
+      }
       return nextResolve(specifier === 'next/dynamic' ? 'next/dynamic.js' : specifier, context);
     },
     load(url, context, nextLoad) {

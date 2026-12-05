@@ -211,15 +211,20 @@ test('alt araç alanı tema, kip ve çıkışı sıralar; üst çubuk yinelenen 
   const globals = read('src/app/globals.css');
 
   assert.doesNotMatch(shell, /QuickActions/);
-  assert.ok(panel.indexOf('onToggleTheme') < panel.indexOf('sidebar-mode-toggle'));
-  assert.ok(panel.indexOf('sidebar-mode-toggle') < panel.indexOf('onClick={signOut}'));
+  assert.ok(panel.indexOf('sidebar-mode-toggle') < panel.indexOf('onClick={onToggleTheme}'));
+  assert.ok(panel.indexOf('onClick={onToggleTheme}') < panel.indexOf('onClick={signOut}'));
   assert.match(panel, /MERGEN Rota/);
   assert.match(panel, /Sürüm 1\.0/);
   assert.doesNotMatch(panel, /Kapsamlı Kip<\/div>/);
 
   assert.match(shell, /sidebar-is-\$\{sidebarPinned \? 'pinned' : 'unpinned'\}/);
-  assert.match(css, /\.app\.sidebar-is-collapsed,[\s\S]*grid-template-columns: 72px/);
+  // Daraltılmış ray genişliği tek belirteçten gelir; simge merkezi bu genişlikten hesaplanır.
+  assert.match(globals, /--rail-w: 64px;/);
+  assert.match(css, /\.app\.sidebar-is-collapsed,\n\.app\.sidebar-is-unpinned \{ grid-template-columns: var\(--rail-w\) minmax\(0, 1fr\); \}/);
   assert.match(css, /\.sidebar-is-unpinned \.sidebar:hover/);
   assert.match(panel, /sidebar-pin-button/);
-  assert.match(globals, /\.hept-sidebar \{[\s\S]*bottom: -126px;/);
+  // Kenar çubuğu amblemi korunur ama dönmez: eski dönen .hept-sidebar katmanı yerine
+  // statik kontur bileşeni aynı sol alt köşede durur.
+  assert.doesNotMatch(globals + css, /\.hept-sidebar/);
+  assert.match(shell, /<HeptagonContour variant="sidebar"/);
 });
