@@ -21,6 +21,7 @@ import {
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { formatDayRange, limitStudioText, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel } from './studioModel.js';
+import { StudioSources, studioSourceNoteError } from './StudioSources.jsx';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
 /**
@@ -58,7 +59,7 @@ function useStudioTextEdit(previous, limit, onChange) {
   return { change, rejected };
 }
 
-export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, busy, now }) {
+export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, busy, now, sources = null, onSourcesChange = null }) {
   const [advanced, setAdvanced] = useState(false);
   const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now) }), [config, now]);
   const request = config.istek;
@@ -88,6 +89,13 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
     config.kunye?.baslik || config.kunye?.alt_baslik ? 1 : 0
   ].reduce((sum, value) => sum + value, 0);
   const noModel = modelChoices.length === 0;
+  // 4I-E1: ek kaynak yüklenirken ya da ek bilgi geçersizken rapor oluşturulmaz (metin sessizce kırpılmaz).
+  const sourcesOpen = Boolean(sources && onSourcesChange && options.kaynaklar?.durum === 'acik');
+  const sourcesBlocked = sourcesOpen && (sources.yukleniyor || Boolean(studioSourceNoteError(sources.ekBilgi)));
+  const sourceSummary = sourcesOpen ? [
+    sources.belgeSayisi > 0 ? `${sources.belgeSayisi} belge` : null,
+    sources.ekBilgi?.trim() ? 'ek bilgi' : null
+  ].filter(Boolean).join(' · ') : '';
   const selectedModelAvailable = modelChoices.some((choice) => choice.kimlik === config.yazim.model);
 
   return <div className="ers-configure">
@@ -115,6 +123,8 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         <ScopeField options={options} config={config} onChange={onChange} disabled={busy} />
         <DetailField config={config} onChange={onChange} />
       </section>
+
+      {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} now={now} />}
 
       <section className={`ers-advanced${advanced ? ' is-open' : ''}`}>
         <button type="button" className="ers-advanced-toggle" aria-expanded={advanced} aria-controls="ers-advanced-panel" onClick={() => setAdvanced((value) => !value)}>
@@ -146,11 +156,13 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         </div>
         <dl className="ers-summary-list">
           {summary.map((line) => <div key={line.kimlik}><dt>{line.etiket}</dt><dd>{line.deger}</dd></div>)}
+          {sourceSummary && <div><dt>Ek kaynaklar</dt><dd>{sourceSummary}</dd></div>}
         </dl>
         {!check.ok && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> {check.message}</p>}
         {noModel && <p className="ers-field-error" role="status"><Icons.Shield size={13} aria-hidden="true" /> Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil. Sistem yöneticiniz rapor modelini nitelendirip etkinleştirdiğinde rapor oluşturabilirsiniz.</p>}
         {!noModel && !selectedModelAvailable && <p className="ers-field-error" role="status">Oluşturmak için Gelişmiş seçenekler bölümünden kullanılabilir bir yazım modeli seçin.</p>}
-        <button type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable}>
+        {sourcesOpen && sources.yukleniyor && <p className="ers-hint" role="status">Belge işlenirken rapor oluşturulamaz.</p>}
+        <button type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable || sourcesBlocked}>
           <Icons.Sparkles size={16} aria-hidden="true" />
           <span>{hasDraft ? 'Raporu yeniden oluştur' : 'Rapor oluştur'}</span>
         </button>

@@ -7,6 +7,7 @@ import { AiError } from '../aiErrors.js';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { RICH_TEXT_LIMITS } from '../../../domain/ai/report/reportRichText.js';
 import { TOOL_ERROR_CODES, ToolError } from '../tools/toolErrors.js';
+import { ReportSourceError } from './reportSourceErrors.js';
 import { generateStudioDraft, normalizeStudioFailure, StudioError } from './reportStudioService.js';
 import { createStudioDraftId } from './reportStudioStore.js';
 
@@ -25,6 +26,8 @@ const RUN_JSON_BYTES = Buffer.byteLength('{"metin":"","kalin":true,"italik":true
 export const STUDIO_SAVE_BODY_BYTES = 4 * maxDocumentChars
   + maxSections * maxBlocksPerSection * (maxRunsPerBlock * RUN_JSON_BYTES + 64) + 2048;
 export const STUDIO_SMALL_BODY_BYTES = 32 * 1024;
+/** 4I-E1: üretim gövdesi yapılandırmanın yanında en çok 8.000 karakterlik ek bilgi taşıyabilir (UTF-8 en kötü durum). */
+export const STUDIO_GENERATION_BODY_BYTES = 64 * 1024;
 export const STUDIO_KEEPALIVE_MS = 15000;
 const BODY_TIMEOUT_MS = 10000;
 
@@ -35,7 +38,8 @@ export function studioJson(body, { status = 200 } = {}) {
 export function studioErrorResponse(error, signal) {
   if (signal?.aborted || error?.name === 'AbortError') return aiErrorResponse(new AiError(AI_ERROR_CODES.AI_CANCELLED));
   const failure = normalizeStudioFailure(error);
-  if (failure instanceof StudioError) {
+  // 4I-E1 kaynak hataları da beklenen iş kuralı hatasıdır: günlüğe yazılmaz, içeriksiz ayrıntı taşır.
+  if (failure instanceof StudioError || failure instanceof ReportSourceError) {
     return Response.json({ error: { code: failure.code, message: failure.message, details: failure.details ?? null } }, { status: failure.status, headers: NO_STORE });
   }
   if (failure instanceof ToolError && failure.code === TOOL_ERROR_CODES.RESULT_TOO_LARGE) {
@@ -45,8 +49,8 @@ export function studioErrorResponse(error, signal) {
 }
 
 /** Gövdeyi sınırlı ve süreli okur; gövdesi gecikmeli damlatılan istek işlemi tutamaz. */
-export async function readStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYTES, allowEmpty = false } = {}) {
-  const timeout = AbortSignal.timeout(BODY_TIMEOUT_MS);
+export async function readStudioBody(request, { maxBytes = STUDIO_SMALL_BODY_BYTES, allowEmpty = false, timeoutMs = BODY_TIMEOUT_MS } = {}) {
+  const timeout = AbortSignal.timeout(timeoutMs);
   const deadline = AbortSignal.any([request.signal, timeout]);
   try {
     return await readJsonBody(request, { maxBytes, signal: deadline, allowEmpty });
@@ -71,6 +75,7 @@ export function assertStudioRequest(request) {
 /** Hata olayının içeriksiz gövdesi: kararlı kod, sade ileti, yeniden denenebilirlik. */
 function errorPayload(error) {
   if (error instanceof StudioError) return { kod: error.code, ileti: error.message, ayrinti: error.details ?? null, yenidenDenenebilir: error.code === 'STUDIO_GENERATION_IN_PROGRESS' };
+  if (error instanceof ReportSourceError) return { kod: error.code, ileti: error.message, ayrinti: error.details ?? null, yenidenDenenebilir: error.code === 'SOURCE_BUSY' };
   if (error instanceof AiError) {
     return { kod: error.code, ileti: error.message, ayrinti: error.details?.reason ? { neden: error.details.reason } : null, yenidenDenenebilir: Boolean(error.retryable) };
   }

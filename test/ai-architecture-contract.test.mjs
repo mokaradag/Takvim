@@ -93,7 +93,10 @@ test('yapay zekâ uçları Node çalışma zamanında, önbelleksiz ve ai.api. i
     'src/app/api/mergen-rota/ai/reports/executive/drafts/[draftId]/refinements/route.js',
     'src/app/api/mergen-rota/ai/reports/executive/drafts/[draftId]/route.js',
     'src/app/api/mergen-rota/ai/reports/executive/drafts/route.js',
-    'src/app/api/mergen-rota/ai/reports/executive/options/route.js'
+    'src/app/api/mergen-rota/ai/reports/executive/options/route.js',
+    // Aşama 4I-E1: geçici destekleyici kaynak oturumu (oluşturma/listeleme) ve oturuma belge yükleme/silme.
+    'src/app/api/mergen-rota/ai/reports/executive/sources/[sessionId]/route.js',
+    'src/app/api/mergen-rota/ai/reports/executive/sources/route.js'
   ]);
   for (const file of routes) {
     const source = fs.readFileSync(file, 'utf8');
@@ -236,6 +239,8 @@ test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve ge
       // Belge üreticisi SAX ile kanonik ilişki parçalarını okur; ZIP katmanı yalnızca saf CRC32 işlevini paylaşır.
       const imported = clause.replace(/[{}\s]/g, '');
       if (name === 'src/server/ai/report/reportDocx.js' && specifier === 'saxes' && imported === 'SaxesParser') continue;
+      // 4I-E1 kaynak çıkarıcısı yüklenen OOXML parçalarını aynı SAX ayrıştırıcısıyla, DTD reddiyle okur.
+      if (name === 'src/server/ai/report/reportSourceXml.js' && specifier === 'saxes' && imported === 'SaxesParser') continue;
       if (name === 'src/server/ai/report/ooxmlPackage.js' && target === 'src/lib/xlsx/zipArchive.js' && imported === 'crc32') continue;
       // Stüdyo hizmeti onaylı belgeye kurumsal logoları 4I-C'nin salt okunur marka varlığı yükleyicisiyle ekler.
       if (name === 'src/server/ai/report/reportStudioService.js' && target === 'src/server/branding/reportLogoAssets.js' && imported === 'loadReportLogoAssets') continue;

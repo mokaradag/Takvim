@@ -4,6 +4,7 @@ import { AI_REPORT_PROFILES } from '../../../domain/ai/aiModelRegistry.js';
 import { parseReportDraft, ReportDraftError } from '../../../domain/ai/report/reportDraft.js';
 import { validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
 import { buildReportSectionPlan, REPORT_WRITING_CONTRACT, ReportPlanError, requireWriterStyle } from '../../../domain/ai/report/reportSectionPlan.js';
+import { REPORT_SOURCE_PROMPT_EXTENSION, validateReportSourcePackage } from '../../../domain/ai/report/reportSources.js';
 import { buildReportWriterMessages, REPORT_WRITER_PROMPT_VERSION, ReportPromptError } from '../../../domain/ai/report/reportWriterPrompt.js';
 import { ServerPersistenceError } from '../../errors.js';
 import { AiError } from '../aiErrors.js';
@@ -120,7 +121,7 @@ async function assertStillAuthorized(revalidate, signal, timeoutMs = null) {
  * @param {{ evidencePackage: object, style: object, quality?: string, kapaliBolumler?: string[] }} input - Girdiler.
  * @returns {{ plan: object, messages: object[], profile: string, maxOutputTokens: number, sampling: object, promptVersion: string }} İstek.
  */
-export function prepareReportWriterRequest({ evidencePackage, style, quality = REPORT_WRITER_QUALITY.AUTOMATIC, kapaliBolumler = [], editoryal = null }) {
+export function prepareReportWriterRequest({ evidencePackage, style, quality = REPORT_WRITER_QUALITY.AUTOMATIC, kapaliBolumler = [], editoryal = null, sourcePackage = null }) {
   const profile = typeof quality === 'string' && Object.hasOwn(PROFILE_BY_QUALITY, quality) ? PROFILE_BY_QUALITY[quality] : null;
   if (!profile) throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_QUALITY_INVALID');
   const contract = validateEvidencePackageContract(evidencePackage);
@@ -131,7 +132,7 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = R
   try {
     const writerStyle = requireWriterStyle(style);
     const plan = buildReportSectionPlan(evidencePackage, writerStyle, { kapaliBolumler, editoryal });
-    const messages = buildReportWriterMessages({ evidencePackage, plan, style: writerStyle });
+    const messages = buildReportWriterMessages({ evidencePackage, plan, style: writerStyle, sourcePackage });
     const maxOutputTokens = Math.min(MAX_REQUESTED_OUTPUT_TOKENS, plan.sozcuk_araligi[1] * TOKENS_PER_WORD + FIXED_OUTPUT_TOKENS + REASONING_HEADROOM_TOKENS);
     return Object.freeze({
       plan,
@@ -179,10 +180,10 @@ export function throwIfAbnormalFinishReason(finishReason) {
   }
 }
 
-export function finalizeReportWriterResponse({ text, finishReason = null, plan, evidencePackage }) {
+export function finalizeReportWriterResponse({ text, finishReason = null, plan, evidencePackage, sourcePackage = null }) {
   throwIfAbnormalFinishReason(finishReason);
   try {
-    return parseReportDraft(text, { plan, evidencePackage });
+    return parseReportDraft(text, { plan, evidencePackage, sourcePackage });
   } catch (error) {
     if (error instanceof ReportDraftError) {
       throw writerFailure(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, 'REPORT_DRAFT_INVALID', {
@@ -229,6 +230,7 @@ export async function writeExecutiveReportDraft({
   quality = REPORT_WRITER_QUALITY.AUTOMATIC,
   kapaliBolumler = [],
   editoryal = null,
+  sourcePackage = null,
   signal = null,
   revalidationTimeoutMs = REPORT_WRITER_REVALIDATION_TIMEOUT_MS,
   now = () => performance.now(),
@@ -245,12 +247,15 @@ export async function writeExecutiveReportDraft({
     : REPORT_WRITER_REVALIDATION_TIMEOUT_MS;
   // İstem ve taslak doğrulaması aynı kanıt anlık görüntüsüne bağlanır; çağrı sırasında dış nesne değişse bile tutarlılık bozulmaz.
   let evidenceSnapshot;
+  let sourceSnapshot = null;
   try {
     evidenceSnapshot = structuredClone(evidencePackage);
+    // 4I-E1: ek kaynak paketi de aynı anlık görüntü ilkesiyle istem ve doğrulamaya bağlanır.
+    if (sourcePackage) sourceSnapshot = validateReportSourcePackage(structuredClone(sourcePackage));
   } catch {
-    throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_EVIDENCE_INVALID', { problemCount: 1 });
+    throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, sourcePackage && evidenceSnapshot ? 'REPORT_WRITER_SOURCES_INVALID' : 'REPORT_EVIDENCE_INVALID', { problemCount: 1 });
   }
-  const request = prepareReportWriterRequest({ evidencePackage: evidenceSnapshot, style, quality, kapaliBolumler, editoryal });
+  const request = prepareReportWriterRequest({ evidencePackage: evidenceSnapshot, style, quality, kapaliBolumler, editoryal, sourcePackage: sourceSnapshot });
   stage('plan_hazir');
   const startedAt = now();
   let result;
@@ -283,7 +288,7 @@ export async function writeExecutiveReportDraft({
   // Uzun süren yazım sırasında yetki ya da rıza değişmiş olabilir: geçersiz zaman aşımı girdisinde dahi varsayılan üst sınır korunur.
   await assertStillAuthorized(revalidate, signal, boundedRevalidationTimeoutMs);
   const identity = assessReportWriterModelIdentity(result);
-  const draft = finalizeReportWriterResponse({ text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot });
+  const draft = finalizeReportWriterResponse({ text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot });
   return Object.freeze({
     draft,
     plan: request.plan,
@@ -292,6 +297,8 @@ export async function writeExecutiveReportDraft({
       istemSurumu: request.promptVersion,
       // İsteğe bağlı 4I-D editoryal plan alanı kullanıldıysa sürümü ayrıca kayda geçer (varsayılan istem değişmez).
       editoryalSurumu: request.plan.editoryal ? REPORT_EDITORIAL_PROMPT_EXTENSION : null,
+      // 4I-E1: ek kaynak plan alanı ve kuralları kullanıldıysa sürümü (kaynaksız istem değişmez).
+      ekKaynakSurumu: sourceSnapshot ? REPORT_SOURCE_PROMPT_EXTENSION : null,
       profil: request.profile,
       yapilandirilanModel: identity.configured,
       bildirilenModel: identity.reported,

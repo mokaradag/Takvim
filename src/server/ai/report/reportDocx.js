@@ -8,6 +8,7 @@ import {
 import { reportDraftMatchesPlan, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
 import { reportAppendixAvailable, reportApprovalNote, studioPersonScopeName } from '../../../domain/ai/report/reportStudioConfig.js';
 import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSectionPlan.js';
+import { REPORT_SOURCE_LIMITS, REPORT_SOURCE_SCHEMA } from '../../../domain/ai/report/reportSources.js';
 import { RICH_TEXT_BLOCK_TYPES, RICH_TEXT_LIMITS, RICH_TEXT_MARKS } from '../../../domain/ai/report/reportRichText.js';
 import {
   ORGANIZATION_PATH_SEPARATOR, UNASSIGNED_DIRECTORATE, UNASSIGNED_DIRECTORATE_LABEL
@@ -505,7 +506,43 @@ function requireOptions(options, style, plan) {
   if (!Array.isArray(edited) || edited.some((id) => typeof id !== 'string' || !planIds.has(id)) || new Set(edited).size !== edited.length) {
     fail(REPORT_DOCX_ERROR_CODES.INPUT, 'duzenlenen_bolumler');
   }
-  return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited] };
+  // 4I-E1: ek kaynakların içeriksiz özeti; verilmezse belge bugünküyle birebir aynıdır.
+  const ekKaynaklar = raw.ekKaynaklar === undefined || raw.ekKaynaklar === null ? null : requireSourceSummary(raw.ekKaynaklar);
+  return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar };
+}
+
+const SOURCE_SUMMARY_KEYS = Object.freeze(['docx', 'ekBilgi', 'islenmeyenIcerik', 'pdf', 'xlsx']);
+
+function requireSourceSummary(value) {
+  if (!isPlainObject(value) || Object.keys(value).sort().join(',') !== SOURCE_SUMMARY_KEYS.join(',')) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
+  const counts = ['docx', 'pdf', 'xlsx'].map((type) => value[type]);
+  if (counts.some((count) => !Number.isSafeInteger(count) || count < 0 || count > REPORT_SOURCE_LIMITS.maxDocuments)
+    || counts.reduce((sum, count) => sum + count, 0) > REPORT_SOURCE_LIMITS.maxDocuments
+    || typeof value.ekBilgi !== 'boolean' || typeof value.islenmeyenIcerik !== 'boolean'
+    || (!value.ekBilgi && counts.every((count) => count === 0))) {
+    fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
+  }
+  return Object.freeze({ docx: value.docx, pdf: value.pdf, xlsx: value.xlsx, ekBilgi: value.ekBilgi, islenmeyenIcerik: value.islenmeyenIcerik });
+}
+
+/**
+ * Kaynak notunun ek kaynak cümleleri: kaynakların türü ve sayısı, Rota kaydı olmadıkları ve görsellerin analiz
+ * edilmediği açıkça yazılır. Dosya adı ve içerik belgeye yazılmaz.
+ */
+function supplementarySourceSentences(summary) {
+  const parts = [
+    summary.docx ? `${NUMBER.format(summary.docx)} Word belgesi` : null,
+    summary.pdf ? `${NUMBER.format(summary.pdf)} PDF belgesi` : null,
+    summary.xlsx ? `${NUMBER.format(summary.xlsx)} Excel çalışma kitabı` : null,
+    summary.ekBilgi ? 'yöneticinin ek bilgi notu' : null
+  ].filter(Boolean);
+  const documents = summary.docx + summary.pdf + summary.xlsx;
+  const sentences = [`Rapor ayrıca yöneticinin sağladığı ek kaynaklarla desteklenmiştir: ${LIST.format(parts)}.`];
+  sentences.push(documents
+    ? 'Bu kaynaklar doğrulanmış Rota kaydı değildir; yalnızca metin ve tablo içerikleri bu rapor için geçici olarak işlenmiş, belgelerdeki görseller, grafikler, diyagramlar ve taranmış sayfalar analiz edilmemiştir.'
+    : 'Ek bilgi notu doğrulanmış Rota kaydı değildir.');
+  if (summary.islenmeyenIcerik) sentences.push('Ek belgelerin işlenmeyen ya da dışarıda bırakılan bölümleri inceleme sırasında yöneticiye uyarı olarak gösterilmiştir.');
+  return sentences;
 }
 
 // ------------------------------------------------------------------ şablon blokları
@@ -1454,6 +1491,7 @@ function sourceNote(pkg, facts, projectCodes, options = {}) {
     }
   }
   if (projectCodes) sentences.push(`Seçili proje kodları: ${projectCodes}.`);
+  if (options.ekKaynaklar) sentences.push(...supplementarySourceSentences(options.ekKaynaklar));
   return sentences.join(' ');
 }
 
@@ -2057,7 +2095,13 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ['BilginGorselTercihi', options.gorseller],
     ['BilginOnayAni', options.onayAni ?? 'yok'],
     ['BilginTaslakSurumu', options.taslakSurumu ? String(options.taslakSurumu) : 'yok'],
-    ['BilginGorevSecimi', taskSelectionProperty(pkg)]
+    ['BilginGorevSecimi', taskSelectionProperty(pkg)],
+    // 4I-E1: ek kaynak özellikleri yalnızca kaynak kullanıldığında yazılır (içeriksiz sayımlar).
+    ...(options.ekKaynaklar ? [
+      ['BilginEkKaynakSemaSurumu', REPORT_SOURCE_SCHEMA],
+      ['BilginEkKaynakBelgeleri', `docx=${options.ekKaynaklar.docx};pdf=${options.ekKaynaklar.pdf};xlsx=${options.ekKaynaklar.xlsx}`],
+      ['BilginEkKaynakEkBilgi', options.ekKaynaklar.ekBilgi ? 'var' : 'yok']
+    ] : [])
   ];
   const replaced = new Map([
     ['[Content_Types].xml', Buffer.from(contentTypesXml(types))],

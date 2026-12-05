@@ -27,6 +27,7 @@ import {
   studioErrorTitle
 } from './studioModel.js';
 import { StudioConfigure } from './StudioConfigure.jsx';
+import { EMPTY_STUDIO_SOURCES, studioSourceNoteError, studioSourceRequest } from './StudioSources.jsx';
 import { StudioGenerating } from './StudioGenerating.jsx';
 import { StudioReview } from './StudioReview.jsx';
 import { StudioDownload } from './StudioDownload.jsx';
@@ -155,6 +156,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     ? { ton: 'bilgi', baslik: 'Önceki üretimin sonucu bekleniyor', metin: 'Önceki üretimde sunucunun kabul ettiği taslağı denetleyebilirsiniz.',
       draftId: rememberedGeneration.id } : null);
   const [generation, setGeneration] = useState(null);
+  // 4I-E1: ek kaynak seçimi (oturum kimliği ve ek bilgi); içerik tarayıcıda saklanmaz.
+  const [sources, setSources] = useState(EMPTY_STUDIO_SOURCES);
   const [saveState, renderSaveState] = useState(EMPTY_SAVE_STATE);
   const [clock, setClock] = useState(() => ({ wall: Date.now(), elapsed: performance.now() }));
   const now = clock.wall;
@@ -562,7 +565,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const check = preflightStudioConfig(config, { now: new Date(now) });
     if (generationRef.current || preparingGeneration.current || discardRef.current || restoreRef.current) return;
     const request = ++stageRequest.current;
-    if (!check.ok || !options.data?.modeller?.some((model) => model.kimlik === config.yazim.model)) {
+    const sourcesOpen = options.data?.kaynaklar?.durum === 'acik';
+    if (!check.ok || !options.data?.modeller?.some((model) => model.kimlik === config.yazim.model)
+      || (sourcesOpen && (sources.yukleniyor || studioSourceNoteError(sources.ekBilgi)))) {
       setStage('yapilandir');
       return;
     }
@@ -597,6 +602,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     let acceptedId = null;
     let result = await streamStudioGeneration(submitted, {
       signal: controller.signal,
+      sources: sourcesOpen ? studioSourceRequest(sources) : null,
       onAccepted: (id) => {
         if (request !== stageRequest.current || ownerRef.current !== owner) return;
         acceptedId = id;
@@ -658,7 +664,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     setGeneration(null);
     setStage('duzenle');
     announce('Rapor taslağı hazır. Düzenleme aşamasındasınız.');
-  }, [config, now, options.data, adoptDraft, announce, flushSave, markInvalid, owner, ownerRef]);
+  }, [config, now, options.data, sources, adoptDraft, announce, flushSave, markInvalid, owner, ownerRef]);
 
   const cancelGeneration = useCallback(() => generationRef.current?.abort(), []);
 
@@ -1039,6 +1045,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     <div className="ers-stage">
       {stage === 'yapilandir' && <StudioConfigure options={options.data} config={config} onChange={changeConfig}
         onPreset={applyPreset} onGenerate={generate} busy={withdrawing} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
+        sources={sources} onSourcesChange={setSources}
         onResume={(event) => goTo('duzenle', event?.currentTarget)} />}
       {stage === 'olustur' && generation && <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} options={options.data} />}
       {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}

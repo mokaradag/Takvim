@@ -243,6 +243,13 @@ export function studioErrorTitle(code) {
     case 'AI_PROVIDER_UNAVAILABLE': return 'Yapay zekâ hizmetine ulaşılamıyor';
     case 'AI_PROVIDER_RESPONSE_INVALID': return 'Model geçerli bir taslak üretemedi';
     case 'AUTHORIZATION_CHANGED': return 'Yetki kapsamı değişti';
+    case 'STUDIO_SOURCES_TOO_LARGE': return 'Ek kaynaklar çok büyük';
+    case 'STUDIO_SOURCES_INVALID': return 'Ek kaynaklar hazırlanamadı';
+    case 'SOURCE_SESSION_EXPIRED':
+    case 'SOURCE_SESSION_NOT_FOUND': return 'Ek kaynakların süresi doldu';
+    case 'SOURCE_NOTE_INVALID': return 'Ek bilgi geçersiz';
+    case 'SOURCE_BUSY': return 'Belge işleniyor';
+    case 'SOURCES_DISABLED': return 'Ek kaynaklar etkin değil';
     default: return 'İşlem tamamlanamadı';
   }
 }

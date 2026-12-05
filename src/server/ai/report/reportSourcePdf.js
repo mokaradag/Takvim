@@ -1,0 +1,1230 @@
+import 'server-only';
+import { constants as zlibConstants, inflateSync } from 'node:zlib';
+import { REPORT_SOURCE_LIMITS } from '../../../domain/ai/report/reportSources.js';
+import { cleanExtractedText, ReportSourceError, splitLines, yieldToEventLoop } from './reportSourceErrors.js';
+
+/**
+ * Bilgin Aşama 4I-E1 — metin tabanlı PDF'ten sınırlı metin çıkarımı (harici kitaplık ya da hizmet kullanılmaz).
+ *
+ * Desteklenen alt küme: çapraz başvuru tabloları ve akışları (önceki sürüm zinciri dahil), nesne akışları, Flate
+ * (PNG/TIFF öngörücüleriyle), ASCIIHex, ASCII85, LZW ve RunLength süzgeçleri, sayfa ağacı ve kalıtılan kaynaklar,
+ * metin işleçleri, iç içe form nesneleri (derinlik sınırlı), ToUnicode eşlemeleri ve standart/Differences kodlamaları.
+ * Şifrelenmiş PDF reddedilir. Görsel, taranmış sayfa, form alanı ve açıklamalar incelenmez; bildirilir. Metni
+ * olmayan ya da karakter sınıfı oranına göre okunamayan sayfa "okunamayan" sayılır; sayfa düzeyinde köken tutulur.
+ * Bozuk çapraz başvuruda nesneler dosya taranarak bulunur. Bütün döngüler süre, bayt ve sayı sınırlıdır.
+ */
+
+const LIMITS = Object.freeze({
+  maxObjects: 200000,
+  maxStreamBytes: 24 * 1024 * 1024,
+  maxDecodedBytes: 160 * 1024 * 1024,
+  maxXrefSections: 64,
+  maxDepth: 48,
+  maxFormDepth: 4,
+  maxFormsPerPage: 256,
+  maxTokensPerDocument: 8_000_000,
+  maxCMapEntries: 120000,
+  unreadableRatio: 0.25
+});
+
+class PdfRef {
+  constructor(num, gen) {
+    this.num = num;
+    this.gen = gen;
+  }
+}
+class PdfName {
+  constructor(value) {
+    this.v = value;
+  }
+}
+class PdfStream {
+  constructor(dict, data) {
+    this.dict = dict;
+    this.data = data;
+  }
+}
+class NotDecodable extends Error {}
+
+const corrupt = () => new ReportSourceError('SOURCE_CORRUPT');
+const tooComplex = () => new ReportSourceError('SOURCE_TOO_COMPLEX');
+
+// ------------------------------------------------------------------ sözcük çözümleyici
+
+const isWhite = (b) => b === 0x20 || b === 0x0a || b === 0x0d || b === 0x09 || b === 0x0c || b === 0x00;
+const isDelim = (b) => b === 0x28 || b === 0x29 || b === 0x3c || b === 0x3e || b === 0x5b || b === 0x5d || b === 0x7b || b === 0x7d || b === 0x2f || b === 0x25;
+const hexValue = (b) => (b >= 0x30 && b <= 0x39 ? b - 0x30 : (b >= 0x41 && b <= 0x46 ? b - 55 : (b >= 0x61 && b <= 0x66 ? b - 87 : -1)));
+
+class Lexer {
+  constructor(buffer, position = 0, end = buffer.length) {
+    this.buf = buffer;
+    this.pos = position;
+    this.end = end;
+  }
+
+  skip() {
+    const { buf } = this;
+    while (this.pos < this.end) {
+      const b = buf[this.pos];
+      if (isWhite(b)) this.pos += 1;
+      else if (b === 0x25) {
+        while (this.pos < this.end && buf[this.pos] !== 0x0a && buf[this.pos] !== 0x0d) this.pos += 1;
+      } else break;
+    }
+  }
+
+  next() {
+    this.skip();
+    const { buf } = this;
+    if (this.pos >= this.end) return { t: 'eof' };
+    const b = buf[this.pos];
+    if (b === 0x5b || b === 0x5d || b === 0x7b || b === 0x7d) {
+      this.pos += 1;
+      return { t: String.fromCharCode(b) };
+    }
+    if (b === 0x3c) {
+      if (buf[this.pos + 1] === 0x3c) {
+        this.pos += 2;
+        return { t: '<<' };
+      }
+      return { t: 'str', v: this.hexString() };
+    }
+    if (b === 0x3e) {
+      if (buf[this.pos + 1] === 0x3e) {
+        this.pos += 2;
+        return { t: '>>' };
+      }
+      this.pos += 1;
+      return { t: 'kw', v: '>' };
+    }
+    if (b === 0x28) return { t: 'str', v: this.literalString() };
+    if (b === 0x2f) return { t: 'name', v: this.name() };
+    const start = this.pos;
+    while (this.pos < this.end && !isWhite(buf[this.pos]) && !isDelim(buf[this.pos])) this.pos += 1;
+    if (this.pos === start) {
+      this.pos += 1;
+      return { t: 'kw', v: String.fromCharCode(b) };
+    }
+    const word = buf.latin1Slice(start, this.pos);
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/u.test(word)) return { t: 'num', v: Number(word) };
+    return { t: 'kw', v: word };
+  }
+
+  name() {
+    const { buf } = this;
+    this.pos += 1;
+    const bytes = [];
+    while (this.pos < this.end && !isWhite(buf[this.pos]) && !isDelim(buf[this.pos])) {
+      const b = buf[this.pos];
+      if (b === 0x23 && hexValue(buf[this.pos + 1]) >= 0 && hexValue(buf[this.pos + 2]) >= 0) {
+        bytes.push(hexValue(buf[this.pos + 1]) * 16 + hexValue(buf[this.pos + 2]));
+        this.pos += 3;
+      } else {
+        bytes.push(b);
+        this.pos += 1;
+      }
+    }
+    return Buffer.from(bytes).latin1Slice();
+  }
+
+  hexString() {
+    const { buf } = this;
+    this.pos += 1;
+    const bytes = [];
+    let high = -1;
+    while (this.pos < this.end && buf[this.pos] !== 0x3e) {
+      const value = hexValue(buf[this.pos]);
+      this.pos += 1;
+      if (value < 0) continue;
+      if (high < 0) high = value;
+      else {
+        bytes.push(high * 16 + value);
+        high = -1;
+      }
+    }
+    if (high >= 0) bytes.push(high * 16);
+    this.pos += 1;
+    return Buffer.from(bytes);
+  }
+
+  literalString() {
+    const { buf } = this;
+    this.pos += 1;
+    const bytes = [];
+    let depth = 1;
+    while (this.pos < this.end) {
+      const b = buf[this.pos];
+      this.pos += 1;
+      if (b === 0x5c) {
+        const c = buf[this.pos];
+        this.pos += 1;
+        switch (c) {
+          case 0x6e: bytes.push(0x0a); break;
+          case 0x72: bytes.push(0x0d); break;
+          case 0x74: bytes.push(0x09); break;
+          case 0x62: bytes.push(0x08); break;
+          case 0x66: bytes.push(0x0c); break;
+          case 0x0d:
+            if (buf[this.pos] === 0x0a) this.pos += 1;
+            break;
+          case 0x0a: break;
+          default:
+            if (c >= 0x30 && c <= 0x37) {
+              let value = c - 0x30;
+              for (let index = 0; index < 2 && buf[this.pos] >= 0x30 && buf[this.pos] <= 0x37; index += 1) {
+                value = value * 8 + (buf[this.pos] - 0x30);
+                this.pos += 1;
+              }
+              bytes.push(value & 0xff);
+            } else if (c !== undefined) bytes.push(c);
+        }
+        continue;
+      }
+      if (b === 0x28) depth += 1;
+      if (b === 0x29) {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+      bytes.push(b);
+    }
+    return Buffer.from(bytes);
+  }
+}
+
+function parseObject(lexer, token = lexer.next(), depth = 0) {
+  if (depth > LIMITS.maxDepth) throw tooComplex();
+  switch (token.t) {
+    case 'num': {
+      if (Number.isInteger(token.v) && token.v >= 0) {
+        const saved = lexer.pos;
+        const second = lexer.next();
+        if (second.t === 'num' && Number.isInteger(second.v) && second.v >= 0) {
+          const third = lexer.next();
+          if (third.t === 'kw' && third.v === 'R') return new PdfRef(token.v, second.v);
+        }
+        lexer.pos = saved;
+      }
+      return token.v;
+    }
+    case 'name':
+      return new PdfName(token.v);
+    case 'str':
+      return token.v;
+    case '[': {
+      const list = [];
+      for (;;) {
+        const next = lexer.next();
+        if (next.t === ']' || next.t === 'eof') return list;
+        list.push(parseObject(lexer, next, depth + 1));
+      }
+    }
+    case '<<': {
+      const dict = new Map();
+      for (;;) {
+        const key = lexer.next();
+        if (key.t === '>>' || key.t === 'eof') return dict;
+        if (key.t !== 'name') continue;
+        const value = lexer.next();
+        if (value.t === '>>') {
+          dict.set(key.v, null);
+          return dict;
+        }
+        dict.set(key.v, parseObject(lexer, value, depth + 1));
+      }
+    }
+    case 'kw':
+      if (token.v === 'true') return true;
+      if (token.v === 'false') return false;
+      return null;
+    default:
+      return null;
+  }
+}
+
+const nameOf = (value) => (value instanceof PdfName ? value.v : null);
+
+// ------------------------------------------------------------------ süzgeçler
+
+function pngUnpredict(data, columns, colors, bits) {
+  const bpp = Math.max(1, Math.ceil((colors * bits) / 8));
+  const rowLength = Math.ceil((columns * colors * bits) / 8);
+  const rows = Math.floor(data.length / (rowLength + 1));
+  const out = Buffer.alloc(rows * rowLength);
+  let previous = Buffer.alloc(rowLength);
+  for (let row = 0; row < rows; row += 1) {
+    const type = data[row * (rowLength + 1)];
+    const line = data.subarray(row * (rowLength + 1) + 1, (row + 1) * (rowLength + 1));
+    const current = out.subarray(row * rowLength, (row + 1) * rowLength);
+    for (let index = 0; index < rowLength; index += 1) {
+      const left = index >= bpp ? current[index - bpp] : 0;
+      const up = previous[index];
+      const upLeft = index >= bpp ? previous[index - bpp] : 0;
+      let value = line[index];
+      if (type === 1) value += left;
+      else if (type === 2) value += up;
+      else if (type === 3) value += (left + up) >> 1;
+      else if (type === 4) {
+        const p = left + up - upLeft;
+        const pa = Math.abs(p - left);
+        const pb = Math.abs(p - up);
+        const pc = Math.abs(p - upLeft);
+        value += pa <= pb && pa <= pc ? left : (pb <= pc ? up : upLeft);
+      }
+      current[index] = value & 0xff;
+    }
+    previous = current;
+  }
+  return out;
+}
+
+function tiffUnpredict(data, columns, colors) {
+  const out = Buffer.from(data);
+  const rowLength = columns * colors;
+  for (let start = 0; start + rowLength <= out.length; start += rowLength) {
+    for (let index = colors; index < rowLength; index += 1) out[start + index] = (out[start + index] + out[start + index - colors]) & 0xff;
+  }
+  return out;
+}
+
+function asciiHex(data) {
+  return new Lexer(Buffer.concat([Buffer.from('<'), data.subarray(0, data.indexOf(0x3e) >= 0 ? data.indexOf(0x3e) : data.length), Buffer.from('>')])).hexString();
+}
+
+function ascii85(data, limit) {
+  const out = [];
+  let group = [];
+  for (let index = 0; index < data.length; index += 1) {
+    const b = data[index];
+    if (isWhite(b)) continue;
+    if (b === 0x7e) break;
+    if (b === 0x7a && group.length === 0) {
+      out.push(0, 0, 0, 0);
+    } else {
+      if (b < 0x21 || b > 0x75) throw new NotDecodable();
+      group.push(b - 33);
+      if (group.length === 5) {
+        let value = 0;
+        for (const digit of group) value = value * 85 + digit;
+        out.push((value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff);
+        group = [];
+      }
+    }
+    if (out.length > limit) throw tooComplex();
+  }
+  if (group.length > 1) {
+    const count = group.length;
+    while (group.length < 5) group.push(84);
+    let value = 0;
+    for (const digit of group) value = value * 85 + digit;
+    const bytes = [(value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
+    out.push(...bytes.slice(0, count - 1));
+  }
+  return Buffer.from(out);
+}
+
+function lzw(data, earlyChange, limit) {
+  const out = [];
+  let table = [];
+  const reset = () => {
+    table = [];
+    for (let index = 0; index < 256; index += 1) table.push([index]);
+    table.push(null, null);
+  };
+  reset();
+  let codeLength = 9;
+  let buffer = 0;
+  let bits = 0;
+  let previous = null;
+  for (let index = 0; index < data.length; index += 1) {
+    buffer = (buffer << 8) | data[index];
+    bits += 8;
+    while (bits >= codeLength) {
+      const code = (buffer >> (bits - codeLength)) & ((1 << codeLength) - 1);
+      bits -= codeLength;
+      if (code === 256) {
+        reset();
+        codeLength = 9;
+        previous = null;
+        continue;
+      }
+      if (code === 257) return Buffer.from(out);
+      let entry;
+      if (code < table.length && table[code]) entry = table[code];
+      else if (code === table.length && previous) entry = [...previous, previous[0]];
+      else throw new NotDecodable();
+      out.push(...entry);
+      if (out.length > limit) throw tooComplex();
+      if (previous) table.push([...previous, entry[0]]);
+      previous = entry;
+      const threshold = table.length + earlyChange;
+      if (threshold >= 4096) codeLength = 12;
+      else if (threshold >= 2048) codeLength = 12;
+      else if (threshold >= 1024) codeLength = 11;
+      else if (threshold >= 512) codeLength = 10;
+    }
+  }
+  return Buffer.from(out);
+}
+
+function runLength(data, limit) {
+  const out = [];
+  let index = 0;
+  while (index < data.length) {
+    const length = data[index];
+    index += 1;
+    if (length === 128) break;
+    if (length < 128) {
+      for (let copy = 0; copy <= length && index < data.length; copy += 1) out.push(data[index++]);
+    } else {
+      const value = data[index++];
+      for (let copy = 0; copy < 257 - length; copy += 1) out.push(value);
+    }
+    if (out.length > limit) throw tooComplex();
+  }
+  return Buffer.from(out);
+}
+
+// ------------------------------------------------------------------ belge
+
+class PdfDocument {
+  constructor(buffer, checkpoint) {
+    this.buf = buffer;
+    this.checkpoint = checkpoint;
+    this.entries = new Map();
+    this.cache = new Map();
+    this.loading = new Set();
+    this.objectStreams = new Map();
+    this.trailer = new Map();
+    this.decoded = 0;
+    this.loaded = 0;
+  }
+
+  load() {
+    const tail = this.buf.latin1Slice(Math.max(0, this.buf.length - 4096));
+    const marker = tail.lastIndexOf('startxref');
+    let ok = false;
+    if (marker >= 0) {
+      const offset = Number(/startxref\s+(\d+)/u.exec(tail.slice(marker))?.[1]);
+      try {
+        ok = Number.isSafeInteger(offset) && this.readXref(offset, new Set());
+      } catch (error) {
+        if (error instanceof ReportSourceError && error.code !== 'SOURCE_CORRUPT') throw error;
+        ok = false;
+      }
+    }
+    if (!ok || !this.trailer.get('Root')) this.scan();
+    if (this.trailer.has('Encrypt')) throw new ReportSourceError('SOURCE_ENCRYPTED_PDF');
+  }
+
+  readXref(offset, visited) {
+    if (visited.has(offset) || visited.size >= LIMITS.maxXrefSections || offset < 0 || offset >= this.buf.length) return visited.size > 0;
+    visited.add(offset);
+    const lexer = new Lexer(this.buf, offset);
+    const first = lexer.next();
+    let trailer;
+    if (first.t === 'kw' && first.v === 'xref') {
+      for (;;) {
+        const saved = lexer.pos;
+        const start = lexer.next();
+        if (start.t === 'kw' && start.v === 'trailer') break;
+        const count = lexer.next();
+        if (start.t !== 'num' || count.t !== 'num' || count.v < 0 || count.v > LIMITS.maxObjects) {
+          lexer.pos = saved;
+          return false;
+        }
+        for (let index = 0; index < count.v; index += 1) {
+          const position = lexer.next();
+          const generation = lexer.next();
+          const kind = lexer.next();
+          if (position.t !== 'num' || generation.t !== 'num' || kind.t !== 'kw') return false;
+          const num = start.v + index;
+          if (kind.v === 'n' && !this.entries.has(num) && position.v > 0) this.entries.set(num, { type: 1, offset: position.v });
+          else if (!this.entries.has(num)) this.entries.set(num, { type: 0 });
+        }
+      }
+      trailer = parseObject(lexer);
+      if (!(trailer instanceof Map)) return false;
+      const stream = trailer.get('XRefStm');
+      if (Number.isSafeInteger(stream)) this.readXref(stream, visited);
+    } else if (first.t === 'num') {
+      lexer.next();
+      const keyword = lexer.next();
+      if (keyword.t !== 'kw' || keyword.v !== 'obj') return false;
+      const object = this.parseIndirect(offset);
+      if (!(object instanceof PdfStream) || nameOf(object.dict.get('Type')) !== 'XRef') return false;
+      trailer = object.dict;
+      this.readXrefStream(object);
+    } else {
+      return false;
+    }
+    for (const [key, value] of trailer) if (!this.trailer.has(key)) this.trailer.set(key, value);
+    const previous = trailer.get('Prev');
+    if (Number.isSafeInteger(previous)) this.readXref(previous, visited);
+    return true;
+  }
+
+  readXrefStream(stream) {
+    const widths = stream.dict.get('W');
+    if (!Array.isArray(widths) || widths.length !== 3 || !widths.every((width) => Number.isInteger(width) && width >= 0 && width <= 8)) throw corrupt();
+    const size = stream.dict.get('Size');
+    const index = Array.isArray(stream.dict.get('Index')) ? stream.dict.get('Index') : [0, size];
+    const data = this.decode(stream);
+    const rowLength = widths[0] + widths[1] + widths[2];
+    if (rowLength === 0) throw corrupt();
+    let position = 0;
+    const field = (width, fallback) => {
+      if (width === 0) return fallback;
+      let value = 0;
+      for (let byte = 0; byte < width; byte += 1) value = value * 256 + data[position++];
+      return value;
+    };
+    for (let pair = 0; pair + 1 < index.length; pair += 2) {
+      const start = index[pair];
+      const count = index[pair + 1];
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count) || count < 0 || count > LIMITS.maxObjects) throw corrupt();
+      for (let item = 0; item < count && position + rowLength <= data.length; item += 1) {
+        const type = field(widths[0], 1);
+        const second = field(widths[1], 0);
+        const third = field(widths[2], 0);
+        const num = start + item;
+        if (this.entries.has(num)) continue;
+        if (type === 1) this.entries.set(num, { type: 1, offset: second });
+        else if (type === 2) this.entries.set(num, { type: 2, stream: second, index: third });
+        else this.entries.set(num, { type: 0 });
+      }
+    }
+  }
+
+  /** Bozuk çapraz başvuruda nesne başlıkları ve son sürüm kuyruğu dosya taranarak bulunur. */
+  scan() {
+    this.entries = new Map();
+    this.cache = new Map();
+    const text = this.buf.latin1Slice();
+    const pattern = /(?:^|[\r\n\s])(\d{1,10})\s+(\d{1,5})\s+obj\b/gu;
+    let match;
+    let count = 0;
+    while ((match = pattern.exec(text))) {
+      count += 1;
+      if (count > LIMITS.maxObjects) throw tooComplex();
+      const offset = match.index + match[0].indexOf(match[1]);
+      this.entries.set(Number(match[1]), { type: 1, offset });
+    }
+    const trailers = [...text.matchAll(/trailer\s*<</gu)];
+    for (const found of trailers.reverse()) {
+      const dict = parseObject(new Lexer(this.buf, found.index + 7));
+      if (dict instanceof Map) for (const [key, value] of dict) if (!this.trailer.has(key)) this.trailer.set(key, value);
+    }
+    // Akış biçimli çapraz başvurular: nesne akışlarındaki nesneler ve kök buradan bulunur.
+    let visitedObjects = 0;
+    for (const [num, entry] of [...this.entries]) {
+      if (entry.type !== 1) continue;
+      visitedObjects += 1;
+      if (visitedObjects % 2000 === 0) this.checkpoint();
+      let object;
+      try {
+        object = this.getObject(num);
+      } catch (error) {
+        if (error instanceof ReportSourceError && error.code === 'SOURCE_CORRUPT') continue;
+        throw error;
+      }
+      if (!(object instanceof PdfStream)) continue;
+      const type = nameOf(object.dict.get('Type'));
+      if (type === 'XRef') {
+        for (const [key, value] of object.dict) if (!this.trailer.has(key)) this.trailer.set(key, value);
+      } else if (type === 'ObjStm') {
+        const offsets = this.objectStreamOffsets(num, object);
+        offsets.forEach((_offset, index) => {
+          const contained = offsets.nums[index];
+          if (!this.entries.has(contained) || this.entries.get(contained).type !== 1) this.entries.set(contained, { type: 2, stream: num, index });
+        });
+      }
+    }
+    if (!this.trailer.get('Root')) {
+      for (const num of this.entries.keys()) {
+        let object;
+        try {
+          object = this.getObject(num);
+        } catch {
+          continue;
+        }
+        if (object instanceof Map && nameOf(object.get('Type')) === 'Catalog') {
+          this.trailer.set('Root', new PdfRef(num, 0));
+          break;
+        }
+      }
+    }
+    if (!this.trailer.get('Root')) throw corrupt();
+  }
+
+  parseIndirect(offset) {
+    const lexer = new Lexer(this.buf, offset);
+    const num = lexer.next();
+    const generation = lexer.next();
+    const keyword = lexer.next();
+    if (num.t !== 'num' || generation.t !== 'num' || keyword.t !== 'kw' || keyword.v !== 'obj') throw corrupt();
+    const value = parseObject(lexer);
+    if (!(value instanceof Map)) return value;
+    const saved = lexer.pos;
+    const next = lexer.next();
+    if (next.t !== 'kw' || next.v !== 'stream') {
+      lexer.pos = saved;
+      return value;
+    }
+    let start = lexer.pos;
+    if (this.buf[start] === 0x0d) start += 1;
+    if (this.buf[start] === 0x0a) start += 1;
+    let length = value.get('Length');
+    if (length instanceof PdfRef) {
+      try {
+        length = this.getObject(length.num);
+      } catch {
+        length = null;
+      }
+    }
+    let end = -1;
+    if (Number.isSafeInteger(length) && length >= 0 && start + length <= this.buf.length) {
+      const after = new Lexer(this.buf, start + length);
+      const word = after.next();
+      if (word.t === 'kw' && word.v === 'endstream') end = start + length;
+    }
+    if (end < 0) {
+      const found = this.buf.indexOf('endstream', start, 'latin1');
+      if (found < 0) throw corrupt();
+      end = found;
+      while (end > start && (this.buf[end - 1] === 0x0a || this.buf[end - 1] === 0x0d)) end -= 1;
+    }
+    if (end - start > LIMITS.maxStreamBytes) throw tooComplex();
+    return new PdfStream(value, this.buf.subarray(start, end));
+  }
+
+  objectStreamOffsets(num, stream) {
+    if (this.objectStreams.has(num)) return this.objectStreams.get(num);
+    const data = this.decode(stream);
+    const count = stream.dict.get('N');
+    const first = stream.dict.get('First');
+    if (!Number.isSafeInteger(count) || !Number.isSafeInteger(first) || count < 0 || count > LIMITS.maxObjects || first < 0 || first > data.length) throw corrupt();
+    const lexer = new Lexer(data, 0, first);
+    const offsets = [];
+    const nums = [];
+    for (let index = 0; index < count; index += 1) {
+      const objectNum = lexer.next();
+      const offset = lexer.next();
+      if (objectNum.t !== 'num' || offset.t !== 'num') break;
+      nums.push(objectNum.v);
+      offsets.push(first + offset.v);
+    }
+    offsets.nums = nums;
+    offsets.data = data;
+    this.objectStreams.set(num, offsets);
+    return offsets;
+  }
+
+  getObject(num) {
+    if (this.cache.has(num)) return this.cache.get(num);
+    if (this.loading.has(num)) throw corrupt();
+    const entry = this.entries.get(num);
+    if (!entry || entry.type === 0) return null;
+    this.loaded += 1;
+    if (this.loaded > LIMITS.maxObjects) throw tooComplex();
+    this.loading.add(num);
+    try {
+      let value;
+      if (entry.type === 1) {
+        value = this.parseIndirect(entry.offset);
+      } else {
+        const holder = this.getObject(entry.stream);
+        if (!(holder instanceof PdfStream)) throw corrupt();
+        const offsets = this.objectStreamOffsets(entry.stream, holder);
+        const offset = offsets[entry.index];
+        if (offset === undefined || offsets.nums[entry.index] !== num) throw corrupt();
+        value = parseObject(new Lexer(offsets.data, offset));
+      }
+      this.cache.set(num, value);
+      return value;
+    } finally {
+      this.loading.delete(num);
+    }
+  }
+
+  resolve(value, depth = 0) {
+    let current = value;
+    while (current instanceof PdfRef) {
+      if (depth > 16) throw corrupt();
+      current = this.getObject(current.num);
+      depth += 1;
+    }
+    return current;
+  }
+
+  dict(value) {
+    const resolved = this.resolve(value);
+    if (resolved instanceof Map) return resolved;
+    if (resolved instanceof PdfStream) return resolved.dict;
+    return null;
+  }
+
+  decode(stream) {
+    let data = stream.data;
+    const filters = [].concat(this.resolve(stream.dict.get('Filter')) ?? []).map((item) => nameOf(this.resolve(item)));
+    const params = [].concat(this.resolve(stream.dict.get('DecodeParms')) ?? []);
+    const remaining = () => Math.min(LIMITS.maxStreamBytes, LIMITS.maxDecodedBytes - this.decoded);
+    filters.forEach((filter, index) => {
+      const parms = this.dict(params[index]) ?? new Map();
+      switch (filter) {
+        case 'FlateDecode':
+        case 'Fl': {
+          try {
+            data = inflateSync(data, { maxOutputLength: Math.max(1, remaining()), finishFlush: zlibConstants.Z_SYNC_FLUSH });
+          } catch (error) {
+            if (error?.code === 'ERR_BUFFER_TOO_LARGE' || error instanceof RangeError) throw tooComplex();
+            throw new NotDecodable();
+          }
+          const predictor = parms.get('Predictor') ?? 1;
+          const columns = parms.get('Columns') ?? 1;
+          const colors = parms.get('Colors') ?? 1;
+          const bits = parms.get('BitsPerComponent') ?? 8;
+          if (![columns, colors, bits].every((value) => Number.isSafeInteger(value) && value > 0 && value <= 65536)) throw new NotDecodable();
+          if (predictor >= 10) data = pngUnpredict(data, columns, colors, bits);
+          else if (predictor === 2 && bits === 8) data = tiffUnpredict(data, columns, colors);
+          break;
+        }
+        case 'ASCIIHexDecode':
+        case 'AHx':
+          data = asciiHex(data);
+          break;
+        case 'ASCII85Decode':
+        case 'A85':
+          data = ascii85(data, remaining());
+          break;
+        case 'LZWDecode':
+        case 'LZW':
+          data = lzw(data, parms.get('EarlyChange') === 0 ? 0 : 1, remaining());
+          break;
+        case 'RunLengthDecode':
+        case 'RL':
+          data = runLength(data, remaining());
+          break;
+        default:
+          // Görüntü süzgeçleri (DCT, JPX, CCITT, JBIG2) ve şifre süzgeci metin taşımaz ya da desteklenmez.
+          throw new NotDecodable();
+      }
+    });
+    this.decoded += data.length;
+    if (this.decoded > LIMITS.maxDecodedBytes) throw tooComplex();
+    return data;
+  }
+}
+
+// ------------------------------------------------------------------ yazı tipleri ve kodlamalar
+
+const LATIN1_NAMES = ['space', 'exclamdown', 'cent', 'sterling', 'currency', 'yen', 'brokenbar', 'section', 'dieresis', 'copyright', 'ordfeminine',
+  'guillemotleft', 'logicalnot', 'hyphen', 'registered', 'macron', 'degree', 'plusminus', 'twosuperior', 'threesuperior', 'acute', 'mu', 'paragraph',
+  'periodcentered', 'cedilla', 'onesuperior', 'ordmasculine', 'guillemotright', 'onequarter', 'onehalf', 'threequarters', 'questiondown', 'Agrave',
+  'Aacute', 'Acircumflex', 'Atilde', 'Adieresis', 'Aring', 'AE', 'Ccedilla', 'Egrave', 'Eacute', 'Ecircumflex', 'Edieresis', 'Igrave', 'Iacute',
+  'Icircumflex', 'Idieresis', 'Eth', 'Ntilde', 'Ograve', 'Oacute', 'Ocircumflex', 'Otilde', 'Odieresis', 'multiply', 'Oslash', 'Ugrave', 'Uacute',
+  'Ucircumflex', 'Udieresis', 'Yacute', 'Thorn', 'germandbls', 'agrave', 'aacute', 'acircumflex', 'atilde', 'adieresis', 'aring', 'ae', 'ccedilla',
+  'egrave', 'eacute', 'ecircumflex', 'edieresis', 'igrave', 'iacute', 'icircumflex', 'idieresis', 'eth', 'ntilde', 'ograve', 'oacute', 'ocircumflex',
+  'otilde', 'odieresis', 'divide', 'oslash', 'ugrave', 'uacute', 'ucircumflex', 'udieresis', 'yacute', 'thorn', 'ydieresis'];
+const ASCII_NAMES = ['space', 'exclam', 'quotedbl', 'numbersign', 'dollar', 'percent', 'ampersand', 'quotesingle', 'parenleft', 'parenright', 'asterisk',
+  'plus', 'comma', 'hyphen', 'period', 'slash', 'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'colon', 'semicolon',
+  'less', 'equal', 'greater', 'question', 'at', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'bracketleft', 'backslash', 'bracketright', 'asciicircum', 'underscore',
+  'grave', ...'abcdefghijklmnopqrstuvwxyz', 'braceleft', 'bar', 'braceright', 'asciitilde'];
+const WIN_ANSI_HIGH = [0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017d, 0,
+  0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0, 0x017e, 0x0178];
+const GLYPHS = new Map([
+  ...ASCII_NAMES.map((name, index) => [name, 0x20 + index]),
+  ...LATIN1_NAMES.map((name, index) => [name, 0xa0 + index]),
+  ['nbspace', 0xa0], ['sfthyphen', 0xad], ['Gbreve', 0x011e], ['gbreve', 0x011f], ['Idotaccent', 0x0130], ['Idot', 0x0130], ['dotlessi', 0x0131],
+  ['Scedilla', 0x015e], ['scedilla', 0x015f], ['Scommaaccent', 0x0218], ['scommaaccent', 0x0219], ['Euro', 0x20ac], ['quotesinglbase', 0x201a],
+  ['florin', 0x0192], ['quotedblbase', 0x201e], ['ellipsis', 0x2026], ['dagger', 0x2020], ['daggerdbl', 0x2021], ['circumflex', 0x02c6],
+  ['perthousand', 0x2030], ['Scaron', 0x0160], ['guilsinglleft', 0x2039], ['OE', 0x0152], ['Zcaron', 0x017d], ['quoteleft', 0x2018],
+  ['quoteright', 0x2019], ['quotedblleft', 0x201c], ['quotedblright', 0x201d], ['bullet', 0x2022], ['endash', 0x2013], ['emdash', 0x2014],
+  ['tilde', 0x02dc], ['trademark', 0x2122], ['scaron', 0x0161], ['guilsinglright', 0x203a], ['oe', 0x0153], ['zcaron', 0x017e], ['Ydieresis', 0x0178],
+  ['minus', 0x2212], ['fraction', 0x2044], ['dotaccent', 0x02d9], ['breve', 0x02d8], ['ring', 0x02da], ['ogonek', 0x02db], ['caron', 0x02c7],
+  ['hungarumlaut', 0x02dd], ['Lslash', 0x0141], ['lslash', 0x0142]
+]);
+const LIGATURES = new Map([['fi', 'fi'], ['fl', 'fl'], ['ff', 'ff'], ['ffi', 'ffi'], ['ffl', 'ffl']]);
+
+function glyphToText(name) {
+  if (typeof name !== 'string') return null;
+  if (LIGATURES.has(name)) return LIGATURES.get(name);
+  const base = name.split('.')[0];
+  if (GLYPHS.has(base)) return String.fromCodePoint(GLYPHS.get(base));
+  let match = /^uni((?:[0-9A-F]{4})+)$/u.exec(base);
+  if (match) return match[1].match(/.{4}/gu).map((hex) => String.fromCharCode(parseInt(hex, 16))).join('').toWellFormed();
+  match = /^u([0-9A-F]{4,6})$/u.exec(base);
+  if (match) {
+    const code = parseInt(match[1], 16);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : null;
+  }
+  if (base.includes('_')) {
+    const parts = base.split('_').map(glyphToText);
+    return parts.every(Boolean) ? parts.join('') : null;
+  }
+  return null;
+}
+
+function baseEncoding(name) {
+  const table = new Array(256).fill(null);
+  for (let code = 0x20; code < 0x7f; code += 1) table[code] = String.fromCharCode(code);
+  if (name === 'StandardEncoding') {
+    table[0x27] = '’';
+    table[0x60] = '‘';
+    return table;
+  }
+  if (name === 'MacRomanEncoding') return table;
+  // WinAnsiEncoding (varsayılan): Windows-1252.
+  WIN_ANSI_HIGH.forEach((code, index) => { if (code) table[0x80 + index] = String.fromCharCode(code); });
+  for (let code = 0xa0; code <= 0xff; code += 1) table[code] = String.fromCharCode(code);
+  return table;
+}
+
+function utf16be(bytes) {
+  let text = '';
+  for (let index = 0; index + 1 < bytes.length; index += 2) text += String.fromCharCode((bytes[index] << 8) | bytes[index + 1]);
+  return text.toWellFormed();
+}
+
+function codeOf(bytes) {
+  let value = 0;
+  for (const byte of bytes) value = value * 256 + byte;
+  return value;
+}
+
+function parseToUnicode(data) {
+  const maps = new Map();
+  const spaces = [];
+  let entries = 0;
+  const put = (length, code, text) => {
+    entries += 1;
+    if (entries > LIMITS.maxCMapEntries) throw tooComplex();
+    if (!maps.has(length)) maps.set(length, new Map());
+    maps.get(length).set(code, text);
+  };
+  const lexer = new Lexer(data);
+  const operands = [];
+  for (;;) {
+    const token = lexer.next();
+    if (token.t === 'eof') break;
+    if (token.t === 'kw') {
+      if (token.v === 'endcodespacerange') {
+        for (let index = 0; index + 1 < operands.length; index += 2) {
+          if (Buffer.isBuffer(operands[index]) && Buffer.isBuffer(operands[index + 1])) {
+            spaces.push({ length: operands[index].length, low: codeOf(operands[index]), high: codeOf(operands[index + 1]) });
+          }
+        }
+      } else if (token.v === 'endbfchar') {
+        for (let index = 0; index + 1 < operands.length; index += 2) {
+          const source = operands[index];
+          const target = operands[index + 1];
+          if (!Buffer.isBuffer(source)) continue;
+          const text = Buffer.isBuffer(target) ? utf16be(target) : glyphToText(target instanceof PdfName ? target.v : null);
+          if (text !== null) put(source.length, codeOf(source), text);
+        }
+      } else if (token.v === 'endbfrange') {
+        for (let index = 0; index + 2 < operands.length; index += 3) {
+          const [low, high, target] = operands.slice(index, index + 3);
+          if (!Buffer.isBuffer(low) || !Buffer.isBuffer(high)) continue;
+          const start = codeOf(low);
+          const end = codeOf(high);
+          if (end < start || end - start > 65535) continue;
+          for (let code = start; code <= end; code += 1) {
+            if (Array.isArray(target)) {
+              const item = target[code - start];
+              if (Buffer.isBuffer(item)) put(low.length, code, utf16be(item));
+            } else if (Buffer.isBuffer(target) && target.length >= 2) {
+              const shifted = Buffer.from(target);
+              let carry = code - start;
+              for (let byte = shifted.length - 1; byte >= 0 && carry > 0; byte -= 1) {
+                const sum = shifted[byte] + carry;
+                shifted[byte] = sum & 0xff;
+                carry = sum >> 8;
+              }
+              put(low.length, code, utf16be(shifted));
+            }
+          }
+        }
+      }
+      operands.length = 0;
+      continue;
+    }
+    if (token.t === '[') operands.push(parseObject(lexer, token));
+    else if (token.t === 'str') operands.push(token.v);
+    else if (token.t === 'name') operands.push(new PdfName(token.v));
+    else if (token.t === 'num') operands.push(token.v);
+  }
+  return { maps, spaces };
+}
+
+class PdfFont {
+  constructor(doc, fontDict) {
+    const subtype = nameOf(fontDict.get('Subtype'));
+    this.composite = subtype === 'Type0';
+    this.toUnicode = null;
+    const unicodeStream = doc.resolve(fontDict.get('ToUnicode'));
+    if (unicodeStream instanceof PdfStream) {
+      try {
+        this.toUnicode = parseToUnicode(doc.decode(unicodeStream));
+      } catch (error) {
+        if (!(error instanceof NotDecodable)) throw error;
+      }
+    }
+    this.widths = new Map();
+    this.defaultWidth = 500;
+    if (this.composite) {
+      const encoding = nameOf(doc.resolve(fontDict.get('Encoding')));
+      this.identity = encoding === 'Identity-H' || encoding === 'Identity-V';
+      const descendant = doc.dict([].concat(doc.resolve(fontDict.get('DescendantFonts')) ?? [])[0]);
+      if (descendant) {
+        this.defaultWidth = typeof descendant.get('DW') === 'number' ? descendant.get('DW') : 1000;
+        const list = doc.resolve(descendant.get('W'));
+        if (Array.isArray(list)) {
+          for (let index = 0; index < list.length && this.widths.size < 65536;) {
+            const first = doc.resolve(list[index]);
+            const second = doc.resolve(list[index + 1]);
+            if (Array.isArray(second)) {
+              second.forEach((width, offset) => this.widths.set(first + offset, doc.resolve(width)));
+              index += 2;
+            } else {
+              const width = doc.resolve(list[index + 2]);
+              for (let code = first; code <= second && code - first < 65536; code += 1) this.widths.set(code, width);
+              index += 3;
+            }
+          }
+        }
+      }
+    } else {
+      const encoding = doc.resolve(fontDict.get('Encoding'));
+      const encodingDict = encoding instanceof Map ? encoding : null;
+      this.table = baseEncoding(nameOf(encoding) ?? nameOf(encodingDict?.get('BaseEncoding')) ?? (subtype === 'Type1' ? 'StandardEncoding' : 'WinAnsiEncoding'));
+      const differences = doc.resolve(encodingDict?.get('Differences'));
+      if (Array.isArray(differences)) {
+        let code = 0;
+        for (const item of differences) {
+          const value = doc.resolve(item);
+          if (typeof value === 'number') code = value;
+          else if (value instanceof PdfName) {
+            if (code >= 0 && code < 256) this.table[code] = glyphToText(value.v) ?? '�';
+            code += 1;
+          }
+        }
+      }
+      const firstChar = doc.resolve(fontDict.get('FirstChar'));
+      const widths = doc.resolve(fontDict.get('Widths'));
+      if (Number.isInteger(firstChar) && Array.isArray(widths)) widths.slice(0, 256).forEach((width, index) => this.widths.set(firstChar + index, doc.resolve(width)));
+      const matrix = doc.resolve(fontDict.get('FontMatrix'));
+      this.widthScale = subtype === 'Type3' && Array.isArray(matrix) && typeof matrix[0] === 'number' ? matrix[0] * 1000 : 1;
+    }
+  }
+
+  /** Bayt dizisini kodlara ayırır: `{ text, width }` (genişlik 1/1000 em). */
+  decode(bytes) {
+    const out = [];
+    let index = 0;
+    const spaces = this.toUnicode?.spaces ?? [];
+    while (index < bytes.length) {
+      let length = this.composite ? 2 : 1;
+      if (this.composite && spaces.length) {
+        length = 0;
+        for (let candidate = 1; candidate <= 4 && index + candidate <= bytes.length && !length; candidate += 1) {
+          const code = codeOf(bytes.subarray(index, index + candidate));
+          if (spaces.some((space) => space.length === candidate && code >= space.low && code <= space.high)) length = candidate;
+        }
+        if (!length) length = Math.min(2, bytes.length - index);
+      }
+      const code = codeOf(bytes.subarray(index, index + length));
+      index += length;
+      let text = this.toUnicode?.maps.get(length)?.get(code) ?? null;
+      if (text === null) text = this.composite ? '�' : (this.table[code] ?? '�');
+      const width = this.widths.get(code);
+      out.push({ text, width: (typeof width === 'number' ? width : this.defaultWidth) * (this.widthScale ?? 1), space: length === 1 && code === 32 });
+    }
+    return out;
+  }
+}
+
+// ------------------------------------------------------------------ içerik yorumlayıcısı
+
+function skipInlineImage(lexer) {
+  // BI … ID <ikili veri> EI: veri, ayraçla çevrili "EI" belirtecine kadar atlanır.
+  for (;;) {
+    const token = lexer.next();
+    if (token.t === 'eof') return;
+    if (token.t === 'kw' && token.v === 'ID') break;
+  }
+  const { buf } = lexer;
+  let position = lexer.pos + 1;
+  while (position + 1 < lexer.end) {
+    if (buf[position] === 0x45 && buf[position + 1] === 0x49 && isWhite(buf[position - 1]) && (position + 2 >= lexer.end || isWhite(buf[position + 2]))) {
+      lexer.pos = position + 2;
+      return;
+    }
+    position += 1;
+  }
+  lexer.pos = lexer.end;
+}
+
+class PageReader {
+  constructor(doc, state) {
+    this.doc = doc;
+    this.state = state;
+    this.fonts = new Map();
+    this.parts = [];
+    this.forms = 0;
+  }
+
+  font(resources, name) {
+    const fonts = this.doc.dict(resources?.get('Font'));
+    const reference = fonts?.get(name);
+    const key = reference instanceof PdfRef ? `r${reference.num}` : null;
+    if (key && this.state.fontCache.has(key)) return this.state.fontCache.get(key);
+    const dict = this.doc.dict(reference);
+    if (!dict) return null;
+    const font = new PdfFont(this.doc, dict);
+    if (key) this.state.fontCache.set(key, font);
+    return font;
+  }
+
+  newline() {
+    if (this.parts.length && this.parts.at(-1) !== '\n') this.parts.push('\n');
+  }
+
+  space() {
+    const last = this.parts.at(-1);
+    if (last && last !== '\n' && last !== ' ' && !last.endsWith(' ')) this.parts.push(' ');
+  }
+
+  run(data, resources, depth) {
+    const lexer = new Lexer(data);
+    const operands = [];
+    let font = null;
+    let size = 1;
+    let leading = 0;
+    let matrix = [1, 0, 0, 1, 0, 0];
+    let line = [1, 0, 0, 1, 0, 0];
+    let lastY = null;
+    let lastXEnd = null;
+    const moveTo = (next) => {
+      const y = next[5];
+      const x = next[4];
+      if (lastY !== null && Math.abs(y - lastY) > Math.max(1, Math.abs(size * next[3]) * 0.4)) this.newline();
+      else if (lastXEnd !== null && x - lastXEnd > Math.abs(size * next[0]) * 0.15) this.space();
+      lastY = y;
+      lastXEnd = x;
+      matrix = next;
+      line = next;
+    };
+    const show = (bytes) => {
+      if (!font || !Buffer.isBuffer(bytes)) return;
+      let advance = 0;
+      for (const glyph of font.decode(bytes)) {
+        this.parts.push(glyph.text);
+        advance += (glyph.width / 1000) * size;
+      }
+      lastXEnd = (lastXEnd ?? matrix[4]) + advance * matrix[0];
+      if (lastY === null) lastY = matrix[5];
+    };
+    for (;;) {
+      this.state.tokens += 1;
+      if (this.state.tokens > LIMITS.maxTokensPerDocument) throw tooComplex();
+      if ((this.state.tokens & 0xffff) === 0) this.state.checkpoint();
+      const token = lexer.next();
+      if (token.t === 'eof') break;
+      if (token.t !== 'kw') {
+        if (token.t === '[' || token.t === '<<') operands.push(parseObject(lexer, token));
+        else if (token.t === 'name') operands.push(new PdfName(token.v));
+        else if (token.t === 'num' || token.t === 'str') operands.push(token.v);
+        if (operands.length > 64) operands.splice(0, operands.length - 64);
+        continue;
+      }
+      const number = (index) => (typeof operands[index] === 'number' ? operands[index] : 0);
+      switch (token.v) {
+        case 'BT':
+          matrix = [1, 0, 0, 1, 0, 0];
+          line = [1, 0, 0, 1, 0, 0];
+          lastXEnd = null;
+          break;
+        case 'Tf':
+          font = operands[0] instanceof PdfName ? this.font(resources, operands[0].v) : null;
+          size = number(1) || 1;
+          break;
+        case 'TL':
+          leading = number(0);
+          break;
+        case 'Td':
+        case 'TD': {
+          const tx = number(0);
+          const ty = number(1);
+          if (token.v === 'TD') leading = -ty;
+          moveTo([line[0], line[1], line[2], line[3], line[4] + tx * line[0] + ty * line[2], line[5] + tx * line[1] + ty * line[3]]);
+          break;
+        }
+        case 'Tm':
+          moveTo([number(0), number(1), number(2), number(3), number(4), number(5)]);
+          break;
+        case 'T*':
+          moveTo([line[0], line[1], line[2], line[3], line[4] - leading * line[2], line[5] - leading * line[3]]);
+          this.newline();
+          break;
+        case 'Tj':
+          show(operands[0]);
+          break;
+        case "'":
+          moveTo([line[0], line[1], line[2], line[3], line[4] - leading * line[2], line[5] - leading * line[3]]);
+          this.newline();
+          show(operands[0]);
+          break;
+        case '"':
+          moveTo([line[0], line[1], line[2], line[3], line[4] - leading * line[2], line[5] - leading * line[3]]);
+          this.newline();
+          show(operands[2]);
+          break;
+        case 'TJ':
+          if (Array.isArray(operands[0])) {
+            for (const item of operands[0]) {
+              if (typeof item === 'number') {
+                lastXEnd = (lastXEnd ?? matrix[4]) - (item / 1000) * size * matrix[0];
+                if (item < -180) this.space();
+              } else show(item);
+            }
+          }
+          break;
+        case 'Do': {
+          const name = operands[0] instanceof PdfName ? operands[0].v : null;
+          const object = name ? this.doc.resolve(this.doc.dict(resources?.get('XObject'))?.get(name)) : null;
+          if (!(object instanceof PdfStream)) break;
+          const subtype = nameOf(object.dict.get('Subtype'));
+          if (subtype === 'Image') this.state.images += 1;
+          else if (subtype === 'Form' && depth < LIMITS.maxFormDepth && this.forms < LIMITS.maxFormsPerPage) {
+            this.forms += 1;
+            try {
+              this.run(this.doc.decode(object), this.doc.dict(object.dict.get('Resources')) ?? resources, depth + 1);
+            } catch (error) {
+              if (!(error instanceof NotDecodable)) throw error;
+            }
+          }
+          break;
+        }
+        case 'BI':
+          this.state.images += 1;
+          skipInlineImage(lexer);
+          break;
+        default:
+          break;
+      }
+      operands.length = 0;
+    }
+  }
+}
+
+/** Sayfa metninin okunabilirliği: harf/rakam dışı ikame, denetim ve özel kullanım alanı karakterlerinin oranı. */
+function readable(text) {
+  let visible = 0;
+  let bad = 0;
+  for (const char of text) {
+    if (/\s/u.test(char)) continue;
+    visible += 1;
+    const code = char.codePointAt(0);
+    if (code === 0xfffd || code < 0x20 || (code >= 0xe000 && code <= 0xf8ff) || (code >= 0xf0000)) bad += 1;
+  }
+  return visible > 0 && bad / visible <= LIMITS.unreadableRatio;
+}
+
+/**
+ * @param {Buffer} buffer - PDF baytları.
+ * @param {{ checkpoint: Function, budget: { add: Function }, pagesLeft: number }} context - Bağlam.
+ */
+export async function extractPdfSource(buffer, { checkpoint, budget, pagesLeft }) {
+  const headerAt = buffer.subarray(0, 1024).indexOf('%PDF-', 0, 'latin1');
+  if (headerAt < 0) throw new ReportSourceError('SOURCE_TYPE_MISMATCH');
+  const doc = new PdfDocument(buffer, checkpoint);
+  try {
+    doc.load();
+  } catch (error) {
+    if (error instanceof ReportSourceError) throw error;
+    if (error instanceof NotDecodable) throw corrupt();
+    throw corrupt();
+  }
+  checkpoint();
+  const catalog = doc.dict(doc.trailer.get('Root'));
+  const root = catalog ? doc.dict(catalog.get('Pages')) : null;
+  if (!root) throw corrupt();
+  const pages = [];
+  const visited = new Set();
+  const declared = doc.resolve(root.get('Count'));
+  const limit = Math.min(pagesLeft, REPORT_SOURCE_LIMITS.maxPdfPages);
+  const walk = (node, inherited, depth) => {
+    if (depth > LIMITS.maxDepth || visited.has(node)) throw corrupt();
+    visited.add(node);
+    const resources = node.has('Resources') ? doc.dict(node.get('Resources')) : inherited;
+    const kids = doc.resolve(node.get('Kids'));
+    if (Array.isArray(kids) && nameOf(node.get('Type')) !== 'Page') {
+      for (const kid of kids) {
+        const child = doc.dict(kid);
+        if (child) walk(child, resources, depth + 1);
+      }
+      return;
+    }
+    pages.push({ node, resources });
+    if (pages.length > limit) {
+      throw new ReportSourceError('SOURCE_PAGE_LIMIT', { sayfa: Number.isSafeInteger(declared) && declared > pages.length ? declared : pages.length, kalan: pagesLeft });
+    }
+  };
+  try {
+    walk(root, null, 0);
+  } catch (error) {
+    if (error instanceof ReportSourceError) throw error;
+    throw corrupt();
+  }
+  if (!pages.length) throw corrupt();
+  const state = { tokens: 0, images: 0, fontCache: new Map(), checkpoint };
+  const sections = [];
+  let readablePages = 0;
+  let extras = Boolean(catalog.get('AcroForm')) || Boolean(doc.dict(catalog.get('Names'))?.get('EmbeddedFiles'));
+  for (const [index, page] of pages.entries()) {
+    checkpoint();
+    const reader = new PageReader(doc, state);
+    try {
+      const contents = doc.resolve(page.node.get('Contents'));
+      const streams = (Array.isArray(contents) ? contents.map((item) => doc.resolve(item)) : [contents]).filter((item) => item instanceof PdfStream);
+      const data = Buffer.concat(streams.flatMap((stream) => [doc.decode(stream), Buffer.from('\n')]));
+      reader.run(data, page.resources, 0);
+    } catch (error) {
+      if (error instanceof ReportSourceError || error?.name === 'AbortError') throw error;
+      // Çözülemeyen içerik akışı yalnızca o sayfayı okunamaz kılar.
+      reader.parts = [];
+    }
+    const annotations = doc.resolve(page.node.get('Annots'));
+    if (Array.isArray(annotations) && annotations.some((item) => {
+      const subtype = nameOf(doc.dict(item)?.get('Subtype'));
+      return subtype && subtype !== 'Link';
+    })) extras = true;
+    const text = cleanExtractedText(reader.parts.join(''));
+    if (!text || !readable(text)) {
+      await yieldToEventLoop();
+      continue;
+    }
+    readablePages += 1;
+    const pageNumber = index + 1;
+    const lines = text.split('\n').filter((lineText) => lineText.trim()).map((lineText) => ({ text: lineText }));
+    for (const group of splitLines(lines, REPORT_SOURCE_LIMITS.maxChunkChars)) {
+      const metin = group.map((line) => line.text).join('\n');
+      budget.add(metin);
+      sections.push({ icerik: 'metin', konum: { tur: 'sayfa', sayfa: [pageNumber, pageNumber] }, metin });
+    }
+    await yieldToEventLoop();
+  }
+  if (!sections.length) throw new ReportSourceError('SOURCE_NO_TEXT');
+  if (sections.length > REPORT_SOURCE_LIMITS.maxSectionsPerDocument) throw tooComplex();
+  const warnings = [];
+  const unreadable = pages.length - readablePages;
+  if (unreadable) warnings.push({ kod: 'okunamayan_sayfa', sayi: unreadable });
+  if (state.images) warnings.push({ kod: 'gorsel_islenmedi', sayi: state.images });
+  if (extras) warnings.push({ kod: 'pdf_ek_icerik_islenmedi' });
+  return {
+    dosya_turu: 'pdf',
+    bolumler: sections,
+    ozet: { sayfa: pages.length, okunan_sayfa: readablePages },
+    uyarilar: warnings
+  };
+}

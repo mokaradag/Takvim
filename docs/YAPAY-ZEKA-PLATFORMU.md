@@ -1614,6 +1614,15 @@ incelemeleri ve onayı geri getirmez (bkz. `docs/BILGIN-4I-YONETICI-RAPORU-MIMAR
 düzeltme yalnızca yöneticinin açık isteğiyle, taslak başına en çok 12 kez ve her biri tek çağrıdır; otomatik yeniden
 deneme yoktur.
 
+**Ek kaynaklar (Aşama 4I-E1).** `MERGEN_ROTA_EXECUTIVE_REPORT_SOURCES_ENABLED=true` (varsayılan `false`) ve açık Stüdyo
+bayrağıyla, yönetici Yapılandır adımında rapora 8.000 karaktere kadar ek bilgi ve en çok 5 destekleyici belge (DOCX,
+metin tabanlı PDF, sınırlı XLSX; dosya başına 10 MiB, toplam 30 MiB) ekleyebilir. Uçlar
+`/api/mergen-rota/ai/reports/executive/sources` altındadır. Belgeler harici hizmet olmadan süreç içinde ayrıştırılır;
+ham dosya saklanmaz, yalnızca sınırlı çıkarım 60 dakika süreç belleğinde tutulur (kullanıcı başına 2, süreç başına 32
+oturum). Bu nedenle kaynak uçları da tek süreç kuralına tabidir. Ek kaynaklar rapor başına tek yazım çağrısına ayrı
+güvenilmez iletilerle girer; ek model çağrısı yapılmaz. Yükleme gövdesi vekilde daha yüksek bir sınır ister:
+`docs/NGINX-ROTA-ON-EKI.md`. Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md`.
+
 1. 0016 uygulanmış veritabanının yedeğini alın.
 2. `database/MR_Upgrade_0017_Ai_Assistant_Conversations.sql` betiğini
    çalıştırın (yinelenebilir; 0016 yoksa durur; var olan tabloların yapısını
