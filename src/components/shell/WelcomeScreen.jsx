@@ -124,7 +124,7 @@ export function WelcomeScreen({ onClose, onNavigate, onShowAgainChange, showAgai
               onClick={() => { onNavigate('ozet'); onClose(); }}
             >
               <span className="wc-k"><Icons.Alert size={11} /> Geciken</span>
-              <span className="wc-v" style={{ color: stats.overdue > 0 ? 'var(--status-overdue)' : 'var(--text)' }}>{stats.overdue}</span>
+              <span className="wc-v" style={{ color: stats.overdue > 0 ? 'var(--status-overdue-ink)' : 'var(--text)' }}>{stats.overdue}</span>
               <span className="wc-s">{stats.overdue > 0 ? 'müdahale gerekli' : 'tertip · sıfır geciken'}</span>
             </button>
           </div>

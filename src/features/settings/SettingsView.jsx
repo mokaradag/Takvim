@@ -4,7 +4,7 @@ import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
 import { HeroHeader } from '../../components/ui';
 import { DEFAULT_TASK_FINISH_OFFSET, MAX_TASK_FINISH_OFFSET } from '../../domain/calendar/taskCreationDates.js';
 import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
-import { ACCENT_FAMILIES, ACCENT_PRESETS, accentFamilyFor, applyAccent } from '../../lib/tweaksBootstrap.js';
+import { ACCENT_FAMILIES, ACCENT_PRESETS, accentFamilyFor, applyAccent, normalizeAccent } from '../../lib/tweaksBootstrap.js';
 import { AiAccessSettings } from '../ai/AiAccessSettings.jsx';
 import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
 import { ANSWER_DETAIL_LABELS, ANSWER_DETAILS, normalizeAnswerDetail } from '../../domain/ai/answerDetail.js';
@@ -16,17 +16,16 @@ const MODE_STORAGE_KEY = 'mergen_rota_mode_selected_v1';
  * değilse — kullanıcının mevcut (önceki ya da özel) rengi. Örnek renk etkin
  * temadaki gerçek dolgu ve ön plan tonuyla çizilir.
  */
-function accentChoices(current, mode) {
+function accentChoices(value, mode) {
   const tones = (value) => {
     const values = new Map();
     applyAccent({ setProperty: (name, tone) => values.set(name, tone) }, value, ACCENT_PRESETS, TWEAK_DEFAULTS.accent);
     return { fill: values.get(`--accent-${mode}-fill`), fg: values.get(`--accent-${mode}-fg`) };
   };
   const choices = ACCENT_FAMILIES.map(({ value, name }) => ({ value, name, ...tones(value) }));
-  const value = typeof current === 'string' ? current.trim().toLowerCase() : '';
-  if (value && !choices.some((choice) => choice.value === value)) {
+  if (!choices.some((choice) => choice.value === value)) {
     const legacy = accentFamilyFor(value);
-    choices.push({ value: current, name: legacy ? `${legacy.name} (önceki seçim)` : 'Özel renk', ...tones(value) });
+    choices.push({ value, name: legacy ? `${legacy.name} (önceki seçim)` : 'Özel renk', ...tones(value) });
   }
   return choices;
 }
@@ -43,9 +42,9 @@ function SettingsRow({ title, desc, children }) {
   );
 }
 
-function Segmented({ value, options, onChange, label }) {
+function Segmented({ value, options, onChange, label, style }) {
   return (
-    <div className="seg" role="group" aria-label={label}>
+    <div className="seg" role="group" aria-label={label} style={style}>
       {options.map(([val, label]) => (
         <button
           key={String(val)}
@@ -115,8 +114,10 @@ export function SettingsView({
   const assistantEnabled = assistantEnabledInDocument();
   const fontScale = t.fontScale || 1;
   const appMode = t.appMode || 'advanced';
-  const accents = accentChoices(t.accent || TWEAK_DEFAULTS.accent, t.theme === 'light' ? 'light' : 'dark');
-  const fontPresets = [['0.9', 'Küçük'], ['1', 'Normal'], ['1.1', 'Büyük'], ['1.25', 'Çok büyük']];
+  const currentAccent = normalizeAccent(t.accent) ?? TWEAK_DEFAULTS.accent;
+  const accents = accentChoices(currentAccent, t.theme === 'light' ? 'light' : 'dark');
+  const fontPresets = [[0.9, 'Küçük'], [1, 'Normal'], [1.1, 'Büyük'], [1.25, 'Çok büyük']];
+  const fontPreset = fontPresets.find(([value]) => Math.abs(fontScale - value) < 0.001)?.[0];
   const landingOpts = [
     ['ozet', 'Özet'], ['veri', 'Görevler'], ['takvim', 'Takvim'], ['gantt', 'Gantt'],
     ['kanban', 'Kanban'], ['rapor', 'Raporlar'], ['kisi', 'Ekip']
@@ -266,15 +267,13 @@ export function SettingsView({
             <div className="font-preview" style={{ fontSize: `${14 * fontScale}px` }}>Aa</div>
           </div>
 
-          <div className="seg" style={{ marginTop: 10 }}>
-            {fontPresets.map(([val, label]) => (
-              <button key={val} type="button"
-                className={`seg-btn${Math.abs(fontScale - parseFloat(val)) < 0.001 ? ' active' : ''}`}
-                onClick={() => setTweak('fontScale', parseFloat(val))}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Yazı tipi boyutu önayarları"
+            options={fontPresets}
+            value={fontPreset}
+            onChange={(value) => setTweak('fontScale', value)}
+            style={{ marginTop: 10 }}
+          />
 
           <div className="row" style={{ gap: 12, marginTop: 14, alignItems: 'center' }}>
             {/* `SettingsRow` başlığı bir `div`'dir ve hiçbir denetimi
@@ -283,7 +282,7 @@ export function SettingsView({
             <input type="range" min="0.8" max="1.4" step="0.05" value={fontScale}
               aria-label="Yazı tipi ölçeği"
               onChange={(e) => setTweak('fontScale', parseFloat(e.target.value))}
-              style={{ flex: 1, accentColor: 'var(--accent)' }} />
+              style={{ flex: 1, minWidth: 0, accentColor: 'var(--accent)' }} />
             <span className="tabular" style={{ fontSize: 13, fontWeight: 600, minWidth: 44, textAlign: 'right' }}>%{pct}</span>
           </div>
         </div>
@@ -297,7 +296,7 @@ export function SettingsView({
           </div>
           <div className="swatch-grid">
             {accents.map(({ value, name, fill, fg }) => {
-              const active = (t.accent || TWEAK_DEFAULTS.accent).toLowerCase() === value.toLowerCase();
+              const active = currentAccent === value;
               return (
                 <button key={value} type="button" aria-pressed={active}
                   className={`swatch${active ? ' active' : ''}`}

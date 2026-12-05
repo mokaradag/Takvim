@@ -18,16 +18,12 @@ const COMPLETION_NOTICE_MS = 6000;
 export function DataRefreshControl() {
   const { dataStatus, loadError, lastRefreshedAt, reloadData } = useDataLifecycle();
   const [refreshing, setRefreshing] = useState(false);
-  const [failure, setFailure] = useState(null);
-  const [completed, setCompleted] = useState(false);
+  const [outcome, setOutcome] = useState(null);
   const noticeTimer = useRef(null);
   const mounted = useRef(true);
   const busy = refreshing || dataStatus === 'loading';
-  const refreshFailure = dataRefreshFailure({ localFailure: failure, dataStatus, loadError });
+  const refreshFailure = dataRefreshFailure({ localFailure: outcome?.failure, dataStatus, loadError });
 
-  useEffect(() => {
-    if (dataStatus !== 'error') setFailure(null);
-  }, [dataStatus, lastRefreshedAt]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; clearTimeout(noticeTimer.current); };
@@ -36,25 +32,31 @@ export function DataRefreshControl() {
   const refresh = async () => {
     if (busy) return;
     clearTimeout(noticeTimer.current);
-    setCompleted(false);
+    setOutcome(null);
     setRefreshing(true);
-    setFailure(null);
+    let outcome;
     try {
       const result = await reloadData();
-      if (!result?.ok) setFailure(result?.error?.message || 'Veriler yenilenemedi.');
-    } finally {
-      // Sayfa değiştiyse bildirim zamanlayıcısı kurulmaz.
-      if (mounted.current) {
-        setRefreshing(false);
-        setCompleted(true);
-        noticeTimer.current = setTimeout(() => setCompleted(false), COMPLETION_NOTICE_MS);
+      outcome = {
+        failure: result?.ok ? null : result?.error?.message || 'Veriler yenilenemedi.',
+        superseded: result?.superseded === true
+      };
+    } catch {
+      outcome = { failure: 'Veriler yenilenemedi.' };
+    }
+    // Yenilemenin sonucu, eşzamanlı veri durumu değişse bile bildirimde korunur.
+    if (mounted.current) {
+      setRefreshing(false);
+      if (!outcome.superseded) {
+        setOutcome(outcome);
+        noticeTimer.current = setTimeout(() => setOutcome(null), COMPLETION_NOTICE_MS);
       }
     }
   };
 
   const labelParts = dataRefreshLabelParts(lastRefreshedAt);
   const status = refreshing ? 'Yenileniyor…'
-    : completed ? (refreshFailure || dataRefreshCompletedLabel(lastRefreshedAt)) : '';
+    : outcome ? (outcome.failure || dataRefreshCompletedLabel(lastRefreshedAt)) : '';
 
   return (
     <span className="data-refresh">
@@ -68,13 +70,13 @@ export function DataRefreshControl() {
       >
         <Icons.Refresh size={18} aria-hidden="true" className={busy ? 'is-spinning' : ''} />
         <span className="topbar-tool-label data-refresh-label">
-          {busy ? 'Yenileniyor…' : labelParts
+          {busy ? 'Yenileniyor…' : outcome?.failure ? 'Yenileme başarısız' : labelParts
             ? <><span className="data-refresh-label-prefix">{`${labelParts.prefix} `}</span>{labelParts.time}</>
             : dataRefreshLabel(lastRefreshedAt)}
         </span>
       </button>
       <span
-        className={`data-refresh-status chrome-popover${status ? ' is-visible' : ''}${completed && refreshFailure ? ' is-error' : ''}`}
+        className={`data-refresh-status${status ? ' is-visible' : ''}${outcome?.failure ? ' is-error' : ''}`}
         role="status"
         aria-live="polite"
       >

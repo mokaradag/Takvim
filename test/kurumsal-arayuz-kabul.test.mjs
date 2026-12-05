@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { disDizin, kabulSunucusuOrtami, kume } from '../scripts/kurumsal-arayuz-kabul.mjs';
+import { disDizin, kume, yalitilmisSunucu } from '../scripts/kurumsal-arayuz-kabul.mjs';
 
-import { startPrefixRelay } from '../scripts/browser-check-server.mjs';
+import { startAcceptanceDenyProxy, startPrefixRelay } from '../scripts/browser-check-server.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(root, 'scripts', 'kurumsal-arayuz-kabul.mjs');
@@ -77,18 +77,55 @@ test('erişilemeyen Windows sürücüsünde üst dizin araması sonlanır', () =
   assert.deepEqual(bakilan, ['Z:\\kanit', 'Z:\\']);
 });
 
-test('kabul sunucusu derlemenin önekini kullanır ve kurumsal ortamı devralmaz', () => {
-  const env = kabulSunucusuOrtami('/rota', '/kabul/kurum-logosu.svg', {
+test('Windows yollarında kanıt konumu depo ve sürücü sınırlarını izler', () => {
+  const secenek = { yol: path.win32, depoKoku: 'C:\\Rota', varMi: () => true, gercekYol: (dizin) => dizin };
+  assert.throws(() => disDizin('C:\\Rota\\kanit', secenek), /Kanıtlar depo içine yazılmaz/);
+  assert.equal(disDizin('D:\\kanit', secenek), 'D:\\kanit');
+});
+
+test('kabul sunucusu derleme bildirgesindeki varlık önekini kullanır ve kurumsal ortamı devralmaz', (t) => {
+  const dis = mkdtempSync(path.join(os.tmpdir(), 'rota-kabul-'));
+  t.after(() => rmSync(dis, { recursive: true, force: true }));
+  const derlemeKoku = path.join(dis, 'derleme');
+  const geciciDizin = path.join(dis, 'sunucu');
+  mkdirSync(path.join(derlemeKoku, '.next'), { recursive: true });
+  mkdirSync(path.join(derlemeKoku, 'src', 'lib'), { recursive: true });
+  writeFileSync(path.join(derlemeKoku, 'next.config.mjs'), 'export default {};');
+  writeFileSync(path.join(derlemeKoku, 'src', 'lib', 'publicPath.js'), '');
+  const manifest = path.join(derlemeKoku, '.next', 'required-server-files.json');
+  writeFileSync(manifest, JSON.stringify({ config: { assetPrefix: '/rota', basePath: '' } }));
+
+  const kaynak = {
     PATH: '/yerel', SMTP_HOST: 'posta.example', SMTP_FROM: 'kabul@example.test',
     MERGEN_ROTA_DB_SERVER: 'veri.example', MERGEN_ROTA_KEYCLOAK_URL: 'https://kimlik.example',
     MERGEN_ROTA_AI_PROVIDER: 'teslimat', NEXT_PUBLIC_MERGEN_ROTA_PUBLIC_BASE_PATH: '/eski',
     NEXT_PUBLIC_MERGEN_ROTA_COMPANY_LOGO_URL: 'https://logo.example'
-  });
+  };
+  const { onEk, env, logo } = yalitilmisSunucu(geciciDizin, { derlemeKoku, kaynak });
+  assert.equal(onEk, '/rota');
   assert.deepEqual(env, {
     PATH: '/yerel', NEXT_TELEMETRY_DISABLED: '1',
-    NEXT_PUBLIC_MERGEN_ROTA_PUBLIC_BASE_PATH: '/rota', MERGEN_ROTA_COMPANY_LOGO_PATH: '/kabul/kurum-logosu.svg',
+    NEXT_PUBLIC_MERGEN_ROTA_PUBLIC_BASE_PATH: '/rota', MERGEN_ROTA_COMPANY_LOGO_PATH: logo,
     MERGEN_ROTA_OUTLOOK_CALENDAR_ENABLED: 'false', MERGEN_ROTA_TELEMETRY_ENABLED: 'false', MERGEN_ROTA_AI_ENABLED: 'true'
   });
+  writeFileSync(manifest, JSON.stringify({ config: {} }));
+  assert.equal(yalitilmisSunucu(path.join(dis, 'oneksiz'), { derlemeKoku, kaynak }).onEk, '');
+});
+
+test('kabul vekili HTTP isteklerini iletmez ve HTTPS tüneli açmaz', async (t) => {
+  const vekil = await startAcceptanceDenyProxy();
+  t.after(() => vekil.close());
+  const durum = await new Promise((resolve, reject) => {
+    request(vekil.origin, { path: 'http://fotograf.example/10001.jpg' }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    }).once('error', reject).end();
+  });
+  assert.equal(durum, 403);
+  await assert.rejects(new Promise((resolve, reject) => {
+    request(vekil.origin, { method: 'CONNECT', path: 'fotograf.example:443' })
+      .once('connect', resolve).once('error', reject).end();
+  }), { code: 'ECONNRESET' });
 });
 
 test('önek aktarımı yerel sunucuya yolu doğru taşır ve yanıt önbelleğini değiştirmez', async () => {

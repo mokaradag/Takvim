@@ -550,7 +550,7 @@ export function PerformanceReportsView() {
                     </td>
                     <td className="tabular" style={{ textAlign: 'right' }}><AnimatedNumber value={p.total} /></td>
                     <td className="tabular" style={{ textAlign: 'right', color: 'var(--status-done-ink)' }}><AnimatedNumber value={p.done} /></td>
-                    <td className="tabular" style={{ textAlign: 'right', color: p.late > 0 ? 'var(--status-overdue)' : 'var(--text-dim)' }}><AnimatedNumber value={p.late} /></td>
+                    <td className="tabular" style={{ textAlign: 'right', color: p.late > 0 ? 'var(--status-overdue-ink)' : 'var(--text-dim)' }}><AnimatedNumber value={p.late} /></td>
                     <td>
                       <div className="row" style={{ gap: 8 }}>
                         <div className="bar-track" style={{ flex: 1 }}>
@@ -774,7 +774,7 @@ function VelocityChart({ data, height = 180 }) {
               accent={isCurrent ? 'var(--status-done)' : 'var(--accent)'}
               content={<>
                 <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val">{d.value} görev</span></div>
-                <div className="rt-row"><span className="rt-label">Ort. fark</span><span className="rt-val" style={{ color: (d.value - avg) >= 0 ? 'var(--status-done)' : 'var(--status-overdue)' }}>{(d.value - avg) >= 0 ? '+' : ''}{d.value - avg}</span></div>
+                <div className="rt-row"><span className="rt-label">Ort. fark</span><span className="rt-val" style={{ color: (d.value - avg) >= 0 ? 'var(--status-done-ink)' : 'var(--status-overdue-ink)' }}>{(d.value - avg) >= 0 ? '+' : ''}{d.value - avg}</span></div>
                 <div className="rt-bar"><div style={{ width: `${h}%`, background: 'var(--accent)' }} /></div>
               </>}
             >

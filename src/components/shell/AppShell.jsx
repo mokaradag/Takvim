@@ -530,11 +530,14 @@ export default function AppShell() {
         <nav className="nav">
           {visibleNavItems.map((item) => {
             const Icon = Icons[item.icon];
+            const count = totalsByView[item.id];
+            const countId = count == null ? undefined : `nav-count-${item.id}`;
             return (
               <button
                 key={item.id}
                 type="button"
                 aria-label={item.label}
+                aria-describedby={countId}
                 aria-current={view === item.id ? 'page' : undefined}
                 className={`nav-item${view === item.id ? ' active' : ''}`}
                 onClick={() => {
@@ -544,7 +547,7 @@ export default function AppShell() {
               >
                 <Icon className="nav-icon" size={18} />
                 <span className="nav-label">{item.label}</span>
-                {totalsByView[item.id] != null && <span className="nav-count">{totalsByView[item.id]}</span>}
+                {countId && <span className="nav-count" id={countId}><span className="sr-only">Toplam </span>{count}</span>}
               </button>
             );
           })}

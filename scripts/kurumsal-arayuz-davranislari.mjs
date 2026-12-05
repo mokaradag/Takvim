@@ -86,11 +86,8 @@ async function denetimKarsitligi(hedef, { kural = 'dolgu', yuzey, sozde } = {}) 
     ]);
     const stil = getComputedStyle(el, sozde);
     if (!el.getClientRects().length || stil.display === 'none' || stil.visibility !== 'visible') return 1;
-    // Saydamlık hesaplanan renkleri değiştirmez: kendisi veya bir atası tümüyle
-    // saydam olan denetim görünmezdir ve karşıtlık sınamasını geçemez.
-    for (let katman = el; katman; katman = katman.parentElement) {
-      if (parseFloat(getComputedStyle(katman).opacity) <= 0) return 1;
-    }
+    if (sozde && (['none', 'normal'].includes(stil.content)
+      || !(parseFloat(stil.width) > 0) || !(parseFloat(stil.height) > 0))) return 1;
     if (kural === 'odak' && (!el.matches(':focus-visible') || ['none', 'hidden'].includes(stil.outlineStyle)
       || parseFloat(stil.outlineWidth) <= 0)) return 1;
     // Alt çizgi, içe dönük ve dikey kaydırmalı (veya yayılmalı) bir gölgedir;
@@ -115,30 +112,43 @@ async function denetimKarsitligi(hedef, { kural = 'dolgu', yuzey, sozde } = {}) 
       if (!cizgiRengi) return 1;
     }
     const zemin = yuzey ? el.closest(yuzey) : kural === 'metin' || kural === 'alt-cizgi' || sozde ? el : el.parentElement;
-    const katmanlar = [];
-    for (let katman = zemin; katman; katman = katman.parentElement) {
-      katmanlar.unshift(getComputedStyle(katman).backgroundColor);
-    }
+    if (!zemin) return 1;
     const renk = kural === 'odak' ? stil.outlineColor
       : kural === 'alt-cizgi' ? cizgiRengi
-        : kural === 'metin' ? stil.color
-          : stil.backgroundColor;
+        : kural === 'metin' ? stil.color : stil.backgroundColor;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    const parlaklik = (renkler) => {
-      context.fillStyle = '#fff';
+    const parlaklik = (isaretli) => {
+      context.clearRect(0, 0, 1, 1);
+      context.globalCompositeOperation = 'source-over';
+      context.fillStyle = isaretli ? renk : 'transparent';
+      context.globalAlpha = isaretli && sozde ? Number(stil.opacity) : 1;
       context.fillRect(0, 0, 1, 1);
-      for (const renk of renkler) {
-        context.fillStyle = renk;
+      context.globalAlpha = 1;
+      let zemineUlasti = false;
+      for (let katman = el; katman; katman = katman.parentElement) {
+        const gorunum = getComputedStyle(katman);
+        zemineUlasti ||= katman === zemin;
+        if (zemineUlasti) {
+          context.globalCompositeOperation = 'destination-over';
+          context.fillStyle = gorunum.backgroundColor;
+          context.fillRect(0, 0, 1, 1);
+        }
+        // Bir atanın opaklığı, kendi zeminiyle birlikte tüm içeriğine uygulanır.
+        context.globalCompositeOperation = 'destination-in';
+        context.fillStyle = `rgba(0,0,0,${gorunum.opacity})`;
         context.fillRect(0, 0, 1, 1);
       }
+      context.globalCompositeOperation = 'destination-over';
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, 1, 1);
       const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((kanal) => {
         const s = kanal / 255;
         return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
       });
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
-    const a = parlaklik([...katmanlar, renk]);
-    const b = parlaklik(katmanlar);
+    const a = parlaklik(true);
+    const b = parlaklik(false);
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   }, { kural, yuzey, sozde });
 }
@@ -332,11 +342,41 @@ export async function takvimTarihKlavyesi(page) {
   await page.keyboard.press('Enter');
   await panel.waitFor();
   await panelde();
+  const seciciDugmesi = panel.getByRole('button', { name: 'Takvimden tarih seç' });
+  const secici = page.getByRole('dialog', { name: 'Tarih seçici', exact: true });
+  await seciciDugmesi.focus();
+  await page.keyboard.press('Enter');
+  await secici.getByRole('button', { name: 'Önceki ay' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await secici.waitFor({ state: 'hidden' });
+  assert.ok(await seciciDugmesi.evaluate((el) => document.activeElement === el));
+  await page.keyboard.press('Enter');
+  await secici.getByRole('button', { name: 'Bugün', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await secici.waitFor({ state: 'hidden' });
+  assert.ok(await panel.getByRole('button', { name: 'İptal' }).evaluate((el) => document.activeElement === el));
+  await page.keyboard.press('Tab');
+  assert.ok(await panel.getByRole('button', { name: 'Git', exact: true }).evaluate((el) => document.activeElement === el));
+
   await panel.getByRole('button').last().focus();
   await page.keyboard.press('Tab');
   await panel.waitFor({ state: 'hidden' });
   assert.ok(await tetik.evaluate((el) => document.activeElement === el.nextElementSibling
     && el.nextElementSibling.textContent.trim() === 'Bugün'), 'Son düğmeden ileri sekme "Bugün" düğmesine geçmeli.');
+
+  // Yeniden çizimde tetikleyici sekme sırasından çıkarsa ardındaki Takvim denetimi kullanılır.
+  await tetik.focus();
+  await page.keyboard.press('Enter');
+  await panelde();
+  await tetik.evaluate((el) => { el.disabled = true; });
+  try {
+    await panel.getByRole('button').last().focus();
+    await page.keyboard.press('Tab');
+    await panel.waitFor({ state: 'hidden' });
+    assert.ok(await tetik.evaluate((el) => document.activeElement === el.nextElementSibling));
+  } finally {
+    await tetik.evaluate((el) => { el.disabled = false; });
+  }
 }
 
 // Gövdeye taşınan Tarihe git paneli araç çubuğunun üstünde çizilir: araç
@@ -368,6 +408,16 @@ export async function takvimTarihPaneliIsaretci(page) {
     await kural.evaluate((el) => el.remove());
   }
   await page.keyboard.press('Escape');
+
+  await page.setViewportSize({ width: 820, height: 320 });
+  await erisVeTikla(page, tetik);
+  await panel.waitFor();
+  const icerik = page.locator('.content-takvim');
+  const kaydirma = await icerik.evaluate((el) => el.scrollHeight - el.clientHeight);
+  assert.ok(kaydirma > 0, 'Kısa Takvim ekranının kaydırma payı olmalı.');
+  await icerik.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  assert.equal(await isaretciNoktasi(tetik), null, 'Kaydırma tetikleyiciyi görünür alandan çıkarmalı.');
+  await panel.waitFor({ state: 'hidden' });
 }
 
 // Dar Ayarlar: Tema ve Yoğunluk denetimleri yatay kaydırma olmadan bütünüyle
@@ -387,6 +437,10 @@ export async function ayarlarDarTasmaz(page) {
   assert.ok(sonuc.izgara <= 1 && sonuc.yatay <= 1, `Ayarlar yatay kaydırma gerektirmemeli (${sonuc.izgara}px / ${sonuc.yatay}px).`);
   for (const ad of ['Açık', 'Koyu']) {
     await page.getByRole('button', { name: ad, exact: true }).first().waitFor();
+  }
+  const yazi = izgara.locator('.card').filter({ has: page.getByText('Yazı tipi boyutu', { exact: true }) });
+  for (const ad of ['Küçük', 'Normal', 'Büyük', 'Çok büyük']) {
+    await alanIcineSigiyor(yazi, yazi.getByRole('button', { name: ad, exact: true }));
   }
 }
 
@@ -622,10 +676,88 @@ export async function kisaKanban(page) {
   await gorevAyrintisi(page);
 }
 
+export async function darKanbanBasligi(page) {
+  const devam = page.locator('.kanban-col-head').filter({ hasText: /Devam ediyor/ });
+  const tamam = page.locator('.kanban-col-head').filter({ hasText: /Tamamlandı/ });
+  await erisVeTikla(page, devam.getByRole('button', { name: 'Bilgi', exact: true }));
+  await page.getByRole('tooltip').filter({ hasText: 'Devam ediyor' }).waitFor();
+  const sirala = tamam.locator('.kanban-sort-toggle');
+  const yon = await sirala.getAttribute('aria-label');
+  await erisVeTikla(page, sirala);
+  assert.notEqual(await sirala.getAttribute('aria-label'), yon, 'Sıralama yönü gerçek tıklamayla değişmeli.');
+}
+
+export async function kisaProjeSecimi(page) {
+  const ilk = page.locator('.project-browser-list').getByRole('button').first();
+  const geri = page.getByRole('button', { name: 'Proje listesi', exact: true });
+  await erisVeTikla(page, ilk);
+  await geri.click();
+  await page.setViewportSize({ width: 320, height: 700 });
+  const tarayici = page.locator('.project-browser');
+  await alanIcineSigiyor(tarayici, page.getByRole('textbox', { name: 'Proje ara' }));
+  assert.ok(await tarayici.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Proje seçici dar kartta yatay kaydırma gerektirmemeli.');
+  await erisVeTikla(page, ilk);
+  await geri.waitFor();
+}
+
+export async function takvimKayarSecim(page) {
+  const secim = page.locator('.calendar-toolbar .seg').first();
+  const normal = secim.getByRole('button', { name: 'Normal', exact: true });
+  const buyuk = secim.getByRole('button', { name: 'Büyük', exact: true });
+  for (const secili of [buyuk, normal]) {
+    await secili.click();
+    assert.equal(await secili.getAttribute('aria-pressed'), 'true');
+    await karsitligiDogrula(secili, 'Seçili Takvim boyutunun çizgisi ayrışmalı', 3, { kural: 'alt-cizgi' });
+  }
+  const kural = await page.addStyleTag({ content: '.calendar-toolbar .seg button.active { box-shadow: none !important; }' });
+  try {
+    assert.equal(await denetimKarsitligi(normal, { kural: 'alt-cizgi' }), 1);
+  } finally {
+    await kural.evaluate((el) => el.remove());
+  }
+}
+
 export async function kisaGantt(page) {
   const gorev = page.locator('.gantt-left .gantt-task-row .tr-name').first();
   await erisVeTikla(page, gorev);
   await gorevAyrintisi(page);
+}
+
+export async function tamamlananGanttKarsitligi(page) {
+  const panel = page.locator('.gantt-right').first();
+  await panel.locator('.gantt-bar.done').first().waitFor();
+  const { COLOR_MAP } = await import('../src/lib/colors.js');
+  await panel.evaluate((el, renkler) => {
+    const ornekler = document.createElement('div');
+    ornekler.className = 'gantt-karsitlik-ornekleri';
+    const haftaSonu = getComputedStyle(el.querySelector('.gantt-weekend-stripe')).backgroundColor;
+    for (const [gun, zemin] of [
+      ['iş günü', 'transparent'], ['hafta sonu', haftaSonu],
+      ['tatil', 'color-mix(in oklab, var(--status-overdue) 10%, transparent)']
+    ]) {
+      for (const [ad, renk] of Object.entries(renkler)) {
+        const alan = document.createElement('div');
+        alan.style.cssText = 'position: relative; height: 38px;';
+        alan.style.backgroundColor = zemin;
+        const cubuk = document.createElement('span');
+        cubuk.className = 'gantt-bar done';
+        cubuk.style.setProperty('--bar-color', renk);
+        cubuk.textContent = gun + ' · ' + ad;
+        alan.append(cubuk);
+        ornekler.append(alan);
+      }
+    }
+    el.prepend(ornekler);
+  }, COLOR_MAP);
+  const cubuklar = panel.locator('.gantt-karsitlik-ornekleri .gantt-bar.done');
+  try {
+    assert.equal(await cubuklar.count(), 3 * Object.keys(COLOR_MAP).length);
+    for (const cubuk of await cubuklar.all()) {
+      await karsitligiDogrula(cubuk, `Tamamlanan Gantt etiketi okunmalı: ${await cubuk.textContent()}`, 4.5, { kural: 'metin' });
+    }
+  } finally {
+    await panel.locator('.gantt-karsitlik-ornekleri').evaluate((el) => el.remove());
+  }
 }
 
 export async function kisaDagilimAgaci(page) {
@@ -642,6 +774,7 @@ export async function kisaDagilimAgaci(page) {
 
 export async function kisaRaporFiltresi(page) {
   await erisVeTikla(page, page.getByRole('radio', { name: 'Özel', exact: true }));
+  await karsitligiDogrula(page.locator('.date-range-hint'), 'Eksik tarih aralığı uyarısı okunmalı', 4.5, { kural: 'metin' });
   for (const [ad, deger] of [['Aralık başlangıcı', '04.11.2026'], ['Aralık bitişi', '05.11.2026']]) {
     const tarih = page.getByRole('textbox', { name: ad });
     await erisVeTikla(page, tarih);
@@ -745,15 +878,18 @@ export async function yenilemeDurumuGorunur(page) {
   const balon = page.locator('.topbar .data-refresh-status');
   const gorunur = (konum) => konum.evaluate((el) => {
     const kutu = el.getBoundingClientRect();
-    return kutu.width > 8 && kutu.height > 8 && getComputedStyle(el).clipPath === 'none';
+    return kutu.width > 8 && kutu.height > 8 && getComputedStyle(el).clipPath === 'none'
+      && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   });
+  await etiket.filter({ hasText: /^Son güncelleme / }).waitFor();
+  const eskiSaat = (await etiket.textContent()).trim().replace(/^Son güncelleme /, '');
   if (!dar) {
-    assert.match(await etiket.textContent(), /^Son güncelleme /);
     assert.ok(await gorunur(etiket), 'Son güncelleme zamanı yenilemeden okunmalı.');
     // Önek yalnız geniş görünümde görünür; orta genişlikte saat tek başına kalır.
     const genis = page.viewportSize().width >= 1180;
     assert.equal(await gorunur(etiket.locator('.data-refresh-label-prefix')), genis);
   }
+  await page.clock.fastForward(120_000);
   const birak = await yenilemeyiBeklet(page);
   await yenilemeyiBaslat(page);
   const durum = dar ? balon : etiket;
@@ -761,21 +897,89 @@ export async function yenilemeDurumuGorunur(page) {
   assert.ok(await gorunur(durum), 'İstek sürerken durum görünür olmalı.');
   assert.equal(await dugme.locator('svg').evaluate((el) => getComputedStyle(el).animationName), 'none',
     'Hareket azaltılmışken simge dönmemeli.');
+  const yeniSaat = await page.evaluate(() => new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' }).format(new Date()));
+  assert.notEqual(yeniSaat, eskiSaat, 'Sınama saati önceki güncellemeden farklı olmalı.');
   await birak();
-  if (dar) await balon.filter({ hasText: /^Güncellendi / }).waitFor();
-  else await etiket.filter({ hasText: /^Son güncelleme / }).waitFor();
-  assert.ok(await gorunur(durum), 'Tamamlanan yenilemenin zamanı görünür olmalı.');
+  const beklenen = `${dar ? 'Güncellendi' : 'Son güncelleme'} ${yeniSaat}`;
+  await durum.filter({ hasText: beklenen }).waitFor();
+  assert.equal((await durum.textContent()).trim(), beklenen);
+  assert.ok(await gorunur(durum), 'Tamamlanan yenilemenin yeni zamanı görünür olmalı.');
+  const kural = await page.addStyleTag({ content: '.topbar { opacity: 0 !important; }' });
+  try {
+    assert.equal(await gorunur(durum), false, 'Saydam bir atanın içindeki durum görünür sayılmamalı.');
+  } finally {
+    await kural.evaluate((el) => el.remove());
+  }
   await page.unroute('**/api/mergen-rota/snapshot');
 }
 
-// Pusula: açılış salınımı bir kez oynar; yenileme bittikten sonra yeniden başlamaz.
+export async function mobilYenilemeHatasi(page) {
+  const ileti = 'Sentetik yenileme başarısız. Veri kaynağına ulaşılamadı; kısa süre sonra yeniden deneyin.';
+  await page.route('**/api/mergen-rota/snapshot', (route) => route.fulfill({
+    status: 503, json: { error: { code: 'DATABASE_UNAVAILABLE', message: ileti } }
+  }));
+  const balon = page.locator('.topbar .data-refresh-status');
+  const dugme = page.locator('.topbar .data-refresh-control');
+  await dugme.tap();
+  await balon.filter({ hasText: ileti }).waitFor();
+  assert.equal(await dugme.getAttribute('aria-busy'), 'false');
+  await alanIcineSigiyor(page.locator('.topbar'), balon);
+  await karsitligiDogrula(balon, 'Mobil hata metni mavi zeminde okunmalı', 4.5, { kural: 'metin' });
+
+  await page.locator('.schedule-request-toggle').tap();
+  const panel = page.getByRole('dialog', { name: 'Bildirimler' });
+  await panel.locator('.schedule-request-card').first().waitFor();
+  // Balon normalde işaretçiyi tutmaz. Bu sınama, çakışmada panelin gerçekten üstte boyandığını da ölçer.
+  const kural = await page.addStyleTag({ content: '.data-refresh-status.is-visible { pointer-events: auto !important; }' });
+  try {
+    const sonuc = await panel.evaluate((el) => {
+      const p = el.getBoundingClientRect();
+      const b = document.querySelector('.data-refresh-status').getBoundingClientRect();
+      const sol = Math.max(p.left, b.left), sag = Math.min(p.right, b.right);
+      const ust = Math.max(p.top, b.top), alt = Math.min(p.bottom, b.bottom);
+      const cakisir = sag > sol && alt > ust;
+      return { cakisir, onde: cakisir && el.contains(document.elementFromPoint((sol + sag) / 2, (ust + alt) / 2)) };
+    });
+    assert.deepEqual(sonuc, { cakisir: true, onde: true });
+  } finally {
+    await kural.evaluate((el) => el.remove());
+  }
+}
+
+export async function ozelVurguBildirimKarsitligi(page) {
+  await page.locator('.schedule-request-toggle').click();
+  const kart = page.getByRole('dialog', { name: 'Bildirimler' }).locator('.schedule-request-card').first();
+  await kart.hover();
+  await karsitligiDogrula(kart.getByText('Yeni', { exact: true }), 'Özel renkli Yeni etiketi okunmalı', 4.5, { kural: 'metin' });
+  await karsitligiDogrula(kart.locator(':scope > span:not(.schedule-status)'), 'Özel renkli bildirim ayrıntısı okunmalı', 4.5, { kural: 'metin' });
+}
+
+export async function saklananVurguSecimi(page, { senaryo }) {
+  const secili = page.locator('.swatch[aria-pressed="true"]');
+  await secili.waitFor();
+  assert.equal(await secili.getAttribute('title'), senaryo.beklenenVurgu);
+  assert.equal(await page.locator('.swatch').count(), senaryo.beklenenVurgu === 'Özel renk' ? 7 : 6);
+}
+
+// Açılış salınımı sayfaya girişte başlar; gezinme onu beklemeden olayları kaydet.
+export function pusulaAcilisiniKaydet(context) {
+  return context.addInitScript(() => {
+    window.pusulaAcilisOlaylari = [];
+    for (const type of ['animationstart', 'animationend']) {
+      document.addEventListener(type, (event) => {
+        if (event.animationName === 'brand-mark-find-north' && event.target.matches('.sidebar .brand-mark-needle')) {
+          window.pusulaAcilisOlaylari.push(type);
+        }
+      });
+    }
+  });
+}
+
 export async function pusulaYenilemeSonrasiDurur(page) {
   const igne = page.locator('.sidebar .brand-mark-needle');
   const calisan = () => igne.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length);
-  await page.waitForFunction(() => {
-    const el = document.querySelector('.sidebar .brand-mark-needle');
-    return el && el.getAnimations({ subtree: true }).every((a) => a.playState !== 'running');
-  }, null, { timeout: 6000 });
+  await page.waitForFunction(() => window.pusulaAcilisOlaylari.includes('animationend'), null, { timeout: 6000 });
+  assert.deepEqual(await page.evaluate(() => window.pusulaAcilisOlaylari), ['animationstart', 'animationend']);
   const birak = await yenilemeyiBeklet(page);
   await yenilemeyiBaslat(page);
   assert.ok(await calisan() > 0, 'Yenileme sürerken iğne salınmalı.');
@@ -783,9 +987,13 @@ export async function pusulaYenilemeSonrasiDurur(page) {
   for (let i = 0; i < 5; i++) {
     await page.waitForTimeout(450);
     assert.equal(await calisan(), 0, 'Yenileme bittikten sonra iğne durağan kalmalı.');
-    const aci = await igne.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
-    assert.ok(Math.abs(aci - 1) < 1e-3, 'İğne kuzeyde durmalı.');
+    const yon = await igne.locator('.brand-mark-needle-seek').evaluate((el) => {
+      const { b, d } = el.ownerSVGElement.getCTM().inverse().multiply(el.getCTM());
+      return { yatay: -b, dikey: -d };
+    });
+    assert.ok(Math.abs(yon.yatay) < 1e-3 && yon.dikey < 0, 'Çizilen iğne kuzeyi göstermeli.');
   }
+  assert.deepEqual(await page.evaluate(() => window.pusulaAcilisOlaylari), ['animationstart', 'animationend']);
   await page.unroute('**/api/mergen-rota/snapshot');
 }
 
@@ -809,6 +1017,8 @@ export async function seciciYenidenBoyutlanir(page) {
       const { x, y, width, height } = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
     }, undefined, { timeout: 2000 });
+    await kareyiBekle(page);
+    assert.ok(await isaretciNoktasi(oge), `Açık seçenek ${width} px genişliğe geçince tıklanabilir kalmalı.`);
     const kutu = await dugme.boundingBox();
     await page.mouse.click(kutu.x + kutu.width / 2, kutu.y + kutu.height / 2);
     await panel.waitFor({ state: 'hidden' });
@@ -904,6 +1114,17 @@ export async function tabloVeRehberKarsitligi(page) {
   await secim.hover();
   await karsitligiDogrula(secim, 'Tam seçimin işareti görünür kalmalı', 3, { sozde: '::before' });
 
+  const isaretli = await secim.screenshot();
+  for (const ozellik of ["content: none", "width: 0"]) {
+    const kural = await page.addStyleTag({ content: `.tbl thead th .tasks-select-box:checked::before { ${ozellik} !important; }` });
+    try {
+      assert.equal(await denetimKarsitligi(secim, { sozde: '::before' }), 1);
+      assert.ok(!isaretli.equals(await secim.screenshot()), 'Çizilen seçim işareti ekran görüntüsünde ayırt edilmeli.');
+    } finally {
+      await kural.evaluate((el) => el.remove());
+    }
+  }
+
   const proje = page.locator('.tbl').getByRole('button', { name: 'Proje', exact: true });
   await proje.click();
   const suzgec = page.locator('.col-filter-pop');
@@ -953,12 +1174,32 @@ export async function yonetimOdakHalkasi(page) {
   await tablo.getByText('Sentetik işlem').waitFor();
   const sirala = tablo.locator('thead button').first();
   await tabIleOdaklan(page, sirala);
-  await karsitligiDogrula(sirala, 'Mavi tablo başlığında sıralama odağı görünür olmalı', 3, { kural: 'odak', yuzey: 'th' });
+  const secenek = { kural: 'odak', yuzey: 'th' };
+  await karsitligiDogrula(sirala, 'Mavi tablo başlığında sıralama odağı görünür olmalı', 3, secenek);
+  const kural = await page.addStyleTag({ content: '.sysadmin-sort-btn:focus-visible { opacity: .15 !important; }' });
+  try {
+    assert.ok(await denetimKarsitligi(sirala, secenek) < 3, 'Kısmen saydam halka karşıtlığı sağlamamalı.');
+  } finally {
+    await kural.evaluate((el) => el.remove());
+  }
   await page.keyboard.press('Enter');
   assert.equal(await sirala.locator('..').getAttribute('aria-sort'), 'descending');
 }
 
 export async function gezinmeIsaretciDenetimi(page) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send('DOM.getDocument');
+    for (const [ad, sayacli] of [['Görevler', true], ['Ayarlar', false]]) {
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `.nav-item[aria-label="${ad}"]` });
+      const { nodes: [dugme] } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+      assert.equal(dugme.name.value, ad);
+      if (sayacli) assert.match(dugme.description?.value, /Toplam \d+/);
+      else assert.equal(dugme.description, undefined);
+    }
+  } finally {
+    await cdp.detach();
+  }
   const kural = await page.addStyleTag({
     content: '.sidebar .nav-item[aria-label="Görevler"] { pointer-events: none; }'
   });

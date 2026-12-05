@@ -19,26 +19,28 @@
 .gantt-holiday-stripe { z-index: 12; top: 56px; bottom: 0; height: auto; pointer-events: none; }
 
 /* ── Proje Yapısı · proje seçici ────────────────────────────── */
-/* Başlık, arama alanı ve tür hızlı seçim düğmeleri donuk kalır; yalnızca
-   listelenen proje düğmeleri dikey olarak kaydırılır. Kurumsal katalog yüzlerce
-   proje içerdiği için süzgeçler listeyle birlikte yukarı kayıyordu. */
+/* Uzun katalog normalde kendi içinde kayar. Kısa kart, başlık ve listenin
+   asgari yüksekliği birlikte sığmadığında dikey olarak kayabilir. */
 .project-browser {
   display: flex;
   flex-direction: column;
   min-height: 0;
   flex: 1 1 0;
-  overflow: hidden;
+  overflow: auto;
 }
-.project-browser-head { flex: 0 0 auto; }
+.project-browser-head { flex: 0 0 auto; overflow-wrap: anywhere; }
+.project-browser-head .topbar-search,
+.project-browser-head .topbar-search input { min-width: 0; }
 .project-browser-types {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
   gap: 9px;
   margin-top: 16px;
 }
 /* Tür süzgeci bir seçim denetimidir, eylem düğmesi değil: seçili tür turuncu
    birincil düğme yerine diğer süzgeçlerdeki mavi seçim dilini kullanır. */
-.project-type-filter { background: var(--bg-elev); }
+.project-type-filter { min-width: 0; white-space: normal; background: var(--bg-elev); }
+.project-type-filter > :is(svg, .badge) { flex-shrink: 0; }
 .project-type-filter:hover { border-color: var(--selection-line); }
 .project-type-filter.is-selected {
   border-color: var(--selection-fill);
@@ -1322,7 +1324,7 @@
 /* Yarım bırakılmış özel aralık uyarısı: sessiz "tüm zamanlar" dönüşü,
    kullanıcıya süzgeç bozukmuş gibi görünüyordu. */
 .date-range-hint {
-  color: var(--status-overdue, var(--text-muted));
+  color: var(--status-overdue-ink);
   font-size: 11.5px;
 }
 
@@ -1331,8 +1333,6 @@
 .kanban-page > .tasks-toolbar { flex-shrink: 0; }
 .kanban-page > .kanban { height: auto; flex: 1; min-height: var(--workspace-scroll-min); }
 .kanban-filter-count { margin-left: auto; font-size: 12px; white-space: nowrap; }
-/* Pano başlığındaki sıralama düğmesi sayacın yanında durur ve panoya dikey
-   yükseklik EKLEMEZ: yükseklik başlık satırının kendi yüksekliğidir. */
 .kanban-sort-toggle {
   display: inline-grid;
   place-items: center;

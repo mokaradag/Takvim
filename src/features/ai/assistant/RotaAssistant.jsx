@@ -231,9 +231,8 @@ function welcomeGreeting(firstName) {
 function Welcome({ readiness, mode, source = null, onSuggest, recent, firstName = '' }) {
   const notice = readinessNotice(readiness);
   const dataReady = rotaDataAvailability(readiness, mode).available;
-  // Kapsam yazma alanıyla aynı etkin kaynaktan okunur: veri yolu hazır olsa da
-  // kullanıcı Genel sohbet'i seçtiyse karşılama Rota verisi demez.
-  const dataAvailable = dataReady && source !== 'general';
+  const rotaSelected = source === 'rota';
+  const dataAvailable = rotaSelected && dataReady;
   return (
     <div className="rota-assistant-welcome">
       <h3>{welcomeGreeting(firstName)}</h3>
@@ -243,13 +242,15 @@ function Welcome({ readiness, mode, source = null, onSuggest, recent, firstName 
         <span className="rota-assistant-scope-key">Kapsam</span>
         {dataAvailable
           ? <span><strong>Rota verisi</strong> · görüntüleme yetkiniz olan görev, proje ve ekip verileri</span>
-          : dataReady
-            ? <span><strong>Genel sohbet</strong> · Rota verisi okunmaz; yazma alanındaki kaynak seçiminden Rota verisine geçebilirsiniz</span>
-            : <span><strong>Genel sohbet</strong> · Rota’daki verilerinize erişim yok; bilgileri sorunuzda paylaşabilirsiniz</span>}
+          : rotaSelected
+            ? <span><strong>Rota verisi</strong> · şu anda kullanılamıyor; genel sorular için yazma alanından Genel sohbet’i seçebilirsiniz</span>
+            : dataReady
+              ? <span><strong>Genel sohbet</strong> · Rota verisi okunmaz; yazma alanındaki kaynak seçiminden Rota verisine geçebilirsiniz</span>
+              : <span><strong>Genel sohbet</strong> · Rota’daki verilerinize erişim yok; bilgileri sorunuzda paylaşabilirsiniz</span>}
       </p>
       {!notice && (
-        <div className="rota-assistant-suggestions" role="group" aria-label="Örnek sorular">
-          <h4 className="rota-assistant-section-label" aria-hidden="true">Başlamak için</h4>
+        <div className="rota-assistant-suggestions" role="group" aria-label={rotaSelected && !dataReady ? 'Genel sohbet örnekleri' : 'Örnek sorular'}>
+          <h4 className="rota-assistant-section-label" aria-hidden="true">{rotaSelected && !dataReady ? 'Genel sohbet örnekleri' : 'Başlamak için'}</h4>
           {(dataAvailable ? DATA_SUGGESTIONS : SUGGESTIONS).map((text, index) => {
             const Glyph = (dataAvailable ? DATA_SUGGESTION_ICONS : SUGGESTION_ICONS)[index] || Icons.ArrowRight;
             return (

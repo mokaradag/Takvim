@@ -20,6 +20,7 @@ import {
   dataReloadSingleFlightOptions
 } from '../src/state/dataReloadLifecycle.js';
 import { describeSaveError } from '../src/components/shell/persistenceStatusMessage.js';
+import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 import {
   paginateTaskRows,
@@ -77,6 +78,43 @@ test('yenileme düğmesi bütün veri yaşam döngüsü hatalarını ve yerel en
     dataStatus: 'error',
     loadError: { message: 'Sunucuya ulaşılamadı' }
   }), 'Kaydedilmemiş değişiklik var');
+});
+
+test('elle yenileme başarısızsa veri durumunun değişmesi başarı duyurusuna yol açmaz', async (t) => {
+  const { DataRefreshControl } = await import('../src/components/shell/DataRefreshControl.jsx');
+  const onceki = globalThis[CLIENT_STATE];
+  t.after(() => { globalThis[CLIENT_STATE] = onceki; });
+  for (const [yenile, beklenen] of [
+    [async () => ({ ok: false, error: { message: 'Kaydedilemeyen görev bulunamadı.' } }), 'Kaydedilemeyen görev bulunamadı.'],
+    [async () => { throw new Error('Beklenmeyen ayrıntı'); }, 'Veriler yenilenemedi.']
+  ]) {
+    let yanitiBirak;
+    const cevap = new Promise((resolve) => { yanitiBirak = resolve; });
+    const dataLifecycle = {
+      dataStatus: 'ready', lastRefreshedAt: new Date(2026, 10, 5, 12, 0),
+      reloadData: async () => { await cevap; return yenile(); }
+    };
+    globalThis[CLIENT_STATE] = { dataLifecycle };
+    const denetim = mountComponent(DataRefreshControl, {});
+    const dugme = () => findElement(denetim.output, (el) => el.type === 'button');
+    const bildirim = () => findElement(denetim.output, (el) => el.props.role === 'status').props.children;
+    try {
+      const sonuc = dugme().props.onClick();
+      dataLifecycle.dataStatus = 'loading';
+      denetim.render();
+      assert.equal(bildirim(), 'Yenileniyor…');
+      dataLifecycle.dataStatus = 'ready';
+      dataLifecycle.lastRefreshedAt = new Date(2026, 10, 5, 12, 2);
+      yanitiBirak();
+      await sonuc;
+      denetim.render();
+      assert.equal(bildirim(), beklenen);
+      assert.equal(dugme().props.title, beklenen);
+      assert.equal(dugme().props.disabled, false);
+    } finally {
+      denetim.unmount();
+    }
+  }
 });
 
 test('daha yeni yenilemenin gerisinde kalan hata çağırana başarısızlık olarak dönmez', () => {

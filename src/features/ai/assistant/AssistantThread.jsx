@@ -150,15 +150,12 @@ function AnswerEvidence({ evidence }) {
  * hazırlanırken imin küçük yıldızı parlar (CSS).
  */
 function AnswerTrail({ answer, active }) {
-  // Dayanak yalnız tamamlanmış ve metni olan yanıtta yazılır: `rotaData` kabul
-  // olayında yalnız yönlendirmeyi bildirir; metinsiz hata veya bekleme
-  // durumunda "Rota verisi" denmez.
+  // Kabul olayı Rota yoluna yönlendirmeyi bildirir. Dayanak, tamamlanan
+  // yanıtta gerçekten kullanılan ve kullanıcıya gösterilen kanıtı izler.
   const settled = answer?.status === 'complete' && Boolean(answer.content);
-  const sources = settled && answer.rotaData === true && answer.evidence?.length
-    ? evidenceSummaryLabel(answer.evidence) : '';
-  const basis = !settled ? ''
-    : answer.rotaData === true ? 'Rota verisi'
-      : answer.finishReason === 'general' ? 'Genel sohbet' : '';
+  const grounded = settled && answer.rotaData === true && answer.evidence?.length > 0;
+  const sources = grounded ? evidenceSummaryLabel(answer.evidence) : '';
+  const basis = grounded ? 'Rota verisi' : settled && answer.finishReason === 'general' ? 'Genel sohbet' : '';
   return (
     <div className={`rota-assistant-trail${active ? ' is-active' : ''}`} aria-hidden="true">
       <AssistantMark size={14} />

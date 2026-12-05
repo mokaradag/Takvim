@@ -1,9 +1,9 @@
 'use client';
-import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { DateInput } from '../../components/DateInput';
 import { clampOverlayToViewport } from '../../components/overlayPlacement.js';
-import { measureNaturalRect } from '../../components/overlayMeasurement.js';
+import { anchorVisible, measureNaturalRect } from '../../components/overlayMeasurement.js';
 import { isOwnedDatePickerEvent } from '../../components/datePickerOwnership.js';
 import { Icons } from '../../components/icons';
 import { TR_MONTHS_LONG, TR_DAYS, parseDate, fmtISO, fmt, addDays, startOfMonth, endOfMonth, startOfWeek, endOfWeek, isSameDay, isWeekend, today, eachDay } from '../../scheduling/dates';
@@ -48,6 +48,8 @@ export function CalendarView({
   const [dayOpen, setDayOpen] = useState(null); // ISO tarih metni.
   const [jumpOpen, setJumpOpen] = useState(false);
   const jumpAnchorRef = useRef(null);
+  const jumpNextRef = useRef(null);
+  const closeJump = useCallback(() => setJumpOpen(false), []);
 
   const days = useMemo(() => {
     const start = startOfWeek(startOfMonth(month));
@@ -125,9 +127,9 @@ export function CalendarView({
           <button ref={jumpAnchorRef} className="btn sm" onClick={() => setJumpOpen(o => !o)} aria-haspopup="dialog" aria-expanded={jumpOpen} title="Tarihe git">
             <Icons.Calendar size={13} /> Tarihe git
           </button>
-          <button className="btn sm" onClick={goToday}>Bugün</button>
+          <button ref={jumpNextRef} className="btn sm" onClick={goToday}>Bugün</button>
           {jumpOpen && (
-            <DateJumpPopover anchor={jumpAnchorRef.current} onClose={() => setJumpOpen(false)} onJump={(d) => { setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setJumpOpen(false); }} />
+            <DateJumpPopover anchor={jumpAnchorRef.current} nextRef={jumpNextRef} onClose={closeJump} onJump={(d) => { setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setJumpOpen(false); }} />
           )}
           </div>
         </div>
@@ -325,15 +327,23 @@ function DayExpandModal({ iso, events, onClose, onOpenTask }) {
   );
 }
 
-function DateJumpPopover({ anchor, onClose, onJump }) {
+function DateJumpPopover({ anchor, nextRef, onClose, onJump }) {
   const [pos, setPos] = useState(null);
   const ref = useRef(null);
+  const cancelRef = useRef(null);
   const today_ = today();
   const [val, setVal] = useState(fmtISO(today_));
 
   useLayoutEffect(() => {
     if (!anchor) return undefined;
     const konumlandir = () => {
+      if (!anchorVisible(anchor)) {
+        if (ref.current?.contains(document.activeElement) || isOwnedDatePickerEvent(ref.current, document.activeElement)) {
+          nextRef.current?.focus({ preventScroll: true });
+        }
+        onClose();
+        return;
+      }
       const scale = appZoom();
       const anchorBox = anchor.getBoundingClientRect();
       const box = measureNaturalRect(ref.current);
@@ -347,7 +357,8 @@ function DateJumpPopover({ anchor, onClose, onJump }) {
     };
     konumlandir();
     const kaydirma = (event) => {
-      if (!(event.target instanceof Node) || !ref.current?.contains(event.target)) konumlandir();
+      if (event.target instanceof Node && (ref.current?.contains(event.target) || isOwnedDatePickerEvent(ref.current, event.target))) return;
+      konumlandir();
     };
     window.addEventListener('resize', konumlandir);
     window.addEventListener('scroll', kaydirma, true);
@@ -355,7 +366,7 @@ function DateJumpPopover({ anchor, onClose, onJump }) {
       window.removeEventListener('resize', konumlandir);
       window.removeEventListener('scroll', kaydirma, true);
     };
-  }, [anchor]);
+  }, [anchor, nextRef, onClose]);
   const positioned = Boolean(pos);
   useLayoutEffect(() => {
     if (positioned) ref.current?.querySelector('input')?.focus({ preventScroll: true });
@@ -395,22 +406,18 @@ function DateJumpPopover({ anchor, onClose, onJump }) {
   // kopuktur. Sekme sınırları araç çubuğunun mantıksal sırasına bağlanır:
   // ilk denetimden geri gidince tetikleyiciye, son denetimden ileri gidince
   // tetikleyiciden sonraki denetime geçilir; her iki durumda panel kapanır.
-  const odaklanabilir = (kok) => [...kok.querySelectorAll(FOCUSABLE_SELECTOR)]
-    .filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
   const sekmeSiniri = (event) => {
     if (event.key !== 'Tab' || event.defaultPrevented || !ref.current) return;
-    const icerik = odaklanabilir(ref.current);
+    const icerik = [...ref.current.querySelectorAll(FOCUSABLE_SELECTOR)]
+      .filter((el) => el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
     if (!icerik.length) return;
     const geri = event.shiftKey;
     if (document.activeElement !== (geri ? icerik[0] : icerik[icerik.length - 1])) return;
-    let hedef = anchor;
-    if (!geri) {
-      const sayfa = odaklanabilir(document).filter((el) => !ref.current.contains(el));
-      hedef = sayfa[sayfa.indexOf(anchor) + 1] || anchor;
-    }
     event.preventDefault();
     onClose();
+    const hedef = geri ? anchor : nextRef.current;
     hedef?.focus({ preventScroll: true });
+    if (geri && document.activeElement !== anchor) nextRef.current?.focus({ preventScroll: true });
   };
   // Odak başka bir yolla (fare, ekran okuyucu) panelden ayrılırsa panel açık kalmaz.
   const odakAyrildi = (event) => {
@@ -439,9 +446,9 @@ function DateJumpPopover({ anchor, onClose, onJump }) {
     >
       <div className="col" style={{ gap: 8 }}>
         <span className="dff-label">Bir tarihe atla</span>
-        <DateInput value={val} onChange={setVal} allowEmpty={false} />
+        <DateInput value={val} onChange={setVal} allowEmpty={false} pickerTabExitRef={cancelRef} />
         <div className="row" style={{ gap: 6 }}>
-          <button className="btn ghost sm" onClick={iptal}>İptal</button>
+          <button ref={cancelRef} className="btn ghost sm" onClick={iptal}>İptal</button>
           <div style={{ flex: 1 }} />
           <button className="btn primary sm" onClick={() => {
             const invalid = ref.current?.querySelector('input:invalid');

@@ -154,22 +154,22 @@ export function KanbanView() {
               <span className="kanban-col-icon">{c.icon}</span>
               <span className="kanban-col-title">{c.title}</span>
               <span className="count tabular"><AnimatedNumber value={items.length} duration={500} /></span>
-              {/* Sıralama denetimi sayacın YANINDA, aynı satırda durur ve
-                  panoya dikey yükseklik eklemez. */}
-              <button
-                type="button"
-                className="kanban-sort-toggle"
-                aria-label={KANBAN_SORT_LABELS[sortState[c.id]]}
-                title={KANBAN_SORT_LABELS[sortState[c.id]]}
-                onClick={() => setSortState((current) => toggleKanbanSort(current, c.id))}
-              >
-                {sortState[c.id] === 'desc' ? <Icons.ChevronDown size={12} /> : <Icons.ChevronUp size={12} />}
-              </button>
-              <InfoButton title={c.title} icon={c.icon}>
-                <p>{c.help}</p>
-                <div className="rt-sep" />
-                <div className="rt-row"><span className="rt-label">Toplam görev</span><span className="rt-val">{items.length}</span></div>
-              </InfoButton>
+              <span className="kanban-col-actions">
+                <button
+                  type="button"
+                  className="kanban-sort-toggle"
+                  aria-label={KANBAN_SORT_LABELS[sortState[c.id]]}
+                  title={KANBAN_SORT_LABELS[sortState[c.id]]}
+                  onClick={() => setSortState((current) => toggleKanbanSort(current, c.id))}
+                >
+                  {sortState[c.id] === 'desc' ? <Icons.ChevronDown size={12} /> : <Icons.ChevronUp size={12} />}
+                </button>
+                <InfoButton title={c.title} icon={c.icon}>
+                  <p>{c.help}</p>
+                  <div className="rt-sep" />
+                  <div className="rt-row"><span className="rt-label">Toplam görev</span><span className="rt-val">{items.length}</span></div>
+                </InfoButton>
+              </span>
             </div>
             <div
               className={`kanban-list${isOver ? ' drop-target' : ''}`}

@@ -665,11 +665,18 @@ function CalendarScreen() {
   return React.createElement(TaskOrganizationFilterProvider, null, React.createElement(CalendarView, { t: {}, setTweak() {} }));
 }
 
+function openDateJump() {
+  const trigger = button('Tarihe git');
+  // JSDOM yerleşim yapmaz. Açma işlemi görünür bir araç çubuğu düğmesinden başlar.
+  trigger.getBoundingClientRect = () => new window.DOMRect(120, 80, 110, 30);
+  click(trigger);
+}
+
 test('Tarihe git penceresi kendi takvim seçimini ve Escape sırasını korur', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 5, 12) });
   const view = mountDom(CalendarScreen, {}, filterState());
   try {
-    click(button('Tarihe git'));
+    openDateJump();
     click(button('Takvimden tarih seç'));
     click(button('Sonraki ay', document.querySelector('.date-picker-panel')));
     assert.ok(document.querySelector('.col-filter-pop'), 'Ay gezinmesi atlama penceresini kapatmamalıdır');
@@ -682,7 +689,7 @@ test('Tarihe git penceresi kendi takvim seçimini ve Escape sırasını korur', 
     click(button('Git'));
     assert.equal(document.querySelector('[aria-label="Ay"]').value, '11');
     assert.equal(document.querySelector('.col-filter-pop'), null);
-    click(button('Tarihe git'));
+    openDateJump();
     click(document.body);
     assert.equal(document.querySelector('.col-filter-pop'), null);
   } finally {
@@ -695,7 +702,7 @@ for (const draft of ['31/02/2026', '10/12'])
     t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 5, 12) });
     const view = mountDom(CalendarScreen, {}, filterState());
     try {
-      click(button('Tarihe git'));
+      openDateJump();
       const input = document.querySelector('.col-filter-pop .date-input-shell input');
       enter(input, draft);
       click(button('Git'));

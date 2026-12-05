@@ -17,17 +17,17 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { startPrefixRelay, waitForServerReady, stopServer } from './browser-check-server.mjs';
+import { startAcceptanceDenyProxy, startPrefixRelay, waitForServerReady, stopServer } from './browser-check-server.mjs';
 import {
-  ayarAnahtari, darGorevler, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
-  kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
-  klavyeRayi, mobilMenuTekrar, onbellektekiLogo, pusulaYenilemeSonrasiDurur, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
-  tabloSecimi, tabloVeRehberKarsitligi, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi
+  ayarAnahtari, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
+  kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
+  klavyeRayi, mobilMenuTekrar, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi
 } from './kurumsal-arayuz-davranislari.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 
-export function disDizin(dizin, { yol = path, varMi = existsSync, gercekYol = realpathSync } = {}) {
+export function disDizin(dizin, { yol = path, varMi = existsSync, gercekYol = realpathSync, depoKoku = root } = {}) {
   assert.ok(dizin, 'Çıktı dizini gerekir: node scripts/kurumsal-arayuz-kabul.mjs <dizin> [küme]');
   const hedef = yol.resolve(dizin);
   let ust = hedef;
@@ -37,8 +37,8 @@ export function disDizin(dizin, { yol = path, varMi = existsSync, gercekYol = re
     assert.notEqual(ust, onceki, 'Çıktı dizininin köküne erişilemiyor.');
   }
   const gercek = yol.resolve(gercekYol(ust), yol.relative(ust, hedef));
-  const goreli = path.relative(root, gercek);
-  assert.ok(goreli === '..' || goreli.startsWith('..' + path.sep) || path.isAbsolute(goreli),
+  const goreli = yol.relative(depoKoku, gercek);
+  assert.ok(goreli === '..' || goreli.startsWith('..' + yol.sep) || yol.isAbsolute(goreli),
     'Kanıtlar depo içine yazılmaz.');
   return gercek;
 }
@@ -166,11 +166,24 @@ const KUMELER = {
     liste.push(senaryo('takvim-tarih-paneli-klavye', { sayfalar: ['takvim'], dogrula: takvimTarihKlavyesi }));
     liste.push(senaryo('takvim-tarih-paneli-isaretci', { gorunum: [820, 760], sayfalar: ['takvim'], dogrula: takvimTarihPaneliIsaretci }));
     liste.push(senaryo('yatay-tasma-olcumu', { gorunum: [390, 844], sayfalar: ['ayarlar'], dogrula: yatayTasmaOlcumu }));
-    liste.push(senaryo('ayarlar-dar-355', { gorunum: [355, 760], sayfalar: ['ayarlar'], dogrula: ayarlarDarTasmaz }));
+    for (const [genislik, fontScale] of [[355, 1], [320, 1], [320, 1.4]]) {
+      liste.push(senaryo(`ayarlar-dar-${genislik}-${fontScale}`, { gorunum: [genislik, 760], tweaks: { fontScale }, sayfalar: ['ayarlar'], dogrula: ayarlarDarTasmaz }));
+    }
+    liste.push(senaryo('kanban-basligi-dar', { gorunum: [800, 800], sayfalar: ['kanban'], dogrula: darKanbanBasligi }));
+    liste.push(senaryo('proje-secimi-kisa', { gorunum: [1150, 620], tweaks: { fontScale: 1.4 }, sayfalar: ['wbs'], dogrula: kisaProjeSecimi }));
+    liste.push(senaryo('takvim-secim-gostergesi', { sayfalar: ['takvim'], dogrula: takvimKayarSecim }));
+    liste.push(senaryo('yenileme-hatasi-dar', { tema: 'light', gorunum: [320, 760], sentetik: true, sayfalar: ['veri'], dogrula: mobilYenilemeHatasi }));
+    liste.push(senaryo('ozel-vurgu-bildirim', { tema: 'light', sentetik: true, tweaks: { accent: '#777', highContrast: true }, dogrula: ozelVurguBildirimKarsitligi }));
+    for (const [ad, accent, beklenenVurgu] of [['gecersiz', 'mavi', 'Turuncu'], ['kisa', ' #777 ', 'Özel renk']]) {
+      liste.push(senaryo(`saklanan-vurgu-${ad}`, { beklenenVurgu, tweaks: { accent }, sayfalar: ['ayarlar'], dogrula: saklananVurguSecimi }));
+    }
+    for (const tema of ['light', 'dark']) {
+      liste.push(senaryo(`gantt-etiket-${tema}`, { tema, sayfalar: ['gantt'], dogrula: tamamlananGanttKarsitligi }));
+    }
     for (const [ad, gorunum, dokunmatik] of [['dar', [390, 844], true], ['tablet', [1024, 768], true], ['masaustu', [1440, 900], false]]) {
       liste.push(senaryo(`yenileme-durumu-${ad}`, { gorunum, dokunmatik, sentetik: true, sayfalar: ['veri'], dogrula: yenilemeDurumuGorunur }));
     }
-    liste.push(senaryo('pusula-yenileme-sonrasi', { sentetik: true, tweaks: { reduceMotion: false }, sayfalar: ['veri'], dogrula: pusulaYenilemeSonrasiDurur }));
+    liste.push(senaryo('pusula-yenileme-sonrasi', { sentetik: true, pusula: true, tweaks: { reduceMotion: false }, sayfalar: ['veri'], dogrula: pusulaYenilemeSonrasiDurur }));
     for (const height of [419, 420]) {
       liste.push(senaryo(`takvim-gunu-${height}`, {
         gorunum: [761, height], sayfalar: ['takvim'], tweaks: { fontScale: 1.4 }, dogrula: kisaTakvim
@@ -238,6 +251,7 @@ async function hazirla(context, s, url, hatalar) {
   const tweaks = { appMode: s.kip, reduceMotion: true, theme: s.tema, accent: VURGU_RENKLERI[s.vurgu], ...(s.tweaks || {}) };
   if (s.sentetik) await sentetikOturum(context);
   if (s.logo) await sentetikLogo(context);
+  if (s.pusula) await pusulaAcilisiniKaydet(context);
   await context.addInitScript(({ tweaks, kenar, sentetik }) => {
     localStorage.setItem('mergen_rota_data_mode_v1', sentetik ? 'actual' : 'demo');
     localStorage.setItem('mergen_rota_mode_selected_v1', '1');
@@ -341,18 +355,18 @@ async function etkilesimler(page, s, kayit, outDir) {
   await page.keyboard.press('Escape');
 }
 
-export function yalitilmisSunucu(geciciDizin) {
-  const manifest = JSON.parse(readFileSync(path.join(root, '.next', 'required-server-files.json'), 'utf8'));
+export function yalitilmisSunucu(geciciDizin, { derlemeKoku = root, kaynak = process.env } = {}) {
+  const manifest = JSON.parse(readFileSync(path.join(derlemeKoku, '.next', 'required-server-files.json'), 'utf8'));
   const onEk = manifest.config.assetPrefix || '';
   mkdirSync(path.join(geciciDizin, 'src', 'lib'), { recursive: true });
   for (const dosya of ['next.config.mjs', 'src/lib/publicPath.js']) {
-    copyFileSync(path.join(root, dosya), path.join(geciciDizin, dosya));
+    copyFileSync(path.join(derlemeKoku, dosya), path.join(geciciDizin, dosya));
   }
   for (const dizin of ['.next', 'public']) {
-    if (existsSync(path.join(root, dizin))) symlinkSync(path.join(root, dizin), path.join(geciciDizin, dizin), 'junction');
+    if (existsSync(path.join(derlemeKoku, dizin))) symlinkSync(path.join(derlemeKoku, dizin), path.join(geciciDizin, dizin), 'junction');
   }
   const logo = path.join(geciciDizin, 'kurum-logosu.svg');
-  return { logo, onEk, env: kabulSunucusuOrtami(onEk, logo) };
+  return { logo, onEk, env: kabulSunucusuOrtami(onEk, logo, kaynak) };
 }
 
 export function kabulSunucusuOrtami(onEk, logo, kaynak = process.env) {
@@ -377,6 +391,7 @@ async function calistir(outDir, suite, senaryolar) {
   let browser;
   let geciciDizin;
   let onEkAktarimi;
+  let disAgEngeli;
   try {
     assert.ok(existsSync(path.join(root, '.next', 'BUILD_ID')), 'Üretim derlemesi bulunamadı. Önce npm run build çalıştırın.');
     const port = Number(process.env.MERGEN_ROTA_ARAYUZ_KABUL_PORT || 0);
@@ -396,7 +411,13 @@ async function calistir(outDir, suite, senaryolar) {
     assert.ok(adres, 'Kabul sunucusunun yerel adresi bulunamadı.');
     if (onEk) onEkAktarimi = await startPrefixRelay(adres, onEk, port);
     const url = new URL(onEk + '/', onEkAktarimi?.origin ?? adres).href;
-    browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined });
+    disAgEngeli = await startAcceptanceDenyProxy();
+    // Yalnız kabul kökeni vekili atlar. Chromium önbelleği ve yönlendirmeler
+    // normal çalışır; derlemeye gömülü fotoğraf adresleri yerel vekilde engellenir.
+    browser = await chromium.launch({
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
+      args: [`--proxy-server=${disAgEngeli.origin}`, `--proxy-bypass-list=<-loopback>;${new URL(url).origin}`]
+    });
     for (const s of senaryolar) {
       const gorunum = Array.isArray(s.gorunum) ? s.gorunum : GORUNUMLER[s.gorunum] || EK_GORUNUMLER[s.gorunum];
       const [width, height] = gorunum;
@@ -405,7 +426,7 @@ async function calistir(outDir, suite, senaryolar) {
       let context;
       try {
         context = await browser.newContext({
-          viewport: { width, height }, timezoneId: 'Europe/Istanbul', locale: 'tr-TR',
+          viewport: { width, height }, timezoneId: 'Europe/Istanbul', locale: 'tr-TR', serviceWorkers: 'block',
           hasTouch: s.dokunmatik ?? width <= 640, deviceScaleFactor: s.deviceScaleFactor ?? 1
         });
         context.setDefaultTimeout(8000);
@@ -416,7 +437,7 @@ async function calistir(outDir, suite, senaryolar) {
           kayit.sayfalar[id] = { ...await kabukOlcumu(page), ekranGoruntusu: `${s.ad}-${id}.png` };
         }
         if (s.dogrula) {
-          await s.dogrula(page, { url, logo });
+          await s.dogrula(page, { url, logo, senaryo: s });
           const ekranGoruntusu = `${s.ad}-davranis.png`;
           await page.screenshot({ path: path.join(outDir, ekranGoruntusu) });
           kayit.davranis = { ekranGoruntusu, gorunum: page.viewportSize(), sayfa: await page.locator('.app').getAttribute('data-view') };
@@ -442,6 +463,7 @@ async function calistir(outDir, suite, senaryolar) {
   } finally {
     const kaynaklar = [
       ['tarayıcı', () => browser?.close()],
+      ['dış ağ engeli', () => disAgEngeli?.close()],
       ['önek aktarımı', () => onEkAktarimi?.close()],
       ['sunucu', () => server && stopServer(server)],
       ['geçici çalışma dizini', () => geciciDizin && rmSync(geciciDizin, { recursive: true, force: true })]

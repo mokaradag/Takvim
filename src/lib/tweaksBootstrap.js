@@ -70,9 +70,17 @@ export const LEGACY_ACCENT_FAMILIES = [
 export const ACCENT_PRESETS = Object.fromEntries([...ACCENT_FAMILIES, ...LEGACY_ACCENT_FAMILIES]
   .map(({ value, light, dark }) => [value, { light, dark }]));
 
+/** Saklanan altı veya üç basamaklı hex rengin standart gösterimi. */
+export function normalizeAccent(value) {
+  const hex = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (/^#[0-9a-f]{6}$/.test(hex)) return hex;
+  if (/^#[0-9a-f]{3}$/.test(hex)) return '#' + [...hex.slice(1)].map((digit) => digit.repeat(2)).join('');
+  return null;
+}
+
 /** Saklanan değeri katalogdaki aileye eşler; özel renkler için null döner. */
 export function accentFamilyFor(value) {
-  const hex = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  const hex = normalizeAccent(value);
   return [...ACCENT_FAMILIES, ...LEGACY_ACCENT_FAMILIES].find((family) => family.value === hex) || null;
 }
 
@@ -85,13 +93,10 @@ export function accentFamilyFor(value) {
  *
  * Katalogda olmayan (özel) renkler korunur: tonlar burada, yüzeylere karşı
  * WCAG karşıtlığı sağlanana kadar koyulaştırılarak/açılarak türetilir.
- * İşlev açılış betiğine metin olarak gömüldüğü için dış yardımcı kullanmaz.
+ * Açılış betiği işlevi ve renk normalleştiricisini birlikte gömer.
  */
-export function applyAccent(style, value, presets, defaultAccent) {
-  const hex = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  const accent = /^#[0-9a-f]{6}$/.test(hex) ? hex
-    : /^#[0-9a-f]{3}$/.test(hex) ? '#' + [...hex.slice(1)].map((digit) => digit.repeat(2)).join('')
-    : defaultAccent;
+export function applyAccent(style, value, presets, defaultAccent, normalize = normalizeAccent) {
+  const accent = normalize(value) ?? defaultAccent;
 
   function luminance(rgb) {
     const [red, green, blue] = rgb.map((channel) => {
@@ -119,8 +124,9 @@ export function applyAccent(style, value, presets, defaultAccent) {
   let tones = presets[accent];
   if (!tones) {
     const rgb = accent.slice(1).match(/../g).map((channel) => parseInt(channel, 16));
-    // Açık yüzeyler: beyaz kart ve seçim tonlu en koyu açık zemin.
-    const lightInk = accessibleTone(rgb, [[255, 255, 255], [223, 229, 239]], 0, 4.6);
+    // Açık yüzeyler: beyaz kart ve yüksek karşıtlıktaki hover zemini
+    // (experience.css · oklch(90% 0.014 270), sRGB #dadee8).
+    const lightInk = accessibleTone(rgb, [[255, 255, 255], [218, 222, 232]], 0, 4.6);
     // Koyu yüzeyler: üzerine gelinmiş koyu satır ve lacivert kenar çubuğu.
     const darkInk = accessibleTone(rgb, [[42, 50, 64], [10, 29, 76]], 255, 4.6);
     tones = {
@@ -179,7 +185,7 @@ c.toggle('no-emblem',t.showEmblem===false);
 var s=Number(t.fontScale)||1;
 document.body.style.zoom=String(s);
 var r=document.documentElement.style;
-(${applyAccent.toString()})(r,t.accent,${JSON.stringify(ACCENT_PRESETS)},${JSON.stringify(TWEAK_DEFAULTS.accent)});
+(${applyAccent.toString()})(r,t.accent,${JSON.stringify(ACCENT_PRESETS)},${JSON.stringify(TWEAK_DEFAULTS.accent)},(${normalizeAccent.toString()}));
 r.setProperty('--app-viewport-h','calc(100vh / '+s+')');
 r.setProperty('--app-viewport-w','calc(100vw / '+s+')');
 }catch(e){}})();`;

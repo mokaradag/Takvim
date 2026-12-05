@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import postcss from 'postcss';
 import {
-  ACCENT_FAMILIES, ACCENT_PRESETS, LEGACY_ACCENT_FAMILIES, accentFamilyFor, applyAccent, TWEAKS_BOOTSTRAP_SCRIPT
+  ACCENT_FAMILIES, ACCENT_PRESETS, LEGACY_ACCENT_FAMILIES, accentFamilyFor, applyAccent, normalizeAccent, TWEAKS_BOOTSTRAP_SCRIPT
 } from '../src/lib/tweaksBootstrap.js';
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
 
@@ -80,6 +80,18 @@ function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+test('özel vurgu metni açık yüksek karşıtlığın üzerine gelme zemininde okunur', () => {
+  const katman = read('src/app/styles/experience.css');
+  const zemin = parseColor(token(katman.slice(katman.indexOf('body.high-contrast.theme-light,')), '--bg-hover'));
+  for (const value of [' #777 ', '#777799']) {
+    const properties = new Map();
+    applyAccent({ setProperty: (name, tone) => properties.set(name, tone) }, value, ACCENT_PRESETS, TWEAK_DEFAULTS.accent);
+    assert.equal(properties.get('--accent-base'), normalizeAccent(value));
+    const murekkep = parseColor(properties.get('--accent-light-ink'));
+    assert.ok(contrast(murekkep, zemin) >= 4.5, value);
+  }
+});
+
 // ── Belirteç okuma ────────────────────────────────────────────────────
 function themeBlock(theme) {
   const start = globals.indexOf(`.theme-${theme},\n.theme-${theme} .chrome-popover {`);
@@ -140,6 +152,8 @@ test('altı vurgu ailesi kurumsal turuncuyla başlar; önceki ön ayarlar korunu
   assert.deepEqual(LEGACY_ACCENT_FAMILIES.map(({ value, name }) => [value, name]), [['#10b981', 'Zümrüt'], ['#0ea5e9', 'Camgöbeği']]);
   assert.equal(accentFamilyFor(' #10B981 ')?.name, 'Zümrüt');
   assert.equal(accentFamilyFor('#123456'), null);
+  assert.equal(normalizeAccent(' #Bc5 '), '#bbcc55');
+  assert.equal(normalizeAccent('kırmızı'), null);
   for (const family of ALL_FAMILIES) {
     for (const mode of ['light', 'dark']) {
       for (const role of ['fill', 'fg', 'ink']) assert.match(family[mode][role], /^#[0-9a-f]{6}$/, `${family.name} ${mode}.${role}`);

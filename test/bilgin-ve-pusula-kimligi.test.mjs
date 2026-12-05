@@ -42,7 +42,7 @@ test('karşılama ekranı kapsamı sessiz bir satırla bildirir ve önerileri d�
   assert.match(assistant, /className="rota-assistant-scope"/);
   assert.match(assistant, /<strong>Rota verisi<\/strong> · görüntüleme yetkiniz olan görev, proje ve ekip verileri/);
   assert.match(assistant, /<strong>Genel sohbet<\/strong> · Rota’daki verilerinize erişim yok/);
-  assert.match(assistant, /<h4 className="rota-assistant-section-label" aria-hidden="true">Başlamak için<\/h4>/);
+  assert.match(assistant, /<h4 className="rota-assistant-section-label" aria-hidden="true">\{rotaSelected && !dataReady \? 'Genel sohbet örnekleri' : 'Başlamak için'\}<\/h4>/);
   // Kapsam satırında yanıp sönen nokta yoktur.
   assert.doesNotMatch(assistantCss, /\.rota-assistant-scope[^{]*\{[^}]*animation/);
 });
@@ -127,7 +127,7 @@ test('yenileme durumu canlandırmaya bağlı olmadan görünür; son güncelleme
   const { dataRefreshCompletedLabel, dataRefreshLabel, dataRefreshLabelParts } = await import('../src/components/shell/dataRefreshLabel.js');
   // Geniş görünümde etiket görünürdür (görsel olarak gizlenmez).
   assert.match(shell, /\.topbar \.data-refresh-control \.data-refresh-label \{[^}]*position: static;[^}]*clip-path: none;/);
-  assert.match(control, /\{busy \? 'Yenileniyor…' : labelParts/);
+  assert.match(control, /\{busy \? 'Yenileniyor…' : outcome\?\.failure \? 'Yenileme başarısız' : labelParts/);
   // Orta genişlikte yalnız önek görsel olarak gizlenir; saat görünür kalır ve
   // erişilebilir ad tam metni taşımaya devam eder (display: none kullanılmaz).
   assert.match(control, /<span className="data-refresh-label-prefix">\{`\$\{labelParts\.prefix\} `\}<\/span>\{labelParts\.time\}/);

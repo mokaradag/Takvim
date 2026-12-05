@@ -113,17 +113,18 @@
 }
 .data-mode-indicator button:hover { background: color-mix(in oklab, var(--accent) 22%, transparent); }
 .data-mode-indicator button:disabled { opacity: .6; cursor: wait; }
-/* Ayarlar satırında anahtar tek satırda, kendi genişliğinde durur. */
-.data-mode-variant-settings { justify-content: space-between; gap: 12px; background: var(--bg-elev); min-width: min(320px, 100%); }
+/* Veri kipi denetimi dar Ayarlar kartında iki satıra geçebilir. */
+.data-mode-variant-settings { flex-wrap: wrap; justify-content: space-between; gap: 12px; background: var(--bg-elev); min-width: min(320px, 100%); }
 .data-mode-variant-settings strong { font-size: 11.5px; }
-.data-mode-variant-settings small { font-size: 10px; }
+.data-mode-variant-settings small { font-size: 10px; overflow-wrap: anywhere; }
+.data-mode-variant-settings button { max-width: 100%; white-space: normal; }
 
 /* Ayarlar çalışma kipi kartları. */
-.settings-mode-section { padding: 22px; border: 1px solid var(--chrome-border); border-radius: var(--r-xl); background: linear-gradient(135deg, var(--chrome-bg-soft), var(--bg-elev)); }
+.settings-mode-section { container: settings-mode / inline-size; padding: 22px; border: 1px solid var(--chrome-border); border-radius: var(--r-xl); background: linear-gradient(135deg, var(--chrome-bg-soft), var(--bg-elev)); }
 .settings-mode-heading { display: flex; gap: 18px; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
 .settings-mode-heading h2 { margin: 3px 0 5px; font-size: 20px; letter-spacing: -.025em; }
 .settings-mode-heading p { margin: 0; max-width: 760px; color: var(--text-muted); font-size: 12.5px; line-height: 1.6; }
-.settings-mode-current { flex: 0 0 auto; padding: 5px 10px; border-radius: var(--r-pill); border: 1px solid var(--chrome-border); background: var(--accent-soft); color: var(--accent-ink); font-size: 11px; font-weight: 750; }
+.settings-mode-current { flex: 0 0 auto; max-width: 100%; padding: 5px 10px; border-radius: var(--r-pill); border: 1px solid var(--chrome-border); background: var(--accent-soft); color: var(--accent-ink); font-size: 11px; font-weight: 750; }
 .settings-mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .settings-mode-card { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 17px; text-align: left; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-elev-2); color: var(--text); transition: border-color .16s, transform .16s, box-shadow .16s; }
 .settings-mode-card:hover { transform: translateY(-1px); border-color: var(--border-strong); }
@@ -271,7 +272,14 @@ body.high-contrast.theme-dark .ai-access-card {
 .help-mode-card .help-flow-arrow { transform: rotate(90deg); }
 
 @media (max-width: 1100px) {
-  .settings-mode-grid, .help-mode-grid { grid-template-columns: 1fr; }
+  .settings-mode-grid, .help-mode-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container settings-mode (max-width: 17rem) {
+  .settings-mode-card { grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 10px; }
+  .settings-mode-main { overflow-wrap: anywhere; }
+  .settings-mode-card :is(.settings-mode-points, .settings-mode-state) { grid-column: 1 / -1; grid-row: auto; }
+  .settings-mode-state { justify-self: start; }
 }
 
 @media (max-width: 760px) {

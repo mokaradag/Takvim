@@ -12,7 +12,7 @@ import { Icons } from './icons';
 import { HeptagonContour } from './ui';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
-import { measureNaturalRect } from './overlayMeasurement.js';
+import { anchorVisible, measureNaturalRect } from './overlayMeasurement.js';
 import { addDays, diffDays, endOfWeek, parseDate, startOfWeek, today } from '../scheduling/dates';
 import { OPTION_SEARCH_THRESHOLD, matchesOptionQuery } from './columnFilterSearch.js';
 
@@ -736,60 +736,6 @@ export function useReveal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return [ref, visible];
-}
-
-function createsFixedContainingBlock(style) {
-  return [style.transform, style.translate, style.rotate, style.scale, style.perspective, style.filter, style.backdropFilter]
-    .some(value => value && value !== 'none')
-    || /\b(?:layout|paint|strict|content)\b/u.test(style.contain)
-    || /\b(?:transform|translate|rotate|scale|perspective|filter|backdrop-filter|contain)\b/u.test(style.willChange)
-    || style.contentVisibility === 'auto';
-}
-
-function scrollportBounds(node) {
-  const rect = node.getBoundingClientRect();
-  const scaleX = node.offsetWidth ? rect.width / node.offsetWidth : 1;
-  const scaleY = node.offsetHeight ? rect.height / node.offsetHeight : 1;
-  const left = rect.left + node.clientLeft * scaleX;
-  const top = rect.top + node.clientTop * scaleY;
-  return {
-    left, top,
-    right: node.offsetWidth ? left + node.clientWidth * scaleX : rect.right,
-    bottom: node.offsetHeight ? top + node.clientHeight * scaleY : rect.bottom
-  };
-}
-
-/**
- * Öğe pencerede ve onu kırpan bütün kaydırma kaplarında en az kısmen görünür mü? Boyutsuz (çizilmemiş) öğe görünür sayılmaz.
- */
-function anchorVisible(element) {
-  if (!element?.isConnected) return false;
-  const rect = element.getBoundingClientRect();
-  if (!rect.width && !rect.height) return false;
-  let top = Math.max(rect.top, 0);
-  let left = Math.max(rect.left, 0);
-  let bottom = Math.min(rect.bottom, window.innerHeight);
-  let right = Math.min(rect.right, window.innerWidth);
-  const clips = (value) => value === 'auto' || value === 'scroll' || value === 'hidden' || value === 'clip';
-  let outsideFixed = window.getComputedStyle(element).position === 'fixed';
-  for (let node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
-    const style = window.getComputedStyle(node);
-    if (style.display === 'contents' || (outsideFixed && !createsFixedContainingBlock(style))) continue;
-    outsideFixed = style.position === 'fixed';
-    const clipY = clips(style.overflowY);
-    const clipX = clips(style.overflowX);
-    if (!clipY && !clipX) continue;
-    const clip = scrollportBounds(node);
-    if (clipY) {
-      top = Math.max(top, clip.top);
-      bottom = Math.min(bottom, clip.bottom);
-    }
-    if (clipX) {
-      left = Math.max(left, clip.left);
-      right = Math.min(right, clip.right);
-    }
-  }
-  return bottom > top && right > left;
 }
 
 // HoverListCard imlece bağlı olmayan etkileşimli karttır;

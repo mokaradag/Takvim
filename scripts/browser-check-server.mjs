@@ -81,3 +81,21 @@ export async function startPrefixRelay(adres, onEk, port) {
     close: () => new Promise((resolve, reject) => relay.close((error) => error ? reject(error) : resolve()))
   };
 }
+
+
+/** Tarayıcının yerel kabul kökeni dışındaki ağ isteklerini iletmeden reddeder. */
+export async function startAcceptanceDenyProxy() {
+  const proxy = createServer((_istek, yanit) => {
+    yanit.writeHead(403, { Connection: 'close' });
+    yanit.end();
+  });
+  proxy.on('connect', (_istek, socket) => socket.destroy());
+  await new Promise((resolve, reject) => {
+    proxy.once('error', reject);
+    proxy.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    origin: `http://127.0.0.1:${proxy.address().port}`,
+    close: () => new Promise((resolve, reject) => proxy.close((error) => error ? reject(error) : resolve()))
+  };
+}

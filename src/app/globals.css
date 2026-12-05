@@ -1034,9 +1034,9 @@ img.avatar-photo {
 }
 .gantt-bar.done {
   background: color-mix(in oklab, var(--bar-color) 55%, transparent);
-  /* Soluk (tamamlanmış) çubukta etiket tema metnine doğru karıştırılır. */
   color: color-mix(in oklab, var(--bar-color) 30%, var(--text));
 }
+.theme-dark .gantt-bar.done { color: var(--text); }
 .gantt-bar.done::after {
   content: "✓";
   margin-left: auto;
@@ -2881,7 +2881,10 @@ img.avatar-photo {
   line-height: 1.4;
 }
 .set-row-control { flex-shrink: 0; max-width: 100%; min-width: 0; }
-.set-row-control .seg { flex-wrap: wrap; max-width: 100%; }
+.settings-grid > .card { container: settings-card / inline-size; }
+.settings-grid .seg { flex-wrap: wrap; max-width: 100%; }
+.set-row-control :is(select, .btn) { max-width: 100%; }
+.set-row-control .btn { white-space: normal; }
 .set-sep {
   height: 1px;
   background: var(--border);
@@ -2916,6 +2919,10 @@ img.avatar-photo {
   border-radius: 10px;
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
+}
+@container settings-card (max-width: 11rem) {
+  .swatch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .swatch { min-width: 0; overflow-wrap: anywhere; }
 }
 .swatch:hover { border-color: var(--border-strong); }
 .swatch.active {
@@ -3050,7 +3057,7 @@ body.no-emblem .hept-contour { display: none; }
   padding: 6px 28px 6px 10px;
   border-radius: var(--r-md);
   cursor: pointer;
-  min-width: 150px;
+  min-width: min(150px, 100%);
   background-image:
     linear-gradient(45deg, transparent calc(50% - 0.8px), var(--text-muted) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px)),
     linear-gradient(135deg, transparent calc(50% - 0.8px), var(--text-muted) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px));

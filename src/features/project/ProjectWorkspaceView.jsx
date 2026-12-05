@@ -539,7 +539,7 @@ function PortfolioProjectBrowser({ projects, onSelect }) {
   useEffect(() => setLimit(INITIAL_PROJECT_LIMIT), [query, selectedTypeCode, showArchived]);
 
   return (
-    /* Arama, tür süzgeçleri ve başlık donuk kalır; yalnızca proje listesi kaydırılır. */
+    /* Kartta yeterli alan varsa yalnız liste kaydırılır; kısa görünümde kart da kayabilir. */
     <div className="card project-browser">
       <div className="project-browser-head">
         <div className="row band-head" style={{ justifyContent: 'space-between', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>

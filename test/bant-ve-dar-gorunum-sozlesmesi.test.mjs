@@ -32,6 +32,14 @@ test('başlık bandındaki rozetler ham veri rengi değil bandın mürekkep beli
   assert.match(experience, /\.ai-access-head\.band-head \{\s*--ai-fg-warn: color-mix\(in oklab, var\(--c-amber\) \d+%, white\);\s*--ai-fg-accent: #fff;/);
 });
 
+test('rapor ve karşılama durum metinleri okunabilir mürekkep belirteçlerini kullanır', () => {
+  const reports = read('src/features/reports/ReportsView.jsx');
+  const welcome = read('src/components/shell/WelcomeScreen.jsx');
+  assert.match(reports, /color: p\.late > 0 \? 'var\(--status-overdue-ink\)' : 'var\(--text-dim\)'/);
+  assert.match(reports, /Ort\. fark<\/span><span[^\n]*var\(--status-done-ink\)[^\n]*var\(--status-overdue-ink\)/);
+  assert.match(welcome, /stats\.overdue > 0 \? 'var\(--status-overdue-ink\)' : 'var\(--text\)'/);
+});
+
 test('seçili tür süzgeci basılıyken dolgusunu korur; sayaç rozeti koyu tül kullanır', () => {
   assert.match(features, /\.btn\.project-type-filter\.is-selected:active:not\(:disabled\) \{\s*background: color-mix\(in oklab, black \d+%, var\(--selection-fill\)\);/);
   assert.match(features, /\.project-type-filter\.is-selected \.badge \{[^}]*background: rgb\(0 0 0 \/ 0\.\d+\);/s);
@@ -52,7 +60,7 @@ test('ayar satırları dar kartta sarar; ızgara denetimin asgari genişliğiyle
   const settings = read('src/features/settings/SettingsView.jsx');
   assert.match(globals, /\.settings-grid \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   assert.match(globals, /\.set-row \{\s*display: flex;\s*flex-wrap: wrap;/);
-  assert.match(globals, /\.set-row-control \.seg \{ flex-wrap: wrap; max-width: 100%; \}/);
+  assert.match(globals, /\.settings-grid \.seg \{ flex-wrap: wrap; max-width: 100%; \}/);
   assert.doesNotMatch(settings, /className="col" style=\{\{ gap: 3, flex: 1, minWidth: 0 \}\}/);
 });
 
