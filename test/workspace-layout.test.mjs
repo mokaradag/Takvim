@@ -58,7 +58,7 @@ test('Proje Yapısı sekmeleri ortak çalışma alanı sınırına yapışır', 
   assert.equal(declaration('.project-workspace-page', 'overflow'), undefined);
 });
 
-test('Görev Hareketleri yalnız etkin paneli esnetir ve tek tablo kaydırma alanı kullanır', (t) => {
+test('Görev Hareketleri yalnız etkin paneli esnetir ve satırlar için kaydırma payı ayırır', (t) => {
   state(t);
   const reports = mountComponent(ReportsView, {});
   t.after(() => reports.unmount());
@@ -76,7 +76,7 @@ test('Görev Hareketleri yalnız etkin paneli esnetir ve tek tablo kaydırma ala
   const body = findElement(region, (node) => node.type === 'tbody');
   assert.ok(header && body);
   assert.equal(declaration('.activity-scroll', 'overflow'), 'auto');
-  assert.equal(declaration('.activity-scroll', 'min-height'), '0');
+  assert.equal(declaration('.activity-scroll', 'min-height'), 'var(--workspace-scroll-min)');
   // Kabuk içerik sınıfını gezinme KİMLİĞİNDEN üretir; rapor sayfasının kimliği
   // `rapor`'dur. Bağ kopar da sınıf başka bir adla üretilirse aşağıdaki CSS
   // kuralı hiçbir öğeyle eşleşmez ve tablo boş alan bırakır. Bu yüzden kimlik
@@ -85,8 +85,8 @@ test('Görev Hareketleri yalnız etkin paneli esnetir ve tek tablo kaydırma ala
   assert.ok(reportsNavItem, 'rapor gezinme öğesi bulunmalıdır');
   assert.ok(contentClassName(reportsNavItem.id).split(' ').includes('content-rapor'));
   assert.match(read('src/components/shell/AppShell.jsx'), /className=\{contentClassName\(view,/);
-  assert.equal(declaration('.content-rapor:has([data-report-tab="activities"])', 'overflow'), 'hidden');
-  assert.equal(declaration('.content-rapor:has([data-report-tab="activities"])', 'min-height'), '0');
+  assert.match(read('src/app/globals.css'), /\.content\s*\{[^}]*overflow:\s*auto/s);
+  assert.notEqual(declaration('.content-rapor:has([data-report-tab="activities"])', 'overflow'), 'hidden');
   assert.equal(declaration('.activity-table thead th', 'position'), 'sticky');
   assert.equal(declaration('.activity-table', 'border-collapse'), 'separate');
   assert.equal(declaration('.reports-module > [hidden]', 'display'), 'none');

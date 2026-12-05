@@ -8,14 +8,12 @@
 .gantt-range-controls { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .gantt-range-controls .input { width: 145px; padding: 5px 8px; font-size: 11.5px; }
 .gantt-range-summary { font-size: 10.5px; color: var(--text-dim); flex: 0 0 auto; }
-.content-gantt { overflow: hidden; padding-bottom: 16px; }
-.gantt-page { height: 100%; min-height: 0; overflow: hidden; }
+.content-gantt { padding-bottom: 16px; }
+.gantt-page { height: 100%; min-height: 0; }
 .gantt-page-controls { flex: 0 0 auto; }
-.gantt-chart-host { flex: 1 1 0; min-height: 0; overflow: hidden; }
-.gantt-chart-host > .col { height: 100%; min-height: 0; overflow: hidden; }
-.gantt-chart-host > .col > .gantt-wrap,
-.gantt-chart-host > .col > .col > .gantt-wrap,
-.gantt-chart-host .gantt-wrap { flex: 1 1 0; height: auto; min-height: 0; }
+.gantt-chart-host { flex: 1 1 0; min-height: 0; }
+.gantt-chart-host > .col { height: 100%; min-height: 0; }
+.gantt-chart-host .gantt-wrap { flex: 1 1 0; height: auto; min-height: var(--workspace-scroll-min); }
 .gantt-chart-host .gantt-left,
 .gantt-chart-host .gantt-right { min-height: 0; }
 .gantt-holiday-stripe { z-index: 12; top: 56px; bottom: 0; height: auto; pointer-events: none; }
@@ -220,7 +218,7 @@
 
 .wbs-tree-table {
   flex: 1 1 0;
-  min-height: 0;
+  min-height: var(--workspace-scroll-min);
   max-width: 100%;
   display: flex;
   flex-direction: column;
@@ -623,7 +621,7 @@
 .team-directory-card { flex: 0 0 auto; }
 .team-summary-grid {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: var(--workspace-scroll-min);
   overflow: auto;
   align-content: start;
   display: grid;
@@ -633,7 +631,7 @@
 }
 .team-table-card {
   flex: 1 1 0;
-  min-height: 0;
+  min-height: var(--workspace-scroll-min);
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -1217,13 +1215,14 @@
 .schedule-request-center { position: relative; }
 .schedule-request-toggle { position: relative; }
 .schedule-request-badge { position: absolute; top: -4px; right: -5px; display: grid; min-width: 15px; height: 15px; place-items: center; padding: 0 3px; border: 2px solid var(--bg-elev); border-radius: 999px; background: var(--c-amber); color: #211600; font-size: 8px; font-weight: 800; }
-.schedule-request-popover { position: absolute; z-index: var(--z-popover); top: calc(100% + 8px); right: 0; width: min(390px, calc(var(--app-viewport-w, 100vw) - 24px)); overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-elev); box-shadow: var(--shadow-lg); }
+.schedule-request-popover { position: absolute; z-index: var(--z-popover); top: calc(100% + 8px); right: 0; width: min(390px, calc(var(--app-viewport-w, 100vw) - 24px)); display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-elev); box-shadow: var(--shadow-lg); }
 .schedule-request-popover > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
 .schedule-request-popover > header div { display: grid; gap: 2px; }
 .schedule-request-popover > header strong { color: var(--text); font-size: 12.5px; }
 .schedule-request-popover > header small,
 .schedule-request-popover > header > span { color: var(--text-dim); font-size: 10.5px; }
-.schedule-request-list { display: grid; max-height: min(490px, calc(var(--app-viewport-h, 100vh) - 130px)); overflow: auto; }
+.schedule-request-popover > :not(.schedule-request-list) { flex: 0 0 auto; }
+.schedule-request-list { display: grid; flex: 1 1 auto; min-height: min(6lh, 100%); max-height: 490px; overflow: auto; }
 .schedule-request-card { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; width: 100%; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: inherit; text-align: left; }
 .schedule-request-card:hover,
 .schedule-request-card:focus-visible { background: var(--bg-hover); outline: none; }
@@ -1313,7 +1312,7 @@
 /* Kanban ve Gantt sorumlu sunumu */
 .kanban-page { height: 100%; gap: 12px; min-height: 0; }
 .kanban-page > .tasks-toolbar { flex-shrink: 0; }
-.kanban-page > .kanban { height: auto; flex: 1; min-height: 0; }
+.kanban-page > .kanban { height: auto; flex: 1; min-height: var(--workspace-scroll-min); }
 .kanban-filter-count { margin-left: auto; font-size: 12px; white-space: nowrap; }
 /* Pano başlığındaki sıralama düğmesi sayacın yanında durur ve panoya dikey
    yükseklik EKLEMEZ: yükseklik başlık satırının kendi yüksekliğidir. */
@@ -1658,14 +1657,16 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
 }
 .reports-module .workspace-sticky:not(.request-tabs) { top: calc(var(--reports-tabs-height) + 12px); }
 .reports-module .workspace-sticky:not(.request-tabs)::before { top: -12px; }
+.reports-module[data-sticky-fits="false"] .workspace-sticky { position: relative; top: auto; }
+.reports-module[data-sticky-fits="false"] .workspace-sticky::before { display: none; }
 
-.content-rapor:has([data-report-tab="activities"]) { overflow: hidden; min-height: 0; padding-bottom: 16px; }
+.content-rapor:has([data-report-tab="activities"]) { padding-bottom: 16px; }
 .reports-module[data-report-tab="activities"] { height: 100%; min-height: 0; }
 .reports-module[data-report-tab="activities"] > :not([role="tabpanel"]) { flex: 0 0 auto; }
 .reports-module[data-report-tab="activities"] > [role="tabpanel"]:not([hidden]) { flex: 1 1 0; min-height: 0; display: flex; }
 .task-activities-view { flex: 1; min-height: 0; }
 .task-activities-view > :not(.activity-scroll) { flex: 0 0 auto; }
-.activity-scroll { flex: 1 1 0; min-height: 0; overflow: auto; border: 1px solid var(--border-strong); border-radius: var(--r-md); }
+.activity-scroll { flex: 1 1 0; min-height: var(--workspace-scroll-min); overflow: auto; border: 1px solid var(--border-strong); border-radius: var(--r-md); }
 .activity-table { border-collapse: separate; border-spacing: 0; }
 .activity-table thead th { position: sticky; top: 0; z-index: 2; }
 

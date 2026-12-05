@@ -52,8 +52,8 @@ test('daraltılmış ray gizli blokları yerleşimden tümüyle kaldırır; yaln
     assert.ok(faded.includes(name), `${name} rayda saydamlaşmalı`);
   }
   // Olağan yüksekliklerde gezinme bölgesi kalan yüksekliği alır.
-  assert.match(css, /\.sidebar \{[^}]*overflow: hidden;/s);
-  assert.match(css, /\.nav \{[^}]*flex: 1 1 0;[^}]*min-height: 0;[^}]*overflow: hidden auto;/s);
+  assert.match(css, /\.sidebar \{[^}]*overflow: hidden auto;/s);
+  assert.match(css, /\.nav \{[^}]*flex: 1 1 0;[^}]*min-height: calc\(36px \+ 18px\);[^}]*overflow: hidden auto;/s);
   assert.match(css, /\.sidebar-footer \{[^}]*flex: 0 0 auto;/s);
 });
 

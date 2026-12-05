@@ -3,6 +3,7 @@ import { TaskActivitiesView } from './TaskActivitiesView.jsx';
 import React, { useMemo as useMemo2, useState as useState2 } from 'react';
 import { studioEnabledInDocument } from '../../lib/runtimeFeatures.js';
 import { Icons } from '../../components/icons';
+import { appZoom } from '../../lib/zoom';
 import { PRIORITIES, normalizePriorityId } from '../../domain/constants';
 import { parseDate, fmt, fmtAxisDate, addDays, diffDays, startOfWeek, endOfWeek, today } from '../../scheduling/dates';
 import { countUnknownCompletionDates, taskCompletionDate } from '../../scheduling/metrics';
@@ -40,16 +41,27 @@ export function ReportsView() {
     if (id === 'executive') setStudioVisited(true);
   };
 
-  // Sekme şeridi donar; tarih şeridi onun ALTINA yapışır. Yükseklik yazı
-  // ölçeğiyle değiştiği için sabit bir değer yerine ölçülür.
-  React.useEffect(() => {
+  // Sekmeler ve tarih şeridi, içerik için yer kaldığı sürece yapışır.
+  // Özel tarih alanı veya yazı ölçeği değişince gerçek yükseklik tekrar ölçülür.
+  React.useLayoutEffect(() => {
     const tabs = tabsRef.current;
     const container = moduleRef.current;
-    if (!tabs || !container || typeof ResizeObserver !== 'function') return undefined;
-    const apply = () => container.style.setProperty('--reports-tabs-height', `${tabs.offsetHeight}px`);
+    const workspace = container?.closest('.content');
+    if (!tabs || !workspace || typeof ResizeObserver !== 'function') return undefined;
+    const filters = container.querySelector('.date-range-filter.workspace-sticky');
+    const apply = () => {
+      const tabHeight = tabs.getBoundingClientRect().height;
+      const filterHeight = filters?.getBoundingClientRect().height ?? 0;
+      const lineHeight = parseFloat(getComputedStyle(workspace).lineHeight) || 21;
+      const gap = 12;
+      container.style.setProperty('--reports-tabs-height', `${tabs.offsetHeight}px`);
+      container.dataset.stickyFits = String(tabHeight + filterHeight + (gap + 2 * lineHeight) * appZoom() < workspace.getBoundingClientRect().height);
+    };
     apply();
     const observer = new ResizeObserver(apply);
     observer.observe(tabs);
+    observer.observe(workspace);
+    if (filters) observer.observe(filters);
     return () => observer.disconnect();
   }, []);
 

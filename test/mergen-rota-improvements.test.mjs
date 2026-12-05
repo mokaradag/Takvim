@@ -926,7 +926,8 @@ test('kişi ölçüm tablosu Özet sütunlarını korur, Raporlar saat ölçüml
 
   // Kişi sütunu okunabilir bir alt genişliği korur (ad hece hece kırılmaz) ama
   // dar kartta yüzdeyle sınırlanır; önce dağılım çubuğu daralır.
-  assert.match(css, /\.pm-row \{[^}]*grid-template-columns: minmax\(min\(8\.5rem, 34%\), 1\.25fr\) minmax\(36px, 1fr\)/s);
+  assert.match(css, /\.pm-grid \{[^}]*grid-template-columns: minmax\(min\(8\.5rem, 34%\), 1\.25fr\) minmax\(36px, 1fr\)/s);
+  assert.match(css, /\.pm-row \{[^}]*grid-template-columns: subgrid/s);
   assert.match(table, /className="pm-name"/);
   assert.match(table, /className="pm-sub"/);
   // Özet · Ekip iş yükü

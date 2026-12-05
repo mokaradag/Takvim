@@ -119,6 +119,8 @@
   --header-band-icon: oklch(78% 0.1 255);
   --table-head-bg: color-mix(in oklab, var(--brand-blue) 62%, var(--bg-elev));
   --table-head-fg: #fff;
+  --status-progress-ink: oklch(76% 0.14 256);
+  --status-done-ink: oklch(76% 0.13 155);
   --status-overdue-ink: oklch(73% 0.17 22);
   --accent-ink: var(--accent-ink-dark);
   --focus-ring: var(--accent-ink);
@@ -157,6 +159,8 @@
   --header-band-icon: var(--brand-blue);
   --table-head-bg: var(--brand-blue);
   --table-head-fg: #fff;
+  --status-progress-ink: oklch(44% 0.16 256);
+  --status-done-ink: oklch(43% 0.11 155);
   --status-overdue-ink: oklch(48% 0.19 22);
   --accent-ink: var(--accent-ink-light);
   --focus-ring: var(--accent-ink);
@@ -395,8 +399,12 @@ input, textarea, select { font-family: inherit; }
 .content {
   --workspace-padding-top: 24px;
   --workspace-padding-inline: 28px;
+  /* Sabit araç çubukları bu alanı tüketirse çalışma alanı da kayar.
+     İç kaydırıcı başlığıyla birlikte en az bir içerik satırını gösterebilir. */
+  --workspace-scroll-min: 10lh;
 
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: var(--workspace-padding-top) var(--workspace-padding-inline) 40px;
 }
@@ -705,10 +713,7 @@ img.avatar-photo {
 .k-date.late { color: var(--status-overdue); font-weight: 600; }
 
 /* Takvim */
-.content.calendar-content-active {
-  overflow: hidden;
-  padding-bottom: 16px;
-}
+.content.calendar-content-active { padding-bottom: 16px; }
 .calendar-view {
   display: flex;
   flex-direction: column;
@@ -755,22 +760,24 @@ img.avatar-photo {
 @media (max-width: 1500px) { .calendar-organization-toolbar > .muted { display: none; } }
 .calendar-organization-toolbar .task-org-overflow-panel { left: 0; right: auto; }
 .calendar-navigation { position: relative; }
+.col-filter-pop.calendar-jump-popover {
+  position: fixed;
+  width: min(280px, calc(var(--app-viewport-w, 100vw) - 16px));
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .calendar-toolbar-end {
   margin-left: auto;
   flex: 0 0 auto;
 }
 .calendar-scroll {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: var(--workspace-scroll-min);
   min-width: 0;
   overflow: auto;
   border-radius: var(--r-lg);
   background: var(--bg-elev);
-}
-/* Bölünmüş kısa pencerelerde dış alan kayar; takvim günleri başlığın altında kalır. */
-@media (max-height: 420px) {
-  .content.calendar-content-active { overflow: auto; }
-  .calendar-scroll { min-height: 150px; flex-shrink: 0; }
 }
 .cal-month-picker {
   display: flex;
@@ -2377,8 +2384,8 @@ img.avatar-photo {
 
 /* Etiket ve tablo hücresindeki satır içi durum rozeti */
 .status-pill.status-todo { color: var(--status-todo); background: color-mix(in oklab, var(--status-todo) 14%, transparent); }
-.status-pill.status-progress { color: var(--status-progress); background: color-mix(in oklab, var(--status-progress) 14%, transparent); }
-.status-pill.status-done { color: var(--status-done); background: color-mix(in oklab, var(--status-done) 16%, transparent); }
+.status-pill.status-progress { color: var(--status-progress-ink, var(--status-progress)); background: color-mix(in oklab, var(--status-progress) 14%, transparent); }
+.status-pill.status-done { color: var(--status-done-ink, var(--status-done)); background: color-mix(in oklab, var(--status-done) 16%, transparent); }
 .status-pill.status-overdue { color: var(--status-overdue); background: color-mix(in oklab, var(--status-overdue) 16%, transparent); }
 
 /* Bölümlü denetim çekmece ve listede durum metni yardımcısı */

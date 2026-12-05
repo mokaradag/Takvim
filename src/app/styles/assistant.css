@@ -96,6 +96,7 @@
   flex-direction: column;
   width: min(var(--assistant-w), calc(var(--app-viewport-w, 100vw) - 96px));
   height: calc(var(--app-viewport-h, 100vh) - var(--assistant-top));
+  overflow-y: auto;
   border-left: 1px solid var(--chrome-border);
   background: var(--bg-elev);
   color: var(--text);
@@ -140,7 +141,8 @@
 .rota-assistant-head-actions .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Gövde esnek kutuda kalan yüksekliği alır; kaydırma iç bölgelerdedir. */
-.rota-assistant-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+/* Başlık ve yazma alanı sığmadığında panel kayar; konuşma alanı sıfırlanmaz. */
+.rota-assistant-body { flex: 1 1 auto; min-height: min(5lh, 35%); display: flex; flex-direction: column; }
 .rota-assistant-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -555,7 +557,7 @@
   box-shadow: inset 0 1px 0 color-mix(in oklab, var(--accent-fg) 25%, transparent),
     0 4px 12px -6px color-mix(in oklab, var(--accent) 85%, transparent);
 }
-.rota-assistant-send:hover:not(:disabled) { background: var(--accent-strong); }
+.rota-assistant-send:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--accent-fg); }
 .rota-assistant-send:disabled {
   background: color-mix(in oklab, var(--text) 9%, transparent);
   color: var(--text-dim);
@@ -565,7 +567,7 @@
 .rota-assistant-stop { background: var(--text); color: var(--bg-elev); }
 .rota-assistant-stop:hover { background: color-mix(in oklab, var(--text) 80%, var(--bg-elev)); }
 .rota-assistant-send:focus-visible,
-.rota-assistant-stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rota-assistant-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .rota-assistant-composer-hint { margin: 0; color: var(--text-dim); font-size: 11.5px; line-height: 1.4; }
 .rota-assistant-composer-hint:not(:empty) { margin-top: 7px; padding: 0 6px; }

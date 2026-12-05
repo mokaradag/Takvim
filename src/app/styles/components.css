@@ -67,7 +67,8 @@
 .tbl thead th .col-th-btn.has-filter { color: var(--table-head-fg); }
 .tbl thead th .col-th-btn .col-th-filter-ico { color: var(--table-head-fg); }
 .tbl thead th .col-th-btn.has-filter .col-th-filter-ico { color: var(--brand-orange-support); }
-.tbl thead th :is(.col-th-btn, .tasks-select-box):focus-visible { outline-color: var(--table-head-fg); }
+.tbl thead th .col-th-dot { background: var(--brand-orange-support); }
+.tbl thead th :is(.col-th-btn, .tasks-select-box, .sysadmin-sort-btn):focus-visible { outline-color: var(--table-head-fg); }
 /* Başlıktaki "tümünü seç" kutusu lacivert şeritte beyaz bir delik bırakmasın:
    yerel kutu yerine şeridin içinden açılan yarı saydam bir yüzey çizilir.
    İşaret ve karışık durum çizgisi clip-path ile çizilir; görsel varlık yüklenmez. */
@@ -93,7 +94,7 @@
   clip-path: polygon(14% 44%, 0 59%, 40% 96%, 100% 22%, 86% 8%, 39% 66%);
   visibility: hidden;
 }
-.tbl thead th .tasks-select-box:hover:not(:disabled) {
+.tbl thead th .tasks-select-box:hover:not(:disabled, :checked, :indeterminate) {
   border-color: #fff;
   background: color-mix(in oklab, white 24%, var(--table-head-bg));
 }
@@ -393,7 +394,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 }
 .col-filter-head,
 .col-filter-foot { background: color-mix(in oklab, var(--accent) 7%, var(--bg-elev-2)); }
-.content-veri { overflow: hidden; padding-bottom: 16px; }
+.content-veri { padding-bottom: 16px; }
 .tasks-page { height: 100%; min-height: 0; gap: 16px; }
 .tasks-toolbar,
 .simple-tasks-toolbar {
@@ -441,7 +442,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 .task-org-filters-compact .task-org-select { width: 100%; flex: 1 1 0; }
 .tasks-table-card {
   flex: 1 1 0;
-  min-height: 0;
+  min-height: var(--workspace-scroll-min);
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
@@ -555,7 +556,6 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   text-align: left;
   cursor: pointer;
 }
-.searchable-select-option:hover,
 .searchable-select-option.is-active { background: var(--bg-hover); }
 /* Seçili seçenek kullanıcı vurgusuyla işaretlenir: ton + sol gösterge + kalın etiket. */
 .searchable-select-option.is-selected {

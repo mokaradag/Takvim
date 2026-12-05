@@ -52,7 +52,7 @@ Bir özellik ortak tasarım değişkenlerini ve temel bileşenleri kullanabilir;
 
 ### 2.1 Yazı boyutu ölçeğinde görünüm yüksekliği
 
-Yazı boyutu tercihi `document.body.style.zoom` olarak uygulanır. Yakınlaştırma, gövdenin ve tüm `position: fixed` alt öğelerinin koordinat sistemini çarpar; ancak `vh` birimleri tarayıcılar arasında tutarlı biçimde yeniden **ölçeklenmez**. Bu nedenle `height: 100vh` gibi bir kural, kullanıcı yazıyı büyüttüğünde ekrandan uzun çizilir ve öğenin altına bağlı her şey (örneğin Görev Ayrıntısı çekmecesindeki Sil/Kaydet çubuğu) görünür alanın dışına itilir.
+Yazı boyutu tercihi `document.body.style.zoom` olarak uygulanır. Yakınlaştırma gövdenin ve tüm `position: fixed` alt öğelerinin koordinat sistemini çarpar; ancak `vh` birimleri tarayıcılar arasında tutarlı biçimde yeniden **ölçeklenmez**. Bu nedenle `height: 100vh` gibi bir kural, kullanıcı yazıyı büyüttüğünde ekrandan uzun çizilir ve öğenin altına bağlı her şey (örneğin Görev Ayrıntısı çekmecesindeki Sil/Kaydet çubuğu) görünür alanın dışına itilir.
 
 `useApplyTweaks`, düzeltilmiş yüksekliği özel özellik olarak yayımlar:
 
@@ -81,19 +81,19 @@ Bu hesabı iki saf modül üstlenir; React'ten bağımsız birim testleri vardı
 
 ### 2.3 Yapışkan başlıklı tam yükseklikli sayfalar
 
-Tablonun ana öğe olduğu sayfalar (Görevler, Ekip, Proje Yapısı → İş Dağılım Ağacı, Görev Hareketleri, Talepler'in dört sekmesi) `.content` öğesini kaydırmaz. Yüksekliğini doldurur ve kaydırmayı tablo kabuğuna devreder:
+Tablonun ana öğe olduğu sayfalar olağan yükseklikte `.content` öğesini doldurur ve kaydırmayı tablo kabuğuna devreder. Görevler, Ekip, İş Dağılım Ağacı, Görev Hareketleri, Gantt, Kanban ve Takvim ortak `--workspace-scroll-min` değerini kullanır. Üst çubuk ve sayfa denetimleri büyüdüğünde bu değer başlıkla birlikte içerik için yer bırakır ve `.content` gerektiğinde dikey kaydırmaya açılır.
 
 ```text
 .content (sabit yükseklik, overflow auto)
 └── <feature>-page          height: 100%; min-height: 0; display: flex/column
     ├── başlık kartı/araç çubuğu  flex: 0 0 auto
-    └── <feature>-table-card flex: 1 1 0; min-height: 0; overflow: hidden
+    └── <feature>-table-card flex: 1 1 0; min-height: var(--workspace-scroll-min); overflow: hidden
         └── <feature>-table-scroll  flex: 1 1 0; min-height: 0; overflow: auto
 ```
 
 `position: sticky`, en yakın kaydırma kapsayıcısına göre çözümlenir; bu nedenle başlık satırı gerçekten kaydırılan öğenin içinde olmalıdır. Yükseklik kısıtı olmayan `overflow-x: auto` sarmalayıcısı yapışkan başlıkları sessizce bozar. Yapışkan başlık hücrelerinin opak arka plana da ihtiyacı vardır; aksi durumda yatay kaydırmada alttaki satırlar görünür.
 
-Özet ve Proje Yapısı → Proje Tanımı ortak `.workspace-sticky` arka perdesini kullanır. Üst ve yan kapsama, `.content` öğesinin `--workspace-padding-top` ve `--workspace-padding-inline` değişkenlerini izler. Hesaplanan üst sınır bilinçli olarak 1px örtüştürülür; böylece tarayıcı yakınlaştırması/alt piksel yuvarlaması üst çubuğun altında ince bir çizgi açmaz. Alt kenar ayrıca 10px kaplar. Şeridin üstünde yalnızca 10px kapatmak, kaydırırken 24px içerik boşluğunun bir kısmını açık bırakır. Raporlar, ölçülen sekme yüksekliği ve 12px aralıkla sekmelerini tarih/kurum şeridinin üstünde tutar. Tarih şeridinin arka perdesi sekmeleri örtmeden bu aralığı kapatır.
+Özet ve Proje Yapısı → Proje Tanımı ortak `.workspace-sticky` arka perdesini kullanır. Üst ve yan kapsama, `.content` öğesinin `--workspace-padding-top` ve `--workspace-padding-inline` değişkenlerini izler. Hesaplanan üst sınır bilinçli olarak 1px örtüştürülür; böylece tarayıcı yakınlaştırması/alt piksel yuvarlaması üst çubuğun altında ince bir çizgi açmaz. Alt kenar ayrıca 10px kaplar. Şeridin üstünde yalnızca 10px kapatmak, kaydırırken 24px içerik boşluğunun bir kısmını açık bırakır. Raporlar, ölçülen sekme yüksekliği ve 12px aralıkla sekmelerini tarih/kurum şeridinin üstünde tutar. Tarih şeridinin arka perdesi sekmeleri örtmeden bu aralığı kapatır. Ölçülen şeritler çalışma alanında okumaya yetecek yer bırakmıyorsa birlikte normal akışa döner.
 
 Sistem Yönetimi her sekmede dikey kaydırmayı `.sysadmin-panel` öğesine devreder. Sağlık şeridi ve sekme listesi bu kaydırma alanının dışında, küçülmeyen kardeş öğeler olarak kalır. Panel odaklanabilir ve sekme değişiminde yeniden kurulur; önceki sekmenin kaydırma konumu yeni sekmenin başlığını gizlemez.
 
@@ -107,7 +107,7 @@ Renkler üç katmandadır ve birbirinin yerine kullanılmaz:
 2. **Kullanıcı vurgusu**: Ayarlar'daki altı ön ayarın saklanan değeri (`--accent`) değişmez. `useApplyTweaks.js` içindeki `ACCENT_PRESETS`, her ön ayar için kontrast güvenli türevleri tanımlar: dolgulu yüzeyler `--accent-fill` + `--accent-fg` (≥ 4.5:1), vurgu renginde metin `--accent-ink` (temaya göre açık/koyu ton, ≥ 4.5:1), seçim çubuğu ve odak `--accent-indicator` / `--focus-ring` (≥ 3:1). Metin rengi için ham `--accent` kullanılmaz.
 3. **Anlamsal ve veri görselleştirme renkleri** (`--status-*`, grafik serileri): değişmez.
 
-Mavi yüzeyler (üst çubuk, kenar çubuğu, kart başlık bandı) kendi belirteç adasını tanımlar (`--text`, `--border`, `--focus-ring` …). Bu yüzeylerin içinde çizilen açılır pencereler `.chrome-popover` sınıfıyla temanın olağan belirteçlerine döner. `test/tema-ve-vurgu-uyumu.test.mjs` kontrast oranlarını gerçek belirteçlerden hesaplar; görsel kabul `scripts/kurumsal-arayuz-kabul.mjs` ile depo dışına yazılır.
+Mavi yüzeyler (üst çubuk, kenar çubuğu, kart başlık bandı) kendi belirteç adasını tanımlar (`--text`, `--border`, `--focus-ring` …). Bu yüzeylerin içinde çizilen açılır pencereler `.chrome-popover` sınıfıyla temanın olağan belirteçlerine döner. `test/tema-ve-vurgu-uyumu.test.mjs` kontrast oranlarını gerçek belirteçlerden hesaplar; görsel kabul `scripts/kurumsal-arayuz-kabul.mjs` ile depo dışında her tur için yeni açılan bir dizine yazılır. JSON raporu görüntüleri onları üreten senaryolarla eşler. Kabul sunucusu depo ortam dosyalarından yalıtılır ve üretim derlemesinin açık dağıtım önekini kullanır.
 
 ## 3. Biçim ekleme kuralları
 

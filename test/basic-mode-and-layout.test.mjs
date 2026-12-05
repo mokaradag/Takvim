@@ -136,15 +136,16 @@ test("karşılama ve ilk kip seçimi alttaki uygulama kabuğu olmadan çizilir",
   assert.doesNotMatch(shell.slice(appReturn), /<ModeChooser/);
 });
 
-test("sahipli düzen kart bilgi alanını ayırır; görev ve Gantt kaydırması kendi içeriklerinde kalır", () => {
+test("görev ve Gantt iç kaydırıcıları dar çalışma alanında veri satırları için yer ayırır", () => {
   const components = read('src/app/styles/components.css');
   const features = read('src/app/styles/features.css');
   const gantt = read('src/features/gantt/WorkspaceGanttView.jsx');
 
   assert.match(components, /\.card-head-wrap\s*\{[^}]*padding:[^;]*38px/s);
   assert.match(components, /\.card-head-wrap \.card-info-corner\s*\{[^}]*top:\s*50%/s);
-  assert.match(components, /\.content-veri\s*\{[^}]*overflow:\s*hidden/s);
-  assert.match(features, /\.content-gantt\s*\{[^}]*overflow:\s*hidden/s);
+  assert.match(components, /\.tasks-table-card\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
+  assert.match(features, /\.gantt-chart-host \.gantt-wrap\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
+  assert.match(read('src/app/globals.css'), /\.content\s*\{[^}]*overflow:\s*auto/s);
   assert.match(features, /\.gantt-holiday-stripe\s*\{[^}]*z-index:\s*12/s);
   assert.match(features, /\.drawer\s*\{[^}]*z-index:\s*var\(--z-drawer\)/s);
   assert.match(features, /\.rel-fields-grid/);

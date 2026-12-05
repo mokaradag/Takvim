@@ -40,7 +40,8 @@
   min-height: 0;
   height: 100%;
   width: 240px;
-  overflow: hidden;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
   color: var(--text);
   background: var(--sidebar-bg);
   border-right: 0;
@@ -72,6 +73,13 @@ body.high-contrast .sidebar {
 /* Özgün yedigen amblem: sol alt köşeden taşan, dönmeyen tek kontur kümesi.
    Kenar çubuğu yığın bağlamı oluşturduğundan negatif katman, zeminin üstünde
    ama tüm içeriğin altında kalır; ray genişliği onu kendiliğinden kırpar. */
+.sidebar-emblem-clip {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  z-index: -1;
+}
 .sidebar-emblem {
   position: absolute;
   left: -150px;
@@ -101,6 +109,10 @@ body.high-contrast .sidebar {
   height: 36px;
   flex: 0 0 36px;
   margin: 10px 0 0 calc((var(--rail-w) - 36px) / 2);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-elev);
 }
 .sidebar-header, .sidebar-workspace-context, .cmd-trigger, .sidebar-section-title { flex-shrink: 0; }
 
@@ -147,9 +159,10 @@ body.high-contrast .sidebar {
 
 .nav {
   flex: 1 1 0;
-  min-height: 0;
+  /* Başlık ve alt araçlar kalan alanı tüketirse kenar çubuğu da kayabilir.
+     Gezinme alanı, boş bir şerit yerine en az bir denetimi gösterir. */
+  min-height: calc(36px + 18px);
   overflow: hidden auto;
-  overscroll-behavior: contain;
   scrollbar-width: thin;
   padding: 8px var(--rail-pad) 10px;
   border-top: 1px solid var(--border);
@@ -331,8 +344,6 @@ body.high-contrast .sidebar {
 /* Yatay telefon gibi çok kısa ekranlarda ikincil meta metinler gizlenir;
    gezinme satırlarına yer kalır. Sabitleme düğmesi ve kip seçimi erişilebilir kalır. */
 @media (max-height: 480px) {
-  .sidebar { overflow: hidden auto; }
-  .sidebar .nav { flex: 1 0 auto; overflow: visible; }
   .sidebar-workspace-meta,
   .sidebar-version { display: none; }
   .sidebar-workspace-context { padding-block: 8px 4px; }
@@ -455,7 +466,7 @@ body.high-contrast .sidebar {
 .topbar-emblem-clip .hept-teal { stroke: color-mix(in oklab, var(--brand-motif-teal) 85%, var(--topbar-bg)); }
 .topbar-emblem-clip .hept-orange { stroke: color-mix(in oklab, var(--brand-motif-orange) 82%, var(--topbar-bg)); }
 body.no-emblem .topbar { --topbar-motif-w: 12px; }
-.topbar-page-copy { min-width: 0; flex: 1 1 8rem; overflow: hidden; }
+.topbar-page-copy { min-width: 0; flex: 1 0 min(100%, 10rem); overflow: hidden; }
 .topbar-project-context {
   flex: 0 1 auto;
   min-width: 0;
@@ -522,16 +533,21 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   flex-wrap: wrap;
   gap: 4px 6px;
   margin-left: auto;
+  min-width: 0;
   max-width: 100%;
 }
-.topbar-actions > * { flex-shrink: 0; }
 /* Panel genişliği ve hizası zilin konumundan bağımsız olarak çalışma alanına bağlıdır. */
 .topbar .schedule-request-center,
 .topbar .export-menu { position: static; }
 .topbar .schedule-request-popover,
 .topbar .export-menu-pop {
-  right: 8px;
-  max-width: calc(100% - 16px);
+  --panel-gap: 8px;
+  top: calc(100% + var(--panel-gap));
+  right: var(--panel-gap);
+  max-width: calc(100% - 2 * var(--panel-gap));
+  max-height: max(0px, calc(var(--app-viewport-h, 100vh) - var(--topbar-actual-h, var(--topbar-h)) - 2 * var(--panel-gap)));
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .topbar .btn { background: var(--bg-elev); border-color: var(--border-strong); color: var(--text); }
 .topbar .btn:hover { background: var(--bg-hover); border-color: var(--control-border-hover); }
@@ -566,8 +582,12 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   background: var(--bg-elev);
   color: var(--text-muted);
   font-size: 11px;
+  max-width: 100%;
+  min-width: 0;
   white-space: nowrap;
 }
+.data-refresh-control svg { flex: 0 0 auto; }
+.data-refresh-control span { overflow: hidden; text-overflow: ellipsis; }
 .data-refresh-control:hover:not(:disabled) {
   border-color: var(--control-border-hover);
   background: var(--bg-hover);
@@ -612,12 +632,6 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 .export-menu-pop strong { font-size: 12.5px; }
 .export-menu-pop small { color: var(--text-dim); font-size: 10.5px; line-height: 1.35; }
 
-/* Geniş düzende iki yan eşit pay alır; dar düzende denetimler alt sıraya geçebilir. */
-@media (min-width: 1281px) {
-  .topbar-page-copy,
-  .topbar-actions { flex: 1 1 0; }
-  .topbar-actions { min-width: max-content; }
-}
 /* Dar alanda önce süsleme küçülür, sonra logo; işlevsel denetimler korunur. */
 @media (max-width: 1280px) {
   .topbar { --topbar-motif-w: 84px; padding-right: 16px; }

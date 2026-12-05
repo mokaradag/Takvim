@@ -1,6 +1,9 @@
 'use client';
-import { useState as useState2, useMemo as useMemo2, useEffect as useEffect2, useRef as useRef2 } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { DateInput } from '../../components/DateInput';
+import { clampOverlayToViewport } from '../../components/overlayPlacement.js';
+import { measureNaturalRect } from '../../components/overlayMeasurement.js';
 import { isOwnedDatePickerEvent } from '../../components/datePickerOwnership.js';
 import { Icons } from '../../components/icons';
 import { TR_MONTHS_LONG, TR_DAYS, parseDate, fmtISO, fmt, addDays, startOfMonth, endOfMonth, startOfWeek, endOfWeek, isSameDay, isWeekend, today, eachDay } from '../../scheduling/dates';
@@ -35,24 +38,24 @@ export function CalendarView({
   const { openTask: onOpenTask } = useTaskActions();
   const today_ = today();
   const calLarge = !!(t && t.calLarge);
-  const [localMonth, setLocalMonth] = useState2(new Date(today_.getFullYear(), today_.getMonth(), 1));
+  const [localMonth, setLocalMonth] = useState(new Date(today_.getFullYear(), today_.getMonth(), 1));
   const month = controlledMonth ?? localMonth;
   const setMonth = (nextMonth) => {
     const next = typeof nextMonth === 'function' ? nextMonth(month) : nextMonth;
     if (controlledMonth == null) setLocalMonth(next);
     onMonthChange?.(next);
   };
-  const [dayOpen, setDayOpen] = useState2(null); // ISO tarih metni.
-  const [jumpOpen, setJumpOpen] = useState2(false);
-  const jumpAnchorRef = useRef2(null);
+  const [dayOpen, setDayOpen] = useState(null); // ISO tarih metni.
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const jumpAnchorRef = useRef(null);
 
-  const days = useMemo2(() => {
+  const days = useMemo(() => {
     const start = startOfWeek(startOfMonth(month));
     const end = endOfWeek(endOfMonth(month));
     return eachDay(start, end);
   }, [month]);
 
-  const eventsByDay = useMemo2(() => {
+  const eventsByDay = useMemo(() => {
     return bucketCalendarTasks(organization.filteredTasks);
   }, [organization.filteredTasks]);
 
@@ -60,9 +63,9 @@ export function CalendarView({
   const goNext = () => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1));
   const goToday = () => setMonth(new Date(today_.getFullYear(), today_.getMonth(), 1));
 
-  useEffect2(() => {
+  useEffect(() => {
     const onKey = (e) => {
-      if (dayOpen) return;
+      if (dayOpen || jumpOpen || e.defaultPrevented) return;
       if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
       if (e.key === 'ArrowLeft') goPrev();
       else if (e.key === 'ArrowRight') goNext();
@@ -70,7 +73,7 @@ export function CalendarView({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month, dayOpen]);
+  }, [month, dayOpen, jumpOpen]);
 
   return (
     <div
@@ -119,7 +122,7 @@ export function CalendarView({
               })()}
             </select>
           </div>
-          <button ref={jumpAnchorRef} className="btn sm" onClick={() => setJumpOpen(o => !o)} title="Tarihe git">
+          <button ref={jumpAnchorRef} className="btn sm" onClick={() => setJumpOpen(o => !o)} aria-haspopup="dialog" aria-expanded={jumpOpen} title="Tarihe git">
             <Icons.Calendar size={13} /> Tarihe git
           </button>
           <button className="btn sm" onClick={goToday}>Bugün</button>
@@ -265,11 +268,11 @@ function DayExpandModal({ iso, events, onClose, onOpenTask }) {
   const hol = holidayFor(d);
   const isWeekend_ = isWeekend(d);
 
-  const dialogRef = useRef2(null);
-  const closeRef = useRef2(null);
+  const dialogRef = useRef(null);
+  const closeRef = useRef(null);
   useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: closeRef, onClose });
 
-  const byProj = useMemo2(() => {
+  const byProj = useMemo(() => {
     const m = {};
     events.forEach(e => { m[e.proje] = m[e.proje] || []; m[e.proje].push(e); });
     return Object.entries(m).sort((a, b) => a[0].localeCompare(b[0], 'tr'));
@@ -323,30 +326,70 @@ function DayExpandModal({ iso, events, onClose, onOpenTask }) {
 }
 
 function DateJumpPopover({ anchor, onClose, onJump }) {
-  const [pos, setPos] = useState2({ left: 0, top: 0 });
-  const ref = useRef2(null);
+  const [pos, setPos] = useState(null);
+  const ref = useRef(null);
   const today_ = today();
-  const [val, setVal] = useState2(fmtISO(today_));
+  const [val, setVal] = useState(fmtISO(today_));
 
-  useEffect2(() => {
-    if (!anchor) return;
-    const Z = appZoom();
-    const r = anchor.getBoundingClientRect();
-    setPos({ left: Math.min(window.innerWidth / Z - 280, r.left / Z), top: r.bottom / Z + 6 });
-  }, [anchor]);
-
-  useEffect2(() => {
-    const onDown = (e) => {
-      if (ref.current && !ref.current.contains(e.target) && !anchor?.contains(e.target) && !isOwnedDatePickerEvent(ref.current, e.target)) onClose();
+  useLayoutEffect(() => {
+    if (!anchor) return undefined;
+    const konumlandir = () => {
+      const scale = appZoom();
+      const anchorBox = anchor.getBoundingClientRect();
+      const box = measureNaturalRect(ref.current);
+      if (!box) return;
+      const next = clampOverlayToViewport(
+        { left: anchorBox.left / scale, top: anchorBox.top / scale, bottom: anchorBox.bottom / scale, width: anchorBox.width / scale },
+        { width: box.width / scale, height: box.height / scale },
+        { width: window.innerWidth / scale, height: window.innerHeight / scale }
+      );
+      setPos(next);
     };
-    // Sonradan üstte açılan kipli pencere (ör. komut paleti) Esc'in sahibidir.
+    konumlandir();
+    const kaydirma = (event) => {
+      if (!(event.target instanceof Node) || !ref.current?.contains(event.target)) konumlandir();
+    };
+    window.addEventListener('resize', konumlandir);
+    window.addEventListener('scroll', kaydirma, true);
+    return () => {
+      window.removeEventListener('resize', konumlandir);
+      window.removeEventListener('scroll', kaydirma, true);
+    };
+  }, [anchor]);
+  const positioned = Boolean(pos);
+  useLayoutEffect(() => {
+    if (positioned) ref.current?.querySelector('input')?.focus({ preventScroll: true });
+  }, [positioned]);
+
+  useEffect(() => {
+    const onDown = (event) => {
+      if (!ref.current?.contains(event.target) && !anchor?.contains(event.target) && !isOwnedDatePickerEvent(ref.current, event.target)) onClose();
+    };
+    // Üstteki tarih seçici veya kipli pencere kendi Escape olayını işler.
     const depth = modalTrapDepth();
-    const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && modalTrapDepth() <= depth) { e.preventDefault(); onClose(); } };
+    const onKey = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || modalTrapDepth() > depth
+        || isOwnedDatePickerEvent(ref.current, event.target)) return;
+      event.preventDefault();
+      onClose();
+      anchor?.focus({ preventScroll: true });
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [anchor, onClose]);
+
+  const sec = (date) => {
+    onJump(date);
+    anchor?.focus({ preventScroll: true });
+  };
+  const iptal = () => {
+    onClose();
+    anchor?.focus({ preventScroll: true });
+  };
 
   const quick = [
     { l: 'Bugün', d: today_ },
@@ -355,13 +398,19 @@ function DateJumpPopover({ anchor, onClose, onJump }) {
     { l: 'Önceki ay', d: addDays(today_, -30) }
   ];
 
-  return (
-    <div ref={ref} className="col-filter-pop" style={{ position: 'fixed', left: pos.left, top: pos.top, padding: 12, minWidth: 260 }}>
+  return createPortal(
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label="Bir tarihe atla"
+      className="col-filter-pop calendar-jump-popover"
+      style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }}
+    >
       <div className="col" style={{ gap: 8 }}>
         <span className="dff-label">Bir tarihe atla</span>
-        <DateInput value={val} onChange={setVal} allowEmpty={false} autoFocus />
+        <DateInput value={val} onChange={setVal} allowEmpty={false} />
         <div className="row" style={{ gap: 6 }}>
-          <button className="btn ghost sm" onClick={onClose}>İptal</button>
+          <button className="btn ghost sm" onClick={iptal}>İptal</button>
           <div style={{ flex: 1 }} />
           <button className="btn primary sm" onClick={() => {
             const invalid = ref.current?.querySelector('input:invalid');
@@ -370,7 +419,7 @@ function DateJumpPopover({ anchor, onClose, onJump }) {
               invalid.focus();
               return;
             }
-            onJump(parseDate(val));
+            sec(parseDate(val));
           }}>
             <Icons.ArrowRight size={12} /> Git
           </button>
@@ -379,10 +428,11 @@ function DateJumpPopover({ anchor, onClose, onJump }) {
         <span className="dff-label">Hızlı atla</span>
         <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
           {quick.map(q => (
-            <button key={q.l} className="btn ghost sm" onClick={() => onJump(q.d)}>{q.l}</button>
+            <button key={q.l} className="btn ghost sm" onClick={() => sec(q.d)}>{q.l}</button>
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

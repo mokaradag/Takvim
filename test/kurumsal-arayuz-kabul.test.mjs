@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { disDizin, kume } from '../scripts/kurumsal-arayuz-kabul.mjs';
+import { disDizin, kabulSunucusuOrtami, kume } from '../scripts/kurumsal-arayuz-kabul.mjs';
+
+import { startPrefixRelay } from '../scripts/browser-check-server.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(root, 'scripts', 'kurumsal-arayuz-kabul.mjs');
 
 test('her kabul kümesi senaryo üretir ve tümü her senaryoyu bir kez içerir', () => {
-  const gruplar = ['temel', 'vurgular', 'gorunumler', 'etkilesim', 'varyantlar'].map(kume);
+  const gruplar = ['temel', 'vurgular', 'gorunumler', 'etkilesim', 'varyantlar', 'davranislar'].map(kume);
   assert.ok(gruplar.every((senaryolar) => senaryolar.length > 0));
   const tumu = kume('tumu');
   assert.deepEqual(tumu, gruplar.flat());
@@ -30,7 +33,8 @@ test('kabul kanıtları depo köküne veya altına yazılamaz', () => {
   assert.throws(() => disDizin(path.join(root, 'deneme', 'kabul')), /Kanıtlar depo içine yazılmaz/);
   const dis = mkdtempSync(path.join(os.tmpdir(), 'rota-kabul-'));
   try {
-    assert.equal(disDizin(dis), dis);
+    assert.equal(disDizin(dis), realpathSync(dis));
+    assert.equal(disDizin(path.join(dis, 'yeni', 'dizin')), path.join(realpathSync(dis), 'yeni', 'dizin'));
   } finally {
     rmSync(dis, { recursive: true, force: true });
   }
@@ -47,10 +51,65 @@ test('eksik üretim derlemesi anlaşılır bir rapor ve başarısız çıkış �
     }
     const sonuc = spawnSync(process.execPath, [path.join(kopyaDizin, 'scripts', path.basename(script)), cikti], { encoding: 'utf8' });
     assert.equal(sonuc.status, 1);
-    const [kayit] = JSON.parse(readFileSync(path.join(cikti, 'olcumler-temel.json'), 'utf8'));
+    const [tur] = readdirSync(cikti);
+    const [kayit] = JSON.parse(readFileSync(path.join(cikti, tur, 'olcumler-temel.json'), 'utf8'));
     assert.equal(kayit.senaryo, 'kabul-kurulumu');
     assert.match(kayit.hata, /Üretim derlemesi bulunamadı/);
+    const onceki = path.join(cikti, tur, 'sayfalar-dark-ozet.png');
+    writeFileSync(onceki, 'Önceki turun dosyası');
+    const ikinci = spawnSync(process.execPath, [path.join(kopyaDizin, 'scripts', path.basename(script)), cikti], { encoding: 'utf8' });
+    assert.equal(ikinci.status, 1);
+    const yeni = readdirSync(cikti).filter((ad) => ad !== tur);
+    assert.equal(yeni.length, 1);
+    assert.deepEqual(readdirSync(path.join(cikti, yeni[0])), ['olcumler-temel.json']);
+    assert.equal(readFileSync(onceki, 'utf8'), 'Önceki turun dosyası');
   } finally {
     rmSync(dis, { recursive: true, force: true });
+  }
+});
+
+test('erişilemeyen Windows sürücüsünde üst dizin araması sonlanır', () => {
+  const bakilan = [];
+  assert.throws(() => disDizin('Z:\\kanit', {
+    yol: path.win32,
+    varMi: (dizin) => { bakilan.push(dizin); return false; }
+  }), /Çıktı dizininin köküne erişilemiyor/);
+  assert.deepEqual(bakilan, ['Z:\\kanit', 'Z:\\']);
+});
+
+test('kabul sunucusu derlemenin önekini kullanır ve kurumsal ortamı devralmaz', () => {
+  const env = kabulSunucusuOrtami('/rota', '/kabul/kurum-logosu.svg', {
+    PATH: '/yerel', SMTP_HOST: 'posta.example', SMTP_FROM: 'kabul@example.test',
+    MERGEN_ROTA_DB_SERVER: 'veri.example', MERGEN_ROTA_KEYCLOAK_URL: 'https://kimlik.example',
+    MERGEN_ROTA_AI_PROVIDER: 'teslimat', NEXT_PUBLIC_MERGEN_ROTA_PUBLIC_BASE_PATH: '/eski',
+    NEXT_PUBLIC_MERGEN_ROTA_COMPANY_LOGO_URL: 'https://logo.example'
+  });
+  assert.deepEqual(env, {
+    PATH: '/yerel', NEXT_TELEMETRY_DISABLED: '1',
+    NEXT_PUBLIC_MERGEN_ROTA_PUBLIC_BASE_PATH: '/rota', MERGEN_ROTA_COMPANY_LOGO_PATH: '/kabul/kurum-logosu.svg',
+    MERGEN_ROTA_OUTLOOK_CALENDAR_ENABLED: 'false', MERGEN_ROTA_TELEMETRY_ENABLED: 'false', MERGEN_ROTA_AI_ENABLED: 'true'
+  });
+});
+
+test('önek aktarımı yerel sunucuya yolu doğru taşır ve yanıt önbelleğini değiştirmez', async () => {
+  const kaynak = createServer((istek, yanit) => {
+    yanit.setHeader('Cache-Control', 'public, max-age=300');
+    yanit.end(istek.url);
+  });
+  await new Promise((resolve) => kaynak.listen(0, '127.0.0.1', resolve));
+  let aktarim;
+  try {
+    aktarim = await startPrefixRelay(`http://127.0.0.1:${kaynak.address().port}`, '/rota', 0);
+    for (const [gelen, giden] of [['/rota/', '/'], ['/rota/api/logo?yenile=1', '/api/logo?yenile=1'], ['/rotalar', '/rotalar']]) {
+      const yanit = await fetch(aktarim.origin + gelen);
+      assert.equal(await yanit.text(), giden);
+      assert.equal(yanit.headers.get('cache-control'), 'public, max-age=300');
+    }
+  } finally {
+    try {
+      await aktarim?.close();
+    } finally {
+      await new Promise((resolve) => kaynak.close(resolve));
+    }
   }
 });

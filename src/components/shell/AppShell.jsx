@@ -472,7 +472,7 @@ export default function AppShell() {
         }}
       >
         {/* Özgün yedigen amblem sol alt köşede durağan durur; içerik onun üstünde çizilir. */}
-        <HeptagonContour variant="sidebar" className="sidebar-emblem" />
+        <div className="sidebar-emblem-clip"><HeptagonContour variant="sidebar" className="sidebar-emblem" /></div>
         {narrowSidebar && (
           <button
             type="button"
