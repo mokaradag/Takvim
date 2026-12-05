@@ -71,7 +71,7 @@ export function SearchableSelect({
     // kayar ve ekranın dışına taşardı.
     const scale = appZoom();
     const rect = trigger.getBoundingClientRect();
-    setPlacement(computePopoverPlacement(
+    const next = computePopoverPlacement(
       {
         top: rect.top / scale,
         bottom: rect.bottom / scale,
@@ -79,21 +79,30 @@ export function SearchableSelect({
         width: rect.width / scale
       },
       { width: window.innerWidth / scale, height: window.innerHeight / scale }
-    ));
+    );
+    setPlacement((previous) => previous && Object.keys(next).every((key) => previous[key] === next[key]) ? previous : next);
   }, [triggerRef]);
+
+  // Yeniden çizim, tetikleyicinin boyutunu değiştirmeden yerini değiştirebilir.
+  // Örneğin logo dar ekranda çalışma alanı seçicisinin üstüne taşınır.
+  useLayoutEffect(() => {
+    if (open) measure();
+  });
 
   useLayoutEffect(() => {
     if (!open) return undefined;
-    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    if (observer && triggerRef.current) observer.observe(triggerRef.current);
     const onViewportChange = () => measure();
     // Kaydırma yakalama aşamasında dinlenir; panel her zaman tetikleyiciye yapışık kalır.
     window.addEventListener('scroll', onViewportChange, true);
     window.addEventListener('resize', onViewportChange);
     return () => {
+      observer?.disconnect();
       window.removeEventListener('scroll', onViewportChange, true);
       window.removeEventListener('resize', onViewportChange);
     };
-  }, [open, measure]);
+  }, [open, measure, triggerRef]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -110,10 +119,12 @@ export function SearchableSelect({
     if (!open) return;
     setQuery('');
     setActiveIndex(0);
-    const focus = () => inputRef.current?.focus();
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focus);
-    else focus();
   }, [open]);
+
+  const positioned = Boolean(placement);
+  useLayoutEffect(() => {
+    if (open && positioned) inputRef.current?.focus({ preventScroll: true });
+  }, [open, positioned]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -175,6 +186,11 @@ export function SearchableSelect({
 
   const onTriggerKeyDown = (event) => {
     if (disabled) return;
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      setOpen(false);
+      return;
+    }
     if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       setOpen(true);
@@ -247,7 +263,9 @@ export function SearchableSelect({
               data-active={activeIndex === index ? 'true' : 'false'}
               aria-selected={selectedOption}
               className={`searchable-select-option${activeIndex === index ? ' is-active' : ''}${selectedOption ? ' is-selected' : ''}`}
-              onMouseEnter={() => setActiveIndex(index)}
+              onPointerMove={(event) => {
+                if (event.pointerType !== 'touch') setActiveIndex(index);
+              }}
               onClick={() => select(option)}
             >
               {option.icon && <span className="searchable-select-option-icon">{option.icon}</span>}
@@ -259,7 +277,7 @@ export function SearchableSelect({
                   </span>
                 )}
               </span>
-              {selectedOption && <Icons.Check size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />}
+              {selectedOption && <Icons.Check size={13} className="searchable-select-option-check" />}
             </button>
           );
         })}

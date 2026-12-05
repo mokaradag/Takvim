@@ -788,7 +788,14 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
   .ers-workspace.is-focus .ers-outline-trigger, .ers-workspace.is-focus .ers-panel-trigger { display: none; }
 .ers-workspace.is-focus .ers-paper { max-width: 900px; }
 
-/* ── Hareket azaltma ─────────────────────────────────────── */
+/* Sekmeler ve düzenleyici şeridi birlikte sığmazsa yalnız arama eylemleri yapışır. */
+.reports-module[data-sticky-fits="false"] .ers-canvas-chrome { position: static; }
+.reports-module[data-sticky-fits="false"] .ers-canvas-chrome:has(.ers-find) { display: contents; }
+.reports-module[data-sticky-fits="false"] .ers-canvas-chrome .ers-find {
+  position: sticky; top: var(--ers-sticky-top); z-index: var(--z-sticky);
+  max-height: calc(var(--app-viewport-h, 100dvh) * 0.45); overflow: auto;
+}
+
 /* Kısa görünüm (ör. %200 yakınlaştırma): yapışkan araç çubuğu ve yan sütunlar okunacak alanı tüketmesin. */
 @media (max-height: 560px) {
   .ers-canvas-chrome, .ers-configure-side, .ers-review-nav, .ers-approval { position: static; }
@@ -798,6 +805,7 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
     max-height: calc(var(--app-viewport-h, 100dvh) * 0.45); overflow: auto;
   }
 }
+/* ── Hareket azaltma ─────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   .ers-root *, .ers-modal, .ers-modal * { animation: none !important; transition: none !important; }
 }

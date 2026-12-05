@@ -11,7 +11,7 @@ import {
 } from '../../domain/constants';
 import { fmt, diffDays, parseDate, today } from '../../scheduling/dates';
 import { describeRecurrenceRule } from '../../scheduling/recurrence';
-import { projectColorVar } from '../../lib/colors';
+import { projectColorVar, dataInk } from '../../lib/colors';
 import { Avatar, AvatarStack, PriorityIcon, StatusPill, StatusIcon } from '../../components/ui';
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { InfoButton, FilterableTH } from '../../components/ui-extras';
@@ -366,7 +366,7 @@ export function TasksView() {
                     <td><TaskKeyword task={t} /></td>
                     <td><AvatarStack names={t.sorumlu || []} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={3} size="sm" /></td>
                     <td><StatusPill task={t} /></td>
-                    <td><span style={{ fontSize: 11.5, fontWeight: 600, color: prio.color }}>{prio.label}</span></td>
+                    <td><span style={{ fontSize: 11.5, fontWeight: 600, color: dataInk(prio.color) }}>{prio.label}</span></td>
                     <td>
                       <div className="row" style={{ gap: 8, minWidth: 90 }}>
                         <div className="bar-track" style={{ flex: 1, height: 4 }}>

@@ -788,7 +788,7 @@ export function TaskDrawer({
                   {Object.values(REL_TYPES).map((rt) =>
                     <div key={rt.code} style={{ marginBottom: 6 }}>
                       <div className="rt-row">
-                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent)', minWidth: 28 }}>{rt.code}</span>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent-ink)', minWidth: 28 }}>{rt.code}</span>
                         <span style={{ fontWeight: 600 }}>{rt.name}</span>
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-muted)', paddingLeft: 36, lineHeight: 1.45 }}>{rt.description}</div>
@@ -1206,7 +1206,7 @@ function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDates, on
           )}
 
           {!task.plannedStart && (
-            <div className="muted" style={{ fontSize: 11.5, color: 'var(--status-overdue)' }}>
+            <div className="muted" style={{ fontSize: 11.5, color: 'var(--status-overdue-ink)' }}>
               Yinelemeleri üretmek için önce planlanan başlangıç tarihi girilmelidir.
             </div>
           )}
@@ -1612,7 +1612,7 @@ function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, allowSuccess
       )}
 
       {linkError && (
-        <div className="muted" style={{ fontSize: 11.5, color: 'var(--status-overdue)' }}>{linkError}</div>
+        <div className="muted" style={{ fontSize: 11.5, color: 'var(--status-overdue-ink)' }}>{linkError}</div>
       )}
     </div>
   );

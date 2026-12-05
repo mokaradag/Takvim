@@ -794,7 +794,7 @@ export function WbsView() {
                     {rollup.plannedStart && rollup.plannedFinish
                       ? `${fmtDisplayDate(rollup.plannedStart)} → ${fmtDisplayDate(rollup.plannedFinish)}`
                       : 'Planlanmış aktivite yok'}
-                    {rollup.criticalTaskCount > 0 && <div style={{ color: 'var(--status-overdue)', marginTop: 2 }}>{rollup.criticalTaskCount} kritik</div>}
+                    {rollup.criticalTaskCount > 0 && <div style={{ color: 'var(--status-overdue-ink)', marginTop: 2 }}>{rollup.criticalTaskCount} kritik</div>}
                   </div>
                   <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
                     {canEdit && (isReparenting ? (

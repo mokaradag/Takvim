@@ -180,7 +180,8 @@ test('Ekip tablosunun başlığı ve dizin kartı kaydırmada görünür kalır'
   assert.match(css, /\.team-page \{[^}]*height: 100%/s);
   assert.match(css, /\.team-directory-card \{ flex: 0 0 auto; \}/);
   assert.match(css, /\.team-table-scroll \{[^}]*overflow: auto/s);
-  assert.match(css, /\.team-table-scroll \.tbl thead th \{[^}]*background: var\(--bg-elev\)/s);
+  // Yapışkan başlık opak kalır: ortak kurumsal tablo başlığı belirtecini kullanır.
+  assert.match(css, /\.team-table-scroll \.tbl thead th \{[^}]*background: var\(--table-head-bg\)/s);
 });
 
 /* ── Kabuk · açılış perdesi, Temel Kip Gantt, vurgu rengi ────────── */
@@ -248,7 +249,9 @@ test('Ayarlar\'daki açılış sayfası seçenekleri gezinmede gerçekten bulunu
 });
 
 test('vurgu rengi kataloğu Türkçe "Kehribar" adını kullanır', () => {
-  const source = read('src/features/settings/SettingsView.jsx');
-  assert.match(source, /\['#f59e0b', 'Kehribar'\]/);
+  // Katalog tweaksBootstrap.js içindedir; Ayarlar adları oradan okur.
+  const source = read('src/lib/tweaksBootstrap.js');
+  assert.match(source, /\{ value: '#f59e0b', name: 'Kehribar',/);
   assert.equal(source.includes("'Amber'"), false, 'İngilizce ad kalmamalıdır');
+  assert.equal(read('src/features/settings/SettingsView.jsx').includes("'Amber'"), false);
 });

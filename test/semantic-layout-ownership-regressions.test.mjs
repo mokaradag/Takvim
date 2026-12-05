@@ -19,7 +19,7 @@ test("alan Gantt yüksekliği sabit satır içi yükseklik yerine özellik CSS d
 
   assert.doesNotMatch(gantt, /height:\s*['"]calc\(100vh - 240px\)['"]/);
   assert.doesNotMatch(wbsGantt, /height:\s*['"]calc\(100vh - 240px\)['"]/);
-  assert.match(css, /\.gantt-chart-host \.gantt-wrap\s*\{[^}]*flex:\s*1 1 0;[^}]*height:\s*auto;[^}]*min-height:\s*0;/s);
+  assert.match(css, /\.gantt-chart-host \.gantt-wrap\s*\{[^}]*flex:\s*1 1 0;[^}]*height:\s*auto;[^}]*min-height:\s*var\(--workspace-scroll-min\);/s);
 });
 
 test("görev tablosu esnek boyutu anlamsaldır; satır içi azami yükseklik bunu aşamaz", () => {

@@ -36,9 +36,14 @@ test('takvim içerik kaydırması araç çubuğunu ve hafta başlığını gör�
   const calendar = read('src/features/calendar/CalendarView.jsx');
   const css = read('src/app/globals.css');
   assert.match(calendar, /calendar-scroll[\s\S]*?className="cal-head"[\s\S]*?TR_DAYS/);
-  assert.match(css, /\.content\.calendar-content-active\s*\{[^}]*overflow:\s*hidden;/s);
+  assert.match(css, /\.content\s*\{[^}]*--workspace-scroll-min:[^}]*overflow:\s*auto;/s);
+  assert.doesNotMatch(css, /\.content\.calendar-content-active\s*\{[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.calendar-view\s*\{[^}]*height:\s*100%;[^}]*min-height:\s*0;/s);
-  assert.match(css, /\.calendar-scroll\s*\{[^}]*overflow:\s*auto;[^}]*background:\s*var\(--bg-elev\);/s);
+  assert.match(css, /\.calendar-scroll\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\);[^}]*overflow:\s*auto;[^}]*background:\s*var\(--bg-elev\);/s);
   assert.match(css, /\.cal-head\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*var\(--z-sticky\);[^}]*background:\s*var\(--bg-elev\);/s);
-  assert.match(css, /@media \(max-width: 1180px\)[\s\S]*?\.calendar-toolbar \{ flex-wrap: wrap; \}/);
+  // Araç çubuğu görünüm genişliğinden bağımsız olarak, boş alan yetmediğinde
+  // sarar; gezinme grubu sıkışmaz ve kurumsal süzgeçler üst üste binmez.
+  assert.match(css, /\.calendar-toolbar\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap;/s);
+  assert.match(css, /\.calendar-toolbar-main \{ flex: 0 0 auto; max-width: 100%; \}/);
+  assert.match(css, /\.calendar-organization-toolbar\s*\{[^}]*flex:\s*1 1 300px;[^}]*min-width:\s*0;/s);
 });

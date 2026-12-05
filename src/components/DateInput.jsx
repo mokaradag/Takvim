@@ -16,6 +16,7 @@ import {
   todayIso
 } from './datePickerCalendar.js';
 import { Icons } from './icons';
+import { FOCUSABLE_SELECTOR } from '../hooks/useModalFocusTrap.js';
 import { computePopoverPlacement } from './searchableSelectPlacement.js';
 
 /**
@@ -38,11 +39,14 @@ export function DateInput({
   ariaLabel,
   title,
   minDate = '',
-  maxDate = ''
+  maxDate = '',
+  pickerTabExitRef,
+  anchorLayout
 }) {
   const dateFormat = getAppDateDisplayFormat();
   const ownerId = useId();
   const rootRef = useRef(null);
+  const triggerRef = useRef(null);
   const inputRef = useRef(null);
   const panelRef = useRef(null);
   const [draft, setDraft] = useState(() => formatEditableDate(value));
@@ -114,9 +118,13 @@ export function DateInput({
     ));
   }, []);
 
+  // Üst panel yer değiştirdiğinde yeni çapa, DOM güncellendikten sonra ölçülür.
+  useLayoutEffect(() => {
+    if (open) measure();
+  }, [open, measure, anchorLayout]);
+
   useLayoutEffect(() => {
     if (!open) return undefined;
-    measure();
     const onViewportChange = () => measure();
     window.addEventListener('scroll', onViewportChange, true);
     window.addEventListener('resize', onViewportChange);
@@ -193,6 +201,22 @@ export function DateInput({
       // kapsayıcıdaki Escape işleyicisi çalışmıyor ve gün düğmelerine klavyeyle
       // erişilemiyordu.
       tabIndex={-1}
+      onKeyDown={pickerTabExitRef ? (event) => {
+        if (event.key !== 'Tab' || event.defaultPrevented) return;
+        const panel = event.currentTarget;
+        const controls = [...panel.querySelectorAll(FOCUSABLE_SELECTOR)]
+          .filter((el) => el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+        const focused = panel.ownerDocument.activeElement;
+        const atBoundary = event.shiftKey ? focused === panel || focused === controls[0]
+          : focused === controls.at(-1) || controls.length === 0;
+        if (!atBoundary) return;
+        const next = event.shiftKey ? triggerRef.current : pickerTabExitRef.current;
+        if (!next) return;
+        event.preventDefault();
+        setOpen(false);
+        // Kaydırılan üst panelde hedef denetim kırpılmış olabilir; odak onu görünür kılmalı.
+        next.focus();
+      } : undefined}
       // `preventDefault` yalnızca panelin BOŞ alanı için gerekir (girdinin odağı
       // korunsun). Düğmelerde engellenmesi, tıklanan günün odağı almasını da
       // engelliyordu.
@@ -315,6 +339,7 @@ export function DateInput({
         }}
       />
       <button
+        ref={triggerRef}
         type="button"
         className="date-input-button"
         onMouseDown={(event) => event.preventDefault()}

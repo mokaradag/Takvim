@@ -111,13 +111,13 @@ test("görünür tarih gün ay yıl biçimindedir; eksik tarih bugün çizilmez"
   assert.match(gantt, /<DateInput value=\{rangeStart\}/);
 });
 
-test("üst çubuk proje bağlamı ortalanır ve yedigen kendi başlık sarmalayıcısında kırpılır", () => {
+test("üst çubuk proje bağlamını akışta tutar ve yedigen kendi başlık sarmalayıcısında kırpılır", () => {
   const shell = read('src/components/shell/AppShell.jsx');
   const css = read('src/app/styles/shell.css');
 
   assert.doesNotMatch(shell, />Aktif Proje</);
   assert.match(shell, /topbar-emblem-clip/);
-  assert.match(css, /\.topbar-project-context\s*\{[^}]*top:\s*50%;[^}]*left:\s*50%;[^}]*transform:\s*translate\(-50%,\s*-50%\)/s);
+  assert.match(css, /\.topbar-project-context\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*font-size:\s*14\.5px;/s);
   assert.match(css, /\.topbar-emblem-clip\s*\{[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.topbar\s*\{[^}]*overflow:\s*visible;/s);
@@ -136,15 +136,20 @@ test("karşılama ve ilk kip seçimi alttaki uygulama kabuğu olmadan çizilir",
   assert.doesNotMatch(shell.slice(appReturn), /<ModeChooser/);
 });
 
-test("sahipli düzen kart bilgi alanını ayırır; görev ve Gantt kaydırması kendi içeriklerinde kalır", () => {
+test("görev ve Gantt iç kaydırıcıları dar çalışma alanında veri satırları için yer ayırır", () => {
   const components = read('src/app/styles/components.css');
   const features = read('src/app/styles/features.css');
   const gantt = read('src/features/gantt/WorkspaceGanttView.jsx');
 
-  assert.match(components, /\.card-head-wrap\s*\{[^}]*padding:[^;]*38px/s);
-  assert.match(components, /\.card-head-wrap \.card-info-corner\s*\{[^}]*top:\s*50%/s);
-  assert.match(components, /\.content-veri\s*\{[^}]*overflow:\s*hidden/s);
-  assert.match(features, /\.content-gantt\s*\{[^}]*overflow:\s*hidden/s);
+  // Başlık şeridinin sağ boşluğu yalnız yedigen motifi görünürken (geniş şerit) ayrılır.
+  assert.match(components, /--card-head-motif-gap:\s*clamp\(0px,[^;]*400px[^;]*38px\)/s);
+  assert.match(components, /\.card-head-wrap\s*\{[^}]*padding:[^;]*var\(--card-head-motif-gap\)/s);
+  // Bilgi düğmesi köşeye değil, başlık metninin ardına yerleşir; köşe kuralı kalmaz.
+  assert.match(components, /\.card-title \.info-btn\s*\{[^}]*margin-left:\s*2px/s);
+  assert.doesNotMatch(components, /card-info-corner/);
+  assert.match(components, /\.tasks-table-card\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
+  assert.match(features, /\.gantt-chart-host \.gantt-wrap\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
+  assert.match(read('src/app/globals.css'), /\.content\s*\{[^}]*overflow:\s*auto/s);
   assert.match(features, /\.gantt-holiday-stripe\s*\{[^}]*z-index:\s*12/s);
   assert.match(features, /\.drawer\s*\{[^}]*z-index:\s*var\(--z-drawer\)/s);
   assert.match(features, /\.rel-fields-grid/);

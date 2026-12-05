@@ -9,6 +9,9 @@ import { ASSISTANT_DEFAULT_TITLE } from '../../../domain/ai/assistantContract.js
 import { keyboardOwnedElsewhere, modalTrapDepth, useModalFocusTrap } from '../../../hooks/useModalFocusTrap.js';
 import { useReducedMotion } from '../../../hooks/useReducedMotion.js';
 import { appZoom } from '../../../lib/zoom.js';
+import { HeptagonContour } from '../../../components/ui.jsx';
+import { greetingForHour } from '../../../components/shell/welcomeGreeting.js';
+import { AssistantMark, BilginWordmark } from './AssistantBrand.jsx';
 import { EvidenceCardActionsContext } from './EvidenceCard.jsx';
 import { AssistantComposer } from './AssistantComposer.jsx';
 import { AssistantConversationList } from './AssistantConversationList.jsx';
@@ -123,12 +126,11 @@ export function useAssistantState(controller) {
   return useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
 }
 
-/** Bilgin'in imi: degrade yuvarlak içinde parıltı (düğme, panel başlığı). */
-function AssistantMark({ size = 13, className = '' }) {
-  return <span className={`rota-assistant-mark ${className}`} aria-hidden="true"><Icons.Sparkles size={size} /></span>;
-}
-
-/** Üst çubuktaki düğme; panel kapalıyken süren yanıtı küçük bir işaretle gösterir. */
+/**
+ * Üst çubuktaki düğme. İmin küçük yıldızı arada bir (dikkat çekmeden) parlar;
+ * panel kapalıyken yanıt sürüyorsa sürekli parlar. "Hareketi azalt" tercihinde
+ * parlamanın yerini durağan bir nokta alır (CSS).
+ */
 export function RotaAssistantLauncher({ assistant }) {
   const { controller, open, toggle, launcherRef } = assistant;
   // Yalnızca "yanıt sürüyor mu" değiştiğinde yeniden çizilir (her parçada değil).
@@ -139,14 +141,14 @@ export function RotaAssistantLauncher({ assistant }) {
     <button
       ref={launcherRef}
       type="button"
-      className={`rota-assistant-launcher${open ? ' is-open' : ''}`}
+      className={`topbar-tool rota-assistant-launcher${open ? ' is-open' : ''}${generating && !open ? ' is-generating' : ''}`}
       aria-expanded={open}
       aria-controls={open ? ROTA_ASSISTANT_PANEL_ID : undefined}
       onClick={toggle}
       title="Bilgin"
     >
       <AssistantMark />
-      <span className="rota-assistant-launcher-label">Bilgin</span>
+      <span className="topbar-tool-label rota-assistant-launcher-label">Bilgin</span>
       {generating && !open && (
         <>
           <span className="rota-assistant-launcher-dot" aria-hidden="true" />
@@ -216,24 +218,49 @@ function Notice({ notice, onAction, children = null }) {
   );
 }
 
-function Welcome({ readiness, mode, onSuggest, recent }) {
+/** Karşılama ekranındaki örnek sorular; simge yalnız süstür, düğme metni soru metnidir. */
+const SUGGESTION_ICONS = Object.freeze([Icons.Notes, Icons.Edit, Icons.Lightbulb]);
+const DATA_SUGGESTION_ICONS = Object.freeze([Icons.Alert, Icons.Briefcase, Icons.Activity]);
+
+/** Karşılamadaki selamlama: saate göre selam ve (varsa) kullanıcının ilk adı. */
+function welcomeGreeting(firstName) {
+  const greeting = greetingForHour(new Date().getHours());
+  return firstName ? `${greeting}, ${firstName}.` : `${greeting}.`;
+}
+
+function Welcome({ readiness, mode, source = null, onSuggest, recent, firstName = '' }) {
   const notice = readinessNotice(readiness);
-  const dataAvailable = rotaDataAvailability(readiness, mode).available;
+  const dataReady = rotaDataAvailability(readiness, mode).available;
+  const rotaSelected = source === 'rota';
+  const dataAvailable = rotaSelected && dataReady;
   return (
     <div className="rota-assistant-welcome">
-      <div className="rota-assistant-welcome-mark" aria-hidden="true"><Icons.Sparkles size={20} /></div>
-      <h3>Size nasıl yardımcı olabilirim?</h3>
-      <p>
-        Bilgin genel sorularınızda, yazım, özetleme ve açıklama işlerinde yardımcı olur.
+      <h3>{welcomeGreeting(firstName)}</h3>
+      <p className="rota-assistant-welcome-sub">Bugün neyi netleştirelim?</p>
+      <p className="rota-assistant-scope">
+        <Icons.Database size={14} aria-hidden="true" />
+        <span className="rota-assistant-scope-key">Kapsam</span>
         {dataAvailable
-          ? ' Rota verisi seçeneğiyle görüntüleme yetkiniz olan görev, proje ve ekip verilerini kullanabilir.'
-          : ' Şu an Rota’daki görev, proje ve ekip verilerinize erişimi yoktur; bu bilgileri sorunuzda siz paylaşabilirsiniz.'}
+          ? <span><strong>Rota verisi</strong> · görüntüleme yetkiniz olan görev, proje ve ekip verileri</span>
+          : rotaSelected
+            ? <span><strong>Rota verisi</strong> · şu anda kullanılamıyor; genel sorular için yazma alanından Genel sohbet’i seçebilirsiniz</span>
+            : dataReady
+              ? <span><strong>Genel sohbet</strong> · Rota verisi okunmaz; yazma alanındaki kaynak seçiminden Rota verisine geçebilirsiniz</span>
+              : <span><strong>Genel sohbet</strong> · Rota’daki verilerinize erişim yok; bilgileri sorunuzda paylaşabilirsiniz</span>}
       </p>
       {!notice && (
-        <div className="rota-assistant-suggestions" role="group" aria-label="Örnek sorular">
-          {(dataAvailable ? DATA_SUGGESTIONS : SUGGESTIONS).map((text) => (
-            <button key={text} type="button" className="rota-assistant-suggestion" onClick={() => onSuggest(text)}>{text}</button>
-          ))}
+        <div className="rota-assistant-suggestions" role="group" aria-label={rotaSelected && !dataReady ? 'Genel sohbet örnekleri' : 'Örnek sorular'}>
+          <h4 className="rota-assistant-section-label" aria-hidden="true">{rotaSelected && !dataReady ? 'Genel sohbet örnekleri' : 'Başlamak için'}</h4>
+          {(dataAvailable ? DATA_SUGGESTIONS : SUGGESTIONS).map((text, index) => {
+            const Glyph = (dataAvailable ? DATA_SUGGESTION_ICONS : SUGGESTION_ICONS)[index] || Icons.ArrowRight;
+            return (
+              <button key={text} type="button" className="rota-assistant-suggestion" onClick={() => onSuggest(text)}>
+                <Glyph size={16} aria-hidden="true" />
+                <span className="rota-assistant-suggestion-text">{text}</span>
+                <Icons.ChevronRight size={15} aria-hidden="true" className="rota-assistant-suggestion-go" />
+              </button>
+            );
+          })}
         </div>
       )}
       {recent}
@@ -242,7 +269,7 @@ function Welcome({ readiness, mode, onSuggest, recent }) {
 }
 
 /** Panel. Kabukta her zaman monte edilir; kapalıyken hiçbir şey çizmez ama durumunu korur. */
-export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask }) {
+export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask, firstName = '' }) {
   const { controller, open, actual, focusRequest, launcherRef, close } = assistant;
   const state = useAssistantState(controller);
   const sheet = useSheetLayout();
@@ -372,6 +399,8 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const generating = Boolean(running);
   const rotaData = rotaDataAvailability(readiness, state.mode);
   const historyView = ready && state.view === 'history';
+  // Karşılama (boş konuşma) durumu: yalnız bu durumda yedigen kesiti ve ortam ışığı çizilir.
+  const welcoming = ready && !historyView && !active.loading && !active.failure && !active.turns.length;
   const canCompose = ready && Boolean(readiness?.available) && !historyView && !active.failure;
   const retryKey = available && !generating && !active.loading && !active.closed
     && !state.deleting[active.id] ? retryableTurnKey(active.turns) : null;
@@ -501,7 +530,9 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
         <Welcome
           readiness={readiness}
           mode={state.mode}
+          source={effectiveAssistantSource(readiness, state.mode, state.source)}
           recent={recent}
+          firstName={firstName}
           onSuggest={(text) => {
             if (state.readiness?.rotaData?.enabled === true && !rotaData.available) {
               controller.setSource('general');
@@ -537,15 +568,17 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     <aside
       ref={panelRef}
       id={ROTA_ASSISTANT_PANEL_ID}
-      className={`rota-assistant${sheet ? ' is-sheet' : ''}${focused ? ' is-focused' : ''}`}
+      className={`rota-assistant${sheet ? ' is-sheet' : ''}${focused ? ' is-focused' : ''}${generating ? ' is-thinking' : ''}${welcoming ? ' is-welcome' : ''}`}
       role={modal ? 'dialog' : 'complementary'}
       aria-modal={modal ? 'true' : undefined}
       aria-labelledby={titleId}
     >
+      {welcoming && <HeptagonContour variant="assistant" className="rota-assistant-motif" />}
       <header className="rota-assistant-head">
         <div className="rota-assistant-heading">
           <h2 id={titleId} ref={headingRef} tabIndex={-1}>
-            <AssistantMark size={12} className="is-sm" /> Bilgin
+            <AssistantMark size={18} />
+            <BilginWordmark />
           </h2>
           {actual && <p className="rota-assistant-subtitle" title={title}>{title}</p>}
         </div>

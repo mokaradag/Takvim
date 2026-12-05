@@ -8,7 +8,7 @@ import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { holidayFor } from '../../scheduling/calendars';
 import { depId, relTypeOf } from '../../scheduling/dependencies';
 import { getTaskDateRange, getGroupScheduleSummaries, getStatus } from '../../scheduling/metrics';
-import { projectColorVar, personColorVar } from '../../lib/colors';
+import { projectColorVar, personColorVar, dataInk } from '../../lib/colors';
 import { Avatar, AvatarStack, StatusPill, StatusIcon } from '../../components/ui';
 import { Tooltip, InfoButton, ColumnFilter } from '../../components/ui-extras';
 import { useTasks, useProjects, usePeople, usePortfolioSchedule, useTaskActions } from '../../state/hooks';
@@ -65,7 +65,7 @@ const GANTT_COL_DEFS = [
   { key: 'sorumlu', label: 'Sorumlu', width: 80, align: 'right', render: (t) => <AvatarStack names={t.sorumlu} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={2} size="sm" /> },
   { key: 'priority', label: 'Öncelik', width: 76, align: 'left', render: (t) => {
       const p = resolvePriority(t.priority);
-      return <span style={{ fontSize: 11, fontWeight: 600, color: p.color }}>{p.label}</span>;
+      return <span style={{ fontSize: 11, fontWeight: 600, color: dataInk(p.color) }}>{p.label}</span>;
   } }
 ];
 
@@ -105,9 +105,9 @@ function CpmTooltipRows({ schedule }) {
       <div className="rt-row"><span className="rt-label">Erken Bitiş</span><span className="rt-val">{fmt(schedule.earlyFinish, 'dd MMM yyyy')}</span></div>
       <div className="rt-row"><span className="rt-label">Geç Başlangıç</span><span className="rt-val">{fmt(schedule.lateStart, 'dd MMM yyyy')}</span></div>
       <div className="rt-row"><span className="rt-label">Geç Bitiş</span><span className="rt-val">{fmt(schedule.lateFinish, 'dd MMM yyyy')}</span></div>
-      <div className="rt-row"><span className="rt-label">Toplam Bolluk</span><span className="rt-val" style={schedule.totalFloatDays <= 0 ? { color: 'var(--status-overdue)', fontWeight: 700 } : null}>{schedule.totalFloatDays}g</span></div>
+      <div className="rt-row"><span className="rt-label">Toplam Bolluk</span><span className="rt-val" style={schedule.totalFloatDays <= 0 ? { color: 'var(--status-overdue-ink)', fontWeight: 700 } : null}>{schedule.totalFloatDays}g</span></div>
       <div className="rt-row"><span className="rt-label">Serbest Bolluk</span><span className="rt-val">{schedule.freeFloatDays}g</span></div>
-      <div className="rt-row"><span className="rt-label">CPM Durumu</span><span className="rt-val" style={schedule.isCritical ? { color: 'var(--status-overdue)', fontWeight: 700 } : null}>{schedule.isCritical ? 'Kritik' : 'Kritik değil'}</span></div>
+      <div className="rt-row"><span className="rt-label">CPM Durumu</span><span className="rt-val" style={schedule.isCritical ? { color: 'var(--status-overdue-ink)', fontWeight: 700 } : null}>{schedule.isCritical ? 'Kritik' : 'Kritik değil'}</span></div>
     </>
   );
 }
@@ -469,8 +469,8 @@ export function GanttView() {
 
   return (
     <div className="col" style={{ gap: 12 }}>
-      {/** Genel arama içeren başlık denetimleri. */}
-      <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+      {/** Genel arama içeren başlık denetimleri (ortak süzgeç şeridi). */}
+      <div className="row gantt-toolbar" style={{ gap: 10, flexWrap: 'wrap' }}>
         <div className="topbar-search" style={{ flex: 1, minWidth: 240, maxWidth: 380 }}>
           <Icons.Search size={14} />
           <input
@@ -793,19 +793,19 @@ export function GanttView() {
                             <div className="rt-row"><span className="rt-label">Süre</span><span className="rt-val">{diffDays(s.end, s.start) + 1} gün</span></div>
                             <div className="rt-sep" />
                             <div className="rt-row"><span className="rt-label">Görev</span><span className="rt-val">{s.items}</span></div>
-                            <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done)' }}>{s.done}</span></div>
+                            <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{s.done}</span></div>
                             <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{s.progress}%</span></div>
                             {projectSchedule?.status === 'valid' && (
                               <>
                                 <div className="rt-sep" />
                                 <div className="rt-row"><span className="rt-label">CPM Bitiş</span><span className="rt-val">{fmt(projectSchedule.projectFinish, 'dd MMM yyyy')}</span></div>
-                                <div className="rt-row"><span className="rt-label">Kritik Görev</span><span className="rt-val" style={{ color: 'var(--status-overdue)', fontWeight: 700 }}>{projectSchedule.criticalTaskIds.length}</span></div>
+                                <div className="rt-row"><span className="rt-label">Kritik Görev</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)', fontWeight: 700 }}>{projectSchedule.criticalTaskIds.length}</span></div>
                               </>
                             )}
                             {projectSchedule?.status === 'invalid' && (
                               <>
                                 <div className="rt-sep" />
-                                <div className="rt-row"><span className="rt-label">CPM</span><span className="rt-val" style={{ color: 'var(--status-overdue)' }}>{projectSchedule.error.code}</span></div>
+                                <div className="rt-row"><span className="rt-label">CPM</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{projectSchedule.error.code}</span></div>
                               </>
                             )}
                           </>
@@ -884,7 +884,7 @@ export function GanttView() {
                         <div className="rt-row"><span className="rt-label">Proje</span><span className="rt-val">{t.proje}</span></div>
                         <div className="rt-row"><span className="rt-label">Başlangıç</span><span className="rt-val">{fmt(t.plannedStart, 'dd MMM yyyy')}</span></div>
                         <div className="rt-row"><span className="rt-label">Bitiş</span><span className="rt-val">{fmt(t.plannedFinish, 'dd MMM yyyy')}</span></div>
-                        <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
+                        <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
                         <div className="rt-sep" />
                         <div className="rt-row"><span className="rt-label">Durum</span><span className="rt-val">{status.label}</span></div>
                         <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{pct}%</span></div>
@@ -908,7 +908,7 @@ export function GanttView() {
                       onMouseLeave={() => setHotTaskId(null)}
                     >
                       {pct > 0 && pct < 100 && (
-                        <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to right, color-mix(in oklab, ${color} 100%, black 18%) ${pct}%, transparent ${pct}%)`, borderRadius: 'inherit' }} />
+                        <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to right, color-mix(in oklab, ${color} 58%, black) ${pct}%, transparent ${pct}%)`, borderRadius: 'inherit' }} />
                       )}
                       <span style={{ position: 'relative', zIndex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.keyword}</span>
                     </div>

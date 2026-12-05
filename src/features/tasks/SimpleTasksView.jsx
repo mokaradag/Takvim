@@ -12,7 +12,7 @@ import {
   normalizePriorityId,
   resolvePriority
 } from '../../domain/constants';
-import { projectColorVar } from '../../lib/colors';
+import { projectColorVar, dataInk } from '../../lib/colors';
 import { diffDays, fmt, parseDate, today } from '../../scheduling/dates';
 import { useAppState } from '../../state/AppStateProvider';
 import { canResolveTaskAssignee } from '../../state/appState';
@@ -281,7 +281,7 @@ export function SimpleTasksView({ onNewTask }) {
                       />
                     </td>
                     <td>
-                      <span className="simple-tasks-priority" style={{ color: priority.color }}>
+                      <span className="simple-tasks-priority" style={{ color: dataInk(priority.color) }}>
                         <Icons.Flag size={11} /> {priority.label}
                       </span>
                     </td>

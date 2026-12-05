@@ -131,16 +131,16 @@ function invalidFromFailure(failure) {
   return null;
 }
 
-export default function ExecutiveReportStudio({ active = true }) {
+export default function ExecutiveReportStudio({ active = true, onEditorChromeChange }) {
   const { session, currentUser } = useAppState();
   const owner = String(session?.dataMode ?? '').toLowerCase() === 'actual' && currentUser?.id != null
     ? String(currentUser.id) : null;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
-  return <StudioSession key={owner ?? 'demo'} owner={owner} ownerRef={ownerRef} active={active} />;
+  return <StudioSession key={owner ?? 'demo'} owner={owner} ownerRef={ownerRef} active={active} onEditorChromeChange={onEditorChromeChange} />;
 }
 
-function StudioSession({ owner, ownerRef, active }) {
+function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const actualMode = owner !== null;
   const [options, setOptions] = useState({ loading: true, data: null, error: null });
   const [optionsAttempt, setOptionsAttempt] = useState(0);
@@ -1047,7 +1047,7 @@ function StudioSession({ owner, ownerRef, active }) {
           onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
           refreshRefinementQuota, onRestore: restoreRevision, restoring, historyPending: saveState.pending || saveState.saving,
           historySaveError: saveState.error && !saveState.saving,
-          onNext: (event) => goTo('incele', event?.currentTarget), announce
+          onNext: (event) => goTo('incele', event?.currentTarget), announce, onEditorChromeChange
         }} /></div>}
       {stage === 'incele' && draft && doc && <StudioReview draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
         onReviewed={setReviewed} onApprove={approve} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}

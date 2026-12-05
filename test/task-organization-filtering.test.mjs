@@ -415,7 +415,7 @@ test('görev künyesi oluşturma saatini korur; Gantt görev kapsamlı fotoğraf
 
 test('masaüstü araç çubuğu tek satırdır, dar genişlikte kurumsal açılır panel kullanır', () => {
   const controls = read('src/features/tasks/TaskOrganizationFilterControls.jsx');
-  const styles = read('src/app/styles/components.css');
+  const styles = read('src/app/styles/components.css').replace(/\r\n/g, '\n');
   assert.match(controls, /Direktörlük filtresi/);
   assert.match(controls, /Müdürlük filtresi/);
   assert.match(controls, /Birim filtresi/);
@@ -435,7 +435,8 @@ test('masaüstü araç çubuğu tek satırdır, dar genişlikte kurumsal açıl�
     /if \(compactLayout\) \{[\s\S]*?\{controls\('compact'\)\}[\s\S]*?\);\s*\}\s*return controls\('direct'\);/
   );
 
-  const toolbarBlock = declarationBlock(styles, '.tasks-toolbar,');
+  // Satır başındaki kural: ortak filtre şeridinin :is() listesindeki geçiş değil.
+  const toolbarBlock = declarationBlock(styles, '\n.tasks-toolbar,\n.simple-tasks-toolbar {');
   assert.match(toolbarBlock, /flex-wrap:\s*nowrap;/);
   const compactMediaBlock = declarationBlock(styles, '@media (max-width: 1280px)');
   const directFiltersBlock = declarationBlock(compactMediaBlock, '.task-org-filters-direct');

@@ -328,6 +328,6 @@ test('proje seçici başlığı ve tür süzgeçleri donuk kalır, liste kaydır
 
   const css = read('src/app/styles/features.css');
   assert.match(css, /\.project-browser \{[^}]*display: flex;[^}]*\}/s);
-  assert.match(css, /\.project-browser-head \{ flex: 0 0 auto; \}/);
+  assert.match(css, /\.project-browser-head \{[^}]*flex: 0 0 auto;[^}]*\}/);
   assert.match(css, /\.project-browser-list \{[^}]*overflow-y: auto;[^}]*\}/s);
 });

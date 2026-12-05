@@ -28,9 +28,10 @@ export function personUnitLabel(person) {
 }
 
 function toneColor(tone) {
-  if (tone === 'done') return 'var(--status-done)';
-  if (tone === 'overdue') return 'var(--status-overdue)';
-  if (tone === 'warn') return 'var(--c-amber)';
+  // Metin tonları durum renginin okunur (AA) karşılığını kullanır.
+  if (tone === 'done') return 'var(--status-done-ink)';
+  if (tone === 'overdue') return 'var(--status-overdue-ink)';
+  if (tone === 'warn') return 'var(--status-blocked-ink)';
   if (tone === 'muted') return 'var(--text-dim)';
   return 'var(--text)';
 }
@@ -50,19 +51,11 @@ export function PeopleMetricTable({
   barLabel = 'Dağılım',
   emptyText = 'Gösterilecek kayıt yok.'
 }) {
-  // `repeat()` en az 1 tam sayı ister. Ölçüt sütunu olmayan bir çağrıda
-  // `repeat(0, ...)` üretiliyor, bütün `grid-template-columns` bildirimi
-  // geçersiz sayılıyor ve satırlar otomatik yerleşime düşerek kişi ile dağılım
-  // hücrelerinin sütun genişliklerini kaybediyordu.
+  // Başlık ve satırlar ölçüt izlerini tek bir ızgaradan alır.
+  // Ölçüt yoksa boş değer yalnız kişi ve dağılım izlerini bırakır.
   const template = {
-    // Sütun YOKKEN değişken BOŞ bırakılır (tek boşluk, CSS'te geçerli bir boş
-    // özel değer). `none` yazılsaydı `.pm-row` bildirimi
-    // `minmax(0,1fr) minmax(64px,1.1fr) none` hâline gelir ve bu geçersiz
-    // `grid-template-columns` değeri satırı otomatik yerleşime düşürürdü —
-    // düzeltilmek istenen sorunun aynısı. Boş değer `var()` yerine hiçbir şey
-    // koyar, geriye iki geçerli iz kalır.
     '--pm-metric-cols': columns.length
-      ? `repeat(${columns.length}, minmax(56px, auto))`
+      ? `repeat(${columns.length}, minmax(var(--pm-metric-min, 44px), auto))`
       : ' '
   };
 
@@ -70,67 +63,69 @@ export function PeopleMetricTable({
 
   return (
     <div className="pm-table" role="table">
-      <div className="pm-row pm-head" role="row" style={template}>
-        <span role="columnheader">{personLabel}</span>
-        <span role="columnheader">{barLabel}</span>
-        {columns.map((column) => (
-          <span key={column.key} className="pm-metric-head" role="columnheader" title={column.title}>{column.label}</span>
-        ))}
-      </div>
+      <div className="pm-grid" role="presentation" style={template}>
+        <div className="pm-row pm-head" role="row">
+          <span role="columnheader">{personLabel}</span>
+          <span role="columnheader">{barLabel}</span>
+          {columns.map((column) => (
+            <span key={column.key} className="pm-metric-head" role="columnheader" title={column.title}>{column.label}</span>
+          ))}
+        </div>
 
-      {rows.map((row) => {
-        const body = (
-          <div className="pm-row" role="row" style={template}>
-            <span className="pm-person" role="cell">
-              <Avatar name={row.name} person={row.person} size="sm" />
-              <span className="pm-person-text">
-                <span className="pm-name" title={row.name}>{row.name}</span>
-                {row.subtitle && <span className="pm-sub" title={row.subtitle}>{row.subtitle}</span>}
-              </span>
-            </span>
-            <span className="pm-bar" role="cell">
-              <span className="bar-track">
-                <span
-                  className="bar-fill"
-                  style={{ width: `${Math.max(0, Math.min(100, Math.round((row.share || 0) * 100)))}%`, background: row.barColor || 'var(--accent)' }}
-                />
-              </span>
-            </span>
-            {columns.map((column) => {
-              const cell = row.values?.[column.key];
-              const value = cell && typeof cell === 'object' ? cell.value : cell;
-              const tone = cell && typeof cell === 'object' ? cell.tone : null;
-              return (
-                <span
-                  key={column.key}
-                  className="pm-metric tabular"
-                  role="cell"
-                  style={{ color: toneColor(tone), fontWeight: tone && tone !== 'muted' ? 700 : 600 }}
-                >
-                  {value == null || value === '' ? '—' : value}
+        {rows.map((row) => {
+          const body = (
+            <div className="pm-row" role="row">
+              <span className="pm-person" role="cell">
+                <Avatar name={row.name} person={row.person} size="sm" />
+                <span className="pm-person-text">
+                  <span className="pm-name" title={row.name}>{row.name}</span>
+                  {row.subtitle && <span className="pm-sub" title={row.subtitle}>{row.subtitle}</span>}
                 </span>
-              );
-            })}
-          </div>
-        );
-        if (!row.tooltip) return <React.Fragment key={row.id}>{body}</React.Fragment>;
-        // `asChild`: varsayılan sarmalayıcı satırı `inline-flex` bir `span`
-        // içine alır ve `.pm-row` artık `.pm-table`'ın doğrudan çocuğu olmaz;
-        // ızgara sütunları satırdan satıra kayar. İpucu doğrudan satırın
-        // kendisine bağlanır.
-        return (
-          <Tooltip
-            key={row.id}
-            asChild
-            title={row.name}
-            accent={row.barColor}
-            icon={<Avatar name={row.name} person={row.person} size="sm" />}
-            content={row.tooltip}
-          >
-            {body}
-          </Tooltip>
-        );
-      })}
+              </span>
+              <span className="pm-bar" role="cell">
+                <span className="bar-track">
+                  <span
+                    className="bar-fill"
+                    style={{ width: `${Math.max(0, Math.min(100, Math.round((row.share || 0) * 100)))}%`, background: row.barColor || 'var(--accent)' }}
+                  />
+                </span>
+              </span>
+              {columns.map((column) => {
+                const cell = row.values?.[column.key];
+                const value = cell && typeof cell === 'object' ? cell.value : cell;
+                const tone = cell && typeof cell === 'object' ? cell.tone : null;
+                return (
+                  <span
+                    key={column.key}
+                    className="pm-metric tabular"
+                    role="cell"
+                    style={{ color: toneColor(tone), fontWeight: tone && tone !== 'muted' ? 700 : 600 }}
+                  >
+                    {value == null || value === '' ? '—' : value}
+                  </span>
+                );
+              })}
+            </div>
+          );
+          if (!row.tooltip) return <React.Fragment key={row.id}>{body}</React.Fragment>;
+          // `asChild`: varsayılan sarmalayıcı satırı `inline-flex` bir `span`
+          // içine alır ve `.pm-row` artık `.pm-grid` öğesinin doğrudan çocuğu olmaz;
+          // ızgara sütunları satırdan satıra kayar. İpucu doğrudan satırın
+          // kendisine bağlanır.
+          return (
+            <Tooltip
+              key={row.id}
+              asChild
+              title={row.name}
+              accent={row.barColor}
+              icon={<Avatar name={row.name} person={row.person} size="sm" />}
+              content={row.tooltip}
+            >
+              {body}
+            </Tooltip>
+          );
+        })}
+      </div>
     </div>
   );
 }

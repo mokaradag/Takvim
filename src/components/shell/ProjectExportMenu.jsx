@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icons } from '../icons';
 import { Spinner } from '../Loader';
 import {
@@ -29,6 +29,35 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
   const payload = { project, projects, tasks, wbs, people };
   const [busy, setBusy] = useState(null);
   const [failure, setFailure] = useState('');
+  const menuRef = useRef(null);
+  const triggerRef = useRef(null);
+  const panelRef = useRef(null);
+
+  // Yeni hata önce görünür; kullanıcı ardından uyarıyı kaydırıp yeniden deneyebilir.
+  useLayoutEffect(() => {
+    if (failure && menuRef.current?.open && panelRef.current) panelRef.current.scrollTop = 0;
+  }, [failure]);
+
+  useEffect(() => {
+    const menu = menuRef.current;
+    const disarida = (event) => {
+      if (menu.open && !menu.contains(event.target)) menu.open = false;
+    };
+    const klavye = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !menu.open) return;
+      event.preventDefault();
+      menu.open = false;
+      triggerRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('pointerdown', disarida, true);
+    document.addEventListener('focusin', disarida);
+    menu.addEventListener('keydown', klavye);
+    return () => {
+      document.removeEventListener('pointerdown', disarida, true);
+      document.removeEventListener('focusin', disarida);
+      menu.removeEventListener('keydown', klavye);
+    };
+  }, []);
   // Yeniden girişi DURUM DEĞİL ref engeller: `busy` bir sonraki çizime kadar
   // güncellenmez ve arka arkaya iki tıklama iki kare kuyruğa girebilirdi.
   // Büyük bir portföyde bu, aynı çalışma kitabını iki kez kurup iki indirme
@@ -45,7 +74,10 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
     requestAnimationFrame(() => {
       try {
         produce();
-        menu?.removeAttribute('open');
+        if (menu?.open) {
+          menu.open = false;
+          triggerRef.current?.focus({ preventScroll: true });
+        }
       } catch (error) {
         // Hata yutulursa arayüz başarılı bir dışa aktarma gibi görünür ama
         // dosya inmez; menü açık kalır ve neden görünür olur.
@@ -77,24 +109,25 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
   ));
 
   return (
-    <details className="export-menu">
-      <summary className="btn sm" title="Dışa aktar">
-        {busy ? <Spinner size={13} /> : <Icons.Table size={13} />} Dışa aktar
+    <details className="export-menu" ref={menuRef}>
+      <summary ref={triggerRef} className="topbar-tool" title="Dışa aktar">
+        {busy ? <Spinner size={16} /> : <Icons.Download size={18} aria-hidden="true" />}
+        <span className="topbar-tool-label">Dışa aktar</span>
       </summary>
-      <div className="export-menu-pop">
-        <button type="button" onClick={exportExcel} disabled={Boolean(busy)}>
+      <div ref={panelRef} className="export-menu-pop chrome-popover">
+        {failure && <p className="export-menu-error" role="alert">{failure}</p>}
+        <button type="button" onClick={exportExcel} aria-disabled={Boolean(busy)}>
           <Icons.Table size={14} />
           <span><strong>Excel çalışma kitabı</strong><small>Özet, görevler, dağılım ağacı · süzgeçli ve dondurulmuş başlık</small></span>
         </button>
-        <button type="button" onClick={exportCsvBundle} disabled={Boolean(busy)}>
+        <button type="button" onClick={exportCsvBundle} aria-disabled={Boolean(busy)}>
           <Icons.Layers size={14} />
           <span><strong>CSV paketi (ZIP)</strong><small>Her sayfa ayrı CSV dosyası</small></span>
         </button>
-        <button type="button" onClick={exportCsv} disabled={Boolean(busy)}>
+        <button type="button" onClick={exportCsv} aria-disabled={Boolean(busy)}>
           <Icons.ArrowRight size={14} />
           <span><strong>Görev listesi (CSV)</strong><small>Tek dosya · veri aktarımı için</small></span>
         </button>
-        {failure && <p className="export-menu-error" role="alert">{failure}</p>}
       </div>
     </details>
   );

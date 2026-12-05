@@ -1,5 +1,7 @@
 export const TWEAK_DEFAULTS = {
-  accent: '#3b82f6',
+  // Varsayılan vurgu ailesi Turuncu'dur (bkz. lib/tweaksBootstrap.js).
+  // Önceden kaydedilmiş tercihler saklanan değerleriyle korunur.
+  accent: '#ff5620',
   density: 'balanced',
   theme: 'dark',
   fontScale: 1,

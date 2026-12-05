@@ -3,7 +3,7 @@ import { useEffect as useEffect2, useMemo as useMemo2, useRef as useRef2, useSta
 import { Icons } from '../../components/icons';
 import { resolvePriority } from '../../domain/constants';
 import { fmt, diffDays, today } from '../../scheduling/dates';
-import { projectColorVar } from '../../lib/colors';
+import { projectColorVar, dataInk } from '../../lib/colors';
 import { AvatarStack } from '../../components/ui';
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { Tooltip, InfoButton, AnimatedNumber } from '../../components/ui-extras';
@@ -59,9 +59,9 @@ export function KanbanView() {
   const cols = [
     { id: 'todo', title: 'Yapılacak', icon: <Icons.Circle size={14} />, color: 'var(--status-todo)',
       help: 'Henüz başlanmamış görevler. Tahsis edildiler ama çalışma başlamadı.' },
-    { id: 'in_progress', title: 'Devam ediyor', icon: <Icons.Clock size={14} />, color: 'var(--status-progress)',
+    { id: 'in_progress', title: 'Devam ediyor', icon: <Icons.Clock size={14} />, color: 'var(--status-progress-ink)',
       help: 'Aktif olarak üzerinde çalışılan görevler. Bu sütun eşzamanlı iş (devam eden) limitinizi gösterir.' },
-    { id: 'done', title: 'Tamamlandı', icon: <Icons.Check size={14} />, color: 'var(--status-done)',
+    { id: 'done', title: 'Tamamlandı', icon: <Icons.Check size={14} />, color: 'var(--status-done-ink)',
       help: 'Bitirilmiş görevler. Çevrim süresi raporları bu sütundaki kartlardan hesaplanır.' }
   ];
 
@@ -149,26 +149,27 @@ export function KanbanView() {
         const isOver = dragOver === c.id;
         return (
           <div key={c.id} className="kanban-col anim-card" style={{ animationDelay: `${ci * 60}ms` }}>
-            <div className="kanban-col-head" style={{ borderTopColor: c.color }}>
-              <span style={{ display: 'inline-grid', placeItems: 'center', width: 22, height: 22, borderRadius: 5, color: c.color, background: `color-mix(in oklab, ${c.color} 14%, transparent)` }}>{c.icon}</span>
-              <span style={{ fontWeight: 700, fontSize: 13.5, color: c.color, letterSpacing: '-0.005em' }}>{c.title}</span>
-              <span className="count tabular" style={{ color: c.color, background: `color-mix(in oklab, ${c.color} 12%, transparent)`, padding: '1px 8px', borderRadius: 99, fontSize: 11.5, fontWeight: 600 }}><AnimatedNumber value={items.length} duration={500} /></span>
-              {/* Sıralama denetimi sayacın YANINDA, aynı satırda durur ve
-                  panoya dikey yükseklik eklemez. */}
-              <button
-                type="button"
-                className="kanban-sort-toggle"
-                aria-label={KANBAN_SORT_LABELS[sortState[c.id]]}
-                title={KANBAN_SORT_LABELS[sortState[c.id]]}
-                onClick={() => setSortState((current) => toggleKanbanSort(current, c.id))}
-              >
-                {sortState[c.id] === 'desc' ? <Icons.ChevronDown size={12} /> : <Icons.ChevronUp size={12} />}
-              </button>
-              <InfoButton title={c.title} icon={c.icon}>
-                <p>{c.help}</p>
-                <div className="rt-sep" />
-                <div className="rt-row"><span className="rt-label">Toplam görev</span><span className="rt-val">{items.length}</span></div>
-              </InfoButton>
+            {/* Sütun başlığı mavi şerittir; durum rengi yalnızca alt çizgidedir. */}
+            <div className="kanban-col-head" style={{ '--kanban-col-color': c.color }}>
+              <span className="kanban-col-icon">{c.icon}</span>
+              <span className="kanban-col-title">{c.title}</span>
+              <span className="count tabular"><AnimatedNumber value={items.length} duration={500} /></span>
+              <span className="kanban-col-actions">
+                <button
+                  type="button"
+                  className="kanban-sort-toggle"
+                  aria-label={KANBAN_SORT_LABELS[sortState[c.id]]}
+                  title={KANBAN_SORT_LABELS[sortState[c.id]]}
+                  onClick={() => setSortState((current) => toggleKanbanSort(current, c.id))}
+                >
+                  {sortState[c.id] === 'desc' ? <Icons.ChevronDown size={12} /> : <Icons.ChevronUp size={12} />}
+                </button>
+                <InfoButton title={c.title} icon={c.icon}>
+                  <p>{c.help}</p>
+                  <div className="rt-sep" />
+                  <div className="rt-row"><span className="rt-label">Toplam görev</span><span className="rt-val">{items.length}</span></div>
+                </InfoButton>
+              </span>
             </div>
             <div
               className={`kanban-list${isOver ? ' drop-target' : ''}`}
@@ -191,7 +192,7 @@ export function KanbanView() {
                     content={<>
                       <div className="rt-row"><span className="rt-label">Proje</span><span className="rt-val">{t.proje}</span></div>
                       <div className="rt-row"><span className="rt-label">Etiket</span><span className="rt-val">{t.keyword}</span></div>
-                      <div className="rt-row"><span className="rt-label">Öncelik</span><span className="rt-val" style={{ color: prio.color }}>{prio.label}</span></div>
+                      <div className="rt-row"><span className="rt-label">Öncelik</span><span className="rt-val" style={{ color: dataInk(prio.color) }}>{prio.label}</span></div>
                       <div className="rt-sep" />
                       {/* `sorumlu` her kayıtta dizi DEĞİLDİR (Gantt görünümü aynı alanı zaten
                           korumalı okur); korumasız `join`, sorumlusuz tek bir görev
@@ -202,7 +203,7 @@ export function KanbanView() {
                       <div className="rt-row"><span className="rt-label">Sorumlu</span><span className="rt-val">{Array.isArray(t.sorumlu) ? t.sorumlu.join(', ') || '—' : '—'}</span></div>
                       <div className="rt-row"><span className="rt-label">Başlangıç</span><span className="rt-val">{fmt(t.plannedStart, 'dd MMM yyyy')}</span></div>
                       <div className="rt-row"><span className="rt-label">Bitiş</span><span className="rt-val">{fmt(t.plannedFinish, 'dd MMM yyyy')}</span></div>
-                      <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
+                      <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
                       {t.progress != null && t.progress > 0 && (
                         <>
                           <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{t.progress}%</span></div>

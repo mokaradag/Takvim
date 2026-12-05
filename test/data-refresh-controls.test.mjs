@@ -20,6 +20,7 @@ import {
   dataReloadSingleFlightOptions
 } from '../src/state/dataReloadLifecycle.js';
 import { describeSaveError } from '../src/components/shell/persistenceStatusMessage.js';
+import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 import {
   paginateTaskRows,
@@ -44,7 +45,8 @@ test('yenileme simgesi 24x24 merkezinde döner ve azaltılmış hareketi gözeti
   const control = read('src/components/shell/DataRefreshControl.jsx');
   const icons = read('src/components/icons.jsx');
   const css = read('src/app/styles/shell.css');
-  assert.match(control, /<Icons\.Refresh size=\{13\} className=\{busy \? 'is-spinning' : ''\} \/>/);
+  // Üst çubuktaki simge düğmesi: 18px simge, ekran okuyucudan gizlenir; ad düğmede kalır.
+  assert.match(control, /<Icons\.Refresh size=\{18\} aria-hidden="true" className=\{busy \? 'is-spinning' : ''\} \/>/);
   assert.match(icons, /Refresh:[\s\S]*?M20 7v5h-5[\s\S]*?M4 17v-5h5/);
   assert.match(css, /\.data-refresh-control \.is-spinning[\s\S]*?transform-box: view-box;[\s\S]*?transform-origin: center;/);
   assert.match(css, /prefers-reduced-motion: reduce[\s\S]*?\.data-refresh-control \.is-spinning \{ animation: none; \}/);
@@ -76,6 +78,43 @@ test('yenileme düğmesi bütün veri yaşam döngüsü hatalarını ve yerel en
     dataStatus: 'error',
     loadError: { message: 'Sunucuya ulaşılamadı' }
   }), 'Kaydedilmemiş değişiklik var');
+});
+
+test('elle yenileme başarısızsa veri durumunun değişmesi başarı duyurusuna yol açmaz', async (t) => {
+  const { DataRefreshControl } = await import('../src/components/shell/DataRefreshControl.jsx');
+  const onceki = globalThis[CLIENT_STATE];
+  t.after(() => { globalThis[CLIENT_STATE] = onceki; });
+  for (const [yenile, beklenen] of [
+    [async () => ({ ok: false, error: { message: 'Kaydedilemeyen görev bulunamadı.' } }), 'Kaydedilemeyen görev bulunamadı.'],
+    [async () => { throw new Error('Beklenmeyen ayrıntı'); }, 'Veriler yenilenemedi.']
+  ]) {
+    let yanitiBirak;
+    const cevap = new Promise((resolve) => { yanitiBirak = resolve; });
+    const dataLifecycle = {
+      dataStatus: 'ready', lastRefreshedAt: new Date(2026, 10, 5, 12, 0),
+      reloadData: async () => { await cevap; return yenile(); }
+    };
+    globalThis[CLIENT_STATE] = { dataLifecycle };
+    const denetim = mountComponent(DataRefreshControl, {});
+    const dugme = () => findElement(denetim.output, (el) => el.type === 'button');
+    const bildirim = () => findElement(denetim.output, (el) => el.props.role === 'status').props.children;
+    try {
+      const sonuc = dugme().props.onClick();
+      dataLifecycle.dataStatus = 'loading';
+      denetim.render();
+      assert.equal(bildirim(), 'Yenileniyor…');
+      dataLifecycle.dataStatus = 'ready';
+      dataLifecycle.lastRefreshedAt = new Date(2026, 10, 5, 12, 2);
+      yanitiBirak();
+      await sonuc;
+      denetim.render();
+      assert.equal(bildirim(), beklenen);
+      assert.equal(dugme().props.title, beklenen);
+      assert.equal(dugme().props.disabled, false);
+    } finally {
+      denetim.unmount();
+    }
+  }
 });
 
 test('daha yeni yenilemenin gerisinde kalan hata çağırana başarısızlık olarak dönmez', () => {

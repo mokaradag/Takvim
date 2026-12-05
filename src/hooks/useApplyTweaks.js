@@ -1,16 +1,8 @@
 'use client';
 import { useEffect } from 'react';
-import { fontScaleStyleForTweaks } from '../lib/tweaksBootstrap.js';
+import { ACCENT_PRESETS, applyAccent, fontScaleStyleForTweaks } from '../lib/tweaksBootstrap.js';
+import { TWEAK_DEFAULTS } from '../lib/tweaks-defaults.js';
 import { setAppDateDisplayFormat } from '../scheduling/dates';
-
-const ACCENT_PRESETS = {
-  '#3b82f6': { fg: 'white' },
-  '#8b5cf6': { fg: 'white' },
-  '#f43f5e': { fg: 'white' },
-  '#10b981': { fg: 'white' },
-  '#f59e0b': { fg: 'black' },
-  '#0ea5e9': { fg: 'white' }
-};
 
 export function useApplyTweaks(tweaks) {
   // Tarih biçimi modül düzeyinde tutulur ve ÇİZİM SIRASINDA uygulanır: etki
@@ -25,11 +17,7 @@ export function useApplyTweaks(tweaks) {
   }, [tweaks.theme]);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.style.setProperty('--accent', tweaks.accent);
-    root.style.setProperty('--accent-strong', tweaks.accent);
-    root.style.setProperty('--accent-soft', tweaks.accent + '20');
-    root.style.setProperty('--accent-fg', (ACCENT_PRESETS[tweaks.accent] || {}).fg || 'white');
+    applyAccent(document.documentElement.style, tweaks.accent, ACCENT_PRESETS, TWEAK_DEFAULTS.accent);
   }, [tweaks.accent]);
 
   useEffect(() => {

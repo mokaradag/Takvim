@@ -71,22 +71,28 @@
 /* ── Kişi ölçüm tablosu (Ekip iş yükü · Kaynak kullanımı) ──────────
    Ad esnek sütunu alır ve kırpılmadan okunur; kartın kalan yatay alanı boş
    kalmak yerine sayısal sütunlara ayrılır. */
-.pm-table { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pm-table { min-width: 0; container-type: inline-size; }
+.pm-grid {
+  display: grid;
+  grid-template-columns: minmax(min(8.5rem, 34%), 1.25fr) minmax(36px, 1fr) var(--pm-metric-cols);
+  gap: 2px 12px;
+}
 .pm-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(64px, 1.1fr) var(--pm-metric-cols, repeat(3, minmax(56px, auto)));
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 12px;
   padding: 6px;
   border-radius: var(--r-sm);
   min-width: 0;
 }
 .pm-row:not(.pm-head):hover { background: var(--bg-hover); }
 .pm-head {
-  padding-bottom: 7px;
-  margin-bottom: 2px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-dim);
+  padding-block: 7px;
+  margin-bottom: 4px;
+  border-radius: var(--r-sm);
+  background: var(--table-subhead-bg);
+  color: var(--table-subhead-fg);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -119,8 +125,17 @@
 .pm-bar .bar-fill { display: block; }
 .pm-metric { font-size: 12px; text-align: right; white-space: nowrap; }
 
+@container (max-width: 420px) {
+  .pm-grid {
+    --pm-metric-min: 0px;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) var(--pm-metric-cols);
+    column-gap: 4px;
+  }
+  .pm-row { padding-inline: 2px; }
+  .pm-head > span { overflow-wrap: anywhere; }
+  .pm-metric { white-space: normal; overflow-wrap: anywhere; }
+}
 @media (max-width: 900px) {
-  .pm-row { gap: 8px; }
   .pm-sub { display: none; }
 }
 
@@ -176,7 +191,7 @@
   cursor: default;
 }
 .hygiene-row:hover { border-color: var(--border); background: var(--bg-hover); }
-.hygiene-icon { display: inline-grid; place-items: center; color: var(--status-done); }
+.hygiene-icon { display: inline-grid; place-items: center; color: var(--status-done-ink); }
 .hygiene-row.has-gap .hygiene-icon { color: var(--c-amber); }
 .hygiene-label {
   font-size: 12.5px;
