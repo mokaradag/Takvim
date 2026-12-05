@@ -1206,7 +1206,7 @@ function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDates, on
           )}
 
           {!task.plannedStart && (
-            <div className="muted" style={{ fontSize: 11.5, color: 'var(--status-overdue)' }}>
+            <div className="muted" style={{ fontSize: 11.5, color: 'var(--status-overdue-ink)' }}>
               Yinelemeleri üretmek için önce planlanan başlangıç tarihi girilmelidir.
             </div>
           )}
@@ -1612,7 +1612,7 @@ function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, allowSuccess
       )}
 
       {linkError && (
-        <div className="muted" style={{ fontSize: 11.5, color: 'var(--status-overdue)' }}>{linkError}</div>
+        <div className="muted" style={{ fontSize: 11.5, color: 'var(--status-overdue-ink)' }}>{linkError}</div>
       )}
     </div>
   );

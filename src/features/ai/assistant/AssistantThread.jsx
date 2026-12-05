@@ -3,6 +3,7 @@ import { assistantMarkdownText } from './assistantMarkdown.js';
 import { useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../components/icons';
 import { ASSISTANT_MODES, assistantModeLabel } from '../../../domain/ai/assistantContract.js';
+import { AssistantMark } from './AssistantBrand.jsx';
 import { AssistantMarkdown } from './AssistantMarkdown.jsx';
 import { copyTextToClipboard, followState } from './assistantInteraction.js';
 import {
@@ -143,6 +144,24 @@ function AnswerEvidence({ evidence }) {
   );
 }
 
+/**
+ * Yanıtın üstündeki künye satırı: im, ad ve yanıtın dayanağı. Yalnız görseldir
+ * (ekran okuyucu için "Bilgin:" öneki ve kaynak listesi zaten vardır); yanıt
+ * hazırlanırken imin küçük yıldızı parlar (CSS).
+ */
+function AnswerTrail({ answer, active }) {
+  const sources = answer?.status === 'complete' && answer.rotaData === true && answer.evidence?.length
+    ? evidenceSummaryLabel(answer.evidence) : '';
+  const basis = answer?.rotaData === true ? 'Rota verisi' : answer?.finishReason === 'general' ? 'Genel sohbet' : '';
+  return (
+    <div className={`rota-assistant-trail${active ? ' is-active' : ''}`} aria-hidden="true">
+      <AssistantMark size={14} />
+      <b>Bilgin</b>
+      {[basis, sources].filter(Boolean).map((part) => <span key={part}>· {part}</span>)}
+    </div>
+  );
+}
+
 /** Tek tur: kullanıcı iletisi ve yanıtın o anki durumu. */
 export function AssistantTurn({ turn, phase = null, topic = null, canRetry = false, reconciling = false, onRetry, onAction }) {
   const { user, answer } = turn;
@@ -163,11 +182,12 @@ export function AssistantTurn({ turn, phase = null, topic = null, canRetry = fal
       </div>
       <div className={`rota-assistant-answer is-${status}`} aria-busy={active || undefined}>
         <span className="sr-only">Bilgin: </span>
+        <AnswerTrail answer={answer} active={active} />
         {status === 'waiting' && (
-          <p className="rota-assistant-phase">
-            <span className="rota-assistant-pulse" aria-hidden="true" />
-            {generationPhaseLabel(phase || 'sending', topic) || 'Yanıt bekleniyor…'}
-          </p>
+          <>
+            <p className="rota-assistant-phase">{generationPhaseLabel(phase || 'sending', topic) || 'Yanıt bekleniyor…'}</p>
+            <span className="rota-assistant-skeleton" aria-hidden="true"><i /><i /><i /></span>
+          </>
         )}
         {hasText && <AssistantMarkdown text={answer.content} evidence={answer.evidence} rotaData={answer.rotaData}
           cards={status === 'complete' && answer.rotaData === true ? answer.evidenceCards || null : null} />}

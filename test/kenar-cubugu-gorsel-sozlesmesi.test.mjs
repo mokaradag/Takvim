@@ -82,8 +82,10 @@ test('çalışma alanı, arama, tema, kip ve çıkış denetimleri erişilebilir
   assert.match(css, /\.sidebar-mode-toggle \{[^}]*height: 30px;/s);
   assert.match(railRule('.sidebar-utility-row {'), /justify-content: center;/);
   assert.doesNotMatch(css, /sidebar-meta-row/);
-  // Etkin gezinme öğesi yalnız renge değil, kalın yazı ve iç çizgi göstergesine de dayanır.
-  assert.match(css, /\.sidebar \.nav-item\.active \{[^}]*font-weight: 650;[^}]*box-shadow: inset 3px 0 0 var\(--accent-indicator\);/s);
+  // Etkin gezinme öğesi yalnız renge değil, yarı kalın yazıya ve yuvarlatılmış sol
+  // gösterge çubuğuna da dayanır.
+  assert.match(css, /\.sidebar \.nav-item\.active \{[^}]*background: var\(--accent-soft\);[^}]*font-weight: 600;/s);
+  assert.match(css, /\.sidebar \.nav-item\.active::before \{[^}]*position: absolute;[^}]*left: 0;[^}]*width: 3px;[^}]*background: var\(--accent-indicator\);/s);
 });
 
 test('kurum logosu yalnız mevcut marka ucundan gelir ve yüklenemezse hiçbir şey çizmez', () => {
@@ -124,8 +126,12 @@ test('kenar çubuğu ve üst çubuk kurumsal laciverttir; dönen veya parlayan �
   assert.match(css, /\.sidebar-emblem \{[^}]*position: absolute;[^}]*left: -150px;[^}]*bottom: -126px;[^}]*z-index: -1;/s);
   assert.doesNotMatch(css, /\.sidebar-emblem[^{]*\{[^}]*(?:animation|transform)/s);
   // Kabukta sonsuz canlandırma yalnızca işlem süren durum göstergelerinde kalır
-  // (veri yenileme, kayıt, açılış perdesi); dekoratif amblem dönmez.
-  const allowed = /^(?:data-refresh-spin|app-spin|saving-sweep|app-boot-[a-z]+)$/;
+  // (veri yenileme, kayıt, açılış perdesi); dekoratif amblem dönmez. Pusula
+  // iğnesi yalnız veri yenilenirken sürekli salınır; açılıştaki salınımı tek seferliktir.
+  const allowed = /^(?:data-refresh-spin|app-spin|saving-sweep|app-boot-[a-z]+|brand-mark-seek)$/;
+  assert.match(globals, /body:not\(\.reduce-motion\):has\(\.data-refresh-control\[aria-busy="true"\]\) \.sidebar \.brand-mark-needle \{\s*animation: brand-mark-seek /);
+  assert.match(globals, /\.brand-mark-needle \{ animation: brand-mark-find-north [^;]*both; \}/);
+  assert.doesNotMatch(globals, /brand-mark-find-north[^;]*infinite/);
   const infinite = [...(css + globals).matchAll(/animation:\s*([a-zA-Z-]+)[^;]*infinite/g)].map((match) => match[1]);
   assert.ok(infinite.length > 0);
   for (const name of infinite) assert.match(name, allowed, `${name} dekoratif sonsuz canlandırma olmamalı`);

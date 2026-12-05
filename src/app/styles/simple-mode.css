@@ -33,8 +33,8 @@
 .simple-person > svg { color: var(--accent-ink); flex: 0 0 auto; }
 .simple-entry-foot { display: flex; gap: 12px; justify-content: flex-end; align-items: center; margin-top: 16px; }
 .simple-message { flex: 1; padding: 8px 10px; border-radius: var(--r-md); font-size: 11.5px; }
-.simple-message.success { color: var(--status-done); background: color-mix(in oklab, var(--status-done) 10%, transparent); }
-.simple-message.error { color: var(--status-overdue); background: color-mix(in oklab, var(--status-overdue) 10%, transparent); }
+.simple-message.success { color: var(--status-done-ink); background: color-mix(in oklab, var(--status-done) 10%, transparent); }
+.simple-message.error { color: var(--status-overdue-ink); background: color-mix(in oklab, var(--status-overdue) 10%, transparent); }
 /* Kayıt başarılı ancak ikincil bir yazma (etiket kataloğu) tamamlanamadı. */
 .simple-message.warning { color: var(--c-amber); background: color-mix(in oklab, var(--c-amber) 12%, transparent); }
 .simple-project-back { grid-column: 1 / -1; justify-self: start; }
@@ -199,7 +199,7 @@
 }
 .simple-tasks-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .simple-tasks-priority { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 650; }
-.simple-tasks-late { color: var(--status-overdue); font-weight: 650; }
+.simple-tasks-late { color: var(--status-overdue-ink); font-weight: 650; }
 .simple-tasks-actions { justify-content: flex-end; }
 .simple-tasks-legend {
   display: flex;

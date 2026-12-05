@@ -88,10 +88,11 @@
 }
 .pm-row:not(.pm-head):hover { background: var(--bg-hover); }
 .pm-head {
-  padding-bottom: 7px;
-  margin-bottom: 2px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-dim);
+  padding-block: 7px;
+  margin-bottom: 4px;
+  border-radius: var(--r-sm);
+  background: var(--table-subhead-bg);
+  color: var(--table-subhead-fg);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -190,7 +191,7 @@
   cursor: default;
 }
 .hygiene-row:hover { border-color: var(--border); background: var(--bg-hover); }
-.hygiene-icon { display: inline-grid; place-items: center; color: var(--status-done); }
+.hygiene-icon { display: inline-grid; place-items: center; color: var(--status-done-ink); }
 .hygiene-row.has-gap .hygiene-icon { color: var(--c-amber); }
 .hygiene-label {
   font-size: 12.5px;

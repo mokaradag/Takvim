@@ -13,72 +13,84 @@
    ARAYUZ-BICIMLENDIRME-MIMARISI.md §2.1); renkler yalnızca tema belirteçlerinden
    gelir, iki tema ve yüksek karşıtlık aynı sözleşmeyi kullanır. */
 
-/* ── Üst çubuk düğmesi ve Bilgin imi ──────────────────────────── */
-/* İm, degrade yuvarlak içinde parıltıdır; düğme ince degrade kenarlı sakin bir
-   haptır, açıkken degrade dolguya geçer. Renkler tema belirteçlerindendir. */
+/* ── Bilgin imi ve üst çubuk düğmesi ──────────────────────────── */
+/* İm iki yıldızlı parıltıdır (AssistantBrand.jsx): büyük yıldız kurumsal
+   mavide (koyu temada açık mavi), küçük yıldız turuncudur. Turuncu yalnız
+   simgede kullanılır, metinde değil (grafik öğe için 3:1 sınırı). Boyutu
+   çağıranın verdiği simge boyutudur. */
 .rota-assistant-mark {
+  --mark-major: var(--selection-ink);
+  --mark-minor: var(--brand-orange);
   flex: 0 0 auto;
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), var(--c-purple));
-  color: var(--accent-fg);
-  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--accent-fg) 30%, transparent),
-    0 2px 6px -2px color-mix(in oklab, var(--c-purple) 70%, transparent);
-}
-.rota-assistant-mark.is-sm { width: 20px; height: 20px; }
-.rota-assistant-launcher {
-  --launcher-surface: color-mix(in oklab, var(--bg-elev) 90%, var(--accent));
-  position: relative;
   display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 13px 0 3px;
-  border: 1px solid transparent;
-  border-radius: var(--r-pill);
-  background:
-    linear-gradient(var(--launcher-surface), var(--launcher-surface)) padding-box,
-    linear-gradient(120deg, color-mix(in oklab, var(--accent) 80%, transparent),
-      color-mix(in oklab, var(--c-purple) 70%, transparent) 55%,
-      color-mix(in oklab, var(--c-cyan) 60%, transparent)) border-box;
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 650;
-  letter-spacing: .01em;
-  white-space: nowrap;
-  box-shadow: 0 6px 18px -12px color-mix(in oklab, var(--accent) 85%, transparent);
-  transition: box-shadow .2s ease, transform .2s ease;
+  color: var(--mark-major);
 }
-.rota-assistant-launcher:hover {
-  --launcher-surface: color-mix(in oklab, var(--bg-elev) 80%, var(--accent));
-  box-shadow: 0 8px 22px -10px color-mix(in oklab, var(--accent) 90%, transparent);
-  transform: translateY(-1px);
+.theme-dark .rota-assistant-mark { --mark-minor: var(--assistant-spark-on-dark); }
+.rota-assistant-mark svg { overflow: visible; }
+.rota-assistant-mark path:nth-child(2) {
+  stroke: var(--mark-minor);
+  transform-box: fill-box;
+  transform-origin: center;
 }
-.rota-assistant-launcher:active { transform: none; }
-.rota-assistant-launcher:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.rota-assistant-launcher.is-open {
-  background: linear-gradient(120deg, var(--accent), var(--c-purple)) border-box;
-  color: var(--accent-fg);
+
+/* Düğme üst çubuğun ortak araç biçimini kullanır (shell.css · .topbar-tool).
+   Büyük yıldız öteki araçlar gibi beyaz çizgidir; küçük yıldız lacivert üst
+   çubukta 4,59:1 karşıtlıklı turuncudur. Küçük yıldız arada bir, dikkat
+   dağıtmadan parlar: ilk kez ~8 sn sonra, ardından ~45 sn'de bir, ~1,5 sn
+   sürer; panel açıkken parlamaz. Panel kapalıyken yanıt hazırlanıyorsa
+   sürekli parlar. "Hareketi azalt" tercihinde parlama yoktur, yerine durağan
+   nokta görünür (aşağıda · Hareket). */
+.rota-assistant-launcher {
+  --assistant-spark-on-topbar: #ff7a4d;
 }
-.rota-assistant-launcher.is-open .rota-assistant-mark {
-  background: color-mix(in oklab, var(--accent-fg) 22%, transparent);
-  box-shadow: none;
+.rota-assistant-launcher .rota-assistant-mark {
+  --mark-major: currentColor;
+  --mark-minor: var(--assistant-spark-on-topbar);
 }
-.theme-light .rota-assistant-launcher { --launcher-surface: color-mix(in oklab, var(--bg-elev) 94%, var(--accent)); }
-.theme-light .rota-assistant-launcher:hover { --launcher-surface: color-mix(in oklab, var(--bg-elev) 88%, var(--accent)); }
+.rota-assistant-launcher:not(.is-open) .rota-assistant-mark path:nth-child(2) {
+  animation: rota-assistant-spark-idle 45s 8s infinite both;
+}
+.rota-assistant-launcher.is-generating .rota-assistant-mark path:nth-child(2) {
+  animation: rota-assistant-spark 1.6s ease-in-out infinite both;
+}
 .rota-assistant-launcher-dot {
+  display: none;
   position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--chrome-bg);
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--topbar-bg);
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), var(--c-purple));
-  animation: rota-assistant-pulse 1.6s ease-in-out infinite;
+  background: var(--brand-orange-support);
+}
+
+/* Tek çizgili ad (AssistantBrand.jsx · BilginWordmark). Yükseklik yazı
+   boyutuna bağlıdır (em); çizgi rengi metin rengidir. Kalem canlandırması
+   yalnız stroke-dashoffset değiştirir (yollar pathLength=1 ile normalleşir):
+   harfler silinir, sonra kalemin sırasıyla yeniden çizilir. Boştayken ~30
+   sn'de bir, yanıt hazırlanırken sürekli. */
+.rota-assistant-wordmark { display: inline-flex; align-items: center; color: var(--text); }
+.rota-assistant-wordmark svg {
+  display: block;
+  width: auto;
+  height: 1.2em;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rota-assistant-wordmark path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: rota-assistant-redraw-idle 30s 4s infinite both;
+  animation-delay: calc(4s + var(--stroke-i, 0) * 70ms);
+}
+.rota-assistant.is-thinking .rota-assistant-wordmark path {
+  animation: rota-assistant-redraw 2.6s infinite both;
+  animation-delay: calc(var(--stroke-i, 0) * 60ms);
 }
 
 /* ── Panel ─────────────────────────────────────────────────────── */
@@ -88,21 +100,59 @@
   /* Kanıtlı yanıtlar için genişlik: görünüm alanının ~%42'si, 460–600 px;
      çalışma alanına her durumda en az 96 px kalır. */
   --assistant-w: min(600px, max(460px, calc(var(--app-viewport-w, 100vw) * .42)));
+  /* Masaüstünde panel çalışma alanından ayrık, yüzen bir karttır. */
+  --assistant-gap: 10px;
+  --assistant-spark-on-dark: #ff7a4d;
+  /* Marka ortam ışığı: sağ üstte mavi, sol üstte camgöbeği; içerik metnine
+     değmeyecek kadar soluktur. Konuşma sürerken daha da sönükleşir. */
+  --assistant-glow-blue: color-mix(in oklab, var(--brand-blue) 13%, transparent);
+  --assistant-glow-teal: color-mix(in oklab, var(--brand-teal) 9%, transparent);
   position: fixed;
-  top: var(--assistant-top);
-  right: 0;
+  top: calc(var(--assistant-top) + var(--assistant-gap));
+  right: var(--assistant-gap);
   z-index: var(--z-assistant);
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   width: min(var(--assistant-w), calc(var(--app-viewport-w, 100vw) - 96px));
-  height: calc(var(--app-viewport-h, 100vh) - var(--assistant-top));
+  height: calc(var(--app-viewport-h, 100vh) - var(--assistant-top) - 2 * var(--assistant-gap));
   overflow-y: auto;
-  border-left: 1px solid var(--chrome-border);
-  background: var(--bg-elev);
+  border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+  border-radius: 22px;
+  background:
+    radial-gradient(90% 300px at 100% 0%, var(--assistant-glow-blue), transparent 72%) no-repeat,
+    radial-gradient(70% 260px at 0% 0%, var(--assistant-glow-teal), transparent 70%) no-repeat,
+    var(--bg-elev);
   color: var(--text);
-  box-shadow: -18px 0 42px -30px rgb(0 0 0 / .5);
+  box-shadow: 0 34px 80px -34px rgb(8 24 64 / .5), 0 2px 10px rgb(0 0 0 / .06);
   animation: rota-assistant-in .2s cubic-bezier(.2, .8, .2, 1);
 }
+.theme-dark .rota-assistant {
+  --assistant-glow-blue: color-mix(in oklab, var(--selection-line) 20%, transparent);
+  --assistant-glow-teal: color-mix(in oklab, var(--brand-teal) 12%, transparent);
+  box-shadow: 0 34px 80px -30px rgb(0 0 0 / .8), 0 2px 10px rgb(0 0 0 / .3);
+}
+.rota-assistant:not(.is-welcome) {
+  --assistant-glow-blue: color-mix(in oklab, var(--brand-blue) 7%, transparent);
+  --assistant-glow-teal: color-mix(in oklab, var(--brand-teal) 5%, transparent);
+}
+.theme-dark .rota-assistant:not(.is-welcome) {
+  --assistant-glow-blue: color-mix(in oklab, var(--selection-line) 11%, transparent);
+  --assistant-glow-teal: color-mix(in oklab, var(--brand-teal) 7%, transparent);
+}
+/* Kurumsal yedigenin kırpılmış köşesi: başlık çizgisinin altından sağ kenara
+   girer; yalnız karşılama durumunda çizilir. DOM'da başlıktan önce gelir;
+   karşılama içeriği de konumlandırıldığından boyama sırasıyla onun
+   arkasında kalır (ek katman değeri gerekmez). */
+.rota-assistant-motif {
+  position: absolute;
+  top: 59px;
+  right: 0;
+  width: 185px;
+  aspect-ratio: 150 / 155;
+  opacity: .55;
+}
+.theme-dark .rota-assistant-motif { opacity: .5; }
 @media (min-width: 1600px) {
   .rota-assistant { --assistant-w: min(680px, calc(var(--app-viewport-w, 100vw) * .38)); }
 }
@@ -112,18 +162,20 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 10px 10px 16px;
-  border-bottom: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--chrome-bg-soft), var(--bg-elev));
+  min-height: 58px;
+  padding: 8px 10px 8px 20px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  background: transparent;
 }
 .rota-assistant-heading { flex: 1 1 auto; min-width: 0; }
 .rota-assistant-heading h2 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   margin: 0;
-  font-size: 14.5px;
+  font-size: 17px;
   font-weight: 700;
+  line-height: 1.2;
   letter-spacing: -0.01em;
 }
 .rota-assistant-heading h2:focus { outline: none; }
@@ -137,12 +189,12 @@
   white-space: nowrap;
 }
 .rota-assistant-head-actions { flex: 0 0 auto; display: flex; gap: 2px; }
-.rota-assistant-head-actions .icon-btn.is-active { background: var(--accent-soft); color: var(--accent-ink); }
+.rota-assistant-head-actions .icon-btn.is-active { background: color-mix(in oklab, var(--selection-line) 12%, transparent); color: var(--selection-ink); }
 .rota-assistant-head-actions .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Gövde esnek kutuda kalan yüksekliği alır; kaydırma iç bölgelerdedir. */
 /* Başlık ve yazma alanı sığmadığında panel kayar; konuşma alanı sıfırlanmaz. */
-.rota-assistant-body { flex: 1 1 auto; min-height: min(5lh, 35%); display: flex; flex-direction: column; }
+.rota-assistant-body { position: relative; flex: 1 1 auto; min-height: min(5lh, 35%); display: flex; flex-direction: column; }
 .rota-assistant-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -187,39 +239,74 @@
 .rota-assistant-notice-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 
 /* ── Karşılama ve son konuşmalar ───────────────────────────────── */
-.rota-assistant-welcome { display: flex; flex-direction: column; gap: 10px; padding: 6px 2px; }
-.rota-assistant-welcome-mark {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 13px;
-  background: linear-gradient(135deg, var(--accent), var(--c-purple));
-  color: var(--accent-fg);
-  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--accent-fg) 28%, transparent),
-    0 10px 24px -14px color-mix(in oklab, var(--c-purple) 90%, transparent);
+/* Kişisel selam, kısa alt satır, kapsam satırı (Bilgin'in neye dayandığı)
+   ve ince çizgilerle ayrılmış örnek sorular. Etiketler cümle biçimindedir:
+   Türkçe büyük harf dönüşümü (i/İ) CSS ile yapılmaz. */
+.rota-assistant-welcome { position: relative; display: flex; flex-direction: column; padding: 26px 16px 8px; }
+.rota-assistant-welcome h3 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 620;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
 }
-.rota-assistant-welcome h3 { margin: 4px 0 0; font-size: 16px; letter-spacing: -0.01em; }
-.rota-assistant-welcome p { margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.6; }
-.rota-assistant-suggestions { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
-.rota-assistant-suggestion {
-  padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--bg-elev-2);
-  color: var(--text);
+.rota-assistant-welcome-sub { margin: 8px 0 0; color: var(--text-muted); font-size: 15.5px; line-height: 1.45; }
+.rota-assistant-scope {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 440px;
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
+  color: var(--text-muted);
   font-size: 12.5px;
+  line-height: 1.5;
+}
+.rota-assistant-scope > svg { flex: 0 0 auto; margin-top: 2px; color: var(--text-dim); }
+.rota-assistant-scope-key { flex: 0 0 auto; color: var(--text-dim); font-weight: 650; }
+.rota-assistant-scope strong { color: var(--text); font-weight: 620; }
+.rota-assistant-section-label,
+.rota-assistant-recent-head h4 {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.rota-assistant-suggestions { display: flex; flex-direction: column; margin-top: 30px; }
+.rota-assistant-suggestions .rota-assistant-section-label { margin-bottom: 2px; }
+.rota-assistant-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 4px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.4;
   text-align: left;
+  cursor: pointer;
+  transition: color .12s ease;
 }
+.rota-assistant-suggestion > svg { flex: 0 0 auto; color: var(--text-dim); transition: color .12s ease, opacity .12s ease, transform .12s ease; }
+.rota-assistant-suggestion-text { flex: 1 1 auto; min-width: 0; }
+.rota-assistant-suggestion > .rota-assistant-suggestion-go { opacity: 0; transform: translateX(-3px); }
 .rota-assistant-suggestion:hover,
-.rota-assistant-suggestion:focus-visible {
-  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
-  background: color-mix(in oklab, var(--accent) 6%, var(--bg-elev-2));
-  outline: none;
-}
-.rota-assistant-recent { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.rota-assistant-suggestion:focus-visible { color: var(--selection-ink); }
+.rota-assistant-suggestion:hover > svg,
+.rota-assistant-suggestion:focus-visible > svg { color: var(--selection-ink); }
+.rota-assistant-suggestion:hover > .rota-assistant-suggestion-go,
+.rota-assistant-suggestion:focus-visible > .rota-assistant-suggestion-go { opacity: 1; transform: none; }
+.rota-assistant-suggestion:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
+.rota-assistant-recent { display: flex; flex-direction: column; gap: 4px; margin-top: 28px; }
 .rota-assistant-recent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.rota-assistant-recent-head h4 { margin: 0; color: var(--text-muted); font-size: 12px; font-weight: 650; }
 
 /* ── Konuşma geçmişi ───────────────────────────────────────────── */
 .rota-assistant-history { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
@@ -264,8 +351,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 16px 16px 10px;
+  gap: 26px;
+  padding: 18px 22px 10px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -274,26 +361,47 @@
 .rota-assistant-user { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 88%; }
 .rota-assistant-user-text {
   margin: 0;
-  padding: 9px 12px;
-  border: 1px solid color-mix(in oklab, var(--accent) 22%, var(--border));
-  border-radius: 14px 14px 4px 14px;
-  background: color-mix(in oklab, var(--accent) 12%, var(--bg-elev-2));
+  padding: 10px 15px;
+  border: 1px solid color-mix(in oklab, var(--selection-line) 16%, transparent);
+  border-radius: 18px 18px 6px 18px;
+  background: color-mix(in oklab, var(--selection-line) 9%, var(--bg-elev));
   color: var(--text);
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .rota-assistant-context-note { color: var(--text-dim); font-size: 11px; text-align: right; }
-.rota-assistant-answer { min-width: 0; color: var(--text); font-size: 13.5px; line-height: 1.65; }
-.rota-assistant-phase { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--text-muted); font-size: 12.5px; }
-.rota-assistant-pulse {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: rota-assistant-pulse 1.2s ease-in-out infinite;
+.rota-assistant-answer { min-width: 0; color: var(--text); font-size: 14px; line-height: 1.7; }
+/* Yanıt künyesi: im, ad ve dayanak; belge biçimli yanıtın başlığıdır. Yanıt
+   hazırlanırken imin küçük yıldızı parlar. */
+.rota-assistant-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  margin-bottom: 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.3;
 }
+.rota-assistant-trail > b { color: var(--text); font-size: 12.5px; font-weight: 650; }
+.rota-assistant-trail.is-active .rota-assistant-mark path:nth-child(2) {
+  animation: rota-assistant-spark 1.6s ease-in-out infinite both;
+}
+.rota-assistant-phase { margin: 0; color: var(--text-muted); font-size: 13px; }
+/* Hazırlanırken metin yerinde duran sakin satır izleri. */
+.rota-assistant-skeleton { display: grid; gap: 9px; max-width: 520px; margin-top: 12px; }
+.rota-assistant-skeleton > i {
+  display: block;
+  height: 10px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--bg-hover), color-mix(in oklab, var(--bg-hover) 40%, transparent));
+  animation: rota-assistant-breathe 2.4s ease-in-out infinite both;
+}
+.rota-assistant-skeleton > i:nth-child(1) { width: 92%; }
+.rota-assistant-skeleton > i:nth-child(2) { width: 84%; animation-delay: .2s; }
+.rota-assistant-skeleton > i:nth-child(3) { width: 66%; animation-delay: .4s; }
 /* Akan yanıtın sonundaki imleç: metnin son bloğuna eklenir. */
 .rota-assistant-answer.is-streaming .assistant-md > :last-child::after {
   content: '';
@@ -302,7 +410,7 @@
   height: 1.05em;
   margin-left: 2px;
   border-radius: 1px;
-  background: var(--accent);
+  background: var(--selection-ink);
   vertical-align: text-bottom;
   animation: rota-assistant-caret 1s steps(2, start) infinite;
 }
@@ -394,9 +502,8 @@
    (kapsayıcı sorgusu); erişilebilir adlar değişmez. */
 .rota-assistant-composer {
   flex: 0 0 auto;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-elev);
+  padding: 10px 14px 14px;
+  background: transparent;
 }
 .rota-assistant-composer-box {
   --composer-surface: var(--bg-elev-2);
@@ -405,16 +512,23 @@
   container: rota-composer / inline-size;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--r-xl);
-  background: var(--composer-surface);
-  box-shadow: var(--shadow-sm);
+  border: 1px solid color-mix(in oklab, var(--control-border) 80%, transparent);
+  border-radius: 20px;
+  /* Cam yüzey: arkadaki ortam ışığını hafifçe geçirir; metin yine tam
+     karşıtlıklı zemindedir (%84 yüzey rengi). */
+  background: color-mix(in oklab, var(--composer-surface) 84%, transparent);
+  backdrop-filter: blur(16px) saturate(1.3);
+  box-shadow: 0 14px 36px -18px rgb(0 0 0 / .8), inset 0 1px 0 rgb(255 255 255 / .05);
   transition: border-color .15s ease, box-shadow .15s ease;
 }
-.theme-light .rota-assistant-composer-box { --composer-surface: var(--bg-elev); --seg-thumb: var(--bg-elev); }
+.theme-light .rota-assistant-composer-box {
+  --composer-surface: var(--bg-elev);
+  --seg-thumb: var(--bg-elev);
+  box-shadow: 0 14px 36px -18px rgb(8 24 64 / .4), inset 0 1px 0 rgb(255 255 255 / .55);
+}
 .rota-assistant-composer-box:has(.rota-assistant-input:focus) {
-  border-color: color-mix(in oklab, var(--accent) 55%, var(--border));
-  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-sm);
+  border-color: var(--selection-line);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--selection-line) 22%, transparent), 0 14px 36px -18px rgb(8 24 64 / .4);
 }
 .rota-assistant-composer-box:has(.rota-assistant-input[aria-invalid="true"]) { border-color: var(--status-overdue); }
 .rota-assistant-composer-box.is-disabled { opacity: .7; }
@@ -552,12 +666,12 @@
   transition: background-color .15s ease, color .15s ease, box-shadow .15s ease;
 }
 .rota-assistant-send {
-  background: var(--accent-fill);
-  color: var(--accent-fg);
-  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--accent-fg) 25%, transparent),
-    0 4px 12px -6px color-mix(in oklab, var(--accent) 85%, transparent);
+  background: var(--selection-fill);
+  color: var(--selection-fg);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--selection-fg) 25%, transparent),
+    0 6px 14px -6px color-mix(in oklab, var(--selection-fill) 80%, transparent);
 }
-.rota-assistant-send:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--accent-fg); }
+.rota-assistant-send:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--selection-fg); }
 .rota-assistant-send:disabled {
   background: color-mix(in oklab, var(--text) 9%, transparent);
   color: var(--text-dim);
@@ -838,7 +952,8 @@
   z-index: var(--z-drawer);
   width: var(--app-viewport-w, 100vw);
   height: var(--app-viewport-h, 100vh);
-  border-left: 0;
+  border: 0;
+  border-radius: 0;
   background: var(--bg);
   box-shadow: none;
   animation-name: rota-assistant-focus-in;
@@ -865,7 +980,7 @@
   border-top-color: transparent;
   background: var(--bg);
 }
-.rota-assistant-head-actions .rota-assistant-focus-toggle.is-active { background: var(--accent-soft); color: var(--accent-ink); }
+.rota-assistant-head-actions .rota-assistant-focus-toggle.is-active { background: color-mix(in oklab, var(--selection-line) 12%, transparent); color: var(--selection-ink); }
 
 /* ── Dar ekran: tam ekran kipli sayfa ──────────────────────────── */
 /* Ekran klavyesi açılınca görünür alan küçülür; yükseklik ve üst konum
@@ -876,13 +991,14 @@
     left: 0;
     z-index: var(--z-drawer);
     width: var(--app-viewport-w, 100vw);
+    right: 0;
     height: var(--assistant-sheet-h, var(--app-viewport-h, 100vh));
-    border-left: 0;
+    border: 0;
+    border-radius: 0;
     box-shadow: none;
     animation-name: rota-assistant-sheet-in;
   }
-  .rota-assistant-launcher { width: 30px; justify-content: center; padding: 0; }
-  .rota-assistant-launcher-label { display: none; }
+  .rota-assistant-motif { width: 140px; }
   .rota-assistant-user { max-width: 94%; }
 }
 
@@ -909,10 +1025,14 @@
 }
 
 /* ── Yüksek karşıtlık ──────────────────────────────────────────── */
-body.high-contrast .rota-assistant { border-left: 2px solid var(--border-strong); }
+body.high-contrast .rota-assistant { border: 2px solid var(--border-strong); }
+body.high-contrast .rota-assistant-scope,
+body.high-contrast .rota-assistant-suggestion { border-color: var(--border-strong); }
+body.high-contrast .rota-assistant-trail,
+body.high-contrast .rota-assistant-scope-key,
+body.high-contrast .rota-assistant-section-label { color: var(--text-muted); }
 body.high-contrast .rota-assistant-user-text,
 body.high-contrast .rota-assistant-notice,
-body.high-contrast .rota-assistant-suggestion,
 body.high-contrast .rota-assistant-composer-box,
 body.high-contrast .rota-assistant-toggle,
 body.high-contrast .assistant-md-code,
@@ -929,8 +1049,14 @@ body.high-contrast .rota-assistant-toggle,
 body.high-contrast .assistant-md .assistant-md-note { color: var(--text); }
 body.high-contrast .rota-assistant-seg button.is-active,
 body.high-contrast .rota-assistant-toggle.is-on { outline: 2px solid var(--text); outline-offset: -2px; }
-body.high-contrast .rota-assistant-launcher:not(.is-open) {
-  background: linear-gradient(var(--bg-elev), var(--bg-elev)) padding-box, linear-gradient(var(--border-strong), var(--border-strong)) border-box;
+/* Zorlanmış renk kipinde (Windows yüksek karşıtlık) im ve ad sistem metin
+   rengini alır; ortam ışığı ve cam yüzey düz zemine iner. */
+@media (forced-colors: active) {
+  .rota-assistant-mark { --mark-major: CanvasText; --mark-minor: CanvasText; }
+  .rota-assistant-launcher .rota-assistant-mark { --mark-major: ButtonText; --mark-minor: ButtonText; }
+  .rota-assistant { background: Canvas; border: 1px solid CanvasText; }
+  .rota-assistant-composer-box { backdrop-filter: none; background: Canvas; }
+  .rota-assistant-skeleton > i { background: GrayText; }
 }
 body.high-contrast .assistant-md-cite,
 body.high-contrast .rota-assistant-evidence-id { outline: 1px solid var(--border-strong); }
@@ -992,9 +1118,13 @@ body.high-contrast .ice-ref { text-decoration-thickness: 2px; text-decoration-co
   width: min(384px, calc(var(--app-viewport-w, 100vw) - 24px));
   max-width: none;
   max-height: min(460px, calc(var(--app-viewport-h, 100vh) - 16px));
-  border-radius: var(--r-lg);
+  border-radius: 14px;
   font-size: 12.5px;
+  box-shadow: 0 24px 56px -18px rgb(8 24 64 / .45), 0 4px 14px -6px rgb(0 0 0 / .18);
 }
+.theme-dark .rich-tip.ice-card { box-shadow: 0 24px 56px -18px rgb(0 0 0 / .85), 0 4px 14px -6px rgb(0 0 0 / .4); }
+/* Kartın tonu üstte 3px düz çizgidir (degrade değil). */
+.rich-tip.ice-card::before { height: 3px; background: var(--tip-accent); }
 .rich-tip.ice-card.is-single { width: min(344px, calc(var(--app-viewport-w, 100vw) - 24px)); }
 .rich-tip.ice-card.is-table { width: min(420px, calc(var(--app-viewport-w, 100vw) - 24px)); }
 .rich-tip.ice-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1002,18 +1132,26 @@ body.high-contrast .ice-ref { text-decoration-thickness: 2px; text-decoration-co
   flex-shrink: 0;
   align-items: flex-start;
   gap: 10px;
-  padding: 12px 14px 11px;
-  background: linear-gradient(180deg, color-mix(in oklab, var(--tip-accent) 6%, var(--bg-elev-2)) 0%, var(--bg-elev-2) 100%);
+  padding: 13px 14px 11px;
+  /* Başlık bandı tablo alt başlıklarıyla aynı açık mavi zemindir. */
+  background: var(--table-subhead-bg);
 }
-.ice-card .rich-tip-icon { width: 26px; height: 26px; border-radius: 8px; margin-top: 1px; }
+.ice-card .rich-tip-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  margin-top: 1px;
+  background: color-mix(in oklab, var(--tip-accent) 16%, var(--bg-elev));
+  color: color-mix(in oklab, var(--tip-accent) 70%, var(--text));
+}
 .rich-tip.ice-card .rich-tip-title { min-width: 0; flex: 1; }
 .ice-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* Tür etiketi cümle biçimindedir: Türkçe büyük harf dönüşümü (i/İ) CSS ile yapılmaz. */
 .ice-eyebrow {
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--ice-text-dim);
+  color: var(--table-subhead-fg);
   line-height: 1.3;
 }
 .ice-title {
@@ -1302,7 +1440,35 @@ body.high-contrast .ice-cell-bar { outline: 1px solid var(--border-strong); outl
 /* ── Hareket ───────────────────────────────────────────────────── */
 @keyframes rota-assistant-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
 @keyframes rota-assistant-sheet-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
-@keyframes rota-assistant-pulse { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1); } }
+/* Küçük yıldızın parlaması: küçülüp döner, kısa bir an büyür, yerine oturur
+   (dört kollu yıldız 90° dönünce aynı biçimdedir; döngü atlamaz). */
+@keyframes rota-assistant-spark {
+  0%, 8% { transform: scale(1) rotate(0deg); }
+  20% { transform: scale(.35) rotate(45deg); }
+  34% { transform: scale(1.3) rotate(90deg); }
+  44%, 100% { transform: scale(1) rotate(90deg); }
+}
+/* Aynı parlama 45 sn'lik döngünün ilk ~1,5 sn'sinde; geri kalanında durağan. */
+@keyframes rota-assistant-spark-idle {
+  0% { transform: scale(1) rotate(0deg); }
+  1.1% { transform: scale(.35) rotate(45deg); }
+  2.1% { transform: scale(1.3) rotate(90deg); }
+  3.3%, 100% { transform: scale(1) rotate(90deg); }
+}
+/* Kalemle yeniden çizim: çizgi silinir, sonra baştan çizilir. */
+@keyframes rota-assistant-redraw {
+  0% { stroke-dashoffset: 0; }
+  12% { stroke-dashoffset: -1; }
+  12.01%, 24% { stroke-dashoffset: 1; }
+  44%, 100% { stroke-dashoffset: 0; }
+}
+@keyframes rota-assistant-redraw-idle {
+  0% { stroke-dashoffset: 0; }
+  1.4% { stroke-dashoffset: -1; }
+  1.41%, 3% { stroke-dashoffset: 1; }
+  5.5%, 100% { stroke-dashoffset: 0; }
+}
+@keyframes rota-assistant-breathe { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 @keyframes rota-assistant-caret { 50% { opacity: 0; } }
 @keyframes rota-assistant-focus-in { from { opacity: .55; transform: scale(.992); } to { opacity: 1; transform: none; } }
 @keyframes assistant-chart-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
@@ -1315,19 +1481,22 @@ body.high-contrast .ice-cell-bar { outline: 1px solid var(--border-strong); outl
   .rota-assistant *,
   .rota-assistant *::after,
   .rota-assistant-launcher,
-  .rota-assistant-launcher-dot,
+  .rota-assistant-launcher *,
   .ice-ref,
   .ice-row-chevron,
   .rich-tip.ice-card { animation: none !important; transition: none !important; }
+  /* Parlama yerine durağan "yanıt hazırlanıyor" noktası. */
+  .rota-assistant-launcher.is-generating .rota-assistant-launcher-dot { display: block; }
 }
 body.reduce-motion .rota-assistant,
 body.reduce-motion .rota-assistant *,
 body.reduce-motion .rota-assistant *::after,
 body.reduce-motion .rota-assistant-launcher,
-body.reduce-motion .rota-assistant-launcher-dot,
+body.reduce-motion .rota-assistant-launcher *,
 body.reduce-motion .ice-ref,
 body.reduce-motion .ice-row-chevron,
 body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: none !important; }
+body.reduce-motion .rota-assistant-launcher.is-generating .rota-assistant-launcher-dot { display: block; }
 
 @media print {
   .rota-assistant,

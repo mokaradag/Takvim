@@ -212,7 +212,7 @@ export function ProjectCreateDialog({ open, people = [], onClose, onCreate }) {
           </div>
 
           {error && (
-            <div style={{ padding: '10px 12px', borderRadius: 'var(--r-md)', border: '1px solid color-mix(in oklab, var(--status-overdue) 45%, var(--border))', background: 'color-mix(in oklab, var(--status-overdue) 8%, var(--bg-elev))', color: 'var(--status-overdue)', fontSize: 12.5 }}>
+            <div style={{ padding: '10px 12px', borderRadius: 'var(--r-md)', border: '1px solid color-mix(in oklab, var(--status-overdue) 45%, var(--border))', background: 'color-mix(in oklab, var(--status-overdue) 8%, var(--bg-elev))', color: 'var(--status-overdue-ink)', fontSize: 12.5 }}>
               {error}
             </div>
           )}

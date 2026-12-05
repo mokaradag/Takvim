@@ -36,6 +36,20 @@
   gap: 9px;
   margin-top: 16px;
 }
+/* Tür süzgeci bir seçim denetimidir, eylem düğmesi değil: seçili tür turuncu
+   birincil düğme yerine diğer süzgeçlerdeki mavi seçim dilini kullanır. */
+.project-type-filter { background: var(--bg-elev); }
+.project-type-filter:hover { border-color: var(--selection-line); }
+.project-type-filter.is-selected {
+  border-color: var(--selection-fill);
+  background: var(--selection-fill);
+  color: var(--selection-fg);
+}
+.project-type-filter.is-selected .badge {
+  border-color: transparent;
+  background: color-mix(in oklab, white 20%, transparent);
+  color: inherit;
+}
 .project-browser-list {
   flex: 1 1 auto;
   min-height: 120px;
@@ -428,7 +442,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--status-overdue);
+  color: var(--status-overdue-ink);
   font-size: 11.5px;
   line-height: 1.45;
 }
@@ -789,7 +803,7 @@
   color: var(--text-dim);
   font-size: 12.5px;
 }
-.person-tasks-empty svg { color: var(--status-done); }
+.person-tasks-empty svg { color: var(--status-done-ink); }
 
 .person-task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .person-task-item {
@@ -869,9 +883,9 @@
   text-align: left;
   color: var(--text-muted);
 }
-.task-reminder-result.success { color: var(--status-done); }
+.task-reminder-result.success { color: var(--status-done-ink); }
 .task-reminder-result.warning { color: var(--c-amber); }
-.task-reminder-result.error { color: var(--status-overdue); }
+.task-reminder-result.error { color: var(--status-overdue-ink); }
 .tasks-actions-cell:has(.task-reminder-result) { z-index: 3; }
 .simple-tasks-table .tasks-actions-cell:has(.task-reminder-result) { position: relative; }
 
@@ -885,7 +899,7 @@
 .outlook-action-button { gap: 6px; white-space: nowrap; }
 .outlook-action-button.is-added {
   border-color: color-mix(in oklab, var(--status-done) 42%, var(--border));
-  color: var(--status-done);
+  color: var(--status-done-ink);
 }
 .outlook-action-pop {
   position: absolute;
@@ -923,9 +937,9 @@
   line-height: 1.35;
   color: var(--text-muted);
 }
-.outlook-action-result.success { color: var(--status-done); }
+.outlook-action-result.success { color: var(--status-done-ink); }
 .outlook-action-result.warning { color: var(--c-amber); }
-.outlook-action-result.error { color: var(--status-overdue); }
+.outlook-action-result.error { color: var(--status-overdue-ink); }
 
 .tasks-bulk-bar,
 .task-action-dialog { --task-danger-text: color-mix(in oklab, var(--status-overdue) 68%, var(--text)); }
@@ -961,7 +975,7 @@
 }
 .task-action-icon.destructive {
   background: color-mix(in oklab, var(--status-overdue) 12%, var(--bg-elev));
-  color: var(--status-overdue);
+  color: var(--status-overdue-ink);
 }
 .task-action-description { margin-top: 14px; color: var(--text-muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .task-action-description p { margin: 0 0 8px; }
@@ -1043,9 +1057,9 @@
 }
 .reminder-warning-inline { margin: 0; font-size: 12px; color: var(--c-amber); }
 .reminder-message { font-size: 12.5px; }
-.reminder-message.success { color: var(--status-done); }
+.reminder-message.success { color: var(--status-done-ink); }
 .reminder-message.warning { color: color-mix(in oklab, var(--status-overdue) 60%, var(--text)); }
-.reminder-message.error { color: var(--status-overdue); }
+.reminder-message.error { color: var(--status-overdue-ink); }
 .reminder-result { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); white-space: pre-line; }
 .reminder-counts { display: flex; gap: 6px; flex-wrap: wrap; padding: 0; margin: 0; list-style: none; }
 .reminder-counts li { padding: 4px 8px; background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: 12px; }
@@ -1187,9 +1201,9 @@
 .schedule-message-field { display: grid; gap: 6px; margin-top: 15px; color: var(--text-muted); font-size: 11.5px; font-weight: 650; }
 .schedule-message-field small { color: var(--text-dim); font-weight: 400; }
 .schedule-message-field textarea { min-height: 66px; resize: vertical; font-family: inherit; }
-.schedule-modal-error { display: flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--status-overdue); font-size: 11.5px; }
+.schedule-modal-error { display: flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--status-overdue-ink); font-size: 11.5px; }
 .schedule-modal-actions { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
-.schedule-reject { color: var(--status-overdue); }
+.schedule-reject { color: var(--status-overdue-ink); }
 .schedule-request-details { width: min(660px, 100%); }
 .schedule-request-message { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-elev-2); }
 .schedule-request-message strong { color: var(--text-muted); font-size: 10.5px; }
@@ -1198,16 +1212,16 @@
 .schedule-status { display: inline-flex; align-items: center; justify-content: center; align-self: start; width: fit-content; height: 24px; padding: 0 8px; border: 1px solid color-mix(in oklab, currentcolor 22%, transparent); border-radius: 6px; background: color-mix(in oklab, currentcolor 8%, var(--bg-elev)); font-size: 10.5px; font-weight: 600; line-height: 1; white-space: nowrap; }
 .schedule-status::before { content: ''; width: 4px; height: 4px; margin-right: 6px; border-radius: 50%; background: currentcolor; }
 .schedule-status.pending { color: var(--c-amber); }
-.schedule-status.accepted { color: var(--status-done); }
-.schedule-status.rejected { color: var(--status-overdue); }
+.schedule-status.accepted { color: var(--status-done-ink); }
+.schedule-status.rejected { color: var(--status-overdue-ink); }
 .schedule-status.cancelled,
 .schedule-status.modified,
 .schedule-status.stale { color: var(--text-dim); }
 /* Atama koordinasyonu durumları aynı rozet dilini kullanır; ikinci bir görsel
    sözlük tanımlanmaz. */
 .schedule-status.coordination-pending { color: var(--c-amber); }
-.schedule-status.coordination-approved { color: var(--status-done); }
-.schedule-status.coordination-rejected { color: var(--status-overdue); }
+.schedule-status.coordination-approved { color: var(--status-done-ink); }
+.schedule-status.coordination-rejected { color: var(--status-overdue-ink); }
 .schedule-status.coordination-change_requested { color: var(--accent-ink); }
 .schedule-status.coordination-cancellation_requested { color: var(--c-amber); }
 .schedule-status.coordination-cancelled,
@@ -1229,7 +1243,7 @@
 .schedule-request-card .schedule-status { grid-column: 2; grid-row: 1 / span 2; justify-self: end; align-self: start; }
 .schedule-request-card > strong, .schedule-request-card > small, .schedule-request-card > span:not(.schedule-status) { grid-column: 1; min-width: 0; }
 .schedule-request-card time { grid-column: 2; }
-.drawer-save-error { margin: 0 20px 10px; padding: 10px 12px; border: 1px solid color-mix(in oklab, var(--status-overdue) 30%, var(--border)); border-radius: 8px; color: var(--status-overdue); font-size: 12px; }
+.drawer-save-error { margin: 0 20px 10px; padding: 10px 12px; border: 1px solid color-mix(in oklab, var(--status-overdue) 30%, var(--border)); border-radius: 8px; color: var(--status-overdue-ink); font-size: 12px; }
 .schedule-request-card strong { color: var(--text); font-size: 12px; }
 .schedule-request-card small { overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-request-card > span:not(.schedule-status) { color: var(--accent-ink); font-size: 10.5px; }
@@ -1251,10 +1265,6 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--bg-elev);
 }
 .date-range-filter-label {
   display: inline-flex;
@@ -1289,11 +1299,11 @@
 }
 .date-range-chip:hover { color: var(--text); }
 .date-range-chip.active {
-  background: var(--bg-elev-2, var(--bg));
-  color: var(--text);
-  box-shadow: var(--shadow-sm);
+  background: var(--selection-fill);
+  color: var(--selection-fg);
+  font-weight: 650;
 }
-.date-range-chip:focus-visible { outline: 2px solid var(--c-blue); outline-offset: 1px; }
+.date-range-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .date-range-custom { display: inline-flex; align-items: center; gap: 6px; }
 .date-range-dash { color: var(--text-muted); }
 .date-range-summary {
@@ -1645,6 +1655,9 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
   pointer-events: none;
 }
 .stagger > .workspace-sticky { animation: none; }
+/* Tarih süzgeci donuk şeritte de ortak süzgeç dilinin tonlu yüzeyini korur;
+   arkasındaki tam genişlikli zemin yüzey rengi kalır. */
+.date-range-filter.workspace-sticky { background: var(--table-subhead-bg); box-shadow: none; }
 
 /* Rapor sekmeleri de donar ve tarih şeridi sekmelerin ALTINA yapışır.
    Sekme yüksekliği yazı ölçeğiyle değiştiği için JavaScript ölçer
@@ -1670,18 +1683,45 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
 .activity-table { border-collapse: separate; border-spacing: 0; }
 .activity-table thead th { position: sticky; top: 0; z-index: 2; }
 
-/* Eşdeğer talep ve hareket yüzeyleri iki temada aynı vurguyu kullanır. */
+/* Eşdeğer talep ve hareket yüzeyleri iki temada aynı seçim dilini kullanır:
+   seçili satır ve etkin sekme kurumsal mavidir (bkz. components.css · ortak
+   süzgeç dili). */
 .requests-view, .reports-module {
-  --enterprise-header: color-mix(in oklab, var(--accent) 8%, var(--bg-elev));
-  --enterprise-selected: color-mix(in oklab, var(--accent) 14%, var(--bg-elev));
-  --enterprise-hover: color-mix(in oklab, var(--accent) 5%, var(--bg-elev));
+  --enterprise-selected: color-mix(in oklab, var(--selection-line) 12%, var(--bg-elev));
+  --enterprise-hover: color-mix(in oklab, var(--selection-line) 6%, var(--bg-elev));
 }
-.request-tabs { padding: 4px 4px 0; border: 1px solid var(--border-strong); border-radius: var(--r-md) var(--r-md) 0 0; background: var(--bg-elev-2); flex-wrap: wrap; }
-.request-tabs button { border-radius: var(--r-sm) var(--r-sm) 0 0; color: var(--text-muted); }
+.request-tabs { padding: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; flex-wrap: wrap; }
+.request-tabs button { border-radius: 0; border-bottom: 3px solid transparent; color: var(--text-muted); }
 .request-tabs button:hover { background: var(--enterprise-hover); color: var(--text); }
-.request-tabs button[aria-selected="true"] { background: var(--enterprise-selected); color: var(--text); font-weight: 650; }
+.request-tabs button[aria-selected="true"] { background: transparent; border-bottom-color: var(--selection-line); color: var(--selection-ink); font-weight: 650; }
+.request-tabs button span { background: var(--table-subhead-bg); color: var(--table-subhead-fg); }
 .requests-panel { border-color: var(--border-strong); }
-.enterprise-table thead th { color: var(--text); background: var(--enterprise-header); font-weight: 650; border-bottom-color: var(--border-strong); box-shadow: inset 0 -1px 0 var(--border-strong); }
+/* Talepler süzgeci kartın üst kenarına yaslanan tam genişlikli tonlu şerittir;
+   kartın içinde ikinci bir kutu oluşmaz. */
+.requests-panel > .request-filters {
+  margin: 0 -18px 12px;
+  padding: 12px 18px;
+  background: var(--table-subhead-bg);
+  border-bottom: 1px solid var(--border);
+}
+/* Proje Yapısı sekmeleri de alt çizgili sekmedir; "Yeni Proje" birincil eylem kalır. */
+.project-workspace-tabs [role="tab"] {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+}
+.project-workspace-tabs [role="tab"]:hover:not(:disabled) { color: var(--text); background: var(--enterprise-hover, color-mix(in oklab, var(--selection-line) 6%, transparent)); }
+.project-workspace-tabs [role="tab"][aria-selected="true"] {
+  border-bottom-color: var(--selection-line);
+  background: transparent;
+  color: var(--selection-ink);
+  font-weight: 650;
+}
+/* Talep ve hareket tablolarının başlığı da Görevler tablosuyla aynı kurumsal şerittir. */
+.enterprise-table thead th { color: var(--table-head-fg); background: var(--table-head-bg); font-weight: 650; border-bottom-color: color-mix(in oklab, black 22%, var(--table-head-bg)); box-shadow: none; }
 .enterprise-table tbody tr:hover, .enterprise-table tbody tr:focus-within { background: var(--enterprise-hover); }
 .enterprise-table tbody tr[aria-selected="true"] { background: var(--enterprise-selected); }
 

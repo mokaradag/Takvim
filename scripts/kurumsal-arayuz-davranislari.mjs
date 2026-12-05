@@ -257,8 +257,16 @@ export async function darGorevler(page) {
 
 export async function kisaTakvim(page) {
   const alan = page.locator('.calendar-scroll');
-  await tekerlekleUlas(page, alan.locator('.cal-cell').first());
-  const gun = await alan.locator('.cal-cell').first().boundingBox();
+  // Görevi olan ilk günün numarası: tıklanınca günün görevleri açılır.
+  const gunNumarasi = alan.locator('.cal-cell:has(.cal-event) .dnum').first();
+  const nokta = await tekerlekleUlas(page, gunNumarasi);
+  // Yalnız isabet sınaması değil: gerçek tıklama gün ayrıntısını açmalıdır.
+  await page.mouse.click(nokta.x, nokta.y);
+  const gunPenceresi = page.getByRole('dialog', { name: 'Günün görevleri', exact: true });
+  await gunPenceresi.waitFor();
+  await page.keyboard.press('Escape');
+  await gunPenceresi.waitFor({ state: 'hidden' });
+  const gun = await gunNumarasi.boundingBox();
   const baslik = await alan.locator('.cal-head').boundingBox();
   const pencere = await alan.boundingBox();
   assert.ok(gun && baslik && pencere.y + pencere.height > baslik.y + baslik.height + 24,
@@ -267,6 +275,34 @@ export async function kisaTakvim(page) {
   await buyuk.click();
   assert.equal(await buyuk.getAttribute('aria-pressed'), 'true');
   assert.equal(await page.getByRole('button', { name: 'Normal', exact: true }).getAttribute('aria-pressed'), 'false');
+}
+
+// "Tarihe git" paneli gövdeye taşınır (portal); klavye sırası yine de Takvim
+// araç çubuğunu izlemelidir: geri sekme tetikleyiciye, son düğmeden ileri
+// sekme "Bugün" düğmesine gider ve panel her iki durumda kapanır.
+export async function takvimTarihKlavyesi(page) {
+  const tetik = page.getByRole('button', { name: 'Tarihe git', exact: true });
+  const panel = page.getByRole('dialog', { name: 'Bir tarihe atla', exact: true });
+  const panelde = () => page.waitForFunction(() => document.activeElement?.closest('[role="dialog"][aria-label="Bir tarihe atla"]'));
+  await tetik.focus();
+  await page.keyboard.press('Enter');
+  await panel.waitFor();
+  await panelde();
+  await page.keyboard.press('Tab');
+  assert.ok(await panel.isVisible(), 'Panel içindeki sekme paneli kapatmamalı.');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await panel.waitFor({ state: 'hidden' });
+  assert.ok(await tetik.evaluate((el) => document.activeElement === el), 'İlk denetimden geri sekme tetikleyiciye dönmeli.');
+
+  await page.keyboard.press('Enter');
+  await panel.waitFor();
+  await panelde();
+  await panel.getByRole('button').last().focus();
+  await page.keyboard.press('Tab');
+  await panel.waitFor({ state: 'hidden' });
+  assert.ok(await tetik.evaluate((el) => document.activeElement === el.nextElementSibling
+    && el.nextElementSibling.textContent.trim() === 'Bugün'), 'Son düğmeden ileri sekme "Bugün" düğmesine geçmeli.');
 }
 
 export async function darRapor(page) {
@@ -334,28 +370,77 @@ async function kareyiBekle(page) {
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 
-async function tekerlekleUlas(page, hedef, alan = page.locator('.content')) {
+/*
+ * Tekerlek planı: hedefin kaydırılabilir ataları dıştan içe sırayla ele alınır
+ * (ör. dış çalışma alanı, sonra iç takvim ızgarası). Hedefi henüz tam
+ * göstermeyen ve o yönde kaydırma payı kalan İLK düzey seçilir; adım, hedefin
+ * o düzeyin görünür ortasına uzaklığıdır ve kalan paya göre kırpılır. Böylece
+ * adım hedefe yaklaştıkça küçülür ve arama hedefin iki yanında gidip gelmez.
+ * İşaretçi, tekerlek olayını gerçekten o düzeyin alacağı bir noktaya konur
+ * (içteki başka bir kaydırıcının üstüne değil).
+ */
+function tekerlekPlani(el) {
+  const kaydirilabilir = (n) => /(auto|scroll|overlay)/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 1;
+  const payVar = (n, yon) => (yon > 0 ? n.scrollTop + n.clientHeight < n.scrollHeight - 1 : n.scrollTop > 0);
+  const zincir = [];
+  for (let n = el.parentElement; n; n = n.parentElement) if (kaydirilabilir(n)) zincir.unshift(n);
+  if (!zincir.length) return null;
+  const r = el.getBoundingClientRect();
+  let ust = { top: 0, bottom: innerHeight, left: 0, right: innerWidth };
+  const duzeyler = zincir.map((n) => {
+    const b = n.getBoundingClientRect();
+    ust = { top: Math.max(b.top, ust.top), bottom: Math.min(b.bottom, ust.bottom), left: Math.max(b.left, ust.left), right: Math.min(b.right, ust.right) };
+    return { n, gorunur: ust };
+  });
+  const adim = ({ n, gorunur }) => {
+    const yukseklik = gorunur.bottom - gorunur.top;
+    if (yukseklik <= 8) return 0;
+    let fark = r.height > yukseklik - 16 ? r.top - (gorunur.top + 8) : (r.top + r.bottom) / 2 - (gorunur.top + gorunur.bottom) / 2;
+    const pay = fark > 0 ? n.scrollHeight - n.clientHeight - n.scrollTop : -n.scrollTop;
+    fark = fark > 0 ? Math.min(fark, pay) : Math.max(fark, pay);
+    return Math.abs(fark) < 2 ? 0 : fark;
+  };
+  const tamGorunur = ({ gorunur }) => r.top >= gorunur.top - 1 && r.bottom <= gorunur.bottom + 1;
+  const isaretci = ({ n, gorunur }, yon) => {
+    const xs = [0.5, 0.25, 0.75, 0.1, 0.9].map((k) => gorunur.left + (gorunur.right - gorunur.left) * k);
+    const ys = [0.5, 0.25, 0.75, 0.1, 0.9].map((k) => gorunur.top + (gorunur.bottom - gorunur.top) * k);
+    for (const y of ys) {
+      for (const x of xs) {
+        let alici = document.elementFromPoint(x, y);
+        while (alici && !(kaydirilabilir(alici) && payVar(alici, yon))) alici = alici.parentElement;
+        if (alici === n) return { x, y };
+      }
+    }
+    return null;
+  };
+  // Önce hedefi tam göstermeyen düzeyler (dıştan içe); hiçbiri yoksa hedef
+  // yapışkan bir başlığın altında kalmıştır: en içteki düzey ortalanır.
+  const adaylar = [...duzeyler.filter((d) => !tamGorunur(d)), duzeyler[duzeyler.length - 1]];
+  for (const duzey of adaylar) {
+    const fark = adim(duzey);
+    if (!fark) continue;
+    const nokta = isaretci(duzey, Math.sign(fark));
+    if (nokta) return { ...nokta, fark };
+  }
+  return null;
+}
+
+async function tekerlekleUlas(page, hedef) {
   await hedef.waitFor({ state: 'attached' });
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 12; i++) {
     const nokta = await isaretciNoktasi(hedef);
     if (nokta) return nokta;
-    const kutu = await alan.boundingBox();
-    const oge = await hedef.boundingBox();
-    if (!kutu || !oge) break;
-    const ust = Math.max(kutu.y, 0);
-    const alt = Math.min(kutu.y + kutu.height, page.viewportSize().height);
-    if (alt <= ust) break;
-    const x = Math.min(kutu.x + kutu.width / 2, page.viewportSize().width - 8);
-    await page.mouse.move(x, (ust + alt) / 2);
-    const adim = Math.min(160, Math.max(32, (alt - ust) * 0.65));
-    await page.mouse.wheel(0, oge.y + oge.height <= ust ? -adim : adim);
+    const plan = await hedef.evaluate(tekerlekPlani);
+    if (!plan) break;
+    await page.mouse.move(plan.x, plan.y);
+    await page.mouse.wheel(0, Math.sign(plan.fark) * Math.max(8, Math.round(Math.abs(plan.fark))));
     await kareyiBekle(page);
   }
   throw new Error(`Tekerlekle işaretçi hedefine ulaşılamadı: ${hedef}.`);
 }
 
-async function erisVeTikla(page, hedef, alan) {
-  const nokta = await tekerlekleUlas(page, hedef, alan);
+async function erisVeTikla(page, hedef) {
+  const nokta = await tekerlekleUlas(page, hedef);
   await page.mouse.click(nokta.x, nokta.y);
 }
 
@@ -436,7 +521,7 @@ export async function kisaDisaAktarma(page) {
   await menu.click();
   const panel = page.locator('.export-menu-pop');
   const csv = panel.getByRole('button', { name: /Görev listesi/ });
-  const [dosya] = await Promise.all([page.waitForEvent('download'), erisVeTikla(page, csv, panel)]);
+  const [dosya] = await Promise.all([page.waitForEvent('download'), erisVeTikla(page, csv)]);
   assert.match(dosya.suggestedFilename(), /_Gorevler\.csv$/);
 }
 
@@ -453,7 +538,7 @@ export async function kisaBildirimler(page) {
   const indirildi = (dosya) => indirilenler.push(dosya.suggestedFilename());
   page.on('download', indirildi);
   try {
-    await erisVeTikla(page, panel.locator('.schedule-request-card').first(), panel);
+    await erisVeTikla(page, panel.locator('.schedule-request-card').first());
     await page.locator('.schedule-modal-layer [role="dialog"]').waitFor();
     assert.deepEqual(indirilenler, []);
   } finally {
@@ -461,7 +546,7 @@ export async function kisaBildirimler(page) {
   }
   await page.keyboard.press('Escape');
   await zil.click();
-  await erisVeTikla(page, panel.getByRole('button', { name: /Tüm talepleri gör/ }), panel);
+  await erisVeTikla(page, panel.getByRole('button', { name: /Tüm talepleri gör/ }));
   await page.locator('.content-talepler').waitFor();
 }
 
@@ -472,7 +557,7 @@ export async function kisaBilgin(page) {
   const gonder = panel.getByRole('button', { name: /^Gönder/ });
   const [istek] = await Promise.all([
     page.waitForRequest((req) => req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/ai/assistant/turns')),
-    erisVeTikla(page, gonder, panel)
+    erisVeTikla(page, gonder)
   ]);
   assert.match(istek.postData(), /Sentetik kabul iletisi/);
 }

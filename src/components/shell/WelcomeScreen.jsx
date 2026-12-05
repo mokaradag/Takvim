@@ -114,7 +114,7 @@ export function WelcomeScreen({ onClose, onNavigate, onShowAgainChange, showAgai
             </button>
             <button type="button" className="welcome-callout" onClick={() => { onNavigate('ozet'); onClose(); }}>
               <span className="wc-k"><Icons.Check size={11} /> Tamamlama</span>
-              <span className="wc-v" style={{ color: 'var(--status-done)' }}>{stats.compRate}%</span>
+              <span className="wc-v" style={{ color: 'var(--status-done-ink)' }}>{stats.compRate}%</span>
               <span className="wc-s">{stats.done} / {stats.total} görev</span>
               <span className="wc-bar"><span style={{ width: `${Math.min(100, Math.max(0, stats.compRate))}%` }} /></span>
             </button>

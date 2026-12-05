@@ -4,19 +4,23 @@
 
 :root {
   /* Yazı biçimi */
-  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* Yazı biçimi: kurumsal sistem yazısı Segoe UI; yalnız yerel yazılar
+     kullanılır, dış yazı indirilmez. Diğer işletim sistemlerinde sistem
+     arayüz yazısına düşer. */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* Vurgu ince ayarla değiştirilebilir */
-  --accent: oklch(63% 0.19 256);          /* Mavi 500 */
-  --accent-strong: oklch(58% 0.21 256);
-  --accent-soft: oklch(63% 0.19 256 / 0.12);
-  --accent-fg: white;
-  /* Kontrast güvenli türevler (bkz. lib/tweaksBootstrap.js · ACCENT_PRESETS). */
-  --accent-fill: oklch(54% 0.21 262);
-  --accent-ink-light: oklch(48% 0.2 262);
-  --accent-ink-dark: oklch(72% 0.14 256);
-  --accent-ink: var(--accent-ink-dark);
+  /* Kullanıcı vurgusu (katman B): seçili ailenin açık ve koyu yüzey tonları.
+     Değerler varsayılan Kurumsal Turuncu ailesidir; açılış betiği seçili
+     aileyle değiştirir (bkz. lib/tweaksBootstrap.js · ACCENT_FAMILIES).
+     Bileşenler bu ham tonları DEĞİL, aşağıdaki işlevsel eşlemeleri kullanır. */
+  --accent-base: #ff5620;
+  --accent-light-fill: #c2411c;
+  --accent-light-fg: #ffffff;
+  --accent-light-ink: #a33718;
+  --accent-dark-fill: #ff885e;
+  --accent-dark-fg: #14161c;
+  --accent-dark-ink: #ff9a76;
 
   /* Durum anlamları iki temada da çalışır */
   --status-todo: oklch(60% 0.01 250);
@@ -114,17 +118,27 @@
   --chrome-bg-soft: color-mix(in oklab, var(--brand-blue) 14%, var(--bg-elev));
   --chrome-border: color-mix(in oklab, var(--brand-blue) 34%, var(--border));
   --sidebar-bg: oklch(21% 0.032 264);
-  --header-band-bg: color-mix(in oklab, var(--brand-blue) 14%, var(--bg-elev));
-  --header-band-ink: var(--text);
-  --header-band-icon: oklch(78% 0.1 255);
   --table-head-bg: color-mix(in oklab, var(--brand-blue) 62%, var(--bg-elev));
+  /* Kart, grafik, tablo ve Gantt başlıkları aynı dolgun kurumsal şerittir. */
+  --header-band-bg: var(--table-head-bg);
+  --header-band-ink: #fff;
+  --header-band-icon: rgb(255 255 255 / 0.9);
+  /* Mavi kart başlığının hemen altındaki yoğun sütun başlığı satırı: dolgun
+     ama ikinci bir mavi şerit oluşturmayan kurumsal ton. */
+  --table-subhead-bg: color-mix(in oklab, var(--brand-blue) 30%, var(--bg-elev-2));
+  --table-subhead-fg: var(--text);
   --table-head-fg: #fff;
   --status-progress-ink: oklch(76% 0.14 256);
   --status-done-ink: oklch(76% 0.13 155);
   --status-overdue-ink: oklch(73% 0.17 22);
-  --accent-ink: var(--accent-ink-dark);
-  --focus-ring: var(--accent-ink);
-  --accent-indicator: var(--accent-indicator-dark, var(--accent));
+  --status-blocked-ink: oklch(80% 0.14 65);
+  --status-todo-ink: oklch(76% 0.01 250);
+  /* Süzgeç dili: seçili seçenek, etkin sekme çizgisi ve seçili metin.
+     Koyu temada lacivert koyu zeminde kaybolmasın diye açılmış mavidir. */
+  --selection-fill: oklch(50% 0.15 258);
+  --selection-fg: #fff;
+  --selection-line: oklch(72% 0.13 256);
+  --selection-ink: oklch(84% 0.08 256);
   /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
   --control-border: oklch(52% 0.022 262);
   --control-border-hover: oklch(62% 0.024 262);
@@ -154,21 +168,58 @@
   --chrome-bg-soft: color-mix(in oklab, var(--brand-blue) 4%, var(--bg-elev));
   --chrome-border: color-mix(in oklab, var(--brand-blue) 20%, var(--border));
   --sidebar-bg: oklch(25% 0.09 264);
-  --header-band-bg: color-mix(in oklab, var(--brand-blue) 6%, var(--bg-elev));
-  --header-band-ink: var(--brand-blue);
-  --header-band-icon: var(--brand-blue);
   --table-head-bg: var(--brand-blue);
+  --header-band-bg: var(--table-head-bg);
+  --header-band-ink: #fff;
+  --header-band-icon: rgb(255 255 255 / 0.9);
+  --table-subhead-bg: color-mix(in oklab, var(--brand-blue) 11%, var(--bg-elev));
+  --table-subhead-fg: var(--brand-blue);
   --table-head-fg: #fff;
   --status-progress-ink: oklch(44% 0.16 256);
   --status-done-ink: oklch(43% 0.11 155);
   --status-overdue-ink: oklch(48% 0.19 22);
-  --accent-ink: var(--accent-ink-light);
-  --focus-ring: var(--accent-ink);
-  --accent-indicator: var(--accent-ink-light);
+  --status-blocked-ink: oklch(49% 0.13 60);
+  --status-todo-ink: oklch(47% 0.012 250);
+  --selection-fill: var(--brand-blue);
+  --selection-fg: #fff;
+  --selection-line: var(--brand-blue);
+  --selection-ink: var(--brand-blue);
   /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
   --control-border: oklch(64% 0.022 262);
   --control-border-hover: oklch(52% 0.026 262);
   color-scheme: light;
+}
+
+/* Vurgu eşlemesi: işlevsel vurgu belirteçleri yüzeyin AÇIK ya da KOYU
+   olmasına göre seçilir, tema adına göre değil. Kenar çubuğu açık temada da
+   koyu bir yüzeydir; bu yüzden koyu yüzey tonlarını kullanır.
+     --accent / --accent-indicator — ince göstergeler, kenarlıklar, işaretler
+     --accent-fill / --accent-fg    — birincil dolgu ve üzerindeki metin
+     --accent-ink                   — vurgu renginde metin, bağlantı, simge
+     --accent-soft                  — seçim ve üzerine gelme tonu (yarı saydam)
+     --accent-strong                — basılı dolgu tonu */
+.theme-light,
+.theme-light .chrome-popover {
+  --accent: var(--accent-light-fill);
+  --accent-indicator: var(--accent-light-fill);
+  --accent-fill: var(--accent-light-fill);
+  --accent-fg: var(--accent-light-fg);
+  --accent-ink: var(--accent-light-ink);
+  --accent-soft: color-mix(in srgb, var(--accent-light-ink) 10%, transparent);
+  --accent-strong: color-mix(in oklab, var(--accent-light-fill) 84%, black);
+  --focus-ring: var(--accent-light-ink);
+}
+.theme-dark,
+.theme-dark .chrome-popover,
+.sidebar {
+  --accent: var(--accent-dark-fill);
+  --accent-indicator: var(--accent-dark-fill);
+  --accent-fill: var(--accent-dark-fill);
+  --accent-fg: var(--accent-dark-fg);
+  --accent-ink: var(--accent-dark-ink);
+  --accent-soft: color-mix(in srgb, var(--accent-dark-fill) 16%, transparent);
+  --accent-strong: color-mix(in oklab, var(--accent-dark-fill) 84%, white);
+  --focus-ring: var(--accent-dark-ink);
 }
 
 /* Sıfırlama ve temel */
@@ -222,28 +273,60 @@ input, textarea, select { font-family: inherit; }
   align-items: center;
   gap: 10px;
 }
+/* Uygulama amblemi (AppLogo.jsx): kutusuz pusula + ürün adına ince ayraç.
+   Renkler zemine göre: tema yüzeyinde kurumsal mavi (koyu temada açık mavi),
+   mavi adalarda (kenar çubuğu, açılış perdesi) beyaz. İğnenin kuzey yarısı
+   turuncudur; turuncu yalnız simgede kullanılır (grafik öğe için 3:1). */
 .brand-mark {
+  --mark-ring: var(--selection-ink);
+  --mark-north: var(--brand-orange);
+  --mark-south: var(--selection-ink);
   width: 34px; height: 34px;
-  border-radius: 9px;
-  background:
-    radial-gradient(circle at 30% 25%, color-mix(in oklab, var(--accent) 90%, white) 0%, var(--accent) 45%, var(--accent-strong) 100%);
   display: grid; place-items: center;
-  color: white;
-  position: relative;
-  box-shadow:
-    0 1px 0 0 color-mix(in oklab, white 30%, transparent) inset,
-    0 -1px 0 0 color-mix(in oklab, black 25%, transparent) inset,
-    0 4px 12px -3px color-mix(in oklab, var(--accent) 60%, transparent),
-    0 1px 2px rgba(0,0,0,0.18);
-  overflow: hidden;
   flex-shrink: 0;
 }
-.brand-mark svg { display: block; position: relative; z-index: 1; }
-.brand-mark::after {
-  content: "";
-  position: absolute; inset: 0;
-  background: linear-gradient(180deg, rgba(255,255,255,0.18) 0%, transparent 40%, transparent 60%, rgba(0,0,0,0.08) 100%);
-  pointer-events: none;
+.theme-dark .brand-mark { --mark-north: #ff7a4d; }
+.brand-mark svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.brand-mark-ring { stroke: var(--mark-ring); stroke-width: 1.9; }
+.brand-mark-hub { fill: var(--mark-ring); }
+.brand-mark-north { fill: var(--mark-north); }
+.brand-mark-south { fill: var(--mark-south); }
+.brand-mark-needle { transform-box: view-box; transform-origin: 12px 12px; }
+/* İmza düzeni: amblem ile ürün adı arasında ince dikey ayraç. Kapsayıcının
+   boşluğu (gap) ayracın iki yanına eşit dağılır. Ayraç ürün adının kendi
+   yazı renginden türer; böylece mavi adada açık, tema yüzeyinde koyu kalır. */
+.brand-mark + * {
+  padding-left: 11px;
+  border-left: 1px solid color-mix(in oklab, currentColor 28%, transparent);
+}
+/* Kuzeyi bulma: açılışta iğne bir kez sönümlü salınımla kuzeye oturur
+   (~1,8 sn) ve sonra durağan kalır; kabukta sürekli dekoratif hareket yoktur.
+   Veri yenilenirken salınım bir durum göstergesi olarak sürer. Yalnız hareket
+   tercihi açıkken çalışır. */
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) .brand-mark-needle { animation: brand-mark-find-north 1.8s .8s both; }
+  body:not(.reduce-motion):has(.data-refresh-control[aria-busy="true"]) .sidebar .brand-mark-needle {
+    animation: brand-mark-seek 1.8s ease-in-out infinite both;
+  }
+}
+@keyframes brand-mark-find-north {
+  0% { transform: rotate(0deg); }
+  20% { transform: rotate(-40deg); }
+  40% { transform: rotate(26deg); }
+  60% { transform: rotate(-13deg); }
+  77% { transform: rotate(6deg); }
+  100% { transform: rotate(0deg); }
+}
+@keyframes brand-mark-seek {
+  0% { transform: rotate(0deg); }
+  22% { transform: rotate(-32deg); }
+  46% { transform: rotate(20deg); }
+  70% { transform: rotate(-8deg); }
+  88%, 100% { transform: rotate(0deg); }
+}
+@media (forced-colors: active) {
+  .brand-mark { --mark-ring: CanvasText; --mark-north: CanvasText; --mark-south: CanvasText; }
+  .brand-mark + * { border-left-color: CanvasText; }
 }
 .brand-name {
   font-weight: 700;
@@ -452,7 +535,7 @@ input, textarea, select { font-family: inherit; }
 .btn.danger {
   border-color: color-mix(in oklab, var(--status-overdue) 55%, var(--border));
   background: color-mix(in oklab, var(--status-overdue) 12%, var(--bg-elev));
-  color: var(--status-overdue);
+  color: var(--status-overdue-ink);
   font-weight: 600;
 }
 .btn.danger:hover {
@@ -497,6 +580,8 @@ input, textarea, select { font-family: inherit; }
   border: 1px solid var(--border);
   white-space: nowrap;
 }
+/* Olumlu durum rozeti: durum yeşilinin bulunduğu yüzeye göre okunur tonu. */
+.badge.badge-positive { color: var(--status-done-ink); }
 .badge.dot::before {
   content: "";
   width: 6px; height: 6px;
@@ -517,10 +602,10 @@ input, textarea, select { font-family: inherit; }
   border: 1px solid color-mix(in oklab, currentColor 25%, transparent);
 }
 .status-pill svg { display: block; flex-shrink: 0; }
-.status-todo { color: var(--status-todo); background: color-mix(in oklab, var(--status-todo) 12%, transparent); }
-.status-progress { color: var(--status-progress); background: color-mix(in oklab, var(--status-progress) 12%, transparent); }
-.status-done { color: var(--status-done); background: color-mix(in oklab, var(--status-done) 13%, transparent); }
-.status-overdue { color: var(--status-overdue); background: color-mix(in oklab, var(--status-overdue) 13%, transparent); }
+.status-todo { color: var(--status-todo-ink); background: color-mix(in oklab, var(--status-todo) 12%, transparent); }
+.status-progress { color: var(--status-progress-ink); background: color-mix(in oklab, var(--status-progress) 12%, transparent); }
+.status-done { color: var(--status-done-ink); background: color-mix(in oklab, var(--status-done) 13%, transparent); }
+.status-overdue { color: var(--status-overdue-ink); background: color-mix(in oklab, var(--status-overdue) 13%, transparent); }
 
 /* Avatar boyutları tek merkezde tanımlıdır. Kurumsal fotoğrafın okunabilir
    olması için satır içi avatarlar ölçülü biçimde büyütülmüştür; tablo satırı,
@@ -533,10 +618,11 @@ input, textarea, select { font-family: inherit; }
   font-size: 12px;
   font-weight: 600;
   color: white;
+  /* Kimlik rengi korunur, beyaz baş harfler için koyulaştırılır (AA). */
+  background: color-mix(in oklab, var(--avatar-color, var(--c-blue)) 68%, black);
   letter-spacing: 0.02em;
   flex-shrink: 0;
   border: 1.5px solid var(--bg-elev);
-  background: var(--c-blue);
 }
 .avatar.lg { --avatar-size: 40px; font-size: 14px; }
 .avatar.xl { --avatar-size: 58px; font-size: 19px; }
@@ -561,7 +647,8 @@ img.avatar-photo {
   font-weight: 600;
   border: 1px solid;
   background: color-mix(in oklab, var(--kw-color) 14%, transparent);
-  color: var(--kw-color);
+  /* Veri rengi metin için tema metnine doğru karıştırılır (bkz. colors.js · dataInk). */
+  color: color-mix(in oklab, var(--kw-color) 60%, var(--text));
   border-color: color-mix(in oklab, var(--kw-color) 35%, transparent);
 }
 .theme-light .kw {
@@ -710,7 +797,7 @@ img.avatar-photo {
   align-items: center;
   gap: 4px;
 }
-.k-date.late { color: var(--status-overdue); font-weight: 600; }
+.k-date.late { color: var(--status-overdue-ink); font-weight: 600; }
 
 /* Takvim */
 .content.calendar-content-active { padding-bottom: 16px; }
@@ -796,8 +883,10 @@ img.avatar-photo {
   letter-spacing: -0.01em;
   cursor: pointer;
   appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
-  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
+  background-image:
+    linear-gradient(45deg, transparent calc(50% - 0.8px), var(--text-muted) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px)),
+    linear-gradient(135deg, transparent calc(50% - 0.8px), var(--text-muted) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px));
+  background-position: calc(100% - 15px) 54%, calc(100% - 10px) 54%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
   transition: border-color 0.12s, background 0.12s;
@@ -890,12 +979,13 @@ img.avatar-photo {
   position: relative;
   z-index: 1;
 }
-.cal-cell.weekend .dnum { color: color-mix(in oklab, var(--c-blue) 80%, var(--text)); }
-.cal-cell.holiday .dnum { color: var(--status-overdue); font-weight: 700; }
+.cal-cell.weekend .dnum { color: color-mix(in oklab, var(--c-blue) 62%, var(--text)); }
+.cal-cell.holiday .dnum { color: var(--status-overdue-ink); font-weight: 700; }
 .cal-cell.other .dnum { color: var(--text-dim); }
 .cal-cell.today .dnum {
-  background: var(--accent);
-  color: white;
+  /* Bugün göstergesi vurgu dolgusudur; metni dolguyla eşleşen ön plan tonudur. */
+  background: var(--accent-fill);
+  color: var(--accent-fg);
   display: inline-grid;
   place-items: center;
   width: 22px; height: 22px;
@@ -908,7 +998,7 @@ img.avatar-photo {
   padding: 2px 6px;
   border-radius: 4px;
   background: color-mix(in oklab, var(--ev-color) 18%, transparent);
-  color: var(--ev-color);
+  color: color-mix(in oklab, var(--ev-color) 60%, var(--text));
   border-left: 2px solid var(--ev-color);
   cursor: pointer;
   white-space: nowrap;
@@ -938,6 +1028,8 @@ img.avatar-photo {
 }
 .gantt-bar.done {
   background: color-mix(in oklab, var(--bar-color) 55%, transparent);
+  /* Soluk (tamamlanmış) çubukta etiket tema metnine doğru karıştırılır. */
+  color: color-mix(in oklab, var(--bar-color) 30%, var(--text));
 }
 .gantt-bar.done::after {
   content: "✓";
@@ -1083,25 +1175,37 @@ img.avatar-photo {
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
   position: relative;
+  overflow: hidden;
   transition: border-color 0.12s;
 }
 .stat:hover { border-color: var(--border-strong); }
+/* Gösterge kartının etiketi, kart ve grafik başlıklarıyla aynı dolgun mavi
+   şerittir. Altındaki ince çizgi kartın durum rengini taşır (--stat-color);
+   nötr "Toplam görev" kartında şeridin açık bir tonudur. Bilgi imi şeridin
+   sağ ucundadır. */
 .stat .label {
-  font-size: 12px;
-  color: var(--text-dim);
-  font-weight: 500;
-  letter-spacing: 0.01em;
+  min-height: 40px;
+  padding: 9px 12px 9px 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--header-band-ink);
+  background: var(--header-band-bg);
+  border-bottom: 3px solid var(--stat-color, color-mix(in oklab, white 42%, var(--header-band-bg)));
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
+.stat .label > svg { flex: 0 0 auto; color: var(--header-band-icon); }
+.stat .label .info-btn { margin-left: auto; color: rgb(255 255 255 / 0.8); }
+.stat:hover .label .info-btn { color: #fff; }
 .stat .value {
-  font-size: 28px;
+  padding: 14px 18px 0;
+  font-size: 30px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text);
@@ -1109,12 +1213,13 @@ img.avatar-photo {
   line-height: 1.1;
 }
 .stat .delta {
+  padding: 4px 18px 14px;
   font-size: 12px;
   color: var(--text-dim);
   font-weight: 500;
 }
-.stat .delta.up { color: var(--status-done); }
-.stat .delta.down { color: var(--status-overdue); }
+.stat .delta.up { color: var(--status-done-ink); }
+.stat .delta.down { color: var(--status-overdue-ink); }
 .stat .stat-accent {
   position: absolute;
   top: 18px;
@@ -1435,18 +1540,8 @@ img.avatar-photo {
 }
 .hovercard-trigger { cursor: help; }
 
-/* Köşesinde bilgi düğmesi olan kart. */
+/* Bilgi düğmeli kart: düğme başlık metninin ardındadır (bkz. CardHead). */
 .card, .stat { position: relative; }
-.card-info-corner {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  z-index: 2;
-}
-.stat .card-info-corner { top: 14px; right: 14px; }
-.card-head-wrap {
-  padding-right: 32px; /* Köşe bilgisi için yer */
-}
 
 /* Sütun süzgeci açılırı */
 .col-filter-pop {
@@ -1670,9 +1765,9 @@ img.avatar-photo {
   font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: none;
-  color: var(--text-dim);
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-elev);
+  color: var(--text-muted);
+  border-bottom: 1px solid color-mix(in oklab, black 22%, var(--header-band-bg));
+  background: var(--header-band-bg);
   gap: 6px;
   position: sticky;
   top: 0;
@@ -1707,15 +1802,15 @@ img.avatar-photo {
   text-align: right;
   color: var(--text-muted);
 }
-.gantt-task-row .tr-date.overdue { color: var(--status-overdue); font-weight: 600; }
+.gantt-task-row .tr-date.overdue { color: var(--status-overdue-ink); font-weight: 600; }
 
 .gantt-day-strip {
   display: grid;
   height: 56px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid color-mix(in oklab, black 22%, var(--header-band-bg));
   position: sticky;
   top: 0;
-  background: var(--bg-elev);
+  background: var(--header-band-bg);
   z-index: 5;
   box-sizing: border-box;
 }
@@ -1757,7 +1852,8 @@ img.avatar-photo {
 .gantt-day-cell.holiday {
   background: color-mix(in oklab, var(--status-overdue) 10%, transparent);
 }
-.gantt-day-cell.holiday .dnum { color: var(--status-overdue); }
+/* Başlık şeridi mavi olduğundan tatil günü rengi beyaza doğru açılır. */
+.gantt-day-cell.holiday .dnum { color: color-mix(in oklab, var(--status-overdue) 45%, white); }
 .gantt-day-cell.today .dnum {
   background: var(--accent-fill);
   color: var(--accent-fg);
@@ -1833,7 +1929,9 @@ img.avatar-photo {
   height: 22px;
   top: 8px;
   border-radius: 5px;
-  background: var(--bar-color);
+  /* Veri rengi tanınır kalır, beyaz etiket için koyulaştırılır (AA). İlerleme
+     katmanı bundan da koyudur (bkz. GanttView · WbsGanttView). */
+  background: color-mix(in oklab, var(--bar-color) 74%, black);
   display: flex;
   align-items: center;
   padding: 0 8px;
@@ -1923,9 +2021,9 @@ img.avatar-photo {
   font-size: 12.5px;
   appearance: none;
   background-image:
-    linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
-    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
-  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+    linear-gradient(45deg, transparent calc(50% - 0.8px), var(--text-muted) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px)),
+    linear-gradient(135deg, transparent calc(50% - 0.8px), var(--text-muted) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px));
+  background-position: calc(100% - 15px) 54%, calc(100% - 10px) 54%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
 }
@@ -2303,12 +2401,15 @@ img.avatar-photo {
 }
 
 /* Gantt özet görevleri ve sütun anahtarları */
+/* Özet (rollup) çubuğu göstergedeki gibi nötr metin tonundadır: kullanıcı
+   vurgusunu izlemez, böylece turuncu ya da gül vurgu kritik yol ve kilometre
+   taşı kırmızısıyla karışmaz. */
 .gantt-summary-bar {
   position: absolute;
   height: 14px;
   top: 12px;
-  background: color-mix(in oklab, var(--accent) 20%, var(--bg-elev-2));
-  border: 1px solid color-mix(in oklab, var(--accent) 42%, transparent);
+  background: color-mix(in oklab, var(--text) 14%, var(--bg-elev-2));
+  border: 1px solid color-mix(in oklab, var(--text) 40%, transparent);
   border-radius: 3px;
   z-index: 2;
   pointer-events: none;
@@ -2319,7 +2420,7 @@ img.avatar-photo {
   position: absolute;
   bottom: -5px;
   width: 0; height: 0;
-  border-top: 6px solid color-mix(in oklab, var(--accent) 60%, var(--bg));
+  border-top: 6px solid color-mix(in oklab, var(--text) 62%, var(--bg));
 }
 .gantt-summary-bar::before { left: 0; border-right: 6px solid transparent; }
 .gantt-summary-bar::after { right: 0; border-left: 6px solid transparent; }
@@ -2327,7 +2428,7 @@ img.avatar-photo {
   position: absolute;
   top: 3px; bottom: 3px;
   left: 0;
-  background: var(--accent);
+  background: color-mix(in oklab, var(--text) 78%, var(--bg));
   border-radius: 2px;
 }
 .gantt-summary-row {
@@ -2383,16 +2484,16 @@ img.avatar-photo {
 .gantt-cols-pop label input { accent-color: var(--accent); }
 
 /* Etiket ve tablo hücresindeki satır içi durum rozeti */
-.status-pill.status-todo { color: var(--status-todo); background: color-mix(in oklab, var(--status-todo) 14%, transparent); }
+.status-pill.status-todo { color: var(--status-todo-ink); background: color-mix(in oklab, var(--status-todo) 14%, transparent); }
 .status-pill.status-progress { color: var(--status-progress-ink, var(--status-progress)); background: color-mix(in oklab, var(--status-progress) 14%, transparent); }
 .status-pill.status-done { color: var(--status-done-ink, var(--status-done)); background: color-mix(in oklab, var(--status-done) 16%, transparent); }
-.status-pill.status-overdue { color: var(--status-overdue); background: color-mix(in oklab, var(--status-overdue) 16%, transparent); }
+.status-pill.status-overdue { color: var(--status-overdue-ink); background: color-mix(in oklab, var(--status-overdue) 16%, transparent); }
 
 /* Bölümlü denetim çekmece ve listede durum metni yardımcısı */
-.status-text-todo { color: var(--status-todo); }
-.status-text-progress { color: var(--status-progress); }
-.status-text-done { color: var(--status-done); }
-.status-text-overdue { color: var(--status-overdue); }
+.status-text-todo { color: var(--status-todo-ink); }
+.status-text-progress { color: var(--status-progress-ink); }
+.status-text-done { color: var(--status-done-ink); }
+.status-text-overdue { color: var(--status-overdue-ink); }
 
 /* Portföy risk kartları */
 .rag-grid {
@@ -2437,9 +2538,9 @@ img.avatar-photo {
   font-variant-numeric: tabular-nums;
   border: 1px solid currentColor;
 }
-.rag-tag.green { color: var(--status-done); background: color-mix(in oklab, var(--status-done) 14%, transparent); }
+.rag-tag.green { color: var(--status-done-ink); background: color-mix(in oklab, var(--status-done) 14%, transparent); }
 .rag-tag.amber { color: var(--c-amber); background: color-mix(in oklab, var(--c-amber) 14%, transparent); }
-.rag-tag.red { color: var(--status-overdue); background: color-mix(in oklab, var(--status-overdue) 14%, transparent); }
+.rag-tag.red { color: var(--status-overdue-ink); background: color-mix(in oklab, var(--status-overdue) 14%, transparent); }
 
 /* Küçük gösterge kartı */
 .mini-kpi { padding: 16px 18px; }
@@ -2498,8 +2599,8 @@ img.avatar-photo {
   color: var(--text-dim);
   display: flex; align-items: center; gap: 4px;
 }
-.eva-threshold .up { color: var(--status-done); }
-.eva-threshold .down { color: var(--status-overdue); }
+.eva-threshold .up { color: var(--status-done-ink); }
+.eva-threshold .down { color: var(--status-overdue-ink); }
 
 .velocity-bars {
   display: grid;
@@ -2810,7 +2911,8 @@ img.avatar-photo {
   width: 26px;
   height: 26px;
   border-radius: 99px;
-  color: #fff;
+  background: var(--swatch-fill);
+  color: var(--swatch-fg);
 }
 .swatch-name {
   font-size: 11.5px;
@@ -2932,9 +3034,9 @@ body.no-emblem .hept-contour { display: none; }
   cursor: pointer;
   min-width: 150px;
   background-image:
-    linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
-    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
-  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+    linear-gradient(45deg, transparent calc(50% - 0.8px), var(--text-muted) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px)),
+    linear-gradient(135deg, transparent calc(50% - 0.8px), var(--text-muted) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px));
+  background-position: calc(100% - 16px) 54%, calc(100% - 11px) 54%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
   transition: border-color 0.12s;

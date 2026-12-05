@@ -23,27 +23,75 @@ import { mergeTweakPreferences, TWEAK_DEFAULTS } from './tweaks-defaults.js';
 
 export const TWEAKS_STORAGE_KEY = 'mergen_rota_tweaks_v1';
 
-// Vurgu ön ayarlarının SAKLANAN değerleri değişmez. Her ön ayar için,
-// kontrast güvenli türetilmiş tonlar burada tanımlanır:
-//   fill    — dolgulu yüzeyler (birincil düğme, seçili bölüm); `fg` ile en az 4.5:1.
-//   inkLight/inkDark — açık ve koyu yüzeylerde vurgu renginde METİN için 4.5:1 tonu.
-// Göstergelerde (seçim çubuğu, odak halkası) vurgunun kendisi kullanılır.
-export const ACCENT_PRESETS = {
-  '#3b82f6': { fg: 'white', fill: '#2563eb', inkLight: '#1d4ed8', inkDark: '#60a5fa' },
-  '#8b5cf6': { fg: 'white', fill: '#7c3aed', inkLight: '#6d28d9', inkDark: '#a78bfa' },
-  '#f43f5e': { fg: 'white', fill: '#e11d48', inkLight: '#be123c', inkDark: '#fb7185' },
-  '#10b981': { fg: 'white', fill: '#047857', inkLight: '#047857', inkDark: '#34d399' },
-  '#f59e0b': { fg: '#1c1400', fill: '#f59e0b', inkLight: '#92400e', inkDark: '#fbbf24' },
-  '#0ea5e9': { fg: 'white', fill: '#0369a1', inkLight: '#0369a1', inkDark: '#38bdf8' }
-};
+// ── Vurgu aileleri ────────────────────────────────────────────────────
+// Kullanıcı bir RENK AİLESİ seçer; açık ve koyu yüzeyler için ayrı ayrı
+// ayarlanmış işlevsel tonlar bu tek katalogdan gelir. Saklanan değer (`value`)
+// tercih biçimini değiştirmemek için onaltılık renk olarak kalır: Mavi, Mor,
+// Gül ve Kehribar önceki sürümlerin saklanan değerleriyle aynıdır, dolayısıyla
+// kayıtlı seçimler kendiliğinden yeni aileye eşlenir.
+//   fill — birincil düğme, seçili dolgu ve ince göstergeler (yüzeyde ≥ 3:1).
+//   fg   — dolgu üzerindeki metin ve simge (dolguya karşı ≥ 4.5:1).
+//   ink  — vurgu renginde metin, bağlantı, etkin simge ve odak halkası;
+//          zemin, üzerine gelme ve seçim tonu üzerinde ≥ 4.5:1.
+// Ayarlar sayfası yalnızca ACCENT_FAMILIES listesini gösterir.
+export const ACCENT_FAMILIES = [
+  { value: '#ff5620', name: 'Kurumsal Turuncu',
+    light: { fill: '#c2411c', fg: '#ffffff', ink: '#a33718' },
+    dark: { fill: '#ff885e', fg: '#14161c', ink: '#ff9a76' } },
+  { value: '#3b82f6', name: 'Mavi',
+    light: { fill: '#1d4ed8', fg: '#ffffff', ink: '#1d4ed8' },
+    dark: { fill: '#60a5fa', fg: '#14161c', ink: '#84b9fb' } },
+  { value: '#077780', name: 'Petrol Mavisi',
+    light: { fill: '#077780', fg: '#ffffff', ink: '#06666e' },
+    dark: { fill: '#4dc5cb', fg: '#14161c', ink: '#5fcdd2' } },
+  { value: '#f59e0b', name: 'Kehribar',
+    light: { fill: '#a16207', fg: '#ffffff', ink: '#875206' },
+    dark: { fill: '#fbbf24', fg: '#14161c', ink: '#fbbf24' } },
+  { value: '#8b5cf6', name: 'Mor',
+    light: { fill: '#6d28d9', fg: '#ffffff', ink: '#6d28d9' },
+    dark: { fill: '#a78bfa', fg: '#14161c', ink: '#bea9fb' } },
+  { value: '#f43f5e', name: 'Gül',
+    light: { fill: '#9d3565', fg: '#ffffff', ink: '#9d3565' },
+    dark: { fill: '#f08ab5', fg: '#14161c', ink: '#f29abf' } }
+];
 
-/** Saklanan özel renkleri korur ve ön plan ile dolgu tonlarını okunur tutar. */
+// Artık listelenmeyen önceki ön ayarlar: saklanmışsa aynı özenle çizilir ve
+// Ayarlar'da "önceki seçim" olarak tanınır; kullanıcının seçimi sıfırlanmaz.
+export const LEGACY_ACCENT_FAMILIES = [
+  { value: '#10b981', name: 'Zümrüt',
+    light: { fill: '#047857', fg: '#ffffff', ink: '#046c4e' },
+    dark: { fill: '#34d399', fg: '#14161c', ink: '#34d399' } },
+  { value: '#0ea5e9', name: 'Camgöbeği',
+    light: { fill: '#0369a1', fg: '#ffffff', ink: '#036397' },
+    dark: { fill: '#38bdf8', fg: '#14161c', ink: '#40c0f8' } }
+];
+
+/** Saklanan değer → { light, dark } ton eşlemesi (açılış betiğine gömülür). */
+export const ACCENT_PRESETS = Object.fromEntries([...ACCENT_FAMILIES, ...LEGACY_ACCENT_FAMILIES]
+  .map(({ value, light, dark }) => [value, { light, dark }]));
+
+/** Saklanan değeri katalogdaki aileye eşler; özel renkler için null döner. */
+export function accentFamilyFor(value) {
+  const hex = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return [...ACCENT_FAMILIES, ...LEGACY_ACCENT_FAMILIES].find((family) => family.value === hex) || null;
+}
+
+/**
+ * Seçili ailenin açık ve koyu yüzey tonlarını kök değişkenlere yazar.
+ *
+ * Hangi tonun kullanılacağına CSS karar verir (globals.css): tema sınıfı ve
+ * kenar çubuğu gibi koyu "adalar" kendi yüzeylerine uygun tonu seçer. Bu
+ * nedenle tema değişince yeniden hesaplama gerekmez ve aile korunur.
+ *
+ * Katalogda olmayan (özel) renkler korunur: tonlar burada, yüzeylere karşı
+ * WCAG karşıtlığı sağlanana kadar koyulaştırılarak/açılarak türetilir.
+ * İşlev açılış betiğine metin olarak gömüldüğü için dış yardımcı kullanmaz.
+ */
 export function applyAccent(style, value, presets, defaultAccent) {
   const hex = typeof value === 'string' ? value.trim().toLowerCase() : '';
   const accent = /^#[0-9a-f]{6}$/.test(hex) ? hex
     : /^#[0-9a-f]{3}$/.test(hex) ? '#' + [...hex.slice(1)].map((digit) => digit.repeat(2)).join('')
     : defaultAccent;
-  const preset = presets[accent];
 
   function luminance(rgb) {
     const [red, green, blue] = rgb.map((channel) => {
@@ -53,35 +101,37 @@ export function applyAccent(style, value, presets, defaultAccent) {
     return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
   }
 
-  function accessibleInk(rgb, background, endpoint) {
-    const base = luminance(background);
-    for (let step = 0; step <= 20; step++) {
-      const candidate = rgb.map((channel) => Math.round(channel + (endpoint - channel) * step / 20));
+  // Rengi uç noktaya (0 siyah, 255 beyaz) doğru adım adım kaydırır; verilen
+  // bütün yüzeylere karşı hedef karşıtlığa ulaşan ilk tonu döndürür.
+  function accessibleTone(rgb, backgrounds, endpoint, target) {
+    for (let step = 0; step <= 40; step++) {
+      const candidate = rgb.map((channel) => Math.round(channel + (endpoint - channel) * step / 40));
       const light = luminance(candidate);
-      if ((Math.max(light, base) + 0.05) / (Math.min(light, base) + 0.05) >= 4.5) {
-        return '#' + candidate.map((channel) => channel.toString(16).padStart(2, '0')).join('');
-      }
+      const passes = backgrounds.every((background) => {
+        const base = luminance(background);
+        return (Math.max(light, base) + 0.05) / (Math.min(light, base) + 0.05) >= target;
+      });
+      if (passes) return '#' + candidate.map((channel) => channel.toString(16).padStart(2, '0')).join('');
     }
+    return endpoint ? '#ffffff' : '#000000';
   }
 
-  let tones = preset;
+  let tones = presets[accent];
   if (!tones) {
     const rgb = accent.slice(1).match(/../g).map((channel) => parseInt(channel, 16));
+    // Açık yüzeyler: beyaz kart ve seçim tonlu en koyu açık zemin.
+    const lightInk = accessibleTone(rgb, [[255, 255, 255], [223, 229, 239]], 0, 4.6);
+    // Koyu yüzeyler: üzerine gelinmiş koyu satır ve lacivert kenar çubuğu.
+    const darkInk = accessibleTone(rgb, [[42, 50, 64], [10, 29, 76]], 255, 4.6);
     tones = {
-      fg: 'white',
-      fill: accessibleInk(rgb, [255, 255, 255], 0),
-      inkLight: accessibleInk(rgb, [223, 229, 239], 0),
-      inkDark: accessibleInk(rgb, [42, 50, 64], 255)
+      light: { fill: accessibleTone(rgb, [[255, 255, 255]], 0, 4.6), fg: '#ffffff', ink: lightInk },
+      dark: { fill: darkInk, fg: '#14161c', ink: darkInk }
     };
   }
-  style.setProperty('--accent', accent);
-  style.setProperty('--accent-strong', tones.fill);
-  style.setProperty('--accent-soft', accent + '20');
-  style.setProperty('--accent-fg', tones.fg);
-  style.setProperty('--accent-fill', tones.fill);
-  style.setProperty('--accent-ink-light', tones.inkLight);
-  style.setProperty('--accent-ink-dark', tones.inkDark);
-  style.setProperty('--accent-indicator-dark', preset ? accent : tones.inkDark);
+  style.setProperty('--accent-base', accent);
+  for (const mode of ['light', 'dark']) {
+    for (const role of ['fill', 'fg', 'ink']) style.setProperty(`--accent-${mode}-${role}`, tones[mode][role]);
+  }
 }
 
 /** Gövde sınıflarını saklanan tercihlerden türetir. */

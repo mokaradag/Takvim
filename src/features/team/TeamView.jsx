@@ -237,9 +237,9 @@ export function TeamView() {
        başlığı aşağı kaydırırken de görünür kalır. */
     <div className="team-page col">
       <div className="card team-directory-card">
-        <div className="row" style={{ justifyContent: 'space-between', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <div className="row band-head" style={{ justifyContent: 'space-between', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <div className="col" style={{ gap: 4 }}>
-            <div style={{ fontSize: 18, fontWeight: 750 }}>Kurumsal ekip dizini</div>
+            <div className="band-title">Kurumsal ekip dizini</div>
             <div className="muted" style={{ maxWidth: 820, lineHeight: 1.55 }}>
               Personel, direktörlük → müdürlük → birim düzeninde gezilir. Buradaki seçimler tablo başlığı filtreleriyle aynı durumu paylaşır; birinde yapılan değişiklik diğerine anında yansır.
             </div>

@@ -249,7 +249,9 @@ test('Ayarlar\'daki açılış sayfası seçenekleri gezinmede gerçekten bulunu
 });
 
 test('vurgu rengi kataloğu Türkçe "Kehribar" adını kullanır', () => {
-  const source = read('src/features/settings/SettingsView.jsx');
-  assert.match(source, /\['#f59e0b', 'Kehribar'\]/);
+  // Katalog tweaksBootstrap.js içindedir; Ayarlar adları oradan okur.
+  const source = read('src/lib/tweaksBootstrap.js');
+  assert.match(source, /\{ value: '#f59e0b', name: 'Kehribar',/);
   assert.equal(source.includes("'Amber'"), false, 'İngilizce ad kalmamalıdır');
+  assert.equal(read('src/features/settings/SettingsView.jsx').includes("'Amber'"), false);
 });

@@ -33,9 +33,6 @@
   --text: oklch(97.5% 0.004 262);
   --text-muted: oklch(86% 0.018 262);
   --text-dim: oklch(77% 0.024 262);
-  --accent-ink: var(--accent-ink-dark);
-  --accent-indicator: var(--accent-indicator-dark, var(--accent));
-  --focus-ring: var(--accent-ink-dark);
   color-scheme: dark;
   min-height: 0;
   height: 100%;
@@ -167,33 +164,48 @@ body.high-contrast .sidebar {
   padding: 8px var(--rail-pad) 10px;
   border-top: 1px solid var(--border);
 }
+/* Gezinme satırı: sakin yazı ağırlığı, ince çizgili simge, 6px köşe.
+   Etiket 13.5px / 400, seçili sayfa 600; simgeler 18px ve 1.6px çizgidir. */
 .sidebar .nav-item {
   position: relative;
   min-height: 36px;
   gap: 12px;
   margin-bottom: 2px;
   padding: 8px 10px 8px var(--rail-inset);
-  border-radius: var(--r-md);
+  border-radius: 6px;
   overflow: hidden;
   white-space: nowrap;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: 0.005em;
 }
-.sidebar .nav-icon { width: var(--nav-icon); height: var(--nav-icon); color: var(--text-dim); }
-.sidebar .nav-item:hover { background: var(--bg-hover); color: var(--text); }
+.sidebar .nav-icon { width: var(--nav-icon); height: var(--nav-icon); color: var(--text-dim); stroke-width: 1.6; }
+.sidebar .nav-item:hover { background: color-mix(in srgb, white 7%, transparent); color: var(--text); }
 .sidebar .nav-item:hover .nav-icon { color: var(--text); }
-/* Seçili sayfa: vurgu tonlu zemin + vurgu renkli sol gösterge + kalın etiket.
-   Durum yalnızca renge dayanmaz; etiket metni her vurguda kontrast güvenlidir. */
+/* Seçili sayfa: vurgu ailesinin koyu yüzey tonuyla hafif zemin, ince ve
+   yuvarlatılmış sol gösterge, vurgu renkli simge ve yarı kalın etiket.
+   Durum yalnızca renge dayanmaz (gösterge + yazı ağırlığı + aria-current). */
 .sidebar .nav-item.active {
-  background: color-mix(in oklab, var(--accent) 20%, transparent);
+  background: var(--accent-soft);
   color: var(--text);
-  font-weight: 650;
-  box-shadow: inset 3px 0 0 var(--accent-indicator);
+  font-weight: 600;
+}
+.sidebar .nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent-indicator);
 }
 .sidebar .nav-item.active .nav-icon { color: var(--accent-ink); }
 .sidebar .nav-item:focus-visible { outline-offset: -2px; }
 .nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sidebar .nav-count { color: var(--text-dim); }
+.sidebar .nav-count { color: var(--text-dim); font-size: 11px; font-weight: 400; }
 
 .sidebar-footer {
   flex: 0 0 auto;
@@ -354,11 +366,14 @@ body.high-contrast .sidebar {
   .app, .sidebar, .sidebar-mode-toggle button { transition: none; }
 }
 
-.sidebar .brand-mark {
-  background: color-mix(in oklab, white 10%, var(--topbar-bg));
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.32);
+/* Kenar çubuğu mavi adadır: amblem beyaz, kuzey ucu lacivert üzerinde okunan
+   turuncu. */
+.sidebar .brand-mark,
+.app-boot .brand-mark {
+  --mark-ring: #fff;
+  --mark-north: #ff7a4d;
+  --mark-south: #fff;
 }
-.sidebar .brand-mark::after { display: none; }
 /* Ürün adının ikinci sözcüğü kurumsal destek turuncusudur: mavi üzerinde
    4.5:1 karşıtlık sağlar ve turuncu alanı çok küçük tutar. */
 .sidebar .brand-name .brand-accent { color: var(--brand-orange-support); }
@@ -531,7 +546,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 4px 6px;
+  gap: 4px 2px;
   margin-left: auto;
   min-width: 0;
   max-width: 100%;
@@ -551,9 +566,77 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 }
 .topbar .btn { background: var(--bg-elev); border-color: var(--border-strong); color: var(--text); }
 .topbar .btn:hover { background: var(--bg-hover); border-color: var(--control-border-hover); }
+/* Üst çubuk araçları (Bilgin, bildirimler, yenileme, dışa aktarma) tek ve
+   sakin bir simge dilini paylaşır: dinlenmede çerçeve, zemin ve gölge yoktur;
+   üzerine gelince yarı saydam beyaz yüzey, basılı/açıkken biraz daha belirgin
+   yüzey, klavye odağında beyaz halka. Görsel simge 18px / 1.6px çizgidir;
+   dokunma hedefi 36px'tir. Metin etiketleri yalnız ekran okuyucuya kalır;
+   tam açıklama araç ipucundadır. */
+.topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 36px;
+  width: auto;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  box-shadow: none;
+  color: rgb(255 255 255 / 0.88);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: none;
+  transition: background-color .12s ease, color .12s ease;
+}
+.topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control):hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+.topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control):active:not(:disabled),
+.topbar :is(.schedule-request-toggle, .topbar-tool)[aria-expanded="true"],
+.topbar .export-menu[open] > .topbar-tool {
+  background: rgb(255 255 255 / 0.18);
+  color: #fff;
+}
+.topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+.topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control) svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.6;
+}
+.topbar .topbar-tool-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.topbar .schedule-request-badge { top: 3px; right: 2px; border-color: var(--topbar-bg); }
+.topbar .schedule-action-dot { bottom: 7px; right: 7px; background: #fff; }
+.topbar .data-refresh-control.is-error { color: color-mix(in oklab, var(--status-overdue) 35%, white); }
+.topbar .data-refresh-control:disabled { cursor: wait; opacity: 1; }
 .topbar .icon-btn { color: var(--text-muted); }
 .topbar .icon-btn:hover { color: var(--text); background: var(--bg-hover); border-color: var(--border); }
-.topbar .info-btn { color: var(--text-muted); }
+.topbar .info-btn { width: 36px; height: 36px; border-radius: var(--r-md); color: rgb(255 255 255 / 0.88); }
+.topbar .info-btn:hover { color: #fff; background: rgb(255 255 255 / 0.12); border-color: transparent; }
+.topbar .info-btn > svg { width: 18px; height: 18px; stroke-width: 1.6; }
 /* Kurum logosu: en sağda, ince ayraçla işlevsel denetimlerden ayrılır. */
 .topbar-company-logo {
   flex: 0 0 auto;
@@ -675,7 +758,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--status-overdue);
+  color: var(--status-overdue-ink);
   font-size: 12.5px;
 }
 .persistence-status-head strong { flex: 1; }
@@ -820,7 +903,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   border: 1px solid color-mix(in oklab, var(--status-overdue) 45%, var(--border));
   border-radius: var(--r-sm, 6px);
   background: color-mix(in oklab, var(--status-overdue) 8%, var(--bg-elev));
-  color: var(--status-overdue);
+  color: var(--status-overdue-ink);
   font-size: 11.5px;
   line-height: 1.45;
 }

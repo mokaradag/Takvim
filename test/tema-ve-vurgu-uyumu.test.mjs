@@ -5,7 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import postcss from 'postcss';
-import { ACCENT_PRESETS, applyAccent, TWEAKS_BOOTSTRAP_SCRIPT } from '../src/lib/tweaksBootstrap.js';
+import {
+  ACCENT_FAMILIES, ACCENT_PRESETS, LEGACY_ACCENT_FAMILIES, accentFamilyFor, applyAccent, TWEAKS_BOOTSTRAP_SCRIPT
+} from '../src/lib/tweaksBootstrap.js';
+import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
 
 // Tema ve vurgu uyumu: kurumsal renk katmanları ile kullanıcı vurgusunun
 // türetilmiş tonları, GERÇEK CSS belirteçlerinden okunur ve WCAG 2.2 kontrast
@@ -98,9 +101,18 @@ const light = themeBlock('light');
 const brandBlue = parseColor(token(rootBlock, '--brand-blue'));
 const WHITE = parseColor('#ffffff');
 
-function accentPresets() {
-  return Object.entries(ACCENT_PRESETS).map(([accent, tones]) => ({ accent, ...tones }));
+// Vurgu türetme blokları: tema sınıfları (ve koyu ada olan kenar çubuğu) kök
+// değişkenlerden işlevsel --accent* belirteçlerini seçer.
+function accentBlock(selectorHead) {
+  const start = globals.indexOf(selectorHead);
+  assert.ok(start >= 0, `${selectorHead} vurgu bloğu bulunmalı`);
+  return globals.slice(start, globals.indexOf('\n}', start));
 }
+const lightAccent = accentBlock('.theme-light,\n.theme-light .chrome-popover {\n  --accent:');
+const darkAccent = accentBlock('.theme-dark,\n.theme-dark .chrome-popover,\n.sidebar {');
+
+/** Listelenen altı aile ve saklanmış olabilecek önceki ön ayarlar. */
+const ALL_FAMILIES = [...ACCENT_FAMILIES, ...LEGACY_ACCENT_FAMILIES];
 
 test('kurumsal sabit renkler belirteç olarak tanımlıdır ve kullanıcı vurgusundan bağımsızdır', () => {
   assert.equal(token(rootBlock, '--brand-blue'), '#003087');
@@ -118,25 +130,45 @@ test('kurumsal sabit renkler belirteç olarak tanımlıdır ve kullanıcı vurgu
   assert.doesNotMatch(shellCss.match(/\n\.topbar \{[^}]*\}/s)[0], /--accent\b(?!-)/);
 });
 
-test('altı vurgu ön ayarının saklanan değerleri korunur ve her biri için türetilmiş ton vardır', () => {
-  const settings = read('src/features/settings/SettingsView.jsx');
-  const stored = [...settings.matchAll(/\['(#[0-9a-f]{6})', '([^']+)'\]/g)].map(([, hex, label]) => [hex, label]);
-  assert.deepEqual(stored, [
-    ['#3b82f6', 'Mavi'], ['#8b5cf6', 'Mor'], ['#f43f5e', 'Gül'],
-    ['#10b981', 'Zümrüt'], ['#f59e0b', 'Kehribar'], ['#0ea5e9', 'Camgöbeği']
+test('altı vurgu ailesi kurumsal turuncuyla başlar; önceki ön ayarlar korunur ve her aileye iki tema tonu vardır', () => {
+  assert.deepEqual(ACCENT_FAMILIES.map(({ value, name }) => [value, name]), [
+    ['#ff5620', 'Kurumsal Turuncu'], ['#3b82f6', 'Mavi'], ['#077780', 'Petrol Mavisi'],
+    ['#f59e0b', 'Kehribar'], ['#8b5cf6', 'Mor'], ['#f43f5e', 'Gül']
   ]);
-  assert.deepEqual(accentPresets().map((preset) => preset.accent), stored.map(([hex]) => hex));
+  assert.equal(TWEAK_DEFAULTS.accent, ACCENT_FAMILIES[0].value, 'varsayılan vurgu kurumsal turuncudur');
+  // Önceki sürümlerde saklanan Zümrüt ve Camgöbeği sıfırlanmaz; aynı özenle çizilir.
+  assert.deepEqual(LEGACY_ACCENT_FAMILIES.map(({ value, name }) => [value, name]), [['#10b981', 'Zümrüt'], ['#0ea5e9', 'Camgöbeği']]);
+  assert.equal(accentFamilyFor(' #10B981 ')?.name, 'Zümrüt');
+  assert.equal(accentFamilyFor('#123456'), null);
+  for (const family of ALL_FAMILIES) {
+    for (const mode of ['light', 'dark']) {
+      for (const role of ['fill', 'fg', 'ink']) assert.match(family[mode][role], /^#[0-9a-f]{6}$/, `${family.name} ${mode}.${role}`);
+    }
+  }
+  // Ayarlar yalnız listelenen aileleri gösterir; katalog tek kaynaktır.
+  const settings = read('src/features/settings/SettingsView.jsx');
+  assert.match(settings, /ACCENT_FAMILIES\.map\(/);
+  // Kök yalnız ham değeri ve tema tonlarını taşır; --accent'i CSS türetir.
   const properties = new Map();
-  applyAccent({ setProperty: (name, value) => properties.set(name, value) }, '#3B82F6', ACCENT_PRESETS, '#3b82f6');
-  assert.equal(properties.get('--accent'), '#3b82f6');
-  assert.equal(properties.get('--accent-fill'), ACCENT_PRESETS['#3b82f6'].fill);
+  applyAccent({ setProperty: (name, value) => properties.set(name, value) }, '#3B82F6', ACCENT_PRESETS, TWEAK_DEFAULTS.accent);
+  assert.equal(properties.get('--accent-base'), '#3b82f6');
+  assert.equal(properties.get('--accent-light-fill'), ACCENT_PRESETS['#3b82f6'].light.fill);
+  assert.equal(properties.get('--accent-dark-ink'), ACCENT_PRESETS['#3b82f6'].dark.ink);
+  assert.equal(properties.has('--accent'), false);
+  assert.equal(token(rootBlock, '--accent-base'), TWEAK_DEFAULTS.accent);
 });
 
-test('vurgu dolgusundaki metin her ön ayarda en az 4.5:1 kontrast sağlar', () => {
-  for (const preset of accentPresets()) {
-    const ratio = contrast(parseColor(preset.fg), parseColor(preset.fill));
-    assert.ok(ratio >= 4.5, `${preset.accent}: dolgu metni ${ratio.toFixed(2)}:1`);
+test('vurgu dolgusundaki metin her ailede ve iki temada da en az 4.5:1 kontrast sağlar', () => {
+  for (const family of ALL_FAMILIES) {
+    for (const mode of ['light', 'dark']) {
+      const ratio = contrast(parseColor(family[mode].fg), parseColor(family[mode].fill));
+      assert.ok(ratio >= 4.5, `${family.name} ${mode}: dolgu metni ${ratio.toFixed(2)}:1`);
+    }
   }
+  assert.equal(token(lightAccent, '--accent-fill'), 'var(--accent-light-fill)');
+  assert.equal(token(lightAccent, '--accent-fg'), 'var(--accent-light-fg)');
+  assert.equal(token(darkAccent, '--accent-fill'), 'var(--accent-dark-fill)');
+  assert.equal(token(darkAccent, '--accent-fg'), 'var(--accent-dark-fg)');
 });
 
 test('vurgu rengindeki metin açık ve koyu temanın zemin ve kart yüzeylerinde en az 4.5:1 okunur', () => {
@@ -144,40 +176,39 @@ test('vurgu rengindeki metin açık ve koyu temanın zemin ve kart yüzeylerinde
     light: [token(light, '--bg'), token(light, '--bg-elev')].map(parseColor),
     dark: [token(dark, '--bg'), token(dark, '--bg-elev')].map(parseColor)
   };
-  for (const preset of accentPresets()) {
-    for (const surface of surfaces.light) {
-      const ratio = contrast(parseColor(preset.inkLight), surface);
-      assert.ok(ratio >= 4.5, `${preset.accent}: açık tema metni ${ratio.toFixed(2)}:1`);
-    }
-    for (const surface of surfaces.dark) {
-      const ratio = contrast(parseColor(preset.inkDark), surface);
-      assert.ok(ratio >= 4.5, `${preset.accent}: koyu tema metni ${ratio.toFixed(2)}:1`);
+  for (const family of ALL_FAMILIES) {
+    for (const mode of ['light', 'dark']) {
+      for (const surface of surfaces[mode]) {
+        const ratio = contrast(parseColor(family[mode].ink), surface);
+        assert.ok(ratio >= 4.5, `${family.name} ${mode}: metin ${ratio.toFixed(2)}:1`);
+      }
     }
   }
-  assert.equal(token(light, '--accent-ink'), 'var(--accent-ink-light)');
-  assert.equal(token(dark, '--accent-ink'), 'var(--accent-ink-dark)');
+  assert.equal(token(lightAccent, '--accent-ink'), 'var(--accent-light-ink)');
+  assert.equal(token(darkAccent, '--accent-ink'), 'var(--accent-dark-ink)');
 });
 
-test('kenar çubuğu göstergeleri iki temada da her vurguyla en az 3:1, etkin metin 4.5:1 ayrışır', () => {
-  assert.match(shellCss, /\.sidebar \{[^}]*--accent-ink: var\(--accent-ink-dark\);[^}]*--accent-indicator: var\(--accent-indicator-dark, var\(--accent\)\);/s);
+test('kenar çubuğu koyu ada tonlarını kullanır; göstergesi her vurguyla en az 3:1, etkin metni 4.5:1 ayrışır', () => {
+  // Kenar çubuğu iki temada da lacivert bir adadır; koyu tema tonlarını devralır.
+  assert.equal(token(darkAccent, '--accent-indicator'), 'var(--accent-dark-fill)');
   for (const block of [dark, light]) {
     const sidebar = parseColor(token(block, '--sidebar-bg'));
-    for (const preset of accentPresets()) {
-      const indicator = contrast(parseColor(preset.accent), sidebar);
-      const ink = contrast(parseColor(preset.inkDark), sidebar);
-      assert.ok(indicator >= 3, `${preset.accent}: kenar göstergesi ${indicator.toFixed(2)}:1`);
-      assert.ok(ink >= 4.5, `${preset.accent}: kenar etkin simgesi ${ink.toFixed(2)}:1`);
+    for (const family of ALL_FAMILIES) {
+      const indicator = contrast(parseColor(family.dark.fill), sidebar);
+      const ink = contrast(parseColor(family.dark.ink), sidebar);
+      assert.ok(indicator >= 3, `${family.name}: kenar göstergesi ${indicator.toFixed(2)}:1`);
+      assert.ok(ink >= 4.5, `${family.name}: kenar etkin simgesi ${ink.toFixed(2)}:1`);
     }
   }
 });
 
-test('açık temada seçim göstergesi ve form kenarlığı kart yüzeyinde en az 3:1 ayrışır', () => {
+test('seçim göstergesi ve form kenarlığı iki temada da kart yüzeyinde en az 3:1 ayrışır', () => {
   const lightCard = parseColor(token(light, '--bg-elev'));
   const darkCard = parseColor(token(dark, '--bg-elev'));
-  assert.equal(token(light, '--accent-indicator'), 'var(--accent-ink-light)');
-  for (const preset of accentPresets()) {
-    assert.ok(contrast(parseColor(preset.inkLight), lightCard) >= 3, `${preset.accent}: açık tema göstergesi`);
-    assert.ok(contrast(parseColor(preset.accent), darkCard) >= 3, `${preset.accent}: koyu tema göstergesi`);
+  assert.equal(token(lightAccent, '--accent-indicator'), 'var(--accent-light-fill)');
+  for (const family of ALL_FAMILIES) {
+    assert.ok(contrast(parseColor(family.light.fill), lightCard) >= 3, `${family.name}: açık tema göstergesi`);
+    assert.ok(contrast(parseColor(family.dark.fill), darkCard) >= 3, `${family.name}: koyu tema göstergesi`);
   }
   assert.ok(contrast(parseColor(token(light, '--control-border')), lightCard) >= 3, 'açık tema form kenarlığı');
   assert.ok(contrast(parseColor(token(dark, '--control-border')), darkCard) >= 3, 'koyu tema form kenarlığı');
@@ -210,19 +241,24 @@ test('tablo başlığındaki "tümünü seç" kutusu beyaz delik bırakmaz; kena
   }
 });
 
-test('kart başlık şeridi hafif kurumsal tondadır; başlık metni iki temada da en az 4.5:1 okunur', () => {
-  // Açık tema: lacivert başlık metni, kart yüzeyine %6 karışmış mavi şerit üzerinde.
-  assert.match(token(light, '--header-band-bg'), /^color-mix\(in oklab, var\(--brand-blue\) 6%, var\(--bg-elev\)\)$/);
-  assert.equal(token(light, '--header-band-ink'), 'var(--brand-blue)');
-  const lightBand = mixOklab(brandBlue, parseColor(token(light, '--bg-elev')), 0.06);
-  assert.ok(contrast(brandBlue, lightBand) >= 4.5, `açık tema kart başlığı ${contrast(brandBlue, lightBand).toFixed(2)}:1`);
-  assert.ok(contrast(parseColor(token(light, '--text-dim')), lightBand) >= 4.5, 'açık tema alt başlık');
-  // Koyu tema: tema metni, yüzeye %14 karışmış mavi şerit üzerinde.
-  assert.match(token(dark, '--header-band-bg'), /^color-mix\(in oklab, var\(--brand-blue\) 14%, var\(--bg-elev\)\)$/);
-  assert.equal(token(dark, '--header-band-ink'), 'var(--text)');
-  const darkBand = mixOklab(brandBlue, parseColor(token(dark, '--bg-elev')), 0.14);
-  assert.ok(contrast(parseColor(token(dark, '--text')), darkBand) >= 4.5, 'koyu tema kart başlığı');
-  assert.ok(contrast(parseColor(token(dark, '--text-dim')), darkBand) >= 4.5, 'koyu tema alt başlık');
+test('kart başlık şeridi kurumsal mavi adadır; başlık ve alt başlık metni iki temada da en az 4.5:1 okunur', () => {
+  const components = read('src/app/styles/components.css');
+  for (const block of [light, dark]) {
+    assert.equal(token(block, '--header-band-bg'), 'var(--table-head-bg)');
+    assert.equal(token(block, '--header-band-ink'), '#fff');
+  }
+  // Şerit yerel bir koyu adadır: soluk metinler beyazın yarı saydam tonlarıdır.
+  const island = components.slice(components.indexOf('.gantt-day-strip {'), components.indexOf('}', components.indexOf('.gantt-day-strip {')));
+  assert.match(island, /--text-muted: rgb\(255 255 255 \/ 0\.88\);/);
+  assert.match(island, /--text-dim: rgb\(255 255 255 \/ 0\.78\);/);
+  const darkHead = mixOklab(brandBlue, parseColor(token(dark, '--bg-elev')), 0.62);
+  for (const [label, band] of [['açık', brandBlue], ['koyu', darkHead]]) {
+    assert.ok(contrast(WHITE, band) >= 4.5, `${label} tema kart başlığı`);
+    // Tarayıcı alfa karışımını gama sRGB'de yapar; aynı hesap burada da kullanılır.
+    const toGamma = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+    const dim = band.map((channel) => toLinear(toGamma(channel) * 0.22 + 0.78));
+    assert.ok(contrast(dim, band) >= 4.5, `${label} tema alt başlık ${contrast(dim, band).toFixed(2)}:1`);
+  }
 });
 
 test('vurgu rengindeki metin ham vurgu yerine kontrast güvenli mürekkep tonunu kullanır', () => {
@@ -243,7 +279,7 @@ test('üst çubuk içinde çizilen açılır paneller temanın olağan yüzeyine
 
 
 test('açılış betiği ve canlı tercih aynı vurgu tonlarını verir', () => {
-  for (const accent of ['#F59E0B', '#fff', '#000', '#e7c', '#ccaa33', 'geçersiz renk']) {
+  for (const accent of ['#FF5620', '#F59E0B', '#10b981', '#fff', '#000', '#e7c', '#ccaa33', 'geçersiz renk']) {
     const expected = new Map();
     const actual = new Map();
     const style = { setProperty: (name, value) => actual.set(name, value) };
@@ -251,19 +287,24 @@ test('açılış betiği ve canlı tercih aynı vurgu tonlarını verir', () => 
       document: { body: { classList: { toggle() {} }, style: {} }, documentElement: { style } },
       localStorage: { getItem: () => JSON.stringify({ accent }) }
     });
-    applyAccent({ setProperty: (name, value) => expected.set(name, value) }, accent, ACCENT_PRESETS, '#3b82f6');
+    applyAccent({ setProperty: (name, value) => expected.set(name, value) }, accent, ACCENT_PRESETS, TWEAK_DEFAULTS.accent);
+    assert.ok(expected.size >= 7);
     for (const [name, value] of expected) assert.equal(actual.get(name), value, `${accent} · ${name}`);
-    assert.ok(contrast(parseColor(actual.get('--accent-fill')), parseColor(actual.get('--accent-fg'))) >= 4.5);
-    assert.ok(contrast(parseColor(actual.get('--accent-ink-light')), parseColor('#dfe5ef')) >= 4.5);
-    assert.ok(contrast(parseColor(actual.get('--accent-ink-dark')), parseColor('#2a3240')) >= 4.5);
+    for (const mode of ['light', 'dark']) {
+      const ratio = contrast(parseColor(actual.get(`--accent-${mode}-fill`)), parseColor(actual.get(`--accent-${mode}-fg`)));
+      assert.ok(ratio >= 4.5, `${accent} · ${mode} dolgu ${ratio.toFixed(2)}:1`);
+    }
+    assert.ok(contrast(parseColor(actual.get('--accent-light-ink')), WHITE) >= 4.5, `${accent} · açık metin`);
+    assert.ok(contrast(parseColor(actual.get('--accent-dark-ink')), parseColor(token(dark, '--bg-elev'))) >= 4.5, `${accent} · koyu metin`);
   }
 });
 
 test('açık temada kehribar üzerine gelindiğinde renkli yüzeyde okunur', () => {
-  const amber = ACCENT_PRESETS['#f59e0b'];
+  const amber = ACCENT_PRESETS['#f59e0b'].light;
   const surface = parseColor(token(light, '--bg-elev-2'));
-  const tinted = mixOklab(parseColor('#f59e0b'), surface, 0.1);
-  assert.ok(contrast(parseColor(amber.inkLight), tinted) >= 4.5);
+  // --accent-soft açık temada mürekkep tonunun %10'udur.
+  const tinted = mixOklab(parseColor(amber.ink), surface, 0.1);
+  assert.ok(contrast(parseColor(amber.ink), tinted) >= 4.5);
 });
 
 test('koyu temadaki gecikme metni normal ve üzerine gelinen satırda okunur', () => {
@@ -301,8 +342,10 @@ test('ayar ve anımsatma anahtarlarının seçili düğmeleri kehribar izinden a
   const ayarAnahtari = '.settings-switch[aria-checked="true"]';
   assert.equal(bildirimDegeri(css, ayarAnahtari, 'background'), 'var(--accent-fill)');
   assert.equal(bildirimDegeri(css, `${ayarAnahtari} span`, 'background'), 'var(--accent-fg)');
-  const amber = ACCENT_PRESETS['#f59e0b'];
-  assert.ok(contrast(parseColor(amber.fg), parseColor(amber.fill)) >= 3);
+  for (const mode of ['light', 'dark']) {
+    const amber = ACCENT_PRESETS['#f59e0b'][mode];
+    assert.ok(contrast(parseColor(amber.fg), parseColor(amber.fill)) >= 3, `kehribar ${mode}`);
+  }
 });
 
 test('başlık seçim işareti normal ve karışık durumda turuncu zeminden ayırt edilir', () => {

@@ -55,6 +55,16 @@ export function personColorVar(name) {
   return COLOR_MAP[PERSON_COLOR_KEYS[name] || deterministicColorKey(name)] || COLOR_MAP.blue;
 }
 
+/**
+ * Veri renginden (öncelik, proje, olay) okunur metin tonu türetir.
+ * Renk, temanın metin rengine doğru karıştırılır: koyu temada açılır, açık
+ * temada koyulaşır; tonu tanınır kalır ve WCAG AA metin karşıtlığını sağlar.
+ * Grafik işaretleri (nokta, çubuk) ham rengi kullanmaya devam eder.
+ */
+export function dataInk(color) {
+  return `color-mix(in oklab, ${color} 60%, var(--text))`;
+}
+
 export function personInitials(name) {
   return String(name || '').split(' ').filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
 }

@@ -272,14 +272,14 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
             info={<>
               <p>{copy.completionTrendInfo}</p>
               <div className="rt-sep" />
-              <div className="rt-row"><span className="rt-label">Eğri dik</span><span className="rt-val" style={{ color: 'var(--status-done)' }}>İvmelenme</span></div>
-              <div className="rt-row"><span className="rt-label">Eğri yatay</span><span className="rt-val" style={{ color: 'var(--status-overdue)' }}>Duraklama</span></div>
+              <div className="rt-row"><span className="rt-label">Eğri dik</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>İvmelenme</span></div>
+              <div className="rt-row"><span className="rt-label">Eğri yatay</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>Duraklama</span></div>
               <div className="rt-sep" />
               <div className="rt-row"><span className="rt-label">Toplam</span><span className="rt-val">{done} görev</span></div>
               <div className="rt-row"><span className="rt-label">Periyod</span><span className="rt-val">14 gün</span></div>
               <div className="rt-foot"><Icons.Sparkle size={11} /> İmleci eğri üzerinde gezdirerek günlük değeri görün.</div>
             </>}
-            right={<div className="badge" style={{ color: 'var(--status-done)' }}>+{done} toplam</div>}
+            right={<div className="badge badge-positive">+{done} toplam</div>}
           />
           <AreaChart data={completionTrend.values} labels={completionTrend.labels} width={500} height={150} color="var(--status-done)" animated />
         </div>
@@ -415,7 +415,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
                   icon={<span style={{ width: 10, height: 10, borderRadius: 2, background: p.color, display: 'inline-block' }} />}
                   content={<>
                     <div className="rt-row"><span className="rt-label">Toplam görev</span><span className="rt-val">{p.value}</span></div>
-                    <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done)' }}>{p.done}</span></div>
+                    <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{p.done}</span></div>
                     <div className="rt-sep" />
                     <div className="rt-row"><span className="rt-label">{profile.projectCompletionLabel}</span><span className="rt-val">{pct}%</span></div>
                   </>}
@@ -452,7 +452,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
               <div className="rt-sep" />
               <div className="rt-row"><span className="rt-label">Toplam</span><span className="rt-val">Kişiye atanmış tüm görevler</span></div>
               <div className="rt-row"><span className="rt-label">Açık</span><span className="rt-val">Tamamlanmamış görevler</span></div>
-              <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue)' }}>{copy.lateTaskLabel}</span></div>
+              <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{copy.lateTaskLabel}</span></div>
               <div className="rt-sep" />
               <div className="rt-row"><Icons.Alert size={12} className="rt-ico" /><span>5+ açık görev: yük dengelemeyi düşünün</span></div>
             </>}
@@ -482,8 +482,8 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
               tooltip: <>
                 <div className="rt-row"><span className="rt-label">Toplam görev</span><span className="rt-val">{row.total}</span></div>
                 <div className="rt-row"><span className="rt-label">Açık</span><span className="rt-val">{row.active}</span></div>
-                <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done)' }}>{row.done}</span></div>
-                {row.late > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue)' }}>{row.late}</span></div>}
+                <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{row.done}</span></div>
+                {row.late > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{row.late}</span></div>}
               </>
             }))}
           />
@@ -500,7 +500,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
             info={<>
               <p>{copy.upcomingInfo}</p>
               <div className="rt-sep" />
-              <div className="rt-row"><span className="rt-label">Kırmızı sayı</span><span className="rt-val" style={{ color: 'var(--status-overdue)' }}>≤ 3 gün</span></div>
+              <div className="rt-row"><span className="rt-label">Kırmızı sayı</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>≤ 3 gün</span></div>
               <div className="rt-row"><span className="rt-label">Tıklama</span><span className="rt-val">Detay panelini açar</span></div>
             </>}
           />
@@ -576,7 +576,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
                 content={<>
                   <div className="rt-row"><span className="rt-label">{profile.healthStatusLabel}</span><span className="rt-val" style={{ color: ragColor }}>{p.rag === 'green' ? 'Yeşil' : p.rag === 'amber' ? 'Sarı' : 'Kırmızı'}</span></div>
                   <div className="rt-row"><span className="rt-label">{profile.projectCompletionLabel}</span><span className="rt-val">{p.done} / {p.total} · {pct}%</span></div>
-                  {p.overdue > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue)' }}>{p.overdue}</span></div>}
+                  {p.overdue > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{p.overdue}</span></div>}
                 </>}
               >
                 <div className={`rag-card rag-${p.rag}`}>
@@ -588,7 +588,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
                     </div>
                     <div className="row" style={{ gap: 8, fontSize: 11, color: 'var(--text-dim)' }}>
                       <span>{p.done}/{p.total} görev</span>
-                      {p.overdue > 0 && <span style={{ color: 'var(--status-overdue)' }}>· {p.overdue} geciken</span>}
+                      {p.overdue > 0 && <span style={{ color: 'var(--status-overdue-ink)' }}>· {p.overdue} geciken</span>}
                     </div>
                     <div className="bar-track" style={{ height: 3 }}>
                       <div className="bar-fill" style={{ width: `${pct}%`, background: p.color }} />
@@ -617,12 +617,12 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
               <div className="rt-row"><span className="rt-label">Geçen hafta</span><span className="rt-val">{weeklyDelta.lastWeekDone}</span></div>
             </>}
           />
-          <div className="kpi-big" style={{ color: 'var(--status-done)' }}>
+          <div className="kpi-big" style={{ color: 'var(--status-done-ink)' }}>
             <AnimatedNumber value={weeklyDelta.thisWeekDone} />
           </div>
           <div className="kpi-delta">
-            {weeklyDelta.delta > 0 && <><Icons.TrendUp size={11} style={{ color: 'var(--status-done)' }} /> <span style={{ color: 'var(--status-done)' }}>+{weeklyDelta.delta}</span></>}
-            {weeklyDelta.delta < 0 && <><Icons.TrendUp size={11} style={{ color: 'var(--status-overdue)', transform: 'rotate(180deg)' }} /> <span style={{ color: 'var(--status-overdue)' }}>{weeklyDelta.delta}</span></>}
+            {weeklyDelta.delta > 0 && <><Icons.TrendUp size={11} style={{ color: 'var(--status-done-ink)' }} /> <span style={{ color: 'var(--status-done-ink)' }}>+{weeklyDelta.delta}</span></>}
+            {weeklyDelta.delta < 0 && <><Icons.TrendUp size={11} style={{ color: 'var(--status-overdue-ink)', transform: 'rotate(180deg)' }} /> <span style={{ color: 'var(--status-overdue-ink)' }}>{weeklyDelta.delta}</span></>}
             {weeklyDelta.delta === 0 && <span>geçen hafta ile aynı</span>}
             {weeklyDelta.delta !== 0 && <span style={{ color: 'var(--text-dim)' }}>· geçen haftaya kıyasla</span>}
           </div>
@@ -770,7 +770,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
               <p>Önceki görev gecikirse zincir gecikmesi oluşur. Bunları öncelikli takip edin.</p>
               <div className="rt-foot"><Icons.Link size={11} /> Tıklayarak görev detayını açın.</div>
             </>}
-            right={<span className="badge" style={{ color: 'var(--status-overdue)', borderColor: 'color-mix(in oklab, var(--status-overdue) 35%, var(--border))' }}>{risks.length} görev</span>}
+            right={<span className="badge" style={{ color: 'var(--status-overdue-ink)', borderColor: 'color-mix(in oklab, var(--status-overdue) 35%, var(--border))' }}>{risks.length} görev</span>}
           />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 10 }}>
             {risks.map(({ task, blockingCount }) => (
@@ -801,13 +801,12 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
 
 export function Stat({ icon, label, value, accent, trend, trendUp, trendDown, tip, items, onOpenTask, onViewAll }) {
   const body = (
-    <div className="stat">
-      {tip && (
-        <div className="card-info-corner" style={{ pointerEvents: 'none' }}>
-          <span className="info-btn corner" aria-hidden="true"><Icons.Info size={12} /></span>
-        </div>
-      )}
-      <div className="label">{icon}{label}</div>
+    // Durum rengi yalnızca başlık şeridinin alt çizgisini ve değeri boyar;
+    // "Toplam görev" nötrdür ve şerit tonunda bir çizgi alır (bkz. globals.css · .stat).
+    <div className="stat" style={accent && accent !== 'var(--text)' ? { '--stat-color': accent } : undefined}>
+      {/* Etiket kart başlıklarıyla aynı mavi şerittir. Bilgi imi şeridin sağ
+          ucundadır; ipucu kartın tamamına bağlıdır, im yalnızca göstergedir. */}
+      <div className="label">{icon}{label}{tip && <span className="info-btn" aria-hidden="true"><Icons.Info size={12} /></span>}</div>
       <div className="value" style={{ color: accent }}><AnimatedNumber value={value} duration={900} /></div>
       <div className={`delta ${trendUp ? 'up' : ''} ${trendDown ? 'down' : ''}`}>{trend}</div>
     </div>

@@ -276,7 +276,7 @@ export function ScheduleRequestCenter({ onNavigate }) {
           onClick={() => setOpen((current) => reduceScheduleRequestCenterOpen(current, { type: 'toggle', hasRequests }))}
           title={hasRequests ? 'Bildirimler' : 'Bildirim bulunmuyor'}
         >
-          <Icons.Bell size={15} />
+          <Icons.Bell size={18} aria-hidden="true" />
           {unreadCount > 0 && <span className="schedule-request-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
           {pendingCount > 0 && <span className="schedule-action-dot" title="Kararınızı bekleyen kayıtlar var" />}
         </button>

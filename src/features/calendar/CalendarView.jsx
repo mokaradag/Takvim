@@ -13,7 +13,7 @@ import { AvatarStack, StatusPill } from '../../components/ui';
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { Tooltip, InfoButton } from '../../components/ui-extras';
 import { appZoom } from '../../lib/zoom';
-import { modalTrapDepth, useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
+import { FOCUSABLE_SELECTOR, modalTrapDepth, useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { usePeople, useTasks, useTaskActions } from '../../state/hooks';
 import { bucketCalendarTasks, taskCalendarDate } from './calendarTaskBucketing.js';
 import { TaskOrganizationFilterControls } from '../tasks/TaskOrganizationFilterControls.jsx';
@@ -146,7 +146,7 @@ export function CalendarView({
             <button aria-pressed={calLarge} className={calLarge ? 'active' : ''} onClick={() => setTweak && setTweak('calLarge', true)}>Büyük</button>
           </div>
           <span className="muted tabular" style={{ fontSize: 12.5 }}>
-            <Icons.Gift size={11} style={{ verticalAlign: 'middle', marginRight: 4, color: 'var(--status-overdue)' }} />
+            <Icons.Gift size={11} style={{ verticalAlign: 'middle', marginRight: 4, color: 'var(--status-overdue-ink)' }} />
             {DEFAULT_CALENDAR.holidays.filter((holiday) => {
               const holidayDate = parseDate(holiday.date);
               return holidayDate.getFullYear() === month.getFullYear()
@@ -201,7 +201,7 @@ export function CalendarView({
                       icon={<Icons.Gift size={12} />}
                       content={<div className="rt-row"><span className="rt-label">Resmi tatil</span><span className="rt-val">{hol.short}</span></div>}
                     >
-                      <span style={{ fontSize: 9.5, padding: '1px 5px', background: 'color-mix(in oklab, var(--status-overdue) 15%, transparent)', color: 'var(--status-overdue)', borderRadius: 3, fontWeight: 700 }}>{hol.short}</span>
+                      <span style={{ fontSize: 9.5, padding: '1px 5px', background: 'color-mix(in oklab, var(--status-overdue) 15%, transparent)', color: 'var(--status-overdue-ink)', borderRadius: 3, fontWeight: 700 }}>{hol.short}</span>
                     </Tooltip>
                   )}
                 </div>
@@ -391,6 +391,35 @@ function DateJumpPopover({ anchor, onClose, onJump }) {
     anchor?.focus({ preventScroll: true });
   };
 
+  // Panel gövdeye taşındığı (portal) için DOM sırası Takvim araç çubuğundan
+  // kopuktur. Sekme sınırları araç çubuğunun mantıksal sırasına bağlanır:
+  // ilk denetimden geri gidince tetikleyiciye, son denetimden ileri gidince
+  // tetikleyiciden sonraki denetime geçilir; her iki durumda panel kapanır.
+  const odaklanabilir = (kok) => [...kok.querySelectorAll(FOCUSABLE_SELECTOR)]
+    .filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
+  const sekmeSiniri = (event) => {
+    if (event.key !== 'Tab' || event.defaultPrevented || !ref.current) return;
+    const icerik = odaklanabilir(ref.current);
+    if (!icerik.length) return;
+    const geri = event.shiftKey;
+    if (document.activeElement !== (geri ? icerik[0] : icerik[icerik.length - 1])) return;
+    let hedef = anchor;
+    if (!geri) {
+      const sayfa = odaklanabilir(document).filter((el) => !ref.current.contains(el));
+      hedef = sayfa[sayfa.indexOf(anchor) + 1] || anchor;
+    }
+    event.preventDefault();
+    onClose();
+    hedef?.focus({ preventScroll: true });
+  };
+  // Odak başka bir yolla (fare, ekran okuyucu) panelden ayrılırsa panel açık kalmaz.
+  const odakAyrildi = (event) => {
+    const sonraki = event.relatedTarget;
+    if (!(sonraki instanceof Node) || ref.current?.contains(sonraki) || anchor?.contains(sonraki)
+      || isOwnedDatePickerEvent(ref.current, sonraki)) return;
+    onClose();
+  };
+
   const quick = [
     { l: 'Bugün', d: today_ },
     { l: 'Sonraki ay', d: addDays(today_, 30) },
@@ -405,6 +434,8 @@ function DateJumpPopover({ anchor, onClose, onJump }) {
       aria-label="Bir tarihe atla"
       className="col-filter-pop calendar-jump-popover"
       style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }}
+      onKeyDown={sekmeSiniri}
+      onBlur={odakAyrildi}
     >
       <div className="col" style={{ gap: 8 }}>
         <span className="dff-label">Bir tarihe atla</span>

@@ -28,9 +28,10 @@ export function personUnitLabel(person) {
 }
 
 function toneColor(tone) {
-  if (tone === 'done') return 'var(--status-done)';
-  if (tone === 'overdue') return 'var(--status-overdue)';
-  if (tone === 'warn') return 'var(--c-amber)';
+  // Metin tonları durum renginin okunur (AA) karşılığını kullanır.
+  if (tone === 'done') return 'var(--status-done-ink)';
+  if (tone === 'overdue') return 'var(--status-overdue-ink)';
+  if (tone === 'warn') return 'var(--status-blocked-ink)';
   if (tone === 'muted') return 'var(--text-dim)';
   return 'var(--text)';
 }

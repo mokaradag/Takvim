@@ -111,8 +111,12 @@ test('Talepler bütün sekmelerinde Görev Hareketleri ile aynı tema tablosunu 
   assert.ok(findElement(coordination.output, (node) => node.type === 'table')
     .props.className.split(' ').includes('enterprise-table'));
   assert.ok(findElement(activities.output, (node) => node.type === 'table').props.className.split(' ').includes('enterprise-table'));
-  assert.equal(declaration('.enterprise-table thead th', 'background'), 'var(--enterprise-header)');
-  assert.equal(declaration('.request-tabs button[aria-selected="true"]', 'background'), 'var(--enterprise-selected)');
+  // Tablo başlığı ortak kurumsal başlık belirtecini, seçim dili ise kurumsal mavi
+  // seçim belirteçlerini kullanır; vurgu ailesi değişse de tablo dili değişmez.
+  assert.equal(declaration('.enterprise-table thead th', 'background'), 'var(--table-head-bg)');
+  assert.equal(declaration('.enterprise-table thead th', 'color'), 'var(--table-head-fg)');
+  assert.equal(declaration('.request-tabs button[aria-selected="true"]', 'border-bottom-color'), 'var(--selection-line)');
+  assert.equal(declaration('.request-tabs button[aria-selected="true"]', 'color'), 'var(--selection-ink)');
   assert.equal(declaration('.enterprise-table tbody tr:hover, .enterprise-table tbody tr:focus-within', 'background'), 'var(--enterprise-hover)');
-  assert.match(declaration('.requests-view, .reports-module', '--enterprise-header'), /var\(--accent\).*var\(--bg-elev\)/);
+  assert.match(declaration('.requests-view, .reports-module', '--enterprise-selected'), /var\(--selection-line\).*var\(--bg-elev\)/);
 });

@@ -8,7 +8,7 @@ import { PRIORITIES, normalizePriorityId } from '../../domain/constants';
 import { parseDate, fmt, fmtAxisDate, addDays, diffDays, startOfWeek, endOfWeek, today } from '../../scheduling/dates';
 import { countUnknownCompletionDates, taskCompletionDate } from '../../scheduling/metrics';
 import { COLOR_MAP, projectColorVar } from '../../lib/colors';
-import { HeroHeader, AreaChart } from '../../components/ui';
+import { HeroHeader, AreaChart, HeptagonContour } from '../../components/ui';
 import { Tooltip, InfoButton, CardHead, AnimatedNumber } from '../../components/ui-extras';
 import { useTasks } from '../../state/hooks';
 import { selectOverdueAging } from '../dashboard/planHealth.js';
@@ -309,6 +309,7 @@ export function PerformanceReportsView() {
       {/* Tamamlanma eğilimi grafiği */}
       <div className="card">
         <div className="row" style={{ marginBottom: 14 }}>
+          <div className="card-hept-clip"><HeptagonContour variant="card" /></div>
           <div className="col">
             <div className="card-title" style={{ margin: 0 }}>
               <Icons.TrendUp size={14} /> 30 Günlük Tamamlama Eğrisi
@@ -347,8 +348,8 @@ export function PerformanceReportsView() {
             info={<>
               <p><strong>CFD</strong>, görevlerin durum kolonları arasında zamana göre dağılımını gösterir (Lean / Kanban standardı).</p>
               <div className="rt-sep" />
-              <div className="rt-row"><span className="rt-label">Bant genişler</span><span className="rt-val" style={{ color: 'var(--status-overdue)' }}>Birikim / darboğaz</span></div>
-              <div className="rt-row"><span className="rt-label">Bant sabit</span><span className="rt-val" style={{ color: 'var(--status-done)' }}>Akış sağlıklı</span></div>
+              <div className="rt-row"><span className="rt-label">Bant genişler</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>Birikim / darboğaz</span></div>
+              <div className="rt-row"><span className="rt-label">Bant sabit</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>Akış sağlıklı</span></div>
             </>}
           />
           <CFDChart data={cfd} />
@@ -534,8 +535,8 @@ export function PerformanceReportsView() {
                         content={
                           <>
                             <div className="rt-row"><span className="rt-label">Toplam</span><span className="rt-val">{p.total}</span></div>
-                            <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done)' }}>{p.done}</span></div>
-                            <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={p.late > 0 ? { color: 'var(--status-overdue)' } : null}>{p.late}</span></div>
+                            <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{p.done}</span></div>
+                            <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={p.late > 0 ? { color: 'var(--status-overdue-ink)' } : null}>{p.late}</span></div>
                             <div className="rt-sep" />
                             <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{pct}%</span></div>
                           </>
@@ -548,7 +549,7 @@ export function PerformanceReportsView() {
                       </Tooltip>
                     </td>
                     <td className="tabular" style={{ textAlign: 'right' }}><AnimatedNumber value={p.total} /></td>
-                    <td className="tabular" style={{ textAlign: 'right', color: 'var(--status-done)' }}><AnimatedNumber value={p.done} /></td>
+                    <td className="tabular" style={{ textAlign: 'right', color: 'var(--status-done-ink)' }}><AnimatedNumber value={p.done} /></td>
                     <td className="tabular" style={{ textAlign: 'right', color: p.late > 0 ? 'var(--status-overdue)' : 'var(--text-dim)' }}><AnimatedNumber value={p.late} /></td>
                     <td>
                       <div className="row" style={{ gap: 8 }}>
@@ -595,8 +596,8 @@ export function PerformanceReportsView() {
                   accent={t.color}
                   content={<>
                     <div className="rt-row"><span className="rt-label">Toplam</span><span className="rt-val">{t.total} görev</span></div>
-                    <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done)' }}>{t.done}</span></div>
-                    {t.late > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue)' }}>{t.late}</span></div>}
+                    <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{t.done}</span></div>
+                    {t.late > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{t.late}</span></div>}
                     <div className="rt-sep" />
                     <div className="rt-row"><span className="rt-label">Tamamlama</span><span className="rt-val">{pct}%</span></div>
                     <div className="rt-bar"><div style={{ width: `${pct}%`, background: t.color }} /></div>
@@ -618,7 +619,7 @@ export function PerformanceReportsView() {
                     <div className="col" style={{ gap: 2, minWidth: 0 }}>
                       <span className="tg-label">{t.label}</span>
                       <span className="tg-meta">
-                        <span style={{ color: 'var(--status-done)' }}>{t.done}</span>
+                        <span style={{ color: 'var(--status-done-ink)' }}>{t.done}</span>
                         <span style={{ color: 'var(--text-dim)' }}> / {t.total}</span>
                         <span style={{ color: 'var(--text-dim)' }}>  · {pct}%</span>
                       </span>
@@ -637,12 +638,11 @@ export function PerformanceReportsView() {
 function Big({ label, value, suffix, sub, accent, tip }) {
   return (
     <div className="card" style={{ padding: 18, position: 'relative' }}>
-      {tip && (
-        <div className="card-info-corner">
-          <InfoButton title={label} corner accent={accent}>{tip}</InfoButton>
-        </div>
-      )}
-      <div className="muted" style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: '0.01em', marginBottom: 8 }}>{label}</div>
+      {/* Bilgi düğmesi etiketin hemen ardındadır (kart başlıklarıyla aynı kural). */}
+      <div className="muted row" style={{ gap: 6, fontSize: 11.5, fontWeight: 600, letterSpacing: '0.01em', marginBottom: 8 }}>
+        <span>{label}</span>
+        {tip && <InfoButton title={label} accent={accent}>{tip}</InfoButton>}
+      </div>
       <div className="tabular" style={{ fontSize: 32, fontWeight: 700, letterSpacing: '-0.025em', color: accent || 'var(--text)', lineHeight: 1.05 }}>
         <AnimatedNumber value={typeof value === 'number' ? value : parseInt(value) || 0} duration={900} />{suffix || ''}
       </div>
@@ -746,8 +746,8 @@ function CFDChart({ data, height = 200 }) {
             <span className="rich-tip-title">{fmt(data[hover].d, 'dd MMM')}</span>
           </div>
           <div className="rich-tip-body">
-            <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done)' }}>{data[hover].done}</span></div>
-            <div className="rt-row"><span className="rt-label">Devam</span><span className="rt-val" style={{ color: 'var(--status-progress)' }}>{data[hover].prog}</span></div>
+            <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{data[hover].done}</span></div>
+            <div className="rt-row"><span className="rt-label">Devam</span><span className="rt-val" style={{ color: 'var(--status-progress-ink)' }}>{data[hover].prog}</span></div>
             <div className="rt-row"><span className="rt-label">Yapılacak</span><span className="rt-val">{data[hover].todo}</span></div>
             <div className="rt-row"><span className="rt-label">Toplam</span><span className="rt-val">{data[hover].todo + data[hover].prog + data[hover].done}</span></div>
           </div>
@@ -789,7 +789,7 @@ function VelocityChart({ data, height = 180 }) {
       </div>
       <div className="row" style={{ justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-dim)' }}>
         <span>Hareketli ort: <strong style={{ color: 'var(--text)' }}>{avg}</strong> görev/hafta</span>
-        <span>En yüksek: <strong style={{ color: 'var(--status-done)' }}>{max}</strong></span>
+        <span>En yüksek: <strong style={{ color: 'var(--status-done-ink)' }}>{max}</strong></span>
       </div>
     </div>
   );

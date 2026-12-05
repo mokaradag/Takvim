@@ -36,8 +36,8 @@ export function DataRefreshControl() {
       aria-busy={busy}
       title={refreshFailure || dataRefreshTitle(lastRefreshedAt)}
     >
-      <Icons.Refresh size={13} className={busy ? 'is-spinning' : ''} />
-      <span>{busy ? 'Yenileniyor…' : dataRefreshLabel(lastRefreshedAt)}</span>
+      <Icons.Refresh size={18} aria-hidden="true" className={busy ? 'is-spinning' : ''} />
+      <span className="topbar-tool-label">{busy ? 'Yenileniyor…' : dataRefreshLabel(lastRefreshedAt)}</span>
     </button>
   );
 }

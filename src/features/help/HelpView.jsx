@@ -102,7 +102,7 @@ function ModeGuide() {
       </section>
       <div className="help-mode-grid">
         <section className="card help-mode-card simple">
-          <div className="help-mode-card-head"><Icons.Calendar size={20} /><div><small>Hızlı takip</small><h3>Temel Kip</h3></div></div>
+          <div className="help-mode-card-head band-head"><Icons.Calendar size={20} /><div><small>Hızlı takip</small><h3>Temel Kip</h3></div></div>
           <p className="muted">Özet, Görevler, Takvim ve Talepler ile çalışın. Ara veya komut çalıştır… ve Ctrl/Cmd+K kullanılabilir; Gantt Kapsamlı Kiptedir.</p>
           <Flow steps={[
             { title: 'Özeti gör', text: 'Temel Kip Özet sayfasıyla açılır; durum, gecikme ve ekip yükü buradadır.' },
@@ -112,7 +112,7 @@ function ModeGuide() {
           ]} />
         </section>
         <section className="card help-mode-card advanced">
-          <div className="help-mode-card-head"><Icons.Gantt size={20} /><div><small>Tam görev yönetimi</small><h3>Kapsamlı Kip</h3></div></div>
+          <div className="help-mode-card-head band-head"><Icons.Gantt size={20} /><div><small>Tam görev yönetimi</small><h3>Kapsamlı Kip</h3></div></div>
           <Flow steps={[
             { title: 'Projeyi yapılandır', text: 'Kod, tanımlar, etiket ve WBS yapısını yönetin.' },
             { title: 'Planı ayrıntılandır', text: 'Tarih, süre, iş gücü ve sorumluları tamamlayın.' },
@@ -122,7 +122,7 @@ function ModeGuide() {
         </section>
       </div>
       <section className="card help-section-card">
-        <h3>Kipler arasında geçiş</h3>
+        <div className="band-head"><h3 className="band-title">Kipler arasında geçiş</h3></div>
         <div className="help-checks">
           <div><span>1</span><p><strong>Ayarlar</strong> sayfasını açın.</p></div>
           <div><span>2</span><p>Üstteki çalışma kipi kartlarından istediğiniz kipi seçin.</p></div>
@@ -142,7 +142,7 @@ function Summary() {
         <p>Yalnızca proje, görev, kısa açıklama, sorumlu ve termin takibi gerekiyorsa Temel Kipi; WBS, bağımlılık, kritik yol, Kanban ve raporlama gerekiyorsa Kapsamlı Kipi kullanın. Ayarlar sayfasından iki kip arasında veri kaybı olmadan geçiş yapabilirsiniz.</p>
       </section>
       <section className="card help-section-card">
-        <h3>Temel Kip akışı</h3>
+        <div className="band-head"><h3 className="band-title">Temel Kip akışı</h3></div>
         <Flow steps={[
           { title: 'Özet', text: 'Temel Kip Özet sayfasıyla başlar; durum, gecikme ve ekip yükü buradadır.' },
           { title: 'Hızlı Görev Tanımı', text: '+ Yeni Görev düğmesiyle Takvim sayfasındaki sekmeye geçin.' },
@@ -152,7 +152,7 @@ function Summary() {
         ]} />
       </section>
       <section className="card help-section-card">
-        <h3>Kapsamlı Kip akışı</h3>
+        <div className="band-head"><h3 className="band-title">Kapsamlı Kip akışı</h3></div>
         <Flow steps={[
           { title: 'Proje oluştur', text: 'Proje Yapısı sayfasında kod ve temel bilgileri girin.' },
           { title: 'Etiket ve WBS', text: 'Etiketleri tanımlayın, iş dağılım ağacını kurun.' },
@@ -244,7 +244,7 @@ export function HelpView() {
               <p>{page.intro}</p>
             </section>
             <section className="card help-section-card">
-              <h3>Nasıl kullanılır?</h3>
+              <div className="band-head"><h3 className="band-title">Nasıl kullanılır?</h3></div>
               <div className="help-checks">
                 {page.points.map((point, index) => <div key={point}><span>{index + 1}</span><p>{point}</p></div>)}
               </div>

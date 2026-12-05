@@ -44,7 +44,8 @@ test('yenileme simgesi 24x24 merkezinde döner ve azaltılmış hareketi gözeti
   const control = read('src/components/shell/DataRefreshControl.jsx');
   const icons = read('src/components/icons.jsx');
   const css = read('src/app/styles/shell.css');
-  assert.match(control, /<Icons\.Refresh size=\{13\} className=\{busy \? 'is-spinning' : ''\} \/>/);
+  // Üst çubuktaki simge düğmesi: 18px simge, ekran okuyucudan gizlenir; ad düğmede kalır.
+  assert.match(control, /<Icons\.Refresh size=\{18\} aria-hidden="true" className=\{busy \? 'is-spinning' : ''\} \/>/);
   assert.match(icons, /Refresh:[\s\S]*?M20 7v5h-5[\s\S]*?M4 17v-5h5/);
   assert.match(css, /\.data-refresh-control \.is-spinning[\s\S]*?transform-box: view-box;[\s\S]*?transform-origin: center;/);
   assert.match(css, /prefers-reduced-motion: reduce[\s\S]*?\.data-refresh-control \.is-spinning \{ animation: none; \}/);

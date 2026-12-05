@@ -104,8 +104,9 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
 
   return (
     <details className="export-menu" ref={menuRef}>
-      <summary ref={triggerRef} className="btn sm" title="Dışa aktar">
-        {busy ? <Spinner size={13} /> : <Icons.Table size={13} />} Dışa aktar
+      <summary ref={triggerRef} className="topbar-tool" title="Dışa aktar">
+        {busy ? <Spinner size={16} /> : <Icons.Download size={18} aria-hidden="true" />}
+        <span className="topbar-tool-label">Dışa aktar</span>
       </summary>
       <div className="export-menu-pop chrome-popover">
         <button type="button" onClick={exportExcel} disabled={Boolean(busy)}>

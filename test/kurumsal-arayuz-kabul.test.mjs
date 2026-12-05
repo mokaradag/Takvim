@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(root, 'scripts', 'kurumsal-arayuz-kabul.mjs');
 
 test('her kabul kümesi senaryo üretir ve tümü her senaryoyu bir kez içerir', () => {
-  const gruplar = ['temel', 'vurgular', 'gorunumler', 'etkilesim', 'varyantlar', 'davranislar'].map(kume);
+  const gruplar = ['temel', 'vurgular', 'gorunumler', 'yakinlastirma', 'etkilesim', 'varyantlar', 'davranislar'].map(kume);
   assert.ok(gruplar.every((senaryolar) => senaryolar.length > 0));
   const tumu = kume('tumu');
   assert.deepEqual(tumu, gruplar.flat());

@@ -571,9 +571,10 @@ test('sekme değişimi açık talep çekmecesini kapatır', () => {
 test('sekme simgesi pusula markasıdır ve açık/koyu bağlamda okunur kalır', () => {
   assert.match(APP_FAVICON_DATA_URI, /^data:image\/svg\+xml;utf8,<svg/);
   assert.match(APP_FAVICON_PNG_DATA_URI, /^data:image\/png;base64,/);
-  // Ana logoyla aynı biçim: gövde çemberi, ibre ve merkez noktası.
+  // Ana logoyla aynı biçim: gövde çemberi, kuzeyi gösteren iki renkli iğne ve merkez noktası.
   assert.match(APP_FAVICON_DATA_URI, /<circle cx='16' cy='16' r='9'/);
-  assert.match(APP_FAVICON_DATA_URI, /<path d='M21\.6 10\.4/);
+  assert.match(APP_FAVICON_DATA_URI, /<path d='M16 7\.4 18\.6 16H13\.4Z' fill='%23ff7a4d'\/>/);
+  assert.match(APP_FAVICON_DATA_URI, /<path d='M16 24\.6 13\.4 16H18\.6Z' fill='white'\/>/);
   // Kendi zemini vardır: açık ve koyu sekme çubuğunda aynı karşıtlıkla görünür.
   assert.match(APP_FAVICON_DATA_URI, /<rect width='32' height='32' rx='8' fill='url\(%23rotaMark\)'\/>/);
   // İlgisiz "M" harfi markası kaldırılmıştır.
@@ -592,5 +593,7 @@ test('sekme simgesi pusula markasıdır ve açık/koyu bağlamda okunur kalır',
   // Ana logo ile aynı ürün kimliği: iki yüzey de pusula çizer.
   const logo = read('src/components/shell/AppLogo.jsx');
   assert.match(logo, /<circle cx="12" cy="12" r="8\.5"/u);
-  assert.match(logo, /className="logo-compass-needle"/u);
+  // İğne kuzeyi gösterir; kuzey yarısı ayrı (turuncu) çokgendir ve iğne bir grup olarak salınır.
+  assert.match(logo, /<g className="brand-mark-needle">/u);
+  assert.match(logo, /className="brand-mark-north" points="12 5\.78 14\.12 12 9\.88 12"/u);
 });

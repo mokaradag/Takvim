@@ -3,7 +3,25 @@
 // Kalan özellikler SVG'ye AKTARILIR: çağıranların dekoratif simgelere geçirdiği
 // `aria-hidden`, `role` ve `focusable` gibi erişilebilirlik nitelikleri yolda
 // düşerse süsleme amaçlı simgeler yardımcı teknolojiye açık kalır.
-export const Icon = ({ d, size = 16, stroke = 1.75, className = '', style, ...svgProps }) => (
+//
+// İç HTML nesnesi her yol dizgisi için SABİTTİR: React yeni bir `{ __html }`
+// nesnesini değişiklik sayıp yolları her yeniden çizimde baştan yazar. Odak
+// kenar çubuğundan ayrılırken olduğu gibi fare basılıyken bir yeniden çizim
+// olursa, işaretçinin altındaki yol silinir ve tarayıcı tıklamayı hiç
+// göndermez. Önbellek sınırlıdır: anahtarlar aşağıdaki sabit katalogdur.
+const ICON_HTML = new Map();
+function iconHtml(d) {
+  let html = ICON_HTML.get(d);
+  if (!html) {
+    html = Object.freeze({ __html: d });
+    ICON_HTML.set(d, html);
+  }
+  return html;
+}
+
+export const Icon = ({ d, size = 16, stroke = 1.75, className = '', style, ...svgProps }) => {
+  const html = iconHtml(d);
+  return (
   <svg
     {...svgProps}
     xmlns="http://www.w3.org/2000/svg"
@@ -16,16 +34,24 @@ export const Icon = ({ d, size = 16, stroke = 1.75, className = '', style, ...sv
         gelir: hiçbir istek gövdesi, sorgu parametresi ya da kalıcı veri bu
         yola ulaşmaz. Kullanıcı içeriği için sürüm bilinçli olarak yoktur —
         yeni bir simge eklerken yol verisi de sabit olmalıdır. */}
-    <g dangerouslySetInnerHTML={{ __html: d }} />
+    <g dangerouslySetInnerHTML={html} />
   </svg>
-);
+  );
+};
 
 export const Icons = {
   Dashboard: (p) => <Icon {...p} d='<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>' />,
   Table: (p) => <Icon {...p} d='<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 15h18M9 5v14"/>' />,
   Calendar: (p) => <Icon {...p} d='<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>' />,
-  Gantt: (p) => <Icon {...p} d='<path d="M5 7h8M9 12h10M3 17h11"/><circle cx="3" cy="7" r="1"/><circle cx="20" cy="12" r="1"/><circle cx="16" cy="17" r="1"/>' />,
-  Kanban: (p) => <Icon {...p} d='<path d="M5 3h4v18H5zM10 3h4v11h-4zM15 3h4v15h-4z"/>' />,
+  // Eksen ve kaydırılmış çubuklar: Raporlar simgesiyle aynı çizgi dili.
+  Gantt: (p) => <Icon {...p} d='<path d="M3 3v18h18"/><path d="M7 7h7M10 12h8M8 17h5"/>' />,
+  Kanban: (p) => <Icon {...p} d='<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M8 7v7M12 7v3M16 7v9"/>' />,
+  // Talepler: bildirim zilinden ayrı, gelen kutusu biçimi.
+  Inbox: (p) => <Icon {...p} d='<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>' />,
+  // Proje Yapısı: iş dağılım ağacı.
+  Hierarchy: (p) => <Icon {...p} d='<rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>' />,
+  // Dışa aktarma: aşağı ok ve tepsi.
+  Download: (p) => <Icon {...p} d='<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>' />,
   Chart: (p) => <Icon {...p} d='<path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-7"/>' />,
   Users: (p) => <Icon {...p} d='<path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' />,
   Search: (p) => <Icon {...p} d='<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>' />,

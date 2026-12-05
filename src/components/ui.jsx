@@ -62,7 +62,7 @@ export function Avatar({ name, size = 'md', person = null, personId = null, empl
   }
 
   return (
-    <div className={cls} style={{ background: personColorVar(label) }} title={label} aria-label={label} role="img">
+    <div className={cls} style={{ '--avatar-color': personColorVar(label) }} title={label} aria-label={label} role="img">
       {personInitials(label)}
     </div>
   );
@@ -279,8 +279,8 @@ export function BarRows({ data, maxLabel = 110, animated = false, tipFormat }) {
           <>
             <div className="rt-row"><span className="rt-label">Değer</span><span className="rt-val">{d.value}</span></div>
             <div className="rt-row"><span className="rt-label">Oran</span><span className="rt-val">{Math.round(d.value / max * 100)}%</span></div>
-            {d.done != null && <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done)' }}>{d.done}</span></div>}
-            {d.late != null && d.late > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue)' }}>{d.late}</span></div>}
+            {d.done != null && <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{d.done}</span></div>}
+            {d.late != null && d.late > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{d.late}</span></div>}
           </>
         );
         return (
@@ -437,11 +437,18 @@ export const HEPT_PATHS = [
  * kapatıldığında `body.no-emblem` ile gizlenir.
  *
  *  - `masthead`: üst çubukta ürün kimliğinin yanında sağ kanat; beş hat.
+ *  - `card`: kart ve grafik başlık şeridinin sağ ucunda kırpılmış köşe; üç hat.
  */
 export const HEPT_CONTOUR_VARIANTS = Object.freeze({
   masthead: { viewBox: '0 96 125 70', aspect: 'xMinYMid slice', tones: [0, 1, 2, 3, 4] },
+  // Kart ve grafik başlıklarının sağ ucunda kırpılmış köşe: dıştaki iki turuncu
+  // ve en büyük camgöbeği hat; sağ alt köşeye yaslanır (bkz. components.css).
+  card: { viewBox: '-125 200 100 74', aspect: 'xMaxYMax meet', tones: [2, 3, 4] },
   // Kenar çubuğunun sol alt köşesindeki özgün amblem: tam yedigen, dönmeden durur.
-  sidebar: { viewBox: '-147.15 5.9 266.39 264.03', aspect: 'xMidYMid meet', tones: [0, 1, 2, 3, 4] }
+  sidebar: { viewBox: '-147.15 5.9 266.39 264.03', aspect: 'xMidYMid meet', tones: [0, 1, 2, 3, 4] },
+  // Bilgin karşılama ekranı: yedigenin sol alt köşesinin kesiti, panel başlığının
+  // altından sağ kenara girer; yalnız boş (karşılama) durumunda görünür.
+  assistant: { viewBox: '-150 120 150 155', aspect: 'xMaxYMin meet', tones: [0, 1, 2, 3, 4] }
 });
 
 export function HeptagonContour({ variant = 'masthead', className = '' }) {

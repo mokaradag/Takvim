@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, etkilesim, varyantlar, davranislar, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -22,7 +22,7 @@ import {
   ayarAnahtari, darGorevler, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, onbellektekiLogo, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
-  tabloSecimi, tabloVeRehberKarsitligi, ustCubuk, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi
+  tabloSecimi, tabloVeRehberKarsitligi, takvimTarihKlavyesi, ustCubuk, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi
 } from './kurumsal-arayuz-davranislari.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
@@ -43,9 +43,9 @@ export function disDizin(dizin, { yol = path, varMi = existsSync, gercekYol = re
   return gercek;
 }
 
-/** Ayarlar sayfasındaki mevcut vurgu ön ayarlarıyla birebir aynıdır. */
+/** Ayarlar sayfasındaki altı vurgu ailesiyle birebir aynıdır (bkz. lib/tweaksBootstrap.js · ACCENT_FAMILIES). */
 const VURGU_RENKLERI = {
-  mavi: '#3b82f6', mor: '#8b5cf6', gul: '#f43f5e', zumrut: '#10b981', kehribar: '#f59e0b', camgobegi: '#0ea5e9'
+  turuncu: '#ff5620', mavi: '#3b82f6', petrol: '#077780', kehribar: '#f59e0b', mor: '#8b5cf6', gul: '#f43f5e'
 };
 
 const SAYFALAR = [
@@ -59,6 +59,11 @@ const GORUNUMLER = {
   kurumsal: [1366, 768], kisa: [1366, 600], kompakt: [1280, 720], kucuk: [1024, 768],
   tablet: [768, 1024], yatay: [844, 390], mobil: [390, 844], kucukmobil: [360, 640], akis: [320, 640]
 };
+/**
+ * Tarayıcı yakınlaştırması: 1920×1080 ekranda %125, %150 ve %200 yakınlaştırmanın
+ * karşılığı olan CSS görünümü ve piksel yoğunluğu.
+ */
+const YAKINLASTIRMALAR = { y125: [[1536, 864], 1.25], y150: [[1280, 720], 1.5], y200: [[960, 540], 2] };
 /** Yalnızca varyant kümesinde kullanılan ek görünümler (görünüm matrisine girmez). */
 const EK_GORUNUMLER = {
   yakinlastirma200: [683, 384], panel: [920, 768], kisaMenu: [568, 320],
@@ -70,7 +75,7 @@ function senaryo(ad, ayar) {
     ad,
     gorunum: 'kurumsal',
     tema: 'dark',
-    vurgu: 'mavi',
+    vurgu: 'turuncu',
     kip: 'advanced',
     kenar: 'sabit',
     sayfalar: ['ozet'],
@@ -100,6 +105,17 @@ const KUMELER = {
       }
     }
   },
+  // Bütün sayfalar: tarayıcı yakınlaştırmaları, uç çözünürlükler ve büyük yazı ölçeği.
+  yakinlastirma(liste) {
+    const sayfalar = SAYFALAR.map(([id]) => id);
+    for (const [ad, [gorunum, deviceScaleFactor]] of Object.entries(YAKINLASTIRMALAR)) {
+      for (const tema of ['light', 'dark']) liste.push(senaryo(`yakinlastirma-${ad}-${tema}`, { tema, gorunum, deviceScaleFactor, sayfalar }));
+    }
+    for (const gorunum of ['genis', 'kurumsal', 'kucuk', 'tablet', 'mobil', 'akis']) {
+      liste.push(senaryo(`cozunurluk-${gorunum}`, { gorunum, tema: ['kucuk', 'mobil'].includes(gorunum) ? 'dark' : 'light', sayfalar }));
+    }
+    liste.push(senaryo('yazi-olcegi-140', { gorunum: 'dizustu2', tweaks: { fontScale: 1.4 }, sayfalar }));
+  },
   etkilesim(liste) {
     for (const tema of ['dark', 'light']) {
       liste.push(senaryo(`etkilesim-${tema}`, { tema, gorunum: 'dizustu', etkilesim: true, sayfalar: ['ozet'] }));
@@ -119,7 +135,7 @@ const KUMELER = {
     }
     liste.push(senaryo('kisa-dokunmatik-menu', { gorunum: 'kisaMenu', logo: true, dogrula: darMenu }));
     liste.push(senaryo('dar-gorev-denetimleri', { gorunum: 'kucukmobil', tweaks: { fontScale: 1.4 }, sayfalar: ['veri'], dogrula: darGorevler }));
-    liste.push(senaryo('kisa-takvim', { gorunum: 'bolunmus', vurgu: 'camgobegi', tweaks: { fontScale: 1.4 }, sayfalar: ['takvim'], dogrula: kisaTakvim }));
+    liste.push(senaryo('kisa-takvim', { gorunum: 'bolunmus', vurgu: 'petrol', tweaks: { fontScale: 1.4 }, sayfalar: ['takvim'], dogrula: kisaTakvim }));
     liste.push(senaryo('dar-rapor', { gorunum: 'mobil', sayfalar: ['rapor'], dogrula: darRapor }));
     liste.push(senaryo('ray-klavye-odagi', { gorunum: 'kisa', kenar: 'gecici', dogrula: klavyeRayi }));
     liste.push(senaryo('tablo-secimi', { tema: 'light', sayfalar: ['veri'], dogrula: tabloSecimi }));
@@ -147,6 +163,7 @@ const KUMELER = {
       liste.push(senaryo(`kenar-denetimleri-${height}`, { gorunum: [600, height], logo: true, tweaks: { fontScale: 1.4 }, dogrula: darMenu }));
     }
     liste.push(senaryo('gezinme-isaretci-denetimi', { dogrula: gezinmeIsaretciDenetimi }));
+    liste.push(senaryo('takvim-tarih-paneli-klavye', { sayfalar: ['takvim'], dogrula: takvimTarihKlavyesi }));
     for (const height of [419, 420]) {
       liste.push(senaryo(`takvim-gunu-${height}`, {
         gorunum: [761, height], sayfalar: ['takvim'], tweaks: { fontScale: 1.4 }, dogrula: kisaTakvim
@@ -236,6 +253,19 @@ async function sayfayaGit(page, id) {
     throw new Error(`Gezinme hedefi doğrulanamadı: ${etiket}.`, { cause: error });
   }
   await imleciDinlendir(page);
+  await girisCanlandirmalariniBekle(page);
+}
+
+/*
+ * Sayfa giriş canlandırmaları (ör. fadeSlideIn) sonlu sürelidir; ekran görüntüsü
+ * bunlar bitmeden alınırsa içerik soluk görünür. Yalnız sonlu canlandırmalar
+ * beklenir; sonsuz olanlar ayrıca "dönenÖğe" ölçümüyle denetlenir.
+ */
+async function girisCanlandirmalariniBekle(page) {
+  await page.waitForFunction(() => document.getAnimations().every((animasyon) => {
+    const zamanlama = animasyon.effect?.getComputedTiming?.();
+    return animasyon.playState !== 'running' || !zamanlama || zamanlama.iterations === Infinity;
+  }), null, { timeout: 5000 });
 }
 
 async function imleciDinlendir(page) {

@@ -77,7 +77,7 @@ function CriticalPathDetails({ schedule }) {
       <div className="rt-row"><span className="rt-label">Geç Başlangıç</span><span className="rt-val">{fmt(schedule.lateStart, 'dd MMM yyyy')}</span></div>
       <div className="rt-row"><span className="rt-label">Geç Bitiş</span><span className="rt-val">{fmt(schedule.lateFinish, 'dd MMM yyyy')}</span></div>
       <div className="rt-row"><span className="rt-label">Toplam Bolluk</span><span className="rt-val">{schedule.totalFloatDays}g</span></div>
-      <div className="rt-row"><span className="rt-label">Kritik yol</span><span className="rt-val" style={schedule.isCritical ? { color: 'var(--status-overdue)', fontWeight: 700 } : null}>{schedule.isCritical ? 'Kritik görev' : 'Kritik değil'}</span></div>
+      <div className="rt-row"><span className="rt-label">Kritik yol</span><span className="rt-val" style={schedule.isCritical ? { color: 'var(--status-overdue-ink)', fontWeight: 700 } : null}>{schedule.isCritical ? 'Kritik görev' : 'Kritik değil'}</span></div>
     </>
   );
 }
@@ -519,7 +519,7 @@ export function WbsGanttView() {
                   <Tooltip title={task.task} icon={<span style={{ width: 12, height: 8, borderRadius: 2, background: projectColor, display: 'inline-block' }} />} content={<>
                     <div className="rt-row"><span className="rt-label">Başlangıç</span><span className="rt-val">{fmt(task.plannedStart, 'dd MMM yyyy')}</span></div>
                     <div className="rt-row"><span className="rt-label">Bitiş</span><span className="rt-val">{fmt(task.plannedFinish, 'dd MMM yyyy')}</span></div>
-                    <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue)' } : null}>{task.targetFinish ? fmt(task.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
+                    <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{task.targetFinish ? fmt(task.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
                     <div className="rt-sep" />
                     <div className="rt-row"><span className="rt-label">Durum</span><span className="rt-val">{status.label}</span></div>
                     <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{progress}%</span></div>
@@ -527,7 +527,7 @@ export function WbsGanttView() {
                     <CriticalPathDetails schedule={taskSchedule} />
                   </>}>
                     <div className={`gantt-bar${task.status === 'done' ? ' done' : ''}`} style={{ '--bar-color': projectColor, position: 'absolute', left: left + 2, width: Math.max(20, width - 4), top: top + 8, boxShadow: critical ? '0 0 0 2px var(--status-overdue)' : undefined }} onClick={() => openTask(task)} onMouseEnter={() => setHotTaskId(task.id)} onMouseLeave={() => setHotTaskId(null)}>
-                      {progress > 0 && progress < 100 && <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to right, color-mix(in oklab, ${projectColor} 100%, black 18%) ${progress}%, transparent ${progress}%)`, borderRadius: 'inherit' }} />}
+                      {progress > 0 && progress < 100 && <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to right, color-mix(in oklab, ${projectColor} 58%, black) ${progress}%, transparent ${progress}%)`, borderRadius: 'inherit' }} />}
                       <span style={{ position: 'relative', zIndex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{task.keyword || task.task}</span>
                     </div>
                   </Tooltip>

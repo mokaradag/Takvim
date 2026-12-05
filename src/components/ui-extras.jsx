@@ -7,6 +7,9 @@ import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { Icons } from './icons';
+// Döngüsel içe aktarma yalnız çizim anında kullanılan bir işlev bildirimidir;
+// modül değerlendirmesi sırasında çağrılmaz.
+import { HeptagonContour } from './ui';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
 import { measureNaturalRect } from './overlayMeasurement.js';
@@ -252,16 +255,21 @@ export function InfoButton({ title, children, icon, size = 13, corner = false, a
 }
 
 // CardHead: kart başlığı ve sağ üst bilgi düğmesi.
-// Büyük kart ve grafik başlıklarında sağ üst köşede statik yedigen kontur
-// görünür; dar başlıklarda kapsayıcı sorgusuyla gizlenir (bkz. components.css).
+// Başlık şeridinin sağ ucunda statik, kırpılmış yedigen hatları görünür;
+// şerit daraldıkça motif soldan kırpılır ve dar başlıklarda tamamen kaybolur
+// (bkz. components.css · .card-hept-clip).
 export function CardHead({ icon, title, subtitle, info, infoTitle, infoAccent, infoIcon, right, children }) {
   return (
     <div className="card-head-wrap" style={{ marginBottom: 14 }}>
+      <div className="card-hept-clip"><HeptagonContour variant="card" /></div>
       <div className="row card-head-row">
         <div className="col card-head-copy">
           <div className="card-title" style={{ margin: 0 }}>
             {icon}
-            <span>{title}</span>
+            {/* Bilgi düğmesi başlık metninin içinde, son sözcüğün ardındadır:
+                başlık iki satıra kırılsa da metne bitişik kalır. Şeridin sağ
+                ucu denetimlere ve yedigen hatlarına bırakılır. */}
+            <span>{title}{info && <>{' '}<InfoButton title={infoTitle || title} icon={infoIcon} accent={infoAccent}>{info}</InfoButton></>}</span>
             {children}
           </div>
           {/* Alt başlık tek satırdır; kırpılırsa tam metin ipucunda okunur. */}
@@ -269,11 +277,6 @@ export function CardHead({ icon, title, subtitle, info, infoTitle, infoAccent, i
         </div>
         {right && <div className="row" style={{ gap: 6 }}>{right}</div>}
       </div>
-      {info && (
-        <div className="card-info-corner">
-          <InfoButton title={infoTitle || title} icon={infoIcon} accent={infoAccent} corner>{info}</InfoButton>
-        </div>
-      )}
     </div>
   );
 }

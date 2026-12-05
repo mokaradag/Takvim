@@ -2,8 +2,8 @@ import { extractActualId } from '../../domain/identity/actualId.js';
 export const NAV_ITEMS = [
   { id: 'ozet', label: 'Özet', icon: 'Dashboard' },
   { id: 'veri', label: 'Görevler', icon: 'Table' },
-  { id: 'talepler', label: 'Talepler', icon: 'Bell' },
-  { id: 'wbs', label: 'Proje Yapısı', icon: 'Layers' },
+  { id: 'talepler', label: 'Talepler', icon: 'Inbox' },
+  { id: 'wbs', label: 'Proje Yapısı', icon: 'Hierarchy' },
   { id: 'takvim', label: 'Takvim', icon: 'Calendar' },
   { id: 'gantt', label: 'Gantt', icon: 'Gantt' },
   { id: 'kanban', label: 'Kanban', icon: 'Kanban' },

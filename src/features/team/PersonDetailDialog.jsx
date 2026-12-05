@@ -3,7 +3,7 @@ import { useMemo, useRef } from 'react';
 import { Icons } from '../../components/icons';
 import { Avatar, StatusPill } from '../../components/ui';
 import { PRIORITIES, resolvePriority } from '../../domain/constants/index.js';
-import { projectColorVar } from '../../lib/colors';
+import { projectColorVar, dataInk } from '../../lib/colors';
 import { fmt, today } from '../../scheduling/dates';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { organizationValue } from './teamDirectoryPolicy.js';
@@ -145,7 +145,7 @@ export function PersonDetailDialog({ member, onClose, onOpenTask }) {
                           <span className="person-task-meta">
                             <span>{task.proje || 'Proje yok'}</span>
                             <span className="person-task-dot">·</span>
-                            <span style={{ color: priority.color }}>{priority.label}</span>
+                            <span style={{ color: dataInk(priority.color) }}>{priority.label}</span>
                             {task.progress > 0 && (
                               <>
                                 <span className="person-task-dot">·</span>

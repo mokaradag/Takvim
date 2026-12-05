@@ -141,8 +141,12 @@ test("görev ve Gantt iç kaydırıcıları dar çalışma alanında veri satır
   const features = read('src/app/styles/features.css');
   const gantt = read('src/features/gantt/WorkspaceGanttView.jsx');
 
-  assert.match(components, /\.card-head-wrap\s*\{[^}]*padding:[^;]*38px/s);
-  assert.match(components, /\.card-head-wrap \.card-info-corner\s*\{[^}]*top:\s*50%/s);
+  // Başlık şeridinin sağ boşluğu yalnız yedigen motifi görünürken (geniş şerit) ayrılır.
+  assert.match(components, /--card-head-motif-gap:\s*clamp\(0px,[^;]*400px[^;]*38px\)/s);
+  assert.match(components, /\.card-head-wrap\s*\{[^}]*padding:[^;]*var\(--card-head-motif-gap\)/s);
+  // Bilgi düğmesi köşeye değil, başlık metninin ardına yerleşir; köşe kuralı kalmaz.
+  assert.match(components, /\.card-title \.info-btn\s*\{[^}]*margin-left:\s*2px/s);
+  assert.doesNotMatch(components, /card-info-corner/);
   assert.match(components, /\.tasks-table-card\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
   assert.match(features, /\.gantt-chart-host \.gantt-wrap\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
   assert.match(read('src/app/globals.css'), /\.content\s*\{[^}]*overflow:\s*auto/s);
