@@ -1557,6 +1557,7 @@ img.avatar-photo {
      `max-width` kısıtını yenip kutunun sağ kenarını ekran dışına taşıyordu. */
   min-width: min(240px, calc(var(--app-viewport-w, 100vw) - 16px));
   background: var(--bg-elev);
+  color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-md);
   box-shadow: var(--shadow-lg);

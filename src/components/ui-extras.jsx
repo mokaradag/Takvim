@@ -447,7 +447,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
     // bu kırpmanın engellemesi gereken biçimde görünüm alanının dışına taşıyordu.
     <div
       ref={ref}
-      className="col-filter-pop"
+      className="col-filter-pop chrome-popover"
       data-modal-owner={anchor?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope')}
       style={{
         position: 'fixed',

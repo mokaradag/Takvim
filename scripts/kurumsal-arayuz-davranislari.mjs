@@ -488,9 +488,12 @@ export async function darRapor(page) {
     await page.setViewportSize({ width, height: 844 });
     const [baslik, ...satirlar] = await tablo.locator('.pm-row').evaluateAll((satirlar) => satirlar.map((satir) => ({
       tasma: satir.scrollWidth - satir.clientWidth,
+      basliklar: Array.from(satir.querySelectorAll('.pm-metric-head'), (hucre) => hucre.textContent.trim()),
       kenarlar: Array.from(satir.querySelectorAll('.pm-metric, .pm-metric-head'), (hucre) => hucre.getBoundingClientRect().right)
     })));
     assert.ok(satirlar.length, 'Kişi ölçüm tablosunda değerler bulunmalı.');
+    assert.deepEqual(baslik.basliklar, ['Toplam', 'Açık', 'Biten', 'Geciken'], 'Beklenen iş yükü ölçütleri çizilmeli.');
+    assert.equal(baslik.kenarlar.length, baslik.basliklar.length);
     for (const satir of satirlar) {
       assert.ok(satir.tasma <= 1, 'Kişi ölçüm sütunları dar karta sığmalı.');
       assert.deepEqual(satir.kenarlar, baslik.kenarlar, 'Başlıkla değerler aynı sütun izlerini paylaşmalı.');
@@ -958,10 +961,30 @@ export async function yenilemeDurumuGorunur(page) {
   const etiket = dugme.locator('.data-refresh-label');
   const balon = page.locator('.topbar .data-refresh-status');
   const gorunur = (konum) => konum.evaluate((el) => {
+    if (getComputedStyle(el).clipPath !== 'none'
+      || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     const kutu = el.getBoundingClientRect();
-    return Math.min(kutu.right, innerWidth) - Math.max(kutu.left, 0) > 8
-      && Math.min(kutu.bottom, innerHeight) - Math.max(kutu.top, 0) > 8
-      && getComputedStyle(el).clipPath === 'none' && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    let sol = Math.max(kutu.left, 0), sag = Math.min(kutu.right, innerWidth);
+    let ust = Math.max(kutu.top, 0), alt = Math.min(kutu.bottom, innerHeight);
+    // Durum balonu işaretçi almaz; kırpan ataların iç alanlarını geometriyle ölç.
+    for (let ata = el.parentElement; ata; ata = ata.parentElement) {
+      const stil = getComputedStyle(ata);
+      if (stil.overflowX === 'visible' && stil.overflowY === 'visible') continue;
+      const r = ata.getBoundingClientRect();
+      const sx = ata.offsetWidth ? r.width / ata.offsetWidth : 1;
+      const sy = ata.offsetHeight ? r.height / ata.offsetHeight : 1;
+      if (stil.overflowX !== 'visible') {
+        const x = r.left + ata.clientLeft * sx;
+        sol = Math.max(sol, x);
+        sag = Math.min(sag, x + ata.clientWidth * sx);
+      }
+      if (stil.overflowY !== 'visible') {
+        const y = r.top + ata.clientTop * sy;
+        ust = Math.max(ust, y);
+        alt = Math.min(alt, y + ata.clientHeight * sy);
+      }
+    }
+    return sag - sol > 8 && alt - ust > 8;
   });
   await etiket.filter({ hasText: /^Son güncelleme / }).waitFor();
   const eskiSaat = (await etiket.textContent()).trim().replace(/^Son güncelleme /, '');
@@ -985,6 +1008,14 @@ export async function yenilemeDurumuGorunur(page) {
       assert.equal(await gorunur(durum), false, 'Pencerenin dışındaki durum görünür sayılmamalı.');
     } finally {
       await kural.evaluate((el) => el.remove());
+    }
+    if (dar) {
+      const kirpma = await page.addStyleTag({ content: '.topbar { overflow: hidden; }' });
+      try {
+        assert.equal(await gorunur(durum), false, 'Üst çubuk tarafından kırpılan durum görünür sayılmamalı.');
+      } finally {
+        await kirpma.evaluate((el) => el.remove());
+      }
     }
   };
   await gorunurluguDogrula('İstek sürerken durum görünür olmalı.');
@@ -1418,8 +1449,13 @@ export async function zorunluRenkSecimIsaretleri(page) {
     }
     assert.deepEqual(await etkin.evaluate((el) => {
       const isaret = getComputedStyle(el, '::before');
-      return [isaret.borderInlineStartStyle, isaret.borderInlineStartColor];
-    }), ['solid', sistemRengi]);
+      return [
+        isaret.borderInlineStartStyle, isaret.borderInlineStartColor,
+        !['none', 'normal'].includes(isaret.content) && isaret.display !== 'none'
+          && isaret.visibility === 'visible' && parseFloat(isaret.height) > 0
+          && parseFloat(isaret.borderInlineStartWidth) > 0
+      ];
+    }), ['solid', sistemRengi, true], 'Etkin gezinme işareti gerçekten çizilmeli.');
     await page.locator('.sidebar').hover();
     await projeSec(page);
     await page.locator('.sidebar-workspace-context .searchable-select-trigger').click();
@@ -1457,12 +1493,42 @@ export async function darRaporStudyosuAramasi(page, { url }) {
   await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
   await page.getByRole('button', { name: 'Bul ve değiştir', exact: true }).click();
   const arama = page.getByRole('search', { name: 'Bul ve değiştir' });
-  await arama.getByRole('searchbox').fill('çalışmaları');
+  const hedef = page.locator('.ers-prose p').filter({ hasText: 'çalışmaları' }).first();
+  await hedef.waitFor({ state: 'attached' });
+  await arama.getByRole('searchbox').focus();
+  // İlk eşleşmenin ekran dışında olduğu bir başlangıç durumu oluştur.
+  const scrollerVar = await hedef.evaluate((el) => {
+    let ata = el.parentElement;
+    while (ata && !/^(auto|scroll)$/.test(getComputedStyle(ata).overflowY)) ata = ata.parentElement;
+    if (!ata) return false;
+    ata.scrollTop = ata.scrollHeight;
+    return true;
+  });
+  assert.ok(scrollerVar, 'Rapor kaydırma alanı bulunmalı.');
+  await kareyiBekle(page);
+  assert.equal(await hedef.evaluate((el) => {
+    let ata = el.parentElement;
+    while (ata && !/^(auto|scroll)$/.test(getComputedStyle(ata).overflowY)) ata = ata.parentElement;
+    return Boolean(ata && el.getBoundingClientRect().bottom <= Math.max(0, ata.getBoundingClientRect().top));
+  }), true, 'İlk eşleşme aramadan önce kaydırma alanının dışında olmalı.');
+  await page.keyboard.insertText('çalışmaları');
   const sayac = arama.locator('.ers-find-count');
   await sayac.filter({ hasText: /^1\/(?:[2-9]|\d{2,})$/ }).waitFor();
   const onceki = await sayac.textContent();
   const sonraki = arama.getByRole('button', { name: 'Sonraki eşleşme' });
-  await kareyiBekle(page);
+  await page.waitForFunction(() => {
+    const eslesme = document.querySelector('.ers-prose .ers-find-active');
+    if (!eslesme) return false;
+    let ata = eslesme.parentElement;
+    while (ata && !/^(auto|scroll)$/.test(getComputedStyle(ata).overflowY)) ata = ata.parentElement;
+    if (!ata) return false;
+    const alan = ata.getBoundingClientRect();
+    return Array.from(eslesme.getClientRects()).some((r) => {
+      const sol = Math.max(r.left, alan.left, 0), sag = Math.min(r.right, alan.right, innerWidth);
+      const ust = Math.max(r.top, alan.top, 0), alt = Math.min(r.bottom, alan.bottom, innerHeight);
+      return sol < sag && ust < alt && eslesme.contains(document.elementFromPoint((sol + sag) / 2, (ust + alt) / 2));
+    });
+  });
   const nokta = await isaretciNoktasi(sonraki);
   assert.ok(nokta, 'Sonraki eşleşme, belge eşleşmeye kaydıktan sonra tıklanabilir kalmalı.');
   await page.mouse.click(nokta.x, nokta.y);

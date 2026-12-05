@@ -16,10 +16,15 @@ import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
 // okunabilirliği denetler, yalnızca metin eşleşmesini değil.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
+const satirSonlariniDuzelt = (metin) => metin.replace(/\r\n/g, '\n');
+const read = (relativePath) => satirSonlariniDuzelt(fs.readFileSync(path.join(ROOT, relativePath), 'utf8'));
 
 const globals = read('src/app/globals.css');
 const shellCss = read('src/app/styles/shell.css');
+
+test('Windows ve Unix satır sonları aynı tema belirteçlerini verir', () => {
+  assert.equal(satirSonlariniDuzelt(globals.replace(/\n/g, '\r\n')), globals);
+});
 
 // ── Renk dönüşümleri (sRGB ⇄ OKLab/OKLCH) ─────────────────────────────
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -341,6 +346,16 @@ function bildirimDegeri(css, secici, ozellik) {
   });
   return deger;
 }
+
+test('Gantt sütun süzgeci başlık adasından ayrılır ve arama metni iki temada da okunur', () => {
+  assert.match(read('src/components/ui-extras.jsx'), /className="col-filter-pop chrome-popover"/);
+  assert.equal(bildirimDegeri(globals, '.col-filter-pop', 'color'), 'var(--text)');
+  assert.equal(bildirimDegeri(globals, '.col-filter-search', 'background'), 'var(--bg)');
+  assert.equal(bildirimDegeri(globals, '.col-filter-search input', 'color'), 'var(--text)');
+  for (const tema of [light, dark]) {
+    assert.ok(contrast(parseColor(token(tema, '--text')), parseColor(token(tema, '--bg'))) >= 4.5);
+  }
+});
 
 test('birincil düğme basılıyken dolgu karşıtlığını ve ayrı bir durum işaretini korur', () => {
   for (const [durum, dolgu] of [[':hover', undefined], [':active:not(:disabled)', 'var(--accent-fill)']]) {

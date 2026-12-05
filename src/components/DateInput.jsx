@@ -214,7 +214,8 @@ export function DateInput({
         if (!next) return;
         event.preventDefault();
         setOpen(false);
-        next.focus({ preventScroll: true });
+        // Kaydırılan üst panelde hedef denetim kırpılmış olabilir; odak onu görünür kılmalı.
+        next.focus();
       } : undefined}
       // `preventDefault` yalnızca panelin BOŞ alanı için gerekir (girdinin odağı
       // korunsun). Düğmelerde engellenmesi, tıklanan günün odağı almasını da

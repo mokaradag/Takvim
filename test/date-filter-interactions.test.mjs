@@ -179,6 +179,38 @@ const { TaskOrganizationFilterProvider } = await import(
 );
 const { DateInput } = await import('../src/components/DateInput.jsx');
 
+test('iç tarih seçicisinden ileri sekme üst paneldeki hedefi kaydırarak görünür kılabilir', () => {
+  const cikis = React.createRef();
+  function TarihGirdisi() {
+    const [value, setValue] = useState('2026-09-15');
+    return React.createElement(React.Fragment, null,
+      React.createElement(DateInput, { value, onChange: setValue, allowEmpty: false, pickerTabExitRef: cikis }),
+      React.createElement('button', { ref: cikis }, 'İptal')
+    );
+  }
+  const view = mountDom(TarihGirdisi);
+  try {
+    click(button('Takvimden tarih seç'));
+    const panel = document.querySelector('.date-picker-panel');
+    assert.ok(panel);
+    const son = button('Bugün', panel);
+    // JSDOM yerleşim ölçmez; sınırdaki denetimin çizildiğini belirtiriz.
+    son.getClientRects = () => [{}];
+    son.focus();
+    const hedef = cikis.current;
+    const odaklan = hedef.focus.bind(hedef);
+    const cagrilar = [];
+    hedef.focus = (...args) => { cagrilar.push(args); odaklan(...args); };
+    assert.equal(key('Tab', son).defaultPrevented, true);
+    assert.equal(document.activeElement, hedef);
+    assert.equal(document.querySelector('.date-picker-panel'), null);
+    assert.ok(cagrilar.length > 0);
+    assert.notEqual(cagrilar[0][0]?.preventScroll, true, 'Odak hedefini görünür kılan kaydırma engellenmemeli.');
+  } finally {
+    view.unmount();
+  }
+});
+
 function TasksScreen({ simple }) {
   return React.createElement(
     TaskOrganizationFilterProvider,
