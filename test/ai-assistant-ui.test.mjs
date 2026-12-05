@@ -2776,3 +2776,39 @@ test("serbest metin izni tek tura aittir; gönderimde tüketilir ve bağlam değ
   controller.setSource('rota');
   assert.equal(state().includeText, true, 'selecting the same source keeps the current choice');
 });
+
+test('künye "Rota verisi" dayanağını yalnız tamamlanmış ve metinli yanıtta yazar', () => {
+  const kunye = (props) => {
+    const output = mountComponent(AssistantTurn, { onRetry() {}, onAction() {}, ...props }).output;
+    const trail = findElement(output, (node) => typeof node.type === 'function' && node.type.name === 'AnswerTrail');
+    assert.ok(trail, 'künye çizilmeli');
+    return textOf(mountComponent(trail.type, trail.props).output);
+  };
+  // Kabulden sonra metin üretilmeden düşen tur kaynak iddia etmez.
+  const failure = presentation.assistantFailureView({ code: 'STREAM_INTERRUPTED' });
+  assert.doesNotMatch(kunye({ turn: turn('failed', { content: '', rotaData: true, error: failure }) }), /Rota verisi/);
+  assert.doesNotMatch(kunye({ turn: turn('waiting', { rotaData: true }) }), /Rota verisi/);
+  assert.doesNotMatch(kunye({ turn: turn('streaming', { rotaData: true }) }), /Rota verisi/);
+  // Doğrulanmış Rota yanıtı ve genel sohbet yanıtı kendi dayanağını gösterir.
+  assert.match(kunye({ turn: turn('complete', { rotaData: true }) }), /Rota verisi/);
+  assert.match(kunye({ turn: turn('complete', { rotaData: false, finishReason: 'general' }) }), /Genel sohbet/);
+});
+
+test('karşılama kapsamı yazma alanındaki seçili kaynağı gösterir', async () => {
+  const rotaData = { enabled: true, available: true, modes: [{ id: 'standard', available: true }] };
+  for (const [source, kapsam, digeri] of [['general', /Genel sohbet/, /görev, proje ve ekip verileri/], ['rota', /Rota verisi/, /Genel sohbet/]]) {
+    const api = fakeApi({ loadAssistantReadinessRequest: async () => ({ ok: true, assistant: { ...READINESS, rotaData } }) });
+    const { controller } = await readyController({ api });
+    controller.setSource(source);
+    controller.newConversation();
+    const panel = mountComponent(RotaAssistantPanel, { assistant: { controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() {} } });
+    const welcome = findElement(panel.output, (node) => node.type?.name === 'Welcome');
+    const cizim = mountComponent(welcome.type, welcome.props);
+    const scope = findElement(cizim.output, (node) => node.props?.className === 'rota-assistant-scope');
+    assert.match(textOf(scope), kapsam, source);
+    assert.doesNotMatch(textOf(scope), digeri, source);
+    cizim.unmount();
+    panel.unmount();
+    controller.dispose();
+  }
+});

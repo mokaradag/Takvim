@@ -35,7 +35,7 @@ export const TWEAKS_STORAGE_KEY = 'mergen_rota_tweaks_v1';
 //          zemin, üzerine gelme ve seçim tonu üzerinde ≥ 4.5:1.
 // Ayarlar sayfası yalnızca ACCENT_FAMILIES listesini gösterir.
 export const ACCENT_FAMILIES = [
-  { value: '#ff5620', name: 'Kurumsal Turuncu',
+  { value: '#ff5620', name: 'Turuncu',
     light: { fill: '#c2411c', fg: '#ffffff', ink: '#a33718' },
     dark: { fill: '#ff885e', fg: '#14161c', ink: '#ff9a76' } },
   { value: '#3b82f6', name: 'Mavi',

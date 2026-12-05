@@ -286,6 +286,15 @@ select.input:not([multiple]) {
   background-size: 5px 5px, 5px 5px;
   background-repeat: no-repeat;
 }
+/* Zorunlu renk kipinde tarayıcı geçiş görüntülerini kaldırır; ok kaybolmasın
+   diye yerel çizime dönülür. */
+@media (forced-colors: active) {
+  select.input:not([multiple]) {
+    appearance: auto;
+    padding-right: 8px;
+    background-image: none;
+  }
+}
 /* Yerel onay kutusu, seçim düğmesi ve kaydırıcı: seçili durumun göstergesi
    bitişik yüzeye karşı en az 3:1 karşıtlıkta vurgu tonudur. */
 input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--accent-indicator); }

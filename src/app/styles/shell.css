@@ -628,6 +628,44 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* Yenileme denetimi: geniş görünümde etiket görünür kalır; son başarılı
+   güncelleme zamanı yeni bir yenileme başlatmadan (dokunarak da) okunur ve
+   istek sürerken "Yenileniyor…" yazar. Canlandırmaya bağlı değildir. */
+.topbar .data-refresh { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; }
+.topbar .data-refresh-control .data-refresh-label {
+  position: static;
+  width: auto;
+  height: auto;
+  max-width: 11.5rem;
+  overflow: hidden;
+  clip-path: none;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: rgb(255 255 255 / 0.86);
+}
+/* Orta genişliklerde (büyük yazı ve açık kenar çubuğuyla da) eylem satırı
+   ikinci kez kırılmasın diye "Son güncelleme" öneki yalnız görsel olarak
+   gizlenir; saat görünür kalır, erişilebilir ad tam metni taşır (WCAG 2.5.3). */
+@media (max-width: 1179.98px) {
+  .topbar .data-refresh-label-prefix {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Durum bölgesi her zaman erişilebilir duyurudur; görsel balon yalnız dar
+   görünümde, kullanıcının başlattığı yenilemede belirir. */
+.data-refresh-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .topbar .schedule-request-badge { top: 3px; right: 2px; border-color: var(--topbar-bg); }
 .topbar .schedule-action-dot { bottom: 7px; right: 7px; background: #fff; }
 .topbar .data-refresh-control.is-error { color: color-mix(in oklab, var(--status-overdue) 35%, white); }
@@ -730,6 +768,40 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 }
 
 @media (max-width: 760px) {
+  .topbar .data-refresh-control .data-refresh-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  /* Durum balonu yalnız burada görünür; üst çubuk da yalnız o sırada açılır
+     panel katmanına çıkar (geniş görünümde Rota AI panelini örtmez). */
+  .topbar:has(.data-refresh-status.is-visible) { z-index: var(--z-popover); }
+  .data-refresh-status.is-visible {
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: var(--z-popover);
+    width: max-content;
+    max-width: min(18rem, calc(var(--app-viewport-w, 100vw) - 24px));
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 6px 10px;
+    overflow: visible;
+    clip-path: none;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-md);
+    background: var(--bg-elev);
+    box-shadow: var(--shadow-lg);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .data-refresh-status.is-visible.is-error {
+    border-color: color-mix(in oklab, var(--status-overdue) 55%, var(--border));
+    color: var(--status-overdue-ink);
+  }
   .topbar-project-context { display: none; }
   .topbar-page-copy { flex-basis: 6rem; }
   .topbar .sub { display: none; }

@@ -129,7 +129,7 @@ test('kenar çubuğu ve üst çubuk kurumsal laciverttir; dönen veya parlayan �
   // (veri yenileme, kayıt, açılış perdesi); dekoratif amblem dönmez. Pusula
   // iğnesi yalnız veri yenilenirken sürekli salınır; açılıştaki salınımı tek seferliktir.
   const allowed = /^(?:data-refresh-spin|app-spin|saving-sweep|app-boot-[a-z]+|brand-mark-seek)$/;
-  assert.match(globals, /body:not\(\.reduce-motion\):has\(\.data-refresh-control\[aria-busy="true"\]\) \.sidebar \.brand-mark-needle \{\s*animation: brand-mark-seek /);
+  assert.match(globals, /body:not\(\.reduce-motion\):has\(\.data-refresh-control\[aria-busy="true"\]\) \.sidebar \.brand-mark-needle-seek \{\s*animation: brand-mark-seek /);
   assert.match(globals, /\.brand-mark-needle \{ animation: brand-mark-find-north [^;]*both; \}/);
   assert.doesNotMatch(globals, /brand-mark-find-north[^;]*infinite/);
   const infinite = [...(css + globals).matchAll(/animation:\s*([a-zA-Z-]+)[^;]*infinite/g)].map((match) => match[1]);

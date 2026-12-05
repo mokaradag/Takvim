@@ -11,7 +11,7 @@
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   /* Kullanıcı vurgusu (katman B): seçili ailenin açık ve koyu yüzey tonları.
-     Değerler varsayılan Kurumsal Turuncu ailesidir; açılış betiği seçili
+     Değerler varsayılan Turuncu ailesidir; açılış betiği seçili
      aileyle değiştirir (bkz. lib/tweaksBootstrap.js · ACCENT_FAMILIES).
      Bileşenler bu ham tonları DEĞİL, aşağıdaki işlevsel eşlemeleri kullanır. */
   --accent-base: #ff5620;
@@ -291,7 +291,8 @@ input, textarea, select { font-family: inherit; }
 .brand-mark-hub { fill: var(--mark-ring); }
 .brand-mark-north { fill: var(--mark-north); }
 .brand-mark-south { fill: var(--mark-south); }
-.brand-mark-needle { transform-box: view-box; transform-origin: 12px 12px; }
+.brand-mark-needle,
+.brand-mark-needle-seek { transform-box: view-box; transform-origin: 12px 12px; }
 /* İmza düzeni: amblem ile ürün adı arasında ince dikey ayraç. Kapsayıcının
    boşluğu (gap) ayracın iki yanına eşit dağılır. Ayraç ürün adının kendi
    yazı renginden türer; böylece mavi adada açık, tema yüzeyinde koyu kalır. */
@@ -301,11 +302,13 @@ input, textarea, select { font-family: inherit; }
 }
 /* Kuzeyi bulma: açılışta iğne bir kez sönümlü salınımla kuzeye oturur
    (~1,8 sn) ve sonra durağan kalır; kabukta sürekli dekoratif hareket yoktur.
-   Veri yenilenirken salınım bir durum göstergesi olarak sürer. Yalnız hareket
-   tercihi açıkken çalışır. */
+   Veri yenilenirken iç grup bir durum göstergesi olarak salınır. İki
+   canlandırma ayrı öğelerdedir: yenileme bitince iç grubun canlandırması
+   kalkar, dış gruptaki tamamlanmış açılış canlandırması yeniden başlamaz.
+   Yalnız hareket tercihi açıkken çalışır. */
 @media (prefers-reduced-motion: no-preference) {
   body:not(.reduce-motion) .brand-mark-needle { animation: brand-mark-find-north 1.8s .8s both; }
-  body:not(.reduce-motion):has(.data-refresh-control[aria-busy="true"]) .sidebar .brand-mark-needle {
+  body:not(.reduce-motion):has(.data-refresh-control[aria-busy="true"]) .sidebar .brand-mark-needle-seek {
     animation: brand-mark-seek 1.8s ease-in-out infinite both;
   }
 }
@@ -847,8 +850,11 @@ img.avatar-photo {
 @media (max-width: 1500px) { .calendar-organization-toolbar > .muted { display: none; } }
 .calendar-organization-toolbar .task-org-overflow-panel { left: 0; right: auto; }
 .calendar-navigation { position: relative; }
+/* Gövdeye taşınan panel araç çubuğunun (yapışkan katman) üstünde, kendi
+   tarih seçicisinin ve kipli pencerelerin altında çizilir. */
 .col-filter-pop.calendar-jump-popover {
   position: fixed;
+  z-index: var(--z-popover);
   width: min(280px, calc(var(--app-viewport-w, 100vw) - 16px));
   padding: 12px;
   overflow: auto;
@@ -1946,6 +1952,14 @@ img.avatar-photo {
   z-index: 1;
 }
 .gantt-bar:hover { box-shadow: 0 0 0 2px color-mix(in oklab, var(--bar-color) 50%, transparent); transform: translateY(-1px); }
+/* Koyu temada koyulaştırılmış dolgu koyu zaman çizelgesine yaklaşır; aralığın
+   başı, sonu ve süresi okunur kalsın diye çubuk kendi renginin açık bir
+   tonuyla çerçevelenir. Çerçeve dış çizgidir: ilerleme katmanının da üstünde
+   çizilir, yerleşimi değiştirmez ve beyaz etiketin karşıtlığına dokunmaz. */
+.theme-dark .gantt-bar {
+  outline: 1px solid color-mix(in oklab, var(--bar-color) 55%, white);
+  outline-offset: -1px;
+}
 
 .dep-arrow path {
   stroke: var(--text-muted);
@@ -2845,12 +2859,15 @@ img.avatar-photo {
   align-content: start;
 }
 @media (max-width: 900px) {
-  .settings-grid { grid-template-columns: 1fr; }
+  .settings-grid { grid-template-columns: minmax(0, 1fr); }
 }
+/* Dar kartta denetim etiketin altına geçer; denetimin asgari genişliği
+   kartı ve ızgarayı genişletip yatay kaydırma doğurmaz. */
 .set-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
   padding: 12px 0;
 }
 .set-row-title {
@@ -2863,7 +2880,8 @@ img.avatar-photo {
   color: var(--text-dim);
   line-height: 1.4;
 }
-.set-row-control { flex-shrink: 0; }
+.set-row-control { flex-shrink: 0; max-width: 100%; min-width: 0; }
+.set-row-control .seg { flex-wrap: wrap; max-width: 100%; }
 .set-sep {
   height: 1px;
   background: var(--border);

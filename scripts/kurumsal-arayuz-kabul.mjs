@@ -21,8 +21,8 @@ import { startPrefixRelay, waitForServerReady, stopServer } from './browser-chec
 import {
   ayarAnahtari, darGorevler, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
-  klavyeRayi, mobilMenuTekrar, onbellektekiLogo, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
-  tabloSecimi, tabloVeRehberKarsitligi, takvimTarihKlavyesi, ustCubuk, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi
+  klavyeRayi, mobilMenuTekrar, onbellektekiLogo, pusulaYenilemeSonrasiDurur, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  tabloSecimi, tabloVeRehberKarsitligi, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi
 } from './kurumsal-arayuz-davranislari.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
@@ -164,6 +164,13 @@ const KUMELER = {
     }
     liste.push(senaryo('gezinme-isaretci-denetimi', { dogrula: gezinmeIsaretciDenetimi }));
     liste.push(senaryo('takvim-tarih-paneli-klavye', { sayfalar: ['takvim'], dogrula: takvimTarihKlavyesi }));
+    liste.push(senaryo('takvim-tarih-paneli-isaretci', { gorunum: [820, 760], sayfalar: ['takvim'], dogrula: takvimTarihPaneliIsaretci }));
+    liste.push(senaryo('yatay-tasma-olcumu', { gorunum: [390, 844], sayfalar: ['ayarlar'], dogrula: yatayTasmaOlcumu }));
+    liste.push(senaryo('ayarlar-dar-355', { gorunum: [355, 760], sayfalar: ['ayarlar'], dogrula: ayarlarDarTasmaz }));
+    for (const [ad, gorunum, dokunmatik] of [['dar', [390, 844], true], ['tablet', [1024, 768], true], ['masaustu', [1440, 900], false]]) {
+      liste.push(senaryo(`yenileme-durumu-${ad}`, { gorunum, dokunmatik, sentetik: true, sayfalar: ['veri'], dogrula: yenilemeDurumuGorunur }));
+    }
+    liste.push(senaryo('pusula-yenileme-sonrasi', { sentetik: true, tweaks: { reduceMotion: false }, sayfalar: ['veri'], dogrula: pusulaYenilemeSonrasiDurur }));
     for (const height of [419, 420]) {
       liste.push(senaryo(`takvim-gunu-${height}`, {
         gorunum: [761, height], sayfalar: ['takvim'], tweaks: { fontScale: 1.4 }, dogrula: kisaTakvim
@@ -214,6 +221,8 @@ async function kabukOlcumu(page) {
       simgeMerkezleri: icons,
       simgeSapması: icons.length ? Math.round((Math.max(...icons) - Math.min(...icons)) * 10) / 10 : null,
       yatayTaşma: doc.scrollWidth - doc.clientWidth,
+      // `.content` kendi içinde kaydırır; belge taşması 0 iken de çalışma alanı kayabilir.
+      çalışmaAlanıTaşma: (() => { const alan = document.querySelector('.main .content'); return alan ? Math.max(0, alan.scrollWidth - alan.clientWidth) : 0; })(),
       topbar: rect(document.querySelector('.topbar')),
       logo: rect(document.querySelector('.topbar-company-logo img')),
       dönenÖğe: [...document.querySelectorAll('*')].filter((el) => {
@@ -453,7 +462,20 @@ async function calistir(outDir, suite, senaryolar) {
   }
 }
 
-if (import.meta.main) {
+// Doğrudan çalıştırma, `import.meta.main` (Node 24.2+) olmadan da güvenilir
+// biçimde saptanır; içe aktarma yan etkisiz kalır.
+function dogrudanCalisiyor() {
+  if (typeof import.meta.main === 'boolean') return import.meta.main;
+  const giris = process.argv[1];
+  if (!giris) return false;
+  try {
+    return realpathSync(giris) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (dogrudanCalisiyor()) {
   const suite = process.argv[3] ?? 'temel';
   const senaryolar = kume(suite);
   const hedef = disDizin(process.argv[2]);

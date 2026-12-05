@@ -58,11 +58,14 @@ export function personColorVar(name) {
 /**
  * Veri renginden (öncelik, proje, olay) okunur metin tonu türetir.
  * Renk, temanın metin rengine doğru karıştırılır: koyu temada açılır, açık
- * temada koyulaşır; tonu tanınır kalır ve WCAG AA metin karşıtlığını sağlar.
+ * temada koyulaşır; tonu tanınır kalır. Karışım oranı `--data-ink-mix`
+ * belirtecinden gelir (varsayılan %60, yüksek karşıtlıkta daha düşük); oran,
+ * kart ve üzerine gelinen satır zeminlerinde en az 4.5:1 verecek biçimde
+ * kabul betiğiyle ölçülür, yardımcının kendisi karşıtlığı hesaplamaz.
  * Grafik işaretleri (nokta, çubuk) ham rengi kullanmaya devam eder.
  */
 export function dataInk(color) {
-  return `color-mix(in oklab, ${color} 60%, var(--text))`;
+  return `color-mix(in oklab, ${color} var(--data-ink-mix, 60%), var(--text))`;
 }
 
 export function personInitials(name) {

@@ -34,7 +34,7 @@ function accentChoices(current, mode) {
 function SettingsRow({ title, desc, children }) {
   return (
     <div className="set-row">
-      <div className="col" style={{ gap: 3, flex: 1, minWidth: 0 }}>
+      <div className="col" style={{ gap: 3, flex: '1 1 9rem', minWidth: 0 }}>
         <div className="set-row-title">{title}</div>
         {desc && <div className="set-row-desc">{desc}</div>}
       </div>
@@ -259,7 +259,7 @@ export function SettingsView({
           </div>
 
           <div className="set-row" style={{ alignItems: 'flex-start' }}>
-            <div className="col" style={{ gap: 3, flex: 1, minWidth: 0 }}>
+            <div className="col" style={{ gap: 3, flex: '1 1 9rem', minWidth: 0 }}>
               <div className="set-row-title">Ölçek</div>
               <div className="set-row-desc">Önayar seçin veya kaydırıcıyla ince ayar yapın.</div>
             </div>

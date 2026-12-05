@@ -228,9 +228,12 @@ function welcomeGreeting(firstName) {
   return firstName ? `${greeting}, ${firstName}.` : `${greeting}.`;
 }
 
-function Welcome({ readiness, mode, onSuggest, recent, firstName = '' }) {
+function Welcome({ readiness, mode, source = null, onSuggest, recent, firstName = '' }) {
   const notice = readinessNotice(readiness);
-  const dataAvailable = rotaDataAvailability(readiness, mode).available;
+  const dataReady = rotaDataAvailability(readiness, mode).available;
+  // Kapsam yazma alanıyla aynı etkin kaynaktan okunur: veri yolu hazır olsa da
+  // kullanıcı Genel sohbet'i seçtiyse karşılama Rota verisi demez.
+  const dataAvailable = dataReady && source !== 'general';
   return (
     <div className="rota-assistant-welcome">
       <h3>{welcomeGreeting(firstName)}</h3>
@@ -240,7 +243,9 @@ function Welcome({ readiness, mode, onSuggest, recent, firstName = '' }) {
         <span className="rota-assistant-scope-key">Kapsam</span>
         {dataAvailable
           ? <span><strong>Rota verisi</strong> · görüntüleme yetkiniz olan görev, proje ve ekip verileri</span>
-          : <span><strong>Genel sohbet</strong> · Rota’daki verilerinize erişim yok; bilgileri sorunuzda paylaşabilirsiniz</span>}
+          : dataReady
+            ? <span><strong>Genel sohbet</strong> · Rota verisi okunmaz; yazma alanındaki kaynak seçiminden Rota verisine geçebilirsiniz</span>
+            : <span><strong>Genel sohbet</strong> · Rota’daki verilerinize erişim yok; bilgileri sorunuzda paylaşabilirsiniz</span>}
       </p>
       {!notice && (
         <div className="rota-assistant-suggestions" role="group" aria-label="Örnek sorular">
@@ -524,6 +529,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
         <Welcome
           readiness={readiness}
           mode={state.mode}
+          source={effectiveAssistantSource(readiness, state.mode, state.source)}
           recent={recent}
           firstName={firstName}
           onSuggest={(text) => {

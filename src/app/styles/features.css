@@ -45,9 +45,16 @@
   background: var(--selection-fill);
   color: var(--selection-fg);
 }
+/* Basılıyken seçili dolgu korunur ve biraz koyulaşır; ortak `.btn:active`
+   açık zemini beyaz etiketi okunmaz bırakmasın. */
+.btn.project-type-filter.is-selected:active:not(:disabled) {
+  background: color-mix(in oklab, black 12%, var(--selection-fill));
+}
+/* Seçili dolgudaki sayaç: beyaz yerine koyu yarı saydam zemin, beyaz rakamın
+   karşıtlığını iki temada da artırır (beyaz tül 4.5:1 altına düşürüyordu). */
 .project-type-filter.is-selected .badge {
   border-color: transparent;
-  background: color-mix(in oklab, white 20%, transparent);
+  background: rgb(0 0 0 / 0.26);
   color: inherit;
 }
 .project-browser-list {

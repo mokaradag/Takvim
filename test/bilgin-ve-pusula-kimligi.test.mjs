@@ -72,7 +72,11 @@ test('uygulama amblemi kutusuz pusuladır; kuzey yarısı turuncu, iğne kuzeyde
   assert.doesNotMatch(logo, /Heptagon|<rect|linearGradient/);
   assert.match(globals, /\.brand-mark \{\s*--mark-ring: var\(--selection-ink\);\s*--mark-north: var\(--brand-orange\);/);
   // Durağan hâlde dönüş yoktur; dönüş yalnız canlandırma kareleriyle gelir.
-  assert.match(globals, /\.brand-mark-needle \{ transform-box: view-box; transform-origin: 12px 12px; \}/);
+  assert.match(globals, /\.brand-mark-needle,\n\.brand-mark-needle-seek \{ transform-box: view-box; transform-origin: 12px 12px; \}/);
+  // Açılış ve yenileme salınımları ayrı öğelerdedir: yenileme bitince açılış
+  // canlandırması yeniden başlamaz.
+  assert.match(logo, /<g className="brand-mark-needle">\s*<g className="brand-mark-needle-seek">/);
+  assert.doesNotMatch(globals, /\.brand-mark-needle \{[^}]*brand-mark-seek /);
   assert.match(globals, /@keyframes brand-mark-find-north \{[\s\S]*?100% \{ transform: rotate\(0deg\); \}/);
   // İmza düzeni: ürün adına ince ayraç, rengi yazı renginden türer.
   assert.match(globals, /\.brand-mark \+ \* \{[^}]*border-left: 1px solid color-mix\(in oklab, currentColor 28%, transparent\);/);
@@ -115,4 +119,35 @@ test('simge yolları yeniden çizimde baştan yazılmaz; fare basılıyken tıkl
   const artiYolu = [artiSvg.props.children].flat().find((child) => child?.type === 'g').props.dangerouslySetInnerHTML;
   assert.notEqual(artiYolu, once);
   assert.match(artiYolu.__html, /M12 5v14/);
+});
+
+test('yenileme durumu canlandırmaya bağlı olmadan görünür; son güncelleme dokunarak okunur', async () => {
+  const control = read('src/components/shell/DataRefreshControl.jsx');
+  const shell = read('src/app/styles/shell.css');
+  const { dataRefreshCompletedLabel, dataRefreshLabel, dataRefreshLabelParts } = await import('../src/components/shell/dataRefreshLabel.js');
+  // Geniş görünümde etiket görünürdür (görsel olarak gizlenmez).
+  assert.match(shell, /\.topbar \.data-refresh-control \.data-refresh-label \{[^}]*position: static;[^}]*clip-path: none;/);
+  assert.match(control, /\{busy \? 'Yenileniyor…' : labelParts/);
+  // Orta genişlikte yalnız önek görsel olarak gizlenir; saat görünür kalır ve
+  // erişilebilir ad tam metni taşımaya devam eder (display: none kullanılmaz).
+  assert.match(control, /<span className="data-refresh-label-prefix">\{`\$\{labelParts\.prefix\} `\}<\/span>\{labelParts\.time\}/);
+  const orta = shell.slice(shell.indexOf('@media (max-width: 1179.98px) {'));
+  assert.match(orta, /^@media \(max-width: 1179\.98px\) \{\s*\.topbar \.data-refresh-label-prefix \{[^}]*clip-path: inset\(50%\);/);
+  assert.doesNotMatch(orta.slice(0, orta.indexOf('}\n}')), /display: none/);
+  // Dar görünümde kullanıcının başlattığı yenileme durağan bir balonla bildirilir.
+  assert.match(control, /role="status"\s*aria-live="polite"/);
+  assert.match(control, /const COMPLETION_NOTICE_MS = 6000;/);
+  const narrow = shell.slice(shell.indexOf('@media (max-width: 760px) {\n  .topbar .data-refresh-control .data-refresh-label'));
+  assert.match(narrow, /\.data-refresh-status\.is-visible \{[^}]*clip-path: none;/);
+  assert.doesNotMatch(narrow.slice(0, narrow.indexOf('.topbar-project-context')), /animation/);
+  // Yenileme davranışı değişmez: dokunmak yine veriyi yeniler.
+  assert.match(control, /onClick=\{refresh\}/);
+  const saat = new Date(2026, 11, 5, 12, 14);
+  assert.equal(dataRefreshLabel(saat, new Date(2026, 11, 5, 13, 0)), 'Son güncelleme 12:14');
+  assert.equal(dataRefreshCompletedLabel(saat, new Date(2026, 11, 5, 13, 0)), 'Güncellendi 12:14');
+  assert.equal(dataRefreshCompletedLabel(null), 'Veriler güncellendi');
+  const dunku = dataRefreshLabelParts(saat, new Date(2026, 11, 6, 9, 0));
+  assert.equal(dunku.prefix, 'Son güncelleme');
+  assert.match(dunku.time, /^05\D12 12:14$/, 'önceki günde gün ve saat birlikte görünür');
+  assert.equal(dataRefreshLabelParts(null), null);
 });

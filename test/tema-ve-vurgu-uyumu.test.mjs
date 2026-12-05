@@ -132,7 +132,7 @@ test('kurumsal sabit renkler belirteç olarak tanımlıdır ve kullanıcı vurgu
 
 test('altı vurgu ailesi kurumsal turuncuyla başlar; önceki ön ayarlar korunur ve her aileye iki tema tonu vardır', () => {
   assert.deepEqual(ACCENT_FAMILIES.map(({ value, name }) => [value, name]), [
-    ['#ff5620', 'Kurumsal Turuncu'], ['#3b82f6', 'Mavi'], ['#077780', 'Petrol Mavisi'],
+    ['#ff5620', 'Turuncu'], ['#3b82f6', 'Mavi'], ['#077780', 'Petrol Mavisi'],
     ['#f59e0b', 'Kehribar'], ['#8b5cf6', 'Mor'], ['#f43f5e', 'Gül']
   ]);
   assert.equal(TWEAK_DEFAULTS.accent, ACCENT_FAMILIES[0].value, 'varsayılan vurgu kurumsal turuncudur');

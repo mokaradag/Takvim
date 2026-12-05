@@ -707,7 +707,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
             right={
               <span
                 className="badge"
-                style={{ color: hygiene.cleanCount === hygiene.openCount ? 'var(--status-done)' : 'var(--c-amber)' }}
+                style={{ color: hygiene.cleanCount === hygiene.openCount ? 'var(--status-done-ink)' : 'var(--status-blocked-ink)' }}
               >
                 {hygiene.openCount ? Math.round((hygiene.cleanCount / hygiene.openCount) * 100) : 100}% eksiksiz
               </span>

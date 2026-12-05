@@ -172,6 +172,12 @@ body.high-contrast.theme-dark .ai-access-card {
   --ai-fg-warn: color-mix(in oklab, var(--c-amber) 75%, white);
   --ai-fg-accent: color-mix(in oklab, var(--accent) 75%, white);
 }
+/* Kart başlığı mavi şerittir: durum çipleri şeridin beyaza açılan
+   mürekkeplerini kullanır (kart gövdesindeki koyu mürekkepler orada okunmaz). */
+.ai-access-head.band-head {
+  --ai-fg-warn: color-mix(in oklab, var(--c-amber) 38%, white);
+  --ai-fg-accent: #fff;
+}
 .ai-access-card:focus { outline: none; }
 .ai-access-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .ai-access-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -312,6 +318,12 @@ body.high-contrast.theme-light .chrome-popover {
   --text-dim: oklch(41% 0.018 270);
   --bg-elev-2: oklch(95% 0.008 270);
   --bg-hover: oklch(90% 0.014 270);
+  /* Ortak girdi ve seçici sınırları da koyulaşır (normal temada 3:1 üstündedir;
+     tercih bunlara ek karşıtlık verir). Mavi adalar kendi belirteçlerini korur. */
+  --control-border: oklch(46% 0.026 262);
+  --control-border-hover: oklch(36% 0.03 262);
+  /* Veri mürekkebi (öncelik vb.) koyulaşan üzerine gelme zemininde de 4.5:1 kalır. */
+  --data-ink-mix: 48%;
 }
 body.high-contrast.theme-dark,
 body.high-contrast.theme-dark .chrome-popover {
@@ -319,6 +331,8 @@ body.high-contrast.theme-dark .chrome-popover {
   --border-strong: oklch(58% 0.024 270);
   --text-muted: oklch(88% 0.008 270);
   --text-dim: oklch(78% 0.01 270);
+  --control-border: oklch(68% 0.024 262);
+  --control-border-hover: oklch(78% 0.02 262);
 }
 body.high-contrast .muted { color: var(--text-muted); }
 body.high-contrast .card { border-width: 1px; box-shadow: var(--shadow-sm); }

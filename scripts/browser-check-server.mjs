@@ -62,6 +62,8 @@ export async function startPrefixRelay(adres, onEk, port) {
       method: istek.method, headers: istek.headers }, (gelen) => {
       yanit.writeHead(gelen.statusCode, gelen.headers);
       gelen.pipe(yanit);
+      // Yukarı akış yanıtı yarıda kesilirse kabul koşucusu çökmez; bağlantı kapanır.
+      gelen.on('error', () => yanit.destroy());
     });
     baglanti.on('error', () => {
       if (!yanit.headersSent) yanit.writeHead(502);

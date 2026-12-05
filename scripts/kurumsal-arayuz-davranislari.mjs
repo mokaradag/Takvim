@@ -75,20 +75,54 @@ export async function projeSec(page) {
 }
 
 async function denetimKarsitligi(hedef, { kural = 'dolgu', yuzey, sozde } = {}) {
-  return hedef.evaluate((el, { kural, yuzey, sozde }) => {
+  return hedef.evaluate(async (el, { kural, yuzey, sozde }) => {
+    // Hover veya seçim sonrası CSS geçişi sürüyorsa ara renk değil son renk
+    // ölçülür ("hareketi azalt" geçişleri kapatmaz). Sonsuz canlandırmalar
+    // geçiş değildir ve beklenmez; en fazla 2 sn beklenir.
+    const gecisler = document.getAnimations().filter((anim) => anim instanceof CSSTransition);
+    await Promise.race([
+      Promise.all(gecisler.map((anim) => anim.finished.catch(() => {}))),
+      new Promise((bitti) => setTimeout(bitti, 2000))
+    ]);
     const stil = getComputedStyle(el, sozde);
     if (!el.getClientRects().length || stil.display === 'none' || stil.visibility !== 'visible') return 1;
+    // Saydamlık hesaplanan renkleri değiştirmez: kendisi veya bir atası tümüyle
+    // saydam olan denetim görünmezdir ve karşıtlık sınamasını geçemez.
+    for (let katman = el; katman; katman = katman.parentElement) {
+      if (parseFloat(getComputedStyle(katman).opacity) <= 0) return 1;
+    }
     if (kural === 'odak' && (!el.matches(':focus-visible') || ['none', 'hidden'].includes(stil.outlineStyle)
       || parseFloat(stil.outlineWidth) <= 0)) return 1;
-    if (kural === 'alt-cizgi' && stil.boxShadow === 'none') return 1;
+    // Alt çizgi, içe dönük ve dikey kaydırmalı (veya yayılmalı) bir gölgedir;
+    // metin rengi değil gölgenin kendi rengi ölçülür. Saydam veya zeminle aynı
+    // renkli gölge 1:1 verir.
+    let cizgiRengi = null;
+    if (kural === 'alt-cizgi') {
+      const golgeler = [];
+      let derinlik = 0; let parca = '';
+      for (const harf of stil.boxShadow) {
+        if (harf === '(') derinlik += 1;
+        if (harf === ')') derinlik -= 1;
+        if (harf === ',' && derinlik === 0) { golgeler.push(parca.trim()); parca = ''; } else parca += harf;
+      }
+      golgeler.push(parca.trim());
+      for (const golge of golgeler) {
+        if (golge === 'none' || !/\binset\b/.test(golge)) continue;
+        const renk = golge.match(/^(?:[a-z-]+\([^)]*\)|#[0-9a-f]+|[a-z]+)/i)?.[0];
+        const [, y = 0, , yayilma = 0] = (golge.replace(renk, '').match(/-?[\d.]+px/g) || []).map(parseFloat);
+        if (renk && (Math.abs(y) > 0 || yayilma > 0)) { cizgiRengi = renk; break; }
+      }
+      if (!cizgiRengi) return 1;
+    }
     const zemin = yuzey ? el.closest(yuzey) : kural === 'metin' || kural === 'alt-cizgi' || sozde ? el : el.parentElement;
     const katmanlar = [];
     for (let katman = zemin; katman; katman = katman.parentElement) {
       katmanlar.unshift(getComputedStyle(katman).backgroundColor);
     }
     const renk = kural === 'odak' ? stil.outlineColor
-      : kural === 'metin' || kural === 'alt-cizgi' ? stil.color
-        : stil.backgroundColor;
+      : kural === 'alt-cizgi' ? cizgiRengi
+        : kural === 'metin' ? stil.color
+          : stil.backgroundColor;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const parlaklik = (renkler) => {
       context.fillStyle = '#fff';
@@ -162,7 +196,7 @@ export async function ustCubuk(page) {
   await page.waitForFunction(() => document.querySelector('.topbar-company-logo img')?.naturalWidth > 0);
   assert.equal(await page.getByAltText('Kurum logosu').count(), 1);
   await alanIcineSigiyor(bar, logo);
-  await page.locator('.data-refresh-control span').filter({ hasText: /Son güncelleme/ }).waitFor();
+  await page.locator('.data-refresh-control .data-refresh-label').filter({ hasText: /Son güncelleme/ }).waitFor();
   const yan = page.locator('.sidebar');
   const kenarKarsitligi = () => yan.evaluate((el) => getComputedStyle(el).getPropertyValue('--control-border').trim());
   const yuksek = await kenarKarsitligi();
@@ -305,6 +339,89 @@ export async function takvimTarihKlavyesi(page) {
     && el.nextElementSibling.textContent.trim() === 'Bugün'), 'Son düğmeden ileri sekme "Bugün" düğmesine geçmeli.');
 }
 
+// Gövdeye taşınan Tarihe git paneli araç çubuğunun üstünde çizilir: araç
+// çubuğuyla çakışan bölgede tarih girişine gerçek işaretçiyle tıklanabilir.
+export async function takvimTarihPaneliIsaretci(page) {
+  const tetik = page.getByRole('button', { name: 'Tarihe git', exact: true });
+  const panel = page.getByRole('dialog', { name: 'Bir tarihe atla', exact: true });
+  await erisVeTikla(page, tetik);
+  await panel.waitFor();
+  const geometri = () => panel.evaluate((el) => {
+    const p = el.getBoundingClientRect();
+    const cakisan = [...document.querySelectorAll('.calendar-toolbar, .calendar-organization-toolbar')]
+      .some((t) => { const r = t.getBoundingClientRect(); return r.bottom > p.top + 2 && r.top < p.bottom && r.right > p.left && r.left < p.right; });
+    const ust = Math.min(p.bottom - 2, p.top + 12);
+    const noktalar = [0.15, 0.5, 0.85].map((x) => document.elementFromPoint(p.left + p.width * x, ust));
+    return { cakisan, ustte: noktalar.every((n) => n && el.contains(n)) };
+  });
+  const { cakisan, ustte } = await geometri();
+  assert.ok(cakisan, 'Sınama, panelin araç çubuğuyla çakıştığı yerleşimde yapılmalı.');
+  assert.ok(ustte, 'Panelin üst bölgesi araç çubuğunun arkasında kalmamalı.');
+  const giris = panel.locator('input').first();
+  await giris.click();
+  assert.ok(await giris.evaluate((el) => document.activeElement === el), 'Tarih girişi gerçek tıklamayla odak almalı.');
+  // Olumsuz denetim: panel katmanı kaldırılırsa araç çubuğu üstte kalır ve sınama bunu yakalar.
+  const kural = await page.addStyleTag({ content: '.col-filter-pop.calendar-jump-popover { z-index: auto !important; }' });
+  try {
+    assert.equal((await geometri()).ustte, false, 'Katmansız panel sınamada yakalanmalı.');
+  } finally {
+    await kural.evaluate((el) => el.remove());
+  }
+  await page.keyboard.press('Escape');
+}
+
+// Dar Ayarlar: Tema ve Yoğunluk denetimleri yatay kaydırma olmadan bütünüyle
+// görünür; bir denetimin asgari genişliği ızgarayı genişletmez.
+export async function ayarlarDarTasmaz(page) {
+  const izgara = page.locator('.settings-grid');
+  await izgara.waitFor();
+  const sonuc = await izgara.evaluate((el) => {
+    const kaydirici = el.closest('.main-scroll, .content, main') || document.scrollingElement;
+    const tasan = [...el.querySelectorAll('button, select, input')]
+      .filter((d) => d.getClientRects().length)
+      .filter((d) => { const r = d.getBoundingClientRect(); return r.right > innerWidth + 0.5 || r.left < -0.5; })
+      .map((d) => (d.textContent || d.getAttribute('aria-label') || d.tagName).trim().slice(0, 24));
+    return { tasan, yatay: kaydirici.scrollWidth - kaydirici.clientWidth, izgara: el.scrollWidth - el.clientWidth };
+  });
+  assert.deepEqual(sonuc.tasan, [], `Ayarlar denetimleri ekrana sığmalı: ${sonuc.tasan.join(', ')}`);
+  assert.ok(sonuc.izgara <= 1 && sonuc.yatay <= 1, `Ayarlar yatay kaydırma gerektirmemeli (${sonuc.izgara}px / ${sonuc.yatay}px).`);
+  for (const ad of ['Açık', 'Koyu']) {
+    await page.getByRole('button', { name: ad, exact: true }).first().waitFor();
+  }
+}
+
+// Çalışma alanının kendi yatay taşması: `.app` ve `.main` taşmayı keser,
+// `.content` sayfayı kaydırır; bu yüzden belge taşması 0 iken çalışma alanı
+// yatay kayabilir. Gantt ve tablo gibi amaçlanan iç kaydırıcılar kendi
+// içlerinde kırptığından bu ölçüte katılmaz.
+export function calismaAlaniTasmasi(page) {
+  return page.evaluate(() => {
+    const alan = document.querySelector('.main .content');
+    return alan ? Math.max(0, alan.scrollWidth - alan.clientWidth) : 0;
+  });
+}
+
+// Ölçümün kendisini sınar: taşan sentetik içerik yakalanır, yalnız iç
+// kaydırıcısı taşan içerik çalışma alanı taşması sayılmaz.
+export async function yatayTasmaOlcumu(page) {
+  assert.equal(await calismaAlaniTasmasi(page), 0, 'Olağan sayfada çalışma alanı yatay kaymamalı.');
+  const ekle = (html) => page.evaluate((icerik) => {
+    const kutu = document.createElement('div');
+    kutu.dataset.sentetikTasma = '1';
+    kutu.innerHTML = icerik;
+    document.querySelector('.main .content').appendChild(kutu);
+  }, html);
+  const temizle = () => page.evaluate(() => document.querySelectorAll('[data-sentetik-tasma]').forEach((el) => el.remove()));
+  await ekle('<div style="overflow:auto;max-width:100%"><div style="width:4000px;height:20px"></div></div>');
+  assert.equal(await calismaAlaniTasmasi(page), 0, 'Yalnız iç kaydırıcının taşması çalışma alanı taşması sayılmamalı.');
+  await temizle();
+  await ekle('<div style="width:4000px;height:20px"></div>');
+  assert.ok(await calismaAlaniTasmasi(page) > 1000, 'Taşan çalışma alanı ölçümde yakalanmalı.');
+  const belge = await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth);
+  assert.equal(belge, 0, 'Belge taşması bu durumda 0 kalır; ayrı ölçüt bu yüzden gereklidir.');
+  await temizle();
+}
+
 export async function darRapor(page) {
   const altBaslik = page.locator('.card-head-sub').filter({ hasText: /En eski.*ortalama/i }).first();
   await altBaslik.waitFor();
@@ -425,17 +542,48 @@ function tekerlekPlani(el) {
   return null;
 }
 
+/*
+ * Tekerlekten sonra hedefin kaydırılabilir atalarının konumu oturana dek
+ * beklenir: art arda üç karede değişmeyen scrollTop (en fazla 1,5 sn). Yük
+ * altında tekerlek olayı birkaç karede işlenir; iki kare beklemek yetmezse bir
+ * sonraki plan eski konumdan hesaplanır ve arama hedefin iki yanında gidip
+ * gelir. Bekleme yalnız ölçüm zamanlamasını değiştirir, ulaşılabilirlik
+ * ölçütünü gevşetmez.
+ */
+async function kaydirmaninOturmasiniBekle(hedef) {
+  await hedef.evaluate((el) => new Promise((done) => {
+    const zincir = [];
+    for (let n = el.parentElement; n; n = n.parentElement) zincir.push(n);
+    zincir.push(document.scrollingElement);
+    const konum = () => zincir.map((n) => n.scrollTop).join(',');
+    const bitis = performance.now() + 1500;
+    let onceki = konum();
+    let sabit = 0;
+    const kare = () => {
+      const simdi = konum();
+      sabit = simdi === onceki ? sabit + 1 : 0;
+      onceki = simdi;
+      if (sabit >= 3 || performance.now() > bitis) done();
+      else requestAnimationFrame(kare);
+    };
+    requestAnimationFrame(kare);
+  }));
+}
+
 async function tekerlekleUlas(page, hedef) {
   await hedef.waitFor({ state: 'attached' });
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 16; i++) {
     const nokta = await isaretciNoktasi(hedef);
     if (nokta) return nokta;
     const plan = await hedef.evaluate(tekerlekPlani);
     if (!plan) break;
     await page.mouse.move(plan.x, plan.y);
     await page.mouse.wheel(0, Math.sign(plan.fark) * Math.max(8, Math.round(Math.abs(plan.fark))));
-    await kareyiBekle(page);
+    await kaydirmaninOturmasiniBekle(hedef);
   }
+  // Plan kalmadıysa son bir kez ölçülür: son tekerlek hedefi göstermiş olabilir.
+  const nokta = await isaretciNoktasi(hedef);
+  if (nokta) return nokta;
   throw new Error(`Tekerlekle işaretçi hedefine ulaşılamadı: ${hedef}.`);
 }
 
@@ -569,7 +717,76 @@ export async function ustCubukDenetimleri(page) {
   await alanIcineSigiyor(yenile, yenile.locator('svg'));
   assert.ok(await baslik.evaluate((el) => el.clientWidth > 0 && Boolean(el.textContent)));
   await yenile.tap();
-  await yenile.locator('span').filter({ hasText: /Son güncelleme/ }).waitFor();
+  await yenile.locator('.data-refresh-label').filter({ hasText: /Son güncelleme/ }).waitFor();
+}
+
+// Yenileme yanıtını sınama bitene kadar bekletir; bırakma işlevini döndürür.
+async function yenilemeyiBeklet(page) {
+  let birak;
+  const bekle = new Promise((done) => { birak = done; });
+  await page.route('**/api/mergen-rota/snapshot', async (route) => { await bekle; await route.fallback(); });
+  return async () => { birak(); await page.waitForFunction(() => document.querySelector('.data-refresh-control')?.getAttribute('aria-busy') === 'false'); };
+}
+
+async function yenilemeyiBaslat(page) {
+  const dugme = page.locator('.topbar .data-refresh-control');
+  const dokunmatik = await page.evaluate(() => navigator.maxTouchPoints > 0);
+  await (dokunmatik ? dugme.tap() : dugme.click());
+  await page.waitForFunction(() => document.querySelector('.data-refresh-control')?.getAttribute('aria-busy') === 'true');
+}
+
+// Hareket azaltılmışken yenileme: istek sürerken ve tamamlanınca durum,
+// canlandırmaya bağlı olmadan görünür. Geniş görünümde son güncelleme zamanı
+// yeni bir yenileme başlatmadan okunur; dar görünümde durum balonu belirir.
+export async function yenilemeDurumuGorunur(page) {
+  const dar = page.viewportSize().width <= 760;
+  const dugme = page.locator('.topbar .data-refresh-control');
+  const etiket = dugme.locator('.data-refresh-label');
+  const balon = page.locator('.topbar .data-refresh-status');
+  const gorunur = (konum) => konum.evaluate((el) => {
+    const kutu = el.getBoundingClientRect();
+    return kutu.width > 8 && kutu.height > 8 && getComputedStyle(el).clipPath === 'none';
+  });
+  if (!dar) {
+    assert.match(await etiket.textContent(), /^Son güncelleme /);
+    assert.ok(await gorunur(etiket), 'Son güncelleme zamanı yenilemeden okunmalı.');
+    // Önek yalnız geniş görünümde görünür; orta genişlikte saat tek başına kalır.
+    const genis = page.viewportSize().width >= 1180;
+    assert.equal(await gorunur(etiket.locator('.data-refresh-label-prefix')), genis);
+  }
+  const birak = await yenilemeyiBeklet(page);
+  await yenilemeyiBaslat(page);
+  const durum = dar ? balon : etiket;
+  assert.equal((await durum.textContent()).trim(), 'Yenileniyor…');
+  assert.ok(await gorunur(durum), 'İstek sürerken durum görünür olmalı.');
+  assert.equal(await dugme.locator('svg').evaluate((el) => getComputedStyle(el).animationName), 'none',
+    'Hareket azaltılmışken simge dönmemeli.');
+  await birak();
+  if (dar) await balon.filter({ hasText: /^Güncellendi / }).waitFor();
+  else await etiket.filter({ hasText: /^Son güncelleme / }).waitFor();
+  assert.ok(await gorunur(durum), 'Tamamlanan yenilemenin zamanı görünür olmalı.');
+  await page.unroute('**/api/mergen-rota/snapshot');
+}
+
+// Pusula: açılış salınımı bir kez oynar; yenileme bittikten sonra yeniden başlamaz.
+export async function pusulaYenilemeSonrasiDurur(page) {
+  const igne = page.locator('.sidebar .brand-mark-needle');
+  const calisan = () => igne.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length);
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.sidebar .brand-mark-needle');
+    return el && el.getAnimations({ subtree: true }).every((a) => a.playState !== 'running');
+  }, null, { timeout: 6000 });
+  const birak = await yenilemeyiBeklet(page);
+  await yenilemeyiBaslat(page);
+  assert.ok(await calisan() > 0, 'Yenileme sürerken iğne salınmalı.');
+  await birak();
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(450);
+    assert.equal(await calisan(), 0, 'Yenileme bittikten sonra iğne durağan kalmalı.');
+    const aci = await igne.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+    assert.ok(Math.abs(aci - 1) < 1e-3, 'İğne kuzeyde durmalı.');
+  }
+  await page.unroute('**/api/mergen-rota/snapshot');
 }
 
 export async function seciciYenidenBoyutlanir(page) {
@@ -714,6 +931,20 @@ export async function tabloVeRehberKarsitligi(page) {
   await sekmeler.nth(1).click();
   const secili = page.locator('.help-page-switch [aria-selected="true"]');
   await karsitligiDogrula(secili, 'Rehberde seçili sekmenin alt çizgisi görünür olmalı', 3, { kural: 'alt-cizgi' });
+  // Olumsuz denetimler: saydam, zeminle aynı renkli veya hiç olmayan çizgi geçemez.
+  const bozucular = [
+    '.help-page-switch button.active { box-shadow: inset 0 -2px transparent !important; }',
+    '.help-page-switch button.active { box-shadow: inset 0 -2px var(--selection-fill) !important; background: var(--selection-fill) !important; }',
+    '.help-page-switch button.active { box-shadow: none !important; }'
+  ];
+  for (const content of bozucular) {
+    const kural = await page.addStyleTag({ content });
+    try {
+      await assert.rejects(karsitligiDogrula(secili, 'Görünmeyen alt çizgi', 3, { kural: 'alt-cizgi' }), /Görünmeyen alt çizgi/);
+    } finally {
+      await kural.evaluate((el) => el.remove());
+    }
+  }
 }
 
 export async function yonetimOdakHalkasi(page) {

@@ -388,7 +388,7 @@ export function PerformanceReportsView() {
             <div className="rt-sep" />
             <p>Kronikleşen gecikmeler (90+ gün) genellikle plan hatasına ya da terk edilmiş işe işaret eder; kapatılmaları ya da yeniden planlanmaları gerekir.</p>
           </>}
-          right={<span className="badge" style={{ color: aging.total ? 'var(--status-overdue)' : 'var(--status-done)' }}>{aging.total} görev</span>}
+          right={<span className="badge" style={{ color: aging.total ? 'var(--status-overdue-ink)' : 'var(--status-done-ink)' }}>{aging.total} görev</span>}
         />
         {aging.total === 0 ? (
           <div className="empty">Hedef tarihi geçmiş görev yok.</div>
