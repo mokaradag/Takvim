@@ -461,7 +461,7 @@ class PdfDocument {
     if (this.trailer.has('Encrypt')) throw new ReportSourceError('SOURCE_ENCRYPTED_PDF');
   }
 
-  readXref(offset, visited) {
+  readXref(offset, visited, tableOffset = null) {
     if (visited.has(offset)) return true;
     if (visited.size >= LIMITS.maxXrefSections) throw tooComplex();
     if (offset < 0 || offset >= this.buf.length) return false;
@@ -470,7 +470,7 @@ class PdfDocument {
     const lexer = new Lexer(this.buf, offset);
     const first = lexer.next();
     let trailer;
-    if (first.t === 'kw' && first.v === 'xref') {
+    if (tableOffset === null && first.t === 'kw' && first.v === 'xref') {
       for (;;) {
         const saved = lexer.pos;
         const start = lexer.next();
@@ -486,14 +486,15 @@ class PdfDocument {
           const kind = lexer.next();
           if (position.t !== 'num' || generation.t !== 'num' || kind.t !== 'kw') return false;
           const num = start.v + index;
-          if (kind.v === 'n' && !this.entries.has(num) && position.v > 0) this.entries.set(num, { type: 1, offset: position.v });
-          else if (!this.entries.has(num)) this.entries.set(num, { type: 0 });
+          if (this.entries.has(num)) continue;
+          const entry = kind.v === 'n' && position.v > 0
+            ? { type: 1, offset: position.v, tableOffset: offset }
+            : { type: 0, tableOffset: offset };
+          this.entries.set(num, entry);
         }
       }
       trailer = parseObject(lexer);
       if (!(trailer instanceof Map)) return false;
-      const stream = trailer.get('XRefStm');
-      if (Number.isSafeInteger(stream) && !this.readXref(stream, visited)) return false;
     } else if (first.t === 'num') {
       lexer.next();
       const keyword = lexer.next();
@@ -501,17 +502,21 @@ class PdfDocument {
       const object = this.parseIndirect(offset);
       if (!(object instanceof PdfStream) || nameOf(object.dict.get('Type')) !== 'XRef') return false;
       trailer = object.dict;
-      this.readXrefStream(object);
+      this.readXrefStream(object, tableOffset);
     } else {
       return false;
     }
     for (const [key, value] of trailer) if (!this.trailer.has(key)) this.trailer.set(key, value);
+    if (tableOffset !== null) return true;
+    // Karma sürümün ek akışı önce aynı tablonun girdilerini tamamlar. Önceki sürüm tablonun /Prev bağıyla bulunur.
+    const stream = first.v === 'xref' ? trailer.get('XRefStm') : null;
+    if (Number.isSafeInteger(stream) && !this.readXref(stream, visited, offset)) return false;
     const previous = trailer.get('Prev');
     if (Number.isSafeInteger(previous) && !this.readXref(previous, visited)) return false;
     return true;
   }
 
-  readXrefStream(stream) {
+  readXrefStream(stream, tableOffset) {
     const widths = stream.dict.get('W');
     if (!Array.isArray(widths) || widths.length !== 3 || !widths.every((width) => Number.isInteger(width) && width >= 0 && width <= 8)) throw corrupt();
     const size = stream.dict.get('Size');
@@ -535,7 +540,9 @@ class PdfDocument {
         const second = field(widths[1], 0);
         const third = field(widths[2], 0);
         const num = start + item;
-        if (this.entries.has(num)) continue;
+        const existing = this.entries.get(num);
+        if (existing && (tableOffset === null || existing.tableOffset !== tableOffset)) continue;
+        if (existing) this.cache.delete(num);
         if (type === 1) this.entries.set(num, { type: 1, offset: second });
         else if (type === 2) this.entries.set(num, { type: 2, stream: second, index: third });
         else this.entries.set(num, { type: 0 });
@@ -808,6 +815,7 @@ function glyphToText(name) {
 
 function baseEncoding(name) {
   const table = new Array(256).fill(null);
+  if (!name) return table;
   for (let code = 0x20; code < 0x7f; code += 1) table[code] = String.fromCharCode(code);
   if (name === 'StandardEncoding') {
     table[0x27] = '’';
@@ -942,7 +950,11 @@ class PdfFont {
     } else {
       const encoding = doc.resolve(fontDict.get('Encoding'));
       const encodingDict = encoding instanceof Map ? encoding : null;
-      this.table = baseEncoding(nameOf(encoding) ?? nameOf(encodingDict?.get('BaseEncoding')) ?? (subtype === 'Type1' ? 'StandardEncoding' : 'WinAnsiEncoding'));
+      const baseFont = nameOf(doc.resolve(fontDict.get('BaseFont')));
+      const symbolic = /^(?:[A-Z]{6}\+)?(?:Symbol|ZapfDingbats)$/u.test(baseFont ?? '');
+      // Yerleşik simge kodlaması çözülemediğinde ToUnicode ve Differences eşlemeleri kullanılabilir.
+      const defaultEncoding = symbolic ? null : (subtype === 'Type1' ? 'StandardEncoding' : 'WinAnsiEncoding');
+      this.table = baseEncoding(nameOf(encoding) ?? nameOf(encodingDict?.get('BaseEncoding')) ?? defaultEncoding);
       const differences = doc.resolve(encodingDict?.get('Differences'));
       if (Array.isArray(differences)) {
         let code = 0;

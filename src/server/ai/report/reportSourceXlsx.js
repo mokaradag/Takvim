@@ -48,7 +48,8 @@ function columnLetters(index) {
 
 function formatSections(code) {
   const sections = [{ tokens: '' }];
-  for (const token of code.split(/("[^"]*"|\\.|[_*].|\[[^\]]*\]|;)/gu)) {
+  // Köşeli ayraçlı biçim belirteçleri iç içe geçmez.
+  for (const token of code.split(/("[^"]*"|\\.|[_*].|\[[^[\]]*\]|;)/gu)) {
     const current = sections.at(-1);
     if (token === ';') sections.push({ tokens: '' });
     else if (token.startsWith('[')) {

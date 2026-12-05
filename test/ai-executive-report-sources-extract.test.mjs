@@ -98,6 +98,45 @@ test('PDF: ToUnicode eşlemesi Türkçe karakterleri çözer; görüntü sayfas�
   assert.deepEqual(annotated.extraction.uyarilar, [{ kod: 'pdf_ek_icerik_islenmedi' }]);
 });
 
+test('PDF: karma çapraz başvuruda ek akış aynı sürümde geçerlidir ve daha yeni nesneyi gölgelemez', async () => {
+  const original = minimalPdf([{ metin: 'Tutar: 1234' }]);
+  original.write('%PDF-1.5', 'latin1');
+  const originalXref = Number(/startxref\n(\d+)/u.exec(original.toString('latin1'))[1]);
+  const entry = (offset) => `${String(offset).padStart(10, '0')} 00000 n \n`;
+  const font = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  const compressedFont = `3 0 ${font}`;
+  const fontStream = Buffer.from(`7 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length ${compressedFont.length} >>\nstream\n${compressedFont}\nendstream\nendobj\n`, 'latin1');
+  const xrefStreamOffset = original.length + fontStream.length;
+  const xrefStream = Buffer.concat([
+    Buffer.from('8 0 obj\n<< /Type /XRef /Size 9 /Index [3 1] /W [1 2 1] /Length 4 >>\nstream\n', 'latin1'),
+    Buffer.from([2, 0, 7, 0]),
+    Buffer.from('\nendstream\nendobj\n', 'latin1')
+  ]);
+  const hybridXref = xrefStreamOffset + xrefStream.length;
+  const hybrid = Buffer.concat([original, fontStream, xrefStream, Buffer.from(
+    `xref\n3 1\n0000000000 00000 f \n7 2\n${entry(original.length)}${entry(xrefStreamOffset)}`
+      + `trailer\n<< /Size 9 /Root 1 0 R /Prev ${originalXref} /XRefStm ${xrefStreamOffset} >>\nstartxref\n${hybridXref}\n%%EOF\n`, 'latin1'
+  )]);
+  assert.equal(textOf(await extract(hybrid, 'pdf')), 'Tutar: 1234');
+
+  const newFont = `3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [84 /B] >> >>\nendobj\n`;
+  const updated = Buffer.concat([hybrid, Buffer.from(newFont
+    + `xref\n3 1\n${entry(hybrid.length)}trailer\n<< /Size 9 /Root 1 0 R /Prev ${hybridXref} >>\nstartxref\n${hybrid.length + newFont.length}\n%%EOF\n`, 'latin1')]);
+  assert.equal(textOf(await extract(updated, 'pdf')), 'Butar: 1234');
+});
+
+test('PDF: yerleşik simgesel yazı tipleri için Latin harfi uydurulmaz ve tanımlı eşlemeler korunur', async () => {
+  const result = await extract(minimalPdf([{
+    akis: 'BT /F1 12 Tf 72 720 Td (Degisim: ) Tj /F2 12 Tf (D) Tj /F3 12 Tf (A) Tj /F4 12 Tf (D) Tj /F1 12 Tf ( = 1234) Tj ET'
+  }], { fonts: {
+    F2: '<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>',
+    F3: '<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>',
+    F4: '<< /Type /Font /Subtype /Type1 /BaseFont /Symbol /Encoding << /Differences [68 /uni0394] >> >>'
+  } }), 'pdf');
+  assert.equal(textOf(result), 'Degisim: ��Δ = 1234');
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'pdf_kismi_metin', sayi: 1 }]);
+});
+
 test('PDF: şifreli belge ve sayfa sınırı aşımı ayrıştırılmadan reddedilir', async () => {
   await rejects(extract(minimalPdf([{ metin: 'x' }], { trailerExtra: ' /Encrypt << /Filter /Standard >>' }), 'pdf'), 'SOURCE_ENCRYPTED_PDF');
   const pages = minimalPdf(Array.from({ length: 101 }, (_, index) => ({ metin: `Sayfa ${index + 1}` })));
@@ -194,6 +233,19 @@ test('DOCX: stil katmanları, güncel paragraf özellikleri ve tablo sütunları
   ]);
 });
 
+test('DOCX: izlenen hücre silme içeriği dışlar, eski hücre özellikleri güncel değeri etkilemez', async () => {
+  const cell = (text, properties = '') => `<w:tc>${properties}<w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+  const current = '<w:tcPr><w:cellDel w:id="1"/></w:tcPr>';
+  const previous = '<w:tcPr><w:tcPrChange w:id="2"><w:tcPr><w:cellDel w:id="3"/></w:tcPr></w:tcPrChange></w:tcPr>';
+  const result = await extract(minimalDocx([
+    `<w:tbl><w:tr>${cell('Plan')}${cell('Silinen 900', current)}${cell('120', previous)}</w:tr>`
+      + `<w:tr>${cell('Silinen 800', current)}</w:tr></w:tbl>`
+  ]), 'docx');
+  assert.equal(textOf(result), 'Plan | 120');
+  assert.equal(result.usage.chars, 'Plan | 120'.length);
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'silinen_metin_dislandi', sayi: 2 }]);
+});
+
 test('XLSX: sayı hassasiyeti, tarih ve süre ayrımı, açıklamalar ve çalışma sayfası kimliği korunur', async () => {
   const sheetNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const xml = `<worksheet xmlns="${sheetNs}"><sheetData><row r="1">
@@ -205,7 +257,7 @@ test('XLSX: sayı hassasiyeti, tarih ve süre ayrımı, açıklamalar ve çalı�
     <c r="J1" t="inlineStr"><is><t>Kod _x005F_x0041_ | Son</t><rPh><t>fonetik</t></rPh></is></c>
   </row></sheetData></worksheet>`;
   const book = minimalXlsx([{ ad: 'Proje A', xml }, { ad: 'Proje  A', satirlar: [['ikinci']] }, { ad: 'Boş', satirlar: [] }], {
-    date1904: true, formats: [21, 46, 164, 165], custom: [[164, 'mmmm'], [165, '0.0%;-0.0;0.0']],
+    date1904: true, formats: [21, 46, 164, 165], custom: [[164, 'mmmm'], [165, '[Red]0.0%;[Blue][<0]-0.0;0.0']],
     extraEntries: [{ name: 'xl/comments1.xml', data: '<comments/>' }]
   });
   const result = await extract(book, 'xlsx');

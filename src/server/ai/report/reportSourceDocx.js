@@ -206,6 +206,10 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         skipDepth += 1;
         return;
       }
+      if (cell?.deleted && isWord(parent, 'tc')) {
+        skipDepth = 1;
+        return;
+      }
       if (node.uri === OOXML_NS.MC && node.local === 'Fallback') {
         skipDepth = 1;
         return;
@@ -248,6 +252,12 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         case 'tc':
           if (row?.deleted) skipDepth = 1;
           else if (row) cell = { parts: [], span: 1 };
+          break;
+        case 'cellDel':
+          if (cell && !cell.deleted && isWord(parent, 'tcPr') && isWord(grandparent, 'tc')) {
+            cell.deleted = true;
+            counts.silinen += 1;
+          }
           break;
         case 'gridBefore':
         case 'gridSpan':
@@ -335,12 +345,12 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           if (paragraph) finishParagraph();
           break;
         case 'tc':
-          if (cell && row) {
+          if (cell && row && !cell.deleted) {
             if (row.cells.length + cell.span > MAX_TABLE_COLUMNS) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
             const text = cell.parts.join(' ');
             row.cells.push(/[|"\\\n]/u.test(text) ? JSON.stringify(text) : text, ...Array(cell.span - 1).fill(''));
-            cell = null;
           }
+          cell = null;
           break;
         case 'tr':
           if (row && table) {
