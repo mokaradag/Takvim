@@ -193,7 +193,10 @@ test('başlangıçta SIGTERM alan kabul koşucusu çocuğu ve geçici çalışma
       'node_modules/playwright/package.json': '{"version":"1.56.1","main":"index.js"}',
       'node_modules/playwright/index.js': 'module.exports = {};',
       'node_modules/next/dist/bin/next': `
-        require('node:fs').writeFileSync(${JSON.stringify(isaret)}, JSON.stringify([process.pid, process.cwd()]));
+        const { writeFileSync, renameSync } = require('node:fs');
+        const isaret = ${JSON.stringify(isaret)};
+        writeFileSync(isaret + '.tmp', JSON.stringify([process.pid, process.cwd()]));
+        renameSync(isaret + '.tmp', isaret);
         setInterval(() => {}, 1000);
       `
     })) writeFileSync(path.join(depo, ad), icerik);

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // betiğinde gerçek tarayıcıda yapılır; burada yalnız kuralların yeri korunur.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
+const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'utf8').replace(/\r\n/g, '\n');
 
 const globals = read('src/app/globals.css');
 const components = read('src/app/styles/components.css');

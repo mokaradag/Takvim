@@ -19,9 +19,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { startAcceptanceDenyProxy, startPrefixRelay, waitForServerReady, stopServer } from './browser-check-server.mjs';
 import {
-  ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
+  ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darRaporStudyosuIncelemesi, darRaporStudyosuYapilandirmasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
-  klavyeRayi, mobilMenuTekrar, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  klavyeRayi, mobilMenuTekrar, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 
@@ -171,7 +171,18 @@ const KUMELER = {
     liste.push(senaryo('disa-aktarma-hatasi', { gorunum: [760, 370], sayfalar: ['veri'], tweaks: { fontScale: 1.4 }, dogrula: darDisaAktarmaHatasi }));
     liste.push(senaryo('cok-kisa-disa-aktarma-hatasi', { gorunum: [390, 270], sayfalar: ['veri'], tweaks: { fontScale: 1.4 }, dogrula: darDisaAktarmaHatasi }));
     liste.push(senaryo('zorunlu-renk-secim-isaretleri', { gorunum: [1024, 640], sayfalar: ['veri'], kenar: 'gecici', tweaks: { fontScale: 1.4 }, dogrula: zorunluRenkSecimIsaretleri }));
-    liste.push(senaryo('dar-rapor-studyosu-aramasi', { gorunum: [390, 640], sayfalar: ['rapor'], sentetik: true, tweaks: { fontScale: 1.4 }, dogrula: darRaporStudyosuAramasi }));
+    for (const [ad, dogrula, boyutlar] of [
+      ['aramasi', darRaporStudyosuAramasi, [[390, 640], [320, 580]]],
+      ['incelemesi', darRaporStudyosuIncelemesi, [[320, 500], [355, 500]]],
+      ['yapilandirmasi', darRaporStudyosuYapilandirmasi, [[320, 490], [355, 500]]]
+    ]) {
+      for (const gorunum of boyutlar) liste.push(senaryo(`dar-rapor-studyosu-${ad}-${gorunum[0]}`,
+        { gorunum, sayfalar: ['rapor'], sentetik: true, tweaks: { fontScale: 1.4 }, dogrula }));
+    }
+    for (const genislik of [1016, 1024]) {
+      liste.push(senaryo(`rapor-grafik-odagi-${genislik}`,
+        { gorunum: [genislik, 620], sayfalar: ['rapor'], tweaks: { fontScale: 1.4 }, dogrula: raporGrafikOdagi }));
+    }
     liste.push(senaryo('yatay-tasma-olcumu', { gorunum: [390, 844], sayfalar: ['ayarlar'], dogrula: yatayTasmaOlcumu }));
     for (const [genislik, fontScale] of [[355, 1], [320, 1], [320, 1.4]]) {
       liste.push(senaryo(`ayarlar-dar-${genislik}-${fontScale}`, { gorunum: [genislik, 760], tweaks: { fontScale }, sayfalar: ['ayarlar'], dogrula: ayarlarDarTasmaz }));
@@ -180,9 +191,11 @@ const KUMELER = {
     liste.push(senaryo('proje-secimi-kisa', { gorunum: [1150, 620], tweaks: { fontScale: 1.4 }, sayfalar: ['wbs'], dogrula: kisaProjeSecimi }));
     liste.push(senaryo('takvim-secim-gostergesi', { sayfalar: ['takvim'], dogrula: takvimKayarSecim }));
     liste.push(senaryo('yenileme-hatasi-dar', { tema: 'light', gorunum: [320, 760], sentetik: true, sayfalar: ['veri'], dogrula: mobilYenilemeHatasi }));
-    liste.push(senaryo('ozel-vurgu-bildirim', { tema: 'light', sentetik: true, tweaks: { accent: '#777', highContrast: true }, dogrula: ozelVurguBildirimKarsitligi }));
-    for (const [ad, accent, beklenenVurgu] of [['gecersiz', 'mavi', 'Turuncu'], ['kisa', ' #777 ', 'Özel renk']]) {
-      liste.push(senaryo(`saklanan-vurgu-${ad}`, { beklenenVurgu, tweaks: { accent }, sayfalar: ['ayarlar'], dogrula: saklananVurguSecimi }));
+    liste.push(senaryo('ozel-vurgu-bildirim', { tema: 'light', sentetik: true, tweaks: { accent: '#777', highContrast: true }, uygulananVurgu: '#777777', dogrula: ozelVurguBildirimKarsitligi }));
+    for (const [ad, accent, beklenenVurgu, uygulananVurgu] of [
+      ['gecersiz', 'mavi', 'Turuncu', VURGU_RENKLERI.turuncu], ['kisa', ' #777 ', 'Özel renk', '#777777']
+    ]) {
+      liste.push(senaryo(`saklanan-vurgu-${ad}`, { beklenenVurgu, uygulananVurgu, tweaks: { accent }, sayfalar: ['ayarlar'], dogrula: saklananVurguSecimi }));
     }
     for (const tema of ['light', 'dark']) {
       liste.push(senaryo(`gantt-etiket-${tema}`, { tema, sayfalar: ['gantt'], dogrula: tamamlananGanttKarsitligi }));
@@ -207,7 +220,7 @@ const KUMELER = {
         liste.push(senaryo(`yonetim-odagi-${tema}-${vurgu}`, { tema, vurgu, sentetik: true, sayfalar: ['sistem'], dogrula: yonetimOdakHalkasi }));
       }
     }
-    liste.push(senaryo('yonetim-odagi-ozel-vurgu', { tema: 'light', sentetik: true, tweaks: { accent: '#003087' }, sayfalar: ['sistem'], dogrula: yonetimOdakHalkasi }));
+    liste.push(senaryo('yonetim-odagi-ozel-vurgu', { tema: 'light', sentetik: true, tweaks: { accent: '#003087' }, uygulananVurgu: '#003087', sayfalar: ['sistem'], dogrula: yonetimOdakHalkasi }));
   }
 };
 
@@ -274,6 +287,9 @@ async function hazirla(context, s, url, hatalar) {
   await page.locator('.app .topbar').waitFor();
   await page.locator('.content').waitFor();
   await page.locator(`body.theme-${s.tema}`).waitFor({ state: 'attached' });
+  const beklenenVurgu = s.uygulananVurgu ?? VURGU_RENKLERI[s.vurgu];
+  assert.equal(await page.locator('body').evaluate((el) => getComputedStyle(el).getPropertyValue('--accent-base').trim()),
+    beklenenVurgu, 'Uygulanan vurgu senaryonun beklenen rengiyle eşleşmeli.');
   return page;
 }
 

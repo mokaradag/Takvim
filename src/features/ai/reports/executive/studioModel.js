@@ -1,5 +1,6 @@
 import { describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
+import { appZoom } from '../../../../lib/zoom.js';
 
 /**
  * Yönetici Rapor Stüdyosu arayüz modeli (saf; tarayıcı API'si kullanmaz).
@@ -120,6 +121,23 @@ export function findStudioScrollContainer(element) {
   let parent = element.parentElement;
   while (parent && !/^(auto|scroll)$/u.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
   return parent;
+}
+
+export function revealStudioElement(element) {
+  const scroller = findStudioScrollContainer(element);
+  if (!scroller) return;
+  const viewport = scroller.getBoundingClientRect();
+  const target = element.getBoundingClientRect();
+  const zoom = appZoom();
+  const scrollPadding = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
+  const visibleTop = viewport.top + scrollPadding * zoom;
+  const topOffset = target.top - visibleTop;
+  const bottomOffset = target.bottom - viewport.bottom;
+  // Görünüm ölçüleri yakınlaştırılmış, scrollTop ise yerleşim pikselidir.
+  if (topOffset < 0 || bottomOffset > 0) {
+    const offset = topOffset < 0 ? topOffset : Math.min(topOffset, bottomOffset);
+    scroller.scrollTop += offset / zoom;
+  }
 }
 
 export function limitStudioText(text, max, fallback) {

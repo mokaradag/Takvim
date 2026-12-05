@@ -33,9 +33,20 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
 
-  // Yeni hata önce görünür; kullanıcı ardından uyarıyı kaydırıp yeniden deneyebilir.
+  const failureRef = useRef(null);
+
   useLayoutEffect(() => {
-    if (failure && menuRef.current?.open && panelRef.current) panelRef.current.scrollTop = 0;
+    const panel = panelRef.current;
+    if (!failure || !menuRef.current?.open || !panel) return;
+    panel.scrollTop = 0;
+    const focused = document.activeElement;
+    if (!panel.contains(focused)) return;
+    const bounds = focused.getBoundingClientRect();
+    const viewport = panel.getBoundingClientRect();
+    // Uyarı eylemi görünümün dışına taşıdıysa klavye gezintisi uyarıdan sürer.
+    if (bounds.top < viewport.top || bounds.bottom > viewport.bottom) {
+      failureRef.current?.focus({ preventScroll: true });
+    }
   }, [failure]);
 
   useEffect(() => {
@@ -115,7 +126,7 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
         <span className="topbar-tool-label">Dışa aktar</span>
       </summary>
       <div ref={panelRef} className="export-menu-pop chrome-popover">
-        {failure && <p className="export-menu-error" role="alert">{failure}</p>}
+        {failure && <p ref={failureRef} className="export-menu-error" role="alert" tabIndex={-1}>{failure}</p>}
         <button type="button" onClick={exportExcel} aria-disabled={Boolean(busy)}>
           <Icons.Table size={14} />
           <span><strong>Excel çalışma kitabı</strong><small>Özet, görevler, dağılım ağacı · süzgeçli ve dondurulmuş başlık</small></span>

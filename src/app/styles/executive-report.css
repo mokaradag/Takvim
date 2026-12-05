@@ -666,6 +666,7 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 .ers-review-card { min-width: 0; border: 1px solid var(--ers-line); border-radius: var(--ers-radius); background: var(--ers-paper); box-shadow: var(--ers-shadow); }
 .ers-review-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 24px 12px; border-bottom: 1px solid var(--ers-paper-line); }
 .ers-review-kicker { font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--ers-accent-ink); }
+.ers-review-card-head h4:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ers-review-card-head h4 { margin: 4px 0 0; font-size: 19px; color: var(--ers-heading); font-family: var(--ers-paper-font); }
 .ers-review-text { padding: 18px 24px 8px; }
 .ers-review-highlight { margin: 8px 0 0; padding: 10px 12px; border-left: 3px solid var(--ers-heading); background: var(--ers-surface-2); font-family: var(--ers-paper-font); font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }

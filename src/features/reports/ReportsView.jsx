@@ -57,13 +57,18 @@ export function ReportsView() {
       const lineHeight = parseFloat(getComputedStyle(workspace).lineHeight) || 21;
       const gap = 12;
       const fits = tabHeight + controlsHeight + (gap + 2 * lineHeight) * appZoom() < workspace.clientHeight * appZoom();
-      container.style.setProperty('--reports-tabs-height', `${fits ? tabs.offsetHeight : 0}px`);
+      const stickyHeight = fits ? tabs.offsetHeight : 0;
+      container.style.setProperty('--reports-tabs-height', `${stickyHeight}px`);
+      workspace.style.setProperty('--reports-sticky-height', `${stickyHeight}px`);
       container.dataset.stickyFits = String(fits);
     };
     apply();
     const observer = new ResizeObserver(apply);
     [tabs, workspace, filters, ...(editorChrome ?? [])].filter(Boolean).forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      workspace.style.removeProperty('--reports-sticky-height');
+    };
   }, [tab, editorChrome]);
 
   return <div className="reports-module" data-report-tab={tab} ref={moduleRef}>
@@ -338,7 +343,7 @@ export function PerformanceReportsView() {
       </div>
 
       {/* Birikimli akış grafiği.*/}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 16 }}>
+      <div className="performance-flow-charts">
         <div className="card">
           <CardHead
             icon={<Icons.Layers size={14} />}

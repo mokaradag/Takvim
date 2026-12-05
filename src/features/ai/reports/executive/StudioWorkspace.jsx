@@ -8,7 +8,7 @@ import { normalizeUntrustedShortText } from '../../../../domain/ai/report/report
 import { RICH_TEXT_LIMITS, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { refineStudioDraft } from './studioClient.js';
-import { findStudioScrollContainer, formatApprovalTime, limitStudioText, PROTECTED_BLOCK_AFTER, sectionNumber, studioErrorTitle, studioPendingSections } from './studioModel.js';
+import { findStudioScrollContainer, formatApprovalTime, limitStudioText, PROTECTED_BLOCK_AFTER, revealStudioElement, sectionNumber, studioErrorTitle, studioPendingSections } from './studioModel.js';
 import {
   blockTypeAt,
   blocksFromDoc,
@@ -175,6 +175,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     enabled: modalPanel, onClose: closePanel, priority: 310, blocksCommandPalette: true });
   const findInputRef = useRef(null);
   const findOriginRef = useRef(null);
+  const restoredFindFocus = useRef(null);
   const toolbarFrame = useRef(0);
 
   useLayoutEffect(() => { docRef.current = doc; }, [doc]);
@@ -287,13 +288,23 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     return () => document.removeEventListener('keydown', onKey);
   }, [modalPanel, openFind, refine, visible]);
 
+  useLayoutEffect(() => {
+    if (findOpen) return;
+    const target = restoredFindFocus.current;
+    restoredFindFocus.current = null;
+    if (target && document.activeElement === target) revealStudioElement(target);
+  }, [findOpen]);
+
   const closeFind = () => {
     setFind((state) => ({ ...state, open: false }));
     const origin = findOriginRef.current;
     findOriginRef.current = null;
     if (origin instanceof HTMLElement && origin !== document.body && origin.isConnected && !origin.closest('[inert]')) {
       origin.focus({ preventScroll: true });
-      if (document.activeElement === origin) return;
+      if (document.activeElement === origin) {
+        restoredFindFocus.current = origin;
+        return;
+      }
     }
     activeView()?.focus();
   };

@@ -1615,6 +1615,10 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
 
 .reports-module, .task-activities-view { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .reports-module > [hidden] { display: none; }
+.performance-flow-charts { display: flex; flex-wrap: wrap; gap: 16px; }
+.performance-flow-charts > .card { flex: 1 1 340px; min-width: 0; }
+.performance-flow-charts > .card:first-child { flex: 1.4 1 380px; }
+.performance-flow-charts .vel-label { white-space: normal; overflow-wrap: anywhere; }
 .activity-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
 .activity-filters > label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-dim); }
 .activity-filters .input { min-width: 130px; max-width: 200px; }
@@ -1678,6 +1682,9 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
 .reports-module .workspace-sticky:not(.request-tabs)::before { top: -12px; }
 .reports-module[data-sticky-fits="false"] .workspace-sticky { position: relative; top: auto; }
 .reports-module[data-sticky-fits="false"] .workspace-sticky::before { display: none; }
+.content-rapor:has(.reports-module[data-sticky-fits="true"]) {
+  scroll-padding-top: calc(var(--reports-sticky-height) + 10px);
+}
 
 .content-rapor:has([data-report-tab="activities"]) { padding-bottom: 16px; }
 .reports-module[data-report-tab="activities"] { height: 100%; min-height: 0; }

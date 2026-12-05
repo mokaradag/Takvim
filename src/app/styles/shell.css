@@ -991,6 +991,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   font-size: 11.5px;
   line-height: 1.45;
 }
+.export-menu-error:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .export-menu-pop button[aria-disabled="true"] { opacity: 0.55; cursor: progress; }
 
 .reduce-motion .app, .reduce-motion .sidebar, .reduce-motion .sidebar * { transition: none !important; }
