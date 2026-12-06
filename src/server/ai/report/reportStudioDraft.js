@@ -132,22 +132,25 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
       : null;
     const originalTexts = (originalRich?.bloklar ?? []).map(richTextBlockText);
     const paragraphsWithFormat = richTextBlocksToDraftParagraphs(section.bloklar);
-    const sameTextOrder = originalTexts.length === paragraphsWithFormat.length
-      && originalTexts.every((text, index) => text === paragraphsWithFormat[index].metin);
     const originalByText = new Map();
     for (const [index, text] of originalTexts.entries()) {
       const current = original.paragraflar[index];
-      if (!originalByText.has(text)) {
-        originalByText.set(text, current);
+      const match = originalByText.get(text);
+      if (!match) {
+        originalByText.set(text, { paragraph: current, originalPositions: [index], editedPositions: [] });
         continue;
       }
-      const existing = originalByText.get(text);
-      // Özdeş metinlerde yalnızca bütün özgün atıflar aynıysa bağ taşınabilir.
-      if (existing && (existing.kanitlar.length !== current.kanitlar.length
-        || existing.kanitlar.some((ref) => !current.kanitlar.includes(ref)))) originalByText.set(text, null);
+      match.originalPositions.push(index);
+      if (match.paragraph && (match.paragraph.kanitlar.length !== current.kanitlar.length
+        || match.paragraph.kanitlar.some((ref) => !current.kanitlar.includes(ref)))) match.paragraph = null;
     }
+    paragraphsWithFormat.forEach((paragraph, index) => originalByText.get(paragraph.metin)?.editedPositions.push(index));
     const paragraphs = paragraphsWithFormat.map((paragraph, index) => {
-      const matched = sameTextOrder ? original.paragraflar[index] : originalByText.get(paragraph.metin);
+      const match = originalByText.get(paragraph.metin);
+      // Farklı atıfları olan özdeş metinler ancak tüm örneklerin konumu korunmuşsa birbirinden ayırt edilebilir.
+      const positionsUnchanged = match && match.originalPositions.length === match.editedPositions.length
+        && match.originalPositions.every((position, order) => position === match.editedPositions[order]);
+      const matched = positionsUnchanged ? original.paragraflar[index] : match?.paragraph;
       return matched ? Object.freeze({ ...paragraph, kanitlar: matched.kanitlar }) : paragraph;
     });
     sections.push(Object.freeze({

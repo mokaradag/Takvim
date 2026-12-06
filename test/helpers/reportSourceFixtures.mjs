@@ -91,15 +91,20 @@ const HEADING_STYLES = `<?xml version="1.0" encoding="UTF-8"?><w:styles xmlns:w=
   + [1, 2].map((level) => `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/></w:style>`).join('') + '</w:styles>';
 
 /** En küçük geçerli DOCX. `mainType` makrolu tür gibi sınamalar için değiştirilebilir. */
-export function minimalDocx(paragraphs, { mainType = DOCX_MAIN_TYPE, extraEntries = [], doctype = '', stylesXml = HEADING_STYLES, linkedStyles = true } = {}) {
+export function minimalDocx(paragraphs, { mainType = DOCX_MAIN_TYPE, extraEntries = [], doctype = '', stylesXml = HEADING_STYLES, linkedStyles = true, linkedNumbering = true } = {}) {
   const body = `<?xml version="1.0" encoding="UTF-8"?>${doctype}<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>${docxBody(paragraphs)}</w:body></w:document>`;
-  const rels = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="styles" Type="${R_NS}/styles" Target="styles.xml"/></Relationships>`;
+  const styleRel = linkedStyles ? `<Relationship Id="styles" Type="${R_NS}/styles" Target="styles.xml"/>` : '';
+  const numberingRel = linkedNumbering && extraEntries.some(({ name }) => name === 'word/numbering.xml')
+    ? `<Relationship Id="numbering" Type="${R_NS}/numbering" Target="numbering.xml"/>` : '';
+  const settingsRel = extraEntries.some(({ name }) => name === 'word/settings.xml')
+    ? `<Relationship Id="settings" Type="${R_NS}/settings" Target="settings.xml"/>` : '';
+  const rels = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${styleRel}${numberingRel}${settingsRel}</Relationships>`;
   return rawZip([
     { name: '[Content_Types].xml', data: contentTypes('word/document.xml', mainType) },
     { name: '_rels/.rels', data: packageRels('word/document.xml') },
     { name: 'word/document.xml', data: body },
     { name: 'word/styles.xml', data: stylesXml },
-    ...(linkedStyles ? [{ name: 'word/_rels/document.xml.rels', data: rels }] : []),
+    ...(styleRel || numberingRel || settingsRel ? [{ name: 'word/_rels/document.xml.rels', data: rels }] : []),
     ...extraEntries
   ]);
 }

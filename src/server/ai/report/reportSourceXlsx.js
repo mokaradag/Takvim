@@ -32,6 +32,10 @@ const NUMBER_FORMATS = Object.fromEntries(['decimal', 'percent'].map((style) => 
 const CELL_REF = /^([A-Z]{1,3})([1-9]\d{0,6})$/u;
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
 const DAY_SECONDS = 86400;
+const MONTH_FORMATS = ['numeric', '2-digit', 'short', 'long'].map((month) => new Intl.DateTimeFormat('tr-TR', { month, timeZone: 'UTC' }));
+const WEEKDAY_FORMATS = ['short', 'long'].map((weekday) => new Intl.DateTimeFormat('tr-TR', { weekday, timeZone: 'UTC' }));
+const ISO_CLOCK = '(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?';
+const ISO_CELL = new RegExp(`^(?:(\\d{4}-\\d{2}-\\d{2})(?:T(${ISO_CLOCK})(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)?)?|(${ISO_CLOCK}))$`, 'u');
 const MAX_XLSX_COLUMNS = 16384;
 const MAX_XLSX_ROWS = 1048576;
 const FORMAT_LITERAL = '\uFFFC';
@@ -147,6 +151,7 @@ function classifyFormat(sections, value) {
   const literals = parts.flatMap(({ text, literal }) => literal ? [text.trim()] : (text.match(/\p{Sc}/gu) ?? []));
   const label = cleanExtractedText(literals.filter((literal) => !/^(?:[-+()]|%)?$/u.test(literal)).join(' '));
   const temporal = date || month || hours || minutes || seconds || elapsed;
+  if (elapsed && label && (minutes || seconds)) return { unavailable: true };
   if (!temporal && numberFields.length > 1) return { unavailable: true };
   const hasGeneral = /general/iu.test(selected.tokens);
   if (!temporal && value === 0 && /^\?+$/u.test(numericPattern)) {
@@ -159,10 +164,12 @@ function classifyFormat(sections, value) {
   }
   const digits = /^0{2,21}$/u.test(numericPattern) ? numericPattern.length : null;
   const mask = digits && parts.some((part) => part.literal && /[^\s%]/u.test(part.text)) ? parts : null;
+  const threshold = temporal ? null : /^(?:\s|\uFFFC)*([<>≤≥]=?)(?=\s|[0#?])/u.exec(tokens)?.[1]
+    ?? (/^[<>≤≥]=?$/u.test(label) && parts[0]?.literal ? label : null);
   return {
     date, dayField, yearField, time: !elapsed && (hours || minutes || seconds), elapsed, month, hours, minutes, seconds,
     fraction: Math.min(6, (elapsed === 's' ? /\.(0+)/u : /s+\.(0+)/u).exec(tokens)?.[1].length ?? 0),
-    percent: tokens.includes('%'), literalPercent: literals.includes('%'), scaling: Math.min(scaling, 100), label, digits, mask
+    percent: tokens.includes('%'), literalPercent: literals.includes('%'), scaling: Math.min(scaling, 100), label, digits, mask, threshold
   };
 }
 
@@ -170,7 +177,11 @@ function classifyFormat(sections, value) {
 function applyTextFormat(sections, value) {
   const section = sections[3] ?? (sections.length === 1 ? sections[0] : null);
   if (!section) return { text: value };
-  if (!section.tokens.includes('@')) return { text: value, unavailable: sections.length === 4 };
+  if (!section.tokens.includes('@')) {
+    if (sections.length !== 4) return { text: value };
+    if (section.tokens.replaceAll(FORMAT_LITERAL, '').trim()) return { text: value, unavailable: true };
+    return { text: section.parts.map(({ text }) => text).join('') };
+  }
   if (!/^\s*@\s*$/u.test(section.tokens.replaceAll(FORMAT_LITERAL, ''))) return { text: value, unavailable: true };
   return { text: section.parts.map(({ text, literal }) => literal ? text : text.replace('@', () => value)).join('') };
 }
@@ -179,8 +190,9 @@ function pad(value) {
   return String(value).padStart(2, '0');
 }
 
-function formatSerial(serial, date1904, kind) {
+function formatSerial(serial, date1904, kind, clockFraction = serial - Math.floor(serial)) {
   const precision = 10 ** (kind.fraction ?? 0);
+  const suffix = kind.label ? ' ' + kind.label : '';
   const secondsText = (ticks) => {
     const fraction = precision > 1 ? ',' + String(ticks % precision).padStart(kind.fraction, '0') : '';
     return pad(Math.floor(ticks / precision) % 60) + fraction;
@@ -190,17 +202,17 @@ function formatSerial(serial, date1904, kind) {
     if (!Number.isSafeInteger(ticks)) return null;
     const total = Math.floor(ticks / precision);
     const sign = serial < 0 ? '-' : '';
-    const suffix = kind.label ? ' ' + kind.label : '';
     if (kind.elapsed === 's') return sign + String(total) + (precision > 1 ? secondsText(ticks).slice(2) : '') + suffix;
     const parts = [String(Math.floor(total / (kind.elapsed === 'h' ? 3600 : 60)))];
-    if (kind.elapsed === 'h' && (kind.minutes || kind.seconds)) parts.push(pad(Math.floor(total / 60) % 60));
+    if (kind.elapsed === 'h' && kind.minutes) parts.push(pad(Math.floor(total / 60) % 60));
     if (kind.seconds) parts.push(secondsText(ticks));
     return sign + parts.join(':') + suffix;
   }
   const end = date1904 ? 2957004 : 2958466;
   if (serial < 0 || serial >= end) return null;
   const exactDays = Math.floor(serial);
-  const ticks = kind.time ? Math.round((serial - exactDays) * DAY_SECONDS * precision) : 0;
+  const rawTicks = clockFraction * DAY_SECONDS * precision;
+  const ticks = !kind.time ? 0 : kind.seconds ? Math.round(rawTicks) : Math.min(DAY_SECONDS - 1, Math.round(rawTicks));
   const total = Math.floor(ticks / precision);
   const days = exactDays + Math.floor(total / DAY_SECONDS);
   const time = [
@@ -208,30 +220,51 @@ function formatSerial(serial, date1904, kind) {
     ...(kind.minutes ? [pad(Math.floor(total / 60) % 60)] : []),
     ...(kind.seconds ? [secondsText(ticks)] : [])
   ].join(':');
-  if (kind.time && !kind.date && !kind.month) return time;
+  if (kind.time && !kind.date && !kind.month) return time + suffix;
   if (days >= end || (!date1904 && days < 1)) return null;
   // Excel 1900 sistemindeki uyumluluk günü olan 29 Şubat, 1 Marttan ayrı tutulur.
   const offset = date1904 ? 24107 : (days >= 61 ? 25569 : 25568);
   const date = new Date((days - offset) * DAY_SECONDS * 1000);
-  if (kind.month && !kind.date) {
-    const month = !date1904 && days === 60 ? new Date(Date.UTC(1900, 1, 28)) : date;
-    const names = ['numeric', '2-digit', 'short', 'long'];
-    const monthText = new Intl.DateTimeFormat('tr-TR', { month: names[Math.min(kind.month, names.length) - 1], timeZone: 'UTC' }).format(month);
-    return time ? monthText + ' ' + time : monthText;
-  }
   const leapCompatibilityDay = !date1904 && days === 60;
-  const fullDate = !kind.dayField && !kind.yearField;
+  if (kind.dayField?.length >= 3 && leapCompatibilityDay) return null;
+  const fullDate = kind.date && !kind.dayField && !kind.yearField;
   const year = String(date.getUTCFullYear());
+  const month = leapCompatibilityDay ? new Date(Date.UTC(1900, 1, 28)) : date;
+  const dayText = kind.dayField?.length >= 3 ? WEEKDAY_FORMATS[kind.dayField.length === 3 ? 0 : 1].format(date)
+    : leapCompatibilityDay ? '29' : pad(date.getUTCDate());
+  const monthText = kind.month && (!kind.date || kind.month >= 3) ? MONTH_FORMATS[Math.min(kind.month, 4) - 1].format(month)
+    : leapCompatibilityDay ? '02' : pad(date.getUTCMonth() + 1);
   const dateFields = [
-    ...(fullDate || kind.dayField ? [leapCompatibilityDay ? '29' : pad(date.getUTCDate())] : []),
-    ...(fullDate || kind.month ? [leapCompatibilityDay ? '02' : pad(date.getUTCMonth() + 1)] : []),
+    ...(fullDate || kind.dayField ? [dayText] : []),
+    ...(fullDate || kind.month ? [monthText] : []),
     ...(fullDate || kind.yearField ? [kind.yearField === 'yy' ? year.slice(-2) : year] : [])
   ];
   const day = dateFields.join('.');
-  return kind.time ? `${day} ${time}` : day;
+  return (kind.time ? `${day} ${time}` : day) + suffix;
 }
 
-function formatNumber(raw, number, { percent, scaling, label, digits, mask, literalPercent, literal }) {
+function formatIsoCell(raw, date1904, styleKind) {
+  const match = ISO_CELL.exec(raw);
+  if (!match) return null;
+  const [, date, dateTime, timeOnly] = match;
+  const clock = dateTime ?? timeOnly;
+  const time = clock?.split(':').map(Number);
+  const fraction = time ? (time[0] * 3600 + time[1] * 60 + time[2]) / DAY_SECONDS : 0;
+  if (timeOnly) {
+    const kind = styleKind(fraction);
+    return ((kind.time && !kind.date && !kind.month) || kind.elapsed) ? formatSerial(fraction, date1904, kind) : timeOnly;
+  }
+  const timestamp = Date.parse(date + 'T00:00:00Z');
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== date) return null;
+  let serial = timestamp / (DAY_SECONDS * 1000) + (date1904 ? 24107 : 25569);
+  if (!date1904 && serial < 61) serial -= 1;
+  serial += fraction;
+  const kind = styleKind(serial);
+  if (kind.date || kind.time || kind.elapsed || kind.month) return formatSerial(serial, date1904, kind, fraction);
+  return date.split('-').reverse().join('.') + (dateTime ? ' ' + dateTime : '');
+}
+
+function formatNumber(raw, number, { percent, scaling, label, digits, mask, literalPercent, literal, threshold }) {
   if (literal !== undefined) return literal;
   const [coefficient, exponentText = '0'] = raw.toLowerCase().split('e');
   const zero = !/[1-9]/u.test(coefficient);
@@ -240,13 +273,16 @@ function formatNumber(raw, number, { percent, scaling, label, digits, mask, lite
   const value = zero ? 0 : coefficient + 'e' + exponent;
   const suffix = (literalPercent && !percent ? '%' : '') + (label ? ' ' + label : '');
   if (digits && !percent && !scaling && Number.isInteger(number)) {
-    const formatted = new Intl.NumberFormat('tr-TR', { minimumIntegerDigits: digits, useGrouping: false }).format(value);
+    const explicitSign = mask?.some((part) => !part.literal && /^\s*[-−]\s*0{2,21}/u.test(part.text));
+    const maskedValue = explicitSign && number < 0 ? value.slice(1) : value;
+    const formatted = new Intl.NumberFormat('tr-TR', { minimumIntegerDigits: digits, useGrouping: false }).format(maskedValue);
     if (mask) return cleanExtractedText(mask.map((part) => part.literal ? part.text : part.text.replace(/0{2,21}/u, formatted)).join(''));
-    return formatted + suffix;
+    return (threshold ?? '') + formatted + (label === threshold ? '' : suffix);
   }
   const formats = NUMBER_FORMATS[percent ? 'percent' : 'decimal'];
   const formatter = !zero && Math.abs(Number(value)) < 1e-90 ? formats.scientific : formats.ordinary;
   const formatted = formatter.format(value);
+  if (threshold) return threshold + formatted + (label === threshold ? '' : suffix);
   return formatted + suffix;
 }
 
@@ -276,6 +312,8 @@ async function readStyles(buffer, checkpoint) {
       } else if (node.local === 'dxf') {
         differential.push(false);
         inDxf = true;
+      } else if (inDxf && node.local === 'strike') {
+        differential[differential.length - 1] = true;
       } else if (node.local === 'numFmt') {
         if (inDxf) differential[differential.length - 1] = true;
         else custom.set(Number(attribute(node, 'numFmtId', NO_NAMESPACE)), attribute(node, 'formatCode', NO_NAMESPACE));
@@ -409,12 +447,12 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
     const relation = relations.get(sheet.rid);
     // Grafik sayfaları (chartsheet) veri taşımaz; görsel olarak sayılır.
     const isWorksheet = Boolean(relation?.type.endsWith('/worksheet'));
-    return { ...sheet, part: isWorksheet ? target(relation) : null, chart: Boolean(relation?.type.endsWith('/chartsheet')) };
+    return { ...sheet, part: isWorksheet ? target(relation) : null, auxiliary: /\/(?:chartsheet|dialogsheet)$/u.test(relation?.type ?? '') };
   });
   const sheetRels = (name) => name?.replace(/([^/]+)$/u, '_rels/$1.rels');
   const wanted = new Set([sharedName, stylesName, ...visible.flatMap(({ part }) => [part, sheetRels(part)])]
     .filter(Boolean).map((name) => name.toLowerCase()));
-  const sheetCount = visible.filter((sheet) => !sheet.chart).length;
+  const sheetCount = visible.filter((sheet) => !sheet.auxiliary).length;
   if (sheetCount > sheetsLeft) throw new ReportSourceError('SOURCE_SHEET_LIMIT', { sayfa: sheetCount, kalan: sheetsLeft });
   const body = await readSourceZip(buffer, { want: (name) => wanted.has(name.toLowerCase()), checkpoint });
   const part = (name) => {
@@ -440,6 +478,8 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
       return sections ? classifyFormat(sections, value) : { unavailable: true };
     }
     if (id === 46) return { elapsed: 'h', minutes: true, seconds: true };
+    if (id === 16) return { date: true, dayField: 'd', month: 3 };
+    if (id === 17) return { date: true, month: 3, yearField: 'yy' };
     if (BUILTIN_TIME_FORMATS.has(id)) return { time: true, hours: id !== 45 && id !== 47, minutes: true, seconds: BUILTIN_SECONDS_FORMATS.has(id), fraction: id === 47 ? 1 : 0 };
     if (BUILTIN_DATE_FORMATS.has(id)) return { date: true, time: id === 22, hours: id === 22, minutes: id === 22 };
     if (BUILTIN_PERCENT_FORMATS.has(id)) return { percent: true };
@@ -456,12 +496,14 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   let conditional = false;
   let badDate = false;
   let unavailableFormat = false;
-  let ignoredVisuals = visible.some((sheet) => sheet.chart);
+  let ignoredVisuals = visible.some((sheet) => sheet.auxiliary);
   let ignoredHeaderFooter = false;
   let ignoredComments = false;
+  let ignoredCompatibility = false;
+  let includedHiddenRows = false;
   for (const sheet of visible) {
     checkpoint();
-    if (sheet.chart) continue;
+    if (sheet.auxiliary) continue;
     const xml = part(sheet.part);
     if (!xml) throw new ReportSourceError('SOURCE_CORRUPT');
     const sheetRelationships = part(sheetRels(sheet.part));
@@ -636,12 +678,12 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
             if (!sheetGrandchild || !isSheetElement(parent, 'mergeCells')) break;
             const range = attribute(node, 'ref', NO_NAMESPACE)?.split(':') ?? [];
             const start = CELL_REF.exec(range[0] ?? '');
-            const end = CELL_REF.exec(range[1] ?? '');
-            if (range.length !== 2 || !start || !end || columnIndex(start[1]) > columnIndex(end[1])
+            const end = CELL_REF.exec(range[1] ?? range[0] ?? '');
+            if (range.length > 2 || !start || !end || columnIndex(start[1]) > columnIndex(end[1])
               || Number(start[2]) > Number(end[2]) || columnIndex(end[1]) > MAX_XLSX_COLUMNS || Number(end[2]) > MAX_XLSX_ROWS) {
               throw new ReportSourceError('SOURCE_CORRUPT');
             }
-            merges.set(start[0], { range: range.join(':'), column: columnIndex(end[1]), row: Number(end[2]) });
+            if (start[0] !== end[0]) merges.set(start[0], { range: range.join(':'), column: columnIndex(end[1]), row: Number(end[2]) });
             break;
           }
           default:
@@ -656,7 +698,11 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
         }
         if (choices.delete(node)) return;
         if (compatibility.at(-1)?.node === node) {
-          if (!compatibility.pop().chosen) throw new ReportSourceError('SOURCE_CORRUPT');
+          const alternative = compatibility.pop();
+          if (!alternative.chosen) {
+            if (elements.length === 0) throw new ReportSourceError('SOURCE_CORRUPT');
+            ignoredCompatibility = true;
+          }
           return;
         }
         elements.pop();
@@ -700,16 +746,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
               text = raw;
               break;
             case 'd': {
-              const date = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}:\d{2}(?:\.\d+)?)(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?$/u.exec(raw);
-              const local = date && date[0].slice(0, 10) + 'T' + (date[4] ?? '00:00:00') + 'Z';
-              const timestamp = local && Date.parse(local);
-              if (Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 19) === local.slice(0, 19)) {
-                let serial = timestamp / (DAY_SECONDS * 1000) + (date1904 ? 24107 : 25569);
-                if (!date1904 && serial < 61) serial -= 1;
-                const kind = kindOfStyle(cell.style, serial);
-                if (kind.date || kind.time || kind.elapsed || kind.month) text = formatSerial(serial, date1904, kind);
-                else text = date[3] + '.' + date[2] + '.' + date[1] + (date[4] ? ' ' + date[4] : '');
-              }
+              text = formatIsoCell(raw, date1904, (serial) => kindOfStyle(cell.style, serial));
               badDate ||= text === null;
               text ??= raw;
               break;
@@ -741,26 +778,26 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
           }
           counts.cached += 1;
         }
-        if (text !== null) budget.check(codePointLength(text));
         const textual = cell.type === 'str' || cell.type === 's' || cell.type === 'inlineStr';
         const format = styles.formats[cell.style];
-        if (textual && text?.trim() && styles.custom.has(format)) {
+        if (textual && text !== null && styles.custom.has(format)) {
           const sections = customFormatOf(format);
           const formatted = sections ? applyTextFormat(sections, text) : { text, unavailable: true };
           text = formatted.text;
           unavailableFormat ||= Boolean(formatted.unavailable);
         }
         if (text === null || !text.trim()) return;
-        budget.check(codePointLength(text));
         let clean = cell.type === 's' ? text : cleanExtractedText(text, !textual, textual);
         if (!clean.trim()) return;
+        includedHiddenRows ||= /^(?:1|true)$/u.test(attribute(activeRow, 'hidden', NO_NAMESPACE)?.trim());
         if (styles.strikes[cell.style]) clean = '[üstü çizili: ' + clean + ']';
         const row = rows.get(cell.row);
-        const value = /[|"\\\t\n]|^\s|\s$/u.test(clean) ? JSON.stringify(clean) : clean;
+        const quoted = /[|"\\\t\n]|^\s|\s$/u.test(clean);
+        const value = quoted ? JSON.stringify(clean) : clean;
         const entry = `${columnLetters(cell.column)}=${value}`;
-        budget.add((row ? ' | ' : `Satır ${cell.row}: `) + entry);
+        budget.add(entry);
         if (!row) rows.set(cell.row, []);
-        rows.get(cell.row).push({ column: cell.column, entry });
+        rows.get(cell.row).push({ column: cell.column, entry, content: clean, quoted });
       },
       text(value) {
         if (ignoredDepth) return;
@@ -789,20 +826,34 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
         const length = codePointLength(entry);
         if (length + label.length > maxLength) {
           line = null;
-          const column = cell.entry.slice(0, cell.entry.indexOf('=') + 1);
-          const fragments = splitReportSourceText(entry.slice(column.length), maxLength - label.length - column.length);
+          const column = columnLetters(cell.column) + '=';
+          const limit = maxLength - label.length - column.length - codePointLength(suffix);
+          const fragments = [];
+          const isolate = (content) => {
+            const encoded = cell.quoted ? JSON.stringify(content) : content;
+            const encodedLength = codePointLength(encoded);
+            if (encodedLength <= limit) {
+              fragments.push(encoded);
+              return;
+            }
+            const overhead = encodedLength - codePointLength(content);
+            for (const fragment of splitReportSourceText(content, Math.max(Math.floor((limit - 2) / 2), limit - overhead))) isolate(fragment);
+          };
+          isolate(cell.content);
           for (const [index, fragment] of fragments.entries()) {
-            if (index > 0) budget.add(label + column);
+            budget.add(index === 0 ? label : label + column);
+            if (index > 0 && cell.quoted) budget.add('""');
             rowLines.push({ row, maxRow: merge?.row ?? row, min: cell.column, max: merge?.column ?? cell.column,
-              text: label + column + fragment, length: maxLength });
+              text: label + column + fragment + (index === fragments.length - 1 ? suffix : ''), length: maxLength });
           }
         } else if (line && line.length + 3 + length <= maxLength) {
+          budget.add(' | ');
           line.text += ' | ' + entry;
           line.length += 3 + length;
           line.max = Math.max(line.max, merge?.column ?? cell.column);
           line.maxRow = Math.max(line.maxRow, merge?.row ?? row);
         } else {
-          if (rowLines.length) budget.add(label);
+          budget.add(label);
           line = { row, maxRow: merge?.row ?? row, min: cell.column, max: merge?.column ?? cell.column,
             text: label + entry, length: label.length + length };
           rowLines.push(line);
@@ -825,7 +876,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   }
   if (!sections.length) throw new ReportSourceError('SOURCE_NO_TEXT');
   if (sections.length > REPORT_SOURCE_LIMITS.maxSectionsPerDocument) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
-  const external = externalReferences || [...relations.values()].some((relation) => relation.external)
+  const external = externalReferences || [...relations.values()].some(({ external, type }) => external || /\/(?:externalLink|connections)$/u.test(type))
     || body.names.some((name) => /^xl\/(?:externalLinks\/|connections\.xml$)/iu.test(name));
   const warnings = [];
   if (hidden.length) warnings.push({ kod: 'gizli_calisma_sayfasi', sayi: hidden.length });
@@ -837,6 +888,8 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   }
   if (ignoredVisuals) warnings.push({ kod: 'xlsx_gorsel_islenmedi' });
   if (ignoredHeaderFooter) warnings.push({ kod: 'xlsx_ust_alt_bilgi_islenmedi' });
+  if (ignoredCompatibility) warnings.push({ kod: 'xlsx_uyumluluk_icerigi_islenmedi' });
+  if (includedHiddenRows) warnings.push({ kod: 'xlsx_gizli_satirlar_islandi' });
   if (external) warnings.push({ kod: 'dis_baglanti_izlenmedi' });
   if (conditional) warnings.push({ kod: 'xlsx_kosullu_bicim_islenmedi' });
   if (badDate) warnings.push({ kod: 'xlsx_tarih_bicimlenemedi' });

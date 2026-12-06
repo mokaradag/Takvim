@@ -17,14 +17,18 @@ import { findPart, readSourceZip, resolvePartTarget } from './reportSourceZip.js
 const W = OOXML_NS.W;
 const MATH = new Set(['http://schemas.openxmlformats.org/officeDocument/2006/math', 'http://purl.oclc.org/ooxml/officeDocument/math']);
 const WORD_EXTENSION = 'http://schemas.microsoft.com/office/word/2010/wordml';
+const WORD_MODERN_EXTENSION = 'http://schemas.microsoft.com/office/word/2012/wordml';
 const WORD_EXTENSION_NS = new Set([WORD_EXTENSION]);
 const MATH_GAP = Symbol('denklem');
-const SKIP_VISUAL = new Set(['drawing', 'pict', 'object']);
+const SKIP_VISUAL = new Set(['drawing', 'pict', 'object', 'contentPart']);
 const SKIP_DELETED = new Set(['del', 'moveFrom']);
 const INSERTED = new Set(['ins', 'moveTo']);
 const PAST_PROPERTIES = new Set(['pPrChange', 'rPrChange', 'trPrChange', 'tcPrChange', 'tblPrChange']);
 const BOUND_CONTROL_TYPES = new Set(['text', 'date', 'comboBox', 'dropDownList', 'picture', 'citation', 'equation', 'group', 'bibliography', 'docPartObj']);
 const STYLE_RELATION_TYPES = new Set([...OOXML_NS.R].map((namespace) => `${namespace}/styles`));
+const NUMBERING_RELATION_TYPES = new Set([...OOXML_NS.R].map((namespace) => `${namespace}/numbering`));
+const SETTINGS_RELATION_TYPES = new Set([...OOXML_NS.R].map((namespace) => `${namespace}/settings`));
+const COMPATIBILITY_WRAPPERS = new Set(['AlternateContent', 'Choice', 'Fallback']);
 const LABEL_CHARS = 200;
 const MAX_TABLE_COLUMNS = 63;
 const AUXILIARY_PART = /^word\/(?:comments\d*|footnotes|endnotes|header\d*|footer\d*)\.xml$/iu;
@@ -35,6 +39,10 @@ function isWord(node, local) {
 
 function onOff(node) {
   return !['false', '0', 'off'].includes(attribute(node, 'val', W)?.trim());
+}
+
+function refreshableField(instruction) {
+  return /^\s*(?:LINK(?=\s|$)|=)/iu.test(instruction ?? '');
 }
 
 function toggle(first, second) {
@@ -70,7 +78,7 @@ async function readWordStyles(buffer, checkpoint) {
   const styles = new Map();
   const defaults = new Map();
   const ancestors = [];
-  let defaultHidden = false;
+  const defaultsRun = {};
   let current = null;
   let historicalDepth = 0;
   if (buffer) await parseSourceXml(buffer, {
@@ -99,10 +107,12 @@ async function readWordStyles(buffer, checkpoint) {
           if (current?.type === 'table') current.uncertainVisibility ||= onOff(node);
           else if (current && isWord(grandparent, 'style')) {
             if (onOff(node)) current.hidden = true;
-          } else if (!current && isWord(grandparent, 'rPrDefault')) defaultHidden = onOff(node);
+          } else if (!current && isWord(grandparent, 'rPrDefault')) defaultsRun.hidden = onOff(node);
         } else if (current && isWord(grandparent, 'style')) {
           if (node.local === 'vertAlign') current.script = attribute(node, 'val', W);
           if ((node.local === 'strike' || node.local === 'dstrike') && onOff(node)) current[node.local] = true;
+        } else if (!current && isWord(grandparent, 'rPrDefault') && (node.local === 'strike' || node.local === 'dstrike')) {
+          defaultsRun[node.local] = onOff(node);
         }
       }
     },
@@ -143,7 +153,7 @@ async function readWordStyles(buffer, checkpoint) {
     if (selected) cache.set(selected, result);
     return result;
   };
-  return { resolve, defaultHidden };
+  return { resolve, defaultsRun };
 }
 
 async function readListFormats(buffer, styles, checkpoint) {
@@ -209,17 +219,19 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   const relsPart = findPart(head.names, relsName);
   const relations = relsPart ? await readRelationships(head.parts.get(relsPart), checkpoint) : new Map();
   const stylesRelation = [...relations.values()].find((relation) => STYLE_RELATION_TYPES.has(relation.type));
-  const numberingRelation = [...relations.values()].find((relation) => relation.type.endsWith('/numbering'));
+  const numberingRelation = [...relations.values()].find((relation) => NUMBERING_RELATION_TYPES.has(relation.type));
+  const settingsRelation = [...relations.values()].find((relation) => SETTINGS_RELATION_TYPES.has(relation.type));
   const stylesName = stylesRelation && !stylesRelation.external ? resolvePartTarget(baseDir, stylesRelation.target) : null;
   if (stylesRelation && (!stylesName || !findPart(head.names, stylesName))) throw new ReportSourceError('SOURCE_CORRUPT');
-  const numberingName = numberingRelation ? (!numberingRelation.external && resolvePartTarget(baseDir, numberingRelation.target)) : 'word/numbering.xml';
+  const numberingName = numberingRelation && !numberingRelation.external ? resolvePartTarget(baseDir, numberingRelation.target) : null;
+  const settingsName = settingsRelation && !settingsRelation.external ? resolvePartTarget(baseDir, settingsRelation.target) : null;
   const auxTargets = new Set([...relations.values()]
     .filter((relation) => !relation.external && /\/(?:comments|footnotes|endnotes|header|footer)$/u.test(relation.type))
     .map((relation) => resolvePartTarget(baseDir, relation.target)?.toLowerCase()).filter(Boolean));
   const isAuxiliary = (name) => AUXILIARY_PART.test(name) || auxTargets.has(name.toLowerCase());
   const { names, parts } = await readSourceZip(buffer, {
     want: (name) => name.toLowerCase() === mainPart.toLowerCase() || name.toLowerCase() === stylesName?.toLowerCase()
-      || name.toLowerCase() === (numberingName || '').toLowerCase() || isAuxiliary(name),
+      || name.toLowerCase() === numberingName?.toLowerCase() || name.toLowerCase() === settingsName?.toLowerCase() || isAuxiliary(name),
     checkpoint
   });
   const documentPart = findPart(names, mainPart);
@@ -229,6 +241,15 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   const styles = await readWordStyles(stylesPart ? parts.get(stylesPart) : null, checkpoint);
   const numberingPart = numberingName ? findPart(names, numberingName) : null;
   const listFormat = await readListFormats(numberingPart ? parts.get(numberingPart) : null, styles, checkpoint);
+  const settingsPart = settingsName ? findPart(names, settingsName) : null;
+  let updateFields = false;
+  if (settingsPart && parts.has(settingsPart)) {
+    await parseSourceXml(parts.get(settingsPart), {
+      open(node) {
+        if (isWord(node, 'updateFields')) updateFields = onOff(node);
+      }
+    }, checkpoint);
+  }
 
   const sections = [];
   const counts = { paragraf: 0, baslik: 0, tablo: 0, gorsel: 0, gizli: 0, silinen: 0, eklenen: 0, icTablo: 0, aktarilan: 0, simge: 0 };
@@ -266,6 +287,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   let paragraphTail = null;
   let run = null;
   let inText = false;
+  let instructionField = null;
   let table = null;
   let row = null;
   let cell = null;
@@ -277,15 +299,17 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   const flushRun = () => {
     const paragraphStyle = styles.resolve(paragraph.style, 'paragraph');
     const characterStyle = styles.resolve(run.style ?? outerRun?.style, 'character');
-    const inheritedHidden = toggle(toggle(styles.defaultHidden, paragraphStyle.hidden), characterStyle.hidden);
+    const inheritedHidden = toggle(toggle(styles.defaultsRun.hidden, paragraphStyle.hidden), characterStyle.hidden);
     const hidden = run.hidden ?? outerRun?.hidden ?? inheritedHidden;
     const content = run.parts.join('');
     if (hidden) {
       if (run.symbols || content.trim()) counts.gizli += 1;
     } else {
       const text = renderSourceScript(content, run.script ?? outerRun?.script ?? characterStyle.script ?? paragraphStyle.script);
-      const strike = (run.strike ?? outerRun?.strike ?? toggle(paragraphStyle.strike, characterStyle.strike))
-        || (run.dstrike ?? outerRun?.dstrike ?? toggle(paragraphStyle.dstrike, characterStyle.dstrike));
+      const inheritedStrike = (property) => toggle(toggle(toggle(styles.defaultsRun[property], table?.runStyle?.[property]),
+        paragraphStyle[property]), characterStyle[property]);
+      const strike = (run.strike ?? outerRun?.strike ?? inheritedStrike('strike'))
+        || (run.dstrike ?? outerRun?.dstrike ?? inheritedStrike('dstrike'));
       paragraph.parts.push(strike && text.trim() ? '[üstü çizili: ' + text.trimStart() + ']' : text);
       counts.simge += run.symbols;
     }
@@ -305,7 +329,6 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
     const text = paragraphText(paragraph.parts);
     const info = paragraph;
     paragraph = null;
-    if (!hasRenderableReportText(text)) return;
     const style = styles.resolve(info.style, 'paragraph');
     const list = info.list ?? style.list;
     const listLevel = info.listLevel ?? style.listLevel ?? '0';
@@ -313,8 +336,9 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
     if (format !== 'none' && format !== 'bullet') missingListNumbers = true;
     const depth = /^[1-8]$/u.test(listLevel) ? `[düzey ${Number(listLevel) + 1}] ` : '';
     const supportedBullet = format === 'bullet' && /^[✓✔✗✘☐☑☒•◦▪▫‣⁃–—−-]$/u.test(bullet ?? '');
+    if (!hasRenderableReportText(text) && !(cell && supportedBullet && /^[✓✔✗✘☐☑☒]$/u.test(bullet))) return;
     missingListNumbers ||= format === 'bullet' && Boolean(bullet) && !supportedBullet;
-    const line = format === 'none' ? text : (supportedBullet ? bullet : '-') + ' ' + depth + text;
+    const line = format === 'none' ? text : ((supportedBullet ? bullet : '-') + ' ' + depth + text).trimEnd();
     if (cell) {
       cell.parts.push(line);
       return;
@@ -323,10 +347,10 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
     const level = info.outline === undefined ? style.outline : info.outline;
     const heading = info.joinedHeading || (level != null ? label(text) : null);
     if (heading) {
-      budget.add(text);
+      budget.add(line);
       counts.baslik += 1;
       flushText();
-      textSection = { baslik: heading, lines: [{ index: paragraphIndex, text }] };
+      textSection = { baslik: heading, lines: [{ index: paragraphIndex, text: line }] };
       return;
     }
     counts.paragraf += 1;
@@ -384,10 +408,12 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         }
         return;
       }
-      const parents = physicalParent?.uri === OOXML_NS.MC ? stack.slice(0, -1).filter((ancestor) => ancestor.uri !== OOXML_NS.MC) : null;
-      const parent = parents ? parents.at(-1) : physicalParent;
-      const grandparent = parents ? parents.at(-2) : stack.at(-3);
-      const greatGrandparent = parents ? parents.at(-3) : stack.at(-4);
+      const parents = [];
+      for (let index = stack.length - 2; index >= 0 && parents.length < 3; index -= 1) {
+        const ancestor = stack[index];
+        if (ancestor.uri !== OOXML_NS.MC || !COMPATIBILITY_WRAPPERS.has(ancestor.local)) parents.push(ancestor);
+      }
+      const [parent, grandparent, greatGrandparent] = parents;
       if (MATH.has(node.uri) && (node.local === 'oMath' || node.local === 'oMathPara')) {
         hasMath = true;
         if (paragraph && inFieldResult()) {
@@ -404,10 +430,14 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           control.checkbox.checked = !['0', 'false', 'off'].includes(attribute(node, 'val', WORD_EXTENSION_NS));
         }
       }
+      if (node.uri === WORD_MODERN_EXTENSION && node.local === 'dataBinding' && isWord(parent, 'sdtPr') && controls.length) {
+        controls.at(-1).bound = true;
+      }
       if (!W.has(node.uri)) return;
       const local = node.local;
       if (SKIP_VISUAL.has(local)) {
         counts.gorsel += 1;
+        if (isWord(parent, 'r')) appendRun(' ');
         skipDepth = 1;
         return;
       }
@@ -418,7 +448,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         skipDepth = 1;
         return;
       }
-      if (PAST_PROPERTIES.has(local) || local === 'instrText' || local === 'delInstrText') {
+      if (PAST_PROPERTIES.has(local) || local === 'delInstrText') {
         skipDepth = 1;
         return;
       }
@@ -443,7 +473,8 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           break;
         case 'tr':
           if (table) {
-            if (styles.resolve(table.style, 'table').uncertainVisibility) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
+            table.runStyle = styles.resolve(table.style, 'table');
+            if (table.runStyle.uncertainVisibility) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
             row = { cells: [], deleted: false, index: ++table.rowNumber, merges: new Map() };
           }
           break;
@@ -456,6 +487,9 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
             cell.deleted = true;
             counts.silinen += 1;
           }
+          break;
+        case 'cellIns':
+          if (cell && isWord(parent, 'tcPr') && isWord(grandparent, 'tc')) counts.eklenen += 1;
           break;
         case 'vMerge':
           if (cell && isWord(parent, 'tcPr')) cell.merge = attribute(node, 'val', W) === 'restart' ? 'start' : 'continue';
@@ -536,16 +570,25 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           }
           break;
         case 'fldSimple':
-          cachedFields ||= ['true', '1', 'on'].includes(attribute(node, 'dirty', W));
+          cachedFields ||= ['true', '1', 'on'].includes(attribute(node, 'dirty', W))
+            || refreshableField(attribute(node, 'instr', W))
+            || (updateFields && !['true', '1', 'on'].includes(attribute(node, 'fldLock', W)));
+          break;
+        case 'instrText':
+          if (isWord(parent, 'r') && fields.length && !fields.at(-1).result) instructionField = fields.at(-1);
           break;
         case 'fldChar': {
           if (!isWord(parent, 'r')) break;
           const type = attribute(node, 'fldCharType', W);
           if (type === 'begin') {
             if (fields.length >= 48) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
-            fields.push({ result: false, begin: node });
+            fields.push({ result: false, begin: node, instruction: '', locked: ['true', '1', 'on'].includes(attribute(node, 'fldLock', W)) });
             cachedFields ||= ['true', '1', 'on'].includes(attribute(node, 'dirty', W));
-          } else if (type === 'separate' && fields.length) fields.at(-1).result = true;
+          } else if (type === 'separate' && fields.length) {
+            const field = fields.at(-1);
+            field.result = true;
+            cachedFields ||= refreshableField(field.instruction) || (updateFields && !field.locked);
+          }
           else if (type === 'end') fields.pop();
           break;
         }
@@ -607,6 +650,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           if (isWord(parent, 'r')) appendRun('-');
           break;
         case 'altChunk':
+        case 'subDoc':
           counts.aktarilan += 1;
           skipDepth = 1;
           break;
@@ -641,6 +685,9 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         return;
       }
       switch (node.local) {
+        case 'instrText':
+          instructionField = null;
+          break;
         case 't':
           inText = false;
           break;
@@ -696,9 +743,9 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
             let text = cell.parts.join('\n');
             if (continued?.span === cell.span) {
               row.merges.set(column, continued);
-              text = '[dikey birleşim: ' + continued.start + '. satır]';
+              text = continued.hasContent ? '[dikey birleşim: ' + continued.start + '. satır]' : '';
             } else if (merge === 'start') {
-              row.merges.set(column, { start: row.index, span: cell.span });
+              row.merges.set(column, { start: row.index, span: cell.span, hasContent: hasRenderableReportText(text) });
             }
             row.cells.push(/[|"\\\n]/u.test(text) ? JSON.stringify(text) : text, ...Array(cell.span - 1).fill(''));
           }
@@ -723,6 +770,10 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
       }
     },
     text(value) {
+      if (instructionField && instructionField.instruction.length < 64) {
+        const fragment = instructionField.instruction ? value : value.trimStart();
+        instructionField.instruction += fragment.slice(0, 64 - instructionField.instruction.length);
+      }
       if (!skipDepth && inText) appendRun(value);
     }
   }, checkpoint);
@@ -757,7 +808,8 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
     await parseSourceXml(data, {
       open(node) {
         if (isWord(node, 't')) textTag = true;
-        if (W.has(node.uri) && SKIP_VISUAL.has(node.local)) hasText = true;
+        if ((W.has(node.uri) && (SKIP_VISUAL.has(node.local) || node.local === 'sym'))
+          || (MATH.has(node.uri) && (node.local === 'oMath' || node.local === 'oMathPara'))) hasText = true;
       },
       close(node) { if (isWord(node, 't')) textTag = false; },
       text(value) { hasText ||= textTag && Boolean(value.trim()); }

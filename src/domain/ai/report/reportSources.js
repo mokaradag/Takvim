@@ -61,11 +61,13 @@ export const REPORT_SOURCE_WARNINGS = Object.freeze({
   formul_onbellek: (n) => `${n} formül hücresinde dosyada kayıtlı son hesaplanmış değer kullanıldı; formüller yeniden hesaplanmadı.`,
   formul_degeri_yok: (n) => `${n} formül hücresinin kayıtlı değeri yok; bu hücreler boş gösterildi.`,
   xlsx_aciklama_islenmedi: () => 'Excel hücre notları ve açıklamaları işlenmedi.',
-  xlsx_kosullu_bicim_islenmedi: () => 'Excel koşullu sayı biçimleri değerlendirilmedi. Sayılar temel hücre biçimiyle aktarılmış olabilir.',
+  xlsx_kosullu_bicim_islenmedi: () => 'Excel koşullu sayı ve üstü çizili yazı biçimleri değerlendirilmedi. Değerler temel hücre biçimiyle aktarılmış olabilir.',
   xlsx_tarih_bicimlenemedi: () => 'Bazı Excel tarihleri geçerli takvim aralığına dönüştürülemedi. Bu hücrelerin kayıtlı değeri gösterildi.',
   xlsx_sayi_bicimi_islenmedi: () => 'Bazı Excel hücre biçimleri çözülemedi. Bu hücrelerin kayıtlı değerleri aktarıldı.',
   xlsx_gorsel_islenmedi: () => 'Excel grafik, çizim ve görsel koşullu biçim içerikleri incelenmedi.',
   xlsx_ust_alt_bilgi_islenmedi: () => 'Excel baskı üst ve alt bilgilerindeki kullanıcı metni işlenmedi.',
+  xlsx_uyumluluk_icerigi_islenmedi: () => 'Excel uyumluluk içeriği için desteklenen bir seçenek bulunamadı.',
+  xlsx_gizli_satirlar_islandi: () => 'Excel görünümünde gizlenen satırlardaki dolu hücreler de okundu.',
   docx_denklem_islenmedi: () => 'Word denklem içeriği işlenmedi.',
   docx_uyumluluk_icerigi_islenmedi: () => 'Word uyumluluk içeriği için desteklenen bir seçenek bulunamadı.',
   docx_liste_numarasi_islenmedi: () => 'Bazı Word listelerindeki özgün numaralar okunamadı. Maddeler işaretle gösterildi.',
@@ -308,24 +310,22 @@ export function validateReportSourceExtraction(extraction) {
 
 // ------------------------------------------------------------------ paket
 
-const CURRENCY = /^(?:[₺$€£]|TL|TRY|USD|EUR|GBP)$/iu;
-const AMOUNT_TOKEN = /[+-]?\d+(?:(?:[.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))\d+)*|[₺$€£]|(?<![\p{L}\p{N}])(?:TL|TRY|USD|EUR|GBP)(?![\p{L}\p{N}])/giu;
-const INLINE_SPACE = /^[^\S\n]*$/u;
-const COMBINING_MARK = /\p{M}/u;
+const GRAPHEMES = new Intl.Segmenter('tr-TR', { granularity: 'grapheme' });
+const AMOUNT_SPACE = String.raw`[ \t\u00a0\u202f]`;
+const AMOUNT_NUMBER = String.raw`[+\-−]?\d+(?:[.,]\d+|${AMOUNT_SPACE}\d{3}(?!\d))*`;
+const AMOUNT_UNIT = String.raw`(?:[₺$€£]|(?<![\p{L}])(?:TL|TRY|USD|EUR|GBP)(?![\p{L}\p{N}]))`;
+const AMOUNT_VALUE = String.raw`${AMOUNT_NUMBER}(?:${AMOUNT_SPACE}*[-–—]${AMOUNT_SPACE}*${AMOUNT_NUMBER})?(?:${AMOUNT_SPACE}+(?:bin|milyon|milyar)(?![\p{L}\p{N}]))?`;
+const AMOUNT_WITH_UNIT = String.raw`(?:${AMOUNT_UNIT}${AMOUNT_SPACE}*${AMOUNT_VALUE}|${AMOUNT_VALUE}${AMOUNT_SPACE}*${AMOUNT_UNIT})`;
+const AMOUNT_TOKEN = new RegExp(String.raw`\(${AMOUNT_WITH_UNIT}\)|${AMOUNT_WITH_UNIT}|${AMOUNT_NUMBER}`, 'giu');
 
-function* currencyRanges(line) {
-  let previous = null;
+function* amountRanges(line) {
   let offset = 0;
   let position = 0;
   for (const token of line.matchAll(AMOUNT_TOKEN)) {
     const gap = line.slice(offset, token.index);
     position += codePoints(gap);
     const end = position + codePoints(token[0]);
-    const currency = CURRENCY.test(token[0]);
-    if (previous && currency !== previous.currency && INLINE_SPACE.test(gap)) {
-      yield [previous.start, end];
-    }
-    previous = { start: position, currency };
+    yield [position, end];
     position = end;
     offset = token.index + token[0].length;
   }
@@ -335,21 +335,30 @@ function* currencyRanges(line) {
 export function splitReportSourceText(text, maxChars) {
   if (codePoints(text) <= maxChars) return [text];
   const parts = [];
-  let current = [];
+  let current = '';
   let size = 0;
   const flush = () => {
-    if (current.length) parts.push(current.join('\n'));
-    current = [];
+    if (current) parts.push(current);
+    current = '';
     size = 0;
   };
-  for (const line of text.split('\n')) {
-    const length = codePoints(line);
+  for (const segment of text.match(/[^\n]*\n|[^\n]+$/gu) ?? []) {
+    let line = segment;
+    let length = codePoints(line);
+    if (size + length > maxChars && hasRenderableReportText(current)) flush();
+    if (size + length > maxChars && current) {
+      line = current + line;
+      length += size;
+      current = '';
+      size = 0;
+    }
     if (length > maxChars) {
-      flush();
       const chars = Array.from(line);
       let amountStart = 0;
       let amountEnd = 0;
-      const amounts = currencyRanges(line);
+      const amounts = amountRanges(line);
+      const graphemes = GRAPHEMES.segment(line);
+      let offset = 0;
       for (let index = 0; index < chars.length;) {
         let end = Math.min(index + maxChars, chars.length);
         if (end < chars.length && !/\s/u.test(chars[end])) {
@@ -364,19 +373,32 @@ export function splitReportSourceText(text, maxChars) {
           [amountStart, amountEnd] = amount;
         }
         if (index < amountStart && amountStart < end && end < amountEnd && amountEnd - amountStart <= maxChars) end = amountStart;
-        if (end < chars.length && COMBINING_MARK.test(chars[end])) {
-          let base = end - 1;
-          while (base > index && !hasRenderableReportText(chars[base])) base -= 1;
-          if (base > index) end = base;
+        let part = chars.slice(index, end).join('');
+        if (end < chars.length) {
+          const boundary = offset + part.length;
+          let segment = graphemes.containing(boundary);
+          if (!hasRenderableReportText(segment.segment) && !hasRenderableReportText(line.slice(segment.index))
+            && !/\n$/u.test(segment.segment) && segment.index > offset) {
+            segment = graphemes.containing(segment.index - 1);
+          }
+          if (segment.index > offset && segment.index < boundary) {
+            const kept = segment.index - offset;
+            end -= codePoints(part.slice(kept));
+            part = part.slice(0, kept);
+          }
         }
-        parts.push(chars.slice(index, end).join(''));
+        if (end < chars.length) parts.push(part);
+        else {
+          current = part;
+          size = end - index;
+        }
+        offset += part.length;
         index = end;
       }
       continue;
     }
-    if (size + length + (current.length ? 1 : 0) > maxChars) flush();
-    current.push(line);
-    size += length + (current.length > 1 ? 1 : 0);
+    current += line;
+    size += length;
   }
   flush();
   return parts.filter(hasRenderableReportText);
@@ -388,7 +410,7 @@ function mergeLocation(previous, next) {
   if (previous.tur === 'sayfa' && next.sayfa[0] >= previous.sayfa[0] && next.sayfa[0] <= previous.sayfa[1] + 1) {
     return { tur: 'sayfa', sayfa: [previous.sayfa[0], Math.max(previous.sayfa[1], next.sayfa[1])] };
   }
-  if (previous.tur === 'bolum' && previous.baslik === next.baslik
+  if (previous.tur === 'bolum' && previous.baslik === null && next.baslik === null
     && next.paragraf[0] >= previous.paragraf[0] && next.paragraf[0] <= previous.paragraf[1] + 1) {
     return { ...previous, paragraf: [previous.paragraf[0], Math.max(previous.paragraf[1], next.paragraf[1])] };
   }

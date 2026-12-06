@@ -607,6 +607,44 @@ test('DOCX: zengin metin bağlaması uyarılmaz, düz metin bağlamasının önb
   assert.deepEqual(plain.extraction.uyarilar, [{ kod: 'docx_alan_onbellek' }]);
 });
 
+test('Word bağlı ve yeniden hesaplanan alanlarda kayıtlı sonucu uyarıyla gösterir', async () => {
+  const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const settings = (value) => ({ name: 'word/settings.xml', data: `<w:settings xmlns:w="${word}"><w:updateFields w:val="${value}"/></w:settings>` });
+  const modern = '<w:p><w:sdt><w:sdtPr><w:text/><w15:dataBinding xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" w15:xpath="/deger"/></w:sdtPr>'
+    + '<w:sdtContent><w:r><w:t>250 TL</w:t></w:r></w:sdtContent></w:sdt></w:p>';
+  const field = (instruction, locked = false) => '<w:p><w:fldSimple w:instr="' + instruction + '"'
+    + (locked ? ' w:fldLock="1"' : '') + '><w:r><w:t>250 TL</w:t></w:r></w:fldSimple></w:p>';
+  const complexLink = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> LI</w:instrText></w:r>'
+    + '<w:r><w:instrText>NK Excel.Arşiv</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+    + '<w:r><w:t>250 TL</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
+  for (const [document, extraEntries, warning] of [
+    [modern, [], true], [complexLink, [], true], [field('=SUM(ABOVE)'), [], true],
+    [field('DOCPROPERTY Deger'), [settings(1)], true],
+    [field('DOCPROPERTY Deger', true), [settings(1)], false],
+    [field('DOCPROPERTY Deger'), [settings(0)], false]
+  ]) {
+    const result = await extract(minimalDocx([document], { extraEntries }), 'docx');
+    assert.equal(textOf(result), '250 TL');
+    assert.equal(result.extraction.uyarilar.some(({ kod }) => kod === 'docx_alan_onbellek'), warning);
+  }
+});
+
+test('Word izlenen hücre eklemesini ve açılmayan alt belgeyi ayrı bildirir', async () => {
+  const document = '<w:tbl><w:tr><w:tc><w:tcPr><w:cellIns w:id="1"/></w:tcPr><w:p><w:r><w:t>375 TL</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+    + '<w:p><w:subDoc r:id="ek-bolum"/><w:r><w:t>Karar</w:t></w:r></w:p>';
+  const result = await extract(minimalDocx([document]), 'docx');
+  assert.match(textOf(result), /375 TL/u);
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'izlenen_ekleme_dahil', sayi: 1 }, { kod: 'docx_aktarilan_icerik_islenmedi', sayi: 1 }]);
+});
+
+test('Word tamamen boş dikey birleşimi kaynak kanıtı olarak üretmez', async () => {
+  const emptyMerge = '<w:tbl><w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p/></w:tc></w:tr>'
+    + '<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>';
+  await rejects(extract(minimalDocx([emptyMerge]), 'docx'), 'SOURCE_NO_TEXT');
+  const result = await extract(minimalDocx([emptyMerge, { metin: 'Onay özeti' }]), 'docx');
+  assert.equal(textOf(result), 'Onay özeti');
+});
+
 test('DOCX: desteklenmeyen uyumluluk içeriği uyarılır ve sonraki geçerli seçim okunur', async () => {
   const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   const mc = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
@@ -615,6 +653,55 @@ test('DOCX: desteklenmeyen uyumluluk içeriği uyarılır ve sonraki geçerli se
   const result = await extract(minimalDocx([alt('', 'Geçersiz seçenek'), alt('w', 'Geçerli seçenek')]), 'docx');
   assert.equal(textOf(result), 'Geçerli seçenek');
   assert.deepEqual(result.extraction.uyarilar, [{ kod: 'docx_uyumluluk_icerigi_islenmedi' }]);
+});
+
+test('Word uyumluluk dalının çalıştırma biçimini seçer ve doğrudan görünürlük ayarını korur', async () => {
+  const properties = (setting) => '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:desteklenmeyen">'
+    + '<mc:Choice Requires="x"><w:rPr><w:vanish w:val="0"/></w:rPr></mc:Choice>'
+    + '<mc:Fallback><w:rPr>' + setting + '</w:rPr></mc:Fallback></mc:AlternateContent>';
+  const result = await extract(minimalDocx(['<w:p><w:r>' + properties('<w:vanish/>') + '<w:t>Biçim önizlemesi</w:t></w:r>'
+    + '<w:r>' + properties('<w:vanish w:val="0"/>') + '<w:t>Onay özeti</w:t></w:r></w:p>']), 'docx');
+  assert.equal(textOf(result), 'Onay özeti');
+});
+
+test('Word tablo ve varsayılan yazı biçimindeki üstü çizili değerleri işaretler', async () => {
+  const stylesXml = '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+    + '<w:docDefaults><w:rPrDefault><w:rPr><w:strike/></w:rPr></w:rPrDefault></w:docDefaults>'
+    + '<w:style w:type="table" w:styleId="Eski"><w:rPr><w:dstrike/></w:rPr></w:style></w:styles>';
+  const result = await extract(minimalDocx([
+    '<w:p><w:r><w:t>Eski not</w:t></w:r></w:p>',
+    '<w:tbl><w:tblPr><w:tblStyle w:val="Eski"/></w:tblPr><w:tr><w:tc><w:p>'
+      + '<w:r><w:rPr><w:strike w:val="0"/></w:rPr><w:t>80 TL</w:t></w:r>'
+      + '<w:r><w:rPr><w:strike w:val="0"/><w:dstrike w:val="0"/></w:rPr><w:t> 120 TL</w:t></w:r>'
+      + '</w:p></w:tc></w:tr></w:tbl>'
+  ], { stylesXml }), 'docx');
+  assert.match(textOf(result), /\[üstü çizili: Eski not\]/u);
+  assert.match(textOf(result), /\[üstü çizili: 80 TL\] 120 TL/u);
+});
+
+test('Word bağlı liste başlığını ve yalnız onay işareti olan tablo hücresini kanıtta korur', async () => {
+  const numbering = '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="1">'
+    + '<w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="✓"/></w:lvl></w:abstractNum>'
+    + '<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>';
+  const number = '<w:numPr><w:numId w:val="1"/></w:numPr>';
+  const document = [
+    '<w:p><w:pPr><w:pStyle w:val="Heading1"/>' + number + '</w:pPr><w:r><w:t>Onay özeti</w:t></w:r></w:p>',
+    '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Bakım</w:t></w:r></w:p></w:tc><w:tc><w:p><w:pPr>' + number + '</w:pPr></w:p></w:tc></w:tr></w:tbl>'
+  ];
+  const extraEntries = [{ name: 'word/numbering.xml', data: numbering }];
+  const linked = await extract(minimalDocx(document, { extraEntries }), 'docx');
+  assert.match(textOf(linked), /✓ Onay özeti/u);
+  assert.match(textOf(linked), /Bakım \| ✓/u);
+  assert.equal(linked.extraction.bolumler[0].konum.baslik, 'Onay özeti');
+  const unlinked = await extract(minimalDocx(document, { extraEntries, linkedNumbering: false }), 'docx');
+  assert.doesNotMatch(textOf(unlinked), /✓/u);
+});
+
+test('Word satır içi görselin iki yanındaki değerleri ayrı gösterir', async () => {
+  const result = await extract(minimalDocx(['<w:p><w:r><w:t>850</w:t><w:drawing/><w:t>1200 TL</w:t></w:r></w:p>'
+    + '<w:p><w:r><w:contentPart r:id="murekkep"/><w:t>Karar</w:t></w:r></w:p>']), 'docx');
+  assert.equal(textOf(result), '850 1200 TL\nKarar');
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'gorsel_islenmedi', sayi: 2 }]);
 });
 
 test('OPC: kök ilişki adı ve parça ilişkisi harf biçiminden bağımsız çözülür', async () => {

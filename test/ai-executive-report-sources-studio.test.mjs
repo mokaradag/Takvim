@@ -347,6 +347,29 @@ test('biçim düzenlemesi: değişmeyen metnin B atfı kompozisyonda kalır', as
   });
 });
 
+test('üçüncü paragraf düzenlense de konumu değişmeyen özdeş paragraflar kendi atıflarını taşır', async () => {
+  const gateway = studioGateway((options) => {
+    const draft = JSON.parse(writerResponseFor(options.messages));
+    const paragraph = draft.bolumler[0].paragraflar[0];
+    draft.bolumler[0].paragraflar.splice(0, 1, { ...paragraph, kanitlar: [...paragraph.kanitlar, 'B1'] }, { ...paragraph, kanitlar: ['B2'] },
+      { ...paragraph, metin: 'Bir sonraki değerlendirme cuma günü yapılacak.' });
+    for (const claim of draft.iddialar) {
+      if (claim.bolum === draft.bolumler[0].kimlik && claim.paragraf > 1) claim.paragraf += 2;
+    }
+    return { text: JSON.stringify(draft) };
+  });
+  await withSourceStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps, { ekBilgi: 'a'.repeat(4000) + 'b'.repeat(40) });
+    const belge = structuredClone(view.belge);
+    belge.bolumler[0].bloklar[2].parcalar[0].metin = 'Bir sonraki değerlendirme pazartesi günü yapılacak.';
+    const saved = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    assert.deepEqual(saved.bolumler[0].kanitlar.filter((ref) => ref.startsWith('B')), ['B1', 'B2']);
+    belge.bolumler[0].bloklar.splice(0, 1);
+    const reordered = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: saved.surum, belge } });
+    assert.deepEqual(reordered.bolumler[0].kanitlar.filter((ref) => ref.startsWith('B')), []);
+  });
+});
+
 test('onay ve belge: kaynaksız taslağın Word belgesinde ek kaynak özelliği ve cümlesi yoktur', async () => {
   await withSourceStack({}, async ({ deps }) => {
     const view = await generate(deps);

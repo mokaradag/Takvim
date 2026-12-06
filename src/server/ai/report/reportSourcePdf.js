@@ -964,6 +964,7 @@ function baseEncoding(name) {
   // PDF WinAnsi, Windows-1252 aralığındaki tanımsız kodları da madde işaretiyle gösterir.
   WIN_ANSI_HIGH.forEach((code, index) => { table[0x80 + index] = code ? String.fromCharCode(code) : '•'; });
   for (let code = 0xa0; code <= 0xff; code += 1) table[code] = String.fromCharCode(code);
+  table[0xad] = '-';
   return table;
 }
 
@@ -1096,7 +1097,7 @@ function cidAdvances(doc, source, stride) {
 
 class PdfFont {
   constructor(doc, fontDict) {
-    const subtype = nameOf(fontDict.get('Subtype'));
+    const subtype = nameOf(doc.resolve(fontDict.get('Subtype')));
     this.composite = subtype === 'Type0';
     this.toUnicode = null;
     const unicodeStream = doc.resolve(fontDict.get('ToUnicode'));
@@ -1113,7 +1114,7 @@ class PdfFont {
       const encodingValue = doc.resolve(fontDict.get('Encoding'));
       const encoding = nameOf(encodingValue);
       this.identity = encoding === 'Identity-H' || encoding === 'Identity-V';
-      this.vertical = encoding?.endsWith('-V') || (encodingValue instanceof PdfStream && encodingValue.dict.get('WMode') === 1);
+      this.vertical = encoding?.endsWith('-V') || (encodingValue instanceof PdfStream && doc.resolve(encodingValue.dict.get('WMode')) === 1);
       this.uncertainAdvances = !this.identity;
       const descendant = doc.dict([].concat(doc.resolve(fontDict.get('DescendantFonts')) ?? [])[0]);
       if (this.vertical) {
@@ -1166,7 +1167,8 @@ class PdfFont {
       }
       if (explicitWidths) widths.slice(0, 256).forEach((width, index) => this.widths.set(firstChar + index, doc.resolve(width)));
       const matrix = doc.resolve(fontDict.get('FontMatrix'));
-      this.widthScale = subtype === 'Type3' && Array.isArray(matrix) && typeof matrix[0] === 'number' ? matrix[0] * 1000 : 1;
+      const scale = subtype === 'Type3' && Array.isArray(matrix) ? doc.resolve(matrix[0]) : null;
+      this.widthScale = Number.isFinite(scale) ? scale * 1000 : 1;
     }
   }
 
@@ -1205,6 +1207,11 @@ const IDENTITY_MATRIX = Object.freeze([1, 0, 0, 1, 0, 0]);
 
 function isTransformMatrix(values) {
   return Array.isArray(values) && values.length === 6 && values.every(Number.isFinite);
+}
+
+function resolveCoordinates(doc, reference, length) {
+  const values = doc.resolve(reference);
+  return Array.isArray(values) && values.length === length ? values.map((value) => doc.resolve(value)) : null;
 }
 
 /** Noktayı önce iç, sonra dış dönüşümün koordinat sistemine taşır. */
@@ -1361,8 +1368,12 @@ const RTL_LETTER = /(?=\p{L})[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac
 
 function actualText(bytes, checkpoint) {
   if (!Buffer.isBuffer(bytes)) return null;
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return utf16be(bytes.subarray(2));
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return bytes.subarray(3).toString('utf8');
+  const unicode = bytes[0] === 0xfe && bytes[1] === 0xff ? utf16be(bytes.subarray(2))
+    : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? bytes.subarray(3).toString('utf8') : null;
+  if (unicode !== null) {
+    // eslint-disable-next-line no-control-regex -- PDF dil değiştirme dizisi iki kaçış karakteri arasında yer alır.
+    return cleanExtractedText(unicode.replace(/\u001b[a-z]{2}(?:[A-Z]{2})?\u001b/gu, ''), false, true);
+  }
   // PDF 32000-1, Tablo D.2: BOM içermeyen belge dizgisi PDFDocEncoding kullanır.
   const parts = [];
   const codes = new Uint16Array(Math.min(4096, bytes.length));
@@ -1379,7 +1390,7 @@ function actualText(bytes, checkpoint) {
     }
     parts.push(String.fromCharCode(...codes.subarray(0, length)));
   }
-  return parts.join('');
+  return cleanExtractedText(parts.join(''), false, true);
 }
 
 class PageReader {
@@ -1398,9 +1409,7 @@ class PageReader {
     this.overflow = null;
   }
 
-  font(resources, name) {
-    const fonts = this.doc.dict(resources?.get('Font'));
-    const reference = fonts?.get(name);
+  font(reference) {
     const key = reference instanceof PdfRef ? `${reference.num}:${reference.gen}` : reference;
     if (key && this.state.fontCache.has(key)) return this.state.fontCache.get(key);
     const dict = this.doc.dict(reference);
@@ -1424,7 +1433,7 @@ class PageReader {
     this.pendingChars += text.length;
     if (this.pendingChars < 1024) return;
     this.state.checkpoint();
-    const cleaned = cleanExtractedText(this.parts.join('').replace(/[^\S\n]+/gu, ' '), false);
+    const cleaned = cleanExtractedText(this.parts.join(''), false, true);
     const length = codePointLength(cleaned.trim());
     if (this.overflow || length > REPORT_SOURCE_LIMITS.maxExtractedChars) {
       const { visible, bad } = textQuality(cleaned);
@@ -1440,7 +1449,7 @@ class PageReader {
   }
 
   finish(budget) {
-    const text = cleanExtractedText(this.parts.join('').replace(/[^\S\n]+/gu, ' '));
+    const text = cleanExtractedText(this.parts.join(''), true, true);
     if (!this.overflow) return text;
     const { visible, bad } = textQuality(text);
     const total = this.overflow.visible + visible;
@@ -1457,10 +1466,10 @@ class PageReader {
     const savedStates = [];
     const marked = [];
     let { font = null, size = 1, leading = 0, ctm = IDENTITY_MATRIX, characterSpace = 0, wordSpace = 0,
-      horizontalScale = 1, rise = 0, replacement = null, renderMode = 0, unknownClip = false } = inherited;
+      horizontalScale = 1, rise = 0, replacement = null, renderMode = 0, unknownClip = false,
+      fillAlpha = 1, strokeAlpha = 1, defaultOpacity = true } = inherited;
     let clips = inherited.clips ?? (this.crop ? [{ bounds: this.crop, matrix: IDENTITY_MATRIX }] : []);
     let whiteFill = false;
-    let defaultOpacity = true;
     let matrix = IDENTITY_MATRIX;
     let line = IDENTITY_MATRIX;
     let positioned = false;
@@ -1468,6 +1477,7 @@ class PageReader {
     let pathRectangle = null;
     let clipOnPaint = false;
     let clipMatrix = null;
+    let textClip = false;
     const moveTo = (next) => {
       matrix = next;
       line = next;
@@ -1477,8 +1487,13 @@ class PageReader {
       if (!Buffer.isBuffer(bytes) || !bytes.length) return;
       const [a, b, c, d, x, y] = composeMatrices(ctm, matrix);
       const determinant = a * d - b * c;
-      const hidden = marked.some((entry) => entry.hidden) || renderMode === 3 || renderMode === 7
-        || unknownClip || !size || !horizontalScale || !determinant || !Number.isFinite(determinant);
+      const hiddenLayer = marked.some((entry) => entry.hidden);
+      const hasGeometry = Boolean(size && horizontalScale && determinant && Number.isFinite(determinant));
+      if (!hiddenLayer && hasGeometry && renderMode >= 4 && renderMode <= 7) textClip = true;
+      const paintMode = renderMode % 4;
+      const visiblePaint = (paintMode !== 1 && paintMode !== 3 && fillAlpha > 0)
+        || (paintMode !== 0 && paintMode !== 3 && strokeAlpha > 0);
+      const hidden = hiddenLayer || !visiblePaint || unknownClip || !hasGeometry;
       if (!font) {
         if (!hidden) this.append('�');
         return;
@@ -1492,8 +1507,9 @@ class PageReader {
       const threshold = Math.abs(size * (vertical ? 1 : horizontalScale)) * scale * 0.15;
       const lineHeight = Math.abs(size * (vertical ? b * alongX - a * alongY : d * alongX - c * alongY));
       const actual = replacement ?? marked.find((entry) => entry.text !== null);
+      const reversed = !actual && marked.some((entry) => entry.reversed);
       const drawn = this.previousDraw;
-      const sameDraw = drawn && font === drawn.font && size === drawn.size && rise === drawn.rise && actual === drawn.actual
+      const sameDraw = drawn && clips === drawn.clips && font === drawn.font && size === drawn.size && rise === drawn.rise && actual === drawn.actual
         && a === drawn.a && b === drawn.b && c === drawn.c && d === drawn.d && horizontalScale === drawn.horizontalScale
         && Math.abs(x - drawn.x) <= 0.25 && Math.abs(y - drawn.y) <= 0.25 && bytes.equals(drawn.bytes);
       const previous = this.textEnd;
@@ -1575,7 +1591,7 @@ class PageReader {
         if (actual) {
           if (!actual.used) this.append(actual.text);
           actual.used = true;
-        } else if (script) {
+        } else if (script || reversed) {
           if (scriptedText.length >= REPORT_SOURCE_LIMITS.maxExtractedChars) throw tooComplex();
           scriptedText.push(glyph.text);
         } else {
@@ -1583,11 +1599,14 @@ class PageReader {
         }
         lastEnd = { x: x + advance * axisX, y: y + advance * axisY, rtl };
       }
-      if (scriptedText.length) this.append(renderSourceScript(scriptedText.join(''), script));
+      if (scriptedText.length) {
+        if (reversed) scriptedText.reverse();
+        this.append(renderSourceScript(scriptedText.join(''), script));
+      }
       const axis = vertical ? 2 : 0;
       matrix = [matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] + advance * matrix[axis], matrix[5] + advance * matrix[axis + 1]];
       if (lastEnd) {
-        this.previousDraw = { font, size, rise, a, b, c, d, x, y, bytes, actual, horizontalScale };
+        this.previousDraw = { font, size, rise, a, b, c, d, x, y, bytes, actual, horizontalScale, clips };
         this.textEnd = { ...lastEnd, startX: visible.x, startY: visible.y, baseRise: visible.baseRise,
           baseSize: visible.baseSize, baseHeight: visible.baseHeight, baseX: visible.baseX, baseY: visible.baseY,
           alongX, alongY, vertical, uncertainAdvances: font.uncertainAdvances };
@@ -1608,19 +1627,30 @@ class PageReader {
       switch (token.v) {
         case 'BT':
           moveTo(IDENTITY_MATRIX);
+          textClip = false;
+          break;
+        case 'ET':
+          if (textClip) {
+            // Gliflerin anahatları çözümlenemediğinde sonraki metnin görünürlüğü doğrulanamaz.
+            unknownClip = true;
+            this.partial = true;
+          }
+          textClip = false;
           break;
         case 'q':
           if (savedStates.length >= LIMITS.maxDepth) throw tooComplex();
-          savedStates.push({ font, size, leading, ctm, characterSpace, wordSpace, horizontalScale, rise, renderMode, clips, unknownClip, whiteFill, defaultOpacity });
+          savedStates.push({ font, size, leading, ctm, characterSpace, wordSpace, horizontalScale, rise, renderMode, clips, unknownClip, whiteFill,
+            defaultOpacity, fillAlpha, strokeAlpha });
           break;
         case 'Q':
-          if (savedStates.length) ({ font, size, leading, ctm, characterSpace, wordSpace, horizontalScale, rise, renderMode, clips, unknownClip, whiteFill, defaultOpacity } = savedStates.pop());
+          if (savedStates.length) ({ font, size, leading, ctm, characterSpace, wordSpace, horizontalScale, rise, renderMode, clips, unknownClip, whiteFill,
+            defaultOpacity, fillAlpha, strokeAlpha } = savedStates.pop());
           break;
         case 'cm':
           if (isTransformMatrix(operands)) ctm = composeMatrices(ctm, operands);
           break;
         case 'Tf':
-          font = operands[0] instanceof PdfName ? this.font(resources, operands[0].v) : null;
+          font = operands[0] instanceof PdfName ? this.font(this.doc.dict(resources?.get('Font'))?.get(operands[0].v)) : null;
           size = number(1);
           break;
         case 'Tc':
@@ -1685,9 +1715,10 @@ class PageReader {
           const named = nameOf(operands[1]);
           const property = named ? this.doc.dict(resources?.get('Properties'))?.get(named) : operands[1];
           const text = actualText(this.doc.resolve(this.doc.dict(property)?.get('ActualText')), this.state.checkpoint);
-          const layer = nameOf(operands[0]) === 'OC' ? this.state.layerVisibility(property) : true;
+          const tag = nameOf(operands[0]);
+          const layer = tag === 'OC' ? this.state.layerVisibility(property) : true;
           if (layer === null) this.layerUncertain = true;
-          marked.push({ text, hidden: layer !== true, used: false });
+          marked.push({ text, hidden: layer !== true, used: false, reversed: tag === 'ReversedChars' });
           break;
         }
         case 'EMC':
@@ -1701,7 +1732,7 @@ class PageReader {
             this.skippedForms += 1;
             break;
           }
-          const subtype = nameOf(object.dict.get('Subtype'));
+          const subtype = nameOf(this.doc.resolve(object.dict.get('Subtype')));
           if (object.dict.has('OC')) {
             const layer = this.state.layerVisibility(object.dict.get('OC'));
             if (layer === null) this.layerUncertain = true;
@@ -1712,14 +1743,14 @@ class PageReader {
             if (depth >= LIMITS.maxFormDepth || this.forms >= LIMITS.maxFormsPerPage) throw tooComplex();
             this.forms += 1;
             try {
-              const formMatrix = this.doc.resolve(object.dict.get('Matrix'));
+              const formMatrix = resolveCoordinates(this.doc, object.dict.get('Matrix'), 6);
               const formCtm = isTransformMatrix(formMatrix) ? composeMatrices(ctm, formMatrix) : ctm;
-              const bounds = rectangleOf(this.doc.resolve(object.dict.get('BBox')));
+              const bounds = rectangleOf(resolveCoordinates(this.doc, object.dict.get('BBox'), 4));
               const inverse = invertMatrix(formCtm);
               if (!bounds || !inverse) throw new NotDecodable();
               this.run(this.doc.decode(object), this.doc.dict(object.dict.get('Resources')) ?? resources, depth + 1,
                 { font, size, leading, ctm: formCtm, characterSpace, wordSpace, horizontalScale, rise, renderMode,
-                  clips: [...clips, { bounds, matrix: inverse }], unknownClip,
+                  clips: [...clips, { bounds, matrix: inverse }], unknownClip, fillAlpha, strokeAlpha, defaultOpacity,
                   replacement: replacement ?? marked.find((entry) => entry.text !== null) });
             } catch (error) {
               if (!(error instanceof NotDecodable)) throw error;
@@ -1750,9 +1781,23 @@ class PageReader {
         case 'cs': case 'sc': case 'scn':
           whiteFill = false;
           break;
-        case 'gs':
+        case 'gs': {
           defaultOpacity = false;
+          const graphicsState = this.doc.dict(this.doc.dict(resources?.get('ExtGState'))?.get(nameOf(operands[0])));
+          const fill = this.doc.resolve(graphicsState?.get('ca'));
+          const stroke = this.doc.resolve(graphicsState?.get('CA'));
+          if (Number.isFinite(fill) && fill >= 0 && fill <= 1) fillAlpha = fill;
+          if (Number.isFinite(stroke) && stroke >= 0 && stroke <= 1) strokeAlpha = stroke;
+          const fontSetting = this.doc.resolve(graphicsState?.get('Font'));
+          if (Array.isArray(fontSetting) && fontSetting.length === 2) {
+            const fontSize = this.doc.resolve(fontSetting[1]);
+            if (Number.isFinite(fontSize)) {
+              font = this.font(fontSetting[0]);
+              size = fontSize;
+            }
+          }
           break;
+        }
         case 're':
           if (!pathDrawn && operands.length === 4 && operands.every(Number.isFinite)) {
             const [x, y, width, height] = operands;
@@ -1769,8 +1814,10 @@ class PageReader {
           clipOnPaint = true;
           break;
         case 'S': case 's': case 'f': case 'F': case 'f*': case 'B': case 'B*': case 'b': case 'b*': case 'n': {
-          const background = depth === 0 && !this.parts.length && !clipOnPaint && clips.length <= 1 && defaultOpacity && whiteFill
-            && ['f', 'F', 'f*'].includes(token.v) && pageBackground(pathRectangle, clipMatrix, this.crop);
+          const background = !this.parts.length && !unknownClip && !clipOnPaint && defaultOpacity && whiteFill
+            && ['f', 'F', 'f*'].includes(token.v) && pageBackground(pathRectangle, clipMatrix, this.crop)
+            && clips.every((clip) => [this.crop[0], this.crop[2]].every((x) => [this.crop[1], this.crop[3]]
+              .every((y) => !outsideClip(...clipPoint(x, y, clip), clip))));
           if (pathDrawn && token.v !== 'n' && !background && !marked.some((entry) => entry.hidden)) this.state.vectorGraphics = true;
           if (clipOnPaint) {
             const inverse = clipMatrix && invertMatrix(clipMatrix);
@@ -1874,7 +1921,11 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
     const visible = crop && media
       ? [Math.max(crop[0], media[0]), Math.max(crop[1], media[1]), Math.min(crop[2], media[2]), Math.min(crop[3], media[3])]
       : crop ?? media;
-    pages.push({ node, resources, crop: visible });
+    const unit = doc.resolve(node.get('UserUnit')) ?? 1;
+    if (!Number.isFinite(unit) || unit <= 0) throw corrupt();
+    const cropInPoints = visible?.map((coordinate) => coordinate * unit);
+    if (cropInPoints && !cropInPoints.every(Number.isFinite)) throw corrupt();
+    pages.push({ node, resources, crop: cropInPoints, unit });
     if (pages.length > limit) {
       throw new ReportSourceError('SOURCE_PAGE_LIMIT', { sayfa: Number.isSafeInteger(declared) && declared > pages.length ? declared : pages.length, kalan: pagesLeft });
     }
@@ -1900,12 +1951,26 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
       return true;
     }
   };
+  const seenAttachmentNodes = new Set();
+  const hasAttachments = (reference, depth = 0) => {
+    if (reference == null) return false;
+    const node = doc.dict(reference);
+    if (!node || seenAttachmentNodes.has(node) || depth > LIMITS.maxDepth) return true;
+    seenAttachmentNodes.add(node);
+    if (node.has('Names')) {
+      const entries = doc.resolve(node.get('Names'));
+      if (!Array.isArray(entries) || entries.length) return true;
+    }
+    if (!node.has('Kids')) return false;
+    const children = doc.resolve(node.get('Kids'));
+    return !Array.isArray(children) || children.some((child) => hasAttachments(child, depth + 1));
+  };
   let extras = hasExtras(() => {
     const reference = catalog.get('AcroForm');
     if (reference == null) return false;
     const fields = doc.resolve(doc.dict(reference)?.get('Fields'));
     return !Array.isArray(fields) || fields.length > 0;
-  }) || hasExtras(() => doc.dict(catalog.get('Names'))?.get('EmbeddedFiles'));
+  }) || hasExtras(() => hasAttachments(doc.dict(catalog.get('Names'))?.get('EmbeddedFiles')));
   for (const [index, page] of pages.entries()) {
     checkpoint();
     const reader = new PageReader(doc, state, page.crop);
@@ -1917,7 +1982,7 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
         : contents != null ? [contents] : [];
       if (streams.some((item) => !(item instanceof PdfStream))) throw new NotDecodable();
       const data = Buffer.concat(streams.flatMap((stream) => [doc.decode(stream), Buffer.from('\n')]));
-      reader.run(data, page.resources, 0);
+      reader.run(data, page.resources, 0, { ctm: [page.unit, 0, 0, page.unit, 0, 0] });
       decoded = true;
     } catch (error) {
       if (error instanceof ReportSourceError || error?.name === 'AbortError') throw error;
@@ -1926,8 +1991,9 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
     extras ||= hasExtras(() => {
       const annotations = doc.resolve(page.node.get('Annots'));
       return Array.isArray(annotations) && annotations.some((item) => {
-        const subtype = nameOf(doc.dict(item)?.get('Subtype'));
-        return subtype && subtype !== 'Link';
+        const annotation = doc.dict(item);
+        const subtype = nameOf(doc.resolve(annotation?.get('Subtype')));
+        return subtype && (subtype !== 'Link' || Boolean(actualText(doc.resolve(annotation.get('Contents')), checkpoint)?.trim()) || annotation.has('AP'));
       });
     });
     skippedForms += reader.skippedForms;

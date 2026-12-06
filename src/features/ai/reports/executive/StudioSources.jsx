@@ -68,6 +68,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
   const listRef = useRef(null);
   const retryListRef = useRef(null);
   const listSummaryRef = useRef(null);
+  const previousListRef = useRef(null);
   const pendingFocusRef = useRef(null);
   const limits = options?.sinirlar;
   const open = options?.durum === 'acik' && limits;
@@ -143,14 +144,14 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       if (controller.signal.aborted) return;
       setListing(false);
       if (result.ok) {
-        setAvailableSessions(result.kaynakOturumlari);
+        const now = performance.now();
+        setAvailableSessions(result.kaynakOturumlari.filter((item) => (item.receivedAt ?? item.measuredAt) + item.kalanMs > now));
         const retry = retryListRef.current;
         if (retry && retry.ownerDocument.activeElement === retry) {
           pendingFocusRef.current = { kind: 'sessions' };
         }
         setListError(null);
-        setListStatus(result.kaynakOturumlari.length
-          ? `${NUMBER.format(result.kaynakOturumlari.length)} önceki kaynak oturumu bulundu.` : 'Açık önceki kaynak oturumu bulunamadı.');
+        setListStatus('');
       } else if (SOURCE_ACCESS_LOST.has(result.code)) {
         onFailure?.(result);
       } else {
@@ -161,6 +162,25 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     });
     return () => controller.abort();
   }, [open, value.oturum, listAttempt, onFailure]);
+
+  useEffect(() => {
+    if (!open || value.oturum || !availableSessions.length) return undefined;
+    const deadline = (item) => (item.receivedAt ?? item.measuredAt) + item.kalanMs;
+    const nextExpiry = Math.min(...availableSessions.map(deadline));
+    const timer = setTimeout(() => {
+      const now = performance.now();
+      const remaining = availableSessions.filter((item) => deadline(item) > now);
+      const list = previousListRef.current;
+      const active = list?.ownerDocument.activeElement;
+      const activeRow = active?.closest('li');
+      const activeIndex = list ? Array.from(list.querySelectorAll('li')).indexOf(activeRow) : -1;
+      if (list?.contains(active) && (!remaining.length || (activeIndex >= 0 && !remaining.includes(availableSessions[activeIndex])))) {
+        pendingFocusRef.current = { kind: 'sessions' };
+      }
+      setAvailableSessions(remaining);
+    }, Math.max(1, Math.ceil(nextExpiry - performance.now())));
+    return () => clearTimeout(timer);
+  }, [availableSessions, open, value.oturum]);
 
   const expired = Boolean(value.oturum && value.sureSonu != null && value.sureSonu <= performance.now());
   useEffect(() => {
@@ -195,7 +215,9 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
   const budget = session?.butce;
   const busy = locked || studioSourcesPending(value, performance.now());
   const currentTime = performance.now();
-  const resumable = availableSessions.filter((item) => (item.receivedAt ?? item.measuredAt) + item.kalanMs > currentTime);
+  const resumable = availableSessions;
+  const visibleListStatus = listStatus || (resumable.length
+    ? `${NUMBER.format(resumable.length)} önceki kaynak oturumu bulundu.` : 'Açık önceki kaynak oturumu bulunamadı.');
   const remainingMinutes = value.sureSonu != null
     ? Math.min(limits.omurDakika, Math.max(0, Math.ceil((value.sureSonu - performance.now()) / 60000)))
     : null;
@@ -372,13 +394,13 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
         <span className="ers-field-label" id={`${id}-belgeler`}>Belgeler</span>
         <span className="ers-field-hint">DOCX, metin tabanlı PDF, XLSX · dosya başına {formatBytes(limits.dosyaBoyutu)}</span>
       </div>
-      {!value.oturum && <p role="status" className="ers-hint">{listStatus}</p>}
+      {!value.oturum && <p role="status" className="ers-hint">{visibleListStatus}</p>}
       {!value.oturum && listError && <div>
         <p>{listError}</p>
         <button ref={retryListRef} type="button" className="btn btn-ghost" aria-disabled={listing}
           onClick={() => { if (!listing && !locked) setListAttempt((attempt) => attempt + 1); }}>Oturumları yeniden listele</button>
       </div>}
-      {!value.oturum && resumable.length > 0 && <details>
+      {!value.oturum && resumable.length > 0 && <details ref={previousListRef}>
         <summary ref={listSummaryRef}>Önceki kaynak oturumları ({resumable.length})</summary>
         <ul className="ers-sources-list">
           {resumable.map((item) => <li key={item.oturum} className="ers-source-item">
@@ -468,7 +490,11 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
         {remainingMinutes !== null && ` · ${remainingMinutes > 0 ? `${NUMBER.format(remainingMinutes)} dakika sonra silinir` : 'kalan süre doğrulanmalı'}`}
       </span>
       {budget?.yukleme && <small>Yükleme denemesi {NUMBER.format(budget.yukleme.kullanilan)}/{NUMBER.format(budget.yukleme.sinir)}</small>}
-      <button type="button" className="btn btn-ghost" disabled={busy} onClick={(event) => remove(null, event.currentTarget)}>Tümünü temizle</button>
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={(event) => {
+        if (window.confirm('Bu oturumdaki tüm belgeler silinecek. Kaynaklara bağlı rapor taslakları da kullanılamaz olacak. Devam edilsin mi?')) {
+          void remove(null, event.currentTarget);
+        }
+      }}>Tümünü temizle</button>
     </div>}
   </section>;
 }

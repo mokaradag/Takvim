@@ -326,7 +326,7 @@ test('bulunan tespit odak aramada kalırken görünür ve boş anlatıda değiş
   }
 });
 
-test('kayıt bekleyen yönetici metni önceki yazar beyanını gizler, bölüm kanıtını korur', async () => {
+test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı gizler, yetkili kanıtı korur', async () => {
   const matchMedia = window.matchMedia;
   const getClientRects = window.Range.prototype.getClientRects;
   const getBoundingClientRect = window.Range.prototype.getBoundingClientRect;
@@ -337,8 +337,9 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını gizler, bölüm k
   const belge = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
   const draft = { belge, rapor: {}, sunum: { kartlar: [], kaynakNotu: '' },
     iddialar: [{ bolum: 'riskler', paragraf: 1, alinti: 'Model saptaması', bulundu: true, kanitlar: ['E1'] }],
-    kanitlar: [{ kimlik: 'E1', tur: 'olcu', etiket: 'Açık görev', deger: 2 }],
-    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1'], aciklamalar: [],
+    kanitlar: [{ kimlik: 'E1', tur: 'olcu', etiket: 'Açık görev', deger: 2 },
+      { kimlik: 'B1', tur: 'kaynak', kaynakAdi: 'Bütçe.xlsx', metin: 'Önceki tutar: 250 TL.' }],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1', 'B1'], aciklamalar: [],
       duzenlendi: false, incelendi: true, sozcuk: 2, sozcukAraligi: [1, 3] }] };
   function Fixture() {
     const [doc, onDocChange] = React.useState(belge);
@@ -351,6 +352,7 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını gizler, bölüm k
     const claim = () => view.host.querySelector('button.ers-claim');
     const evidence = () => view.host.querySelector('.ers-evidence-list').textContent;
     assert.ok(claim());
+    assert.match(evidence(), /Önceki tutar: 250 TL/u);
     assert.match(badge().textContent, /Model taslağı.*İncelendi/u);
     click(button('Bul ve değiştir', view.host));
     enter(view.host.querySelector('input[type="search"]'), 'Model saptaması');
@@ -362,12 +364,14 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını gizler, bölüm k
     assert.doesNotMatch(badge().textContent, /Model taslağı|İncelendi/u);
     assert.equal(claim(), null);
     assert.match(evidence(), /Açık görev: 2/u);
+    assert.doesNotMatch(evidence(), /Önceki tutar/u);
 
     await act(async () => { await new Promise(requestAnimationFrame); });
     click(button('Geri al', view.host));
     assert.equal(view.host.querySelector('.ProseMirror').textContent, 'Model saptaması');
     assert.equal(view.host.querySelector('.ers-words:not(.is-over)').textContent, '2 sözcük · plan 1–3');
     assert.ok(claim());
+    assert.match(evidence(), /Önceki tutar: 250 TL/u);
     assert.match(badge().textContent, /Model taslağı.*İncelendi/u);
   } finally {
     view?.unmount();
@@ -606,7 +610,12 @@ test('kaynak yüklemesi, dolu görünen kotayı diğer sekmedeki silmeden sonra 
     return Response.json({ kaynakOturumu: uploaded });
   });
   const previousReader = globalThis.FileReader;
-  globalThis.FileReader = window.FileReader;
+  globalThis.FileReader = class {
+    readAsDataURL() {
+      this.result = 'data:application/pdf;base64,UERG';
+      this.onload();
+    }
+  };
   function Fixture() {
     const [value, setValue] = React.useState({ oturum: null, ekBilgi: '' });
     selected = value.belgeKimlikleri?.includes('Y6');
@@ -619,7 +628,7 @@ test('kaynak yüklemesi, dolu görünen kotayı diğer sekmedeki silmeden sonra 
     await act(async () => {});
     assert.equal(sessionReads, 1);
     selectSourceFiles(view.host, 'yeni.pdf');
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
+    await act(async () => {});
     assert.equal(sessionReads, 2);
     assert.equal(posts, 1);
     assert.ok(selected);
@@ -628,6 +637,32 @@ test('kaynak yüklemesi, dolu görünen kotayı diğer sekmedeki silmeden sonra 
     view.unmount();
     globalThis.FileReader = previousReader;
   }
+});
+
+test('önceki son kaynak oturumu sona erdiğinde durum ve klavye odağı güncellenir', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  let elapsed = 1000;
+  t.mock.method(performance, 'now', () => elapsed);
+  let expire;
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+    if (delay === 8000) expire = callback;
+    return schedule(callback, delay, ...args);
+  });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ kaynakOturumlari: [sourceSession(['Y1'], { kalanMs: 8000 })] }));
+  const view = mountDom(StudioSources, { options: SOURCE_OPTIONS, value: { oturum: null, ekBilgi: '' }, onChange() {} });
+  try {
+    await act(async () => {});
+    const summary = view.host.querySelector('summary');
+    summary.focus();
+    assert.equal(summary.ownerDocument.activeElement, summary);
+    assert.equal(typeof expire, 'function');
+    elapsed = 9000;
+    await act(async () => expire());
+    assert.equal(view.host.querySelector('summary'), null);
+    assert.match(view.host.textContent, /Açık önceki kaynak oturumu bulunamadı/u);
+    assert.equal(document.activeElement, view.host.querySelector('h3'));
+  } finally { view.unmount(); }
 });
 
 test('kaynak yüklemesi iptalde gönderilmeyen ilk dosyayı ve oturum denetimi hatasını korur', async (t) => {
@@ -701,7 +736,7 @@ test('incelemede değiştirilen bölümün kaynağı yalnızca özgün metnin ka
   } finally { view.unmount(); }
 });
 
-test('inceleme: ek kaynak uyarıları onaydan önce kaynak adıyla gösterilir', async () => {
+test('inceleme: ek kaynak uyarıları onaydan önce kaynak adı ve belge numarasıyla gösterilir', async () => {
   const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
   const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }] };
   const draft = {
@@ -712,7 +747,7 @@ test('inceleme: ek kaynak uyarıları onaydan önce kaynak adıyla gösterilir',
   };
   const view = mountDom(StudioReview, { draft, doc: { bolumler: [section] }, readOnly: false });
   try {
-    assert.match(view.host.querySelector('.ers-approval').textContent, /Ek kaynak uyarıları.*durum\.pdf.*Bir PDF sayfası okunamadı\./u);
+    assert.match(view.host.querySelector('.ers-approval').textContent, /Ek kaynak uyarıları.*durum\.pdf · Belge 1.*Bir PDF sayfası okunamadı\./u);
     assert.match(view.host.querySelector('.ers-disclosure-toggle').textContent, /İlgili kanıt ve kaynakları/u);
   } finally {
     view.unmount();

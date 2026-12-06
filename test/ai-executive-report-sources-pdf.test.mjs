@@ -228,10 +228,97 @@ test('PDF: yazı simgeleri, çok karakterli üst simge ve kısaltma noktalaması
 test('PDF: boş form ve beyaz zemin uyarı üretmez, yalnız görünmez işaret taşıyan sayfa atlanır', async () => {
   const result = await readPdf([
     { akis: '1 g 0 0 612 792 re f BT /F1 12 Tf 72 720 Td (Onay) Tj ET' },
-    { akis: 'BT /F1 12 Tf 72 720 Td <ad> Tj ET' }
+    { akis: 'BT /F1 12 Tf 72 720 Td 3 Tr (Taslak) Tj ET' }
   ], { catalogExtra: '/AcroForm << /Fields [] >>' });
   assert.equal(textOf(result), 'Onay');
   assert.deepEqual(result.uyarilar, [{ kod: 'okunamayan_sayfa', sayi: 1 }]);
+});
+
+test('PDF WinAnsi kısa çizgi kodlarını görünür negatif tutar olarak okur', async () => {
+  const extraction = await readPdf([
+    { akis: 'BT /F1 12 Tf 72 720 Td <2d38353020455552> Tj ET' },
+    { akis: 'BT /F1 12 Tf 72 720 Td <ad38353020455552> Tj ET' }
+  ]);
+  assert.equal(textOf(extraction), '-850 EUR\n-850 EUR');
+  assert.deepEqual(extraction.uyarilar, []);
+});
+
+test('PDF sayfa birimi yinelenen çizim ile ayrı fiziksel satırları ayırt eder', async () => {
+  const extraction = await readPdf([{ ek: '/UserUnit 100', akis: 'BT /F1 .12 Tf .72 7.2 Td (850 EUR) Tj'
+    + ' 1 0 0 1 .72 6.98 Tm (850 EUR) Tj 1 0 0 1 .72 6.98 Tm (850 EUR) Tj ET' }]);
+  assert.equal(textOf(extraction), '850 EUR\n850 EUR');
+});
+
+test('PDF Form kutusunun dolaylı koordinatlarını ve boş ek listesini çözer', async () => {
+  const result = await readPdf([{ akis: '/Tam Do' }], {
+    forms: { Tam: { dict: '/Subtype 6 0 R /BBox [0 0 7 0 R 792] /Matrix [8 0 R 0 0 1 0 0]',
+      stream: Buffer.from('1 g 0 0 612 792 re f BT /F1 12 Tf 72 720 Td (Onay) Tj ET') } },
+    extraObjects: ['/Form', '612', '1'],
+    catalogExtra: '/Names << /EmbeddedFiles << /Kids [<< /Names [] >>] >> >>'
+  });
+  assert.equal(textOf(result), 'Onay');
+  assert.deepEqual(result.uyarilar, []);
+  const attached = await readPdf([{ metin: 'Onay' }], { catalogExtra: '/Names << /EmbeddedFiles << /Names [(Ek) << /Type /Filespec >>] >> >>' });
+  assert.deepEqual(attached.uyarilar, [{ kod: 'pdf_ek_icerik_islenmedi' }]);
+});
+
+test('PDF grafik durumu seçilen yazı tipini, dolgu ve kenar görünürlüğünü ayrı uygular', async () => {
+  const result = await readPdf([{
+    kaynaklar: '/ExtGState << /DolguYok << /ca 0 /Font [3 0 R 12] >> /KenarYok << /CA 0 >> >>',
+    akis: 'q /DolguYok gs BT 72 720 Td (Gorunmez) Tj 1 Tr 0 -18 Td (Kenar) Tj /KenarYok gs 2 Tr 0 -18 Td (Gorunmez) Tj ET Q'
+      + ' BT /F1 12 Tf 72 650 Td (Normal) Tj ET'
+  }]);
+  assert.equal(textOf(result), 'Kenar\nNormal');
+});
+
+test('PDF glif kırpması çözülemeyince görüntü durumunu geri yükleyene kadar uyarır', async () => {
+  const result = await readPdf([{
+    akis: 'q BT /F1 12 Tf 7 Tr 72 720 Td (Kenar) Tj ET BT 0 Tr /F1 12 Tf 72 702 Td (Kesilen) Tj ET Q'
+      + ' BT /F1 12 Tf 72 650 Td (Normal) Tj ET'
+  }]);
+  assert.equal(textOf(result), 'Normal');
+  assert.deepEqual(result.uyarilar, [{ kod: 'pdf_kismi_metin', sayi: 1 }]);
+});
+
+test('PDF ikame metninde dil değişimini çıkarır ve görünür satır ayırıcılarını korur', async () => {
+  for (const separator of ['\r', '\u2028', '\u2029']) {
+    const text = 'Onay: 850 EUR' + separator + '\u001benUS\u001bIptal: 1200 EUR';
+    const hex = 'feff' + Array.from(text, (char) => char.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+    const result = await readPdf([{ akis: `BT /F1 12 Tf 72 720 Td /Span << /ActualText <${hex}> >> BDC (Onay) Tj EMC ET` }]);
+    assert.equal(textOf(result), 'Onay: 850 EUR\nIptal: 1200 EUR');
+  }
+});
+
+test('PDF yalnız işaretli metin gösterimindeki glif sırasını tersine çevirir', async () => {
+  const result = await readPdf([{ akis: 'BT /F2 12 Tf 72 720 Td /ReversedChars BMC <0004000300020001> Tj EMC /F1 12 Tf ( 850 EUR) Tj ET' }], {
+    fonts: { F2: toUnicodeFont({ '0001': 'כ', '0002': 'מ', '0003': 'ו', '0004': 'ת' }) }
+  });
+  assert.equal(textOf(result), 'כמות 850 EUR');
+});
+
+test('PDF aynı metni daha geniş kırpma durumunda yeniden değerlendirir', async () => {
+  const result = await readPdf([{
+    akis: 'q 78 690 70 70 re W n BT /F1 12 Tf 72 720 Td (AB) Tj ET Q BT /F1 12 Tf 72 720 Td (AB) Tj ET'
+  }]);
+  assert.match(textOf(result), /AB/u);
+});
+
+test('PDF metninde açıkça yazılan iç boşluklar ayrı kayıtları korur', async () => {
+  const result = await readPdf([{ akis: 'BT /F1 12 Tf 72 720 Td (ID [AB 17] = 850 EUR) Tj'
+    + ' 0 -20 Td (ID [AB  17] = 1200 EUR) Tj ET' }]);
+  assert.equal(textOf(result), 'ID [AB 17] = 850 EUR\nID [AB  17] = 1200 EUR');
+});
+
+test('PDF görünür bağlantı içeriğini ve dolaylı açıklama alt türünü uyarıda ayırır', async () => {
+  const plain = await readPdf([{ metin: 'Karar', ek: '/Annots [<< /Subtype /Link >>]' }]);
+  assert.deepEqual(plain.uyarilar, []);
+  for (const options of [
+    { ek: '/Annots [<< /Subtype /Link /Contents (Karar notu) >>]' },
+    { ek: '/Annots [<< /Subtype 5 0 R >>]', extraObjects: ['/FreeText'] }
+  ]) {
+    const result = await readPdf([{ metin: 'Karar', ek: options.ek }], { extraObjects: options.extraObjects });
+    assert.deepEqual(result.uyarilar, [{ kod: 'pdf_ek_icerik_islenmedi' }]);
+  }
 });
 
 test('PDF: geçerli Flate ve ASCIIHex okunur, tamamlanmamış akışın sayfası kanıta girmez', async () => {

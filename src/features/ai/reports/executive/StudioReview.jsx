@@ -195,7 +195,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
         {sourceWarnings.length > 0 && <section className="ers-review-block" aria-labelledby="ers-review-source-warnings">
           <h5 id="ers-review-source-warnings">Ek kaynak uyarıları</h5>
           <ul className="ers-source-warnings">
-            {sourceWarnings.map((document) => <li key={document.kimlik}><strong>{document.ad}</strong>
+            {sourceWarnings.map((document) => <li key={document.kimlik}><strong>{document.ad} · Belge {document.kimlik.slice(1)}</strong>
               <ul>{document.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}</ul>
             </li>)}
           </ul>

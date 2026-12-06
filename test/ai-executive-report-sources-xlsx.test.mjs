@@ -21,7 +21,7 @@ function formatBook(cases) {
   });
   return minimalXlsx([{ ad: 'Ölçümler', xml: sheet(sets.map(({ cell }) => cell).join('')) }], {
     formats: sets.map(({ id }) => id),
-    custom: sets.map(({ id, formatCode }) => [id, formatCode])
+    custom: sets.filter(({ formatCode }) => formatCode != null).map(({ id, formatCode }) => [id, formatCode])
   });
 }
 
@@ -147,6 +147,59 @@ test('Excel ISO tarihi takvim gününü korur ve geçersiz gün için uyarır', 
   assert.deepEqual(warningCodes(result), ['xlsx_tarih_bicimlenemedi']);
 });
 
+test('Excel hafta günü, kısmi yerleşik tarih, saat etiketi ve gün sınırını korur', async () => {
+  const result = await extract(formatBook([
+    [45292, 'ddd'], [45292, 'dddd'], [45292, 'dd'],
+    [45292, null, 16], [45292, null, 17], [45302, null, 17], [45292, null, 14],
+    [0.375, 'hh:mm "UTC"'], [0.375, 'hh:mm "TSİ"'], [45292.999999, 'dd/mm/yyyy hh:mm']
+  ]));
+  assert.equal(textOf(result), 'Satır 1: A=Pzt | B=Pazartesi | C=01 | D=01.Oca | E=Oca.24 | F=Oca.24 | G=01.01.2024 | H=09:00 UTC | I=09:00 TSİ | J=01.01.2024 23:59');
+  assert.deepEqual(warningCodes(result), []);
+  assert.equal(result.extraction.bolumler[0].konum.aralik, 'A1:J1');
+});
+
+test('Excel ISO saatleri ve tarih-saatleri hücrenin saniye hassasiyetiyle okur', async () => {
+  const xml = sheet('<c r="A1" t="d" s="1"><v>17:35:29.123</v></c>'
+    + '<c r="B1" t="d" s="2"><v>17:35:29.123</v></c>'
+    + '<c r="C1" t="d" s="3"><v>2024-01-01T17:35:29.123456+03:00</v></c>');
+  const result = await extract(minimalXlsx([{ ad: 'Saatler', xml }], {
+    formats: [164, 165, 166], custom: [[164, 'hh:mm'], [165, 'hh:mm:ss.000'], [166, 'dd/mm/yyyy hh:mm:ss.000000']]
+  }));
+  assert.equal(textOf(result), 'Satır 1: A=17:35 | B=17:35:29,123 | C=01.01.2024 17:35:29,123456');
+  assert.deepEqual(warningCodes(result), []);
+});
+
+test('Excel eşik işleçlerini ve negatif para maskesindeki tek eksi işaretini korur', async () => {
+  const result = await extract(formatBook([
+    [0.5, '<0.00'], [0.5, '">"0.00'], [0.5, '>=0.00'], [-125, '"USD "0000;"USD "-0000']
+  ]));
+  assert.equal(textOf(result), 'Satır 1: A=<0,5 | B=>0,5 | C=>=0,5 | D=USD -0125');
+  assert.deepEqual(warningCodes(result), []);
+});
+
+test('Excel koşullu üstü çizili biçim kaybını ve sabit durum etiketini bildirir', async () => {
+  const stylesXml = `<styleSheet xmlns="${sheetNamespace}"><numFmts><numFmt numFmtId="164" formatCode="0;0;0;&quot;Tamamlandı&quot;"/><numFmt numFmtId="165" formatCode="0;0;0;&quot;Ölçüm yapılmadı&quot;@"/></numFmts>
+    <cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs><dxfs><dxf><font><strike/></font></dxf></dxfs></styleSheet>`;
+  const cells = '<c r="A1"><v>80000</v></c><c r="B1" t="inlineStr" s="1"><is><t>Bekliyor</t></is></c>'
+    + '<c r="C1" t="str" s="2"><v> </v></c>';
+  for (const withRule of [false, true]) {
+    const xml = sheet(cells, withRule
+      ? '<conditionalFormatting sqref="A1"><cfRule type="expression" dxfId="0" priority="1"><formula>1</formula></cfRule></conditionalFormatting>' : '');
+    const result = await extract(minimalXlsx([{ ad: 'Durum', xml }], { stylesXml }));
+    assert.equal(textOf(result), 'Satır 1: A=80.000 | B=Tamamlandı | C="Ölçüm yapılmadı "');
+    assert.deepEqual(warningCodes(result), withRule ? ['xlsx_kosullu_bicim_islenmedi'] : []);
+  }
+});
+
+test('Excel metin bütçesini yalnız yazılan biçimi ve ayraçları kullanarak ölçer', async () => {
+  const note = 'a'.repeat(3992) + 'ğ';
+  const create = (text) => minimalXlsx([{ ad: 'Bütçe', satirlar: [[text, 850]] }]);
+  const expected = await extract(create(note));
+  const result = await extract(create(note.normalize('NFD')), { ...remaining, chars: expected.usage.chars });
+  assert.equal(textOf(result), textOf(expected));
+  await assert.rejects(extract(create(note), { ...remaining, chars: expected.usage.chars - 1 }), { code: 'SOURCE_TEXT_LIMIT' });
+});
+
 test('Excel hücre sayısı dolu boşlukları da kapsar ve hücre devamı özgün adresi korur', async () => {
   const xml = sheet('<c r="A1"><v>250</v></c><c r="B1" t="s"><v>0</v></c>');
   const sharedStringsXml = `<sst xmlns="${sheetNamespace}"><si><t xml:space="preserve"> </t></si></sst>`;
@@ -174,4 +227,38 @@ test('Excel uyumluluk dallarında yalnızca seçilen çalışma sayfası içeri�
     + '<mc:Fallback><c r="A1"><v>250</v></c></mc:Fallback></mc:AlternateContent>';
   const result = await extract(minimalXlsx([{ ad: 'Durum', xml: sheet(choice) }]));
   assert.equal(textOf(result), 'Satır 1: A=250');
+});
+
+test('Excel desteklenmeyen görünümü atlar ve tek hücrelik birleşimde veriyi korur', async () => {
+  const extras = '<mergeCells><mergeCell ref="A1"/></mergeCells>'
+    + '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:gorsel">'
+    + '<mc:Choice Requires="x"><x:gorunum/></mc:Choice></mc:AlternateContent>';
+  const result = await extract(minimalXlsx([{ ad: 'Bütçe', xml: sheet('<c r="A1"><v>375000</v></c>', extras) }]));
+  assert.equal(textOf(result), 'Satır 1: A=375.000');
+  assert.deepEqual(warningCodes(result), ['xlsx_uyumluluk_icerigi_islenmedi']);
+});
+
+test('Excel yalnız gösterilen birikimli süre alanlarını kullanır ve bileşik birimleri uyarır', async () => {
+  const result = await extract(formatBook([[1.2511, '[h]:ss'], [1.2511, '[h]:mm:ss'], [1.2511, '[h]" h "ss" s"']]));
+  assert.equal(textOf(result), 'Satır 1: A=30:35 | B=30:01:35 | C=1,2511');
+  assert.deepEqual(warningCodes(result), ['xlsx_sayi_bicimi_islenmedi']);
+});
+
+test('Excel filtreyle gizlenmiş dolu satırın da okunduğunu bildirir', async () => {
+  const xml = worksheet('<sheetData><row r="1"><c r="A1"><v>350</v></c></row>'
+    + '<row r="2" hidden="1"><c r="A2"><v>850</v></c></row></sheetData>'
+    + '<autoFilter ref="A1:A2"><filterColumn colId="0"><filters><filter val="350"/></filters></filterColumn></autoFilter>');
+  const result = await extract(minimalXlsx([{ ad: 'Bütçe', xml }]));
+  assert.equal(textOf(result), 'Satır 1: A=350\nSatır 2: A=850');
+  assert.deepEqual(warningCodes(result), ['xlsx_gizli_satirlar_islandi']);
+});
+
+test('Excel uzun hücrenin her devamında alıntıyı ve adresi korur', async () => {
+  const original = 'Alıntı | "karar" \\ kaynak.\n'.repeat(250) + 'Son satır';
+  const result = await extract(minimalXlsx([{ ad: 'Bütçe', satirlar: [[original, 850]] }]));
+  const lines = textOf(result).split('\n');
+  assert.equal(lines.pop(), 'Satır 1: B=850');
+  assert.ok(lines.length > 1);
+  assert.equal(lines.map((line) => JSON.parse(line.slice('Satır 1: A='.length))).join(''), original);
+  assert.ok(result.extraction.bolumler.slice(0, -1).every(({ konum }) => konum.aralik === 'A1'));
 });

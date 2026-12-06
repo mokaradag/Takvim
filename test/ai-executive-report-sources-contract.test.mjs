@@ -421,3 +421,20 @@ test('kaynak parçaları para birimini, birleşim işaretini ve okunabilir parag
   const notes = contract.buildReportSourcePackage({ note: '\u2800\n\n' + 'a'.repeat(4000) + '\n\n\u2800' });
   assert.deepEqual(notes.parcalar.map(({ konum }) => konum.paragraf), [[2, 2]]);
 });
+
+test('kanıt kesiti para aralığını, ölçeği ve grafemleri kayıpsız taşır', () => {
+  for (const token of ['−850 EUR', '(850 EUR)', '1 Milyon TL', '250 – 375 TL', '40 000 kg', 'กำ', '🇹🇷', '👍🏽']) {
+    const text = 'x'.repeat(3999) + token + ' sonuç';
+    const parts = contract.splitReportSourceText(text, 4000);
+    assert.ok(parts.some((part) => part.includes(token)), token);
+    assert.equal(parts.join(''), text);
+    assert.ok(parts.every((part) => Array.from(part).length <= 4000));
+  }
+});
+
+test('kanıt kesiti sınırındaki satır sonları komşu metinle birlikte kalır', () => {
+  const text = 'a'.repeat(4000) + '\n\n' + 'b'.repeat(4000) + '\nSon satır';
+  const sections = contract.splitReportSourceText(text, 4000);
+  assert.equal(sections.join(''), text);
+  assert.ok(sections.every((section) => Array.from(section).length <= 4000));
+});
