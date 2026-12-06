@@ -97,6 +97,8 @@ export async function readSourceZip(buffer, { want, checkpoint }) {
       const localNameLength = buffer.readUInt16LE(localOffset + 26);
       const dataStart = localOffset + 30 + localNameLength + buffer.readUInt16LE(localOffset + 28);
       if (dataStart + compressedSize > centralStart || buffer.readUInt16LE(localOffset + 8) !== method) throw corrupt();
+      const localName = buffer.subarray(localOffset + 30, localOffset + 30 + localNameLength);
+      if (!localName.equals(buffer.subarray(offset + 46, offset + 46 + nameLength))) throw corrupt();
       const raw = buffer.subarray(dataStart, dataStart + compressedSize);
       if (method === 0 && compressedSize !== size) throw corrupt();
       let data;

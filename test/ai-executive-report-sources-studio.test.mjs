@@ -389,3 +389,35 @@ test('insan incelemesi: değiştirilen paragraf özgün kaynak atfıyla ilgili k
     assert.ok(edited.kanitlar.some(({ kimlik }) => kimlik === 'B1'), 'kaynak paketindeki özgün parça korunur');
   });
 });
+
+test('üretim kuyruğunda kapanan ek kaynak özelliği doğru hata kodunu döndürür', async () => {
+  const queued = Promise.withResolvers();
+  const takeSlot = Promise.withResolvers();
+  const gateway = studioGateway(() => assert.fail('Kapalı kaynak özelliği sağlayıcıya veri göndermemeli.'));
+  const send = gateway.completeChat.bind(gateway);
+  gateway.completeChat = async (request) => {
+    queued.resolve();
+    await takeSlot.promise;
+    return send(request);
+  };
+  await withSourceStack({ gateway }, async ({ deps, setSourcesFlag }) => {
+    const rejection = rejects(generate(deps, { ekBilgi: 'Tedarik notu' }), 'SOURCES_DISABLED');
+    await queued.promise;
+    setSourcesFlag(false);
+    takeSlot.resolve();
+    await rejection;
+  });
+});
+
+test('kaynaksız taslağın kayıt yanıtı güncel kompozisyonu ve atıfları döndürür', async () => {
+  await withSourceStack({}, async ({ deps }) => {
+    const view = await generate(deps);
+    const belge = structuredClone(view.belge);
+    belge.bolumler[0].bloklar[0].parcalar[0].metin = 'Güncel yönetici değerlendirmesi.';
+    const status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    const latest = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.deepEqual(status.kompozisyon, latest.kompozisyon);
+    assert.notDeepEqual(status.kompozisyon, view.kompozisyon);
+    assert.deepEqual(status.bolumler[0].kanitlar, latest.bolumler[0].kanitlar);
+  });
+});

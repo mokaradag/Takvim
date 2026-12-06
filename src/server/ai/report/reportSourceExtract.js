@@ -44,9 +44,9 @@ function mediaType(value) {
 /** Paketin ana parçası ve türü (`docx`/`xlsx`), içerik türleri parçasından. */
 async function classifyPackage(buffer, checkpoint) {
   const { names, parts } = await readSourceZip(buffer, {
-    want: (name) => name === '[Content_Types].xml' || name.toLowerCase() === '_rels/.rels', checkpoint
+    want: (name) => name.toLowerCase() === '[content_types].xml' || name.toLowerCase() === '_rels/.rels', checkpoint
   });
-  const typesPart = parts.get('[Content_Types].xml');
+  const typesPart = parts.get(findPart(names, '[Content_Types].xml'));
   if (!typesPart) throw new ReportSourceError('SOURCE_TYPE_UNSUPPORTED');
   if (names.some((name) => /(?:^|\/)vbaProject\.bin$/iu.test(name))) throw new ReportSourceError('SOURCE_MACRO');
   const { overrides, defaults } = await readContentTypes(typesPart, checkpoint);

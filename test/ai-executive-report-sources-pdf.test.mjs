@@ -205,3 +205,44 @@ test('PDF: Dingbats glif adı yalnız ilgili yazı tipi kodlamasında simgeye ç
   assert.equal(textOf(extraction), 'Durum: ✓ / �');
   assert.deepEqual(extraction.uyarilar, [{ kod: 'pdf_kismi_metin', sayi: 1 }]);
 });
+
+
+test('PDF: dikdörtgen kırpma kaydedilir, geri yüklenir ve dik yazı yatay tutarla birleşmez', async () => {
+  const result = await readPdf([{ akis: [
+    'q 0 0 180 792 re W n BT /F1 12 Tf 72 720 Td (Onay: 850) Tj 200 0 Td (Diger) Tj ET Q',
+    'BT /F1 12 Tf 0 1 -1 0 126 720 Tm (1200) Tj ET',
+    'BT /F1 12 Tf 250 700 Td (Sonuc) Tj ET'
+  ].join(' ') }]);
+  assert.equal(textOf(result), 'Onay: 850\n1200\nSonuc');
+  assert.deepEqual(result.uyarilar, []);
+});
+
+test('PDF: yazı simgeleri, çok karakterli üst simge ve kısaltma noktalaması korunur', async () => {
+  const result = await readPdf([
+    { akis: 'BT /F1 12 Tf 72 720 Td <7f> Tj ( 10) Tj 4 Ts (st) Tj 0 Ts ( m) Tj ET' },
+    { akis: 'BT /F2 12 Tf 1 0 0 1 200 720 Tm <00010002> Tj 1 0 0 1 194 720 Tm <0003> Tj ET' }
+  ], { fonts: { F2: toUnicodeFont({ '0001': 'ש', '0002': '״', '0003': 'ח' }) } });
+  assert.equal(textOf(result), '• 10^(st) m\nש״ח');
+});
+
+test('PDF: boş form ve beyaz zemin uyarı üretmez, yalnız görünmez işaret taşıyan sayfa atlanır', async () => {
+  const result = await readPdf([
+    { akis: '1 g 0 0 612 792 re f BT /F1 12 Tf 72 720 Td (Onay) Tj ET' },
+    { akis: 'BT /F1 12 Tf 72 720 Td <ad> Tj ET' }
+  ], { catalogExtra: '/AcroForm << /Fields [] >>' });
+  assert.equal(textOf(result), 'Onay');
+  assert.deepEqual(result.uyarilar, [{ kod: 'okunamayan_sayfa', sayi: 1 }]);
+});
+
+test('PDF: geçerli Flate ve ASCIIHex okunur, tamamlanmamış akışın sayfası kanıta girmez', async () => {
+  const plain = Buffer.from('BT /F1 12 Tf 72 720 Td (Sonuc) Tj ET');
+  const flate = deflateSync(plain);
+  const result = await readPdf([
+    { akis: flate, akisSozlugu: '/Filter /Fl' },
+    { akis: flate.subarray(0, -2), akisSozlugu: '/Filter /Fl' },
+    { akis: plain.toString('hex') + '>', akisSozlugu: '/Filter /AHx' },
+    { akis: plain.toString('hex'), akisSozlugu: '/Filter /AHx' }
+  ]);
+  assert.deepEqual(result.bolumler.map(({ konum }) => konum.sayfa), [[1, 1], [3, 3]]);
+  assert.deepEqual(result.uyarilar, [{ kod: 'okunamayan_sayfa', sayi: 2 }]);
+});

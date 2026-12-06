@@ -384,10 +384,11 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     if (typeof claim.sinif !== 'string' || !CLAIM_CLASSES.has(claim.sinif)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.sinif`);
     const alinti = requireText(claim.alinti, REPORT_DRAFT_LIMITS.maxQuoteChars, `${path}.alinti`);
     const kanitlar = requireRefs(claim.kanitlar, known, `${path}.kanitlar`, refOptions);
-    if (claim.sinif === 'nesnel_olgu' && kanitlar.length && kanitlar.every((ref) => SOURCE_REF_PATTERN.test(ref))) {
+    const targetBlock = isHighlightClaim ? section.one_cikan_tespit : section.paragraflar[claim.paragraf - 1];
+    const claimBasis = kanitlar.length ? kanitlar : targetBlock.kanitlar;
+    if (claim.sinif === 'nesnel_olgu' && claimBasis.length && claimBasis.every((ref) => SOURCE_REF_PATTERN.test(ref))) {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.sinif`, 'objective_claim_only_supplementary_sources');
     }
-    const targetBlock = isHighlightClaim ? section.one_cikan_tespit : section.paragraflar[claim.paragraf - 1];
     const targetRefs = new Set(targetBlock.kanitlar);
     // İddianın dayandığı her kanıt göndergesi, ait olduğu paragrafın veya öne çıkan tespitin `kanitlar` listesinde de bulunmalıdır.
     if (kanitlar.some((ref) => !targetRefs.has(ref))) {

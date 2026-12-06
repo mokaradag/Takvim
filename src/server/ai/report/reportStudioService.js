@@ -52,6 +52,7 @@ import { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } from '../tools/toolEr
 import { readReportNamedTeamOptions, readReportOrganizationOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
 import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx } from './reportDocx.js';
 import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPersonScopeOrdinals } from './reportEvidence.js';
+import { ReportSourceError } from './reportSourceErrors.js';
 import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
 import { loadStudioAssets, StudioAssetError } from './reportStudioAssets.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, requireStudioNarrative, validateStudioDocument, validateStudioRefinement } from './reportStudioDraft.js';
@@ -894,6 +895,11 @@ function generationScopeChanged(neden) {
     : 'Üretim sırasında seçilen kapsamın yetkisi ya da kayıtları değişti. Raporu yeniden oluşturun.', { neden });
 }
 
+function generationSourceChanged(deps) {
+  if (reportSourcesAvailability(sourceDeps(deps)) !== 'acik') return new ReportSourceError('SOURCES_DISABLED');
+  return generationScopeChanged('kaynak');
+}
+
 function mapGenerationError(error) {
   if (error instanceof StudioConfigError || error instanceof ReportRequestError) {
     let alanlar = [...(error.details ?? [])].slice(0, 8);
@@ -971,7 +977,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     stage('plan', 'basladi');
     const revalidateForWriter = async ({ signal: revalidationSignal } = {}) => {
       const status = await revalidateEntry(evidenceContext, deps, revalidationSignal ?? signal);
-      if (status === 'kaynak') throw generationScopeChanged('kaynak');
+      if (status === 'kaynak') throw generationSourceChanged(deps);
       if (status === 'kanit') {
         evidenceFailure = new ServerPersistenceError('AUTHORIZATION_CHANGED');
         throw evidenceFailure;
@@ -998,7 +1004,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     const preparer = await readPreparer(sicil, deps, signal);
     const validity = await revalidateEntry(evidenceContext, deps, signal);
     if (validity !== 'ok') {
-      throw generationScopeChanged(validity);
+      throw validity === 'kaynak' ? generationSourceChanged(deps) : generationScopeChanged(validity);
     }
     let originalDocument;
     try {
@@ -1039,7 +1045,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     const storedAt = deps.now().getTime();
     signal?.throwIfAborted();
     if ((entry.kaynak && !sourceBindingLive(entry.kaynak, sicil, deps, storedAt)) || !putStudioDraft(entry, storedAt)) {
-      if (entry.kaynak) throw generationScopeChanged('kaynak');
+      if (entry.kaynak) throw generationSourceChanged(deps);
       throw new StudioError('STUDIO_DRAFT_EXPIRED', 'Taslağın geçici süresi doldu. Raporu yeniden oluşturun.');
     }
     stage('taslak', 'tamamlandi');
@@ -1140,7 +1146,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
   }
   const changed = nextDocument ? changedAgainst(entry.belge, nextDocument) : [];
   let composition;
-  if (changed.length && entry.kaynak) {
+  if (changed.length) {
     const assets = await requireStudioAssets(deps);
     const current = lookup(draftId, sicil, deps);
     requireVersion(current, body);

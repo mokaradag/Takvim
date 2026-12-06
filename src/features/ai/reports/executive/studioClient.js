@@ -324,8 +324,9 @@ export async function listReportSourceSessions({ signal } = {}) {
   const measuredAt = performance.now();
   const result = await json(`${BASE}/sources`, { method: 'GET' }, { signal, timeoutMs: 15000 }, 'kaynakOturumlari', 'array');
   if (!result.ok) return result;
+  const receivedAt = performance.now();
   return result.kaynakOturumlari.every(isSourceSession)
-    ? { ...result, kaynakOturumlari: result.kaynakOturumlari.map((view) => ({ ...view, measuredAt })) }
+    ? { ...result, kaynakOturumlari: result.kaynakOturumlari.map((view) => ({ ...view, measuredAt, receivedAt })) }
     : invalidResponse();
 }
 

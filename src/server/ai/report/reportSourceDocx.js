@@ -16,6 +16,8 @@ import { findPart, readSourceZip, resolvePartTarget } from './reportSourceZip.js
 
 const W = OOXML_NS.W;
 const MATH = new Set(['http://schemas.openxmlformats.org/officeDocument/2006/math', 'http://purl.oclc.org/ooxml/officeDocument/math']);
+const WORD_EXTENSION = 'http://schemas.microsoft.com/office/word/2010/wordml';
+const WORD_EXTENSION_NS = new Set([WORD_EXTENSION]);
 const MATH_GAP = Symbol('denklem');
 const SKIP_VISUAL = new Set(['drawing', 'pict', 'object']);
 const SKIP_DELETED = new Set(['del', 'moveFrom']);
@@ -33,6 +35,10 @@ function isWord(node, local) {
 
 function onOff(node) {
   return !['false', '0', 'off'].includes(attribute(node, 'val', W)?.trim());
+}
+
+function toggle(first, second) {
+  return Boolean(first) !== Boolean(second);
 }
 
 function outlineLevel(node) {
@@ -92,11 +98,11 @@ async function readWordStyles(buffer, checkpoint) {
         if (node.local === 'vanish') {
           if (current?.type === 'table') current.uncertainVisibility ||= onOff(node);
           else if (current && isWord(grandparent, 'style')) {
-            if (current.type !== 'character' || onOff(node)) current.hidden = onOff(node);
+            if (onOff(node)) current.hidden = true;
           } else if (!current && isWord(grandparent, 'rPrDefault')) defaultHidden = onOff(node);
         } else if (current && isWord(grandparent, 'style')) {
           if (node.local === 'vertAlign') current.script = attribute(node, 'val', W);
-          if (node.local === 'strike' || node.local === 'dstrike') current[node.local] = onOff(node);
+          if ((node.local === 'strike' || node.local === 'dstrike') && onOff(node)) current[node.local] = true;
         }
       }
     },
@@ -121,10 +127,10 @@ async function readWordStyles(buffer, checkpoint) {
     for (let style = styles.get(selected); style?.type === type; style = styles.get(style.basedOn)) {
       if (seen.has(style.id) || seen.size >= 128) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
       seen.add(style.id);
-      result.hidden ??= style.hidden;
+      result.hidden = toggle(result.hidden, style.hidden);
       result.script ??= style.script;
-      result.strike ??= style.strike;
-      result.dstrike ??= style.dstrike;
+      result.strike = toggle(result.strike, style.strike);
+      result.dstrike = toggle(result.dstrike, style.dstrike);
       result.uncertainVisibility ||= Boolean(style.uncertainVisibility);
       result.list ??= style.list;
       result.listLevel ??= style.listLevel;
@@ -140,7 +146,7 @@ async function readWordStyles(buffer, checkpoint) {
   return { resolve, defaultHidden };
 }
 
-async function readListFormats(buffer, checkpoint) {
+async function readListFormats(buffer, styles, checkpoint) {
   const definitions = new Map();
   const lists = new Map();
   let definition = null;
@@ -151,14 +157,20 @@ async function readListFormats(buffer, checkpoint) {
       if (!W.has(node.uri)) return;
       const val = attribute(node, 'val', W);
       if (node.local === 'abstractNum') {
-        definition = new Map();
+        definition = { levels: new Map(), style: null };
         definitions.set(attribute(node, 'abstractNumId', W), definition);
       } else if (node.local === 'num') {
         list = { levels: new Map() };
         lists.set(attribute(node, 'numId', W), list);
       } else if (node.local === 'abstractNumId' && list) list.definition = val;
-      else if (node.local === 'lvl') level = attribute(node, 'ilvl', W);
-      else if (node.local === 'numFmt' && level !== null) (list?.levels ?? definition)?.set(level, val);
+      else if (node.local === 'numStyleLink' && definition) definition.style = val;
+      else if (node.local === 'lvl') {
+        const id = attribute(node, 'ilvl', W);
+        const levels = list?.levels ?? definition?.levels;
+        level = {};
+        levels?.set(id, level);
+      } else if (node.local === 'numFmt' && level) level.format = val;
+      else if (node.local === 'lvlText' && level) level.text = val;
     },
     close(node) {
       if (!W.has(node.uri)) return;
@@ -168,8 +180,19 @@ async function readListFormats(buffer, checkpoint) {
     }
   }, checkpoint);
   return (id, levelId) => {
-    const list = lists.get(id);
-    return list?.levels.get(levelId) ?? definitions.get(list?.definition)?.get(levelId);
+    const seen = new Set();
+    let current = id;
+    while (current) {
+      if (seen.has(current) || seen.size === 128) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
+      seen.add(current);
+      const list = lists.get(current);
+      const definition = definitions.get(list?.definition);
+      const base = definition?.levels.get(levelId);
+      const override = list?.levels.get(levelId);
+      if (override?.format !== undefined || base?.format !== undefined) return { ...base, ...override };
+      current = definition?.style ? styles.resolve(definition.style, 'numbering').list : null;
+    }
+    return {};
   };
 }
 
@@ -205,7 +228,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   const stylesPart = stylesName ? findPart(names, stylesName) : null;
   const styles = await readWordStyles(stylesPart ? parts.get(stylesPart) : null, checkpoint);
   const numberingPart = numberingName ? findPart(names, numberingName) : null;
-  const listFormat = await readListFormats(numberingPart ? parts.get(numberingPart) : null, checkpoint);
+  const listFormat = await readListFormats(numberingPart ? parts.get(numberingPart) : null, styles, checkpoint);
 
   const sections = [];
   const counts = { paragraf: 0, baslik: 0, tablo: 0, gorsel: 0, gizli: 0, silinen: 0, eklenen: 0, icTablo: 0, aktarilan: 0, simge: 0 };
@@ -229,7 +252,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   const alternatives = [];
   const controls = [];
   const fields = [];
-  const runs = [];
+  let outerRun = null;
   let skipDepth = 0;
   let hasBody = false;
   let inBody = false;
@@ -237,6 +260,8 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   let missingAlternative = false;
   let missingListNumbers = false;
   let cachedFields = false;
+  let unsupportedField = false;
+  let unsupportedMerge = false;
   let paragraph = null;
   let paragraphTail = null;
   let run = null;
@@ -245,9 +270,27 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   let row = null;
   let cell = null;
 
-  const inFieldResult = (count = fields.length) => fields.every((field, index) => index >= count || (field.result && !field.checkbox));
+  const inFieldResult = (count = fields.length) => fields.every((field, index) => index >= count || (field.result && !field.checkbox && !field.dropdown?.rendered));
   const appendRun = (value) => {
     if (run && inFieldResult()) run.parts.push(value);
+  };
+  const flushRun = () => {
+    const paragraphStyle = styles.resolve(paragraph.style, 'paragraph');
+    const characterStyle = styles.resolve(run.style ?? outerRun?.style, 'character');
+    const inheritedHidden = toggle(toggle(styles.defaultHidden, paragraphStyle.hidden), characterStyle.hidden);
+    const hidden = run.hidden ?? outerRun?.hidden ?? inheritedHidden;
+    const content = run.parts.join('');
+    if (hidden) {
+      if (run.symbols || content.trim()) counts.gizli += 1;
+    } else {
+      const text = renderSourceScript(content, run.script ?? outerRun?.script ?? characterStyle.script ?? paragraphStyle.script);
+      const strike = (run.strike ?? outerRun?.strike ?? toggle(paragraphStyle.strike, characterStyle.strike))
+        || (run.dstrike ?? outerRun?.dstrike ?? toggle(paragraphStyle.dstrike, characterStyle.dstrike));
+      paragraph.parts.push(strike && text.trim() ? '[üstü çizili: ' + text.trimStart() + ']' : text);
+      counts.simge += run.symbols;
+    }
+    run.parts = [];
+    run.symbols = 0;
   };
   const finishParagraph = () => {
     if (paragraph.joinNext) {
@@ -266,10 +309,12 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
     const style = styles.resolve(info.style, 'paragraph');
     const list = info.list ?? style.list;
     const listLevel = info.listLevel ?? style.listLevel ?? '0';
-    const format = list && list !== '0' ? listFormat(list, listLevel) : 'none';
+    const { format, text: bullet } = list && list !== '0' ? listFormat(list, listLevel) : { format: 'none' };
     if (format !== 'none' && format !== 'bullet') missingListNumbers = true;
     const depth = /^[1-8]$/u.test(listLevel) ? `[düzey ${Number(listLevel) + 1}] ` : '';
-    const line = format === 'none' ? text : '- ' + depth + text;
+    const supportedBullet = format === 'bullet' && /^[✓✔✗✘☐☑☒•◦▪▫‣⁃–—−-]$/u.test(bullet ?? '');
+    missingListNumbers ||= format === 'bullet' && Boolean(bullet) && !supportedBullet;
+    const line = format === 'none' ? text : (supportedBullet ? bullet : '-') + ' ' + depth + text;
     if (cell) {
       cell.parts.push(line);
       return;
@@ -303,13 +348,14 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
 
   await parseSourceXml(parts.get(documentPart), {
     open(node) {
-      const parent = stack.at(-1);
+      const physicalParent = stack.at(-1);
       stack.push(node);
+      if (stack.length > 128) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
       if (stack.length === 1) {
         if (!isWord(node, 'document')) throw new ReportSourceError('SOURCE_CORRUPT');
         return;
       }
-      if (stack.length === 2 && isWord(node, 'body') && isWord(parent, 'document')) {
+      if (stack.length === 2 && isWord(node, 'body') && isWord(physicalParent, 'document')) {
         if (hasBody) throw new ReportSourceError('SOURCE_CORRUPT');
         hasBody = true;
         inBody = true;
@@ -320,13 +366,13 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         skipDepth += 1;
         return;
       }
-      if (cell?.deleted && isWord(parent, 'tc')) {
+      if (cell?.deleted && isWord(physicalParent, 'tc')) {
         skipDepth = 1;
         return;
       }
       if (node.uri === OOXML_NS.MC) {
         if (node.local === 'AlternateContent') alternatives.push({ chosen: false });
-        else if (parent?.uri === OOXML_NS.MC && parent.local === 'AlternateContent') {
+        else if (physicalParent?.uri === OOXML_NS.MC && physicalParent.local === 'AlternateContent') {
           const alternative = alternatives.at(-1);
           const prefixes = attribute(node, 'Requires')?.trim().split(/\s+/u).filter(Boolean) ?? [];
           const supported = prefixes.length > 0 && prefixes.every((prefix) => {
@@ -338,15 +384,28 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         }
         return;
       }
+      const parents = physicalParent?.uri === OOXML_NS.MC ? stack.slice(0, -1).filter((ancestor) => ancestor.uri !== OOXML_NS.MC) : null;
+      const parent = parents ? parents.at(-1) : physicalParent;
+      const grandparent = parents ? parents.at(-2) : stack.at(-3);
+      const greatGrandparent = parents ? parents.at(-3) : stack.at(-4);
       if (MATH.has(node.uri) && (node.local === 'oMath' || node.local === 'oMathPara')) {
         hasMath = true;
-        if (node.local === 'oMath' && paragraph && !run && inFieldResult()) paragraph.parts.push(MATH_GAP);
+        if (paragraph && inFieldResult()) {
+          if (run) appendRun(' [denklem işlenmedi] ');
+          else paragraph.parts.push(MATH_GAP);
+        }
         skipDepth = 1;
         return;
       }
+      if (node.uri === WORD_EXTENSION && controls.length) {
+        const control = controls.at(-1);
+        if (node.local === 'checkbox' && isWord(parent, 'sdtPr')) control.checkbox = { checked: false };
+        if (node.local === 'checked' && parent?.uri === WORD_EXTENSION && parent.local === 'checkbox' && control.checkbox) {
+          control.checkbox.checked = !['0', 'false', 'off'].includes(attribute(node, 'val', WORD_EXTENSION_NS));
+        }
+      }
       if (!W.has(node.uri)) return;
       const local = node.local;
-      const grandparent = stack.at(-3);
       if (SKIP_VISUAL.has(local)) {
         counts.gorsel += 1;
         skipDepth = 1;
@@ -401,12 +460,24 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         case 'vMerge':
           if (cell && isWord(parent, 'tcPr')) cell.merge = attribute(node, 'val', W) === 'restart' ? 'start' : 'continue';
           break;
+        case 'cellMerge':
+          if (cell && isWord(parent, 'tcPr')) {
+            const change = attribute(node, 'vMerge', W);
+            if (change === 'cont' || change === 'rest') {
+              cell.revisedMerge = change === 'cont' ? 'continue' : 'start';
+              counts.eklenen += 1;
+            } else unsupportedMerge = true;
+          }
+          break;
         case 'gridBefore':
         case 'gridSpan':
           if ((row && local === 'gridBefore' && isWord(parent, 'trPr')) || (cell && local === 'gridSpan' && isWord(parent, 'tcPr'))) {
             const columns = Number(attribute(node, 'val', W));
             if (!Number.isSafeInteger(columns) || columns < 0 || columns > MAX_TABLE_COLUMNS) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
-            if (local === 'gridBefore') row.cells.push(...Array(columns).fill(''));
+            if (local === 'gridBefore') {
+              if (row.cells.length + columns > MAX_TABLE_COLUMNS) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
+              row.cells.push(...Array(columns).fill(''));
+            }
             else cell.span = Math.max(1, columns);
           }
           break;
@@ -437,8 +508,12 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           break;
         case 'r':
           if (paragraph) {
-            runs.push(run);
-            run = { parts: [], symbols: 0 };
+            if (run) {
+              if (outerRun || !isWord(parent, 'rubyBase') || !isWord(grandparent, 'ruby')) throw new ReportSourceError('SOURCE_CORRUPT');
+              flushRun();
+              outerRun = run;
+            }
+            run = { node, parts: [], symbols: 0 };
           }
           break;
         case 'rt':
@@ -455,7 +530,10 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           break;
         case 'sdtContent':
           if (controls.at(-1)?.placeholder) skipDepth = 1;
-          else cachedFields ||= Boolean(controls.at(-1)?.bound && controls.at(-1).allowsBinding);
+          else if (controls.length) {
+            controls.at(-1).content = node;
+            cachedFields ||= Boolean(controls.at(-1).bound && controls.at(-1).allowsBinding);
+          }
           break;
         case 'fldSimple':
           cachedFields ||= ['true', '1', 'on'].includes(attribute(node, 'dirty', W));
@@ -474,9 +552,23 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         case 'checkBox':
           if (isWord(parent, 'ffData') && fields.at(-1)?.begin === grandparent) fields.at(-1).checkbox = {};
           break;
+        case 'ddList':
+          if (isWord(parent, 'ffData') && fields.at(-1)?.begin === grandparent) fields.at(-1).dropdown = { options: [] };
+          break;
         case 'checked':
         case 'default':
-          if (isWord(parent, 'checkBox') && isWord(grandparent, 'ffData') && fields.at(-1)?.begin === stack.at(-4)) {
+        case 'result':
+        case 'listEntry':
+          if (isWord(parent, 'ddList') && isWord(grandparent, 'ffData') && fields.at(-1)?.begin === greatGrandparent) {
+            const dropdown = fields.at(-1).dropdown;
+            const value = attribute(node, 'val', W);
+            if (local === 'listEntry') {
+              if (dropdown.options.length >= 256) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
+              dropdown.options.push(value);
+            } else if (local === 'default' || local === 'result') dropdown[local] = value;
+          }
+
+          if (isWord(parent, 'checkBox') && isWord(grandparent, 'ffData') && fields.at(-1)?.begin === greatGrandparent) {
             fields.at(-1).checkbox[local] = onOff(node);
           }
           break;
@@ -493,9 +585,16 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         case 'dstrike':
           if (run && isWord(parent, 'rPr') && isWord(grandparent, 'r')) run[local] = onOff(node);
           break;
-        case 't':
+        case 't': {
           inText = Boolean(run && isWord(parent, 'r'));
+          const control = controls.at(-1);
+          if (inText && inFieldResult() && control?.checkbox && control.content) {
+            if (!control.checkbox.rendered) appendRun(control.checkbox.checked ? '☒' : '☐');
+            control.checkbox.rendered = true;
+            inText = false;
+          }
           break;
+        }
         case 'tab':
         case 'ptab':
           if (isWord(parent, 'r')) appendRun('\t');
@@ -552,29 +651,30 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           if (field.checkbox && run && inFieldResult(fields.length - 1)) {
             const checked = field.checkbox.checked ?? field.checkbox.default ?? false;
             run.parts.push(checked ? '☒' : '☐');
+          } else if (field.dropdown && run && inFieldResult(fields.length - 1)) {
+            const index = field.dropdown.result ?? field.dropdown.default ?? '0';
+            const selected = /^\d+$/u.test(index) ? field.dropdown.options[Number(index)] : null;
+            if (selected && hasRenderableReportText(selected)) {
+              run.parts.push(selected);
+              field.dropdown.rendered = true;
+            } else unsupportedField = true;
           }
           break;
         }
-        case 'r': {
-          if (!run || !paragraph) break;
-          const paragraphStyle = styles.resolve(paragraph.style, 'paragraph');
-          const characterStyle = styles.resolve(run.style, 'character');
-          const paragraphHidden = paragraphStyle.hidden ?? styles.defaultHidden;
-          const hidden = run.hidden ?? (characterStyle.hidden || paragraphHidden);
-          if (hidden) {
-            if (run.symbols || run.parts.some((part) => part.trim())) counts.gizli += 1;
-          } else {
-            const text = renderSourceScript(run.parts.join(''), run.script ?? characterStyle.script ?? paragraphStyle.script);
-            const strike = (run.strike ?? characterStyle.strike ?? paragraphStyle.strike)
-              || (run.dstrike ?? characterStyle.dstrike ?? paragraphStyle.dstrike);
-            const marked = strike && text.trim() ? '[üstü çizili: ' + text.trimStart() + ']' : text;
-            if (runs.at(-1)) runs.at(-1).parts.push(marked);
-            else paragraph.parts.push(marked);
-            counts.simge += run.symbols;
+        case 'r':
+          if (run?.node === node && paragraph) {
+            flushRun();
+            run = outerRun;
+            outerRun = null;
           }
-          run = runs.pop() ?? null;
           break;
-        }
+        case 'sdtContent':
+          if (controls.at(-1)?.content === node) {
+            const control = controls.at(-1);
+            unsupportedField ||= Boolean(control.checkbox && !control.checkbox.rendered);
+            control.content = null;
+          }
+          break;
         case 'sdt':
           controls.pop();
           break;
@@ -591,12 +691,13 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
             }
             if (row.cells.length + cell.span > MAX_TABLE_COLUMNS) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
             const column = row.cells.length;
-            const continued = cell.merge === 'continue' ? table.merges.get(column) : null;
+            const merge = cell.revisedMerge ?? cell.merge;
+            const continued = merge === 'continue' ? table.merges.get(column) : null;
             let text = cell.parts.join('\n');
             if (continued?.span === cell.span) {
               row.merges.set(column, continued);
               text = '[dikey birleşim: ' + continued.start + '. satır]';
-            } else if (cell.merge === 'start') {
+            } else if (merge === 'start') {
               row.merges.set(column, { start: row.index, span: cell.span });
             }
             row.cells.push(/[|"\\\n]/u.test(text) ? JSON.stringify(text) : text, ...Array(cell.span - 1).fill(''));
@@ -647,6 +748,8 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   if (hasMath) warnings.push({ kod: 'docx_denklem_islenmedi' });
   if (missingListNumbers) warnings.push({ kod: 'docx_liste_numarasi_islenmedi' });
   if (cachedFields) warnings.push({ kod: 'docx_alan_onbellek' });
+  if (unsupportedField) warnings.push({ kod: 'docx_form_alani_islenmedi' });
+  if (unsupportedMerge) warnings.push({ kod: 'docx_hucre_birlesimi_islenmedi' });
   for (const [name, data] of parts) {
     if (!isAuxiliary(name)) continue;
     let textTag = false;

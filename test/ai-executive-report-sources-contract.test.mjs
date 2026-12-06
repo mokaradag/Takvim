@@ -243,6 +243,11 @@ test('taslak: B atfı yalnızca kaynak paketiyle ve yalnızca paketteki parçala
   assert.throws(() => draftModule.parseReportDraft(draftText(['B2'], 'nesnel_olgu'), {
     plan: writerPlan, evidencePackage: pkg, sourcePackage: sources
   }), { reason: 'objective_claim_only_supplementary_sources' });
+  const omitted = JSON.parse(draftText(['B2'], 'nesnel_olgu'));
+  omitted.iddialar[0].kanitlar = [];
+  assert.throws(() => draftModule.parseReportDraft(JSON.stringify(omitted), {
+    plan: writerPlan, evidencePackage: pkg, sourcePackage: sources
+  }), { reason: 'objective_claim_only_supplementary_sources' });
   assert.throws(() => draftModule.parseReportDraft(draftText(['E1', 'B2']), { plan: writerPlan, evidencePackage: pkg, sourcePackage: { ...sources, sema: 'sahte' } }));
 });
 
@@ -352,8 +357,8 @@ test('kaynak paketi: ayrı metin bütçeleri, bölünmeyen tutar ve atlanan PDF 
   rejectsContract(() => contract.buildReportSourcePackage({
     documents: ['Y1', 'Y2'].map((id) => document(id, [paragraph(1, 'a'.repeat(52500))]))
   }), 'SINIR');
-  const amount = 'Toplam maliyet 150.000 TL';
-  const doc = document('Y1', [paragraph(1, `${'a'.repeat(3983)} ${amount}`)]);
+  const amount = '150.000 TL';
+  const doc = document('Y1', [paragraph(1, `${'a'.repeat(3992)} ${amount}`)]);
   const pdf = {
     kimlik: 'Y2', ad: 'durum.pdf', extraction: {
       dosya_turu: 'pdf', bolumler: [1, 3].map((index) => ({ icerik: 'metin', konum: { tur: 'sayfa', sayfa: [index, index] }, metin: `Sayfa ${index}` })),
@@ -400,4 +405,19 @@ test('kaynak iletisi: ilk parça özete sığmazsa kaynak başlığı korunur ve
   assert.equal(header.kaynaklar[0].islenmeyen_icerik.length, 1);
   assert.match(header.kaynaklar[0].isleme_notlari[0], /dahil/u);
   assert.equal(content.parcalar[0].kimlik, 'B1');
+});
+
+
+test('kaynak parçaları para birimini, birleşim işaretini ve okunabilir paragrafın konumunu korur', () => {
+  for (const [amount, prefixLength] of [['1 250 EUR', 3998], ['USD 1,250', 3994], ['150.000 TL', 3992]]) {
+    const note = 'a'.repeat(prefixLength) + ' ' + amount;
+    const result = contract.buildReportSourcePackage({ note });
+    assert.ok(result.parcalar.some(({ metin }) => metin.includes(amount)), amount);
+  }
+  for (const accented of ['x'.repeat(4000) + '\u0301', 'x'.repeat(3999) + ' \u0301']) {
+    const combined = contract.buildReportSourcePackage({ note: accented });
+    assert.equal(combined.parcalar.map(({ metin }) => metin).join(''), accented);
+  }
+  const notes = contract.buildReportSourcePackage({ note: '\u2800\n\n' + 'a'.repeat(4000) + '\n\n\u2800' });
+  assert.deepEqual(notes.parcalar.map(({ konum }) => konum.paragraf), [[2, 2]]);
 });

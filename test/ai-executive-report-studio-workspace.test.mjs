@@ -1063,3 +1063,50 @@ test('kaynak seçimi: yeniden açılan taslakta ek bilgi veya belge değişikli�
   assert.equal(studioSourcesDiffer({ ...selected, belgeKimlikleri: ['Y2'] }, bound, null), true);
   assert.deepEqual(studioSourceRequest(selected), { oturum: selected.oturum, belgeKimlikleri: ['Y1'] });
 });
+
+test('geç gelen oturum listesi açık seçimi gösterir ve seçim kaldırılınca belge silinmez', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  const pending = Promise.withResolvers();
+  let elapsed = 1000;
+  let lists = 0;
+  const commands = [];
+  t.mock.method(performance, 'now', () => elapsed);
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    commands.push(init.method);
+    const session = sourceSession(['Y1'], { kalanMs: 8000 });
+    if (url.endsWith('/sources')) return lists++ === 0 ? pending.promise : Promise.resolve(Response.json({ kaynakOturumlari: [session] }));
+    return Promise.resolve(Response.json({ kaynakOturumu: session }));
+  });
+  let selection;
+  function Fixture() {
+    const [value, onChange] = React.useState({ oturum: null, ekBilgi: 'Kalan not' });
+    selection = value;
+    return React.createElement(StudioSources, { value, onChange, options: SOURCE_OPTIONS });
+  }
+  const fixture = mountDom(Fixture);
+  try {
+    elapsed = 9500;
+    await act(async () => pending.resolve(Response.json({ kaynakOturumlari: [sourceSession(['Y1'], { kalanMs: 8000 })] })));
+    click(button('Oturumu aç', fixture.host));
+    await act(async () => {});
+    assert.equal(selection.oturum, SOURCE_SESSION);
+    click(button('Oturum seçimini kaldır', fixture.host));
+    await act(async () => {});
+    assert.equal(selection.oturum, null);
+    assert.equal(selection.ekBilgi, 'Kalan not');
+    assert.ok(commands.every((method) => method === 'GET'));
+  } finally { fixture.unmount(); }
+});
+
+test('kaynak alıntısı klavyeyle erişilebilir ve aynı adlı belgenin numarasını gösterir', async () => {
+  const { EvidenceItem } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+  const fixture = mountDom(() => React.createElement(EvidenceItem, { item: {
+    kimlik: 'B4', kaynak: 'Y2', tur: 'kaynak', dosyaTuru: 'pdf', kaynakAdi: 'durum.pdf', konum: 'Sayfa 1', metin: 'Alıntı'
+  } }));
+  try {
+    const quote = fixture.host.querySelector('blockquote');
+    assert.equal(quote.tabIndex, 0);
+    assert.equal(quote.getAttribute('aria-label'), 'Kaynak alıntısı B4');
+    assert.match(fixture.host.textContent, /durum\.pdf · Belge 2/u);
+  } finally { fixture.unmount(); }
+});

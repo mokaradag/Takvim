@@ -59,7 +59,7 @@ function useStudioTextEdit(previous, limit, onChange) {
   return { change, rejected };
 }
 
-export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, onSourcesChange = null }) {
+export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, onSourcesChange = null, onSourceFailure = null }) {
   const [advanced, setAdvanced] = useState(false);
   const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now) }), [config, now]);
   const request = config.istek;
@@ -124,7 +124,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         <DetailField config={config} onChange={onChange} />
       </section>
 
-      {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} />}
+      {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} onFailure={onSourceFailure} locked={busy} />}
 
       <section className={`ers-advanced${advanced ? ' is-open' : ''}`}>
         <button type="button" className="ers-advanced-toggle" aria-expanded={advanced} aria-controls="ers-advanced-panel" onClick={() => setAdvanced((value) => !value)}>

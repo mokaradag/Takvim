@@ -259,7 +259,11 @@ test('XLSX: sayı hassasiyeti, tarih ve süre ayrımı, açıklamalar ve çalı�
   </row></sheetData></worksheet>`;
   const book = minimalXlsx([{ ad: 'Proje A', xml }, { ad: 'Proje  A', satirlar: [['ikinci']] }, { ad: 'Boş', satirlar: [] }], {
     date1904: true, formats: [21, 46, 164, 165], custom: [[164, 'mmmm'], [165, '[Red]0.0%;[Blue][<0]-0.0;0.0']],
-    extraEntries: [{ name: 'xl/comments1.xml', data: '<comments/>' }]
+    extraEntries: [
+      { name: 'xl/comments/comment1.xml', data: '<comments/>' },
+      { name: 'xl/worksheets/_rels/sheet1.xml.rels', data: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments/comment1.xml"/></Relationships>' }
+    ]
   });
   const result = await extract(book, 'xlsx');
   assert.deepEqual(result.extraction.bolumler.map(({ konum }) => konum.sayfa), ['Proje A', 'Proje  A']);
@@ -499,7 +503,7 @@ test('DOCX: yalnız numaralı liste için numara kaybı uyarılır ve açık gö
     + '<w:abstractNum w:abstractNumId="5"><w:lvl w:ilvl="0"><w:start w:val="4"/><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum>'
     + '<w:num w:numId="4"><w:abstractNumId w:val="4"/></w:num><w:num w:numId="5"><w:abstractNumId w:val="5"/></w:num></w:numbering>';
   const item = (id, text) => '<w:p><w:pPr><w:pStyle w:val="Visible"/><w:numPr><w:numId w:val="' + id
-    + '"/></w:numPr></w:pPr><w:r><w:t>' + text + '</w:t></w:r></w:p>';
+    + '"/></w:numPr></w:pPr><w:r><w:rPr><w:vanish w:val="0"/></w:rPr><w:t>' + text + '</w:t></w:r></w:p>';
   const options = { stylesXml, extraEntries: [{ name: 'word/numbering.xml', data: numbering }] };
   const bullet = await extract(minimalDocx([item(4, 'Madde')], options), 'docx');
   assert.equal(textOf(bullet), '- Madde');
@@ -681,4 +685,28 @@ test('XLSX: ölçeklenmiş sayı, büyüklük ve para birimi etiketini birlikte 
     custom: [[165, '0,, "Milyon TL"'], [166, '0.0,, "Milyon TL";(0.0,, "Milyon TL")'], [167, '0, "bin" [$USD-409]']]
   }), 'xlsx');
   assert.equal(textOf(result), 'Satır 1: A=1 Milyon TL | B=-2,5 Milyon TL | C=5 bin USD');
+});
+
+
+test('DOCX: stil düzeyinde kapalı gizleme kalıtımı bırakır, doğrudan görünürlük uygulanır', async () => {
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const stylesXml = `<w:styles xmlns:w="${ns}">
+    <w:style w:type="paragraph" w:styleId="Temel"><w:rPr><w:vanish/></w:rPr></w:style>
+    <w:style w:type="paragraph" w:styleId="Alt"><w:basedOn w:val="Temel"/><w:rPr><w:vanish w:val="0"/></w:rPr></w:style>
+  </w:styles>`;
+  const doc = minimalDocx(['<w:p><w:pPr><w:pStyle w:val="Alt"/></w:pPr><w:r><w:t>Gizli not</w:t></w:r>'
+    + '<w:r><w:rPr><w:vanish w:val="0"/></w:rPr><w:t>Açık not</w:t></w:r></w:p>'], { stylesXml });
+  const result = await extract(doc, 'docx');
+  assert.equal(textOf(result), 'Açık not');
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'gizli_metin_dislandi', sayi: 1 }]);
+});
+
+test('DOCX: seçili uyumluluk dalı ve okuma açıklamasının tabanı özgün sırada okunur', async () => {
+  const xml = '<w:p xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:r>'
+    + '<mc:AlternateContent><mc:Choice Requires="w"><w:t>Güncel</w:t></mc:Choice>'
+    + '<mc:Fallback><w:t>Yedek</w:t></mc:Fallback></mc:AlternateContent></w:r>'
+    + '<w:r><w:rPr><w:strike/></w:rPr><w:ruby><w:rt><w:r><w:t>Okunuş</w:t></w:r></w:rt>'
+    + '<w:rubyBase><w:r><w:t>Eski</w:t></w:r></w:rubyBase></w:ruby></w:r></w:p>';
+  const result = await extract(minimalDocx([xml]), 'docx');
+  assert.equal(textOf(result), 'Güncel[üstü çizili: Eski]');
 });

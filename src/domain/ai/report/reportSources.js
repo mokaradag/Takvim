@@ -69,6 +69,8 @@ export const REPORT_SOURCE_WARNINGS = Object.freeze({
   docx_denklem_islenmedi: () => 'Word denklem içeriği işlenmedi.',
   docx_uyumluluk_icerigi_islenmedi: () => 'Word uyumluluk içeriği için desteklenen bir seçenek bulunamadı.',
   docx_liste_numarasi_islenmedi: () => 'Bazı Word listelerindeki özgün numaralar okunamadı. Maddeler işaretle gösterildi.',
+  docx_form_alani_islenmedi: () => 'Bazı Word form alanlarının seçili değeri okunamadı.',
+  docx_hucre_birlesimi_islenmedi: () => 'Bazı izlenen Word hücre birleştirmeleri işlenmedi.',
   docx_alan_onbellek: () => 'Word alanlarında dosyada kayıtlı sonuçlar kullanıldı. Veri bağlantıları ve güncelliği doğrulanmadı.',
   dis_baglanti_izlenmedi: () => 'Dış bağlantılar ve veri bağlantıları izlenmedi.',
   pdf_ek_icerik_islenmedi: () => 'PDF içindeki form alanları, açıklamalar ve ekli dosyalar işlenmedi.',
@@ -306,10 +308,31 @@ export function validateReportSourceExtraction(extraction) {
 
 // ------------------------------------------------------------------ paket
 
-const CURRENCY_AMOUNT = /(?<![\p{L}\p{N}])(?:[₺$€£][^\S\n]*[+-]?\d+(?:[.,]\d+)*|[+-]?\d+(?:[.,]\d+)*[^\S\n]*(?:[₺$€£]|(?:TL|TRY|USD|EUR|GBP)(?![\p{L}\p{N}])))/giu;
+const CURRENCY = /^(?:[₺$€£]|TL|TRY|USD|EUR|GBP)$/iu;
+const AMOUNT_TOKEN = /[+-]?\d+(?:(?:[.,]|[ \u00a0\u202f](?=\d{3}(?!\d)))\d+)*|[₺$€£]|(?<![\p{L}\p{N}])(?:TL|TRY|USD|EUR|GBP)(?![\p{L}\p{N}])/giu;
+const INLINE_SPACE = /^[^\S\n]*$/u;
+const COMBINING_MARK = /\p{M}/u;
+
+function* currencyRanges(line) {
+  let previous = null;
+  let offset = 0;
+  let position = 0;
+  for (const token of line.matchAll(AMOUNT_TOKEN)) {
+    const gap = line.slice(offset, token.index);
+    position += codePoints(gap);
+    const end = position + codePoints(token[0]);
+    const currency = CURRENCY.test(token[0]);
+    if (previous && currency !== previous.currency && INLINE_SPACE.test(gap)) {
+      yield [previous.start, end];
+    }
+    previous = { start: position, currency };
+    position = end;
+    offset = token.index + token[0].length;
+  }
+}
 
 /** Uzun bölüm önce satır, sonra boşluk sınırlarında parçalanır. Tek sözcük sınırı aşarsa kod noktasında bölünür. */
-function splitText(text, maxChars) {
+export function splitReportSourceText(text, maxChars) {
   if (codePoints(text) <= maxChars) return [text];
   const parts = [];
   let current = [];
@@ -326,8 +349,7 @@ function splitText(text, maxChars) {
       const chars = Array.from(line);
       let amountStart = 0;
       let amountEnd = 0;
-      let lastOffset = 0;
-      const amounts = line.matchAll(CURRENCY_AMOUNT);
+      const amounts = currencyRanges(line);
       for (let index = 0; index < chars.length;) {
         let end = Math.min(index + maxChars, chars.length);
         if (end < chars.length && !/\s/u.test(chars[end])) {
@@ -339,11 +361,14 @@ function splitText(text, maxChars) {
         while (amountEnd < end) {
           const { value: amount, done } = amounts.next();
           if (done) break;
-          amountStart = amountEnd + codePoints(line.slice(lastOffset, amount.index));
-          amountEnd = amountStart + codePoints(amount[0]);
-          lastOffset = amount.index + amount[0].length;
+          [amountStart, amountEnd] = amount;
         }
         if (index < amountStart && amountStart < end && end < amountEnd && amountEnd - amountStart <= maxChars) end = amountStart;
+        if (end < chars.length && COMBINING_MARK.test(chars[end])) {
+          let base = end - 1;
+          while (base > index && !hasRenderableReportText(chars[base])) base -= 1;
+          if (base > index) end = base;
+        }
         parts.push(chars.slice(index, end).join(''));
         index = end;
       }
@@ -394,27 +419,29 @@ export function buildReportSourcePackage({ note = null, documents = [] } = {}) {
     total += chars;
     sources.push(Object.freeze({ kimlik: REPORT_SOURCE_NOTE_ID, tur: 'yonetici_notu', ad: REPORT_SOURCE_TYPE_LABELS.yonetici_notu, karakter: chars }));
     let start = 1;
+    let last = 1;
     let buffer = [];
     let size = 0;
-    const flush = (end) => {
+    const flush = () => {
       if (!buffer.length) return;
-      pushChunk(REPORT_SOURCE_NOTE_ID, 'metin', { tur: 'not', paragraf: [start, end] }, buffer.join('\n\n'));
+      pushChunk(REPORT_SOURCE_NOTE_ID, 'metin', { tur: 'not', paragraf: [start, last] }, buffer.join('\n\n'));
       buffer = [];
       size = 0;
-      start = end + 1;
     };
     paragraphs.forEach((paragraph, index) => {
+      if (!hasRenderableReportText(paragraph)) return;
       const length = codePoints(paragraph);
-      if (buffer.length && size + length + 2 > REPORT_SOURCE_LIMITS.maxChunkChars) flush(index);
+      if (buffer.length && size + length + 2 > REPORT_SOURCE_LIMITS.maxChunkChars) flush();
       if (length > REPORT_SOURCE_LIMITS.maxChunkChars) {
-        for (const part of splitText(paragraph, REPORT_SOURCE_LIMITS.maxChunkChars)) pushChunk(REPORT_SOURCE_NOTE_ID, 'metin', { tur: 'not', paragraf: [index + 1, index + 1] }, part);
-        start = index + 2;
+        for (const part of splitReportSourceText(paragraph, REPORT_SOURCE_LIMITS.maxChunkChars)) pushChunk(REPORT_SOURCE_NOTE_ID, 'metin', { tur: 'not', paragraf: [index + 1, index + 1] }, part);
         return;
       }
+      if (!buffer.length) start = index + 1;
+      last = index + 1;
       buffer.push(paragraph);
-      size += length + 2;
+      size += length + (buffer.length > 1 ? 2 : 0);
     });
-    flush(paragraphs.length);
+    flush();
   }
   const seenIds = new Set([REPORT_SOURCE_NOTE_ID]);
   documents.forEach((document, index) => {
@@ -435,7 +462,7 @@ export function buildReportSourcePackage({ note = null, documents = [] } = {}) {
     let pending = null;
     const flush = () => {
       if (!pending) return;
-      for (const part of splitText(pending.metin, REPORT_SOURCE_LIMITS.maxChunkChars)) pushChunk(document.kimlik, pending.icerik, pending.konum, part);
+      for (const part of splitReportSourceText(pending.metin, REPORT_SOURCE_LIMITS.maxChunkChars)) pushChunk(document.kimlik, pending.icerik, pending.konum, part);
       pending = null;
     };
     for (const section of extraction.bolumler) {

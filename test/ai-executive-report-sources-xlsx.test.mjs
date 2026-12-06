@@ -125,3 +125,53 @@ test('Excel kaydedilmiş sonucu olmayan formülü bir kez hücre bütçesine say
   assert.equal(textOf(result), 'Satır 1: A=250 | C=4');
   assert.deepEqual(warningCodes(result), ['formul_onbellek', 'formul_degeri_yok']);
 });
+
+
+test('Excel tutar ölçeğini, muhasebe sıfırını, tanımlayıcı konumunu ve gösterilen tarih alanını korur', async () => {
+  const accounting = '_([$₺-tr-TR]* #,##0.00_);_([$₺-tr-TR]* (#,##0.00);_([$₺-tr-TR]* "-"??_);_(@_)';
+  const result = await extract(formatBook([
+    [12, '"KOD-"0000'], [12, '0000"KOD-"'], [123, '000"-"000'], [45292, 'yyyy'], [0.5, '[h]" saat"'],
+    [1 / 120, '[m]" dakika"'], [1.25, '[h]'], [2500000, '#,##0., "bin"'], [0, accounting], [0, '0;0;"—"']
+  ]));
+  assert.equal(textOf(result), 'Satır 1: A=KOD-0012 | B=0012KOD- | C=123 | D=2024 | E=12 saat | F=12 dakika | G=30 | H=2.500 bin | I=₺ - | J=—');
+  assert.deepEqual(warningCodes(result), ['xlsx_sayi_bicimi_islenmedi']);
+});
+
+test('Excel ISO tarihi takvim gününü korur ve geçersiz gün için uyarır', async () => {
+  const xml = sheet('<c r="A1" t="d" s="1"><v>2026-12-05T01:30:00+03:00</v></c>'
+    + '<c r="B1" t="d" s="1"><v>2026-02-31</v></c><c r="C1" t="str" s="2"><v>Ankara</v></c>');
+  const result = await extract(minimalXlsx([{ ad: 'Tarih', xml }], {
+    formats: [22, 164], custom: [[164, '0.00;"Eksi: "@']]
+  }));
+  assert.equal(textOf(result), 'Satır 1: A=05.12.2026 01:30 | B=2026-02-31 | C=Ankara');
+  assert.deepEqual(warningCodes(result), ['xlsx_tarih_bicimlenemedi']);
+});
+
+test('Excel hücre sayısı dolu boşlukları da kapsar ve hücre devamı özgün adresi korur', async () => {
+  const xml = sheet('<c r="A1"><v>250</v></c><c r="B1" t="s"><v>0</v></c>');
+  const sharedStringsXml = `<sst xmlns="${sheetNamespace}"><si><t xml:space="preserve"> </t></si></sst>`;
+  const book = minimalXlsx([{ ad: 'Bütçe', xml }], { sharedStringsXml });
+  await assert.rejects(extract(book, { ...remaining, cells: 1 }), { code: 'SOURCE_CELL_LIMIT' });
+  assert.equal((await extract(book)).usage.cells, 2);
+  const long = await extract(minimalXlsx([{ ad: 'Durum', satirlar: [[250, 'a'.repeat(4500), 350]] }]));
+  assert.ok(long.extraction.bolumler.some(({ metin, konum }) => metin.startsWith('Satır 1: B=') && konum.aralik === 'B1'));
+  assert.ok(long.extraction.bolumler.every(({ metin }) => [...metin].length <= 4000));
+});
+
+test('Excel geçersiz sayı, yinelenen adres ve devre dışı baskı alanlarını ayırt eder', async () => {
+  for (const cells of ['<c r="A1"><v>250</v></c><c r="A1"><v>300</v></c>', '<c r="A1"><v>Yok</v></c>']) {
+    await assert.rejects(extract(minimalXlsx([{ ad: 'Durum', xml: sheet(cells) }])), { code: 'SOURCE_CORRUPT' });
+  }
+  for (const enabled of [false, true]) {
+    const xml = sheet('<c r="A1"><v>250</v></c>', `<headerFooter differentFirst="${Number(enabled)}"><firstFooter>Geçici</firstFooter></headerFooter>`);
+    assert.equal(warningCodes(await extract(minimalXlsx([{ ad: 'Durum', xml }]))).includes('xlsx_ust_alt_bilgi_islenmedi'), enabled);
+  }
+});
+
+test('Excel uyumluluk dallarında yalnızca seçilen çalışma sayfası içeriğini okur', async () => {
+  const choice = '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:desteklenmeyen">'
+    + '<mc:Choice Requires="x"><c r="A1"><v>900</v></c></mc:Choice>'
+    + '<mc:Fallback><c r="A1"><v>250</v></c></mc:Fallback></mc:AlternateContent>';
+  const result = await extract(minimalXlsx([{ ad: 'Durum', xml: sheet(choice) }]));
+  assert.equal(textOf(result), 'Satır 1: A=250');
+});
