@@ -21,7 +21,7 @@ import { startAcceptanceDenyProxy, startPrefixRelay, waitForServerReady, stopSer
 import {
   ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darRaporStudyosuIncelemesi, darRaporStudyosuYapilandirmasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
-  klavyeRayi, mobilMenuTekrar, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 
@@ -178,6 +178,11 @@ const KUMELER = {
     ]) {
       for (const gorunum of boyutlar) liste.push(senaryo(`dar-rapor-studyosu-${ad}-${gorunum[0]}`,
         { gorunum, sayfalar: ['rapor'], sentetik: true, tweaks: { fontScale: 1.4 }, dogrula }));
+    }
+    // 4I-E1 ek kaynak kartı: masaüstü/açık ve mobil/koyu; hareket azaltma açık ve kapalı.
+    for (const [ad, gorunum, tema, reduceMotion] of [['masaustu', [1366, 768], 'light', true], ['mobil', [390, 844], 'dark', false]]) {
+      liste.push(senaryo(`rapor-studyosu-ek-kaynaklar-${ad}`,
+        { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', tweaks: { reduceMotion }, dogrula: raporStudyosuEkKaynaklari }));
     }
     for (const genislik of [1016, 1024]) {
       liste.push(senaryo(`rapor-grafik-odagi-${genislik}`,

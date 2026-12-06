@@ -87,6 +87,37 @@ birlikte aşağıdaki alt konumu `location ^~ /rota/` bloğunun içine ekleyin. 
     }
 ```
 
+**Ek kaynak yükleme (Aşama 4I-E1).** `MERGEN_ROTA_EXECUTIVE_REPORT_SOURCES_ENABLED=true` olduğunda Stüdyo, belgeleri
+`POST /api/mergen-rota/ai/reports/executive/sources/<oturum>` ucuna tek tek, base64 kodlu JSON olarak gönderir. Uygulama
+gövdeyi en çok 10 MiB dosya için yaklaşık 13,4 MiB ile sınırlar; vekil bundan küçük bir sınır uygularsa yükleme
+uygulamaya ulaşmadan `413` ile kesilir ve kullanıcı Türkçe açıklama yerine genel hata görür. Bu nedenle yalnızca bu
+uç için daha yüksek sınır verin. Aşağıdaki konumu mevcut `location ^~ /rota/` bloğunun içine ekleyin.
+Böylece genel `client_max_body_size` sınırı diğer uçlarda geçerli kalır.
+
+```nginx
+    location ~ ^/rota/api/mergen-rota/ai/reports/executive/sources/[^/]+$ {
+        rewrite ^/rota(/.*)$ $1 break;
+        proxy_pass http://<ROTA_SERVER>:8008;
+        client_max_body_size 14m;
+        client_body_in_file_only off;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_read_timeout 120s;
+    }
+```
+
+İstek gövdesinin geçici dosyaya yazılmaması için bu konumda istek arabelleğini kapatın. HTTP/1.1, parçalı
+aktarılan isteklerin de uygulamaya akmasını sağlar. Yükleme yolundaki diğer vekiller veya modüller de gövdeyi
+önceden okuyup diske yazmamalıdır. Gövdeyi günlüklere almayın.
+[Nginx istek arabelleği](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering)
+
+Dağıtım kabulünde, normal bellek tamponunu aşan sentetik bir belgeyi bu konumdan yükleyin. İsteğin
+uygulamaya ulaştığını ve vekilin istemci gövdesi geçici dizinine yazmadığını aktarım boyunca doğrulayın.
+
+Uygulamanın gövde okuma süresi 60 saniye, belge ayrıştırma süresi 20 saniyedir. `120s` vekilin yanıt okuma
+zaman aşımıdır. Ek kaynak oturumları da süreç belleğinde tutulduğundan
+§18.14 tek süreç kuralına tabidir. Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §9.
+
 Daha uzun mevcut zaman aşımları (yukarıdaki `100000` değerleri gibi) uyumludur. Uygulamanın kendi AI zaman aşımları vekile uyum sağlamak için gevşetilmez: yanıtın tamamını arabelleğe alan veya bağlantıyı erken kesen vekilde düzeltme yapılmalıdır. Benzer biçimde vekil özgün ana makineyi ve şemayı iletmezse durum değiştiren AI istekleri tasarım gereği `403 FORBIDDEN` ile reddedilir; çözüm aynı-kaynak denetimini zayıflatmak değil, yukarıdaki iletim başlıklarıdır. Bkz. `docs/YAPAY-ZEKA-PLATFORMU.md` §18.11.
 
 ### Sahada doğrulanan aynı-kaynak tanısı — 28 Eylül 2026

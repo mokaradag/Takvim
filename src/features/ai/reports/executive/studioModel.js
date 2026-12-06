@@ -1,6 +1,43 @@
 import { describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
+import { normalizeReportSourceNote, REPORT_SOURCE_LIMITS } from '../../../../domain/ai/report/reportSources.js';
 import { appZoom } from '../../../../lib/zoom.js';
+
+export const EMPTY_STUDIO_SOURCES = Object.freeze({ oturum: null, ekBilgi: '', belgeSayisi: 0, yukleniyor: false });
+
+const NOTE_ERRORS = Object.freeze({
+  uzunluk: `Ek bilgi en çok ${new Intl.NumberFormat('tr-TR').format(REPORT_SOURCE_LIMITS.maxNoteChars)} karakter olabilir. Metin kırpılmaz; lütfen kısaltın.`,
+  karakter: 'Ek bilgide görünmez ya da desteklenmeyen karakterler var. Lütfen kaldırın.',
+  bicim: 'Ek bilgi okunabilir metin içermelidir.'
+});
+
+export function studioSourceNoteError(text) {
+  const result = normalizeReportSourceNote(text || null);
+  return result.ok ? null : (NOTE_ERRORS[result.reason] ?? NOTE_ERRORS.bicim);
+}
+
+export function studioSourceRequest(sources) {
+  const note = normalizeReportSourceNote(sources?.ekBilgi || null);
+  const ekBilgi = note.ok ? note.value : null;
+  const oturum = sources?.oturum && sources.belgeSayisi > 0 ? sources.oturum : null;
+  if (!ekBilgi && !oturum) return null;
+  return { ...(oturum ? { oturum, belgeKimlikleri: sources.belgeKimlikleri ?? [] } : {}), ...(ekBilgi ? { ekBilgi } : {}) };
+}
+
+export function studioSourcesPending(sources, now) {
+  return Boolean(sources?.yukleniyor || (sources?.oturum && (!sources.dogrulandi || sources.sureSonu <= now)));
+}
+
+export function studioSourcesDiffer(sources, bound, submittedNote) {
+  const selected = studioSourceRequest(sources);
+  if (studioSourceNoteError(sources?.ekBilgi)) return true;
+  if (submittedNote != null) {
+    if (selected?.ekBilgi !== submittedNote) return true;
+  } else if (bound?.ekBilgi || selected?.ekBilgi) return true;
+  if ((selected?.oturum ?? null) !== (bound?.oturum ?? null)) return true;
+  return (bound?.belgeler ?? []).length !== (sources?.belgeSayisi ?? 0)
+    || (bound?.belgeler ?? []).some(({ kimlik }) => !sources.belgeKimlikleri?.includes(kimlik));
+}
 
 /**
  * Yönetici Rapor Stüdyosu arayüz modeli (saf; tarayıcı API'si kullanmaz).
@@ -243,6 +280,14 @@ export function studioErrorTitle(code) {
     case 'AI_PROVIDER_UNAVAILABLE': return 'Yapay zekâ hizmetine ulaşılamıyor';
     case 'AI_PROVIDER_RESPONSE_INVALID': return 'Model geçerli bir taslak üretemedi';
     case 'AUTHORIZATION_CHANGED': return 'Yetki kapsamı değişti';
+    case 'STUDIO_SOURCES_TOO_LARGE': return 'Ek kaynaklar çok büyük';
+    case 'STUDIO_SOURCES_INVALID': return 'Ek kaynaklar hazırlanamadı';
+    case 'SOURCE_SELECTION_CHANGED': return 'Ek kaynaklar değişti';
+    case 'SOURCE_SESSION_EXPIRED':
+    case 'SOURCE_SESSION_NOT_FOUND': return 'Ek kaynakların süresi doldu';
+    case 'SOURCE_NOTE_INVALID': return 'Ek bilgi geçersiz';
+    case 'SOURCE_BUSY': return 'Belge işleniyor';
+    case 'SOURCES_DISABLED': return 'Ek kaynaklar etkin değil';
     default: return 'İşlem tamamlanamadı';
   }
 }

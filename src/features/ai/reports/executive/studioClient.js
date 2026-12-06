@@ -90,6 +90,9 @@ export async function loadStudioDraft(draftId, { signal } = {}) {
   const serverTime = result.okumaIslemMs;
   const measuredAt = Number.isFinite(serverTime) && serverTime >= 0 ? Math.min(receivedAt, startedAt + serverTime) : receivedAt;
   if (result.taslak.kalanMs <= receivedAt - measuredAt) {
+    if (result.taslak.kaynaklar?.sonaErme && result.taslak.kaynaklar.sonaErme === result.taslak.sonaErme) {
+      return { ok: false, code: 'STUDIO_DRAFT_INVALIDATED', message: 'Rapora eklenen kaynakların süresi doldu. Raporu yeniden oluşturun.', details: { neden: 'kaynak' } };
+    }
     return { ok: false, code: 'STUDIO_DRAFT_EXPIRED', message: 'Taslağın geçici süresi doldu.' };
   }
   return { ...result, measuredAt };
@@ -103,7 +106,9 @@ async function writeDraftStatus(path, method, body, signal, timeoutMs) {
     && Number.isSafeInteger(status.incelemeSurumu) && status.incelemeSurumu > 0
     && ['taslak', 'onaylandi'].includes(status.durum)
     && Array.isArray(status.bolumler) && status.bolumler.every((section) => typeof section?.kimlik === 'string'
-      && typeof section.duzenlendi === 'boolean' && typeof section.incelendi === 'boolean')
+      && typeof section.duzenlendi === 'boolean' && typeof section.incelendi === 'boolean'
+      && (section.kanitlar === undefined || (Array.isArray(section.kanitlar) && section.kanitlar.every((id) => typeof id === 'string'))))
+    && (status.kompozisyon === undefined || isObject(status.kompozisyon))
     && (status.revizyonlar === undefined || Array.isArray(status.revizyonlar))
     && (status.kalanMs === undefined || (Number.isFinite(status.kalanMs) && status.kalanMs >= 0))
     ? result : invalidResponse();
@@ -194,7 +199,7 @@ export async function downloadStudioDocument(draftId, surum, { signal, incelemeS
  * `signal`'ı kullanılır: bağlantı kapanınca sunucu kanıt sorgularını ve sağlayıcı çağrısını durdurur. Canlı tutma
  * yorumu ilerleme sayılmaz; `STUDIO_STREAM_INACTIVITY_MS` boyunca hiç bayt gelmezse bağlantı kopmuş sayılır.
  */
-export async function streamStudioGeneration(config, { signal, onStage = () => {}, onAccepted } = {}) {
+export async function streamStudioGeneration(config, { signal, onStage = () => {}, onAccepted, sources = null } = {}) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal) {
@@ -232,7 +237,8 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
       method: 'POST',
       cache: 'no-store',
       headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-      body: JSON.stringify({ yapilandirma: config }),
+      // 4I-E1: ek kaynak yoksa gövde bugünküyle aynıdır.
+      body: JSON.stringify(sources ? { yapilandirma: config, kaynaklar: sources } : { yapilandirma: config }),
       signal: controller.signal
     });
   } catch {
@@ -294,4 +300,77 @@ export async function streamStudioGeneration(config, { signal, onStage = () => {
     cleanup();
     reader.cancel().catch(() => {});
   }
+}
+
+// ------------------------------------------------------------------ 4I-E1 ek kaynaklar
+
+const SOURCE_UPLOAD_TIMEOUT_MS = 90000;
+const isSourceSession = (value) => isObject(value) && typeof value.oturum === 'string' && /^[A-Za-z0-9_-]{24}$/u.test(value.oturum)
+  && Array.isArray(value.belgeler) && isObject(value.butce) && Number.isFinite(value.kalanMs) && value.kalanMs >= 0;
+
+async function sourceSession(path, init, options) {
+  const measuredAt = performance.now();
+  const result = await json(path, init, options, 'kaynakOturumu');
+  if (!result.ok) return result;
+  return isSourceSession(result.kaynakOturumu) ? { ...result, kaynakOturumu: { ...result.kaynakOturumu, measuredAt } } : invalidResponse();
+}
+
+function sourcePath(sessionId) {
+  return `${BASE}/sources/${encodeURIComponent(sessionId)}`;
+}
+
+/** Kullanıcının açık geçici kaynak oturumlarını içeriksiz üstveriyle listeler. */
+export async function listReportSourceSessions({ signal } = {}) {
+  const measuredAt = performance.now();
+  const result = await json(`${BASE}/sources`, { method: 'GET' }, { signal, timeoutMs: 15000 }, 'kaynakOturumlari', 'array');
+  if (!result.ok) return result;
+  const receivedAt = performance.now();
+  return result.kaynakOturumlari.every(isSourceSession)
+    ? { ...result, kaynakOturumlari: result.kaynakOturumlari.map((view) => ({ ...view, measuredAt, receivedAt })) }
+    : invalidResponse();
+}
+
+/** Geçici kaynak oturumu açar (60 dakika; içerik yalnızca sunucu belleğinde). */
+export function createReportSourceSession({ signal } = {}) {
+  return sourceSession(`${BASE}/sources`, { method: 'POST', body: '{}' }, { signal, timeoutMs: 15000 });
+}
+
+export function readReportSourceSession(sessionId, { signal } = {}) {
+  return sourceSession(sourcePath(sessionId), { method: 'GET' }, { signal, timeoutMs: 15000 });
+}
+
+/** Dosyayı base64 olarak okur; içerik tarayıcı depolamasına yazılmaz. */
+export function readFileAsBase64(file, { signal } = {}) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const reader = new FileReader();
+    const abort = () => reader.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    reader.onload = () => {
+      signal?.removeEventListener('abort', abort);
+      const text = String(reader.result || '');
+      const comma = text.indexOf(',');
+      resolve(comma >= 0 ? text.slice(comma + 1) : '');
+    };
+    reader.onerror = reader.onabort = () => {
+      signal?.removeEventListener('abort', abort);
+      reject(new DOMException('Dosya okunamadı.', 'AbortError'));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Oturuma tek belge yükler; sunucu belgeyi sınırlı çıkarıcıyla işler ve güncel oturum görünümünü döndürür. */
+export function uploadReportSource(sessionId, { ad, icerik }, { signal } = {}) {
+  return sourceSession(sourcePath(sessionId), { method: 'POST', body: JSON.stringify({ ad, icerik }) }, { signal, timeoutMs: SOURCE_UPLOAD_TIMEOUT_MS });
+}
+
+/** `documentId` verilirse tek belgeyi, verilmezse bütün oturumu siler. */
+export function deleteReportSource(sessionId, documentId = null, { signal } = {}) {
+  const init = { method: 'DELETE', body: JSON.stringify(documentId ? { belge: documentId } : {}) };
+  const options = { signal, timeoutMs: 15000 };
+  return documentId ? sourceSession(sourcePath(sessionId), init, options) : json(sourcePath(sessionId), init, options, 'silindi', 'boolean');
 }

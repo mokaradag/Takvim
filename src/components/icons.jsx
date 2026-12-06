@@ -52,6 +52,8 @@ export const Icons = {
   Hierarchy: (p) => <Icon {...p} d='<rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>' />,
   // Dışa aktarma: aşağı ok ve tepsi.
   Download: (p) => <Icon {...p} d='<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>' />,
+  // Yükleme: yukarı ok ve tepsi.
+  Upload: (p) => <Icon {...p} d='<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>' />,
   Chart: (p) => <Icon {...p} d='<path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-7"/>' />,
   Users: (p) => <Icon {...p} d='<path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' />,
   Search: (p) => <Icon {...p} d='<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>' />,

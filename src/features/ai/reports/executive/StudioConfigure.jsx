@@ -20,7 +20,8 @@ import {
   STUDIO_TITLE_MAX_CHARS,
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { formatDayRange, limitStudioText, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel } from './studioModel.js';
+import { formatDayRange, limitStudioText, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError, studioSourcesPending } from './studioModel.js';
+import { StudioSources } from './StudioSources.jsx';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
 /**
@@ -58,7 +59,7 @@ function useStudioTextEdit(previous, limit, onChange) {
   return { change, rejected };
 }
 
-export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, busy, now }) {
+export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, onSourcesChange = null, onSourceFailure = null }) {
   const [advanced, setAdvanced] = useState(false);
   const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now) }), [config, now]);
   const request = config.istek;
@@ -88,6 +89,13 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
     config.kunye?.baslik || config.kunye?.alt_baslik ? 1 : 0
   ].reduce((sum, value) => sum + value, 0);
   const noModel = modelChoices.length === 0;
+  // 4I-E1: ek kaynak yüklenirken ya da ek bilgi geçersizken rapor oluşturulmaz (metin sessizce kırpılmaz).
+  const sourcesOpen = Boolean(sources && onSourcesChange && options.kaynaklar?.durum === 'acik');
+  const sourcesBlocked = sourcesOpen && (studioSourcesPending(sources, performance.now()) || Boolean(studioSourceNoteError(sources.ekBilgi)));
+  const sourceSummary = sourcesOpen ? [
+    sources.belgeSayisi > 0 ? `${sources.belgeSayisi} belge` : null,
+    sources.ekBilgi?.trim() ? 'ek bilgi' : null
+  ].filter(Boolean).join(' · ') : '';
   const selectedModelAvailable = modelChoices.some((choice) => choice.kimlik === config.yazim.model);
 
   return <div className="ers-configure">
@@ -115,6 +123,8 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         <ScopeField options={options} config={config} onChange={onChange} disabled={busy} />
         <DetailField config={config} onChange={onChange} />
       </section>
+
+      {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} onFailure={onSourceFailure} locked={busy} />}
 
       <section className={`ers-advanced${advanced ? ' is-open' : ''}`}>
         <button type="button" className="ers-advanced-toggle" aria-expanded={advanced} aria-controls="ers-advanced-panel" onClick={() => setAdvanced((value) => !value)}>
@@ -146,15 +156,17 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         </div>
         <dl className="ers-summary-list">
           {summary.map((line) => <div key={line.kimlik}><dt>{line.etiket}</dt><dd>{line.deger}</dd></div>)}
+          {sourceSummary && <div><dt>Ek kaynaklar</dt><dd>{sourceSummary}</dd></div>}
         </dl>
         {!check.ok && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> {check.message}</p>}
         {noModel && <p className="ers-field-error" role="status"><Icons.Shield size={13} aria-hidden="true" /> Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil. Sistem yöneticiniz rapor modelini nitelendirip etkinleştirdiğinde rapor oluşturabilirsiniz.</p>}
         {!noModel && !selectedModelAvailable && <p className="ers-field-error" role="status">Oluşturmak için Gelişmiş seçenekler bölümünden kullanılabilir bir yazım modeli seçin.</p>}
-        <button type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable}>
+        {sourcesOpen && sources.yukleniyor && <p className="ers-hint" role="status">Kaynak işlemi tamamlandığında rapor oluşturabilir veya taslağa dönebilirsiniz.</p>}
+        <button type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable || sourcesBlocked}>
           <Icons.Sparkles size={16} aria-hidden="true" />
           <span>{hasDraft ? 'Raporu yeniden oluştur' : 'Rapor oluştur'}</span>
         </button>
-        {hasDraft && <button type="button" className="btn ers-resume" onClick={onResume} disabled={busy}>
+        {hasDraft && <button type="button" className="btn ers-resume" onClick={onResume} disabled={busy || !canResume}>
           <Icons.Edit size={14} aria-hidden="true" /> {dirtyConfig ? 'Mevcut taslağa dön (önceki yapılandırma)' : 'Taslağa dön'}
         </button>}
         <p className="ers-hint">Rapor yetkili kayıtlarınızdan sunucuda hazırlanır. Sayılar, tablolar ve grafikler sunucunundur; anlatıyı Bilgin yazar, siz inceleyip onaylarsınız.</p>

@@ -904,7 +904,7 @@ function EvidencePanel({ title, meta, evidenceById, claims, onFindQuote, pending
       </li>)}</ul>
     </section>}
     <section className="ers-evidence-block">
-      <h5>İlgili yetkili kanıt <span className="ers-count">{items.length}</span></h5>
+      <h5>{items.some((item) => item.tur === 'kaynak') ? 'İlgili kanıt ve kaynaklar' : 'İlgili yetkili kanıt'} <span className="ers-count">{items.length}</span></h5>
       {!items.length && <p className="ers-hint">Bu bölüm için ayrılmış kanıt yok.</p>}
       <ul className="ers-evidence-list">{items.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
     </section>

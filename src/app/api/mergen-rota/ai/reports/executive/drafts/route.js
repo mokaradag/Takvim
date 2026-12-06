@@ -1,5 +1,5 @@
 import { listStudioDrafts } from '../../../../../../../server/ai/report/reportStudioService.js';
-import { assertStudioRequest, readStudioBody, studioErrorResponse, studioGenerationResponse, studioJson, STUDIO_SMALL_BODY_BYTES } from '../../../../../../../server/ai/report/reportStudioRoutes.js';
+import { assertStudioRequest, readStudioBody, studioErrorResponse, studioGenerationResponse, studioJson, STUDIO_GENERATION_BODY_BYTES } from '../../../../../../../server/ai/report/reportStudioRoutes.js';
 import { withRouteObservability } from '../../../../../../../server/observability/observeOperation.js';
 
 export const runtime = 'nodejs';
@@ -14,7 +14,7 @@ export const fetchCache = 'force-no-store';
 export const POST = withRouteObservability('ai.api.report.studio.generate', async (request) => {
   try {
     assertStudioRequest(request);
-    const body = await readStudioBody(request, { maxBytes: STUDIO_SMALL_BODY_BYTES });
+    const body = await readStudioBody(request, { maxBytes: STUDIO_GENERATION_BODY_BYTES });
     return studioGenerationResponse({ body, signal: request.signal });
   } catch (error) {
     return studioErrorResponse(error, request.signal);
