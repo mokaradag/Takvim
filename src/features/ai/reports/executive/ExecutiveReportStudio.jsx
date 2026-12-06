@@ -1,6 +1,6 @@
 'use client';
 import '../../../../app/styles/executive-report.css';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { applyStudioPreset, defaultStudioConfig, reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { RichTextError, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
@@ -662,13 +662,23 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (!mounted.current || ownerRef.current !== owner || request !== stageRequest.current
       || draftRef.current?.kimlik !== current.kimlik || invalidRef.current !== hold) return;
     if (checked.ok && !signal?.aborted) {
-      const adopted = adoptDraft(checked.taslak, checked.measuredAt, { restoreSources: false });
-      if (adopted && resume) setStage(checked.taslak.durum === 'onaylandi' ? 'indir' : 'duzenle');
+      const pendingDocument = docRef.current !== savedDocRef.current && !matchesSavedDocument(docRef.current, checked.taslak.belge);
+      const previousSave = saveStateRef.current;
+      const unconfirmed = uncertainSave.current;
+      const adopted = adoptDraft(checked.taslak, checked.measuredAt, { restoreSources: false, preserveDocument: pendingDocument });
+      if (adopted && pendingDocument) {
+        savedDocRef.current = checked.taslak.belge;
+        const conflictVersion = current.surum === checked.taslak.surum || confirmsSave(unconfirmed, checked.taslak)
+          ? previousSave.conflictVersion : checked.taslak.surum;
+        if (current.surum === checked.taslak.surum) uncertainSave.current = unconfirmed;
+        setSaveState({ ...previousSave, saving: false, pending: true, conflictVersion });
+      }
+      if (adopted && resume) setStage(checked.taslak.durum === 'onaylandi' && !pendingDocument ? 'indir' : 'duzenle');
       return;
     }
     const failure = !signal?.aborted && !checked.ok ? invalidFromFailure(checked) : null;
     markInvalid(failure ?? { kind: 'recheck', message: 'Önceki taslak doğrulanamadı. Yeniden deneyin.' });
-  }, [adoptDraft, markInvalid, owner, ownerRef]);
+  }, [adoptDraft, markInvalid, owner, ownerRef, setSaveState]);
 
   const generate = useCallback(async () => {
     const check = preflightStudioConfig(config, { now: new Date(now) });
@@ -1104,7 +1114,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     select(next);
   }, [availability, changeSources, flushSave, isCurrent, stage]);
 
-  const headerTitle = useMemo(() => draft?.rapor?.baslik || 'Yönetici Raporu', [draft]);
+  const recheckingDraft = invalid?.kind === 'recheck';
+  const headerTitle = (!recheckingDraft && draft?.rapor?.baslik) || 'Yönetici Raporu';
 
   // Aşama değiştiğinde başlık ve adım göstergesi görünür kalır: kök, en yakın kaydırma kabının görünür alanının üstüne
   // kaydıysa yalnızca o kap kaydırılır (yapışkan sekme çubuğu payı CSS `scroll-margin-top` değeridir). `scrollIntoView`
@@ -1157,7 +1168,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       <div className="ers-header-main">
         <div className="ers-eyebrow"><span className="ers-eyebrow-mark" aria-hidden="true" />Bilgin · Yönetici Rapor Stüdyosu</div>
         <h2 id="ers-title" className="ers-title">{headerTitle}</h2>
-        {draft && invalid?.kind !== 'recheck' && <p className="ers-subtitle">{draft.rapor.raporTuru} · {draft.rapor.donem} · {draft.rapor.kapsam}</p>}
+        {draft && !recheckingDraft && <p className="ers-subtitle">{draft.rapor.raporTuru} · {draft.rapor.donem} · {draft.rapor.kapsam}</p>}
       </div>
       <div className="ers-header-meta">
         <span className={`ers-status ers-tone-${status.ton}`}><span className="ers-status-dot" aria-hidden="true" />{status.etiket}</span>
@@ -1175,13 +1186,13 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       action={notice.draftId && (rememberedGeneration?.id !== notice.draftId || rememberedGeneration.expiresAt > clock.elapsed)
         ? { label: 'Bu üretimin taslağını denetle', onClick: () => recoverGeneration(notice.draftId), disabled: sources.yukleniyor }
         : notice.yeniden ? { label: 'Yeniden dene', onClick: generate } : null}>{notice.metin}</Banner>}
-    {draft?.incelemeEski && !conflict && <Banner tone="uyari" title="Onay durumu yeniden doğrulanmalı"
+    {draft?.incelemeEski && !conflict && !recheckingDraft && <Banner tone="uyari" title="Onay durumu yeniden doğrulanmalı"
       action={{ label: 'Güncel sürümü yükle', onClick: async () => { if (await reloadDraft()) setNotice(null); } }}>
       İncelemeye devam etmek için sunucudaki güncel taslağı yükleyin.
     </Banner>}
     {resumeFailure && !draft && <Banner tone="uyari" title="Mevcut taslak açılamadı"
       action={{ label: 'Taslağı açmayı yeniden dene', onClick: () => setResumeAttempt((attempt) => attempt + 1) }}>{resumeFailure.message}</Banner>}
-    {saveState.error && !conflict && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
+    {saveState.error && !conflict && !recheckingDraft && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
       action={{ label: 'Yeniden kaydet', onClick: flushSave }}>{saveState.error.message}</Banner>}
     {invalid && !generation && <Banner tone={invalid.kind === 'expired' ? 'uyari' : 'hata'}
       title={invalid.kind === 'expired' ? 'Taslağın süresi doldu' : invalid.kind === 'evidence' ? 'Kayıtlar değişti' : 'Taslak kullanılamıyor'}
@@ -1190,7 +1201,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         : { label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
       {invalid.message}{invalid.kind === 'evidence' ? ' Düzenlediğiniz metin yalnızca başvuru için salt okunur gösteriliyor.' : ''}
     </Banner>}
-    {conflict && <Banner tone="uyari" title="Taslak başka bir pencerede değişti" action={{ label: 'Güncel sürümü yükle', onClick: () => reloadDraft({ discardConflict: true }) }}>
+    {conflict && !recheckingDraft && <Banner tone="uyari" title="Taslak başka bir pencerede değişti" action={{ label: 'Güncel sürümü yükle', onClick: () => reloadDraft({ discardConflict: true }) }}>
       {saveState.pending ? 'Çakışmayı önlemek için bu penceredeki son düzenleme kaydedilmedi.'
         : 'Taslağın sürümü veya inceleme durumu değişti. Bekleyen işlem uygulanmadı.'} Güncel sürümü yükleyip devam edin.
     </Banner>}
@@ -1203,7 +1214,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         sources={sources} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
         onResume={(event) => goTo('duzenle', event?.currentTarget)} />}
       {stage === 'olustur' && generation && <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} options={options.data} />}
-      {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && invalid?.kind !== 'recheck' && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
+      {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
         fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
           visible: active && stage === 'duzenle', draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
           onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,

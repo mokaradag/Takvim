@@ -665,6 +665,64 @@ test('önceki son kaynak oturumu sona erdiğinde durum ve klavye odağı güncel
   } finally { view.unmount(); }
 });
 
+test('tüm kaynakları temizleme onayı bağlı taslakların etkileneceğini açıklar', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  let deletions = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (init.method === 'DELETE') {
+      deletions += 1;
+      return Response.json({ silindi: true });
+    }
+    if (url.endsWith('/sources')) return Response.json({ kaynakOturumlari: [] });
+    return Response.json({ kaynakOturumu: sourceSession(['Y1']) });
+  });
+  function Fixture() {
+    const [value, onChange] = React.useState({ oturum: SOURCE_SESSION, ekBilgi: '' });
+    return React.createElement(StudioSources, { value, onChange, options: SOURCE_OPTIONS });
+  }
+  const view = mountDom(Fixture);
+  try {
+    const confirm = t.mock.method(window, 'confirm', () => false);
+    await act(async () => {});
+    click(button('Tümünü temizle', view.host));
+    assert.match(confirm.mock.calls[0].arguments[0], /bağlı rapor taslakları da kullanılamaz/u);
+    assert.equal(deletions, 0);
+    confirm.mock.mockImplementation(() => true);
+    click(button('Tümünü temizle', view.host));
+    await act(async () => {});
+    assert.equal(deletions, 1);
+  } finally { view.unmount(); }
+});
+
+test('aynı adlı yükleme grubunda başarısız dosya seçim sırasıyla gösterilir', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  const previousReader = globalThis.FileReader;
+  globalThis.FileReader = class {
+    readAsDataURL() { this.result = 'data:application/pdf;base64,UERG'; this.onload(); }
+  };
+  let uploads = 0;
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    if (init.method === 'GET') return Response.json({ kaynakOturumu: sourceSession(uploads ? ['Y1'] : []) });
+    if (++uploads === 1) return Response.json({ kaynakOturumu: sourceSession(['Y1']) });
+    return Response.json({ error: { code: 'SOURCE_CORRUPT', message: 'Dosya okunamadı.' } }, { status: 422 });
+  });
+  function Fixture() {
+    const [value, onChange] = React.useState({ oturum: SOURCE_SESSION, ekBilgi: '' });
+    return React.createElement(StudioSources, { value, onChange, options: SOURCE_OPTIONS });
+  }
+  const view = mountDom(Fixture);
+  try {
+    await act(async () => {});
+    selectSourceFiles(view.host, 'bütçe.pdf', 'bütçe.pdf');
+    await act(async () => {});
+    assert.equal(uploads, 2);
+    assert.match(view.host.querySelector('.ers-sources-problems').textContent, /bütçe\.pdf \(seçim 2\): Dosya okunamadı/u);
+  } finally {
+    view.unmount();
+    globalThis.FileReader = previousReader;
+  }
+});
+
 test('kaynak yüklemesi iptalde gönderilmeyen ilk dosyayı ve oturum denetimi hatasını korur', async (t) => {
   const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
   const originalReader = globalThis.FileReader;

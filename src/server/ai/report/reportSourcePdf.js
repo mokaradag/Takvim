@@ -942,10 +942,7 @@ function glyphToText(name, dingbats = false) {
     return code <= 0x10ffff ? String.fromCodePoint(code) : null;
   }
   const accent = GLYPH_ACCENTS.get(base.slice(1));
-  if (/^[A-Za-z]/u.test(base) && accent) {
-    const composed = (base[0] + accent).normalize('NFC');
-    if (composed.length === 1) return composed;
-  }
+  if (/^[A-Za-z]/u.test(base) && accent) return (base[0] + accent).normalize('NFC');
   if (base.includes('_')) {
     const parts = base.split('_').map((part) => glyphToText(part, dingbats));
     return parts.every(Boolean) ? parts.join('') : null;

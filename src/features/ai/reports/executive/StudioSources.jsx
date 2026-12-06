@@ -226,6 +226,9 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     const files = [...fileList];
     if (locked || !files.length || controllerRef.current || (valueRef.current.oturum && !session)
       || studioSourcesPending(valueRef.current, performance.now())) return;
+    const names = new Map();
+    for (const { name } of files) names.set(name, (names.get(name) ?? 0) + 1);
+    const displayName = ({ name }, index) => names.get(name) > 1 ? `${name} (seçim ${NUMBER.format(index + 1)})` : name;
     const controller = new AbortController();
     controllerRef.current = controller;
     const issues = [];
@@ -238,16 +241,17 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     try {
       for (const [index, file] of files.entries()) {
         if (controller.signal.aborted) break;
+        const label = displayName(file, index);
         const type = reportSourceDeclaredType(normalizeReportSourceName(file.name));
         const invalid = !type ? 'desteklenmeyen dosya türü. Yalnızca DOCX, metin tabanlı PDF ve XLSX yüklenebilir.'
           : file.size === 0 ? 'dosya boş.'
             : file.size > limits.dosyaBoyutu ? `dosya ${formatBytes(limits.dosyaBoyutu)} sınırını aşıyor.` : null;
         if (invalid) {
-          issues.push(`${file.name}: ${invalid}`);
+          issues.push(`${label}: ${invalid}`);
           processed = index + 1;
           continue;
         }
-        setProgress({ ad: file.name, sira: index + 1, toplam: files.length });
+        setProgress({ ad: label, sira: index + 1, toplam: files.length });
         let quotaProblem = localUploadProblem(file, current, limits);
         if (quotaProblem && current && !quotaRefreshed) {
           // Bir başka sekme belgeleri kaldırmışsa yerel kota değerleri eski olabilir.
@@ -258,7 +262,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
           quotaProblem = localUploadProblem(file, current, limits);
         }
         if (quotaProblem) {
-          issues.push(`${file.name}: ${quotaProblem}`);
+          issues.push(`${label}: ${quotaProblem}`);
           processed = index + 1;
           continue;
         }
@@ -267,7 +271,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
           icerik = await readFileAsBase64(file, { signal: controller.signal });
         } catch {
           if (controller.signal.aborted) break;
-          issues.push(`${file.name}: dosya okunamadı.`);
+          issues.push(`${label}: dosya okunamadı.`);
           processed = index + 1;
           continue;
         }
@@ -308,13 +312,13 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
             if (controller.signal.aborted) setProgress({ verifying: true });
             const refreshed = await refreshSession(current.oturum, { onProblem: recordProblem });
             if (valueRef.current.oturum === current.oturum && (!refreshed || !valueRef.current.dogrulandi)) {
-              issues.push(`${file.name}: Yükleme sonucu doğrulanamadı. Devam etmeden önce oturumu yeniden denetleyin.`);
+              issues.push(`${label}: Yükleme sonucu doğrulanamadı. Devam etmeden önce oturumu yeniden denetleyin.`);
             } else if (refreshed && result.code !== 'REQUEST_CANCELLED') {
-              issues.push(`${file.name}: Yükleme yanıtı doğrulanamadı. Sunucudaki güncel belge listesi getirildi.`);
+              issues.push(`${label}: Yükleme yanıtı doğrulanamadı. Sunucudaki güncel belge listesi getirildi.`);
             }
             break;
           }
-          issues.push(`${file.name}: ${result.message}`);
+          issues.push(`${label}: ${result.message}`);
           const refreshed = await refreshSession(current.oturum, { onProblem: recordProblem });
           if (!refreshed || !valueRef.current.dogrulandi) break;
           current = refreshed;
@@ -322,7 +326,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       }
     } finally {
       if (controller.signal.aborted) issues.push('Yükleme durduruldu. Tamamlanan belgeler listede kalır.');
-      if (processed < files.length) issues.push('Yükleme isteği gönderilmeyen dosyalar: ' + files.slice(processed).map(({ name }) => name).join(', '));
+      if (processed < files.length) issues.push('Yükleme isteği gönderilmeyen dosyalar: ' + files.slice(processed).map((file, index) => displayName(file, processed + index)).join(', '));
       controllerRef.current = null;
       if (mounted.current) {
         setProgress(null);

@@ -309,6 +309,13 @@ test('PDF metninde açıkça yazılan iç boşluklar ayrı kayıtları korur', a
   assert.equal(textOf(result), 'ID [AB 17] = 850 EUR\nID [AB  17] = 1200 EUR');
 });
 
+test('PDF glif adındaki birleşik aksan ön birleşimli harf bulunmasa da korunur', async () => {
+  const result = await readPdf([{ akis: 'BT /F2 12 Tf 72 720 Td (Aq = 850) Tj ET' }], {
+    fonts: { F2: '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [113 /qacute] >> >>' }
+  });
+  assert.equal(textOf(result), 'Aq\u0301 = 850');
+});
+
 test('PDF görünür bağlantı içeriğini ve dolaylı açıklama alt türünü uyarıda ayırır', async () => {
   const plain = await readPdf([{ metin: 'Karar', ek: '/Annots [<< /Subtype /Link >>]' }]);
   assert.deepEqual(plain.uyarilar, []);
