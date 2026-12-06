@@ -105,10 +105,11 @@ function classifyFormat(sections, value) {
     else month = field.length;
   }
   const date = /[dy]/u.test(tokens) || (era && /[ge]/u.test(tokens));
-  const integerFormat = /^[0#?,]+(?:\.[0#?]+)?(,+)?/u.exec(tokens.trim());
-  const numericPattern = integerFormat?.[0] ?? '';
+  const numericPattern = /^[\p{Sc}()+\s-]*([0#?,]+(?:\.[0#?]+)?(?:,+)?)/u.exec(tokens)?.[1] ?? '';
   const scaling = /,+$/u.exec(numericPattern)?.[0].length ?? /,+(?=\.)/u.exec(numericPattern)?.[0].length ?? 0;
-  const label = literals.map((literal) => literal.trim()).find((literal) => /^(?:\p{Sc}+|[A-Z]{3}|TL)$/u.test(literal));
+  const unit = literals.map((literal) => literal.trim()).find((literal) => /^(?:\p{Sc}+|[A-Z]{3}|TL)$/u.test(literal));
+  const scaleLabel = scaling ? cleanExtractedText(literals.filter((literal) => literal.trim() !== '%').join(' ')) : '';
+  const label = /\p{L}/u.test(scaleLabel) ? scaleLabel : unit;
   return {
     date, time: !elapsed && (hours || minutes || seconds), elapsed, month, hours, minutes, seconds,
     fraction: Math.min(6, (elapsed === 's' ? /\.(0+)/u : /s+\.(0+)/u).exec(tokens)?.[1].length ?? 0),

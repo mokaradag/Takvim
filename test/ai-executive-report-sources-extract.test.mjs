@@ -505,3 +505,33 @@ test('DOCX: yalnız numaralı liste için numara kaybı uyarılır ve açık gö
   assert.equal(textOf(numbered), '- İnceleme\n- Onay');
   assert.deepEqual(numbered.extraction.uyarilar, [{ kod: 'docx_liste_numarasi_islenmedi' }]);
 });
+
+test('PDF: BOM içermeyen belge dizgisinde PDFDocEncoding eksi işaretini korur', async () => {
+  const result = await extract(minimalPdf([{
+    akis: '/Span << /ActualText <546f74616c3a208a31303030> >> BDC BT /F1 12 Tf 72 720 Td (Total: -1000) Tj ET EMC'
+  }]), 'pdf');
+  assert.equal(textOf(result), 'Total: −1000');
+});
+
+test('PDF: ardışık ve dizili CMap aralıkları geçerli Unicode karakterleri çözer', async () => {
+  const font = (add) => {
+    const cmap = '1 begincodespacerange <0000> <FFFF> endcodespacerange '
+      + '2 beginbfrange <0100> <0101> <0030> <0200> <0201> [<011F> <00FC>] endbfrange';
+    const cmapId = add({ stream: Buffer.from(cmap), dict: '' });
+    return '<< /Type /Font /Subtype /Type0 /Encoding /Identity-H /ToUnicode ' + cmapId + ' 0 R >>';
+  };
+  const pdf = minimalPdf([{ akis: 'BT /F2 12 Tf 72 720 Td <0100010102000201> Tj ET' }], { fonts: { F2: font } });
+  assert.equal(textOf(await extract(pdf, 'pdf')), '01ğü');
+});
+
+test('XLSX: ölçeklenmiş sayı, büyüklük ve para birimi etiketini birlikte taşır', async () => {
+  const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const xml = '<worksheet xmlns="' + ns + '"><sheetData><row r="1">'
+    + '<c r="A1" s="1"><v>1000000</v></c><c r="B1" s="2"><v>-2500000</v></c>'
+    + '<c r="C1" s="3"><v>5000</v></c></row></sheetData></worksheet>';
+  const result = await extract(minimalXlsx([{ ad: 'Tutarlar', xml }], {
+    formats: [165, 166, 167],
+    custom: [[165, '0,, "Milyon TL"'], [166, '0.0,, "Milyon TL";(0.0,, "Milyon TL")'], [167, '0, "bin" [$USD-409]']]
+  }), 'xlsx');
+  assert.equal(textOf(result), 'Satır 1: A=1 Milyon TL | B=-2,5 Milyon TL | C=5 bin USD');
+});

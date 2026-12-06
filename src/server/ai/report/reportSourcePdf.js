@@ -844,9 +844,11 @@ const isCMapCode = (bytes) => Buffer.isBuffer(bytes) && bytes.length >= 1 && byt
 const isCMapText = (bytes) => Buffer.isBuffer(bytes) && bytes.length >= 2 && bytes.length <= 512 && bytes.length % 2 === 0;
 
 function parseToUnicode(data, checkpoint, { maps = new Map(), spaces = [], entries = 0 } = {}) {
-  const put = (length, code, text) => {
-    entries += 1;
+  const charge = (count) => {
+    entries += count;
     if (entries > LIMITS.maxCMapEntries) throw tooComplex();
+  };
+  const put = (length, code, text) => {
     if (!maps.has(length)) maps.set(length, new Map());
     maps.get(length).set(code, text);
   };
@@ -871,6 +873,7 @@ function parseToUnicode(data, checkpoint, { maps = new Map(), spaces = [], entri
           const source = operands[index];
           const target = operands[index + 1];
           if (!isCMapCode(source)) continue;
+          charge(1);
           const text = isCMapText(target) ? utf16be(target) : glyphToText(target instanceof PdfName ? target.v : null);
           if (text !== null) put(source.length, codeOf(source), text);
         }
@@ -881,14 +884,18 @@ function parseToUnicode(data, checkpoint, { maps = new Map(), spaces = [], entri
           const start = codeOf(low);
           const end = codeOf(high);
           if (end < start || end - start > 65535 || (!Array.isArray(target) && !isCMapText(target))) continue;
-          for (let code = start; code <= end; code += 1) {
-            if (((code - start) & 0x0fff) === 0) checkpoint();
+          const span = end - start + 1;
+          const count = Array.isArray(target) ? Math.min(span, target.length) : span;
+          charge(count);
+          for (let offset = 0; offset < count; offset += 1) {
+            if ((offset & 0x0fff) === 0) checkpoint();
+            const code = start + offset;
             if (Array.isArray(target)) {
-              const item = target[code - start];
+              const item = target[offset];
               if (isCMapText(item)) put(low.length, code, utf16be(item));
             } else {
               const shifted = Buffer.from(target);
-              let carry = code - start;
+              let carry = offset;
               for (let byte = shifted.length - 1; byte >= 0 && carry > 0; byte -= 1) {
                 const sum = shifted[byte] + carry;
                 shifted[byte] = sum & 0xff;
@@ -1122,11 +1129,30 @@ function visibleLayers(doc, catalog) {
   };
 }
 
-function actualText(bytes) {
+const PDF_DOC_ACCENTS = '˘ˇˆ˙˝˛˚˜';
+const PDF_DOC_SYMBOLS = '•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž�';
+
+function actualText(bytes, checkpoint) {
   if (!Buffer.isBuffer(bytes)) return null;
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return utf16be(bytes.subarray(2));
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return bytes.subarray(3).toString('utf8');
-  return bytes.latin1Slice();
+  // PDF 32000-1, Tablo D.2: BOM içermeyen belge dizgisi PDFDocEncoding kullanır.
+  const parts = [];
+  const codes = new Uint16Array(Math.min(4096, bytes.length));
+  for (let offset = 0; offset < bytes.length; offset += codes.length) {
+    checkpoint();
+    const length = Math.min(codes.length, bytes.length - offset);
+    for (let index = 0; index < length; index += 1) {
+      const byte = bytes[offset + index];
+      if (byte >= 0x18 && byte <= 0x1f) codes[index] = PDF_DOC_ACCENTS.charCodeAt(byte - 0x18);
+      else if (byte >= 0x80 && byte <= 0x9f) codes[index] = PDF_DOC_SYMBOLS.charCodeAt(byte - 0x80);
+      else if (byte === 0xa0) codes[index] = 0x20ac;
+      else if (byte === 0x7f || byte === 0xad) codes[index] = 0xfffd;
+      else codes[index] = byte;
+    }
+    parts.push(String.fromCharCode(...codes.subarray(0, length)));
+  }
+  return parts.join('');
 }
 
 class PageReader {
@@ -1353,7 +1379,7 @@ class PageReader {
           if (marked.length >= LIMITS.maxDepth) throw tooComplex();
           const named = nameOf(operands[1]);
           const property = named ? this.doc.dict(resources?.get('Properties'))?.get(named) : operands[1];
-          const text = actualText(this.doc.dict(property)?.get('ActualText'));
+          const text = actualText(this.doc.dict(property)?.get('ActualText'), this.state.checkpoint);
           const layer = nameOf(operands[0]) === 'OC' ? this.state.layerVisibility(property) : true;
           if (layer === null) this.layerUncertain = true;
           marked.push({ text, hidden: layer !== true, used: false });

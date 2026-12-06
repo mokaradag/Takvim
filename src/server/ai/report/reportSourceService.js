@@ -303,19 +303,21 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
 /**
  * Oturumu (gövdesiz) ya da tek belgeyi (`{ belge: 'Y2' }`) siler. Bağlı taslaklar kaldırma kancasıyla geçersizleşir.
  */
-export async function deleteReportSource({ sessionId, body = null, deps: overrides = null }) {
+export async function deleteReportSource({ sessionId, body = null, readBody = null, deps: overrides = null }) {
   const deps = withDeps(overrides);
   const sicil = await trustedSicil(deps);
+  requireSources(deps);
+  const input = readBody ? await readBody() : body;
   const now = deps.now().getTime();
-  if (body === null || (isPlainObject(body) && Object.keys(body).length === 0)) {
+  if (input === null || (isPlainObject(input) && Object.keys(input).length === 0)) {
     return { silindi: removeSourceSession(sessionId, sicil, 'silindi', now) };
   }
-  if (!isPlainObject(body) || Object.keys(body).join(',') !== 'belge' || typeof body.belge !== 'string' || !/^Y[1-9]\d{0,2}$/u.test(body.belge)) {
+  if (!isPlainObject(input) || Object.keys(input).join(',') !== 'belge' || typeof input.belge !== 'string' || !/^Y[1-9]\d{0,2}$/u.test(input.belge)) {
     throw new ReportSourceError('SOURCE_INVALID_REQUEST');
   }
   const session = lookupSession(sessionId, sicil, now);
   if (session.isleniyor) throw new ReportSourceError('SOURCE_BUSY');
-  if (!removeSourceDocument(session, body.belge, now)) throw new ReportSourceError('SOURCE_DOCUMENT_NOT_FOUND');
+  if (!removeSourceDocument(session, input.belge, now)) throw new ReportSourceError('SOURCE_DOCUMENT_NOT_FOUND');
   return { silindi: true, kaynakOturumu: sessionView(session, now) };
 }
 

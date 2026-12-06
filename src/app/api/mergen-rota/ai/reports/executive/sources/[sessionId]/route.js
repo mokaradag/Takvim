@@ -51,8 +51,10 @@ export const POST = withRouteObservability('ai.api.report.sources.upload', async
 export const DELETE = withRouteObservability('ai.api.report.sources.delete', async (request, context) => {
   try {
     assertStudioRequest(request);
-    const body = await readOptionalStudioBody(request, { maxBytes: STUDIO_SMALL_BODY_BYTES });
-    return studioJson({ ok: true, ...(await deleteReportSource({ sessionId: context?.params?.sessionId, body })) });
+    return studioJson({ ok: true, ...(await deleteReportSource({
+      sessionId: context?.params?.sessionId,
+      readBody: () => readOptionalStudioBody(request, { maxBytes: STUDIO_SMALL_BODY_BYTES })
+    })) });
   } catch (error) {
     return studioErrorResponse(error, request.signal);
   }

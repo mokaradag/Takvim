@@ -306,13 +306,18 @@ test('HTTP sınırı: kaynak uçları başka kaynağı reddeder; özellik kapal�
   ];
   for (const [file, method, params] of routes) {
     const route = await import(`../src/app/api/mergen-rota/ai/reports/executive/${file}`);
-    const send = (headers) => route[method](new Request(`${ORIGIN}/api/mergen-rota/ai/reports/executive/${file}`, {
-      method, headers: { 'content-type': 'application/json', ...headers }, ...(method === 'GET' ? {} : { body: JSON.stringify({ ad: 'GIZLI-AD.docx', icerik: 'R0laTEk=' }) })
-    }), { params });
+    const send = async (headers) => {
+      const request = new Request(`${ORIGIN}/api/mergen-rota/ai/reports/executive/${file}`, {
+        method, headers: { 'content-type': 'application/json', ...headers },
+        ...(method === 'GET' ? {} : { body: JSON.stringify(method === 'DELETE' ? { belge: 'Y1' } : { ad: 'GIZLI-AD.docx', icerik: 'R0laTEk=' }) })
+      });
+      const response = await route[method](request, { params });
+      assert.equal(request.bodyUsed, false, `${method} ${file}: reddedilen isteğin gövdesi okunmaz`);
+      return response;
+    };
     for (const headers of [{ origin: 'https://evil.example' }, { 'sec-fetch-site': 'cross-site' }]) {
       assert.equal((await send(headers)).status, 403, `${method} ${file}`);
     }
-    if (method === 'DELETE') continue;
     const response = await send({ origin: ORIGIN });
     const text = await response.text();
     assert.equal(response.status, 503, `${method} ${file}`);
