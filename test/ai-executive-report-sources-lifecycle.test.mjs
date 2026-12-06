@@ -83,7 +83,7 @@ test('yükleme: gövde beklerken ayrıştırma yuvası tutulmaz ve silme bekleye
       return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
     }
   });
-  const cancelled = assert.rejects(pending, { name: 'AbortError' });
+  const cancelled = rejects(pending, 'SOURCE_SESSION_NOT_FOUND');
   await reading.promise;
   assert.equal(sourceStoreStatus().parses, 0);
   assert.equal((await upload(deps, ready.oturum)).kaynakOturumu.isleniyor, false);
@@ -287,7 +287,17 @@ test('hata iletileri: bütün kaynak hata kodlarının Türkçe iletisi vardır 
   }
 });
 
-test('HTTP sınırı: kaynak uçları başka kaynağı reddeder; özellik kapalıyken gövde okunmadan içeriksiz 503 döner', async () => {
+test('HTTP sınırı: kaynak uçları başka kaynağı reddeder; özellik kapalıyken gövde okunmadan içeriksiz 503 döner', async (t) => {
+  const { setCurrentUserProvider } = await import('../src/server/identity/currentUserProvider.js');
+  const flag = 'MERGEN_ROTA_EXECUTIVE_REPORT_SOURCES_ENABLED';
+  const oldFlag = process.env[flag];
+  setCurrentUserProvider({ getCurrentSicil: async () => SICIL });
+  process.env[flag] = 'false';
+  t.after(() => {
+    setCurrentUserProvider(null);
+    if (oldFlag === undefined) delete process.env[flag];
+    else process.env[flag] = oldFlag;
+  });
   const ORIGIN = 'https://rota.example.internal';
   const ID = 'AbCdEfGhIjKlMnOpQrStUvWx';
   const routes = [
@@ -305,7 +315,48 @@ test('HTTP sınırı: kaynak uçları başka kaynağı reddeder; özellik kapal�
     if (method === 'DELETE') continue;
     const response = await send({ origin: ORIGIN });
     const text = await response.text();
-    assert.ok([401, 503].includes(response.status), `${method} ${file}: ${response.status}`);
+    assert.equal(response.status, 503, `${method} ${file}`);
+    assert.equal(JSON.parse(text).error.code, 'SOURCES_DISABLED');
     assert.equal(text.includes('GIZLI-AD'), false, 'yanıt istek içeriğini yansıtmaz');
   }
+});
+
+test('üretim: başka sekmede değişen belge listesi yeni kaynaklar sessizce eklenmeden reddedilir', async () => {
+  const { deps, state } = harness();
+  const session = await create(deps);
+  const { kaynakOturumu } = await upload(deps, session.oturum, body('onayli.docx'));
+  const previous = kaynakOturumu.belgeler.map(({ kimlik }) => kimlik);
+  await upload(deps, session.oturum, body('takvim.docx'));
+  const resolve = (belgeKimlikleri) => sources.resolveGenerationSources({
+    raw: { oturum: session.oturum, belgeKimlikleri }, sicil: state.sicil, now: state.clock, deps
+  });
+  assert.throws(() => resolve(previous), { code: 'SOURCE_SELECTION_CHANGED' });
+  assert.deepEqual(resolve(['Y1', 'Y2']).belgeler.map(({ kimlik }) => kimlik), ['Y1', 'Y2']);
+  await sources.deleteReportSource({ sessionId: session.oturum, deps, body: { belge: 'Y1' } });
+  assert.throws(() => resolve(['Y1', 'Y2']), { code: 'SOURCE_SELECTION_CHANGED' });
+  assert.deepEqual(resolve(['Y2']).belgeler.map(({ kimlik }) => kimlik), ['Y2']);
+});
+
+test('eşzamanlılık: belge bütçesini değiştiren silme ayrıştırma tamamlanana kadar bekletilir', async () => {
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let extractionCount = 0;
+  const { deps } = harness({ extract: async () => {
+    if (extractionCount++ === 0) return fakeExtraction({ chars: 80000 });
+    started.resolve();
+    await release.promise;
+    return fakeExtraction({ chars: 20000 });
+  } });
+  const session = await create(deps);
+  await upload(deps, session.oturum, body('ilk.docx'));
+  const pending = upload(deps, session.oturum, body('ikinci.docx'));
+  await started.promise;
+  try {
+    await rejects(sources.deleteReportSource({ sessionId: session.oturum, deps, body: { belge: 'Y1' } }), 'SOURCE_BUSY');
+  } finally {
+    release.resolve();
+    await pending;
+  }
+  const deleted = await sources.deleteReportSource({ sessionId: session.oturum, deps, body: { belge: 'Y1' } });
+  assert.equal(deleted.kaynakOturumu.butce.karakter.kullanilan, 20000);
 });

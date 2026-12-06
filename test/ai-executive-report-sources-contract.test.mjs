@@ -58,9 +58,11 @@ test('dosya adı: yol bileşenleri ve denetim karakterleri atılır; uzun ad uza
   assert.equal(contract.normalizeReportSourceName('C:\\Kullanıcı\\Belgeler\\rapor.docx'), 'rapor.docx');
   assert.equal(contract.normalizeReportSourceName('../../gizli/rapor\u0000.pdf'), 'rapor.pdf');
   assert.equal(contract.normalizeReportSourceName('a\u200Bb\u200Cc\u2060.docx'), 'abc.docx');
-  const long = contract.normalizeReportSourceName(`${'a'.repeat(300)}.xlsx`);
+  const long = contract.normalizeReportSourceName(`${'a'.repeat(300)}-surum-12.xlsx`);
   assert.ok(Array.from(long).length <= 120);
-  assert.ok(long.endsWith('….xlsx'));
+  assert.ok(long.includes('…'));
+  assert.ok(long.endsWith('-surum-12.xlsx'));
+  assert.notEqual(long, contract.normalizeReportSourceName(`${'a'.repeat(300)}-surum-13.xlsx`));
   assert.equal(contract.normalizeReportSourceName('   '), null);
   assert.equal(contract.reportSourceDeclaredType('Rapor.DOCX'), 'docx');
   assert.equal(contract.reportSourceDeclaredType('rapor.docm'), null);
@@ -294,4 +296,20 @@ test('kompozisyon: kapatılan isteğe bağlı bölümler ve kapatılan sunucu bl
     assert.equal(contents.includes('tablo_1'), serverBlocks.tablo1);
     assert.ok(contents.includes('kaynak_notu'), 'kaynak notu her zaman bulunur');
   }
+});
+
+test('kaynak iletisi: ilk parça özete sığmazsa kaynak başlığı korunur ve uyarı türleri ayrılır', () => {
+  const source = contract.buildReportSourcePackage({ documents: [{
+    kimlik: 'Y1',
+    ad: 'Görseller ve hesaplar.docx',
+    extraction: docxExtraction([paragraph(1, 'Belge metni '.repeat(60).trim())], [
+      { kod: 'gorsel_islenmedi', sayi: 1 }, { kod: 'izlenen_ekleme_dahil', sayi: 2 }
+    ])
+  }] });
+  const messages = contract.buildReportSourceMessages(source, { maxBytes: 950, maxMessages: 2 });
+  const [header, content] = messages.map((message) => JSON.parse(message.slice(message.indexOf('\n') + 1)));
+  assert.equal(header.parcalar.length, 0);
+  assert.equal(header.kaynaklar[0].islenmeyen_icerik.length, 1);
+  assert.match(header.kaynaklar[0].isleme_notlari[0], /dahil/u);
+  assert.equal(content.parcalar[0].kimlik, 'B1');
 });

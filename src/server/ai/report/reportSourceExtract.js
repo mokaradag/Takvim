@@ -4,8 +4,8 @@ import { extractDocxSource } from './reportSourceDocx.js';
 import { createSourceCheckpoint, createTextBudget, ReportSourceError } from './reportSourceErrors.js';
 import { extractPdfSource } from './reportSourcePdf.js';
 import { extractXlsxSource } from './reportSourceXlsx.js';
-import { readContentTypes } from './reportSourceXml.js';
-import { findPart, readSourceZip } from './reportSourceZip.js';
+import { OOXML_NS, readContentTypes, readRelationships } from './reportSourceXml.js';
+import { findPart, readSourceZip, resolvePartTarget } from './reportSourceZip.js';
 
 /**
  * Bilgin Aşama 4I-E1 — yüklenen dosyanın türünü içerik imzasından belirleyip sınırlı çıkarıcıya yönlendirir.
@@ -29,27 +29,39 @@ const MACRO_TYPES = new Set([
   'application/vnd.ms-excel.sheet.macroenabled.main+xml',
   'application/vnd.ms-excel.template.macroenabled.main+xml',
   'application/vnd.ms-excel.addin.macroenabled.main+xml',
-  'application/vnd.ms-excel.sheet.binary.macroenabled.main'
+  'application/vnd.ms-excel.sheet.binary.macroenabled.main',
+  'application/vnd.ms-excel.macrosheet+xml',
+  'application/vnd.ms-excel.intlmacrosheet+xml',
+  'application/vnd.ms-office.vbaproject',
+  'application/vnd.ms-office.vbaprojectsignature'
 ]);
+const OFFICE_DOCUMENT_TYPES = new Set([...OOXML_NS.R].map((namespace) => `${namespace}/officeDocument`));
 
 /** Paketin ana parçası ve türü (`docx`/`xlsx`), içerik türleri parçasından. */
 async function classifyPackage(buffer, checkpoint) {
-  const { names, parts } = await readSourceZip(buffer, { want: (name) => name === '[Content_Types].xml', checkpoint });
+  const { names, parts } = await readSourceZip(buffer, {
+    want: (name) => name === '[Content_Types].xml' || name === '_rels/.rels', checkpoint
+  });
   const typesPart = parts.get('[Content_Types].xml');
   if (!typesPart) throw new ReportSourceError('SOURCE_TYPE_UNSUPPORTED');
   if (names.some((name) => /(?:^|\/)vbaProject\.bin$/iu.test(name))) throw new ReportSourceError('SOURCE_MACRO');
-  const { overrides } = await readContentTypes(typesPart, checkpoint);
-  let found = null;
-  for (const [name, rawType] of overrides) {
-    const type = rawType.toLowerCase();
-    if (MACRO_TYPES.has(type)) throw new ReportSourceError('SOURCE_MACRO');
-    if (MAIN_TYPES[type]) {
-      if (found) throw new ReportSourceError('SOURCE_CORRUPT');
-      found = { kind: MAIN_TYPES[type], mainPart: findPart(names, name) };
-    }
+  const { overrides, defaults } = await readContentTypes(typesPart, checkpoint);
+  if ([...overrides.values(), ...defaults.values()].some((type) => MACRO_TYPES.has(type.trim().toLowerCase()))) {
+    throw new ReportSourceError('SOURCE_MACRO');
   }
-  if (!found?.mainPart) throw new ReportSourceError('SOURCE_TYPE_UNSUPPORTED');
-  return found;
+  if (![...overrides.values(), ...defaults.values()].some((type) => Object.hasOwn(MAIN_TYPES, type.toLowerCase()))) {
+    throw new ReportSourceError('SOURCE_TYPE_UNSUPPORTED');
+  }
+  const rootRels = parts.get('_rels/.rels');
+  if (!rootRels) throw new ReportSourceError('SOURCE_CORRUPT');
+  const relationships = await readRelationships(rootRels, checkpoint);
+  const main = [...relationships.values()].filter((relation) => OFFICE_DOCUMENT_TYPES.has(relation.type));
+  const target = main.length === 1 && !main[0].external ? resolvePartTarget('', main[0].target) : null;
+  const mainPart = target && findPart(names, target);
+  const type = mainPart && (overrides.get(mainPart.toLowerCase()) ?? defaults.get(mainPart.split('.').at(-1).toLowerCase()));
+  const kind = type && MAIN_TYPES[type.toLowerCase()];
+  if (!mainPart || (kind !== 'docx' && kind !== 'xlsx')) throw new ReportSourceError('SOURCE_CORRUPT');
+  return { kind, mainPart };
 }
 
 /**
@@ -70,12 +82,12 @@ export async function extractReportSource({ buffer, declaredType, remaining, sig
   if (buffer.subarray(0, 8).equals(OLE)) throw new ReportSourceError('SOURCE_LEGACY_OR_ENCRYPTED');
   let actual;
   let mainPart = null;
-  if (buffer.subarray(0, 1024).indexOf('%PDF-', 0, 'latin1') >= 0) {
-    actual = 'pdf';
-  } else if (buffer.subarray(0, 4).equals(ZIP)) {
+  if (buffer.subarray(0, 4).equals(ZIP)) {
     const classified = await classifyPackage(buffer, checkpoint);
     actual = classified.kind;
     mainPart = classified.mainPart;
+  } else if (buffer.subarray(0, 1024).indexOf('%PDF-', 0, 'latin1') >= 0) {
+    actual = 'pdf';
   } else {
     throw new ReportSourceError(declaredType ? 'SOURCE_TYPE_MISMATCH' : 'SOURCE_TYPE_UNSUPPORTED');
   }

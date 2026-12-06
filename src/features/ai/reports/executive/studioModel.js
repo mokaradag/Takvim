@@ -21,7 +21,7 @@ export function studioSourceRequest(sources) {
   const ekBilgi = note.ok ? note.value : null;
   const oturum = sources?.oturum && sources.belgeSayisi > 0 ? sources.oturum : null;
   if (!ekBilgi && !oturum) return null;
-  return { ...(oturum ? { oturum } : {}), ...(ekBilgi ? { ekBilgi } : {}) };
+  return { ...(oturum ? { oturum, belgeKimlikleri: sources.belgeKimlikleri ?? [] } : {}), ...(ekBilgi ? { ekBilgi } : {}) };
 }
 
 export function studioSourcesPending(sources, now) {
@@ -31,7 +31,9 @@ export function studioSourcesPending(sources, now) {
 export function studioSourcesDiffer(sources, bound, submittedNote) {
   const selected = studioSourceRequest(sources);
   if (studioSourceNoteError(sources?.ekBilgi)) return true;
-  if (Boolean(selected?.ekBilgi) !== Boolean(bound?.ekBilgi) || (submittedNote && selected?.ekBilgi !== submittedNote)) return true;
+  if (submittedNote != null) {
+    if (selected?.ekBilgi !== submittedNote) return true;
+  } else if (bound?.ekBilgi ? sources?.ekBilgiDegisti : selected?.ekBilgi) return true;
   if ((selected?.oturum ?? null) !== (bound?.oturum ?? null)) return true;
   return (bound?.belgeler ?? []).length !== (sources?.belgeSayisi ?? 0)
     || (bound?.belgeler ?? []).some(({ kimlik }) => !sources.belgeKimlikleri?.includes(kimlik));

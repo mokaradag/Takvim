@@ -338,3 +338,18 @@ test('seçenekler: kaynak özelliği açıkken sunucu sınırları Stüdyo seçe
     });
   });
 });
+
+test('insan incelemesi: değiştirilen paragraf özgün kaynak atfıyla ilgili kanıt olarak gösterilmez', async () => {
+  await withSourceStack({ gateway: sourceCitingGateway(['B1']) }, async ({ deps }) => {
+    const view = await generate(deps, { ekBilgi: 'Ek bilgi: toplantı 11 Aralık tarihinde yapıldı.' });
+    const belge = structuredClone(view.belge);
+    const section = belge.bolumler[0];
+    section.bloklar[0].parcalar[0].metin = 'Yeni teslim tarihi 15 Aralık olarak belirlendi.';
+    await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    const edited = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const metadata = edited.bolumler.find((item) => item.kimlik === section.kimlik);
+    assert.equal(metadata.ekKaynakAtfi, true);
+    assert.equal(metadata.kanitlar.includes('B1'), false);
+    assert.ok(edited.kanitlar.some(({ kimlik }) => kimlik === 'B1'), 'kaynak paketindeki özgün parça korunur');
+  });
+});

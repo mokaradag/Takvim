@@ -26,7 +26,7 @@ import {
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
 import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
-import { reportSourceLocationLabel, reportSourceRefs, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceRefs, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
   STUDIO_DRAFT_VIEW_SCHEMA,
@@ -789,6 +789,9 @@ function draftView(entry, style, now) {
         ...(original?.one_cikan_tespit?.kanitlar ?? []),
         ...disclosures.flatMap((item) => item.kanitlar)
       ]);
+      const currentSources = new Set(composition?.bolumler.find((item) => item.kimlik === section.kimlik)?.bloklar.flatMap((block) => block.kaynaklar)
+        .filter((ref) => REPORT_SOURCE_REF_PATTERN.test(ref)) ?? []);
+      const hadSource = [...refs].some((ref) => REPORT_SOURCE_REF_PATTERN.test(ref));
       return {
         kimlik: section.kimlik,
         baslik: planSection?.baslik ?? section.kimlik,
@@ -803,7 +806,8 @@ function draftView(entry, style, now) {
           ...(entryItem.kimlik.startsWith('celiski_') ? { yonerge: entryItem.yonerge } : {}),
           kanitlar: [...entryItem.kanitlar]
         })),
-        kanitlar: [...refs]
+        kanitlar: [...new Set([...refs].filter((ref) => !REPORT_SOURCE_REF_PATTERN.test(ref)).concat([...currentSources]))],
+        ...(hadSource ? { ekKaynakAtfi: true } : {})
       };
     }),
     kanitlar: evidenceView(entry.evidencePackage, entry.kaynak?.paket ?? null),

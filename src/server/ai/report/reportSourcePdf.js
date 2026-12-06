@@ -1,8 +1,8 @@
 import 'server-only';
 import { constants as zlibConstants, inflateSync } from 'node:zlib';
 import { REPORT_SOURCE_LIMITS } from '../../../domain/ai/report/reportSources.js';
-import { cleanExtractedText, codePointLength, ReportSourceError, splitLines, yieldToEventLoop } from './reportSourceErrors.js';
-import { standardPdfFontMetrics } from './reportSourcePdfFontMetrics.js';
+import { cleanExtractedText, codePointLength, renderSourceScript, ReportSourceError, splitLines, yieldToEventLoop } from './reportSourceErrors.js';
+import { standardPdfEncoding, standardPdfFontMetrics } from './reportSourcePdfFontMetrics.js';
 
 /**
  * Bilgin Aşama 4I-E1 — metin tabanlı PDF'ten sınırlı metin çıkarımı (harici kitaplık ya da hizmet kullanılmaz).
@@ -368,7 +368,7 @@ function ascii85(data, limit) {
   return Buffer.from(out);
 }
 
-function lzw(data, earlyChange, limit) {
+function lzw(data, earlyChange, limit, checkpoint) {
   const out = [];
   let table = [];
   const reset = () => {
@@ -382,6 +382,7 @@ function lzw(data, earlyChange, limit) {
   let bits = 0;
   let previous = null;
   for (let index = 0; index < data.length; index += 1) {
+    if ((index & 0x0fff) === 0) checkpoint();
     buffer = (buffer << 8) | data[index];
     bits += 8;
     while (bits >= codeLength) {
@@ -398,13 +399,12 @@ function lzw(data, earlyChange, limit) {
       if (code < table.length && table[code]) entry = table[code];
       else if (code === table.length && previous) entry = [...previous, previous[0]];
       else throw new NotDecodable();
+      if (out.length + entry.length > limit) throw tooComplex();
       out.push(...entry);
-      if (out.length > limit) throw tooComplex();
-      if (previous) table.push([...previous, entry[0]]);
+      if (previous && table.length < 4096) table.push([...previous, entry[0]]);
       previous = entry;
       const threshold = table.length + earlyChange;
-      if (threshold >= 4096) codeLength = 12;
-      else if (threshold >= 2048) codeLength = 12;
+      if (threshold >= 2048) codeLength = 12;
       else if (threshold >= 1024) codeLength = 11;
       else if (threshold >= 512) codeLength = 10;
     }
@@ -454,7 +454,7 @@ class PdfDocument {
       try {
         ok = Number.isSafeInteger(offset) && this.readXref(offset, new Set());
       } catch (error) {
-        if (error?.name === 'AbortError' || (error instanceof ReportSourceError && error.code !== 'SOURCE_CORRUPT')) throw error;
+        if (error?.name === 'AbortError' || error instanceof ReportSourceError) throw error;
         ok = false;
       }
     }
@@ -524,7 +524,7 @@ class PdfDocument {
     const index = Array.isArray(stream.dict.get('Index')) ? stream.dict.get('Index') : [0, size];
     const data = this.decode(stream);
     const rowLength = widths[0] + widths[1] + widths[2];
-    if (rowLength === 0) throw corrupt();
+    if (rowLength === 0 || index.length % 2 !== 0) throw corrupt();
     let position = 0;
     const field = (width, fallback) => {
       if (width === 0) return fallback;
@@ -535,14 +535,15 @@ class PdfDocument {
     for (let pair = 0; pair + 1 < index.length; pair += 2) {
       const start = index[pair];
       const count = index[pair + 1];
-      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count) || count < 0 || count > LIMITS.maxObjects) throw corrupt();
-      for (let item = 0; item < count && position + rowLength <= data.length; item += 1) {
+      if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(count) || count < 0
+        || count > LIMITS.maxObjects || !Number.isSafeInteger(start + count) || position + count * rowLength > data.length) throw corrupt();
+      for (let item = 0; item < count; item += 1) {
         const type = field(widths[0], 1);
         const second = field(widths[1], 0);
         const third = field(widths[2], 0);
         const num = start + item;
         const existing = this.entries.get(num);
-        if (existing && (tableOffset === null || existing.tableOffset !== tableOffset)) continue;
+        if (existing && (tableOffset === null || existing.tableOffset !== tableOffset || (type === 0 && existing.type !== 0))) continue;
         if (existing) this.cache.delete(num);
         if (type === 1) this.entries.set(num, { type: 1, offset: second });
         else if (type === 2) this.entries.set(num, { type: 2, stream: second, index: third });
@@ -748,7 +749,7 @@ class PdfDocument {
           break;
         case 'LZWDecode':
         case 'LZW':
-          data = applyPredictor(lzw(data, parms.get('EarlyChange') === 0 ? 0 : 1, remaining()), parms);
+          data = applyPredictor(lzw(data, parms.get('EarlyChange') === 0 ? 0 : 1, remaining(), this.checkpoint), parms);
           break;
         case 'RunLengthDecode':
         case 'RL':
@@ -782,8 +783,8 @@ const ASCII_NAMES = ['space', 'exclam', 'quotedbl', 'numbersign', 'dollar', 'per
 const WIN_ANSI_HIGH = [0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017d, 0,
   0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0, 0x017e, 0x0178];
 const GLYPHS = new Map([
-  ...ASCII_NAMES.map((name, index) => [name, 0x20 + index]),
   ...LATIN1_NAMES.map((name, index) => [name, 0xa0 + index]),
+  ...ASCII_NAMES.map((name, index) => [name, 0x20 + index]),
   ['nbspace', 0xa0], ['sfthyphen', 0xad], ['Gbreve', 0x011e], ['gbreve', 0x011f], ['Idotaccent', 0x0130], ['Idot', 0x0130], ['dotlessi', 0x0131],
   ['Scedilla', 0x015e], ['scedilla', 0x015f], ['Scommaaccent', 0x0218], ['scommaaccent', 0x0219], ['Euro', 0x20ac], ['quotesinglbase', 0x201a],
   ['florin', 0x0192], ['quotedblbase', 0x201e], ['ellipsis', 0x2026], ['dagger', 0x2020], ['daggerdbl', 0x2021], ['circumflex', 0x02c6],
@@ -797,8 +798,8 @@ const LIGATURES = new Map([['fi', 'fi'], ['fl', 'fl'], ['ff', 'ff'], ['ffi', 'ff
 
 function glyphToText(name) {
   if (typeof name !== 'string') return null;
-  if (LIGATURES.has(name)) return LIGATURES.get(name);
   const base = name.split('.')[0];
+  if (LIGATURES.has(base)) return LIGATURES.get(base);
   if (GLYPHS.has(base)) return String.fromCodePoint(GLYPHS.get(base));
   let match = /^uni((?:[0-9A-F]{4})+)$/u.exec(base);
   if (match) return match[1].match(/.{4}/gu).map((hex) => String.fromCharCode(parseInt(hex, 16))).join('').toWellFormed();
@@ -816,18 +817,11 @@ function glyphToText(name) {
 
 function baseEncoding(name) {
   const table = new Array(256).fill(null);
-  if (!name) return table;
+  if (name !== 'WinAnsiEncoding') {
+    standardPdfEncoding(name)?.forEach((glyph, index) => { table[0x20 + index] = glyphToText(glyph); });
+    return table;
+  }
   for (let code = 0x20; code < 0x7f; code += 1) table[code] = String.fromCharCode(code);
-  if (name === 'StandardEncoding') {
-    table[0x27] = '’';
-    table[0x60] = '‘';
-    return table;
-  }
-  if (name === 'MacRomanEncoding') {
-    const decoder = new TextDecoder('macintosh');
-    for (let code = 0x80; code <= 0xff; code += 1) table[code] = decoder.decode(Uint8Array.of(code));
-    return table;
-  }
   // WinAnsiEncoding (varsayılan): Windows-1252.
   WIN_ANSI_HIGH.forEach((code, index) => { if (code) table[0x80 + index] = String.fromCharCode(code); });
   for (let code = 0xa0; code <= 0xff; code += 1) table[code] = String.fromCharCode(code);
@@ -846,10 +840,10 @@ function codeOf(bytes) {
   return value;
 }
 
-function parseToUnicode(data) {
-  const maps = new Map();
-  const spaces = [];
-  let entries = 0;
+const isCMapCode = (bytes) => Buffer.isBuffer(bytes) && bytes.length >= 1 && bytes.length <= 4;
+const isCMapText = (bytes) => Buffer.isBuffer(bytes) && bytes.length >= 2 && bytes.length <= 512 && bytes.length % 2 === 0;
+
+function parseToUnicode(data, checkpoint, { maps = new Map(), spaces = [], entries = 0 } = {}) {
   const put = (length, code, text) => {
     entries += 1;
     if (entries > LIMITS.maxCMapEntries) throw tooComplex();
@@ -858,36 +852,41 @@ function parseToUnicode(data) {
   };
   const lexer = new Lexer(data);
   const operands = [];
+  let tokens = 0;
   for (;;) {
+    if ((tokens++ & 0x0fff) === 0) checkpoint();
     const token = lexer.next();
     if (token.t === 'eof') break;
     if (token.t === 'kw') {
       if (token.v === 'endcodespacerange') {
         for (let index = 0; index + 1 < operands.length; index += 2) {
-          if (Buffer.isBuffer(operands[index]) && Buffer.isBuffer(operands[index + 1])) {
-            spaces.push({ length: operands[index].length, low: codeOf(operands[index]), high: codeOf(operands[index + 1]) });
-          }
+          const low = operands[index];
+          const high = operands[index + 1];
+          if (!isCMapCode(low) || !isCMapCode(high) || low.length !== high.length || low.some((byte, i) => byte > high[i])) continue;
+          if (spaces.length >= 256) throw tooComplex();
+          spaces.push({ length: low.length, low, high });
         }
       } else if (token.v === 'endbfchar') {
         for (let index = 0; index + 1 < operands.length; index += 2) {
           const source = operands[index];
           const target = operands[index + 1];
-          if (!Buffer.isBuffer(source)) continue;
-          const text = Buffer.isBuffer(target) ? utf16be(target) : glyphToText(target instanceof PdfName ? target.v : null);
+          if (!isCMapCode(source)) continue;
+          const text = isCMapText(target) ? utf16be(target) : glyphToText(target instanceof PdfName ? target.v : null);
           if (text !== null) put(source.length, codeOf(source), text);
         }
       } else if (token.v === 'endbfrange') {
         for (let index = 0; index + 2 < operands.length; index += 3) {
           const [low, high, target] = operands.slice(index, index + 3);
-          if (!Buffer.isBuffer(low) || !Buffer.isBuffer(high)) continue;
+          if (!isCMapCode(low) || !isCMapCode(high) || low.length !== high.length) continue;
           const start = codeOf(low);
           const end = codeOf(high);
-          if (end < start || end - start > 65535) continue;
+          if (end < start || end - start > 65535 || (!Array.isArray(target) && !isCMapText(target))) continue;
           for (let code = start; code <= end; code += 1) {
+            if (((code - start) & 0x0fff) === 0) checkpoint();
             if (Array.isArray(target)) {
               const item = target[code - start];
-              if (Buffer.isBuffer(item)) put(low.length, code, utf16be(item));
-            } else if (Buffer.isBuffer(target) && target.length >= 2) {
+              if (isCMapText(item)) put(low.length, code, utf16be(item));
+            } else {
               const shifted = Buffer.from(target);
               let carry = code - start;
               for (let byte = shifted.length - 1; byte >= 0 && carry > 0; byte -= 1) {
@@ -908,7 +907,15 @@ function parseToUnicode(data) {
     else if (token.t === 'name') operands.push(new PdfName(token.v));
     else if (token.t === 'num') operands.push(token.v);
   }
-  return { maps, spaces };
+  return { maps, spaces, entries };
+}
+
+function readToUnicode(doc, stream, visited = new Set()) {
+  if (visited.has(stream) || visited.size >= LIMITS.maxFormDepth) throw corrupt();
+  visited.add(stream);
+  const parent = doc.resolve(stream.dict.get('UseCMap'));
+  const base = parent instanceof PdfStream ? readToUnicode(doc, parent, visited) : undefined;
+  return parseToUnicode(doc.decode(stream), doc.checkpoint, base);
 }
 
 class PdfFont {
@@ -919,7 +926,7 @@ class PdfFont {
     const unicodeStream = doc.resolve(fontDict.get('ToUnicode'));
     if (unicodeStream instanceof PdfStream) {
       try {
-        this.toUnicode = parseToUnicode(doc.decode(unicodeStream));
+        this.toUnicode = readToUnicode(doc, unicodeStream);
       } catch (error) {
         if (!(error instanceof NotDecodable)) throw error;
       }
@@ -934,15 +941,25 @@ class PdfFont {
         this.defaultWidth = typeof descendant.get('DW') === 'number' ? descendant.get('DW') : 1000;
         const list = doc.resolve(descendant.get('W'));
         if (Array.isArray(list)) {
+          let assigned = 0;
           for (let index = 0; index < list.length && this.widths.size < 65536;) {
+            if ((index & 0x0fff) < 3) doc.checkpoint();
             const first = doc.resolve(list[index]);
             const second = doc.resolve(list[index + 1]);
             if (Array.isArray(second)) {
-              second.forEach((width, offset) => this.widths.set(first + offset, doc.resolve(width)));
+              if (Number.isInteger(first) && first >= 0 && first <= 65535 && second.length <= 65536 - first) {
+                assigned += second.length;
+                if (assigned > 65536) throw tooComplex();
+                second.forEach((width, offset) => this.widths.set(first + offset, doc.resolve(width)));
+              }
               index += 2;
             } else {
               const width = doc.resolve(list[index + 2]);
-              for (let code = first; code <= second && code - first < 65536; code += 1) this.widths.set(code, width);
+              if (Number.isInteger(first) && Number.isInteger(second) && first >= 0 && first <= second && second <= 65535) {
+                assigned += second - first + 1;
+                if (assigned > 65536) throw tooComplex();
+                for (let code = first; code <= second; code += 1) this.widths.set(code, width);
+              }
               index += 3;
             }
           }
@@ -1003,8 +1020,8 @@ class PdfFont {
       if (this.composite && spaces.length) {
         length = 0;
         for (let candidate = 1; candidate <= 4 && index + candidate <= bytes.length && !length; candidate += 1) {
-          const code = codeOf(bytes.subarray(index, index + candidate));
-          if (spaces.some((space) => space.length === candidate && code >= space.low && code <= space.high)) length = candidate;
+          if (spaces.some((space) => space.length === candidate
+            && space.low.every((byte, offset) => bytes[index + offset] >= byte && bytes[index + offset] <= space.high[offset]))) length = candidate;
         }
         if (!length) length = Math.min(2, bytes.length - index);
       }
@@ -1041,15 +1058,41 @@ function composeMatrices(outer, inner) {
   ];
 }
 
-function skipInlineImage(lexer) {
-  // BI … ID <ikili veri> EI: veri, ayraçla çevrili "EI" belirtecine kadar atlanır.
+function skipInlineImage(lexer, doc, resources) {
+  const entries = new Map();
   for (;;) {
     const token = lexer.next();
     if (token.t === 'eof') return;
     if (token.t === 'kw' && token.v === 'ID') break;
+    if (token.t !== 'name') throw new NotDecodable();
+    entries.set(token.v, parseObject(lexer));
   }
   const { buf } = lexer;
   let position = lexer.pos + 1;
+  if (buf[lexer.pos] === 0x0d && buf[position] === 0x0a) position += 1;
+  const get = (short, full) => entries.get(short) ?? entries.get(full);
+  if (!get('F', 'Filter')) {
+    const width = get('W', 'Width');
+    const height = get('H', 'Height');
+    const mask = get('IM', 'ImageMask') === true;
+    const bits = mask ? 1 : get('BPC', 'BitsPerComponent');
+    const colorSpace = get('CS', 'ColorSpace');
+    const colorName = nameOf(colorSpace);
+    const alias = colorName && doc.resolve(doc.dict(resources?.get('ColorSpace'))?.get(colorName));
+    const color = alias ?? colorSpace;
+    const name = nameOf(Array.isArray(color) ? color[0] : color);
+    const components = mask || ['G', 'DeviceGray', 'CalGray', 'I', 'Indexed', 'Separation'].includes(name) ? 1
+      : ['RGB', 'DeviceRGB', 'CalRGB', 'Lab'].includes(name) ? 3 : ['CMYK', 'DeviceCMYK'].includes(name) ? 4 : 0;
+    if (components && Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0 && [1, 2, 4, 8, 16].includes(bits)) {
+      const length = Math.ceil(width * components * bits / 8) * height;
+      if (!Number.isSafeInteger(length) || length > lexer.end - position) throw new NotDecodable();
+      lexer.pos = position + length;
+      const end = lexer.next();
+      if (end.t !== 'kw' || end.v !== 'EI') throw new NotDecodable();
+      return;
+    }
+    throw new NotDecodable();
+  }
   while (position + 1 < lexer.end) {
     if (buf[position] === 0x45 && buf[position + 1] === 0x49 && isWhite(buf[position - 1]) && (position + 2 >= lexer.end || isWhite(buf[position + 2]))) {
       lexer.pos = position + 2;
@@ -1060,16 +1103,45 @@ function skipInlineImage(lexer) {
   lexer.pos = lexer.end;
 }
 
+function visibleLayers(doc, catalog) {
+  const properties = doc.dict(catalog.get('OCProperties'));
+  const defaults = doc.dict(properties?.get('D'));
+  const base = nameOf(defaults?.get('BaseState'));
+  const changes = new Map();
+  for (const [key, visible] of [['ON', true], ['OFF', false]]) {
+    const values = doc.resolve(defaults?.get(key));
+    if (Array.isArray(values)) for (const item of values) {
+      const layer = doc.dict(item);
+      if (layer) changes.set(layer, visible);
+    }
+  }
+  return (value) => {
+    const layer = doc.dict(value);
+    if (nameOf(layer?.get('Type')) !== 'OCG' || !defaults) return null;
+    return changes.get(layer) ?? (base === 'Unchanged' ? null : base !== 'OFF');
+  };
+}
+
+function actualText(bytes) {
+  if (!Buffer.isBuffer(bytes)) return null;
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return utf16be(bytes.subarray(2));
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return bytes.subarray(3).toString('utf8');
+  return bytes.latin1Slice();
+}
+
 class PageReader {
-  constructor(doc, state, budget) {
+  constructor(doc, state, crop) {
     this.doc = doc;
     this.state = state;
-    this.budget = budget;
+    this.crop = crop;
     this.parts = [];
     this.forms = 0;
     this.skippedForms = 0;
     this.pendingChars = 0;
     this.textEnd = null;
+    this.previousDraw = null;
+    this.layerUncertain = false;
+    this.overflow = null;
   }
 
   font(resources, name) {
@@ -1099,16 +1171,37 @@ class PageReader {
     if (this.pendingChars < 1024) return;
     this.state.checkpoint();
     const cleaned = cleanExtractedText(this.parts.join('').replace(/[^\S\n]+/gu, ' '), false);
-    this.budget.check(codePointLength(cleaned.trim()));
-    this.parts = [cleaned];
+    const length = codePointLength(cleaned.trim());
+    if (this.overflow || length > REPORT_SOURCE_LIMITS.maxExtractedChars) {
+      const { visible, bad } = textQuality(cleaned);
+      this.overflow ??= { visible: 0, bad: 0 };
+      this.overflow.visible += visible;
+      this.overflow.bad += bad;
+      this.parts = [];
+    } else {
+      this.parts = [cleaned];
+    }
     this.pendingChars = 0;
+  }
+
+  finish(budget) {
+    const text = cleanExtractedText(this.parts.join('').replace(/[^\S\n]+/gu, ' '));
+    if (!this.overflow) return text;
+    const { visible, bad } = textQuality(text);
+    const total = this.overflow.visible + visible;
+    if ((this.overflow.bad + bad) / total <= LIMITS.unreadableRatio) {
+      // Metin tamponu sınırlıdır. Okunabilirlik bütün sayfada belirlendikten sonra belge sınırı uygulanır.
+      budget.check(Math.max(total, REPORT_SOURCE_LIMITS.maxExtractedChars + 1));
+    }
+    return '';
   }
 
   run(data, resources, depth, inherited = {}) {
     const lexer = new Lexer(data);
     const operands = [];
     const savedStates = [];
-    let { font = null, size = 1, leading = 0, ctm = IDENTITY_MATRIX, characterSpace = 0, wordSpace = 0, horizontalScale = 1 } = inherited;
+    const marked = [];
+    let { font = null, size = 1, leading = 0, ctm = IDENTITY_MATRIX, characterSpace = 0, wordSpace = 0, horizontalScale = 1, rise = 0, replacement = null } = inherited;
     let matrix = IDENTITY_MATRIX;
     let line = IDENTITY_MATRIX;
     const moveTo = (next) => {
@@ -1123,25 +1216,50 @@ class PageReader {
       }
       const [a, b, c, d, x, y] = composeMatrices(ctm, matrix);
       const scale = Math.hypot(a, b);
-      if (this.textEnd && scale > 0) {
-        // Satır ve sözcük aralıkları, sayfa uzayındaki metin doğrultusuna göre ölçülür.
-        const direction = horizontalScale < 0 ? -1 : 1;
-        const alongX = direction * a / scale;
-        const alongY = direction * b / scale;
-        const dx = x - this.textEnd.x;
-        const dy = y - this.textEnd.y;
-        const lineHeight = Math.abs(size * (d * alongX - c * alongY));
-        if (Math.abs(dy * alongX - dx * alongY) > Math.max(1, lineHeight * 0.4)) this.newline();
-        else if (dx * alongX + dy * alongY > Math.abs(size * horizontalScale) * scale * 0.15) this.space();
-      }
+      const drawn = this.previousDraw;
+      const sameDraw = drawn && font === drawn.font && size === drawn.size && rise === drawn.rise && a === drawn.a && b === drawn.b
+        && Math.abs(x - drawn.x) <= 0.25 && Math.abs(y - drawn.y) <= 0.25 && bytes.equals(drawn.bytes);
+      const hidden = marked.some((entry) => entry.hidden);
+      const actual = replacement ?? marked.find((entry) => entry.text !== null);
+      const [left, bottom, right, top] = this.crop ?? [-Infinity, -Infinity, Infinity, Infinity];
+      let emitted = false;
       let advance = 0;
       for (const glyph of font.decode(bytes)) {
-        this.append(glyph.text);
-        advance += (glyph.width / 1000) * size + characterSpace + (glyph.spaceCode ? wordSpace : 0);
+        const step = ((glyph.width / 1000) * size + characterSpace + (glyph.spaceCode ? wordSpace : 0)) * horizontalScale;
+        const gx = x + advance * a + rise * c;
+        const gy = y + advance * b + rise * d;
+        advance += step;
+        if (hidden || sameDraw || gx < left || gx > right || gy < bottom || gy > top) continue;
+        if (!emitted && this.textEnd && scale > 0) {
+          // Satır ve sözcük aralıkları, sayfa uzayındaki metin doğrultusuna göre ölçülür.
+          const direction = size * horizontalScale < 0 ? -1 : 1;
+          const alongX = direction * a / scale;
+          const alongY = direction * b / scale;
+          const dx = gx - rise * c - this.textEnd.x;
+          const dy = gy - rise * d - this.textEnd.y;
+          const lineHeight = Math.abs(size * (d * alongX - c * alongY));
+          if (Math.abs(dy * alongX - dx * alongY) > Math.max(1, lineHeight * 0.4)) this.newline();
+          else {
+            const gap = dx * alongX + dy * alongY;
+            const startGap = (gx - rise * c - this.textEnd.startX) * alongX + (gy - rise * d - this.textEnd.startY) * alongY;
+            const threshold = Math.abs(size * horizontalScale) * scale * 0.15;
+            if (gap > threshold || startGap < -threshold) this.space();
+          }
+        }
+        if (actual) {
+          if (!actual.used) this.append(actual.text);
+          actual.used = true;
+        } else {
+          const script = rise ? (rise > 0 ? 'superscript' : 'subscript') : null;
+          this.append(renderSourceScript(glyph.text, script));
+        }
+        emitted = true;
       }
-      advance *= horizontalScale;
       matrix = [matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] + advance * matrix[0], matrix[5] + advance * matrix[1]];
-      this.textEnd = { x: x + advance * a, y: y + advance * b };
+      if (emitted) {
+        this.previousDraw = { font, size, rise, a, b, x, y, bytes };
+        this.textEnd = { x: x + advance * a, y: y + advance * b, startX: x, startY: y };
+      }
     };
     for (;;) {
       this.state.tokens += 1;
@@ -1163,10 +1281,10 @@ class PageReader {
           break;
         case 'q':
           if (savedStates.length >= LIMITS.maxDepth) throw tooComplex();
-          savedStates.push({ font, size, leading, ctm, characterSpace, wordSpace, horizontalScale });
+          savedStates.push({ font, size, leading, ctm, characterSpace, wordSpace, horizontalScale, rise });
           break;
         case 'Q':
-          if (savedStates.length) ({ font, size, leading, ctm, characterSpace, wordSpace, horizontalScale } = savedStates.pop());
+          if (savedStates.length) ({ font, size, leading, ctm, characterSpace, wordSpace, horizontalScale, rise } = savedStates.pop());
           break;
         case 'cm':
           if (isTransformMatrix(operands)) ctm = composeMatrices(ctm, operands);
@@ -1183,6 +1301,9 @@ class PageReader {
           break;
         case 'Tz':
           horizontalScale = number(0) / 100;
+          break;
+        case 'Ts':
+          rise = number(0);
           break;
         case 'TL':
           leading = number(0);
@@ -1223,12 +1344,26 @@ class PageReader {
               if (typeof item === 'number') {
                 const advance = (item / 1000) * size * horizontalScale;
                 matrix = [matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] - advance * matrix[0], matrix[5] - advance * matrix[1]];
-                if (item < -180) this.space();
               } else show(item);
             }
           }
           break;
+        case 'BMC':
+        case 'BDC': {
+          if (marked.length >= LIMITS.maxDepth) throw tooComplex();
+          const named = nameOf(operands[1]);
+          const property = named ? this.doc.dict(resources?.get('Properties'))?.get(named) : operands[1];
+          const text = actualText(this.doc.dict(property)?.get('ActualText'));
+          const layer = nameOf(operands[0]) === 'OC' ? this.state.layerVisibility(property) : true;
+          if (layer === null) this.layerUncertain = true;
+          marked.push({ text, hidden: layer !== true, used: false });
+          break;
+        }
+        case 'EMC':
+          marked.pop();
+          break;
         case 'Do': {
+          if (marked.some((entry) => entry.hidden)) break;
           const name = operands[0] instanceof PdfName ? operands[0].v : null;
           const object = name ? this.doc.resolve(this.doc.dict(resources?.get('XObject'))?.get(name)) : null;
           if (!(object instanceof PdfStream)) {
@@ -1236,6 +1371,11 @@ class PageReader {
             break;
           }
           const subtype = nameOf(object.dict.get('Subtype'));
+          if (object.dict.has('OC')) {
+            const layer = this.state.layerVisibility(object.dict.get('OC'));
+            if (layer === null) this.layerUncertain = true;
+            if (layer !== true) break;
+          }
           if (subtype === 'Image') this.state.images += 1;
           else if (subtype === 'Form') {
             if (depth >= LIMITS.maxFormDepth || this.forms >= LIMITS.maxFormsPerPage) throw tooComplex();
@@ -1244,7 +1384,8 @@ class PageReader {
               const formMatrix = this.doc.resolve(object.dict.get('Matrix'));
               const formCtm = isTransformMatrix(formMatrix) ? composeMatrices(ctm, formMatrix) : ctm;
               this.run(this.doc.decode(object), this.doc.dict(object.dict.get('Resources')) ?? resources, depth + 1,
-                { font, size, leading, ctm: formCtm, characterSpace, wordSpace, horizontalScale });
+                { font, size, leading, ctm: formCtm, characterSpace, wordSpace, horizontalScale, rise,
+                  replacement: replacement ?? marked.find((entry) => entry.text !== null) });
             } catch (error) {
               if (!(error instanceof NotDecodable)) throw error;
               this.skippedForms += 1;
@@ -1253,8 +1394,12 @@ class PageReader {
           break;
         }
         case 'BI':
+          if (marked.some((entry) => entry.hidden)) {
+            skipInlineImage(lexer, this.doc, resources);
+            break;
+          }
           this.state.images += 1;
-          skipInlineImage(lexer);
+          skipInlineImage(lexer, this.doc, resources);
           break;
         default:
           break;
@@ -1265,7 +1410,7 @@ class PageReader {
 }
 
 /** Sayfa metninin okunabilirliği: harf/rakam dışı ikame, denetim ve özel kullanım alanı karakterlerinin oranı. */
-function readable(text) {
+function textQuality(text) {
   let visible = 0;
   let bad = 0;
   for (const char of text) {
@@ -1274,17 +1419,33 @@ function readable(text) {
     const code = char.codePointAt(0);
     if (code === 0xfffd || code < 0x20 || (code >= 0xe000 && code <= 0xf8ff) || (code >= 0xf0000)) bad += 1;
   }
-  return { readable: visible > 0 && bad / visible <= LIMITS.unreadableRatio, partial: bad > 0 };
+  return { visible, bad };
 }
 
 /**
  * @param {Buffer} buffer - PDF baytları.
  * @param {{ checkpoint: Function, budget: { add: Function }, pagesLeft: number }} context - Bağlam.
  */
-export async function extractPdfSource(buffer, { checkpoint, budget, pagesLeft }) {
+export async function extractPdfSource(buffer, context) {
+  try {
+    return await extractPdfDocument(buffer, context);
+  } catch (error) {
+    if (error instanceof NotDecodable) throw corrupt();
+    throw error;
+  }
+}
+
+async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
   const headerAt = buffer.subarray(0, 1024).indexOf('%PDF-', 0, 'latin1');
   if (headerAt < 0) throw new ReportSourceError('SOURCE_TYPE_MISMATCH');
-  const doc = new PdfDocument(buffer, checkpoint);
+  let bytes = buffer;
+  if (headerAt > 0) {
+    const offset = Number(/startxref\s+(\d+)\s+%%EOF\s*$/u.exec(buffer.latin1Slice(Math.max(0, buffer.length - 4096)))?.[1]);
+    const sectionAt = (position) => /^(?:xref\b|\d+\s+\d+\s+obj\b)/u.test(buffer.latin1Slice(position, Math.min(position + 64, buffer.length)));
+    if (Number.isSafeInteger(offset) && offset > 0 && offset + headerAt < buffer.length
+      && !sectionAt(offset) && sectionAt(offset + headerAt)) bytes = buffer.subarray(headerAt);
+  }
+  const doc = new PdfDocument(bytes, checkpoint);
   try {
     doc.load();
   } catch (error) {
@@ -1300,64 +1461,91 @@ export async function extractPdfSource(buffer, { checkpoint, budget, pagesLeft }
   const visited = new Set();
   const declared = doc.resolve(root.get('Count'));
   const limit = Math.min(pagesLeft, REPORT_SOURCE_LIMITS.maxPdfPages);
+  const box = (value, fallback) => {
+    const rectangle = doc.resolve(value);
+    if (!Array.isArray(rectangle) || rectangle.length !== 4 || !rectangle.every(Number.isFinite)) return fallback;
+    return [Math.min(rectangle[0], rectangle[2]), Math.min(rectangle[1], rectangle[3]), Math.max(rectangle[0], rectangle[2]), Math.max(rectangle[1], rectangle[3])];
+  };
   const walk = (node, inherited, depth) => {
     if (depth > LIMITS.maxDepth || visited.has(node)) throw corrupt();
     visited.add(node);
-    const resources = node.has('Resources') ? doc.dict(node.get('Resources')) : inherited;
+    const attributes = {
+      resources: node.has('Resources') ? doc.dict(node.get('Resources')) : inherited.resources,
+      media: box(node.get('MediaBox'), inherited.media),
+      crop: box(node.get('CropBox'), inherited.crop)
+    };
     const kids = doc.resolve(node.get('Kids'));
     if (Array.isArray(kids) && nameOf(node.get('Type')) !== 'Page') {
       for (const kid of kids) {
         const child = doc.dict(kid);
         if (!child) throw corrupt();
-        walk(child, resources, depth + 1);
+        walk(child, attributes, depth + 1);
       }
       return;
     }
-    pages.push({ node, resources });
+    const { resources, media, crop } = attributes;
+    const visible = crop && media
+      ? [Math.max(crop[0], media[0]), Math.max(crop[1], media[1]), Math.min(crop[2], media[2]), Math.min(crop[3], media[3])]
+      : crop;
+    pages.push({ node, resources, crop: visible });
     if (pages.length > limit) {
       throw new ReportSourceError('SOURCE_PAGE_LIMIT', { sayfa: Number.isSafeInteger(declared) && declared > pages.length ? declared : pages.length, kalan: pagesLeft });
     }
   };
   try {
-    walk(root, null, 0);
+    walk(root, {}, 0);
   } catch (error) {
-    if (error instanceof ReportSourceError) throw error;
+    if (error instanceof ReportSourceError || error?.name === 'AbortError') throw error;
     throw corrupt();
   }
   if (!pages.length) throw corrupt();
-  const state = { tokens: 0, images: 0, fontCache: new Map(), checkpoint };
+  const state = { tokens: 0, images: 0, fontCache: new Map(), checkpoint, layerVisibility: visibleLayers(doc, catalog) };
   const sections = [];
   let readablePages = 0;
   let partialPages = 0;
+  let uncertainLayers = false;
   let skippedForms = 0;
-  let extras = Boolean(catalog.get('AcroForm')) || Boolean(doc.dict(catalog.get('Names'))?.get('EmbeddedFiles'));
+  const hasExtras = (check) => {
+    try {
+      return Boolean(check());
+    } catch (error) {
+      if (!(error instanceof NotDecodable)) throw error;
+      return true;
+    }
+  };
+  let extras = Boolean(catalog.get('AcroForm')) || hasExtras(() => doc.dict(catalog.get('Names'))?.get('EmbeddedFiles'));
   for (const [index, page] of pages.entries()) {
     checkpoint();
-    const reader = new PageReader(doc, state, budget);
+    const reader = new PageReader(doc, state, page.crop);
+    const imagesBefore = state.images;
+    let decoded = false;
     try {
       const contents = doc.resolve(page.node.get('Contents'));
       const streams = (Array.isArray(contents) ? contents.map((item) => doc.resolve(item)) : [contents]).filter((item) => item instanceof PdfStream);
       const data = Buffer.concat(streams.flatMap((stream) => [doc.decode(stream), Buffer.from('\n')]));
       reader.run(data, page.resources, 0);
+      decoded = true;
     } catch (error) {
       if (error instanceof ReportSourceError || error?.name === 'AbortError') throw error;
       // Çözülemeyen içerik akışı yalnızca o sayfayı okunamaz kılar.
-      reader.parts = [];
     }
-    const annotations = doc.resolve(page.node.get('Annots'));
-    if (Array.isArray(annotations) && annotations.some((item) => {
-      const subtype = nameOf(doc.dict(item)?.get('Subtype'));
-      return subtype && subtype !== 'Link';
-    })) extras = true;
+    extras ||= hasExtras(() => {
+      const annotations = doc.resolve(page.node.get('Annots'));
+      return Array.isArray(annotations) && annotations.some((item) => {
+        const subtype = nameOf(doc.dict(item)?.get('Subtype'));
+        return subtype && subtype !== 'Link';
+      });
+    });
     skippedForms += reader.skippedForms;
-    const text = cleanExtractedText(reader.parts.join('').replace(/[^\S\n]+/gu, ' '));
-    const quality = readable(text);
-    if (!quality.readable) {
+    uncertainLayers ||= reader.layerUncertain;
+    const text = decoded ? reader.finish(budget) : '';
+    const { visible, bad } = textQuality(text);
+    if (!visible || bad / visible > LIMITS.unreadableRatio) {
       await yieldToEventLoop();
       continue;
     }
     readablePages += 1;
-    if (quality.partial) partialPages += 1;
+    if (bad || (state.images > imagesBefore && /^\p{Nd}+$/u.test(text))) partialPages += 1;
     const pageNumber = index + 1;
     const lines = text.split('\n').filter((lineText) => lineText.trim()).map((lineText) => ({ text: lineText }));
     for (const group of splitLines(lines, REPORT_SOURCE_LIMITS.maxChunkChars)) {
@@ -1373,6 +1561,7 @@ export async function extractPdfSource(buffer, { checkpoint, budget, pagesLeft }
   const unreadable = pages.length - readablePages;
   if (unreadable) warnings.push({ kod: 'okunamayan_sayfa', sayi: unreadable });
   if (partialPages) warnings.push({ kod: 'pdf_kismi_metin', sayi: partialPages });
+  if (uncertainLayers) warnings.push({ kod: 'pdf_katman_islenmedi' });
   if (skippedForms) warnings.push({ kod: 'pdf_form_islenmedi', sayi: skippedForms });
   if (state.images) warnings.push({ kod: 'gorsel_islenmedi', sayi: state.images });
   if (extras) warnings.push({ kod: 'pdf_ek_icerik_islenmedi' });

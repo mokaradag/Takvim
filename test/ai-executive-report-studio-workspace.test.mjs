@@ -888,3 +888,14 @@ test('geçmiş reddedilen kaydı açıklar ve geri yüklenen en eski sürüm kal
     window.matchMedia = matchMedia;
   }
 });
+
+test('kaynak seçimi: yeniden açılan taslakta ek bilgi veya belge değişikliği ayırt edilir', async () => {
+  const { studioSourceRequest, studioSourcesDiffer } = await import('../src/features/ai/reports/executive/studioModel.js');
+  const selected = { oturum: 'kaynak-oturumu', belgeSayisi: 1, belgeKimlikleri: ['Y1'], ekBilgi: '' };
+  const bound = { oturum: selected.oturum, ekBilgi: true, belgeler: [{ kimlik: 'Y1' }] };
+  assert.equal(studioSourcesDiffer(selected, bound, null), false);
+  assert.equal(studioSourcesDiffer({ ...selected, ekBilgi: 'Yeni karar', ekBilgiDegisti: true }, bound, null), true);
+  assert.equal(studioSourcesDiffer({ ...selected, ekBilgi: '  Aynı karar  ' }, bound, 'Aynı karar'), false);
+  assert.equal(studioSourcesDiffer({ ...selected, belgeKimlikleri: ['Y2'] }, bound, null), true);
+  assert.deepEqual(studioSourceRequest(selected), { oturum: selected.oturum, belgeKimlikleri: ['Y1'] });
+});

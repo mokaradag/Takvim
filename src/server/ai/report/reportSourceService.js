@@ -268,7 +268,7 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
       }
     });
     // Birikimli bütçe çıkarıcıdan bağımsız olarak burada yeniden denetlenir (merkezî sınır; kırpma yoktur).
-    requireWithinBudget(used, usage);
+    requireWithinBudget(usageOf(session), usage);
     combined.throwIfAborted();
     requireSources(deps);
     const now = deps.now().getTime();
@@ -287,6 +287,12 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
     });
     session.sonrakiBelge += 1;
     savedAt = now;
+  } catch (error) {
+    if (!signal?.aborted) {
+      requireSources(deps);
+      lookupSession(session.id, sicil, deps.now().getTime());
+    }
+    throw error;
   } finally {
     if (parseSlot) releaseSourceParse();
     releaseSourceProcessing(session, controller);
@@ -308,6 +314,7 @@ export async function deleteReportSource({ sessionId, body = null, deps: overrid
     throw new ReportSourceError('SOURCE_INVALID_REQUEST');
   }
   const session = lookupSession(sessionId, sicil, now);
+  if (session.isleniyor) throw new ReportSourceError('SOURCE_BUSY');
   if (!removeSourceDocument(session, body.belge, now)) throw new ReportSourceError('SOURCE_DOCUMENT_NOT_FOUND');
   return { silindi: true, kaynakOturumu: sessionView(session, now) };
 }
@@ -324,10 +331,15 @@ export { reportSourcePackageDigest as reportSourceDigest };
 export function resolveGenerationSources({ raw, sicil, now, deps: overrides = null }) {
   if (raw === undefined || raw === null) return null;
   const deps = withDeps(overrides);
-  if (!isPlainObject(raw) || Object.keys(raw).some((key) => !['oturum', 'ekBilgi'].includes(key))) throw new ReportSourceError('SOURCE_INVALID_REQUEST');
+  if (!isPlainObject(raw) || Object.keys(raw).some((key) => !['oturum', 'ekBilgi', 'belgeKimlikleri'].includes(key))) throw new ReportSourceError('SOURCE_INVALID_REQUEST');
   const note = normalizeReportSourceNote(raw.ekBilgi);
   if (!note.ok) throw new ReportSourceError('SOURCE_NOTE_INVALID', { neden: note.reason });
   const hasSession = raw.oturum !== undefined && raw.oturum !== null;
+  const expected = raw.belgeKimlikleri;
+  if (expected !== undefined && (!hasSession || !Array.isArray(expected) || expected.length > REPORT_SOURCE_LIMITS.maxDocuments
+    || expected.some((id) => typeof id !== 'string' || !/^Y[1-9]\d{0,2}$/u.test(id)) || new Set(expected).size !== expected.length)) {
+    throw new ReportSourceError('SOURCE_INVALID_REQUEST');
+  }
   if (!note.value && !hasSession) return null;
   requireSources(deps);
   let session = null;
@@ -335,6 +347,9 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
     if (typeof raw.oturum !== 'string') throw new ReportSourceError('SOURCE_INVALID_REQUEST');
     session = lookupSession(raw.oturum, sicil, now);
     if (session.isleniyor) throw new ReportSourceError('SOURCE_BUSY');
+    if (expected && (expected.length !== session.belgeler.length || session.belgeler.some(({ kimlik }) => !expected.includes(kimlik)))) {
+      throw new ReportSourceError('SOURCE_SELECTION_CHANGED');
+    }
   }
   const documents = session ? session.belgeler.map((document) => ({ kimlik: document.kimlik, ad: document.ad, extraction: document.extraction })) : [];
   if (!note.value && !documents.length) return null;

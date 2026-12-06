@@ -229,7 +229,8 @@ test('DOCX: stil katmanları, güncel paragraf özellikleri ve tablo sütunları
   assert.doesNotMatch(textOf(result), /çıkarılmayan metin|Silinen satır|İç satır|Alt bilgi/u);
   assert.equal(result.extraction.ozet.baslik, 1);
   assert.deepEqual(result.extraction.uyarilar.map(({ kod }) => kod), [
-    'gizli_metin_dislandi', 'silinen_metin_dislandi', 'docx_ic_tablo_islenmedi', 'docx_aktarilan_icerik_islenmedi', 'docx_simge_islenmedi', 'ek_parcalar_islenmedi'
+    'gizli_metin_dislandi', 'silinen_metin_dislandi', 'docx_ic_tablo_islenmedi', 'docx_aktarilan_icerik_islenmedi',
+    'docx_simge_islenmedi', 'docx_liste_numarasi_islenmedi', 'ek_parcalar_islenmedi'
   ]);
 });
 
@@ -349,4 +350,158 @@ test('PDF: standart glif genişliği, Differences ve yazı tipi tanımlayıcıs�
   } }), 'pdf');
   assert.equal(textOf(result), '12345678\n4256\nW2\n213\n1234\n12 34');
   assert.deepEqual(result.extraction.uyarilar, []);
+});
+
+test('PDF: standart ve MacRoman kodları ile glif varyantları kaynak metnini korur', async () => {
+  const result = await extract(minimalPdf([
+    { akis: 'BT /Std 12 Tf 72 720 Td <41A3AE492D> Tj /Mac 12 Tf <20DB> Tj /Diff 12 Tf <202122> Tj ET' }
+  ], { fonts: {
+    Std: '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    Mac: '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /MacRomanEncoding >>',
+    Diff: '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [33 /hyphen /fi.alt] >> >>'
+  } }), 'pdf');
+  assert.equal(textOf(result), 'A£fiI- ¤ -fi');
+});
+
+test('PDF: kırpma, katman görünürlüğü, metin karşılığı ve üst simge birlikte korunur', async () => {
+  const pdf = minimalPdf([{
+    akis: [
+      'BT /F1 12 Tf 72 450 Td (Kapsam disinda) Tj ET',
+      'BT /F1 12 Tf 72 710 Td (10) Tj 3 Ts (6) Tj ET',
+      '/Span << /ActualText <FEFF01300020004F006E00610079> >> BDC BT /F1 12 Tf 72 680 Td (Degistir) Tj ET EMC',
+      '/OC /Katman BDC BT /F1 12 Tf 72 650 Td (Kapali katman) Tj ET EMC'
+    ].join(' '),
+    ek: ' /CropBox [0 500 612 792]', kaynaklar: '/Properties << /Katman 5 0 R >>'
+  }], {
+    extraObjects: ['<< /Type /OCG /Name (Alternatif) >>'],
+    catalogExtra: '/OCProperties << /OCGs [5 0 R] /D << /BaseState /ON /OFF [5 0 R] >> >>'
+  });
+  assert.equal(textOf(await extract(pdf, 'pdf')), '10⁶\nİ Onay');
+});
+
+test('PDF: ters çizim, yinelenen baskı ve net TJ boşluğu birbirinden ayrılır', async () => {
+  const result = await extract(minimalPdf([{
+    akis: 'BT /F1 12 Tf 1 0 0 1 330 710 Tm (1200) Tj 1 0 0 1 72 710 Tm (Tutar:) Tj '
+      + '1 0 0 1 72.15 710 Tm (Tutar:) Tj 1 0 0 1 72 680 Tm [(1) -200 200 (23)] TJ ET'
+  }]), 'pdf');
+  assert.equal(textOf(result), '1200 Tutar:\n123');
+});
+
+test('PDF: başlık önündeki ek baytlarla normal çapraz başvuru okunur; LZW metin değeri korunur', async () => {
+  const source = 'BT /F1 12 Tf 72 720 Td (Onayli rapor) Tj ET';
+  const codes = [256, ...Buffer.from(source), 257];
+  const packed = codes.map((code) => code.toString(2).padStart(9, '0')).join('');
+  const bytes = Buffer.from((packed + '0000000').match(/.{8}/gu).map((byte) => Number.parseInt(byte, 2)));
+  const pdf = minimalPdf([{ akis: bytes, akisSozlugu: '/Filter /LZWDecode' }]);
+  const withPreamble = Buffer.concat([Buffer.from('Dosya onsozu\n'), pdf]);
+  assert.equal(textOf(await extract(withPreamble, 'pdf')), 'Onayli rapor');
+});
+
+test('PDF: çözülemeyen sayfa okunabilir kanıtın oturum bütçesini harcamaz', async () => {
+  const result = await extract(minimalPdf([
+    { akis: 'BT /F2 12 Tf 72 710 Td <' + '0002'.repeat(1200) + '> Tj ET' },
+    { metin: 'Onay tamamlandi.' }
+  ], { fonts: { F2: toUnicodeFont({ '0001': 'A' }) } }), 'pdf', { ...FULL, chars: 20 });
+  assert.equal(textOf(result), 'Onay tamamlandi.');
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'okunamayan_sayfa', sayi: 1 }]);
+});
+
+test('DOCX: okuma açıklaması, alan komutu ve doldurulmamış denetim kanıta karışmaz', async () => {
+  const run = (text) => '<w:r><w:t>' + text + '</w:t></w:r>';
+  const field = (type, dirty = false) => '<w:r><w:fldChar w:fldCharType="' + type + '"' + (dirty ? ' w:dirty="1"' : '') + '/></w:r>';
+  const result = await extract(minimalDocx([
+    '<w:p><w:r><w:ruby><w:rt>' + run('okunuş') + '</w:rt><w:rubyBase>' + run('Asıl') + '</w:rubyBase></w:ruby></w:r>'
+      + '<w:sdt><w:sdtPr><w:showingPlcHdr/></w:sdtPr><w:sdtContent>' + run('Yer tutucu') + '</w:sdtContent></w:sdt>'
+      + field('begin', true) + field('begin') + field('separate') + run('150') + field('end') + field('separate') + run(' 200')
+      + field('end') + '</w:p>'
+  ]), 'docx');
+  assert.equal(textOf(result), 'Asıl 200');
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'docx_alan_onbellek' }]);
+});
+
+test('DOCX: üst simge, üstü çizili değer, birleştirilmiş paragraf ve tablo düzende ayırt edilir', async () => {
+  const p = (text) => '<w:p><w:r><w:t>' + text + '</w:t></w:r></w:p>';
+  const result = await extract(minimalDocx([
+    '<w:p><w:pPr><w:framePr w:dropCap="drop"/></w:pPr><w:r><w:t>O</w:t></w:r></w:p>', p('nay'),
+    '<w:p><w:pPr><w:rPr><w:del/></w:rPr></w:pPr><w:r><w:t>150.</w:t></w:r></w:p>', p('000 TL'),
+    '<w:p><w:r><w:t>10</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>6</w:t></w:r>'
+      + '<w:r><w:rPr><w:strike/></w:rPr><w:t> 80 TL</w:t></w:r></w:p>',
+    '<w:tbl><w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr>' + p('P12') + '</w:tc>'
+      + '<w:tc>' + p('Analiz') + p('Teslim') + '</w:tc></w:tr><w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr>'
+      + p('') + '</w:tc><w:tc>' + p('Test') + '</w:tc></w:tr></w:tbl>'
+  ]), 'docx');
+  assert.match(textOf(result), /Onay\n150\.000 TL\n10⁶\[üstü çizili: 80 TL\]/u);
+  assert.match(textOf(result), /P12 \| "Analiz\\nTeslim"\n\[dikey birleşim: 1\. satır\] \| Test/u);
+});
+
+test('DOCX: desteklenen tek uyumluluk seçeneği alınır, atlanan denklem ve alt bilgi bildirilir', async () => {
+  const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const p = (text) => '<w:p><w:r><w:t>' + text + '</w:t></w:r></w:p>';
+  const result = await extract(minimalDocx([
+    '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:bilinmeyen">'
+      + '<mc:Choice Requires="x">' + p('İlk tercih') + '</mc:Choice><mc:Choice Requires="w">' + p('Geçerli içerik')
+      + '</mc:Choice><mc:Choice Requires="w">' + p('İkinci tercih') + '</mc:Choice><mc:Fallback>' + p('Yedek')
+      + '</mc:Fallback></mc:AlternateContent>',
+    '<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath><m:r><m:t>2</m:t></m:r></m:oMath></m:oMathPara>'
+  ], { extraEntries: [{ name: 'word/footer1.xml', data: '<w:ftr xmlns:w="' + word + '"><w:p><w:r><w:drawing/></w:r></w:p></w:ftr>' }] }), 'docx');
+  assert.equal(textOf(result), 'Geçerli içerik');
+  assert.deepEqual(result.extraction.uyarilar.map(({ kod }) => kod), ['docx_denklem_islenmedi', 'ek_parcalar_islenmedi']);
+});
+
+test('XLSX: tutar ölçeği, para birimi, ön sıfırlar ve sabit yüzde işareti korunur', async () => {
+  const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const entries = [['250000', 1], ['2500000', 2], ['42.5', 3], ['123', 4], ['25', 5], ['0.25', 6], ['25', 7]];
+  const cells = entries.map(([value, style], index) => '<c r="' + String.fromCharCode(65 + index) + '1" s="' + style + '"><v>' + value + '</v></c>').join('');
+  const xml = '<worksheet xmlns="' + ns + '"><sheetData><row r="1">' + cells + '</row></sheetData></worksheet>';
+  const formats = ['#,##0,', '#,##0.0,,', '[$USD-409]0.00', '000000', '0"%"', '0%', '0\\%'];
+  const result = await extract(minimalXlsx([{ ad: 'Tutar', xml }], {
+    formats: formats.map((_, index) => 165 + index), custom: formats.map((format, index) => [165 + index, format])
+  }), 'xlsx');
+  assert.equal(textOf(result), 'Satır 1: A=250 | B=2,5 | C=42,5 USD | D=000123 | E=25% | F=%25 | G=25%');
+});
+
+test('XLSX: saat alanları, kesirli saniye, takvim ayı ve tarih sınırları korunur', async () => {
+  const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const entries = [['0.0625', 1], ['0.0625', 2], ['0.00001736111111111111', 3], ['1.375', 4], ['1', 5], ['2957004', 5], ['2026-12-05T09:15:56', 6, 'd'], ['1', 7]];
+  const cells = entries.map(([value, style, type], index) => '<c r="' + String.fromCharCode(65 + index) + '1" s="' + style + '" t="' + (type ?? 'n') + '"><v>' + value + '</v></c>').join('');
+  const xml = '<worksheet xmlns="' + ns + '"><sheetData><row r="1">' + cells + '</row></sheetData></worksheet>';
+  const result = await extract(minimalXlsx([{ ad: 'Saat', xml }], {
+    date1904: ' true ', formats: [165, 45, 166, 167, 14, 20, 33], custom: [[165, 'hh'], [166, 'ss.000'], [167, 'mmm hh:mm']]
+  }), 'xlsx');
+  assert.match(textOf(result), /A=01 \| B=30:00 \| C=01,500 \| D=Oca 09:00 \| E=02\.01\.1904 \| F=2\.957\.004 \| G=09:15 \| H=00:00:00/u);
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'xlsx_tarih_bicimlenemedi' }]);
+});
+
+test('XLSX: stil mirası, koşullu biçim uyarısı, zengin metin ve birleşim sınırları birlikte korunur', async () => {
+  const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const stylesXml = '<styleSheet xmlns="' + ns + '"><cellStyleXfs><xf numFmtId="0"/><xf numFmtId="9"/></cellStyleXfs>'
+    + '<cellXfs><xf numFmtId="0"/><xf xfId="1" applyNumberFormat="0"/></cellXfs><dxfs><dxf><numFmt numFmtId="165" formatCode="0%"/></dxf></dxfs></styleSheet>';
+  const xml = '<worksheet xmlns="' + ns + '" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">'
+    + '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><r><t>BİR  A</t></r></is></c>'
+    + '<c r="B1" s="1"><v>0.25</v></c><c r="C1" t="inlineStr"><is><r><t>10</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>6</t></r></is></c>'
+    + '<c r="D1" t="inlineStr"><is><r><t>_x0</t></r><r><t>041_</t></r></is></c><c r="E1" t="str"><f>""</f><v xml:space="preserve"> </v></c></row></sheetData>'
+    + '<mergeCells><mergeCell ref="A1:A3"/></mergeCells><conditionalFormatting sqref="B1"><cfRule type="expression" dxfId="0" priority="1"><formula>1</formula></cfRule></conditionalFormatting>'
+    + '<legacyDrawing/><extLst><ext uri="urn:sentetik"><x14:sparkline/></ext></extLst></worksheet>';
+  const result = await extract(minimalXlsx([{ ad: 'Proje', xml }], { stylesXml }), 'xlsx');
+  assert.equal(textOf(result), 'Satır 1: A=BİR  A (birleşik: A1:A3) | B=%25 | C=10⁶ | D=_x0041_');
+  assert.equal(result.extraction.bolumler[0].konum.aralik, 'A1:D3');
+  assert.deepEqual(result.extraction.uyarilar.map(({ kod }) => kod), ['formul_onbellek', 'gorsel_islenmedi', 'xlsx_kosullu_bicim_islenmedi']);
+});
+
+test('DOCX: yalnız numaralı liste için numara kaybı uyarılır ve açık görünürlük uygulanır', async () => {
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const stylesXml = '<w:styles xmlns:w="' + ns + '"><w:style w:type="paragraph" w:styleId="Base"><w:rPr><w:vanish/></w:rPr></w:style>'
+    + '<w:style w:type="paragraph" w:styleId="Visible"><w:basedOn w:val="Base"/><w:rPr><w:vanish w:val="0"/></w:rPr></w:style></w:styles>';
+  const numbering = '<w:numbering xmlns:w="' + ns + '"><w:abstractNum w:abstractNumId="4"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum>'
+    + '<w:abstractNum w:abstractNumId="5"><w:lvl w:ilvl="0"><w:start w:val="4"/><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum>'
+    + '<w:num w:numId="4"><w:abstractNumId w:val="4"/></w:num><w:num w:numId="5"><w:abstractNumId w:val="5"/></w:num></w:numbering>';
+  const item = (id, text) => '<w:p><w:pPr><w:pStyle w:val="Visible"/><w:numPr><w:numId w:val="' + id
+    + '"/></w:numPr></w:pPr><w:r><w:t>' + text + '</w:t></w:r></w:p>';
+  const options = { stylesXml, extraEntries: [{ name: 'word/numbering.xml', data: numbering }] };
+  const bullet = await extract(minimalDocx([item(4, 'Madde')], options), 'docx');
+  assert.equal(textOf(bullet), '- Madde');
+  assert.deepEqual(bullet.extraction.uyarilar, []);
+  const numbered = await extract(minimalDocx([item(5, 'İnceleme'), item(5, 'Onay')], options), 'docx');
+  assert.equal(textOf(numbered), '- İnceleme\n- Onay');
+  assert.deepEqual(numbered.extraction.uyarilar, [{ kod: 'docx_liste_numarasi_islenmedi' }]);
 });

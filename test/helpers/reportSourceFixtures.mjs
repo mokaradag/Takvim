@@ -109,9 +109,9 @@ function columnName(index) {
 }
 
 /** En küçük XLSX: `sheets` = `[{ ad, satirlar: [[değer, ...]], gizli? }]`; değerler satır içi dizge ya da sayıdır. */
-export function minimalXlsx(sheets, { date1904 = false, formats = [], custom = [], extraEntries = [] } = {}) {
+export function minimalXlsx(sheets, { date1904 = false, formats = [], custom = [], extraEntries = [], stylesXml = null } = {}) {
   const workbook = `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="${S_NS}" xmlns:r="${R_NS}">`
-    + `<workbookPr date1904="${date1904 ? 1 : 0}"/><sheets>`
+    + `<workbookPr date1904="${typeof date1904 === 'string' ? escapeXml(date1904) : date1904 ? 1 : 0}"/><sheets>`
     + sheets.map((sheet, index) => `<sheet name="${escapeXml(sheet.ad)}" sheetId="${index + 1}"${sheet.gizli ? ' state="hidden"' : ''} r:id="rId${index + 1}"/>`).join('')
     + '</sheets></workbook>';
   const rels = '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -131,7 +131,7 @@ export function minimalXlsx(sheets, { date1904 = false, formats = [], custom = [
     { name: '_rels/.rels', data: packageRels('xl/workbook.xml') },
     { name: 'xl/workbook.xml', data: workbook },
     { name: 'xl/_rels/workbook.xml.rels', data: rels },
-    { name: 'xl/styles.xml', data: styles },
+    { name: 'xl/styles.xml', data: stylesXml ?? styles },
     ...sheets.map((sheet, index) => ({ name: `xl/worksheets/sheet${index + 1}.xml`, data: sheet.xml ?? sheetXml(sheet.satirlar) })),
     ...extraEntries
   ]);
@@ -144,7 +144,7 @@ const pdfLiteral = (text) => `(${text.replace(/[\\()]/gu, (char) => `\\${char}`)
  * (yalnızca görüntü çizen taranmış sayfa benzeri). `fonts` ek yazı tipleri, `forms` ek form nesneleri,
  * `trailerExtra` ek sözlük girdisidir.
  */
-export function minimalPdf(pages, { fonts = null, forms = {}, trailerExtra = '', extraObjects = [] } = {}) {
+export function minimalPdf(pages, { fonts = null, forms = {}, trailerExtra = '', extraObjects = [], catalogExtra = '' } = {}) {
   const objects = [];
   const add = (body) => { objects.push(body); return objects.length; };
   const catalog = add(null);
@@ -159,10 +159,10 @@ export function minimalPdf(pages, { fonts = null, forms = {}, trailerExtra = '',
   for (const body of extraObjects) add(body);
   const pageIds = pages.map((page) => {
     const content = page.akis ?? (page.gorsel ? 'q 100 0 0 100 0 0 cm /Im1 Do Q' : `BT /F1 12 Tf 72 720 Td ${pdfLiteral(page.metin)} Tj ET`);
-    const contentId = add({ stream: Buffer.from(content, 'latin1'), dict: '' });
-    return add(`<< /Type /Page /Parent ${pagesRoot} 0 R /MediaBox [0 0 612 792] /Contents ${contentId} 0 R /Resources << /Font << ${Object.entries(fontEntries).map(([name, ref]) => `/${name} ${ref}`).join(' ')} >> /XObject << ${xObjects} >> >>${page.ek ?? ''} >>`);
+    const contentId = add({ stream: Buffer.from(content, 'latin1'), dict: page.akisSozlugu ?? '' });
+    return add(`<< /Type /Page /Parent ${pagesRoot} 0 R /MediaBox [0 0 612 792] /Contents ${contentId} 0 R /Resources << /Font << ${Object.entries(fontEntries).map(([name, ref]) => `/${name} ${ref}`).join(' ')} >> /XObject << ${xObjects} >> ${page.kaynaklar ?? ''} >>${page.ek ?? ''} >>`);
   });
-  objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesRoot} 0 R >>`;
+  objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesRoot} 0 R ${catalogExtra} >>`;
   objects[pagesRoot - 1] = `<< /Type /Pages /Kids [${pageIds.map((pageId) => `${pageId} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
   const chunks = [Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
   const offsets = [];

@@ -91,7 +91,8 @@ birlikte aşağıdaki alt konumu `location ^~ /rota/` bloğunun içine ekleyin. 
 `POST /api/mergen-rota/ai/reports/executive/sources/<oturum>` ucuna tek tek, base64 kodlu JSON olarak gönderir. Uygulama
 gövdeyi en çok 10 MiB dosya için yaklaşık 13,4 MiB ile sınırlar; vekil bundan küçük bir sınır uygularsa yükleme
 uygulamaya ulaşmadan `413` ile kesilir ve kullanıcı Türkçe açıklama yerine genel hata görür. Bu nedenle yalnızca bu
-uç için daha yüksek sınır verin; genel `client_max_body_size` değerini büyütmeyin:
+uç için daha yüksek sınır verin. Aşağıdaki konumu mevcut `location ^~ /rota/` bloğunun içine ekleyin.
+Böylece genel `client_max_body_size` sınırı diğer uçlarda geçerli kalır.
 
 ```nginx
     location ~ ^/rota/api/mergen-rota/ai/reports/executive/sources/[^/]+$ {

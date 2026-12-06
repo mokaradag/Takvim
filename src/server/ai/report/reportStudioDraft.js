@@ -136,8 +136,15 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
       && originalTexts.every((text, index) => text === paragraphsWithFormat[index].metin);
     const originalByText = new Map();
     for (const [index, text] of originalTexts.entries()) {
-      // Aynı metin birden çok özgün blokta varsa başka bir bloğun atfı taşınmamalıdır.
-      originalByText.set(text, originalByText.has(text) ? null : original.paragraflar[index]);
+      const current = original.paragraflar[index];
+      if (!originalByText.has(text)) {
+        originalByText.set(text, current);
+        continue;
+      }
+      const existing = originalByText.get(text);
+      // Özdeş metinlerde yalnızca bütün özgün atıflar aynıysa bağ taşınabilir.
+      if (existing && (existing.kanitlar.length !== current.kanitlar.length
+        || existing.kanitlar.some((ref) => !current.kanitlar.includes(ref)))) originalByText.set(text, null);
     }
     const paragraphs = paragraphsWithFormat.map((paragraph, index) => {
       const matched = sameTextOrder ? original.paragraflar[index] : originalByText.get(paragraph.metin);

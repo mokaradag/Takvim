@@ -307,9 +307,10 @@ const isSourceSession = (value) => isObject(value) && typeof value.oturum === 's
   && Array.isArray(value.belgeler) && isObject(value.butce) && Number.isFinite(value.kalanMs) && value.kalanMs >= 0;
 
 async function sourceSession(path, init, options) {
+  const measuredAt = performance.now();
   const result = await json(path, init, options, 'kaynakOturumu');
   if (!result.ok) return result;
-  return isSourceSession(result.kaynakOturumu) ? result : invalidResponse();
+  return isSourceSession(result.kaynakOturumu) ? { ...result, kaynakOturumu: { ...result.kaynakOturumu, measuredAt } } : invalidResponse();
 }
 
 function sourcePath(sessionId) {
@@ -318,9 +319,12 @@ function sourcePath(sessionId) {
 
 /** Kullanıcının açık geçici kaynak oturumlarını içeriksiz üstveriyle listeler. */
 export async function listReportSourceSessions({ signal } = {}) {
+  const measuredAt = performance.now();
   const result = await json(`${BASE}/sources`, { method: 'GET' }, { signal, timeoutMs: 15000 }, 'kaynakOturumlari', 'array');
   if (!result.ok) return result;
-  return result.kaynakOturumlari.every(isSourceSession) ? result : invalidResponse();
+  return result.kaynakOturumlari.every(isSourceSession)
+    ? { ...result, kaynakOturumlari: result.kaynakOturumlari.map((view) => ({ ...view, measuredAt })) }
+    : invalidResponse();
 }
 
 /** Geçici kaynak oturumu açar (60 dakika; içerik yalnızca sunucu belleğinde). */

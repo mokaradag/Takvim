@@ -1650,6 +1650,7 @@ async function ekKaynakUclari(deps) {
     try {
       let sonuc;
       if (!oturum && istek.method() === 'POST') sonuc = await kaynak.createReportSourceSession({ deps: kaynakDeps });
+      else if (!oturum && istek.method() === 'GET') sonuc = await kaynak.listReportSourceSessions({ deps: kaynakDeps });
       else if (oturum && istek.method() === 'GET') sonuc = await kaynak.readReportSourceSession({ sessionId: oturum, deps: kaynakDeps });
       else if (oturum && istek.method() === 'POST') sonuc = await kaynak.uploadReportSource({ sessionId: oturum, deps: kaynakDeps, readBody: async () => istek.postDataJSON() });
       else if (oturum && istek.method() === 'DELETE') sonuc = await kaynak.deleteReportSource({ sessionId: oturum, body: istek.postDataJSON(), deps: kaynakDeps });

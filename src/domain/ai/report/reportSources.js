@@ -53,13 +53,20 @@ export const REPORT_SOURCE_WARNINGS = Object.freeze({
   docx_aktarilan_icerik_islenmedi: (n) => `Belgeye aktarılan ${n} içerik parçası işlenmedi.`,
   docx_simge_islenmedi: (n) => `Yazı tipine bağlı ${n} Word simgesi okunamadı.`,
   okunamayan_sayfa: (n) => `${n} PDF sayfasında okunabilir metin bulunamadı (taranmış görüntü ya da desteklenmeyen yazı tipi olabilir); bu sayfalar incelenmedi.`,
-  pdf_kismi_metin: (n) => `${n} PDF sayfasının bazı karakterleri çözülemedi; metin kısmen okundu.`,
+  pdf_kismi_metin: (n) => `${n} PDF sayfası kısmen okundu. Bazı karakterler veya görüntüde kalan metinler işlenemedi.`,
+  pdf_katman_islenmedi: () => 'Varsayılan görünürlüğü belirlenemeyen PDF katmanları işlenmedi.',
   pdf_form_islenmedi: (n) => `${n} PDF Form içeriği okunamadı; metin kısmen işlenmiş olabilir.`,
   gizli_calisma_sayfasi: (n) => `${n} gizli çalışma sayfası işlenmedi.`,
   bos_calisma_sayfasi: (n) => `${n} boş çalışma sayfası atlandı.`,
   formul_onbellek: (n) => `${n} formül hücresinde dosyada kayıtlı son hesaplanmış değer kullanıldı; formüller yeniden hesaplanmadı.`,
   formul_degeri_yok: (n) => `${n} formül hücresinin kayıtlı değeri yok; bu hücreler boş gösterildi.`,
   xlsx_aciklama_islenmedi: () => 'Excel hücre notları ve açıklamaları işlenmedi.',
+  xlsx_kosullu_bicim_islenmedi: () => 'Excel koşullu sayı biçimleri değerlendirilmedi. Sayılar temel hücre biçimiyle aktarılmış olabilir.',
+  xlsx_tarih_bicimlenemedi: () => 'Bazı Excel tarihleri geçerli takvim aralığına dönüştürülemedi. Bu hücrelerin kayıtlı değeri gösterildi.',
+  xlsx_sayi_bicimi_islenmedi: () => 'Bazı Excel sayı biçimleri çözülemedi. Sayılar kayıtlı değerleriyle aktarıldı ve para birimi biçimden belirlenememiş olabilir.',
+  docx_denklem_islenmedi: () => 'Word denklem içeriği işlenmedi.',
+  docx_liste_numarasi_islenmedi: () => 'Bazı Word listelerindeki özgün numaralar okunamadı. Maddeler işaretle gösterildi.',
+  docx_alan_onbellek: () => 'Word alanlarında dosyada kayıtlı sonuçlar kullanıldı. Veri bağlantıları ve güncelliği doğrulanmadı.',
   dis_baglanti_izlenmedi: () => 'Dış bağlantılar ve veri bağlantıları izlenmedi.',
   pdf_ek_icerik_islenmedi: () => 'PDF içindeki form alanları, açıklamalar ve ekli dosyalar işlenmedi.'
 });
@@ -143,10 +150,9 @@ export function normalizeReportSourceName(value) {
   if (!base || !hasRenderableReportText(base)) return null;
   const chars = Array.from(base);
   if (chars.length <= REPORT_SOURCE_LIMITS.maxNameChars) return base;
-  // Uzun adın uzantısı korunur; ad yalnızca gösterim içindir, içerik sınırı değildir.
-  const dot = base.lastIndexOf('.');
-  const extension = dot > 0 && base.length - dot <= 6 ? base.slice(dot) : '';
-  return Array.from(base.slice(0, base.length - extension.length)).slice(0, REPORT_SOURCE_LIMITS.maxNameChars - extension.length - 1).join('') + '…' + extension;
+  // Dosya türü ve sürüm bilgisi adın sonunda bulunabilir.
+  const suffixLength = 24;
+  return chars.slice(0, REPORT_SOURCE_LIMITS.maxNameChars - suffixLength - 1).join('') + '…' + chars.slice(-suffixLength).join('');
 }
 
 /** Uzantıdan beyan edilen dosya türü (yalnızca ön denetim; tür sunucuda içerik imzasıyla doğrulanır). */
@@ -530,12 +536,15 @@ export function reportSourceMessagePreamble(index, total) {
 /** Plan iletisinde ve ek kaynak iletisinde aynı biçimde kullanılan kaynak özeti (metin içermez). */
 function sourceSummaryForWriter(source) {
   if (source.tur === 'yonetici_notu') return { kimlik: source.kimlik, tur: 'yonetici_ek_bilgisi' };
+  const unprocessed = source.uyarilar.filter(({ kod }) => !INFORMATIONAL_WARNINGS.has(kod));
+  const information = source.uyarilar.filter(({ kod }) => INFORMATIONAL_WARNINGS.has(kod));
   return {
     kimlik: source.kimlik,
     tur: 'yuklenen_belge',
     dosya_turu: source.dosya_turu,
     ad: source.ad,
-    islenmeyen_icerik: source.uyarilar.map((warning) => reportSourceWarningText(warning))
+    islenmeyen_icerik: unprocessed.map(reportSourceWarningText),
+    ...(information.length ? { isleme_notlari: information.map(reportSourceWarningText) } : {})
   };
 }
 
@@ -591,7 +600,7 @@ export function buildReportSourceMessages(pkg, { maxBytes, maxMessages }) {
       current = candidate;
       continue;
     }
-    if (current.parcalar.length) chunks.push(current);
+    chunks.push(current);
     current = { parcalar: [item] };
     if (size(current) + widest > maxBytes) throw new ReportSourceContractError('ILETI', `$.parcalar.${chunk.kimlik}`);
   }

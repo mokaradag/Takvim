@@ -188,7 +188,7 @@ sayılır ve kullanıcıya açıklanır; oturum kimliği yeniden kullanılmaz. T
 | --- | --- | --- |
 | Rota kanıtı | `E…`, `F…` | Değişmedi (4I-A paketi); yetkili kayıt |
 | Yönetici notu | `Y0` | `tur: yonetici_notu`; ek bilgi metni |
-| Belge | `Y1`–`Y5` | `tur: belge`, `dosya_turu`, güvenli ad, `ozet` (paragraf/başlık/tablo, sayfa/okunan sayfa, çalışma sayfası/hücre), uyarı kodları |
+| Belge | `Y1` ve sonraki oturum içi sıra numaraları | `tur: belge`, `dosya_turu`, güvenli ad, `ozet` (paragraf/başlık/tablo, sayfa/okunan sayfa, çalışma sayfası/hücre), uyarı kodları. En çok beş belge aynı anda tutulur ve silinen kimlikler yeniden kullanılmaz. |
 | Kaynak parçası | `B1`… | `kaynak` (Y…), `icerik` (`metin`/`tablo`), `konum` (DOCX bölüm/paragraf aralığı, PDF sayfa aralığı, XLSX sayfa/aralık), en çok 4.000 karakter metin |
 | Anlatı atfı | paragraf/iddia `kanitlar` | E…, F… ve B… birlikte; sunucu varlığını ve paketteki kapsamı denetler |
 
@@ -203,7 +203,8 @@ JSON gövdeyle gönderilir; her ileti ≤ 32 KiB, toplam ileti sayısı ağ geç
 Kaynak verilmezse yazar iletileri bayt düzeyinde öncekiyle aynıdır (48 kıyas senaryosunda özet karşılaştırmasıyla
 doğrulandı). İnsan incelemesi zorunludur: atfın geçerli olması cümlenin kaynağı doğru yorumladığını kanıtlamaz.
 
-Sınır (E1): yerel düzeltme çağrıları kaynak parçalarını görmez; düzeltilen paragraf mevcut atıflarını korur.
+Sınır (E1): yerel düzeltme çağrıları kaynak parçalarını görmez. Metni aynı kalan paragrafın doğrulanmış atıfları korunur.
+Metin değiştiğinde Stüdyo incelemesi, yöneticinin ek kaynakla karşılaştırmayı yeniden yapması gerektiğini bildirir.
 
 ## 11. Ortak kompozisyon sözleşmesi (`4i-kompozisyon-1`)
 

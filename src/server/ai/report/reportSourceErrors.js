@@ -20,6 +20,7 @@ const STATUS = Object.freeze({
   SOURCE_SESSION_EXPIRED: 410,
   SOURCE_SESSION_LIMIT: 429,
   SOURCE_DOCUMENT_NOT_FOUND: 404,
+  SOURCE_SELECTION_CHANGED: 409,
   SOURCE_BUSY: 409,
   SOURCE_CAPACITY: 503,
   SOURCE_UPLOAD_LIMIT: 429,
@@ -51,6 +52,7 @@ const MESSAGES = Object.freeze({
   SOURCE_SESSION_EXPIRED: () => 'Kaynakların 60 dakikalık geçici saklama süresi doldu; içerikleri silindi. Kaynakları yeniden ekleyin.',
   SOURCE_SESSION_LIMIT: () => 'Aynı anda en çok iki kaynak oturumu açık tutulabilir. Kullanmadığınız kaynakları temizleyin.',
   SOURCE_DOCUMENT_NOT_FOUND: () => 'Belge bu kaynak oturumunda bulunamadı.',
+  SOURCE_SELECTION_CHANGED: () => 'Kaynak oturumundaki belgeler değişti. Güncel belge listesini denetleyip raporu yeniden oluşturun.',
   SOURCE_BUSY: () => 'Bu oturumda başka bir belge işleniyor. Tamamlanmasını bekleyin.',
   SOURCE_CAPACITY: () => 'Belge işleme kapasitesi şu anda dolu. Kısa süre sonra yeniden deneyin.',
   SOURCE_UPLOAD_LIMIT: () => 'Bu kaynak oturumunda yükleme deneme sınırına ulaşıldı. Kaynakları temizleyip yeniden başlayın.',
@@ -110,10 +112,22 @@ export function yieldToEventLoop() {
 // eslint-disable-next-line no-control-regex -- çıkarılan metindeki denetim karakterleri bilinçli olarak temizlenir
 const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u{FFFE}\u{FFFF}\p{Bidi_Control}]/gu;
 
-export function cleanExtractedText(text, trim = true) {
-  const clean = text.toWellFormed().normalize('NFC').replace(/\r\n?/gu, '\n').replace(CONTROL, '').replace(/[  ]{2,}/gu, ' ')
-    .replace(/[ \t]+\n/gu, '\n').replace(/\n{3,}/gu, '\n\n');
+export function cleanExtractedText(text, trim = true, preserveSpacing = false) {
+  let clean = text.toWellFormed().normalize('NFC').replace(/\r\n?/gu, '\n').replace(CONTROL, '');
+  if (!preserveSpacing) clean = clean.replace(/[  ]{2,}/gu, ' ').replace(/[ \t]+\n/gu, '\n').replace(/\n{3,}/gu, '\n\n');
   return trim ? clean.trim() : clean;
+}
+
+const SCRIPT_CHARACTERS = '0123456789+-=()';
+const SCRIPT_VARIANTS = { superscript: '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾', subscript: '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎' };
+
+export function renderSourceScript(text, script) {
+  const variant = SCRIPT_VARIANTS[script];
+  if (typeof variant !== 'string' || !text.trim()) return text;
+  if ([...text].every((char) => SCRIPT_CHARACTERS.includes(char))) {
+    return [...text].map((char) => variant[SCRIPT_CHARACTERS.indexOf(char)]).join('');
+  }
+  return (script === 'superscript' ? '^(' : '_(') + text + ')';
 }
 
 export function codePointLength(text) {

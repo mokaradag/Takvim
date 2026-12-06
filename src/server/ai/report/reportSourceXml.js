@@ -109,7 +109,9 @@ export async function readRelationships(buffer, checkpoint) {
     open(node) {
       if (node.uri !== OOXML_NS.PR || node.local !== 'Relationship') return;
       const id = attribute(node, 'Id');
-      if (id) relations.set(id, { type: attribute(node, 'Type') ?? '', target: attribute(node, 'Target') ?? '', external: attribute(node, 'TargetMode') === 'External' });
+      if (!id) return;
+      if (relations.has(id)) throw corrupt();
+      relations.set(id, { type: attribute(node, 'Type') ?? '', target: attribute(node, 'Target') ?? '', external: attribute(node, 'TargetMode') === 'External' });
     }
   }, checkpoint);
   return relations;

@@ -59,7 +59,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const blocksChanged = comparing && JSON.stringify(original.bloklar) !== JSON.stringify(section.bloklar);
   useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
   const claims = unsaved ? [] : draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
-  const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter(Boolean);
+  const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter((item) => item && (!unsaved || item.tur !== 'kaynak'));
   const hasSupplementaryEvidence = evidence.some((item) => item.tur === 'kaynak');
   const sourceWarnings = (draft.kaynaklar?.belgeler ?? []).filter((document) => document.uyarilar.length);
 
@@ -169,6 +169,9 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
           </li>)}</ul>
         </section>}
         <section className="ers-review-block">
+          {(unsaved || meta.duzenlendi) && meta.ekKaynakAtfi && <p className="ers-hint">
+            Değişen metnin ek kaynak atıfları otomatik olarak doğrulanamaz. Bölümü onaylamadan önce ilgili kaynağı yeniden karşılaştırın.
+          </p>}
           <button type="button" className="ers-disclosure-toggle" aria-expanded={showEvidence} onClick={() => setShowEvidence((value) => !value)}>
             <Icons.ChevronDown size={14} aria-hidden="true" /> {hasSupplementaryEvidence ? 'İlgili kanıt ve kaynakları' : 'İlgili yetkili kanıtı'} {showEvidence ? 'gizle' : 'göster'} ({evidence.length})
           </button>

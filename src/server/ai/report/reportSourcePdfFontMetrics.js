@@ -424,3 +424,7 @@ export function standardPdfFontMetrics(fontName, encodingName) {
   const glyphs = ENCODINGS.get(encodingName ?? SYMBOL_ENCODINGS.get(fontName));
   return { widths, glyphs };
 }
+
+export function standardPdfEncoding(encodingName) {
+  return ENCODINGS.get(encodingName);
+}
