@@ -106,7 +106,9 @@ async function writeDraftStatus(path, method, body, signal, timeoutMs) {
     && Number.isSafeInteger(status.incelemeSurumu) && status.incelemeSurumu > 0
     && ['taslak', 'onaylandi'].includes(status.durum)
     && Array.isArray(status.bolumler) && status.bolumler.every((section) => typeof section?.kimlik === 'string'
-      && typeof section.duzenlendi === 'boolean' && typeof section.incelendi === 'boolean')
+      && typeof section.duzenlendi === 'boolean' && typeof section.incelendi === 'boolean'
+      && (section.kanitlar === undefined || (Array.isArray(section.kanitlar) && section.kanitlar.every((id) => typeof id === 'string'))))
+    && (status.kompozisyon === undefined || isObject(status.kompozisyon))
     && (status.revizyonlar === undefined || Array.isArray(status.revizyonlar))
     && (status.kalanMs === undefined || (Number.isFinite(status.kalanMs) && status.kalanMs >= 0))
     ? result : invalidResponse();

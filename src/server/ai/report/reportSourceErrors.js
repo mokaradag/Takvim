@@ -1,5 +1,5 @@
 import 'server-only';
-import { REPORT_SOURCE_LIMITS } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_SOURCE_LIMITS, REPORT_SOURCE_TEXT_FORBIDDEN_CHARS } from '../../../domain/ai/report/reportSources.js';
 import { ServerPersistenceError } from '../../errors.js';
 
 /**
@@ -107,13 +107,10 @@ export function yieldToEventLoop() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-// Çıkarılan metinde sekme ve satır sonu dışındaki denetim karakterleri, çift yönlü biçim denetimleri ve
-// eşleşmemiş vekil kod birimleri bırakılmaz. Anlam değiştiren düzeltme yapılmaz.
-// eslint-disable-next-line no-control-regex -- çıkarılan metindeki denetim karakterleri bilinçli olarak temizlenir
-const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u{FFFE}\u{FFFF}\p{Bidi_Control}]/gu;
+const CONTROL = new RegExp(REPORT_SOURCE_TEXT_FORBIDDEN_CHARS, 'gu');
 
 export function cleanExtractedText(text, trim = true, preserveSpacing = false) {
-  let clean = text.toWellFormed().normalize('NFC').replace(/\r\n?/gu, '\n').replace(CONTROL, '');
+  let clean = text.toWellFormed().replace(/\r\n?|[\u2028\u2029]/gu, '\n').replace(CONTROL, '').normalize('NFC');
   if (!preserveSpacing) clean = clean.replace(/[  ]{2,}/gu, ' ').replace(/[ \t]+\n/gu, '\n').replace(/\n{3,}/gu, '\n\n');
   return trim ? clean.trim() : clean;
 }

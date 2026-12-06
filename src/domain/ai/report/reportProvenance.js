@@ -65,8 +65,14 @@ export function bindReportDraft(draft, plan, evidence, sourcePackage = null) {
 }
 
 export function reportDraftMatchesSources(draft, sourcePackage) {
-  const expected = provenance().draftSourceDigests?.get(draft) ?? null;
-  return expected === (sourcePackage ? reportSourcePackageDigest(sourcePackage) : null);
+  const expected = provenance().draftSourceDigests?.get(draft);
+  if (expected === undefined) return false;
+  try {
+    return expected === (sourcePackage == null ? null : reportSourcePackageDigest(sourcePackage));
+  } catch (error) {
+    if (error instanceof TypeError) return false;
+    throw error;
+  }
 }
 
 export function reportDraftMatchesPlan(draft, plan) {

@@ -33,7 +33,7 @@ export function studioSourcesDiffer(sources, bound, submittedNote) {
   if (studioSourceNoteError(sources?.ekBilgi)) return true;
   if (submittedNote != null) {
     if (selected?.ekBilgi !== submittedNote) return true;
-  } else if (bound?.ekBilgi ? sources?.ekBilgiDegisti : selected?.ekBilgi) return true;
+  } else if (bound?.ekBilgi || selected?.ekBilgi) return true;
   if ((selected?.oturum ?? null) !== (bound?.oturum ?? null)) return true;
   return (bound?.belgeler ?? []).length !== (sources?.belgeSayisi ?? 0)
     || (bound?.belgeler ?? []).some(({ kimlik }) => !sources.belgeKimlikleri?.includes(kimlik));
@@ -282,6 +282,7 @@ export function studioErrorTitle(code) {
     case 'AUTHORIZATION_CHANGED': return 'Yetki kapsamı değişti';
     case 'STUDIO_SOURCES_TOO_LARGE': return 'Ek kaynaklar çok büyük';
     case 'STUDIO_SOURCES_INVALID': return 'Ek kaynaklar hazırlanamadı';
+    case 'SOURCE_SELECTION_CHANGED': return 'Ek kaynaklar değişti';
     case 'SOURCE_SESSION_EXPIRED':
     case 'SOURCE_SESSION_NOT_FOUND': return 'Ek kaynakların süresi doldu';
     case 'SOURCE_NOTE_INVALID': return 'Ek bilgi geçersiz';

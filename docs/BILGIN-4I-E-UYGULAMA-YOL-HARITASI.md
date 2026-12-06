@@ -169,10 +169,11 @@ yol aşımı, DOCTYPE/varlık bildirimi, CRC hatası ve bildirilen boyutu aşan 
 oturuma ikinci kez eklenemez.
 
 **İşleme:** süreç içinde, harici kitaplık ve hizmet olmadan; her XML/PDF parçasından sonra süre ve iptal denetimi
-yapılır ve olay döngüsüne dönülür. Ham baytlar diske yazılmaz ve çıkarım bitince bırakılır; oturumda yalnızca
+yapılır ve olay döngüsüne dönülür. Uygulama ham baytları bellekte işler ve çıkarım bitince bırakır. Yükleme
+yolundaki vekillerin gövdeyi diske yazmaması dağıtım koşuludur (`docs/NGINX-ROTA-ON-EKI.md`). Oturumda yalnızca
 sınırlı çıkarım (metin parçaları, konum, özet, uyarı) ve içeriksiz üstveri kalır. Görseller, grafikler, diyagramlar,
-gömülü nesneler, taranmış/okunamayan sayfalar, açıklamalar ve formlar incelenmez; sayılıp kullanıcıya ve modele
-"işlenmeyen içerik" olarak bildirilir.
+gömülü nesneler, taranmış/okunamayan sayfalar, açıklamalar ve formlar incelenmez. Bu içerikler kullanıcıya ve
+modele bildirilir, güvenilir bir adet belirlenebildiğinde uyarıya adet eklenir.
 
 **Yaşam döngüsü:** oturum açma → belge yükleme/silme → üretimde oturumun anlık görüntüsünün taslağa bağlanması
 (taslak ömrü oturum ömrünü aşamaz) → süre dolumu, açık silme ya da özellik bayrağının kapanması durumunda içerikle

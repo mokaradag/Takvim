@@ -37,29 +37,36 @@ const MACRO_TYPES = new Set([
 ]);
 const OFFICE_DOCUMENT_TYPES = new Set([...OOXML_NS.R].map((namespace) => `${namespace}/officeDocument`));
 
+function mediaType(value) {
+  return value.split(';', 1)[0].trim().toLowerCase();
+}
+
 /** Paketin ana parçası ve türü (`docx`/`xlsx`), içerik türleri parçasından. */
 async function classifyPackage(buffer, checkpoint) {
   const { names, parts } = await readSourceZip(buffer, {
-    want: (name) => name === '[Content_Types].xml' || name === '_rels/.rels', checkpoint
+    want: (name) => name === '[Content_Types].xml' || name.toLowerCase() === '_rels/.rels', checkpoint
   });
   const typesPart = parts.get('[Content_Types].xml');
   if (!typesPart) throw new ReportSourceError('SOURCE_TYPE_UNSUPPORTED');
   if (names.some((name) => /(?:^|\/)vbaProject\.bin$/iu.test(name))) throw new ReportSourceError('SOURCE_MACRO');
   const { overrides, defaults } = await readContentTypes(typesPart, checkpoint);
-  if ([...overrides.values(), ...defaults.values()].some((type) => MACRO_TYPES.has(type.trim().toLowerCase()))) {
+  const types = [...overrides.values(), ...defaults.values()].map(mediaType);
+  if (types.some((type) => MACRO_TYPES.has(type))) {
     throw new ReportSourceError('SOURCE_MACRO');
   }
-  if (![...overrides.values(), ...defaults.values()].some((type) => Object.hasOwn(MAIN_TYPES, type.toLowerCase()))) {
+  if (!types.some((type) => Object.hasOwn(MAIN_TYPES, type))) {
     throw new ReportSourceError('SOURCE_TYPE_UNSUPPORTED');
   }
-  const rootRels = parts.get('_rels/.rels');
+  const rootRels = parts.get(findPart(names, '_rels/.rels'));
   if (!rootRels) throw new ReportSourceError('SOURCE_CORRUPT');
   const relationships = await readRelationships(rootRels, checkpoint);
   const main = [...relationships.values()].filter((relation) => OFFICE_DOCUMENT_TYPES.has(relation.type));
   const target = main.length === 1 && !main[0].external ? resolvePartTarget('', main[0].target) : null;
   const mainPart = target && findPart(names, target);
-  const type = mainPart && (overrides.get(mainPart.toLowerCase()) ?? defaults.get(mainPart.split('.').at(-1).toLowerCase()));
-  const kind = type && MAIN_TYPES[type.toLowerCase()];
+  const basename = mainPart?.split('/').at(-1).toLowerCase() ?? '';
+  const dot = basename.lastIndexOf('.');
+  const type = mainPart && (overrides.get(mainPart.toLowerCase()) ?? (dot >= 0 ? defaults.get(basename.slice(dot + 1)) : undefined));
+  const kind = type && MAIN_TYPES[mediaType(type)];
   if (!mainPart || (kind !== 'docx' && kind !== 'xlsx')) throw new ReportSourceError('SOURCE_CORRUPT');
   return { kind, mainPart };
 }

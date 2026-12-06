@@ -99,11 +99,23 @@ Böylece genel `client_max_body_size` sınırı diğer uçlarda geçerli kalır.
         rewrite ^/rota(/.*)$ $1 break;
         proxy_pass http://<ROTA_SERVER>:8008;
         client_max_body_size 14m;
+        client_body_in_file_only off;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
         proxy_read_timeout 120s;
     }
 ```
 
-Gövde okuma 60 saniye, belge ayrıştırma 20 saniyeyle sınırlıdır; `120s` iletim payıdır. Ek kaynak oturumları da süreç belleğinde tutulduğundan
+İstek gövdesinin geçici dosyaya yazılmaması için bu konumda istek arabelleğini kapatın. HTTP/1.1, parçalı
+aktarılan isteklerin de uygulamaya akmasını sağlar. Yükleme yolundaki diğer vekiller veya modüller de gövdeyi
+önceden okuyup diske yazmamalıdır. Gövdeyi günlüklere almayın.
+[Nginx istek arabelleği](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering)
+
+Dağıtım kabulünde, normal bellek tamponunu aşan sentetik bir belgeyi bu konumdan yükleyin. İsteğin
+uygulamaya ulaştığını ve vekilin istemci gövdesi geçici dizinine yazmadığını aktarım boyunca doğrulayın.
+
+Uygulamanın gövde okuma süresi 60 saniye, belge ayrıştırma süresi 20 saniyedir. `120s` vekilin yanıt okuma
+zaman aşımıdır. Ek kaynak oturumları da süreç belleğinde tutulduğundan
 §18.14 tek süreç kuralına tabidir. Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §9.
 
 Daha uzun mevcut zaman aşımları (yukarıdaki `100000` değerleri gibi) uyumludur. Uygulamanın kendi AI zaman aşımları vekile uyum sağlamak için gevşetilmez: yanıtın tamamını arabelleğe alan veya bağlantıyı erken kesen vekilde düzeltme yapılmalıdır. Benzer biçimde vekil özgün ana makineyi ve şemayı iletmezse durum değiştiren AI istekleri tasarım gereği `403 FORBIDDEN` ile reddedilir; çözüm aynı-kaynak denetimini zayıflatmak değil, yukarıdaki iletim başlıklarıdır. Bkz. `docs/YAPAY-ZEKA-PLATFORMU.md` §18.11.

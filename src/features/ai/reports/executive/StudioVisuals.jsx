@@ -300,7 +300,7 @@ export function EvidenceItem({ item, evidenceById }) {
     {item.tur === 'turetilmis' && <span className="ers-ev-main">{item.etiket}{item.ozet ? `: ${item.ozet}` : ''} <span className="ers-ev-meta">{item.kosul}</span></span>}
     {item.tur === 'kaynak' && <>
       <span className="ers-ev-badge">Yönetici kaynağı · doğrulanmış Rota kaydı değildir</span>
-      <span className="ers-ev-meta">{[item.kaynakAdi, SOURCE_FILE_LABELS[item.dosyaTuru], item.konum].filter(Boolean).join(' · ')}</span>
+      <span className="ers-ev-meta ers-ev-source-meta">{[item.kaynakAdi, SOURCE_FILE_LABELS[item.dosyaTuru], item.konum].filter(Boolean).join(' · ')}</span>
       <blockquote className="ers-ev-note ers-ev-source" lang="tr">{item.metin}</blockquote>
     </>}
   </div>;

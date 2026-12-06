@@ -60,6 +60,8 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
   const claims = unsaved ? [] : draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
   const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter((item) => item && (!unsaved || item.tur !== 'kaynak'));
+  const originalSources = (unsaved || meta?.duzenlendi ? meta?.ozgunEkKaynakAtiflari ?? [] : [])
+    .map((id) => evidenceById.get(id)).filter((item) => item?.tur === 'kaynak' && !evidence.includes(item));
   const hasSupplementaryEvidence = evidence.some((item) => item.tur === 'kaynak');
   const sourceWarnings = (draft.kaynaklar?.belgeler ?? []).filter((document) => document.uyarilar.length);
 
@@ -176,6 +178,10 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             <Icons.ChevronDown size={14} aria-hidden="true" /> {hasSupplementaryEvidence ? 'İlgili kanıt ve kaynakları' : 'İlgili yetkili kanıtı'} {showEvidence ? 'gizle' : 'göster'} ({evidence.length})
           </button>
           {showEvidence && <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>}
+          {originalSources.length > 0 && <details>
+            <summary>Özgün metnin kaynakları ({originalSources.length})</summary>
+            <ul className="ers-evidence-list">{originalSources.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
+          </details>}
         </section>
         <footer className="ers-review-card-foot">
           {!readOnly && !approved && <button type="button" className="btn" onClick={onEdit}><Icons.Edit size={14} aria-hidden="true" /> Düzenle</button>}

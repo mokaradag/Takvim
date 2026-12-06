@@ -21,6 +21,12 @@ const SESSION_GONE = new Set(['SOURCE_SESSION_EXPIRED', 'SOURCE_SESSION_NOT_FOUN
 const UNCERTAIN_RESULT = new Set(['NETWORK', 'REQUEST_TIMEOUT', 'REQUEST_FAILED', 'INVALID_RESPONSE', 'REQUEST_CANCELLED', 'SOURCE_BUSY', 'SOURCE_DOCUMENT_NOT_FOUND']);
 const EXPIRED_SESSION = 'Önceki kaynak oturumu kullanılamıyor. Gerekirse belgeleri yeniden yükleyin.';
 
+function localUploadProblem(file, current, limits) {
+  if ((current?.belgeler.length ?? 0) >= limits.belge) return `en çok ${NUMBER.format(limits.belge)} belge eklenebilir.`;
+  if ((current?.butce.boyut.kullanilan ?? 0) + file.size > limits.toplamBoyut) return `toplam ${formatBytes(limits.toplamBoyut)} sınırı aşılır.`;
+  return null;
+}
+
 function formatBytes(bytes) {
   if (bytes === 0) return '0 KB';
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`;
@@ -37,7 +43,7 @@ function documentSummary(document) {
   return `${NUMBER.format(summary.paragraf ?? 0)} paragraf · ${NUMBER.format(summary.baslik ?? 0)} başlık · ${NUMBER.format(summary.tablo ?? 0)} tablo`;
 }
 
-export function StudioSources({ options, value, onChange, now }) {
+export function StudioSources({ options, value, onChange }) {
   const id = useId();
   const [session, setSession] = useState(null);
   const [availableSessions, setAvailableSessions] = useState([]);
@@ -51,8 +57,10 @@ export function StudioSources({ options, value, onChange, now }) {
   const refreshRef = useRef(null);
   const mounted = useRef(true);
   const checkedSession = useRef(null);
+  const checkedExpiry = useRef(null);
   const valueRef = useRef(value);
   valueRef.current = value;
+  const headingRef = useRef(null);
   const inputRef = useRef(null);
   const listRef = useRef(null);
   const pendingFocusRef = useRef(null);
@@ -63,33 +71,36 @@ export function StudioSources({ options, value, onChange, now }) {
     valueRef.current = { ...valueRef.current, ...patch };
     onChange(valueRef.current, context);
   }, [onChange]);
-  const adopt = useCallback((view, unavailable = null) => {
+  const adopt = useCallback((view, { unavailable = null, edited = false } = {}) => {
     setSession(view);
     checkedSession.current = view?.oturum ?? null;
     const previous = view?.oturum === valueRef.current.oturum ? valueRef.current.sureSonu : null;
-    const deadline = view ? (view.measuredAt ?? performance.now()) + view.kalanMs : null;
+    const measuredNow = performance.now();
+    const deadline = view ? Math.max(previous ?? 0, (view.measuredAt ?? measuredNow) + view.kalanMs) : null;
     update({
       oturum: view?.oturum ?? null, belgeSayisi: view?.belgeler.length ?? 0, belgeKimlikleri: view?.belgeler.map(({ kimlik }) => kimlik) ?? [],
-      dogrulandi: !view?.isleniyor, sureSonu: view ? Math.max(previous ?? 0, deadline) : null
-    }, { unavailable });
+      dogrulandi: !view || (!view.isleniyor && deadline > measuredNow), sureSonu: deadline
+    }, { unavailable, edited });
   }, [update]);
 
-  const refreshSession = useCallback(async (sessionId) => {
+  const refreshSession = useCallback(async (sessionId, { signal, onProblem = (message) => setProblems([message]) } = {}) => {
     refreshRef.current?.abort();
     const controller = new AbortController();
     refreshRef.current = controller;
     setRefreshing(true);
     update({ dogrulandi: false });
     try {
-      const result = await readReportSourceSession(sessionId, { signal: controller.signal });
-      if (controller.signal.aborted || !mounted.current || valueRef.current.oturum !== sessionId) return null;
+      const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+      const result = await readReportSourceSession(sessionId, { signal: combined });
+      if (combined.aborted || !mounted.current || valueRef.current.oturum !== sessionId) return null;
       if (result.ok) {
         adopt(result.kaynakOturumu);
         return result.kaynakOturumu;
       }
-      if (SESSION_GONE.has(result.code)) adopt(null, sessionId);
-      else setProblems([result.message]);
-      if (SESSION_GONE.has(result.code)) setProblems([EXPIRED_SESSION]);
+      if (SESSION_GONE.has(result.code)) {
+        adopt(null, { unavailable: sessionId });
+        onProblem(EXPIRED_SESSION);
+      } else onProblem(result.message);
       return null;
     } finally {
       if (refreshRef.current === controller) {
@@ -134,12 +145,13 @@ export function StudioSources({ options, value, onChange, now }) {
 
   const expired = Boolean(value.oturum && value.sureSonu != null && value.sureSonu <= performance.now());
   useEffect(() => {
-    if (expired && !value.yukleniyor) {
-      refreshRef.current?.abort();
-      adopt(null, value.oturum);
-      setProblems([EXPIRED_SESSION]);
+    if (!expired) checkedExpiry.current = null;
+    else if (!value.yukleniyor && !refreshing && !refreshRef.current && checkedExpiry.current !== value.oturum) {
+      // İstek başlangıcından hesaplanan süre, sunucudaki gerçek süreden önce bitebilir.
+      checkedExpiry.current = value.oturum;
+      void refreshSession(value.oturum);
     }
-  }, [adopt, expired, value.oturum, value.yukleniyor, now]);
+  }, [expired, value.oturum, value.yukleniyor, refreshing, refreshSession]);
 
   // Kaldırılan belgenin düğmesi kaybolunca klavye odağı sıradaki belgeye, liste boşsa dosya seçimine geçer.
   useEffect(() => {
@@ -170,27 +182,46 @@ export function StudioSources({ options, value, onChange, now }) {
     const controller = new AbortController();
     controllerRef.current = controller;
     const issues = [];
+    const recordProblem = (message) => issues.push(message);
     let current = session;
-    let usedBytes = current?.butce.boyut.kullanilan ?? 0;
-    let count = current?.belgeler.length ?? 0;
+    let quotaRefreshed = false;
     let processed = 0;
+    setProblems([]);
     update({ yukleniyor: true }, { edited: true });
     try {
       for (const [index, file] of files.entries()) {
         if (controller.signal.aborted) break;
-        processed = index + 1;
         const type = reportSourceDeclaredType(file.name);
-        if (!type) { issues.push(`${file.name}: desteklenmeyen dosya türü. Yalnızca DOCX, metin tabanlı PDF ve XLSX yüklenebilir.`); continue; }
-        if (file.size === 0) { issues.push(`${file.name}: dosya boş.`); continue; }
-        if (file.size > limits.dosyaBoyutu) { issues.push(`${file.name}: dosya ${formatBytes(limits.dosyaBoyutu)} sınırını aşıyor.`); continue; }
-        if (count >= limits.belge) { issues.push(`${file.name}: en çok ${NUMBER.format(limits.belge)} belge eklenebilir.`); continue; }
-        if (usedBytes + file.size > limits.toplamBoyut) { issues.push(`${file.name}: toplam ${formatBytes(limits.toplamBoyut)} sınırı aşılır.`); continue; }
+        const invalid = !type ? 'desteklenmeyen dosya türü. Yalnızca DOCX, metin tabanlı PDF ve XLSX yüklenebilir.'
+          : file.size === 0 ? 'dosya boş.'
+            : file.size > limits.dosyaBoyutu ? `dosya ${formatBytes(limits.dosyaBoyutu)} sınırını aşıyor.` : null;
+        if (invalid) {
+          issues.push(`${file.name}: ${invalid}`);
+          processed = index + 1;
+          continue;
+        }
         setProgress({ ad: file.name, sira: index + 1, toplam: files.length });
+        let quotaProblem = localUploadProblem(file, current, limits);
+        if (quotaProblem && current && !quotaRefreshed) {
+          // Bir başka sekme belgeleri kaldırmışsa yerel kota değerleri eski olabilir.
+          quotaRefreshed = true;
+          const refreshed = await refreshSession(current.oturum, { signal: controller.signal, onProblem: recordProblem });
+          if (!refreshed || !valueRef.current.dogrulandi || controller.signal.aborted || !mounted.current) break;
+          current = refreshed;
+          quotaProblem = localUploadProblem(file, current, limits);
+        }
+        if (quotaProblem) {
+          issues.push(`${file.name}: ${quotaProblem}`);
+          processed = index + 1;
+          continue;
+        }
         let icerik;
         try {
           icerik = await readFileAsBase64(file, { signal: controller.signal });
         } catch {
-          if (!controller.signal.aborted) issues.push(`${file.name}: dosya okunamadı.`);
+          if (controller.signal.aborted) break;
+          issues.push(`${file.name}: dosya okunamadı.`);
+          processed = index + 1;
           continue;
         }
         if (controller.signal.aborted) break;
@@ -205,32 +236,32 @@ export function StudioSources({ options, value, onChange, now }) {
           current = created.kaynakOturumu;
           adopt(current);
         }
+        if (controller.signal.aborted) break;
+        processed = index + 1;
         const result = await uploadReportSource(current.oturum, { ad: file.name, icerik }, { signal: controller.signal });
         if (!mounted.current) break;
         if (result.ok) {
           current = result.kaynakOturumu;
-          usedBytes = current.butce.boyut.kullanilan;
-          count = current.belgeler.length;
           adopt(current);
         } else {
           if (SESSION_GONE.has(result.code)) {
-            adopt(null, current.oturum);
+            adopt(null, { unavailable: current.oturum });
             issues.push(EXPIRED_SESSION);
             break;
           }
           if (UNCERTAIN_RESULT.has(result.code)) {
-            const refreshed = await refreshSession(current.oturum);
-            if (result.code !== 'REQUEST_CANCELLED') issues.push(refreshed && !refreshed.isleniyor
-              ? `${file.name}: Yükleme yanıtı doğrulanamadı. Sunucudaki güncel belge listesi getirildi.`
-              : `${file.name}: Yükleme sonucu doğrulanamadı. Devam etmeden önce oturumu yeniden denetleyin.`);
+            const refreshed = await refreshSession(current.oturum, { onProblem: recordProblem });
+            if (valueRef.current.oturum === current.oturum && (!refreshed || !valueRef.current.dogrulandi)) {
+              issues.push(`${file.name}: Yükleme sonucu doğrulanamadı. Devam etmeden önce oturumu yeniden denetleyin.`);
+            } else if (refreshed && result.code !== 'REQUEST_CANCELLED') {
+              issues.push(`${file.name}: Yükleme yanıtı doğrulanamadı. Sunucudaki güncel belge listesi getirildi.`);
+            }
             break;
           }
           issues.push(`${file.name}: ${result.message}`);
-          const refreshed = await refreshSession(current.oturum);
-          if (!refreshed || refreshed.isleniyor) break;
+          const refreshed = await refreshSession(current.oturum, { onProblem: recordProblem });
+          if (!refreshed || !valueRef.current.dogrulandi) break;
           current = refreshed;
-          usedBytes = current.butce.boyut.kullanilan;
-          count = current.belgeler.length;
         }
       }
     } finally {
@@ -239,7 +270,7 @@ export function StudioSources({ options, value, onChange, now }) {
       controllerRef.current = null;
       if (mounted.current) {
         setProgress(null);
-        if (issues.length || valueRef.current.dogrulandi) setProblems(issues);
+        setProblems(issues);
         update({ yukleniyor: false });
         if (inputRef.current) inputRef.current.value = '';
       }
@@ -255,7 +286,7 @@ export function StudioSources({ options, value, onChange, now }) {
     const trackFocus = (event) => { if (event.target !== origin) restoreFocus = false; };
     ownerDocument.addEventListener('focusin', trackFocus);
     setProblems([]);
-    update({ yukleniyor: true });
+    update({ yukleniyor: true }, { edited: true });
     try {
       const result = await deleteReportSource(session.oturum, documentId, { signal: controller.signal });
       if (!mounted.current) return;
@@ -264,7 +295,7 @@ export function StudioSources({ options, value, onChange, now }) {
       };
       if (SESSION_GONE.has(result.code) || (result.ok && !documentId && result.silindi)) {
         removed();
-        adopt(null, session.oturum);
+        adopt(null, { unavailable: session.oturum });
       } else if (result.ok && result.kaynakOturumu) {
         removed();
         adopt(result.kaynakOturumu);
@@ -283,9 +314,13 @@ export function StudioSources({ options, value, onChange, now }) {
     }
   };
 
+  const focusHeadingFrom = (origin) => {
+    if (origin.ownerDocument.activeElement === origin) headingRef.current?.focus({ preventScroll: true });
+  };
+
   return <section className="ers-card ers-sources" aria-labelledby={`${id}-baslik`}>
     <div className="ers-section-head">
-      <h3 id={`${id}-baslik`}>Ek kaynaklar <span className="ers-optional">isteğe bağlı</span></h3>
+      <h3 id={`${id}-baslik`} ref={headingRef} tabIndex={-1}>Ek kaynaklar <span className="ers-optional">isteğe bağlı</span></h3>
       <p>Rapora yöneticinin ek bilgisini ve destekleyici belgeleri ekleyin. Ek kaynaklar doğrulanmış Rota kaydı değildir; Bilgin bunları ayrı ve atıflı kanıt olarak kullanır, çelişkileri açıkça belirtir.</p>
     </div>
 
@@ -295,7 +330,7 @@ export function StudioSources({ options, value, onChange, now }) {
       <textarea className="ers-textarea" rows={4} value={noteText}
         aria-invalid={noteError ? true : undefined} aria-describedby={noteError ? `${id}-not-hata` : `${id}-not-ipucu`}
         placeholder="Örn. Bu dönem tedarik gecikmesi nedeniyle iki proje yeniden planlandı."
-        onChange={(event) => update({ ekBilgi: event.target.value, ekBilgiDegisti: true }, { edited: true })} />
+        onChange={(event) => update({ ekBilgi: event.target.value }, { edited: true })} />
       {noteError ? <small className="ers-field-error" id={`${id}-not-hata`} role="status">{noteError}</small>
         : <small className="ers-hint" id={`${id}-not-ipucu`}>Talimat değil, bilgi olarak kullanılır; kapsamı, sayıları ve zorunlu açıklamaları değiştiremez.</small>}
     </label>
@@ -319,8 +354,9 @@ export function StudioSources({ options, value, onChange, now }) {
               {Number.isFinite(Date.parse(item.olusturma)) && <small>Açılış: {SESSION_DATE.format(new Date(item.olusturma))}</small>}
               {item.belgeler.length > 1 && <small>{item.belgeler.slice(1).map(({ ad }) => ad).join(', ')}</small>}
             </span>
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => {
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={(event) => {
               if (controllerRef.current || valueRef.current.oturum) return;
+              focusHeadingFrom(event.currentTarget);
               setProblems([]);
               update({ oturum: item.oturum, dogrulandi: false }, { edited: true });
             }}>Oturumu aç</button>
@@ -352,12 +388,14 @@ export function StudioSources({ options, value, onChange, now }) {
       <ul>{problems.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
     </div>}
     {value.oturum && !value.dogrulandi && !value.yukleniyor && (refreshing ? <p role="status">Kaynak oturumu denetleniyor.</p> : <div>
-      <button type="button" className="btn btn-ghost" onClick={() => {
+      <button type="button" className="btn btn-ghost" onClick={(event) => {
+        focusHeadingFrom(event.currentTarget);
         setProblems([]);
         if (!refreshRef.current) void refreshSession(value.oturum);
       }}>Kaynak oturumunu yeniden denetle</button>
-      <button type="button" className="btn btn-ghost" onClick={() => {
-        adopt(null);
+      <button type="button" className="btn btn-ghost" onClick={(event) => {
+        focusHeadingFrom(event.currentTarget);
+        adopt(null, { edited: true });
         setProblems([]);
       }}>Oturum seçimini kaldır</button>
     </div>)}
@@ -366,14 +404,14 @@ export function StudioSources({ options, value, onChange, now }) {
       {documents.map((document) => <li key={document.kimlik} className="ers-source-item">
         <span className="ers-source-type" aria-hidden="true">{FILE_TYPE_LABELS[document.dosyaTuru] ?? document.dosyaTuru}</span>
         <span className="ers-source-copy">
-          <strong className="ers-source-name">{document.ad}</strong>
+          <strong className="ers-source-name">{document.ad} · Belge {document.kimlik.slice(1)}</strong>
           <small>{[FILE_TYPE_LABELS[document.dosyaTuru], formatBytes(document.boyut), documentSummary(document), `${NUMBER.format(document.karakter)} karakter`].join(' · ')}</small>
           {document.uyarilar.length > 0 && <ul className="ers-source-warnings">
             {document.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}
           </ul>}
         </span>
         <button type="button" className="btn btn-ghost ers-source-remove" disabled={busy}
-          aria-label={`${document.ad} belgesini kaldır`} onClick={(event) => remove(document.kimlik, event.currentTarget)}>
+          aria-label={`${document.ad}, belge ${document.kimlik.slice(1)}, kaldır`} onClick={(event) => remove(document.kimlik, event.currentTarget)}>
           <Icons.Trash size={14} aria-hidden="true" />
         </button>
       </li>)}
@@ -382,7 +420,7 @@ export function StudioSources({ options, value, onChange, now }) {
     {session && <div className="ers-sources-foot">
       <span>
         {budget && `Belge ${NUMBER.format(budget.belge.kullanilan)}/${NUMBER.format(budget.belge.sinir)} · metin ${NUMBER.format(budget.karakter.kullanilan)}/${NUMBER.format(budget.karakter.sinir)} karakter · PDF ${NUMBER.format(budget.pdfSayfa.kullanilan)}/${NUMBER.format(budget.pdfSayfa.sinir)} sayfa · dosya boyutu ${formatBytes(budget.boyut.kullanilan)}/${formatBytes(budget.boyut.sinir)} · Excel ${NUMBER.format(budget.calismaSayfasi.kullanilan)}/${NUMBER.format(budget.calismaSayfasi.sinir)} çalışma sayfası, ${NUMBER.format(budget.hucre.kullanilan)}/${NUMBER.format(budget.hucre.sinir)} hücre`}
-        {remainingMinutes !== null && ` · ${remainingMinutes > 0 ? `${NUMBER.format(remainingMinutes)} dakika sonra silinir` : 'süresi doldu'}`}
+        {remainingMinutes !== null && ` · ${remainingMinutes > 0 ? `${NUMBER.format(remainingMinutes)} dakika sonra silinir` : 'kalan süre doğrulanmalı'}`}
       </span>
       {budget?.yukleme && <small>Yükleme denemesi {NUMBER.format(budget.yukleme.kullanilan)}/{NUMBER.format(budget.yukleme.sinir)}</small>}
       <button type="button" className="btn btn-ghost" disabled={busy} onClick={(event) => remove(null, event.currentTarget)}>Tümünü temizle</button>

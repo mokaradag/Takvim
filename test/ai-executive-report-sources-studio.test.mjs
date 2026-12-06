@@ -16,11 +16,16 @@ import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 const sources = await import('../src/server/ai/report/reportSourceService.js');
-const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+const { findStudioDraft, putStudioDraft, STUDIO_DRAFT_LIMITS } = await import('../src/server/ai/report/reportStudioStore.js');
 const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
 
 const FIXTURES = new URL('./fixtures/report-sources/', import.meta.url);
-const fixture = (name) => fs.readFileSync(new URL(name, FIXTURES));
+const fixtureFiles = new Map([
+  ['sentetik-rapor-libreoffice.docx', new URL('sentetik-rapor-libreoffice.docx', FIXTURES)],
+  ['sentetik-rapor-chromium.pdf', new URL('sentetik-rapor-chromium.pdf', FIXTURES)],
+  ['sentetik-butce-libreoffice.xlsx', new URL('sentetik-butce-libreoffice.xlsx', FIXTURES)]
+]);
+const fixture = (name) => fs.readFileSync(fixtureFiles.get(name));
 const CONFIG = Object.freeze({
   sema: '4i-studyo-1',
   istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] }, ayrinti: 'standart' },
@@ -234,7 +239,7 @@ test('ek bilgi: 8.000 karakter kabul edilir; aşan metin kırpılmadan Türkçe 
       assert.equal(error.details.neden, 'uzunluk');
       assert.match(error.message, /8\.000/u);
     });
-    await rejects(generate(deps, { ekBilgi: 'metin‮gizli' }), 'SOURCE_NOTE_INVALID');
+    await rejects(generate(deps, { ekBilgi: 'metin\u202Egizli' }), 'SOURCE_NOTE_INVALID');
     await rejects(generate(deps, { ekBilgi: 'metin', fazla: true }), 'SOURCE_INVALID_REQUEST');
   });
 });
@@ -305,6 +310,32 @@ test('üretim kuyruğu: kullanılan belge silinirse sağlayıcı çağrılmaz', 
   });
 });
 
+test('süresi dolmuş taslak kayda alınmaz ve kapasitedeki etkin taslaklar korunur', async () => {
+  await withSourceStack({}, async ({ deps }) => {
+    const originals = [];
+    for (let index = 0; index < STUDIO_DRAFT_LIMITS.maxDraftsPerUser; index += 1) originals.push(await generate(deps));
+    const now = deps.now().getTime();
+    const expired = { id: 'AbCdEfGhIjKlMnOpQrStUvWx', sicil: REPORT_BENCH_USERS.YONETICI, olusturma: now - 1, sonaErme: now };
+    assert.equal(putStudioDraft(expired, now), null);
+    for (const { kimlik } of originals) assert.equal(findStudioDraft(kimlik, expired.sicil, now).entry?.id, kimlik);
+  });
+});
+
+test('onay stil varlıkları yüklenirken kaynak silinirse kanıt sorgusuna geçmez', async () => {
+  await withSourceStack({}, async ({ deps, sourceDeps }) => {
+    const session = await openSession(sourceDeps, ['sentetik-rapor-libreoffice.docx']);
+    const draft = await generate(deps, { oturum: session.oturum });
+    await rejects(svc.approveStudioDraft({
+      draftId: draft.kimlik, body: { surum: draft.surum, incelemeSurumu: draft.incelemeSurumu, beyan: true },
+      deps: {
+        ...deps,
+        loadAssets: async () => { await sources.deleteReportSource({ sessionId: session.oturum, deps: sourceDeps }); return {}; },
+        buildEvidence: () => assert.fail('Geçersiz taslak için kanıt sorgulanmamalı.')
+      }
+    }), 'STUDIO_DRAFT_INVALIDATED', (error) => assert.equal(error.details.neden, 'kaynak'));
+  });
+});
+
 test('biçim düzenlemesi: değişmeyen metnin B atfı kompozisyonda kalır', async () => {
   await withSourceStack({ gateway: sourceCitingGateway(['B1']) }, async ({ deps }) => {
     const view = await generate(deps, { ekBilgi: 'Ek bilgi notu.' });
@@ -345,11 +376,16 @@ test('insan incelemesi: değiştirilen paragraf özgün kaynak atfıyla ilgili k
     const belge = structuredClone(view.belge);
     const section = belge.bolumler[0];
     section.bloklar[0].parcalar[0].metin = 'Yeni teslim tarihi 15 Aralık olarak belirlendi.';
-    await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    const saved = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
     const edited = await svc.readStudioDraft({ draftId: view.kimlik, deps });
     const metadata = edited.bolumler.find((item) => item.kimlik === section.kimlik);
     assert.equal(metadata.ekKaynakAtfi, true);
     assert.equal(metadata.kanitlar.includes('B1'), false);
+    assert.deepEqual(metadata.ozgunEkKaynakAtiflari, ['B1']);
+    const savedSection = saved.bolumler.find(({ kimlik }) => kimlik === section.kimlik);
+    assert.deepEqual(savedSection.kanitlar, metadata.kanitlar);
+    assert.deepEqual(savedSection.ozgunEkKaynakAtiflari, metadata.ozgunEkKaynakAtiflari);
+    assert.deepEqual(saved.kompozisyon, edited.kompozisyon);
     assert.ok(edited.kanitlar.some(({ kimlik }) => kimlik === 'B1'), 'kaynak paketindeki özgün parça korunur');
   });
 });

@@ -108,6 +108,33 @@ test('bayrak: özellik ya da Stüdyo kapalıyken uçlar reddeder; kapatma var ol
   await rejects(sources.uploadReportSource({ sessionId: session.oturum, deps: { ...deps, studioFlag: () => false }, readBody: async () => body() }), 'SOURCES_DISABLED');
 });
 
+test('silme gövdesi okunurken kapanan özellik oturumu temizler ve işlemi reddeder', async () => {
+  const { deps, state } = harness();
+  const session = await create(deps);
+  await upload(deps, session.oturum);
+  await rejects(sources.deleteReportSource({
+    sessionId: session.oturum, deps,
+    readBody: async () => {
+      state.flag = false;
+      return { belge: 'Y1' };
+    }
+  }), 'SOURCES_DISABLED');
+  assert.equal(sourceStoreStatus().sessions, 0);
+});
+
+test('yükleme gövdesi okunurken süresi dolan oturum dosya ayrıştırmasına geçmez', async () => {
+  const { deps, state } = harness();
+  const session = await create(deps);
+  await rejects(upload(deps, session.oturum, null, {
+    readBody: async () => {
+      state.clock += 60 * 60 * 1000;
+      return body();
+    }
+  }), 'SOURCE_SESSION_EXPIRED');
+  assert.equal(state.calls.length, 0);
+  assert.equal(sourceStoreStatus().parses, 0);
+});
+
 test('yalıtım: başka kullanıcının oturumu görülmez, okunamaz, yüklenemez ve silinemez', async () => {
   const { deps, state } = harness();
   const session = await create(deps);
@@ -207,13 +234,16 @@ test('eşzamanlılık: aynı oturuma ikinci yükleme beklemeden reddedilir; sür
   const secondPending = upload(deps, second.oturum);
   await until(() => gates.length === 2);
   const third = await sources.createReportSourceSession({ deps: { ...deps, currentSicil: async () => OTHER } }).then((result) => result.kaynakOturumu);
-  await rejects(upload({ ...deps, currentSicil: async () => OTHER }, third.oturum), 'SOURCE_CAPACITY');
+  const otherDeps = { ...deps, currentSicil: async () => OTHER };
+  for (let attempt = 0; attempt <= REPORT_SOURCE_SESSION_LIMITS.maxUploadsPerSession; attempt += 1) {
+    await rejects(upload(otherDeps, third.oturum), 'SOURCE_CAPACITY');
+  }
   assert.equal(sourceStoreStatus().parses, 2);
   released = true;
   for (const gate of gates) gate.resolve();
   await Promise.all([pending, secondPending]);
   assert.equal(sourceStoreStatus().parses, 0, 'yuvalar bırakılır');
-  await upload({ ...deps, currentSicil: async () => OTHER }, third.oturum);
+  await upload(otherDeps, third.oturum);
 });
 
 test('eşzamanlılık: işlem sürerken oturum silinirse çıkarım iptal edilir ve sonuç kaydedilmez', async () => {

@@ -59,7 +59,7 @@ function useStudioTextEdit(previous, limit, onChange) {
   return { change, rejected };
 }
 
-export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, busy, now, sources = null, onSourcesChange = null }) {
+export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, onSourcesChange = null }) {
   const [advanced, setAdvanced] = useState(false);
   const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now) }), [config, now]);
   const request = config.istek;
@@ -124,7 +124,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         <DetailField config={config} onChange={onChange} />
       </section>
 
-      {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} now={now} />}
+      {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} />}
 
       <section className={`ers-advanced${advanced ? ' is-open' : ''}`}>
         <button type="button" className="ers-advanced-toggle" aria-expanded={advanced} aria-controls="ers-advanced-panel" onClick={() => setAdvanced((value) => !value)}>
@@ -161,12 +161,12 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         {!check.ok && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> {check.message}</p>}
         {noModel && <p className="ers-field-error" role="status"><Icons.Shield size={13} aria-hidden="true" /> Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil. Sistem yöneticiniz rapor modelini nitelendirip etkinleştirdiğinde rapor oluşturabilirsiniz.</p>}
         {!noModel && !selectedModelAvailable && <p className="ers-field-error" role="status">Oluşturmak için Gelişmiş seçenekler bölümünden kullanılabilir bir yazım modeli seçin.</p>}
-        {sourcesOpen && sources.yukleniyor && <p className="ers-hint" role="status">Belge işlenirken rapor oluşturulamaz.</p>}
+        {sourcesOpen && sources.yukleniyor && <p className="ers-hint" role="status">Kaynak işlemi tamamlandığında rapor oluşturabilir veya taslağa dönebilirsiniz.</p>}
         <button type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable || sourcesBlocked}>
           <Icons.Sparkles size={16} aria-hidden="true" />
           <span>{hasDraft ? 'Raporu yeniden oluştur' : 'Rapor oluştur'}</span>
         </button>
-        {hasDraft && <button type="button" className="btn ers-resume" onClick={onResume} disabled={busy}>
+        {hasDraft && <button type="button" className="btn ers-resume" onClick={onResume} disabled={busy || !canResume}>
           <Icons.Edit size={14} aria-hidden="true" /> {dirtyConfig ? 'Mevcut taslağa dön (önceki yapılandırma)' : 'Taslağa dön'}
         </button>}
         <p className="ers-hint">Rapor yetkili kayıtlarınızdan sunucuda hazırlanır. Sayılar, tablolar ve grafikler sunucunundur; anlatıyı Bilgin yazar, siz inceleyip onaylarsınız.</p>

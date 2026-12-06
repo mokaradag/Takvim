@@ -241,6 +241,7 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
       const body = await readBody(combined);
       combined.throwIfAborted();
       requireSources(deps);
+      lookupSession(session.id, sicil, deps.now().getTime());
       file = decodeUpload(body);
     } finally {
       releaseBodyRead();
@@ -255,7 +256,10 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
     const digest = createHash('sha256').update(buffer).digest('hex');
     if (session.belgeler.some((document) => document.ozet === digest)) throw new ReportSourceError('SOURCE_DUPLICATE');
     parseSlot = acquireSourceParse();
-    if (!parseSlot) throw new ReportSourceError('SOURCE_CAPACITY');
+    if (!parseSlot) {
+      session.yukleme -= 1;
+      throw new ReportSourceError('SOURCE_CAPACITY');
+    }
     const { extraction, usage } = await deps.extract({
       buffer,
       declaredType,
@@ -308,6 +312,7 @@ export async function deleteReportSource({ sessionId, body = null, readBody = nu
   const sicil = await trustedSicil(deps);
   requireSources(deps);
   const input = readBody ? await readBody() : body;
+  if (readBody) requireSources(deps);
   const now = deps.now().getTime();
   if (input === null || (isPlainObject(input) && Object.keys(input).length === 0)) {
     return { silindi: removeSourceSession(sessionId, sicil, 'silindi', now) };

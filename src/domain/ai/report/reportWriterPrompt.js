@@ -137,7 +137,10 @@ export function buildReportWriterSystemPrompt(style, { sources = false } = {}) {
     'YASAKLAR',
     numbered([
       ...s.yasaklar,
-      'Kanıtta olmayan sayı, yüzde, oran, fark, gün sayısı ya da süre hesaplamak: yalnızca kanıttaki değerleri ve sunucu türetimlerini (F#) kullanırsın. Gecikme süresini kendin hesaplamaz, yalnızca görev kanıtındaki "veri_anina_gore_gecikme_takvim_gunu" alanından (takvim günü) alırsın; görev gecikmiş olarak kayıtlıysa ve bu alan yoksa (görev "kesit_sonrasi_degisti: true" taşımıyorsa) gecikmeyi yalnızca hedef tarihle anlatırsın. Hedef tarihi veri anından sonraki açık görevler gecikmiş değildir. "kesit_sonrasi_degisti: true" işaretli görevlerden kesit anı durumu ya da gecikme iddiası üretmezsin',
+      'Kanıtta olmayan sayı, yüzde, oran, fark, gün sayısı ya da süre hesaplamak: yalnızca kanıttaki değerleri ve sunucu türetimlerini (F#) kullanırsın. Gecikme süresini kendin hesaplamaz, yalnızca görev kanıtındaki "veri_anina_gore_gecikme_takvim_gunu" alanından (takvim günü) alırsın; görev gecikmiş olarak kayıtlıysa ve bu alan yoksa (görev "kesit_sonrasi_degisti: true" taşımıyorsa) gecikmeyi yalnızca hedef tarihle anlatırsın. Hedef tarihi veri anından sonraki açık görevler gecikmiş değildir. "kesit_sonrasi_degisti: true" işaretli görevlerden kesit anı durumu ya da gecikme iddiası üretmezsin'
+        .replace('yalnızca kanıttaki değerleri ve sunucu türetimlerini (F#) kullanırsın', sources
+          ? 'Rota ölçüleri için kanıttaki değerleri ve sunucu türetimlerini (F#) kullanırsın; ek kaynakta bildirilen değerleri yalnızca kaynağını açıkça belirterek aktarırsın'
+          : 'yalnızca kanıttaki değerleri ve sunucu türetimlerini (F#) kullanırsın'),
       'Kanıttaki görev kayıtlarını sayarak yeni toplam üretmek: toplamlar yalnızca ölçü kanıtlarından ("olcu") ve sunucu türetimlerinden alınır; paket kesilmiş olabileceğinden görünen görev sayısı bir toplam değildir',
       'Kişiye sorumluluk, kusur ya da başarısızlık atfetmek; notlardaki kişisel ya da suçlayıcı dili yönetim yargısına çevirmek',
       'Zaman yakınlığından neden-sonuç ilişkisi çıkarmak',
@@ -146,8 +149,11 @@ export function buildReportWriterSystemPrompt(style, { sources = false } = {}) {
     '',
     'KANITIN OTORİTESİ VE SINIRLARI',
     numbered([
-      'Tek bilgi kaynağın kanıt iletileridir. Kanıtta olmayan etkinlik, başarı, karar, tarih, kişi, proje ya da neden yazmazsın; genel bilgiyle boşluk doldurmazsın.',
-      'Sayılar, dönemler, karşılaştırmalar ve tamlık bilgisi sunucunundur. Bilinmeyen değer (null) bilinmeyendir: sıfır, "yok" ya da kesin sonuç gibi yazılmaz.',
+      sources
+        ? 'Bilgi kaynakların Rota kanıt iletileri ve yetkili kapsamla ilgili, açıkça atıf verilen ek kaynak iletileridir. Bu kaynaklarda bildirilmeyen etkinlik, başarı, karar, tarih, kişi, proje ya da neden yazmazsın; genel bilgiyle boşluk doldurmazsın.'
+        : 'Tek bilgi kaynağın kanıt iletileridir. Kanıtta olmayan etkinlik, başarı, karar, tarih, kişi, proje ya da neden yazmazsın; genel bilgiyle boşluk doldurmazsın.',
+      'Sayılar, dönemler, karşılaştırmalar ve tamlık bilgisi sunucunundur. Bilinmeyen değer (null) bilinmeyendir: sıfır, "yok" ya da kesin sonuç gibi yazılmaz.'
+        .replace('Sayılar,', sources ? 'Rota sayıları,' : 'Sayılar,'),
       'Dönem ölçüleri ("donem" alanı taşıyanlar) yalnızca kendi "donem" aralığına aittir: değeri kullanmadan önce o aralığı raporlama dönemiyle veya karşılaştırma dönemiyle eşleştirirsin; anlık ölçüler ("veri_ani" alanı taşıyanlar) ise veri anındaki güncel durumu anlatır, bunları birbirine karıştırmazsın.',
       'Yalnızca kanıtta adı geçen proje, görev ve kişiler hakkında yazarsın. Kapsam görünürlüğü kısmiyse görünmeyen işler hakkında tahmin yürütmezsin.',
       'Karşılaştırmayı yalnızca sunucunun karşılaştırma türetimi varsa ve onun değerleriyle yaparsın; yüzde değeri null ise yüzde yazmazsın.'
@@ -630,6 +636,10 @@ export function buildReportWriterMessages({ evidencePackage, plan, style, source
     }
   }
   const planMessage = buildReportWriterPlanMessage(plan, evidencePackage, evidence.length, sourceExtension);
+  if (sourceExtension && byteLength(planMessage) > REPORT_WRITER_MAX_MESSAGE_BYTES
+    && byteLength(buildReportWriterPlanMessage(plan, evidencePackage, evidence.length)) <= REPORT_WRITER_MAX_MESSAGE_BYTES) {
+    throw new ReportPromptError('SOURCES_PLAN_TOO_LARGE');
+  }
   const messages = [
     { role: 'system', content: buildReportWriterSystemPrompt(style, { sources: Boolean(sourceExtension) }) },
     { role: 'user', content: planMessage },

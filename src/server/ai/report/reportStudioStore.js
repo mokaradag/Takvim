@@ -88,6 +88,7 @@ export function sweepStudioDrafts(now = Date.now()) {
  * @param {number} [now] - Şimdiki zaman (ms).
  */
 export function putStudioDraft(entry, now = Date.now()) {
+  if (entry.sonaErme <= now) return null;
   sweepStudioDrafts(now);
   const { drafts } = state();
   const own = [...drafts.entries()].filter(([, value]) => value.sicil === entry.sicil)

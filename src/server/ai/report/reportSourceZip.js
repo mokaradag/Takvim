@@ -16,6 +16,7 @@ import { ReportSourceError } from './reportSourceErrors.js';
 const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
+const CENTRAL_SIGNATURE = 0x05054b50;
 export const SOURCE_ZIP_LIMITS = Object.freeze({
   maxEntries: 4096,
   maxPartBytes: 24 * 1024 * 1024,
@@ -37,7 +38,7 @@ export async function readSourceZip(buffer, { want, checkpoint }) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 22) throw corrupt();
   let end = -1;
   for (let offset = buffer.length - 22; offset >= Math.max(0, buffer.length - 22 - 0xffff); offset -= 1) {
-    if (buffer.readUInt32LE(offset) === EOCD && offset + 22 + buffer.readUInt16LE(offset + 20) <= buffer.length) {
+    if (buffer.readUInt32LE(offset) === EOCD && offset + 22 + buffer.readUInt16LE(offset + 20) === buffer.length) {
       end = offset;
       break;
     }
@@ -51,7 +52,8 @@ export async function readSourceZip(buffer, { want, checkpoint }) {
   if (count === 0xffff || centralStart === 0xffffffff || centralSize === 0xffffffff) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
   if (count === 0) throw corrupt();
   if (count > SOURCE_ZIP_LIMITS.maxEntries) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
-  if (centralStart + centralSize > end) throw corrupt();
+  const centralEnd = centralStart + centralSize;
+  if (centralEnd !== end || count * 46 > centralSize) throw corrupt();
   const names = [];
   const seen = new Set();
   const parts = new Map();
@@ -59,7 +61,7 @@ export async function readSourceZip(buffer, { want, checkpoint }) {
   let offset = centralStart;
   for (let index = 0; index < count; index += 1) {
     if (index % 128 === 0) checkpoint();
-    if (offset + 46 > end || buffer.readUInt32LE(offset) !== CENTRAL) throw corrupt();
+    if (offset + 46 > centralEnd || buffer.readUInt32LE(offset) !== CENTRAL) throw corrupt();
     const flags = buffer.readUInt16LE(offset + 8);
     const method = buffer.readUInt16LE(offset + 10);
     const checksum = buffer.readUInt32LE(offset + 16);
@@ -71,7 +73,7 @@ export async function readSourceZip(buffer, { want, checkpoint }) {
     const disk = buffer.readUInt16LE(offset + 34);
     const localOffset = buffer.readUInt32LE(offset + 42);
     const next = offset + 46 + nameLength + extraLength + commentLength;
-    if (next > end || disk !== 0) throw corrupt();
+    if (next > centralEnd || disk !== 0) throw corrupt();
     // Bit 0: geleneksel şifreleme; bit 6: güçlü şifreleme.
     if (flags & 0x0041) throw new ReportSourceError('SOURCE_LEGACY_OR_ENCRYPTED');
     if (compressedSize === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
@@ -91,10 +93,10 @@ export async function readSourceZip(buffer, { want, checkpoint }) {
       if (size > SOURCE_ZIP_LIMITS.maxPartBytes) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
       total += size;
       if (total > SOURCE_ZIP_LIMITS.maxTotalBytes) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
-      if (localOffset + 30 > buffer.length || buffer.readUInt32LE(localOffset) !== LOCAL) throw corrupt();
+      if (localOffset + 30 > centralStart || buffer.readUInt32LE(localOffset) !== LOCAL) throw corrupt();
       const localNameLength = buffer.readUInt16LE(localOffset + 26);
       const dataStart = localOffset + 30 + localNameLength + buffer.readUInt16LE(localOffset + 28);
-      if (dataStart + compressedSize > buffer.length || buffer.readUInt16LE(localOffset + 8) !== method) throw corrupt();
+      if (dataStart + compressedSize > centralStart || buffer.readUInt16LE(localOffset + 8) !== method) throw corrupt();
       const raw = buffer.subarray(dataStart, dataStart + compressedSize);
       if (method === 0 && compressedSize !== size) throw corrupt();
       let data;
@@ -110,6 +112,9 @@ export async function readSourceZip(buffer, { want, checkpoint }) {
     }
     offset = next;
   }
+  // OPC, merkez dizinin sonunda yapısal olarak geçerli bir ZIP imza kaydının yok sayılmasına izin verir.
+  if (offset !== centralEnd && (offset + 6 > centralEnd || buffer.readUInt32LE(offset) !== CENTRAL_SIGNATURE
+    || offset + 6 + buffer.readUInt16LE(offset + 4) !== centralEnd)) throw corrupt();
   return { names, parts };
 }
 

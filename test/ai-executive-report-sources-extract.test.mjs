@@ -9,7 +9,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import zlib from 'node:zlib';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
-import { minimalDocx, minimalPdf, minimalXlsx, rawZip, toUnicodeFont } from './helpers/reportSourceFixtures.mjs';
+import { DOCX_MAIN_TYPE, minimalDocx, minimalPdf, minimalXlsx, rawZip, toUnicodeFont } from './helpers/reportSourceFixtures.mjs';
 
 registerServerOnlyShim();
 const { extractReportSource } = await import('../src/server/ai/report/reportSourceExtract.js');
@@ -133,8 +133,8 @@ test('PDF: yerleşik simgesel yazı tipleri için Latin harfi uydurulmaz ve tan�
     F3: '<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>',
     F4: '<< /Type /Font /Subtype /Type1 /BaseFont /Symbol /Encoding << /Differences [68 /uni0394] >> >>'
   } }), 'pdf');
-  assert.equal(textOf(result), 'Degisim: ��Δ = 1234');
-  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'pdf_kismi_metin', sayi: 1 }]);
+  assert.equal(textOf(result), 'Degisim: ∆✡Δ = 1234');
+  assert.deepEqual(result.extraction.uyarilar, []);
 });
 
 test('PDF: şifreli belge ve sayfa sınırı aşımı ayrıştırılmadan reddedilir', async () => {
@@ -306,7 +306,10 @@ test('PDF: metin nesneleri arasındaki boşluk ve saklanan yazı tipi korunur, k
   const result = await extract(minimalPdf([page], { fonts }), 'pdf');
   assert.match(textOf(result), /100 200\nİŞüKİŞü�İŞ/u);
   assert.deepEqual(result.extraction.uyarilar, [{ kod: 'pdf_kismi_metin', sayi: 1 }]);
-  await rejects(extract(minimalPdf([{ metin: 'Toplantı '.repeat(180) }]), 'pdf', { ...FULL, chars: 300 }), 'SOURCE_TEXT_LIMIT');
+  const longPage = Array.from({ length: 18 }, (_, index) => (
+    `BT /F1 12 Tf 72 ${720 - index * 14} Td (Toplanti Toplanti Toplanti Toplanti Toplanti) Tj ET`
+  )).join(' ');
+  await rejects(extract(minimalPdf([{ akis: longPage }]), 'pdf', { ...FULL, chars: 300 }), 'SOURCE_TEXT_LIMIT');
 });
 
 test('PDF: sayfa ve form dönüşümleri farklı satırlardaki tutarları ayırır, döndürülmüş satırı korur', async () => {
@@ -485,7 +488,7 @@ test('XLSX: stil mirası, koşullu biçim uyarısı, zengin metin ve birleşim s
   const result = await extract(minimalXlsx([{ ad: 'Proje', xml }], { stylesXml }), 'xlsx');
   assert.equal(textOf(result), 'Satır 1: A=BİR  A (birleşik: A1:A3) | B=%25 | C=10⁶ | D=_x0041_');
   assert.equal(result.extraction.bolumler[0].konum.aralik, 'A1:D3');
-  assert.deepEqual(result.extraction.uyarilar.map(({ kod }) => kod), ['formul_onbellek', 'gorsel_islenmedi', 'xlsx_kosullu_bicim_islenmedi']);
+  assert.deepEqual(result.extraction.uyarilar.map(({ kod }) => kod), ['formul_onbellek', 'xlsx_gorsel_islenmedi', 'xlsx_kosullu_bicim_islenmedi']);
 });
 
 test('DOCX: yalnız numaralı liste için numara kaybı uyarılır ve açık görünürlük uygulanır', async () => {
@@ -504,6 +507,150 @@ test('DOCX: yalnız numaralı liste için numara kaybı uyarılır ve açık gö
   const numbered = await extract(minimalDocx([item(5, 'İnceleme'), item(5, 'Onay')], options), 'docx');
   assert.equal(textOf(numbered), '- İnceleme\n- Onay');
   assert.deepEqual(numbered.extraction.uyarilar, [{ kod: 'docx_liste_numarasi_islenmedi' }]);
+});
+
+test('DOCX: geçerli karakter stili simgeyi ve çizili metni korur, eski stil özellikleri uygulanmaz', async () => {
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const stylesXml = `<w:styles xmlns:w="${ns}">
+    <w:style w:type="character" w:styleId="Power"><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
+    <w:style w:type="character" w:styleId="DerivedPower"><w:basedOn w:val="Power"/></w:style>
+    <w:style w:type="character" w:styleId="OldValue"><w:rPr><w:strike/></w:rPr></w:style>
+    <w:style w:type="table" w:styleId="Table"><w:rPr><w:rPrChange><w:rPr><w:vanish/></w:rPr></w:rPrChange></w:rPr></w:style>
+    <w:style w:type="paragraph" w:styleId="Normal"><w:pPr><w:pPrChange><w:pPr><w:numPr><w:numId w:val="4"/></w:numPr></w:pPr></w:pPrChange></w:pPr></w:style>
+  </w:styles>`;
+  const result = await extract(minimalDocx([
+    '<w:p><w:pPr><w:pStyle w:val="Normal"/></w:pPr><w:r><w:t>10</w:t></w:r>'
+      + '<w:r><w:rPr><w:rStyle w:val="DerivedPower"/></w:rPr><w:t>6</w:t></w:r>'
+      + '<w:r><w:rPr><w:rStyle w:val="Power"/><w:vertAlign w:val="baseline"/></w:rPr><w:t xml:space="preserve"> 25</w:t></w:r>'
+      + '<w:r><w:rPr><w:rStyle w:val="OldValue"/></w:rPr><w:t>35</w:t></w:r></w:p>',
+    '<w:tbl><w:tblPr><w:tblStyle w:val="Table"/></w:tblPr><w:tr><w:tc><w:p><w:r><w:t>Güncel hücre</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+  ], { stylesXml }), 'docx');
+  assert.equal(textOf(result), '10⁶ 25[üstü çizili: 35]\nGüncel hücre');
+  assert.deepEqual(result.extraction.uyarilar, []);
+});
+
+test('DOCX: yalnız bağlı stiller uygulanır ve doğrudan görünürlük karakter stilinden önce gelir', async () => {
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const stylesXml = `<w:styles xmlns:w="${ns}">
+    <w:style w:type="paragraph" w:styleId="Hidden"><w:rPr><w:vanish/></w:rPr></w:style>
+    <w:style w:type="character" w:styleId="Inherit"><w:rPr><w:vanish w:val="0"/></w:rPr></w:style>
+  </w:styles>`;
+  const body = ['<w:p><w:pPr><w:pStyle w:val="Hidden"/></w:pPr>'
+    + '<w:r><w:rPr><w:rStyle w:val="Inherit"/></w:rPr><w:t>Başlık</w:t></w:r>'
+    + '<w:r><w:rPr><w:rStyle w:val="Inherit"/><w:vanish w:val="0"/></w:rPr><w:t xml:space="preserve"> Açıklama</w:t></w:r></w:p>'];
+  const linked = await extract(minimalDocx(body, { stylesXml }), 'docx');
+  assert.equal(textOf(linked), 'Açıklama');
+  assert.deepEqual(linked.extraction.uyarilar, [{ kod: 'gizli_metin_dislandi', sayi: 1 }]);
+  const unlinked = await extract(minimalDocx(body, { stylesXml, linkedStyles: false }), 'docx');
+  assert.equal(textOf(unlinked), 'Başlık Açıklama');
+  assert.deepEqual(unlinked.extraction.uyarilar, []);
+});
+
+test('DOCX: stil ayırıcı paragrafları birleştirir, anlamlı boşlukları ve işlenmeyen denklem sınırını korur', async () => {
+  const math = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+  const result = await extract(minimalDocx([
+    '<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:rPr><w:specVanish/></w:rPr></w:pPr><w:r><w:t xml:space="preserve">PRJ  01: </w:t></w:r></w:p>',
+    '<w:p><w:r><w:t>150</w:t></w:r><m:oMath xmlns:m="' + math + '"><m:r><m:t>≤</m:t></m:r></m:oMath><w:r><w:t>200 TL</w:t></w:r></w:p>',
+    { metin: 'Sonraki paragraf' }
+  ]), 'docx');
+  assert.equal(textOf(result), 'PRJ  01: 150 [denklem işlenmedi] 200 TL\nSonraki paragraf');
+  assert.equal(result.extraction.bolumler[0].konum.baslik, 'PRJ 01:');
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'docx_denklem_islenmedi' }]);
+});
+
+test('DOCX: iç içe liste düzeyi ve işaretsiz liste birbirinden ayrılır', async () => {
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const numbering = `<w:numbering xmlns:w="${ns}"><w:abstractNum w:abstractNumId="4">
+    <w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/></w:lvl>
+    <w:lvl w:ilvl="2"><w:numFmt w:val="none"/></w:lvl></w:abstractNum><w:num w:numId="4"><w:abstractNumId w:val="4"/></w:num></w:numbering>`;
+  const item = (level, value) => `<w:p><w:pPr><w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="4"/></w:numPr></w:pPr><w:r><w:t>${value}</w:t></w:r></w:p>`;
+  const result = await extract(minimalDocx([item(0, 'Proje A'), item(1, 'Gecikme'), item(2, 'İşaretsiz not'), item(0, 'Proje B')], {
+    extraEntries: [{ name: 'word/numbering.xml', data: numbering }]
+  }), 'docx');
+  assert.equal(textOf(result), '- Proje A\n- [düzey 2] Gecikme\nİşaretsiz not\n- Proje B');
+  assert.deepEqual(result.extraction.uyarilar, []);
+});
+
+test('DOCX: onay kutusunda güncel durum varsayılan değerden önce gelir', async () => {
+  const checkbox = (label, settings) => `<w:p><w:r><w:t xml:space="preserve">${label}: </w:t></w:r>`
+    + `<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox>${settings}</w:checkBox></w:ffData></w:fldChar></w:r>`
+    + '<w:r><w:instrText>FORMCHECKBOX</w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
+  const result = await extract(minimalDocx([
+    checkbox('İnceleme', '<w:default w:val="0"/><w:checked w:val="1"/>'),
+    checkbox('Onay', '<w:default w:val="1"/><w:checked w:val="0"/>'),
+    checkbox('Gönderim', '<w:default w:val="1"/>'),
+    checkbox('Arşiv', '')
+  ]), 'docx');
+  assert.equal(textOf(result), 'İnceleme: ☒\nOnay: ☐\nGönderim: ☒\nArşiv: ☐');
+  assert.deepEqual(result.extraction.uyarilar, []);
+});
+
+test('DOCX: kapanmamış karmaşık alan yarım kanıt üretmez', async () => {
+  await rejects(extract(minimalDocx([
+    { metin: 'Önceki paragraf' }, '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r></w:p>', { metin: 'Sonraki paragraf' }
+  ]), 'docx'), 'SOURCE_CORRUPT');
+});
+
+test('DOCX: zengin metin bağlaması uyarılmaz, düz metin bağlamasının önbellek uyarısı korunur', async () => {
+  const control = (type) => '<w:p><w:sdt><w:sdtPr><w:dataBinding w:xpath="/belge"/>' + type
+    + '</w:sdtPr><w:sdtContent><w:r><w:t>Güncel karar</w:t></w:r></w:sdtContent></w:sdt></w:p>';
+  const rich = await extract(minimalDocx([control('<w:richText/>')]), 'docx');
+  const gallery = await extract(minimalDocx([control('<w:docPartList/>')]), 'docx');
+  const plain = await extract(minimalDocx([control('<w:text/>')]), 'docx');
+  assert.equal(textOf(rich), textOf(plain));
+  assert.deepEqual(rich.extraction.uyarilar, []);
+  assert.deepEqual(gallery.extraction.uyarilar, []);
+  assert.deepEqual(plain.extraction.uyarilar, [{ kod: 'docx_alan_onbellek' }]);
+});
+
+test('DOCX: desteklenmeyen uyumluluk içeriği uyarılır ve sonraki geçerli seçim okunur', async () => {
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const mc = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+  const p = (value) => `<w:p><w:r><w:t>${value}</w:t></w:r></w:p>`;
+  const alt = (prefix, value) => `<mc:AlternateContent xmlns:mc="${mc}" xmlns="${ns}"><mc:Choice Requires="${prefix}">${p(value)}</mc:Choice></mc:AlternateContent>`;
+  const result = await extract(minimalDocx([alt('', 'Geçersiz seçenek'), alt('w', 'Geçerli seçenek')]), 'docx');
+  assert.equal(textOf(result), 'Geçerli seçenek');
+  assert.deepEqual(result.extraction.uyarilar, [{ kod: 'docx_uyumluluk_icerigi_islenmedi' }]);
+});
+
+test('OPC: kök ilişki adı ve parça ilişkisi harf biçiminden bağımsız çözülür', async () => {
+  const ct = 'http://schemas.openxmlformats.org/package/2006/content-types';
+  const pr = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const zip = rawZip([
+    { name: '[Content_Types].xml', data: `<Types xmlns="${ct}"><Override PartName="/gOvDe" ContentType="${DOCX_MAIN_TYPE}"/></Types>` },
+    { name: '_RELS/.RELS', data: `<Relationships xmlns="${pr}" xmlns:x="urn:ek"><Relationship Id="belge" Type="${rel}/officeDocument" x:Target="yan.xml" Target="GOVDE"/></Relationships>` },
+    { name: 'Govde', data: `<w:document xmlns:w="${word}"><w:body><w:p><w:r><w:t>Gövde metni</w:t></w:r></w:p></w:body></w:document>` }
+  ]);
+  assert.equal(textOf(await extract(zip, 'docx')), 'Gövde metni');
+});
+
+test('OPC: aynı uzantının birden çok içerik türü bildirimi reddedilir', async () => {
+  const ct = 'http://schemas.openxmlformats.org/package/2006/content-types';
+  const doc = rawZip([{ name: '[Content_Types].xml', data: `<Types xmlns="${ct}">`
+    + '<Default Extension="txt" ContentType="text/plain"/><Default Extension="TXT" ContentType="text/plain"/></Types>' }]);
+  await rejects(extract(doc, 'docx'), 'SOURCE_CORRUPT');
+});
+
+test('ZIP: geçerli arşiv yorumu okunur, yarım arşiv yorumuyla belge kabul edilmez', async () => {
+  const zip = minimalDocx([{ metin: 'Arşiv metni' }]);
+  const comment = Buffer.from('Arşiv açıklaması');
+  zip.writeUInt16LE(comment.length, zip.length - 2);
+  const withComment = Buffer.concat([zip, comment]);
+  assert.equal(textOf(await extract(withComment, 'docx')), 'Arşiv metni');
+  await rejects(extract(withComment.subarray(0, -1), 'docx'), 'SOURCE_CORRUPT');
+});
+
+test('ZIP: eksiksiz merkez dizin imza kaydı belge metnini etkilemez', async () => {
+  const zip = minimalDocx([{ metin: 'İmza kaydı' }]);
+  const signature = Buffer.alloc(9);
+  signature.writeUInt32LE(0x05054b50);
+  signature.writeUInt16LE(3, 4);
+  const end = zip.subarray(zip.length - 22);
+  end.writeUInt32LE(end.readUInt32LE(12) + signature.length, 12);
+  const signed = Buffer.concat([zip.subarray(0, -22), signature, end]);
+  assert.equal(textOf(await extract(signed, 'docx')), 'İmza kaydı');
 });
 
 test('PDF: BOM içermeyen belge dizgisinde PDFDocEncoding eksi işaretini korur', async () => {

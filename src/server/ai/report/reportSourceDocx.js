@@ -1,4 +1,5 @@
 import 'server-only';
+import { hasRenderableReportText } from '../../../domain/ai/report/reportRichText.js';
 import { REPORT_SOURCE_LIMITS } from '../../../domain/ai/report/reportSources.js';
 import { cleanExtractedText, renderSourceScript, ReportSourceError, splitLines } from './reportSourceErrors.js';
 import { attribute, OOXML_NS, parseSourceXml, readRelationships } from './reportSourceXml.js';
@@ -15,10 +16,13 @@ import { findPart, readSourceZip, resolvePartTarget } from './reportSourceZip.js
 
 const W = OOXML_NS.W;
 const MATH = new Set(['http://schemas.openxmlformats.org/officeDocument/2006/math', 'http://purl.oclc.org/ooxml/officeDocument/math']);
+const MATH_GAP = Symbol('denklem');
 const SKIP_VISUAL = new Set(['drawing', 'pict', 'object']);
 const SKIP_DELETED = new Set(['del', 'moveFrom']);
 const INSERTED = new Set(['ins', 'moveTo']);
 const PAST_PROPERTIES = new Set(['pPrChange', 'rPrChange', 'trPrChange', 'tcPrChange', 'tblPrChange']);
+const BOUND_CONTROL_TYPES = new Set(['text', 'date', 'comboBox', 'dropDownList', 'picture', 'citation', 'equation', 'group', 'bibliography', 'docPartObj']);
+const STYLE_RELATION_TYPES = new Set([...OOXML_NS.R].map((namespace) => `${namespace}/styles`));
 const LABEL_CHARS = 200;
 const MAX_TABLE_COLUMNS = 63;
 const AUXILIARY_PART = /^word\/(?:comments\d*|footnotes|endnotes|header\d*|footer\d*)\.xml$/iu;
@@ -43,17 +47,35 @@ function label(text) {
   return chars.length <= LABEL_CHARS ? chars.join('') : chars.slice(0, LABEL_CHARS - 1).join('') + '…';
 }
 
+function paragraphText(parts) {
+  if (parts.includes(MATH_GAP)) {
+    const visible = (part) => typeof part === 'string' && hasRenderableReportText(part);
+    const first = parts.findIndex(visible);
+    const last = parts.findLastIndex(visible);
+    parts = parts.map((part, index) => {
+      if (part !== MATH_GAP) return part;
+      return index > first && index < last ? ' [denklem işlenmedi] ' : '';
+    });
+  }
+  return cleanExtractedText(parts.join('').replace(/\t/gu, ' '), true, true);
+}
+
 async function readWordStyles(buffer, checkpoint) {
   const styles = new Map();
   const defaults = new Map();
   const ancestors = [];
   let defaultHidden = false;
   let current = null;
+  let historicalDepth = 0;
   if (buffer) await parseSourceXml(buffer, {
     open(node) {
       const parent = ancestors.at(-1);
       const grandparent = ancestors.at(-2);
       ancestors.push(node);
+      if (historicalDepth || (W.has(node.uri) && PAST_PROPERTIES.has(node.local))) {
+        historicalDepth += 1;
+        return;
+      }
       if (!W.has(node.uri)) return;
       if (node.local === 'style' && isWord(parent, 'styles')) {
         current = { id: attribute(node, 'styleId', W), type: attribute(node, 'type', W) };
@@ -63,18 +85,28 @@ async function readWordStyles(buffer, checkpoint) {
         if (node.local === 'basedOn') current.basedOn = attribute(node, 'val', W);
       } else if (current && isWord(grandparent, 'style') && isWord(parent, 'pPr') && node.local === 'outlineLvl') {
         current.outline = outlineLevel(node);
-      } else if (current && isWord(grandparent, 'pPr') && isWord(parent, 'numPr')) {
+      } else if (current && isWord(ancestors.at(-4), 'style') && isWord(grandparent, 'pPr') && isWord(parent, 'numPr')) {
         if (node.local === 'numId') current.list = attribute(node, 'val', W);
         if (node.local === 'ilvl') current.listLevel = attribute(node, 'val', W);
-      } else if (node.local === 'vanish' && isWord(parent, 'rPr')) {
-        if (current?.type === 'table') current.uncertainVisibility ||= onOff(node);
-        else if (current && isWord(grandparent, 'style')) current.hidden = onOff(node);
-        else if (!current && isWord(grandparent, 'rPrDefault')) defaultHidden = onOff(node);
+      } else if (isWord(parent, 'rPr')) {
+        if (node.local === 'vanish') {
+          if (current?.type === 'table') current.uncertainVisibility ||= onOff(node);
+          else if (current && isWord(grandparent, 'style')) {
+            if (current.type !== 'character' || onOff(node)) current.hidden = onOff(node);
+          } else if (!current && isWord(grandparent, 'rPrDefault')) defaultHidden = onOff(node);
+        } else if (current && isWord(grandparent, 'style')) {
+          if (node.local === 'vertAlign') current.script = attribute(node, 'val', W);
+          if (node.local === 'strike' || node.local === 'dstrike') current[node.local] = onOff(node);
+        }
       }
     },
     close(node) {
       ancestors.pop();
-      if (isWord(node, 'style') && current) {
+      if (historicalDepth) {
+        historicalDepth -= 1;
+        return;
+      }
+      if (isWord(node, 'style') && isWord(ancestors.at(-1), 'styles') && current) {
         if (current.id) styles.set(current.id, current);
         current = null;
       }
@@ -90,6 +122,9 @@ async function readWordStyles(buffer, checkpoint) {
       if (seen.has(style.id) || seen.size >= 128) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
       seen.add(style.id);
       result.hidden ??= style.hidden;
+      result.script ??= style.script;
+      result.strike ??= style.strike;
+      result.dstrike ??= style.dstrike;
       result.uncertainVisibility ||= Boolean(style.uncertainVisibility);
       result.list ??= style.list;
       result.listLevel ??= style.listLevel;
@@ -105,7 +140,7 @@ async function readWordStyles(buffer, checkpoint) {
   return { resolve, defaultHidden };
 }
 
-async function readBulletLists(buffer, checkpoint) {
+async function readListFormats(buffer, checkpoint) {
   const definitions = new Map();
   const lists = new Map();
   let definition = null;
@@ -134,7 +169,7 @@ async function readBulletLists(buffer, checkpoint) {
   }, checkpoint);
   return (id, levelId) => {
     const list = lists.get(id);
-    return (list?.levels.get(levelId) ?? definitions.get(list?.definition)?.get(levelId)) === 'bullet';
+    return list?.levels.get(levelId) ?? definitions.get(list?.definition)?.get(levelId);
   };
 }
 
@@ -150,29 +185,27 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   const head = await readSourceZip(buffer, { want: (name) => name.toLowerCase() === relsName.toLowerCase(), checkpoint });
   const relsPart = findPart(head.names, relsName);
   const relations = relsPart ? await readRelationships(head.parts.get(relsPart), checkpoint) : new Map();
-  const stylesRelation = [...relations.values()].find((relation) => relation.type.endsWith('/styles'));
+  const stylesRelation = [...relations.values()].find((relation) => STYLE_RELATION_TYPES.has(relation.type));
   const numberingRelation = [...relations.values()].find((relation) => relation.type.endsWith('/numbering'));
-  const stylesName = stylesRelation
-    ? (!stylesRelation.external && resolvePartTarget(baseDir, stylesRelation.target))
-    : 'word/styles.xml';
-  if (!stylesName || (stylesRelation && !findPart(head.names, stylesName))) throw new ReportSourceError('SOURCE_CORRUPT');
+  const stylesName = stylesRelation && !stylesRelation.external ? resolvePartTarget(baseDir, stylesRelation.target) : null;
+  if (stylesRelation && (!stylesName || !findPart(head.names, stylesName))) throw new ReportSourceError('SOURCE_CORRUPT');
   const numberingName = numberingRelation ? (!numberingRelation.external && resolvePartTarget(baseDir, numberingRelation.target)) : 'word/numbering.xml';
   const auxTargets = new Set([...relations.values()]
     .filter((relation) => !relation.external && /\/(?:comments|footnotes|endnotes|header|footer)$/u.test(relation.type))
     .map((relation) => resolvePartTarget(baseDir, relation.target)?.toLowerCase()).filter(Boolean));
   const isAuxiliary = (name) => AUXILIARY_PART.test(name) || auxTargets.has(name.toLowerCase());
   const { names, parts } = await readSourceZip(buffer, {
-    want: (name) => name.toLowerCase() === mainPart.toLowerCase() || name.toLowerCase() === stylesName.toLowerCase()
+    want: (name) => name.toLowerCase() === mainPart.toLowerCase() || name.toLowerCase() === stylesName?.toLowerCase()
       || name.toLowerCase() === (numberingName || '').toLowerCase() || isAuxiliary(name),
     checkpoint
   });
   const documentPart = findPart(names, mainPart);
   if (!documentPart || !parts.has(documentPart)) throw new ReportSourceError('SOURCE_CORRUPT');
   checkpoint();
-  const stylesPart = findPart(names, stylesName);
+  const stylesPart = stylesName ? findPart(names, stylesName) : null;
   const styles = await readWordStyles(stylesPart ? parts.get(stylesPart) : null, checkpoint);
   const numberingPart = numberingName ? findPart(names, numberingName) : null;
-  const isBullet = await readBulletLists(numberingPart ? parts.get(numberingPart) : null, checkpoint);
+  const listFormat = await readListFormats(numberingPart ? parts.get(numberingPart) : null, checkpoint);
 
   const sections = [];
   const counts = { paragraf: 0, baslik: 0, tablo: 0, gorsel: 0, gizli: 0, silinen: 0, eklenen: 0, icTablo: 0, aktarilan: 0, simge: 0 };
@@ -201,6 +234,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   let hasBody = false;
   let inBody = false;
   let hasMath = false;
+  let missingAlternative = false;
   let missingListNumbers = false;
   let cachedFields = false;
   let paragraph = null;
@@ -211,35 +245,43 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   let row = null;
   let cell = null;
 
+  const inFieldResult = (count = fields.length) => fields.every((field, index) => index >= count || (field.result && !field.checkbox));
   const appendRun = (value) => {
-    if (run && fields.every((field) => field.result)) run.parts.push(value);
+    if (run && inFieldResult()) run.parts.push(value);
   };
   const finishParagraph = () => {
     if (paragraph.joinNext) {
+      if (paragraph.styleSeparator && !paragraph.joinedHeading) {
+        const level = paragraph.outline === undefined ? styles.resolve(paragraph.style, 'paragraph').outline : paragraph.outline;
+        if (level != null) paragraph.joinedHeading = label(paragraphText(paragraph.parts));
+      }
       paragraphTail = paragraph;
       paragraph = null;
       return;
     }
-    const text = cleanExtractedText(paragraph.parts.join('').replace(/\t/gu, ' '));
+    const text = paragraphText(paragraph.parts);
     const info = paragraph;
     paragraph = null;
-    if (!text) return;
+    if (!hasRenderableReportText(text)) return;
     const style = styles.resolve(info.style, 'paragraph');
     const list = info.list ?? style.list;
-    const listed = Boolean(list && list !== '0');
-    if (listed && !isBullet(list, info.listLevel ?? style.listLevel ?? '0')) missingListNumbers = true;
-    const line = listed ? '- ' + text : text;
+    const listLevel = info.listLevel ?? style.listLevel ?? '0';
+    const format = list && list !== '0' ? listFormat(list, listLevel) : 'none';
+    if (format !== 'none' && format !== 'bullet') missingListNumbers = true;
+    const depth = /^[1-8]$/u.test(listLevel) ? `[düzey ${Number(listLevel) + 1}] ` : '';
+    const line = format === 'none' ? text : '- ' + depth + text;
     if (cell) {
       cell.parts.push(line);
       return;
     }
     paragraphIndex += 1;
     const level = info.outline === undefined ? style.outline : info.outline;
-    if (level != null) {
+    const heading = info.joinedHeading || (level != null ? label(text) : null);
+    if (heading) {
       budget.add(text);
       counts.baslik += 1;
       flushText();
-      textSection = { baslik: label(text), lines: [{ index: paragraphIndex, text }] };
+      textSection = { baslik: heading, lines: [{ index: paragraphIndex, text }] };
       return;
     }
     counts.paragraf += 1;
@@ -286,18 +328,19 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         if (node.local === 'AlternateContent') alternatives.push({ chosen: false });
         else if (parent?.uri === OOXML_NS.MC && parent.local === 'AlternateContent') {
           const alternative = alternatives.at(-1);
-          const prefixes = attribute(node, 'Requires')?.trim().split(/\s+/u) ?? [];
+          const prefixes = attribute(node, 'Requires')?.trim().split(/\s+/u).filter(Boolean) ?? [];
           const supported = prefixes.length > 0 && prefixes.every((prefix) => {
             const binding = stack.findLast((ancestor) => Object.hasOwn(ancestor.ns ?? {}, prefix));
             return W.has(binding?.ns[prefix]);
           });
-          if (!alternative || alternative.chosen || (node.local !== 'Fallback' && !supported)) skipDepth = 1;
+          if (!alternative || alternative.chosen || (node.local !== 'Fallback' && !(node.local === 'Choice' && supported))) skipDepth = 1;
           else alternative.chosen = true;
         }
         return;
       }
       if (MATH.has(node.uri) && (node.local === 'oMath' || node.local === 'oMathPara')) {
         hasMath = true;
+        if (node.local === 'oMath' && paragraph && !run && inFieldResult()) paragraph.parts.push(MATH_GAP);
         skipDepth = 1;
         return;
       }
@@ -368,11 +411,17 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           }
           break;
         case 'p':
-          paragraph = { parts: paragraphTail?.parts ?? [] };
+          paragraph = { parts: paragraphTail?.parts ?? [], joinedHeading: paragraphTail?.joinedHeading };
           paragraphTail = null;
           break;
         case 'framePr':
           if (paragraph && isWord(parent, 'pPr') && ['drop', 'margin'].includes(attribute(node, 'dropCap', W))) paragraph.joinNext = true;
+          break;
+        case 'specVanish':
+          if (paragraph && isWord(parent, 'rPr') && isWord(grandparent, 'pPr') && onOff(node)) {
+            paragraph.styleSeparator = true;
+            paragraph.joinNext = true;
+          }
           break;
         case 'pStyle':
           if (paragraph && isWord(parent, 'pPr')) paragraph.style = attribute(node, 'val', W);
@@ -406,7 +455,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           break;
         case 'sdtContent':
           if (controls.at(-1)?.placeholder) skipDepth = 1;
-          else cachedFields ||= Boolean(controls.at(-1)?.bound);
+          else cachedFields ||= Boolean(controls.at(-1)?.bound && controls.at(-1).allowsBinding);
           break;
         case 'fldSimple':
           cachedFields ||= ['true', '1', 'on'].includes(attribute(node, 'dirty', W));
@@ -416,12 +465,21 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           const type = attribute(node, 'fldCharType', W);
           if (type === 'begin') {
             if (fields.length >= 48) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
-            fields.push({ result: false });
+            fields.push({ result: false, begin: node });
             cachedFields ||= ['true', '1', 'on'].includes(attribute(node, 'dirty', W));
           } else if (type === 'separate' && fields.length) fields.at(-1).result = true;
           else if (type === 'end') fields.pop();
           break;
         }
+        case 'checkBox':
+          if (isWord(parent, 'ffData') && fields.at(-1)?.begin === grandparent) fields.at(-1).checkbox = {};
+          break;
+        case 'checked':
+        case 'default':
+          if (isWord(parent, 'checkBox') && isWord(grandparent, 'ffData') && fields.at(-1)?.begin === stack.at(-4)) {
+            fields.at(-1).checkbox[local] = onOff(node);
+          }
+          break;
         case 'rStyle':
           if (run && isWord(parent, 'rPr') && isWord(grandparent, 'r')) run.style = attribute(node, 'val', W);
           break;
@@ -433,7 +491,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           break;
         case 'strike':
         case 'dstrike':
-          if (run && isWord(parent, 'rPr') && isWord(grandparent, 'r')) run.strike ||= onOff(node);
+          if (run && isWord(parent, 'rPr') && isWord(grandparent, 'r')) run[local] = onOff(node);
           break;
         case 't':
           inText = Boolean(run && isWord(parent, 'r'));
@@ -460,12 +518,14 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
           }
           break;
         default:
+          if (isWord(parent, 'sdtPr') && controls.length && BOUND_CONTROL_TYPES.has(local)) controls.at(-1).allowsBinding = true;
           break;
       }
     },
     close(node) {
       stack.pop();
       if (stack.length === 1 && isWord(node, 'body')) {
+        if (fields.length) throw new ReportSourceError('SOURCE_CORRUPT');
         inBody = false;
         return;
       }
@@ -475,22 +535,39 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         return;
       }
       if (!W.has(node.uri)) {
-        if (node.uri === OOXML_NS.MC && node.local === 'AlternateContent') alternatives.pop();
+        if (node.uri === OOXML_NS.MC && node.local === 'AlternateContent') {
+          const alternative = alternatives.pop();
+          if (!alternative?.chosen) missingAlternative = true;
+        }
         return;
       }
       switch (node.local) {
         case 't':
           inText = false;
           break;
+        case 'fldChar': {
+          const field = fields.at(-1);
+          if (field?.begin !== node) break;
+          field.begin = null;
+          if (field.checkbox && run && inFieldResult(fields.length - 1)) {
+            const checked = field.checkbox.checked ?? field.checkbox.default ?? false;
+            run.parts.push(checked ? '☒' : '☐');
+          }
+          break;
+        }
         case 'r': {
           if (!run || !paragraph) break;
-          const paragraphHidden = styles.resolve(paragraph.style, 'paragraph').hidden ?? styles.defaultHidden;
-          const hidden = run.hidden ?? styles.resolve(run.style, 'character').hidden ?? paragraphHidden;
+          const paragraphStyle = styles.resolve(paragraph.style, 'paragraph');
+          const characterStyle = styles.resolve(run.style, 'character');
+          const paragraphHidden = paragraphStyle.hidden ?? styles.defaultHidden;
+          const hidden = run.hidden ?? (characterStyle.hidden || paragraphHidden);
           if (hidden) {
             if (run.symbols || run.parts.some((part) => part.trim())) counts.gizli += 1;
           } else {
-            const text = renderSourceScript(run.parts.join(''), run.script);
-            const marked = run.strike && text.trim() ? '[üstü çizili: ' + text + ']' : text;
+            const text = renderSourceScript(run.parts.join(''), run.script ?? characterStyle.script ?? paragraphStyle.script);
+            const strike = (run.strike ?? characterStyle.strike ?? paragraphStyle.strike)
+              || (run.dstrike ?? characterStyle.dstrike ?? paragraphStyle.dstrike);
+            const marked = strike && text.trim() ? '[üstü çizili: ' + text.trimStart() + ']' : text;
             if (runs.at(-1)) runs.at(-1).parts.push(marked);
             else paragraph.parts.push(marked);
             counts.simge += run.symbols;
@@ -566,6 +643,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   if (counts.icTablo) warnings.push({ kod: 'docx_ic_tablo_islenmedi', sayi: counts.icTablo });
   if (counts.aktarilan) warnings.push({ kod: 'docx_aktarilan_icerik_islenmedi', sayi: counts.aktarilan });
   if (counts.simge) warnings.push({ kod: 'docx_simge_islenmedi', sayi: counts.simge });
+  if (missingAlternative) warnings.push({ kod: 'docx_uyumluluk_icerigi_islenmedi' });
   if (hasMath) warnings.push({ kod: 'docx_denklem_islenmedi' });
   if (missingListNumbers) warnings.push({ kod: 'docx_liste_numarasi_islenmedi' });
   if (cachedFields) warnings.push({ kod: 'docx_alan_onbellek' });

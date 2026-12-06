@@ -53,11 +53,11 @@ export const REPORT_SECTION_ROLE_BY_ID = Object.freeze({
 });
 
 /** Bölüme bağlı sunucu bloklarının bugünkü şablondaki yeri (stil yer tutucularıyla aynı sıra). */
-const SERVER_BLOCKS_BY_SECTION = Object.freeze({
+const SERVER_BLOCKS_BY_ROLE = Object.freeze({
   yonetici_degerlendirmesi: ['gosterge_kartlari'],
   one_cikan_gelismeler: ['sekil_1'],
-  faaliyetler: ['tablo_1'],
-  kaynak_ve_yontem: ['kaynak_notu'],
+  faaliyet_ilerleme: ['tablo_1'],
+  kaynak_yontem: ['kaynak_notu'],
   ekler: ['ek_a']
 });
 const SERVER_BLOCK_FLAG = Object.freeze({ gosterge_kartlari: 'kartlar', sekil_1: 'sekil1', tablo_1: 'tablo1', ek_a: 'ekler', kaynak_notu: null });
@@ -167,8 +167,9 @@ export function validateReportComposition(composition, { knownRefs = null, sourc
   if (!DIGEST.test(report.kanit_ozeti ?? '')) throw new ReportCompositionError('OZET', '$.rapor.kanit_ozeti');
   nullableDigest(report.kaynak_ozeti, '$.rapor.kaynak_ozeti');
   if (!DIGEST.test(report.tercih_ozeti ?? '')) throw new ReportCompositionError('OZET', '$.rapor.tercih_ozeti');
-  for (const key of ['stil_surumu', 'yazim_sozlesmesi']) {
-    if (typeof report[key] !== 'string' || !report[key] || report[key].length > 64) throw new ReportCompositionError('ALAN', `$.rapor.${key}`);
+  if (typeof report.stil_surumu !== 'string') throw new ReportCompositionError('ALAN', '$.rapor.stil_surumu');
+  if (typeof report.yazim_sozlesmesi !== 'string' || !report.yazim_sozlesmesi || report.yazim_sozlesmesi.length > 64) {
+    throw new ReportCompositionError('ALAN', '$.rapor.yazim_sozlesmesi');
   }
   const sources = composition.ek_kaynaklar;
   requireCompositionSources(sources, report.kaynak_ozeti, sourcePackage);
@@ -190,7 +191,7 @@ export function validateReportComposition(composition, { knownRefs = null, sourc
     if (!['model', 'sunucu'].includes(section.sahip)) throw new ReportCompositionError('SAHIP', `${path}.sahip`);
     const serverSection = section.rol === 'kaynak_yontem' || section.rol === 'ekler';
     if (serverSection !== (section.sahip === 'sunucu')) throw new ReportCompositionError('SAHIP', `${path}.sahip`);
-    if (section.baslik === null ? section.rol !== 'kaynak_yontem' : (typeof section.baslik !== 'string' || !section.baslik.trim() || section.baslik.length > 160)) {
+    if (section.baslik === null ? section.rol !== 'kaynak_yontem' : (typeof section.baslik !== 'string' || !section.baslik.trim())) {
       throw new ReportCompositionError('BASLIK', `${path}.baslik`);
     }
     sectionIds.add(section.kimlik);
@@ -206,7 +207,7 @@ export function validateReportComposition(composition, { knownRefs = null, sourc
       const rule = Object.hasOwn(REPORT_BLOCK_CONTENT_RULES, block.icerik) ? REPORT_BLOCK_CONTENT_RULES[block.icerik] : null;
       if (!rule || !rule.turler.includes(block.tur) || !rule.sahipler.includes(block.sahip)) throw new ReportCompositionError('ICERIK', `${blockPath}.icerik`);
       if (block.sira !== blockIndex + 1) throw new ReportCompositionError('SIRA', `${blockPath}.sira`);
-      if (serverSection ? block.sahip !== 'sunucu' : (block.sahip === 'sunucu' && !(SERVER_BLOCKS_BY_SECTION[section.kimlik] ?? []).includes(block.icerik))) {
+      if (block.sahip === 'sunucu' ? !SERVER_BLOCKS_BY_ROLE[section.rol]?.includes(block.icerik) : serverSection) {
         throw new ReportCompositionError('SAHIP', `${blockPath}.sahip`);
       }
       if (block.icerik === 'anlati') narrative += 1;
@@ -282,7 +283,7 @@ export function buildReportComposition({ draftId, style, plan, draft, activeSect
     if (!serverSection) {
       blocks.push({ icerik: 'anlati', tur: 'paragraf', sahip: 'model', kaynaklar: uniqueRefs((written?.paragraflar ?? []).flatMap((paragraph) => paragraph.kanitlar ?? [])) });
     }
-    for (const content of SERVER_BLOCKS_BY_SECTION[declared.kimlik] ?? []) {
+    for (const content of SERVER_BLOCKS_BY_ROLE[role] ?? []) {
       const flag = SERVER_BLOCK_FLAG[content];
       if (flag && !serverBlocks[flag]) continue;
       blocks.push({ icerik: content, tur: REPORT_BLOCK_CONTENT_RULES[content].turler[0], sahip: 'sunucu', kaynaklar: [] });

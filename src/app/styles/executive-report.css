@@ -600,6 +600,7 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 .ers-ev-id { padding: 1px 6px; border-radius: 5px; background: var(--ers-surface-2); font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0; text-transform: none; }
 .ers-ev-main { color: var(--ers-ink); overflow-wrap: anywhere; }
 .ers-ev-meta { color: var(--ers-dim); font-size: 11.8px; overflow-wrap: anywhere; }
+.ers-ev-source-meta { white-space: break-spaces; }
 .ers-ev-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .ers-ev-tags span { padding: 1px 7px; border-radius: 999px; background: var(--ers-accent-soft); color: var(--ers-accent-ink); font-size: 11px; font-weight: 600; }
 .ers-ev-note { margin: 2px 0; padding: 7px 10px; border-left: 3px solid var(--ers-teal-ink); border-radius: 0 7px 7px 0; background: var(--ers-surface-2); font-family: var(--ers-paper-font); font-size: 13px; line-height: 1.5; color: var(--ers-ink); white-space: pre-wrap; overflow-wrap: anywhere; }

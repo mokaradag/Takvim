@@ -31,6 +31,13 @@ const CELL_REF = /^([A-Z]{1,3})([1-9]\d{0,6})$/u;
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
 const DAY_SECONDS = 86400;
 const MAX_XLSX_COLUMNS = 16384;
+const MAX_XLSX_ROWS = 1048576;
+const FORMAT_LITERAL = '\uFFFC';
+const XLSX_EXTENSION = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+
+function unsigned(value) {
+  return /^\+?\d+$/u.test(value?.trim() ?? '') ? Number(value) : NaN;
+}
 
 function columnIndex(letters) {
   let index = 0;
@@ -50,11 +57,18 @@ function columnLetters(index) {
 }
 
 function formatSections(code) {
-  const sections = [{ tokens: '', literals: [] }];
+  const empty = () => ({ tokens: '', parts: [] });
+  const sections = [empty()];
   // Köşeli ayraçlı biçim belirteçleri iç içe geçmez.
-  for (const token of code.split(/("[^"]*"|\\.|[_*].|\[[^[\]]*\]|;)/gu)) {
+  for (let token of code.split(/("[^"]*"|\\.|[_*].|\[[^[\]]*\]|;)/gu).filter(Boolean)) {
     const current = sections.at(-1);
-    if (token === ';') sections.push({ tokens: '', literals: [] });
+    const addLiteral = (value) => {
+      current.tokens += FORMAT_LITERAL;
+      const previous = current.parts.at(-1);
+      if (previous?.literal) previous.text += value;
+      else current.parts.push({ text: value, literal: true });
+    };
+    if (token === ';') sections.push(empty());
     else if (token.startsWith('[')) {
       const elapsed = /^\[([hms])\1*\]$/iu.exec(token);
       const condition = /^\[(<=|>=|<>|=|<|>)(.+)\]$/u.exec(token);
@@ -64,17 +78,26 @@ function formatSections(code) {
         const locale = token.slice(2, -1);
         const separator = locale.indexOf('-');
         const currency = separator < 0 ? locale : locale.slice(0, separator);
-        if (currency) current.literals.push(currency);
-        current.era = /^\$?-(?:ja(?:-|$)|0*411$)/iu.test(locale);
+        if (currency) addLiteral(currency);
+        current.era ||= /^-(?:ja(?:-|$)|0*411$)/iu.test(locale);
       }
-    } else if (token.startsWith('"')) current.literals.push(token.slice(1, -1));
-    else if (token.startsWith('\\')) current.literals.push(token.slice(1));
-    else if (!/^[_*]/u.test(token)) {
-      current.literals.push(...(token.match(/\p{Sc}/gu) ?? []));
+    } else if (token.startsWith('"') || token.startsWith('\\')) {
+      const value = token.startsWith('"') ? token.slice(1, -1) : token.slice(1);
+      addLiteral(value);
+    } else if (/^[_*]/u.test(token)) {
+      addLiteral(' ');
+    } else {
+      // Ölçek virgülü, ancak sayı yer tutucusunu doğrudan izlediğinde ölçeği değiştirir.
+      const punctuation = current.tokens.endsWith(FORMAT_LITERAL) ? /^,+/u.exec(token)?.[0] : null;
+      if (punctuation) {
+        addLiteral(punctuation);
+        token = token.slice(punctuation.length);
+      }
       current.tokens += token.toLowerCase();
+      if (token) current.parts.push({ text: token, literal: false });
     }
   }
-  return sections.slice(0, 3);
+  return sections;
 }
 
 const FORMAT_CONDITIONS = {
@@ -86,14 +109,23 @@ const FORMAT_CONDITIONS = {
   '=': (value, limit) => value === limit
 };
 
+function selectNumberSection(sections, value) {
+  const numeric = sections.slice(0, 3);
+  if (numeric.at(-1)?.tokens.includes('@')) numeric.pop();
+  const positional = numeric[value === 0 && numeric.length === 3 ? 2 : value < 0 && numeric.length > 1 ? 1 : 0];
+  const conditional = numeric.find(({ condition }) => condition && FORMAT_CONDITIONS[condition[0]](value, condition[1]));
+  if (conditional) return conditional;
+  if (!numeric[0]?.condition && !positional?.condition) return positional;
+  if (numeric[0]?.condition) return numeric.find(({ condition }) => !condition);
+  const fallbacks = numeric.filter(({ condition }) => !condition);
+  return fallbacks.length === 1 ? fallbacks[0] : null;
+}
+
 function classifyFormat(sections, value) {
-  const selected = sections.some(({ condition }) => condition)
-    ? sections.find(({ condition }) => condition && FORMAT_CONDITIONS[condition[0]](value, condition[1]))
-      ?? sections.find(({ condition }) => !condition)
-    : sections[value === 0 && sections.length === 3 ? 2 : value < 0 && sections.length > 1 ? 1 : 0];
-  if (!selected) return {};
-  const { elapsed, literals, era } = selected;
-  const tokens = selected.tokens.replace(/am\/pm|a\/p/gu, '');
+  const selected = selectNumberSection(sections, value);
+  if (!selected?.tokens.trim()) return { unavailable: true };
+  const { elapsed, parts, era } = selected;
+  const tokens = selected.tokens.replace(/am\/pm|a\/p|general|(?<=[0#?])e[+-]?[0#?]+/gu, '');
   const fields = tokens.match(/[ydhmseg]+/gu)?.flatMap((field) => field.match(/(.)\1*/gu)) ?? [];
   const hours = fields.some((field) => field[0] === 'h');
   const seconds = fields.some((field) => field[0] === 's');
@@ -101,21 +133,30 @@ function classifyFormat(sections, value) {
   let month = null;
   for (const [index, field] of fields.entries()) {
     if (field[0] !== 'm') continue;
-    if (fields[index - 1]?.[0] === 'h' || fields[index + 1]?.[0] === 's' || (index === 0 && elapsed === 'h')) minutes = true;
+    if (field.length <= 2 && (fields[index - 1]?.[0] === 'h' || fields[index + 1]?.[0] === 's' || (index === 0 && elapsed === 'h'))) minutes = true;
     else month = field.length;
   }
   const date = /[dy]/u.test(tokens) || (era && /[ge]/u.test(tokens));
-  const numericPattern = /^[\p{Sc}()+\s-]*([0#?,]+(?:\.[0#?]+)?(?:,+)?)/u.exec(tokens)?.[1] ?? '';
+  const numericPattern = /[0#?][0#?,]*(?:\.[0#?]+)?(?:,+)?/u.exec(tokens)?.[0] ?? '';
   const scaling = /,+$/u.exec(numericPattern)?.[0].length ?? /,+(?=\.)/u.exec(numericPattern)?.[0].length ?? 0;
-  const unit = literals.map((literal) => literal.trim()).find((literal) => /^(?:\p{Sc}+|[A-Z]{3}|TL)$/u.test(literal));
-  const scaleLabel = scaling ? cleanExtractedText(literals.filter((literal) => literal.trim() !== '%').join(' ')) : '';
-  const label = /\p{L}/u.test(scaleLabel) ? scaleLabel : unit;
+  const literals = parts.flatMap(({ text, literal }) => literal ? [text.trim()] : (text.match(/\p{Sc}/gu) ?? []));
+  const label = cleanExtractedText(literals.filter((literal) => !/^(?:[-+()]|%)?$/u.test(literal)).join(' '));
+  const numberFields = tokens.match(/[0#?][0#?,]*(?:\.[0#?]+)?(?:,+)?/gu) ?? [];
+  const temporal = date || month || hours || minutes || seconds || elapsed;
+  if (!temporal && label && numberFields.length > 1) return { unavailable: true };
   return {
     date, time: !elapsed && (hours || minutes || seconds), elapsed, month, hours, minutes, seconds,
     fraction: Math.min(6, (elapsed === 's' ? /\.(0+)/u : /s+\.(0+)/u).exec(tokens)?.[1].length ?? 0),
     percent: tokens.includes('%'), literalPercent: literals.includes('%'), scaling: Math.min(scaling, 100), label,
-    digits: /^0{2,21}$/u.test(tokens.trim()) ? tokens.trim().length : null
+    digits: /^0{2,21}$/u.test(numericPattern) ? numericPattern.length : null
   };
+}
+
+function applyTextFormat(sections, value) {
+  const section = sections[3] ?? sections.find(({ tokens }) => tokens.includes('@'));
+  if (!section) return { text: value };
+  if (!/^\s*@\s*$/u.test(section.tokens.replaceAll(FORMAT_LITERAL, ''))) return { text: value, unavailable: true };
+  return { text: section.parts.map(({ text, literal }) => literal ? text : text.replace('@', () => value)).join('') };
 }
 
 function pad(value) {
@@ -151,7 +192,7 @@ function formatSerial(serial, date1904, kind) {
     ...(kind.seconds ? [secondsText(ticks)] : [])
   ].join(':');
   if (kind.time && !kind.date && !kind.month) return time;
-  if (days >= end) return null;
+  if (days >= end || (!date1904 && days < 1)) return null;
   // Excel 1900 sistemindeki uyumluluk günü olan 29 Şubat, 1 Marttan ayrı tutulur.
   const offset = date1904 ? 24107 : (days >= 61 ? 25569 : 25568);
   const date = new Date((days - offset) * DAY_SECONDS * 1000);
@@ -166,9 +207,10 @@ function formatSerial(serial, date1904, kind) {
 }
 
 function formatNumber(raw, number, { percent, scaling, label, digits, literalPercent }) {
-  if (digits && Number.isInteger(number)) {
+  const suffix = (literalPercent && !percent ? '%' : '') + (label ? ' ' + label : '');
+  if (digits && !percent && !scaling && Number.isInteger(number)) {
     const value = new Intl.NumberFormat('tr-TR', { minimumIntegerDigits: digits, useGrouping: false }).format(raw);
-    return label ? value + ' ' + label : value;
+    return value + suffix;
   }
   let value = raw;
   if (scaling) {
@@ -178,18 +220,18 @@ function formatNumber(raw, number, { percent, scaling, label, digits, literalPer
   const formats = NUMBER_FORMATS[percent ? 'percent' : 'decimal'];
   const formatter = Math.abs(Number(value)) < 1e-90 ? formats.scientific : formats.ordinary;
   const formatted = (/^[-+]?0*(?:\.0*)?(?:e[+-]?\d+)?$/iu.test(raw) ? formats.ordinary : formatter).format(value);
-  return formatted + (literalPercent && !percent ? '%' : '') + (label ? ' ' + label : '');
+  return formatted + suffix;
 }
 
 function decodeSpreadsheetString(text) {
   // ST_Xstring tek geçişte çözülür. Kaçırılmış bir alt çizgi, ardından gelen belirteci ikinci kez çözmez.
-  return text.replace(/_x([0-9a-f]{4})_/giu, (_, code) => String.fromCharCode(Number.parseInt(code, 16)));
+  return text.replace(/_x([0-9a-fA-F]{4})_/gu, (_, code) => String.fromCharCode(Number.parseInt(code, 16)));
 }
 
 async function readStyles(buffer, checkpoint) {
   const custom = new Map();
   const differential = [];
-  if (!buffer) return { formats: [], custom, differential };
+  if (!buffer) return { formats: [0], custom, differential };
   const formats = { cellXfs: [], cellStyleXfs: [] };
   let group = null;
   let inDxf = false;
@@ -217,13 +259,26 @@ async function readStyles(buffer, checkpoint) {
     }
   }, checkpoint);
   return {
-    formats: formats.cellXfs.map(({ id, parent, inherit }) => {
+    formats: formats.cellXfs.length ? formats.cellXfs.map(({ id, parent, inherit }) => {
       const base = formats.cellStyleXfs[parent]?.id ?? 0;
       return inherit ? base : id ?? base;
-    }),
+    }) : [0],
     custom,
     differential
   };
+}
+
+function readRichRunProperty(node, run) {
+  if (node.local === 'vertAlign') run.script = attribute(node, 'val', NO_NAMESPACE);
+  if (node.local === 'strike') {
+    const value = attribute(node, 'val', NO_NAMESPACE)?.trim();
+    run.strike = value == null || value === '1' || value === 'true';
+  }
+}
+
+function renderRichRun(text, { script, strike }) {
+  const content = renderSourceScript(decodeSpreadsheetString(text), script);
+  return strike && content.trim() ? '[üstü çizili: ' + content + ']' : content;
 }
 
 async function readSharedStrings(buffer, checkpoint) {
@@ -232,14 +287,14 @@ async function readSharedStrings(buffer, checkpoint) {
   let item = null;
   let phonetic = 0;
   let segment = null;
-  let script = null;
+  let run = {};
   await parseSourceXml(buffer, {
     open(node) {
       if (!S.has(node.uri)) return;
       if (node.local === 'si') item = [];
       else if (node.local === 'rPh') phonetic += 1;
-      else if (node.local === 'vertAlign' && !phonetic) script = attribute(node, 'val', NO_NAMESPACE);
-      else if (node.local === 't' && item && !phonetic) segment = '';
+      else if (!phonetic) readRichRunProperty(node, run);
+      if (node.local === 't' && item && !phonetic) segment = '';
     },
     close(node) {
       if (!S.has(node.uri)) return;
@@ -248,9 +303,9 @@ async function readSharedStrings(buffer, checkpoint) {
         item = null;
       } else if (node.local === 'rPh') phonetic -= 1;
       else if (node.local === 't' && segment !== null) {
-        item.push(renderSourceScript(decodeSpreadsheetString(segment), script));
+        item.push(renderRichRun(segment, run));
         segment = null;
-      } else if (node.local === 'r') script = null;
+      } else if (node.local === 'r') run = {};
     },
     text(value) {
       if (segment !== null) segment += value;
@@ -258,6 +313,12 @@ async function readSharedStrings(buffer, checkpoint) {
   }, checkpoint);
   return strings;
 }
+
+function isSheetElement(node, local) {
+  return node?.local === local && S.has(node.uri);
+}
+
+const HEADER_FOOTER_FIELD = /&(?:&|"[^"]*"|K(?:[\da-f]{6}|\d{2}[.+-]\d{3})|\d+|[LCRPNDTFAZGBIESUXYO])/giu;
 
 /**
  * @param {Buffer} buffer - XLSX baytları.
@@ -281,8 +342,11 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
     open(node) {
       if (!S.has(node.uri)) return;
       if (node.local === 'sheet') {
-        const name = cleanExtractedText(decodeSpreadsheetString(attribute(node, 'name', NO_NAMESPACE) ?? ''), true, true).replace(/[\n\t]/gu, ' ');
-        sheets.push({ name: Array.from(name).slice(0, 64).join(''), state: attribute(node, 'state', NO_NAMESPACE) ?? 'visible', rid: attribute(node, 'id', R) });
+        const name = decodeSpreadsheetString(attribute(node, 'name', NO_NAMESPACE) ?? '');
+        if (!name.trim() || /[\n\t]/u.test(name) || cleanExtractedText(name, false, true) !== name.normalize('NFC')) {
+          throw new ReportSourceError('SOURCE_CORRUPT');
+        }
+        sheets.push({ name, state: attribute(node, 'state', NO_NAMESPACE) ?? 'visible', rid: attribute(node, 'id', R) });
       } else if (node.local === 'workbookPr') {
         const value = attribute(node, 'date1904', NO_NAMESPACE)?.trim();
         date1904 = value === '1' || value === 'true';
@@ -316,62 +380,80 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   const styles = await readStyles(stylesPart, checkpoint);
   const strings = await readSharedStrings(part(sharedName), checkpoint);
   const formatKind = new Map();
+  const customFormatOf = (id) => {
+    if (!formatKind.has(id)) {
+      const code = styles.custom.get(id);
+      formatKind.set(id, code && code.length <= MAX_FORMAT_CHARS ? formatSections(code) : null);
+    }
+    return formatKind.get(id);
+  };
   const kindOfStyle = (styleIndex, value) => {
     const id = styles.formats[styleIndex] ?? 0;
+    if (styles.custom.has(id)) {
+      const sections = customFormatOf(id);
+      return sections ? classifyFormat(sections, value) : { unavailable: true };
+    }
     if (id === 46) return { elapsed: 'h', minutes: true, seconds: true };
     if (BUILTIN_TIME_FORMATS.has(id)) return { time: true, hours: id !== 45 && id !== 47, minutes: true, seconds: BUILTIN_SECONDS_FORMATS.has(id), fraction: id === 47 ? 1 : 0 };
     if (BUILTIN_DATE_FORMATS.has(id)) return { date: true, time: id === 22, hours: id === 22, minutes: id === 22 };
     if (BUILTIN_PERCENT_FORMATS.has(id)) return { percent: true };
     if (LOCAL_CURRENCY_FORMATS.has(id)) return { unavailable: true };
-    if (!styles.custom.has(id)) return {};
-    if (!formatKind.has(id)) {
-      const code = styles.custom.get(id) ?? '';
-      formatKind.set(id, code.length <= MAX_FORMAT_CHARS ? formatSections(code) : null);
-    }
-    if (!formatKind.get(id)) return { unavailable: true };
-    return classifyFormat(formatKind.get(id), value);
+    return {};
   };
 
   const sections = [];
-  const counts = { cells: 0, cached: 0, missing: 0, empty: 0, charts: 0 };
+  const counts = { cells: 0, cached: 0, missing: 0, empty: 0 };
+  const countCell = () => {
+    counts.cells += 1;
+    if (counts.cells > cellsLeft) throw new ReportSourceError('SOURCE_CELL_LIMIT', { hucre: counts.cells, kalan: cellsLeft, enAz: true });
+  };
   let conditional = false;
   let badDate = false;
   let unavailableFormat = false;
-  let drawings = 0;
+  let ignoredVisuals = visible.some((sheet) => sheet.chart);
+  let ignoredHeaderFooter = false;
   for (const sheet of visible) {
     checkpoint();
-    if (sheet.chart) {
-      counts.charts += 1;
-      continue;
-    }
+    if (sheet.chart) continue;
     const xml = part(sheet.part);
     if (!xml) throw new ReportSourceError('SOURCE_CORRUPT');
     const rows = new Map();
     const merges = new Map();
+    const elements = [];
     let cellNode = null;
+    let activeRow = null;
     let rowNumber = 0;
+    let rowCoordinatesKnown = false;
     let rowStyle = null;
     let columnStyles = null;
-    let inColumns = false;
     let columnCursor = 0;
     let textTarget = null;
-    let phonetic = 0;
     let inlineText = '';
+    let headerFooter = null;
     await parseSourceXml(xml, {
       open(node) {
+        const parent = elements.at(-1);
+        const grandparent = elements.at(-2);
+        elements.push(node);
+        if (!parent) {
+          if (!isSheetElement(node, 'worksheet')) throw new ReportSourceError('SOURCE_CORRUPT');
+          return;
+        }
+        const sheetChild = parent === elements[0];
+        const sheetGrandchild = grandparent === elements[0];
         if (!S.has(node.uri)) {
-          if (node.uri === 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main' && node.local === 'sparkline') drawings += 1;
+          if (node.uri === XLSX_EXTENSION) {
+            ignoredVisuals ||= node.local === 'sparkline'
+              || (node.local === 'cfRule' && ['iconSet', 'dataBar', 'colorScale'].includes(attribute(node, 'type', NO_NAMESPACE)));
+          }
           return;
         }
         switch (node.local) {
-          case 'cols':
-            inColumns = true;
-            break;
           case 'col': {
-            if (!inColumns) break;
-            const min = Number(attribute(node, 'min', NO_NAMESPACE));
-            const max = Number(attribute(node, 'max', NO_NAMESPACE));
-            const style = Number(attribute(node, 'style', NO_NAMESPACE) ?? NaN);
+            if (!sheetGrandchild || !isSheetElement(parent, 'cols')) break;
+            const min = unsigned(attribute(node, 'min', NO_NAMESPACE));
+            const max = unsigned(attribute(node, 'max', NO_NAMESPACE));
+            const style = unsigned(attribute(node, 'style', NO_NAMESPACE));
             if (Number.isInteger(min) && Number.isInteger(max) && min >= 1 && min <= max && max <= MAX_XLSX_COLUMNS
               && Number.isInteger(style) && style >= 0 && style < styles.formats.length) {
               columnStyles ??= new Uint32Array(MAX_XLSX_COLUMNS + 1);
@@ -380,57 +462,93 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
             break;
           }
           case 'row': {
-            const declared = Number(attribute(node, 'r', NO_NAMESPACE));
-            rowNumber = Number.isSafeInteger(declared) && declared > 0 ? declared : rowNumber + 1;
+            if (sheetChild) throw new ReportSourceError('SOURCE_CORRUPT');
+            if (!sheetGrandchild || !isSheetElement(parent, 'sheetData')) break;
+            const declared = attribute(node, 'r', NO_NAMESPACE);
+            rowNumber = declared === null ? rowNumber + 1 : unsigned(declared);
+            if (!Number.isInteger(rowNumber) || rowNumber < 1 || rowNumber > MAX_XLSX_ROWS) throw new ReportSourceError('SOURCE_CORRUPT');
+            activeRow = node;
+            rowCoordinatesKnown = declared !== null;
             columnCursor = 0;
-            const customFormat = attribute(node, 'customFormat', NO_NAMESPACE);
-            rowStyle = customFormat === '1' || customFormat === 'true' ? Number(attribute(node, 's', NO_NAMESPACE) ?? 0) : null;
+            const customFormat = attribute(node, 'customFormat', NO_NAMESPACE)?.trim();
+            const declaredStyle = unsigned(attribute(node, 's', NO_NAMESPACE) ?? '0');
+            rowStyle = (customFormat === '1' || customFormat === 'true') && Number.isInteger(declaredStyle) && declaredStyle < styles.formats.length
+              ? declaredStyle : null;
             break;
           }
           case 'c': {
+            if (sheetChild || (sheetGrandchild && isSheetElement(parent, 'sheetData'))) throw new ReportSourceError('SOURCE_CORRUPT');
+            if (parent !== activeRow) break;
             const ref = attribute(node, 'r', NO_NAMESPACE);
-            const match = ref ? CELL_REF.exec(ref) : null;
+            const match = ref === null ? null : CELL_REF.exec(ref);
             const column = match ? columnIndex(match[1]) : columnCursor + 1;
             const row = match ? Number(match[2]) : rowNumber;
+            if ((ref !== null && !match) || (rowCoordinatesKnown && row !== rowNumber) || row > MAX_XLSX_ROWS || column > MAX_XLSX_COLUMNS) {
+              throw new ReportSourceError('SOURCE_CORRUPT');
+            }
+            rowNumber = row;
+            rowCoordinatesKnown = true;
             columnCursor = column;
             const explicitStyle = attribute(node, 's', NO_NAMESPACE);
             // Açık s=0 bile satır ve sütun biçimine göre önceliklidir.
-            const style = explicitStyle === null ? (rowStyle ?? columnStyles?.[column] ?? 0) : Number(explicitStyle);
-            cellNode = { row, column, type: attribute(node, 't', NO_NAMESPACE) ?? 'n', style, value: null, inline: [], formula: false };
+            const style = explicitStyle === null ? (rowStyle ?? columnStyles?.[column] ?? 0) : unsigned(explicitStyle);
+            if (!Number.isInteger(style) || style >= styles.formats.length) throw new ReportSourceError('SOURCE_CORRUPT');
+            cellNode = { node, row: rowNumber, column, type: attribute(node, 't', NO_NAMESPACE) ?? 'n', style, value: null, inline: [], formula: false, run: {} };
             break;
           }
           case 'f':
-            if (cellNode) cellNode.formula = true;
+            if (cellNode?.node === parent) cellNode.formula = true;
             break;
           case 'v':
-            if (cellNode) {
+            if (cellNode?.node === parent) {
               cellNode.value = '';
-              textTarget = 'v';
+              textTarget = node;
             }
             break;
           case 't':
-            if (cellNode?.type === 'inlineStr' && !phonetic) {
-              textTarget = 'is';
+            if (cellNode?.type === 'inlineStr' && (
+              (isSheetElement(parent, 'is') && grandparent === cellNode.node)
+              || (isSheetElement(parent, 'r') && isSheetElement(grandparent, 'is') && elements.at(-4) === cellNode.node)
+            )) {
+              textTarget = node;
               inlineText = '';
             }
             break;
           case 'vertAlign':
-            if (cellNode?.type === 'inlineStr' && !phonetic) cellNode.script = attribute(node, 'val', NO_NAMESPACE);
-            break;
-          case 'rPh':
-            phonetic += 1;
+          case 'strike':
+            if (cellNode?.type === 'inlineStr' && isSheetElement(parent, 'rPr') && isSheetElement(grandparent, 'r')
+              && isSheetElement(elements.at(-4), 'is') && elements.at(-5) === cellNode.node) {
+              readRichRunProperty(node, cellNode.run);
+            }
             break;
           case 'cfRule': {
+            if (!sheetGrandchild || !isSheetElement(parent, 'conditionalFormatting')) break;
             const format = attribute(node, 'dxfId', NO_NAMESPACE);
             conditional ||= format !== null && Boolean(styles.differential[Number(format)]);
+            ignoredVisuals ||= ['iconSet', 'dataBar', 'colorScale'].includes(attribute(node, 'type', NO_NAMESPACE));
             break;
           }
+          case 'picture':
+          case 'drawing':
+          case 'legacyDrawing':
+          case 'oleObjects':
+            ignoredVisuals ||= sheetChild;
+            break;
+          case 'oddHeader':
+          case 'oddFooter':
+          case 'evenHeader':
+          case 'evenFooter':
+          case 'firstHeader':
+          case 'firstFooter':
+            if (sheetGrandchild && isSheetElement(parent, 'headerFooter')) headerFooter = { node, text: '' };
+            break;
           case 'mergeCell': {
+            if (!sheetGrandchild || !isSheetElement(parent, 'mergeCells')) break;
             const range = attribute(node, 'ref', NO_NAMESPACE)?.split(':') ?? [];
             const start = CELL_REF.exec(range[0] ?? '');
             const end = CELL_REF.exec(range[1] ?? '');
             if (range.length !== 2 || !start || !end || columnIndex(start[1]) > columnIndex(end[1])
-              || Number(start[2]) > Number(end[2]) || columnIndex(end[1]) > MAX_XLSX_COLUMNS || Number(end[2]) > 1048576) {
+              || Number(start[2]) > Number(end[2]) || columnIndex(end[1]) > MAX_XLSX_COLUMNS || Number(end[2]) > MAX_XLSX_ROWS) {
               throw new ReportSourceError('SOURCE_CORRUPT');
             }
             merges.set(start[0], { range: range.join(':'), column: columnIndex(end[1]), row: Number(end[2]) });
@@ -441,16 +559,27 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
         }
       },
       close(node) {
+        elements.pop();
         if (!S.has(node.uri)) return;
-        if (node.local === 'cols') inColumns = false;
-        if (node.local === 'row') rowStyle = null;
-        if (node.local === 'rPh') phonetic -= 1;
-        if (node.local === 't' && textTarget === 'is') cellNode.inline.push(renderSourceScript(decodeSpreadsheetString(inlineText), cellNode.script));
-        if (node.local === 'r' && cellNode) cellNode.script = null;
-        if (node.local === 'v' || node.local === 't') textTarget = null;
-        if (node.local !== 'c' || !cellNode) return;
+        if (node === headerFooter?.node) {
+          const text = headerFooter.text.replace(HEADER_FOOTER_FIELD, (field) => {
+            ignoredVisuals ||= field.toUpperCase() === '&G';
+            return field === '&&' ? '&' : '';
+          });
+          ignoredHeaderFooter ||= Boolean(text.trim());
+          headerFooter = null;
+        }
+        if (node === activeRow) activeRow = null;
+        if (!cellNode) return;
+        if (node.local === 'r' && isSheetElement(elements.at(-1), 'is') && elements.at(-2) === cellNode.node) cellNode.run = {};
+        if (textTarget === node) {
+          if (node.local === 't') cellNode.inline.push(renderRichRun(inlineText, cellNode.run));
+          textTarget = null;
+        }
+        if (node !== cellNode.node) return;
         const cell = cellNode;
         cellNode = null;
+        if (cell.formula) countCell();
         let text = null;
         if (cell.type === 'inlineStr') text = cell.inline.join('');
         else if (cell.type === 'str' && cell.value !== null) text = decodeSpreadsheetString(cell.value);
@@ -506,10 +635,16 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
           counts.cached += 1;
         }
         const textual = cell.type === 'str' || cell.type === 's' || cell.type === 'inlineStr';
+        const format = styles.formats[cell.style];
+        if (textual && text?.trim() && styles.custom.has(format)) {
+          const sections = customFormatOf(format);
+          const formatted = sections ? applyTextFormat(sections, text) : { text, unavailable: true };
+          text = formatted.text;
+          unavailableFormat ||= Boolean(formatted.unavailable);
+        }
         const clean = text === null ? '' : cleanExtractedText(text, !textual, textual);
         if (!clean.trim()) return;
-        counts.cells += 1;
-        if (counts.cells > cellsLeft) throw new ReportSourceError('SOURCE_CELL_LIMIT', { hucre: counts.cells, kalan: cellsLeft, enAz: true });
+        if (!cell.formula) countCell();
         const row = rows.get(cell.row);
         const value = /[|"\\\t\n]|^\s|\s$/u.test(clean) ? JSON.stringify(clean) : clean;
         const entry = `${columnLetters(cell.column)}=${value}`;
@@ -518,8 +653,9 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
         rows.get(cell.row).push({ column: cell.column, entry });
       },
       text(value) {
-        if (!cellNode || !textTarget) return;
-        if (textTarget === 'v') cellNode.value += value;
+        if (headerFooter && headerFooter.node === elements.at(-1)) headerFooter.text += value;
+        if (!cellNode || textTarget !== elements.at(-1)) return;
+        if (textTarget.local === 'v') cellNode.value += value;
         else inlineText += value;
       }
     }, checkpoint);
@@ -548,7 +684,6 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
         text: `Satır ${row}: ` + cells.map((cell) => cell.entry).join(' | ')
       };
     });
-    const sheetName = sheet.name || 'Adsız sayfa';
     for (const group of splitLines(lines, REPORT_SOURCE_LIMITS.maxChunkChars)) {
       budget.add('\n'.repeat(group.length - 1));
       const minColumn = Math.min(...group.map((line) => line.min));
@@ -557,14 +692,13 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
       const last = columnLetters(maxColumn) + Math.max(...group.map((line) => line.maxRow));
       sections.push({
         icerik: 'tablo',
-        konum: { tur: 'hucre', sayfa: sheetName, aralik: first === last ? first : `${first}:${last}` },
+        konum: { tur: 'hucre', sayfa: sheet.name, aralik: first === last ? first : `${first}:${last}` },
         metin: group.map((line) => line.text).join('\n')
       });
     }
   }
   if (!sections.length) throw new ReportSourceError('SOURCE_NO_TEXT');
   if (sections.length > REPORT_SOURCE_LIMITS.maxSectionsPerDocument) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
-  const visuals = drawings + counts.charts + body.names.filter((name) => /^xl\/(?:charts\/chart\d+\.xml|drawings\/drawing\d+\.xml|media\/[^/]+)$/iu.test(name)).length;
   const external = externalReferences || [...relations.values()].some((relation) => relation.external)
     || body.names.some((name) => /^xl\/(?:externalLinks\/|connections\.xml$)/iu.test(name));
   const warnings = [];
@@ -575,7 +709,8 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   if (body.names.some((name) => /(?:^|\/)(?:comments\d*\.xml|threadedComments\/)/iu.test(name))) {
     warnings.push({ kod: 'xlsx_aciklama_islenmedi' });
   }
-  if (visuals) warnings.push({ kod: 'gorsel_islenmedi', sayi: visuals });
+  if (ignoredVisuals) warnings.push({ kod: 'xlsx_gorsel_islenmedi' });
+  if (ignoredHeaderFooter) warnings.push({ kod: 'xlsx_ust_alt_bilgi_islenmedi' });
   if (external) warnings.push({ kod: 'dis_baglanti_izlenmedi' });
   if (conditional) warnings.push({ kod: 'xlsx_kosullu_bicim_islenmedi' });
   if (badDate) warnings.push({ kod: 'xlsx_tarih_bicimlenemedi' });

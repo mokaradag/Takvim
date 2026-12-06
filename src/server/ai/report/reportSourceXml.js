@@ -28,12 +28,11 @@ function corrupt() {
   return new ReportSourceError('SOURCE_CORRUPT');
 }
 
-/** Öğenin yerel adlı özniteliği; `namespaces` verilirse yalnız o ad alanlarında aranır (boş küme: öneksiz). */
+/** Öğenin yerel adlı özniteliği; `namespaces` verilmediğinde veya boşsa yalnız öneksiz öznitelikler aranır. */
 export function attribute(node, local, namespaces = null) {
   for (const item of Object.values(node.attributes)) {
     if (item.local !== local) continue;
-    if (namespaces === null) return item.value;
-    if (namespaces.size === 0 ? item.uri === '' : namespaces.has(item.uri)) return item.value;
+    if (namespaces?.size ? namespaces.has(item.uri) : item.uri === '') return item.value;
   }
   return null;
 }
@@ -87,16 +86,13 @@ export async function readContentTypes(buffer, checkpoint) {
   const defaults = new Map();
   await parseSourceXml(buffer, {
     open(node) {
-      if (node.uri !== OOXML_NS.CT) return;
-      if (node.local === 'Override') {
-        const name = attribute(node, 'PartName');
-        const type = attribute(node, 'ContentType');
-        if (name && type) overrides.set(name.replace(/^\/+/u, '').toLowerCase(), type);
-      } else if (node.local === 'Default') {
-        const extension = attribute(node, 'Extension');
-        const type = attribute(node, 'ContentType');
-        if (extension && type) defaults.set(extension.toLowerCase(), type);
-      }
+      if (node.uri !== OOXML_NS.CT || !['Override', 'Default'].includes(node.local)) return;
+      const part = node.local === 'Override';
+      const entries = part ? overrides : defaults;
+      const key = (part ? attribute(node, 'PartName')?.replace(/^\/+/u, '') : attribute(node, 'Extension'))?.toLowerCase();
+      const type = attribute(node, 'ContentType');
+      if (!key || !type || entries.has(key)) throw corrupt();
+      entries.set(key, type);
     }
   }, checkpoint);
   return { overrides, defaults };
