@@ -1821,6 +1821,442 @@ export async function darRaporStudyosuYapilandirmasi(page, { url }) {
   });
 }
 
+// ── 4I-E2 rapor yapısı ve kaynak yerleşimi: gerçek Stüdyo hizmetiyle uçtan uca akış ─────────────────────────
+
+/**
+ * Stüdyo uçlarını süreç içindeki gerçek hizmete bağlar: seçenekler, taslak listesi, akışlı üretim, okuma/kaydetme,
+ * onay ve Word belgesi. Yazar belirlenimci sahte ağ geçididir; kanıt kurucusu, plan, sözleşme doğrulaması, kompozisyon
+ * ve belge üreticisi gerçektir. Kaynak uçları istenirse gerçek çıkarıcıyla yanıtlanır.
+ */
+async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false } = {}) {
+  const { withStudioStack } = await import('../test/helpers/executiveStudioHarness.mjs');
+  const studyo = await import('../src/server/ai/report/reportStudioService.js');
+  const { studioDocumentResponse, studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+  return withStudioStack({}, async ({ deps: temel }) => {
+    const deps = kaynaklar ? { ...temel, sourcesFlag: () => true } : temel;
+    const kaynakUclari = kaynaklar ? await ekKaynakUclari(deps) : null;
+    const onEk = new URL(url).pathname.slice(0, -1);
+    await page.addInitScript((ek) => {
+      document.cookie = 'mergen-rota-rapor-studyosu' + encodeURIComponent(ek) + '=enabled; path=/';
+    }, onEk);
+    const govde = (istek) => {
+      try { return istek.postDataJSON(); } catch { return null; }
+    };
+    await page.route('**/ai/reports/executive/**', async (route) => {
+      const istek = route.request();
+      const yol = new URL(istek.url()).pathname;
+      const yontem = istek.method();
+      try {
+        if (kaynakUclari && yol.includes('/executive/sources')) return await kaynakUclari(route, istek, yol);
+        if (yol.endsWith('/options')) return await route.fulfill({ json: await studyo.loadStudioOptions({ deps }) });
+        if (yol.endsWith('/drafts') && yontem === 'GET') return await route.fulfill({ json: { ok: true, ...(await studyo.listStudioDrafts({ deps })) } });
+        if (yol.endsWith('/drafts') && yontem === 'POST') {
+          const yanit = studioGenerationResponse({ body: govde(istek), deps });
+          return await route.fulfill({ status: yanit.status, headers: Object.fromEntries(yanit.headers), body: await yanit.text() });
+        }
+        const eslesme = /\/drafts\/([^/]+)(\/approval|\/document)?$/u.exec(yol);
+        if (eslesme) {
+          const draftId = decodeURIComponent(eslesme[1]);
+          if (!eslesme[2] && yontem === 'GET') return await route.fulfill({ json: { ok: true, taslak: await studyo.readStudioDraft({ draftId, deps }) } });
+          if (!eslesme[2] && yontem === 'PATCH') return await route.fulfill({ json: { ok: true, durum: await studyo.saveStudioDraft({ draftId, body: govde(istek), deps }) } });
+          if (!eslesme[2] && yontem === 'DELETE') return await route.fulfill({ json: { ok: true, ...(await studyo.discardStudioDraft({ draftId, body: govde(istek), deps })) } });
+          if (eslesme[2] === '/approval') return await route.fulfill({ json: { ok: true, durum: await studyo.approveStudioDraft({ draftId, body: govde(istek), deps }) } });
+          if (eslesme[2] === '/document') {
+            const { buffer, dosyaAdi } = await studyo.exportStudioDraft({ draftId, body: govde(istek), deps });
+            const yanit = studioDocumentResponse({ buffer, dosyaAdi });
+            return await route.fulfill({ status: yanit.status, headers: Object.fromEntries(yanit.headers), body: Buffer.from(await yanit.arrayBuffer()) });
+          }
+        }
+        return await route.fallback();
+      } catch (error) {
+        return route.fulfill({ status: error.status ?? 500, json: { error: { code: error.code ?? 'HATA', message: error.message, details: error.details ?? null } } });
+      }
+    });
+    await page.reload();
+    await sayfayiAc(page, 'rapor', 'Raporlar');
+    await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+    await page.getByRole('region', { name: 'Rapor yapısı ve kaynak yerleşimi' }).waitFor();
+    await denetle();
+  });
+}
+
+const yapiKarti = (page) => page.getByRole('region', { name: 'Rapor yapısı ve kaynak yerleşimi' });
+const olusturDugmesi = (page) => page.getByRole('button', { name: /^(?:Rapor oluştur|Raporu yeniden oluştur)$/u });
+const ornekKaynak = (ad) => fileURLToPath(new URL(`../test/fixtures/report-sources/${ad}`, import.meta.url));
+
+async function yaklasimSec(page, etiket) {
+  await yapiKarti(page).locator('label.ers-option-card').filter({ hasText: new RegExp(`^${etiket}`, 'u') }).click();
+}
+
+async function kipSec(page, etiket) {
+  await yapiKarti(page).locator('label.ers-segment').filter({ hasText: etiket }).click();
+}
+
+/** Kartın ve çalışma alanının yatay taşmadığını ve odaklanan denetimin görünür olduğunu doğrular. */
+async function yapiKartiSigiyor(page, ad) {
+  assert.equal(await calismaAlaniTasmasi(page), 0, `${ad}: rapor yapısı kartı çalışma alanını yatay kaydırmamalı.`);
+  assert.ok(await yapiKarti(page).evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${ad}: rapor yapısı kartı kendi içinde taşmamalı.`);
+  const tasanlar = await yapiKarti(page).evaluate((kart) => {
+    const sinir = kart.getBoundingClientRect();
+    return [...kart.querySelectorAll('input, select, button, .ers-structure-row, .ers-structure-source')]
+      .filter((el) => el.getClientRects().length && el.type !== 'radio' && el.getBoundingClientRect().right > sinir.right + 1)
+      .map((el) => el.localName + '.' + [...el.classList].join('.'));
+  });
+  assert.deepEqual(tasanlar, [], `${ad}: kart denetimleri kart sınırını aşmamalı.`);
+}
+
+/** Kartın tamamının görüntüsü (depo dışındaki kanıt dizinine). */
+async function kartGoruntusu(page, cikti, ad) {
+  if (!cikti) return;
+  // Çalışma alanı kendi içinde kaydığı için öğe görüntüsü kırpılır: görünüm geçici olarak kart boyunca uzatılır.
+  const onceki = page.viewportSize();
+  const yukseklik = await yapiKarti(page).evaluate((el) => Math.ceil(el.getBoundingClientRect().height));
+  await page.setViewportSize({ width: onceki.width, height: Math.min(8000, Math.max(onceki.height, yukseklik + 240)) });
+  try {
+    await yapiKarti(page).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await kareyiBekle(page);
+    const kutu = await yapiKarti(page).boundingBox();
+    await page.screenshot({ path: `${cikti}/${ad}.png`, clip: { x: Math.max(0, kutu.x - 8), y: Math.max(0, kutu.y - 8), width: Math.min(onceki.width, kutu.width + 16), height: kutu.height + 16 } });
+  } finally {
+    await page.setViewportSize(onceki);
+  }
+}
+
+/** Üretimi başlatır ve tuvalde anlatı bölümleri görünene kadar bekler; tuval başlıklarını döndürür. */
+async function olusturVeBekle(page) {
+  const dugme = olusturDugmesi(page);
+  assert.equal(await dugme.isDisabled(), false, 'Geçerli yapıyla rapor oluşturulabilmeli.');
+  await dugme.click();
+  await page.locator('.ers-paper .ers-doc-heading').first().waitFor({ timeout: 30000 });
+  return page.locator('.ers-paper').evaluate((kagit) => [...kagit.querySelectorAll('.ers-doc-heading')].map((baslik) => {
+    const kopya = baslik.cloneNode(true);
+    kopya.querySelector('.ers-doc-num')?.remove();
+    return kopya.textContent.trim();
+  }));
+}
+
+/** Her bölümü inceler, beyanı işaretler, onaylar ve Word belgesini depo dışındaki kanıt dizinine indirir. */
+async function inceleOnaylaIndir(page, cikti, ad) {
+  await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
+  const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
+  await ilerleme.waitFor();
+  for (let adim = 0; adim < 16; adim++) {
+    const [simdi, toplam] = [Number(await ilerleme.getAttribute('aria-valuenow')), Number(await ilerleme.getAttribute('aria-valuemax'))];
+    if (simdi === toplam) break;
+    await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).click();
+    await page.waitForFunction(([onceki]) => Number(document.querySelector('.ers-progress')?.getAttribute('aria-valuenow')) > onceki, [simdi]);
+  }
+  await page.locator('.ers-statement input[type="checkbox"]').check();
+  await page.getByRole('button', { name: 'Raporu onayla', exact: true }).click();
+  await page.getByRole('heading', { name: 'Rapor onaylandı' }).waitFor({ timeout: 20000 }).catch(() => {});
+  const indirmeAsamasi = page.getByRole('button', { name: /^5\. İndir/u });
+  if (await indirmeAsamasi.isEnabled()) await indirmeAsamasi.click();
+  const indirme = page.waitForEvent('download', { timeout: 30000 });
+  await page.getByRole('button', { name: 'Word belgesini indir', exact: true }).click();
+  const dosya = await indirme;
+  const hedef = `${cikti}/${ad}.docx`;
+  await dosya.saveAs(hedef);
+  return hedef;
+}
+
+/** S1 · Akıllı oluşturma ve kapsam türünden öneri; faaliyet odaklı başlık tuvalde ve Word belgesinde. */
+export async function raporYapisiAkilliOneri(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kart = yapiKarti(page);
+    const oneri = kart.locator('label.ers-option-card').filter({ has: page.getByText('Önerilen', { exact: true }) });
+    assert.equal(await oneri.count(), 1, 'Tek yaklaşım önerilmeli.');
+    assert.match(await oneri.textContent(), /^Faaliyet odaklı/u, 'Ekip kapsamı için faaliyet odaklı yaklaşım önerilmeli.');
+    assert.match(await kart.getByText(/Bu kapsam için önerilen/u).textContent(), /Faaliyet odaklı/u);
+    assert.ok(await kart.locator('label.ers-option-card.is-active').filter({ hasText: /^Mevcut yapı/u }).count(), 'Varsayılan mevcut yapıdır (öneri kendiliğinden uygulanmaz).');
+    await yaklasimSec(page, 'Faaliyet odaklı');
+    await kart.locator('details.ers-structure-preview > summary').click();
+    await kart.locator('.ers-structure-preview li').filter({ hasText: 'Ekip Faaliyetleri ve İlerleme' }).waitFor();
+    const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
+    await ozet.filter({ hasText: 'Faaliyet odaklı · Akıllı rapor oluşturma' }).waitFor();
+    await yapiKartiSigiyor(page, senaryo.ad);
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-kart`);
+    const basliklar = await olusturVeBekle(page);
+    assert.ok(basliklar.some((metin) => metin.includes('Ekip Faaliyetleri ve İlerleme')), `Tuvalde faaliyet başlığı görünmeli: ${basliklar.join(' | ')}`);
+    assert.ok(!basliklar.some((metin) => metin.includes('Proje Faaliyetleri ve İlerleme')), 'Eski proje başlığı kalmamalı.');
+    await inceleOnaylaIndir(page, cikti, senaryo.ad);
+  });
+}
+
+/** S2 · Özelleştirilmiş yapı: başlık değiştirme, özel faaliyet bölümü, amaç, rol ve sıra; onay ve Word. */
+export async function raporYapisiOzelBolumler(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kart = yapiKarti(page);
+    await yaklasimSec(page, 'Faaliyet odaklı');
+    await kipSec(page, 'Özelleştirilmiş');
+    const faaliyet = kart.getByRole('textbox', { name: 'Ekip Faaliyetleri ve İlerleme bölümünün başlığı' });
+    await faaliyet.fill('İnsan Kaynakları Faaliyetleri');
+    await kart.getByText('Varsayılan: Ekip Faaliyetleri ve İlerleme').waitFor();
+    await kart.getByRole('button', { name: 'Özel bölüm ekle' }).click();
+    const ozelBaslik = kart.getByRole('textbox', { name: 'Özel bölüm başlığı' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-describedby') && document.activeElement?.closest('.ers-structure-row.is-custom'));
+    await ozelBaslik.fill('Teknik Destek Faaliyetleri');
+    await kart.getByRole('textbox', { name: /Bölümün amacı/u }).fill('Teknik destek ekibinin dönem içindeki çalışmalarını ve hizmet sürekliliğini özetle.');
+    await kart.getByRole('combobox', { name: 'Bölüm türü' }).selectOption('faaliyet_ilerleme');
+    await kart.getByRole('button', { name: 'Teknik Destek Faaliyetleri bölümünü yukarı taşı' }).click();
+    const sira = await kart.locator('.ers-structure-row input.ers-input[data-ers-focus$=":baslik"]').evaluateAll((alanlar) => alanlar.map((el) => el.value || el.placeholder));
+    assert.equal(sira.indexOf('Teknik Destek Faaliyetleri'), sira.indexOf('Önümüzdeki Dönem Öncelikleri') - 1, `Özel bölüm önceliklerden önce olmalı: ${sira.join(' | ')}`);
+    await kart.getByText('1/6 özel bölüm · 7/12 anlatı bölümü').waitFor();
+    await yapiKartiSigiyor(page, senaryo.ad);
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-kart`);
+    const basliklar = await olusturVeBekle(page);
+    const konum = (metin) => basliklar.findIndex((baslik) => baslik.includes(metin));
+    assert.ok(konum('İnsan Kaynakları Faaliyetleri') >= 0, `Yeniden adlandırılan başlık tuvalde olmalı: ${basliklar.join(' | ')}`);
+    assert.ok(konum('Teknik Destek Faaliyetleri') > konum('İnsan Kaynakları Faaliyetleri'), 'Özel bölüm faaliyetlerden sonra gelmeli.');
+    assert.ok(konum('Genel Sonuç ve Değerlendirme') > konum('Teknik Destek Faaliyetleri'), 'Genel sonuç son anlatı bölümü kalmalı.');
+    await inceleOnaylaIndir(page, cikti, senaryo.ad);
+  });
+}
+
+/** S3 · Kaynak yerleşimi: yeni özel bölüme atama, rapor dışı bırakma, ek bilgiyi mevcut bölüme atama; onay ve Word. */
+export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kaynakKarti = page.getByRole('region', { name: /^Ek kaynaklar/u });
+    await kaynakKarti.getByRole('textbox', { name: /Ek bilgi/u }).fill('Tedarikçi onayı gecikti; entegrasyon testi Aralık ortasına kaydı.');
+    await kaynakKarti.locator('input[type="file"]').setInputFiles([ornekKaynak('sentetik-rapor-libreoffice.docx'), ornekKaynak('sentetik-rapor-chromium.pdf')]);
+    const kart = yapiKarti(page);
+    await kart.getByRole('combobox', { name: 'sentetik-rapor-chromium.pdf yerleşimi' }).waitFor();
+    await kart.getByRole('combobox', { name: 'sentetik-rapor-libreoffice.docx yerleşimi' }).selectOption('yeni');
+    const ozelBaslik = kart.getByRole('textbox', { name: 'Özel bölüm başlığı' });
+    await ozelBaslik.waitFor();
+    await ozelBaslik.fill('Tedarik ve Entegrasyon Süreci');
+    assert.equal(await kart.locator('label.ers-segment.is-active').textContent(), 'Özelleştirilmiş', 'Bölüme atama özelleştirilmiş yapıya geçirmeli.');
+    await kart.getByRole('combobox', { name: 'sentetik-rapor-chromium.pdf yerleşimi' }).selectOption('haric');
+    await kart.getByText('Kaynak bu rapora ve modele gönderilmez; kaynak oturumunda kalır.').waitFor();
+    await kart.getByRole('combobox', { name: 'Ek bilgi yerleşimi' }).selectOption('ata');
+    await kart.getByText('En az bir bölüm seçin ya da başka bir yerleşim kararı verin.').waitFor();
+    assert.equal(await olusturDugmesi(page).isDisabled(), true, 'Bölümsüz atamayla rapor oluşturulamamalı.');
+    await kart.getByRole('group', { name: 'Ek bilgi için bölümler' }).getByRole('button', { name: 'Dönemin Öne Çıkan Gelişmeleri' }).click();
+    await kart.getByRole('group', { name: 'Ek bilgi için bölümler' }).getByRole('button', { name: 'Tedarik ve Entegrasyon Süreci' }).click();
+    await kart.getByText(/Atanan kaynak: sentetik-rapor-libreoffice\.docx/u).waitFor();
+    const yerlesim = page.locator('dt').filter({ hasText: /^Kaynak yerleşimi$/u }).locator('xpath=following-sibling::dd[1]');
+    await yerlesim.filter({ hasText: '2 kaynak bölüme atandı · 1 kaynak rapor dışı' }).waitFor();
+    await yapiKartiSigiyor(page, senaryo.ad);
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-kart`);
+    const basliklar = await olusturVeBekle(page);
+    assert.ok(basliklar.some((metin) => metin.includes('Tedarik ve Entegrasyon Süreci')), `Kaynak atanan özel bölüm tuvalde olmalı: ${basliklar.join(' | ')}`);
+    await inceleOnaylaIndir(page, cikti, senaryo.ad);
+  }, { kaynaklar: true });
+}
+
+/** S4 · Kaynak atanmış özel bölüm kaldırılırken açık karar istenir; kaynak sessizce taşınmaz. */
+export async function raporYapisiBolumKaldirma(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kaynakKarti = page.getByRole('region', { name: /^Ek kaynaklar/u });
+    await kaynakKarti.locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-libreoffice.docx'));
+    const kart = yapiKarti(page);
+    const secim = kart.getByRole('combobox', { name: 'sentetik-rapor-libreoffice.docx yerleşimi' });
+    await secim.selectOption('yeni');
+    await kart.getByRole('textbox', { name: 'Özel bölüm başlığı' }).fill('Mevzuat ve Uyum');
+    await kart.getByRole('button', { name: 'Mevzuat ve Uyum bölümünü kaldır' }).click();
+    const panel = kart.getByRole('group', { name: /yalnızca atanmış 1 kaynak var/u });
+    await panel.waitFor();
+    assert.match(await panel.textContent(), /kendiliğinden başka bölüme taşınmaz/u);
+    await yapiKartiSigiyor(page, senaryo.ad);
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-karar-paneli`);
+    assert.equal(await kart.getByRole('textbox', { name: 'Özel bölüm başlığı' }).count(), 1, 'Karar verilmeden bölüm kaldırılmamalı.');
+    await panel.getByText('Rapora dahil etme', { exact: true }).click();
+    await panel.getByRole('button', { name: 'Uygula ve bölümü kaldır' }).click();
+    await kart.getByRole('textbox', { name: 'Özel bölüm başlığı' }).waitFor({ state: 'detached' });
+    assert.equal(await secim.inputValue(), 'haric', 'Kaynak yöneticinin kararıyla rapor dışı bırakılmalı.');
+    await page.waitForFunction(() => document.activeElement?.dataset?.ersFocus === 'ekle');
+    await yapiKartiSigiyor(page, senaryo.ad);
+  }, { kaynaklar: true });
+}
+
+/** S5 · İsteğe bağlı bölüm kapatma: kaynak atanmışsa karar paneli; Vazgeç odağı korur; gelişmiş anahtar kilitli. */
+export async function raporYapisiIstegeBagliKapatma(page, { url, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kaynakKarti = page.getByRole('region', { name: /^Ek kaynaklar/u });
+    await kaynakKarti.locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-chromium.pdf'));
+    const kart = yapiKarti(page);
+    await kart.getByRole('combobox', { name: 'sentetik-rapor-chromium.pdf yerleşimi' }).selectOption('ata');
+    await kart.getByRole('group', { name: 'sentetik-rapor-chromium.pdf için bölümler' }).getByRole('button', { name: 'Riskler, Engeller ve Bağımlılıklar' }).click();
+    const anahtar = kart.getByRole('switch', { name: 'Riskler, Engeller ve Bağımlılıklar bölümü raporda' });
+    await anahtar.click();
+    const panel = kart.getByRole('group', { name: /yalnızca atanmış 1 kaynak var/u });
+    await panel.waitFor();
+    await panel.getByRole('button', { name: 'Vazgeç' }).click();
+    await panel.waitFor({ state: 'detached' });
+    assert.equal(await anahtar.getAttribute('aria-checked'), 'true', 'Vazgeçince bölüm açık kalmalı.');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'switch');
+    await page.getByRole('button', { name: /^Gelişmiş seçenekler/u }).click();
+    const gelismis = page.locator('#ers-advanced-panel').getByRole('switch', { name: /Riskler/u });
+    assert.equal(await gelismis.isDisabled(), true, 'Kaynak atanmış bölüm gelişmiş seçeneklerden kapatılamamalı.');
+    await page.locator('#ers-advanced-panel').getByText(/Bu bölüme kaynak atanmış/u).waitFor();
+    await yapiKartiSigiyor(page, senaryo.ad);
+  }, { kaynaklar: true });
+}
+
+/** S6 · Teknik başlık doğrulaması: yinelenen ve ayrılmış başlık Türkçe hatayla reddedilir; üretim kapalıdır. */
+export async function raporYapisiGecersizBaslik(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kart = yapiKarti(page);
+    await kipSec(page, 'Özelleştirilmiş');
+    const oneCikan = kart.getByRole('textbox', { name: 'Dönemin Öne Çıkan Gelişmeleri bölümünün başlığı' });
+    const cakisma = kart.getByText(/^Bu başlık başka bir bölümde/u);
+    await oneCikan.fill('genel sonuç   ve DEĞERLENDİRME');
+    await cakisma.nth(1).waitFor();
+    assert.equal(await cakisma.count(), 2, 'Teknik olarak eşdeğer iki başlığın ikisi de işaretlenmeli.');
+    assert.equal(await oneCikan.getAttribute('aria-invalid'), 'true', 'Düzenlenen alan geçersiz olarak bildirilmeli.');
+    await page.getByText(/Her bölüm başlığı raporda tek olmalıdır/u).first().waitFor();
+    assert.equal(await olusturDugmesi(page).isDisabled(), true, 'Yinelenen başlıkla rapor oluşturulamamalı.');
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-yinelenen`);
+    await oneCikan.fill('Ekler');
+    await page.waitForFunction(() => [...document.querySelectorAll('.ers-structure .ers-field-error')].filter((el) => el.textContent.startsWith('Bu başlık başka bir bölümde')).length === 1);
+    assert.equal(await olusturDugmesi(page).isDisabled(), true, 'Ayrılmış başlıkla rapor oluşturulamamalı.');
+    await oneCikan.fill('x'.repeat(100));
+    assert.equal(await oneCikan.inputValue(), 'x'.repeat(100));
+    await oneCikan.press('End');
+    await page.keyboard.type('y');
+    assert.equal(await oneCikan.inputValue(), 'x'.repeat(100), 'Başlık sınırı aşılmamalı; metin sessizce kırpılmamalı, giriş reddedilmeli.');
+    await kart.getByText('Karakter sınırına ulaşıldı.').waitFor();
+    await oneCikan.fill('');
+    await page.waitForFunction(() => !document.querySelector('.ers-structure .ers-field-error'));
+    assert.equal(await olusturDugmesi(page).isDisabled(), false, 'Geçerli yapıyla üretim açılmalı.');
+    await yapiKartiSigiyor(page, senaryo.ad);
+  });
+}
+
+/** S7 · Özel bölüm sınırı: altı özel bölüm, on iki anlatı bölümü; dar ekranda taşma yok. */
+export async function raporYapisiSinir(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kart = yapiKarti(page);
+    await kipSec(page, 'Özelleştirilmiş');
+    const ekle = kart.getByRole('button', { name: 'Özel bölüm ekle' });
+    for (let adim = 0; adim < 6; adim++) await ekle.click();
+    await kart.getByText('6/6 özel bölüm · 12/12 anlatı bölümü').waitFor();
+    assert.equal(await ekle.isDisabled(), true, 'Sınırda özel bölüm eklenememeli.');
+    await kart.getByText('Özel bölüm sınırına ulaşıldı.').waitFor();
+    assert.equal(await kart.getByRole('textbox', { name: 'Özel bölüm başlığı' }).count(), 6);
+    assert.equal(await olusturDugmesi(page).isDisabled(), false, 'Sınırdaki geçerli yapı üretilebilmeli.');
+    await yapiKartiSigiyor(page, senaryo.ad);
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-kart`);
+  });
+}
+
+/** S8 · Akıllı oluşturmaya dönüş özelleştirmeleri kaldıracaksa önce sorulur; Vazgeç değişiklik yapmaz. */
+export async function raporYapisiKipDonusu(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kart = yapiKarti(page);
+    await kipSec(page, 'Özelleştirilmiş');
+    await kart.getByRole('textbox', { name: 'Genel Sonuç ve Değerlendirme bölümünün başlığı' }).fill('Sonuç ve Öneriler');
+    await kipSec(page, 'Akıllı rapor oluşturma');
+    const onay = kart.getByRole('alertdialog');
+    await onay.waitFor();
+    await yapiKartiSigiyor(page, senaryo.ad);
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-onay`);
+    await onay.getByRole('button', { name: 'Vazgeç' }).click();
+    assert.equal(await kart.getByRole('textbox', { name: 'Genel Sonuç ve Değerlendirme bölümünün başlığı' }).inputValue(), 'Sonuç ve Öneriler');
+    await kipSec(page, 'Akıllı rapor oluşturma');
+    await kart.getByRole('alertdialog').getByRole('button', { name: 'Akıllı oluşturmaya geç' }).click();
+    await kart.locator('details.ers-structure-preview > summary').click();
+    await kart.locator('.ers-structure-preview li').filter({ hasText: 'Genel Sonuç ve Değerlendirme' }).waitFor();
+    const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
+    await ozet.filter({ hasText: 'Mevcut kurumsal yapı' }).waitFor();
+    await yapiKartiSigiyor(page, senaryo.ad);
+  });
+}
+
+/** S9 · Silinen belge yerleşimde kalırsa üretim kapanır; açık eylemle yerleşimden kaldırılır. */
+export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kaynakKarti = page.getByRole('region', { name: /^Ek kaynaklar/u });
+    await kaynakKarti.locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-libreoffice.docx'));
+    const kart = yapiKarti(page);
+    await kart.getByRole('combobox', { name: 'sentetik-rapor-libreoffice.docx yerleşimi' }).selectOption('haric');
+    page.once('dialog', (dialog) => dialog.accept());
+    await kaynakKarti.getByRole('button', { name: 'sentetik-rapor-libreoffice.docx, belge 1, kaldır', exact: true }).click();
+    const uyari = kart.locator('.ers-structure-stale');
+    await uyari.waitFor();
+    assert.match(await uyari.textContent(), /artık bulunmayan 1 kaynak/u);
+    assert.equal(await olusturDugmesi(page).isDisabled(), true, 'Eskimiş yerleşimle rapor oluşturulamamalı.');
+    await page.getByText('Kaynak yerleşiminde artık bulunmayan kaynak var.', { exact: false }).first().waitFor();
+    await yapiKartiSigiyor(page, senaryo.ad);
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-uyari`);
+    await uyari.getByRole('button', { name: 'Yerleşimden kaldır' }).click();
+    await uyari.waitFor({ state: 'detached' });
+    assert.equal(await olusturDugmesi(page).isDisabled(), false, 'Yerleşim temizlenince üretim açılmalı.');
+  }, { kaynaklar: true });
+}
+
+/** S10 · Büyük yazı ve özel bölüm: kart sığar; karma yaklaşımla üretim, onay ve Word. */
+export async function raporYapisiBuyukYazi(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kart = yapiKarti(page);
+    await yaklasimSec(page, 'Karma');
+    await kipSec(page, 'Özelleştirilmiş');
+    await kart.getByRole('button', { name: 'Özel bölüm ekle' }).click();
+    await kart.getByRole('textbox', { name: 'Özel bölüm başlığı' }).fill('Hizmet Sürekliliği ve Kullanıcı Destek Talepleri');
+    await kart.getByRole('textbox', { name: 'Faaliyetler, Projeler ve Performans bölümünün başlığı' }).waitFor();
+    await yapiKartiSigiyor(page, senaryo.ad);
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-kart`);
+    const basliklar = await olusturVeBekle(page);
+    assert.ok(basliklar.some((metin) => metin.includes('Faaliyetler, Projeler ve Performans')), `Karma başlık tuvalde olmalı: ${basliklar.join(' | ')}`);
+    await inceleOnaylaIndir(page, cikti, senaryo.ad);
+  });
+}
+
+/** S11 · %200 yakınlaştırma: özelleştirilmiş kart ve kaynak yerleşimi sığar. */
+export async function raporYapisiYakinlastirma(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kart = yapiKarti(page);
+    await kipSec(page, 'Özelleştirilmiş');
+    await kart.getByRole('button', { name: 'Özel bölüm ekle' }).click();
+    await kart.getByRole('textbox', { name: 'Özel bölüm başlığı' }).fill('Bütçe ve Satın Alma');
+    await kart.getByRole('textbox', { name: /Bölümün amacı/u }).fill('Dönem içi satın alma süreçlerini ve bütçe kullanımını özetle.');
+    await yapiKartiSigiyor(page, senaryo.ad);
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-kart`);
+    await kart.getByRole('button', { name: 'Bütçe ve Satın Alma bölümünü kaldır' }).click();
+    await page.waitForFunction(() => document.activeElement?.dataset?.ersFocus === 'ekle');
+  });
+}
+
+/** S12 · Klavye: sıra düğmeleriyle taşıma odağı korur; kenara gelince karşı düğmeye geçer; odak görünür. */
+export async function raporYapisiKlavye(page, { url, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kart = yapiKarti(page);
+    await kipSec(page, 'Özelleştirilmiş');
+    const yukari = kart.getByRole('button', { name: 'Önümüzdeki Dönem Öncelikleri bölümünü yukarı taşı' });
+    await yukari.focus();
+    for (let adim = 0; adim < 3; adim++) await page.keyboard.press('Enter');
+    const sira = await kart.locator('.ers-structure-row input.ers-input').evaluateAll((alanlar) => alanlar.map((el) => el.value || el.placeholder));
+    assert.equal(sira[1], 'Önümüzdeki Dönem Öncelikleri', `Öncelikler ikinci sıraya gelmeli: ${sira.join(' | ')}`);
+    const aktif = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    assert.equal(aktif, 'Önümüzdeki Dönem Öncelikleri bölümünü aşağı taşı', 'Kenara gelince odak aşağı taşı düğmesine geçmeli.');
+    const odak = kart.locator(':focus-visible');
+    assert.notEqual(await odak.evaluate((el) => getComputedStyle(el).outlineStyle), 'none', 'Odak görünür olmalı.');
+    assert.equal(await kart.getByRole('button', { name: 'Yönetici Değerlendirmesi bölümünü yukarı taşı' }).count(), 0, 'Açılış bölümü taşınamaz.');
+    await yapiKartiSigiyor(page, senaryo.ad);
+  });
+}
+
+/** S13 · Geriye uyum: yapıya dokunulmayan rapor bugünkü başlıklarla üretilir, onaylanır ve indirilir. */
+export async function raporYapisiGeriyeUyum(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
+    await ozet.filter({ hasText: 'Mevcut kurumsal yapı' }).waitFor();
+    const basliklar = await olusturVeBekle(page);
+    assert.ok(basliklar.some((metin) => metin.includes('Proje Faaliyetleri ve İlerleme')), `Bugünkü başlık korunmalı: ${basliklar.join(' | ')}`);
+    await inceleOnaylaIndir(page, cikti, senaryo.ad);
+  });
+}
+
+/** S14 · Program ve portföy odaklı yaklaşım ve tablet görünümü; onay ve Word. */
+export async function raporYapisiPortfoy(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    await yaklasimSec(page, 'Program ve portföy odaklı');
+    await yapiKartiSigiyor(page, senaryo.ad);
+    const basliklar = await olusturVeBekle(page);
+    assert.ok(basliklar.some((metin) => metin.includes('Program ve Portföy Performansı')), `Portföy başlığı tuvalde olmalı: ${basliklar.join(' | ')}`);
+    await inceleOnaylaIndir(page, cikti, senaryo.ad);
+  });
+}
+
 export async function raporGrafikOdagi(page) {
   const bilgi = (baslik) => page.locator('.card-head-wrap').filter({ hasText: baslik }).getByRole('button', { name: 'Bilgi' });
   const akis = bilgi('Birikimli Akış Diyagramı');

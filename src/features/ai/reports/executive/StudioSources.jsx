@@ -86,6 +86,8 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     const deadline = view ? Math.max(previous ?? 0, (view.measuredAt ?? measuredNow) + view.kalanMs) : null;
     update({
       oturum: view?.oturum ?? null, belgeSayisi: view?.belgeler.length ?? 0, belgeKimlikleri: view?.belgeler.map(({ kimlik }) => kimlik) ?? [],
+      // 4I-E2: kaynak yerleşimi için belge kimliği, adı ve türü (yalnızca bellekte; sunucuya kimlik dışında gönderilmez).
+      belgeOzetleri: view?.belgeler.map(({ kimlik, ad, dosyaTuru }) => ({ kimlik, ad, dosyaTuru })) ?? [],
       dogrulandi: !view || (!view.isleniyor && deadline > measuredNow), sureSonu: deadline
     }, { unavailable, edited, synced: Boolean(view) });
   }, [update]);

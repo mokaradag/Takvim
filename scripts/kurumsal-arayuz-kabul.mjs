@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -21,7 +21,9 @@ import { startAcceptanceDenyProxy, startPrefixRelay, waitForServerReady, stopSer
 import {
   ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darRaporStudyosuIncelemesi, darRaporStudyosuYapilandirmasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
-  klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
+  raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
+  raporYapisiPortfoy, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 
@@ -226,6 +228,28 @@ const KUMELER = {
       }
     }
     liste.push(senaryo('yonetim-odagi-ozel-vurgu', { tema: 'light', sentetik: true, tweaks: { accent: '#003087' }, uygulananVurgu: '#003087', sayfalar: ['sistem'], dogrula: yonetimOdakHalkasi }));
+  },
+  // 4I-E2 rapor yapısı ve kaynak yerleşimi: gerçek Stüdyo hizmetiyle uçtan uca; görünümler, temalar, yazı ölçeği,
+  // yakınlaştırma ve hareket azaltma. İndirilen Word belgeleri yalnızca depo dışındaki kanıt dizinine yazılır.
+  yapi(liste) {
+    for (const [ad, gorunum, tema, dogrula, ek] of [
+      ['akilli-oneri', [1920, 1080], 'light', raporYapisiAkilliOneri],
+      ['ozel-bolumler', [1440, 900], 'dark', raporYapisiOzelBolumler],
+      ['kaynak-atama', [1366, 768], 'light', raporYapisiKaynakAtama],
+      ['bolum-kaldirma', [1366, 600], 'dark', raporYapisiBolumKaldirma],
+      ['istege-bagli-kapatma', [1024, 768], 'light', raporYapisiIstegeBagliKapatma],
+      ['gecersiz-baslik', [768, 1024], 'dark', raporYapisiGecersizBaslik],
+      ['sinir', [390, 844], 'light', raporYapisiSinir],
+      ['kip-donusu', [360, 640], 'dark', raporYapisiKipDonusu],
+      ['eskimis-yerlesim', [320, 640], 'light', raporYapisiEskimisYerlesim],
+      ['buyuk-yazi', [1440, 900], 'light', raporYapisiBuyukYazi, { tweaks: { fontScale: 1.25 } }],
+      ['yakinlastirma-200', [960, 540], 'dark', raporYapisiYakinlastirma, { deviceScaleFactor: 2 }],
+      ['klavye', [1366, 768], 'light', raporYapisiKlavye, { tweaks: { reduceMotion: true } }],
+      ['geriye-uyum', [1366, 768], 'dark', raporYapisiGeriyeUyum, { tweaks: { reduceMotion: false } }],
+      ['portfoy', [768, 1024], 'light', raporYapisiPortfoy]
+    ]) {
+      liste.push(senaryo(`rapor-yapisi-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula, ...ek }));
+    }
   }
 };
 
@@ -495,7 +519,7 @@ async function calistir(outDir, suite, senaryolar) {
           kayit.sayfalar[id] = { ...olcum, ekranGoruntusu };
         }
         if (s.dogrula) {
-          await s.dogrula(page, { url, logo, senaryo: s });
+          await s.dogrula(page, { url, logo, senaryo: s, cikti: outDir });
           const ekranGoruntusu = `${s.ad}-davranis.png`;
           await page.screenshot({ path: path.join(outDir, ekranGoruntusu) });
           kayit.davranis = { ekranGoruntusu, gorunum: page.viewportSize(), sayfa: await page.locator('.app').getAttribute('data-view') };

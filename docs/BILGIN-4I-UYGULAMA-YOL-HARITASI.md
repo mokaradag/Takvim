@@ -87,8 +87,9 @@ gösterilmez. Kurumsal kimlik içeren görüntüler depoya konmaz (sürüm denet
 4I-D  Yönetici Rapor Stüdyosu                 (birleştirildi; Word, ekran okuyucu ve kurum içi kabuller bekliyor)
   │
 4I-E  Çoklu belge, dinamik kompozisyon ve esnek kurumsal sunum (eski numarası 4I-F; dört alt artım)
-  │     4I-E1 çoklu belge işleme ve ortak kompozisyon sözleşmesi   ← bu artım (uygulandı, PR incelemede)
-  │     4I-E2 dinamik rapor yapısı · 4I-E3 bileşen ve DOCX · 4I-E4 Stüdyo ve endüstriyel kabul (planlandı)
+  │     4I-E1 çoklu belge işleme ve ortak kompozisyon sözleşmesi   (birleştirildi)
+  │     4I-E2 dinamik rapor yapısı ve kaynak yerleşimi              ← bu artım (uygulandı, PR incelemede)
+  │     4I-E3 bileşen ve DOCX · 4I-E4 Stüdyo ve endüstriyel kabul (planlandı)
   ┆
 4J    Kalıcı arka plan raporlama ve teslim (bu yol haritasının dışında)
 ```
@@ -400,14 +401,14 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
 
 ## 4I-E — İsteğe bağlı geçici belge zenginleştirme, dinamik kompozisyon ve esnek kurumsal sunum
 
-**Durum: SÜRÜYOR.** 4I-E1 bu dalda uygulandı ve PR incelemededir; 4I-E2, 4I-E3 ve 4I-E4 **PLANLANDI**. Eski numarası
+**Durum: SÜRÜYOR.** 4I-E1 birleştirildi; 4I-E2 bu dalda uygulandı ve PR incelemededir; 4I-E3 ve 4I-E4 **PLANLANDI**. Eski numarası
 4I-F'dir. 5 Aralık 2026 tarihli kavramsal tasarım (sürüm 2.0) ile dört alt artıma ayrıldı; bağlayıcı ayrıntı, kabul
 matrisi, karar günlüğü ve oturum devri **`docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md`** belgesindedir.
 
 | Alt artım | Kapsam | Durum |
 | --- | --- | --- |
-| 4I-E1 | Yönetici ek bilgisi; DOCX, metin tabanlı PDF ve sınırlı XLSX metin/tablo çıkarımı; 60 dakikalık geçici kaynak oturumu; Rota/yönetici/model kaynak ayrımı; çelişkinin modelce açıklanması; `4i-ek-kaynak-1` ve `4i-kompozisyon-1` sözleşmeleri; en küçük Stüdyo kartı | SÜRÜYOR: uygulandı; belirlenimci doğrulama ve kapsayıcı görsel kabul yapıldı; kurum içi nitelendirme ve üretim kabulü yok |
-| 4I-E2 | Faaliyet/proje/program-portföy/karma yaklaşım, semantik roller, dinamik ve özel başlıklar, belge-bölüm eşlemesi, akıllı ve özelleştirilmiş kip | PLANLANDI |
+| 4I-E1 | Yönetici ek bilgisi; DOCX, metin tabanlı PDF ve sınırlı XLSX metin/tablo çıkarımı; 60 dakikalık geçici kaynak oturumu; Rota/yönetici/model kaynak ayrımı; çelişkinin modelce açıklanması; `4i-ek-kaynak-1` ve `4i-kompozisyon-1` sözleşmeleri; en küçük Stüdyo kartı | BİRLEŞTİRİLDİ: belirlenimci doğrulama ve kapsayıcı görsel kabul yapıldı; kurum içi nitelendirme ve üretim kabulü yok |
+| 4I-E2 | Faaliyet/proje/program-portföy/karma yaklaşım, semantik roller, dinamik ve özel başlıklar, belge-bölüm eşlemesi, akıllı ve özelleştirilmiş kip; `rapor-yapisi-1` ve `4i-kompozisyon-2` | SÜRÜYOR: uygulandı (PR incelemede); belirlenimci doğrulama, kapsayıcı görsel kabul ve sınırlı canlı vekil gözlemi yapıldı; kurum içi nitelendirme ve üretim kabulü yok |
 | 4I-E3 | Sekiz temel sunum bileşeni, çoklu seçim ve tekrar eden bloklar, aynı kompozisyondan Stüdyo/DOCX, sayfalama | PLANLANDI |
 | 4I-E4 | Gelişmiş Stüdyo, üretim sonrası kompozisyon değişikliği, erişilebilirlik, Word ve ekran okuyucu kabulü, kurum içi nitelendirme, pilot | PLANLANDI |
 

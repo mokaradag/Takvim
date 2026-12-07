@@ -11,6 +11,15 @@ import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSection
 import { REPORT_SOURCE_SCHEMA, reportSourceHasUnprocessedContent, validateReportSourcePackage } from '../../../domain/ai/report/reportSources.js';
 import { RICH_TEXT_BLOCK_TYPES, RICH_TEXT_LIMITS, RICH_TEXT_MARKS } from '../../../domain/ai/report/reportRichText.js';
 import {
+  REPORT_APPROACH_LABELS,
+  REPORT_CANONICAL_ROLES,
+  REPORT_CUSTOM_SECTION_ID,
+  REPORT_CUSTOM_SECTION_ROLES,
+  REPORT_STRUCTURE_LIMITS,
+  REPORT_STRUCTURE_VERSION,
+  reportHeadingKey
+} from '../../../domain/ai/report/reportStructure.js';
+import {
   ORGANIZATION_PATH_SEPARATOR, UNASSIGNED_DIRECTORATE, UNASSIGNED_DIRECTORATE_LABEL
 } from '../../../domain/organization/organizationHierarchy.js';
 import { foldText } from '../tools/rota/taskFacts.js';
@@ -415,10 +424,28 @@ function requirePlanAndDraft(plan, draft, style, pkg) {
   if (plan.stil_surumu !== style.surum) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'plan_stil_surumu');
   const styleSections = new Map(style.yapi.bolumler.filter((entry) => entry.sahip === 'model').map((entry) => [entry.kimlik, entry]));
   const personScope = pkg.istek.kapsam.tur === 'kisi';
-  for (const section of plan.bolumler) {
-    const declared = styleSections.get(section?.kimlik);
-    const expectedTitle = personScope && declared?.baslik_kisi ? declared.baslik_kisi : declared?.baslik;
-    if (!declared || section.baslik !== expectedTitle || typeof section.zorunlu !== 'boolean') fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'plan_bolumu');
+  if (plan.yapi) {
+    // 4I-E2: plan köken bağıyla (yalnızca plan kurucusunun çıktısı) gelir; başlıklar yönetici seçimi olabilir. Belge
+    // aşaması kimlik, rol, başlık biçimi ve tekilliğini yeniden denetler; açılış ilk, kapanış son anlatı bölümüdür.
+    if (plan.yapi.surum !== REPORT_STRUCTURE_VERSION || plan.bolumler.length > REPORT_STRUCTURE_LIMITS.maxNarrativeSections) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'plan_yapisi');
+    const headings = new Set(['Ekler'].map(reportHeadingKey));
+    for (const section of plan.bolumler) {
+      const custom = typeof section?.kimlik === 'string' && REPORT_CUSTOM_SECTION_ID.test(section.kimlik);
+      const roleValid = custom ? REPORT_CUSTOM_SECTION_ROLES.includes(section.rol) : styleSections.has(section?.kimlik) && REPORT_CANONICAL_ROLES[section.kimlik] === section.rol;
+      const key = typeof section?.baslik === 'string' ? reportHeadingKey(section.baslik) : '';
+      if (!roleValid || !key || Array.from(section.baslik).length > REPORT_STRUCTURE_LIMITS.maxHeadingChars || LINE_BREAK.test(section.baslik)
+        || headings.has(key) || typeof section.zorunlu !== 'boolean' || (custom && !section.zorunlu)) {
+        fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'plan_bolumu');
+      }
+      headings.add(key);
+    }
+    if (plan.bolumler[0].kimlik !== 'yonetici_degerlendirmesi' || plan.bolumler.at(-1).kimlik !== 'genel_sonuc') fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'plan_yapisi');
+  } else {
+    for (const section of plan.bolumler) {
+      const declared = styleSections.get(section?.kimlik);
+      const expectedTitle = personScope && declared?.baslik_kisi ? declared.baslik_kisi : declared?.baslik;
+      if (!declared || section.baslik !== expectedTitle || typeof section.zorunlu !== 'boolean') fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'plan_bolumu');
+    }
   }
   if (!isPlainObject(draft) || draft.sozlesme !== REPORT_WRITING_CONTRACT || !Array.isArray(draft.bolumler) || !draft.bolumler.length) {
     fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'taslak');
@@ -509,7 +536,16 @@ function requireOptions(options, style, plan, sourcePackage) {
   // 4I-E1: ek kaynakların içeriksiz özeti; verilmezse belge bugünküyle birebir aynıdır.
   if (raw.ekKaynaklar != null) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
   const ekKaynaklar = sourcePackage ? summarizeSources(sourcePackage) : null;
-  return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar };
+  // 4I-E2: rapor yapısının içeriksiz özeti (başlık metni ve kaynak adı içermez); yapı yoksa `null`.
+  const yapi = plan.yapi ? {
+    kip: plan.yapi.kip,
+    yaklasim: plan.yapi.yaklasim,
+    ozelBolum: plan.bolumler.filter((section) => section.ozel).length,
+    kisitli: Boolean(plan.yapi.kisitli),
+    haric: plan.yapi.haric_kaynaklar.length,
+    duzen: Boolean(plan.yapi.tanim?.bolumler)
+  } : null;
+  return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
 }
 
 function requireSourcePackage(value) {
@@ -1498,7 +1534,29 @@ function sourceNote(pkg, facts, projectCodes, options = {}) {
   }
   if (projectCodes) sentences.push(`Seçili proje kodları: ${projectCodes}.`);
   if (options.ekKaynaklar) sentences.push(...supplementarySourceSentences(options.ekKaynaklar));
+  if (options.yapi) sentences.push(...structureSentences(options.yapi));
   return sentences.join(' ');
+}
+
+/**
+ * 4I-E2 kaynak notu cümleleri: seçilen raporlama yaklaşımı, yönetici bölüm düzeni, kaynak yerleşimi ve rapora dahil
+ * edilmeyen kaynak sayısı. Başlık metni, kaynak adı ya da içerik yazılmaz.
+ */
+function structureSentences(structure) {
+  const sentences = [];
+  if (structure.yaklasim) {
+    sentences.push(`Rapor, yöneticinin seçtiği ${REPORT_APPROACH_LABELS[structure.yaklasim].toLocaleLowerCase('tr-TR')} raporlama yaklaşımıyla yapılandırılmıştır; yaklaşım rapor kapsamını ve hesaplanan sayıları değiştirmez.`);
+  }
+  if (structure.duzen) {
+    sentences.push(structure.ozelBolum
+      ? `Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiş; ${NUMBER.format(structure.ozelBolum)} bölüm yönetici tarafından eklenmiştir.`
+      : 'Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiştir.');
+  }
+  if (structure.kisitli) sentences.push('Ek kaynaklar, yöneticinin belirlediği yerleşime göre yalnızca atandıkları bölümlerde kullanılmıştır.');
+  if (structure.haric) {
+    sentences.push(`Yöneticinin eklediği ${NUMBER.format(structure.haric)} kaynak, yönetici kararıyla rapora dahil edilmemiş ve yazıma gönderilmemiştir.`);
+  }
+  return sentences;
 }
 
 // ------------------------------------------------------------------ belge özellikleri
@@ -1904,12 +1962,30 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ? appendixTaskRows(pkg, facts) : null;
   const hasAppendix = Boolean(appendix?.rows.length);
 
-  for (const group of grouped) {
+  // 4I-E2: yapı seçildiyse anlatı bölümleri planın sırasıyla yazılır; özel bölüm, kapanış bölümünün (sayfa sonu
+  // içermeyen) Heading1 başlığından ve gövde paragrafından türetilir ve otomatik bölüm numarasını alır. Yapı yoksa
+  // şablon sırası ve çıktı E1 ile aynıdır.
+  const narrativeIds = new Set(Object.values(NARRATIVE_PLACEHOLDERS));
+  let sequence = grouped;
+  if (plan.yapi) {
+    const byId = new Map(grouped.map((group) => [group.id, group]));
+    const closing = byId.get('genel_sonuc');
+    const customBody = closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC');
+    if (!customBody || /<w:pageBreakBefore\b/u.test(closing.heading)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
+    const first = grouped.findIndex((group) => narrativeIds.has(group.id));
+    const last = grouped.findLastIndex((group) => narrativeIds.has(group.id));
+    const middle = plan.bolumler.map((section) => (REPORT_CUSTOM_SECTION_ID.test(section.kimlik)
+      ? { id: section.kimlik, heading: closing.heading, blocks: [customBody], ozel: true }
+      : byId.get(section.kimlik)));
+    sequence = [...grouped.slice(0, first), ...middle, ...grouped.slice(last + 1)];
+  }
+
+  for (const group of sequence) {
     if (group.id === 'bolum_ayarlari') {
       out.push(group.blocks[0]);
       continue;
     }
-    if (Object.values(NARRATIVE_PLACEHOLDERS).includes(group.id) && !written.has(group.id)) continue;
+    if ((narrativeIds.has(group.id) || group.ozel) && !written.has(group.id)) continue;
     if (group.id === 'ekler' && !hasAppendix) continue;
     if (group.heading) {
       const planned = planById.get(group.id);
@@ -1937,8 +2013,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         continue;
       }
       if (Object.hasOwn(NARRATIVE_PLACEHOLDERS, name)) {
-        const section = written.get(NARRATIVE_PLACEHOLDERS[name]);
-        if (group.id !== NARRATIVE_PLACEHOLDERS[name] || !section) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_basligi');
+        const sectionId = group.ozel ? group.id : NARRATIVE_PLACEHOLDERS[name];
+        const section = written.get(sectionId);
+        if ((!group.ozel && group.id !== sectionId) || !section) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_basligi');
         // Yöneticinin düzenlediği bölüm (4I-D) kendi kapalı blok biçimiyle; düzenlenmemiş bölüm 4I-C davranışıyla yazılır.
         if (section.paragraflar.some((paragraph) => paragraph.bicim)) {
           out.push(richNarrativeParagraphs(section.paragraflar, () => numbering.allocate()));
@@ -2109,7 +2186,12 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       ['BilginEkKaynakSemaSurumu', REPORT_SOURCE_SCHEMA],
       ['BilginEkKaynakBelgeleri', `docx=${options.ekKaynaklar.docx};pdf=${options.ekKaynaklar.pdf};xlsx=${options.ekKaynaklar.xlsx}`],
       ['BilginEkKaynakEkBilgi', options.ekKaynaklar.ekBilgi ? 'var' : 'yok']
-    ] : [])
+    ] : []),
+    // 4I-E2: rapor yapısı özelliği yalnızca yapı seçildiğinde yazılır (içeriksiz; başlık metni ve kaynak adı yok).
+    ...(options.yapi ? [[
+      'BilginRaporYapisi',
+      `surum=${REPORT_STRUCTURE_VERSION};kip=${options.yapi.kip};yaklasim=${options.yapi.yaklasim ?? 'kurumsal'};ozel_bolum=${options.yapi.ozelBolum};kaynak_yerlesimi=${options.yapi.kisitli ? 'atamali' : 'otomatik'};haric_kaynak=${options.yapi.haric}`
+    ]] : [])
   ];
   const replaced = new Map([
     ['[Content_Types].xml', Buffer.from(contentTypesXml(types))],

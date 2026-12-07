@@ -6,6 +6,7 @@ import {
   normalizeReportSourceName,
   normalizeReportSourceNote,
   REPORT_SOURCE_LIMITS,
+  REPORT_SOURCE_NOTE_ID,
   ReportSourceContractError,
   reportSourceDeclaredType,
   reportSourceWarningText
@@ -335,9 +336,18 @@ export { reportSourcePackageDigest as reportSourceDigest };
 /**
  * Üretim isteğindeki `kaynaklar` alanını (`{ oturum?, ekBilgi? }`) çözer ve dondurulmuş paketi kurar. Kaynak
  * verilmezse `null` döner; o durumda üretim bugünkü davranışla birebir aynıdır.
+ *
+ * 4I-E2: `yerlesim` verilirse (`{ kaynaklar: Y…[], haric: Y…[] }`) yerleşimde anılan her kaynağın bu üretimde gerçekten
+ * bulunduğu doğrulanır; bilinmeyen, silinmiş ya da süresi dolmuş kaynak reddedilir. Hariç tutulan kaynaklar pakete hiç
+ * girmez (yazara, özetlere ve kaynak bağına ulaşmaz); kalan kaynakların parça kimlikleri yeniden sıralanır.
  */
-export function resolveGenerationSources({ raw, sicil, now, deps: overrides = null }) {
-  if (raw === undefined || raw === null) return null;
+export function resolveGenerationSources({ raw, sicil, now, deps: overrides = null, yerlesim = null }) {
+  const mapped = yerlesim?.kaynaklar ?? [];
+  const excluded = new Set(yerlesim?.haric ?? []);
+  if (raw === undefined || raw === null) {
+    if (mapped.length) throw new ReportSourceError('SOURCE_MAPPING_UNKNOWN');
+    return null;
+  }
   const deps = withDeps(overrides);
   if (!isPlainObject(raw) || Object.keys(raw).some((key) => !['oturum', 'ekBilgi', 'belgeKimlikleri'].includes(key))) throw new ReportSourceError('SOURCE_INVALID_REQUEST');
   const note = normalizeReportSourceNote(raw.ekBilgi);
@@ -348,7 +358,10 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
     || expected.some((id) => typeof id !== 'string' || !/^Y[1-9]\d{0,2}$/u.test(id)) || new Set(expected).size !== expected.length)) {
     throw new ReportSourceError('SOURCE_INVALID_REQUEST');
   }
-  if (!note.value && !hasSession) return null;
+  if (!note.value && !hasSession) {
+    if (mapped.length) throw new ReportSourceError('SOURCE_MAPPING_UNKNOWN');
+    return null;
+  }
   requireSources(deps);
   let session = null;
   if (hasSession) {
@@ -359,11 +372,15 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
       throw new ReportSourceError('SOURCE_SELECTION_CHANGED');
     }
   }
-  const documents = session ? session.belgeler.map((document) => ({ kimlik: document.kimlik, ad: document.ad, extraction: document.extraction })) : [];
-  if (!note.value && !documents.length) return null;
+  const available = new Set([...(note.value ? [REPORT_SOURCE_NOTE_ID] : []), ...(session?.belgeler ?? []).map(({ kimlik }) => kimlik)]);
+  if (mapped.some((id) => !available.has(id))) throw new ReportSourceError('SOURCE_MAPPING_UNKNOWN');
+  const includedNote = note.value && !excluded.has(REPORT_SOURCE_NOTE_ID) ? note.value : null;
+  const includedDocuments = (session?.belgeler ?? []).filter(({ kimlik }) => !excluded.has(kimlik));
+  const documents = includedDocuments.map((document) => ({ kimlik: document.kimlik, ad: document.ad, extraction: document.extraction }));
+  if (!includedNote && !documents.length) return null;
   let pkg;
   try {
-    pkg = buildReportSourcePackage({ note: note.value, documents });
+    pkg = buildReportSourcePackage({ note: includedNote, documents });
   } catch (error) {
     if (!(error instanceof ReportSourceContractError) || error.code !== 'SINIR') throw error;
     throw new ReportSourceError('SOURCE_TEXT_UNCHUNKABLE');
@@ -372,9 +389,10 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
     paket: pkg,
     ozet: reportSourcePackageDigest(pkg),
     oturum: documents.length ? session.id : null,
-    belgeler: Object.freeze((session?.belgeler ?? []).map(({ kimlik, ozet }) => Object.freeze({ kimlik, ozet }))),
+    // Kaynak bağı yalnızca pakete giren belgeleri kapsar; hariç tutulan belgenin silinmesi taslağı geçersizleştirmez.
+    belgeler: Object.freeze(includedDocuments.map(({ kimlik, ozet }) => Object.freeze({ kimlik, ozet }))),
     sonaErme: documents.length ? session.sonaErme : null,
-    ekBilgi: note.value
+    ekBilgi: includedNote
   };
 }
 

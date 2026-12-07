@@ -20,7 +20,8 @@ export const RICH_TEXT_SCHEMA = '4i-zengin-metin-1';
 export const RICH_TEXT_BLOCK_TYPES = Object.freeze(['paragraf', 'alt_baslik', 'madde', 'numara']);
 export const RICH_TEXT_MARKS = Object.freeze(['kalin', 'italik', 'alti_cizili']);
 export const RICH_TEXT_LIMITS = Object.freeze({
-  maxSections: 6,
+  // 4I-E2: en çok 12 anlatı bölümü (6 kurumsal + 6 özel); belge yine yalnızca taslağın bölüm kimlikleriyle kabul edilir.
+  maxSections: 12,
   maxBlocksPerSection: 40,
   maxRunsPerBlock: 64,
   maxBlockChars: 4000,
@@ -33,7 +34,8 @@ const ROOT_KEYS = ['sema', 'bolumler'];
 const SECTION_KEYS = ['kimlik', 'bloklar', 'one_cikan_tespit'];
 const BLOCK_KEYS = ['tur', 'parcalar'];
 const RUN_KEYS = ['metin', ...RICH_TEXT_MARKS];
-const SECTION_ID = /^[a-z_]{1,40}$/u;
+// 4I-E2: özel bölüm kimlikleri (`ozel_1` … `ozel_6`) rakam içerir; kalıp eski kimliklerin üst kümesidir.
+const SECTION_ID = /^[a-z_][a-z0-9_]{0,39}$/u;
 const HIGHLIGHT_SECTION = 'yonetici_degerlendirmesi';
 // Satır sonu, sekme ve diğer denetim karakterleri, çift yönlü metin denetimleri, görünmez biçim karakterleri ve
 // etiket bloğu reddedilir (taslak ayrıştırıcısıyla aynı güvenlik çizgisi; paragraf bölünmesi yalnızca bloktur).

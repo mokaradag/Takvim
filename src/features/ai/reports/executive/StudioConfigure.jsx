@@ -20,8 +20,11 @@ import {
   STUDIO_TITLE_MAX_CHARS,
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { formatDayRange, limitStudioText, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError, studioSourcesPending } from './studioModel.js';
+import { formatDayRange, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError, studioSourcesPending } from './studioModel.js';
 import { StudioSources } from './StudioSources.jsx';
+import { StudioStructure } from './StudioStructure.jsx';
+import { staleSourceMappings, structurePlacementSummary, structureRows, structureSectionConflicts, structureSourceItems, toggleOptionalSection } from './studioStructureModel.js';
+import { useStudioTextEdit } from './studioTextEdit.js';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
 /**
@@ -32,31 +35,12 @@ import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
 const PRESET_ICONS = Object.freeze({ ust_yonetim_ozeti: 'Briefcase', aylik_faaliyet: 'Calendar', risk_oncelik: 'Alert', kapsamli_direktorluk: 'Layers' });
 const SCOPE_ORDER = ['ekip', 'proje', 'projeler', 'kisi', 'birim', 'mudurluk', 'direktorluk'];
-const MANDATORY_SECTIONS = ['Yönetici Değerlendirmesi', 'Dönemin Öne Çıkan Gelişmeleri', 'Proje Faaliyetleri ve İlerleme', 'Genel Sonuç ve Değerlendirme', 'Kaynak ve Yöntem Notu'];
+const SOURCE_NOTE_SECTION = 'Kaynak ve Yöntem Notu';
 const SHORT_TEXT_ERROR = 'Görünmez veya desteklenmeyen karakterleri kaldırın.';
 
 function update(config, path, value) {
   const [layer, key] = path;
   return { ...config, [layer]: { ...config[layer], [key]: value } };
-}
-
-function useStudioTextEdit(previous, limit, onChange) {
-  const [rejectedValue, setRejectedValue] = useState(null);
-  const rejected = rejectedValue === previous;
-  const change = (event) => {
-    const input = event.target;
-    const next = limitStudioText(input.value.replace(/[\r\n]+/gu, ' '), limit, null);
-    if (next !== null) {
-      setRejectedValue(null);
-      onChange(next);
-      return;
-    }
-    const position = Math.max(0, (input.selectionStart ?? input.value.length) - (input.value.length - previous.length));
-    input.value = previous;
-    input.setSelectionRange(position, position);
-    setRejectedValue(previous);
-  };
-  return { change, rejected };
 }
 
 export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, onSourcesChange = null, onSourceFailure = null }) {
@@ -97,6 +81,11 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
     sources.ekBilgi?.trim() ? 'ek bilgi' : null
   ].filter(Boolean).join(' · ') : '';
   const selectedModelAvailable = modelChoices.some((choice) => choice.kimlik === config.yazim.model);
+  // 4I-E2: yerleşimde anılan kaynak artık yoksa (silinmiş, süresi dolmuş, boşaltılmış) karar yöneticiden beklenir.
+  const sourceItems = structureSourceItems(sources, sourcesOpen);
+  const sourcesVerifying = sourcesOpen && studioSourcesPending(sources, performance.now());
+  const staleIds = sourcesVerifying ? [] : staleSourceMappings(config, sourceItems.map((item) => item.kimlik));
+  const placementSummary = structurePlacementSummary(config);
 
   return <div className="ers-configure">
     <fieldset className="ers-configure-main" disabled={busy} aria-label="Rapor yapılandırması">
@@ -125,6 +114,9 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
       </section>
 
       {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} onFailure={onSourceFailure} locked={busy} />}
+
+      <StudioStructure config={config} onChange={onChange} scopeType={request.kapsam?.tur ?? null} sourceItems={sourceItems} staleIds={staleIds}
+        error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} />
 
       <section className={`ers-advanced${advanced ? ' is-open' : ''}`}>
         <button type="button" className="ers-advanced-toggle" aria-expanded={advanced} aria-controls="ers-advanced-panel" onClick={() => setAdvanced((value) => !value)}>
@@ -157,12 +149,14 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         <dl className="ers-summary-list">
           {summary.map((line) => <div key={line.kimlik}><dt>{line.etiket}</dt><dd>{line.deger}</dd></div>)}
           {sourceSummary && <div><dt>Ek kaynaklar</dt><dd>{sourceSummary}</dd></div>}
+          {placementSummary && <div><dt>Kaynak yerleşimi</dt><dd>{placementSummary}</dd></div>}
         </dl>
         {!check.ok && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> {check.message}</p>}
         {noModel && <p className="ers-field-error" role="status"><Icons.Shield size={13} aria-hidden="true" /> Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil. Sistem yöneticiniz rapor modelini nitelendirip etkinleştirdiğinde rapor oluşturabilirsiniz.</p>}
         {!noModel && !selectedModelAvailable && <p className="ers-field-error" role="status">Oluşturmak için Gelişmiş seçenekler bölümünden kullanılabilir bir yazım modeli seçin.</p>}
+        {staleIds.length > 0 && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> Kaynak yerleşiminde artık bulunmayan kaynak var. Rapor yapısı kartında bu kararları kaldırın.</p>}
         {sourcesOpen && sources.yukleniyor && <p className="ers-hint" role="status">Kaynak işlemi tamamlandığında rapor oluşturabilir veya taslağa dönebilirsiniz.</p>}
-        <button type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable || sourcesBlocked}>
+        <button type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable || sourcesBlocked || staleIds.length > 0}>
           <Icons.Sparkles size={16} aria-hidden="true" />
           <span>{hasDraft ? 'Raporu yeniden oluştur' : 'Rapor oluştur'}</span>
         </button>
@@ -378,10 +372,10 @@ function SectionsField({ config, onChange, error }) {
   const id = useId();
   const closed = new Set(config.yazim.kapali_bolumler ?? []);
   const request = config.istek;
-  const toggleSection = (sectionId) => {
-    const next = closed.has(sectionId) ? [...closed].filter((item) => item !== sectionId) : [...closed, sectionId];
-    onChange(update(config, ['yazim', 'kapali_bolumler'], next));
-  };
+  // 4I-E2: zorunlu bölümler seçili yaklaşım ve yöneticinin başlıklarıyla görünür; kaynak atanmış bölüm buradan kapatılmaz.
+  const mandatory = [...structureRows(config, request.kapsam?.tur ?? null).filter((row) => !row.istegeBagli && !row.ozel).map((row) => row.gorunenBaslik), SOURCE_NOTE_SECTION];
+  const assignedOnly = (sectionId) => !closed.has(sectionId) && structureSectionConflicts(config, sectionId).yalniz.length > 0;
+  const toggleSection = (sectionId) => onChange(toggleOptionalSection(config, sectionId, closed.has(sectionId)));
   const setComparison = (karsilastirma) => {
     const next = { ...request, karsilastirma };
     if (karsilastirma !== 'ozel_donem') delete next.karsilastirma_donemi;
@@ -391,12 +385,13 @@ function SectionsField({ config, onChange, error }) {
   return <fieldset className="ers-group">
     <legend>Bölümler ve karşılaştırma</legend>
     <div className="ers-locked-sections" aria-label="Zorunlu bölümler">
-      {MANDATORY_SECTIONS.map((title) => <span key={title} className="ers-locked"><Icons.Shield size={11} aria-hidden="true" />{title}</span>)}
+      {mandatory.map((title, index) => <span key={`${index}-${title}`} className="ers-locked"><Icons.Shield size={11} aria-hidden="true" />{title}</span>)}
     </div>
     <div className="ers-two">
       {STUDIO_OPTIONS.bolumler.map((sectionId) => <ToggleField key={sectionId} label={STUDIO_LABELS.bolumler[sectionId]}
-        description={closed.has(sectionId) ? 'Kapalı: zorunlu bütünlük açıklamaları zorunlu bölümlere taşınır.' : 'Kanıt varsa yazılır; veri yoksa başlığıyla kaldırılır.'}
-        checked={!closed.has(sectionId)} onChange={() => toggleSection(sectionId)} />)}
+        description={assignedOnly(sectionId) ? 'Bu bölüme kaynak atanmış. Kapatmak için Rapor yapısı kartında kaynakların yerleşimine karar verin.'
+          : closed.has(sectionId) ? 'Kapalı: zorunlu bütünlük açıklamaları zorunlu bölümlere taşınır.' : 'Kanıt varsa yazılır; veri yoksa başlığıyla kaldırılır.'}
+        checked={!closed.has(sectionId)} disabled={assignedOnly(sectionId)} onChange={() => toggleSection(sectionId)} />)}
     </div>
     <Field label="Dönem karşılaştırması" id={id} error={error} hint={request.karsilastirma === 'ozel_donem' ? 'Yalnızca tamamlanmış ve eşit uzunlukta dönemler' : undefined}>
       <Segmented labelledBy={id} name={`${id}-k`} value={request.karsilastirma ?? 'yok'}

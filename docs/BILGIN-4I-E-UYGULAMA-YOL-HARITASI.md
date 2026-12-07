@@ -6,8 +6,8 @@ buradan çalışabilmelidir. Genel 4I sıralaması `docs/BILGIN-4I-UYGULAMA-YOL-
 `docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md` §12–§13, platform ve dağıtım kuralları `docs/YAPAY-ZEKA-PLATFORMU.md` ve
 `docs/NGINX-ROTA-ON-EKI.md` belgelerindedir.
 
-**Durum özeti (5 Aralık 2026):** 4I-E1 mühendislik uygulaması bu artımda yapıldı ve incelemededir; 4I-E2, 4I-E3 ve 4I-E4
-**uygulanmadı** (§23). Ayrım: *mühendislik uygulaması* (kod), *belirlenimci doğrulama* (sentetik veriyle otomatik
+**Durum özeti (7 Aralık 2026):** 4I-E1 `main` dalına birleştirildi; 4I-E2 mühendislik uygulaması bu artımda yapıldı ve
+incelemededir; 4I-E3 ve 4I-E4 **uygulanmadı** (§23). Ayrım: *mühendislik uygulaması* (kod), *belirlenimci doğrulama* (sentetik veriyle otomatik
 sınamalar), *canlı model nitelendirmesi* (kurum içi adaylarla ölçüm), *görsel kabul* (gerçek tarayıcıda insan
 incelemesi) ve *üretim kabulü* (kurum içi Word, ekran okuyucu, SQL Server, logo ve pilot) ayrı kapılardır; biri
 diğerinin yerine geçmez.
@@ -93,7 +93,7 @@ mimari bütünlük riskini taşır. Kalite ve güvenlik E4'e bırakılmaz; her a
 
 ## 6. Artım başına işlevsel teslimler
 
-**4I-E1 (uygulandı, incelemede):**
+**4I-E1 (uygulandı, birleştirildi):**
 
 - Yönetici ek bilgisi (≤ 8.000 kod noktası, kırpılmaz, NFC normalleştirmesi, görünmez/yön denetim karakteri reddi).
 - DOCX: gövde paragrafları, başlıklar, listeler ve tablolar; izlenen eklemeler dahil, silinen ve gizli metin hariç.
@@ -107,9 +107,22 @@ mimari bütünlük riskini taşır. Kalite ve güvenlik E4'e bırakılmaz; her a
 - Word: kaynak notuna ek kaynak cümleleri, içeriksiz özel özellikler; dosya adı ve ham ek yazılmaz.
 - Stüdyo: Yapılandır adımında "Ek kaynaklar" kartı; kanıt panelinde "Yönetici kaynağı" etiketi.
 
-**4I-E2 (planlandı):** rapor yaklaşımı alanı; semantik rol ↔ görünen başlık ayrımı; özel bölüm (en çok altı, başlık
-≤ 100 karakter — öneri, ölçülecek); kaynak eşleme kipleri (otomatik, mevcut başlığa ata, özel başlık aç, hariç tut);
-tek çağrıda anlamsal yerleşim önerisi; akıllı ve özelleştirilmiş kip.
+**4I-E2 (uygulandı, incelemede):** ayrıntı §12.1.
+
+- Raporlama yaklaşımı (faaliyet, proje, program/portföy, karma): yetki kapsamından ayrı alan; öneri yalnızca
+  doğrulanmış kapsam türünden, yönetici her zaman değiştirebilir.
+- Akıllı rapor oluşturma (varsayılan) ve Özelleştirilmiş yapı kipleri.
+- Semantik rol, kararlı kimlik, görünen başlık, sıra ve amaç ayrı alanlar. Zorunlu bölümler kaldırılamaz; isteğe bağlı
+  bölümler yalnızca kapatılabilir.
+- En çok altı özel bölüm. Başlık en çok 100, amaç en çok 240 karakter. Tekillik NFC + Türkçe küçük harf + boşluk
+  daraltma eşdeğerliğiyle denetlenir.
+- Kaynak yerleşimi: Otomatik yerleştir, Mevcut bölüme ata, Özel bölüm oluştur ve ata, Rapora dahil etme. Çoktan çoğa
+  atama desteklenir; hariç tutma her şeyden önce gelir.
+- Atanan kaynağa yalnızca izinli bölümde atıf yapılabilir; bunu sunucu denetler.
+- Rapor dışı kaynak yazara, kaynak özetine ve Word belgesine ulaşmaz.
+- `4i-studyo-1` yapılandırmasında isteğe bağlı `yapi` alanı (`rapor-yapisi-1`).
+- Kompozisyon `4i-kompozisyon-2`; `4i-kompozisyon-1` okunmaya devam eder.
+- Word: dinamik bölüm başlıkları ve sırası, kaynak notunda yapı cümleleri, içeriksiz `BilginRaporYapisi` özelliği.
 
 **4I-E3 (planlandı):** sekiz temel bileşen (§13); blok örnekleri ve sıralama; otomatik/manüel kompozisyon; aynı
 kompozisyondan dinamik DOCX (dinamik numaralandırma, çok sayfalı tablo, başlık-içerik birlikteliği); uygunsuz veri
@@ -123,7 +136,7 @@ taşıma/dönüştürme, klavye ile bölüm taşıma, erişilebilirlik ve görse
 | Artım | Yönetici ne görür |
 | --- | --- |
 | E1 | Yapılandır adımında isteğe bağlı "Ek kaynaklar" kartı: ek bilgi alanı ve sayaç; sürükle-bırak/dosya seçimi; her belge için tür, boyut, özet ve uyarılar; görsellerin analiz edilmediği uyarısı; kalan bütçe ve silinme süresi. Raporda ek kaynaktan gelen bilgi doğal dille kaynağı belirtilerek ve çelişkiler açıkça yazılır; kanıt panelinde ek kaynak parçaları "Yönetici kaynağı · doğrulanmış Rota kaydı değildir" etiketiyle görünür; Word kaynak notu ek kaynakları anar. Kaynak silinir ya da süresi dolarsa bağlı taslak geçersizleşir ve neden açıklanır. Belge eklemeyen yönetici için hiçbir şey değişmez. Özellik bayrağı kapalıyken kart görünmez. |
-| E2 | Rapor yaklaşımı seçimi; bölümleri yeniden adlandırma; özel bölüm açma; belgeyi bölüme atama ya da hariç tutma. |
+| E2 | Yapılandır adımında "Rapor yapısı ve kaynak yerleşimi" kartı. Kart kapsam türünden önerilen raporlama yaklaşımını gösterir; yönetici yaklaşımı değiştirebilir. Akıllı ve Özelleştirilmiş kipler arasında geçiş yapılır; özelleştirilmiş kipte bölümler yeniden adlandırılır, klavyeyle yukarı/aşağı taşınır, Genel Sonuç'tan önce en çok altı özel bölüm eklenir, isteğe bağlı bölüm kapatılır ve zorunlu bölüm kilitli görünür. Her belge ve ek bilgi için Otomatik yerleştir, Mevcut bölüme ata, Özel bölüm oluştur ve ata ya da Rapora dahil etme seçilir. Kaldırılan bölüme bağlı atama sessizce taşınmaz; yönetici karar verene kadar uygulanmaz. Raporda başlıklar ve sıra yöneticinin belirlediği gibidir. Atanan kaynak yalnızca o bölümlerde kullanılır; dahil edilmeyen kaynak hiçbir yerde görünmez. Word kaynak notu yapıyı ve hariç tutulan kaynak sayısını anar. Yapı seçmeyen yönetici bugünkü raporu aynen alır. |
 | E3 | Bölümde birden çok tablo/kart/grafik; liste ve vurgu kutuları; Stüdyo ve Word'de aynı sıra ve değerler. |
 | E4 | Üretimden sonra blok taşıma ve dönüştürme; gelişmiş kaynak inceleme; tam erişilebilir ve kabul edilmiş Stüdyo. |
 
@@ -225,7 +238,20 @@ taslak görünümü kompozisyonu döndürür; onay `surum`, `kanitOzeti` ve `kom
 indirme kompozisyonu yeniden kurar ve özet değiştiyse onay geçersizdir. E2 rol/başlık/sıra alanlarını, E3 blok
 örneklerini ve kullanıcı bloklarını aynı sözleşmenin yeni sürümüyle doldurur.
 
-## 12. E2 için planlanan dinamik raporlama yaklaşımı
+**`4i-kompozisyon-2` (4I-E2, uygulandı):** rapor yapısı verilmiş taslaklarda kullanılır. Rapora yapı özeti eklenir:
+sürüm, kip, yaklaşım, kaynak yerleşimi, hariç kaynak sayısı ve özel bölüm sayısı. Bölüme özel bölüm işareti, isteğe bağlı
+amaç ve izinli kaynak kimlikleri (`kaynak_izni`) eklenir. Doğrulama kapısı v1 kurallarına şunları ekler:
+
+- yapı özeti ile bölümlerin tutarlılığı;
+- yapıdaki başlık ve sıranın bölümlerle birebir aynı olması;
+- model atfının bölümün izinli kaynaklarıyla sınırlı olması;
+- bilinmeyen alanın reddi;
+- özel bölümün yalnızca model sahipli ve anlatı rolünde olabilmesi.
+
+Yapısız taslaklar `4i-kompozisyon-1` olarak kalır. Doğrulayıcı iki sürümü de okur; `4i-kompozisyon-1` olarak işaretli
+belgede v2 alanları reddedilir.
+
+## 12. E2 dinamik raporlama yaklaşımı
 
 - **Kapsam ≠ yaklaşım:** kapsam yetkiyi (kişi, ekip, birim, müdürlük, direktörlük, proje, çoklu proje), yaklaşım
   anlatı ve bölüm tercihini belirler. Yaklaşımlar: **faaliyet odaklı**, **proje odaklı**, **program/portföy
@@ -243,6 +269,98 @@ indirme kompozisyonu yeniden kurar ve özet değiştiyse onay geçersizdir. E2 r
 - **Otomatik ve özelleştirilmiş kip:** akıllı kip (varsayılan; öneri taslakta görünür ve düzenlenebilir) ve
   özelleştirilmiş kip (yönetici başlık, kaynak ve izinli biçimleri belirler). Açık tercihler önceliklidir; kanıt ve
   kurumsal kuralları geçersiz kılamaz.
+
+### 12.1 Uygulanan yapı (4I-E2, 07.12.2026)
+
+**Sözleşme `rapor-yapisi-1`** (`src/domain/ai/report/reportStructure.js`; saf, istemci ve sunucuda ortak). Yapılandırma
+`4i-studyo-1`'in isteğe bağlı `yapi` alanıdır. Alanları:
+
+- `kip`: `akilli` | `ozel`.
+- `yaklasim`: `faaliyet` | `proje` | `program_portfoy` | `karma`.
+- `bolumler` (yalnızca `ozel`): kanonik kimlikler ve `ozel_1`…`ozel_6`. Her bölümde başlık; özel bölümde rol
+  (`faaliyet_ilerleme` | `ozel`) ve isteğe bağlı amaç bulunur.
+- `kaynak_esleme`: `Y0` (ek bilgi) ve `Y1`…`Y5` (belgeler) için karar (`otomatik` | `ata` | `haric`) ve hedef bölümler.
+
+Kurallar:
+
+- Akıllı kipte bölüm düzeni ve bölüme atama yoktur; hariç tutma vardır.
+- `yapi` yoksa ya da bugünkü yapıyla birebir eşdeğerse doğrulayıcı `null` döndürür. Bu durumda yazar iletileri, sistem
+  yönergesi, kompozisyon ve Word belgesi E1 ile bayt düzeyinde aynıdır.
+- Bayt eşitliği 48 senaryoluk dondurulmuş özetle sınanır.
+
+**Yaklaşım önerisi:** yalnızca doğrulanmış kapsam türünden üretilir (kişi, ekip, birim, müdürlük → faaliyet; direktörlük →
+karma; proje → proje; çoklu proje → program/portföy). Kapsamın Türkçe adı hiçbir karar için okunmaz.
+
+**Faaliyet bölümünün varsayılan başlığı** yaklaşıma göre seçilir. Faaliyet yaklaşımında başlık kapsam türüne göre
+değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin YAML aynası sözleşme sınamasıyla denetlenir.
+
+**Doğrulama:**
+
+- Açılış (Yönetici Değerlendirmesi) ilk, kapanış (Genel Sonuç) son anlatı bölümüdür.
+- Zorunlu bölümler çıkarılamaz.
+- Özel bölüm sayısı en çok 6, başlık en çok 100, amaç en çok 240 karakterdir.
+- Görünmez ve yön denetim karakterleri reddedilir.
+- Teknik eşdeğer başlıklar reddedilir. Buna sunucu bölümlerinin ayrılmış başlıkları ("Ekler", "Kaynak ve Yöntem Notu")
+  ve yaklaşıma bağlı varsayılan başlıklarla çakışma dahildir.
+- Eşleme reddedilir: bilinmeyen kaynak, yinelenen karar, bilinmeyen ya da kapalı bölüme atama, hedefsiz atama ve kaynak
+  oturumu olmadan eşleme.
+- Hata iletisi sözleşme metnidir; ayrıntı yalnızca alan yolunu taşır. Başlık ya da amaç metni iletiye, ayrıntıya ve
+  günlüğe yansımaz.
+
+**Plan ve yazar** (`reportSectionPlan.js`, `reportWriterPrompt.js`):
+
+- Toplam sözcük bütçesi değişmez. Özel bölümler ağırlıkla pay alır (faaliyet bölümü 3, konu bölümü 2).
+- Plan, yaklaşım yönergesini ve `rapor_yapisi` bloğunu taşır. Her bölümde izinli ek kaynak listesi (`ek_kaynaklar`)
+  bulunur.
+- Kaynak atanan isteğe bağlı bölüm, kanıt azlığı nedeniyle kapanmaz.
+- Başlık ve amaç sistem yönergesinde güvenilmez yönetici verisi olarak tanımlanır. Bölümün anlamsal kapsamını model
+  belirler; sunucu başlıktan anlam çıkarmaz.
+- Atamalı yerleşimde istem, bölümde yalnızca listedeki kaynaklara atıf yapılabileceğini söyler.
+- Otomatik yerleşim ayrı bir öneri çağrısı değildir: aynı tek yazım çağrısında model kaynağı uygun bölüme yerleştirir.
+
+**Sunucu denetimi:**
+
+- Taslak doğrulaması (`reportDraft.js`) izinsiz bölümde kaynak atfını `source_not_permitted_in_section` olarak reddeder.
+  Taslak oluşmaz (`AI_PROVIDER_RESPONSE_INVALID`) ve onarım yapılmaz.
+- Hariç tutulan kaynak, paket kurulmadan önce çıkarılır (`resolveGenerationSources`); kalan parçalar B1'den yeniden
+  numaralanır.
+- Eşlemedeki bilinmeyen kaynak 409 `SOURCE_MAPPING_UNKNOWN` ile reddedilir. Silinmiş kaynakta aynı ret uygulanır; süresi
+  dolmuş oturum `SOURCE_SESSION_EXPIRED` döner. Kaynak sessizce başka bölüme taşınmaz.
+- Yapı hataları 400 `STUDIO_INVALID_CONFIG` döner, `details.alanlar` yalnızca yol içerir. Yazar düzeyindeki yapı hatası
+  422 döner.
+
+**Stüdyo ve Word:**
+
+- Taslak görünümü `yapi` özetini ve yapılandırmanın kanonik yankısını döndürür.
+- Düzeltme çağrısına bölüm başlığı ve amacı güvenilmez veri olarak gider.
+- Word belgesinde başlık ve sıra kompozisyondan gelir. Kaynak notuna yaklaşım, yönetici tarafından eklenen bölüm sayısı,
+  atamalı yerleşim ve hariç tutulan kaynak sayısı cümleleri eklenir.
+- İçeriksiz `BilginRaporYapisi` özelliği kip, yaklaşım, özel bölüm sayısı, yerleşim ve hariç sayısını taşır. Başlık
+  metni ve dosya adı özelliklere yazılmaz.
+
+**Arayüz:**
+
+- `StudioStructure.jsx` (saf model `studioStructureModel.js`, metin düzenleme yardımcısı `studioTextEdit.js`); Yapılandır
+  adımında `StudioConfigure.jsx` ve `StudioSources.jsx` ile bütünleşir.
+- Kip değişiminde kaybolacak tercihler önceden bildirilir.
+- Kaynak atanmış bölüm kaldırılmadan ya da kapatılmadan önce yönetici kaynakların ne olacağını seçer.
+- Kaldırılmış kaynağa bağlı eşleme işaretlenir ve gönderilmez. Hata, ilgili alana odaklanır.
+
+**Değişmeyenler:**
+
+- Yeni uç, bağımlılık, geçiş, kalıcı iş ya da özellik bayrağı yoktur. E2, mevcut Stüdyo bayrağı altında çalışır;
+  kaynak yerleşimi mevcut ek kaynak bayrağını gerektirir.
+- E1 sınırları (5 belge, 10/30 MiB, 100 sayfa, 100.000 karakter, 8.000 karakter not, 10 sayfa/10.000 hücre, 60 dakika,
+  oturum ve eşzamanlılık sınırları) aynıdır.
+
+**Kavramsal tasarımdan sapmalar:**
+
+1. "Tek çağrıda anlamsal yerleşim önerisi", taslak öncesi ayrı bir öneri adımı olarak değil, yazım çağrısının içinde
+   uygulandı. Model kaynağı hangi bölümde kullandıysa bu, kompozisyonun bölüm atıflarında görünür. Yönetici yerleşimi
+   değiştirmek isterse açık atamayla yeniden üretir. Gerekçe: ek model çağrısı ve yeni uç gerekmez.
+2. "İzinli sunum biçimleri" E3'e bırakıldı. E2 yalnızca bölüm yapısı ve kaynak yerleşimini kapsar.
+3. Özel bölüm, açılış ile kapanış arasındaki herhangi bir konuma taşınabilir. Kanonik bölümlerin göreli sırası da
+   özelleştirilmiş kipte değiştirilebilir; açılış ve kapanış sabittir.
 
 ## 13. E3 için planlanan sunum bileşeni mimarisi
 
@@ -350,6 +468,9 @@ varken ilerlenmez.
 | Kaynak bütçesi ve model bağlam sınırı: tam bütçe kurum içi modelin bağlamını zorlayabilir | Kurum içi nitelendirmede ölçülecek; aşım sessizce kesilmez |
 | Yerel düzeltme kaynak parçalarını görmez | E1 sınırı; E4'te değerlendirilecek |
 | Sayısal sınırlar (MiB, sayfa, hücre, metin) | Kapsam kararı (5 belge) dışındakiler öneridir; E1/E2 ölçümüyle kesinleşir |
+| Otomatik yerleşim ve köken anlatımı modelin anlamsal kararıdır; geçerli B atfı, cümlenin kaynağı doğru yorumladığını ya da doğru bölümde olduğunu kanıtlamaz | E2 kabul edildi: sunucu yalnızca izin ve atıf varlığını denetler; insan incelemesi zorunlu; kurum içi nitelendirmede ölçülecek |
+| E1 kuralı: yalnızca ek kaynağa dayanan iddia `nesnel_olgu` olamaz. Belge ağırlıklı faaliyet raporunda küçük model bu sınıflandırmayı tutarlı uygulayamayabilir; uygulayamazsa taslak reddedilir (§23 canlı gözlem) | Kural gevşetilmedi. İstem netliği ya da yönetici kaynağı olgularının sınıfı E3/E4'te ve kurum içi nitelendirmede değerlendirilecek |
+| Kabul aracı: Claude CLI köprüsünde çağrı başına çıktı sınırı toplamı garanti etmiyor; sınıra ulaşınca CLI iç devamla birden çok API isteği yapabiliyor (ölçüldü: 1.024 sınırla 5 istek, 4.096 çıktı) | Yalnızca geliştirme kabul aracı; köprü bu çağrıyı reddeder. Canlı koşuda kayıt temelli bütçe ve iç devam görülünce durdurma kuralı uygulandı. Üretim sağlayıcısını etkilemez |
 | 4I-B kurum içi model nitelendirmesi | Bekliyor; üretim ön koşulu |
 | Microsoft Word görsel kabulü, ekran okuyucu, gerçek SQL Server, resmî logo | Bekliyor; dış ön koşul |
 | Çok örnekli dağıtım | Desteklenmez (süreç içi depo; §18.14 tek süreç kuralı) |
@@ -369,13 +490,22 @@ varken ilerlenmez.
 | 2026-12-05 | Word'e dosya adı yazılmaz; kaynak notu yalnızca tür ve sayıları anar | Kurumsal belge sızıntısı riski |
 | 2026-12-05 | Üretim isteği gövdesi 64 KiB'a çıkarıldı; düzeltme ve onay gövdesi değişmedi | 8.000 karakterlik ek bilgi ve oturum bağı |
 | 2026-12-05 | Ayrıştırma işçi iş parçacığı yerine süreç içinde, süre/iptal denetimli | Yeni süreç yönetimi olmadan; risk §21'de |
+| 2026-12-07 | E2 yapısı `4i-studyo-1`'in isteğe bağlı `yapi` alanıdır (`rapor-yapisi-1`); yoksa ya da bugünkü yapıyla eşdeğerse `null` | Yeni yapılandırma sürümü olmadan geriye uyum; E1 yolu bayt düzeyinde aynı |
+| 2026-12-07 | Yaklaşım önerisi yalnızca doğrulanmış kapsam türünden; birim adı, başlık ya da belge içeriğinden öneri ve karar yok | Mekanik Türkçe anlam çıkarımı yasağı; yönetici kararı |
+| 2026-12-07 | Başlık ve amaç güvenilmez veri; yalnızca biçim, uzunluk ve NFC + Türkçe küçük harf eşdeğerliğiyle tekillik denetlenir; hata iletisi başlığı yansıtmaz | Talimat yalıtımı ve gizlilik |
+| 2026-12-07 | Otomatik yerleşim yazım çağrısının içinde; ayrı öneri çağrısı ve uç yok | Tek yazım çağrısı sözleşmesi; ek maliyet ve yüzey yok |
+| 2026-12-07 | Atamalı kaynağa izinsiz bölümde atıf taslağı reddeder; onarım ya da sessiz yeniden yerleştirme yok | Yöneticinin açık kararı bağlayıcıdır |
+| 2026-12-07 | Hariç kaynak, paket kurulmadan önce çıkarılır; parça kimlikleri yeniden numaralanır | Hariç içerik yazara hiçbir biçimde ulaşmaz |
+| 2026-12-07 | Kaldırılan ya da kapatılan bölüme bağlı atama için yönetici kararı zorunlu; kaldırılmış kaynağa bağlı eşleme gönderilmez | Sessiz yeniden atama yasağı |
+| 2026-12-07 | Kompozisyon `4i-kompozisyon-2` yalnızca yapılı taslakta; v1 okunmaya devam eder | Eski taslak ve onaylar geçerli kalır |
+| 2026-12-07 | Canlı vekil kabulü deponun Claude CLI köprüsüyle (Haiku 5.5, düşük efor) ve kayıt temelli bütçeyle; iç devam görülürse yeni çağrı yapılmaz | Köprünün çağrı başına çıktı sınırı toplamı garanti etmiyor (ölçüldü, §23) |
 
 ## 23. Uygulama durumu
 
 | Artım | Mühendislik | Belirlenimci doğrulama | Canlı model | Görsel kabul | Üretim kabulü |
 | --- | --- | --- | --- | --- | --- |
-| 4I-E1 — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: 4 yeni sınama dosyası (sözleşme, çıkarım, yaşam döngüsü, Stüdyo bütünleşmesi), tam paket, lint, derleme | **Yalnızca vekil gözlemi** (aşağıda); kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ile (aşağıda) | **Yapılmadı** |
-| 4I-E2 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
+| 4I-E1 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`) | **Tamam**: 4 yeni sınama dosyası (sözleşme, çıkarım, yaşam döngüsü, Stüdyo bütünleşmesi), tam paket, lint, derleme | **Yalnızca vekil gözlemi** (aşağıda); kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ile (aşağıda) | **Yapılmadı** |
+| 4I-E2 — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; tam paket 8.364/8.364, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
 | 4I-E3 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 | 4I-E4 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 
@@ -403,9 +533,60 @@ da dosya alanına geçer); (3) kalan süre duvar saati farkıyla "61 dakika" gö
 belirlenimci sınamalarla doğrulandı; tarayıcıda kaynaklı taslak üretimi görsel olarak incelenmedi. Gerçek ekran
 okuyucu ve Microsoft Word kabulü yapılmadı.
 
+**4I-E2 canlı vekil gözlemi (kurum içi nitelendirme değildir):** kayıt
+`docs/kayitlar/4i-e2-rapor-yapisi-2026-12-07/`.
+
+- **Yöntem:** Haiku 5.5, en düşük efor, deponun Claude CLI köprüsü. 8 sentetik senaryo, her biri tek yazım çağrısı;
+  yeniden deneme ve model yükseltme yok. Üretim model kaydı ve nitelendirme politikası değiştirilmedi.
+- **Sonuç:** 3 geçerli taslak (yapısız ekip; akıllı proje; özelleştirilmiş program/portföy). Üçü de onaylanıp Word
+  belgesi olarak indirildi.
+- **Ret:** 5 taslak E1/4I-B'den gelen mevcut iddia kurallarıyla reddedildi: yalnızca ek kaynağa dayanan `nesnel_olgu`
+  1; bölüm kimliği olmayan iddia bölümü 1; paragrafta olmayan iddia göndergesi 3. E2'nin bölüm izni kuralı hiçbir
+  yanıtta ihlal edilmedi.
+- **Karşılaştırma:** 4I-B'de aynı köprüyle 48/48 geçerlilik vardı. Fark bu N ile açıklanamaz; kurallar gevşetilmedi.
+- **Kullanım:** 8 sağlayıcı isteği; 101.392 önbelleksiz girdi, 41.920 önbellek okuma, 256.344 çıktı (206.295 düşünme).
+  Köprü doğrulaması ayrıca 6 istek kullandı; toplam 14 istek. Durdurma koşulu oluşmadı.
+- **Köprü bulgusu:** köprünün çıktı sınırı istek başınadır ve toplamı garanti etmez (§21). Toplam tavan, koşucunun
+  kayıt temelli kümülatif denetimiyle sağlandı.
+
+Bütün yanıtlarda (reddedilenler dahil) görülen E2 davranışları:
+
+- Atanan kaynaklara yalnızca izinli bölümlerde atıf yapıldı.
+- Hariç belgenin işaretleri yanıtlarda yoktu.
+- Özel bölümler anlamlı içerikle dolduruldu; portföy ve proje çerçevesi uygulandı.
+- Rota ile çelişen belgede iki yan yazıldı ve Rota yetkili sayıldı.
+- PDF, not ve çizelge kökeni doğru anlatıldı. E1'de görülen köken karışması görülmedi.
+- Seyrek kişisel kapsamda uydurma görülmedi.
+
+Gözlenen kusurlar:
+
+- Ana noktanın bölümler arasında tekrarı.
+- İç görev adının açıklamasız aktarımı.
+- Belge ağırlıklı faaliyet raporunda iddia sınıfı gerilimi (§21).
+- Bir senaryoda çıktının sınıra yakın olması (55.660 sınırda 53.331).
+
+Bu kusurlar insan incelemesinin gerekliliğini doğrular. Kurum içi adaylarla ölçüm 4I-B nitelendirmesiyle yapılacaktır.
+
+**4I-E2 görsel kabul:** üretim derlemesi kapsayıcıda sentetik verilerle ve gerçek Stüdyo hizmetiyle çalıştırıldı
+(`scripts/kurumsal-arayuz-kabul.mjs yapi`).
+
+- **Senaryolar ve görünümler:** 14 senaryo; 1920×1080'den 320×640'a 13 görünüm ve tema bileşimi; %125 yazı ölçeği,
+  %200 yakınlaştırma eşdeğeri ve hareket azaltma.
+- **Kapsam:** öneri, özel bölüm, kaynak atama, bölüm kaldırma ve kapatma kararları, geçersiz başlık odağı, altı bölüm
+  sınırı, kip dönüşü, eskimiş yerleşim, yalnızca klavyeyle akış, geriye uyum ve portföy.
+- **Sonuç:** 14/14. Mevcut `davranislar` kümesi 85/85 yeniden geçti. İlk koşudaki altı hata kabul betiğinin
+  zamanlamasındandı ve betikte düzeltildi.
+- **Word:** LibreOffice ile 6 kabul belgesi (15 sayfa) ve 3 canlı belge (12 sayfa) sayfa sayfa incelendi. Taşma,
+  kesik tablo ya da bozuk başlık görülmedi.
+- **Sayfalama notu:** bir canlı belgede kaynak notu sayfa sonunda bölündü. Ekler yeni sayfada başladığından bir sayfa
+  büyük ölçüde boş kaldı.
+- **Kanıt:** ekran görüntüleri ve belgeler depo dışında tutuldu.
+
+Gerçek ekran okuyucu, Microsoft Word, gerçek SQL Server, resmî logo ve kurum içi nitelendirme kabulleri yapılmadı.
+
 ## 24. Oturum devri
 
-**Taban:** `main` (4I-D Stüdyo ve kurumsal arayüz standardı birleştirilmiş). Kavramsal referans: 4I-E Kavramsal
+**Taban:** `main` (4I-E1 birleştirilmiş; 4I-E2 bu artımın dalında, PR incelemede). Kavramsal referans: 4I-E Kavramsal
 Tasarım 2.0 (depo dışı).
 
 **4I-E1'de eklenenler (kısa):** kaynak sözleşmesi `4i-ek-kaynak-1` (`src/domain/ai/report/reportSources.js`);
@@ -416,15 +597,36 @@ kompozisyon `4i-kompozisyon-1` (`reportComposition.js`); sınırlı çıkarıcı
 sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sentetik dosyalar
 `test/fixtures/report-sources/`, üreteçler `test/helpers/reportSourceFixtures.mjs`.
 
-**Sonraki giriş noktası — 4I-E2:**
+**4I-E2'de eklenenler (kısa):**
 
-1. Kompozisyon sözleşmesine yeni sürüm (`4i-kompozisyon-2`): rapor yaklaşımı, görünen başlık ile rol ayrımı, özel
-   bölüm kimlikleri ve kaynak eşlemesi alanları; `4i-kompozisyon-1` okuyucusu korunur.
-2. `4i-studyo-1` yapılandırmasına geriye uyumlu yaklaşım ve özel bölüm alanları (yeni sürüm ya da isteğe bağlı alan);
-   belgesiz/varsayılan istek eski yolu kullanmaya devam eder.
-3. Bölüm planı ve yazar istemine yaklaşım/özel bölüm/eşleme kuralları; tek çağrıda anlamsal yerleşim önerisi; B
-   atıflarının izinli bölümlere bağlanması sunucuda denetlenir.
-4. Kabul: E, C, D, L, M alanları; kaynaksız ve yaklaşımsız istemin bayt eşitliği sınaması korunur.
+- Yapı sözleşmesi `rapor-yapisi-1` (`src/domain/ai/report/reportStructure.js`).
+- Yapılandırmada isteğe bağlı `yapi` (`reportStudioConfig.js`); plan ve yazar uzantısı (`reportSectionPlan.js`,
+  `reportWriterPrompt.js`); bölüm izni denetimi (`reportDraft.js`).
+- Kompozisyon `4i-kompozisyon-2` (`reportComposition.js`); düzeltme (`reportRefinement.js`).
+- Kaynak yerleşimi ve hariç tutma (`reportSourceService.js`, `reportSourceErrors.js`); Stüdyo ve Word
+  (`reportStudioService.js`, `reportWriter.js`, `reportDocx.js`).
+- Arayüz: `StudioStructure.jsx`, `studioStructureModel.js`, `studioTextEdit.js`, `StudioConfigure.jsx`,
+  `StudioSources.jsx`, `executive-report.css`.
+- Sınamalar: `test/ai-executive-report-structure-contract.test.mjs` (Katman A) ve
+  `test/ai-executive-report-structure-integration.test.mjs` (Katman B).
+- Tarayıcı kabulü: `scripts/kurumsal-arayuz-davranislari.mjs` içindeki `raporYapisi*` senaryoları; kabul betiğinin
+  `yapi` grubu.
+
+**Sonraki giriş noktası — 4I-E3 (hazırlık durumu: başlanabilir):**
+
+1. Blok kütüphanesi (§13): kompozisyonun yeni sürümü ya da `4i-kompozisyon-2` üzerine blok örnekleri.
+   - E2'nin bölüm kimliği, rol, başlık, sıra ve `kaynak_izni` alanları değişmeden korunur.
+   - Blok sahipliği kuralları (model, sunucu, kullanıcı) E1'deki gibi kalır.
+2. İzinli sunum biçimleri (E2'de bilerek yapılmadı): bölüm başına seçilebilir biçimler, `rapor-yapisi-1`'e geriye
+   uyumlu isteğe bağlı alan ya da yeni sürümle eklenir.
+3. Dinamik DOCX: numaralandırma, çok sayfalı tablo ve başlık-içerik birlikteliği. Bölüm başlığı ve sırası bugün olduğu
+   gibi kompozisyondan okunur.
+4. Korunacak sınamalar:
+   - E2 yapı sınamaları ve 48 senaryoluk bayt eşitliği özeti;
+   - yapısız taslağın `4i-kompozisyon-1` kalması;
+   - hariç kaynağın yazara ulaşmaması.
+5. E3'e devredilen gözlemler: canlı vekil koşusunda görülen içerik sorunları (§23) istemde ya da yerleşimde ele
+   alınabilir. Bunlar sunucuya mekanik Türkçe kuralı eklenerek çözülmez.
 
 **Bekleyen dış ön koşullar:** 4I-B kurum içi model nitelendirmesi; Microsoft Word görsel kabulü; ekran okuyucu
 sınaması; gerçek SQL Server doğrulaması; resmî logo ile markalı kabul; ek kaynak sınırlarının gerçek donanımda

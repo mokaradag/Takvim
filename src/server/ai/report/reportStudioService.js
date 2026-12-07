@@ -118,7 +118,8 @@ const STUDIO_ERROR_STATUS = Object.freeze({
   STUDIO_EVIDENCE_EMPTY: 422,
   STUDIO_ASSETS_UNAVAILABLE: 503,
   STUDIO_SOURCES_TOO_LARGE: 422,
-  STUDIO_SOURCES_INVALID: 422
+  STUDIO_SOURCES_INVALID: 422,
+  STUDIO_STRUCTURE_INVALID: 422
 });
 
 /** Stüdyo iş kuralı hatası: kararlı kod, sade Türkçe ileti ve yalnızca içeriksiz ayrıntı taşır. */
@@ -654,9 +655,24 @@ function compositionDigest(composition) {
   return composition ? createHash('sha256').update(canonicalJson(composition)).digest('hex') : null;
 }
 
-/** Sunum tercihlerinin özeti (kapak, görseller, kapalı bölümler ve künye). */
+/**
+ * Sunum tercihlerinin özeti (kapak, görseller, kapalı bölümler ve künye). 4I-E2: yönetici rapor yapısı seçtiyse
+ * yaklaşım, bölüm düzeni, başlıklar, amaçlar ve kaynak yerleşimi de özete girer; yapı seçilmediyse özet E1 ile aynıdır.
+ */
 function preferenceDigest(entry) {
-  return createHash('sha256').update(canonicalJson({ sunum: entry.sunum, kapali: docxOptions(entry).kapaliBolumler, kunye: entry.kunye })).digest('hex');
+  return createHash('sha256').update(canonicalJson({
+    sunum: entry.sunum, kapali: docxOptions(entry).kapaliBolumler, kunye: entry.kunye, ...(entry.yapi ? { yapi: entry.yapi } : {})
+  })).digest('hex');
+}
+
+/** Doğrulanmış yapının, istemcinin yeniden gönderebileceği kanonik yapılandırma biçimi. */
+function structureEcho(structure) {
+  return {
+    kip: structure.kip,
+    yaklasim: structure.yaklasim,
+    ...(structure.bolumler ? { bolumler: structure.bolumler.map((section) => ({ ...section })) } : {}),
+    kaynak_esleme: structure.kaynak_esleme.map((entry) => ({ ...entry, ...(entry.bolumler ? { bolumler: [...entry.bolumler] } : {}) }))
+  };
 }
 
 /**
@@ -734,7 +750,8 @@ function configEcho(entry) {
       ...(editorial ? { hedef_kitle: editorial.hedef_kitle, uslup: editorial.uslup, ...(editorial.yonetici_istegi ? { yonetici_istegi: editorial.yonetici_istegi } : {}) } : {})
     },
     sunum: { ...entry.sunum },
-    kunye: { ...(entry.kunye.baslik ? { baslik: entry.kunye.baslik } : {}), ...(entry.kunye.alt_baslik ? { alt_baslik: entry.kunye.alt_baslik } : {}) }
+    kunye: { ...(entry.kunye.baslik ? { baslik: entry.kunye.baslik } : {}), ...(entry.kunye.alt_baslik ? { alt_baslik: entry.kunye.alt_baslik } : {}) },
+    ...(entry.yapi ? { yapi: structureEcho(entry.yapi) } : {})
   };
 }
 
@@ -804,6 +821,8 @@ function draftView(entry, style, now) {
       return {
         kimlik: section.kimlik,
         baslik: planSection?.baslik ?? section.kimlik,
+        // 4I-E2: yapı seçildiyse semantik rol, özel bölüm işareti ve bölüm amacı (başlık ve amaç yönetici metnidir).
+        ...(planSection?.rol ? { rol: planSection.rol, ozel: Boolean(planSection.ozel), amac: planSection.amac ?? null } : {}),
         zorunlu: Boolean(planSection?.zorunlu),
         duzenlendi: edited.has(section.kimlik),
         incelendi: sectionReviewed(entry, section),
@@ -820,6 +839,7 @@ function draftView(entry, style, now) {
     }),
     kanitlar: evidenceView(entry.evidencePackage, entry.kaynak?.paket ?? null),
     kaynaklar: sourceSummaryView(entry.kaynak),
+    ...(entry.plan.yapi ? { yapi: structureView(entry) } : {}),
     kompozisyon: composition,
     iddialar: originalClaims.filter((claim) => !edited.has(claim.bolum)),
     ozgunIddialar: originalClaims,
@@ -833,6 +853,24 @@ function draftView(entry, style, now) {
     },
     onay: approved ? { surum: entry.onay.surum, an: entry.onay.an } : null,
     revizyonlar: entry.revizyonlar.map((revision) => ({ surum: revision.surum, an: revision.an, neden: revision.neden, bolumler: [...revision.bolumler] }))
+  };
+}
+
+/**
+ * 4I-E2 rapor yapısı özeti: yaklaşım, kip, her bölümde kullanılabilen kaynaklar ve rapora dahil edilmeyen kaynaklar.
+ * Kaynak adları zaten yöneticinin kendi yüklediği belgelerdir; içerik yansıtılmaz.
+ */
+function structureView(entry) {
+  const structure = entry.plan.yapi;
+  return {
+    surum: structure.surum,
+    kip: structure.kip,
+    yaklasim: structure.yaklasim,
+    kaynakYerlesimi: structure.kisitli ? 'atamali' : 'otomatik',
+    haricKaynaklar: [...structure.haric_kaynaklar],
+    bolumler: entry.plan.bolumler.map((section) => ({
+      kimlik: section.kimlik, rol: section.rol, ozel: Boolean(section.ozel), ...(Array.isArray(section.ek_kaynaklar) ? { kaynaklar: [...section.ek_kaynaklar] } : {})
+    }))
   };
 }
 
@@ -921,6 +959,10 @@ function mapGenerationError(error) {
   if (error instanceof AiError && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID && error.details?.reason === 'REPORT_WRITER_SOURCES_PLAN_TOO_LARGE') {
     return new StudioError('STUDIO_SOURCES_TOO_LARGE', 'Bölüm planı ek kaynak bilgileriyle birlikte ileti boyutu sınırını aşıyor. Rapor kapsamını azaltın.');
   }
+  if (error instanceof AiError && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID
+    && ['REPORT_WRITER_STRUCTURE_INVALID', 'REPORT_WRITER_STRUCTURE_SOURCES_INVALID'].includes(error.details?.reason)) {
+    return new StudioError('STUDIO_STRUCTURE_INVALID', 'Rapor yapısı ya da kaynak yerleşimi bu üretimle uyuşmuyor. Yapıyı ve kaynak yerleşimini denetleyip raporu yeniden oluşturun.');
+  }
   if (error instanceof AiError && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID && error.details?.reason === 'REPORT_WRITER_SOURCES_INVALID') {
     return new StudioError('STUDIO_SOURCES_INVALID', 'Ek kaynaklar rapora hazırlanamadı. Kaynakları kaldırıp yeniden yükleyin.');
   }
@@ -956,7 +998,11 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   }
   // 4I-E1: isteğe bağlı ek kaynaklar (ek bilgi ve/veya kaynak oturumu) bu anda dondurulur. Verilmezse `null`
   // döner ve üretim bugünkü davranışla birebir aynıdır.
-  const sources = resolveGenerationSources({ raw: isPlainObject(body) ? body.kaynaklar : undefined, sicil, now: deps.now().getTime(), deps: sourceDeps(deps) });
+  // 4I-E2: kaynak yerleşimindeki her kaynak bu üretimde bulunmalıdır; hariç tutulan kaynak pakete hiç girmez.
+  const sources = resolveGenerationSources({
+    raw: isPlainObject(body) ? body.kaynaklar : undefined, sicil, now: deps.now().getTime(), deps: sourceDeps(deps),
+    ...(studio.yapi ? { yerlesim: { kaynaklar: studio.yapi.kaynak_esleme.map((entry) => entry.kaynak), haric: studio.yapi.kaynak_esleme.filter((entry) => entry.karar === 'haric').map((entry) => entry.kaynak) } } : {})
+  });
   stage('yapilandirma', 'tamamlandi');
   const token = acquireStudioGeneration(sicil);
   if (!token) throw new StudioError('STUDIO_GENERATION_IN_PROGRESS', 'Zaten süren bir rapor üretiminiz var. Tamamlanmasını bekleyin ya da iptal edin.');
@@ -994,6 +1040,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       kapaliBolumler: [...studio.yazim.kapali_bolumler],
       editoryal: studio.yazim.editoryal,
       ...(sources ? { sourcePackage: sources.paket } : {}),
+      ...(studio.yapi ? { yapi: studio.yapi } : {}),
       signal,
       onStage: (name) => {
         if (name === 'plan_hazir') stage('plan', 'tamamlandi');
@@ -1024,6 +1071,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       yazim: studio.yazim,
       sunum: studio.sunum,
       kunye: studio.kunye,
+      yapi: studio.yapi,
       hazirlayan: preparer.ad,
       birim: preparer.birim,
       evidencePackage,

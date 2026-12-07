@@ -1,6 +1,7 @@
 import { describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
-import { normalizeReportSourceNote, REPORT_SOURCE_LIMITS } from '../../../../domain/ai/report/reportSources.js';
+import { normalizeReportSourceNote, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
+import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
 import { appZoom } from '../../../../lib/zoom.js';
 
 export const EMPTY_STUDIO_SOURCES = Object.freeze({ oturum: null, ekBilgi: '', belgeSayisi: 0, yukleniyor: false });
@@ -28,15 +29,29 @@ export function studioSourcesPending(sources, now) {
   return Boolean(sources?.yukleniyor || (sources?.oturum && (!sources.dogrulandi || sources.sureSonu <= now)));
 }
 
-export function studioSourcesDiffer(sources, bound, submittedNote) {
+/**
+ * Seçili kaynaklar taslağın kaynak bağından farklı mı? 4I-E2: taslak üretilirken rapor dışı bırakılan kaynaklar
+ * (`excluded`, taslağın yapı görünümündeki `haricKaynaklar`) bağa girmediği için karşılaştırmada yok sayılır;
+ * hariç tutma yoksa davranış öncekiyle aynıdır.
+ */
+export function studioSourcesDiffer(sources, bound, submittedNote, excluded = []) {
   const selected = studioSourceRequest(sources);
   if (studioSourceNoteError(sources?.ekBilgi)) return true;
-  if (submittedNote != null) {
-    if (selected?.ekBilgi !== submittedNote) return true;
-  } else if (bound?.ekBilgi || selected?.ekBilgi) return true;
-  if ((selected?.oturum ?? null) !== (bound?.oturum ?? null)) return true;
-  return (bound?.belgeler ?? []).length !== (sources?.belgeSayisi ?? 0)
-    || (bound?.belgeler ?? []).some(({ kimlik }) => !sources.belgeKimlikleri?.includes(kimlik));
+  const skip = new Set(excluded);
+  if (!skip.has(REPORT_SOURCE_NOTE_ID)) {
+    if (submittedNote != null) {
+      if (selected?.ekBilgi !== submittedNote) return true;
+    } else if (bound?.ekBilgi || selected?.ekBilgi) return true;
+  }
+  if (!skip.size) {
+    if ((selected?.oturum ?? null) !== (bound?.oturum ?? null)) return true;
+    return (bound?.belgeler ?? []).length !== (sources?.belgeSayisi ?? 0)
+      || (bound?.belgeler ?? []).some(({ kimlik }) => !sources.belgeKimlikleri?.includes(kimlik));
+  }
+  const included = (selected?.belgeKimlikleri ?? []).filter((id) => !skip.has(id));
+  if ((included.length ? selected.oturum : null) !== (bound?.oturum ?? null)) return true;
+  return (bound?.belgeler ?? []).length !== included.length
+    || (bound?.belgeler ?? []).some(({ kimlik }) => !included.includes(kimlik));
 }
 
 /**
@@ -126,8 +141,10 @@ export function sameStudioConfig(left, right, { now = new Date() } = {}) {
     const normalized = preflightStudioConfig(config, { now }).normalized;
     const editorial = normalized?.yazim ?? config.yazim;
     const yazim = { ...editorial, kapali_bolumler: [...(editorial?.kapali_bolumler ?? [])].sort() };
+    // 4I-E2: yapı kanonik biçimiyle karşılaştırılır; bugünkü yapıyla eşdeğer yapı `null` sayılır.
+    const yapi = normalized ? (normalized.yapi ?? null) : (config.yapi ?? null);
     return { ...config, istek: normalized?.istek ?? config.istek, yazim,
-      sunum: normalized?.sunum ?? config.sunum, kunye: normalized?.kunye ?? config.kunye };
+      sunum: normalized?.sunum ?? config.sunum, kunye: normalized?.kunye ?? config.kunye, yapi };
   };
   return JSON.stringify(stable(canonical(left))) === JSON.stringify(stable(canonical(right)));
 }
@@ -145,8 +162,8 @@ export function preflightStudioConfig(config, { now = new Date() } = {}) {
     return { ok: true, normalized: validateStudioConfig(config, { now }) };
   } catch (error) {
     const path = error?.details?.[0] ?? '';
-    const field = /karsilastirma/u.test(path) ? 'karsilastirma' : /donem/u.test(path) ? 'donem' : /kapsam/u.test(path) ? 'kapsam' : /kunye/u.test(path) ? 'kunye' : null;
-    return { ok: false, message: describeStudioConfigError(error), field };
+    const field = path.startsWith('$.yapi') ? 'yapi' : /karsilastirma/u.test(path) ? 'karsilastirma' : /donem/u.test(path) ? 'donem' : /kapsam/u.test(path) ? 'kapsam' : /kunye/u.test(path) ? 'kunye' : null;
+    return { ok: false, message: describeStudioConfigError(error), field, ...(field === 'yapi' ? { path: path.replace(/:invalid$/u, '') } : {}) };
   }
 }
 
@@ -218,6 +235,22 @@ export function studioScopeLabel(choices, value) {
 }
 
 /** Yapılandırmanın okunur özeti (seçenek etiketleri sunucu seçeneklerinden çözülür). */
+/** 4I-E2 rapor yapısı özet satırı: yaklaşım, kip ve açık bölüm sayısı (doğrulanmış yapıdan). */
+function structureSummary(normalized, config, scopeType) {
+  const structure = normalized ? normalized.yapi : null;
+  if (!structure) {
+    return normalized || !config?.yapi ? 'Mevcut kurumsal yapı' : 'Yapı tercihlerini denetleyin';
+  }
+  const resolved = resolveReportStructure(structure, { scopeType, closedSections: normalized.yazim.kapali_bolumler });
+  const open = resolved.bolumler.filter((section) => !section.kapali);
+  const custom = open.filter((section) => section.ozel).length;
+  return [
+    structure.yaklasim ? REPORT_APPROACH_LABELS[structure.yaklasim] : 'Mevcut yaklaşım',
+    REPORT_STRUCTURE_MODE_LABELS[structure.kip],
+    `${open.length} anlatı bölümü${custom ? ` (${custom} özel)` : ''}`
+  ].join(' · ');
+}
+
 export function summarizeStudioConfig(config, { options = null, normalized = null, period = normalized?.istek?.donem } = {}) {
   const request = config?.istek ?? {};
   const comparison = normalized?.istek?.karsilastirma_donemi;
@@ -236,6 +269,7 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
     { kimlik: 'kapsam', etiket: 'Kapsam', deger: scopeType ? `${STUDIO_LABELS.kapsam[scopeType]}${scopeLabels.length ? `: ${scopeLabels.slice(0, 3).join(', ')}${scopeLabels.length > 3 ? ` +${scopeLabels.length - 3}` : ''}` : ''}${partialProject ? ' · Kısmi projelerde yalnızca görünür görevler' : ''}` : 'Seçilmedi' },
     { kimlik: 'ayrinti', etiket: 'Ayrıntı', deger: `${STUDIO_LABELS.ayrinti[request.ayrinti ?? 'standart']} · ${STUDIO_LABELS.odak[request.odak ?? 'dengeli']}` },
     { kimlik: 'secim', etiket: 'Anlatı görevleri', deger: selectionParts.length ? selectionParts.join(' · ') : 'Bütün yetkili görevler' },
+    { kimlik: 'yapi', etiket: 'Rapor yapısı', deger: structureSummary(normalized, config, scopeType) },
     { kimlik: 'okur', etiket: 'Okur ve üslup', deger: `${STUDIO_LABELS.hedefKitle[config?.yazim?.hedef_kitle ?? 'ust_yonetim']} · ${STUDIO_LABELS.uslup[config?.yazim?.uslup ?? 'analitik']}` },
     { kimlik: 'notlar', etiket: 'Görev notları', deger: request.notlar === 'dahil' ? 'Dahil (rıza verildi)' : 'Hariç' },
     { kimlik: 'karsilastirma', etiket: 'Karşılaştırma', deger: STUDIO_LABELS.karsilastirma[request.karsilastirma ?? 'yok']
@@ -283,6 +317,8 @@ export function studioErrorTitle(code) {
     case 'STUDIO_SOURCES_TOO_LARGE': return 'Ek kaynaklar çok büyük';
     case 'STUDIO_SOURCES_INVALID': return 'Ek kaynaklar hazırlanamadı';
     case 'SOURCE_SELECTION_CHANGED': return 'Ek kaynaklar değişti';
+    case 'SOURCE_MAPPING_UNKNOWN': return 'Kaynak yerleşimi güncel değil';
+    case 'STUDIO_STRUCTURE_INVALID': return 'Rapor yapısı uyuşmuyor';
     case 'SOURCE_SESSION_EXPIRED':
     case 'SOURCE_SESSION_NOT_FOUND': return 'Ek kaynakların süresi doldu';
     case 'SOURCE_NOTE_INVALID': return 'Ek bilgi geçersiz';

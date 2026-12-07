@@ -2,6 +2,7 @@ import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
+import { REPORT_STRUCTURE_LIMITS } from './reportStructure.js';
 
 /**
  * Bilgin Aşama 4I-B — yazar çıktısının yapısal ve göndergesel doğrulaması (`4i-yazim-1`, saf).
@@ -20,7 +21,8 @@ import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSec
 
 export const REPORT_DRAFT_LIMITS = Object.freeze({
   maxRawChars: 200000,
-  maxSections: 6,
+  // 4I-E2: en çok 12 anlatı bölümü (6 kurumsal + 6 özel); bölümler yine yalnızca plandaki kimliklerle kabul edilir.
+  maxSections: REPORT_STRUCTURE_LIMITS.maxNarrativeSections,
   maxParagraphsPerSection: MAX_PARAGRAPHS_PER_SECTION,
   maxParagraphChars: 4000,
   maxHighlightChars: 600,
@@ -307,6 +309,17 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     for (const id of reportSourceRefs(validatedSources)) known.add(id);
   }
   const refOptions = { sources };
+  // 4I-E2: plan bölüme izinli kaynak listesi (`ek_kaynaklar`) taşıyorsa B göndergesinin kaynağı o listede olmalıdır.
+  const chunkSource = new Map((validatedSources?.parcalar ?? []).map((chunk) => [chunk.kimlik, chunk.kaynak]));
+  const requirePermittedSources = (refs, planSection, path) => {
+    if (!Array.isArray(planSection.ek_kaynaklar)) return refs;
+    refs.forEach((ref, index) => {
+      if (SOURCE_REF_PATTERN.test(ref) && !planSection.ek_kaynaklar.includes(chunkSource.get(ref))) {
+        throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, `${path}[${index}]`, 'source_not_permitted_in_section');
+      }
+    });
+    return refs;
+  };
 
   const planned = new Map(plan.bolumler.map((section, index) => [section.kimlik, { section, index }]));
   if (!Array.isArray(parsed.bolumler) || parsed.bolumler.length === 0 || parsed.bolumler.length > REPORT_DRAFT_LIMITS.maxSections) {
@@ -335,7 +348,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       closedObject(paragraph, PARAGRAPH_KEYS, ppath);
       const metin = requireText(paragraph.metin, REPORT_DRAFT_LIMITS.maxParagraphChars, `${ppath}.metin`);
       warnings.push(...styleWarnings(metin, `${section.kimlik}#${paragraphIndex + 1}`, refOptions));
-      return Object.freeze({ metin, kanitlar: requireRefs(paragraph.kanitlar, known, `${ppath}.kanitlar`, refOptions) });
+      return Object.freeze({ metin, kanitlar: requirePermittedSources(requireRefs(paragraph.kanitlar, known, `${ppath}.kanitlar`, refOptions), planSection, `${ppath}.kanitlar`) });
     });
     let highlight = null;
     if (Object.hasOwn(section, 'one_cikan_tespit') && section.one_cikan_tespit !== undefined) {
@@ -349,7 +362,10 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
         warnings.push(...styleWarnings(highlightText, `${section.kimlik}#${HIGHLIGHT_CLAIM_LOCATION}`, refOptions));
         highlight = Object.freeze({
           metin: highlightText,
-          kanitlar: requireRefs(section.one_cikan_tespit.kanitlar, known, `${path}.one_cikan_tespit.kanitlar`, { allowEmpty: false, ...refOptions })
+          kanitlar: requirePermittedSources(
+            requireRefs(section.one_cikan_tespit.kanitlar, known, `${path}.one_cikan_tespit.kanitlar`, { allowEmpty: false, ...refOptions }),
+            planSection, `${path}.one_cikan_tespit.kanitlar`
+          )
         });
       }
     }

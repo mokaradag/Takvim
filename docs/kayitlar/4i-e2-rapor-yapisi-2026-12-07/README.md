@@ -1,0 +1,131 @@
+# Bilgin 4I-E2 — Dinamik rapor yapısı ve kaynak yerleşimi kabul kaydı (07.12.2026)
+
+> Bütün veri **sentetiktir**. Gerçek kurum, kişi, proje, belge, logo ya da kimlik bilgisi kullanılmadı. Belge adları,
+> yönetici notları, özel başlık metinleri, model yanıtları, ekran görüntüleri ve indirilen Word belgeleri depoya
+> konmadı. Bu kayıt kurum içi model nitelendirmesi ya da üretim kabulü **DEĞİLDİR**.
+
+| Alan | Değer |
+| --- | --- |
+| Ortam | Linux kapsayıcı, Node.js 22.23.5, Next.js 14.2.35 üretim derlemesi (`next start`) |
+| Veri katmanı | Deponun bellek içi SQL Server ikizi; gerçek SQL Server kullanılmadı |
+| Tarayıcı | Playwright 1.63.0, kapsayıcıya önceden kurulu Chromium |
+| Belge çizimi | LibreOffice 24.2.7.2 (DOCX → PDF → sayfa görüntüleri) |
+| Canlı vekil | `claude-haiku-5-5`, `low` efor, deponun Claude CLI köprüsü (`scripts/planner-model-adapter.mjs`); yalnızca yalıtılmış geliştirme kabulü, üretim model kaydı ve nitelendirme politikası değiştirilmedi |
+| Commit | Bu kaydı taşıyan commit |
+
+## Katman özeti
+
+| Katman | Kapsam | Sonuç | Kanıt |
+| --- | --- | --- | --- |
+| A — sözleşme | `rapor-yapisi-1`, yaklaşım önerisi, başlık/amaç doğrulaması, eşleme, plan ve istem, taslak bölüm izni, kompozisyon v1/v2, düzeltme, Word özelliği, 48 senaryoluk E1 bayt eşitliği | 27/27 | `test/ai-executive-report-structure-contract.test.mjs` |
+| B — bütünleşme | Gerçek Stüdyo hizmeti, kanıt, plan, yazar, çıkarıcı, kompozisyon ve Word; yalnızca model yanıtı belirlenimci | 30/30 | `test/ai-executive-report-structure-integration.test.mjs` |
+| C — tarayıcı | Üretim derlemesi, 14 senaryo, 13 görünüm/tema bileşimi, %125 yazı, %200 yakınlaştırma, hareket azaltma | 14/14; mevcut `davranislar` kümesi 85/85 | `scripts/kurumsal-arayuz-kabul.mjs yapi` |
+| D — Word | LibreOffice ile 6 kabul belgesi (15 sayfa) ve 3 canlı belge (12 sayfa); her sayfa görsel incelendi | Taşma, kesik tablo ya da bozuk başlık yok | Depo dışı |
+| E — canlı vekil | 8 senaryo, tek çağrı, yeniden deneme ve model yükseltme yok | 3 geçerli taslak, 5 sözleşme reddi | `canli-model-kullanimi.json` |
+| Regresyon | Tam paket, lint, derleme, `git diff --check` | 8.364/8.364; temiz; başarılı; temiz | CI |
+
+48 senaryoluk E1 yazar iletisi özeti (`LEGACY_WRITER_DIGEST`):
+`17e7d45df9613fda056181aa01019f2cd14b43926f1061bdcac637d209243992`. Özet, değiştirilmemiş `main` üzerinde hesaplandı ve dalda
+yapı verilmeden ya da eşdeğer yapıyla birebir aynı çıktı.
+
+## Katman B senaryoları
+
+| Kimlik | Girdi değişkenleri | Beklenen ve gerçekleşen |
+| --- | --- | --- |
+| yapı-01 | yapı yok / akıllı varsayılan / kurumsal sıradaki özel kip | Aynı iletiler ve aynı belge |
+| yapı-02…05 | ekip, tek proje, çoklu proje; faaliyet, proje, program/portföy, karma | Öneri kapsam türünden; yönetici kararı uygulanır; kapsam ve kanıt değişmez |
+| yapı-06…08 | özel faaliyet ve konu bölümleri; yeniden adlandırma ve sıra; altı özel bölüm (12 anlatı bölümü), yedinci ret | Plan, kompozisyon ve Word sırası yöneticinin sırası; açılış ve kapanış sabit |
+| yapı-09 | eşdeğer, ayrılmış, 100 karakteri aşan başlık | Model çağrısı olmadan 400 |
+| yapı-10…12 | bölüme atama, izinsiz atıf, çoktan çoğa ve ek bilgi ataması | İzinli atıf kabul; izinsiz atıf taslak üretmez |
+| yapı-13…17 | belge, ek bilgi ve bütün kaynaklar hariç; hariç belgenin silinmesi; çelişen karar | Hariç içerik yazara, özete ve Word'e ulaşmaz; hariç tutma önceliklidir |
+| yapı-18…22 | bilinmeyen, kaynaksız, silinmiş, süresi dolmuş; akıllı kipte ve kapalı bölüme atama | 409 `SOURCE_MAPPING_UNKNOWN`, `SOURCE_SESSION_EXPIRED`, 400; sessiz yeniden atama yok |
+| yapı-23…27 | elle düzenleme ve onay; güvenilmez başlık; düzeltme; yapılandırma yankısı; eski taslak | v2 korunur; onay kompozisyon özetine bağlı; başlık yalnızca veri; v1 okunur |
+| yapı-28…30 | günlük gizliliği; olay akışı; hariçle kaynak notu sayısı | Başlık, amaç, not ve dosya adı günlüğe yazılmaz; olay yalnızca alan yolunu taşır |
+
+## Katman C senaryoları (tarayıcı)
+
+| Senaryo | Görünüm | Tema / ayar | Doğrulanan |
+| --- | --- | --- | --- |
+| akilli-oneri | 1920×1080 | açık | Kapsam türünden öneri ve gerekçe; yönetici değiştirebilir |
+| ozel-bolumler | 1440×900 | koyu | Özel bölüm ekleme, sıra, Word başlıkları |
+| kaynak-atama | 1366×768 | açık | Bölüme atama ve özel bölüm açıp atama; izinli kaynak listesi |
+| bolum-kaldirma | 1366×600 | koyu | Atanmış bölüm kaldırılırken kaynak kararı |
+| istege-bagli-kapatma | 1024×768 | açık | Kapatılan bölümdeki atama için karar |
+| gecersiz-baslik | 768×1024 | koyu | Eşdeğer/yinelenen başlıkta alan hatası ve odak |
+| sinir | 390×844 | açık | Altı özel bölüm sınırı, yatay taşma yok |
+| kip-donusu | 360×640 | koyu | Kip değişiminde kaybolacak tercihlerin onayı |
+| eskimis-yerlesim | 320×640 | açık | Kaldırılmış kaynağa bağlı eşleme işaretlenir, gönderilmez |
+| buyuk-yazi | 1440×900 | %125 yazı | Kırpma ve taşma yok |
+| yakinlastirma-200 | 960×540, 2× | koyu | %200 eşdeğerinde kart kullanılabilir |
+| klavye | 1366×768 | hareket azaltma | Yalnızca klavyeyle tam akış, görünür odak |
+| geriye-uyum | 1366×768 | koyu | Yapı dokunulmadan E1 akışı ve belge |
+| portfoy | 768×1024 | açık | Çoklu proje kapsamında portföy yaklaşımı |
+
+İlk koşudaki altı hata kabul betiğinin zamanlamasındandı (başlıklar tuval çizimi bitmeden okunuyordu). Bu, betikte
+düzeltildi; ürün kodunda değişiklik gerekmedi. Ekran görüntüleri ve ölçümler depo dışında tutuldu.
+
+## Katman E — canlı vekil gözlemi
+
+Sentetik belgeler: faaliyet notu (DOCX), gösterge çizelgesi (XLSX), saha testi tutanağı (PDF), Rota ile çelişen
+tedarikçi yazısı, entegrasyon notu ve hariç tutma işaretli bir belge. Her senaryo tek yazım çağrısıdır.
+
+| Senaryo | Kapsam / kip / yaklaşım | Kaynak yerleşimi | Sonuç | Neden |
+| --- | --- | --- | --- | --- |
+| C1 | ekip, yapı yok | — | Geçerli; onay ve indirme (3 sayfa) | — |
+| C2 | müdürlük, özel, faaliyet; yeniden adlandırılmış faaliyet bölümü ve 2 özel bölüm | otomatik (DOCX, XLSX) | Reddedildi | Yalnızca ek kaynağa dayanan iddia `nesnel_olgu` (E1 kuralı) |
+| C3 | tek proje, özel, proje; 1 özel bölüm | ek bilgi → özel; PDF → özel + riskler | Reddedildi | İddia bölümü bölüm kimliği değil (E1 kuralı) |
+| C4 | çoklu proje, akıllı, program/portföy | otomatik | Reddedildi | İddia göndergesi paragrafta yok (E1 kuralı) |
+| C5 | müdürlük, akıllı, karma | bir belge hariç | Reddedildi | İddia göndergesi paragrafta yok (E1 kuralı) |
+| C6 | tek proje, akıllı, proje | otomatik (çelişen yazı) | Geçerli; onay ve indirme (3 sayfa) | — |
+| C7 | kişi (seyrek), kısa, özel, faaliyet; 3 özel bölüm | — | Reddedildi | İddia göndergesi paragrafta yok (E1 kuralı) |
+| C8 | çoklu proje, kapsamlı, özel, program/portföy; yeniden adlandırılmış riskler ve 2 özel bölüm | ek bilgi → açılış; PDF → özel + riskler; yazı → riskler; not → faaliyet + özel; XLSX → özel; bir belge hariç | Geçerli; onay ve indirme (6 sayfa) | — |
+
+Reddedilen beş taslakta ihlal edilen kurallar E1/4I-B'den gelen mevcut kurallardır. Hiçbiri E2'nin bölüm izni kuralı
+(`source_not_permitted_in_section`) değildir. Kurallar gevşetilmedi. Bu N ile nedensellik kurulamaz.
+
+**E2'ye özgü gözlemler (reddedilenler dahil bütün yanıtlarda):**
+
+- Atanan kaynaklara yalnızca izinli bölümlerde atıf yapıldı (C3, C8).
+- Hariç tutulan belgenin işaretleri yanıtlarda ve iletilerde yoktu (C5, C8).
+- Özel bölümler anlamlı içerikle dolduruldu (C2, C8).
+- Yaklaşım çerçevesi uygulandı: portföy (C4, C8), proje (C6).
+- Rota ile çelişen belge iki yanıyla yazıldı ve Rota yetkili kayıt sayıldı (C3, C6, C8).
+- PDF, not ve çizelge kökeni doğru anlatıldı; E1'de görülen köken karışması bu koşuda görülmedi.
+- Seyrek kapsamda (C7) uydurma yoktu; destek bölümü için açıkça "kayıt yok" yazıldı.
+
+**Gözlenen kalite kusurları:**
+
+- Ana noktanın bölümler arasında tekrarı (C1, C6).
+- İç görev adının ("taşınan ortak arayüz paketi") açıklamasız aktarımı (C4, C8).
+- Belge ağırlıklı faaliyet raporunda E1 iddia sınıfı kuralıyla gerilim (C2).
+- C8 çıktısı 55.660 sınırının 53.331'ini kullandı (sınıra yakın).
+- C8 Word belgesinde kaynak notu sayfa sonunda bölündü; Ekler yeni sayfada başladığından 5. sayfa büyük ölçüde boş
+  kaldı. Bu bir sayfalama sonucudur, taşma değildir.
+
+**Kullanım** (ayrıntı `canli-model-kullanimi.json`):
+
+| Kalem | Senaryolar | Köprü doğrulaması | Toplam |
+| --- | --- | --- | --- |
+| Sağlayıcı API isteği | 8 | 6 | 14 |
+| Önbelleksiz girdi | 101.392 | 6.375 | 107.767 |
+| Önbellek okuma | 41.920 | 3.979 | 45.899 |
+| Çıktı (düşünme dahil) | 256.344 | 4.201 | 260.545 |
+| Düşünme | 206.295 | 1.454 | 207.749 |
+
+**Köprü doğrulaması:**
+
+- Yoklama çağrısı modeli (`claude-haiku-5-5`) ve eforu (`low`) doğruladı.
+- Çağrı sayısı ve önbelleksiz girdi tavanları model çağrısından önce reddetti.
+- Çıktı sınırı sınamasında `CLAUDE_CODE_MAX_OUTPUT_TOKENS` istek başına sınır olarak çalıştı. CLI sınıra ulaşınca aynı
+  köprü çağrısında 5 istek yaptı. Köprü `apiCalls ≠ 1` nedeniyle reddetti, ancak harcanan belirteçler geri alınamaz.
+- Senaryo koşusunda toplam tavan, çağıran koşucunun kayıt temelli kümülatif denetimiyle sağlandı. Durdurma koşulu
+  oluşmadı.
+
+## Bekleyen dış ön koşullar
+
+- 4I-B kurum içi model nitelendirmesi.
+- Microsoft Word görsel kabulü.
+- Gerçek ekran okuyucu sınaması.
+- Gerçek SQL Server doğrulaması.
+- Resmî logo ile markalı kabul.
+- Üretim kabulü.

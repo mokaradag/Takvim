@@ -628,6 +628,26 @@ Yukarıdaki kurallar 4I-E1'de şöyle uygulandı (ayrıntı ve sonraki artımlar
   doğrulanmış Rota kaydı olmadığı açıklaması); yalnızca kaynak varsa `BilginEkKaynakSemaSurumu`,
   `BilginEkKaynakBelgeleri`, `BilginEkKaynakEkBilgi` özel özellikleri. Dosya adı ve ham ek yazılmaz.
 
+### 12.2 Dinamik rapor yapısı ve kaynak yerleşimi (4I-E2, 07.12.2026)
+
+Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
+
+- **Yapılandırma:** isteğe bağlı `yapi` alanı (`rapor-yapisi-1`).
+  - Raporlama yaklaşımı kapsamdan ayrıdır. Önerisi yalnızca doğrulanmış kapsam türünden üretilir.
+  - İki kip vardır: akıllı ve özelleştirilmiş.
+  - Bölüm kimliği, rol, başlık, sıra ve amaç ayrı alanlardır. En çok altı özel bölüm açılabilir.
+  - Kaynak kararı otomatik, atama ya da hariç tutmadır.
+- **Geriye uyum:** yapı yoksa ya da bugünkü yapıyla eşdeğerse yazar iletileri, kompozisyon ve Word belgesi bayt
+  düzeyinde aynıdır.
+- **Güvence:**
+  - Başlık ve amaç güvenilmez veridir; sunucu bunlardan anlam çıkarmaz.
+  - Atanan kaynağa izinsiz bölümde atıf taslağı reddeder.
+  - Hariç kaynak paket kurulmadan çıkarılır.
+  - Bilinmeyen, silinmiş ya da süresi dolmuş kaynağa eşleme reddedilir.
+  - Kaynak sessizce yeniden atanmaz.
+- **Kompozisyon:** yapılı taslakta `4i-kompozisyon-2`; v1 okunmaya devam eder.
+- **Word:** dinamik başlık ve sıra; kaynak notunda yapı cümleleri; içeriksiz `BilginRaporYapisi` özelliği.
+
 ---
 
 ## 13. Yönetici Rapor Stüdyosu — uygulanan mimari, etkileşim ve görsel belirtim (4I-D)
