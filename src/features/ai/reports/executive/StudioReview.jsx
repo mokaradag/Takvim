@@ -40,7 +40,8 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const openIssues = issues.filter((issue) => issue.durum === 'acik');
   const issuesResolved = !invalid && openIssues.length === 0;
   const sectionIssues = (id) => issues.filter((issue) => issue.bolum === id);
-  const reportIssues = issues.filter((issue) => !issue.bolum);
+  // Bölümü olmayan ya da incelenecek bölümler arasında yer almayan (ör. metni boşaltılan) kayıtlar rapor düzeyinde listelenir.
+  const reportIssues = issues.filter((issue) => !issue.bolum || !reviewable.some((item) => item.kimlik === issue.bolum));
   const reviewTextRef = useRef(null);
   const evidenceToggleRef = useRef(null);
   const issueCardRef = useRef(null);
@@ -153,7 +154,10 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
         </header>
         <ClaimIssueList issues={sectionIssues(section.kimlik)} label={meta.baslik} readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved}
           onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
-          onShow={comparing ? null : (issue) => issueCardRef.current?.reveal(issue.kimlik)} />
+          onShow={comparing ? null : (issue) => {
+            // Paragrafı belirsiz kaydın metinde hedefi yoktur: bölüm metni görünür kılınır.
+            if (!issueCardRef.current?.reveal(issue.kimlik) && reviewTextRef.current) revealStudioElement(reviewTextRef.current);
+          }} />
         <div className="ers-review-text" ref={reviewTextRef}>
           {!comparing && <RichBlocks blocks={section.bloklar} flags={claimIssueFlags(sectionIssues(section.kimlik))} />}
           {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
@@ -169,7 +173,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
               <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />
             </div>
-            : section.one_cikan_tespit && <p className="ers-review-highlight"><strong>Öne Çıkan Tespit:</strong> {section.one_cikan_tespit}</p>}
+            : section.one_cikan_tespit && <ReviewHighlight text={section.one_cikan_tespit} issues={sectionIssues(section.kimlik)} />}
         </div>
         {meta.aciklamalar.length > 0 && <section className="ers-review-block">
           <h5><Icons.Shield size={12} aria-hidden="true" /> Bu bölümde karşılanması gereken bütünlük açıklamaları</h5>
@@ -245,4 +249,18 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
       onEvidence={() => { setShowEvidence(true); requestAnimationFrame(() => evidenceToggleRef.current?.scrollIntoView?.({ block: 'nearest' })); }}
       controlRef={issueCardRef} idPrefix="ers-issue-card-incele" />}
   </div>;
+}
+
+/**
+ * İncelemedeki öne çıkan tespit. Kapanmamış işaretli kaydı varsa tespit metni işaretlenir ve “Metinde göster” için hedef
+ * taşır; aynı tespiti gösteren her kayıt kendi kapsayıcısıyla ayrı hedef olur.
+ */
+function ReviewHighlight({ text, issues }) {
+  const flagged = issues.filter((issue) => issue.paragraf === 'one_cikan_tespit' && issue.durum !== 'duzenlendi');
+  if (!flagged.length) return <p className="ers-review-highlight"><strong>Öne Çıkan Tespit:</strong> {text}</p>;
+  const durum = flagged.some((issue) => issue.durum === 'acik') ? 'acik' : flagged[0].durum;
+  const body = flagged.reduce((node, issue) => <span className={`ers-claim-phrase is-${issue.durum}`} data-ers-sorun-hedef={issue.kimlik}>{node}</span>, text);
+  return <p className={`ers-review-highlight ers-claim-flag is-${durum}`} data-ers-sorun={flagged.map((issue) => issue.kimlik).join(' ')}>
+    <strong>Öne Çıkan Tespit:</strong> {body}
+  </p>;
 }

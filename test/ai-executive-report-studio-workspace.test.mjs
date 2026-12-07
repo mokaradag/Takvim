@@ -1267,3 +1267,49 @@ test('inceleme: işaretli ifade dalgalı çizgiyle gösterilir; üzerine gelince
   } finally { view.unmount(); }
   assert.equal(document.querySelector('.ers-issue-card'), null, 'bileşen kaldırılınca kart da kalkar');
 });
+
+test('inceleme: işaret kaydın paragrafına düşer; aynı paragraftaki her kayıt, öne çıkan tespit ve boş bölümdeki kayıt ayrı hedefle gösterilir', async () => {
+  const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
+  const same = 'Kuzey hattında tedarik takvimi gözden geçirildi.';
+  const third = 'Üçüncü paragraf iki ayrı kayıt taşır.';
+  const highlight = 'Öne çıkan sentetik tespit.';
+  const section = { kimlik: 'riskler', one_cikan_tespit: highlight, bloklar: [same, same, third].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] })) };
+  const issue = (kimlik, fields) => ({ kimlik, bolum: 'riskler', metin: `Açıklama ${kimlik}.`, alinti: null, durum: 'acik', ...fields });
+  const issues = [
+    issue('S1', { paragraf: 2, paragrafMetni: same, alinti: 'takvimi' }),
+    issue('S2', { paragraf: 3, paragrafMetni: third, alinti: 'iki ayrı' }),
+    issue('S3', { paragraf: 3, paragrafMetni: third, alinti: 'kayıt taşır' }),
+    issue('S4', { paragraf: 3, paragrafMetni: third, durum: 'korundu', korunmaAni: '2026-12-07T07:00:00.000Z' }),
+    issue('S5', { paragraf: 'one_cikan_tespit' }),
+    issue('S6', { bolum: 'oncelikler', paragraf: null })
+  ];
+  const draft = { kimlik: 'inceleme', surum: 3, incelemeSurumu: 4, durum: 'taslak', ozgun: { bolumler: [section] }, iddialar: [], kanitlar: [], sorunluIddialar: issues,
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', incelendi: true, kanitlar: [], aciklamalar: [] }, { kimlik: 'oncelikler', baslik: 'Öncelikler', incelendi: false, kanitlar: [], aciklamalar: [] }] };
+  const view = mountDom(StudioReview, { draft, doc: { bolumler: [section, { kimlik: 'oncelikler', bloklar: [] }] }, readOnly: false, onKeepIssue: () => {} });
+  const target = (id) => view.host.querySelector(`[data-ers-sorun-hedef="${id}"]`);
+  try {
+    const paragraphs = [...view.host.querySelectorAll('.ers-review-text .ers-prose p')];
+    assert.equal(paragraphs[0].className, '', 'aynı metinli ilk paragraf işaretlenmez');
+    assert.equal(paragraphs[1].dataset.ersSorun, 'S1', 'kayıt ikinci paragrafı gösterir');
+    assert.equal(target('S1').textContent, 'takvimi');
+    assert.equal(paragraphs[2].dataset.ersSorun, 'S2 S3 S4', 'aynı paragraftaki bütün kayıtlar korunur');
+    assert.equal(paragraphs[2].className, 'ers-claim-flag is-acik is-whole');
+    assert.equal(target('S4'), paragraphs[2], 'alıntısız kayıt paragrafın kendisini hedefler');
+    assert.equal(target('S2').textContent, 'iki ayrı');
+    assert.equal(target('S3').textContent, 'kayıt taşır');
+    const highlighted = target('S5');
+    assert.equal(highlighted.textContent, highlight, 'öne çıkan tespit kaydının metinde hedefi vardır');
+    assert.equal(highlighted.closest('.ers-review-highlight').className, 'ers-review-highlight ers-claim-flag is-acik');
+    // Metni boş, incelenmeyecek bölümün kaydı rapor düzeyindeki listede görünür ve karar verilebilir.
+    const reportList = view.host.querySelector('[aria-label="Belgenin geneli: doğrulanamayan ifadeler"]');
+    assert.match(reportList.textContent, /Açıklama S6\./u);
+    assert.ok(button('İnceledim, kalsın', reportList));
+
+    const sectionList = view.host.querySelector('[aria-label="Riskler: doğrulanamayan ifadeler"]');
+    for (const id of ['S3', 'S5']) {
+      const item = [...sectionList.querySelectorAll('li')].find((node) => node.textContent.includes(`Açıklama ${id}.`));
+      click(button('Metinde göster', item));
+      assert.equal(document.querySelector('.ers-issue-card .ers-issue-card-reason').textContent, `Açıklama ${id}.`, `${id} kendi kartını açar`);
+    }
+  } finally { view.unmount(); }
+});

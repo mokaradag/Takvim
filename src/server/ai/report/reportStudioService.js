@@ -672,12 +672,12 @@ function claimIssueStatus(entry, issue) {
       if (issue.paragraf === 'one_cikan_tespit') {
         if ((current.one_cikan_tespit ?? null) !== (original.one_cikan_tespit ?? null)) return 'duzenlendi';
       } else if (Number.isSafeInteger(issue.paragraf)) {
+        // Biçim değişikliği (kalın, liste) düzeltme sayılmaz: paragrafın düz metni bölümde aynen duruyorsa kayıt açık kalır.
         const block = original.bloklar[issue.paragraf - 1];
-        const key = block ? canonicalJson(block) : null;
-        if (!key || !current.bloklar.some((candidate) => canonicalJson(candidate) === key)) return 'duzenlendi';
-      } else {
-        return 'duzenlendi';
+        const text = block ? richTextBlockText(block) : null;
+        if (text !== null && !current.bloklar.some((candidate) => richTextBlockText(candidate) === text)) return 'duzenlendi';
       }
+      // Paragrafı belirsiz kayıt bölümdeki herhangi bir düzenlemeyle kapanmaz; yöneticinin açık kararını bekler.
     }
   }
   return entry.sorunKararlari?.has(issue.kimlik) ? 'korundu' : 'acik';

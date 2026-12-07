@@ -259,7 +259,9 @@ function validateSections(raw, context) {
 function validateUniqueSectionHeadings(sections, context, closedSections = []) {
   const keys = new Set(REPORT_RESERVED_HEADINGS.map(reportHeadingKey));
   sections.forEach((section, index) => {
-    if (closedSections.includes(section.kimlik)) return;
+    // Kapatılan bölümün varsayılan (kurumsal ya da yaklaşım) başlığı raporda görünmez, çakışmaya sayılmaz. Yöneticinin
+    // yazdığı başlık ise bölüm kapalıyken de geçerli olmalıdır; düzeltilene kadar üretim engellenir.
+    if (section.baslik == null && closedSections.includes(section.kimlik)) return;
     const key = reportHeadingKey(section.baslik ?? defaultReportSectionHeading(section.kimlik, context));
     if (keys.has(key)) throw new ReportStructureError('STRUCTURE_HEADING_DUPLICATE', `$.yapi.bolumler[${index}].baslik`);
     keys.add(key);
@@ -330,7 +332,7 @@ export function validateReportStructure(raw, { scopeType = null, closedSections 
     throw new ReportStructureError('STRUCTURE_MODE', '$.yapi.bolumler');
   } else {
     sections = validateSections(raw.bolumler, context);
-    validateUniqueSectionHeadings(sections, context);
+    validateUniqueSectionHeadings(sections, context, closedSections);
   }
   const mapping = validateMapping(raw.kaynak_esleme, { kip, sections, closedSections });
   const legacyOrder = isLegacyOrder(sections);

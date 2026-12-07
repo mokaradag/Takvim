@@ -276,11 +276,54 @@ export function claimPhraseRange(text, quote) {
   return findTextMatches(String(text ?? ''), quote)[0] ?? null;
 }
 
+/**
+ * İşaretleri bloklara dağıtır. İşaret, özgün metniyle birebir aynı bloğa bağlanır; aynı metinli birden çok blok varsa
+ * kaydın paragraf sırası (`paragraf`, 1'den başlar) önceliklidir, o sıradaki blok değiştiyse aynı metinli ilk blok
+ * kullanılır. Aynı paragrafı gösteren birden çok kayıt aynı bloğa düşer.
+ *
+ * @param {(string|null)[]} texts - Blokların NFC düz metni, belge sırasıyla (`null`: işaretlenmez).
+ * @param {{ metin: string, paragraf?: number|string|null }[]} flags - İşaretler.
+ * @returns {Map<number, object[]>} Blok sırası → o bloğun işaretleri (verilen sırayla).
+ */
+export function claimFlagsByBlock(texts, flags) {
+  const byBlock = new Map();
+  for (const flag of flags ?? []) {
+    const text = String(flag.metin ?? '').normalize('NFC');
+    if (!text) continue;
+    const preferred = Number.isSafeInteger(flag.paragraf) ? flag.paragraf - 1 : -1;
+    const index = preferred >= 0 && texts[preferred] === text ? preferred : texts.indexOf(text);
+    if (index >= 0) byBlock.set(index, [...(byBlock.get(index) ?? []), flag]);
+  }
+  return byBlock;
+}
+
+/**
+ * Bir bloğun işaret yerleşimi. Alıntısı bulunan her kayıt kendi ifadesini işaretler; bulunamayanların ilki paragrafın
+ * kendisine, sonrakiler bütün metni kapsayan aralığa bağlanır. Böylece her kaydın ayrı bir hedefi olur.
+ *
+ * @param {string} text - Bloğun görünen düz metni.
+ * @param {object[]} flags - Bloğa düşen işaretler (en az bir).
+ * @param {boolean} locate - Alıntı aranabilir mi (NFC dışı girdide aranmaz; paragrafın tamamı işaretlenir).
+ * @returns {{ durum: string, whole: object|null, ranges: { flag: object, from: number, to: number }[] }}
+ */
+export function claimFlagLayout(text, flags, locate) {
+  const ranges = [];
+  let whole = null;
+  for (const flag of flags) {
+    const range = locate ? claimPhraseRange(text, flag.alinti) : null;
+    if (range) ranges.push({ flag, ...range });
+    else if (whole) ranges.push({ flag, from: 0, to: text.length });
+    else whole = flag;
+  }
+  return { durum: flags.some((flag) => flag.durum === 'acik') ? 'acik' : flags[0].durum, whole, ranges };
+}
+
 /** Sunucunun işaret listesini düzenleyici biçimine çevirir (yalnızca özgün metni bilinen, kapanmamış kayıtlar). */
 function normalizedFlags(flags) {
   return (flags ?? []).map((flag) => ({
     kimlik: flag.kimlik,
     metin: String(flag.metin ?? '').normalize('NFC'),
+    paragraf: Number.isSafeInteger(flag.paragraf) ? flag.paragraf : null,
     alinti: typeof flag.alinti === 'string' ? flag.alinti : null,
     durum: flag.durum,
     aciklama: flag.aciklama ?? null
@@ -289,8 +332,8 @@ function normalizedFlags(flags) {
 
 /**
  * Yazarın doğrulanamayan iddia kaydına bağlı paragrafları işaretler (yalnızca görünüm süslemesi; belgeye ve geri alma
- * geçmişine yazılmaz). Paragraf, sunucunun bildirdiği özgün metinle birebir aynı olan ilk blokta bulunur; metin
- * değiştiyse işaret düşer. Paragrafın kenarına ince bir işaret, modelin alıntısına dalgalı alt çizgi konur.
+ * geçmişine yazılmaz). Paragraf, sunucunun bildirdiği özgün metinle birebir aynı blokta bulunur (bkz. `claimFlagsByBlock`);
+ * metin değiştiyse işaret düşer. Paragrafın kenarına ince bir işaret, modelin alıntısına dalgalı alt çizgi konur.
  */
 function flagPlugin() {
   return new Plugin({
@@ -303,28 +346,27 @@ function flagPlugin() {
       decorations(state) {
         const flags = flagKey.getState(state);
         if (!flags.length) return null;
+        const nodes = [];
+        blocksFromDoc(state.doc, (node, _block, offset) => { nodes.push({ node, offset }); });
         const decorations = [];
-        const used = new Set();
-        blocksFromDoc(state.doc, (node, _block, offset) => {
-          const text = node.textContent.normalize('NFC');
-          const index = flags.findIndex((flag, position) => !used.has(position) && flag.metin === text);
-          if (index < 0) return;
-          used.add(index);
-          const flag = flags[index];
+        const target = (flag) => ({ 'data-ers-sorun-hedef': flag.kimlik, ...(flag.aciklama ? { 'aria-description': flag.aciklama } : {}) });
+        for (const [index, group] of claimFlagsByBlock(nodes.map(({ node }) => node.textContent.normalize('NFC')), flags)) {
+          const { node, offset } = nodes[index];
           // Konum hesabı görünen metin üzerinde yapılır; NFC dışı girdide alıntı bulunmazsa paragrafın tamamı işaretlenir.
-          const phrase = text === node.textContent ? claimPhraseRange(node.textContent, flag.alinti) : null;
-          const target = { 'data-ers-sorun-hedef': flag.kimlik, ...(flag.aciklama ? { 'aria-description': flag.aciklama } : {}) };
+          const text = node.textContent;
+          const { durum, whole, ranges } = claimFlagLayout(text, group, text === text.normalize('NFC'));
           decorations.push(Decoration.node(offset, offset + node.nodeSize, {
-            class: `ers-claim-flag is-${flag.durum}${phrase ? '' : ' is-whole'}`,
-            'data-ers-sorun': flag.kimlik,
-            ...(phrase ? {} : target)
+            class: `ers-claim-flag is-${durum}${whole ? ' is-whole' : ''}`,
+            'data-ers-sorun': group.map((flag) => flag.kimlik).join(' '),
+            ...(whole ? target(whole) : {})
           }));
-          if (phrase) {
-            decorations.push(Decoration.inline(offset + 1 + phrase.from, offset + 1 + phrase.to, {
-              class: `ers-claim-phrase is-${flag.durum}`, ...target
+          // Ayrı `nodeName`: kesişen aralıklar tek öğede birleşmez, her kayıt kendi hedef öğesini korur.
+          for (const { flag, from, to } of ranges) {
+            decorations.push(Decoration.inline(offset + 1 + from, offset + 1 + to, {
+              nodeName: 'span', class: `ers-claim-phrase is-${flag.durum}`, ...target(flag)
             }));
           }
-        });
+        }
         return DecorationSet.create(state.doc, decorations);
       }
     }
@@ -341,7 +383,7 @@ function flagPlugin() {
 export function setFlaggedBlocks(view, flags) {
   const next = normalizedFlags(flags);
   const previous = flagKey.getState(view.state) ?? [];
-  if (previous.length === next.length && previous.every((flag, index) => ['kimlik', 'metin', 'alinti', 'durum', 'aciklama']
+  if (previous.length === next.length && previous.every((flag, index) => ['kimlik', 'metin', 'paragraf', 'alinti', 'durum', 'aciklama']
     .every((field) => flag[field] === next[index][field]))) return;
   view.dispatch(view.state.tr.setMeta(flagKey, next).setMeta('addToHistory', false));
 }

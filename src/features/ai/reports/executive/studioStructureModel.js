@@ -78,7 +78,8 @@ export function structureRows(config, scopeType, structureHeadings) {
     };
   });
   const counts = new Map(REPORT_RESERVED_HEADINGS.map((heading) => [reportHeadingKey(heading), 1]));
-  const keys = rows.map((row) => (row.gorunenBaslik ? reportHeadingKey(row.gorunenBaslik) : null));
+  // Doğrulayıcıyla aynı kural: kapatılan bölümün varsayılan başlığı raporda görünmez, çakışmaya sayılmaz.
+  const keys = rows.map((row) => (row.gorunenBaslik && !(row.kapali && !row.baslik.trim()) ? reportHeadingKey(row.gorunenBaslik) : null));
   for (const key of keys) if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
   return rows.map((row, index) => ({ ...row, cakisan: Boolean(keys[index] && counts.get(keys[index]) > 1) }));
 }
@@ -248,6 +249,21 @@ export function setSourceDecision(config, sourceId, karar, bolumler = []) {
     return withStructure(promoted, { ...structureInput(promoted), kaynak_esleme });
   }
   return withStructure(config, { ...raw, kaynak_esleme });
+}
+
+/**
+ * Kayıtlı kaynak yerleşim kararlarını yapıya aynen geri ekler (taslak yüklenirken yapı düzenlendiğinde). Güncel yapıda
+ * kararı bulunan kaynağa dokunulmaz. Karar değiştirilmez: bölüme atama özel kip gerektirdiğinden gerekiyorsa özel kipe
+ * geçilir; hedef bölüm güncel yapıda yoksa doğrulama bunu açıkça bildirir ve üretim engellenir, karar sessizce otomatik
+ * yerleşime düşmez.
+ */
+export function withSourceMapping(config, mapping) {
+  const raw = structureInput(config);
+  const current = raw.kaynak_esleme ?? [];
+  const added = mapping.filter((entry) => !current.some((item) => item.kaynak === entry.kaynak));
+  if (!added.length) return config;
+  const promoted = added.some((entry) => entry.karar === 'ata') && raw.kip !== 'ozel' ? withStructure(config, { ...raw, kip: 'ozel' }) : config;
+  return withStructure(promoted, { ...structureInput(promoted), kaynak_esleme: [...current, ...added] });
 }
 
 /** Yeni özel bölümü kaynağın mevcut atama hedeflerine ekler. */

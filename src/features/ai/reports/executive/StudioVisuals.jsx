@@ -5,7 +5,7 @@ import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
 import { wordDiff } from '../../../../domain/ai/report/reportRichText.js';
 import { appZoom } from '../../../../lib/zoom.js';
-import { claimPhraseRange } from './richTextEditor.js';
+import { claimFlagLayout, claimFlagsByBlock } from './richTextEditor.js';
 import { formatApprovalTime } from './studioModel.js';
 
 /**
@@ -123,7 +123,7 @@ export function HeptagonMotion({ phase = 0 }) {
 /** İşaretlenecek paragraflar: kararı bekleyen ya da korunan, özgün metni bilinen kayıtlar. */
 export function claimIssueFlags(issues) {
   return (issues ?? []).filter((issue) => issue.paragrafMetni && issue.durum !== 'duzenlendi')
-    .map((issue) => ({ kimlik: issue.kimlik, metin: issue.paragrafMetni, alinti: issue.alinti ?? null, durum: issue.durum, aciklama: issue.metin ?? null }));
+    .map((issue) => ({ kimlik: issue.kimlik, metin: issue.paragrafMetni, paragraf: issue.paragraf, alinti: issue.alinti ?? null, durum: issue.durum, aciklama: issue.metin ?? null }));
 }
 
 const ISSUE_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'İncelendi, korundu', duzenlendi: 'Metin düzenlendi' });
@@ -364,52 +364,56 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     onPointerLeave={(event) => { if (!findAnchor(issue.kimlik)?.contains(event.relatedTarget) && state?.via !== 'secim') hide(220); }} />, document.body);
 }
 
-/** İşaretli bloğun parçalarını ifade aralığında böler: aralıktaki metin işaretli kapsayıcıya alınır. */
-function flaggedRuns(runs, range, flag) {
-  if (!range) return <Runs runs={runs} />;
-  const before = [];
-  const inside = [];
-  const after = [];
+const blockText = (block) => block.parcalar.map((run) => run.metin).join('');
+
+/** Parçaların [from, to) aralığındaki kesiti (biçim korunur). */
+function sliceRuns(runs, from, to) {
+  const out = [];
   let cursor = 0;
   for (const run of runs) {
     const start = cursor;
-    const end = cursor + run.metin.length;
-    cursor = end;
-    const cut = (from, to) => ({ ...run, metin: run.metin.slice(Math.max(0, from - start), Math.max(0, to - start)) });
-    if (start < range.from) before.push(cut(start, Math.min(end, range.from)));
-    if (end > range.from && start < range.to) inside.push(cut(Math.max(start, range.from), Math.min(end, range.to)));
-    if (end > range.to) after.push(cut(Math.max(start, range.to), end));
+    cursor += run.metin.length;
+    if (cursor > from && start < to) out.push({ ...run, metin: run.metin.slice(Math.max(0, from - start), to - start) });
   }
-  return <>
-    <Runs runs={before.filter((run) => run.metin)} />
-    <span className={`ers-claim-phrase is-${flag.durum}`} data-ers-sorun-hedef={flag.kimlik}>
-      <Runs runs={inside.filter((run) => run.metin)} />
-    </span>
-    <Runs runs={after.filter((run) => run.metin)} />
-  </>;
+  return out;
+}
+
+/**
+ * İşaretli bloğun parçalarını ifade aralıklarında böler: her aralık kendi kaydının hedef kapsayıcısına alınır. İç içe ya da
+ * kesişen aralıklarda en geniş kapsayıcı dışta kalır; imleç en dar (en belirli) kaydı gösterir.
+ */
+function flaggedRuns(runs, ranges) {
+  if (!ranges.length) return <Runs runs={runs} />;
+  const total = runs.reduce((sum, run) => sum + run.metin.length, 0);
+  const cuts = [...new Set([0, total, ...ranges.flatMap((range) => [range.from, range.to])])].sort((a, b) => a - b);
+  const parts = [];
+  for (let position = 1; position < cuts.length; position += 1) {
+    const from = cuts[position - 1];
+    const to = cuts[position];
+    const covering = ranges.filter((range) => range.from <= from && range.to >= to).sort((a, b) => (a.to - a.from) - (b.to - b.from));
+    let node = <Runs runs={sliceRuns(runs, from, to)} />;
+    for (const { flag } of covering) node = <span className={`ers-claim-phrase is-${flag.durum}`} data-ers-sorun-hedef={flag.kimlik}>{node}</span>;
+    parts.push(<React.Fragment key={from}>{node}</React.Fragment>);
+  }
+  return parts;
 }
 
 /** Zengin metin bloklarının salt okunur gösterimi (inceleme, karşılaştırma, salt okunur taslak). */
 export function RichBlocks({ blocks = [], className = '', flags = null }) {
   const out = [];
   let index = 0;
-  // İşaretli iddia paragrafları: sunucunun bildirdiği özgün metinle birebir aynı ilk blok işaretlenir (yalnızca görünüm).
-  const pending = [...(flags ?? [])];
-  const flagFor = (block) => {
-    if (!pending.length) return null;
-    const raw = block.parcalar.map((run) => run.metin).join('');
-    const text = raw.normalize('NFC');
-    const position = pending.findIndex((flag) => flag.metin.normalize('NFC') === text);
-    if (position < 0) return null;
-    const [flag] = pending.splice(position, 1);
-    return { flag, range: raw === text ? claimPhraseRange(raw, flag.alinti) : null };
-  };
-  const paragraph = (key, block) => {
-    const found = flagFor(block);
-    if (!found) return <p key={key}><Runs runs={block.parcalar} /></p>;
-    const { flag, range } = found;
-    return <p key={key} className={`ers-claim-flag is-${flag.durum}${range ? '' : ' is-whole'}`} data-ers-sorun={flag.kimlik}
-      {...(range ? {} : { 'data-ers-sorun-hedef': flag.kimlik })}>{flaggedRuns(block.parcalar, range, flag)}</p>;
+  // İşaretli iddia paragrafları: sunucunun bildirdiği özgün metinle birebir aynı blok; aynı metinli bloklarda kaydın
+  // paragraf sırası önceliklidir. Aynı paragraftaki her kayıt kendi hedefini taşır (yalnızca görünüm).
+  const flagged = flags?.length
+    ? claimFlagsByBlock(blocks.map((block) => (block.tur === 'alt_baslik' ? null : blockText(block).normalize('NFC'))), flags)
+    : null;
+  const paragraph = (key, block, blockIndex) => {
+    const group = flagged?.get(blockIndex);
+    if (!group) return <p key={key}><Runs runs={block.parcalar} /></p>;
+    const raw = blockText(block);
+    const { durum, whole, ranges } = claimFlagLayout(raw, group, raw === raw.normalize('NFC'));
+    return <p key={key} className={`ers-claim-flag is-${durum}${whole ? ' is-whole' : ''}`} data-ers-sorun={group.map((flag) => flag.kimlik).join(' ')}
+      {...(whole ? { 'data-ers-sorun-hedef': whole.kimlik } : {})}>{flaggedRuns(block.parcalar, ranges)}</p>;
   };
   while (index < blocks.length) {
     const block = blocks[index];
@@ -419,13 +423,13 @@ export function RichBlocks({ blocks = [], className = '', flags = null }) {
       while (index < blocks.length && blocks[index].tur === block.tur) { items.push(blocks[index]); index += 1; }
       const Tag = block.tur === 'madde' ? 'ul' : 'ol';
       out.push(<Tag key={`l${start}`} className={`ers-list ${block.tur === 'madde' ? 'ers-list-bullet' : 'ers-list-ordered'}`}>
-        {items.map((item, itemIndex) => <li key={itemIndex}>{paragraph(itemIndex, item)}</li>)}
+        {items.map((item, itemIndex) => <li key={itemIndex}>{paragraph(itemIndex, item, start + itemIndex)}</li>)}
       </Tag>);
       continue;
     }
     out.push(block.tur === 'alt_baslik'
       ? <h5 key={index} className="ers-subheading"><Runs runs={block.parcalar} /></h5>
-      : paragraph(index, block));
+      : paragraph(index, block, index));
     index += 1;
   }
   return <div className={`ers-prose ${className}`}>{out}</div>;

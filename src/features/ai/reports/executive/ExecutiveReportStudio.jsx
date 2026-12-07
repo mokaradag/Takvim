@@ -31,7 +31,7 @@ import {
   studioSourceRequest,
   studioSourcesDiffer
 } from './studioModel.js';
-import { staleSourceMappings, structureSourceAvailability } from './studioStructureModel.js';
+import { staleSourceMappings, structureInput, structureSourceAvailability, withSourceMapping } from './studioStructureModel.js';
 import { StudioConfigure } from './StudioConfigure.jsx';
 import { StudioGenerating } from './StudioGenerating.jsx';
 import { StudioReview } from './StudioReview.jsx';
@@ -216,6 +216,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const uncertainSave = useRef(null);
   const configEdited = useRef(false);
   const structureEdited = useRef(false);
+  // Yerleşim kararı (rapor dışı bırakma, bölüme atama) yöneticice açıkça değiştirilen kaynaklar; yapıdan ayrı izlenir.
+  const placementDecided = useRef(new Set());
+  // Yapılandırma bu açılışta hatırlanan yerleşimle mi başladı (kararlar o zaman yapılandırmada zaten vardır)?
+  const placementSeeded = useRef(rememberedPlacement?.owner === owner);
   const sourcesEdited = useRef(false);
   const sourceSelectionEdited = useRef(false);
   const draftRef = useRef(null);
@@ -481,6 +485,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (recovered) {
       configEdited.current = false;
       structureEdited.current = false;
+      placementDecided.current = new Set();
+      placementSeeded.current = false;
       sourcesEdited.current = false;
       sourceSelectionEdited.current = false;
       if (rememberedPlacement?.owner === owner) rememberedPlacement = null;
@@ -494,6 +500,20 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         const base = keepEdits ? current : saved;
         return { ...base, yapi: placement.yapi, yazim: { ...base.yazim, kapali_bolumler: placement.closed } };
       });
+    } else if (!placementSeeded.current) {
+      // Yapılandırma varsayılandan başladı ve taslak okunurken yapı (yaklaşım, başlık) düzenlendi: yöneticinin açıkça karar
+      // vermediği kaynakların kayıtlı yerleşim kararları ve oturumu yine de geri yüklenir; rapor dışı bırakılan belge
+      // sessizce otomatik yerleşime düşmez. (Hatırlanan yerleşimle başlayan yapılandırma kararları zaten taşır.)
+      const mapping = (structureInput(incoming.yapilandirma).kaynak_esleme ?? []).filter((entry) => !placementDecided.current.has(entry.kaynak));
+      if (mapping.length) {
+        const session = incoming.yerlesimOturumu ?? incoming.kaynaklar?.oturum ?? null;
+        setPlacementSession((current) => current ?? session);
+        setConfig((current) => withSourceMapping(current, mapping));
+        if (rememberedPlacement?.owner === owner) {
+          rememberedPlacement = { ...rememberedPlacement, session: rememberedPlacement.session ?? session,
+            yapi: withSourceMapping({ yapi: rememberedPlacement.yapi }, mapping).yapi };
+        }
+      }
     }
     if (recovery) {
       installDoc(recovery.document);
@@ -920,6 +940,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     }
     configEdited.current = false;
     structureEdited.current = false;
+    placementDecided.current = new Set();
+    placementSeeded.current = false;
     sourcesEdited.current = false;
     sourceSelectionEdited.current = false;
     if (rememberedPlacement?.owner === owner) rememberedPlacement = null;
@@ -1225,6 +1247,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     }
     configEdited.current = true;
     if (config.yapi !== next.yapi || config.yazim.kapali_bolumler !== next.yazim.kapali_bolumler) structureEdited.current = true;
+    const decisions = (value) => new Map((structureInput(value).kaynak_esleme ?? []).map((entry) => [entry.kaynak, JSON.stringify(entry)]));
+    const [before, after] = [decisions(config), decisions(next)];
+    for (const id of new Set([...before.keys(), ...after.keys()])) if (before.get(id) !== after.get(id)) placementDecided.current.add(id);
     const hadDocumentPlacement = staleSourceMappings(config, ['Y0']).length > 0;
     const hasDocumentPlacement = staleSourceMappings(next, ['Y0']).length > 0;
     const nextSession = hasDocumentPlacement ? (hadDocumentPlacement ? placementSession : sourcesRef.current.oturum) : null;

@@ -244,6 +244,62 @@ test('geciken taslak okuması düzenlenmeye başlanan yapılandırmaya eski kayn
   });
 });
 
+test('taslak okunurken yaklaşım seçilse de kayıtlı kaynak dışlaması ve yerleşim oturumu geri yüklenir', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const excluded = [{ kaynak: 'Y1', karar: 'haric' }];
+    const taslak = { ...initial, yapilandirma: { ...initial.yapilandirma, yapi: { kip: 'akilli', yaklasim: null, kaynak_esleme: excluded } },
+      yerlesimOturumu: TEST_SOURCE_SESSION, kaynaklar: { oturum: TEST_SOURCE_SESSION, ekBilgi: false, belgeler: [{ kimlik: 'Y1' }] } };
+    const reading = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    const studio = studioClient(t, 'geciken-yerlesim-karari', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse();
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      reading.resolve();
+      return delayed.promise;
+    });
+    await reading.promise;
+    const form = studio.get('onGenerate');
+    await form.onChange({ ...form.config, yapi: { kip: 'akilli', yaklasim: 'faaliyet' } });
+    delayed.resolve(Response.json({ taslak }));
+    await setImmediate();
+    const current = studio.get('onGenerate');
+    assert.deepEqual(current.config.yapi, { kip: 'akilli', yaklasim: 'faaliyet', kaynak_esleme: excluded }, 'yaklaşım korunur, dışlama geri gelir');
+    assert.equal(current.placementSession, TEST_SOURCE_SESSION);
+  });
+});
+
+test('taslak okunurken açıkça karar verilen kaynağın kayıtlı yerleşim kararı geri yüklenmez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const taslak = { ...initial, yapilandirma: { ...initial.yapilandirma, yapi: { kip: 'akilli', yaklasim: null, kaynak_esleme: [
+      { kaynak: 'Y1', karar: 'haric' }, { kaynak: 'Y2', karar: 'haric' }
+    ] } }, yerlesimOturumu: TEST_SOURCE_SESSION, kaynaklar: { oturum: TEST_SOURCE_SESSION, ekBilgi: false, belgeler: [{ kimlik: 'Y1' }, { kimlik: 'Y2' }] } };
+    const reading = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    const studio = studioClient(t, 'geciken-acik-yerlesim-karari', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse(['Y1', 'Y2']);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      reading.resolve();
+      return delayed.promise;
+    });
+    await reading.promise;
+    // Yönetici Y1'i önce dışlar, sonra otomatik yerleşime döndürür: Y1 için açık karar verilmiştir.
+    let form = studio.get('onGenerate');
+    await form.onChange({ ...form.config, yapi: { kip: 'akilli', yaklasim: 'faaliyet', kaynak_esleme: [{ kaynak: 'Y1', karar: 'haric' }] } });
+    form = studio.get('onGenerate');
+    await form.onChange({ ...form.config, yapi: { kip: 'akilli', yaklasim: 'faaliyet' } });
+    delayed.resolve(Response.json({ taslak }));
+    await setImmediate();
+    assert.deepEqual(studio.get('onGenerate').config.yapi, { kip: 'akilli', yaklasim: 'faaliyet', kaynak_esleme: [{ kaynak: 'Y2', karar: 'haric' }] },
+      'yalnızca karar verilmeyen Y2 geri gelir');
+  });
+});
+
 test('yeniden açılan notlu taslak ancak kullanıcı ek bilgiyi çıkarmayı kabul ederse yeniden üretilir', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
     const sourceDeps = { ...deps, sourcesFlag: () => true };

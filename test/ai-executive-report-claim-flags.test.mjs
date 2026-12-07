@@ -390,6 +390,34 @@ test('işaret-B3 düzenleme kararı: işaretli blok değişince kayıt kapanır;
   });
 });
 
+test('işaret-B3b düzeltme ölçütü: biçim değişikliği kaydı kapatmaz; paragrafı belirsiz kayıt bölüm düzenlemesiyle kapanmaz', async () => {
+  // Altıncı hatalı kayıt var olan bölümü, ama olmayan bir paragrafı gösterir: konum bölüm düzeyinde kalır (paragraf: null).
+  const gateway = flawedGateway((draft) => {
+    const [lead] = draft.bolumler;
+    draft.iddialar.push({ bolum: lead.kimlik, paragraf: 99, alinti: 'tedarik takvimi ikinci kez', sinif: 'nesnel_olgu', kanitlar: [lead.paragraflar[0].kanitlar[0]] });
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    let view = await generate(deps);
+    const editAndRead = async (mutate) => {
+      await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge: edited(view, mutate) } });
+      view = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+      return view;
+    };
+    const s6 = view.sorunluIddialar.find((issue) => issue.kimlik === 'S6');
+    assert.deepEqual({ bolum: s6.bolum, paragraf: s6.paragraf, durum: s6.durum }, { bolum: view.belge.bolumler[0].kimlik, paragraf: null, durum: 'acik' });
+    // İşaretli paragraf kalın yapılır ve maddeye çevrilir: düz metni aynıdır, kayıt açık kalır.
+    let current = await editAndRead((doc) => { doc.bolumler[0].bloklar[1] = { tur: 'madde', parcalar: [{ metin: SECOND, kalin: true }] }; });
+    assert.equal(current.bolumler.find((section) => section.kimlik === current.belge.bolumler[0].kimlik).duzenlendi, true, 'bölüm düzenlenmiş sayılır');
+    assert.equal(issueStates(current).S2, 'acik', 'yalnızca biçim değişti');
+    assert.equal(issueStates(current).S6, 'acik', 'paragrafı belirsiz kayıt bölüm düzenlemesiyle kapanmaz');
+    current = await editAndRead((doc) => { doc.bolumler[0].bloklar[0].parcalar = [{ metin: 'Yönetici ilk paragrafı yeniden yazdı.' }]; });
+    assert.equal(issueStates(current).S6, 'acik');
+    // Paragrafı belirsiz kayıt yalnızca yöneticinin açık kararıyla kapanır.
+    const kept = await decide(deps, current, [{ kimlik: 'S6', korundu: true }]);
+    assert.equal(issueStates(kept).S6, 'korundu');
+  });
+});
+
 test('işaret-B4 “İnceledim, kalsın”: karar inceleme sürümüne bağlıdır; geçersiz, yinelenen ve bilinmeyen karar reddedilir', async () => {
   await withStudioStack({ gateway: flawedGateway() }, async ({ deps }) => {
     const view = await generate(deps);
@@ -557,6 +585,53 @@ test('işaret-B11 düzenleyici: işaret yalnızca görünüm süslemesidir; belg
     assert.deepEqual(phrases(), []);
     editorModule.setFlaggedBlocks(view, []);
     assert.deepEqual(flagged(), []);
+  } finally {
+    view?.destroy();
+    window.close();
+    delete globalThis.getComputedStyle;
+    delete globalThis.window;
+    delete globalThis.document;
+  }
+});
+
+test('işaret-B12 düzenleyici: aynı metinli bloklarda kaydın paragrafı esas alınır; aynı paragraftaki her kaydın ayrı hedefi olur', async () => {
+  const { JSDOM } = await import('jsdom');
+  const editorModule = await import('../src/features/ai/reports/executive/richTextEditor.js');
+  // Dağıtım kuralı: paragraf sırasındaki blok aynı metni taşıyorsa o; değiştiyse aynı metinli ilk blok; başlık (null) eşleşmez.
+  const placed = (texts, flags) => [...editorModule.claimFlagsByBlock(texts, flags)].map(([index, group]) => [index, group.map((flag) => flag.kimlik)]);
+  assert.deepEqual(placed(['a', 'b', 'a'], [{ kimlik: 'S1', metin: 'a', paragraf: 3 }]), [[2, ['S1']]]);
+  assert.deepEqual(placed(['a', 'b', 'c'], [{ kimlik: 'S1', metin: 'a', paragraf: 3 }]), [[0, ['S1']]]);
+  assert.deepEqual(placed([null, 'a'], [{ kimlik: 'S1', metin: 'a', paragraf: 1 }]), [[1, ['S1']]]);
+  assert.deepEqual(placed(['a'], [{ kimlik: 'S1', metin: 'a' }, { kimlik: 'S2', metin: 'a' }, { kimlik: 'S3', metin: '' }]), [[0, ['S1', 'S2']]]);
+
+  const { window } = new JSDOM('<div id="editor" style="white-space: pre-wrap"></div>');
+  globalThis.window = window;
+  globalThis.document = window.document;
+  globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+  let view;
+  try {
+    const blocks = [
+      { tur: 'paragraf', parcalar: [{ metin: 'Birinci paragraf.' }] },
+      { tur: 'paragraf', parcalar: [{ metin: SECOND }] },
+      { tur: 'paragraf', parcalar: [{ metin: SECOND }] }
+    ];
+    view = editorModule.createSectionEditor(window.document.querySelector('#editor'), { blocks, label: 'Rapor', editable: () => true });
+    editorModule.setFlaggedBlocks(view, [
+      { kimlik: 'S1', metin: SECOND, paragraf: 3, alinti: 'tedarik takvimi', durum: 'acik' },
+      { kimlik: 'S2', metin: SECOND, paragraf: 3, alinti: 'ikinci kez', durum: 'acik' },
+      { kimlik: 'S3', metin: SECOND, paragraf: 3, durum: 'korundu' },
+      { kimlik: 'S4', metin: SECOND, paragraf: 3, durum: 'acik' }
+    ]);
+    const paragraphs = [...window.document.querySelectorAll('#editor p')];
+    assert.equal(paragraphs[1].className, '', 'aynı metinli önceki paragraf işaretlenmez');
+    assert.equal(paragraphs[2].dataset.ersSorun, 'S1 S2 S3 S4');
+    assert.equal(paragraphs[2].className, 'ers-claim-flag is-acik is-whole');
+    const targets = (id) => [...window.document.querySelectorAll(`[data-ers-sorun-hedef="${id}"]`)];
+    assert.equal(targets('S1').map((node) => node.textContent).join(''), 'tedarik takvimi');
+    assert.equal(targets('S2').map((node) => node.textContent).join(''), 'ikinci kez');
+    assert.deepEqual(targets('S3'), [paragraphs[2]], 'alıntısız ilk kayıt paragrafın kendisini hedefler');
+    assert.equal(targets('S4').map((node) => node.textContent).join(''), SECOND, 'sonraki alıntısız kayıt bütün metni kapsayan ayrı hedef alır');
+    assert.ok(targets('S4').every((node) => node.tagName === 'SPAN' && node !== paragraphs[2]));
   } finally {
     view?.destroy();
     window.close();

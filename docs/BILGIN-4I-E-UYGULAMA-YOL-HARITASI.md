@@ -350,6 +350,11 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - `StudioStructure.jsx` (saf model `studioStructureModel.js`, metin düzenleme yardımcısı `studioTextEdit.js`); Yapılandır
   adımında `StudioConfigure.jsx` ve `StudioSources.jsx` ile bütünleşir.
 - Kip değişiminde kaybolacak tercihler önceden bildirilir.
+- Kayıtlı taslak okunurken yaklaşım ya da başlık değiştirilirse, yöneticinin açıkça karar vermediği kaynakların kayıtlı
+  yerleşim kararları (rapor dışı bırakma, bölüme atama) ve yerleşim oturumu yine geri yüklenir. Dışlanan belge sessizce
+  otomatik yerleşime düşmez. Güncel yapıya uymayan atama doğrulamada açıkça bildirilir ve üretimi engeller.
+- Kapatılan bölümün varsayılan (kurumsal ya da yaklaşım) başlığı başlık çakışmasına sayılmaz. Bu kural varsayılan ve açık
+  bölüm listesinde aynıdır. Yöneticinin kapalı bölüme yazdığı başlık ise geçerli olmalıdır.
 - Kaynak atanmış bölüm kaldırılmadan ya da kapatılmadan önce yönetici kaynakların ne olacağını seçer.
 - Kaldırılmış kaynağa bağlı eşleme işaretlenir ve gönderilmez. Hata, ilgili alana odaklanır.
 
@@ -370,7 +375,9 @@ kararı olmadan onay verilemez.
 - **Açıklama:** her işaretin nedeni sabit bir Türkçe metindir (`reportClaimIssueText`); model metnini yansıtmaz. Alıntı
   yalnızca sınır içinde, iyi biçimli ve denetim karakteri içermiyorsa gösterilir.
 - **Yönetici kararı ve onay kapısı:**
-  - Durumlar: `acik`, `duzenlendi` (işaretli paragraf değişti ya da kaldırıldı; dizgi eşitliğiyle), `korundu`.
+  - Durumlar: `acik`, `duzenlendi` (işaretli paragrafın düz metni bölümde artık yok ya da öne çıkan tespit değişti;
+    dizgi eşitliğiyle), `korundu`. Yalnızca biçim değişikliği (kalın, maddeye çevirme) kaydı kapatmaz. Bölümü bilinen
+    ama paragrafı belirsiz kayıt bölümdeki düzenlemeyle kapanmaz; yalnızca "İnceledim, kalsın" kararıyla kapanır.
   - "İnceledim, kalsın" kararı mevcut kaydetme isteğinin `sorunKararlari` alanıyla gider. Alan inceleme sürümünü
     doğrular, içerik sürümünü değiştirmez. Kararın geri alınması onayı düşürür.
   - Açık işaret kaldıkça onay `STUDIO_CLAIMS_UNRESOLVED` (409) ile reddedilir.
@@ -384,6 +391,10 @@ kararı olmadan onay verilemez.
     karttadır.
   - Kart yakınlaştırmaya duyarlı yerleşir; Esc ile kapanır; `role="dialog"` ve `aria-description` taşır.
   - Bölüm başında numaralı işaret listesi bulunur. İncele adımı ve son onay listesi açık işaretleri sayar.
+  - İşaret, kaydın paragraf sırasındaki bloğa düşer; aynı metinli birden çok paragrafta yanlış paragraf işaretlenmez.
+    Aynı paragraftaki her kayıt kendi alt çizgisini ve kartını taşır. İncelemede öne çıkan tespitteki kayıt da metinde
+    işaretlenir; paragrafı belirsiz kayıtta "Metinde göster" bölüm metnini görünür kılar. Metni boşaltılan, incelenmeyecek
+    bölümün kaydı İncele adımında rapor düzeyindeki listede görünür ve karar verilebilir.
 - **Word ve gizlilik:** işaretler yalnızca Stüdyoda görünür. Word belgesine, özelliklerine ve günlüğe yazılmaz. Günlükte
   yalnızca işaret sayısı (`sorunluIddiaSayisi`) bulunur.
 - **Yeni yüzey yok:** yeni uç, bağımlılık, geçiş ya da bayrak eklenmedi.
@@ -553,7 +564,7 @@ varken ilerlenmez.
 | Artım | Mühendislik | Belirlenimci doğrulama | Canlı model | Görsel kabul | Üretim kabulü |
 | --- | --- | --- | --- | --- | --- |
 | 4I-E1 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`) | **Tamam**: 4 yeni sınama dosyası (sözleşme, çıkarım, yaşam döngüsü, Stüdyo bütünleşmesi), tam paket, lint, derleme | **Yalnızca vekil gözlemi** (aşağıda); kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ile (aşağıda) | **Yapılmadı** |
-| 4I-E2 — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; iddia kaydı işaretleme 19 sınama ve Stüdyo kartı DOM sınaması; tam paket 8.402/8.402, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; işaretleme sonrası aynı ham yanıtların yeniden oynatılmasında 8/8 kullanılabilir taslak (5'i yönetici kararıyla); yeni model çağrısı yok; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
+| 4I-E2 — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; iddia kaydı işaretleme 21 sınama ve Stüdyo kartı DOM sınamaları; tam paket 8.407/8.407, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; işaretleme sonrası aynı ham yanıtların yeniden oynatılmasında 8/8 kullanılabilir taslak (5'i yönetici kararıyla); yeni model çağrısı yok; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
 | 4I-E3 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 | 4I-E4 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 
@@ -660,6 +671,10 @@ model, efor ya da istem değişmedi.
   betiğinin zamanlamasındandı ve betikte düzeltildi. İşaret senaryolarının ekran görüntüleri incelendi. Karar anının
   ham ISO biçiminde görünmesi ve İncele menüsündeki "İşaretli ifade" etiketinin dar sütuna kayması düzeltildi;
   ardından `yapi` kümesi yeniden 16/16 geçti.
+- **İnceleme düzeltmeleri sonrası `yapi`:** kapalı bölüm başlık kuralı ilk hâliyle `gecersiz-baslik` senaryosunu
+  düşürdü (kapalı bölüme yazılmış ayrılmış başlık üretimi engellemeliydi). Kural yalnızca varsayılan başlıkla
+  sınırlandı; küme yeniden 16/16 geçti. Aynı paragraftaki iki işaret ve İncele adımında öne çıkan tespit işareti, depoya
+  alınmayan geçici bir senaryoyla tarayıcıda ayrıca görüntülendi.
 - **İşaretleme sonrası `davranislar`:** güncel dalda küme 84 senaryodur; tam koşuda 82/84 geçti. Düşen iki senaryo
   Stüdyo dışındadır (`proje-secimi-kisa`, `takvim-gunu-419`) ve tek başına üç kez ardışık geçti. Bunlar yük altındaki
   zamanlama kararsızlığı olarak kaydedildi; bu değişiklikle ilişkileri görülmedi.

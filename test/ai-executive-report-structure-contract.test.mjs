@@ -250,6 +250,15 @@ test('doğrulama: başlık ve amaç biçim, uzunluk ve teknik eşdeğerlik kural
   }
   rejects(ozel(withCustom({ kimlik: 'ozel_1', baslik: 'Genel Sonuç ve Değerlendirme' })), 'STRUCTURE_HEADING_DUPLICATE', '$.yapi.bolumler[6].baslik');
   rejects(ozel(canonicalSections({ riskler: { baslik: 'Yönetici değerlendirmesi' } })), 'STRUCTURE_HEADING_DUPLICATE', '$.yapi.bolumler[3].baslik');
+  // Kapatılan bölümün varsayılan başlığı raporda görünmez: açık bölüm listesinde de çakışmaya sayılmaz. Kurumsal stil Riskler'e
+  // faaliyet başlığını verdiğinde bölüm açıkken çakışma reddedilir, kapalıyken yapı geçerlidir (varsayılan listeyle aynı kural).
+  const styled = { scopeType: 'birim', headings: { ...REPORT_STRUCTURE_DEFAULT_HEADINGS, riskler: 'Birim Faaliyetleri ve İlerleme' } };
+  const activityLayout = { kip: 'ozel', yaklasim: 'faaliyet', bolumler: withCustom({ kimlik: 'ozel_1', baslik: 'Bütçe Durumu' }) };
+  rejects(activityLayout, 'STRUCTURE_HEADING_DUPLICATE', '$.yapi.bolumler[3].baslik', styled);
+  assert.ok(validateReportStructure(activityLayout, { ...styled, closedSections: ['riskler'] }));
+  assert.ok(validateReportStructure({ kip: 'akilli', yaklasim: 'faaliyet' }, { ...styled, closedSections: ['riskler'] }));
+  // Yöneticinin yazdığı başlık ise bölüm kapalıyken de geçerli olmalıdır.
+  rejects(ozel(canonicalSections({ riskler: { baslik: 'Yönetici değerlendirmesi' } })), 'STRUCTURE_HEADING_DUPLICATE', '$.yapi.bolumler[3].baslik', { closedSections: ['riskler'] });
   // Varsayılan başlık yaklaşıma göre değişir: faaliyet odaklı birim raporunda çakışma bu başlıkladır.
   rejects({ kip: 'ozel', yaklasim: 'faaliyet', bolumler: withCustom({ kimlik: 'ozel_1', baslik: 'Birim Faaliyetleri ve İlerleme' }) },
     'STRUCTURE_HEADING_DUPLICATE', '$.yapi.bolumler[5].baslik', { scopeType: 'birim' });
@@ -813,6 +822,16 @@ test('istemci modeli: kaynak kararı, bölüm kaldırma ve kapatma açık karar 
   assert.deepEqual(smart.yapi, { kip: 'akilli', yaklasim: null, kaynak_esleme: [{ kaynak: 'Y2', karar: 'haric' }] });
   assert.equal(structureModel.modeChangeLoses(smart), false);
   assert.equal(structureModel.modeChangeLoses(structureModel.setStructureMode(clientConfig(undefined), 'ozel')), false);
+  // Kayıtlı yerleşim kararlarını geri ekleme: güncel kararlı kaynağa dokunulmaz; atama gerekiyorsa özel kipe geçer;
+  // hedefi güncel yapıda olmayan atama sessizce düşmez, doğrulamada açıkça reddedilir.
+  const approach = clientConfig({ kip: 'akilli', yaklasim: 'faaliyet', kaynak_esleme: [{ kaynak: 'Y1', karar: 'haric' }] });
+  const restored = structureModel.withSourceMapping(approach, [{ kaynak: 'Y1', karar: 'ata', bolumler: ['riskler'] }, { kaynak: 'Y2', karar: 'haric' }]);
+  assert.deepEqual(restored.yapi, { kip: 'akilli', yaklasim: 'faaliyet', kaynak_esleme: [{ kaynak: 'Y1', karar: 'haric' }, { kaynak: 'Y2', karar: 'haric' }] });
+  assert.equal(structureModel.withSourceMapping(approach, [{ kaynak: 'Y1', karar: 'haric' }]), approach, 'eklenecek karar yoksa yapılandırma aynen döner');
+  const assigned = structureModel.withSourceMapping(approach, [{ kaynak: 'Y3', karar: 'ata', bolumler: ['ozel_1'] }]);
+  assert.equal(assigned.yapi.kip, 'ozel');
+  assert.deepEqual(structureModel.sourceDecision(assigned, 'Y3'), { karar: 'ata', bolumler: ['ozel_1'] });
+  assert.equal(clientModel.preflightStudioConfig(assigned, { now: NOW }).path, '$.yapi.kaynak_esleme[1].bolumler[0]');
 });
 
 test('istemci modeli: satırlar çakışmayı her iki tarafta, eskimiş yerleşimi ve hata hedefini gösterir', () => {
@@ -823,6 +842,12 @@ test('istemci modeli: satırlar çakışmayı her iki tarafta, eskimiş yerleşi
   });
   const rows = structureModel.structureRows(config, 'ekip');
   assert.deepEqual(rows.filter((row) => row.cakisan).map((row) => row.kimlik), ['ozel_1', 'ozel_2', 'genel_sonuc']);
+  // Doğrulayıcıyla aynı kural: kapatılan bölümün varsayılan başlığı çakışma sayılmaz, yazılmış başlığı sayılır.
+  const styledHeadings = { headings: { ...REPORT_STRUCTURE_DEFAULT_HEADINGS, riskler: 'Birim Faaliyetleri ve İlerleme' } };
+  const conflicts = (value, scope, headings) => structureModel.structureRows(value, scope, headings).filter((row) => row.cakisan).map((row) => row.kimlik);
+  assert.deepEqual(conflicts(clientConfig({ kip: 'akilli', yaklasim: 'faaliyet' }), 'birim', styledHeadings), ['faaliyetler', 'riskler']);
+  assert.deepEqual(conflicts(clientConfig({ kip: 'akilli', yaklasim: 'faaliyet' }, ['riskler']), 'birim', styledHeadings), []);
+  assert.deepEqual(conflicts(clientConfig({ kip: 'ozel', bolumler: canonicalSections({ riskler: { baslik: 'Ekler' } }) }, ['riskler']), 'ekip'), ['riskler']);
   assert.equal(rows[0].sabit && !rows[0].yukari && !rows[0].asagi, true);
   assert.equal(rows[1].yukari, false, 'açılışın hemen altındaki bölüm yukarı taşınamaz');
   assert.equal(rows.at(-2).asagi, false, 'kapanışın hemen üstündeki bölüm aşağı taşınamaz');
