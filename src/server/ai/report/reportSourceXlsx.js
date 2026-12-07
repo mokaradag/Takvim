@@ -1,6 +1,6 @@
 import 'server-only';
-import { REPORT_SOURCE_LIMITS, splitReportSourceText } from '../../../domain/ai/report/reportSources.js';
-import { cleanExtractedText, codePointLength, renderSourceScript, ReportSourceError, splitLines } from './reportSourceErrors.js';
+import { REPORT_SOURCE_LIMITS } from '../../../domain/ai/report/reportSources.js';
+import { cleanExtractedText, codePointLength, renderSourceRuns, renderSourceSymbolFont, ReportSourceError, splitFramedSourceValue, splitLines } from './reportSourceErrors.js';
 import { attribute, OOXML_NS, parseSourceXml, readRelationships } from './reportSourceXml.js';
 import { findPart, readSourceZip, resolvePartTarget } from './reportSourceZip.js';
 
@@ -35,11 +35,15 @@ const DAY_SECONDS = 86400;
 const MONTH_FORMATS = ['numeric', '2-digit', 'short', 'long'].map((month) => new Intl.DateTimeFormat('tr-TR', { month, timeZone: 'UTC' }));
 const WEEKDAY_FORMATS = ['short', 'long'].map((weekday) => new Intl.DateTimeFormat('tr-TR', { weekday, timeZone: 'UTC' }));
 const ISO_CLOCK = '(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?';
-const ISO_CELL = new RegExp(`^(?:(\\d{4}-\\d{2}-\\d{2})(?:T(${ISO_CLOCK})(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)?)?|(${ISO_CLOCK}))$`, 'u');
+const ISO_CELL = new RegExp(`^(?:(\\d{4}-\\d{2}-\\d{2})(?:T(${ISO_CLOCK})(Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)?)?|(${ISO_CLOCK}))$`, 'u');
 const MAX_XLSX_COLUMNS = 16384;
 const MAX_XLSX_ROWS = 1048576;
 const FORMAT_LITERAL = '\uFFFC';
 const XLSX_EXTENSION = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+const RICH_DATA = 'http://schemas.microsoft.com/office/spreadsheetml/2017/richdata';
+const THAI_STANDARD = new Map([[67, '0%'], [68, '0.00%'], [75, 'hh:mm'], [76, 'hh:mm:ss'],
+  [78, 'mm:ss'], [79, '[h]:mm:ss'], [80, 'mm:ss.0']]);
+const THAI_CALENDAR = new Set([71, 72, 73, 74, 77, 81]);
 
 function unsigned(value) {
   return /^\+?\d+$/u.test(value?.trim() ?? '') ? Number(value) : NaN;
@@ -162,14 +166,17 @@ function classifyFormat(sections, value) {
     const literal = cleanExtractedText(parts.map(({ text }) => text).join(''));
     return tokens.replace(/[\s\uFFFC()+-]/gu, '') || !literal ? { unavailable: true } : { literal };
   }
-  const digits = /^0{2,21}$/u.test(numericPattern) ? numericPattern.length : null;
-  const mask = digits && parts.some((part) => part.literal && /[^\s%]/u.test(part.text)) ? parts : null;
+  const digits = /^0{1,21}$/u.test(numericPattern) ? numericPattern.length : null;
+  const displayed = /^[0#?,]+(?:\.([0#?]+))?,*$/u.exec(numericPattern);
+  const mask = digits && (digits > 1 || !label.endsWith(','))
+    && parts.some((part) => part.literal && /[^\s%]/u.test(part.text)) ? parts : null;
   const threshold = temporal ? null : /^(?:\s|\uFFFC)*([<>≤≥]=?)(?=\s|[0#?])/u.exec(tokens)?.[1]
     ?? (/^[<>≤≥]=?$/u.test(label) && parts[0]?.literal ? label : null);
   return {
     date, dayField, yearField, time: !elapsed && (hours || minutes || seconds), elapsed, month, hours, minutes, seconds,
     fraction: Math.min(6, (elapsed === 's' ? /\.(0+)/u : /s+\.(0+)/u).exec(tokens)?.[1].length ?? 0),
-    percent: tokens.includes('%'), literalPercent: literals.includes('%'), scaling: Math.min(scaling, 100), label, digits, mask, threshold
+    percent: tokens.includes('%'), literalPercent: literals.includes('%'), scaling: Math.min(scaling, 100), label, digits, mask, threshold,
+    displayDecimals: displayed ? (displayed[1]?.length ?? 0) : null
   };
 }
 
@@ -246,7 +253,7 @@ function formatSerial(serial, date1904, kind, clockFraction = serial - Math.floo
 function formatIsoCell(raw, date1904, styleKind) {
   const match = ISO_CELL.exec(raw);
   if (!match) return null;
-  const [, date, dateTime, timeOnly] = match;
+  const [, date, dateTime, zone, timeOnly] = match;
   const clock = dateTime ?? timeOnly;
   const time = clock?.split(':').map(Number);
   const fraction = time ? (time[0] * 3600 + time[1] * 60 + time[2]) / DAY_SECONDS : 0;
@@ -260,8 +267,11 @@ function formatIsoCell(raw, date1904, styleKind) {
   if (!date1904 && serial < 61) serial -= 1;
   serial += fraction;
   const kind = styleKind(serial);
-  if (kind.date || kind.time || kind.elapsed || kind.month) return formatSerial(serial, date1904, kind, fraction);
-  return date.split('-').reverse().join('.') + (dateTime ? ' ' + dateTime : '');
+  if (kind.date || kind.time || kind.elapsed || kind.month) {
+    const formatted = formatSerial(serial, date1904, kind, fraction);
+    return formatted && kind.time && zone ? formatted + ' ' + zone : formatted;
+  }
+  return date.split('-').reverse().join('.') + (dateTime ? ' ' + dateTime + (zone ? ' ' + zone : '') : '');
 }
 
 function formatNumber(raw, number, { percent, scaling, label, digits, mask, literalPercent, literal, threshold }) {
@@ -272,11 +282,11 @@ function formatNumber(raw, number, { percent, scaling, label, digits, mask, lite
   if (!zero && (Math.abs(exponent) > MAX_DECIMAL_EXPONENT || coefficient.length > MAX_DECIMAL_EXPONENT)) return null;
   const value = zero ? 0 : coefficient + 'e' + exponent;
   const suffix = (literalPercent && !percent ? '%' : '') + (label ? ' ' + label : '');
-  if (digits && !percent && !scaling && Number.isInteger(number)) {
-    const explicitSign = mask?.some((part) => !part.literal && /^\s*[-−]\s*0{2,21}/u.test(part.text));
+  if ((digits > 1 || mask) && !percent && !scaling && Number.isInteger(number)) {
+    const explicitSign = mask?.some((part) => !part.literal && /^\s*[-−]\s*0{1,21}/u.test(part.text));
     const maskedValue = explicitSign && number < 0 ? value.slice(1) : value;
     const formatted = new Intl.NumberFormat('tr-TR', { minimumIntegerDigits: digits, useGrouping: false }).format(maskedValue);
-    if (mask) return cleanExtractedText(mask.map((part) => part.literal ? part.text : part.text.replace(/0{2,21}/u, formatted)).join(''));
+    if (mask) return cleanExtractedText(mask.map((part) => part.literal ? part.text : part.text.replace(/0{1,21}/u, formatted)).join(''));
     return (threshold ?? '') + formatted + (label === threshold ? '' : suffix);
   }
   const formats = NUMBER_FORMATS[percent ? 'percent' : 'decimal'];
@@ -284,6 +294,15 @@ function formatNumber(raw, number, { percent, scaling, label, digits, mask, lite
   const formatted = formatter.format(value);
   if (threshold) return threshold + formatted + (label === threshold ? '' : suffix);
   return formatted + suffix;
+}
+
+function hasExtraPrecision(raw, { displayDecimals, scaling = 0, percent = false }) {
+  if (displayDecimals == null) return false;
+  const [mantissa, exponent = '0'] = raw.toLowerCase().split('e');
+  if (!/[1-9]/u.test(mantissa)) return false;
+  const fraction = mantissa.split('.')[1]?.length ?? 0;
+  const trailingZeros = /0+$/u.exec(mantissa.replace('.', ''))?.[0].length ?? 0;
+  return fraction - trailingZeros - Number(exponent) + scaling * 3 - (percent ? 2 : 0) > displayDecimals;
 }
 
 function decodeSpreadsheetString(text) {
@@ -294,7 +313,7 @@ function decodeSpreadsheetString(text) {
 async function readStyles(buffer, checkpoint) {
   const custom = new Map();
   const differential = [];
-  if (!buffer) return { formats: [0], strikes: [], custom, differential };
+  if (!buffer) return { formats: [0], fonts: [], custom, differential };
   const formats = { cellXfs: [], cellStyleXfs: [] };
   let group = null;
   let inDxf = false;
@@ -304,11 +323,9 @@ async function readStyles(buffer, checkpoint) {
     open(node) {
       if (!S.has(node.uri)) return;
       if (node.local === 'fonts') inFonts = true;
-      else if (inFonts && node.local === 'font') fonts.push(false);
-      else if (inFonts && node.local === 'strike' && fonts.length) {
-        const style = {};
-        readRichRunProperty(node, style);
-        fonts[fonts.length - 1] = style.strike;
+      else if (inFonts && node.local === 'font') fonts.push({});
+      else if (inFonts && fonts.length && (node.local === 'strike' || node.local === 'name')) {
+        readRichRunProperty(node, fonts.at(-1));
       } else if (node.local === 'dxf') {
         differential.push(false);
         inDxf = true;
@@ -340,26 +357,22 @@ async function readStyles(buffer, checkpoint) {
       const base = formats.cellStyleXfs[parent]?.id ?? 0;
       return inherit ? base : id ?? base;
     }) : [0],
-    strikes: formats.cellXfs.length ? formats.cellXfs.map(({ font, parent, inheritFont }) => {
+    fonts: formats.cellXfs.length ? formats.cellXfs.map(({ font, parent, inheritFont }) => {
       const base = formats.cellStyleXfs[parent]?.font ?? 0;
-      return Boolean(fonts[inheritFont ? base : font ?? base]);
-    }) : [Boolean(fonts[0])],
+      return fonts[inheritFont ? base : font ?? base];
+    }) : [fonts[0]],
     custom,
     differential
   };
 }
 
 function readRichRunProperty(node, run) {
+  if (node.local === 'name' || node.local === 'rFont') run.font = attribute(node, 'val', NO_NAMESPACE);
   if (node.local === 'vertAlign') run.script = attribute(node, 'val', NO_NAMESPACE);
   if (node.local === 'strike') {
     const value = attribute(node, 'val', NO_NAMESPACE)?.trim();
     run.strike = value == null || value === '1' || value === 'true';
   }
-}
-
-function renderRichRun(text, { script, strike }) {
-  const content = renderSourceScript(decodeSpreadsheetString(text), script);
-  return strike && content.trim() ? '[üstü çizili: ' + content + ']' : content;
 }
 
 async function readSharedStrings(buffer, checkpoint) {
@@ -380,12 +393,11 @@ async function readSharedStrings(buffer, checkpoint) {
     close(node) {
       if (!S.has(node.uri)) return;
       if (node.local === 'si') {
-        const text = cleanExtractedText(item.join(''), false, true);
-        strings.push(text.trim() ? text : '');
+        strings.push(item);
         item = null;
       } else if (node.local === 'rPh') phonetic -= 1;
       else if (node.local === 't' && segment !== null) {
-        item.push(renderRichRun(segment, run));
+        item.push({ ...run, text: decodeSpreadsheetString(segment) });
         segment = null;
       } else if (node.local === 'r') run = {};
     },
@@ -394,6 +406,48 @@ async function readSharedStrings(buffer, checkpoint) {
     }
   }, checkpoint);
   return strings;
+}
+
+async function readImageMetadata(metadata, values, structures, checkpoint) {
+  if (!metadata || !values || !structures) return new Set();
+  const types = [];
+  await parseSourceXml(structures, { open(node) {
+    if (node.uri === RICH_DATA && node.local === 's') types.push(attribute(node, 't', NO_NAMESPACE));
+  } }, checkpoint);
+  const images = [];
+  await parseSourceXml(values, { open(node) {
+    if (node.uri === RICH_DATA && node.local === 'rv') images.push(/^_(?:local|web)Image$/iu.test(types[unsigned(attribute(node, 's', NO_NAMESPACE))] ?? ''));
+  } }, checkpoint);
+  const metadataTypes = [];
+  const futures = [];
+  const result = new Set();
+  let container = null;
+  let futuresEnabled = false;
+  let block = 0;
+  await parseSourceXml(metadata, {
+    open(node) {
+      if (S.has(node.uri) && node.local === 'metadataType') metadataTypes.push(attribute(node, 'name', NO_NAMESPACE));
+      if (S.has(node.uri) && ['futureMetadata', 'valueMetadata'].includes(node.local)) {
+        container = node.local;
+        futuresEnabled = attribute(node, 'name', NO_NAMESPACE) === 'XLRICHVALUE';
+      }
+      if (S.has(node.uri) && node.local === 'bk') {
+        if (container === 'valueMetadata') block += 1;
+        if (container === 'futureMetadata' && futuresEnabled) futures.push(null);
+      }
+      if (container === 'futureMetadata' && futuresEnabled && node.uri === RICH_DATA && node.local === 'rvb' && futures.length) {
+        futures[futures.length - 1] = unsigned(attribute(node, 'i', NO_NAMESPACE));
+      }
+      if (container === 'valueMetadata' && S.has(node.uri) && node.local === 'rc'
+        && metadataTypes[unsigned(attribute(node, 't', NO_NAMESPACE)) - 1] === 'XLRICHVALUE') {
+        if (images[futures[unsigned(attribute(node, 'v', NO_NAMESPACE))]]) result.add(block);
+      }
+    },
+    close(node) {
+      if (S.has(node.uri) && node.local === container) container = null;
+    }
+  }, checkpoint);
+  return result;
 }
 
 function isSheetElement(node, local) {
@@ -442,6 +496,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   const sharedName = target(byType('/sharedStrings'));
   const stylesRelation = byType('/styles');
   const stylesName = target(stylesRelation);
+  const metadataNames = ['/sheetMetadata', '/rdRichValue', '/rdRichValueStructure'].map((suffix) => target(byType(suffix)));
   const hidden = sheets.filter((sheet) => sheet.state !== 'visible');
   const visible = sheets.filter((sheet) => sheet.state === 'visible').map((sheet) => {
     const relation = relations.get(sheet.rid);
@@ -450,7 +505,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
     return { ...sheet, part: isWorksheet ? target(relation) : null, auxiliary: /\/(?:chartsheet|dialogsheet)$/u.test(relation?.type ?? '') };
   });
   const sheetRels = (name) => name?.replace(/([^/]+)$/u, '_rels/$1.rels');
-  const wanted = new Set([sharedName, stylesName, ...visible.flatMap(({ part }) => [part, sheetRels(part)])]
+  const wanted = new Set([sharedName, stylesName, ...metadataNames, ...visible.flatMap(({ part }) => [part, sheetRels(part)])]
     .filter(Boolean).map((name) => name.toLowerCase()));
   const sheetCount = visible.filter((sheet) => !sheet.auxiliary).length;
   if (sheetCount > sheetsLeft) throw new ReportSourceError('SOURCE_SHEET_LIMIT', { sayfa: sheetCount, kalan: sheetsLeft });
@@ -463,6 +518,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   if (stylesRelation && !stylesPart) throw new ReportSourceError('SOURCE_CORRUPT');
   const styles = await readStyles(stylesPart, checkpoint);
   const strings = await readSharedStrings(part(sharedName), checkpoint);
+  const imageMetadata = await readImageMetadata(...metadataNames.map(part), checkpoint);
   const formatKind = new Map();
   const customFormatOf = (id) => {
     if (!formatKind.has(id)) {
@@ -477,12 +533,14 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
       const sections = customFormatOf(id);
       return sections ? classifyFormat(sections, value) : { unavailable: true };
     }
+    if (THAI_STANDARD.has(id)) return classifyFormat(formatSections(THAI_STANDARD.get(id)), value);
+    if (THAI_CALENDAR.has(id)) return { unavailable: true, calendar: true };
     if (id === 46) return { elapsed: 'h', minutes: true, seconds: true };
     if (id === 16) return { date: true, dayField: 'd', month: 3 };
     if (id === 17) return { date: true, month: 3, yearField: 'yy' };
     if (BUILTIN_TIME_FORMATS.has(id)) return { time: true, hours: id !== 45 && id !== 47, minutes: true, seconds: BUILTIN_SECONDS_FORMATS.has(id), fraction: id === 47 ? 1 : 0 };
     if (BUILTIN_DATE_FORMATS.has(id)) return { date: true, time: id === 22, hours: id === 22, minutes: id === 22 };
-    if (BUILTIN_PERCENT_FORMATS.has(id)) return { percent: true };
+    if (BUILTIN_PERCENT_FORMATS.has(id)) return { percent: true, displayDecimals: id === 9 ? 0 : 2 };
     if (LOCAL_CURRENCY_FORMATS.has(id)) return { unavailable: true };
     return {};
   };
@@ -496,6 +554,11 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   let conditional = false;
   let badDate = false;
   let unavailableFormat = false;
+  let precisionDiffers = false;
+  let skippedSymbols = false;
+  const renderCellRuns = (runs, font) => cleanExtractedText(renderSourceRuns(runs.map((run) => ({
+    ...run, text: renderSourceSymbolFont(run.text, run.font ?? font?.font, () => { skippedSymbols = true; })
+  }))), false, true);
   let ignoredVisuals = visible.some((sheet) => sheet.auxiliary);
   let ignoredHeaderFooter = false;
   let ignoredComments = false;
@@ -622,7 +685,8 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
             // Açık s=0 bile satır ve sütun biçimine göre önceliklidir.
             const style = explicitStyle === null ? (rowStyle ?? columnStyles?.[column] ?? 0) : unsigned(explicitStyle);
             if (!Number.isInteger(style) || style >= styles.formats.length) throw new ReportSourceError('SOURCE_CORRUPT');
-            cellNode = { node, row: rowNumber, column, type: attribute(node, 't', NO_NAMESPACE) ?? 'n', style, value: null, inline: [], formula: false, run: {} };
+            cellNode = { node, row: rowNumber, column, type: attribute(node, 't', NO_NAMESPACE) ?? 'n', style, value: null,
+              image: imageMetadata.has(unsigned(attribute(node, 'vm', NO_NAMESPACE))), inline: [], formula: false, run: {} };
             break;
           }
           case 'f':
@@ -645,6 +709,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
             break;
           case 'vertAlign':
           case 'strike':
+          case 'rFont':
             if (cellNode?.type === 'inlineStr' && isSheetElement(parent, 'rPr') && isSheetElement(grandparent, 'r')
               && isSheetElement(elements.at(-4), 'is') && elements.at(-5) === cellNode.node) {
               readRichRunProperty(node, cellNode.run);
@@ -719,23 +784,28 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
         if (!cellNode) return;
         if (node.local === 'r' && isSheetElement(elements.at(-1), 'is') && elements.at(-2) === cellNode.node) cellNode.run = {};
         if (textTarget === node) {
-          if (node.local === 't') cellNode.inline.push(renderRichRun(inlineText, cellNode.run));
+          if (node.local === 't') cellNode.inline.push({ ...cellNode.run, text: decodeSpreadsheetString(inlineText) });
           textTarget = null;
         }
         if (node !== cellNode.node) return;
         const cell = cellNode;
         cellNode = null;
         if (cell.formula || cell.inline.length || (cell.value !== null && cell.value !== '')) countCell();
+        if (cell.image && cell.type === 'e' && cell.value?.trim() === '#VALUE!') {
+          ignoredVisuals = true;
+          return;
+        }
+        const font = styles.fonts[cell.style];
         let text = null;
-        if (cell.type === 'inlineStr') text = cell.inline.join('');
-        else if (cell.type === 'str' && cell.value !== null) text = decodeSpreadsheetString(cell.value);
+        if (cell.type === 'inlineStr') text = renderCellRuns(cell.inline, font);
+        else if (cell.type === 'str' && cell.value !== null) text = renderCellRuns([{ text: decodeSpreadsheetString(cell.value) }], font);
         else if (cell.value?.trim()) {
           const raw = cell.value.trim();
           switch (cell.type) {
             case 's': {
               const index = unsigned(raw);
               if (!Number.isSafeInteger(index) || index < 0 || index >= strings.length) throw new ReportSourceError('SOURCE_CORRUPT');
-              text = strings[index];
+              text = renderCellRuns(strings[index], font);
               break;
             }
             case 'b':
@@ -756,11 +826,18 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
               if (!DECIMAL.test(raw) || !Number.isFinite(number)) throw new ReportSourceError('SOURCE_CORRUPT');
               const kind = kindOfStyle(cell.style, number);
               unavailableFormat ||= Boolean(kind.unavailable);
+              if (kind.calendar) {
+                text = '[takvim biçimi işlenmedi]';
+                break;
+              }
               if (kind.date || kind.time || kind.elapsed || kind.month) {
                 text = formatSerial(number, date1904, kind);
                 badDate ||= text === null;
               }
-              text ??= formatNumber(raw, number, kind);
+              if (text === null) {
+                precisionDiffers ||= hasExtraPrecision(raw, kind);
+                text = formatNumber(raw, number, kind);
+              }
               if (text === null) {
                 unavailableFormat = true;
                 text = raw;
@@ -790,7 +867,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
         let clean = cell.type === 's' ? text : cleanExtractedText(text, !textual, textual);
         if (!clean.trim()) return;
         includedHiddenRows ||= /^(?:1|true)$/u.test(attribute(activeRow, 'hidden', NO_NAMESPACE)?.trim());
-        if (styles.strikes[cell.style]) clean = '[üstü çizili: ' + clean + ']';
+        if (font?.strike) clean = '[üstü çizili: ' + clean + ']';
         const row = rows.get(cell.row);
         const quoted = /[|"\\\t\n]|^\s|\s$/u.test(clean);
         const value = quoted ? JSON.stringify(clean) : clean;
@@ -828,18 +905,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
           line = null;
           const column = columnLetters(cell.column) + '=';
           const limit = maxLength - label.length - column.length - codePointLength(suffix);
-          const fragments = [];
-          const isolate = (content) => {
-            const encoded = cell.quoted ? JSON.stringify(content) : content;
-            const encodedLength = codePointLength(encoded);
-            if (encodedLength <= limit) {
-              fragments.push(encoded);
-              return;
-            }
-            const overhead = encodedLength - codePointLength(content);
-            for (const fragment of splitReportSourceText(content, Math.max(Math.floor((limit - 2) / 2), limit - overhead))) isolate(fragment);
-          };
-          isolate(cell.content);
+          const fragments = splitFramedSourceValue(cell.content, limit, cell.quoted);
           for (const [index, fragment] of fragments.entries()) {
             budget.add(index === 0 ? label : label + column);
             if (index > 0 && cell.quoted) budget.add('""');
@@ -894,6 +960,8 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   if (conditional) warnings.push({ kod: 'xlsx_kosullu_bicim_islenmedi' });
   if (badDate) warnings.push({ kod: 'xlsx_tarih_bicimlenemedi' });
   if (unavailableFormat) warnings.push({ kod: 'xlsx_sayi_bicimi_islenmedi' });
+  if (precisionDiffers) warnings.push({ kod: 'xlsx_gosterim_hassasiyeti' });
+  if (skippedSymbols) warnings.push({ kod: 'xlsx_simge_islenmedi' });
   return {
     dosya_turu: 'xlsx',
     bolumler: sections,

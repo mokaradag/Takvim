@@ -155,7 +155,9 @@ export function buildReportWriterSystemPrompt(style, { sources = false } = {}) {
       'Sayılar, dönemler, karşılaştırmalar ve tamlık bilgisi sunucunundur. Bilinmeyen değer (null) bilinmeyendir: sıfır, "yok" ya da kesin sonuç gibi yazılmaz.'
         .replace('Sayılar,', sources ? 'Rota sayıları,' : 'Sayılar,'),
       'Dönem ölçüleri ("donem" alanı taşıyanlar) yalnızca kendi "donem" aralığına aittir: değeri kullanmadan önce o aralığı raporlama dönemiyle veya karşılaştırma dönemiyle eşleştirirsin; anlık ölçüler ("veri_ani" alanı taşıyanlar) ise veri anındaki güncel durumu anlatır, bunları birbirine karıştırmazsın.',
-      'Yalnızca kanıtta adı geçen proje, görev ve kişiler hakkında yazarsın. Kapsam görünürlüğü kısmiyse görünmeyen işler hakkında tahmin yürütmezsin.',
+      sources
+        ? 'Rota kaydı olarak yalnızca Rota kanıtında adı geçen proje, görev ve kişiler hakkında yazarsın. Ek kaynakta adı geçen yeni bir görevi, Rota kanıtında belirtilen yetkili kapsamla ilişkiliyse ve ek kaynağa açıkça atfederek aktarabilirsin. Ek kaynak yetkili kapsamı genişletmez. Kapsam görünürlüğü kısmiyse görünmeyen işler hakkında tahmin yürütmezsin.'
+        : 'Yalnızca kanıtta adı geçen proje, görev ve kişiler hakkında yazarsın. Kapsam görünürlüğü kısmiyse görünmeyen işler hakkında tahmin yürütmezsin.',
       'Karşılaştırmayı yalnızca sunucunun karşılaştırma türetimi varsa ve onun değerleriyle yaparsın; yüzde değeri null ise yüzde yazmazsın.'
     ]),
     '',

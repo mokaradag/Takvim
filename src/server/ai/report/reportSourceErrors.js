@@ -1,5 +1,5 @@
 import 'server-only';
-import { REPORT_SOURCE_LIMITS, REPORT_SOURCE_TEXT_FORBIDDEN_CHARS } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_SOURCE_LIMITS, REPORT_SOURCE_TEXT_FORBIDDEN_CHARS, splitReportSourceText } from '../../../domain/ai/report/reportSources.js';
 import { ServerPersistenceError } from '../../errors.js';
 
 /**
@@ -34,6 +34,9 @@ const STATUS = Object.freeze({
   SOURCE_LEGACY_OR_ENCRYPTED: 415,
   SOURCE_MACRO: 415,
   SOURCE_ENCRYPTED_PDF: 415,
+  SOURCE_PDF_UNSUPPORTED_ENCODING: 422,
+  SOURCE_PDF_UNSUPPORTED_CLIP: 422,
+  SOURCE_PDF_UNSUPPORTED_INLINE_IMAGE: 422,
   SOURCE_CORRUPT: 422,
   SOURCE_TOO_COMPLEX: 422,
   SOURCE_TIMEOUT: 422,
@@ -66,6 +69,9 @@ const MESSAGES = Object.freeze({
   SOURCE_LEGACY_OR_ENCRYPTED: () => 'Eski biçimli (.doc, .xls) ya da parola korumalı Office dosyaları desteklenmez. Dosyayı parolasız DOCX ya da XLSX olarak kaydedip yeniden yükleyin.',
   SOURCE_MACRO: () => 'Makro içeren Office dosyaları desteklenmez. Dosyayı makrosuz DOCX ya da XLSX olarak kaydedin.',
   SOURCE_ENCRYPTED_PDF: () => 'Parola korumalı ya da şifrelenmiş PDF dosyaları desteklenmez.',
+  SOURCE_PDF_UNSUPPORTED_ENCODING: () => 'PDF metninde desteklenmeyen bir yazı tipi eşlemesi var. Metin katmanını standart Unicode eşlemesiyle yeniden kaydedin.',
+  SOURCE_PDF_UNSUPPORTED_CLIP: () => 'PDF metninin görünürlüğü, desteklenmeyen çizim veya kırpma biçimi nedeniyle doğrulanamadı.',
+  SOURCE_PDF_UNSUPPORTED_INLINE_IMAGE: () => 'PDF içindeki satır içi görselin sınırı doğrulanamadığı için ardından gelen sayfa içeriği okunamadı.',
   SOURCE_CORRUPT: () => 'Dosya okunamadı; bozuk ya da desteklenmeyen bir iç yapıya sahip olabilir.',
   SOURCE_TOO_COMPLEX: () => 'Dosya güvenli işleme sınırlarını aşıyor (çok fazla iç öğe, bölüm ya da çok büyük açılmış içerik).',
   SOURCE_TIMEOUT: () => 'Dosya işleme süre sınırında tamamlanamadı. Daha küçük bir dosya deneyin.',
@@ -127,10 +133,51 @@ export function renderSourceScript(text, script) {
   return (script === 'superscript' ? '^(' : '_(') + text + ')';
 }
 
+export function renderSourceRuns(runs) {
+  const groups = [];
+  for (const { text, script, strike } of runs) {
+    if (!text) continue;
+    const crossed = Boolean(strike);
+    let group = groups.at(-1);
+    if (!group || group.strike !== crossed) {
+      group = { strike: crossed, runs: [] };
+      groups.push(group);
+    }
+    const aligned = group.runs.at(-1);
+    if (aligned && aligned.script === script) aligned.text.push(text);
+    else group.runs.push({ script, text: [text] });
+  }
+  return groups.map(({ strike, runs: aligned }) => {
+    const text = aligned.map(({ script, text: parts }) => renderSourceScript(parts.join(''), script)).join('');
+    return strike && text.trim() ? '[üstü çizili: ' + text.trimStart() + ']' : text;
+  }).join('');
+}
+
+export function renderSourceSymbolFont(text, font, onUnknown) {
+  if (!/^wingdings(?:\s*[23])?$/iu.test(font?.trim() ?? '')) return text;
+  const second = /^wingdings\s*2$/iu.test(font.trim());
+  return text.replace(/[\x21-\x7e\uF021-\uF07E]/gu, (character) => {
+    const code = character.charCodeAt(0) & 0xff;
+    if (second && code === 80) return '✓';
+    if (second && code === 79) return '✗';
+    onUnknown();
+    return '[simge işlenmedi]';
+  });
+}
+
 export function codePointLength(text) {
   let count = 0;
   for (const _char of text) count += 1;
   return count;
+}
+
+export function splitFramedSourceValue(content, limit, quoted) {
+  const encoded = quoted ? JSON.stringify(content) : content;
+  const size = codePointLength(encoded);
+  if (size <= limit) return [encoded];
+  const overhead = size - codePointLength(content);
+  const cap = Math.max(Math.floor((limit - 2) / 2), limit - overhead);
+  return splitReportSourceText(content, cap, { framed: true }).flatMap((part) => splitFramedSourceValue(part, limit, quoted));
 }
 
 /**

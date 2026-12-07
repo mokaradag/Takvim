@@ -309,6 +309,104 @@ test('PDF metninde açıkça yazılan iç boşluklar ayrı kayıtları korur', a
   assert.equal(textOf(result), 'ID [AB 17] = 850 EUR\nID [AB  17] = 1200 EUR');
 });
 
+test('PDF yazı tipi değişse de üst simgeyi birleştirir ve yükseltilmiş para etiketini düz metinde tutar', async () => {
+  const result = await readPdf([{ akis: 'BT /F1 12 Tf 72 720 Td (x) Tj /F1 8 Tf 4 Ts (2) Tj /F2 8 Tf (n) Tj /F1 8 Tf (+1) Tj'
+    + ' 0 Ts /F1 12 Tf 1 0 0 1 72 690 Tm (850) Tj /F1 8 Tf 1 0 0 1 92 693 Tm (EUR) Tj ET' }],
+  { fonts: { F2: '<< /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>' } });
+  assert.equal(textOf(result), 'x^(2n+1)\n850 EUR');
+});
+
+test('PDF ardışık ikame metnini birleştirir ve boyanan anahattın metnini bir kez alır', async () => {
+  const result = await readPdf([
+    { akis: 'BT /F1 12 Tf 72 720 Td /Span << /ActualText (A-2) >> BDC (X) Tj EMC'
+      + ' 1 0 0 1 110 720 Tm /Span << /ActualText (48) >> BDC (Y) Tj EMC ET' },
+    { akis: '/Span << /ActualText (Approved cap: 850 EUR) >> BDC 72 700 m 82 720 l 93 700 l h f 95 700 4 12 re f EMC' }
+  ]);
+  assert.equal(textOf(result), 'A-248\nApproved cap: 850 EUR');
+});
+
+test('PDF sıfır alanlı kırpma metni dışlar, birleşik dikdörtgenler görünen metni korur', async () => {
+  const result = await readPdf([{ akis: 'q 60 720 200 0 re W n BT /F1 12 Tf 72 720 Td (Gizli) Tj ET Q '
+    + 'q 60 690 m 140 690 l 140 740 l 60 740 l h 160 690 100 50 re W* n '
+    + 'BT /F1 12 Tf 72 720 Td (850 EUR) Tj 1 0 0 1 170 700 Tm (Onay) Tj ET Q' }]);
+  assert.equal(textOf(result), '850 EUR\nOnay');
+});
+
+test('PDF gövdesi yalnız glif kırpması veya bilinmeyen CMap içerdiğinde nedenini bildirir', async () => {
+  await assert.rejects(readPdf([{ akis: 'BT /F1 12 Tf 72 720 Td 7 Tr (Glif) Tj ET 70 710 100 20 re f' }]),
+    { code: 'SOURCE_PDF_UNSUPPORTED_CLIP' });
+  const font = '<< /Subtype /Type0 /Encoding /UniJIS-UTF16-H /DescendantFonts [] >>';
+  await assert.rejects(readPdf([{ akis: 'BT /F2 12 Tf 72 720 Td <0038> Tj ET' }], { fonts: { F2: font } }),
+    { code: 'SOURCE_PDF_UNSUPPORTED_ENCODING' });
+  const named = (add) => {
+    const cmap = add({ dict: '/UseCMap /Adobe-Japan1-UCS2', stream: Buffer.from('/Adobe-Japan1-UCS2 usecmap') });
+    return `<< /Subtype /Type0 /Encoding /Identity-H /DescendantFonts [] /ToUnicode ${cmap} 0 R >>`;
+  };
+  await assert.rejects(readPdf([{ akis: 'BT /F2 12 Tf 72 720 Td <0038> Tj ET' }], { fonts: { F2: named } }),
+    { code: 'SOURCE_PDF_UNSUPPORTED_ENCODING' });
+});
+
+test('PDF görünür karar satırlarına sütun sırasıyla dönüldüğünde kısmi okuma uyarısı verir', async () => {
+  const result = await readPdf([{ akis: 'BT /F1 12 Tf 72 720 Td (Onay) Tj 0 -20 Td (Teklif) Tj '
+    + '1 0 0 1 250 720 Tm (850 EUR) Tj 0 -20 Td (1200 EUR) Tj ET' }]);
+  assert.ok(result.uyarilar.some(({ kod }) => kod === 'pdf_kismi_metin'));
+  assert.match(textOf(result), /850 EUR/u);
+});
+
+test('PDF satır içi JPEG segmentinden sonraki görünür satırı okur', async () => {
+  const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAB//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8ASH//2Q==', 'base64').toString('latin1');
+  const result = await readPdf([{ akis: 'BI /W 1 /H 1 /BPC 8 /CS /G /F /DCT ID ' + jpeg
+    + ' EI BT /F1 12 Tf 72 720 Td (850 EUR) Tj ET' }]);
+  assert.equal(textOf(result), '850 EUR');
+});
+
+test('PDF açık sembol kodlaması ile çözülemeyen gömülü sembolü sayıya dönüştürmez', async () => {
+  const fonts = {
+    F2: '<< /Subtype /Type1 /BaseFont /ZapfDingbats /Encoding /WinAnsiEncoding >>',
+    F3(add) {
+      const stream = add({ dict: '', stream: Buffer.from('') });
+      return `<< /Subtype /Type1 /BaseFont /Sembol /FontDescriptor << /Flags 4 /FontFile ${stream} 0 R >> >>`;
+    }
+  };
+  const result = await readPdf([{ akis: 'BT /F1 12 Tf 72 720 Td (Onay: ) Tj /F2 12 Tf (3) Tj '
+    + '/F1 12 Tf 0 -20 Td (Sinir: ) Tj /F3 12 Tf (1) Tj ET' }], { fonts });
+  assert.equal(textOf(result), 'Onay: ✓\nSinir: �');
+  assert.ok(result.uyarilar.some(({ kod }) => kod === 'pdf_kismi_metin'));
+});
+
+test('PDF daralan karakter aralığıyla görünür olan glif önceki çizim diye atlanmaz', async () => {
+  const result = await readPdf([{ akis: 'q 60 700 30 40 re W n BT /F1 12 Tf 1 0 0 1 72 720 Tm 20 Tc (AB) Tj '
+    + '1 0 0 1 72 720 Tm 0 Tc (AB) Tj 1 0 0 1 72 720 Tm (AB) Tj ET Q' }]);
+  assert.ok(textOf(result).includes('AB'));
+  assert.equal(textOf(result).match(/B/gu).length, 1);
+});
+
+test('PDF dikey glif kökeni sayfa dışındaki yazı başlangıcını görünür alana taşır', async () => {
+  const font = (add) => {
+    const child = add('<< /Subtype /CIDFontType2 /DW 1000 /W2 [1 3 -1000 1800 0] >>');
+    const map = add({ dict: '', stream: Buffer.from('1 begincodespacerange <0000> <ffff> endcodespacerange 3 beginbfchar <0001> <0038> <0002> <0035> <0003> <0030> endbfchar') });
+    return `<< /Subtype /Type0 /Encoding /Identity-V /DescendantFonts [${child} 0 R] /ToUnicode ${map} 0 R >>`;
+  };
+  const result = await readPdf([{ akis: 'BT /F2 12 Tf 620 720 Td <000100020003> Tj ET' }], { fonts: { F2: font } });
+  assert.equal(textOf(result), '850');
+});
+
+test('PDF metninin sondaki boşlukları sağlam öneki bütçeden düşürmez', async () => {
+  const spaces = '( '.padEnd(1002, ' ') + ') Tj ';
+  const result = await readPdf([{ akis: 'BT /F1 12 Tf 72 720 Td (850 EUR) Tj ' + spaces.repeat(110) + ' ET',
+    ek: '/CropBox [0 0 900000 792] /MediaBox [0 0 900000 792]' }]);
+  assert.equal(textOf(result), '850 EUR');
+});
+
+test('PDF ayrı konumlandırılan İbranice işaretler sözcüğü bölmez', async () => {
+  const font = toUnicodeFont({ '0001': 'ש', '0002': 'ָ', '0003': 'ׁ', '0004': 'ל', '0005': 'ו', '0006': 'ֹ', '0007': 'ם' });
+  const result = await readPdf([{ akis: 'BT /F2 12 Tf 120 720 Td <0001> Tj '
+    + '1 0 0 1 121 716 Tm <0002> Tj 1 0 0 1 122 727 Tm <0003> Tj '
+    + '1 0 0 1 113 720 Tm <0004> Tj 1 0 0 1 106 720 Tm <00050006> Tj '
+    + '1 0 0 1 99 720 Tm <0007> Tj ET' }], { fonts: { F2: font } });
+  assert.equal(textOf(result), 'שָׁלוֹם');
+});
+
 test('PDF glif adındaki birleşik aksan ön birleşimli harf bulunmasa da korunur', async () => {
   const result = await readPdf([{ akis: 'BT /F2 12 Tf 72 720 Td (Aq = 850) Tj ET' }], {
     fonts: { F2: '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [113 /qacute] >> >>' }

@@ -297,8 +297,14 @@ test('kompozisyon: değiştirilmiş yapı (sunucu bloğuna atıf, sıra boşluğ
   const tamper = (mutate) => { const copy = structuredClone(built); mutate(copy); return () => composition.validateReportComposition(copy); };
   const serverSection = built.bolumler.findIndex((section) => section.bloklar.some((block) => block.sahip === 'sunucu'));
   const serverBlock = built.bolumler[serverSection].bloklar.findIndex((block) => block.sahip === 'sunucu');
+  const serverReference = structuredClone(built);
+  const section = serverReference.bolumler[serverSection];
+  if (!section.kaynaklar.includes('E1')) section.kaynaklar.push('E1');
+  section.bloklar[serverBlock].kaynaklar = ['E1'];
+  assert.throws(() => composition.validateReportComposition(serverReference), {
+    code: 'GONDERGE', path: `$.bolumler[${serverSection}].bloklar[${serverBlock}].kaynaklar`
+  });
   const cases = [
-    tamper((copy) => { copy.bolumler[serverSection].bloklar[serverBlock].kaynaklar = ['E1']; }),
     tamper((copy) => { copy.bolumler[0].bloklar[0].sira = 3; }),
     tamper((copy) => { copy.bolumler.reverse().forEach((section, index) => { section.sira = index + 1; }); }),
     tamper((copy) => { copy.bolumler[0].gizli = true; }),
@@ -437,4 +443,23 @@ test('kanıt kesiti sınırındaki satır sonları komşu metinle birlikte kalı
   const sections = contract.splitReportSourceText(text, 4000);
   assert.equal(sections.join(''), text);
   assert.ok(sections.every((section) => Array.from(section).length <= 4000));
+});
+
+test('kanıt kesiti para önekinden önceki işareti ve sığan tutarı korur', () => {
+  for (const [text, amount] of [
+    ['a'.repeat(3998) + ',-₺150', '-₺150'],
+    ['USD ' + '1'.repeat(3992) + ' 000.', 'USD ' + '1'.repeat(3992) + ' 000']
+  ]) {
+    const chunks = contract.splitReportSourceText(text, 4000);
+    assert.ok(chunks.some((chunk) => chunk.includes(amount)));
+    assert.equal(chunks.join(''), text);
+  }
+});
+
+test('bağımsız kanıt kesiti boşlukları gizlice düşürmez, çerçeveli hücre bütün boşlukları taşır', () => {
+  const recoverable = 'a'.repeat(4000) + ' '.repeat(4000) + 'b';
+  assert.equal(contract.splitReportSourceText(recoverable, 4000).join(''), recoverable);
+  const critical = 'a'.repeat(4000) + ' '.repeat(9000) + 'b';
+  assert.throws(() => contract.splitReportSourceText(critical, 4000), { code: 'SINIR' });
+  assert.equal(contract.splitReportSourceText(critical, 4000, { framed: true }).join(''), critical);
 });

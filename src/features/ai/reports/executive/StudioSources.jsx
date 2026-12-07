@@ -57,6 +57,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
   const [problems, setProblems] = useState([]);
   const [dragging, setDragging] = useState(false);
   const controllerRef = useRef(null);
+  const uploadingRef = useRef(false);
   const refreshRef = useRef(null);
   const mounted = useRef(true);
   const checkedSession = useRef(null);
@@ -123,7 +124,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       mounted.current = false;
       controllerRef.current?.abort();
       refreshRef.current?.abort();
-      if (controllerRef.current && valueRef.current.yukleniyor) update({ yukleniyor: false }, { cleanup: true });
+      if (controllerRef.current && valueRef.current.yukleniyor) update({ yukleniyor: false }, { cleanup: true, interrupted: uploadingRef.current });
       checkedSession.current = null;
     };
   }, [update]);
@@ -231,6 +232,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     const displayName = ({ name }, index) => names.get(name) > 1 ? `${name} (seçim ${NUMBER.format(index + 1)})` : name;
     const controller = new AbortController();
     controllerRef.current = controller;
+    uploadingRef.current = true;
     const issues = [];
     const recordProblem = (message) => issues.push(message);
     let current = session;
@@ -328,6 +330,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       if (controller.signal.aborted) issues.push('Yükleme durduruldu. Tamamlanan belgeler listede kalır.');
       if (processed < files.length) issues.push('Yükleme isteği gönderilmeyen dosyalar: ' + files.slice(processed).map((file, index) => displayName(file, processed + index)).join(', '));
       controllerRef.current = null;
+      uploadingRef.current = false;
       if (mounted.current) {
         setProgress(null);
         setProblems(issues);

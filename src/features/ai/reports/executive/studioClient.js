@@ -81,21 +81,29 @@ export function loadStudioOptions({ signal } = {}) {
 }
 
 export async function loadStudioDraft(draftId, { signal } = {}) {
-  const startedAt = performance.now();
-  const result = await json(draftPath(draftId), { method: 'GET' }, { signal, timeoutMs: DRAFT_TIMEOUT_MS }, 'taslak');
-  if (!result.ok) return result;
-  if (!isDraftView(result.taslak, draftId)) return invalidResponse();
-  const receivedAt = performance.now();
-  // Sunucu doğrulamayı kalan ömrü ölçmeden önce yapar. İletim gecikmesini hesaplarken o işlem süresini çıkar.
-  const serverTime = result.okumaIslemMs;
-  const measuredAt = Number.isFinite(serverTime) && serverTime >= 0 ? Math.min(receivedAt, startedAt + serverTime) : receivedAt;
-  if (result.taslak.kalanMs <= receivedAt - measuredAt) {
-    if (result.taslak.kaynaklar?.sonaErme && result.taslak.kaynaklar.sonaErme === result.taslak.sonaErme) {
-      return { ok: false, code: 'STUDIO_DRAFT_INVALIDATED', message: 'Rapora eklenen kaynakların süresi doldu. Raporu yeniden oluşturun.', details: { neden: 'kaynak' } };
+  let firstReading = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const startedAt = performance.now();
+    const result = await json(draftPath(draftId), { method: 'GET' }, { signal, timeoutMs: DRAFT_TIMEOUT_MS }, 'taslak');
+    if (!result.ok) return result;
+    if (!isDraftView(result.taslak, draftId)) return invalidResponse();
+    const receivedAt = performance.now();
+    const serverTime = result.okumaIslemMs;
+    const measuredAt = Number.isFinite(serverTime) && serverTime >= 0 ? Math.min(receivedAt, startedAt + serverTime) : receivedAt;
+    const { kalanMs, sonaErme } = result.taslak;
+    if (kalanMs === 0) {
+      if (result.taslak.kaynaklar?.sonaErme && result.taslak.kaynaklar.sonaErme === sonaErme) {
+        return { ok: false, code: 'STUDIO_DRAFT_INVALIDATED', message: 'Rapora eklenen kaynakların süresi doldu. Raporu yeniden oluşturun.', details: { neden: 'kaynak' } };
+      }
+      return { ok: false, code: 'STUDIO_DRAFT_EXPIRED', message: 'Taslağın geçici süresi doldu.' };
     }
-    return { ok: false, code: 'STUDIO_DRAFT_EXPIRED', message: 'Taslağın geçici süresi doldu.' };
+    // Toplam aktarım süresi, yanıtın dönmeden önceki bekleme süresini de içerir.
+    if (kalanMs > receivedAt - measuredAt && (!firstReading || sonaErme !== firstReading.sonaErme || kalanMs < firstReading.kalanMs)) {
+      return { ...result, measuredAt };
+    }
+    firstReading = { kalanMs, sonaErme };
   }
-  return { ...result, measuredAt };
+  return { ok: false, code: 'REQUEST_TIMEOUT', message: 'Taslağın kalan süresi doğrulanamadı. Yeniden deneyin.' };
 }
 
 async function writeDraftStatus(path, method, body, signal, timeoutMs) {

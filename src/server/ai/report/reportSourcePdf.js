@@ -980,7 +980,7 @@ function codeOf(bytes) {
 const isCMapCode = (bytes) => Buffer.isBuffer(bytes) && bytes.length >= 1 && bytes.length <= 4;
 const isCMapText = (bytes) => Buffer.isBuffer(bytes) && bytes.length >= 2 && bytes.length <= 512 && bytes.length % 2 === 0;
 
-function parseToUnicode(data, doc, { maps = new Map(), spaces = [], entries = 0 } = {}) {
+function parseToUnicode(data, doc, { maps = new Map(), spaces = [], entries = 0, unsupportedBase = false } = {}) {
   const charge = (count) => {
     entries += count;
     if (entries > LIMITS.maxCMapEntries) throw tooComplex();
@@ -1014,6 +1014,8 @@ function parseToUnicode(data, doc, { maps = new Map(), spaces = [], entries = 0 
           const text = isCMapText(target) ? utf16be(target) : glyphToText(target instanceof PdfName ? target.v : null);
           if (text !== null) put(source.length, codeOf(source), text);
         }
+      } else if (token.v === 'usecmap') {
+        unsupportedBase = true;
       } else if (token.v === 'endbfrange') {
         for (let index = 0; index + 2 < operands.length; index += 3) {
           const [low, high, target] = operands.slice(index, index + 3);
@@ -1051,18 +1053,18 @@ function parseToUnicode(data, doc, { maps = new Map(), spaces = [], entries = 0 
     else if (token.t === 'name') operands.push(new PdfName(token.v));
     else if (token.t === 'num') operands.push(token.v);
   }
-  return { maps, spaces, entries };
+  return { maps, spaces, entries, unsupportedBase };
 }
 
 function readToUnicode(doc, stream, visited = new Set()) {
   if (visited.has(stream) || visited.size >= LIMITS.maxFormDepth) throw corrupt();
   visited.add(stream);
   const parent = doc.resolve(stream.dict.get('UseCMap'));
-  const base = parent instanceof PdfStream ? readToUnicode(doc, parent, visited) : undefined;
+  const base = parent instanceof PdfStream ? readToUnicode(doc, parent, visited) : { unsupportedBase: parent instanceof PdfName };
   return parseToUnicode(doc.decode(stream), doc, base);
 }
 
-function cidAdvances(doc, source, stride) {
+function cidMetrics(doc, source, stride) {
   const widths = new Map();
   const list = doc.resolve(source);
   if (!Array.isArray(list)) return widths;
@@ -1076,15 +1078,17 @@ function cidAdvances(doc, source, stride) {
       if (Number.isInteger(first) && Number.isInteger(count) && first >= 0 && first + count <= 65536) {
         assigned += count;
         if (assigned > 65536) throw tooComplex();
-        for (let item = 0; item < count; item += 1) widths.set(first + item, doc.resolve(second[item * stride]));
+        for (let item = 0; item < count; item += 1) {
+          widths.set(first + item, second.slice(item * stride, (item + 1) * stride).map((value) => doc.resolve(value)));
+        }
       }
       index += 2;
     } else {
-      const width = doc.resolve(list[index + 2]);
+      const metrics = list.slice(index + 2, index + 2 + stride).map((value) => doc.resolve(value));
       if (Number.isInteger(first) && Number.isInteger(second) && first >= 0 && first <= second && second <= 65535) {
         assigned += second - first + 1;
         if (assigned > 65536) throw tooComplex();
-        for (let cid = first; cid <= second; cid += 1) widths.set(cid, width);
+        for (let cid = first; cid <= second; cid += 1) widths.set(cid, metrics);
       }
       index += 2 + stride;
     }
@@ -1113,28 +1117,39 @@ class PdfFont {
       this.identity = encoding === 'Identity-H' || encoding === 'Identity-V';
       this.vertical = encoding?.endsWith('-V') || (encodingValue instanceof PdfStream && doc.resolve(encodingValue.dict.get('WMode')) === 1);
       this.uncertainAdvances = !this.identity;
+      this.unsupportedMapping = this.toUnicode?.unsupportedBase || (!this.toUnicode && Boolean(encoding) && !this.identity);
       const descendant = doc.dict([].concat(doc.resolve(fontDict.get('DescendantFonts')) ?? [])[0]);
       if (this.vertical) {
         const defaults = doc.resolve(descendant?.get('DW2'));
         const advance = Array.isArray(defaults) ? doc.resolve(defaults[1]) : null;
         this.defaultWidth = Number.isFinite(advance) ? advance : -1000;
+        const defaultOriginY = Array.isArray(defaults) ? doc.resolve(defaults[0]) : null;
+        this.defaultOriginY = Number.isFinite(defaultOriginY) ? defaultOriginY : 880;
+        const defaultHorizontal = doc.resolve(descendant?.get('DW'));
+        this.defaultOriginX = Number.isFinite(defaultHorizontal) ? defaultHorizontal / 2 : 500;
+        if (this.identity) this.horizontalMetrics = cidMetrics(doc, descendant?.get('W'), 1);
       } else {
         const advance = doc.resolve(descendant?.get('DW'));
         this.defaultWidth = Number.isFinite(advance) ? advance : 1000;
       }
-      if (this.identity) this.widths = cidAdvances(doc, descendant?.get(this.vertical ? 'W2' : 'W'), this.vertical ? 3 : 1);
+      if (this.identity) this.cidMetrics = cidMetrics(doc, descendant?.get(this.vertical ? 'W2' : 'W'), this.vertical ? 3 : 1);
     } else {
       const encoding = doc.resolve(fontDict.get('Encoding'));
       const encodingDict = encoding instanceof Map ? encoding : null;
       const baseFont = nameOf(doc.resolve(fontDict.get('BaseFont')))?.replace(/^[A-Z]{6}\+/u, '');
       const symbolic = baseFont === 'Symbol' || baseFont === 'ZapfDingbats';
       const defaultEncoding = symbolic ? `${baseFont}Encoding` : (subtype === 'Type1' ? 'StandardEncoding' : 'WinAnsiEncoding');
-      const encodingName = nameOf(encoding) ?? nameOf(doc.resolve(encodingDict?.get('BaseEncoding'))) ?? defaultEncoding;
-      this.table = baseEncoding(encodingName);
+      const declared = nameOf(encoding) ?? nameOf(doc.resolve(encodingDict?.get('BaseEncoding')));
+      const encodingName = baseFont === 'ZapfDingbats' && declared === 'WinAnsiEncoding' ? defaultEncoding : declared ?? defaultEncoding;
       const firstChar = doc.resolve(fontDict.get('FirstChar'));
       const widths = doc.resolve(fontDict.get('Widths'));
       const explicitWidths = Number.isInteger(firstChar) && Array.isArray(widths);
       const descriptor = doc.dict(fontDict.get('FontDescriptor'));
+      const flags = doc.resolve(descriptor?.get('Flags'));
+      const embeddedSymbol = !symbolic && !declared && Number.isInteger(flags) && Boolean(flags & 4)
+        && ['FontFile', 'FontFile2', 'FontFile3'].some((key) => descriptor.has(key));
+      this.table = embeddedSymbol ? [] : baseEncoding(encodingName);
+      this.unsupportedMapping = embeddedSymbol;
       const missingWidth = doc.resolve(descriptor?.get('MissingWidth'));
       if (Number.isFinite(missingWidth) && missingWidth >= 0) this.defaultWidth = missingWidth;
       else if (descriptor && explicitWidths) this.defaultWidth = 0;
@@ -1188,10 +1203,14 @@ class PdfFont {
       let text = this.toUnicode?.maps.get(length)?.get(code) ?? null;
       if (text === null && !this.composite) text = this.toUnicode?.maps.get(2)?.get(code) ?? null;
       if (text === null) text = this.composite ? '�' : (this.table[code] ?? '�');
-      const width = this.widths.get(code);
+      const [cidWidth, originX, originY] = this.cidMetrics?.get(code) ?? [];
+      const width = this.composite ? cidWidth : this.widths.get(code);
+      const horizontalWidth = this.horizontalMetrics?.get(code)?.[0];
       yield {
         text,
         width: Number.isFinite(width) ? width * (this.widthScale ?? 1) : this.defaultWidth,
+        originX: this.vertical ? (Number.isFinite(originX) ? originX : Number.isFinite(horizontalWidth) ? horizontalWidth / 2 : this.defaultOriginX) : 0,
+        originY: this.vertical ? (Number.isFinite(originY) ? originY : this.defaultOriginY) : 0,
         spaceCode: length === 1 && code === 0x20
       };
     }
@@ -1239,11 +1258,18 @@ function clipPoint(x, y, { matrix: [a, b, c, d, e, f] }) {
   return [a * x + c * y + e, b * x + d * y + f];
 }
 
-function outsideClip(x, y, { bounds: [left, bottom, right, top] }) {
-  return x < left || x > right || y < bottom || y > top;
+function outsideBounds(x, y, [left, bottom, right, top]) {
+  return left >= right || bottom >= top || x < left || x > right || y < bottom || y > top;
 }
 
-function intersectsClip([x, y], [endX, endY], { bounds: [left, bottom, right, top] }) {
+function outsideClip(x, y, { bounds, regions, parity }) {
+  if (!regions) return outsideBounds(x, y, bounds);
+  const winding = regions.reduce((sum, region) => sum + (outsideBounds(x, y, region.bounds) ? 0 : region.winding), 0);
+  return parity ? Math.abs(winding) % 2 === 0 : winding === 0;
+}
+
+function intersectsBounds([x, y], [endX, endY], [left, bottom, right, top]) {
+  if (left >= right || bottom >= top) return false;
   let start = 0;
   let end = 1;
   for (const [origin, destination, low, high] of [[x, endX, left, right], [y, endY, bottom, top]]) {
@@ -1258,6 +1284,60 @@ function intersectsClip([x, y], [endX, endY], { bounds: [left, bottom, right, to
     end = Math.min(end, Math.max(first, last));
   }
   return start < end;
+}
+
+function intersectsClip(origin, end, { bounds, regions }) {
+  return regions ? regions.some((region) => intersectsBounds(origin, end, region.bounds)) : intersectsBounds(origin, end, bounds);
+}
+
+function rectangularPath(points) {
+  if (points.length === 5 && points[0].every((value, index) => value === points.at(-1)[index])) points = points.slice(0, 4);
+  if (points.length !== 4) return null;
+  const edges = points.map(([x, y], index) => {
+    const [nextX, nextY] = points[(index + 1) % points.length];
+    return (x === nextX) === (y === nextY) ? null : x === nextX ? 'vertical' : 'horizontal';
+  });
+  if (edges.some((edge, index) => !edge || edge === edges[(index + 1) % edges.length])) return null;
+  const [first, , third] = points;
+  if (first[0] === third[0] || first[1] === third[1]) return null;
+  const winding = points.reduce((area, [x, y], index) => {
+    const [nextX, nextY] = points[(index + 1) % points.length];
+    return area + x * nextY - nextX * y;
+  }, 0);
+  return { bounds: rectangleOf([...first, ...third]), winding: Math.sign(winding) };
+}
+
+function inlineJpegEnd(bytes, position, end, checkpoint) {
+  if (bytes[position] !== 0xff || bytes[position + 1] !== 0xd8) throw new NotDecodable();
+  position += 2;
+  let scan = false;
+  let checkedAt = position;
+  while (position < end) {
+    if (position - checkedAt >= 4096) {
+      checkpoint();
+      checkedAt = position;
+    }
+    if (bytes[position++] !== 0xff) {
+      if (!scan) throw new NotDecodable();
+      continue;
+    }
+    while (position < end && bytes[position] === 0xff) {
+      position += 1;
+      if (position - checkedAt >= 4096) {
+        checkpoint();
+        checkedAt = position;
+      }
+    }
+    const marker = bytes[position++];
+    if (scan && (marker === 0 || (marker >= 0xd0 && marker <= 0xd7))) continue;
+    if (marker === 0xd9) return position;
+    if (marker == null || marker === 0 || marker === 0xd8 || position + 2 > end) break;
+    const length = bytes.readUInt16BE(position);
+    if (length < 2 || position + length > end) break;
+    position += length;
+    scan = marker === 0xda;
+  }
+  throw new NotDecodable();
 }
 
 function pageBackground(path, matrix, crop) {
@@ -1323,6 +1403,8 @@ function skipInlineImage(lexer, doc, resources) {
         throw new NotDecodable();
       }
       doc.checkpoint();
+    } else if (outer === 'DCT' || outer === 'DCTDecode') {
+      position = inlineJpegEnd(buf, position, lexer.end, doc.checkpoint);
     } else if (marker) {
       const end = buf.indexOf(marker, position, 'latin1');
       if (end < position) throw new NotDecodable();
@@ -1361,6 +1443,9 @@ function visibleLayers(doc, catalog) {
 const PDF_DOC_ACCENTS = '˘ˇˆ˙˝˛˚˜';
 const PDF_DOC_SYMBOLS = '•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž�';
 const RTL_WORD_PUNCTUATION = /^[׳״]$/u;
+const COMBINING_GLYPH = /^\p{M}+$/u;
+const CURRENCY_CODES = new Set(['TL', ...Intl.supportedValuesOf('currency')]);
+const isCurrencyLabel = (text) => CURRENCY_CODES.has(text) || /^\p{Sc}$/u.test(text);
 const RTL_LETTER = /(?=\p{L})[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u;
 
 function actualText(bytes, checkpoint) {
@@ -1399,6 +1484,14 @@ class PageReader {
     this.forms = 0;
     this.skippedForms = 0;
     this.pendingChars = 0;
+    this.trailing = [];
+    this.trailingLength = 0;
+    this.lastCharacter = '';
+    this.pendingScript = null;
+    this.linesSeen = new Map();
+    this.encodingUnsupported = false;
+    this.clipUnsupported = false;
+    this.inlineUnsupported = false;
     this.textEnd = null;
     this.previousDraw = null;
     this.layerUncertain = false;
@@ -1417,17 +1510,64 @@ class PageReader {
   }
 
   newline() {
-    if (this.parts.length && !this.parts.at(-1).endsWith('\n')) this.append('\n');
+    this.flushScript();
+    if (this.lastCharacter && this.lastCharacter !== '\n') this.append('\n');
   }
 
   space() {
-    const last = this.parts.at(-1);
-    if (last && !/\s$/u.test(last)) this.append(' ');
+    this.flushScript();
+    if (this.lastCharacter && !/\s/u.test(this.lastCharacter)) this.append(' ');
+  }
+
+  flushScript() {
+    if (!this.pendingScript) return;
+    const { kind, parts } = this.pendingScript;
+    this.pendingScript = null;
+    this.append(renderSourceScript(parts.join(''), kind));
+  }
+
+  appendScript(text, script) {
+    if (this.pendingScript?.kind !== script) {
+      this.flushScript();
+      this.pendingScript = { kind: script, parts: [], length: 0 };
+    }
+    this.pendingScript.length += text.length;
+    if (this.pendingScript.length > REPORT_SOURCE_LIMITS.maxExtractedChars) throw tooComplex();
+    this.pendingScript.parts.push(text);
   }
 
   append(text) {
-    this.parts.push(text);
-    this.pendingChars += text.length;
+    if (!text) return;
+    this.lastCharacter = text.at(-1);
+    let end = text.length;
+    while (end > 0 && /\s/u.test(text[end - 1])) end -= 1;
+    const tail = text.slice(end);
+    const body = text.slice(0, end);
+    const limit = REPORT_SOURCE_LIMITS.maxExtractedChars;
+    if (body) {
+      if (this.parts.length && this.trailingLength) {
+        if (this.trailingLength > limit) {
+          const retained = this.parts.join('');
+          const quality = textQuality(retained);
+          this.overflow ??= { visible: 0, bad: 0, renderable: false };
+          this.overflow.visible += quality.visible;
+          this.overflow.bad += quality.bad;
+          this.overflow.renderable ||= hasRenderableReportText(retained);
+          this.parts = [];
+        } else {
+          this.parts.push(this.trailing.join(''));
+          this.pendingChars += this.trailingLength;
+        }
+      }
+      this.trailing = [];
+      this.trailingLength = 0;
+      this.parts.push(body);
+      this.pendingChars += body.length;
+    }
+    if (tail) {
+      if (this.trailingLength + tail.length <= limit) this.trailing.push(tail);
+      this.trailingLength = Math.min(limit + 1, this.trailingLength + tail.length);
+    }
     if (this.pendingChars < 1024) return;
     this.state.checkpoint();
     const cleaned = cleanExtractedText(this.parts.join(''), false, true);
@@ -1446,6 +1586,7 @@ class PageReader {
   }
 
   finish(budget) {
+    this.flushScript();
     const text = cleanExtractedText(this.parts.join(''), true, true);
     if (!this.overflow) return text;
     const { visible, bad } = textQuality(text);
@@ -1472,9 +1613,38 @@ class PageReader {
     let positioned = false;
     let pathDrawn = false;
     let pathRectangle = null;
-    let clipOnPaint = false;
+    let pathRegions = [];
+    let polygon = [];
+    let curved = false;
+    let pathBounds = null;
+    let clipOnPaint = null;
     let clipMatrix = null;
     let textClip = false;
+    const pathPoint = (x, y) => {
+      if (!pathDrawn) clipMatrix = ctm;
+      pathDrawn = true;
+      curved ||= clipMatrix !== ctm;
+      const [a, b, c, d, ox, oy] = ctm;
+      const point = [a * x + c * y + ox, b * x + d * y + oy];
+      if (point.some((value) => !Number.isFinite(value))) {
+        curved = true;
+        return;
+      }
+      if (!pathBounds) pathBounds = [...point, ...point];
+      else {
+        pathBounds[0] = Math.min(pathBounds[0], point[0]);
+        pathBounds[1] = Math.min(pathBounds[1], point[1]);
+        pathBounds[2] = Math.max(pathBounds[2], point[0]);
+        pathBounds[3] = Math.max(pathBounds[3], point[1]);
+      }
+    };
+    const closePolygon = () => {
+      if (!polygon.length) return;
+      const rectangle = rectangularPath(polygon);
+      if (rectangle && pathRegions.length < LIMITS.maxDepth) pathRegions.push(rectangle);
+      else curved = true;
+      polygon = [];
+    };
     const moveTo = (next) => {
       matrix = next;
       line = next;
@@ -1504,10 +1674,12 @@ class PageReader {
       const threshold = Math.abs(size * (vertical ? 1 : horizontalScale)) * scale * 0.15;
       const lineHeight = Math.abs(size * (vertical ? b * alongX - a * alongY : d * alongX - c * alongY));
       const actual = replacement ?? marked.find((entry) => entry.text !== null);
+      if (!hiddenLayer && unknownClip && visiblePaint) this.clipUnsupported = true;
       const reversed = !actual && marked.some((entry) => entry.reversed);
       const drawn = this.previousDraw;
       const sameDraw = drawn && clips === drawn.clips && font === drawn.font && size === drawn.size && rise === drawn.rise && actual === drawn.actual
         && a === drawn.a && b === drawn.b && c === drawn.c && d === drawn.d && horizontalScale === drawn.horizontalScale
+        && characterSpace === drawn.characterSpace && wordSpace === drawn.wordSpace
         && Math.abs(x - drawn.x) <= 0.25 && Math.abs(y - drawn.y) <= 0.25 && bytes.equals(drawn.bytes);
       const previous = this.textEnd;
       let visible = null;
@@ -1524,8 +1696,8 @@ class PageReader {
         const baseY = y + advance * axisY;
         advance += step;
         if (hidden || sameDraw || actual?.text === '') continue;
-        const inkOriginX = baseX + rise * c;
-        const inkOriginY = baseY + rise * d;
+        const inkOriginX = baseX - glyph.originX * size * a / 1000 + (rise - glyph.originY * size / 1000) * c;
+        const inkOriginY = baseY - glyph.originX * size * b / 1000 + (rise - glyph.originY * size / 1000) * d;
         let clipped = false;
         let uncertain = false;
         for (const clip of clips) {
@@ -1540,7 +1712,13 @@ class PageReader {
         }
         if (uncertain && hasRenderableReportText(actual?.text ?? glyph.text)) this.partial = true;
         if (clipped) continue;
-        const rtl = RTL_LETTER.test(actual?.text ?? glyph.text)
+        if (font.unsupportedMapping && glyph.text === '�' && !actual) this.encodingUnsupported = true;
+        const combining = !actual && COMBINING_GLYPH.test(glyph.text) && Boolean(lastEnd?.rtl ?? previous?.rtl);
+        if (combining && !lastEnd) {
+          this.append(glyph.text);
+          continue;
+        }
+        const rtl = combining || RTL_LETTER.test(actual?.text ?? glyph.text)
           || (RTL_WORD_PUNCTUATION.test(glyph.text) && Boolean(lastEnd?.rtl ?? previous?.rtl));
         if (!visible) {
           visible = { x: baseX, y: baseY, baseRise: rise, baseSize: Math.abs(size), baseHeight: lineHeight, baseX, baseY };
@@ -1557,7 +1735,15 @@ class PageReader {
           const smallShift = !axisChanged && !vertical && !actual && adjacent
             && visible.baseHeight < previous.baseHeight * 0.85 && Math.abs(lineOffset) > 0.5
             && Math.abs(lineOffset) <= previous.baseHeight * 0.8;
-          if (axisChanged || (Math.abs(lineOffset) > lineThreshold && !smallShift)) this.newline();
+          const currency = smallShift && bytes.length <= 8 && isCurrencyLabel(Array.from(font.decode(bytes), (item) => item.text).join(''));
+          if (axisChanged || (Math.abs(lineOffset) > lineThreshold && !smallShift)) {
+            if (!axisChanged && !vertical && Math.abs(alongY) < 0.01) {
+              const key = Math.round(baseY * 2);
+              const lineStart = this.linesSeen.get(key);
+              if (lineStart !== undefined && Math.abs(lineStart - baseX) > previous.baseHeight * 2) this.partial = true;
+            }
+            this.newline();
+          }
           else {
             const startGap = (baseX - previous.startX) * alongX + (baseY - previous.startY) * alongY;
             const reversedRtl = !vertical && rtl && previous.rtl && startGap < -threshold;
@@ -1570,11 +1756,11 @@ class PageReader {
                 runWidth += advanceFor(item);
               }
               if (-startGap - Math.abs(runWidth) * scale > threshold) this.space();
-            } else if (!smallShift && (actualGap > threshold || startGap < -threshold || uncertainGap)) {
+            } else if (currency || (!smallShift && !(actual && previous.actual) && (actualGap > threshold || startGap < -threshold || uncertainGap))) {
               this.space();
               if (uncertainGap) this.partial = true;
             }
-            if (!vertical && !actual && adjacent && visible.baseSize <= previous.baseSize) {
+            if (!vertical && !actual && !currency && adjacent && visible.baseSize <= previous.baseSize) {
               visible.baseRise = previous.baseRise;
               visible.baseSize = previous.baseSize;
               visible.baseHeight = previous.baseHeight;
@@ -1586,27 +1772,37 @@ class PageReader {
           }
         }
         if (actual) {
+          this.flushScript();
           if (!actual.used) this.append(actual.text);
           actual.used = true;
         } else if (script || reversed) {
           if (scriptedText.length >= REPORT_SOURCE_LIMITS.maxExtractedChars) throw tooComplex();
           scriptedText.push(glyph.text);
         } else {
+          this.flushScript();
           this.append(glyph.text);
         }
         lastEnd = { x: x + advance * axisX, y: y + advance * axisY, rtl };
       }
       if (scriptedText.length) {
         if (reversed) scriptedText.reverse();
-        this.append(renderSourceScript(scriptedText.join(''), script));
+        if (script) this.appendScript(scriptedText.join(''), script);
+        else {
+          this.flushScript();
+          this.append(scriptedText.join(''));
+        }
       }
       const axis = vertical ? 2 : 0;
       matrix = [matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] + advance * matrix[axis], matrix[5] + advance * matrix[axis + 1]];
       if (lastEnd) {
-        this.previousDraw = { font, size, rise, a, b, c, d, x, y, bytes, actual, horizontalScale, clips };
+        this.previousDraw = { font, size, rise, a, b, c, d, x, y, bytes, actual, horizontalScale, clips, characterSpace, wordSpace };
+        if (!vertical && Math.abs(alongY) < 0.01 && this.linesSeen.size < REPORT_SOURCE_LIMITS.maxExtractedChars) {
+          const key = Math.round(visible.baseY * 2);
+          if (!this.linesSeen.has(key)) this.linesSeen.set(key, visible.x);
+        }
         this.textEnd = { ...lastEnd, startX: visible.x, startY: visible.y, baseRise: visible.baseRise,
           baseSize: visible.baseSize, baseHeight: visible.baseHeight, baseX: visible.baseX, baseY: visible.baseY,
-          alongX, alongY, vertical, uncertainAdvances: font.uncertainAdvances };
+          alongX, alongY, vertical, actual: Boolean(actual), uncertainAdvances: font.uncertainAdvances };
         positioned = false;
       }
     };
@@ -1631,6 +1827,7 @@ class PageReader {
             // Gliflerin anahatları çözümlenemediğinde sonraki metnin görünürlüğü doğrulanamaz.
             unknownClip = true;
             this.partial = true;
+            this.clipUnsupported = true;
           }
           textClip = false;
           break;
@@ -1763,6 +1960,7 @@ class PageReader {
           } catch (error) {
             if (!(error instanceof NotDecodable)) throw error;
             this.partial = true;
+            this.inlineUnsupported = true;
             lexer.pos = lexer.end;
           }
           break;
@@ -1796,38 +1994,78 @@ class PageReader {
           break;
         }
         case 're':
-          if (!pathDrawn && operands.length === 4 && operands.every(Number.isFinite)) {
+          if (operands.length === 4 && operands.every(Number.isFinite)) {
             const [x, y, width, height] = operands;
-            pathRectangle = rectangleOf([x, y, x + width, y + height]);
-            clipMatrix = ctm;
-          } else pathRectangle = null;
-          pathDrawn = true;
+            closePolygon();
+            const bounds = rectangleOf([x, y, x + width, y + height]);
+            if (!pathDrawn) pathRectangle = bounds;
+            else pathRectangle = null;
+            if (pathRegions.length < LIMITS.maxDepth) pathRegions.push({ bounds, winding: Math.sign(width * height) });
+            else curved = true;
+            pathPoint(x, y);
+            pathPoint(x + width, y);
+            pathPoint(x, y + height);
+            pathPoint(x + width, y + height);
+          }
           break;
-        case 'm': case 'l': case 'c': case 'v': case 'y':
-          pathDrawn = true;
+        case 'm': case 'l':
+          if (token.v === 'm') closePolygon();
+          if (operands.length === 2 && operands.every(Number.isFinite)) {
+            pathPoint(...operands);
+            if (polygon.length < 6) polygon.push(operands.slice());
+            else curved = true;
+          }
+          pathRectangle = null;
+          break;
+        case 'h':
+          closePolygon();
+          break;
+        case 'c': case 'v': case 'y':
+          curved = true;
+          for (let index = 0; index + 1 < operands.length; index += 2) pathPoint(number(index), number(index + 1));
           pathRectangle = null;
           break;
         case 'W': case 'W*':
-          clipOnPaint = true;
+          clipOnPaint = token.v;
           break;
         case 'S': case 's': case 'f': case 'F': case 'f*': case 'B': case 'B*': case 'b': case 'b*': case 'n': {
           const background = !this.parts.length && !unknownClip && !clipOnPaint && defaultOpacity && whiteFill
             && ['f', 'F', 'f*'].includes(token.v) && pageBackground(pathRectangle, clipMatrix, this.crop)
             && clips.every((clip) => [this.crop[0], this.crop[2]].every((x) => [this.crop[1], this.crop[3]]
               .every((y) => !outsideClip(...clipPoint(x, y, clip), clip))));
-          if (pathDrawn && token.v !== 'n' && !background && !marked.some((entry) => entry.hidden)) this.state.vectorGraphics = true;
+          const isFill = ['f', 'F', 'f*', 'B', 'B*', 'b', 'b*'].includes(token.v);
+          const isStroke = ['S', 's', 'B', 'B*', 'b', 'b*'].includes(token.v);
+          const visibleLayer = !marked.some((entry) => entry.hidden);
+          if (pathDrawn && token.v !== 'n' && !background && visibleLayer) this.state.vectorGraphics = true;
+          const actual = replacement ?? marked.find((entry) => entry.text !== null);
+          if (actual && !actual.used && pathBounds && !unknownClip && visibleLayer && !clipOnPaint
+            && ((isFill && fillAlpha > 0) || (isStroke && strokeAlpha > 0))
+            && clips.every((clip) => (!clip.regions || clip.regions.length === 1)
+              && [pathBounds[0], pathBounds[2]].every((x) => [pathBounds[1], pathBounds[3]]
+                .every((y) => !outsideClip(...clipPoint(x, y, clip), clip))))) {
+            if (this.textEnd && !this.textEnd.actual) this.newline();
+            this.flushScript();
+            this.append(actual.text ?? '');
+            actual.used = true;
+            this.textEnd = null;
+          }
           if (clipOnPaint) {
             const inverse = clipMatrix && invertMatrix(clipMatrix);
-            if (pathRectangle && inverse && clips.length < LIMITS.maxDepth) {
-              clips = [...clips, { bounds: pathRectangle, matrix: inverse }];
+            closePolygon();
+            if (!curved && inverse && clips.length < LIMITS.maxDepth) {
+              clips = [...clips, { regions: pathRegions, matrix: inverse, parity: clipOnPaint === 'W*' }];
             } else {
               this.partial = true;
               unknownClip = true;
             }
           }
-          clipOnPaint = false;
+          clipOnPaint = null;
           pathDrawn = false;
           pathRectangle = null;
+          pathRegions = [];
+          polygon = [];
+          curved = false;
+          pathBounds = null;
           clipMatrix = null;
           break;
         }
@@ -1940,6 +2178,7 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
   let partialPages = 0;
   let uncertainLayers = false;
   let skippedForms = 0;
+  const incomplete = new Set();
   const hasExtras = (check) => {
     try {
       return Boolean(check());
@@ -1996,6 +2235,9 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
     skippedForms += reader.skippedForms;
     uncertainLayers ||= reader.layerUncertain;
     const text = decoded ? reader.finish(budget) : '';
+    if (reader.encodingUnsupported) incomplete.add('SOURCE_PDF_UNSUPPORTED_ENCODING');
+    if (reader.clipUnsupported) incomplete.add('SOURCE_PDF_UNSUPPORTED_CLIP');
+    if (reader.inlineUnsupported) incomplete.add('SOURCE_PDF_UNSUPPORTED_INLINE_IMAGE');
     const { visible, bad } = textQuality(text);
     if (!visible || !hasRenderableReportText(text) || bad / visible > LIMITS.unreadableRatio) {
       await yieldToEventLoop();
@@ -2012,7 +2254,7 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
     }
     await yieldToEventLoop();
   }
-  if (!sections.length) throw new ReportSourceError('SOURCE_NO_TEXT');
+  if (!sections.length) throw new ReportSourceError(incomplete.values().next().value ?? 'SOURCE_NO_TEXT');
   if (sections.length > REPORT_SOURCE_LIMITS.maxSectionsPerDocument) throw tooComplex();
   const warnings = [];
   const unreadable = pages.length - readablePages;

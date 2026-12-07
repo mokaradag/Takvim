@@ -60,6 +60,7 @@ let rememberedDraft = null;
 let rememberedGeneration = null;
 let navigationSave = null;
 let rememberedSource = null;
+let interruptedSourceUpload = null;
 const consentWithdrawals = new Map();
 const EMPTY_SAVE_STATE = { pending: false, saving: false, error: null, conflictVersion: null };
 
@@ -181,6 +182,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   // Uygulama içi gezinmede yalnızca kaynak oturumu kimliği bellekte tutulur.
   const [sources, setSources] = useState(() => rememberedSource?.owner === owner
     ? { ...EMPTY_STUDIO_SOURCES, oturum: rememberedSource.oturum } : EMPTY_STUDIO_SOURCES);
+  const [showInterruptedUpload, setShowInterruptedUpload] = useState(() => owner !== null && interruptedSourceUpload === owner);
   const sourcesRef = useRef(sources);
   const submittedSourceNote = useRef(null);
   const acceptedSourceNote = useRef(null);
@@ -264,7 +266,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     }
   }, [installDoc, installDraft, owner, setSaveState]);
 
-  const changeSources = useCallback((next, { edited = false, unavailable = null, synced = false, cleanup = false } = {}) => {
+  const changeSources = useCallback((next, { edited = false, unavailable = null, synced = false, cleanup = false, interrupted = false } = {}) => {
+    if (interrupted && owner !== null) interruptedSourceUpload = owner;
     const previous = sourcesRef.current;
     if (cleanup) next = { ...previous, yukleniyor: false };
     if (edited) configEdited.current = true;
@@ -429,6 +432,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   useEffect(() => {
     if (rememberedDraft?.owner !== owner) rememberedDraft = null;
     if (rememberedSource?.owner !== owner) rememberedSource = null;
+    if (interruptedSourceUpload !== owner) interruptedSourceUpload = null;
     if (rememberedGeneration?.owner !== owner || rememberedGeneration.expiresAt <= performance.now()) rememberedGeneration = null;
     if (navigationSave?.owner !== owner) clearNavigationSave(navigationSave);
     if (!actualMode) return undefined;
@@ -454,6 +458,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       let unavailable = null;
       const tryOpen = async (id) => {
         const result = await openDraft(id, { purpose: 'resume', signal });
+        if (result?.ok && unavailable && !signal.aborted) {
+          setNotice({ ton: 'uyari', baslik: 'Önceki taslak yerine başka bir taslak açıldı',
+            metin: `${unavailable.message} Açılan taslak: ${result.taslak.rapor.baslik || 'Yönetici Raporu'}.` });
+        }
         const failure = result && !result.ok ? invalidFromFailure(result) : null;
         if (['expired', 'source'].includes(failure?.kind)) unavailable ??= failure;
         return !result || result.ok || !invalidFromFailure(result) || ['SESSION_REQUIRED', 'UNAUTHORIZED'].includes(result.code);
@@ -673,7 +681,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         if (current.surum === checked.taslak.surum) uncertainSave.current = unconfirmed;
         setSaveState({ ...previousSave, saving: false, pending: true, conflictVersion });
       }
-      if (adopted && resume) setStage(checked.taslak.durum === 'onaylandi' && !pendingDocument ? 'indir' : 'duzenle');
+      if (adopted && resume && !sourcesRef.current.yukleniyor) {
+        setStage(checked.taslak.durum === 'onaylandi' && !pendingDocument ? 'indir' : 'duzenle');
+      }
       return;
     }
     const failure = !signal?.aborted && !checked.ok ? invalidFromFailure(checked) : null;
@@ -1179,6 +1189,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       </div>
     </header>
     <StudioStepper stage={stage} availability={availability} done={done} onSelect={goTo} />
+    {showInterruptedUpload && <Banner tone="uyari" title="Belge yükleme grubu yarıda kesildi" onClose={() => {
+      if (interruptedSourceUpload === owner) interruptedSourceUpload = null;
+      setShowInterruptedUpload(false);
+    }}>Tamamlanan belgeler kaynak oturumunda kalır. Raporu oluşturmadan önce belge listesini denetleyin.</Banner>}
     {notice && <Banner tone={notice.ton} title={notice.baslik} onClose={() => {
       if (rememberedGeneration?.owner === owner && rememberedGeneration.id === notice.draftId) rememberedGeneration = null;
       setNotice(null);
@@ -1197,7 +1211,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     {invalid && !generation && <Banner tone={invalid.kind === 'expired' ? 'uyari' : 'hata'}
       title={invalid.kind === 'expired' ? 'Taslağın süresi doldu' : invalid.kind === 'evidence' ? 'Kayıtlar değişti' : 'Taslak kullanılamıyor'}
       action={invalid.kind === 'recheck'
-        ? { label: 'Taslağı yeniden doğrula', onClick: () => recheckDraft(draftRef.current, { request: ++stageRequest.current, resume: true }) }
+        ? { label: 'Taslağı yeniden doğrula', disabled: sources.yukleniyor,
+          onClick: () => !sourcesRef.current.yukleniyor && recheckDraft(draftRef.current, { request: ++stageRequest.current, resume: true }) }
         : { label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
       {invalid.message}{invalid.kind === 'evidence' ? ' Düzenlediğiniz metin yalnızca başvuru için salt okunur gösteriliyor.' : ''}
     </Banner>}

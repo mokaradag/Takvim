@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { minimalXlsx } from './helpers/reportSourceFixtures.mjs';
+import { minimalXlsx, rawZip } from './helpers/reportSourceFixtures.mjs';
+import { readZipEntries } from './helpers/docxPackage.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
@@ -143,7 +144,7 @@ test('Excel ISO tarihi takvim gününü korur ve geçersiz gün için uyarır', 
   const result = await extract(minimalXlsx([{ ad: 'Tarih', xml }], {
     formats: [22, 164], custom: [[164, '0.00;"Eksi: "@']]
   }));
-  assert.equal(textOf(result), 'Satır 1: A=05.12.2026 01:30 | B=2026-02-31 | C=Ankara');
+  assert.equal(textOf(result), 'Satır 1: A=05.12.2026 01:30 +03:00 | B=2026-02-31 | C=Ankara');
   assert.deepEqual(warningCodes(result), ['xlsx_tarih_bicimlenemedi']);
 });
 
@@ -165,7 +166,7 @@ test('Excel ISO saatleri ve tarih-saatleri hücrenin saniye hassasiyetiyle okur'
   const result = await extract(minimalXlsx([{ ad: 'Saatler', xml }], {
     formats: [164, 165, 166], custom: [[164, 'hh:mm'], [165, 'hh:mm:ss.000'], [166, 'dd/mm/yyyy hh:mm:ss.000000']]
   }));
-  assert.equal(textOf(result), 'Satır 1: A=17:35 | B=17:35:29,123 | C=01.01.2024 17:35:29,123456');
+  assert.equal(textOf(result), 'Satır 1: A=17:35 | B=17:35:29,123 | C=01.01.2024 17:35:29,123456 +03:00');
   assert.deepEqual(warningCodes(result), []);
 });
 
@@ -261,4 +262,60 @@ test('Excel uzun hücrenin her devamında alıntıyı ve adresi korur', async ()
   assert.ok(lines.length > 1);
   assert.equal(lines.map((line) => JSON.parse(line.slice('Satır 1: A='.length))).join(''), original);
   assert.ok(result.extraction.bolumler.slice(0, -1).every(({ konum }) => konum.aralik === 'A1'));
+});
+
+test('Excel uzun hücrede yalnız boşluktan oluşan devamı tırnak içinde korur', async () => {
+  const original = 'A|' + ' '.repeat(9000) + 'B';
+  const result = await extract(minimalXlsx([{ ad: 'Bütçe', satirlar: [[original]] }]));
+  assert.equal(textOf(result).split('\n').map((line) => JSON.parse(line.slice('Satır 1: A='.length))).join(''), original);
+});
+
+test('Excel tek haneli tanımlayıcı önekini, gösterim farkını ve yerel sayı türünü ayırır', async () => {
+  const result = await extract(formatBook([
+    [4, '"Q"0'], [4, '0"Q"'], [0.0549, '0%'], [999499.56, '0.000,," Milyon TL"'],
+    [0.54, null, 67], [0.5, null, 76], [46362, null, 71]
+  ]));
+  assert.equal(textOf(result), 'Satır 1: A=Q4 | B=4Q | C=%5,49 | D=0,99949956 Milyon TL | E=%54 | F=12:00:00 | G=[takvim biçimi işlenmedi]');
+  assert.deepEqual(warningCodes(result), ['xlsx_sayi_bicimi_islenmedi', 'xlsx_gosterim_hassasiyeti']);
+});
+
+test('Excel Genel ISO hücreleri iki ayrı saat dilimini korur', async () => {
+  const cells = '<c r="A1" t="d"><v>2024-01-01T00:30:00+02:00</v></c>'
+    + '<c r="B1" t="d"><v>2024-01-01T00:30:00Z</v></c><c r="C1" t="d"><v>2024-01-01</v></c>';
+  const result = await extract(minimalXlsx([{ ad: 'Saatler', xml: sheet(cells) }]));
+  assert.equal(textOf(result), 'Satır 1: A=01.01.2024 00:30:00 +02:00 | B=01.01.2024 00:30:00 Z | C=01.01.2024');
+});
+
+test('Excel üst simge ve çizili parçaları birleştirir, Wingdings işaretlerini harften ayırır', async () => {
+  const style = `<styleSheet xmlns="${sheetNamespace}"><fonts><font><name val="Arial"/></font><font><name val="Wingdings 2"/></font></fonts>
+    <cellXfs><xf numFmtId="0" fontId="0"/><xf numFmtId="0" fontId="1"/></cellXfs></styleSheet>`;
+  const run = (text, properties = '') => `<r><rPr>${properties}</rPr><t>${text}</t></r>`;
+  const upper = '<vertAlign val="superscript"/>';
+  const rich = run('x') + run('2', upper) + run('n', upper + '<b/>') + run('+1', upper) + run(' 80', '<strike/>') + run(' TL', '<strike/><b/>');
+  const xml = sheet('<c r="A1" t="inlineStr"><is>' + rich + '</is></c><c r="B1" t="str" s="1"><f>CHAR(80)</f><v>P</v></c>'
+    + '<c r="C1" t="inlineStr" s="1"><is><t>O</t></is></c><c r="D1" t="str"><v>P O ✓</v></c>');
+  const result = await extract(minimalXlsx([{ ad: 'Durum', xml }], { stylesXml: style }));
+  assert.equal(textOf(result), 'Satır 1: A=x^(2n+1)[üstü çizili: 80 TL] | B=✓ | C=✗ | D=P O ✓');
+  assert.deepEqual(warningCodes(result), ['formul_onbellek']);
+});
+
+test('Excel yalnız resim meta verisine bağlı uyumluluk hatasını kanıttan çıkarır', async () => {
+  const xml = sheet('<c r="A1" t="e" vm="1"><v>#VALUE!</v></c><c r="B1" t="e"><v>#VALUE!</v></c>');
+  const entries = readZipEntries(minimalXlsx([{ ad: 'Durum', xml }]));
+  const metadata = `<metadata xmlns="${sheetNamespace}" xmlns:rd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata">
+    <metadataTypes><metadataType name="XLRICHVALUE"/></metadataTypes><futureMetadata name="XLRICHVALUE"><bk><extLst><ext><rd:rvb i="0"/></ext></extLst></bk></futureMetadata>
+    <valueMetadata><bk><rc t="1" v="0"/></bk></valueMetadata></metadata>`;
+  const richNamespace = 'http://schemas.microsoft.com/office/spreadsheetml/2017/richdata';
+  const files = [
+    ['sheetMetadata', 'metadata.xml', metadata],
+    ['rdRichValue', 'data.xml', `<rvData xmlns="${richNamespace}"><rv s="0"/></rvData>`],
+    ['rdRichValueStructure', 'structure.xml', `<rvStructures xmlns="${richNamespace}"><s t="_localImage"/></rvStructures>`]
+  ];
+  const rels = 'xl/_rels/workbook.xml.rels';
+  entries.set(rels, Buffer.from(entries.get(rels).toString().replace('</Relationships>', files.map(([type, path], index) =>
+    `<Relationship Id="meta${index}" Type="http://schemas.microsoft.com/office/2017/06/relationships/${type}" Target="${path}"/>`).join('') + '</Relationships>')));
+  for (const [, path, data] of files) entries.set('xl/' + path, Buffer.from(data));
+  const result = await extract(rawZip([...entries].map(([name, data]) => ({ name, data }))));
+  assert.equal(textOf(result), 'Satır 1: B=#VALUE!');
+  assert.deepEqual(warningCodes(result), ['xlsx_gorsel_islenmedi']);
 });

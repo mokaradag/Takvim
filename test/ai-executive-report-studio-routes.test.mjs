@@ -108,6 +108,20 @@ test('HTTP sınırı: küçük gövdeli uçlar sınırı aşan gövdeyi işlemed
   });
 });
 
+test('üretim ucu 32 KiB üzerindeki geçerli biçimli gövdeyi 64 KiB sınırında okur', async () => {
+  await withStudioStack({}, async () => {
+    const base = JSON.stringify({ yapilandirma: { sema: '4i-studyo-1', istek: {
+      rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] }
+    } }, kaynaklar: { ekBilgi: '𐐀'.repeat(8000) } });
+    // JSON alanının dışında kalan boşluk da HTTP gövdesinin parçasıdır.
+    const body = base + ' '.repeat(50 * 1024 - Buffer.byteLength(base));
+    assert.equal(Buffer.byteLength(body), 50 * 1024);
+    const result = await call(ROUTES[1], { origin: ORIGIN, 'content-type': 'application/json' }, body);
+    assert.notEqual(result.payload?.error?.details?.reason, 'BODY_TOO_LARGE');
+    assert.equal(result.text.includes('event: hata') || result.text.includes('event: kabul'), true);
+  });
+});
+
 test('olay akışı: kabul, gerçek evreler ve tek sonlandırıcı taslak olayı; başlıklar önbelleği ve ara belleği kapatır', async () => {
   await withStudioStack({}, async ({ deps }) => {
     const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');

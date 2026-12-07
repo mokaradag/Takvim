@@ -64,6 +64,8 @@ export const REPORT_SOURCE_WARNINGS = Object.freeze({
   xlsx_kosullu_bicim_islenmedi: () => 'Excel koşullu sayı ve üstü çizili yazı biçimleri değerlendirilmedi. Değerler temel hücre biçimiyle aktarılmış olabilir.',
   xlsx_tarih_bicimlenemedi: () => 'Bazı Excel tarihleri geçerli takvim aralığına dönüştürülemedi. Bu hücrelerin kayıtlı değeri gösterildi.',
   xlsx_sayi_bicimi_islenmedi: () => 'Bazı Excel hücre biçimleri çözülemedi. Bu hücrelerin kayıtlı değerleri aktarıldı.',
+  xlsx_gosterim_hassasiyeti: () => 'Bazı Excel değerlerinin kayıtlı hassasiyeti, görüntüleme biçiminin gösterdiği hassasiyetten yüksektir.',
+  xlsx_simge_islenmedi: () => 'Bazı Excel yazı tipi simgeleri okunamadı.',
   xlsx_gorsel_islenmedi: () => 'Excel grafik, çizim ve görsel koşullu biçim içerikleri incelenmedi.',
   xlsx_ust_alt_bilgi_islenmedi: () => 'Excel baskı üst ve alt bilgilerindeki kullanıcı metni işlenmedi.',
   xlsx_uyumluluk_icerigi_islenmedi: () => 'Excel uyumluluk içeriği için desteklenen bir seçenek bulunamadı.',
@@ -315,7 +317,7 @@ const AMOUNT_SPACE = String.raw`[ \t\u00a0\u202f]`;
 const AMOUNT_NUMBER = String.raw`[+\-−]?\d+(?:[.,]\d+|${AMOUNT_SPACE}\d{3}(?!\d))*`;
 const AMOUNT_UNIT = String.raw`(?:[₺$€£]|(?<![\p{L}])(?:TL|TRY|USD|EUR|GBP)(?![\p{L}\p{N}]))`;
 const AMOUNT_VALUE = String.raw`${AMOUNT_NUMBER}(?:${AMOUNT_SPACE}*[-–—]${AMOUNT_SPACE}*${AMOUNT_NUMBER})?(?:${AMOUNT_SPACE}+(?:bin|milyon|milyar)(?![\p{L}\p{N}]))?`;
-const AMOUNT_WITH_UNIT = String.raw`(?:${AMOUNT_UNIT}${AMOUNT_SPACE}*${AMOUNT_VALUE}|${AMOUNT_VALUE}${AMOUNT_SPACE}*${AMOUNT_UNIT})`;
+const AMOUNT_WITH_UNIT = String.raw`(?:[+\-−]?${AMOUNT_UNIT}${AMOUNT_SPACE}*${AMOUNT_VALUE}|${AMOUNT_VALUE}${AMOUNT_SPACE}*${AMOUNT_UNIT})`;
 const AMOUNT_TOKEN = new RegExp(String.raw`\(${AMOUNT_WITH_UNIT}\)|${AMOUNT_WITH_UNIT}|${AMOUNT_NUMBER}`, 'giu');
 
 function* amountRanges(line) {
@@ -332,7 +334,7 @@ function* amountRanges(line) {
 }
 
 /** Uzun bölüm önce satır, sonra boşluk sınırlarında parçalanır. Tek sözcük sınırı aşarsa kod noktasında bölünür. */
-export function splitReportSourceText(text, maxChars) {
+export function splitReportSourceText(text, maxChars, { framed = false } = {}) {
   if (codePoints(text) <= maxChars) return [text];
   const parts = [];
   let current = '';
@@ -372,7 +374,9 @@ export function splitReportSourceText(text, maxChars) {
           if (done) break;
           [amountStart, amountEnd] = amount;
         }
-        if (index < amountStart && amountStart < end && end < amountEnd && amountEnd - amountStart <= maxChars) end = amountStart;
+        if (index <= amountStart && amountStart < end && end < amountEnd && amountEnd - amountStart <= maxChars) {
+          end = index === amountStart ? amountEnd : amountStart;
+        }
         let part = chars.slice(index, end).join('');
         if (end < chars.length) {
           const boundary = offset + part.length;
@@ -401,7 +405,39 @@ export function splitReportSourceText(text, maxChars) {
     size += length;
   }
   flush();
-  return parts.filter(hasRenderableReportText);
+  if (framed) return parts;
+  const result = [];
+  let separator = '';
+  const carryToPrevious = (space) => {
+    if (!space) return;
+    const previous = result.pop();
+    const limit = maxChars - codePoints(space);
+    if (!previous || limit < 1 || [...amountRanges(previous)].some(([start, end]) => end - start > limit)) {
+      throw new ReportSourceContractError('SINIR', '$.metin');
+    }
+    const segments = splitReportSourceText(previous, limit, { framed: true });
+    if (!segments.every(hasRenderableReportText)) throw new ReportSourceContractError('SINIR', '$.metin');
+    segments[segments.length - 1] += space;
+    result.push(...segments);
+  };
+  for (const part of parts) {
+    if (!hasRenderableReportText(part)) {
+      const previous = result.at(-1);
+      if (previous && !separator && codePoints(previous) + codePoints(part) <= maxChars) result[result.length - 1] += part;
+      else separator += part;
+      continue;
+    }
+    if (separator && codePoints(separator) + codePoints(part) > maxChars) {
+      const spaces = Array.from(separator);
+      const overflow = spaces.length + codePoints(part) - maxChars;
+      carryToPrevious(spaces.slice(0, overflow).join(''));
+      separator = spaces.slice(overflow).join('');
+    }
+    result.push(separator + part);
+    separator = '';
+  }
+  carryToPrevious(separator);
+  return result;
 }
 
 /** Birleştirilebilen ardışık küçük bölümler: aynı içerik türünde, aynı belge yapısında ve konumu genişletilebilir olanlar. */
