@@ -45,7 +45,8 @@ function update(config, path, value) {
 
 export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, placementSession = null, onSourcesChange = null, onSourceFailure = null }) {
   const [advanced, setAdvanced] = useState(false);
-  const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now) }), [config, now]);
+  const structureHeadings = options?.yapiBasliklari;
+  const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now), structureHeadings }), [config, now, structureHeadings]);
   const request = config.istek;
   const today = businessDate(new Date(now));
   const period = useMemo(() => {
@@ -113,7 +114,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
 
       {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} onFailure={onSourceFailure} locked={busy} />}
 
-      <StudioStructure config={config} onChange={onChange} scopeType={request.kapsam?.tur ?? null} sourceItems={sourceItems} staleIds={staleIds}
+      <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} sourceItems={sourceItems} staleIds={staleIds}
         error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} />
 
       <section className={`ers-advanced${advanced ? ' is-open' : ''}`}>
@@ -129,7 +130,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         {advanced && <div id="ers-advanced-panel" className="ers-advanced-panel">
           <TaskSelectionField config={config} onChange={onChange} />
           <NarrativeField config={config} onChange={onChange} />
-          <SectionsField config={config} onChange={onChange} error={!check.ok && check.field === 'karsilastirma' ? check.message : null} />
+          <SectionsField config={config} onChange={onChange} structureHeadings={structureHeadings} error={!check.ok && check.field === 'karsilastirma' ? check.message : null} />
           <NotesField config={config} onChange={onChange} />
           <PresentationField config={config} onChange={onChange} />
           <ModelField choices={modelChoices} config={config} onChange={onChange} />
@@ -366,12 +367,12 @@ function NarrativeField({ config, onChange }) {
   </fieldset>;
 }
 
-function SectionsField({ config, onChange, error }) {
+function SectionsField({ config, onChange, error, structureHeadings }) {
   const id = useId();
   const closed = new Set(config.yazim.kapali_bolumler ?? []);
   const request = config.istek;
   // 4I-E2: zorunlu bölümler seçili yaklaşım ve yöneticinin başlıklarıyla görünür; kaynak atanmış bölüm buradan kapatılmaz.
-  const rows = structureRows(config, request.kapsam?.tur ?? null);
+  const rows = structureRows(config, request.kapsam?.tur ?? null, structureHeadings);
   const mandatory = [...rows.filter((row) => !row.istegeBagli && !row.ozel).map((row) => row.gorunenBaslik), SOURCE_NOTE_SECTION];
   const assignments = structureSectionAssignments(config);
   const assigned = (sectionId) => !closed.has(sectionId) && assignments.has(sectionId);

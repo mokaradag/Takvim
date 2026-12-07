@@ -1962,7 +1962,8 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar) {
   const metin = (paragraf) => all(paragraf, 'w:t').map((parca) => parca.textContent).join('');
   const wordBasliklari = paragraflar.filter((p) => attr(child(child(p, 'w:pPr'), 'w:pStyle')) === 'Heading1').map(metin);
   assert.deepEqual(wordBasliklari, basliklar, 'Word anlatı başlıkları tuvaldeki başlık ve sırayı korumalı.');
-  assert.ok(paket.has('word/charts/chart1.xml') || all(belge, 'w:tbl').length > 0, 'Word sunucuya ait bir belge bloğunu korumalı.');
+  const kanitTablosu = all(belge, 'w:tbl').some((tablo) => attr(child(child(tablo, 'w:tblPr'), 'w:tblStyle')) === 'BilginTablo');
+  assert.ok((all(belge, 'c:chart').length > 0 && paket.has('word/charts/chart1.xml')) || kanitTablosu, 'Word sunucuya ait kanıt grafiğini veya tablosunu korumalı.');
   return hedef;
 }
 
@@ -2136,10 +2137,28 @@ export async function raporYapisiGecersizBaslik(page, { url, cikti, senaryo }) {
       const kabul = input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
       return [kabul, input.selectionStart, input.selectionEnd];
     }), [false, 12, 24]);
+    const satirliMetin = `${'A'.repeat(49)}\n\n\n${'B'.repeat(50)}`;
+    assert.deepEqual(await oneCikan.evaluate((input, text) => {
+      input.select();
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      const kabul = input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      return [kabul, input.selectionStart, input.selectionEnd];
+    }, satirliMetin), [false, 100, 100]);
+    assert.equal(await oneCikan.inputValue(), satirliMetin.replace(/\n+/u, ' '));
     await oneCikan.fill('');
     await page.waitForFunction(() => !document.querySelector('.ers-structure .ers-field-error'));
     await kart.getByRole('button', { name: 'Özel bölüm ekle' }).click();
     const ozel = kart.getByRole('textbox', { name: /^Özel bölüm başlığı/u });
+    await ozel.fill('Ekip Faaliyetleri ve İlerleme');
+    const yaklasimlar = kart.locator('.ers-structure-approaches');
+    await yaklasimlar.locator('input[value="mevcut"]').focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await yaklasimlar.locator('input:focus').inputValue(), 'faaliyet');
+    assert.equal(await ozel.getAttribute('aria-invalid'), 'true');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await yaklasimlar.locator('input:focus').inputValue(), 'proje');
+    assert.notEqual(await ozel.getAttribute('aria-invalid'), 'true');
     await ozel.fill('Program ve Portföy Performansı');
     await yaklasimSec(page, 'Program ve portföy odaklı');
     await page.waitForFunction(() => document.activeElement?.dataset?.ersFocus === 'ozel_1:baslik');
@@ -2192,6 +2211,11 @@ export async function raporYapisiKipDonusu(page, { url, cikti, senaryo }) {
     const onay = kart.getByRole('alertdialog');
     await onay.waitFor();
     await page.waitForFunction(() => document.activeElement?.dataset?.ersFocus === 'kip:vazgec');
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await onay.getByRole('button', { name: 'Akıllı oluşturmaya geç' }).evaluate((button) => button === document.activeElement));
+    await page.keyboard.press('Tab');
+    await kart.locator('input[data-ers-focus="genel_sonuc:baslik"]').evaluate((input) => input.focus());
+    await page.waitForFunction(() => document.activeElement?.dataset?.ersFocus === 'kip:vazgec');
     await yapiKartiSigiyor(page, senaryo.ad);
     await kartGoruntusu(page, cikti, `${senaryo.ad}-onay`);
     await page.keyboard.press('Escape');
@@ -2217,7 +2241,21 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
     const kaynakKarti = page.getByRole('region', { name: /^Ek kaynaklar/u });
     await kaynakKarti.locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-libreoffice.docx'));
     const kart = yapiKarti(page);
-    await kart.getByRole('combobox', { name: /^sentetik-rapor-libreoffice\.docx.* yerleşimi$/u }).selectOption('haric');
+    const wordYerlesimi = kart.getByRole('combobox', { name: /^sentetik-rapor-libreoffice\.docx.* yerleşimi$/u });
+    await wordYerlesimi.selectOption('haric');
+    const studyoyaDon = async () => {
+      await sayfayiAc(page, 'ozet', 'Özet');
+      await sayfayiAc(page, 'rapor', 'Raporlar');
+      await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+    };
+    await studyoyaDon();
+    assert.equal(await wordYerlesimi.inputValue(), 'haric', 'İlk üretimden önce gezinince belge kararı korunmalı.');
+    await olusturVeBekle(page);
+    await studyoyaDon();
+    await page.locator('.ers-paper').waitFor();
+    await page.getByRole('button', { name: /^1\. Yapılandır/u }).click();
+    assert.equal(await wordYerlesimi.inputValue(), 'haric', 'Taslak sürdürülünce aynı oturumdaki dışlama korunmalı.');
+    assert.equal(await olusturDugmesi(page).isDisabled(), false, 'Geçerli dışlama yeniden üretime izin vermeli.');
     page.once('dialog', (dialog) => dialog.accept());
     await kaynakKarti.getByRole('button', { name: 'sentetik-rapor-libreoffice.docx, belge 1, kaldır', exact: true }).click();
     const uyari = kart.locator('.ers-structure-stale');

@@ -10,11 +10,20 @@ export function useStudioTextEdit(previous, limit, onChange) {
   const rejected = rejectedValue === previous;
   const paste = (event) => {
     const input = event.currentTarget;
-    const text = event.clipboardData.getData('text/plain').replace(/[\r\n]+/gu, ' ');
-    const next = input.value.slice(0, input.selectionStart) + text + input.value.slice(input.selectionEnd);
-    if (limitStudioText(next, limit, null) !== null) return;
-    event.preventDefault();
-    setRejectedValue(previous);
+    const raw = event.clipboardData.getData('text/plain');
+    const text = raw.replace(/[\r\n]+/gu, ' ');
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    const next = input.value.slice(0, start) + text + input.value.slice(end);
+    if (limitStudioText(next, limit, null) === null) {
+      event.preventDefault();
+      setRejectedValue(previous);
+    } else if (text !== raw) {
+      event.preventDefault();
+      input.setRangeText(text, start, end, 'end');
+      setRejectedValue(null);
+      onChange(next);
+    }
   };
   const change = (event) => {
     const input = event.target;

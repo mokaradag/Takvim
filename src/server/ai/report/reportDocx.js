@@ -501,7 +501,7 @@ function requireRichParagraph(paragraph) {
 
 const APPROVAL_STATES = Object.freeze(['taslak', 'onaylandi']);
 
-function requireOptions(options, style, plan, sourcePackage) {
+function requireOptions(options, style, plan, sourcePackage, draft) {
   const raw = options ?? {};
   if (!isPlainObject(raw)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'secenekler');
   const variants = style.gorseller.kapak_varyantlari;
@@ -537,6 +537,7 @@ function requireOptions(options, style, plan, sourcePackage) {
   if (raw.ekKaynaklar != null) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
   const ekKaynaklar = sourcePackage ? summarizeSources(sourcePackage) : null;
   // 4I-E2: rapor yapısının içeriksiz özeti (başlık metni ve kaynak adı içermez); yapı yoksa `null`.
+  const written = new Set((draft?.bolumler ?? plan.bolumler).map((section) => section.kimlik));
   const yapi = plan.yapi ? {
     kip: plan.yapi.kip,
     yaklasim: plan.yapi.yaklasim,
@@ -544,7 +545,7 @@ function requireOptions(options, style, plan, sourcePackage) {
     kisitli: Boolean(plan.yapi.kisitli),
     haric: plan.yapi.haric_kaynaklar.length,
     duzen: Boolean(plan.yapi.tanim?.bolumler),
-    baslikDegisti: Boolean(plan.yapi.tanim?.bolumler?.some((section) => section.baslik && !REPORT_CUSTOM_SECTION_ID.test(section.kimlik)))
+    baslikDegisti: Boolean(plan.yapi.tanim?.bolumler?.some((section) => section.baslik && written.has(section.kimlik) && !REPORT_CUSTOM_SECTION_ID.test(section.kimlik)))
   } : null;
   return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
 }
@@ -1663,13 +1664,13 @@ function preparationTime(value) {
  * @param {{ style: object, evidencePackage: object, plan: object, secenekler?: object }} input - Doğrulanmış girdiler.
  * @returns {object} Dondurulmuş sunum modeli.
  */
-export function buildExecutiveReportPresentation({ style, evidencePackage, plan, secenekler = {}, projectLabels, personScopeOrdinal, sourcePackage = null }) {
+export function buildExecutiveReportPresentation({ style, evidencePackage, plan, draft = null, secenekler = {}, projectLabels, personScopeOrdinal, sourcePackage = null }) {
   requireStyle(style);
   const contract = validateEvidencePackageContract(evidencePackage);
   if (!contract.ok) fail(REPORT_DOCX_ERROR_CODES.EVIDENCE, 'kanit_paketi');
   if (!reportPlanMatchesEvidence(plan, evidencePackage)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kanit_bagi');
   const pkg = evidencePackage;
-  const options = requireOptions(secenekler, style, plan, requireSourcePackage(sourcePackage));
+  const options = requireOptions(secenekler, style, plan, requireSourcePackage(sourcePackage), draft);
   const facts = buildFacts(pkg, projectLabels);
   const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions, personScopeOrdinal);
   const period = pkg.istek.donem;
@@ -1897,7 +1898,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const written = requirePlanAndDraft(plan, draft, style, pkg);
   const verifiedSources = requireSourcePackage(sourcePackage);
   if (!reportDraftMatchesSources(draft, verifiedSources)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kaynak_bagi');
-  const options = requireOptions(secenekler, style, plan, verifiedSources);
+  const options = requireOptions(secenekler, style, plan, verifiedSources, draft);
   if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
   const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
   const facts = buildFacts(pkg, projectLabels);
@@ -1974,11 +1975,15 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     const hasCustom = plan.bolumler.some((section) => REPORT_CUSTOM_SECTION_ID.test(section.kimlik));
     const customBody = hasCustom ? closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC') : null;
     if (hasCustom && !customBody) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
-    const customHeading = hasCustom ? closing.heading.replace(/<w:pageBreakBefore\b[^>]*(?:\/>|>\s*<\/w:pageBreakBefore>)/gu, '') : null;
+    const customParagraph = (xml) => xml
+      .replace(/<w:pageBreakBefore\b[^>]*(?:\/>|>\s*<\/w:pageBreakBefore>)/gu, '')
+      .replace(/^<w:p(?=[\s>])[^>]*>/u, (tag) => tag.replace(/\s+w14:paraId=(?:"[^"]*"|'[^']*')/u, ''));
+    const customHeading = hasCustom ? customParagraph(closing.heading) : null;
+    const customBodyParagraph = hasCustom ? customParagraph(customBody) : null;
     const first = grouped.findIndex((group) => narrativeIds.has(group.id));
     const last = grouped.findLastIndex((group) => narrativeIds.has(group.id));
     const middle = plan.bolumler.map((section) => (REPORT_CUSTOM_SECTION_ID.test(section.kimlik)
-      ? { id: section.kimlik, heading: customHeading, blocks: [customBody], ozel: true }
+      ? { id: section.kimlik, heading: customHeading, blocks: [customBodyParagraph], ozel: true }
       : byId.get(section.kimlik)));
     sequence = [...grouped.slice(0, first), ...middle, ...grouped.slice(last + 1)];
   }

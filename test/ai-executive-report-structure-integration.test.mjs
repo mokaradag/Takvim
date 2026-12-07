@@ -10,6 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { inspect } from 'node:util';
 import test from 'node:test';
 import { all, attr, child, parseDocxXml, readDocxStringProperties, serializeDocxXml } from './helpers/docxXml.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
@@ -20,7 +21,7 @@ import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 const sources = await import('../src/server/ai/report/reportSourceService.js');
 const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
-const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+const { findStudioDraft, removeStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
 const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
 const { REPORT_APPROACH_GUIDANCE, REPORT_STRUCTURE_ERROR_MESSAGES } = await import('../src/domain/ai/report/reportStructure.js');
 
@@ -476,6 +477,11 @@ test('yapı-15 bütün kaynaklar rapor dışı: yazara ek kaynak iletisi gitmez,
     assert.equal(sourceBodies(messages).length, 0);
     assert.equal(JSON.stringify(messages).includes('ek_kaynaklar'), false);
     assert.equal(view.kaynaklar, null);
+    assert.equal(view.yerlesimOturumu, session.oturum);
+    const resumed = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(resumed.yerlesimOturumu, session.oturum);
+    assert.equal(resumed.kaynaklar, null);
+    assert.deepEqual(resumed.yapilandirma.yapi.kaynak_esleme, view.yapilandirma.yapi.kaynak_esleme);
     assert.equal(view.kompozisyon.ek_kaynaklar, null);
     assert.equal(view.kompozisyon.rapor.kaynak_ozeti, null);
     assert.deepEqual(view.yapi.haricKaynaklar, ['Y0', 'Y1', 'Y2']);
@@ -680,7 +686,7 @@ test('yapı-27 eski taslak: yapı alanı olmayan kayıt okunur, onaylanır ve bu
 test('yapı-28 gizlilik: yönetici başlığı, amacı, notu ve belge adı başarılı ya da hatalı üretimde günlüğe yazılmaz', async (t) => {
   const logged = [];
   for (const method of ['log', 'info', 'warn', 'error', 'debug']) {
-    t.mock.method(console, method, (...args) => { logged.push(args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg, Object.getOwnPropertyNames(arg ?? {})))).join(' ')); });
+    t.mock.method(console, method, (...args) => { logged.push(args.map((arg) => (typeof arg === 'string' ? arg : inspect(arg, { depth: null, maxStringLength: null, maxArrayLength: null }))).join(' ')); });
   }
   const secrets = ['Gizli Birleşme Görüşmesi', 'Hedef şirket değerlemesi', 'Sentetik gizli yönetici notu', DOCX, PDF];
   await withSourceStack({ gateway: citingGateway({ ozel_1: 'Y1' }) }, async ({ deps, sourceDeps }) => {
@@ -769,7 +775,7 @@ test('açılış düzeltmesine seçilen raporlama yaklaşımı taşınır', asyn
   });
 });
 
-test('kapanış başlığının sayfa sonu özel bölüm başlığına taşınmaz ve kanonik raporu engellemez', async () => {
+test('kapanışın sayfa sonları ve paragraf kimliği özel bölüme taşınmaz', async () => {
   const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
   const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
   const assets = await loadStudioAssets();
@@ -782,6 +788,12 @@ test('kapanış başlığının sayfa sonu özel bölüm başlığına taşınma
   const properties = child(closing, 'w:pPr');
   const pageBreak = closing.ownerDocument.createElementNS(properties.namespaceURI, 'w:pageBreakBefore');
   properties.prepend(pageBreak);
+  const paragraphNs = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  closing.setAttributeNS(paragraphNs, 'w14:paraId', '18AA1234');
+  const closingBody = all(closing.ownerDocument, 'w:p').find((p) => wordText(p) === '{{GENEL_SONUC}}');
+  const closingBodyProperties = child(closingBody, 'w:pPr');
+  closingBodyProperties.prepend(pageBreak.cloneNode());
+  closingBody.setAttributeNS(paragraphNs, 'w14:paraId', '18AA1235');
   entries.set(documentPart, Buffer.from(serializeDocxXml(closing.ownerDocument)));
   const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
   const modified = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
@@ -795,5 +807,61 @@ test('kapanış başlığının sayfa sonu özel bölüm başlığına taşınma
     const customHeading = headings(custom.xml).find((p) => wordText(p) === 'Hizmet Sürekliliği');
     assert.ok(customHeading);
     assert.equal(child(child(customHeading, 'w:pPr'), 'w:pageBreakBefore'), null);
+    const output = customHeading.ownerDocument;
+    const paragraphs = all(output, 'w:p');
+    assert.equal(paragraphs.filter((p) => p.getAttributeNS(paragraphNs, 'paraId') === '18AA1234').length, 1);
+    const customBody = customHeading.nextElementSibling;
+    assert.equal(customBody.localName, 'p');
+    assert.equal(child(child(customBody, 'w:pPr'), 'w:pageBreakBefore'), null);
+    assert.equal(customBody.hasAttributeNS(paragraphNs, 'paraId'), false);
+    const closingOutput = headings(custom.xml).find((p) => wordText(p) === 'Genel Sonuç ve Değerlendirme');
+    assert.ok(child(child(closingOutput.nextElementSibling, 'w:pPr'), 'w:pageBreakBefore'));
+  });
+});
+
+test('etkin kişi başlığı çakışmayı yazardan önce bildirir, açıkça seçilen eski başlığı korur', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const assets = await loadStudioAssets();
+  const style = structuredClone(assets.style);
+  style.yapi.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').baslik_kisi = 'Bireysel çalışma gündemi';
+  const gateway = studioGateway();
+  await withSourceStack({ gateway }, async ({ deps }) => {
+    const customDeps = { ...deps, loadAssets: async () => ({ ...assets, style }) };
+    const person = (bolumler) => {
+      const config = configWith({ kip: 'ozel', bolumler });
+      config.istek.kapsam = { tur: 'kisi', kimlikler: [String(REPORT_BENCH_USERS.YONETICI)] };
+      return config;
+    };
+    const options = await svc.loadStudioOptions({ deps: customDeps });
+    assert.equal(options.yapiBasliklari.personActivityHeading, 'Bireysel çalışma gündemi');
+    await assert.rejects(generate(customDeps, person(layout({ kimlik: 'ozel_1', baslik: 'Bireysel çalışma gündemi' }))),
+      (error) => {
+        structureRejection('STRUCTURE_HEADING_DUPLICATE', '$.yapi.bolumler[5].baslik')(error);
+        return true;
+      });
+    assert.equal(gateway.calls.length, 0);
+    const sections = layout().map((section) => section.kimlik === 'faaliyetler' ? { ...section, baslik: 'Faaliyetler ve İlerleme' } : section);
+    const view = await generate(customDeps, person(sections));
+    assert.equal(view.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').baslik, 'Faaliyetler ve İlerleme');
+  });
+});
+
+test('kapalı bölümün başlığı yöntem notuna yansımaz ve tahliye yapı metnini bırakır', async () => {
+  await withSourceStack({}, async ({ deps }) => {
+    for (const closed of [true, false]) {
+      const target = closed ? 'oncelikler' : 'one_cikan_gelismeler';
+      const sections = layout().map((section) => section.kimlik === target ? { ...section, baslik: 'Yönetim Gündemi' } : section);
+      const config = configWith({ kip: 'ozel', bolumler: sections });
+      if (closed) config.yazim.kapali_bolumler = ['oncelikler'];
+      const view = await generate(deps, config);
+      const exported = await exportDocument(deps, view);
+      assert.equal(exported.xml.includes('Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiştir.'), !closed);
+      assert.equal(view.sunum.kaynakNotu.includes('Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiştir.'), !closed);
+      const entry = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+      assert.ok(entry.yapi);
+      removeStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, 'silindi', deps.now().getTime());
+      assert.equal(entry.yapi, null);
+      assert.equal(entry.yerlesimOturumu, null);
+    }
   });
 });

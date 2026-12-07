@@ -66,17 +66,19 @@ function twoDigits(value) {
   return String(value).padStart(2, '0');
 }
 
-export function StudioStructure({ config, onChange, scopeType = null, sourceItems = [], staleIds = [], error = null, locked = false }) {
+export function StudioStructure({ config, onChange, scopeType = null, structureHeadings, sourceItems = [], staleIds = [], error = null, locked = false }) {
   const id = useId();
   const rootRef = useRef(null);
   const focusRef = useRef(null);
+  const confirmationRef = useRef(null);
   const focusValidation = useRef(false);
+  const pointerApproach = useRef(null);
   const previousScope = useRef(scopeType);
   const [pending, setPending] = useState(null);
   const [confirmSmart, setConfirmSmart] = useState(false);
   const raw = structureInput(config);
   const editable = raw.kip === 'ozel';
-  const rows = structureRows(config, scopeType);
+  const rows = structureRows(config, scopeType, structureHeadings);
   const recommended = structureRecommendation(scopeType);
   const target = structureErrorTarget(error?.path, config);
   const assignments = structureSectionAssignments(config);
@@ -86,9 +88,13 @@ export function StudioStructure({ config, onChange, scopeType = null, sourceItem
   const generalError = error && !target.bolum && !target.kaynak ? error.message : null;
 
   useEffect(() => {
+    if (confirmSmart) confirmationRef.current?.showModal();
+  }, [confirmSmart]);
+
+  useEffect(() => {
     const scopeChanged = previousScope.current !== scopeType;
     previousScope.current = scopeType;
-    const request = focusRef.current ?? ((focusValidation.current || scopeChanged) && error
+    const request = focusRef.current ?? ((scopeChanged || focusValidation.current) && error
       ? (target.bolum ? `${target.bolum}:${target.alan ?? 'baslik'}` : target.kaynak ? `${target.kaynak}:yerlesim` : 'baslik')
       : null);
     focusRef.current = null;
@@ -154,8 +160,19 @@ export function StudioStructure({ config, onChange, scopeType = null, sourceItem
     setPending(null);
     change(setStructureMode(config, kip));
   };
+  const cancelSmart = () => {
+    confirmationRef.current?.close();
+    focusRef.current = 'kip:ozel';
+    setConfirmSmart(false);
+  };
+  const applySmart = () => {
+    confirmationRef.current?.close();
+    setConfirmSmart(false);
+    setPending(null);
+    change(setStructureMode(config, 'akilli'), 'kip:akilli');
+  };
   const addSection = () => {
-    const added = addCustomStructureSection(config);
+    const added = addCustomStructureSection(config, { structureHeadings });
     if (added.kimlik) change(added.config, `${added.kimlik}:baslik`);
   };
 
@@ -171,13 +188,18 @@ export function StudioStructure({ config, onChange, scopeType = null, sourceItem
         <span className="ers-field-label" id={`${id}-yaklasim`}>Raporlama yaklaşımı</span>
         <span className="ers-field-hint">{recommended ? `Bu kapsam için önerilen: ${REPORT_APPROACH_LABELS[recommended]}` : 'Kapsam seçildiğinde öneri gösterilir'}</span>
       </div>
-      <div className="ers-option-cards ers-structure-approaches" role="radiogroup" aria-labelledby={`${id}-yaklasim`}>
+      <div className="ers-option-cards ers-structure-approaches" role="radiogroup" aria-labelledby={`${id}-yaklasim`}
+        onKeyDown={() => { pointerApproach.current = null; }}>
         {[null, ...REPORT_APPROACHES].map((approach) => {
           const value = approach ?? 'mevcut';
           const active = (raw.yaklasim ?? null) === approach;
-          return <label key={value} className={`ers-option-card${active ? ' is-active' : ''}`}>
-            <input type="radio" name={`${id}-yaklasim-r`} value={value} checked={active}
-              onChange={() => change(setStructureApproach(config, approach), null, true)} />
+          return <label key={value} className={`ers-option-card${active ? ' is-active' : ''}`}
+            onPointerDown={() => { pointerApproach.current = value; }}>
+            <input type="radio" name={`${id}-yaklasim-r`} value={value} checked={active} onChange={() => {
+              const focusError = pointerApproach.current === value;
+              pointerApproach.current = null;
+              change(setStructureApproach(config, approach), null, focusError);
+            }} />
             <span className="ers-structure-card-head">
               <strong>{approach ? REPORT_APPROACH_LABELS[approach] : 'Mevcut yapı'}</strong>
               {approach && approach === recommended && <span className="ers-badge is-edited">Önerilen</span>}
@@ -197,15 +219,14 @@ export function StudioStructure({ config, onChange, scopeType = null, sourceItem
         </label>)}
       </div>
       <small className="ers-hint">{MODE_HINTS[raw.kip] ?? MODE_HINTS.akilli}</small>
-      {confirmSmart && <div className="ers-structure-confirm" role="alertdialog" aria-labelledby={`${id}-onay`} onKeyDown={(event) => {
-        if (event.key === 'Escape') { event.stopPropagation(); focusRef.current = 'kip:ozel'; setConfirmSmart(false); }
-      }}>
+      {confirmSmart && <dialog ref={confirmationRef} className="ers-structure-confirm" role="alertdialog" aria-modal="true"
+        aria-labelledby={`${id}-onay`} onCancel={(event) => { event.preventDefault(); cancelSmart(); }}>
         <p id={`${id}-onay`}><Icons.Alert size={14} aria-hidden="true" /> Akıllı rapor oluşturmaya dönülürse özel bölümler, başlık ve sıra değişiklikleri ile bölüme atamalar kaldırılır. Rapor dışı bırakılan kaynaklar korunur.</p>
         <div className="ers-structure-confirm-actions">
-          <button type="button" className="btn sm primary" onClick={() => { setConfirmSmart(false); setPending(null); change(setStructureMode(config, 'akilli'), 'kip:akilli'); }}>Akıllı oluşturmaya geç</button>
-          <button type="button" className="btn sm" data-ers-focus="kip:vazgec" onClick={() => { focusRef.current = 'kip:ozel'; setConfirmSmart(false); }}>Vazgeç</button>
+          <button type="button" className="btn sm primary" onClick={applySmart}>Akıllı oluşturmaya geç</button>
+          <button type="button" className="btn sm" data-ers-focus="kip:vazgec" onClick={cancelSmart}>Vazgeç</button>
         </div>
-      </div>}
+      </dialog>}
     </div>
 
     {editable ? <div className="ers-field">
@@ -263,7 +284,7 @@ export function StudioStructure({ config, onChange, scopeType = null, sourceItem
           error={target.kaynak === item.kimlik ? error.message : null}
           onDecision={(karar, bolumler) => change(setSourceDecision(config, item.kimlik, karar, bolumler))}
           onCreate={() => {
-            const created = assignSourceToNewSection(config, item.kimlik);
+            const created = assignSourceToNewSection(config, item.kimlik, { structureHeadings });
             if (created.kimlik) change(created.config, `${created.kimlik}:baslik`);
           }} />)}
       </ul>}

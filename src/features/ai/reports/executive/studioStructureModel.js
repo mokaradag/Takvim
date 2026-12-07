@@ -54,13 +54,13 @@ export function structureSections(config) {
  * çakışması (`cakisan`: aynı teknik anahtarı başka bir bölüm ya da sabit sunucu başlığı taşıyor). Çakışma anlamsal
  * değil, doğrulayıcıyla aynı NFC/küçük harf/boşluk anahtarıdır; yöneticiye çakışan her satırda gösterilir.
  */
-export function structureRows(config, scopeType) {
+export function structureRows(config, scopeType, structureHeadings) {
   const raw = structureInput(config);
   const closed = new Set(config?.yazim?.kapali_bolumler ?? []);
   const sections = structureSections(config);
   const rows = sections.map((section, index) => {
     const custom = REPORT_CUSTOM_SECTION_ID.test(section.kimlik);
-    const fallback = custom ? '' : defaultReportSectionHeading(section.kimlik, { scopeType, approach: raw.yaklasim ?? null });
+    const fallback = custom ? '' : defaultReportSectionHeading(section.kimlik, { scopeType, approach: raw.yaklasim ?? null, ...structureHeadings });
     const fixed = section.kimlik === REPORT_STRUCTURE_OPENING || section.kimlik === REPORT_STRUCTURE_CLOSING;
     return {
       kimlik: section.kimlik,
@@ -170,11 +170,11 @@ export function canAddCustomSection(config) {
  *
  * @returns {{ config: object, kimlik: string|null }} Güncel yapılandırma ve eklenen bölüm kimliği.
  */
-export function addCustomStructureSection(config, { rol = 'ozel', baslik = null } = {}) {
+export function addCustomStructureSection(config, { rol = 'ozel', baslik = null, structureHeadings } = {}) {
   if (!canAddCustomSection(config)) return { config, kimlik: null };
   const sections = structureSections(config);
   const kimlik = nextCustomSectionId(sections);
-  const used = new Set(structureRows(config, config.istek?.kapsam?.tur).map((row) => reportHeadingKey(row.gorunenBaslik)));
+  const used = new Set(structureRows(config, config.istek?.kapsam?.tur, structureHeadings).map((row) => reportHeadingKey(row.gorunenBaslik)));
   let title = baslik;
   for (let index = Number(kimlik.slice(5)); !title || used.has(reportHeadingKey(title)); index += 1) title = `Yeni Bölüm ${index}`;
   const next = editSections(config, (list) => [...list.slice(0, -1), { kimlik, baslik: title, rol }, list.at(-1)]);
@@ -250,12 +250,13 @@ export function setSourceDecision(config, sourceId, karar, bolumler = []) {
   return withStructure(config, { ...raw, kaynak_esleme });
 }
 
-/** Yeni özel bölüm oluşturup kaynağı yalnızca ona atar. */
-export function assignSourceToNewSection(config, sourceId, { rol = 'ozel' } = {}) {
+/** Yeni özel bölümü kaynağın mevcut atama hedeflerine ekler. */
+export function assignSourceToNewSection(config, sourceId, { rol = 'ozel', structureHeadings } = {}) {
   const promoted = structureInput(config).kip === 'ozel' ? config : setStructureMode(config, 'ozel');
-  const added = addCustomStructureSection(promoted, { rol });
+  const added = addCustomStructureSection(promoted, { rol, structureHeadings });
   if (!added.kimlik) return { config, kimlik: null };
-  return { config: setSourceDecision(added.config, sourceId, 'ata', [added.kimlik]), kimlik: added.kimlik };
+  const targets = sourceDecision(config, sourceId).bolumler ?? [];
+  return { config: setSourceDecision(added.config, sourceId, 'ata', [...targets, added.kimlik]), kimlik: added.kimlik };
 }
 
 /** Yerleşimde anılan ama artık mevcut olmayan kaynaklar (silinmiş belge, boşaltılmış ek bilgi). */

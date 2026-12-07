@@ -233,13 +233,17 @@ test('doğrulama: başlık ve amaç biçim, uzunluk ve teknik eşdeğerlik kural
     [{ kimlik: 'ozel_1', baslik: 'Bütçe  Durumu' }, { kimlik: 'ozel_2', baslik: 'bütçe durumu' }, 6],
     [{ kimlik: 'ozel_1', baslik: 'İLERLEME' }, { kimlik: 'ozel_2', baslik: 'ilerleme' }, 6],
     [{ kimlik: 'ozel_1', baslik: 'IĞDIR' }, { kimlik: 'ozel_2', baslik: 'ığdır' }, 6],
-    [{ kimlik: 'ozel_1', baslik: 'Cafe\u0301' }, { kimlik: 'ozel_2', baslik: 'Café' }, 6]
+    [{ kimlik: 'ozel_1', baslik: 'Cafe\u0301' }, { kimlik: 'ozel_2', baslik: 'Café' }, 6],
+    [{ kimlik: 'ozel_1', baslik: 'J\u030C Proje' }, { kimlik: 'ozel_2', baslik: '\u01F0 Proje' }, 6]
   ];
   for (const [first, second, index] of duplicates) {
     rejects(ozel(withCustom(first, second)), 'STRUCTURE_HEADING_DUPLICATE', `$.yapi.bolumler[${index}].baslik`);
   }
   // Türkçe büyük/küçük harf eşlemesi Latin eşlemesinden farklıdır: "ILIK" ile "ilik" ayrı başlıklardır.
-  assert.ok(validateReportStructure(ozel(withCustom({ kimlik: 'ozel_1', baslik: 'ILIK' }), { kimlik: 'ozel_2', baslik: 'ilik' })));
+  const turkceBasliklar = validateReportStructure(ozel(withCustom(
+    { kimlik: 'ozel_1', baslik: 'ILIK' }, { kimlik: 'ozel_2', baslik: 'ilik' }
+  )));
+  assert.deepEqual(turkceBasliklar.bolumler.filter(({ kimlik }) => kimlik.startsWith('ozel_')).map(({ baslik }) => baslik), ['ILIK', 'ilik']);
   // Sabit sunucu başlıkları ve kurumsal varsayılan başlıklarla çakışma da reddedilir.
   for (const baslik of [...REPORT_RESERVED_HEADINGS, 'EKLER', ' kaynak ve  yöntem notu ']) {
     rejects(ozel(withCustom({ kimlik: 'ozel_1', baslik })), 'STRUCTURE_HEADING_DUPLICATE', '$.yapi.bolumler[5].baslik');
@@ -687,6 +691,14 @@ test('kompozisyon v2: değiştirilmiş yapı (izinsiz atıf, hariç kaynak, rol,
   };
   const faaliyet = index('faaliyetler');
   const ozel = index('ozel_1');
+  tamper((copy) => { Object.assign(copy.bolumler[ozel], { kimlik: 'risk_ozeti', rol: undefined }); }, 'ROL', `$.bolumler[${ozel}].rol`);
+  const padded = structuredClone(built);
+  padded.bolumler[ozel].baslik = '  ' + 'Ç'.repeat(100) + ' ';
+  padded.bolumler[ozel].amac = '   ' + 'iş'.repeat(120);
+  const canonical = composition.validateReportComposition(padded, { sourcePackage: sources });
+  assert.equal(canonical.bolumler[ozel].baslik, 'Ç'.repeat(100));
+  assert.equal(canonical.bolumler[ozel].amac, 'iş'.repeat(120));
+  assert.deepEqual(composition.validateReportComposition(JSON.parse(JSON.stringify(canonical)), { sourcePackage: sources }), canonical);
   tamper((copy) => {
     copy.bolumler.splice(faaliyet, 1);
     copy.bolumler.forEach((section, i) => { section.sira = i + 1; });
@@ -706,6 +718,9 @@ test('kompozisyon v2: değiştirilmiş yapı (izinsiz atıf, hariç kaynak, rol,
     assert.throws(() => composition.validateReportComposition(withoutPackage), { code: 'GONDERGE', path: `$.bolumler[${faaliyet}].kaynaklar[1]` });
   }
   const onlyRota = compositionFor(writerPlan, pkg, sources);
+  const missingPermission = structuredClone(onlyRota);
+  missingPermission.bolumler[index('ozel_2')].kaynak_izni = [];
+  assert.throws(() => composition.validateReportComposition(missingPermission, { sourcePackage: sources }), { code: 'KAYNAK' });
   assert.deepEqual(composition.validateReportComposition(onlyRota), onlyRota);
   assert.throws(() => composition.validateReportComposition(built), { code: 'GONDERGE', path: `$.bolumler[${index('ozel_2')}].kaynaklar[1]` });
   tamper((copy) => { copy.bolumler[faaliyet].bloklar[0].kaynaklar.push('B2'); copy.bolumler[faaliyet].kaynaklar.push('B2'); },
@@ -838,6 +853,9 @@ test('istemci modeli: kaynak bağı karşılaştırması rapor dışı bırakıl
   const noteExcluded = { oturum: 'oturum-1', belgeler: [{ kimlik: 'Y1' }, { kimlik: 'Y2' }] };
   assert.equal(clientModel.studioSourcesDiffer(sources, noteExcluded, null, ['Y0']), false, 'hariç not bağda aranmaz');
   assert.equal(clientModel.studioSourcesDiffer({ ...sources, ekBilgi: 'Değişti' }, noteExcluded, null, ['Y0']), false);
+  const invalidNote = { ...sources, ekBilgi: 'İ'.repeat(8001) };
+  assert.equal(clientModel.studioSourcesDiffer(invalidNote, noteExcluded, null, ['Y0']), false);
+  assert.equal(clientModel.studioSourcesDiffer(invalidNote, noteExcluded, null), true);
   const allDocsExcluded = { ekBilgi: 'Sentetik not', oturum: null, belgeler: [] };
   assert.equal(clientModel.studioSourcesDiffer(sources, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2']), false);
   assert.equal(clientModel.studioSourcesDiffer({ ...sources, belgeSayisi: 3, belgeKimlikleri: ['Y1', 'Y2', 'Y3'] }, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2']), true, 'yeni belge fark sayılır');
@@ -876,7 +894,7 @@ test('atamalı yazım çelişkileri, kapanışı ve faaliyet bölümünü izinle
   const messages = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: sources });
   assert.match(messages[0].content, /yeni bilgiyi yalnızca bu bölüme özel atanmış ek kaynaktan/u);
   assert.match(messages[1].content, /Ortak izinli bölüm yoksa her bildirimi yalnızca izinli bölümde kendi göndergesiyle/u);
-  assert.match(messages[1].content, /özel faaliyet bölümlerine aktarmadan burada işle/u);
+  assert.match(messages[1].content, /konuyu işleyen özel faaliyet bölümüne kaynak atanmamışsa burada işle/u);
   const legacy = plan.buildReportSectionPlan(pkg, style);
   assert.doesNotMatch(prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: legacy, style, sourcePackage: sources })[1].content,
     /Ortak izinli bölüm/u);
@@ -907,4 +925,59 @@ test('görünmez karakterle ayrılmış başlık kullanılamaz ve yeni özel ba�
   const config = clientConfig({ kip: 'ozel', bolumler: canonicalSections({ faaliyetler: { baslik: 'YENİ   BÖLÜM 1' } }) });
   const added = structureModel.addCustomStructureSection(config);
   assert.equal(added.config.yapi.bolumler.find(({ kimlik }) => kimlik === added.kimlik).baslik, 'Yeni Bölüm 2');
+});
+
+test('akıllı kompozisyon kurumsal anlatı sırasını korur, özelleştirilmiş kip yeniden sıralamaya izin verir', () => {
+  const { pkg, writerPlan } = structuredPlan({ yaklasim: 'faaliyet' }, { scenario: 'S02' });
+  const copy = structuredClone(compositionFor(writerPlan, pkg, null));
+  const sections = copy.bolumler;
+  [sections[1], sections[2]] = [sections[2], sections[1]];
+  sections.forEach((section, index) => { section.sira = index + 1; });
+  assert.throws(() => composition.validateReportComposition(copy), { code: 'SIRA' });
+  copy.rapor.yapi.kip = 'ozel';
+  assert.equal(composition.validateReportComposition(copy).bolumler[1].kimlik, 'faaliyetler');
+});
+
+test('dar kurumsal bütçede yapısız ve eşdeğer E1 yazımı bölüm tabanını korur', () => {
+  const pkg = pkgOf('S18');
+  pkg.istek.ayrinti = 'standart';
+  const narrow = structuredClone(style);
+  narrow.anlati.bolum_plani.sozcuk_butcesi.standart = [200, 300];
+  const unstructured = plan.buildReportSectionPlan(pkg, narrow);
+  const equivalent = plan.buildReportSectionPlan(pkg, narrow, { yapi: { kip: 'ozel', bolumler: canonicalSections() } });
+  assert.deepEqual(unstructured.sozcuk_araligi, [150, 300]);
+  assert.ok(unstructured.bolumler.every((section) => section.sozcuk_araligi[0] === 50));
+  assert.deepEqual(equivalent, unstructured);
+});
+
+test('yalnız kaynak atamasıyla açılan Riskler bölümü risk yok açıklamasını bastırır', () => {
+  const pkg = pkgOf('S28');
+  pkg.istek.odak = 'riskler';
+  const withTarget = (target) => plan.buildReportSectionPlan(pkg, style, {
+    yapi: { kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y0', karar: 'ata', bolumler: [target] }] },
+    kaynakKimlikleri: ['Y0']
+  });
+  const absence = (result) => result.bolumler[0].zorunlu_aciklamalar.find(({ kimlik }) => kimlik === 'risk_odagi_risk_yok');
+  const risk = withTarget('riskler');
+  assert.equal(risk.bolumler.find(({ kimlik }) => kimlik === 'riskler').zorunlu, true);
+  assert.equal(absence(risk), undefined);
+  assert.match(absence(withTarget('faaliyetler')).yonerge, /görünür Rota kayıtlarında/u);
+});
+
+test('özel bölüme yeni atama mevcut hedefleri ve çoklu atama anlatım yerini korur', () => {
+  const previous = structureModel.setSourceDecision(clientConfig(), 'Y0', 'ata', ['faaliyetler', 'genel_sonuc']);
+  const created = structureModel.assignSourceToNewSection(previous, 'Y0');
+  assert.deepEqual(structureModel.sourceDecision(created.config, 'Y0').bolumler,
+    ['faaliyetler', 'genel_sonuc', created.kimlik]);
+  for (const targets of [['faaliyetler'], ['genel_sonuc'], ['faaliyetler', 'genel_sonuc']]) {
+    const { writerPlan } = structuredPlan({
+      kip: 'ozel', bolumler: withCustom({ kimlik: 'ozel_1', baslik: 'Saha testleri', rol: 'faaliyet_ilerleme' }),
+      kaynak_esleme: [{ kaynak: 'Y0', karar: 'ata', bolumler: targets }]
+    }, { sources: ['Y0'] });
+    const byId = Object.fromEntries(writerPlan.bolumler.map((section) => [section.kimlik, section]));
+    assert.deepEqual(byId.ozel_1.ek_kaynaklar, []);
+    if (targets.includes('faaliyetler')) assert.match(byId.faaliyetler.yonerge, /atanmamışsa burada işle/u);
+    if (targets.length === 1 && targets[0] === 'genel_sonuc') assert.match(byId.genel_sonuc.yonerge, /kapanışa atanmış/u);
+    if (targets.length === 2) assert.doesNotMatch(byId.genel_sonuc.yonerge, /kapanışa atanmış/u);
+  }
 });

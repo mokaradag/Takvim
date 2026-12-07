@@ -235,19 +235,26 @@ export function validateReportComposition(composition, { knownRefs = null, sourc
     closed(section, ['kimlik', 'rol', 'baslik', 'sira', 'zorunlu', 'sahip', 'kaynaklar', 'bloklar', ...(v2 ? ['amac', 'kaynak_izni'] : [])], path);
     if (typeof section.kimlik !== 'string' || !SECTION_ID.test(section.kimlik) || sectionIds.has(section.kimlik)) throw new ReportCompositionError('KIMLIK', `${path}.kimlik`);
     const custom = v2 && REPORT_CUSTOM_SECTION_ID.test(section.kimlik);
+    let heading = section.baslik;
+    let purpose = section.amac;
     if (v2) {
       // v2: kurumsal kimlik kendi rolünü, özel kimlik yalnızca özel rolleri taşır; tekrarlanabilir roller dışında rol tekildir.
-      const roleAllowed = custom ? REPORT_CUSTOM_SECTION_ROLES.includes(section.rol) : REPORT_SECTION_ROLE_BY_ID[section.kimlik] === section.rol;
+      const roleAllowed = custom ? REPORT_CUSTOM_SECTION_ROLES.includes(section.rol)
+        : Object.hasOwn(REPORT_SECTION_ROLE_BY_ID, section.kimlik) && REPORT_SECTION_ROLE_BY_ID[section.kimlik] === section.rol;
       if (!roleAllowed || (custom && structure.kip !== 'ozel') || (roles.has(section.rol) && !REPEATABLE_ROLES_V2.has(section.rol))) throw new ReportCompositionError('ROL', `${path}.rol`);
-      if (section.amac !== null && (!custom || !normalizeReportSectionPurpose(section.amac).value)) {
-        throw new ReportCompositionError('ALAN', `${path}.amac`);
+      if (purpose !== null) {
+        const normalized = normalizeReportSectionPurpose(purpose);
+        if (!custom || !normalized.ok || !normalized.value) throw new ReportCompositionError('ALAN', `${path}.amac`);
+        purpose = normalized.value;
       }
       if (section.kaynak_izni !== null && (!Array.isArray(section.kaynak_izni) || section.kaynak_izni.length > packagedSources.size
         || Array.from(section.kaynak_izni).some((id, index) => !packagedSources.has(id) || section.kaynak_izni.indexOf(id) !== index))) {
         throw new ReportCompositionError('KAYNAK', `${path}.kaynak_izni`);
       }
-      if (section.baslik !== null && !normalizeReportSectionHeading(section.baslik).ok) {
-        throw new ReportCompositionError('BASLIK', `${path}.baslik`);
+      if (heading !== null) {
+        const normalized = normalizeReportSectionHeading(heading);
+        if (!normalized.ok || !normalized.value) throw new ReportCompositionError('BASLIK', `${path}.baslik`);
+        heading = normalized.value;
       }
     } else if (!REPORT_SECTION_ROLES.includes(section.rol) || roles.has(section.rol)) {
       throw new ReportCompositionError('ROL', `${path}.rol`);
@@ -299,9 +306,9 @@ export function validateReportComposition(composition, { knownRefs = null, sourc
     }
     if (v2 && serverSection && (section.amac !== null || section.kaynak_izni !== null)) throw new ReportCompositionError('ALAN', path);
     return Object.freeze({
-      kimlik: section.kimlik, rol: section.rol, baslik: section.baslik, sira: section.sira, zorunlu: section.zorunlu, sahip: section.sahip,
+      kimlik: section.kimlik, rol: section.rol, baslik: heading, sira: section.sira, zorunlu: section.zorunlu, sahip: section.sahip,
       kaynaklar: sectionRefs, bloklar: Object.freeze(blocks),
-      ...(v2 ? { amac: section.amac, kaynak_izni: section.kaynak_izni === null ? null : Object.freeze([...section.kaynak_izni]) } : {})
+      ...(v2 ? { amac: purpose, kaynak_izni: section.kaynak_izni === null ? null : Object.freeze([...section.kaynak_izni]) } : {})
     });
   });
   for (const required of v2 ? REQUIRED_V2_IDS : REPORT_REQUIRED_SECTION_ROLES) {
@@ -317,9 +324,18 @@ export function validateReportComposition(composition, { knownRefs = null, sourc
   }
   if (v2) {
     // Başlıklar raporda tekildir (teknik eşdeğerlik: NFC + Türkçe küçük harf + boşluk daraltma).
+    if (structure.kip === 'akilli') {
+      const canonical = REPORT_CANONICAL_NARRATIVE_SECTIONS.filter((id) => sectionIds.has(id));
+      const modelIds = sections.filter((section) => section.sahip === 'model').map((section) => section.kimlik);
+      if (canonical.some((id, index) => id !== modelIds[index])) throw new ReportCompositionError('SIRA', '$.bolumler');
+    }
     const headingKeys = new Set();
     const reservedKeys = new Set(REPORT_RESERVED_HEADINGS.map(reportHeadingKey));
     const restricted = sections.some((section) => section.kaynak_izni !== null);
+    if (restricted) {
+      const permitted = new Set(sections.flatMap((section) => section.kaynak_izni ?? []));
+      if (permitted.size !== packagedSources.size) throw new ReportCompositionError('KAYNAK', '$.bolumler');
+    }
     for (const [index, section] of sections.entries()) {
       if (section.sahip === 'model' && (section.kaynak_izni !== null ? structure.kip !== 'ozel' : restricted)) {
         throw new ReportCompositionError('KAYNAK', `$.bolumler[${index}].kaynak_izni`);

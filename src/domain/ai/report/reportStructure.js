@@ -167,7 +167,7 @@ function denseArray(value) {
 
 /** Başlıkların teknik eşdeğerlik anahtarı (anlamsal yorum değildir). */
 export function reportHeadingKey(text) {
-  return String(text).normalize('NFC').toLocaleLowerCase('tr-TR').replace(/\s+/gu, ' ').trim();
+  return String(text).normalize('NFC').toLocaleLowerCase('tr-TR').normalize('NFC').replace(/\s+/gu, ' ').trim();
 }
 
 /** Doğrulanmış kapsam türünden önerilen yaklaşım; bilinmeyen tür için öneri yoktur. */
@@ -307,7 +307,7 @@ function validateMapping(raw, { kip, sections, closedSections }) {
  * @param {{ scopeType?: string|null, closedSections?: string[] }} [context] - Doğrulanmış kapsam türü ve kapatılan bölümler.
  * @returns {object|null} Dondurulmuş yapı; yapı yoksa ya da bugünkü yapıyla eşdeğerse `null`.
  */
-export function validateReportStructure(raw, { scopeType = null, closedSections = [] } = {}) {
+export function validateReportStructure(raw, { scopeType = null, closedSections = [], headings, personActivityHeading } = {}) {
   if (raw === undefined || raw === null) return null;
   if (!isPlainObject(raw)) throw new ReportStructureError('STRUCTURE_INVALID', '$.yapi');
   rejectUnknown(raw, ['kip', 'yaklasim', 'bolumler', 'kaynak_esleme'], '$.yapi');
@@ -315,7 +315,7 @@ export function validateReportStructure(raw, { scopeType = null, closedSections 
   if (!REPORT_STRUCTURE_MODES.includes(kip)) throw new ReportStructureError('STRUCTURE_INVALID', '$.yapi.kip');
   const yaklasim = raw.yaklasim === undefined || raw.yaklasim === null ? null : raw.yaklasim;
   if (yaklasim !== null && !REPORT_APPROACHES.includes(yaklasim)) throw new ReportStructureError('STRUCTURE_INVALID', '$.yapi.yaklasim');
-  const context = { scopeType, approach: yaklasim };
+  const context = { scopeType, approach: yaklasim, headings, personActivityHeading };
   let sections;
   if (raw.bolumler === undefined || raw.bolumler === null) {
     sections = defaultSectionsFor();

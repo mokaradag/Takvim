@@ -148,7 +148,7 @@ const REQUEST_FIELDS = ['rapor_turu', 'donem', 'kapsam', 'ayrinti', 'odak', 'not
  * @param {{ now?: Date, today?: string|null }} [options] - Türkiye iş günü bağlamı.
  * @returns {{ sema: string, istekGirdisi: object, istek: object, yazim: object, sunum: object, kunye: object, yapi: object|null }} Kanonik yapılandırma.
  */
-export function validateStudioConfig(input, { now = undefined, today = null } = {}) {
+export function validateStudioConfig(input, { now = undefined, today = null, structureHeadings } = {}) {
   if (!isPlainObject(input)) throw new StudioConfigError('STUDIO_INVALID', 'Stüdyo yapılandırması bir nesne olmalıdır.', ['$:object_required']);
   rejectUnknown(input, ['sema', 'istek', 'yazim', 'sunum', 'kunye', 'yapi'], '$');
   if (input.sema !== STUDIO_CONFIG_SCHEMA) throw new StudioConfigError('STUDIO_INVALID', 'Desteklenmeyen Stüdyo yapılandırma sürümü.', ['$.sema:invalid']);
@@ -196,7 +196,7 @@ export function validateStudioConfig(input, { now = undefined, today = null } = 
 
   let yapi;
   try {
-    yapi = validateReportStructure(input.yapi, { scopeType: istek.kapsam?.tur ?? null, closedSections: closed });
+    yapi = validateReportStructure(input.yapi, { scopeType: istek.kapsam?.tur ?? null, closedSections: closed, ...structureHeadings });
   } catch (error) {
     if (!(error instanceof ReportStructureError)) throw error;
     throw new StudioConfigError(`STUDIO_${error.code}`, error.message, [`${error.path}:invalid`]);

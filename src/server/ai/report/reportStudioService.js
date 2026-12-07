@@ -55,6 +55,7 @@ import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPerso
 import { ReportSourceError } from './reportSourceErrors.js';
 import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
 import { loadStudioAssets, StudioAssetError } from './reportStudioAssets.js';
+import { reportWriterHeadings } from '../../../domain/ai/report/reportSectionPlan.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, requireStudioNarrative, validateStudioDocument, validateStudioRefinement } from './reportStudioDraft.js';
 import {
   acquireStudioGeneration,
@@ -277,6 +278,7 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
   };
   if (state.durum !== 'acik') return base;
   const models = await modelChoices(state.config, deps);
+  const assets = await requireStudioAssets(deps);
   const bounded = boundedSignal(signal);
   const turn = createToolTurnContext({ sicil, now: deps.now(), ...deps.toolContext });
   turn.beginRound();
@@ -336,6 +338,7 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
   return {
     ...base,
     modeller: models,
+    yapiBasliklari: reportWriterHeadings(assets.style),
     kapsam: {
       kisi: people,
       proje: projects,
@@ -714,6 +717,7 @@ function studioComposition(entry, style, presentation) {
 
 function entryPresentation(entry, style, extra = {}) {
   return buildExecutiveReportPresentation({
+    draft: entry.draft,
     style, evidencePackage: entry.evidencePackage, plan: entry.plan, projectLabels: entry.projectLabels, personScopeOrdinal: entry.personScopeOrdinal,
     secenekler: { ...docxOptions(entry), ...extra }, sourcePackage: entry.kaynak?.paket ?? null
   });
@@ -839,6 +843,7 @@ function draftView(entry, style, now) {
     }),
     kanitlar: evidenceView(entry.evidencePackage, entry.kaynak?.paket ?? null),
     kaynaklar: sourceSummaryView(entry.kaynak),
+    ...(entry.yerlesimOturumu ? { yerlesimOturumu: entry.yerlesimOturumu } : {}),
     ...(entry.plan.yapi ? { yapi: structureView(entry) } : {}),
     kompozisyon: composition,
     iddialar: originalClaims.filter((claim) => !edited.has(claim.bolum)),
@@ -982,9 +987,11 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   const stage = (asama, durum) => notifyReportProgress(emit, { asama, durum });
   const cutoff = deps.now();
   stage('yapilandirma', 'basladi');
+  const input = isPlainObject(body) ? body.yapilandirma : null;
+  const structureAssets = input?.yapi != null ? await requireStudioAssets(deps) : null;
   let studio;
   try {
-    studio = validateStudioConfig(isPlainObject(body) ? body.yapilandirma : null, { now: cutoff });
+    studio = validateStudioConfig(input, { now: cutoff, structureHeadings: structureAssets ? reportWriterHeadings(structureAssets.style) : undefined });
   } catch (error) {
     throw mapGenerationError(error);
   }
@@ -992,7 +999,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   if (!choices.some((choice) => choice.kimlik === studio.yazim.model)) {
     throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil.', { model: studio.yazim.model });
   }
-  const assets = await requireStudioAssets(deps);
+  const assets = structureAssets ?? await requireStudioAssets(deps);
   if (assets.supportsHeaderLogo === false && (await deps.loadLogos()).acikZemin) {
     throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal rapor şablonu üst bilgi logosunu desteklemiyor. Sistem yöneticinize başvurun.');
   }
@@ -1004,6 +1011,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     raw: body.kaynaklar, sicil, now: deps.now().getTime(), deps: sourceDeps(deps),
     ...(placement.length ? { yerlesim: { kaynaklar: placement.map((entry) => entry.kaynak), haric: placement.filter((entry) => entry.karar === 'haric').map((entry) => entry.kaynak) } } : {})
   });
+  const placementSession = studio.yapi?.kaynak_esleme.some(({ kaynak }) => kaynak !== 'Y0') ? body.kaynaklar.oturum : null;
   stage('yapilandirma', 'tamamlandi');
   const token = acquireStudioGeneration(sicil);
   if (!token) throw new StudioError('STUDIO_GENERATION_IN_PROGRESS', 'Zaten süren bir rapor üretiminiz var. Tamamlanmasını bekleyin ya da iptal edin.');
@@ -1073,6 +1081,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       sunum: studio.sunum,
       kunye: studio.kunye,
       yapi: studio.yapi,
+      yerlesimOturumu: placementSession,
       hazirlayan: preparer.ad,
       birim: preparer.birim,
       evidencePackage,

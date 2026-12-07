@@ -58,6 +58,8 @@ function evict(id, entry, reason) {
   entry.draft = null;
   entry.kunye = null;
   entry.yazim = null;
+  entry.yapi = null;
+  entry.yerlesimOturumu = null;
   entry.hazirlayan = null;
   entry.birim = null;
   entry.belge = null;

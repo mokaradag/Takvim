@@ -252,6 +252,14 @@ function addDays(day, count) {
   return date.toISOString().slice(0, 10);
 }
 
+export function reportWriterHeadings(style) {
+  const { bolumler } = resolveWriterStyle(style);
+  return {
+    headings: Object.fromEntries(bolumler.map((section) => [section.kimlik, section.baslik])),
+    personActivityHeading: bolumler.find((section) => section.kimlik === 'faaliyetler')?.baslikKisi ?? null
+  };
+}
+
 /** Paket kökündeki veri anının İstanbul takvim günü (4I-A sözleşmesiyle aynı dönüşüm). */
 function snapshotDay(veriAni) {
   return snapshotBusinessDay(veriAni) ?? evidenceDay(veriAni);
@@ -427,7 +435,7 @@ export function distinctConflictEvidence(references, chronology, cutoff) {
  * Kaldırılamaz bütünlük açıklamaları: her biri ZORUNLU bir bölüme bağlanır, böylece isteğe bağlı
  * bir bölümün kapatılması tamlık, çelişki ya da kısmi görünürlük bilgisini bastıramaz.
  */
-function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned) {
+function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned, { supplemental = false, supplementalRiskPlanned = false } = {}) {
   const out = [];
   const tamlik = isPlainObject(pkg.tamlik) ? pkg.tamlik : {};
   const reportPeriod = own(pkg.istek, 'donem');
@@ -674,10 +682,12 @@ function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned) {
         kimlik: 'risk_odagi_gecikme_bilinmiyor', bolum: 'yonetici_degerlendirmesi', kanitlar: unknownOverdueIds,
         yonerge: 'Rapor risk odağıyla istendi ancak geciken iş sayısı kanıtta bilinmiyor ya da kısmi durumda. Gecikme olmadığını varsayma; gecikme ölçüsünün belirlenemediğini açıkça belirt.'
       });
-    } else {
+    } else if (!supplementalRiskPlanned) {
       out.push({
         kimlik: 'risk_odagi_risk_yok', bolum: 'yonetici_degerlendirmesi', kanitlar: [],
-        yonerge: 'Rapor risk odağıyla istendi ancak görünür kanıtta yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bunu açık ve kısa biçimde söyle; odak tercihi nedeniyle risk üretme.'
+        yonerge: (supplemental
+          ? 'Rapor risk odağıyla istendi ancak görünür Rota kayıtlarında yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bu tespiti Rota kayıtlarıyla sınırla; ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar.'
+          : 'Rapor risk odağıyla istendi ancak görünür kanıtta yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bunu açık ve kısa biçimde söyle; odak tercihi nedeniyle risk üretme.')
           + scopeQualifier
       });
     }
@@ -759,25 +769,21 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   const pkg = evidencePackage;
   const detail = REPORT_DETAIL_LEVELS.includes(pkg.istek.ayrinti) ? pkg.istek.ayrinti : 'standart';
   const scopeType = own(pkg.istek.kapsam, 'tur');
+  const structureContext = { scopeType, closedSections: kapaliBolumler, ...reportWriterHeadings(writerStyle) };
   // Yapı plan kurucusunda yeniden doğrulanır: çağıran biçimsiz ya da kapatılan bölüme kaynak atayan yapı veremez.
   let validatedStructure = null;
   if (yapi !== null && yapi !== undefined) {
     if (!isPlainObject(yapi) || (yapi.surum !== undefined && yapi.surum !== REPORT_STRUCTURE_VERSION)) throw new ReportPlanError('STRUCTURE_INVALID');
     try {
       const { surum, ...structureInput } = yapi;
-      validatedStructure = validateReportStructure(structureInput, { scopeType, closedSections: kapaliBolumler });
+      validatedStructure = validateReportStructure(structureInput, structureContext);
     } catch (error) {
       if (error instanceof ReportStructureError) throw new ReportPlanError('STRUCTURE_INVALID', error.path);
       throw error;
     }
   }
   if (!Array.isArray(kaynakKimlikleri) || kaynakKimlikleri.some((id) => typeof id !== 'string')) throw new ReportPlanError('STRUCTURE_INVALID', 'kaynakKimlikleri');
-  const structure = validatedStructure ? resolveReportStructure(validatedStructure, {
-    scopeType,
-    closedSections: kapaliBolumler,
-    headings: Object.fromEntries(writerStyle.bolumler.map((section) => [section.kimlik, section.baslik])),
-    personActivityHeading: writerStyle.bolumler.find((section) => section.kimlik === 'faaliyetler')?.baslikKisi ?? null
-  }) : null;
+  const structure = validatedStructure ? resolveReportStructure(validatedStructure, structureContext) : null;
   if (structure) {
     const known = new Set(kaynakKimlikleri);
     // Atanan her kaynak pakette olmalıdır; hariç tutulan kaynak pakete hiç girmemiş olmalıdır.
@@ -856,7 +862,10 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     // bölüme açıkça atadığı ek kaynak varsa bölüm verili sayılır.
     return allocation[section.havuz].length > 0 || Boolean(section.yapi?.kaynaklar.length);
   });
-  const disclosures = integrityDisclosures(pkg, classified, riskSectionWillOpen);
+  const disclosures = integrityDisclosures(pkg, classified, riskSectionWillOpen, {
+    supplemental: Boolean(structure && kaynakKimlikleri.length),
+    supplementalRiskPlanned: included.some((section) => section.kimlik === 'riskler' && Boolean(section.yapi?.kaynaklar.length))
+  });
 
   const [styleMin, styleMax] = writerStyle.sozcukButcesi[detail];
   if (styleMax < included.length) throw new ReportPlanError('STYLE_INVALID', 'anlati.bolum_plani.sozcuk_butcesi');
@@ -880,7 +889,8 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   }
   const compactBudget = styleMax < included.length * 10;
   const step = compactBudget ? 1 : 10;
-  const sectionFloor = Math.min(floorFor(included.length), Math.floor(totalMax / included.length));
+  const styleFloor = floorFor(included.length);
+  const sectionFloor = structure ? Math.min(styleFloor, Math.floor(totalMax / included.length)) : styleFloor;
   const weightSum = included.reduce((sum, section) => sum + section.agirlik, 0);
   const [paraMin, paraMax] = writerStyle.paragrafSozcukAraligi;
 
@@ -947,6 +957,8 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   }
 
   const activitySplit = Boolean(structure?.bolumler.some((section) => section.ozel && section.rol === 'faaliyet_ilerleme'));
+  const closingHasPrimarySource = structure?.yapi.kaynak_esleme.some((entry) =>
+    entry.bolumler?.length === 1 && entry.bolumler[0] === 'genel_sonuc');
   const sections = rawRanges.map(({ section, min, max }) => {
     const paraLow = sparse ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(1, Math.floor(min / paraMax)));
     const paraHigh = sparse ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(paraLow, Math.ceil(max / paraMin)));
@@ -966,10 +978,9 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
         structure.yaklasim ? STRUCTURE_ACTIVITY_GUIDANCE : SECTION_GUIDANCE.faaliyetler,
         structure.yaklasim ? REPORT_APPROACH_GUIDANCE[structure.yaklasim] : null,
         activitySplit ? STRUCTURE_SPLIT_GUIDANCE : null,
-        activitySplit && section.yapi.kaynaklar.length ? 'Bu bölümün konusuyla ilgili ve yalnızca bu bölüme atanmış ek kaynakların bilgisini, özel faaliyet bölümlerine aktarmadan burada işle.' : null
+        activitySplit && section.yapi.kaynaklar.length ? 'Bizzat bu bölüme açıkça atanmış ek kaynaktaki ilgili yeni bilgiyi, konuyu işleyen özel faaliyet bölümüne kaynak atanmamışsa burada işle; aynı bilgiyi diğer hedeflerde tekrarlama.' : null
       ].filter(Boolean).join(' ');
-    } else if (section.kimlik === 'genel_sonuc' && section.yapi?.kaynaklar.some((id) =>
-      structure.yapi.kaynak_esleme.some((entry) => entry.kaynak === id && entry.bolumler?.length === 1))) {
+    } else if (section.kimlik === 'genel_sonuc' && closingHasPrimarySource) {
       baseGuidance = 'Raporu önceki bölümleri tekrarlamadan kapat. Yalnızca kapanışa atanmış ek kaynaktaki ilgili yeni bilgiyi, kaynağını ve doğrulanma sınırını belirterek burada işle; diğer yeni olguları kapanışa ekleme.';
     } else {
       baseGuidance = SECTION_GUIDANCE[section.kimlik];

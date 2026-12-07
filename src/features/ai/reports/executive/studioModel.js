@@ -36,9 +36,9 @@ export function studioSourcesPending(sources, now) {
  */
 export function studioSourcesDiffer(sources, bound, submittedNote, excluded = []) {
   const selected = studioSourceRequest(sources);
-  if (studioSourceNoteError(sources?.ekBilgi)) return true;
   const skip = new Set(excluded);
   if (!skip.has(REPORT_SOURCE_NOTE_ID)) {
+    if (studioSourceNoteError(sources?.ekBilgi)) return true;
     if (submittedNote != null) {
       if (selected?.ekBilgi !== submittedNote) return true;
     } else if (bound?.ekBilgi || selected?.ekBilgi) return true;
@@ -135,10 +135,10 @@ function stable(value) {
 }
 
 /** İki yapılandırmanın üretimi etkileyen içerikte aynı olup olmadığı (boş alanlar yok sayılır). */
-export function sameStudioConfig(left, right, { now = new Date() } = {}) {
+export function sameStudioConfig(left, right, { now = new Date(), structureHeadings } = {}) {
   if (!left || !right) return false;
   const canonical = (config) => {
-    const normalized = preflightStudioConfig(config, { now }).normalized;
+    const normalized = preflightStudioConfig(config, { now, structureHeadings }).normalized;
     const editorial = normalized?.yazim ?? config.yazim;
     const yazim = { ...editorial, kapali_bolumler: [...(editorial?.kapali_bolumler ?? [])].sort() };
     // 4I-E2: yapı kanonik biçimiyle karşılaştırılır; bugünkü yapıyla eşdeğer yapı `null` sayılır.
@@ -154,12 +154,12 @@ export function sameStudioConfig(left, right, { now = new Date() } = {}) {
  *
  * @returns {{ ok: true, normalized: object } | { ok: false, message: string, field: string|null }} Sonuç.
  */
-export function preflightStudioConfig(config, { now = new Date() } = {}) {
+export function preflightStudioConfig(config, { now = new Date(), structureHeadings } = {}) {
   if (!config?.istek?.kapsam?.tur || !config.istek.kapsam.kimlikler?.length) {
     return { ok: false, message: 'Rapor kapsamını seçin.', field: 'kapsam' };
   }
   try {
-    return { ok: true, normalized: validateStudioConfig(config, { now }) };
+    return { ok: true, normalized: validateStudioConfig(config, { now, structureHeadings }) };
   } catch (error) {
     const path = error?.details?.[0] ?? '';
     const field = path.startsWith('$.yapi') ? 'yapi' : /karsilastirma/u.test(path) ? 'karsilastirma' : /donem/u.test(path) ? 'donem' : /kapsam/u.test(path) ? 'kapsam' : /kunye/u.test(path) ? 'kunye' : null;
