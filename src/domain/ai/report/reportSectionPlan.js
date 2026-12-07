@@ -764,9 +764,8 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   if (yapi !== null && yapi !== undefined) {
     if (!isPlainObject(yapi) || (yapi.surum !== undefined && yapi.surum !== REPORT_STRUCTURE_VERSION)) throw new ReportPlanError('STRUCTURE_INVALID');
     try {
-      validatedStructure = validateReportStructure({
-        kip: yapi.kip, yaklasim: yapi.yaklasim, ...(yapi.bolumler ? { bolumler: yapi.bolumler } : {}), kaynak_esleme: yapi.kaynak_esleme
-      }, { scopeType, closedSections: kapaliBolumler });
+      const { surum, ...structureInput } = yapi;
+      validatedStructure = validateReportStructure(structureInput, { scopeType, closedSections: kapaliBolumler });
     } catch (error) {
       if (error instanceof ReportStructureError) throw new ReportPlanError('STRUCTURE_INVALID', error.path);
       throw error;
@@ -844,7 +843,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
       kimlik: section.kimlik,
       baslik: section.baslik,
       baslikKisi: null,
-      zorunlu: section.zorunlu,
+      zorunlu: section.zorunlu || section.kaynaklar.length > 0,
       agirlik: section.ozel ? REPORT_CUSTOM_SECTION_WEIGHTS[section.rol] : writerStyle.agirliklar[section.kimlik],
       havuz: section.ozel ? 'faaliyetler' : section.kimlik,
       yapi: section
@@ -857,8 +856,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     // bölüme açıkça atadığı ek kaynak varsa bölüm verili sayılır.
     return allocation[section.havuz].length > 0 || Boolean(section.yapi?.kaynaklar.length);
   });
-  const riskPlanned = included.some((section) => section.kimlik === 'riskler');
-  const disclosures = integrityDisclosures(pkg, classified, riskPlanned);
+  const disclosures = integrityDisclosures(pkg, classified, riskSectionWillOpen);
 
   const [styleMin, styleMax] = writerStyle.sozcukButcesi[detail];
   if (styleMax < included.length) throw new ReportPlanError('STYLE_INVALID', 'anlati.bolum_plani.sozcuk_butcesi');
@@ -866,15 +864,23 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   const richness = groups.gorev.length + groups.not.length + groups.belge.length + groups.hareket.length + derivedAll.length;
   const sparse = richness <= SPARSE_EVIDENCE_ITEMS;
   const rawSectionFloor = sparse ? SPARSE_MIN_SECTION_WORDS : MIN_SECTION_WORDS;
-  const perSectionCap = Math.max(1, Math.floor(styleMax / Math.max(1, included.length)));
+  const baseline = structure ? writerStyle.bolumler.filter((section) => section.zorunlu
+    || (!kapaliBolumler.includes(section.kimlik) && allocation[section.kimlik].length > 0)) : included;
+  const floorFor = (count) => Math.max(styleMax < count * 10 ? 1 : 10, Math.min(rawSectionFloor, Math.floor(styleMax / count)));
+  const baselineFloor = floorFor(baseline.length);
+  const baselineStep = styleMax < baseline.length * 10 ? 1 : 10;
+  const totalMin = Math.min(styleMax, Math.max(baselineFloor * 2, roundTo(styleMin * Math.min(1, (richness + 3) / RICH_EVIDENCE_ITEMS), baselineStep)));
+  const minTotalCap = Math.min(MIN_TOTAL_WORDS, styleMax);
+  let totalMax = Math.min(styleMax, Math.max(totalMin, minTotalCap, roundTo(styleMax * Math.min(1, (richness + 2) / RICH_EVIDENCE_ITEMS), baselineStep)));
+  if (structure) {
+    const baselineWeight = baseline.reduce((sum, section) => sum + writerStyle.agirliklar[section.kimlik], 0);
+    const baselineMinimum = baseline.reduce((sum, section) => sum
+      + Math.max(baselineFloor, roundTo(totalMin * writerStyle.agirliklar[section.kimlik] / baselineWeight, baselineStep)), 0);
+    totalMax = Math.min(styleMax, Math.max(totalMax, baselineMinimum));
+  }
   const compactBudget = styleMax < included.length * 10;
   const step = compactBudget ? 1 : 10;
-  const sectionFloor = compactBudget
-    ? Math.max(1, Math.min(rawSectionFloor, perSectionCap))
-    : Math.max(10, Math.min(rawSectionFloor, perSectionCap));
-  const totalMin = Math.min(styleMax, Math.max(sectionFloor * 2, roundTo(styleMin * Math.min(1, (richness + 3) / RICH_EVIDENCE_ITEMS), step)));
-  const minTotalCap = Math.min(MIN_TOTAL_WORDS, styleMax);
-  let totalMax = Math.min(styleMax, Math.max(totalMin, minTotalCap, roundTo(styleMax * Math.min(1, (richness + 2) / RICH_EVIDENCE_ITEMS), step)));
+  const sectionFloor = Math.min(floorFor(included.length), Math.floor(totalMax / included.length));
   const weightSum = included.reduce((sum, section) => sum + section.agirlik, 0);
   const [paraMin, paraMax] = writerStyle.paragrafSozcukAraligi;
 
@@ -887,10 +893,11 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     return { section, weight: section.agirlik, min, max };
   });
   let sumMin = rawRanges.reduce((sum, item) => sum + item.min, 0);
-  if (sumMin > styleMax) {
-    // Dar bütçede bölüm alt sınırlarının toplamı stil tavanını aşamaz; en büyük paylardan başlayarak aşağı çekilir.
+  const sectionBudgetCap = structure ? totalMax : styleMax;
+  if (sumMin > sectionBudgetCap) {
+    // Bölüm alt sınırları rapor bütçesine sığmalıdır; en büyük paylardan başlayarak aşağı çekilir.
     const byMinDesc = [...rawRanges].sort((a, b) => b.min - a.min || a.weight - b.weight);
-    let excess = sumMin - styleMax;
+    let excess = sumMin - sectionBudgetCap;
     let cursor = 0;
     while (excess > 0) {
       const entry = byMinDesc[cursor % byMinDesc.length];
@@ -958,8 +965,12 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
       baseGuidance = [
         structure.yaklasim ? STRUCTURE_ACTIVITY_GUIDANCE : SECTION_GUIDANCE.faaliyetler,
         structure.yaklasim ? REPORT_APPROACH_GUIDANCE[structure.yaklasim] : null,
-        activitySplit ? STRUCTURE_SPLIT_GUIDANCE : null
+        activitySplit ? STRUCTURE_SPLIT_GUIDANCE : null,
+        activitySplit && section.yapi.kaynaklar.length ? 'Bu bölümün konusuyla ilgili ve yalnızca bu bölüme atanmış ek kaynakların bilgisini, özel faaliyet bölümlerine aktarmadan burada işle.' : null
       ].filter(Boolean).join(' ');
+    } else if (section.kimlik === 'genel_sonuc' && section.yapi?.kaynaklar.some((id) =>
+      structure.yapi.kaynak_esleme.some((entry) => entry.kaynak === id && entry.bolumler?.length === 1))) {
+      baseGuidance = 'Raporu önceki bölümleri tekrarlamadan kapat. Yalnızca kapanışa atanmış ek kaynaktaki ilgili yeni bilgiyi, kaynağını ve doğrulanma sınırını belirterek burada işle; diğer yeni olguları kapanışa ekleme.';
     } else {
       baseGuidance = SECTION_GUIDANCE[section.kimlik];
     }

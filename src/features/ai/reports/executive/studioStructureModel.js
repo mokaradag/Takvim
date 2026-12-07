@@ -14,7 +14,7 @@ import {
   sectionMappingConflicts
 } from '../../../../domain/ai/report/reportStructure.js';
 import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
-import { studioSourceRequest } from './studioModel.js';
+import { studioSourceRequest, studioSourcesPending } from './studioModel.js';
 
 /**
  * Bilgin Aşama 4I-E2 — Stüdyo rapor yapısı düzenleyicisinin saf durum işlevleri (istemci).
@@ -174,9 +174,9 @@ export function addCustomStructureSection(config, { rol = 'ozel', baslik = null 
   if (!canAddCustomSection(config)) return { config, kimlik: null };
   const sections = structureSections(config);
   const kimlik = nextCustomSectionId(sections);
-  const used = new Set(sections.map((section) => (section.baslik ?? '').trim().toLocaleLowerCase('tr-TR')));
+  const used = new Set(structureRows(config, config.istek?.kapsam?.tur).map((row) => reportHeadingKey(row.gorunenBaslik)));
   let title = baslik;
-  for (let index = Number(kimlik.slice(5)); !title || used.has(title.toLocaleLowerCase('tr-TR')); index += 1) title = `Yeni Bölüm ${index}`;
+  for (let index = Number(kimlik.slice(5)); !title || used.has(reportHeadingKey(title)); index += 1) title = `Yeni Bölüm ${index}`;
   const next = editSections(config, (list) => [...list.slice(0, -1), { kimlik, baslik: title, rol }, list.at(-1)]);
   return { config: next, kimlik };
 }
@@ -184,6 +184,14 @@ export function addCustomStructureSection(config, { rol = 'ozel', baslik = null 
 /** Bölüm kaldırılırsa ya da kapatılırsa karar gerektiren kaynak atamaları. */
 export function structureSectionConflicts(config, sectionId) {
   return sectionMappingConflicts(structureInput(config).kaynak_esleme ?? [], sectionId);
+}
+
+function validResolution(config, sectionId, decision, conflicts) {
+  if (conflicts.yalniz.length) {
+    return decision === 'otomatik' || decision === 'haric'
+      || structureRows(config).some((row) => row.kimlik === decision?.ata && row.kimlik !== sectionId && !row.kapali);
+  }
+  return !conflicts.paylasimli.length || decision === 'onayla' || decision === 'otomatik' || decision === 'haric';
 }
 
 function resolveMapping(config, sectionId, decision) {
@@ -197,7 +205,8 @@ function resolveMapping(config, sectionId, decision) {
  */
 export function removeCustomStructureSection(config, sectionId, decision = null) {
   const conflicts = structureSectionConflicts(config, sectionId);
-  if (conflicts.yalniz.length && !decision) return config;
+  if (!REPORT_CUSTOM_SECTION_ID.test(sectionId) || !structureSections(config).some((section) => section.kimlik === sectionId)
+    || !validResolution(config, sectionId, decision, conflicts)) return config;
   const mapping = resolveMapping(config, sectionId, decision);
   const next = editSections(config, (sections) => sections.filter((section) => section.kimlik !== sectionId));
   return withStructure(next, { ...structureInput(next), kaynak_esleme: mapping });
@@ -205,11 +214,12 @@ export function removeCustomStructureSection(config, sectionId, decision = null)
 
 /** İsteğe bağlı bölümü açar ya da (kararla) kapatır; kapatma çatışmalı atamaları açık karara göre çözer. */
 export function toggleOptionalSection(config, sectionId, open, decision = null) {
+  if (!REPORT_STRUCTURE_OPTIONAL.includes(sectionId)) return config;
   const closed = new Set(config?.yazim?.kapali_bolumler ?? []);
   if (open) closed.delete(sectionId);
   else {
     const conflicts = structureSectionConflicts(config, sectionId);
-    if (conflicts.yalniz.length && !decision) return config;
+    if (!validResolution(config, sectionId, decision, conflicts)) return config;
     if (conflicts.yalniz.length || conflicts.paylasimli.length) {
       config = withStructure(config, { ...structureInput(config), kaynak_esleme: resolveMapping(config, sectionId, decision) });
     }
@@ -264,12 +274,23 @@ export function structureSourceItems(sources, sourcesOpen) {
   const request = sourcesOpen ? studioSourceRequest(sources) : null;
   const documents = new Map((sources?.belgeOzetleri ?? []).map((document) => [document.kimlik, document]));
   return [
-    ...(request?.ekBilgi ? [{ kimlik: REPORT_SOURCE_NOTE_ID, ad: 'Ek bilgi', tur: 'Not' }] : []),
+    ...(sourcesOpen && sources?.ekBilgi?.trim() ? [{ kimlik: REPORT_SOURCE_NOTE_ID, ad: 'Ek bilgi', tur: 'Not' }] : []),
     ...(request?.belgeKimlikleri ?? []).map((kimlik) => {
       const document = documents.get(kimlik);
       return { kimlik, ad: document?.ad ?? `Belge ${kimlik.slice(1)}`, tur: FILE_TYPE_LABELS[document?.dosyaTuru] ?? 'Belge' };
     })
   ];
+}
+
+/** Belge kararları oluşturuldukları oturuma bağlıdır; ek bilgi oturumdan bağımsızdır. */
+export function structureSourceAvailability(config, sources, enabled, placementSession, now) {
+  const verifying = enabled && studioSourcesPending(sources, now);
+  const sourceItems = structureSourceItems(sources, enabled);
+  const sameSession = placementSession !== null && placementSession === sources?.oturum;
+  const available = sourceItems.filter(({ kimlik }) => kimlik === REPORT_SOURCE_NOTE_ID || sameSession);
+  const missing = staleSourceMappings(config, available.map(({ kimlik }) => kimlik));
+  const waitingForCleanup = !sameSession && missing.some((id) => id !== REPORT_SOURCE_NOTE_ID);
+  return { sourceItems: waitingForCleanup ? available : sourceItems, staleIds: verifying ? [] : missing, verifying };
 }
 
 /** Yan özet için kaynak yerleşimi satırı; yerleşim kararı yoksa boş metin. */
@@ -305,7 +326,8 @@ export function structureErrorTarget(path, config) {
   const raw = structureInput(config);
   return {
     bolum: section ? (structureSections(config)[Number(section[1])]?.kimlik ?? null) : null,
-    kaynak: mapping ? (raw.kaynak_esleme?.[Number(mapping[1])]?.kaynak ?? null) : null
+    kaynak: mapping ? (raw.kaynak_esleme?.[Number(mapping[1])]?.kaynak ?? null) : null,
+    ...(section && text.slice(section[0].length).startsWith('.amac') ? { alan: 'amac' } : {})
   };
 }
 

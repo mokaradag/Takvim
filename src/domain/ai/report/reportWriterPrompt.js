@@ -107,7 +107,7 @@ function numbered(list) {
  * @param {object} style - Ham ya da doğrulanmış stil belgesi.
  * @returns {string} Sistem yönergesi.
  */
-export function buildReportWriterSystemPrompt(style, { sources = false } = {}) {
+export function buildReportWriterSystemPrompt(style, { sources = false, closingSource = false } = {}) {
   const s = resolveWriterStyle(style);
   const [sentMin, sentMax] = s.cumleAraligi;
   const [wordMin, wordMax] = s.paragrafSozcukAraligi;
@@ -130,7 +130,10 @@ export function buildReportWriterSystemPrompt(style, { sources = false } = {}) {
       'Her bölüm kendi içeriğiyle açılır. Bölümleri aynı kalıpla açıp kapatmaz, genel geçer giriş cümleleri ("Bu dönemde çeşitli çalışmalar yürütülmüştür" gibi), boş kurumsal söz kalabalığı ve abartılı ifadeler kullanmazsın. Cümle yapısını çeşitlendirirsin.',
       'Ölçüleri sayaç gibi sıralamazsın: sıfır değerli ölçüleri tek tek yazmaz, yalnızca anlamlıysa tek doğal ifadeyle söylersin ("geciken iş bulunmuyor" gibi). Hareket kaydı istatistikleri (toplam hareket, etkilenen ya da yalnızca güncellenen görev sayısı) yönetim için ancak bir yorumu destekliyorsa kullanılır.',
       'Somut olursun: işleri, projeleri ve gelişmeleri kanıttaki adlarıyla anarsın. Desteklenmeyen iyimserlik ya da kötümserlik katmazsın; öneri ve öncelikleri yalnızca kanıttan türetirsin.',
-      'Bir olguyu ayrıntısıyla yalnızca bir kez, en uygun bölümde anlatırsın; diğer bölümlerde onu yeniden sıralamaz, yalnızca yeni bir anlam katıyorsa kısaca anarsın. Genel Sonuç bölümü yeni olgu eklemez ve önceki bölümleri tekrar etmez; yönetim için net bir değerlendirmeyle kapatır.',
+      'Bir olguyu ayrıntısıyla yalnızca bir kez, en uygun bölümde anlatırsın; diğer bölümlerde onu yeniden sıralamaz, yalnızca yeni bir anlam katıyorsa kısaca anarsın. '
+        + (closingSource
+          ? 'Genel Sonuç önceki bölümleri tekrar etmez; yeni bilgiyi yalnızca bu bölüme özel atanmış ek kaynaktan, kaynağını belirterek kullanabilir.'
+          : 'Genel Sonuç bölümü yeni olgu eklemez ve önceki bölümleri tekrar etmez; yönetim için net bir değerlendirmeyle kapatır.'),
       'Kanıt darsa kısa yazarsın: sözcük aralığına ulaşmak için dolgu, tekrar ya da kanıtın sınırları hakkında yorum eklemezsin. Az ama dolu paragraf, uzun ama boş paragraftan iyidir.',
       'Yöntem dili kullanmazsın: düzyazıda "kanıt", "paket", "pakette", "kayıt düzeyinde", "kanıtın izin verdiği ölçüde", "bu bir yorumdur", "bu bir bulgu değildir" gibi ifadeleri kullanmaz; belirsizliği gerektiği yerde tek ve doğal bir nitelemeyle ("henüz kesinleşmemiş") verirsin. Kaynak ve yöntem açıklamasını sunucu ayrıca yazar.',
       'Tamlık bilgisini yalnızca bir sınır varsa (kısmi görünürlük, kesilen veri, kısmi hareket kaydı, bitiş tarihi kayıtlı olmayan iş) ve bölüm planı bunu istiyorsa söylersin. Kapsamın tam olduğunu, bağımlılıkların eksiksiz olduğunu, tarihsiz iş bulunmadığını ya da bir kaydın hangi bilgiyi içermediğini anlatan cümleler kurmazsın.',
@@ -659,7 +662,7 @@ export function buildReportWriterMessages({ evidencePackage, plan, style, source
         maxBytes: REPORT_WRITER_MAX_MESSAGE_BYTES,
         maxMessages: REPORT_WRITER_MAX_EVIDENCE_MESSAGES - evidence.length
       });
-      sourceExtension = buildReportSourcePlanExtension(sourcePackage, sources.length);
+      sourceExtension = buildReportSourcePlanExtension(sourcePackage, sources.length, { restricted: Boolean(plan.yapi?.kisitli) });
     } catch (error) {
       if (error?.name === 'ReportSourceContractError') throw new ReportPromptError(error.code === 'ILETI_SAYISI' ? 'SOURCES_TOO_MANY_MESSAGES' : 'SOURCES_INVALID');
       throw error;
@@ -670,8 +673,9 @@ export function buildReportWriterMessages({ evidencePackage, plan, style, source
     && byteLength(buildReportWriterPlanMessage(plan, evidencePackage, evidence.length)) <= REPORT_WRITER_MAX_MESSAGE_BYTES) {
     throw new ReportPromptError('SOURCES_PLAN_TOO_LARGE');
   }
+  const closingSource = plan.yapi?.tanim?.kaynak_esleme.some((entry) => entry.bolumler?.length === 1 && entry.bolumler[0] === 'genel_sonuc');
   const messages = [
-    { role: 'system', content: buildReportWriterSystemPrompt(style, { sources: Boolean(sourceExtension) }) },
+    { role: 'system', content: buildReportWriterSystemPrompt(style, { sources: Boolean(sourceExtension), closingSource }) },
     { role: 'user', content: planMessage },
     ...evidence.map((content) => ({ role: 'user', content })),
     ...sources.map((content) => ({ role: 'user', content })),

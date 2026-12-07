@@ -189,14 +189,27 @@ export function defaultReportSectionHeading(sectionId, { scopeType = null, appro
   return headings[sectionId];
 }
 
+function normalizeStructureText(raw, limit) {
+  if (typeof raw === 'string' && /\p{Default_Ignorable_Code_Point}/u.test(raw)) return { ok: false };
+  return normalizeUntrustedShortText(raw, limit);
+}
+
+export function normalizeReportSectionHeading(raw) {
+  return normalizeStructureText(raw, REPORT_STRUCTURE_LIMITS.maxHeadingChars);
+}
+
+export function normalizeReportSectionPurpose(raw) {
+  return normalizeStructureText(raw, REPORT_STRUCTURE_LIMITS.maxPurposeChars);
+}
+
 function headingValue(raw, path) {
-  const normalized = normalizeUntrustedShortText(raw, REPORT_STRUCTURE_LIMITS.maxHeadingChars);
+  const normalized = normalizeReportSectionHeading(raw);
   if (!normalized.ok) throw new ReportStructureError('STRUCTURE_HEADING_INVALID', path);
   return normalized.value ? normalized.value.replace(/\s+/gu, ' ') : null;
 }
 
 function purposeValue(raw, path) {
-  const normalized = normalizeUntrustedShortText(raw, REPORT_STRUCTURE_LIMITS.maxPurposeChars);
+  const normalized = normalizeReportSectionPurpose(raw);
   if (!normalized.ok) throw new ReportStructureError('STRUCTURE_PURPOSE_INVALID', path);
   return normalized.value ? normalized.value.replace(/\s+/gu, ' ') : null;
 }

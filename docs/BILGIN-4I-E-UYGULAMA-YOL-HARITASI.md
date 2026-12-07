@@ -239,11 +239,12 @@ indirme kompozisyonu yeniden kurar ve özet değiştiyse onay geçersizdir. E2 r
 örneklerini ve kullanıcı bloklarını aynı sözleşmenin yeni sürümüyle doldurur.
 
 **`4i-kompozisyon-2` (4I-E2, uygulandı):** rapor yapısı verilmiş taslaklarda kullanılır. Rapora yapı özeti eklenir:
-sürüm, kip, yaklaşım, kaynak yerleşimi, hariç kaynak sayısı ve özel bölüm sayısı. Bölüme özel bölüm işareti, isteğe bağlı
-amaç ve izinli kaynak kimlikleri (`kaynak_izni`) eklenir. Doğrulama kapısı v1 kurallarına şunları ekler:
+sürüm, kip, yaklaşım ve hariç tutulan kaynak kimlikleri. Özel bölümler `ozel_1`…`ozel_6` kimlikleriyle
+ayırt edilir. Bölüme isteğe bağlı amaç ve izinli kaynak kimlikleri (`kaynak_izni`) eklenir. Doğrulama kapısı v1
+kurallarına şunları ekler:
 
 - yapı özeti ile bölümlerin tutarlılığı;
-- yapıdaki başlık ve sıranın bölümlerle birebir aynı olması;
+- bölüm sırasının sabit açılış, kapanış, kaynak notu ve ekler kurallarına; başlıkların tekillik kuralına uyması;
 - model atfının bölümün izinli kaynaklarıyla sınırlı olması;
 - bilinmeyen alanın reddi;
 - özel bölümün yalnızca model sahipli ve anlatı rolünde olabilmesi.
@@ -279,14 +280,16 @@ belgede v2 alanları reddedilir.
 - `yaklasim`: `faaliyet` | `proje` | `program_portfoy` | `karma`.
 - `bolumler` (yalnızca `ozel`): kanonik kimlikler ve `ozel_1`…`ozel_6`. Her bölümde başlık; özel bölümde rol
   (`faaliyet_ilerleme` | `ozel`) ve isteğe bağlı amaç bulunur.
-- `kaynak_esleme`: `Y0` (ek bilgi) ve `Y1`…`Y5` (belgeler) için karar (`otomatik` | `ata` | `haric`) ve hedef bölümler.
+- `kaynak_esleme`: `Y0` (ek bilgi) ve oturumun verdiği `Y1`…`Y999` aralığındaki belge kimlikleri için karar
+  (`otomatik` | `ata` | `haric`) ve hedef bölümler. Bir oturumda aynı anda en çok beş belge bulunabilir.
 
 Kurallar:
 
 - Akıllı kipte bölüm düzeni ve bölüme atama yoktur; hariç tutma vardır.
 - `yapi` yoksa ya da bugünkü yapıyla birebir eşdeğerse doğrulayıcı `null` döndürür. Bu durumda yazar iletileri, sistem
   yönergesi, kompozisyon ve Word belgesi E1 ile bayt düzeyinde aynıdır.
-- Bayt eşitliği 48 senaryoluk dondurulmuş özetle sınanır.
+- 48 senaryoluk dondurulmuş özet, sistem yönergesi dahil yazar iletilerini E1 ile karşılaştırır. Bütünleşme
+  sınaması güncel kodda yapısız, akıllı varsayılan ve eşdeğer özel kipin kompozisyon şemasını ve Word gövdesini karşılaştırır.
 
 **Yaklaşım önerisi:** yalnızca doğrulanmış kapsam türünden üretilir (kişi, ekip, birim, müdürlük → faaliyet; direktörlük →
 karma; proje → proje; çoklu proje → program/portföy). Kapsamın Türkçe adı hiçbir karar için okunmaz.
@@ -568,7 +571,7 @@ Gözlenen kusurlar:
 Bu kusurlar insan incelemesinin gerekliliğini doğrular. Kurum içi adaylarla ölçüm 4I-B nitelendirmesiyle yapılacaktır.
 
 **4I-E2 görsel kabul:** üretim derlemesi kapsayıcıda sentetik verilerle ve gerçek Stüdyo hizmetiyle çalıştırıldı
-(`scripts/kurumsal-arayuz-kabul.mjs yapi`).
+(`node scripts/kurumsal-arayuz-kabul.mjs /tmp/rota-rapor-kabul yapi`).
 
 - **Senaryolar ve görünümler:** 14 senaryo; 1920×1080'den 320×640'a 13 görünüm ve tema bileşimi; %125 yazı ölçeği,
   %200 yakınlaştırma eşdeğeri ve hareket azaltma.

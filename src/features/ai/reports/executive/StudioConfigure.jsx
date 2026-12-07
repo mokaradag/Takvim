@@ -20,10 +20,10 @@ import {
   STUDIO_TITLE_MAX_CHARS,
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { formatDayRange, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError, studioSourcesPending } from './studioModel.js';
+import { formatDayRange, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError } from './studioModel.js';
 import { StudioSources } from './StudioSources.jsx';
 import { StudioStructure } from './StudioStructure.jsx';
-import { staleSourceMappings, structurePlacementSummary, structureRows, structureSectionConflicts, structureSourceItems, toggleOptionalSection } from './studioStructureModel.js';
+import { structurePlacementSummary, structureRows, structureSectionAssignments, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
 import { useStudioTextEdit } from './studioTextEdit.js';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
@@ -43,7 +43,7 @@ function update(config, path, value) {
   return { ...config, [layer]: { ...config[layer], [key]: value } };
 }
 
-export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, onSourcesChange = null, onSourceFailure = null }) {
+export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, placementSession = null, onSourcesChange = null, onSourceFailure = null }) {
   const [advanced, setAdvanced] = useState(false);
   const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now) }), [config, now]);
   const request = config.istek;
@@ -75,16 +75,14 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
   const noModel = modelChoices.length === 0;
   // 4I-E1: ek kaynak yüklenirken ya da ek bilgi geçersizken rapor oluşturulmaz (metin sessizce kırpılmaz).
   const sourcesOpen = Boolean(sources && onSourcesChange && options.kaynaklar?.durum === 'acik');
-  const sourcesBlocked = sourcesOpen && (studioSourcesPending(sources, performance.now()) || Boolean(studioSourceNoteError(sources.ekBilgi)));
+  const { sourceItems, staleIds, verifying } = structureSourceAvailability(config, sources, sourcesOpen, placementSession, performance.now());
+  const sourcesBlocked = verifying || (sourcesOpen && Boolean(studioSourceNoteError(sources.ekBilgi)));
   const sourceSummary = sourcesOpen ? [
     sources.belgeSayisi > 0 ? `${sources.belgeSayisi} belge` : null,
     sources.ekBilgi?.trim() ? 'ek bilgi' : null
   ].filter(Boolean).join(' · ') : '';
   const selectedModelAvailable = modelChoices.some((choice) => choice.kimlik === config.yazim.model);
   // 4I-E2: yerleşimde anılan kaynak artık yoksa (silinmiş, süresi dolmuş, boşaltılmış) karar yöneticiden beklenir.
-  const sourceItems = structureSourceItems(sources, sourcesOpen);
-  const sourcesVerifying = sourcesOpen && studioSourcesPending(sources, performance.now());
-  const staleIds = sourcesVerifying ? [] : staleSourceMappings(config, sourceItems.map((item) => item.kimlik));
   const placementSummary = structurePlacementSummary(config);
 
   return <div className="ers-configure">
@@ -360,7 +358,7 @@ function NarrativeField({ config, onChange }) {
       <textarea className="ers-textarea" rows={3} value={text}
         aria-invalid={invalidText || undefined} aria-describedby={invalidText || edit.rejected ? `${id}-istek-hata` : undefined}
         placeholder="Örn. Kuzey hattındaki koordinasyon ihtiyacını daha görünür anlat."
-        onChange={edit.change} />
+        onPaste={edit.paste} onChange={edit.change} />
       {(invalidText || edit.rejected) && <small className="ers-field-error" id={`${id}-istek-hata`} role="status">
         {invalidText ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}
       <small className="ers-hint">Yalnızca üslup ve vurguya uygulanır; kanıt, sayı, yetki ve zorunlu açıklamaları değiştiremez.</small>
@@ -373,8 +371,10 @@ function SectionsField({ config, onChange, error }) {
   const closed = new Set(config.yazim.kapali_bolumler ?? []);
   const request = config.istek;
   // 4I-E2: zorunlu bölümler seçili yaklaşım ve yöneticinin başlıklarıyla görünür; kaynak atanmış bölüm buradan kapatılmaz.
-  const mandatory = [...structureRows(config, request.kapsam?.tur ?? null).filter((row) => !row.istegeBagli && !row.ozel).map((row) => row.gorunenBaslik), SOURCE_NOTE_SECTION];
-  const assignedOnly = (sectionId) => !closed.has(sectionId) && structureSectionConflicts(config, sectionId).yalniz.length > 0;
+  const rows = structureRows(config, request.kapsam?.tur ?? null);
+  const mandatory = [...rows.filter((row) => !row.istegeBagli && !row.ozel).map((row) => row.gorunenBaslik), SOURCE_NOTE_SECTION];
+  const assignments = structureSectionAssignments(config);
+  const assigned = (sectionId) => !closed.has(sectionId) && assignments.has(sectionId);
   const toggleSection = (sectionId) => onChange(toggleOptionalSection(config, sectionId, closed.has(sectionId)));
   const setComparison = (karsilastirma) => {
     const next = { ...request, karsilastirma };
@@ -388,10 +388,10 @@ function SectionsField({ config, onChange, error }) {
       {mandatory.map((title, index) => <span key={`${index}-${title}`} className="ers-locked"><Icons.Shield size={11} aria-hidden="true" />{title}</span>)}
     </div>
     <div className="ers-two">
-      {STUDIO_OPTIONS.bolumler.map((sectionId) => <ToggleField key={sectionId} label={STUDIO_LABELS.bolumler[sectionId]}
-        description={assignedOnly(sectionId) ? 'Bu bölüme kaynak atanmış. Kapatmak için Rapor yapısı kartında kaynakların yerleşimine karar verin.'
+      {STUDIO_OPTIONS.bolumler.map((sectionId) => <ToggleField key={sectionId} label={rows.find((row) => row.kimlik === sectionId).gorunenBaslik}
+        description={assigned(sectionId) ? 'Bu bölüme kaynak atanmış. Kapatmak için Rapor yapısı kartında kaynakların yerleşimine karar verin.'
           : closed.has(sectionId) ? 'Kapalı: zorunlu bütünlük açıklamaları zorunlu bölümlere taşınır.' : 'Kanıt varsa yazılır; veri yoksa başlığıyla kaldırılır.'}
-        checked={!closed.has(sectionId)} disabled={assignedOnly(sectionId)} onChange={() => toggleSection(sectionId)} />)}
+        checked={!closed.has(sectionId)} disabled={assigned(sectionId)} onChange={() => toggleSection(sectionId)} />)}
     </div>
     <Field label="Dönem karşılaştırması" id={id} error={error} hint={request.karsilastirma === 'ozel_donem' ? 'Yalnızca tamamlanmış ve eşit uzunlukta dönemler' : undefined}>
       <Segmented labelledBy={id} name={`${id}-k`} value={request.karsilastirma ?? 'yok'}
@@ -456,7 +456,7 @@ function PresentationField({ config, onChange }) {
         <span className="ers-field-label">Kapak başlığı</span>
         <input className="ers-input" type="text" placeholder={DEFAULT_REPORT_TITLE} value={title}
           aria-invalid={invalidTitle || undefined} aria-describedby={invalidTitle || editTitle.rejected ? `${id}-baslik-hata` : undefined}
-          onChange={editTitle.change} />
+          onPaste={editTitle.paste} onChange={editTitle.change} />
         {(invalidTitle || editTitle.rejected) && <small className="ers-field-error" id={`${id}-baslik-hata`} role="status">
           {invalidTitle ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}
       </label>
@@ -464,7 +464,7 @@ function PresentationField({ config, onChange }) {
         <span className="ers-field-label">Alt başlık</span>
         <input className="ers-input" type="text" placeholder="Varsayılan: kapsam adı" value={subtitle}
           aria-invalid={invalidSubtitle || undefined} aria-describedby={invalidSubtitle || editSubtitle.rejected ? `${id}-alt-baslik-hata` : undefined}
-          onChange={editSubtitle.change} />
+          onPaste={editSubtitle.paste} onChange={editSubtitle.change} />
         {(invalidSubtitle || editSubtitle.rejected) && <small className="ers-field-error" id={`${id}-alt-baslik-hata`} role="status">
           {invalidSubtitle ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}
       </label>

@@ -247,7 +247,7 @@ function structureSummary(normalized, config, scopeType) {
   return [
     structure.yaklasim ? REPORT_APPROACH_LABELS[structure.yaklasim] : 'Mevcut yaklaşım',
     REPORT_STRUCTURE_MODE_LABELS[structure.kip],
-    `${open.length} anlatı bölümü${custom ? ` (${custom} özel)` : ''}`
+    `${open.length} açık bölüm tercihi${custom ? ` (${custom} özel)` : ''}`
   ].join(' · ');
 }
 

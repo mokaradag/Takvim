@@ -29,9 +29,9 @@ import {
   studioErrorTitle,
   studioSourceNoteError,
   studioSourceRequest,
-  studioSourcesDiffer,
-  studioSourcesPending
+  studioSourcesDiffer
 } from './studioModel.js';
+import { staleSourceMappings, structureSourceAvailability } from './studioStructureModel.js';
 import { StudioConfigure } from './StudioConfigure.jsx';
 import { StudioGenerating } from './StudioGenerating.jsx';
 import { StudioReview } from './StudioReview.jsx';
@@ -145,7 +145,7 @@ function invalidFromFailure(failure) {
 function generationSourceFailure(result) {
   if (result.code === 'SOURCES_DISABLED') return 'kapali';
   if (['SOURCE_SESSION_EXPIRED', 'SOURCE_SESSION_NOT_FOUND'].includes(result.code)) return 'oturum_yok';
-  if (result.code === 'SOURCE_SELECTION_CHANGED'
+  if (['SOURCE_SELECTION_CHANGED', 'SOURCE_MAPPING_UNKNOWN'].includes(result.code)
     || (result.code === 'STUDIO_DRAFT_INVALIDATED' && result.details?.neden === 'kaynak')
     || (result.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && result.details?.neden === 'kaynak')) return 'degisti';
   return null;
@@ -172,6 +172,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const [resumeAttempt, setResumeAttempt] = useState(0);
   const [resumeFailure, setResumeFailure] = useState(null);
   const [config, setConfig] = useState(defaultStudioConfig);
+  const [placementSession, setPlacementSession] = useState(null);
   const [stage, setStage] = useState('yapilandir');
   const [draft, setDraft] = useState(null);
   const [doc, setDoc] = useState(null);
@@ -459,7 +460,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const sourceDeselected = rememberedSource?.owner === owner && rememberedSource.oturum === null;
     if (!adoptDraft(incoming, result.measuredAt, { preserveDocument, restoreSources: !configEdited.current && !sourceDeselected })) return null;
     if (purpose === 'reload') return result;
-    if (purpose === 'generation' || !configEdited.current) setConfig(incoming.yapilandirma);
+    if (purpose === 'generation' || !configEdited.current) {
+      setPlacementSession(incoming.kaynaklar?.oturum ?? null);
+      setConfig(incoming.yapilandirma);
+    }
     if (recovery) {
       installDoc(recovery.document);
       if (recovery.version === incoming.surum) uncertainSave.current = recovery.unconfirmed;
@@ -752,8 +756,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const request = ++stageRequest.current;
     const selectionEpoch = sourceSelectionEpoch.current;
     const sourcesOpen = options.data?.kaynaklar?.durum === 'acik';
-    const blockedSources = () => sourcesOpen
-      && (studioSourcesPending(sourcesRef.current, performance.now()) || studioSourceNoteError(sourcesRef.current.ekBilgi));
+    const blockedSources = () => {
+      const selection = structureSourceAvailability(config, sourcesRef.current, sourcesOpen, placementSession, performance.now());
+      return selection.verifying || selection.staleIds.length > 0 || (sourcesOpen && studioSourceNoteError(sourcesRef.current.ekBilgi));
+    };
     if (!check.ok || !options.data?.modeller?.some((model) => model.kimlik === config.yazim.model)
       || blockedSources()) {
       setStage('yapilandir');
@@ -774,7 +780,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         }
       }
     }
-    if (selectionEpoch !== sourceSelectionEpoch.current || blockedSources()) return;
+    if (blockedSources()) { setStage('yapilandir'); return; }
+    if (selectionEpoch !== sourceSelectionEpoch.current) return;
     const submittedSources = sourcesOpen ? studioSourceRequest(sourcesRef.current) : null;
     if (sourcesOpen && draftRef.current?.kaynaklar?.ekBilgi && !submittedSources?.ekBilgi
       && !window.confirm('Önceki taslakta ek bilgi var. Yeni rapor ek bilgi olmadan oluşturulsun mu?')) return;
@@ -880,11 +887,12 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       return;
     }
     configEdited.current = false;
+    setPlacementSession(submittedSources?.oturum ?? null);
     setConfig(result.taslak.yapilandirma);
     setGeneration(null);
     setStage('duzenle');
     announce('Rapor taslağı hazır. Düzenleme aşamasındasınız.');
-  }, [config, now, options.data, adoptDraft, announce, changeSources, flushSave, handleSourceFailure, markInvalid, owner, ownerRef, recheckDraft]);
+  }, [config, now, options.data, placementSession, adoptDraft, announce, changeSources, flushSave, handleSourceFailure, markInvalid, owner, ownerRef, recheckDraft]);
 
   const cancelGeneration = useCallback(() => generationRef.current?.abort(), []);
 
@@ -1141,8 +1149,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       markInvalid(null);
     }
     configEdited.current = true;
+    if (!staleSourceMappings(config, ['Y0']).length && staleSourceMappings(next, ['Y0']).length) {
+      setPlacementSession(sourcesRef.current.oturum);
+    }
     setConfig(next);
-  }, [config.istek.notlar, flushSave, markInvalid, owner, ownerRef]);
+  }, [config, flushSave, markInvalid, owner, ownerRef]);
 
   const applyPreset = useCallback((presetId) => changeConfig(applyStudioPreset(config, presetId)), [changeConfig, config]);
 
@@ -1282,7 +1293,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     <div className="ers-stage">
       {stage === 'yapilandir' && <StudioConfigure options={options.data} config={config} onChange={changeConfig}
         onPreset={applyPreset} onGenerate={generate} busy={withdrawing} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
-        sources={sources} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
+        sources={sources} placementSession={placementSession} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
         onResume={(event) => goTo('duzenle', event?.currentTarget)} />}
       {stage === 'olustur' && generation && <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} options={options.data} />}
       {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}

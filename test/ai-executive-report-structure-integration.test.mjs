@@ -11,8 +11,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { readDocxStringProperties } from './helpers/docxXml.mjs';
+import { all, attr, child, parseDocxXml, readDocxStringProperties, serializeDocxXml } from './helpers/docxXml.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
+import { rawZip } from './helpers/reportSourceFixtures.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 
@@ -23,11 +24,19 @@ const { findStudioDraft } = await import('../src/server/ai/report/reportStudioSt
 const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
 const { REPORT_APPROACH_GUIDANCE, REPORT_STRUCTURE_ERROR_MESSAGES } = await import('../src/domain/ai/report/reportStructure.js');
 
-const FIXTURES = new URL('./fixtures/report-sources/', import.meta.url);
 const DOCX = 'sentetik-rapor-libreoffice.docx';
 const PDF = 'sentetik-rapor-chromium.pdf';
 const XLSX = 'sentetik-butce-libreoffice.xlsx';
-const fixture = (name) => fs.readFileSync(new URL(name, FIXTURES));
+const FIXTURES = new Map([
+  [DOCX, new URL('./fixtures/report-sources/sentetik-rapor-libreoffice.docx', import.meta.url)],
+  [PDF, new URL('./fixtures/report-sources/sentetik-rapor-chromium.pdf', import.meta.url)],
+  [XLSX, new URL('./fixtures/report-sources/sentetik-butce-libreoffice.xlsx', import.meta.url)]
+]);
+const fixture = (name) => {
+  const file = FIXTURES.get(name);
+  assert.ok(file, 'Yalnızca tanımlı sentetik kaynak dosyaları okunabilir.');
+  return fs.readFileSync(file);
+};
 const SOURCE_PREAMBLE = 'EK KAYNAK İLETİSİ';
 const CANONICAL = ['yonetici_degerlendirmesi', 'one_cikan_gelismeler', 'faaliyetler', 'riskler', 'oncelikler', 'genel_sonuc'];
 const SCOPES = Object.freeze({
@@ -278,7 +287,8 @@ test('yapı-06 özel bölümler: faaliyet ve konu bölümü yönetici sırasıyl
     const exported = await exportDocument(deps, view);
     assertInOrder(exported.paragraphs, modelHeadings(view));
     assert.equal(exported.props.get('BilginRaporYapisi'), 'surum=rapor-yapisi-1;kip=ozel;yaklasim=faaliyet;ozel_bolum=2;kaynak_yerlesimi=otomatik;haric_kaynak=0');
-    assert.match(exported.xml, /Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiş; 2 bölüm yönetici tarafından eklenmiştir/u);
+    assert.match(exported.xml, /Bölüm düzeni yönetici tarafından belirlenmiştir\. 2 bölüm yönetici tarafından eklenmiştir/u);
+    assert.doesNotMatch(exported.xml, /Bölüm düzeni ve başlıkları yönetici tarafından/u);
     for (const text of ['Sürekli Hizmetler', 'Mevzuat', 'Destek talepleri']) assert.equal(exported.customXml.includes(text), false, 'belge özellikleri yönetici metni taşımaz');
   });
 });
@@ -306,7 +316,11 @@ test('yapı-08 sınır: altı özel bölümlü on iki anlatı bölümü üretili
   const gateway = studioGateway();
   await withSourceStack({ gateway }, async ({ deps }) => {
     const six = [1, 2, 3, 4, 5, 6].map((index) => ({ kimlik: `ozel_${index}`, baslik: `Özel Konu ${index}`, ...(index % 2 ? { rol: 'faaliyet_ilerleme' } : {}) }));
-    const view = await generate(deps, configWith({ kip: 'ozel', bolumler: layout(...six) }, { ayrinti: 'kapsamli', sunum: { gorseller: 'ayrintili' } }));
+    const view = await generate(deps, configWith({ kip: 'ozel', bolumler: layout(...six),
+      kaynak_esleme: [{ kaynak: 'Y0', karar: 'ata', bolumler: ['riskler', 'oncelikler'] }]
+    }, { ayrinti: 'kapsamli', sunum: { gorseller: 'ayrintili' } }), { ekBilgi: 'Sentetik risk ve öncelik bilgisi.' });
+    assert.equal(planBody(gateway.calls[0].messages).bolumler.length, 12);
+    assert.equal(modelIds(view).length, 12);
     assert.equal(planBody(gateway.calls[0].messages).bolumler.filter((section) => section.ozel_bolum).length, 6);
     const exported = await exportDocument(deps, view);
     assertInOrder(exported.paragraphs, modelHeadings(view));
@@ -361,7 +375,7 @@ test('yapı-10 bölüme atama: belge yalnızca atandığı bölümde izinlidir; 
     assert.ok(custom.kaynaklar.includes(chunkOf(gateway.calls[0].messages, 'Y1')));
     assert.deepEqual(custom.kaynak_izni, ['Y1', 'Y2']);
     const exported = await exportDocument(deps, view);
-    assert.match(exported.xml, /Ek kaynaklar, yöneticinin belirlediği yerleşime göre yalnızca atandıkları bölümlerde kullanılmıştır/u);
+    assert.match(exported.xml, /Açıkça atanan ek kaynaklar yalnızca yöneticinin belirlediği bölümlerde kullanılabilir/u);
     assert.match(exported.props.get('BilginRaporYapisi'), /kaynak_yerlesimi=atamali;haric_kaynak=0/u);
   });
 });
@@ -719,5 +733,67 @@ test('yapı-30 rapor dışı bırakılan belgeye rağmen kaynak notu sayıları 
     assert.match(exported.xml, /1 Word belgesi, 1 PDF belgesi ve yöneticinin ek bilgi notu/u);
     assert.match(exported.props.get('BilginRaporYapisi'), /kaynak_yerlesimi=atamali;haric_kaynak=1$/u);
     assert.match(exported.xml, /Yöneticinin eklediği 1 kaynak, yönetici kararıyla rapora dahil edilmemiş/u);
+  });
+});
+
+test('otomatik yerleşim güncel kaynakla E1 ile aynı kalır, bilinmeyen ve silinmiş kaynak reddedilir', async () => {
+  const gateway = studioGateway();
+  await withSourceStack({ gateway }, async ({ deps, sourceDeps }) => {
+    const session = await openSession(sourceDeps, [DOCX, PDF]);
+    const automatic = (kaynak) => configWith({ kaynak_esleme: [{ kaynak, karar: 'otomatik' }] });
+    const selection = { oturum: session.oturum };
+    await rejects(generate(deps, automatic('Y1')), 'SOURCE_MAPPING_UNKNOWN');
+    await rejects(generate(deps, automatic('Y0'), selection), 'SOURCE_MAPPING_UNKNOWN');
+    await rejects(generate(deps, automatic('Y3'), selection), 'SOURCE_MAPPING_UNKNOWN');
+    await sources.deleteReportSource({ sessionId: session.oturum, deps: sourceDeps, body: { belge: 'Y2' } });
+    await rejects(generate(deps, automatic('Y2'), selection), 'SOURCE_MAPPING_UNKNOWN');
+    assert.equal(gateway.calls.length, 0);
+    const legacy = await generate(deps, configWith(undefined), selection);
+    const equivalent = await generate(deps, automatic('Y1'), selection);
+    assert.deepEqual(gateway.calls[1].messages, gateway.calls[0].messages);
+    assert.equal(equivalent.kompozisyon.sema, legacy.kompozisyon.sema);
+  });
+});
+
+test('açılış düzeltmesine seçilen raporlama yaklaşımı taşınır', async () => {
+  const gateway = studioGateway((options) => (options.messages[1].content.startsWith('DÜZELTME İSTEĞİ')
+    ? { text: JSON.stringify({ sozlesme: '4i-duzeltme-1', paragraflar: [{ metin: 'Yeniden yazılmış paragraf.' }] }) }
+    : { text: writerResponseFor(options.messages) }));
+  await withSourceStack({ gateway }, async ({ deps }) => {
+    for (const yaklasim of ['faaliyet', 'program_portfoy']) {
+      const view = await generate(deps, configWith({ yaklasim }));
+      await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, bolum: 'yonetici_degerlendirmesi', kapsam: 'bolum', eylem: 'kisalt' } });
+      const task = JSON.parse(gateway.calls.at(-1).messages[1].content.split('\n')[1]);
+      assert.equal(task.yaklasim_yonergesi, REPORT_APPROACH_GUIDANCE[yaklasim]);
+    }
+  });
+});
+
+test('kapanış başlığının sayfa sonu özel bölüm başlığına taşınmaz ve kanonik raporu engellemez', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const assets = await loadStudioAssets();
+  const entries = readZipEntries(assets.template);
+  const documentPart = 'word/document.xml';
+  const headings = (xml) => all(parseDocxXml(xml, documentPart), 'w:p')
+    .filter((p) => attr(child(child(p, 'w:pPr'), 'w:pStyle')) === 'Heading1');
+  const wordText = (p) => all(p, 'w:t').map((t) => t.textContent).join('');
+  const closing = headings(entries.get(documentPart).toString('utf8')).find((p) => wordText(p) === 'Genel Sonuç ve Değerlendirme');
+  const properties = child(closing, 'w:pPr');
+  const pageBreak = closing.ownerDocument.createElementNS(properties.namespaceURI, 'w:pageBreakBefore');
+  properties.prepend(pageBreak);
+  entries.set(documentPart, Buffer.from(serializeDocxXml(closing.ownerDocument)));
+  const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+  const modified = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+  await withSourceStack({}, async ({ deps }) => {
+    const context = { ...deps, loadAssets: async () => modified };
+    const canonicalView = await generate(context, configWith({ yaklasim: 'faaliyet' }));
+    const canonical = await exportDocument(context, canonicalView);
+    assert.ok(headings(canonical.xml).some((p) => wordText(p) === 'Genel Sonuç ve Değerlendirme' && child(child(p, 'w:pPr'), 'w:pageBreakBefore')));
+    const customView = await generate(context, configWith({ kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'Hizmet Sürekliliği' }) }));
+    const custom = await exportDocument(context, customView);
+    const customHeading = headings(custom.xml).find((p) => wordText(p) === 'Hizmet Sürekliliği');
+    assert.ok(customHeading);
+    assert.equal(child(child(customHeading, 'w:pPr'), 'w:pageBreakBefore'), null);
   });
 });

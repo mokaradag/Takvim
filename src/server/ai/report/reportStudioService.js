@@ -999,9 +999,10 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   // 4I-E1: isteğe bağlı ek kaynaklar (ek bilgi ve/veya kaynak oturumu) bu anda dondurulur. Verilmezse `null`
   // döner ve üretim bugünkü davranışla birebir aynıdır.
   // 4I-E2: kaynak yerleşimindeki her kaynak bu üretimde bulunmalıdır; hariç tutulan kaynak pakete hiç girmez.
+  const placement = body.yapilandirma.yapi?.kaynak_esleme ?? [];
   const sources = resolveGenerationSources({
-    raw: isPlainObject(body) ? body.kaynaklar : undefined, sicil, now: deps.now().getTime(), deps: sourceDeps(deps),
-    ...(studio.yapi ? { yerlesim: { kaynaklar: studio.yapi.kaynak_esleme.map((entry) => entry.kaynak), haric: studio.yapi.kaynak_esleme.filter((entry) => entry.karar === 'haric').map((entry) => entry.kaynak) } } : {})
+    raw: body.kaynaklar, sicil, now: deps.now().getTime(), deps: sourceDeps(deps),
+    ...(placement.length ? { yerlesim: { kaynaklar: placement.map((entry) => entry.kaynak), haric: placement.filter((entry) => entry.karar === 'haric').map((entry) => entry.kaynak) } } : {})
   });
   stage('yapilandirma', 'tamamlandi');
   const token = acquireStudioGeneration(sicil);

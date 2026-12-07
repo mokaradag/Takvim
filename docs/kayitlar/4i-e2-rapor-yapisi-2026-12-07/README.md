@@ -57,7 +57,7 @@ yapı verilmeden ya da eşdeğer yapıyla birebir aynı çıktı.
 | eskimis-yerlesim | 320×640 | açık | Kaldırılmış kaynağa bağlı eşleme işaretlenir, gönderilmez |
 | buyuk-yazi | 1440×900 | %125 yazı | Kırpma ve taşma yok |
 | yakinlastirma-200 | 960×540, 2× | koyu | %200 eşdeğerinde kart kullanılabilir |
-| klavye | 1366×768 | hareket azaltma | Yalnızca klavyeyle tam akış, görünür odak |
+| klavye | 1366×768 | hareket azaltma | Kip seçimi, Tab ile sıra düğmesine erişim ve taşıma sonrası görünür odak |
 | geriye-uyum | 1366×768 | koyu | Yapı dokunulmadan E1 akışı ve belge |
 | portfoy | 768×1024 | açık | Çoklu proje kapsamında portföy yaklaşımı |
 

@@ -543,7 +543,8 @@ function requireOptions(options, style, plan, sourcePackage) {
     ozelBolum: plan.bolumler.filter((section) => section.ozel).length,
     kisitli: Boolean(plan.yapi.kisitli),
     haric: plan.yapi.haric_kaynaklar.length,
-    duzen: Boolean(plan.yapi.tanim?.bolumler)
+    duzen: Boolean(plan.yapi.tanim?.bolumler),
+    baslikDegisti: Boolean(plan.yapi.tanim?.bolumler?.some((section) => section.baslik && !REPORT_CUSTOM_SECTION_ID.test(section.kimlik)))
   } : null;
   return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
 }
@@ -1548,11 +1549,11 @@ function structureSentences(structure) {
     sentences.push(`Rapor, yöneticinin seçtiği ${REPORT_APPROACH_LABELS[structure.yaklasim].toLocaleLowerCase('tr-TR')} raporlama yaklaşımıyla yapılandırılmıştır; yaklaşım rapor kapsamını ve hesaplanan sayıları değiştirmez.`);
   }
   if (structure.duzen) {
-    sentences.push(structure.ozelBolum
-      ? `Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiş; ${NUMBER.format(structure.ozelBolum)} bölüm yönetici tarafından eklenmiştir.`
-      : 'Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiştir.');
+    const subject = structure.baslikDegisti ? 'Bölüm düzeni ve başlıkları' : 'Bölüm düzeni';
+    sentences.push(`${subject} yönetici tarafından belirlenmiştir.`);
+    if (structure.ozelBolum) sentences.push(`${NUMBER.format(structure.ozelBolum)} bölüm yönetici tarafından eklenmiştir.`);
   }
-  if (structure.kisitli) sentences.push('Ek kaynaklar, yöneticinin belirlediği yerleşime göre yalnızca atandıkları bölümlerde kullanılmıştır.');
+  if (structure.kisitli) sentences.push('Açıkça atanan ek kaynaklar yalnızca yöneticinin belirlediği bölümlerde kullanılabilir.');
   if (structure.haric) {
     sentences.push(`Yöneticinin eklediği ${NUMBER.format(structure.haric)} kaynak, yönetici kararıyla rapora dahil edilmemiş ve yazıma gönderilmemiştir.`);
   }
@@ -1970,12 +1971,14 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   if (plan.yapi) {
     const byId = new Map(grouped.map((group) => [group.id, group]));
     const closing = byId.get('genel_sonuc');
-    const customBody = closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC');
-    if (!customBody || /<w:pageBreakBefore\b/u.test(closing.heading)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
+    const hasCustom = plan.bolumler.some((section) => REPORT_CUSTOM_SECTION_ID.test(section.kimlik));
+    const customBody = hasCustom ? closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC') : null;
+    if (hasCustom && !customBody) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
+    const customHeading = hasCustom ? closing.heading.replace(/<w:pageBreakBefore\b[^>]*(?:\/>|>\s*<\/w:pageBreakBefore>)/gu, '') : null;
     const first = grouped.findIndex((group) => narrativeIds.has(group.id));
     const last = grouped.findLastIndex((group) => narrativeIds.has(group.id));
     const middle = plan.bolumler.map((section) => (REPORT_CUSTOM_SECTION_ID.test(section.kimlik)
-      ? { id: section.kimlik, heading: closing.heading, blocks: [customBody], ozel: true }
+      ? { id: section.kimlik, heading: customHeading, blocks: [customBody], ozel: true }
       : byId.get(section.kimlik)));
     sequence = [...grouped.slice(0, first), ...middle, ...grouped.slice(last + 1)];
   }

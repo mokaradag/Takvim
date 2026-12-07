@@ -491,7 +491,7 @@
 }
 .ers-doc-section.is-active::before { background: var(--ers-accent-line); }
 .ers-doc-heading-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin: 18px 0 10px; padding-bottom: 6px; border-bottom: 1px solid color-mix(in oklab, var(--ers-heading) 22%, transparent); }
-.ers-doc-heading { display: flex; align-items: baseline; gap: 12px; margin: 0; font-size: 19px; line-height: 1.3; color: var(--ers-heading); }
+.ers-doc-heading { min-width: 0; overflow-wrap: anywhere; display: flex; align-items: baseline; gap: 12px; margin: 0; font-size: 19px; line-height: 1.3; color: var(--ers-heading); }
 .ers-doc-num { font-size: 19px; font-weight: 700; color: var(--ers-orange); font-variant-numeric: tabular-nums; }
 .ers-doc-badges { display: inline-flex; gap: 5px; font-family: var(--font-sans); }
 .ers-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 650; white-space: nowrap; }
@@ -668,7 +668,7 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 .ers-review-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 24px 12px; border-bottom: 1px solid var(--ers-paper-line); }
 .ers-review-kicker { font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--ers-accent-ink); }
 .ers-review-card-head h4:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.ers-review-card-head h4 { margin: 4px 0 0; font-size: 19px; color: var(--ers-heading); font-family: var(--ers-paper-font); }
+.ers-review-card-head h4 { overflow-wrap: anywhere; margin: 4px 0 0; font-size: 19px; color: var(--ers-heading); font-family: var(--ers-paper-font); }
 .ers-review-text { padding: 18px 24px 8px; }
 .ers-review-highlight { margin: 8px 0 0; padding: 10px 12px; border-left: 3px solid var(--ers-heading); background: var(--ers-surface-2); font-family: var(--ers-paper-font); font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ers-review-block { padding: 12px 24px; border-top: 1px solid var(--ers-paper-line); }
@@ -866,7 +866,6 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 }
 .ers-structure-row.is-custom { border-color: var(--ers-accent-line); box-shadow: inset 3px 0 0 var(--ers-accent-ink); }
 .ers-structure-row.is-closed { background: var(--ers-surface-2); }
-.ers-structure-row.is-closed .ers-structure-heading { opacity: 0.65; }
 .ers-structure-index { padding-top: 9px; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ers-accent-ink); }
 .ers-structure-body { display: grid; gap: 6px; min-width: 0; }
 .ers-structure-heading { display: block; min-width: 0; }
@@ -902,7 +901,14 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 .ers-structure-stale > span { flex: 1 1 140px; min-width: 0; }
 .ers-structure-sources { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .ers-structure-source { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border: 1px solid var(--ers-line); border-radius: var(--ers-radius-sm); background: var(--ers-surface-2); }
-.ers-structure-source-body { flex: 1 1 auto; min-width: 0; display: grid; gap: 6px; }
+.ers-structure-source-body { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.ers-structure-source .ers-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.ers-structure-source .ers-chip span { min-width: 0; }
+.ers-source-create { justify-self: start; white-space: normal; text-align: start; }
+@media (forced-colors: active) {
+  .ers-structure .ers-option-card.is-active, .ers-structure .ers-segment.is-active { border-color: Highlight; outline: 1px solid Highlight; }
+  .ers-structure :is(.ers-option-card, .ers-segment):has(input:focus-visible) { outline: 2px solid Highlight; outline-offset: 3px; }
+}
 .ers-structure-source-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .ers-structure-source-head .ers-source-name { flex: 1 1 160px; min-width: 0; }
 .ers-structure-source-head .ers-select { flex: 0 1 240px; min-width: 0; max-width: 100%; }

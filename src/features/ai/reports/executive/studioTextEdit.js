@@ -8,6 +8,14 @@ import { limitStudioText } from './studioModel.js';
 export function useStudioTextEdit(previous, limit, onChange) {
   const [rejectedValue, setRejectedValue] = useState(null);
   const rejected = rejectedValue === previous;
+  const paste = (event) => {
+    const input = event.currentTarget;
+    const text = event.clipboardData.getData('text/plain').replace(/[\r\n]+/gu, ' ');
+    const next = input.value.slice(0, input.selectionStart) + text + input.value.slice(input.selectionEnd);
+    if (limitStudioText(next, limit, null) !== null) return;
+    event.preventDefault();
+    setRejectedValue(previous);
+  };
   const change = (event) => {
     const input = event.target;
     const next = limitStudioText(input.value.replace(/[\r\n]+/gu, ' '), limit, null);
@@ -21,5 +29,5 @@ export function useStudioTextEdit(previous, limit, onChange) {
     input.setSelectionRange(position, position);
     setRejectedValue(previous);
   };
-  return { change, rejected };
+  return { change, paste, rejected };
 }
