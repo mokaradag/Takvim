@@ -28,14 +28,14 @@ const DOCX = 'sentetik-rapor-libreoffice.docx';
 const PDF = 'sentetik-rapor-chromium.pdf';
 const XLSX = 'sentetik-butce-libreoffice.xlsx';
 const FIXTURES = new Map([
-  [DOCX, new URL('./fixtures/report-sources/sentetik-rapor-libreoffice.docx', import.meta.url)],
-  [PDF, new URL('./fixtures/report-sources/sentetik-rapor-chromium.pdf', import.meta.url)],
-  [XLSX, new URL('./fixtures/report-sources/sentetik-butce-libreoffice.xlsx', import.meta.url)]
+  [DOCX, fs.readFileSync(new URL('./fixtures/report-sources/sentetik-rapor-libreoffice.docx', import.meta.url))],
+  [PDF, fs.readFileSync(new URL('./fixtures/report-sources/sentetik-rapor-chromium.pdf', import.meta.url))],
+  [XLSX, fs.readFileSync(new URL('./fixtures/report-sources/sentetik-butce-libreoffice.xlsx', import.meta.url))]
 ]);
 const fixture = (name) => {
-  const file = FIXTURES.get(name);
-  assert.ok(file, 'Yalnızca tanımlı sentetik kaynak dosyaları okunabilir.');
-  return fs.readFileSync(file);
+  const buffer = FIXTURES.get(name);
+  assert.ok(buffer, 'Yalnızca tanımlı sentetik kaynak dosyaları kullanılabilir.');
+  return buffer;
 };
 const SOURCE_PREAMBLE = 'EK KAYNAK İLETİSİ';
 const CANONICAL = ['yonetici_degerlendirmesi', 'one_cikan_gelismeler', 'faaliyetler', 'riskler', 'oncelikler', 'genel_sonuc'];

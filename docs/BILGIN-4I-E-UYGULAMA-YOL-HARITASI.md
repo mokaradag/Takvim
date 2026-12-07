@@ -158,7 +158,7 @@ atıfların varlığını ve kapsamını denetler; anlamsal karar vermez.
 
 | Sınır | Değer | Uygulama |
 | --- | --- | --- |
-| Belge | 5 / oturum | Birikimli; altıncı belge yüklenmeden reddedilir |
+| Belge | Aynı anda 5 / oturum | Beş belge varken yeni yükleme reddedilir. Belge kaldırılınca yer açılır. |
 | Dosya boyutu | 10 MiB (10.485.760 bayt) | Gövde okunurken ve çözülünce |
 | Toplam boyut | 30 MiB / oturum | Birikimli |
 | PDF sayfası | 100 / oturum | Birikimli; kalan bütçe çıkarıcıya verilir |

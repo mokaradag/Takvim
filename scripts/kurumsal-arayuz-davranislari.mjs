@@ -2342,7 +2342,7 @@ export async function raporYapisiPortfoy(page, { url, cikti, senaryo }) {
     await page.getByRole('combobox', { name: 'Yetkili kapsam', exact: true }).selectOption('projeler');
     for (const proje of ['Kuzey', 'Meltem']) {
       await page.getByRole('button', { name: 'Proje ekle', exact: true }).click();
-      await page.getByRole('option', { name: new RegExp(proje, 'u') }).click();
+      await page.getByRole('option').filter({ has: page.getByText(proje, { exact: true }) }).click();
     }
     assert.equal(await page.getByRole('list', { name: 'Seçili projeler' }).getByRole('listitem').count(), 2);
     await yaklasimSec(page, 'Program ve portföy odaklı');

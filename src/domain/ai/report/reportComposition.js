@@ -291,8 +291,8 @@ export function validateReportComposition(composition, { knownRefs = null, sourc
     const sectionRefs = refsOf(section.kaynaklar, `${path}.kaynaklar`, knownRefs, sourceCount, sourceRefs);
     const blockRefs = new Set(blocks.flatMap((block) => block.kaynaklar));
     if (sectionRefs.length !== blockRefs.size || sectionRefs.some((ref) => !blockRefs.has(ref))) throw new ReportCompositionError('GONDERGE', `${path}.kaynaklar`);
-    if (v2 && section.kaynak_izni !== null && (sourcePackage || !section.kaynak_izni.length)) {
-      // Bölümdeki her ek kaynak göndergesi, bölüme izin verilen kaynaklardan birinin parçası olmalıdır.
+    if (v2 && section.kaynak_izni !== null) {
+      // Kaynak paketi yoksa özet, parçanın hangi belgeye ait olduğunu doğrulamak için yeterli değildir.
       sectionRefs.forEach((ref, refIndex) => {
         if (REPORT_SOURCE_REF_PATTERN.test(ref) && !section.kaynak_izni.includes(chunkSource.get(ref))) throw new ReportCompositionError('GONDERGE', `${path}.kaynaklar[${refIndex}]`);
       });

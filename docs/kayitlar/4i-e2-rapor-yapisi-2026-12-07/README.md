@@ -19,7 +19,7 @@
 | --- | --- | --- | --- |
 | A — sözleşme | `rapor-yapisi-1`, yaklaşım önerisi, başlık/amaç doğrulaması, eşleme, plan ve istem, taslak bölüm izni, kompozisyon v1/v2, düzeltme, Word özelliği, 48 senaryoluk E1 bayt eşitliği | 27/27 | `test/ai-executive-report-structure-contract.test.mjs` |
 | B — bütünleşme | Gerçek Stüdyo hizmeti, kanıt, plan, yazar, çıkarıcı, kompozisyon ve Word; yalnızca model yanıtı belirlenimci | 30/30 | `test/ai-executive-report-structure-integration.test.mjs` |
-| C — tarayıcı | Üretim derlemesi, 14 senaryo, 13 görünüm/tema bileşimi, %125 yazı, %200 yakınlaştırma, hareket azaltma | 14/14; mevcut `davranislar` kümesi 85/85 | `scripts/kurumsal-arayuz-kabul.mjs yapi` |
+| C — tarayıcı | Üretim derlemesi, 14 senaryo, 13 görünüm/tema bileşimi, %125 yazı, %200 yakınlaştırma, hareket azaltma | 14/14; mevcut `davranislar` kümesi 85/85 | `node scripts/kurumsal-arayuz-kabul.mjs /tmp/rota-rapor-kabul yapi` |
 | D — Word | LibreOffice ile 6 kabul belgesi (15 sayfa) ve 3 canlı belge (12 sayfa); her sayfa görsel incelendi | Taşma, kesik tablo ya da bozuk başlık yok | Depo dışı |
 | E — canlı vekil | 8 senaryo, tek çağrı, yeniden deneme ve model yükseltme yok | 3 geçerli taslak, 5 sözleşme reddi | `canli-model-kullanimi.json` |
 | Regresyon | Tam paket, lint, derleme, `git diff --check` | 8.364/8.364; temiz; başarılı; temiz | CI |

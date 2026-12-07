@@ -219,14 +219,14 @@ test('doğrulama: bölüm listesi zorunlu bölüm, sıra, kimlik ve sınır kura
 
 test('doğrulama: başlık ve amaç biçim, uzunluk ve teknik eşdeğerlik kurallarıyla reddedilir; ileti yönetici metnini yansıtmaz', () => {
   const ozel = (bolumler) => ({ kip: 'ozel', bolumler });
-  const invalidHeadings = ['', '   ', 'Ş'.repeat(101), 'Zil\u0007', 'Yön‮lendirme', 'Gizli​', 12, 'Yarım\uD800'];
+  const invalidHeadings = ['', '   ', 'Ş'.repeat(101), 'Zil\u0007', 'Yön\u202Elendirme', 'Gizli​', 12, 'Yarım\uD800'];
   for (const baslik of invalidHeadings) {
     rejects(ozel(withCustom({ kimlik: 'ozel_1', baslik })), 'STRUCTURE_HEADING_INVALID', '$.yapi.bolumler[5].baslik');
   }
   rejects(ozel(withCustom({ kimlik: 'ozel_1' })), 'STRUCTURE_HEADING_INVALID', '$.yapi.bolumler[5].baslik');
   rejects(ozel(canonicalSections({ riskler: { baslik: 'R'.repeat(101) } })), 'STRUCTURE_HEADING_INVALID', '$.yapi.bolumler[3].baslik');
   rejects(ozel(withCustom({ kimlik: 'ozel_1', baslik: 'Başlık', amac: 'a'.repeat(241) })), 'STRUCTURE_PURPOSE_INVALID', '$.yapi.bolumler[5].amac');
-  rejects(ozel(withCustom({ kimlik: 'ozel_1', baslik: 'Başlık', amac: 'Bidi‭' })), 'STRUCTURE_PURPOSE_INVALID', '$.yapi.bolumler[5].amac');
+  rejects(ozel(withCustom({ kimlik: 'ozel_1', baslik: 'Başlık', amac: 'Bidi\u202D' })), 'STRUCTURE_PURPOSE_INVALID', '$.yapi.bolumler[5].amac');
 
   // Teknik eşdeğerlik: NFC, Türkçe küçük harf ve boşluk daraltma. Çakışma her zaman sonraki bölümde bildirilir.
   const duplicates = [
@@ -698,11 +698,16 @@ test('kompozisyon v2: değiştirilmiş yapı (izinsiz atıf, hariç kaynak, rol,
   tamper((copy) => {
     copy.bolumler[ozel].bloklar.push({ kimlik: 'ozel_1:one_cikan_tespit', tur: 'vurgu_kutusu', sira: 2, sahip: 'model', icerik: 'one_cikan_tespit', kaynaklar: [] });
   }, 'ICERIK', `$.bolumler[${ozel}].bloklar[1].icerik`);
-  const withoutPackage = structuredClone(built);
-  withoutPackage.bolumler[faaliyet].kaynak_izni = [];
-  withoutPackage.bolumler[faaliyet].kaynaklar.push('B2');
-  withoutPackage.bolumler[faaliyet].bloklar[0].kaynaklar.push('B2');
-  assert.throws(() => composition.validateReportComposition(withoutPackage), { code: 'GONDERGE' });
+  for (const izin of [[], ['Y0']]) {
+    const withoutPackage = structuredClone(built);
+    withoutPackage.bolumler[faaliyet].kaynak_izni = izin;
+    withoutPackage.bolumler[faaliyet].kaynaklar.push('B2');
+    withoutPackage.bolumler[faaliyet].bloklar[0].kaynaklar.push('B2');
+    assert.throws(() => composition.validateReportComposition(withoutPackage), { code: 'GONDERGE', path: `$.bolumler[${faaliyet}].kaynaklar[1]` });
+  }
+  const onlyRota = compositionFor(writerPlan, pkg, sources);
+  assert.deepEqual(composition.validateReportComposition(onlyRota), onlyRota);
+  assert.throws(() => composition.validateReportComposition(built), { code: 'GONDERGE', path: `$.bolumler[${index('ozel_2')}].kaynaklar[1]` });
   tamper((copy) => { copy.bolumler[faaliyet].bloklar[0].kaynaklar.push('B2'); copy.bolumler[faaliyet].kaynaklar.push('B2'); },
     'GONDERGE', `$.bolumler[${faaliyet}].kaynaklar[1]`);
   tamper((copy) => { copy.rapor.yapi.haric_kaynaklar = ['Y1']; }, 'YAPI', '$.rapor.yapi.haric_kaynaklar');
