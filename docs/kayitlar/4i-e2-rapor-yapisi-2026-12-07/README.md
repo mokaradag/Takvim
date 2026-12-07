@@ -19,10 +19,12 @@
 | --- | --- | --- | --- |
 | A — sözleşme | `rapor-yapisi-1`, yaklaşım önerisi, başlık/amaç doğrulaması, eşleme, plan ve istem, taslak bölüm izni, kompozisyon v1/v2, düzeltme, Word özelliği, 48 senaryoluk E1 bayt eşitliği | 27/27 | `test/ai-executive-report-structure-contract.test.mjs` |
 | B — bütünleşme | Gerçek Stüdyo hizmeti, kanıt, plan, yazar, çıkarıcı, kompozisyon ve Word; yalnızca model yanıtı belirlenimci | 30/30 | `test/ai-executive-report-structure-integration.test.mjs` |
-| C — tarayıcı | Üretim derlemesi, 14 senaryo, 13 görünüm/tema bileşimi, %125 yazı, %200 yakınlaştırma, hareket azaltma | 14/14; mevcut `davranislar` kümesi 85/85 | `node scripts/kurumsal-arayuz-kabul.mjs /tmp/rota-rapor-kabul yapi` |
-| D — Word | LibreOffice ile 6 kabul belgesi (15 sayfa) ve 3 canlı belge (12 sayfa); her sayfa görsel incelendi | Taşma, kesik tablo ya da bozuk başlık yok | Depo dışı |
-| E — canlı vekil | 8 senaryo, tek çağrı, yeniden deneme ve model yükseltme yok | 3 geçerli taslak, 5 sözleşme reddi | `canli-model-kullanimi.json` |
-| Regresyon | Tam paket, lint, derleme, `git diff --check` | 8.364/8.364; temiz; başarılı; temiz | CI |
+| İşaretleme | İddia kaydı işaretleme: katı yol değişmez, Stüdyo kurtarma, onay kapısı, karar ve geri alma, Word'de iz yok, gizlilik, düzenleyici süslemeleri, açıklama kartı | 19/19 ve kart DOM sınaması | `test/ai-executive-report-claim-flags.test.mjs`, `test/ai-executive-report-studio-workspace.test.mjs` |
+| C — tarayıcı | Üretim derlemesi, 16 senaryo (2'si iddia işaretleme), 13 görünüm/tema bileşimi, %125 yazı, %200 yakınlaştırma, hareket azaltma | 16/16; ilk E2 koşusunda `davranislar` 85/85; işaretleme sonrası güncel dalda 82/84 (Stüdyo dışı 2 senaryo yük altında düştü, tek başına 3/3 geçti) | `node scripts/kurumsal-arayuz-kabul.mjs /tmp/rota-rapor-kabul yapi` |
+| D — Word | LibreOffice ile 7 kabul belgesi (18 sayfa), 3 canlı belge (12 sayfa) ve yeniden oynatılan C2 belgesi (4 sayfa); her sayfa görsel incelendi | Taşma, kesik tablo, bozuk başlık ya da işaret izi yok | Depo dışı |
+| E — canlı vekil | 8 senaryo, tek çağrı, yeniden deneme ve model yükseltme yok | Koşu anında 3 geçerli taslak, 5 sözleşme reddi | `canli-model-kullanimi.json` |
+| E′ — yeniden oynatma | Aynı 8 ham yanıt, işaretleme kipindeki Stüdyodan; model çağrısı yok | 8/8 kullanılabilir taslak (5'i yönetici kararıyla) | `canli-model-kullanimi.json` (`yeniden_oynatma`) |
+| Regresyon | Tam paket, lint, derleme, `git diff --check` | 8.401/8.401; temiz; başarılı; temiz | CI |
 
 48 senaryoluk E1 yazar iletisi özeti (`LEGACY_WRITER_DIGEST`):
 `17e7d45df9613fda056181aa01019f2cd14b43926f1061bdcac637d209243992`. Özet, değiştirilmemiş `main` üzerinde hesaplandı ve dalda
@@ -60,9 +62,13 @@ yapı verilmeden ya da eşdeğer yapıyla birebir aynı çıktı.
 | klavye | 1366×768 | hareket azaltma | Kip seçimi, Tab ile sıra düğmesine erişim ve taşıma sonrası görünür odak |
 | geriye-uyum | 1366×768 | koyu | Yapı dokunulmadan E1 akışı ve belge |
 | portfoy | 768×1024 | açık | Çoklu proje kapsamında portföy yaklaşımı |
+| isaretli-iddia | 1440×900 | açık | 4 işaret, 3 dalgalı çizgili ifade; fareyle açılan açıklama kartı ve Esc; düzenlemeyle kapanan işaret; İncele adımında onay engeli; karttan ve klavyeyle "İnceledim, kalsın"; onay ve Word'de iz yok |
+| isaretli-iddia-koyu | 1366×768 | koyu, hareket azaltma | Aynı akış koyu temada |
 
 İlk koşudaki altı hata kabul betiğinin zamanlamasındandı (başlıklar tuval çizimi bitmeden okunuyordu). Bu, betikte
-düzeltildi; ürün kodunda değişiklik gerekmedi. Ekran görüntüleri ve ölçümler depo dışında tutuldu.
+düzeltildi; ürün kodunda değişiklik gerekmedi. İşaret senaryolarının ekran görüntüleri incelendi. Karar anının ham ISO
+biçiminde görünmesi ve İncele menüsündeki "İşaretli ifade" etiketinin dar sütuna kayması düzeltildi; küme yeniden geçti.
+Ekran görüntüleri ve ölçümler depo dışında tutuldu.
 
 ## Katman E — canlı vekil gözlemi
 
@@ -81,7 +87,8 @@ tedarikçi yazısı, entegrasyon notu ve hariç tutma işaretli bir belge. Her s
 | C8 | çoklu proje, kapsamlı, özel, program/portföy; yeniden adlandırılmış riskler ve 2 özel bölüm | ek bilgi → açılış; PDF → özel + riskler; yazı → riskler; not → faaliyet + özel; XLSX → özel; bir belge hariç | Geçerli; onay ve indirme (6 sayfa) | — |
 
 Reddedilen beş taslakta ihlal edilen kurallar E1/4I-B'den gelen mevcut kurallardır. Hiçbiri E2'nin bölüm izni kuralı
-(`source_not_permitted_in_section`) değildir. Kurallar gevşetilmedi. Bu N ile nedensellik kurulamaz.
+(`source_not_permitted_in_section`) değildir. Kurallar gevşetilmedi. Bu N ile nedensellik kurulamaz. Her retin nedeni
+yalnızca `iddialar` ekindeki kayıtlardı; bölüm metni, yapı ve paragraf kanıtları geçerliydi.
 
 **E2'ye özgü gözlemler (reddedilenler dahil bütün yanıtlarda):**
 
@@ -120,6 +127,29 @@ Reddedilen beş taslakta ihlal edilen kurallar E1/4I-B'den gelen mevcut kurallar
   köprü çağrısında 5 istek yaptı. Köprü `apiCalls ≠ 1` nedeniyle reddetti, ancak harcanan belirteçler geri alınamaz.
 - Senaryo koşusunda toplam tavan, çağıran koşucunun kayıt temelli kümülatif denetimiyle sağlandı. Durdurma koşulu
   oluşmadı.
+
+## Katman E′ — iddia kaydı işaretleme ile yeniden oynatma (model çağrısı yok)
+
+Canlı koşudan sonra Stüdyo, iddia ekindeki tek tek kayıt hatalarında taslağı atmak yerine kaydı işaretleyecek
+biçimde değiştirildi (yol haritası §12.1). Bu değişiklik, yeni model çağrısı yapılmadan aynı 8 değiştirilmemiş ham
+yanıtla doğrulandı. Ağ geçidi yalnızca kaydı okur; sağlayıcı isteği ve belirteç kullanımı 0'dır.
+
+| Senaryo | Koşu anında | Doğrulanan iddia | İşaretli kayıt | Onay engeli | Kararlardan sonra | Word'de işaret izi |
+| --- | --- | --- | --- | --- | --- | --- |
+| C1 | Geçerli | 29 | 0 | — | Onay ve indirme | Yok |
+| C2 | Ret | 23 | 14 (yalnızca ek kaynağa dayanan `nesnel_olgu`) | `STUDIO_CLAIMS_UNRESOLVED` | Onay ve indirme (4 sayfa) | Yok |
+| C3 | Ret | 36 | 2 (raporda olmayan bölüm; 1'i alıntıyla öne çıkan tespite bağlandı, 1'i rapor düzeyinde) | `STUDIO_CLAIMS_UNRESOLVED` | Onay ve indirme | Yok |
+| C4 | Ret | 27 | 1 (paragrafta olmayan gönderge) | `STUDIO_CLAIMS_UNRESOLVED` | Onay ve indirme | Yok |
+| C5 | Ret | 55 | 2 (paragrafta olmayan gönderge) | `STUDIO_CLAIMS_UNRESOLVED` | Onay ve indirme | Yok |
+| C6 | Geçerli | 10 | 0 | — | Onay ve indirme | Yok |
+| C7 | Ret | 19 | 1 (paragrafta olmayan gönderge) | `STUDIO_CLAIMS_UNRESOLVED` | Onay ve indirme | Yok |
+| C8 | Geçerli | 61 | 0 | — | Onay ve indirme | Yok |
+
+- İşaret sayıları, koşu anındaki ret çözümlemesiyle uyumludur: 14/37, 2/38, 1/28, 2/57 ve 1/20 kayıt.
+- Geçerli üç taslak işaretleme kipinde değişmedi. C1 ve C6'nın Word metni koşu anındakiyle aynıdır. C8'de yalnızca dalda
+  sonradan düzeltilen kaynak notu cümlesi farklıdır.
+- Kararlar betikle verildi. Bu, iddiaların doğrulanması ya da kullanıcı deneyimi ölçümü değildir. Model, efor ve istem
+  değişmedi; 4I-B nitelendirme yolu katı kaldı.
 
 ## Bekleyen dış ön koşullar
 

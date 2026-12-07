@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
 import { formatApprovalTime, revealStudioElement, sectionNumber, studioPendingSections } from './studioModel.js';
-import { ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
+import { claimIssueFlags, ClaimIssueHover, ClaimIssueList, ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
 /**
  * İncele ve Onayla aşaması. "İncelendi" yöneticinin gerekli insan incelemesini yaptığı anlamına gelir; Bilgin'in her
@@ -11,7 +11,7 @@ import { ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } fr
  * son onay ayrı ayrı gösterilir. Onay sunucuda güncel sürüme ve kanıt kesitine bağlanır.
  */
 
-export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed, onApprove, onEdit }) {
+export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed, onApprove, onKeepIssue = null, onEdit }) {
   const sections = doc.bolumler;
   const metaById = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const originalById = useMemo(() => new Map(draft.ozgun.bolumler.map((section) => [section.kimlik, section])), [draft.ozgun]);
@@ -35,6 +35,15 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const allReviewed = !invalid && reviewedCount === reviewable.length && reviewable.length > 0;
   const statementKey = `${draft.kimlik}/${draft.surum}/${draft.incelemeSurumu}`;
   const statementAccepted = allReviewed && statement === statementKey;
+  // Doğrulanamayan iddia kayıtları: her biri için yönetici kararı (düzenleme ya da inceleyip koruma) onaydan önce gerekir.
+  const issues = useMemo(() => draft.sorunluIddialar ?? [], [draft.sorunluIddialar]);
+  const openIssues = issues.filter((issue) => issue.durum === 'acik');
+  const issuesResolved = !invalid && openIssues.length === 0;
+  const sectionIssues = (id) => issues.filter((issue) => issue.bolum === id);
+  const reportIssues = issues.filter((issue) => !issue.bolum);
+  const reviewTextRef = useRef(null);
+  const evidenceToggleRef = useRef(null);
+  const issueCardRef = useRef(null);
 
   useEffect(() => { setMode('metin'); setShowEvidence(false); }, [selected]);
   useEffect(() => { setStatement(null); }, [statementKey]);
@@ -86,7 +95,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   };
 
   const approve = async (event) => {
-    if (!statementAccepted || busy || readOnly) return;
+    if (!statementAccepted || !issuesResolved || busy || readOnly) return;
     setBusy(true);
     try {
       await onApprove(draft.surum, draft.incelemeSurumu, event.currentTarget);
@@ -123,6 +132,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
                 <span className="ers-review-title">{itemMeta?.baslik}</span>
                 <span className="ers-review-tag">{pendingSections.has(item.kimlik) ? 'Kaydedilmedi'
                   : empty ? 'Kaldırılacak' : itemReviewed ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>
+                {sectionIssues(item.kimlik).some((issue) => issue.durum === 'acik') && <span className="ers-review-tag is-issue">İşaretli ifade</span>}
               </button>
             </li>;
           })}
@@ -141,8 +151,11 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             <label className={`ers-segment${mode === 'fark' ? ' is-active' : ''}`}><input type="radio" name="ers-review-mode" checked={mode === 'fark'} onChange={() => setMode('fark')} /><span>Model taslağıyla karşılaştır</span></label>
           </div>}
         </header>
-        <div className="ers-review-text">
-          {!comparing && <RichBlocks blocks={section.bloklar} />}
+        <ClaimIssueList issues={sectionIssues(section.kimlik)} label={meta.baslik} readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved}
+          onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
+          onShow={comparing ? null : (issue) => issueCardRef.current?.reveal(issue.kimlik)} />
+        <div className="ers-review-text" ref={reviewTextRef}>
+          {!comparing && <RichBlocks blocks={section.bloklar} flags={claimIssueFlags(sectionIssues(section.kimlik))} />}
           {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
           {blocksChanged && <details open={before === after || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>
@@ -174,7 +187,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
           {(unsaved || meta.duzenlendi) && meta.ekKaynakAtfi && <p className="ers-hint">
             Değişen metnin ek kaynak atıfları otomatik olarak doğrulanamaz. Bölümü onaylamadan önce ilgili kaynağı yeniden karşılaştırın.
           </p>}
-          <button type="button" className="ers-disclosure-toggle" aria-expanded={showEvidence} onClick={() => setShowEvidence((value) => !value)}>
+          <button type="button" ref={evidenceToggleRef} className="ers-disclosure-toggle" aria-expanded={showEvidence} onClick={() => setShowEvidence((value) => !value)}>
             <Icons.ChevronDown size={14} aria-hidden="true" /> {hasSupplementaryEvidence ? 'İlgili kanıt ve kaynakları' : 'İlgili yetkili kanıtı'} {showEvidence ? 'gizle' : 'göster'} ({evidence.length})
           </button>
           {showEvidence && <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>}
@@ -200,6 +213,8 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             </li>)}
           </ul>
         </section>}
+        <ClaimIssueList issues={reportIssues} label="Belgenin geneli" readOnly={readOnly || approved || !onKeepIssue} saved
+          onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} />
         <h4 id="ers-approval-title">{invalid ? 'Geçerli onay yok' : approved ? 'Rapor onaylandı' : 'Son onay'}</h4>
         {invalid ? <p className="ers-hint">Taslak geçersiz olduğu için yeniden oluşturulmalıdır.</p> : approved ? <>
           <p><Icons.Check size={14} aria-hidden="true" /> Sürüm {draft.onay?.surum} · {formatApprovalTime(draft.onay?.an)}</p>
@@ -207,6 +222,10 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
         </> : <>
           <ul className="ers-approval-checks">
             <li className={allReviewed ? 'is-ok' : ''}>{allReviewed ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Circle size={13} aria-hidden="true" />} Bütün bölümler incelendi</li>
+            {issues.length > 0 && <li className={issuesResolved ? 'is-ok' : 'is-blocking'}>
+              {issuesResolved ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Alert size={13} aria-hidden="true" />}
+              {issuesResolved ? ' İşaretli ifadelerin tümü için karar verildi' : ` ${openIssues.length} işaretli ifade için karar bekleniyor (düzenleyin ya da inceleyip koruyun)`}
+            </li>}
             <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Kaynak ve Yöntem Notu belgede kalır</li>
             <li>Bölümlerdeki zorunlu bütünlük açıklamalarını incelemede doğrulayın</li>
             <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Yetki ve kanıt onay anında sunucuda yeniden doğrulanır</li>
@@ -215,11 +234,15 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             <input type="checkbox" checked={statementAccepted} disabled={!allReviewed || readOnly || busy} onChange={(event) => setStatement(event.target.checked ? statementKey : null)} />
             <span>Bölümleri ve maddi ifadeleri yetkili kanıtla karşılaştırarak inceledim. Onayın, metindeki her ifadenin Bilgin tarafından bağımsız doğrulandığı anlamına gelmediğini biliyorum.</span>
           </label>
-          <button type="button" className="ers-generate" disabled={!statementAccepted || readOnly} aria-disabled={busy || undefined} onClick={approve}>
+          <button type="button" className="ers-generate" disabled={!statementAccepted || !issuesResolved || readOnly} aria-disabled={busy || undefined} onClick={approve}>
             <Icons.Shield size={15} aria-hidden="true" /><span>Raporu onayla</span>
           </button>
         </>}
       </aside>
     </div>
+    {section && !comparing && sectionIssues(section.kimlik).length > 0 && <ClaimIssueHover scopeRef={reviewTextRef} issues={sectionIssues(section.kimlik)} total={issues.length}
+      readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved} onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
+      onEvidence={() => { setShowEvidence(true); requestAnimationFrame(() => evidenceToggleRef.current?.scrollIntoView?.({ block: 'nearest' })); }}
+      controlRef={issueCardRef} idPrefix="ers-issue-card-incele" />}
   </div>;
 }

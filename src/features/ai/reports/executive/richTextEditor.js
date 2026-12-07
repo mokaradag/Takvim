@@ -259,6 +259,93 @@ function findPlugin() {
   });
 }
 
+// ------------------------------------------------------------------ işaretli iddia paragrafları
+
+const flagKey = new PluginKey('ers-isaretli-iddia');
+
+/**
+ * İşaretli ifadenin paragraf içindeki yeri: modelin alıntısı Türkçe büyük/küçük harf duyarsız aranır (bul-değiştir ile
+ * aynı katlama). Bulunamazsa `null` döner ve paragrafın tamamı işaretlenir.
+ *
+ * @param {string} text - Paragrafın düz metni.
+ * @param {string|null} quote - Modelin işaret ettiği ifade.
+ * @returns {{ from: number, to: number }|null} UTF-16 aralığı.
+ */
+export function claimPhraseRange(text, quote) {
+  if (typeof quote !== 'string' || !quote.trim()) return null;
+  return findTextMatches(String(text ?? ''), quote)[0] ?? null;
+}
+
+/** Sunucunun işaret listesini düzenleyici biçimine çevirir (yalnızca özgün metni bilinen, kapanmamış kayıtlar). */
+function normalizedFlags(flags) {
+  return (flags ?? []).map((flag) => ({
+    kimlik: flag.kimlik,
+    metin: String(flag.metin ?? '').normalize('NFC'),
+    alinti: typeof flag.alinti === 'string' ? flag.alinti : null,
+    durum: flag.durum,
+    aciklama: flag.aciklama ?? null
+  }));
+}
+
+/**
+ * Yazarın doğrulanamayan iddia kaydına bağlı paragrafları işaretler (yalnızca görünüm süslemesi; belgeye ve geri alma
+ * geçmişine yazılmaz). Paragraf, sunucunun bildirdiği özgün metinle birebir aynı olan ilk blokta bulunur; metin
+ * değiştiyse işaret düşer. Paragrafın kenarına ince bir işaret, modelin alıntısına dalgalı alt çizgi konur.
+ */
+function flagPlugin() {
+  return new Plugin({
+    key: flagKey,
+    state: {
+      init: () => [],
+      apply: (tr, value) => tr.getMeta(flagKey) ?? value
+    },
+    props: {
+      decorations(state) {
+        const flags = flagKey.getState(state);
+        if (!flags.length) return null;
+        const decorations = [];
+        const used = new Set();
+        blocksFromDoc(state.doc, (node, _block, offset) => {
+          const text = node.textContent.normalize('NFC');
+          const index = flags.findIndex((flag, position) => !used.has(position) && flag.metin === text);
+          if (index < 0) return;
+          used.add(index);
+          const flag = flags[index];
+          // Konum hesabı görünen metin üzerinde yapılır; NFC dışı girdide alıntı bulunmazsa paragrafın tamamı işaretlenir.
+          const phrase = text === node.textContent ? claimPhraseRange(node.textContent, flag.alinti) : null;
+          const target = { 'data-ers-sorun-hedef': flag.kimlik, ...(flag.aciklama ? { 'aria-description': flag.aciklama } : {}) };
+          decorations.push(Decoration.node(offset, offset + node.nodeSize, {
+            class: `ers-claim-flag is-${flag.durum}${phrase ? '' : ' is-whole'}`,
+            'data-ers-sorun': flag.kimlik,
+            ...(phrase ? {} : target)
+          }));
+          if (phrase) {
+            decorations.push(Decoration.inline(offset + 1 + phrase.from, offset + 1 + phrase.to, {
+              class: `ers-claim-phrase is-${flag.durum}`, ...target
+            }));
+          }
+        });
+        return DecorationSet.create(state.doc, decorations);
+      }
+    }
+  });
+}
+
+/**
+ * İşaretlenecek paragrafları ayarlar.
+ *
+ * @param {EditorView} view - Bölüm düzenleyicisi.
+ * @param {{ kimlik: string, metin: string, alinti?: string|null, durum: string, aciklama?: string|null }[]} flags -
+ *   Özgün paragraf metni, modelin alıntısı, durum (`acik` | `korundu`) ve ekran okuyucu açıklaması.
+ */
+export function setFlaggedBlocks(view, flags) {
+  const next = normalizedFlags(flags);
+  const previous = flagKey.getState(view.state) ?? [];
+  if (previous.length === next.length && previous.every((flag, index) => ['kimlik', 'metin', 'alinti', 'durum', 'aciklama']
+    .every((field) => flag[field] === next[index][field]))) return;
+  view.dispatch(view.state.tr.setMeta(flagKey, next).setMeta('addToHistory', false));
+}
+
 export function setFindQuery(view, query, active = -1, literal = false) {
   const previous = findKey.getState(view.state);
   if (previous.query === query && previous.active === active && previous.literal === literal) return;
@@ -720,7 +807,8 @@ export function createSectionEditor(mount, {
         'Shift-Enter': baseKeymap.Enter
       }),
       keymap(baseKeymap),
-      findPlugin()
+      findPlugin(),
+      flagPlugin()
     ]
   });
   const view = new EditorView(mount, {
@@ -765,8 +853,10 @@ export function createSectionEditor(mount, {
       let next;
       if (fromServer) {
         const { query, literal } = findKey.getState(view.state);
+        const flags = flagKey.getState(view.state);
         next = EditorState.create({ doc: tr.doc, plugins: view.state.plugins });
         if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1, literal }));
+        if (flags?.length) next = next.apply(next.tr.setMeta(flagKey, flags));
       } else {
         next = view.state.apply(tr);
       }

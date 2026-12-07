@@ -117,6 +117,8 @@ function mergeStatus(draft, status) {
     sunum: { ...draft.sunum, onayNotu, kaynakNotu: draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, onayNotu) },
     revizyonlar: status.revizyonlar ?? draft.revizyonlar,
     kompozisyon: status.kompozisyon ?? draft.kompozisyon,
+    // İşaretli iddia kayıtlarının durumu (düzenlendi / korundu / açık) her durum yanıtında sunucudan gelir.
+    ...(status.sorunluIddialar ? { sorunluIddialar: status.sorunluIddialar } : {}),
     ...(status.kalanMs == null ? {} : { kalanMs: status.kalanMs, kalanOlcumAni: performance.now() }),
     bolumler: draft.bolumler.map((section) => ({ ...section, ...(byId.get(section.kimlik) ?? {}) })),
     // Düzenlenen bölümün yazar beyanları düzenlenen metne taşınmaz (sunucu görünümüyle aynı kural).
@@ -1005,6 +1007,45 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     });
   }, [flushSave, handleFailure, installDraft, isCurrent, queueReview]);
 
+  // İşaretli iddia kaydı kararı: yönetici kaydı inceleyip korur ya da kararını geri alır (inceleme kuyruğunda).
+  const setIssueKept = useCallback((issueId, keep, version) => {
+    const lifecycle = draftLifecycle.current;
+    return queueReview(async () => {
+      if (draftLifecycle.current !== lifecycle) return false;
+      const current = await flushSave();
+      if (!isCurrent(current) || current.incelemeEski || current.surum !== version || draftLifecycle.current !== lifecycle || restoreRef.current) return false;
+      const result = await saveStudioDraft(current.kimlik, {
+        surum: version, incelemeSurumu: current.incelemeSurumu, sorunKararlari: [{ kimlik: issueId, korundu: keep }]
+      });
+      if (!isCurrent(current) || draftLifecycle.current !== lifecycle) return false;
+      if (!result.ok && invalidFromFailure(result)) { handleFailure(result); return false; }
+      if (draftRef.current.surum !== version || draftRef.current.incelemeSurumu !== current.incelemeSurumu) return false;
+      if (!result.ok) {
+        if (!isUncertainWrite(result)) {
+          handleFailure(result, 'review');
+          return false;
+        }
+        const checked = await loadStudioDraft(current.kimlik);
+        if (!isCurrent(current) || draftLifecycle.current !== lifecycle) return false;
+        if (!checked.ok) { handleFailure(invalidFromFailure(checked) ? checked : result, 'review'); return false; }
+        const confirmed = checked.taslak;
+        const applied = confirmed?.surum === version
+          && (confirmed.sorunluIddialar ?? []).some((issue) => issue.kimlik === issueId && (issue.durum === 'korundu') === keep);
+        if (!applied) {
+          handleFailure(confirmed && confirmed.surum !== version ? { code: 'STUDIO_VERSION_CONFLICT' } : result, 'review');
+          return false;
+        }
+        installDraft(mergeStatus(draftRef.current, { ...confirmed, kalanMs: undefined }));
+      } else {
+        if (version !== result.durum.surum) return false;
+        installDraft(mergeStatus(draftRef.current, result.durum));
+      }
+      setNotice((previous) => previous?.operation === 'review' ? null : previous);
+      announce(keep ? 'İşaretli ifade incelendi ve korundu.' : 'İfadenin koruma kararı geri alındı.');
+      return true;
+    });
+  }, [announce, flushSave, handleFailure, installDraft, isCurrent, queueReview]);
+
   const approve = useCallback((version, reviewVersion, focusOrigin) => {
     const lifecycle = draftLifecycle.current;
     const request = stageRequest.current;
@@ -1341,10 +1382,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
           onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
           refreshRefinementQuota, onRestore: restoreRevision, restoring, historyPending: saveState.pending || saveState.saving,
           historySaveError: saveState.error && !saveState.saving,
-          onNext: (event) => goTo('incele', event?.currentTarget), announce, onEditorChromeChange
+          onNext: (event) => goTo('incele', event?.currentTarget), announce, onEditorChromeChange, onKeepIssue: setIssueKept
         }} /></div>}
       {stage === 'incele' && draft && doc && <StudioReview draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
-        onReviewed={setReviewed} onApprove={approve} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}
+        onReviewed={setReviewed} onApprove={approve} onKeepIssue={setIssueKept} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}
       {stage === 'indir' && draft && availability.indir && <StudioDownload draft={draft} headingRef={downloadHeadingRef} onDownload={download}
         onNew={(event) => goTo('yapilandir', event?.currentTarget)} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}
     </div>

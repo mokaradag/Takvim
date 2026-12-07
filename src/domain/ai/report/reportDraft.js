@@ -270,14 +270,100 @@ function styleWarnings(text, path, { sources = false } = {}) {
   return warnings;
 }
 
+const CLAIM_ISSUE_FIELDS = new Set(['bolum', 'paragraf', 'alinti', 'sinif', 'kanitlar']);
+
+/** Hata yolunun iddia alanı (`$.iddialar[3].kanitlar[0]` → `kanitlar`); kayıt düzeyindeki hatada `null`. */
+function claimIssueField(path) {
+  const match = /^\$\.iddialar\[\d+\]\.([a-z_]+)/u.exec(String(path ?? ''));
+  return match && CLAIM_ISSUE_FIELDS.has(match[1]) ? match[1] : null;
+}
+
 /**
- * Yazar yanıtını doğrular ve dondurulmuş taslağa çevirir.
+ * Hatalı iddia kaydının taslaktaki yeri. Bölüm ve paragraf geçerliyse doğrudan kullanılır; bölüm geçersizse alıntı
+ * yalnızca tek bir blokta birebir geçiyorsa o bloğa bağlanır (dizgi eşitliği; anlam çıkarımı yapılmaz). Bulunamazsa
+ * kayıt rapor düzeyinde işaretlenir.
+ */
+function claimIssueLocation(claim, sections) {
+  if (!isPlainObject(claim)) return { bolum: null, paragraf: null };
+  const section = typeof claim.bolum === 'string' ? sections.get(claim.bolum) : null;
+  if (section) {
+    if (claim.paragraf === HIGHLIGHT_CLAIM_LOCATION && section.one_cikan_tespit) return { bolum: section.kimlik, paragraf: HIGHLIGHT_CLAIM_LOCATION };
+    if (Number.isSafeInteger(claim.paragraf) && claim.paragraf >= 1 && claim.paragraf <= section.paragraflar.length) {
+      return { bolum: section.kimlik, paragraf: claim.paragraf };
+    }
+    return { bolum: section.kimlik, paragraf: null };
+  }
+  const quote = displayableQuote(claim);
+  if (quote) {
+    const hits = [];
+    for (const candidate of sections.values()) {
+      candidate.paragraflar.forEach((paragraph, index) => {
+        if (paragraph.metin.includes(quote)) hits.push({ bolum: candidate.kimlik, paragraf: index + 1 });
+      });
+      if (candidate.one_cikan_tespit?.metin.includes(quote)) hits.push({ bolum: candidate.kimlik, paragraf: HIGHLIGHT_CLAIM_LOCATION });
+    }
+    if (hits.length === 1) return hits[0];
+  }
+  return { bolum: null, paragraf: null };
+}
+
+/** Yöneticiye gösterilebilecek alıntı: yalnızca sınır içindeki, iyi biçimli ve denetim karakteri içermeyen metin. */
+function displayableQuote(claim) {
+  const value = isPlainObject(claim) ? claim.alinti : null;
+  if (typeof value !== 'string' || !value.isWellFormed() || !value.trim() || !RENDERABLE_CHAR.test(value)) return null;
+  if (Array.from(value).length > REPORT_DRAFT_LIMITS.maxQuoteChars || FORBIDDEN_TEXT_CHARS.test(value)) return null;
+  return value;
+}
+
+/**
+ * İşaretlenen iddia kaydının yöneticiye gösterilen Türkçe açıklaması (sabit metin; model metnini yansıtmaz).
+ *
+ * @param {{ kod: string, neden: string|null, alan: string|null }} issue - `parseReportDraft` işaretleme kaydı.
+ * @returns {string} Açıklama.
+ */
+export function reportClaimIssueText(issue) {
+  switch (issue?.neden) {
+    case 'objective_claim_only_supplementary_sources':
+      return 'Bu ifade yalnızca yüklenen ek kaynağa dayanıyor, ancak model onu Rota kaydıyla doğrulanmış olgu olarak işaretledi. Ek kaynaktaki bilginin doğruluğunu kontrol edin.';
+    case 'claim_ref_not_in_paragraph':
+      return 'Modelin bu ifade için gösterdiği kanıt, paragrafın kendi kanıt listesinde yok. İfadenin hangi kayda dayandığını kontrol edin.';
+    case 'claim_ref_required_for_supplementary_sources':
+      return 'Bu ifade ek kaynak kullanan paragrafta kanıt gösterilmeden yer alıyor. İfadenin dayanağını kontrol edin.';
+    default:
+      break;
+  }
+  switch (issue?.alan) {
+    case 'bolum':
+      return 'Model bu ifadeyi raporda olmayan bir bölüme bağladı; ifadenin dayanağı doğrulanamadı.';
+    case 'paragraf':
+      return 'Model bu ifadeyi bölümde olmayan bir paragrafa bağladı; ifadenin dayanağı doğrulanamadı.';
+    case 'sinif':
+      return 'Model bu ifadenin türünü geçersiz biçimde belirtti; ifadenin dayanağı doğrulanamadı.';
+    case 'kanitlar':
+      return 'Model bu ifade için kanıt paketinde olmayan bir kanıt gösterdi. İfadenin dayanağını kontrol edin.';
+    case 'alinti':
+      return 'Modelin bu ifade için verdiği alıntı okunamadı; ifadenin dayanağı doğrulanamadı.';
+    default:
+      return 'Modelin bu ifade için verdiği kanıt kaydı doğrulanamadı. İfadenin dayanağını kontrol edin.';
+  }
+}
+
+/**
+ * Yazar yanıtını doğrular ve dondurulmuş taslağa çevirir. Varsayılan olarak her ihlal taslağı reddeder (4I-B
+ * nitelendirmesi ve kıyas bu kipi kullanır).
+ *
+ * `flaggedClaims` bir dizi olarak verilirse (Stüdyo) yalnızca iddia ekindeki tek tek kayıtların hataları taslağı
+ * düşürmez: hatalı kayıt doğrulanmış iddia listesine girmez, konumu ve sabit nedeniyle diziye eklenir. Yapı, bölüm,
+ * paragraf metni, paragraf kanıt göndergesi ve bölüm kaynak izni ihlalleri her iki kipte de taslağı reddeder.
+ * Dizi yalnızca taslak bütünüyle kabul edildiğinde doldurulur.
  *
  * @param {string} rawText - Modelin değiştirilmemiş yanıt metni.
- * @param {{ plan: object, evidencePackage: object }} context - Bölüm planı ve aynı kanıt paketi.
+ * @param {{ plan: object, evidencePackage: object, sourcePackage?: object|null, flaggedClaims?: object[]|null }} context -
+ *   Bölüm planı, aynı kanıt paketi, isteğe bağlı ek kaynak paketi ve işaretleme dizisi.
  * @returns {{ sozlesme: string, bolumler: object[], iddialar: object[], uyarilar: object[] }} Doğrulanmış taslak.
  */
-export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null }) {
+export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null }) {
+  const collectClaimIssues = Array.isArray(flaggedClaims);
   if (typeof rawText !== 'string' || !rawText.trim()) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.EMPTY);
   if (rawText.length > REPORT_DRAFT_LIMITS.maxRawChars) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.TOO_LARGE);
   if (plan?.sozlesme !== REPORT_WRITING_CONTRACT || !Array.isArray(plan.bolumler)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SCHEMA, 'plan');
@@ -386,7 +472,29 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, '$.iddialar');
   }
   const bySection = new Map(ordered.map((section) => [section.kimlik, section]));
-  const claims = parsed.iddialar.map((claim, claimIndex) => {
+  const issues = [];
+  const claims = [];
+  parsed.iddialar.forEach((claim, claimIndex) => {
+    if (!collectClaimIssues) {
+      claims.push(validateClaim(claim, claimIndex));
+      return;
+    }
+    // İşaretleme kipi: iddia kaydındaki hata taslağı düşürmez; iddia doğrulanmış listeye girmez ve konumuyla işaretlenir.
+    try {
+      claims.push(validateClaim(claim, claimIndex));
+    } catch (error) {
+      if (!(error instanceof ReportDraftError)) throw error;
+      issues.push(Object.freeze({
+        sira: claimIndex + 1,
+        kod: error.code,
+        neden: error.reason ?? null,
+        alan: claimIssueField(error.path),
+        ...claimIssueLocation(claim, bySection),
+        alinti: displayableQuote(claim)
+      }));
+    }
+  });
+  function validateClaim(claim, claimIndex) {
     const path = `$.iddialar[${claimIndex}]`;
     closedObject(claim, CLAIM_KEYS, path);
     const section = typeof claim.bolum === 'string' ? bySection.get(claim.bolum) : null;
@@ -415,8 +523,9 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.kanitlar`, 'claim_ref_not_in_paragraph');
     }
     const targetText = targetBlock.metin;
-    // İddia uyarıları, aynı paragrafı paylaşan iddiaları ayırt edebilmek için iddianın kendi yolunu taşır.
-    const warningPath = path;
+    // İddia uyarıları, aynı paragrafı paylaşan iddiaları ayırt edebilmek için iddianın kendi yolunu taşır. Yol,
+    // doğrulanmış listedeki sırayı gösterir: katı kipte model sırasıyla aynıdır; işaretleme kipinde düşen kayıtlar atlanır.
+    const warningPath = `$.iddialar[${claims.length}]`;
     const verbatimFound = targetText.includes(alinti);
     const normalizedFound = !verbatimFound && normalizeForQuote(targetText).includes(normalizeForQuote(alinti));
     if (!verbatimFound) {
@@ -434,7 +543,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       alinti_bulundu: verbatimFound,
       alinti_normal_eslesti: normalizedFound
     });
-  });
+  }
+  if (collectClaimIssues) flaggedClaims.push(...issues);
 
   return bindReportDraft(Object.freeze({
     sozlesme: REPORT_WRITING_CONTRACT,

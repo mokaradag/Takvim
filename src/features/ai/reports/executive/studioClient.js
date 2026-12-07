@@ -51,6 +51,7 @@ function isDraftView(draft, expectedId = null) {
     && ['istek', 'yazim', 'sunum', 'kunye'].every((field) => isObject(draft.yapilandirma[field]))
     && [draft.belge, draft.ozgun].every((doc) => doc?.sema === RICH_TEXT_SCHEMA && Array.isArray(doc.bolumler))
     && [draft.bolumler, draft.iddialar, draft.kanitlar, draft.revizyonlar].every(Array.isArray)
+    && (draft.sorunluIddialar === undefined || Array.isArray(draft.sorunluIddialar))
     && [draft.rapor, draft.sunum, draft.model].every(isObject);
 }
 

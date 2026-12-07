@@ -305,6 +305,7 @@ export function studioErrorTitle(code) {
     case 'STUDIO_GENERATION_IN_PROGRESS': return 'Süren bir üretim var';
     case 'STUDIO_GENERATION_SCOPE_CHANGED': return 'Seçilen kapsam değişti';
     case 'STUDIO_NOT_APPROVED': return 'Güncel onay yok';
+    case 'STUDIO_CLAIMS_UNRESOLVED': return 'İşaretli ifadeler incelenmedi';
     case 'STUDIO_EVIDENCE_EMPTY': return 'Yeterli kanıt bulunamadı';
     case 'STUDIO_INVALID_CONFIG': return 'Yapılandırma geçersiz';
     case 'STUDIO_REFINEMENT_LIMIT': return 'Düzeltme sınırına ulaşıldı';

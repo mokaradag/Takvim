@@ -350,6 +350,41 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - Kaynak atanmış bölüm kaldırılmadan ya da kapatılmadan önce yönetici kaynakların ne olacağını seçer.
 - Kaldırılmış kaynağa bağlı eşleme işaretlenir ve gönderilmez. Hata, ilgili alana odaklanır.
 
+**İddia kaydı işaretleme (taslak kurtarma, 07.12.2026):** sınırlı canlı vekil koşusunda (§23) reddedilen beş taslaktan
+dördünde yalnızca bir ya da iki hatalı iddia kaydı vardı. Bölüm metni ve yapısı geçerliydi. Stüdyo bu tür taslakları
+artık atmaz, hatalı kaydı yöneticiye gösterir. Kural gevşetilmedi: hatalı kayıt doğrulanmış iddia sayılmaz ve yönetici
+kararı olmadan onay verilemez.
+
+- **Kapsam (`reportDraft.js`, `flaggedClaims`):** yalnızca `iddialar` ekindeki tek tek kayıtların hataları işaretlenir.
+  Örnekler: paragrafta olmayan iddia göndergesi, yalnızca ek kaynağa dayanan `nesnel_olgu`, geçersiz bölüm, paragraf,
+  sınıf ya da kanıt.
+- **Ret sürer:** yapı, bölüm, paragraf metni, paragraf kanıt göndergesi ve E2 bölüm kaynak izni ihlalleri taslağı her
+  iki kipte de reddeder.
+- **Katı yol değişmez:** varsayılan kip katıdır. 4I-B nitelendirme betiği ve `finalizeReportWriterResponse` varsayılanı
+  işaretleme kullanmaz; yalnızca Stüdyo `flagClaimIssues: true` ile çağırır.
+- **Konum:** geçerli bölüm ve paragraf doğrudan kullanılır. Bölüm geçersizse modelin alıntısı yalnızca tek bir blokta
+  birebir geçiyorsa o bloğa bağlanır (dizgi eşitliği; anlam çıkarımı yok). Bulunamazsa kayıt rapor düzeyinde işaretlenir.
+- **Açıklama:** her işaretin nedeni sabit bir Türkçe metindir (`reportClaimIssueText`); model metnini yansıtmaz. Alıntı
+  yalnızca sınır içinde, iyi biçimli ve denetim karakteri içermiyorsa gösterilir.
+- **Yönetici kararı ve onay kapısı:**
+  - Durumlar: `acik`, `duzenlendi` (işaretli paragraf değişti ya da kaldırıldı; dizgi eşitliğiyle), `korundu`.
+  - "İnceledim, kalsın" kararı mevcut kaydetme isteğinin `sorunKararlari` alanıyla gider. Alan inceleme sürümünü
+    doğrular, içerik sürümünü değiştirmez. Kararın geri alınması onayı düşürür.
+  - Açık işaret kaldıkça onay `STUDIO_CLAIMS_UNRESOLVED` (409) ile reddedilir.
+- **Arayüz:**
+  - Model alıntısı Türkçe büyük/küçük harf duyarsız aranır ve paragrafta dalgalı çizgiyle işaretlenir. Alıntı
+    bulunamazsa paragrafın tamamı işaretlenir. Paragrafta ayrıca ince bir kenar çizgisi görünür. Korunan ifadede çizgi
+    noktalı olur.
+  - Fareyle üzerine gelindiğinde, metin imleci ifadenin içine konduğunda ya da listedeki "Metinde göster" ile zengin
+    açıklama kartı açılır. Kart işaretin nedenini, modelin işaret ettiği ifadeyi ve "Ne yapabilirsiniz?" yönergesini
+    (düzeltin ya da kanıtla doğrulayın) gösterir. "İnceledim, kalsın", "Kararı geri al" ve "Bölüm kanıtları" düğmeleri
+    karttadır.
+  - Kart yakınlaştırmaya duyarlı yerleşir; Esc ile kapanır; `role="dialog"` ve `aria-description` taşır.
+  - Bölüm başında numaralı işaret listesi bulunur. İncele adımı ve son onay listesi açık işaretleri sayar.
+- **Word ve gizlilik:** işaretler yalnızca Stüdyoda görünür. Word belgesine, özelliklerine ve günlüğe yazılmaz. Günlükte
+  yalnızca işaret sayısı (`sorunluIddiaSayisi`) bulunur.
+- **Yeni yüzey yok:** yeni uç, bağımlılık, geçiş ya da bayrak eklenmedi.
+
 **Değişmeyenler:**
 
 - Yeni uç, bağımlılık, geçiş, kalıcı iş ya da özellik bayrağı yoktur. E2, mevcut Stüdyo bayrağı altında çalışır;
@@ -365,6 +400,9 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 2. "İzinli sunum biçimleri" E3'e bırakıldı. E2 yalnızca bölüm yapısı ve kaynak yerleşimini kapsar.
 3. Özel bölüm, açılış ile kapanış arasındaki herhangi bir konuma taşınabilir. Kanonik bölümlerin göreli sırası da
    özelleştirilmiş kipte değiştirilebilir; açılış ve kapanış sabittir.
+4. İddia ekindeki tek tek kayıt hataları Stüdyoda taslağı reddetmez; işaretlenir ve onaydan önce yönetici kararı
+   gerektirir (yukarıda). Bu, E2 kavramsal tasarımında yoktu. Canlı vekil gözleminden sonra kullanıcı isteğiyle eklendi.
+   Nitelendirme yolu ve diğer bütün ret kuralları değişmedi.
 
 ## 13. E3 için planlanan sunum bileşeni mimarisi
 
@@ -473,7 +511,8 @@ varken ilerlenmez.
 | Yerel düzeltme kaynak parçalarını görmez | E1 sınırı; E4'te değerlendirilecek |
 | Sayısal sınırlar (MiB, sayfa, hücre, metin) | Kapsam kararı (5 belge) dışındakiler öneridir; E1/E2 ölçümüyle kesinleşir |
 | Otomatik yerleşim ve köken anlatımı modelin anlamsal kararıdır; geçerli B atfı, cümlenin kaynağı doğru yorumladığını ya da doğru bölümde olduğunu kanıtlamaz | E2 kabul edildi: sunucu yalnızca izin ve atıf varlığını denetler; insan incelemesi zorunlu; kurum içi nitelendirmede ölçülecek |
-| E1 kuralı: yalnızca ek kaynağa dayanan iddia `nesnel_olgu` olamaz. Belge ağırlıklı faaliyet raporunda küçük model bu sınıflandırmayı tutarlı uygulayamayabilir; uygulayamazsa taslak reddedilir (§23 canlı gözlem) | Kural gevşetilmedi. İstem netliği ya da yönetici kaynağı olgularının sınıfı E3/E4'te ve kurum içi nitelendirmede değerlendirilecek |
+| E1 kuralı: yalnızca ek kaynağa dayanan iddia `nesnel_olgu` olamaz. Belge ağırlıklı faaliyet raporunda küçük model bu sınıflandırmayı tutarlı uygulayamayabilir (§23 canlı gözlem) | Kural gevşetilmedi. Stüdyoda taslak artık reddedilmez: hatalı kayıt doğrulanmış iddia sayılmaz, işaretlenir ve yönetici kararı gerektirir (§12.1). 4I-B nitelendirmesinde ret sürer. İstem netliği ya da yönetici kaynağı olgularının sınıfı E3/E4'te ve kurum içi nitelendirmede değerlendirilecek |
+| "İnceledim, kalsın" bir insan kararıdır, doğrulama değildir. Yönetici işaretli ifadeyi kanıtla karşılaştırmadan koruyabilir; çok sayıda işaret inceleme yorgunluğu yaratabilir | Kabul edildi: her işaret ayrı karar ister, toplu koruma yoktur, karar anı kaydedilir ve son onay "bağımsız doğrulama değildir" beyanını ister. İşaret sayısı kurum içi nitelendirmede ölçülecek |
 | Kabul aracı: Claude CLI köprüsünde çağrı başına çıktı sınırı toplamı garanti etmiyor; sınıra ulaşınca CLI iç devamla birden çok API isteği yapabiliyor (ölçüldü: 1.024 sınırla 5 istek, 4.096 çıktı) | Yalnızca geliştirme kabul aracı; köprü bu çağrıyı reddeder. Canlı koşuda kayıt temelli bütçe ve iç devam görülünce durdurma kuralı uygulandı. Üretim sağlayıcısını etkilemez |
 | 4I-B kurum içi model nitelendirmesi | Bekliyor; üretim ön koşulu |
 | Microsoft Word görsel kabulü, ekran okuyucu, gerçek SQL Server, resmî logo | Bekliyor; dış ön koşul |
@@ -503,13 +542,15 @@ varken ilerlenmez.
 | 2026-12-07 | Kaldırılan ya da kapatılan bölüme bağlı atama için yönetici kararı zorunlu; kaldırılmış kaynağa bağlı eşleme gönderilmez | Sessiz yeniden atama yasağı |
 | 2026-12-07 | Kompozisyon `4i-kompozisyon-2` yalnızca yapılı taslakta; v1 okunmaya devam eder | Eski taslak ve onaylar geçerli kalır |
 | 2026-12-07 | Canlı vekil kabulü deponun Claude CLI köprüsüyle (Haiku 5.5, düşük efor) ve kayıt temelli bütçeyle; iç devam görülürse yeni çağrı yapılmaz | Köprünün çağrı başına çıktı sınırı toplamı garanti etmiyor (ölçüldü, §23) |
+| 2026-12-07 | Stüdyoda iddia ekindeki tek tek kayıt hataları taslağı reddetmez; hatalı kayıt doğrulanmış iddia sayılmaz, işaretlenir; her işaret için onaydan önce yönetici kararı (düzenleme ya da "İnceledim, kalsın") gerekir. Word'e iz yazılmaz; 4I-B nitelendirme yolu katı kalır | Canlı vekil koşusunda reddedilen 5 taslağın 4'ünde yalnızca 1–2 hatalı iddia kaydı vardı; geçerli bölüm metni atılıyordu. Kural gevşetilmeden yönetici kararına bağlandı (kullanıcı kararı) |
+| 2026-12-07 | İşaretleme, reddedilmiş 5 canlı yanıtın kayıtlı ham metniyle yeniden oynatılarak doğrulandı; yeni model çağrısı yapılmadı | Belirteç tasarrufu (kullanıcı kararı); aynı yanıtlar üzerinde önce/sonra karşılaştırması |
 
 ## 23. Uygulama durumu
 
 | Artım | Mühendislik | Belirlenimci doğrulama | Canlı model | Görsel kabul | Üretim kabulü |
 | --- | --- | --- | --- | --- | --- |
 | 4I-E1 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`) | **Tamam**: 4 yeni sınama dosyası (sözleşme, çıkarım, yaşam döngüsü, Stüdyo bütünleşmesi), tam paket, lint, derleme | **Yalnızca vekil gözlemi** (aşağıda); kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ile (aşağıda) | **Yapılmadı** |
-| 4I-E2 — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; tam paket 8.364/8.364, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
+| 4I-E2 — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; iddia kaydı işaretleme 19 sınama ve Stüdyo kartı DOM sınaması; tam paket 8.401/8.401, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; işaretleme sonrası aynı ham yanıtların yeniden oynatılmasında 8/8 kullanılabilir taslak (5'i yönetici kararıyla); yeni model çağrısı yok; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
 | 4I-E3 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 | 4I-E4 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 
@@ -544,9 +585,11 @@ okuyucu ve Microsoft Word kabulü yapılmadı.
   yeniden deneme ve model yükseltme yok. Üretim model kaydı ve nitelendirme politikası değiştirilmedi.
 - **Sonuç:** 3 geçerli taslak (yapısız ekip; akıllı proje; özelleştirilmiş program/portföy). Üçü de onaylanıp Word
   belgesi olarak indirildi.
-- **Ret:** 5 taslak E1/4I-B'den gelen mevcut iddia kurallarıyla reddedildi: yalnızca ek kaynağa dayanan `nesnel_olgu`
-  1; bölüm kimliği olmayan iddia bölümü 1; paragrafta olmayan iddia göndergesi 3. E2'nin bölüm izni kuralı hiçbir
-  yanıtta ihlal edilmedi.
+- **Ret (koşu anında):** 5 taslak E1/4I-B'den gelen mevcut iddia kurallarıyla reddedildi: yalnızca ek kaynağa dayanan
+  `nesnel_olgu` 1; bölüm kimliği olmayan iddia bölümü 1; paragrafta olmayan iddia göndergesi 3. Her ret, yalnızca
+  `iddialar` ekindeki kayıtlardan kaynaklandı; bölüm metni, yapı ve paragraf kanıtları geçerliydi. E2'nin bölüm izni
+  kuralı hiçbir yanıtta ihlal edilmedi. Bu ret davranışı 4I-B nitelendirme yolunda sürer; Stüdyoda bu taslaklar artık
+  işaretlenerek kurtarılır (aşağıda ve §12.1).
 - **Karşılaştırma:** 4I-B'de aynı köprüyle 48/48 geçerlilik vardı. Fark bu N ile açıklanamaz; kurallar gevşetilmedi.
 - **Kullanım:** 8 sağlayıcı isteği; 101.392 önbelleksiz girdi, 41.920 önbellek okuma, 256.344 çıktı (206.295 düşünme).
   Köprü doğrulaması ayrıca 6 istek kullandı; toplam 14 istek. Durdurma koşulu oluşmadı.
@@ -571,17 +614,54 @@ Gözlenen kusurlar:
 
 Bu kusurlar insan incelemesinin gerekliliğini doğrular. Kurum içi adaylarla ölçüm 4I-B nitelendirmesiyle yapılacaktır.
 
+**İddia kaydı işaretleme — yeniden oynatma (model çağrısı yok):** canlı koşuda kaydedilen 8 değiştirilmemiş ham yanıt,
+gerçek Stüdyo hizmetinden yeniden geçirildi. Ağ geçidi kaydı okur; sağlayıcı isteği 0'dır. Belirteç kullanılmadı ve
+model, efor ya da istem değişmedi.
+
+| Senaryo | Koşu anında | Doğrulanan iddia | İşaretli kayıt | İşaret türü |
+| --- | --- | --- | --- | --- |
+| C2 | Ret | 23 | 14 | Yalnızca ek kaynağa dayanan `nesnel_olgu` (paragrafa bağlı) |
+| C3 | Ret | 36 | 2 | Raporda olmayan bölüm (1'i alıntıyla öne çıkan tespite bağlandı, 1'i rapor düzeyinde) |
+| C4 | Ret | 27 | 1 | Paragrafta olmayan iddia göndergesi |
+| C5 | Ret | 55 | 2 | Paragrafta olmayan iddia göndergesi |
+| C7 | Ret | 19 | 1 | Paragrafta olmayan iddia göndergesi |
+| C1, C6, C8 | Geçerli | 29, 10, 61 | 0 | — |
+
+- İşaretli beş taslağın her biri onay isteğinde `STUDIO_CLAIMS_UNRESOLVED` ile durduruldu. Her işaret için "İnceledim,
+  kalsın" kararından sonra onaylandı ve Word belgesi olarak indirildi.
+- Word belgelerinde işaret izi (karar, açıklama, alıntı etiketi ya da sınıf adı) bulunmadı. C2 belgesi LibreOffice ile
+  4 sayfa olarak incelendi.
+- Geçerli üç taslak işaretleme kipinde değişmedi: iddia sayıları aynıdır, işaret yoktur. C1 ve C6'nın Word metni koşu
+  anındakiyle aynıdır. C8'de yalnızca bu daldaki sonraki bir düzeltmenin değiştirdiği kaynak notu cümlesi farklıdır;
+  anlatı aynıdır.
+- C2'deki 14 işaret, aynı küçük modelin belge ağırlıklı faaliyet raporunda sınıf kuralını tutarlı uygulayamadığını
+  gösterir (§21). Bu sayı, yöneticinin karar yükü açısından kurum içi nitelendirmede ölçülecektir.
+- Kararlar betikle verildi. Bu bir kullanıcı deneyimi ölçümü ya da iddiaların doğrulanması değildir.
+
 **4I-E2 görsel kabul:** üretim derlemesi kapsayıcıda sentetik verilerle ve gerçek Stüdyo hizmetiyle çalıştırıldı
 (`node scripts/kurumsal-arayuz-kabul.mjs /tmp/rota-rapor-kabul yapi`).
 
-- **Senaryolar ve görünümler:** 14 senaryo; 1920×1080'den 320×640'a 13 görünüm ve tema bileşimi; %125 yazı ölçeği,
+- **Senaryolar ve görünümler:** 16 senaryo; 1920×1080'den 320×640'a 13 görünüm ve tema bileşimi; %125 yazı ölçeği,
   %200 yakınlaştırma eşdeğeri ve hareket azaltma.
 - **Kapsam:** öneri, özel bölüm, kaynak atama, bölüm kaldırma ve kapatma kararları, geçersiz başlık odağı, altı bölüm
   sınırı, kip dönüşü, eskimiş yerleşim, yalnızca klavyeyle akış, geriye uyum ve portföy.
-- **Sonuç:** 14/14. Mevcut `davranislar` kümesi 85/85 yeniden geçti. İlk koşudaki altı hata kabul betiğinin
-  zamanlamasındandı ve betikte düzeltildi.
-- **Word:** LibreOffice ile 6 kabul belgesi (15 sayfa) ve 3 canlı belge (12 sayfa) sayfa sayfa incelendi. Taşma,
-  kesik tablo ya da bozuk başlık görülmedi.
+- **İddia kaydı işaretleme (`isaretli-iddia`, açık tema 1440×900; `isaretli-iddia-koyu`, koyu tema 1366×768 ve hareket
+  azaltma):** canlı koşudaki hata türlerini taşıyan belirlenimci yazar kullanıldı. Senaryo şunları sınar:
+  - 4 işaret ve 3 dalgalı çizgili ifade;
+  - fareyle açılan kart, kartın görünüm alanında kalması ve Esc ile kapanma;
+  - düzenlemeyle kapanan işaret;
+  - İncele adımında onay engeli ("3 işaretli ifade için karar bekleniyor");
+  - karttan ve klavyeyle "İnceledim, kalsın";
+  - onay ve Word belgesinde işaret izi olmaması.
+- **Sonuç:** 16/16. İlk E2 koşusunda mevcut `davranislar` kümesi 85/85 yeniden geçti. İlk koşudaki altı hata kabul
+  betiğinin zamanlamasındandı ve betikte düzeltildi. İşaret senaryolarının ekran görüntüleri incelendi. Karar anının
+  ham ISO biçiminde görünmesi ve İncele menüsündeki "İşaretli ifade" etiketinin dar sütuna kayması düzeltildi;
+  ardından `yapi` kümesi yeniden 16/16 geçti.
+- **İşaretleme sonrası `davranislar`:** güncel dalda küme 84 senaryodur; tam koşuda 82/84 geçti. Düşen iki senaryo
+  Stüdyo dışındadır (`proje-secimi-kisa`, `takvim-gunu-419`) ve tek başına üç kez ardışık geçti. Bunlar yük altındaki
+  zamanlama kararsızlığı olarak kaydedildi; bu değişiklikle ilişkileri görülmedi.
+- **Word:** LibreOffice ile 7 kabul belgesi (18 sayfa), 3 canlı belge (12 sayfa) ve yeniden oynatılan C2 belgesi
+  (4 sayfa) sayfa sayfa incelendi. Taşma, kesik tablo ya da bozuk başlık görülmedi; işaret izi yoktu.
 - **Sayfalama notu:** bir canlı belgede kaynak notu sayfa sonunda bölündü. Ekler yeni sayfada başladığından bir sayfa
   büyük ölçüde boş kaldı.
 - **Kanıt:** ekran görüntüleri ve belgeler depo dışında tutuldu.
@@ -615,6 +695,14 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
   `test/ai-executive-report-structure-integration.test.mjs` (Katman B).
 - Tarayıcı kabulü: `scripts/kurumsal-arayuz-davranislari.mjs` içindeki `raporYapisi*` senaryoları; kabul betiğinin
   `yapi` grubu.
+- İddia kaydı işaretleme (§12.1):
+  - Etki alanı: `parseReportDraft` `flaggedClaims` kipi ve `reportClaimIssueText` (`reportDraft.js`); yazarın
+    `flagClaimIssues` seçeneği (`reportWriter.js`).
+  - Hizmet: `sorunlar`, `sorunKararlari` ve `STUDIO_CLAIMS_UNRESOLVED` (`reportStudioService.js`).
+  - Arayüz: `ClaimIssueList`, `ClaimIssueCard` ve `ClaimIssueHover` (`StudioVisuals.jsx`); düzenleyici süslemeleri ve
+    `claimPhraseRange` (`richTextEditor.js`); `StudioWorkspace.jsx` ve `StudioReview.jsx`.
+  - Sınamalar: `test/ai-executive-report-claim-flags.test.mjs`; `test/ai-executive-report-studio-workspace.test.mjs`
+    içindeki kart sınaması; tarayıcıda `raporYapisiIsaretliIddia`.
 
 **Sonraki giriş noktası — 4I-E3 (hazırlık durumu: başlanabilir):**
 
@@ -631,6 +719,12 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
    - hariç kaynağın yazara ulaşmaması.
 5. E3'e devredilen gözlemler: canlı vekil koşusunda görülen içerik sorunları (§23) istemde ya da yerleşimde ele
    alınabilir. Bunlar sunucuya mekanik Türkçe kuralı eklenerek çözülmez.
+6. İddia kaydı işaretleme korunur:
+   - nitelendirme yolu katıdır; işaretleme yalnızca Stüdyodadır;
+   - işaretler Word belgesine yazılmaz;
+   - açık işaret onayı engeller.
+   E3/E4'te işaret sayısını azaltmak için istem netliği değerlendirilebilir; kural gevşetilmez. Çok işaretli taslakta
+   (C2: 14) inceleme yükü E4 Stüdyo deneyiminde ele alınabilir. Toplu koruma bilerek yoktur.
 
 **Bekleyen dış ön koşullar:** 4I-B kurum içi model nitelendirmesi; Microsoft Word görsel kabulü; ekran okuyucu
 sınaması; gerçek SQL Server doğrulaması; resmî logo ile markalı kabul; ek kaynak sınırlarının gerçek donanımda

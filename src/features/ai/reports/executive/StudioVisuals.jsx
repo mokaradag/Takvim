@@ -1,8 +1,12 @@
 'use client';
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import ReactDOM from 'react-dom';
 import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
 import { wordDiff } from '../../../../domain/ai/report/reportRichText.js';
+import { appZoom } from '../../../../lib/zoom.js';
+import { claimPhraseRange } from './richTextEditor.js';
+import { formatApprovalTime } from './studioModel.js';
 
 /**
  * Stüdyonun ortak görsel bileşenleri. Kapak minyatürü kurumsal kapak SVG'siyle aynı yedigen yollarını, dönüşümünü ve
@@ -116,10 +120,286 @@ export function HeptagonMotion({ phase = 0 }) {
   </div>;
 }
 
+/** İşaretlenecek paragraflar: kararı bekleyen ya da korunan, özgün metni bilinen kayıtlar. */
+export function claimIssueFlags(issues) {
+  return (issues ?? []).filter((issue) => issue.paragrafMetni && issue.durum !== 'duzenlendi')
+    .map((issue) => ({ kimlik: issue.kimlik, metin: issue.paragrafMetni, alinti: issue.alinti ?? null, durum: issue.durum, aciklama: issue.metin ?? null }));
+}
+
+const ISSUE_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'İncelendi, korundu', duzenlendi: 'Metin düzenlendi' });
+const ISSUE_TARGET = '[data-ers-sorun-hedef]';
+const ISSUE_ID = /^S[1-9]\d{0,3}$/u;
+const issueNumber = (issue) => issue.kimlik.slice(1);
+
+/**
+ * Doğrulanamayan iddia kayıtları: Türkçe açıklama, model alıntısı, durum ve yöneticinin kararı. Yönetici paragrafı
+ * düzenleyebilir ya da kaydı inceleyip koruyabilir; her iki karar da onaydan önce gereklidir.
+ */
+export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow = null }) {
+  if (!issues.length) return null;
+  const open = issues.filter((issue) => issue.durum === 'acik').length;
+  return <div className={`ers-claim-issues${open ? ' has-open' : ''}`} role="group" aria-label={`${label}: doğrulanamayan ifadeler`}>
+    <p className="ers-claim-issues-head"><Icons.Alert size={13} aria-hidden="true" />
+      {open
+        ? `${open} ifadenin dayanağı doğrulanamadı. Dalgalı çizgiyle işaretli ifadeyi düzenleyin ya da kanıtla karşılaştırıp koruyun.`
+        : 'İşaretli ifadelerin tümü için karar verildi.'}
+    </p>
+    <ul className="ers-claim-issue-list">
+      {issues.map((issue) => <li key={issue.kimlik} className={`ers-claim-issue is-${issue.durum}`}>
+        <span className="ers-claim-issue-no" aria-label={`İşaret ${issueNumber(issue)}`}>{issueNumber(issue)}</span>
+        <div className="ers-claim-issue-body">
+          <p className="ers-claim-issue-text">{issue.metin}</p>
+          {issue.alinti && <p className="ers-claim-issue-quote"><span>Modelin işaret ettiği ifade:</span> “{issue.alinti}”</p>}
+          <div className="ers-claim-issue-actions">
+            <span className="ers-claim-issue-state">{ISSUE_STATE_LABELS[issue.durum]}{issue.durum === 'korundu' && issue.korunmaAni ? ` · ${formatApprovalTime(issue.korunmaAni)}` : ''}</span>
+            {onShow && issue.bolum && issue.durum !== 'duzenlendi' && <button type="button" className="btn sm ghost" onClick={() => onShow(issue)}>Metinde göster</button>}
+            {!readOnly && issue.durum === 'acik' && <button type="button" className="btn sm" disabled={!saved}
+              title={saved ? undefined : 'Önce bekleyen düzenleme kaydedilmeli.'} onClick={() => onKeep(issue.kimlik, true)}>İnceledim, kalsın</button>}
+            {!readOnly && issue.durum === 'korundu' && <button type="button" className="btn sm ghost" disabled={!saved}
+              onClick={() => onKeep(issue.kimlik, false)}>Kararı geri al</button>}
+          </div>
+        </div>
+      </li>)}
+    </ul>
+  </div>;
+}
+
+/**
+ * İşaretli ifadenin zengin açıklama kartı: neden işaretlendiği, modelin alıntısı, yöneticinin yapabilecekleri ve karar
+ * düğmeleri. Kart yalnızca Stüdyoda görünür; içeriği sunucunun sabit açıklamasıdır.
+ */
+export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEvidence = null, cardId, style, arrow, above, cardRef, onPointerEnter, onPointerLeave }) {
+  const kept = issue.durum === 'korundu';
+  const titleId = `${cardId}-baslik`;
+  return <div ref={cardRef} id={cardId} className={`rich-tip ers-issue-card is-${issue.durum}${above ? ' is-above' : ''}`} role="dialog" aria-modal="false"
+    aria-labelledby={titleId} style={style} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+    <span className="ers-issue-card-arrow" style={{ left: arrow }} aria-hidden="true" />
+    <div className="rich-tip-head">
+      <span className="rich-tip-icon">{kept ? <Icons.Check size={14} aria-hidden="true" /> : <Icons.Alert size={14} aria-hidden="true" />}</span>
+      <span className="rich-tip-title" id={titleId}>{kept ? 'İncelendi, korundu' : 'Dayanağı doğrulanamayan ifade'}</span>
+      <span className="ers-issue-card-count">İşaret {issueNumber(issue)}{total > 1 ? ` / ${total}` : ''}</span>
+    </div>
+    <div className="rich-tip-body">
+      <p className="ers-issue-card-reason">{issue.metin}</p>
+      {issue.alinti && <figure className="ers-issue-card-quote">
+        <figcaption>Modelin işaret ettiği ifade</figcaption>
+        <blockquote>{issue.alinti}</blockquote>
+      </figure>}
+      {kept ? <p className="ers-issue-card-decision"><Icons.Shield size={12} aria-hidden="true" /> Yönetici kararı{issue.korunmaAni ? ` · ${formatApprovalTime(issue.korunmaAni)}` : ''}. İfade olduğu gibi raporda kalır.</p>
+        : <div className="ers-issue-card-guide">
+          <span>Ne yapabilirsiniz?</span>
+          <ul>
+            <li><strong>Düzeltin:</strong> ifadeyi değiştirdiğinizde işaret kendiliğinden kapanır.</li>
+            <li><strong>Doğrulayın:</strong> kanıtla karşılaştırın; doğruysa “İnceledim, kalsın” deyin.</li>
+          </ul>
+        </div>}
+      {(onEvidence || !readOnly) && <div className="ers-issue-card-actions">
+        {onEvidence && issue.bolum && <button type="button" className="btn sm ghost" onClick={() => onEvidence(issue)}>
+          <Icons.Search size={12} aria-hidden="true" /> Bölüm kanıtları</button>}
+        {!readOnly && !kept && <button type="button" className="btn sm primary" disabled={!saved}
+          title={saved ? undefined : 'Önce bekleyen düzenleme kaydedilmeli.'} onClick={() => onKeep(issue.kimlik, true)}>İnceledim, kalsın</button>}
+        {!readOnly && kept && <button type="button" className="btn sm ghost" disabled={!saved} onClick={() => onKeep(issue.kimlik, false)}>Kararı geri al</button>}
+      </div>}
+      <p className="ers-issue-card-foot">Bu işaret yalnızca Stüdyoda görünür; Word belgesine yazılmaz.</p>
+    </div>
+  </div>;
+}
+
+/**
+ * İşaretli ifadelerin üzerine gelindiğinde ya da imleç ifadenin içine konduğunda açıklama kartını gösterir. Kart imleçle
+ * üzerine gelinince açık kalır (etkileşimli), Esc ile kapanır ve kapatılan ifade için yeni etkileşime kadar açılmaz.
+ * Klavye ile aynı bilgi ve kararlar bölüm başındaki işaret listesinden de verilebilir.
+ */
+export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readOnly, saved, onKeep, onEvidence = null, controlRef = null, idPrefix = 'ers-issue-card' }) {
+  const [state, setState] = useState(null);
+  const [placement, setPlacement] = useState(null);
+  const cardRef = useRef(null);
+  const timers = useRef({ show: 0, hide: 0 });
+  const dismissed = useRef(null);
+  const stateRef = useRef(null);
+  stateRef.current = state;
+  const byId = useMemo(() => new Map(issues.map((issue) => [issue.kimlik, issue])), [issues]);
+  const issue = state ? byId.get(state.id) : null;
+
+  const findAnchor = useCallback((id) => (ISSUE_ID.test(id) ? scopeRef.current?.querySelector(`[data-ers-sorun-hedef="${id}"]`) ?? null : null), [scopeRef]);
+  const clearTimer = (name) => { clearTimeout(timers.current[name]); timers.current[name] = 0; };
+  const show = useCallback((id, via, delay) => {
+    clearTimer('hide');
+    clearTimer('show');
+    if (delay <= 0) setState({ id, via });
+    else timers.current.show = setTimeout(() => setState({ id, via }), delay);
+  }, []);
+  const hide = useCallback((delay = 0) => {
+    clearTimer('show');
+    clearTimer('hide');
+    if (delay > 0) timers.current.hide = setTimeout(() => setState(null), delay);
+    else setState(null);
+  }, []);
+
+  useEffect(() => {
+    if (!controlRef) return undefined;
+    controlRef.current = {
+      // Listeden “Metinde göster”: ifadeyi görünür kılar ve kartı açar.
+      reveal(id, { scroll = true } = {}) {
+        const anchor = findAnchor(id);
+        if (!anchor) return false;
+        dismissed.current = null;
+        if (scroll) anchor.scrollIntoView?.({ block: 'center', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+        show(id, 'liste', 0);
+        return true;
+      }
+    };
+    return () => { controlRef.current = null; };
+  }, [controlRef, findAnchor, show]);
+
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (!scope) return undefined;
+    const targetOf = (node) => {
+      const element = node?.nodeType === 3 ? node.parentElement : node;
+      const target = element?.closest?.(ISSUE_TARGET);
+      return target && scope.contains(target) ? target : null;
+    };
+    const over = (event) => {
+      const target = targetOf(event.target);
+      if (!target || event.pointerType === 'touch') return;
+      const id = target.dataset.ersSorunHedef;
+      if (dismissed.current === id) return;
+      show(id, 'imlec', stateRef.current?.id === id ? 0 : 180);
+    };
+    const out = (event) => {
+      const target = targetOf(event.target);
+      if (!target || target.contains(event.relatedTarget) || cardRef.current?.contains(event.relatedTarget)) return;
+      if (dismissed.current === target.dataset.ersSorunHedef) dismissed.current = null;
+      if (!stateRef.current || stateRef.current.via === 'imlec') hide(220);
+    };
+    const selection = () => {
+      const current = document.getSelection?.();
+      const target = current?.isCollapsed ? targetOf(current.anchorNode) : null;
+      if (target) {
+        const id = target.dataset.ersSorunHedef;
+        if (dismissed.current !== id && stateRef.current?.id !== id) show(id, 'secim', 320);
+        return;
+      }
+      if (scope.contains(current?.anchorNode ?? null)) dismissed.current = null;
+      if (stateRef.current?.via === 'secim') hide();
+    };
+    const key = (event) => {
+      if (event.key !== 'Escape' || !stateRef.current) return;
+      dismissed.current = stateRef.current.id;
+      hide();
+    };
+    scope.addEventListener('pointerover', over);
+    scope.addEventListener('pointerout', out);
+    document.addEventListener('selectionchange', selection);
+    document.addEventListener('keydown', key);
+    return () => {
+      scope.removeEventListener('pointerover', over);
+      scope.removeEventListener('pointerout', out);
+      document.removeEventListener('selectionchange', selection);
+      document.removeEventListener('keydown', key);
+    };
+  }, [scopeRef, show, hide]);
+
+  useEffect(() => () => { clearTimeout(timers.current.show); clearTimeout(timers.current.hide); }, []);
+
+  const place = useCallback(() => {
+    const current = stateRef.current;
+    const anchor = current ? findAnchor(current.id) : null;
+    const card = cardRef.current;
+    if (!current) return;
+    if (!anchor) { setState(null); return; }
+    if (!card) return;
+    const zoom = appZoom();
+    // Birden çok satıra yayılan ifadede kart, imlecin bulunduğu ilk satırın altına yerleşir.
+    const rect = anchor.getClientRects?.()[0] ?? anchor.getBoundingClientRect();
+    const width = card.offsetWidth;
+    const height = card.offsetHeight;
+    const viewportW = window.innerWidth / zoom;
+    const viewportH = window.innerHeight / zoom;
+    const anchorLeft = rect.left / zoom;
+    const below = rect.bottom / zoom + 10;
+    const aboveTop = rect.top / zoom - 10 - height;
+    const above = below + height > viewportH - 8 && aboveTop >= 8;
+    const left = Math.min(Math.max(8, anchorLeft - 16), Math.max(8, viewportW - width - 8));
+    setPlacement({
+      top: above ? aboveTop : Math.max(8, Math.min(below, viewportH - height - 8)),
+      left,
+      above,
+      arrow: Math.min(Math.max(14, anchorLeft + Math.min(rect.width / zoom / 2, 28) - left), width - 14)
+    });
+  }, [findAnchor]);
+
+  useLayoutEffect(() => {
+    if (!state) { setPlacement(null); return undefined; }
+    place();
+    let frame = 0;
+    const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
+    window.addEventListener('scroll', schedule, true);
+    window.addEventListener('resize', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [state, issues, place]);
+
+  if (!issue || issue.durum === 'duzenlendi' || typeof document === 'undefined') return null;
+  return ReactDOM.createPortal(<ClaimIssueCard issue={issue} total={total} readOnly={readOnly} saved={saved} cardId={`${idPrefix}-${issue.kimlik}`}
+    onKeep={onKeep} onEvidence={onEvidence ? (item) => { hide(); onEvidence(item); } : null} cardRef={cardRef}
+    above={placement?.above} arrow={placement?.arrow}
+    style={{ top: placement?.top ?? 0, left: placement?.left ?? 0, visibility: placement ? 'visible' : 'hidden' }}
+    onPointerEnter={() => clearTimer('hide')}
+    onPointerLeave={(event) => { if (!findAnchor(issue.kimlik)?.contains(event.relatedTarget) && state?.via !== 'secim') hide(220); }} />, document.body);
+}
+
+/** İşaretli bloğun parçalarını ifade aralığında böler: aralıktaki metin işaretli kapsayıcıya alınır. */
+function flaggedRuns(runs, range, flag) {
+  if (!range) return <Runs runs={runs} />;
+  const before = [];
+  const inside = [];
+  const after = [];
+  let cursor = 0;
+  for (const run of runs) {
+    const start = cursor;
+    const end = cursor + run.metin.length;
+    cursor = end;
+    const cut = (from, to) => ({ ...run, metin: run.metin.slice(Math.max(0, from - start), Math.max(0, to - start)) });
+    if (start < range.from) before.push(cut(start, Math.min(end, range.from)));
+    if (end > range.from && start < range.to) inside.push(cut(Math.max(start, range.from), Math.min(end, range.to)));
+    if (end > range.to) after.push(cut(Math.max(start, range.to), end));
+  }
+  return <>
+    <Runs runs={before.filter((run) => run.metin)} />
+    <span className={`ers-claim-phrase is-${flag.durum}`} data-ers-sorun-hedef={flag.kimlik}>
+      <Runs runs={inside.filter((run) => run.metin)} />
+    </span>
+    <Runs runs={after.filter((run) => run.metin)} />
+  </>;
+}
+
 /** Zengin metin bloklarının salt okunur gösterimi (inceleme, karşılaştırma, salt okunur taslak). */
-export function RichBlocks({ blocks = [], className = '' }) {
+export function RichBlocks({ blocks = [], className = '', flags = null }) {
   const out = [];
   let index = 0;
+  // İşaretli iddia paragrafları: sunucunun bildirdiği özgün metinle birebir aynı ilk blok işaretlenir (yalnızca görünüm).
+  const pending = [...(flags ?? [])];
+  const flagFor = (block) => {
+    if (!pending.length) return null;
+    const raw = block.parcalar.map((run) => run.metin).join('');
+    const text = raw.normalize('NFC');
+    const position = pending.findIndex((flag) => flag.metin.normalize('NFC') === text);
+    if (position < 0) return null;
+    const [flag] = pending.splice(position, 1);
+    return { flag, range: raw === text ? claimPhraseRange(raw, flag.alinti) : null };
+  };
+  const paragraph = (key, block) => {
+    const found = flagFor(block);
+    if (!found) return <p key={key}><Runs runs={block.parcalar} /></p>;
+    const { flag, range } = found;
+    return <p key={key} className={`ers-claim-flag is-${flag.durum}${range ? '' : ' is-whole'}`} data-ers-sorun={flag.kimlik}
+      {...(range ? {} : { 'data-ers-sorun-hedef': flag.kimlik })}>{flaggedRuns(block.parcalar, range, flag)}</p>;
+  };
   while (index < blocks.length) {
     const block = blocks[index];
     if (block.tur === 'madde' || block.tur === 'numara') {
@@ -128,13 +408,13 @@ export function RichBlocks({ blocks = [], className = '' }) {
       while (index < blocks.length && blocks[index].tur === block.tur) { items.push(blocks[index]); index += 1; }
       const Tag = block.tur === 'madde' ? 'ul' : 'ol';
       out.push(<Tag key={`l${start}`} className={`ers-list ${block.tur === 'madde' ? 'ers-list-bullet' : 'ers-list-ordered'}`}>
-        {items.map((item, itemIndex) => <li key={itemIndex}><p><Runs runs={item.parcalar} /></p></li>)}
+        {items.map((item, itemIndex) => <li key={itemIndex}>{paragraph(itemIndex, item)}</li>)}
       </Tag>);
       continue;
     }
     out.push(block.tur === 'alt_baslik'
       ? <h5 key={index} className="ers-subheading"><Runs runs={block.parcalar} /></h5>
-      : <p key={index}><Runs runs={block.parcalar} /></p>);
+      : paragraph(index, block));
     index += 1;
   }
   return <div className={`ers-prose ${className}`}>{out}</div>;

@@ -22,7 +22,7 @@ import {
   ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darRaporStudyosuIncelemesi, darRaporStudyosuYapilandirmasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
-  raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
+  raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
   raporYapisiPortfoy, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
@@ -246,7 +246,9 @@ const KUMELER = {
       ['yakinlastirma-200', [960, 540], 'dark', raporYapisiYakinlastirma, { deviceScaleFactor: 2 }],
       ['klavye', [1366, 768], 'light', raporYapisiKlavye, { tweaks: { reduceMotion: true } }],
       ['geriye-uyum', [1366, 768], 'dark', raporYapisiGeriyeUyum, { tweaks: { reduceMotion: false } }],
-      ['portfoy', [768, 1024], 'light', raporYapisiPortfoy]
+      ['portfoy', [768, 1024], 'light', raporYapisiPortfoy],
+      ['isaretli-iddia', [1440, 900], 'light', raporYapisiIsaretliIddia],
+      ['isaretli-iddia-koyu', [1366, 768], 'dark', raporYapisiIsaretliIddia, { tweaks: { reduceMotion: true } }]
     ]) {
       liste.push(senaryo(`rapor-yapisi-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula, ...ek }));
     }

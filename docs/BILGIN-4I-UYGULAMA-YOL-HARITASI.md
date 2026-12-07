@@ -445,7 +445,9 @@ matrisi, karar günlüğü ve oturum devri **`docs/BILGIN-4I-E-UYGULAMA-YOL-HARI
     rapor ve teslim (4J).
 16. **Durum ve doğrulama kanıtı** — **4I-E1:** mühendislik uygulaması, belirlenimci sınamalar, tam paket, lint, derleme
     ve kapsayıcı görsel kabul bu dalda; canlı model yalnızca vekil gözlemi (kurum içi nitelendirme değil); üretim
-    kabulü yok. **4I-E2:** uygulandı, incelemede. Kurum içi model nitelendirmesi ve üretim kabulü bekliyor.
+    kabulü yok. **4I-E2:** uygulandı, incelemede. Stüdyoda iddia ekindeki tek tek kayıt hataları taslağı reddetmez,
+    işaretlenir ve onaydan önce yönetici kararı gerektirir; nitelendirme yolu katıdır. Kurum içi model
+    nitelendirmesi ve üretim kabulü bekliyor.
     **4I-E3–E4:** planlandı, henüz uygulanmadı.
 
 ---

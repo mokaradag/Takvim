@@ -928,6 +928,141 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
   .ers-structure-default { display: inline; }
 }
 
+/* ── Doğrulanamayan iddia kayıtları ──────────────────────── */
+/*
+ * İşaretli paragrafın kenarında ince bir işaret, modelin işaret ettiği ifadenin altında dalgalı uyarı çizgisi bulunur.
+ * Korunan kayıt soluk noktalı çizgiyle kalır. İşaretler yalnızca görünüm süslemesidir; Word belgesine yazılmaz.
+ */
+.ers-claim-flag { position: relative; }
+.ers-claim-flag::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 0.25em;
+  bottom: 0.25em;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--ers-warning);
+  pointer-events: none;
+}
+.ers-claim-flag.is-korundu::before { background: color-mix(in oklab, var(--ers-dim) 55%, transparent); }
+li > .ers-claim-flag::before { left: -30px; }
+.ers-claim-phrase, .ers-claim-flag.is-whole { cursor: help; }
+.ers-claim-phrase.is-acik, .ers-claim-flag.is-whole.is-acik {
+  text-decoration: underline wavy var(--ers-warning);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+.ers-claim-phrase.is-acik {
+  background: color-mix(in oklab, var(--ers-warning) 11%, transparent);
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 0.12s ease;
+}
+.ers-claim-phrase.is-acik:hover { background: color-mix(in oklab, var(--ers-warning) 20%, transparent); }
+.ers-claim-phrase.is-korundu, .ers-claim-flag.is-whole.is-korundu {
+  text-decoration: underline dotted color-mix(in oklab, var(--ers-dim) 80%, transparent);
+  text-underline-offset: 3px;
+}
+
+/* Bölüm başındaki işaret listesi */
+.ers-claim-issues {
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ers-line);
+  border-left: 3px solid var(--ers-dim);
+  border-radius: var(--ers-radius-sm);
+  background: var(--ers-surface-2);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--ers-ink);
+}
+.ers-claim-issues.has-open { border-left-color: var(--ers-warning); background: color-mix(in oklab, var(--ers-warning) 6%, var(--ers-surface)); }
+.ers-claim-issues-head { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 8px; font-weight: 600; line-height: 1.4; }
+.ers-claim-issues.has-open .ers-claim-issues-head { color: var(--ers-warning); }
+.ers-claim-issues-head svg { flex: none; margin-top: 2px; }
+.ers-claim-issue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ers-claim-issue { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding-top: 8px; border-top: 1px solid var(--ers-line); }
+.ers-claim-issue:first-child { padding-top: 0; border-top: 0; }
+.ers-claim-issue-no {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: var(--ers-dim); background: color-mix(in oklab, var(--ers-dim) 14%, transparent);
+}
+.ers-claim-issue.is-acik .ers-claim-issue-no { color: var(--ers-warning); background: color-mix(in oklab, var(--ers-warning) 16%, transparent); }
+.ers-claim-issue.is-korundu .ers-claim-issue-no, .ers-claim-issue.is-duzenlendi .ers-claim-issue-no { color: var(--ers-success); background: color-mix(in oklab, var(--ers-success) 14%, transparent); }
+.ers-claim-issue-text { margin: 1px 0 4px; line-height: 1.45; overflow-wrap: anywhere; }
+.ers-claim-issue-quote { margin: 0 0 6px; color: var(--ers-muted); font-style: italic; overflow-wrap: anywhere; }
+.ers-claim-issue-quote span { font-style: normal; }
+.ers-claim-issue-actions { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.ers-claim-issue-state { font-size: 11.5px; color: var(--ers-dim); margin-right: auto; }
+.ers-claim-issue.is-acik .ers-claim-issue-state { color: var(--ers-warning); font-weight: 600; }
+.ers-claim-issue.is-korundu .ers-claim-issue-state, .ers-claim-issue.is-duzenlendi .ers-claim-issue-state { color: var(--ers-success); }
+.ers-flag.is-issue { background: color-mix(in oklab, var(--ers-warning) 18%, transparent); color: var(--ers-warning); }
+.ers-review-tag.is-issue { grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px;
+  background: color-mix(in oklab, var(--ers-warning) 14%, transparent); color: var(--ers-warning); font-weight: 600; }
+.ers-highlight.has-claim-flag .ers-highlight-field { position: relative; cursor: help; }
+.ers-highlight.has-claim-flag.is-acik .ers-highlight-input { text-decoration: underline wavy var(--ers-warning); text-decoration-thickness: 1.5px; text-underline-offset: 4px; text-decoration-skip-ink: none; }
+.ers-highlight.has-claim-flag.is-korundu .ers-highlight-input { text-decoration: underline dotted var(--ers-dim); text-underline-offset: 4px; }
+.ers-highlight.has-claim-flag.is-acik .ers-highlight-label { color: var(--ers-warning); }
+.ers-approval-checks .is-blocking { color: var(--ers-warning); font-weight: 600; }
+
+/* Açıklama kartı (belge gövdesine taşınır; Stüdyo renkleri burada yeniden tanımlanır) */
+.ers-issue-card {
+  --ers-warning: #9a5a00;
+  --ers-success: #157a4b;
+  --tip-accent: var(--ers-warning);
+  pointer-events: auto;
+  width: min(360px, calc(var(--app-viewport-w, 100vw) - 16px));
+  max-width: none;
+  overflow: visible;
+  font-family: var(--font-sans);
+}
+.theme-dark .ers-issue-card { --ers-warning: #f0b45a; --ers-success: #4cc38a; }
+.ers-issue-card.is-korundu { --tip-accent: var(--ers-success); }
+.ers-issue-card::before { border-radius: var(--r-md) var(--r-md) 0 0; }
+.ers-issue-card .rich-tip-head { border-radius: var(--r-md) var(--r-md) 0 0; }
+.ers-issue-card-arrow {
+  position: absolute;
+  top: -6px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  transform: rotate(45deg);
+  background: color-mix(in oklab, var(--tip-accent) 8%, var(--bg-elev-2));
+  border-left: 1px solid var(--border-strong);
+  border-top: 1px solid var(--border-strong);
+}
+.ers-issue-card.is-above .ers-issue-card-arrow { top: auto; bottom: -6px; background: var(--bg-elev); border: 0; border-right: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); }
+.ers-issue-card-count { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ers-issue-card .rich-tip-body { display: grid; gap: 10px; padding: 12px; }
+.ers-issue-card .rich-tip-body p { margin: 0; }
+.ers-issue-card .ers-issue-card-reason { color: var(--text); line-height: 1.5; }
+.ers-issue-card-quote { margin: 0; padding: 7px 10px; border-left: 3px solid var(--tip-accent); border-radius: 0 6px 6px 0; background: color-mix(in oklab, var(--tip-accent) 8%, transparent); }
+.ers-issue-card-quote figcaption { font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 2px; }
+.ers-issue-card-quote blockquote { margin: 0; font-style: italic; color: var(--text); overflow-wrap: anywhere; }
+.ers-issue-card-guide { font-size: 12px; color: var(--text-muted); }
+.ers-issue-card-guide > span { display: block; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+.ers-issue-card-guide ul { margin: 0; padding-left: 16px; display: grid; gap: 3px; line-height: 1.45; }
+.ers-issue-card-guide strong { color: var(--text); font-weight: 600; }
+.ers-issue-card .ers-issue-card-decision { display: flex; gap: 6px; align-items: flex-start; color: var(--ers-success); font-size: 12px; line-height: 1.45; }
+.ers-issue-card-decision svg { flex: none; margin-top: 2px; }
+.ers-issue-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.ers-issue-card-actions .btn { display: inline-flex; align-items: center; gap: 5px; }
+.ers-issue-card .ers-issue-card-foot { padding-top: 8px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-dim); }
+
+@media (forced-colors: active) {
+  .ers-claim-phrase.is-acik, .ers-claim-flag.is-whole.is-acik { text-decoration-color: Mark; background: none; }
+  .ers-claim-flag::before { background: Mark; forced-color-adjust: none; }
+  .ers-claim-issues.has-open { border-left-color: Mark; }
+  .ers-issue-card { border: 1px solid CanvasText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ers-issue-card { animation: none; }
+}
+
 /* ── Hareket azaltma ─────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   .ers-root *, .ers-modal, .ers-modal * { animation: none !important; transition: none !important; }

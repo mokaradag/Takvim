@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
 import { buildReportComposition } from '../../../domain/ai/report/reportComposition.js';
+import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
 import { canonicalJson } from '../../../domain/ai/report/reportProvenance.js';
 import {
   buildRefinementMessages,
@@ -112,6 +113,7 @@ const STUDIO_ERROR_STATUS = Object.freeze({
   STUDIO_DRAFT_INVALIDATED: 409,
   STUDIO_VERSION_CONFLICT: 409,
   STUDIO_REVIEW_INCOMPLETE: 409,
+  STUDIO_CLAIMS_UNRESOLVED: 409,
   STUDIO_NOT_APPROVED: 409,
   STUDIO_REFINEMENT_BUSY: 409,
   STUDIO_REFINEMENT_LIMIT: 429,
@@ -651,7 +653,71 @@ function sectionReviewed(entry, section) {
 function approvalValid(entry, composition = undefined) {
   return Boolean(entry.onay && entry.onay.surum === entry.surum && entry.onay.kanitOzeti === entry.kanitOzeti
     && (composition === undefined || entry.onay.kompozisyonOzeti === compositionDigest(composition))
-    && entry.belge.bolumler.filter((section) => section.bloklar.length).every((section) => sectionReviewed(entry, section)));
+    && entry.belge.bolumler.filter((section) => section.bloklar.length).every((section) => sectionReviewed(entry, section))
+    && openClaimIssues(entry).length === 0);
+}
+
+// ------------------------------------------------------------------ işaretli iddia kayıtları
+
+/**
+ * İşaretli iddia kaydının durumu. Yöneticinin işaretli paragrafı değiştirmesi ya da kaldırması (`duzenlendi`) veya
+ * kaydı inceleyip açıkça koruması (`korundu`) kaydı kapatır; aksi hâlde kayıt `acik` kalır ve onayı engeller.
+ * Paragraf, özgün bloğun kanonik biçimi bölümde artık bulunmuyorsa değişmiş sayılır (dizgi eşitliği; anlam çıkarımı yok).
+ */
+function claimIssueStatus(entry, issue) {
+  if (issue.bolum) {
+    const original = entry.ozgunBelge.bolumler.find((section) => section.kimlik === issue.bolum);
+    const current = entry.belge.bolumler.find((section) => section.kimlik === issue.bolum);
+    if (original && current && richTextSectionKey(original) !== richTextSectionKey(current)) {
+      if (issue.paragraf === 'one_cikan_tespit') {
+        if ((current.one_cikan_tespit ?? null) !== (original.one_cikan_tespit ?? null)) return 'duzenlendi';
+      } else if (Number.isSafeInteger(issue.paragraf)) {
+        const block = original.bloklar[issue.paragraf - 1];
+        const key = block ? canonicalJson(block) : null;
+        if (!key || !current.bloklar.some((candidate) => canonicalJson(candidate) === key)) return 'duzenlendi';
+      } else {
+        return 'duzenlendi';
+      }
+    }
+  }
+  return entry.sorunKararlari?.has(issue.kimlik) ? 'korundu' : 'acik';
+}
+
+function openClaimIssues(entry) {
+  return (entry.sorunlar ?? []).filter((issue) => claimIssueStatus(entry, issue) === 'acik');
+}
+
+/** Yöneticiye gösterilen işaret listesi: Türkçe açıklama, model alıntısı, işaretli paragrafın özgün metni ve durum. */
+function claimIssueView(entry) {
+  const originalById = new Map(entry.ozgunBelge.bolumler.map((section) => [section.kimlik, section]));
+  return entry.sorunlar.map((issue) => {
+    const status = claimIssueStatus(entry, issue);
+    const block = Number.isSafeInteger(issue.paragraf) ? originalById.get(issue.bolum)?.bloklar[issue.paragraf - 1] : null;
+    return {
+      kimlik: issue.kimlik,
+      bolum: issue.bolum,
+      paragraf: issue.paragraf,
+      metin: reportClaimIssueText(issue),
+      alinti: issue.alinti,
+      ...(block ? { paragrafMetni: richTextBlockText(block) } : {}),
+      durum: status,
+      ...(status === 'korundu' ? { korunmaAni: entry.sorunKararlari.get(issue.kimlik).an } : {})
+    };
+  });
+}
+
+/** Yazarın işaretli iddia kayıtlarını taslağa kararlı kimliklerle (S1, S2, …) bağlar; içerik günlüğe yazılmaz. */
+function storedClaimIssues(issues) {
+  return Object.freeze((issues ?? []).map((issue, index) => Object.freeze({
+    kimlik: `S${index + 1}`,
+    sira: issue.sira,
+    kod: issue.kod,
+    neden: issue.neden,
+    alan: issue.alan,
+    bolum: issue.bolum,
+    paragraf: issue.paragraf,
+    alinti: issue.alinti
+  })));
 }
 
 function compositionDigest(composition) {
@@ -848,6 +914,7 @@ function draftView(entry, style, now) {
     kompozisyon: composition,
     iddialar: originalClaims.filter((claim) => !edited.has(claim.bolum)),
     ozgunIddialar: originalClaims,
+    ...(entry.sorunlar?.length ? { sorunluIddialar: claimIssueView(entry) } : {}),
     model: {
       profil: STUDIO_LABELS.model[entry.yazim.model],
       bildirilenModel: entry.meta.bildirilenModel,
@@ -898,6 +965,7 @@ function statusView(entry, now = Date.now(), composition) {
     })),
     ...(composition !== undefined ? { kompozisyon: composition } : {}),
     onay: approved ? { surum: entry.onay.surum, an: entry.onay.an } : null,
+    ...(entry.sorunlar?.length ? { sorunluIddialar: claimIssueView(entry) } : {}),
     revizyonlar: entry.revizyonlar.map((revision) => ({ surum: revision.surum, an: revision.an, neden: revision.neden, bolumler: [...revision.bolumler] })),
     // Düzeltme çağrısı sayacı her durum yanıtında güncel tutulur (kabul edilen öneriden sonra indirme özetinde de doğru görünür).
     cagrilar: { duzeltmeCagrisi: entry.duzeltmeSayisi, kalanDuzeltme: Math.max(0, STUDIO_DRAFT_LIMITS.maxRefinementsPerDraft - entry.duzeltmeSayisi) },
@@ -1050,6 +1118,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       editoryal: studio.yazim.editoryal,
       ...(sources ? { sourcePackage: sources.paket } : {}),
       ...(studio.yapi ? { yapi: studio.yapi } : {}),
+      // İddia ekindeki tek tek kayıt hataları taslağı düşürmez; işaretlenir ve onaydan önce yönetici kararı gerektirir.
+      flagClaimIssues: true,
       signal,
       onStage: (name) => {
         if (name === 'plan_hazir') stage('plan', 'tamamlandi');
@@ -1095,6 +1165,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       surum: 1,
       incelemeSurumu: 1,
       inceleme: new Map(),
+      sorunlar: storedClaimIssues(written.sorunluIddialar),
+      sorunKararlari: new Map(),
       onay: null,
       duzeltmeSayisi: 0,
       revizyonlar: [{ surum: 1, an: new Date(nowMs).toISOString(), neden: 'olusturma', bolumler: [], belge: originalDocument }]
@@ -1169,7 +1241,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
   const sicil = await trustedSicil(deps);
   requireStudio(deps);
   const entry = lookup(draftId, sicil, deps);
-  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'incelemeSurumu', 'belge', 'inceleme', 'geriYukle'].includes(key))) throw invalidRequest('govde');
+  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'incelemeSurumu', 'belge', 'inceleme', 'geriYukle', 'sorunKararlari'].includes(key))) throw invalidRequest('govde');
   requireVersion(entry, body);
   let nextDocument = null;
   let reason = 'elle';
@@ -1202,13 +1274,28 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       reviews.push({ section, reviewed: item.incelendi });
     }
   }
+  // İşaretli iddia kararı: yönetici kaydı inceleyip korur (`korundu: true`) ya da kararını geri alır. İnceleme gibi
+  // inceleme sürümünü doğrular; içerik sürümünü değiştirmez.
+  const issueDecisions = [];
+  if (body.sorunKararlari !== undefined) {
+    const issues = new Map((entry.sorunlar ?? []).map((issue) => [issue.kimlik, issue]));
+    if (!Array.isArray(body.sorunKararlari) || body.sorunKararlari.length > Math.max(issues.size, 1)) throw invalidRequest('sorun_karari');
+    if (body.sorunKararlari.length) requireReviewVersion(entry, body);
+    const seenIssues = new Set();
+    for (const item of body.sorunKararlari) {
+      if (!isPlainObject(item) || Object.keys(item).some((key) => !['kimlik', 'korundu'].includes(key))
+        || typeof item.korundu !== 'boolean' || !issues.has(item.kimlik) || seenIssues.has(item.kimlik)) throw invalidRequest('sorun_karari');
+      seenIssues.add(item.kimlik);
+      issueDecisions.push({ id: item.kimlik, keep: item.korundu });
+    }
+  }
   const changed = nextDocument ? changedAgainst(entry.belge, nextDocument) : [];
   let composition;
   if (changed.length) {
     const assets = await requireStudioAssets(deps);
     const current = lookup(draftId, sicil, deps);
     requireVersion(current, body);
-    if (reviews.length) requireReviewVersion(current, body);
+    if (reviews.length || issueDecisions.length) requireReviewVersion(current, body);
     const preview = { ...current, belge: nextDocument };
     composition = studioComposition(preview, assets.style, entryPresentation(preview, assets.style));
   }
@@ -1235,6 +1322,16 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     } else if (entry.inceleme.delete(section.kimlik)) {
       reviewChanged = true;
       if (section.bloklar.length) entry.onay = null;
+    }
+  }
+  for (const { id, keep } of issueDecisions) {
+    if (keep && !entry.sorunKararlari.has(id)) {
+      entry.sorunKararlari.set(id, { an: formatIstanbulTimestamp(new Date(committedAt)) });
+      reviewChanged = true;
+    } else if (!keep && entry.sorunKararlari.delete(id)) {
+      // Geri alınan karar kaydı yeniden açabilir: onay geçerliliğini yitirir.
+      entry.onay = null;
+      reviewChanged = true;
     }
   }
   if (reviewChanged) entry.incelemeSurumu += 1;
@@ -1436,6 +1533,10 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   } catch (error) {
     if (!(error instanceof StudioEditError)) throw error;
     throw new StudioError('STUDIO_EDIT_INVALID', 'Zorunlu bölümde anlatı metni bulunmalıdır.', { kod: error.code, yol: error.path });
+  }
+  const openIssues = openClaimIssues(entry);
+  if (openIssues.length) {
+    throw new StudioError('STUDIO_CLAIMS_UNRESOLVED', 'Onaydan önce işaretli ifadeler düzenlenmeli ya da incelenip korunmalıdır.', { sorunlar: openIssues.map((issue) => issue.kimlik) });
   }
   const pending = entry.belge.bolumler.filter((section) => section.bloklar.length && !sectionReviewed(entry, section)).map((section) => section.kimlik);
   if (pending.length) throw new StudioError('STUDIO_REVIEW_INCOMPLETE', 'Onaydan önce bütün bölümler incelenmelidir.', { bolumler: pending });

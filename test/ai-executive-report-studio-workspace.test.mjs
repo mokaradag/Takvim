@@ -1209,3 +1209,61 @@ test('kaynak alıntısı klavyeyle erişilebilir ve aynı adlı belgenin numaras
     assert.match(fixture.host.textContent, /durum\.pdf · Belge 2/u);
   } finally { fixture.unmount(); }
 });
+
+test('inceleme: işaretli ifade dalgalı çizgiyle gösterilir; üzerine gelince açıklama kartı açılır, karar düğmesi çalışır ve Esc kartı kapatır', async () => {
+  const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
+  const text = 'Kuzey hattında tedarik takvimi ikinci kez gözden geçirildi.';
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [
+    { metin: 'Kuzey hattında tedarik ' }, { metin: 'takvimi', kalin: true }, { metin: ' ikinci kez gözden geçirildi.' }
+  ] }] };
+  const sectionIssue = { kimlik: 'S2', bolum: 'riskler', paragraf: 1, metin: 'Sabit açıklama metni.', alinti: 'TAKVİMİ İKİNCİ KEZ', paragrafMetni: text, durum: 'acik' };
+  const reportIssue = { kimlik: 'S1', bolum: null, paragraf: null, metin: 'Rapor düzeyi açıklama.', alinti: null, durum: 'acik' };
+  const draft = { kimlik: 'inceleme', surum: 3, incelemeSurumu: 4, durum: 'taslak', ozgun: { bolumler: [section] }, iddialar: [], kanitlar: [],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', incelendi: true, kanitlar: [], aciklamalar: [] }], sorunluIddialar: [reportIssue, sectionIssue] };
+  const kept = [];
+  const view = mountDom(StudioReview, { draft, doc: { bolumler: [section] }, readOnly: false, onKeepIssue: (...args) => kept.push(args) });
+  const hover = async (node) => {
+    act(() => node.dispatchEvent(new Event('pointerover', { bubbles: true })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+  };
+  try {
+    const phrase = view.host.querySelector('.ers-claim-phrase');
+    assert.equal(phrase.textContent, 'takvimi ikinci kez', 'alıntı Türkçe harf duyarsız bulunur ve biçimli parçaları aşar');
+    assert.equal(phrase.querySelector('strong').textContent, 'takvimi', 'kalın biçim korunur');
+    assert.equal(view.host.querySelector('.ers-claim-flag').dataset.ersSorun, 'S2');
+    assert.match(view.host.querySelector('.ers-approval-checks').textContent, /2 işaretli ifade için karar bekleniyor/u);
+    assert.equal(button('Raporu onayla', view.host).disabled, true);
+    assert.equal(document.querySelector('.ers-issue-card'), null);
+
+    await hover(phrase);
+    const card = document.querySelector('.ers-issue-card');
+    assert.ok(card, 'kart açılır');
+    assert.equal(card.getAttribute('role'), 'dialog');
+    assert.equal(card.getAttribute('aria-modal'), 'false');
+    assert.match(card.querySelector('.rich-tip-head').textContent, /Dayanağı doğrulanamayan ifade.*İşaret 2 \/ 2/u);
+    assert.equal(card.querySelector('.ers-issue-card-reason').textContent, 'Sabit açıklama metni.');
+    assert.equal(card.querySelector('blockquote').textContent, 'TAKVİMİ İKİNCİ KEZ');
+    assert.match(card.textContent, /Ne yapabilirsiniz\?.*Düzeltin.*Doğrulayın/u);
+    assert.match(card.textContent, /Word belgesine yazılmaz/u);
+    click(button('İnceledim, kalsın', card));
+    assert.deepEqual(kept, [['S2', true, 3]]);
+
+    key('Escape', document.body);
+    assert.equal(document.querySelector('.ers-issue-card'), null, 'Esc kartı kapatır');
+    await hover(phrase);
+    assert.equal(document.querySelector('.ers-issue-card'), null, 'kapatılan kart aynı etkileşimde yeniden açılmaz');
+    act(() => phrase.dispatchEvent(new Event('pointerout', { bubbles: true })));
+    await hover(phrase);
+    assert.ok(document.querySelector('.ers-issue-card'), 'imleç ayrılıp dönünce kart yeniden açılır');
+
+    // Korunan kayıt: kart kararı ve geri alma düğmesini gösterir.
+    view.render({ draft: { ...draft, sorunluIddialar: [reportIssue, { ...sectionIssue, durum: 'korundu', korunmaAni: '2026-12-07T07:00:00.000Z' }] }, doc: { bolumler: [section] }, readOnly: false, onKeepIssue: (...args) => kept.push(args) });
+    const keptCard = document.querySelector('.ers-issue-card');
+    assert.match(keptCard.querySelector('.rich-tip-head').textContent, /İncelendi, korundu/u);
+    assert.match(keptCard.textContent, /Yönetici kararı · 7 Ara 2026 10:00\./u, 'karar anı İstanbul saatiyle okunur biçimde yazılır');
+    click(button('Kararı geri al', keptCard));
+    assert.deepEqual(kept.at(-1), ['S2', false, 3]);
+    assert.equal(view.host.querySelector('.ers-claim-phrase').className, 'ers-claim-phrase is-korundu');
+  } finally { view.unmount(); }
+  assert.equal(document.querySelector('.ers-issue-card'), null, 'bileşen kaldırılınca kart da kalkar');
+});

@@ -1828,11 +1828,11 @@ export async function darRaporStudyosuYapilandirmasi(page, { url }) {
  * onay ve Word belgesi. Yazar belirlenimci sahte ağ geçididir; kanıt kurucusu, plan, sözleşme doğrulaması, kompozisyon
  * ve belge üreticisi gerçektir. Kaynak uçları istenirse gerçek çıkarıcıyla yanıtlanır.
  */
-async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false } = {}) {
+async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agGecidi = null } = {}) {
   const { withStudioStack } = await import('../test/helpers/executiveStudioHarness.mjs');
   const studyo = await import('../src/server/ai/report/reportStudioService.js');
   const { studioDocumentResponse, studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
-  return withStudioStack({}, async ({ deps: temel }) => {
+  return withStudioStack(agGecidi ? { gateway: agGecidi } : {}, async ({ deps: temel }) => {
     const deps = kaynaklar ? { ...temel, sourcesFlag: () => true } : temel;
     const kaynakUclari = kaynaklar ? await ekKaynakUclari(deps) : null;
     const onEk = new URL(url).pathname.slice(0, -1);
@@ -2488,4 +2488,136 @@ export async function tekerlekYapisikAlan(page) {
       await duzenek.evaluate((el) => el.remove());
     }
   }
+}
+
+/**
+ * İddia ekinde doğrulanamayan kayıtlar taşıyan belirlenimci yazar: canlı vekil koşularında görülen hata türlerini
+ * (paragrafta olmayan kanıt göndergesi, raporda olmayan bölüme bağlanan ama alıntısı tek paragrafta geçen kayıt,
+ * hiçbir yere bağlanamayan kayıt, kanıt paketinde olmayan gönderge) sentetik taslağa ekler. Yapı ve paragraf kanıtları geçerlidir; taslak kurtarılır.
+ */
+async function isaretliIddiaAgGecidi() {
+  const { studioGateway, writerResponseFor } = await import('../test/helpers/executiveStudioHarness.mjs');
+  return studioGateway((options) => {
+    const taslak = JSON.parse(writerResponseFor(options.messages, {
+      paragraphText: (bolum) => `${bolum.baslik} döneminde Kuzey hattında saha hazırlığı tamamlandı; test cihazı teslimi iki hafta gecikti.`
+    }));
+    const [ilk, ikinci, ucuncu] = taslak.bolumler;
+    const ilkKanit = ilk.paragraflar[0].kanitlar[0];
+    ilk.paragraflar.push({ metin: 'Tedarikçi, gecikmenin gümrük işlemlerinden kaynaklandığını ve yeni teslim tarihinin kesinleştiğini bildirdi.', kanitlar: [ilkKanit] });
+    const yabanci = ['E1', 'E2', 'E3', 'E4', 'E5'].find((kimlik) => !ikinci.paragraflar[0].kanitlar.includes(kimlik));
+    taslak.iddialar.push(
+      { bolum: ikinci.kimlik, paragraf: 1, alinti: 'test cihazı teslimi iki hafta gecikti', sinif: 'nesnel_olgu', kanitlar: [yabanci] },
+      { bolum: 'tedarik_durumu', paragraf: 1, alinti: 'yeni teslim tarihinin kesinleştiğini', sinif: 'nesnel_olgu', kanitlar: [ilkKanit] },
+      { bolum: 'tedarik_durumu', paragraf: 2, alinti: 'bütçe revizyonu onaylandı', sinif: 'nesnel_olgu', kanitlar: [] },
+      { bolum: ucuncu.kimlik, paragraf: 1, alinti: 'saha hazırlığı tamamlandı', sinif: 'nesnel_olgu', kanitlar: ['E9999'] }
+    );
+    return { text: JSON.stringify(taslak) };
+  });
+}
+
+/** Kartın ve kartı tetikleyen ifadenin birlikte görüntüsü (depo dışındaki kanıt dizinine). */
+async function isaretKartiGoruntusu(page, cikti, ad, ifade) {
+  if (!cikti) return;
+  const kart = page.locator('.ers-issue-card');
+  const [a, b] = [await ifade.boundingBox(), await kart.boundingBox()];
+  assert.ok(a && b, 'İşaretli ifade ve açıklama kartı görünür olmalı.');
+  const gorunum = page.viewportSize();
+  const x = Math.max(0, Math.min(a.x, b.x) - 40);
+  const y = Math.max(0, Math.min(a.y, b.y) - 40);
+  await page.screenshot({ path: `${cikti}/${ad}.png`, clip: {
+    x, y, width: Math.min(gorunum.width - x, Math.max(a.x + a.width, b.x + b.width) - x + 40), height: Math.min(gorunum.height - y, Math.max(a.y + a.height, b.y + b.height) - y + 40)
+  } });
+}
+
+/** Kartın görünüm içinde kaldığını, ifadenin hemen altında ya da üstünde durduğunu ve içeriğini doğrular. */
+async function isaretKartiAcik(page, ifade, ad) {
+  const kart = page.locator('.ers-issue-card');
+  await kart.waitFor({ timeout: 5000 });
+  assert.equal(await kart.getAttribute('role'), 'dialog', `${ad}: kart etkileşimli iletişim kutusu olmalı.`);
+  assert.equal(await kart.getAttribute('aria-modal'), 'false', `${ad}: kart odağı hapsetmemeli.`);
+  assert.match(await kart.locator('.rich-tip-head').textContent(), /Dayanağı doğrulanamayan ifade.*İşaret \d+ \/ 4/u);
+  assert.match(await kart.textContent(), /Modelin işaret ettiği ifade.*Ne yapabilirsiniz\?.*Word belgesine yazılmaz/u);
+  await page.waitForFunction(() => document.querySelector('.ers-issue-card')?.style.visibility === 'visible');
+  const [a, b, gorunum] = [await ifade.boundingBox(), await kart.boundingBox(), page.viewportSize()];
+  assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= gorunum.width + 1 && b.y + b.height <= gorunum.height + 1, `${ad}: kart görünüm içinde kalmalı.`);
+  assert.ok(Math.abs(b.y - (a.y + a.height)) < 24 || Math.abs(b.y + b.height - a.y) < 24, `${ad}: kart ifadenin hemen altında ya da üstünde açılmalı.`);
+  return kart;
+}
+
+/**
+ * S15 · Doğrulanamayan iddia kayıtları: taslak düşmez; ifade dalgalı çizgiyle işaretlenir, üzerine gelince açıklama
+ * kartı açılır; işaretli ifadeyi düzenlemek kaydı kapatır; açık kayıt onayı engeller; “İnceledim, kalsın” kararıyla
+ * onay ve indirme açılır; Word belgesi işaret izi taşımaz.
+ */
+export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const basliklar = await olusturVeBekle(page);
+    const kagit = page.locator('.ers-paper');
+    await kagit.locator('.ers-claim-issues.has-open').first().waitFor();
+    assert.equal(await kagit.locator('.ers-claim-issue').count(), 4, 'Dört kayıt işaretlenmeli (üçü bölümde, biri belgenin genelinde).');
+    assert.equal(await kagit.locator('.ers-claim-phrase.is-acik').count(), 3, 'Bölüme bağlanan üç ifadenin altı çizilmeli.');
+    assert.ok(await page.locator('.ers-outline .ers-flag.is-issue').count() >= 1, 'Anahat işaretli bölümü göstermeli.');
+
+    // Üzerine gelince kart açılır; Esc kapatır.
+    const ifade = kagit.locator('.ers-claim-phrase.is-acik').first();
+    await ifade.scrollIntoViewIfNeeded();
+    await ifade.hover();
+    await isaretKartiAcik(page, ifade, senaryo.ad);
+    await isaretKartiGoruntusu(page, cikti, `${senaryo.ad}-duzenle-kart`, ifade);
+    if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-duzenle.png` });
+    await page.keyboard.press('Escape');
+    await page.locator('.ers-issue-card').waitFor({ state: 'detached' });
+
+    // İşaretli ifadeyi düzenlemek kaydı kapatır: alt çizgi hemen kalkar, kayıt kaydedildikten sonra “Metin düzenlendi” olur.
+    await page.mouse.move(0, 0);
+    const duzenlenen = kagit.locator('.ers-claim-phrase.is-acik').filter({ hasText: 'yeni teslim tarihinin kesinleştiğini' });
+    await duzenlenen.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Teslim tarihi henüz sözleşmeye işlenmedi.');
+    await page.waitForFunction(() => document.querySelectorAll('.ers-paper .ers-claim-phrase.is-acik').length === 2, null, { timeout: 5000 });
+    await kagit.locator('.ers-claim-issue.is-duzenlendi').waitFor({ timeout: 15000 });
+
+    // İncele: açık kayıt onayı engeller; kart incelemede de açılır.
+    await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
+    const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
+    await ilerleme.waitFor();
+    for (let adim = 0; adim < 16; adim++) {
+      const [simdi, toplam] = [Number(await ilerleme.getAttribute('aria-valuenow')), Number(await ilerleme.getAttribute('aria-valuemax'))];
+      if (simdi === toplam) break;
+      await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).click();
+      await page.waitForFunction(([onceki]) => Number(document.querySelector('.ers-progress')?.getAttribute('aria-valuenow')) > onceki, [simdi]);
+    }
+    await page.locator('.ers-statement input[type="checkbox"]').check();
+    const onay = page.getByRole('button', { name: 'Raporu onayla', exact: true });
+    assert.equal(await onay.isDisabled(), true, 'Açık işaret varken onay düğmesi devre dışı olmalı.');
+    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '3 işaretli ifade için karar bekleniyor' }).waitFor();
+    await page.locator('.ers-review-item').filter({ has: page.locator('.ers-review-tag.is-issue') }).first().click();
+    const incelemeIfadesi = page.locator('.ers-review-text .ers-claim-phrase.is-acik').first();
+    await incelemeIfadesi.hover();
+    const kart = await isaretKartiAcik(page, incelemeIfadesi, `${senaryo.ad} inceleme`);
+    if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-incele-engel.png` });
+    await kart.getByRole('button', { name: 'İnceledim, kalsın' }).click();
+    await page.locator('.ers-review-text .ers-claim-phrase.is-korundu').first().waitFor();
+    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '2 işaretli ifade için karar bekleniyor' }).waitFor();
+    await page.mouse.move(0, 0);
+
+    // Kalan kararlar Düzenle aşamasındaki listeden klavyeyle verilir.
+    await page.getByRole('button', { name: /^3\. Düzenle/u }).click();
+    for (let kalan = 2; kalan > 0; kalan -= 1) {
+      const dugme = kagit.getByRole('button', { name: 'İnceledim, kalsın' }).first();
+      await dugme.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((beklenen) => document.querySelectorAll('.ers-paper .ers-claim-issue.is-acik').length === beklenen, kalan - 1);
+    }
+    assert.equal(await kagit.locator('.ers-claim-issues.has-open').count(), 0, 'Bütün işaretler için karar verilmeli.');
+    if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-kararlar.png` });
+
+    const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar);
+    const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
+    const xml = [...readZipEntries(readFileSync(hedef)).entries()].filter(([ad]) => ad.endsWith('.xml')).map(([, veri]) => veri.toString('utf8')).join('\n');
+    for (const iz of ['İnceledim', 'Karar bekliyor', 'doğrulanamadı', 'Modelin işaret ettiği', 'bütçe revizyonu onaylandı']) {
+      assert.equal(xml.includes(iz), false, `Word belgesi işaret izi taşımamalı: ${iz}`);
+    }
+    assert.match(xml, /Teslim tarihi henüz sözleşmeye işlenmedi\./u, 'Yöneticinin düzeltmesi belgede yer almalı.');
+  }, { agGecidi: await isaretliIddiaAgGecidi() });
 }

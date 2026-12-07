@@ -186,10 +186,10 @@ export function throwIfAbnormalFinishReason(finishReason) {
   }
 }
 
-export function finalizeReportWriterResponse({ text, finishReason = null, plan, evidencePackage, sourcePackage = null }) {
+export function finalizeReportWriterResponse({ text, finishReason = null, plan, evidencePackage, sourcePackage = null, flaggedClaims = null }) {
   throwIfAbnormalFinishReason(finishReason);
   try {
-    return parseReportDraft(text, { plan, evidencePackage, sourcePackage });
+    return parseReportDraft(text, { plan, evidencePackage, sourcePackage, ...(flaggedClaims ? { flaggedClaims } : {}) });
   } catch (error) {
     if (error instanceof ReportDraftError) {
       throw writerFailure(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, 'REPORT_DRAFT_INVALID', {
@@ -223,6 +223,8 @@ export function notifyReportProgress(observer, event) {
  * @param {string} [input.quality] - `otomatik` ya da `yuksek_kalite`.
  * @param {string[]} [input.kapaliBolumler] - Kullanıcının kapattığı isteğe bağlı bölümler.
  * @param {object|null} [input.yapi] - 4I-E2 rapor yapısı (`rapor-yapisi-1`); yazım yine tek model çağrısıdır.
+ * @param {boolean} [input.flagClaimIssues] - Stüdyo: iddia ekindeki tek tek kayıt hataları taslağı düşürmez; sonuçta
+ *   `sorunluIddialar` olarak döner. Varsayılan (kapalı) davranış 4I-B nitelendirmesiyle aynıdır.
  * @param {AbortSignal|null} [input.signal] - İstemci iptali.
  * @param {number} [input.revalidationTimeoutMs] - Gönderim öncesi ve üretim sonrası yetki doğrulaması için üst süre sınırı (ms).
  * @returns {Promise<{ draft: object, plan: object, meta: object }>} Doğrulanmış taslak ve içeriksiz üstveri.
@@ -239,6 +241,7 @@ export async function writeExecutiveReportDraft({
   editoryal = null,
   sourcePackage = null,
   yapi = null,
+  flagClaimIssues = false,
   signal = null,
   revalidationTimeoutMs = REPORT_WRITER_REVALIDATION_TIMEOUT_MS,
   now = () => performance.now(),
@@ -296,10 +299,15 @@ export async function writeExecutiveReportDraft({
   // Uzun süren yazım sırasında yetki ya da rıza değişmiş olabilir: geçersiz zaman aşımı girdisinde dahi varsayılan üst sınır korunur.
   await assertStillAuthorized(revalidate, signal, boundedRevalidationTimeoutMs);
   const identity = assessReportWriterModelIdentity(result);
-  const draft = finalizeReportWriterResponse({ text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot });
+  // Stüdyo yolu: iddia ekindeki tek tek kayıt hataları taslağı düşürmez, işaretlenir (yönetici kararı gerekir).
+  const flaggedClaims = flagClaimIssues ? [] : null;
+  const draft = finalizeReportWriterResponse({
+    text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot, flaggedClaims
+  });
   return Object.freeze({
     draft,
     plan: request.plan,
+    ...(flaggedClaims ? { sorunluIddialar: Object.freeze(flaggedClaims) } : {}),
     meta: Object.freeze({
       sozlesme: REPORT_WRITING_CONTRACT,
       istemSurumu: request.promptVersion,
@@ -317,7 +325,8 @@ export async function writeExecutiveReportDraft({
       sureMs: Math.max(0, now() - startedAt),
       bitisNedeni: result.finishReason ?? null,
       kullanim: result.usage ?? null,
-      uyariSayisi: draft.uyarilar.length
+      uyariSayisi: draft.uyarilar.length,
+      ...(flaggedClaims ? { sorunluIddiaSayisi: flaggedClaims.length } : {})
     })
   });
 }
