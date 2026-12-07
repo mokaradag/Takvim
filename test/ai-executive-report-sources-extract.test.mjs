@@ -104,7 +104,7 @@ test('PDF: karma çapraz başvuruda ek akış aynı sürümde geçerlidir ve dah
   original.write('%PDF-1.5', 'latin1');
   const originalXref = Number(/startxref\n(\d+)/u.exec(original.toString('latin1'))[1]);
   const entry = (offset) => `${String(offset).padStart(10, '0')} 00000 n \n`;
-  const font = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  const font = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [84 /S] >> >>';
   const compressedFont = `3 0 ${font}`;
   const fontStream = Buffer.from(`7 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length ${compressedFont.length} >>\nstream\n${compressedFont}\nendstream\nendobj\n`, 'latin1');
   const xrefStreamOffset = original.length + fontStream.length;
@@ -118,7 +118,7 @@ test('PDF: karma çapraz başvuruda ek akış aynı sürümde geçerlidir ve dah
     `xref\n3 1\n0000000000 00000 f \n7 2\n${entry(original.length)}${entry(xrefStreamOffset)}`
       + `trailer\n<< /Size 9 /Root 1 0 R /Prev ${originalXref} /XRefStm ${xrefStreamOffset} >>\nstartxref\n${hybridXref}\n%%EOF\n`, 'latin1'
   )]);
-  assert.equal(textOf(await extract(hybrid, 'pdf')), 'Tutar: 1234');
+  assert.equal(textOf(await extract(hybrid, 'pdf')), 'Sutar: 1234');
 
   const newFont = `3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [84 /B] >> >>\nendobj\n`;
   const updated = Buffer.concat([hybrid, Buffer.from(newFont
@@ -713,7 +713,9 @@ test('Word uzun hücrenin her bağımsız kanıtında sütun ve dengeli alıntı
   const lines = textOf(result).split('\n');
   assert.ok(lines.length > 2);
   assert.equal(JSON.parse(lines.pop().replace(/^Sütun 2=/u, '')), '850 TL');
-  assert.equal(lines.map((line) => JSON.parse(line.replace(/^Sütun 1=/u, ''))).join(''), long.trim());
+  const prefix = 'Sütun 1=';
+  assert.ok(lines.every((line) => line.startsWith(prefix)));
+  assert.equal(lines.map((line) => JSON.parse(line.slice(prefix.length))).join(''), long.trim());
 });
 
 test('Word boş normal metin formu varsayılanı kullanır ve hesap alanı kullanmaz', async () => {
@@ -927,5 +929,60 @@ test('Word etkin ve çözülemeyen koşullu üstü çizili tablo biçimini bildi
     const result = await extract(minimalDocx([table], { stylesXml }), 'docx');
     assert.match(textOf(result), /80 TL[\s\S]*120 TL/u);
     assert.equal(result.extraction.uyarilar.some(({ kod }) => kod === 'docx_kosullu_tablo_bicimi_islenmedi'), Boolean(enabled));
+  }
+});
+
+test('Office çıkarımı paket bildirimi, ilişki, çalışma kitabı ve bağlı stil köklerini doğrular', async () => {
+  const docx = minimalDocx([{ metin: 'Geçerli metin' }]);
+  const xlsx = minimalXlsx([{ ad: 'Ölçüm', satirlar: [[42]] }]);
+  for (const [buffer, type, part, root] of [
+    [docx, 'docx', '[Content_Types].xml', 'Types'],
+    [docx, 'docx', '_rels/.rels', 'Relationships'],
+    [docx, 'docx', 'word/styles.xml', 'w:styles'],
+    [xlsx, 'xlsx', 'xl/workbook.xml', 'workbook']
+  ]) {
+    const entries = [...readZipEntries(buffer)].map(([name, data]) => ({ name, data: name !== part ? data
+      : data.toString('utf8').replace('<' + root, '<' + root + 'Bozuk').replace('</' + root + '>', '</' + root + 'Bozuk>') }));
+    await rejects(extract(rawZip(entries), type), 'SOURCE_CORRUPT');
+  }
+  const noStyles = await extract(minimalDocx([{ metin: 'Stilsiz belge' }], { linkedStyles: false }), 'docx');
+  assert.equal(textOf(noStyles), 'Stilsiz belge');
+});
+
+test('Word uyumlulukta atlanan ve işlenen sarmalayıcıları ayırır', async () => {
+  const paragraph = (word) => '<w:p><w:r><w:t>' + word + '</w:t></w:r></w:p>';
+  const document = '<x:gecir xmlns:x="urn:ornek" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+    + ' mc:Ignorable="x" mc:ProcessContent="x:gecir"><x:atla>' + paragraph('Atlanan') + '</x:atla>'
+    + paragraph('İşlenen') + '</x:gecir>';
+  const result = await extract(minimalDocx([{ metin: 'Normal' }, document]), 'docx');
+  assert.equal(textOf(result), 'Normal\nİşlenen');
+});
+
+test('Word modern XML bağlamasında açık ve örtük zengin metnin kayıtlı sonucunu bildirir', async () => {
+  for (const [binding, type, warned] of [
+    ['', '<w:richText/>', false], ['<w:dataBinding w:xpath="/deger"/>', '<w:richText/>', false],
+    ...['', '<w:richText/>', '<w:text/>'].map((type) => [
+      '<w15:dataBinding xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" w15:xpath="/deger"/>', type, true
+    ])
+  ]) {
+    const word = '<w:p><w:sdt><w:sdtPr>' + binding + type + '</w:sdtPr>'
+      + '<w:sdtContent><w:r><w:t>Kayıtlı tutar</w:t></w:r></w:sdtContent></w:sdt></w:p>';
+    const result = await extract(minimalDocx([word]), 'docx');
+    assert.equal(textOf(result), 'Kayıtlı tutar');
+    assert.deepEqual(result.extraction.uyarilar, warned ? [{ kod: 'docx_alan_onbellek' }] : []);
+  }
+});
+
+test('Word çözülemeyen koşullu üst simgeyi bildirir ve doğrudan taban çizgisini korur', async () => {
+  const stylesXml = '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+    + '<w:style w:type="table" w:styleId="Ölçüm"><w:tblStylePr w:type="firstRow"><w:rPr>'
+    + '<w:vertAlign w:val="superscript"/></w:rPr></w:tblStylePr></w:style></w:styles>';
+  for (const flag of [0, 1]) {
+    const row = '<w:tr><w:tc><w:p><w:r><w:rPr><w:vertAlign w:val="baseline"/></w:rPr>'
+      + '<w:t>10</w:t></w:r><w:r><w:t>6</w:t></w:r></w:p></w:tc></w:tr>';
+    const table = '<w:tbl><w:tblPr><w:tblStyle w:val="Ölçüm"/><w:tblLook w:firstRow="' + flag + '"/></w:tblPr>' + row.repeat(2) + '</w:tbl>';
+    const result = await extract(minimalDocx([table], { stylesXml }), 'docx');
+    assert.equal(textOf(result), '106\n106');
+    assert.deepEqual(result.extraction.uyarilar, flag ? [{ kod: 'docx_kosullu_tablo_bicimi_islenmedi' }] : []);
   }
 });

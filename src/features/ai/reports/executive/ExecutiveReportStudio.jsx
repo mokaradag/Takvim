@@ -185,6 +185,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     ? { ...EMPTY_STUDIO_SOURCES, oturum: rememberedSource.oturum } : EMPTY_STUDIO_SOURCES);
   const [showInterruptedUpload, setShowInterruptedUpload] = useState(() => owner !== null && interruptedSourceUpload === owner);
   const sourcesRef = useRef(sources);
+  const sourcesOpen = useRef(false);
+  sourcesOpen.current = options.data?.kaynaklar?.durum === 'acik';
   const submittedSourceNote = useRef(null);
   const acceptedSourceNote = useRef(null);
   const sourceSelectionEpoch = useRef(0);
@@ -306,6 +308,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       }
     }
     changeSources({ ...EMPTY_STUDIO_SOURCES, ekBilgi: sourcesRef.current.ekBilgi });
+    sourcesOpen.current = false;
     setOptions((current) => ({ ...current, data: current.data && { ...current.data, kaynaklar: { durum: 'kapali' } } }));
   }, [changeSources, markInvalid]);
 
@@ -691,7 +694,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const guard = (event) => {
       const currentSources = sourcesRef.current;
       const note = studioSourceRequest(currentSources)?.ekBilgi;
-      const unsubmittedNote = (note && note !== submittedSourceNote.current?.note) || studioSourceNoteError(currentSources.ekBilgi);
+      const unsubmittedNote = sourcesOpen.current
+        && ((note && note !== submittedSourceNote.current?.note) || studioSourceNoteError(currentSources.ekBilgi));
       if (!generationRef.current && !currentSources.yukleniyor && !saveStateRef.current.pending && !saveStateRef.current.saving && !unsubmittedNote) return undefined;
       event.preventDefault();
       event.returnValue = '';
@@ -731,6 +735,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
           ? previousSave.conflictVersion : (previousSave.conflictVersion ?? current.surum);
         if (current.surum === checked.taslak.surum) uncertainSave.current = unconfirmed;
         setSaveState({ ...previousSave, saving: false, pending: true, conflictVersion });
+        if (conflictVersion === null) saveTimer.current = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
       }
       if (adopted && resume && !sourcesRef.current.yukleniyor) {
         setStage(checked.taslak.durum === 'onaylandi' && !pendingDocument ? 'indir' : 'duzenle');
@@ -739,7 +744,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     }
     const failure = !signal?.aborted && !checked.ok ? invalidFromFailure(checked) : null;
     markInvalid(failure ?? { kind: 'recheck', message: 'Önceki taslak doğrulanamadı. Yeniden deneyin.' });
-  }, [adoptDraft, markInvalid, owner, ownerRef, setSaveState]);
+  }, [adoptDraft, flushSave, markInvalid, owner, ownerRef, setSaveState]);
 
   const generate = useCallback(async () => {
     const check = preflightStudioConfig(config, { now: new Date(now) });

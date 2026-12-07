@@ -71,7 +71,7 @@ export const REPORT_SOURCE_WARNINGS = Object.freeze({
   xlsx_uyumluluk_icerigi_islenmedi: () => 'Excel uyumluluk içeriği için desteklenen bir seçenek bulunamadı.',
   xlsx_gizli_satirlar_islandi: () => 'Excel görünümünde gizlenen satırlardaki dolu hücreler de okundu.',
   xlsx_gizli_sutunlar_islandi: () => 'Excel görünümünde gizlenen sütunlardaki dolu hücreler de okundu.',
-  docx_kosullu_tablo_bicimi_islenmedi: () => 'Word tablolarındaki bazı koşullu üstü çizili biçimler çözülemedi. Etkilenen değerler güncel kabul edilmeden önce belgeden doğrulanmalıdır.',
+  docx_kosullu_tablo_bicimi_islenmedi: () => 'Word tablolarındaki bazı koşullu üstü çizili ve üst/alt simge biçimleri çözülemedi. Etkilenen değerler güncel kabul edilmeden önce belgeden doğrulanmalıdır.',
   docx_denklem_islenmedi: () => 'Word denklem içeriği işlenmedi.',
   docx_uyumluluk_icerigi_islenmedi: () => 'Word uyumluluk içeriği için desteklenen bir seçenek bulunamadı.',
   docx_liste_numarasi_islenmedi: () => 'Bazı Word listelerindeki özgün numaralar okunamadı. Maddeler işaretle gösterildi.',
@@ -626,7 +626,7 @@ export function validateReportSourcePackage(pkg) {
     });
   });
   if (!Array.isArray(pkg.parcalar) || !pkg.parcalar.length) throw new ReportSourceContractError('PARCA', '$.parcalar');
-  let documentChunkChars = 0;
+  const documentChunkUsage = new Map();
   let noteChunkChars = 0;
   const covered = new Set();
   const chunks = pkg.parcalar.map((chunk, index) => {
@@ -639,7 +639,15 @@ export function validateReportSourcePackage(pkg) {
       throw new ReportSourceContractError('METIN', `${path}.metin`);
     }
     if (chunk.kaynak === REPORT_SOURCE_NOTE_ID) noteChunkChars += codePoints(chunk.metin);
-    else documentChunkChars += codePoints(chunk.metin);
+    else {
+      const usage = documentChunkUsage.get(chunk.kaynak) ?? { chars: 0, separators: 0 };
+      usage.chars += codePoints(chunk.metin);
+      // Yalnız birleştirilebilen metin konumlarına üretici iki satır sonu ekleyebilir.
+      if (chunk.konum?.tur === 'sayfa' || (chunk.konum?.tur === 'bolum' && chunk.konum.baslik === null)) {
+        usage.separators += chunk.metin.match(/\n\n/gu)?.length ?? 0;
+      }
+      documentChunkUsage.set(chunk.kaynak, usage);
+    }
     covered.add(chunk.kaynak);
     return Object.freeze({
       kimlik: chunk.kimlik, kaynak: chunk.kaynak, icerik: chunk.icerik,
@@ -647,10 +655,11 @@ export function validateReportSourcePackage(pkg) {
     });
   });
   if (covered.size !== sourceTypes.size) throw new ReportSourceContractError('PARCA', '$.parcalar');
-  // Bölme ve birleştirme yalnızca paragraf ayırıcısı ekler ya da düşürür; parçaların toplamı beyan edilen metni
-  // bölüm başına iki ayırıcı karakterden fazla aşamaz.
-  const separatorAllowance = 2 * REPORT_SOURCE_LIMITS.maxSectionsPerDocument * REPORT_SOURCE_LIMITS.maxDocuments;
-  if (noteChunkChars > noteChars || documentChunkChars > documentChars + separatorAllowance) {
+  const exceedsDocumentBudget = sources.some((source) => {
+    const usage = documentChunkUsage.get(source.kimlik);
+    return usage && usage.chars - 2 * Math.min(usage.separators, REPORT_SOURCE_LIMITS.maxSectionsPerDocument - 1) > source.karakter;
+  });
+  if (noteChunkChars > noteChars || exceedsDocumentBudget) {
     throw new ReportSourceContractError('SINIR', '$');
   }
   const declaredChars = documentChars + noteChars;

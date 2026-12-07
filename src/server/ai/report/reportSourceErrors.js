@@ -1,4 +1,5 @@
 import 'server-only';
+import { standardPdfEncoding, standardPdfSymbolGlyph } from './reportSourcePdfFontMetrics.js';
 import { REPORT_SOURCE_LIMITS, REPORT_SOURCE_TEXT_FORBIDDEN_CHARS, splitReportSourceText } from '../../../domain/ai/report/reportSources.js';
 import { ServerPersistenceError } from '../../errors.js';
 
@@ -156,11 +157,18 @@ export function renderSourceRuns(runs) {
 }
 
 export function renderSourceSymbolFont(text, font, onUnknown) {
-  if (!/^wingdings(?:\s*[23])?$/iu.test(font?.trim() ?? '')) return text;
-  const second = /^wingdings\s*2$/iu.test(font.trim());
-  const first = /^wingdings$/iu.test(font.trim());
+  const name = font?.trim() ?? '';
+  const symbol = /^symbol$/iu.test(name);
+  if (!symbol && !/^wingdings(?:\s*[23])?$/iu.test(name)) return text;
+  const second = /^wingdings\s*2$/iu.test(name);
+  const first = /^wingdings$/iu.test(name);
+  const glyphs = symbol ? standardPdfEncoding('SymbolEncoding') : null;
   return text.replace(/[\x21-\x7e\u00a1-\u00ff\uF021-\uF0FF]/gu, (character) => {
     const code = character.charCodeAt(0) & 0xff;
+    if (symbol) {
+      const mapped = standardPdfSymbolGlyph(glyphs[code - 0x20], false);
+      if (mapped) return ({ '∆': 'Δ', 'µ': 'μ', 'Ω': 'Ω' })[mapped] ?? mapped;
+    }
     if (second && code === 80) return '✓';
     if (second && code === 79) return '✗';
     if (first && code === 252) return '✓';

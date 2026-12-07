@@ -170,7 +170,7 @@ export function minimalPdf(pages, { fonts = null, forms = {}, trailerExtra = '',
   const pageIds = pages.map((page) => {
     const content = page.akis ?? (page.gorsel ? 'q 100 0 0 100 0 0 cm /Im1 Do Q' : `BT /F1 12 Tf 72 720 Td ${pdfLiteral(page.metin)} Tj ET`);
     const contentId = add({ stream: Buffer.from(content, 'latin1'), dict: page.akisSozlugu ?? '' });
-    return add(`<< /Type /Page /Parent ${pagesRoot} 0 R /MediaBox [0 0 612 792] /Contents ${contentId} 0 R /Resources << /Font << ${Object.entries(fontEntries).map(([name, ref]) => `/${name} ${ref}`).join(' ')} >> /XObject << ${xObjects} >> ${page.kaynaklar ?? ''} >>${page.ek ?? ''} >>`);
+    return add(`<< /Type /Page /Parent ${pagesRoot} 0 R /MediaBox ${page.mediaBox ?? "[0 0 612 792]"} /Contents ${contentId} 0 R /Resources << /Font << ${Object.entries(fontEntries).map(([name, ref]) => `/${name} ${ref}`).join(' ')} >> /XObject << ${xObjects} >> ${page.kaynaklar ?? ''} >>${page.ek ?? ''} >>`);
   });
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesRoot} 0 R ${catalogExtra} >>`;
   objects[pagesRoot - 1] = `<< /Type /Pages /Kids [${pageIds.map((pageId) => `${pageId} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;

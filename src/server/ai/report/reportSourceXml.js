@@ -41,7 +41,7 @@ export function attribute(node, local, namespaces = null) {
  * XML parçasını olay işleyicilerle akışlı okur.
  *
  * @param {Buffer} buffer - UTF-8 ya da bayt sırası işaretli UTF-16 XML.
- * @param {{ open?: Function, close?: Function, text?: Function }} handlers - `open(node)`, `close(node)`, `text(value)`.
+ * @param {{ root?: Function, open?: Function, close?: Function, text?: Function }} handlers - Kök denetimi ve XML olayları.
  * @param {() => void} checkpoint - Süre ve iptal denetimi.
  */
 export async function parseSourceXml(buffer, handlers, checkpoint) {
@@ -56,8 +56,16 @@ export async function parseSourceXml(buffer, handlers, checkpoint) {
   const parser = new SaxesParser({ xmlns: true });
   parser.on('error', () => { throw corrupt(); });
   parser.on('doctype', () => { throw corrupt(); });
-  if (handlers.open) parser.on('opentag', handlers.open);
-  if (handlers.close) parser.on('closetag', handlers.close);
+  let depth = 0;
+  parser.on('opentag', (node) => {
+    depth += 1;
+    if (depth === 1 && handlers.root && !handlers.root(node)) throw corrupt();
+    handlers.open?.(node, depth);
+  });
+  parser.on('closetag', (node) => {
+    handlers.close?.(node, depth);
+    depth -= 1;
+  });
   if (handlers.text) {
     parser.on('text', handlers.text);
     parser.on('cdata', handlers.text);
@@ -85,8 +93,9 @@ export async function readContentTypes(buffer, checkpoint) {
   const overrides = new Map();
   const defaults = new Map();
   await parseSourceXml(buffer, {
-    open(node) {
-      if (node.uri !== OOXML_NS.CT || !['Override', 'Default'].includes(node.local)) return;
+    root: (node) => node.uri === OOXML_NS.CT && node.local === 'Types',
+    open(node, depth) {
+      if (depth !== 2 || node.uri !== OOXML_NS.CT || !['Override', 'Default'].includes(node.local)) return;
       const part = node.local === 'Override';
       const entries = part ? overrides : defaults;
       const key = (part ? attribute(node, 'PartName')?.replace(/^\/+/u, '') : attribute(node, 'Extension'))?.toLowerCase();
@@ -102,8 +111,9 @@ export async function readContentTypes(buffer, checkpoint) {
 export async function readRelationships(buffer, checkpoint) {
   const relations = new Map();
   await parseSourceXml(buffer, {
-    open(node) {
-      if (node.uri !== OOXML_NS.PR || node.local !== 'Relationship') return;
+    root: (node) => node.uri === OOXML_NS.PR && node.local === 'Relationships',
+    open(node, depth) {
+      if (depth !== 2 || node.uri !== OOXML_NS.PR || node.local !== 'Relationship') return;
       const id = attribute(node, 'Id');
       if (!id) return;
       if (relations.has(id)) throw corrupt();

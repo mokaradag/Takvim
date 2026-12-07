@@ -1150,6 +1150,7 @@ class PdfFont {
       const embeddedSymbol = !symbolic && !declared && Number.isInteger(flags) && Boolean(flags & 4)
         && ['FontFile', 'FontFile2', 'FontFile3'].some((key) => descriptor.has(key));
       this.table = embeddedSymbol ? [] : baseEncoding(encodingName);
+      this.blankSpace = !descriptor && !encodingDict?.has('Differences') && this.table[0x20] === ' ';
       this.unsupportedMapping = embeddedSymbol;
       const missingWidth = doc.resolve(descriptor?.get('MissingWidth'));
       if (Number.isFinite(missingWidth) && missingWidth >= 0) this.defaultWidth = missingWidth;
@@ -1212,7 +1213,8 @@ class PdfFont {
         width: Number.isFinite(width) ? width * (this.widthScale ?? 1) : this.defaultWidth,
         originX: this.vertical ? (Number.isFinite(originX) ? originX : Number.isFinite(horizontalWidth) ? horizontalWidth / 2 : this.defaultOriginX) : 0,
         originY: this.vertical ? (Number.isFinite(originY) ? originY : this.defaultOriginY) : 0,
-        spaceCode: length === 1 && code === 0x20
+        spaceCode: length === 1 && code === 0x20,
+        blank: this.blankSpace && length === 1 && code === 0x20 && text === ' '
       };
     }
   }
@@ -1425,7 +1427,7 @@ function skipInlineImage(lexer, doc, resources) {
 function visibleLayers(doc, catalog) {
   const properties = doc.dict(catalog.get('OCProperties'));
   const defaults = doc.dict(properties?.get('D'));
-  const base = nameOf(defaults?.get('BaseState'));
+  const base = defaults?.has('BaseState') ? nameOf(doc.resolve(defaults.get('BaseState'))) : 'ON';
   const changes = new Map();
   for (const [key, visible] of [['ON', true], ['OFF', false]]) {
     const values = doc.resolve(defaults?.get(key));
@@ -1455,7 +1457,7 @@ function visibleLayers(doc, catalog) {
   return (value) => {
     const layer = doc.dict(value);
     if (nameOf(layer?.get('Type')) !== 'OCG' || !defaults || uncertainView || viewLayers.has(layer)) return null;
-    return changes.get(layer) ?? (base === 'Unchanged' ? null : base !== 'OFF');
+    return changes.get(layer) ?? (base === 'ON' ? true : base === 'OFF' ? false : null);
   };
 }
 
@@ -1513,6 +1515,7 @@ class PageReader {
     this.inlineUnsupported = false;
     this.textEnd = null;
     this.previousDraw = null;
+    this.textRevision = 0;
     this.layerUncertain = false;
     this.partial = false;
     this.overflow = null;
@@ -1546,6 +1549,7 @@ class PageReader {
   }
 
   appendScript(text, script) {
+    this.textRevision += 1;
     if (this.pendingScript?.kind !== script) {
       this.flushScript();
       this.pendingScript = { kind: script, parts: [], length: 0 };
@@ -1557,6 +1561,7 @@ class PageReader {
 
   append(text) {
     if (!text) return;
+    this.textRevision += 1;
     this.lastCharacter = text.at(-1);
     let end = text.length;
     while (end > 0 && /\s/u.test(text[end - 1])) end -= 1;
@@ -1636,6 +1641,10 @@ class PageReader {
     let polygon = [];
     let curved = false;
     let pathBounds = null;
+    let pathStart = null;
+    let pathDirection = null;
+    let pathStroke = false;
+    let pathFill = false;
     let clipOnPaint = null;
     let clipMatrix = null;
     let textClip = false;
@@ -1648,6 +1657,15 @@ class PageReader {
       if (point.some((value) => !Number.isFinite(value))) {
         curved = true;
         return;
+      }
+      if (!pathStart) pathStart = point;
+      else if (!pathFill || !pathStroke) {
+        const delta = [point[0] - pathStart[0], point[1] - pathStart[1]];
+        if (delta[0] || delta[1]) {
+          pathStroke = true;
+          if (!pathDirection) pathDirection = delta;
+          else pathFill ||= pathDirection[0] * delta[1] !== pathDirection[1] * delta[0];
+        }
       }
       if (!pathBounds) pathBounds = [...point, ...point];
       else {
@@ -1676,13 +1694,14 @@ class PageReader {
       const determinant = a * d - b * c;
       const hiddenLayer = marked.some((entry) => entry.hidden);
       const hasGeometry = Boolean(size && horizontalScale && determinant && Number.isFinite(determinant));
-      if (!font?.type3 && !hiddenLayer && hasGeometry && renderMode >= 4 && renderMode <= 7) textClip = true;
+      const canClipText = !font?.type3 && !hiddenLayer && hasGeometry && renderMode >= 4 && renderMode <= 7;
       const paintMode = font?.type3 && renderMode !== 3 ? 0 : renderMode % 4;
       const visiblePaint = (paintMode !== 1 && paintMode !== 3 && fillAlpha > 0)
         || (paintMode !== 0 && paintMode !== 3 && strokeAlpha > 0);
       const hidden = hiddenLayer || !visiblePaint || unknownClip || !hasGeometry;
       const actual = activeReplacement();
       if (!font) {
+        textClip ||= canClipText;
         if (actual) actual.incomplete = true;
         else if (!hidden) this.append('�');
         return;
@@ -1698,35 +1717,16 @@ class PageReader {
       if (!hiddenLayer && unknownClip && visiblePaint) this.clipUnsupported = true;
       const reversed = !actual && marked.some((entry) => entry.reversed);
       const drawn = this.previousDraw;
-      const sameDraw = drawn && clips === drawn.clips && font === drawn.font && size === drawn.size && rise === drawn.rise && actual === drawn.actual
+      const samePosition = drawn && font === drawn.font && size === drawn.size && rise === drawn.rise && actual === drawn.actual
         && a === drawn.a && b === drawn.b && c === drawn.c && d === drawn.d && horizontalScale === drawn.horizontalScale
         && characterSpace === drawn.characterSpace && wordSpace === drawn.wordSpace
         && Math.abs(x - drawn.x) <= 0.25 && Math.abs(y - drawn.y) <= 0.25 && bytes.equals(drawn.bytes);
-      const previous = this.textEnd;
-      let visible = null;
-      let lastEnd = null;
-      let advance = 0;
-      let script = null;
-      let clippedGap = false;
-      const scriptedText = [];
-      const advanceFor = (glyph) => ((glyph.width / 1000) * size + characterSpace + (glyph.spaceCode ? wordSpace : 0)) * (vertical ? 1 : horizontalScale);
-      let glyphCount = 0;
-      for (const glyph of font.decode(bytes)) {
-        if ((glyphCount++ & 0x0fff) === 0) this.state.checkpoint();
-        const step = advanceFor(glyph);
-        const baseX = x + advance * axisX;
-        const baseY = y + advance * axisY;
-        advance += step;
-        if (sameDraw || actual?.text === '') continue;
-        if (hidden) {
-          if (actual) actual.incomplete = true;
-          continue;
-        }
+      const clippingAt = (glyph, baseX, baseY, step, currentClips) => {
         const inkOriginX = baseX - glyph.originX * size * a / 1000 + (rise - glyph.originY * size / 1000) * c;
         const inkOriginY = baseY - glyph.originX * size * b / 1000 + (rise - glyph.originY * size / 1000) * d;
         let clipped = false;
         let uncertain = false;
-        for (const clip of clips) {
+        for (const clip of currentClips) {
           const origin = clipPoint(inkOriginX, inkOriginY, clip);
           const end = clipPoint(inkOriginX + step * axisX, inkOriginY + step * axisY, clip);
           const originOutside = outsideClip(...origin, clip);
@@ -1736,9 +1736,66 @@ class PageReader {
             if (!uncertain) break;
           } else if (outsideClip(...end, clip)) uncertain = true;
         }
+        return { clipped, uncertain };
+      };
+      const advanceFor = (glyph) => ((glyph.width / 1000) * size + characterSpace + (glyph.spaceCode ? wordSpace : 0)) * (vertical ? 1 : horizontalScale);
+      let sameDraw = samePosition && clips === drawn.clips && x === drawn.x && y === drawn.y;
+      if (!sameDraw && samePosition && !hidden && !actual && reversed === drawn.reversed) {
+        let grows = false;
+        let shrinks = false;
+        let offset = 0;
+        let checked = 0;
+        for (const glyph of font.decode(bytes)) {
+          if ((checked++ & 0x0fff) === 0) this.state.checkpoint();
+          const step = advanceFor(glyph);
+          const { clipped: earlier } = clippingAt(glyph, drawn.x + offset * axisX, drawn.y + offset * axisY, step, drawn.clips);
+          const { clipped: later } = clippingAt(glyph, x + offset * axisX, y + offset * axisY, step, clips);
+          grows ||= earlier && !later;
+          shrinks ||= !earlier && later;
+          if (grows && shrinks) break;
+          offset += step;
+        }
+        sameDraw = !grows;
+        if (grows && !shrinks && drawn.before && drawn.revision === this.textRevision) {
+          // Daha geniş yeniden çizim, önceki eksik metnin yerini aynı sırada alır.
+          const { parts, partsLength, trailing, trailingLength, lastCharacter, pendingChars, textEnd } = drawn.before;
+          parts.length = partsLength;
+          trailing.length = trailingLength;
+          Object.assign(this, { parts, trailing, trailingLength: drawn.before.trailingChars, lastCharacter, pendingChars, textEnd,
+            pendingScript: null, overflow: null });
+          if (drawn.lineKey !== null) this.linesSeen.delete(drawn.lineKey);
+        }
+      }
+      const previous = this.textEnd;
+      const before = !sameDraw && !hidden && !actual && !this.pendingScript && !this.overflow && clips.length
+        ? { parts: this.parts, partsLength: this.parts.length, trailing: this.trailing, trailingLength: this.trailing.length,
+          trailingChars: this.trailingLength, lastCharacter: this.lastCharacter, pendingChars: this.pendingChars, textEnd: previous }
+        : null;
+      let hadClippedGlyph = false;
+      let visible = null;
+      let lastEnd = null;
+      let advance = 0;
+      let script = null;
+      let clippedGap = false;
+      const scriptedText = [];
+      let glyphCount = 0;
+      for (const glyph of font.decode(bytes)) {
+        if ((glyphCount++ & 0x0fff) === 0) this.state.checkpoint();
+        textClip ||= canClipText && !glyph.blank;
+        const step = advanceFor(glyph);
+        const baseX = x + advance * axisX;
+        const baseY = y + advance * axisY;
+        advance += step;
+        if (sameDraw || actual?.text === '') continue;
+        if (hidden) {
+          if (actual) actual.incomplete = true;
+          continue;
+        }
+        const { clipped, uncertain } = clippingAt(glyph, baseX, baseY, step, clips);
         if (uncertain && hasRenderableReportText(actual?.text ?? glyph.text)) this.partial = true;
         if (actual && (clipped || uncertain)) actual.incomplete = true;
         if (clipped) {
+          hadClippedGlyph = true;
           clippedGap ||= Boolean(lastEnd);
           continue;
         }
@@ -1830,11 +1887,16 @@ class PageReader {
       const axis = vertical ? 2 : 0;
       matrix = [matrix[0], matrix[1], matrix[2], matrix[3], matrix[4] + advance * matrix[axis], matrix[5] + advance * matrix[axis + 1]];
       if (lastEnd) {
-        this.previousDraw = { font, size, rise, a, b, c, d, x, y, bytes, actual, horizontalScale, clips, characterSpace, wordSpace };
+        let lineKey = null;
         if (!vertical && Math.abs(alongY) < 0.01 && this.linesSeen.size < REPORT_SOURCE_LIMITS.maxExtractedChars) {
           const key = Math.round(visible.baseY * 2);
-          if (!this.linesSeen.has(key)) this.linesSeen.set(key, visible.x);
+          if (!this.linesSeen.has(key)) {
+            this.linesSeen.set(key, visible.x);
+            lineKey = key;
+          }
         }
+        this.previousDraw = { font, size, rise, a, b, c, d, x, y, bytes, actual, horizontalScale, clips, characterSpace, wordSpace,
+          reversed, before: hadClippedGlyph ? before : null, revision: this.textRevision, lineKey };
         this.textEnd = { ...lastEnd, startX: visible.x, startY: visible.y, baseRise: visible.baseRise,
           baseSize: visible.baseSize, baseHeight: visible.baseHeight, baseX: visible.baseX, baseY: visible.baseY,
           alongX, alongY, vertical, actual: Boolean(actual), uncertainAdvances: font.uncertainAdvances };
@@ -2041,6 +2103,7 @@ class PageReader {
           if (operands.length === 4 && operands.every(Number.isFinite)) {
             const [x, y, width, height] = operands;
             closePolygon();
+            pathStart = pathDirection = null;
             const bounds = rectangleOf([x, y, x + width, y + height]);
             if (!pathDrawn) pathRectangle = bounds;
             else pathRectangle = null;
@@ -2050,10 +2113,14 @@ class PageReader {
             pathPoint(x + width, y);
             pathPoint(x, y + height);
             pathPoint(x + width, y + height);
+            pathStart = pathDirection = null;
           }
           break;
         case 'm': case 'l':
-          if (token.v === 'm') closePolygon();
+          if (token.v === 'm') {
+            closePolygon();
+            pathStart = pathDirection = null;
+          }
           if (operands.length === 2 && operands.every(Number.isFinite)) {
             pathPoint(...operands);
             if (polygon.length < 6) polygon.push(operands.slice());
@@ -2083,7 +2150,7 @@ class PageReader {
           if (pathDrawn && token.v !== 'n' && !background && visibleLayer) this.state.vectorGraphics = true;
           const actual = activeReplacement();
           if (actual && pathBounds && !clipOnPaint && (isFill || isStroke)) {
-            const visible = !unknownClip && visibleLayer && ((isFill && fillAlpha > 0) || (isStroke && strokeAlpha > 0))
+            const visible = !unknownClip && visibleLayer && ((isFill && pathFill && fillAlpha > 0) || (isStroke && pathStroke && strokeAlpha > 0))
               && clips.every((clip) => (!clip.regions || clip.regions.length === 1)
                 && [pathBounds[0], pathBounds[2]].every((x) => [pathBounds[1], pathBounds[3]]
                   .every((y) => !outsideClip(...clipPoint(x, y, clip), clip))));
@@ -2111,6 +2178,8 @@ class PageReader {
           polygon = [];
           curved = false;
           pathBounds = null;
+          pathStart = pathDirection = null;
+          pathStroke = pathFill = false;
           clipMatrix = null;
           break;
         }
@@ -2183,8 +2252,8 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
     visited.add(node);
     const attributes = {
       resources: doc.dict(node.get('Resources')) ?? inherited.resources,
-      media: rectangleOf(doc.resolve(node.get('MediaBox')), inherited.media),
-      crop: rectangleOf(doc.resolve(node.get('CropBox')), inherited.crop)
+      media: rectangleOf(resolveCoordinates(doc, node.get('MediaBox'), 4), inherited.media),
+      crop: rectangleOf(resolveCoordinates(doc, node.get('CropBox'), 4), inherited.crop)
     };
     const type = nameOf(doc.resolve(node.get('Type')));
     if (type === 'Pages') {

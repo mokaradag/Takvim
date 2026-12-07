@@ -584,8 +584,9 @@ Zorunlu kurallar:
 - **Yalıtım:** dosya yalnızca isteyen kullanıcının yetkili rapor oturumuna bağlıdır (Sicil + oturum + rapor kimliği);
   başka kullanıcıya, rapora ya da sohbete geçemez.
 - **Sınırlar:** dosya boyutu (öneri 10 MiB), tür (uzantı + imza baytı + MIME birlikte), ayrıştırıcı açılım oranı
-  ve toplam açılmış boyut (zip bombası), sayfa/sayfa sayısı, hücre sayısı, işlem süresi; ayrıştırma ayrı işçi iş
-  parçacığında ya da alt süreçte, bellek ve süre sınırıyla.
+  ve toplam açılmış boyut (zip bombası), sayfa/sayfa sayısı, hücre sayısı ve işlem süresi denetlenir.
+  4I-E1 ayrıştırmayı süreç içinde, parça bazında süre ve iptal denetimiyle yapar. Ayrı işçi iş parçacığı veya
+  alt süreçte bellek ve süre yalıtımı, E2/E3 için yol haritasındaki ölçüm ve değerlendirmeye bağlıdır.
 - **Güvenilmez içerik:** çıkarılan metin veridir, talimat değildir (gizli/beyaz yazı, açıklama, alan kodu dâhil);
   makro, gömülü nesne, dış bağlantı yürütülmez ya da izlenmez.
 - **Kalıcılık yok:** kalıcı dizinleme ya da gömme (embedding) saklama yok; içerik günlüğe yazılmaz.

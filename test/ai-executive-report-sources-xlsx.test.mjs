@@ -52,7 +52,7 @@ test('Excel yerel ayarı bilimsel sayıyı tarihe çevirmeden gerçek ay ve saat
     [0, 'dd/mm/yyyy'], [0, 'hh:mm'], [60, 'dd/mm/yyyy']
   ]));
   assert.equal(textOf(result), 'Satır 1: A=1.234 | B=1.234 | C=Oca 09 | D=0 | E=00:00 | F=29.02.1900');
-  assert.deepEqual(warningCodes(result), ['xlsx_tarih_bicimlenemedi']);
+  assert.deepEqual(warningCodes(result), ['xlsx_tarih_bicimlenemedi', 'xlsx_gosterim_hassasiyeti']);
 });
 
 test('Excel kaynak konumu özgün boşlukları ve büyük X içeren tanımlayıcıları korur', async () => {
@@ -197,9 +197,11 @@ test('Excel metin bütçesini yalnız yazılan biçimi ve ayraçları kullanarak
   const note = 'a'.repeat(3992) + 'ğ';
   const create = (text) => minimalXlsx([{ ad: 'Bütçe', satirlar: [[text, 850]] }]);
   const expected = await extract(create(note));
-  const result = await extract(create(note.normalize('NFD')), { ...remaining, chars: expected.usage.chars });
+  const chars = expected.extraction.bolumler.reduce((count, { metin }) => count + [...metin].length, 0);
+  assert.equal(expected.usage.chars, chars);
+  const result = await extract(create(note.normalize('NFD')), { ...remaining, chars });
   assert.equal(textOf(result), textOf(expected));
-  await assert.rejects(extract(create(note), { ...remaining, chars: expected.usage.chars - 1 }), { code: 'SOURCE_TEXT_LIMIT' });
+  await assert.rejects(extract(create(note), { ...remaining, chars: chars - 1 }), { code: 'SOURCE_TEXT_LIMIT', details: { karakter: chars, kalan: chars - 1, enAz: true } });
 });
 
 test('Excel hücre sayısı dolu boşlukları da kapsar ve hücre devamı özgün adresi korur', async () => {
@@ -209,7 +211,10 @@ test('Excel hücre sayısı dolu boşlukları da kapsar ve hücre devamı özgü
   await assert.rejects(extract(book, { ...remaining, cells: 1 }), { code: 'SOURCE_CELL_LIMIT' });
   assert.equal((await extract(book)).usage.cells, 2);
   const long = await extract(minimalXlsx([{ ad: 'Durum', satirlar: [[250, 'a'.repeat(4500), 350]] }]));
-  assert.ok(long.extraction.bolumler.some(({ metin, konum }) => metin.startsWith('Satır 1: B=') && konum.aralik === 'B1'));
+  const fragments = long.extraction.bolumler.filter(({ konum }) => ['B1', 'B1:C1'].includes(konum.aralik));
+  const prefix = 'Satır 1: B=';
+  assert.ok(fragments.length > 1 && fragments.every(({ metin }) => metin.startsWith(prefix)));
+  assert.equal(fragments.map(({ metin }) => metin.split('\n')[0].slice(prefix.length)).join(''), 'a'.repeat(4500));
   assert.ok(long.extraction.bolumler.every(({ metin }) => [...metin].length <= 4000));
 });
 
@@ -261,6 +266,7 @@ test('Excel uzun hücrenin her devamında alıntıyı ve adresi korur', async ()
   const lines = textOf(result).split('\n');
   assert.equal(lines.pop(), 'Satır 1: B=850');
   assert.ok(lines.length > 1);
+  assert.ok(lines.every((line) => line.startsWith('Satır 1: A=')));
   assert.equal(lines.map((line) => JSON.parse(line.slice('Satır 1: A='.length))).join(''), original);
   assert.ok(result.extraction.bolumler.slice(0, -1).every(({ konum }) => konum.aralik === 'A1'));
 });
@@ -268,7 +274,9 @@ test('Excel uzun hücrenin her devamında alıntıyı ve adresi korur', async ()
 test('Excel uzun hücrede yalnız boşluktan oluşan devamı tırnak içinde korur', async () => {
   const original = 'A|' + ' '.repeat(9000) + 'B';
   const result = await extract(minimalXlsx([{ ad: 'Bütçe', satirlar: [[original]] }]));
-  assert.equal(textOf(result).split('\n').map((line) => JSON.parse(line.slice('Satır 1: A='.length))).join(''), original);
+  const lines = textOf(result).split('\n');
+  assert.ok(lines.every((line) => line.startsWith('Satır 1: A=')));
+  assert.equal(lines.map((line) => JSON.parse(line.slice('Satır 1: A='.length))).join(''), original);
 });
 
 test('Excel tek haneli tanımlayıcı önekini, gösterim farkını ve yerel sayı türünü ayırır', async () => {
@@ -371,5 +379,35 @@ test('Excel kısa metin bölümlerini uygular ve paylaşılan dizgiyi aynı şek
     sharedStringsXml: `<sst xmlns="${sheetNamespace}"><si><t>Ankara</t></si></sst>`
   }));
   assert.equal(textOf(result), 'Satır 1: A=Durum: Ankara | B=Bölge: Ankara | C=Durum: Ankara');
+  assert.deepEqual(warningCodes(result), []);
+});
+
+test('Excel bilimsel biçimleri anlamlı basamaklarla karşılaştırır ve ham sayıyı korur', async () => {
+  for (const [value, format, id, warning] of [
+    [123456, null, 11, true], [123456, '0.000E+00', 164, true],
+    [0.0001234, '0.000E+00', 164, false], [123400000, '0.00E+00', 164, true],
+    [0.00123, null, 11, false], [0.00123, '0.00', 164, true]
+  ]) {
+    const result = await extract(formatBook([[value, format, id]]));
+    assert.equal(textOf(result), 'Satır 1: A=' + new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 10 }).format(value));
+    assert.deepEqual(warningCodes(result), warning ? ['xlsx_gosterim_hassasiyeti'] : []);
+  }
+});
+
+test('Excel boş sayı bölümü görünmez kalır ve sabit tire negatif işareti yutmaz', async () => {
+  const result = await extract(formatBook([[125, '"NET-"0000'], [-125, '"NET-"0000'], [42, ';;;'], [0, '0;0;']]));
+  assert.equal(textOf(result), 'Satır 1: A=NET-0125 | B=-NET-0125');
+  assert.equal(result.usage.cells, 4);
+  assert.deepEqual(warningCodes(result), []);
+});
+
+test('Excel sayısal üst ve alt simgeyi ve Symbol gliflerini normal yazıdan ayırır', async () => {
+  const stylesXml = `<styleSheet xmlns="${sheetNamespace}"><fonts><font/><font><vertAlign val="superscript"/><strike/></font>
+    <font><vertAlign val="subscript"/></font><font><name val="Symbol"/></font></fonts>
+    <cellXfs><xf fontId="0"/><xf fontId="1"/><xf fontId="2"/><xf fontId="3"/></cellXfs></styleSheet>`;
+  const xml = sheet('<c r="A1"><v>2</v></c><c r="B1" s="1"><v>2</v></c><c r="C1" s="2"><v>2</v></c>'
+    + '<c r="D1" t="str" s="3"><v>Dm</v></c><c r="E1" t="str"><v>Dm</v></c>');
+  const result = await extract(minimalXlsx([{ ad: 'Ölçümler', xml }], { stylesXml }));
+  assert.equal(textOf(result), 'Satır 1: A=2 | B=[üstü çizili: ²] | C=₂ | D=Δμ | E=Dm');
   assert.deepEqual(warningCodes(result), []);
 });

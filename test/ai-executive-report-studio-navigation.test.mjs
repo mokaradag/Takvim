@@ -2085,3 +2085,63 @@ test('gezinme geçici kaynak hatasında düzenlemeyi ve daha eski yazım tabanı
     });
   });
 });
+
+test('ek kaynaklar kapanınca görünmeyen not gezinmeyi engellemez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const studio = studioClient(t, 'kapanan-ek-kaynak', async (url) => Response.json(url.endsWith('/options') ? options : { taslaklar: [] }));
+    await setImmediate();
+    const form = studio.get('onGenerate');
+    form.onSourcesChange({ ...form.sources, ekBilgi: 'Gönderilmemiş not.' }, { edited: true });
+    const event = { preventDefault: t.mock.fn() };
+    studio.beforeUnload(event);
+    assert.equal(event.preventDefault.mock.callCount(), 1);
+    form.onSourceFailure({ code: 'SOURCES_DISABLED' });
+    const disabledForm = studio.get('onGenerate');
+    assert.equal(disabledForm.options.kaynaklar.durum, 'kapali');
+    assert.equal(disabledForm.sources.ekBilgi, 'Gönderilmemiş not.');
+    studio.beforeUnload(event);
+    assert.equal(event.preventDefault.mock.callCount(), 1);
+  });
+});
+
+test('taslak yeniden doğrulanınca bekleyen düzenleme yeni giriş gerektirmeden kaydedilir', { timeout: 5000 }, async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const sourceDeps = { ...deps, sourcesFlag: () => true };
+    const options = await loadStudioOptions({ deps: sourceDeps });
+    const taslak = await generateStudioDraft({ deps: sourceDeps, body: { yapilandirma: REPORT_CONFIG, kaynaklar: { ekBilgi: 'Önceki not.' } } });
+    const saved = Promise.withResolvers();
+    let reads = 0;
+    let writes = 0;
+    const studio = studioClient(t, 'yeniden-dogrulamada-kayit', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts') && init.method === 'GET') return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      if (url.endsWith('/drafts')) return failureResponse('STUDIO_DRAFT_INVALIDATED', 409, { neden: 'kaynak' });
+      if (init.method === 'PATCH') {
+        if (++writes === 1) return failureResponse('STUDIO_EDIT_INVALID', 422);
+        const durum = await saveStudioDraft({ draftId: taslak.kimlik, body: JSON.parse(init.body), deps: sourceDeps });
+        saved.resolve(durum);
+        return Response.json({ durum });
+      }
+      if (++reads === 2) return failureResponse('DATABASE_UNAVAILABLE', 503);
+      return Response.json({ taslak });
+    });
+    await setImmediate();
+    const workspace = studio.get('onDocChange');
+    const document = structuredClone(workspace.doc);
+    document.bolumler[0].bloklar[0].parcalar[0].metin = 'Yeniden doğrulama sonrası kaydedilen metin.';
+    workspace.onDocChange(document);
+    const form = studio.get('onSelect');
+    form.onSelect('yapilandir');
+    const configure = studio.get('onGenerate');
+    configure.onSourcesChange({ ...configure.sources, ekBilgi: 'Yeni not.' }, { edited: true });
+    await studio.get('onGenerate').onGenerate();
+    assert.equal(writes, 1);
+    const retry = studio.find((node) => node.props?.action?.label === 'Taslağı yeniden doğrula');
+    assert.ok(retry);
+    await retry.props.action.onClick();
+    const durum = await saved.promise;
+    assert.equal(durum.surum, taslak.surum + 1);
+    assert.equal(writes, 2);
+  });
+});

@@ -133,7 +133,8 @@ function selectNumberSection(sections, value) {
 
 function classifyFormat(sections, value) {
   const selected = selectNumberSection(sections, value);
-  if (!selected?.elapsed && !selected?.tokens.trim()) return { unavailable: true };
+  if (!selected) return { unavailable: true };
+  if (!selected.elapsed && !selected.tokens.trim()) return { literal: '' };
   const { elapsed, parts, era } = selected;
   const tokens = selected.tokens.replace(/am\/pm|a\/p|general|(?<=[0#?])e[+-]?[0#?]+/gu, '');
   const fields = tokens.match(/[ydhmseg]+/gu)?.flatMap((field) => field.match(/(.)\1*/gu)) ?? [];
@@ -167,7 +168,10 @@ function classifyFormat(sections, value) {
     const literal = cleanExtractedText(parts.map(({ text }) => text).join(''));
     return tokens.replace(/[\s\uFFFC()+-]/gu, '') || !literal ? { unavailable: true } : { literal };
   }
-  const digits = /^0{1,21}$/u.test(numericPattern) ? numericPattern.length : null;
+  const scientific = /([0#?]+)(?:\.([0#?]+))?e[+-]?[0#?]+/u.exec(selected.tokens);
+  // Mühendislik biçimlerinde mantisin tam sayı hane sayısı üsle birlikte değişebilir.
+  const significantDigits = scientific?.[1].length === 1 ? 1 + (scientific[2]?.length ?? 0) : null;
+  const digits = !scientific && /^0{1,21}$/u.test(numericPattern) ? numericPattern.length : null;
   const displayed = /^[0#?,]+(?:\.([0#?]+))?,*$/u.exec(numericPattern);
   const mask = digits && (digits > 1 || !label.endsWith(','))
     && parts.some((part) => part.literal && /[^\s%]/u.test(part.text)) ? parts : null;
@@ -177,7 +181,9 @@ function classifyFormat(sections, value) {
     date, dayField, weekdayField, yearField, time: !elapsed && (hours || minutes || seconds), elapsed, month, hours, minutes, seconds,
     fraction: Math.min(6, (elapsed === 's' ? /\.(0+)/u : /s+\.(0+)/u).exec(tokens)?.[1].length ?? 0),
     percent: tokens.includes('%'), literalPercent: literals.includes('%'), scaling: Math.min(scaling, 100), label, digits, mask, threshold,
-    displayDecimals: displayed ? (displayed[1]?.length ?? 0) : null
+    displayDecimals: !scientific && displayed ? (displayed[1]?.length ?? 0) : null,
+    significantDigits, unavailable: Boolean(scientific && significantDigits === null),
+    explicitNegativeSection: selected === sections[1] && !selected.condition && !sections[0].condition
   };
 }
 
@@ -276,7 +282,7 @@ function formatIsoCell(raw, date1904, styleKind) {
   return date.split('-').reverse().join('.') + (dateTime ? ' ' + dateTime + (zone ? ' ' + zone : '') : '');
 }
 
-function formatNumber(raw, number, { percent, scaling, label, digits, mask, literalPercent, literal, threshold }) {
+function formatNumber(raw, number, { percent, scaling, label, digits, mask, literalPercent, literal, threshold, explicitNegativeSection }) {
   if (literal !== undefined) return literal;
   const [coefficient, exponentText = '0'] = raw.toLowerCase().split('e');
   const zero = !/[1-9]/u.test(coefficient);
@@ -294,10 +300,13 @@ function formatNumber(raw, number, { percent, scaling, label, digits, mask, lite
       }
       maskPrefix += part.text;
     }
-    const explicitSign = /[-−]\s*$/u.test(maskPrefix);
-    const maskedValue = explicitSign && number < 0 ? value.slice(1) : value;
+    const explicitSign = explicitNegativeSection && /[-−]\s*$/u.test(maskPrefix);
+    const maskedValue = mask && number < 0 ? value.slice(1) : value;
     const formatted = new Intl.NumberFormat('tr-TR', { minimumIntegerDigits: digits, useGrouping: false }).format(maskedValue);
-    if (mask) return cleanExtractedText(mask.map((part) => part.literal ? part.text : part.text.replace(/0{1,21}/u, formatted)).join(''));
+    if (mask) {
+      const rendered = mask.map((part) => part.literal ? part.text : part.text.replace(/0{1,21}/u, formatted)).join('');
+      return cleanExtractedText((number < 0 && !explicitSign ? '-' : '') + rendered);
+    }
     return (threshold ?? '') + formatted + (label === threshold ? '' : suffix);
   }
   const formats = NUMBER_FORMATS[percent ? 'percent' : 'decimal'];
@@ -307,10 +316,11 @@ function formatNumber(raw, number, { percent, scaling, label, digits, mask, lite
   return formatted + suffix;
 }
 
-function hasExtraPrecision(raw, { displayDecimals, scaling = 0, percent = false }) {
-  if (displayDecimals == null) return false;
+function hasExtraPrecision(raw, { displayDecimals, significantDigits, scaling = 0, percent = false }) {
+  if (displayDecimals == null && significantDigits == null) return false;
   const [mantissa, exponent = '0'] = raw.toLowerCase().split('e');
   if (!/[1-9]/u.test(mantissa)) return false;
+  if (significantDigits != null) return mantissa.replace(/^[+-]/u, '').replace('.', '').replace(/^0+|0+$/gu, '').length > significantDigits;
   const fraction = mantissa.split('.')[1]?.length ?? 0;
   const trailingZeros = /0+$/u.exec(mantissa.replace('.', ''))?.[0].length ?? 0;
   return fraction - trailingZeros - Number(exponent) + scaling * 3 - (percent ? 2 : 0) > displayDecimals;
@@ -485,22 +495,26 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   const sheets = [];
   let date1904 = false;
   let externalReferences = false;
+  let workbookGroup = null;
   await parseSourceXml(head.parts.get(workbookPart), {
-    open(node) {
+    root: (node) => isSheetElement(node, 'workbook'),
+    open(node, depth) {
+      if (depth === 2) workbookGroup = S.has(node.uri) ? node.local : null;
       if (!S.has(node.uri)) return;
-      if (node.local === 'sheet') {
+      if (depth === 3 && workbookGroup === 'sheets' && node.local === 'sheet') {
         const name = decodeSpreadsheetString(attribute(node, 'name', NO_NAMESPACE) ?? '');
         if (!name.trim() || /[\n\t]/u.test(name) || cleanExtractedText(name, false, true) !== name.normalize('NFC')) {
           throw new ReportSourceError('SOURCE_CORRUPT');
         }
         sheets.push({ name, state: attribute(node, 'state', NO_NAMESPACE) ?? 'visible', rid: attribute(node, 'id', R) });
-      } else if (node.local === 'workbookPr') {
+      } else if (depth === 2 && node.local === 'workbookPr') {
         const value = attribute(node, 'date1904', NO_NAMESPACE)?.trim();
         date1904 = value === '1' || value === 'true';
-      } else if (node.local === 'externalReference') {
+      } else if (depth === 3 && workbookGroup === 'externalReferences' && node.local === 'externalReference') {
         externalReferences = true;
       }
-    }
+    },
+    close(_node, depth) { if (depth === 2) workbookGroup = null; }
   }, checkpoint);
   const target = (relation) => (relation && !relation.external ? resolvePartTarget(baseDir, relation.target) : null);
   const byType = (suffix) => [...relations.values()].find((relation) => relation.type.endsWith(suffix));
@@ -546,6 +560,8 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
     }
     if (THAI_STANDARD.has(id)) return classifyFormat(formatSections(THAI_STANDARD.get(id)), value);
     if (THAI_CALENDAR.has(id)) return { unavailable: true, calendar: true };
+    if (id === 11) return { significantDigits: 3 };
+    if (id === 48) return { unavailable: true };
     if (id === 46) return { elapsed: 'h', minutes: true, seconds: true };
     if (id === 16) return { date: true, dayField: 'd', month: 3 };
     if (id === 17) return { date: true, month: 3, yearField: 'yy' };
@@ -874,7 +890,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
           }
         }
         if (cell.formula) {
-          if (text === null || (text === '' && cell.type !== 'str')) {
+          if (text === null || (text === '' && cell.type !== 'str' && !cell.value?.trim())) {
             counts.missing += 1;
             return;
           }
@@ -893,7 +909,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
         if (!clean.trim()) return;
         includedHiddenRows ||= /^(?:1|true)$/u.test(attribute(activeRow, 'hidden', NO_NAMESPACE)?.trim());
         includedHiddenColumns ||= Boolean(hiddenColumns?.[cell.column]);
-        if (!textual && font?.strike) clean = '[üstü çizili: ' + clean + ']';
+        if (!textual && font) clean = renderSourceRuns([{ text: clean, strike: font.strike, script: font.script }]);
         const row = rows.get(cell.row);
         const quoted = /[|"\\\t\n]|^\s|\s$/u.test(clean);
         const value = quoted ? JSON.stringify(clean) : clean;

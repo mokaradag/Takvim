@@ -249,7 +249,7 @@ test('taslak: B atfı yalnızca kaynak paketiyle ve yalnızca paketteki parçala
   assert.throws(() => draftModule.parseReportDraft(JSON.stringify(omitted), {
     plan: writerPlan, evidencePackage: pkg, sourcePackage: sources
   }), { reason: 'objective_claim_only_supplementary_sources' });
-  for (const [refs, claimClass] of [[['E1', 'B2'], 'nesnel_olgu'], [['B2'], 'desteklenen_yorum']]) {
+  for (const [refs, claimClass] of [[['E1', 'B2'], 'nesnel_olgu'], [['B2'], 'desteklenen_yorum'], [['E1', 'B2'], 'desteklenen_yorum']]) {
     const missing = JSON.parse(draftText(refs, claimClass));
     missing.iddialar[0].kanitlar = [];
     assert.throws(() => draftModule.parseReportDraft(JSON.stringify(missing), {
@@ -393,19 +393,22 @@ test('kompozisyon: kapatılan isteğe bağlı bölümler ve kapatılan sunucu bl
   const writerPlan = plan.buildReportSectionPlan(pkg, style);
   const optional = writerPlan.bolumler.filter((section) => !section.zorunlu).map((section) => section.kimlik);
   const flags = ['kartlar', 'sekil1', 'tablo1', 'ekler'];
+  assert.ok(optional.length > 0, 'en az bir isteğe bağlı bölüm sınanmalı');
   for (let mask = 0; mask < 1 << flags.length; mask += 1) {
     const serverBlocks = Object.fromEntries(flags.map((flag, index) => [flag, Boolean(mask & (1 << index))]));
-    const active = writerPlan.bolumler.map((section) => section.kimlik).filter((id) => !optional.some((optionalId, index) => id === optionalId && (mask & (1 << index))));
-    const built = sampleComposition({ serverBlocks, activeSections: active });
-    assert.ok(composition.validateReportComposition(structuredClone(built)));
-    const ids = built.bolumler.map((section) => section.kimlik);
-    assert.deepEqual(ids.filter((id) => optional.includes(id)), active.filter((id) => optional.includes(id)));
-    assert.equal(built.bolumler.some((section) => section.rol === 'ekler'), serverBlocks.ekler);
-    const contents = built.bolumler.flatMap((section) => section.bloklar.map((block) => block.icerik));
-    assert.equal(contents.includes('gosterge_kartlari'), serverBlocks.kartlar);
-    assert.equal(contents.includes('sekil_1'), serverBlocks.sekil1);
-    assert.equal(contents.includes('tablo_1'), serverBlocks.tablo1);
-    assert.ok(contents.includes('kaynak_notu'), 'kaynak notu her zaman bulunur');
+    for (let sectionMask = 0; sectionMask < 1 << optional.length; sectionMask += 1) {
+      const active = writerPlan.bolumler.map((section) => section.kimlik).filter((id) => !optional.some((optionalId, index) => id === optionalId && (sectionMask & (1 << index))));
+      const built = sampleComposition({ serverBlocks, activeSections: active });
+      assert.ok(composition.validateReportComposition(structuredClone(built)));
+      const ids = built.bolumler.map((section) => section.kimlik);
+      assert.deepEqual(ids.filter((id) => optional.includes(id)), active.filter((id) => optional.includes(id)));
+      assert.equal(built.bolumler.some((section) => section.rol === 'ekler'), serverBlocks.ekler);
+      const contents = built.bolumler.flatMap((section) => section.bloklar.map((block) => block.icerik));
+      assert.equal(contents.includes('gosterge_kartlari'), serverBlocks.kartlar);
+      assert.equal(contents.includes('sekil_1'), serverBlocks.sekil1);
+      assert.equal(contents.includes('tablo_1'), serverBlocks.tablo1);
+      assert.ok(contents.includes('kaynak_notu'), 'kaynak notu her zaman bulunur');
+    }
   }
 });
 
@@ -501,4 +504,16 @@ test('birleşim işareti para tutarını bölmez ve çift para birimli aralık t
     assert.ok(chunks.some((part) => part.includes(token)));
     assert.ok(chunks.every((part) => Array.from(part).length <= 4000));
   }
+});
+
+test('kaynak paketi belge başına içerik bütçesini uygular ve gerçek birleştirme ayracını kabul eder', () => {
+  const valid = contract.buildReportSourcePackage({
+    documents: [{ kimlik: 'Y1', ad: 'Bütçe.docx', extraction: docxExtraction([paragraph(1, 'Bir'), paragraph(2, 'İki')]) }]
+  });
+  assert.equal(valid.parcalar[0].metin, 'Bir\n\nİki');
+  assert.equal(valid.toplam.karakter, 6);
+  assert.deepEqual(contract.validateReportSourcePackage(structuredClone(valid)), valid);
+  const over = structuredClone(valid);
+  over.parcalar[0].metin = 'Bir ve İki';
+  rejectsContract(() => contract.validateReportSourcePackage(over), 'SINIR');
 });

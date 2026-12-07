@@ -389,8 +389,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     if (claim.sinif === 'nesnel_olgu' && onlySupplementary(kanitlar.length ? kanitlar : targetBlock.kanitlar)) {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.sinif`, 'objective_claim_only_supplementary_sources');
     }
-    if (!kanitlar.length && ((claim.sinif === 'nesnel_olgu' && targetBlock.kanitlar.some((ref) => SOURCE_REF_PATTERN.test(ref)))
-      || (claim.sinif === 'desteklenen_yorum' && onlySupplementary(targetBlock.kanitlar)))) {
+    if (!kanitlar.length && ['nesnel_olgu', 'desteklenen_yorum'].includes(claim.sinif)
+      && targetBlock.kanitlar.some((ref) => SOURCE_REF_PATTERN.test(ref))) {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.kanitlar`, 'claim_ref_required_for_supplementary_sources');
     }
     const targetRefs = new Set(targetBlock.kanitlar);

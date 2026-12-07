@@ -300,7 +300,7 @@ test('PDF aynı metni daha geniş kırpma durumunda yeniden değerlendirir', asy
   const result = await readPdf([{
     akis: 'q 78 690 70 70 re W n BT /F1 12 Tf 72 720 Td (AB) Tj ET Q BT /F1 12 Tf 72 720 Td (AB) Tj ET'
   }]);
-  assert.match(textOf(result), /AB/u);
+  assert.equal(textOf(result), 'AB');
 });
 
 test('PDF metninde açıkça yazılan iç boşluklar ayrı kayıtları korur', async () => {
@@ -394,7 +394,7 @@ test('PDF dikey glif kökeni sayfa dışındaki yazı başlangıcını görünü
 test('PDF metninin sondaki boşlukları sağlam öneki bütçeden düşürmez', async () => {
   const spaces = '( '.padEnd(1002, ' ') + ') Tj ';
   const result = await readPdf([{ akis: 'BT /F1 12 Tf 72 720 Td (850 EUR) Tj ' + spaces.repeat(110) + ' ET',
-    ek: '/CropBox [0 0 900000 792] /MediaBox [0 0 900000 792]' }]);
+    ek: '/CropBox [0 0 900000 792]', mediaBox: '[0 0 900000 792]' }]);
   assert.equal(textOf(result), '850 EUR');
 });
 
@@ -435,7 +435,7 @@ test('PDF: geçerli Flate ve ASCIIHex okunur, tamamlanmamış akışın sayfası
     { akis: plain.toString('hex') + '>', akisSozlugu: '/Filter /AHx' },
     { akis: plain.toString('hex'), akisSozlugu: '/Filter /AHx' }
   ]);
-  assert.deepEqual(result.bolumler.map(({ konum }) => konum.sayfa), [[1, 1], [3, 3]]);
+  assert.deepEqual(result.bolumler.map(({ konum, metin }) => [konum.sayfa, metin]), [[[1, 1], 'Sonuc'], [[3, 3], 'Sonuc']]);
   assert.deepEqual(result.uyarilar, [{ kod: 'okunamayan_sayfa', sayi: 2 }]);
 });
 
@@ -492,7 +492,37 @@ test('PDF üst simgelerinde çok baytlı karakterler kod noktası bütçesine s�
   const count = 50001;
   const result = await readPdf([{
     akis: 'BT /F1 12 Tf 72 720 Td (x) Tj /F2 8 Tf 3 Ts <' + '0001'.repeat(count) + '> Tj ET',
-    ek: ' /MediaBox [0 0 201000 792]'
+    mediaBox: '[0 0 201000 792]'
   }], { fonts: { F2: toUnicodeFont({ '0001': '𠀀' }) } });
   assert.equal(textOf(result), 'x^(' + '𠀀'.repeat(count) + ')');
+});
+
+test('PDF dolaylı katman ve sayfa kutusu değerlerinde görünür metni korur', async () => {
+  for (const indirect of [false, true]) {
+    const result = await readPdf([{
+      akis: 'BT /F1 12 Tf 72 720 Td (Guncel) Tj ET BT /F1 12 Tf 72 320 Td (Kutu disi) Tj ET'
+        + ' /OC /Eski BDC BT /F1 12 Tf 72 680 Td (Eski) Tj ET EMC',
+      kaynaklar: '/Properties << /Eski 5 0 R >>',
+      ek: indirect ? ' /CropBox [0 7 0 R 612 792]' : ' /CropBox [0 400 612 792]'
+    }], {
+      extraObjects: ['<< /Type /OCG /Name (Eski) >>', '/OFF', '400'],
+      catalogExtra: '/OCProperties << /OCGs [5 0 R] /D << /BaseState ' + (indirect ? '6 0 R' : '/OFF') + ' >> >>'
+    });
+    assert.equal(textOf(result), 'Guncel');
+    assert.deepEqual(result.uyarilar, []);
+  }
+});
+
+test('PDF boşluk glifi sonraki metni kırpmaz ve çizilmeyen dolgu metin karşılığı üretmez', async () => {
+  const result = await readPdf([{ akis: 'BT /F1 12 Tf 72 720 Td 7 Tr ( ) Tj ET'
+    + ' BT /F1 12 Tf 72 690 Td 0 Tr (Guncel) Tj ET'
+    + ' /Span << /ActualText (Dolgu yok) >> BDC 72 640 m 92 655 l f EMC'
+    + ' /Span << /ActualText (Dolgu var) >> BDC 72 610 m 92 625 l 72 625 l f EMC' }]);
+  assert.equal(textOf(result), 'Guncel\nDolgu var');
+});
+
+test('PDF yakın yeniden çizimde değişen görünür glifleri tek kez ve doğru sırada okur', async () => {
+  const result = await readPdf([{ akis: '10 690 70 70 re W n BT /F1 12 Tf 9.9 720 Td (AB) Tj ET'
+    + ' BT /F1 12 Tf 10.1 720 Td (AB) Tj ET BT /F1 12 Tf 10.1 720 Td (AB) Tj ET' }]);
+  assert.equal(textOf(result), 'AB');
 });

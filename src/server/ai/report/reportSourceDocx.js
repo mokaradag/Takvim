@@ -19,6 +19,7 @@ const MATH = new Set(['http://schemas.openxmlformats.org/officeDocument/2006/mat
 const WORD_EXTENSION = 'http://schemas.microsoft.com/office/word/2010/wordml';
 const WORD_MODERN_EXTENSION = 'http://schemas.microsoft.com/office/word/2012/wordml';
 const WORD_EXTENSION_NS = new Set([WORD_EXTENSION]);
+const COMPATIBILITY_NS = new Set([OOXML_NS.MC]);
 const MATH_GAP = Symbol('denklem');
 const SKIP_VISUAL = new Set(['drawing', 'pict', 'object', 'contentPart']);
 const SKIP_DELETED = new Set(['del', 'moveFrom']);
@@ -37,11 +38,37 @@ function isWord(node, local) {
   return node?.local === local && W.has(node.uri);
 }
 
+function namespaceInScope(stack, depth, prefix) {
+  for (let index = depth; index >= 0; index -= 1) {
+    const bindings = stack[index].ns;
+    if (bindings && Object.hasOwn(bindings, prefix)) return bindings[prefix];
+  }
+  return null;
+}
+
+function ignoredWrapper(node, stack) {
+  if (!node.uri || W.has(node.uri) || MATH.has(node.uri) || node.uri === WORD_EXTENSION || node.uri === WORD_MODERN_EXTENSION) return null;
+  let ignorable = false;
+  let processContent = false;
+  for (let depth = stack.length - 1; depth >= 0; depth -= 1) {
+    const declared = (name) => attribute(stack[depth], name, COMPATIBILITY_NS)?.trim().split(/\s+/u) ?? [];
+    ignorable ||= declared('Ignorable').some((prefix) => namespaceInScope(stack, depth, prefix) === node.uri);
+    processContent ||= declared('ProcessContent').some((name) => {
+      const [prefix, local] = name.split(':');
+      return (local === node.local || local === '*') && namespaceInScope(stack, depth, prefix) === node.uri;
+    });
+  }
+  return ignorable ? (processContent ? 'process' : 'skip') : null;
+}
+
+const TRANSPARENT_WRAPPERS = new WeakSet();
+
 function logicalWordParents(stack, end = stack.length - 2) {
   const parents = [];
   for (let index = end; index >= 0 && parents.length < 3; index -= 1) {
     const ancestor = stack[index];
-    if (ancestor.uri !== OOXML_NS.MC || !COMPATIBILITY_WRAPPERS.has(ancestor.local)) parents.push(ancestor);
+    if ((ancestor.uri !== OOXML_NS.MC || !COMPATIBILITY_WRAPPERS.has(ancestor.local))
+      && !TRANSPARENT_WRAPPERS.has(ancestor)) parents.push(ancestor);
   }
   return parents;
 }
@@ -55,10 +82,7 @@ function chooseWordAlternative(node, stack, alternatives) {
   if (parent?.uri !== OOXML_NS.MC || parent.local !== 'AlternateContent') return true;
   if (alternatives.at(-1)) return false;
   const prefixes = attribute(node, 'Requires')?.trim().split(/\s+/u).filter(Boolean) ?? [];
-  const supported = prefixes.length > 0 && prefixes.every((prefix) => {
-    const binding = stack.findLast((ancestor) => Object.hasOwn(ancestor.ns ?? {}, prefix));
-    return W.has(binding?.ns[prefix]);
-  });
+  const supported = prefixes.length > 0 && prefixes.every((prefix) => W.has(namespaceInScope(stack, stack.length - 1, prefix)));
   if (node.local !== 'Fallback' && !(node.local === 'Choice' && supported)) return false;
   alternatives[alternatives.length - 1] = true;
   return true;
@@ -117,6 +141,7 @@ async function readWordStyles(buffer, checkpoint) {
   let current = null;
   let historicalDepth = 0;
   if (buffer) await parseSourceXml(buffer, {
+    root: (node) => isWord(node, 'styles'),
     open(node) {
       ancestors.push(node);
       if (ancestors.length > 128) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
@@ -128,6 +153,9 @@ async function readWordStyles(buffer, checkpoint) {
         if (!chooseWordAlternative(node, ancestors, alternatives)) historicalDepth = 1;
         return;
       }
+      const compatibility = ignoredWrapper(node, ancestors);
+      if (compatibility === 'skip') historicalDepth = 1;
+      if (compatibility === 'process') TRANSPARENT_WRAPPERS.add(node);
       if (!W.has(node.uri)) return;
       const [parent, grandparent, greatGrandparent] = logicalWordParents(ancestors);
       if (node.local === 'style' && isWord(parent, 'styles')) {
@@ -158,9 +186,10 @@ async function readWordStyles(buffer, checkpoint) {
           if (node.local === 'vertAlign' || node.local === 'position') defaultsRun.script = runScript(node);
           if (node.local === 'rFonts') defaultsRun.font = attribute(node, 'ascii', W) ?? attribute(node, 'hAnsi', W);
           if (node.local === 'strike' || node.local === 'dstrike') defaultsRun[node.local] = onOff(node);
-        } else if (current?.type === 'table' && isWord(grandparent, 'tblStylePr')
-          && (node.local === 'strike' || node.local === 'dstrike') && onOff(node)) {
-          (current.strikeTableConditions ??= new Set()).add(attribute(grandparent, 'type', W));
+        } else if (current?.type === 'table' && isWord(grandparent, 'tblStylePr')) {
+          const strike = (node.local === 'strike' || node.local === 'dstrike') && onOff(node);
+          const script = ['vertAlign', 'position'].includes(node.local) && runScript(node);
+          if (strike || script) (current.unhandledTableConditions ??= new Set()).add(attribute(grandparent, 'type', W));
         }
       }
     },
@@ -182,7 +211,7 @@ async function readWordStyles(buffer, checkpoint) {
     const selected = styles.get(id)?.type === type ? id : defaults.get(type);
     if (cache.has(selected)) return cache.get(selected);
     const seen = new Set();
-    const result = { outline: undefined, list: undefined, hidden: undefined, hiddenTableConditions: new Set(), strikeTableConditions: new Set() };
+    const result = { outline: undefined, list: undefined, hidden: undefined, hiddenTableConditions: new Set(), unhandledTableConditions: new Set() };
     for (let style = styles.get(selected); style?.type === type; style = styles.get(style.basedOn)) {
       if (seen.has(style.id) || seen.size >= 128) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
       seen.add(style.id);
@@ -192,7 +221,7 @@ async function readWordStyles(buffer, checkpoint) {
       result.strike = toggle(result.strike, style.strike);
       result.dstrike = toggle(result.dstrike, style.dstrike);
       for (const condition of style.hiddenTableConditions ?? []) result.hiddenTableConditions.add(condition);
-      for (const condition of style.strikeTableConditions ?? []) result.strikeTableConditions.add(condition);
+      for (const condition of style.unhandledTableConditions ?? []) result.unhandledTableConditions.add(condition);
       result.list ??= style.list;
       result.listLevel ??= style.listLevel;
       if (result.outline === undefined) {
@@ -347,7 +376,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   let row = null;
   let cell = null;
   let sectionHeaders = null;
-  let ignoredConditionalStrike = false;
+  let ignoredConditionalFormat = false;
   const effectiveHeaders = new Map();
   const activeHeaderParts = new Set();
 
@@ -484,6 +513,12 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         if (!chooseWordAlternative(node, stack, alternatives)) skipDepth = 1;
         return;
       }
+      const compatibility = ignoredWrapper(node, stack);
+      if (compatibility === 'skip') {
+        skipDepth = 1;
+        return;
+      }
+      if (compatibility === 'process') TRANSPARENT_WRAPPERS.add(node);
       const [parent, grandparent, greatGrandparent] = logicalWordParents(stack);
       if (MATH.has(node.uri) && (node.local === 'oMath' || node.local === 'oMathPara')) {
         hasMath = true;
@@ -502,7 +537,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         }
       }
       if (node.uri === WORD_MODERN_EXTENSION && node.local === 'dataBinding' && isWord(parent, 'sdtPr') && controls.length) {
-        controls.at(-1).bound = true;
+        controls.at(-1).modernBinding = true;
       }
       if (!W.has(node.uri)) return;
       const local = node.local;
@@ -564,7 +599,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
             const restrictions = { firstCol: 'firstColumn', lastCol: 'lastColumn', band1Horz: 'noHBand', band2Horz: 'noHBand', band1Vert: 'noVBand', band2Vert: 'noVBand' };
             const enabled = (condition) => !disabled?.has(restrictions[condition] ?? condition);
             if ([...table.runStyle.hiddenTableConditions].some(enabled)) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
-            ignoredConditionalStrike ||= [...table.runStyle.strikeTableConditions].some(enabled);
+            ignoredConditionalFormat ||= [...table.runStyle.unhandledTableConditions].some(enabled);
             row = { cells: [], deleted: false, index: ++table.rowNumber, merges: new Map() };
           }
           break;
@@ -659,8 +694,9 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
         case 'sdtContent':
           if (controls.at(-1)?.placeholder && (!table || cell || paragraph)) skipDepth = 1;
           else if (controls.length) {
-            controls.at(-1).content = node;
-            cachedFields ||= Boolean(controls.at(-1).bound && controls.at(-1).allowsBinding);
+            const control = controls.at(-1);
+            control.content = node;
+            cachedFields ||= Boolean(control.modernBinding || (control.bound && control.allowsBinding));
           }
           break;
         case 'fldSimple':
@@ -932,7 +968,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
       }
     },
     text(value) {
-      if (instructionField && instructionField.instruction.length < 64) {
+      if (!skipDepth && instructionField && instructionField.instruction.length < 64) {
         const fragment = instructionField.instruction ? value : value.trimStart();
         instructionField.instruction += fragment.slice(0, 64 - instructionField.instruction.length);
       }
@@ -962,7 +998,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   if (hasMath) warnings.push({ kod: 'docx_denklem_islenmedi' });
   if (missingListNumbers) warnings.push({ kod: 'docx_liste_numarasi_islenmedi' });
   if (cachedFields) warnings.push({ kod: 'docx_alan_onbellek' });
-  if (ignoredConditionalStrike) warnings.push({ kod: 'docx_kosullu_tablo_bicimi_islenmedi' });
+  if (ignoredConditionalFormat) warnings.push({ kod: 'docx_kosullu_tablo_bicimi_islenmedi' });
   if (unsupportedField) warnings.push({ kod: 'docx_form_alani_islenmedi' });
   if (unsupportedMerge) warnings.push({ kod: 'docx_hucre_birlesimi_islenmedi' });
   for (const [name, data] of parts) {
