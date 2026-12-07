@@ -436,7 +436,7 @@ export function distinctConflictEvidence(references, chronology, cutoff) {
  * Kaldırılamaz bütünlük açıklamaları: her biri ZORUNLU bir bölüme bağlanır, böylece isteğe bağlı
  * bir bölümün kapatılması tamlık, çelişki ya da kısmi görünürlük bilgisini bastıramaz.
  */
-function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned, { supplemental = false, supplementalRiskPlanned = false } = {}) {
+function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned, { supplemental = false, supplementalInSummary = false, supplementalRiskPlanned = false } = {}) {
   const out = [];
   const tamlik = isPlainObject(pkg.tamlik) ? pkg.tamlik : {};
   const reportPeriod = own(pkg.istek, 'donem');
@@ -686,8 +686,13 @@ function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned, { s
     } else if (!supplementalRiskPlanned) {
       out.push({
         kimlik: 'risk_odagi_risk_yok', bolum: 'yonetici_degerlendirmesi', kanitlar: [],
+        // Atamalı yerleşimde Yönetici Değerlendirmesi'ne izin verilmeyen ek kaynağın riskleri burada istenmez: aksi hâlde
+        // bu bölümde izinsiz atıf gerekir ve taslak reddedilir. Bu riskler kaynağın atandığı bölümde işlenir.
         yonerge: (supplemental
-          ? 'Rapor risk odağıyla istendi ancak görünür Rota kayıtlarında yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bu tespiti Rota kayıtlarıyla sınırla; ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar.'
+          ? 'Rapor risk odağıyla istendi ancak görünür Rota kayıtlarında yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bu tespiti Rota kayıtlarıyla sınırla; '
+            + (supplementalInSummary
+              ? 'ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar.'
+              : 'ek kaynakların bildirdiği riskleri bu bölümde aktarma; bunlar yalnızca kaynağın atandığı bölümde işlenir.')
           : 'Rapor risk odağıyla istendi ancak görünür kanıtta yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bunu açık ve kısa biçimde söyle; odak tercihi nedeniyle risk üretme.')
           + scopeQualifier
       });
@@ -865,6 +870,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   });
   const disclosures = integrityDisclosures(pkg, classified, riskSectionWillOpen, {
     supplemental: Boolean(structure && kaynakKimlikleri.length),
+    supplementalInSummary: Boolean(structure && reportSectionAllowedSources(structure, 'yonetici_degerlendirmesi', kaynakKimlikleri).length),
     supplementalRiskPlanned: included.some((section) => section.kimlik === 'riskler' && Boolean(section.yapi?.kaynaklar.length))
   });
 

@@ -24,7 +24,7 @@
 | D — Word | LibreOffice ile 7 kabul belgesi (18 sayfa), 3 canlı belge (12 sayfa) ve yeniden oynatılan C2 belgesi (4 sayfa); her sayfa görsel incelendi | Taşma, kesik tablo, bozuk başlık ya da işaret izi yok | Depo dışı |
 | E — canlı vekil | 8 senaryo, tek çağrı, yeniden deneme ve model yükseltme yok | Koşu anında 3 geçerli taslak, 5 sözleşme reddi | `canli-model-kullanimi.json` |
 | E′ — yeniden oynatma | Aynı 8 ham yanıt, işaretleme kipindeki Stüdyodan; model çağrısı yok | 8/8 kullanılabilir taslak (5'i yönetici kararıyla) | `canli-model-kullanimi.json` (`yeniden_oynatma`) |
-| Regresyon | Tam paket, lint, derleme, `git diff --check` | 8.401/8.401; temiz; başarılı; temiz | CI |
+| Regresyon | Tam paket, lint, derleme, `git diff --check` | 8.402/8.402; temiz; başarılı; temiz | CI |
 
 48 senaryoluk E1 yazar iletisi özeti (`LEGACY_WRITER_DIGEST`):
 `17e7d45df9613fda056181aa01019f2cd14b43926f1061bdcac637d209243992`. Özet, değiştirilmemiş `main` üzerinde hesaplandı ve dalda

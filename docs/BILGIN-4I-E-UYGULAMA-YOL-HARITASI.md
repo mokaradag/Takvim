@@ -319,6 +319,9 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - Başlık ve amaç sistem yönergesinde güvenilmez yönetici verisi olarak tanımlanır. Bölümün anlamsal kapsamını model
   belirler; sunucu başlıktan anlam çıkarmaz.
 - Atamalı yerleşimde istem, bölümde yalnızca listedeki kaynaklara atıf yapılabileceğini söyler.
+- Risk odağında "risk yok" açıklaması Yönetici Değerlendirmesi'ne ek kaynak risklerini yalnızca o bölümde izinli
+  ek kaynak varsa yükler. Aksi hâlde açıklama Rota kayıtlarıyla sınırlı kalır ve ek kaynak riskleri kaynağın atandığı
+  bölüme bırakılır; böylece yönerge izinsiz atıf istemez.
 - Otomatik yerleşim ayrı bir öneri çağrısı değildir: aynı tek yazım çağrısında model kaynağı uygun bölüme yerleştirir.
 
 **Sunucu denetimi:**
@@ -550,7 +553,7 @@ varken ilerlenmez.
 | Artım | Mühendislik | Belirlenimci doğrulama | Canlı model | Görsel kabul | Üretim kabulü |
 | --- | --- | --- | --- | --- | --- |
 | 4I-E1 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`) | **Tamam**: 4 yeni sınama dosyası (sözleşme, çıkarım, yaşam döngüsü, Stüdyo bütünleşmesi), tam paket, lint, derleme | **Yalnızca vekil gözlemi** (aşağıda); kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ile (aşağıda) | **Yapılmadı** |
-| 4I-E2 — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; iddia kaydı işaretleme 19 sınama ve Stüdyo kartı DOM sınaması; tam paket 8.401/8.401, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; işaretleme sonrası aynı ham yanıtların yeniden oynatılmasında 8/8 kullanılabilir taslak (5'i yönetici kararıyla); yeni model çağrısı yok; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
+| 4I-E2 — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; iddia kaydı işaretleme 19 sınama ve Stüdyo kartı DOM sınaması; tam paket 8.402/8.402, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; işaretleme sonrası aynı ham yanıtların yeniden oynatılmasında 8/8 kullanılabilir taslak (5'i yönetici kararıyla); yeni model çağrısı yok; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
 | 4I-E3 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 | 4I-E4 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 

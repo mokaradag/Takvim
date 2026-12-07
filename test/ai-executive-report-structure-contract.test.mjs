@@ -966,6 +966,30 @@ test('yalnız kaynak atamasıyla açılan Riskler bölümü risk yok açıklamas
   assert.match(absence(withTarget('faaliyetler')).yonerge, /görünür Rota kayıtlarında/u);
 });
 
+test('risk odağında Yönetici Değerlendirmesine izin verilmeyen ek kaynağın riskleri orada istenmez', () => {
+  const pkg = pkgOf('S28');
+  pkg.istek.odak = 'riskler';
+  const planFor = (yapi) => plan.buildReportSectionPlan(pkg, style, { yapi, kaynakKimlikleri: ['Y0'] });
+  const summary = (result) => result.bolumler.find(({ kimlik }) => kimlik === 'yonetici_degerlendirmesi');
+  const absence = (result) => summary(result).zorunlu_aciklamalar.find(({ kimlik }) => kimlik === 'risk_odagi_risk_yok');
+
+  // Atamalı yerleşim: Y0 yalnızca başka bölümde izinli; özet bölümünün ek kaynak listesi boştur.
+  for (const target of ['faaliyetler', 'genel_sonuc']) {
+    const restricted = planFor({ kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y0', karar: 'ata', bolumler: [target] }] });
+    assert.deepEqual(summary(restricted).ek_kaynaklar, []);
+    assert.match(absence(restricted).yonerge, /görünür Rota kayıtlarında/u);
+    assert.match(absence(restricted).yonerge, /ek kaynakların bildirdiği riskleri bu bölümde aktarma/u);
+    assert.doesNotMatch(absence(restricted).yonerge, /kaynak ve doğrulanma sınırıyla aktar/u);
+  }
+
+  // Özete de atanmış ya da otomatik yerleşimdeki kaynak: ek kaynak riskleri özette aktarılabilir.
+  const permitted = planFor({ kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y0', karar: 'ata', bolumler: ['yonetici_degerlendirmesi', 'faaliyetler'] }] });
+  assert.deepEqual(summary(permitted).ek_kaynaklar, ['Y0']);
+  assert.match(absence(permitted).yonerge, /ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar/u);
+  const automatic = planFor({ kip: 'akilli', yaklasim: 'faaliyet' });
+  assert.match(absence(automatic).yonerge, /ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar/u);
+});
+
 test('özel bölüme yeni atama mevcut hedefleri ve çoklu atama anlatım yerini korur', () => {
   const previous = structureModel.setSourceDecision(clientConfig(), 'Y0', 'ata', ['faaliyetler', 'genel_sonuc']);
   const created = structureModel.assignSourceToNewSection(previous, 'Y0');

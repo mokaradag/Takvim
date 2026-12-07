@@ -1924,17 +1924,77 @@ async function kartGoruntusu(page, cikti, ad) {
   }
 }
 
-/** Üretimi başlatır ve tuvalde anlatı bölümleri görünene kadar bekler; tuval başlıklarını döndürür. */
+// Sayfa başına son üretilen taslak kimliği: yeniden üretimin önceki taslağı göstermesi başarı sayılmaz.
+const sonTaslakKimligi = new WeakMap();
+
+/**
+ * Sayfadaki `fetch` üretim isteğinin (POST …/executive/drafts) akışını ikiye böler: uygulama akışı canlı okur, kopyası
+ * bittiğinde `window.__rotaUretimYanitlari` dizisine yazılır. Playwright akış gövdesini ağ katmanından okuyamadığı
+ * için sonuç sayfa içinde yakalanır. Yalnızca kabul tarayıcısında kurulur; uygulama davranışı değişmez.
+ */
+async function uretimYakalayicisiKur(page) {
+  return page.evaluate(() => {
+    if (!window.__rotaUretimYakalayici) {
+      window.__rotaUretimYakalayici = true;
+      window.__rotaUretimYanitlari = [];
+      const ozgun = window.fetch.bind(window);
+      window.fetch = async (girdi, secenekler) => {
+        const yanit = await ozgun(girdi, secenekler);
+        const adres = new URL(typeof girdi === 'string' ? girdi : girdi.url, location.href);
+        const yontem = String(secenekler?.method ?? (typeof girdi === 'string' ? 'GET' : girdi.method)).toUpperCase();
+        if (yontem !== 'POST' || !adres.pathname.endsWith('/executive/drafts') || !yanit.body) return yanit;
+        const [uygulama, kopya] = yanit.body.tee();
+        new Response(kopya).text().then(
+          (govde) => window.__rotaUretimYanitlari.push({ durum: yanit.status, govde }),
+          () => window.__rotaUretimYanitlari.push({ durum: yanit.status, govde: null })
+        );
+        return new Response(uygulama, { status: yanit.status, statusText: yanit.statusText, headers: yanit.headers });
+      };
+    }
+    return window.__rotaUretimYanitlari.length;
+  });
+}
+
+/** Üretim yanıtının (SSE) olayları; yalnızca `event:` ve `data:` satırları okunur. */
+function uretimOlaylari(govde) {
+  return govde.split('\n\n').map((blok) => {
+    const satirlar = blok.split('\n');
+    const olay = satirlar.find((satir) => satir.startsWith('event: '))?.slice(7) ?? null;
+    const veri = satirlar.find((satir) => satir.startsWith('data: '))?.slice(6) ?? null;
+    return olay && veri ? { olay, veri: JSON.parse(veri) } : null;
+  }).filter(Boolean);
+}
+
+/**
+ * Üretimi başlatır; üretim yanıtının yeni bir taslakla (`taslak` olayı, önceki üretimden farklı kimlik) bittiğini ve
+ * tuvalin bu taslağın başlıklarını gösterdiğini doğrular; tuval başlıklarını döndürür. Başarısız yeniden üretimde
+ * Stüdyo önceki taslağa döndüğü için yalnızca başlık beklemek yeterli değildir.
+ */
 async function olusturVeBekle(page) {
   const dugme = olusturDugmesi(page);
   assert.equal(await dugme.isDisabled(), false, 'Geçerli yapıyla rapor oluşturulabilmeli.');
+  const onceki = await uretimYakalayicisiKur(page);
   await dugme.click();
-  await page.locator('.ers-paper .ers-doc-heading').first().waitFor({ timeout: 30000 });
-  return page.locator('.ers-paper').evaluate((kagit) => [...kagit.querySelectorAll('.ers-doc-heading')].map((baslik) => {
-    const kopya = baslik.cloneNode(true);
-    kopya.querySelector('.ers-doc-num')?.remove();
-    return kopya.textContent.trim();
-  }));
+  await page.waitForFunction((sayi) => window.__rotaUretimYanitlari.length > sayi, onceki, { timeout: 30000 });
+  const { durum, govde } = await page.evaluate((sira) => window.__rotaUretimYanitlari[sira], onceki);
+  assert.equal(durum, 200, 'Üretim isteği kabul edilmeli.');
+  assert.equal(typeof govde, 'string', 'Üretim yanıtı okunabilmeli.');
+  const son = uretimOlaylari(govde).filter(({ olay }) => olay === 'taslak' || olay === 'hata').at(-1);
+  assert.equal(son?.olay, 'taslak', `Üretim yeni taslakla bitmeli (${son?.veri?.kod ?? 'sonlandırıcı olay yok'}).`);
+  const taslak = son.veri.taslak;
+  assert.match(String(taslak?.kimlik ?? ''), /\S/u, 'Üretilen taslağın kimliği olmalı.');
+  assert.notEqual(taslak.kimlik, sonTaslakKimligi.get(page), 'Yeniden üretim yeni bir taslak kimliği döndürmeli.');
+  sonTaslakKimligi.set(page, taslak.kimlik);
+  const beklenen = taslak.bolumler.map((bolum) => bolum.baslik);
+  const basliklar = await page.waitForFunction((liste) => {
+    const okunan = [...document.querySelectorAll('.ers-paper .ers-doc-heading')].map((baslik) => {
+      const kopya = baslik.cloneNode(true);
+      kopya.querySelector('.ers-doc-num')?.remove();
+      return kopya.textContent.trim();
+    });
+    return okunan.length === liste.length && okunan.every((baslik, sira) => baslik === liste[sira]) ? okunan : null;
+  }, beklenen, { timeout: 30000 });
+  return basliklar.jsonValue();
 }
 
 /** Her bölümü inceler, beyanı işaretler, onaylar ve Word belgesini depo dışındaki kanıt dizinine indirir. */
