@@ -1,5 +1,5 @@
 import 'server-only';
-import { bindReportDraft } from '../../../domain/ai/report/reportProvenance.js';
+import { bindReportDraft, reportDraftMatchesSources } from '../../../domain/ai/report/reportProvenance.js';
 import {
   canonicalRichTextRuns,
   draftToRichTextDocument,
@@ -97,7 +97,8 @@ export function requireStudioNarrative(document, plan) {
  * @param {{ originalDraft: object, originalDocument: object, document: object, plan: object, evidencePackage: object }} input - Girdiler.
  * @returns {{ draft: object, editedSections: string[] }} Bağlı taslak ve düzenlenen bölümler.
  */
-export function applyStudioDocument({ originalDraft, originalDocument, document, plan, evidencePackage }) {
+export function applyStudioDocument({ originalDraft, originalDocument, document, plan, evidencePackage, sourcePackage = null }) {
+  if (!reportDraftMatchesSources(originalDraft, sourcePackage)) throw new StudioEditError('STUDIO_EDIT_SOURCE_BINDING');
   requireStudioNarrative(document, plan);
   const planSections = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
   const originalSections = new Map(originalDraft.bolumler.map((section) => [section.kimlik, section]));
@@ -129,10 +130,34 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
         kanitlar: section.one_cikan_tespit === originalRich?.one_cikan_tespit ? original.one_cikan_tespit.kanitlar : Object.freeze([])
       })
       : null;
+    const originalTexts = (originalRich?.bloklar ?? []).map(richTextBlockText);
+    const paragraphsWithFormat = richTextBlocksToDraftParagraphs(section.bloklar);
+    const originalByText = new Map();
+    for (const [index, text] of originalTexts.entries()) {
+      const current = original.paragraflar[index];
+      const match = originalByText.get(text);
+      if (!match) {
+        originalByText.set(text, { paragraph: current, originalPositions: [index], editedPositions: [] });
+        continue;
+      }
+      match.originalPositions.push(index);
+      if (match.paragraph && (match.paragraph.kanitlar.length !== current.kanitlar.length
+        || match.paragraph.kanitlar.some((ref) => !current.kanitlar.includes(ref)))) match.paragraph = null;
+    }
+    paragraphsWithFormat.forEach((paragraph, index) => originalByText.get(paragraph.metin)?.editedPositions.push(index));
+    const firstChanged = originalTexts.findIndex((text, index) => text !== paragraphsWithFormat[index]?.metin);
+    const paragraphs = paragraphsWithFormat.map((paragraph, index) => {
+      const match = originalByText.get(paragraph.metin);
+      // Farklı atıfları olan özdeş metinlerde konum ve öncesindeki metin korunmuş olmalıdır.
+      const samePositions = match && match.originalPositions.length === match.editedPositions.length
+        && match.originalPositions.every((position, order) => position === match.editedPositions[order]);
+      const matched = samePositions && (firstChanged < 0 || index < firstChanged) ? original.paragraflar[index] : match?.paragraph;
+      return matched ? Object.freeze({ ...paragraph, kanitlar: matched.kanitlar }) : paragraph;
+    });
     sections.push(Object.freeze({
       kimlik: section.kimlik,
       baslik: planSection.baslik,
-      paragraflar: Object.freeze(richTextBlocksToDraftParagraphs(section.bloklar)),
+      paragraflar: Object.freeze(paragraphs),
       one_cikan_tespit: highlight
     }));
   }
@@ -159,7 +184,7 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
     iddialar: Object.freeze(claims),
     uyarilar: Object.freeze(warnings)
   });
-  return { draft: bindReportDraft(draft, plan, evidencePackage), editedSections: edited };
+  return { draft: bindReportDraft(draft, plan, evidencePackage, sourcePackage), editedSections: edited };
 }
 
 export { draftToRichTextDocument };

@@ -882,7 +882,7 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo }) 
 
 function EvidencePanel({ title, meta, evidenceById, claims, onFindQuote, pending, words }) {
   if (!meta) return <p className="ers-hint">Bir bölüme tıklayın; o bölümün kanıtları burada görünür.</p>;
-  const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter(Boolean);
+  const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && (!pending || item.tur !== 'kaynak'));
   const [min, max] = meta.sozcukAraligi ?? [0, 0];
   return <div className="ers-evidence">
     <div className="ers-evidence-head">
@@ -904,7 +904,7 @@ function EvidencePanel({ title, meta, evidenceById, claims, onFindQuote, pending
       </li>)}</ul>
     </section>}
     <section className="ers-evidence-block">
-      <h5>İlgili yetkili kanıt <span className="ers-count">{items.length}</span></h5>
+      <h5>{items.some((item) => item.tur === 'kaynak') ? 'İlgili kanıt ve kaynaklar' : 'İlgili yetkili kanıt'} <span className="ers-count">{items.length}</span></h5>
       {!items.length && <p className="ers-hint">Bu bölüm için ayrılmış kanıt yok.</p>}
       <ul className="ers-evidence-list">{items.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
     </section>

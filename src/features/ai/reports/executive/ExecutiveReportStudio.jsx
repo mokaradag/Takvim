@@ -1,6 +1,6 @@
 'use client';
 import '../../../../app/styles/executive-report.css';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { applyStudioPreset, defaultStudioConfig, reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { RichTextError, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
@@ -12,19 +12,25 @@ import {
   listStudioDrafts,
   loadStudioDraft,
   loadStudioOptions,
+  readReportSourceSession,
   saveStudioDraft,
   streamStudioGeneration
 } from './studioClient.js';
 import {
   completedStages,
   draftStatus,
+  EMPTY_STUDIO_SOURCES,
   findStudioScrollContainer,
   formatRemaining,
   preflightStudioConfig,
   sameStudioConfig,
   stageAvailability,
   STUDIO_STAGES,
-  studioErrorTitle
+  studioErrorTitle,
+  studioSourceNoteError,
+  studioSourceRequest,
+  studioSourcesDiffer,
+  studioSourcesPending
 } from './studioModel.js';
 import { StudioConfigure } from './StudioConfigure.jsx';
 import { StudioGenerating } from './StudioGenerating.jsx';
@@ -47,12 +53,15 @@ const loadStudioWorkspace = () => import('./StudioWorkspace.jsx');
 const SAVE_DEBOUNCE_MS = 1200;
 const TICK_MS = 15000;
 const EXPIRY_WARNING_MS = 10 * 60 * 1000;
+const SOURCE_DRAFT_UNAVAILABLE = 'Rapora eklenen kaynakların süresi doldu ya da kaynaklar kaldırıldı. Raporu yeniden oluşturun.';
 
 // Açık taslağın kimliği yalnızca sekme belleğinde tutulur (uygulama içi gezinmede kaybolmaz); tarayıcı deposuna
 // yazılmaz. Sayfa yenilendiğinde kullanıcının kendi etkin taslağı sunucudan, içeriksiz üstveriyle bulunur.
 let rememberedDraft = null;
 let rememberedGeneration = null;
 let navigationSave = null;
+let rememberedSource = null;
+let interruptedSourceUpload = null;
 const consentWithdrawals = new Map();
 const EMPTY_SAVE_STATE = { pending: false, saving: false, error: null, conflictVersion: null };
 
@@ -92,7 +101,7 @@ function consentNotice(result) {
     : { ton: 'hata', baslik: 'Rıza geri çekme işlemi doğrulanamadı', metin: result.message };
 }
 
-/** Sunucunun içeriksiz durum yanıtını taslak görünümüne işler (içerik alanları korunur). */
+/** Sunucunun durum yanıtını ve varsa aynı sürümün kompozisyonunu taslak görünümüne işler. */
 function mergeStatus(draft, status) {
   if (!draft || !status || status.surum < draft.surum
     || (status.surum === draft.surum && status.incelemeSurumu < draft.incelemeSurumu)) return draft;
@@ -106,6 +115,7 @@ function mergeStatus(draft, status) {
     onay: status.onay,
     sunum: { ...draft.sunum, onayNotu, kaynakNotu: draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, onayNotu) },
     revizyonlar: status.revizyonlar ?? draft.revizyonlar,
+    kompozisyon: status.kompozisyon ?? draft.kompozisyon,
     ...(status.kalanMs == null ? {} : { kalanMs: status.kalanMs, kalanOlcumAni: performance.now() }),
     bolumler: draft.bolumler.map((section) => ({ ...section, ...(byId.get(section.kimlik) ?? {}) })),
     // Düzenlenen bölümün yazar beyanları düzenlenen metne taşınmaz (sunucu görünümüyle aynı kural).
@@ -124,11 +134,26 @@ function invalidFromFailure(failure) {
   if (failure.code === 'STUDIO_DRAFT_NOT_FOUND') return { kind: 'missing', message: failure.message, purge: true };
   if (failure.code === 'STUDIO_DRAFT_INVALIDATED') {
     // Kanıt değiştiyse yöneticinin kendi metni salt okunur başvuru olarak kalır; yetki değiştiyse içerik hemen bırakılır.
+    if (failure.details?.neden === 'kaynak') return { kind: 'source', message: failure.message, purge: true };
     const evidenceOnly = failure.details?.neden === 'kanit';
     return { kind: evidenceOnly ? 'evidence' : 'authorization', message: failure.message, purge: !evidenceOnly };
   }
   if (['AUTHORIZATION_CHANGED', 'UNAUTHORIZED', 'SESSION_REQUIRED'].includes(failure.code)) return { kind: 'authorization', message: failure.message, purge: true };
   return null;
+}
+
+function generationSourceFailure(result) {
+  if (result.code === 'SOURCES_DISABLED') return 'kapali';
+  if (['SOURCE_SESSION_EXPIRED', 'SOURCE_SESSION_NOT_FOUND'].includes(result.code)) return 'oturum_yok';
+  if (result.code === 'SOURCE_SELECTION_CHANGED'
+    || (result.code === 'STUDIO_DRAFT_INVALIDATED' && result.details?.neden === 'kaynak')
+    || (result.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && result.details?.neden === 'kaynak')) return 'degisti';
+  return null;
+}
+
+function missingBoundDocument(bound, selected) {
+  return bound?.oturum && selected.oturum === bound.oturum
+    && bound.belgeler.some(({ kimlik }) => !selected.belgeKimlikleri?.includes(kimlik));
 }
 
 export default function ExecutiveReportStudio({ active = true, onEditorChromeChange }) {
@@ -155,6 +180,17 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     ? { ton: 'bilgi', baslik: 'Önceki üretimin sonucu bekleniyor', metin: 'Önceki üretimde sunucunun kabul ettiği taslağı denetleyebilirsiniz.',
       draftId: rememberedGeneration.id } : null);
   const [generation, setGeneration] = useState(null);
+  // Uygulama içi gezinmede yalnızca kaynak oturumu kimliği bellekte tutulur.
+  const [sources, setSources] = useState(() => rememberedSource?.owner === owner
+    ? { ...EMPTY_STUDIO_SOURCES, oturum: rememberedSource.oturum } : EMPTY_STUDIO_SOURCES);
+  const [showInterruptedUpload, setShowInterruptedUpload] = useState(() => owner !== null && interruptedSourceUpload === owner);
+  const sourcesRef = useRef(sources);
+  const sourcesOpen = useRef(false);
+  sourcesOpen.current = options.data?.kaynaklar?.durum === 'acik';
+  const submittedSourceNote = useRef(null);
+  const acceptedSourceNote = useRef(null);
+  const sourceSelectionEpoch = useRef(0);
+  const resumeSourceCheck = useRef(null);
   const [saveState, renderSaveState] = useState(EMPTY_SAVE_STATE);
   const [clock, setClock] = useState(() => ({ wall: Date.now(), elapsed: performance.now() }));
   const now = clock.wall;
@@ -206,6 +242,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     invalidRef.current = next;
     setInvalid(next);
     if (!next) return;
+    if (next.kind === 'recheck') {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      return;
+    }
     if (rememberedDraft?.owner === owner) rememberedDraft = null;
     if (rememberedGeneration?.owner === owner && ['authorization', 'consent'].includes(next.kind)) {
       const { id } = rememberedGeneration;
@@ -218,6 +259,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     setSaveState(EMPTY_SAVE_STATE);
     uncertainSave.current = null;
     if (next.purge) {
+      submittedSourceNote.current = null;
+      if (next.kind === 'authorization' || next.kind === 'consent') acceptedSourceNote.current = null;
       savedDocRef.current = null;
       installDraft(null);
       installDoc(null);
@@ -226,6 +269,48 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       setStage('duzenle');
     }
   }, [installDoc, installDraft, owner, setSaveState]);
+
+  const changeSources = useCallback((next, { edited = false, unavailable = null, synced = false, cleanup = false, interrupted = false } = {}) => {
+    if (interrupted && owner !== null) interruptedSourceUpload = owner;
+    const previous = sourcesRef.current;
+    if (cleanup) next = { ...previous, yukleniyor: false };
+    if (edited) configEdited.current = true;
+    const previousDocuments = previous.belgeKimlikleri ?? [];
+    const nextDocuments = next.belgeKimlikleri ?? [];
+    if (unavailable || previous.oturum !== next.oturum || previousDocuments.length !== nextDocuments.length
+      || previousDocuments.some((id) => !nextDocuments.includes(id)) || previous.ekBilgi !== next.ekBilgi) sourceSelectionEpoch.current += 1;
+    sourcesRef.current = next;
+    setSources(next);
+    if (owner !== null && (next.oturum || (previous.oturum && (edited || unavailable)))) {
+      rememberedSource = { owner, oturum: next.oturum };
+    }
+    const invalidated = (bound) => bound?.oturum
+      && (unavailable === bound.oturum || (synced && missingBoundDocument(bound, next)));
+    const checking = resumeSourceCheck.current;
+    if (checking) {
+      if (unavailable) checking.unavailable.add(unavailable);
+      if (invalidated(checking.source)) checking.invalidated = true;
+    }
+    if (invalidated(draftRef.current?.kaynaklar)) {
+      markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
+    }
+  }, [markInvalid, owner]);
+
+  const handleSourceFailure = useCallback((result) => {
+    if (result.code === 'SOURCES_DISABLED') {
+      if (resumeSourceCheck.current) resumeSourceCheck.current.sourcesDisabled = true;
+      if (draftRef.current?.kaynaklar) markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
+    } else {
+      const failure = invalidFromFailure(result);
+      if (failure) {
+        if (resumeSourceCheck.current) resumeSourceCheck.current.accessFailure = result;
+        markInvalid(failure);
+      }
+    }
+    changeSources({ ...EMPTY_STUDIO_SOURCES, ekBilgi: sourcesRef.current.ekBilgi });
+    sourcesOpen.current = false;
+    setOptions((current) => ({ ...current, data: current.data && { ...current.data, kaynaklar: { durum: 'kapali' } } }));
+  }, [changeSources, markInvalid]);
 
   const announce = useCallback((text) => {
     if (liveRef.current) liveRef.current.textContent = text;
@@ -242,6 +327,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         return;
       }
       setOptions({ loading: false, data: result, error: null });
+      if (result.kaynaklar?.durum !== 'acik' && (sourcesRef.current.oturum || draftRef.current?.kaynaklar)) {
+        handleSourceFailure({ code: 'SOURCES_DISABLED' });
+      }
       setConfig((current) => {
         if (current.istek.kapsam) return current;
         const scopes = result.kapsam ?? {};
@@ -254,29 +342,47 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       });
     });
     return () => controller.abort();
-  }, [actualMode, optionsAttempt]);
+  }, [actualMode, handleSourceFailure, optionsAttempt]);
 
   // ---- taslağı sürdürme (sunucudaki içerik yeniden doğrulanır)
-  const adoptDraft = useCallback((incoming, measuredAt, preserveDocument = false) => {
-    if (!mounted.current) return;
+  const adoptDraft = useCallback((incoming, measuredAt, { preserveDocument = false, restoreSources = true } = {}) => {
+    if (!mounted.current) return false;
+    const source = incoming.kaynaklar;
+    const selected = sourcesRef.current;
+    if (selected.dogrulandi && missingBoundDocument(source, selected)) {
+      if (!draftRef.current || draftRef.current.kimlik === incoming.kimlik) {
+        markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
+      }
+      return false;
+    }
     if (navigationSave?.owner === owner && navigationSave.id !== incoming.kimlik) clearNavigationSave(navigationSave);
     draftLifecycle.current += 1;
     setClock({ wall: Date.now(), elapsed: performance.now() });
     uncertainSave.current = null;
     installDraft({ ...incoming, kalanOlcumAni: measuredAt, ozgunIddialar: incoming.ozgunIddialar ?? incoming.iddialar });
+    if (restoreSources && source?.oturum && !selected.yukleniyor
+      && (!selected.oturum || (selected.oturum === source.oturum && !selected.dogrulandi))) {
+      changeSources({ ...selected, oturum: source.oturum, belgeSayisi: source.belgeler.length,
+        belgeKimlikleri: source.belgeler.map(({ kimlik }) => kimlik), dogrulandi: false });
+    }
     if (!preserveDocument) {
       documentEpoch.current += 1;
       installDoc(incoming.belge);
       savedDocRef.current = incoming.belge;
     }
     rememberedDraft = { owner, id: incoming.kimlik };
+    if (acceptedSourceNote.current?.draftId === incoming.kimlik) {
+      submittedSourceNote.current = acceptedSourceNote.current;
+      acceptedSourceNote.current = null;
+    }
     if (rememberedGeneration?.owner === owner && rememberedGeneration.id === incoming.kimlik) {
       rememberedGeneration = null;
       setNotice((current) => current?.draftId === incoming.kimlik ? null : current);
     }
     markInvalid(null);
     setSaveState(EMPTY_SAVE_STATE);
-  }, [installDoc, installDraft, markInvalid, owner, setSaveState]);
+    return true;
+  }, [changeSources, installDoc, installDraft, markInvalid, owner, setSaveState]);
 
   const handleOpenFailure = useCallback((draftId, result, purpose, operation) => {
     const invalid = invalidFromFailure(result);
@@ -299,11 +405,12 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   }, [markInvalid, owner]);
 
   const openDraft = useCallback(async (draftId, {
-    purpose = 'reload', signal, canAdopt = () => true, minimumVersion = 0, preserveMatchingDocument = false, operation
+    purpose = 'reload', signal, canAdopt = () => true, minimumVersion = 0, preserveMatchingDocument = false, operation, sourceCheck
   } = {}) => {
+    const active = () => mounted.current && !signal?.aborted && ownerRef.current === owner;
     const result = await loadStudioDraft(draftId, { signal });
-    if (!mounted.current || signal?.aborted || ownerRef.current !== owner) return null;
-    if (!result.ok && invalidFromFailure(result)?.kind === 'authorization'
+    if (!active()) return null;
+    if (!result.ok && ['authorization', 'source'].includes(invalidFromFailure(result)?.kind)
       && (['UNAUTHORIZED', 'SESSION_REQUIRED'].includes(result.code) || draftRef.current?.kimlik === draftId)) {
       markInvalid(invalidFromFailure(result));
       return result;
@@ -315,12 +422,42 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     }
     if (discardRef.current || consentWithdrawals.has(owner)
       || (purpose !== 'generation' && draftRef.current && draftRef.current.kimlik !== draftId)) return null;
+    if (sourceCheck?.accessFailure) return sourceCheck.accessFailure;
     const incoming = result.taslak;
     if (incoming.surum < minimumVersion) return null;
+    if (sourceCheck && incoming.kaynaklar) {
+      const source = incoming.kaynaklar;
+      sourceCheck.source = source;
+      const confirmedLoss = () => sourceCheck.sourcesDisabled || sourceCheck.invalidated || sourceCheck.unavailable.has(source.oturum);
+      const sourceInvalid = () => ({ ok: false, code: 'STUDIO_DRAFT_INVALIDATED', details: { neden: 'kaynak' },
+        message: SOURCE_DRAFT_UNAVAILABLE });
+      let failure = confirmedLoss() ? sourceInvalid() : null;
+      if (!failure && source.oturum) {
+        const lifecycle = draftLifecycle.current;
+        // Kaynak kartının sorgusu ekran değişirken iptal edilebilir. Taslağı açmadan ayrı bir doğrulama tamamlanır.
+        const verified = await readReportSourceSession(source.oturum, { signal });
+        if (!active() || !canAdopt() || lifecycle !== draftLifecycle.current || draftRef.current || discardRef.current
+          || consentWithdrawals.has(owner)) return null;
+        const session = verified.kaynakOturumu;
+        const selected = sourcesRef.current;
+        if (confirmedLoss() || ['SOURCE_SESSION_NOT_FOUND', 'SOURCE_SESSION_EXPIRED', 'SOURCES_DISABLED'].includes(verified.code)
+          || (session && source.belgeler.some(({ kimlik }) => !session.belgeler.some((document) => document.kimlik === kimlik)))
+          || (selected.dogrulandi && missingBoundDocument(source, selected))) failure = sourceInvalid();
+        else if (!verified.ok) failure = verified;
+        else if (session.oturum !== source.oturum || session.kalanMs <= performance.now() - session.measuredAt) {
+          failure = { ok: false, code: 'INVALID_RESPONSE', message: 'Kaynak oturumu doğrulanamadı. Yeniden deneyin.' };
+        }
+      }
+      if (failure) {
+        handleOpenFailure(draftId, failure, purpose, operation);
+        return failure;
+      }
+    }
     const recovery = purpose === 'resume' ? takeNavigationRecovery(owner, incoming) : null;
     const preserveDocument = preserveMatchingDocument && incoming.surum === draftRef.current?.surum
       && matchesSavedDocument(docRef.current, incoming.belge);
-    adoptDraft(incoming, result.measuredAt, preserveDocument);
+    const sourceDeselected = rememberedSource?.owner === owner && rememberedSource.oturum === null;
+    if (!adoptDraft(incoming, result.measuredAt, { preserveDocument, restoreSources: !configEdited.current && !sourceDeselected })) return null;
     if (purpose === 'reload') return result;
     if (purpose === 'generation' || !configEdited.current) setConfig(incoming.yapilandirma);
     if (recovery) {
@@ -339,6 +476,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
 
   useEffect(() => {
     if (rememberedDraft?.owner !== owner) rememberedDraft = null;
+    if (rememberedSource?.owner !== owner) rememberedSource = null;
+    if (interruptedSourceUpload !== owner) interruptedSourceUpload = null;
     if (rememberedGeneration?.owner !== owner || rememberedGeneration.expiresAt <= performance.now()) rememberedGeneration = null;
     if (navigationSave?.owner !== owner) clearNavigationSave(navigationSave);
     if (!actualMode) return undefined;
@@ -361,10 +500,22 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       const record = navigationSave;
       if (record?.owner === owner) await record.promise;
       if (signal.aborted) return;
-      let expired = null;
+      let unavailable = null;
       const tryOpen = async (id) => {
-        const result = await openDraft(id, { purpose: 'resume', signal });
-        if (result?.code === 'STUDIO_DRAFT_EXPIRED') expired ??= invalidFromFailure(result);
+        const sourceCheck = { source: null, unavailable: new Set(), invalidated: false, sourcesDisabled: false };
+        resumeSourceCheck.current = sourceCheck;
+        let result;
+        try {
+          result = await openDraft(id, { purpose: 'resume', signal, sourceCheck });
+        } finally {
+          if (resumeSourceCheck.current === sourceCheck) resumeSourceCheck.current = null;
+        }
+        if (result?.ok && unavailable && !signal.aborted) {
+          setNotice({ ton: 'uyari', baslik: 'Önceki taslak yerine başka bir taslak açıldı',
+            metin: `${unavailable.message} Açılan taslak: ${result.taslak.rapor.baslik || 'Yönetici Raporu'}.` });
+        }
+        const failure = result && !result.ok ? invalidFromFailure(result) : null;
+        if (['expired', 'source'].includes(failure?.kind)) unavailable ??= failure;
         return !result || result.ok || !invalidFromFailure(result) || ['SESSION_REQUIRED', 'UNAUTHORIZED'].includes(result.code);
       };
       const stored = (navigationSave?.owner === owner ? navigationSave.id : null) ?? rememberedDraft?.id;
@@ -382,7 +533,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         if (signal.aborted) return;
         if (item.kimlik !== stored && await tryOpen(item.kimlik)) return;
       }
-      if (!signal.aborted && expired) markInvalid(expired);
+      if (!signal.aborted && unavailable) markInvalid(unavailable);
     }
     void resume();
     return () => controller.abort();
@@ -396,7 +547,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const remainingMs = draft ? Math.max(0, (draft.kalanMs ?? 0) - Math.max(0, clock.elapsed - draft.kalanOlcumAni)) : null;
   useEffect(() => {
     if (draft && remainingMs === 0 && !invalid?.purge) {
-      markInvalid({ kind: 'expired', message: 'Taslağın 60 dakikalık geçici süresi doldu. Raporu yeniden oluşturun.', purge: true });
+      const sourceExpired = Boolean(draft.kaynaklar?.sonaErme && draft.kaynaklar.sonaErme === draft.sonaErme);
+      markInvalid(sourceExpired ? { kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true }
+        : { kind: 'expired', message: 'Taslağın 60 dakikalık geçici süresi doldu. Raporu yeniden oluşturun.', purge: true });
     }
   }, [draft, remainingMs, invalid, markInvalid]);
 
@@ -515,7 +668,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
 
   useEffect(() => () => {
     const current = draftRef.current;
-    if (!current || invalidRef.current || docRef.current === savedDocRef.current || ownerRef.current !== owner) return;
+    const canRetainEdits = () => (!invalidRef.current || invalidRef.current.kind === 'recheck')
+      && docRef.current !== savedDocRef.current && ownerRef.current === owner;
+    if (!current || !canRetainEdits()) return;
     clearNavigationSave(navigationSave);
     const expiresAt = current.kalanOlcumAni + current.kalanMs;
     if (expiresAt <= performance.now()) return;
@@ -524,7 +679,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     record.timer = setTimeout(() => clearNavigationSave(record), expiresAt - performance.now());
     const retainOnFailure = (saved) => {
       if (navigationSave !== record) return;
-      if (saved || invalidRef.current || ownerRef.current !== owner || docRef.current === savedDocRef.current) clearNavigationSave(record);
+      if (saved || !canRetainEdits()) clearNavigationSave(record);
       else record.recovery = {
         document: docRef.current, version: saveStateRef.current.conflictVersion ?? draftRef.current.surum, unconfirmed: uncertainSave.current
       };
@@ -534,17 +689,21 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     record.promise = save.then(retainOnFailure, () => retainOnFailure(null));
   }, [flushSave, owner, ownerRef]);
 
-  // ---- sayfadan ayrılma koruması (süren üretim ya da kaydedilmemiş düzenleme)
+  // ---- sayfadan ayrılma koruması (süren üretim, kaynak işlemi veya kaydedilmemiş düzenleme)
   useEffect(() => {
     const guard = (event) => {
-      if (!generationRef.current && !saveState.pending && !saveState.saving) return undefined;
+      const currentSources = sourcesRef.current;
+      const note = studioSourceRequest(currentSources)?.ekBilgi;
+      const unsubmittedNote = sourcesOpen.current
+        && ((note && note !== submittedSourceNote.current?.note) || studioSourceNoteError(currentSources.ekBilgi));
+      if (!generationRef.current && !currentSources.yukleniyor && !saveStateRef.current.pending && !saveStateRef.current.saving && !unsubmittedNote) return undefined;
       event.preventDefault();
       event.returnValue = '';
       return '';
     };
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
-  }, [saveState.pending, saveState.saving]);
+  }, []);
 
   // Bileşen kaldırılırken (başka sayfaya geçiş) süren üretim iptal edilir; sahipsiz iş bırakılmaz.
   useEffect(() => {
@@ -558,11 +717,45 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   }, []);
 
   // ---- üretim
+  const recheckDraft = useCallback(async (current, { signal, request, resume = false } = {}) => {
+    if (!current) return;
+    const hold = { kind: 'recheck', message: 'Önceki taslak yeniden doğrulanıyor.' };
+    markInvalid(hold);
+    const checked = await loadStudioDraft(current.kimlik, { signal });
+    if (!mounted.current || ownerRef.current !== owner || request !== stageRequest.current
+      || draftRef.current?.kimlik !== current.kimlik || invalidRef.current !== hold) return;
+    if (checked.ok && !signal?.aborted) {
+      const pendingDocument = docRef.current !== savedDocRef.current && !matchesSavedDocument(docRef.current, checked.taslak.belge);
+      const previousSave = saveStateRef.current;
+      const unconfirmed = uncertainSave.current;
+      const adopted = adoptDraft(checked.taslak, checked.measuredAt, { restoreSources: false, preserveDocument: pendingDocument });
+      if (adopted && pendingDocument) {
+        savedDocRef.current = checked.taslak.belge;
+        const conflictVersion = current.surum === checked.taslak.surum || confirmsSave(unconfirmed, checked.taslak)
+          ? previousSave.conflictVersion : (previousSave.conflictVersion ?? current.surum);
+        if (current.surum === checked.taslak.surum) uncertainSave.current = unconfirmed;
+        setSaveState({ ...previousSave, saving: false, pending: true, conflictVersion });
+        if (conflictVersion === null) saveTimer.current = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
+      }
+      if (adopted && resume && !sourcesRef.current.yukleniyor) {
+        setStage(checked.taslak.durum === 'onaylandi' && !pendingDocument ? 'indir' : 'duzenle');
+      }
+      return;
+    }
+    const failure = !signal?.aborted && !checked.ok ? invalidFromFailure(checked) : null;
+    markInvalid(failure ?? { kind: 'recheck', message: 'Önceki taslak doğrulanamadı. Yeniden deneyin.' });
+  }, [adoptDraft, flushSave, markInvalid, owner, ownerRef, setSaveState]);
+
   const generate = useCallback(async () => {
     const check = preflightStudioConfig(config, { now: new Date(now) });
     if (generationRef.current || preparingGeneration.current || discardRef.current || restoreRef.current) return;
     const request = ++stageRequest.current;
-    if (!check.ok || !options.data?.modeller?.some((model) => model.kimlik === config.yazim.model)) {
+    const selectionEpoch = sourceSelectionEpoch.current;
+    const sourcesOpen = options.data?.kaynaklar?.durum === 'acik';
+    const blockedSources = () => sourcesOpen
+      && (studioSourcesPending(sourcesRef.current, performance.now()) || studioSourceNoteError(sourcesRef.current.ekBilgi));
+    if (!check.ok || !options.data?.modeller?.some((model) => model.kimlik === config.yazim.model)
+      || blockedSources()) {
       setStage('yapilandir');
       return;
     }
@@ -581,6 +774,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         }
       }
     }
+    if (selectionEpoch !== sourceSelectionEpoch.current || blockedSources()) return;
+    const submittedSources = sourcesOpen ? studioSourceRequest(sourcesRef.current) : null;
+    if (sourcesOpen && draftRef.current?.kaynaklar?.ekBilgi && !submittedSources?.ekBilgi
+      && !window.confirm('Önceki taslakta ek bilgi var. Yeni rapor ek bilgi olmadan oluşturulsun mu?')) return;
     loadRef.current?.abort();
     const controller = new AbortController();
     generationRef.current = controller;
@@ -597,9 +794,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     let acceptedId = null;
     let result = await streamStudioGeneration(submitted, {
       signal: controller.signal,
+      sources: submittedSources,
       onAccepted: (id) => {
         if (request !== stageRequest.current || ownerRef.current !== owner) return;
         acceptedId = id;
+        acceptedSourceNote.current = { draftId: id, note: submittedSources?.ekBilgi };
         rememberedGeneration = { owner, id, expiresAt: performance.now() + 60 * 60 * 1000 };
       },
       onStage: ({ asama, durum }) => {
@@ -610,7 +809,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (result.uncertain && result.draftId && !controller.signal.aborted) {
       const candidate = await loadStudioDraft(result.draftId, { signal: controller.signal });
       if (request !== stageRequest.current || ownerRef.current !== owner) return;
-      if (!controller.signal.aborted && (candidate.ok || ['SESSION_REQUIRED', 'UNAUTHORIZED'].includes(candidate.code))) {
+      const candidateInvalid = !candidate.ok && invalidFromFailure(candidate);
+      if (!controller.signal.aborted && (candidate.ok || ['authorization', 'source'].includes(candidateInvalid?.kind))) {
         result = candidate;
       }
     }
@@ -618,16 +818,36 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (!result.ok) {
       if (!result.uncertain && !result.cancelled && rememberedGeneration?.owner === owner && rememberedGeneration.id === acceptedId) {
         rememberedGeneration = null;
+        if (acceptedSourceNote.current?.draftId === acceptedId) acceptedSourceNote.current = null;
       }
       const nextInvalid = invalidFromFailure(result);
-      if (nextInvalid?.purge) markInvalid(nextInvalid);
+      if (nextInvalid?.purge && (nextInvalid.kind !== 'source' || draftRef.current?.kimlik === acceptedId)) markInvalid(nextInvalid);
+      const sourceFailure = !result.cancelled && generationSourceFailure(result);
+      const selected = sourcesRef.current;
+      const bound = draftRef.current?.kaynaklar;
+      if (sourceFailure === 'kapali') {
+        handleSourceFailure(result);
+      } else if (submittedSources?.oturum) {
+        const sameSession = submittedSources.oturum === selected.oturum;
+        if (sourceFailure === 'oturum_yok') {
+          if (sameSession) changeSources({ ...EMPTY_STUDIO_SOURCES, ekBilgi: selected.ekBilgi }, { unavailable: selected.oturum });
+          else if (bound?.oturum === submittedSources.oturum) markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
+        } else if (sourceFailure === 'degisti' && sameSession) {
+          changeSources({ ...selected, dogrulandi: false });
+        }
+      }
+      if (nextInvalid?.kind === 'source' && !result.cancelled && bound && draftRef.current
+        && (bound.oturum ?? null) === (submittedSources?.oturum ?? null)) {
+        await recheckDraft(draftRef.current, { signal: controller.signal, request });
+        if (request !== stageRequest.current || ownerRef.current !== owner) return;
+      }
       if (result.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && result.details?.neden === 'yetki' && draftRef.current) {
         const draftId = draftRef.current.kimlik;
         markInvalid({ kind: 'authorization', message: 'Önceki taslağın yetkisi yeniden doğrulanıyor.', purge: true });
         const rechecked = await loadStudioDraft(draftId, { signal: controller.signal });
         if (request !== stageRequest.current || ownerRef.current !== owner) return;
         if (rechecked.ok && !controller.signal.aborted) {
-          adoptDraft(rechecked.taslak, rechecked.measuredAt);
+          adoptDraft(rechecked.taslak, rechecked.measuredAt, { restoreSources: false });
         } else {
           const failure = !controller.signal.aborted && !rechecked.ok ? invalidFromFailure(rechecked) : null;
           markInvalid({ kind: failure?.kind ?? 'authorization',
@@ -637,7 +857,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       generationRef.current = null;
       if (!invalidRef.current && draftRef.current && saveStateRef.current.error?.code !== 'STUDIO_EDIT_INVALID') void flushSave();
       setGeneration(null);
-      setStage(draftRef.current ? 'duzenle' : 'yapilandir');
+      setStage(sourceFailure || !draftRef.current || invalidRef.current?.kind === 'recheck' ? 'yapilandir' : 'duzenle');
       if (result.cancelled || controller.signal.aborted) {
         const title = result.uncertain ? 'Oluşturma isteği durduruldu' : 'Oluşturma iptal edildi';
         announce(title);
@@ -646,24 +866,30 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
             : 'Yapılandırmanız korundu. Hazır olduğunuzda yeniden oluşturabilirsiniz.' });
       } else {
         announce('Rapor oluşturulamadı.');
-        setNotice({ ton: 'hata', baslik: studioErrorTitle(result.code), metin: result.message,
+        setNotice({ ton: 'hata', baslik: studioErrorTitle(sourceFailure === 'degisti' ? 'SOURCE_SELECTION_CHANGED' : result.code), metin: result.message,
           yeniden: Boolean(result.retryable), draftId: result.draftId });
       }
       return;
     }
     generationRef.current = null;
-    adoptDraft(result.taslak, result.measuredAt);
+    submittedSourceNote.current = { draftId: result.taslak.kimlik, note: submittedSources?.ekBilgi };
+    if (!adoptDraft(result.taslak, result.measuredAt)) {
+      setGeneration(null);
+      setStage('yapilandir');
+      setNotice({ ton: 'hata', baslik: studioErrorTitle('SOURCE_SELECTION_CHANGED'), metin: SOURCE_DRAFT_UNAVAILABLE });
+      return;
+    }
     configEdited.current = false;
     setConfig(result.taslak.yapilandirma);
     setGeneration(null);
     setStage('duzenle');
     announce('Rapor taslağı hazır. Düzenleme aşamasındasınız.');
-  }, [config, now, options.data, adoptDraft, announce, flushSave, markInvalid, owner, ownerRef]);
+  }, [config, now, options.data, adoptDraft, announce, changeSources, flushSave, handleSourceFailure, markInvalid, owner, ownerRef, recheckDraft]);
 
   const cancelGeneration = useCallback(() => generationRef.current?.abort(), []);
 
   const recoverGeneration = useCallback(async (draftId) => {
-    if (generationRef.current || preparingGeneration.current || discardRef.current || restoreRef.current) return;
+    if (generationRef.current || preparingGeneration.current || discardRef.current || restoreRef.current || sourcesRef.current.yukleniyor) return;
     const request = ++stageRequest.current;
     if (draftRef.current && docRef.current !== savedDocRef.current && !await flushSave()) {
       if (request !== stageRequest.current || !mounted.current || ownerRef.current !== owner || invalidRef.current?.purge) return;
@@ -672,12 +898,14 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (!unsavable || !window.confirm('Önceki taslağın kaydedilemeyen düzenlemeleri bırakılacak. Yeni taslak açılsın mı?')) return;
     }
     const previousDocument = docRef.current;
-    if (request !== stageRequest.current || !mounted.current || ownerRef.current !== owner) return;
+    const selectionEpoch = sourceSelectionEpoch.current;
+    if (request !== stageRequest.current || !mounted.current || ownerRef.current !== owner || sourcesRef.current.yukleniyor) return;
     loadRef.current?.abort();
     const controller = new AbortController();
     loadRef.current = controller;
     const result = await openDraft(draftId, { signal: controller.signal, purpose: 'generation', canAdopt: () =>
-      request === stageRequest.current && docRef.current === previousDocument
+      request === stageRequest.current && docRef.current === previousDocument && !sourcesRef.current.yukleniyor
+      && sourceSelectionEpoch.current === selectionEpoch
     });
     if (result?.ok) {
       setNotice(null);
@@ -919,33 +1147,41 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const applyPreset = useCallback((presetId) => changeConfig(applyStudioPreset(config, presetId)), [changeConfig, config]);
 
   const draftConfig = draft?.yapilandirma;
-  const dirtyConfig = useMemo(() => Boolean(draftConfig && !sameStudioConfig(draftConfig, config, { now: new Date(now) })), [draftConfig, config, now]);
+  const submittedNote = submittedSourceNote.current?.draftId === draft?.kimlik ? submittedSourceNote.current?.note : null;
+  const dirtyConfig = Boolean(draftConfig && (!sameStudioConfig(draftConfig, config, { now: new Date(now) })
+    || (options.data?.kaynaklar?.durum === 'acik' && studioSourcesDiffer(sources, draft.kaynaklar, submittedNote))));
   const conflict = saveState.conflictVersion !== null;
   // Onaylı taslak da düzenlenebilir: ilk içerik değişikliği sunucuda onayı düşürür.
   const readOnly = Boolean(invalid || withdrawing || restoring || conflict);
+  const verifyingDraftSources = stage === 'yapilandir' && Boolean(draft?.kaynaklar?.oturum)
+    && sources.oturum === draft.kaynaklar.oturum && !sources.dogrulandi;
   const availability = stageAvailability({ draft, generating: Boolean(generation), restoring,
-    blocked: Boolean(withdrawing || (invalid && invalid.kind !== 'evidence')), readOnly });
+    blocked: Boolean(withdrawing || sources.yukleniyor || verifyingDraftSources || (invalid && invalid.kind !== 'evidence')), readOnly });
   const done = completedStages({ draft, stage, invalid });
   const status = draftStatus({ draft, doc, savedDoc: savedDocRef.current, invalid, generating: Boolean(generation), dirtyConfig });
 
   const goTo = useCallback((next, origin) => {
-    if (!availability[next] || generationRef.current || restoreRef.current) return;
+    if (!availability[next] || generationRef.current || restoreRef.current || sourcesRef.current.yukleniyor) return;
     const request = ++stageRequest.current;
     const select = (target) => {
       stageFocusOrigin.current = origin && document.activeElement === origin ? origin : null;
+      if (target === 'yapilandir' && stage !== 'yapilandir' && sourcesRef.current.oturum) {
+        changeSources({ ...sourcesRef.current, dogrulandi: false });
+      }
       setStage(target);
     };
     if ((next === 'incele' && !invalidRef.current && saveStateRef.current.conflictVersion === null) || next === 'indir') {
       void flushSave().then((saved) => {
-        if (request !== stageRequest.current || !isCurrent(saved) || generationRef.current) return;
+        if (request !== stageRequest.current || !isCurrent(saved) || generationRef.current || sourcesRef.current.yukleniyor) return;
         select(next === 'indir' && draftRef.current.durum !== 'onaylandi' ? 'incele' : next);
       });
       return;
     }
     select(next);
-  }, [availability, flushSave, isCurrent]);
+  }, [availability, changeSources, flushSave, isCurrent, stage]);
 
-  const headerTitle = useMemo(() => draft?.rapor?.baslik || 'Yönetici Raporu', [draft]);
+  const recheckingDraft = invalid?.kind === 'recheck';
+  const headerTitle = (!recheckingDraft && draft?.rapor?.baslik) || 'Yönetici Raporu';
 
   // Aşama değiştiğinde başlık ve adım göstergesi görünür kalır: kök, en yakın kaydırma kabının görünür alanının üstüne
   // kaydıysa yalnızca o kap kaydırılır (yapışkan sekme çubuğu payı CSS `scroll-margin-top` değeridir). `scrollIntoView`
@@ -998,7 +1234,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       <div className="ers-header-main">
         <div className="ers-eyebrow"><span className="ers-eyebrow-mark" aria-hidden="true" />Bilgin · Yönetici Rapor Stüdyosu</div>
         <h2 id="ers-title" className="ers-title">{headerTitle}</h2>
-        {draft && <p className="ers-subtitle">{draft.rapor.raporTuru} · {draft.rapor.donem} · {draft.rapor.kapsam}</p>}
+        {draft && !recheckingDraft && <p className="ers-subtitle">{draft.rapor.raporTuru} · {draft.rapor.donem} · {draft.rapor.kapsam}</p>}
       </div>
       <div className="ers-header-meta">
         <span className={`ers-status ers-tone-${status.ton}`}><span className="ers-status-dot" aria-hidden="true" />{status.etiket}</span>
@@ -1009,27 +1245,34 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       </div>
     </header>
     <StudioStepper stage={stage} availability={availability} done={done} onSelect={goTo} />
+    {showInterruptedUpload && <Banner tone="uyari" title="Belge yükleme grubu yarıda kesildi" onClose={() => {
+      if (interruptedSourceUpload === owner) interruptedSourceUpload = null;
+      setShowInterruptedUpload(false);
+    }}>Tamamlanan belgeler kaynak oturumunda kalır. Raporu oluşturmadan önce belge listesini denetleyin.</Banner>}
     {notice && <Banner tone={notice.ton} title={notice.baslik} onClose={() => {
       if (rememberedGeneration?.owner === owner && rememberedGeneration.id === notice.draftId) rememberedGeneration = null;
       setNotice(null);
     }}
       action={notice.draftId && (rememberedGeneration?.id !== notice.draftId || rememberedGeneration.expiresAt > clock.elapsed)
-        ? { label: 'Bu üretimin taslağını denetle', onClick: () => recoverGeneration(notice.draftId) }
+        ? { label: 'Bu üretimin taslağını denetle', onClick: () => recoverGeneration(notice.draftId), disabled: sources.yukleniyor }
         : notice.yeniden ? { label: 'Yeniden dene', onClick: generate } : null}>{notice.metin}</Banner>}
-    {draft?.incelemeEski && !conflict && <Banner tone="uyari" title="Onay durumu yeniden doğrulanmalı"
+    {draft?.incelemeEski && !conflict && !recheckingDraft && <Banner tone="uyari" title="Onay durumu yeniden doğrulanmalı"
       action={{ label: 'Güncel sürümü yükle', onClick: async () => { if (await reloadDraft()) setNotice(null); } }}>
       İncelemeye devam etmek için sunucudaki güncel taslağı yükleyin.
     </Banner>}
     {resumeFailure && !draft && <Banner tone="uyari" title="Mevcut taslak açılamadı"
       action={{ label: 'Taslağı açmayı yeniden dene', onClick: () => setResumeAttempt((attempt) => attempt + 1) }}>{resumeFailure.message}</Banner>}
-    {saveState.error && !conflict && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
+    {saveState.error && !conflict && !recheckingDraft && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
       action={{ label: 'Yeniden kaydet', onClick: flushSave }}>{saveState.error.message}</Banner>}
     {invalid && !generation && <Banner tone={invalid.kind === 'expired' ? 'uyari' : 'hata'}
       title={invalid.kind === 'expired' ? 'Taslağın süresi doldu' : invalid.kind === 'evidence' ? 'Kayıtlar değişti' : 'Taslak kullanılamıyor'}
-      action={{ label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
+      action={invalid.kind === 'recheck'
+        ? { label: 'Taslağı yeniden doğrula', disabled: sources.yukleniyor,
+          onClick: () => !sourcesRef.current.yukleniyor && recheckDraft(draftRef.current, { request: ++stageRequest.current, resume: true }) }
+        : { label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
       {invalid.message}{invalid.kind === 'evidence' ? ' Düzenlediğiniz metin yalnızca başvuru için salt okunur gösteriliyor.' : ''}
     </Banner>}
-    {conflict && <Banner tone="uyari" title="Taslak başka bir pencerede değişti" action={{ label: 'Güncel sürümü yükle', onClick: () => reloadDraft({ discardConflict: true }) }}>
+    {conflict && !recheckingDraft && <Banner tone="uyari" title="Taslak başka bir pencerede değişti" action={{ label: 'Güncel sürümü yükle', onClick: () => reloadDraft({ discardConflict: true }) }}>
       {saveState.pending ? 'Çakışmayı önlemek için bu penceredeki son düzenleme kaydedilmedi.'
         : 'Taslağın sürümü veya inceleme durumu değişti. Bekleyen işlem uygulanmadı.'} Güncel sürümü yükleyip devam edin.
     </Banner>}
@@ -1039,9 +1282,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     <div className="ers-stage">
       {stage === 'yapilandir' && <StudioConfigure options={options.data} config={config} onChange={changeConfig}
         onPreset={applyPreset} onGenerate={generate} busy={withdrawing} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
+        sources={sources} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
         onResume={(event) => goTo('duzenle', event?.currentTarget)} />}
       {stage === 'olustur' && generation && <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} options={options.data} />}
-      {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
+      {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
         fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
           visible: active && stage === 'duzenle', draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
           onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
@@ -1097,7 +1341,7 @@ export function Banner({ tone = 'bilgi', title, children, action = null, onClose
   return <div className={`ers-banner ers-tone-${tone}`} role={tone === 'hata' ? 'alert' : 'status'}>
     <Icon size={16} aria-hidden="true" />
     <div className="ers-banner-copy"><strong>{title}</strong>{children ? <span>{children}</span> : null}</div>
-    {action && <button type="button" className="btn sm" onClick={action.onClick}>{action.label}</button>}
+    {action && <button type="button" className="btn sm" onClick={action.onClick} disabled={action.disabled}>{action.label}</button>}
     {onClose && <button type="button" className="icon-btn ers-banner-close" onClick={onClose} aria-label="Bildirimi kapat"><Icons.Close size={14} /></button>}
   </div>;
 }

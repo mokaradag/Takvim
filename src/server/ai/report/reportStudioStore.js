@@ -63,15 +63,21 @@ function evict(id, entry, reason) {
   entry.belge = null;
   entry.ozgunBelge = null;
   entry.revizyonlar = [];
+  // 4I-E1: taslağa dondurulmuş destekleyici kaynak paketi de bırakılır.
+  entry.kaynak = null;
   entry.inceleme?.clear();
   entry.onay = null;
   state().refining.get(id)?.abort();
 }
 
+function expiryReason(entry) {
+  return entry.kaynak?.sonaErme === entry.sonaErme ? 'gecersiz_kaynak' : 'suresi_doldu';
+}
+
 /** Süresi dolan taslakları süpürür. */
 export function sweepStudioDrafts(now = Date.now()) {
   for (const [id, entry] of state().drafts) {
-    if (entry.sonaErme <= now) evict(id, entry, 'suresi_doldu');
+    if (entry.sonaErme <= now) evict(id, entry, expiryReason(entry));
   }
 }
 
@@ -82,6 +88,7 @@ export function sweepStudioDrafts(now = Date.now()) {
  * @param {number} [now] - Şimdiki zaman (ms).
  */
 export function putStudioDraft(entry, now = Date.now()) {
+  if (entry.sonaErme <= now) return null;
   sweepStudioDrafts(now);
   const { drafts } = state();
   const own = [...drafts.entries()].filter(([, value]) => value.sicil === entry.sicil)
@@ -96,7 +103,7 @@ export function putStudioDraft(entry, now = Date.now()) {
   }
   drafts.set(entry.id, entry);
   entry.expiryTimer = setTimeout(() => {
-    if (drafts.get(entry.id) === entry) evict(entry.id, entry, 'suresi_doldu');
+    if (drafts.get(entry.id) === entry) evict(entry.id, entry, expiryReason(entry));
   }, Math.max(0, entry.sonaErme - now)).unref();
   return entry;
 }
@@ -133,6 +140,16 @@ export function removeStudioDraft(id, sicil, reason = 'silindi', now = null) {
   if (!entry || entry.sicil !== sicil) return false;
   evict(id, entry, reason);
   return true;
+}
+
+/** Silinen kaynaklara veya kapatılan kaynak özelliğine bağlı taslakları içerikleriyle kaldırır. */
+export function invalidateStudioSourceDrafts({ sicil, sessionId, documentIds } = {}) {
+  for (const [id, entry] of state().drafts) {
+    const binding = entry.kaynak;
+    if (!binding || (sicil !== undefined && entry.sicil !== sicil) || (sessionId !== undefined && binding.oturum !== sessionId)) continue;
+    if (documentIds && !binding.belgeler.some(({ kimlik }) => documentIds.includes(kimlik))) continue;
+    evict(id, entry, 'gecersiz_kaynak');
+  }
 }
 
 /**

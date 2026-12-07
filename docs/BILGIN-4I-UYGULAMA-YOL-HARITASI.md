@@ -84,9 +84,11 @@ gösterilmez. Kurumsal kimlik içeren görüntüler depoya konmaz (sürüm denet
   │
 4I-C  Profesyonel kurumsal DOCX üretimi       (birleştirildi; Word görsel kabulü bekliyor)
   │
-4I-D  Yönetici Rapor Stüdyosu                 ← bu artım (SÜRÜYOR: uygulama ve kapsayıcı kabulü tamam, PR incelemede)
+4I-D  Yönetici Rapor Stüdyosu                 (birleştirildi; Word, ekran okuyucu ve kurum içi kabuller bekliyor)
   │
-4I-E  İsteğe bağlı geçici belge zenginleştirme (eski numarası 4I-F)
+4I-E  Çoklu belge, dinamik kompozisyon ve esnek kurumsal sunum (eski numarası 4I-F; dört alt artım)
+  │     4I-E1 çoklu belge işleme ve ortak kompozisyon sözleşmesi   ← bu artım (uygulandı, PR incelemede)
+  │     4I-E2 dinamik rapor yapısı · 4I-E3 bileşen ve DOCX · 4I-E4 Stüdyo ve endüstriyel kabul (planlandı)
   ┆
 4J    Kalıcı arka plan raporlama ve teslim (bu yol haritasının dışında)
 ```
@@ -396,36 +398,53 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
 
 ---
 
-## 4I-E — İsteğe bağlı geçici belge zenginleştirme
+## 4I-E — İsteğe bağlı geçici belge zenginleştirme, dinamik kompozisyon ve esnek kurumsal sunum
 
-**Durum: PLANLANDI.** Eski numarası 4I-F'dir.
+**Durum: SÜRÜYOR.** 4I-E1 bu dalda uygulandı ve PR incelemededir; 4I-E2, 4I-E3 ve 4I-E4 **PLANLANDI**. Eski numarası
+4I-F'dir. 5 Aralık 2026 tarihli kavramsal tasarım (sürüm 2.0) ile dört alt artıma ayrıldı; bağlayıcı ayrıntı, kabul
+matrisi, karar günlüğü ve oturum devri **`docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md`** belgesindedir.
 
-1. **Amaç ve kullanıcı değeri** — Yöneticinin kayıtlarda olmayan bilgiyi yalnızca o rapor için ekleyerek anlatıyı
-   zenginleştirmesi.
-2. **İşlevsel kapsam** — Sırasıyla: ek bilgi metin alanı; geçici DOCX; metin tabanlı PDF; gerekçeli olduğunda
-   sınırlı XLSX çıkarımı. Köken ve çelişki işleme; güvenli geçici işleme ve silme. Taranmış PDF yalnızca ayrıca
-   gerekçelendirilirse.
-3. **Yeniden kullanılan altyapı** — Kanıt paketi (`belge` türü), yazar sözleşmesi, 4I-C belge üreticisi, Stüdyo (4I-D)
-   ve yönetici incelemesi.
-4. **Mimari sınırlar** — Kalıcı belge yönetimi, dizinleme ya da gömme saklama yok; dış hizmet yok; ayrıştırma
-   yalıtılmış ve sınırlı; içerik günlüğe girmez; süre sınırlı güvenli silme.
-5. **Beklenen dosya ve bileşenler** — `reportUploads.js` (tür/boyut/imza denetimi), ayrıştırıcı işçileri, temizlik
-   zamanlayıcısı (istek kapsamlı; kalıcı arka plan işi değil), `test/executive-report-uploads.test.mjs`.
-6. **Gözlenebilir çıktılar** — Ek belgeyle iyileşen anlatı; yüklenen içeriğin izin verilen süreden sonra kalmadığının
-   doğrulanması.
-7. **Gerekli referans görüntüleri ve varlıklar** — Gerekmez.
+| Alt artım | Kapsam | Durum |
+| --- | --- | --- |
+| 4I-E1 | Yönetici ek bilgisi; DOCX, metin tabanlı PDF ve sınırlı XLSX metin/tablo çıkarımı; 60 dakikalık geçici kaynak oturumu; Rota/yönetici/model kaynak ayrımı; çelişkinin modelce açıklanması; `4i-ek-kaynak-1` ve `4i-kompozisyon-1` sözleşmeleri; en küçük Stüdyo kartı | SÜRÜYOR: uygulandı; belirlenimci doğrulama ve kapsayıcı görsel kabul yapıldı; kurum içi nitelendirme ve üretim kabulü yok |
+| 4I-E2 | Faaliyet/proje/program-portföy/karma yaklaşım, semantik roller, dinamik ve özel başlıklar, belge-bölüm eşlemesi, akıllı ve özelleştirilmiş kip | PLANLANDI |
+| 4I-E3 | Sekiz temel sunum bileşeni, çoklu seçim ve tekrar eden bloklar, aynı kompozisyondan Stüdyo/DOCX, sayfalama | PLANLANDI |
+| 4I-E4 | Gelişmiş Stüdyo, üretim sonrası kompozisyon değişikliği, erişilebilirlik, Word ve ekran okuyucu kabulü, kurum içi nitelendirme, pilot | PLANLANDI |
+
+1. **Amaç ve kullanıcı değeri** — Yöneticinin kayıtlarda olmayan bilgiyi yalnızca o rapor için atıflı ve ayrı kökenle
+   eklemesi; rapor yapısını ve sunumunu ihtiyacına göre biçimlendirmesi (E2–E3).
+2. **İşlevsel kapsam** — E1: ek bilgi (≤ 8.000 karakter), DOCX, metin tabanlı PDF, sınırlı XLSX; köken ve çelişki
+   işleme; geçici işleme ve silme; ortak kompozisyon sözleşmesi. E2–E4: yukarıdaki tablo. Taranmış PDF ve OCR kapsam
+   dışıdır.
+3. **Yeniden kullanılan altyapı** — Kanıt paketi, `4i-yazim-1` yazar sözleşmesi, 4I-C belge üreticisi, 4I-D Stüdyo,
+   geçici taslak deposu ve yönetici incelemesi.
+4. **Mimari sınırlar** — Kalıcı belge yönetimi, dizinleme ya da gömme yok; dış hizmet yok; ayrıştırma sınırlı, süre ve
+   iptal denetimli; içerik günlüğe girmez; ham dosya saklanmaz; rapor başına tek yazım çağrısı.
+5. **Beklenen dosya ve bileşenler** — E1'de: `src/domain/ai/report/reportSources.js`, `reportComposition.js`,
+   `src/server/ai/report/reportSource{Extract,Zip,Xml,Docx,Pdf,Xlsx,Store,Service,Errors}.js`, `…/executive/sources`
+   uçları, `StudioSources.jsx`, `test/ai-executive-report-sources-*.test.mjs`. Önceki plandaki `reportUploads.js`,
+   ayrıştırıcı işçileri ve temizlik zamanlayıcısı yerine süreç içi, süre denetimli çıkarıcılar ve istek kapsamlı
+   temizlik kullanıldı (gerekçe: ayrıntılı belge §21–§22).
+6. **Gözlenebilir çıktılar** — Ek kaynakla zenginleşen, çelişkileri açıkça yazan anlatı; "Yönetici kaynağı" etiketli
+   kanıtlar; kaynak notu; süre dolunca içeriğin kalmadığı ve bağlı taslağın geçersizleştiği.
+7. **Gerekli referans görüntüleri ve varlıklar** — Gerekmez; sınamalar sentetik belgelerle yapılır.
 8. **İşlevsel ve işlevsel olmayan kabul ölçütleri** — Belge kanıtı kökenle anılır; çelişki açıkça işlenir; yönetici
-   beyanı doğrulanmış kayıt gibi sunulmaz; sınır aşımları açık hatayla reddedilir.
-9. **Güvenlik ve yetki sınamaları** — Zip bombası, sahte uzantı, makro, gömülü nesne, dış bağlantı, gizli yönerge
-   (K19/S47); oturum yalıtımı; başarısız ve terk edilmiş oturum temizliği.
-10. **Doğal dil kalite gereksinimleri** — Belge bilgisi anlatıya doğal katılır; kaynak türü gerektiğinde anılır.
-11. **Regresyon gereksinimleri** — Belgesiz raporlar değişmez.
-12. **Başarım ve kaynak** — Dosya ve işlem süresi sınırları; ayrıştırma bellek sınırı.
-13. **Bağımlılıklar** — Çekirdek rapor motoru ve iş akışı kararlı (4I-D).
-14. **Riskler ve geri alma** — Ayrıştırıcı güvenlik açıkları (yalıtım, sınırlar, bağımlılık incelemesi); özellik
-   bayrağıyla kapatma.
-15. **Kapsam dışı** — Kalıcı belge arşivi, kurum geneli arama, OCR (ayrı gerekçe olmadan).
-16. **Durum ve doğrulama kanıtı** — Henüz uygulanmadı.
+   beyanı doğrulanmış kayıt gibi sunulmaz; sınır aşımları kırpılmadan Türkçe hatayla reddedilir (ayrıntılı belge §20).
+9. **Güvenlik ve yetki sınamaları** — Sıkıştırma bombası, sahte uzantı, makro, şifreli ve eski biçim, DOCTYPE/varlık,
+   yol aşımı, gizli yönerge (K19/S47); kullanıcı ve oturum yalıtımı; bayrak kapatma; eşzamanlılık ve temizlik.
+10. **Doğal dil kalite gereksinimleri** — Belge bilgisi anlatıya doğal katılır ve kaynağı belirtilir; anlamsal karar
+    modelindir, mekanik Türkçe kuralı yoktur.
+11. **Regresyon gereksinimleri** — Belgesiz raporlar değişmez; kaynaksız yazar istemi bayt düzeyinde aynıdır.
+12. **Başarım ve kaynak** — Birikimli dosya, sayfa, hücre ve metin bütçeleri; 20 saniyelik ayrıştırma süresi;
+    eşzamanlı ayrıştırma sınırı; gerçek donanım ölçümü bekliyor.
+13. **Bağımlılıklar** — 4I-D Stüdyo ve PR #136 kurumsal arayüz standardı (birleştirildi); E2 → E3 → E4 sırası.
+14. **Riskler ve geri alma** — Ayrıştırıcı güvenliği (sınırlar, imza denetimi, bağımlılıksız çıkarıcılar); özellik
+    bayrağıyla kapatma (`MERGEN_ROTA_EXECUTIVE_REPORT_SOURCES_ENABLED`, varsayılan kapalı).
+15. **Kapsam dışı** — Kalıcı belge arşivi, kurum geneli arama, OCR, görsel anlama, serbest tuval ve tipografi; zamanlı
+    rapor ve teslim (4J).
+16. **Durum ve doğrulama kanıtı** — **4I-E1:** mühendislik uygulaması, belirlenimci sınamalar, tam paket, lint, derleme
+    ve kapsayıcı görsel kabul bu dalda; canlı model yalnızca vekil gözlemi (kurum içi nitelendirme değil); üretim
+    kabulü yok. **4I-E2–E4:** henüz uygulanmadı.
 
 ---
 
@@ -483,6 +502,9 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-12-01 | Stüdyo uçları `/api/mergen-rota/ai/…`, arayüz `src/features/ai/…` altında; tarayıcı deposu kullanılmaz, yenilemede kendi taslak listesi (yalnızca üstveri) | Yapay zekâ katman sözleşmesi; korunan içerik ve kimlik tarayıcı deposuna yazılmaz |
 | 2026-12-01 | `js-yaml` geliştirme bağımlılığından doğrudan çalışma zamanı bağımlılığına alındı ve yamalı `4.3.2` sürümüne yükseltildi (GHSA-5p4m-2wfm-xmqj, GHSA-2883-xcg3-v3hh `4.3.0`'ı etkiler; bağımlılık incelemesi kapısı gevşetilmedi) | Kanonik stil belgesinin çalışma zamanında güvenli okunması (§16); girdi depoya ait, boyutu sınırlı ve çekirdek şemalıdır, yine de bilinen açıklı sürüm çalışma zamanına alınmaz |
 | 2026-12-01 | Canlı Haiku 5.5 sınaması 1 çağrıda durduruldu | Düşünme sınırlanamadı (43.935 belirteç); kalan çıktı bütçesi bir sonraki çağrıyı güvenceye almadı |
+| 2026-12-05 | 4I-E dört alt artıma ayrıldı; ayrıntılı yol haritası `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` | Kavramsal tasarım 2.0; her alt artım kendi kapısından geçer |
+| 2026-12-05 | 4I-E1: ek kaynaklar ayrı güvenilmez iletilerle tek yazım çağrısına girer; kaynaksız istem bayt düzeyinde aynı; çelişki ve ilgi kararları modelde | Rapor başına 1 çağrı korunur; mekanik Türkçe kuralı yok |
+| 2026-12-05 | 4I-E1: onay ortak kompozisyon özetine (`4i-kompozisyon-1`) de bağlandı | Onaylanan ve indirilen yapı aynı olmalı |
 
 ---
 
@@ -622,3 +644,19 @@ geçmişi; tek çağrılı Bilgin ile düzeltme ve karşılaştırma; bölüm in
 - **Bekleyen dış ön koşullar:** Microsoft Word görsel kabulü, ekran okuyucu sınaması, kurum içi model nitelendirmesi
   (düşünme bütçesi sınırlanabilen model), resmî logo ile markalı kabul.
 - **Sonraki giriş noktası:** 4I-B kurum içi nitelendirmesi ve canlı modelle Stüdyo kalite ölçümü; ardından 4I-E.
+
+### 2026-12-05 — Aşama 4I-E1 çoklu belge işleme ve ortak kompozisyon sözleşmesi
+
+Taban: `main` (4I-D Stüdyo ve PR #136 kurumsal arayüz standardı birleştirilmiş). Ayrıntılı kayıt ve sonraki giriş
+noktası (4I-E2): `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §23–§24.
+
+- **Uygulandı:** ek bilgi; DOCX/PDF/XLSX sınırlı çıkarıcılar (harici kitaplık yok); geçici kaynak oturumu ve uçları;
+  `4i-ek-kaynak-1`, `ek-kaynak-1` istem uzantısı, B… atıf doğrulaması; `4i-kompozisyon-1` ve kompozisyona bağlı
+  onay; Word kaynak notu; Stüdyo "Ek kaynaklar" kartı; bayrak `MERGEN_ROTA_EXECUTIVE_REPORT_SOURCES_ENABLED`
+  (varsayılan kapalı).
+- **Doğrulama:** yeni sınama dosyaları ve tam paket, lint, üretim derlemesi PR açıklamasındadır; kaynaksız yazar
+  istemi 48 kıyas senaryosunda bayt düzeyinde aynı.
+- **Canlı model:** yalnızca vekil gözlemi (küçük genel model, en düşük çaba, 2 senaryo); kurum içi nitelendirme değil.
+- **Bekleyen dış ön koşullar:** 4I-B kurum içi nitelendirmesi, Microsoft Word görsel kabulü, ekran okuyucu, gerçek SQL
+  Server, resmî logo; ek kaynak sınırlarının gerçek donanımda ölçümü.
+- **Sonraki giriş noktası:** 4I-E2 dinamik rapor yapısı.

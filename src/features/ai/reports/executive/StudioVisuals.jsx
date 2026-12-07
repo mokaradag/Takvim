@@ -249,7 +249,8 @@ export function AppendixTable({ appendix }) {
   </ProtectedFrame>;
 }
 
-const TYPE_LABELS = Object.freeze({ olcu: 'Ölçü', gorev: 'Görev', not: 'Görev notu', hareket: 'Hareket özeti', turetilmis: 'Sunucu türetimi' });
+const TYPE_LABELS = Object.freeze({ olcu: 'Ölçü', gorev: 'Görev', not: 'Görev notu', hareket: 'Hareket özeti', turetilmis: 'Sunucu türetimi', kaynak: 'Yönetici kaynağı' });
+const SOURCE_FILE_LABELS = Object.freeze({ docx: 'Word', pdf: 'PDF', xlsx: 'Excel' });
 const CLAIM_LABELS = Object.freeze({
   nesnel_olgu: 'Olgu', desteklenen_yorum: 'Yorum', desteksiz_maddi_iddia: 'Desteksiz maddi iddia', editoryal_dil: 'Dil'
 });
@@ -297,5 +298,10 @@ export function EvidenceItem({ item, evidenceById }) {
     </>}
     {item.tur === 'hareket' && <span className="ers-ev-main">{item.ozet} <span className="ers-ev-meta">{item.zaman}{item.kismi ? ' · kısmi kayıt' : ''}</span></span>}
     {item.tur === 'turetilmis' && <span className="ers-ev-main">{item.etiket}{item.ozet ? `: ${item.ozet}` : ''} <span className="ers-ev-meta">{item.kosul}</span></span>}
+    {item.tur === 'kaynak' && <>
+      <span className="ers-ev-badge">Yönetici kaynağı · doğrulanmış Rota kaydı değildir</span>
+      <span className="ers-ev-meta ers-ev-source-meta">{[item.kaynakAdi, /^Y[1-9]\d*$/u.test(item.kaynak) ? `Belge ${item.kaynak.slice(1)}` : null, SOURCE_FILE_LABELS[item.dosyaTuru], item.konum].filter(Boolean).join(' · ')}</span>
+      <blockquote className="ers-ev-note ers-ev-source" lang="tr" tabIndex={0} aria-label={`Kaynak alıntısı ${item.kimlik}`}>{item.metin}</blockquote>
+    </>}
   </div>;
 }

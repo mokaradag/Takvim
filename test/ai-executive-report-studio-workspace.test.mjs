@@ -8,6 +8,25 @@ const { default: StudioLazyPanel } = await import('../src/features/reports/Studi
 const { default: StudioWorkspace } = await import('../src/features/ai/reports/executive/StudioWorkspace.jsx');
 const { ProjectTable } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
 const { RICH_TEXT_SCHEMA, richTextSectionKey } = await import('../src/domain/ai/report/reportRichText.js');
+const SOURCE_OPTIONS = { durum: 'acik', sinirlar: { ekBilgi: 8000, belge: 5, dosyaBoyutu: 10485760, toplamBoyut: 31457280, omurDakika: 60 } };
+const SOURCE_SESSION = 'AbCdEfGhIjKlMnOpQrStUvWx';
+
+function sourceSession(documents, overrides = {}) {
+  const pair = (kullanilan, sinir) => ({ kullanilan, sinir });
+  return {
+    oturum: SOURCE_SESSION, kalanMs: 30000, isleniyor: false,
+    belgeler: documents.map((kimlik) => ({ kimlik, ad: 'durum.pdf', dosyaTuru: 'pdf', boyut: 1024, karakter: 8, uyarilar: [] })),
+    butce: { belge: pair(documents.length, 5), boyut: pair(documents.length * 1024, 31457280), karakter: pair(8, 100000),
+      pdfSayfa: pair(0, 100), calismaSayfasi: pair(0, 10), hucre: pair(0, 10000) },
+    ...overrides
+  };
+}
+
+function selectSourceFiles(host, ...names) {
+  const input = host.querySelector('input[type="file"]');
+  Object.defineProperty(input, 'files', { configurable: true, value: names.map((name) => new window.File(['PDF'], name)) });
+  act(() => input.dispatchEvent(new Event('change', { bubbles: true })));
+}
 
 test('Stüdyo parçası yüklenemezse çevre gezinme çalışır ve yeniden deneme parçayı tekrar ister', async (t) => {
   const first = Promise.withResolvers();
@@ -307,7 +326,7 @@ test('bulunan tespit odak aramada kalırken görünür ve boş anlatıda değiş
   }
 });
 
-test('kayıt bekleyen yönetici metni önceki yazar beyanını gizler, bölüm kanıtını korur', async () => {
+test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı gizler, yetkili kanıtı korur', async () => {
   const matchMedia = window.matchMedia;
   const getClientRects = window.Range.prototype.getClientRects;
   const getBoundingClientRect = window.Range.prototype.getBoundingClientRect;
@@ -318,8 +337,9 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını gizler, bölüm k
   const belge = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
   const draft = { belge, rapor: {}, sunum: { kartlar: [], kaynakNotu: '' },
     iddialar: [{ bolum: 'riskler', paragraf: 1, alinti: 'Model saptaması', bulundu: true, kanitlar: ['E1'] }],
-    kanitlar: [{ kimlik: 'E1', tur: 'olcu', etiket: 'Açık görev', deger: 2 }],
-    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1'], aciklamalar: [],
+    kanitlar: [{ kimlik: 'E1', tur: 'olcu', etiket: 'Açık görev', deger: 2 },
+      { kimlik: 'B1', tur: 'kaynak', kaynakAdi: 'Bütçe.xlsx', metin: 'Önceki tutar: 250 TL.' }],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1', 'B1'], aciklamalar: [],
       duzenlendi: false, incelendi: true, sozcuk: 2, sozcukAraligi: [1, 3] }] };
   function Fixture() {
     const [doc, onDocChange] = React.useState(belge);
@@ -332,6 +352,7 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını gizler, bölüm k
     const claim = () => view.host.querySelector('button.ers-claim');
     const evidence = () => view.host.querySelector('.ers-evidence-list').textContent;
     assert.ok(claim());
+    assert.match(evidence(), /Önceki tutar: 250 TL/u);
     assert.match(badge().textContent, /Model taslağı.*İncelendi/u);
     click(button('Bul ve değiştir', view.host));
     enter(view.host.querySelector('input[type="search"]'), 'Model saptaması');
@@ -343,12 +364,14 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını gizler, bölüm k
     assert.doesNotMatch(badge().textContent, /Model taslağı|İncelendi/u);
     assert.equal(claim(), null);
     assert.match(evidence(), /Açık görev: 2/u);
+    assert.doesNotMatch(evidence(), /Önceki tutar/u);
 
     await act(async () => { await new Promise(requestAnimationFrame); });
     click(button('Geri al', view.host));
     assert.equal(view.host.querySelector('.ProseMirror').textContent, 'Model saptaması');
     assert.equal(view.host.querySelector('.ers-words:not(.is-over)').textContent, '2 sözcük · plan 1–3');
     assert.ok(claim());
+    assert.match(evidence(), /Önceki tutar: 250 TL/u);
     assert.match(badge().textContent, /Model taslağı.*İncelendi/u);
   } finally {
     view?.unmount();
@@ -480,6 +503,319 @@ test('inceleme biçim farkını gösterir ve eski onayı geçersiz taslakta etki
     assert.equal(view.host.querySelector('.ers-diff'), null);
     assert.equal(view.host.querySelector('.ers-review-text .ers-prose').textContent, 'Risk özeti');
   } finally { view.unmount(); }
+});
+
+test('kaynak kartı: önceki oturum seçilebilir, okuma ve kaldırma sırasında yükleme bekler', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  const { studioSourcesPending } = await import('../src/features/ai/reports/executive/studioModel.js');
+  const restore = Promise.withResolvers();
+  const removal = Promise.withResolvers();
+  const bias = sourceSession(['Y1', 'Y3']);
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    calls.push([url, init.method]);
+    if (url.endsWith('/sources') && init.method === 'GET') return Promise.resolve(Response.json({ kaynakOturumlari: [bias] }));
+    if (init.method === 'GET') return restore.promise.then((response) => response.clone());
+    if (init.method === 'DELETE') return removal.promise;
+    assert.fail('Oturum hazır olmadan kaynak yüklenmemeli.');
+  });
+  let current;
+  function Fixture() {
+    const [value, onChange] = React.useState({ oturum: null, ekBilgi: '', belgeSayisi: 0 });
+    current = value;
+    return React.createElement(StudioSources, { value, onChange, options: SOURCE_OPTIONS });
+  }
+  const fixture = mountDom(Fixture);
+  try {
+    await act(async () => {});
+    assert.match(fixture.host.textContent, /Önceki kaynak oturumları \(1\)/u);
+    assert.equal(current.oturum, null, 'kullanıcı seçmeden önceki belge yeni rapora bağlanmaz');
+    fixture.host.querySelector('details').open = true;
+    click(button('Oturumu aç', fixture.host));
+    assert.equal(document.activeElement, fixture.host.querySelector('h3'));
+    const file = fixture.host.querySelector('input[type="file"]');
+    assert.equal(file.disabled, true);
+    assert.equal(studioSourcesPending(current, performance.now()), true);
+    await act(async () => restore.resolve(Response.json({ kaynakOturumu: bias })));
+    assert.equal(file.disabled, false);
+    assert.match(fixture.host.textContent, /çalışma sayfası, 0\/10\.000 hücre/u);
+    assert.deepEqual([...fixture.host.querySelectorAll('.ers-source-name')].map((node) => node.textContent),
+      ['durum.pdf · Belge 1', 'durum.pdf · Belge 3']);
+    const confirm = t.mock.method(window, 'confirm', () => false);
+    click(button('durum.pdf, belge 1, kaldır', fixture.host));
+    assert.match(confirm.mock.calls[0].arguments[0], /belgeye bağlı rapor taslakları/iu);
+    assert.equal(calls.some(([, method]) => method === 'DELETE'), false);
+    assert.equal(current.belgeSayisi, 2);
+    confirm.mock.mockImplementation(() => true);
+    click(button('durum.pdf, belge 1, kaldır', fixture.host));
+    assert.equal(file.disabled, true);
+    assert.equal(studioSourcesPending(current, performance.now()), true);
+    await act(async () => removal.resolve(Response.json({ silindi: true, kaynakOturumu: sourceSession(['Y3']) })));
+    assert.equal(file.disabled, false);
+    assert.equal(current.belgeSayisi, 1);
+    assert.equal(document.activeElement, button('durum.pdf, belge 3, kaldır', fixture.host));
+    assert.equal(calls.at(-1)[1], 'DELETE');
+    assert.ok(calls.length >= 2 && calls.slice(0, -1).every(([, method]) => method === 'GET'));
+  } finally {
+    fixture.unmount();
+  }
+});
+
+test('kaynak saati geç gelen başarılı okumada belgeleri bırakmaz ve sunucudan süreyi yeniden doğrular', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  let elapsed = 1000;
+  t.mock.method(performance, 'now', () => elapsed);
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  let reads = 0;
+  t.mock.method(globalThis, 'fetch', (url) => url.endsWith('/sources')
+    ? Promise.resolve(Response.json({ kaynakOturumlari: [sourceSession(['Y1'])] }))
+    : (++reads === 1 ? first.promise : second.promise));
+  const unavailable = [];
+  let state;
+  function Fixture() {
+    const [value, setValue] = React.useState({ oturum: null, ekBilgi: '', belgeSayisi: 0 });
+    state = value;
+    return React.createElement(StudioSources, { value, options: SOURCE_OPTIONS, onChange: React.useCallback((next, context) => {
+      if (context?.unavailable) unavailable.push(context.unavailable);
+      setValue(next);
+    }, []) });
+  }
+  const view = mountDom(Fixture);
+  try {
+    await act(async () => {});
+    click(button('Oturumu aç', view.host));
+    elapsed = 9500;
+    await act(async () => first.resolve(Response.json({ kaynakOturumu: sourceSession(['Y1'], { kalanMs: 8000 }) })));
+    assert.equal(reads, 2);
+    assert.equal(state.oturum, SOURCE_SESSION);
+    assert.equal(state.dogrulandi, false, 'sunucu doğrulayana kadar yeni üretim bekler');
+    assert.deepEqual(unavailable, []);
+    elapsed = 9600;
+    await act(async () => second.resolve(Response.json({ kaynakOturumu: sourceSession(['Y1'], { kalanMs: 7400 }) })));
+    assert.equal(state.sureSonu, 16900);
+    assert.equal(state.dogrulandi, true);
+    assert.match(view.host.textContent, /durum\.pdf/u);
+    assert.deepEqual(unavailable, []);
+  } finally { view.unmount(); }
+});
+
+test('kaynak yüklemesi, dolu görünen kotayı diğer sekmedeki silmeden sonra günceller', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  const full = sourceSession(['Y1', 'Y2', 'Y3', 'Y4', 'Y5']);
+  const freed = sourceSession(['Y1', 'Y2', 'Y3', 'Y4']);
+  const uploaded = sourceSession(['Y1', 'Y2', 'Y3', 'Y4', 'Y6']);
+  let selected = false;
+  let sessionReads = 0;
+  let posts = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.endsWith('/sources')) return Response.json({ kaynakOturumlari: [full] });
+    if (init.method === 'GET') return Response.json({ kaynakOturumu: ++sessionReads === 1 ? full : freed });
+    posts += 1;
+    assert.equal(JSON.parse(init.body).ad, 'yeni.pdf');
+    return Response.json({ kaynakOturumu: uploaded });
+  });
+  const previousReader = globalThis.FileReader;
+  globalThis.FileReader = class {
+    readAsDataURL() {
+      this.result = 'data:application/pdf;base64,UERG';
+      this.onload();
+    }
+  };
+  function Fixture() {
+    const [value, setValue] = React.useState({ oturum: null, ekBilgi: '' });
+    selected = value.belgeKimlikleri?.includes('Y6');
+    return React.createElement(StudioSources, { value, onChange: setValue, options: SOURCE_OPTIONS });
+  }
+  const view = mountDom(Fixture);
+  try {
+    await act(async () => {});
+    click(button('Oturumu aç', view.host));
+    await act(async () => {});
+    assert.equal(sessionReads, 1);
+    selectSourceFiles(view.host, 'yeni.pdf');
+    await act(async () => {});
+    assert.equal(sessionReads, 2);
+    assert.equal(posts, 1);
+    assert.ok(selected);
+    assert.doesNotMatch(view.host.textContent, /en çok 5 belge eklenebilir/u);
+  } finally {
+    view.unmount();
+    globalThis.FileReader = previousReader;
+  }
+});
+
+test('önceki son kaynak oturumu sona erdiğinde durum ve klavye odağı güncellenir', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  let elapsed = 1000;
+  t.mock.method(performance, 'now', () => elapsed);
+  let expire;
+  const schedule = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+    if (delay === 8000) expire = callback;
+    return schedule(callback, delay, ...args);
+  });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ kaynakOturumlari: [sourceSession(['Y1'], { kalanMs: 8000 })] }));
+  const view = mountDom(StudioSources, { options: SOURCE_OPTIONS, value: { oturum: null, ekBilgi: '' }, onChange() {} });
+  try {
+    await act(async () => {});
+    const summary = view.host.querySelector('summary');
+    summary.focus();
+    assert.equal(summary.ownerDocument.activeElement, summary);
+    assert.equal(typeof expire, 'function');
+    elapsed = 9000;
+    await act(async () => expire());
+    assert.equal(view.host.querySelector('summary'), null);
+    assert.match(view.host.textContent, /Açık önceki kaynak oturumu bulunamadı/u);
+    assert.equal(document.activeElement, view.host.querySelector('h3'));
+  } finally { view.unmount(); }
+});
+
+test('tüm kaynakları temizleme onayı bağlı taslakların etkileneceğini açıklar', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  let deletions = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (init.method === 'DELETE') {
+      deletions += 1;
+      return Response.json({ silindi: true });
+    }
+    if (url.endsWith('/sources')) return Response.json({ kaynakOturumlari: [] });
+    return Response.json({ kaynakOturumu: sourceSession(['Y1']) });
+  });
+  function Fixture() {
+    const [value, onChange] = React.useState({ oturum: SOURCE_SESSION, ekBilgi: '' });
+    return React.createElement(StudioSources, { value, onChange, options: SOURCE_OPTIONS });
+  }
+  const view = mountDom(Fixture);
+  try {
+    const confirm = t.mock.method(window, 'confirm', () => false);
+    await act(async () => {});
+    click(button('Tümünü temizle', view.host));
+    assert.match(confirm.mock.calls[0].arguments[0], /bağlı rapor taslakları da kullanılamaz/u);
+    assert.equal(deletions, 0);
+    confirm.mock.mockImplementation(() => true);
+    click(button('Tümünü temizle', view.host));
+    await act(async () => {});
+    assert.equal(deletions, 1);
+  } finally { view.unmount(); }
+});
+
+test('aynı adlı yükleme grubunda başarısız dosya seçim sırasıyla gösterilir', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  const previousReader = globalThis.FileReader;
+  globalThis.FileReader = class {
+    readAsDataURL() { this.result = 'data:application/pdf;base64,UERG'; this.onload(); }
+  };
+  let uploads = 0;
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    if (init.method === 'GET') return Response.json({ kaynakOturumu: sourceSession(uploads ? ['Y1'] : []) });
+    if (++uploads === 1) return Response.json({ kaynakOturumu: sourceSession(['Y1']) });
+    return Response.json({ error: { code: 'SOURCE_CORRUPT', message: 'Dosya okunamadı.' } }, { status: 422 });
+  });
+  function Fixture() {
+    const [value, onChange] = React.useState({ oturum: SOURCE_SESSION, ekBilgi: '' });
+    return React.createElement(StudioSources, { value, onChange, options: SOURCE_OPTIONS });
+  }
+  const view = mountDom(Fixture);
+  try {
+    await act(async () => {});
+    selectSourceFiles(view.host, 'bütçe.pdf', 'bütçe.pdf');
+    await act(async () => {});
+    assert.equal(uploads, 2);
+    assert.match(view.host.querySelector('.ers-sources-problems').textContent, /bütçe\.pdf \(seçim 2\): Dosya okunamadı/u);
+  } finally {
+    view.unmount();
+    globalThis.FileReader = previousReader;
+  }
+});
+
+test('kaynak yüklemesi iptalde gönderilmeyen ilk dosyayı ve oturum denetimi hatasını korur', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  const originalReader = globalThis.FileReader;
+  t.after(() => { globalThis.FileReader = originalReader; });
+  for (const interrupted of ['dosya okunurken', 'yükleme yanıtı beklenirken']) await t.test(interrupted, async (subtest) => {
+    globalThis.FileReader = class {
+      readAsDataURL(file) {
+        if (interrupted === 'dosya okunurken' && file.name === 'ikinci.pdf') return;
+        this.result = 'data:application/pdf;base64,UERG';
+        this.onload();
+      }
+      abort() { this.onabort(); }
+    };
+    let posts = 0;
+    subtest.mock.method(globalThis, 'fetch', async (url, init) => {
+      if (url.endsWith('/sources') && init.method === 'GET') return Response.json({ kaynakOturumlari: [] });
+      if (url.endsWith('/sources')) return Response.json({ kaynakOturumu: sourceSession([]) });
+      if (init.method === 'GET') return Response.json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'Oturum okunamadı.' } }, { status: 503 });
+      if (++posts === 1) return Response.json({ kaynakOturumu: sourceSession(['Y1']) });
+      return new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+      });
+    });
+    function Fixture() {
+      const [value, onChange] = React.useState({ oturum: null, ekBilgi: '' });
+      return React.createElement(StudioSources, { value, onChange, options: SOURCE_OPTIONS });
+    }
+    const view = mountDom(Fixture);
+    try {
+      selectSourceFiles(view.host, 'ilk.pdf', 'ikinci.pdf', 'üçüncü.pdf');
+      await act(async () => {});
+      assert.match(view.host.textContent, /ikinci\.pdf işleniyor/u);
+      click(button('Durdur', view.host));
+      await act(async () => {});
+      const problems = view.host.querySelector('.ers-sources-problems').textContent;
+      if (interrupted === 'dosya okunurken') {
+        assert.equal(posts, 1);
+        assert.match(problems, /gönderilmeyen dosyalar: ikinci\.pdf, üçüncü\.pdf/u);
+      } else {
+        assert.equal(posts, 2);
+        assert.match(problems, /Oturum okunamadı/u);
+        assert.match(problems, /oturumu yeniden denetleyin/u);
+        assert.match(problems, /gönderilmeyen dosyalar: üçüncü\.pdf/u);
+        click(button('Oturum seçimini kaldır', view.host));
+        assert.equal(document.activeElement, view.host.querySelector('h3'));
+      }
+    } finally { view.unmount(); }
+  });
+});
+
+test('incelemede değiştirilen bölümün kaynağı yalnızca özgün metnin kaynağı olarak gösterilir', async () => {
+  const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
+  const original = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'İlk tutar' }] }] };
+  const edited = { ...original, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Gözden geçirilmiş tutar' }] }] };
+  const doc = { bolumler: [edited] };
+  const draft = { kimlik: 'inceleme', surum: 2, incelemeSurumu: 2, durum: 'taslak', belge: doc,
+    ozgun: { bolumler: [original] }, iddialar: [],
+    kanitlar: [{ kimlik: 'B1', tur: 'kaynak', kaynakAdi: 'durum.xlsx', dosyaTuru: 'xlsx', konum: 'Proje  A · A1', metin: 'İlk tutar: 12 TL.' }],
+    bolumler: [{ kimlik: original.kimlik, baslik: 'Riskler', duzenlendi: true, kanitlar: [], ozgunEkKaynakAtiflari: ['B1'], ekKaynakAtfi: true, aciklamalar: [] }] };
+  const view = mountDom(StudioReview, { draft, doc, readOnly: false });
+  try {
+    const toggle = button('İlgili yetkili kanıtı göster (0)', view.host);
+    click(toggle);
+    const originalPanel = view.host.querySelector('.ers-review-block details');
+    assert.equal(originalPanel.querySelector('summary').textContent, 'Özgün metnin kaynakları (1)');
+    assert.equal(originalPanel.querySelector('.ers-ev-source').textContent, 'İlk tutar: 12 TL.');
+    assert.equal(originalPanel.querySelector('.ers-ev-source-meta').textContent, 'durum.xlsx · Excel · Proje  A · A1');
+    assert.equal(view.host.querySelector('.ers-disclosure-toggle + .ers-evidence-list').children.length, 0);
+  } finally { view.unmount(); }
+});
+
+test('inceleme: ek kaynak uyarıları onaydan önce kaynak adı ve belge numarasıyla gösterilir', async () => {
+  const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }] };
+  const draft = {
+    kimlik: 'inceleme', surum: 1, incelemeSurumu: 1, durum: 'taslak', ozgun: { bolumler: [section] }, iddialar: [],
+    kanitlar: [{ kimlik: 'B1', tur: 'kaynak', kaynakAdi: 'durum.pdf', konum: 'Sayfa 1', metin: 'İş durumu.' }],
+    bolumler: [{ kimlik: section.kimlik, baslik: 'Riskler', kanitlar: ['B1'], aciklamalar: [] }],
+    kaynaklar: { belgeler: [{ kimlik: 'Y1', ad: 'durum.pdf', uyarilar: [{ kod: 'okunamayan_sayfa', metin: 'Bir PDF sayfası okunamadı.' }] }] }
+  };
+  const view = mountDom(StudioReview, { draft, doc: { bolumler: [section] }, readOnly: false });
+  try {
+    assert.match(view.host.querySelector('.ers-approval').textContent, /Ek kaynak uyarıları.*durum\.pdf · Belge 1.*Bir PDF sayfası okunamadı\./u);
+    assert.match(view.host.querySelector('.ers-disclosure-toggle').textContent, /İlgili kanıt ve kaynakları/u);
+  } finally {
+    view.unmount();
+  }
 });
 
 test('inceleme yalnızca başarılı otomatik geçişte yeni bölümün adını duyurur', async () => {
@@ -813,4 +1149,63 @@ test('geçmiş reddedilen kaydı açıklar ve geri yüklenen en eski sürüm kal
     view?.unmount();
     window.matchMedia = matchMedia;
   }
+});
+
+test('kaynak seçimi: yeniden açılan taslakta ek bilgi veya belge değişikliği ayırt edilir', async () => {
+  const { studioSourceRequest, studioSourcesDiffer } = await import('../src/features/ai/reports/executive/studioModel.js');
+  const selected = { oturum: 'kaynak-oturumu', belgeSayisi: 1, belgeKimlikleri: ['Y1'], ekBilgi: '' };
+  const bound = { oturum: selected.oturum, ekBilgi: true, belgeler: [{ kimlik: 'Y1' }] };
+  assert.equal(studioSourcesDiffer(selected, bound, null), true, 'taslağın belleğe dönmeyen ek bilgisi eksik kabul edilir');
+  assert.equal(studioSourcesDiffer(selected, { ...bound, ekBilgi: false }, null), false);
+  assert.equal(studioSourcesDiffer({ ...selected, ekBilgi: 'Yeni karar' }, bound, null), true);
+  assert.equal(studioSourcesDiffer({ ...selected, ekBilgi: '  Aynı karar  ' }, bound, 'Aynı karar'), false);
+  assert.equal(studioSourcesDiffer({ ...selected, belgeKimlikleri: ['Y2'] }, bound, null), true);
+  assert.deepEqual(studioSourceRequest(selected), { oturum: selected.oturum, belgeKimlikleri: ['Y1'] });
+});
+
+test('geç gelen oturum listesi açık seçimi gösterir ve seçim kaldırılınca belge silinmez', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  const pending = Promise.withResolvers();
+  let elapsed = 1000;
+  let lists = 0;
+  const commands = [];
+  t.mock.method(performance, 'now', () => elapsed);
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    commands.push(init.method);
+    const session = sourceSession(['Y1'], { kalanMs: 8000 });
+    if (url.endsWith('/sources')) return lists++ === 0 ? pending.promise : Promise.resolve(Response.json({ kaynakOturumlari: [session] }));
+    return Promise.resolve(Response.json({ kaynakOturumu: session }));
+  });
+  let selection;
+  function Fixture() {
+    const [value, onChange] = React.useState({ oturum: null, ekBilgi: 'Kalan not' });
+    selection = value;
+    return React.createElement(StudioSources, { value, onChange, options: SOURCE_OPTIONS });
+  }
+  const fixture = mountDom(Fixture);
+  try {
+    elapsed = 9500;
+    await act(async () => pending.resolve(Response.json({ kaynakOturumlari: [sourceSession(['Y1'], { kalanMs: 8000 })] })));
+    click(button('Oturumu aç', fixture.host));
+    await act(async () => {});
+    assert.equal(selection.oturum, SOURCE_SESSION);
+    click(button('Oturum seçimini kaldır', fixture.host));
+    await act(async () => {});
+    assert.equal(selection.oturum, null);
+    assert.equal(selection.ekBilgi, 'Kalan not');
+    assert.ok(commands.every((method) => method === 'GET'));
+  } finally { fixture.unmount(); }
+});
+
+test('kaynak alıntısı klavyeyle erişilebilir ve aynı adlı belgenin numarasını gösterir', async () => {
+  const { EvidenceItem } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+  const fixture = mountDom(() => React.createElement(EvidenceItem, { item: {
+    kimlik: 'B4', kaynak: 'Y2', tur: 'kaynak', dosyaTuru: 'pdf', kaynakAdi: 'durum.pdf', konum: 'Sayfa 1', metin: 'Alıntı'
+  } }));
+  try {
+    const quote = fixture.host.querySelector('blockquote');
+    assert.equal(quote.tabIndex, 0);
+    assert.equal(quote.getAttribute('aria-label'), 'Kaynak alıntısı B4');
+    assert.match(fixture.host.textContent, /durum\.pdf · Belge 2/u);
+  } finally { fixture.unmount(); }
 });

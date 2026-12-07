@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const SENTETIK_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 168 32"><rect width="168" height="32" fill="white"/></svg>';
 
@@ -1598,10 +1599,13 @@ export async function zorunluRenkSecimIsaretleri(page) {
   }
 }
 
-async function raporStudyosunda(page, url, denetle) {
+async function raporStudyosunda(page, url, denetle, { kaynaklar = false } = {}) {
   const { withStudioStack } = await import('../test/helpers/executiveStudioHarness.mjs');
   const { generateStudioDraft, loadStudioOptions, saveStudioDraft } = await import('../src/server/ai/report/reportStudioService.js');
-  return withStudioStack({}, async ({ deps }) => {
+  return withStudioStack({}, async ({ deps: temel }) => {
+    // 4I-E1: ek kaynak uçları gerçek hizmet ve gerçek sınırlı çıkarıcıyla, aynı saat ve bayraklarla yanıtlanır.
+    const deps = kaynaklar ? { ...temel, sourcesFlag: () => true } : temel;
+    const kaynakUclari = kaynaklar ? await ekKaynakUclari(deps) : null;
     const secenekler = await loadStudioOptions({ deps });
     const taslak = await generateStudioDraft({ deps, body: { yapilandirma: {
       sema: '4i-studyo-1',
@@ -1616,6 +1620,7 @@ async function raporStudyosunda(page, url, denetle) {
     await page.route('**/ai/reports/executive/**', async (route) => {
       const istek = route.request();
       const yol = new URL(istek.url()).pathname;
+      if (kaynakUclari && yol.includes('/executive/sources')) return kaynakUclari(route, istek, yol);
       if (yol.endsWith('/options')) return route.fulfill({ json: secenekler });
       if (yol.endsWith('/drafts')) return route.fulfill({ json: { taslaklar: [{ kimlik: taslak.kimlik }] } });
       if (yol.endsWith('/drafts/' + taslak.kimlik)) {
@@ -1632,6 +1637,94 @@ async function raporStudyosunda(page, url, denetle) {
     await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
     await denetle();
   });
+}
+
+/** Ek kaynak uçlarını gerçek hizmete bağlar; hata gövdesi rota katmanındaki içeriksiz biçimle aynıdır. */
+async function ekKaynakUclari(deps) {
+  const kaynak = await import('../src/server/ai/report/reportSourceService.js');
+  const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
+  resetSourceStoreForTests();
+  const kaynakDeps = { readConfig: deps.readConfig, studioFlag: deps.studioFlag, sourcesFlag: () => true, now: deps.now };
+  return async (route, istek, yol) => {
+    const oturum = decodeURIComponent(yol.split('/executive/sources/')[1] ?? '');
+    try {
+      let sonuc;
+      if (!oturum && istek.method() === 'POST') sonuc = await kaynak.createReportSourceSession({ deps: kaynakDeps });
+      else if (!oturum && istek.method() === 'GET') sonuc = await kaynak.listReportSourceSessions({ deps: kaynakDeps });
+      else if (oturum && istek.method() === 'GET') sonuc = await kaynak.readReportSourceSession({ sessionId: oturum, deps: kaynakDeps });
+      else if (oturum && istek.method() === 'POST') sonuc = await kaynak.uploadReportSource({ sessionId: oturum, deps: kaynakDeps, readBody: async () => istek.postDataJSON() });
+      else if (oturum && istek.method() === 'DELETE') sonuc = await kaynak.deleteReportSource({ sessionId: oturum, body: istek.postDataJSON(), deps: kaynakDeps });
+      else return route.fulfill({ status: 405, json: { error: { code: 'METHOD', message: 'Desteklenmeyen istek.', details: null } } });
+      return route.fulfill({ json: { ok: true, ...sonuc } });
+    } catch (error) {
+      return route.fulfill({ status: error.status ?? 500, json: { error: { code: error.code, message: error.message, details: error.details ?? null } } });
+    }
+  };
+}
+
+/**
+ * 4I-E1 ek kaynak kartı: ek bilgi sayacı ve sınır uyarısı (kırpmadan), klavyeyle dosya alanına ulaşma ve görünür odak,
+ * sentetik DOCX/PDF yükleme, belge özeti, klavyeyle kaldırma ve yatay taşma olmaması. Belgeler depodaki sentetik
+ * sınama dosyalarıdır.
+ */
+export async function raporStudyosuEkKaynaklari(page, { url }) {
+  await raporStudyosunda(page, url, async () => {
+    await page.getByRole('button', { name: /^1\. Yapılandır/ }).click();
+    const kart = page.getByRole('region', { name: /^Ek kaynaklar/ });
+    await kart.waitFor();
+    const not = kart.getByRole('textbox', { name: /Ek bilgi/ });
+    const ekBilgi = 'Tedarikçi onayı gecikti; entegrasyon testi Aralık ortasına kaydı.';
+    await not.fill(ekBilgi);
+    await kart.getByText(`${Array.from(ekBilgi).length}/8.000`, { exact: true }).waitFor();
+    await not.focus();
+    await page.keyboard.press('Tab');
+    const dosya = kart.locator('input[type="file"]');
+    assert.ok(await dosya.evaluate((el) => el === document.activeElement), 'Ek bilgiden sonra Tab dosya seçimine geçmeli.');
+    const alan = kart.locator('.ers-dropzone');
+    assert.notEqual(await alan.evaluate((el) => getComputedStyle(el).outlineStyle), 'none', 'Dosya alanı klavye odağını göstermeli.');
+    assert.ok(await isaretciNoktasi(alan), 'Odaklanan dosya alanı görünür olmalı.');
+    const ornek = (ad) => fileURLToPath(new URL(`../test/fixtures/report-sources/${ad}`, import.meta.url));
+    const wordBelgesi = 'sentetik-rapor-libreoffice.docx';
+    const pdfBelgesi = 'sentetik-rapor-chromium.pdf';
+    await dosya.setInputFiles([ornek(wordBelgesi), ornek(pdfBelgesi)]);
+    const liste = kart.getByRole('list', { name: 'Yüklenen belgeler' });
+    await liste.locator(':scope > li').nth(1).waitFor();
+    assert.match(await liste.locator(':scope > li').first().textContent(), /karakter/u);
+    await liste.getByText(`${wordBelgesi} · Belge 1`, { exact: true }).waitFor();
+    await liste.getByText(`${pdfBelgesi} · Belge 2`, { exact: true }).waitFor();
+    await kart.getByText(/Belge 2\/5/u).waitFor();
+    assert.equal(await calismaAlaniTasmasi(page), 0, 'Ek kaynak kartı çalışma alanını yatay kaydırmamalı.');
+    assert.ok(await kart.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Ek kaynak kartı kendi içinde taşmamalı.');
+    const olustur = page.getByRole('button', { name: /^(?:Rapor oluştur|Raporu yeniden oluştur)$/u });
+    await not.fill('ğ'.repeat(8001));
+    await kart.getByRole('status').filter({ hasText: /8\.000/u }).waitFor();
+    assert.equal(await not.inputValue(), 'ğ'.repeat(8001), 'Sınırı aşan ek bilgi sessizce kırpılmamalı.');
+    assert.equal(await olustur.isDisabled(), true, 'Sınırı aşan ek bilgiyle rapor oluşturulamamalı.');
+    await not.fill('Kısa ek bilgi.');
+    const kaldir = liste.getByRole('button', { name: `${wordBelgesi}, belge 1, kaldır`, exact: true });
+    await kaldir.focus();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.keyboard.press('Enter');
+    await liste.locator(':scope > li').nth(1).waitFor({ state: 'detached' });
+    const kalan = liste.getByRole('button', { name: `${pdfBelgesi}, belge 2, kaldır`, exact: true });
+    await page.waitForFunction(() => document.activeElement?.classList.contains('ers-source-remove'));
+    assert.ok(await kalan.evaluate((el) => el === document.activeElement), 'Kaldırma sonrası odak kalan belgenin kaldırma düğmesine geçmeli.');
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.keyboard.press('Enter');
+    await liste.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.type === 'file');
+    assert.notEqual(await alan.evaluate((el) => getComputedStyle(el).outlineStyle), 'none', 'Liste boşalınca odak görünür dosya alanına dönmeli.');
+    // Kayıtlı formül değeri olmayan sentetik çalışma kitabı: uyarılar belge satırında görünür.
+    await dosya.setInputFiles(ornek('sentetik-butce-onbelleksiz.xlsx'));
+    await liste.locator('.ers-source-warnings li').first().waitFor();
+    // Özet ve üretim isteği belge sayısını kaybetmemeli (ardışık güncellemeler birbirini ezmez).
+    const ozet = page.locator('dt').filter({ hasText: /^Ek kaynaklar$/ }).locator('xpath=following-sibling::dd[1]');
+    await ozet.filter({ hasText: '1 belge' }).waitFor({ state: 'attached' });
+    const kalanDakika = Number((await kart.locator('.ers-sources-foot').textContent()).match(/(\d+) dakika sonra silinir/u)?.[1]);
+    assert.ok(kalanDakika >= 1 && kalanDakika <= 60, `Kalan süre 60 dakikalık ömrü aşmamalı (${kalanDakika}).`);
+    assert.equal(await calismaAlaniTasmasi(page), 0, 'Uyarılı belge satırı yatay taşma üretmemeli.');
+    await liste.scrollIntoViewIfNeeded();
+  }, { kaynaklar: true });
 }
 
 export async function darRaporStudyosuAramasi(page, { url }) {

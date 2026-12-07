@@ -96,14 +96,29 @@ test('seçenekler: yetki sonucu sınırı ayrıntı sızdırmadan olağan hata y
 
 test('HTTP sınırı: küçük gövdeli uçlar sınırı aşan gövdeyi işlemeden reddeder', async () => {
   await withStudioStack({}, async () => {
-    const huge = JSON.stringify({ surum: 1, istek: 'x'.repeat(40 * 1024) });
-    for (const route of [ROUTES[1], ROUTES[6], ROUTES[7]]) {
-      const outcome = await call(route, { origin: ORIGIN, 'content-type': 'application/json' }, huge);
+    // 4I-E1: üretim gövdesi ek bilgi için 64 KiB, diğer küçük gövdeli uçlar 32 KiB sınırındadır.
+    const huge = (kib) => JSON.stringify({ surum: 1, istek: 'x'.repeat(kib * 1024) });
+    for (const [route, kib] of [[ROUTES[1], 70], [ROUTES[6], 40], [ROUTES[7], 40]]) {
+      const outcome = await call(route, { origin: ORIGIN, 'content-type': 'application/json' }, huge(kib));
       // Var olan yapay zekâ gövde sözleşmesi: sınır aşımı 400 ve kararlı neden koduyla reddedilir.
       assert.equal(outcome.status, 400, route[0]);
       assert.equal(outcome.payload.error.details?.reason, 'BODY_TOO_LARGE', route[0]);
       assert.equal(outcome.text.includes('xxxx'), false, 'hata gövdesi istek içeriğini yansıtmaz');
     }
+  });
+});
+
+test('üretim ucu 32 KiB üzerindeki geçerli biçimli gövdeyi 64 KiB sınırında okur', async () => {
+  await withStudioStack({}, async () => {
+    const base = JSON.stringify({ yapilandirma: { sema: '4i-studyo-1', istek: {
+      rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] }
+    } }, kaynaklar: { ekBilgi: '𐐀'.repeat(8000) } });
+    // JSON alanının dışında kalan boşluk da HTTP gövdesinin parçasıdır.
+    const body = base + ' '.repeat(50 * 1024 - Buffer.byteLength(base));
+    assert.equal(Buffer.byteLength(body), 50 * 1024);
+    const result = await call(ROUTES[1], { origin: ORIGIN, 'content-type': 'application/json' }, body);
+    assert.notEqual(result.payload?.error?.details?.reason, 'BODY_TOO_LARGE');
+    assert.equal(result.text.includes('event: hata') || result.text.includes('event: kabul'), true);
   });
 });
 

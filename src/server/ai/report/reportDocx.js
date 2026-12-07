@@ -5,9 +5,10 @@ import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
   parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
 } from '../../../domain/ai/report/reportRequest.js';
-import { reportDraftMatchesPlan, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
+import { reportDraftMatchesPlan, reportDraftMatchesSources, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
 import { reportAppendixAvailable, reportApprovalNote, studioPersonScopeName } from '../../../domain/ai/report/reportStudioConfig.js';
 import { REPORT_WRITING_CONTRACT } from '../../../domain/ai/report/reportSectionPlan.js';
+import { REPORT_SOURCE_SCHEMA, reportSourceHasUnprocessedContent, validateReportSourcePackage } from '../../../domain/ai/report/reportSources.js';
 import { RICH_TEXT_BLOCK_TYPES, RICH_TEXT_LIMITS, RICH_TEXT_MARKS } from '../../../domain/ai/report/reportRichText.js';
 import {
   ORGANIZATION_PATH_SEPARATOR, UNASSIGNED_DIRECTORATE, UNASSIGNED_DIRECTORATE_LABEL
@@ -473,7 +474,7 @@ function requireRichParagraph(paragraph) {
 
 const APPROVAL_STATES = Object.freeze(['taslak', 'onaylandi']);
 
-function requireOptions(options, style, plan) {
+function requireOptions(options, style, plan, sourcePackage) {
   const raw = options ?? {};
   if (!isPlainObject(raw)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'secenekler');
   const variants = style.gorseller.kapak_varyantlari;
@@ -505,7 +506,49 @@ function requireOptions(options, style, plan) {
   if (!Array.isArray(edited) || edited.some((id) => typeof id !== 'string' || !planIds.has(id)) || new Set(edited).size !== edited.length) {
     fail(REPORT_DOCX_ERROR_CODES.INPUT, 'duzenlenen_bolumler');
   }
-  return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited] };
+  // 4I-E1: ek kaynakların içeriksiz özeti; verilmezse belge bugünküyle birebir aynıdır.
+  if (raw.ekKaynaklar != null) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
+  const ekKaynaklar = sourcePackage ? summarizeSources(sourcePackage) : null;
+  return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar };
+}
+
+function requireSourcePackage(value) {
+  if (value === null) return null;
+  try {
+    return validateReportSourcePackage(value);
+  } catch {
+    fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
+  }
+}
+
+function summarizeSources(sourcePackage) {
+  const documents = sourcePackage.kaynaklar.filter((source) => source.tur === 'belge');
+  const count = (type) => documents.filter((source) => source.dosya_turu === type).length;
+  return {
+    docx: count('docx'), pdf: count('pdf'), xlsx: count('xlsx'),
+    ekBilgi: sourcePackage.kaynaklar.some((source) => source.tur === 'yonetici_notu'),
+    islenmeyenIcerik: documents.some((document) => reportSourceHasUnprocessedContent(document.uyarilar))
+  };
+}
+
+/**
+ * Kaynak notunun ek kaynak cümleleri: kaynakların türü ve sayısı, Rota kaydı olmadıkları ve görsellerin analiz
+ * edilmediği açıkça yazılır. Dosya adı ve içerik belgeye yazılmaz.
+ */
+function supplementarySourceSentences(summary) {
+  const parts = [
+    summary.docx ? `${NUMBER.format(summary.docx)} Word belgesi` : null,
+    summary.pdf ? `${NUMBER.format(summary.pdf)} PDF belgesi` : null,
+    summary.xlsx ? `${NUMBER.format(summary.xlsx)} Excel çalışma kitabı` : null,
+    summary.ekBilgi ? 'yöneticinin ek bilgi notu' : null
+  ].filter(Boolean);
+  const documents = summary.docx + summary.pdf + summary.xlsx;
+  const sentences = [`Rapor hazırlanırken yönetici şu ek kaynakları sağlamıştır: ${LIST.format(parts)}.`];
+  sentences.push(documents
+    ? 'Bu kaynaklar doğrulanmış Rota kaydı değildir; yalnızca metin ve tablo içerikleri bu rapor için geçici olarak işlenmiş, belgelerdeki görseller, grafikler, diyagramlar ve taranmış sayfalar analiz edilmemiştir.'
+    : 'Ek bilgi notu doğrulanmış Rota kaydı değildir.');
+  if (summary.islenmeyenIcerik) sentences.push('Ek belgelerin işlenmeyen ya da dışarıda bırakılan bölümleri inceleme sırasında yöneticiye uyarı olarak gösterilmiştir.');
+  return sentences;
 }
 
 // ------------------------------------------------------------------ şablon blokları
@@ -1454,6 +1497,7 @@ function sourceNote(pkg, facts, projectCodes, options = {}) {
     }
   }
   if (projectCodes) sentences.push(`Seçili proje kodları: ${projectCodes}.`);
+  if (options.ekKaynaklar) sentences.push(...supplementarySourceSentences(options.ekKaynaklar));
   return sentences.join(' ');
 }
 
@@ -1560,13 +1604,13 @@ function preparationTime(value) {
  * @param {{ style: object, evidencePackage: object, plan: object, secenekler?: object }} input - Doğrulanmış girdiler.
  * @returns {object} Dondurulmuş sunum modeli.
  */
-export function buildExecutiveReportPresentation({ style, evidencePackage, plan, secenekler = {}, projectLabels, personScopeOrdinal }) {
+export function buildExecutiveReportPresentation({ style, evidencePackage, plan, secenekler = {}, projectLabels, personScopeOrdinal, sourcePackage = null }) {
   requireStyle(style);
   const contract = validateEvidencePackageContract(evidencePackage);
   if (!contract.ok) fail(REPORT_DOCX_ERROR_CODES.EVIDENCE, 'kanit_paketi');
   if (!reportPlanMatchesEvidence(plan, evidencePackage)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kanit_bagi');
   const pkg = evidencePackage;
-  const options = requireOptions(secenekler, style, plan);
+  const options = requireOptions(secenekler, style, plan, requireSourcePackage(sourcePackage));
   const facts = buildFacts(pkg, projectLabels);
   const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions, personScopeOrdinal);
   const period = pkg.istek.donem;
@@ -1785,14 +1829,16 @@ export function validateExecutiveReportTemplate(template, style) {
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header) };
 }
 
-export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true }) {
+export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true, sourcePackage = null }) {
   requireStyle(style);
   if (!Buffer.isBuffer(template)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon');
   const contract = validateEvidencePackageContract(evidencePackage);
   if (!contract.ok) fail(REPORT_DOCX_ERROR_CODES.EVIDENCE, 'kanit_paketi');
   const pkg = evidencePackage;
   const written = requirePlanAndDraft(plan, draft, style, pkg);
-  const options = requireOptions(secenekler, style, plan);
+  const verifiedSources = requireSourcePackage(sourcePackage);
+  if (!reportDraftMatchesSources(draft, verifiedSources)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kaynak_bagi');
+  const options = requireOptions(secenekler, style, plan, verifiedSources);
   if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
   const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
   const facts = buildFacts(pkg, projectLabels);
@@ -2057,7 +2103,13 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ['BilginGorselTercihi', options.gorseller],
     ['BilginOnayAni', options.onayAni ?? 'yok'],
     ['BilginTaslakSurumu', options.taslakSurumu ? String(options.taslakSurumu) : 'yok'],
-    ['BilginGorevSecimi', taskSelectionProperty(pkg)]
+    ['BilginGorevSecimi', taskSelectionProperty(pkg)],
+    // 4I-E1: ek kaynak özellikleri yalnızca kaynak kullanıldığında yazılır (içeriksiz sayımlar).
+    ...(options.ekKaynaklar ? [
+      ['BilginEkKaynakSemaSurumu', REPORT_SOURCE_SCHEMA],
+      ['BilginEkKaynakBelgeleri', `docx=${options.ekKaynaklar.docx};pdf=${options.ekKaynaklar.pdf};xlsx=${options.ekKaynaklar.xlsx}`],
+      ['BilginEkKaynakEkBilgi', options.ekKaynaklar.ekBilgi ? 'var' : 'yok']
+    ] : [])
   ];
   const replaced = new Map([
     ['[Content_Types].xml', Buffer.from(contentTypesXml(types))],

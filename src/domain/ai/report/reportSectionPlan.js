@@ -1,7 +1,7 @@
 import { bindReportPlan } from './reportProvenance.js';
 import { validateReportEditorial } from './reportEditorial.js';
 import { isIsoDay } from '../isoDay.js';
-import { canonicalTaskRef, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, snapshotBusinessDay } from './reportRequest.js';
+import { canonicalTaskRef, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, REPORT_NARRATIVE_LIMITS, snapshotBusinessDay } from './reportRequest.js';
 
 /**
  * Bilgin Aşama 4I-B — belirlenimci yönetici raporu bölüm planı (`4i-yazim-1`, saf).
@@ -15,7 +15,7 @@ import { canonicalTaskRef, parseIsoTimestampNanos, parseStrictEvidenceDay, REPOR
 
 export const REPORT_WRITING_CONTRACT = '4i-yazim-1';
 /** Bölüm başına izin verilen en çok paragraf sayısı (planlayıcı ve taslak ayrıştırıcısında ortak sınır). */
-export const MAX_PARAGRAPHS_PER_SECTION = 14;
+export const MAX_PARAGRAPHS_PER_SECTION = REPORT_NARRATIVE_LIMITS.maxParagraphsPerSection;
 /**
  * Stil belgesindeki toplam sözcük bütçesi için üst tavan: taslak ayrıştırıcısının ham karakter (200.000)
  * ve bölüm başı paragraf×karakter (14×4.000) sınırlarına sığmayan ulaşılamaz bütçeleri reddeder.
