@@ -130,6 +130,17 @@ const ISSUE_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'İn
 const ISSUE_TARGET = '[data-ers-sorun-hedef]';
 const ISSUE_ID = /^S[1-9]\d{0,3}$/u;
 const issueNumber = (issue) => issue.kimlik.slice(1);
+const keptAt = (issue) => (issue.durum === 'korundu' && issue.korunmaAni ? ` · ${formatApprovalTime(issue.korunmaAni)}` : '');
+
+/** İşaretin karar düğmesi: açık kayıtta "İnceledim, kalsın", korunan kayıtta "Kararı geri al"; salt okunurda yok. */
+function IssueDecisionButton({ issue, readOnly, saved, onKeep, primary = false }) {
+  if (readOnly || issue.durum === 'duzenlendi') return null;
+  if (issue.durum === 'korundu') {
+    return <button type="button" className="btn sm ghost" disabled={!saved} onClick={() => onKeep(issue.kimlik, false)}>Kararı geri al</button>;
+  }
+  return <button type="button" className={`btn sm${primary ? ' primary' : ''}`} disabled={!saved}
+    title={saved ? undefined : 'Önce bekleyen düzenleme kaydedilmeli.'} onClick={() => onKeep(issue.kimlik, true)}>İnceledim, kalsın</button>;
+}
 
 /**
  * Doğrulanamayan iddia kayıtları: Türkçe açıklama, model alıntısı, durum ve yöneticinin kararı. Yönetici paragrafı
@@ -151,15 +162,23 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
           <p className="ers-claim-issue-text">{issue.metin}</p>
           {issue.alinti && <p className="ers-claim-issue-quote"><span>Modelin işaret ettiği ifade:</span> “{issue.alinti}”</p>}
           <div className="ers-claim-issue-actions">
-            <span className="ers-claim-issue-state">{ISSUE_STATE_LABELS[issue.durum]}{issue.durum === 'korundu' && issue.korunmaAni ? ` · ${formatApprovalTime(issue.korunmaAni)}` : ''}</span>
+            <span className="ers-claim-issue-state">{ISSUE_STATE_LABELS[issue.durum]}{keptAt(issue)}</span>
             {onShow && issue.bolum && issue.durum !== 'duzenlendi' && <button type="button" className="btn sm ghost" onClick={() => onShow(issue)}>Metinde göster</button>}
-            {!readOnly && issue.durum === 'acik' && <button type="button" className="btn sm" disabled={!saved}
-              title={saved ? undefined : 'Önce bekleyen düzenleme kaydedilmeli.'} onClick={() => onKeep(issue.kimlik, true)}>İnceledim, kalsın</button>}
-            {!readOnly && issue.durum === 'korundu' && <button type="button" className="btn sm ghost" disabled={!saved}
-              onClick={() => onKeep(issue.kimlik, false)}>Kararı geri al</button>}
+            <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} />
           </div>
         </div>
       </li>)}
+    </ul>
+  </div>;
+}
+
+/** Kararı bekleyen işaret için yöneticinin yapabilecekleri. */
+function IssueCardGuide() {
+  return <div className="ers-issue-card-guide">
+    <span>Ne yapabilirsiniz?</span>
+    <ul>
+      <li><strong>Düzeltin:</strong> ifadeyi değiştirdiğinizde işaret kendiliğinden kapanır.</li>
+      <li><strong>Doğrulayın:</strong> kanıtla karşılaştırın; doğruysa “İnceledim, kalsın” deyin.</li>
     </ul>
   </div>;
 }
@@ -185,20 +204,12 @@ export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEviden
         <figcaption>Modelin işaret ettiği ifade</figcaption>
         <blockquote>{issue.alinti}</blockquote>
       </figure>}
-      {kept ? <p className="ers-issue-card-decision"><Icons.Shield size={12} aria-hidden="true" /> Yönetici kararı{issue.korunmaAni ? ` · ${formatApprovalTime(issue.korunmaAni)}` : ''}. İfade olduğu gibi raporda kalır.</p>
-        : <div className="ers-issue-card-guide">
-          <span>Ne yapabilirsiniz?</span>
-          <ul>
-            <li><strong>Düzeltin:</strong> ifadeyi değiştirdiğinizde işaret kendiliğinden kapanır.</li>
-            <li><strong>Doğrulayın:</strong> kanıtla karşılaştırın; doğruysa “İnceledim, kalsın” deyin.</li>
-          </ul>
-        </div>}
+      {kept ? <p className="ers-issue-card-decision"><Icons.Shield size={12} aria-hidden="true" /> Yönetici kararı{keptAt(issue)}. İfade olduğu gibi raporda kalır.</p>
+        : <IssueCardGuide />}
       {(onEvidence || !readOnly) && <div className="ers-issue-card-actions">
         {onEvidence && issue.bolum && <button type="button" className="btn sm ghost" onClick={() => onEvidence(issue)}>
           <Icons.Search size={12} aria-hidden="true" /> Bölüm kanıtları</button>}
-        {!readOnly && !kept && <button type="button" className="btn sm primary" disabled={!saved}
-          title={saved ? undefined : 'Önce bekleyen düzenleme kaydedilmeli.'} onClick={() => onKeep(issue.kimlik, true)}>İnceledim, kalsın</button>}
-        {!readOnly && kept && <button type="button" className="btn sm ghost" disabled={!saved} onClick={() => onKeep(issue.kimlik, false)}>Kararı geri al</button>}
+        <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} primary />
       </div>}
       <p className="ers-issue-card-foot">Bu işaret yalnızca Stüdyoda görünür; Word belgesine yazılmaz.</p>
     </div>

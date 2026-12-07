@@ -182,7 +182,7 @@ test('işaret-A6 alıntı ve konum: gösterilemeyen alıntı saklanmaz; birden �
   draft.iddialar = [
     draft.iddialar[0],
     { ...base, alinti: 'dönemin değerlendirmesi' }, // her bölümde geçer: belirsiz
-    { ...base, alinti: `${UNIQUE}‮` }, // yön denetim karakteri
+    { ...base, alinti: `${UNIQUE}\u202e` }, // yön denetim karakteri
     { ...base, alinti: 'ğ'.repeat(5000) }, // sınır dışı
     { ...base, alinti: 42 },
     'kayıt nesne değil',
