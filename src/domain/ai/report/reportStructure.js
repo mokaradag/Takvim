@@ -177,15 +177,18 @@ export function recommendReportApproach(scopeType) {
 
 /**
  * Kanonik bölümün yaklaşım ve kapsam türüne göre varsayılan başlığı. Yaklaşım yoksa (bugünkü yapı) kurumsal stil
- * başlığı; bireysel kapsamda faaliyet bölümü için stilin `baslik_kisi` başlığı kullanılır.
+ * başlığı; bireysel kapsamda bölümün stilinde tanımlı `baslik_kisi` başlığı kullanılır.
  */
-export function defaultReportSectionHeading(sectionId, { scopeType = null, approach = null, headings = REPORT_STRUCTURE_DEFAULT_HEADINGS, personActivityHeading = REPORT_STRUCTURE_PERSON_ACTIVITY_HEADING } = {}) {
+export function defaultReportSectionHeading(sectionId, { scopeType = null, approach = null, headings = REPORT_STRUCTURE_DEFAULT_HEADINGS, personHeadings, personActivityHeading = REPORT_STRUCTURE_PERSON_ACTIVITY_HEADING } = {}) {
   if (sectionId === 'faaliyetler' && approach) {
     const entry = APPROACH_ACTIVITY_HEADINGS[approach];
     if (typeof entry === 'string') return entry;
     return Object.hasOwn(entry, scopeType) ? entry[scopeType] : headings.faaliyetler;
   }
-  if (sectionId === 'faaliyetler' && scopeType === 'kisi' && personActivityHeading) return personActivityHeading;
+  if (scopeType === 'kisi') {
+    if (personHeadings && Object.hasOwn(personHeadings, sectionId)) return personHeadings[sectionId] ?? headings[sectionId];
+    if (sectionId === 'faaliyetler' && personActivityHeading) return personActivityHeading;
+  }
   return headings[sectionId];
 }
 
@@ -250,13 +253,17 @@ function validateSections(raw, context) {
   if (sections[0].kimlik !== REPORT_STRUCTURE_OPENING || sections.at(-1).kimlik !== REPORT_STRUCTURE_CLOSING) {
     throw new ReportStructureError('STRUCTURE_ORDER', '$.yapi.bolumler');
   }
+  return sections;
+}
+
+function validateUniqueSectionHeadings(sections, context, closedSections = []) {
   const keys = new Set(REPORT_RESERVED_HEADINGS.map(reportHeadingKey));
   sections.forEach((section, index) => {
+    if (closedSections.includes(section.kimlik)) return;
     const key = reportHeadingKey(section.baslik ?? defaultReportSectionHeading(section.kimlik, context));
     if (keys.has(key)) throw new ReportStructureError('STRUCTURE_HEADING_DUPLICATE', `$.yapi.bolumler[${index}].baslik`);
     keys.add(key);
   });
-  return sections;
 }
 
 function defaultSectionsFor() {
@@ -307,7 +314,7 @@ function validateMapping(raw, { kip, sections, closedSections }) {
  * @param {{ scopeType?: string|null, closedSections?: string[] }} [context] - Doğrulanmış kapsam türü ve kapatılan bölümler.
  * @returns {object|null} Dondurulmuş yapı; yapı yoksa ya da bugünkü yapıyla eşdeğerse `null`.
  */
-export function validateReportStructure(raw, { scopeType = null, closedSections = [], headings, personActivityHeading } = {}) {
+export function validateReportStructure(raw, { scopeType = null, closedSections = [], headings, personHeadings, personActivityHeading } = {}) {
   if (raw === undefined || raw === null) return null;
   if (!isPlainObject(raw)) throw new ReportStructureError('STRUCTURE_INVALID', '$.yapi');
   rejectUnknown(raw, ['kip', 'yaklasim', 'bolumler', 'kaynak_esleme'], '$.yapi');
@@ -315,7 +322,7 @@ export function validateReportStructure(raw, { scopeType = null, closedSections 
   if (!REPORT_STRUCTURE_MODES.includes(kip)) throw new ReportStructureError('STRUCTURE_INVALID', '$.yapi.kip');
   const yaklasim = raw.yaklasim === undefined || raw.yaklasim === null ? null : raw.yaklasim;
   if (yaklasim !== null && !REPORT_APPROACHES.includes(yaklasim)) throw new ReportStructureError('STRUCTURE_INVALID', '$.yapi.yaklasim');
-  const context = { scopeType, approach: yaklasim, headings, personActivityHeading };
+  const context = { scopeType, approach: yaklasim, headings, personHeadings, personActivityHeading };
   let sections;
   if (raw.bolumler === undefined || raw.bolumler === null) {
     sections = defaultSectionsFor();
@@ -323,10 +330,12 @@ export function validateReportStructure(raw, { scopeType = null, closedSections 
     throw new ReportStructureError('STRUCTURE_MODE', '$.yapi.bolumler');
   } else {
     sections = validateSections(raw.bolumler, context);
+    validateUniqueSectionHeadings(sections, context);
   }
   const mapping = validateMapping(raw.kaynak_esleme, { kip, sections, closedSections });
   const legacyOrder = isLegacyOrder(sections);
   if (yaklasim === null && !mapping.length && legacyOrder) return null;
+  if (raw.bolumler == null) validateUniqueSectionHeadings(sections, context, closedSections);
   return Object.freeze({
     surum: REPORT_STRUCTURE_VERSION,
     kip,
@@ -341,10 +350,10 @@ export function validateReportStructure(raw, { scopeType = null, closedSections 
  * çözümleyiciyi kullanır; kapatılan isteğe bağlı bölümler `kapali: true` ile işaretlenir.
  *
  * @param {object|null} structure - `validateReportStructure` çıktısı.
- * @param {{ scopeType?: string|null, closedSections?: string[], headings?: object, personActivityHeading?: string|null }} [options] - Bağlam.
+ * @param {{ scopeType?: string|null, closedSections?: string[], headings?: object, personHeadings?: object }} [options] - Bağlam.
  * @returns {object} Dondurulmuş çözüm.
  */
-export function resolveReportStructure(structure, { scopeType = null, closedSections = [], headings = REPORT_STRUCTURE_DEFAULT_HEADINGS, personActivityHeading = REPORT_STRUCTURE_PERSON_ACTIVITY_HEADING } = {}) {
+export function resolveReportStructure(structure, { scopeType = null, closedSections = [], headings = REPORT_STRUCTURE_DEFAULT_HEADINGS, personHeadings, personActivityHeading } = {}) {
   const approach = structure?.yaklasim ?? null;
   const declared = structure?.bolumler ?? defaultSectionsFor();
   const assignments = new Map();
@@ -355,7 +364,7 @@ export function resolveReportStructure(structure, { scopeType = null, closedSect
   }
   const sections = declared.map((section) => {
     const custom = REPORT_CUSTOM_SECTION_ID.test(section.kimlik);
-    const defaultHeading = custom ? null : defaultReportSectionHeading(section.kimlik, { scopeType, approach, headings, personActivityHeading });
+    const defaultHeading = custom ? null : defaultReportSectionHeading(section.kimlik, { scopeType, approach, headings, personHeadings, personActivityHeading });
     return Object.freeze({
       kimlik: section.kimlik,
       rol: custom ? section.rol : REPORT_CANONICAL_ROLES[section.kimlik],

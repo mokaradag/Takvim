@@ -34,9 +34,9 @@ export function studioSourcesPending(sources, now) {
  * (`excluded`, taslağın yapı görünümündeki `haricKaynaklar`) bağa girmediği için karşılaştırmada yok sayılır;
  * hariç tutma yoksa davranış öncekiyle aynıdır.
  */
-export function studioSourcesDiffer(sources, bound, submittedNote, excluded = []) {
+export function studioSourcesDiffer(sources, bound, submittedNote, excluded = [], placementSession = bound?.oturum) {
   const selected = studioSourceRequest(sources);
-  const skip = new Set(excluded);
+  const skip = new Set(excluded.filter((id) => id === REPORT_SOURCE_NOTE_ID || (placementSession && placementSession === sources?.oturum)));
   if (!skip.has(REPORT_SOURCE_NOTE_ID)) {
     if (studioSourceNoteError(sources?.ekBilgi)) return true;
     if (submittedNote != null) {

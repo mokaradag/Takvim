@@ -256,7 +256,8 @@ export function reportWriterHeadings(style) {
   const { bolumler } = resolveWriterStyle(style);
   return {
     headings: Object.fromEntries(bolumler.map((section) => [section.kimlik, section.baslik])),
-    personActivityHeading: bolumler.find((section) => section.kimlik === 'faaliyetler')?.baslikKisi ?? null
+    personActivityHeading: bolumler.find((section) => section.kimlik === 'faaliyetler')?.baslikKisi ?? null,
+    personHeadings: Object.fromEntries(bolumler.map((section) => [section.kimlik, section.baslikKisi]))
   };
 }
 

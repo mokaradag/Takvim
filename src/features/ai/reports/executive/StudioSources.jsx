@@ -393,7 +393,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       <textarea className="ers-textarea" rows={4} value={noteText}
         aria-invalid={noteError ? true : undefined} aria-describedby={noteError ? `${id}-not-hata` : `${id}-not-ipucu`}
         placeholder="Örn. Bu dönem tedarik gecikmesi nedeniyle iki proje yeniden planlandı."
-        onChange={(event) => update({ ekBilgi: event.target.value }, { edited: true })} />
+        onChange={(event) => update({ ekBilgi: event.target.value }, { edited: true, noteEdited: true })} />
       {noteError ? <small className="ers-field-error" id={`${id}-not-hata`} role="status">{noteError}</small>
         : <small className="ers-hint" id={`${id}-not-ipucu`}>Talimat değil, bilgi olarak kullanılır; kapsamı, sayıları ve zorunlu açıklamaları değiştiremez.</small>}
     </label>

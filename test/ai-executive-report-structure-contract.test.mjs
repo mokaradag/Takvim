@@ -765,7 +765,7 @@ test('istemci modeli: kip, yaklaşım, ekleme, taşıma ve kaldırma ham yapıy�
   assert.deepEqual(structureModel.structureSections(structureModel.moveStructureSection(config, 'riskler', -4)), structureModel.structureSections(config), 'açılışın önüne geçilemez');
   config = structureModel.renameStructureSection(config, 'faaliyetler', 'Hizmet Faaliyetleri');
   config = structureModel.renameStructureSection(config, 'faaliyetler', '  ');
-  assert.equal('baslik' in structureModel.structureSections(config)[2], false, 'boş kurumsal başlık varsayılana döner');
+  assert.equal('baslik' in structureModel.structureSections(config).find(({ kimlik }) => kimlik === 'faaliyetler'), false, 'boş kurumsal başlık varsayılana döner');
   for (let count = 2; count <= 6; count += 1) config = structureModel.addCustomStructureSection(config).config;
   assert.equal(structureModel.canAddCustomSection(config), false);
   assert.deepEqual(structureModel.addCustomStructureSection(config), { config, kimlik: null });
@@ -857,8 +857,10 @@ test('istemci modeli: kaynak bağı karşılaştırması rapor dışı bırakıl
   assert.equal(clientModel.studioSourcesDiffer(invalidNote, noteExcluded, null, ['Y0']), false);
   assert.equal(clientModel.studioSourcesDiffer(invalidNote, noteExcluded, null), true);
   const allDocsExcluded = { ekBilgi: 'Sentetik not', oturum: null, belgeler: [] };
-  assert.equal(clientModel.studioSourcesDiffer(sources, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2']), false);
-  assert.equal(clientModel.studioSourcesDiffer({ ...sources, belgeSayisi: 3, belgeKimlikleri: ['Y1', 'Y2', 'Y3'] }, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2']), true, 'yeni belge fark sayılır');
+  assert.equal(clientModel.studioSourcesDiffer(sources, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2'], 'oturum-1'), false);
+  assert.equal(clientModel.studioSourcesDiffer({ ...sources, oturum: 'oturum-2' }, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2'], 'oturum-1'), true);
+  assert.equal(clientModel.studioSourcesDiffer({ ekBilgi: 'Değişti', oturum: 'oturum-2' }, null, null, ['Y0', 'Y1'], 'oturum-1'), false);
+  assert.equal(clientModel.studioSourcesDiffer({ ...sources, belgeSayisi: 3, belgeKimlikleri: ['Y1', 'Y2', 'Y3'] }, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2'], 'oturum-1'), true, 'yeni belge fark sayılır');
 });
 
 test('seyrek kısa raporda altı özel bölüm toplam sözcük bütçesini değiştirmez', () => {

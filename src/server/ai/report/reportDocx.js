@@ -433,7 +433,10 @@ function requirePlanAndDraft(plan, draft, style, pkg) {
       const custom = typeof section?.kimlik === 'string' && REPORT_CUSTOM_SECTION_ID.test(section.kimlik);
       const roleValid = custom ? REPORT_CUSTOM_SECTION_ROLES.includes(section.rol) : styleSections.has(section?.kimlik) && REPORT_CANONICAL_ROLES[section.kimlik] === section.rol;
       const key = typeof section?.baslik === 'string' ? reportHeadingKey(section.baslik) : '';
-      if (!roleValid || !key || Array.from(section.baslik).length > REPORT_STRUCTURE_LIMITS.maxHeadingChars || LINE_BREAK.test(section.baslik)
+      const declared = styleSections.get(section?.kimlik);
+      const styleHeading = personScope && declared?.baslik_kisi ? declared.baslik_kisi : declared?.baslik;
+      const overLimit = section?.baslik !== styleHeading && key && Array.from(section.baslik).length > REPORT_STRUCTURE_LIMITS.maxHeadingChars;
+      if (!roleValid || !key || overLimit || LINE_BREAK.test(section.baslik)
         || headings.has(key) || typeof section.zorunlu !== 'boolean' || (custom && !section.zorunlu)) {
         fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'plan_bolumu');
       }
@@ -501,7 +504,7 @@ function requireRichParagraph(paragraph) {
 
 const APPROVAL_STATES = Object.freeze(['taslak', 'onaylandi']);
 
-function requireOptions(options, style, plan, sourcePackage, draft) {
+function requireOptions(options, style, plan, sourcePackage, activeSections) {
   const raw = options ?? {};
   if (!isPlainObject(raw)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'secenekler');
   const variants = style.gorseller.kapak_varyantlari;
@@ -537,7 +540,7 @@ function requireOptions(options, style, plan, sourcePackage, draft) {
   if (raw.ekKaynaklar != null) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'ek_kaynaklar');
   const ekKaynaklar = sourcePackage ? summarizeSources(sourcePackage) : null;
   // 4I-E2: rapor yapısının içeriksiz özeti (başlık metni ve kaynak adı içermez); yapı yoksa `null`.
-  const written = new Set((draft?.bolumler ?? plan.bolumler).map((section) => section.kimlik));
+  const written = new Set(activeSections ?? plan.bolumler.map((section) => section.kimlik));
   const yapi = plan.yapi ? {
     kip: plan.yapi.kip,
     yaklasim: plan.yapi.yaklasim,
@@ -1664,13 +1667,13 @@ function preparationTime(value) {
  * @param {{ style: object, evidencePackage: object, plan: object, secenekler?: object }} input - Doğrulanmış girdiler.
  * @returns {object} Dondurulmuş sunum modeli.
  */
-export function buildExecutiveReportPresentation({ style, evidencePackage, plan, draft = null, secenekler = {}, projectLabels, personScopeOrdinal, sourcePackage = null }) {
+export function buildExecutiveReportPresentation({ style, evidencePackage, plan, activeSections = null, secenekler = {}, projectLabels, personScopeOrdinal, sourcePackage = null }) {
   requireStyle(style);
   const contract = validateEvidencePackageContract(evidencePackage);
   if (!contract.ok) fail(REPORT_DOCX_ERROR_CODES.EVIDENCE, 'kanit_paketi');
   if (!reportPlanMatchesEvidence(plan, evidencePackage)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kanit_bagi');
   const pkg = evidencePackage;
-  const options = requireOptions(secenekler, style, plan, requireSourcePackage(sourcePackage), draft);
+  const options = requireOptions(secenekler, style, plan, requireSourcePackage(sourcePackage), activeSections);
   const facts = buildFacts(pkg, projectLabels);
   const { label: scope, projectCodes } = reportScope(pkg, facts.names, facts.completions, personScopeOrdinal);
   const period = pkg.istek.donem;
@@ -1898,7 +1901,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const written = requirePlanAndDraft(plan, draft, style, pkg);
   const verifiedSources = requireSourcePackage(sourcePackage);
   if (!reportDraftMatchesSources(draft, verifiedSources)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kaynak_bagi');
-  const options = requireOptions(secenekler, style, plan, verifiedSources, draft);
+  const options = requireOptions(secenekler, style, plan, verifiedSources, written.keys());
   if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
   const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
   const facts = buildFacts(pkg, projectLabels);
@@ -1977,6 +1980,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     if (hasCustom && !customBody) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
     const customParagraph = (xml) => xml
       .replace(/<w:pageBreakBefore\b[^>]*(?:\/>|>\s*<\/w:pageBreakBefore>)/gu, '')
+      .replace(/<w:br\b(?=[^>]*\bw:type\s*=\s*(?:"page"|'page'))[^>]*(?:\/>|>\s*<\/w:br>)/gu, '')
+      .replace(/<w:bookmark(?:Start|End)\b[^>]*(?:\/>|>\s*<\/w:bookmark(?:Start|End)>)/gu, '')
       .replace(/^<w:p(?=[\s>])[^>]*>/u, (tag) => tag.replace(/\s+w14:paraId=(?:"[^"]*"|'[^']*')/u, ''));
     const customHeading = hasCustom ? customParagraph(closing.heading) : null;
     const customBodyParagraph = hasCustom ? customParagraph(customBody) : null;

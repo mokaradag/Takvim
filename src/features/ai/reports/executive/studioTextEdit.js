@@ -15,14 +15,17 @@ export function useStudioTextEdit(previous, limit, onChange) {
     const start = input.selectionStart ?? input.value.length;
     const end = input.selectionEnd ?? start;
     const next = input.value.slice(0, start) + text + input.value.slice(end);
-    if (limitStudioText(next, limit, null) === null) {
+    const normalized = limitStudioText(next, limit, null);
+    if (normalized === null) {
       event.preventDefault();
       setRejectedValue(previous);
     } else if (text !== raw) {
       event.preventDefault();
-      input.setRangeText(text, start, end, 'end');
+      const caret = (input.value.slice(0, start) + text).normalize('NFC').length;
+      input.value = normalized;
+      input.setSelectionRange(caret, caret);
       setRejectedValue(null);
-      onChange(next);
+      onChange(normalized);
     }
   };
   const change = (event) => {

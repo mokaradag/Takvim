@@ -306,15 +306,15 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - Teknik eşdeğer başlıklar reddedilir. Buna sunucu bölümlerinin ayrılmış başlıkları ("Ekler", "Kaynak ve Yöntem Notu")
   ve yaklaşıma bağlı varsayılan başlıklarla çakışma dahildir.
 - Eşleme reddedilir: bilinmeyen kaynak, yinelenen karar, bilinmeyen ya da kapalı bölüme atama, hedefsiz atama ve kaynak
-  oturumu olmadan eşleme.
+  oturumu olmadan belge eşlemesi. Boş olmayan `ekBilgi` alanıyla gelen Y0 için kaynak oturumu gerekmez.
 - Hata iletisi sözleşme metnidir; ayrıntı yalnızca alan yolunu taşır. Başlık ya da amaç metni iletiye, ayrıntıya ve
   günlüğe yansımaz.
 
 **Plan ve yazar** (`reportSectionPlan.js`, `reportWriterPrompt.js`):
 
 - Toplam sözcük bütçesi değişmez. Özel bölümler ağırlıkla pay alır (faaliyet bölümü 3, konu bölümü 2).
-- Plan, yaklaşım yönergesini ve `rapor_yapisi` bloğunu taşır. Her bölümde izinli ek kaynak listesi (`ek_kaynaklar`)
-  bulunur.
+- Plan, yaklaşım yönergesini ve `rapor_yapisi` bloğunu taşır. `ek_kaynaklar` yalnızca atamalı yerleşimde bölüm
+  izinlerini belirtir. Alanın yokluğu otomatik yerleşimi, boş liste o bölümde ek kaynağa izin verilmediğini belirtir.
 - Kaynak atanan isteğe bağlı bölüm, kanıt azlığı nedeniyle kapanmaz.
 - Başlık ve amaç sistem yönergesinde güvenilmez yönetici verisi olarak tanımlanır. Bölümün anlamsal kapsamını model
   belirler; sunucu başlıktan anlam çıkarmaz.
@@ -327,10 +327,11 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
   Taslak oluşmaz (`AI_PROVIDER_RESPONSE_INVALID`) ve onarım yapılmaz.
 - Hariç tutulan kaynak, paket kurulmadan önce çıkarılır (`resolveGenerationSources`); kalan parçalar B1'den yeniden
   numaralanır.
-- Eşlemedeki bilinmeyen kaynak 409 `SOURCE_MAPPING_UNKNOWN` ile reddedilir. Silinmiş kaynakta aynı ret uygulanır; süresi
-  dolmuş oturum `SOURCE_SESSION_EXPIRED` döner. Kaynak sessizce başka bölüme taşınmaz.
-- Yapı hataları 400 `STUDIO_INVALID_CONFIG` döner, `details.alanlar` yalnızca yol içerir. Yazar düzeyindeki yapı hatası
-  422 döner.
+- Eşlemedeki bilinmeyen veya silinmiş kaynak `SOURCE_MAPPING_UNKNOWN`, süresi dolmuş kaynak oturumu
+  `SOURCE_SESSION_EXPIRED` koduyla reddedilir. Kaynak sessizce başka bölüme taşınmaz.
+- Üretim akışı açıldıktan sonra yapı (`STUDIO_INVALID_CONFIG`), kaynak ve yazar hataları HTTP 200 yanıtındaki son
+  SSE `hata` olayıyla bildirilir. `ayrinti.alanlar` yalnızca alan yollarını içerir. Akış açılmadan reddedilen
+  isteklerde istemci HTTP hata durumunu işler.
 
 **Stüdyo ve Word:**
 

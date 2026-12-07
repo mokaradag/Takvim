@@ -717,7 +717,7 @@ function studioComposition(entry, style, presentation) {
 
 function entryPresentation(entry, style, extra = {}) {
   return buildExecutiveReportPresentation({
-    draft: entry.draft,
+    activeSections: entry.belge.bolumler.filter((section) => section.bloklar.length).map((section) => section.kimlik),
     style, evidencePackage: entry.evidencePackage, plan: entry.plan, projectLabels: entry.projectLabels, personScopeOrdinal: entry.personScopeOrdinal,
     secenekler: { ...docxOptions(entry), ...extra }, sourcePackage: entry.kaynak?.paket ?? null
   });

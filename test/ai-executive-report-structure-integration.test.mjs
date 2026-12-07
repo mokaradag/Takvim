@@ -775,7 +775,7 @@ test('açılış düzeltmesine seçilen raporlama yaklaşımı taşınır', asyn
   });
 });
 
-test('kapanışın sayfa sonları ve paragraf kimliği özel bölüme taşınmaz', async () => {
+test('kapanışın sayfa sonları, yer işaretleri ve paragraf kimliği özel bölüme taşınmaz', async () => {
   const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
   const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
   const assets = await loadStudioAssets();
@@ -788,6 +788,17 @@ test('kapanışın sayfa sonları ve paragraf kimliği özel bölüme taşınmaz
   const properties = child(closing, 'w:pPr');
   const pageBreak = closing.ownerDocument.createElementNS(properties.namespaceURI, 'w:pageBreakBefore');
   properties.prepend(pageBreak);
+  const run = child(closing, 'w:r');
+  const runBreak = closing.ownerDocument.createElementNS(properties.namespaceURI, 'w:br');
+  runBreak.setAttributeNS(properties.namespaceURI, 'w:type', 'page');
+  run.append(runBreak);
+  const bookmarkStart = closing.ownerDocument.createElementNS(properties.namespaceURI, 'w:bookmarkStart');
+  bookmarkStart.setAttributeNS(properties.namespaceURI, 'w:id', '102');
+  bookmarkStart.setAttributeNS(properties.namespaceURI, 'w:name', 'SonucBolumu');
+  const bookmarkEnd = closing.ownerDocument.createElementNS(properties.namespaceURI, 'w:bookmarkEnd');
+  bookmarkEnd.setAttributeNS(properties.namespaceURI, 'w:id', '102');
+  run.before(bookmarkStart);
+  closing.append(bookmarkEnd);
   const paragraphNs = 'http://schemas.microsoft.com/office/word/2010/wordml';
   closing.setAttributeNS(paragraphNs, 'w14:paraId', '18AA1234');
   const closingBody = all(closing.ownerDocument, 'w:p').find((p) => wordText(p) === '{{GENEL_SONUC}}');
@@ -807,6 +818,8 @@ test('kapanışın sayfa sonları ve paragraf kimliği özel bölüme taşınmaz
     const customHeading = headings(custom.xml).find((p) => wordText(p) === 'Hizmet Sürekliliği');
     assert.ok(customHeading);
     assert.equal(child(child(customHeading, 'w:pPr'), 'w:pageBreakBefore'), null);
+    assert.equal(all(customHeading, 'w:br').filter((br) => attr(br, 'w:type') === 'page').length, 0);
+    assert.equal(all(customHeading, 'w:bookmarkStart').length + all(customHeading, 'w:bookmarkEnd').length, 0);
     const output = customHeading.ownerDocument;
     const paragraphs = all(output, 'w:p');
     assert.equal(paragraphs.filter((p) => p.getAttributeNS(paragraphNs, 'paraId') === '18AA1234').length, 1);
@@ -816,6 +829,9 @@ test('kapanışın sayfa sonları ve paragraf kimliği özel bölüme taşınmaz
     assert.equal(customBody.hasAttributeNS(paragraphNs, 'paraId'), false);
     const closingOutput = headings(custom.xml).find((p) => wordText(p) === 'Genel Sonuç ve Değerlendirme');
     assert.ok(child(child(closingOutput.nextElementSibling, 'w:pPr'), 'w:pageBreakBefore'));
+    assert.equal(all(closingOutput, 'w:br').filter((br) => attr(br, 'w:type') === 'page').length, 1);
+    assert.equal(attr(all(closingOutput, 'w:bookmarkStart')[0], 'w:name'), 'SonucBolumu');
+    assert.equal(attr(all(closingOutput, 'w:bookmarkEnd')[0], 'w:id'), '102');
   });
 });
 
@@ -863,5 +879,78 @@ test('kapalı bölümün başlığı yöntem notuna yansımaz ve tahliye yapı m
       assert.equal(entry.yapi, null);
       assert.equal(entry.yerlesimOturumu, null);
     }
+  });
+});
+
+test('akıllı kipte yaklaşım başlık çakışmasını yazımdan önce reddeder', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const assets = await loadStudioAssets();
+  const style = structuredClone(assets.style);
+  style.yapi.bolumler.find(({ kimlik }) => kimlik === 'one_cikan_gelismeler').baslik = 'Ekip Faaliyetleri ve İlerleme';
+  const gateway = studioGateway();
+  await withSourceStack({ gateway }, async ({ deps }) => {
+    const options = { ...deps, loadAssets: async () => ({ ...assets, style }) };
+    const scope = { kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } };
+    await rejects(generate(options, configWith({ kip: 'akilli', yaklasim: 'faaliyet' }, scope)),
+      'STUDIO_INVALID_CONFIG', structureRejection('STRUCTURE_HEADING_DUPLICATE', '$.yapi.bolumler[2].baslik'));
+    assert.equal(gateway.calls.length, 0);
+    const legacy = await generate(options, configWith(undefined, scope));
+    assert.equal(legacy.kompozisyon.sema, '4i-kompozisyon-1');
+  });
+});
+
+test('uzun kurumsal ve kişiye özgü başlıklar kompozisyon ile Word çıktısında korunur', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const { validateReportComposition } = await import('../src/domain/ai/report/reportComposition.js');
+  const assets = await loadStudioAssets();
+  const style = structuredClone(assets.style);
+  const opening = style.yapi.bolumler.find(({ kimlik }) => kimlik === 'yonetici_degerlendirmesi');
+  const previous = opening.baslik;
+  opening.baslik = 'Kurumsal yönetici değerlendirmesi ve sonuçların dönemsel olarak ele alınması '.repeat(2).trim();
+  const personHeading = 'Kişisel Dönem Gelişmeleri';
+  style.yapi.bolumler.find(({ kimlik }) => kimlik === 'one_cikan_gelismeler').baslik_kisi = personHeading;
+  const entries = readZipEntries(assets.template);
+  const documentPart = 'word/document.xml';
+  const doc = parseDocxXml(entries.get(documentPart).toString('utf8'), documentPart);
+  const heading = all(doc, 'w:p').find((paragraph) => all(paragraph, 'w:t').map((run) => run.textContent).join('') === previous);
+  const runs = all(heading, 'w:t');
+  runs.forEach((run, index) => { run.textContent = index === 0 ? opening.baslik : ''; });
+  entries.set(documentPart, Buffer.from(serializeDocxXml(doc)));
+  const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+  const modified = { ...assets, style, template, ...validateExecutiveReportTemplate(template, style) };
+  await withSourceStack({}, async ({ deps }) => {
+    const options = { ...deps, loadAssets: async () => modified };
+    const scope = { kapsam: { tur: 'kisi', kimlikler: [String(REPORT_BENCH_USERS.YONETICI)] } };
+    const yapi = { kaynak_esleme: [{ kaynak: 'Y0', karar: 'haric' }] };
+    const legacy = await generate(options, configWith(undefined, scope));
+    const view = await generate(options, configWith(yapi, scope), { ekBilgi: 'Rapora alınmayan not.' });
+    assert.deepEqual(modelHeadings(view), modelHeadings(legacy));
+    assert.ok(modelHeadings(view).includes(opening.baslik) && modelHeadings(view).includes(personHeading));
+    assert.ok(validateReportComposition(JSON.parse(JSON.stringify(view.kompozisyon)), { style }));
+    const exported = await exportDocument(options, view);
+    assertInOrder(exported.paragraphs, [opening.baslik, personHeading]);
+    const invalid = configWith({ kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'F'.repeat(101) }) }, scope);
+    await rejects(generate(options, invalid), 'STUDIO_INVALID_CONFIG');
+  });
+});
+
+test('düzenlemede boşaltılan isteğe bağlı başlık onaylı yöntem notuna ve Word belgesine yansımaz', async () => {
+  await withSourceStack({}, async ({ deps }) => {
+    const sections = layout().map((section) => section.kimlik === 'oncelikler' ? { ...section, baslik: 'Yönetim Gündemi' } : section);
+    const view = await generate(deps, configWith({ kip: 'ozel', bolumler: sections }));
+    const sentence = 'Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiştir.';
+    assert.ok(view.sunum.kaynakNotu.includes(sentence));
+    const belge = structuredClone(view.belge);
+    belge.bolumler.find(({ kimlik }) => kimlik === 'oncelikler').bloklar = [];
+    await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, incelemeSurumu: view.incelemeSurumu, belge } });
+    const reopened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(reopened.sunum.kaynakNotu.includes(sentence), false);
+    assert.equal(modelIds(reopened).includes('oncelikler'), false);
+    const exported = await exportDocument(deps, reopened);
+    assert.equal(exported.xml.includes(sentence), false);
+    const approved = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(approved.durum, 'onaylandi');
+    assert.equal(approved.sunum.kaynakNotu.includes(sentence), false);
   });
 });

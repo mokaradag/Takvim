@@ -82,10 +82,12 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   const recommended = structureRecommendation(scopeType);
   const target = structureErrorTarget(error?.path, config);
   const assignments = structureSectionAssignments(config);
+  const conflicts = pending ? structureSectionConflicts(config, pending.kimlik) : null;
+  const conflictKey = conflicts ? JSON.stringify([[...conflicts.yalniz].sort(), [...conflicts.paylasimli].sort()]) : null;
   const names = new Map(sourceItems.map((item) => [item.kimlik, sourceLabel(item)]));
   const customCount = rows.filter((row) => row.ozel).length;
   const openRows = rows.filter((row) => !row.kapali);
-  const generalError = error && !target.bolum && !target.kaynak ? error.message : null;
+  const generalError = error && (!editable || !target.bolum) && !target.kaynak ? error.message : null;
 
   useEffect(() => {
     if (confirmSmart) confirmationRef.current?.showModal();
@@ -245,9 +247,8 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
           onMove={(delta) => change(moveStructureSection(config, row.kimlik, delta), `${row.kimlik}:${delta < 0 ? 'yukari' : 'asagi'}`)}
           onRemove={() => requestRemove(row)}
           onToggle={(open) => requestToggle(row, open)}
-          resolution={pending?.kimlik === row.kimlik ? <ResolutionPanel action={pending.action} row={row}
-            sources={structureSectionConflicts(config, row.kimlik).yalniz.map(sourceName)}
-            shared={structureSectionConflicts(config, row.kimlik).paylasimli.length}
+          resolution={pending?.kimlik === row.kimlik ? <ResolutionPanel key={conflictKey} action={pending.action} row={row}
+            sources={conflicts.yalniz.map(sourceName)} shared={conflicts.paylasimli.length}
             targets={openRows.filter((item) => item.kimlik !== row.kimlik)}
             onApply={applyResolution} onCancel={() => { setPending(null); focusRef.current = `${row.kimlik}:${pending.action === 'remove' ? 'kaldir' : 'dahil'}`; }} /> : null} />)}
       </ol>
@@ -362,7 +363,7 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
 
 function ResolutionPanel({ action, row, sources, shared, targets, onApply, onCancel }) {
   const id = useId();
-  const [choice, setChoice] = useState('otomatik');
+  const [choice, setChoice] = useState(null);
   const [targetId, setTargetId] = useState('');
   const validTarget = targets.some((item) => item.kimlik === targetId);
   const label = row.gorunenBaslik || 'Başlıksız özel bölüm';
@@ -383,7 +384,7 @@ function ResolutionPanel({ action, row, sources, shared, targets, onApply, onCan
       </select>}
     </div>}
     <div className="ers-structure-confirm-actions">
-      <button type="button" className="btn sm primary" onClick={apply} disabled={sources.length > 0 && choice === 'ata' && !validTarget}>
+      <button type="button" className="btn sm primary" onClick={apply} disabled={sources.length > 0 && (!choice || (choice === 'ata' && !validTarget))}>
         {action === 'remove' ? 'Uygula ve bölümü kaldır' : 'Uygula ve bölümü kapat'}
       </button>
       <button type="button" className="btn sm" data-ers-focus={!sources.length ? `${row.kimlik}:karar` : undefined} onClick={onCancel}>Vazgeç</button>

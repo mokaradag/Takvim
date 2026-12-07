@@ -197,10 +197,10 @@ function nullableDigest(value, path) {
  * Kompozisyonu kapalı şemayla doğrular. `knownRefs` verilirse anlatı göndergeleri bu kümeyle sınırlanır.
  *
  * @param {object} composition - Aday kompozisyon.
- * @param {{ knownRefs?: Set<string>, sourcePackage?: object|null }} [options] - Doğrulanmış yetkili göndergeler ve kaynak paketi.
+ * @param {{ knownRefs?: Set<string>, sourcePackage?: object|null, style?: object }} [options] - Doğrulanmış yetkili göndergeler ve kaynak paketi.
  * @returns {object} Dondurulmuş kompozisyon.
  */
-export function validateReportComposition(composition, { knownRefs = null, sourcePackage } = {}) {
+export function validateReportComposition(composition, { knownRefs = null, sourcePackage, style } = {}) {
   closed(composition, ['sema', 'rapor', 'bolumler', 'ek_kaynaklar'], '$');
   if (!REPORT_COMPOSITION_SCHEMAS.includes(composition.sema)) throw new ReportCompositionError('SEMA', '$.sema');
   const v2 = composition.sema === REPORT_COMPOSITION_SCHEMA_V2;
@@ -227,6 +227,7 @@ export function validateReportComposition(composition, { knownRefs = null, sourc
   if (!Array.isArray(composition.bolumler) || !composition.bolumler.length || composition.bolumler.length > (v2 ? MAX_SECTIONS_V2 : REPORT_SECTION_ROLES.length)) {
     throw new ReportCompositionError('BOLUM', '$.bolumler');
   }
+  const styleSections = new Map((style?.yapi?.bolumler ?? []).map((section) => [section.kimlik, section]));
   const sectionIds = new Set();
   const roles = new Set();
   const blockIds = new Set();
@@ -251,7 +252,9 @@ export function validateReportComposition(composition, { knownRefs = null, sourc
         || Array.from(section.kaynak_izni).some((id, index) => !packagedSources.has(id) || section.kaynak_izni.indexOf(id) !== index))) {
         throw new ReportCompositionError('KAYNAK', `${path}.kaynak_izni`);
       }
-      if (heading !== null) {
+      const declared = styleSections.get(section.kimlik);
+      const styleHeading = !custom && declared && (heading === declared.baslik || heading === declared.baslik_kisi);
+      if (heading !== null && !styleHeading) {
         const normalized = normalizeReportSectionHeading(heading);
         if (!normalized.ok || !normalized.value) throw new ReportCompositionError('BASLIK', `${path}.baslik`);
         heading = normalized.value;
@@ -437,5 +440,5 @@ export function buildReportComposition({ draftId, style, plan, draft, activeSect
     },
     bolumler: sections,
     ek_kaynaklar: summarizedSources(sourcePackage)
-  }, { knownRefs, sourcePackage });
+  }, { knownRefs, sourcePackage, style });
 }
