@@ -333,6 +333,25 @@ function* amountRanges(line) {
   }
 }
 
+function sourceTextEdge(text, last) {
+  const segments = Array.from(GRAPHEMES.segment(text));
+  const renderable = ({ segment }) => hasRenderableReportText(segment);
+  const visible = last ? segments.findLast(renderable) : segments.find(renderable);
+  if (!visible) return { edge: '', rest: '' };
+  const chars = Array.from(text);
+  let cut = codePoints(text.slice(0, visible.index + (last ? 0 : visible.segment.length)));
+  for (const [start, end] of amountRanges(text)) {
+    if (start >= cut) break;
+    if (cut < end) {
+      cut = last ? start : end;
+      break;
+    }
+  }
+  const rest = (last ? chars.slice(0, cut) : chars.slice(cut)).join('');
+  if (!hasRenderableReportText(rest)) return { edge: text, rest: '' };
+  return { edge: (last ? chars.slice(cut) : chars.slice(0, cut)).join(''), rest };
+}
+
 /** Uzun bölüm önce satır, sonra boşluk sınırlarında parçalanır. Tek sözcük sınırı aşarsa kod noktasında bölünür. */
 export function splitReportSourceText(text, maxChars, { framed = false } = {}) {
   if (codePoints(text) <= maxChars) return [text];
@@ -408,35 +427,33 @@ export function splitReportSourceText(text, maxChars, { framed = false } = {}) {
   if (framed) return parts;
   const result = [];
   let separator = '';
-  const carryToPrevious = (space) => {
-    if (!space) return;
-    const previous = result.pop();
-    const limit = maxChars - codePoints(space);
-    if (!previous || limit < 1 || [...amountRanges(previous)].some(([start, end]) => end - start > limit)) {
-      throw new ReportSourceContractError('SINIR', '$.metin');
+  const attachSeparator = (next) => {
+    const previous = result.pop() ?? '';
+    const left = previous.trimEnd();
+    const right = next.trimStart();
+    const spaces = Array.from(previous.slice(left.length) + separator + next.slice(0, next.length - right.length));
+    const room = (part) => part ? maxChars - codePoints(part) : 0;
+    let before = { edge: left, rest: '' };
+    let after = { edge: right, rest: '' };
+    if (spaces.length > room(left) + room(right)) {
+      // En uzun boşluk iki komşuya dağılabilir; tutar ve birleşik karakter sınırlarını koru.
+      before = sourceTextEdge(left, true);
+      after = sourceTextEdge(right, false);
     }
-    const segments = splitReportSourceText(previous, limit, { framed: true });
-    if (!segments.every(hasRenderableReportText)) throw new ReportSourceContractError('SINIR', '$.metin');
-    segments[segments.length - 1] += space;
-    result.push(...segments);
+    if (spaces.length > room(before.edge) + room(after.edge)) throw new ReportSourceContractError('SINIR', '$.metin');
+    const leftCount = Math.min(spaces.length, room(before.edge));
+    if (before.rest) result.push(before.rest);
+    if (before.edge) result.push(before.edge + spaces.slice(0, leftCount).join(''));
+    if (after.edge) result.push(spaces.slice(leftCount).join('') + after.edge);
+    if (after.rest) result.push(after.rest);
+    separator = '';
   };
   for (const part of parts) {
-    if (!hasRenderableReportText(part)) {
-      const previous = result.at(-1);
-      if (previous && !separator && codePoints(previous) + codePoints(part) <= maxChars) result[result.length - 1] += part;
-      else separator += part;
-      continue;
-    }
-    if (separator && codePoints(separator) + codePoints(part) > maxChars) {
-      const spaces = Array.from(separator);
-      const overflow = spaces.length + codePoints(part) - maxChars;
-      carryToPrevious(spaces.slice(0, overflow).join(''));
-      separator = spaces.slice(overflow).join('');
-    }
-    result.push(separator + part);
-    separator = '';
+    if (!hasRenderableReportText(part)) separator += part;
+    else if (separator) attachSeparator(part);
+    else result.push(part);
   }
-  carryToPrevious(separator);
+  if (separator) attachSeparator('');
   return result;
 }
 

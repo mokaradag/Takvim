@@ -459,6 +459,12 @@ test('kanıt kesiti para önekinden önceki işareti ve sığan tutarı korur', 
 test('bağımsız kanıt kesiti boşlukları gizlice düşürmez, çerçeveli hücre bütün boşlukları taşır', () => {
   const recoverable = 'a'.repeat(4000) + ' '.repeat(4000) + 'b';
   assert.equal(contract.splitReportSourceText(recoverable, 4000).join(''), recoverable);
+  const prefix = '1234567890,';
+  const bilateral = prefix.padEnd(4000, 'a') + ' '.repeat(7998) + 'b'.repeat(3000);
+  const pieces = contract.splitReportSourceText(bilateral, 4000);
+  assert.equal(pieces.join(''), bilateral);
+  assert.ok(pieces.every((piece) => piece.trim() && piece.length <= 4000));
+  assert.ok(pieces[0].startsWith(prefix));
   const critical = 'a'.repeat(4000) + ' '.repeat(9000) + 'b';
   assert.throws(() => contract.splitReportSourceText(critical, 4000), { code: 'SINIR' });
   assert.equal(contract.splitReportSourceText(critical, 4000, { framed: true }).join(''), critical);
