@@ -23,7 +23,7 @@ const MATH_GAP = Symbol('denklem');
 const SKIP_VISUAL = new Set(['drawing', 'pict', 'object', 'contentPart']);
 const SKIP_DELETED = new Set(['del', 'moveFrom']);
 const INSERTED = new Set(['ins', 'moveTo']);
-const PAST_PROPERTIES = new Set(['pPrChange', 'rPrChange', 'trPrChange', 'tcPrChange', 'tblPrChange']);
+const PAST_PROPERTIES = new Set(['pPrChange', 'rPrChange', 'trPrChange', 'tcPrChange', 'tblPrChange', 'sectPrChange']);
 const BOUND_CONTROL_TYPES = new Set(['text', 'date', 'comboBox', 'dropDownList', 'picture', 'citation', 'equation', 'group', 'bibliography', 'docPartObj']);
 const STYLE_RELATION_TYPES = new Set([...OOXML_NS.R].map((namespace) => `${namespace}/styles`));
 const NUMBERING_RELATION_TYPES = new Set([...OOXML_NS.R].map((namespace) => `${namespace}/numbering`));
@@ -69,7 +69,7 @@ function onOff(node) {
 }
 
 function refreshableField(instruction) {
-  return /^\s*(?:LINK(?=\s|$)|=)/iu.test(instruction ?? '');
+  return /^\s*(?:(?:LINK|INCLUDETEXT|INCLUDE)(?=\s|$)|=)/iu.test(instruction ?? '');
 }
 
 function toggle(first, second) {
@@ -154,8 +154,13 @@ async function readWordStyles(buffer, checkpoint) {
           if (node.local === 'vertAlign' || node.local === 'position') current.script = runScript(node);
           if (node.local === 'rFonts') current.font = attribute(node, 'ascii', W) ?? attribute(node, 'hAnsi', W);
           if ((node.local === 'strike' || node.local === 'dstrike') && onOff(node)) current[node.local] = true;
-        } else if (!current && isWord(grandparent, 'rPrDefault') && (node.local === 'strike' || node.local === 'dstrike')) {
-          defaultsRun[node.local] = onOff(node);
+        } else if (!current && isWord(grandparent, 'rPrDefault')) {
+          if (node.local === 'vertAlign' || node.local === 'position') defaultsRun.script = runScript(node);
+          if (node.local === 'rFonts') defaultsRun.font = attribute(node, 'ascii', W) ?? attribute(node, 'hAnsi', W);
+          if (node.local === 'strike' || node.local === 'dstrike') defaultsRun[node.local] = onOff(node);
+        } else if (current?.type === 'table' && isWord(grandparent, 'tblStylePr')
+          && (node.local === 'strike' || node.local === 'dstrike') && onOff(node)) {
+          (current.strikeTableConditions ??= new Set()).add(attribute(grandparent, 'type', W));
         }
       }
     },
@@ -177,7 +182,7 @@ async function readWordStyles(buffer, checkpoint) {
     const selected = styles.get(id)?.type === type ? id : defaults.get(type);
     if (cache.has(selected)) return cache.get(selected);
     const seen = new Set();
-    const result = { outline: undefined, list: undefined, hidden: undefined, hiddenTableConditions: new Set() };
+    const result = { outline: undefined, list: undefined, hidden: undefined, hiddenTableConditions: new Set(), strikeTableConditions: new Set() };
     for (let style = styles.get(selected); style?.type === type; style = styles.get(style.basedOn)) {
       if (seen.has(style.id) || seen.size >= 128) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
       seen.add(style.id);
@@ -187,6 +192,7 @@ async function readWordStyles(buffer, checkpoint) {
       result.strike = toggle(result.strike, style.strike);
       result.dstrike = toggle(result.dstrike, style.dstrike);
       for (const condition of style.hiddenTableConditions ?? []) result.hiddenTableConditions.add(condition);
+      for (const condition of style.strikeTableConditions ?? []) result.strikeTableConditions.add(condition);
       result.list ??= style.list;
       result.listLevel ??= style.listLevel;
       if (result.outline === undefined) {
@@ -341,6 +347,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   let row = null;
   let cell = null;
   let sectionHeaders = null;
+  let ignoredConditionalStrike = false;
   const effectiveHeaders = new Map();
   const activeHeaderParts = new Set();
 
@@ -366,12 +373,14 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
     if (hidden) {
       if (run.symbols || content.trim()) counts.gizli += 1;
     } else {
-      const script = run.script ?? outerRun?.script ?? characterStyle.script ?? paragraphStyle.script;
+      const script = run.script ?? outerRun?.script ?? characterStyle.script ?? paragraphStyle.script
+        ?? table?.runStyle?.script ?? styles.defaultsRun.script;
       const inheritedStrike = (property) => toggle(toggle(toggle(styles.defaultsRun[property], table?.runStyle?.[property]),
         paragraphStyle[property]), characterStyle[property]);
       const strike = (run.strike ?? outerRun?.strike ?? inheritedStrike('strike'))
         || (run.dstrike ?? outerRun?.dstrike ?? inheritedStrike('dstrike'));
-      const font = run.font ?? outerRun?.font ?? characterStyle.font ?? paragraphStyle.font;
+      const font = run.font ?? outerRun?.font ?? characterStyle.font ?? paragraphStyle.font
+        ?? table?.runStyle?.font ?? styles.defaultsRun.font;
       const text = renderSourceSymbolFont(content, font, () => { counts.simge += 1; });
       paragraph.parts.push({ text, script, strike });
       counts.simge += run.symbols;
@@ -553,7 +562,9 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
             table.runStyle = styles.resolve(table.style, 'table');
             const disabled = table.disabledVisibility;
             const restrictions = { firstCol: 'firstColumn', lastCol: 'lastColumn', band1Horz: 'noHBand', band2Horz: 'noHBand', band1Vert: 'noVBand', band2Vert: 'noVBand' };
-            if ([...table.runStyle.hiddenTableConditions].some((condition) => !disabled?.has(restrictions[condition] ?? condition))) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
+            const enabled = (condition) => !disabled?.has(restrictions[condition] ?? condition);
+            if ([...table.runStyle.hiddenTableConditions].some(enabled)) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
+            ignoredConditionalStrike ||= [...table.runStyle.strikeTableConditions].some(enabled);
             row = { cells: [], deleted: false, index: ++table.rowNumber, merges: new Map() };
           }
           break;
@@ -951,6 +962,7 @@ export async function extractDocxSource(buffer, { mainPart, checkpoint, budget }
   if (hasMath) warnings.push({ kod: 'docx_denklem_islenmedi' });
   if (missingListNumbers) warnings.push({ kod: 'docx_liste_numarasi_islenmedi' });
   if (cachedFields) warnings.push({ kod: 'docx_alan_onbellek' });
+  if (ignoredConditionalStrike) warnings.push({ kod: 'docx_kosullu_tablo_bicimi_islenmedi' });
   if (unsupportedField) warnings.push({ kod: 'docx_form_alani_islenmedi' });
   if (unsupportedMerge) warnings.push({ kod: 'docx_hucre_birlesimi_islenmedi' });
   for (const [name, data] of parts) {

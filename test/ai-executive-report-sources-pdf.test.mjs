@@ -438,3 +438,61 @@ test('PDF: geçerli Flate ve ASCIIHex okunur, tamamlanmamış akışın sayfası
   assert.deepEqual(result.bolumler.map(({ konum }) => konum.sayfa), [[1, 1], [3, 3]]);
   assert.deepEqual(result.uyarilar, [{ kod: 'okunamayan_sayfa', sayi: 2 }]);
 });
+
+test('PDF görünür sayıları kırpılan aralık üzerinden birleştirmez', async () => {
+  const result = await readPdf([{ akis: 'q 70 710 8 20 re 85 710 9 20 re W* n BT /F1 12 Tf 72 720 Td (123) Tj ET Q' }]);
+  assert.equal(textOf(result), '1 3');
+  assert.deepEqual(result.uyarilar, [{ kod: 'pdf_kismi_metin', sayi: 1 }]);
+});
+
+test('PDF tümü görünür olan ikame metnini korur, kısmi bölümün tamamını aktarmadan uyarır', async () => {
+  const span = 'BT /F1 12 Tf 72 720 Td /Span << /ActualText (Iki onay) >> BDC (AB) Tj EMC ET';
+  const result = await readPdf([{ akis: span }, { akis: 'q 79 710 18 20 re W n ' + span
+    + ' Q BT /F1 12 Tf 72 690 Td (Sonuc) Tj ET' }]);
+  assert.equal(textOf(result), 'Iki onay\nSonuc');
+  assert.deepEqual(result.uyarilar, [{ kod: 'pdf_kismi_metin', sayi: 1 }]);
+});
+
+test('PDF ilişkili dosya içeren sayfayı dosyayı açmadan bildirir', async () => {
+  for (const [ek, warning] of [[' /AF []', []], [' /AF [<< /Type /Filespec /F (ozet.csv) >>]', [{ kod: 'pdf_ek_icerik_islenmedi' }]]]) {
+    const result = await readPdf([{ metin: 'Butce notu', ek }]);
+    assert.equal(textOf(result), 'Butce notu');
+    assert.deepEqual(result.uyarilar, warning);
+  }
+});
+
+test('PDF Type 3 yazısında glif kırpma kipi sonraki metni etkilemez', async () => {
+  const result = await readPdf([{ akis: 'BT /F2 12 Tf 72 720 Td 7 Tr (A) Tj ET BT /F1 12 Tf 72 690 Td 0 Tr (Sonuc) Tj ET' }], {
+    fonts: { F2: (add) => {
+      const glyph = add({ stream: Buffer.from('600 0 0 0 600 700 d1 0 0 550 650 re f') });
+      return `<< /Subtype /Type3 /FontMatrix [0.001 0 0 0.001 0 0] /FontBBox [0 0 600 700]
+        /FirstChar 65 /LastChar 65 /Widths [600] /CharProcs << /A ${glyph} 0 R >>
+        /Encoding << /Type /Encoding /Differences [65 /A] >> >>`;
+    } }
+  });
+  assert.equal(textOf(result), 'A\nSonuc');
+  assert.deepEqual(result.uyarilar, []);
+});
+
+test('PDF yalnız baskı kuralı olan katmanı okur, çözülemeyen görüntüleme kuralını bildirir', async () => {
+  for (const event of ['Print', 'View']) {
+    const result = await readPdf([{
+      akis: 'BT /F1 12 Tf 72 720 Td (Guncel rapor) Tj 0 -20 Td /OC /Ek BDC (Ek satir) Tj EMC ET',
+      kaynaklar: '/Properties << /Ek 5 0 R >>'
+    }], {
+      extraObjects: ['<< /Type /OCG /Name (Ek) >>'],
+      catalogExtra: `/OCProperties << /OCGs [5 0 R] /D << /BaseState /ON /AS [<< /Event /${event} /OCGs [5 0 R] /Category [/${event}] >>] >> >>`
+    });
+    assert.equal(textOf(result), event === 'Print' ? 'Guncel rapor\nEk satir' : 'Guncel rapor');
+    assert.deepEqual(result.uyarilar, event === 'Print' ? [] : [{ kod: 'pdf_katman_islenmedi' }]);
+  }
+});
+
+test('PDF üst simgelerinde çok baytlı karakterler kod noktası bütçesine sığar', async () => {
+  const count = 50001;
+  const result = await readPdf([{
+    akis: 'BT /F1 12 Tf 72 720 Td (x) Tj /F2 8 Tf 3 Ts <' + '0001'.repeat(count) + '> Tj ET',
+    ek: ' /MediaBox [0 0 201000 792]'
+  }], { fonts: { F2: toUnicodeFont({ '0001': '𠀀' }) } });
+  assert.equal(textOf(result), 'x^(' + '𠀀'.repeat(count) + ')');
+});

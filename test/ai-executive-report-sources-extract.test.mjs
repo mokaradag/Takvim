@@ -632,6 +632,8 @@ test('Word bağlı ve yeniden hesaplanan alanlarda kayıtlı sonucu uyarıyla g�
     + '<w:r><w:t>250 TL</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
   for (const [document, extraEntries, warning] of [
     [modern, [], true], [complexLink, [], true], [field('=SUM(ABOVE)'), [], true],
+    [complexLink.replace(' LI', ' INCLUDE').replace('NK Excel.Arşiv', 'TEXT EkBelge'), [], true],
+    [field('INCLUDETEXT EkBelge'), [], true], [field('HYPERLINK YerIsareti'), [], false],
     [field('DOCPROPERTY Deger'), [settings(1)], true],
     [field('DOCPROPERTY Deger', true), [settings(1)], false],
     [field('DOCPROPERTY Deger'), [settings(0)], false]
@@ -727,9 +729,11 @@ test('Word boş normal metin formu varsayılanı kullanır ve hesap alanı kulla
 
 test('Word yalnız bölümde etkin olan bağlı üst bilgi için atlama uyarısı verir', async () => {
   const relation = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-  for (const enabled of [false, true]) {
+  for (const [enabled, revised] of [[false, false], [true, false], [false, true], [true, true]]) {
     const entries = readZipEntries(minimalDocx([{ metin: 'Onay özeti' },
-      '<w:sectPr><w:headerReference w:type="first" r:id="ilk"/>' + (enabled ? '<w:titlePg/>' : '') + '</w:sectPr>'], {
+      '<w:sectPr><w:headerReference w:type="first" r:id="ilk"/>' + (enabled ? '<w:titlePg/>' : '')
+      + (revised ? '<w:sectPrChange w:id="1"><w:sectPr><w:pgMar w:left="1440"/></w:sectPr></w:sectPrChange>' : '')
+      + '</w:sectPr>'], {
       extraEntries: [{ name: 'word/header1.xml', data: '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Özet</w:t></w:r></w:p></w:hdr>' }]
     }));
     const relPath = 'word/_rels/document.xml.rels';
@@ -891,4 +895,37 @@ test('DOCX: seçili uyumluluk dalı ve okuma açıklamasının tabanı özgün s
     + '<w:rubyBase><w:r><w:t>Eski</w:t></w:r></w:rubyBase></w:ruby></w:r></w:p>';
   const result = await extract(minimalDocx([xml]), 'docx');
   assert.equal(textOf(result), 'Güncel[üstü çizili: Eski]');
+});
+
+test('Word yazı tipi ve üst simgeyi belge ile tablo stillerinden alır, açık biçimi korur', async () => {
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const stylesXml = `<w:styles xmlns:w="${ns}">
+    <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Wingdings 2"/></w:rPr></w:rPrDefault></w:docDefaults>
+    <w:style w:type="table" w:styleId="Karar"><w:rPr><w:rFonts w:ascii="Wingdings"/><w:vertAlign w:val="superscript"/></w:rPr></w:style>
+    </w:styles>`;
+  const direct = '<w:rFonts w:ascii="Arial"/>';
+  const run = (metin, style = '') => `<w:r><w:rPr>${style}</w:rPr><w:t>${metin}</w:t></w:r>`;
+  const table = `<w:tbl><w:tblPr><w:tblStyle w:val="Karar"/></w:tblPr><w:tr><w:tc><w:p>${run('10', direct + '<w:vertAlign w:val="baseline"/>')}${run('6', direct)}</w:p></w:tc>
+    <w:tc><w:p>${run('&#xF0FC;', '<w:vertAlign w:val="baseline"/>')}</w:p></w:tc></w:tr></w:tbl>`;
+  const result = await extract(minimalDocx([`<w:p>${run('PO')}${run(' P', direct)}</w:p>`, table], { stylesXml }), 'docx');
+  assert.match(textOf(result), /✓✗ P/u);
+  assert.match(textOf(result), /10⁶ \| ✓/u);
+  assert.deepEqual(result.extraction.uyarilar, []);
+  const defaults = `<w:styles xmlns:w="${ns}"><w:docDefaults><w:rPrDefault><w:rPr><w:vertAlign w:val="subscript"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`;
+  const subscript = await extract(minimalDocx([`<w:p>${run('H', '<w:vertAlign w:val="baseline"/>')}${run('2')}${run('O', '<w:vertAlign w:val="baseline"/>')}</w:p>`],
+    { stylesXml: defaults }), 'docx');
+  assert.equal(textOf(subscript), 'H₂O');
+});
+
+test('Word etkin ve çözülemeyen koşullu üstü çizili tablo biçimini bildirir', async () => {
+  const stylesXml = '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+    + '<w:style w:type="table" w:styleId="Bütçe"><w:tblStylePr w:type="firstRow"><w:rPr><w:strike/></w:rPr></w:tblStylePr></w:style></w:styles>';
+  for (const enabled of [0, 1]) {
+    const table = `<w:tbl><w:tblPr><w:tblStyle w:val="Bütçe"/><w:tblLook w:firstRow="${enabled}"/></w:tblPr>
+      <w:tr><w:tc><w:p><w:r><w:t>80 TL</w:t></w:r></w:p></w:tc></w:tr>
+      <w:tr><w:tc><w:p><w:r><w:t>120 TL</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+    const result = await extract(minimalDocx([table], { stylesXml }), 'docx');
+    assert.match(textOf(result), /80 TL[\s\S]*120 TL/u);
+    assert.equal(result.extraction.uyarilar.some(({ kod }) => kod === 'docx_kosullu_tablo_bicimi_islenmedi'), Boolean(enabled));
+  }
 });

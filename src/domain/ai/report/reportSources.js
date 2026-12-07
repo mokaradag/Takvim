@@ -70,6 +70,8 @@ export const REPORT_SOURCE_WARNINGS = Object.freeze({
   xlsx_ust_alt_bilgi_islenmedi: () => 'Excel baskı üst ve alt bilgilerindeki kullanıcı metni işlenmedi.',
   xlsx_uyumluluk_icerigi_islenmedi: () => 'Excel uyumluluk içeriği için desteklenen bir seçenek bulunamadı.',
   xlsx_gizli_satirlar_islandi: () => 'Excel görünümünde gizlenen satırlardaki dolu hücreler de okundu.',
+  xlsx_gizli_sutunlar_islandi: () => 'Excel görünümünde gizlenen sütunlardaki dolu hücreler de okundu.',
+  docx_kosullu_tablo_bicimi_islenmedi: () => 'Word tablolarındaki bazı koşullu üstü çizili biçimler çözülemedi. Etkilenen değerler güncel kabul edilmeden önce belgeden doğrulanmalıdır.',
   docx_denklem_islenmedi: () => 'Word denklem içeriği işlenmedi.',
   docx_uyumluluk_icerigi_islenmedi: () => 'Word uyumluluk içeriği için desteklenen bir seçenek bulunamadı.',
   docx_liste_numarasi_islenmedi: () => 'Bazı Word listelerindeki özgün numaralar okunamadı. Maddeler işaretle gösterildi.',
@@ -84,7 +86,8 @@ const WARNING_CODES = new Set(Object.keys(REPORT_SOURCE_WARNINGS));
 const COUNTED_WARNINGS = new Set(['gorsel_islenmedi', 'gizli_metin_dislandi', 'silinen_metin_dislandi', 'izlenen_ekleme_dahil',
   'okunamayan_sayfa', 'gizli_calisma_sayfasi', 'bos_calisma_sayfasi', 'formul_onbellek', 'formul_degeri_yok',
   'docx_ic_tablo_islenmedi', 'docx_aktarilan_icerik_islenmedi', 'docx_simge_islenmedi', 'pdf_kismi_metin', 'pdf_form_islenmedi']);
-const INFORMATIONAL_WARNINGS = new Set(['bos_calisma_sayfasi', 'formul_onbellek', 'izlenen_ekleme_dahil']);
+const INFORMATIONAL_WARNINGS = new Set(['bos_calisma_sayfasi', 'formul_onbellek', 'izlenen_ekleme_dahil',
+  'xlsx_gizli_satirlar_islandi', 'xlsx_gizli_sutunlar_islandi']);
 
 export function reportSourceHasUnprocessedContent(warnings) {
   return warnings.some(({ kod }) => !INFORMATIONAL_WARNINGS.has(kod));
@@ -318,7 +321,8 @@ const AMOUNT_NUMBER = String.raw`[+\-−]?\d+(?:[.,]\d+|${AMOUNT_SPACE}\d{3}(?!\
 const AMOUNT_UNIT = String.raw`(?:[₺$€£]|(?<![\p{L}])(?:TL|TRY|USD|EUR|GBP)(?![\p{L}\p{N}]))`;
 const AMOUNT_VALUE = String.raw`${AMOUNT_NUMBER}(?:${AMOUNT_SPACE}*[-–—]${AMOUNT_SPACE}*${AMOUNT_NUMBER})?(?:${AMOUNT_SPACE}+(?:bin|milyon|milyar)(?![\p{L}\p{N}]))?`;
 const AMOUNT_WITH_UNIT = String.raw`(?:[+\-−]?${AMOUNT_UNIT}${AMOUNT_SPACE}*${AMOUNT_VALUE}|${AMOUNT_VALUE}${AMOUNT_SPACE}*${AMOUNT_UNIT})`;
-const AMOUNT_TOKEN = new RegExp(String.raw`\(${AMOUNT_WITH_UNIT}\)|${AMOUNT_WITH_UNIT}|${AMOUNT_NUMBER}`, 'giu');
+const AMOUNT_RANGE = String.raw`${AMOUNT_WITH_UNIT}${AMOUNT_SPACE}*[-–—]${AMOUNT_SPACE}*${AMOUNT_WITH_UNIT}`;
+const AMOUNT_TOKEN = new RegExp(String.raw`\((?:${AMOUNT_RANGE}|${AMOUNT_WITH_UNIT})\)|${AMOUNT_RANGE}|${AMOUNT_WITH_UNIT}|${AMOUNT_NUMBER}`, 'giu');
 
 function* amountRanges(line) {
   let offset = 0;
@@ -388,14 +392,6 @@ export function splitReportSourceText(text, maxChars, { framed = false } = {}) {
           while (boundary > minimum && !/\s/u.test(chars[boundary - 1])) boundary -= 1;
           if (boundary > minimum) end = boundary;
         }
-        while (amountEnd < end) {
-          const { value: amount, done } = amounts.next();
-          if (done) break;
-          [amountStart, amountEnd] = amount;
-        }
-        if (index <= amountStart && amountStart < end && end < amountEnd && amountEnd - amountStart <= maxChars) {
-          end = index === amountStart ? amountEnd : amountStart;
-        }
         let part = chars.slice(index, end).join('');
         if (end < chars.length) {
           const boundary = offset + part.length;
@@ -409,6 +405,24 @@ export function splitReportSourceText(text, maxChars, { framed = false } = {}) {
             end -= codePoints(part.slice(kept));
             part = part.slice(0, kept);
           }
+        }
+        while (amountEnd < end) {
+          const { value: amount, done } = amounts.next();
+          if (done) break;
+          [amountStart, amountEnd] = amount;
+        }
+        if (index <= amountStart && amountStart < end && end < amountEnd && amountEnd - amountStart <= maxChars) {
+          const before = chars.slice(index, amountStart).join('');
+          const start = graphemes.containing(offset + before.length);
+          const after = chars.slice(index, amountEnd).join('');
+          const finish = graphemes.containing(offset + after.length);
+          if (start.index > offset) {
+            part = line.slice(offset, start.index);
+          } else {
+            const extended = finish && finish.index < offset + after.length ? line.slice(offset, finish.index + finish.segment.length) : after;
+            if (codePoints(extended) <= maxChars) part = extended;
+          }
+          end = index + codePoints(part);
         }
         if (end < chars.length) parts.push(part);
         else {
@@ -573,19 +587,19 @@ export function validateReportSourcePackage(pkg) {
   const sourceTypes = new Map();
   let documentCount = 0;
   let documentChars = 0;
-  let declaredChars = 0;
+  let noteChars = 0;
   const sources = pkg.kaynaklar.map((source, index) => {
     const path = `$.kaynaklar[${index}]`;
     if (!isPlainObject(source) || typeof source.kimlik !== 'string' || !SOURCE_ID_PATTERN.test(source.kimlik) || sourceTypes.has(source.kimlik)) {
       throw new ReportSourceContractError('KAYNAK', path);
     }
     const chars = requireCount(source.karakter, `${path}.karakter`);
-    declaredChars += chars;
     if (source.tur === 'yonetici_notu') {
       if (source.kimlik !== REPORT_SOURCE_NOTE_ID || source.ad !== REPORT_SOURCE_TYPE_LABELS.yonetici_notu
         || Object.keys(source).sort().join(',') !== 'ad,karakter,kimlik,tur' || chars < 1 || chars > REPORT_SOURCE_LIMITS.maxNoteChars) {
         throw new ReportSourceContractError('KAYNAK', path);
       }
+      noteChars = chars;
       sourceTypes.set(source.kimlik, 'yonetici_notu');
       return Object.freeze({ kimlik: source.kimlik, tur: source.tur, ad: REPORT_SOURCE_TYPE_LABELS.yonetici_notu, karakter: chars });
     }
@@ -612,7 +626,8 @@ export function validateReportSourcePackage(pkg) {
     });
   });
   if (!Array.isArray(pkg.parcalar) || !pkg.parcalar.length) throw new ReportSourceContractError('PARCA', '$.parcalar');
-  let chunkChars = 0;
+  let documentChunkChars = 0;
+  let noteChunkChars = 0;
   const covered = new Set();
   const chunks = pkg.parcalar.map((chunk, index) => {
     const path = `$.parcalar[${index}]`;
@@ -623,7 +638,8 @@ export function validateReportSourcePackage(pkg) {
     if (!validExtractedText(chunk.metin) || codePoints(chunk.metin) > REPORT_SOURCE_LIMITS.maxChunkChars) {
       throw new ReportSourceContractError('METIN', `${path}.metin`);
     }
-    chunkChars += codePoints(chunk.metin);
+    if (chunk.kaynak === REPORT_SOURCE_NOTE_ID) noteChunkChars += codePoints(chunk.metin);
+    else documentChunkChars += codePoints(chunk.metin);
     covered.add(chunk.kaynak);
     return Object.freeze({
       kimlik: chunk.kimlik, kaynak: chunk.kaynak, icerik: chunk.icerik,
@@ -634,9 +650,10 @@ export function validateReportSourcePackage(pkg) {
   // Bölme ve birleştirme yalnızca paragraf ayırıcısı ekler ya da düşürür; parçaların toplamı beyan edilen metni
   // bölüm başına iki ayırıcı karakterden fazla aşamaz.
   const separatorAllowance = 2 * REPORT_SOURCE_LIMITS.maxSectionsPerDocument * REPORT_SOURCE_LIMITS.maxDocuments;
-  if (chunkChars > declaredChars + separatorAllowance || declaredChars > REPORT_SOURCE_LIMITS.maxExtractedChars + REPORT_SOURCE_LIMITS.maxNoteChars) {
+  if (noteChunkChars > noteChars || documentChunkChars > documentChars + separatorAllowance) {
     throw new ReportSourceContractError('SINIR', '$');
   }
+  const declaredChars = documentChars + noteChars;
   const total = pkg.toplam;
   if (!isPlainObject(total) || Object.keys(total).sort().join(',') !== 'belge,karakter,parca'
     || total.belge !== documentCount || total.karakter !== declaredChars || total.parca !== chunks.length) {

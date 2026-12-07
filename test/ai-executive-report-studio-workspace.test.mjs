@@ -541,6 +541,12 @@ test('kaynak kartı: önceki oturum seçilebilir, okuma ve kaldırma sırasında
     assert.match(fixture.host.textContent, /çalışma sayfası, 0\/10\.000 hücre/u);
     assert.deepEqual([...fixture.host.querySelectorAll('.ers-source-name')].map((node) => node.textContent),
       ['durum.pdf · Belge 1', 'durum.pdf · Belge 3']);
+    const confirm = t.mock.method(window, 'confirm', () => false);
+    click(button('durum.pdf, belge 1, kaldır', fixture.host));
+    assert.match(confirm.mock.calls[0].arguments[0], /belgeye bağlı rapor taslakları/iu);
+    assert.equal(calls.some(([, method]) => method === 'DELETE'), false);
+    assert.equal(current.belgeSayisi, 2);
+    confirm.mock.mockImplementation(() => true);
     click(button('durum.pdf, belge 1, kaldır', fixture.host));
     assert.equal(file.disabled, true);
     assert.equal(studioSourcesPending(current, performance.now()), true);

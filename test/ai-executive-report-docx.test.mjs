@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { buildZipArchive } from '../src/lib/xlsx/zipArchive.js';
 import { readZipEntries } from './helpers/docxPackage.mjs';
-import { all, attr, checkOoxmlElementOrder, child, parseDocxXml } from './helpers/docxXml.mjs';
+import { all, attr, checkOoxmlElementOrder, child, parseDocxXml, serializeDocxXml } from './helpers/docxXml.mjs';
 import { createActualStack } from './helpers/actualStack.mjs';
 import { SCENARIO_NOW, SCENARIO_TODAY, WEEK, scenarioSeed } from './helpers/executiveReportWriterScenarios.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
@@ -1633,4 +1633,20 @@ test('kanıt özeti: saf JSON gidiş dönüşte aynı kalır ve Date nesnesi red
   assert.equal(canonicalJson(original), canonicalJson(JSON.parse(JSON.stringify(original))));
   assert.throws(() => canonicalJson({ a: new Date(original.a) }), TypeError);
   assert.equal(canonicalJson({ deger: 3, toJSON: () => ({ deger: 4 }) }), '{"deger":3}');
+});
+
+test('belge: gösterge kartlarından önce taşınan öne çıkan tespit şablonu reddedilir', () => {
+  const reportTemplate = patchedTemplate((entries) => {
+    const part = 'word/document.xml';
+    const document = xmlOf(entries, part);
+    const body = all(document, 'w:body')[0];
+    const blocks = Array.from(body.children);
+    const cards = blocks.find((block) => block.textContent.includes('{{G1_DEGER}}'));
+    const highlight = blocks.find((block) => block.textContent.includes('{{ONE_CIKAN_TESPIT}}'));
+    assert.ok(blocks.indexOf(cards) < blocks.indexOf(highlight));
+    body.insertBefore(highlight, cards);
+    entries.set(part, Buffer.from(serializeDocxXml(document)));
+  });
+  assert.throws(() => render('S07', { reportTemplate }),
+    (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'yer_tutucular');
 });

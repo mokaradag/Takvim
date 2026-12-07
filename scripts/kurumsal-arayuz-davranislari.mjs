@@ -1703,11 +1703,13 @@ export async function raporStudyosuEkKaynaklari(page, { url }) {
     await not.fill('Kısa ek bilgi.');
     const kaldir = liste.getByRole('button', { name: `${wordBelgesi}, belge 1, kaldır`, exact: true });
     await kaldir.focus();
+    page.once('dialog', (dialog) => dialog.accept());
     await page.keyboard.press('Enter');
     await liste.locator(':scope > li').nth(1).waitFor({ state: 'detached' });
     const kalan = liste.getByRole('button', { name: `${pdfBelgesi}, belge 2, kaldır`, exact: true });
     await page.waitForFunction(() => document.activeElement?.classList.contains('ers-source-remove'));
     assert.ok(await kalan.evaluate((el) => el === document.activeElement), 'Kaldırma sonrası odak kalan belgenin kaldırma düğmesine geçmeli.');
+    page.once('dialog', (dialog) => dialog.accept());
     await page.keyboard.press('Enter');
     await liste.waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.activeElement?.type === 'file');

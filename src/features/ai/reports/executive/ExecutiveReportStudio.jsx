@@ -12,6 +12,7 @@ import {
   listStudioDrafts,
   loadStudioDraft,
   loadStudioOptions,
+  readReportSourceSession,
   saveStudioDraft,
   streamStudioGeneration
 } from './studioClient.js';
@@ -187,6 +188,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const submittedSourceNote = useRef(null);
   const acceptedSourceNote = useRef(null);
   const sourceSelectionEpoch = useRef(0);
+  const resumeSourceCheck = useRef(null);
   const [saveState, renderSaveState] = useState(EMPTY_SAVE_STATE);
   const [clock, setClock] = useState(() => ({ wall: Date.now(), elapsed: performance.now() }));
   const now = clock.wall;
@@ -280,18 +282,28 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (owner !== null && (next.oturum || (previous.oturum && (edited || unavailable)))) {
       rememberedSource = { owner, oturum: next.oturum };
     }
-    const bound = draftRef.current?.kaynaklar;
-    if (bound?.oturum && (unavailable === bound.oturum || (synced && missingBoundDocument(bound, next)))) {
+    const invalidated = (bound) => bound?.oturum
+      && (unavailable === bound.oturum || (synced && missingBoundDocument(bound, next)));
+    const checking = resumeSourceCheck.current;
+    if (checking) {
+      if (unavailable) checking.unavailable.add(unavailable);
+      if (invalidated(checking.source)) checking.invalidated = true;
+    }
+    if (invalidated(draftRef.current?.kaynaklar)) {
       markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
     }
   }, [markInvalid, owner]);
 
   const handleSourceFailure = useCallback((result) => {
     if (result.code === 'SOURCES_DISABLED') {
+      if (resumeSourceCheck.current) resumeSourceCheck.current.sourcesDisabled = true;
       if (draftRef.current?.kaynaklar) markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
     } else {
       const failure = invalidFromFailure(result);
-      if (failure) markInvalid(failure);
+      if (failure) {
+        if (resumeSourceCheck.current) resumeSourceCheck.current.accessFailure = result;
+        markInvalid(failure);
+      }
     }
     changeSources({ ...EMPTY_STUDIO_SOURCES, ekBilgi: sourcesRef.current.ekBilgi });
     setOptions((current) => ({ ...current, data: current.data && { ...current.data, kaynaklar: { durum: 'kapali' } } }));
@@ -390,10 +402,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   }, [markInvalid, owner]);
 
   const openDraft = useCallback(async (draftId, {
-    purpose = 'reload', signal, canAdopt = () => true, minimumVersion = 0, preserveMatchingDocument = false, operation
+    purpose = 'reload', signal, canAdopt = () => true, minimumVersion = 0, preserveMatchingDocument = false, operation, sourceCheck
   } = {}) => {
+    const active = () => mounted.current && !signal?.aborted && ownerRef.current === owner;
     const result = await loadStudioDraft(draftId, { signal });
-    if (!mounted.current || signal?.aborted || ownerRef.current !== owner) return null;
+    if (!active()) return null;
     if (!result.ok && ['authorization', 'source'].includes(invalidFromFailure(result)?.kind)
       && (['UNAUTHORIZED', 'SESSION_REQUIRED'].includes(result.code) || draftRef.current?.kimlik === draftId)) {
       markInvalid(invalidFromFailure(result));
@@ -406,8 +419,37 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     }
     if (discardRef.current || consentWithdrawals.has(owner)
       || (purpose !== 'generation' && draftRef.current && draftRef.current.kimlik !== draftId)) return null;
+    if (sourceCheck?.accessFailure) return sourceCheck.accessFailure;
     const incoming = result.taslak;
     if (incoming.surum < minimumVersion) return null;
+    if (sourceCheck && incoming.kaynaklar) {
+      const source = incoming.kaynaklar;
+      sourceCheck.source = source;
+      const confirmedLoss = () => sourceCheck.sourcesDisabled || sourceCheck.invalidated || sourceCheck.unavailable.has(source.oturum);
+      const sourceInvalid = () => ({ ok: false, code: 'STUDIO_DRAFT_INVALIDATED', details: { neden: 'kaynak' },
+        message: SOURCE_DRAFT_UNAVAILABLE });
+      let failure = confirmedLoss() ? sourceInvalid() : null;
+      if (!failure && source.oturum) {
+        const lifecycle = draftLifecycle.current;
+        // Kaynak kartının sorgusu ekran değişirken iptal edilebilir. Taslağı açmadan ayrı bir doğrulama tamamlanır.
+        const verified = await readReportSourceSession(source.oturum, { signal });
+        if (!active() || !canAdopt() || lifecycle !== draftLifecycle.current || draftRef.current || discardRef.current
+          || consentWithdrawals.has(owner)) return null;
+        const session = verified.kaynakOturumu;
+        const selected = sourcesRef.current;
+        if (confirmedLoss() || ['SOURCE_SESSION_NOT_FOUND', 'SOURCE_SESSION_EXPIRED', 'SOURCES_DISABLED'].includes(verified.code)
+          || (session && source.belgeler.some(({ kimlik }) => !session.belgeler.some((document) => document.kimlik === kimlik)))
+          || (selected.dogrulandi && missingBoundDocument(source, selected))) failure = sourceInvalid();
+        else if (!verified.ok) failure = verified;
+        else if (session.oturum !== source.oturum || session.kalanMs <= performance.now() - session.measuredAt) {
+          failure = { ok: false, code: 'INVALID_RESPONSE', message: 'Kaynak oturumu doğrulanamadı. Yeniden deneyin.' };
+        }
+      }
+      if (failure) {
+        handleOpenFailure(draftId, failure, purpose, operation);
+        return failure;
+      }
+    }
     const recovery = purpose === 'resume' ? takeNavigationRecovery(owner, incoming) : null;
     const preserveDocument = preserveMatchingDocument && incoming.surum === draftRef.current?.surum
       && matchesSavedDocument(docRef.current, incoming.belge);
@@ -457,7 +499,14 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (signal.aborted) return;
       let unavailable = null;
       const tryOpen = async (id) => {
-        const result = await openDraft(id, { purpose: 'resume', signal });
+        const sourceCheck = { source: null, unavailable: new Set(), invalidated: false, sourcesDisabled: false };
+        resumeSourceCheck.current = sourceCheck;
+        let result;
+        try {
+          result = await openDraft(id, { purpose: 'resume', signal, sourceCheck });
+        } finally {
+          if (resumeSourceCheck.current === sourceCheck) resumeSourceCheck.current = null;
+        }
         if (result?.ok && unavailable && !signal.aborted) {
           setNotice({ ton: 'uyari', baslik: 'Önceki taslak yerine başka bir taslak açıldı',
             metin: `${unavailable.message} Açılan taslak: ${result.taslak.rapor.baslik || 'Yönetici Raporu'}.` });
@@ -616,7 +665,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
 
   useEffect(() => () => {
     const current = draftRef.current;
-    if (!current || invalidRef.current || docRef.current === savedDocRef.current || ownerRef.current !== owner) return;
+    const canRetainEdits = () => (!invalidRef.current || invalidRef.current.kind === 'recheck')
+      && docRef.current !== savedDocRef.current && ownerRef.current === owner;
+    if (!current || !canRetainEdits()) return;
     clearNavigationSave(navigationSave);
     const expiresAt = current.kalanOlcumAni + current.kalanMs;
     if (expiresAt <= performance.now()) return;
@@ -625,7 +676,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     record.timer = setTimeout(() => clearNavigationSave(record), expiresAt - performance.now());
     const retainOnFailure = (saved) => {
       if (navigationSave !== record) return;
-      if (saved || invalidRef.current || ownerRef.current !== owner || docRef.current === savedDocRef.current) clearNavigationSave(record);
+      if (saved || !canRetainEdits()) clearNavigationSave(record);
       else record.recovery = {
         document: docRef.current, version: saveStateRef.current.conflictVersion ?? draftRef.current.surum, unconfirmed: uncertainSave.current
       };
@@ -677,7 +728,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (adopted && pendingDocument) {
         savedDocRef.current = checked.taslak.belge;
         const conflictVersion = current.surum === checked.taslak.surum || confirmsSave(unconfirmed, checked.taslak)
-          ? previousSave.conflictVersion : checked.taslak.surum;
+          ? previousSave.conflictVersion : (previousSave.conflictVersion ?? current.surum);
         if (current.surum === checked.taslak.surum) uncertainSave.current = unconfirmed;
         setSaveState({ ...previousSave, saving: false, pending: true, conflictVersion });
       }

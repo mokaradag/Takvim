@@ -485,7 +485,11 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
           </ul>}
         </span>
         <button type="button" className="btn btn-ghost ers-source-remove" disabled={busy}
-          aria-label={`${document.ad}, belge ${document.kimlik.slice(1)}, kaldır`} onClick={(event) => remove(document.kimlik, event.currentTarget)}>
+          aria-label={`${document.ad}, belge ${document.kimlik.slice(1)}, kaldır`} onClick={(event) => {
+            if (window.confirm('Bu belge kaldırılacak. Belgeye bağlı rapor taslakları da kullanılamaz olacak. Devam edilsin mi?')) {
+              void remove(document.kimlik, event.currentTarget);
+            }
+          }}>
           <Icons.Trash size={14} aria-hidden="true" />
         </button>
       </li>)}

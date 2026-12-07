@@ -142,7 +142,7 @@ test('Excel ISO tarihi takvim gününü korur ve geçersiz gün için uyarır', 
   const xml = sheet('<c r="A1" t="d" s="1"><v>2026-12-05T01:30:00+03:00</v></c>'
     + '<c r="B1" t="d" s="1"><v>2026-02-31</v></c><c r="C1" t="str" s="2"><v>Ankara</v></c>');
   const result = await extract(minimalXlsx([{ ad: 'Tarih', xml }], {
-    formats: [22, 164], custom: [[164, '0.00;"Eksi: "@']]
+    formats: [22, 164], custom: [[164, '0.00;[Red]-0.00']]
   }));
   assert.equal(textOf(result), 'Satır 1: A=05.12.2026 01:30 +03:00 | B=2026-02-31 | C=Ankara');
   assert.deepEqual(warningCodes(result), ['xlsx_tarih_bicimlenemedi']);
@@ -172,9 +172,10 @@ test('Excel ISO saatleri ve tarih-saatleri hücrenin saniye hassasiyetiyle okur'
 
 test('Excel eşik işleçlerini ve negatif para maskesindeki tek eksi işaretini korur', async () => {
   const result = await extract(formatBook([
-    [0.5, '<0.00'], [0.5, '">"0.00'], [0.5, '>=0.00'], [-125, '"USD "0000;"USD "-0000']
+    [0.5, '<0.00'], [0.5, '">"0.00'], [0.5, '>=0.00'], [-125, '"USD "0000;"USD "-0000'],
+    [-125, '"USD "0000;"USD "\\-0000'], [-125, '"USD "0000;"USD -"0000'], [125, '"USD "0000;"USD -"0000']
   ]));
-  assert.equal(textOf(result), 'Satır 1: A=<0,5 | B=>0,5 | C=>=0,5 | D=USD -0125');
+  assert.equal(textOf(result), 'Satır 1: A=<0,5 | B=>0,5 | C=>=0,5 | D=USD -0125 | E=USD -0125 | F=USD -0125 | G=USD 0125');
   assert.deepEqual(warningCodes(result), []);
 });
 
@@ -318,4 +319,57 @@ test('Excel yalnız resim meta verisine bağlı uyumluluk hatasını kanıttan �
   const result = await extract(rawZip([...entries].map(([name, data]) => ({ name, data }))));
   assert.equal(textOf(result), 'Satır 1: B=#VALUE!');
   assert.deepEqual(warningCodes(result), ['xlsx_gorsel_islenmedi']);
+});
+
+test('Excel gizlenen sütun yalnızca kanıta dolu hücre aktardığında bildirilir', async () => {
+  for (const hiddenValue of ['', '<v>850</v>']) {
+    const xml = worksheet('<cols><col min="2" max="3" hidden="1"/></cols><sheetData>'
+      + '<row r="1"><c r="A1"><v>350</v></c><c r="C1">' + hiddenValue + '</c></row></sheetData>');
+    const result = await extract(minimalXlsx([{ ad: 'Bütçe', xml }]));
+    assert.equal(textOf(result), hiddenValue ? 'Satır 1: A=350 | C=850' : 'Satır 1: A=350');
+    assert.deepEqual(warningCodes(result), hiddenValue ? ['xlsx_gizli_sutunlar_islandi'] : []);
+  }
+});
+
+test('yerleşik sayı biçimleri kayıtlı hassasiyeti korur ve gösterim farkını bildirir', async () => {
+  for (const id of [1, 2, 3, 4]) {
+    const rounded = await extract(formatBook([[12.345, null, id]]));
+    assert.equal(textOf(rounded), 'Satır 1: A=12,345');
+    assert.deepEqual(warningCodes(rounded), ['xlsx_gosterim_hassasiyeti']);
+    const exact = await extract(formatBook([[id % 2 === 0 ? 12.34 : 12, null, id]]));
+    assert.deepEqual(warningCodes(exact), []);
+  }
+});
+
+test('Excel aynı hafta gününe gelen farklı tarihlerde ayın gününü korur', async () => {
+  const result = await extract(formatBook([[46363, 'dddd, d mmmm yyyy'], [46370, 'dddd, d mmmm yyyy']]));
+  assert.equal(textOf(result), 'Satır 1: A=Pazartesi.07.Aralık.2026 | B=Pazartesi.14.Aralık.2026');
+});
+
+test('Excel ISO tarihinin işlenmeyen takvim biçimini uyarır ve geçerli tarihi korur', async () => {
+  const xml = sheet('<c r="A1" t="d" s="1"><v>2026-12-06</v></c>');
+  const result = await extract(minimalXlsx([{ ad: 'Tarih', xml }], { formats: [71] }));
+  assert.equal(textOf(result), 'Satır 1: A=06.12.2026');
+  assert.deepEqual(warningCodes(result), ['xlsx_sayi_bicimi_islenmedi']);
+});
+
+test('Excel hücre yazı tipini varsayılan alır, zengin metnin açık biçimini üstün tutar', async () => {
+  const stylesXml = `<styleSheet xmlns="${sheetNamespace}"><fonts><font/><font><vertAlign val="superscript"/><strike/></font>
+    <font><vertAlign val="subscript"/></font><font><name val="Wingdings"/></font></fonts>
+    <cellXfs><xf fontId="0"/><xf fontId="1"/><xf fontId="2"/><xf fontId="3"/></cellXfs></styleSheet>`;
+  const xml = sheet('<c r="A1" t="inlineStr" s="1"><is><r><t>2</t></r><r><rPr><strike val="0"/><vertAlign val="baseline"/></rPr><t>3</t></r></is></c>'
+    + '<c r="B1" t="str" s="2"><v>2</v></c><c r="C1" t="str" s="3"><v>ü&#xF0FE;</v></c><c r="D1" t="str"><v>ü</v></c>');
+  const result = await extract(minimalXlsx([{ ad: 'Gösterim', xml }], { stylesXml }));
+  assert.equal(textOf(result), 'Satır 1: A=[üstü çizili: ²]3 | B=₂ | C=✓☑ | D=ü');
+});
+
+test('Excel kısa metin bölümlerini uygular ve paylaşılan dizgiyi aynı şekilde temizler', async () => {
+  const xml = sheet('<c r="A1" t="s" s="1"><v>0</v></c><c r="B1" t="str" s="2"><v>Ankara</v></c>'
+    + '<c r="C1" t="inlineStr" s="1"><is><t>Ankara</t></is></c>');
+  const result = await extract(minimalXlsx([{ ad: 'Durum', xml }], {
+    formats: [164, 165], custom: [[164, '0.00;"\u200bDurum: "@'], [165, '0.00;0.00;"Bölge: "@']],
+    sharedStringsXml: `<sst xmlns="${sheetNamespace}"><si><t>Ankara</t></si></sst>`
+  }));
+  assert.equal(textOf(result), 'Satır 1: A=Durum: Ankara | B=Bölge: Ankara | C=Durum: Ankara');
+  assert.deepEqual(warningCodes(result), []);
 });

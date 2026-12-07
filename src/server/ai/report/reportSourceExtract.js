@@ -1,5 +1,5 @@
 import 'server-only';
-import { REPORT_SOURCE_LIMITS, ReportSourceContractError, validateReportSourceExtraction } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_SOURCE_LIMITS, ReportSourceContractError, splitReportSourceText, validateReportSourceExtraction } from '../../../domain/ai/report/reportSources.js';
 import { extractDocxSource } from './reportSourceDocx.js';
 import { createSourceCheckpoint, createTextBudget, ReportSourceError } from './reportSourceErrors.js';
 import { extractPdfSource } from './reportSourcePdf.js';
@@ -114,6 +114,15 @@ export async function extractReportSource({ buffer, declaredType, remaining, sig
     throw new ReportSourceError('SOURCE_TOO_COMPLEX');
   }
   if (extraction.karakter > remaining.chars) throw new ReportSourceError('SOURCE_TEXT_LIMIT', { karakter: extraction.karakter, kalan: remaining.chars });
+  for (const { metin } of extraction.bolumler) {
+    checkpoint();
+    try {
+      splitReportSourceText(metin, REPORT_SOURCE_LIMITS.maxChunkChars);
+    } catch (error) {
+      if (!(error instanceof ReportSourceContractError) || error.code !== 'SINIR') throw error;
+      throw new ReportSourceError('SOURCE_TEXT_UNCHUNKABLE');
+    }
+  }
   checkpoint();
   const { karakter, ...result } = extraction;
   return {

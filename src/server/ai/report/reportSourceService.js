@@ -6,6 +6,7 @@ import {
   normalizeReportSourceName,
   normalizeReportSourceNote,
   REPORT_SOURCE_LIMITS,
+  ReportSourceContractError,
   reportSourceDeclaredType,
   reportSourceWarningText
 } from '../../../domain/ai/report/reportSources.js';
@@ -360,7 +361,13 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
   }
   const documents = session ? session.belgeler.map((document) => ({ kimlik: document.kimlik, ad: document.ad, extraction: document.extraction })) : [];
   if (!note.value && !documents.length) return null;
-  const pkg = buildReportSourcePackage({ note: note.value, documents });
+  let pkg;
+  try {
+    pkg = buildReportSourcePackage({ note: note.value, documents });
+  } catch (error) {
+    if (!(error instanceof ReportSourceContractError) || error.code !== 'SINIR') throw error;
+    throw new ReportSourceError('SOURCE_TEXT_UNCHUNKABLE');
+  }
   return {
     paket: pkg,
     ozet: reportSourcePackageDigest(pkg),

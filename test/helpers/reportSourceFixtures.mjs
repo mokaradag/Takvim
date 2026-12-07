@@ -193,7 +193,7 @@ export function minimalPdf(pages, { fonts = null, forms = {}, trailerExtra = '',
 
 /** Type0/Identity-H yazı tipi ve ToUnicode eşlemesi: iki baytlık kodlar Türkçe karakterlere eşlenir. */
 export function toUnicodeFont(mapping) {
-  const entries = Object.entries(mapping).map(([code, char]) => `<${code}> <${[...char].map((c) => c.codePointAt(0).toString(16).padStart(4, '0')).join('')}>`);
+  const entries = Object.entries(mapping).map(([code, char]) => `<${code}> <${char.split('').map((c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('')}>`);
   const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Sentetik def 1 begincodespacerange <0000> <FFFF> endcodespacerange ${entries.length} beginbfchar ${entries.join(' ')} endbfchar endcmap CMapName currentdict /CMap defineresource pop end end`;
   return (add) => {
     const cmapId = add({ stream: Buffer.from(cmap, 'latin1'), dict: '' });

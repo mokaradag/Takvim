@@ -1100,6 +1100,7 @@ class PdfFont {
   constructor(doc, fontDict) {
     const subtype = nameOf(doc.resolve(fontDict.get('Subtype')));
     this.composite = subtype === 'Type0';
+    this.type3 = subtype === 'Type3';
     this.toUnicode = null;
     const unicodeStream = doc.resolve(fontDict.get('ToUnicode'));
     if (unicodeStream instanceof PdfStream) {
@@ -1433,9 +1434,27 @@ function visibleLayers(doc, catalog) {
       if (layer) changes.set(layer, visible);
     }
   }
+  const viewLayers = new Set();
+  let uncertainView = false;
+  if (defaults?.has('AS')) {
+    const rules = doc.resolve(defaults.get('AS'));
+    if (!Array.isArray(rules)) uncertainView = true;
+    else for (const item of rules) {
+      const rule = doc.dict(item);
+      const event = nameOf(doc.resolve(rule?.get('Event')));
+      if (event === 'Print' || event === 'Export') continue;
+      const groups = doc.resolve(rule?.get('OCGs'));
+      if (!Array.isArray(groups)) uncertainView = true;
+      else for (const group of groups) {
+        const layer = doc.dict(group);
+        if (layer) viewLayers.add(layer);
+        else uncertainView = true;
+      }
+    }
+  }
   return (value) => {
     const layer = doc.dict(value);
-    if (nameOf(layer?.get('Type')) !== 'OCG' || !defaults) return null;
+    if (nameOf(layer?.get('Type')) !== 'OCG' || !defaults || uncertainView || viewLayers.has(layer)) return null;
     return changes.get(layer) ?? (base === 'Unchanged' ? null : base !== 'OFF');
   };
 }
@@ -1531,7 +1550,7 @@ class PageReader {
       this.flushScript();
       this.pendingScript = { kind: script, parts: [], length: 0 };
     }
-    this.pendingScript.length += text.length;
+    this.pendingScript.length += codePointLength(text);
     if (this.pendingScript.length > REPORT_SOURCE_LIMITS.maxExtractedChars) throw tooComplex();
     this.pendingScript.parts.push(text);
   }
@@ -1650,19 +1669,22 @@ class PageReader {
       line = next;
       positioned = true;
     };
+    const activeReplacement = () => replacement ?? marked.find((entry) => entry.text !== null);
     const show = (bytes) => {
       if (!Buffer.isBuffer(bytes) || !bytes.length) return;
       const [a, b, c, d, x, y] = composeMatrices(ctm, matrix);
       const determinant = a * d - b * c;
       const hiddenLayer = marked.some((entry) => entry.hidden);
       const hasGeometry = Boolean(size && horizontalScale && determinant && Number.isFinite(determinant));
-      if (!hiddenLayer && hasGeometry && renderMode >= 4 && renderMode <= 7) textClip = true;
-      const paintMode = renderMode % 4;
+      if (!font?.type3 && !hiddenLayer && hasGeometry && renderMode >= 4 && renderMode <= 7) textClip = true;
+      const paintMode = font?.type3 && renderMode !== 3 ? 0 : renderMode % 4;
       const visiblePaint = (paintMode !== 1 && paintMode !== 3 && fillAlpha > 0)
         || (paintMode !== 0 && paintMode !== 3 && strokeAlpha > 0);
       const hidden = hiddenLayer || !visiblePaint || unknownClip || !hasGeometry;
+      const actual = activeReplacement();
       if (!font) {
-        if (!hidden) this.append('�');
+        if (actual) actual.incomplete = true;
+        else if (!hidden) this.append('�');
         return;
       }
       const vertical = font.vertical === true;
@@ -1673,7 +1695,6 @@ class PageReader {
       const alongY = direction * axisY / scale;
       const threshold = Math.abs(size * (vertical ? 1 : horizontalScale)) * scale * 0.15;
       const lineHeight = Math.abs(size * (vertical ? b * alongX - a * alongY : d * alongX - c * alongY));
-      const actual = replacement ?? marked.find((entry) => entry.text !== null);
       if (!hiddenLayer && unknownClip && visiblePaint) this.clipUnsupported = true;
       const reversed = !actual && marked.some((entry) => entry.reversed);
       const drawn = this.previousDraw;
@@ -1686,6 +1707,7 @@ class PageReader {
       let lastEnd = null;
       let advance = 0;
       let script = null;
+      let clippedGap = false;
       const scriptedText = [];
       const advanceFor = (glyph) => ((glyph.width / 1000) * size + characterSpace + (glyph.spaceCode ? wordSpace : 0)) * (vertical ? 1 : horizontalScale);
       let glyphCount = 0;
@@ -1695,7 +1717,11 @@ class PageReader {
         const baseX = x + advance * axisX;
         const baseY = y + advance * axisY;
         advance += step;
-        if (hidden || sameDraw || actual?.text === '') continue;
+        if (sameDraw || actual?.text === '') continue;
+        if (hidden) {
+          if (actual) actual.incomplete = true;
+          continue;
+        }
         const inkOriginX = baseX - glyph.originX * size * a / 1000 + (rise - glyph.originY * size / 1000) * c;
         const inkOriginY = baseY - glyph.originX * size * b / 1000 + (rise - glyph.originY * size / 1000) * d;
         let clipped = false;
@@ -1711,7 +1737,17 @@ class PageReader {
           } else if (outsideClip(...end, clip)) uncertain = true;
         }
         if (uncertain && hasRenderableReportText(actual?.text ?? glyph.text)) this.partial = true;
-        if (clipped) continue;
+        if (actual && (clipped || uncertain)) actual.incomplete = true;
+        if (clipped) {
+          clippedGap ||= Boolean(lastEnd);
+          continue;
+        }
+        if (clippedGap && !actual) {
+          this.partial = true;
+          if (script || reversed) scriptedText.push(' ');
+          else this.space();
+          clippedGap = false;
+        }
         if (font.unsupportedMapping && glyph.text === '�' && !actual) this.encodingUnsupported = true;
         const combining = !actual && COMBINING_GLYPH.test(glyph.text) && Boolean(lastEnd?.rtl ?? previous?.rtl);
         if (combining && !lastEnd) {
@@ -1723,7 +1759,7 @@ class PageReader {
         if (!visible) {
           visible = { x: baseX, y: baseY, baseRise: rise, baseSize: Math.abs(size), baseHeight: lineHeight, baseX, baseY };
         }
-        if (!lastEnd && previous && (!actual || !actual.used)) {
+        if (!lastEnd && previous && (!actual || !actual.visible)) {
           // Satır ve sözcük aralıkları, sayfa uzayındaki metin doğrultusuna göre ölçülür.
           const dx = baseX - previous.x;
           const dy = baseY - previous.y;
@@ -1773,8 +1809,7 @@ class PageReader {
         }
         if (actual) {
           this.flushScript();
-          if (!actual.used) this.append(actual.text);
-          actual.used = true;
+          actual.visible = true;
         } else if (script || reversed) {
           if (scriptedText.length >= REPORT_SOURCE_LIMITS.maxExtractedChars) throw tooComplex();
           scriptedText.push(glyph.text);
@@ -1912,12 +1947,19 @@ class PageReader {
           const tag = nameOf(operands[0]);
           const layer = tag === 'OC' ? this.state.layerVisibility(property) : true;
           if (layer === null) this.layerUncertain = true;
-          marked.push({ text, hidden: layer !== true, used: false, reversed: tag === 'ReversedChars' });
+          marked.push({ text, hidden: layer !== true, visible: false, incomplete: false, reversed: tag === 'ReversedChars' });
           break;
         }
-        case 'EMC':
-          marked.pop();
+        case 'EMC': {
+          const entry = marked.pop();
+          if (entry?.visible) {
+            if (entry.incomplete) {
+              this.partial = true;
+              this.space();
+            } else this.append(entry.text);
+          }
           break;
+        }
         case 'Do': {
           if (unknownClip || marked.some((entry) => entry.hidden)) break;
           const name = operands[0] instanceof PdfName ? operands[0].v : null;
@@ -1945,10 +1987,12 @@ class PageReader {
               this.run(this.doc.decode(object), this.doc.dict(object.dict.get('Resources')) ?? resources, depth + 1,
                 { font, size, leading, ctm: formCtm, characterSpace, wordSpace, horizontalScale, rise, renderMode,
                   clips: [...clips, { bounds, matrix: inverse }], unknownClip, fillAlpha, strokeAlpha, defaultOpacity,
-                  replacement: replacement ?? marked.find((entry) => entry.text !== null) });
+                  replacement: activeReplacement() });
             } catch (error) {
               if (!(error instanceof NotDecodable)) throw error;
               this.skippedForms += 1;
+              const actual = activeReplacement();
+              if (actual) actual.incomplete = true;
             }
           }
           break;
@@ -2037,17 +2081,18 @@ class PageReader {
           const isStroke = ['S', 's', 'B', 'B*', 'b', 'b*'].includes(token.v);
           const visibleLayer = !marked.some((entry) => entry.hidden);
           if (pathDrawn && token.v !== 'n' && !background && visibleLayer) this.state.vectorGraphics = true;
-          const actual = replacement ?? marked.find((entry) => entry.text !== null);
-          if (actual && !actual.used && pathBounds && !unknownClip && visibleLayer && !clipOnPaint
-            && ((isFill && fillAlpha > 0) || (isStroke && strokeAlpha > 0))
-            && clips.every((clip) => (!clip.regions || clip.regions.length === 1)
-              && [pathBounds[0], pathBounds[2]].every((x) => [pathBounds[1], pathBounds[3]]
-                .every((y) => !outsideClip(...clipPoint(x, y, clip), clip))))) {
-            if (this.textEnd && !this.textEnd.actual) this.newline();
-            this.flushScript();
-            this.append(actual.text ?? '');
-            actual.used = true;
-            this.textEnd = null;
+          const actual = activeReplacement();
+          if (actual && pathBounds && !clipOnPaint && (isFill || isStroke)) {
+            const visible = !unknownClip && visibleLayer && ((isFill && fillAlpha > 0) || (isStroke && strokeAlpha > 0))
+              && clips.every((clip) => (!clip.regions || clip.regions.length === 1)
+                && [pathBounds[0], pathBounds[2]].every((x) => [pathBounds[1], pathBounds[3]]
+                  .every((y) => !outsideClip(...clipPoint(x, y, clip), clip))));
+            if (visible) {
+              if (!actual.visible && this.textEnd && !this.textEnd.actual) this.newline();
+              this.flushScript();
+              actual.visible = true;
+              this.textEnd = null;
+            } else actual.incomplete = true;
           }
           if (clipOnPaint) {
             const inverse = clipMatrix && invertMatrix(clipMatrix);
@@ -2077,6 +2122,7 @@ class PageReader {
       }
       operands.length = 0;
     }
+    if (marked.some(({ visible }) => visible)) this.partial = true;
   }
 }
 
@@ -2201,7 +2247,12 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
     const children = doc.resolve(node.get('Kids'));
     return !Array.isArray(children) || children.some((child) => hasAttachments(child, depth + 1));
   };
-  let extras = hasExtras(() => {
+  const hasAssociatedFiles = (node) => hasExtras(() => {
+    if (!node.has('AF')) return false;
+    const entries = doc.resolve(node.get('AF'));
+    return !Array.isArray(entries) || entries.length > 0;
+  });
+  let extras = hasAssociatedFiles(catalog) || hasExtras(() => {
     const reference = catalog.get('AcroForm');
     if (reference == null) return false;
     const fields = doc.resolve(doc.dict(reference)?.get('Fields'));
@@ -2224,7 +2275,7 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
       if (error instanceof ReportSourceError || error?.name === 'AbortError') throw error;
       // Çözülemeyen içerik akışı yalnızca o sayfayı okunamaz kılar.
     }
-    extras ||= hasExtras(() => {
+    extras ||= hasAssociatedFiles(page.node) || hasExtras(() => {
       const annotations = doc.resolve(page.node.get('Annots'));
       return Array.isArray(annotations) && annotations.some((item) => {
         const annotation = doc.dict(item);

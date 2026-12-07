@@ -145,12 +145,13 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
         || match.paragraph.kanitlar.some((ref) => !current.kanitlar.includes(ref)))) match.paragraph = null;
     }
     paragraphsWithFormat.forEach((paragraph, index) => originalByText.get(paragraph.metin)?.editedPositions.push(index));
+    const firstChanged = originalTexts.findIndex((text, index) => text !== paragraphsWithFormat[index]?.metin);
     const paragraphs = paragraphsWithFormat.map((paragraph, index) => {
       const match = originalByText.get(paragraph.metin);
-      // Farklı atıfları olan özdeş metinler ancak tüm örneklerin konumu korunmuşsa birbirinden ayırt edilebilir.
-      const positionsUnchanged = match && match.originalPositions.length === match.editedPositions.length
+      // Farklı atıfları olan özdeş metinlerde konum ve öncesindeki metin korunmuş olmalıdır.
+      const samePositions = match && match.originalPositions.length === match.editedPositions.length
         && match.originalPositions.every((position, order) => position === match.editedPositions[order]);
-      const matched = positionsUnchanged ? original.paragraflar[index] : match?.paragraph;
+      const matched = samePositions && (firstChanged < 0 || index < firstChanged) ? original.paragraflar[index] : match?.paragraph;
       return matched ? Object.freeze({ ...paragraph, kanitlar: matched.kanitlar }) : paragraph;
     });
     sections.push(Object.freeze({

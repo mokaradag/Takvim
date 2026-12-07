@@ -385,9 +385,13 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     const alinti = requireText(claim.alinti, REPORT_DRAFT_LIMITS.maxQuoteChars, `${path}.alinti`);
     const kanitlar = requireRefs(claim.kanitlar, known, `${path}.kanitlar`, refOptions);
     const targetBlock = isHighlightClaim ? section.one_cikan_tespit : section.paragraflar[claim.paragraf - 1];
-    const claimBasis = kanitlar.length ? kanitlar : targetBlock.kanitlar;
-    if (claim.sinif === 'nesnel_olgu' && claimBasis.length && claimBasis.every((ref) => SOURCE_REF_PATTERN.test(ref))) {
+    const onlySupplementary = (refs) => refs.length > 0 && refs.every((ref) => SOURCE_REF_PATTERN.test(ref));
+    if (claim.sinif === 'nesnel_olgu' && onlySupplementary(kanitlar.length ? kanitlar : targetBlock.kanitlar)) {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.sinif`, 'objective_claim_only_supplementary_sources');
+    }
+    if (!kanitlar.length && ((claim.sinif === 'nesnel_olgu' && targetBlock.kanitlar.some((ref) => SOURCE_REF_PATTERN.test(ref)))
+      || (claim.sinif === 'desteklenen_yorum' && onlySupplementary(targetBlock.kanitlar)))) {
+      throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.kanitlar`, 'claim_ref_required_for_supplementary_sources');
     }
     const targetRefs = new Set(targetBlock.kanitlar);
     // İddianın dayandığı her kanıt göndergesi, ait olduğu paragrafın veya öne çıkan tespitin `kanitlar` listesinde de bulunmalıdır.

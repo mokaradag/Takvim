@@ -210,6 +210,10 @@ function studioClient(t, owner, fetcher) {
 
 const failureResponse = (code, status, details) => Response.json({ error: { code, message: code, details } }, { status });
 const TEST_SOURCE_SESSION = 'K7b2C3d4E5f6G7h8I9j0K1l2';
+function sourceSessionResponse(ids = ['Y1']) {
+  return Response.json({ kaynakOturumu: { oturum: TEST_SOURCE_SESSION, kalanMs: 60000,
+    belgeler: ids.map((kimlik) => ({ kimlik })), butce: {} } });
+}
 
 test('geciken taslak okuması düzenlenmeye başlanan yapılandırmaya eski kaynak oturumunu eklemez', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
@@ -221,6 +225,7 @@ test('geciken taslak okuması düzenlenmeye başlanan yapılandırmaya eski kayn
     const delayed = Promise.withResolvers();
     const studio = studioClient(t, 'geciken-belge-oturumu', async (url) => {
       if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse();
       if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
       reading.resolve();
       return delayed.promise;
@@ -273,6 +278,7 @@ test('yeniden üretimde kaybolduğu doğrulanan oturum seçimi ile önceki bağl
     const taslak = { ...initial, kaynaklar: { oturum: TEST_SOURCE_SESSION, ekBilgi: false, belgeler: [{ kimlik: 'Y1' }] } };
     const studio = studioClient(t, 'kaybolan-kaynak-oturumu', async (url, init) => {
       if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse();
       if (url.endsWith('/drafts') && init.method === 'GET') return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
       if (url.endsWith('/drafts')) {
         assert.equal(JSON.parse(init.body).kaynaklar.oturum, TEST_SOURCE_SESSION);
@@ -302,6 +308,7 @@ test('geciken taslak dönüşü seçili oturumdan çıkarılmış belgeye bağl�
     const response = Promise.withResolvers();
     const studio = studioClient(t, 'geciken-taslak-belgesi', async (url) => {
       if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse(['Y2']);
       if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
       reading.resolve();
       return response.promise;
@@ -326,6 +333,7 @@ test('kaynak oturumu seçimini kaldırma yetki denetimi ve Stüdyo dönüşünde
     const requests = [];
     const studio = studioClient(t, 'kullanici-kaynak-secimi', async (url, init) => {
       if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse();
       if (url.endsWith('/drafts') && init.method === 'GET') return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
       if (url.endsWith('/drafts')) {
         requests.push(JSON.parse(init.body));
@@ -360,6 +368,7 @@ test('kaynaklı üretimden sonra geçici doğrulama hatasında onaylı taslağı
     let reads = 0;
     const studio = studioClient(t, 'kaynak-taslak-yeniden-dogrulama', async (url, init) => {
       if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse();
       if (url.endsWith('/drafts') && init.method === 'GET') return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
       if (url.endsWith('/drafts')) {
         assert.deepEqual(JSON.parse(init.body).kaynaklar.belgeKimlikleri, ['Y1', 'Y2']);
@@ -397,6 +406,7 @@ test('taslak doğruluğu yeniden denetlenirken başlayan yükleme yapılandırma
     let reads = 0;
     const studio = studioClient(t, 'taslak-dogrularken-yukleme', async (url, init) => {
       if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse();
       if (url.endsWith('/drafts') && init.method === 'GET') return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
       if (url.endsWith('/drafts')) return failureResponse('STUDIO_DRAFT_INVALIDATED', 409, { neden: 'kaynak' });
       if (++reads === 2) return failureResponse('DATABASE_UNAVAILABLE', 503);
@@ -1995,5 +2005,83 @@ test('kabul edilmiş üretimin kurtarma eylemi gezinince önceki taslakla birlik
     assert.equal(studio.get('onDocChange').draft.kimlik, second.kimlik);
     assert.equal(production, 1);
     assert.equal(recoveryReads, 2);
+  });
+});
+
+test('otomatik devam kaynak denetimini bekler ve silinen oturuma bağlı gecikmiş taslak yerine önceki taslağı açar', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const prior = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const latest = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const taslak = { ...latest, kaynaklar: { oturum: TEST_SOURCE_SESSION, ekBilgi: false, belgeler: [{ kimlik: 'Y1' }] } };
+    const lookup = Promise.withResolvers();
+    const checking = Promise.withResolvers();
+    const studio = studioClient(t, 'otomatik-kaynak-dogrulamasi', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }, { kimlik: prior.kimlik }] });
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) {
+        checking.resolve();
+        return lookup.promise;
+      }
+      return Response.json({ taslak: url.endsWith(taslak.kimlik) ? taslak : prior });
+    });
+    await checking.promise;
+    assert.equal(studio.stage(), 'yapilandir');
+    const form = studio.get('onGenerate');
+    assert.equal(form.hasDraft, false);
+    form.onSourcesChange({ ...form.sources, oturum: TEST_SOURCE_SESSION, dogrulandi: false });
+    form.onSourcesChange({ ...form.sources, oturum: null, dogrulandi: true }, { unavailable: TEST_SOURCE_SESSION });
+    lookup.resolve(sourceSessionResponse());
+    await setImmediate();
+    assert.equal(studio.get('onDocChange').draft.kimlik, prior.kimlik);
+  });
+});
+
+test('gezinme geçici kaynak hatasında düzenlemeyi ve daha eski yazım tabanını korur', async (t) => {
+  for (const transient of [true, false]) await t.test(transient ? 'geçici hata' : 'başka pencerenin sürümü', async (subtest) => {
+    await withStudioStack({}, async ({ deps }) => {
+      const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+      const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+      const before = { ...initial, kaynaklar: { oturum: TEST_SOURCE_SESSION, ekBilgi: false, belgeler: [{ kimlik: 'Y1' }] } };
+      const after = { ...before, surum: before.surum + 1, belge: structuredClone(before.belge) };
+      after.belge.bolumler[0].one_cikan_tespit = 'Diğer pencereden kayıt';
+      let phase = 'ilk';
+      let updates = 0;
+      const studio = studioClient(subtest, 'gezinme-kaynak-taban-' + transient, async (url, init = {}) => {
+        if (url.endsWith('/options')) return Response.json(options);
+        if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse();
+        if (url.endsWith('/drafts') && init.method === 'GET') return Response.json({ taslaklar: [{ kimlik: before.kimlik }] });
+        if (url.endsWith('/drafts')) {
+          phase = 'yeniden denetim';
+          return failureResponse('STUDIO_DRAFT_INVALIDATED', 409, { neden: 'kaynak' });
+        }
+        if (init.method === 'PATCH') {
+          updates += 1;
+          return failureResponse('STUDIO_VERSION_CONFLICT', 409);
+        }
+        if (phase === 'yeniden denetim' && transient) return failureResponse('DATABASE_UNAVAILABLE', 503);
+        return Response.json({ taslak: phase === 'ilk' ? before : after });
+      });
+      await setImmediate();
+      const workspace = studio.get('onDocChange');
+      const local = structuredClone(workspace.doc);
+      local.bolumler[0].one_cikan_tespit = 'Bu pencerenin kaydedilmemiş metni';
+      workspace.onDocChange(local);
+      await workspace.flushSave();
+      assert.equal(updates, 1);
+      studio.select('yapilandir');
+      const form = studio.get('onGenerate');
+      form.onSourcesChange({ ...form.sources, dogrulandi: true, sureSonu: performance.now() + 60000 }, { synced: true });
+      await studio.get('onGenerate').onGenerate();
+      phase = 'gezinme';
+      studio.remount();
+      await setImmediate();
+      const recovered = studio.get('onDocChange');
+      assert.equal(recovered.draft.surum, after.surum);
+      assert.equal(recovered.doc.bolumler[0].one_cikan_tespit, 'Bu pencerenin kaydedilmemiş metni');
+      assert.equal(recovered.readOnly, true);
+      await recovered.flushSave();
+      assert.equal(updates, 1);
+    });
   });
 });

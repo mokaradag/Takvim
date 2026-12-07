@@ -42,6 +42,7 @@ const STATUS = Object.freeze({
   SOURCE_TIMEOUT: 422,
   SOURCE_NO_TEXT: 422,
   SOURCE_TEXT_LIMIT: 422,
+  SOURCE_TEXT_UNCHUNKABLE: 422,
   SOURCE_PAGE_LIMIT: 422,
   SOURCE_SHEET_LIMIT: 422,
   SOURCE_CELL_LIMIT: 422,
@@ -77,6 +78,7 @@ const MESSAGES = Object.freeze({
   SOURCE_TIMEOUT: () => 'Dosya işleme süre sınırında tamamlanamadı. Daha küçük bir dosya deneyin.',
   SOURCE_NO_TEXT: () => 'Dosyada işlenebilir metin bulunamadı. Taranmış PDF\'ler ve yalnızca görsel içeren belgeler desteklenmez.',
   SOURCE_TEXT_LIMIT: ({ karakter, kalan, enAz }) => `Bu dosyadan çıkarılan metin (${enAz ? 'en az ' : ''}${NUMBER.format(karakter ?? 0)} karakter) kalan ek kaynak bütçesini (${NUMBER.format(kalan ?? 0)} karakter) aşıyor. Rapor başına toplam ${NUMBER.format(REPORT_SOURCE_LIMITS.maxExtractedChars)} karakter işlenebilir; belgenin ilgili bölümlerini ayrı bir dosya olarak yükleyin.`,
+  SOURCE_TEXT_UNCHUNKABLE: () => 'Kaynak metni kayıp olmadan parçalara ayrılamadı. Uzun boşlukları kaldırın veya ilgili bölümü ayrı bir belge olarak ekleyin.',
   SOURCE_PAGE_LIMIT: ({ sayfa, kalan }) => `PDF ${NUMBER.format(sayfa ?? 0)} sayfa; bu rapor için kalan PDF sayfa bütçesi ${NUMBER.format(kalan ?? 0)} (rapor başına en çok ${REPORT_SOURCE_LIMITS.maxPdfPages}).`,
   SOURCE_SHEET_LIMIT: ({ sayfa, kalan }) => `Çalışma kitabında işlenecek ${NUMBER.format(sayfa ?? 0)} çalışma sayfası var; kalan bütçe ${NUMBER.format(kalan ?? 0)} (rapor başına en çok ${REPORT_SOURCE_LIMITS.maxXlsxSheets}).`,
   SOURCE_CELL_LIMIT: ({ hucre, kalan, enAz }) => `Çalışma kitabında ${enAz ? 'en az ' : ''}${NUMBER.format(hucre ?? 0)} dolu hücre var; kalan bütçe ${NUMBER.format(kalan ?? 0)} (rapor başına en çok ${NUMBER.format(REPORT_SOURCE_LIMITS.maxXlsxCells)}).`,
@@ -156,10 +158,13 @@ export function renderSourceRuns(runs) {
 export function renderSourceSymbolFont(text, font, onUnknown) {
   if (!/^wingdings(?:\s*[23])?$/iu.test(font?.trim() ?? '')) return text;
   const second = /^wingdings\s*2$/iu.test(font.trim());
-  return text.replace(/[\x21-\x7e\uF021-\uF07E]/gu, (character) => {
+  const first = /^wingdings$/iu.test(font.trim());
+  return text.replace(/[\x21-\x7e\u00a1-\u00ff\uF021-\uF0FF]/gu, (character) => {
     const code = character.charCodeAt(0) & 0xff;
     if (second && code === 80) return '✓';
     if (second && code === 79) return '✗';
+    if (first && code === 252) return '✓';
+    if (first && code === 254) return '☑';
     onUnknown();
     return '[simge işlenmedi]';
   });
