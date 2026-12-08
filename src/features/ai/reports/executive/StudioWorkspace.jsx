@@ -32,7 +32,7 @@ import {
   toggleListCommand,
   toggleMarkCommand
 } from './richTextEditor.js';
-import { AppendixTable, claimEvidenceCandidates, claimIssueFlags, ClaimIssueHover, ClaimIssueList, ClaimSummary, DiffView, ReviewDisclosure, EvidenceItem, HeptagonMotion, KpiCards, OpenTaskChart, ProjectTable, SourceNote } from './StudioVisuals.jsx';
+import { AppendixTable, claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, DiffView, ReviewDisclosure, EvidenceItem, HeptagonMotion, KpiCards, OpenTaskChart, ProjectTable, SourceNote } from './StudioVisuals.jsx';
 
 /**
  * Düzenle aşaması: belge tuvali, anahat, biçim araç çubuğu, bağlamsal kanıt/geçmiş paneli, bul-değiştir ve yöneticinin
@@ -196,7 +196,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const issuesBySection = useMemo(() => {
     const grouped = new Map();
     for (const issue of issues) {
-      const key = issue.bolum ?? '';
+      const key = claimIssueSection(issue) ?? '';
       grouped.set(key, [...(grouped.get(key) ?? []), issue]);
     }
     return grouped;
@@ -562,14 +562,14 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
 
   // İşaretin canlı düzenleyicideki hedefi kullanılır; konumu belirsizse bölüme gidilir.
   const showIssue = (issue, trigger) => {
-    if (!issue.bolum) return;
-    selectSection(issue.bolum);
-    if (!issueCardRef.current?.reveal(issue.kimlik, { trigger })) scrollToSection(issue.bolum);
+    if (!claimIssueSection(issue)) return;
+    selectSection(claimIssueSection(issue));
+    if (!issueCardRef.current?.reveal(issue.kimlik, { trigger })) scrollToSection(claimIssueSection(issue));
   };
   // Karttaki “Bölüm kanıtları”: bölümü etkinleştirir ve bağlamsal paneli kanıt sekmesinde açar.
   const showIssueEvidence = (issue) => {
-    if (!issue.bolum) return;
-    selectSection(issue.bolum);
+    if (!claimIssueSection(issue)) return;
+    selectSection(claimIssueSection(issue));
     setFocusMode(false);
     setPanelTab('kanit');
     restorePanelFocus.current = true;
@@ -762,7 +762,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
             {section.bloklar.length === 0 && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz; kaydetmeden önce metin ekleyin.' : 'Boş isteğe bağlı bölüm belgeden başlığıyla birlikte kaldırılır.'}</p>}
             {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
             {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly}
-              flags={(issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => issue.paragraf === 'one_cikan_tespit' && issue.durum !== 'duzenlendi')}
+              flags={(issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => claimIssueHighlight(issue, section.one_cikan_tespit, savedSections.get(section.kimlik)?.one_cikan_tespit ?? null))}
               match={currentMatch?.highlight && currentMatch.sectionId === section.kimlik ? currentMatch : null}
               onUndo={!readOnly && highlightReplacement?.sectionId === section.kimlik && highlightReplacement.epoch === documentEpoch
                 && highlightReplacement.next === (section.one_cikan_tespit || null) ? undoHighlightReplacement : null}
@@ -814,7 +814,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       </div>}
     </aside>
 
-    {visible && issues.length > 0 && <ClaimIssueHover scopeRef={paperRef} issues={issues} readOnly={readOnly || !onKeepIssue} saved={documentSaved}
+    {visible && !refine && issues.length > 0 && <ClaimIssueHover scopeRef={paperRef} issues={issues} readOnly={readOnly || !onKeepIssue} saved={documentSaved}
       onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} onEvidence={showIssueEvidence} controlRef={issueCardRef} idPrefix="ers-issue-card-duzenle" />}
     {visible && refine && !readOnly && <RefineDialog refine={refine} setRefine={setRefine} draft={draft} doc={doc} stale={refineStale}
       onRequest={requestRefine} onAccept={acceptRefine} onClose={closeRefine} />}

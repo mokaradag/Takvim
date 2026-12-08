@@ -806,3 +806,10 @@ test('tekli ve toplu değiştirmeyi izleyen bitişik yazım ayrı bir geri alma 
     });
   }
 });
+
+test('İddia alıntısı örtüşen tekrarları ayırır ve boşlukların özgün aralığını korur', async () => {
+  const { claimPhraseRange } = await import('../src/features/ai/reports/executive/studioTextSearch.js');
+  assert.equal(claimPhraseRange('ababa', 'aba'), null);
+  assert.deepEqual(claimPhraseRange('Önce: bütçe   onaylandı.', 'BÜTÇE  ONAYLANDI'), { from: 6, to: 23 });
+  assert.deepEqual(claimPhraseRange('Sonuç: ΑΣΒ.', 'ασβ'), { from: 7, to: 10 });
+});

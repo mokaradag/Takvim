@@ -1,9 +1,6 @@
-import { RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
+import { foldReportClaimText, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
 
-export function foldText(text) {
-  // Yunanca son sigma, öbek ve metin ayrı küçük harfe çevrilse de aynı anahtarı verir.
-  return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ');
-}
+export const foldText = foldReportClaimText;
 
 function enclosingGraphemeRange(offsets) {
   const boundaries = [...offsets.keys()];
@@ -18,17 +15,19 @@ function enclosingGraphemeRange(offsets) {
 
 const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
 
-function textSearchIndex(text, normalize) {
+function textSearchIndex(text, normalize, collapseSpace = false) {
   let haystack = '';
   const offsets = new Map([[0, 0]]);
   for (const { segment, index } of graphemes.segment(text)) {
-    haystack += normalize(segment);
+    if (collapseSpace && /^\s+$/u.test(segment)) {
+      if (!haystack.endsWith(' ')) haystack += ' ';
+    } else haystack += normalize(segment);
     offsets.set(haystack.length, index + segment.length);
   }
   return { haystack, offsets };
 }
 
-function indexedTextRanges({ haystack, offsets }, needle, limit, literal) {
+function indexedTextRanges({ haystack, offsets }, needle, limit, literal, overlap = false) {
   const matches = [];
   // Birebir alıntı bir grafemin parçasıysa tam grafemi göster ve düzenleme sınırını koru.
   const enclose = literal ? enclosingGraphemeRange(offsets) : null;
@@ -39,7 +38,7 @@ function indexedTextRanges({ haystack, offsets }, needle, limit, literal) {
     const match = aligned ? { from: offsets.get(from), to: offsets.get(to) } : enclose?.(from, to);
     const previous = matches.at(-1);
     if (match && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
-    from = haystack.indexOf(needle, aligned || literal ? to : from + 1);
+    from = haystack.indexOf(needle, !overlap && (aligned || literal) ? to : from + 1);
   }
   return matches;
 }
@@ -60,8 +59,9 @@ export function claimPhraseMatcher(text) {
   let index;
   return (quote) => {
     if (typeof quote !== 'string' || !quote.trim()) return null;
-    index ??= textSearchIndex(text, foldText);
-    const matches = indexedTextRanges(index, foldText(quote), 2, false);
+    index ??= textSearchIndex(text, foldText, true);
+    const needle = foldText(quote.trim().replace(/\s+/gu, ' '));
+    const matches = indexedTextRanges(index, needle, 2, false, true);
     return matches.length === 1 ? matches[0] : null;
   };
 }

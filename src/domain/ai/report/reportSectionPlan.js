@@ -894,7 +894,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   if (structure) {
     const baselineWeight = baseline.reduce((sum, section) => sum + writerStyle.agirliklar[section.kimlik], 0);
     const baselineMinimum = baseline.reduce((sum, section) => sum
-      + Math.max(baselineFloor, roundTo(totalMin * writerStyle.agirliklar[section.kimlik] / baselineWeight, baselineStep)), 0);
+      + Math.max(baselineFloor, roundTo(totalMin * (writerStyle.agirliklar[section.kimlik] / baselineWeight), baselineStep)), 0);
     totalMax = Math.min(styleMax, Math.max(totalMax, baselineMinimum));
   }
   const compactBudget = styleMax < included.length * 10;
@@ -992,7 +992,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
         activitySplit && allowedSources.length > 1 ? 'Bu bölüm çelişen ek kaynakların ortak izinli hedefiyse iki bildirimi burada birlikte açıkla; karşılaştırmayı diğer hedeflerde yineleme.' : null
       ].filter(Boolean).join(' ');
     } else if (section.kimlik === 'genel_sonuc' && closingHasPrimarySource) {
-      baseGuidance = 'Raporu önceki bölümleri tekrarlamadan kapat. Yalnızca kapanışa atanmış ek kaynaktaki ilgili yeni bilgiyi, kaynağını ve doğrulanma sınırını belirterek burada işle; diğer yeni olguları kapanışa ekleme.';
+      baseGuidance = 'Raporu önceki bölümleri tekrarlamadan kapat. Sadece kapanışa atanmış ek kaynaktaki ilgili yeni bilgiyi, kaynağını ve doğrulanma sınırını belirterek burada işle; diğer yeni olguları kapanışa ekleme.';
     } else {
       baseGuidance = SECTION_GUIDANCE[section.kimlik];
     }

@@ -207,6 +207,10 @@ function deepFreeze(value) {
 }
 
 /** Blok metnini (biçimsiz) döndürür. */
+export function foldReportClaimText(text) {
+  return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ');
+}
+
 export function richTextBlockText(block) {
   return (block?.parcalar ?? []).map((run) => run.metin).join('');
 }

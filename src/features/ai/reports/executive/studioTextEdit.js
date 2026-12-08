@@ -13,6 +13,14 @@ export function useStudioTextEdit(previous, limit, onChange) {
   const accept = (input) => {
     const next = limitStudioText(input.value.replace(/[\r\n]+/gu, ' '), limit, null);
     if (next !== null) {
+      if (input.value !== next) {
+        const positionAfterNormalization = (position) => input.value.slice(0, position).replace(/[\r\n]+/gu, ' ').normalize('NFC').length;
+        const start = positionAfterNormalization(input.selectionStart ?? input.value.length);
+        const end = positionAfterNormalization(input.selectionEnd ?? input.value.length);
+        const direction = input.selectionDirection;
+        input.value = next;
+        input.setSelectionRange(start, end, direction);
+      }
       setRejectedValue(null);
       onChange(next);
       return;

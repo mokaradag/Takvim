@@ -199,7 +199,7 @@ function requireText(value, maxChars, path) {
   return value;
 }
 
-function requireRefs(value, known, path, { allowEmpty = true, sources = false } = {}) {
+function requireRefs(value, known, path, { allowEmpty = true, sources = false, checkRef } = {}) {
   if (!Array.isArray(value) || value.length > REPORT_DRAFT_LIMITS.maxRefsPerParagraph) {
     throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, path);
   }
@@ -211,6 +211,7 @@ function requireRefs(value, known, path, { allowEmpty = true, sources = false } 
     if (typeof ref !== 'string' || !(REF_PATTERN.test(ref) || (sources && SOURCE_REF_PATTERN.test(ref))) || !known.has(ref)) {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, `${path}[${index}]`);
     }
+    checkRef?.(ref, index);
     // Yinelenen gönderge anlamı değiştirmez; yalnızca tekilleştirilir (düzyazı değişmez).
     if (!out.includes(ref)) out.push(ref);
   }
@@ -409,14 +410,13 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   const refOptions = { sources };
   // 4I-E2: plan bölüme izinli kaynak listesi (`ek_kaynaklar`) taşıyorsa B göndergesinin kaynağı o listede olmalıdır.
   const chunkSource = new Map((validatedSources?.parcalar ?? []).map((chunk) => [chunk.kimlik, chunk.kaynak]));
-  const requirePermittedSources = (refs, planSection, path) => {
-    if (!Array.isArray(planSection?.ek_kaynaklar)) return refs;
-    refs.forEach((ref, index) => {
+  const permittedSourceCheck = (planSection, path) => {
+    if (!Array.isArray(planSection?.ek_kaynaklar)) return undefined;
+    return (ref, index) => {
       if (chunkSource.has(ref) && !planSection.ek_kaynaklar.includes(chunkSource.get(ref))) {
         throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, `${path}[${index}]`, 'source_not_permitted_in_section');
       }
-    });
-    return refs;
+    };
   };
 
   const planned = new Map(plan.bolumler.map((section, index) => [section.kimlik, { section, index }]));
@@ -446,7 +446,9 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       closedObject(paragraph, PARAGRAPH_KEYS, ppath);
       const metin = requireText(paragraph.metin, REPORT_DRAFT_LIMITS.maxParagraphChars, `${ppath}.metin`);
       warnings.push(...styleWarnings(metin, `${section.kimlik}#${paragraphIndex + 1}`, refOptions));
-      return Object.freeze({ metin, kanitlar: requirePermittedSources(requireRefs(paragraph.kanitlar, known, `${ppath}.kanitlar`, refOptions), planSection, `${ppath}.kanitlar`) });
+      return Object.freeze({ metin, kanitlar: requireRefs(paragraph.kanitlar, known, `${ppath}.kanitlar`, {
+        ...refOptions, checkRef: permittedSourceCheck(planSection, `${ppath}.kanitlar`)
+      }) });
     });
     let highlight = null;
     if (Object.hasOwn(section, 'one_cikan_tespit') && section.one_cikan_tespit !== undefined) {
@@ -460,10 +462,9 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
         warnings.push(...styleWarnings(highlightText, `${section.kimlik}#${HIGHLIGHT_CLAIM_LOCATION}`, refOptions));
         highlight = Object.freeze({
           metin: highlightText,
-          kanitlar: requirePermittedSources(
-            requireRefs(section.one_cikan_tespit.kanitlar, known, `${path}.one_cikan_tespit.kanitlar`, { allowEmpty: false, ...refOptions }),
-            planSection, `${path}.one_cikan_tespit.kanitlar`
-          )
+          kanitlar: requireRefs(section.one_cikan_tespit.kanitlar, known, `${path}.one_cikan_tespit.kanitlar`, {
+            allowEmpty: false, ...refOptions, checkRef: permittedSourceCheck(planSection, `${path}.one_cikan_tespit.kanitlar`)
+          })
         });
       }
     }
@@ -489,7 +490,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   parsed.iddialar.forEach((claim, claimIndex) => {
     // Bilinen kaynağın bölüm izni, kaydın diğer alanları bozuk olsa bile kurtarma kapsamına girmez.
     if (isPlainObject(claim) && Array.isArray(claim.kanitlar)) {
-      requirePermittedSources(claim.kanitlar, planned.get(claim.bolum)?.section, `$.iddialar[${claimIndex}].kanitlar`);
+      const check = permittedSourceCheck(planned.get(claim.bolum)?.section, `$.iddialar[${claimIndex}].kanitlar`);
+      if (check) claim.kanitlar.forEach(check);
     }
     if (!collectClaimIssues) {
       claims.push(validateClaim(claim, claimIndex));
@@ -502,9 +504,12 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       if (!(error instanceof ReportDraftError)) throw error;
       const location = claimIssueLocation(claim, bySection);
       if (isPlainObject(claim) && Array.isArray(claim.kanitlar) && claim.bolum !== location.bolum) {
-        requirePermittedSources(claim.kanitlar, planned.get(location.bolum)?.section, `$.iddialar[${claimIndex}].kanitlar`);
+        const check = permittedSourceCheck(planned.get(location.bolum)?.section, `$.iddialar[${claimIndex}].kanitlar`);
+        if (check) claim.kanitlar.forEach(check);
       }
-      const target = error.reason === 'claim_ref_not_in_paragraph' ? claimTarget(bySection.get(claim.bolum), claim.paragraf) : null;
+      const refsChecked = ['claim_ref_not_in_paragraph', 'objective_claim_only_supplementary_sources'].includes(error.reason);
+      const target = refsChecked && claim.bolum === location.bolum && claim.paragraf === location.paragraf
+        ? claimTarget(bySection.get(location.bolum), location.paragraf) : null;
       const candidates = target ? claim.kanitlar.filter((ref) => !target.kanitlar.includes(ref)) : [];
       issues.push(Object.freeze({
         sira: claimIndex + 1,

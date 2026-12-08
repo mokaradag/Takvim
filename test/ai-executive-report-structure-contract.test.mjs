@@ -625,10 +625,10 @@ test('taslak: bölüme izin verilmeyen kaynağın parçasına atıf kararlı ned
   const accepted = parse({ ozel_1: ['E1', 'B2', 'B1'], faaliyetler: ['E1', 'B1'] });
   assert.deepEqual(accepted.bolumler.find((section) => section.kimlik === 'ozel_1').paragraflar[0].kanitlar, ['E1', 'B2', 'B1']);
   const index = writerPlan.bolumler.findIndex((section) => section.kimlik === 'faaliyetler');
-  assert.throws(() => parse({ faaliyetler: ['E1', 'B2'] }), (error) => {
+  assert.throws(() => parse({ faaliyetler: ['E1', 'E1', 'B2'] }), (error) => {
     assert.equal(error.code, draftModule.REPORT_DRAFT_ERROR_CODES.REFERENCE);
     assert.equal(error.reason, 'source_not_permitted_in_section');
-    assert.equal(error.path, `$.bolumler[${index}].paragraflar[0].kanitlar[1]`);
+    assert.equal(error.path, `$.bolumler[${index}].paragraflar[0].kanitlar[2]`);
     return true;
   });
   // Kısıtsız yapıda (atama yok) aynı atıf her bölümde geçerlidir.
@@ -906,6 +906,14 @@ test('hazır ayarlar geçerli özel bölüm başlığını ve isteğe bağlı b�
   }
 });
 
+test('Hazır ayar akıllı yapıdaki kapalı bölümü korur', () => {
+  const config = clientConfig({ kip: 'akilli', yaklasim: 'faaliyet' }, ['riskler']);
+  const applied = studioConfig.applyStudioPreset(config, 'ust_yonetim_ozeti');
+  assert.deepEqual(applied.yazim.kapali_bolumler, ['riskler']);
+  const legacy = studioConfig.applyStudioPreset({ ...config, yapi: undefined }, 'ust_yonetim_ozeti');
+  assert.deepEqual(legacy.yazim.kapali_bolumler, []);
+});
+
 test('istemci modeli: kaynak bağı karşılaştırması rapor dışı bırakılan kaynakları yok sayar; hariç tutma yoksa eski davranış korunur', () => {
   const sources = { ekBilgi: 'Sentetik not', oturum: 'oturum-1', belgeSayisi: 2, belgeKimlikleri: ['Y1', 'Y2'], dogrulandi: true };
   const bound = { ekBilgi: 'Sentetik not', oturum: 'oturum-1', belgeler: [{ kimlik: 'Y1' }] };
@@ -957,7 +965,8 @@ test('atamalı yazım çelişkileri, kapanışı ve faaliyet bölümünü izinle
   }, { sources: ['Y0', 'Y1', 'Y2'] });
   const messages = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: sources });
   assert.match(messages[0].content, /yeni bilgiyi yalnızca bu bölüme özel atanmış ek kaynaktan/u);
-  assert.match(messages[1].content, /Ortak izinli bölüm yoksa her bildirimi yalnızca izinli bölümde kendi göndergesiyle/u);
+  assert.match(messages[1].content, /Genel Sonuç ancak bütün çelişen kaynaklar yalnız bu bölüme atanmışsa ortak hedef olabilir/u);
+  assert.match(messages[1].content, /Ortak izinli bölüm yoksa veya o bölüm yeni bilgiye kapalıysa her bildirimi yalnızca izinli bölümde kendi göndergesiyle/u);
   assert.match(messages[1].content, /konuyu işleyen özel faaliyet bölümünde aynı kaynağın kullanımına izin verilmiyorsa burada işle/u);
   const legacy = plan.buildReportSectionPlan(pkg, style);
   assert.doesNotMatch(prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: legacy, style, sourcePackage: sources })[1].content,

@@ -230,13 +230,14 @@ test('Geçersiz kanıt listesi ile pakette bulunmayan kanıt farklı açıklanı
 test('Bölüm kaynak izni kesin uygulanır, izinli gönderge yalnız aday olarak kalabilir', async () => {
   let includeReference = false;
   let recoverSection = false;
+  let objective = false;
   const gateway = studioGateway(({ messages }) => {
     const draft = JSON.parse(writerResponseFor(messages));
     const lead = draft.bolumler[0];
     if (includeReference) lead.one_cikan_tespit.kanitlar.push('B1');
     draft.iddialar.push({
       bolum: recoverSection ? 'olmayan_bolum' : lead.kimlik,
-      paragraf: 'one_cikan_tespit', alinti: 'en önemli tespiti', sinif: 'desteklenen_yorum', kanitlar: ['B1']
+      paragraf: 'one_cikan_tespit', alinti: 'en önemli tespiti', sinif: objective ? 'nesnel_olgu' : 'desteklenen_yorum', kanitlar: ['B1']
     });
     return { text: JSON.stringify(draft) };
   });
@@ -270,6 +271,11 @@ test('Bölüm kaynak izni kesin uygulanır, izinli gönderge yalnız aday olarak
     assert.equal(recovered.iddialar.some(({ kanitlar }) => kanitlar.includes('B1')), false);
     const reloaded = await svc.readStudioDraft({ draftId: recovered.kimlik, deps: { ...deps, sourcesFlag: () => true } });
     assert.deepEqual(reloaded.sorunluIddialar[0].kanitAdaylari, ['B1']);
+    objective = true;
+    const compound = await generateWithAssignment('yonetici_degerlendirmesi');
+    assert.deepEqual(compound.sorunluIddialar[0].kanitAdaylari, ['B1']);
+    assert.equal(compound.iddialar.some(({ kanitlar }) => kanitlar.includes('B1')), false);
+    objective = false;
     includeReference = true;
     const valid = await generateWithAssignment('yonetici_degerlendirmesi');
     assert.equal(valid.sorunluIddialar, undefined);
@@ -566,29 +572,31 @@ test('Değişmeden başka bölüme veya öne çıkan tespite taşınan ifade aç
     let surum = view.surum;
 
     const scenarios = [
-      ['S2', (lead, destination) => {
+      ['S2', [2], false, (lead, destination) => {
         destination.bloklar.push(lead.bloklar.pop());
       }],
-      ['S2', (lead, destination) => {
+      ['S2', [2, 3], false, (lead, destination) => {
         lead.bloklar.pop();
         destination.bloklar.push(paragraph('Kuzey hattında tedarik takvimi'), paragraph('ikinci kez gözden geçirildi.'));
       }],
-      ['S2', (lead) => {
+      ['S2', null, true, (lead) => {
         lead.bloklar.pop();
         lead.one_cikan_tespit = SECOND;
       }],
-      ['S3', (lead, destination) => {
+      ['S3', [2], false, (lead, destination) => {
         destination.bloklar.push(paragraph(lead.one_cikan_tespit));
-        lead.one_cikan_tespit = null;
+        lead.one_cikan_tespit = 'Gözden geçirme takvimi duyuruldu.';
       }]
     ];
 
-    for (const [id, move] of scenarios) {
+    for (const [id, positions, highlight, move] of scenarios) {
       const belge = edited(view, ({ bolumler }) => move(bolumler[0], bolumler[1]));
       const status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge } });
       surum = status.surum;
       assert.equal(issueOf(status, id).durum, 'acik');
-      assert.equal(issueOf(status, id).guncelParagraflar, null);
+      assert.deepEqual(issueOf(status, id).guncelParagraflar, positions);
+      assert.equal(issueOf(status, id).guncelBolum, highlight ? undefined : view.belge.bolumler[1].kimlik);
+      assert.equal(Boolean(issueOf(status, id).guncelTespit), highlight);
       const reopened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
       assert.equal(issueOf(reopened, id).durum, 'acik');
     }
@@ -619,6 +627,55 @@ test('Başka bölümde zaten bulunan aynı alıntı düzeltilen işareti açık 
     });
     const movedStatus = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: status.surum, belge: moved } });
     assert.equal(issueStates(movedStatus).S2, 'acik');
+  });
+});
+
+test('Özdeş komşular ile karışık paragraf sınırları ve sigma işareti kapatmaz', async () => {
+  const quote = 'ΑΣΒ, bütçe onaylandı.';
+  const gateway = flawedGateway((draft) => {
+    const [lead] = draft.bolumler;
+    const { kanitlar } = lead.paragraflar[1];
+    lead.paragraflar.push(...['ΑΣ', 'Β,', 'büt', 'çe onaylandı.'].map((metin) => ({ metin, kanitlar })));
+    lead.paragraflar[1].metin = quote;
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, alinti: quote, sinif: 'yanlış' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    const belge = edited(view, (doc) => {
+      const blocks = doc.bolumler[0].bloklar;
+      blocks.splice(1, 1, ...structuredClone(blocks.slice(2)));
+    });
+    const status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    const issue = status.sorunluIddialar.find(({ kimlik }) => kimlik === 'S2');
+    assert.equal(issue.durum, 'acik');
+    assert.equal(issue.guncelParagraflar, null);
+  });
+});
+
+test('Taşınan ifade yeniden karar ister ve başka bir sayının içinde eşleşmez', async () => {
+  const quote = '10 iş';
+  const gateway = flawedGateway((draft) => {
+    const [lead, second] = draft.bolumler;
+    lead.paragraflar[1].metin = 'Bu dönemde 10 iş tamamlandı.';
+    second.paragraflar[0].metin = 'Tedarikte 10 iş planlandı.';
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, alinti: quote, sinif: 'yanlış' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    const chosen = await decide(deps, view, view.sorunluIddialar.map(({ kimlik }) => ({ kimlik, korundu: true })));
+    const save = (previous, metin) => svc.saveStudioDraft({
+      draftId: view.kimlik, deps, body: { surum: previous.surum, belge: edited(view, ({ bolumler: [lead, other] }) => {
+        lead.bloklar[1].parcalar = [{ metin: 'Bu dönemde 8 iş tamamlandı.' }];
+        other.bloklar[0].parcalar = [{ metin }];
+      }) }
+    });
+    const corrected = await save(chosen, 'Tedarikte 110 iş planlandı.');
+    assert.equal(issueStates(corrected).S2, 'duzenlendi');
+    const moved = await save(corrected, 'Bu dönemde 10 iş tamamlandı.');
+    assert.equal(issueStates(moved).S2, 'acik');
+    await rejects(decide(deps, { ...moved, incelemeSurumu: chosen.incelemeSurumu }, [{ kimlik: 'S2', korundu: true }]), 'STUDIO_VERSION_CONFLICT');
+    const renewed = await decide(deps, moved, [{ kimlik: 'S2', korundu: true }]);
+    assert.equal(issueStates(renewed).S2, 'korundu');
   });
 });
 
@@ -785,8 +842,9 @@ test('işaret-B9 gizlilik: işaretli alıntı ve paragraf metni günlüğe ve ha
   const failures = [];
   await withStudioStack({ gateway: flawedGateway() }, async ({ deps }) => {
     const view = await generate(deps);
-    await approve(deps, await reviewAll(deps, view)).catch((error) => failures.push(JSON.stringify({ code: error.code, message: error.message, details: error.details })));
-    await decide(deps, view, [{ kimlik: 'S99', korundu: true }]).catch((error) => failures.push(JSON.stringify({ code: error.code, message: error.message, details: error.details })));
+    const reviewed = await reviewAll(deps, view);
+    await rejects(approve(deps, reviewed), 'STUDIO_CLAIMS_UNRESOLVED', (error) => failures.push(JSON.stringify({ code: error.code, message: error.message, details: error.details })));
+    await rejects(decide(deps, reviewed, [{ kimlik: 'S99', korundu: true }]), 'STUDIO_INVALID_REQUEST', (error) => failures.push(JSON.stringify({ code: error.code, message: error.message, details: error.details })));
   });
   assert.equal(failures.length, 2);
   for (const text of [...logged, ...failures]) {

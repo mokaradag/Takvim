@@ -73,7 +73,8 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   const confirmationRef = useRef(null);
   const focusValidation = useRef(false);
   const pointerApproach = useRef(null);
-  const previousScope = useRef(scopeType);
+  const [moveNotice, setMoveNotice] = useState('');
+  const focusedSource = useRef(null);
   const [pending, setPending] = useState(null);
   const [confirmSmart, setConfirmSmart] = useState(false);
   const raw = structureInput(config);
@@ -94,9 +95,9 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   }, [confirmSmart]);
 
   useEffect(() => {
-    const scopeChanged = previousScope.current !== scopeType;
-    previousScope.current = scopeType;
-    const request = focusRef.current ?? ((scopeChanged || focusValidation.current) && error
+    const vanishedSource = focusedSource.current && !names.has(focusedSource.current) && document.activeElement === document.body;
+    if (vanishedSource) focusedSource.current = null;
+    const request = focusRef.current ?? (vanishedSource ? 'eski-esleme' : null) ?? (focusValidation.current && error
       ? (target.bolum ? `${target.bolum}:${target.alan ?? 'baslik'}` : target.kaynak ? `${target.kaynak}:yerlesim` : 'baslik')
       : null);
     focusRef.current = null;
@@ -108,7 +109,8 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
     const fallback = kind === 'yukari' ? 'asagi' : kind === 'asagi' ? 'yukari' : null;
     const element = [find(request), fallback && find(`${kimlik}:${fallback}`), find('ekle'), find('baslik')]
       .find((candidate) => candidate && !candidate.disabled);
-    element?.focus({ preventScroll: false });
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
   });
 
   const change = (next, focus = null, validateFocus = false) => {
@@ -236,7 +238,8 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
         <span className="ers-field-label" id={`${id}-bolumler`}>Bölüm düzeni</span>
         <span className="ers-field-hint">{customCount}/{REPORT_STRUCTURE_LIMITS.maxCustomSections} özel bölüm · {rows.length}/{REPORT_STRUCTURE_LIMITS.maxNarrativeSections} anlatı bölümü</span>
       </div>
-      <p className="ers-group-note"><Icons.Shield size={13} aria-hidden="true" /> Yönetici değerlendirmesi, öne çıkan gelişmeler, faaliyetler ve ilerleme, genel sonuç ile kaynak ve yöntem notu her raporda bulunur. Başlıklarını değiştirebilirsiniz; Yönetici Değerlendirmesi ilk, Genel Sonuç son anlatı bölümüdür.</p>
+      <p className="ers-group-note"><Icons.Shield size={13} aria-hidden="true" /> Yönetici değerlendirmesi, öne çıkan gelişmeler, faaliyetler ve ilerleme, genel sonuç ile kaynak ve yöntem notu her raporda bulunur. Anlatı başlıklarını değiştirebilirsiniz. Kaynak ve Yöntem Notu’nun başlığı sabittir. Yönetici Değerlendirmesi ilk, Genel Sonuç son anlatı bölümüdür.</p>
+      <div className="ers-visually-hidden" role="status">{moveNotice}</div>
       <ol className="ers-structure-list" aria-labelledby={`${id}-bolumler`}>
         {rows.map((row, index) => <StructureRow key={row.kimlik} row={row} index={index}
           assigned={(assignments.get(row.kimlik) ?? []).map(sourceName)}
@@ -244,7 +247,12 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
           onRename={(text) => change(renameStructureSection(config, row.kimlik, text))}
           onPurpose={(text) => change(setStructurePurpose(config, row.kimlik, text))}
           onRole={(rol) => change(setStructureRole(config, row.kimlik, rol))}
-          onMove={(delta) => change(moveStructureSection(config, row.kimlik, delta), `${row.kimlik}:${delta < 0 ? 'yukari' : 'asagi'}`)}
+          onMove={(delta) => {
+            const next = moveStructureSection(config, row.kimlik, delta);
+            if (next === config) return;
+            setMoveNotice(`${row.baslik || 'Bölüm'}, ${index + delta + 1}. sıraya taşındı.`);
+            change(next, `${row.kimlik}:${delta < 0 ? 'yukari' : 'asagi'}`);
+          }}
           onRemove={() => requestRemove(row)}
           onToggle={(open) => requestToggle(row, open)}
           resolution={pending?.kimlik === row.kimlik ? <ResolutionPanel key={conflictKey} action={pending.action} row={row}
@@ -277,9 +285,11 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
       {staleIds.length > 0 && <div className="ers-structure-stale" role="status">
         <Icons.Alert size={14} aria-hidden="true" />
         <span>Yerleşimde artık bulunmayan {staleIds.length} kaynak var (oturumu değişmiş, silinmiş, süresi dolmuş ya da boşaltılmış). Rapor oluşturmadan önce bu kararları kaldırın.</span>
-        <button type="button" className="btn sm" onClick={() => change(dropSourceMappings(config, staleIds), 'baslik')}>Yerleşimden kaldır</button>
+        <button type="button" className="btn sm" data-ers-focus="eski-esleme" onClick={() => change(dropSourceMappings(config, staleIds), 'baslik')}>Yerleşimden kaldır</button>
       </div>}
-      {sourceItems.length > 0 && <ul className="ers-structure-sources" aria-labelledby={`${id}-kaynaklar`}>
+      {sourceItems.length > 0 && <ul className="ers-structure-sources" aria-labelledby={`${id}-kaynaklar`}
+        onFocus={(event) => { focusedSource.current = event.target.closest('[data-ers-kaynak]')?.dataset.ersKaynak ?? null; }}
+        onBlur={(event) => { if (event.relatedTarget) focusedSource.current = null; }}>
         {sourceItems.map((item) => <SourceRow key={item.kimlik} item={item} decision={sourceDecision(config, item.kimlik)} rows={openRows}
           canCreate={canAddCustomSection(config)} editable={editable}
           error={target.kaynak === item.kimlik ? error.message : null}
@@ -291,6 +301,10 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
       </ul>}
     </div>}
   </section>;
+}
+
+function preventRepeatedMove(event) {
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 }
 
 function StructureRow({ row, index, assigned, error, errorField, onRename, onPurpose, onRole, onMove, onRemove, onToggle, resolution }) {
@@ -344,9 +358,9 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
     <div className="ers-structure-actions">
       {!row.sabit && <>
         <button type="button" className="ers-icon-btn" data-ers-focus={`${row.kimlik}:yukari`} disabled={!row.yukari}
-          aria-label={`${label} bölümünü yukarı taşı`} title="Yukarı taşı" onClick={() => onMove(-1)}><Icons.ArrowUp size={14} aria-hidden="true" /></button>
+          aria-label={`${label} bölümünü yukarı taşı`} title="Yukarı taşı" onKeyDown={preventRepeatedMove} onClick={() => onMove(-1)}><Icons.ArrowUp size={14} aria-hidden="true" /></button>
         <button type="button" className="ers-icon-btn is-down" data-ers-focus={`${row.kimlik}:asagi`} disabled={!row.asagi}
-          aria-label={`${label} bölümünü aşağı taşı`} title="Aşağı taşı" onClick={() => onMove(1)}><Icons.ArrowUp size={14} aria-hidden="true" /></button>
+          aria-label={`${label} bölümünü aşağı taşı`} title="Aşağı taşı" onKeyDown={preventRepeatedMove} onClick={() => onMove(1)}><Icons.ArrowUp size={14} aria-hidden="true" /></button>
       </>}
       {row.istegeBagli && <button type="button" role="switch" aria-checked={!row.kapali} data-ers-focus={`${row.kimlik}:dahil`}
         className={`ers-chip${row.kapali ? '' : ' is-active'}`} aria-label={`${label} bölümü raporda`} onClick={() => onToggle(row.kapali)}>
@@ -404,7 +418,7 @@ function SourceRow({ item, decision, rows, canCreate, editable, error, onDecisio
   const toggle = (sectionId) => onDecision('ata', selected.has(sectionId)
     ? decision.bolumler.filter((value) => value !== sectionId) : [...decision.bolumler, sectionId]);
   const message = empty ? 'En az bir bölüm seçin ya da başka bir yerleşim kararı verin.' : error;
-  return <li className="ers-structure-source">
+  return <li data-ers-kaynak={item.kimlik} className="ers-structure-source">
     <span className="ers-source-type" aria-hidden="true">{item.tur}</span>
     <div className="ers-structure-source-body">
       <div className="ers-structure-source-head">

@@ -209,7 +209,9 @@ test('Yapılandır ve İncele adımları zengin metin düzenleyicisini yüklemez
   const editor = `${folder}richTextEditor.js`;
   const pending = [studio];
   const visited = new Set();
-  assert.ok(importsOf(path.join(ROOT, studio)).some(({ dynamic, target }) => dynamic && target === workspace));
+  const studioSource = code(read(studio));
+  assert.ok(studioSource.includes("const loadStudioWorkspace = () => import('./StudioWorkspace.jsx')"));
+  assert.equal(importsOf(path.join(ROOT, studio)).filter(({ target }) => target === workspace).length, 1);
   while (pending.length) {
     const file = pending.pop();
     if (visited.has(file)) continue;
@@ -217,7 +219,8 @@ test('Yapılandır ve İncele adımları zengin metin düzenleyicisini yüklemez
     for (const { dynamic, specifier, target } of importsOf(path.join(ROOT, file))) {
       if (dynamic) continue;
       assert.equal(specifier.startsWith('prosemirror-'), false, `${file} düzenleyiciyi statik olarak yüklememeli.`);
-      if (target?.startsWith(folder)) pending.push(target);
+      assert.notEqual(target, workspace, `${file} düzenleme çalışma alanını statik olarak yüklememeli.`);
+      if (target?.startsWith('src/') && /\.m?jsx?$/u.test(target)) pending.push(target);
     }
   }
   assert.ok(visited.has(`${folder}StudioConfigure.jsx`));

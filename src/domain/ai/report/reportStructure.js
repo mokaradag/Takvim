@@ -211,7 +211,7 @@ export function normalizeReportSectionHeadingOverride(raw, fallback) {
   const normalized = normalizeReportSectionHeading(raw);
   if (!normalized.ok) return normalized;
   const value = normalized.value?.replace(/\s+/gu, ' ') ?? null;
-  return { ok: true, value: value && value !== fallback ? value : null };
+  return { ok: true, value: value && value !== fallback?.normalize('NFC').replace(/\s+/gu, ' ').trim() ? value : null };
 }
 
 export function normalizeReportSectionPurpose(raw) {

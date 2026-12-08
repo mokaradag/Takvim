@@ -1066,4 +1066,4 @@ li > .ers-claim-flag::before { left: -30px; }
 @media (prefers-reduced-motion: reduce) {
   .ers-root *, .ers-modal, .ers-modal * { animation: none !important; transition: none !important; }
 }
-body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motion .ers-modal * { animation: none !important; transition: none !important; }
+body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motion .ers-modal *, body.reduce-motion .ers-issue-card { animation: none !important; transition: none !important; }

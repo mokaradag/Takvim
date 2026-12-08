@@ -120,12 +120,21 @@ export function HeptagonMotion({ phase = 0 }) {
   </div>;
 }
 
+export function claimIssueSection(issue) {
+  return issue.guncelBolum === undefined ? issue.bolum : issue.guncelBolum;
+}
+
+export function claimIssueHighlight(issue, text, savedText = text) {
+  return (issue.guncelTespit ?? (issue.paragraf === 'one_cikan_tespit'))
+    && issue.durum !== 'duzenlendi' && text === savedText;
+}
+
 /** Kaydedilen konumları, canlı belgeyle karşılaştırılacak işaretlere çevirir. */
 export function claimIssueFlags(issues, savedSection) {
   if (!issues?.length) return [];
   const texts = (savedSection?.bloklar ?? []).map((block) => richTextBlockText(block).normalize('NFC'));
   return issues.flatMap((issue) => {
-    if (issue.durum === 'duzenlendi' || issue.paragraf === 'one_cikan_tespit') return [];
+    if (issue.durum === 'duzenlendi' || (issue.guncelTespit ?? (issue.paragraf === 'one_cikan_tespit'))) return [];
     const positions = issue.guncelParagraflar === undefined ? [issue.paragraf] : issue.guncelParagraflar ?? [];
     return positions.flatMap((paragraf) => {
       const metin = texts[paragraf - 1] ?? issue.paragrafMetni?.normalize('NFC');
@@ -138,7 +147,8 @@ export function claimIssueFlags(issues, savedSection) {
 }
 
 export function claimEvidenceCandidates(issues, included, evidenceById) {
-  const ids = new Set(issues.flatMap((issue) => issue.durum === 'duzenlendi' ? [] : issue.kanitAdaylari ?? []));
+  const ids = new Set(issues.flatMap((issue) => issue.durum === 'duzenlendi' || claimIssueSection(issue) !== issue.bolum
+    ? [] : issue.kanitAdaylari ?? []));
   return [...ids].filter((id) => !included.includes(id)).map((id) => evidenceById.get(id)).filter(Boolean);
 }
 
@@ -150,12 +160,19 @@ const keptAt = (issue) => (issue.durum === 'korundu' && issue.korunmaAni ? ` · 
 
 /** İşaretin karar düğmesi: açık kayıtta "İnceledim, kalsın", korunan kayıtta "Kararı geri al"; salt okunurda yok. */
 function IssueDecisionButton({ issue, readOnly, saved, onKeep, primary = false }) {
+  const [waiting, setWaiting] = useState(false);
   if (readOnly || issue.durum === 'duzenlendi') return null;
-  if (issue.durum === 'korundu') {
-    return <button type="button" className="btn sm ghost" disabled={!saved} onClick={() => onKeep(issue.kimlik, false)}>Kararı geri al</button>;
-  }
-  return <button type="button" className={`btn sm${primary ? ' primary' : ''}`} disabled={!saved}
-    title={saved ? undefined : 'Önce bekleyen düzenleme kaydedilmeli.'} onClick={() => onKeep(issue.kimlik, true)}>İnceledim, kalsın</button>;
+  const kept = issue.durum === 'korundu';
+  const decide = async () => {
+    setWaiting(true);
+    try {
+      await onKeep(issue.kimlik, !kept);
+    } finally {
+      setWaiting(false);
+    }
+  };
+  return <button type="button" className={`btn sm${kept ? ' ghost' : primary ? ' primary' : ''}`} disabled={!saved || waiting}
+    title={saved ? undefined : 'Önce bekleyen düzenleme kaydedilmeli.'} onClick={decide}>{kept ? 'Kararı geri al' : 'İnceledim, kalsın'}</button>;
 }
 
 /**
@@ -179,7 +196,7 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
           {issue.alinti && <p className="ers-claim-issue-quote"><span>Modelin işaret ettiği ifade:</span> “{issue.alinti}”</p>}
           <div className="ers-claim-issue-actions">
             <span className="ers-claim-issue-state">{ISSUE_STATE_LABELS[issue.durum]}{keptAt(issue)}</span>
-            {onShow && issue.bolum && issue.durum !== 'duzenlendi' && <button type="button" className="btn sm ghost" onClick={(event) => onShow(issue, event.currentTarget)}>Metinde göster</button>}
+            {onShow && claimIssueSection(issue) && issue.durum !== 'duzenlendi' && <button type="button" className="btn sm ghost" onClick={(event) => onShow(issue, event.currentTarget)}>Metinde göster</button>}
             <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} />
           </div>
         </div>
@@ -189,11 +206,13 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
 }
 
 /** Kararı bekleyen işaret için yöneticinin yapabilecekleri. */
-function IssueCardGuide() {
+function IssueCardGuide({ issue }) {
   return <div className="ers-issue-card-guide">
     <span>Ne yapabilirsiniz?</span>
     <ul>
-      <li><strong>Düzeltin:</strong> ifadeyi değiştirdiğinizde işaret kendiliğinden kapanır.</li>
+      {issue.alinti && (issue.guncelTespit ?? (issue.guncelParagraflar === undefined ? issue.paragraf != null : Boolean(issue.guncelParagraflar?.length)))
+        ? <li><strong>Düzeltin:</strong> ifadeyi değiştirdiğinizde işaret kendiliğinden kapanır.</li>
+        : <li>Bu işaret için açık inceleme kararı gerekir.</li>}
       <li><strong>Doğrulayın:</strong> kanıtla karşılaştırın; doğruysa “İnceledim, kalsın” deyin.</li>
     </ul>
   </div>;
@@ -203,11 +222,11 @@ function IssueCardGuide() {
  * İşaretli ifadenin zengin açıklama kartı: neden işaretlendiği, modelin alıntısı, yöneticinin yapabilecekleri ve karar
  * düğmeleri. Kart yalnızca Stüdyoda görünür; içeriği sunucunun sabit açıklamasıdır.
  */
-export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEvidence = null, onClose, cardId, style, arrow, above, cardRef, onPointerEnter, onPointerLeave }) {
+export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEvidence = null, onClose, cardId, style, arrow, above, cardRef, onPointerEnter, onPointerLeave, onKeyDown }) {
   const kept = issue.durum === 'korundu';
   const titleId = `${cardId}-baslik`;
   return <div ref={cardRef} id={cardId} className={`rich-tip ers-issue-card is-${issue.durum}${above ? ' is-above' : ''}`} role="dialog" aria-modal="false"
-    aria-labelledby={titleId} tabIndex={-1} style={style} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+    aria-labelledby={titleId} tabIndex={-1} style={style} onKeyDown={onKeyDown} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
     <span className="ers-issue-card-arrow" style={{ left: arrow }} aria-hidden="true" />
     <div className="rich-tip-head">
       <span className="rich-tip-icon">{kept ? <Icons.Check size={14} aria-hidden="true" /> : <Icons.Alert size={14} aria-hidden="true" />}</span>
@@ -222,9 +241,9 @@ export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEviden
         <blockquote>{issue.alinti}</blockquote>
       </figure>}
       {kept ? <p className="ers-issue-card-decision"><Icons.Shield size={12} aria-hidden="true" /> Yönetici kararı{keptAt(issue)}. İfade olduğu gibi raporda kalır.</p>
-        : <IssueCardGuide />}
+        : <IssueCardGuide issue={issue} />}
       {(onEvidence || !readOnly) && <div className="ers-issue-card-actions">
-        {onEvidence && issue.bolum && <button type="button" className="btn sm ghost" onClick={() => onEvidence(issue)}>
+        {onEvidence && claimIssueSection(issue) && <button type="button" className="btn sm ghost" onClick={() => onEvidence(issue)}>
           <Icons.Search size={12} aria-hidden="true" /> Bölüm kanıtları</button>}
         <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} primary />
       </div>}
@@ -258,16 +277,16 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     clearTimeout(pendingShow.current?.timer);
     pendingShow.current = null;
   }, []);
-  const show = useCallback((id, via, delay, trigger = document.activeElement) => {
+  const show = useCallback((id, via, delay, trigger = document.activeElement, anchor = null) => {
     clearTimeout(hideTimer.current);
-    if (pendingShow.current?.id === id && pendingShow.current.via === via) return;
+    if (pendingShow.current?.id === id && pendingShow.current.via === via && pendingShow.current.anchor === anchor) return;
     cancelShow();
     const open = () => {
       pendingShow.current = null;
-      setState({ id, via, trigger });
+      setState({ id, via, trigger, anchor });
     };
     if (delay <= 0) open();
-    else pendingShow.current = { id, via, timer: setTimeout(open, delay) };
+    else pendingShow.current = { id, via, anchor, timer: setTimeout(open, delay) };
   }, [cancelShow]);
   const hide = useCallback((delay = 0) => {
     cancelShow();
@@ -277,13 +296,13 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
   }, [cancelShow]);
   const dismiss = useCallback(() => {
     const current = stateRef.current;
-    if (!current) return;
-    dismissed.current = current.id;
-    if (cardRef.current?.contains(document.activeElement) && current.trigger?.isConnected) {
+    if (!current) { cancelShow(); return; }
+    dismissed.current = { id: current.id, via: current.via };
+    if (current.trigger?.isConnected && (cardRef.current?.contains(document.activeElement) || (current.via === 'liste' && document.activeElement === document.body))) {
       current.trigger.focus({ preventScroll: true });
     }
     hide();
-  }, [hide]);
+  }, [cancelShow, hide]);
 
   useEffect(() => {
     if (!controlRef) return undefined;
@@ -294,7 +313,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
         if (!anchor) return false;
         dismissed.current = null;
         anchor.scrollIntoView?.({ block: 'center', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-        show(id, 'liste', 0, trigger);
+        show(id, 'liste', 0, trigger, anchor);
         return true;
       }
     };
@@ -307,21 +326,24 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     const targetOf = (node) => {
       const element = node?.nodeType === 3 ? node.parentElement : node;
       const target = element?.closest?.(ISSUE_TARGET);
-      return target && scope.contains(target) ? target : null;
+      if (!target || !scope.contains(target)) return null;
+      const open = target.closest(`.ers-claim-phrase.is-acik${ISSUE_TARGET}`);
+      return open && open.textContent === target.textContent ? open : target;
     };
     const over = (event) => {
       const target = targetOf(event.target);
       if (!target || event.pointerType === 'touch' || cardRef.current?.contains(document.activeElement)) return;
       const id = target.dataset.ersSorunHedef;
-      if (dismissed.current === id) return;
-      if (stateRef.current?.id === id) { clearTimeout(hideTimer.current); return; }
-      show(id, 'imlec', 180);
+      if (dismissed.current?.id === id && dismissed.current.via === 'imlec') return;
+      if (stateRef.current?.anchor === target) { clearTimeout(hideTimer.current); return; }
+      show(id, 'imlec', 180, document.activeElement, target);
     };
     const out = (event) => {
       const target = targetOf(event.target);
       if (!target || event.pointerType === 'touch' || target.contains(event.relatedTarget) || cardRef.current?.contains(event.relatedTarget)
           || cardRef.current?.contains(document.activeElement)) return;
-      if (dismissed.current === target.dataset.ersSorunHedef) dismissed.current = null;
+      if (dismissed.current?.id === target.dataset.ersSorunHedef) dismissed.current = null;
+      if (pendingShow.current?.anchor === target) cancelShow();
       if (!stateRef.current || stateRef.current.via === 'imlec') hide(220);
     };
     const selection = () => {
@@ -330,18 +352,21 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
       const id = target?.dataset.ersSorunHedef;
       if (pendingShow.current?.via === 'secim' && pendingShow.current.id !== id) cancelShow();
       if (target) {
-        if (dismissed.current !== id && stateRef.current?.id !== id && !cardRef.current?.contains(document.activeElement)) show(id, 'secim', 320);
+        if (dismissed.current?.id !== id && stateRef.current?.anchor !== target && !cardRef.current?.contains(document.activeElement)) show(id, 'secim', 320, document.activeElement, target);
         return;
       }
       if (scope.contains(current?.anchorNode ?? null)) dismissed.current = null;
       if (stateRef.current?.via === 'secim' && !cardRef.current?.contains(document.activeElement)) setState(null);
     };
     const key = (event) => {
-      if (event.key !== 'Escape' || !stateRef.current) return;
+      if (event.key !== 'Escape' || (!stateRef.current && !pendingShow.current)) return;
       dismiss();
     };
     const touch = (event) => {
-      if (event.pointerType === 'touch' && stateRef.current && !cardRef.current?.contains(event.target)) hide();
+      if (event.pointerType === 'touch' && !cardRef.current?.contains(event.target)) {
+        dismissed.current = null;
+        hide();
+      }
     };
     scope.addEventListener('pointerover', over);
     scope.addEventListener('pointerout', out);
@@ -361,25 +386,30 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
 
   const place = useCallback(() => {
     const current = stateRef.current;
-    const anchor = current ? findAnchor(current.id) : null;
+    const anchor = current?.anchor?.isConnected ? current.anchor : current ? findAnchor(current.id) : null;
     const card = cardRef.current;
     if (!current) return;
     if (!anchor) { setState(null); return; }
     if (!card) return;
     const zoom = appZoom();
-    // Birden çok satıra yayılan ifadede kart, imlecin bulunduğu ilk satırın altına yerleşir.
-    const rect = anchor.getClientRects?.()[0] ?? anchor.getBoundingClientRect();
+    // Çok satırlı ifadede kart, metnin bütün satırlarının dışında kalır.
+    const rect = anchor.getBoundingClientRect();
     const width = card.offsetWidth;
     const height = card.offsetHeight;
     const viewportW = window.innerWidth / zoom;
     const viewportH = window.innerHeight / zoom;
     const anchorLeft = rect.left / zoom;
     const below = rect.bottom / zoom + 10;
-    const aboveTop = rect.top / zoom - 10 - height;
-    const above = below + height > viewportH - 8 && aboveTop >= 8;
+    const aboveEdge = rect.top / zoom - 10;
+    const roomBelow = viewportH - 8 - below;
+    const roomAbove = aboveEdge - 8;
+    const above = height > roomBelow && roomAbove > roomBelow;
+    const maxHeight = Math.min(viewportH - 16, Math.max(48, above ? roomAbove : roomBelow));
+    const top = above ? aboveEdge - Math.min(height, maxHeight) : below;
     const left = Math.min(Math.max(8, anchorLeft - 16), Math.max(8, viewportW - width - 8));
     setPlacement({
-      top: Math.max(8, Math.min(above ? aboveTop : below, viewportH - height - 8)),
+      top: Math.max(8, Math.min(top, viewportH - Math.min(height, maxHeight) - 8)),
+      maxHeight,
       left,
       above,
       arrow: Math.min(Math.max(14, anchorLeft + Math.min(rect.width / zoom / 2, 28) - left), width - 14)
@@ -410,7 +440,15 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
   return ReactDOM.createPortal(<ClaimIssueCard issue={issue} total={total} readOnly={readOnly} saved={saved} cardId={`${idPrefix}-${issue.kimlik}`}
     onKeep={onKeep} onEvidence={onEvidence ? (item) => { hide(); onEvidence(item); } : null} onClose={dismiss} cardRef={cardRef}
     above={placement?.above} arrow={placement?.arrow}
-    style={{ top: placement?.top ?? 0, left: placement?.left ?? 0, visibility: placement ? 'visible' : 'hidden' }}
+    style={{ top: placement?.top ?? 0, left: placement?.left ?? 0, maxHeight: placement?.maxHeight, visibility: placement ? 'visible' : 'hidden' }}
+    onKeyDown={(event) => {
+      if (event.key !== 'Tab' || state?.via !== 'liste' || !state.trigger?.isConnected) return;
+      const buttons = [...cardRef.current.querySelectorAll('button:not(:disabled)')];
+      const active = document.activeElement;
+      if (event.shiftKey ? active !== cardRef.current && active !== buttons[0] : active !== buttons.at(-1)) return;
+      state.trigger.focus({ preventScroll: true });
+      hide();
+    }}
     onPointerEnter={() => clearTimeout(hideTimer.current)}
     onPointerLeave={(event) => {
       if (state?.via === 'imlec' && !findAnchor(issue.kimlik)?.contains(event.relatedTarget)
@@ -447,7 +485,7 @@ function flaggedRuns(runs, ranges) {
   for (let position = 1; position < cuts.length; position += 1) {
     const from = cuts[position - 1];
     const to = cuts[position];
-    const covering = ranges.filter((range) => range.from <= from && range.to >= to).sort((a, b) => (a.to - a.from) - (b.to - b.from));
+    const covering = ranges.filter((range) => range.from <= from && range.to >= to).sort((a, b) => (b.to - b.from) - (a.to - a.from) || Number(a.flag.durum === 'acik') - Number(b.flag.durum === 'acik'));
     let node = <Runs runs={sliceRuns(runs, from, to)} />;
     for (const { flag } of covering) node = <span className={`ers-claim-phrase is-${flag.durum}`} {...flagTarget(flag)}>{node}</span>;
     parts.push(<React.Fragment key={from}>{node}</React.Fragment>);

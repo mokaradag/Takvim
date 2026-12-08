@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
 import { formatApprovalTime, revealStudioElement, sectionNumber, studioPendingSections } from './studioModel.js';
-import { claimEvidenceCandidates, claimIssueFlags, ClaimIssueHover, ClaimIssueList, ClaimSummary, ClaimTextBlock, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
+import { claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, ClaimTextBlock, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
 /**
  * İncele ve Onayla aşaması. "İncelendi" yöneticinin gerekli insan incelemesini yaptığı anlamına gelir; Bilgin'in her
@@ -11,7 +11,7 @@ import { claimEvidenceCandidates, claimIssueFlags, ClaimIssueHover, ClaimIssueLi
  * son onay ayrı ayrı gösterilir. Onay sunucuda güncel sürüme ve kanıt kesitine bağlanır.
  */
 
-export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed, onApprove, onKeepIssue = null, onEdit }) {
+export function StudioReview({ active = true, draft, doc, readOnly, invalid = null, onReviewed, onApprove, onKeepIssue = null, onEdit }) {
   const sections = doc.bolumler;
   const metaById = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const originalById = useMemo(() => new Map(draft.ozgun.bolumler.map((section) => [section.kimlik, section])), [draft.ozgun]);
@@ -39,9 +39,9 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const issues = useMemo(() => draft.sorunluIddialar ?? [], [draft.sorunluIddialar]);
   const openIssues = issues.filter((issue) => issue.durum === 'acik');
   const issuesResolved = !invalid && openIssues.length === 0;
-  const sectionIssues = (id) => issues.filter((issue) => issue.bolum === id);
+  const sectionIssues = (id) => issues.filter((issue) => claimIssueSection(issue) === id);
   // Bölümü olmayan ya da incelenecek bölümler arasında yer almayan (ör. metni boşaltılan) kayıtlar rapor düzeyinde listelenir.
-  const reportIssues = issues.filter((issue) => !issue.bolum || !reviewable.some((item) => item.kimlik === issue.bolum));
+  const reportIssues = issues.filter((issue) => !reviewable.some((item) => item.kimlik === claimIssueSection(issue)));
   const reviewTextRef = useRef(null);
   const evidenceToggleRef = useRef(null);
   const issueCardRef = useRef(null);
@@ -252,7 +252,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
         </>}
       </aside>
     </div>
-    {section && !comparing && sectionIssues(section.kimlik).length > 0 && <ClaimIssueHover scopeRef={reviewTextRef} issues={sectionIssues(section.kimlik)} total={issues.length}
+    {active && section && !comparing && sectionIssues(section.kimlik).length > 0 && <ClaimIssueHover scopeRef={reviewTextRef} issues={sectionIssues(section.kimlik)} total={issues.length}
       readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved} onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
       onEvidence={() => {
         setShowEvidence(true);
@@ -269,6 +269,6 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
  * taşır; aynı tespiti gösteren her kayıt kendi kapsayıcısıyla ayrı hedef olur.
  */
 function ReviewHighlight({ text, issues }) {
-  const flagged = issues.filter((issue) => issue.paragraf === 'one_cikan_tespit' && issue.durum !== 'duzenlendi');
+  const flagged = issues.filter((issue) => claimIssueHighlight(issue, text));
   return <ClaimTextBlock className="ers-review-highlight" runs={[{ metin: text }]} flags={flagged} label={<><strong>Öne Çıkan Tespit:</strong> </>} />;
 }

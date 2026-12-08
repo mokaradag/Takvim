@@ -2049,12 +2049,6 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar) {
 /** S1 · Akıllı oluşturma ve kapsam türünden öneri; faaliyet odaklı başlık tuvalde ve Word belgesinde. */
 export async function raporYapisiAkilliOneri(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
-    const seceneklerAdresi = new URL('api/mergen-rota/ai/reports/executive/options', url).href;
-    const yanit = await page.evaluate(async (adres) => {
-      const sonuc = await fetch(adres, { method: 'POST' });
-      return { durum: sonuc.status, izin: sonuc.headers.get('Allow') };
-    }, seceneklerAdresi);
-    assert.deepEqual(yanit, { durum: 405, izin: 'GET' }, 'Seçenekler ucu yalnızca GET kabul etmeli.');
     const kart = yapiKarti(page);
     const oneri = kart.locator('label.ers-option-card').filter({ has: page.getByText('Önerilen', { exact: true }) });
     assert.equal(await oneri.count(), 1, 'Tek yaklaşım önerilmeli.');
@@ -2110,6 +2104,7 @@ export async function raporYapisiOzelBolumler(page, { url, cikti, senaryo }) {
     const konum = (metin) => basliklar.findIndex((baslik) => baslik.includes(metin));
     assert.ok(konum('İnsan Kaynakları Faaliyetleri') >= 0, `Yeniden adlandırılan başlık tuvalde olmalı: ${basliklar.join(' | ')}`);
     assert.ok(konum('Teknik Destek Faaliyetleri') > konum('İnsan Kaynakları Faaliyetleri'), 'Özel bölüm faaliyetlerden sonra gelmeli.');
+    assert.ok(konum('Önümüzdeki Dönem Öncelikleri') > konum('Teknik Destek Faaliyetleri'), 'Üretim, özel bölümü önceliklerin önünde tutmalı.');
     assert.ok(konum('Genel Sonuç ve Değerlendirme') > konum('Teknik Destek Faaliyetleri'), 'Genel sonuç son anlatı bölümü kalmalı.');
     await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar);
   });
@@ -2550,9 +2545,13 @@ export async function raporYapisiKlavye(page, { url, senaryo }) {
     await kart.locator('label.ers-segment.is-active').filter({ hasText: 'Özelleştirilmiş' }).waitFor();
     const yukari = kart.getByRole('button', { name: 'Önümüzdeki Dönem Öncelikleri bölümünü yukarı taşı' });
     await tabIleOdaklan(page, yukari);
-    for (let adim = 0; adim < 3; adim++) await page.keyboard.press('Enter');
+    for (let adim = 0; adim < 2; adim++) await page.keyboard.press('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
     const ikinciSatir = kart.locator('.ers-structure-row').nth(1);
     await ikinciSatir.getByText('Varsayılan: Önümüzdeki Dönem Öncelikleri', { exact: true }).waitFor();
+    await kart.getByRole('status').filter({ hasText: /2\. sıraya taşındı/u }).waitFor();
     const aktif = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
     assert.equal(aktif, 'Önümüzdeki Dönem Öncelikleri bölümünü aşağı taşı', 'Kenara gelince odak aşağı taşı düğmesine geçmeli.');
     const odak = kart.locator(':focus-visible');

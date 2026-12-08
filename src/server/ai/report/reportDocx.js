@@ -436,8 +436,9 @@ function requirePlanAndDraft(plan, draft, style, pkg) {
       const key = typeof section?.baslik === 'string' ? reportHeadingKey(section.baslik) : '';
       const declared = styleSections.get(section?.kimlik);
       const styleHeading = personScope && declared?.baslik_kisi ? declared.baslik_kisi : declared?.baslik;
-      const overLimit = section?.baslik !== styleHeading && key && Array.from(section.baslik).length > REPORT_STRUCTURE_LIMITS.maxHeadingChars;
-      if (!roleValid || !key || overLimit || LINE_BREAK.test(section.baslik)
+      const invalidOverride = section?.baslik !== styleHeading && key
+        && (Array.from(section.baslik).length > REPORT_STRUCTURE_LIMITS.maxHeadingChars || LINE_BREAK.test(section.baslik));
+      if (!roleValid || !key || invalidOverride
         || headings.has(key) || typeof section.zorunlu !== 'boolean' || (custom && !section.zorunlu)) {
         fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'plan_bolumu');
       }
@@ -653,17 +654,22 @@ function paragraphProperties(xml) {
 }
 
 const CUSTOM_SECTION_PARAGRAPH_FORMATS = new Set([
-  'w:pStyle', 'w:keepNext', 'w:keepLines', 'w:widowControl', 'w:pBdr', 'w:shd', 'w:tabs',
-  'w:spacing', 'w:ind', 'w:contextualSpacing', 'w:jc', 'w:textAlignment'
+  'pStyle', 'keepNext', 'keepLines', 'widowControl', 'pBdr', 'shd', 'tabs',
+  'spacing', 'ind', 'contextualSpacing', 'jc', 'textAlignment'
 ]);
 
 // Özel bölüm yeni bir paragraftır. Kapanıştan biçim alınır; öznitelikler, alanlar ve bölüm ayarları taşınmaz.
-function customSectionParagraphProperties(templateBlock) {
+function customSectionParagraphProperties(templateBlock, documentNamespaces) {
   const declaredNamespaces = new Map();
   const properties = wordChildren(templateBlock, declaredNamespaces).find(({ name }) => name === 'w:pPr');
   if (!properties) return '';
   const pPr = elementXml(templateBlock, properties);
-  const formatting = wordChildren(pPr, declaredNamespaces).filter(({ name }) => CUSTOM_SECTION_PARAGRAPH_FORMATS.has(name));
+  const formatting = wordChildren(pPr, declaredNamespaces).filter(({ name, attributes }) => {
+    const colon = name.indexOf(':');
+    const namespace = colon < 0 ? 'xmlns' : `xmlns:${name.slice(0, colon)}`;
+    const uri = attributes[namespace] ?? declaredNamespaces.get(namespace) ?? documentNamespaces.get(namespace);
+    return uri === WORD_NS && CUSTOM_SECTION_PARAGRAPH_FORMATS.has(name.slice(colon + 1));
+  });
   if (!formatting.length) return '';
   const namespaces = [...declaredNamespaces].map(([name, uri]) => ` ${name}="${xmlText(uri)}"`).join('');
   return `<w:pPr${namespaces}>${formatting.map((element) => elementXml(pPr, element)).join('')}</w:pPr>`;
@@ -2009,14 +2015,14 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     const hasCustom = plan.bolumler.some((section) => REPORT_CUSTOM_SECTION_ID.test(section.kimlik));
     const customBody = hasCustom ? closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC') : null;
     if (hasCustom && !customBody) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
-    const customHeadingProperties = hasCustom ? customSectionParagraphProperties(closing.heading) : '';
-    const customBodyParagraph = hasCustom ? `<w:p>${customSectionParagraphProperties(customBody)}${textRun('{{GENEL_SONUC}}')}</w:p>` : null;
-    const first = grouped.findIndex((group) => narrativeIds.has(group.id));
-    const last = grouped.findLastIndex((group) => narrativeIds.has(group.id));
+    const documentNamespaces = new Map();
+    if (hasCustom) wordChildren(documentXml, documentNamespaces);
+    const customHeadingProperties = hasCustom ? customSectionParagraphProperties(closing.heading, documentNamespaces) : '';
+    const customBodyParagraph = hasCustom ? `<w:p>${customSectionParagraphProperties(customBody, documentNamespaces)}${textRun('{{GENEL_SONUC}}')}</w:p>` : null;
     const middle = plan.bolumler.map((section) => (REPORT_CUSTOM_SECTION_ID.test(section.kimlik)
       ? { id: section.kimlik, heading: `<w:p>${customHeadingProperties}${textRun(section.baslik)}</w:p>`, blocks: [customBodyParagraph], ozel: true }
       : byId.get(section.kimlik)));
-    sequence = [...grouped.slice(0, first), ...middle, ...grouped.slice(last + 1)];
+    sequence = [byId.get('kapak'), ...middle, ...['kaynak_ve_yontem', 'ekler', 'bolum_ayarlari'].map((id) => byId.get(id))];
   }
 
   for (const group of sequence) {
@@ -2207,7 +2213,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const stylesXml = applyCoverStyleColours(textPart('word/styles.xml'), variant, style);
   const logoStatus = { kapak: coverLogo ? 'var' : 'yok', ustBilgi: headerLogo ? 'var' : 'yok' };
   const properties = [
-    ...Object.entries(style.sablon.belge_ozellikleri),
+    ...Object.entries(style.sablon.belge_ozellikleri).filter(([name]) => !options.yapi || name.toLowerCase() !== 'bilginraporyapisi'),
     ['BilginYazimSozlesmesiSurumu', REPORT_WRITING_CONTRACT],
     ['BilginKanitPaketiSemaSurumu', pkg.sema],
     ['BilginYazarModeli', writerModel ?? 'bildirilmedi'],

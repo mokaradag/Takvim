@@ -55,6 +55,12 @@ test('HTTP sınırı: bütün Stüdyo uçları (GET dahil) başka kaynaktan gele
   });
 });
 
+test('Seçenekler ucu yalnızca okuma işleyicisini tanımlar', async () => {
+  const options = await import('../src/app/api/mergen-rota/ai/reports/executive/options/route.js');
+  const methods = ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE'];
+  assert.deepEqual(methods.filter((method) => typeof options[method] === 'function'), ['GET']);
+});
+
 test('HTTP sınırı: özellik bayrağı kapalıyken seçenekler kapalı durum bildirir ve üretim model çağırmadan reddedilir', async (t) => {
   const log = t.mock.method(console, 'error', () => {});
   await withStudioStack({}, async ({ gateway }) => {

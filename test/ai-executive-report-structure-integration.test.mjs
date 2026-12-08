@@ -159,7 +159,7 @@ async function exportDocument(deps, view) {
   const entries = readZipEntries(result.buffer);
   const xml = entries.get('word/document.xml').toString('utf8');
   const customXml = entries.get('docProps/custom.xml').toString('utf8');
-  return { entries, xml, customXml, props: readDocxStringProperties(customXml), paragraphs: paragraphTexts(xml), status };
+  return { buffer: result.buffer, entries, xml, customXml, props: readDocxStringProperties(customXml), paragraphs: paragraphTexts(xml), status };
 }
 
 function assertInOrder(paragraphs, headings) {
@@ -190,10 +190,10 @@ test('yapı-01 bugünkü yapı: yapı yok, akıllı varsayılan ve kurumsal sır
       const exported = await exportDocument(deps, view);
       assert.equal(exported.props.has('BilginRaporYapisi'), false);
       assert.doesNotMatch(exported.xml, /raporlama yaklaşımıyla|yönetici tarafından belirlen/u);
-      documents.push(exported.xml);
+      documents.push(exported.buffer);
     }
-    assert.equal(documents[1], documents[0]);
-    assert.equal(documents[2], documents[0]);
+    assert.deepEqual(documents[1], documents[0]);
+    assert.deepEqual(documents[2], documents[0]);
   });
 });
 
@@ -794,7 +794,7 @@ test('özel Word bölümü biçimi korur ve kapanışa özgü alanları, kimlikl
   const pageBreak = wordElement('pageBreakBefore');
   const numbering = wordElement('numPr');
   numbering.append(wordElement('numId', { val: '0' }));
-  const alignment = wordElement('jc');
+  const alignment = closing.ownerDocument.createElementNS(properties.namespaceURI, 'bicim:jc');
   closing.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:bicim', properties.namespaceURI);
   alignment.setAttributeNS(properties.namespaceURI, 'bicim:val', 'left');
   properties.append(pageBreak, numbering, alignment);
@@ -821,7 +821,7 @@ test('özel Word bölümü biçimi korur ve kapanışa özgü alanları, kimlikl
   closingBodyProperties.append(pageBreak.cloneNode(), sectionSettings);
   const templateXml = serializeDocxXml(closing.ownerDocument);
   assert.match(templateXml, /q:paraId="18AA1234"/u);
-  assert.match(templateXml, /<w:jc bicim:val="left"/u);
+  assert.match(templateXml, /<bicim:jc bicim:val="left"/u);
   entries.set(documentPart, Buffer.from(templateXml));
   const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
   const modified = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
@@ -1001,7 +1001,7 @@ test('uzun kurumsal ve kişiye özgü başlıklar kompozisyon ile Word çıktıs
   const opening = style.yapi.bolumler.find(({ kimlik }) => kimlik === 'yonetici_degerlendirmesi');
   const previous = opening.baslik;
   opening.baslik = 'Kurumsal yönetici değerlendirmesi ve sonuçların dönemsel olarak ele alınması '.repeat(2).trim();
-  const personHeading = 'Kişisel Dönem Gelişmeleri';
+  const personHeading = 'Kişisel\nDönem Gelişmeleri';
   style.yapi.bolumler.find(({ kimlik }) => kimlik === 'one_cikan_gelismeler').baslik_kisi = personHeading;
   const entries = readZipEntries(assets.template);
   const documentPart = 'word/document.xml';
@@ -1025,6 +1025,44 @@ test('uzun kurumsal ve kişiye özgü başlıklar kompozisyon ile Word çıktıs
     assertInOrder(exported.paragraphs, [opening.baslik, personHeading]);
     const invalid = configWith({ kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'F'.repeat(101) }) }, scope);
     await rejects(generate(options, invalid), 'STUDIO_INVALID_CONFIG');
+  });
+});
+
+test('Word, kurumsal şablon sırası ve yapı özelliği çakıştığında yöntem notunu korur', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const assets = await loadStudioAssets();
+  const style = structuredClone(assets.style);
+  const sections = style.yapi.bolumler;
+  const noteIndex = sections.findIndex(({ kimlik }) => kimlik === 'kaynak_ve_yontem');
+  const [note] = sections.splice(noteIndex, 1);
+  sections.splice(sections.findIndex(({ kimlik }) => kimlik === 'genel_sonuc'), 0, note);
+  style.sablon.belge_ozellikleri.bilginraporyapisi = 'Kurumsal değer';
+  const entries = readZipEntries(assets.template);
+  const documentPart = 'word/document.xml';
+  const customPart = 'docProps/custom.xml';
+  const doc = parseDocxXml(entries.get(documentPart).toString('utf8'), documentPart);
+  const paragraphs = all(doc, 'w:p');
+  const closing = paragraphs.find((p) => all(p, 'w:t').map((run) => run.textContent).join('') === 'Genel Sonuç ve Değerlendirme');
+  const method = paragraphs.find((p) => attr(child(child(p, 'w:pPr'), 'w:pStyle')) === 'BilginKaynakNotu');
+  closing.before(method);
+  entries.set(documentPart, Buffer.from(serializeDocxXml(doc)));
+  const properties = entries.get(customPart).toString('utf8');
+  entries.set(customPart, Buffer.from(properties.replace('</Properties>',
+    '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="24" name="bilginraporyapisi"><vt:lpwstr>Kurumsal değer</vt:lpwstr></property></Properties>')));
+  const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+  const modified = { ...assets, template, style, ...validateExecutiveReportTemplate(template, style) };
+  await withSourceStack({}, async ({ deps }) => {
+    const context = { ...deps, loadAssets: async () => modified };
+    const legacy = await exportDocument(context, await generate(context, configWith()));
+    assert.equal(legacy.props.get('bilginraporyapisi'), 'Kurumsal değer');
+    const structured = await exportDocument(context, await generate(context, configWith({ yaklasim: 'faaliyet' })));
+    assert.match(structured.props.get('BilginRaporYapisi'), /^surum=rapor-yapisi-1;/u);
+    assert.equal(structured.props.has('bilginraporyapisi'), false);
+    const closingIndex = structured.paragraphs.indexOf('Genel Sonuç ve Değerlendirme');
+    assert.ok(closingIndex >= 0);
+    const methodIndex = structured.paragraphs.findIndex((text) => text.includes('Kaynak ve Yöntem Notu'));
+    assert.ok(methodIndex > closingIndex);
   });
 });
 

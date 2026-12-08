@@ -501,7 +501,8 @@ test('gezinmeden dönen kaynak kararı oluşturma isteğinde yöneticinin seçti
     const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
     const kapsam = (id) => ({ tur: 'proje', kimlikler: [id] });
     const initial = await generateStudioDraft({ deps, body: { yapilandirma: {
-      ...REPORT_CONFIG, istek: { ...REPORT_CONFIG.istek, kapsam: kapsam('PRJ-KUZEY') }
+      ...REPORT_CONFIG, istek: { ...REPORT_CONFIG.istek, kapsam: kapsam('PRJ-KUZEY'), rapor_turu: 'aylik', ayrinti: 'kisa' },
+      sunum: { ...REPORT_CONFIG.sunum, kapak: 'acik' }, kunye: { baslik: 'Dönem incelemesi' }
     } } });
     const taslak = { ...initial, kaynaklar: { oturum: TEST_SOURCE_SESSION, ekBilgi: false, belgeler: [{ kimlik: 'Y1' }] } };
     let sent;
@@ -528,6 +529,11 @@ test('gezinmeden dönen kaynak kararı oluşturma isteğinde yöneticinin seçti
     await studio.get('onGenerate').onGenerate();
     assert.deepEqual(sent.yapilandirma.istek.kapsam, kapsam('PRJ-MELTEM'));
     assert.equal(sourceDecision(sent.yapilandirma, 'Y1').karar, 'haric');
+    assert.deepEqual(sent.yapilandirma.istek.donem, initial.yapilandirma.istek.donem);
+    assert.equal(sent.yapilandirma.istek.rapor_turu, 'aylik');
+    assert.equal(sent.yapilandirma.istek.ayrinti, 'kisa');
+    assert.equal(sent.yapilandirma.sunum.kapak, 'acik');
+    assert.equal(sent.yapilandirma.kunye.baslik, 'Dönem incelemesi');
   });
 });
 
