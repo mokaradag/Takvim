@@ -136,13 +136,16 @@ test('aşama geçişi yapılandırmadan da kaydı bekler ve son gezinme seçimin
   });
 });
 
-test('açılamayan taslağın kurtarma kaydı yeni taslak açıldıktan sonra kullanılmaz', async (t) => {
+for (const [title, sourcesEnabled] of [
+  ['Ek kaynaklar kapalıyken açılamayan taslak yeni rapor üretimini engellemez', false],
+  ['Ek kaynaklar açıkken açılamayan taslak önceki kararlar için açık onay gerektirir', true]
+]) test(title, async (t) => {
   await withStudioStack({}, async ({ deps }) => {
     t.mock.method(Date, 'now', () => deps.now().getTime());
-    const options = await loadStudioOptions({ deps });
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => sourcesEnabled } });
     const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
     let failRead = false;
-    const studio = studioClient(t, 'yerine-gecen-taslak', async (url, init = {}) => {
+    const studio = studioClient(t, title, async (url, init = {}) => {
       if (url.endsWith('/options')) return Response.json(options);
       if (init.method === 'PATCH') return failureResponse('DATABASE_UNAVAILABLE', 503);
       if (url.endsWith('/drafts') && init.method === 'GET') return Response.json({ taslaklar: [{ kimlik: initial.kimlik }] });
@@ -163,10 +166,12 @@ test('açılamayan taslağın kurtarma kaydı yeni taslak açıldıktan sonra ku
     studio.remount();
     await setImmediate();
     assert.equal(studio.stage(), 'yapilandir');
-    await studio.get('onGenerate').onGenerate();
-    assert.equal(studio.stage(), 'yapilandir', 'Okunamayan taslağın kararları yok sayılarak üretim başlamamalı.');
     const freshReport = studio.find((node) => node.props?.children === 'Kayıtlı kararlar olmadan yeni rapor');
-    freshReport.props.onClick();
+    if (sourcesEnabled) {
+      await studio.get('onGenerate').onGenerate();
+      assert.equal(studio.stage(), 'yapilandir', 'Okunamayan taslağın kararları yok sayılarak üretim başlamamalı.');
+      freshReport.props.onClick();
+    } else assert.equal(freshReport, null);
     await studio.get('onGenerate').onGenerate();
     const newId = studio.get('onDocChange').draft.kimlik;
     assert.notEqual(newId, initial.kimlik);

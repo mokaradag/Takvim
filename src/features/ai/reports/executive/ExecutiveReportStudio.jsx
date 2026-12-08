@@ -953,11 +953,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
 
   const generate = useCallback(async (event) => {
     const check = preflightStudioConfig(config, { now: new Date(now), structureHeadings: options.data?.yapiBasliklari });
+    const sourcesOpen = options.data?.kaynaklar?.durum === 'acik';
     if (generationRef.current || preparingGeneration.current || discardRef.current || restoreRef.current
-      || resumePendingRef.current || resumeFailed.current) return;
+      || resumePendingRef.current || (sourcesOpen && resumeFailed.current)) return;
     const request = ++stageRequest.current;
     const selectionEpoch = sourceSelectionEpoch.current;
-    const sourcesOpen = options.data?.kaynaklar?.durum === 'acik';
     const origin = event?.currentTarget;
     const returnToConfiguration = () => {
       stageFocusOrigin.current = origin && origin.ownerDocument.activeElement === origin ? origin : null;
@@ -1516,6 +1516,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
 
   const applyPreset = useCallback((presetId) => changeConfig(applyStudioPreset(config, presetId), presetId), [changeConfig, config]);
 
+  const unverifiedSourcePlacement = Boolean(resumeFailure && options.data?.kaynaklar?.durum === 'acik');
   const draftConfig = draft?.yapilandirma;
   const submittedNote = submittedSourceNote.current?.draftId === draft?.kimlik ? submittedSourceNote.current?.note : null;
   const dirtyConfig = Boolean(draftConfig && (!sameStudioConfig(draftConfig, config, { now: new Date(now), structureHeadings: options.data?.yapiBasliklari })
@@ -1634,12 +1635,12 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     {resumeFailure && !draft && <Banner tone="uyari" title="Mevcut taslak açılamadı"
       action={{ label: 'Taslağı açmayı yeniden dene', onClick: () => setResumeAttempt((attempt) => attempt + 1) }}>
       {resumeFailure.message}{' '}
-      <button type="button" className="btn sm" disabled={resumePending} onClick={() => {
+      {unverifiedSourcePlacement && <button type="button" className="btn sm" disabled={resumePending} onClick={() => {
         if (resumePendingRef.current || !resumeFailed.current
           || !window.confirm('Kayıtlı taslağın kaynak yerleşimi kullanılmadan yeni rapor yapılandırılsın mı?')) return;
         resumeFailed.current = false;
         setResumeFailure(null);
-      }}>Kayıtlı kararlar olmadan yeni rapor</button>
+      }}>Kayıtlı kararlar olmadan yeni rapor</button>}
     </Banner>}
     {saveState.error && !conflict && !recheckingDraft && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
       action={{ label: 'Yeniden kaydet', onClick: flushSave }}>{saveState.error.message}</Banner>}
@@ -1669,7 +1670,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     <div className="ers-stage">
       {stage === 'yapilandir' && <StudioConfigure options={options.data} config={config} onChange={changeConfig}
         onPreset={applyPreset} onGenerate={generate} busy={withdrawing} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
-        sources={sources} placementSession={placementSession} placementScopePending={placementScopePending || resumePending || Boolean(resumeFailure)} loadingDraft={resumePending || Boolean(resumeFailure)} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
+        sources={sources} placementSession={placementSession} placementScopePending={placementScopePending || resumePending || unverifiedSourcePlacement} loadingDraft={resumePending || unverifiedSourcePlacement} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
         onResume={(event) => goTo('duzenle', event?.currentTarget)} />}
       {stage === 'olustur' && generation && <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} options={options.data} />}
       {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
