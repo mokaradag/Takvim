@@ -1,5 +1,6 @@
 import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
+import { normalizeReportClaimQuote, splitsReportClaimNumber } from './reportRichText.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
 import { REPORT_STRUCTURE_LIMITS } from './reportStructure.js';
@@ -293,13 +294,21 @@ function claimIssueLocation(claim, sections) {
   if (!isPlainObject(claim)) return { bolum: null, paragraf: null };
   const section = typeof claim.bolum === 'string' ? sections.get(claim.bolum) : null;
   const quote = displayableQuote(claim);
-  const normalized = quote ? normalizeForQuote(quote) : null;
-  const containsQuote = (block) => Boolean(block && normalized && normalizeForQuote(block.metin).includes(normalized));
+  const normalized = normalizeReportClaimQuote(quote);
+  const containsQuote = (block, inferred = true) => {
+    if (!block || !normalized) return false;
+    const text = normalizeReportClaimQuote(block.metin);
+    for (let start = text.indexOf(normalized); start !== -1; start = text.indexOf(normalized, start + 1)) {
+      if (!inferred || (!splitsReportClaimNumber(text.slice(Math.max(0, start - 4), start), normalized)
+        && !splitsReportClaimNumber(normalized, text.slice(start + normalized.length, start + normalized.length + 4)))) return true;
+    }
+    return false;
+  };
   if (section) {
     const target = claimTarget(section, claim.paragraf);
     if (!target) return { bolum: section.kimlik, paragraf: null };
-    if (normalized && !containsQuote(target) && [...sections.values()].some((candidate) => (
-      containsQuote(candidate.one_cikan_tespit) || candidate.paragraflar.some(containsQuote)
+    if (normalized && !containsQuote(target, false) && [...sections.values()].some((candidate) => (
+      containsQuote(candidate.one_cikan_tespit) || candidate.paragraflar.some((paragraph) => containsQuote(paragraph))
     ))) {
       return { bolum: section.kimlik, paragraf: null };
     }
@@ -340,6 +349,8 @@ export function reportClaimIssueText(issue) {
       return 'Modelin bu ifade için gösterdiği kanıt, paragrafın kendi kanıt listesinde yok. İfadenin hangi kayda dayandığını kontrol edin.';
     case 'claim_ref_required_for_supplementary_sources':
       return 'Bu ifade ek kaynak kullanan paragrafta kanıt gösterilmeden yer alıyor. İfadenin dayanağını kontrol edin.';
+    case 'claim_ref_malformed':
+      return 'Model bu ifade için geçersiz biçimde bir kanıt kimliği verdi. İfadenin dayanağını kontrol edin.';
     case 'claim_refs_invalid':
       return 'Model bu ifadenin kanıt listesini geçersiz biçimde verdi veya liste sınırını aştı. İfadenin dayanağını kontrol edin.';
     default:
@@ -533,6 +544,10 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     const alinti = requireText(claim.alinti, REPORT_DRAFT_LIMITS.maxQuoteChars, `${path}.alinti`);
     if (collectClaimIssues && (!Array.isArray(claim.kanitlar) || claim.kanitlar.length > REPORT_DRAFT_LIMITS.maxRefsPerParagraph)) {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, `${path}.kanitlar`, 'claim_refs_invalid');
+    }
+    if (collectClaimIssues && claim.kanitlar.some((ref) => typeof ref !== 'string' || !(REF_PATTERN.test(ref)
+      || SOURCE_REF_PATTERN.test(ref)))) {
+      throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, `${path}.kanitlar`, 'claim_ref_malformed');
     }
     const kanitlar = requireRefs(claim.kanitlar, known, `${path}.kanitlar`, refOptions);
     const onlySupplementary = (refs) => refs.length > 0 && refs.every((ref) => SOURCE_REF_PATTERN.test(ref));

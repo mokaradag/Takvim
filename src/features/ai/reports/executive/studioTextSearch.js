@@ -1,4 +1,4 @@
-import { foldReportClaimText, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
+import { foldReportClaimText, RICH_TEXT_LIMITS, splitsReportClaimNumber } from '../../../../domain/ai/report/reportRichText.js';
 
 export const foldText = foldReportClaimText;
 
@@ -27,7 +27,7 @@ function textSearchIndex(text, normalize, collapseSpace = false) {
   return { haystack, offsets };
 }
 
-function indexedTextRanges({ haystack, offsets }, needle, limit, literal, overlap = false) {
+function indexedTextRanges({ haystack, offsets }, needle, limit, literal, overlap = false, allowMatch = () => true) {
   const matches = [];
   // Birebir alıntı bir grafemin parçasıysa tam grafemi göster ve düzenleme sınırını koru.
   const enclose = literal ? enclosingGraphemeRange(offsets) : null;
@@ -37,7 +37,7 @@ function indexedTextRanges({ haystack, offsets }, needle, limit, literal, overla
     const aligned = offsets.has(from) && offsets.has(to);
     const match = aligned ? { from: offsets.get(from), to: offsets.get(to) } : enclose?.(from, to);
     const previous = matches.at(-1);
-    if (match && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
+    if (match && allowMatch(haystack, from, to) && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
     from = haystack.indexOf(needle, !overlap && (aligned || literal) ? to : from + 1);
   }
   return matches;
@@ -61,7 +61,9 @@ export function claimPhraseMatcher(text) {
     if (typeof quote !== 'string' || !quote.trim()) return null;
     index ??= textSearchIndex(text, foldText, true);
     const needle = foldText(quote.trim().replace(/\s+/gu, ' '));
-    const matches = indexedTextRanges(index, needle, 2, false, true);
+    const matches = indexedTextRanges(index, needle, 2, false, true, (haystack, from, to) =>
+      !splitsReportClaimNumber(haystack.slice(Math.max(0, from - 4), from), needle)
+      && !splitsReportClaimNumber(needle, haystack.slice(to, to + 4)));
     return matches.length === 1 ? matches[0] : null;
   };
 }

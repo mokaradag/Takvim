@@ -43,7 +43,7 @@ function update(config, path, value) {
   return { ...config, [layer]: { ...config[layer], [key]: value } };
 }
 
-export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, placementSession = null, onSourcesChange = null, onSourceFailure = null }) {
+export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, placementSession = null, placementScopePending = false, onSourcesChange = null, onSourceFailure = null }) {
   const [advanced, setAdvanced] = useState(false);
   const structureHeadings = options?.yapiBasliklari;
   const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now), structureHeadings }), [config, now, structureHeadings]);
@@ -58,7 +58,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
       throw error;
     }
   }, [request.rapor_turu, request.donem, today]);
-  const summary = useMemo(() => summarizeStudioConfig(config, { options, normalized: check.normalized, period }), [config, options, check, period]);
+  const summary = useMemo(() => summarizeStudioConfig(config, { options, normalized: check.normalized, period, errorField: check.field }), [config, options, check, period]);
   const modelChoices = options.modeller ?? [];
   const advancedCount = [
     request.gorev_secimi ? 1 : 0,
@@ -77,7 +77,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
   // 4I-E1: ek kaynak yüklenirken ya da ek bilgi geçersizken rapor oluşturulmaz (metin sessizce kırpılmaz).
   const sourcesOpen = Boolean(sources && onSourcesChange && options.kaynaklar?.durum === 'acik');
   const { sourceItems, staleIds, verifying } = structureSourceAvailability(config, sources, sourcesOpen, placementSession, performance.now());
-  const sourcesBlocked = verifying || (sourcesOpen && Boolean(studioSourceNoteError(sources.ekBilgi)));
+  const sourcesBlocked = placementScopePending || verifying || (sourcesOpen && Boolean(studioSourceNoteError(sources.ekBilgi)));
   const sourceSummary = sourcesOpen ? [
     sources.belgeSayisi > 0 ? `${sources.belgeSayisi} belge` : null,
     sources.ekBilgi?.trim() ? 'ek bilgi' : null
@@ -146,7 +146,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
             scope={summary.find((line) => line.kimlik === 'kapsam')?.deger.replace(/^[^:]+:\s*/u, '') ?? ''} size="sm" />
         </div>
         <dl className="ers-summary-list">
-          {summary.map((line) => <div key={line.kimlik}><dt>{line.etiket}</dt><dd>{line.deger}</dd></div>)}
+          {summary.filter((line) => line.deger !== null).map((line) => <div key={line.kimlik}><dt>{line.etiket}</dt><dd>{line.deger}</dd></div>)}
           {sourceSummary && <div><dt>Ek kaynaklar</dt><dd>{sourceSummary}</dd></div>}
           {placementSummary && <div><dt>Kaynak yerleşimi</dt><dd>{placementSummary}</dd></div>}
         </dl>

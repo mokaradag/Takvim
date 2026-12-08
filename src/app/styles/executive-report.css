@@ -907,6 +907,7 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 .ers-structure-source-body { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .ers-structure-source .ers-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .ers-structure-source .ers-chip span { min-width: 0; }
+.ers-structure-source .ers-chip > svg { flex: none; }
 .ers-source-create { justify-self: start; white-space: normal; text-align: start; }
 @media (forced-colors: active) {
   .ers-structure .ers-option-card.is-active, .ers-structure .ers-segment.is-active { border-color: Highlight; outline: 1px solid Highlight; }
@@ -1049,6 +1050,7 @@ li > .ers-claim-flag::before { left: -30px; }
 .ers-issue-card .ers-issue-card-decision { display: flex; gap: 6px; align-items: flex-start; color: var(--ers-success); font-size: 12px; line-height: 1.45; }
 .ers-issue-card-decision svg { flex: none; margin-top: 2px; }
 .ers-issue-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+:is(.ers-claim-issue-actions, .ers-issue-card-actions) .btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
 .ers-issue-card-actions .btn { display: inline-flex; align-items: center; gap: 5px; }
 .ers-issue-card .ers-issue-card-foot { padding-top: 8px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-dim); }
 

@@ -236,10 +236,11 @@ export function studioScopeLabel(choices, value) {
 
 /** Yapılandırmanın okunur özeti (seçenek etiketleri sunucu seçeneklerinden çözülür). */
 /** 4I-E2 rapor yapısı özet satırı: yaklaşım, kip ve açık bölüm sayısı (doğrulanmış yapıdan). */
-function structureSummary(normalized, config, scopeType) {
+function structureSummary(normalized, config, scopeType, errorField) {
   const structure = normalized ? normalized.yapi : null;
   if (!structure) {
-    return normalized || !config?.yapi ? 'Mevcut kurumsal yapı' : 'Yapı tercihlerini denetleyin';
+    if (normalized || !config?.yapi) return 'Mevcut kurumsal yapı';
+    return errorField === 'yapi' ? 'Yapı tercihlerini denetleyin' : null;
   }
   const resolved = resolveReportStructure(structure, { scopeType, closedSections: normalized.yazim.kapali_bolumler });
   const open = resolved.bolumler.filter((section) => !section.kapali);
@@ -251,7 +252,7 @@ function structureSummary(normalized, config, scopeType) {
   ].join(' · ');
 }
 
-export function summarizeStudioConfig(config, { options = null, normalized = null, period = normalized?.istek?.donem } = {}) {
+export function summarizeStudioConfig(config, { options = null, normalized = null, period = normalized?.istek?.donem, errorField = null } = {}) {
   const request = config?.istek ?? {};
   const comparison = normalized?.istek?.karsilastirma_donemi;
   const scopeType = request.kapsam?.tur;
@@ -269,7 +270,7 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
     { kimlik: 'kapsam', etiket: 'Kapsam', deger: scopeType ? `${STUDIO_LABELS.kapsam[scopeType]}${scopeLabels.length ? `: ${scopeLabels.slice(0, 3).join(', ')}${scopeLabels.length > 3 ? ` +${scopeLabels.length - 3}` : ''}` : ''}${partialProject ? ' · Kısmi projelerde yalnızca görünür görevler' : ''}` : 'Seçilmedi' },
     { kimlik: 'ayrinti', etiket: 'Ayrıntı', deger: `${STUDIO_LABELS.ayrinti[request.ayrinti ?? 'standart']} · ${STUDIO_LABELS.odak[request.odak ?? 'dengeli']}` },
     { kimlik: 'secim', etiket: 'Anlatı görevleri', deger: selectionParts.length ? selectionParts.join(' · ') : 'Bütün yetkili görevler' },
-    { kimlik: 'yapi', etiket: 'Rapor yapısı', deger: structureSummary(normalized, config, scopeType) },
+    { kimlik: 'yapi', etiket: 'Rapor yapısı', deger: structureSummary(normalized, config, scopeType, errorField) },
     { kimlik: 'okur', etiket: 'Okur ve üslup', deger: `${STUDIO_LABELS.hedefKitle[config?.yazim?.hedef_kitle ?? 'ust_yonetim']} · ${STUDIO_LABELS.uslup[config?.yazim?.uslup ?? 'analitik']}` },
     { kimlik: 'notlar', etiket: 'Görev notları', deger: request.notlar === 'dahil' ? 'Dahil (rıza verildi)' : 'Hariç' },
     { kimlik: 'karsilastirma', etiket: 'Karşılaştırma', deger: STUDIO_LABELS.karsilastirma[request.karsilastirma ?? 'yok']

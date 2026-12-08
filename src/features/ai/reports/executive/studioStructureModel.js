@@ -320,7 +320,7 @@ export function structureSourceAvailability(config, sources, enabled, placementS
 /** Yan özet için kaynak yerleşimi satırı; yerleşim kararı yoksa boş metin. */
 export function structurePlacementSummary(config) {
   const mapping = structureInput(config).kaynak_esleme ?? [];
-  const assigned = mapping.filter((entry) => entry.karar === 'ata').length;
+  const assigned = mapping.filter((entry) => entry.karar === 'ata' && entry.bolumler?.length).length;
   const excluded = mapping.filter((entry) => entry.karar === 'haric').length;
   return [assigned ? `${assigned} kaynak bölüme atandı` : null, excluded ? `${excluded} kaynak rapor dışı` : null].filter(Boolean).join(' · ');
 }

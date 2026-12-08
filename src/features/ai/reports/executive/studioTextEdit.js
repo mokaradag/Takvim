@@ -9,8 +9,9 @@ export function useStudioTextEdit(previous, limit, onChange) {
   const [rejectedValue, setRejectedValue] = useState(null);
   const [compositionText, setCompositionText] = useState(null);
   const composing = useRef(false);
+  const compositionSelection = useRef(null);
   const rejected = rejectedValue === previous;
-  const accept = (input) => {
+  const accept = (input, originalSelection = null) => {
     const next = limitStudioText(input.value.replace(/[\r\n]+/gu, ' '), limit, null);
     if (next !== null) {
       if (input.value !== next) {
@@ -27,7 +28,7 @@ export function useStudioTextEdit(previous, limit, onChange) {
     }
     const position = Math.max(0, (input.selectionStart ?? input.value.length) - (input.value.length - previous.length));
     input.value = previous;
-    input.setSelectionRange(position, position);
+    input.setSelectionRange(...(originalSelection ?? [position, position]));
     setRejectedValue(previous);
   };
   const paste = (event) => {
@@ -41,12 +42,17 @@ export function useStudioTextEdit(previous, limit, onChange) {
     if (normalized === null) {
       event.preventDefault();
       setRejectedValue(previous);
-    } else if (text !== raw) {
+    } else if (normalized !== input.value.slice(0, start) + raw + input.value.slice(end)) {
       event.preventDefault();
       // Seçili aralığa yerel metin ekleme, yapıştırmayı tarayıcının geri alma geçmişine tek işlem olarak yazar.
-      const insertion = text.normalize('NFC');
+      let from = start;
+      let to = end;
+      while (from > 0 && !normalized.startsWith(input.value.slice(0, from))) from -= 1;
+      while (to < input.value.length && !normalized.endsWith(input.value.slice(to))) to += 1;
+      const insertion = normalized.slice(from, normalized.length - (input.value.length - to));
+      input.setSelectionRange(from, to);
       if (!input.ownerDocument.execCommand?.('insertText', false, insertion)) {
-        input.setRangeText(insertion, start, end, 'end');
+        input.setRangeText(insertion, from, to, 'end');
         accept(input);
       }
     }
@@ -58,11 +64,16 @@ export function useStudioTextEdit(previous, limit, onChange) {
       if (composing.current) setCompositionText(event.currentTarget.value);
       else accept(event.currentTarget);
     },
-    onCompositionStart() { composing.current = true; },
+    onCompositionStart(event) {
+      const { selectionStart, selectionEnd, selectionDirection } = event.currentTarget;
+      compositionSelection.current = [selectionStart, selectionEnd, selectionDirection];
+      composing.current = true;
+    },
     onCompositionEnd(event) {
       composing.current = false;
       setCompositionText(null);
-      accept(event.currentTarget);
+      accept(event.currentTarget, compositionSelection.current);
+      compositionSelection.current = null;
     }
   };
   return { inputProps, rejected };

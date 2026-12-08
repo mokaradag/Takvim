@@ -250,7 +250,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
           onMove={(delta) => {
             const next = moveStructureSection(config, row.kimlik, delta);
             if (next === config) return;
-            setMoveNotice(`${row.baslik || 'Bölüm'}, ${index + delta + 1}. sıraya taşındı.`);
+            setMoveNotice(`${row.gorunenBaslik || 'Bölüm'}, ${index + delta + 1}. sıraya taşındı.`);
             change(next, `${row.kimlik}:${delta < 0 ? 'yukari' : 'asagi'}`);
           }}
           onRemove={() => requestRemove(row)}

@@ -635,7 +635,9 @@ Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
 - **Yapılandırma:** isteğe bağlı `yapi` alanı (`rapor-yapisi-1`).
   - Raporlama yaklaşımı kapsamdan ayrıdır. Önerisi yalnızca doğrulanmış kapsam türünden üretilir.
   - İki kip vardır: akıllı ve özelleştirilmiş.
-  - Bölüm kimliği, rol, başlık, sıra ve amaç ayrı alanlardır. En çok altı özel bölüm açılabilir.
+  - Kurumsal bölüm girdisinde kimlik (`kimlik`) ve isteğe bağlı başlık (`baslik`) kullanılır. Rol (`rol`) ve amaç
+    (`amac`) yalnız özel bölümlerde kabul edilir. Sıra, `yapi.bolumler` dizisindeki konumdur. Ayrı bir `sira` alanı
+    gönderilmez. En çok altı özel bölüm açılabilir.
   - Kaynak kararı otomatik, atama ya da hariç tutmadır.
 - **Geriye uyum:** yapı yoksa ya da bugünkü yapıyla eşdeğerse yazar iletileri, kompozisyon ve Word belgesi bayt
   düzeyinde aynıdır.

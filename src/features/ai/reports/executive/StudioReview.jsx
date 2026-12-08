@@ -67,6 +67,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const comparing = canCompare && mode === 'fark';
   const before = comparing ? richTextSectionText(original) : '';
   const after = comparing ? richTextSectionText(section) : '';
+  const sameHighlight = original?.one_cikan_tespit === section?.one_cikan_tespit;
   const blocksChanged = comparing && JSON.stringify(original.bloklar) !== JSON.stringify(section.bloklar);
   useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
   const claims = unsaved ? [] : draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
@@ -156,7 +157,8 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
         </header>
         <ClaimIssueList issues={sectionIssues(section.kimlik)} label={meta.baslik} readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved}
           onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
-          onShow={comparing ? null : (issue, trigger) => {
+          canShow={(issue) => !comparing || (sameHighlight && claimIssueHighlight(issue))}
+          onShow={(issue, trigger) => {
             // Paragrafı belirsiz kaydın metinde hedefi yoktur: bölüm metni görünür kılınır.
             if (!issueCardRef.current?.reveal(issue.kimlik, { trigger }) && reviewTextRef.current) revealStudioElement(reviewTextRef.current);
           }} />
@@ -252,7 +254,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
         </>}
       </aside>
     </div>
-    {active && section && !comparing && sectionIssues(section.kimlik).length > 0 && <ClaimIssueHover scopeRef={reviewTextRef} issues={sectionIssues(section.kimlik)} total={issues.length}
+    {active && section && (!comparing || sameHighlight) && sectionIssues(section.kimlik).length > 0 && <ClaimIssueHover key={section.kimlik} scopeRef={reviewTextRef} issues={sectionIssues(section.kimlik)} total={issues.length}
       readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved} onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
       onEvidence={() => {
         setShowEvidence(true);

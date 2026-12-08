@@ -23,7 +23,7 @@ const { resetSourceStoreForTests } = await import('../src/server/ai/report/repor
 const { defaultStudioConfig, validateStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
 const { REPORT_CANONICAL_NARRATIVE_SECTIONS } = await import('../src/domain/ai/report/reportStructure.js');
 const { sameStudioConfig } = await import('../src/features/ai/reports/executive/studioModel.js');
-const { addCustomStructureSection, setSourceDecision, sourceDecision } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
+const { addCustomStructureSection, setSourceDecision, setStructureApproach, setStructureMode, sourceDecision, toggleOptionalSection } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 
 const REPORT_CONFIG = { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
 const panelProps = (node) => node?.props?.panelProps ?? node?.props ?? {};
@@ -314,7 +314,7 @@ test('taslak okunurken açıkça karar verilen kaynağın kayıtlı yerleşim ka
 
 for (const [title, editScope, editPlacement] of [
   ['taslak okunurken yalnızca yaklaşım seçmek kayıtlı kapsamı ve belge dışlamasını değiştirmez', false, false],
-  ['taslak okunurken açıkça seçilen kapsama önceki kapsamın dışlaması taşınmaz', true, false],
+  ['taslak okunurken değişen kapsam kaynak kararının onayını bekler', true, false],
   ['taslak okunurken verilen belge kararı tekrarlı gezinmede verildiği kapsamda kalır', false, true]
 ]) {
   test(title, async (t) => {
@@ -356,11 +356,77 @@ for (const [title, editScope, editPlacement] of [
       delayed.resolve();
       await setImmediate();
       if (editPlacement) selectSourceSession(studio.get('onGenerate'), ['Y1', 'Y2']);
+      const current = studio.get('onGenerate');
+      assert.equal(current.placementScopePending, editScope || editPlacement);
+      if (current.placementScopePending) {
+        await current.onGenerate();
+        assert.equal(sent, undefined, 'Yerleşim onaylanmadan üretim başlamamalı.');
+        const confirmation = studio.find((node) => node.props?.action?.label === 'Yeni kapsam için yerleşimi onayla');
+        confirmation.props.action.onClick();
+      }
       await studio.get('onGenerate').onGenerate();
       assert.deepEqual(sent.yapilandirma.istek.kapsam, editScope ? selectedScope : editPlacement ? defaultScope : savedScope);
       assert.equal(sent.yapilandirma.yapi.yaklasim, 'faaliyet');
-      assert.equal(sourceDecision(sent.yapilandirma, 'Y1').karar, editScope || editPlacement ? 'otomatik' : 'haric');
+      assert.equal(sourceDecision(sent.yapilandirma, 'Y1').karar, 'haric');
       assert.equal(sourceDecision(sent.yapilandirma, 'Y2').karar, editPlacement ? 'haric' : 'otomatik');
+    });
+  });
+}
+
+for (const [kind, edit] of [
+  ['hazır ayar', (form) => form.onPreset('aylik_faaliyet')],
+  ['yaklaşım', (form) => form.onChange(setStructureApproach(form.config, 'faaliyet'))],
+  ['kapatma', (form) => form.onChange(toggleOptionalSection(form.config, 'riskler', false))],
+  ['yerleşim', (form) => form.onChange(setSourceDecision(form.config, 'Y0', 'ata', ['oncelikler']))],
+  ['akıllı kip', async (form, studio) => {
+    await form.onChange(addCustomStructureSection(form.config).config);
+    const current = studio.get('onGenerate');
+    await current.onChange(setStructureMode(current.config, 'akilli'));
+  }],
+  ['ek bilgi', (form) => form.onSourcesChange({ ...form.sources, ekBilgi: 'Önceki ek bilgi.' }, { edited: true, noteEdited: true })]
+]) {
+  test('Geciken taslakta açık yönetici kararı korunur — ' + kind, async (t) => {
+    await withStudioStack({}, async ({ deps }) => {
+      const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+      const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+      const custom = addCustomStructureSection(initial.yapilandirma, { baslik: 'Bütçe' });
+      const mappings = setSourceDecision(setSourceDecision(custom.config, 'Y1', 'ata', ['faaliyetler']), 'Y0', 'haric');
+      const yapilandirma = toggleOptionalSection(mappings, 'oncelikler', false);
+      const taslak = { ...initial, yapilandirma, yerlesimOturumu: TEST_SOURCE_SESSION };
+      const reading = Promise.withResolvers();
+      const delayed = Promise.withResolvers();
+      const studio = studioClient(t, 'taslagi-surdurme-' + kind, async (url) => {
+        if (url.endsWith('/options')) return Response.json(options);
+        if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse();
+        if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+        reading.resolve();
+        await delayed.promise;
+        return Response.json({ taslak });
+      });
+      await reading.promise;
+      await edit(studio.get('onGenerate'), studio);
+      delayed.resolve();
+      await setImmediate();
+      const { config } = studio.get('onGenerate');
+      if (kind === 'akıllı kip') {
+        assert.equal(config.yapi.kip, 'akilli');
+        assert.equal(sourceDecision(config, 'Y1').karar, 'otomatik');
+        assert.equal(sourceDecision(config, 'Y0').karar, 'haric');
+      } else {
+        assert.equal(config.yapi.bolumler.find(({ kimlik }) => kimlik === custom.kimlik).baslik, 'Bütçe');
+        if (kind === 'hazır ayar') {
+          assert.equal(config.istek.rapor_turu, 'aylik');
+          assert.equal(config.istek.donem, undefined);
+          assert.equal(config.istek.ayrinti, 'standart');
+        }
+        if (kind === 'yaklaşım') assert.equal(config.yapi.yaklasim, 'faaliyet');
+        if (kind === 'kapatma') assert.deepEqual(config.yazim.kapali_bolumler.sort(), ['oncelikler', 'riskler']);
+        if (kind === 'yerleşim') {
+          assert.equal(config.yazim.kapali_bolumler.includes('oncelikler'), false);
+          assert.deepEqual(sourceDecision(config, 'Y0'), { karar: 'ata', bolumler: ['oncelikler'] });
+        }
+        if (kind === 'ek bilgi') assert.equal(sourceDecision(config, 'Y0').karar, 'haric');
+      }
     });
   });
 }

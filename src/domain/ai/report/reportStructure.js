@@ -208,10 +208,15 @@ export function normalizeReportSectionHeading(raw) {
 
 /** Normalleştirilmiş başlık varsayılanla aynıysa bir başlık değişikliği oluşturmaz. */
 export function normalizeReportSectionHeadingOverride(raw, fallback) {
+  const heading = fallback?.normalize('NFC').replace(/\s+/gu, ' ').trim();
   const normalized = normalizeReportSectionHeading(raw);
-  if (!normalized.ok) return normalized;
-  const value = normalized.value?.replace(/\s+/gu, ' ') ?? null;
-  return { ok: true, value: value && value !== fallback?.normalize('NFC').replace(/\s+/gu, ' ').trim() ? value : null };
+  if (normalized.ok) {
+    const value = normalized.value?.replace(/\s+/gu, ' ') ?? null;
+    return { ok: true, value: value === heading ? null : value };
+  }
+  if (heading && typeof raw === 'string' && raw.normalize('NFC').replace(/\s+/gu, ' ').trim() === heading
+    && normalizeStructureText(raw, raw.length).ok) return { ok: true, value: null };
+  return normalized;
 }
 
 export function normalizeReportSectionPurpose(raw) {

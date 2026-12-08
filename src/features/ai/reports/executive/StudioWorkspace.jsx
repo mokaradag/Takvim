@@ -814,7 +814,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       </div>}
     </aside>
 
-    {visible && !refine && issues.length > 0 && <ClaimIssueHover scopeRef={paperRef} issues={issues} readOnly={readOnly || !onKeepIssue} saved={documentSaved}
+    {visible && !refine && !modalPanel && issues.length > 0 && <ClaimIssueHover scopeRef={paperRef} issues={issues} readOnly={readOnly || !onKeepIssue} saved={documentSaved}
       onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} onEvidence={showIssueEvidence} controlRef={issueCardRef} idPrefix="ers-issue-card-duzenle" />}
     {visible && refine && !readOnly && <RefineDialog refine={refine} setRefine={setRefine} draft={draft} doc={doc} stale={refineStale}
       onRequest={requestRefine} onAccept={acceptRefine} onClose={closeRefine} />}

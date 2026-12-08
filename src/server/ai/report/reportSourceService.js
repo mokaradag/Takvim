@@ -368,12 +368,12 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
     if (typeof raw.oturum !== 'string') throw new ReportSourceError('SOURCE_INVALID_REQUEST');
     session = lookupSession(raw.oturum, sicil, now);
     if (session.isleniyor) throw new ReportSourceError('SOURCE_BUSY');
-    if (expected && (expected.length !== session.belgeler.length || session.belgeler.some(({ kimlik }) => !expected.includes(kimlik)))) {
-      throw new ReportSourceError('SOURCE_SELECTION_CHANGED');
-    }
   }
   const available = new Set([...(note.value ? [REPORT_SOURCE_NOTE_ID] : []), ...(session?.belgeler ?? []).map(({ kimlik }) => kimlik)]);
   if (mapped.some((id) => !available.has(id))) throw new ReportSourceError('SOURCE_MAPPING_UNKNOWN');
+  if (session && expected && (expected.length !== session.belgeler.length || session.belgeler.some(({ kimlik }) => !expected.includes(kimlik)))) {
+    throw new ReportSourceError('SOURCE_SELECTION_CHANGED');
+  }
   const includedNote = note.value && !excluded.has(REPORT_SOURCE_NOTE_ID) ? note.value : null;
   const includedDocuments = (session?.belgeler ?? []).filter(({ kimlik }) => !excluded.has(kimlik));
   const documents = includedDocuments.map((document) => ({ kimlik: document.kimlik, ad: document.ad, extraction: document.extraction }));

@@ -206,20 +206,31 @@ function deepFreeze(value) {
   return value;
 }
 
-/** Blok metnini (biçimsiz) döndürür. */
+/** İddia alıntıları ve Türkçe arama için Unicode gövdesini eşitler. */
 export function foldReportClaimText(text) {
-  return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ');
+  return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ').normalize('NFC');
 }
 
+export function normalizeReportClaimQuote(text) {
+  return foldReportClaimText((text ?? '').replace(/\s+/gu, ' ').trim()).replace(/([\p{L}\p{M}\p{Nd}])’(?=[\p{L}\p{M}\p{Nd}])/gu, "$1'");
+}
+
+/** Bir sayı gövdesinin rakamlarının ya da ondalık ayırıcısının ortasında kalan aralık sınırı. */
+export function splitsReportClaimNumber(left, right) {
+  return (/\p{Nd}$/u.test(left) && /^[.,]?\p{Nd}/u.test(right))
+    || (/\p{Nd}[.,]$/u.test(left) && /^\p{Nd}/u.test(right));
+}
+
+/** Blok metnini (biçimsiz) döndürür. */
 export function richTextBlockText(block) {
   return (block?.parcalar ?? []).map((run) => run.metin).join('');
 }
 
-/** Bölümün düz metni: bloklar boş satırla ayrılır; madde ve numaralı satırlar okunur önekle verilir. */
-export function richTextSectionText(section) {
+/** Madde ve numaralı satırları okunur önekle, özgün blok sırasıyla döndürür. */
+export function richTextSectionLines(section) {
   let number = 0;
   let previous = null;
-  const lines = (section?.bloklar ?? []).map((block) => {
+  return (section?.bloklar ?? []).map((block) => {
     number = block.tur === 'numara' ? (previous === 'numara' ? number + 1 : 1) : 0;
     previous = block.tur;
     const text = richTextBlockText(block);
@@ -227,7 +238,10 @@ export function richTextSectionText(section) {
     if (block.tur === 'numara') return `${number}. ${text}`;
     return text;
   });
-  return lines.join('\n\n');
+}
+
+export function richTextSectionText(section) {
+  return richTextSectionLines(section).join('\n\n');
 }
 
 /** Bölümün sözcük sayısı (Türkçe metin için boşlukla ayrılmış sözcükler). */

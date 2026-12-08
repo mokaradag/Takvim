@@ -26,7 +26,7 @@ import {
   REPORT_REQUEST_ERROR_CODES,
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
-import { foldReportClaimText, richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
+import { normalizeReportClaimQuote, richTextBlockText, richTextSectionKey, richTextSectionLines, richTextSectionText, richTextWordCount, sanitizeRichTextInput, splitsReportClaimNumber } from '../../../domain/ai/report/reportRichText.js';
 import { REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceRefs, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
@@ -660,22 +660,33 @@ function approvalValid(entry, composition = undefined, issues = undefined) {
 
 // ------------------------------------------------------------------ işaretli iddia kayıtları
 
-function claimMatchingText(text) {
-  return foldReportClaimText((text ?? '').replace(/\s+/gu, ' ').trim());
-}
+const claimMatchingText = normalizeReportClaimQuote;
 
 function claimSectionText(section) {
   return section?.bloklar.map((block) => claimMatchingText(richTextBlockText(block))) ?? [];
 }
 
-function splitsNumber(left, right) {
-  return /\p{Nd}$/u.test(left) && /^\p{Nd}/u.test(right);
+const wordCharacter = /[\p{L}\p{M}\p{N}_]/u;
+
+function claimBoundaries(text, quote) {
+  const edges = { leadingWord: false, trailingWord: false };
+  if (!quote) return edges;
+  const letters = Array.from(quote);
+  for (let offset = text.indexOf(quote); offset !== -1; offset = text.indexOf(quote, offset + 1)) {
+    const before = Array.from(text.slice(Math.max(0, offset - 2), offset)).at(-1);
+    const after = Array.from(text.slice(offset + quote.length, offset + quote.length + 2))[0];
+    edges.leadingWord ||= wordCharacter.test(letters[0]) && !wordCharacter.test(before ?? '');
+    edges.trailingWord ||= wordCharacter.test(letters.at(-1)) && !wordCharacter.test(after ?? '');
+  }
+  return edges;
 }
 
 // Her paragraf sınırı bir boşluğun yerini alabilir veya bir sözcüğün ortasına gelebilir.
-function claimBlockMatches(blocks, needle, { complete = false } = {}) {
+function claimBlockMatches(blocks, needle, { complete = false, leadingWord = false, trailingWord = false } = {}) {
   if (!needle) return [];
   const matches = [];
+  const startsInside = (before) => splitsReportClaimNumber(before, needle) || (leadingWord && wordCharacter.test(Array.from(before).at(-1) ?? ''));
+  const endsInside = (after) => splitsReportClaimNumber(needle, after) || (trailingWord && wordCharacter.test(Array.from(after)[0] ?? ''));
   blocks.forEach((block, start) => {
     const ends = new Set();
     const add = (end) => {
@@ -685,8 +696,8 @@ function claimBlockMatches(blocks, needle, { complete = false } = {}) {
     };
     for (let offset = block.indexOf(needle); offset !== -1; offset = block.indexOf(needle, offset + 1)) {
       if (complete && (offset !== 0 || block.length !== needle.length)) break;
-      if (!splitsNumber(block.slice(Math.max(0, offset - 2), offset), needle)
-        && !splitsNumber(needle, block.slice(offset + needle.length, offset + needle.length + 2))) {
+      if (!startsInside(block.slice(Math.max(0, offset - 4), offset))
+        && !endsInside(block.slice(offset + needle.length, offset + needle.length + 4))) {
         add(start);
         break;
       }
@@ -696,16 +707,17 @@ function claimBlockMatches(blocks, needle, { complete = false } = {}) {
     for (let offset = first; offset < block.length; offset += 1) {
       if (complete && offset !== 0) break;
       const prefix = block.slice(offset);
-      if (prefix.length >= needle.length || !needle.startsWith(prefix) || splitsNumber(block.slice(Math.max(0, offset - 2), offset), needle)) continue;
+      if (prefix.length >= needle.length || !needle.startsWith(prefix) || startsInside(block.slice(Math.max(0, offset - 4), offset))) continue;
       let matched = prefix.length;
       for (let end = start + 1; end < blocks.length; end += 1) {
-        if (needle[matched] === ' ') matched += 1;
         const current = blocks[end];
+        if (!current) continue;
+        if (needle[matched] === ' ') matched += 1;
         const length = Math.min(current.length, needle.length - matched);
         if (!length || current.slice(0, length) !== needle.slice(matched, matched + length)) break;
         matched += length;
         if (matched !== needle.length) continue;
-        if ((!complete || length === current.length) && !splitsNumber(needle, current.slice(length, length + 2))) add(end);
+        if ((!complete || length === current.length) && !endsInside(current.slice(length, length + 4))) add(end);
         break;
       }
     }
@@ -724,26 +736,53 @@ function newClaimMatches(original, current) {
   });
 }
 
-function matchClaimParagraph({ original, current }, index, quote) {
+function movedClaimMatches(original, current, needle, options) {
+  const before = claimBlockMatches(original, needle, options);
+  const after = claimBlockMatches(current, needle, options);
+  if (!before.length || !after.length) return after;
+  const excluded = (matches, index) => matches.some(({ start, end }) => start <= index && index <= end);
+  const anchors = new Set(original.filter((value, index) => value && !excluded(before, index)
+    && original.indexOf(value) === original.lastIndexOf(value) && current.includes(value)
+    && current.indexOf(value) === current.lastIndexOf(value) && !excluded(after, current.indexOf(value))));
+  const context = (blocks, { start, end }) => JSON.stringify([
+    blocks.slice(0, start).findLast((block) => anchors.has(block)),
+    blocks.slice(end + 1).find((block) => anchors.has(block))
+  ]);
+  const beforeContexts = before.map((match) => ({ key: context(original, match) }));
+  const afterContexts = after.map((match) => ({ ...match, key: context(current, match), content: match.key }));
+  const added = newClaimMatches(beforeContexts, afterContexts);
+  return added.map(({ key, content, start, end }) => (
+    beforeContexts.some((match) => match.key === key) ? { key: content } : { start, end, key: content }
+  ));
+}
+
+function matchClaimParagraph({ original, current, numbered, paragraphTexts }, index, quote) {
   const text = original[index];
   if (!text) return { changed: false, matches: [] };
   if (original.length === current.length && original.every((value, i) => value === current[i])) {
     return { changed: false, matches: [{ start: index, end: index, key: JSON.stringify([text]) }] };
   }
   const onlyTargetChanged = original.length === current.length && original.every((value, i) => i === index || value === current[i]);
-  const remaining = (needle, options) => {
-    const found = claimBlockMatches(current, needle, options);
+  const remaining = (needle, options, blocks = current) => {
+    const found = claimBlockMatches(blocks, needle, options);
     if (onlyTargetChanged) return found.filter(({ start, end }) => start <= index && index <= end);
     const siblingMatches = claimBlockMatches(original, needle, options).filter(({ start, end }) => index < start || index > end);
     const added = newClaimMatches(siblingMatches, found);
     // Tekil hedef ile özgün eş paragraf ayırt edilemiyorsa, işaret açık ve konumsuz kalır.
     return found.length === added.length ? added : added.map(({ key }) => ({ key }));
   };
-  let matches = remaining(text, { complete: true });
-  if (!matches.length) matches = remaining(text);
-  const quoteLocated = claimBlockMatches([text], quote).length > 0;
-  if (!matches.length && quoteLocated) matches = remaining(quote);
-  const ambiguousDuplicate = !onlyTargetChanged && original.some((value, i) => i !== index && value === text);
+  if (!paragraphTexts.has(index)) {
+    let matches = remaining(text, { complete: true });
+    if (!matches.length) matches = remaining(text);
+    if (!matches.length) matches = remaining(text, { complete: true }, numbered);
+    paragraphTexts.set(index, matches);
+  }
+  let matches = paragraphTexts.get(index);
+  const quoteLocated = Boolean(quote && text.includes(quote));
+  const boundaries = claimBoundaries(text, quote);
+  if (!matches.length && quoteLocated) matches = remaining(quote, boundaries);
+  const ambiguousDuplicate = !onlyTargetChanged && original.some((value, i) => i !== index && value === text)
+    && claimBlockMatches(current, quote, boundaries).length > 0;
   return { changed: quoteLocated && !matches.length && !ambiguousDuplicate, matches };
 }
 
@@ -756,6 +795,10 @@ function claimIssueStates(entry, decisionKeys = null) {
     return [section.kimlik, {
       original: claimSectionText(section),
       current: claimSectionText(current),
+      numbered: richTextSectionLines(current).map(claimMatchingText),
+      paragraphMatches: new Map(),
+      paragraphTexts: new Map(),
+      movedParagraphs: new Map(),
       originalHighlight: claimMatchingText(section.one_cikan_tespit),
       currentHighlight: claimMatchingText(current?.one_cikan_tespit)
     }];
@@ -765,27 +808,38 @@ function claimIssueStates(entry, decisionKeys = null) {
     const quote = claimMatchingText(issue.alinti);
     const fromHighlight = issue.paragraf === 'one_cikan_tespit';
     let changed = false;
+    let origin = null;
     let targets = [];
     if (fromHighlight) {
-      const matched = claimBlockMatches([section.currentHighlight], quote).length > 0;
-      changed = claimBlockMatches([section.originalHighlight], quote).length > 0 && !matched;
+      origin = section.originalHighlight;
+      const matched = claimBlockMatches([section.currentHighlight], quote, claimBoundaries(origin, quote)).length > 0;
+      changed = Boolean(quote && origin.includes(quote)) && !matched && origin !== section.currentHighlight;
       if (matched || section.originalHighlight === section.currentHighlight) {
         targets = [{ bolum: issue.bolum, highlight: true, key: section.currentHighlight }];
       }
     } else if (Number.isSafeInteger(issue.paragraf)) {
-      const result = matchClaimParagraph(section, issue.paragraf - 1, quote);
+      const index = issue.paragraf - 1;
+      origin = section.original[index];
+      const key = JSON.stringify([index, quote]);
+      if (!section.paragraphMatches.has(key)) section.paragraphMatches.set(key, matchClaimParagraph(section, index, quote));
+      const result = section.paragraphMatches.get(key);
       changed = result.changed;
       targets = result.matches.map((match) => ({ ...match, bolum: issue.bolum }));
     }
     const leftOriginalLocation = changed;
     if (leftOriginalLocation) {
+      const boundaries = claimBoundaries(origin, quote);
       for (const [bolum, candidate] of sections) {
-        if (bolum !== issue.bolum || !fromHighlight) {
-          const found = newClaimMatches(claimBlockMatches([candidate.originalHighlight], quote), claimBlockMatches([candidate.currentHighlight], quote));
-          if (found.length) targets.push({ bolum, highlight: true, key: candidate.currentHighlight });
+        if ((bolum !== issue.bolum || !fromHighlight) && !candidate.originalHighlight.includes(quote)
+          && claimBlockMatches([candidate.currentHighlight], quote, boundaries).length) {
+          targets.push({ bolum, highlight: true, key: candidate.currentHighlight });
         }
         if (bolum !== issue.bolum || fromHighlight) {
-          const found = newClaimMatches(claimBlockMatches(candidate.original, quote), claimBlockMatches(candidate.current, quote));
+          if (!candidate.movedParagraphs.has(origin)) {
+            candidate.movedParagraphs.set(origin, movedClaimMatches(candidate.original, candidate.current, origin, { complete: true }));
+          }
+          const exact = candidate.movedParagraphs.get(origin);
+          const found = exact.length ? exact : movedClaimMatches(candidate.original, candidate.current, quote, boundaries);
           targets.push(...found.map((match) => ({ ...match, bolum })));
         }
       }
@@ -794,7 +848,12 @@ function claimIssueStates(entry, decisionKeys = null) {
     const target = targets.length === 1 ? targets[0] : null;
     const indices = Number.isSafeInteger(target?.start)
       ? Array.from({ length: target.end - target.start + 1 }, (_, index) => target.start + index + 1) : null;
-    const decisionKey = changed ? null : createHash('sha256').update(JSON.stringify(targets)).digest('hex');
+    const decisionTargets = target && indices && !indices.some((index) => {
+      const blocks = sections.get(target.bolum).current;
+      const text = blocks[index - 1];
+      return text && blocks.indexOf(text) !== blocks.lastIndexOf(text);
+    }) ? [{ bolum: target.bolum, key: target.key }] : targets;
+    const decisionKey = changed ? null : createHash('sha256').update(JSON.stringify(decisionTargets)).digest('hex');
     decisionKeys?.set(issue.kimlik, decisionKey);
     const decision = entry.sorunKararlari?.get(issue.kimlik);
     const kept = decision && decision.key === decisionKey;
@@ -817,7 +876,14 @@ function openClaimIssues(entry) {
 /** Yöneticiye gösterilen işaret listesi: Türkçe açıklama, model alıntısı, işaretli paragrafın özgün metni ve durum. */
 function claimIssueView(entry, states) {
   const originalById = new Map(entry.ozgunBelge.bolumler.map((section) => [section.kimlik, section]));
+  const sourceByRef = new Map((entry.kaynak?.paket?.parcalar ?? []).map(({ kimlik, kaynak }) => [kimlik, kaynak]));
+  const plans = new Map(entry.plan.bolumler.map((section) => [section.kimlik, section]));
   return entry.sorunlar.map((issue, index) => {
+    const state = states[index];
+    const sectionId = Object.hasOwn(state, 'guncelBolum') ? state.guncelBolum : issue.bolum;
+    const allowed = plans.get(sectionId)?.ek_kaynaklar;
+    const candidates = issue.kanitAdaylari?.filter((ref) => !sourceByRef.has(ref)
+      || (sectionId && (!Array.isArray(allowed) || allowed.includes(sourceByRef.get(ref)))));
     const block = Number.isSafeInteger(issue.paragraf) ? originalById.get(issue.bolum)?.bloklar[issue.paragraf - 1] : null;
     return {
       ...states[index],
@@ -826,7 +892,7 @@ function claimIssueView(entry, states) {
       metin: reportClaimIssueText(issue),
       alinti: issue.alinti,
       ...(block ? { paragrafMetni: richTextBlockText(block) } : {}),
-      ...(issue.kanitAdaylari?.length ? { kanitAdaylari: issue.kanitAdaylari } : {})
+      ...(candidates?.length ? { kanitAdaylari: candidates } : {})
     };
   });
 }

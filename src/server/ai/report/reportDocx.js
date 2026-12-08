@@ -658,18 +658,21 @@ const CUSTOM_SECTION_PARAGRAPH_FORMATS = new Set([
   'spacing', 'ind', 'contextualSpacing', 'jc', 'textAlignment'
 ]);
 
+function wordPropertyName({ name, attributes }, localNamespaces, documentNamespaces) {
+  const colon = name.indexOf(':');
+  const namespace = colon < 0 ? 'xmlns' : 'xmlns:' + name.slice(0, colon);
+  const uri = attributes[namespace] ?? localNamespaces.get(namespace) ?? documentNamespaces.get(namespace);
+  return uri === WORD_NS ? name.slice(colon + 1) : null;
+}
+
 // Özel bölüm yeni bir paragraftır. Kapanıştan biçim alınır; öznitelikler, alanlar ve bölüm ayarları taşınmaz.
 function customSectionParagraphProperties(templateBlock, documentNamespaces) {
   const declaredNamespaces = new Map();
   const properties = wordChildren(templateBlock, declaredNamespaces).find(({ name }) => name === 'w:pPr');
   if (!properties) return '';
   const pPr = elementXml(templateBlock, properties);
-  const formatting = wordChildren(pPr, declaredNamespaces).filter(({ name, attributes }) => {
-    const colon = name.indexOf(':');
-    const namespace = colon < 0 ? 'xmlns' : `xmlns:${name.slice(0, colon)}`;
-    const uri = attributes[namespace] ?? declaredNamespaces.get(namespace) ?? documentNamespaces.get(namespace);
-    return uri === WORD_NS && CUSTOM_SECTION_PARAGRAPH_FORMATS.has(name.slice(colon + 1));
-  });
+  const formatting = wordChildren(pPr, declaredNamespaces).filter((element) =>
+    CUSTOM_SECTION_PARAGRAPH_FORMATS.has(wordPropertyName(element, declaredNamespaces, documentNamespaces)));
   if (!formatting.length) return '';
   const namespaces = [...declaredNamespaces].map(([name, uri]) => ` ${name}="${xmlText(uri)}"`).join('');
   return `<w:pPr${namespaces}>${formatting.map((element) => elementXml(pPr, element)).join('')}</w:pPr>`;
@@ -791,16 +794,22 @@ function validateTemplateTokens(xml, expected) {
 }
 
 /** Narrative paragrafı şablon paragraf özellikleriyle çoğaltır; dul/yetim satır denetimi açıkça etkinleştirilir. */
-function narrativeParagraphs(templateBlock, paragraphs, pPrOverride = null) {
+function narrativeParagraphs(templateBlock, paragraphs, pPrOverride = null, documentNamespaces = null) {
   let pPr = pPrOverride ?? paragraphProperties(templateBlock);
   const widow = '<w:widowControl/>';
   if (!pPr || pPr.endsWith('/>')) {
     pPr = (pPr ? pPr.slice(0, -2) + '>' : '<w:pPr>') + widow + '</w:pPr>';
   } else {
     const preceding = ['w:pStyle', 'w:keepNext', 'w:keepLines', 'w:pageBreakBefore', 'w:framePr'];
-    const children = wordChildren(pPr);
-    const existing = children.find(({ name }) => name === 'w:widowControl');
-    const next = children.find(({ name }) => !preceding.includes(name));
+    const declaredNamespaces = new Map();
+    const children = wordChildren(pPr, declaredNamespaces);
+    const wordName = (element) => {
+      if (!documentNamespaces) return element.name;
+      const localName = wordPropertyName(element, declaredNamespaces, documentNamespaces);
+      return localName ? 'w:' + localName : null;
+    };
+    const existing = children.find((element) => wordName(element) === 'w:widowControl');
+    const next = children.find((element) => !preceding.includes(wordName(element)));
     const index = next?.start ?? pPr.lastIndexOf('</');
     pPr = existing ? replaceElement(pPr, existing, widow) : pPr.slice(0, index) + widow + pPr.slice(index);
   }
@@ -2009,20 +2018,23 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   // 4I-E2: yapı seçildiyse anlatı plan sırasıyla yazılır. Özel bölüm başlığı, kurumsal Heading1 stilinden numara alır.
   const narrativeIds = new Set(Object.values(NARRATIVE_PLACEHOLDERS));
   let sequence = grouped;
+  const documentNamespaces = new Map();
   if (plan.yapi) {
     const byId = new Map(grouped.map((group) => [group.id, group]));
     const closing = byId.get('genel_sonuc');
     const hasCustom = plan.bolumler.some((section) => REPORT_CUSTOM_SECTION_ID.test(section.kimlik));
     const customBody = hasCustom ? closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC') : null;
     if (hasCustom && !customBody) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
-    const documentNamespaces = new Map();
     if (hasCustom) wordChildren(documentXml, documentNamespaces);
     const customHeadingProperties = hasCustom ? customSectionParagraphProperties(closing.heading, documentNamespaces) : '';
     const customBodyParagraph = hasCustom ? `<w:p>${customSectionParagraphProperties(customBody, documentNamespaces)}${textRun('{{GENEL_SONUC}}')}</w:p>` : null;
     const middle = plan.bolumler.map((section) => (REPORT_CUSTOM_SECTION_ID.test(section.kimlik)
       ? { id: section.kimlik, heading: `<w:p>${customHeadingProperties}${textRun(section.baslik)}</w:p>`, blocks: [customBodyParagraph], ozel: true }
       : byId.get(section.kimlik)));
-    sequence = [byId.get('kapak'), ...middle, ...['kaynak_ve_yontem', 'ekler', 'bolum_ayarlari'].map((id) => byId.get(id))];
+    const appendixGroup = byId.get('ekler');
+    if (hasAppendix && !appendixGroup) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ekler');
+    sequence = [byId.get('kapak'), ...middle, byId.get('kaynak_ve_yontem'),
+      ...(hasAppendix ? [appendixGroup] : []), byId.get('bolum_ayarlari')];
   }
 
   for (const group of sequence) {
@@ -2069,7 +2081,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         const texts = section.paragraflar.map((paragraph) => paragraph.metin);
         // Öncelikler tek paragraf olduğunda madde imi kullanılmaz; birden çok paragraf şablondaki liste biçimini alır.
         const pPr = name === 'ONCELIKLER' && texts.length < 2 ? '<w:pPr><w:pStyle w:val="BilginGovde"/></w:pPr>' : null;
-        out.push(narrativeParagraphs(block, texts, pPr));
+        out.push(narrativeParagraphs(block, texts, pPr, group.ozel ? documentNamespaces : null));
         continue;
       }
       switch (name) {

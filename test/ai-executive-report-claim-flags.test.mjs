@@ -974,3 +974,118 @@ test('işaret-B12 düzenleyici: aynı metinli bloklarda kaydın paragrafı esas 
     delete globalThis.document;
   }
 });
+
+test('İlk işaret konumu sigma biçimine dayanıklıdır ve başka sayının parçasından çıkarılmaz', () => {
+  const ctx = setup();
+  const draft = draftObject(ctx.writerPlan);
+  draft.bolumler[0].paragraflar[1].metin = 'ΑΣΒ projesinde 110 iş tamamlandı.';
+  const claim = { ...draft.iddialar[0], bolum: 'olmayan_bolum', sinif: 'gecersiz' };
+  draft.iddialar.push({ ...claim, alinti: 'ΑΣ' }, { ...claim, alinti: '10 iş' });
+  const { flagged } = parseFlagged(JSON.stringify(draft), { plan: ctx.writerPlan, evidencePackage: ctx.pkg });
+  assert.deepEqual(flagged.map(({ bolum, paragraf }) => [bolum, paragraf]), [[ctx.first, 2], [null, null]]);
+});
+
+test('Kanıt kimliğinin biçim hatası ile bilinmeyen kimlik ayrı açıklanır', () => {
+  const ctx = setup();
+  const draft = draftObject(ctx.writerPlan);
+  draft.iddialar.push({ ...draft.iddialar[0], kanitlar: [42] }, { ...draft.iddialar[0], kanitlar: ['E9999'] });
+  const { flagged } = parseFlagged(JSON.stringify(draft), { plan: ctx.writerPlan, evidencePackage: ctx.pkg });
+  assert.match(reportClaimIssueText(flagged[0]), /geçersiz biçimde/u);
+  assert.match(reportClaimIssueText(flagged[1]), /paketinde olmayan/u);
+});
+
+test('İddia işareti biçimsel eşdeğerlikte açık kalır, sayı ya da sözcük değişince kapanır', async () => {
+  const cases = [
+    { metin: "Ankara'da 12 başvuru onaylandı.", alinti: "Ankara'da 12 başvuru", esit: [[ 'paragraf', 'Ankara’da 12 başvuru onaylandı.' ]], farkli: 'Ankara’da 8 başvuru onaylandı.' },
+    { metin: 'J\u030Cira takvimi onaylandı.', alinti: 'J\u030Cira takvimi', esit: [['paragraf', 'ǰira takvimi onaylandı.']], farkli: 'Tedarik takvimi onaylandı.' },
+    { metin: 'Bütçe açıklaması hazırlandı.', alinti: 'açıklaması', esit: [['numara', 'Bütçe açıkla'], ['paragraf', ''], ['numara', 'ması hazırlandı.']], farkli: 'Bütçe incelemesi hazırlandı.' },
+    { metin: '1. Hazırlık tamamlandı.', alinti: '1. Hazırlık tamamlandı.', esit: [['numara', 'Hazırlık tamamlandı.']], farkli: '1. Hazırlık sürüyor.' },
+    { metin: 'Programda 6 ay öngörüldü.', alinti: '6 ay', farkli: 'Programda 6 ayrı aşama öngörüldü.' },
+    { metin: 'Programda 6 saat öngörüldü.', alinti: '6 saat', farkli: 'Programda 1,6 saat öngörüldü.' },
+    { metin: 'Bakım ekibi 112 işi tamamladı.', alinti: '12 işi', farkli: 'Bakım ekibi 8 işi tamamladı.' }
+  ];
+  for (const { metin, alinti, esit, farkli } of cases) {
+    const gateway = flawedGateway((draft) => {
+      const [section] = draft.bolumler;
+      section.paragraflar[1].metin = metin;
+      draft.iddialar[2] = { ...draft.iddialar[2], bolum: section.kimlik, paragraf: 2, alinti, sinif: 'gecersiz' };
+    });
+    await withStudioStack({ gateway }, async ({ deps }) => {
+      const view = await generate(deps);
+      let surum = view.surum;
+      const save = async (bloklar) => {
+        const belge = edited(view, ({ bolumler }) => {
+          bolumler[0].bloklar.splice(1, 1, ...bloklar.map(([tur, metin]) => ({ tur, parcalar: metin ? [{ metin }] : [] })));
+        });
+        const status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge } });
+        surum = status.surum;
+        return issueStates(status).S2;
+      };
+      if (esit) assert.equal(await save(esit), 'acik', metin);
+      assert.equal(await save([['paragraf', farkli]]), 'duzenlendi', farkli);
+    });
+  }
+  const { claimPhraseRange, findTextMatches } = await import('../src/features/ai/reports/executive/studioTextSearch.js');
+  assert.equal(claimPhraseRange('110 iş tamamlandı.', '10 iş'), null);
+  assert.deepEqual(findTextMatches('110 iş tamamlandı.', '10 iş'), [{ from: 1, to: 6 }]);
+});
+
+test('İlgisiz paragraf eklenmesi tekil kararı korur ve özdeş ifadelerin ikisi de değişince işaret kapanır', async () => {
+  const metin = 'Bakım ekibi 12 işi kapattı.';
+  const alinti = '12 işi';
+  for (const duplicate of [false, true]) {
+    const gateway = flawedGateway((draft) => {
+      const [section, other] = draft.bolumler;
+      section.paragraflar[1].metin = metin;
+      if (duplicate) section.paragraflar.push({ ...section.paragraflar[1] });
+      other.paragraflar[0].metin = 'Destek ekibi 12 işi arşivledi.';
+      draft.iddialar[2] = { ...draft.iddialar[2], bolum: section.kimlik, paragraf: 2, alinti, sinif: 'gecersiz' };
+    });
+    await withStudioStack({ gateway }, async ({ deps }) => {
+      const view = await generate(deps);
+      const kept = await decide(deps, view, [{ kimlik: 'S2', korundu: true }]);
+      const belge = edited(view, ({ bolumler }) => {
+        if (duplicate) {
+          bolumler[0].bloklar[1].parcalar = [{ metin: 'Bakım ekibi 8 işi kapattı.' }];
+          bolumler[0].bloklar[2].parcalar = [{ metin: 'Bakım ekibi 9 işi kapattı.' }];
+          bolumler[1].bloklar[0].parcalar = [{ metin: 'Destek ekibi 12 işi cuma günü arşivledi.' }];
+        } else {
+          bolumler[0].bloklar.unshift({ tur: 'paragraf', parcalar: [{ metin: 'İlgisiz giriş paragrafı.' }] });
+        }
+      });
+      const status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: kept.surum, belge } });
+      assert.equal(issueStates(status).S2, duplicate ? 'duzenlendi' : 'korundu');
+      if (!duplicate) assert.deepEqual(status.sorunluIddialar.find(({ kimlik }) => kimlik === 'S2').guncelParagraflar, [3]);
+    });
+  }
+});
+
+test('Taşınan işaret özdeş eski paragrafı hedeflemez ve eski kopyayı düzeltmek işareti kapatmaz', async () => {
+  const metin = 'İş planı onaylandı.';
+  const gateway = flawedGateway((draft) => {
+    const [section, destination] = draft.bolumler;
+    section.paragraflar[1].metin = metin;
+    const { kanitlar } = destination.paragraflar[0];
+    destination.paragraflar.push({ metin, kanitlar }, { metin: 'Uygulama takvimi ayrıca kaydedildi.', kanitlar });
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: section.kimlik, paragraf: 2, alinti: metin, sinif: 'gecersiz' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    let surum = view.surum;
+    const save = async (position, editOldCopy = false) => {
+      const belge = edited(view, ({ bolumler: [section, destination] }) => {
+        const [moved] = section.bloklar.splice(1, 1);
+        if (editOldCopy) destination.bloklar[1].parcalar = [{ metin: 'Önceki iş planı tekrar inceleniyor.' }];
+        destination.bloklar.splice(position, 0, moved);
+      });
+      const result = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge } });
+      surum = result.surum;
+      return result.sorunluIddialar.find(({ kimlik }) => kimlik === 'S2');
+    };
+    assert.deepEqual((await save(0)).guncelParagraflar, [1]);
+    assert.deepEqual((await save(3)).guncelParagraflar, [4]);
+    const correctedOldCopy = await save(0, true);
+    assert.equal(correctedOldCopy.durum, 'acik');
+    assert.deepEqual(correctedOldCopy.guncelParagraflar, [1]);
+  });
+});

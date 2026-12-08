@@ -550,7 +550,9 @@ test('yapı-20 silinmiş belge: yerleşimde anılan belge oturumdan silinmişse 
   await withSourceStack({ gateway }, async ({ deps, sourceDeps }) => {
     const session = await openSession(sourceDeps, [DOCX, PDF]);
     await sources.deleteReportSource({ sessionId: session.oturum, deps: sourceDeps, body: { belge: 'Y2' } });
-    await rejects(generate(deps, configWith({ kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y2', karar: 'ata', bolumler: ['faaliyetler'] }] }), { oturum: session.oturum }), 'SOURCE_MAPPING_UNKNOWN');
+    const removedMapping = configWith({ kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y2', karar: 'ata', bolumler: ['faaliyetler'] }] });
+    await rejects(generate(deps, removedMapping, { oturum: session.oturum }), 'SOURCE_MAPPING_UNKNOWN');
+    await rejects(generate(deps, removedMapping, { oturum: session.oturum, belgeKimlikleri: ['Y1', 'Y2'] }), 'SOURCE_MAPPING_UNKNOWN');
     // İstemcinin eski belge listesi ayrıca seçim değişikliği olarak yakalanır.
     await rejects(generate(deps, configWith({ kaynak_esleme: [{ kaynak: 'Y1', karar: 'haric' }] }), { oturum: session.oturum, belgeKimlikleri: ['Y1', 'Y2'] }), 'SOURCE_SELECTION_CHANGED');
     assert.equal(gateway.calls.length, 0);
@@ -603,6 +605,10 @@ test('yapı-23 kayıt ve onay: elle düzenlenen özel bölüm kompozisyon v2’d
     assertInOrder(exported.paragraphs, modelHeadings(read));
     const entry = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
     assert.match(entry.onay.kompozisyonOzeti, /^[0-9a-f]{64}$/u);
+    entry.kunye = { ...entry.kunye, baslik: 'Değişen Yönetici Raporu' };
+    await rejects(svc.exportStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: exported.status.surum, incelemeSurumu: exported.status.incelemeSurumu
+    } }), 'STUDIO_NOT_APPROVED');
   });
 });
 
@@ -1021,6 +1027,9 @@ test('uzun kurumsal ve kişiye özgü başlıklar kompozisyon ile Word çıktıs
     assert.deepEqual(modelHeadings(view), modelHeadings(legacy));
     assert.ok(modelHeadings(view).includes(opening.baslik) && modelHeadings(view).includes(personHeading));
     assert.ok(validateReportComposition(JSON.parse(JSON.stringify(view.kompozisyon)), { style }));
+    const explicitLayout = layout().map((section) => section.kimlik === opening.kimlik ? { ...section, baslik: opening.baslik } : section);
+    const explicit = await generate(options, configWith({ ...yapi, kip: 'ozel', bolumler: explicitLayout }, scope), { ekBilgi: 'Rapora alınmayan not.' });
+    assert.deepEqual(modelHeadings(explicit), modelHeadings(view));
     const exported = await exportDocument(options, view);
     assertInOrder(exported.paragraphs, [opening.baslik, personHeading]);
     const invalid = configWith({ kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'F'.repeat(101) }) }, scope);
@@ -1109,5 +1118,50 @@ test('yöntem notu yalnızca raporda görünen bölüm sırasını yöneticiye a
       assert.equal((await exportDocument(deps, view)).xml.includes(sentence), Boolean(expected));
       assert.equal(view.sunum.yapiDuzeniNotu, expected);
     }
+  });
+});
+
+test('Ekleri olmayan kurumsal şablon düz yazıyı ve özel bölümün tek dul satır ayarını üretir', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate, REPORT_DOCX_ERROR_CODES } = await import('../src/server/ai/report/reportDocx.js');
+  const assets = await loadStudioAssets();
+  const style = structuredClone(assets.style);
+  style.yapi.bolumler = style.yapi.bolumler.filter(({ kimlik }) => kimlik !== 'ekler');
+  const entries = readZipEntries(assets.template);
+  const documentPart = 'word/document.xml';
+  const doc = parseDocxXml(entries.get(documentPart).toString('utf8'), documentPart);
+  const text = (p) => all(p, 'w:t').map((part) => part.textContent).join('');
+  const paragraphs = all(doc, 'w:p');
+  const appendix = paragraphs.find((p) => attr(child(child(p, 'w:pPr'), 'w:pStyle')) === 'BilginEkBasligi');
+  assert.ok(appendix);
+  for (let node = appendix; node && node.localName !== 'sectPr';) {
+    const next = node.nextElementSibling;
+    node.remove();
+    node = next;
+  }
+  const conclusion = paragraphs.find((p) => text(p) === '{{GENEL_SONUC}}');
+  const properties = child(conclusion, 'w:pPr');
+  child(properties, 'w:widowControl')?.remove();
+  const widow = doc.createElementNS(properties.namespaceURI, 'fmt:widowControl');
+  widow.setAttributeNS(properties.namespaceURI, 'fmt:val', '0');
+  properties.append(widow);
+  entries.set(documentPart, Buffer.from(serializeDocxXml(doc)));
+  const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+  const modified = { ...assets, style, template, ...validateExecutiveReportTemplate(template, style) };
+  await withSourceStack({}, async ({ deps }) => {
+    const context = { ...deps, loadAssets: async () => modified };
+    const structure = { kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'Bütçe' }) };
+    const draft = await generate(context, configWith(structure, { sunum: { gorseller: 'duzyazi_agirlikli' } }));
+    const exported = await exportDocument(context, draft);
+    const word = parseDocxXml(exported.xml, documentPart);
+    const heading = all(word, 'w:p').find((p) => text(p) === 'Bütçe');
+    assert.ok(heading);
+    const bodyProperties = child(heading.nextElementSibling, 'w:pPr');
+    assert.deepEqual(all(bodyProperties, 'w:widowControl').map((node) => [node.prefix, attr(node)]), [['w', null]]);
+    const withAppendix = await generate(context, configWith(structure, { sunum: { gorseller: 'ayrintili', ekler: true } }));
+    const status = await approveAll(context, withAppendix);
+    await assert.rejects(svc.exportStudioDraft({ draftId: withAppendix.kimlik, deps: context, body: {
+      surum: status.surum, incelemeSurumu: status.incelemeSurumu
+    } }), { code: REPORT_DOCX_ERROR_CODES.TEMPLATE });
   });
 });

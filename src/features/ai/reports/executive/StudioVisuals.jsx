@@ -147,7 +147,7 @@ export function claimIssueFlags(issues, savedSection) {
 }
 
 export function claimEvidenceCandidates(issues, included, evidenceById) {
-  const ids = new Set(issues.flatMap((issue) => issue.durum === 'duzenlendi' || claimIssueSection(issue) !== issue.bolum
+  const ids = new Set(issues.flatMap((issue) => issue.durum === 'duzenlendi'
     ? [] : issue.kanitAdaylari ?? []));
   return [...ids].filter((id) => !included.includes(id)).map((id) => evidenceById.get(id)).filter(Boolean);
 }
@@ -163,7 +163,10 @@ function IssueDecisionButton({ issue, readOnly, saved, onKeep, primary = false }
   const [waiting, setWaiting] = useState(false);
   if (readOnly || issue.durum === 'duzenlendi') return null;
   const kept = issue.durum === 'korundu';
+  const disabled = !saved || waiting;
+  const label = kept ? 'Kararı geri al' : 'İnceledim, kalsın';
   const decide = async () => {
+    if (disabled) return;
     setWaiting(true);
     try {
       await onKeep(issue.kimlik, !kept);
@@ -171,21 +174,21 @@ function IssueDecisionButton({ issue, readOnly, saved, onKeep, primary = false }
       setWaiting(false);
     }
   };
-  return <button type="button" className={`btn sm${kept ? ' ghost' : primary ? ' primary' : ''}`} disabled={!saved || waiting}
-    title={saved ? undefined : 'Önce bekleyen düzenleme kaydedilmeli.'} onClick={decide}>{kept ? 'Kararı geri al' : 'İnceledim, kalsın'}</button>;
+  return <button type="button" className={`btn sm${kept ? ' ghost' : primary ? ' primary' : ''}`} aria-disabled={disabled} aria-label={label + ' — İşaret ' + issueNumber(issue)}
+    title={saved ? undefined : 'Önce bekleyen düzenleme kaydedilmeli.'} onClick={decide}>{label}</button>;
 }
 
 /**
  * Doğrulanamayan iddia kayıtları: Türkçe açıklama, model alıntısı, durum ve yöneticinin kararı. Yönetici paragrafı
  * düzenleyebilir ya da kaydı inceleyip koruyabilir; her iki karar da onaydan önce gereklidir.
  */
-export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow = null }) {
+export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow = null, canShow = () => true }) {
   if (!issues.length) return null;
   const open = issues.filter((issue) => issue.durum === 'acik').length;
   return <div className={`ers-claim-issues${open ? ' has-open' : ''}`} role="group" aria-label={`${label}: doğrulanamayan ifadeler`}>
     <p className="ers-claim-issues-head"><Icons.Alert size={13} aria-hidden="true" />
       {open
-        ? `${open} ifadenin dayanağı doğrulanamadı. Dalgalı çizgiyle işaretli ifadeyi düzenleyin ya da kanıtla karşılaştırıp koruyun.`
+        ? `${open} ifadenin dayanağı doğrulanamadı. Metinde yeri belirlenen ifadeyi düzeltebilir veya işareti inceleyip koruyabilirsiniz.`
         : 'İşaretli ifadelerin tümü için karar verildi.'}
     </p>
     <ul className="ers-claim-issue-list">
@@ -196,7 +199,7 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
           {issue.alinti && <p className="ers-claim-issue-quote"><span>Modelin işaret ettiği ifade:</span> “{issue.alinti}”</p>}
           <div className="ers-claim-issue-actions">
             <span className="ers-claim-issue-state">{ISSUE_STATE_LABELS[issue.durum]}{keptAt(issue)}</span>
-            {onShow && claimIssueSection(issue) && issue.durum !== 'duzenlendi' && <button type="button" className="btn sm ghost" onClick={(event) => onShow(issue, event.currentTarget)}>Metinde göster</button>}
+            {onShow && canShow(issue) && claimIssueSection(issue) && issue.durum !== 'duzenlendi' && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => onShow(issue, event.currentTarget)}>Metinde göster</button>}
             <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} />
           </div>
         </div>
@@ -210,8 +213,9 @@ function IssueCardGuide({ issue }) {
   return <div className="ers-issue-card-guide">
     <span>Ne yapabilirsiniz?</span>
     <ul>
-      {issue.alinti && (issue.guncelTespit ?? (issue.guncelParagraflar === undefined ? issue.paragraf != null : Boolean(issue.guncelParagraflar?.length)))
-        ? <li><strong>Düzeltin:</strong> ifadeyi değiştirdiğinizde işaret kendiliğinden kapanır.</li>
+      {issue.alinti && (claimIssueHighlight(issue) || Boolean(issue.guncelParagraflar?.length)
+        || (issue.guncelParagraflar === undefined && Number.isSafeInteger(issue.paragraf)))
+        ? <li><strong>Düzeltin:</strong> işaretli ifadeyi değiştirin. İşaret açık kalırsa inceleme kararı verin.</li>
         : <li>Bu işaret için açık inceleme kararı gerekir.</li>}
       <li><strong>Doğrulayın:</strong> kanıtla karşılaştırın; doğruysa “İnceledim, kalsın” deyin.</li>
     </ul>
@@ -386,7 +390,11 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
 
   const place = useCallback(() => {
     const current = stateRef.current;
-    const anchor = current?.anchor?.isConnected ? current.anchor : current ? findAnchor(current.id) : null;
+    const previousAnchor = current?.anchor;
+    const stillFlagged = previousAnchor?.isConnected && scopeRef.current?.contains(previousAnchor)
+      && (previousAnchor.dataset.ersSorunHedef === current.id
+        || (previousAnchor.classList.contains('ers-highlight-field') && previousAnchor.dataset.ersSorun?.split(' ').includes(current.id)));
+    const anchor = stillFlagged ? previousAnchor : current ? findAnchor(current.id) : null;
     const card = cardRef.current;
     if (!current) return;
     if (!anchor) { setState(null); return; }
@@ -395,7 +403,8 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     // Çok satırlı ifadede kart, metnin bütün satırlarının dışında kalır.
     const rect = anchor.getBoundingClientRect();
     const width = card.offsetWidth;
-    const height = card.offsetHeight;
+    const headerHeight = card.querySelector('.rich-tip-head').offsetHeight;
+    const height = Math.max(card.offsetHeight, headerHeight + card.querySelector('.rich-tip-body').scrollHeight + 2);
     const viewportW = window.innerWidth / zoom;
     const viewportH = window.innerHeight / zoom;
     const anchorLeft = rect.left / zoom;
@@ -404,7 +413,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     const roomBelow = viewportH - 8 - below;
     const roomAbove = aboveEdge - 8;
     const above = height > roomBelow && roomAbove > roomBelow;
-    const maxHeight = Math.min(viewportH - 16, Math.max(48, above ? roomAbove : roomBelow));
+    const maxHeight = Math.min(viewportH - 16, Math.max(headerHeight + 72, above ? roomAbove : roomBelow));
     const top = above ? aboveEdge - Math.min(height, maxHeight) : below;
     const left = Math.min(Math.max(8, anchorLeft - 16), Math.max(8, viewportW - width - 8));
     setPlacement({
@@ -414,7 +423,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
       above,
       arrow: Math.min(Math.max(14, anchorLeft + Math.min(rect.width / zoom / 2, 28) - left), width - 14)
     });
-  }, [findAnchor]);
+  }, [findAnchor, scopeRef]);
 
   useLayoutEffect(() => {
     if (!state) { setPlacement(null); return undefined; }
@@ -485,7 +494,7 @@ function flaggedRuns(runs, ranges) {
   for (let position = 1; position < cuts.length; position += 1) {
     const from = cuts[position - 1];
     const to = cuts[position];
-    const covering = ranges.filter((range) => range.from <= from && range.to >= to).sort((a, b) => (b.to - b.from) - (a.to - a.from) || Number(a.flag.durum === 'acik') - Number(b.flag.durum === 'acik'));
+    const covering = ranges.filter((range) => range.from <= from && range.to >= to).sort((a, b) => (a.to - a.from) - (b.to - b.from) || Number(b.flag.durum === 'acik') - Number(a.flag.durum === 'acik'));
     let node = <Runs runs={sliceRuns(runs, from, to)} />;
     for (const { flag } of covering) node = <span className={`ers-claim-phrase is-${flag.durum}`} {...flagTarget(flag)}>{node}</span>;
     parts.push(<React.Fragment key={from}>{node}</React.Fragment>);
