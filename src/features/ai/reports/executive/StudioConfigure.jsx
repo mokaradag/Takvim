@@ -43,7 +43,7 @@ function update(config, path, value) {
   return { ...config, [layer]: { ...config[layer], [key]: value } };
 }
 
-export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, placementSession = null, placementScopePending = false, onSourcesChange = null, onSourceFailure = null }) {
+export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, placementSession = null, placementScopePending = false, loadingDraft = false, onSourcesChange = null, onSourceFailure = null }) {
   const [advanced, setAdvanced] = useState(false);
   const structureHeadings = options?.yapiBasliklari;
   const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now), structureHeadings }), [config, now, structureHeadings]);
@@ -115,7 +115,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
       {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} onFailure={onSourceFailure} locked={busy} />}
 
       <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} sourceItems={sourceItems} staleIds={staleIds}
-        error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} />
+        error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft} />
 
       <section className={`ers-advanced${advanced ? ' is-open' : ''}`}>
         <button type="button" className="ers-advanced-toggle" aria-expanded={advanced} aria-controls="ers-advanced-panel" onClick={() => setAdvanced((value) => !value)}>
@@ -200,13 +200,13 @@ function PeriodField({ today, config, onChange, error, resolved }) {
     } else {
       delete next.donem;
     }
-    onChange({ ...config, istek: next });
+    onChange({ ...config, istek: next }, null, ['rapor_turu', 'donem']);
   };
   const applyShortcut = (shortcut) => {
     const next = { ...request, rapor_turu: shortcut.rapor_turu };
     if (shortcut.donem) next.donem = { ...shortcut.donem };
     else delete next.donem;
-    onChange({ ...config, istek: next });
+    onChange({ ...config, istek: next }, null, ['rapor_turu', 'donem']);
   };
   const activeShortcut = shortcuts.find((shortcut) => resolved && shortcut.aralik.baslangic === resolved.baslangic && shortcut.aralik.bitis === resolved.bitis && shortcut.rapor_turu === request.rapor_turu);
   return <Field label="Raporlama dönemi" id={id} error={error}
@@ -372,15 +372,15 @@ function SectionsField({ config, onChange, error, structureHeadings }) {
   const request = config.istek;
   // 4I-E2: zorunlu bölümler seçili yaklaşım ve yöneticinin başlıklarıyla görünür; kaynak atanmış bölüm buradan kapatılmaz.
   const rows = structureRows(config, request.kapsam?.tur ?? null, structureHeadings);
-  const mandatory = [...rows.filter((row) => !row.istegeBagli).map((row) => row.gorunenBaslik), SOURCE_NOTE_SECTION];
   const assignments = structureSectionAssignments(config);
   const assigned = (sectionId) => !closed.has(sectionId) && assignments.has(sectionId);
+  const mandatory = [...rows.filter((row) => !row.istegeBagli || assigned(row.kimlik)).map((row) => row.gorunenBaslik), SOURCE_NOTE_SECTION];
   const toggleSection = (sectionId) => onChange(toggleOptionalSection(config, sectionId, closed.has(sectionId)));
   const setComparison = (karsilastirma) => {
     const next = { ...request, karsilastirma };
     if (karsilastirma !== 'ozel_donem') delete next.karsilastirma_donemi;
     else next.karsilastirma_donemi = request.karsilastirma_donemi ?? { baslangic: '', bitis: '' };
-    onChange({ ...config, istek: next });
+    onChange({ ...config, istek: next }, null, ['karsilastirma', 'karsilastirma_donemi']);
   };
   return <fieldset className="ers-group">
     <legend>Bölümler ve karşılaştırma</legend>

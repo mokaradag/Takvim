@@ -66,7 +66,7 @@ function twoDigits(value) {
   return String(value).padStart(2, '0');
 }
 
-export function StudioStructure({ config, onChange, scopeType = null, structureHeadings, sourceItems = [], staleIds = [], error = null, locked = false }) {
+export function StudioStructure({ config, onChange, scopeType = null, structureHeadings, sourceItems = [], staleIds = [], error = null, locked = false, loadingDraft = false }) {
   const id = useId();
   const rootRef = useRef(null);
   const focusRef = useRef(null);
@@ -91,7 +91,10 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   const generalError = error && (!editable || !target.bolum) && !target.kaynak ? error.message : null;
 
   useEffect(() => {
-    if (confirmSmart) confirmationRef.current?.showModal();
+    const dialog = confirmationRef.current;
+    if (!confirmSmart || !dialog) return undefined;
+    dialog.showModal();
+    return () => dialog.close();
   }, [confirmSmart]);
 
   useEffect(() => {
@@ -218,11 +221,12 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
       <div className="ers-field-head"><span className="ers-field-label" id={`${id}-kip`}>Oluşturma biçimi</span></div>
       <div className="ers-segmented" role="radiogroup" aria-labelledby={`${id}-kip`}>
         {MODE_ITEMS.map((item) => <label key={item.value} className={`ers-segment${raw.kip === item.value ? ' is-active' : ''}`}>
-          <input type="radio" name={`${id}-kip-r`} value={item.value} checked={raw.kip === item.value} data-ers-focus={`kip:${item.value}`} onChange={() => setMode(item.value)} />
+          <input type="radio" name={`${id}-kip-r`} value={item.value} checked={raw.kip === item.value} data-ers-focus={`kip:${item.value}`}
+            disabled={loadingDraft && item.value === 'akilli' && editable} onChange={() => setMode(item.value)} />
           <span>{item.label}</span>
         </label>)}
       </div>
-      <small className="ers-hint">{MODE_HINTS[raw.kip] ?? MODE_HINTS.akilli}</small>
+      <small className="ers-hint">{loadingDraft && editable ? 'Akıllı oluşturma, kayıtlı yerleşim kararları okunduktan sonra seçilebilir.' : MODE_HINTS[raw.kip] ?? MODE_HINTS.akilli}</small>
       {confirmSmart && <dialog ref={confirmationRef} className="ers-structure-confirm" role="alertdialog" aria-modal="true"
         aria-labelledby={`${id}-onay`} onCancel={(event) => { event.preventDefault(); cancelSmart(); }}>
         <p id={`${id}-onay`}><Icons.Alert size={14} aria-hidden="true" /> Akıllı rapor oluşturmaya dönülürse özel bölümler, başlık ve sıra değişiklikleri ile bölüme atamalar kaldırılır. Rapor dışı bırakılan kaynaklar korunur.</p>

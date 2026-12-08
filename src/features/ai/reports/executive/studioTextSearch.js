@@ -1,4 +1,4 @@
-import { foldReportClaimText, RICH_TEXT_LIMITS, splitsReportClaimNumber } from '../../../../domain/ai/report/reportRichText.js';
+import { foldReportClaimText, reportClaimEndsInside, reportClaimStartsInside, reportClaimWordEdges, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
 
 export const foldText = foldReportClaimText;
 
@@ -57,13 +57,19 @@ export function findTextMatches(text, query) {
  */
 export function claimPhraseMatcher(text) {
   let index;
+  const foldClaim = (value) => foldText(value).replaceAll('’', "'");
   return (quote) => {
     if (typeof quote !== 'string' || !quote.trim()) return null;
-    index ??= textSearchIndex(text, foldText, true);
-    const needle = foldText(quote.trim().replace(/\s+/gu, ' '));
-    const matches = indexedTextRanges(index, needle, 2, false, true, (haystack, from, to) =>
-      !splitsReportClaimNumber(haystack.slice(Math.max(0, from - 4), from), needle)
-      && !splitsReportClaimNumber(needle, haystack.slice(to, to + 4)));
+    index ??= textSearchIndex(text, foldClaim, true);
+    const needle = foldClaim(quote.trim().replace(/\s+/gu, ' '));
+    const ranges = (requireWordEdges) => indexedTextRanges(index, needle, 2, false, true, (haystack, from, to) => {
+      const before = haystack.slice(Math.max(0, from - 4), from);
+      const after = haystack.slice(to, to + 4);
+      return !reportClaimStartsInside(before, needle) && !reportClaimEndsInside(needle, after)
+        && (!requireWordEdges || reportClaimWordEdges(before, needle, after) === reportClaimWordEdges('', needle, ''));
+    });
+    const wholeWords = ranges(true);
+    const matches = wholeWords.length ? wholeWords : ranges(false);
     return matches.length === 1 ? matches[0] : null;
   };
 }
@@ -121,5 +127,5 @@ export function claimFlagLayout(text, flags, matchPhrase = claimPhraseMatcher(te
     else if (whole) ranges.push({ flag, from: 0, to: text.length });
     else whole = flag;
   }
-  return { durum: flags.some((flag) => flag.durum === 'acik') ? 'acik' : flags[0].durum, whole, ranges };
+  return { durum: whole?.durum ?? (flags.some((flag) => flag.durum === 'acik') ? 'acik' : flags[0].durum), whole, ranges };
 }

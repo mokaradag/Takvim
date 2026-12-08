@@ -48,11 +48,11 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   await writeFile(stylePath, style);
   const styleModel = loadYaml(style);
   const repacked = writeOoxmlPackage([...readZipEntries(template)]);
-  assert.deepEqual(validateExecutiveReportTemplate(repacked, styleModel), { supportsHeaderLogo: true });
+  assert.equal(validateExecutiveReportTemplate(repacked, styleModel).supportsHeaderLogo, true);
   const signed = readZipEntries(template);
   const numbering = signed.get('word/numbering.xml').toString('utf8');
   signed.set('word/numbering.xml', Buffer.from(numbering.replace(/w:numId="3"/u, 'w:numId="+3"')));
-  assert.deepEqual(validateExecutiveReportTemplate(writeOoxmlPackage([...signed]), styleModel), { supportsHeaderLogo: true });
+  assert.equal(validateExecutiveReportTemplate(writeOoxmlPackage([...signed]), styleModel).supportsHeaderLogo, true);
   const broken = readZipEntries(template);
   broken.set('[Content_Types].xml', Buffer.from('<Other/>'));
   await writeFile(templatePath, writeOoxmlPackage([...broken]));

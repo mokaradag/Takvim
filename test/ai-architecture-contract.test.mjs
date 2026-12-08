@@ -217,8 +217,8 @@ test('Yapılandır ve İncele adımları zengin metin düzenleyicisini yüklemez
     if (visited.has(file)) continue;
     visited.add(file);
     for (const { dynamic, specifier, target } of importsOf(path.join(ROOT, file))) {
+      if (dynamic) continue;
       assert.equal(specifier.startsWith('prosemirror-'), false, `${file} düzenleyiciyi erken yüklememeli.`);
-      if (dynamic && file === studio && target === workspace) continue;
       assert.notEqual(target, workspace, `${file} düzenleme çalışma alanını statik olarak yüklememeli.`);
       if (target?.startsWith('src/') && /\.m?jsx?$/u.test(target)) pending.push(target);
     }

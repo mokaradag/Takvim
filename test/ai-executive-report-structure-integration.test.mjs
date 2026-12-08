@@ -1089,6 +1089,7 @@ test('düzenlemede boşaltılan isteğe bağlı başlık onaylı yöntem notuna 
     assert.equal(modelIds(reopened).includes('oncelikler'), false);
     const exported = await exportDocument(deps, reopened);
     assert.equal(exported.xml.includes(sentence), false);
+    assert.equal(exported.paragraphs.includes('Yönetim Gündemi'), false);
     const approved = await svc.readStudioDraft({ draftId: view.kimlik, deps });
     assert.equal(approved.durum, 'onaylandi');
     assert.equal(approved.sunum.kaynakNotu.includes(sentence), false);
@@ -1121,9 +1122,57 @@ test('yöntem notu yalnızca raporda görünen bölüm sırasını yöneticiye a
   });
 });
 
+test('Word bölüm sırası sayfa geçişini başlıkla taşır ve ters düşen yer işaretini onaydan önce bildirir', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const assets = await loadStudioAssets();
+  const part = 'word/document.xml';
+  const entries = readZipEntries(assets.template);
+  const doc = parseDocxXml(entries.get(part).toString('utf8'), part);
+  const text = (element) => all(element, 'w:t').map((node) => node.textContent).join('');
+  const templateHeading = (id) => assets.style.yapi.bolumler.find(({ kimlik }) => kimlik === id).baslik;
+  const gelismeler = all(doc, 'w:p').find((node) => text(node) === templateHeading('one_cikan_gelismeler'));
+  const faaliyetler = all(doc, 'w:p').find((node) => text(node) === templateHeading('faaliyetler'));
+  assert.ok(gelismeler && faaliyetler);
+  const wordElement = (name) => doc.createElementNS(faaliyetler.namespaceURI, `w:${name}`);
+  const pageBreak = wordElement('br');
+  pageBreak.setAttributeNS(faaliyetler.namespaceURI, 'w:type', 'page');
+  const run = wordElement('r');
+  run.append(pageBreak);
+  const paragraph = wordElement('p');
+  paragraph.append(run);
+  faaliyetler.before(paragraph);
+  const currentAssets = () => {
+    entries.set(part, Buffer.from(serializeDocxXml(doc)));
+    const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+    return { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+  };
+  const sections = canonical();
+  [sections[1], sections[2]] = [sections[2], sections[1]];
+  const config = configWith({ kip: 'ozel', bolumler: sections });
+  await withSourceStack({}, async ({ deps }) => {
+    const adjusted = currentAssets();
+    const context = { ...deps, loadAssets: async () => adjusted };
+    const report = await exportDocument(context, await generate(context, config));
+    const exported = parseDocxXml(report.xml, part);
+    const heading = all(exported, 'w:p').find((node) => /Faaliyetleri ve İlerleme|Faaliyetler ve İlerleme/u.test(text(node)));
+    assert.equal(attr(all(heading.previousElementSibling, 'w:br')[0], 'w:type'), 'page');
+
+    const start = wordElement('bookmarkStart');
+    start.setAttributeNS(faaliyetler.namespaceURI, 'w:id', '40');
+    start.setAttributeNS(faaliyetler.namespaceURI, 'w:name', 'Bolumler');
+    gelismeler.append(start);
+    const end = wordElement('bookmarkEnd');
+    end.setAttributeNS(faaliyetler.namespaceURI, 'w:id', '40');
+    faaliyetler.append(end);
+    const withBookmark = currentAssets();
+    await assert.rejects(generate({ ...deps, loadAssets: async () => withBookmark }, config), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+  });
+});
+
 test('Ekleri olmayan kurumsal şablon düz yazıyı ve özel bölümün tek dul satır ayarını üretir', async () => {
   const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
-  const { validateExecutiveReportTemplate, REPORT_DOCX_ERROR_CODES } = await import('../src/server/ai/report/reportDocx.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
   const assets = await loadStudioAssets();
   const style = structuredClone(assets.style);
   style.yapi.bolumler = style.yapi.bolumler.filter(({ kimlik }) => kimlik !== 'ekler');
@@ -1158,10 +1207,8 @@ test('Ekleri olmayan kurumsal şablon düz yazıyı ve özel bölümün tek dul 
     assert.ok(heading);
     const bodyProperties = child(heading.nextElementSibling, 'w:pPr');
     assert.deepEqual(all(bodyProperties, 'w:widowControl').map((node) => [node.prefix, attr(node)]), [['w', null]]);
-    const withAppendix = await generate(context, configWith(structure, { sunum: { gorseller: 'ayrintili', ekler: true } }));
-    const status = await approveAll(context, withAppendix);
-    await assert.rejects(svc.exportStudioDraft({ draftId: withAppendix.kimlik, deps: context, body: {
-      surum: status.surum, incelemeSurumu: status.incelemeSurumu
-    } }), { code: REPORT_DOCX_ERROR_CODES.TEMPLATE });
+    await assert.rejects(generate(context, configWith(structure, { sunum: { gorseller: 'ayrintili', ekler: true } })), {
+      code: 'STUDIO_ASSETS_UNAVAILABLE', message: /Ekler bölümü bulunmuyor/u
+    });
   });
 });

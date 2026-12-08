@@ -164,6 +164,10 @@ test('açılamayan taslağın kurtarma kaydı yeni taslak açıldıktan sonra ku
     await setImmediate();
     assert.equal(studio.stage(), 'yapilandir');
     await studio.get('onGenerate').onGenerate();
+    assert.equal(studio.stage(), 'yapilandir', 'Okunamayan taslağın kararları yok sayılarak üretim başlamamalı.');
+    const freshReport = studio.find((node) => node.props?.children === 'Kayıtlı kararlar olmadan yeni rapor');
+    freshReport.props.onClick();
+    await studio.get('onGenerate').onGenerate();
     const newId = studio.get('onDocChange').draft.kimlik;
     assert.notEqual(newId, initial.kimlik);
     const fresh = await readStudioDraft({ draftId: newId, deps });
@@ -309,6 +313,41 @@ test('taslak okunurken açıkça karar verilen kaynağın kayıtlı yerleşim ka
     await setImmediate();
     assert.deepEqual(studio.get('onGenerate').config.yapi, { kip: 'akilli', yaklasim: 'faaliyet', kaynak_esleme: [{ kaynak: 'Y2', karar: 'haric' }] },
       'yalnızca karar verilmeyen Y2 geri gelir');
+  });
+});
+
+test('Bir oturumun otomatik seçimi, aynı kimlikli başka oturumun dışlamasını değiştirmez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const taslak = { ...initial, yerlesimOturumu: TEST_SOURCE_SESSION,
+      yapilandirma: setSourceDecision(initial.yapilandirma, 'Y1', 'haric') };
+    const reading = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    let sent;
+    const studio = studioClient(t, 'kaynak-oturumu-kararlari', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts') && init.method === 'POST') {
+        sent = JSON.parse(init.body);
+        return failureResponse('TEST', 400);
+      }
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      reading.resolve();
+      await delayed.promise;
+      return Response.json({ taslak });
+    });
+    await reading.promise;
+    selectSourceSession(studio.get('onGenerate'), ['Y1'], OTHER_SOURCE_SESSION);
+    let form = studio.get('onGenerate');
+    await form.onChange(setSourceDecision(form.config, 'Y1', 'haric'));
+    form = studio.get('onGenerate');
+    await form.onChange(setSourceDecision(form.config, 'Y1', 'otomatik'));
+    delayed.resolve();
+    await setImmediate();
+    selectSourceSession(studio.get('onGenerate'), ['Y1'], TEST_SOURCE_SESSION);
+    await studio.get('onGenerate').onGenerate();
+    assert.equal(sent.kaynaklar.oturum, TEST_SOURCE_SESSION);
+    assert.equal(sourceDecision(sent.yapilandirma, 'Y1').karar, 'haric');
   });
 });
 
@@ -1949,6 +1988,7 @@ for (const [title, externalReview] of [
       await setImmediate();
       const workspace = studio.get('onKeepIssue');
       const decision = workspace.onKeepIssue(issue.kimlik, true, initial.surum);
+      let obsolete;
       try {
         await Promise.race([reading.promise, decision.then(() => assert.fail('Belirsiz karar sunucudan okunmadı.'))]);
         if (externalReview) {
@@ -1956,6 +1996,7 @@ for (const [title, externalReview] of [
           await saveStudioDraft({ draftId, deps, body: { surum: initial.surum, incelemeSurumu: initial.incelemeSurumu,
             inceleme: [{ bolum: section.kimlik, incelendi: true }] } });
         } else {
+          obsolete = await readStudioDraft({ draftId, deps });
           const belge = structuredClone(workspace.doc);
           const section = belge.bolumler.find(({ kimlik }) => kimlik === issue.bolum);
           section.bloklar[0].parcalar = [{ metin: 'Yönetici bu ifadeyi doğrulanabilir biçimde güncelledi.' }];
@@ -1966,9 +2007,14 @@ for (const [title, externalReview] of [
           assert.equal(saved.sorunluIddialar[0].alinti, issue.alinti);
         }
       } finally {
-        readback.resolve(Response.json({ taslak: await readStudioDraft({ draftId, deps }) }));
+        readback.resolve(Response.json({ taslak: obsolete ?? await readStudioDraft({ draftId, deps }) }));
       }
       assert.equal(await decision, false);
+      if (!externalReview) {
+        const current = studio.get('onKeepIssue').draft;
+        assert.equal(current.surum, initial.surum + 1);
+        assert.equal(current.sorunluIddialar[0].durum, 'duzenlendi');
+      }
       assert.equal(studio.get('onKeepIssue').readOnly, externalReview);
       assert.equal(Boolean(studio.find((node) => node.props?.title === 'Taslak başka bir pencerede değişti')), externalReview);
     });

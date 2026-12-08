@@ -333,7 +333,8 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
       const target = element?.closest?.(ISSUE_TARGET);
       if (!target || !scope.contains(target)) return null;
       const open = target.closest(`.ers-claim-phrase.is-acik${ISSUE_TARGET}`);
-      return open && open.textContent === target.textContent ? open : target;
+      const range = target.dataset.ersSorunAralik;
+      return range && open?.dataset.ersSorunAralik === range ? open : target;
     };
     const over = (event) => {
       const target = targetOf(event.target);
@@ -357,6 +358,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
       const id = target?.dataset.ersSorunHedef;
       if (pendingShow.current?.via === 'secim' && pendingShow.current.id !== id) cancelShow();
       if (target) {
+        if (dismissed.current?.id !== id) dismissed.current = null;
         if (dismissed.current?.id !== id && stateRef.current?.anchor !== target && !cardRef.current?.contains(document.activeElement)) show(id, 'secim', 320, document.activeElement, target);
         return;
       }
@@ -497,7 +499,10 @@ function flaggedRuns(runs, ranges) {
     const to = cuts[position];
     const covering = ranges.filter((range) => range.from <= from && range.to >= to).sort((a, b) => (a.to - a.from) - (b.to - b.from) || Number(b.flag.durum === 'acik') - Number(a.flag.durum === 'acik'));
     let node = <Runs runs={sliceRuns(runs, from, to)} />;
-    for (const { flag } of covering) node = <span className={`ers-claim-phrase is-${flag.durum}`} {...flagTarget(flag)}>{node}</span>;
+    for (const range of covering) {
+      const { flag } = range;
+      node = <span className={`ers-claim-phrase is-${flag.durum}`} data-ers-sorun-aralik={`${range.from}:${range.to}`} {...flagTarget(flag)}>{node}</span>;
+    }
     parts.push(<React.Fragment key={from}>{node}</React.Fragment>);
   }
   return parts;

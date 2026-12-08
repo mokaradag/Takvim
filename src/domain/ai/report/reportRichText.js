@@ -212,13 +212,37 @@ export function foldReportClaimText(text) {
 }
 
 export function normalizeReportClaimQuote(text) {
-  return foldReportClaimText((text ?? '').replace(/\s+/gu, ' ').trim()).replace(/([\p{L}\p{M}\p{Nd}])’(?=[\p{L}\p{M}\p{Nd}])/gu, "$1'");
+  return (text ?? '').normalize('NFC')
+    .replace(/(?<=\p{Nd})[\u00a0\u202f](?=\p{Nd}{3}(?!\p{Nd}))/gu, '.')
+    .replace(/(\p{Nd}),(\p{Nd}+)/gu, (_, digit, decimals) => {
+      const significant = decimals.replace(/0+$/u, '');
+      return significant ? `${digit},${significant}` : digit;
+    })
+    .replace(/\s+/gu, ' ').trim().replaceAll('’', "'")
+    .split(/(?<=\p{Nd} )([\p{L}µμ]+(?:\/[\p{L}µμ²³]+)+)/u)
+    .map((part, index) => index % 2 === 0 ? foldReportClaimText(part) : part)
+    .join('');
 }
 
 /** Bir sayı gövdesinin rakamlarının ya da ondalık ayırıcısının ortasında kalan aralık sınırı. */
 export function splitsReportClaimNumber(left, right) {
   return (/\p{Nd}$/u.test(left) && /^[.,]?\p{Nd}/u.test(right))
     || (/\p{Nd}[.,]$/u.test(left) && /^\p{Nd}/u.test(right));
+}
+
+const claimWordCharacter = /[\p{L}\p{M}\p{N}_]/u;
+
+export function reportClaimWordEdges(before, needle, after) {
+  return (claimWordCharacter.test(needle[0] ?? '') && !claimWordCharacter.test(Array.from(before).at(-1) ?? '') ? 1 : 0)
+    | (claimWordCharacter.test(needle.at(-1) ?? '') && !claimWordCharacter.test(Array.from(after)[0] ?? '') ? 2 : 0);
+}
+
+export function reportClaimStartsInside(before, needle) {
+  return splitsReportClaimNumber(before, needle) || (/[-\u2212]$/u.test(before) && /^\p{Nd}/u.test(needle));
+}
+
+export function reportClaimEndsInside(needle, after) {
+  return splitsReportClaimNumber(needle, after) || (/\p{Nd} [\p{L}µμ]+$/u.test(needle) && /^\/[\p{L}µμ]/u.test(after));
 }
 
 /** Blok metnini (biçimsiz) döndürür. */

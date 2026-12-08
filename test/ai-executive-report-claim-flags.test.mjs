@@ -528,6 +528,27 @@ test('İşaret düz metin değişmeden biçim, sıralama, bölme veya birleştir
   });
 });
 
+test('Paragraf bölününce değişmeyen alıntı yalnızca yeni konumunda işaretlenir', async () => {
+  const alinti = 'Saha teslimatı onaylandı.';
+  const gateway = flawedGateway((draft) => {
+    const [lead] = draft.bolumler;
+    lead.paragraflar[1].metin = `Toplantı tutanağı dağıtıldı. ${alinti}`;
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, alinti, sinif: 'gecersiz' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    const belge = edited(view, ({ bolumler: [lead] }) => {
+      lead.bloklar.splice(1, 1, ...['Toplantı tutanağı dağıtıldı.', alinti]
+        .map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] })));
+    });
+    await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    const saved = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const issue = saved.sorunluIddialar.find(({ kimlik }) => kimlik === 'S2');
+    assert.equal(issue.durum, 'acik');
+    assert.deepEqual(issue.guncelParagraflar, [3]);
+  });
+});
+
 test('İşaret düzeltilince aynı metinli komşuya sıçramaz, yeri belirsizleşince açık kalır', async () => {
   const gateway = flawedGateway((draft) => {
     const [lead] = draft.bolumler;
@@ -627,6 +648,32 @@ test('Başka bölümde zaten bulunan aynı alıntı düzeltilen işareti açık 
     });
     const movedStatus = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: status.surum, belge: moved } });
     assert.equal(issueStates(movedStatus).S2, 'acik');
+  });
+});
+
+test('Mevcut bir alıntının çevresi değiştiğinde, yalnız taşınan ifade yeniden incelenir', async () => {
+  const gateway = flawedGateway((draft) => {
+    const [lead, other] = draft.bolumler;
+    lead.paragraflar[1].metin = 'Bakım ekibi 12 işi kapattı.';
+    other.paragraflar[0].metin = 'Destek ekibi 12 işi arşivledi.';
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, alinti: '12 işi', sinif: 'gecersiz' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    let surum = view.surum;
+    for (const [metin, beklenen] of [
+      ['Destek ekibi 12 işi cuma günü arşivledi.', 'duzenlendi'],
+      ['Bakım ekibi 12 işi cuma günü kapattı.', 'acik']
+    ]) {
+      const belge = edited(view, ({ bolumler: [lead, other] }) => {
+        lead.bloklar[1].parcalar = [{ metin: 'Bakım ekibi 8 işi kapattı.' }];
+        other.bloklar[0].parcalar = [{ metin }];
+      });
+      const result = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge } });
+      surum = result.surum;
+      const saved = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+      assert.equal(issueStates(saved).S2, beklenen);
+    }
   });
 });
 
@@ -959,13 +1006,14 @@ test('işaret-B12 düzenleyici: aynı metinli bloklarda kaydın paragrafı esas 
     const paragraphs = [...window.document.querySelectorAll('#editor p')];
     assert.equal(paragraphs[1].className, '', 'aynı metinli önceki paragraf işaretlenmez');
     assert.equal(paragraphs[2].dataset.ersSorun, 'S1 S2 S3 S4');
-    assert.equal(paragraphs[2].className, 'ers-claim-flag is-acik is-whole');
+    assert.equal(paragraphs[2].className, 'ers-claim-flag is-korundu is-whole');
     const targets = (id) => [...window.document.querySelectorAll(`[data-ers-sorun-hedef="${id}"]`)];
     assert.equal(targets('S1').map((node) => node.textContent).join(''), 'tedarik takvimi');
     assert.equal(targets('S2').map((node) => node.textContent).join(''), 'ikinci kez');
     assert.deepEqual(targets('S3'), [paragraphs[2]], 'alıntısız ilk kayıt paragrafın kendisini hedefler');
     assert.equal(targets('S4').map((node) => node.textContent).join(''), SECOND, 'sonraki alıntısız kayıt bütün metni kapsayan ayrı hedef alır');
     assert.ok(targets('S4').every((node) => node.tagName === 'SPAN' && node !== paragraphs[2]));
+    assert.ok(targets('S4').every((node) => node.classList.contains('is-acik')), 'Açık alıntı kendi görünümünü korur.');
   } finally {
     view?.destroy();
     window.close();
@@ -1002,6 +1050,11 @@ test('İddia işareti biçimsel eşdeğerlikte açık kalır, sayı ya da sözc�
     { metin: '1. Hazırlık tamamlandı.', alinti: '1. Hazırlık tamamlandı.', esit: [['numara', 'Hazırlık tamamlandı.']], farkli: '1. Hazırlık sürüyor.' },
     { metin: 'Programda 6 ay öngörüldü.', alinti: '6 ay', farkli: 'Programda 6 ayrı aşama öngörüldü.' },
     { metin: 'Programda 6 saat öngörüldü.', alinti: '6 saat', farkli: 'Programda 1,6 saat öngörüldü.' },
+    { metin: 'Bu dönemde 200 kayıt işlendi.', alinti: '200 kayıt', farkli: 'Bu dönemde 1\u202f200 kayıt işlendi.' },
+    { metin: 'Fark 6 milyon TL olarak kaydedildi.', alinti: '6 milyon TL', farkli: 'Fark −6 milyon TL olarak kaydedildi.' },
+    { metin: 'Toplam tüketim 50 kWh olarak kaydedildi.', alinti: '50 kWh', farkli: 'Alan başına tüketim 50 kWh/m² olarak kaydedildi.' },
+    { metin: 'Aktarım hızı 100 MB/s olarak kaydedildi.', alinti: '100 MB/s', farkli: 'Aktarım hızı 100 Mb/s olarak kaydedildi.' },
+    { metin: 'İşlem başına gider 2,5 TL olarak kaydedildi.', alinti: '2,5 TL', esit: [['paragraf', 'İşlem başına gider 2,50 TL olarak kaydedildi.']], farkli: 'İşlem başına gider 2,55 TL olarak kaydedildi.' },
     { metin: 'Bakım ekibi 112 işi tamamladı.', alinti: '12 işi', farkli: 'Bakım ekibi 8 işi tamamladı.' }
   ];
   for (const { metin, alinti, esit, farkli } of cases) {
@@ -1027,6 +1080,8 @@ test('İddia işareti biçimsel eşdeğerlikte açık kalır, sayı ya da sözc�
   }
   const { claimPhraseRange, findTextMatches } = await import('../src/features/ai/reports/executive/studioTextSearch.js');
   assert.equal(claimPhraseRange('110 iş tamamlandı.', '10 iş'), null);
+  assert.deepEqual(claimPhraseRange('Ankara’da işlem ve iş tamamlandı.', "Ankara'da"), { from: 0, to: 9 });
+  assert.deepEqual(claimPhraseRange('Bir işlem ve iş tamamlandı.', 'iş'), { from: 13, to: 15 });
   assert.deepEqual(findTextMatches('110 iş tamamlandı.', '10 iş'), [{ from: 1, to: 6 }]);
 });
 

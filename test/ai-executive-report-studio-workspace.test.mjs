@@ -1332,10 +1332,11 @@ test('incelemede aynı paragraftaki kayıtlar, alt başlık ve her tespit alınt
     assert.equal(paragraphs[1].dataset.ersSorun, 'S1', 'kayıt ikinci paragrafı gösterir');
     assert.equal(target('S1').textContent, 'takvimi');
     assert.equal(paragraphs[2].dataset.ersSorun, 'S2 S3 S4', 'aynı paragraftaki bütün kayıtlar korunur');
-    assert.equal(paragraphs[2].className, 'ers-subheading ers-claim-flag is-acik is-whole');
+    assert.equal(paragraphs[2].className, 'ers-subheading ers-claim-flag is-korundu is-whole');
     assert.equal(target('S4'), paragraphs[2], 'alıntısız kayıt alt başlığın kendisini hedefler');
     assert.equal(target('S2').textContent, 'iki ayrı');
     assert.equal(target('S3').textContent, 'kayıt taşır');
+    assert.ok(target('S3').classList.contains('is-acik'));
     const highlighted = target('S5');
     assert.equal(highlighted.textContent, 'Alfa tamamlandı');
     assert.equal(target('S7').textContent, 'Beta gecikti', 'açık tespit ayrı ifadeyi hedefler');

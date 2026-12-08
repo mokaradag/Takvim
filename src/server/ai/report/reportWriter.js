@@ -136,7 +136,7 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = R
     const plan = buildReportSectionPlan(evidencePackage, writerStyle, {
       kapaliBolumler,
       editoryal,
-      ...(yapi ? { yapi, kaynakKimlikleri: (sourcePackage?.kaynaklar ?? []).map((source) => source.kimlik) } : {})
+      ...(yapi != null ? { yapi, kaynakKimlikleri: (sourcePackage?.kaynaklar ?? []).map((source) => source.kimlik) } : {})
     });
     const messages = buildReportWriterMessages({ evidencePackage, plan, style: writerStyle, sourcePackage });
     const maxOutputTokens = Math.min(MAX_REQUESTED_OUTPUT_TOKENS, plan.sozcuk_araligi[1] * TOKENS_PER_WORD + FIXED_OUTPUT_TOKENS + REASONING_HEADROOM_TOKENS);

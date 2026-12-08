@@ -1859,6 +1859,61 @@ function readTemplateLayout(documentXml, style) {
   return { bodyStart, bodyEnd, grouped, tablePr, tableCaption };
 }
 
+function structuredTemplateGroups(grouped) {
+  const groups = new Map(grouped.map((group) => [group.id, { ...group, blocks: [...group.blocks] }]));
+  let previous = null;
+  for (const group of groups.values()) {
+    if (group.heading && previous?.heading) {
+      const block = previous.blocks.at(-1) ?? '';
+      if (/^<w:p[\s>]/u.test(block) && !visibleText(block) && /<w:br\b[^>]*\bw:type="page"/u.test(block)
+        && wordChildren(block).every(({ name }) => name === 'w:pPr' || name === 'w:r')) {
+        group.beforeHeading = previous.blocks.pop();
+      }
+    }
+    previous = group;
+  }
+  return groups;
+}
+
+function templateBookmarks(group, namespaces) {
+  const result = [];
+  const { parser } = templateParser('yer_isareti');
+  const declarations = [...namespaces].map(([key, value]) => ` ${key}="${xmlText(value)}"`).join('');
+  parser.on('opentag', ({ uri, local, attributes }) => {
+    if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) {
+      result.push([local, Object.values(attributes).find((attribute) => attribute.uri === WORD_NS && attribute.local === 'id')?.value]);
+    }
+  });
+  parser.write(`<root${declarations}>${group.beforeHeading ?? ''}${group.heading ?? ''}${group.blocks.join('')}</root>`).close();
+  return result;
+}
+
+function structuredTemplateLayout(groups, namespaces) {
+  return {
+    sections: [...groups.keys()],
+    bookmarks: Object.fromEntries([...groups].map(([id, group]) => [id, templateBookmarks(group, namespaces)]))
+  };
+}
+
+/** Yapılı belgenin seçilen bölüm sırası ve içeriği, doğrulanmış şablonla onaydan önce karşılaştırılır. */
+export function validateStructuredReportLayout(layout, narrativeIds, hasAppendix) {
+  if (!layout) return;
+  if (!layout.sections.includes('bolum_ayarlari')) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_ayarlari');
+  if (hasAppendix && !layout.sections.includes('ekler')) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ekler');
+  const order = ['kapak', ...narrativeIds, 'kaynak_ve_yontem', ...(hasAppendix ? ['ekler'] : []), 'bolum_ayarlari'];
+  const open = new Set();
+  const seen = new Set();
+  for (const group of order) {
+    for (const [kind, id] of layout.bookmarks[group] ?? []) {
+      if (kind === 'bookmarkStart' && id !== undefined && !seen.has(id)) {
+        open.add(id);
+        seen.add(id);
+      } else if (kind !== 'bookmarkEnd' || !open.delete(id)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
+    }
+  }
+  if (open.size) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
+}
+
 function replaceCoverBackground(block, coverMedia, chosenCover) {
   let applied = false;
   const xml = block.replace(/<wp:anchor(?=[\s>])[^>]*>[\s\S]*?<\/wp:anchor>/gu, (anchor) => {
@@ -1904,7 +1959,8 @@ export function validateExecutiveReportTemplate(template, style) {
   }
   const header = readTemplateHeader(textPart);
   reserveDrawingIds(entries);
-  const { grouped } = readTemplateLayout(textPart('word/document.xml'), style);
+  const xml = textPart('word/document.xml');
+  const { grouped } = readTemplateLayout(xml, style);
   const coverBlocks = grouped.find(({ id }) => id === 'kapak')?.blocks ?? [];
   const firstCover = coverMedia.values().next().value;
   if (!firstCover || !coverBlocks.some((block) => !placeholdersOf(block).length && replaceCoverBackground(block, coverMedia, firstCover))) {
@@ -1937,7 +1993,10 @@ export function validateExecutiveReportTemplate(template, style) {
   const maxLists = RICH_TEXT_LIMITS.maxSections * Math.ceil(RICH_TEXT_LIMITS.maxBlocksPerSection / 2);
   numberingAllocator(stylesXml, textPart(NUMBERING_PART), documentRels, types).requireCapacity(maxLists);
   for (const variant of Object.values(style.gorseller.kapak_varyantlari)) applyCoverStyleColours(stylesXml, variant, style);
-  return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header) };
+  const namespaces = new Map();
+  wordChildren(xml, namespaces);
+  const templateLayout = structuredTemplateLayout(structuredTemplateGroups(grouped), namespaces);
+  return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header), templateLayout };
 }
 
 export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true, sourcePackage = null }) {
@@ -2020,19 +2079,20 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   let sequence = grouped;
   const documentNamespaces = new Map();
   if (plan.yapi) {
-    const byId = new Map(grouped.map((group) => [group.id, group]));
+    const byId = structuredTemplateGroups(grouped);
     const closing = byId.get('genel_sonuc');
     const hasCustom = plan.bolumler.some((section) => REPORT_CUSTOM_SECTION_ID.test(section.kimlik));
     const customBody = hasCustom ? closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC') : null;
     if (hasCustom && !customBody) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
-    if (hasCustom) wordChildren(documentXml, documentNamespaces);
+    wordChildren(documentXml, documentNamespaces);
+    validateStructuredReportLayout(structuredTemplateLayout(byId, documentNamespaces),
+      plan.bolumler.filter(({ kimlik }) => written.has(kimlik)).map(({ kimlik }) => kimlik), hasAppendix);
     const customHeadingProperties = hasCustom ? customSectionParagraphProperties(closing.heading, documentNamespaces) : '';
     const customBodyParagraph = hasCustom ? `<w:p>${customSectionParagraphProperties(customBody, documentNamespaces)}${textRun('{{GENEL_SONUC}}')}</w:p>` : null;
     const middle = plan.bolumler.map((section) => (REPORT_CUSTOM_SECTION_ID.test(section.kimlik)
       ? { id: section.kimlik, heading: `<w:p>${customHeadingProperties}${textRun(section.baslik)}</w:p>`, blocks: [customBodyParagraph], ozel: true }
       : byId.get(section.kimlik)));
     const appendixGroup = byId.get('ekler');
-    if (hasAppendix && !appendixGroup) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ekler');
     sequence = [byId.get('kapak'), ...middle, byId.get('kaynak_ve_yontem'),
       ...(hasAppendix ? [appendixGroup] : []), byId.get('bolum_ayarlari')];
   }
@@ -2045,6 +2105,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     if ((narrativeIds.has(group.id) || group.ozel) && !written.has(group.id)) continue;
     if (group.id === 'ekler' && !hasAppendix) continue;
     if (group.heading) {
+      if (group.beforeHeading) out.push(group.beforeHeading);
       const planned = planById.get(group.id);
       out.push(planned && !group.ozel ? replaceHeading(group.heading, planned.baslik) : group.heading);
       renderedSections.push(group.id);

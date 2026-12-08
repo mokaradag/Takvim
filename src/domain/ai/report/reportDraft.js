@@ -1,6 +1,6 @@
 import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
-import { normalizeReportClaimQuote, splitsReportClaimNumber } from './reportRichText.js';
+import { normalizeReportClaimQuote, reportClaimEndsInside, reportClaimStartsInside } from './reportRichText.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
 import { REPORT_STRUCTURE_LIMITS } from './reportStructure.js';
@@ -295,19 +295,19 @@ function claimIssueLocation(claim, sections) {
   const section = typeof claim.bolum === 'string' ? sections.get(claim.bolum) : null;
   const quote = displayableQuote(claim);
   const normalized = normalizeReportClaimQuote(quote);
-  const containsQuote = (block, inferred = true) => {
+  const containsQuote = (block) => {
     if (!block || !normalized) return false;
     const text = normalizeReportClaimQuote(block.metin);
     for (let start = text.indexOf(normalized); start !== -1; start = text.indexOf(normalized, start + 1)) {
-      if (!inferred || (!splitsReportClaimNumber(text.slice(Math.max(0, start - 4), start), normalized)
-        && !splitsReportClaimNumber(normalized, text.slice(start + normalized.length, start + normalized.length + 4)))) return true;
+      if (!reportClaimStartsInside(text.slice(Math.max(0, start - 4), start), normalized)
+        && !reportClaimEndsInside(normalized, text.slice(start + normalized.length, start + normalized.length + 4))) return true;
     }
     return false;
   };
   if (section) {
     const target = claimTarget(section, claim.paragraf);
     if (!target) return { bolum: section.kimlik, paragraf: null };
-    if (normalized && !containsQuote(target, false) && [...sections.values()].some((candidate) => (
+    if (normalized && !containsQuote(target) && [...sections.values()].some((candidate) => (
       containsQuote(candidate.one_cikan_tespit) || candidate.paragraflar.some((paragraph) => containsQuote(paragraph))
     ))) {
       return { bolum: section.kimlik, paragraf: null };

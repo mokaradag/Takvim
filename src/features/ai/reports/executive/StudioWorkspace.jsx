@@ -932,7 +932,7 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo, fl
 function EvidencePanel({ title, meta, evidenceById, claims, issues, allowedSources, onFindQuote, pending, words }) {
   if (!meta) return <p className="ers-hint">Bir bölüme tıklayın; o bölümün kanıtları burada görünür.</p>;
   const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && (!pending || item.tur !== 'kaynak'));
-  const candidates = claimEvidenceCandidates(issues, meta.kanitlar, evidenceById, allowedSources);
+  const candidates = claimEvidenceCandidates(issues, items.map(({ kimlik }) => kimlik), evidenceById, allowedSources);
   const [min, max] = meta.sozcukAraligi ?? [0, 0];
   return <div className="ers-evidence">
     <div className="ers-evidence-head">

@@ -1988,7 +1988,7 @@ function uretimOlaylari(govde) {
  * tuvalin bu taslağın başlıklarını gösterdiğini doğrular; tuval başlıklarını döndürür. Başarısız yeniden üretimde
  * Stüdyo önceki taslağa döndüğü için yalnızca başlık beklemek yeterli değildir.
  */
-async function olusturVeBekle(page) {
+async function olusturVeBekle(page, sema) {
   const dugme = olusturDugmesi(page);
   assert.equal(await dugme.isDisabled(), false, 'Geçerli yapıyla rapor oluşturulabilmeli.');
   const onceki = await uretimYakalayicisiKur(page);
@@ -2000,6 +2000,7 @@ async function olusturVeBekle(page) {
   const son = uretimOlaylari(govde).filter(({ olay }) => olay === 'taslak' || olay === 'hata').at(-1);
   assert.equal(son?.olay, 'taslak', `Üretim yeni taslakla bitmeli (${son?.veri?.kod ?? 'sonlandırıcı olay yok'}).`);
   const taslak = son.veri.taslak;
+  if (sema) assert.equal(taslak.kompozisyon?.sema, sema, 'Taslak beklenen kompozisyon sözleşmesini kullanmalı.');
   assert.match(String(taslak?.kimlik ?? ''), /\S/u, 'Üretilen taslağın kimliği olmalı.');
   assert.notEqual(taslak.kimlik, sonTaslakKimligi.get(page), 'Yeniden üretim yeni bir taslak kimliği döndürmeli.');
   sonTaslakKimligi.set(page, taslak.kimlik);
@@ -2158,11 +2159,9 @@ export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
     assert.ok(basliklar.some((metin) => metin.includes('Tedarik ve Entegrasyon Süreci')), `Kaynak atanan özel bölüm tuvalde olmalı: ${basliklar.join(' | ')}`);
     await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar);
     const taslakYolu = new RegExp('/executive/drafts/' + sonTaslakKimligi.get(page) + '$', 'u');
-    const okuma = Promise.withResolvers();
     const devam = Promise.withResolvers();
     const geciktir = async (route) => {
       if (route.request().method() === 'GET') {
-        okuma.resolve();
         await devam.promise;
       }
       await route.fallback();
@@ -2171,8 +2170,10 @@ export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
     try {
       await page.reload();
       await sayfayiAc(page, 'rapor', 'Raporlar');
-      await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
-      await okuma.promise;
+      await Promise.all([
+        page.waitForRequest((request) => request.method() === 'GET' && taslakYolu.test(request.url()), { timeout: 15000 }),
+        page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click()
+      ]);
       const kapsam = page.getByRole('combobox', { name: 'Yetkili kapsam', exact: true });
       await kapsam.selectOption('proje');
       await kaynakKarti.getByRole('textbox', { name: /Ek bilgi/u }).fill('Tedarikçi onayı gecikti; entegrasyon testi Aralık ortasına kaydı.');
@@ -2248,7 +2249,8 @@ export async function raporYapisiIstegeBagliKapatma(page, { url, senaryo }) {
     await panel.getByRole('button', { name: 'Vazgeç' }).click();
     await panel.waitFor({ state: 'detached' });
     assert.equal(await anahtar.getAttribute('aria-checked'), 'true', 'Vazgeçince bölüm açık kalmalı.');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'switch');
+    const anahtarDugmesi = await anahtar.elementHandle();
+    await page.waitForFunction((dugme) => document.activeElement === dugme, anahtarDugmesi);
     await page.getByRole('button', { name: /^Gelişmiş seçenekler/u }).click();
     const gelismis = page.locator('#ers-advanced-panel').getByRole('switch', { name: /Riskler/u });
     assert.equal(await gelismis.isDisabled(), true, 'Kaynak atanmış bölüm gelişmiş seçeneklerden kapatılamamalı.');
@@ -2306,19 +2308,27 @@ export async function raporYapisiGecersizBaslik(page, { url, cikti, senaryo }) {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
     await page.evaluate(() => navigator.clipboard.writeText(' yeni\nsatır'));
     await ozel.press('End');
-    await ozel.press('Control+v');
+    await ozel.press('ControlOrMeta+v');
     assert.equal(await ozel.inputValue(), 'Özel bölüm yeni satır', 'Pano satır sonları tek boşluğa dönüşmeli.');
-    await ozel.press('Control+z');
+    await ozel.press('ControlOrMeta+z');
     assert.equal(await ozel.inputValue(), 'Özel bölüm', 'Yapıştırma tek yerel geri alma işlemi olmalı.');
     for (const pano of ['Ş', 'S\u0327']) {
       await ozel.fill('ABCD');
       await ozel.evaluate((input) => input.setSelectionRange(2, 2));
       await page.evaluate((text) => navigator.clipboard.writeText(text), pano);
-      await ozel.press('Control+v');
+      await ozel.press('ControlOrMeta+v');
       assert.equal(await ozel.inputValue(), 'ABŞCD');
-      await ozel.press('Control+z');
+      await ozel.press('ControlOrMeta+z');
       assert.equal(await ozel.inputValue(), 'ABCD', 'Tek satırlı yapıştırma da geri alınabilmeli.');
     }
+    await ozel.fill('Santiye işleri');
+    await ozel.evaluate((input) => input.setSelectionRange(1, 1));
+    await page.evaluate(() => navigator.clipboard.writeText('\u0327'));
+    await ozel.press('ControlOrMeta+v');
+    assert.equal(await ozel.inputValue(), 'Şantiye işleri');
+    await ozel.press('ControlOrMeta+z');
+    assert.equal(await ozel.inputValue(), 'Santiye işleri');
+    assert.deepEqual(await ozel.evaluate((input) => [input.selectionStart, input.selectionEnd]), [1, 1]);
     const uzunBaslik = 'x'.repeat(99);
     await ozel.fill(uzunBaslik);
     await ozel.press('End');
@@ -2626,7 +2636,7 @@ export async function raporYapisiGeriyeUyum(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
     const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
     await ozet.filter({ hasText: 'Mevcut kurumsal yapı' }).waitFor();
-    const basliklar = await olusturVeBekle(page);
+    const basliklar = await olusturVeBekle(page, '4i-kompozisyon-1');
     assert.ok(basliklar.some((metin) => metin.includes('Proje Faaliyetleri ve İlerleme')), `Bugünkü başlık korunmalı: ${basliklar.join(' | ')}`);
     await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar);
   });

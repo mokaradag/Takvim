@@ -981,9 +981,12 @@ test('belge kararları aynı kaynak kimliğiyle yeni oturuma geçmez, geçici ge
   const sources = { oturum: 'ikinci', belgeSayisi: 2, belgeKimlikleri: ['Y1', 'Y2'], dogrulandi: true, sureSonu: 100, ekBilgi: 'İ'.repeat(8001) };
   const crossSession = structureModel.structureSourceAvailability(config, sources, true, 'birinci', 0);
   assert.deepEqual(crossSession.staleIds, ['Y1']);
-  assert.deepEqual(crossSession.sourceItems.map(({ kimlik }) => kimlik), ['Y0']);
+  assert.deepEqual(crossSession.sourceItems.map(({ kimlik }) => kimlik), []);
   const cleaned = structureModel.dropSourceMappings(config, crossSession.staleIds);
-  assert.deepEqual(structureModel.structureSourceAvailability(cleaned, sources, true, 'birinci', 0).sourceItems.map(({ kimlik }) => kimlik), ['Y0', 'Y1', 'Y2']);
+  assert.deepEqual(structureModel.structureSourceAvailability(cleaned, sources, true, 'birinci', 0).sourceItems.map(({ kimlik }) => kimlik), ['Y1', 'Y2']);
+  const repaired = structureModel.structureSourceAvailability(cleaned, { ...sources, ekBilgi: 'Düzeltilmiş bilgi' }, true, 'ikinci', 0);
+  assert.deepEqual(repaired.sourceItems.map(({ kimlik }) => kimlik), ['Y0', 'Y1', 'Y2']);
+  assert.equal(structureModel.sourceDecision(cleaned, 'Y0').karar, 'haric');
   assert.deepEqual(structureModel.structureSourceAvailability(config, sources, true, 'ikinci', 0).staleIds, []);
   assert.deepEqual(structureModel.structureSourceAvailability(config, { ...sources, ekBilgi: '' }, true, 'ikinci', 0).staleIds, ['Y0']);
 });

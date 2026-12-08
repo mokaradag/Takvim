@@ -73,7 +73,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const claims = unsaved ? [] : draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
   const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter((item) => item && (!unsaved || item.tur !== 'kaynak'));
   const allowedSources = draft.yapi?.bolumler?.find(({ kimlik }) => kimlik === section?.kimlik)?.kaynaklar;
-  const candidates = claimEvidenceCandidates(sectionIssues(section?.kimlik), meta?.kanitlar ?? [], evidenceById, allowedSources);
+  const candidates = claimEvidenceCandidates(sectionIssues(section?.kimlik), evidence.map(({ kimlik }) => kimlik), evidenceById, allowedSources);
   const originalSources = (unsaved || meta?.duzenlendi ? meta?.ozgunEkKaynakAtiflari ?? [] : [])
     .map((id) => evidenceById.get(id)).filter((item) => item?.tur === 'kaynak' && !evidence.includes(item));
   const hasSupplementaryEvidence = [...evidence, ...candidates].some((item) => item.tur === 'kaynak');
@@ -178,7 +178,8 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
               <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />
             </div>
-            : section.one_cikan_tespit && <ReviewHighlight text={section.one_cikan_tespit} issues={sectionIssues(section.kimlik)} />}
+            : section.one_cikan_tespit && <ReviewHighlight text={section.one_cikan_tespit}
+              issues={section.one_cikan_tespit === savedSection?.one_cikan_tespit ? sectionIssues(section.kimlik) : []} />}
         </div>
         {meta.aciklamalar.length > 0 && <section className="ers-review-block">
           <h5><Icons.Shield size={12} aria-hidden="true" /> Bu bölümde karşılanması gereken bütünlük açıklamaları</h5>

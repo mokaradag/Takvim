@@ -298,7 +298,7 @@ export function structureSourceItems(sources, sourcesOpen) {
   const request = sourcesOpen ? studioSourceRequest(sources) : null;
   const documents = new Map((sources?.belgeOzetleri ?? []).map((document) => [document.kimlik, document]));
   return [
-    ...(sourcesOpen && sources?.ekBilgi?.trim() ? [{ kimlik: REPORT_SOURCE_NOTE_ID, ad: 'Ek bilgi', tur: 'Not' }] : []),
+    ...(request?.ekBilgi ? [{ kimlik: REPORT_SOURCE_NOTE_ID, ad: 'Ek bilgi', tur: 'Not' }] : []),
     ...(request?.belgeKimlikleri ?? []).map((kimlik) => {
       const document = documents.get(kimlik);
       return { kimlik, ad: document?.ad ?? `Belge ${kimlik.slice(1)}`, tur: FILE_TYPE_LABELS[document?.dosyaTuru] ?? 'Belge' };
@@ -312,7 +312,10 @@ export function structureSourceAvailability(config, sources, enabled, placementS
   const sourceItems = structureSourceItems(sources, enabled);
   const sameSession = placementSession !== null && placementSession === sources?.oturum;
   const available = sourceItems.filter(({ kimlik }) => kimlik === REPORT_SOURCE_NOTE_ID || sameSession);
-  const missing = staleSourceMappings(config, available.map(({ kimlik }) => kimlik));
+  const availableIds = available.map(({ kimlik }) => kimlik);
+  // Geçici biçim hatası kaynak satırını gizler, ancak yönetici düzeltirken mevcut karar yerinde kalır.
+  if (enabled && sources?.ekBilgi?.trim()) availableIds.push(REPORT_SOURCE_NOTE_ID);
+  const missing = staleSourceMappings(config, availableIds);
   const waitingForCleanup = !sameSession && missing.some((id) => id !== REPORT_SOURCE_NOTE_ID);
   return { sourceItems: waitingForCleanup ? available : sourceItems, staleIds: verifying ? [] : missing, verifying };
 }
