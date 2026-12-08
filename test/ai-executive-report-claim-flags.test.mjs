@@ -558,6 +558,70 @@ test('Öne çıkan tespitte yalnız değiştirilen ifade işareti kapanır', asy
   });
 });
 
+test('Değişmeden başka bölüme veya öne çıkan tespite taşınan ifade açık kalır', async () => {
+  await withStudioStack({ gateway: flawedGateway() }, async ({ deps }) => {
+    const view = await generate(deps);
+    const issueOf = (draft, id) => draft.sorunluIddialar.find(({ kimlik }) => kimlik === id);
+    const paragraph = (metin) => ({ tur: 'paragraf', parcalar: [{ metin }] });
+    let surum = view.surum;
+
+    const scenarios = [
+      ['S2', (lead, destination) => {
+        destination.bloklar.push(lead.bloklar.pop());
+      }],
+      ['S2', (lead, destination) => {
+        lead.bloklar.pop();
+        destination.bloklar.push(paragraph('Kuzey hattında tedarik takvimi'), paragraph('ikinci kez gözden geçirildi.'));
+      }],
+      ['S2', (lead) => {
+        lead.bloklar.pop();
+        lead.one_cikan_tespit = SECOND;
+      }],
+      ['S3', (lead, destination) => {
+        destination.bloklar.push(paragraph(lead.one_cikan_tespit));
+        lead.one_cikan_tespit = null;
+      }]
+    ];
+
+    for (const [id, move] of scenarios) {
+      const belge = edited(view, ({ bolumler }) => move(bolumler[0], bolumler[1]));
+      const status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge } });
+      surum = status.surum;
+      assert.equal(issueOf(status, id).durum, 'acik');
+      assert.equal(issueOf(status, id).guncelParagraflar, null);
+      const reopened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+      assert.equal(issueOf(reopened, id).durum, 'acik');
+    }
+    const moved = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const handled = await decide(deps, moved, moved.sorunluIddialar.filter(({ kimlik }) => kimlik !== 'S3')
+      .map(({ kimlik }) => ({ kimlik, korundu: true })));
+    const reviewed = await reviewAll(deps, handled, moved);
+    await rejects(approve(deps, reviewed), 'STUDIO_CLAIMS_UNRESOLVED',
+      (error) => assert.deepEqual(error.details.sorunlar, ['S3']));
+  });
+});
+
+test('Başka bölümde zaten bulunan aynı alıntı düzeltilen işareti açık tutmaz', async () => {
+  const gateway = flawedGateway((draft) => {
+    const [lead, other] = draft.bolumler;
+    other.paragraflar.push({ ...lead.paragraflar[1], kanitlar: other.paragraflar[0].kanitlar });
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, sinif: 'yanlış' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    const belge = edited(view, (doc) => {
+      doc.bolumler[0].bloklar[1].parcalar = [{ metin: 'Yönetici ikinci paragraftaki tespiti düzeltti.' }];
+    });
+    const status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    assert.equal(issueStates(status).S2, 'duzenlendi');
+    const moved = edited(view, (doc) => {
+      doc.bolumler[1].bloklar.push(doc.bolumler[0].bloklar.pop());
+    });
+    const movedStatus = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: status.surum, belge: moved } });
+    assert.equal(issueStates(movedStatus).S2, 'acik');
+  });
+});
+
 test('Alıntısı metinde bulunamayan işaret ilgisiz düzenlemeyle kapanmaz', async () => {
   const gateway = flawedGateway((draft) => {
     draft.iddialar.push({ ...draft.iddialar[0], alinti: 'raporda hiç geçmeyen farklı ifade', sinif: 'yanlış' });
@@ -577,15 +641,15 @@ test('Durum istekleri işaret metni taşımaz, yetkili taslak okuması metni kor
   await withStudioStack({ gateway: flawedGateway() }, async ({ deps, stack }) => {
     const view = await generate(deps);
     const { kimlik: draftId, surum } = view;
+    const read = await svc.readStudioDraft({ draftId, deps });
+    assert.equal(read.sorunluIddialar[1].paragrafMetni, SECOND);
+    assert.equal(read.sorunluIddialar[1].durum, 'acik');
+    stack.db.executiveScope.splice(0, stack.db.executiveScope.length);
     const status = await svc.saveStudioDraft({ draftId, deps, body: { surum } });
     assert.equal(status.sorunluIddialar.length, view.sorunluIddialar.length);
     assert.deepEqual(status.sorunluIddialar[1], { kimlik: 'S2', durum: 'acik', guncelParagraflar: [2] });
     const decided = await decide(deps, status, [{ kimlik: 'S2', korundu: true }]);
     assert.deepEqual(Object.keys(decided.sorunluIddialar[1]).sort(), ['durum', 'guncelParagraflar', 'kimlik', 'korunmaAni']);
-    const read = await svc.readStudioDraft({ draftId, deps });
-    assert.equal(read.sorunluIddialar[1].paragrafMetni, SECOND);
-    assert.equal(read.sorunluIddialar[1].durum, 'korundu');
-    stack.db.executiveScope.splice(0, stack.db.executiveScope.length);
     await rejects(svc.readStudioDraft({ draftId, deps }), 'STUDIO_DRAFT_INVALIDATED');
   });
 });

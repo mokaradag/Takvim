@@ -670,13 +670,12 @@ function claimSectionText(section) {
 
 function joinClaimBlocks(blocks, separator) {
   const starts = [];
-  let text = '';
+  let offset = 0;
   for (const block of blocks) {
-    if (starts.length) text += separator;
-    starts.push(text.length);
-    text += block;
+    starts.push(offset);
+    offset += block.length + separator.length;
   }
-  return { text, starts };
+  return { text: blocks.join(separator), starts };
 }
 
 /** Alıntı, birleşmiş bir bloğun içinde ya da birden çok ardışık blokta aynen kalabilir. */
@@ -726,22 +725,54 @@ function matchClaimParagraph(section, originalIndex, quote) {
   return { changed: quoteLocated && matches.length === 0, indices: unique ? matches[0].map((index) => index + 1) : null };
 }
 
+function claimQuoteCount(text, quote) {
+  let count = 0;
+  for (let at = text.indexOf(quote); at !== -1; at = text.indexOf(quote, at + quote.length)) count += 1;
+  return count;
+}
+
+function hasNewClaimQuote(original, current, quote) {
+  if (!quote || original === current || !current.includes(quote)) return false;
+  return claimQuoteCount(current, quote) > claimQuoteCount(original, quote);
+}
+
 function claimIssueStates(entry) {
+  const issues = entry.sorunlar ?? [];
+  if (!issues.length) return [];
+  const originalById = new Map(entry.ozgunBelge.bolumler.map((section) => [section.kimlik, section]));
+  const currentById = new Map(entry.belge.bolumler.map((section) => [section.kimlik, section]));
   const sections = new Map();
-  return (entry.sorunlar ?? []).map((issue) => {
-    if (!sections.has(issue.bolum)) {
-      const originalSection = entry.ozgunBelge.bolumler.find(({ kimlik }) => kimlik === issue.bolum);
-      const currentSection = entry.belge.bolumler.find(({ kimlik }) => kimlik === issue.bolum);
+  const separators = [' ', ''];
+  const sectionText = (id) => {
+    if (!sections.has(id)) {
+      const originalSection = originalById.get(id);
+      const currentSection = currentById.get(id);
+      const original = originalSection ? claimSectionText(originalSection) : [];
       const current = currentSection ? claimSectionText(currentSection) : [];
-      sections.set(issue.bolum, {
-        original: originalSection ? claimSectionText(originalSection) : [],
+      sections.set(id, {
+        original,
         current,
-        joined: [joinClaimBlocks(current, ' '), joinClaimBlocks(current, '')],
+        joined: separators.map((separator) => joinClaimBlocks(current, separator)),
+        originalJoined: separators.map((separator) => original.join(separator)),
         originalHighlight: claimMatchingText(originalSection?.one_cikan_tespit),
         currentHighlight: claimMatchingText(currentSection?.one_cikan_tespit)
       });
     }
-    const section = sections.get(issue.bolum);
+    return sections.get(id);
+  };
+  // Başka bir yere taşınan alıntı açık kalır; özgün belgede aynı yerde bulunan eş alıntılar taşıma sayılmaz.
+  const movedElsewhere = (issue, quote) => {
+    const fromHighlight = issue.paragraf === 'one_cikan_tespit';
+    for (const id of currentById.keys()) {
+      const { originalHighlight, currentHighlight, originalJoined, joined } = sectionText(id);
+      if ((id !== issue.bolum || !fromHighlight) && hasNewClaimQuote(originalHighlight, currentHighlight, quote)) return true;
+      if ((id !== issue.bolum || fromHighlight)
+        && joined.some(({ text }, index) => hasNewClaimQuote(originalJoined[index], text, quote))) return true;
+    }
+    return false;
+  };
+  return issues.map((issue) => {
+    const section = sectionText(issue.bolum);
     const quote = claimMatchingText(issue.alinti);
     let changed = false;
     let indices = null;
@@ -750,6 +781,7 @@ function claimIssueStates(entry) {
     } else if (Number.isSafeInteger(issue.paragraf)) {
       ({ changed, indices } = matchClaimParagraph(section, issue.paragraf - 1, quote));
     }
+    if (changed && movedElsewhere(issue, quote)) changed = false;
     const decision = entry.sorunKararlari?.get(issue.kimlik);
     return {
       kimlik: issue.kimlik,

@@ -251,6 +251,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const savedDocRef = useRef(null);
   const uncertainSave = useRef(null);
   const configEdited = useRef(rememberedPlacement?.owner === owner);
+  const scopeEdited = useRef(false);
   const structureEdited = useRef(rememberedPlacement?.owner === owner && rememberedPlacement.structureEdited);
   // Otomatiğe dönülen belgeler de açık karardır; aynı kısa kimlik başka oturumda bu kararı devralmaz.
   const placementDecided = useRef(rememberedPlacement?.owner === owner ? rememberedPlacement.decided : new Map());
@@ -525,6 +526,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const recovered = purpose === 'generation';
     if (recovered) {
       configEdited.current = false;
+      scopeEdited.current = false;
       structureEdited.current = false;
       placementDecided.current = new Map();
       sourcesEdited.current = false;
@@ -533,15 +535,19 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (rememberedPlacement?.owner === owner) rememberedPlacement = null;
     }
     const saved = incoming.yapilandirma;
+    const savedMappings = structureInput(saved).kaynak_esleme ?? [];
     const { config: edited, session: previousSession } = configurationRef.current;
-    const base = configEdited.current ? edited : saved;
+    let base = configEdited.current ? edited : saved;
+    // Yerleşimi geri yüklerken geçici varsayılan kapsam ancak yönetici seçtiyse veya bir karara bağlandıysa korunur.
+    if (savedMappings.length && configEdited.current && !scopeEdited.current && !pendingPlacement && !placementDecided.current.size) {
+      base = { ...edited, istek: { ...edited.istek, kapsam: saved.istek.kapsam } };
+    }
     const editedSession = configEdited.current ? previousSession : null;
     const savedSession = draftPlacementSession(incoming);
     const sameScope = samePlacementScope(saved.istek.kapsam, base.istek.kapsam);
     const selectedSession = sourcesRef.current.oturum;
     const localDocumentDecision = editedSession || [...placementDecided.current.values()].some((session) => session && session === selectedSession);
     const canRestoreDocuments = savedSession && (!localDocumentDecision || savedSession === (editedSession ?? selectedSession));
-    const savedMappings = structureInput(saved).kaynak_esleme ?? [];
     const localMappings = configEdited.current ? (structureInput(edited).kaynak_esleme ?? []) : [];
     const mapping = savedMappings.filter(({ kaynak }) => sameScope && !localMappings.some((entry) => entry.kaynak === kaynak)
       && (kaynak === REPORT_SOURCE_NOTE_ID
@@ -994,6 +1000,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       return;
     }
     configEdited.current = false;
+    scopeEdited.current = false;
     structureEdited.current = false;
     placementDecided.current = new Map();
     sourcesEdited.current = false;
@@ -1307,6 +1314,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       markInvalid(null);
     }
     configEdited.current = true;
+    if (scopeChanged) scopeEdited.current = true;
     const beforeStructure = structureInput(config);
     const afterStructure = structureInput(next);
     const autoPromoted = beforeStructure.kip !== 'ozel' && afterStructure.kip === 'ozel' && nextMappings.some(({ karar }) => karar === 'ata');
