@@ -1444,3 +1444,34 @@ test('Düzenle adımında güncel paragraf ve iki ayrı tespit işareti hedeflen
     globalThis.ResizeObserver = resizeObserver;
   }
 });
+
+test('Taşınan iddianın adayları güncel bölümün kaynak izinlerine göre görünür', async () => {
+  const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Takvim yeniden değerlendirildi.' }] }] };
+  const issue = {
+    kimlik: 'S1', bolum: 'faaliyetler', paragraf: 1, guncelBolum: 'riskler', guncelParagraflar: [1],
+    metin: 'İşaret açıklaması.', alinti: 'Takvim', durum: 'acik', kanitAdaylari: ['E1', 'B1', 'B2']
+  };
+  const base = {
+    kimlik: 'tasinan-iddia', surum: 2, incelemeSurumu: 2, durum: 'taslak', ozgun: { bolumler: [section] }, iddialar: [],
+    kanitlar: [
+      { kimlik: 'E1', tur: 'turetilmis', etiket: 'Rota kanıt adayı', ozet: 'Kurum içi kayıt.' },
+      { kimlik: 'B1', tur: 'kaynak', kaynak: 'Y1', kaynakAdi: 'Birinci ek kaynak', metin: 'Birinci ek bilgi.' },
+      { kimlik: 'B2', tur: 'kaynak', kaynak: 'Y2', kaynakAdi: 'İkinci ek kaynak', metin: 'İkinci ek bilgi.' }
+    ],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', incelendi: false, kanitlar: [], aciklamalar: [] }], sorunluIddialar: [issue]
+  };
+  const currentDraft = (kaynaklar) => ({ ...base, yapi: { bolumler: [{ kimlik: 'riskler', kaynaklar }] } });
+  const doc = { bolumler: [section] };
+  const view = mountDom(StudioReview, { draft: currentDraft(['Y1']), doc, readOnly: true });
+  try {
+    const evidence = view.host.querySelector('.ers-review-card .ers-disclosure-toggle');
+    click(evidence);
+    assert.match(view.host.textContent, /Rota kanıt adayı/u);
+    assert.match(view.host.textContent, /Birinci ek bilgi/u);
+    assert.doesNotMatch(view.host.textContent, /İkinci ek bilgi/u);
+    view.render({ draft: currentDraft([]), doc, readOnly: true });
+    assert.match(view.host.textContent, /Rota kanıt adayı/u);
+    assert.doesNotMatch(view.host.textContent, /Birinci ek bilgi|İkinci ek bilgi/u);
+  } finally { view.unmount(); }
+});

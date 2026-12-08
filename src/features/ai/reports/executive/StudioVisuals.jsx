@@ -146,10 +146,11 @@ export function claimIssueFlags(issues, savedSection) {
   });
 }
 
-export function claimEvidenceCandidates(issues, included, evidenceById) {
+export function claimEvidenceCandidates(issues, included, evidenceById, allowedSources) {
   const ids = new Set(issues.flatMap((issue) => issue.durum === 'duzenlendi'
     ? [] : issue.kanitAdaylari ?? []));
-  return [...ids].filter((id) => !included.includes(id)).map((id) => evidenceById.get(id)).filter(Boolean);
+  return [...ids].filter((id) => !included.includes(id)).map((id) => evidenceById.get(id)).filter((item) =>
+    item && (item.tur !== 'kaynak' || !Array.isArray(allowedSources) || allowedSources.includes(item.kaynak)));
 }
 
 const ISSUE_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'İncelendi, korundu', duzenlendi: 'Metin düzenlendi' });

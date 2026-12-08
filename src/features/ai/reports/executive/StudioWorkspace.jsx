@@ -804,6 +804,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       {panelTab === 'kanit' && <div role="tabpanel" id="ers-ppanel-kanit" aria-labelledby="ers-ptab-kanit" className="ers-panel-body">
         <EvidencePanel title={activeTitle} meta={sectionMeta.get(active)} evidenceById={evidenceById}
           issues={issuesBySection.get(active) ?? NO_ISSUES}
+          allowedSources={draft.yapi?.bolumler?.find(({ kimlik }) => kimlik === active)?.kaynaklar}
           pending={pendingSections.has(active)}
           words={richTextWordCount(doc.bolumler.find((section) => section.kimlik === active))}
           claims={draft.iddialar.filter((claim) => claim.bolum === active)}
@@ -928,10 +929,10 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo, fl
 }
 
 
-function EvidencePanel({ title, meta, evidenceById, claims, issues, onFindQuote, pending, words }) {
+function EvidencePanel({ title, meta, evidenceById, claims, issues, allowedSources, onFindQuote, pending, words }) {
   if (!meta) return <p className="ers-hint">Bir bölüme tıklayın; o bölümün kanıtları burada görünür.</p>;
   const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && (!pending || item.tur !== 'kaynak'));
-  const candidates = claimEvidenceCandidates(issues, meta.kanitlar, evidenceById);
+  const candidates = claimEvidenceCandidates(issues, meta.kanitlar, evidenceById, allowedSources);
   const [min, max] = meta.sozcukAraligi ?? [0, 0];
   return <div className="ers-evidence">
     <div className="ers-evidence-head">

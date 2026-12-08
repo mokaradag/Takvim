@@ -72,7 +72,8 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
   const claims = unsaved ? [] : draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
   const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter((item) => item && (!unsaved || item.tur !== 'kaynak'));
-  const candidates = claimEvidenceCandidates(sectionIssues(section?.kimlik), meta?.kanitlar ?? [], evidenceById);
+  const allowedSources = draft.yapi?.bolumler?.find(({ kimlik }) => kimlik === section?.kimlik)?.kaynaklar;
+  const candidates = claimEvidenceCandidates(sectionIssues(section?.kimlik), meta?.kanitlar ?? [], evidenceById, allowedSources);
   const originalSources = (unsaved || meta?.duzenlendi ? meta?.ozgunEkKaynakAtiflari ?? [] : [])
     .map((id) => evidenceById.get(id)).filter((item) => item?.tur === 'kaynak' && !evidence.includes(item));
   const hasSupplementaryEvidence = [...evidence, ...candidates].some((item) => item.tur === 'kaynak');

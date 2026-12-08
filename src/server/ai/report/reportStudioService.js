@@ -876,14 +876,7 @@ function openClaimIssues(entry) {
 /** Yöneticiye gösterilen işaret listesi: Türkçe açıklama, model alıntısı, işaretli paragrafın özgün metni ve durum. */
 function claimIssueView(entry, states) {
   const originalById = new Map(entry.ozgunBelge.bolumler.map((section) => [section.kimlik, section]));
-  const sourceByRef = new Map((entry.kaynak?.paket?.parcalar ?? []).map(({ kimlik, kaynak }) => [kimlik, kaynak]));
-  const plans = new Map(entry.plan.bolumler.map((section) => [section.kimlik, section]));
   return entry.sorunlar.map((issue, index) => {
-    const state = states[index];
-    const sectionId = Object.hasOwn(state, 'guncelBolum') ? state.guncelBolum : issue.bolum;
-    const allowed = plans.get(sectionId)?.ek_kaynaklar;
-    const candidates = issue.kanitAdaylari?.filter((ref) => !sourceByRef.has(ref)
-      || (sectionId && (!Array.isArray(allowed) || allowed.includes(sourceByRef.get(ref)))));
     const block = Number.isSafeInteger(issue.paragraf) ? originalById.get(issue.bolum)?.bloklar[issue.paragraf - 1] : null;
     return {
       ...states[index],
@@ -892,7 +885,7 @@ function claimIssueView(entry, states) {
       metin: reportClaimIssueText(issue),
       alinti: issue.alinti,
       ...(block ? { paragrafMetni: richTextBlockText(block) } : {}),
-      ...(candidates?.length ? { kanitAdaylari: candidates } : {})
+      ...(issue.kanitAdaylari?.length ? { kanitAdaylari: issue.kanitAdaylari } : {})
     };
   });
 }
