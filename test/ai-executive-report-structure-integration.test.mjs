@@ -775,7 +775,7 @@ test('açılış düzeltmesine seçilen raporlama yaklaşımı taşınır', asyn
   });
 });
 
-test('kapanışın sayfa sonları, yer işaretleri ve paragraf kimliği özel bölüme taşınmaz', async () => {
+test('özel Word bölümü biçimi korur ve kapanışa özgü alanları, kimlikleri ve bölüm ayarlarını almaz', async () => {
   const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
   const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
   const assets = await loadStudioAssets();
@@ -786,52 +786,87 @@ test('kapanışın sayfa sonları, yer işaretleri ve paragraf kimliği özel b�
   const wordText = (p) => all(p, 'w:t').map((t) => t.textContent).join('');
   const closing = headings(entries.get(documentPart).toString('utf8')).find((p) => wordText(p) === 'Genel Sonuç ve Değerlendirme');
   const properties = child(closing, 'w:pPr');
-  const pageBreak = closing.ownerDocument.createElementNS(properties.namespaceURI, 'w:pageBreakBefore');
-  properties.prepend(pageBreak);
+  const wordElement = (name, attributes = {}) => {
+    const element = closing.ownerDocument.createElementNS(properties.namespaceURI, `w:${name}`);
+    for (const [key, value] of Object.entries(attributes)) element.setAttributeNS(properties.namespaceURI, `w:${key}`, value);
+    return element;
+  };
+  const pageBreak = wordElement('pageBreakBefore');
+  const numbering = wordElement('numPr');
+  numbering.append(wordElement('numId', { val: '0' }));
+  const alignment = wordElement('jc');
+  closing.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:bicim', properties.namespaceURI);
+  alignment.setAttributeNS(properties.namespaceURI, 'bicim:val', 'left');
+  properties.append(pageBreak, numbering, alignment);
   const run = child(closing, 'w:r');
-  const runBreak = closing.ownerDocument.createElementNS(properties.namespaceURI, 'w:br');
-  runBreak.setAttributeNS(properties.namespaceURI, 'w:type', 'page');
-  run.append(runBreak);
-  const bookmarkStart = closing.ownerDocument.createElementNS(properties.namespaceURI, 'w:bookmarkStart');
-  bookmarkStart.setAttributeNS(properties.namespaceURI, 'w:id', '102');
-  bookmarkStart.setAttributeNS(properties.namespaceURI, 'w:name', 'SonucBolumu');
-  const bookmarkEnd = closing.ownerDocument.createElementNS(properties.namespaceURI, 'w:bookmarkEnd');
-  bookmarkEnd.setAttributeNS(properties.namespaceURI, 'w:id', '102');
+  run.append(wordElement('br', { type: 'page' }));
+  const bookmarkStart = wordElement('bookmarkStart', { id: '102', name: 'SonucBolumu' });
+  const bookmarkEnd = wordElement('bookmarkEnd', { id: '102' });
   run.before(bookmarkStart);
-  closing.append(bookmarkEnd);
+  const linkedHeading = all(closing.ownerDocument, 'w:p').find((p) => wordText(p) === 'Dönemin Öne Çıkan Gelişmeleri');
+  child(linkedHeading, 'w:r').before(wordElement('bookmarkStart', { id: '103', name: 'DonemGelismeleri' }));
+  linkedHeading.append(wordElement('bookmarkEnd', { id: '103' }));
+  const hyperlink = wordElement('hyperlink', { anchor: 'DonemGelismeleri' });
+  run.before(hyperlink);
+  hyperlink.append(run);
+  const contentsEntry = ' TC "Sonuç ve Değerlendirme" ';
+  closing.append(bookmarkEnd, wordElement('fldSimple', { instr: contentsEntry }));
   const paragraphNs = 'http://schemas.microsoft.com/office/word/2010/wordml';
-  closing.setAttributeNS(paragraphNs, 'w14:paraId', '18AA1234');
+  closing.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:q', paragraphNs);
+  closing.setAttributeNS(paragraphNs, 'q:paraId', '18AA1234');
   const closingBody = all(closing.ownerDocument, 'w:p').find((p) => wordText(p) === '{{GENEL_SONUC}}');
   const closingBodyProperties = child(closingBody, 'w:pPr');
-  closingBodyProperties.prepend(pageBreak.cloneNode());
-  closingBody.setAttributeNS(paragraphNs, 'w14:paraId', '18AA1235');
-  entries.set(documentPart, Buffer.from(serializeDocxXml(closing.ownerDocument)));
+  const sectionSettings = wordElement('sectPr');
+  sectionSettings.append(wordElement('type', { val: 'continuous' }), wordElement('cols', { num: '2' }));
+  closingBodyProperties.append(pageBreak.cloneNode(), sectionSettings);
+  const templateXml = serializeDocxXml(closing.ownerDocument);
+  assert.match(templateXml, /q:paraId="18AA1234"/u);
+  assert.match(templateXml, /<w:jc bicim:val="left"/u);
+  entries.set(documentPart, Buffer.from(templateXml));
   const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
   const modified = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
   await withSourceStack({}, async ({ deps }) => {
     const context = { ...deps, loadAssets: async () => modified };
-    const canonicalView = await generate(context, configWith({ yaklasim: 'faaliyet' }));
-    const canonical = await exportDocument(context, canonicalView);
-    assert.ok(headings(canonical.xml).some((p) => wordText(p) === 'Genel Sonuç ve Değerlendirme' && child(child(p, 'w:pPr'), 'w:pageBreakBefore')));
-    const customView = await generate(context, configWith({ kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'Hizmet Sürekliliği' }) }));
+    const prose = { sunum: { gorseller: 'duzyazi_agirlikli' } };
+    for (const config of [undefined, { yaklasim: 'faaliyet' }]) {
+      const normalView = await generate(context, configWith(config, prose));
+      const normal = await exportDocument(context, normalView);
+      assert.ok(headings(normal.xml).some((p) => wordText(p) === 'Genel Sonuç ve Değerlendirme' && child(child(p, 'w:pPr'), 'w:pageBreakBefore')));
+    }
+    const customView = await generate(context, configWith({ kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'Hizmet Sürekliliği' }) }, prose));
     const custom = await exportDocument(context, customView);
     const customHeading = headings(custom.xml).find((p) => wordText(p) === 'Hizmet Sürekliliği');
     assert.ok(customHeading);
-    assert.equal(child(child(customHeading, 'w:pPr'), 'w:pageBreakBefore'), null);
+    const customHeadingProperties = child(customHeading, 'w:pPr');
+    assert.equal(attr(child(customHeadingProperties, 'w:jc')), 'left');
+    assert.equal(child(customHeadingProperties, 'w:pageBreakBefore'), null);
+    assert.equal(child(customHeadingProperties, 'w:numPr'), null);
     assert.equal(all(customHeading, 'w:br').filter((br) => attr(br, 'w:type') === 'page').length, 0);
     assert.equal(all(customHeading, 'w:bookmarkStart').length + all(customHeading, 'w:bookmarkEnd').length, 0);
+    assert.equal(all(customHeading, 'w:hyperlink').length, 0);
+    assert.equal(all(customHeading, 'w:fldSimple').length, 0);
     const output = customHeading.ownerDocument;
     const paragraphs = all(output, 'w:p');
     assert.equal(paragraphs.filter((p) => p.getAttributeNS(paragraphNs, 'paraId') === '18AA1234').length, 1);
     const customBody = customHeading.nextElementSibling;
     assert.equal(customBody.localName, 'p');
-    assert.equal(child(child(customBody, 'w:pPr'), 'w:pageBreakBefore'), null);
+    const customBodyProperties = child(customBody, 'w:pPr');
+    assert.equal(attr(child(customBodyProperties, 'w:pStyle')), 'BilginGovde');
+    assert.equal(child(customBodyProperties, 'w:pageBreakBefore'), null);
+    assert.equal(child(customBodyProperties, 'w:sectPr'), null);
     assert.equal(customBody.hasAttributeNS(paragraphNs, 'paraId'), false);
     const closingOutput = headings(custom.xml).find((p) => wordText(p) === 'Genel Sonuç ve Değerlendirme');
-    assert.ok(child(child(closingOutput.nextElementSibling, 'w:pPr'), 'w:pageBreakBefore'));
+    assert.equal(closingOutput.getAttributeNS(paragraphNs, 'paraId'), '18AA1234');
+    assert.equal(attr(child(child(child(closingOutput, 'w:pPr'), 'w:numPr'), 'w:numId')), '0');
+    const closingBodyOutput = child(closingOutput.nextElementSibling, 'w:pPr');
+    assert.ok(child(closingBodyOutput, 'w:pageBreakBefore'));
+    assert.equal(attr(child(child(closingBodyOutput, 'w:sectPr'), 'w:cols'), 'w:num'), '2');
+    assert.equal(attr(child(child(closingBodyOutput, 'w:sectPr'), 'w:type')), 'continuous');
     assert.equal(all(closingOutput, 'w:br').filter((br) => attr(br, 'w:type') === 'page').length, 1);
     assert.equal(attr(all(closingOutput, 'w:bookmarkStart')[0], 'w:name'), 'SonucBolumu');
     assert.equal(attr(all(closingOutput, 'w:bookmarkEnd')[0], 'w:id'), '102');
+    assert.equal(attr(child(closingOutput, 'w:hyperlink'), 'w:anchor'), 'DonemGelismeleri');
+    assert.equal(attr(child(closingOutput, 'w:fldSimple'), 'w:instr'), contentsEntry);
   });
 });
 
@@ -842,7 +877,7 @@ test('etkin kişi başlığı çakışmayı yazardan önce bildirir, açıkça s
   style.yapi.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').baslik_kisi = 'Bireysel çalışma gündemi';
   const gateway = studioGateway();
   await withSourceStack({ gateway }, async ({ deps }) => {
-    const customDeps = { ...deps, loadAssets: async () => ({ ...assets, style }) };
+    const customDeps = { ...deps, loadAssets: async () => ({ ...assets, style }), loadStyle: async () => style };
     const person = (bolumler) => {
       const config = configWith({ kip: 'ozel', bolumler });
       config.istek.kapsam = { tur: 'kisi', kimlikler: [String(REPORT_BENCH_USERS.YONETICI)] };
@@ -863,18 +898,24 @@ test('etkin kişi başlığı çakışmayı yazardan önce bildirir, açıkça s
 });
 
 test('kapalı bölümün başlığı yöntem notuna yansımaz ve tahliye yapı metnini bırakır', async () => {
-  await withSourceStack({}, async ({ deps }) => {
+  await withSourceStack({}, async ({ deps, sourceDeps }) => {
+    const session = await openSession(sourceDeps, [DOCX]);
     for (const closed of [true, false]) {
       const target = closed ? 'oncelikler' : 'one_cikan_gelismeler';
       const sections = layout().map((section) => section.kimlik === target ? { ...section, baslik: 'Yönetim Gündemi' } : section);
-      const config = configWith({ kip: 'ozel', bolumler: sections });
+      const config = configWith({ kip: 'ozel', bolumler: sections, kaynak_esleme: [{ kaynak: 'Y1', karar: 'haric' }] });
       if (closed) config.yazim.kapali_bolumler = ['oncelikler'];
-      const view = await generate(deps, config);
+      const view = await generate(deps, config, { oturum: session.oturum });
       const exported = await exportDocument(deps, view);
-      assert.equal(exported.xml.includes('Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiştir.'), !closed);
-      assert.equal(view.sunum.kaynakNotu.includes('Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiştir.'), !closed);
+      const sentence = 'Bölüm başlıkları yönetici tarafından belirlenmiştir.';
+      assert.doesNotMatch(exported.xml, /Bölüm düzeni/u);
+      assert.equal(exported.xml.includes(sentence), !closed);
+      assert.equal(view.sunum.kaynakNotu.includes(sentence), !closed);
+      assert.equal(view.sunum.yapiDuzeniNotu, closed ? '' : sentence);
       const entry = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
       assert.ok(entry.yapi);
+      assert.equal(view.kaynaklar, null);
+      assert.equal(entry.yerlesimOturumu, session.oturum);
       removeStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, 'silindi', deps.now().getTime());
       assert.equal(entry.yapi, null);
       assert.equal(entry.yerlesimOturumu, null);
@@ -896,6 +937,58 @@ test('akıllı kipte yaklaşım başlık çakışmasını yazımdan önce redded
     assert.equal(gateway.calls.length, 0);
     const legacy = await generate(options, configWith(undefined, scope));
     assert.equal(legacy.kompozisyon.sema, '4i-kompozisyon-1');
+  });
+});
+
+test('etkin kurumsal ek başlığı özel bölümden ayrılır ve çakışma yazardan önce bildirilir', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const { structureRows } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
+  const assets = await loadStudioAssets();
+  const style = structuredClone(assets.style);
+  const appendix = style.yapi.bolumler.find(({ kimlik }) => kimlik === 'ekler');
+  const previous = appendix.baslik;
+  appendix.baslik = 'Destekleyici Bilgiler';
+  const entries = readZipEntries(assets.template);
+  const documentPart = 'word/document.xml';
+  const doc = parseDocxXml(entries.get(documentPart).toString('utf8'), documentPart);
+  const heading = all(doc, 'w:p').find((paragraph) => all(paragraph, 'w:t').map((run) => run.textContent).join('') === previous);
+  all(heading, 'w:t').forEach((run, index) => { run.textContent = index === 0 ? appendix.baslik : ''; });
+  entries.set(documentPart, Buffer.from(serializeDocxXml(doc)));
+  const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+  const modified = { ...assets, style, template, ...validateExecutiveReportTemplate(template, style) };
+  const gateway = studioGateway();
+  await withSourceStack({ gateway }, async ({ deps }) => {
+    const options = { ...deps, loadAssets: async () => modified, loadStyle: async () => style };
+    const styleOptions = (await svc.loadStudioOptions({ deps: options })).yapiBasliklari;
+    const config = (baslik) => configWith({ kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik }) },
+      { ayrinti: 'kapsamli', sunum: { gorseller: 'ayrintili', ekler: true } });
+    const conflicting = config('destekleyici  bilgiler');
+    await rejects(generate(options, conflicting), 'STUDIO_INVALID_CONFIG',
+      structureRejection('STRUCTURE_HEADING_DUPLICATE', '$.yapi.bolumler[5].baslik'));
+    assert.equal(gateway.calls.length, 0);
+    assert.equal(structureRows(conflicting, 'ekip', styleOptions).find(({ kimlik }) => kimlik === 'ozel_1').cakisan, true);
+    const view = await generate(options, config('Bütçe Değerlendirmesi'));
+    const exported = await exportDocument(options, view);
+    assertInOrder(exported.paragraphs, ['Bütçe Değerlendirmesi', appendix.baslik]);
+  });
+});
+
+test('açıkça yazılmış eşdeğer E1 düzeni kurumsal kişi başlığıyla aynı istemi ve Word çıktısını üretir', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const assets = await loadStudioAssets();
+  const style = structuredClone(assets.style);
+  style.yapi.bolumler.find(({ kimlik }) => kimlik === 'riskler').baslik_kisi = 'Kaynak ve Yöntem Notu';
+  const gateway = studioGateway();
+  await withSourceStack({ gateway }, async ({ deps }) => {
+    const options = { ...deps, loadAssets: async () => ({ ...assets, style }) };
+    const scope = { kapsam: { tur: 'kisi', kimlikler: [String(REPORT_BENCH_USERS.YONETICI)] } };
+    const legacy = await generate(options, configWith(undefined, scope));
+    const equivalent = await generate(options, configWith({ kip: 'ozel', bolumler: canonical() }, scope));
+    assert.equal(equivalent.kompozisyon.sema, '4i-kompozisyon-1');
+    assert.equal('yapi' in equivalent.yapilandirma, false);
+    assert.deepEqual(gateway.calls[1].messages, gateway.calls[0].messages);
+    assert.equal((await exportDocument(options, equivalent)).xml, (await exportDocument(options, legacy)).xml);
   });
 });
 
@@ -939,7 +1032,7 @@ test('düzenlemede boşaltılan isteğe bağlı başlık onaylı yöntem notuna 
   await withSourceStack({}, async ({ deps }) => {
     const sections = layout().map((section) => section.kimlik === 'oncelikler' ? { ...section, baslik: 'Yönetim Gündemi' } : section);
     const view = await generate(deps, configWith({ kip: 'ozel', bolumler: sections }));
-    const sentence = 'Bölüm düzeni ve başlıkları yönetici tarafından belirlenmiştir.';
+    const sentence = 'Bölüm başlıkları yönetici tarafından belirlenmiştir.';
     assert.ok(view.sunum.kaynakNotu.includes(sentence));
     const belge = structuredClone(view.belge);
     belge.bolumler.find(({ kimlik }) => kimlik === 'oncelikler').bloklar = [];
@@ -952,5 +1045,31 @@ test('düzenlemede boşaltılan isteğe bağlı başlık onaylı yöntem notuna 
     const approved = await svc.readStudioDraft({ draftId: view.kimlik, deps });
     assert.equal(approved.durum, 'onaylandi');
     assert.equal(approved.sunum.kaynakNotu.includes(sentence), false);
+  });
+});
+
+test('yöntem notu yalnızca raporda görünen bölüm sırasını yöneticiye atfeder', async () => {
+  const gateway = studioGateway(({ messages }) => {
+    const draft = JSON.parse(writerResponseFor(messages));
+    draft.bolumler = draft.bolumler.filter(({ kimlik }) => kimlik !== 'riskler');
+    return { text: JSON.stringify(draft) };
+  });
+  await withSourceStack({ gateway }, async ({ deps }) => {
+    const legacy = await generate(deps, configWith());
+    const reordered = (target, before) => {
+      const bolumler = canonical().filter(({ kimlik }) => kimlik !== target);
+      bolumler.splice(bolumler.findIndex(({ kimlik }) => kimlik === before), 0, { kimlik: target });
+      return generate(deps, configWith({ kip: 'ozel', bolumler }));
+    };
+    const hidden = await reordered('riskler', 'faaliyetler');
+    const visible = await reordered('faaliyetler', 'one_cikan_gelismeler');
+    assert.deepEqual(modelIds(hidden), modelIds(legacy));
+    assert.notDeepEqual(modelIds(visible), modelIds(legacy));
+    const sentence = 'Bölüm düzeni yönetici tarafından belirlenmiştir.';
+    for (const [view, expected] of [[hidden, ''], [visible, sentence]]) {
+      assert.equal(view.sunum.kaynakNotu.includes(sentence), Boolean(expected));
+      assert.equal((await exportDocument(deps, view)).xml.includes(sentence), Boolean(expected));
+      assert.equal(view.sunum.yapiDuzeniNotu, expected);
+    }
   });
 });

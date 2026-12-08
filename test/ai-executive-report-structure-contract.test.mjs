@@ -135,6 +135,15 @@ test('bugünkü yapı: yapı yoksa ya da bugünkü yapıyla eşdeğerse doğrula
   assert.equal(validateReportStructure({ kip: 'ozel', bolumler: canonicalSections({ faaliyetler: { baslik: 'Faaliyetler ve İlerleme' } }) }, { scopeType: 'kisi' }), null);
 });
 
+test('kurumsal başlık çakışması eşdeğer E1 düzenini değiştirmez, yalnızca etkin E2 yapısını engeller', () => {
+  const structureHeadings = { personHeadings: { riskler: 'Kaynak ve Yöntem Notu' } };
+  const raw = { kip: 'ozel', bolumler: canonicalSections() };
+  assert.equal(validateReportStructure(raw, { scopeType: 'kisi', ...structureHeadings }), null);
+  assert.ok(structureModel.structureRows(clientConfig(raw), 'kisi', structureHeadings).every((row) => !row.cakisan));
+  rejects({ ...raw, yaklasim: 'faaliyet' }, 'STRUCTURE_HEADING_DUPLICATE', '$.yapi.bolumler[3].baslik',
+    { scopeType: 'kisi', ...structureHeadings });
+});
+
 // ---------------------------------------------------------------- doğrulama: kabul
 
 test('doğrulama: geçerli yapı kanonik ve dondurulmuş biçime çevrilir', () => {
@@ -869,6 +878,34 @@ test('istemci modeli: satırlar çakışmayı her iki tarafta, eskimiş yerleşi
   assert.deepEqual(structureModel.structureSourceItems({ ekBilgi: 'Not' }, false), []);
 });
 
+test('kapalı bölümün açıkça yazılan varsayılan başlığı istemcide de çakışma sayılmaz', () => {
+  const title = REPORT_STRUCTURE_DEFAULT_HEADINGS.riskler;
+  for (const baslik of [undefined, `  ${title.replace(' ve ', '  ve  ')}  `]) {
+    const raw = { kip: 'ozel', bolumler: canonicalSections({ faaliyetler: { baslik: title }, riskler: { baslik } }) };
+    const config = clientConfig(raw, ['riskler']);
+    assert.ok(studioConfig.validateStudioConfig(config, { now: NOW }).yapi);
+    assert.ok(structureModel.structureRows(config, 'ekip').every((row) => !row.cakisan));
+  }
+  const overrides = { kip: 'ozel', bolumler: canonicalSections({ faaliyetler: { baslik: 'Risk gündemi' }, riskler: { baslik: 'Risk gündemi' } }) };
+  assert.equal(clientModel.preflightStudioConfig(clientConfig(overrides, ['riskler']), { now: NOW }).ok, false);
+  assert.deepEqual(structureModel.structureRows(clientConfig(overrides, ['riskler']), 'ekip')
+    .filter(({ cakisan }) => cakisan).map(({ kimlik }) => kimlik), ['faaliyetler', 'riskler']);
+});
+
+test('hazır ayarlar geçerli özel bölüm başlığını ve isteğe bağlı bölüm kapatma kararını korur', () => {
+  const config = clientConfig({
+    kip: 'ozel',
+    bolumler: withCustom({ kimlik: 'ozel_1', baslik: REPORT_STRUCTURE_DEFAULT_HEADINGS.riskler })
+  }, ['riskler']);
+  assert.ok(studioConfig.validateStudioConfig(config, { now: NOW }).yapi);
+  for (const { kimlik } of studioConfig.STUDIO_PRESETS) {
+    const applied = studioConfig.applyStudioPreset(config, kimlik);
+    assert.deepEqual(applied.yazim.kapali_bolumler, ['riskler'], kimlik);
+    assert.deepEqual(applied.yapi, config.yapi, kimlik);
+    assert.ok(studioConfig.validateStudioConfig(applied, { now: NOW }).yapi, kimlik);
+  }
+});
+
 test('istemci modeli: kaynak bağı karşılaştırması rapor dışı bırakılan kaynakları yok sayar; hariç tutma yoksa eski davranış korunur', () => {
   const sources = { ekBilgi: 'Sentetik not', oturum: 'oturum-1', belgeSayisi: 2, belgeKimlikleri: ['Y1', 'Y2'], dogrulandi: true };
   const bound = { ekBilgi: 'Sentetik not', oturum: 'oturum-1', belgeler: [{ kimlik: 'Y1' }] };
@@ -921,7 +958,7 @@ test('atamalı yazım çelişkileri, kapanışı ve faaliyet bölümünü izinle
   const messages = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: sources });
   assert.match(messages[0].content, /yeni bilgiyi yalnızca bu bölüme özel atanmış ek kaynaktan/u);
   assert.match(messages[1].content, /Ortak izinli bölüm yoksa her bildirimi yalnızca izinli bölümde kendi göndergesiyle/u);
-  assert.match(messages[1].content, /konuyu işleyen özel faaliyet bölümüne kaynak atanmamışsa burada işle/u);
+  assert.match(messages[1].content, /konuyu işleyen özel faaliyet bölümünde aynı kaynağın kullanımına izin verilmiyorsa burada işle/u);
   const legacy = plan.buildReportSectionPlan(pkg, style);
   assert.doesNotMatch(prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: legacy, style, sourcePackage: sources })[1].content,
     /Ortak izinli bölüm/u);
@@ -1015,6 +1052,45 @@ test('risk odağında Yönetici Değerlendirmesine izin verilmeyen ek kaynağın
   assert.match(absence(automatic).yonerge, /ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar/u);
 });
 
+test('özette otomatik bir kaynak olsa da risk yönergesi yalnız izinli ek kaynakları kapsar', () => {
+  const pkg = pkgOf('S28');
+  pkg.istek.odak = 'riskler';
+  const writerPlan = plan.buildReportSectionPlan(pkg, style, {
+    yapi: { kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y0', karar: 'ata', bolumler: ['faaliyetler'] }] },
+    kaynakKimlikleri: ['Y0', 'Y1']
+  });
+  const summary = writerPlan.bolumler.find(({ kimlik }) => kimlik === 'yonetici_degerlendirmesi');
+  assert.deepEqual(summary.ek_kaynaklar, ['Y1']);
+  assert.match(summary.zorunlu_aciklamalar.find(({ kimlik }) => kimlik === 'risk_odagi_risk_yok').yonerge,
+    /yalnızca bu bölümde izin verilen ek kaynakların bildirdiği riskleri/u);
+  assert.ok(writerPlan.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').ek_kaynaklar.includes('Y0'));
+});
+
+test('faaliyet ayrımı aynı kaynağın iznini gözetir ve ortak hedefte kaynak çelişkisini açıklamaya izin verir', () => {
+  const { pkg, writerPlan } = structuredPlan({
+    kip: 'ozel',
+    bolumler: withCustom(
+      { kimlik: 'ozel_1', baslik: 'Saha izni', rol: 'faaliyet_ilerleme' },
+      { kimlik: 'ozel_2', baslik: 'Erişim takvimi', rol: 'faaliyet_ilerleme' }
+    ),
+    kaynak_esleme: [
+      { kaynak: 'Y0', karar: 'ata', bolumler: ['faaliyetler', 'ozel_1'] },
+      { kaynak: 'Y1', karar: 'ata', bolumler: ['faaliyetler', 'ozel_2'] },
+      { kaynak: 'Y2', karar: 'ata', bolumler: ['faaliyetler'] }
+    ]
+  }, { sources: ['Y0', 'Y1', 'Y2'] });
+  const sourcePkg = sourcePackage({ withSecond: true });
+  const messages = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: sourcePkg });
+  const byId = Object.fromEntries(writerPlan.bolumler.map((section) => [section.kimlik, section]));
+  assert.deepEqual(byId.faaliyetler.ek_kaynaklar, ['Y0', 'Y1', 'Y2']);
+  assert.deepEqual(byId.ozel_1.ek_kaynaklar, ['Y0']);
+  assert.deepEqual(byId.ozel_2.ek_kaynaklar, ['Y1']);
+  assert.match(messages[1].content, /aynı kaynağın kullanımına izin verilmiyorsa burada işle/u);
+  assert.match(messages[1].content, /Bu bölüm çelişen ek kaynakların ortak izinli hedefiyse iki bildirimi burada birlikte açıkla/u);
+  assert.ok(draftModule.parseReportDraft(draftFor(writerPlan, { faaliyetler: ['B1', 'B2', 'B3'] }),
+    { plan: writerPlan, evidencePackage: pkg, sourcePackage: sourcePkg }));
+});
+
 test('özel bölüme yeni atama mevcut hedefleri ve çoklu atama anlatım yerini korur', () => {
   const previous = structureModel.setSourceDecision(clientConfig(), 'Y0', 'ata', ['faaliyetler', 'genel_sonuc']);
   const created = structureModel.assignSourceToNewSection(previous, 'Y0');
@@ -1027,7 +1103,7 @@ test('özel bölüme yeni atama mevcut hedefleri ve çoklu atama anlatım yerini
     }, { sources: ['Y0'] });
     const byId = Object.fromEntries(writerPlan.bolumler.map((section) => [section.kimlik, section]));
     assert.deepEqual(byId.ozel_1.ek_kaynaklar, []);
-    if (targets.includes('faaliyetler')) assert.match(byId.faaliyetler.yonerge, /atanmamışsa burada işle/u);
+    if (targets.includes('faaliyetler')) assert.match(byId.faaliyetler.yonerge, /aynı kaynağın kullanımına izin verilmiyorsa burada işle/u);
     if (targets.length === 1 && targets[0] === 'genel_sonuc') assert.match(byId.genel_sonuc.yonerge, /kapanışa atanmış/u);
     if (targets.length === 2) assert.doesNotMatch(byId.genel_sonuc.yonerge, /kapanışa atanmış/u);
   }

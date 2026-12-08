@@ -215,6 +215,8 @@ export function requireWriterStyle(style) {
     sozcukButcesi: Object.freeze(Object.fromEntries(REPORT_DETAIL_LEVELS.map((level) => [level, Object.freeze([...budgets[level]])]))),
     agirliklar: Object.freeze(Object.fromEntries(KNOWN_WRITER_SECTIONS.map((id) => [id, weights[id]]))),
     bolumler: Object.freeze(writerSections.map((entry) => Object.freeze(entry))),
+    serverHeadings: Object.freeze(sections.filter((entry) => own(entry, 'sahip') === 'sunucu')
+      .map((entry) => own(entry, 'baslik')).filter((heading) => typeof heading === 'string' && heading.trim())),
     iddiaSiniflari: Object.freeze(Object.fromEntries(classNames.map((name) => [name, classes[name].islem]))),
     dengeliSunum: rules.dengeli_sunum,
     bosBolum: rules.bos_bolum,
@@ -253,11 +255,12 @@ function addDays(day, count) {
 }
 
 export function reportWriterHeadings(style) {
-  const { bolumler } = resolveWriterStyle(style);
+  const { bolumler, serverHeadings } = resolveWriterStyle(style);
   return {
     headings: Object.fromEntries(bolumler.map((section) => [section.kimlik, section.baslik])),
     personActivityHeading: bolumler.find((section) => section.kimlik === 'faaliyetler')?.baslikKisi ?? null,
-    personHeadings: Object.fromEntries(bolumler.map((section) => [section.kimlik, section.baslikKisi]))
+    personHeadings: Object.fromEntries(bolumler.map((section) => [section.kimlik, section.baslikKisi])),
+    serverHeadings
   };
 }
 
@@ -691,7 +694,7 @@ function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned, { s
         yonerge: (supplemental
           ? 'Rapor risk odağıyla istendi ancak görünür Rota kayıtlarında yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bu tespiti Rota kayıtlarıyla sınırla; '
             + (supplementalInSummary
-              ? 'ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar.'
+              ? 'yalnızca bu bölümde izin verilen ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar.'
               : 'ek kaynakların bildirdiği riskleri bu bölümde aktarma; bunlar yalnızca kaynağın atandığı bölümde işlenir.')
           : 'Rapor risk odağıyla istendi ancak görünür kanıtta yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bunu açık ve kısa biçimde söyle; odak tercihi nedeniyle risk üretme.')
           + scopeQualifier
@@ -985,7 +988,8 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
         structure.yaklasim ? STRUCTURE_ACTIVITY_GUIDANCE : SECTION_GUIDANCE.faaliyetler,
         structure.yaklasim ? REPORT_APPROACH_GUIDANCE[structure.yaklasim] : null,
         activitySplit ? STRUCTURE_SPLIT_GUIDANCE : null,
-        activitySplit && section.yapi.kaynaklar.length ? 'Bizzat bu bölüme açıkça atanmış ek kaynaktaki ilgili yeni bilgiyi, konuyu işleyen özel faaliyet bölümüne kaynak atanmamışsa burada işle; aynı bilgiyi diğer hedeflerde tekrarlama.' : null
+        activitySplit && section.yapi.kaynaklar.length ? 'Bu bölüme açıkça atanmış ek kaynaktaki ilgili yeni bilgiyi, konuyu işleyen özel faaliyet bölümünde aynı kaynağın kullanımına izin verilmiyorsa burada işle; aynı bilgiyi diğer hedeflerde tekrarlama.' : null,
+        activitySplit && allowedSources.length > 1 ? 'Bu bölüm çelişen ek kaynakların ortak izinli hedefiyse iki bildirimi burada birlikte açıkla; karşılaştırmayı diğer hedeflerde yineleme.' : null
       ].filter(Boolean).join(' ');
     } else if (section.kimlik === 'genel_sonuc' && closingHasPrimarySource) {
       baseGuidance = 'Raporu önceki bölümleri tekrarlamadan kapat. Yalnızca kapanışa atanmış ek kaynaktaki ilgili yeni bilgiyi, kaynağını ve doğrulanma sınırını belirterek burada işle; diğer yeni olguları kapanışa ekleme.';

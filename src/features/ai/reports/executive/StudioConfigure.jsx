@@ -356,10 +356,9 @@ function NarrativeField({ config, onChange }) {
     <label className="ers-field">
       <span className="ers-field-head"><span className="ers-field-label">Ek editoryal istek (isteğe bağlı)</span>
         <span className="ers-field-hint">{Array.from(text).length}/{REPORT_EDITORIAL_REQUEST_MAX_CHARS}</span></span>
-      <textarea className="ers-textarea" rows={3} value={text}
+      <textarea className="ers-textarea" rows={3} {...edit.inputProps}
         aria-invalid={invalidText || undefined} aria-describedby={invalidText || edit.rejected ? `${id}-istek-hata` : undefined}
-        placeholder="Örn. Kuzey hattındaki koordinasyon ihtiyacını daha görünür anlat."
-        onPaste={edit.paste} onChange={edit.change} />
+        placeholder="Örn. Kuzey hattındaki koordinasyon ihtiyacını daha görünür anlat." />
       {(invalidText || edit.rejected) && <small className="ers-field-error" id={`${id}-istek-hata`} role="status">
         {invalidText ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}
       <small className="ers-hint">Yalnızca üslup ve vurguya uygulanır; kanıt, sayı, yetki ve zorunlu açıklamaları değiştiremez.</small>
@@ -373,7 +372,7 @@ function SectionsField({ config, onChange, error, structureHeadings }) {
   const request = config.istek;
   // 4I-E2: zorunlu bölümler seçili yaklaşım ve yöneticinin başlıklarıyla görünür; kaynak atanmış bölüm buradan kapatılmaz.
   const rows = structureRows(config, request.kapsam?.tur ?? null, structureHeadings);
-  const mandatory = [...rows.filter((row) => !row.istegeBagli && !row.ozel).map((row) => row.gorunenBaslik), SOURCE_NOTE_SECTION];
+  const mandatory = [...rows.filter((row) => !row.istegeBagli).map((row) => row.gorunenBaslik), SOURCE_NOTE_SECTION];
   const assignments = structureSectionAssignments(config);
   const assigned = (sectionId) => !closed.has(sectionId) && assignments.has(sectionId);
   const toggleSection = (sectionId) => onChange(toggleOptionalSection(config, sectionId, closed.has(sectionId)));
@@ -455,17 +454,15 @@ function PresentationField({ config, onChange }) {
     <div className="ers-two">
       <label className="ers-field">
         <span className="ers-field-label">Kapak başlığı</span>
-        <input className="ers-input" type="text" placeholder={DEFAULT_REPORT_TITLE} value={title}
-          aria-invalid={invalidTitle || undefined} aria-describedby={invalidTitle || editTitle.rejected ? `${id}-baslik-hata` : undefined}
-          onPaste={editTitle.paste} onChange={editTitle.change} />
+        <input className="ers-input" type="text" placeholder={DEFAULT_REPORT_TITLE} {...editTitle.inputProps}
+          aria-invalid={invalidTitle || undefined} aria-describedby={invalidTitle || editTitle.rejected ? `${id}-baslik-hata` : undefined} />
         {(invalidTitle || editTitle.rejected) && <small className="ers-field-error" id={`${id}-baslik-hata`} role="status">
           {invalidTitle ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}
       </label>
       <label className="ers-field">
         <span className="ers-field-label">Alt başlık</span>
-        <input className="ers-input" type="text" placeholder="Varsayılan: kapsam adı" value={subtitle}
-          aria-invalid={invalidSubtitle || undefined} aria-describedby={invalidSubtitle || editSubtitle.rejected ? `${id}-alt-baslik-hata` : undefined}
-          onPaste={editSubtitle.paste} onChange={editSubtitle.change} />
+        <input className="ers-input" type="text" placeholder="Varsayılan: kapsam adı" {...editSubtitle.inputProps}
+          aria-invalid={invalidSubtitle || undefined} aria-describedby={invalidSubtitle || editSubtitle.rejected ? `${id}-alt-baslik-hata` : undefined} />
         {(invalidSubtitle || editSubtitle.rejected) && <small className="ers-field-error" id={`${id}-alt-baslik-hata`} role="status">
           {invalidSubtitle ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}
       </label>

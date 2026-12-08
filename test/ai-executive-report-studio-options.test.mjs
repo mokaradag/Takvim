@@ -3,7 +3,8 @@ import test from 'node:test';
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
 
-const { loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
+const { generateStudioDraft, loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
+const { StudioAssetError } = await import('../src/server/ai/report/reportStudioAssets.js');
 const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
 const { loadAuthorizationContext } = await import('../src/server/authorization/loadAuthorizationContext.js');
 const { AI_TOOL_REPORT_SCOPE_ROSTER_SQL } = await import('../src/server/ai/tools/rota/rotaToolQueries.js');
@@ -11,6 +12,23 @@ const { readReportScopeRoster } = await import('../src/server/ai/tools/rota/rota
 const { createToolTurnContext } = await import('../src/server/ai/tools/toolContext.js');
 
 const { ADMIN, CAN, MERT, YONETICI } = REPORT_BENCH_USERS;
+
+test('Word şablonu kullanılamadığında kapsam seçenekleri ve kurumsal başlıklar yüklenir', async () => {
+  await withStudioStack({}, async ({ deps, gateway }) => {
+    const unavailableTemplate = { ...deps, loadAssets: async () => { throw new StudioAssetError('sablon'); } };
+    const options = await loadStudioOptions({ deps: unavailableTemplate });
+    assert.equal(options.durum, 'acik');
+    assert.ok(options.yapiBasliklari.personActivityHeading);
+    assert.ok(options.kapsam.ekip.some(({ deger }) => deger === 'tum_ekip'));
+    await assert.rejects(generateStudioDraft({
+      deps: unavailableTemplate,
+      body: { yapilandirma: {
+        sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } }
+      } }
+    }), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+    assert.equal(gateway.calls.length, 0);
+  });
+});
 
 function selectScope(tur, kimlik, now) {
   return buildExecutiveReportEvidence({

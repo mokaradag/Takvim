@@ -34,6 +34,7 @@ import {
   replaceEditorBlocks,
   replaceMatch,
   selectionInBlock,
+  setFlaggedBlocks,
   clearFormattingCommand,
   setBlockCommand,
   setFindQuery,
@@ -69,6 +70,29 @@ async function withSectionEditor(blocks, run, callbacks = {}) {
     delete globalThis.document;
   }
 }
+
+test('Boş canlı blok paragraf sırasını değiştirmez ve değişmeyen işaretli metin tek kez dizinlenir', async (t) => {
+  const alintilar = ['ışıklandırma', 'İzmir', 'güvenlik', 'süreç', 'öncelik'];
+  const metin = `${'Döneme ait sentetik çalışma açıklaması. '.repeat(67)}${alintilar.join(', ')}.`;
+  const blok = { tur: 'paragraf', parcalar: [{ metin }] };
+  const segment = Intl.Segmenter.prototype.segment;
+  let tarama = 0;
+  t.mock.method(Intl.Segmenter.prototype, 'segment', function (value) {
+    if (value === metin) tarama += 1;
+    return segment.call(this, value);
+  });
+  await withSectionEditor([blok, blok, { ...blok, parcalar: [{ metin: 'Son bölüm.' }] }], (editor, window) => {
+    setFlaggedBlocks(editor, alintilar.map((alinti, index) => ({ kimlik: `S${index + 1}`, paragraf: 2, metin, alinti, durum: 'acik' })));
+    assert.equal(tarama, 1, 'beş alıntı aynı dizini kullanır');
+    editor.dispatch(editor.state.tr.insert(0, reportSchema.nodes.paragraph.create()));
+    editor.dispatch(editor.state.tr.insertText('Yeni ', editor.state.doc.content.size - 3));
+    const paragraflar = [...window.document.querySelectorAll('#editor p')];
+    assert.equal(paragraflar.length, 4);
+    assert.equal(paragraflar[1].dataset.ersSorun, undefined);
+    assert.deepEqual([...paragraflar[2].querySelectorAll('[data-ers-sorun-hedef]')].map((item) => item.textContent), alintilar);
+    assert.equal(tarama, 1, 'başka bloklar düzenlenirken aynı paragraf yeniden dizinlenmez');
+  });
+});
 
 test('zengin metin: geçerli belge kanonik biçime çevrilir; boş parçalar düşer, aynı biçimli parçalar birleşir', () => {
   const result = validateRichTextDocument(doc([

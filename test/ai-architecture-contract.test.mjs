@@ -56,7 +56,7 @@ function importsOf(file, source = fs.readFileSync(file, 'utf8')) {
       const target = specifier.startsWith('.')
         ? ['', '.js', '.jsx', '.mjs', '/index.js'].map((suffix) => path.resolve(path.dirname(file), specifier) + suffix).find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile())
         : null;
-      imports.push({ clause, specifier, target: target ? toRelative(target) : null });
+      imports.push({ clause, specifier, target: target ? toRelative(target) : null, dynamic: node.type === 'ImportExpression' });
     }
     for (const child of Object.values(node)) {
       if (Array.isArray(child)) child.forEach(visit);
@@ -200,6 +200,29 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   assert.match(reports, /const loadExecutiveReportStudio = \(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)/);
   assert.match(reports, /useState2\(\(\) => studioEnabledInDocument\(\)\)/u);
   assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <StudioLazyPanel load=\{loadExecutiveReportStudio\}[\s\S]*?panelProps=\{\{ active: tab === 'executive', onEditorChromeChange: setEditorChrome \}\}\s*\/>\}/u);
+});
+
+test('Yapılandır ve İncele adımları zengin metin düzenleyicisini yüklemez', () => {
+  const folder = 'src/features/ai/reports/executive/';
+  const studio = `${folder}ExecutiveReportStudio.jsx`;
+  const workspace = `${folder}StudioWorkspace.jsx`;
+  const editor = `${folder}richTextEditor.js`;
+  const pending = [studio];
+  const visited = new Set();
+  assert.ok(importsOf(path.join(ROOT, studio)).some(({ dynamic, target }) => dynamic && target === workspace));
+  while (pending.length) {
+    const file = pending.pop();
+    if (visited.has(file)) continue;
+    visited.add(file);
+    for (const { dynamic, specifier, target } of importsOf(path.join(ROOT, file))) {
+      if (dynamic) continue;
+      assert.equal(specifier.startsWith('prosemirror-'), false, `${file} düzenleyiciyi statik olarak yüklememeli.`);
+      if (target?.startsWith(folder)) pending.push(target);
+    }
+  }
+  assert.ok(visited.has(`${folder}StudioConfigure.jsx`));
+  assert.ok(visited.has(`${folder}StudioReview.jsx`));
+  assert.ok(!visited.has(editor));
 });
 
 test('sunucu yapay zekâ modülleri yalnızca izinli altyapıya bağlanır ve genel SQL yüzeyi açmaz', () => {

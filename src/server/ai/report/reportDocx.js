@@ -12,6 +12,7 @@ import { REPORT_SOURCE_SCHEMA, reportSourceHasUnprocessedContent, validateReport
 import { RICH_TEXT_BLOCK_TYPES, RICH_TEXT_LIMITS, RICH_TEXT_MARKS } from '../../../domain/ai/report/reportRichText.js';
 import {
   REPORT_APPROACH_LABELS,
+  REPORT_CANONICAL_NARRATIVE_SECTIONS,
   REPORT_CANONICAL_ROLES,
   REPORT_CUSTOM_SECTION_ID,
   REPORT_CUSTOM_SECTION_ROLES,
@@ -547,8 +548,7 @@ function requireOptions(options, style, plan, sourcePackage, activeSections) {
     ozelBolum: plan.bolumler.filter((section) => section.ozel).length,
     kisitli: Boolean(plan.yapi.kisitli),
     haric: plan.yapi.haric_kaynaklar.length,
-    duzen: Boolean(plan.yapi.tanim?.bolumler),
-    baslikDegisti: Boolean(plan.yapi.tanim?.bolumler?.some((section) => section.baslik && written.has(section.kimlik) && !REPORT_CUSTOM_SECTION_ID.test(section.kimlik)))
+    duzenNotu: reportStructureOrderNote(plan, written)
   } : null;
   return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
 }
@@ -623,11 +623,16 @@ const visibleText = (xml) => unescapeXml([...xml.matchAll(WORD_TEXT)].map((match
 const SCOPE_TOTAL_LABEL = 'Kapsam Toplamı';
 
 // Şablon parçalarının doğrudan çocuklarını bulur, özgün XML'i yalnızca düzenlenen özelliklerde değiştirir.
-function wordChildren(xml) {
+function wordChildren(xml, declaredNamespaces) {
   const { parser } = templateParser('word_bicimi', false);
   const children = [];
   let depth = 0;
   parser.on('opentag', ({ name, attributes }) => {
+    if (depth === 0 && declaredNamespaces) {
+      for (const [attribute, value] of Object.entries(attributes)) {
+        if (attribute === 'xmlns' || attribute.startsWith('xmlns:')) declaredNamespaces.set(attribute, value);
+      }
+    }
     if (depth === 1) children.push({ name, attributes, start: xml.lastIndexOf('<', parser.position - 1) });
     depth += 1;
   });
@@ -645,6 +650,23 @@ const replaceElement = (xml, element, replacement) => xml.slice(0, element.start
 function paragraphProperties(xml) {
   const properties = /^<w:p(?=[\s>/])/u.test(xml) ? wordChildren(xml).find(({ name }) => name === 'w:pPr') : null;
   return properties ? elementXml(xml, properties) : '';
+}
+
+const CUSTOM_SECTION_PARAGRAPH_FORMATS = new Set([
+  'w:pStyle', 'w:keepNext', 'w:keepLines', 'w:widowControl', 'w:pBdr', 'w:shd', 'w:tabs',
+  'w:spacing', 'w:ind', 'w:contextualSpacing', 'w:jc', 'w:textAlignment'
+]);
+
+// Özel bölüm yeni bir paragraftır. Kapanıştan biçim alınır; öznitelikler, alanlar ve bölüm ayarları taşınmaz.
+function customSectionParagraphProperties(templateBlock) {
+  const declaredNamespaces = new Map();
+  const properties = wordChildren(templateBlock, declaredNamespaces).find(({ name }) => name === 'w:pPr');
+  if (!properties) return '';
+  const pPr = elementXml(templateBlock, properties);
+  const formatting = wordChildren(pPr, declaredNamespaces).filter(({ name }) => CUSTOM_SECTION_PARAGRAPH_FORMATS.has(name));
+  if (!formatting.length) return '';
+  const namespaces = [...declaredNamespaces].map(([name, uri]) => ` ${name}="${xmlText(uri)}"`).join('');
+  return `<w:pPr${namespaces}>${formatting.map((element) => elementXml(pPr, element)).join('')}</w:pPr>`;
 }
 
 function styleOf(xml) {
@@ -1543,24 +1565,34 @@ function sourceNote(pkg, facts, projectCodes, options = {}) {
   return sentences.join(' ');
 }
 
-/**
- * 4I-E2 kaynak notu cümleleri: seçilen raporlama yaklaşımı, yönetici bölüm düzeni, kaynak yerleşimi ve rapora dahil
- * edilmeyen kaynak sayısı. Başlık metni, kaynak adı ya da içerik yazılmaz.
- */
+function reportStructureOrderNote(plan, written) {
+  const visible = plan.bolumler.filter(({ kimlik }) => written.has(kimlik));
+  const corporateOrder = REPORT_CANONICAL_NARRATIVE_SECTIONS.filter((id) => written.has(id));
+  const customCount = visible.filter(({ ozel }) => ozel).length;
+  const orderChanged = customCount > 0 || corporateOrder.some((id, index) => visible[index]?.kimlik !== id);
+  const headingChanged = plan.yapi.tanim?.bolumler?.some(({ kimlik, baslik }) => (
+    baslik && written.has(kimlik) && !REPORT_CUSTOM_SECTION_ID.test(kimlik)
+  ));
+  const fields = [];
+  if (orderChanged) fields.push('düzeni');
+  if (headingChanged) fields.push('başlıkları');
+  const sentences = [];
+  if (fields.length) sentences.push(`Bölüm ${fields.join(' ve ')} yönetici tarafından belirlenmiştir.`);
+  if (customCount) sentences.push(`${NUMBER.format(customCount)} bölüm yönetici tarafından eklenmiştir.`);
+  return sentences.join(' ');
+}
+
+/** Kaynak notu yapı özeti başlık metni, kaynak adı ve içerik taşımaz. */
 function structureSentences(structure) {
   const sentences = [];
   if (structure.yaklasim) {
     sentences.push(`Rapor, yöneticinin seçtiği ${REPORT_APPROACH_LABELS[structure.yaklasim].toLocaleLowerCase('tr-TR')} raporlama yaklaşımıyla yapılandırılmıştır; yaklaşım rapor kapsamını ve hesaplanan sayıları değiştirmez.`);
   }
-  if (structure.duzen) {
-    const subject = structure.baslikDegisti ? 'Bölüm düzeni ve başlıkları' : 'Bölüm düzeni';
-    sentences.push(`${subject} yönetici tarafından belirlenmiştir.`);
-    if (structure.ozelBolum) sentences.push(`${NUMBER.format(structure.ozelBolum)} bölüm yönetici tarafından eklenmiştir.`);
-  }
   if (structure.kisitli) sentences.push('Açıkça atanan ek kaynaklar yalnızca yöneticinin belirlediği bölümlerde kullanılabilir.');
   if (structure.haric) {
     sentences.push(`Yöneticinin eklediği ${NUMBER.format(structure.haric)} kaynak, yönetici kararıyla rapora dahil edilmemiş ve yazıma gönderilmemiştir.`);
   }
+  if (structure.duzenNotu) sentences.push(structure.duzenNotu);
   return sentences;
 }
 
@@ -1730,7 +1762,8 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
       }
       : null,
     onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length),
-    kaynakNotu: sourceNote(pkg, facts, projectCodes, options)
+    kaynakNotu: sourceNote(pkg, facts, projectCodes, options),
+    ...(options.yapi ? { yapiDuzeniNotu: options.yapi.duzenNotu } : {})
   });
 }
 
@@ -1967,9 +2000,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ? appendixTaskRows(pkg, facts) : null;
   const hasAppendix = Boolean(appendix?.rows.length);
 
-  // 4I-E2: yapı seçildiyse anlatı bölümleri planın sırasıyla yazılır; özel bölüm, kapanış bölümünün (sayfa sonu
-  // içermeyen) Heading1 başlığından ve gövde paragrafından türetilir ve otomatik bölüm numarasını alır. Yapı yoksa
-  // şablon sırası ve çıktı E1 ile aynıdır.
+  // 4I-E2: yapı seçildiyse anlatı plan sırasıyla yazılır. Özel bölüm başlığı, kurumsal Heading1 stilinden numara alır.
   const narrativeIds = new Set(Object.values(NARRATIVE_PLACEHOLDERS));
   let sequence = grouped;
   if (plan.yapi) {
@@ -1978,17 +2009,12 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     const hasCustom = plan.bolumler.some((section) => REPORT_CUSTOM_SECTION_ID.test(section.kimlik));
     const customBody = hasCustom ? closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC') : null;
     if (hasCustom && !customBody) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
-    const customParagraph = (xml) => xml
-      .replace(/<w:pageBreakBefore\b[^>]*(?:\/>|>\s*<\/w:pageBreakBefore>)/gu, '')
-      .replace(/<w:br\b(?=[^>]*\bw:type\s*=\s*(?:"page"|'page'))[^>]*(?:\/>|>\s*<\/w:br>)/gu, '')
-      .replace(/<w:bookmark(?:Start|End)\b[^>]*(?:\/>|>\s*<\/w:bookmark(?:Start|End)>)/gu, '')
-      .replace(/^<w:p(?=[\s>])[^>]*>/u, (tag) => tag.replace(/\s+w14:paraId=(?:"[^"]*"|'[^']*')/u, ''));
-    const customHeading = hasCustom ? customParagraph(closing.heading) : null;
-    const customBodyParagraph = hasCustom ? customParagraph(customBody) : null;
+    const customHeadingProperties = hasCustom ? customSectionParagraphProperties(closing.heading) : '';
+    const customBodyParagraph = hasCustom ? `<w:p>${customSectionParagraphProperties(customBody)}${textRun('{{GENEL_SONUC}}')}</w:p>` : null;
     const first = grouped.findIndex((group) => narrativeIds.has(group.id));
     const last = grouped.findLastIndex((group) => narrativeIds.has(group.id));
     const middle = plan.bolumler.map((section) => (REPORT_CUSTOM_SECTION_ID.test(section.kimlik)
-      ? { id: section.kimlik, heading: customHeading, blocks: [customBodyParagraph], ozel: true }
+      ? { id: section.kimlik, heading: `<w:p>${customHeadingProperties}${textRun(section.baslik)}</w:p>`, blocks: [customBodyParagraph], ozel: true }
       : byId.get(section.kimlik)));
     sequence = [...grouped.slice(0, first), ...middle, ...grouped.slice(last + 1)];
   }
@@ -2002,7 +2028,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     if (group.id === 'ekler' && !hasAppendix) continue;
     if (group.heading) {
       const planned = planById.get(group.id);
-      out.push(planned ? replaceHeading(group.heading, planned.baslik) : group.heading);
+      out.push(planned && !group.ozel ? replaceHeading(group.heading, planned.baslik) : group.heading);
       renderedSections.push(group.id);
     }
     // Dolgun künye metni için kapaktaki esnek boşluğu küçült.

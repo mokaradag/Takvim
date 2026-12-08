@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
 import { formatApprovalTime, revealStudioElement, sectionNumber, studioPendingSections } from './studioModel.js';
-import { claimIssueFlags, ClaimIssueHover, ClaimIssueList, ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
+import { claimEvidenceCandidates, claimIssueFlags, ClaimIssueHover, ClaimIssueList, ClaimSummary, ClaimTextBlock, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
 /**
  * İncele ve Onayla aşaması. "İncelendi" yöneticinin gerekli insan incelemesini yaptığı anlamına gelir; Bilgin'in her
@@ -62,6 +62,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const unsaved = pendingSections.has(section?.kimlik);
   const reviewed = isReviewed(section?.kimlik);
   const original = section ? originalById.get(section.kimlik) : null;
+  const savedSection = draft.belge?.bolumler.find(({ kimlik }) => kimlik === section?.kimlik) ?? original;
   const canCompare = Boolean((unsaved || meta?.duzenlendi) && original);
   const comparing = canCompare && mode === 'fark';
   const before = comparing ? richTextSectionText(original) : '';
@@ -70,9 +71,10 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
   const claims = unsaved ? [] : draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
   const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter((item) => item && (!unsaved || item.tur !== 'kaynak'));
+  const candidates = claimEvidenceCandidates(sectionIssues(section?.kimlik), meta?.kanitlar ?? [], evidenceById);
   const originalSources = (unsaved || meta?.duzenlendi ? meta?.ozgunEkKaynakAtiflari ?? [] : [])
     .map((id) => evidenceById.get(id)).filter((item) => item?.tur === 'kaynak' && !evidence.includes(item));
-  const hasSupplementaryEvidence = evidence.some((item) => item.tur === 'kaynak');
+  const hasSupplementaryEvidence = [...evidence, ...candidates].some((item) => item.tur === 'kaynak');
   const sourceWarnings = (draft.kaynaklar?.belgeler ?? []).filter((document) => document.uyarilar.length);
 
   const toggleReviewed = async (event) => {
@@ -154,12 +156,12 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
         </header>
         <ClaimIssueList issues={sectionIssues(section.kimlik)} label={meta.baslik} readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved}
           onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
-          onShow={comparing ? null : (issue) => {
+          onShow={comparing ? null : (issue, trigger) => {
             // Paragrafı belirsiz kaydın metinde hedefi yoktur: bölüm metni görünür kılınır.
-            if (!issueCardRef.current?.reveal(issue.kimlik) && reviewTextRef.current) revealStudioElement(reviewTextRef.current);
+            if (!issueCardRef.current?.reveal(issue.kimlik, { trigger }) && reviewTextRef.current) revealStudioElement(reviewTextRef.current);
           }} />
         <div className="ers-review-text" ref={reviewTextRef}>
-          {!comparing && <RichBlocks blocks={section.bloklar} flags={claimIssueFlags(sectionIssues(section.kimlik))} />}
+          {!comparing && <RichBlocks blocks={section.bloklar} flags={claimIssueFlags(sectionIssues(section.kimlik), savedSection)} />}
           {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
           {blocksChanged && <details open={before === after || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>
@@ -192,9 +194,15 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             Değişen metnin ek kaynak atıfları otomatik olarak doğrulanamaz. Bölümü onaylamadan önce ilgili kaynağı yeniden karşılaştırın.
           </p>}
           <button type="button" ref={evidenceToggleRef} className="ers-disclosure-toggle" aria-expanded={showEvidence} onClick={() => setShowEvidence((value) => !value)}>
-            <Icons.ChevronDown size={14} aria-hidden="true" /> {hasSupplementaryEvidence ? 'İlgili kanıt ve kaynakları' : 'İlgili yetkili kanıtı'} {showEvidence ? 'gizle' : 'göster'} ({evidence.length})
+            <Icons.ChevronDown size={14} aria-hidden="true" /> {hasSupplementaryEvidence ? 'İlgili kanıt ve kaynakları' : 'İlgili yetkili kanıtı'} {showEvidence ? 'gizle' : 'göster'} ({evidence.length + candidates.length})
           </button>
-          {showEvidence && <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>}
+          {showEvidence && <>
+            <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
+            {candidates.length > 0 && <>
+              <h5>İşaretli ifadeler için kanıt adayları</h5>
+              <ul className="ers-evidence-list">{candidates.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
+            </>}
+          </>}
           {originalSources.length > 0 && <details>
             <summary>Özgün metnin kaynakları ({originalSources.length})</summary>
             <ul className="ers-evidence-list">{originalSources.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
@@ -246,7 +254,12 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
     </div>
     {section && !comparing && sectionIssues(section.kimlik).length > 0 && <ClaimIssueHover scopeRef={reviewTextRef} issues={sectionIssues(section.kimlik)} total={issues.length}
       readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved} onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
-      onEvidence={() => { setShowEvidence(true); requestAnimationFrame(() => evidenceToggleRef.current?.scrollIntoView?.({ block: 'nearest' })); }}
+      onEvidence={() => {
+        setShowEvidence(true);
+        const toggle = evidenceToggleRef.current;
+        toggle?.focus({ preventScroll: true });
+        if (toggle) revealStudioElement(toggle);
+      }}
       controlRef={issueCardRef} idPrefix="ers-issue-card-incele" />}
   </div>;
 }
@@ -257,10 +270,5 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
  */
 function ReviewHighlight({ text, issues }) {
   const flagged = issues.filter((issue) => issue.paragraf === 'one_cikan_tespit' && issue.durum !== 'duzenlendi');
-  if (!flagged.length) return <p className="ers-review-highlight"><strong>Öne Çıkan Tespit:</strong> {text}</p>;
-  const durum = flagged.some((issue) => issue.durum === 'acik') ? 'acik' : flagged[0].durum;
-  const body = flagged.reduce((node, issue) => <span className={`ers-claim-phrase is-${issue.durum}`} data-ers-sorun-hedef={issue.kimlik}>{node}</span>, text);
-  return <p className={`ers-review-highlight ers-claim-flag is-${durum}`} data-ers-sorun={flagged.map((issue) => issue.kimlik).join(' ')}>
-    <strong>Öne Çıkan Tespit:</strong> {body}
-  </p>;
+  return <ClaimTextBlock className="ers-review-highlight" runs={[{ metin: text }]} flags={flagged} label={<><strong>Öne Çıkan Tespit:</strong> </>} />;
 }

@@ -68,6 +68,8 @@ function evict(id, entry, reason) {
   // 4I-E1: taslağa dondurulmuş destekleyici kaynak paketi de bırakılır.
   entry.kaynak = null;
   entry.inceleme?.clear();
+  entry.sorunlar = null;
+  entry.sorunKararlari?.clear();
   entry.onay = null;
   state().refining.get(id)?.abort();
 }

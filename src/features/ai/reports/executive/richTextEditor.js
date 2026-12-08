@@ -6,8 +6,11 @@ import { splitListItem } from 'prosemirror-schema-list';
 import { AllSelection, EditorState, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
 import { canJoin } from 'prosemirror-transform';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
+import { claimFlagLayout, claimFlagsByBlock, claimPhraseMatcher, findTextRanges, foldText } from './studioTextSearch.js';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { compactRichTextBlocks, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+
+export { claimPhraseRange, claimFlagsByBlock, findTextMatches } from './studioTextSearch.js';
 
 /**
  * Yönetici Rapor Stüdyosu zengin metin düzenleyicisi (ProseMirror çekirdeği; yalnızca istemci).
@@ -152,7 +155,6 @@ export function docFromBlocks(blocks) {
 // ------------------------------------------------------------------ bul ve değiştir
 
 const findKey = new PluginKey('ers-bul');
-const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
 
 /** Doğrulanmış alıntının bölüm içindeki arama sırası, liste öğeleri dâhil. */
 export function findMatchInParagraph(doc, query, paragraphNumber, offset = null) {
@@ -164,50 +166,6 @@ export function findMatchInParagraph(doc, query, paragraphNumber, offset = null)
   const bounds = positions.get(blocks[paragraphNumber - 1]);
   return bounds ? findMatches(doc, query, undefined, true).findIndex((match) =>
     match.from >= bounds.from && match.to <= bounds.to && (offset === null || match.from === bounds.from + offset)) : -1;
-}
-
-function foldText(text) {
-  // Yunanca son sigma, öbek ve metin ayrı küçük harfe çevrilse de aynı anahtarı verir.
-  return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ');
-}
-
-function enclosingGraphemeRange(offsets) {
-  const boundaries = [...offsets.keys()];
-  let start = 0;
-  let end = 0;
-  return (from, to) => {
-    while (boundaries[start + 1] <= from) start += 1;
-    while (boundaries[end] < to) end += 1;
-    return { from: offsets.get(boundaries[start]), to: offsets.get(boundaries[end]), replaceable: false };
-  };
-}
-
-function findTextRanges(text, needle, limit, normalize, literal = false) {
-  if (!needle) return [];
-  const matches = [];
-  let haystack = '';
-  const offsets = new Map([[0, 0]]);
-  for (const { segment, index } of graphemes.segment(text)) {
-    haystack += normalize(segment);
-    offsets.set(haystack.length, index + segment.length);
-  }
-  // Birebir alıntı bir grafemin parçasıysa tam grafemi göster ve düzenleme sınırını koru.
-  const enclose = literal ? enclosingGraphemeRange(offsets) : null;
-  let from = haystack.indexOf(needle);
-  while (from >= 0 && matches.length < limit) {
-    const to = from + needle.length;
-    const aligned = offsets.has(from) && offsets.has(to);
-    const match = aligned ? { from: offsets.get(from), to: offsets.get(to) } : enclose?.(from, to);
-    const previous = matches.at(-1);
-    if (match && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
-    from = haystack.indexOf(needle, aligned || literal ? to : from + 1);
-  }
-  return matches;
-}
-
-/** Türkçe eşleşmelerin özgün UTF-16 aralıkları. */
-export function findTextMatches(text, query) {
-  return findTextRanges(text, foldText(String(query ?? '')), RICH_TEXT_LIMITS.maxDocumentChars + 1, foldText);
 }
 
 /** Belgedeki eşleşmeler (metin bloğu içinde; bloklar arası eşleşme aranmaz). */
@@ -263,67 +221,14 @@ function findPlugin() {
 
 const flagKey = new PluginKey('ers-isaretli-iddia');
 
-/**
- * İşaretli ifadenin paragraf içindeki yeri: modelin alıntısı Türkçe büyük/küçük harf duyarsız aranır (bul-değiştir ile
- * aynı katlama). Bulunamazsa `null` döner ve paragrafın tamamı işaretlenir.
- *
- * @param {string} text - Paragrafın düz metni.
- * @param {string|null} quote - Modelin işaret ettiği ifade.
- * @returns {{ from: number, to: number }|null} UTF-16 aralığı.
- */
-export function claimPhraseRange(text, quote) {
-  if (typeof quote !== 'string' || !quote.trim()) return null;
-  return findTextMatches(String(text ?? ''), quote)[0] ?? null;
-}
-
-/**
- * İşaretleri bloklara dağıtır. İşaret, özgün metniyle birebir aynı bloğa bağlanır; aynı metinli birden çok blok varsa
- * kaydın paragraf sırası (`paragraf`, 1'den başlar) önceliklidir, o sıradaki blok değiştiyse aynı metinli ilk blok
- * kullanılır. Aynı paragrafı gösteren birden çok kayıt aynı bloğa düşer.
- *
- * @param {(string|null)[]} texts - Blokların NFC düz metni, belge sırasıyla (`null`: işaretlenmez).
- * @param {{ metin: string, paragraf?: number|string|null }[]} flags - İşaretler.
- * @returns {Map<number, object[]>} Blok sırası → o bloğun işaretleri (verilen sırayla).
- */
-export function claimFlagsByBlock(texts, flags) {
-  const byBlock = new Map();
-  for (const flag of flags ?? []) {
-    const text = String(flag.metin ?? '').normalize('NFC');
-    if (!text) continue;
-    const preferred = Number.isSafeInteger(flag.paragraf) ? flag.paragraf - 1 : -1;
-    const index = preferred >= 0 && texts[preferred] === text ? preferred : texts.indexOf(text);
-    if (index >= 0) byBlock.set(index, [...(byBlock.get(index) ?? []), flag]);
-  }
-  return byBlock;
-}
-
-/**
- * Bir bloğun işaret yerleşimi. Alıntısı bulunan her kayıt kendi ifadesini işaretler; bulunamayanların ilki paragrafın
- * kendisine, sonrakiler bütün metni kapsayan aralığa bağlanır. Böylece her kaydın ayrı bir hedefi olur.
- *
- * @param {string} text - Bloğun görünen düz metni.
- * @param {object[]} flags - Bloğa düşen işaretler (en az bir).
- * @param {boolean} locate - Alıntı aranabilir mi (NFC dışı girdide aranmaz; paragrafın tamamı işaretlenir).
- * @returns {{ durum: string, whole: object|null, ranges: { flag: object, from: number, to: number }[] }}
- */
-export function claimFlagLayout(text, flags, locate) {
-  const ranges = [];
-  let whole = null;
-  for (const flag of flags) {
-    const range = locate ? claimPhraseRange(text, flag.alinti) : null;
-    if (range) ranges.push({ flag, ...range });
-    else if (whole) ranges.push({ flag, from: 0, to: text.length });
-    else whole = flag;
-  }
-  return { durum: flags.some((flag) => flag.durum === 'acik') ? 'acik' : flags[0].durum, whole, ranges };
-}
-
 /** Sunucunun işaret listesini düzenleyici biçimine çevirir (yalnızca özgün metni bilinen, kapanmamış kayıtlar). */
 function normalizedFlags(flags) {
   return (flags ?? []).map((flag) => ({
     kimlik: flag.kimlik,
     metin: String(flag.metin ?? '').normalize('NFC'),
     paragraf: Number.isSafeInteger(flag.paragraf) ? flag.paragraf : null,
+    tekrarSayisi: flag.tekrarSayisi,
+    tekrarSirasi: flag.tekrarSirasi,
     alinti: typeof flag.alinti === 'string' ? flag.alinti : null,
     durum: flag.durum,
     aciklama: flag.aciklama ?? null
@@ -336,6 +241,7 @@ function normalizedFlags(flags) {
  * metin değiştiyse işaret düşer. Paragrafın kenarına ince bir işaret, modelin alıntısına dalgalı alt çizgi konur.
  */
 function flagPlugin() {
+  const matchers = new WeakMap();
   return new Plugin({
     key: flagKey,
     state: {
@@ -346,15 +252,20 @@ function flagPlugin() {
       decorations(state) {
         const flags = flagKey.getState(state);
         if (!flags.length) return null;
-        const nodes = [];
-        blocksFromDoc(state.doc, (node, _block, offset) => { nodes.push({ node, offset }); });
+        const nodes = new Map();
+        const blocks = blocksFromDoc(state.doc, (node, block, offset) => { nodes.set(block, { node, offset }); });
+        const texts = blocks.map((block) => block.parcalar.map((run) => run.metin).join('').normalize('NFC'));
         const decorations = [];
         const target = (flag) => ({ 'data-ers-sorun-hedef': flag.kimlik, ...(flag.aciklama ? { 'aria-description': flag.aciklama } : {}) });
-        for (const [index, group] of claimFlagsByBlock(nodes.map(({ node }) => node.textContent.normalize('NFC')), flags)) {
-          const { node, offset } = nodes[index];
-          // Konum hesabı görünen metin üzerinde yapılır; NFC dışı girdide alıntı bulunmazsa paragrafın tamamı işaretlenir.
+        for (const [index, group] of claimFlagsByBlock(texts, flags)) {
+          const { node, offset } = nodes.get(blocks[index]);
           const text = node.textContent;
-          const { durum, whole, ranges } = claimFlagLayout(text, group, text === text.normalize('NFC'));
+          let matchPhrase = matchers.get(node);
+          if (!matchPhrase) {
+            matchPhrase = claimPhraseMatcher(text);
+            matchers.set(node, matchPhrase);
+          }
+          const { durum, whole, ranges } = claimFlagLayout(text, group, matchPhrase);
           decorations.push(Decoration.node(offset, offset + node.nodeSize, {
             class: `ers-claim-flag is-${durum}${whole ? ' is-whole' : ''}`,
             'data-ers-sorun': group.map((flag) => flag.kimlik).join(' '),
@@ -383,7 +294,7 @@ function flagPlugin() {
 export function setFlaggedBlocks(view, flags) {
   const next = normalizedFlags(flags);
   const previous = flagKey.getState(view.state) ?? [];
-  if (previous.length === next.length && previous.every((flag, index) => ['kimlik', 'metin', 'paragraf', 'alinti', 'durum', 'aciklama']
+  if (previous.length === next.length && previous.every((flag, index) => ['kimlik', 'metin', 'paragraf', 'tekrarSayisi', 'tekrarSirasi', 'alinti', 'durum', 'aciklama']
     .every((field) => flag[field] === next[index][field]))) return;
   view.dispatch(view.state.tr.setMeta(flagKey, next).setMeta('addToHistory', false));
 }

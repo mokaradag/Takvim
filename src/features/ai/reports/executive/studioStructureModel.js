@@ -1,11 +1,13 @@
 import {
   defaultReportSectionHeading,
+  isLegacyReportSectionOrder,
   nextCustomSectionId,
+  normalizeReportSectionHeadingOverride,
   recommendReportApproach,
   REPORT_CANONICAL_NARRATIVE_SECTIONS,
   REPORT_CUSTOM_SECTION_ID,
-  REPORT_RESERVED_HEADINGS,
   reportHeadingKey,
+  reportReservedHeadingKeys,
   REPORT_STRUCTURE_CLOSING,
   REPORT_STRUCTURE_LIMITS,
   REPORT_STRUCTURE_OPENING,
@@ -77,9 +79,13 @@ export function structureRows(config, scopeType, structureHeadings) {
       asagi: !fixed && index < sections.length - 2
     };
   });
-  const counts = new Map(REPORT_RESERVED_HEADINGS.map((heading) => [reportHeadingKey(heading), 1]));
-  // Doğrulayıcıyla aynı kural: kapatılan bölümün varsayılan başlığı raporda görünmez, çakışmaya sayılmaz.
-  const keys = rows.map((row) => (row.gorunenBaslik && !(row.kapali && !row.baslik.trim()) ? reportHeadingKey(row.gorunenBaslik) : null));
+  const normalizedHeadings = rows.map((row) => normalizeReportSectionHeadingOverride(row.baslik, row.varsayilanBaslik));
+  const legacy = !raw.yaklasim && !(raw.kaynak_esleme ?? []).some(({ karar }) => karar !== 'otomatik')
+    && isLegacyReportSectionOrder(rows.map(({ kimlik }, index) => ({ kimlik, baslik: normalizedHeadings[index].value })));
+  const counts = new Map([...reportReservedHeadingKeys(structureHeadings?.serverHeadings)].map((key) => [key, 1]));
+  const keys = rows.map((row, index) => (
+    !legacy && row.gorunenBaslik && !(row.kapali && normalizedHeadings[index].value === null) ? reportHeadingKey(row.gorunenBaslik) : null
+  ));
   for (const key of keys) if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
   return rows.map((row, index) => ({ ...row, cakisan: Boolean(keys[index] && counts.get(keys[index]) > 1) }));
 }
@@ -175,7 +181,8 @@ export function addCustomStructureSection(config, { rol = 'ozel', baslik = null,
   if (!canAddCustomSection(config)) return { config, kimlik: null };
   const sections = structureSections(config);
   const kimlik = nextCustomSectionId(sections);
-  const used = new Set(structureRows(config, config.istek?.kapsam?.tur, structureHeadings).map((row) => reportHeadingKey(row.gorunenBaslik)));
+  const used = reportReservedHeadingKeys(structureHeadings?.serverHeadings);
+  for (const row of structureRows(config, config.istek?.kapsam?.tur, structureHeadings)) used.add(reportHeadingKey(row.gorunenBaslik));
   let title = baslik;
   for (let index = Number(kimlik.slice(5)); !title || used.has(reportHeadingKey(title)); index += 1) title = `Yeni Bölüm ${index}`;
   const next = editSections(config, (list) => [...list.slice(0, -1), { kimlik, baslik: title, rol }, list.at(-1)]);

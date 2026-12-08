@@ -247,8 +247,8 @@ const KUMELER = {
       ['klavye', [1366, 768], 'light', raporYapisiKlavye, { tweaks: { reduceMotion: true } }],
       ['geriye-uyum', [1366, 768], 'dark', raporYapisiGeriyeUyum, { tweaks: { reduceMotion: false } }],
       ['portfoy', [768, 1024], 'light', raporYapisiPortfoy],
-      ['isaretli-iddia', [1440, 900], 'light', raporYapisiIsaretliIddia],
-      ['isaretli-iddia-koyu', [1366, 768], 'dark', raporYapisiIsaretliIddia, { tweaks: { reduceMotion: true } }]
+      ['isaretli-iddia', [1440, 900], 'light', raporYapisiIsaretliIddia, { dokunmatik: true }],
+      ['isaretli-iddia-koyu', [1366, 768], 'dark', raporYapisiIsaretliIddia, { tweaks: { reduceMotion: true }, ilkKorumaYanitsiz: true }]
     ]) {
       liste.push(senaryo(`rapor-yapisi-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula, ...ek }));
     }

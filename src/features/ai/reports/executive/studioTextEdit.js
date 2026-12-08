@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { limitStudioText } from './studioModel.js';
 
 /**
@@ -7,7 +7,21 @@ import { limitStudioText } from './studioModel.js';
  */
 export function useStudioTextEdit(previous, limit, onChange) {
   const [rejectedValue, setRejectedValue] = useState(null);
+  const [compositionText, setCompositionText] = useState(null);
+  const composing = useRef(false);
   const rejected = rejectedValue === previous;
+  const accept = (input) => {
+    const next = limitStudioText(input.value.replace(/[\r\n]+/gu, ' '), limit, null);
+    if (next !== null) {
+      setRejectedValue(null);
+      onChange(next);
+      return;
+    }
+    const position = Math.max(0, (input.selectionStart ?? input.value.length) - (input.value.length - previous.length));
+    input.value = previous;
+    input.setSelectionRange(position, position);
+    setRejectedValue(previous);
+  };
   const paste = (event) => {
     const input = event.currentTarget;
     const raw = event.clipboardData.getData('text/plain');
@@ -21,25 +35,27 @@ export function useStudioTextEdit(previous, limit, onChange) {
       setRejectedValue(previous);
     } else if (text !== raw) {
       event.preventDefault();
-      const caret = (input.value.slice(0, start) + text).normalize('NFC').length;
-      input.value = normalized;
-      input.setSelectionRange(caret, caret);
-      setRejectedValue(null);
-      onChange(normalized);
+      // Seçili aralığa yerel metin ekleme, yapıştırmayı tarayıcının geri alma geçmişine tek işlem olarak yazar.
+      const insertion = text.normalize('NFC');
+      if (!input.ownerDocument.execCommand?.('insertText', false, insertion)) {
+        input.setRangeText(insertion, start, end, 'end');
+        accept(input);
+      }
     }
   };
-  const change = (event) => {
-    const input = event.target;
-    const next = limitStudioText(input.value.replace(/[\r\n]+/gu, ' '), limit, null);
-    if (next !== null) {
-      setRejectedValue(null);
-      onChange(next);
-      return;
+  const inputProps = {
+    value: compositionText ?? previous,
+    onPaste: paste,
+    onChange(event) {
+      if (composing.current) setCompositionText(event.currentTarget.value);
+      else accept(event.currentTarget);
+    },
+    onCompositionStart() { composing.current = true; },
+    onCompositionEnd(event) {
+      composing.current = false;
+      setCompositionText(null);
+      accept(event.currentTarget);
     }
-    const position = Math.max(0, (input.selectionStart ?? input.value.length) - (input.value.length - previous.length));
-    input.value = previous;
-    input.setSelectionRange(position, position);
-    setRejectedValue(previous);
   };
-  return { change, paste, rejected };
+  return { inputProps, rejected };
 }

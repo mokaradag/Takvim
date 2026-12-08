@@ -309,13 +309,14 @@ export const STUDIO_PRESETS = Object.freeze([
 ]);
 
 /**
- * Hazır ayarı mevcut yapılandırmanın üzerine uygular. Kapsam, not rızası, kapak ve künye korunur:
- * hazır ayar rıza veremez ve yetkili kapsamı değiştiremez.
+ * Hazır ayarı mevcut yapılandırmanın üzerine uygular. Kapsam, not rızası, kapak, künye ve özel bölüm
+ * düzenindeki kapatma kararları korunur.
  */
 export function applyStudioPreset(config, presetId) {
   const preset = STUDIO_PRESETS.find((entry) => entry.kimlik === presetId);
   if (!preset) return config;
   const { istek: presetRequest, yazim, sunum } = structuredClone(preset.ayarlar);
+  if (config.yapi?.kip === 'ozel') delete yazim.kapali_bolumler;
   const nextRequest = { ...config.istek, ...presetRequest };
   if (presetRequest.gorev_secimi === null) delete nextRequest.gorev_secimi;
   // Dondurulmuş aylık taslak tarihleri yerine geçen ayın güncel aralığını seç.

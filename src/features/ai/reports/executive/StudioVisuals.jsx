@@ -3,9 +3,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import ReactDOM from 'react-dom';
 import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
-import { wordDiff } from '../../../../domain/ai/report/reportRichText.js';
+import { richTextBlockText, wordDiff } from '../../../../domain/ai/report/reportRichText.js';
 import { appZoom } from '../../../../lib/zoom.js';
-import { claimFlagLayout, claimFlagsByBlock } from './richTextEditor.js';
+import { claimFlagLayout, claimFlagsByBlock } from './studioTextSearch.js';
 import { formatApprovalTime } from './studioModel.js';
 
 /**
@@ -120,10 +120,26 @@ export function HeptagonMotion({ phase = 0 }) {
   </div>;
 }
 
-/** İşaretlenecek paragraflar: kararı bekleyen ya da korunan, özgün metni bilinen kayıtlar. */
-export function claimIssueFlags(issues) {
-  return (issues ?? []).filter((issue) => issue.paragrafMetni && issue.durum !== 'duzenlendi')
-    .map((issue) => ({ kimlik: issue.kimlik, metin: issue.paragrafMetni, paragraf: issue.paragraf, alinti: issue.alinti ?? null, durum: issue.durum, aciklama: issue.metin ?? null }));
+/** Kaydedilen konumları, canlı belgeyle karşılaştırılacak işaretlere çevirir. */
+export function claimIssueFlags(issues, savedSection) {
+  if (!issues?.length) return [];
+  const texts = (savedSection?.bloklar ?? []).map((block) => richTextBlockText(block).normalize('NFC'));
+  return issues.flatMap((issue) => {
+    if (issue.durum === 'duzenlendi' || issue.paragraf === 'one_cikan_tespit') return [];
+    const positions = issue.guncelParagraflar === undefined ? [issue.paragraf] : issue.guncelParagraflar ?? [];
+    return positions.flatMap((paragraf) => {
+      const metin = texts[paragraf - 1] ?? issue.paragrafMetni?.normalize('NFC');
+      if (!metin) return [];
+      const matches = texts.flatMap((text, index) => text === metin ? [index] : []);
+      return [{ kimlik: issue.kimlik, metin, paragraf, alinti: issue.alinti, durum: issue.durum, aciklama: issue.metin,
+        tekrarSayisi: matches.length, tekrarSirasi: matches.indexOf(paragraf - 1) }];
+    });
+  });
+}
+
+export function claimEvidenceCandidates(issues, included, evidenceById) {
+  const ids = new Set(issues.flatMap((issue) => issue.durum === 'duzenlendi' ? [] : issue.kanitAdaylari ?? []));
+  return [...ids].filter((id) => !included.includes(id)).map((id) => evidenceById.get(id)).filter(Boolean);
 }
 
 const ISSUE_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'İncelendi, korundu', duzenlendi: 'Metin düzenlendi' });
@@ -163,7 +179,7 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
           {issue.alinti && <p className="ers-claim-issue-quote"><span>Modelin işaret ettiği ifade:</span> “{issue.alinti}”</p>}
           <div className="ers-claim-issue-actions">
             <span className="ers-claim-issue-state">{ISSUE_STATE_LABELS[issue.durum]}{keptAt(issue)}</span>
-            {onShow && issue.bolum && issue.durum !== 'duzenlendi' && <button type="button" className="btn sm ghost" onClick={() => onShow(issue)}>Metinde göster</button>}
+            {onShow && issue.bolum && issue.durum !== 'duzenlendi' && <button type="button" className="btn sm ghost" onClick={(event) => onShow(issue, event.currentTarget)}>Metinde göster</button>}
             <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} />
           </div>
         </div>
@@ -187,16 +203,17 @@ function IssueCardGuide() {
  * İşaretli ifadenin zengin açıklama kartı: neden işaretlendiği, modelin alıntısı, yöneticinin yapabilecekleri ve karar
  * düğmeleri. Kart yalnızca Stüdyoda görünür; içeriği sunucunun sabit açıklamasıdır.
  */
-export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEvidence = null, cardId, style, arrow, above, cardRef, onPointerEnter, onPointerLeave }) {
+export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEvidence = null, onClose, cardId, style, arrow, above, cardRef, onPointerEnter, onPointerLeave }) {
   const kept = issue.durum === 'korundu';
   const titleId = `${cardId}-baslik`;
   return <div ref={cardRef} id={cardId} className={`rich-tip ers-issue-card is-${issue.durum}${above ? ' is-above' : ''}`} role="dialog" aria-modal="false"
-    aria-labelledby={titleId} style={style} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+    aria-labelledby={titleId} tabIndex={-1} style={style} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
     <span className="ers-issue-card-arrow" style={{ left: arrow }} aria-hidden="true" />
     <div className="rich-tip-head">
       <span className="rich-tip-icon">{kept ? <Icons.Check size={14} aria-hidden="true" /> : <Icons.Alert size={14} aria-hidden="true" />}</span>
       <span className="rich-tip-title" id={titleId}>{kept ? 'İncelendi, korundu' : 'Dayanağı doğrulanamayan ifade'}</span>
       <span className="ers-issue-card-count">İşaret {issueNumber(issue)}{total > 1 ? ` / ${total}` : ''}</span>
+      <button type="button" className="icon-btn ers-issue-card-close" aria-label="Açıklama kartını kapat" onClick={onClose}><Icons.Close size={14} aria-hidden="true" /></button>
     </div>
     <div className="rich-tip-body">
       <p className="ers-issue-card-reason">{issue.metin}</p>
@@ -225,38 +242,59 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
   const [state, setState] = useState(null);
   const [placement, setPlacement] = useState(null);
   const cardRef = useRef(null);
-  const timers = useRef({ show: 0, hide: 0 });
+  const pendingShow = useRef(null);
+  const hideTimer = useRef(0);
   const dismissed = useRef(null);
   const stateRef = useRef(null);
   stateRef.current = state;
   const byId = useMemo(() => new Map(issues.map((issue) => [issue.kimlik, issue])), [issues]);
   const issue = state ? byId.get(state.id) : null;
 
-  const findAnchor = useCallback((id) => (ISSUE_ID.test(id) ? scopeRef.current?.querySelector(`[data-ers-sorun-hedef="${id}"]`) ?? null : null), [scopeRef]);
-  const clearTimer = (name) => { clearTimeout(timers.current[name]); timers.current[name] = 0; };
-  const show = useCallback((id, via, delay) => {
-    clearTimer('hide');
-    clearTimer('show');
-    if (delay <= 0) setState({ id, via });
-    else timers.current.show = setTimeout(() => setState({ id, via }), delay);
+  const findAnchor = useCallback((id) => {
+    if (!ISSUE_ID.test(id)) return null;
+    return scopeRef.current?.querySelector(`[data-ers-sorun-hedef="${id}"], .ers-highlight-field[data-ers-sorun~="${id}"]`) ?? null;
+  }, [scopeRef]);
+  const cancelShow = useCallback(() => {
+    clearTimeout(pendingShow.current?.timer);
+    pendingShow.current = null;
   }, []);
+  const show = useCallback((id, via, delay, trigger = document.activeElement) => {
+    clearTimeout(hideTimer.current);
+    if (pendingShow.current?.id === id && pendingShow.current.via === via) return;
+    cancelShow();
+    const open = () => {
+      pendingShow.current = null;
+      setState({ id, via, trigger });
+    };
+    if (delay <= 0) open();
+    else pendingShow.current = { id, via, timer: setTimeout(open, delay) };
+  }, [cancelShow]);
   const hide = useCallback((delay = 0) => {
-    clearTimer('show');
-    clearTimer('hide');
-    if (delay > 0) timers.current.hide = setTimeout(() => setState(null), delay);
+    cancelShow();
+    clearTimeout(hideTimer.current);
+    if (delay > 0) hideTimer.current = setTimeout(() => setState(null), delay);
     else setState(null);
-  }, []);
+  }, [cancelShow]);
+  const dismiss = useCallback(() => {
+    const current = stateRef.current;
+    if (!current) return;
+    dismissed.current = current.id;
+    if (cardRef.current?.contains(document.activeElement) && current.trigger?.isConnected) {
+      current.trigger.focus({ preventScroll: true });
+    }
+    hide();
+  }, [hide]);
 
   useEffect(() => {
     if (!controlRef) return undefined;
     controlRef.current = {
       // Listeden “Metinde göster”: ifadeyi görünür kılar ve kartı açar.
-      reveal(id, { scroll = true } = {}) {
+      reveal(id, { trigger } = {}) {
         const anchor = findAnchor(id);
         if (!anchor) return false;
         dismissed.current = null;
-        if (scroll) anchor.scrollIntoView?.({ block: 'center', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-        show(id, 'liste', 0);
+        anchor.scrollIntoView?.({ block: 'center', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+        show(id, 'liste', 0, trigger);
         return true;
       }
     };
@@ -273,46 +311,53 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     };
     const over = (event) => {
       const target = targetOf(event.target);
-      if (!target || event.pointerType === 'touch') return;
+      if (!target || event.pointerType === 'touch' || cardRef.current?.contains(document.activeElement)) return;
       const id = target.dataset.ersSorunHedef;
       if (dismissed.current === id) return;
-      show(id, 'imlec', stateRef.current?.id === id ? 0 : 180);
+      if (stateRef.current?.id === id) { clearTimeout(hideTimer.current); return; }
+      show(id, 'imlec', 180);
     };
     const out = (event) => {
       const target = targetOf(event.target);
-      if (!target || target.contains(event.relatedTarget) || cardRef.current?.contains(event.relatedTarget)) return;
+      if (!target || event.pointerType === 'touch' || target.contains(event.relatedTarget) || cardRef.current?.contains(event.relatedTarget)
+          || cardRef.current?.contains(document.activeElement)) return;
       if (dismissed.current === target.dataset.ersSorunHedef) dismissed.current = null;
       if (!stateRef.current || stateRef.current.via === 'imlec') hide(220);
     };
     const selection = () => {
       const current = document.getSelection?.();
       const target = current?.isCollapsed ? targetOf(current.anchorNode) : null;
+      const id = target?.dataset.ersSorunHedef;
+      if (pendingShow.current?.via === 'secim' && pendingShow.current.id !== id) cancelShow();
       if (target) {
-        const id = target.dataset.ersSorunHedef;
-        if (dismissed.current !== id && stateRef.current?.id !== id) show(id, 'secim', 320);
+        if (dismissed.current !== id && stateRef.current?.id !== id && !cardRef.current?.contains(document.activeElement)) show(id, 'secim', 320);
         return;
       }
       if (scope.contains(current?.anchorNode ?? null)) dismissed.current = null;
-      if (stateRef.current?.via === 'secim') hide();
+      if (stateRef.current?.via === 'secim' && !cardRef.current?.contains(document.activeElement)) setState(null);
     };
     const key = (event) => {
       if (event.key !== 'Escape' || !stateRef.current) return;
-      dismissed.current = stateRef.current.id;
-      hide();
+      dismiss();
+    };
+    const touch = (event) => {
+      if (event.pointerType === 'touch' && stateRef.current && !cardRef.current?.contains(event.target)) hide();
     };
     scope.addEventListener('pointerover', over);
     scope.addEventListener('pointerout', out);
     document.addEventListener('selectionchange', selection);
     document.addEventListener('keydown', key);
+    document.addEventListener('pointerdown', touch);
     return () => {
       scope.removeEventListener('pointerover', over);
       scope.removeEventListener('pointerout', out);
       document.removeEventListener('selectionchange', selection);
       document.removeEventListener('keydown', key);
+      document.removeEventListener('pointerdown', touch);
     };
-  }, [scopeRef, show, hide]);
+  }, [scopeRef, show, hide, cancelShow, dismiss]);
 
-  useEffect(() => () => { clearTimeout(timers.current.show); clearTimeout(timers.current.hide); }, []);
+  useEffect(() => () => { cancelShow(); clearTimeout(hideTimer.current); }, [cancelShow]);
 
   const place = useCallback(() => {
     const current = stateRef.current;
@@ -334,7 +379,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     const above = below + height > viewportH - 8 && aboveTop >= 8;
     const left = Math.min(Math.max(8, anchorLeft - 16), Math.max(8, viewportW - width - 8));
     setPlacement({
-      top: above ? aboveTop : Math.max(8, Math.min(below, viewportH - height - 8)),
+      top: Math.max(8, Math.min(above ? aboveTop : below, viewportH - height - 8)),
       left,
       above,
       arrow: Math.min(Math.max(14, anchorLeft + Math.min(rect.width / zoom / 2, 28) - left), width - 14)
@@ -355,16 +400,28 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     };
   }, [state, issues, place]);
 
+  useLayoutEffect(() => {
+    if (state?.via === 'liste' && placement && document.activeElement === state.trigger) {
+      cardRef.current?.focus({ preventScroll: true });
+    }
+  }, [state, placement]);
+
   if (!issue || issue.durum === 'duzenlendi' || typeof document === 'undefined') return null;
   return ReactDOM.createPortal(<ClaimIssueCard issue={issue} total={total} readOnly={readOnly} saved={saved} cardId={`${idPrefix}-${issue.kimlik}`}
-    onKeep={onKeep} onEvidence={onEvidence ? (item) => { hide(); onEvidence(item); } : null} cardRef={cardRef}
+    onKeep={onKeep} onEvidence={onEvidence ? (item) => { hide(); onEvidence(item); } : null} onClose={dismiss} cardRef={cardRef}
     above={placement?.above} arrow={placement?.arrow}
     style={{ top: placement?.top ?? 0, left: placement?.left ?? 0, visibility: placement ? 'visible' : 'hidden' }}
-    onPointerEnter={() => clearTimer('hide')}
-    onPointerLeave={(event) => { if (!findAnchor(issue.kimlik)?.contains(event.relatedTarget) && state?.via !== 'secim') hide(220); }} />, document.body);
+    onPointerEnter={() => clearTimeout(hideTimer.current)}
+    onPointerLeave={(event) => {
+      if (state?.via === 'imlec' && !findAnchor(issue.kimlik)?.contains(event.relatedTarget)
+          && !cardRef.current?.contains(document.activeElement)) hide(220);
+    }} />, document.body);
 }
 
-const blockText = (block) => block.parcalar.map((run) => run.metin).join('');
+const flagTarget = (flag) => ({
+  'data-ers-sorun-hedef': flag.kimlik,
+  'aria-description': flag.aciklama ?? flag.metin
+});
 
 /** Parçaların [from, to) aralığındaki kesiti (biçim korunur). */
 function sliceRuns(runs, from, to) {
@@ -392,29 +449,30 @@ function flaggedRuns(runs, ranges) {
     const to = cuts[position];
     const covering = ranges.filter((range) => range.from <= from && range.to >= to).sort((a, b) => (a.to - a.from) - (b.to - b.from));
     let node = <Runs runs={sliceRuns(runs, from, to)} />;
-    for (const { flag } of covering) node = <span className={`ers-claim-phrase is-${flag.durum}`} data-ers-sorun-hedef={flag.kimlik}>{node}</span>;
+    for (const { flag } of covering) node = <span className={`ers-claim-phrase is-${flag.durum}`} {...flagTarget(flag)}>{node}</span>;
     parts.push(<React.Fragment key={from}>{node}</React.Fragment>);
   }
   return parts;
+}
+
+export function ClaimTextBlock({ as: Tag = 'p', runs, flags = [], className = '', label = null }) {
+  if (!flags.length) return <Tag className={className || undefined}>{label}<Runs runs={runs} /></Tag>;
+  const { durum, whole, ranges } = claimFlagLayout(richTextBlockText({ parcalar: runs }), flags);
+  const content = flaggedRuns(runs, ranges);
+  const markerClass = `ers-claim-flag is-${durum}${whole && !label ? ' is-whole' : ''}`;
+  return <Tag className={className ? `${className} ${markerClass}` : markerClass} data-ers-sorun={flags.map((flag) => flag.kimlik).join(' ')}
+    {...(whole && !label ? flagTarget(whole) : {})}>
+    {label}{whole && label ? <span className={`ers-claim-phrase is-${whole.durum}`} {...flagTarget(whole)}>{content}</span> : content}
+  </Tag>;
 }
 
 /** Zengin metin bloklarının salt okunur gösterimi (inceleme, karşılaştırma, salt okunur taslak). */
 export function RichBlocks({ blocks = [], className = '', flags = null }) {
   const out = [];
   let index = 0;
-  // İşaretli iddia paragrafları: sunucunun bildirdiği özgün metinle birebir aynı blok; aynı metinli bloklarda kaydın
-  // paragraf sırası önceliklidir. Aynı paragraftaki her kayıt kendi hedefini taşır (yalnızca görünüm).
   const flagged = flags?.length
-    ? claimFlagsByBlock(blocks.map((block) => (block.tur === 'alt_baslik' ? null : blockText(block).normalize('NFC'))), flags)
+    ? claimFlagsByBlock(blocks.map((block) => richTextBlockText(block).normalize('NFC')), flags)
     : null;
-  const paragraph = (key, block, blockIndex) => {
-    const group = flagged?.get(blockIndex);
-    if (!group) return <p key={key}><Runs runs={block.parcalar} /></p>;
-    const raw = blockText(block);
-    const { durum, whole, ranges } = claimFlagLayout(raw, group, raw === raw.normalize('NFC'));
-    return <p key={key} className={`ers-claim-flag is-${durum}${whole ? ' is-whole' : ''}`} data-ers-sorun={group.map((flag) => flag.kimlik).join(' ')}
-      {...(whole ? { 'data-ers-sorun-hedef': whole.kimlik } : {})}>{flaggedRuns(block.parcalar, ranges)}</p>;
-  };
   while (index < blocks.length) {
     const block = blocks[index];
     if (block.tur === 'madde' || block.tur === 'numara') {
@@ -423,13 +481,13 @@ export function RichBlocks({ blocks = [], className = '', flags = null }) {
       while (index < blocks.length && blocks[index].tur === block.tur) { items.push(blocks[index]); index += 1; }
       const Tag = block.tur === 'madde' ? 'ul' : 'ol';
       out.push(<Tag key={`l${start}`} className={`ers-list ${block.tur === 'madde' ? 'ers-list-bullet' : 'ers-list-ordered'}`}>
-        {items.map((item, itemIndex) => <li key={itemIndex}>{paragraph(itemIndex, item, start + itemIndex)}</li>)}
+        {items.map((item, itemIndex) => <li key={itemIndex}><ClaimTextBlock runs={item.parcalar} flags={flagged?.get(start + itemIndex)} /></li>)}
       </Tag>);
       continue;
     }
-    out.push(block.tur === 'alt_baslik'
-      ? <h5 key={index} className="ers-subheading"><Runs runs={block.parcalar} /></h5>
-      : paragraph(index, block, index));
+    const heading = block.tur === 'alt_baslik';
+    out.push(<ClaimTextBlock key={index} as={heading ? 'h5' : 'p'} className={heading ? 'ers-subheading' : undefined}
+      runs={block.parcalar} flags={flagged?.get(index)} />);
     index += 1;
   }
   return <div className={`ers-prose ${className}`}>{out}</div>;

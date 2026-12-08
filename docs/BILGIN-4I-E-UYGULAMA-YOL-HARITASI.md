@@ -370,14 +370,15 @@ kararı olmadan onay verilemez.
   iki kipte de reddeder.
 - **Katı yol değişmez:** varsayılan kip katıdır. 4I-B nitelendirme betiği ve `finalizeReportWriterResponse` varsayılanı
   işaretleme kullanmaz; yalnızca Stüdyo `flagClaimIssues: true` ile çağırır.
-- **Konum:** geçerli bölüm ve paragraf doğrudan kullanılır. Bölüm geçersizse modelin alıntısı yalnızca tek bir blokta
-  birebir geçiyorsa o bloğa bağlanır (dizgi eşitliği; anlam çıkarımı yok). Bulunamazsa kayıt rapor düzeyinde işaretlenir.
+- **Konum:** geçerli paragraf numarası alıntıyla çelişirse işaret bölüm düzeyinde kalır. Bölüm geçersizse modelin
+  alıntısı yalnızca tek bir blokta bulunursa o bloğa bağlanır. Eşleşme bulunamazsa işaret rapor düzeyinde kalır.
 - **Açıklama:** her işaretin nedeni sabit bir Türkçe metindir (`reportClaimIssueText`); model metnini yansıtmaz. Alıntı
-  yalnızca sınır içinde, iyi biçimli ve denetim karakteri içermiyorsa gösterilir.
+  yalnızca sınır içinde, iyi biçimli ve denetim karakteri içermiyorsa gösterilir. Bölüme izinli ve pakette bulunan
+  eksik göndergeler, doğrulanmış atıflardan ayrı kanıt adayı olarak gösterilir.
 - **Yönetici kararı ve onay kapısı:**
-  - Durumlar: `acik`, `duzenlendi` (işaretli paragrafın düz metni bölümde artık yok ya da öne çıkan tespit değişti;
-    dizgi eşitliğiyle), `korundu`. Yalnızca biçim değişikliği (kalın, maddeye çevirme) kaydı kapatmaz. Bölümü bilinen
-    ama paragrafı belirsiz kayıt bölümdeki düzenlemeyle kapanmaz; yalnızca "İnceledim, kalsın" kararıyla kapanır.
+  - Durumlar: `acik`, `duzenlendi` ve `korundu`. Konumu bilinen işaret, hedef ifade değiştirilince ya da
+    kaldırılınca düzenlenmiş sayılır. Biçim, NFC bakımından eşdeğer yazım ve yalnız paragraf sınırı değişikliklerinde
+    ifade açık kalır. Konumu belirsiz işaret açık yönetici kararı bekler.
   - "İnceledim, kalsın" kararı mevcut kaydetme isteğinin `sorunKararlari` alanıyla gider. Alan inceleme sürümünü
     doğrular, içerik sürümünü değiştirmez. Kararın geri alınması onayı düşürür.
   - Açık işaret kaldıkça onay `STUDIO_CLAIMS_UNRESOLVED` (409) ile reddedilir.
@@ -395,8 +396,9 @@ kararı olmadan onay verilemez.
     Aynı paragraftaki her kayıt kendi alt çizgisini ve kartını taşır. İncelemede öne çıkan tespitteki kayıt da metinde
     işaretlenir; paragrafı belirsiz kayıtta "Metinde göster" bölüm metnini görünür kılar. Metni boşaltılan, incelenmeyecek
     bölümün kaydı İncele adımında rapor düzeyindeki listede görünür ve karar verilebilir.
-- **Word ve gizlilik:** işaretler yalnızca Stüdyoda görünür. Word belgesine, özelliklerine ve günlüğe yazılmaz. Günlükte
-  yalnızca işaret sayısı (`sorunluIddiaSayisi`) bulunur.
+- **Word ve gizlilik:** alıntı ve paragraf içeriği yalnızca güncel yetkiyle doğrulanan taslak görünümünde döner.
+  Durum yanıtı işaret kimliği, durum, konum ve karar zamanını taşır. İşaretler Word belgesine ve özelliklerine
+  yazılmaz. Günlükte yalnızca işaret sayısı (`sorunluIddiaSayisi`) bulunur.
 - **Yeni yüzey yok:** yeni uç, bağımlılık, geçiş ya da bayrak eklenmedi.
 
 **Değişmeyenler:**

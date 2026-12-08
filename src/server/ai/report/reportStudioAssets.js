@@ -19,6 +19,7 @@ const TEMPLATE_FILE = path.join('config', 'ai', 'bilgin_kurumsal_rapor_sablonu.d
 const MAX_STYLE_BYTES = 256 * 1024;
 const MAX_TEMPLATE_BYTES = 4 * 1024 * 1024;
 const CACHE_KEY = Symbol.for('mergen-rota.executive-report-studio-assets');
+const STYLE_CACHE_KEY = Symbol.for('mergen-rota.executive-report-studio-style');
 
 /** Varlık yükleme hatası: yol ya da dosya içeriği yansıtmaz. */
 export class StudioAssetError extends Error {
@@ -51,25 +52,46 @@ async function readBounded(file, maxBytes, reason) {
   }
 }
 
-async function loadAssets() {
-  const [styleBytes, template] = await Promise.all([
-    readBounded(STYLE_FILE, MAX_STYLE_BYTES, 'stil'),
-    readBounded(TEMPLATE_FILE, MAX_TEMPLATE_BYTES, 'sablon')
-  ]);
-  let style;
+async function loadStyle() {
+  const styleBytes = await readBounded(STYLE_FILE, MAX_STYLE_BYTES, 'stil');
   try {
-    style = load(new TextDecoder('utf-8', { fatal: true }).decode(styleBytes), { schema: CORE_SCHEMA });
+    const style = load(new TextDecoder('utf-8', { fatal: true }).decode(styleBytes), { schema: CORE_SCHEMA });
     freezeStyleTree(style);
     // Yazar alt kümesi burada doğrulanır; belge üreticisi kendi stil denetimini ayrıca yapar.
     requireWriterStyle(style);
+    return style;
   } catch {
     throw new StudioAssetError('stil');
   }
+}
+
+async function loadAssets() {
+  const stylePromise = loadStudioStyle();
   try {
+    const [style, template] = await Promise.all([stylePromise, readBounded(TEMPLATE_FILE, MAX_TEMPLATE_BYTES, 'sablon')]);
     return Object.freeze({ style, template, ...validateExecutiveReportTemplate(template, style) });
   } catch (error) {
+    // Başarısız şablon/stil çifti, varlıklar düzeltildiğinde iki dosyayı da yeniden okur.
+    if (globalThis[STYLE_CACHE_KEY] === stylePromise) globalThis[STYLE_CACHE_KEY] = undefined;
+    if (error instanceof StudioAssetError) throw error;
     throw new StudioAssetError(error?.code === REPORT_DOCX_ERROR_CODES.STYLE ? 'stil' : 'sablon');
   }
+}
+
+function cachedAsset(key, read) {
+  const cached = globalThis[key];
+  if (cached) return cached;
+  const pending = read().catch((error) => {
+    if (globalThis[key] === pending) globalThis[key] = undefined;
+    throw error;
+  });
+  globalThis[key] = pending;
+  return pending;
+}
+
+/** Yapılandırma başlıkları için yalnızca doğrulanmış kurumsal stil belgesini yükler. */
+export function loadStudioStyle() {
+  return cachedAsset(STYLE_CACHE_KEY, loadStyle);
 }
 
 function freezeStyleTree(style) {
@@ -92,17 +114,11 @@ function freezeStyleTree(style) {
  * @returns {Promise<{ style: object, template: Buffer, supportsHeaderLogo: boolean }>} Kurumsal varlıklar.
  */
 export function loadStudioAssets() {
-  const cached = globalThis[CACHE_KEY];
-  if (cached) return cached;
-  const pending = loadAssets().catch((error) => {
-    if (globalThis[CACHE_KEY] === pending) globalThis[CACHE_KEY] = undefined;
-    throw error;
-  });
-  globalThis[CACHE_KEY] = pending;
-  return pending;
+  return cachedAsset(CACHE_KEY, loadAssets);
 }
 
 /** Yalnızca sınamalar: önbelleği temizler. */
 export function resetStudioAssetsForTests() {
   globalThis[CACHE_KEY] = undefined;
+  globalThis[STYLE_CACHE_KEY] = undefined;
 }

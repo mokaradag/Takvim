@@ -312,17 +312,15 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
     <div className="ers-structure-body">
       <label className="ers-structure-heading">
         <span className="ers-visually-hidden">{row.ozel ? `Özel bölüm başlığı (${customLabel})` : `${row.varsayilanBaslik} bölümünün başlığı`}</span>
-        <input className="ers-input" type="text" value={row.baslik} data-ers-focus={`${row.kimlik}:baslik`}
-          placeholder={row.ozel ? 'Bölüm başlığı' : row.varsayilanBaslik}
-          aria-invalid={Boolean(headingError) || undefined} aria-describedby={headingMessage ? `${id}-hata` : `${id}-bilgi`}
-          onPaste={headingEdit.paste} onChange={headingEdit.change} />
+        <input className="ers-input" type="text" {...headingEdit.inputProps} data-ers-focus={`${row.kimlik}:baslik`}
+          placeholder={row.ozel ? 'Bölüm başlığı' : undefined}
+          aria-invalid={Boolean(headingError) || undefined} aria-describedby={headingMessage ? `${id}-hata` : `${id}-bilgi`} />
       </label>
       <span className="ers-structure-meta" id={`${id}-bilgi`}>
         {row.sabit || (!row.istegeBagli && !row.ozel) ? <span className="ers-locked"><Icons.Shield size={11} aria-hidden="true" />Zorunlu</span> : null}
         {row.istegeBagli && <span className="ers-locked">İsteğe bağlı{row.kapali ? ' · kapalı' : ''}</span>}
         {row.ozel && <span className="ers-badge is-edited">Özel bölüm</span>}
-        {!row.ozel && (row.baslik.trim() ? <span>Varsayılan: {row.varsayilanBaslik}</span>
-          : <span className="ers-structure-default" aria-hidden="true">{row.varsayilanBaslik}</span>)}
+        {!row.ozel && <span>Varsayılan: {row.varsayilanBaslik}</span>}
         {assigned.length > 0 && <span>Atanan kaynak: {assigned.join(', ')}</span>}
       </span>
       {headingMessage && <small className="ers-field-error" id={`${id}-hata`} role="status">{headingMessage}</small>}
@@ -330,9 +328,8 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
         <label className="ers-field">
           <span className="ers-field-head"><span className="ers-field-label">Bölümün amacı (isteğe bağlı)<span className="ers-visually-hidden"> — {customLabel}</span></span>
             <span className="ers-field-hint">{Array.from(row.amac).length}/{REPORT_STRUCTURE_LIMITS.maxPurposeChars}</span></span>
-          <input className="ers-input" type="text" value={row.amac} placeholder="Örn. Teknik destek ekibinin dönem içindeki çalışmalarını özetle."
-            data-ers-focus={`${row.kimlik}:amac`} aria-invalid={Boolean(purposeError) || undefined} aria-describedby={purposeMessage ? `${id}-amac-hata` : undefined}
-            onPaste={purposeEdit.paste} onChange={purposeEdit.change} />
+          <input className="ers-input" type="text" {...purposeEdit.inputProps} placeholder="Örn. Teknik destek ekibinin dönem içindeki çalışmalarını özetle."
+            data-ers-focus={`${row.kimlik}:amac`} aria-invalid={Boolean(purposeError) || undefined} aria-describedby={purposeMessage ? `${id}-amac-hata` : undefined} />
           {purposeMessage && <small className="ers-field-error" id={`${id}-amac-hata`} role="status">{purposeMessage}</small>}
         </label>
         <label className="ers-field">

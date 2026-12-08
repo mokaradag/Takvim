@@ -876,9 +876,6 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 .ers-structure-body { display: grid; gap: 6px; min-width: 0; }
 .ers-structure-heading { display: block; min-width: 0; }
 .ers-structure-heading .ers-input { width: 100%; font-weight: 600; }
-/* Boş kanonik başlık varsayılanı kullanır: yer tutucu bilgi taşıdığından soluk değil, ikincil metin karşıtlığıyla gösterilir. */
-.ers-structure-heading .ers-input::placeholder { color: var(--ers-muted); opacity: 1; }
-.ers-structure-default { display: none; }
 .ers-structure-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ers-dim); overflow-wrap: anywhere; }
 .ers-structure-custom { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
 .ers-structure-custom .ers-field { margin: 0; }
@@ -924,8 +921,6 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
   .ers-structure-custom { grid-template-columns: minmax(0, 1fr); }
   .ers-structure-source-head .ers-select { flex-basis: 100%; }
   .ers-structure-approaches { grid-template-columns: minmax(0, 1fr); }
-  /* Dar kartta uzun varsayılan başlık giriş alanına sığmaz; tam adı meta satırında görünür. */
-  .ers-structure-default { display: inline; }
 }
 
 /* ── Doğrulanamayan iddia kayıtları ──────────────────────── */
@@ -1017,13 +1012,16 @@ li > .ers-claim-flag::before { left: -30px; }
   pointer-events: auto;
   width: min(360px, calc(var(--app-viewport-w, 100vw) - 16px));
   max-width: none;
+  max-height: calc(var(--app-viewport-h, 100dvh) - 16px);
+  display: flex;
+  flex-direction: column;
   overflow: visible;
   font-family: var(--font-sans);
 }
 .theme-dark .ers-issue-card { --ers-warning: #f0b45a; --ers-success: #4cc38a; }
 .ers-issue-card.is-korundu { --tip-accent: var(--ers-success); }
 .ers-issue-card::before { border-radius: var(--r-md) var(--r-md) 0 0; }
-.ers-issue-card .rich-tip-head { border-radius: var(--r-md) var(--r-md) 0 0; }
+.ers-issue-card .rich-tip-head { flex: none; border-radius: var(--r-md) var(--r-md) 0 0; }
 .ers-issue-card-arrow {
   position: absolute;
   top: -6px;
@@ -1037,7 +1035,8 @@ li > .ers-claim-flag::before { left: -30px; }
 }
 .ers-issue-card.is-above .ers-issue-card-arrow { top: auto; bottom: -6px; background: var(--bg-elev); border: 0; border-right: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); }
 .ers-issue-card-count { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ers-issue-card .rich-tip-body { display: grid; gap: 10px; padding: 12px; }
+.ers-issue-card-close { flex: none; min-width: 28px; min-height: 28px; }
+.ers-issue-card .rich-tip-body { display: grid; gap: 10px; padding: 12px; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .ers-issue-card .rich-tip-body p { margin: 0; }
 .ers-issue-card .ers-issue-card-reason { color: var(--text); line-height: 1.5; }
 .ers-issue-card-quote { margin: 0; padding: 7px 10px; border-left: 3px solid var(--tip-accent); border-radius: 0 6px 6px 0; background: color-mix(in oklab, var(--tip-accent) 8%, transparent); }

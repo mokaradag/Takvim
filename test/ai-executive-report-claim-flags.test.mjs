@@ -12,8 +12,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { inspect } from 'node:util';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
+import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 
 registerServerOnlyShim();
@@ -23,6 +25,7 @@ const draftModule = await import('../src/domain/ai/report/reportDraft.js');
 const sourcesContract = await import('../src/domain/ai/report/reportSources.js');
 const writer = await import('../src/server/ai/report/reportWriter.js');
 const svc = await import('../src/server/ai/report/reportStudioService.js');
+const { findStudioDraft, removeStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
 
 const { parseReportDraft, reportClaimIssueText, ReportDraftError, REPORT_DRAFT_ERROR_CODES: CODES } = draftModule;
 const style = bench.loadReportStyle();
@@ -101,7 +104,7 @@ test('işaret-A2 işaretleme kipi: hatalı kayıtlar taslağı düşürmez; konu
   assert.deepEqual(parsed.iddialar.map((claim) => [claim.bolum, claim.paragraf]), [[ctx.first, 1], [ctx.third, 1]]);
   assert.deepEqual(parsed.bolumler.map((section) => section.kimlik), ctx.writerPlan.bolumler.map((section) => section.kimlik));
   assert.deepEqual(flagged, [
-    { sira: 2, kod: CODES.CLAIM, neden: 'claim_ref_not_in_paragraph', alan: 'kanitlar', bolum: ctx.first, paragraf: 2, alinti: UNIQUE },
+    { sira: 2, kod: CODES.CLAIM, neden: 'claim_ref_not_in_paragraph', alan: 'kanitlar', bolum: ctx.first, paragraf: 2, alinti: UNIQUE, kanitAdaylari: ['E1'] },
     { sira: 3, kod: CODES.CLAIM, neden: null, alan: 'bolum', bolum: ctx.first, paragraf: 2, alinti: UNIQUE },
     { sira: 4, kod: CODES.CLAIM, neden: null, alan: 'sinif', bolum: ctx.first, paragraf: 'one_cikan_tespit', alinti: 'Öne çıkan tespit' },
     { sira: 5, kod: CODES.CLAIM, neden: null, alan: 'bolum', bolum: null, paragraf: null, alinti: 'raporda hiç geçmeyen ifade' },
@@ -199,6 +202,79 @@ test('işaret-A6 alıntı ve konum: gösterilemeyen alıntı saklanmaz; birden �
   ]);
   assert.equal(flagged[4].alan, null);
   assert.equal(flagged[5].kod, CODES.SCHEMA);
+});
+
+test('Çelişkili paragraf numarası ve alıntı bölüm düzeyinde kalır', () => {
+  const ctx = setup();
+  const draft = draftObject(ctx.writerPlan);
+  draft.iddialar.push({ ...draft.iddialar[0], alinti: UNIQUE, kanitlar: ['E2'] });
+  const { flagged } = parseFlagged(JSON.stringify(draft), { plan: ctx.writerPlan, evidencePackage: ctx.pkg });
+  assert.equal(flagged[0].bolum, ctx.first);
+  assert.equal(flagged[0].paragraf, null);
+});
+
+test('Geçersiz kanıt listesi ile pakette bulunmayan kanıt farklı açıklanır', () => {
+  const ctx = setup();
+  const draft = draftObject(ctx.writerPlan);
+  draft.iddialar.push(
+    { ...draft.iddialar[0], kanitlar: 'E1' },
+    { ...draft.iddialar[0], kanitlar: Array(draftModule.REPORT_DRAFT_LIMITS.maxRefsPerParagraph + 1).fill('E1') },
+    { ...draft.iddialar[0], kanitlar: ['E9999'] }
+  );
+  const { flagged } = parseFlagged(JSON.stringify(draft), { plan: ctx.writerPlan, evidencePackage: ctx.pkg });
+  assert.deepEqual(flagged.map(({ neden }) => neden), ['claim_refs_invalid', 'claim_refs_invalid', null]);
+  assert.match(reportClaimIssueText(flagged[0]), /kanıt listesini/u);
+  assert.match(reportClaimIssueText(flagged[2]), /kanıt paketinde olmayan/u);
+});
+
+test('Bölüm kaynak izni kesin uygulanır, izinli gönderge yalnız aday olarak kalabilir', async () => {
+  let includeReference = false;
+  let recoverSection = false;
+  const gateway = studioGateway(({ messages }) => {
+    const draft = JSON.parse(writerResponseFor(messages));
+    const lead = draft.bolumler[0];
+    if (includeReference) lead.one_cikan_tespit.kanitlar.push('B1');
+    draft.iddialar.push({
+      bolum: recoverSection ? 'olmayan_bolum' : lead.kimlik,
+      paragraf: 'one_cikan_tespit', alinti: 'en önemli tespiti', sinif: 'desteklenen_yorum', kanitlar: ['B1']
+    });
+    return { text: JSON.stringify(draft) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const generateWithAssignment = (section) => svc.generateStudioDraft({
+      deps: { ...deps, sourcesFlag: () => true },
+      body: {
+        yapilandirma: {
+          ...STUDIO_CONFIG,
+          yapi: {
+            kip: 'ozel', bolumler: ['yonetici_degerlendirmesi', 'one_cikan_gelismeler', 'faaliyetler', 'riskler', 'oncelikler', 'genel_sonuc']
+              .map((kimlik) => ({ kimlik })),
+            kaynak_esleme: [{ kaynak: 'Y0', karar: 'ata', bolumler: [section] }]
+          }
+        },
+        kaynaklar: { ekBilgi: 'Saha izni yeni dönemin başında yeniden değerlendirilecek.' }
+      }
+    });
+    await rejects(generateWithAssignment('faaliyetler'), 'AI_PROVIDER_RESPONSE_INVALID', (error) => {
+      assert.equal(error.details.draftReason, 'source_not_permitted_in_section');
+    });
+    recoverSection = true;
+    await rejects(generateWithAssignment('faaliyetler'), 'AI_PROVIDER_RESPONSE_INVALID', (error) => {
+      assert.equal(error.details.draftReason, 'source_not_permitted_in_section');
+    });
+    recoverSection = false;
+    const recovered = await generateWithAssignment('yonetici_degerlendirmesi');
+    assert.deepEqual(recovered.sorunluIddialar[0].kanitAdaylari, ['B1']);
+    assert.ok(recovered.kanitlar.some(({ kimlik }) => kimlik === 'B1'));
+    assert.equal(recovered.bolumler[0].kanitlar.includes('B1'), false);
+    assert.equal(recovered.iddialar.some(({ kanitlar }) => kanitlar.includes('B1')), false);
+    const reloaded = await svc.readStudioDraft({ draftId: recovered.kimlik, deps: { ...deps, sourcesFlag: () => true } });
+    assert.deepEqual(reloaded.sorunluIddialar[0].kanitAdaylari, ['B1']);
+    includeReference = true;
+    const valid = await generateWithAssignment('yonetici_degerlendirmesi');
+    assert.equal(valid.sorunluIddialar, undefined);
+    assert.ok(valid.bolumler[0].kanitlar.includes('B1'));
+  });
 });
 
 test('işaret-A7 açıklamalar sabit Türkçe metindir; model metnini yansıtmaz', () => {
@@ -377,7 +453,7 @@ test('işaret-B3 düzenleme kararı: işaretli blok değişince kayıt kapanır;
     let current = await editAndRead((doc) => { doc.bolumler[0].bloklar[0].parcalar = [{ metin: 'Yönetici ilk paragrafı yeniden yazdı.' }]; });
     assert.equal(issueStates(current).S2, 'acik', 'işaretli olmayan paragraf değişti');
     assert.equal(issueStates(current).S3, 'acik', 'öne çıkan tespit değişmedi');
-    current = await editAndRead((doc) => { doc.bolumler[0].bloklar[1].parcalar = [{ metin: 'Tedarik takvimi ikinci kez gözden geçirildi; değişiklik yok.' }]; });
+    current = await editAndRead((doc) => { doc.bolumler[0].bloklar[1].parcalar = [{ metin: 'Tedarik takvimine ilişkin bir sonraki inceleme ertelendi.' }]; });
     assert.equal(issueStates(current).S2, 'duzenlendi');
     assert.equal(issueStates(current).S3, 'acik', 'aynı bölümdeki öne çıkan tespit ayrı izlenir');
     await editAndRead((doc) => { doc.bolumler[0].one_cikan_tespit = 'Yöneticinin yazdığı tespit.'; });
@@ -415,6 +491,139 @@ test('işaret-B3b düzeltme ölçütü: biçim değişikliği kaydı kapatmaz; p
     // Paragrafı belirsiz kayıt yalnızca yöneticinin açık kararıyla kapanır.
     const kept = await decide(deps, current, [{ kimlik: 'S6', korundu: true }]);
     assert.equal(issueStates(kept).S6, 'korundu');
+  });
+});
+
+test('İşaret düz metin değişmeden biçim, sıralama, bölme veya birleştirmeyle kapanmaz', async () => {
+  const original = 'Çalışma takvimi gözden geçirildi. Yeni dönem başlıyor.';
+  const gateway = flawedGateway((draft) => {
+    const [lead] = draft.bolumler;
+    lead.paragraflar[1].metin = original;
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, alinti: 'takvimi gözden geçirildi. Yeni', sinif: 'yanlış' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    let status = view;
+    const saveLayout = async (blocks, locations) => {
+      const belge = edited(view, (doc) => { doc.bolumler[0].bloklar = blocks; });
+      status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: status.surum, belge } });
+      const issue = status.sorunluIddialar.find(({ kimlik }) => kimlik === 'S2');
+      assert.equal(issue.durum, 'acik');
+      assert.deepEqual(issue.guncelParagraflar, locations);
+    };
+    const [lead, marked] = view.belge.bolumler[0].bloklar;
+    const paragraph = (metin) => ({ tur: 'paragraf', parcalar: [{ metin }] });
+    await saveLayout([lead, { tur: 'madde', parcalar: [{ metin: 'C', kalin: true }, { metin: '\u0327alışma takvimi gözden geçirildi. Yeni dönem başlıyor.' }] }], [2]);
+    await saveLayout([marked, lead], [1]);
+    await saveLayout([lead, paragraph('Çalışma takvimi gözden geçirildi.'), paragraph('Yeni dönem başlıyor.')], [2, 3]);
+    await saveLayout([lead, paragraph(`Yeni paragraf. ${original}`)], [2]);
+    const reopened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.deepEqual(reopened.sorunluIddialar.find(({ kimlik }) => kimlik === 'S2').guncelParagraflar, [2]);
+  });
+});
+
+test('İşaret düzeltilince aynı metinli komşuya sıçramaz, yeri belirsizleşince açık kalır', async () => {
+  const gateway = flawedGateway((draft) => {
+    const [lead] = draft.bolumler;
+    lead.paragraflar.push({ ...lead.paragraflar[1] });
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, sinif: 'yanlış' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    const save = (surum, change) => svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge: edited(view, (doc) => change(doc.bolumler[0].bloklar)) } });
+    const show = (draft) => draft.sorunluIddialar.find(({ kimlik }) => kimlik === 'S2');
+    assert.deepEqual(show(view).guncelParagraflar, [2]);
+    const corrected = await save(view.surum, (blocks) => { blocks[1].parcalar = [{ metin: 'Tedarik toplantısı gelecek haftaya alındı.' }]; });
+    assert.equal(show(corrected).durum, 'duzenlendi');
+    assert.equal(show(corrected).guncelParagraflar, null);
+    const ambiguous = await save(corrected.surum, (blocks) => blocks.pop());
+    assert.equal(show(ambiguous).durum, 'acik');
+    assert.equal(show(ambiguous).guncelParagraflar, null);
+  });
+});
+
+test('Öne çıkan tespitte yalnız değiştirilen ifade işareti kapanır', async () => {
+  const gateway = flawedGateway((draft) => {
+    const [lead] = draft.bolumler;
+    lead.one_cikan_tespit.metin = 'Kuzey teslimatı tamamlandı. Bütçe incelemesi sürüyor.';
+    draft.iddialar[3].alinti = 'Kuzey teslimatı tamamlandı';
+    draft.iddialar.push({ ...draft.iddialar[3], alinti: 'Bütçe incelemesi sürüyor' });
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    const belge = edited(view, (doc) => { doc.bolumler[0].one_cikan_tespit = 'Kuzey teslimatı ertelendi. Bütçe incelemesi sürüyor.'; });
+    const status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    assert.equal(issueStates(status).S3, 'duzenlendi');
+    assert.equal(issueStates(status).S6, 'acik');
+  });
+});
+
+test('Alıntısı metinde bulunamayan işaret ilgisiz düzenlemeyle kapanmaz', async () => {
+  const gateway = flawedGateway((draft) => {
+    draft.iddialar.push({ ...draft.iddialar[0], alinti: 'raporda hiç geçmeyen farklı ifade', sinif: 'yanlış' });
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    const belge = edited(view, (doc) => {
+      const run = doc.bolumler[0].bloklar[0].parcalar[0];
+      run.metin += ' Yeni dönemin takvimi oluşturuldu.';
+    });
+    const status = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    assert.equal(issueStates(status).S6, 'acik');
+  });
+});
+
+test('Durum istekleri işaret metni taşımaz, yetkili taslak okuması metni korur', async () => {
+  await withStudioStack({ gateway: flawedGateway() }, async ({ deps, stack }) => {
+    const view = await generate(deps);
+    const { kimlik: draftId, surum } = view;
+    const status = await svc.saveStudioDraft({ draftId, deps, body: { surum } });
+    assert.equal(status.sorunluIddialar.length, view.sorunluIddialar.length);
+    assert.deepEqual(status.sorunluIddialar[1], { kimlik: 'S2', durum: 'acik', guncelParagraflar: [2] });
+    const decided = await decide(deps, status, [{ kimlik: 'S2', korundu: true }]);
+    assert.deepEqual(Object.keys(decided.sorunluIddialar[1]).sort(), ['durum', 'guncelParagraflar', 'kimlik', 'korunmaAni']);
+    const read = await svc.readStudioDraft({ draftId, deps });
+    assert.equal(read.sorunluIddialar[1].paragrafMetni, SECOND);
+    assert.equal(read.sorunluIddialar[1].durum, 'korundu');
+    stack.db.executiveScope.splice(0, stack.db.executiveScope.length);
+    await rejects(svc.readStudioDraft({ draftId, deps }), 'STUDIO_DRAFT_INVALIDATED');
+  });
+});
+
+test('Aynı paragraftaki yüz işaret inceleme yanıtında paragraf içeriğini yinelemez', async () => {
+  const text = `Sentetik ${'a'.repeat(2800)} çalışma takvimi yeniden incelendi.`;
+  const gateway = studioGateway(({ messages }) => {
+    const draft = JSON.parse(writerResponseFor(messages));
+    const lead = draft.bolumler[0];
+    lead.paragraflar[0].metin = text;
+    const claim = { ...draft.iddialar[0], alinti: 'çalışma takvimi', sinif: 'yanlış' };
+    draft.iddialar = [draft.iddialar[0], ...Array.from({ length: 100 }, () => claim)];
+    return { text: JSON.stringify(draft) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    assert.equal(view.sorunluIddialar.length, 100);
+    assert.equal(view.sorunluIddialar[99].paragrafMetni, text);
+    const status = await reviewAll(deps, view);
+    const bytes = Buffer.byteLength(JSON.stringify(status));
+    assert.equal(status.sorunluIddialar.length, 100);
+    assert.ok(bytes < 10000, `durum yanıtı gereksiz içerik taşıyor: ${bytes} bayt`);
+    assert.ok(status.sorunluIddialar.every(({ durum }) => durum === 'acik'));
+  });
+});
+
+test('Taslak tahliyesi tutulan kayıt nesnesinden alıntıları ve kararları bırakır', async () => {
+  await withStudioStack({ gateway: flawedGateway() }, async ({ deps }) => {
+    const view = await generate(deps);
+    await decide(deps, view, [{ kimlik: 'S2', korundu: true }]);
+    const now = deps.now().getTime();
+    const sicil = REPORT_BENCH_USERS.YONETICI;
+    const entry = findStudioDraft(view.kimlik, sicil, now).entry;
+    assert.ok(entry.sorunlar[1].alinti);
+    assert.equal(entry.sorunKararlari.has('S2'), true);
+    removeStudioDraft(view.kimlik, sicil, 'silindi', now);
+    assert.equal(entry.sorunlar, null);
+    assert.equal(entry.sorunKararlari.size, 0);
   });
 });
 
@@ -506,7 +715,7 @@ test('işaret-B8 yapı hataları Stüdyoda da taslağı reddeder: paragrafta bil
 test('işaret-B9 gizlilik: işaretli alıntı ve paragraf metni günlüğe ve hata ayrıntısına yazılmaz', async (t) => {
   const logged = [];
   for (const method of ['log', 'info', 'warn', 'error', 'debug']) {
-    t.mock.method(console, method, (...args) => { logged.push(args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg, Object.getOwnPropertyNames(arg ?? {})))).join(' ')); });
+    t.mock.method(console, method, (...args) => { logged.push(args.map((arg) => (typeof arg === 'string' ? arg : inspect(arg, { depth: null, maxStringLength: null, maxArrayLength: null }))).join(' ')); });
   }
   const secrets = [REPORT_LEVEL, SECOND, 'tedarik takvimi ikinci kez'];
   const failures = [];
@@ -561,26 +770,28 @@ test('işaret-B11 düzenleyici: işaret yalnızca görünüm süslemesidir; belg
     const flagged = () => [...window.document.querySelectorAll('.ers-claim-flag')].map((node) => [node.textContent, node.className, node.dataset.ersSorun]);
     const phrases = () => [...window.document.querySelectorAll('.ers-claim-phrase')].map((node) => [node.textContent, node.className, node.dataset.ersSorunHedef]);
     // Alıntı verilmezse (ya da bulunamazsa) paragrafın tamamı işaretlenir ve kartın hedefi paragraftır.
-    editorModule.setFlaggedBlocks(view, [{ kimlik: 'S2', metin: SECOND, durum: 'acik' }]);
-    assert.deepEqual(flagged(), [[SECOND, 'ers-claim-flag is-acik is-whole', 'S2']], 'yalnızca ilk eşleşen blok işaretlenir');
+    const location = { paragraf: 2, tekrarSayisi: 2, tekrarSirasi: 0 };
+    editorModule.setFlaggedBlocks(view, [{ kimlik: 'S2', metin: SECOND, durum: 'acik', ...location }]);
+    assert.deepEqual(flagged(), [[SECOND, 'ers-claim-flag is-acik is-whole', 'S2']], 'kayıt belirlenen tekrar sırasındaki bloğu işaretler');
     assert.equal(window.document.querySelector('.ers-claim-flag').dataset.ersSorunHedef, 'S2');
     assert.equal(JSON.stringify(editorModule.blocksFromDoc(view.state.doc)), before, 'belge değişmez');
     assert.deepEqual(editorModule.historyDepth(view.state), { undo: 0, redo: 0 }, 'geri alma geçmişine girmez');
     // Alıntı Türkçe büyük/küçük harf duyarsız bulunur: yalnızca ifadenin altı çizilir, açıklama ekran okuyucuya bağlanır.
-    editorModule.setFlaggedBlocks(view, [{ kimlik: 'S2', metin: SECOND, alinti: 'TEDARİK TAKVİMİ', durum: 'korundu', aciklama: 'Sabit açıklama.' }]);
+    editorModule.setFlaggedBlocks(view, [{ kimlik: 'S2', metin: SECOND, alinti: 'TEDARİK TAKVİMİ', durum: 'korundu', aciklama: 'Sabit açıklama.', ...location }]);
     assert.deepEqual(flagged(), [[SECOND, 'ers-claim-flag is-korundu', 'S2']]);
     assert.deepEqual(phrases(), [['tedarik takvimi', 'ers-claim-phrase is-korundu', 'S2']]);
     assert.equal(window.document.querySelector('.ers-claim-phrase').getAttribute('aria-description'), 'Sabit açıklama.');
     assert.deepEqual(editorModule.claimPhraseRange(SECOND, 'İKİNCİ KEZ'), { from: SECOND.indexOf('ikinci kez'), to: SECOND.indexOf('ikinci kez') + 'ikinci kez'.length });
     assert.equal(editorModule.claimPhraseRange(SECOND, 'bulunmayan ifade'), null);
     assert.equal(editorModule.claimPhraseRange(SECOND, null), null);
+    assert.equal(editorModule.claimPhraseRange('İlk tedarik takvimi ve ikinci tedarik takvimi.', 'tedarik takvimi'), null);
     // Sunucudan yeniden yüklenen belge işareti korur.
     editorModule.replaceEditorBlocks(view, blocks, { fromServer: true });
     assert.equal(flagged().length, 1);
     assert.equal(phrases().length, 1);
-    // Yönetici paragrafı değiştirince işaretli metin artık bulunmaz.
+    // Yönetici işaretli paragrafı değiştirince işaret aynı metni taşıyan diğer bloğa taşınmaz.
     const changed = blocks.map((block, index) => (index === 1 ? { tur: 'paragraf', parcalar: [{ metin: 'Yönetici paragrafı yeniden yazdı.' }] } : block));
-    editorModule.replaceEditorBlocks(view, changed.slice(0, 2));
+    editorModule.replaceEditorBlocks(view, changed);
     assert.deepEqual(flagged(), []);
     assert.deepEqual(phrases(), []);
     editorModule.setFlaggedBlocks(view, []);
@@ -597,10 +808,11 @@ test('işaret-B11 düzenleyici: işaret yalnızca görünüm süslemesidir; belg
 test('işaret-B12 düzenleyici: aynı metinli bloklarda kaydın paragrafı esas alınır; aynı paragraftaki her kaydın ayrı hedefi olur', async () => {
   const { JSDOM } = await import('jsdom');
   const editorModule = await import('../src/features/ai/reports/executive/richTextEditor.js');
-  // Dağıtım kuralı: paragraf sırasındaki blok aynı metni taşıyorsa o; değiştiyse aynı metinli ilk blok; başlık (null) eşleşmez.
+  // Bildirilen paragraf yoksa yalnız tekil metin yeni konuma taşınır.
   const placed = (texts, flags) => [...editorModule.claimFlagsByBlock(texts, flags)].map(([index, group]) => [index, group.map((flag) => flag.kimlik)]);
   assert.deepEqual(placed(['a', 'b', 'a'], [{ kimlik: 'S1', metin: 'a', paragraf: 3 }]), [[2, ['S1']]]);
   assert.deepEqual(placed(['a', 'b', 'c'], [{ kimlik: 'S1', metin: 'a', paragraf: 3 }]), [[0, ['S1']]]);
+  assert.deepEqual(placed(['a', 'a', 'b'], [{ kimlik: 'S1', metin: 'a', paragraf: 3 }]), []);
   assert.deepEqual(placed([null, 'a'], [{ kimlik: 'S1', metin: 'a', paragraf: 1 }]), [[1, ['S1']]]);
   assert.deepEqual(placed(['a'], [{ kimlik: 'S1', metin: 'a' }, { kimlik: 'S2', metin: 'a' }, { kimlik: 'S3', metin: '' }]), [[0, ['S1', 'S2']]]);
 

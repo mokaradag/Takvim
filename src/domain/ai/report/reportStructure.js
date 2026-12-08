@@ -170,6 +170,11 @@ export function reportHeadingKey(text) {
   return String(text).normalize('NFC').toLocaleLowerCase('tr-TR').normalize('NFC').replace(/\s+/gu, ' ').trim();
 }
 
+/** Kurumsal stilin sunucu başlıkları, sabit rapor başlıklarıyla birlikte ayrılır. */
+export function reportReservedHeadingKeys(serverHeadings = []) {
+  return new Set([...REPORT_RESERVED_HEADINGS, ...serverHeadings].map(reportHeadingKey));
+}
+
 /** Doğrulanmış kapsam türünden önerilen yaklaşım; bilinmeyen tür için öneri yoktur. */
 export function recommendReportApproach(scopeType) {
   return Object.hasOwn(APPROACH_RECOMMENDATION, scopeType) ? APPROACH_RECOMMENDATION[scopeType] : null;
@@ -201,14 +206,22 @@ export function normalizeReportSectionHeading(raw) {
   return normalizeStructureText(raw, REPORT_STRUCTURE_LIMITS.maxHeadingChars);
 }
 
+/** Normalleştirilmiş başlık varsayılanla aynıysa bir başlık değişikliği oluşturmaz. */
+export function normalizeReportSectionHeadingOverride(raw, fallback) {
+  const normalized = normalizeReportSectionHeading(raw);
+  if (!normalized.ok) return normalized;
+  const value = normalized.value?.replace(/\s+/gu, ' ') ?? null;
+  return { ok: true, value: value && value !== fallback ? value : null };
+}
+
 export function normalizeReportSectionPurpose(raw) {
   return normalizeStructureText(raw, REPORT_STRUCTURE_LIMITS.maxPurposeChars);
 }
 
-function headingValue(raw, path) {
-  const normalized = normalizeReportSectionHeading(raw);
+function headingValue(raw, path, fallback) {
+  const normalized = normalizeReportSectionHeadingOverride(raw, fallback);
   if (!normalized.ok) throw new ReportStructureError('STRUCTURE_HEADING_INVALID', path);
-  return normalized.value ? normalized.value.replace(/\s+/gu, ' ') : null;
+  return normalized.value;
 }
 
 function purposeValue(raw, path) {
@@ -231,10 +244,8 @@ function validateSections(raw, context) {
     seen.add(entry.kimlik);
     if (REPORT_CANONICAL_NARRATIVE_SECTIONS.includes(entry.kimlik)) {
       rejectUnknown(entry, ['kimlik', 'baslik'], path);
-      const baslik = headingValue(entry.baslik, `${path}.baslik`);
       const fallback = defaultReportSectionHeading(entry.kimlik, context);
-      // Varsayılanla aynı başlık geçersiz kılma sayılmaz (kanonik biçim tektir).
-      return Object.freeze({ kimlik: entry.kimlik, baslik: baslik && baslik !== fallback ? baslik : null });
+      return Object.freeze({ kimlik: entry.kimlik, baslik: headingValue(entry.baslik, `${path}.baslik`, fallback) });
     }
     if (!REPORT_CUSTOM_SECTION_ID.test(entry.kimlik)) throw new ReportStructureError('STRUCTURE_INVALID', `${path}.kimlik`);
     customCount += 1;
@@ -257,7 +268,7 @@ function validateSections(raw, context) {
 }
 
 function validateUniqueSectionHeadings(sections, context, closedSections = []) {
-  const keys = new Set(REPORT_RESERVED_HEADINGS.map(reportHeadingKey));
+  const keys = reportReservedHeadingKeys(context.serverHeadings);
   sections.forEach((section, index) => {
     // Kapatılan bölümün varsayılan (kurumsal ya da yaklaşım) başlığı raporda görünmez, çakışmaya sayılmaz. Yöneticinin
     // yazdığı başlık ise bölüm kapalıyken de geçerli olmalıdır; düzeltilene kadar üretim engellenir.
@@ -272,7 +283,7 @@ function defaultSectionsFor() {
   return REPORT_CANONICAL_NARRATIVE_SECTIONS.map((kimlik) => Object.freeze({ kimlik, baslik: null }));
 }
 
-function isLegacyOrder(sections) {
+export function isLegacyReportSectionOrder(sections) {
   return sections.length === REPORT_CANONICAL_NARRATIVE_SECTIONS.length
     && sections.every((section, index) => section.kimlik === REPORT_CANONICAL_NARRATIVE_SECTIONS[index] && section.baslik === null);
 }
@@ -316,7 +327,7 @@ function validateMapping(raw, { kip, sections, closedSections }) {
  * @param {{ scopeType?: string|null, closedSections?: string[] }} [context] - Doğrulanmış kapsam türü ve kapatılan bölümler.
  * @returns {object|null} Dondurulmuş yapı; yapı yoksa ya da bugünkü yapıyla eşdeğerse `null`.
  */
-export function validateReportStructure(raw, { scopeType = null, closedSections = [], headings, personHeadings, personActivityHeading } = {}) {
+export function validateReportStructure(raw, { scopeType = null, closedSections = [], headings, personHeadings, personActivityHeading, serverHeadings } = {}) {
   if (raw === undefined || raw === null) return null;
   if (!isPlainObject(raw)) throw new ReportStructureError('STRUCTURE_INVALID', '$.yapi');
   rejectUnknown(raw, ['kip', 'yaklasim', 'bolumler', 'kaynak_esleme'], '$.yapi');
@@ -324,7 +335,7 @@ export function validateReportStructure(raw, { scopeType = null, closedSections 
   if (!REPORT_STRUCTURE_MODES.includes(kip)) throw new ReportStructureError('STRUCTURE_INVALID', '$.yapi.kip');
   const yaklasim = raw.yaklasim === undefined || raw.yaklasim === null ? null : raw.yaklasim;
   if (yaklasim !== null && !REPORT_APPROACHES.includes(yaklasim)) throw new ReportStructureError('STRUCTURE_INVALID', '$.yapi.yaklasim');
-  const context = { scopeType, approach: yaklasim, headings, personHeadings, personActivityHeading };
+  const context = { scopeType, approach: yaklasim, headings, personHeadings, personActivityHeading, serverHeadings };
   let sections;
   if (raw.bolumler === undefined || raw.bolumler === null) {
     sections = defaultSectionsFor();
@@ -332,12 +343,11 @@ export function validateReportStructure(raw, { scopeType = null, closedSections 
     throw new ReportStructureError('STRUCTURE_MODE', '$.yapi.bolumler');
   } else {
     sections = validateSections(raw.bolumler, context);
-    validateUniqueSectionHeadings(sections, context, closedSections);
   }
   const mapping = validateMapping(raw.kaynak_esleme, { kip, sections, closedSections });
-  const legacyOrder = isLegacyOrder(sections);
+  const legacyOrder = isLegacyReportSectionOrder(sections);
   if (yaklasim === null && !mapping.length && legacyOrder) return null;
-  if (raw.bolumler == null) validateUniqueSectionHeadings(sections, context, closedSections);
+  validateUniqueSectionHeadings(sections, context, closedSections);
   return Object.freeze({
     surum: REPORT_STRUCTURE_VERSION,
     kip,
