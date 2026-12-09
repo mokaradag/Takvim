@@ -86,7 +86,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
     setBusy(true);
     try {
       const saved = await onReviewed(section.kimlik, !reviewed, draft.surum);
-      if (saved && !reviewed && sectionSelection.current === selection) {
+      if (saved && !reviewed && sectionSelection.current === selection && !issueCardRef.current?.hasFocus()) {
         const next = reviewable.find((item) => item.kimlik !== section.kimlik && !isReviewed(item.kimlik));
         if (next) {
           autoAdvance.current = { section: next.kimlik, origin };

@@ -1,5 +1,5 @@
 import { baseKeymap, chainCommands, setBlockType, toggleMark } from 'prosemirror-commands';
-import { closeHistory, history, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
+import { closeHistory, history, isHistoryTransaction, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Schema, Slice } from 'prosemirror-model';
 import { splitListItem } from 'prosemirror-schema-list';
@@ -242,15 +242,16 @@ function normalizedFlags(flags) {
  */
 function flagPlugin() {
   const matchers = new WeakMap();
-  const locateDuplicates = (doc, flags) => {
-    const duplicates = flags.filter(({ tekrarSayisi }) => tekrarSayisi > 1);
-    const positions = new Map();
-    if (!duplicates.length) return positions;
+  const blockLocations = (doc) => {
     const offsets = new Map();
     const blocks = blocksFromDoc(doc, (_node, block, offset) => offsets.set(block, offset));
-    const texts = blocks.map((block) => block.parcalar.map(({ metin }) => metin).join('').normalize('NFC'));
-    for (const [index, group] of claimFlagsByBlock(texts, duplicates)) {
-      for (const flag of group) positions.set(flag, offsets.get(blocks[index]));
+    return { texts: blocks.map((block) => block.parcalar.map(({ metin }) => metin).join('').normalize('NFC')),
+      offsets: blocks.map((block) => offsets.get(block)) };
+  };
+  const locateDuplicates = ({ texts, offsets }, flags) => {
+    const positions = new Map();
+    for (const [index, group] of claimFlagsByBlock(texts, flags.filter(({ tekrarSayisi }) => tekrarSayisi > 1))) {
+      for (const flag of group) positions.set(flag, offsets[index]);
     }
     return positions;
   };
@@ -262,13 +263,31 @@ function flagPlugin() {
         const flags = tr.getMeta(flagKey);
         if (flags || tr.getMeta('studioServerDocument')) {
           const next = flags ?? state.flags;
-          return { flags: next, positions: locateDuplicates(tr.doc, next) };
+          return { flags: next, positions: locateDuplicates(blockLocations(tr.doc), next) };
         }
-        if (!tr.docChanged || !state.positions.size) return state;
+        if (!tr.docChanged || !state.flags.some(({ tekrarSayisi }) => tekrarSayisi > 1)) return state;
         const positions = new Map();
         for (const [flag, position] of state.positions) {
           const mapped = tr.mapping.mapResult(position, 1);
           if (!mapped.deleted) positions.set(flag, mapped.pos);
+        }
+        if (tr.getMeta('studioBlockFormatting') || isHistoryTransaction(tr)) {
+          const before = blockLocations(tr.before);
+          const after = blockLocations(tr.doc);
+          if (before.texts.length === after.texts.length && before.texts.every((text, index) => text === after.texts[index])) {
+            // Listeye dönüştürme aynı metin dizisini korur; silinen düğümün sıra konumu geçerlidir.
+            for (const [flag, position] of state.positions) {
+              const offset = after.offsets[before.offsets.indexOf(position)];
+              if (!positions.has(flag) && offset !== undefined) positions.set(flag, offset);
+            }
+          }
+          if (isHistoryTransaction(tr)) {
+            const restored = locateDuplicates(after, state.flags);
+            for (const [flag, position] of restored) {
+              if (!positions.has(flag) && ![...positions].some(([candidate, offset]) =>
+                candidate.metin === flag.metin && restored.get(candidate) !== offset)) positions.set(flag, position);
+            }
+          }
         }
         return { flags: state.flags, positions };
       }
@@ -530,7 +549,7 @@ export function toggleListCommand(kind) {
       const startOfContent = $from.before(1) + (before?.nodeSize ?? 0);
       const replacement = [before, ...(list ? [list] : selected), after].filter(Boolean);
       const replacedEnd = last.after(1);
-      const tr = state.tr.replaceWith($from.before(1), replacedEnd, replacement);
+      const tr = state.tr.replaceWith($from.before(1), replacedEnd, replacement).setMeta('studioBlockFormatting', true);
       const firstText = startOfContent + (lift ? 1 : 3);
       const priorSize = selected.slice(0, -1).reduce((size, item) => size + item.nodeSize, 0);
       const start = firstText + $from.parentOffset;

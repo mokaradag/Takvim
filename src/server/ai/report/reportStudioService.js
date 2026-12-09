@@ -669,14 +669,18 @@ function approvalValid(entry, composition = undefined, issues = undefined) {
 const claimMatchingText = normalizeReportClaimQuote;
 
 function claimSectionText(section) {
+  const continuations = new Map();
   let previous = '';
-  return section?.bloklar.map((block) => {
-    const raw = richTextBlockText(block).trim();
-    const text = /\p{Nd}$/u.test(previous) && /^\p{L}/u.test(raw)
-      ? claimMatchingText('0 ' + raw).slice(2) : claimMatchingText(raw);
+  const blocks = section?.bloklar.map((block, index) => {
+    const raw = richTextBlockText(block);
+    const text = claimMatchingText(raw);
+    if (/\p{Nd}$/u.test(previous) && /^\s*\p{L}/u.test(raw)) {
+      continuations.set(index, claimMatchingText(raw, { afterNumber: true }));
+    }
     if (text) previous = text;
     return text;
   }) ?? [];
+  return { blocks, continuations };
 }
 
 const wordCharacter = /[\p{L}\p{M}\p{N}_]/u;
@@ -723,7 +727,7 @@ function locateClaimQuote(text, quote) {
 }
 
 // Her paragraf sınırı bir boşluğun yerini alabilir veya bir sözcüğün ortasına gelebilir.
-function claimBlockMatches(blocks, needle, { complete = false, edges = null, countOccurrences = false } = {}) {
+function claimBlockMatches(blocks, needle, { complete = false, edges = null, countOccurrences = false, continuations } = {}) {
   if (!needle) return [];
   const matches = [];
   const allowedEdges = [...(edges ?? [])];
@@ -756,18 +760,21 @@ function claimBlockMatches(blocks, needle, { complete = false, edges = null, cou
       offset = block.indexOf(needle, next);
     }
     if (start === blocks.length - 1) return;
-    const first = complete ? 0 : Math.max(0, block.length - needle.length + 1);
+    const first = complete ? 0 : Math.max(0, block.length - needle.length);
     for (let split = first; split < block.length; split += 1) {
       if (complete && split !== 0) break;
       const before = block.slice(Math.max(0, split - 4), split);
-      if (requireStart && wordCharacter.test(block[split - 1] ?? '')) continue;
-      const prefix = block.slice(split);
+      if (requireStart && !(reportClaimWordEdges(before, needle, '') & 1)) continue;
+      const tail = block.slice(split);
+      const prefix = /\p{Nd}\.$/u.test(tail) && /^\p{Nd}{3}(?!\p{Nd})/u.test(blocks[start + 1]) ? tail.slice(0, -1) : tail;
       if (prefix.length >= needle.length || !needle.startsWith(prefix) || reportClaimStartsInside(before, needle)) continue;
       let matched = prefix.length;
       for (let end = start + 1; end < blocks.length; end += 1) {
+        const joinsQuantity = needle[matched] !== ' ' && /\p{Nd}$/u.test(needle.slice(0, matched));
+        const block = (joinsQuantity && continuations?.get(end)) || blocks[end];
         const current = needle[matched - 1] === ',' && /\p{Nd},$/u.test(blocks[end - 1])
-          ? blocks[end].replace(/^\p{Nd}+/u, (digits) => digits.replace(/0+$/u, ''))
-          : blocks[end];
+          ? block.replace(/^\p{Nd}+/u, (digits) => digits.replace(/0+$/u, ''))
+          : block;
         if (!current) continue;
         if (needle[matched] === ' ') matched += 1;
         const length = Math.min(current.length, needle.length - matched);
@@ -803,10 +810,10 @@ function matchingContextLength(left, right, { requireSuffixWord = false } = {}) 
   return prefix + suffix;
 }
 
-function movedClaimMatches(original, current, needle, options, origin = null) {
+function movedClaimMatches(original, current, needle, options, origin = null, { originalContinuations, currentContinuations } = {}) {
   if (original.length === current.length && original.every((text, index) => text === current[index])) return [];
-  const before = claimBlockMatches(original, needle, { ...options, countOccurrences: true });
-  const after = claimBlockMatches(current, needle, { ...options, countOccurrences: true });
+  const before = claimBlockMatches(original, needle, { ...options, countOccurrences: true, continuations: originalContinuations });
+  const after = claimBlockMatches(current, needle, { ...options, countOccurrences: true, continuations: currentContinuations });
   if (!before.length || !after.length) return after;
   const excluded = (matches, index) => matches.some(({ start, end }) => start <= index && index <= end);
   const anchors = new Set(original.filter((value, index) => value && !excluded(before, index)
@@ -846,7 +853,8 @@ function movedClaimMatches(original, current, needle, options, origin = null) {
       const text = current.slice(start, end + 1).join(' ');
       if (!text.startsWith(prefix)) continue;
       if (origin === needle) {
-        locations.push({ key: content });
+        // Aynı paragraf içi alıntı, çevresindeki sözcükler değiştiğinde yeni bir taşıma sayılmaz.
+        if (text.startsWith(needle)) locations.push({ key: content });
         continue;
       }
       const affinity = matchingContextLength(origin, text, { requireSuffixWord: !prefix });
@@ -860,7 +868,7 @@ function movedClaimMatches(original, current, needle, options, origin = null) {
   return [...new Map(locations.map((match) => [JSON.stringify(match), match])).values()];
 }
 
-function matchClaimParagraph({ original, current, currentTypes, paragraphTexts }, index, quote) {
+function matchClaimParagraph({ original, current, currentTypes, paragraphTexts, originalContinuations, currentContinuations }, index, quote) {
   const text = original[index];
   if (!text) return { changed: false, matches: [] };
   if (original.length === current.length && original.every((value, i) => value === current[i])) {
@@ -868,8 +876,8 @@ function matchClaimParagraph({ original, current, currentTypes, paragraphTexts }
   }
   const onlyTargetChanged = original.length === current.length && original.every((value, i) => i === index || value === current[i]);
   const remaining = (needle, options, blockType = null) => {
-    const found = claimBlockMatches(current, needle, options).filter(({ start }) => !blockType || currentTypes[start] === blockType);
-    const siblingMatches = claimBlockMatches(original, needle, options).filter(({ start, end }) => index < start || index > end);
+    const found = claimBlockMatches(current, needle, { ...options, continuations: currentContinuations }).filter(({ start }) => !blockType || currentTypes[start] === blockType);
+    const siblingMatches = claimBlockMatches(original, needle, { ...options, continuations: originalContinuations }).filter(({ start, end }) => index < start || index > end);
     const countsByParagraph = (blocks) => {
       const counts = new Map();
       for (const { start, end } of claimBlockMatches(blocks, needle, { ...options, countOccurrences: true })) {
@@ -910,7 +918,7 @@ function matchClaimParagraph({ original, current, currentTypes, paragraphTexts }
   if (!matches.length && quoteLocated && list) matches = remaining(list.text, { complete: true }, list.type);
   if (!matches.length && !quoteLocated) matches = remaining(text, claimBoundaries(text, text));
   const ambiguousDuplicate = !onlyTargetChanged && original.some((value, i) => i !== index && value === text)
-    && claimBlockMatches(current, quote, boundaries).length > 0;
+    && claimBlockMatches(current, quote, { ...boundaries, continuations: currentContinuations }).length > 0;
   return { changed: quoteLocated && !matches.length && !ambiguousDuplicate, matches, quote };
 }
 
@@ -925,9 +933,14 @@ function claimIssueStates(entry, decisionKeys = null) {
   const currentById = new Map(entry.belge.bolumler.map((section) => [section.kimlik, section]));
   const sections = new Map(entry.ozgunBelge.bolumler.map((section) => {
     const current = currentById.get(section.kimlik);
+    const originalText = claimSectionText(section);
+    const currentText = claimSectionText(current);
     return [section.kimlik, {
-      original: claimSectionText(section),
-      current: claimSectionText(current),
+      original: originalText.blocks,
+      current: currentText.blocks,
+      originalContinuations: originalText.continuations,
+      currentContinuations: currentText.continuations,
+      originalTypes: section.bloklar.map(({ tur }) => tur),
       currentTypes: current?.bloklar.map(({ tur }) => tur) ?? [],
       paragraphMatches: new Map(),
       paragraphTexts: new Map(),
@@ -973,14 +986,17 @@ function claimIssueStates(entry, decisionKeys = null) {
         }
         if (bolum !== issue.bolum || fromHighlight) {
           if (!candidate.movedParagraphs.has(origin)) {
-            candidate.movedParagraphs.set(origin, movedClaimMatches(candidate.original, candidate.current, origin, { complete: true }));
+            candidate.movedParagraphs.set(origin, movedClaimMatches(candidate.original, candidate.current, origin, { complete: true }, null, candidate));
           }
           const exact = candidate.movedParagraphs.get(origin);
           const list = plainClaimListItem(origin);
-          const listMatches = list ? movedClaimMatches(candidate.original, candidate.current, list.text, { complete: true })
-            .filter(({ start }) => candidate.currentTypes[start] === list.type) : [];
+          const listMatches = list ? movedClaimMatches(
+            candidate.original.map((text, index) => candidate.originalTypes[index] === list.type ? text : ''),
+            candidate.current.map((text, index) => candidate.currentTypes[index] === list.type ? text : ''),
+            list.text, { complete: true }
+          ) : [];
           const found = exact.length ? exact : listMatches.length ? listMatches : boundaries.edges.size
-            ? movedClaimMatches(candidate.original, candidate.current, quote, boundaries, origin) : [];
+            ? movedClaimMatches(candidate.original, candidate.current, quote, boundaries, origin, candidate) : [];
           targets.push(...found.map((match) => ({ ...match, bolum })));
         }
       }
@@ -1119,7 +1135,7 @@ function requireStructuredStudioLayout(entry, assets, presentation) {
   if (!entry.plan.yapi) return;
   const ids = entry.belge.bolumler.filter(({ bloklar }) => bloklar.length).map(({ kimlik }) => kimlik);
   try {
-    validateStructuredReportLayout(assets.templateLayout, ids, Boolean(presentation.ekler));
+    validateStructuredReportLayout(assets.templateLayout, ids, presentation);
   } catch (error) {
     if (error.code !== REPORT_DOCX_ERROR_CODES.TEMPLATE) throw error;
     throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', error.reason === 'ekler'
@@ -1953,7 +1969,7 @@ function studioWordInput(entry, assets, approvalTime) {
     draft,
     kunye: {
       ...(entry.kunye.baslik ? { baslik: entry.kunye.baslik } : {}),
-      ...(entry.kunye.alt_baslik ? { altBaslik: entry.kunye.altBaslik } : {}),
+      ...(entry.kunye.alt_baslik ? { altBaslik: entry.kunye.alt_baslik } : {}),
       hazirlayan: entry.hazirlayan,
       ...(entry.birim ? { birim: entry.birim } : {}),
       kapakNotu: APPROVED_COVER_NOTE,

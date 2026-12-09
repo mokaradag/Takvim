@@ -278,8 +278,8 @@ belgede v2 alanları reddedilir.
 
 - `kip`: `akilli` | `ozel`.
 - `yaklasim`: `faaliyet` | `proje` | `program_portfoy` | `karma`.
-- `bolumler` (yalnızca `ozel`): kanonik kimlikler ve `ozel_1`…`ozel_6`. Her bölümde başlık; özel bölümde rol
-  (`faaliyet_ilerleme` | `ozel`) ve isteğe bağlı amaç bulunur.
+- `bolumler` (yalnızca `ozel`): kanonik kimlikler ve `ozel_1`…`ozel_6`. Kurumsal bölümlerde `baslik` verilmezse şablon başlığı kullanılır.
+  Özel bölümlerde `baslik` zorunludur. Rol (`faaliyet_ilerleme` | `ozel`) ve amaç isteğe bağlıdır.
 - `kaynak_esleme`: `Y0` (ek bilgi) ve oturumun verdiği `Y1`…`Y999` aralığındaki belge kimlikleri için karar
   (`otomatik` | `ata` | `haric`) ve hedef bölümler. Bir oturumda aynı anda en çok beş belge bulunabilir.
 
@@ -566,7 +566,7 @@ varken ilerlenmez.
 | Artım | Mühendislik | Belirlenimci doğrulama | Canlı model | Görsel kabul | Üretim kabulü |
 | --- | --- | --- | --- | --- | --- |
 | 4I-E1 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`) | **Tamam**: 4 yeni sınama dosyası (sözleşme, çıkarım, yaşam döngüsü, Stüdyo bütünleşmesi), tam paket, lint, derleme | **Yalnızca vekil gözlemi** (aşağıda); kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ile (aşağıda) | **Yapılmadı** |
-| 4I-E2 — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; iddia kaydı işaretleme 21 sınama ve Stüdyo kartı DOM sınamaları; tam paket 8.407/8.407, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; işaretleme sonrası aynı ham yanıtların yeniden oynatılmasında 8/8 kullanılabilir taslak (5'i yönetici kararıyla); yeni model çağrısı yok; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
+| 4I-E2 — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; iddia kaydı işaretleme [6d596102](https://github.com/mokaradag/Takvim/commit/6d596102) koşusunda 21 sınama ve Stüdyo kartı DOM sınamaları; tam paket 8.407/8.407, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; işaretleme sonrası aynı ham yanıtların yeniden oynatılmasında 8/8 kullanılabilir taslak (5'i yönetici kararıyla); yeni model çağrısı yok; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
 | 4I-E3 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 | 4I-E4 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 
@@ -731,8 +731,8 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
    - Blok sahipliği kuralları (model, sunucu, kullanıcı) E1'deki gibi kalır.
 2. İzinli sunum biçimleri (E2'de bilerek yapılmadı): bölüm başına seçilebilir biçimler, `rapor-yapisi-1`'e geriye
    uyumlu isteğe bağlı alan ya da yeni sürümle eklenir.
-3. Dinamik DOCX: numaralandırma, çok sayfalı tablo ve başlık-içerik birlikteliği. Bölüm başlığı ve sırası bugün olduğu
-   gibi kompozisyondan okunur.
+3. Dinamik DOCX: numaralandırma, çok sayfalı tablo ve başlık-içerik birlikteliği. Bugünkü Word üreticisi bölüm başlığını
+   ve sırasını `plan.bolumler` üzerinden alır. Dışa aktarma, onaylanan kompozisyonun özetini ayrıca doğrular.
 4. Korunacak sınamalar:
    - E2 yapı sınamaları ve 48 senaryoluk bayt eşitliği özeti;
    - yapısız taslağın `4i-kompozisyon-1` kalması;

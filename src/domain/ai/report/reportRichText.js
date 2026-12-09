@@ -211,41 +211,62 @@ export function foldReportClaimText(text) {
   return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ').normalize('NFC');
 }
 
-const claimQuoteTokens = /(?<number>[%‰][^\S\r\n]*(?=\p{Nd})|[-−]?\p{Nd}+(?:[. \u00a0\u202f]\p{Nd}{3}(?!\p{Nd}))*(?:,\p{Nd}+)?)|(?<word>\p{L}[\p{L}\p{M}²³]*(?:\/[\p{L}\p{M}²³]+)*)|\s+/gu;
-// SI birim simgeleri ve bit/bayt gösterimi büyük-küçük harfe duyarlıdır.
 const quantitySymbol = /^(?:[QRYZEPTGMkhdcmunpfazyrqµμ]?(?:m|g|s|A|K|mol|cd|rad|sr|Hz|N|Pa|J|W|Wh|C|V|F|Ω|S|Wb|T|H|lm|lx|Bq|Gy|Sv|kat|L|l|bar|b|B)|[KMGTPEZY]i[bB])(?:[²³])?$/iu;
+const claimNumber = String.raw`\p{Nd}+(?:[.\p{Zs}]\p{Nd}{3}(?!\p{Nd}))*(?:,\p{Nd}+)?`;
+const claimWord = String.raw`(?:\p{L}[\p{L}\p{M}]*|[㎡㎥])(?:[²³]|\^[23])?(?:\/\p{L}[\p{L}\p{M}]*[²³]?)*`;
+const claimQuoteTokens = new RegExp(
+  String.raw`(?<![\p{L}\p{M}\p{N}_.])(?<number>[-−]\p{Zs}*)?(?<percent>[%‰]\p{Zs}*)?(?<digits>${claimNumber})(?<suffix>\p{Zs}*[%‰])?|(?<word>${claimWord})|\s+`,
+  'gu'
+);
 
 function normalizeClaimNumber(raw) {
-  const number = raw.replaceAll('−', '-').replace(/[.\s]/gu, '');
-  const comma = number.indexOf(',');
-  if (comma < 0) return number;
-  let end = number.length;
-  while (end > comma + 1 && number[end - 1] === '0') end -= 1;
-  return number.slice(0, end === comma + 1 ? comma : end);
+  return raw.replace(/[.\s]/gu, '').replace(/^0+(?=\p{Nd})/u, '').replace(/(,\p{Nd}*?)0+$/u, '$1').replace(/,$/u, '');
 }
 
-export function* reportClaimQuoteParts(text) {
+function normalizeClaimUnit(raw) {
+  return raw.normalize('NFC').replaceAll('㎡', 'm²').replaceAll('㎥', 'm³').replaceAll('^2', '²').replaceAll('^3', '³');
+}
+
+export function foldReportClaimQuotePart(text) {
+  return foldReportClaimText(text).replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"').replace(/[‐‑‒–−]/gu, '-');
+}
+
+export function* reportClaimQuoteParts(text, { afterNumber = false } = {}) {
   let end = 0;
-  let afterNumber = false;
+  let space = null;
   for (const { 0: raw, index, groups } of text.matchAll(claimQuoteTokens)) {
     if (index > end) {
+      if (space) yield space;
+      space = null;
       afterNumber = false;
       yield { text: text.slice(end, index), index: end };
     }
-    const unit = groups.word && afterNumber && raw.split('/').every((part) => quantitySymbol.test(part));
-    const normalized = groups.number
-      ? normalizeClaimNumber(raw)
-      : groups.word ? (unit ? raw.normalize('NFC') : undefined) : ' ';
-    yield { text: raw, index, normalized };
+    const unit = groups.word && normalizeClaimUnit(raw);
+    // Birim simgesinin harfleri ve bölüm işaretinin iki tarafı anlam taşır.
+    const symbol = unit && (afterNumber || unit.includes('/')) && quantitySymbol.test(unit.split('/')[0]);
+    if (space) yield symbol ? { ...space, normalized: '' } : space;
+    space = null;
+    if (groups.digits) {
+      const sign = groups.number ? '-' : '';
+      const percent = groups.percent?.trim() || groups.suffix?.trim() || '';
+      yield { text: raw, index, normalized: sign + percent + normalizeClaimNumber(groups.digits) };
+      afterNumber = !percent;
+    } else if (groups.word) {
+      yield { text: raw, index, normalized: symbol ? unit : undefined };
+      afterNumber = false;
+    } else {
+      space = { text: raw, index, normalized: ' ' };
+      if (/[\r\n\u2028\u2029]/u.test(raw)) afterNumber = false;
+    }
     end = index + raw.length;
-    if (groups.number || groups.word || /[\r\n]/u.test(raw)) afterNumber = /\p{Nd}$/u.test(groups.number ?? '');
   }
+  if (space) yield space;
   if (end < text.length) yield { text: text.slice(end), index: end };
 }
 
-export function normalizeReportClaimQuote(text) {
-  return Array.from(reportClaimQuoteParts(text ?? ''), (part) =>
-    part.normalized ?? foldReportClaimText(part.text).replaceAll('’', "'")).join('').trim();
+export function normalizeReportClaimQuote(text, options) {
+  return Array.from(reportClaimQuoteParts(text ?? '', options), ({ text: raw, normalized }) =>
+    normalized ?? foldReportClaimQuotePart(raw)).join('').trim();
 }
 
 /** Bir sayı gövdesinin rakamlarının ya da ondalık ayırıcısının ortasında kalan aralık sınırı. */
@@ -257,17 +278,19 @@ export function splitsReportClaimNumber(left, right) {
 const claimWordCharacter = /[\p{L}\p{M}\p{N}_]/u;
 
 export function reportClaimWordEdges(before, needle, after) {
-  return (claimWordCharacter.test(needle[0] ?? '') && !claimWordCharacter.test(Array.from(before).at(-1) ?? '') ? 1 : 0)
-    | (claimWordCharacter.test(needle.at(-1) ?? '') && !claimWordCharacter.test(Array.from(after)[0] ?? '') ? 2 : 0);
+  const characters = Array.from(needle);
+  return (claimWordCharacter.test(characters[0] ?? '') && !claimWordCharacter.test(Array.from(before).at(-1) ?? '') ? 1 : 0)
+    | (claimWordCharacter.test(characters.at(-1) ?? '') && !claimWordCharacter.test(Array.from(after)[0] ?? '') ? 2 : 0);
 }
 
 export function reportClaimStartsInside(before, needle) {
   return splitsReportClaimNumber(before, needle)
-    || (/[-−%‰]$|\p{Nd}\/$/u.test(before) && /^\p{Nd}/u.test(needle));
+    || (/[-−%‰]$|\p{Nd}\/$/u.test(before) && /^\p{Nd}/u.test(needle))
+    || (/\p{Nd}-$/u.test(before) && /^[-%‰]?\p{Nd}/u.test(needle));
 }
 
 export function reportClaimEndsInside(needle, after) {
-  if (splitsReportClaimNumber(needle, after) || (/\p{Nd}$/u.test(needle) && /^\/\p{Nd}/u.test(after))) return true;
+  if (splitsReportClaimNumber(needle, after) || (/\p{Nd}$/u.test(needle) && /^(?:\/|-)[-%‰]?\p{Nd}/u.test(after))) return true;
   if (!/^(?:²|³|\/\p{L})/u.test(after)) return false;
   const characters = Array.from(needle);
   let index = characters.length - 1;

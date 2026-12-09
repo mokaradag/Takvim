@@ -12,7 +12,7 @@ export function useStudioTextEdit(previous, limit, onChange) {
   const [compositionText, setCompositionText] = useState(null);
   const composing = useRef(false);
   const compositionSelection = useRef(null);
-  const normalizedPaste = useRef(null);
+  const normalizedPastes = useRef([]);
   const rejected = rejectedValue === previous;
   const accept = (input, originalSelection = null) => {
     const next = limitStudioText(singleLine(input.value), limit, null);
@@ -54,7 +54,7 @@ export function useStudioTextEdit(previous, limit, onChange) {
       while (to < input.value.length && !normalized.endsWith(input.value.slice(to))) to += 1;
       const insertion = normalized.slice(from, normalized.length - (input.value.length - to));
       if (from !== start || to !== end) {
-        normalizedPaste.current = { before: input.value, after: normalized, selection: [start, end, input.selectionDirection] };
+        normalizedPastes.current.push({ before: input.value, after: normalized, selection: [start, end, input.selectionDirection] });
       }
       input.setSelectionRange(from, to);
       if (!input.ownerDocument.execCommand?.('insertText', false, insertion)) {
@@ -70,11 +70,11 @@ export function useStudioTextEdit(previous, limit, onChange) {
       if (composing.current) setCompositionText(event.currentTarget.value);
       else {
         const input = event.currentTarget;
-        const paste = normalizedPaste.current;
+        const paste = normalizedPastes.current.at(-1);
         accept(input);
         if (paste && event.nativeEvent?.inputType === 'historyUndo' && previous === paste.after && input.value === paste.before) {
           input.setSelectionRange(...paste.selection);
-          normalizedPaste.current = null;
+          normalizedPastes.current.pop();
         }
       }
     },

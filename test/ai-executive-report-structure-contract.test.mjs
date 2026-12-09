@@ -184,7 +184,8 @@ test('doğrulama: geçerli yapı kanonik ve dondurulmuş biçime çevrilir', () 
   assert.deepEqual(validateReportStructure({ kip: 'ozel', bolumler: moved }).bolumler.map((section) => section.kimlik), moved.map((section) => section.kimlik));
   // 100 karakterlik başlık ve 240 karakterlik amaç sınırdadır.
   const boundary = validateReportStructure({ kip: 'ozel', bolumler: withCustom({ kimlik: 'ozel_1', baslik: 'Ş'.repeat(100), amac: 'ç'.repeat(240) }) });
-  assert.equal([...boundary.bolumler.at(-2).baslik].length, 100);
+  assert.equal(boundary.bolumler.at(-2).baslik, 'Ş'.repeat(100));
+  assert.equal(boundary.bolumler.at(-2).amac, 'ç'.repeat(240));
 });
 
 // ---------------------------------------------------------------- doğrulama: ret
@@ -1078,8 +1079,9 @@ test('özette otomatik bir kaynak olsa da risk yönergesi yalnız izinli ek kayn
   });
   const summary = writerPlan.bolumler.find(({ kimlik }) => kimlik === 'yonetici_degerlendirmesi');
   assert.deepEqual(summary.ek_kaynaklar, ['Y1']);
-  assert.match(summary.zorunlu_aciklamalar.find(({ kimlik }) => kimlik === 'risk_odagi_risk_yok').yonerge,
-    /yalnızca bu bölümde izin verilen ek kaynakların bildirdiği riskleri/u);
+  const rule = summary.zorunlu_aciklamalar.find(({ kimlik }) => kimlik === 'risk_odagi_risk_yok').yonerge;
+  assert.match(rule, /yalnızca bu bölümde izin verilen ek kaynakların bildirdiği riskleri/u);
+  assert.match(rule, /Çelişen bildirimleri burada tek başına aktarma.*ortak izinli bölümde ele al/u);
   assert.ok(writerPlan.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').ek_kaynaklar.includes('Y0'));
 });
 
@@ -1103,7 +1105,8 @@ test('faaliyet ayrımı aynı kaynağın iznini gözetir ve ortak hedefte kaynak
   assert.deepEqual(byId.ozel_1.ek_kaynaklar, ['Y0']);
   assert.deepEqual(byId.ozel_2.ek_kaynaklar, ['Y1']);
   assert.match(messages[1].content, /aynı kaynağın kullanımına izin verilmiyorsa burada işle/u);
-  assert.match(messages[1].content, /Bu bölüm çelişen ek kaynakların ortak izinli hedefiyse iki bildirimi burada birlikte açıkla/u);
+  assert.match(messages[1].content, /konuyu işleyen özel bölüm her iki kaynağa da izin veriyorsa orada birlikte karşılaştır/u);
+  assert.match(messages[1].content, /iki kaynağa da bu bölümde izin veriliyorsa karşılaştırmayı burada yap/u);
   assert.ok(draftModule.parseReportDraft(draftFor(writerPlan, { faaliyetler: ['B1', 'B2', 'B3'] }),
     { plan: writerPlan, evidencePackage: pkg, sourcePackage: sourcePkg }));
 });

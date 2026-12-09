@@ -694,7 +694,7 @@ function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned, { s
         yonerge: (supplemental
           ? 'Rapor risk odağıyla istendi ancak görünür Rota kayıtlarında yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bu tespiti Rota kayıtlarıyla sınırla; '
             + (supplementalInSummary
-              ? 'yalnızca bu bölümde izin verilen ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar.'
+              ? 'yalnızca bu bölümde izin verilen ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar. Çelişen bildirimleri burada tek başına aktarma; kaynak çelişkisi yönergesine göre ortak izinli bölümde ele al.'
               : 'ek kaynakların bildirdiği riskleri bu bölümde aktarma; bunlar yalnızca kaynağın atandığı bölümde işlenir.')
           : 'Rapor risk odağıyla istendi ancak görünür kanıtta yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bunu açık ve kısa biçimde söyle; odak tercihi nedeniyle risk üretme.')
           + scopeQualifier
@@ -989,7 +989,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
         structure.yaklasim ? REPORT_APPROACH_GUIDANCE[structure.yaklasim] : null,
         activitySplit ? STRUCTURE_SPLIT_GUIDANCE : null,
         activitySplit && section.yapi.kaynaklar.length ? 'Bu bölüme açıkça atanmış ek kaynaktaki ilgili yeni bilgiyi, konuyu işleyen özel faaliyet bölümünde aynı kaynağın kullanımına izin verilmiyorsa burada işle; aynı bilgiyi diğer hedeflerde tekrarlama.' : null,
-        activitySplit && allowedSources.length > 1 ? 'Bu bölüm çelişen ek kaynakların ortak izinli hedefiyse iki bildirimi burada birlikte açıkla; karşılaştırmayı diğer hedeflerde yineleme.' : null
+        activitySplit && allowedSources.length > 1 ? 'Çelişen ek kaynakları, konuyu işleyen özel bölüm her iki kaynağa da izin veriyorsa orada birlikte karşılaştır. Bu mümkün değilse ve iki kaynağa da bu bölümde izin veriliyorsa karşılaştırmayı burada yap; başka bir hedefte yineleme.' : null
       ].filter(Boolean).join(' ');
     } else if (section.kimlik === 'genel_sonuc' && closingHasPrimarySource) {
       baseGuidance = 'Raporu önceki bölümleri tekrarlamadan kapat. Sadece kapanışa atanmış ek kaynaktaki ilgili yeni bilgiyi, kaynağını ve doğrulanma sınırını belirterek burada işle; diğer yeni olguları kapanışa ekleme.';

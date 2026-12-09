@@ -290,28 +290,31 @@ function claimTarget(section, paragraph) {
  * Hatalı iddia kaydının taslaktaki yeri. Belirtilen konumla alıntı çelişiyorsa kayıt bölüm düzeyinde kalır.
  * Bölüm geçersizse alıntı yalnız bir blokta bulunabildiğinde o bloğa bağlanır.
  */
-function claimIssueLocation(claim, sections) {
+function claimIssueLocation(claim, sections, normalizedBlocks) {
   if (!isPlainObject(claim)) return { bolum: null, paragraf: null };
   const section = typeof claim.bolum === 'string' ? sections.get(claim.bolum) : null;
   const quote = displayableQuote(claim);
   const normalized = normalizeReportClaimQuote(quote);
   const containsQuote = (block, requireWordEdges = false) => {
     if (!block || !normalized) return false;
-    const text = normalizeReportClaimQuote(block.metin);
+    if (!normalizedBlocks.has(block)) normalizedBlocks.set(block, normalizeReportClaimQuote(block.metin));
+    const text = normalizedBlocks.get(block);
+    const edges = reportClaimWordEdges('', normalized, '');
     for (let start = text.indexOf(normalized); start !== -1; start = text.indexOf(normalized, start + 1)) {
       const before = text.slice(Math.max(0, start - 4), start);
       const after = text.slice(start + normalized.length, start + normalized.length + 4);
       if (!reportClaimStartsInside(before, normalized) && !reportClaimEndsInside(normalized, after)
-        && (!requireWordEdges || reportClaimWordEdges(before, normalized, after) === reportClaimWordEdges('', normalized, ''))) return true;
+        && (!requireWordEdges || reportClaimWordEdges(before, normalized, after) === edges)) return true;
     }
     return false;
   };
+  const containsElsewhere = (wholeWord) => [...sections.values()].some((candidate) => (
+    containsQuote(candidate.one_cikan_tespit, wholeWord) || candidate.paragraflar.some((paragraph) => containsQuote(paragraph, wholeWord))
+  ));
   if (section) {
     const target = claimTarget(section, claim.paragraf);
     if (!target) return { bolum: section.kimlik, paragraf: null };
-    if (normalized && !containsQuote(target) && [...sections.values()].some((candidate) => (
-      containsQuote(candidate.one_cikan_tespit) || candidate.paragraflar.some((paragraph) => containsQuote(paragraph))
-    ))) {
+    if (!containsQuote(target, true) && (containsElsewhere(true) || (!containsQuote(target) && containsElsewhere(false)))) {
       return { bolum: section.kimlik, paragraf: null };
     }
     return { bolum: section.kimlik, paragraf: claim.paragraf };
@@ -500,6 +503,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   const bySection = new Map(ordered.map((section) => [section.kimlik, section]));
   const issues = [];
   const claims = [];
+  const normalizedBlocks = new WeakMap();
   parsed.iddialar.forEach((claim, claimIndex) => {
     // Bilinen kaynağın bölüm izni, kaydın diğer alanları bozuk olsa bile kurtarma kapsamına girmez.
     if (isPlainObject(claim) && Array.isArray(claim.kanitlar)) {
@@ -515,7 +519,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       claims.push(validateClaim(claim, claimIndex));
     } catch (error) {
       if (!(error instanceof ReportDraftError)) throw error;
-      const location = claimIssueLocation(claim, bySection);
+      const location = claimIssueLocation(claim, bySection, normalizedBlocks);
       if (isPlainObject(claim) && Array.isArray(claim.kanitlar) && claim.bolum !== location.bolum) {
         const check = permittedSourceCheck(planned.get(location.bolum)?.section, `$.iddialar[${claimIndex}].kanitlar`);
         if (check) claim.kanitlar.forEach(check);

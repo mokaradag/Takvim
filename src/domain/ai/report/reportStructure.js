@@ -208,6 +208,7 @@ export function normalizeReportSectionHeading(raw) {
 
 /** Normalleştirilmiş başlık varsayılanla aynıysa bir başlık değişikliği oluşturmaz. */
 export function normalizeReportSectionHeadingOverride(raw, fallback) {
+  if (typeof fallback === 'string' && raw === fallback) return { ok: true, value: null };
   const heading = fallback?.normalize('NFC').replace(/\s+/gu, ' ').trim();
   const normalized = normalizeReportSectionHeading(raw);
   if (normalized.ok) {

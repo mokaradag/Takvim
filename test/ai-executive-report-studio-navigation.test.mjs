@@ -365,6 +365,40 @@ test('Geciken taslak, hazır ayarın yeniden açtığı Riskler bölümünü kap
   });
 });
 
+test('Hazır ayar geciken taslakta seçildiği andaki yaklaşımı ve kurumsal başlıkları kullanır', async (t) => {
+  for (const custom of [false, true]) {
+    await t.test(custom ? 'Kurumsal başlık geçersiz kılındı, Riskler kapalı kalır' : 'Mevcut yapı seçildi, Riskler yeniden açılır', async (child) => {
+      await withStudioStack({}, async ({ deps }) => {
+        const options = await loadStudioOptions({ deps });
+        const taslak = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+        const headers = { ...options.yapiBasliklari, headings: { ...options.yapiBasliklari.headings, faaliyetler: 'Kurumsal İşler' } };
+        const configured = toggleOptionalSection(taslak.yapilandirma, 'riskler', false);
+        const saved = custom ? renameStructureSection(configured, 'faaliyetler', 'Proje Faaliyetleri ve İlerleme')
+          : setStructureApproach(configured, 'faaliyet');
+        const reading = Promise.withResolvers();
+        const delayed = Promise.withResolvers();
+        const studio = studioClient(child, `hazir-ayar-yapi-${custom}`, async (url) => {
+          if (url.endsWith('/options')) return Response.json({ ...options, yapiBasliklari: headers });
+          if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+          reading.resolve();
+          return delayed.promise;
+        });
+        await waitForDraftRead(reading.promise);
+        if (!custom) {
+          let form = studio.get('onGenerate');
+          await form.onChange(setStructureApproach(form.config, 'faaliyet'));
+          form = studio.get('onGenerate');
+          await form.onChange(setStructureApproach(form.config, null));
+        }
+        await studio.get('onGenerate').onPreset('risk_oncelik');
+        delayed.resolve(Response.json({ taslak: { ...taslak, yapilandirma: saved } }));
+        await setImmediate();
+        assert.equal(studio.get('onGenerate').config.yazim.kapali_bolumler.includes('riskler'), custom);
+      });
+    });
+  }
+});
+
 test('Geciken taslaktaki paylaşımlı atama bir hedef kapanınca yeni karar gerektirir', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
     const options = await loadStudioOptions({ deps });
@@ -453,6 +487,40 @@ test('Bir oturumun otomatik seçimi, aynı kimlikli başka oturumun dışlaması
     await studio.get('onGenerate').onGenerate();
     assert.equal(sent.kaynaklar.oturum, TEST_SOURCE_SESSION);
     assert.equal(sourceDecision(sent.yapilandirma, 'Y1').karar, 'haric');
+  });
+});
+
+test('Kapsamlar arasında gidip gelmek kaynak dışlamasını ve otomatik kararını ayrı korur', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const kuzey = { tur: 'proje', kimlikler: ['PRJ-KUZEY'] };
+    const meltem = { tur: 'proje', kimlikler: ['PRJ-MELTEM'] };
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: {
+      ...REPORT_CONFIG, istek: { ...REPORT_CONFIG.istek, kapsam: kuzey }
+    } } });
+    const studio = studioClient(t, 'kapsam-kaynak-kararlari', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: initial.kimlik }] });
+      return Response.json({ taslak: initial });
+    });
+    await setImmediate();
+    studio.get('onSelect').onSelect('yapilandir');
+    let form = studio.get('onGenerate');
+    selectSourceSession(form, ['Y1']);
+    const select = async (kapsam) => {
+      const current = studio.get('onGenerate');
+      await current.onChange({ ...current.config, istek: { ...current.config.istek, kapsam } });
+      return studio.get('onGenerate');
+    };
+    form = studio.get('onGenerate');
+    await form.onChange(setSourceDecision(form.config, 'Y1', 'haric'));
+    form = await select(meltem);
+    assert.equal(sourceDecision(form.config, 'Y1').karar, 'haric');
+    await form.onChange(setSourceDecision(form.config, 'Y1', 'otomatik'));
+    form = await select(kuzey);
+    assert.equal(sourceDecision(form.config, 'Y1').karar, 'haric');
+    form = await select(meltem);
+    assert.equal(sourceDecision(form.config, 'Y1').karar, 'otomatik');
   });
 });
 

@@ -1,4 +1,4 @@
-import { foldReportClaimText, normalizeReportClaimQuote, reportClaimEndsInside, reportClaimQuoteParts, reportClaimStartsInside, reportClaimWordEdges, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
+import { foldReportClaimText, foldReportClaimQuotePart, normalizeReportClaimQuote, reportClaimEndsInside, reportClaimQuoteParts, reportClaimStartsInside, reportClaimWordEdges, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
 
 export const foldText = foldReportClaimText;
 
@@ -67,10 +67,9 @@ export function findTextMatches(text, query) {
  */
 export function claimPhraseMatcher(text) {
   let index;
-  const foldClaim = (value) => foldText(value).replaceAll('’', "'");
   return (quote) => {
     if (typeof quote !== 'string' || !quote.trim()) return null;
-    index ??= textSearchIndex(text, foldClaim, reportClaimQuoteParts(text));
+    index ??= textSearchIndex(text, foldReportClaimQuotePart, reportClaimQuoteParts(text));
     const needle = normalizeReportClaimQuote(quote);
     const ranges = (requireWordEdges) => indexedTextRanges(index, needle, 2, false, true, (haystack, from, to) => {
       const before = haystack.slice(Math.max(0, from - 4), from);

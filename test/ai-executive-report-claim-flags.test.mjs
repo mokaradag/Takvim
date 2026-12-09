@@ -678,6 +678,29 @@ test('Mevcut bir alıntının çevresi değiştiğinde, yalnız taşınan ifade 
   });
 });
 
+test('Bölümler arası iddia takibi değişmeyen gömülü alıntıyı yeni paragraf başından ayırır', async () => {
+  const alinti = 'Kesin kabul tamamlandı.';
+  const gateway = flawedGateway((draft) => {
+    const [lead, other, summary] = draft.bolumler;
+    lead.paragraflar[1].metin = alinti;
+    other.paragraflar[0].metin = `Ek dosyada “${alinti}” ifadesi kopya olarak duruyor.`;
+    summary.paragraflar[0].metin = `${alinti} Bu ifade henüz doğrulanmadı.`;
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, alinti, sinif: 'gecersiz' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    const belge = edited(view, ({ bolumler: [lead, other] }) => {
+      lead.bloklar[1].parcalar = [{ metin: 'Kesin kabul henüz tamamlanmadı.' }];
+      other.bloklar[0].parcalar = [{ metin: `Ek dosyada “${alinti}” ifadesi arşiv alıntısı olarak duruyor.` }];
+    });
+    const editedStatus = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    assert.equal(issueStates(editedStatus).S2, 'duzenlendi');
+    belge.bolumler[2].bloklar[0].parcalar = [{ metin: `${alinti} Ödeme emri hazır.` }];
+    const ambiguous = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: editedStatus.surum, belge } });
+    assert.equal(issueStates(ambiguous).S2, 'acik');
+  });
+});
+
 test('Başta taşınan alıntının yeni konumu önceden var olan alıntıya karışmaz', async () => {
   const alinti = 'Tedarik gecikti.';
   const eski = alinti + ' Depo kapalıydı.';
@@ -1042,6 +1065,18 @@ test('işaret-B11 düzenleyici: işaret yalnızca görünüm süslemesidir; belg
     editorModule.replaceEditorBlocks(view, [blocks[1], blocks[0], blocks[2]], { fromServer: true });
     editorModule.setFlaggedBlocks(view, [{ kimlik: 'S2', metin: SECOND, durum: 'acik', paragraf: 3, tekrarSayisi: 2, tekrarSirasi: 1 }]);
     assert.equal(view.dom.children[2].dataset.ersSorun, 'S2');
+    const { TextSelection } = await import('prosemirror-state');
+    const { undo } = await import('prosemirror-history');
+    const lastPosition = view.state.doc.content.size - view.state.doc.lastChild.nodeSize;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, lastPosition + 1)));
+    assert.equal(editorModule.toggleListCommand('madde')(view.state, view.dispatch), true);
+    assert.equal(view.dom.querySelector('li p')?.dataset.ersSorun, 'S2');
+    assert.equal(undo(view.state, view.dispatch), true);
+    assert.equal(view.dom.children[2].dataset.ersSorun, 'S2');
+    view.dispatch(view.state.tr.delete(lastPosition, view.state.doc.content.size));
+    assert.deepEqual(flagged(), []);
+    assert.equal(undo(view.state, view.dispatch), true);
+    assert.equal(view.dom.children[2].dataset.ersSorun, 'S2');
     const moved = view.state.doc.lastChild;
     const end = view.state.doc.content.size;
     view.dispatch(view.state.tr.delete(end - moved.nodeSize, end).insert(0, moved));
@@ -1131,12 +1166,24 @@ test('İddia işareti biçimsel eşdeğerlikte açık kalır, sayı ya da sözc�
     { metin: '1. Hazırlık tamamlandı.', alinti: '1. Hazırlık tamamlandı.', esit: [['numara', 'Hazırlık tamamlandı.']], farkli: '1. Hazırlık sürüyor.' },
     { metin: '• Bakım tamamlandı.', alinti: '• Bakım tamamlandı.', esit: [['madde', 'Bakım tamamlandı.']], farkli: '• Bakım sürüyor.' },
     { metin: 'Ekip 12 KAYIT oluşturdu.', alinti: '12 KAYIT', esit: [['paragraf', 'Ekip 12 kayıt oluşturdu.']], farkli: 'Ekip 13 kayıt oluşturdu.' },
-    { metin: 'Toplam 1.234 görev tamamlandı.', alinti: '1.234 görev', esit: [['paragraf', 'Toplam 1234 görev tamamlandı.']], farkli: 'Toplam 1235 görev tamamlandı.' },
+    { metin: 'Toplam 1.234 görev tamamlandı.', alinti: '1.234 görev', esit: [['paragraf', 'Toplam 1.'], ['paragraf', '234 görev tamamlandı.']], farkli: 'Toplam 1235 görev tamamlandı.' },
     { metin: 'Toplam 1 234 görev tamamlandı.', alinti: '1 234 görev', esit: [['paragraf', 'Toplam 1'], ['paragraf', '234 görev tamamlandı.']], farkli: 'Toplam 1235 görev tamamlandı.' },
+    { metin: 'Toplam 05 görev tamamlandı.', alinti: '05 görev', esit: [['paragraf', 'Toplam 5 görev tamamlandı.']], farkli: 'Toplam 15 görev tamamlandı.' },
+    { metin: 'Oran 12,5 % düzeyinde kaldı.', alinti: '12,5 %', esit: [['paragraf', 'Oran %12,5 düzeyinde kaldı.']], farkli: 'Oran %15,5 düzeyinde kaldı.' },
+    { metin: 'Alan 12 ㎡ olarak ölçüldü.', alinti: '12 ㎡', esit: [['paragraf', 'Alan 12 m^2 olarak ölçüldü.']], farkli: 'Alan 12 m³ olarak ölçüldü.' },
+    { metin: 'Güç 50 MW oldu.', alinti: '50 MW', esit: [['paragraf', 'Güç 50MW oldu.']], farkli: 'Güç 50 mW oldu.' },
+    { metin: 'Güç 50 MW oldu.', alinti: '50 MW', esit: [['paragraf', 'Güç 50'], ['paragraf', 'MW oldu.']], farkli: 'Güç 50 mW oldu.' },
+    { metin: 'Kod BT1.200 olarak yazıldı.', alinti: 'BT1.200', farkli: 'Kod BT1200 olarak yazıldı.' },
+    { metin: 'Teslimat 8–10 Aralık tarihlerinde yapıldı.', alinti: '8–10 Aralık', esit: [['paragraf', 'Teslimat 8-10 Aralık tarihlerinde yapıldı.']], farkli: 'Teslimat 8–11 Aralık tarihlerinde yapıldı.' },
+    { metin: 'Durum “Kapanış bekliyor” olarak bildirildi.', alinti: '“Kapanış bekliyor”', esit: [['paragraf', 'Durum "Kapanış bekliyor" olarak bildirildi.']], farkli: 'Durum “Kapanış onaylandı” olarak bildirildi.' },
+    { metin: 'Bu dönemde 8 iş tamamlandı.', alinti: '8 iş', farkli: 'Bu dönemde 6–8 iş tamamlandı.' },
+    { metin: 'Bu dönemde 8 iş tamamlandı.', alinti: '8', farkli: 'Bu dönemde 8–10 iş tamamlandı.' },
+    { metin: 'Aktarım 100 MB/sn oldu.', alinti: '100 MB/sn', farkli: 'Aktarım 100 Mb/sn oldu.' },
+    { metin: 'Toplam 1\u202f200 kayıt işlendi.', alinti: '1\u202f200 kayıt', esit: [['paragraf', 'Toplam 1\u2009200 kayıt işlendi.']], farkli: 'Toplam 1\u2009300 kayıt işlendi.' },
     { metin: 'Programda 6 ay öngörüldü.', alinti: '6 ay', farkli: 'Programda 6 ayrı aşama öngörüldü.' },
     { metin: 'Programda 6 saat öngörüldü.', alinti: '6 saat', farkli: 'Programda 1,6 saat öngörüldü.' },
-    { metin: 'Bu dönemde 200 kayıt işlendi.', alinti: '200 kayıt', farkli: 'Bu dönemde 1\u202f200 kayıt işlendi.' },
-    { metin: 'Fark 6 milyon TL olarak kaydedildi.', alinti: '6 milyon TL', farkli: 'Fark −6 milyon TL olarak kaydedildi.' },
+    { metin: 'Bu dönemde 200 kayıt işlendi.', alinti: '200 kayıt', farkli: 'Bu dönemde 1\u2009200 kayıt işlendi.' },
+    { metin: 'Fark 6 milyon TL olarak kaydedildi.', alinti: '6 milyon TL', farkli: 'Fark − 6 milyon TL olarak kaydedildi.' },
     { metin: 'Toplam tüketim 50 kWh olarak kaydedildi.', alinti: '50 kWh', farkli: 'Alan başına tüketim 50 kWh/m² olarak kaydedildi.' },
     { metin: 'Aktarım hızı 100 MB/s olarak kaydedildi.', alinti: '100 MB/s', esit: [['paragraf', 'Aktarım hızı 100'], ['paragraf', 'MB/s olarak kaydedildi.']], farkli: 'Aktarım hızı 100 Mb/s olarak kaydedildi.' },
     { metin: 'İşlem başına gider 2,5 TL olarak kaydedildi.', alinti: '2,5 TL', esit: [['paragraf', 'İşlem başına gider 2,50 TL olarak kaydedildi.']], farkli: 'İşlem başına gider 2,55 TL olarak kaydedildi.' },
@@ -1174,6 +1221,9 @@ test('İddia işareti biçimsel eşdeğerlikte açık kalır, sayı ya da sözc�
   }
   const { claimPhraseRange, findTextMatches } = await import('../src/features/ai/reports/executive/studioTextSearch.js');
   assert.equal(claimPhraseRange('110 iş tamamlandı.', '10 iş'), null);
+  assert.deepEqual(claimPhraseRange('Aktarım 100 MB/s oldu.', 'MB/s'), { from: 12, to: 16 });
+  assert.equal(claimPhraseRange('a𐐨b 𐐨', '𐐨')?.from, 5);
+  assert.equal(claimPhraseRange('Aktarım 100 Mb/s oldu.', 'MB/s'), null);
   assert.deepEqual(claimPhraseRange('Ankara’da işlem ve iş tamamlandı.', "Ankara'da"), { from: 0, to: 9 });
   assert.deepEqual(claimPhraseRange('Bir işlem ve iş tamamlandı.', 'iş'), { from: 13, to: 15 });
   assert.deepEqual(claimPhraseRange('En az 2️⃣ iş kaldı.', '2️⃣ iş'), { from: 6, to: 12 });

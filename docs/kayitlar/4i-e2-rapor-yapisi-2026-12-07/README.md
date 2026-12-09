@@ -19,7 +19,7 @@
 | --- | --- | --- | --- |
 | A — sözleşme | `rapor-yapisi-1`, yaklaşım önerisi, başlık/amaç doğrulaması, eşleme, plan ve istem, taslak bölüm izni, kompozisyon v1/v2, düzeltme, Word özelliği, 48 senaryoluk E1 bayt eşitliği | 27/27 | `test/ai-executive-report-structure-contract.test.mjs` |
 | B — bütünleşme | Gerçek Stüdyo hizmeti, kanıt, plan, yazar, çıkarıcı, kompozisyon ve Word; yalnızca model yanıtı belirlenimci | 30/30 | `test/ai-executive-report-structure-integration.test.mjs` |
-| İşaretleme | İddia kaydı işaretleme: katı yol değişmez, Stüdyo kurtarma, onay kapısı, karar ve geri alma, Word'de iz yok, gizlilik, düzenleyici süslemeleri, açıklama kartı | 19/19 ve kart DOM sınaması | `test/ai-executive-report-claim-flags.test.mjs`, `test/ai-executive-report-studio-workspace.test.mjs` |
+| İşaretleme | İddia kaydı işaretleme: katı yol değişmez, Stüdyo kurtarma, onay kapısı, karar ve geri alma, Word'de iz yok, gizlilik, düzenleyici süslemeleri, açıklama kartı | İlk işaretleme koşusu ([91ffecf6](https://github.com/mokaradag/Takvim/commit/91ffecf6)): 19/19 ve kart DOM sınaması | `test/ai-executive-report-claim-flags.test.mjs`, `test/ai-executive-report-studio-workspace.test.mjs` |
 | C — tarayıcı | Üretim derlemesi, 16 senaryo (2'si iddia işaretleme), 13 görünüm/tema bileşimi, %125 yazı, %200 yakınlaştırma, hareket azaltma | 16/16; ilk E2 koşusunda `davranislar` 85/85; işaretleme sonrası güncel dalda 82/84 (Stüdyo dışı 2 senaryo yük altında düştü, tek başına 3/3 geçti) | `node scripts/kurumsal-arayuz-kabul.mjs /tmp/rota-rapor-kabul yapi` |
 | D — Word | LibreOffice ile 7 kabul belgesi (18 sayfa), 3 canlı belge (12 sayfa) ve yeniden oynatılan C2 belgesi (4 sayfa); her sayfa görsel incelendi | Taşma, kesik tablo, bozuk başlık ya da işaret izi yok | Depo dışı |
 | E — canlı vekil | 8 senaryo, tek çağrı, yeniden deneme ve model yükseltme yok | Koşu anında 3 geçerli taslak, 5 sözleşme reddi | `canli-model-kullanimi.json` |
@@ -39,7 +39,7 @@ yapı verilmeden ya da eşdeğer yapıyla birebir aynı çıktı.
 | yapı-06…08 | özel faaliyet ve konu bölümleri; yeniden adlandırma ve sıra; altı özel bölüm (12 anlatı bölümü), yedinci ret | Plan, kompozisyon ve Word sırası yöneticinin sırası; açılış ve kapanış sabit |
 | yapı-09 | eşdeğer, ayrılmış, 100 karakteri aşan başlık | Model çağrısı olmadan 400 |
 | yapı-10…12 | bölüme atama, izinsiz atıf, çoktan çoğa ve ek bilgi ataması | İzinli atıf kabul; izinsiz atıf taslak üretmez |
-| yapı-13…17 | belge, ek bilgi ve bütün kaynaklar hariç; hariç belgenin silinmesi; çelişen karar | Hariç içerik yazara, özete ve Word'e ulaşmaz; hariç tutma önceliklidir |
+| yapı-13…17 | belge, ek bilgi ve bütün kaynaklar hariç; hariç belgenin silinmesi; çelişen karar | Hariç içerik yazara, özete ve Word’e ulaşmaz. Aynı kaynak için çelişen kararlar reddedilir. |
 | yapı-18…22 | bilinmeyen, kaynaksız, silinmiş, süresi dolmuş; akıllı kipte ve kapalı bölüme atama | 409 `SOURCE_MAPPING_UNKNOWN`, 410 `SOURCE_SESSION_EXPIRED`, geçersiz atamada 400; sessiz yeniden atama yok |
 | yapı-23…27 | elle düzenleme ve onay; güvenilmez başlık; düzeltme; yapılandırma yankısı; eski taslak | v2 korunur; onay kompozisyon özetine bağlı; başlık yalnızca veri; v1 okunur |
 | yapı-28…30 | günlük gizliliği; olay akışı; hariçle kaynak notu sayısı | Başlık, amaç, not ve dosya adı günlüğe yazılmaz; olay yalnızca alan yolunu taşır |

@@ -77,7 +77,9 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   const [moveNotice, setMoveNotice] = useState('');
   const focusedSource = useRef(null);
   const focusedResolution = useRef(null);
-  const [pending, setPending] = useState(null);
+  const [pendingAction, setPending] = useState(null);
+  const differentCustomTarget = pendingAction?.action === 'remove' && pendingAction.draftId !== configurationDraftId;
+  const pending = differentCustomTarget ? null : pendingAction;
   const [confirmSmart, setConfirmSmart] = useState(false);
   const raw = structureInput(config);
   const editable = raw.kip === 'ozel';
@@ -98,6 +100,13 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
     dialog.showModal();
     return () => dialog.close();
   }, [confirmSmart]);
+
+  useEffect(() => {
+    if (differentCustomTarget) {
+      if (document.activeElement === document.body) focusRef.current = 'baslik';
+      setPending(null);
+    }
+  }, [differentCustomTarget]);
 
   useEffect(() => {
     const vanishedSource = focusedSource.current && !names.has(focusedSource.current) && document.activeElement === document.body;
@@ -135,7 +144,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
     const conflicts = structureSectionConflicts(config, row.kimlik);
     if (conflicts.yalniz.length || conflicts.paylasimli.length) {
       focusRef.current = `${row.kimlik}:karar`;
-      setPending({ action: 'remove', kimlik: row.kimlik });
+      setPending({ action: 'remove', kimlik: row.kimlik, draftId: configurationDraftId });
     } else {
       setPending(null);
       change(removeCustomStructureSection(config, row.kimlik), 'ekle');
@@ -150,7 +159,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
     const conflicts = structureSectionConflicts(config, row.kimlik);
     if (conflicts.yalniz.length || conflicts.paylasimli.length) {
       focusRef.current = `${row.kimlik}:karar`;
-      setPending({ action: 'close', kimlik: row.kimlik });
+      setPending({ action: 'close', kimlik: row.kimlik, draftId: configurationDraftId });
     } else {
       setPending(null);
       change(toggleOptionalSection(config, row.kimlik, false), `${row.kimlik}:dahil`);

@@ -323,6 +323,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
   useEffect(() => {
     if (!controlRef) return undefined;
     controlRef.current = {
+      hasFocus: () => cardRef.current?.contains(document.activeElement),
       // Listeden “Metinde göster”: ifadeyi görünür kılar ve kartı açar.
       reveal(id, { trigger } = {}) {
         const anchor = findAnchor(id);
@@ -361,7 +362,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
       if (!target || event.pointerType === 'touch' || cardRef.current?.contains(document.activeElement)) return;
       const id = target.dataset.ersSorunHedef;
       if (dismissed.current?.id === id && dismissed.current.via === 'imlec') return;
-      if (stateRef.current?.anchor === target) { clearTimeout(hideTimer.current); return; }
+      if (stateRef.current?.anchor === target) { cancelShow(); clearTimeout(hideTimer.current); return; }
       show(id, 'imlec', 180, document.activeElement, target);
     };
     const out = (event) => {

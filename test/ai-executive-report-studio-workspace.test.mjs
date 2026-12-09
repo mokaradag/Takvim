@@ -1412,6 +1412,26 @@ test('Açık yerleşim kararı başka taslağın aynı kısa kimliğine taşınm
   } finally { view.unmount(); }
 });
 
+test('Özel bölüm kaldırma paneli aynı kısa kimliği kullanan başka taslağa taşınmaz', async () => {
+  const { StudioStructure } = await import('../src/features/ai/reports/executive/StudioStructure.jsx');
+  const { defaultStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
+  const { addCustomStructureSection, setSourceDecision } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
+  const config = (baslik) => setSourceDecision(addCustomStructureSection(defaultStudioConfig(), { baslik }).config, 'Y0', 'ata', ['ozel_1']);
+  const props = { config: config('Bütçe'), configurationDraftId: 'butce', loadingDraft: true,
+    sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }], onChange: () => assert.fail('Bekleyen kaldırma uygulanamaz.') };
+  const view = mountDom(StudioStructure, props);
+  try {
+    click(view.host.querySelector('button[data-ers-focus="ozel_1:kaldir"]'));
+    const panel = view.host.querySelector('.ers-structure-resolve');
+    assert.ok(panel);
+    click([...panel.querySelectorAll('label')].find((node) => node.textContent.includes('Rapora dahil etme')).querySelector('input'));
+    assert.equal(button('Uygula ve bölümü kaldır', panel).disabled, false);
+    view.render({ ...props, config: config('Hizmetler'), configurationDraftId: 'hizmetler', loadingDraft: false });
+    assert.equal(view.host.querySelector('.ers-structure-resolve'), null);
+    assert.equal(view.host.querySelector('button[data-ers-focus="ozel_1:kaldir"]').disabled, false);
+  } finally { view.unmount(); }
+});
+
 test('İşaret kartı uygulama içi hareket tercihini ve salt okunur geçişte odağı korur', async () => {
   const { ClaimIssueHover } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
   const issue = { kimlik: 'S1', durum: 'acik', bolum: 'riskler', metin: 'Açıklama.' };

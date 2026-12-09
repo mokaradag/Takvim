@@ -2149,9 +2149,10 @@ export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
     await kartGoruntusu(page, cikti, `${senaryo.ad}-kart`);
     const [istek, basliklar] = await Promise.all([page.waitForRequest(uretimIstegiMi), olusturVeBekle(page)]);
     const kararlar = istek.postDataJSON()?.yapilandirma?.yapi?.kaynak_esleme;
-    assert.deepEqual(kararlar?.map(({ bolumler, ...karar }) => ({
+    const kaynakKararlari = (eslemeler) => eslemeler?.map(({ bolumler, ...karar }) => ({
       ...karar, ...(bolumler ? { bolumler: [...bolumler].sort() } : {})
-    })).sort((a, b) => a.kaynak.localeCompare(b.kaynak)), [
+    })).sort((a, b) => a.kaynak.localeCompare(b.kaynak));
+    assert.deepEqual(kaynakKararlari(kararlar), [
       { kaynak: 'Y0', karar: 'ata', bolumler: ['one_cikan_gelismeler', 'ozel_1'] },
       { kaynak: 'Y1', karar: 'ata', bolumler: ['ozel_1'] },
       { kaynak: 'Y2', karar: 'haric' }
@@ -2191,7 +2192,7 @@ export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
       const [yeniden] = await Promise.all([page.waitForRequest(uretimIstegiMi), olusturVeBekle(page)]);
       const secim = yeniden.postDataJSON().yapilandirma;
       assert.equal(secim.istek.kapsam.tur, 'proje');
-      assert.equal(secim.yapi.kaynak_esleme.find(({ kaynak }) => kaynak === 'Y2').karar, 'haric');
+      assert.deepEqual(kaynakKararlari(secim.yapi.kaynak_esleme), kaynakKararlari(kararlar));
     } finally {
       devam.resolve();
       await page.unroute(taslakYolu, geciktir);
@@ -2254,6 +2255,11 @@ export async function raporYapisiIstegeBagliKapatma(page, { url, senaryo }) {
     const gelismis = page.locator('#ers-advanced-panel').getByRole('switch', { name: /Riskler/u });
     assert.equal(await gelismis.isDisabled(), true, 'Kaynak atanmış bölüm gelişmiş seçeneklerden kapatılamamalı.');
     await page.locator('#ers-advanced-panel').getByText(/Bu bölüme kaynak atanmış/u).waitFor();
+    await anahtar.click();
+    await panel.getByRole('radio', { name: 'Otomatik yerleştir' }).check();
+    await panel.getByRole('button', { name: 'Uygula ve bölümü kapat' }).click();
+    assert.equal(await anahtar.getAttribute('aria-checked'), 'false');
+    assert.equal(await kart.getByRole('combobox', { name: /^sentetik-rapor-chromium\.pdf.* yerleşimi$/u }).inputValue(), 'otomatik');
     await yapiKartiSigiyor(page, senaryo.ad);
   }, { kaynaklar: true });
 }
@@ -2328,6 +2334,18 @@ export async function raporYapisiGecersizBaslik(page, { url, cikti, senaryo }) {
     await ozel.press('ControlOrMeta+z');
     assert.equal(await ozel.inputValue(), 'Santiye işleri');
     assert.deepEqual(await ozel.evaluate((input) => [input.selectionStart, input.selectionEnd]), [1, 1]);
+    await ozel.fill('Santiye, Santiye');
+    for (const imlec of [1, 10]) {
+      await ozel.evaluate((input, offset) => input.setSelectionRange(offset, offset), imlec);
+      await ozel.press('ControlOrMeta+v');
+    }
+    assert.equal(await ozel.inputValue(), 'Şantiye, Şantiye');
+    await ozel.press('ControlOrMeta+z');
+    await ozel.press('ControlOrMeta+z');
+    assert.equal(await ozel.inputValue(), 'Santiye, Santiye');
+    assert.deepEqual(await ozel.evaluate((input) => [input.selectionStart, input.selectionEnd]), [1, 1]);
+    await ozel.press('a');
+    assert.equal(await ozel.inputValue(), 'Saantiye, Santiye');
     const uzunBaslik = 'x'.repeat(99);
     await ozel.fill(uzunBaslik);
     await ozel.press('End');
@@ -2648,6 +2666,7 @@ export async function raporYapisiGeriyeUyum(page, { url, cikti, senaryo }) {
 
 /** S14 · Program ve portföy odaklı yaklaşım ve tablet görünümü; onay ve Word. */
 export async function raporYapisiPortfoy(page, { url, cikti, senaryo }) {
+  const { REPORT_BENCH_PROJECTS } = await import('../test/helpers/executiveReportBenchmarkSeed.mjs');
   await raporStudyosuTamAkis(page, url, async () => {
     await page.getByRole('combobox', { name: 'Yetkili kapsam', exact: true }).selectOption('projeler');
     for (const proje of ['Kuzey', 'Meltem']) {
@@ -2657,7 +2676,10 @@ export async function raporYapisiPortfoy(page, { url, cikti, senaryo }) {
     assert.equal(await page.getByRole('list', { name: 'Seçili projeler' }).getByRole('listitem').count(), 2);
     await yaklasimSec(page, 'Program ve portföy odaklı');
     await yapiKartiSigiyor(page, senaryo.ad);
-    const basliklar = await olusturVeBekle(page);
+    const [istek, basliklar] = await Promise.all([page.waitForRequest(uretimIstegiMi), olusturVeBekle(page)]);
+    const { tur, kimlikler } = istek.postDataJSON().yapilandirma.istek.kapsam;
+    assert.equal(tur, 'projeler');
+    assert.deepEqual([...kimlikler].sort(), [REPORT_BENCH_PROJECTS.KUZEY, REPORT_BENCH_PROJECTS.MELTEM].sort());
     assert.ok(basliklar.some((metin) => metin.includes('Program ve Portföy Performansı')), `Portföy başlığı tuvalde olmalı: ${basliklar.join(' | ')}`);
     await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar);
   });
@@ -2785,7 +2807,12 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     const kagit = page.locator('.ers-paper');
     await kagit.locator('.ers-claim-issues.has-open').first().waitFor();
     assert.equal(await kagit.locator('.ers-claim-issue').count(), 4, 'Dört kayıt işaretlenmeli (üçü bölümde, biri belgenin genelinde).');
-    assert.equal(await kagit.locator('.ers-claim-phrase.is-acik').count(), 3, 'Bölüme bağlanan üç ifadenin altı çizilmeli.');
+    const ifadeler = kagit.locator('.ers-claim-phrase.is-acik');
+    assert.equal(await ifadeler.count(), 3, 'Bölüme bağlanan üç ifade işaretlenmeli.');
+    assert.ok(await ifadeler.evaluateAll((nodes) => nodes.every((node) => {
+      const style = getComputedStyle(node);
+      return style.textDecorationLine.includes('underline') && style.textDecorationStyle === 'wavy';
+    })), 'Her açık ifadenin görünür dalgalı alt çizgisi olmalı.');
     assert.ok(await page.locator('.ers-outline .ers-flag.is-issue').count() >= 1, 'Anahat işaretli bölümü göstermeli.');
 
     // Üzerine gelince kart açılır; Esc kapatır.

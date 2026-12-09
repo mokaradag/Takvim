@@ -1181,7 +1181,7 @@ test('Word bölüm sırası sayfa geçişini başlıkla taşır ve ters düşen 
     const heading = all(exported, 'w:p').find((node) => /Faaliyetleri ve İlerleme|Faaliyetler ve İlerleme/u.test(text(node)));
     assert.equal(attr(all(heading.previousElementSibling, 'w:br')[0], 'w:type'), 'page');
     const properties = wordElement('pPr');
-    const settings = wordElement('sectPr');
+    const settings = doc.createElementNS(faaliyetler.namespaceURI, 'q:sectPr');
     const columns = wordElement('cols');
     columns.setAttributeNS(faaliyetler.namespaceURI, 'w:num', '2');
     settings.append(columns);
@@ -1285,6 +1285,59 @@ test('Word onayı, görünmeyen veya çoğaltılan yer işareti uçlarını çı
       }
     });
   }
+});
+
+test('Word alt başlığı korur, İçindekiler alanlarını ve görünür yer işaretlerini XML üzerinden doğrular', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const assets = await loadStudioAssets();
+  const part = 'word/document.xml';
+  const entries = readZipEntries(assets.template);
+  const doc = parseDocxXml(entries.get(part).toString('utf8'), part);
+  const text = (node) => all(node, 'w:t').map(({ textContent }) => textContent).join('');
+  const paragraphs = all(doc, 'w:p');
+  const heading = paragraphs.find((node) => text(node) === 'Dönemin Öne Çıkan Gelişmeleri');
+  const word = heading.namespaceURI;
+  const element = (name, attributes = {}) => {
+    const node = doc.createElementNS(word, 'w:' + name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttributeNS(word, 'w:' + key, value);
+    return node;
+  };
+  const simple = element('fldSimple', { instr: ' TOC \\o "1-3" ' });
+  simple.setAttributeNS(word, 'fmt:dirty', 'false');
+  heading.append(simple);
+  const begin = element('fldChar', { fldCharType: 'begin', dirty: 'false' });
+  const instruction = (value) => {
+    const node = element('instrText');
+    node.textContent = value;
+    return node;
+  };
+  for (const content of [begin, instruction(' T'), instruction('OC \\o "1-3" '), element('fldChar', { fldCharType: 'end' })]) {
+    const run = element('r');
+    run.append(content);
+    heading.append(run);
+  }
+  paragraphs.find((node) => text(node).includes('{{SEKIL_1_BASLIGI}}')).append(element('bookmarkStart', { name: 'Basliklar', id: '81' }));
+  paragraphs.find((node) => text(node).includes('{{TABLO_1_BASLIGI}}')).append(element('bookmarkEnd', { id: '81' }));
+  entries.set(part, Buffer.from(serializeDocxXml(doc).replace(/w:instr=" TOC/u, 'w:instr=" T&#79;C').replace('fmt:dirty="false"', 'fmt:dirty = "false"')));
+  const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+  const adjusted = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+  const sections = canonical();
+  [sections[1], sections[2]] = [sections[2], sections[1]];
+  await withSourceStack({}, async ({ deps }) => {
+    const context = { ...deps, loadAssets: async () => adjusted };
+    const config = { ...configWith({ kip: 'ozel', bolumler: sections }, {
+      kapsam: SCOPES.projeler, sunum: { gorseller: 'duzyazi_agirlikli' }
+    }), kunye: { alt_baslik: 'Kurumsal Değerlendirme Alt Başlığı' } };
+    const exported = await exportDocument(context, await generate(context, config));
+    const result = parseDocxXml(exported.xml, part);
+    assert.ok(all(result, 'w:p').some((node) => text(node) === config.kunye.alt_baslik));
+    const fields = [...all(result, 'w:fldSimple'), ...all(result, 'w:fldChar')].filter((node) => attr(node, 'w:dirty') !== null);
+    assert.equal(fields.length, 2);
+    assert.ok(fields.every((node) => attr(node, 'w:dirty') === 'true'));
+    assert.doesNotMatch(exported.xml, /w:id="81"/u);
+    await assert.rejects(generate(context, { ...config, sunum: { ...config.sunum, gorseller: 'temel' } }), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+  });
 });
 
 test('Ekleri olmayan kurumsal şablon düz yazıyı ve özel bölümün tek dul satır ayarını üretir', async () => {

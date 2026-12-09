@@ -624,11 +624,16 @@ const visibleText = (xml) => unescapeXml([...xml.matchAll(WORD_TEXT)].map((match
 const SCOPE_TOTAL_LABEL = 'Kapsam Toplamı';
 
 // Şablon parçalarının doğrudan çocuklarını bulur, özgün XML'i yalnızca düzenlenen özelliklerde değiştirir.
-function wordChildren(xml, declaredNamespaces) {
-  const { parser } = templateParser('word_bicimi', false);
+function wordChildren(xml, declaredNamespaces, inheritedNamespaces) {
+  const { parser } = templateParser('word_bicimi', Boolean(inheritedNamespaces), inheritedNamespaces);
   const children = [];
   let depth = 0;
-  parser.on('opentag', ({ name, attributes }) => {
+  parser.on('opentag', (tag) => {
+    const { name, attributes } = inheritedNamespaces ? {
+      name: tag.uri === WORD_NS ? 'w:' + tag.local : tag.name,
+      attributes: Object.fromEntries(Object.values(tag.attributes).map(({ name, uri, local, value }) =>
+        [uri === WORD_NS ? 'w:' + local : name, value]))
+    } : tag;
     if (depth === 0 && declaredNamespaces) {
       for (const [attribute, value] of Object.entries(attributes)) {
         if (attribute === 'xmlns' || attribute.startsWith('xmlns:')) declaredNamespaces.set(attribute, value);
@@ -967,8 +972,8 @@ function numberingAllocator(stylesXml, numberingXml, documentRels, types) {
   };
 }
 
-function templateParser(reason, xmlns = true) {
-  const parser = new SaxesParser({ xmlns });
+function templateParser(reason, xmlns = true, additionalNamespaces) {
+  const parser = new SaxesParser({ xmlns, additionalNamespaces });
   const invalid = () => fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, reason);
   parser.on('error', invalid);
   parser.on('doctype', invalid);
@@ -1828,6 +1833,8 @@ function readTemplateLayout(documentXml, style) {
   const bodyEnd = documentXml.lastIndexOf('</w:body>');
   if (bodyStart < 8 || bodyEnd < bodyStart) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'govde');
   const blocks = topLevelBlocks(documentXml.slice(bodyStart, bodyEnd));
+  const documentNamespaces = new Map();
+  wordChildren(documentXml, documentNamespaces);
   const titleToSection = new Map(style.yapi.bolumler.filter((entry) => entry.baslik).map((entry) => [entry.baslik, entry.kimlik]));
   const grouped = [];
   for (const block of blocks) {
@@ -1864,16 +1871,17 @@ function readTemplateLayout(documentXml, style) {
   if (!figure || !figureCaption) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sekil_sablonu');
   numberCaption(tableCaption, 'Tablo', 1);
   numberCaption(figureCaption, 'Şekil', 1);
-  return { bodyStart, bodyEnd, grouped, tablePr, tableCaption };
+  return { bodyStart, bodyEnd, grouped, tablePr, tableCaption, documentNamespaces };
 }
 
-function structuredTemplateGroups(grouped) {
+function structuredTemplateGroups(grouped, documentNamespaces) {
+  const namespaces = Object.fromEntries([...documentNamespaces].map(([key, uri]) => [key.slice(6), uri]));
   const groups = new Map(grouped.map((group) => [group.id, { ...group, blocks: [...group.blocks] }]));
   let previous = null;
   for (const group of groups.values()) {
     if (group.heading && previous && previous.id !== 'kapak') {
       const block = previous.blocks.at(-1) ?? '';
-      if (isStandalonePageBreak(block)) {
+      if (isStandalonePageBreak(block, namespaces)) {
         group.beforeHeading = previous.blocks.pop();
       }
     }
@@ -1882,13 +1890,16 @@ function structuredTemplateGroups(grouped) {
   return groups;
 }
 
-function isStandalonePageBreak(block) {
+function isStandalonePageBreak(block, namespaces) {
   if (!/^<w:p[\s>]/u.test(block)) return false;
-  const children = wordChildren(block);
+  const declared = new Map();
+  wordChildren(block, declared);
+  const inherited = { ...namespaces, ...Object.fromEntries([...declared].map(([key, uri]) => [key.slice(6), uri])) };
+  const children = wordChildren(block, null, namespaces);
   if (!children.every(({ name }) => name === 'w:pPr' || name === 'w:r')) return false;
   const properties = children.find(({ name }) => name === 'w:pPr');
-  if (properties && wordChildren(elementXml(block, properties)).some(({ name }) => name === 'w:sectPr')) return false;
-  const contents = children.filter(({ name }) => name === 'w:r').flatMap((run) => wordChildren(elementXml(block, run)));
+  if (properties && wordChildren(elementXml(block, properties), null, inherited).some(({ name }) => name === 'w:sectPr')) return false;
+  const contents = children.filter(({ name }) => name === 'w:r').flatMap((run) => wordChildren(elementXml(block, run), null, inherited));
   const visible = contents.filter(({ name }) => name !== 'w:rPr' && name !== 'w:lastRenderedPageBreak');
   return visible.length > 0 && visible.every(({ name, attributes }) => name === 'w:br' && attributes['w:type'] === 'page');
 }
@@ -1909,19 +1920,19 @@ function templateBookmarkPositions(xml) {
 
 /** Başlık veya sıra değişince Word’ün İçindekiler alanını yeniden hesaplamasını ister. */
 function markContentsForRefresh(xml) {
-  if (!/\bTOC\b/u.test(xml)) return xml;
   const { parser } = templateParser('icindekiler');
   const fields = [];
   const positions = [];
   let readingInstruction = false;
   const contents = (instruction) => /^\s*TOC(?:\s|$)/iu.test(instruction);
-  parser.on('opentag', ({ uri, local, attributes }) => {
+  parser.on('opentag', ({ uri, local, prefix, attributes }) => {
     if (uri !== WORD_NS) return;
-    const attribute = (name) => Object.values(attributes).find(({ uri: ns, local: key }) => ns === WORD_NS && key === name)?.value;
-    if (local === 'fldSimple' && contents(attribute('instr') ?? '')) positions.push(parser.position);
+    const attribute = (name) => Object.values(attributes).find(({ uri: ns, local: key }) => ns === WORD_NS && key === name);
+    const position = () => ({ end: parser.position, dirty: attribute('dirty')?.name, prefix: prefix || 'w' });
+    if (local === 'fldSimple' && contents(attribute('instr')?.value ?? '')) positions.push(position());
     if (local === 'fldChar') {
-      const type = attribute('fldCharType');
-      if (type === 'begin') fields.push({ position: parser.position, instruction: '', reading: true });
+      const type = attribute('fldCharType')?.value;
+      if (type === 'begin') fields.push({ position: position(), instruction: '', reading: true });
       if (type === 'separate' && fields.length) fields.at(-1).reading = false;
       if (type === 'end' && fields.length) {
         const field = fields.pop();
@@ -1938,12 +1949,13 @@ function markContentsForRefresh(xml) {
     if (uri === WORD_NS && local === 'instrText') readingInstruction = false;
   });
   parser.write(xml).close();
-  for (const end of positions.sort((a, b) => b - a)) {
+  for (const { end, dirty, prefix } of positions.sort((a, b) => b.end - a.end)) {
     const start = xml.lastIndexOf('<', end - 1);
     const tag = xml.slice(start, end);
-    const marked = /\sw:dirty=/u.test(tag)
-      ? tag.replace(/w:dirty=(?:"[^"]*"|'[^']*')/u, 'w:dirty="true"')
-      : tag.replace(/\s*\/?>$/u, (close) => ' w:dirty="true"' + close);
+    const marked = dirty
+      ? tag.replace(/(\s+)([^\s=]+)\s*=\s*(?:"[^"]*"|'[^']*')/gu,
+        (attribute, space, name) => name === dirty ? `${space}${name}="true"` : attribute)
+      : tag.replace(/\s*\/?>$/u, (close) => ` ${prefix}:dirty="true"` + close);
     xml = xml.slice(0, start) + marked + xml.slice(end);
   }
   return xml;
@@ -1964,24 +1976,30 @@ function structuredTemplateLayout(groups, grouped, xml, bodyStart) {
         const endpoint = bookmarks[bookmark++];
         if (endpoint.end > start && !Object.hasOwn(NARRATIVE_PLACEHOLDERS, slot)) retained.push(endpoint.value);
       }
-      if (retained.length) byBlock.set(block, retained);
+      if (retained.length) byBlock.set(block, { slot, endpoints: retained });
     }
   }
   return {
     sections: [...groups.keys()],
     bookmarks: Object.fromEntries([...groups].map(([id, group]) => [
-      id, [group.beforeHeading, group.heading, ...group.blocks].flatMap((block) => byBlock.get(block) ?? [])
+      id, [group.beforeHeading, group.heading, ...group.blocks].map((block) => byBlock.get(block)).filter(Boolean)
     ]))
   };
 }
 
 /** Yapılı belgenin seçilen bölüm sırası ve içeriği, doğrulanmış şablonla onaydan önce karşılaştırılır. */
-export function validateStructuredReportLayout(layout, narrativeIds, hasAppendix) {
+export function validateStructuredReportLayout(layout, narrativeIds, { ekler, sekil1, tablo1 } = {}) {
   if (!layout) return;
   if (!layout.sections.includes('bolum_ayarlari')) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_ayarlari');
-  if (hasAppendix && !layout.sections.includes('ekler')) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ekler');
-  const order = ['kapak', ...narrativeIds, 'kaynak_ve_yontem', ...(hasAppendix ? ['ekler'] : []), 'bolum_ayarlari'];
-  validateBookmarkOrder(order.flatMap((group) => layout.bookmarks[group] ?? []));
+  if (ekler && !layout.sections.includes('ekler')) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ekler');
+  if (sekil1 === undefined && tablo1 === undefined) return;
+  const omitted = new Set([...(sekil1 ? [] : ['SEKIL_1', 'SEKIL_1_BASLIGI']), ...(tablo1 ? [] : ['SATIR_PROJE', 'TABLO_1_BASLIGI'])]);
+  const order = ['kapak', ...narrativeIds, 'kaynak_ve_yontem', ...(ekler ? ['ekler'] : []), 'bolum_ayarlari'];
+  const blocks = order.flatMap((group) => layout.bookmarks[group] ?? []);
+  const retained = new Set(blocks.filter(({ slot }) => !omitted.has(slot)).flatMap(({ endpoints }) => endpoints.map(([, id]) => id)));
+  // İki ucu da görünmeyen yer işaretleri sırayı etkilemez. Tek ucu kalan işareti onayda işlenmiş gövde denetler.
+  validateBookmarkOrder(blocks.flatMap(({ slot, endpoints }) =>
+    omitted.has(slot) ? endpoints.filter(([, id]) => retained.has(id)) : endpoints));
 }
 
 function validateBookmarkOrder(bookmarks) {
@@ -2042,7 +2060,7 @@ export function validateExecutiveReportTemplate(template, style) {
   const header = readTemplateHeader(textPart);
   reserveDrawingIds(entries);
   const xml = textPart('word/document.xml');
-  const { grouped, bodyStart } = readTemplateLayout(xml, style);
+  const { grouped, bodyStart, documentNamespaces } = readTemplateLayout(xml, style);
   const coverBlocks = grouped.find(({ id }) => id === 'kapak')?.blocks ?? [];
   const firstCover = coverMedia.values().next().value;
   if (!firstCover || !coverBlocks.some((block) => !placeholdersOf(block).length && replaceCoverBackground(block, coverMedia, firstCover))) {
@@ -2075,7 +2093,7 @@ export function validateExecutiveReportTemplate(template, style) {
   const maxLists = RICH_TEXT_LIMITS.maxSections * Math.ceil(RICH_TEXT_LIMITS.maxBlocksPerSection / 2);
   numberingAllocator(stylesXml, textPart(NUMBERING_PART), documentRels, types).requireCapacity(maxLists);
   for (const variant of Object.values(style.gorseller.kapak_varyantlari)) applyCoverStyleColours(stylesXml, variant, style);
-  const templateLayout = structuredTemplateLayout(structuredTemplateGroups(grouped), grouped, xml, bodyStart);
+  const templateLayout = structuredTemplateLayout(structuredTemplateGroups(grouped, documentNamespaces), grouped, xml, bodyStart);
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header), templateLayout };
 }
 
@@ -2148,7 +2166,7 @@ function renderReportDocx({ template, style, evidencePackage, plan, draft, kunye
 
   // ---- gövde
   const documentXml = textPart('word/document.xml');
-  const { bodyStart, bodyEnd, grouped, tablePr, tableCaption } = readTemplateLayout(documentXml, style);
+  const { bodyStart, bodyEnd, grouped, tablePr, tableCaption, documentNamespaces } = readTemplateLayout(documentXml, style);
   const planById = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
   let tableNumber = 0;
   let figureNumber = 0;
@@ -2166,16 +2184,13 @@ function renderReportDocx({ template, style, evidencePackage, plan, draft, kunye
   // 4I-E2: yapı seçildiyse anlatı plan sırasıyla yazılır. Özel bölüm başlığı, kurumsal Heading1 stilinden numara alır.
   const narrativeIds = new Set(Object.values(NARRATIVE_PLACEHOLDERS));
   let sequence = grouped;
-  const documentNamespaces = new Map();
   if (plan.yapi) {
-    const byId = structuredTemplateGroups(grouped);
+    const byId = structuredTemplateGroups(grouped, documentNamespaces);
     const closing = byId.get('genel_sonuc');
     const hasCustom = plan.bolumler.some((section) => REPORT_CUSTOM_SECTION_ID.test(section.kimlik));
     const customBody = hasCustom ? closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC') : null;
     if (hasCustom && !customBody) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
-    wordChildren(documentXml, documentNamespaces);
-    validateStructuredReportLayout(structuredTemplateLayout(byId, grouped, documentXml, bodyStart),
-      plan.bolumler.filter(({ kimlik }) => written.has(kimlik)).map(({ kimlik }) => kimlik), hasAppendix);
+    validateStructuredReportLayout({ sections: [...byId.keys()] }, [], { ekler: hasAppendix });
     const customHeadingProperties = hasCustom ? customSectionParagraphProperties(closing.heading, documentNamespaces) : '';
     const customBodyParagraph = hasCustom ? `<w:p>${customSectionParagraphProperties(customBody, documentNamespaces)}${textRun('{{GENEL_SONUC}}')}</w:p>` : null;
     const middle = plan.bolumler.map((section) => (REPORT_CUSTOM_SECTION_ID.test(section.kimlik)

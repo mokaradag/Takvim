@@ -217,9 +217,10 @@ test('Yapılandır ve İncele adımları zengin metin düzenleyicisini yüklemez
     if (visited.has(file)) continue;
     visited.add(file);
     for (const { dynamic, specifier, target } of importsOf(path.join(ROOT, file))) {
-      if (dynamic) continue;
+      if (file === studio && dynamic && target === workspace) continue;
       assert.equal(specifier.startsWith('prosemirror-'), false, `${file} düzenleyiciyi erken yüklememeli.`);
-      assert.notEqual(target, workspace, `${file} düzenleme çalışma alanını statik olarak yüklememeli.`);
+      assert.notEqual(target, editor, `${file} düzenleyici modülünü erken yüklememeli.`);
+      assert.notEqual(target, workspace, `${file} düzenleme çalışma alanını yalnızca ayrılmış yükleyiciyle açmalı.`);
       if (target?.startsWith('src/') && /\.m?jsx?$/u.test(target)) pending.push(target);
     }
   }
