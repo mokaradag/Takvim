@@ -251,9 +251,14 @@ export function reportClaimStartsInside(before, needle) {
 }
 
 export function reportClaimEndsInside(needle, after) {
-  return splitsReportClaimNumber(needle, after)
-    || (/\p{Nd}$/u.test(needle) && /^\/\p{Nd}/u.test(after))
-    || (/\p{Nd} ?\p{L}[\p{L}\p{M}²³]*(?:\/[\p{L}\p{M}²³]+)*$/u.test(needle) && /^(?:²|³|\/[\p{L}])/u.test(after));
+  if (splitsReportClaimNumber(needle, after) || (/\p{Nd}$/u.test(needle) && /^\/\p{Nd}/u.test(after))) return true;
+  if (!/^(?:²|³|\/\p{L})/u.test(after)) return false;
+  const characters = Array.from(needle);
+  let index = characters.length - 1;
+  while (index >= 0 && /[\p{L}\p{M}²³/]/u.test(characters[index])) index -= 1;
+  if (!/\p{L}/u.test(characters[index + 1] ?? '')) return false;
+  if (characters[index] === ' ') index -= 1;
+  return /\p{Nd}/u.test(characters[index] ?? '');
 }
 
 /** Blok metnini (biçimsiz) döndürür. */

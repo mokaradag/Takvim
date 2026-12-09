@@ -687,6 +687,21 @@ function claimBoundaries(text, quote) {
   return { edges: edges.has(3) ? new Set([3]) : edges };
 }
 
+function numericClaimPrefix(text, offset) {
+  const characters = Array.from(text.slice(0, offset));
+  let start = characters.length;
+  while (start > 0) {
+    const character = characters[start - 1];
+    if (/\p{Nd}/u.test(character) || ('.,/'.includes(character) && /\p{Nd}/u.test(characters[start - 2] ?? ''))) {
+      start -= 1;
+      continue;
+    }
+    if ('-%‰'.includes(character)) start -= 1;
+    break;
+  }
+  return characters.slice(start).join('');
+}
+
 // Her paragraf sınırı bir boşluğun yerini alabilir veya bir sözcüğün ortasına gelebilir.
 function claimBlockMatches(blocks, needle, { complete = false, edges = null, countOccurrences = false } = {}) {
   if (!needle) return [];
@@ -850,7 +865,7 @@ function matchClaimParagraph({ original, current, currentNumbered, paragraphText
   let boundaries = claimBoundaries(text, quote);
   if (!boundaries.edges.size && /^\p{Nd}/u.test(quote)) {
     const offset = text.indexOf(quote);
-    const prefix = offset > 0 && text.slice(0, offset).match(/[-%‰]?\p{Nd}+(?:[.,/]\p{Nd}+)*[.,/]?$|[-%‰]$/u)?.[0];
+    const prefix = offset > 0 && numericClaimPrefix(text, offset);
     if (prefix) {
       quote = prefix + quote;
       boundaries = claimBoundaries(text, quote);
