@@ -560,11 +560,11 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const editedCount = draft.bolumler.filter(({ kimlik }) => isEdited(kimlik)).length;
   const savedApproval = draft.durum === 'onaylandi' && documentSaved;
 
-  // İşaretin canlı düzenleyicideki hedefi kullanılır; konumu belirsizse bölüme gidilir.
+  // İşaretin canlı düzenleyicideki hedefi kullanılır. Hedef yoksa odak ve görünüm yerinde kalır; liste durumu bildirir.
   const showIssue = (issue, trigger) => {
-    if (!claimIssueSection(issue)) return;
+    if (!claimIssueSection(issue)) return false;
     selectSection(claimIssueSection(issue));
-    if (!issueCardRef.current?.reveal(issue.kimlik, { trigger })) scrollToSection(claimIssueSection(issue));
+    return Boolean(issueCardRef.current?.reveal(issue.kimlik, { trigger }));
   };
   // Karttaki “Bölüm kanıtları”: bölümü etkinleştirir ve bağlamsal paneli kanıt sekmesinde açar.
   const showIssueEvidence = (issue) => {
@@ -746,7 +746,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
             <ClaimIssueList issues={issuesBySection.get(section.kimlik) ?? NO_ISSUES} label={meta?.baslik ?? 'Bölüm'} readOnly={readOnly || !onKeepIssue} saved={documentSaved}
               onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} onShow={showIssue} />
             <SectionEditor section={section} documentEpoch={documentEpoch} label={`${meta?.baslik ?? 'Bölüm'} metni`} editable={!readOnly}
-              flags={claimIssueFlags(issuesBySection.get(section.kimlik), savedSections.get(section.kimlik))}
+              flags={claimIssueFlags(issuesBySection.get(section.kimlik))}
               onBlocks={(blocks) => emitSection(section.kimlik, { bloklar: blocks })}
               onView={(view) => {
                 if (view) { views.current.set(section.kimlik, view); updateSearchViews(); }
@@ -762,7 +762,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
             {section.bloklar.length === 0 && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz; kaydetmeden önce metin ekleyin.' : 'Boş isteğe bağlı bölüm belgeden başlığıyla birlikte kaldırılır.'}</p>}
             {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
             {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly}
-              flags={(issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => claimIssueHighlight(issue, section.one_cikan_tespit, savedSections.get(section.kimlik)?.one_cikan_tespit ?? null))}
+              flags={(issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => claimIssueHighlight(issue, section.one_cikan_tespit))}
               match={currentMatch?.highlight && currentMatch.sectionId === section.kimlik ? currentMatch : null}
               onUndo={!readOnly && highlightReplacement?.sectionId === section.kimlik && highlightReplacement.epoch === documentEpoch
                 && highlightReplacement.next === (section.one_cikan_tespit || null) ? undoHighlightReplacement : null}

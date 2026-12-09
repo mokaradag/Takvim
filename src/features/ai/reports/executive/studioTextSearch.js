@@ -1,4 +1,4 @@
-import { foldReportClaimText, foldReportClaimQuotePart, normalizeReportClaimQuote, reportClaimEndsInside, reportClaimQuoteParts, reportClaimStartsInside, reportClaimWordEdges, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
+import { foldReportClaimText, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
 
 export const foldText = foldReportClaimText;
 
@@ -15,29 +15,17 @@ function enclosingGraphemeRange(offsets) {
 
 const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
 
-function textSearchIndex(text, normalize, parts = [{ text, index: 0 }]) {
+function textSearchIndex(text, normalize) {
   let haystack = '';
   const offsets = new Map([[0, 0]]);
-  const segments = graphemes.segment(text)[Symbol.iterator]();
-  let next = segments.next();
-  for (const part of parts) {
-    const end = part.index + part.text.length;
-    const replaced = part.normalized !== undefined && part.normalized !== part.text;
-    if (replaced) haystack += part.normalized;
-    while (!next.done && next.value.index < end) {
-      const { segment, index } = next.value;
-      const segmentEnd = index + segment.length;
-      const raw = segment.slice(Math.max(0, part.index - index), end - index);
-      if (!replaced) haystack += part.normalized !== undefined ? raw : normalize(raw);
-      if (segmentEnd > end) break;
-      if (!replaced || segmentEnd === end) offsets.set(haystack.length, segmentEnd);
-      next = segments.next();
-    }
+  for (const { segment, index } of graphemes.segment(text)) {
+    haystack += normalize(segment);
+    offsets.set(haystack.length, index + segment.length);
   }
   return { haystack, offsets };
 }
 
-function indexedTextRanges({ haystack, offsets }, needle, limit, literal, overlap = false, allowMatch = () => true) {
+function indexedTextRanges({ haystack, offsets }, needle, limit, literal, overlap = false) {
   const matches = [];
   // Birebir alıntı bir grafemin parçasıysa tam grafemi göster ve düzenleme sınırını koru.
   const enclose = literal ? enclosingGraphemeRange(offsets) : null;
@@ -47,7 +35,7 @@ function indexedTextRanges({ haystack, offsets }, needle, limit, literal, overla
     const aligned = offsets.has(from) && offsets.has(to);
     const match = aligned ? { from: offsets.get(from), to: offsets.get(to) } : enclose?.(from, to);
     const previous = matches.at(-1);
-    if (match && allowMatch(haystack, from, to) && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
+    if (match && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
     from = haystack.indexOf(needle, !overlap && (aligned || literal) ? to : from + 1);
   }
   return matches;
@@ -62,76 +50,75 @@ export function findTextMatches(text, query) {
   return findTextRanges(text, foldText(String(query ?? '')), RICH_TEXT_LIMITS.maxDocumentChars + 1, foldText);
 }
 
-/**
- * Aynı metindeki alıntılar tek Unicode dizinini paylaşır; aralıklar özgün metnin UTF-16 konumundadır.
- */
-export function claimPhraseMatcher(text) {
-  let index;
-  return (quote) => {
-    if (typeof quote !== 'string' || !quote.trim()) return null;
-    index ??= textSearchIndex(text, foldReportClaimQuotePart, reportClaimQuoteParts(text));
-    const needle = normalizeReportClaimQuote(quote);
-    const ranges = (requireWordEdges) => indexedTextRanges(index, needle, 2, false, true, (haystack, from, to) => {
-      const before = haystack.slice(Math.max(0, from - 4), from);
-      const after = haystack.slice(to, to + 4);
-      return !reportClaimStartsInside(before, needle) && !reportClaimEndsInside(needle, after)
-        && (!requireWordEdges || reportClaimWordEdges(before, needle, after) === reportClaimWordEdges('', needle, ''));
-    });
-    const wholeWords = ranges(true);
-    const matches = wholeWords.length ? wholeWords : ranges(false);
-    return matches.length === 1 ? matches[0] : null;
+/** Alıntı aramasının Türkçe dizini; aynı metin için yeniden kullanılabilir. */
+export function claimTextIndex(text) {
+  return textSearchIndex(text, foldText);
+}
+
+/** Bir çağrı boyunca aynı metnin dizinini bir kez kuran varsayılan dizinleyici. */
+function memoizedIndexer() {
+  const indexes = new Map();
+  return (text) => {
+    if (!indexes.has(text)) indexes.set(text, claimTextIndex(text));
+    return indexes.get(text);
   };
 }
 
-export function claimPhraseRange(text, quote) {
-  return claimPhraseMatcher(String(text ?? ''))(quote);
+function claimPhraseRanges(text, quote, indexOf) {
+  const needle = typeof quote === 'string' ? foldText(quote.trim()) : '';
+  return needle ? indexedTextRanges(indexOf(String(text ?? '')), needle, 2, false, true) : [];
 }
 
 /**
- * İşaretleri bloklara dağıtır. Aynı metinli kayıtlar kaydedilmiş tekrar sıralarını, tekil kayıtlar metnin yeni
- * konumunu izler. Tekrar sayısı değişmişse eşleme bir sonraki kayda kadar belirsizdir.
+ * Alıntının metindeki tek ve kesin konumu (yalnızca görsel yardımcı). Alıntı bulunmuyorsa ya da birden çok kez
+ * geçiyorsa `null` döner; konum tahmin edilmez.
+ */
+export function claimPhraseRange(text, quote, indexOf = memoizedIndexer()) {
+  const matches = claimPhraseRanges(text, quote, indexOf);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function claimFlagBlock(texts, flag, indexOf) {
+  const quoteBlocks = texts.flatMap((text, index) => (text === null ? [] : claimPhraseRanges(text, flag.alinti, indexOf).map(() => index)));
+  if (quoteBlocks.length === 1) return quoteBlocks[0];
+  const original = typeof flag.metin === 'string' ? flag.metin.normalize('NFC') : '';
+  const sameText = original ? texts.flatMap((text, index) => (text === original ? [index] : [])) : [];
+  return sameText.length === 1 ? sameText[0] : -1;
+}
+
+/**
+ * İşaretleri bloklara dağıtır (yalnızca görsel yardımcı; onay kapısını etkilemez). Alıntı bütün bloklarda tek bir kez
+ * geçiyorsa işaret o bloğa, değilse özgün paragraf metniyle birebir aynı tek bloğa bağlanır. Bulunamayan ya da
+ * belirsiz işaret metinde gösterilmez ve işaret listesinde açık kalır.
  *
  * @param {(string|null)[]} texts - Blokların NFC düz metni, belge sırasıyla (`null`: işaretlenmez).
- * @param {{ metin: string, paragraf?: number|string|null }[]} flags - İşaretler.
+ * @param {{ kimlik: string, metin?: string|null, alinti?: string|null }[]} flags - İşaretler.
+ * @param {function(string): object} [indexOf] - Metnin arama dizini (düzenleyici çizimler arasında yeniden kullanır).
  * @returns {Map<number, object[]>} Blok sırası → o bloğun işaretleri (verilen sırayla).
  */
-export function claimFlagsByBlock(texts, flags) {
+export function claimFlagsByBlock(texts, flags, indexOf = memoizedIndexer()) {
   const byBlock = new Map();
   for (const flag of flags ?? []) {
-    const text = String(flag.metin ?? '').normalize('NFC');
-    if (!text) continue;
-    const preferred = flag.paragraf - 1;
-    const first = texts.indexOf(text);
-    if (first < 0) continue;
-    let index = -1;
-    if (flag.tekrarSayisi > 1) {
-      const matches = texts.flatMap((value, position) => value === text ? [position] : []);
-      if (matches.length === flag.tekrarSayisi) index = matches[flag.tekrarSirasi] ?? -1;
-    } else if (!(flag.tekrarSayisi === 1 && texts.lastIndexOf(text) !== first)) {
-      if (texts[preferred] === text) index = preferred;
-      else if (texts.lastIndexOf(text) === first) index = first;
-    }
-    if (index < 0) continue;
-    const group = byBlock.get(index) ?? [];
-    if (!group.some(({ kimlik }) => kimlik === flag.kimlik)) byBlock.set(index, [...group, flag]);
+    const index = claimFlagBlock(texts, flag, indexOf);
+    if (index >= 0) byBlock.set(index, [...(byBlock.get(index) ?? []), flag]);
   }
   return byBlock;
 }
 
 /**
- * Bir bloğun işaret yerleşimi. Alıntısı bulunan her kayıt kendi ifadesini işaretler; bulunamayanların ilki paragrafın
- * kendisine, sonrakiler bütün metni kapsayan aralığa bağlanır. Böylece her kaydın ayrı bir hedefi olur.
+ * Bir bloğun işaret yerleşimi. Alıntısı blokta tek ve kesin bulunan kayıt kendi ifadesini işaretler; bulunamayanların
+ * ilki paragrafın kendisine, sonrakiler bütün metni kapsayan aralığa bağlanır. Böylece her kaydın ayrı bir hedefi olur.
  *
  * @param {string} text - Bloğun görünen düz metni.
  * @param {object[]} flags - Bloğa düşen işaretler (en az bir).
- * @param {function(string): object|null} matchPhrase - Bloğun alıntı eşleyicisi.
+ * @param {function(string): object} [indexOf] - Metnin arama dizini.
  * @returns {{ durum: string, whole: object|null, ranges: { flag: object, from: number, to: number }[] }}
  */
-export function claimFlagLayout(text, flags, matchPhrase = claimPhraseMatcher(text)) {
+export function claimFlagLayout(text, flags, indexOf = memoizedIndexer()) {
   const ranges = [];
   let whole = null;
   for (const flag of flags) {
-    const range = matchPhrase(flag.alinti);
+    const range = claimPhraseRange(text, flag.alinti, indexOf);
     if (range) ranges.push({ flag, ...range });
     else if (whole) ranges.push({ flag, from: 0, to: text.length });
     else whole = flag;

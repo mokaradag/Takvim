@@ -1874,34 +1874,60 @@ function readTemplateLayout(documentXml, style) {
   return { bodyStart, bodyEnd, grouped, tablePr, tableCaption, documentNamespaces };
 }
 
-function structuredTemplateGroups(grouped, documentNamespaces) {
-  const namespaces = Object.fromEntries([...documentNamespaces].map(([key, uri]) => [key.slice(6), uri]));
+function structuredTemplateGroups(grouped, xml, bodyStart) {
+  const breaks = standalonePageBreakEnds(xml);
   const groups = new Map(grouped.map((group) => [group.id, { ...group, blocks: [...group.blocks] }]));
   let previous = null;
+  let previousEnd = -1;
+  let cursor = bodyStart;
   for (const group of groups.values()) {
-    if (group.heading && previous && previous.id !== 'kapak') {
-      const block = previous.blocks.at(-1) ?? '';
-      if (isStandalonePageBreak(block, namespaces)) {
-        group.beforeHeading = previous.blocks.pop();
-      }
+    if (group.heading && previous && previous.id !== 'kapak' && breaks.has(previousEnd)) {
+      group.beforeHeading = previous.blocks.pop();
+    }
+    for (const block of group.heading ? [group.heading, ...group.blocks] : group.blocks) {
+      cursor = xml.indexOf(block, cursor) + block.length;
     }
     previous = group;
+    previousEnd = cursor;
   }
   return groups;
 }
 
-function isStandalonePageBreak(block, namespaces) {
-  if (!/^<w:p[\s>]/u.test(block)) return false;
-  const declared = new Map();
-  wordChildren(block, declared);
-  const inherited = { ...namespaces, ...Object.fromEntries([...declared].map(([key, uri]) => [key.slice(6), uri])) };
-  const children = wordChildren(block, null, namespaces);
-  if (!children.every(({ name }) => name === 'w:pPr' || name === 'w:r')) return false;
-  const properties = children.find(({ name }) => name === 'w:pPr');
-  if (properties && wordChildren(elementXml(block, properties), null, inherited).some(({ name }) => name === 'w:sectPr')) return false;
-  const contents = children.filter(({ name }) => name === 'w:r').flatMap((run) => wordChildren(elementXml(block, run), null, inherited));
-  const visible = contents.filter(({ name }) => name !== 'w:rPr' && name !== 'w:lastRenderedPageBreak');
-  return visible.length > 0 && visible.every(({ name, attributes }) => name === 'w:br' && attributes['w:type'] === 'page');
+/**
+ * Yalnız sayfa sonu taşıyan paragrafların bitiş konumları. Belge bütünüyle taranır; böylece içerik denetimi gibi bir
+ * kapsayıcının bildirdiği önekler de özgün kapsamında çözülür ve kökte bildirilen önekler kabul edilmeye devam eder.
+ */
+function standalonePageBreakEnds(xml) {
+  const ends = new Set();
+  const { parser } = templateParser('word_bicimi');
+  const path = [];
+  let paragraph = null;
+  parser.on('opentag', ({ uri, local, attributes }) => {
+    const word = uri === WORD_NS;
+    const relative = paragraph ? path.length + 1 - paragraph.depth : 0;
+    const parent = path.at(-1);
+    path.push(word ? local : null);
+    if (!paragraph) {
+      if (word && local === 'p') paragraph = { depth: path.length, valid: true, visible: 0 };
+      return;
+    }
+    if (relative === 1 && !(word && (local === 'pPr' || local === 'r'))) paragraph.valid = false;
+    if (relative === 2 && parent === 'pPr' && word && local === 'sectPr') paragraph.valid = false;
+    if (relative === 2 && parent === 'r' && !(word && (local === 'rPr' || local === 'lastRenderedPageBreak'))) {
+      paragraph.visible += 1;
+      const type = Object.values(attributes).find((attribute) => attribute.uri === WORD_NS && attribute.local === 'type')?.value;
+      if (!(word && local === 'br' && type === 'page')) paragraph.valid = false;
+    }
+  });
+  parser.on('closetag', () => {
+    if (paragraph && path.length === paragraph.depth) {
+      if (paragraph.valid && paragraph.visible > 0) ends.add(parser.position);
+      paragraph = null;
+    }
+    path.pop();
+  });
+  parser.write(xml).close();
+  return ends;
 }
 
 function templateBookmarkPositions(xml) {
@@ -1961,17 +1987,25 @@ function markContentsForRefresh(xml) {
   return xml;
 }
 
+/** Proje tablosundan hemen sonra gelen biçimsiz boş paragraf; tablo yazılmadığında tabloyla birlikte çıkar. */
+function isProjectTableSpacer(block) {
+  return block.startsWith('<w:p') && !placeholdersOf(block).length && styleOf(block) === null && !/<w:r(?=[\s>/])/u.test(block);
+}
+
 function structuredTemplateLayout(groups, grouped, xml, bodyStart) {
   const bookmarks = templateBookmarkPositions(xml);
   const byBlock = new Map();
   let cursor = bodyStart;
   let bookmark = 0;
   for (const { heading, blocks } of grouped) {
+    let previousSlot = null;
     for (const block of heading ? [heading, ...blocks] : blocks) {
       const start = xml.indexOf(block, cursor);
       cursor = start + block.length;
       const retained = [];
-      const slot = placeholdersOf(block)[0];
+      // Word yazıcısı tabloyu atladığında ardındaki boşluk paragrafını da atlar; ön denetim aynı bloğu tabloya sayar.
+      const slot = previousSlot === 'SATIR_PROJE' && isProjectTableSpacer(block) ? 'SATIR_PROJE' : placeholdersOf(block)[0];
+      previousSlot = placeholdersOf(block)[0] ?? null;
       while (bookmarks[bookmark]?.end <= cursor) {
         const endpoint = bookmarks[bookmark++];
         if (endpoint.end > start && !Object.hasOwn(NARRATIVE_PLACEHOLDERS, slot)) retained.push(endpoint.value);
@@ -2093,7 +2127,7 @@ export function validateExecutiveReportTemplate(template, style) {
   const maxLists = RICH_TEXT_LIMITS.maxSections * Math.ceil(RICH_TEXT_LIMITS.maxBlocksPerSection / 2);
   numberingAllocator(stylesXml, textPart(NUMBERING_PART), documentRels, types).requireCapacity(maxLists);
   for (const variant of Object.values(style.gorseller.kapak_varyantlari)) applyCoverStyleColours(stylesXml, variant, style);
-  const templateLayout = structuredTemplateLayout(structuredTemplateGroups(grouped, documentNamespaces), grouped, xml, bodyStart);
+  const templateLayout = structuredTemplateLayout(structuredTemplateGroups(grouped, xml, bodyStart), grouped, xml, bodyStart);
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header), templateLayout };
 }
 
@@ -2185,7 +2219,7 @@ function renderReportDocx({ template, style, evidencePackage, plan, draft, kunye
   const narrativeIds = new Set(Object.values(NARRATIVE_PLACEHOLDERS));
   let sequence = grouped;
   if (plan.yapi) {
-    const byId = structuredTemplateGroups(grouped, documentNamespaces);
+    const byId = structuredTemplateGroups(grouped, documentXml, bodyStart);
     const closing = byId.get('genel_sonuc');
     const hasCustom = plan.bolumler.some((section) => REPORT_CUSTOM_SECTION_ID.test(section.kimlik));
     const customBody = hasCustom ? closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC') : null;
@@ -2222,8 +2256,7 @@ function renderReportDocx({ template, style, evidencePackage, plan, draft, kunye
     for (const block of group.blocks) {
       const names = placeholdersOf(block);
       const name = names[0];
-      const omitSpacer = droppedTable && !names.length && block.startsWith('<w:p')
-        && styleOf(block) === null && !/<w:r(?=[\s>/])/u.test(block);
+      const omitSpacer = droppedTable && isProjectTableSpacer(block);
       droppedTable = false;
       if (omitSpacer) continue;
       if (!names.length) {

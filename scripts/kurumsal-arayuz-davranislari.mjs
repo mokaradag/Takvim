@@ -2784,7 +2784,7 @@ async function isaretKartiAcik(page, ifade, ad) {
   assert.equal(await kart.getAttribute('role'), 'dialog', `${ad}: kart etkileşimli iletişim kutusu olmalı.`);
   assert.equal(await kart.getAttribute('aria-modal'), 'false', `${ad}: kart odağı hapsetmemeli.`);
   assert.match(await kart.locator('.rich-tip-head').textContent(), /Dayanağı doğrulanamayan ifade.*İşaret \d+ \/ 4/u);
-  assert.match(await kart.textContent(), /Modelin işaret ettiği ifade.*Ne yapabilirsiniz\?.*Word belgesine yazılmaz/u);
+  assert.match(await kart.textContent(), /Modelin işaret ettiği özgün ifade.*Ne yapabilirsiniz\?.*Word belgesine yazılmaz/u);
   await page.waitForFunction(() => document.querySelector('.ers-issue-card')?.style.visibility === 'visible');
   const [a, b, gorunum] = [await ifade.boundingBox(), await kart.boundingBox(), page.viewportSize()];
   assert.ok(a && b, `${ad}: işaretli ifade ve açıklama kartı görünür olmalı.`);
@@ -2797,8 +2797,9 @@ async function isaretKartiAcik(page, ifade, ad) {
 
 /**
  * S15 · Doğrulanamayan iddia kayıtları: taslak düşmez; ifade dalgalı çizgiyle işaretlenir, üzerine gelince açıklama
- * kartı açılır; işaretli ifadeyi düzenlemek kaydı kapatır; açık kayıt onayı engeller; “İnceledim, kalsın” kararıyla
- * onay ve indirme açılır; Word belgesi işaret izi taşımaz.
+ * kartı açılır; işaretli ifadeyi düzenlemek kaydı kapatmaz (yalnızca metin içi süsleme düşer ve liste bunu bildirir);
+ * açık kayıt onayı engeller; “İnceledim, kararımı verdim” kararıyla onay ve indirme açılır; karardan sonraki içerik
+ * değişikliği kararları geçersiz kılar; Word belgesi işaret izi taşımaz.
  */
 export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
   const ilkKorumaYanitsiz = senaryo.ilkKorumaYanitsiz === true;
@@ -2850,7 +2851,7 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
       assert.equal(await kagit.locator('.ers-claim-issue.is-acik').count(), 4, 'Dokunarak kapatma kararları değiştirmemeli.');
     }
 
-    // İşaretli ifadeyi düzenlemek kaydı kapatır: alt çizgi hemen kalkar, kayıt kaydedildikten sonra “Metin düzenlendi” olur.
+    // İşaretli ifadeyi düzenlemek kaydı kapatmaz: alt çizgi kalkar, kayıt kaydedildikten sonra da açık kalır.
     await page.mouse.move(0, 0);
     const duzenlenen = kagit.locator('.ers-claim-phrase.is-acik').filter({ hasText: 'yeni teslim tarihinin kesinleştiğini' });
     await duzenlenen.click();
@@ -2863,7 +2864,12 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     });
     await page.keyboard.insertText('yeni teslim tarihinin henüz kesinleşmediğini');
     await page.waitForFunction(() => document.querySelectorAll('.ers-paper .ers-claim-phrase.is-acik').length === 2, null, { timeout: 5000 });
-    await kagit.locator('.ers-claim-issue.is-duzenlendi').waitFor({ timeout: 15000 });
+    await page.locator('.ers-save.is-saved').first().waitFor({ timeout: 15000 });
+    assert.equal(await kagit.locator('.ers-claim-issue.is-acik').count(), 4, 'Metin düzenlemesi hiçbir işareti kapatmamalı.');
+    const bulunamayan = kagit.locator('.ers-claim-issue').filter({ hasText: 'yeni teslim tarihinin kesinleştiğini' });
+    await bulunamayan.getByRole('button', { name: /^Metinde göster — İşaret /u }).click();
+    await bulunamayan.getByText('Özgün ifade güncel metinde kesin olarak bulunamadı', { exact: false }).waitFor();
+    if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-bulunamayan.png` });
 
     // İncele: açık kayıt onayı engeller; kart incelemede de açılır.
     await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
@@ -2878,9 +2884,14 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     await page.locator('.ers-statement input[type="checkbox"]').check();
     const onay = page.getByRole('button', { name: 'Raporu onayla', exact: true });
     assert.equal(await onay.isDisabled(), true, 'Açık işaret varken onay düğmesi devre dışı olmalı.');
-    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '3 işaretli ifade için karar bekleniyor' }).waitFor();
-    await page.locator('.ers-review-item').filter({ has: page.locator('.ers-review-tag.is-issue') }).first().click();
+    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '4 işaretli ifade için karar bekleniyor' }).waitFor();
+    // Düzenlenen ifade güncel metinde bulunmaz ve satır içinde işaretlenmez; karar bekleyen ifadesi görünen bölüm seçilir.
+    const isaretliBolumler = page.locator('.ers-review-item').filter({ has: page.locator('.ers-review-tag.is-issue') });
     const incelemeIfadesi = page.locator('.ers-review-text .ers-claim-phrase.is-acik').first();
+    for (let sira = 0, adet = await isaretliBolumler.count(); sira < adet; sira++) {
+      await isaretliBolumler.nth(sira).click();
+      if (await incelemeIfadesi.count()) break;
+    }
     await incelemeIfadesi.hover();
     const kart = await isaretKartiAcik(page, incelemeIfadesi, `${senaryo.ad} inceleme`);
     if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-incele-engel.png` });
@@ -2905,22 +2916,33 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     const taslakYolu = `/executive/drafts/${sonTaslakKimligi.get(page)}`;
     const korumaOkumasi = ilkKorumaYanitsiz ? page.waitForResponse((yanit) => yanit.request().method() === 'GET'
       && new URL(yanit.url()).pathname.endsWith(taslakYolu)) : null;
-    const [okuma] = await Promise.all([korumaOkumasi, kart.getByRole('button', { name: 'İnceledim, kalsın' }).click()]);
+    const [okuma] = await Promise.all([korumaOkumasi, kart.getByRole('button', { name: 'İnceledim, kararımı verdim' }).click()]);
     if (ilkKorumaYanitsiz) assert.ok(okuma.ok(), 'Yanıtı kaybolan koruma kararı gerçek taslak okunarak doğrulanmalı.');
     await page.locator('.ers-review-text .ers-claim-phrase.is-korundu').first().waitFor();
-    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '2 işaretli ifade için karar bekleniyor' }).waitFor();
+    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '3 işaretli ifade için karar bekleniyor' }).waitFor();
     await page.mouse.move(0, 0);
 
     // Kalan kararlar Düzenle aşamasındaki listeden klavyeyle verilir.
     await page.getByRole('button', { name: /^3\. Düzenle/u }).click();
-    for (let kalan = 2; kalan > 0; kalan -= 1) {
-      const dugme = kagit.getByRole('button', { name: 'İnceledim, kalsın' }).first();
-      await dugme.focus();
-      await page.keyboard.press('Enter');
-      await page.waitForFunction((beklenen) => document.querySelectorAll('.ers-paper .ers-claim-issue.is-acik').length === beklenen, kalan - 1);
-    }
+    const kararVer = async (kalan) => {
+      for (; kalan > 0; kalan -= 1) {
+        const dugme = kagit.getByRole('button', { name: /^İnceledim, kararımı verdim — İşaret /u }).first();
+        await dugme.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction((beklenen) => document.querySelectorAll('.ers-paper .ers-claim-issue.is-acik').length === beklenen, kalan - 1);
+        assert.equal(await page.evaluate(() => document.activeElement?.closest('.ers-paper') !== null), true, 'Karar odağı belgeden çıkarmamalı.');
+      }
+    };
+    await kararVer(3);
     assert.equal(await kagit.locator('.ers-claim-issues.has-open').count(), 0, 'Bütün işaretler için karar verilmeli.');
     if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-kararlar.png` });
+    // Karardan sonraki gerçek içerik değişikliği bütün kararları geçersiz kılar (sözleşmenin bilinçli tutucu ödünleşimi).
+    const ilkParagraf = kagit.locator('.ProseMirror p').first();
+    await ilkParagraf.click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' Ek not.');
+    await page.waitForFunction(() => document.querySelectorAll('.ers-paper .ers-claim-issue.is-acik').length === 4, null, { timeout: 15000 });
+    await kararVer(4);
 
     const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar);
     const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');

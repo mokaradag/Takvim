@@ -1081,8 +1081,33 @@ test('özette otomatik bir kaynak olsa da risk yönergesi yalnız izinli ek kayn
   assert.deepEqual(summary.ek_kaynaklar, ['Y1']);
   const rule = summary.zorunlu_aciklamalar.find(({ kimlik }) => kimlik === 'risk_odagi_risk_yok').yonerge;
   assert.match(rule, /yalnızca bu bölümde izin verilen ek kaynakların bildirdiği riskleri/u);
-  assert.match(rule, /Çelişen bildirimleri burada tek başına aktarma.*ortak izinli bölümde ele al/u);
+  assert.match(rule, /ortak izinli bölüm varsa karşılaştırmayı orada yap; ortak izinli bölüm yoksa bu bölümdeki bildirimi kendi göndergesiyle ver/u);
+  assert.doesNotMatch(rule, /tek başına aktarma/u);
   assert.ok(writerPlan.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').ek_kaynaklar.includes('Y0'));
+});
+
+test('ortak izinli bölüm yoksa risk yönergesi ile kaynak çelişkisi kuralı aynı ayrı anlatım yolunu ister', () => {
+  const pkg = pkgOf('S28');
+  pkg.istek.odak = 'riskler';
+  const yapi = {
+    kip: 'ozel',
+    kaynak_esleme: [
+      { kaynak: 'Y0', karar: 'ata', bolumler: ['yonetici_degerlendirmesi'] },
+      { kaynak: 'Y1', karar: 'ata', bolumler: ['faaliyetler'] }
+    ]
+  };
+  const writerPlan = plan.buildReportSectionPlan(pkg, style, { yapi, kaynakKimlikleri: ['Y0', 'Y1'] });
+  const sections = new Map(writerPlan.bolumler.map((section) => [section.kimlik, section.ek_kaynaklar]));
+  assert.deepEqual(sections.get('yonetici_degerlendirmesi'), ['Y0']);
+  assert.deepEqual(sections.get('faaliyetler'), ['Y1']);
+  // İki kaynağı birlikte alan bölüm yoktur; her iki yönerge de bildirimi kendi izinli bölümünde aktarmaya izin vermelidir.
+  assert.ok(![...sections.values()].some((ids) => ids.includes('Y0') && ids.includes('Y1')));
+  const rule = writerPlan.bolumler.find(({ kimlik }) => kimlik === 'yonetici_degerlendirmesi')
+    .zorunlu_aciklamalar.find(({ kimlik }) => kimlik === 'risk_odagi_risk_yok').yonerge;
+  assert.match(rule, /ortak izinli bölüm yoksa bu bölümdeki bildirimi kendi göndergesiyle ver/u);
+  assert.doesNotMatch(rule, /tek başına aktarma/u);
+  const sourceRule = sourcesModule.buildReportSourcePlanExtension(sourcePackage({ withSecond: true }), 1, { restricted: true }).rules;
+  assert.match(sourceRule, /Ortak izinli bölüm yoksa veya o bölüm yeni bilgiye kapalıysa her bildirimi yalnızca izinli bölümde kendi göndergesiyle ver/u);
 });
 
 test('faaliyet ayrımı aynı kaynağın iznini gözetir ve ortak hedefte kaynak çelişkisini açıklamaya izin verir', () => {

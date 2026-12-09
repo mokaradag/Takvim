@@ -1383,3 +1383,74 @@ test('Ekleri olmayan kurumsal şablon düz yazıyı ve özel bölümün tek dul 
     assert.equal(gateway.calls.length, 1, 'Ekler için uygun olmayan şablon yazım çağrısından önce reddedilir');
   });
 });
+
+test('Sayfa sonu taraması, içerik denetiminin bildirdiği öneki özgün kapsamında çözer', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const assets = await loadStudioAssets();
+  const part = 'word/document.xml';
+  const entries = readZipEntries(assets.template);
+  const doc = parseDocxXml(entries.get(part).toString('utf8'), part);
+  const text = (element) => all(element, 'w:t').map((node) => node.textContent).join('');
+  const risks = all(doc, 'w:p').find((node) => text(node) === '{{RISKLER}}');
+  assert.ok(risks);
+  const ns = risks.namespaceURI;
+  const paragraphNs = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  // Riskler bölümünün son bloğu, q önekini yalnız kendisi bildiren bir içerik denetiminin içindedir.
+  const last = (() => { let node = risks; while (node.nextElementSibling && !all(node.nextElementSibling, 'w:pStyle').some((style) => /Heading|Baslik/u.test(attr(style, 'w:val')))) node = node.nextElementSibling; return node; })();
+  const control = doc.createElementNS(ns, 'w:sdt');
+  const content = doc.createElementNS(ns, 'w:sdtContent');
+  control.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:q', paragraphNs);
+  last.before(control);
+  control.append(content);
+  last.setAttributeNS(paragraphNs, 'q:paraId', '0000004A');
+  content.append(last);
+  entries.set(part, Buffer.from(serializeDocxXml(doc)));
+  const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+  const adjusted = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+  await withSourceStack({}, async ({ deps }) => {
+    const context = { ...deps, loadAssets: async () => adjusted };
+    // Yapı seçilmeden ve seçilerek üretim, şablon geçerli olduğu için reddedilmez.
+    const plain = await exportDocument(context, await generate(context, configWith({ yaklasim: 'karma' })));
+    assert.match(plain.xml, /<w:body>/u);
+    const sections = canonical();
+    [sections[1], sections[2]] = [sections[2], sections[1]];
+    const ordered = await exportDocument(context, await generate(context, configWith({ kip: 'ozel', bolumler: sections })));
+    assert.match(ordered.xml, /<w:body>/u);
+  });
+});
+
+test('Ön denetim, gizlenen proje tablosunun boşluk paragrafını Word yazıcısı gibi tabloyla birlikte dışarıda sayar', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const assets = await loadStudioAssets();
+  const part = 'word/document.xml';
+  const entries = readZipEntries(assets.template);
+  const doc = parseDocxXml(entries.get(part).toString('utf8'), part);
+  const text = (element) => all(element, 'w:t').map((node) => node.textContent).join('');
+  const caption = all(doc, 'w:p').find((node) => text(node).includes('{{SEKIL_1_BASLIGI}}'));
+  const table = all(doc, 'w:tbl').find((node) => text(node).includes('{{SATIR_PROJE}}'));
+  const spacer = table?.nextElementSibling;
+  assert.ok(caption && spacer, 'şablonda tablo ve ardından gelen paragraf bulunur');
+  assert.equal(spacer.localName, 'p');
+  assert.equal(all(spacer, 'w:r').length + all(spacer, 'w:pStyle').length, 0, 'tablonun ardındaki paragraf biçimsiz ve boştur');
+  const wordElement = (name, attrs) => {
+    const element = doc.createElementNS(caption.namespaceURI, `w:${name}`);
+    for (const [key, value] of Object.entries(attrs)) element.setAttributeNS(caption.namespaceURI, `w:${key}`, value);
+    return element;
+  };
+  caption.append(wordElement('bookmarkStart', { id: '61', name: 'TabloAraligi' }));
+  spacer.append(wordElement('bookmarkEnd', { id: '61' }));
+  entries.set(part, Buffer.from(serializeDocxXml(doc)));
+  const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+  const adjusted = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+  const sections = canonical();
+  [sections[1], sections[2]] = [sections[2], sections[1]];
+  await withSourceStack({}, async ({ deps }) => {
+    const context = { ...deps, loadAssets: async () => adjusted };
+    // Anlatı ağırlıklı sunumda şekil, tablo ve tablonun boşluk paragrafı yazılmaz; yer işaretinin iki ucu da görünmez.
+    const config = configWith({ kip: 'ozel', bolumler: sections }, { kapsam: SCOPES.projeler, sunum: { gorseller: 'duzyazi_agirlikli' } });
+    const document = await exportDocument(context, await generate(context, config));
+    assert.doesNotMatch(document.xml, /w:id="61"/u);
+  });
+});

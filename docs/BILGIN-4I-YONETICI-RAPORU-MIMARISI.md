@@ -656,10 +656,14 @@ Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
   - Yalnızca `iddialar` ekindeki tek tek kayıt hataları taslağı düşürmez. Hatalı kayıt doğrulanmış iddia sayılmaz;
     konumu ve sabit Türkçe nedeniyle işaretlenir.
   - Yapı, paragraf ve bölüm izni ihlalleri yine reddedilir. 4I-B nitelendirme yolu katıdır.
-  - Her işaret, düzenleme ya da "İnceledim, kalsın" kararı ister. Açık işaret onayı `STUDIO_CLAIMS_UNRESOLVED` ile
-    engeller; kararın geri alınması onayı düşürür.
-  - Arayüzde ifade dalgalı çizgiyle gösterilir. Fareyle, imleçle ya da listeden açılan açıklama kartı nedeni ve
-    yapılabilecekleri anlatır.
+  - Her işaret yöneticinin açık "İnceledim, kararımı verdim" kararını ister; metin düzenlemesi işareti kendiliğinden
+    kapatmaz. Durumlar `acik` ve `korundu`dur. Karar, incelenen belge içerik sürümüne bağlıdır; gerçek içerik
+    değişikliği bütün kararları geçersiz kılar, kanonik olarak aynı kayıt ve yalnız karar isteği kılmaz. Açık işaret
+    onayı ve nihai indirmeyi sunucuda `STUDIO_CLAIMS_UNRESOLVED` ile engeller; kararın geri alınması onayı düşürür.
+  - Sunucu doğal dil, sayı ya da ölçü birimi eşdeğerliğine karar vermez. Arayüzde ifade yalnızca güncel metinde
+    birebir ve tek konumda bulunursa dalgalı çizgiyle gösterilir; bulunamazsa liste Türkçe açıklamayla çalışmaya devam
+    eder. Fareyle, imleçle ya da listeden açılan açıklama kartı nedeni ve yapılabilecekleri anlatır.
+  - Bağlayıcı kurallar: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.1 "İddia İnceleme ve Karar Sözleşmesi".
   - İşaret Word belgesine ve günlüğe yazılmaz; günlükte yalnızca sayı bulunur.
   - Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
 

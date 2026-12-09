@@ -6,7 +6,7 @@ import { Icons } from '../../../../components/icons';
 import { richTextBlockText, wordDiff } from '../../../../domain/ai/report/reportRichText.js';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion.js';
 import { appZoom } from '../../../../lib/zoom.js';
-import { claimFlagLayout, claimFlagsByBlock } from './studioTextSearch.js';
+import { claimFlagLayout, claimFlagsByBlock, claimPhraseRange } from './studioTextSearch.js';
 import { formatApprovalTime } from './studioModel.js';
 
 /**
@@ -121,52 +121,45 @@ export function HeptagonMotion({ phase = 0 }) {
   </div>;
 }
 
+/** İşaretin özgün bölümü (`null`: belgenin geneli). Güncel konum çıkarılmaz. */
 export function claimIssueSection(issue) {
-  return issue.guncelBolum === undefined ? issue.bolum : issue.guncelBolum;
+  return issue.bolum ?? null;
 }
 
-export function claimIssueHighlight(issue, text, savedText = text) {
-  return (issue.guncelTespit ?? (issue.paragraf === 'one_cikan_tespit'))
-    && issue.durum !== 'duzenlendi' && text === savedText;
+/** Öne çıkan tespit alanı, alıntı alanın güncel metninde tek ve kesin bulunduğunda işaretlenir (görsel yardımcı). */
+export function claimIssueHighlight(issue, text) {
+  return issue.paragraf === 'one_cikan_tespit' && claimPhraseRange(text ?? '', issue.alinti) !== null;
 }
 
-/** Kaydedilen konumları, canlı belgeyle karşılaştırılacak işaretlere çevirir. */
-export function claimIssueFlags(issues, savedSection) {
-  if (!issues?.length) return [];
-  const texts = (savedSection?.bloklar ?? []).map((block) => richTextBlockText(block).normalize('NFC'));
-  return issues.flatMap((issue) => {
-    if (issue.durum === 'duzenlendi' || (issue.guncelTespit ?? (issue.paragraf === 'one_cikan_tespit'))) return [];
-    const positions = issue.guncelParagraflar === undefined ? [issue.paragraf] : issue.guncelParagraflar ?? [];
-    return positions.flatMap((paragraf) => {
-      const metin = texts[paragraf - 1] ?? issue.paragrafMetni?.normalize('NFC');
-      if (!metin) return [];
-      const matches = texts.flatMap((text, index) => text === metin ? [index] : []);
-      return [{ kimlik: issue.kimlik, metin, paragraf, alinti: issue.alinti, durum: issue.durum, aciklama: issue.metin,
-        tekrarSayisi: matches.length, tekrarSirasi: matches.indexOf(paragraf - 1) }];
-    });
-  });
+/** İşaretleri düzenleyici ve salt okunur gösterim için süsleme kayıtlarına çevirir (yalnızca paragraf işaretleri). */
+export function claimIssueFlags(issues) {
+  return (issues ?? []).filter((issue) => issue.paragraf !== 'one_cikan_tespit').map((issue) => ({
+    kimlik: issue.kimlik, metin: issue.paragrafMetni ?? null, alinti: issue.alinti ?? null, durum: issue.durum, aciklama: issue.metin
+  }));
 }
 
 export function claimEvidenceCandidates(issues, included, evidenceById, allowedSources) {
-  const ids = new Set(issues.flatMap((issue) => issue.durum === 'duzenlendi'
-    ? [] : issue.kanitAdaylari ?? []));
+  const ids = new Set(issues.flatMap((issue) => issue.kanitAdaylari ?? []));
   return [...ids].filter((id) => !included.includes(id)).map((id) => evidenceById.get(id)).filter((item) =>
     item && (item.tur !== 'kaynak' || !Array.isArray(allowedSources) || allowedSources.includes(item.kaynak)));
 }
 
-const ISSUE_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'İncelendi, korundu', duzenlendi: 'Metin düzenlendi' });
+const ISSUE_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'İncelendi, karar verildi' });
 const ISSUE_TARGET = '[data-ers-sorun-hedef]';
 const ISSUE_ID = /^S[1-9]\d{0,3}$/u;
 const issueNumber = (issue) => issue.kimlik.slice(1);
 const keptAt = (issue) => (issue.durum === 'korundu' && issue.korunmaAni ? ` · ${formatApprovalTime(issue.korunmaAni)}` : '');
 
-/** İşaretin karar düğmesi: açık kayıtta "İnceledim, kalsın", korunan kayıtta "Kararı geri al"; salt okunurda yok. */
+/**
+ * İşaretin karar düğmesi: açık kayıtta "İnceledim, kararımı verdim", kararı verilmiş kayıtta "Kararı geri al"; salt
+ * okunurda yok. Karar yöneticinin editoryal inceleme beyanıdır; sunucu ifadenin doğruluğunu doğrulamaz.
+ */
 function IssueDecisionButton({ issue, readOnly, saved, onKeep, primary = false }) {
   const [waiting, setWaiting] = useState(false);
-  if (readOnly || issue.durum === 'duzenlendi') return null;
+  if (readOnly) return null;
   const kept = issue.durum === 'korundu';
   const disabled = !saved || waiting;
-  const label = kept ? 'Kararı geri al' : 'İnceledim, kalsın';
+  const label = kept ? 'Kararı geri al' : 'İnceledim, kararımı verdim';
   const decide = async () => {
     if (disabled) return;
     setWaiting(true);
@@ -181,27 +174,39 @@ function IssueDecisionButton({ issue, readOnly, saved, onKeep, primary = false }
 }
 
 /**
- * Doğrulanamayan iddia kayıtları: Türkçe açıklama, model alıntısı, durum ve yöneticinin kararı. Yönetici paragrafı
- * düzenleyebilir ya da kaydı inceleyip koruyabilir; her iki karar da onaydan önce gereklidir.
+ * Doğrulanamayan iddia kayıtları: Türkçe açıklama, model alıntısı, özgün bağlam, durum ve yöneticinin kararı. Metin
+ * düzenlemesi işareti kapatmaz; her kayıt onaydan önce yöneticinin açık inceleme kararını gerektirir.
+ * `onShow` ifadenin metindeki işaretini bulamazsa `false` döner; kayıt listede açık kalır ve bu durum belirtilir.
  */
 export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow = null, canShow = () => true }) {
+  const [unlocated, setUnlocated] = useState(() => new Set());
   if (!issues.length) return null;
   const open = issues.filter((issue) => issue.durum === 'acik').length;
+  const show = (issue, trigger) => {
+    const found = onShow(issue, trigger) !== false;
+    setUnlocated((previous) => {
+      if (found !== previous.has(issue.kimlik)) return previous;
+      const next = new Set(previous);
+      if (found) next.delete(issue.kimlik); else next.add(issue.kimlik);
+      return next;
+    });
+  };
   return <div className={`ers-claim-issues${open ? ' has-open' : ''}`} role="group" aria-label={`${label}: doğrulanamayan ifadeler`}>
     <p className="ers-claim-issues-head"><Icons.Alert size={13} aria-hidden="true" />
       {open
-        ? `${open} ifadenin dayanağı doğrulanamadı. Metinde yeri belirlenen ifadeyi düzeltebilir veya işareti inceleyip koruyabilirsiniz.`
-        : 'İşaretli ifadelerin tümü için karar verildi.'}
+        ? `${open} ifadenin dayanağı doğrulanamadı. İfadeyi düzeltebilir, niteleyebilir, kaldırabilir ya da kanıtla karşılaştırıp koruyabilirsiniz; her durumda kararınızı açıkça onaylayın.`
+        : 'İşaretli ifadelerin tümü için inceleme kararı verildi.'}
     </p>
     <ul className="ers-claim-issue-list">
       {issues.map((issue) => <li key={issue.kimlik} className={`ers-claim-issue is-${issue.durum}`}>
         <span className="ers-claim-issue-no" aria-label={`İşaret ${issueNumber(issue)}`}>{issueNumber(issue)}</span>
         <div className="ers-claim-issue-body">
           <p className="ers-claim-issue-text">{issue.metin}</p>
-          {issue.alinti && <p className="ers-claim-issue-quote"><span>Modelin işaret ettiği ifade:</span> “{issue.alinti}”</p>}
+          {issue.alinti && <p className="ers-claim-issue-quote"><span>Modelin işaret ettiği özgün ifade:</span> “{issue.alinti}”</p>}
+          {unlocated.has(issue.kimlik) && <p className="ers-claim-issue-quote" role="status">Özgün ifade güncel metinde kesin olarak bulunamadı. İşaret açık kalır; kararınızı buradan verebilirsiniz.</p>}
           <div className="ers-claim-issue-actions">
             <span className="ers-claim-issue-state">{ISSUE_STATE_LABELS[issue.durum]}{keptAt(issue)}</span>
-            {onShow && canShow(issue) && claimIssueSection(issue) && issue.durum !== 'duzenlendi' && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => onShow(issue, event.currentTarget)}>Metinde göster</button>}
+            {onShow && canShow(issue) && claimIssueSection(issue) && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => show(issue, event.currentTarget)}>Metinde göster</button>}
             <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} />
           </div>
         </div>
@@ -211,15 +216,13 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
 }
 
 /** Kararı bekleyen işaret için yöneticinin yapabilecekleri. */
-function IssueCardGuide({ issue }) {
+function IssueCardGuide() {
   return <div className="ers-issue-card-guide">
     <span>Ne yapabilirsiniz?</span>
     <ul>
-      {issue.alinti && (claimIssueHighlight(issue) || Boolean(issue.guncelParagraflar?.length)
-        || (issue.guncelParagraflar === undefined && Number.isSafeInteger(issue.paragraf)))
-        ? <li><strong>Düzeltin:</strong> işaretli ifadeyi değiştirin. İşaret açık kalırsa inceleme kararı verin.</li>
-        : <li>Bu işaret için açık inceleme kararı gerekir.</li>}
-      <li><strong>Doğrulayın:</strong> kanıtla karşılaştırın; doğruysa “İnceledim, kalsın” deyin.</li>
+      <li><strong>Düzeltin, niteleyin ya da kaldırın:</strong> metin düzenlemesi işareti kendiliğinden kapatmaz.</li>
+      <li><strong>Kanıtla karşılaştırın:</strong> ifadeyi koruyacaksanız dayanağını inceleyin.</li>
+      <li>Kararınızı “İnceledim, kararımı verdim” ile onaylayın.</li>
     </ul>
   </div>;
 }
@@ -245,18 +248,18 @@ export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEviden
     <span className="ers-issue-card-arrow" style={{ left: arrow }} aria-hidden="true" />
     <div className="rich-tip-head">
       <span className="rich-tip-icon">{kept ? <Icons.Check size={14} aria-hidden="true" /> : <Icons.Alert size={14} aria-hidden="true" />}</span>
-      <span className="rich-tip-title" id={titleId}>{kept ? 'İncelendi, korundu' : 'Dayanağı doğrulanamayan ifade'}</span>
+      <span className="rich-tip-title" id={titleId}>{kept ? 'İncelendi, karar verildi' : 'Dayanağı doğrulanamayan ifade'}</span>
       <span className="ers-issue-card-count">İşaret {issueNumber(issue)}{total > 1 ? ` / ${total}` : ''}</span>
       <button ref={closeRef} type="button" className="icon-btn ers-issue-card-close" aria-label="Açıklama kartını kapat" onClick={onClose}><Icons.Close size={14} aria-hidden="true" /></button>
     </div>
     <div className="rich-tip-body">
       <p className="ers-issue-card-reason">{issue.metin}</p>
       {issue.alinti && <figure className="ers-issue-card-quote">
-        <figcaption>Modelin işaret ettiği ifade</figcaption>
+        <figcaption>Modelin işaret ettiği özgün ifade</figcaption>
         <blockquote>{issue.alinti}</blockquote>
       </figure>}
-      {kept ? <p className="ers-issue-card-decision"><Icons.Shield size={12} aria-hidden="true" /> Yönetici kararı{keptAt(issue)}. İfade olduğu gibi raporda kalır.</p>
-        : <IssueCardGuide issue={issue} />}
+      {kept ? <p className="ers-issue-card-decision"><Icons.Shield size={12} aria-hidden="true" /> Yönetici inceleme kararı{keptAt(issue)}. Bu karar ifadenin doğrulandığı anlamına gelmez; metin değişirse yeniden karar gerekir.</p>
+        : <IssueCardGuide />}
       {(onEvidence || !readOnly) && <div className="ers-issue-card-actions">
         {onEvidence && claimIssueSection(issue) && <button type="button" className="btn sm ghost" onClick={() => onEvidence(issue)}>
           <Icons.Search size={12} aria-hidden="true" /> Bölüm kanıtları</button>}
@@ -323,7 +326,6 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
   useEffect(() => {
     if (!controlRef) return undefined;
     controlRef.current = {
-      hasFocus: () => cardRef.current?.contains(document.activeElement),
       // Listeden “Metinde göster”: ifadeyi görünür kılar ve kartı açar.
       reveal(id, { trigger } = {}) {
         const anchor = findAnchor(id);
@@ -456,12 +458,16 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
     window.addEventListener('scroll', schedule, true);
     window.addEventListener('resize', schedule);
+    // Canlı metin değişince (yazma, silme, süsleme yenilenmesi) aynı hedef denetimi yeniden çalışır.
+    const observer = typeof MutationObserver === 'function' && scopeRef.current ? new MutationObserver(schedule) : null;
+    observer?.observe(scopeRef.current, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-ers-sorun', 'data-ers-sorun-hedef'] });
     return () => {
       cancelAnimationFrame(frame);
+      observer?.disconnect();
       window.removeEventListener('scroll', schedule, true);
       window.removeEventListener('resize', schedule);
     };
-  }, [state, issues, place]);
+  }, [state, issues, place, scopeRef]);
 
   useLayoutEffect(() => {
     if (state?.via === 'liste' && placement && document.activeElement === state.trigger) {
@@ -469,7 +475,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     }
   }, [state, placement]);
 
-  if (!issue || issue.durum === 'duzenlendi' || typeof document === 'undefined') return null;
+  if (!issue || typeof document === 'undefined') return null;
   return ReactDOM.createPortal(<ClaimIssueCard issue={issue} total={total} readOnly={readOnly} saved={saved} cardId={`${idPrefix}-${issue.kimlik}`}
     onKeep={onKeep} onEvidence={onEvidence ? (item) => { hide(); onEvidence(item); } : null} onClose={dismiss} cardRef={cardRef}
     above={placement?.above} arrow={placement?.arrow}

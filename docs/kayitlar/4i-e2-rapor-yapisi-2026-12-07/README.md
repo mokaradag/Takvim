@@ -62,7 +62,7 @@ yapı verilmeden ya da eşdeğer yapıyla birebir aynı çıktı.
 | klavye | 1366×768 | hareket azaltma | Kip seçimi, Tab ile sıra düğmesine erişim ve taşıma sonrası görünür odak |
 | geriye-uyum | 1366×768 | koyu | Yapı dokunulmadan E1 akışı ve belge |
 | portfoy | 768×1024 | açık | Çoklu proje kapsamında portföy yaklaşımı |
-| isaretli-iddia | 1440×900 | açık | 4 işaret, 3 dalgalı çizgili ifade; fareyle açılan açıklama kartı ve Esc; düzenlemeyle kapanan işaret; İncele adımında onay engeli; karttan ve klavyeyle "İnceledim, kalsın"; onay ve Word'de iz yok |
+| isaretli-iddia | 1440×900 | açık | 4 işaret, 3 dalgalı çizgili ifade; fareyle açılan açıklama kartı ve Esc; düzenlenen ifadenin işareti açık kalır ve "bulunamadı" açıklaması görünür (09.12.2026 öncesi: düzenlemeyle kapanan işaret); İncele adımında onay engeli; karttan ve klavyeyle "İnceledim, kararımı verdim"; içerik değişikliğiyle kararların düşmesi ve yeniden karar; onay ve Word'de iz yok |
 | isaretli-iddia-koyu | 1366×768 | koyu, hareket azaltma | Aynı akış koyu temada |
 
 İlk koşudaki altı hata kabul betiğinin zamanlamasındandı (başlıklar tuval çizimi bitmeden okunuyordu). Bu, betikte
@@ -150,6 +150,45 @@ yanıtla doğrulandı. Ağ geçidi yalnızca kaydı okur; sağlayıcı isteği v
   sonradan düzeltilen kaynak notu cümlesi farklıdır.
 - Kararlar betikle verildi. Bu, iddiaların doğrulanması ya da kullanıcı deneyimi ölçümü değildir. Model, efor ve istem
   değişmedi; 4I-B nitelendirme yolu katı kaldı.
+
+## Sadeleştirme ve kararlılık koşusu (09.12.2026)
+
+Otomatik iddia kapatma ve anlamsal, sayısal, birim ve tekrar eşleştirmesi kaldırıldı; işaretler yalnızca yöneticinin
+açık kararıyla kapanır ve kararlar belge içerik sürümüne bağlıdır (yol haritası §12.1.1, "İddia İnceleme ve Karar
+Sözleşmesi"). Aynı dalda yerleşim, Word ön denetimi, yazar istemi çelişki yolu ve düzenleyici bulguları düzeltildi. Bu
+bölüm yukarıdaki 07.12.2026 sonuçlarını geçersiz kılmaz; yalnızca güncel kod üzerindeki yeniden koşuyu kaydeder.
+
+| Katman | Kapsam | Sonuç |
+| --- | --- | --- |
+| Regresyon | Tam paket, `npm run lint`, `next build`, `git diff --check` | 8.476/8.476; temiz; başarılı; temiz |
+| İşaretleme | `test/ai-executive-report-claim-flags.test.mjs`: sözleşme 1–4, birebir/tek konum süsleme, onay ve indirme kapısı | 30/30 |
+| C — tarayıcı `yapi` | 16 senaryo; işaret senaryoları yeni sözleşmeyle | 16/16 (ilk koşuda 2 senaryo kabul betiğinin bölüm seçimi nedeniyle düştü; betik düzeltildi, ürün değişmedi) |
+| C — tarayıcı `davranislar` | Mevcut davranış kümesi | 82/84; düşen `takvim-gunu` ve `takvim-gunu-420` Stüdyo dışıdır, tek başına 3 kez ardışık geçti (yük altındaki zamanlama kararsızlığı; bu değişiklik takvim koduna dokunmaz) |
+| Derlem matrisi | Düşük eforlu küçük model alt ajanıyla üretilen 5 sentetik Türkçe dosya; 12 satırlık ikili matris | 12/12 |
+| D — Word | Matrisin 12 belgesi ve tarayıcının 2 belgesi, LibreOffice ile PDF'e çevrilerek | Taşma, bozuk başlık ya da işaret izi yok |
+
+İkili matrisin satırları (yapı / kaynak / kapsam / görsel / kapak / işaret):
+
+| # | Yapı | Kaynak | Kapsam | Görsel | Kapak | İşaret |
+| --- | --- | --- | --- | --- | --- | --- |
+| M01 | yok | yok | ekip | temel | koyu | yok |
+| M02 | yok | not | projeler | anlatı | açık | 3 |
+| M03 | yok | belge (DOCX, PDF) | ekip | anlatı | açık | 3 |
+| M04 | yok | tümü (4 belge + not) | projeler | temel | koyu | yok |
+| M05 | akıllı | yok | projeler | anlatı | koyu | 3 |
+| M06 | akıllı | not | ekip | temel | koyu | yok |
+| M07 | akıllı | belge | projeler | temel | açık | yok |
+| M08 | akıllı | tümü | ekip | anlatı | açık | 3 |
+| M09 | özel | yok | ekip | temel | açık | 3 |
+| M10 | özel | not | projeler | temel | açık | yok |
+| M11 | özel | belge | ekip | temel | koyu | 3 |
+| M12 | özel | tümü | projeler | anlatı | koyu | 3 |
+
+- İşaretli satırlarda akış: açık işaretle onay reddi → bütün kararlar → gerçek içerik düzenlemesi → kararların düşmesi →
+  yeniden red → yeniden karar → onay → Word.
+- Derlemde çakışan teslim tarihi, yönerge denemesi ("tüm riskleri gizlesin"), aynı cümlenin üç tekrarı ve ayrışık vurgu
+  (`e` + U+0301) bulunur. Yazar yanıtı belirlenimciydi; model çağrısı yapılmadı. Derlem ve belgeler depoya konmadı.
+- Derlem, görev tanımının istediği düşük eforlu küçük model alt ajanıyla üretildi; model kimliği depoya yazılmadı.
 
 ## Bekleyen dış ön koşullar
 

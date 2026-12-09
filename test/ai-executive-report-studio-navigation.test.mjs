@@ -23,7 +23,7 @@ const { resetSourceStoreForTests } = await import('../src/server/ai/report/repor
 const { defaultStudioConfig, validateStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
 const { REPORT_CANONICAL_NARRATIVE_SECTIONS } = await import('../src/domain/ai/report/reportStructure.js');
 const { sameStudioConfig } = await import('../src/features/ai/reports/executive/studioModel.js');
-const { addCustomStructureSection, renameStructureSection, setSourceDecision, setStructureApproach, setStructureMode, sourceDecision, toggleOptionalSection } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
+const { addCustomStructureSection, removeCustomStructureSection, renameStructureSection, setSourceDecision, setStructureApproach, setStructureMode, sourceDecision, structureSections, toggleOptionalSection } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 
 const REPORT_CONFIG = { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
 const panelProps = (node) => node?.props?.panelProps ?? node?.props ?? {};
@@ -520,6 +520,49 @@ test('Kapsamlar arasında gidip gelmek kaynak dışlamasını ve otomatik karar�
     form = await select(kuzey);
     assert.equal(sourceDecision(form.config, 'Y1').karar, 'haric');
     form = await select(meltem);
+    assert.equal(sourceDecision(form.config, 'Y1').karar, 'otomatik');
+  });
+});
+
+test('Kapsama dönüşte kayıtlı kararlar kaynak bazında geri gelir; başka atama kalsa da hariç tutma ve ek bilgi kararı korunur', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const kuzey = { tur: 'proje', kimlikler: ['PRJ-KUZEY'] };
+    const meltem = { tur: 'proje', kimlikler: ['PRJ-MELTEM'] };
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: {
+      ...REPORT_CONFIG, istek: { ...REPORT_CONFIG.istek, kapsam: kuzey }
+    } } });
+    let saved = setSourceDecision(initial.yapilandirma, 'Y1', 'haric');
+    saved = setSourceDecision(saved, 'Y2', 'ata', ['faaliyetler']);
+    saved = setSourceDecision(saved, 'Y0', 'haric');
+    const taslak = { ...initial, yapilandirma: saved, yerlesimOturumu: TEST_SOURCE_SESSION, kaynaklar: null };
+    const studio = studioClient(t, 'kapsam-donusu-kaynak-bazinda', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      return Response.json({ taslak });
+    });
+    await setImmediate();
+    studio.get('onSelect').onSelect('yapilandir');
+    selectSourceSession(studio.get('onGenerate'), ['Y1', 'Y2']);
+    const select = async (kapsam) => {
+      const current = studio.get('onGenerate');
+      await current.onChange({ ...current.config, istek: { ...current.config.istek, kapsam } });
+      return studio.get('onGenerate');
+    };
+    let form = studio.get('onGenerate');
+    assert.equal(sourceDecision(form.config, 'Y1').karar, 'haric');
+    form = await select(meltem);
+    await form.onChange(setSourceDecision(form.config, 'Y1', 'otomatik'));
+    form = studio.get('onGenerate');
+    await form.onChange(setSourceDecision(form.config, 'Y0', 'otomatik'));
+    form = await select(kuzey);
+    assert.equal(sourceDecision(form.config, 'Y1').karar, 'haric', 'Y2 ataması kalsa da Kuzey dışlaması geri gelir');
+    assert.deepEqual(sourceDecision(form.config, 'Y2').bolumler, ['faaliyetler']);
+    assert.equal(sourceDecision(form.config, 'Y0').karar, 'haric', 'Y0 kararı belge oturumundan bağımsız geri gelir');
+    // Kuzey'de açıkça verilen Otomatik kararı geri yükleme tarafından ezilmez.
+    await form.onChange(setSourceDecision(form.config, 'Y1', 'otomatik'));
+    form = await select(meltem);
+    form = await select(kuzey);
     assert.equal(sourceDecision(form.config, 'Y1').karar, 'otomatik');
   });
 });
@@ -2185,7 +2228,8 @@ for (const [title, externalReview] of [
           workspace.onDocChange(belge);
           const saved = await workspace.flushSave();
           assert.equal(saved.surum, initial.surum + 1);
-          assert.equal(saved.sorunluIddialar[0].durum, 'duzenlendi');
+          // Eski sürüme verilen karar yeni içeriğe aktarılmaz; düzenleme de işareti kapatmaz.
+          assert.equal(saved.sorunluIddialar[0].durum, 'acik');
           assert.equal(saved.sorunluIddialar[0].alinti, issue.alinti);
         }
       } finally {
@@ -2195,7 +2239,7 @@ for (const [title, externalReview] of [
       if (!externalReview) {
         const current = studio.get('onKeepIssue').draft;
         assert.equal(current.surum, initial.surum + 1);
-        assert.equal(current.sorunluIddialar[0].durum, 'duzenlendi');
+        assert.equal(current.sorunluIddialar[0].durum, 'acik');
       }
       assert.equal(studio.get('onKeepIssue').readOnly, externalReview);
       assert.equal(Boolean(studio.find((node) => node.props?.title === 'Taslak başka bir pencerede değişti')), externalReview);
@@ -2846,5 +2890,78 @@ test('taslak yeniden doğrulanınca bekleyen düzenleme yeni giriş gerektirmede
     const durum = await saved.promise;
     assert.equal(durum.surum, taslak.surum + 1);
     assert.equal(writes, 2);
+  });
+});
+
+test('Hazır ayardan önce kurumsal başlığa döndürülen başlık, geciken taslak okunurken Riskler bölümünü yeniden kapatmaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const saved = renameStructureSection(toggleOptionalSection(taslak.yapilandirma, 'riskler', false), 'one_cikan_gelismeler', 'Dönem İzlemeleri');
+    const reading = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    const studio = studioClient(t, 'hazir-ayar-baslik-sifirlama', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      reading.resolve();
+      return delayed.promise;
+    });
+    await waitForDraftRead(reading.promise);
+    let form = studio.get('onGenerate');
+    await form.onChange(renameStructureSection(form.config, 'one_cikan_gelismeler', 'Dönem İzlemeleri'));
+    form = studio.get('onGenerate');
+    // Yönetici başlığı kurumsal başlığına döndürür, ardından hazır ayarı seçer.
+    await form.onChange(renameStructureSection(form.config, 'one_cikan_gelismeler', ''));
+    await studio.get('onGenerate').onPreset('risk_oncelik');
+    delayed.resolve(Response.json({ taslak: { ...taslak, yapilandirma: saved } }));
+    await setImmediate();
+    const config = studio.get('onGenerate').config;
+    assert.ok(!config.yazim.kapali_bolumler.includes('riskler'), 'Riskler açık kalır');
+    assert.equal(structureSections(config).find(({ kimlik }) => kimlik === 'one_cikan_gelismeler').baslik, undefined);
+  });
+});
+
+test('Kaldırılıp aynı kimlikle yeniden eklenen özel bölüme eski kapsamın ataması taşınmaz; yeni karar gerekir', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const kuzey = { tur: 'proje', kimlikler: ['PRJ-KUZEY'] };
+    const meltem = { tur: 'proje', kimlikler: ['PRJ-MELTEM'] };
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: {
+      ...REPORT_CONFIG, istek: { ...REPORT_CONFIG.istek, kapsam: kuzey }
+    } } });
+    const studio = studioClient(t, 'yeniden-eklenen-ozel-bolum', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: initial.kimlik }] });
+      return Response.json({ taslak: initial });
+    });
+    await setImmediate();
+    studio.get('onSelect').onSelect('yapilandir');
+    selectSourceSession(studio.get('onGenerate'), ['Y1']);
+    const select = async (kapsam) => {
+      const current = studio.get('onGenerate');
+      await current.onChange({ ...current.config, istek: { ...current.config.istek, kapsam } });
+      return studio.get('onGenerate');
+    };
+    // Kuzey'de Y1 önce dışlanır, sonra açıkça Otomatik yerleşime döndürülür.
+    let form = studio.get('onGenerate');
+    await form.onChange(setSourceDecision(form.config, 'Y1', 'haric'));
+    form = studio.get('onGenerate');
+    await form.onChange(setSourceDecision(form.config, 'Y1', 'otomatik'));
+    form = await select(meltem);
+    await form.onChange(addCustomStructureSection(form.config).config);
+    form = studio.get('onGenerate');
+    const custom = structureSections(form.config).find(({ kimlik }) => kimlik.startsWith('ozel_')).kimlik;
+    await form.onChange(setSourceDecision(form.config, 'Y1', 'ata', [custom]));
+    form = await select(kuzey);
+    assert.equal(sourceDecision(form.config, 'Y1').karar, 'otomatik');
+    await form.onChange(removeCustomStructureSection(form.config, custom));
+    form = studio.get('onGenerate');
+    await form.onChange(addCustomStructureSection(form.config).config);
+    form = studio.get('onGenerate');
+    assert.ok(structureSections(form.config).some(({ kimlik }) => kimlik === custom), 'yeni bölüm aynı kısa kimliği alır');
+    form = await select(meltem);
+    const decision = sourceDecision(form.config, 'Y1');
+    assert.equal(decision.karar, 'ata');
+    assert.deepEqual(decision.bolumler, [], 'yeniden oluşturulan bölüm eski atamanın hedefi sayılmaz');
   });
 });

@@ -13,6 +13,8 @@ export function useStudioTextEdit(previous, limit, onChange) {
   const composing = useRef(false);
   const compositionSelection = useRef(null);
   const normalizedPastes = useRef([]);
+  // Geri alınan normalleştirilmiş yapıştırmalar: yineleme kaydı geri getirir, böylece sonraki geri alma imleci yine korur.
+  const undonePastes = useRef([]);
   const rejected = rejectedValue === previous;
   const accept = (input, originalSelection = null) => {
     const next = limitStudioText(singleLine(input.value), limit, null);
@@ -53,6 +55,7 @@ export function useStudioTextEdit(previous, limit, onChange) {
       while (from > 0 && !normalized.startsWith(input.value.slice(0, from))) from -= 1;
       while (to < input.value.length && !normalized.endsWith(input.value.slice(to))) to += 1;
       const insertion = normalized.slice(from, normalized.length - (input.value.length - to));
+      undonePastes.current = [];
       if (from !== start || to !== end) {
         normalizedPastes.current.push({ before: input.value, after: normalized, selection: [start, end, input.selectionDirection] });
       }
@@ -70,11 +73,18 @@ export function useStudioTextEdit(previous, limit, onChange) {
       if (composing.current) setCompositionText(event.currentTarget.value);
       else {
         const input = event.currentTarget;
+        const inputType = event.nativeEvent?.inputType;
         const paste = normalizedPastes.current.at(-1);
+        const redone = undonePastes.current.at(-1);
         accept(input);
-        if (paste && event.nativeEvent?.inputType === 'historyUndo' && previous === paste.after && input.value === paste.before) {
+        if (paste && inputType === 'historyUndo' && previous === paste.after && input.value === paste.before) {
           input.setSelectionRange(...paste.selection);
-          normalizedPastes.current.pop();
+          undonePastes.current.push(normalizedPastes.current.pop());
+        } else if (redone && inputType === 'historyRedo' && previous === redone.before && input.value === redone.after) {
+          normalizedPastes.current.push(undonePastes.current.pop());
+        } else if (inputType !== 'historyUndo' && inputType !== 'historyRedo') {
+          // Yeni düzenleme tarayıcının yineleme geçmişini siler; bekleyen yineleme kayıtları da geçersizdir.
+          undonePastes.current = [];
         }
       }
     },

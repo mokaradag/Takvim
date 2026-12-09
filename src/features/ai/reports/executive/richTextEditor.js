@@ -1,12 +1,12 @@
 import { baseKeymap, chainCommands, setBlockType, toggleMark } from 'prosemirror-commands';
-import { closeHistory, history, isHistoryTransaction, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
+import { closeHistory, history, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Schema, Slice } from 'prosemirror-model';
 import { splitListItem } from 'prosemirror-schema-list';
 import { AllSelection, EditorState, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
 import { canJoin } from 'prosemirror-transform';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
-import { claimFlagLayout, claimFlagsByBlock, claimPhraseMatcher, findTextRanges, foldText } from './studioTextSearch.js';
+import { claimFlagLayout, claimFlagsByBlock, claimTextIndex, findTextRanges, foldText } from './studioTextSearch.js';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { compactRichTextBlocks, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 
@@ -221,108 +221,52 @@ function findPlugin() {
 
 const flagKey = new PluginKey('ers-isaretli-iddia');
 
-/** Sunucunun işaret listesini düzenleyici biçimine çevirir (yalnızca özgün metni bilinen, kapanmamış kayıtlar). */
+/** Sunucunun işaret listesini düzenleyici biçimine çevirir. */
 function normalizedFlags(flags) {
   return (flags ?? []).map((flag) => ({
     kimlik: flag.kimlik,
-    metin: String(flag.metin ?? '').normalize('NFC'),
-    paragraf: Number.isSafeInteger(flag.paragraf) ? flag.paragraf : null,
-    tekrarSayisi: flag.tekrarSayisi,
-    tekrarSirasi: flag.tekrarSirasi,
+    metin: typeof flag.metin === 'string' ? flag.metin.normalize('NFC') : null,
     alinti: typeof flag.alinti === 'string' ? flag.alinti : null,
     durum: flag.durum,
     aciklama: flag.aciklama ?? null
   }));
 }
 
+const FLAG_FIELDS = ['kimlik', 'metin', 'alinti', 'durum', 'aciklama'];
+
 /**
- * Yazarın doğrulanamayan iddia kaydına bağlı paragrafları işaretler (yalnızca görünüm süslemesi; belgeye ve geri alma
- * geçmişine yazılmaz). Paragraf, sunucunun bildirdiği özgün metinle birebir aynı blokta bulunur (bkz. `claimFlagsByBlock`);
- * metin değiştiyse işaret düşer. Paragrafın kenarına ince bir işaret, modelin alıntısına dalgalı alt çizgi konur.
+ * Yazarın doğrulanamayan iddia kaydına bağlı ifadeleri işaretler (yalnızca görünüm süslemesi; belgeye ve geri alma
+ * geçmişine yazılmaz, onay kapısını etkilemez). Süsleme her çizimde güncel metinden yeniden hesaplanır: alıntı ya da
+ * özgün paragraf metni tek ve kesin bulunamazsa işaret metinde gösterilmez (bkz. `claimFlagsByBlock`).
  */
 function flagPlugin() {
-  const matchers = new WeakMap();
-  const blockLocations = (doc) => {
-    const offsets = new Map();
-    const blocks = blocksFromDoc(doc, (_node, block, offset) => offsets.set(block, offset));
-    return { texts: blocks.map((block) => block.parcalar.map(({ metin }) => metin).join('').normalize('NFC')),
-      offsets: blocks.map((block) => offsets.get(block)) };
-  };
-  const locateDuplicates = ({ texts, offsets }, flags) => {
-    const positions = new Map();
-    for (const [index, group] of claimFlagsByBlock(texts, flags.filter(({ tekrarSayisi }) => tekrarSayisi > 1))) {
-      for (const flag of group) positions.set(flag, offsets[index]);
-    }
-    return positions;
-  };
+  // Önceki çizimin dizinleri: değişmeyen paragraf her tuş vuruşunda yeniden dizinlenmez.
+  let indexes = new Map();
   return new Plugin({
     key: flagKey,
     state: {
-      init: () => ({ flags: [], positions: new Map() }),
-      apply: (tr, state) => {
-        const flags = tr.getMeta(flagKey);
-        if (flags || tr.getMeta('studioServerDocument')) {
-          const next = flags ?? state.flags;
-          return { flags: next, positions: locateDuplicates(blockLocations(tr.doc), next) };
-        }
-        if (!tr.docChanged || !state.flags.some(({ tekrarSayisi }) => tekrarSayisi > 1)) return state;
-        const positions = new Map();
-        for (const [flag, position] of state.positions) {
-          const mapped = tr.mapping.mapResult(position, 1);
-          if (!mapped.deleted) positions.set(flag, mapped.pos);
-        }
-        if (tr.getMeta('studioBlockFormatting') || isHistoryTransaction(tr)) {
-          const before = blockLocations(tr.before);
-          const after = blockLocations(tr.doc);
-          if (before.texts.length === after.texts.length && before.texts.every((text, index) => text === after.texts[index])) {
-            // Listeye dönüştürme aynı metin dizisini korur; silinen düğümün sıra konumu geçerlidir.
-            for (const [flag, position] of state.positions) {
-              const offset = after.offsets[before.offsets.indexOf(position)];
-              if (!positions.has(flag) && offset !== undefined) positions.set(flag, offset);
-            }
-          }
-          if (isHistoryTransaction(tr)) {
-            const restored = locateDuplicates(after, state.flags);
-            for (const [flag, position] of restored) {
-              if (!positions.has(flag) && ![...positions].some(([candidate, offset]) =>
-                candidate.metin === flag.metin && restored.get(candidate) !== offset)) positions.set(flag, position);
-            }
-          }
-        }
-        return { flags: state.flags, positions };
-      }
+      init: () => [],
+      apply: (tr, flags) => tr.getMeta(flagKey) ?? flags
     },
     props: {
       decorations(state) {
-        const { flags, positions } = flagKey.getState(state);
+        const flags = flagKey.getState(state);
         if (!flags.length) return null;
         const nodes = new Map();
         const blocks = blocksFromDoc(state.doc, (node, block, offset) => { nodes.set(block, { node, offset }); });
-        const texts = blocks.map((block) => block.parcalar.map((run) => run.metin).join('').normalize('NFC'));
-        const groups = claimFlagsByBlock(texts, flags.filter(({ tekrarSayisi }) => !(tekrarSayisi > 1)));
-        const indexByPosition = new Map();
-        blocks.forEach((block, index) => {
-          const live = nodes.get(block);
-          if (live) indexByPosition.set(live.offset, index);
-        });
-        for (const [flag, position] of positions) {
-          const index = indexByPosition.get(position);
-          if (index === undefined || texts[index] !== flag.metin) continue;
-          groups.set(index, [...(groups.get(index) ?? []), flag]);
-        }
+        // Biçimleme sırasında eklenen ayırıcı bloğun düğümü yoktur; işaretlenmez.
+        const texts = blocks.map((block) => (nodes.has(block) ? block.parcalar.map((run) => run.metin).join('').normalize('NFC') : null));
+        const live = new Map();
+        const indexOf = (text) => {
+          const index = live.get(text) ?? indexes.get(text) ?? claimTextIndex(text);
+          live.set(text, index);
+          return index;
+        };
         const decorations = [];
         const target = (flag) => ({ 'data-ers-sorun-hedef': flag.kimlik, ...(flag.aciklama ? { 'aria-description': flag.aciklama } : {}) });
-        const flagOrder = new Map(flags.map(({ kimlik }, index) => [kimlik, index]));
-        for (const [index, group] of groups) {
-          group.sort((left, right) => flagOrder.get(left.kimlik) - flagOrder.get(right.kimlik));
+        for (const [index, group] of claimFlagsByBlock(texts, flags, indexOf)) {
           const { node, offset } = nodes.get(blocks[index]);
-          const text = node.textContent;
-          let matchPhrase = matchers.get(node);
-          if (!matchPhrase) {
-            matchPhrase = claimPhraseMatcher(text);
-            matchers.set(node, matchPhrase);
-          }
-          const { durum, whole, ranges } = claimFlagLayout(text, group, matchPhrase);
+          const { durum, whole, ranges } = claimFlagLayout(node.textContent, group, indexOf);
           decorations.push(Decoration.node(offset, offset + node.nodeSize, {
             class: `ers-claim-flag is-${durum}${whole ? ' is-whole' : ''}`,
             'data-ers-sorun': group.map((flag) => flag.kimlik).join(' '),
@@ -335,6 +279,7 @@ function flagPlugin() {
             }));
           }
         }
+        indexes = live;
         return DecorationSet.create(state.doc, decorations);
       }
     }
@@ -342,17 +287,16 @@ function flagPlugin() {
 }
 
 /**
- * İşaretlenecek paragrafları ayarlar.
+ * İşaretlenecek ifadeleri ayarlar.
  *
  * @param {EditorView} view - Bölüm düzenleyicisi.
- * @param {{ kimlik: string, metin: string, alinti?: string|null, durum: string, aciklama?: string|null }[]} flags -
+ * @param {{ kimlik: string, metin?: string|null, alinti?: string|null, durum: string, aciklama?: string|null }[]} flags -
  *   Özgün paragraf metni, modelin alıntısı, durum (`acik` | `korundu`) ve ekran okuyucu açıklaması.
  */
 export function setFlaggedBlocks(view, flags) {
   const next = normalizedFlags(flags);
-  const previous = flagKey.getState(view.state)?.flags ?? [];
-  if (previous.length === next.length && previous.every((flag, index) => ['kimlik', 'metin', 'paragraf', 'tekrarSayisi', 'tekrarSirasi', 'alinti', 'durum', 'aciklama']
-    .every((field) => flag[field] === next[index][field]))) return;
+  const previous = flagKey.getState(view.state) ?? [];
+  if (previous.length === next.length && previous.every((flag, index) => FLAG_FIELDS.every((field) => flag[field] === next[index][field]))) return;
   view.dispatch(view.state.tr.setMeta(flagKey, next).setMeta('addToHistory', false));
 }
 
@@ -549,7 +493,7 @@ export function toggleListCommand(kind) {
       const startOfContent = $from.before(1) + (before?.nodeSize ?? 0);
       const replacement = [before, ...(list ? [list] : selected), after].filter(Boolean);
       const replacedEnd = last.after(1);
-      const tr = state.tr.replaceWith($from.before(1), replacedEnd, replacement).setMeta('studioBlockFormatting', true);
+      const tr = state.tr.replaceWith($from.before(1), replacedEnd, replacement);
       const firstText = startOfContent + (lift ? 1 : 3);
       const priorSize = selected.slice(0, -1).reduce((size, item) => size + item.nodeSize, 0);
       const start = firstText + $from.parentOffset;
@@ -863,7 +807,7 @@ export function createSectionEditor(mount, {
       let next;
       if (fromServer) {
         const { query, literal } = findKey.getState(view.state);
-        const { flags } = flagKey.getState(view.state);
+        const flags = flagKey.getState(view.state);
         next = EditorState.create({ doc: tr.doc, plugins: view.state.plugins });
         if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1, literal }));
         if (flags?.length) next = next.apply(next.tr.setMeta(flagKey, flags));

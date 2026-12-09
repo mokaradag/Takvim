@@ -1244,9 +1244,9 @@ test('inceleme: işaretli ifade dalgalı çizgiyle gösterilir; kart karar, kapa
     assert.match(card.querySelector('.rich-tip-head').textContent, /Dayanağı doğrulanamayan ifade.*İşaret 2 \/ 2/u);
     assert.equal(card.querySelector('.ers-issue-card-reason').textContent, 'Sabit açıklama metni.');
     assert.equal(card.querySelector('blockquote').textContent, 'TAKVİMİ İKİNCİ KEZ');
-    assert.match(card.textContent, /Ne yapabilirsiniz\?.*Düzeltin.*Doğrulayın/u);
+    assert.match(card.textContent, /Ne yapabilirsiniz\?.*Düzeltin, niteleyin ya da kaldırın.*kendiliğinden kapatmaz.*Kanıtla karşılaştırın/u);
     assert.match(card.textContent, /Word belgesine yazılmaz/u);
-    click(button('İnceledim, kalsın', card));
+    click(button('İnceledim, kararımı verdim', card));
     assert.deepEqual(kept, [['S2', true, 3]]);
 
     key('Escape', document.body);
@@ -1260,8 +1260,8 @@ test('inceleme: işaretli ifade dalgalı çizgiyle gösterilir; kart karar, kapa
     // Korunan kayıt: kart kararı ve geri alma düğmesini gösterir.
     view.render({ draft: { ...draft, sorunluIddialar: [reportIssue, { ...sectionIssue, durum: 'korundu', korunmaAni: '2026-12-07T07:00:00.000Z' }] }, doc: { bolumler: [section] }, readOnly: false, onKeepIssue: (...args) => kept.push(args) });
     const keptCard = document.querySelector('.ers-issue-card');
-    assert.match(keptCard.querySelector('.rich-tip-head').textContent, /İncelendi, korundu/u);
-    assert.match(keptCard.textContent, /Yönetici kararı · 7 Ara 2026 10:00\./u, 'karar anı İstanbul saatiyle okunur biçimde yazılır');
+    assert.match(keptCard.querySelector('.rich-tip-head').textContent, /İncelendi, karar verildi/u);
+    assert.match(keptCard.textContent, /Yönetici inceleme kararı · 7 Ara 2026 10:00\. Bu karar ifadenin doğrulandığı anlamına gelmez/u, 'karar anı İstanbul saatiyle okunur biçimde yazılır');
     click(button('Kararı geri al', keptCard));
     assert.deepEqual(kept.at(-1), ['S2', false, 3]);
     assert.equal(view.host.querySelector('.ers-claim-phrase').className, 'ers-claim-phrase is-korundu');
@@ -1306,7 +1306,7 @@ test('inceleme: işaretli ifade dalgalı çizgiyle gösterilir; kart karar, kapa
   assert.equal(document.querySelector('.ers-issue-card'), null, 'bileşen kaldırılınca kart da kalkar');
 });
 
-test('incelemede aynı paragraftaki kayıtlar, alt başlık ve her tespit alıntısı ayrı hedefi korur', async () => {
+test('incelemede aynı paragraftaki kayıtlar, alt başlık ve her tespit alıntısı ayrı hedefi korur; özdeş paragraf tahmin edilmez', async () => {
   const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
   const same = 'Kuzey hattında tedarik takvimi gözden geçirildi.';
   const third = 'Üçüncü paragraf iki ayrı kayıt taşır.';
@@ -1328,9 +1328,9 @@ test('incelemede aynı paragraftaki kayıtlar, alt başlık ve her tespit alınt
   const target = (id) => view.host.querySelector(`[data-ers-sorun-hedef="${id}"]`);
   try {
     const paragraphs = [...view.host.querySelectorAll('.ers-review-text .ers-prose :is(p, h5)')];
-    assert.equal(paragraphs[0].className, '', 'aynı metinli ilk paragraf işaretlenmez');
-    assert.equal(paragraphs[1].dataset.ersSorun, 'S1', 'kayıt ikinci paragrafı gösterir');
-    assert.equal(target('S1').textContent, 'takvimi');
+    assert.equal(paragraphs[0].className, '', 'özdeş paragraflardan hiçbiri tahminle işaretlenmez');
+    assert.equal(paragraphs[1].className, '');
+    assert.equal(target('S1'), null, 'belirsiz kayıt yalnızca listede kalır');
     assert.equal(paragraphs[2].dataset.ersSorun, 'S2 S3 S4', 'aynı paragraftaki bütün kayıtlar korunur');
     assert.equal(paragraphs[2].className, 'ers-subheading ers-claim-flag is-korundu is-whole');
     assert.equal(target('S4'), paragraphs[2], 'alıntısız kayıt alt başlığın kendisini hedefler');
@@ -1344,7 +1344,7 @@ test('incelemede aynı paragraftaki kayıtlar, alt başlık ve her tespit alınt
     // Metni boş, incelenmeyecek bölümün kaydı rapor düzeyindeki listede görünür ve karar verilebilir.
     const reportList = view.host.querySelector('[aria-label="Belgenin geneli: doğrulanamayan ifadeler"]');
     assert.match(reportList.textContent, /Açıklama S6\./u);
-    assert.ok(button('İnceledim, kalsın', reportList));
+    assert.ok(button('İnceledim, kararımı verdim', reportList));
 
     const sectionList = view.host.querySelector('[aria-label="Riskler: doğrulanamayan ifadeler"]');
     for (const id of ['S3', 'S5', 'S7']) {
@@ -1454,7 +1454,7 @@ test('İşaret kartı uygulama içi hareket tercihini ve salt okunur geçişte o
     click(button('Metinde göster', view.host));
     assert.deepEqual(hareket, ['smooth', 'instant']);
     const card = document.querySelector('.ers-issue-card');
-    act(() => button('İnceledim, kalsın', card).focus());
+    act(() => button('İnceledim, kararımı verdim', card).focus());
     view.render({ readOnly: true });
     assert.equal(document.activeElement, button('Açıklama kartını kapat', card));
   } finally {
@@ -1551,11 +1551,11 @@ test('Düzenle adımında güncel paragraf ve iki ayrı tespit işareti hedeflen
   }
 });
 
-test('Taşınan iddianın adayları güncel bölümün kaynak izinlerine göre görünür', async () => {
+test('İşaretin kanıt adayları kendi bölümünün kaynak izinlerine göre görünür', async () => {
   const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
   const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Takvim yeniden değerlendirildi.' }] }] };
   const issue = {
-    kimlik: 'S1', bolum: 'faaliyetler', paragraf: 1, guncelBolum: 'riskler', guncelParagraflar: [1],
+    kimlik: 'S1', bolum: 'riskler', paragraf: 1,
     metin: 'İşaret açıklaması.', alinti: 'Takvim', durum: 'acik', kanitAdaylari: ['E1', 'B1', 'B2']
   };
   const base = {
@@ -1580,4 +1580,50 @@ test('Taşınan iddianın adayları güncel bölümün kaynak izinlerine göre g
     assert.match(view.host.textContent, /Rota kanıt adayı/u);
     assert.doesNotMatch(view.host.textContent, /Birinci ek bilgi|İkinci ek bilgi/u);
   } finally { view.unmount(); }
+});
+
+test('Normalleştirilmiş yapıştırma yinelendikten sonra geri alındığında özgün imleç yine geri gelir', async (t) => {
+  const { useStudioTextEdit } = await import('../src/features/ai/reports/executive/studioTextEdit.js');
+  function Field() {
+    const [value, setValue] = React.useState('Kale masa');
+    const { inputProps } = useStudioTextEdit(value, 80, setValue);
+    return React.createElement('input', { 'aria-label': 'Özel başlık', ...inputProps });
+  }
+  const { host, unmount } = mountDom(Field);
+  t.after(unmount);
+  const input = host.querySelector('input');
+  const setNative = (value) => Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
+  const history = (value, inputType) => act(() => {
+    setNative(value);
+    input.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType }));
+  });
+  // Tarayıcıdaki yerel metin ekleme: değer değişir ve insertText türünde giriş olayı yayımlanır.
+  document.execCommand = (command, _ui, text) => {
+    const target = document.activeElement;
+    target.setRangeText(text, target.selectionStart, target.selectionEnd, 'end');
+    target.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+    return command === 'insertText';
+  };
+  t.after(() => { delete document.execCommand; });
+  act(() => input.focus());
+  input.setSelectionRange(4, 4);
+  // Birleşen vurgu işareti NFC biçimine çevrilir; yapıştırma yerine normalleştirilmiş metin yazılır.
+  const paste = new window.Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, 'clipboardData', { value: { getData: () => '́' } });
+  act(() => input.dispatchEvent(paste));
+  assert.equal(input.value, 'Kalé masa');
+
+  history('Kale masa', 'historyUndo');
+  assert.deepEqual([input.selectionStart, input.selectionEnd], [4, 4], 'ilk geri alma özgün imleci getirir');
+  history('Kalé masa', 'historyRedo');
+  assert.equal(input.value, 'Kalé masa');
+  history('Kale masa', 'historyUndo');
+  assert.deepEqual([input.selectionStart, input.selectionEnd], [4, 4], 'yinelemeden sonraki geri alma da özgün imleci getirir');
+
+  // Yeni bir düzenleme bekleyen yineleme kaydını siler; eski kayıt sonraki geçmiş adımlarına uygulanmaz.
+  history('Kalé masa', 'historyRedo');
+  history('Kalé masaZ', 'insertText');
+  input.setSelectionRange(10, 10);
+  history('Kalé masa', 'historyUndo');
+  assert.equal(input.value, 'Kalé masa');
 });

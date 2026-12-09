@@ -35,7 +35,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const allReviewed = !invalid && reviewedCount === reviewable.length && reviewable.length > 0;
   const statementKey = `${draft.kimlik}/${draft.surum}/${draft.incelemeSurumu}`;
   const statementAccepted = allReviewed && statement === statementKey;
-  // Doğrulanamayan iddia kayıtları: her biri için yönetici kararı (düzenleme ya da inceleyip koruma) onaydan önce gerekir.
+  // Doğrulanamayan iddia kayıtları: her biri için yöneticinin açık inceleme kararı onaydan önce gerekir.
   const issues = useMemo(() => draft.sorunluIddialar ?? [], [draft.sorunluIddialar]);
   const openIssues = issues.filter((issue) => issue.durum === 'acik');
   const issuesResolved = !invalid && openIssues.length === 0;
@@ -62,7 +62,6 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const unsaved = pendingSections.has(section?.kimlik);
   const reviewed = isReviewed(section?.kimlik);
   const original = section ? originalById.get(section.kimlik) : null;
-  const savedSection = draft.belge?.bolumler.find(({ kimlik }) => kimlik === section?.kimlik) ?? original;
   const canCompare = Boolean((unsaved || meta?.duzenlendi) && original);
   const comparing = canCompare && mode === 'fark';
   const before = comparing ? richTextSectionText(original) : '';
@@ -86,7 +85,9 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
     setBusy(true);
     try {
       const saved = await onReviewed(section.kimlik, !reviewed, draft.surum);
-      if (saved && !reviewed && sectionSelection.current === selection && !issueCardRef.current?.hasFocus()) {
+      // Odak inceleme düğmesinden başka bir denetime (işaret listesi, açıklama kartı) geçtiyse bölüm değiştirilmez.
+      const focusStayed = [origin, document.body, null].includes(document.activeElement);
+      if (saved && !reviewed && sectionSelection.current === selection && focusStayed) {
         const next = reviewable.find((item) => item.kimlik !== section.kimlik && !isReviewed(item.kimlik));
         if (next) {
           autoAdvance.current = { section: next.kimlik, origin };
@@ -158,13 +159,10 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
         </header>
         <ClaimIssueList issues={sectionIssues(section.kimlik)} label={meta.baslik} readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved}
           onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
-          canShow={(issue) => !comparing || (sameHighlight && claimIssueHighlight(issue))}
-          onShow={(issue, trigger) => {
-            // Paragrafı belirsiz kaydın metinde hedefi yoktur: bölüm metni görünür kılınır.
-            if (!issueCardRef.current?.reveal(issue.kimlik, { trigger }) && reviewTextRef.current) revealStudioElement(reviewTextRef.current);
-          }} />
+          canShow={(issue) => !comparing || (sameHighlight && claimIssueHighlight(issue, section.one_cikan_tespit))}
+          onShow={(issue, trigger) => Boolean(issueCardRef.current?.reveal(issue.kimlik, { trigger }))} />
         <div className="ers-review-text" ref={reviewTextRef}>
-          {!comparing && <RichBlocks blocks={section.bloklar} flags={claimIssueFlags(sectionIssues(section.kimlik), savedSection)} />}
+          {!comparing && <RichBlocks blocks={section.bloklar} flags={claimIssueFlags(sectionIssues(section.kimlik))} />}
           {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
           {blocksChanged && <details open={before === after || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>
@@ -179,7 +177,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
               <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />
             </div>
             : section.one_cikan_tespit && <ReviewHighlight text={section.one_cikan_tespit}
-              issues={section.one_cikan_tespit === savedSection?.one_cikan_tespit ? sectionIssues(section.kimlik) : []} />}
+              issues={sectionIssues(section.kimlik)} />}
         </div>
         {meta.aciklamalar.length > 0 && <section className="ers-review-block">
           <h5><Icons.Shield size={12} aria-hidden="true" /> Bu bölümde karşılanması gereken bütünlük açıklamaları</h5>
@@ -240,7 +238,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             <li className={allReviewed ? 'is-ok' : ''}>{allReviewed ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Circle size={13} aria-hidden="true" />} Bütün bölümler incelendi</li>
             {issues.length > 0 && <li className={issuesResolved ? 'is-ok' : 'is-blocking'}>
               {issuesResolved ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Alert size={13} aria-hidden="true" />}
-              {issuesResolved ? ' İşaretli ifadelerin tümü için karar verildi' : ` ${openIssues.length} işaretli ifade için karar bekleniyor (düzenleyin ya da inceleyip koruyun)`}
+              {issuesResolved ? ' İşaretli ifadelerin tümü için inceleme kararı verildi' : ` ${openIssues.length} işaretli ifade için karar bekleniyor (açık inceleme kararı gerekir)`}
             </li>}
             <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Kaynak ve Yöntem Notu belgede kalır</li>
             <li>Bölümlerdeki zorunlu bütünlük açıklamalarını incelemede doğrulayın</li>

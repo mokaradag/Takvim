@@ -1,6 +1,6 @@
 import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
-import { normalizeReportClaimQuote, reportClaimEndsInside, reportClaimStartsInside, reportClaimWordEdges } from './reportRichText.js';
+import { foldReportClaimText } from './reportRichText.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
 import { REPORT_STRUCTURE_LIMITS } from './reportStructure.js';
@@ -288,48 +288,32 @@ function claimTarget(section, paragraph) {
 
 /**
  * Hatalı iddia kaydının taslaktaki yeri. Belirtilen konumla alıntı çelişiyorsa kayıt bölüm düzeyinde kalır.
- * Bölüm geçersizse alıntı yalnız bir blokta bulunabildiğinde o bloğa bağlanır.
+ * Bölüm geçersizse alıntı yalnız bir blokta bulunabildiğinde o bloğa bağlanır. Karşılaştırma yalnızca Unicode
+ * gövdesini (NFC ve Türkçe küçük harf) eşitleyen birebir içerme denetimidir; anlamsal ya da sayısal yorum yapılmaz.
  */
-function claimIssueLocation(claim, sections, normalizedBlocks) {
+function claimIssueLocation(claim, sections, foldedBlocks) {
   if (!isPlainObject(claim)) return { bolum: null, paragraf: null };
   const section = typeof claim.bolum === 'string' ? sections.get(claim.bolum) : null;
   const quote = displayableQuote(claim);
-  const normalized = normalizeReportClaimQuote(quote);
-  const containsQuote = (block, requireWordEdges = false) => {
-    if (!block || !normalized) return false;
-    if (!normalizedBlocks.has(block)) normalizedBlocks.set(block, normalizeReportClaimQuote(block.metin));
-    const text = normalizedBlocks.get(block);
-    const edges = reportClaimWordEdges('', normalized, '');
-    for (let start = text.indexOf(normalized); start !== -1; start = text.indexOf(normalized, start + 1)) {
-      const before = text.slice(Math.max(0, start - 4), start);
-      const after = text.slice(start + normalized.length, start + normalized.length + 4);
-      if (!reportClaimStartsInside(before, normalized) && !reportClaimEndsInside(normalized, after)
-        && (!requireWordEdges || reportClaimWordEdges(before, normalized, after) === edges)) return true;
-    }
-    return false;
+  const needle = quote ? foldReportClaimText(quote).trim() : '';
+  const containsQuote = (block) => {
+    if (!block || !needle) return false;
+    if (!foldedBlocks.has(block)) foldedBlocks.set(block, foldReportClaimText(block.metin));
+    return foldedBlocks.get(block).includes(needle);
   };
-  const containsElsewhere = (wholeWord) => [...sections.values()].some((candidate) => (
-    containsQuote(candidate.one_cikan_tespit, wholeWord) || candidate.paragraflar.some((paragraph) => containsQuote(paragraph, wholeWord))
-  ));
+  const blocksOf = (candidate) => [...candidate.paragraflar.map((paragraph, index) => [paragraph, index + 1]),
+    [candidate.one_cikan_tespit, HIGHLIGHT_CLAIM_LOCATION]];
   if (section) {
     const target = claimTarget(section, claim.paragraf);
     if (!target) return { bolum: section.kimlik, paragraf: null };
-    if (!containsQuote(target, true) && (containsElsewhere(true) || (!containsQuote(target) && containsElsewhere(false)))) {
+    if (!containsQuote(target) && [...sections.values()].some((candidate) => blocksOf(candidate).some(([block]) => containsQuote(block)))) {
       return { bolum: section.kimlik, paragraf: null };
     }
     return { bolum: section.kimlik, paragraf: claim.paragraf };
   }
-  if (quote) {
-    const hits = [];
-    for (const candidate of sections.values()) {
-      candidate.paragraflar.forEach((paragraph, index) => {
-        if (containsQuote(paragraph, true)) hits.push({ bolum: candidate.kimlik, paragraf: index + 1 });
-      });
-      if (containsQuote(candidate.one_cikan_tespit, true)) hits.push({ bolum: candidate.kimlik, paragraf: HIGHLIGHT_CLAIM_LOCATION });
-    }
-    if (hits.length === 1) return hits[0];
-  }
-  return { bolum: null, paragraf: null };
+  const hits = [...sections.values()].flatMap((candidate) => blocksOf(candidate)
+    .filter(([block]) => containsQuote(block)).map(([, paragraf]) => ({ bolum: candidate.kimlik, paragraf })));
+  return hits.length === 1 ? hits[0] : { bolum: null, paragraf: null };
 }
 
 /** Yöneticiye gösterilebilecek alıntı: yalnızca sınır içindeki, iyi biçimli ve denetim karakteri içermeyen metin. */
@@ -503,7 +487,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   const bySection = new Map(ordered.map((section) => [section.kimlik, section]));
   const issues = [];
   const claims = [];
-  const normalizedBlocks = new WeakMap();
+  const foldedBlocks = new WeakMap();
   parsed.iddialar.forEach((claim, claimIndex) => {
     // Bilinen kaynağın bölüm izni, kaydın diğer alanları bozuk olsa bile kurtarma kapsamına girmez.
     if (isPlainObject(claim) && Array.isArray(claim.kanitlar)) {
@@ -519,7 +503,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       claims.push(validateClaim(claim, claimIndex));
     } catch (error) {
       if (!(error instanceof ReportDraftError)) throw error;
-      const location = claimIssueLocation(claim, bySection, normalizedBlocks);
+      const location = claimIssueLocation(claim, bySection, foldedBlocks);
       if (isPlainObject(claim) && Array.isArray(claim.kanitlar) && claim.bolum !== location.bolum) {
         const check = permittedSourceCheck(planned.get(location.bolum)?.section, `$.iddialar[${claimIndex}].kanitlar`);
         if (check) claim.kanitlar.forEach(check);

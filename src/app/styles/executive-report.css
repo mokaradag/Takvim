@@ -992,14 +992,14 @@ li > .ers-claim-flag::before { left: -30px; }
   color: var(--ers-dim); background: color-mix(in oklab, var(--ers-dim) 14%, transparent);
 }
 .ers-claim-issue.is-acik .ers-claim-issue-no { color: var(--ers-warning); background: color-mix(in oklab, var(--ers-warning) 16%, transparent); }
-.ers-claim-issue.is-korundu .ers-claim-issue-no, .ers-claim-issue.is-duzenlendi .ers-claim-issue-no { color: var(--ers-success); background: color-mix(in oklab, var(--ers-success) 14%, transparent); }
+.ers-claim-issue.is-korundu .ers-claim-issue-no { color: var(--ers-success); background: color-mix(in oklab, var(--ers-success) 14%, transparent); }
 .ers-claim-issue-text { margin: 1px 0 4px; line-height: 1.45; overflow-wrap: anywhere; }
 .ers-claim-issue-quote { margin: 0 0 6px; color: var(--ers-muted); font-style: italic; overflow-wrap: anywhere; }
 .ers-claim-issue-quote span { font-style: normal; }
 .ers-claim-issue-actions { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 .ers-claim-issue-state { font-size: 11.5px; color: var(--ers-dim); margin-right: auto; }
 .ers-claim-issue.is-acik .ers-claim-issue-state { color: var(--ers-warning); font-weight: 600; }
-.ers-claim-issue.is-korundu .ers-claim-issue-state, .ers-claim-issue.is-duzenlendi .ers-claim-issue-state { color: var(--ers-success); }
+.ers-claim-issue.is-korundu .ers-claim-issue-state { color: var(--ers-success); }
 .ers-flag.is-issue { background: color-mix(in oklab, var(--ers-warning) 18%, transparent); color: var(--ers-warning); }
 .ers-review-tag.is-issue { grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px;
   background: color-mix(in oklab, var(--ers-warning) 14%, transparent); color: var(--ers-warning); font-weight: 600; }

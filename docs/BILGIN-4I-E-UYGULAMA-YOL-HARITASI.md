@@ -370,36 +370,66 @@ kararı olmadan onay verilemez.
   iki kipte de reddeder.
 - **Katı yol değişmez:** varsayılan kip katıdır. 4I-B nitelendirme betiği ve `finalizeReportWriterResponse` varsayılanı
   işaretleme kullanmaz; yalnızca Stüdyo `flagClaimIssues: true` ile çağırır.
-- **Konum:** geçerli paragraf numarası alıntıyla çelişirse işaret bölüm düzeyinde kalır. Bölüm geçersizse modelin
-  alıntısı yalnızca tek bir blokta bulunursa o bloğa bağlanır. Eşleşme bulunamazsa işaret rapor düzeyinde kalır.
+- **Konum:** işaretin konumu yalnızca görsel bir yardımdır. Bölüm geçerliyse ve hedef paragraf alıntıyı birebir
+  (NFC ve Türkçe küçük harf dışında dönüştürülmeden) içeriyorsa işaret o paragrafa bağlanır; aksi hâlde bölüm
+  düzeyinde kalır. Bölüm geçersizse alıntı yalnızca tek bir blokta bulunursa o bloğa bağlanır; bulunamazsa işaret rapor
+  düzeyinde kalır.
 - **Açıklama:** her işaretin nedeni sabit bir Türkçe metindir (`reportClaimIssueText`); model metnini yansıtmaz. Alıntı
   yalnızca sınır içinde, iyi biçimli ve denetim karakteri içermiyorsa gösterilir. Bölüme izinli ve pakette bulunan
   eksik göndergeler, doğrulanmış atıflardan ayrı kanıt adayı olarak gösterilir.
-- **Yönetici kararı ve onay kapısı:**
-  - Durumlar: `acik`, `duzenlendi` ve `korundu`. Konumu bilinen işaret, hedef ifade değiştirilince ya da
-    kaldırılınca düzenlenmiş sayılır. Biçim, NFC bakımından eşdeğer yazım ve yalnız paragraf sınırı değişikliklerinde
-    ifade açık kalır. Konumu belirsiz işaret açık yönetici kararı bekler.
-  - "İnceledim, kalsın" kararı mevcut kaydetme isteğinin `sorunKararlari` alanıyla gider. Alan inceleme sürümünü
-    doğrular, içerik sürümünü değiştirmez. Kararın geri alınması onayı düşürür.
-  - Açık işaret kaldıkça onay `STUDIO_CLAIMS_UNRESOLVED` (409) ile reddedilir.
+- **Yönetici kararı ve onay kapısı (sadeleştirilmiş yaşam döngüsü):**
+  - İki durum vardır: `acik` (karar bekliyor) ve `korundu` (incelendi, karar verildi). Eski `duzenlendi` durumu ve
+    metin düzenlemesiyle kendiliğinden kapanma kaldırıldı.
+  - "İnceledim, kararımı verdim" kararı mevcut kaydetme isteğinin `sorunKararlari` alanıyla gider. Alan inceleme
+    sürümünü doğrular, içerik sürümünü değiştirmez. Karar, verildiği andaki belge içerik sürümüne (`surum`) bağlanır.
+  - Gerçek içerik değişikliği (`surum` artışı) önceki bütün kararları geçersiz kılar; karar daha yeni bir sürüme
+    taşınmaz. Kanonik olarak aynı kalan kayıt (yalnız NFC farkı, aynı içerik) kararları korur. Yalnız karar içeren
+    istek içerik değişikliği sayılmaz.
+  - Karar ile belge değişikliği ya da geri yükleme aynı istekte gönderilemez (`sorun_karari` doğrulama hatası); bayat
+    sürümle gelen karar `STUDIO_VERSION_CONFLICT` ile reddedilir.
+  - Kararın geri alınması işareti yeniden açar ve onayı düşürür. Onaydan sonra yapılan içerik değişikliği hem onayı
+    hem kararları düşürür.
+  - Açık işaret kaldıkça onay `STUDIO_CLAIMS_UNRESOLVED` (409) ile reddedilir; onaysız taslak nihai belge olarak
+    indirilemez. Kapı sunucudadır; istemci durumu yalnızca gösterimdir.
 - **Arayüz:**
-  - Model alıntısı Türkçe büyük/küçük harf duyarsız aranır ve paragrafta dalgalı çizgiyle işaretlenir. Alıntı
-    bulunamazsa paragrafın tamamı işaretlenir. Paragrafta ayrıca ince bir kenar çizgisi görünür. Korunan ifadede çizgi
-    noktalı olur.
+  - Model alıntısı güncel metinde yalnızca birebir ve tek konumda bulunursa dalgalı çizgiyle işaretlenir. Birden çok
+    yerde ya da hiç bulunmazsa satır içi işaret yapılmaz; yalnızca özgün paragraf metni tek bir bloğa birebir eşitse
+    blok kenar çizgisi gösterilir. Tahminle eşleştirme yapılmaz.
   - Fareyle üzerine gelindiğinde, metin imleci ifadenin içine konduğunda ya da listedeki "Metinde göster" ile zengin
-    açıklama kartı açılır. Kart işaretin nedenini, modelin işaret ettiği ifadeyi ve "Ne yapabilirsiniz?" yönergesini
-    (düzeltin ya da kanıtla doğrulayın) gösterir. "İnceledim, kalsın", "Kararı geri al" ve "Bölüm kanıtları" düğmeleri
-    karttadır.
-  - Kart yakınlaştırmaya duyarlı yerleşir; Esc ile kapanır; `role="dialog"` ve `aria-description` taşır.
+    açıklama kartı açılır. Kart işaretin nedenini, modelin işaret ettiği özgün ifadeyi ve "Ne yapabilirsiniz?"
+    yönergesini gösterir: düzeltin, niteleyin ya da kaldırın (metin düzenlemesi işareti kendiliğinden kapatmaz);
+    kanıtla karşılaştırın; kararınızı "İnceledim, kararımı verdim" ile onaylayın. "Kararı geri al" ve "Bölüm
+    kanıtları" düğmeleri karttadır.
+  - İfade güncel metinde bulunamazsa "Metinde göster" Türkçe bir açıklama gösterir: "Özgün ifade güncel metinde kesin
+    olarak bulunamadı. İşaret açık kalır; kararınızı buradan verebilirsiniz." Liste her durumda çalışır.
+  - Kart yakınlaştırmaya duyarlı yerleşir; Esc ile kapanır; `role="dialog"` ve `aria-description` taşır. Düzenleyici
+    yeniden çizildiğinde kartın hedefi yeniden doğrulanır.
   - Bölüm başında numaralı işaret listesi bulunur. İncele adımı ve son onay listesi açık işaretleri sayar.
-  - İşaret, kaydın paragraf sırasındaki bloğa düşer; aynı metinli birden çok paragrafta yanlış paragraf işaretlenmez.
-    Aynı paragraftaki her kayıt kendi alt çizgisini ve kartını taşır. İncelemede öne çıkan tespitteki kayıt da metinde
-    işaretlenir; paragrafı belirsiz kayıtta "Metinde göster" bölüm metnini görünür kılar. Metni boşaltılan, incelenmeyecek
-    bölümün kaydı İncele adımında rapor düzeyindeki listede görünür ve karar verilebilir.
 - **Word ve gizlilik:** alıntı ve paragraf içeriği yalnızca güncel yetkiyle doğrulanan taslak görünümünde döner.
   Durum yanıtı işaret kimliği, durum, konum ve karar zamanını taşır. İşaretler Word belgesine ve özelliklerine
   yazılmaz. Günlükte yalnızca işaret sayısı (`sorunluIddiaSayisi`) bulunur.
 - **Yeni yüzey yok:** yeni uç, bağımlılık, geçiş ya da bayrak eklenmedi.
+
+#### 12.1.1 İddia İnceleme ve Karar Sözleşmesi
+
+- İşaretlenen iddiaların kapatılması yalnızca yetkili yöneticinin açık inceleme kararıyla mümkündür.
+- Metnin düzenlenmesi, silinmesi, taşınması, bölünmesi, birleştirilmesi veya yeniden biçimlendirilmesi işareti
+  kendiliğinden kapatmaz.
+- Sunucu, doğal dil ifadelerinin anlamsal eşdeğerliğini, sayısal gösterimlerin eşdeğerliğini veya ölçü birimlerinin
+  anlamını belirlemeye çalışmaz.
+- Metin içindeki işaretleme yalnızca görsel bir yardımcıdır. İşaretlenen ifadenin güncel metinde bulunamaması inceleme
+  zorunluluğunu ortadan kaldırmaz.
+- Yönetici kararları incelenen belge sürümüne bağlıdır. Belge içeriğinin değişmesi önceki kararları geçersiz kılar.
+  Açık inceleme kaydı bulunan rapor onaylanamaz ve nihai belge olarak indirilemez.
+- Otomatik iddia kapatma, anlamsal eşleştirme, sayısal normalleştirme ve bağlamsal iddia izleme mekanizmaları bilinçli
+  olarak kapsam dışıdır. Bunların bulunmaması bir yazılım hatası değildir.
+- Bu sözleşme yapısal doğrulama, kaynak izinleri, yetkilendirme ve kanıt bütünlüğü kurallarını gevşetmez.
+
+**Bilinçli ödünleşim — yeniden onay yükü:** kararlar bütün belge sürümüne bağlı olduğundan, işaretle ilgisiz bir
+paragraftaki gerçek düzenleme de verilmiş bütün kararları düşürür ve yönetici her işaret için yeniden karar verir. Bu
+yük bilerek kabul edildi: kararı paragraf ya da ifade düzeyinde tutmak, düzenlemenin hangi iddiayı etkilediğini
+belirlemeyi gerektirir; bu da sözleşmenin kapsam dışı bıraktığı bağlamsal iddia izlemesidir. Biçim değiştirmeyen kanonik
+kayıtlar ve yalnız karar içeren istekler kararları düşürmez.
 
 **Değişmeyenler:**
 
@@ -528,7 +558,8 @@ varken ilerlenmez.
 | Sayısal sınırlar (MiB, sayfa, hücre, metin) | Kapsam kararı (5 belge) dışındakiler öneridir; E1/E2 ölçümüyle kesinleşir |
 | Otomatik yerleşim ve köken anlatımı modelin anlamsal kararıdır; geçerli B atfı, cümlenin kaynağı doğru yorumladığını ya da doğru bölümde olduğunu kanıtlamaz | E2 kabul edildi: sunucu yalnızca izin ve atıf varlığını denetler; insan incelemesi zorunlu; kurum içi nitelendirmede ölçülecek |
 | E1 kuralı: yalnızca ek kaynağa dayanan iddia `nesnel_olgu` olamaz. Belge ağırlıklı faaliyet raporunda küçük model bu sınıflandırmayı tutarlı uygulayamayabilir (§23 canlı gözlem) | Kural gevşetilmedi. Stüdyoda taslak artık reddedilmez: hatalı kayıt doğrulanmış iddia sayılmaz, işaretlenir ve yönetici kararı gerektirir (§12.1). 4I-B nitelendirmesinde ret sürer. İstem netliği ya da yönetici kaynağı olgularının sınıfı E3/E4'te ve kurum içi nitelendirmede değerlendirilecek |
-| "İnceledim, kalsın" bir insan kararıdır, doğrulama değildir. Yönetici işaretli ifadeyi kanıtla karşılaştırmadan koruyabilir; çok sayıda işaret inceleme yorgunluğu yaratabilir | Kabul edildi: her işaret ayrı karar ister, toplu koruma yoktur, karar anı kaydedilir ve son onay "bağımsız doğrulama değildir" beyanını ister. İşaret sayısı kurum içi nitelendirmede ölçülecek |
+| "İnceledim, kararımı verdim" bir insan kararıdır, doğrulama değildir. Yönetici işaretli ifadeyi kanıtla karşılaştırmadan karar verebilir; çok sayıda işaret inceleme yorgunluğu yaratabilir | Kabul edildi: her işaret ayrı karar ister, toplu karar yoktur, karar anı kaydedilir ve son onay "bağımsız doğrulama değildir" beyanını ister. İşaret sayısı kurum içi nitelendirmede ölçülecek |
+| Kararlar bütün belge sürümüne bağlıdır; ilgisiz bir paragraftaki gerçek düzenleme de bütün kararları düşürür (yeniden onay yükü) | Bilinçli ödünleşim (§12.1.1): ifade düzeyinde karar, kapsam dışı bırakılan bağlamsal iddia izlemesini gerektirir. Kanonik kayıt ve yalnız karar isteği kararları korur |
 | Kabul aracı: Claude CLI köprüsünde çağrı başına çıktı sınırı toplamı garanti etmiyor; sınıra ulaşınca CLI iç devamla birden çok API isteği yapabiliyor (ölçüldü: 1.024 sınırla 5 istek, 4.096 çıktı) | Yalnızca geliştirme kabul aracı; köprü bu çağrıyı reddeder. Canlı koşuda kayıt temelli bütçe ve iç devam görülünce durdurma kuralı uygulandı. Üretim sağlayıcısını etkilemez |
 | 4I-B kurum içi model nitelendirmesi | Bekliyor; üretim ön koşulu |
 | Microsoft Word görsel kabulü, ekran okuyucu, gerçek SQL Server, resmî logo | Bekliyor; dış ön koşul |
@@ -558,8 +589,9 @@ varken ilerlenmez.
 | 2026-12-07 | Kaldırılan ya da kapatılan bölüme bağlı atama için yönetici kararı zorunlu; kaldırılmış kaynağa bağlı eşleme gönderilmez | Sessiz yeniden atama yasağı |
 | 2026-12-07 | Kompozisyon `4i-kompozisyon-2` yalnızca yapılı taslakta; v1 okunmaya devam eder | Eski taslak ve onaylar geçerli kalır |
 | 2026-12-07 | Canlı vekil kabulü deponun Claude CLI köprüsüyle (Haiku 5.5, düşük efor) ve kayıt temelli bütçeyle; iç devam görülürse yeni çağrı yapılmaz | Köprünün çağrı başına çıktı sınırı toplamı garanti etmiyor (ölçüldü, §23) |
-| 2026-12-07 | Stüdyoda iddia ekindeki tek tek kayıt hataları taslağı reddetmez; hatalı kayıt doğrulanmış iddia sayılmaz, işaretlenir; her işaret için onaydan önce yönetici kararı (düzenleme ya da "İnceledim, kalsın") gerekir. Word'e iz yazılmaz; 4I-B nitelendirme yolu katı kalır | Canlı vekil koşusunda reddedilen 5 taslağın 4'ünde yalnızca 1–2 hatalı iddia kaydı vardı; geçerli bölüm metni atılıyordu. Kural gevşetilmeden yönetici kararına bağlandı (kullanıcı kararı) |
+| 2026-12-07 | Stüdyoda iddia ekindeki tek tek kayıt hataları taslağı reddetmez; hatalı kayıt doğrulanmış iddia sayılmaz, işaretlenir; her işaret için onaydan önce yönetici kararı (düzenleme ya da "İnceledim, kalsın") gerekir (09.12.2026'da düzenlemeyle kapanma kaldırıldı; yalnızca açık karar geçerlidir). Word'e iz yazılmaz; 4I-B nitelendirme yolu katı kalır | Canlı vekil koşusunda reddedilen 5 taslağın 4'ünde yalnızca 1–2 hatalı iddia kaydı vardı; geçerli bölüm metni atılıyordu. Kural gevşetilmeden yönetici kararına bağlandı (kullanıcı kararı) |
 | 2026-12-07 | İşaretleme, reddedilmiş 5 canlı yanıtın kayıtlı ham metniyle yeniden oynatılarak doğrulandı; yeni model çağrısı yapılmadı | Belirteç tasarrufu (kullanıcı kararı); aynı yanıtlar üzerinde önce/sonra karşılaştırması |
+| 2026-12-09 | İddia işaretleri yalnızca yöneticinin açık kararıyla kapanır; otomatik kapatma ve anlamsal, sayısal, birim ve tekrar eşleştirmesi fiziksel olarak kaldırıldı. Kararlar belge içerik sürümüne bağlıdır; satır içi süsleme yalnızca birebir ve tek konumlu eşleşmede yapılır (§12.1.1) | Eşleştirme mekanizmaları her inceleme turunda yeni yanlış kapanma ve yanlış konum bulguları üretiyordu; doğal dil eşdeğerliği sunucunun kapsamı değildir. Yeniden onay yükü bilinçli ödünleşimdir |
 
 ## 23. Uygulama durumu
 
@@ -665,9 +697,11 @@ model, efor ya da istem değişmedi.
   azaltma):** canlı koşudaki hata türlerini taşıyan belirlenimci yazar kullanıldı. Senaryo şunları sınar:
   - 4 işaret ve 3 dalgalı çizgili ifade;
   - fareyle açılan kart, kartın görünüm alanında kalması ve Esc ile kapanma;
-  - düzenlemeyle kapanan işaret;
-  - İncele adımında onay engeli ("3 işaretli ifade için karar bekleniyor");
-  - karttan ve klavyeyle "İnceledim, kalsın";
+  - işaretli ifadenin düzenlenmesi: işaret açık kalır, "Metinde göster" Türkçe "bulunamadı" açıklamasını gösterir
+    (2026-12-09 sadeleştirmesinden önce bu adım işareti kendiliğinden kapatıyordu);
+  - İncele adımında onay engeli ("4 işaretli ifade için karar bekleniyor");
+  - karttan ve klavyeyle "İnceledim, kararımı verdim"; karardan sonra gerçek içerik değişikliğiyle bütün kararların
+    düşmesi ve yeniden karar;
   - onay ve Word belgesinde işaret izi olmaması.
 - **Sonuç:** 16/16. İlk E2 koşusunda mevcut `davranislar` kümesi 85/85 yeniden geçti. İlk koşudaki altı hata kabul
   betiğinin zamanlamasındandı ve betikte düzeltildi. İşaret senaryolarının ekran görüntüleri incelendi. Karar anının
@@ -685,6 +719,31 @@ model, efor ya da istem değişmedi.
 - **Sayfalama notu:** bir canlı belgede kaynak notu sayfa sonunda bölündü. Ekler yeni sayfada başladığından bir sayfa
   büyük ölçüde boş kaldı.
 - **Kanıt:** ekran görüntüleri ve belgeler depo dışında tutuldu.
+
+**4I-E2 sadeleştirme ve kararlılık kabulü (2026-12-09):** otomatik iddia kapatma ve anlamsal/sayısal/birim/tekrar
+eşleştirme kaldırıldıktan ve inceleme bulguları düzeltildikten sonra kapsayıcıda yeniden yürütüldü.
+
+- **Belirlenimci:** tam paket 8.476/8.476; `npm run lint` temiz; `next build` başarılı; `git diff --check` temiz.
+  Yeni sınamalar: sözleşme 1–4 (14 düzenleme türü, kanonik kayıt, bayat ve birleşik karar, geri yükleme, onay
+  sonrası düzenleme), birebir/tek konum süsleme, yazar istemi çelişki yolu, Word sayfa sonu ad alanı kapsamı, gizlenen
+  tablo boşluk paragrafı, yineleme imleci, kapsam dönüşünde kaynak bazında geri yükleme, yeniden eklenen özel bölüm ve
+  hazır ayar başlık yarışı. Düzeltme sınamalarının her biri önceki commit üzerinde bildirilen nedenle düştü.
+- **Tarayıcı (`yapi`):** 16/16. İlk koşuda iki işaret senaryosu düştü: İncele adımı ilk işaretli bölümü açıyordu ve o
+  bölümün tek ifadesi artık düzenlenmiş ama açık bir kayıttır (satır içinde işaretlenmez). Senaryo, karar bekleyen
+  ifadesi görünen bölümü seçecek biçimde düzeltildi; ürün davranışı değişmedi. Ekran görüntüleri açık ve koyu temada
+  incelendi ("bulunamadı" açıklaması, kart yönergesi, onay engeli, karar listesi).
+- **Tarayıcı (`davranislar`):** 82/84. Düşen `takvim-gunu` ve `takvim-gunu-420` Stüdyo dışıdır ve tek başına üç kez
+  ardışık geçti; yük altındaki zamanlama kararsızlığı olarak kaydedildi. Bu değişiklik takvim koduna dokunmaz.
+- **Sentetik belge derlemi:** düşük eforlu küçük model alt ajanı 5 Türkçe sentetik dosya üretti (DOCX, PDF, XLSX, çakışan
+  tarih ve yönerge denemesi içeren yönetici notu, aynı cümleyi üç kez ve ayrışık vurgu içeren DOCX). Derlem gerçek
+  çıkarıcılar ve Stüdyo hizmetiyle 12 satırlık ikili matriste koşturuldu (yapı yok/akıllı/özel × kaynak yok/not/
+  belge/tümü × kapsam ekip/projeler × görsel temel/anlatı × kapak açık/koyu × işaret var/yok): 12/12. İşaretli
+  satırlarda akış red → karar → içerik düzenlemesi → kararların düşmesi → red → yeniden karar → onay → Word idi.
+  Yazar yanıtı belirlenimciydi; model çağrısı yapılmadı.
+- **Word:** matrisin 12 belgesi ve tarayıcı akışının 2 belgesi LibreOffice ile PDF'e çevrilip incelendi (Microsoft Word
+  değil). Taşma ya da bozuk başlık görülmedi; işaret izi yoktu. Kaynak notunun sayfa sonunda bölünmesi önceki kayıtta
+  belirtilen sayfalama notuyla aynıdır.
+- **Kanıt:** ekran görüntüleri, derlem ve belgeler depo dışında tutuldu.
 
 Gerçek ekran okuyucu, Microsoft Word, gerçek SQL Server, resmî logo ve kurum içi nitelendirme kabulleri yapılmadı.
 
@@ -720,7 +779,8 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
     `flagClaimIssues` seçeneği (`reportWriter.js`).
   - Hizmet: `sorunlar`, `sorunKararlari` ve `STUDIO_CLAIMS_UNRESOLVED` (`reportStudioService.js`).
   - Arayüz: `ClaimIssueList`, `ClaimIssueCard` ve `ClaimIssueHover` (`StudioVisuals.jsx`); düzenleyici süslemeleri ve
-    `claimPhraseRange` (`richTextEditor.js`); `StudioWorkspace.jsx` ve `StudioReview.jsx`.
+    `claimPhraseRange` ve `claimFlagsByBlock` (`studioTextSearch.js`, birebir ve tek konum); `StudioWorkspace.jsx` ve
+    `StudioReview.jsx`.
   - Sınamalar: `test/ai-executive-report-claim-flags.test.mjs`; `test/ai-executive-report-studio-workspace.test.mjs`
     içindeki kart sınaması; tarayıcıda `raporYapisiIsaretliIddia`.
 
@@ -742,7 +802,9 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
 6. İddia kaydı işaretleme korunur:
    - nitelendirme yolu katıdır; işaretleme yalnızca Stüdyodadır;
    - işaretler Word belgesine yazılmaz;
-   - açık işaret onayı engeller.
+   - açık işaret onayı engeller;
+   - İddia İnceleme ve Karar Sözleşmesi (§12.1.1) korunur: otomatik kapatma, anlamsal eşleştirme, sayısal
+     normalleştirme ve bağlamsal iddia izleme yeniden eklenmez.
    E3/E4'te işaret sayısını azaltmak için istem netliği değerlendirilebilir; kural gevşetilmez. Çok işaretli taslakta
    (C2: 14) inceleme yükü E4 Stüdyo deneyiminde ele alınabilir. Toplu koruma bilerek yoktur.
 

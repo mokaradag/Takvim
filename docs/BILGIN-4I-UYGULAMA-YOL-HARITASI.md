@@ -446,8 +446,9 @@ matrisi, karar günlüğü ve oturum devri **`docs/BILGIN-4I-E-UYGULAMA-YOL-HARI
 16. **Durum ve doğrulama kanıtı** — **4I-E1:** mühendislik uygulaması, belirlenimci sınamalar, tam paket, lint, derleme
     ve kapsayıcı görsel kabul bu dalda; canlı model yalnızca vekil gözlemi (kurum içi nitelendirme değil); üretim
     kabulü yok. **4I-E2:** uygulandı, incelemede. Stüdyoda iddia ekindeki tek tek kayıt hataları taslağı reddetmez,
-    işaretlenir ve onaydan önce yönetici kararı gerektirir; nitelendirme yolu katıdır. Kurum içi model
-    nitelendirmesi ve üretim kabulü bekliyor.
+    işaretlenir ve onaydan önce yöneticinin açık kararını gerektirir; işaret metin düzenlemesiyle kendiliğinden
+    kapanmaz, kararlar belge içerik sürümüne bağlıdır (İddia İnceleme ve Karar Sözleşmesi, 4I-E yol haritası §12.1.1).
+    Nitelendirme yolu katıdır. Kurum içi model nitelendirmesi ve üretim kabulü bekliyor.
     **4I-E3–E4:** planlandı, henüz uygulanmadı.
 
 ---
@@ -509,6 +510,7 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-12-05 | 4I-E dört alt artıma ayrıldı; ayrıntılı yol haritası `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` | Kavramsal tasarım 2.0; her alt artım kendi kapısından geçer |
 | 2026-12-05 | 4I-E1: ek kaynaklar ayrı güvenilmez iletilerle tek yazım çağrısına girer; kaynaksız istem bayt düzeyinde aynı; çelişki ve ilgi kararları modelde | Rapor başına 1 çağrı korunur; mekanik Türkçe kuralı yok |
 | 2026-12-05 | 4I-E1: onay ortak kompozisyon özetine (`4i-kompozisyon-1`) de bağlandı | Onaylanan ve indirilen yapı aynı olmalı |
+| 2026-12-09 | 4I-E2: işaretli iddialar yalnızca yöneticinin açık kararıyla kapanır; otomatik kapatma ve anlamsal/sayısal/birim/tekrar eşleştirmesi kaldırıldı; kararlar belge içerik sürümüne bağlı | Eşleştirme her turda yeni yanlış kapanma bulguları üretiyordu; doğal dil eşdeğerliği sunucunun kapsamı değildir (4I-E yol haritası §12.1.1) |
 
 ---
 
