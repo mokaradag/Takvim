@@ -652,14 +652,14 @@ function wordChildren(xml, declaredNamespaces, inheritedNamespaces) {
 
 const elementXml = (xml, element) => xml.slice(element.start, element.end);
 const replaceElement = (xml, element, replacement) => xml.slice(0, element.start) + replacement + xml.slice(element.end);
+const namespaceDeclarations = (namespaces) => [...namespaces].map(([name, uri]) => ` ${name}="${xmlText(uri)}"`).join('');
 
-function paragraphProperties(xml, documentNamespaces) {
+function paragraphProperties(xml, documentNamespaces, declaredNamespaces) {
   if (!/^<w:p(?=[\s>/])/u.test(xml)) return '';
   if (!documentNamespaces) {
     const properties = wordChildren(xml).find(({ name }) => name === 'w:pPr');
     return properties ? elementXml(xml, properties) : '';
   }
-  const declaredNamespaces = new Map();
   const properties = wordChildren(xml, declaredNamespaces).find((element) =>
     wordPropertyName(element, declaredNamespaces, documentNamespaces) === 'pPr');
   return properties ? elementXml(xml, properties) : '';
@@ -687,8 +687,7 @@ function customSectionParagraphProperties(templateBlock, documentNamespaces) {
   const formatting = wordChildren(pPr, declaredNamespaces).filter((element) =>
     CUSTOM_SECTION_PARAGRAPH_FORMATS.has(wordPropertyName(element, declaredNamespaces, documentNamespaces)));
   if (!formatting.length) return '';
-  const namespaces = [...declaredNamespaces].map(([name, uri]) => ` ${name}="${xmlText(uri)}"`).join('');
-  return `<w:pPr${namespaces}>${formatting.map((element) => elementXml(pPr, element)).join('')}</w:pPr>`;
+  return `<w:pPr${namespaceDeclarations(declaredNamespaces)}>${formatting.map((element) => elementXml(pPr, element)).join('')}</w:pPr>`;
 }
 
 function styleOf(xml) {
@@ -808,7 +807,8 @@ function validateTemplateTokens(xml, expected) {
 
 /** Narrative paragrafı şablon paragraf özellikleriyle çoğaltır; dul/yetim satır denetimi açıkça etkinleştirilir. */
 function narrativeParagraphs(templateBlock, paragraphs, pPrOverride = null, documentNamespaces = null) {
-  let pPr = pPrOverride ?? paragraphProperties(templateBlock, documentNamespaces);
+  const paragraphNamespaces = new Map();
+  let pPr = pPrOverride ?? paragraphProperties(templateBlock, documentNamespaces, paragraphNamespaces);
   const widow = '<w:widowControl/>';
   if (!pPr || pPr.endsWith('/>')) {
     const name = pPr ? /^<([^\s/>]+)/u.exec(pPr)[1] : 'w:pPr';
@@ -817,9 +817,10 @@ function narrativeParagraphs(templateBlock, paragraphs, pPrOverride = null, docu
     const preceding = ['w:pStyle', 'w:keepNext', 'w:keepLines', 'w:pageBreakBefore', 'w:framePr'];
     const declaredNamespaces = new Map();
     const children = wordChildren(pPr, declaredNamespaces);
+    const inheritedNamespaces = documentNamespaces && new Map([...documentNamespaces, ...paragraphNamespaces]);
     const wordName = (element) => {
-      if (!documentNamespaces) return element.name;
-      const localName = wordPropertyName(element, declaredNamespaces, documentNamespaces);
+      if (!inheritedNamespaces) return element.name;
+      const localName = wordPropertyName(element, declaredNamespaces, inheritedNamespaces);
       return localName ? 'w:' + localName : null;
     };
     const existing = children.find((element) => wordName(element) === 'w:widowControl');
@@ -827,7 +828,8 @@ function narrativeParagraphs(templateBlock, paragraphs, pPrOverride = null, docu
     const index = next?.start ?? pPr.lastIndexOf('</');
     pPr = existing ? replaceElement(pPr, existing, widow) : pPr.slice(0, index) + widow + pPr.slice(index);
   }
-  return paragraphs.map((text) => `<w:p>${pPr}${textRun(text)}</w:p>`).join('');
+  const namespaces = namespaceDeclarations(paragraphNamespaces);
+  return paragraphs.map((text) => `<w:p${namespaces}>${pPr}${textRun(text)}</w:p>`).join('');
 }
 
 /**
