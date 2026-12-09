@@ -562,9 +562,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
 
   // İşaretin canlı düzenleyicideki hedefi kullanılır. Hedef yoksa odak ve görünüm yerinde kalır; liste durumu bildirir.
   const showIssue = (issue, trigger) => {
-    if (!claimIssueSection(issue)) return false;
+    if (!claimIssueSection(issue) || !issueCardRef.current?.reveal(issue.kimlik, { trigger })) return false;
     selectSection(claimIssueSection(issue));
-    return Boolean(issueCardRef.current?.reveal(issue.kimlik, { trigger }));
+    return true;
   };
   // Karttaki “Bölüm kanıtları”: bölümü etkinleştirir ve bağlamsal paneli kanıt sekmesinde açar.
   const showIssueEvidence = (issue) => {

@@ -653,8 +653,15 @@ function wordChildren(xml, declaredNamespaces, inheritedNamespaces) {
 const elementXml = (xml, element) => xml.slice(element.start, element.end);
 const replaceElement = (xml, element, replacement) => xml.slice(0, element.start) + replacement + xml.slice(element.end);
 
-function paragraphProperties(xml) {
-  const properties = /^<w:p(?=[\s>/])/u.test(xml) ? wordChildren(xml).find(({ name }) => name === 'w:pPr') : null;
+function paragraphProperties(xml, documentNamespaces) {
+  if (!/^<w:p(?=[\s>/])/u.test(xml)) return '';
+  if (!documentNamespaces) {
+    const properties = wordChildren(xml).find(({ name }) => name === 'w:pPr');
+    return properties ? elementXml(xml, properties) : '';
+  }
+  const declaredNamespaces = new Map();
+  const properties = wordChildren(xml, declaredNamespaces).find((element) =>
+    wordPropertyName(element, declaredNamespaces, documentNamespaces) === 'pPr');
   return properties ? elementXml(xml, properties) : '';
 }
 
@@ -673,7 +680,8 @@ function wordPropertyName({ name, attributes }, localNamespaces, documentNamespa
 // Özel bölüm yeni bir paragraftır. Kapanıştan biçim alınır; öznitelikler, alanlar ve bölüm ayarları taşınmaz.
 function customSectionParagraphProperties(templateBlock, documentNamespaces) {
   const declaredNamespaces = new Map();
-  const properties = wordChildren(templateBlock, declaredNamespaces).find(({ name }) => name === 'w:pPr');
+  const properties = wordChildren(templateBlock, declaredNamespaces).find((element) =>
+    wordPropertyName(element, declaredNamespaces, documentNamespaces) === 'pPr');
   if (!properties) return '';
   const pPr = elementXml(templateBlock, properties);
   const formatting = wordChildren(pPr, declaredNamespaces).filter((element) =>
@@ -800,10 +808,11 @@ function validateTemplateTokens(xml, expected) {
 
 /** Narrative paragrafı şablon paragraf özellikleriyle çoğaltır; dul/yetim satır denetimi açıkça etkinleştirilir. */
 function narrativeParagraphs(templateBlock, paragraphs, pPrOverride = null, documentNamespaces = null) {
-  let pPr = pPrOverride ?? paragraphProperties(templateBlock);
+  let pPr = pPrOverride ?? paragraphProperties(templateBlock, documentNamespaces);
   const widow = '<w:widowControl/>';
   if (!pPr || pPr.endsWith('/>')) {
-    pPr = (pPr ? pPr.slice(0, -2) + '>' : '<w:pPr>') + widow + '</w:pPr>';
+    const name = pPr ? /^<([^\s/>]+)/u.exec(pPr)[1] : 'w:pPr';
+    pPr = (pPr ? pPr.slice(0, -2) + '>' : '<w:pPr>') + widow + '</' + name + '>';
   } else {
     const preceding = ['w:pStyle', 'w:keepNext', 'w:keepLines', 'w:pageBreakBefore', 'w:framePr'];
     const declaredNamespaces = new Map();
@@ -1930,15 +1939,22 @@ function standalonePageBreakEnds(xml) {
   return ends;
 }
 
-function templateBookmarkPositions(xml) {
+function templateBookmarkPositions(xml, namespaces) {
   const bookmarks = [];
-  const { parser } = templateParser('yer_isareti');
+  const inherited = namespaces && Object.fromEntries([...namespaces].map(([name, uri]) => [name === 'xmlns' ? '' : name.slice(6), uri]));
+  const { parser } = templateParser('yer_isareti', true, inherited);
+  const open = [];
   parser.on('opentag', ({ uri, local, attributes }) => {
     if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) {
       const value = Object.values(attributes).find((attribute) => attribute.uri === WORD_NS && attribute.local === 'id')?.value.trim();
       const id = /^[+-]?\d+$/u.test(value ?? '') ? String(BigInt(value)) : undefined;
-      bookmarks.push({ end: parser.position, value: [local, id] });
+      const bookmark = { start: xml.lastIndexOf('<', parser.position - 1), end: parser.position, value: [local, id] };
+      bookmarks.push(bookmark);
+      open.push(bookmark);
     }
+  });
+  parser.on('closetag', ({ uri, local }) => {
+    if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) open.pop().end = parser.position;
   });
   parser.write(xml).close();
   return bookmarks;
@@ -2008,9 +2024,9 @@ function structuredTemplateLayout(groups, grouped, xml, bodyStart) {
       previousSlot = placeholdersOf(block)[0] ?? null;
       while (bookmarks[bookmark]?.end <= cursor) {
         const endpoint = bookmarks[bookmark++];
-        if (endpoint.end > start && !Object.hasOwn(NARRATIVE_PLACEHOLDERS, slot)) retained.push(endpoint.value);
+        if (endpoint.end > start && slot !== 'EKLER' && !Object.hasOwn(NARRATIVE_PLACEHOLDERS, slot)) retained.push(endpoint.value);
       }
-      if (retained.length) byBlock.set(block, { slot, endpoints: retained });
+      if (retained.length || slot === 'EKLER') byBlock.set(block, { slot, endpoints: retained });
     }
   }
   return {
@@ -2022,14 +2038,20 @@ function structuredTemplateLayout(groups, grouped, xml, bodyStart) {
 }
 
 /** Yapılı belgenin seçilen bölüm sırası ve içeriği, doğrulanmış şablonla onaydan önce karşılaştırılır. */
-export function validateStructuredReportLayout(layout, narrativeIds, { ekler, sekil1, tablo1 } = {}) {
+export function validateStructuredReportLayout(layout, narrativeIds, { ekler, sekil1, tablo1, kartlar } = {}) {
   if (!layout) return;
   if (!layout.sections.includes('bolum_ayarlari')) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_ayarlari');
   if (ekler && !layout.sections.includes('ekler')) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ekler');
   if (sekil1 === undefined && tablo1 === undefined) return;
-  const omitted = new Set([...(sekil1 ? [] : ['SEKIL_1', 'SEKIL_1_BASLIGI']), ...(tablo1 ? [] : ['SATIR_PROJE', 'TABLO_1_BASLIGI'])]);
+  const omitted = new Set([...(sekil1 ? [] : ['SEKIL_1', 'SEKIL_1_BASLIGI']), ...(tablo1 ? [] : ['SATIR_PROJE', 'TABLO_1_BASLIGI']),
+    ...(kartlar?.length === 0 ? ['G1_DEGER'] : [])]);
   const order = ['kapak', ...narrativeIds, 'kaynak_ve_yontem', ...(ekler ? ['ekler'] : []), 'bolum_ayarlari'];
-  const blocks = order.flatMap((group) => layout.bookmarks[group] ?? []);
+  const caption = !tablo1 && ekler && layout.bookmarks.faaliyetler?.find(({ slot }) => slot === 'TABLO_1_BASLIGI');
+  const blocks = order.flatMap((group) => (layout.bookmarks[group] ?? []).flatMap((block) => {
+    if (block === caption) return [];
+    if (block.slot === 'EKLER' && caption) return [{ ...caption, slot: 'EKLER' }];
+    return [block];
+  }));
   const retained = new Set(blocks.filter(({ slot }) => !omitted.has(slot)).flatMap(({ endpoints }) => endpoints.map(([, id]) => id)));
   // İki ucu da görünmeyen yer işaretleri sırayı etkilemez. Tek ucu kalan işareti onayda işlenmiş gövde denetler.
   validateBookmarkOrder(blocks.flatMap(({ slot, endpoints }) =>
@@ -2208,7 +2230,16 @@ function renderReportDocx({ template, style, evidencePackage, plan, draft, kunye
   let coverApplied = false;
   const renderedSections = [];
   const out = [];
-  const caption = (number, text) => fill(numberCaption(tableCaption, 'Tablo', number), 'TABLO_1_BASLIGI', text);
+  const caption = (number, text, copy = false) => {
+    let prototype = tableCaption;
+    if (copy) {
+      // Proje başlığındaki özgün yer işareti korunur. Eklerde yalnızca görünen başlık tekrar kullanılır.
+      for (const { start, end } of templateBookmarkPositions(tableCaption, documentNamespaces).reverse()) {
+        prototype = prototype.slice(0, start) + prototype.slice(end);
+      }
+    }
+    return fill(numberCaption(prototype, 'Tablo', number), 'TABLO_1_BASLIGI', text);
+  };
 
   // Ek görev tablosu: ayrıntılı görsel tercihi ya da kapsamlı ayrıntı; düzyazı ağırlıklı tercihte ve kapatılmışsa yoktur.
   const appendix = reportIncludesAppendix(pkg, options.gorseller, !options.ekleriKapat)
@@ -2279,7 +2310,7 @@ function renderReportDocx({ template, style, evidencePackage, plan, draft, kunye
         const texts = section.paragraflar.map((paragraph) => paragraph.metin);
         // Öncelikler tek paragraf olduğunda madde imi kullanılmaz; birden çok paragraf şablondaki liste biçimini alır.
         const pPr = name === 'ONCELIKLER' && texts.length < 2 ? '<w:pPr><w:pStyle w:val="BilginGovde"/></w:pPr>' : null;
-        out.push(narrativeParagraphs(block, texts, pPr, group.ozel ? documentNamespaces : null));
+        out.push(narrativeParagraphs(block, texts, pPr, plan.yapi ? documentNamespaces : null));
         continue;
       }
       switch (name) {
@@ -2388,7 +2419,7 @@ function renderReportDocx({ template, style, evidencePackage, plan, draft, kunye
           const columns = APPENDIX_COLUMNS;
           out.push(`<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>${textRun('Ek A. Kanıt paketindeki görevler')}</w:p>`);
           out.push(narrativeParagraphs(block, [appendixIntro(pkg, appendix)]));
-          out.push(caption(tableNumber, appendixCaption(pkg, appendix, periodLabel)));
+          out.push(caption(tableNumber, appendixCaption(pkg, appendix, periodLabel), Boolean(plan.yapi && tableNumber > 1)));
           out.push(genericTable(columns, appendix.rows, tablePr.replace(/w:lastRow="1"/u, 'w:lastRow="0"').replace(/w:val="0060"/u, 'w:val="0020"')));
           break;
         }
@@ -2400,8 +2431,7 @@ function renderReportDocx({ template, style, evidencePackage, plan, draft, kunye
   if (!coverApplied) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
   let finalDocument = documentXml.slice(0, bodyStart) + out.join('') + documentXml.slice(bodyEnd);
   if (plan.yapi) validateBookmarkOrder(templateBookmarkPositions(finalDocument).map(({ value }) => value));
-  if (validateBodyOnly) return;
-  if (plan.yapi) finalDocument = markContentsForRefresh(finalDocument);
+  if (plan.yapi && !validateBodyOnly) finalDocument = markContentsForRefresh(finalDocument);
 
   // ---- üst bilgi
   let header = readTemplateHeader(textPart);
@@ -2419,6 +2449,8 @@ function renderReportDocx({ template, style, evidencePackage, plan, draft, kunye
   } else {
     header = fill(header, 'DONEM', periodLabel);
   }
+
+  if (validateBodyOnly) return;
 
   // ---- paket
   const { documentRels: retainedDocumentRels, dropped } = pruneCoverMedia(

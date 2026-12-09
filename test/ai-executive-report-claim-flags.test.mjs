@@ -110,7 +110,7 @@ test('işaret-A2 işaretleme kipi: hatalı kayıtlar taslağı düşürmez; konu
     { sira: 4, kod: CODES.CLAIM, neden: null, alan: 'sinif', bolum: ctx.first, paragraf: 'one_cikan_tespit', alinti: 'Öne çıkan tespit' },
     { sira: 5, kod: CODES.CLAIM, neden: null, alan: 'bolum', bolum: null, paragraf: null, alinti: 'raporda hiç geçmeyen ifade' },
     { sira: 6, kod: CODES.REFERENCE, neden: null, alan: 'kanitlar', bolum: ctx.third, paragraf: 1, alinti: 'dönemin değerlendirmesi' },
-    { sira: 7, kod: CODES.CLAIM, neden: null, alan: 'paragraf', bolum: ctx.third, paragraf: null, alinti: 'dönemin değerlendirmesi' }
+    { sira: 7, kod: CODES.CLAIM, neden: null, alan: 'paragraf', bolum: ctx.third, paragraf: null, alinti: 'dönemin değerlendirmesi', kanitAdaylari: ['E1'] }
   ]);
   assert.ok(flagged.every(Object.isFrozen));
   // Geçerli son kaydın uyarısı, doğrulanmış listedeki sırasını gösterir (düşen kayıtlar atlanır).
@@ -147,6 +147,7 @@ test('işaret-A4 yapı hataları iki kipte de reddedilir; işaretleme dizisi dol
     draft.iddialar = flawedClaims(ctx);
     const text = mutate(draft) ?? JSON.stringify(draft);
     const flagged = [];
+    assert.throws(() => parseReportDraft(text, { plan: ctx.writerPlan, evidencePackage: ctx.pkg }), ReportDraftError, name);
     assert.throws(() => parseReportDraft(text, { plan: ctx.writerPlan, evidencePackage: ctx.pkg, flaggedClaims: flagged }), ReportDraftError, name);
     assert.deepEqual(flagged, [], `${name}: reddedilen taslakta işaret kaydı oluşmaz`);
   }
@@ -231,14 +232,17 @@ test('Geçersiz kanıt listesi ile pakette bulunmayan kanıt farklı açıklanı
 test('Bölüm kaynak izni kesin uygulanır, izinli gönderge yalnız aday olarak kalabilir', async () => {
   let includeReference = false;
   let recoverSection = false;
+  let quote = 'en önemli tespiti';
+  let badClass = false;
   let objective = false;
   const gateway = studioGateway(({ messages }) => {
     const draft = JSON.parse(writerResponseFor(messages));
     const lead = draft.bolumler[0];
+    if (quote === '10 iş') lead.one_cikan_tespit.metin += ' 110 iş tamamlandı.';
     if (includeReference) lead.one_cikan_tespit.kanitlar.push('B1');
     draft.iddialar.push({
       bolum: recoverSection ? 'olmayan_bolum' : lead.kimlik,
-      paragraf: 'one_cikan_tespit', alinti: 'en önemli tespiti', sinif: objective ? 'nesnel_olgu' : 'desteklenen_yorum', kanitlar: ['B1']
+      paragraf: 'one_cikan_tespit', alinti: quote, sinif: badClass ? 'gecersiz' : objective ? 'nesnel_olgu' : 'desteklenen_yorum', kanitlar: ['B1', ...(badClass ? ['B9999'] : [])]
     });
     return { text: JSON.stringify(draft) };
   });
@@ -264,7 +268,13 @@ test('Bölüm kaynak izni kesin uygulanır, izinli gönderge yalnız aday olarak
     await rejects(generateWithAssignment('faaliyetler'), 'AI_PROVIDER_RESPONSE_INVALID', (error) => {
       assert.equal(error.details.draftReason, 'source_not_permitted_in_section');
     });
+    quote = '10 iş';
+    const unlocated = await generateWithAssignment('faaliyetler');
+    assert.equal(unlocated.sorunluIddialar[0].bolum, null);
+    assert.equal(unlocated.sorunluIddialar[0].kanitAdaylari, undefined, 'bölüm belli değilken ek kaynak görünmez');
+    quote = 'en önemli tespiti';
     recoverSection = false;
+    badClass = true;
     const recovered = await generateWithAssignment('yonetici_degerlendirmesi');
     assert.deepEqual(recovered.sorunluIddialar[0].kanitAdaylari, ['B1']);
     assert.ok(recovered.kanitlar.some(({ kimlik }) => kimlik === 'B1'));
@@ -272,6 +282,7 @@ test('Bölüm kaynak izni kesin uygulanır, izinli gönderge yalnız aday olarak
     assert.equal(recovered.iddialar.some(({ kanitlar }) => kanitlar.includes('B1')), false);
     const reloaded = await svc.readStudioDraft({ draftId: recovered.kimlik, deps: { ...deps, sourcesFlag: () => true } });
     assert.deepEqual(reloaded.sorunluIddialar[0].kanitAdaylari, ['B1']);
+    badClass = false;
     objective = true;
     const compound = await generateWithAssignment('yonetici_degerlendirmesi');
     assert.deepEqual(compound.sorunluIddialar[0].kanitAdaylari, ['B1']);
@@ -786,6 +797,18 @@ test('işaret-B11 düzenleyici: işaret görünüm süslemesidir; belgeye ve ger
   });
 });
 
+test('Düzenlemede yüzlerce çakışan alıntı iç içe süsleme oluşturmaz', async () => {
+  const { setFlaggedBlocks } = await import('../src/features/ai/reports/executive/richTextEditor.js');
+  const flags = Array.from({ length: 399 }, (_, index) => ({
+    kimlik: `S${index + 1}`, alinti: `x${'.'.repeat(index + 1)}`, durum: 'acik'
+  }));
+  await withEditor([paragraph(`x${'.'.repeat(399)} Son ifade.`)], async ({ view }) => {
+    setFlaggedBlocks(view, [...flags, { kimlik: 'S400', alinti: 'Son ifade', durum: 'acik' }]);
+    assert.equal(view.dom.querySelectorAll('.ers-claim-phrase').length, 1);
+    assert.equal(view.dom.querySelector('.ers-claim-phrase').textContent, 'Son ifade');
+  });
+});
+
 test('işaret-B12 süsleme kuralı: yalnız tek ve kesin konum işaretlenir; belirsiz ya da bulunamayan işaret metinde gösterilmez', async () => {
   const editorModule = await import('../src/features/ai/reports/executive/richTextEditor.js');
   const placed = (texts, flags) => [...editorModule.claimFlagsByBlock(texts, flags)].map(([index, group]) => [index, group.map((flag) => flag.kimlik)]);
@@ -804,6 +827,8 @@ test('işaret-B12 süsleme kuralı: yalnız tek ve kesin konum işaretlenir; bel
   assert.equal(editorModule.claimPhraseRange('İlk tedarik takvimi ve ikinci tedarik takvimi.', 'tedarik takvimi'), null);
   assert.equal(editorModule.claimPhraseRange(SECOND, 'bulunmayan ifade'), null);
   assert.equal(editorModule.claimPhraseRange(SECOND, null), null);
+  assert.deepEqual(editorModule.claimPhraseRange('110 iş, 10 iş', '10 iş'), { from: 8, to: 13 });
+  assert.equal(editorModule.claimPhraseRange('110 iş', '10 iş'), null);
 
   await withEditor([paragraph('Birinci paragraf.'), paragraph(SECOND), paragraph(SECOND)], async ({ view, window }) => {
     editorModule.setFlaggedBlocks(view, [
@@ -820,7 +845,7 @@ test('işaret-B12 süsleme kuralı: yalnız tek ve kesin konum işaretlenir; bel
     assert.deepEqual(targets('S1'), [], 'belirsiz işaret metinde hedef almaz');
     assert.equal(targets('S2').map((node) => node.textContent).join(''), 'Birinci');
     assert.deepEqual(targets('S3'), [paragraphs[0]], 'alıntısız ilk kayıt paragrafın kendisini hedefler');
-    assert.equal(targets('S4').map((node) => node.textContent).join(''), 'Birinci paragraf.', 'sonraki alıntısız kayıt ayrı hedef alır');
+    assert.deepEqual(targets('S4'), [], 'aynı blokta ikinci alıntısız kayıt ayrı hedef almaz');
   });
 });
 

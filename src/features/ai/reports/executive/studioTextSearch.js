@@ -1,4 +1,4 @@
-import { foldReportClaimText, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
+import { foldReportClaimText, reportClaimQuoteBoundaries, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
 
 export const foldText = foldReportClaimText;
 
@@ -35,7 +35,8 @@ function indexedTextRanges({ haystack, offsets }, needle, limit, literal, overla
     const aligned = offsets.has(from) && offsets.has(to);
     const match = aligned ? { from: offsets.get(from), to: offsets.get(to) } : enclose?.(from, to);
     const previous = matches.at(-1);
-    if (match && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
+    if (match && (!overlap || reportClaimQuoteBoundaries(haystack, from, to))
+      && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
     from = haystack.indexOf(needle, !overlap && (aligned || literal) ? to : from + 1);
   }
   return matches;
@@ -80,10 +81,10 @@ export function claimPhraseRange(text, quote, indexOf = memoizedIndexer()) {
 
 function claimFlagBlock(texts, flag, indexOf) {
   const quoteBlocks = texts.flatMap((text, index) => (text === null ? [] : claimPhraseRanges(text, flag.alinti, indexOf).map(() => index)));
-  if (quoteBlocks.length === 1) return quoteBlocks[0];
+  if (quoteBlocks.length === 1) return { index: quoteBlocks[0], exact: true };
   const original = typeof flag.metin === 'string' ? flag.metin.normalize('NFC') : '';
   const sameText = original ? texts.flatMap((text, index) => (text === original ? [index] : [])) : [];
-  return sameText.length === 1 ? sameText[0] : -1;
+  return { index: sameText.length === 1 ? sameText[0] : -1, exact: false };
 }
 
 /**
@@ -99,20 +100,16 @@ function claimFlagBlock(texts, flag, indexOf) {
 export function claimFlagsByBlock(texts, flags, indexOf = memoizedIndexer()) {
   const byBlock = new Map();
   for (const flag of flags ?? []) {
-    const index = claimFlagBlock(texts, flag, indexOf);
-    if (index >= 0) byBlock.set(index, [...(byBlock.get(index) ?? []), flag]);
+    const { index, exact } = claimFlagBlock(texts, flag, indexOf);
+    if (index < 0) continue;
+    if (!byBlock.has(index)) byBlock.set(index, []);
+    byBlock.get(index).push(exact ? flag : { ...flag, alinti: null });
   }
   return byBlock;
 }
 
 /**
- * Bir bloğun işaret yerleşimi. Alıntısı blokta tek ve kesin bulunan kayıt kendi ifadesini işaretler; bulunamayanların
- * ilki paragrafın kendisine, sonrakiler bütün metni kapsayan aralığa bağlanır. Böylece her kaydın ayrı bir hedefi olur.
- *
- * @param {string} text - Bloğun görünen düz metni.
- * @param {object[]} flags - Bloğa düşen işaretler (en az bir).
- * @param {function(string): object} [indexOf] - Metnin arama dizini.
- * @returns {{ durum: string, whole: object|null, ranges: { flag: object, from: number, to: number }[] }}
+ * Bir bloğun işaret yerleşimi. Çakışan alıntılar çizilmez; güvenilir özgün blok en çok bir blok hedefi alır.
  */
 export function claimFlagLayout(text, flags, indexOf = memoizedIndexer()) {
   const ranges = [];
@@ -120,8 +117,15 @@ export function claimFlagLayout(text, flags, indexOf = memoizedIndexer()) {
   for (const flag of flags) {
     const range = claimPhraseRange(text, flag.alinti, indexOf);
     if (range) ranges.push({ flag, ...range });
-    else if (whole) ranges.push({ flag, from: 0, to: text.length });
-    else whole = flag;
+    else if (!whole) whole = flag;
   }
-  return { durum: whole?.durum ?? (flags.some((flag) => flag.durum === 'acik') ? 'acik' : flags[0].durum), whole, ranges };
+  ranges.sort((a, b) => a.from - b.from);
+  // Başlangıç sırasındaki her aralık yalnızca önceki en uzak uçla ve sonraki başlangıçla karşılaştırılır.
+  let furthestEnd = -1;
+  const separate = ranges.filter(({ from, to }, index) => {
+    const overlaps = from < furthestEnd || (ranges[index + 1]?.from ?? Infinity) < to;
+    furthestEnd = Math.max(furthestEnd, to);
+    return !overlaps;
+  });
+  return { durum: whole?.durum ?? (flags.some((flag) => flag.durum === 'acik') ? 'acik' : flags[0].durum), whole, ranges: separate };
 }

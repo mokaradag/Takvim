@@ -526,6 +526,7 @@ const TRAP_LAYERS = {
   'src/components/shell/ProjectCreateDialog.jsx': [['--z-modal', null]],
   'src/components/shell/WelcomeScreen.jsx': [['--z-modal', 'welcome-backdrop']],
   'src/features/ai/assistant/RotaAssistant.jsx': [['--z-drawer', 'rota-assistant']],
+  'src/features/ai/reports/executive/StudioStructure.jsx': [[null, 'ers-structure-confirm']],
   'src/features/ai/reports/executive/StudioWorkspace.jsx': [['--z-drawer', 'ers-panel'], ['--z-modal', 'ers-modal-backdrop']],
   'src/features/assignment-coordination/AssignmentCoordinationDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/calendar/CalendarView.jsx': [['--z-modal', 'day-expand-backdrop']],
@@ -560,7 +561,7 @@ function trapPriorities(source) {
   return priorities;
 }
 
-test('Her odak tuzağının önceliği yüzeyinin CSS katmanına eşittir', () => {
+test('Her odak tuzağının önceliği yüzeyinin görsel katmanına karşılık gelir', () => {
   // Klavye sahibi görsel olarak en üstteki tuzaktır; bunun için her tuzağın
   // önceliği yüzeyinin GERÇEK katmanını yansıtmalıdır. Varsayılan 500 ile kalan
   // bir çekmece, üstünü örten Bilgin sayfasının Tab/Esc sahipliğini çalardı.
@@ -576,8 +577,13 @@ test('Her odak tuzağının önceliği yüzeyinin CSS katmanına eşittir', () =
 
   for (const [path, surfaces] of Object.entries(TRAP_LAYERS)) {
     const source = read(path);
-    assert.deepEqual(trapPriorities(source), surfaces.map(([token]) => layers[token]), `${path} tuzak öncelikleri yüzey katmanlarına eşittir`);
+    assert.deepEqual(trapPriorities(source), surfaces.map(([token]) => token === null ? 600 : layers[token]), `${path} tuzak öncelikleri yüzey katmanlarına karşılık gelir`);
     for (const [token, className] of surfaces) {
+      if (token === null) {
+        assert.match(source, new RegExp(`<dialog[^>]*className="${className}"`, 'u'));
+        assert.match(source, /\.showModal\(\)/u, 'tarayıcının üst katmanı CSS z-index dışında çalışır');
+        continue;
+      }
       if (!className) {
         assert.ok(source.includes(`'var(${token})'`), `${path} satır içi katmanı ${token}`);
         continue;

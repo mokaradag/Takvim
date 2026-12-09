@@ -272,10 +272,9 @@ function flagPlugin() {
             'data-ers-sorun': group.map((flag) => flag.kimlik).join(' '),
             ...(whole ? target(whole) : {})
           }));
-          // Ayrı `nodeName`: kesişen aralıklar tek öğede birleşmez, her kayıt kendi hedef öğesini korur.
           for (const { flag, from, to } of ranges) {
             decorations.push(Decoration.inline(offset + 1 + from, offset + 1 + to, {
-              nodeName: 'span', class: `ers-claim-phrase is-${flag.durum}`, 'data-ers-sorun-aralik': `${from}:${to}`, ...target(flag)
+              nodeName: 'span', class: `ers-claim-phrase is-${flag.durum}`, ...target(flag)
             }));
           }
         }

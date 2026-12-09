@@ -623,6 +623,9 @@ for (const [title, editScope, editPlacement] of [
           await setImmediate();
           selectSourceSession(studio.get('onGenerate'), ['Y1', 'Y2']);
           assert.equal(studio.get('onGenerate').placementScopePending, false, 'Aynı kapsam ve kaynak kararı yeniden onay istemez.');
+          const event = { preventDefault: t.mock.fn() };
+          studio.beforeUnload(event);
+          assert.equal(event.preventDefault.mock.callCount(), 1, 'başka kapsam için onaylanan dışlama yenilemeden önce uyarır');
         }
       }
       await studio.get('onGenerate').onGenerate();
@@ -2963,5 +2966,58 @@ test('Kaldırılıp aynı kimlikle yeniden eklenen özel bölüme eski kapsamın
     const decision = sourceDecision(form.config, 'Y1');
     assert.equal(decision.karar, 'ata');
     assert.deepEqual(decision.bolumler, [], 'yeniden oluşturulan bölüm eski atamanın hedefi sayılmaz');
+  });
+});
+
+test('Kaynak oturumu yeniden seçilince yerel dışlama ve açık Otomatik kararı korunur', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const taslak = { ...initial, yapilandirma: setSourceDecision(initial.yapilandirma, 'Y2', 'haric'),
+      yerlesimOturumu: TEST_SOURCE_SESSION, kaynaklar: null };
+    const ids = ['Y1', 'Y2'];
+    const studio = studioClient(t, 'yerel-kaynak-oturumuna-donus', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return sourceSessionResponse(ids);
+      return Response.json({ taslak });
+    });
+    await setImmediate();
+    studio.select('yapilandir');
+    selectSourceSession(studio.get('onGenerate'), ids);
+    let form = studio.get('onGenerate');
+    await form.onChange(setSourceDecision(setSourceDecision(form.config, 'Y1', 'haric'), 'Y2', 'otomatik'));
+    selectSourceSession(studio.get('onGenerate'), [], null);
+    form = studio.get('onGenerate');
+    await form.onChange(setSourceDecision(form.config, 'Y1', 'otomatik'));
+    selectSourceSession(studio.get('onGenerate'), ids, OTHER_SOURCE_SESSION);
+    assert.equal(sourceDecision(studio.get('onGenerate').config, 'Y1').karar, 'otomatik');
+    selectSourceSession(studio.get('onGenerate'), ids);
+    assert.equal(sourceDecision(studio.get('onGenerate').config, 'Y1').karar, 'haric');
+    assert.equal(sourceDecision(studio.get('onGenerate').config, 'Y2').karar, 'otomatik');
+    assert.equal(studio.get('onGenerate').placementSession, TEST_SOURCE_SESSION);
+  });
+});
+
+test('Kaynak kararı olmadan düzenlenen rapor yapısı uygulama içi gezinmede korunur', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const studio = studioClient(t, 'kaynak-olmadan-bolum-duzeni', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      return Response.json({ taslak });
+    });
+    await setImmediate();
+    studio.select('yapilandir');
+    const form = studio.get('onGenerate');
+    const next = addCustomStructureSection(setStructureApproach(form.config, 'faaliyet'), { baslik: 'Bütçe İzleme' }).config;
+    await form.onChange(next);
+    studio.remount();
+    await setImmediate();
+    const { config } = studio.get('onGenerate');
+    assert.equal(config.yapi.yaklasim, 'faaliyet');
+    assert.equal(config.yapi.bolumler.find(({ kimlik }) => kimlik === 'ozel_1').baslik, 'Bütçe İzleme');
+    assert.deepEqual(config.yapi.kaynak_esleme ?? [], []);
   });
 });

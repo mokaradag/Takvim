@@ -36,7 +36,8 @@ export function studioSourcesPending(sources, now) {
  */
 export function studioSourcesDiffer(sources, bound, submittedNote, excluded = [], placementSession = bound?.oturum) {
   const selected = studioSourceRequest(sources);
-  const skip = new Set(excluded.filter((id) => id === REPORT_SOURCE_NOTE_ID || (placementSession && placementSession === sources?.oturum)));
+  if (placementSession && placementSession !== sources?.oturum && excluded.some((id) => id !== REPORT_SOURCE_NOTE_ID)) return true;
+  const skip = new Set(excluded.filter((id) => id === REPORT_SOURCE_NOTE_ID || placementSession));
   if (!skip.has(REPORT_SOURCE_NOTE_ID)) {
     if (studioSourceNoteError(sources?.ekBilgi)) return true;
     if (submittedNote != null) {

@@ -170,7 +170,7 @@ export function useModalFocusTrap({ containerRef, initialFocusRef, restoreFocusR
     // Üstünde boyanan açık bir pencere varken etkinleşen alt yüzey odağı ondan
     // çalmaz; odak, üstteki pencere kapanınca aşağıdaki geri verme adımıyla gelir.
     const self = { priority, containerRef };
-    if (!activeTraps.some((token) => paintsAbove(token, self) === true)) initialFocusRef.current?.focus();
+    if (!activeTraps.some((token) => paintsAbove(token, self) === true)) initialFocusRef?.current?.focus();
     const restore = () => {
       if (focusEpochRef.current !== epoch) return;
       const focused = focusDocument.activeElement;
@@ -194,7 +194,7 @@ export function useModalFocusTrap({ containerRef, initialFocusRef, restoreFocusR
       // klavye sahibi yüzeyin ilk odağı ve kabı denenir.
       const ordered = remaining
         ? [...candidates.filter((candidate) => trapOwnsElement(remaining, candidate)),
-          remaining.initialFocusRef.current, remaining.containerRef.current]
+          remaining.initialFocusRef?.current, remaining.containerRef.current]
         : candidates;
       ordered.some((candidate) => focusOpener(candidate, focusDocument));
     };
@@ -209,6 +209,8 @@ export function useModalFocusTrap({ containerRef, initialFocusRef, restoreFocusR
     activeTraps.push(token);
     const handleKeyDown = (event) => {
       if (keyboardOwner() !== token || event.defaultPrevented) return;
+      // Yerel dialog, Tab ve Esc tuşlarını kendi üst katmanında yönetir.
+      if (owner?.tagName === 'DIALOG' && owner.open) return;
       if (event.key === 'Escape') {
         if (event.isComposing || event.keyCode === 229) return;
         if (!event.defaultPrevented && !blockedRef.current) {

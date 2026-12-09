@@ -1558,7 +1558,7 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   requireVersion(candidate, body);
   requireReviewVersion(candidate, body);
   // Stil varlıkları son doğrulamadan önce yüklenir: doğrulama ile onay arasında başka iş çalışmaz.
-  const assets = await requireStudioAssets(deps);
+  const [assets, logos] = await Promise.all([requireStudioAssets(deps), candidate.plan.yapi ? deps.loadLogos() : null]);
   const current = lookup(draftId, sicil, deps);
   requireVersion(current, body);
   requireReviewVersion(current, body);
@@ -1585,7 +1585,7 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   const approvalTime = alreadyApproved ? entry.onay.an : formatIstanbulTimestamp(deps.now());
   if (entry.plan.yapi) {
     try {
-      validateExecutiveReportDocxBody(studioWordInput(entry, assets, approvalTime));
+      validateExecutiveReportDocxBody(studioWordInput(entry, assets, approvalTime, logos));
     } catch (error) {
       if (error.code !== REPORT_DOCX_ERROR_CODES.TEMPLATE) throw error;
       throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal Word şablonu bu raporla geçerli bir belge oluşturmuyor. Şablonu ve sunum seçeneklerini denetleyin.');
@@ -1602,7 +1602,7 @@ function safeFileName(entry) {
   return `Yonetici_Raporu_${period}.docx`;
 }
 
-function studioWordInput(entry, assets, approvalTime) {
+function studioWordInput(entry, assets, approvalTime, logos) {
   const { draft, editedSections } = applyStudioDocument({
     originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage,
     sourcePackage: entry.kaynak?.paket ?? null
@@ -1610,6 +1610,7 @@ function studioWordInput(entry, assets, approvalTime) {
   return {
     template: assets.template,
     style: assets.style,
+    logolar: logos,
     evidencePackage: entry.evidencePackage,
     sourcePackage: entry.kaynak?.paket ?? null,
     projectLabels: entry.projectLabels,
@@ -1658,10 +1659,7 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
   if (!approvalValid(entry, studioComposition(entry, assets.style, entryPresentation(entry, assets.style)))) {
     throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   }
-  const { buffer, ozet } = renderExecutiveReportDocx({
-    ...studioWordInput(entry, assets, entry.onay.an),
-    logolar: { koyuZemin: logos.koyuZemin, acikZemin: logos.acikZemin }
-  });
+  const { buffer, ozet } = renderExecutiveReportDocx(studioWordInput(entry, assets, entry.onay.an, logos));
   return { buffer, dosyaAdi: safeFileName(entry), ozet };
 }
 

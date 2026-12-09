@@ -133,7 +133,7 @@ export function claimIssueHighlight(issue, text) {
 
 /** İşaretleri düzenleyici ve salt okunur gösterim için süsleme kayıtlarına çevirir (yalnızca paragraf işaretleri). */
 export function claimIssueFlags(issues) {
-  return (issues ?? []).filter((issue) => issue.paragraf !== 'one_cikan_tespit').map((issue) => ({
+  return (issues ?? []).filter((issue) => Number.isSafeInteger(issue.paragraf)).map((issue) => ({
     kimlik: issue.kimlik, metin: issue.paragrafMetni ?? null, alinti: issue.alinti ?? null, durum: issue.durum, aciklama: issue.metin
   }));
 }
@@ -203,7 +203,7 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
         <div className="ers-claim-issue-body">
           <p className="ers-claim-issue-text">{issue.metin}</p>
           {issue.alinti && <p className="ers-claim-issue-quote"><span>Modelin işaret ettiği özgün ifade:</span> “{issue.alinti}”</p>}
-          {unlocated.has(issue.kimlik) && <p className="ers-claim-issue-quote" role="status">Özgün ifade güncel metinde kesin olarak bulunamadı. İşaret açık kalır; kararınızı buradan verebilirsiniz.</p>}
+          {unlocated.has(issue.kimlik) && <p className="ers-claim-issue-quote" role="status">Son gösterme denemesinde ifade için güvenilir bir konum bulunamadı.{issue.durum === 'acik' && ' Kararınızı buradan verebilirsiniz.'}</p>}
           <div className="ers-claim-issue-actions">
             <span className="ers-claim-issue-state">{ISSUE_STATE_LABELS[issue.durum]}{keptAt(issue)}</span>
             {onShow && canShow(issue) && claimIssueSection(issue) && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => show(issue, event.currentTarget)}>Metinde göster</button>}
@@ -344,19 +344,8 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     if (!scope) return undefined;
     const targetOf = (node) => {
       const element = node?.nodeType === 3 ? node.parentElement : node;
-      let target = element?.closest?.(ISSUE_TARGET);
+      const target = element?.closest?.(ISSUE_TARGET);
       if (!target || !scope.contains(target)) return null;
-      const length = (node) => {
-        const range = node.dataset.ersSorunAralik;
-        if (!range) return Infinity;
-        const [from, to] = range.split(':').map(Number);
-        return to - from;
-      };
-      for (let parent = target.parentElement?.closest(ISSUE_TARGET); parent && scope.contains(parent);
-        parent = parent.parentElement?.closest(ISSUE_TARGET)) {
-        if (length(parent) < length(target) || (length(parent) === length(target)
-          && parent.classList.contains('is-acik') && !target.classList.contains('is-acik'))) target = parent;
-      }
       return target;
     };
     const over = (event) => {
@@ -381,6 +370,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
       const id = target?.dataset.ersSorunHedef;
       if (pendingShow.current?.via === 'secim' && pendingShow.current.id !== id) cancelShow();
       if (target) {
+        if (stateRef.current?.anchor === target) clearTimeout(hideTimer.current);
         if (dismissed.current?.id !== id) dismissed.current = null;
         if (dismissed.current?.id !== id && stateRef.current?.anchor !== target && !cardRef.current?.contains(document.activeElement)) show(id, 'secim', 320, document.activeElement, target);
         return;
@@ -512,50 +502,19 @@ function sliceRuns(runs, from, to) {
   return out;
 }
 
-/**
- * Her metin parçası en dar ifadeye aittir. Tamamen örtülen ifadeler listeden açılabilecek ayrı bir hedef alır.
- */
+/** Çakışmayan alıntıları, özgün zengin metin biçimleriyle gösterir. */
 function flaggedRuns(runs, ranges) {
   if (!ranges.length) return <Runs runs={runs} />;
-  const total = runs.reduce((sum, run) => sum + run.metin.length, 0);
-  const cuts = [...new Set([0, total, ...ranges.flatMap((range) => [range.from, range.to])])].sort((a, b) => a - b);
-  const ranked = [...ranges].sort((a, b) => (a.to - a.from) - (b.to - b.from)
-    || Number(b.flag.durum === 'acik') - Number(a.flag.durum === 'acik'));
-  const marked = new Set();
-  const parts = [];
-  for (let position = 1; position < cuts.length; position += 1) {
-    const from = cuts[position - 1];
-    const to = cuts[position];
-    let range;
-    let durum;
-    for (const item of ranked) {
-      if (item.from > from || item.to < to) continue;
-      range ??= item;
-      durum ??= item.flag.durum;
-      if (item.flag.durum === 'acik') {
-        durum = 'acik';
-        break;
-      }
-    }
-    if (range) marked.add(range.flag.kimlik);
-    parts.push({ from, to, range, durum });
-  }
-  const anchors = new Map();
-  for (const { flag, from } of ranked) {
-    if (marked.has(flag.kimlik)) continue;
-    const group = anchors.get(from) ?? [];
-    group.push(flag);
-    anchors.set(from, group);
-  }
-  return parts.map(({ from, to, range, durum }) => {
-    const content = <Runs runs={sliceRuns(runs, from, to)} />;
+  let cursor = 0;
+  const parts = ranges.map(({ flag, from, to }) => {
+    const before = cursor;
+    cursor = to;
     return <React.Fragment key={from}>
-      {anchors.get(from)?.map((flag) => <span key={flag.kimlik} className="ers-claim-anchor" aria-hidden="true"
-        data-ers-sorun-hedef={flag.kimlik} />)}
-      {range ? <span className={`ers-claim-phrase is-${durum}`}
-        data-ers-sorun-aralik={`${range.from}:${range.to}`} {...flagTarget(range.flag)}>{content}</span> : content}
+      <Runs runs={sliceRuns(runs, before, from)} />
+      <span className={`ers-claim-phrase is-${flag.durum}`} {...flagTarget(flag)}><Runs runs={sliceRuns(runs, from, to)} /></span>
     </React.Fragment>;
   });
+  return <>{parts}<Runs runs={sliceRuns(runs, cursor, Infinity)} /></>;
 }
 
 export function ClaimTextBlock({ as: Tag = 'p', runs, flags = [], className = '', label = null }) {

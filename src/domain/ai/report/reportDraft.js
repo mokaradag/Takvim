@@ -1,6 +1,6 @@
 import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
-import { foldReportClaimText } from './reportRichText.js';
+import { foldReportClaimText, reportClaimQuoteBoundaries } from './reportRichText.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
 import { REPORT_STRUCTURE_LIMITS } from './reportStructure.js';
@@ -296,24 +296,31 @@ function claimIssueLocation(claim, sections, foldedBlocks) {
   const section = typeof claim.bolum === 'string' ? sections.get(claim.bolum) : null;
   const quote = displayableQuote(claim);
   const needle = quote ? foldReportClaimText(quote).trim() : '';
-  const containsQuote = (block) => {
-    if (!block || !needle) return false;
+  const matchesIn = (block, limit) => {
+    if (!block || !needle) return 0;
     if (!foldedBlocks.has(block)) foldedBlocks.set(block, foldReportClaimText(block.metin));
-    return foldedBlocks.get(block).includes(needle);
+    const text = foldedBlocks.get(block);
+    let count = 0;
+    for (let from = text.indexOf(needle); from >= 0; from = text.indexOf(needle, from + 1)) {
+      if (reportClaimQuoteBoundaries(text, from, from + needle.length) && ++count === limit) break;
+    }
+    return count;
   };
-  const blocksOf = (candidate) => [...candidate.paragraflar.map((paragraph, index) => [paragraph, index + 1]),
-    [candidate.one_cikan_tespit, HIGHLIGHT_CLAIM_LOCATION]];
   if (section) {
     const target = claimTarget(section, claim.paragraf);
-    if (!target) return { bolum: section.kimlik, paragraf: null };
-    if (!containsQuote(target) && [...sections.values()].some((candidate) => blocksOf(candidate).some(([block]) => containsQuote(block)))) {
-      return { bolum: section.kimlik, paragraf: null };
-    }
-    return { bolum: section.kimlik, paragraf: claim.paragraf };
+    return { bolum: section.kimlik, paragraf: matchesIn(target, 1) ? claim.paragraf : null };
   }
-  const hits = [...sections.values()].flatMap((candidate) => blocksOf(candidate)
-    .filter(([block]) => containsQuote(block)).map(([, paragraf]) => ({ bolum: candidate.kimlik, paragraf })));
-  return hits.length === 1 ? hits[0] : { bolum: null, paragraf: null };
+  let location = null;
+  for (const candidate of sections.values()) {
+    const blocks = [...candidate.paragraflar.map((paragraph, index) => [paragraph, index + 1]),
+      [candidate.one_cikan_tespit, HIGHLIGHT_CLAIM_LOCATION]];
+    for (const [block, paragraf] of blocks) {
+      const matches = matchesIn(block, 2);
+      if (matches > 1 || (matches && location)) return { bolum: null, paragraf: null };
+      if (matches) location = { bolum: candidate.kimlik, paragraf };
+    }
+  }
+  return location ?? { bolum: null, paragraf: null };
 }
 
 /** Yöneticiye gösterilebilecek alıntı: yalnızca sınır içindeki, iyi biçimli ve denetim karakteri içermeyen metin. */
@@ -508,10 +515,14 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
         const check = permittedSourceCheck(planned.get(location.bolum)?.section, `$.iddialar[${claimIndex}].kanitlar`);
         if (check) claim.kanitlar.forEach(check);
       }
-      const refsChecked = ['claim_ref_not_in_paragraph', 'objective_claim_only_supplementary_sources'].includes(error.reason);
-      const target = refsChecked && claim.bolum === location.bolum && claim.paragraf === location.paragraf
-        ? claimTarget(bySection.get(location.bolum), location.paragraf) : null;
-      const candidates = target ? claim.kanitlar.filter((ref) => !target.kanitlar.includes(ref)) : [];
+      const section = bySection.get(location.bolum);
+      const target = section && claimTarget(section, location.paragraf);
+      // Bölümü belirlenemeyen kayıtta ek kaynak için güvenli bir izin bağlamı yoktur.
+      const refs = isPlainObject(claim) && Array.isArray(claim.kanitlar) && claim.kanitlar.length <= REPORT_DRAFT_LIMITS.maxRefsPerParagraph
+        ? claim.kanitlar : [];
+      const candidates = refs.filter((ref) => typeof ref === 'string' && known.has(ref)
+        && (REF_PATTERN.test(ref) || (section && chunkSource.has(ref)))
+        && !target?.kanitlar.includes(ref));
       issues.push(Object.freeze({
         sira: claimIndex + 1,
         kod: error.code,

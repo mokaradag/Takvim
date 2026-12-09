@@ -2436,6 +2436,8 @@ export async function raporYapisiKipDonusu(page, { url, cikti, senaryo }) {
     const onay = kart.getByRole('alertdialog');
     await onay.waitFor();
     await page.waitForFunction(() => document.activeElement?.dataset?.ersFocus === 'kip:vazgec');
+    await page.keyboard.press('Control+k');
+    assert.equal(await page.locator('.cmd-panel').count(), 0, 'kipli onay penceresi açıkken komut paleti açılmaz');
     await page.keyboard.press('Shift+Tab');
     assert.ok(await onay.getByRole('button', { name: 'Akıllı oluşturmaya geç' }).evaluate((button) => button === document.activeElement));
     await page.keyboard.press('Tab');
@@ -2868,7 +2870,7 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     assert.equal(await kagit.locator('.ers-claim-issue.is-acik').count(), 4, 'Metin düzenlemesi hiçbir işareti kapatmamalı.');
     const bulunamayan = kagit.locator('.ers-claim-issue').filter({ hasText: 'yeni teslim tarihinin kesinleştiğini' });
     await bulunamayan.getByRole('button', { name: /^Metinde göster — İşaret /u }).click();
-    await bulunamayan.getByText('Özgün ifade güncel metinde kesin olarak bulunamadı', { exact: false }).waitFor();
+    await bulunamayan.getByText('Son gösterme denemesinde ifade için güvenilir bir konum bulunamadı', { exact: false }).waitFor();
     if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-bulunamayan.png` });
 
     // İncele: açık kayıt onayı engeller; kart incelemede de açılır.

@@ -934,7 +934,9 @@ test('istemci modeli: kaynak bağı karşılaştırması rapor dışı bırakıl
   const allDocsExcluded = { ekBilgi: 'Sentetik not', oturum: null, belgeler: [] };
   assert.equal(clientModel.studioSourcesDiffer(sources, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2'], 'oturum-1'), false);
   assert.equal(clientModel.studioSourcesDiffer({ ...sources, oturum: 'oturum-2' }, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2'], 'oturum-1'), true);
-  assert.equal(clientModel.studioSourcesDiffer({ ekBilgi: 'Değişti', oturum: 'oturum-2' }, null, null, ['Y0', 'Y1'], 'oturum-1'), false);
+  assert.equal(clientModel.studioSourcesDiffer({ ekBilgi: 'Değişti', oturum: 'oturum-2' }, null, null, ['Y0', 'Y1'], 'oturum-1'), true);
+  assert.equal(clientModel.studioSourcesDiffer({ ekBilgi: 'Sentetik not' }, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2'], 'oturum-1'), true);
+  assert.equal(clientModel.studioSourcesDiffer({ ekBilgi: 'Değişti' }, null, null, ['Y0'], 'oturum-1'), false);
   assert.equal(clientModel.studioSourcesDiffer({ ...sources, belgeSayisi: 3, belgeKimlikleri: ['Y1', 'Y2', 'Y3'] }, allDocsExcluded, 'Sentetik not', ['Y1', 'Y2'], 'oturum-1'), true, 'yeni belge fark sayılır');
 });
 

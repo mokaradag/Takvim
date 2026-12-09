@@ -658,11 +658,14 @@ Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
   - Yapı, paragraf ve bölüm izni ihlalleri yine reddedilir. 4I-B nitelendirme yolu katıdır.
   - Her işaret yöneticinin açık "İnceledim, kararımı verdim" kararını ister; metin düzenlemesi işareti kendiliğinden
     kapatmaz. Durumlar `acik` ve `korundu`dur. Karar, incelenen belge içerik sürümüne bağlıdır; gerçek içerik
-    değişikliği bütün kararları geçersiz kılar, kanonik olarak aynı kayıt ve yalnız karar isteği kılmaz. Açık işaret
-    onayı ve nihai indirmeyi sunucuda `STUDIO_CLAIMS_UNRESOLVED` ile engeller; kararın geri alınması onayı düşürür.
-  - Sunucu doğal dil, sayı ya da ölçü birimi eşdeğerliğine karar vermez. Arayüzde ifade yalnızca güncel metinde
-    birebir ve tek konumda bulunursa dalgalı çizgiyle gösterilir; bulunamazsa liste Türkçe açıklamayla çalışmaya devam
-    eder. Fareyle, imleçle ya da listeden açılan açıklama kartı nedeni ve yapılabilecekleri anlatır.
+    değişikliği bütün kararları geçersiz kılar. Kanonik olarak aynı kayıt ve yalnız karar isteği kararları korur.
+    Açık işaret varken onay `STUDIO_CLAIMS_UNRESOLVED`, onaysız taslağın indirilmesi `STUDIO_NOT_APPROVED` döndürür.
+    Kararın geri alınması onayı düşürür.
+  - Anlamsal zekâ modelin, yapısal güvence sunucunun, nihai karar yöneticinin sorumluluğundadır. Dalgalı çizgi
+    güvenilir, tek ve çakışmayan alıntılarda görsel yardım olarak kullanılabilir.
+  - Çakışan, belirsiz veya güvenilir biçimde konumlandırılamayan ifadeler için ayrı satır içi hedef oluşturulması
+    zorunlu değildir. İşaret listesi bütün kayıtlar için yetkili inceleme ve karar arayüzüdür. Görsel süslemenin
+    bulunmaması inceleme zorunluluğunu ve onay kapısını etkilemez.
   - Bağlayıcı kurallar: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.1 "İddia İnceleme ve Karar Sözleşmesi".
   - İşaret Word belgesine ve günlüğe yazılmaz; günlükte yalnızca sayı bulunur.
   - Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.

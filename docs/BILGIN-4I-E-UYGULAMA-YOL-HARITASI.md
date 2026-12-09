@@ -389,19 +389,18 @@ kararı olmadan onay verilemez.
     sürümle gelen karar `STUDIO_VERSION_CONFLICT` ile reddedilir.
   - Kararın geri alınması işareti yeniden açar ve onayı düşürür. Onaydan sonra yapılan içerik değişikliği hem onayı
     hem kararları düşürür.
-  - Açık işaret kaldıkça onay `STUDIO_CLAIMS_UNRESOLVED` (409) ile reddedilir; onaysız taslak nihai belge olarak
-    indirilemez. Kapı sunucudadır; istemci durumu yalnızca gösterimdir.
+  - Açık işaret kaldıkça sunucu onay için `STUDIO_CLAIMS_UNRESOLVED` (409) döndürür. Onaysız taslağın indirilmesi
+    `STUDIO_NOT_APPROVED` ile reddedilir. İstemci sunucunun durumunu gösterir.
 - **Arayüz:**
-  - Model alıntısı güncel metinde yalnızca birebir ve tek konumda bulunursa dalgalı çizgiyle işaretlenir. Birden çok
-    yerde ya da hiç bulunmazsa satır içi işaret yapılmaz; yalnızca özgün paragraf metni tek bir bloğa birebir eşitse
-    blok kenar çizgisi gösterilir. Tahminle eşleştirme yapılmaz.
+  - Model alıntısı güncel metinde birebir, tek konumda ve başka bir işaretle çakışmadan bulunursa dalgalı çizgiyle
+    gösterilebilir. Özgün paragraf tek bir bloğa birebir eşitse blok düzeyinde bir işaret gösterilebilir.
   - Fareyle üzerine gelindiğinde, metin imleci ifadenin içine konduğunda ya da listedeki "Metinde göster" ile zengin
     açıklama kartı açılır. Kart işaretin nedenini, modelin işaret ettiği özgün ifadeyi ve "Ne yapabilirsiniz?"
     yönergesini gösterir: düzeltin, niteleyin ya da kaldırın (metin düzenlemesi işareti kendiliğinden kapatmaz);
     kanıtla karşılaştırın; kararınızı "İnceledim, kararımı verdim" ile onaylayın. "Kararı geri al" ve "Bölüm
     kanıtları" düğmeleri karttadır.
-  - İfade güncel metinde bulunamazsa "Metinde göster" Türkçe bir açıklama gösterir: "Özgün ifade güncel metinde kesin
-    olarak bulunamadı. İşaret açık kalır; kararınızı buradan verebilirsiniz." Liste her durumda çalışır.
+  - "Metinde göster", son denemede güvenilir bir hedef bulunamadığını bildirir. Karar bekleyen kayıt için liste,
+    yöneticiyi karar düğmesine yönlendirir.
   - Kart yakınlaştırmaya duyarlı yerleşir; Esc ile kapanır; `role="dialog"` ve `aria-description` taşır. Düzenleyici
     yeniden çizildiğinde kartın hedefi yeniden doğrulanır.
   - Bölüm başında numaralı işaret listesi bulunur. İncele adımı ve son onay listesi açık işaretleri sayar.
@@ -411,6 +410,10 @@ kararı olmadan onay verilemez.
 - **Yeni yüzey yok:** yeni uç, bağımlılık, geçiş ya da bayrak eklenmedi.
 
 #### 12.1.1 İddia İnceleme ve Karar Sözleşmesi
+
+Anlamsal zekâ modelin, yapısal güvence sunucunun, nihai karar yöneticinin sorumluluğundadır.
+
+Çakışan, belirsiz veya güvenilir biçimde konumlandırılamayan ifadeler için ayrı satır içi hedef oluşturulması zorunlu değildir. İşaret listesi bütün kayıtlar için yetkili inceleme ve karar arayüzüdür. Görsel süslemenin bulunmaması inceleme zorunluluğunu ve onay kapısını etkilemez.
 
 - İşaretlenen iddiaların kapatılması yalnızca yetkili yöneticinin açık inceleme kararıyla mümkündür.
 - Metnin düzenlenmesi, silinmesi, taşınması, bölünmesi, birleştirilmesi veya yeniden biçimlendirilmesi işareti

@@ -35,6 +35,7 @@ import {
   structureSectionConflicts,
   toggleOptionalSection
 } from './studioStructureModel.js';
+import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
 import { useStudioTextEdit } from './studioTextEdit.js';
 
 /**
@@ -194,6 +195,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
     setPending(null);
     change(setStructureMode(config, 'akilli'), 'kip:akilli');
   };
+  useModalFocusTrap({ containerRef: confirmationRef, onClose: cancelSmart, enabled: confirmSmart, priority: 600 });
   const addSection = () => {
     const added = addCustomStructureSection(config, { structureHeadings });
     if (added.kimlik) change(added.config, `${added.kimlik}:baslik`);

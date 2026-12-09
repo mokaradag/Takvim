@@ -848,7 +848,12 @@ test('özel Word bölümü biçimi korur ve kapanışa özgü alanları, kimlikl
   const sectionSettings = wordElement('sectPr');
   sectionSettings.append(wordElement('type', { val: 'continuous' }), wordElement('cols', { num: '2' }));
   closingBodyProperties.append(pageBreak.cloneNode(), sectionSettings);
+  const alternate = closing.ownerDocument.createElementNS(properties.namespaceURI, 'govde:pPr');
+  alternate.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:govde', properties.namespaceURI);
+  alternate.append(...closingBodyProperties.childNodes, wordElement('jc', { val: 'center' }));
+  closingBodyProperties.replaceWith(alternate);
   const templateXml = serializeDocxXml(closing.ownerDocument);
+  assert.match(templateXml, /<govde:pPr\b/u);
   assert.match(templateXml, /q:paraId="18AA1234"/u);
   assert.match(templateXml, /<bicim:jc bicim:val="left"/u);
   entries.set(documentPart, Buffer.from(templateXml));
@@ -872,6 +877,7 @@ test('özel Word bölümü biçimi korur ve kapanışa özgü alanları, kimlikl
     assert.equal(child(customHeadingProperties, 'w:numPr'), null);
     assert.equal(all(customHeading, 'w:br').filter((br) => attr(br, 'w:type') === 'page').length, 0);
     assert.equal(all(customHeading, 'w:bookmarkStart').length + all(customHeading, 'w:bookmarkEnd').length, 0);
+    assert.equal(attr(child(child(customHeading.nextElementSibling, 'w:pPr'), 'w:jc')), 'center');
     assert.equal(all(customHeading, 'w:hyperlink').length, 0);
     assert.equal(all(customHeading, 'w:fldSimple').length, 0);
     const output = customHeading.ownerDocument;
@@ -1184,10 +1190,12 @@ test('Word bölüm sırası sayfa geçişini başlıkla taşır ve ters düşen 
     const settings = doc.createElementNS(faaliyetler.namespaceURI, 'q:sectPr');
     const columns = wordElement('cols');
     columns.setAttributeNS(faaliyetler.namespaceURI, 'w:num', '2');
+    settings.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:q', faaliyetler.namespaceURI);
     settings.append(columns);
     properties.append(settings);
     paragraph.prepend(properties);
     const withSection = currentAssets();
+    assert.match(entries.get(part).toString('utf8'), /<q:sectPr\b/u);
     const sectionContext = { ...deps, loadAssets: async () => withSection };
     const sectionWord = await exportDocument(sectionContext, await generate(sectionContext, config));
     const sectionDoc = parseDocxXml(sectionWord.xml, part);
@@ -1304,6 +1312,7 @@ test('Word alt başlığı korur, İçindekiler alanlarını ve görünür yer i
     return node;
   };
   const simple = element('fldSimple', { instr: ' TOC \\o "1-3" ' });
+  simple.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:fmt', word);
   simple.setAttributeNS(word, 'fmt:dirty', 'false');
   heading.append(simple);
   const begin = element('fldChar', { fldCharType: 'begin', dirty: 'false' });
@@ -1320,6 +1329,7 @@ test('Word alt başlığı korur, İçindekiler alanlarını ve görünür yer i
   paragraphs.find((node) => text(node).includes('{{SEKIL_1_BASLIGI}}')).append(element('bookmarkStart', { name: 'Basliklar', id: '81' }));
   paragraphs.find((node) => text(node).includes('{{TABLO_1_BASLIGI}}')).append(element('bookmarkEnd', { id: '81' }));
   entries.set(part, Buffer.from(serializeDocxXml(doc).replace(/w:instr=" TOC/u, 'w:instr=" T&#79;C').replace('fmt:dirty="false"', 'fmt:dirty = "false"')));
+  assert.match(entries.get(part).toString('utf8'), /fmt:dirty = "false"/u);
   const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
   const adjusted = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
   const sections = canonical();
@@ -1362,9 +1372,11 @@ test('Ekleri olmayan kurumsal şablon düz yazıyı ve özel bölümün tek dul 
   const properties = child(conclusion, 'w:pPr');
   child(properties, 'w:widowControl')?.remove();
   const widow = doc.createElementNS(properties.namespaceURI, 'fmt:widowControl');
+  widow.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:fmt', properties.namespaceURI);
   widow.setAttributeNS(properties.namespaceURI, 'fmt:val', '0');
   properties.append(widow);
   entries.set(documentPart, Buffer.from(serializeDocxXml(doc)));
+  assert.match(entries.get(documentPart).toString('utf8'), /<fmt:widowControl\b[^>]*fmt:val="0"/u);
   const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
   const modified = { ...assets, style, template, ...validateExecutiveReportTemplate(template, style) };
   await withSourceStack({}, async ({ deps, gateway }) => {
@@ -1411,11 +1423,15 @@ test('Sayfa sonu taraması, içerik denetiminin bildirdiği öneki özgün kapsa
   await withSourceStack({}, async ({ deps }) => {
     const context = { ...deps, loadAssets: async () => adjusted };
     // Yapı seçilmeden ve seçilerek üretim, şablon geçerli olduğu için reddedilmez.
-    const plain = await exportDocument(context, await generate(context, configWith({ yaklasim: 'karma' })));
+    const plainDraft = await generate(context, configWith());
+    assert.equal(plainDraft.kompozisyon.sema, '4i-kompozisyon-1');
+    const plain = await exportDocument(context, plainDraft);
     assert.match(plain.xml, /<w:body>/u);
     const sections = canonical();
     [sections[1], sections[2]] = [sections[2], sections[1]];
-    const ordered = await exportDocument(context, await generate(context, configWith({ kip: 'ozel', bolumler: sections })));
+    const structuredDraft = await generate(context, configWith({ kip: 'ozel', bolumler: sections }));
+    assert.equal(structuredDraft.kompozisyon.sema, '4i-kompozisyon-2');
+    const ordered = await exportDocument(context, structuredDraft);
     assert.match(ordered.xml, /<w:body>/u);
   });
 });
@@ -1452,5 +1468,112 @@ test('Ön denetim, gizlenen proje tablosunun boşluk paragrafını Word yazıcı
     const config = configWith({ kip: 'ozel', bolumler: sections }, { kapsam: SCOPES.projeler, sunum: { gorseller: 'duzyazi_agirlikli' } });
     const document = await exportDocument(context, await generate(context, config));
     assert.doesNotMatch(document.xml, /w:id="61"/u);
+  });
+});
+
+test('Word tablo başlığı yer işareti ilk gerçek tabloda kalır ve Ekler kopyasında yinelenmez', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const assets = await loadStudioAssets();
+  const part = 'word/document.xml';
+  const entries = readZipEntries(assets.template);
+  const xml = entries.get(part).toString('utf8');
+  const doc = parseDocxXml(xml, part);
+  const text = (p) => all(p, 'w:t').map((node) => node.textContent).join('');
+  const paragraphs = all(doc, 'w:p');
+  const caption = paragraphs.find((p) => text(p).includes('{{TABLO_1_BASLIGI}}'));
+  const highlights = paragraphs.find((p) => text(p) === 'Dönemin Öne Çıkan Gelişmeleri');
+  const word = caption.namespaceURI;
+  const start = doc.createElementNS(word, 'q:bookmarkStart');
+  start.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:q', word);
+  start.setAttributeNS(word, 'q:id', '57');
+  start.setAttributeNS(word, 'q:name', 'TabloBasligi');
+  const end = doc.createElementNS(word, 'w:bookmarkEnd');
+  end.setAttributeNS(word, 'w:id', '57');
+  const sections = canonical();
+  [sections[1], sections[2]] = [sections[2], sections[1]];
+  const structure = { kip: 'ozel', bolumler: sections };
+  await withSourceStack({}, async ({ deps }) => {
+    for (const bothTables of [false, true]) {
+      (bothTables ? caption : highlights).append(start);
+      caption.append(end);
+      entries.set(part, Buffer.from(serializeDocxXml(doc)));
+      assert.match(entries.get(part).toString('utf8'), /<q:bookmarkStart\b/u);
+      const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+      const adjusted = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+      const context = { ...deps, loadAssets: async () => adjusted };
+      const config = configWith(structure, {
+        kapsam: bothTables ? SCOPES.projeler : SCOPES.proje, sunum: { gorseller: 'ayrintili', ekler: true }
+      });
+      const view = await generate(context, config);
+      assert.equal(Boolean(view.sunum.tablo1), bothTables);
+      assert.ok(view.sunum.ekler);
+      const output = await exportDocument(context, view);
+      const result = parseDocxXml(output.xml, part);
+      const starts = all(result, 'w:bookmarkStart').filter((node) => attr(node, 'w:id') === '57');
+      const ends = all(result, 'w:bookmarkEnd').filter((node) => attr(node, 'w:id') === '57');
+      assert.equal(starts.length, 1);
+      assert.equal(ends.length, 1);
+      assert.match(text(ends[0].parentElement), bothTables ? /Proje bazında/u : /Kanıt paket/u);
+    }
+  });
+});
+
+test('Word ön denetimi gizli gösterge kartıyla kapalı bölümün iki ucunu birlikte dışarıda bırakır', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const assets = await loadStudioAssets();
+  const part = 'word/document.xml';
+  const entries = readZipEntries(assets.template);
+  const doc = parseDocxXml(entries.get(part).toString('utf8'), part);
+  const text = (p) => all(p, 'w:t').map((node) => node.textContent).join('');
+  const paragraphs = all(doc, 'w:p');
+  const card = paragraphs.find((p) => text(p).includes('{{G1_DEGER}}'));
+  const risks = paragraphs.find((p) => text(p) === 'Riskler, Engeller ve Bağımlılıklar');
+  assert.ok(card && risks);
+  for (const [target, name] of [[card, 'bookmarkStart'], [risks, 'bookmarkEnd']]) {
+    const marker = doc.createElementNS(target.namespaceURI, `w:${name}`);
+    marker.setAttributeNS(target.namespaceURI, 'w:id', '59');
+    if (target === card) marker.setAttributeNS(target.namespaceURI, 'w:name', 'GostergeVeRisk');
+    target.append(marker);
+  }
+  entries.set(part, Buffer.from(serializeDocxXml(doc)));
+  const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+  const adjusted = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+  await withSourceStack({}, async ({ deps }) => {
+    const context = { ...deps, loadAssets: async () => adjusted };
+    const config = (gorseller) => configWith({ yaklasim: 'karma' }, { kapali: ['riskler'], sunum: { gorseller } });
+    const hidden = await exportDocument(context, await generate(context, config('duzyazi_agirlikli')));
+    assert.doesNotMatch(hidden.xml, /w:id="59"/u);
+    await assert.rejects(generate(context, config('temel')), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+  });
+});
+
+test('Yapılı Word onayı ve indirme aynı kapak logosunu ve içerik türünü kullanır', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const assets = await loadStudioAssets();
+  const part = '[Content_Types].xml';
+  const entries = readZipEntries(assets.template);
+  const original = entries.get(part).toString('utf8');
+  entries.set(part, Buffer.from(original.replace('</Types>', '<Override PartName="/word/media/logo-kapak.png" ContentType="image/gif"/></Types>')));
+  const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
+  const conflicting = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+  const logo = {
+    png: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=', 'base64'),
+    svg: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#00a6b2"/></svg>'),
+    genislik: 1, yukseklik: 1
+  };
+  await withSourceStack({}, async ({ deps }) => {
+    const config = configWith({ yaklasim: 'karma' });
+    const logolar = { ...deps, loadLogos: async () => ({ koyuZemin: logo, acikZemin: logo }) };
+    const context = { ...logolar, loadAssets: async () => conflicting };
+    await assert.rejects(approveAll(context, await generate(context, config)), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+    const noLogo = { ...context, loadLogos: async () => ({}) };
+    const without = await exportDocument(noLogo, await generate(noLogo, config));
+    assert.equal(without.entries.has('word/media/logo-kapak.png'), false);
+    const withLogo = await exportDocument(logolar, await generate(logolar, config));
+    assert.deepEqual(withLogo.entries.get('word/media/logo-kapak.png'), logo.png);
+    assert.deepEqual(withLogo.entries.get('word/media/logo-ust-bilgi.png'), logo.png);
   });
 });

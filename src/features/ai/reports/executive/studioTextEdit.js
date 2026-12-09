@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { limitStudioText } from './studioModel.js';
 
 const singleLine = (text) => text.replace(/[\r\n\u2028\u2029]+/gu, ' ');
@@ -12,6 +12,17 @@ export function useStudioTextEdit(previous, limit, onChange) {
   const [compositionText, setCompositionText] = useState(null);
   const composing = useRef(false);
   const compositionSelection = useRef(null);
+  const inputElement = useRef(null);
+  const inputSelection = useRef(null);
+  const rememberSelection = useCallback(({ currentTarget: input }) => {
+    inputSelection.current = [input.value, input.selectionStart, input.selectionEnd, input.selectionDirection];
+  }, []);
+  const attachInput = useCallback((input) => {
+    inputElement.current?.removeEventListener('beforeinput', rememberSelection);
+    inputSelection.current = null;
+    inputElement.current = input;
+    input?.addEventListener('beforeinput', rememberSelection);
+  }, [rememberSelection]);
   const normalizedPastes = useRef([]);
   // Geri alınan normalleştirilmiş yapıştırmalar: yineleme kaydı geri getirir, böylece sonraki geri alma imleci yine korur.
   const undonePastes = useRef([]);
@@ -67,6 +78,7 @@ export function useStudioTextEdit(previous, limit, onChange) {
     }
   };
   const inputProps = {
+    ref: attachInput,
     value: compositionText ?? previous,
     onPaste: paste,
     onChange(event) {
@@ -76,7 +88,9 @@ export function useStudioTextEdit(previous, limit, onChange) {
         const inputType = event.nativeEvent?.inputType;
         const paste = normalizedPastes.current.at(-1);
         const redone = undonePastes.current.at(-1);
-        accept(input);
+        const selection = inputSelection.current;
+        inputSelection.current = null;
+        accept(input, selection?.[0] === previous ? selection.slice(1) : null);
         if (paste && inputType === 'historyUndo' && previous === paste.after && input.value === paste.before) {
           input.setSelectionRange(...paste.selection);
           undonePastes.current.push(normalizedPastes.current.pop());
@@ -98,6 +112,7 @@ export function useStudioTextEdit(previous, limit, onChange) {
       setCompositionText(null);
       accept(event.currentTarget, compositionSelection.current);
       compositionSelection.current = null;
+      inputSelection.current = null;
     }
   };
   return { inputProps, rejected };

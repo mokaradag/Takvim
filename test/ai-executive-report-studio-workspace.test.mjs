@@ -1306,7 +1306,7 @@ test('inceleme: işaretli ifade dalgalı çizgiyle gösterilir; kart karar, kapa
   assert.equal(document.querySelector('.ers-issue-card'), null, 'bileşen kaldırılınca kart da kalkar');
 });
 
-test('incelemede aynı paragraftaki kayıtlar, alt başlık ve her tespit alıntısı ayrı hedefi korur; özdeş paragraf tahmin edilmez', async () => {
+test('İncelemede açık ve incelenmiş kayıtlar listede kalır, yalnız güvenilir alıntıların hedefi gösterilir', async () => {
   const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
   const same = 'Kuzey hattında tedarik takvimi gözden geçirildi.';
   const third = 'Üçüncü paragraf iki ayrı kayıt taşır.';
@@ -1359,27 +1359,23 @@ test('incelemede aynı paragraftaki kayıtlar, alt başlık ve her tespit alınt
   } finally { view.unmount(); }
 });
 
-test('İncelemede gruplama API’si olmadan örtüşen kayıtların görünümü ve hedefleri korunur', async () => {
-  const { ClaimTextBlock } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
-  const metin = 'test cihazı teslimi iki hafta gecikti';
-  const flags = [
-    { kimlik: 'S1', durum: 'acik', alinti: metin },
-    { kimlik: 'S2', durum: 'korundu', alinti: 'test cihazı teslimi iki hafta' },
-    { kimlik: 'S3', durum: 'korundu', alinti: 'teslimi iki hafta gecikti' }
-  ];
-  const groupBy = Object.getOwnPropertyDescriptor(Map, 'groupBy');
-  delete Map.groupBy;
+test('İncelemede örtüşen kayıtların süslemesi kalkar, her kayıt için yönetici kararı verilebilir', async () => {
+  const { ClaimIssueList, ClaimTextBlock, claimIssueFlags } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+  const metin = 'test cihazı teslimi iki hafta gecikti. Son ifade.';
+  const issues = ['test cihazı teslimi iki hafta gecikti', 'test cihazı teslimi iki hafta', 'teslimi iki hafta gecikti', 'Son ifade'].map((alinti, index) =>
+    ({ kimlik: `S${index + 1}`, bolum: 'riskler', paragraf: 1, alinti, durum: 'acik', metin: 'İnceleme gerekiyor.' }));
+  issues.push({ ...issues[3], kimlik: 'S5', paragraf: null, alinti: 'test cihazı' });
+  const onKeep = [];
+  const view = mountDom(() => React.createElement(React.Fragment, null,
+    React.createElement(ClaimIssueList, { issues, label: 'Riskler', saved: true, onKeep: (id) => onKeep.push(id) }),
+    React.createElement(ClaimTextBlock, { runs: [{ metin }], flags: claimIssueFlags(issues) })
+  ), {});
   try {
-    const view = mountDom(ClaimTextBlock, { runs: [{ metin }], flags });
-    try {
-      assert.ok(view.host.querySelector('.ers-claim-anchor[data-ers-sorun-hedef="S1"]'));
-      assert.deepEqual([...view.host.querySelectorAll('.ers-claim-phrase.is-acik')].map((node) => node.textContent).join(''), metin);
-      assert.ok(view.host.querySelector('.ers-claim-phrase[data-ers-sorun-hedef="S2"]'));
-      assert.ok(view.host.querySelector('.ers-claim-phrase[data-ers-sorun-hedef="S3"]'));
-    } finally { view.unmount(); }
-  } finally {
-    if (groupBy) Object.defineProperty(Map, 'groupBy', groupBy);
-  }
+    assert.deepEqual([...view.host.querySelectorAll('[data-ers-sorun-hedef]')].map((node) => node.dataset.ersSorunHedef), ['S4']);
+    assert.equal(view.host.querySelector('p.ers-claim-flag').textContent, metin);
+    await act(async () => view.host.querySelectorAll('.ers-claim-issue button').forEach(click));
+    assert.deepEqual(onKeep, ['S1', 'S2', 'S3', 'S4', 'S5']);
+  } finally { view.unmount(); }
 });
 
 test('Açık yerleşim kararı başka taslağın aynı kısa kimliğine taşınmaz', async () => {
@@ -1626,4 +1622,28 @@ test('Normalleştirilmiş yapıştırma yinelendikten sonra geri alındığında
   input.setSelectionRange(10, 10);
   history('Kalé masa', 'historyUndo');
   assert.equal(input.value, 'Kalé masa');
+});
+
+test('IME kullanılmadan sınırı aşan değişiklik reddedilince özgün seçim korunur', async (t) => {
+  const { useStudioTextEdit } = await import('../src/features/ai/reports/executive/studioTextEdit.js');
+  function Field() {
+    const [value, setValue] = React.useState('Kale');
+    return React.createElement('input', useStudioTextEdit(value, 4, setValue).inputProps);
+  }
+  const { host, unmount } = mountDom(Field);
+  t.after(unmount);
+  const input = host.querySelector('input');
+  const apply = (value, caret) => act(() => {
+    input.dispatchEvent(new window.InputEvent('beforeinput', { bubbles: true, inputType: 'insertText' }));
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.setSelectionRange(caret, caret);
+    input.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+  });
+  input.focus();
+  input.setSelectionRange(1, 3, 'backward');
+  apply('K👩‍💻e', 6);
+  assert.equal(input.value, 'Kale');
+  assert.deepEqual([input.selectionStart, input.selectionEnd, input.selectionDirection], [1, 3, 'backward']);
+  apply('Köe', 2);
+  assert.equal(input.value, 'Köe');
 });

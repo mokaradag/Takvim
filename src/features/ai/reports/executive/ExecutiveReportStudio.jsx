@@ -207,6 +207,14 @@ function placementConfirmationKey(config, session, draftId) {
   return JSON.stringify([placementScopeKey(config.istek.kapsam), session, mappings.map(placementMappingKey).sort(), custom.length ? draftId : null, custom]);
 }
 
+function localSourcePlacement(config, decisions, source, session, draftId) {
+  const decision = decisions.get(placementDecisionKey(config.istek.kapsam, source, source === REPORT_SOURCE_NOTE_ID ? null : session));
+  if (!decision?.mapping) return [];
+  const targets = placementCustomTargets(config, [decision.mapping]);
+  const stale = decision.targets.length > 0 && (decision.draftId !== draftId || JSON.stringify(decision.targets) !== JSON.stringify(targets));
+  return [stale ? { ...decision.mapping, bolumler: [] } : decision.mapping];
+}
+
 function draftPlacementSession(draft) {
   return draft?.yerlesimOturumu ?? draft?.kaynaklar?.oturum ?? null;
 }
@@ -419,16 +427,17 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       const { config: current, session } = configurationRef.current;
       if (session === next.oturum || !staleSourceMappings(current, [REPORT_SOURCE_NOTE_ID]).length) {
         const savedDraft = draftRef.current;
+        const draftId = savedDraft?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null);
+        const local = next.oturum ? nextDocuments.flatMap((id) =>
+          localSourcePlacement(current, placementDecided.current, id, next.oturum, draftId)) : [];
         const restored = savedSourcePlacements(current, savedDraft, next.oturum, placementDecided.current, structureEdits.current);
-        if (restored.length) {
-          const config = withSourceMapping(current, restored);
-          if (config !== current) {
-            const pending = !samePlacementScope(config.istek.kapsam, savedDraft.yapilandirma.istek.kapsam);
-            if (pending) updatePlacementScopePending(true);
-            installConfig(config, next.oturum);
-            rememberPlacement(owner, config, next.oturum, placementDecided.current, structureEdits.current,
-              configChanges.current, placementScopePendingRef.current, savedDraft.kimlik);
-          }
+        const config = withSourceMapping(current, [...local, ...restored]);
+        if (config !== current) {
+          if (restored.length && !samePlacementScope(config.istek.kapsam, savedDraft.yapilandirma.istek.kapsam)) updatePlacementScopePending(true);
+          const documentSession = staleSourceMappings(config, [REPORT_SOURCE_NOTE_ID]).length ? next.oturum : null;
+          installConfig(config, documentSession);
+          rememberPlacement(owner, config, documentSession, placementDecided.current, structureEdits.current,
+            configChanges.current, placementScopePendingRef.current, draftId);
         }
       }
     }
@@ -965,10 +974,13 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       const saved = draftRef.current;
       const mappings = structureInput(currentConfig).kaynak_esleme ?? [];
       const savedMappings = structureInput(saved?.yapilandirma ?? currentConfig).kaynak_esleme ?? [];
-      const unsubmittedPlacement = sourcesOpen.current && placementDecided.current.size > 0
-        && (saved ? mappings.length !== savedMappings.length || mappings.some((entry) => !savedMappings.some((candidate) =>
-          placementMappingKey(candidate) === placementMappingKey(entry)
-          && (entry.kaynak === REPORT_SOURCE_NOTE_ID || session === draftPlacementSession(saved)))) : mappings.length > 0);
+      const unsubmittedPlacement = sourcesOpen.current && (placementDecided.current.size > 0 || placementScopePendingRef.current
+        || Boolean(savedMappings.length))
+        && (saved ? (Boolean(mappings.length) && !samePlacementScope(currentConfig.istek.kapsam, saved.yapilandirma.istek.kapsam))
+          || mappings.length !== savedMappings.length || mappings.some((entry) => !savedMappings.some((candidate) =>
+            placementMappingKey(candidate) === placementMappingKey(entry)
+            && (entry.kaynak === REPORT_SOURCE_NOTE_ID || (session === draftPlacementSession(saved) && session === currentSources.oturum))))
+          : mappings.length > 0);
       if (!generationRef.current && !currentSources.yukleniyor && !saveStateRef.current.pending && !saveStateRef.current.saving
         && !unsubmittedNote && !unsubmittedPlacement) return undefined;
       event.preventDefault();
@@ -1480,13 +1492,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (scopeChanged) {
       const previous = structureInput(next).kaynak_esleme ?? [];
       const knownSources = new Set([REPORT_SOURCE_NOTE_ID, ...(sourcesRef.current.belgeKimlikleri ?? []), ...previous.map(({ kaynak }) => kaynak)]);
-      const restored = [...knownSources].flatMap((id) => {
-        const decision = scopedDecision(id);
-        if (!decision?.mapping) return [];
-        const targets = placementCustomTargets(next, [decision.mapping]);
-        const stale = decision.targets.length > 0 && (decision.draftId !== targetDraft || JSON.stringify(decision.targets) !== JSON.stringify(targets));
-        return [stale ? { ...decision.mapping, bolumler: [] } : decision.mapping];
-      });
+      const restored = [...knownSources].flatMap((id) => localSourcePlacement(next, placementDecided.current, id, sourceSession, targetDraft));
       const inherited = previous.filter(({ kaynak }) => !scopedDecision(kaynak));
       if (inherited.length && !window.confirm('Kapsam değişiyor. Kaynak yerleşimi kararları yeni kapsamda da kullanılsın mı?')) return;
       next = withSourceMapping(dropSourceMappings(next, previous.map(({ kaynak }) => kaynak)), [...restored, ...inherited]);
@@ -1593,8 +1599,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const nextSectionIds = new Set(structureSections(next).map(({ kimlik }) => kimlik));
     const removedCustom = new Set(structureSections(config).map(({ kimlik }) => kimlik)
       .filter((id) => REPORT_CUSTOM_SECTION_ID.test(id) && !nextSectionIds.has(id)));
+    const revertedToSmart = beforeStructure.kip !== 'akilli' && afterStructure.kip === 'akilli';
     for (const [key, decision] of decided) {
-      if (decision.mapping?.bolumler?.some((id) => removedCustom.has(id))) {
+      if (revertedToSmart && decision.mapping?.karar === 'ata') {
+        decided.set(key, { ...decision, mapping: null, targets: [] });
+      } else if (decision.mapping?.bolumler?.some((id) => removedCustom.has(id))) {
         decided.set(key, { ...decision, mapping: { ...decision.mapping, bolumler: [] }, targets: [] });
       }
     }
@@ -1622,13 +1631,16 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       && ((hadDocumentPlacement && documentSession !== selectedSession)
         || (scopeChanged && current && samePlacementScope(next.istek.kapsam, current.yapilandirma.istek.kapsam)));
     const restored = restorable ? savedSourcePlacements(next, current, selectedSession, decided, edits) : [];
-    const nextConfig = withSourceMapping(next, restored);
+    const local = restorable && selectedSession ? (sourcesRef.current.belgeKimlikleri ?? []).flatMap((id) =>
+      localSourcePlacement(next, decided, id, selectedSession, targetDraft)) : [];
+    const nextConfig = withSourceMapping(next, [...local, ...restored]);
     const nextSession = hasDocumentPlacement ? documentSession
-      : restored.some(({ kaynak }) => kaynak !== REPORT_SOURCE_NOTE_ID) ? selectedSession : null;
+      : staleSourceMappings(nextConfig, [REPORT_SOURCE_NOTE_ID]).length ? selectedSession : null;
     if (restored.length && !samePlacementScope(next.istek.kapsam, current.yapilandirma.istek.kapsam)) updatePlacementScopePending(true);
-    else if (scopeChanged || !nextMappings.length) updatePlacementScopePending(false);
+    else if (scopeChanged || !(structureInput(nextConfig).kaynak_esleme ?? []).length) updatePlacementScopePending(false);
     installConfig(nextConfig, nextSession);
-    if (owner !== null && (nextMappings.length || restored.length || decided.size || placementScopePendingRef.current)) {
+    const pendingLayout = edits.mode || edits.layout || edits.approach || edits.titles?.size || edits.visibility?.size || edits.resetVisibility;
+    if (owner !== null && (pendingLayout || nextMappings.length || restored.length || decided.size || placementScopePendingRef.current)) {
       rememberPlacement(owner, nextConfig, nextSession, decided, edits, configChanges.current, placementScopePendingRef.current,
         current?.kimlik ?? rememberedPlacement?.draftId);
     } else if (rememberedPlacement?.owner === owner) rememberedPlacement = null;
