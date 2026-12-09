@@ -40,7 +40,7 @@ yapı verilmeden ya da eşdeğer yapıyla birebir aynı çıktı.
 | yapı-09 | eşdeğer, ayrılmış, 100 karakteri aşan başlık | Model çağrısı olmadan 400 |
 | yapı-10…12 | bölüme atama, izinsiz atıf, çoktan çoğa ve ek bilgi ataması | İzinli atıf kabul; izinsiz atıf taslak üretmez |
 | yapı-13…17 | belge, ek bilgi ve bütün kaynaklar hariç; hariç belgenin silinmesi; çelişen karar | Hariç içerik yazara, özete ve Word'e ulaşmaz; hariç tutma önceliklidir |
-| yapı-18…22 | bilinmeyen, kaynaksız, silinmiş, süresi dolmuş; akıllı kipte ve kapalı bölüme atama | 409 `SOURCE_MAPPING_UNKNOWN`, `SOURCE_SESSION_EXPIRED`, 400; sessiz yeniden atama yok |
+| yapı-18…22 | bilinmeyen, kaynaksız, silinmiş, süresi dolmuş; akıllı kipte ve kapalı bölüme atama | 409 `SOURCE_MAPPING_UNKNOWN`, 410 `SOURCE_SESSION_EXPIRED`, geçersiz atamada 400; sessiz yeniden atama yok |
 | yapı-23…27 | elle düzenleme ve onay; güvenilmez başlık; düzeltme; yapılandırma yankısı; eski taslak | v2 korunur; onay kompozisyon özetine bağlı; başlık yalnızca veri; v1 okunur |
 | yapı-28…30 | günlük gizliliği; olay akışı; hariçle kaynak notu sayısı | Başlık, amaç, not ve dosya adı günlüğe yazılmaz; olay yalnızca alan yolunu taşır |
 

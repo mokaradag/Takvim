@@ -1024,6 +1024,8 @@ li > .ers-claim-flag::before { left: -30px; }
 .ers-issue-card.is-korundu { --tip-accent: var(--ers-success); }
 .ers-issue-card::before { border-radius: var(--r-md) var(--r-md) 0 0; }
 .ers-issue-card .rich-tip-head { flex: none; border-radius: var(--r-md) var(--r-md) 0 0; }
+.ers-issue-card .rich-tip-title { min-width: 0; overflow-wrap: anywhere; }
+.ers-claim-anchor { display: inline-block; width: 0; height: 1em; vertical-align: text-bottom; }
 .ers-issue-card-arrow {
   position: absolute;
   top: -6px;

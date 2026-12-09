@@ -131,6 +131,14 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = R
     // Sorunların yalnızca sayısı taşınır; sorun etiketleri kanıt kimliği içerebilir ama metin içermez.
     throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_EVIDENCE_INVALID', { problemCount: contract.problems.length });
   }
+  if (yapi != null && sourcePackage) {
+    try {
+      sourcePackage = validateReportSourcePackage(sourcePackage);
+    } catch (error) {
+      if (error?.name !== 'ReportSourceContractError') throw error;
+      throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_SOURCES_INVALID');
+    }
+  }
   try {
     const writerStyle = requireWriterStyle(style);
     const plan = buildReportSectionPlan(evidencePackage, writerStyle, {

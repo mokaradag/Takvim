@@ -2249,8 +2249,7 @@ export async function raporYapisiIstegeBagliKapatma(page, { url, senaryo }) {
     await panel.getByRole('button', { name: 'Vazgeç' }).click();
     await panel.waitFor({ state: 'detached' });
     assert.equal(await anahtar.getAttribute('aria-checked'), 'true', 'Vazgeçince bölüm açık kalmalı.');
-    const anahtarDugmesi = await anahtar.elementHandle();
-    await page.waitForFunction((dugme) => document.activeElement === dugme, anahtarDugmesi);
+    await anahtar.and(page.locator(':focus')).waitFor();
     await page.getByRole('button', { name: /^Gelişmiş seçenekler/u }).click();
     const gelismis = page.locator('#ers-advanced-panel').getByRole('switch', { name: /Riskler/u });
     assert.equal(await gelismis.isDisabled(), true, 'Kaynak atanmış bölüm gelişmiş seçeneklerden kapatılamamalı.');
@@ -2483,14 +2482,19 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
     await page.route(taslakYolu, geciktir);
     const notAlani = kaynakKarti.getByRole('textbox', { name: /Ek bilgi/u });
     try {
-      const istek = page.waitForRequest((request) => request.method() === 'GET' && taslakYolu.test(request.url()));
-      await studyoyaDon();
-      await istek;
+      await Promise.all([
+        page.waitForRequest((request) => request.method() === 'GET' && taslakYolu.test(request.url())),
+        studyoyaDon()
+      ]);
+      await kipSec(page, 'Özelleştirilmiş');
+      assert.ok(await kart.getByRole('radio', { name: 'Akıllı rapor oluşturma' }).isDisabled(), 'Taslak okunurken Akıllı kip seçilemez.');
+      assert.ok(await kart.getByRole('button', { name: 'Özel bölüm ekle' }).isDisabled(), 'Kayıtlı bölüm sayısı okunmadan yeni bölüm eklenmez.');
       await pdfYerlesimi.selectOption('haric');
       await pdfYerlesimi.selectOption('otomatik');
-      const yenidenOkuma = page.waitForRequest((request) => request.method() === 'GET' && taslakYolu.test(request.url()));
-      await studyoyaDon();
-      await yenidenOkuma;
+      await Promise.all([
+        page.waitForRequest((request) => request.method() === 'GET' && taslakYolu.test(request.url())),
+        studyoyaDon()
+      ]);
       await notAlani.fill('Taslak açılırken yazılan not.');
     } finally {
       okumayiSurdur();
@@ -2762,6 +2766,8 @@ async function isaretKartiAcik(page, ifade, ad) {
   await page.waitForFunction(() => document.querySelector('.ers-issue-card')?.style.visibility === 'visible');
   const [a, b, gorunum] = [await ifade.boundingBox(), await kart.boundingBox(), page.viewportSize()];
   assert.ok(a && b, `${ad}: işaretli ifade ve açıklama kartı görünür olmalı.`);
+  const close = await kart.getByRole('button', { name: 'Açıklama kartını kapat' }).boundingBox();
+  assert.ok(close && close.x >= b.x && close.x + close.width <= b.x + b.width + 1, `${ad}: kapatma düğmesi kart sınırları içinde olmalı.`);
   assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= gorunum.width + 1 && b.y + b.height <= gorunum.height + 1, `${ad}: kart görünüm içinde kalmalı.`);
   assert.ok(Math.abs(b.y - (a.y + a.height)) < 24 || Math.abs(b.y + b.height - a.y) < 24, `${ad}: kart ifadenin hemen altında ya da üstünde açılmalı.`);
   return kart;

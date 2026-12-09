@@ -1477,8 +1477,16 @@ function genericTable(columns, rows, tblPr) {
 }
 
 /** Ek görev tablosu: kanıt paketine alınan görevler; kesit sonrası değişen görevin canlı alanları gösterilmez. */
+function appendixTask(item) {
+  return item?.tur === 'gorev' && item.kesit_sonrasi_degisti !== true && typeof item.baslik === 'string';
+}
+
+export function reportIncludesAppendix(pkg, visuals, appendixEnabled) {
+  return appendixEnabled && reportAppendixAvailable(visuals, pkg.istek.ayrinti) && pkg.kanitlar.some(appendixTask);
+}
+
 function appendixTaskRows(pkg, facts) {
-  const tasks = pkg.kanitlar.filter((item) => item?.tur === 'gorev' && item.kesit_sonrasi_degisti !== true && typeof item.baslik === 'string');
+  const tasks = pkg.kanitlar.filter(appendixTask);
   const label = (item) => (typeof item.proje === 'string' ? facts.names.get(item.proje) ?? evidenceText(item.proje) : '—');
   const status = (item) => STATUS_LABELS[item.durum] ?? 'Belirtilmemiş';
   // Gecikme günü yalnızca sunucu izdüşümünden (veri anına göre takvim günü) okunur; burada hesaplanmaz.
@@ -1740,7 +1748,7 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
       notlar: projectTableNotes(pkg, facts)
     }
     : null;
-  const appendix = !options.ekleriKapat && reportAppendixAvailable(options.gorseller, pkg.istek.ayrinti)
+  const appendix = reportIncludesAppendix(pkg, options.gorseller, !options.ekleriKapat)
     ? appendixTaskRows(pkg, facts) : null;
   const deepFreeze = (value) => {
     if (value && typeof value === 'object') {
@@ -1863,10 +1871,9 @@ function structuredTemplateGroups(grouped) {
   const groups = new Map(grouped.map((group) => [group.id, { ...group, blocks: [...group.blocks] }]));
   let previous = null;
   for (const group of groups.values()) {
-    if (group.heading && previous?.heading) {
+    if (group.heading && previous && previous.id !== 'kapak') {
       const block = previous.blocks.at(-1) ?? '';
-      if (/^<w:p[\s>]/u.test(block) && !visibleText(block) && /<w:br\b[^>]*\bw:type="page"/u.test(block)
-        && wordChildren(block).every(({ name }) => name === 'w:pPr' || name === 'w:r')) {
+      if (isStandalonePageBreak(block)) {
         group.beforeHeading = previous.blocks.pop();
       }
     }
@@ -1875,23 +1882,52 @@ function structuredTemplateGroups(grouped) {
   return groups;
 }
 
-function templateBookmarks(group, namespaces) {
-  const result = [];
-  const { parser } = templateParser('yer_isareti');
-  const declarations = [...namespaces].map(([key, value]) => ` ${key}="${xmlText(value)}"`).join('');
-  parser.on('opentag', ({ uri, local, attributes }) => {
-    if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) {
-      result.push([local, Object.values(attributes).find((attribute) => attribute.uri === WORD_NS && attribute.local === 'id')?.value]);
-    }
-  });
-  parser.write(`<root${declarations}>${group.beforeHeading ?? ''}${group.heading ?? ''}${group.blocks.join('')}</root>`).close();
-  return result;
+function isStandalonePageBreak(block) {
+  if (!/^<w:p[\s>]/u.test(block)) return false;
+  const children = wordChildren(block);
+  if (!children.every(({ name }) => name === 'w:pPr' || name === 'w:r')) return false;
+  const contents = children.filter(({ name }) => name === 'w:r').flatMap((run) => wordChildren(elementXml(block, run)));
+  const visible = contents.filter(({ name }) => name !== 'w:rPr');
+  return visible.length > 0 && visible.every(({ name, attributes }) => name === 'w:br' && attributes['w:type'] === 'page');
 }
 
-function structuredTemplateLayout(groups, namespaces) {
+function templateBookmarkPositions(xml) {
+  const bookmarks = [];
+  const { parser } = templateParser('yer_isareti');
+  parser.on('opentag', ({ uri, local, attributes }) => {
+    if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) {
+      const value = Object.values(attributes).find((attribute) => attribute.uri === WORD_NS && attribute.local === 'id')?.value.trim();
+      const id = /^[+-]?\d+$/u.test(value ?? '') ? String(BigInt(value)) : undefined;
+      bookmarks.push({ end: parser.position, value: [local, id] });
+    }
+  });
+  parser.write(xml).close();
+  return bookmarks;
+}
+
+function structuredTemplateLayout(groups, grouped, xml, bodyStart) {
+  const bookmarks = templateBookmarkPositions(xml);
+  const byBlock = new Map();
+  let cursor = bodyStart;
+  let bookmark = 0;
+  for (const { heading, blocks } of grouped) {
+    for (const block of heading ? [heading, ...blocks] : blocks) {
+      const start = xml.indexOf(block, cursor);
+      cursor = start + block.length;
+      const retained = [];
+      const slot = placeholdersOf(block)[0];
+      while (bookmarks[bookmark]?.end <= cursor) {
+        const endpoint = bookmarks[bookmark++];
+        if (endpoint.end > start && !Object.hasOwn(NARRATIVE_PLACEHOLDERS, slot)) retained.push(endpoint.value);
+      }
+      if (retained.length) byBlock.set(block, retained);
+    }
+  }
   return {
     sections: [...groups.keys()],
-    bookmarks: Object.fromEntries([...groups].map(([id, group]) => [id, templateBookmarks(group, namespaces)]))
+    bookmarks: Object.fromEntries([...groups].map(([id, group]) => [
+      id, [group.beforeHeading, group.heading, ...group.blocks].flatMap((block) => byBlock.get(block) ?? [])
+    ]))
   };
 }
 
@@ -1901,15 +1937,17 @@ export function validateStructuredReportLayout(layout, narrativeIds, hasAppendix
   if (!layout.sections.includes('bolum_ayarlari')) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_ayarlari');
   if (hasAppendix && !layout.sections.includes('ekler')) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ekler');
   const order = ['kapak', ...narrativeIds, 'kaynak_ve_yontem', ...(hasAppendix ? ['ekler'] : []), 'bolum_ayarlari'];
+  validateBookmarkOrder(order.flatMap((group) => layout.bookmarks[group] ?? []));
+}
+
+function validateBookmarkOrder(bookmarks) {
   const open = new Set();
   const seen = new Set();
-  for (const group of order) {
-    for (const [kind, id] of layout.bookmarks[group] ?? []) {
-      if (kind === 'bookmarkStart' && id !== undefined && !seen.has(id)) {
-        open.add(id);
-        seen.add(id);
-      } else if (kind !== 'bookmarkEnd' || !open.delete(id)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
-    }
+  for (const [kind, id] of bookmarks) {
+    if (kind === 'bookmarkStart' && id !== undefined && !seen.has(id)) {
+      open.add(id);
+      seen.add(id);
+    } else if (kind !== 'bookmarkEnd' || !open.delete(id)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
   }
   if (open.size) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
 }
@@ -1960,7 +1998,7 @@ export function validateExecutiveReportTemplate(template, style) {
   const header = readTemplateHeader(textPart);
   reserveDrawingIds(entries);
   const xml = textPart('word/document.xml');
-  const { grouped } = readTemplateLayout(xml, style);
+  const { grouped, bodyStart } = readTemplateLayout(xml, style);
   const coverBlocks = grouped.find(({ id }) => id === 'kapak')?.blocks ?? [];
   const firstCover = coverMedia.values().next().value;
   if (!firstCover || !coverBlocks.some((block) => !placeholdersOf(block).length && replaceCoverBackground(block, coverMedia, firstCover))) {
@@ -1993,9 +2031,7 @@ export function validateExecutiveReportTemplate(template, style) {
   const maxLists = RICH_TEXT_LIMITS.maxSections * Math.ceil(RICH_TEXT_LIMITS.maxBlocksPerSection / 2);
   numberingAllocator(stylesXml, textPart(NUMBERING_PART), documentRels, types).requireCapacity(maxLists);
   for (const variant of Object.values(style.gorseller.kapak_varyantlari)) applyCoverStyleColours(stylesXml, variant, style);
-  const namespaces = new Map();
-  wordChildren(xml, namespaces);
-  const templateLayout = structuredTemplateLayout(structuredTemplateGroups(grouped), namespaces);
+  const templateLayout = structuredTemplateLayout(structuredTemplateGroups(grouped), grouped, xml, bodyStart);
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header), templateLayout };
 }
 
@@ -2070,7 +2106,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const caption = (number, text) => fill(numberCaption(tableCaption, 'Tablo', number), 'TABLO_1_BASLIGI', text);
 
   // Ek görev tablosu: ayrıntılı görsel tercihi ya da kapsamlı ayrıntı; düzyazı ağırlıklı tercihte ve kapatılmışsa yoktur.
-  const appendix = !options.ekleriKapat && reportAppendixAvailable(options.gorseller, pkg.istek.ayrinti)
+  const appendix = reportIncludesAppendix(pkg, options.gorseller, !options.ekleriKapat)
     ? appendixTaskRows(pkg, facts) : null;
   const hasAppendix = Boolean(appendix?.rows.length);
 
@@ -2085,7 +2121,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     const customBody = hasCustom ? closing.blocks.find((block) => block.startsWith('<w:p') && placeholdersOf(block)[0] === 'GENEL_SONUC') : null;
     if (hasCustom && !customBody) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ozel_bolum_sablonu');
     wordChildren(documentXml, documentNamespaces);
-    validateStructuredReportLayout(structuredTemplateLayout(byId, documentNamespaces),
+    validateStructuredReportLayout(structuredTemplateLayout(byId, grouped, documentXml, bodyStart),
       plan.bolumler.filter(({ kimlik }) => written.has(kimlik)).map(({ kimlik }) => kimlik), hasAppendix);
     const customHeadingProperties = hasCustom ? customSectionParagraphProperties(closing.heading, documentNamespaces) : '';
     const customBodyParagraph = hasCustom ? `<w:p>${customSectionParagraphProperties(customBody, documentNamespaces)}${textRun('{{GENEL_SONUC}}')}</w:p>` : null;
@@ -2260,6 +2296,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   }
   if (!coverApplied) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
   const finalDocument = documentXml.slice(0, bodyStart) + out.join('') + documentXml.slice(bodyEnd);
+  if (plan.yapi) validateBookmarkOrder(templateBookmarkPositions(finalDocument).map(({ value }) => value));
 
   // ---- üst bilgi
   let header = readTemplateHeader(textPart);

@@ -654,7 +654,7 @@ test('Başka bölümde zaten bulunan aynı alıntı düzeltilen işareti açık 
 test('Mevcut bir alıntının çevresi değiştiğinde, yalnız taşınan ifade yeniden incelenir', async () => {
   const gateway = flawedGateway((draft) => {
     const [lead, other] = draft.bolumler;
-    lead.paragraflar[1].metin = 'Bakım ekibi 12 işi kapattı.';
+    lead.paragraflar[1].metin = 'Bakım ekibi 12 işi kapattı ve görevi teslim etti.';
     other.paragraflar[0].metin = 'Destek ekibi 12 işi arşivledi.';
     draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, alinti: '12 işi', sinif: 'gecersiz' };
   });
@@ -663,7 +663,8 @@ test('Mevcut bir alıntının çevresi değiştiğinde, yalnız taşınan ifade 
     let surum = view.surum;
     for (const [metin, beklenen] of [
       ['Destek ekibi 12 işi cuma günü arşivledi.', 'duzenlendi'],
-      ['Bakım ekibi 12 işi cuma günü kapattı.', 'acik']
+      ['Destek ekibi 12 işi kapattı ve görevi teslim etti.', 'duzenlendi'],
+      ['Bakım ekibi 12 işi cuma günü kapattı ve görevi teslim etti.', 'acik']
     ]) {
       const belge = edited(view, ({ bolumler: [lead, other] }) => {
         lead.bloklar[1].parcalar = [{ metin: 'Bakım ekibi 8 işi kapattı.' }];
@@ -674,6 +675,27 @@ test('Mevcut bir alıntının çevresi değiştiğinde, yalnız taşınan ifade 
       const saved = await svc.readStudioDraft({ draftId: view.kimlik, deps });
       assert.equal(issueStates(saved).S2, beklenen);
     }
+  });
+});
+
+test('Alıntı, aynı ifadeyi zaten içeren komşu paragrafa eklenirse işaret açık kalır', async () => {
+  const alinti = 'Bütçe onaylandı.';
+  const gateway = flawedGateway((draft) => {
+    const [lead] = draft.bolumler;
+    lead.paragraflar[0].metin = `İlk çalışmada ${alinti}`;
+    lead.paragraflar[1].metin = `${alinti} Takvim hazır.`;
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, alinti, sinif: 'gecersiz' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    const belge = edited(view, ({ bolumler: [lead] }) => {
+      lead.bloklar[0].parcalar[0].metin += ` İkinci çalışmada ${alinti}`;
+      lead.bloklar[1].parcalar[0].metin = 'Takvim hazır.';
+    });
+    const result = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    const issue = result.sorunluIddialar.find(({ kimlik }) => kimlik === 'S2');
+    assert.equal(issue.durum, 'acik');
+    assert.deepEqual(issue.guncelParagraflar, [1]);
   });
 });
 
@@ -943,6 +965,8 @@ test('işaret-B11 düzenleyici: işaret yalnızca görünüm süslemesidir; belg
     editorModule.setFlaggedBlocks(view, [{ kimlik: 'S2', metin: SECOND, durum: 'acik', ...location }]);
     assert.deepEqual(flagged(), [[SECOND, 'ers-claim-flag is-acik is-whole', 'S2']], 'kayıt belirlenen tekrar sırasındaki bloğu işaretler');
     assert.equal(window.document.querySelector('.ers-claim-flag').dataset.ersSorunHedef, 'S2');
+    assert.equal(view.dom.children[1].dataset.ersSorunHedef, 'S2');
+    assert.equal(view.dom.children[2].dataset.ersSorunHedef, undefined);
     assert.equal(JSON.stringify(editorModule.blocksFromDoc(view.state.doc)), before, 'belge değişmez');
     assert.deepEqual(editorModule.historyDepth(view.state), { undo: 0, redo: 0 }, 'geri alma geçmişine girmez');
     // Alıntı Türkçe büyük/küçük harf duyarsız bulunur: yalnızca ifadenin altı çizilir, açıklama ekran okuyucuya bağlanır.
@@ -965,6 +989,13 @@ test('işaret-B11 düzenleyici: işaret yalnızca görünüm süslemesidir; belg
     assert.deepEqual(phrases(), []);
     editorModule.setFlaggedBlocks(view, []);
     assert.deepEqual(flagged(), []);
+    editorModule.replaceEditorBlocks(view, [blocks[1], blocks[0], blocks[2]], { fromServer: true });
+    editorModule.setFlaggedBlocks(view, [{ kimlik: 'S2', metin: SECOND, durum: 'acik', paragraf: 3, tekrarSayisi: 2, tekrarSirasi: 1 }]);
+    assert.equal(view.dom.children[2].dataset.ersSorun, 'S2');
+    const moved = view.state.doc.lastChild;
+    const end = view.state.doc.content.size;
+    view.dispatch(view.state.tr.delete(end - moved.nodeSize, end).insert(0, moved));
+    assert.deepEqual(flagged(), [], 'Kesilip yapıştırılan tekrar başka bir paragrafı işaretlemez.');
   } finally {
     view?.destroy();
     window.close();
@@ -1055,7 +1086,16 @@ test('İddia işareti biçimsel eşdeğerlikte açık kalır, sayı ya da sözc�
     { metin: 'Toplam tüketim 50 kWh olarak kaydedildi.', alinti: '50 kWh', farkli: 'Alan başına tüketim 50 kWh/m² olarak kaydedildi.' },
     { metin: 'Aktarım hızı 100 MB/s olarak kaydedildi.', alinti: '100 MB/s', farkli: 'Aktarım hızı 100 Mb/s olarak kaydedildi.' },
     { metin: 'İşlem başına gider 2,5 TL olarak kaydedildi.', alinti: '2,5 TL', esit: [['paragraf', 'İşlem başına gider 2,50 TL olarak kaydedildi.']], farkli: 'İşlem başına gider 2,55 TL olarak kaydedildi.' },
-    { metin: 'Bakım ekibi 112 işi tamamladı.', alinti: '12 işi', farkli: 'Bakım ekibi 8 işi tamamladı.' }
+    { metin: 'Bakım için 2 saat ayrıldı.', alinti: '2 saat', farkli: 'Bakım için 1/2 saat ayrıldı.' },
+    { metin: 'Kayda 1\u00a0200 iş eklendi.', alinti: '1\u00a0200 iş', esit: [['paragraf', 'Kayda 1 200 iş eklendi.']], farkli: 'Kayda 1 300 iş eklendi.' },
+    { metin: 'Fark −10 milyon TL olarak kaydedildi.', alinti: '−10 milyon TL', esit: [['paragraf', 'Fark -10 milyon TL olarak kaydedildi.']], farkli: 'Fark 10 milyon TL olarak kaydedildi.' },
+    { metin: 'Oran %5 oldu.', alinti: '%5', esit: [['paragraf', 'Oran % 5 oldu.']], farkli: 'Oran %6 oldu.' },
+    { metin: 'Aktarım 10 kg/m² oldu.', alinti: '10 kg/m²', farkli: 'Aktarım 10 kg/m²/s oldu.' },
+    { metin: 'Güç 50 MW olarak ölçüldü.', alinti: '50 MW', farkli: 'Güç 50 mW olarak ölçüldü.' },
+    { metin: 'Tutar 1,50 milyon TL olarak yazıldı.', alinti: '1,50 milyon TL',
+      esit: [['paragraf', 'Tutar 1,'], ['paragraf', '50 milyon TL olarak yazıldı.']], farkli: 'Tutar 1,60 milyon TL olarak yazıldı.' },
+    { metin: 'Bakım ekibi 112 işi tamamladı.', alinti: '12 işi', esit: [['paragraf', 'Bakım ekibi 112 işi bitirdi.']],
+      farkli: 'Bakım ekibi 8 işi tamamladı.' },
   ];
   for (const { metin, alinti, esit, farkli } of cases) {
     const gateway = flawedGateway((draft) => {

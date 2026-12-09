@@ -418,6 +418,12 @@ test('yapı-12 çoktan çoğa: bir kaynak birden çok bölüme, bir bölüm bird
 });
 
 test('yapı-13 rapor dışı belge: hariç tutulan belge yazara, kaynak özetine ve Word belgesine ulaşmaz; parça kimlikleri yeniden sıralanır', async () => {
+  const decoded = (messages) => {
+    const strings = (value) => typeof value === 'string' ? [value]
+      : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [];
+    return messages.flatMap(({ content }) => content.split('\n')
+      .flatMap((line) => line.startsWith('{') ? strings(JSON.parse(line)) : [line]));
+  };
   const gateway = citingGateway({ faaliyetler: 'Y2' });
   await withSourceStack({ gateway }, async ({ deps, sourceDeps }) => {
     const session = await openSession(sourceDeps, [DOCX, PDF]);
@@ -434,9 +440,13 @@ test('yapı-13 rapor dışı belge: hariç tutulan belge yazara, kaynak özetine
     const chunks = bodies.flatMap((body) => body.parcalar);
     assert.equal(chunks[0].kimlik, 'B1', 'kalan kaynağın parçaları B1’den başlar');
     assert.ok(chunks.every((chunk) => chunk.kaynak === 'Y2'));
-    const serialized = JSON.stringify(messages);
-    for (const chunk of docxOnly) assert.equal(serialized.includes(chunk.metin), false, 'hariç belgenin metni yazara gitmez');
-    assert.equal(serialized.includes(DOCX), false, 'hariç belgenin adı yazara gitmez');
+    const before = decoded(gateway.calls[0].messages);
+    const after = decoded(messages);
+    for (const chunk of docxOnly) {
+      assert.ok(before.some((value) => value.includes(chunk.metin)), 'dışlamadan önce aynı metin yazara ulaşır');
+      assert.ok(!after.some((value) => value.includes(chunk.metin)), 'hariç belgenin metni yazara gitmez');
+    }
+    assert.ok(!after.some((value) => value.includes(DOCX)), 'hariç belgenin adı yazara gitmez');
     assert.deepEqual(view.kaynaklar.belgeler.map((document) => document.kimlik), ['Y2']);
     assert.deepEqual(view.yapi.haricKaynaklar, ['Y1']);
     assert.deepEqual(view.kompozisyon.rapor.yapi.haric_kaynaklar, ['Y1']);
@@ -680,10 +690,18 @@ test('yapı-27 eski taslak: yapı alanı olmayan kayıt okunur, onaylanır ve bu
     const view = await generate(deps, configWith(undefined));
     const entry = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
     delete entry.yapi;
+    delete entry.sorunlar;
+    delete entry.sorunKararlari;
     const read = await svc.readStudioDraft({ draftId: view.kimlik, deps });
     assert.equal('yapi' in read, false);
     assert.equal(read.kompozisyon.sema, '4i-kompozisyon-1');
-    const exported = await exportDocument(deps, read);
+    const belge = structuredClone(read.belge);
+    belge.bolumler[0].bloklar[0].parcalar[0].metin = 'Yönetici dönem değerlendirmesini güncelledi.';
+    const saved = await svc.saveStudioDraft({ draftId: read.kimlik, deps, body: { surum: read.surum, belge } });
+    assert.equal(saved.surum, read.surum + 1);
+    assert.equal(saved.incelemeSurumu, read.incelemeSurumu + 1);
+    const exported = await exportDocument(deps, await svc.readStudioDraft({ draftId: read.kimlik, deps }));
+    assert.match(exported.xml, /Yönetici dönem değerlendirmesini güncelledi/u);
     assert.equal(exported.props.has('BilginRaporYapisi'), false);
     assert.deepEqual(modelHeadings(read), modelHeadings(view));
   });
@@ -1143,7 +1161,7 @@ test('Word bölüm sırası sayfa geçişini başlıkla taşır ve ters düşen 
   paragraph.append(run);
   faaliyetler.before(paragraph);
   const currentAssets = () => {
-    entries.set(part, Buffer.from(serializeDocxXml(doc)));
+    entries.set(part, Buffer.from(serializeDocxXml(doc).replace('w:type="page"', "w:type='page'")));
     const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
     return { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
   };
@@ -1167,6 +1185,36 @@ test('Word bölüm sırası sayfa geçişini başlıkla taşır ve ters düşen 
     faaliyetler.append(end);
     const withBookmark = currentAssets();
     await assert.rejects(generate({ ...deps, loadAssets: async () => withBookmark }, config), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+
+    const narratives = all(doc, 'w:p');
+    const highlightsBody = narratives.find((node) => text(node) === '{{ONE_CIKAN_GELISMELER}}');
+    const activityBody = narratives.find((node) => text(node) === '{{PROJE_FAALIYETLERI}}');
+    const closingBody = narratives.find((node) => text(node) === '{{GENEL_SONUC}}');
+    const control = wordElement('sdt');
+    const content = wordElement('sdtContent');
+    closingBody.before(control);
+    control.append(content);
+    control.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:q', 'http://schemas.microsoft.com/office/word/2010/wordml');
+    closingBody.setAttributeNS('http://schemas.microsoft.com/office/word/2010/wordml', 'q:paraId', '00000042');
+    content.append(closingBody);
+    highlightsBody.append(start);
+    activityBody.append(end);
+    const discarded = currentAssets();
+    const discardedContext = { ...deps, loadAssets: async () => discarded };
+    const clean = await exportDocument(discardedContext, await generate(discardedContext, config));
+    assert.doesNotMatch(clean.xml, /w:id="40"/u);
+
+    gelismeler.append(start);
+    const split = currentAssets();
+    await assert.rejects(generate({ ...deps, loadAssets: async () => split }, config), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+
+    start.setAttributeNS(faaliyetler.namespaceURI, 'w:id', '040');
+    gelismeler.append(end);
+    const padded = currentAssets();
+    const paddedContext = { ...deps, loadAssets: async () => padded };
+    const word = await exportDocument(paddedContext, await generate(paddedContext, config));
+    assert.match(word.xml, /w:bookmarkStart[^>]+w:id="040"/u);
+    assert.match(word.xml, /w:bookmarkEnd[^>]+w:id="40"/u);
   });
 });
 
@@ -1197,7 +1245,7 @@ test('Ekleri olmayan kurumsal şablon düz yazıyı ve özel bölümün tek dul 
   entries.set(documentPart, Buffer.from(serializeDocxXml(doc)));
   const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
   const modified = { ...assets, style, template, ...validateExecutiveReportTemplate(template, style) };
-  await withSourceStack({}, async ({ deps }) => {
+  await withSourceStack({}, async ({ deps, gateway }) => {
     const context = { ...deps, loadAssets: async () => modified };
     const structure = { kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'Bütçe' }) };
     const draft = await generate(context, configWith(structure, { sunum: { gorseller: 'duzyazi_agirlikli' } }));
@@ -1210,5 +1258,6 @@ test('Ekleri olmayan kurumsal şablon düz yazıyı ve özel bölümün tek dul 
     await assert.rejects(generate(context, configWith(structure, { sunum: { gorseller: 'ayrintili', ekler: true } })), {
       code: 'STUDIO_ASSETS_UNAVAILABLE', message: /Ekler bölümü bulunmuyor/u
     });
+    assert.equal(gateway.calls.length, 1, 'Ekler için uygun olmayan şablon yazım çağrısından önce reddedilir');
   });
 });

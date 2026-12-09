@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { limitStudioText } from './studioModel.js';
 
+const singleLine = (text) => text.replace(/[\r\n\u2028\u2029]+/gu, ' ');
+
 /**
  * Kısa Stüdyo metin alanları için sınırlı düzenleme: sınırı aşan giriş sessizce kırpılmaz, reddedilir ve imleç
  * korunur; satır sonları tek boşluğa çevrilir. Yapılandırma ve rapor yapısı düzenleyicileri aynı davranışı kullanır.
@@ -13,10 +15,10 @@ export function useStudioTextEdit(previous, limit, onChange) {
   const normalizedPaste = useRef(null);
   const rejected = rejectedValue === previous;
   const accept = (input, originalSelection = null) => {
-    const next = limitStudioText(input.value.replace(/[\r\n]+/gu, ' '), limit, null);
+    const next = limitStudioText(singleLine(input.value), limit, null);
     if (next !== null) {
       if (input.value !== next) {
-        const positionAfterNormalization = (position) => input.value.slice(0, position).replace(/[\r\n]+/gu, ' ').normalize('NFC').length;
+        const positionAfterNormalization = (position) => singleLine(input.value.slice(0, position)).normalize('NFC').length;
         const start = positionAfterNormalization(input.selectionStart ?? input.value.length);
         const end = positionAfterNormalization(input.selectionEnd ?? input.value.length);
         const direction = input.selectionDirection;
@@ -35,7 +37,7 @@ export function useStudioTextEdit(previous, limit, onChange) {
   const paste = (event) => {
     const input = event.currentTarget;
     const raw = event.clipboardData.getData('text/plain');
-    const text = raw.replace(/[\r\n]+/gu, ' ');
+    const text = singleLine(raw);
     const start = input.selectionStart ?? input.value.length;
     const end = input.selectionEnd ?? start;
     const next = input.value.slice(0, start) + text + input.value.slice(end);

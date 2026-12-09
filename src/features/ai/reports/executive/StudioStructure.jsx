@@ -75,6 +75,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   const pointerApproach = useRef(null);
   const [moveNotice, setMoveNotice] = useState('');
   const focusedSource = useRef(null);
+  const focusedResolution = useRef(null);
   const [pending, setPending] = useState(null);
   const [confirmSmart, setConfirmSmart] = useState(false);
   const raw = structureInput(config);
@@ -100,7 +101,11 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   useEffect(() => {
     const vanishedSource = focusedSource.current && !names.has(focusedSource.current) && document.activeElement === document.body;
     if (vanishedSource) focusedSource.current = null;
-    const request = focusRef.current ?? (vanishedSource ? 'eski-esleme' : null) ?? (focusValidation.current && error
+    const refreshedResolution = pending && focusedResolution.current && focusedResolution.current !== conflictKey
+      && document.activeElement === document.body;
+    if (refreshedResolution) focusedResolution.current = null;
+    const request = focusRef.current ?? (refreshedResolution ? `${pending.kimlik}:karar` : null)
+      ?? (vanishedSource ? 'eski-esleme' : null) ?? (focusValidation.current && error
       ? (target.bolum ? `${target.bolum}:${target.alan ?? 'baslik'}` : target.kaynak ? `${target.kaynak}:yerlesim` : 'baslik')
       : null);
     focusRef.current = null;
@@ -262,13 +267,15 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
           resolution={pending?.kimlik === row.kimlik ? <ResolutionPanel key={conflictKey} action={pending.action} row={row}
             sources={conflicts.yalniz.map(sourceName)} shared={conflicts.paylasimli.length}
             targets={openRows.filter((item) => item.kimlik !== row.kimlik)}
+            onFocus={() => { focusedResolution.current = conflictKey; }}
+            onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedResolution.current = null; }}
             onApply={applyResolution} onCancel={() => { setPending(null); focusRef.current = `${row.kimlik}:${pending.action === 'remove' ? 'kaldir' : 'dahil'}`; }} /> : null} />)}
       </ol>
       <div className="ers-structure-add">
-        <button type="button" className="btn sm" data-ers-focus="ekle" disabled={locked || !canAddCustomSection(config)} onClick={addSection}>
+        <button type="button" className="btn sm" data-ers-focus="ekle" disabled={locked || loadingDraft || !canAddCustomSection(config)} onClick={addSection}>
           <Icons.Plus size={13} aria-hidden="true" /> Özel bölüm ekle
         </button>
-        <small className="ers-hint">{canAddCustomSection(config)
+        <small className="ers-hint">{loadingDraft ? 'Özel bölüm eklemek için kayıtlı taslağın okunmasını bekleyin.' : canAddCustomSection(config)
           ? 'Özel bölüm Genel Sonuç’tan önce eklenir; başlığını ve amacını yazın, ardından sırasını değiştirin.'
           : 'Özel bölüm sınırına ulaşıldı.'}</small>
       </div>
@@ -295,7 +302,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
         onFocus={(event) => { focusedSource.current = event.target.closest('[data-ers-kaynak]')?.dataset.ersKaynak ?? null; }}
         onBlur={(event) => { if (event.relatedTarget) focusedSource.current = null; }}>
         {sourceItems.map((item) => <SourceRow key={item.kimlik} item={item} decision={sourceDecision(config, item.kimlik)} rows={openRows}
-          canCreate={canAddCustomSection(config)} editable={editable}
+          canCreate={!loadingDraft && canAddCustomSection(config)} editable={editable}
           error={target.kaynak === item.kimlik ? error.message : null}
           onDecision={(karar, bolumler) => change(setSourceDecision(config, item.kimlik, karar, bolumler))}
           onCreate={() => {
@@ -376,14 +383,14 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
   </li>;
 }
 
-function ResolutionPanel({ action, row, sources, shared, targets, onApply, onCancel }) {
+function ResolutionPanel({ action, row, sources, shared, targets, onApply, onCancel, onFocus, onBlur }) {
   const id = useId();
   const [choice, setChoice] = useState(null);
   const [targetId, setTargetId] = useState('');
   const validTarget = targets.some((item) => item.kimlik === targetId);
   const label = row.gorunenBaslik || 'Başlıksız özel bölüm';
   const apply = () => onApply(!sources.length ? 'onayla' : choice === 'ata' ? { ata: targetId } : choice);
-  return <div className="ers-structure-resolve" role="group" aria-labelledby={`${id}-baslik`} onKeyDown={(event) => {
+  return <div className="ers-structure-resolve" role="group" aria-labelledby={`${id}-baslik`} onFocus={onFocus} onBlur={onBlur} onKeyDown={(event) => {
     if (event.key === 'Escape') { event.stopPropagation(); onCancel(); }
   }}>
     <p id={`${id}-baslik`}><Icons.Alert size={14} aria-hidden="true" /> “{label}” bölümünün kaynak atamaları değişecek.

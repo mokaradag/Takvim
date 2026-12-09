@@ -43,7 +43,7 @@ function update(config, path, value) {
   return { ...config, [layer]: { ...config[layer], [key]: value } };
 }
 
-export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, placementSession = null, placementScopePending = false, loadingDraft = false, onSourcesChange = null, onSourceFailure = null }) {
+export function StudioConfigure({ options, config, onChange, onPreset, onGenerate, generateButton, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, placementSession = null, placementScopePending = false, loadingDraft = false, onSourcesChange = null, onSourceFailure = null }) {
   const [advanced, setAdvanced] = useState(false);
   const structureHeadings = options?.yapiBasliklari;
   const check = useMemo(() => preflightStudioConfig(config, { now: new Date(now), structureHeadings }), [config, now, structureHeadings]);
@@ -114,8 +114,11 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
 
       {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} onFailure={onSourceFailure} locked={busy} />}
 
-      <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} sourceItems={sourceItems} staleIds={staleIds}
-        error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft} />
+      {structureHeadings === null
+        ? <section className="ers-card"><h3>Rapor yapısı ve kaynak yerleşimi</h3>
+          <p role="status">Kurumsal rapor stili yüklenemediği için bölüm düzeni şu anda değiştirilemiyor.</p></section>
+        : <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} sourceItems={sourceItems} staleIds={staleIds}
+          error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft} />}
 
       <section className={`ers-advanced${advanced ? ' is-open' : ''}`}>
         <button type="button" className="ers-advanced-toggle" aria-expanded={advanced} aria-controls="ers-advanced-panel" onClick={() => setAdvanced((value) => !value)}>
@@ -138,7 +141,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
       </section>
     </fieldset>
 
-    <aside className="ers-configure-side" aria-label="Rapor özeti">
+    <aside className="ers-configure-side" aria-label="Rapor özeti" tabIndex={-1}>
       <div className="ers-summary">
         <div className="ers-summary-cover">
           <CoverPreview variant={config.sunum.kapak} reportType={request.rapor_turu} title={config.kunye?.baslik || DEFAULT_REPORT_TITLE} subtitle={config.kunye?.alt_baslik}
@@ -155,7 +158,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         {!noModel && !selectedModelAvailable && <p className="ers-field-error" role="status">Oluşturmak için Gelişmiş seçenekler bölümünden kullanılabilir bir yazım modeli seçin.</p>}
         {staleIds.length > 0 && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> Kaynak yerleşiminde artık bulunmayan kaynak var. Rapor yapısı kartında bu kararları kaldırın.</p>}
         {sourcesOpen && sources.yukleniyor && <p className="ers-hint" role="status">Kaynak işlemi tamamlandığında rapor oluşturabilir veya taslağa dönebilirsiniz.</p>}
-        <button type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable || sourcesBlocked || staleIds.length > 0}>
+        <button ref={generateButton} type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable || sourcesBlocked || staleIds.length > 0}>
           <Icons.Sparkles size={16} aria-hidden="true" />
           <span>{hasDraft ? 'Raporu yeniden oluştur' : 'Rapor oluştur'}</span>
         </button>

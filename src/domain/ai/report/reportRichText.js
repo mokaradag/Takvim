@@ -211,17 +211,25 @@ export function foldReportClaimText(text) {
   return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ').normalize('NFC');
 }
 
+const claimQuoteTokens = /(?<number>[%‰][^\S\r\n]*(?=\p{Nd})|[-−]?\p{Nd}+(?:[. \u00a0\u202f]\p{Nd}{3}(?!\p{Nd}))*(?:,\p{Nd}+)?)|(?<unit>(?<=\p{Nd}[^\S\r\n]?)\p{L}[\p{L}\p{M}²³]*(?:\/[\p{L}\p{M}²³]+)*)|\s+/gu;
+
+export function* reportClaimQuoteParts(text) {
+  let end = 0;
+  for (const { 0: raw, index, groups } of text.matchAll(claimQuoteTokens)) {
+    if (index > end) yield { text: text.slice(end, index), index: end };
+    const normalized = groups.number
+      ? raw.replaceAll('−', '-').replace(/(?<=\p{Nd})[^\S\r\n](?=\p{Nd})/gu, '.')
+        .replace(/\s+/gu, '').replace(/(,\p{Nd}*?)0+$/u, '$1').replace(/,$/u, '')
+      : groups.unit ? raw.normalize('NFC') : ' ';
+    yield { text: raw, index, normalized };
+    end = index + raw.length;
+  }
+  if (end < text.length) yield { text: text.slice(end), index: end };
+}
+
 export function normalizeReportClaimQuote(text) {
-  return (text ?? '').normalize('NFC')
-    .replace(/(?<=\p{Nd})[\u00a0\u202f](?=\p{Nd}{3}(?!\p{Nd}))/gu, '.')
-    .replace(/(\p{Nd}),(\p{Nd}+)/gu, (_, digit, decimals) => {
-      const significant = decimals.replace(/0+$/u, '');
-      return significant ? `${digit},${significant}` : digit;
-    })
-    .replace(/\s+/gu, ' ').trim().replaceAll('’', "'")
-    .split(/(?<=\p{Nd} )([\p{L}µμ]+(?:\/[\p{L}µμ²³]+)+)/u)
-    .map((part, index) => index % 2 === 0 ? foldReportClaimText(part) : part)
-    .join('');
+  return Array.from(reportClaimQuoteParts(text ?? ''), (part) =>
+    part.normalized ?? foldReportClaimText(part.text).replaceAll('’', "'")).join('').trim();
 }
 
 /** Bir sayı gövdesinin rakamlarının ya da ondalık ayırıcısının ortasında kalan aralık sınırı. */
@@ -238,11 +246,14 @@ export function reportClaimWordEdges(before, needle, after) {
 }
 
 export function reportClaimStartsInside(before, needle) {
-  return splitsReportClaimNumber(before, needle) || (/[-\u2212]$/u.test(before) && /^\p{Nd}/u.test(needle));
+  return splitsReportClaimNumber(before, needle)
+    || (/[-−%‰]$|\p{Nd}\/$/u.test(before) && /^\p{Nd}/u.test(needle));
 }
 
 export function reportClaimEndsInside(needle, after) {
-  return splitsReportClaimNumber(needle, after) || (/\p{Nd} [\p{L}µμ]+$/u.test(needle) && /^\/[\p{L}µμ]/u.test(after));
+  return splitsReportClaimNumber(needle, after)
+    || (/\p{Nd}$/u.test(needle) && /^\/\p{Nd}/u.test(after))
+    || (/\p{Nd} ?\p{L}[\p{L}\p{M}²³]*(?:\/[\p{L}\p{M}²³]+)*$/u.test(needle) && /^(?:²|³|\/[\p{L}])/u.test(after));
 }
 
 /** Blok metnini (biçimsiz) döndürür. */

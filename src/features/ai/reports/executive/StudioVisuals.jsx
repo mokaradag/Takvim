@@ -330,11 +330,20 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     if (!scope) return undefined;
     const targetOf = (node) => {
       const element = node?.nodeType === 3 ? node.parentElement : node;
-      const target = element?.closest?.(ISSUE_TARGET);
+      let target = element?.closest?.(ISSUE_TARGET);
       if (!target || !scope.contains(target)) return null;
-      const open = target.closest(`.ers-claim-phrase.is-acik${ISSUE_TARGET}`);
-      const range = target.dataset.ersSorunAralik;
-      return range && open?.dataset.ersSorunAralik === range ? open : target;
+      const length = (node) => {
+        const range = node.dataset.ersSorunAralik;
+        if (!range) return Infinity;
+        const [from, to] = range.split(':').map(Number);
+        return to - from;
+      };
+      for (let parent = target.parentElement?.closest(ISSUE_TARGET); parent && scope.contains(parent);
+        parent = parent.parentElement?.closest(ISSUE_TARGET)) {
+        if (length(parent) < length(target) || (length(parent) === length(target)
+          && parent.classList.contains('is-acik') && !target.classList.contains('is-acik'))) target = parent;
+      }
+      return target;
     };
     const over = (event) => {
       const target = targetOf(event.target);
@@ -461,7 +470,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
       state.trigger.focus({ preventScroll: true });
       hide();
     }}
-    onPointerEnter={() => clearTimeout(hideTimer.current)}
+    onPointerEnter={() => { cancelShow(); clearTimeout(hideTimer.current); }}
     onPointerLeave={(event) => {
       if (state?.via === 'imlec' && !findAnchor(issue.kimlik)?.contains(event.relatedTarget)
           && !cardRef.current?.contains(document.activeElement)) hide(220);
@@ -486,26 +495,33 @@ function sliceRuns(runs, from, to) {
 }
 
 /**
- * İşaretli bloğun parçalarını ifade aralıklarında böler: her aralık kendi kaydının hedef kapsayıcısına alınır. İç içe ya da
- * kesişen aralıklarda en geniş kapsayıcı dışta kalır; imleç en dar (en belirli) kaydı gösterir.
+ * Her metin parçası en dar ifadeye aittir. Tamamen örtülen ifadeler listeden açılabilecek ayrı bir hedef alır.
  */
 function flaggedRuns(runs, ranges) {
   if (!ranges.length) return <Runs runs={runs} />;
   const total = runs.reduce((sum, run) => sum + run.metin.length, 0);
   const cuts = [...new Set([0, total, ...ranges.flatMap((range) => [range.from, range.to])])].sort((a, b) => a - b);
+  const ranked = [...ranges].sort((a, b) => (a.to - a.from) - (b.to - b.from)
+    || Number(b.flag.durum === 'acik') - Number(a.flag.durum === 'acik'));
+  const marked = new Set();
   const parts = [];
   for (let position = 1; position < cuts.length; position += 1) {
     const from = cuts[position - 1];
     const to = cuts[position];
-    const covering = ranges.filter((range) => range.from <= from && range.to >= to).sort((a, b) => (a.to - a.from) - (b.to - b.from) || Number(b.flag.durum === 'acik') - Number(a.flag.durum === 'acik'));
-    let node = <Runs runs={sliceRuns(runs, from, to)} />;
-    for (const range of covering) {
-      const { flag } = range;
-      node = <span className={`ers-claim-phrase is-${flag.durum}`} data-ers-sorun-aralik={`${range.from}:${range.to}`} {...flagTarget(flag)}>{node}</span>;
-    }
-    parts.push(<React.Fragment key={from}>{node}</React.Fragment>);
+    const range = ranked.find((item) => item.from <= from && item.to >= to);
+    if (range) marked.add(range.flag.kimlik);
+    parts.push({ from, to, range });
   }
-  return parts;
+  const anchors = Map.groupBy(ranked.filter(({ flag }) => !marked.has(flag.kimlik)), ({ from }) => from);
+  return parts.map(({ from, to, range }) => {
+    const content = <Runs runs={sliceRuns(runs, from, to)} />;
+    return <React.Fragment key={from}>
+      {anchors.get(from)?.map(({ flag }) => <span key={flag.kimlik} className="ers-claim-anchor" aria-hidden="true"
+        data-ers-sorun-hedef={flag.kimlik} />)}
+      {range ? <span className={`ers-claim-phrase is-${range.flag.durum}`}
+        data-ers-sorun-aralik={`${range.from}:${range.to}`} {...flagTarget(range.flag)}>{content}</span> : content}
+    </React.Fragment>;
+  });
 }
 
 export function ClaimTextBlock({ as: Tag = 'p', runs, flags = [], className = '', label = null }) {

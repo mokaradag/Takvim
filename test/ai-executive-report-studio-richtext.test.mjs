@@ -813,3 +813,15 @@ test('İddia alıntısı örtüşen tekrarları ayırır ve boşlukların özgü
   assert.deepEqual(claimPhraseRange('Önce: bütçe   onaylandı.', 'BÜTÇE  ONAYLANDI'), { from: 6, to: 23 });
   assert.deepEqual(claimPhraseRange('Sonuç: ΑΣΒ.', 'ασβ'), { from: 7, to: 10 });
 });
+
+test('İddia alıntısı ondalık gösterimi eşitler ve başka bir niceliğin parçasını işaretlemez', async () => {
+  const { claimPhraseRange, findTextMatches } = await import('../src/features/ai/reports/executive/studioTextSearch.js');
+  const metin = 'Tutar 2,50 TL olarak kaydedildi.';
+  assert.deepEqual(claimPhraseRange(metin, '2,5 TL'), { from: 6, to: 13 });
+  assert.deepEqual(findTextMatches(metin, '2,5 TL'), []);
+  assert.equal(claimPhraseRange('Toplam 1\u202f200 kayıt.', '200 kayıt'), null);
+  assert.equal(claimPhraseRange('Bakım için 1/2 saat ayrıldı.', '2 saat'), null);
+  assert.equal(claimPhraseRange('Aktarım 100 Mb/s oldu.', '100 MB/s'), null);
+  assert.equal(claimPhraseRange('Alan 50 m².', '50 m'), null);
+  assert.deepEqual(claimPhraseRange('Toplam 200 kayıt.', '200 kayıt'), { from: 7, to: 16 });
+});

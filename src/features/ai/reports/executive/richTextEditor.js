@@ -242,22 +242,56 @@ function normalizedFlags(flags) {
  */
 function flagPlugin() {
   const matchers = new WeakMap();
+  const locateDuplicates = (doc, flags) => {
+    const duplicates = flags.filter(({ tekrarSayisi }) => tekrarSayisi > 1);
+    const positions = new Map();
+    if (!duplicates.length) return positions;
+    const offsets = new Map();
+    const blocks = blocksFromDoc(doc, (_node, block, offset) => offsets.set(block, offset));
+    const texts = blocks.map((block) => block.parcalar.map(({ metin }) => metin).join('').normalize('NFC'));
+    for (const [index, group] of claimFlagsByBlock(texts, duplicates)) {
+      for (const flag of group) positions.set(flag.kimlik, offsets.get(blocks[index]) + 1);
+    }
+    return positions;
+  };
   return new Plugin({
     key: flagKey,
     state: {
-      init: () => [],
-      apply: (tr, value) => tr.getMeta(flagKey) ?? value
+      init: () => ({ flags: [], positions: new Map() }),
+      apply: (tr, state) => {
+        const flags = tr.getMeta(flagKey);
+        if (flags || tr.getMeta('studioServerDocument')) {
+          const next = flags ?? state.flags;
+          return { flags: next, positions: locateDuplicates(tr.doc, next) };
+        }
+        if (!tr.docChanged || !state.positions.size) return state;
+        const positions = new Map();
+        for (const [id, position] of state.positions) {
+          const mapped = tr.mapping.mapResult(position, 1);
+          if (!mapped.deleted) positions.set(id, mapped.pos);
+        }
+        return { flags: state.flags, positions };
+      }
     },
     props: {
       decorations(state) {
-        const flags = flagKey.getState(state);
+        const { flags, positions } = flagKey.getState(state);
         if (!flags.length) return null;
         const nodes = new Map();
         const blocks = blocksFromDoc(state.doc, (node, block, offset) => { nodes.set(block, { node, offset }); });
         const texts = blocks.map((block) => block.parcalar.map((run) => run.metin).join('').normalize('NFC'));
+        const groups = claimFlagsByBlock(texts, flags.filter(({ tekrarSayisi }) => !(tekrarSayisi > 1)));
+        const indexByPosition = new Map(blocks.map((block, index) => [nodes.get(block).offset + 1, index]));
+        for (const flag of flags) {
+          const index = indexByPosition.get(positions.get(flag.kimlik));
+          if (index === undefined || texts[index] !== flag.metin) continue;
+          groups.set(index, [...(groups.get(index) ?? []), flag]);
+        }
         const decorations = [];
         const target = (flag) => ({ 'data-ers-sorun-hedef': flag.kimlik, ...(flag.aciklama ? { 'aria-description': flag.aciklama } : {}) });
-        for (const [index, group] of claimFlagsByBlock(texts, flags)) {
+        const flagOrder = new Map(flags.map(({ kimlik }, index) => [kimlik, index]));
+        for (const [index, group] of groups) {
+          group.sort((left, right) => flagOrder.get(left.kimlik) - flagOrder.get(right.kimlik));
           const { node, offset } = nodes.get(blocks[index]);
           const text = node.textContent;
           let matchPhrase = matchers.get(node);
@@ -293,7 +327,7 @@ function flagPlugin() {
  */
 export function setFlaggedBlocks(view, flags) {
   const next = normalizedFlags(flags);
-  const previous = flagKey.getState(view.state) ?? [];
+  const previous = flagKey.getState(view.state)?.flags ?? [];
   if (previous.length === next.length && previous.every((flag, index) => ['kimlik', 'metin', 'paragraf', 'tekrarSayisi', 'tekrarSirasi', 'alinti', 'durum', 'aciklama']
     .every((field) => flag[field] === next[index][field]))) return;
   view.dispatch(view.state.tr.setMeta(flagKey, next).setMeta('addToHistory', false));
@@ -806,7 +840,7 @@ export function createSectionEditor(mount, {
       let next;
       if (fromServer) {
         const { query, literal } = findKey.getState(view.state);
-        const flags = flagKey.getState(view.state);
+        const { flags } = flagKey.getState(view.state);
         next = EditorState.create({ doc: tr.doc, plugins: view.state.plugins });
         if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1, literal }));
         if (flags?.length) next = next.apply(next.tr.setMeta(flagKey, flags));

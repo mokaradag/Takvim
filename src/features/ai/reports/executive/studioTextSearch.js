@@ -1,4 +1,4 @@
-import { foldReportClaimText, reportClaimEndsInside, reportClaimStartsInside, reportClaimWordEdges, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
+import { foldReportClaimText, normalizeReportClaimQuote, reportClaimEndsInside, reportClaimQuoteParts, reportClaimStartsInside, reportClaimWordEdges, RICH_TEXT_LIMITS } from '../../../../domain/ai/report/reportRichText.js';
 
 export const foldText = foldReportClaimText;
 
@@ -15,14 +15,25 @@ function enclosingGraphemeRange(offsets) {
 
 const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
 
-function textSearchIndex(text, normalize, collapseSpace = false) {
+function textSearchIndex(text, normalize, parts = [{ text, index: 0 }]) {
   let haystack = '';
   const offsets = new Map([[0, 0]]);
-  for (const { segment, index } of graphemes.segment(text)) {
-    if (collapseSpace && /^\s+$/u.test(segment)) {
-      if (!haystack.endsWith(' ')) haystack += ' ';
-    } else haystack += normalize(segment);
-    offsets.set(haystack.length, index + segment.length);
+  const segments = graphemes.segment(text)[Symbol.iterator]();
+  let next = segments.next();
+  for (const part of parts) {
+    const end = part.index + part.text.length;
+    if (part.normalized !== undefined && part.normalized !== part.text) {
+      haystack += part.normalized;
+      offsets.set(haystack.length, end);
+    }
+    while (!next.done && next.value.index < end) {
+      const { segment, index } = next.value;
+      next = segments.next();
+      if (part.normalized !== undefined && part.normalized !== part.text) continue;
+      const raw = segment.slice(0, end - index);
+      haystack += part.normalized !== undefined ? raw : normalize(raw);
+      offsets.set(haystack.length, index + raw.length);
+    }
   }
   return { haystack, offsets };
 }
@@ -60,8 +71,8 @@ export function claimPhraseMatcher(text) {
   const foldClaim = (value) => foldText(value).replaceAll('’', "'");
   return (quote) => {
     if (typeof quote !== 'string' || !quote.trim()) return null;
-    index ??= textSearchIndex(text, foldClaim, true);
-    const needle = foldClaim(quote.trim().replace(/\s+/gu, ' '));
+    index ??= textSearchIndex(text, foldClaim, reportClaimQuoteParts(text));
+    const needle = normalizeReportClaimQuote(quote);
     const ranges = (requireWordEdges) => indexedTextRanges(index, needle, 2, false, true, (haystack, from, to) => {
       const before = haystack.slice(Math.max(0, from - 4), from);
       const after = haystack.slice(to, to + 4);

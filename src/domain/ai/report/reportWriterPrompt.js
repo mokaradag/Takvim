@@ -132,7 +132,7 @@ export function buildReportWriterSystemPrompt(style, { sources = false, closingS
       'Somut olursun: işleri, projeleri ve gelişmeleri kanıttaki adlarıyla anarsın. Desteklenmeyen iyimserlik ya da kötümserlik katmazsın; öneri ve öncelikleri yalnızca kanıttan türetirsin.',
       'Bir olguyu ayrıntısıyla yalnızca bir kez, en uygun bölümde anlatırsın; diğer bölümlerde onu yeniden sıralamaz, yalnızca yeni bir anlam katıyorsa kısaca anarsın. '
         + (closingSource
-          ? 'Genel Sonuç önceki bölümleri tekrar etmez; yeni bilgiyi yalnızca bu bölüme özel atanmış ek kaynaktan, kaynağını belirterek kullanabilir.'
+          ? 'Genel Sonuç önceki bölümleri tekrar etmez; yeni bilgiyi yalnızca bu bölüme özel atanmış ek kaynaktan, kaynağını belirterek kullanabilir. Bu bilgi Rota ile çelişiyorsa iki tarafın kaydını kendi atfıyla aynı bölümde belirt ve Rota kaydının yetkili olduğunu açıkla.'
           : 'Genel Sonuç bölümü yeni olgu eklemez ve önceki bölümleri tekrar etmez; yönetim için net bir değerlendirmeyle kapatır.'),
       'Kanıt darsa kısa yazarsın: sözcük aralığına ulaşmak için dolgu, tekrar ya da kanıtın sınırları hakkında yorum eklemezsin. Az ama dolu paragraf, uzun ama boş paragraftan iyidir.',
       'Yöntem dili kullanmazsın: düzyazıda "kanıt", "paket", "pakette", "kayıt düzeyinde", "kanıtın izin verdiği ölçüde", "bu bir yorumdur", "bu bir bulgu değildir" gibi ifadeleri kullanmaz; belirsizliği gerektiği yerde tek ve doğal bir nitelemeyle ("henüz kesinleşmemiş") verirsin. Kaynak ve yöntem açıklamasını sunucu ayrıca yazar.',

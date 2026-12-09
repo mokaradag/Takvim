@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as wait } from 'node:timers/promises';
 import test from 'node:test';
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
@@ -27,6 +27,17 @@ const { addCustomStructureSection, setSourceDecision, setStructureApproach, setS
 
 const REPORT_CONFIG = { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
 const panelProps = (node) => node?.props?.panelProps ?? node?.props ?? {};
+
+async function waitForDraftRead(promise) {
+  const controller = new AbortController();
+  try {
+    await Promise.race([promise, wait(10_000, null, { signal: controller.signal }).then(() => {
+      assert.fail('Listelenen taslağı okuma isteği gelmedi.');
+    })]);
+  } finally {
+    controller.abort();
+  }
+}
 
 test('aşama geçişi yapılandırmadan da kaydı bekler ve son gezinme seçimini korur', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
@@ -250,7 +261,7 @@ test('geciken taslak okuması düzenlenmeye başlanan yapılandırmaya eski kayn
       reading.resolve();
       return delayed.promise;
     });
-    await reading.promise;
+    await waitForDraftRead(reading.promise);
     const form = studio.get('onGenerate');
     await form.onChange({ ...form.config, kunye: { baslik: 'Yeni kapsam' } });
     form.onSourcesChange({ ...form.sources, ekBilgi: 'Yeni yönetici bilgisi' }, { edited: true });
@@ -280,7 +291,7 @@ test('taslak okunurken yaklaşım seçilse de kayıtlı kaynak dışlaması ve y
       reading.resolve();
       return delayed.promise;
     });
-    await reading.promise;
+    await waitForDraftRead(reading.promise);
     const form = studio.get('onGenerate');
     await form.onChange({ ...form.config, yapi: { kip: 'akilli', yaklasim: 'faaliyet' } });
     delayed.resolve(Response.json({ taslak }));
@@ -288,6 +299,55 @@ test('taslak okunurken yaklaşım seçilse de kayıtlı kaynak dışlaması ve y
     const current = studio.get('onGenerate');
     assert.deepEqual(current.config.yapi, { kip: 'akilli', yaklasim: 'faaliyet', kaynak_esleme: excluded }, 'yaklaşım korunur, dışlama geri gelir');
     assert.equal(current.placementSession, TEST_SOURCE_SESSION);
+  });
+});
+
+test('Geciken taslak, hazır ayarın yeniden açtığı Riskler bölümünü kapatmaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const reading = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    const studio = studioClient(t, 'geciken-risk-hazir-ayari', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      reading.resolve();
+      await delayed.promise;
+      return Response.json({ taslak });
+    });
+    await waitForDraftRead(reading.promise);
+    const form = studio.get('onGenerate');
+    await form.onChange(toggleOptionalSection(form.config, 'riskler', false));
+    await studio.get('onGenerate').onPreset('risk_oncelik');
+    delayed.resolve();
+    await setImmediate();
+    assert.ok(!studio.get('onGenerate').config.yazim.kapali_bolumler.includes('riskler'));
+  });
+});
+
+test('Geciken taslaktaki paylaşımlı atama bir hedef kapanınca yeni karar gerektirir', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const taslak = {
+      ...initial,
+      yapilandirma: setSourceDecision(initial.yapilandirma, 'Y0', 'ata', ['faaliyetler', 'riskler'])
+    };
+    const reading = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    const studio = studioClient(t, 'geciken-paylasimli-yerlesim', async (url) => {
+      if (url.endsWith('/options')) return Response.json({ ...options, kaynaklar: { ...options.kaynaklar, durum: 'acik' } });
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      reading.resolve();
+      await delayed.promise;
+      return Response.json({ taslak });
+    });
+    await waitForDraftRead(reading.promise);
+    const form = studio.get('onGenerate');
+    await form.onChange(toggleOptionalSection(form.config, 'riskler', false));
+    delayed.resolve();
+    await setImmediate();
+    assert.deepEqual(sourceDecision(studio.get('onGenerate').config, 'Y0'), { karar: 'ata', bolumler: [] });
   });
 });
 
@@ -307,7 +367,7 @@ test('taslak okunurken açıkça karar verilen kaynağın kayıtlı yerleşim ka
       reading.resolve();
       return delayed.promise;
     });
-    await reading.promise;
+    await waitForDraftRead(reading.promise);
     // Yönetici Y1'i önce dışlar, sonra otomatik yerleşime döndürür: Y1 için açık karar verilmiştir.
     selectSourceSession(studio.get('onGenerate'), ['Y1', 'Y2']);
     let form = studio.get('onGenerate');
@@ -341,7 +401,7 @@ test('Bir oturumun otomatik seçimi, aynı kimlikli başka oturumun dışlaması
       await delayed.promise;
       return Response.json({ taslak });
     });
-    await reading.promise;
+    await waitForDraftRead(reading.promise);
     selectSourceSession(studio.get('onGenerate'), ['Y1'], OTHER_SOURCE_SESSION);
     let form = studio.get('onGenerate');
     await form.onChange(setSourceDecision(form.config, 'Y1', 'haric'));
@@ -385,7 +445,7 @@ for (const [title, editScope, editPlacement] of [
         await delayed.promise;
         return Response.json({ taslak });
       });
-      await reading.promise;
+      await waitForDraftRead(reading.promise);
       selectSourceSession(studio.get('onGenerate'), ['Y1', 'Y2']);
       const form = studio.get('onGenerate');
       const defaultScope = form.config.istek.kapsam;
@@ -447,11 +507,11 @@ for (const [kind, edit] of [
         await delayed.promise;
         return Response.json({ taslak });
       });
-      await reading.promise;
+      await waitForDraftRead(reading.promise);
       await edit(studio.get('onGenerate'), studio);
       delayed.resolve();
       await setImmediate();
-      const { config } = studio.get('onGenerate');
+      const { config, sources } = studio.get('onGenerate');
       if (kind === 'akıllı kip') {
         assert.equal(config.yapi.kip, 'akilli');
         assert.equal(sourceDecision(config, 'Y1').karar, 'otomatik');
@@ -469,7 +529,10 @@ for (const [kind, edit] of [
           assert.equal(config.yazim.kapali_bolumler.includes('oncelikler'), false);
           assert.deepEqual(sourceDecision(config, 'Y0'), { karar: 'ata', bolumler: ['oncelikler'] });
         }
-        if (kind === 'ek bilgi') assert.equal(sourceDecision(config, 'Y0').karar, 'haric');
+        if (kind === 'ek bilgi') {
+          assert.equal(sourceDecision(config, 'Y0').karar, 'haric');
+          assert.equal(sources.ekBilgi, 'Önceki ek bilgi.');
+        }
       }
     });
   });
@@ -510,7 +573,7 @@ test('yeniden bağlanan Stüdyo aynı oturumdaki dokunulmamış dışlamayı ve 
       await delayed.promise;
       return Response.json({ taslak });
     });
-    await reading.promise;
+    await waitForDraftRead(reading.promise);
     selectSourceSession(studio.get('onGenerate'), ids, session.oturum);
     let form = studio.get('onGenerate');
     await form.onChange(setSourceDecision(setSourceDecision(form.config, 'Y2', 'haric'), 'Y3', 'haric'));
@@ -552,7 +615,7 @@ test('geciken taslağın dışlaması başka oturumda aynı kimlikle yüklenen b
       await delayed.promise;
       return Response.json({ taslak });
     });
-    await reading.promise;
+    await waitForDraftRead(reading.promise);
     selectSourceSession(studio.get('onGenerate'), ['Y1', 'Y2'], OTHER_SOURCE_SESSION);
     const form = studio.get('onGenerate');
     await form.onChange(setSourceDecision(form.config, 'Y1', 'haric'));
@@ -588,7 +651,7 @@ test('geciken taslağın özel bölüm ataması aynı kimlikle oluşturulan yeni
       await delayed.promise;
       return Response.json({ taslak });
     });
-    await reading.promise;
+    await waitForDraftRead(reading.promise);
     selectSourceSession(studio.get('onGenerate'), ['Y1']);
     const form = studio.get('onGenerate');
     const newSection = addCustomStructureSection(form.config, { baslik: 'Personel Eğitimi' });
@@ -716,7 +779,7 @@ test('geciken taslak dönüşü seçili oturumdan çıkarılmış belgeye bağl�
       reading.resolve();
       return response.promise;
     });
-    await reading.promise;
+    await waitForDraftRead(reading.promise);
     const form = studio.get('onGenerate');
     form.onSourcesChange({ ...form.sources, oturum: TEST_SOURCE_SESSION, dogrulandi: true, belgeSayisi: 1,
       belgeKimlikleri: ['Y2'], sureSonu: performance.now() + 60000 }, { edited: true, synced: true });
@@ -925,7 +988,7 @@ test('üretim taslağı okunurken değiştirilen ek bilgi açık ve düzenlenebi
     await studio.get('onGenerate').onGenerate();
     const retry = studio.find((node) => node.props?.action?.label === 'Bu üretimin taslağını denetle');
     const pending = retry.props.action.onClick();
-    await reading.promise;
+    await waitForDraftRead(reading.promise);
     const form = studio.get('onGenerate');
     form.onSourcesChange({ ...form.sources, ekBilgi: 'Denetim sırasında yazılan not.' }, { edited: true });
     pendingResponse.resolve(Response.json({ taslak }));
@@ -1287,7 +1350,7 @@ for (const lateSuccess of [false, true]) test(lateSuccess
     await setImmediate();
     try {
       assert.equal(reads, 2);
-      await reading.promise;
+      await waitForDraftRead(reading.promise);
       elapsed += 1001;
     } finally {
       delayed.resolve(lateSuccess ? Response.json({ taslak: draft, okumaIslemMs: 0 }) : failureResponse('STUDIO_DRAFT_EXPIRED', 410));
@@ -2236,7 +2299,7 @@ test('gecikmiş notlu taslak okuması başlık değişikliğini rıza geri çekm
       return deferred.promise;
     });
     const confirm = t.mock.method(window, 'confirm', () => false);
-    await reading.promise;
+    await waitForDraftRead(reading.promise);
     const form = studio.get('onGenerate');
     await form.onChange({ ...form.config, kunye: { baslik: 'Yeni yapılandırma' } });
     deferred.resolve(Response.json({ taslak }));

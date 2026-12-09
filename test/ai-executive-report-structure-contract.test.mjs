@@ -110,10 +110,11 @@ test('bugünkü yapı: 48 kıyas senaryosunda yazar iletileri ana daldaki dondur
     const messages = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: legacyPlan, style });
     digests[senaryo] = sha(JSON.stringify(messages)).slice(0, 16);
     // Açıkça verilen boş yapı ve bugünkü yapıya eşdeğer yapı aynı planı ve aynı iletileri üretir.
-    const equivalent = validateReportStructure({ kip: 'ozel', bolumler: canonicalSections() }, { scopeType: pkg.istek.kapsam.tur });
-    assert.equal(equivalent, null);
-    const explicit = plan.buildReportSectionPlan(structuredClone(paket), style, { yapi: null, kaynakKimlikleri: [] });
+    const equivalent = { kip: 'ozel', bolumler: canonicalSections() };
+    assert.equal(validateReportStructure(equivalent, { scopeType: pkg.istek.kapsam.tur }), null);
+    const explicit = plan.buildReportSectionPlan(structuredClone(paket), style, { yapi: equivalent, kaynakKimlikleri: [] });
     assert.deepEqual(explicit, legacyPlan, senaryo);
+    assert.deepEqual(prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: explicit, style }), messages, senaryo);
     assert.equal('yapi' in legacyPlan, false);
     assert.ok(legacyPlan.bolumler.every((section) => !('rol' in section) && !('ek_kaynaklar' in section)));
   }
@@ -602,6 +603,7 @@ test('yazar istemi: atamalı yerleşimde bölüm izin listesi ve kapanış kural
   }, { sources: sources.kaynaklar.map((source) => source.kimlik) });
   const messages = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: sources });
   const joined = JSON.stringify(messages);
+  assert.match(messages[0].content, /Genel Sonuç bölümü yeni olgu eklemez/u);
   assert.ok(joined.includes('yönetici atamalı'));
   assert.ok(joined.includes('o bölümde yalnızca listedeki kaynakların'));
   assert.ok(messages.at(-1).content.includes('"ek_kaynaklar" listesinde olmayan kaynağın parçasına'));
@@ -965,6 +967,7 @@ test('atamalı yazım çelişkileri, kapanışı ve faaliyet bölümünü izinle
   }, { sources: ['Y0', 'Y1', 'Y2'] });
   const messages = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: sources });
   assert.match(messages[0].content, /yeni bilgiyi yalnızca bu bölüme özel atanmış ek kaynaktan/u);
+  assert.match(messages[0].content, /Bu bilgi Rota ile çelişiyorsa iki tarafın kaydını kendi atfıyla aynı bölümde belirt/u);
   assert.match(messages[1].content, /Genel Sonuç ancak bütün çelişen kaynaklar yalnız bu bölüme atanmışsa ortak hedef olabilir/u);
   assert.match(messages[1].content, /Ortak izinli bölüm yoksa veya o bölüm yeni bilgiye kapalıysa her bildirimi yalnızca izinli bölümde kendi göndergesiyle/u);
   assert.match(messages[1].content, /konuyu işleyen özel faaliyet bölümünde aynı kaynağın kullanımına izin verilmiyorsa burada işle/u);
