@@ -2595,6 +2595,32 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
   }, { kaynaklar: true });
 }
 
+/** Kayıtlı oturum doğrulanınca yerel dışlama ve açık Otomatik kararı birlikte geri gelir. */
+export async function raporYapisiKaynakOturumunaDonus(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kaynak = page.getByRole('region', { name: /^Ek kaynaklar/u });
+    const kart = yapiKarti(page);
+    const word = kart.getByRole('combobox', { name: /libreoffice\.docx \(Y1\) yerleşimi/u });
+    const pdf = kart.getByRole('combobox', { name: /chromium\.pdf \(Y2\) yerleşimi/u });
+    await kaynak.locator('input[type="file"]').setInputFiles([
+      ornekKaynak('sentetik-rapor-libreoffice.docx'), ornekKaynak('sentetik-rapor-chromium.pdf')
+    ]);
+    await pdf.selectOption('haric');
+    await olusturVeBekle(page);
+    await page.getByRole('button', { name: /^1\. Yapılandır/u }).click();
+    await word.selectOption('haric');
+    await pdf.selectOption('otomatik');
+    await kaynak.getByRole('button', { name: 'Oturum seçimini kaldır' }).click();
+    await kart.getByRole('button', { name: 'Yerleşimden kaldır' }).click();
+    await kaynak.locator('summary').filter({ hasText: 'Önceki kaynak oturumları' }).click();
+    await kaynak.getByRole('button', { name: 'Oturumu aç' }).click();
+    await pdf.waitFor();
+    assert.equal(await word.inputValue(), 'haric', 'doğrulanan oturumda yerel dışlama geri gelir');
+    assert.equal(await pdf.inputValue(), 'otomatik', 'eski kayıt açık Otomatik kararını ezemez');
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-kararlar`);
+  }, { kaynaklar: true });
+}
+
 /** S10 · Büyük yazı ve özel bölüm: kart sığar; karma yaklaşımla üretim, onay ve Word. */
 export async function raporYapisiBuyukYazi(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {

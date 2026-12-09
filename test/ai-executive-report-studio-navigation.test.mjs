@@ -2992,7 +2992,14 @@ test('Kaynak oturumu yeniden seçilince yerel dışlama ve açık Otomatik karar
     await form.onChange(setSourceDecision(form.config, 'Y1', 'otomatik'));
     selectSourceSession(studio.get('onGenerate'), ids, OTHER_SOURCE_SESSION);
     assert.equal(sourceDecision(studio.get('onGenerate').config, 'Y1').karar, 'otomatik');
-    selectSourceSession(studio.get('onGenerate'), ids);
+    const other = studio.get('onGenerate');
+    selectSourceSession(other, [], null);
+    const deselected = studio.get('onGenerate');
+    deselected.onSourcesChange({ ...deselected.sources, oturum: TEST_SOURCE_SESSION, dogrulandi: false }, { edited: true });
+    assert.equal(sourceDecision(studio.get('onGenerate').config, 'Y1').karar, 'otomatik', 'belgeler doğrulanırken yerel eşleme gösterilmez');
+    const pending = studio.get('onGenerate');
+    pending.onSourcesChange({ ...pending.sources, dogrulandi: true, belgeSayisi: ids.length, belgeKimlikleri: ids,
+      sureSonu: performance.now() + 60000 }, { synced: true });
     assert.equal(sourceDecision(studio.get('onGenerate').config, 'Y1').karar, 'haric');
     assert.equal(sourceDecision(studio.get('onGenerate').config, 'Y2').karar, 'otomatik');
     assert.equal(studio.get('onGenerate').placementSession, TEST_SOURCE_SESSION);

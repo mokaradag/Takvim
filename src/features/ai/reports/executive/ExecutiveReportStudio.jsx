@@ -423,7 +423,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       || previousDocuments.some((id) => !nextDocuments.includes(id)) || previous.ekBilgi !== next.ekBilgi) sourceSelectionEpoch.current += 1;
     sourcesRef.current = next;
     setSources(next);
-    if (edited && !noteEdited && next.oturum !== previous.oturum) {
+    const sessionChanged = edited && !noteEdited && next.oturum !== previous.oturum;
+    // Önceki oturum açılırken önce kimliği, ardından sunucunun doğruladığı belge listesi gelir.
+    const documentsLoaded = synced && next.dogrulandi && !previousDocuments.length && nextDocuments.length > 0;
+    if (sessionChanged || documentsLoaded) {
       const { config: current, session } = configurationRef.current;
       if (session === next.oturum || !staleSourceMappings(current, [REPORT_SOURCE_NOTE_ID]).length) {
         const savedDraft = draftRef.current;
