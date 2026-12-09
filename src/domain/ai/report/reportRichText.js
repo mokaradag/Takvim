@@ -211,18 +211,34 @@ export function foldReportClaimText(text) {
   return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ').normalize('NFC');
 }
 
-const claimQuoteTokens = /(?<number>[%‰][^\S\r\n]*(?=\p{Nd})|[-−]?\p{Nd}+(?:[. \u00a0\u202f]\p{Nd}{3}(?!\p{Nd}))*(?:,\p{Nd}+)?)|(?<unit>(?<=\p{Nd}[^\S\r\n]?)\p{L}[\p{L}\p{M}²³]*(?:\/[\p{L}\p{M}²³]+)*)|\s+/gu;
+const claimQuoteTokens = /(?<number>[%‰][^\S\r\n]*(?=\p{Nd})|[-−]?\p{Nd}+(?:[. \u00a0\u202f]\p{Nd}{3}(?!\p{Nd}))*(?:,\p{Nd}+)?)|(?<word>\p{L}[\p{L}\p{M}²³]*(?:\/[\p{L}\p{M}²³]+)*)|\s+/gu;
+// SI birim simgeleri ve bit/bayt gösterimi büyük-küçük harfe duyarlıdır.
+const quantitySymbol = /^(?:[QRYZEPTGMkhdcmunpfazyrqµμ]?(?:m|g|s|A|K|mol|cd|rad|sr|Hz|N|Pa|J|W|Wh|C|V|F|Ω|S|Wb|T|H|lm|lx|Bq|Gy|Sv|kat|L|l|bar|b|B)|[KMGTPEZY]i[bB])(?:[²³])?$/iu;
+
+function normalizeClaimNumber(raw) {
+  const number = raw.replaceAll('−', '-').replace(/[.\s]/gu, '');
+  const comma = number.indexOf(',');
+  if (comma < 0) return number;
+  let end = number.length;
+  while (end > comma + 1 && number[end - 1] === '0') end -= 1;
+  return number.slice(0, end === comma + 1 ? comma : end);
+}
 
 export function* reportClaimQuoteParts(text) {
   let end = 0;
+  let afterNumber = false;
   for (const { 0: raw, index, groups } of text.matchAll(claimQuoteTokens)) {
-    if (index > end) yield { text: text.slice(end, index), index: end };
+    if (index > end) {
+      afterNumber = false;
+      yield { text: text.slice(end, index), index: end };
+    }
+    const unit = groups.word && afterNumber && raw.split('/').every((part) => quantitySymbol.test(part));
     const normalized = groups.number
-      ? raw.replaceAll('−', '-').replace(/(?<=\p{Nd})[^\S\r\n](?=\p{Nd})/gu, '.')
-        .replace(/\s+/gu, '').replace(/(,\p{Nd}*?)0+$/u, '$1').replace(/,$/u, '')
-      : groups.unit ? raw.normalize('NFC') : ' ';
+      ? normalizeClaimNumber(raw)
+      : groups.word ? (unit ? raw.normalize('NFC') : undefined) : ' ';
     yield { text: raw, index, normalized };
     end = index + raw.length;
+    if (groups.number || groups.word || /[\r\n]/u.test(raw)) afterNumber = /\p{Nd}$/u.test(groups.number ?? '');
   }
   if (end < text.length) yield { text: text.slice(end), index: end };
 }

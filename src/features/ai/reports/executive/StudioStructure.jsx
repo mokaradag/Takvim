@@ -1,6 +1,7 @@
 'use client';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
+import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import {
   normalizeReportSectionHeading,
   normalizeReportSectionPurpose,
@@ -66,7 +67,7 @@ function twoDigits(value) {
   return String(value).padStart(2, '0');
 }
 
-export function StudioStructure({ config, onChange, scopeType = null, structureHeadings, sourceItems = [], staleIds = [], error = null, locked = false, loadingDraft = false }) {
+export function StudioStructure({ config, onChange, scopeType = null, structureHeadings, sourceItems = [], staleIds = [], error = null, locked = false, loadingDraft = false, configurationDraftId = null, invalidNote = false }) {
   const id = useId();
   const rootRef = useRef(null);
   const focusRef = useRef(null);
@@ -127,7 +128,8 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
     focusRef.current = focus;
     onChange(next);
   };
-  const sourceName = (sourceId) => names.get(sourceId) ?? 'Kaldırılmış kaynak';
+  const sourceName = (sourceId) => names.get(sourceId)
+    ?? (sourceId === REPORT_SOURCE_NOTE_ID && invalidNote ? 'Ek bilgi (düzeltme bekliyor)' : 'Kaldırılmış kaynak');
 
   const requestRemove = (row) => {
     const conflicts = structureSectionConflicts(config, row.kimlik);
@@ -250,7 +252,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
       <p className="ers-group-note"><Icons.Shield size={13} aria-hidden="true" /> Yönetici değerlendirmesi, öne çıkan gelişmeler, faaliyetler ve ilerleme, genel sonuç ile kaynak ve yöntem notu her raporda bulunur. Anlatı başlıklarını değiştirebilirsiniz. Kaynak ve Yöntem Notu’nun başlığı sabittir. Yönetici Değerlendirmesi ilk, Genel Sonuç son anlatı bölümüdür.</p>
       <div className="ers-visually-hidden" role="status">{moveNotice}</div>
       <ol className="ers-structure-list" aria-labelledby={`${id}-bolumler`}>
-        {rows.map((row, index) => <StructureRow key={row.kimlik} row={row} index={index}
+        {rows.map((row, index) => <StructureRow key={row.kimlik} row={row} index={index} loadingDraft={loadingDraft}
           assigned={(assignments.get(row.kimlik) ?? []).map(sourceName)}
           error={target.bolum === row.kimlik ? error.message : null} errorField={target.alan}
           onRename={(text) => change(renameStructureSection(config, row.kimlik, text))}
@@ -266,7 +268,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
           onToggle={(open) => requestToggle(row, open)}
           resolution={pending?.kimlik === row.kimlik ? <ResolutionPanel key={conflictKey} action={pending.action} row={row}
             sources={conflicts.yalniz.map(sourceName)} shared={conflicts.paylasimli.length}
-            targets={openRows.filter((item) => item.kimlik !== row.kimlik)}
+            targets={openRows.filter((item) => item.kimlik !== row.kimlik)} configurationDraftId={configurationDraftId}
             onFocus={() => { focusedResolution.current = conflictKey; }}
             onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedResolution.current = null; }}
             onApply={applyResolution} onCancel={() => { setPending(null); focusRef.current = `${row.kimlik}:${pending.action === 'remove' ? 'kaldir' : 'dahil'}`; }} /> : null} />)}
@@ -318,7 +320,7 @@ function preventRepeatedMove(event) {
   if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 }
 
-function StructureRow({ row, index, assigned, error, errorField, onRename, onPurpose, onRole, onMove, onRemove, onToggle, resolution }) {
+function StructureRow({ row, index, assigned, error, errorField, onRename, onPurpose, onRole, onMove, onRemove, onToggle, resolution, loadingDraft }) {
   const id = useId();
   const headingEdit = useStudioTextEdit(row.baslik, REPORT_STRUCTURE_LIMITS.maxHeadingChars, onRename);
   const purposeEdit = useStudioTextEdit(row.amac, REPORT_STRUCTURE_LIMITS.maxPurposeChars, onPurpose);
@@ -368,9 +370,9 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
     </div>
     <div className="ers-structure-actions">
       {!row.sabit && <>
-        <button type="button" className="ers-icon-btn" data-ers-focus={`${row.kimlik}:yukari`} disabled={!row.yukari}
+        <button type="button" className="ers-icon-btn" data-ers-focus={`${row.kimlik}:yukari`} disabled={loadingDraft || !row.yukari}
           aria-label={`${label} bölümünü yukarı taşı`} title="Yukarı taşı" onKeyDown={preventRepeatedMove} onClick={() => onMove(-1)}><Icons.ArrowUp size={14} aria-hidden="true" /></button>
-        <button type="button" className="ers-icon-btn is-down" data-ers-focus={`${row.kimlik}:asagi`} disabled={!row.asagi}
+        <button type="button" className="ers-icon-btn is-down" data-ers-focus={`${row.kimlik}:asagi`} disabled={loadingDraft || !row.asagi}
           aria-label={`${label} bölümünü aşağı taşı`} title="Aşağı taşı" onKeyDown={preventRepeatedMove} onClick={() => onMove(1)}><Icons.ArrowUp size={14} aria-hidden="true" /></button>
       </>}
       {row.istegeBagli && <button type="button" role="switch" aria-checked={!row.kapali} data-ers-focus={`${row.kimlik}:dahil`}
@@ -383,13 +385,14 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
   </li>;
 }
 
-function ResolutionPanel({ action, row, sources, shared, targets, onApply, onCancel, onFocus, onBlur }) {
+function ResolutionPanel({ action, row, sources, shared, targets, onApply, onCancel, onFocus, onBlur, configurationDraftId }) {
   const id = useId();
   const [choice, setChoice] = useState(null);
-  const [targetId, setTargetId] = useState('');
-  const validTarget = targets.some((item) => item.kimlik === targetId);
+  const [targetKey, setTargetKey] = useState('');
+  const keyFor = (item) => item.ozel ? JSON.stringify([configurationDraftId, item.kimlik, item.baslik, item.amac, item.rol]) : item.kimlik;
+  const target = targets.find((item) => keyFor(item) === targetKey);
   const label = row.gorunenBaslik || 'Başlıksız özel bölüm';
-  const apply = () => onApply(!sources.length ? 'onayla' : choice === 'ata' ? { ata: targetId } : choice);
+  const apply = () => onApply(!sources.length ? 'onayla' : choice === 'ata' ? { ata: target.kimlik } : choice);
   return <div className="ers-structure-resolve" role="group" aria-labelledby={`${id}-baslik`} onFocus={onFocus} onBlur={onBlur} onKeyDown={(event) => {
     if (event.key === 'Escape') { event.stopPropagation(); onCancel(); }
   }}>
@@ -400,13 +403,17 @@ function ResolutionPanel({ action, row, sources, shared, targets, onApply, onCan
       <label><input type="radio" name={`${id}-karar`} checked={choice === 'otomatik'} data-ers-focus={`${row.kimlik}:karar`} onChange={() => setChoice('otomatik')} /> Otomatik yerleştir</label>
       <label><input type="radio" name={`${id}-karar`} checked={choice === 'haric'} onChange={() => setChoice('haric')} /> Rapora dahil etme</label>
       <label><input type="radio" name={`${id}-karar`} checked={choice === 'ata'} disabled={!targets.length} onChange={() => setChoice('ata')} /> Başka bölüme ata</label>
-      {choice === 'ata' && <select className="ers-select" aria-label="Kaynakların atanacağı bölüm" value={validTarget ? targetId : ''} onChange={(event) => setTargetId(event.target.value)}>
+      {choice === 'ata' && <select className="ers-select" aria-label="Kaynakların atanacağı bölüm" value={target?.kimlik ?? ''}
+        onChange={(event) => {
+          const selected = targets.find((item) => item.kimlik === event.target.value);
+          setTargetKey(selected ? keyFor(selected) : '');
+        }}>
         <option value="" disabled>Bölüm seçin</option>
         {targets.map((item) => <option key={item.kimlik} value={item.kimlik}>{item.gorunenBaslik || 'Başlıksız özel bölüm'}</option>)}
       </select>}
     </div>}
     <div className="ers-structure-confirm-actions">
-      <button type="button" className="btn sm primary" onClick={apply} disabled={sources.length > 0 && (!choice || (choice === 'ata' && !validTarget))}>
+      <button type="button" className="btn sm primary" onClick={apply} disabled={sources.length > 0 && (!choice || (choice === 'ata' && !target))}>
         {action === 'remove' ? 'Uygula ve bölümü kaldır' : 'Uygula ve bölümü kapat'}
       </button>
       <button type="button" className="btn sm" data-ers-focus={!sources.length ? `${row.kimlik}:karar` : undefined} onClick={onCancel}>Vazgeç</button>

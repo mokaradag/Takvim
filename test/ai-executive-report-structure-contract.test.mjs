@@ -914,6 +914,8 @@ test('Hazır ayar akıllı yapıdaki kapalı bölümü korur', () => {
   assert.deepEqual(applied.yazim.kapali_bolumler, ['riskler']);
   const legacy = studioConfig.applyStudioPreset({ ...config, yapi: undefined }, 'ust_yonetim_ozeti');
   assert.deepEqual(legacy.yazim.kapali_bolumler, []);
+  const equivalent = structureModel.setStructureMode({ ...config, yapi: undefined }, 'ozel');
+  assert.deepEqual(studioConfig.applyStudioPreset(equivalent, 'ust_yonetim_ozeti').yazim.kapali_bolumler, []);
 });
 
 test('istemci modeli: kaynak bağı karşılaştırması rapor dışı bırakılan kaynakları yok sayar; hariç tutma yoksa eski davranış korunur', () => {

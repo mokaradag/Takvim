@@ -1,6 +1,6 @@
 import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
-import { normalizeReportClaimQuote, reportClaimEndsInside, reportClaimStartsInside } from './reportRichText.js';
+import { normalizeReportClaimQuote, reportClaimEndsInside, reportClaimStartsInside, reportClaimWordEdges } from './reportRichText.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
 import { REPORT_STRUCTURE_LIMITS } from './reportStructure.js';
@@ -295,12 +295,14 @@ function claimIssueLocation(claim, sections) {
   const section = typeof claim.bolum === 'string' ? sections.get(claim.bolum) : null;
   const quote = displayableQuote(claim);
   const normalized = normalizeReportClaimQuote(quote);
-  const containsQuote = (block) => {
+  const containsQuote = (block, requireWordEdges = false) => {
     if (!block || !normalized) return false;
     const text = normalizeReportClaimQuote(block.metin);
     for (let start = text.indexOf(normalized); start !== -1; start = text.indexOf(normalized, start + 1)) {
-      if (!reportClaimStartsInside(text.slice(Math.max(0, start - 4), start), normalized)
-        && !reportClaimEndsInside(normalized, text.slice(start + normalized.length, start + normalized.length + 4))) return true;
+      const before = text.slice(Math.max(0, start - 4), start);
+      const after = text.slice(start + normalized.length, start + normalized.length + 4);
+      if (!reportClaimStartsInside(before, normalized) && !reportClaimEndsInside(normalized, after)
+        && (!requireWordEdges || reportClaimWordEdges(before, normalized, after) === reportClaimWordEdges('', normalized, ''))) return true;
     }
     return false;
   };
@@ -318,9 +320,9 @@ function claimIssueLocation(claim, sections) {
     const hits = [];
     for (const candidate of sections.values()) {
       candidate.paragraflar.forEach((paragraph, index) => {
-        if (containsQuote(paragraph)) hits.push({ bolum: candidate.kimlik, paragraf: index + 1 });
+        if (containsQuote(paragraph, true)) hits.push({ bolum: candidate.kimlik, paragraf: index + 1 });
       });
-      if (containsQuote(candidate.one_cikan_tespit)) hits.push({ bolum: candidate.kimlik, paragraf: HIGHLIGHT_CLAIM_LOCATION });
+      if (containsQuote(candidate.one_cikan_tespit, true)) hits.push({ bolum: candidate.kimlik, paragraf: HIGHLIGHT_CLAIM_LOCATION });
     }
     if (hits.length === 1) return hits[0];
   }

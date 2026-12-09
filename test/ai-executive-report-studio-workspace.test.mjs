@@ -1359,6 +1359,91 @@ test('incelemede aynı paragraftaki kayıtlar, alt başlık ve her tespit alınt
   } finally { view.unmount(); }
 });
 
+test('İncelemede gruplama API’si olmadan örtüşen kayıtların görünümü ve hedefleri korunur', async () => {
+  const { ClaimTextBlock } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+  const metin = 'test cihazı teslimi iki hafta gecikti';
+  const flags = [
+    { kimlik: 'S1', durum: 'acik', alinti: metin },
+    { kimlik: 'S2', durum: 'korundu', alinti: 'test cihazı teslimi iki hafta' },
+    { kimlik: 'S3', durum: 'korundu', alinti: 'teslimi iki hafta gecikti' }
+  ];
+  const groupBy = Object.getOwnPropertyDescriptor(Map, 'groupBy');
+  delete Map.groupBy;
+  try {
+    const view = mountDom(ClaimTextBlock, { runs: [{ metin }], flags });
+    try {
+      assert.ok(view.host.querySelector('.ers-claim-anchor[data-ers-sorun-hedef="S1"]'));
+      assert.deepEqual([...view.host.querySelectorAll('.ers-claim-phrase.is-acik')].map((node) => node.textContent).join(''), metin);
+      assert.ok(view.host.querySelector('.ers-claim-phrase[data-ers-sorun-hedef="S2"]'));
+      assert.ok(view.host.querySelector('.ers-claim-phrase[data-ers-sorun-hedef="S3"]'));
+    } finally { view.unmount(); }
+  } finally {
+    if (groupBy) Object.defineProperty(Map, 'groupBy', groupBy);
+  }
+});
+
+test('Açık yerleşim kararı başka taslağın aynı kısa kimliğine taşınmaz', async () => {
+  const { StudioStructure } = await import('../src/features/ai/reports/executive/StudioStructure.jsx');
+  const { defaultStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
+  const { addCustomStructureSection, setSourceDecision } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
+  const config = (baslik) => setSourceDecision(addCustomStructureSection(defaultStudioConfig(), { baslik }).config, 'Y0', 'ata', ['riskler']);
+  const props = { config: config('Bütçe'), configurationDraftId: 'butce', loadingDraft: true, onChange: () => assert.fail('Geçersiz karar uygulanamaz.') };
+  const view = mountDom(StudioStructure, { ...props, sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }] });
+  try {
+    assert.ok([...view.host.querySelectorAll('button[data-ers-focus$=":asagi"]')].every((node) => node.disabled));
+    click(view.host.querySelector('button[data-ers-focus="riskler:dahil"]'));
+    const panel = view.host.querySelector('.ers-structure-resolve');
+    assert.ok(panel);
+    click([...panel.querySelectorAll('label')].find((node) => node.textContent.includes('Başka bölüme ata')).querySelector('input'));
+    const select = panel.querySelector('select');
+    act(() => {
+      select.value = 'ozel_1';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const apply = button('Uygula ve bölümü kapat', panel);
+    assert.equal(apply.disabled, false);
+    view.render({ ...props, invalidNote: true });
+    assert.match(panel.textContent, /Ek bilgi \(düzeltme bekliyor\)/u);
+    assert.equal(apply.disabled, false, 'Geçici not hatası hedef kimliğini değiştirmez.');
+    view.render({ ...props, config: config('Hizmetler'), configurationDraftId: 'hizmetler', invalidNote: true, loadingDraft: false });
+    assert.equal(select.value, '');
+    assert.equal(apply.disabled, true);
+    assert.ok([...view.host.querySelectorAll('button[data-ers-focus$=":asagi"]')].some((node) => !node.disabled));
+  } finally { view.unmount(); }
+});
+
+test('İşaret kartı uygulama içi hareket tercihini ve salt okunur geçişte odağı korur', async () => {
+  const { ClaimIssueHover } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+  const issue = { kimlik: 'S1', durum: 'acik', bolum: 'riskler', metin: 'Açıklama.' };
+  const hareket = [];
+  function Fixture({ readOnly }) {
+    const scopeRef = React.useRef(null);
+    const controlRef = React.useRef(null);
+    return React.createElement('div', { ref: scopeRef },
+      React.createElement('span', { 'data-ers-sorun-hedef': 'S1' }, 'İşaretli ifade'),
+      React.createElement('button', { type: 'button', onClick: (event) => controlRef.current.reveal('S1', { trigger: event.currentTarget }) }, 'Metinde göster'),
+      React.createElement(ClaimIssueHover, { scopeRef, controlRef, readOnly, saved: true, onKeep: () => {}, issues: [issue] }));
+  }
+  const matchMedia = window.matchMedia;
+  window.matchMedia = () => ({ matches: false });
+  const view = mountDom(Fixture, { readOnly: false });
+  try {
+    view.host.querySelector('[data-ers-sorun-hedef]').scrollIntoView = ({ behavior }) => hareket.push(behavior);
+    click(button('Metinde göster', view.host));
+    await act(async () => { document.body.classList.add('reduce-motion'); });
+    click(button('Metinde göster', view.host));
+    assert.deepEqual(hareket, ['smooth', 'instant']);
+    const card = document.querySelector('.ers-issue-card');
+    act(() => button('İnceledim, kalsın', card).focus());
+    view.render({ readOnly: true });
+    assert.equal(document.activeElement, button('Açıklama kartını kapat', card));
+  } finally {
+    view.unmount();
+    document.body.classList.remove('reduce-motion');
+    window.matchMedia = matchMedia;
+  }
+});
+
 test('İmleç işaretli ifadeden ayrıldığında bekleyen kart açılmaz', async () => {
   const { ClaimIssueHover } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
   function Fixture() {

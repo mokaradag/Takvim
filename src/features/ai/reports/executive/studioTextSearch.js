@@ -22,17 +22,16 @@ function textSearchIndex(text, normalize, parts = [{ text, index: 0 }]) {
   let next = segments.next();
   for (const part of parts) {
     const end = part.index + part.text.length;
-    if (part.normalized !== undefined && part.normalized !== part.text) {
-      haystack += part.normalized;
-      offsets.set(haystack.length, end);
-    }
+    const replaced = part.normalized !== undefined && part.normalized !== part.text;
+    if (replaced) haystack += part.normalized;
     while (!next.done && next.value.index < end) {
       const { segment, index } = next.value;
+      const segmentEnd = index + segment.length;
+      const raw = segment.slice(Math.max(0, part.index - index), end - index);
+      if (!replaced) haystack += part.normalized !== undefined ? raw : normalize(raw);
+      if (segmentEnd > end) break;
+      if (!replaced || segmentEnd === end) offsets.set(haystack.length, segmentEnd);
       next = segments.next();
-      if (part.normalized !== undefined && part.normalized !== part.text) continue;
-      const raw = segment.slice(0, end - index);
-      haystack += part.normalized !== undefined ? raw : normalize(raw);
-      offsets.set(haystack.length, index + raw.length);
     }
   }
   return { haystack, offsets };

@@ -648,7 +648,10 @@ Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
   - Bilinmeyen, silinmiş ya da süresi dolmuş kaynağa eşleme reddedilir.
   - Kaynak sessizce yeniden atanmaz.
 - **Kompozisyon:** yapılı taslakta `4i-kompozisyon-2`; v1 okunmaya devam eder.
-- **Word:** dinamik başlık ve sıra; kaynak notunda yapı cümleleri; içeriksiz `BilginRaporYapisi` özelliği.
+- **Word:** dinamik başlık ve sıra, kaynak notunda yapı cümleleri ve içeriksiz `BilginRaporYapisi` özelliği.
+  Yapılı raporun Word gövdesi onayda ve indirmede aynı dönüşümlerden geçer. Onay, koşullu bloklar çıkarıldıktan
+  ve yinelenen satırlar üretildikten sonra yer işareti bütünlüğünü denetler. Mevcut İçindekiler alanı güncelleme
+  için işaretlenir.
 - **İddia kaydı işaretleme (Stüdyo):**
   - Yalnızca `iddialar` ekindeki tek tek kayıt hataları taslağı düşürmez. Hatalı kayıt doğrulanmış iddia sayılmaz;
     konumu ve sabit Türkçe nedeniyle işaretlenir.

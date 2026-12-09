@@ -52,7 +52,7 @@ import { loadAiModelRegistry } from '../modelRegistryLoader.js';
 import { createToolTurnContext } from '../tools/toolContext.js';
 import { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } from '../tools/toolErrors.js';
 import { readReportNamedTeamOptions, readReportOrganizationOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
-import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES, reportIncludesAppendix, validateStructuredReportLayout } from './reportDocx.js';
+import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES, reportIncludesAppendix, validateExecutiveReportDocxBody, validateStructuredReportLayout } from './reportDocx.js';
 import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPersonScopeOrdinals } from './reportEvidence.js';
 import { ReportSourceError } from './reportSourceErrors.js';
 import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
@@ -669,7 +669,14 @@ function approvalValid(entry, composition = undefined, issues = undefined) {
 const claimMatchingText = normalizeReportClaimQuote;
 
 function claimSectionText(section) {
-  return section?.bloklar.map((block) => claimMatchingText(richTextBlockText(block))) ?? [];
+  let previous = '';
+  return section?.bloklar.map((block) => {
+    const raw = richTextBlockText(block).trim();
+    const text = /\p{Nd}$/u.test(previous) && /^\p{L}/u.test(raw)
+      ? claimMatchingText('0 ' + raw).slice(2) : claimMatchingText(raw);
+    if (text) previous = text;
+    return text;
+  }) ?? [];
 }
 
 const wordCharacter = /[\p{L}\p{M}\p{N}_]/u;
@@ -700,6 +707,19 @@ function numericClaimPrefix(text, offset) {
     break;
   }
   return characters.slice(start).join('');
+}
+
+function locateClaimQuote(text, quote) {
+  let boundaries = claimBoundaries(text, quote);
+  if (!boundaries.edges.size && /^\p{Nd}/u.test(quote)) {
+    const offset = text.indexOf(quote);
+    const prefix = offset > 0 && numericClaimPrefix(text, offset);
+    if (prefix) {
+      quote = prefix + quote;
+      boundaries = claimBoundaries(text, quote);
+    }
+  }
+  return { quote, boundaries };
 }
 
 // Her paragraf sınırı bir boşluğun yerini alabilir veya bir sözcüğün ortasına gelebilir.
@@ -773,12 +793,13 @@ function newClaimMatches(original, current) {
   });
 }
 
-function matchingContextLength(left, right) {
+function matchingContextLength(left, right, { requireSuffixWord = false } = {}) {
   const maximum = Math.min(left.length, right.length);
   let prefix = 0;
   while (prefix < maximum && left[prefix] === right[prefix]) prefix += 1;
   let suffix = 0;
   while (prefix + suffix < maximum && left.at(-suffix - 1) === right.at(-suffix - 1)) suffix += 1;
+  if (requireSuffixWord && !/\s\p{L}/u.test(suffix ? left.slice(-suffix) : '')) return 0;
   return prefix + suffix;
 }
 
@@ -805,19 +826,30 @@ function movedClaimMatches(original, current, needle, options, origin = null) {
     const counts = afterContent.get(key);
     counts.set(content, (counts.get(content) ?? 0) + 1);
   }
-  const added = newClaimMatches(beforeContexts, afterContexts);
+  const contentKey = (match) => ({ ...match, key: JSON.stringify([match.key, match.content]), context: match.key });
+  const beforeByContent = beforeContexts.map(contentKey);
+  const afterByContent = afterContexts.map(contentKey);
+  const pendingBefore = newClaimMatches(afterByContent, beforeByContent)
+    .map((match) => ({ ...match, key: match.context }));
+  const pendingAfter = newClaimMatches(beforeByContent, afterByContent)
+    .map((match) => ({ ...match, key: match.context }));
+  const added = newClaimMatches(pendingBefore, pendingAfter);
   const locations = added.map(({ key, content, start, end }) => {
     const ambiguous = beforeContent.get(key)?.has(content) && afterContent.get(key).get(content) > 1;
     return ambiguous ? { key: content } : { start, end, key: content };
   });
   const quoteStart = origin?.indexOf(needle) ?? -1;
-  if (!locations.length && quoteStart > 0) {
+  if (!locations.length && quoteStart >= 0) {
     const prefix = origin.slice(0, quoteStart);
-    for (const candidate of afterContexts) {
+    for (const candidate of pendingAfter) {
       const { key, start, end, content } = candidate;
       const text = current.slice(start, end + 1).join(' ');
       if (!text.startsWith(prefix)) continue;
-      const affinity = matchingContextLength(origin, text);
+      if (origin === needle) {
+        locations.push({ key: content });
+        continue;
+      }
+      const affinity = matchingContextLength(origin, text, { requireSuffixWord: !prefix });
       const siblings = groupedByContext.get(key) ?? [];
       if (affinity > 0 && siblings.length && siblings.every((match) =>
         matchingContextLength(original.slice(match.start, match.end + 1).join(' '), text) < affinity)) {
@@ -828,15 +860,15 @@ function movedClaimMatches(original, current, needle, options, origin = null) {
   return [...new Map(locations.map((match) => [JSON.stringify(match), match])).values()];
 }
 
-function matchClaimParagraph({ original, current, currentNumbered, paragraphTexts }, index, quote) {
+function matchClaimParagraph({ original, current, currentTypes, paragraphTexts }, index, quote) {
   const text = original[index];
   if (!text) return { changed: false, matches: [] };
   if (original.length === current.length && original.every((value, i) => value === current[i])) {
     return { changed: false, matches: [{ start: index, end: index, key: JSON.stringify([text]) }] };
   }
   const onlyTargetChanged = original.length === current.length && original.every((value, i) => i === index || value === current[i]);
-  const remaining = (needle, options, numberedOnly = false) => {
-    const found = claimBlockMatches(current, needle, options).filter(({ start }) => !numberedOnly || currentNumbered.has(start));
+  const remaining = (needle, options, blockType = null) => {
+    const found = claimBlockMatches(current, needle, options).filter(({ start }) => !blockType || currentTypes[start] === blockType);
     const siblingMatches = claimBlockMatches(original, needle, options).filter(({ start, end }) => index < start || index > end);
     const countsByParagraph = (blocks) => {
       const counts = new Map();
@@ -862,15 +894,9 @@ function matchClaimParagraph({ original, current, currentNumbered, paragraphText
     paragraphTexts.set(index, matches);
   }
   let matches = paragraphTexts.get(index);
-  let boundaries = claimBoundaries(text, quote);
-  if (!boundaries.edges.size && /^\p{Nd}/u.test(quote)) {
-    const offset = text.indexOf(quote);
-    const prefix = offset > 0 && numericClaimPrefix(text, offset);
-    if (prefix) {
-      quote = prefix + quote;
-      boundaries = claimBoundaries(text, quote);
-    }
-  }
+  const located = locateClaimQuote(text, quote);
+  const { boundaries } = located;
+  quote = located.quote;
   const quoteLocated = boundaries.edges.size > 0;
   if (boundaries.edges.size) {
     if (!matches.length) matches = remaining(quote, boundaries);
@@ -880,16 +906,17 @@ function matchClaimParagraph({ original, current, currentNumbered, paragraphText
       if (exactQuote.length) matches = exactQuote;
     }
   }
-  const withoutMarker = stripClaimListMarker(text);
-  if (!matches.length && quoteLocated && withoutMarker !== text) matches = remaining(withoutMarker, { complete: true }, true);
+  const list = plainClaimListItem(text);
+  if (!matches.length && quoteLocated && list) matches = remaining(list.text, { complete: true }, list.type);
   if (!matches.length && !quoteLocated) matches = remaining(text, claimBoundaries(text, text));
   const ambiguousDuplicate = !onlyTargetChanged && original.some((value, i) => i !== index && value === text)
     && claimBlockMatches(current, quote, boundaries).length > 0;
   return { changed: quoteLocated && !matches.length && !ambiguousDuplicate, matches, quote };
 }
 
-function stripClaimListMarker(text) {
-  return text.replace(/^\p{Nd}+\. /u, '');
+function plainClaimListItem(text) {
+  const marker = /^(?:\p{Nd}+\.|•) /u.exec(text);
+  return marker ? { text: text.slice(marker[0].length), type: marker[0][0] === '•' ? 'madde' : 'numara' } : null;
 }
 
 function claimIssueStates(entry, decisionKeys = null) {
@@ -901,7 +928,7 @@ function claimIssueStates(entry, decisionKeys = null) {
     return [section.kimlik, {
       original: claimSectionText(section),
       current: claimSectionText(current),
-      currentNumbered: new Set(current?.bloklar.flatMap(({ tur }, index) => tur === 'numara' ? [index] : [])),
+      currentTypes: current?.bloklar.map(({ tur }) => tur) ?? [],
       paragraphMatches: new Map(),
       paragraphTexts: new Map(),
       movedParagraphs: new Map(),
@@ -918,7 +945,9 @@ function claimIssueStates(entry, decisionKeys = null) {
     let targets = [];
     if (fromHighlight) {
       origin = section.originalHighlight;
-      const boundaries = claimBoundaries(origin, quote);
+      const located = locateClaimQuote(origin, quote);
+      const { boundaries } = located;
+      quote = located.quote;
       const matched = boundaries.edges.size > 0 && claimBlockMatches([section.currentHighlight], quote, boundaries).length > 0;
       changed = boundaries.edges.size > 0 && !matched && origin !== section.currentHighlight;
       if (matched || section.originalHighlight === section.currentHighlight) {
@@ -947,10 +976,10 @@ function claimIssueStates(entry, decisionKeys = null) {
             candidate.movedParagraphs.set(origin, movedClaimMatches(candidate.original, candidate.current, origin, { complete: true }));
           }
           const exact = candidate.movedParagraphs.get(origin);
-          const withoutMarker = stripClaimListMarker(origin);
-          const numbered = withoutMarker === origin ? [] : movedClaimMatches(candidate.original, candidate.current, withoutMarker, { complete: true })
-            .filter(({ start }) => candidate.currentNumbered.has(start));
-          const found = exact.length ? exact : numbered.length ? numbered : boundaries.edges.size
+          const list = plainClaimListItem(origin);
+          const listMatches = list ? movedClaimMatches(candidate.original, candidate.current, list.text, { complete: true })
+            .filter(({ start }) => candidate.currentTypes[start] === list.type) : [];
+          const found = exact.length ? exact : listMatches.length ? listMatches : boundaries.edges.size
             ? movedClaimMatches(candidate.original, candidate.current, quote, boundaries, origin) : [];
           targets.push(...found.map((match) => ({ ...match, bolum })));
         }
@@ -1886,8 +1915,18 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   const presentation = entryPresentation(entry, assets.style);
   requireStructuredStudioLayout(entry, assets, presentation);
   const composition = studioComposition(entry, assets.style, presentation);
-  if (!approvalValid(entry, composition)) {
-    entry.onay = { surum: entry.surum, kanitOzeti: entry.kanitOzeti, kompozisyonOzeti: compositionDigest(composition), an: formatIstanbulTimestamp(deps.now()) };
+  const alreadyApproved = approvalValid(entry, composition);
+  const approvalTime = alreadyApproved ? entry.onay.an : formatIstanbulTimestamp(deps.now());
+  if (entry.plan.yapi) {
+    try {
+      validateExecutiveReportDocxBody(studioWordInput(entry, assets, approvalTime));
+    } catch (error) {
+      if (error.code !== REPORT_DOCX_ERROR_CODES.TEMPLATE) throw error;
+      throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal Word şablonu bu raporla geçerli bir belge oluşturmuyor. Şablonu ve sunum seçeneklerini denetleyin.');
+    }
+  }
+  if (!alreadyApproved) {
+    entry.onay = { surum: entry.surum, kanitOzeti: entry.kanitOzeti, kompozisyonOzeti: compositionDigest(composition), an: approvalTime };
   }
   return statusView(entry, deps.now().getTime());
 }
@@ -1895,6 +1934,40 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
 function safeFileName(entry) {
   const period = `${entry.istek.donem.baslangic}_${entry.istek.donem.bitis}`;
   return `Yonetici_Raporu_${period}.docx`;
+}
+
+function studioWordInput(entry, assets, approvalTime) {
+  const { draft, editedSections } = applyStudioDocument({
+    originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage,
+    sourcePackage: entry.kaynak?.paket ?? null
+  });
+  return {
+    template: assets.template,
+    style: assets.style,
+    evidencePackage: entry.evidencePackage,
+    sourcePackage: entry.kaynak?.paket ?? null,
+    projectLabels: entry.projectLabels,
+    personScopeOrdinal: entry.personScopeOrdinal,
+    headerLogoEnabled: assets.supportsHeaderLogo !== false,
+    plan: entry.plan,
+    draft,
+    kunye: {
+      ...(entry.kunye.baslik ? { baslik: entry.kunye.baslik } : {}),
+      ...(entry.kunye.alt_baslik ? { altBaslik: entry.kunye.altBaslik } : {}),
+      hazirlayan: entry.hazirlayan,
+      ...(entry.birim ? { birim: entry.birim } : {}),
+      kapakNotu: APPROVED_COVER_NOTE,
+      ...(entry.meta.bildirilenModel ? { yazarModeli: entry.meta.bildirilenModel } : {}),
+      hazirlanmaAni: approvalTime
+    },
+    secenekler: {
+      ...docxOptions(entry),
+      onay: 'onaylandi',
+      onayAni: approvalTime,
+      taslakSurumu: entry.surum,
+      duzenlenenBolumler: editedSections
+    }
+  };
 }
 
 /**
@@ -1919,36 +1992,8 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
   if (!approvalValid(entry, studioComposition(entry, assets.style, entryPresentation(entry, assets.style)))) {
     throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   }
-  const { draft, editedSections } = applyStudioDocument({
-    originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage,
-    sourcePackage: entry.kaynak?.paket ?? null
-  });
   const { buffer, ozet } = renderExecutiveReportDocx({
-    template: assets.template,
-    style: assets.style,
-    evidencePackage: entry.evidencePackage,
-    sourcePackage: entry.kaynak?.paket ?? null,
-    projectLabels: entry.projectLabels,
-    personScopeOrdinal: entry.personScopeOrdinal,
-    headerLogoEnabled: assets.supportsHeaderLogo !== false,
-    plan: entry.plan,
-    draft,
-    kunye: {
-      ...(entry.kunye.baslik ? { baslik: entry.kunye.baslik } : {}),
-      ...(entry.kunye.alt_baslik ? { altBaslik: entry.kunye.alt_baslik } : {}),
-      hazirlayan: entry.hazirlayan,
-      ...(entry.birim ? { birim: entry.birim } : {}),
-      kapakNotu: APPROVED_COVER_NOTE,
-      ...(entry.meta.bildirilenModel ? { yazarModeli: entry.meta.bildirilenModel } : {}),
-      hazirlanmaAni: entry.onay.an
-    },
-    secenekler: {
-      ...docxOptions(entry),
-      onay: 'onaylandi',
-      onayAni: entry.onay.an,
-      taslakSurumu: entry.surum,
-      duzenlenenBolumler: editedSections
-    },
+    ...studioWordInput(entry, assets, entry.onay.an),
     logolar: { koyuZemin: logos.koyuZemin, acikZemin: logos.acikZemin }
   });
   return { buffer, dosyaAdi: safeFileName(entry), ozet };

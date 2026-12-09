@@ -1886,8 +1886,10 @@ function isStandalonePageBreak(block) {
   if (!/^<w:p[\s>]/u.test(block)) return false;
   const children = wordChildren(block);
   if (!children.every(({ name }) => name === 'w:pPr' || name === 'w:r')) return false;
+  const properties = children.find(({ name }) => name === 'w:pPr');
+  if (properties && wordChildren(elementXml(block, properties)).some(({ name }) => name === 'w:sectPr')) return false;
   const contents = children.filter(({ name }) => name === 'w:r').flatMap((run) => wordChildren(elementXml(block, run)));
-  const visible = contents.filter(({ name }) => name !== 'w:rPr');
+  const visible = contents.filter(({ name }) => name !== 'w:rPr' && name !== 'w:lastRenderedPageBreak');
   return visible.length > 0 && visible.every(({ name, attributes }) => name === 'w:br' && attributes['w:type'] === 'page');
 }
 
@@ -1903,6 +1905,48 @@ function templateBookmarkPositions(xml) {
   });
   parser.write(xml).close();
   return bookmarks;
+}
+
+/** Başlık veya sıra değişince Word’ün İçindekiler alanını yeniden hesaplamasını ister. */
+function markContentsForRefresh(xml) {
+  if (!/\bTOC\b/u.test(xml)) return xml;
+  const { parser } = templateParser('icindekiler');
+  const fields = [];
+  const positions = [];
+  let readingInstruction = false;
+  const contents = (instruction) => /^\s*TOC(?:\s|$)/iu.test(instruction);
+  parser.on('opentag', ({ uri, local, attributes }) => {
+    if (uri !== WORD_NS) return;
+    const attribute = (name) => Object.values(attributes).find(({ uri: ns, local: key }) => ns === WORD_NS && key === name)?.value;
+    if (local === 'fldSimple' && contents(attribute('instr') ?? '')) positions.push(parser.position);
+    if (local === 'fldChar') {
+      const type = attribute('fldCharType');
+      if (type === 'begin') fields.push({ position: parser.position, instruction: '', reading: true });
+      if (type === 'separate' && fields.length) fields.at(-1).reading = false;
+      if (type === 'end' && fields.length) {
+        const field = fields.pop();
+        if (contents(field.instruction)) positions.push(field.position);
+      }
+    }
+    if (local === 'instrText') readingInstruction = true;
+  });
+  parser.on('text', (value) => {
+    const field = fields.at(-1);
+    if (readingInstruction && field?.reading) field.instruction += value;
+  });
+  parser.on('closetag', ({ uri, local }) => {
+    if (uri === WORD_NS && local === 'instrText') readingInstruction = false;
+  });
+  parser.write(xml).close();
+  for (const end of positions.sort((a, b) => b - a)) {
+    const start = xml.lastIndexOf('<', end - 1);
+    const tag = xml.slice(start, end);
+    const marked = /\sw:dirty=/u.test(tag)
+      ? tag.replace(/w:dirty=(?:"[^"]*"|'[^']*')/u, 'w:dirty="true"')
+      : tag.replace(/\s*\/?>$/u, (close) => ' w:dirty="true"' + close);
+    xml = xml.slice(0, start) + marked + xml.slice(end);
+  }
+  return xml;
 }
 
 function structuredTemplateLayout(groups, grouped, xml, bodyStart) {
@@ -2035,7 +2079,16 @@ export function validateExecutiveReportTemplate(template, style) {
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header), templateLayout };
 }
 
-export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true, sourcePackage = null }) {
+export function renderExecutiveReportDocx(input) {
+  return renderReportDocx(input);
+}
+
+/** Onayda aynı belge gövdesini üretir ve denetler; arşiv ve ek çizelge dosyaları indirmede yazılır. */
+export function validateExecutiveReportDocxBody(input) {
+  renderReportDocx(input, true);
+}
+
+function renderReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true, sourcePackage = null }, validateBodyOnly = false) {
   requireStyle(style);
   if (!Buffer.isBuffer(template)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon');
   const contract = validateEvidencePackageContract(evidencePackage);
@@ -2241,9 +2294,11 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           ]);
           const relId = addRelationship(outputRels, 'rIdSekil1', REL_CHART, chart.slice('word/'.length));
           out.push(replaceRun(block, name, chartRun(drawingId(3), relId, descr)));
-          extraParts.push([chart, Buffer.from(chartXml(data, style))],
-            [chartRels, Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: workbook.replace('word/', '../') }]))],
-            [workbook, chartWorkbook(data)]);
+          if (!validateBodyOnly) {
+            extraParts.push([chart, Buffer.from(chartXml(data, style))],
+              [chartRels, Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: workbook.replace('word/', '../') }]))],
+              [workbook, chartWorkbook(data)]);
+          }
           ensureContentType(types.overrides, `/${chart}`, CHART_CONTENT_TYPE);
           const workbookKey = `/${workbook}`;
           if (types.overrides.has(workbookKey.toLowerCase())) {
@@ -2295,8 +2350,10 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     }
   }
   if (!coverApplied) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
-  const finalDocument = documentXml.slice(0, bodyStart) + out.join('') + documentXml.slice(bodyEnd);
+  let finalDocument = documentXml.slice(0, bodyStart) + out.join('') + documentXml.slice(bodyEnd);
   if (plan.yapi) validateBookmarkOrder(templateBookmarkPositions(finalDocument).map(({ value }) => value));
+  if (validateBodyOnly) return;
+  if (plan.yapi) finalDocument = markContentsForRefresh(finalDocument);
 
   // ---- üst bilgi
   let header = readTemplateHeader(textPart);

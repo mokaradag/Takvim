@@ -678,6 +678,56 @@ test('Mevcut bir alıntının çevresi değiştiğinde, yalnız taşınan ifade 
   });
 });
 
+test('Başta taşınan alıntının yeni konumu önceden var olan alıntıya karışmaz', async () => {
+  const alinti = 'Tedarik gecikti.';
+  const eski = alinti + ' Depo kapalıydı.';
+  const tasinan = alinti + ' Bu nedenle saha planı haftaya alındı.';
+  const gateway = flawedGateway((draft) => {
+    const [lead, other] = draft.bolumler;
+    lead.paragraflar[1].metin = alinti + ' Saha planı haftaya alındı.';
+    other.paragraflar[0].metin = eski;
+    draft.iddialar[2] = { ...draft.iddialar[2], bolum: lead.kimlik, paragraf: 2, alinti, sinif: 'gecersiz' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    let surum = view.surum;
+    for (const [paragraflar, durum, hedef] of [
+      [[eski], 'duzenlendi', null],
+      [[tasinan], 'acik', [1]],
+      [[tasinan, eski], 'acik', [1]],
+      [[eski, tasinan], 'acik', [2]]
+    ]) {
+      const belge = edited(view, ({ bolumler: [lead, other] }) => {
+        lead.bloklar[1].parcalar = [{ metin: 'Tedarik süresi yeniden planlandı.' }];
+        other.bloklar = paragraflar.map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] }));
+      });
+      const result = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge } });
+      surum = result.surum;
+      const issue = result.sorunluIddialar.find(({ kimlik }) => kimlik === 'S2');
+      assert.equal(issue.durum, durum);
+      assert.deepEqual(issue.guncelParagraflar, hedef);
+    }
+  });
+});
+
+test('Öne çıkan tespitte alıntının sayısal öneki korunur ve nicelik değişince yeniden değerlendirilir', async () => {
+  const gateway = flawedGateway((draft) => {
+    const [lead] = draft.bolumler;
+    lead.one_cikan_tespit.metin = 'Oran %12 artış gösterdi.';
+    draft.iddialar[3] = { ...draft.iddialar[3], alinti: '12 artış' };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps);
+    let surum = view.surum;
+    for (const [metin, durum] of [['Oran % 12 artış gösterdi.', 'acik'], ['Oran %12 artış kaydetti.', 'acik'], ['Oran %11 artış gösterdi.', 'duzenlendi']]) {
+      const belge = edited(view, ({ bolumler: [lead] }) => { lead.one_cikan_tespit = metin; });
+      const result = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge } });
+      surum = result.surum;
+      assert.equal(issueStates(result).S3, durum);
+    }
+  });
+});
+
 test('Alıntı, aynı ifadeyi zaten içeren komşu paragrafa eklenirse işaret açık kalır', async () => {
   const alinti = 'Bütçe onaylandı.';
   const gateway = flawedGateway((draft) => {
@@ -1054,14 +1104,14 @@ test('işaret-B12 düzenleyici: aynı metinli bloklarda kaydın paragrafı esas 
   }
 });
 
-test('İlk işaret konumu sigma biçimine dayanıklıdır ve başka sayının parçasından çıkarılmaz', () => {
+test('Bilinmeyen bölüm yalnız tam sözcükten çıkarılır ve sigma biçimi konumu değiştirmez', () => {
   const ctx = setup();
   const draft = draftObject(ctx.writerPlan);
-  draft.bolumler[0].paragraflar[1].metin = 'ΑΣΒ projesinde 110 iş tamamlandı.';
+  draft.bolumler[0].paragraflar[1].metin = 'ΑΣ projesinde 110 iş planlanıyor.';
   const claim = { ...draft.iddialar[0], bolum: 'olmayan_bolum', sinif: 'gecersiz' };
-  draft.iddialar.push({ ...claim, alinti: 'ΑΣ' }, { ...claim, alinti: '10 iş' });
+  draft.iddialar.push({ ...claim, alinti: 'ΑΣ' }, { ...claim, alinti: '10 iş' }, { ...claim, alinti: 'plan' });
   const { flagged } = parseFlagged(JSON.stringify(draft), { plan: ctx.writerPlan, evidencePackage: ctx.pkg });
-  assert.deepEqual(flagged.map(({ bolum, paragraf }) => [bolum, paragraf]), [[ctx.first, 2], [null, null]]);
+  assert.deepEqual(flagged.map(({ bolum, paragraf }) => [bolum, paragraf]), [[ctx.first, 2], [null, null], [null, null]]);
 });
 
 test('Kanıt kimliğinin biçim hatası ile bilinmeyen kimlik ayrı açıklanır', () => {
@@ -1079,12 +1129,16 @@ test('İddia işareti biçimsel eşdeğerlikte açık kalır, sayı ya da sözc�
     { metin: 'J\u030Cira takvimi onaylandı.', alinti: 'J\u030Cira takvimi', esit: [['paragraf', 'ǰira takvimi onaylandı.']], farkli: 'Tedarik takvimi onaylandı.' },
     { metin: 'Bütçe açıklaması hazırlandı.', alinti: 'açıklaması', esit: [['numara', 'Bütçe açıkla'], ['paragraf', ''], ['numara', 'ması hazırlandı.']], farkli: 'Bütçe incelemesi hazırlandı.' },
     { metin: '1. Hazırlık tamamlandı.', alinti: '1. Hazırlık tamamlandı.', esit: [['numara', 'Hazırlık tamamlandı.']], farkli: '1. Hazırlık sürüyor.' },
+    { metin: '• Bakım tamamlandı.', alinti: '• Bakım tamamlandı.', esit: [['madde', 'Bakım tamamlandı.']], farkli: '• Bakım sürüyor.' },
+    { metin: 'Ekip 12 KAYIT oluşturdu.', alinti: '12 KAYIT', esit: [['paragraf', 'Ekip 12 kayıt oluşturdu.']], farkli: 'Ekip 13 kayıt oluşturdu.' },
+    { metin: 'Toplam 1.234 görev tamamlandı.', alinti: '1.234 görev', esit: [['paragraf', 'Toplam 1234 görev tamamlandı.']], farkli: 'Toplam 1235 görev tamamlandı.' },
+    { metin: 'Toplam 1 234 görev tamamlandı.', alinti: '1 234 görev', esit: [['paragraf', 'Toplam 1'], ['paragraf', '234 görev tamamlandı.']], farkli: 'Toplam 1235 görev tamamlandı.' },
     { metin: 'Programda 6 ay öngörüldü.', alinti: '6 ay', farkli: 'Programda 6 ayrı aşama öngörüldü.' },
     { metin: 'Programda 6 saat öngörüldü.', alinti: '6 saat', farkli: 'Programda 1,6 saat öngörüldü.' },
     { metin: 'Bu dönemde 200 kayıt işlendi.', alinti: '200 kayıt', farkli: 'Bu dönemde 1\u202f200 kayıt işlendi.' },
     { metin: 'Fark 6 milyon TL olarak kaydedildi.', alinti: '6 milyon TL', farkli: 'Fark −6 milyon TL olarak kaydedildi.' },
     { metin: 'Toplam tüketim 50 kWh olarak kaydedildi.', alinti: '50 kWh', farkli: 'Alan başına tüketim 50 kWh/m² olarak kaydedildi.' },
-    { metin: 'Aktarım hızı 100 MB/s olarak kaydedildi.', alinti: '100 MB/s', farkli: 'Aktarım hızı 100 Mb/s olarak kaydedildi.' },
+    { metin: 'Aktarım hızı 100 MB/s olarak kaydedildi.', alinti: '100 MB/s', esit: [['paragraf', 'Aktarım hızı 100'], ['paragraf', 'MB/s olarak kaydedildi.']], farkli: 'Aktarım hızı 100 Mb/s olarak kaydedildi.' },
     { metin: 'İşlem başına gider 2,5 TL olarak kaydedildi.', alinti: '2,5 TL', esit: [['paragraf', 'İşlem başına gider 2,50 TL olarak kaydedildi.']], farkli: 'İşlem başına gider 2,55 TL olarak kaydedildi.' },
     { metin: 'Bakım için 2 saat ayrıldı.', alinti: '2 saat', farkli: 'Bakım için 1/2 saat ayrıldı.' },
     { metin: 'Kayda 1\u00a0200 iş eklendi.', alinti: '1\u00a0200 iş', esit: [['paragraf', 'Kayda 1 200 iş eklendi.']], farkli: 'Kayda 1 300 iş eklendi.' },
@@ -1122,6 +1176,8 @@ test('İddia işareti biçimsel eşdeğerlikte açık kalır, sayı ya da sözc�
   assert.equal(claimPhraseRange('110 iş tamamlandı.', '10 iş'), null);
   assert.deepEqual(claimPhraseRange('Ankara’da işlem ve iş tamamlandı.', "Ankara'da"), { from: 0, to: 9 });
   assert.deepEqual(claimPhraseRange('Bir işlem ve iş tamamlandı.', 'iş'), { from: 13, to: 15 });
+  assert.deepEqual(claimPhraseRange('En az 2️⃣ iş kaldı.', '2️⃣ iş'), { from: 6, to: 12 });
+  assert.equal(claimPhraseRange('En az 2️⃣ iş kaldı.', '2 iş'), null);
   assert.deepEqual(findTextMatches('110 iş tamamlandı.', '10 iş'), [{ from: 1, to: 6 }]);
 });
 

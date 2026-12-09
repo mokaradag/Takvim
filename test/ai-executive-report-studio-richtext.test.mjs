@@ -94,6 +94,28 @@ test('Boş canlı blok paragraf sırasını değiştirmez ve değişmeyen işare
   });
 });
 
+test('Numaralı liste ayırıcısı iki işaret örneğinin konumunu ve numaralandırmayı korur', async () => {
+  const metin = 'Bakım tamamlandı.';
+  const numara = { tur: 'numara', parcalar: [{ metin }] };
+  const bloklar = [numara, { tur: 'paragraf', parcalar: [] }, numara, { tur: 'paragraf', parcalar: [{ metin }] }];
+  await withSectionEditor(bloklar, (editor) => {
+    const flags = [0, 1].map((sira) => ({
+      kimlik: 'S2', metin, paragraf: 1 + sira * 2, tekrarSayisi: 3, tekrarSirasi: sira, durum: 'acik'
+    }));
+    setFlaggedBlocks(editor, flags);
+    const isaretler = () => [...editor.dom.querySelectorAll('p')].map((node) => node.dataset.ersSorunHedef ?? null);
+    assert.deepEqual(isaretler(), ['S2', null, 'S2', null]);
+    assert.deepEqual(blocksFromDoc(editor.state.doc), bloklar);
+    const ikinciListe = editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize;
+    editor.dispatch(editor.state.tr.insertText('Y', ikinciListe + 3, ikinciListe + 4));
+    assert.deepEqual(isaretler(), ['S2', null, null, null]);
+    assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+    assert.deepEqual(isaretler(), ['S2', null, 'S2', null]);
+    assert.equal(editorCommands.redo(editor.state, editor.dispatch), true);
+    assert.deepEqual(isaretler(), ['S2', null, null, null]);
+  });
+});
+
 test('zengin metin: geçerli belge kanonik biçime çevrilir; boş parçalar düşer, aynı biçimli parçalar birleşir', () => {
   const result = validateRichTextDocument(doc([
     section('yonetici_degerlendirmesi', [

@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom';
 import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
 import { richTextBlockText, wordDiff } from '../../../../domain/ai/report/reportRichText.js';
+import { useReducedMotion } from '../../../../hooks/useReducedMotion.js';
 import { appZoom } from '../../../../lib/zoom.js';
 import { claimFlagLayout, claimFlagsByBlock } from './studioTextSearch.js';
 import { formatApprovalTime } from './studioModel.js';
@@ -230,14 +231,23 @@ function IssueCardGuide({ issue }) {
 export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEvidence = null, onClose, cardId, style, arrow, above, cardRef, onPointerEnter, onPointerLeave, onKeyDown }) {
   const kept = issue.durum === 'korundu';
   const titleId = `${cardId}-baslik`;
+  const closeRef = useRef(null);
+  const focused = useRef(null);
+  useLayoutEffect(() => {
+    if (focused.current && !focused.current.isConnected && document.activeElement === document.body) {
+      closeRef.current?.focus({ preventScroll: true });
+    }
+  }, [readOnly, issue.durum]);
   return <div ref={cardRef} id={cardId} className={`rich-tip ers-issue-card is-${issue.durum}${above ? ' is-above' : ''}`} role="dialog" aria-modal="false"
-    aria-labelledby={titleId} tabIndex={-1} style={style} onKeyDown={onKeyDown} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+    aria-labelledby={titleId} tabIndex={-1} style={style} onKeyDown={onKeyDown} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}
+    onFocus={(event) => { focused.current = event.target; }}
+    onBlur={(event) => { if (event.target.isConnected) focused.current = null; }}>
     <span className="ers-issue-card-arrow" style={{ left: arrow }} aria-hidden="true" />
     <div className="rich-tip-head">
       <span className="rich-tip-icon">{kept ? <Icons.Check size={14} aria-hidden="true" /> : <Icons.Alert size={14} aria-hidden="true" />}</span>
       <span className="rich-tip-title" id={titleId}>{kept ? 'İncelendi, korundu' : 'Dayanağı doğrulanamayan ifade'}</span>
       <span className="ers-issue-card-count">İşaret {issueNumber(issue)}{total > 1 ? ` / ${total}` : ''}</span>
-      <button type="button" className="icon-btn ers-issue-card-close" aria-label="Açıklama kartını kapat" onClick={onClose}><Icons.Close size={14} aria-hidden="true" /></button>
+      <button ref={closeRef} type="button" className="icon-btn ers-issue-card-close" aria-label="Açıklama kartını kapat" onClick={onClose}><Icons.Close size={14} aria-hidden="true" /></button>
     </div>
     <div className="rich-tip-body">
       <p className="ers-issue-card-reason">{issue.metin}</p>
@@ -263,6 +273,7 @@ export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEviden
  * Klavye ile aynı bilgi ve kararlar bölüm başındaki işaret listesinden de verilebilir.
  */
 export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readOnly, saved, onKeep, onEvidence = null, controlRef = null, idPrefix = 'ers-issue-card' }) {
+  const reducedMotion = useReducedMotion();
   const [state, setState] = useState(null);
   const [placement, setPlacement] = useState(null);
   const cardRef = useRef(null);
@@ -317,13 +328,13 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
         const anchor = findAnchor(id);
         if (!anchor) return false;
         dismissed.current = null;
-        anchor.scrollIntoView?.({ block: 'center', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+        anchor.scrollIntoView?.({ block: 'center', behavior: reducedMotion ? 'instant' : 'smooth' });
         show(id, 'liste', 0, trigger, anchor);
         return true;
       }
     };
     return () => { controlRef.current = null; };
-  }, [controlRef, findAnchor, show]);
+  }, [controlRef, findAnchor, reducedMotion, show]);
 
   useEffect(() => {
     const scope = scopeRef.current;
@@ -508,17 +519,33 @@ function flaggedRuns(runs, ranges) {
   for (let position = 1; position < cuts.length; position += 1) {
     const from = cuts[position - 1];
     const to = cuts[position];
-    const range = ranked.find((item) => item.from <= from && item.to >= to);
+    let range;
+    let durum;
+    for (const item of ranked) {
+      if (item.from > from || item.to < to) continue;
+      range ??= item;
+      durum ??= item.flag.durum;
+      if (item.flag.durum === 'acik') {
+        durum = 'acik';
+        break;
+      }
+    }
     if (range) marked.add(range.flag.kimlik);
-    parts.push({ from, to, range });
+    parts.push({ from, to, range, durum });
   }
-  const anchors = Map.groupBy(ranked.filter(({ flag }) => !marked.has(flag.kimlik)), ({ from }) => from);
-  return parts.map(({ from, to, range }) => {
+  const anchors = new Map();
+  for (const { flag, from } of ranked) {
+    if (marked.has(flag.kimlik)) continue;
+    const group = anchors.get(from) ?? [];
+    group.push(flag);
+    anchors.set(from, group);
+  }
+  return parts.map(({ from, to, range, durum }) => {
     const content = <Runs runs={sliceRuns(runs, from, to)} />;
     return <React.Fragment key={from}>
-      {anchors.get(from)?.map(({ flag }) => <span key={flag.kimlik} className="ers-claim-anchor" aria-hidden="true"
+      {anchors.get(from)?.map((flag) => <span key={flag.kimlik} className="ers-claim-anchor" aria-hidden="true"
         data-ers-sorun-hedef={flag.kimlik} />)}
-      {range ? <span className={`ers-claim-phrase is-${range.flag.durum}`}
+      {range ? <span className={`ers-claim-phrase is-${durum}`}
         data-ers-sorun-aralik={`${range.from}:${range.to}`} {...flagTarget(range.flag)}>{content}</span> : content}
     </React.Fragment>;
   });

@@ -30,6 +30,10 @@
   padding: 6px 0 40px;
   color: var(--ers-ink);
 }
+.theme-light :is(.ers-root, .ers-issue-card) {
+  --ers-success: #157a4b;
+  --ers-warning: #9a5a00;
+}
 .theme-light .ers-root {
   --ers-accent: var(--ers-navy);
   --ers-accent-strong: #00256a;
@@ -41,11 +45,13 @@
   --ers-paper-line: #e3e6ee;
   --ers-heading: var(--ers-navy);
   --ers-teal-ink: var(--ers-teal);
-  --ers-success: #157a4b;
   --ers-success-on-fill: #fff;
-  --ers-warning: #9a5a00;
   --ers-danger: #b3261e;
   --ers-shadow: 0 1px 2px rgb(16 20 34 / 0.06), 0 12px 32px -18px rgb(16 20 34 / 0.28);
+}
+.theme-dark :is(.ers-root, .ers-issue-card) {
+  --ers-success: #4cc38a;
+  --ers-warning: #f0b45a;
 }
 .theme-dark .ers-root {
   --ers-orange-ink: #ff8a5c;
@@ -59,9 +65,7 @@
   --ers-paper-line: oklch(29% 0.01 270);
   --ers-heading: #b8ccff;
   --ers-teal-ink: #5fd3d8;
-  --ers-success: #4cc38a;
   --ers-success-on-fill: #101e17;
-  --ers-warning: #f0b45a;
   --ers-danger: #ff8a80;
   --ers-shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 18px 40px -22px rgb(0 0 0 / 0.75);
 }
@@ -1005,10 +1009,8 @@ li > .ers-claim-flag::before { left: -30px; }
 .ers-highlight.has-claim-flag.is-acik .ers-highlight-label { color: var(--ers-warning); }
 .ers-approval-checks .is-blocking { color: var(--ers-warning); font-weight: 600; }
 
-/* Açıklama kartı (belge gövdesine taşınır; Stüdyo renkleri burada yeniden tanımlanır) */
+/* Açıklama kartı belge gövdesine taşınır ve ortak Stüdyo renklerini kullanır. */
 .ers-issue-card {
-  --ers-warning: #9a5a00;
-  --ers-success: #157a4b;
   --tip-accent: var(--ers-warning);
   pointer-events: auto;
   width: min(360px, calc(var(--app-viewport-w, 100vw) - 16px));
@@ -1020,7 +1022,6 @@ li > .ers-claim-flag::before { left: -30px; }
   overflow: visible;
   font-family: var(--font-sans);
 }
-.theme-dark .ers-issue-card { --ers-warning: #f0b45a; --ers-success: #4cc38a; }
 .ers-issue-card.is-korundu { --tip-accent: var(--ers-success); }
 .ers-issue-card::before { border-radius: var(--r-md) var(--r-md) 0 0; }
 .ers-issue-card .rich-tip-head { flex: none; border-radius: var(--r-md) var(--r-md) 0 0; }

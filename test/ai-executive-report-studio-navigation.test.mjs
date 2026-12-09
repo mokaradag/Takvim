@@ -23,7 +23,7 @@ const { resetSourceStoreForTests } = await import('../src/server/ai/report/repor
 const { defaultStudioConfig, validateStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
 const { REPORT_CANONICAL_NARRATIVE_SECTIONS } = await import('../src/domain/ai/report/reportStructure.js');
 const { sameStudioConfig } = await import('../src/features/ai/reports/executive/studioModel.js');
-const { addCustomStructureSection, setSourceDecision, setStructureApproach, setStructureMode, sourceDecision, toggleOptionalSection } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
+const { addCustomStructureSection, renameStructureSection, setSourceDecision, setStructureApproach, setStructureMode, sourceDecision, toggleOptionalSection } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 
 const REPORT_CONFIG = { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
 const panelProps = (node) => node?.props?.panelProps ?? node?.props ?? {};
@@ -233,6 +233,43 @@ function studioClient(t, owner, fetcher) {
   };
 }
 
+test('Taslak yerine yeni rapor seçilince yerel hedefin ve başlığın taslak bağı korunur', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const makeDraft = async (baslik) => {
+      const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+      return { ...draft, yapilandirma: addCustomStructureSection(draft.yapilandirma, { baslik }).config };
+    };
+    const older = await makeDraft('Hizmetler');
+    const newer = await makeDraft('Bütçe');
+    let error;
+    const studio = studioClient(t, 'taslak-kimligi-ve-yerel-hedef', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [newer, older].map(({ kimlik }) => ({ kimlik })) });
+      if (url.endsWith(newer.kimlik)) return error ? failureResponse(error, error === 'STUDIO_DRAFT_NOT_FOUND' ? 404 : 503) : Response.json({ taslak: newer });
+      return Response.json({ taslak: older });
+    });
+    await setImmediate();
+    studio.select('yapilandir');
+    const form = studio.get('onGenerate');
+    await form.onChange(setSourceDecision(renameStructureSection(form.config, 'ozel_1', 'Bütçe İzleme'), 'Y0', 'ata', ['ozel_1']));
+    error = 'DATABASE_UNAVAILABLE';
+    studio.remount();
+    await setImmediate();
+    const fresh = studio.find((node) => node.props?.children === 'Kayıtlı kararlar olmadan yeni rapor');
+    assert.ok(fresh);
+    fresh.props.onClick();
+    error = 'STUDIO_DRAFT_NOT_FOUND';
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      studio.remount();
+      await setImmediate();
+      const { config } = studio.get('onGenerate');
+      assert.equal(config.yapi.bolumler.find(({ kimlik }) => kimlik === 'ozel_1').baslik, 'Hizmetler');
+      assert.deepEqual(sourceDecision(config, 'Y0'), { karar: 'ata', bolumler: [] });
+    }
+  });
+});
+
 const failureResponse = (code, status, details) => Response.json({ error: { code, message: code, details } }, { status });
 const TEST_SOURCE_SESSION = 'K7b2C3d4E5f6G7h8I9j0K1l2';
 const OTHER_SOURCE_SESSION = 'A7b2C3d4E5f6G7h8I9j0K1l2';
@@ -319,9 +356,12 @@ test('Geciken taslak, hazır ayarın yeniden açtığı Riskler bölümünü kap
     const form = studio.get('onGenerate');
     await form.onChange(toggleOptionalSection(form.config, 'riskler', false));
     await studio.get('onGenerate').onPreset('risk_oncelik');
+    const afterPreset = studio.get('onGenerate');
+    await afterPreset.onChange(setStructureApproach(afterPreset.config, 'faaliyet'));
     delayed.resolve();
     await setImmediate();
     assert.ok(!studio.get('onGenerate').config.yazim.kapali_bolumler.includes('riskler'));
+    assert.equal(studio.get('onGenerate').config.yapi.yaklasim, 'faaliyet');
   });
 });
 
@@ -467,6 +507,12 @@ for (const [title, editScope, editPlacement] of [
         assert.equal(sent, undefined, 'Yerleşim onaylanmadan üretim başlamamalı.');
         const confirmation = studio.find((node) => node.props?.action?.label === 'Yeni kapsam için yerleşimi onayla');
         confirmation.props.action.onClick();
+        if (editScope && !editPlacement) {
+          studio.remount();
+          await setImmediate();
+          selectSourceSession(studio.get('onGenerate'), ['Y1', 'Y2']);
+          assert.equal(studio.get('onGenerate').placementScopePending, false, 'Aynı kapsam ve kaynak kararı yeniden onay istemez.');
+        }
       }
       await studio.get('onGenerate').onGenerate();
       assert.deepEqual(sent.yapilandirma.istek.kapsam, editScope ? selectedScope : editPlacement ? defaultScope : savedScope);

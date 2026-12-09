@@ -250,7 +250,7 @@ function flagPlugin() {
     const blocks = blocksFromDoc(doc, (_node, block, offset) => offsets.set(block, offset));
     const texts = blocks.map((block) => block.parcalar.map(({ metin }) => metin).join('').normalize('NFC'));
     for (const [index, group] of claimFlagsByBlock(texts, duplicates)) {
-      for (const flag of group) positions.set(flag.kimlik, offsets.get(blocks[index]) + 1);
+      for (const flag of group) positions.set(flag, offsets.get(blocks[index]));
     }
     return positions;
   };
@@ -266,9 +266,9 @@ function flagPlugin() {
         }
         if (!tr.docChanged || !state.positions.size) return state;
         const positions = new Map();
-        for (const [id, position] of state.positions) {
+        for (const [flag, position] of state.positions) {
           const mapped = tr.mapping.mapResult(position, 1);
-          if (!mapped.deleted) positions.set(id, mapped.pos);
+          if (!mapped.deleted) positions.set(flag, mapped.pos);
         }
         return { flags: state.flags, positions };
       }
@@ -281,9 +281,13 @@ function flagPlugin() {
         const blocks = blocksFromDoc(state.doc, (node, block, offset) => { nodes.set(block, { node, offset }); });
         const texts = blocks.map((block) => block.parcalar.map((run) => run.metin).join('').normalize('NFC'));
         const groups = claimFlagsByBlock(texts, flags.filter(({ tekrarSayisi }) => !(tekrarSayisi > 1)));
-        const indexByPosition = new Map(blocks.map((block, index) => [nodes.get(block).offset + 1, index]));
-        for (const flag of flags) {
-          const index = indexByPosition.get(positions.get(flag.kimlik));
+        const indexByPosition = new Map();
+        blocks.forEach((block, index) => {
+          const live = nodes.get(block);
+          if (live) indexByPosition.set(live.offset, index);
+        });
+        for (const [flag, position] of positions) {
+          const index = indexByPosition.get(position);
           if (index === undefined || texts[index] !== flag.metin) continue;
           groups.set(index, [...(groups.get(index) ?? []), flag]);
         }

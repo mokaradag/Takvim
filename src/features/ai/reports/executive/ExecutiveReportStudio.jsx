@@ -2,7 +2,7 @@
 import '../../../../app/styles/executive-report.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
-import { applyStudioPreset, defaultStudioConfig, reportApprovalNote, STUDIO_PRESETS } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { applyStudioPreset, defaultStudioConfig, reportApprovalNote, STUDIO_PRESETS, studioPresetKeepsClosedSections } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { REPORT_CUSTOM_SECTION_ID } from '../../../../domain/ai/report/reportStructure.js';
 import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { RichTextError, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
@@ -194,6 +194,18 @@ function placementDecisionKey(scope, source, session) {
   return JSON.stringify([placementScopeKey(scope), source, session ?? null]);
 }
 
+function placementMappingKey({ kaynak, karar, bolumler }) {
+  return JSON.stringify([kaynak, karar, [...(bolumler ?? [])].sort()]);
+}
+
+function placementConfirmationKey(config, session, draftId) {
+  const mappings = structureInput(config).kaynak_esleme ?? [];
+  const targets = new Set(mappings.flatMap(({ bolumler }) => bolumler ?? []).filter((id) => REPORT_CUSTOM_SECTION_ID.test(id)));
+  const custom = structureSections(config).filter(({ kimlik }) => targets.has(kimlik))
+    .map(({ kimlik, baslik, rol, amac }) => JSON.stringify([kimlik, baslik, rol, amac])).sort();
+  return JSON.stringify([placementScopeKey(config.istek.kapsam), session, mappings.map(placementMappingKey).sort(), custom.length ? draftId : null, custom]);
+}
+
 function draftPlacementSession(draft) {
   return draft?.yerlesimOturumu ?? draft?.kaynaklar?.oturum ?? null;
 }
@@ -222,8 +234,9 @@ function applyConfigChanges(config, changes) {
 }
 
 function rememberPlacement(owner, config, session, decided, structureEdits, changes, scopePending, draftId) {
+  const confirmed = rememberedPlacement?.owner === owner ? rememberedPlacement.confirmed : null;
   rememberedPlacement = { owner, session, decided, structureEdits, changes, scopePending, scope: config.istek.kapsam,
-    yapi: config.yapi, closed: config.yazim.kapali_bolumler, draftId };
+    yapi: config.yapi, closed: config.yazim.kapali_bolumler, draftId, confirmed };
 }
 
 export default function ExecutiveReportStudio({ active = true, onEditorChromeChange }) {
@@ -620,10 +633,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const editedSession = configEdited.current ? previousSession : null;
     const savedSession = draftPlacementSession(incoming);
     const sameScope = samePlacementScope(saved.istek.kapsam, base.istek.kapsam);
+    const differentDraft = Boolean(pendingPlacement?.draftId && pendingPlacement.draftId !== incoming.kimlik);
     const canRestoreDocuments = savedSession && (!editedSession || savedSession === editedSession);
     const localMappings = configEdited.current ? (structureInput(edited).kaynak_esleme ?? []).filter(({ kaynak }) =>
       placementDecided.current.has(placementDecisionKey(edited.istek.kapsam, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : editedSession)))
-      .map((entry) => pendingPlacement?.draftId && pendingPlacement.draftId !== incoming.kimlik
+      .map((entry) => differentDraft
         && entry.bolumler?.some((id) => REPORT_CUSTOM_SECTION_ID.test(id)) ? { ...entry, bolumler: [] } : entry) : [];
     const restoredMapping = savedMappings.filter(({ kaynak, karar }) => !localMappings.some((entry) => entry.kaynak === kaynak)
       && (kaynak === REPORT_SOURCE_NOTE_ID || canRestoreDocuments)
@@ -633,16 +647,24 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const savedStructure = ignored.length ? dropSourceMappings(saved, ignored) : saved;
     base = { ...base, yapi: savedStructure.yapi };
     if (edits.smartReset) base = setStructureMode(base, 'akilli');
-    if (edits.layout) {
+    if (edits.layout && !differentDraft) {
       // Yerel özel bölümü kayıtlı bölümle aynı kısa kimlikten tanıyamayız.
       base = { ...base, yapi: { ...edited.yapi, yaklasim: structureInput(base).yaklasim } };
     } else if (edits.mode) base = setStructureMode(base, edits.mode);
-    for (const [id, title] of edits.titles ?? []) base = renameStructureSection(base, id, title);
+    for (const [id, title] of edits.titles ?? []) {
+      if (!differentDraft || !REPORT_CUSTOM_SECTION_ID.test(id)) base = renameStructureSection(base, id, title);
+    }
+    if (differentDraft && (edits.layout || [...(edits.titles?.keys() ?? [])].some((id) => REPORT_CUSTOM_SECTION_ID.test(id)))) {
+      edits.layout = false;
+      edits.titles = new Map([...(edits.titles ?? [])].filter(([id]) => !REPORT_CUSTOM_SECTION_ID.test(id)));
+      edits.newCustom = new Set();
+      setNotice({ ton: 'uyari', baslik: 'Farklı rapor taslağı açıldı',
+        metin: 'Açılan taslak kendi özel bölüm düzenini kullanıyor. Özel bölüm değişikliklerinizi ve kaynak hedeflerini gözden geçirin.' });
+    }
     if (edits.approach) base = setStructureApproach(base, structureInput(edited).yaklasim);
     const localTargets = new Set(localMappings.flatMap(({ bolumler }) => bolumler ?? []));
-    const structured = structureInput(base);
-    const resetVisibility = edits.resetVisibility && structured.kip !== 'ozel' && !structured.yaklasim
-      && !restoredMapping.some(({ karar }) => karar === 'haric');
+    const presetBase = edits.resetVisibility?.smartReset ? setStructureMode(saved, 'akilli') : saved;
+    const resetVisibility = edits.resetVisibility && !studioPresetKeepsClosedSections(presetBase);
     const closed = new Set(resetVisibility ? [] : saved.yazim.kapali_bolumler);
     const visibility = new Map([...(resetVisibility ? [] : edits.visibilityBeforeReset ?? []), ...(edits.visibility ?? [])]);
     for (const [id, open] of visibility) {
@@ -658,7 +680,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const next = existingMappings.length || localMappings.length || safeMapping.length
       ? withSourceMapping(dropSourceMappings(base, existingMappings), [...localMappings, ...safeMapping]) : base;
     const session = staleSourceMappings(next, [REPORT_SOURCE_NOTE_ID]).length ? (editedSession ?? savedSession) : null;
-    const scopePending = placementScopePendingRef.current || Boolean(!sameScope && restoredMapping.length);
+    const confirmed = pendingPlacement?.confirmed === placementConfirmationKey(next, session, incoming.kimlik);
+    const scopePending = !confirmed && (placementScopePendingRef.current || Boolean(!sameScope && restoredMapping.length));
     updatePlacementScopePending(scopePending);
     installConfig(next, session);
     if (pendingPlacement || scopePending || (configEdited.current && safeMapping.length)) {
@@ -918,7 +941,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       const savedMappings = structureInput(saved?.yapilandirma ?? currentConfig).kaynak_esleme ?? [];
       const unsubmittedPlacement = sourcesOpen.current && placementDecided.current.size > 0
         && (saved ? mappings.length !== savedMappings.length || mappings.some((entry) => !savedMappings.some((candidate) =>
-          JSON.stringify(candidate) === JSON.stringify(entry)
+          placementMappingKey(candidate) === placementMappingKey(entry)
           && (entry.kaynak === REPORT_SOURCE_NOTE_ID || session === draftPlacementSession(saved)))) : mappings.length > 0);
       if (!generationRef.current && !currentSources.yukleniyor && !saveStateRef.current.pending && !saveStateRef.current.saving
         && !unsubmittedNote && !unsubmittedPlacement) return undefined;
@@ -1124,6 +1147,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     sourceSelectionEdited.current = false;
     if (rememberedPlacement?.owner === owner) rememberedPlacement = null;
     installConfig(result.taslak.yapilandirma, draftPlacementSession(result.taslak) ?? submittedSources?.oturum ?? null);
+    if (options.data?.yapiBasliklari === null) setOptionsAttempt((attempt) => attempt + 1);
     setGeneration(null);
     setStage('duzenle');
     announce('Rapor taslağı hazır. Düzenleme aşamasındasınız.');
@@ -1468,9 +1492,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const afterStructure = structureInput(next);
     const autoPromoted = beforeStructure.kip !== 'ozel' && afterStructure.kip === 'ozel' && nextMappings.some(({ karar }) => karar === 'ata');
     const edits = { ...structureEdits.current };
-    if (preset && beforeStructure.kip !== 'ozel' && !beforeStructure.yaklasim
-      && !beforeStructure.kaynak_esleme?.some(({ karar }) => karar === 'haric')) {
-      edits.resetVisibility = true;
+    if (preset && !studioPresetKeepsClosedSections(config, options.data?.yapiBasliklari)) {
+      edits.resetVisibility = { smartReset: Boolean(edits.smartReset) };
       edits.visibilityBeforeReset = new Map([...(edits.visibilityBeforeReset ?? []), ...(edits.visibility ?? [])]);
       edits.visibility = new Map();
     } else if (config.yazim.kapali_bolumler !== next.yazim.kapali_bolumler) {
@@ -1490,17 +1513,14 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (beforeStructure.bolumler !== afterStructure.bolumler && afterStructure.bolumler) {
       const before = structureSections(config);
       const after = afterStructure.bolumler;
+      const previousById = new Map(before.map((section) => [section.kimlik, section]));
       const added = after.filter(({ kimlik }) => REPORT_CUSTOM_SECTION_ID.test(kimlik) && !before.some((section) => section.kimlik === kimlik));
       if (added.length) edits.newCustom = new Set([...(edits.newCustom ?? []), ...added.map(({ kimlik }) => kimlik)]);
-      if (edits.layout || before.length !== after.length || before.some(({ kimlik, rol, amac }, i) =>
-        kimlik !== after[i].kimlik || rol !== after[i].rol || amac !== after[i].amac)) {
-        edits.layout = true;
-        edits.titles = new Map();
-      } else {
-        edits.titles = new Map(edits.titles);
-        for (const [i, section] of after.entries()) {
-          if (section.baslik !== before[i].baslik) edits.titles.set(section.kimlik, section.baslik ?? '');
-        }
+      edits.layout ||= before.length !== after.length || before.some(({ kimlik, rol, amac }, i) =>
+        kimlik !== after[i].kimlik || rol !== after[i].rol || amac !== after[i].amac);
+      edits.titles = new Map(edits.titles);
+      for (const { kimlik, baslik } of after) {
+        if (previousById.has(kimlik) && previousById.get(kimlik).baslik !== baslik) edits.titles.set(kimlik, baslik ?? '');
       }
     } else if (!afterStructure.bolumler) {
       edits.layout = false;
@@ -1509,7 +1529,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (monthly) edits.resetComparison = true;
     else if (config.istek.karsilastirma !== next.istek.karsilastirma || config.istek.karsilastirma_donemi !== next.istek.karsilastirma_donemi) edits.resetComparison = false;
     structureEdits.current = edits;
-    const decisions = (value) => new Map((structureInput(value).kaynak_esleme ?? []).map((entry) => [entry.kaynak, JSON.stringify(entry)]));
+    const decisions = (value) => new Map((structureInput(value).kaynak_esleme ?? []).map((entry) => [entry.kaynak, placementMappingKey(entry)]));
     const [before, after] = [decisions(config), decisions(next)];
     const decided = new Map(placementDecided.current);
     const hadDocumentPlacement = staleSourceMappings(config, [REPORT_SOURCE_NOTE_ID]).length > 0;
@@ -1537,9 +1557,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       rememberPlacement(owner, nextConfig, nextSession, decided, edits, configChanges.current, placementScopePendingRef.current,
         current?.kimlik ?? rememberedPlacement?.draftId);
     } else if (rememberedPlacement?.owner === owner) rememberedPlacement = null;
-  }, [config, flushSave, installConfig, markInvalid, owner, ownerRef, placementSession, updatePlacementScopePending]);
+  }, [config, flushSave, installConfig, markInvalid, options.data?.yapiBasliklari, owner, ownerRef, placementSession, updatePlacementScopePending]);
 
-  const applyPreset = useCallback((presetId) => changeConfig(applyStudioPreset(config, presetId), presetId), [changeConfig, config]);
+  const applyPreset = useCallback((presetId) => changeConfig(applyStudioPreset(config, presetId, options.data?.yapiBasliklari), presetId),
+    [changeConfig, config, options.data?.yapiBasliklari]);
 
   const unverifiedSourcePlacement = Boolean(resumeFailure && options.data?.kaynaklar?.durum === 'acik');
   const draftConfig = draft?.yapilandirma;
@@ -1671,7 +1692,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         installConfig(next, nextSession);
         updatePlacementScopePending(false);
         if (rememberedPlacement?.owner === owner) {
-          rememberPlacement(owner, next, nextSession, placementDecided.current, structureEdits.current, configChanges.current, false, null);
+          rememberPlacement(owner, next, nextSession, placementDecided.current, structureEdits.current, configChanges.current, false, rememberedPlacement.draftId);
         }
         resumeFailed.current = false;
         newReportFocus.current = true;
@@ -1698,7 +1719,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     {placementScopePending && stage === 'yapilandir' && <Banner tone="uyari" title="Kaynak yerleşimi yeni kapsam için onay bekliyor"
       action={{ label: 'Yeni kapsam için yerleşimi onayla', onClick: () => {
         updatePlacementScopePending(false);
-        if (rememberedPlacement?.owner === owner) rememberedPlacement.scopePending = false;
+        if (rememberedPlacement?.owner === owner) {
+          rememberedPlacement.scopePending = false;
+          rememberedPlacement.confirmed = placementConfirmationKey(config, placementSession, draft?.kimlik);
+        }
       } }}>
       Kayıtlı kaynak kararlarını inceleyin ve gerekiyorsa değiştirin. Yeni rapor için bu kararları onaylayın.
     </Banner>}
@@ -1707,6 +1731,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       {stage === 'yapilandir' && <StudioConfigure options={options.data} config={config} onChange={changeConfig}
         onPreset={applyPreset} onGenerate={generate} generateButton={generateButton} busy={withdrawing} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
         sources={sources} placementSession={placementSession} placementScopePending={placementScopePending || resumePending || unverifiedSourcePlacement} loadingDraft={resumePending || unverifiedSourcePlacement} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
+        configurationDraftId={draft?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null)}
+        onReloadStructure={() => setOptionsAttempt((attempt) => attempt + 1)}
         onResume={(event) => goTo('duzenle', event?.currentTarget)} />}
       {stage === 'olustur' && generation && <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} options={options.data} />}
       {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}

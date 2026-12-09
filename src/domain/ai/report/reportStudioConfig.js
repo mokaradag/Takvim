@@ -312,12 +312,24 @@ export const STUDIO_PRESETS = Object.freeze([
  * Hazır ayarı mevcut yapılandırmanın üzerine uygular. Kapsam, not rızası, kapak, künye ve etkin rapor
  * yapısındaki kapatma kararları korunur.
  */
-export function applyStudioPreset(config, presetId) {
+export function studioPresetKeepsClosedSections(config, structureHeadings) {
+  try {
+    return Boolean(validateReportStructure(config.yapi, {
+      scopeType: config.istek?.kapsam?.tur ?? null,
+      closedSections: config.yazim?.kapali_bolumler,
+      ...structureHeadings
+    }));
+  } catch (error) {
+    if (!(error instanceof ReportStructureError)) throw error;
+    return true;
+  }
+}
+
+export function applyStudioPreset(config, presetId, structureHeadings) {
   const preset = STUDIO_PRESETS.find((entry) => entry.kimlik === presetId);
   if (!preset) return config;
   const { istek: presetRequest, yazim, sunum } = structuredClone(preset.ayarlar);
-  if (config.yapi?.kip === 'ozel' || config.yapi?.yaklasim
-    || config.yapi?.kaynak_esleme?.some(({ karar }) => karar === 'haric')) delete yazim.kapali_bolumler;
+  if (studioPresetKeepsClosedSections(config, structureHeadings)) delete yazim.kapali_bolumler;
   const nextRequest = { ...config.istek, ...presetRequest };
   if (presetRequest.gorev_secimi === null) delete nextRequest.gorev_secimi;
   // Dondurulmuş aylık taslak tarihleri yerine geçen ayın güncel aralığını seç.
