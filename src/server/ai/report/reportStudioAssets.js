@@ -94,7 +94,7 @@ function cachedAsset(key, read) {
 
 /** Yapılandırma başlıkları için yalnızca doğrulanmış kurumsal stil belgesini yükler. */
 export function loadStudioStyle() {
-  return globalThis[STYLE_CACHE_KEY] ?? loadStyle();
+  return cachedAsset(STYLE_CACHE_KEY, loadStyle);
 }
 
 function freezeStyleTree(style) {

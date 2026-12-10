@@ -541,6 +541,31 @@ test('Yazım sırasında süresi dolan yerleşim oturumu, hariç belge içerik b
   });
 });
 
+for (const [ad, beklenen] of [['oturumun süresi dolduğunda', 'SOURCE_SESSION_EXPIRED'], ['belge silindiğinde', 'SOURCE_MAPPING_UNKNOWN']]) {
+  test(`Hariç tutulan belge ${ad} model çağrısı yapılmaz`, async () => {
+    let sağlayıcıÇağrısı = 0;
+    const gateway = studioGateway(({ messages }) => {
+      sağlayıcıÇağrısı += 1;
+      return { text: writerResponseFor(messages) };
+    });
+    await withSourceStack({}, async ({ deps, sourceDeps, advance }) => {
+      const session = await openSession(sourceDeps, [DOCX]);
+      const context = { ...deps, gateway: () => ({
+        async completeChat(options) {
+          if (beklenen === 'SOURCE_SESSION_EXPIRED') advance(session.kalanMs + 1000);
+          else await sources.deleteReportSource({ sessionId: session.oturum, deps: sourceDeps, body: { belge: 'Y1' } });
+          return gateway.completeChat(options);
+        }
+      }) };
+      const config = configWith({ kaynak_esleme: [{ kaynak: 'Y1', karar: 'haric' }] });
+      await assert.rejects(generate(context, config, { oturum: session.oturum }), { code: beklenen });
+      assert.equal(sağlayıcıÇağrısı, 0);
+      assert.equal(sourceBodies(gateway.calls[0].messages).length, 0);
+      assert.deepEqual((await svc.listStudioDrafts({ deps })).taslaklar, []);
+    });
+  });
+}
+
 test('yapı-17 hariç tutma önceliklidir: aynı kaynak için çelişen iki karar ve bölümlü hariç tutma reddedilir', async () => {
   const gateway = studioGateway();
   await withSourceStack({ gateway }, async ({ deps, sourceDeps }) => {
@@ -1092,7 +1117,13 @@ test('uzun kurumsal ve kişiye özgü başlıklar kompozisyon ile Word çıktıs
     const view = await generate(options, configWith(yapi, scope), { ekBilgi: 'Rapora alınmayan not.' });
     assert.deepEqual(modelHeadings(view), modelHeadings(legacy));
     assert.ok(modelHeadings(view).includes(opening.baslik) && modelHeadings(view).includes(personHeading));
-    assert.ok(validateReportComposition(JSON.parse(JSON.stringify(view.kompozisyon)), { style }));
+    const serialized = JSON.parse(JSON.stringify(view.kompozisyon));
+    assert.ok(validateReportComposition(serialized, { style }));
+    assert.throws(() => validateReportComposition(serialized), { code: 'BASLIK', path: '$.bolumler[0].baslik' });
+    const changed = structuredClone(serialized);
+    changed.bolumler[0].baslik = 'F'.repeat(101);
+    assert.throws(() => validateReportComposition(changed, { style }), { code: 'BASLIK', path: '$.bolumler[0].baslik' });
+    assert.ok(validateReportComposition(legacy.kompozisyon));
     const explicitLayout = layout().map((section) => section.kimlik === opening.kimlik ? { ...section, baslik: opening.baslik } : section);
     const explicit = await generate(options, configWith({ ...yapi, kip: 'ozel', bolumler: explicitLayout }, scope), { ekBilgi: 'Rapora alınmayan not.' });
     assert.deepEqual(modelHeadings(explicit), modelHeadings(view));
@@ -1233,7 +1264,9 @@ test('Word bölüm sırası sayfa geçişini başlıkla taşır ve ters düşen 
     const report = await exportDocument(context, await generate(context, config));
     const exported = parseDocxXml(report.xml, part);
     const heading = all(exported, 'w:p').find((node) => /Faaliyetleri ve İlerleme|Faaliyetler ve İlerleme/u.test(text(node)));
-    assert.equal(attr(all(heading.previousElementSibling, 'w:br')[0], 'w:type'), 'page');
+    const pageBreaks = (xml) => all(xml, 'w:br').filter((node) => attr(node, 'w:type') === 'page');
+    assert.equal(pageBreaks(exported).length, pageBreaks(doc).length);
+    assert.equal(pageBreaks(heading.previousElementSibling).length, 1);
     const properties = wordElement('pPr');
     const settings = doc.createElementNS(faaliyetler.namespaceURI, 'q:sectPr');
     const columns = wordElement('cols');
@@ -1296,17 +1329,17 @@ test('Word bölüm sırası sayfa geçişini başlıkla taşır ve ters düşen 
   });
 });
 
-test('Word onayı, görünmeyen veya çoğaltılan yer işareti uçlarını çıktıdaki konumlarıyla denetler', async () => {
+test('Word onayı, gizlenen şekil ve kapak satırının yer işareti uçlarını denetler', async () => {
   const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
   const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
   const assets = await loadStudioAssets();
   const part = 'word/document.xml';
-  for (const kind of ['şekil', 'proje', 'kapak']) {
+  for (const kind of ['şekil', 'kapak']) {
     const entries = readZipEntries(assets.template);
     const doc = parseDocxXml(entries.get(part).toString('utf8'), part);
     const text = (element) => all(element, 'w:t').map((node) => node.textContent).join('');
     const heading = all(doc, 'w:p').find((node) => text(node) === 'Dönemin Öne Çıkan Gelişmeleri');
-    const slot = { şekil: '{{SEKIL_1_BASLIGI}}', proje: '{{SATIR_PROJE}}', kapak: '{{BIRIM}}' }[kind];
+    const slot = { şekil: '{{SEKIL_1_BASLIGI}}', kapak: '{{BIRIM}}' }[kind];
     const endpoint = all(doc, 'w:p').find((node) => text(node).includes(slot));
     assert.ok(heading && endpoint);
     const wordElement = (name, attrs) => {
@@ -1319,7 +1352,6 @@ test('Word onayı, görünmeyen veya çoğaltılan yer işareti uçlarını çı
     const toc = wordElement('fldSimple', { instr: ' TOC \\o "1-3" ' });
     heading.append(toc);
     if (kind === 'şekil') { heading.append(start); endpoint.append(end); }
-    if (kind === 'proje') endpoint.append(start, end);
     if (kind === 'kapak') { endpoint.append(start); heading.append(end); }
     entries.set(part, Buffer.from(serializeDocxXml(doc)));
     const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
@@ -1331,7 +1363,16 @@ test('Word onayı, görünmeyen veya çoğaltılan yer işareti uçlarını çı
         sunum: { gorseller: kind === 'şekil' ? 'duzyazi_agirlikli' : 'temel' }
       });
       const view = await generate(context, config);
-      if (kind === 'kapak') findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry.birim = null;
+      if (kind === 'kapak') {
+        const visible = await generate(context, config);
+        const taslak = findStudioDraft(visible.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+        taslak.birim = 'Sentetik Birim';
+        const document = await exportDocument(context, visible);
+        assert.match(document.xml, /Sentetik Birim/u);
+        assert.match(document.xml, /w:bookmarkStart[^>]*w:id="44"/u);
+        assert.match(document.xml, /w:bookmarkEnd[^>]*w:id="44"/u);
+        findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry.birim = null;
+      }
       await assert.rejects(approveAll(context, view), { code: 'STUDIO_ASSETS_UNAVAILABLE' }, kind);
       if (kind === 'şekil') {
         const visible = await generate(context, { ...config, sunum: { gorseller: 'temel', kapak: 'koyu' } });
@@ -1495,12 +1536,14 @@ test('Ön denetim, gizlenen proje tablosunun boşluk paragrafını Word yazıcı
   const entries = readZipEntries(assets.template);
   const doc = parseDocxXml(entries.get(part).toString('utf8'), part);
   const text = (element) => all(element, 'w:t').map((node) => node.textContent).join('');
-  const caption = all(doc, 'w:p').find((node) => text(node).includes('{{SEKIL_1_BASLIGI}}'));
+  const caption = all(doc, 'w:p').find((node) => text(node).includes('{{TABLO_1_BASLIGI}}'));
   const table = all(doc, 'w:tbl').find((node) => text(node).includes('{{SATIR_PROJE}}'));
   const spacer = table?.nextElementSibling;
   assert.ok(caption && spacer, 'şablonda tablo ve ardından gelen paragraf bulunur');
   assert.equal(spacer.localName, 'p');
   assert.equal(all(spacer, 'w:r').length + all(spacer, 'w:pStyle').length, 0, 'tablonun ardındaki paragraf biçimsiz ve boştur');
+  const paragraphNamespace = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  spacer.setAttributeNS(paragraphNamespace, 'w14:paraId', '00000061');
   const wordElement = (name, attrs) => {
     const element = doc.createElementNS(caption.namespaceURI, `w:${name}`);
     for (const [key, value] of Object.entries(attrs)) element.setAttributeNS(caption.namespaceURI, `w:${key}`, value);
@@ -1519,6 +1562,14 @@ test('Ön denetim, gizlenen proje tablosunun boşluk paragrafını Word yazıcı
     const config = configWith({ kip: 'ozel', bolumler: sections }, { kapsam: SCOPES.projeler, sunum: { gorseller: 'duzyazi_agirlikli' } });
     const document = await exportDocument(context, await generate(context, config));
     assert.doesNotMatch(document.xml, /w:id="61"/u);
+    const spacerCount = (xml) => all(parseDocxXml(xml, part), 'w:p')
+      .filter((node) => node.getAttributeNS(paragraphNamespace, 'paraId') === '00000061').length;
+    assert.equal(spacerCount(document.xml), 0);
+    const visible = await generate(context, { ...config, sunum: { ...config.sunum, gorseller: 'temel', ekler: false } });
+    assert.ok(visible.sunum.tablo1);
+    const shown = await exportDocument(context, visible);
+    assert.equal(spacerCount(shown.xml), 1);
+    assert.match(shown.xml, /w:bookmarkEnd[^>]*w:id="61"/u);
   });
 });
 
@@ -1675,7 +1726,7 @@ test('Yapılı Word onayı gerçek paket girdi sayısını ve belge bölümünü
 
 test('Word modelden önce zorunlu yöntem notunu ve bölüm ayarlarını denetler, eski numaralandırmayı kabul eder', async () => {
   const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
-  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const { renderExecutiveReportDocx, validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
   const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
   const assets = await loadStudioAssets();
   const part = 'word/document.xml';
@@ -1683,29 +1734,102 @@ test('Word modelden önce zorunlu yöntem notunu ve bölüm ayarlarını denetle
   const doc = parseDocxXml(entries.get(part).toString('utf8'), part);
   const original = entries.get(part);
   const settings = all(doc, 'w:sectPr').at(-1);
+  const method = all(doc, 'w:p').find((p) => attr(child(child(p, 'w:pPr'), 'w:pStyle')) === 'BilginKaynakNotu');
   settings.remove();
   entries.set(part, Buffer.from(serializeDocxXml(doc)));
   assert.throws(() => validateExecutiveReportTemplate(writeOoxmlPackage([...entries]), assets.style), { reason: 'bolum_ayarlari' });
   all(doc, 'w:body')[0].append(settings);
-  all(doc, 'w:p').find((p) => attr(child(child(p, 'w:pPr'), 'w:pStyle')) === 'BilginKaynakNotu').remove();
+  method.remove();
   entries.set(part, Buffer.from(serializeDocxXml(doc)));
   const style = structuredClone(assets.style);
   style.yapi.bolumler = style.yapi.bolumler.filter(({ kimlik }) => kimlik !== 'kaynak_ve_yontem');
   const template = writeOoxmlPackage([...entries]);
   const noMethod = { style, template, ...validateExecutiveReportTemplate(template, style) };
+  settings.replaceWith(method);
+  const methodSlot = all(method, 'w:t').find((node) => node.textContent.includes('{{KAYNAK_VE_YONTEM_NOTU}}'));
+  methodSlot.textContent = 'Sentetik yöntem bildirimi.';
+  entries.set(part, Buffer.from(serializeDocxXml(doc)));
+  const finalNoteTemplate = writeOoxmlPackage([...entries]);
+  const finalNoteAssets = { style, template: finalNoteTemplate, ...validateExecutiveReportTemplate(finalNoteTemplate, style) };
   await withSourceStack({}, async ({ deps, gateway }) => {
     await assert.rejects(generate({ ...deps, loadAssets: async () => noMethod }, configWith({ yaklasim: 'karma' })),
       { code: 'STUDIO_ASSETS_UNAVAILABLE', message: /Kaynak ve Yöntem Notu/u });
+    const finalNote = { ...deps, loadAssets: async () => finalNoteAssets };
+    await assert.rejects(generate(finalNote, configWith({ yaklasim: 'karma' })),
+      { code: 'STUDIO_ASSETS_UNAVAILABLE', message: /son bölüm ayarları eksik/u });
     assert.equal(gateway.calls.length, 0);
     entries.set(part, original);
     const numbering = 'word/numbering.xml';
     entries.set(numbering, Buffer.from(entries.get(numbering).toString('utf8').replace('</w:numbering>',
-      '<w:num w:numId="2147483408"><w:abstractNumId w:val="0"/></w:num></w:numbering>')));
+      '<w:num w:numId="2147483527"><w:abstractNumId w:val="0"/></w:num></w:numbering>')));
     const legacyTemplate = writeOoxmlPackage([...entries]);
     const legacyAssets = { ...assets, template: legacyTemplate, ...validateExecutiveReportTemplate(legacyTemplate, assets.style) };
     const legacy = { ...deps, loadAssets: async () => legacyAssets };
-    const output = await exportDocument(legacy, await generate(legacy, configWith()));
+    const plain = await generate(legacy, configWith());
+    const output = await exportDocument(legacy, plain);
     assert.equal(output.props.has('BilginRaporYapisi'), false);
+    await exportDocument(legacy, await generate(legacy, configWith({ yaklasim: 'karma' })));
+    const expanded = { kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'Bütçe' }) };
+    await assert.rejects(generate(legacy, configWith(expanded)), { code: 'STUDIO_ASSETS_UNAVAILABLE', message: /numaralı liste kapasitesi/u });
+    assert.equal(gateway.calls.length, 2);
+    await exportDocument(legacy, await generate(legacy, configWith(expanded, { kapali: ['riskler'] })));
+    const { entry } = findStudioDraft(plain.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime());
+    const rendered = renderExecutiveReportDocx({
+      template: finalNoteTemplate, style, evidencePackage: entry.evidencePackage, plan: entry.plan, draft: entry.draft,
+      kunye: { hazirlayan: entry.hazirlayan }
+    });
+    assert.match(readZipEntries(rendered.buffer).get(part).toString('utf8'), /Sentetik yöntem bildirimi/u);
+  });
+});
+
+test('Yapılı Word belgesinde kapanış biçiminin kapsayıcıya bağımlılığı ve yinelenen satır yer işareti reddedilir', async () => {
+  const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+  const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+  const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
+  const assets = await loadStudioAssets();
+  const part = 'word/document.xml';
+  const config = configWith({ kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'Sentetik bütçe' }) }, { kapsam: SCOPES.projeler });
+  await withSourceStack({}, async ({ deps, gateway }) => {
+    for (const kind of ['ad alanı', 'satır içi yer işareti', 'satır dışına uzanan yer işareti']) {
+      const entries = readZipEntries(assets.template);
+      const doc = parseDocxXml(entries.get(part).toString('utf8'), part);
+      const word = doc.documentElement.namespaceURI;
+      const slot = (token) => all(doc, 'w:p').find((node) => all(node, 'w:t').some(({ textContent }) => textContent.includes(token)));
+      let message;
+      if (kind === 'ad alanı') {
+        const paragraph = slot('{{GENEL_SONUC}}');
+        const wrapper = doc.createElementNS(word, 'w:sdt');
+        const content = doc.createElementNS(word, 'w:sdtContent');
+        wrapper.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:fmt', word);
+        paragraph.before(wrapper);
+        wrapper.append(content);
+        content.append(paragraph);
+        const properties = doc.createElementNS(word, 'fmt:pPr');
+        const alignment = doc.createElementNS(word, 'fmt:jc');
+        alignment.setAttributeNS(word, 'fmt:val', 'center');
+        properties.append(alignment);
+        child(paragraph, 'w:pPr').replaceWith(properties);
+        message = /Word ad alanı/u;
+      } else {
+        const start = doc.createElementNS(word, 'w:bookmarkStart');
+        start.setAttributeNS(word, 'w:name', 'ProjeSatiri');
+        const end = doc.createElementNS(word, 'w:bookmarkEnd');
+        for (const endpoint of [start, end]) endpoint.setAttributeNS(word, 'w:id', '83');
+        const project = slot('{{SATIR_PROJE}}');
+        project.append(start);
+        (kind === 'satır içi yer işareti' ? project : slot('{{TOPLAM_TAM}}')).append(end);
+        message = /yinelenen proje satırında yer işareti/u;
+      }
+      entries.set(part, Buffer.from(serializeDocxXml(doc)));
+      const template = writeOoxmlPackage([...entries]);
+      const adjusted = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+      await assert.rejects(generate({ ...deps, loadAssets: async () => adjusted }, config), { code: 'STUDIO_ASSETS_UNAVAILABLE', message });
+      assert.equal(gateway.calls.length, 0, kind);
+    }
+    const document = await exportDocument(deps, await generate(deps, config));
+    const xml = parseDocxXml(document.xml, part);
+    const projectTable = all(xml, 'w:tbl').find((node) => all(node, 'w:t').some(({ textContent }) => textContent === 'Dönemde Tamamlanan'));
+    assert.ok(all(projectTable, 'w:tr').length > 3, 'Kanonik şablon birden çok proje satırı üretir.');
   });
 });
 

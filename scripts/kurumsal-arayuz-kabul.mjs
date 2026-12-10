@@ -23,7 +23,7 @@ import {
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
-  raporYapisiPortfoy, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 
@@ -243,6 +243,8 @@ const KUMELER = {
       ['kip-donusu', [360, 640], 'dark', raporYapisiKipDonusu],
       ['eskimis-yerlesim', [320, 640], 'light', raporYapisiEskimisYerlesim],
       ['kaynak-oturumuna-donus', [1366, 768], 'light', raporYapisiKaynakOturumunaDonus],
+      ['onceki-taslak', [390, 844], 'dark', raporYapisiOncekiTaslak],
+      ['secenek-yenileme', [1366, 768], 'light', raporYapisiSecenekYenileme],
       ['buyuk-yazi', [1440, 900], 'light', raporYapisiBuyukYazi, { tweaks: { fontScale: 1.25 } }],
       ['yakinlastirma-200', [960, 540], 'dark', raporYapisiYakinlastirma, { deviceScaleFactor: 2 }],
       ['klavye', [1366, 768], 'light', raporYapisiKlavye, { tweaks: { reduceMotion: true } }],

@@ -1401,9 +1401,14 @@ test('Açık yerleşim kararı başka taslağın aynı kısa kimliğine taşınm
     view.render({ ...props, invalidNote: true });
     assert.match(panel.textContent, /Ek bilgi \(düzeltme bekliyor\)/u);
     assert.equal(apply.disabled, false, 'Geçici not hatası hedef kimliğini değiştirmez.');
+    click([...panel.querySelectorAll('label')].find((node) => node.textContent.includes('Rapora dahil etme')).querySelector('input'));
+    assert.equal(apply.disabled, false);
     view.render({ ...props, config: config('Hizmetler'), configurationDraftId: 'hizmetler', invalidNote: true, loadingDraft: false });
-    assert.equal(select.value, '');
-    assert.equal(apply.disabled, true);
+    assert.equal(view.host.querySelector('.ers-structure-resolve'), null);
+    click(view.host.querySelector('button[data-ers-focus="riskler:dahil"]'));
+    const replacement = view.host.querySelector('.ers-structure-resolve');
+    assert.equal(replacement.querySelector('input:checked'), null);
+    assert.equal(button('Uygula ve bölümü kapat', replacement).disabled, true);
     assert.ok([...view.host.querySelectorAll('button[data-ers-focus$=":asagi"]')].some((node) => !node.disabled));
   } finally { view.unmount(); }
 });

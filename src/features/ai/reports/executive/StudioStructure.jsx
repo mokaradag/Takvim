@@ -79,8 +79,8 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   const focusedSource = useRef(null);
   const focusedResolution = useRef(null);
   const [pendingAction, setPending] = useState(null);
-  const differentCustomTarget = pendingAction?.action === 'remove' && pendingAction.draftId !== configurationDraftId;
-  const pending = differentCustomTarget ? null : pendingAction;
+  const draftChanged = pendingAction !== null && pendingAction.draftId !== configurationDraftId;
+  const pending = draftChanged ? null : pendingAction;
   const [confirmSmart, setConfirmSmart] = useState(false);
   const raw = structureInput(config);
   const editable = raw.kip === 'ozel';
@@ -103,11 +103,11 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   }, [confirmSmart]);
 
   useEffect(() => {
-    if (differentCustomTarget) {
+    if (draftChanged) {
       if (document.activeElement === document.body) focusRef.current = 'baslik';
       setPending(null);
     }
-  }, [differentCustomTarget]);
+  }, [draftChanged]);
 
   useEffect(() => {
     const vanishedSource = focusedSource.current && !names.has(focusedSource.current) && document.activeElement === document.body;

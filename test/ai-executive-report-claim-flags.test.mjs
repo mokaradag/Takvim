@@ -692,6 +692,19 @@ test('işaret-B6 karar geri alınır: onaydan sonra geri alınan karar onayı d�
   });
 });
 
+test('İçerik değişikliğinde açılmış işaretin eski kararını geri alma inceleme sürümünü değiştirmez', async () => {
+  await withStudioStack({ gateway: flawedGateway() }, async ({ deps }) => {
+    const view = await generate(deps);
+    const kept = await decide(deps, view, [{ kimlik: 'S1', korundu: true }]);
+    const changed = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: kept.surum, belge: edited(view, EDITS[0][1]) } });
+    assert.equal(issueStates(changed).S1, 'acik');
+    const revoked = await decide(deps, changed, [{ kimlik: 'S1', korundu: false }]);
+    assert.equal(issueStates(revoked).S1, 'acik');
+    assert.equal(revoked.incelemeSurumu, changed.incelemeSurumu);
+    assert.ok(await reviewAll(deps, changed, view));
+  });
+});
+
 test('işaret-B7 hatasız taslak: görünüm işaret alanı taşımaz; karar isteği reddedilir; onay akışı öncekiyle aynıdır', async () => {
   await withStudioStack({}, async ({ deps }) => {
     const view = await generate(deps);

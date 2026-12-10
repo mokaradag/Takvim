@@ -3059,11 +3059,63 @@ test('Yetki değişikliği önbellekteki seçenekleri kaldırır, geçici hata f
     studio.stage();
     await setImmediate();
     assert.deepEqual(studio.get('onGenerate').options.kapsam, options.kapsam);
+    const banner = studio.find(({ props }) => props?.title === 'Rapor seçenekleri yenilenemedi');
+    assert.ok(banner);
+    assert.equal(banner.props.action.label, 'Seçenekleri yeniden yükle');
     failure = 'AUTHORIZATION_CHANGED';
     studio.get('onReloadStructure').onReloadStructure();
     studio.stage();
     await setImmediate();
     assert.equal(studio.find((node) => node.type === StudioConfigure), null);
+  });
+});
+
+test('Vazgeçilen kayıtlı yerleşim oturum, kapsam ve önceki taslak geri geldiğinde uygulanmaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const makeDraft = async () => {
+      const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+      return { ...draft, yerlesimOturumu: TEST_SOURCE_SESSION,
+        yapilandirma: setSourceDecision(draft.yapilandirma, 'Y1', 'haric') };
+    };
+    const older = await makeDraft();
+    const latest = await makeDraft();
+    let invalid = false;
+    const studio = studioClient(t, 'kayitli-yerlesimden-vazgecme', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.includes('/sources/')) return sourceSessionResponse();
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [latest, older].map(({ kimlik }) => ({ kimlik })) });
+      if (url.endsWith(latest.kimlik)) {
+        return invalid ? failureResponse('STUDIO_DRAFT_INVALIDATED', 409, { neden: 'kaynak' }) : Response.json({ taslak: latest });
+      }
+      return Response.json({ taslak: older });
+    });
+    await setImmediate();
+    studio.select('yapilandir');
+    const form = () => studio.get('onGenerate');
+    selectSourceSession(form(), ['Y1']);
+    await form().onChange(setSourceDecision(form().config, 'Y0', 'haric'));
+    invalid = true;
+    studio.remount();
+    await setImmediate();
+    assert.equal(form().configurationDraftId, older.kimlik);
+    assert.equal(sourceDecision(form().config, 'Y1').karar, 'haric');
+    studio.find(({ props }) => props?.children === 'Kayıtlı kararlar olmadan yeni rapor').props.onClick();
+    const check = () => {
+      assert.equal(sourceDecision(form().config, 'Y1').karar, 'otomatik');
+      assert.equal(sourceDecision(form().config, 'Y0').karar, 'haric');
+    };
+    check();
+    selectSourceSession(form(), [], null);
+    selectSourceSession(form(), ['Y1']);
+    check();
+    const changeScope = (kapsam) => form().onChange({ ...form().config, istek: { ...form().config.istek, kapsam } });
+    await changeScope({ tur: 'proje', kimlikler: ['PRJ-KUZEY'] });
+    await changeScope(older.yapilandirma.istek.kapsam);
+    check();
+    studio.remount();
+    await setImmediate();
+    check();
   });
 });
 

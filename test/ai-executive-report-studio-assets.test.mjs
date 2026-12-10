@@ -12,7 +12,7 @@ registerServerOnlyShim();
 const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
 const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
 const { load: loadYaml } = await import('js-yaml');
-const { loadStudioAssets, resetStudioAssetsForTests, StudioAssetError } = await import('../src/server/ai/report/reportStudioAssets.js');
+const { loadStudioAssets, loadStudioStyle, resetStudioAssetsForTests, StudioAssetError } = await import('../src/server/ai/report/reportStudioAssets.js');
 
 test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başarısız yükleme yeniden denenebilir', async (t) => {
   const folder = 'config/ai';
@@ -30,8 +30,18 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   const stylePath = path.join(root, folder, styleName);
   const templatePath = path.join(root, folder, templateName);
   await mkdir(templatePath, { recursive: true });
+  await writeFile(stylePath, 'gecersiz: true\n');
+  const invalid = loadStudioStyle();
+  assert.equal(loadStudioStyle(), invalid);
+  await assert.rejects(invalid, { reason: 'stil' });
   await writeFile(stylePath, style);
+  const pending = loadStudioStyle();
+  assert.equal(loadStudioStyle(), pending);
+  const [first, second] = await Promise.all([pending, loadStudioStyle()]);
+  assert.equal(first, second);
+  assert.equal(await loadStudioStyle(), first);
   await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+  assert.notEqual(await loadStudioStyle(), first);
 
   await rm(templatePath, { recursive: true });
   await writeFile(templatePath, template);
@@ -112,6 +122,7 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
 
   await writeFile(stylePath, style);
   const assets = await loadStudioAssets();
+  assert.equal(await loadStudioStyle(), assets.style);
   assert.deepEqual(assets.template, template);
   assert.ok(Object.isFrozen(assets.style));
 });

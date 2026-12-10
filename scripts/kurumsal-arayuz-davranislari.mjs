@@ -1855,7 +1855,8 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
         if (yol.endsWith('/options')) {
           if (yontem !== 'GET') return await route.fulfill({ status: 405, headers: { Allow: 'GET' } });
           const secenekler = await studyo.loadStudioOptions({ deps });
-          if (kurumsalBasliklar) Object.assign(secenekler.yapiBasliklari.headings, kurumsalBasliklar);
+          if (kurumsalBasliklar === null) secenekler.yapiBasliklari = null;
+          else if (kurumsalBasliklar) Object.assign(secenekler.yapiBasliklari.headings, kurumsalBasliklar);
           return await route.fulfill({ json: secenekler });
         }
         if (yol.endsWith('/drafts') && yontem === 'GET') return await route.fulfill({ json: { ok: true, ...(await studyo.listStudioDrafts({ deps })) } });
@@ -1894,7 +1895,7 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
     await page.reload();
     await sayfayiAc(page, 'rapor', 'Raporlar');
     await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
-    await page.getByRole('region', { name: 'Rapor yapısı ve kaynak yerleşimi' }).waitFor();
+    await page.getByRole('heading', { name: 'Rapor yapısı ve kaynak yerleşimi' }).waitFor();
     await denetle();
   });
 }
@@ -2620,6 +2621,93 @@ export async function raporYapisiKaynakOturumunaDonus(page, { url, cikti, senary
     assert.equal(await pdf.inputValue(), 'otomatik', 'eski kayıt açık Otomatik kararını ezemez');
     await kartGoruntusu(page, cikti, `${senaryo.ad}-kararlar`);
   }, { kaynaklar: true });
+}
+
+export async function raporYapisiOncekiTaslak(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kaynak = page.getByRole('region', { name: /^Ek kaynaklar/u });
+    const kart = yapiKarti(page);
+    const word = kart.getByRole('combobox', { name: /libreoffice\.docx \(Y1\) yerleşimi/u });
+    const pdf = kart.getByRole('combobox', { name: /chromium\.pdf \(Y2\) yerleşimi/u });
+    await kaynak.locator('input[type="file"]').setInputFiles([
+      ornekKaynak('sentetik-rapor-libreoffice.docx'), ornekKaynak('sentetik-rapor-chromium.pdf')
+    ]);
+    await word.selectOption('haric');
+    await pdf.selectOption('ata');
+    await kart.getByRole('group', { name: /chromium\.pdf.* için bölümler/u })
+      .getByRole('button', { name: 'Riskler, Engeller ve Bağımlılıklar' }).click();
+    await olusturVeBekle(page);
+    const onceki = sonTaslakKimligi.get(page);
+    const yapilandir = page.getByRole('button', { name: /^1\. Yapılandır/u });
+    await yapilandir.click();
+    const baslik = kart.getByRole('textbox', { name: /Genel Sonuç.* bölümünün başlığı/u });
+    await baslik.fill('Sonraki taslağın sonuçları');
+    await olusturVeBekle(page);
+    const son = sonTaslakKimligi.get(page);
+    await yapilandir.click();
+    await baslik.fill('Bekleyen başlık değişikliği');
+
+    const okuma = Promise.withResolvers();
+    const eski = new RegExp(`/executive/drafts/${onceki}$`, 'u');
+    await page.route(new RegExp(`/executive/drafts/${son}$`, 'u'), (route) => route.request().method() === 'GET'
+      ? route.fulfill({ status: 409, json: { error: { code: 'STUDIO_DRAFT_INVALIDATED', message: 'Kaynak artık kullanılamıyor.', details: { neden: 'kaynak' } } } })
+      : route.fallback());
+    await page.route(eski, async (route) => {
+      if (route.request().method() === 'GET') await okuma.promise;
+      await route.fallback();
+    });
+    const anahtar = kart.getByRole('switch', { name: 'Riskler, Engeller ve Bağımlılıklar bölümü raporda' });
+    const panel = kart.locator('.ers-structure-resolve');
+    const uygula = panel.getByRole('button', { name: 'Uygula ve bölümü kapat' });
+    try {
+      await sayfayiAc(page, 'ozet', 'Özet');
+      await sayfayiAc(page, 'rapor', 'Raporlar');
+      await Promise.all([
+        page.waitForRequest((request) => request.method() === 'GET' && eski.test(request.url())),
+        page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click()
+      ]);
+      await anahtar.click();
+      await panel.getByRole('radio', { name: 'Rapora dahil etme' }).check();
+      assert.equal(await uygula.isEnabled(), true);
+    } finally {
+      okuma.resolve();
+    }
+
+    const vazgec = page.getByRole('button', { name: 'Kayıtlı kararlar olmadan yeni rapor' });
+    await vazgec.waitFor();
+    await panel.waitFor({ state: 'detached' });
+    assert.equal(await anahtar.getAttribute('aria-checked'), 'true');
+    assert.equal(await pdf.inputValue(), 'ata');
+    assert.equal(await word.inputValue(), 'haric');
+    page.once('dialog', (dialog) => dialog.accept());
+    await vazgec.click();
+    await kaynak.getByRole('button', { name: 'Oturum seçimini kaldır' }).click();
+    await kaynak.locator('summary').filter({ hasText: 'Önceki kaynak oturumları' }).click();
+    await kaynak.getByRole('button', { name: 'Oturumu aç' }).click();
+    await pdf.waitFor();
+    assert.equal(await word.inputValue(), 'otomatik', 'Vazgeçilen dışlama yeniden yüklenmemeli.');
+    assert.equal(await pdf.inputValue(), 'otomatik', 'Vazgeçilen bölüm ataması yeniden yüklenmemeli.');
+    await kartGoruntusu(page, cikti, `${senaryo.ad}-yenilenen-kararlar`);
+  }, { kaynaklar: true });
+}
+
+export async function raporYapisiSecenekYenileme(page, { url, cikti, senaryo }) {
+  await raporStudyosuTamAkis(page, url, async () => {
+    const kapsam = page.getByRole('combobox', { name: 'Yetkili kapsam' });
+    const secenekler = await kapsam.locator('option').allTextContents();
+    const secim = await kapsam.inputValue();
+    await page.route('**/executive/options', (route) => route.fulfill({ status: 503,
+      json: { error: { code: 'DATABASE_UNAVAILABLE', message: 'Sentetik geçici veritabanı hatası.' } } }), { times: 1 });
+    await page.getByRole('button', { name: 'Rapor yapısını yeniden yükle' }).click();
+    await page.getByText('Rapor seçenekleri yenilenemedi', { exact: true }).waitFor();
+    assert.deepEqual(await kapsam.locator('option').allTextContents(), secenekler);
+    assert.equal(await kapsam.inputValue(), secim);
+    const tekrar = page.getByRole('button', { name: 'Seçenekleri yeniden yükle' });
+    assert.ok(await tekrar.isEnabled());
+    await page.screenshot({ path: `${cikti}/${senaryo.ad}-yeniden-deneme.png` });
+    await tekrar.click();
+    await tekrar.waitFor({ state: 'detached' });
+  }, { kurumsalBasliklar: null });
 }
 
 /** S10 · Büyük yazı ve özel bölüm: kart sığar; karma yaklaşımla üretim, onay ve Word. */

@@ -1797,14 +1797,24 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         if (resumePendingRef.current || !resumeFailed.current
           || !window.confirm('Kayıtlı taslağın kaynak yerleşimi kullanılmadan yeni rapor yapılandırılsın mı?')) return;
         const { config: current, session } = configurationRef.current;
-        const restored = (structureInput(current).kaynak_esleme ?? []).filter(({ kaynak }) =>
-          !placementDecided.current.has(placementDecisionKey(current.istek.kapsam, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : session)));
-        const next = dropSourceMappings(current, restored.map(({ kaynak }) => kaynak));
+        const scope = current.istek.kapsam;
+        const draftId = draftRef.current?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null);
+        const decided = new Map(placementDecided.current);
+        const discarded = [];
+        for (const { kaynak } of structureInput(current).kaynak_esleme ?? []) {
+          const key = placementDecisionKey(scope, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : session);
+          if (decided.has(key)) continue;
+          // Boş eşleme, kayıtlı kararın yeniden yüklenmesini engelleyen açık Otomatik kararıdır.
+          decided.set(key, { scope: placementScopeKey(scope), mapping: null, draftId, targets: [] });
+          discarded.push(kaynak);
+        }
+        placementDecided.current = decided;
+        const next = dropSourceMappings(current, discarded);
         const nextSession = staleSourceMappings(next, [REPORT_SOURCE_NOTE_ID]).length ? session : null;
         installConfig(next, nextSession);
         updatePlacementScopePending(false);
-        if (rememberedPlacement?.owner === owner) {
-          rememberPlacement(owner, next, nextSession, placementDecided.current, structureEdits.current, configChanges.current, false, rememberedPlacement.draftId);
+        if (rememberedPlacement?.owner === owner || decided.size) {
+          rememberPlacement(owner, next, nextSession, decided, structureEdits.current, configChanges.current, false, draftId);
         }
         resumeFailed.current = false;
         newReportFocus.current = true;

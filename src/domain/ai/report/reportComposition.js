@@ -195,9 +195,11 @@ function nullableDigest(value, path) {
 
 /**
  * Kompozisyonu kapalı şemayla doğrular. `knownRefs` verilirse anlatı göndergeleri bu kümeyle sınırlanır.
+ * V2'de kurumsal başlık istisnalarını doğrulamak için üretimde kullanılan stil gereklidir. Stil verilmezse
+ * başlıklara yönetici sınırı uygulanır. Etkin kaynak izinleri tüm ilk atama kararlarını göstermez.
  *
  * @param {object} composition - Aday kompozisyon.
- * @param {{ knownRefs?: Set<string>, sourcePackage?: object|null, style?: object }} [options] - Doğrulanmış yetkili göndergeler ve kaynak paketi.
+ * @param {{ knownRefs?: Set<string>, sourcePackage?: object|null, style?: object }} [options] - Yetkili göndergeler, kaynak paketi ve kurumsal stil.
  * @returns {object} Dondurulmuş kompozisyon.
  */
 export function validateReportComposition(composition, { knownRefs = null, sourcePackage, style } = {}) {
@@ -319,29 +321,35 @@ export function validateReportComposition(composition, { knownRefs = null, sourc
   }
   // Açılış ilk, kapanış son anlatı bölümüdür; kaynak notu anlatıdan sonra, ekler en sondadır.
   const order = sections.map((section) => section.rol);
-  const modelRoles = sections.filter((section) => section.sahip === 'model').map((section) => section.rol);
-  if (order[0] !== 'yonetici_degerlendirmesi' || modelRoles.at(-1) !== 'genel_sonuc') throw new ReportCompositionError('SIRA', '$.bolumler');
+  const modelSections = sections.filter((section) => section.sahip === 'model');
+  if (order[0] !== 'yonetici_degerlendirmesi' || modelSections.at(-1)?.rol !== 'genel_sonuc') throw new ReportCompositionError('SIRA', '$.bolumler');
   const sourceIndex = order.indexOf('kaynak_yontem');
-  if (sourceIndex < modelRoles.length || (roles.has('ekler') ? order.at(-1) !== 'ekler' || sourceIndex !== order.length - 2 : sourceIndex !== order.length - 1)) {
+  if (sourceIndex < modelSections.length || (roles.has('ekler') ? order.at(-1) !== 'ekler' || sourceIndex !== order.length - 2 : sourceIndex !== order.length - 1)) {
     throw new ReportCompositionError('SIRA', '$.bolumler');
   }
   if (v2) {
     // Başlıklar raporda tekildir (teknik eşdeğerlik: NFC + Türkçe küçük harf + boşluk daraltma).
     if (structure.kip === 'akilli') {
       const canonical = REPORT_CANONICAL_NARRATIVE_SECTIONS.filter((id) => sectionIds.has(id));
-      const modelIds = sections.filter((section) => section.sahip === 'model').map((section) => section.kimlik);
-      if (canonical.some((id, index) => id !== modelIds[index])) throw new ReportCompositionError('SIRA', '$.bolumler');
+      if (canonical.some((id, index) => id !== modelSections[index]?.kimlik)) throw new ReportCompositionError('SIRA', '$.bolumler');
     }
     const headingKeys = new Set();
     const reservedKeys = new Set(REPORT_RESERVED_HEADINGS.map(reportHeadingKey));
     const restricted = sections.some((section) => section.kaynak_izni !== null);
+    const limitedSources = new Set();
     if (restricted) {
       const permitted = new Set(sections.flatMap((section) => section.kaynak_izni ?? []));
       if (permitted.size !== packagedSources.size) throw new ReportCompositionError('KAYNAK', '$.bolumler');
+      for (const id of permitted) {
+        if (modelSections.some(({ kaynak_izni }) => kaynak_izni && !kaynak_izni.includes(id))) limitedSources.add(id);
+      }
     }
     for (const [index, section] of sections.entries()) {
       if (section.sahip === 'model' && (section.kaynak_izni !== null ? structure.kip !== 'ozel' : restricted)) {
         throw new ReportCompositionError('KAYNAK', `$.bolumler[${index}].kaynak_izni`);
+      }
+      if (!section.zorunlu && section.kaynak_izni?.some((id) => limitedSources.has(id))) {
+        throw new ReportCompositionError('ZORUNLU', `$.bolumler[${index}].zorunlu`);
       }
       if (section.baslik === null) continue;
       const key = reportHeadingKey(section.baslik);

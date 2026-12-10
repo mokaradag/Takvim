@@ -691,6 +691,24 @@ test('kompozisyon v2: yapı özeti, özel bölümler, amaç ve kaynak izni sunuc
   assert.throws(() => composition.validateReportComposition(v1WithField), { code: 'ALAN' });
 });
 
+test('Kompozisyonda kanıtlanabilen atama zorunludur, tüm bölüm izinleri ilk kararı göstermez', () => {
+  const sources = sourcePackage();
+  for (const targets of [['oncelikler'], CANONICAL]) {
+    const { pkg, writerPlan } = structuredPlan({
+      kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y1', karar: 'ata', bolumler: targets }]
+    }, { sources: ['Y0', 'Y1'] });
+    const view = structuredClone(compositionFor(writerPlan, pkg, sources));
+    const index = view.bolumler.findIndex(({ kimlik }) => kimlik === 'oncelikler');
+    assert.equal(view.bolumler[index].zorunlu, true);
+    view.bolumler[index].zorunlu = false;
+    if (targets.length === 1) {
+      assert.throws(() => composition.validateReportComposition(view, { style }), { code: 'ZORUNLU', path: `$.bolumler[${index}].zorunlu` });
+    } else {
+      assert.equal(composition.validateReportComposition(view, { style }).bolumler[index].zorunlu, false);
+    }
+  }
+});
+
 test('kompozisyon v2: değiştirilmiş yapı (izinsiz atıf, hariç kaynak, rol, amaç, başlık, sunucu bloğu) reddedilir', () => {
   const sources = sourcePackage();
   const { pkg, writerPlan } = structuredPlan({
@@ -1084,8 +1102,7 @@ test('özette otomatik bir kaynak olsa da risk yönergesi yalnız izinli ek kayn
   assert.deepEqual(summary.ek_kaynaklar, ['Y1']);
   const rule = summary.zorunlu_aciklamalar.find(({ kimlik }) => kimlik === 'risk_odagi_risk_yok').yonerge;
   assert.match(rule, /yalnızca bu bölümde izin verilen ek kaynakların bildirdiği riskleri/u);
-  assert.match(rule, /ortak izinli bölüm varsa karşılaştırmayı orada yap; ortak izinli bölüm yoksa bu bölümdeki bildirimi kendi göndergesiyle ver/u);
-  assert.doesNotMatch(rule, /tek başına aktarma/u);
+  assert.match(rule, /ek kaynak kurallarındaki çelişki yönergesine uy/u);
   assert.ok(writerPlan.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').ek_kaynaklar.includes('Y0'));
 });
 
@@ -1103,14 +1120,28 @@ test('ortak izinli bölüm yoksa risk yönergesi ile kaynak çelişkisi kuralı 
   const sections = new Map(writerPlan.bolumler.map((section) => [section.kimlik, section.ek_kaynaklar]));
   assert.deepEqual(sections.get('yonetici_degerlendirmesi'), ['Y0']);
   assert.deepEqual(sections.get('faaliyetler'), ['Y1']);
-  // İki kaynağı birlikte alan bölüm yoktur; her iki yönerge de bildirimi kendi izinli bölümünde aktarmaya izin vermelidir.
   assert.ok(![...sections.values()].some((ids) => ids.includes('Y0') && ids.includes('Y1')));
   const rule = writerPlan.bolumler.find(({ kimlik }) => kimlik === 'yonetici_degerlendirmesi')
     .zorunlu_aciklamalar.find(({ kimlik }) => kimlik === 'risk_odagi_risk_yok').yonerge;
-  assert.match(rule, /ortak izinli bölüm yoksa bu bölümdeki bildirimi kendi göndergesiyle ver/u);
-  assert.doesNotMatch(rule, /tek başına aktarma/u);
+  assert.match(rule, /ek kaynak kurallarındaki çelişki yönergesine uy/u);
   const sourceRule = sourcesModule.buildReportSourcePlanExtension(sourcePackage({ withSecond: true }), 1, { restricted: true }).rules;
   assert.match(sourceRule, /Ortak izinli bölüm yoksa veya o bölüm yeni bilgiye kapalıysa her bildirimi yalnızca izinli bölümde kendi göndergesiyle ver/u);
+});
+
+test('Risk odağında otomatik ek bilgi ile yalnız kapanışa atanmış belge ayrı bildirilir', () => {
+  const pkg = pkgOf('S28');
+  pkg.istek.odak = 'riskler';
+  const yapi = { kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y1', karar: 'ata', bolumler: ['genel_sonuc'] }] };
+  const writerPlan = plan.buildReportSectionPlan(pkg, style, { yapi, kaynakKimlikleri: ['Y0', 'Y1'] });
+  assert.deepEqual(writerPlan.bolumler.filter(({ ek_kaynaklar }) => ek_kaynaklar.includes('Y1')).map(({ kimlik }) => kimlik), ['genel_sonuc']);
+  assert.deepEqual(writerPlan.bolumler[0].ek_kaynaklar, ['Y0']);
+  const rule = writerPlan.bolumler[0].zorunlu_aciklamalar.find(({ kimlik }) => kimlik === 'risk_odagi_risk_yok').yonerge;
+  assert.match(rule, /ek kaynak kurallarındaki çelişki yönergesine uy/u);
+  assert.doesNotMatch(rule, /ortak izinli bölüm/u);
+  const messages = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: sourcePackage() });
+  assert.ok(messages.some(({ content }) => content.includes(
+    'Genel Sonuç ancak bütün çelişen kaynaklar yalnız bu bölüme atanmışsa ortak hedef olabilir. Ortak izinli bölüm yoksa veya o bölüm yeni bilgiye kapalıysa her bildirimi yalnızca izinli bölümde kendi göndergesiyle ver'
+  )));
 });
 
 test('faaliyet ayrımı aynı kaynağın iznini gözetir ve ortak hedefte kaynak çelişkisini açıklamaya izin verir', () => {

@@ -249,6 +249,11 @@ kurallarına şunları ekler:
 - bilinmeyen alanın reddi;
 - özel bölümün yalnızca model sahipli ve anlatı rolünde olabilmesi.
 
+V2 kompozisyonunu yeniden doğrularken kurumsal başlık istisnaları için kompozisyonun oluşturulduğu yetkili stil
+verilir. Stil verilmediğinde başlıklara yönetici sınırı uygulanır. Etkin kaynak izinleri ilk atama kararlarının
+tamamını göstermez. Bazı anlatı bölümlerinde izinli, diğerlerinde izinsiz bir kaynak, izinli bölümlerin zorunlu
+olduğunu kanıtlar. Her anlatı bölümüne izin verilen kaynak için zorunluluk bölüm planındaki açık karardan gelir.
+
 Yapısız taslaklar `4i-kompozisyon-1` olarak kalır. Doğrulayıcı iki sürümü de okur; `4i-kompozisyon-1` olarak işaretli
 belgede v2 alanları reddedilir.
 
@@ -321,7 +326,8 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - Atamalı yerleşimde istem, bölümde yalnızca listedeki kaynaklara atıf yapılabileceğini söyler.
 - Risk odağında "risk yok" açıklaması Yönetici Değerlendirmesi'ne ek kaynak risklerini yalnızca o bölümde izinli
   ek kaynak varsa yükler. Aksi hâlde açıklama Rota kayıtlarıyla sınırlı kalır ve ek kaynak riskleri kaynağın atandığı
-  bölüme bırakılır; böylece yönerge izinsiz atıf istemez.
+  bölüme bırakılır. Çelişkili bildirimlerin birlikte ele alınması, iki bildirimin de yeni bilgi olarak aktarılabildiği
+  ortak bir bölüme bağlıdır. Bu koşul sağlanmadığında her bildirim izinli bölümünde kendi göndergesiyle verilir.
 - Otomatik yerleşim ayrı bir öneri çağrısı değildir: aynı tek yazım çağrısında model kaynağı uygun bölüme yerleştirir.
 
 **Sunucu denetimi:**
@@ -331,7 +337,8 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - Hariç tutulan kaynak, paket kurulmadan önce çıkarılır (`resolveGenerationSources`); kalan parçalar B1'den yeniden
   numaralanır.
 - Eşlemedeki bilinmeyen veya silinmiş kaynak `SOURCE_MAPPING_UNKNOWN`, süresi dolmuş kaynak oturumu
-  `SOURCE_SESSION_EXPIRED` koduyla reddedilir. Kaynak sessizce başka bölüme taşınmaz.
+  `SOURCE_SESSION_EXPIRED` koduyla reddedilir. Yerleşimdeki oturum ve belge kimlikleri hem modele gönderimden önce
+  hem taslak saklanmadan önce denetlenir. Hariç tutulan belgenin içeriği taslağın kaynak bağına girmez.
 - Üretim akışı açıldıktan sonra yapı (`STUDIO_INVALID_CONFIG`), kaynak ve yazar hataları HTTP 200 yanıtındaki son
   SSE `hata` olayıyla bildirilir. `ayrinti.alanlar` yalnızca alan yollarını içerir. Akış açılmadan reddedilen
   isteklerde istemci HTTP hata durumunu işler.
@@ -345,6 +352,12 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - Şablonun zorunlu yapısı, Kaynak ve Yöntem Notu ve seçilen sunumun gerektirdiği Ekler bölümü model çağrısından
   önce doğrulanır. Yapılı raporda onay ve indirme aynı Word üreticisini kullanır. Yer işaretleri, dinamik yerleşim
   ve çıktı sınırları üretilen belge üzerinden denetlenir. Onayda üretilen belge bellekte doğrulanır ve saklanmaz.
+- Yapılı Word şablonunda Genel Sonuç başlığının ve anlatı paragrafının WordprocessingML önekleri belge kökünde
+  veya paragrafın kendi XML'i içinde çözülebilmelidir. Yinelenen proje satırına yer işareti ucu konulamaz.
+  Son bölüm ayarları zorunludur. Son bölüm ayarları yerine yer tutucusuz bir yöntem paragrafıyla biten eski
+  şablon, E1 Word yazıcısının kabul ettiği biçimdir. Yapılı raporda açık bölüm sayısına göre numaralı liste
+  kapasitesi model çağrısından önce denetlenir. E1 için altı bölümlük eşik korunur. Desteklenmeyen şablon
+  yapıları güvenli bir şablon hatasıyla bildirilir.
 - Etkin şablon, stil, logo ve diğer girdiler aynı kaldığında onay ve indirme tutarlıdır. Yönetimsel varlık
   değişikliklerinde kesintisiz indirme garanti edilmez. Geçersiz güncel varlıklar indirmeyi engeller ve mevcut hata
   ve yeniden deneme akışları kullanılır.
@@ -359,10 +372,12 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - Kaynak yerleşimi, kullanıcı, kapsam, belge oturumu ve hedef güvenilir biçimde belirlenebiliyorsa geri yüklenir.
   Y0 belge oturumundan bağımsızdır. Yerinde düzenlenen özel bölümün ataması korunur. Silinip yeniden oluşturulan
   bölüm ya da doğrulanamayan taslak için yönetici yeniden karar verir. Hariç tutma veya sınırlı atama sessizce
-  Otomatik yerleşime dönüştürülmez.
+  Otomatik yerleşime dönüştürülmez. “Kayıtlı kararlar olmadan yeni rapor” seçimi, vazgeçilen kararları kendi
+  kapsam ve oturumunda yeniden yüklemeyi engeller. Açık yerel kararlar korunur.
 - Kapatılan bölümün varsayılan (kurumsal ya da yaklaşım) başlığı başlık çakışmasına sayılmaz. Bu kural varsayılan ve açık
   bölüm listesinde aynıdır. Yöneticinin kapalı bölüme yazdığı başlık ise geçerli olmalıdır.
-- Kaynak atanmış bölüm kaldırılmadan ya da kapatılmadan önce yönetici kaynakların ne olacağını seçer.
+- Kaynak atanmış bölüm kaldırılmadan ya da kapatılmadan önce yönetici kaynakların ne olacağını seçer. Taslak
+  kimliği değişirse panelde uygulanmayı bekleyen karar düşer. Aynı taslakta geçici yenileme hatası seçimi silmez.
 - Kaldırılmış kaynağa bağlı eşleme işaretlenir ve gönderilmez. Hata, ilgili alana odaklanır.
 
 **İddia kaydı işaretleme (taslak kurtarma, 07.12.2026):** sınırlı canlı vekil koşusunda (§23) reddedilen beş taslaktan

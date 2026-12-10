@@ -694,7 +694,7 @@ function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned, { s
         yonerge: (supplemental
           ? 'Rapor risk odağıyla istendi ancak görünür Rota kayıtlarında yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bu tespiti Rota kayıtlarıyla sınırla; '
             + (supplementalInSummary
-              ? 'yalnızca bu bölümde izin verilen ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar. Ek kaynaklar birbiriyle çelişiyorsa kaynak çelişkisi yönergesine uy: iki bildirimin de aktarılabileceği ortak izinli bölüm varsa karşılaştırmayı orada yap; ortak izinli bölüm yoksa bu bölümdeki bildirimi kendi göndergesiyle ver ve diğer bildirimin ayrıntısını aktarmadan farkı belirt.'
+              ? 'yalnızca bu bölümde izin verilen ek kaynakların bildirdiği riskleri kaynak ve doğrulanma sınırıyla aktar. Ek kaynaklar birbiriyle çelişiyorsa ek kaynak kurallarındaki çelişki yönergesine uy.'
               : 'ek kaynakların bildirdiği riskleri bu bölümde aktarma; bunlar yalnızca kaynağın atandığı bölümde işlenir.')
           : 'Rapor risk odağıyla istendi ancak görünür kanıtta yönetim dikkati gerektiren gecikme, çelişki ya da kayıtlı engel yok. Bunu açık ve kısa biçimde söyle; odak tercihi nedeniyle risk üretme.')
           + scopeQualifier
