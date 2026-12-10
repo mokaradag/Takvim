@@ -20,7 +20,8 @@ export const RICH_TEXT_SCHEMA = '4i-zengin-metin-1';
 export const RICH_TEXT_BLOCK_TYPES = Object.freeze(['paragraf', 'alt_baslik', 'madde', 'numara']);
 export const RICH_TEXT_MARKS = Object.freeze(['kalin', 'italik', 'alti_cizili']);
 export const RICH_TEXT_LIMITS = Object.freeze({
-  maxSections: 6,
+  // 4I-E2: en çok 12 anlatı bölümü (6 kurumsal + 6 özel); belge yine yalnızca taslağın bölüm kimlikleriyle kabul edilir.
+  maxSections: 12,
   maxBlocksPerSection: 40,
   maxRunsPerBlock: 64,
   maxBlockChars: 4000,
@@ -33,7 +34,8 @@ const ROOT_KEYS = ['sema', 'bolumler'];
 const SECTION_KEYS = ['kimlik', 'bloklar', 'one_cikan_tespit'];
 const BLOCK_KEYS = ['tur', 'parcalar'];
 const RUN_KEYS = ['metin', ...RICH_TEXT_MARKS];
-const SECTION_ID = /^[a-z_]{1,40}$/u;
+// 4I-E2: özel bölüm kimlikleri (`ozel_1` … `ozel_6`) rakam içerir; kalıp eski kimliklerin üst kümesidir.
+const SECTION_ID = /^[a-z_][a-z0-9_]{0,39}$/u;
 const HIGHLIGHT_SECTION = 'yonetici_degerlendirmesi';
 // Satır sonu, sekme ve diğer denetim karakterleri, çift yönlü metin denetimleri, görünmez biçim karakterleri ve
 // etiket bloğu reddedilir (taslak ayrıştırıcısıyla aynı güvenlik çizgisi; paragraf bölünmesi yalnızca bloktur).
@@ -204,16 +206,30 @@ function deepFreeze(value) {
   return value;
 }
 
+/** İddia alıntıları ve Türkçe arama için Unicode gövdesini eşitler. */
+export function foldReportClaimText(text) {
+  return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ').normalize('NFC');
+}
+
+/** Alıntı, bitişik harf, işaret veya sayı dizisinin ortasında başlayıp bitmez. */
+export function reportClaimQuoteBoundaries(text, from, to) {
+  const interior = /(?<=[\p{L}\p{M}\p{N}_])(?=[\p{L}\p{M}\p{N}_])|(?<=\p{Nd}[.,])(?=\p{Nd})|(?<=\p{Nd})(?=[.,]\p{Nd})/uy;
+  interior.lastIndex = from;
+  if (interior.test(text)) return false;
+  interior.lastIndex = to;
+  return !interior.test(text);
+}
+
 /** Blok metnini (biçimsiz) döndürür. */
 export function richTextBlockText(block) {
   return (block?.parcalar ?? []).map((run) => run.metin).join('');
 }
 
-/** Bölümün düz metni: bloklar boş satırla ayrılır; madde ve numaralı satırlar okunur önekle verilir. */
-export function richTextSectionText(section) {
+/** Madde ve numaralı satırları okunur önekle, özgün blok sırasıyla döndürür. */
+export function richTextSectionLines(section) {
   let number = 0;
   let previous = null;
-  const lines = (section?.bloklar ?? []).map((block) => {
+  return (section?.bloklar ?? []).map((block) => {
     number = block.tur === 'numara' ? (previous === 'numara' ? number + 1 : 1) : 0;
     previous = block.tur;
     const text = richTextBlockText(block);
@@ -221,7 +237,10 @@ export function richTextSectionText(section) {
     if (block.tur === 'numara') return `${number}. ${text}`;
     return text;
   });
-  return lines.join('\n\n');
+}
+
+export function richTextSectionText(section) {
+  return richTextSectionLines(section).join('\n\n');
 }
 
 /** Bölümün sözcük sayısı (Türkçe metin için boşlukla ayrılmış sözcükler). */

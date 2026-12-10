@@ -58,6 +58,8 @@ function evict(id, entry, reason) {
   entry.draft = null;
   entry.kunye = null;
   entry.yazim = null;
+  entry.yapi = null;
+  entry.yerlesimOturumu = null;
   entry.hazirlayan = null;
   entry.birim = null;
   entry.belge = null;
@@ -66,6 +68,8 @@ function evict(id, entry, reason) {
   // 4I-E1: taslağa dondurulmuş destekleyici kaynak paketi de bırakılır.
   entry.kaynak = null;
   entry.inceleme?.clear();
+  entry.sorunlar = null;
+  entry.sorunKararlari?.clear();
   entry.onay = null;
   state().refining.get(id)?.abort();
 }

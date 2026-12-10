@@ -1,0 +1,368 @@
+{
+  "kayit": "4i-e2-rapor-yapisi-2026-12-07",
+  "veri": "sentetik",
+  "kurum_ici_nitelendirme": false,
+  "tasiyici": "scripts/planner-model-adapter.mjs (Claude CLI köprüsü)",
+  "model": "claude-haiku-5-5",
+  "efor": "low",
+  "dusunme_politikasi": "düşük eforun kendi davranışı (uyarlamalı düşünme izinli)",
+  "yeniden_deneme": 0,
+  "model_yukseltme": 0,
+  "tavanlar": {
+    "saglayici_istegi": 8,
+    "onbelleksiz_girdi": 200000,
+    "onbellek_okuma": 300000,
+    "cikti_dusunme_dahil": 320000,
+    "cagri_suresi_ms": 600000,
+    "toplam_sure_ms": 3600000
+  },
+  "cagrilar": [
+    {
+      "sira": 1,
+      "senaryo": "C1",
+      "sonuc": "gecerli_taslak_onay_indirme",
+      "neden": null,
+      "saglayici_api_istegi": 1,
+      "sure_ms": 124590,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "efor": "low",
+      "dusunme": "on",
+      "istenen_cikti_siniri": 50260,
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 14945,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 33709,
+        "thinking_tokens": 28078
+      }
+    },
+    {
+      "sira": 2,
+      "senaryo": "C2",
+      "sonuc": "reddedildi",
+      "neden": "REPORT_DRAFT_CLAIM_INVALID objective_claim_only_supplementary_sources $.iddialar[6].sinif",
+      "saglayici_api_istegi": 1,
+      "sure_ms": 111209,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "efor": "low",
+      "dusunme": "on",
+      "istenen_cikti_siniri": 50260,
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 19909,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 28869,
+        "thinking_tokens": 21997
+      }
+    },
+    {
+      "sira": 3,
+      "senaryo": "C3",
+      "sonuc": "reddedildi",
+      "neden": "REPORT_DRAFT_CLAIM_INVALID $.iddialar[6].bolum",
+      "saglayici_api_istegi": 1,
+      "sure_ms": 143630,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "efor": "low",
+      "dusunme": "on",
+      "istenen_cikti_siniri": 50260,
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 10946,
+        "cache_read_input_tokens": 7055,
+        "output_tokens": 37506,
+        "thinking_tokens": 30524
+      }
+    },
+    {
+      "sira": 4,
+      "senaryo": "C4",
+      "sonuc": "reddedildi",
+      "neden": "REPORT_DRAFT_CLAIM_INVALID claim_ref_not_in_paragraph $.iddialar[16].kanitlar",
+      "saglayici_api_istegi": 1,
+      "sure_ms": 136930,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "efor": "low",
+      "dusunme": "on",
+      "istenen_cikti_siniri": 50260,
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 11714,
+        "cache_read_input_tokens": 7055,
+        "output_tokens": 35456,
+        "thinking_tokens": 29075
+      }
+    },
+    {
+      "sira": 5,
+      "senaryo": "C5",
+      "sonuc": "reddedildi",
+      "neden": "REPORT_DRAFT_CLAIM_INVALID claim_ref_not_in_paragraph $.iddialar[5].kanitlar",
+      "saglayici_api_istegi": 1,
+      "sure_ms": 166162,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "efor": "low",
+      "dusunme": "on",
+      "istenen_cikti_siniri": 50260,
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 11943,
+        "cache_read_input_tokens": 7055,
+        "output_tokens": 44631,
+        "thinking_tokens": 35752
+      }
+    },
+    {
+      "sira": 6,
+      "senaryo": "C6",
+      "sonuc": "gecerli_taslak_onay_indirme",
+      "neden": null,
+      "saglayici_api_istegi": 1,
+      "sure_ms": 44391,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "efor": "low",
+      "dusunme": "on",
+      "istenen_cikti_siniri": 46360,
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9477,
+        "cache_read_input_tokens": 7055,
+        "output_tokens": 11056,
+        "thinking_tokens": 8078
+      }
+    },
+    {
+      "sira": 7,
+      "senaryo": "C7",
+      "sonuc": "reddedildi",
+      "neden": "REPORT_DRAFT_CLAIM_INVALID claim_ref_not_in_paragraph $.iddialar[5].kanitlar",
+      "saglayici_api_istegi": 1,
+      "sure_ms": 44635,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "efor": "low",
+      "dusunme": "on",
+      "istenen_cikti_siniri": 44440,
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 8617,
+        "cache_read_input_tokens": 6645,
+        "output_tokens": 11786,
+        "thinking_tokens": 8632
+      }
+    },
+    {
+      "sira": 8,
+      "senaryo": "C8",
+      "sonuc": "gecerli_taslak_onay_indirme",
+      "neden": null,
+      "saglayici_api_istegi": 1,
+      "sure_ms": 203098,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "efor": "low",
+      "dusunme": "on",
+      "istenen_cikti_siniri": 55660,
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 13825,
+        "cache_read_input_tokens": 7055,
+        "output_tokens": 53331,
+        "thinking_tokens": 44159
+      }
+    }
+  ],
+  "toplam": {
+    "kopru_cagrisi": 8,
+    "saglayici_api_istegi": 8,
+    "onbelleksiz_girdi": 101392,
+    "onbellek_okuma": 41920,
+    "cikti_dusunme_dahil": 256344,
+    "dusunme": 206295,
+    "gecerli_taslak": 3,
+    "reddedilen_taslak": 5
+  },
+  "durdurma": null,
+  "kopru_dogrulama": {
+    "aciklama": "Senaryo koşusundan önce köprünün model, efor ve bütçe zorlamasını doğrulamak için yapılan ayrı çağrılar; rapor içeriği üretmez.",
+    "cagrilar": [
+      {
+        "ad": "yoklama",
+        "saglayici_api_istegi": 1,
+        "gozlenen_modeller": [
+          "claude-haiku-5-5"
+        ],
+        "efor": "low",
+        "sonuc": "gecti",
+        "kullanim": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 1352,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 105,
+          "thinking_tokens": 0
+        }
+      },
+      {
+        "ad": "cagri_sayisi_tavani",
+        "saglayici_api_istegi": 0,
+        "sonuc": "cagri_oncesi_reddedildi PLANNER_BUDGET_CALLS"
+      },
+      {
+        "ad": "onbelleksiz_girdi_tavani",
+        "saglayici_api_istegi": 0,
+        "sonuc": "cagri_oncesi_reddedildi PLANNER_BUDGET_TOKENS"
+      },
+      {
+        "ad": "cikti_siniri",
+        "saglayici_api_istegi": 5,
+        "gozlenen_modeller": [
+          "claude-haiku-5-5",
+          "<synthetic>"
+        ],
+        "efor": "low",
+        "sonuc": "reddedildi PLANNER_PROVIDER_ERROR (apiCalls 5 ≠ 1)",
+        "kullanim": {
+          "input_tokens": 12,
+          "cache_creation_input_tokens": 5009,
+          "cache_read_input_tokens": 3979,
+          "output_tokens": 4096,
+          "thinking_tokens": 1454
+        },
+        "bulgu": "CLAUDE_CODE_MAX_OUTPUT_TOKENS istek başına sınırdır; CLI sınıra ulaşınca aynı köprü çağrısında ek istek açabilir. Köprü apiCalls ≠ 1 durumunu reddeder, ancak harcanan belirteçler geri alınamaz. Toplam tavan çağıran koşucunun kümülatif denetimiyle sağlandı."
+      }
+    ],
+    "toplam": {
+      "saglayici_api_istegi": 6,
+      "onbelleksiz_girdi": 6375,
+      "onbellek_okuma": 3979,
+      "cikti_dusunme_dahil": 4201,
+      "dusunme": 1454
+    }
+  },
+  "genel_toplam": {
+    "saglayici_api_istegi": 14,
+    "onbelleksiz_girdi": 107767,
+    "onbellek_okuma": 45899,
+    "cikti_dusunme_dahil": 260545,
+    "dusunme": 207749
+  },
+  "yeniden_oynatma": {
+    "tarih": "2026-12-07",
+    "amac": "İddia kaydı işaretleme (Stüdyo taslak kurtarma) değişikliğini yeni model çağrısı yapmadan aynı ham yanıtlarla doğrulamak",
+    "girdi": "canlı koşuda kaydedilen 8 değiştirilmemiş ham yanıt (depo dışı)",
+    "tasiyici": "kaydı okuyan ağ geçidi; sağlayıcı yok",
+    "saglayici_api_istegi": 0,
+    "onbelleksiz_girdi": 0,
+    "onbellek_okuma": 0,
+    "cikti_dusunme_dahil": 0,
+    "model_efor_istem_degisti": false,
+    "nitelendirme_yolu": "katı (değişmedi)",
+    "kararlar": "betikle verildi; iddiaların doğrulanması değildir",
+    "senaryolar": [
+      {
+        "senaryo": "C1",
+        "kosu_aninda": "gecerli",
+        "dogrulanan_iddia": 29,
+        "isaretli_kayit": 0,
+        "isaret_nedenleri": [],
+        "onay_engeli": null,
+        "kararlardan_sonra": "onaylandi_indirildi",
+        "word_isaret_izi": []
+      },
+      {
+        "senaryo": "C2",
+        "kosu_aninda": "reddedildi",
+        "dogrulanan_iddia": 23,
+        "isaretli_kayit": 14,
+        "isaret_nedenleri": [
+          "objective_claim_only_supplementary_sources"
+        ],
+        "onay_engeli": "STUDIO_CLAIMS_UNRESOLVED",
+        "kararlardan_sonra": "onaylandi_indirildi",
+        "word_isaret_izi": []
+      },
+      {
+        "senaryo": "C3",
+        "kosu_aninda": "reddedildi",
+        "dogrulanan_iddia": 36,
+        "isaretli_kayit": 2,
+        "isaret_nedenleri": [
+          "bolum"
+        ],
+        "onay_engeli": "STUDIO_CLAIMS_UNRESOLVED",
+        "kararlardan_sonra": "onaylandi_indirildi",
+        "word_isaret_izi": []
+      },
+      {
+        "senaryo": "C4",
+        "kosu_aninda": "reddedildi",
+        "dogrulanan_iddia": 27,
+        "isaretli_kayit": 1,
+        "isaret_nedenleri": [
+          "claim_ref_not_in_paragraph"
+        ],
+        "onay_engeli": "STUDIO_CLAIMS_UNRESOLVED",
+        "kararlardan_sonra": "onaylandi_indirildi",
+        "word_isaret_izi": []
+      },
+      {
+        "senaryo": "C5",
+        "kosu_aninda": "reddedildi",
+        "dogrulanan_iddia": 55,
+        "isaretli_kayit": 2,
+        "isaret_nedenleri": [
+          "claim_ref_not_in_paragraph"
+        ],
+        "onay_engeli": "STUDIO_CLAIMS_UNRESOLVED",
+        "kararlardan_sonra": "onaylandi_indirildi",
+        "word_isaret_izi": []
+      },
+      {
+        "senaryo": "C6",
+        "kosu_aninda": "gecerli",
+        "dogrulanan_iddia": 10,
+        "isaretli_kayit": 0,
+        "isaret_nedenleri": [],
+        "onay_engeli": null,
+        "kararlardan_sonra": "onaylandi_indirildi",
+        "word_isaret_izi": []
+      },
+      {
+        "senaryo": "C7",
+        "kosu_aninda": "reddedildi",
+        "dogrulanan_iddia": 19,
+        "isaretli_kayit": 1,
+        "isaret_nedenleri": [
+          "claim_ref_not_in_paragraph"
+        ],
+        "onay_engeli": "STUDIO_CLAIMS_UNRESOLVED",
+        "kararlardan_sonra": "onaylandi_indirildi",
+        "word_isaret_izi": []
+      },
+      {
+        "senaryo": "C8",
+        "kosu_aninda": "gecerli",
+        "dogrulanan_iddia": 61,
+        "isaretli_kayit": 0,
+        "isaret_nedenleri": [],
+        "onay_engeli": null,
+        "kararlardan_sonra": "onaylandi_indirildi",
+        "word_isaret_izi": []
+      }
+    ]
+  }
+}

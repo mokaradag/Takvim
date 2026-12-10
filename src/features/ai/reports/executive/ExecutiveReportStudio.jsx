@@ -2,7 +2,9 @@
 import '../../../../app/styles/executive-report.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
-import { applyStudioPreset, defaultStudioConfig, reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { applyStudioPreset, defaultStudioConfig, reportApprovalNote, STUDIO_PRESETS, studioPresetKeepsClosedSections } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { REPORT_CUSTOM_SECTION_ID } from '../../../../domain/ai/report/reportStructure.js';
+import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { RichTextError, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { useAppState } from '../../../../state/AppStateProvider';
 import {
@@ -29,9 +31,9 @@ import {
   studioErrorTitle,
   studioSourceNoteError,
   studioSourceRequest,
-  studioSourcesDiffer,
-  studioSourcesPending
+  studioSourcesDiffer
 } from './studioModel.js';
+import { dropSourceMappings, renameStructureSection, setStructureApproach, setStructureMode, staleSourceMappings, structureInput, structureSections, structureSourceAvailability, withSourceMapping } from './studioStructureModel.js';
 import { StudioConfigure } from './StudioConfigure.jsx';
 import { StudioGenerating } from './StudioGenerating.jsx';
 import { StudioReview } from './StudioReview.jsx';
@@ -61,6 +63,7 @@ let rememberedDraft = null;
 let rememberedGeneration = null;
 let navigationSave = null;
 let rememberedSource = null;
+let rememberedPlacement = null;
 let interruptedSourceUpload = null;
 const consentWithdrawals = new Map();
 const EMPTY_SAVE_STATE = { pending: false, saving: false, error: null, conflictVersion: null };
@@ -107,15 +110,31 @@ function mergeStatus(draft, status) {
     || (status.surum === draft.surum && status.incelemeSurumu < draft.incelemeSurumu)) return draft;
   const byId = new Map(status.bolumler.map((section) => [section.kimlik, section]));
   const onayNotu = reportApprovalNote(status.durum === 'onaylandi', status.bolumler.filter((section) => section.duzenlendi).length);
+  const previousOrderNote = draft.sunum.yapiDuzeniNotu;
+  const orderNote = status.yapiDuzeniNotu ?? status.sunum?.yapiDuzeniNotu ?? previousOrderNote;
+  let kaynakNotu = status.sunum?.kaynakNotu ?? draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, onayNotu);
+  if (!status.sunum && orderNote !== previousOrderNote) {
+    kaynakNotu = previousOrderNote
+      ? kaynakNotu.replace(` ${previousOrderNote}`, orderNote ? ` ${orderNote}` : '')
+      : orderNote ? `${kaynakNotu} ${orderNote}` : kaynakNotu;
+  }
+  const issueStatuses = new Map(status.sorunluIddialar?.map((issue) => [issue.kimlik, issue]));
+  const issues = draft.sorunluIddialar?.map((issue) => {
+    const update = issueStatuses.get(issue.kimlik);
+    if (!update) return issue;
+    const { korunmaAni, ...details } = issue;
+    return { ...details, durum: update.durum, ...(update.korunmaAni ? { korunmaAni: update.korunmaAni } : {}) };
+  });
   return {
     ...draft,
     surum: status.surum,
     incelemeSurumu: status.incelemeSurumu ?? draft.incelemeSurumu,
     durum: status.durum,
     onay: status.onay,
-    sunum: { ...draft.sunum, onayNotu, kaynakNotu: draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, onayNotu) },
+    sunum: { ...draft.sunum, onayNotu, kaynakNotu, ...(orderNote === undefined ? {} : { yapiDuzeniNotu: orderNote }) },
     revizyonlar: status.revizyonlar ?? draft.revizyonlar,
     kompozisyon: status.kompozisyon ?? draft.kompozisyon,
+    ...(issues ? { sorunluIddialar: issues } : {}),
     ...(status.kalanMs == null ? {} : { kalanMs: status.kalanMs, kalanOlcumAni: performance.now() }),
     bolumler: draft.bolumler.map((section) => ({ ...section, ...(byId.get(section.kimlik) ?? {}) })),
     // Düzenlenen bölümün yazar beyanları düzenlenen metne taşınmaz (sunucu görünümüyle aynı kural).
@@ -123,6 +142,10 @@ function mergeStatus(draft, status) {
     model: status.cagrilar && status.cagrilar.kalanDuzeltme < draft.model.kalanDuzeltme
       ? { ...draft.model, ...status.cagrilar } : draft.model
   };
+}
+
+function hasIssueDecision(draft, issueId, keep) {
+  return draft?.sorunluIddialar?.some(({ kimlik, durum }) => kimlik === issueId && durum === (keep ? 'korundu' : 'acik'));
 }
 
 function isUncertainWrite({ code }) {
@@ -145,7 +168,7 @@ function invalidFromFailure(failure) {
 function generationSourceFailure(result) {
   if (result.code === 'SOURCES_DISABLED') return 'kapali';
   if (['SOURCE_SESSION_EXPIRED', 'SOURCE_SESSION_NOT_FOUND'].includes(result.code)) return 'oturum_yok';
-  if (result.code === 'SOURCE_SELECTION_CHANGED'
+  if (['SOURCE_SELECTION_CHANGED', 'SOURCE_MAPPING_UNKNOWN'].includes(result.code)
     || (result.code === 'STUDIO_DRAFT_INVALIDATED' && result.details?.neden === 'kaynak')
     || (result.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && result.details?.neden === 'kaynak')) return 'degisti';
   return null;
@@ -154,6 +177,83 @@ function generationSourceFailure(result) {
 function missingBoundDocument(bound, selected) {
   return bound?.oturum && selected.oturum === bound.oturum
     && bound.belgeler.some(({ kimlik }) => !selected.belgeKimlikleri?.includes(kimlik));
+}
+
+function placementScopeKey(scope) {
+  return JSON.stringify([scope?.tur, [...(scope?.kimlikler ?? [])].sort()]);
+}
+
+function samePlacementScope(left, right) {
+  return placementScopeKey(left) === placementScopeKey(right);
+}
+
+function placementDecisionKey(scope, source, session) {
+  return JSON.stringify([placementScopeKey(scope), source, session ?? null]);
+}
+
+function placementMappingKey({ kaynak, karar, bolumler }) {
+  return JSON.stringify([kaynak, karar, [...(bolumler ?? [])].sort()]);
+}
+
+function placementCustomTargets(config, mappings) {
+  const targets = new Set(mappings.flatMap(({ bolumler }) => bolumler ?? []).filter((id) => REPORT_CUSTOM_SECTION_ID.test(id)));
+  return structureSections(config).filter(({ kimlik }) => targets.has(kimlik))
+    .map(({ kimlik, baslik, rol, amac }) => JSON.stringify([kimlik, baslik, rol, amac])).sort();
+}
+
+function placementConfirmationKey(config, session, draftId) {
+  const mappings = structureInput(config).kaynak_esleme ?? [];
+  const custom = placementCustomTargets(config, mappings);
+  return JSON.stringify([placementScopeKey(config.istek.kapsam), session, mappings.map(placementMappingKey).sort(), custom.length ? draftId : null, custom]);
+}
+
+function localSourcePlacement(config, decisions, source, session, draftId) {
+  const decision = decisions.get(placementDecisionKey(config.istek.kapsam, source, source === REPORT_SOURCE_NOTE_ID ? null : session));
+  if (!decision?.mapping) return [];
+  const targets = placementCustomTargets(config, [decision.mapping]);
+  const available = new Set(structureSections(config).map(({ kimlik }) => kimlik));
+  const stale = decision.mapping.bolumler?.some((id) => !available.has(id) || config.yazim.kapali_bolumler.includes(id))
+    || (targets.length > 0 && (decision.draftId !== draftId || JSON.stringify(decision.targets) !== JSON.stringify(targets)));
+  return [stale ? { ...decision.mapping, bolumler: [] } : decision.mapping];
+}
+
+function draftPlacementSession(draft) {
+  return draft?.yerlesimOturumu ?? draft?.kaynaklar?.oturum ?? null;
+}
+
+/**
+ * Kayıtlı taslağın kapsamındaki yerleşim kararlarını kaynak bazında geri getirir. Bu kapsamda açıkça verilmiş karar
+ * (Otomatik dahil) korunur. Belge kararları yalnızca taslağın kaynak oturumu seçiliyken, ek bilgi (Y0) kararı ise
+ * belge oturumundan bağımsız olarak geri gelir.
+ */
+function savedSourcePlacements(config, draft, session, decisions, edits) {
+  if (!draft) return [];
+  const documents = Boolean(session) && session === draftPlacementSession(draft);
+  const current = new Set(structureSections(config).map(({ kimlik }) => kimlik));
+  const closed = new Set(config.yazim.kapali_bolumler);
+  return (structureInput(draft.yapilandirma).kaynak_esleme ?? []).filter(({ kaynak }) => (kaynak === REPORT_SOURCE_NOTE_ID || documents)
+    && !decisions.has(placementDecisionKey(config.istek.kapsam, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : session)))
+    .map((entry) => entry.bolumler?.some((id) => closed.has(id) || !current.has(id) || edits.newCustom?.has(id))
+      ? { ...entry, bolumler: [] } : entry);
+}
+
+const CONFIG_GROUPS = ['istek', 'yazim', 'sunum', 'kunye'];
+
+function applyConfigChanges(config, changes) {
+  return Object.fromEntries([...Object.entries(config), ...CONFIG_GROUPS.map((key) => {
+    const group = { ...config[key] };
+    for (const [field, value] of changes.get(key) ?? []) {
+      if (value === undefined) delete group[field];
+      else group[field] = value;
+    }
+    return [key, group];
+  })]);
+}
+
+function rememberPlacement(owner, config, session, decided, structureEdits, changes, scopePending, draftId) {
+  const confirmed = rememberedPlacement?.owner === owner ? rememberedPlacement.confirmed : null;
+  rememberedPlacement = { owner, session, decided, structureEdits, changes, scopePending, scope: config.istek.kapsam,
+    yapi: config.yapi, closed: config.yazim.kapali_bolumler, draftId, confirmed };
 }
 
 export default function ExecutiveReportStudio({ active = true, onEditorChromeChange }) {
@@ -169,9 +269,31 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const actualMode = owner !== null;
   const [options, setOptions] = useState({ loading: true, data: null, error: null });
   const [optionsAttempt, setOptionsAttempt] = useState(0);
+  const structureHeadingsRef = useRef(null);
   const [resumeAttempt, setResumeAttempt] = useState(0);
   const [resumeFailure, setResumeFailure] = useState(null);
-  const [config, setConfig] = useState(defaultStudioConfig);
+  const newReportFocus = useRef(false);
+  const generateButton = useRef(null);
+  useEffect(() => {
+    if (resumeFailure || !newReportFocus.current) return;
+    newReportFocus.current = false;
+    const button = generateButton.current;
+    const target = button?.disabled ? button.closest('aside') : button;
+    target?.focus();
+  }, [resumeFailure]);
+  const resumeFailed = useRef(false);
+  const [resumePending, setResumePending] = useState(true);
+  const resumePendingRef = useRef(true);
+  const [{ config, session: placementSession }, setConfiguration] = useState(() => {
+    const defaults = defaultStudioConfig();
+    const pending = rememberedPlacement?.owner === owner ? rememberedPlacement : null;
+    const restored = pending ? applyConfigChanges(defaults, pending.changes) : defaults;
+    return { session: pending?.session ?? null, config: pending
+      ? { ...restored, istek: { ...restored.istek, kapsam: pending.scope }, yapi: pending.yapi,
+        yazim: { ...restored.yazim, kapali_bolumler: pending.closed } }
+      : defaults };
+  });
+  const configurationRef = useRef({ config, session: placementSession });
   const [stage, setStage] = useState('yapilandir');
   const [draft, setDraft] = useState(null);
   const [doc, setDoc] = useState(null);
@@ -200,12 +322,25 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const saveStateRef = useRef(EMPTY_SAVE_STATE);
   const saveChain = useRef(Promise.resolve());
   const reviewChain = useRef(Promise.resolve());
+  const pendingIssueDecisions = useRef(new Set());
   const restoreRef = useRef(false);
   const [restoring, setRestoring] = useState(false);
   const docRef = useRef(null);
   const savedDocRef = useRef(null);
   const uncertainSave = useRef(null);
-  const configEdited = useRef(false);
+  const configEdited = useRef(rememberedPlacement?.owner === owner);
+  const configChanges = useRef(rememberedPlacement?.owner === owner ? rememberedPlacement.changes : new Map());
+  const structureEdits = useRef((rememberedPlacement?.owner === owner && rememberedPlacement.structureEdits) || {});
+  const [placementScopePending, setPlacementScopePending] = useState(() => Boolean(rememberedPlacement?.owner === owner && rememberedPlacement.scopePending));
+  const placementScopePendingRef = useRef(placementScopePending);
+  const updatePlacementScopePending = useCallback((value) => {
+    placementScopePendingRef.current = value;
+    setPlacementScopePending(value);
+  }, []);
+  // Otomatiğe dönülen belgeler de açık karardır; aynı kısa kimlik başka oturumda bu kararı devralmaz.
+  const placementDecided = useRef(rememberedPlacement?.owner === owner ? rememberedPlacement.decided : new Map());
+  const sourcesEdited = useRef(false);
+  const sourceSelectionEdited = useRef(false);
   const draftRef = useRef(null);
   const draftLifecycle = useRef(0);
   const documentEpoch = useRef(0);
@@ -221,6 +356,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const previousStage = useRef(null);
   const stageRequest = useRef(0);
   const mounted = useRef(true);
+
+  const installConfig = useCallback((next, session) => {
+    configurationRef.current = { config: next, session };
+    setConfiguration(configurationRef.current);
+  }, []);
 
   // Kayıt zinciri ve gezinme temizliği, React yeniden çizmeden önce de son çakışmayı görmelidir.
   const setSaveState = useCallback((change) => {
@@ -270,17 +410,41 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     }
   }, [installDoc, installDraft, owner, setSaveState]);
 
-  const changeSources = useCallback((next, { edited = false, unavailable = null, synced = false, cleanup = false, interrupted = false } = {}) => {
+  const changeSources = useCallback((next, { edited = false, unavailable = null, synced = false, cleanup = false, interrupted = false, noteEdited = false } = {}) => {
     if (interrupted && owner !== null) interruptedSourceUpload = owner;
     const previous = sourcesRef.current;
     if (cleanup) next = { ...previous, yukleniyor: false };
-    if (edited) configEdited.current = true;
+    if (edited) {
+      sourcesEdited.current = true;
+      if (!noteEdited) sourceSelectionEdited.current = true;
+    }
     const previousDocuments = previous.belgeKimlikleri ?? [];
     const nextDocuments = next.belgeKimlikleri ?? [];
     if (unavailable || previous.oturum !== next.oturum || previousDocuments.length !== nextDocuments.length
       || previousDocuments.some((id) => !nextDocuments.includes(id)) || previous.ekBilgi !== next.ekBilgi) sourceSelectionEpoch.current += 1;
     sourcesRef.current = next;
     setSources(next);
+    const sessionChanged = edited && !noteEdited && next.oturum !== previous.oturum;
+    // Önceki oturum açılırken önce kimliği, ardından sunucunun doğruladığı belge listesi gelir.
+    const documentsLoaded = synced && next.dogrulandi && !previousDocuments.length && nextDocuments.length > 0;
+    if (sessionChanged || documentsLoaded) {
+      const { config: current, session } = configurationRef.current;
+      if (session === next.oturum || !staleSourceMappings(current, [REPORT_SOURCE_NOTE_ID]).length) {
+        const savedDraft = draftRef.current;
+        const draftId = savedDraft?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null);
+        const local = next.oturum ? nextDocuments.flatMap((id) =>
+          localSourcePlacement(current, placementDecided.current, id, next.oturum, draftId)) : [];
+        const restored = savedSourcePlacements(current, savedDraft, next.oturum, placementDecided.current, structureEdits.current);
+        const config = withSourceMapping(current, [...local, ...restored]);
+        if (config !== current) {
+          if (restored.length && !samePlacementScope(config.istek.kapsam, savedDraft.yapilandirma.istek.kapsam)) updatePlacementScopePending(true);
+          const documentSession = staleSourceMappings(config, [REPORT_SOURCE_NOTE_ID]).length ? next.oturum : null;
+          installConfig(config, documentSession);
+          rememberPlacement(owner, config, documentSession, placementDecided.current, structureEdits.current,
+            configChanges.current, placementScopePendingRef.current, draftId);
+        }
+      }
+    }
     if (owner !== null && (next.oturum || (previous.oturum && (edited || unavailable)))) {
       rememberedSource = { owner, oturum: next.oturum };
     }
@@ -294,7 +458,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (invalidated(draftRef.current?.kaynaklar)) {
       markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
     }
-  }, [markInvalid, owner]);
+  }, [installConfig, markInvalid, owner, updatePlacementScopePending]);
 
   const handleSourceFailure = useCallback((result) => {
     if (result.code === 'SOURCES_DISABLED') {
@@ -323,31 +487,39 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     loadStudioOptions({ signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       if (!result.ok) {
-        setOptions({ loading: false, data: null, error: result });
+        const clearOptions = ['SESSION_REQUIRED', 'UNAUTHORIZED', 'FORBIDDEN', 'AUTHORIZATION_CHANGED', 'STUDIO_DISABLED', 'AI_DISABLED'].includes(result.code);
+        if (clearOptions) structureHeadingsRef.current = null;
+        setOptions((current) => ({
+          loading: false,
+          data: clearOptions ? null : current.data,
+          error: result
+        }));
         return;
       }
+      structureHeadingsRef.current = result.yapiBasliklari;
       setOptions({ loading: false, data: result, error: null });
       if (result.kaynaklar?.durum !== 'acik' && (sourcesRef.current.oturum || draftRef.current?.kaynaklar)) {
         handleSourceFailure({ code: 'SOURCES_DISABLED' });
       }
-      setConfig((current) => {
-        if (current.istek.kapsam) return current;
+      const { config: current, session } = configurationRef.current;
+      if (!current.istek.kapsam) {
         const scopes = result.kapsam ?? {};
         const kapsam = scopes.ekip?.length
           ? { tur: 'ekip', kimlikler: [scopes.ekip[0].deger] }
           : scopes.proje?.length
             ? { tur: 'proje', kimlikler: [scopes.proje[0].deger] }
             : scopes.kisi?.length ? { tur: 'kisi', kimlikler: [scopes.kisi[0].deger] } : null;
-        return kapsam ? { ...current, istek: { ...current.istek, kapsam } } : current;
-      });
+        if (kapsam) installConfig({ ...current, istek: { ...current.istek, kapsam } }, session);
+      }
     });
     return () => controller.abort();
-  }, [actualMode, handleSourceFailure, optionsAttempt]);
+  }, [actualMode, handleSourceFailure, installConfig, optionsAttempt]);
 
   // ---- taslağı sürdürme (sunucudaki içerik yeniden doğrulanır)
   const adoptDraft = useCallback((incoming, measuredAt, { preserveDocument = false, restoreSources = true } = {}) => {
     if (!mounted.current) return false;
     const source = incoming.kaynaklar;
+    const sourceSession = draftPlacementSession(incoming);
     const selected = sourcesRef.current;
     if (selected.dogrulandi && missingBoundDocument(source, selected)) {
       if (!draftRef.current || draftRef.current.kimlik === incoming.kimlik) {
@@ -360,10 +532,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     setClock({ wall: Date.now(), elapsed: performance.now() });
     uncertainSave.current = null;
     installDraft({ ...incoming, kalanOlcumAni: measuredAt, ozgunIddialar: incoming.ozgunIddialar ?? incoming.iddialar });
-    if (restoreSources && source?.oturum && !selected.yukleniyor
-      && (!selected.oturum || (selected.oturum === source.oturum && !selected.dogrulandi))) {
-      changeSources({ ...selected, oturum: source.oturum, belgeSayisi: source.belgeler.length,
-        belgeKimlikleri: source.belgeler.map(({ kimlik }) => kimlik), dogrulandi: false });
+    if (restoreSources && sourceSession && !selected.yukleniyor
+      && (!selected.oturum || (selected.oturum === sourceSession && !selected.dogrulandi))) {
+      const documents = source?.belgeler ?? [];
+      changeSources({ ...selected, oturum: sourceSession, belgeSayisi: documents.length,
+        belgeKimlikleri: documents.map(({ kimlik }) => kimlik), dogrulandi: false });
     }
     if (!preserveDocument) {
       documentEpoch.current += 1;
@@ -393,6 +566,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (navigationSave?.owner === owner && navigationSave.id === draftId) clearNavigationSave(navigationSave);
     } else if (purpose === 'resume') {
       rememberedDraft = { owner, id: draftId };
+      resumeFailed.current = true;
       setResumeFailure(result);
     } else {
       // Üretim kabul edilmiş olsa da kayıt, ilk doğrulama anında henüz oluşturulmamış olabilir.
@@ -457,9 +631,102 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const preserveDocument = preserveMatchingDocument && incoming.surum === draftRef.current?.surum
       && matchesSavedDocument(docRef.current, incoming.belge);
     const sourceDeselected = rememberedSource?.owner === owner && rememberedSource.oturum === null;
-    if (!adoptDraft(incoming, result.measuredAt, { preserveDocument, restoreSources: !configEdited.current && !sourceDeselected })) return null;
+    const pendingPlacement = purpose === 'resume' && rememberedPlacement?.owner === owner ? rememberedPlacement : null;
+    const priorDraftId = pendingPlacement?.draftId ?? rememberedDraft?.id;
+    if (!adoptDraft(incoming, result.measuredAt, { preserveDocument, restoreSources: !sourceSelectionEdited.current && !sourceDeselected })) return null;
     if (purpose === 'reload') return result;
-    if (purpose === 'generation' || !configEdited.current) setConfig(incoming.yapilandirma);
+    const recovered = purpose === 'generation';
+    if (recovered) {
+      configEdited.current = false;
+      configChanges.current = new Map();
+      structureEdits.current = {};
+      updatePlacementScopePending(false);
+      placementDecided.current = new Map();
+      sourcesEdited.current = false;
+      sourceSelectionEdited.current = false;
+      if (rememberedPlacement?.owner === owner) rememberedPlacement = null;
+    }
+    const saved = incoming.yapilandirma;
+    const savedMappings = structureInput(saved).kaynak_esleme ?? [];
+    const { config: edited, session: previousSession } = configurationRef.current;
+    const edits = structureEdits.current;
+    let base = configEdited.current ? applyConfigChanges(saved, configChanges.current) : saved;
+    if (edits.resetComparison && base.istek.karsilastirma === 'ozel_donem') {
+      const istek = { ...base.istek, karsilastirma: 'yok' };
+      delete istek.karsilastirma_donemi;
+      base = { ...base, istek };
+    }
+    // Seçilmiş kaynak yerleşimi verildiği kapsama bağlıdır.
+    if (configEdited.current && [...placementDecided.current.values()].some(({ scope }) => scope === placementScopeKey(edited.istek.kapsam))) {
+      base.istek.kapsam = edited.istek.kapsam;
+    }
+    const editedSession = configEdited.current ? previousSession : null;
+    const savedSession = draftPlacementSession(incoming);
+    const sameScope = samePlacementScope(saved.istek.kapsam, base.istek.kapsam);
+    const differentDraft = purpose === 'resume' && Boolean(priorDraftId && priorDraftId !== incoming.kimlik);
+    // Doğrulanamayan eski yerleşim, oturumu boş bırakılarak kaldırılmayı bekleyen karar olarak gösterilir.
+    const canKeepDocumentMappings = !editedSession || savedSession === editedSession;
+    const localMappings = configEdited.current ? (structureInput(edited).kaynak_esleme ?? []).filter(({ kaynak }) =>
+      placementDecided.current.has(placementDecisionKey(edited.istek.kapsam, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : editedSession)))
+      .map((entry) => differentDraft
+        && entry.bolumler?.some((id) => REPORT_CUSTOM_SECTION_ID.test(id)) ? { ...entry, bolumler: [] } : entry) : [];
+    const restoredMapping = savedMappings.filter(({ kaynak }) => !localMappings.some((entry) => entry.kaynak === kaynak)
+      && (kaynak === REPORT_SOURCE_NOTE_ID || canKeepDocumentMappings)
+      && !placementDecided.current.has(placementDecisionKey(base.istek.kapsam, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : savedSession)));
+    const ignored = savedMappings.filter((entry) => !restoredMapping.includes(entry)).map(({ kaynak }) => kaynak);
+    const savedStructure = ignored.length ? dropSourceMappings(saved, ignored) : saved;
+    base = { ...base, yapi: savedStructure.yapi };
+    if (edits.smartReset) base = setStructureMode(base, 'akilli');
+    if (edits.layout && !differentDraft) {
+      // Yerel özel bölümü kayıtlı bölümle aynı kısa kimlikten tanıyamayız.
+      base = { ...base, yapi: { ...edited.yapi, yaklasim: structureInput(base).yaklasim } };
+    } else if (edits.mode) base = setStructureMode(base, edits.mode);
+    for (const [id, title] of edits.titles ?? []) {
+      if (!differentDraft || !REPORT_CUSTOM_SECTION_ID.test(id)) base = renameStructureSection(base, id, title);
+    }
+    const discardedLayout = differentDraft && (edits.layout || [...(edits.titles?.keys() ?? [])].some((id) => REPORT_CUSTOM_SECTION_ID.test(id))
+      || localMappings.some(({ bolumler }) => bolumler?.length === 0));
+    if (discardedLayout) {
+      edits.layout = false;
+      edits.titles = new Map([...(edits.titles ?? [])].filter(([id]) => !REPORT_CUSTOM_SECTION_ID.test(id)));
+      edits.newCustom = new Set();
+      setNotice({ ton: 'uyari', baslik: 'Farklı rapor taslağı açıldı',
+        metin: 'Özel bölüm değişiklikleri yeni taslağa taşınmadı. Özel bölüm düzenini ve kaynak hedeflerini gözden geçirin.', discardedLayout: true });
+    }
+    if (edits.approach) base = setStructureApproach(base, structureInput(edited).yaklasim);
+    const localTargets = new Set(localMappings.flatMap(({ bolumler }) => bolumler ?? []));
+    let presetBase = edits.resetVisibility?.smartReset ? setStructureMode(saved, 'akilli') : saved;
+    if (edits.resetVisibility?.approach !== undefined) presetBase = setStructureApproach(presetBase, edits.resetVisibility.approach);
+    if (structureInput(presetBase).kip === 'ozel') {
+      for (const [id, title] of edits.resetVisibility?.titles ?? []) {
+        if (!differentDraft || !REPORT_CUSTOM_SECTION_ID.test(id)) presetBase = renameStructureSection(presetBase, id, title);
+      }
+    }
+    const headings = structureHeadingsRef.current;
+    const preserveVisibility = headings ? studioPresetKeepsClosedSections(presetBase, headings) : Boolean(presetBase.yapi);
+    const resetVisibility = edits.resetVisibility && !preserveVisibility;
+    const closed = new Set(resetVisibility ? [] : saved.yazim.kapali_bolumler);
+    const visibility = new Map([...(resetVisibility ? [] : edits.visibilityBeforeReset ?? []), ...(edits.visibility ?? [])]);
+    for (const [id, open] of visibility) {
+      if (open) closed.delete(id);
+      else closed.add(id);
+    }
+    for (const id of localTargets) closed.delete(id);
+    const safeMapping = restoredMapping.map((entry) => entry.bolumler?.some((id) => closed.has(id) || edits.newCustom?.has(id)
+      || (edits.layout && !structureSections(base).some(({ kimlik }) => kimlik === id)))
+      ? { ...entry, bolumler: [] } : entry);
+    base = { ...base, yazim: { ...base.yazim, kapali_bolumler: [...closed] } };
+    const existingMappings = (structureInput(base).kaynak_esleme ?? []).map(({ kaynak }) => kaynak);
+    const next = existingMappings.length || localMappings.length || safeMapping.length
+      ? withSourceMapping(dropSourceMappings(base, existingMappings), [...localMappings, ...safeMapping]) : base;
+    const session = staleSourceMappings(next, [REPORT_SOURCE_NOTE_ID]).length ? (editedSession ?? savedSession) : null;
+    const confirmed = pendingPlacement?.confirmed === placementConfirmationKey(next, session, incoming.kimlik);
+    const scopePending = !confirmed && (placementScopePendingRef.current || Boolean(!sameScope && restoredMapping.length));
+    updatePlacementScopePending(scopePending);
+    installConfig(next, session);
+    if (pendingPlacement || scopePending || (configEdited.current && safeMapping.length)) {
+      rememberPlacement(owner, next, session, placementDecided.current, edits, configChanges.current, scopePending, incoming.kimlik);
+    }
     if (recovery) {
       installDoc(recovery.document);
       if (recovery.version === incoming.surum) uncertainSave.current = recovery.unconfirmed;
@@ -469,14 +736,15 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (purpose === 'generation') setStage('duzenle');
     else {
       const next = incoming.durum === 'onaylandi' && !recovery ? 'indir' : 'duzenle';
-      if (!configEdited.current) setStage((current) => current === 'yapilandir' ? next : current);
+      if (!configEdited.current && !sourcesEdited.current && !pendingPlacement && !scopePending) setStage((current) => current === 'yapilandir' ? next : current);
     }
     return result;
-  }, [adoptDraft, handleOpenFailure, installDoc, markInvalid, owner, ownerRef, setSaveState]);
+  }, [adoptDraft, handleOpenFailure, installConfig, installDoc, markInvalid, owner, ownerRef, setSaveState, updatePlacementScopePending]);
 
   useEffect(() => {
     if (rememberedDraft?.owner !== owner) rememberedDraft = null;
     if (rememberedSource?.owner !== owner) rememberedSource = null;
+    if (rememberedPlacement?.owner !== owner) rememberedPlacement = null;
     if (interruptedSourceUpload !== owner) interruptedSourceUpload = null;
     if (rememberedGeneration?.owner !== owner || rememberedGeneration.expiresAt <= performance.now()) rememberedGeneration = null;
     if (navigationSave?.owner !== owner) clearNavigationSave(navigationSave);
@@ -485,6 +753,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     loadRef.current = controller;
     const { signal } = controller;
     async function resume() {
+      resumeFailed.current = false;
       setResumeFailure(null);
       const withdrawal = consentWithdrawals.get(owner);
       if (withdrawal) {
@@ -501,6 +770,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (record?.owner === owner) await record.promise;
       if (signal.aborted) return;
       let unavailable = null;
+      const requirePlacementConfirmation = () => {
+        if (unavailable?.kind !== 'source') return;
+        resumeFailed.current = true;
+        setResumeFailure(unavailable);
+      };
       const tryOpen = async (id) => {
         const sourceCheck = { source: null, unavailable: new Set(), invalidated: false, sourcesDisabled: false };
         resumeSourceCheck.current = sourceCheck;
@@ -511,8 +785,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
           if (resumeSourceCheck.current === sourceCheck) resumeSourceCheck.current = null;
         }
         if (result?.ok && unavailable && !signal.aborted) {
-          setNotice({ ton: 'uyari', baslik: 'Önceki taslak yerine başka bir taslak açıldı',
-            metin: `${unavailable.message} Açılan taslak: ${result.taslak.rapor.baslik || 'Yönetici Raporu'}.` });
+          requirePlacementConfirmation();
+          setNotice((previous) => ({ ton: 'uyari', baslik: 'Önceki taslak yerine başka bir taslak açıldı',
+            metin: [unavailable.message, `Açılan taslak: ${result.taslak.rapor.baslik || 'Yönetici Raporu'}.`,
+              previous?.discardedLayout && previous.metin].filter(Boolean).join(' ') }));
         }
         const failure = result && !result.ok ? invalidFromFailure(result) : null;
         if (['expired', 'source'].includes(failure?.kind)) unavailable ??= failure;
@@ -526,16 +802,29 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (!result.ok) {
         const nextInvalid = invalidFromFailure(result);
         if (nextInvalid) markInvalid(nextInvalid);
-        else setResumeFailure(result);
+        else {
+          resumeFailed.current = true;
+          setResumeFailure(result);
+        }
         return;
       }
       for (const item of result.taslaklar ?? []) {
         if (signal.aborted) return;
         if (item.kimlik !== stored && await tryOpen(item.kimlik)) return;
       }
-      if (!signal.aborted && unavailable) markInvalid(unavailable);
+      if (!signal.aborted && unavailable) {
+        markInvalid(unavailable);
+        requirePlacementConfirmation();
+      }
     }
-    void resume();
+    resumePendingRef.current = true;
+    setResumePending(true);
+    void resume().finally(() => {
+      if (loadRef.current === controller && !signal.aborted) {
+        resumePendingRef.current = false;
+        setResumePending(false);
+      }
+    });
     return () => controller.abort();
   }, [actualMode, markInvalid, openDraft, owner, resumeAttempt]);
 
@@ -696,7 +985,19 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       const note = studioSourceRequest(currentSources)?.ekBilgi;
       const unsubmittedNote = sourcesOpen.current
         && ((note && note !== submittedSourceNote.current?.note) || studioSourceNoteError(currentSources.ekBilgi));
-      if (!generationRef.current && !currentSources.yukleniyor && !saveStateRef.current.pending && !saveStateRef.current.saving && !unsubmittedNote) return undefined;
+      const { config: currentConfig, session } = configurationRef.current;
+      const saved = draftRef.current;
+      const mappings = structureInput(currentConfig).kaynak_esleme ?? [];
+      const savedMappings = structureInput(saved?.yapilandirma ?? currentConfig).kaynak_esleme ?? [];
+      const unsubmittedPlacement = sourcesOpen.current && (placementDecided.current.size > 0 || placementScopePendingRef.current
+        || Boolean(savedMappings.length))
+        && (saved ? (Boolean(mappings.length) && !samePlacementScope(currentConfig.istek.kapsam, saved.yapilandirma.istek.kapsam))
+          || mappings.length !== savedMappings.length || mappings.some((entry) => !savedMappings.some((candidate) =>
+            placementMappingKey(candidate) === placementMappingKey(entry)
+            && (entry.kaynak === REPORT_SOURCE_NOTE_ID || (session === draftPlacementSession(saved) && session === currentSources.oturum))))
+          : mappings.length > 0);
+      if (!generationRef.current && !currentSources.yukleniyor && !saveStateRef.current.pending && !saveStateRef.current.saving
+        && !unsubmittedNote && !unsubmittedPlacement) return undefined;
       event.preventDefault();
       event.returnValue = '';
       return '';
@@ -746,17 +1047,25 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     markInvalid(failure ?? { kind: 'recheck', message: 'Önceki taslak doğrulanamadı. Yeniden deneyin.' });
   }, [adoptDraft, flushSave, markInvalid, owner, ownerRef, setSaveState]);
 
-  const generate = useCallback(async () => {
-    const check = preflightStudioConfig(config, { now: new Date(now) });
-    if (generationRef.current || preparingGeneration.current || discardRef.current || restoreRef.current) return;
+  const generate = useCallback(async (event) => {
+    const check = preflightStudioConfig(config, { now: new Date(now), structureHeadings: options.data?.yapiBasliklari });
+    const sourcesOpen = options.data?.kaynaklar?.durum === 'acik';
+    if (generationRef.current || preparingGeneration.current || discardRef.current || restoreRef.current
+      || resumePendingRef.current || (sourcesOpen && resumeFailed.current)) return;
     const request = ++stageRequest.current;
     const selectionEpoch = sourceSelectionEpoch.current;
-    const sourcesOpen = options.data?.kaynaklar?.durum === 'acik';
-    const blockedSources = () => sourcesOpen
-      && (studioSourcesPending(sourcesRef.current, performance.now()) || studioSourceNoteError(sourcesRef.current.ekBilgi));
+    const origin = event?.currentTarget;
+    const returnToConfiguration = () => {
+      stageFocusOrigin.current = origin && origin.ownerDocument.activeElement === origin ? origin : null;
+      setStage('yapilandir');
+    };
+    const blockedSources = () => {
+      const selection = structureSourceAvailability(config, sourcesRef.current, sourcesOpen, placementSession, performance.now());
+      return placementScopePendingRef.current || selection.verifying || selection.staleIds.length > 0 || (sourcesOpen && studioSourceNoteError(sourcesRef.current.ekBilgi));
+    };
     if (!check.ok || !options.data?.modeller?.some((model) => model.kimlik === config.yazim.model)
       || blockedSources()) {
-      setStage('yapilandir');
+      returnToConfiguration();
       return;
     }
     if (draftRef.current) {
@@ -774,7 +1083,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         }
       }
     }
-    if (selectionEpoch !== sourceSelectionEpoch.current || blockedSources()) return;
+    if (blockedSources()) { returnToConfiguration(); return; }
+    if (selectionEpoch !== sourceSelectionEpoch.current) return;
     const submittedSources = sourcesOpen ? studioSourceRequest(sourcesRef.current) : null;
     if (sourcesOpen && draftRef.current?.kaynaklar?.ekBilgi && !submittedSources?.ekBilgi
       && !window.confirm('Önceki taslakta ek bilgi var. Yeni rapor ek bilgi olmadan oluşturulsun mu?')) return;
@@ -866,7 +1176,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
             : 'Yapılandırmanız korundu. Hazır olduğunuzda yeniden oluşturabilirsiniz.' });
       } else {
         announce('Rapor oluşturulamadı.');
-        setNotice({ ton: 'hata', baslik: studioErrorTitle(sourceFailure === 'degisti' ? 'SOURCE_SELECTION_CHANGED' : result.code), metin: result.message,
+        const code = sourceFailure === 'degisti' && result.code !== 'SOURCE_MAPPING_UNKNOWN' ? 'SOURCE_SELECTION_CHANGED' : result.code;
+        if (code === 'STUDIO_ASSETS_UNAVAILABLE') setOptionsAttempt((attempt) => attempt + 1);
+        setNotice({ ton: 'hata', baslik: studioErrorTitle(code), metin: result.message, secenekleriYenile: code === 'STUDIO_ASSETS_UNAVAILABLE',
           yeniden: Boolean(result.retryable), draftId: result.draftId });
       }
       return;
@@ -880,11 +1192,19 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       return;
     }
     configEdited.current = false;
-    setConfig(result.taslak.yapilandirma);
+    configChanges.current = new Map();
+    structureEdits.current = {};
+    updatePlacementScopePending(false);
+    placementDecided.current = new Map();
+    sourcesEdited.current = false;
+    sourceSelectionEdited.current = false;
+    if (rememberedPlacement?.owner === owner) rememberedPlacement = null;
+    installConfig(result.taslak.yapilandirma, draftPlacementSession(result.taslak) ?? submittedSources?.oturum ?? null);
+    if (options.data?.yapiBasliklari === null) setOptionsAttempt((attempt) => attempt + 1);
     setGeneration(null);
     setStage('duzenle');
     announce('Rapor taslağı hazır. Düzenleme aşamasındasınız.');
-  }, [config, now, options.data, adoptDraft, announce, changeSources, flushSave, handleSourceFailure, markInvalid, owner, ownerRef, recheckDraft]);
+  }, [config, now, options.data, placementSession, adoptDraft, announce, changeSources, flushSave, handleSourceFailure, installConfig, markInvalid, owner, ownerRef, recheckDraft, updatePlacementScopePending]);
 
   const cancelGeneration = useCallback(() => generationRef.current?.abort(), []);
 
@@ -903,13 +1223,25 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     loadRef.current?.abort();
     const controller = new AbortController();
     loadRef.current = controller;
-    const result = await openDraft(draftId, { signal: controller.signal, purpose: 'generation', canAdopt: () =>
-      request === stageRequest.current && docRef.current === previousDocument && !sourcesRef.current.yukleniyor
-      && sourceSelectionEpoch.current === selectionEpoch
-    });
-    if (result?.ok) {
-      setNotice(null);
-      announce('Üretime ait taslak açıldı.');
+    try {
+      const result = await openDraft(draftId, { signal: controller.signal, purpose: 'generation', canAdopt: () =>
+        request === stageRequest.current && docRef.current === previousDocument && !sourcesRef.current.yukleniyor
+        && sourceSelectionEpoch.current === selectionEpoch
+      });
+      if (result?.ok && draftRef.current?.kimlik === draftId) {
+        resumeFailed.current = false;
+        setResumeFailure(null);
+        setNotice(null);
+        announce('Üretime ait taslak açıldı.');
+      } else if (resumePendingRef.current && loadRef.current === controller && !controller.signal.aborted) {
+        resumeFailed.current = true;
+        setResumeFailure({ message: 'Kayıtlı taslağın kaynak kararları doğrulanamadı.' });
+      }
+    } finally {
+      if (loadRef.current === controller && !controller.signal.aborted) {
+        resumePendingRef.current = false;
+        setResumePending(false);
+      }
     }
   }, [announce, flushSave, openDraft, owner, ownerRef]);
 
@@ -962,6 +1294,61 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       return true;
     });
   }, [flushSave, handleFailure, installDraft, isCurrent, queueReview]);
+
+  // İşaretli iddia kaydı kararı: yönetici kaydı inceleyip kararını onaylar ya da geri alır (inceleme kuyruğunda).
+  const setIssueKept = useCallback((issueId, keep, version) => {
+    const lifecycle = draftLifecycle.current;
+    const key = `${lifecycle}/${version}/${issueId}`;
+    const pending = pendingIssueDecisions.current;
+    if (pending.has(key)) return Promise.resolve(false);
+    pending.add(key);
+    return queueReview(async () => {
+      if (draftLifecycle.current !== lifecycle) return false;
+      const current = await flushSave();
+      if (!isCurrent(current) || current.incelemeEski || current.surum !== version || draftLifecycle.current !== lifecycle || restoreRef.current) return false;
+      if (hasIssueDecision(current, issueId, keep)) return true;
+      const result = await saveStudioDraft(current.kimlik, {
+        surum: version, incelemeSurumu: current.incelemeSurumu, sorunKararlari: [{ kimlik: issueId, korundu: keep }]
+      });
+      const stillCurrent = () => isCurrent(current) && draftLifecycle.current === lifecycle
+        && draftRef.current.surum === version && draftRef.current.incelemeSurumu === current.incelemeSurumu;
+      if (!isCurrent(current) || draftLifecycle.current !== lifecycle) return false;
+      if (!result.ok && invalidFromFailure(result)) { handleFailure(result); return false; }
+      const reportRejected = () => {
+        if (!result.ok && !hasIssueDecision(draftRef.current, issueId, keep)) {
+          const message = 'İşaret kararı kaydedilemedi. Güncel taslakta yeniden deneyin.';
+          setNotice({ ton: 'uyari', baslik: 'İşaret kararı uygulanmadı', metin: message, operation: 'review' });
+          announce(message);
+        }
+        return false;
+      };
+      if (!stillCurrent()) return reportRejected();
+      if (!result.ok) {
+        if (!isUncertainWrite(result) && result.code !== 'STUDIO_VERSION_CONFLICT') {
+          handleFailure(result, 'review');
+          return false;
+        }
+        const checked = await loadStudioDraft(current.kimlik);
+        if (!isCurrent(current) || draftLifecycle.current !== lifecycle) return false;
+        if (!checked.ok && invalidFromFailure(checked)) { handleFailure(checked); return false; }
+        if (!stillCurrent()) return reportRejected();
+        const confirmed = checked.taslak;
+        if (confirmed?.surum !== version || confirmed.incelemeSurumu < current.incelemeSurumu || !hasIssueDecision(confirmed, issueId, keep)) {
+          const diverged = confirmed && (confirmed.surum !== version || confirmed.incelemeSurumu > current.incelemeSurumu);
+          handleFailure(diverged ? { code: 'STUDIO_VERSION_CONFLICT' } : result, 'review');
+          return false;
+        }
+        installDraft(mergeStatus(draftRef.current, { ...confirmed, kalanMs: undefined }));
+      } else {
+        if (version !== result.durum.surum) return false;
+        installDraft(mergeStatus(draftRef.current, result.durum));
+      }
+      if (!hasIssueDecision(draftRef.current, issueId, keep)) return false;
+      setNotice((previous) => previous?.operation === 'review' ? null : previous);
+      announce(keep ? 'İşaretli ifade incelendi ve korundu.' : 'İfadenin koruma kararı geri alındı.');
+      return true;
+    }).finally(() => pending.delete(key));
+  }, [announce, flushSave, handleFailure, installDraft, isCurrent, queueReview]);
 
   const approve = useCallback((version, reviewVersion, focusOrigin) => {
     const lifecycle = draftLifecycle.current;
@@ -1108,10 +1495,25 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     else if (invalidFromFailure(result)) handleFailure(result);
   }, [handleFailure, isCurrent, updateRefinementQuota]);
 
-  const changeConfig = useCallback(async (next) => {
+  const changeConfig = useCallback(async (next, presetId = null, requestedFields = []) => {
     if (discardRef.current || consentWithdrawals.has(owner)) return;
-    stageRequest.current += 1;
+    const scopeChanged = !samePlacementScope(config.istek.kapsam, next.istek.kapsam);
     const current = draftRef.current;
+    const selectedSession = sourcesRef.current.oturum;
+    const targetScope = next.istek.kapsam;
+    const targetDraft = current?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null);
+    const sourceSession = placementSession ?? selectedSession;
+    const scopedDecision = (id) => placementDecided.current.get(placementDecisionKey(targetScope, id, id === REPORT_SOURCE_NOTE_ID ? null : sourceSession));
+    if (scopeChanged) {
+      const previous = structureInput(next).kaynak_esleme ?? [];
+      const knownSources = new Set([REPORT_SOURCE_NOTE_ID, ...(sourcesRef.current.belgeKimlikleri ?? []), ...previous.map(({ kaynak }) => kaynak)]);
+      const restored = [...knownSources].flatMap((id) => localSourcePlacement(next, placementDecided.current, id, sourceSession, targetDraft));
+      const inherited = previous.filter(({ kaynak }) => !scopedDecision(kaynak));
+      if (inherited.length && !window.confirm('Kapsam değişiyor. Kaynak yerleşimi kararları yeni kapsamda da kullanılsın mı?')) return;
+      next = withSourceMapping(dropSourceMappings(next, previous.map(({ kaynak }) => kaynak)), [...restored, ...inherited]);
+    }
+    const nextMappings = structureInput(next).kaynak_esleme ?? [];
+    stageRequest.current += 1;
     if (current) loadRef.current?.abort();
     if (current?.yapilandirma.istek.notlar === 'dahil' && config.istek.notlar === 'dahil' && next.istek.notlar !== 'dahil') {
       if (!window.confirm('Görev notu rızasını geri çekmek, notlarla hazırlanmış mevcut taslağı siler. Devam edilsin mi?')) return;
@@ -1141,15 +1543,142 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       markInvalid(null);
     }
     configEdited.current = true;
-    setConfig(next);
-  }, [config.istek.notlar, flushSave, markInvalid, owner, ownerRef]);
+    const preset = STUDIO_PRESETS.find(({ kimlik }) => kimlik === presetId)?.ayarlar;
+    const monthly = preset?.istek.rapor_turu === 'aylik';
+    for (const key of CONFIG_GROUPS) {
+      const fields = new Map(configChanges.current.get(key));
+      for (const field of new Set([...Object.keys(config[key]), ...Object.keys(next[key])])) {
+        if (key === 'yazim' && field === 'kapali_bolumler') continue;
+        if (JSON.stringify(config[key][field]) !== JSON.stringify(next[key][field])) fields.set(field, next[key][field]);
+      }
+      for (const field of Object.keys(preset?.[key] ?? {})) {
+        if (field !== 'kapali_bolumler') fields.set(field, next[key][field]);
+      }
+      if (key === 'istek') {
+        for (const field of requestedFields) fields.set(field, next.istek[field]);
+        if (monthly) fields.set('donem', undefined);
+      }
+      configChanges.current.set(key, fields);
+    }
+    const beforeStructure = structureInput(config);
+    const afterStructure = structureInput(next);
+    const autoPromoted = beforeStructure.kip !== 'ozel' && afterStructure.kip === 'ozel' && nextMappings.some(({ karar }) => karar === 'ata');
+    const edits = { ...structureEdits.current };
+    if (preset && !studioPresetKeepsClosedSections(config, options.data?.yapiBasliklari)) {
+      edits.resetVisibility = {
+        smartReset: Boolean(edits.smartReset),
+        approach: edits.approach ? beforeStructure.yaklasim : undefined,
+        // Hazır ayar seçildiği andaki başlık düzenlemeleri; sonraki düzenlemeler geriye dönük uygulanmaz.
+        titles: new Map(edits.titles ?? [])
+      };
+      edits.visibilityBeforeReset = new Map([...(edits.visibilityBeforeReset ?? []), ...(edits.visibility ?? [])]);
+      edits.visibility = new Map();
+    } else if (config.yazim.kapali_bolumler !== next.yazim.kapali_bolumler) {
+      const previous = new Set(config.yazim.kapali_bolumler);
+      const current = new Set(next.yazim.kapali_bolumler);
+      const visibility = new Map(edits.visibility);
+      for (const id of new Set([...previous, ...current])) {
+        if (previous.has(id) !== current.has(id)) visibility.set(id, !current.has(id));
+      }
+      edits.visibility = visibility;
+    }
+    if (beforeStructure.yaklasim !== afterStructure.yaklasim) edits.approach = true;
+    if (beforeStructure.kip !== afterStructure.kip && !autoPromoted) {
+      edits.mode = afterStructure.kip;
+      if (edits.mode === 'akilli') edits.smartReset = true;
+    }
+    if (beforeStructure.bolumler !== afterStructure.bolumler && afterStructure.bolumler) {
+      const before = structureSections(config);
+      const after = afterStructure.bolumler;
+      const previousById = new Map(before.map((section) => [section.kimlik, section]));
+      const added = after.filter(({ kimlik }) => REPORT_CUSTOM_SECTION_ID.test(kimlik) && !before.some((section) => section.kimlik === kimlik));
+      if (added.length) edits.newCustom = new Set([...(edits.newCustom ?? []), ...added.map(({ kimlik }) => kimlik)]);
+      edits.layout ||= before.length !== after.length || before.some(({ kimlik, rol, amac }, i) =>
+        kimlik !== after[i].kimlik || rol !== after[i].rol || amac !== after[i].amac);
+      const retainedIds = new Set(after.map(({ kimlik }) => kimlik));
+      edits.titles = new Map([...(edits.titles ?? [])].filter(([id]) => retainedIds.has(id)));
+      for (const { kimlik, baslik } of after) {
+        if (previousById.has(kimlik) && previousById.get(kimlik).baslik !== baslik) edits.titles.set(kimlik, baslik ?? '');
+      }
+    } else if (!afterStructure.bolumler) {
+      edits.layout = false;
+      edits.titles = new Map();
+    }
+    if (monthly) edits.resetComparison = true;
+    else if (config.istek.karsilastirma !== next.istek.karsilastirma || config.istek.karsilastirma_donemi !== next.istek.karsilastirma_donemi) edits.resetComparison = false;
+    structureEdits.current = edits;
+    const decisions = (value) => new Map((structureInput(value).kaynak_esleme ?? []).map((entry) => [entry.kaynak, placementMappingKey(entry)]));
+    const [before, after] = [decisions(config), decisions(next)];
+    const decided = new Map(placementDecided.current);
+    const hadDocumentPlacement = staleSourceMappings(config, [REPORT_SOURCE_NOTE_ID]).length > 0;
+    const hasDocumentPlacement = staleSourceMappings(next, [REPORT_SOURCE_NOTE_ID]).length > 0;
+    const documentSession = hadDocumentPlacement ? placementSession : selectedSession;
+    // Silinen özel bölüme bağlı kararlar aynı kimlikle yeniden oluşturulan bölüme aktarılmaz; hedef yeniden seçilir.
+    const nextSectionIds = new Set(structureSections(next).map(({ kimlik }) => kimlik));
+    const removedCustom = new Set(structureSections(config).map(({ kimlik }) => kimlik)
+      .filter((id) => REPORT_CUSTOM_SECTION_ID.test(id) && !nextSectionIds.has(id)));
+    const revertedToSmart = beforeStructure.kip !== 'akilli' && afterStructure.kip === 'akilli';
+    for (const [key, decision] of decided) {
+      const mapping = decision.mapping;
+      if (mapping?.karar !== 'ata') continue;
+      const note = mapping.kaynak === REPORT_SOURCE_NOTE_ID;
+      const inContext = !scopeChanged && (note || (documentSession && documentSession === selectedSession))
+        && key === placementDecisionKey(targetScope, mapping.kaynak, note ? null : documentSession);
+      if (revertedToSmart && inContext) {
+        decided.set(key, { ...decision, mapping: null, targets: [] });
+      } else if (decision.draftId === targetDraft && decision.targets.length
+        && JSON.stringify(decision.targets) === JSON.stringify(placementCustomTargets(config, [mapping]))) {
+        if (mapping.bolumler?.some((id) => removedCustom.has(id))) {
+          decided.set(key, { ...decision, mapping: { ...mapping, bolumler: [] }, targets: [] });
+        } else {
+          decided.set(key, { ...decision, targets: placementCustomTargets(next, [mapping]) });
+        }
+      }
+    }
+    for (const id of new Set([...before.keys(), ...after.keys()])) {
+      if (before.get(id) !== after.get(id) || (scopeChanged && after.has(id))) {
+        const scope = after.has(id) ? next.istek.kapsam : config.istek.kapsam;
+        const session = id === REPORT_SOURCE_NOTE_ID ? null : documentSession;
+        if (!session || after.has(id) || session === sourcesRef.current.oturum || revertedToSmart) {
+          if (!scopeChanged || after.has(id)) {
+            const mapping = nextMappings.find(({ kaynak }) => kaynak === id) ?? null;
+            decided.set(placementDecisionKey(scope, id, session), {
+              scope: placementScopeKey(scope), mapping, draftId: targetDraft, targets: mapping ? placementCustomTargets(next, [mapping]) : []
+            });
+          }
+        }
+      }
+    }
+    placementDecided.current = decided;
+    // Eksik kararlar kaynak bazında geri gelir; başka bir kaynağın ataması kalsa da geri yükleme atlanmaz. Farklı
+    // oturumun belge atamaları tek yapılandırmada karıştırılmaz.
+    const restorable = (!hasDocumentPlacement || documentSession === selectedSession)
+      && ((hadDocumentPlacement && documentSession !== selectedSession)
+        || (scopeChanged && current && samePlacementScope(next.istek.kapsam, current.yapilandirma.istek.kapsam)));
+    const restored = restorable ? savedSourcePlacements(next, current, selectedSession, decided, edits) : [];
+    const local = restorable && selectedSession ? (sourcesRef.current.belgeKimlikleri ?? []).flatMap((id) =>
+      localSourcePlacement(next, decided, id, selectedSession, targetDraft)) : [];
+    const nextConfig = withSourceMapping(next, [...local, ...restored]);
+    const nextSession = hasDocumentPlacement ? documentSession
+      : staleSourceMappings(nextConfig, [REPORT_SOURCE_NOTE_ID]).length ? selectedSession : null;
+    if (restored.length && !samePlacementScope(next.istek.kapsam, current.yapilandirma.istek.kapsam)) updatePlacementScopePending(true);
+    else if (scopeChanged || !(structureInput(nextConfig).kaynak_esleme ?? []).length) updatePlacementScopePending(false);
+    installConfig(nextConfig, nextSession);
+    const pendingLayout = edits.mode || edits.layout || edits.approach || edits.titles?.size || edits.visibility?.size || edits.resetVisibility;
+    if (owner !== null && (pendingLayout || nextMappings.length || restored.length || decided.size || placementScopePendingRef.current)) {
+      rememberPlacement(owner, nextConfig, nextSession, decided, edits, configChanges.current, placementScopePendingRef.current,
+        current?.kimlik ?? rememberedPlacement?.draftId);
+    } else if (rememberedPlacement?.owner === owner) rememberedPlacement = null;
+  }, [config, flushSave, installConfig, markInvalid, options.data?.yapiBasliklari, owner, ownerRef, placementSession, updatePlacementScopePending]);
 
-  const applyPreset = useCallback((presetId) => changeConfig(applyStudioPreset(config, presetId)), [changeConfig, config]);
+  const applyPreset = useCallback((presetId) => changeConfig(applyStudioPreset(config, presetId, options.data?.yapiBasliklari), presetId),
+    [changeConfig, config, options.data?.yapiBasliklari]);
 
+  const unverifiedSourcePlacement = Boolean(resumeFailure && options.data?.kaynaklar?.durum === 'acik');
   const draftConfig = draft?.yapilandirma;
   const submittedNote = submittedSourceNote.current?.draftId === draft?.kimlik ? submittedSourceNote.current?.note : null;
-  const dirtyConfig = Boolean(draftConfig && (!sameStudioConfig(draftConfig, config, { now: new Date(now) })
-    || (options.data?.kaynaklar?.durum === 'acik' && studioSourcesDiffer(sources, draft.kaynaklar, submittedNote))));
+  const dirtyConfig = Boolean(draftConfig && (!sameStudioConfig(draftConfig, config, { now: new Date(now), structureHeadings: options.data?.yapiBasliklari })
+    || (options.data?.kaynaklar?.durum === 'acik' && studioSourcesDiffer(sources, draft.kaynaklar, submittedNote, draft.yapi?.haricKaynaklar ?? [], draft.yerlesimOturumu))));
   const conflict = saveState.conflictVersion !== null;
   // Onaylı taslak da düzenlenebilir: ilk içerik değişikliği sunucuda onayı düşürür.
   const readOnly = Boolean(invalid || withdrawing || restoring || conflict);
@@ -1214,7 +1743,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       text="Yönetici raporları yetkili kurumsal kayıtlardan sunucuda hazırlanır. Demo Kipindeki örnek verilerle rapor oluşturulamaz." />;
   }
   if (options.loading) return <StudioLoading />;
-  if (options.error) {
+  if (options.error && !options.data) {
     return <StudioState icon="Alert" title={options.error.code === 'AI_TIMEOUT' ? 'Seçenekler zamanında yüklenemedi' : studioErrorTitle(options.error.code)} text={options.error.message} onRetry={() => {
       setOptions({ loading: true, data: null, error: null });
       setOptionsAttempt((value) => value + 1);
@@ -1255,13 +1784,47 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     }}
       action={notice.draftId && (rememberedGeneration?.id !== notice.draftId || rememberedGeneration.expiresAt > clock.elapsed)
         ? { label: 'Bu üretimin taslağını denetle', onClick: () => recoverGeneration(notice.draftId), disabled: sources.yukleniyor }
-        : notice.yeniden ? { label: 'Yeniden dene', onClick: generate } : null}>{notice.metin}</Banner>}
+        : notice.secenekleriYenile ? { label: 'Rapor seçeneklerini yenile', onClick: () => setOptionsAttempt((attempt) => attempt + 1) }
+          : notice.yeniden ? { label: 'Yeniden dene', onClick: generate } : null}>{notice.metin}</Banner>}
     {draft?.incelemeEski && !conflict && !recheckingDraft && <Banner tone="uyari" title="Onay durumu yeniden doğrulanmalı"
       action={{ label: 'Güncel sürümü yükle', onClick: async () => { if (await reloadDraft()) setNotice(null); } }}>
       İncelemeye devam etmek için sunucudaki güncel taslağı yükleyin.
     </Banner>}
-    {resumeFailure && !draft && <Banner tone="uyari" title="Mevcut taslak açılamadı"
-      action={{ label: 'Taslağı açmayı yeniden dene', onClick: () => setResumeAttempt((attempt) => attempt + 1) }}>{resumeFailure.message}</Banner>}
+    {resumeFailure && (!draft || unverifiedSourcePlacement) && <Banner tone="uyari" title="Mevcut taslak açılamadı"
+      action={resumeFailure.kind === 'source' ? null : { label: 'Taslağı açmayı yeniden dene', onClick: () => setResumeAttempt((attempt) => attempt + 1) }}>
+      {resumeFailure.message}{' '}
+      {unverifiedSourcePlacement && <button type="button" className="btn sm" disabled={resumePending} onClick={() => {
+        if (resumePendingRef.current || !resumeFailed.current
+          || !window.confirm('Kayıtlı taslağın kaynak yerleşimi kullanılmadan yeni rapor yapılandırılsın mı?')) return;
+        const { config: current, session } = configurationRef.current;
+        const scope = current.istek.kapsam;
+        const draftId = draftRef.current?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null);
+        const decided = new Map(placementDecided.current);
+        const discarded = [];
+        for (const { kaynak } of structureInput(current).kaynak_esleme ?? []) {
+          const key = placementDecisionKey(scope, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : session);
+          if (decided.has(key)) continue;
+          // Boş eşleme, kayıtlı kararın yeniden yüklenmesini engelleyen açık Otomatik kararıdır.
+          decided.set(key, { scope: placementScopeKey(scope), mapping: null, draftId, targets: [] });
+          discarded.push(kaynak);
+        }
+        placementDecided.current = decided;
+        const next = dropSourceMappings(current, discarded);
+        const nextSession = staleSourceMappings(next, [REPORT_SOURCE_NOTE_ID]).length ? session : null;
+        installConfig(next, nextSession);
+        updatePlacementScopePending(false);
+        if (rememberedPlacement?.owner === owner || decided.size) {
+          rememberPlacement(owner, next, nextSession, decided, structureEdits.current, configChanges.current, false, draftId);
+        }
+        resumeFailed.current = false;
+        newReportFocus.current = true;
+        setResumeFailure(null);
+      }}>Kayıtlı kararlar olmadan yeni rapor</button>}
+    </Banner>}
+    {options.error && <Banner tone="uyari" title="Rapor seçenekleri yenilenemedi"
+      action={{ label: 'Seçenekleri yeniden yükle', onClick: () => setOptionsAttempt((attempt) => attempt + 1) }}>
+      {options.error.message}
+    </Banner>}
     {saveState.error && !conflict && !recheckingDraft && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
       action={{ label: 'Yeniden kaydet', onClick: flushSave }}>{saveState.error.message}</Banner>}
     {invalid && !generation && <Banner tone={invalid.kind === 'expired' ? 'uyari' : 'hata'}
@@ -1279,10 +1842,23 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     {dirtyConfig && stage !== 'yapilandir' && !invalid && !generation && <Banner tone="bilgi" title="Yapılandırma değişti"
       action={{ label: 'Yeniden oluştur', onClick: generate }}>Mevcut taslak önceki yapılandırmayla hazırlandı. Yeni seçeneklerin etkisi için raporu yeniden oluşturun.</Banner>}
 
+    {placementScopePending && stage === 'yapilandir' && <Banner tone="uyari" title="Kaynak yerleşimi yeni kapsam için onay bekliyor"
+      action={{ label: 'Yeni kapsam için yerleşimi onayla', onClick: () => {
+        updatePlacementScopePending(false);
+        if (rememberedPlacement?.owner === owner) {
+          rememberedPlacement.scopePending = false;
+          rememberedPlacement.confirmed = placementConfirmationKey(config, placementSession, draftRef.current?.kimlik ?? rememberedPlacement.draftId);
+        }
+      } }}>
+      Kayıtlı kaynak kararlarını inceleyin ve gerekiyorsa değiştirin. Yeni rapor için bu kararları onaylayın.
+    </Banner>}
+
     <div className="ers-stage">
       {stage === 'yapilandir' && <StudioConfigure options={options.data} config={config} onChange={changeConfig}
-        onPreset={applyPreset} onGenerate={generate} busy={withdrawing} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
-        sources={sources} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
+        onPreset={applyPreset} onGenerate={generate} generateButton={generateButton} busy={withdrawing} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
+        sources={sources} placementSession={placementSession} placementScopePending={placementScopePending || resumePending || unverifiedSourcePlacement} loadingDraft={resumePending || unverifiedSourcePlacement} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
+        configurationDraftId={draft?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null)}
+        onReloadStructure={() => setOptionsAttempt((attempt) => attempt + 1)}
         onResume={(event) => goTo('duzenle', event?.currentTarget)} />}
       {stage === 'olustur' && generation && <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} options={options.data} />}
       {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
@@ -1291,10 +1867,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
           onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
           refreshRefinementQuota, onRestore: restoreRevision, restoring, historyPending: saveState.pending || saveState.saving,
           historySaveError: saveState.error && !saveState.saving,
-          onNext: (event) => goTo('incele', event?.currentTarget), announce, onEditorChromeChange
+          onNext: (event) => goTo('incele', event?.currentTarget), announce, onEditorChromeChange, onKeepIssue: draft.incelemeEski ? undefined : setIssueKept
         }} /></div>}
-      {stage === 'incele' && draft && doc && <StudioReview draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
-        onReviewed={setReviewed} onApprove={approve} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}
+      {stage === 'incele' && draft && doc && <StudioReview active={active} draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
+        onReviewed={setReviewed} onApprove={approve} onKeepIssue={setIssueKept} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}
       {stage === 'indir' && draft && availability.indir && <StudioDownload draft={draft} headingRef={downloadHeadingRef} onDownload={download}
         onNew={(event) => goTo('yapilandir', event?.currentTarget)} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}
     </div>

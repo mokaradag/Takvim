@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
 import { formatApprovalTime, revealStudioElement, sectionNumber, studioPendingSections } from './studioModel.js';
-import { ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
+import { claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, ClaimTextBlock, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
 /**
  * İncele ve Onayla aşaması. "İncelendi" yöneticinin gerekli insan incelemesini yaptığı anlamına gelir; Bilgin'in her
@@ -11,7 +11,7 @@ import { ClaimSummary, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } fr
  * son onay ayrı ayrı gösterilir. Onay sunucuda güncel sürüme ve kanıt kesitine bağlanır.
  */
 
-export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed, onApprove, onEdit }) {
+export function StudioReview({ active = true, draft, doc, readOnly, invalid = null, onReviewed, onApprove, onKeepIssue = null, onEdit }) {
   const sections = doc.bolumler;
   const metaById = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const originalById = useMemo(() => new Map(draft.ozgun.bolumler.map((section) => [section.kimlik, section])), [draft.ozgun]);
@@ -35,6 +35,16 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const allReviewed = !invalid && reviewedCount === reviewable.length && reviewable.length > 0;
   const statementKey = `${draft.kimlik}/${draft.surum}/${draft.incelemeSurumu}`;
   const statementAccepted = allReviewed && statement === statementKey;
+  // Doğrulanamayan iddia kayıtları: her biri için yöneticinin açık inceleme kararı onaydan önce gerekir.
+  const issues = useMemo(() => draft.sorunluIddialar ?? [], [draft.sorunluIddialar]);
+  const openIssues = issues.filter((issue) => issue.durum === 'acik');
+  const issuesResolved = !invalid && openIssues.length === 0;
+  const sectionIssues = (id) => issues.filter((issue) => claimIssueSection(issue) === id);
+  // Bölümü olmayan ya da incelenecek bölümler arasında yer almayan (ör. metni boşaltılan) kayıtlar rapor düzeyinde listelenir.
+  const reportIssues = issues.filter((issue) => !reviewable.some((item) => item.kimlik === claimIssueSection(issue)));
+  const reviewTextRef = useRef(null);
+  const evidenceToggleRef = useRef(null);
+  const issueCardRef = useRef(null);
 
   useEffect(() => { setMode('metin'); setShowEvidence(false); }, [selected]);
   useEffect(() => { setStatement(null); }, [statementKey]);
@@ -56,13 +66,16 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   const comparing = canCompare && mode === 'fark';
   const before = comparing ? richTextSectionText(original) : '';
   const after = comparing ? richTextSectionText(section) : '';
+  const sameHighlight = original?.one_cikan_tespit === section?.one_cikan_tespit;
   const blocksChanged = comparing && JSON.stringify(original.bloklar) !== JSON.stringify(section.bloklar);
   useEffect(() => { if (!canCompare) setMode('metin'); }, [canCompare]);
   const claims = unsaved ? [] : draft.iddialar.filter((claim) => claim.bolum === section?.kimlik);
   const evidence = (meta?.kanitlar ?? []).map((id) => evidenceById.get(id)).filter((item) => item && (!unsaved || item.tur !== 'kaynak'));
+  const allowedSources = draft.yapi?.bolumler?.find(({ kimlik }) => kimlik === section?.kimlik)?.kaynaklar;
+  const candidates = claimEvidenceCandidates(sectionIssues(section?.kimlik), evidence.map(({ kimlik }) => kimlik), evidenceById, allowedSources);
   const originalSources = (unsaved || meta?.duzenlendi ? meta?.ozgunEkKaynakAtiflari ?? [] : [])
     .map((id) => evidenceById.get(id)).filter((item) => item?.tur === 'kaynak' && !evidence.includes(item));
-  const hasSupplementaryEvidence = evidence.some((item) => item.tur === 'kaynak');
+  const hasSupplementaryEvidence = [...evidence, ...candidates].some((item) => item.tur === 'kaynak');
   const sourceWarnings = (draft.kaynaklar?.belgeler ?? []).filter((document) => document.uyarilar.length);
 
   const toggleReviewed = async (event) => {
@@ -72,7 +85,9 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
     setBusy(true);
     try {
       const saved = await onReviewed(section.kimlik, !reviewed, draft.surum);
-      if (saved && !reviewed && sectionSelection.current === selection) {
+      // Odak inceleme düğmesinden başka bir denetime (işaret listesi, açıklama kartı) geçtiyse bölüm değiştirilmez.
+      const focusStayed = [origin, document.body, null].includes(document.activeElement);
+      if (saved && !reviewed && sectionSelection.current === selection && focusStayed) {
         const next = reviewable.find((item) => item.kimlik !== section.kimlik && !isReviewed(item.kimlik));
         if (next) {
           autoAdvance.current = { section: next.kimlik, origin };
@@ -86,7 +101,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
   };
 
   const approve = async (event) => {
-    if (!statementAccepted || busy || readOnly) return;
+    if (!statementAccepted || !issuesResolved || busy || readOnly) return;
     setBusy(true);
     try {
       await onApprove(draft.surum, draft.incelemeSurumu, event.currentTarget);
@@ -123,6 +138,7 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
                 <span className="ers-review-title">{itemMeta?.baslik}</span>
                 <span className="ers-review-tag">{pendingSections.has(item.kimlik) ? 'Kaydedilmedi'
                   : empty ? 'Kaldırılacak' : itemReviewed ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>
+                {sectionIssues(item.kimlik).some((issue) => issue.durum === 'acik') && <span className="ers-review-tag is-issue">İşaretli ifade</span>}
               </button>
             </li>;
           })}
@@ -141,8 +157,12 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             <label className={`ers-segment${mode === 'fark' ? ' is-active' : ''}`}><input type="radio" name="ers-review-mode" checked={mode === 'fark'} onChange={() => setMode('fark')} /><span>Model taslağıyla karşılaştır</span></label>
           </div>}
         </header>
-        <div className="ers-review-text">
-          {!comparing && <RichBlocks blocks={section.bloklar} />}
+        <ClaimIssueList issues={sectionIssues(section.kimlik)} label={meta.baslik} readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved}
+          onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
+          canShow={(issue) => !comparing || (sameHighlight && claimIssueHighlight(issue, section.one_cikan_tespit))}
+          onShow={(issue, trigger) => Boolean(issueCardRef.current?.reveal(issue.kimlik, { trigger }))} />
+        <div className="ers-review-text" ref={reviewTextRef}>
+          {!comparing && <RichBlocks blocks={section.bloklar} flags={claimIssueFlags(sectionIssues(section.kimlik))} />}
           {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
           {blocksChanged && <details open={before === after || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>
@@ -156,7 +176,8 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
               <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />
             </div>
-            : section.one_cikan_tespit && <p className="ers-review-highlight"><strong>Öne Çıkan Tespit:</strong> {section.one_cikan_tespit}</p>}
+            : section.one_cikan_tespit && <ReviewHighlight text={section.one_cikan_tespit}
+              issues={sectionIssues(section.kimlik)} />}
         </div>
         {meta.aciklamalar.length > 0 && <section className="ers-review-block">
           <h5><Icons.Shield size={12} aria-hidden="true" /> Bu bölümde karşılanması gereken bütünlük açıklamaları</h5>
@@ -174,10 +195,16 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
           {(unsaved || meta.duzenlendi) && meta.ekKaynakAtfi && <p className="ers-hint">
             Değişen metnin ek kaynak atıfları otomatik olarak doğrulanamaz. Bölümü onaylamadan önce ilgili kaynağı yeniden karşılaştırın.
           </p>}
-          <button type="button" className="ers-disclosure-toggle" aria-expanded={showEvidence} onClick={() => setShowEvidence((value) => !value)}>
-            <Icons.ChevronDown size={14} aria-hidden="true" /> {hasSupplementaryEvidence ? 'İlgili kanıt ve kaynakları' : 'İlgili yetkili kanıtı'} {showEvidence ? 'gizle' : 'göster'} ({evidence.length})
+          <button type="button" ref={evidenceToggleRef} className="ers-disclosure-toggle" aria-expanded={showEvidence} onClick={() => setShowEvidence((value) => !value)}>
+            <Icons.ChevronDown size={14} aria-hidden="true" /> {hasSupplementaryEvidence ? 'İlgili kanıt ve kaynakları' : 'İlgili yetkili kanıtı'} {showEvidence ? 'gizle' : 'göster'} ({evidence.length + candidates.length})
           </button>
-          {showEvidence && <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>}
+          {showEvidence && <>
+            <ul className="ers-evidence-list">{evidence.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
+            {candidates.length > 0 && <>
+              <h5>İşaretli ifadeler için kanıt adayları</h5>
+              <ul className="ers-evidence-list">{candidates.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
+            </>}
+          </>}
           {originalSources.length > 0 && <details>
             <summary>Özgün metnin kaynakları ({originalSources.length})</summary>
             <ul className="ers-evidence-list">{originalSources.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
@@ -200,6 +227,8 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             </li>)}
           </ul>
         </section>}
+        <ClaimIssueList issues={reportIssues} label="Belgenin geneli" readOnly={readOnly || approved || !onKeepIssue} saved
+          onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} />
         <h4 id="ers-approval-title">{invalid ? 'Geçerli onay yok' : approved ? 'Rapor onaylandı' : 'Son onay'}</h4>
         {invalid ? <p className="ers-hint">Taslak geçersiz olduğu için yeniden oluşturulmalıdır.</p> : approved ? <>
           <p><Icons.Check size={14} aria-hidden="true" /> Sürüm {draft.onay?.surum} · {formatApprovalTime(draft.onay?.an)}</p>
@@ -207,6 +236,10 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
         </> : <>
           <ul className="ers-approval-checks">
             <li className={allReviewed ? 'is-ok' : ''}>{allReviewed ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Circle size={13} aria-hidden="true" />} Bütün bölümler incelendi</li>
+            {issues.length > 0 && <li className={issuesResolved ? 'is-ok' : 'is-blocking'}>
+              {issuesResolved ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Alert size={13} aria-hidden="true" />}
+              {issuesResolved ? ' İşaretli ifadelerin tümü için inceleme kararı verildi' : ` ${openIssues.length} işaretli ifade için karar bekleniyor (açık inceleme kararı gerekir)`}
+            </li>}
             <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Kaynak ve Yöntem Notu belgede kalır</li>
             <li>Bölümlerdeki zorunlu bütünlük açıklamalarını incelemede doğrulayın</li>
             <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Yetki ve kanıt onay anında sunucuda yeniden doğrulanır</li>
@@ -215,11 +248,29 @@ export function StudioReview({ draft, doc, readOnly, invalid = null, onReviewed,
             <input type="checkbox" checked={statementAccepted} disabled={!allReviewed || readOnly || busy} onChange={(event) => setStatement(event.target.checked ? statementKey : null)} />
             <span>Bölümleri ve maddi ifadeleri yetkili kanıtla karşılaştırarak inceledim. Onayın, metindeki her ifadenin Bilgin tarafından bağımsız doğrulandığı anlamına gelmediğini biliyorum.</span>
           </label>
-          <button type="button" className="ers-generate" disabled={!statementAccepted || readOnly} aria-disabled={busy || undefined} onClick={approve}>
+          <button type="button" className="ers-generate" disabled={!statementAccepted || !issuesResolved || readOnly} aria-disabled={busy || undefined} onClick={approve}>
             <Icons.Shield size={15} aria-hidden="true" /><span>Raporu onayla</span>
           </button>
         </>}
       </aside>
     </div>
+    {active && section && (!comparing || sameHighlight) && sectionIssues(section.kimlik).length > 0 && <ClaimIssueHover key={section.kimlik} scopeRef={reviewTextRef} issues={sectionIssues(section.kimlik)} total={issues.length}
+      readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved} onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
+      onEvidence={() => {
+        setShowEvidence(true);
+        const toggle = evidenceToggleRef.current;
+        toggle?.focus({ preventScroll: true });
+        if (toggle) revealStudioElement(toggle);
+      }}
+      controlRef={issueCardRef} idPrefix="ers-issue-card-incele" />}
   </div>;
+}
+
+/**
+ * İncelemedeki öne çıkan tespit. Kapanmamış işaretli kaydı varsa tespit metni işaretlenir ve “Metinde göster” için hedef
+ * taşır; aynı tespiti gösteren her kayıt kendi kapsayıcısıyla ayrı hedef olur.
+ */
+function ReviewHighlight({ text, issues }) {
+  const flagged = issues.filter((issue) => claimIssueHighlight(issue, text));
+  return <ClaimTextBlock className="ers-review-highlight" runs={[{ metin: text }]} flags={flagged} label={<><strong>Öne Çıkan Tespit:</strong> </>} />;
 }

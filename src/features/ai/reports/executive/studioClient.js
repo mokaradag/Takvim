@@ -46,10 +46,12 @@ function isDraftView(draft, expectedId = null) {
     && Number.isSafeInteger(draft.surum) && draft.surum > 0
     && Number.isSafeInteger(draft.incelemeSurumu) && draft.incelemeSurumu > 0
     && Number.isFinite(draft.kalanMs) && draft.kalanMs >= 0
+    && (draft.yerlesimOturumu === undefined || isDraftId(draft.yerlesimOturumu))
     && draft.yapilandirma?.sema === STUDIO_CONFIG_SCHEMA
     && ['istek', 'yazim', 'sunum', 'kunye'].every((field) => isObject(draft.yapilandirma[field]))
     && [draft.belge, draft.ozgun].every((doc) => doc?.sema === RICH_TEXT_SCHEMA && Array.isArray(doc.bolumler))
     && [draft.bolumler, draft.iddialar, draft.kanitlar, draft.revizyonlar].every(Array.isArray)
+    && (draft.sorunluIddialar === undefined || Array.isArray(draft.sorunluIddialar))
     && [draft.rapor, draft.sunum, draft.model].every(isObject);
 }
 

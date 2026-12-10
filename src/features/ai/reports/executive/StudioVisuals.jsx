@@ -1,8 +1,13 @@
 'use client';
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import ReactDOM from 'react-dom';
 import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
-import { wordDiff } from '../../../../domain/ai/report/reportRichText.js';
+import { richTextBlockText, wordDiff } from '../../../../domain/ai/report/reportRichText.js';
+import { useReducedMotion } from '../../../../hooks/useReducedMotion.js';
+import { appZoom } from '../../../../lib/zoom.js';
+import { claimFlagLayout, claimFlagsByBlock, claimPhraseRange } from './studioTextSearch.js';
+import { formatApprovalTime } from './studioModel.js';
 
 /**
  * Stüdyonun ortak görsel bileşenleri. Kapak minyatürü kurumsal kapak SVG'siyle aynı yedigen yollarını, dönüşümünü ve
@@ -116,10 +121,420 @@ export function HeptagonMotion({ phase = 0 }) {
   </div>;
 }
 
+/** İşaretin özgün bölümü (`null`: belgenin geneli). Güncel konum çıkarılmaz. */
+export function claimIssueSection(issue) {
+  return issue.bolum ?? null;
+}
+
+/** Öne çıkan tespit alanı, alıntı alanın güncel metninde tek ve kesin bulunduğunda işaretlenir (görsel yardımcı). */
+export function claimIssueHighlight(issue, text) {
+  return issue.paragraf === 'one_cikan_tespit' && claimPhraseRange(text ?? '', issue.alinti) !== null;
+}
+
+/** İşaretleri düzenleyici ve salt okunur gösterim için süsleme kayıtlarına çevirir (yalnızca paragraf işaretleri). */
+export function claimIssueFlags(issues) {
+  return (issues ?? []).filter((issue) => Number.isSafeInteger(issue.paragraf)).map((issue) => ({
+    kimlik: issue.kimlik, metin: issue.paragrafMetni ?? null, alinti: issue.alinti ?? null, durum: issue.durum, aciklama: issue.metin
+  }));
+}
+
+export function claimEvidenceCandidates(issues, included, evidenceById, allowedSources) {
+  const ids = new Set(issues.flatMap((issue) => issue.kanitAdaylari ?? []));
+  return [...ids].filter((id) => !included.includes(id)).map((id) => evidenceById.get(id)).filter((item) =>
+    item && (item.tur !== 'kaynak' || !Array.isArray(allowedSources) || allowedSources.includes(item.kaynak)));
+}
+
+const ISSUE_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'İncelendi, karar verildi' });
+const ISSUE_TARGET = '[data-ers-sorun-hedef]';
+const ISSUE_ID = /^S[1-9]\d{0,3}$/u;
+const issueNumber = (issue) => issue.kimlik.slice(1);
+const keptAt = (issue) => (issue.durum === 'korundu' && issue.korunmaAni ? ` · ${formatApprovalTime(issue.korunmaAni)}` : '');
+
+/**
+ * İşaretin karar düğmesi: açık kayıtta "İnceledim, kararımı verdim", kararı verilmiş kayıtta "Kararı geri al"; salt
+ * okunurda yok. Karar yöneticinin editoryal inceleme beyanıdır; sunucu ifadenin doğruluğunu doğrulamaz.
+ */
+function IssueDecisionButton({ issue, readOnly, saved, onKeep, primary = false }) {
+  const [waiting, setWaiting] = useState(false);
+  if (readOnly) return null;
+  const kept = issue.durum === 'korundu';
+  const disabled = !saved || waiting;
+  const label = kept ? 'Kararı geri al' : 'İnceledim, kararımı verdim';
+  const decide = async () => {
+    if (disabled) return;
+    setWaiting(true);
+    try {
+      await onKeep(issue.kimlik, !kept);
+    } finally {
+      setWaiting(false);
+    }
+  };
+  return <button type="button" className={`btn sm${kept ? ' ghost' : primary ? ' primary' : ''}`} aria-disabled={disabled} aria-label={label + ' — İşaret ' + issueNumber(issue)}
+    title={saved ? undefined : 'Önce bekleyen düzenleme kaydedilmeli.'} onClick={decide}>{label}</button>;
+}
+
+/**
+ * Doğrulanamayan iddia kayıtları: Türkçe açıklama, model alıntısı, özgün bağlam, durum ve yöneticinin kararı. Metin
+ * düzenlemesi işareti kapatmaz; her kayıt onaydan önce yöneticinin açık inceleme kararını gerektirir.
+ * `onShow` ifadenin metindeki işaretini bulamazsa `false` döner; kayıt listede açık kalır ve bu durum belirtilir.
+ */
+export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow = null, canShow = () => true }) {
+  const [unlocated, setUnlocated] = useState(() => new Set());
+  if (!issues.length) return null;
+  const open = issues.filter((issue) => issue.durum === 'acik').length;
+  const show = (issue, trigger) => {
+    const found = onShow(issue, trigger) !== false;
+    setUnlocated((previous) => {
+      if (found !== previous.has(issue.kimlik)) return previous;
+      const next = new Set(previous);
+      if (found) next.delete(issue.kimlik); else next.add(issue.kimlik);
+      return next;
+    });
+  };
+  return <div className={`ers-claim-issues${open ? ' has-open' : ''}`} role="group" aria-label={`${label}: doğrulanamayan ifadeler`}>
+    <p className="ers-claim-issues-head"><Icons.Alert size={13} aria-hidden="true" />
+      {open
+        ? `${open} ifadenin dayanağı doğrulanamadı. İfadeyi düzeltebilir, niteleyebilir, kaldırabilir ya da kanıtla karşılaştırıp koruyabilirsiniz; her durumda kararınızı açıkça onaylayın.`
+        : 'İşaretli ifadelerin tümü için inceleme kararı verildi.'}
+    </p>
+    <ul className="ers-claim-issue-list">
+      {issues.map((issue) => <li key={issue.kimlik} className={`ers-claim-issue is-${issue.durum}`}>
+        <span className="ers-claim-issue-no" aria-label={`İşaret ${issueNumber(issue)}`}>{issueNumber(issue)}</span>
+        <div className="ers-claim-issue-body">
+          <p className="ers-claim-issue-text">{issue.metin}</p>
+          {issue.alinti && <p className="ers-claim-issue-quote"><span>Modelin işaret ettiği özgün ifade:</span> “{issue.alinti}”</p>}
+          {unlocated.has(issue.kimlik) && <p className="ers-claim-issue-quote" role="status">Son gösterme denemesinde ifade için güvenilir bir konum bulunamadı.{issue.durum === 'acik' && ' Kararınızı buradan verebilirsiniz.'}</p>}
+          <div className="ers-claim-issue-actions">
+            <span className="ers-claim-issue-state">{ISSUE_STATE_LABELS[issue.durum]}{keptAt(issue)}</span>
+            {onShow && canShow(issue) && claimIssueSection(issue) && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => show(issue, event.currentTarget)}>Metinde göster</button>}
+            <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} />
+          </div>
+        </div>
+      </li>)}
+    </ul>
+  </div>;
+}
+
+/** Kararı bekleyen işaret için yöneticinin yapabilecekleri. */
+function IssueCardGuide() {
+  return <div className="ers-issue-card-guide">
+    <span>Ne yapabilirsiniz?</span>
+    <ul>
+      <li><strong>Düzeltin, niteleyin ya da kaldırın:</strong> metin düzenlemesi işareti kendiliğinden kapatmaz.</li>
+      <li><strong>Kanıtla karşılaştırın:</strong> ifadeyi koruyacaksanız dayanağını inceleyin.</li>
+      <li>Kararınızı “İnceledim, kararımı verdim” ile onaylayın.</li>
+    </ul>
+  </div>;
+}
+
+/**
+ * İşaretli ifadenin zengin açıklama kartı: neden işaretlendiği, modelin alıntısı, yöneticinin yapabilecekleri ve karar
+ * düğmeleri. Kart yalnızca Stüdyoda görünür; içeriği sunucunun sabit açıklamasıdır.
+ */
+export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEvidence = null, onClose, cardId, style, arrow, above, cardRef, onPointerEnter, onPointerLeave, onKeyDown }) {
+  const kept = issue.durum === 'korundu';
+  const titleId = `${cardId}-baslik`;
+  const closeRef = useRef(null);
+  const focused = useRef(null);
+  useLayoutEffect(() => {
+    if (focused.current && !focused.current.isConnected && document.activeElement === document.body) {
+      closeRef.current?.focus({ preventScroll: true });
+    }
+  }, [readOnly, issue.durum]);
+  return <div ref={cardRef} id={cardId} className={`rich-tip ers-issue-card is-${issue.durum}${above ? ' is-above' : ''}`} role="dialog" aria-modal="false"
+    aria-labelledby={titleId} tabIndex={-1} style={style} onKeyDown={onKeyDown} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}
+    onFocus={(event) => { focused.current = event.target; }}
+    onBlur={(event) => { if (event.target.isConnected) focused.current = null; }}>
+    <span className="ers-issue-card-arrow" style={{ left: arrow }} aria-hidden="true" />
+    <div className="rich-tip-head">
+      <span className="rich-tip-icon">{kept ? <Icons.Check size={14} aria-hidden="true" /> : <Icons.Alert size={14} aria-hidden="true" />}</span>
+      <span className="rich-tip-title" id={titleId}>{kept ? 'İncelendi, karar verildi' : 'Dayanağı doğrulanamayan ifade'}</span>
+      <span className="ers-issue-card-count">İşaret {issueNumber(issue)}{total > 1 ? ` / ${total}` : ''}</span>
+      <button ref={closeRef} type="button" className="icon-btn ers-issue-card-close" aria-label="Açıklama kartını kapat" onClick={onClose}><Icons.Close size={14} aria-hidden="true" /></button>
+    </div>
+    <div className="rich-tip-body">
+      <p className="ers-issue-card-reason">{issue.metin}</p>
+      {issue.alinti && <figure className="ers-issue-card-quote">
+        <figcaption>Modelin işaret ettiği özgün ifade</figcaption>
+        <blockquote>{issue.alinti}</blockquote>
+      </figure>}
+      {kept ? <p className="ers-issue-card-decision"><Icons.Shield size={12} aria-hidden="true" /> Yönetici inceleme kararı{keptAt(issue)}. Bu karar ifadenin doğrulandığı anlamına gelmez; metin değişirse yeniden karar gerekir.</p>
+        : <IssueCardGuide />}
+      {(onEvidence || !readOnly) && <div className="ers-issue-card-actions">
+        {onEvidence && claimIssueSection(issue) && <button type="button" className="btn sm ghost" onClick={() => onEvidence(issue)}>
+          <Icons.Search size={12} aria-hidden="true" /> Bölüm kanıtları</button>}
+        <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} primary />
+      </div>}
+      <p className="ers-issue-card-foot">Bu işaret yalnızca Stüdyoda görünür; Word belgesine yazılmaz.</p>
+    </div>
+  </div>;
+}
+
+/**
+ * İşaretli ifadelerin üzerine gelindiğinde ya da imleç ifadenin içine konduğunda açıklama kartını gösterir. Kart imleçle
+ * üzerine gelinince açık kalır (etkileşimli), Esc ile kapanır ve kapatılan ifade için yeni etkileşime kadar açılmaz.
+ * Klavye ile aynı bilgi ve kararlar bölüm başındaki işaret listesinden de verilebilir.
+ */
+export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readOnly, saved, onKeep, onEvidence = null, controlRef = null, idPrefix = 'ers-issue-card' }) {
+  const reducedMotion = useReducedMotion();
+  const [state, setState] = useState(null);
+  const [placement, setPlacement] = useState(null);
+  const cardRef = useRef(null);
+  const pendingShow = useRef(null);
+  const hideTimer = useRef(0);
+  const dismissed = useRef(null);
+  const stateRef = useRef(null);
+  stateRef.current = state;
+  const byId = useMemo(() => new Map(issues.map((issue) => [issue.kimlik, issue])), [issues]);
+  const issue = state ? byId.get(state.id) : null;
+
+  const findAnchor = useCallback((id) => {
+    if (!ISSUE_ID.test(id)) return null;
+    return scopeRef.current?.querySelector(`[data-ers-sorun-hedef="${id}"], .ers-highlight-field[data-ers-sorun~="${id}"]`) ?? null;
+  }, [scopeRef]);
+  const cancelShow = useCallback(() => {
+    clearTimeout(pendingShow.current?.timer);
+    pendingShow.current = null;
+  }, []);
+  const show = useCallback((id, via, delay, trigger = document.activeElement, anchor = null) => {
+    clearTimeout(hideTimer.current);
+    if (pendingShow.current?.id === id && pendingShow.current.via === via && pendingShow.current.anchor === anchor) return;
+    cancelShow();
+    const open = () => {
+      pendingShow.current = null;
+      setState({ id, via, trigger, anchor });
+    };
+    if (delay <= 0) open();
+    else pendingShow.current = { id, via, anchor, timer: setTimeout(open, delay) };
+  }, [cancelShow]);
+  const hide = useCallback((delay = 0) => {
+    cancelShow();
+    clearTimeout(hideTimer.current);
+    if (delay > 0) hideTimer.current = setTimeout(() => setState(null), delay);
+    else setState(null);
+  }, [cancelShow]);
+  const dismiss = useCallback(() => {
+    const current = stateRef.current;
+    if (!current) { cancelShow(); return; }
+    dismissed.current = { id: current.id, via: current.via };
+    if (current.trigger?.isConnected && (cardRef.current?.contains(document.activeElement) || (current.via === 'liste' && document.activeElement === document.body))) {
+      current.trigger.focus({ preventScroll: true });
+    }
+    hide();
+  }, [cancelShow, hide]);
+
+  useEffect(() => {
+    if (!controlRef) return undefined;
+    controlRef.current = {
+      // Listeden “Metinde göster”: ifadeyi görünür kılar ve kartı açar.
+      reveal(id, { trigger } = {}) {
+        const anchor = findAnchor(id);
+        if (!anchor) return false;
+        dismissed.current = null;
+        anchor.scrollIntoView?.({ block: 'center', behavior: reducedMotion ? 'instant' : 'smooth' });
+        show(id, 'liste', 0, trigger, anchor);
+        return true;
+      }
+    };
+    return () => { controlRef.current = null; };
+  }, [controlRef, findAnchor, reducedMotion, show]);
+
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (!scope) return undefined;
+    const targetOf = (node) => {
+      const element = node?.nodeType === 3 ? node.parentElement : node;
+      const target = element?.closest?.(ISSUE_TARGET);
+      if (!target || !scope.contains(target)) return null;
+      return target;
+    };
+    const over = (event) => {
+      const target = targetOf(event.target);
+      if (!target || event.pointerType === 'touch' || cardRef.current?.contains(document.activeElement)) return;
+      const id = target.dataset.ersSorunHedef;
+      if (dismissed.current?.id === id && dismissed.current.via === 'imlec') return;
+      if (stateRef.current?.anchor === target) { cancelShow(); clearTimeout(hideTimer.current); return; }
+      show(id, 'imlec', 180, document.activeElement, target);
+    };
+    const out = (event) => {
+      const target = targetOf(event.target);
+      if (!target || event.pointerType === 'touch' || target.contains(event.relatedTarget) || cardRef.current?.contains(event.relatedTarget)
+          || cardRef.current?.contains(document.activeElement)) return;
+      if (dismissed.current?.id === target.dataset.ersSorunHedef) dismissed.current = null;
+      if (pendingShow.current?.anchor === target) cancelShow();
+      if (!stateRef.current || stateRef.current.via === 'imlec') hide(220);
+    };
+    const selection = () => {
+      const current = document.getSelection?.();
+      const target = current?.isCollapsed ? targetOf(current.anchorNode) : null;
+      const id = target?.dataset.ersSorunHedef;
+      if (pendingShow.current?.via === 'secim' && pendingShow.current.id !== id) cancelShow();
+      if (target) {
+        if (stateRef.current?.anchor === target) clearTimeout(hideTimer.current);
+        if (dismissed.current?.id !== id) dismissed.current = null;
+        if (dismissed.current?.id !== id && stateRef.current?.anchor !== target && !cardRef.current?.contains(document.activeElement)) show(id, 'secim', 320, document.activeElement, target);
+        return;
+      }
+      if (scope.contains(current?.anchorNode ?? null)) dismissed.current = null;
+      if (stateRef.current?.via === 'secim' && !cardRef.current?.contains(document.activeElement)) setState(null);
+    };
+    const key = (event) => {
+      if (event.key !== 'Escape' || (!stateRef.current && !pendingShow.current)) return;
+      dismiss();
+    };
+    const touch = (event) => {
+      if (event.pointerType === 'touch' && !cardRef.current?.contains(event.target)) {
+        dismissed.current = null;
+        hide();
+      }
+    };
+    scope.addEventListener('pointerover', over);
+    scope.addEventListener('pointerout', out);
+    document.addEventListener('selectionchange', selection);
+    document.addEventListener('keydown', key);
+    document.addEventListener('pointerdown', touch);
+    return () => {
+      scope.removeEventListener('pointerover', over);
+      scope.removeEventListener('pointerout', out);
+      document.removeEventListener('selectionchange', selection);
+      document.removeEventListener('keydown', key);
+      document.removeEventListener('pointerdown', touch);
+    };
+  }, [scopeRef, show, hide, cancelShow, dismiss]);
+
+  useEffect(() => () => { cancelShow(); clearTimeout(hideTimer.current); }, [cancelShow]);
+
+  const place = useCallback(() => {
+    const current = stateRef.current;
+    const previousAnchor = current?.anchor;
+    const stillFlagged = previousAnchor?.isConnected && scopeRef.current?.contains(previousAnchor)
+      && (previousAnchor.dataset.ersSorunHedef === current.id
+        || (previousAnchor.classList.contains('ers-highlight-field') && previousAnchor.dataset.ersSorun?.split(' ').includes(current.id)));
+    const anchor = stillFlagged ? previousAnchor : current ? findAnchor(current.id) : null;
+    const card = cardRef.current;
+    if (!current) return;
+    if (!anchor) { setState(null); return; }
+    if (!card) return;
+    const zoom = appZoom();
+    // Çok satırlı ifadede kart, metnin bütün satırlarının dışında kalır.
+    const rect = anchor.getBoundingClientRect();
+    const width = card.offsetWidth;
+    const headerHeight = card.querySelector('.rich-tip-head').offsetHeight;
+    const height = Math.max(card.offsetHeight, headerHeight + card.querySelector('.rich-tip-body').scrollHeight + 2);
+    const viewportW = window.innerWidth / zoom;
+    const viewportH = window.innerHeight / zoom;
+    const anchorLeft = rect.left / zoom;
+    const below = rect.bottom / zoom + 10;
+    const aboveEdge = rect.top / zoom - 10;
+    const roomBelow = viewportH - 8 - below;
+    const roomAbove = aboveEdge - 8;
+    const above = height > roomBelow && roomAbove > roomBelow;
+    const maxHeight = Math.min(viewportH - 16, Math.max(headerHeight + 72, above ? roomAbove : roomBelow));
+    const top = above ? aboveEdge - Math.min(height, maxHeight) : below;
+    const left = Math.min(Math.max(8, anchorLeft - 16), Math.max(8, viewportW - width - 8));
+    setPlacement({
+      top: Math.max(8, Math.min(top, viewportH - Math.min(height, maxHeight) - 8)),
+      maxHeight,
+      left,
+      above,
+      arrow: Math.min(Math.max(14, anchorLeft + Math.min(rect.width / zoom / 2, 28) - left), width - 14)
+    });
+  }, [findAnchor, scopeRef]);
+
+  useLayoutEffect(() => {
+    if (!state) { setPlacement(null); return undefined; }
+    place();
+    let frame = 0;
+    const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
+    window.addEventListener('scroll', schedule, true);
+    window.addEventListener('resize', schedule);
+    // Canlı metin değişince (yazma, silme, süsleme yenilenmesi) aynı hedef denetimi yeniden çalışır.
+    const observer = typeof MutationObserver === 'function' && scopeRef.current ? new MutationObserver(schedule) : null;
+    observer?.observe(scopeRef.current, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-ers-sorun', 'data-ers-sorun-hedef'] });
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [state, issues, place, scopeRef]);
+
+  useLayoutEffect(() => {
+    if (state?.via === 'liste' && placement && document.activeElement === state.trigger) {
+      cardRef.current?.focus({ preventScroll: true });
+    }
+  }, [state, placement]);
+
+  if (!issue || typeof document === 'undefined') return null;
+  return ReactDOM.createPortal(<ClaimIssueCard issue={issue} total={total} readOnly={readOnly} saved={saved} cardId={`${idPrefix}-${issue.kimlik}`}
+    onKeep={onKeep} onEvidence={onEvidence ? (item) => { hide(); onEvidence(item); } : null} onClose={dismiss} cardRef={cardRef}
+    above={placement?.above} arrow={placement?.arrow}
+    style={{ top: placement?.top ?? 0, left: placement?.left ?? 0, maxHeight: placement?.maxHeight, visibility: placement ? 'visible' : 'hidden' }}
+    onKeyDown={(event) => {
+      if (event.key !== 'Tab' || state?.via !== 'liste' || !state.trigger?.isConnected) return;
+      const buttons = [...cardRef.current.querySelectorAll('button:not(:disabled)')];
+      const active = document.activeElement;
+      if (event.shiftKey ? active !== cardRef.current && active !== buttons[0] : active !== buttons.at(-1)) return;
+      state.trigger.focus({ preventScroll: true });
+      hide();
+    }}
+    onPointerEnter={() => { cancelShow(); clearTimeout(hideTimer.current); }}
+    onPointerLeave={(event) => {
+      if (state?.via === 'imlec' && !findAnchor(issue.kimlik)?.contains(event.relatedTarget)
+          && !cardRef.current?.contains(document.activeElement)) hide(220);
+    }} />, document.body);
+}
+
+const flagTarget = (flag) => ({
+  'data-ers-sorun-hedef': flag.kimlik,
+  'aria-description': flag.aciklama ?? flag.metin
+});
+
+/** Parçaların [from, to) aralığındaki kesiti (biçim korunur). */
+function sliceRuns(runs, from, to) {
+  const out = [];
+  let cursor = 0;
+  for (const run of runs) {
+    const start = cursor;
+    cursor += run.metin.length;
+    if (cursor > from && start < to) out.push({ ...run, metin: run.metin.slice(Math.max(0, from - start), to - start) });
+  }
+  return out;
+}
+
+/** Çakışmayan alıntıları, özgün zengin metin biçimleriyle gösterir. */
+function flaggedRuns(runs, ranges) {
+  if (!ranges.length) return <Runs runs={runs} />;
+  let cursor = 0;
+  const parts = ranges.map(({ flag, from, to }) => {
+    const before = cursor;
+    cursor = to;
+    return <React.Fragment key={from}>
+      <Runs runs={sliceRuns(runs, before, from)} />
+      <span className={`ers-claim-phrase is-${flag.durum}`} {...flagTarget(flag)}><Runs runs={sliceRuns(runs, from, to)} /></span>
+    </React.Fragment>;
+  });
+  return <>{parts}<Runs runs={sliceRuns(runs, cursor, Infinity)} /></>;
+}
+
+export function ClaimTextBlock({ as: Tag = 'p', runs, flags = [], className = '', label = null }) {
+  if (!flags.length) return <Tag className={className || undefined}>{label}<Runs runs={runs} /></Tag>;
+  const { durum, whole, ranges } = claimFlagLayout(richTextBlockText({ parcalar: runs }), flags);
+  const content = flaggedRuns(runs, ranges);
+  const markerClass = `ers-claim-flag is-${durum}${whole && !label ? ' is-whole' : ''}`;
+  return <Tag className={className ? `${className} ${markerClass}` : markerClass} data-ers-sorun={flags.map((flag) => flag.kimlik).join(' ')}
+    {...(whole && !label ? flagTarget(whole) : {})}>
+    {label}{whole && label ? <span className={`ers-claim-phrase is-${whole.durum}`} {...flagTarget(whole)}>{content}</span> : content}
+  </Tag>;
+}
+
 /** Zengin metin bloklarının salt okunur gösterimi (inceleme, karşılaştırma, salt okunur taslak). */
-export function RichBlocks({ blocks = [], className = '' }) {
+export function RichBlocks({ blocks = [], className = '', flags = null }) {
   const out = [];
   let index = 0;
+  const flagged = flags?.length
+    ? claimFlagsByBlock(blocks.map((block) => richTextBlockText(block).normalize('NFC')), flags)
+    : null;
   while (index < blocks.length) {
     const block = blocks[index];
     if (block.tur === 'madde' || block.tur === 'numara') {
@@ -128,13 +543,13 @@ export function RichBlocks({ blocks = [], className = '' }) {
       while (index < blocks.length && blocks[index].tur === block.tur) { items.push(blocks[index]); index += 1; }
       const Tag = block.tur === 'madde' ? 'ul' : 'ol';
       out.push(<Tag key={`l${start}`} className={`ers-list ${block.tur === 'madde' ? 'ers-list-bullet' : 'ers-list-ordered'}`}>
-        {items.map((item, itemIndex) => <li key={itemIndex}><p><Runs runs={item.parcalar} /></p></li>)}
+        {items.map((item, itemIndex) => <li key={itemIndex}><ClaimTextBlock runs={item.parcalar} flags={flagged?.get(start + itemIndex)} /></li>)}
       </Tag>);
       continue;
     }
-    out.push(block.tur === 'alt_baslik'
-      ? <h5 key={index} className="ers-subheading"><Runs runs={block.parcalar} /></h5>
-      : <p key={index}><Runs runs={block.parcalar} /></p>);
+    const heading = block.tur === 'alt_baslik';
+    out.push(<ClaimTextBlock key={index} as={heading ? 'h5' : 'p'} className={heading ? 'ers-subheading' : undefined}
+      runs={block.parcalar} flags={flagged?.get(index)} />);
     index += 1;
   }
   return <div className={`ers-prose ${className}`}>{out}</div>;

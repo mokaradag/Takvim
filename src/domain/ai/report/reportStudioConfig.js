@@ -22,6 +22,7 @@ import {
   REPORT_PROSE_STYLES,
   validateReportEditorial
 } from './reportEditorial.js';
+import { ReportStructureError, validateReportStructure } from './reportStructure.js';
 
 /**
  * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu yapılandırma sözleşmesi (`4i-studyo-1`, saf).
@@ -32,6 +33,9 @@ import {
  *   2. `yazim` — yazara giden editoryal tercihler ve kapatılan isteğe bağlı bölümler; kanıtı değiştirmez.
  *   3. `sunum` — kurumsal belgenin görsel tercihi, Ekler ve kapak varyantı; anlatıyı ve kanıtı değiştirmez.
  *   4. `kunye` — kapakta kullanıcıya ait başlık alanları (stil belgesinde `sahip: kullanici`).
+ *   5. `yapi` (4I-E2, isteğe bağlı) — raporlama yaklaşımı, bölüm düzeni ve ek kaynak yerleşimi (`rapor-yapisi-1`).
+ *      Verilmezse ya da bugünkü yapıyla eşdeğerse `null` olur ve üretim E1 davranışıyla birebir aynıdır. Yaklaşım
+ *      yetki kapsamından bağımsızdır; kapsamı değiştirmez ve kapsamdan çıkarılmaz.
  *
  * Bu modül istemcide de çalışır (düğümle ilgili bağımlılığı yoktur). Yetki kararı vermez: yetkili kapsam
  * seçenekleri sunucudan gelir ve kapsam her istekte sunucuda yeniden çözülür.
@@ -142,11 +146,11 @@ const REQUEST_FIELDS = ['rapor_turu', 'donem', 'kapsam', 'ayrinti', 'odak', 'not
  *
  * @param {object} input - Ham Stüdyo isteği.
  * @param {{ now?: Date, today?: string|null }} [options] - Türkiye iş günü bağlamı.
- * @returns {{ sema: string, istekGirdisi: object, istek: object, yazim: object, sunum: object, kunye: object }} Kanonik yapılandırma.
+ * @returns {{ sema: string, istekGirdisi: object, istek: object, yazim: object, sunum: object, kunye: object, yapi: object|null }} Kanonik yapılandırma.
  */
-export function validateStudioConfig(input, { now = undefined, today = null } = {}) {
+export function validateStudioConfig(input, { now = undefined, today = null, structureHeadings } = {}) {
   if (!isPlainObject(input)) throw new StudioConfigError('STUDIO_INVALID', 'Stüdyo yapılandırması bir nesne olmalıdır.', ['$:object_required']);
-  rejectUnknown(input, ['sema', 'istek', 'yazim', 'sunum', 'kunye'], '$');
+  rejectUnknown(input, ['sema', 'istek', 'yazim', 'sunum', 'kunye', 'yapi'], '$');
   if (input.sema !== STUDIO_CONFIG_SCHEMA) throw new StudioConfigError('STUDIO_INVALID', 'Desteklenmeyen Stüdyo yapılandırma sürümü.', ['$.sema:invalid']);
   if (!isPlainObject(input.istek)) throw new StudioConfigError('STUDIO_INVALID', 'Rapor isteği eksik.', ['$.istek:object_required']);
   rejectUnknown(input.istek, REQUEST_FIELDS, '$.istek');
@@ -190,13 +194,22 @@ export function validateStudioConfig(input, { now = undefined, today = null } = 
   if (!title.ok) throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Rapor başlığı geçersiz ya da çok uzun.', ['$.kunye.baslik:invalid']);
   if (!subtitle.ok) throw new StudioConfigError('STUDIO_INVALID_OPTION', 'Alt başlık geçersiz ya da çok uzun.', ['$.kunye.alt_baslik:invalid']);
 
+  let yapi;
+  try {
+    yapi = validateReportStructure(input.yapi, { scopeType: istek.kapsam?.tur ?? null, closedSections: closed, ...structureHeadings });
+  } catch (error) {
+    if (!(error instanceof ReportStructureError)) throw error;
+    throw new StudioConfigError(`STUDIO_${error.code}`, error.message, [`${error.path}:invalid`]);
+  }
+
   return Object.freeze({
     sema: STUDIO_CONFIG_SCHEMA,
     istekGirdisi: Object.freeze(istekGirdisi),
     istek,
     yazim: Object.freeze({ kapali_bolumler: Object.freeze([...closed]), editoryal: editorial.value, model }),
     sunum: Object.freeze({ gorseller, kapak, ekler: sunumRaw.ekler !== false }),
-    kunye: Object.freeze({ ...(title.value ? { baslik: title.value } : {}), ...(subtitle.value ? { alt_baslik: subtitle.value } : {}) })
+    kunye: Object.freeze({ ...(title.value ? { baslik: title.value } : {}), ...(subtitle.value ? { alt_baslik: subtitle.value } : {}) }),
+    yapi
   });
 }
 
@@ -296,13 +309,27 @@ export const STUDIO_PRESETS = Object.freeze([
 ]);
 
 /**
- * Hazır ayarı mevcut yapılandırmanın üzerine uygular. Kapsam, not rızası, kapak ve künye korunur:
- * hazır ayar rıza veremez ve yetkili kapsamı değiştiremez.
+ * Hazır ayarı mevcut yapılandırmanın üzerine uygular. Kapsam, not rızası, kapak, künye ve etkin rapor
+ * yapısındaki kapatma kararları korunur.
  */
-export function applyStudioPreset(config, presetId) {
+export function studioPresetKeepsClosedSections(config, structureHeadings) {
+  try {
+    return Boolean(validateReportStructure(config.yapi, {
+      scopeType: config.istek?.kapsam?.tur ?? null,
+      closedSections: config.yazim?.kapali_bolumler,
+      ...structureHeadings
+    }));
+  } catch (error) {
+    if (!(error instanceof ReportStructureError)) throw error;
+    return true;
+  }
+}
+
+export function applyStudioPreset(config, presetId, structureHeadings) {
   const preset = STUDIO_PRESETS.find((entry) => entry.kimlik === presetId);
   if (!preset) return config;
   const { istek: presetRequest, yazim, sunum } = structuredClone(preset.ayarlar);
+  if (studioPresetKeepsClosedSections(config, structureHeadings)) delete yazim.kapali_bolumler;
   const nextRequest = { ...config.istek, ...presetRequest };
   if (presetRequest.gorev_secimi === null) delete nextRequest.gorev_secimi;
   // Dondurulmuş aylık taslak tarihleri yerine geçen ayın güncel aralığını seç.

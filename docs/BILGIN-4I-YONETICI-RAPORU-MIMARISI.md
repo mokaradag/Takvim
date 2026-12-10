@@ -628,6 +628,54 @@ Yukarıdaki kurallar 4I-E1'de şöyle uygulandı (ayrıntı ve sonraki artımlar
   doğrulanmış Rota kaydı olmadığı açıklaması); yalnızca kaynak varsa `BilginEkKaynakSemaSurumu`,
   `BilginEkKaynakBelgeleri`, `BilginEkKaynakEkBilgi` özel özellikleri. Dosya adı ve ham ek yazılmaz.
 
+### 12.2 Dinamik rapor yapısı ve kaynak yerleşimi (4I-E2, 07.12.2026)
+
+Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
+
+- **Yapılandırma:** isteğe bağlı `yapi` alanı (`rapor-yapisi-1`).
+  - Raporlama yaklaşımı kapsamdan ayrıdır. Önerisi yalnızca doğrulanmış kapsam türünden üretilir.
+  - İki kip vardır: akıllı ve özelleştirilmiş.
+  - Kurumsal bölüm girdisinde kimlik (`kimlik`) ve isteğe bağlı başlık (`baslik`) kullanılır. Rol (`rol`) ve amaç
+    (`amac`) yalnız özel bölümlerde kabul edilir. Sıra, `yapi.bolumler` dizisindeki konumdur. Ayrı bir `sira` alanı
+    gönderilmez. En çok altı özel bölüm açılabilir.
+  - Kaynak kararı otomatik, atama ya da hariç tutmadır.
+- **Geriye uyum:** yapı yoksa ya da bugünkü yapıyla eşdeğerse yazar iletileri, kompozisyon ve Word belgesi bayt
+  düzeyinde aynıdır.
+- **Güvence:**
+  - Başlık ve amaç güvenilmez veridir; sunucu bunlardan anlam çıkarmaz.
+  - Atanan kaynağa izinsiz bölümde atıf taslağı reddeder.
+  - Hariç kaynak paket kurulmadan çıkarılır.
+  - Bilinmeyen, silinmiş ya da süresi dolmuş kaynağa eşleme reddedilir.
+  - Kaynak yerleşimi, kullanıcı, kapsam, belge oturumu ve hedef doğrulanabildiğinde geri yüklenir. Y0 belge
+    oturumundan bağımsızdır. Yerinde düzenlenen özel bölümün ataması korunur. Belirsiz hedef veya oturumda
+    yöneticiden yeniden karar istenir. Hariç tutma ve sınırlı atama sessizce Otomatik yerleşime dönüştürülmez.
+- **Kompozisyon:** yapılı taslakta `4i-kompozisyon-2`; v1 okunmaya devam eder.
+- **Word:** dinamik başlık ve sıra, kaynak notunda yapı cümleleri ve içeriksiz `BilginRaporYapisi` özelliği.
+  Zorunlu şablon yapısı, Kaynak ve Yöntem Notu ve gerekli yer tutucular model çağrısından önce denetlenir.
+  Yapılı raporun onayı ve indirmesi aynı Word üreticisini kullanır. Yer işareti bütünlüğü, dinamik yerleşim ve
+  paket sınırları gerçek çıktı üzerinde denetlenir. Onay için üretilen belge saklanmaz. Mevcut İçindekiler
+  alanı güncelleme için işaretlenir.
+  Onay ve indirme, etkin şablon, stil, logo ve diğer girdiler aynı kaldığında tutarlıdır. Yönetimsel varlık
+  değişikliklerinde kesintisiz indirme garanti edilmez. Geçersiz güncel varlıklar indirmeyi engeller ve mevcut hata
+  ve yeniden deneme akışları kullanılır.
+- **İddia kaydı işaretleme (Stüdyo):**
+  - Yalnızca `iddialar` ekindeki tek tek kayıt hataları taslağı düşürmez. Hatalı kayıt doğrulanmış iddia sayılmaz;
+    konumu ve sabit Türkçe nedeniyle işaretlenir.
+  - Yapı, paragraf ve bölüm izni ihlalleri yine reddedilir. 4I-B nitelendirme yolu katıdır.
+  - Her işaret yöneticinin açık "İnceledim, kararımı verdim" kararını ister; metin düzenlemesi işareti kendiliğinden
+    kapatmaz. Durumlar `acik` ve `korundu`dur. Karar, incelenen belge içerik sürümüne bağlıdır; gerçek içerik
+    değişikliği bütün kararları geçersiz kılar. Kanonik olarak aynı kayıt ve yalnız karar isteği kararları korur.
+    Açık işaret varken onay `STUDIO_CLAIMS_UNRESOLVED`, onaysız taslağın indirilmesi `STUDIO_NOT_APPROVED` döndürür.
+    Kararın geri alınması onayı düşürür.
+  - Anlamsal zekâ modelin, yapısal güvence sunucunun, nihai karar yöneticinin sorumluluğundadır. Dalgalı çizgi
+    güvenilir, tek ve çakışmayan alıntılarda görsel yardım olarak kullanılabilir.
+  - İşaret listesi bütün kayıtlar için yetkili inceleme ve karar arayüzüdür. Satır içi süsleme isteğe bağlıdır.
+    Belirsiz, çakışan veya bulunması yüksek hesaplama maliyeti gerektiren ifadeler için ayrı satır içi hedef
+    oluşturulması zorunlu değildir. Görsel süslemenin bulunmaması inceleme zorunluluğunu ve onay kapısını etkilemez.
+  - Bağlayıcı kurallar: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.1 "İddia İnceleme ve Karar Sözleşmesi".
+  - İşaret Word belgesine ve günlüğe yazılmaz; günlükte yalnızca sayı bulunur.
+  - Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
+
 ---
 
 ## 13. Yönetici Rapor Stüdyosu — uygulanan mimari, etkileşim ve görsel belirtim (4I-D)

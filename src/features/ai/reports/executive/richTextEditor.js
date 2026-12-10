@@ -6,8 +6,11 @@ import { splitListItem } from 'prosemirror-schema-list';
 import { AllSelection, EditorState, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
 import { canJoin } from 'prosemirror-transform';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
+import { claimFlagLayout, claimFlagsByBlock, claimTextIndex, findTextRanges, foldText } from './studioTextSearch.js';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { compactRichTextBlocks, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+
+export { claimPhraseRange, claimFlagsByBlock, findTextMatches } from './studioTextSearch.js';
 
 /**
  * Yönetici Rapor Stüdyosu zengin metin düzenleyicisi (ProseMirror çekirdeği; yalnızca istemci).
@@ -152,7 +155,6 @@ export function docFromBlocks(blocks) {
 // ------------------------------------------------------------------ bul ve değiştir
 
 const findKey = new PluginKey('ers-bul');
-const graphemes = new Intl.Segmenter('tr', { granularity: 'grapheme' });
 
 /** Doğrulanmış alıntının bölüm içindeki arama sırası, liste öğeleri dâhil. */
 export function findMatchInParagraph(doc, query, paragraphNumber, offset = null) {
@@ -164,50 +166,6 @@ export function findMatchInParagraph(doc, query, paragraphNumber, offset = null)
   const bounds = positions.get(blocks[paragraphNumber - 1]);
   return bounds ? findMatches(doc, query, undefined, true).findIndex((match) =>
     match.from >= bounds.from && match.to <= bounds.to && (offset === null || match.from === bounds.from + offset)) : -1;
-}
-
-function foldText(text) {
-  // Yunanca son sigma, öbek ve metin ayrı küçük harfe çevrilse de aynı anahtarı verir.
-  return text.normalize('NFC').toLocaleLowerCase('tr-TR').replaceAll('ς', 'σ');
-}
-
-function enclosingGraphemeRange(offsets) {
-  const boundaries = [...offsets.keys()];
-  let start = 0;
-  let end = 0;
-  return (from, to) => {
-    while (boundaries[start + 1] <= from) start += 1;
-    while (boundaries[end] < to) end += 1;
-    return { from: offsets.get(boundaries[start]), to: offsets.get(boundaries[end]), replaceable: false };
-  };
-}
-
-function findTextRanges(text, needle, limit, normalize, literal = false) {
-  if (!needle) return [];
-  const matches = [];
-  let haystack = '';
-  const offsets = new Map([[0, 0]]);
-  for (const { segment, index } of graphemes.segment(text)) {
-    haystack += normalize(segment);
-    offsets.set(haystack.length, index + segment.length);
-  }
-  // Birebir alıntı bir grafemin parçasıysa tam grafemi göster ve düzenleme sınırını koru.
-  const enclose = literal ? enclosingGraphemeRange(offsets) : null;
-  let from = haystack.indexOf(needle);
-  while (from >= 0 && matches.length < limit) {
-    const to = from + needle.length;
-    const aligned = offsets.has(from) && offsets.has(to);
-    const match = aligned ? { from: offsets.get(from), to: offsets.get(to) } : enclose?.(from, to);
-    const previous = matches.at(-1);
-    if (match && (previous?.from !== match.from || previous?.to !== match.to)) matches.push(match);
-    from = haystack.indexOf(needle, aligned || literal ? to : from + 1);
-  }
-  return matches;
-}
-
-/** Türkçe eşleşmelerin özgün UTF-16 aralıkları. */
-export function findTextMatches(text, query) {
-  return findTextRanges(text, foldText(String(query ?? '')), RICH_TEXT_LIMITS.maxDocumentChars + 1, foldText);
 }
 
 /** Belgedeki eşleşmeler (metin bloğu içinde; bloklar arası eşleşme aranmaz). */
@@ -257,6 +215,88 @@ function findPlugin() {
       }
     }
   });
+}
+
+// ------------------------------------------------------------------ işaretli iddia paragrafları
+
+const flagKey = new PluginKey('ers-isaretli-iddia');
+
+/** Sunucunun işaret listesini düzenleyici biçimine çevirir. */
+function normalizedFlags(flags) {
+  return (flags ?? []).map((flag) => ({
+    kimlik: flag.kimlik,
+    metin: typeof flag.metin === 'string' ? flag.metin.normalize('NFC') : null,
+    alinti: typeof flag.alinti === 'string' ? flag.alinti : null,
+    durum: flag.durum,
+    aciklama: flag.aciklama ?? null
+  }));
+}
+
+const FLAG_FIELDS = ['kimlik', 'metin', 'alinti', 'durum', 'aciklama'];
+
+/**
+ * Yazarın doğrulanamayan iddia kaydına bağlı ifadeleri işaretler (yalnızca görünüm süslemesi; belgeye ve geri alma
+ * geçmişine yazılmaz, onay kapısını etkilemez). Süsleme her çizimde güncel metinden yeniden hesaplanır: alıntı ya da
+ * özgün paragraf metni tek ve kesin bulunamazsa işaret metinde gösterilmez (bkz. `claimFlagsByBlock`).
+ */
+function flagPlugin() {
+  // Önceki çizimin dizinleri: değişmeyen paragraf her tuş vuruşunda yeniden dizinlenmez.
+  let indexes = new Map();
+  return new Plugin({
+    key: flagKey,
+    state: {
+      init: () => [],
+      apply: (tr, flags) => tr.getMeta(flagKey) ?? flags
+    },
+    props: {
+      decorations(state) {
+        const flags = flagKey.getState(state);
+        if (!flags.length) return null;
+        const nodes = new Map();
+        const blocks = blocksFromDoc(state.doc, (node, block, offset) => { nodes.set(block, { node, offset }); });
+        // Biçimleme sırasında eklenen ayırıcı bloğun düğümü yoktur; işaretlenmez.
+        const texts = blocks.map((block) => (nodes.has(block) ? block.parcalar.map((run) => run.metin).join('').normalize('NFC') : null));
+        const live = new Map();
+        const indexOf = (text) => {
+          const index = live.get(text) ?? indexes.get(text) ?? claimTextIndex(text);
+          live.set(text, index);
+          return index;
+        };
+        const decorations = [];
+        const target = (flag) => ({ 'data-ers-sorun-hedef': flag.kimlik, ...(flag.aciklama ? { 'aria-description': flag.aciklama } : {}) });
+        for (const [index, group] of claimFlagsByBlock(texts, flags, indexOf)) {
+          const { node, offset } = nodes.get(blocks[index]);
+          const { durum, whole, ranges } = claimFlagLayout(node.textContent, group, indexOf);
+          decorations.push(Decoration.node(offset, offset + node.nodeSize, {
+            class: `ers-claim-flag is-${durum}${whole ? ' is-whole' : ''}`,
+            'data-ers-sorun': group.map((flag) => flag.kimlik).join(' '),
+            ...(whole ? target(whole) : {})
+          }));
+          for (const { flag, from, to } of ranges) {
+            decorations.push(Decoration.inline(offset + 1 + from, offset + 1 + to, {
+              nodeName: 'span', class: `ers-claim-phrase is-${flag.durum}`, ...target(flag)
+            }));
+          }
+        }
+        indexes = live;
+        return DecorationSet.create(state.doc, decorations);
+      }
+    }
+  });
+}
+
+/**
+ * İşaretlenecek ifadeleri ayarlar.
+ *
+ * @param {EditorView} view - Bölüm düzenleyicisi.
+ * @param {{ kimlik: string, metin?: string|null, alinti?: string|null, durum: string, aciklama?: string|null }[]} flags -
+ *   Özgün paragraf metni, modelin alıntısı, durum (`acik` | `korundu`) ve ekran okuyucu açıklaması.
+ */
+export function setFlaggedBlocks(view, flags) {
+  const next = normalizedFlags(flags);
+  const previous = flagKey.getState(view.state) ?? [];
+  if (previous.length === next.length && previous.every((flag, index) => FLAG_FIELDS.every((field) => flag[field] === next[index][field]))) return;
+  view.dispatch(view.state.tr.setMeta(flagKey, next).setMeta('addToHistory', false));
 }
 
 export function setFindQuery(view, query, active = -1, literal = false) {
@@ -720,7 +760,8 @@ export function createSectionEditor(mount, {
         'Shift-Enter': baseKeymap.Enter
       }),
       keymap(baseKeymap),
-      findPlugin()
+      findPlugin(),
+      flagPlugin()
     ]
   });
   const view = new EditorView(mount, {
@@ -765,8 +806,10 @@ export function createSectionEditor(mount, {
       let next;
       if (fromServer) {
         const { query, literal } = findKey.getState(view.state);
+        const flags = flagKey.getState(view.state);
         next = EditorState.create({ doc: tr.doc, plugins: view.state.plugins });
         if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1, literal }));
+        if (flags?.length) next = next.apply(next.tr.setMeta(flagKey, flags));
       } else {
         next = view.state.apply(tr);
       }

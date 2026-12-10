@@ -1,7 +1,9 @@
 import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
+import { foldReportClaimText, reportClaimQuoteBoundaries } from './reportRichText.js';
 import { reportSourceRefs, validateReportSourcePackage } from './reportSources.js';
 import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSectionPlan.js';
+import { REPORT_STRUCTURE_LIMITS } from './reportStructure.js';
 
 /**
  * Bilgin Aşama 4I-B — yazar çıktısının yapısal ve göndergesel doğrulaması (`4i-yazim-1`, saf).
@@ -20,7 +22,8 @@ import { MAX_PARAGRAPHS_PER_SECTION, REPORT_WRITING_CONTRACT } from './reportSec
 
 export const REPORT_DRAFT_LIMITS = Object.freeze({
   maxRawChars: 200000,
-  maxSections: 6,
+  // 4I-E2: en çok 12 anlatı bölümü (6 kurumsal + 6 özel); bölümler yine yalnızca plandaki kimliklerle kabul edilir.
+  maxSections: REPORT_STRUCTURE_LIMITS.maxNarrativeSections,
   maxParagraphsPerSection: MAX_PARAGRAPHS_PER_SECTION,
   maxParagraphChars: 4000,
   maxHighlightChars: 600,
@@ -197,7 +200,7 @@ function requireText(value, maxChars, path) {
   return value;
 }
 
-function requireRefs(value, known, path, { allowEmpty = true, sources = false } = {}) {
+function requireRefs(value, known, path, { allowEmpty = true, sources = false, checkRef } = {}) {
   if (!Array.isArray(value) || value.length > REPORT_DRAFT_LIMITS.maxRefsPerParagraph) {
     throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, path);
   }
@@ -209,6 +212,7 @@ function requireRefs(value, known, path, { allowEmpty = true, sources = false } 
     if (typeof ref !== 'string' || !(REF_PATTERN.test(ref) || (sources && SOURCE_REF_PATTERN.test(ref))) || !known.has(ref)) {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, `${path}[${index}]`);
     }
+    checkRef?.(ref, index);
     // Yinelenen gönderge anlamı değiştirmez; yalnızca tekilleştirilir (düzyazı değişmez).
     if (!out.includes(ref)) out.push(ref);
   }
@@ -268,14 +272,117 @@ function styleWarnings(text, path, { sources = false } = {}) {
   return warnings;
 }
 
+const CLAIM_ISSUE_FIELDS = new Set(['bolum', 'paragraf', 'alinti', 'sinif', 'kanitlar']);
+
+/** Hata yolunun iddia alanı (`$.iddialar[3].kanitlar[0]` → `kanitlar`); kayıt düzeyindeki hatada `null`. */
+function claimIssueField(path) {
+  const match = /^\$\.iddialar\[\d+\]\.([a-z_]+)/u.exec(String(path ?? ''));
+  return match && CLAIM_ISSUE_FIELDS.has(match[1]) ? match[1] : null;
+}
+
+function claimTarget(section, paragraph) {
+  return paragraph === HIGHLIGHT_CLAIM_LOCATION
+    ? section.one_cikan_tespit
+    : Number.isSafeInteger(paragraph) && paragraph >= 1 ? section.paragraflar[paragraph - 1] : null;
+}
+
 /**
- * Yazar yanıtını doğrular ve dondurulmuş taslağa çevirir.
+ * Hatalı iddia kaydının taslaktaki yeri. Belirtilen konumla alıntı çelişiyorsa kayıt bölüm düzeyinde kalır.
+ * Bölüm geçersizse alıntı yalnız bir blokta bulunabildiğinde o bloğa bağlanır. Karşılaştırma yalnızca Unicode
+ * gövdesini (NFC ve Türkçe küçük harf) eşitleyen birebir içerme denetimidir; anlamsal ya da sayısal yorum yapılmaz.
+ */
+function claimIssueLocation(claim, sections, foldedBlocks) {
+  if (!isPlainObject(claim)) return { bolum: null, paragraf: null };
+  const section = typeof claim.bolum === 'string' ? sections.get(claim.bolum) : null;
+  const quote = displayableQuote(claim);
+  const needle = quote ? foldReportClaimText(quote).trim() : '';
+  const matchesIn = (block) => {
+    if (!block || !needle) return false;
+    if (!foldedBlocks.has(block)) foldedBlocks.set(block, foldReportClaimText(block.metin));
+    const text = foldedBlocks.get(block);
+    for (let from = text.indexOf(needle); from >= 0; from = text.indexOf(needle, from + 1)) {
+      if (reportClaimQuoteBoundaries(text, from, from + needle.length)) return true;
+    }
+    return false;
+  };
+  if (section) {
+    const target = claimTarget(section, claim.paragraf);
+    return { bolum: section.kimlik, paragraf: matchesIn(target) ? claim.paragraf : null };
+  }
+  let location = null;
+  for (const candidate of sections.values()) {
+    const blocks = [...candidate.paragraflar.map((paragraph, index) => [paragraph, index + 1]),
+      [candidate.one_cikan_tespit, HIGHLIGHT_CLAIM_LOCATION]];
+    for (const [block, paragraf] of blocks) {
+      if (!matchesIn(block)) continue;
+      if (location) return { bolum: null, paragraf: null };
+      location = { bolum: candidate.kimlik, paragraf };
+    }
+  }
+  return location ?? { bolum: null, paragraf: null };
+}
+
+/** Yöneticiye gösterilebilecek alıntı: yalnızca sınır içindeki, iyi biçimli ve denetim karakteri içermeyen metin. */
+function displayableQuote(claim) {
+  const value = isPlainObject(claim) ? claim.alinti : null;
+  if (typeof value !== 'string' || !value.isWellFormed() || !value.trim() || !RENDERABLE_CHAR.test(value)) return null;
+  if (Array.from(value).length > REPORT_DRAFT_LIMITS.maxQuoteChars || FORBIDDEN_TEXT_CHARS.test(value)) return null;
+  return value;
+}
+
+/**
+ * İşaretlenen iddia kaydının yöneticiye gösterilen Türkçe açıklaması (sabit metin; model metnini yansıtmaz).
+ *
+ * @param {{ kod: string, neden: string|null, alan: string|null }} issue - `parseReportDraft` işaretleme kaydı.
+ * @returns {string} Açıklama.
+ */
+export function reportClaimIssueText(issue) {
+  switch (issue?.neden) {
+    case 'objective_claim_only_supplementary_sources':
+      return 'Bu ifade yalnızca yüklenen ek kaynağa dayanıyor, ancak model onu Rota kaydıyla doğrulanmış olgu olarak işaretledi. Ek kaynaktaki bilginin doğruluğunu kontrol edin.';
+    case 'claim_ref_not_in_paragraph':
+      return 'Modelin bu ifade için gösterdiği kanıt, paragrafın kendi kanıt listesinde yok. İfadenin hangi kayda dayandığını kontrol edin.';
+    case 'claim_ref_required_for_supplementary_sources':
+      return 'Bu ifade ek kaynak kullanan paragrafta kanıt gösterilmeden yer alıyor. İfadenin dayanağını kontrol edin.';
+    case 'claim_ref_malformed':
+      return 'Model bu ifade için geçersiz biçimde bir kanıt kimliği verdi. İfadenin dayanağını kontrol edin.';
+    case 'claim_refs_invalid':
+      return 'Model bu ifadenin kanıt listesini geçersiz biçimde verdi veya liste sınırını aştı. İfadenin dayanağını kontrol edin.';
+    default:
+      break;
+  }
+  switch (issue?.alan) {
+    case 'bolum':
+      return 'Model bu ifadeyi raporda olmayan bir bölüme bağladı; ifadenin dayanağı doğrulanamadı.';
+    case 'paragraf':
+      return 'Model bu ifadeyi bölümde olmayan bir paragrafa bağladı; ifadenin dayanağı doğrulanamadı.';
+    case 'sinif':
+      return 'Model bu ifadenin türünü geçersiz biçimde belirtti; ifadenin dayanağı doğrulanamadı.';
+    case 'kanitlar':
+      return 'Model bu ifade için kanıt paketinde olmayan bir kanıt gösterdi. İfadenin dayanağını kontrol edin.';
+    case 'alinti':
+      return 'Modelin bu ifade için verdiği alıntı okunamadı; ifadenin dayanağı doğrulanamadı.';
+    default:
+      return 'Modelin bu ifade için verdiği kanıt kaydı doğrulanamadı. İfadenin dayanağını kontrol edin.';
+  }
+}
+
+/**
+ * Yazar yanıtını doğrular ve dondurulmuş taslağa çevirir. Varsayılan olarak her ihlal taslağı reddeder (4I-B
+ * nitelendirmesi ve kıyas bu kipi kullanır).
+ *
+ * `flaggedClaims` bir dizi olarak verilirse (Stüdyo) yalnızca iddia ekindeki tek tek kayıtların hataları taslağı
+ * düşürmez: hatalı kayıt doğrulanmış iddia listesine girmez, konumu ve sabit nedeniyle diziye eklenir. Yapı, bölüm,
+ * paragraf metni, paragraf kanıt göndergesi ve bölüm kaynak izni ihlalleri her iki kipte de taslağı reddeder.
+ * Dizi yalnızca taslak bütünüyle kabul edildiğinde doldurulur.
  *
  * @param {string} rawText - Modelin değiştirilmemiş yanıt metni.
- * @param {{ plan: object, evidencePackage: object }} context - Bölüm planı ve aynı kanıt paketi.
+ * @param {{ plan: object, evidencePackage: object, sourcePackage?: object|null, flaggedClaims?: object[]|null }} context -
+ *   Bölüm planı, aynı kanıt paketi, isteğe bağlı ek kaynak paketi ve işaretleme dizisi.
  * @returns {{ sozlesme: string, bolumler: object[], iddialar: object[], uyarilar: object[] }} Doğrulanmış taslak.
  */
-export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null }) {
+export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null }) {
+  const collectClaimIssues = Array.isArray(flaggedClaims);
   if (typeof rawText !== 'string' || !rawText.trim()) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.EMPTY);
   if (rawText.length > REPORT_DRAFT_LIMITS.maxRawChars) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.TOO_LARGE);
   if (plan?.sozlesme !== REPORT_WRITING_CONTRACT || !Array.isArray(plan.bolumler)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SCHEMA, 'plan');
@@ -307,6 +414,16 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     for (const id of reportSourceRefs(validatedSources)) known.add(id);
   }
   const refOptions = { sources };
+  // 4I-E2: plan bölüme izinli kaynak listesi (`ek_kaynaklar`) taşıyorsa B göndergesinin kaynağı o listede olmalıdır.
+  const chunkSource = new Map((validatedSources?.parcalar ?? []).map((chunk) => [chunk.kimlik, chunk.kaynak]));
+  const permittedSourceCheck = (planSection, path) => {
+    if (!Array.isArray(planSection?.ek_kaynaklar)) return undefined;
+    return (ref, index) => {
+      if (chunkSource.has(ref) && !planSection.ek_kaynaklar.includes(chunkSource.get(ref))) {
+        throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, `${path}[${index}]`, 'source_not_permitted_in_section');
+      }
+    };
+  };
 
   const planned = new Map(plan.bolumler.map((section, index) => [section.kimlik, { section, index }]));
   if (!Array.isArray(parsed.bolumler) || parsed.bolumler.length === 0 || parsed.bolumler.length > REPORT_DRAFT_LIMITS.maxSections) {
@@ -335,7 +452,9 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       closedObject(paragraph, PARAGRAPH_KEYS, ppath);
       const metin = requireText(paragraph.metin, REPORT_DRAFT_LIMITS.maxParagraphChars, `${ppath}.metin`);
       warnings.push(...styleWarnings(metin, `${section.kimlik}#${paragraphIndex + 1}`, refOptions));
-      return Object.freeze({ metin, kanitlar: requireRefs(paragraph.kanitlar, known, `${ppath}.kanitlar`, refOptions) });
+      return Object.freeze({ metin, kanitlar: requireRefs(paragraph.kanitlar, known, `${ppath}.kanitlar`, {
+        ...refOptions, checkRef: permittedSourceCheck(planSection, `${ppath}.kanitlar`)
+      }) });
     });
     let highlight = null;
     if (Object.hasOwn(section, 'one_cikan_tespit') && section.one_cikan_tespit !== undefined) {
@@ -349,7 +468,9 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
         warnings.push(...styleWarnings(highlightText, `${section.kimlik}#${HIGHLIGHT_CLAIM_LOCATION}`, refOptions));
         highlight = Object.freeze({
           metin: highlightText,
-          kanitlar: requireRefs(section.one_cikan_tespit.kanitlar, known, `${path}.one_cikan_tespit.kanitlar`, { allowEmpty: false, ...refOptions })
+          kanitlar: requireRefs(section.one_cikan_tespit.kanitlar, known, `${path}.one_cikan_tespit.kanitlar`, {
+            allowEmpty: false, ...refOptions, checkRef: permittedSourceCheck(planSection, `${path}.one_cikan_tespit.kanitlar`)
+          })
         });
       }
     }
@@ -370,21 +491,65 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, '$.iddialar');
   }
   const bySection = new Map(ordered.map((section) => [section.kimlik, section]));
-  const claims = parsed.iddialar.map((claim, claimIndex) => {
+  const issues = [];
+  const claims = [];
+  const foldedBlocks = new WeakMap();
+  parsed.iddialar.forEach((claim, claimIndex) => {
+    // Bilinen kaynağın bölüm izni, kaydın diğer alanları bozuk olsa bile kurtarma kapsamına girmez.
+    if (isPlainObject(claim) && Array.isArray(claim.kanitlar)) {
+      const check = permittedSourceCheck(planned.get(claim.bolum)?.section, `$.iddialar[${claimIndex}].kanitlar`);
+      if (check) claim.kanitlar.forEach(check);
+    }
+    if (!collectClaimIssues) {
+      claims.push(validateClaim(claim, claimIndex));
+      return;
+    }
+    // İşaretleme kipi: iddia kaydındaki hata taslağı düşürmez; iddia doğrulanmış listeye girmez ve konumuyla işaretlenir.
+    try {
+      claims.push(validateClaim(claim, claimIndex));
+    } catch (error) {
+      if (!(error instanceof ReportDraftError)) throw error;
+      const location = claimIssueLocation(claim, bySection, foldedBlocks);
+      if (isPlainObject(claim) && Array.isArray(claim.kanitlar) && claim.bolum !== location.bolum) {
+        const check = permittedSourceCheck(planned.get(location.bolum)?.section, `$.iddialar[${claimIndex}].kanitlar`);
+        if (check) claim.kanitlar.forEach(check);
+      }
+      const section = bySection.get(location.bolum);
+      const target = section && claimTarget(section, location.paragraf);
+      // Bölümü belirlenemeyen kayıtta ek kaynak için güvenli bir izin bağlamı yoktur.
+      const refs = isPlainObject(claim) && Array.isArray(claim.kanitlar) && claim.kanitlar.length <= REPORT_DRAFT_LIMITS.maxRefsPerParagraph
+        ? claim.kanitlar : [];
+      const candidates = refs.filter((ref) => typeof ref === 'string' && known.has(ref)
+        && (REF_PATTERN.test(ref) || (section && chunkSource.has(ref)))
+        && !target?.kanitlar.includes(ref));
+      issues.push(Object.freeze({
+        sira: claimIndex + 1,
+        kod: error.code,
+        neden: error.reason ?? null,
+        alan: claimIssueField(error.path),
+        ...location,
+        alinti: displayableQuote(claim),
+        ...(candidates.length ? { kanitAdaylari: Object.freeze([...new Set(candidates)]) } : {})
+      }));
+    }
+  });
+  function validateClaim(claim, claimIndex) {
     const path = `$.iddialar[${claimIndex}]`;
     closedObject(claim, CLAIM_KEYS, path);
     const section = typeof claim.bolum === 'string' ? bySection.get(claim.bolum) : null;
     if (!section) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.bolum`);
-    const isHighlightClaim = claim.paragraf === HIGHLIGHT_CLAIM_LOCATION;
-    if (isHighlightClaim) {
-      if (!section.one_cikan_tespit) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.paragraf`);
-    } else if (!Number.isSafeInteger(claim.paragraf) || claim.paragraf < 1 || claim.paragraf > section.paragraflar.length) {
-      throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.paragraf`);
-    }
+    const targetBlock = claimTarget(section, claim.paragraf);
+    if (!targetBlock) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.paragraf`);
     if (typeof claim.sinif !== 'string' || !CLAIM_CLASSES.has(claim.sinif)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.sinif`);
     const alinti = requireText(claim.alinti, REPORT_DRAFT_LIMITS.maxQuoteChars, `${path}.alinti`);
+    if (collectClaimIssues && (!Array.isArray(claim.kanitlar) || claim.kanitlar.length > REPORT_DRAFT_LIMITS.maxRefsPerParagraph)) {
+      throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, `${path}.kanitlar`, 'claim_refs_invalid');
+    }
+    if (collectClaimIssues && claim.kanitlar.some((ref) => typeof ref !== 'string' || !(REF_PATTERN.test(ref)
+      || SOURCE_REF_PATTERN.test(ref)))) {
+      throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, `${path}.kanitlar`, 'claim_ref_malformed');
+    }
     const kanitlar = requireRefs(claim.kanitlar, known, `${path}.kanitlar`, refOptions);
-    const targetBlock = isHighlightClaim ? section.one_cikan_tespit : section.paragraflar[claim.paragraf - 1];
     const onlySupplementary = (refs) => refs.length > 0 && refs.every((ref) => SOURCE_REF_PATTERN.test(ref));
     if (claim.sinif === 'nesnel_olgu' && onlySupplementary(kanitlar.length ? kanitlar : targetBlock.kanitlar)) {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.sinif`, 'objective_claim_only_supplementary_sources');
@@ -399,8 +564,9 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.kanitlar`, 'claim_ref_not_in_paragraph');
     }
     const targetText = targetBlock.metin;
-    // İddia uyarıları, aynı paragrafı paylaşan iddiaları ayırt edebilmek için iddianın kendi yolunu taşır.
-    const warningPath = path;
+    // İddia uyarıları, aynı paragrafı paylaşan iddiaları ayırt edebilmek için iddianın kendi yolunu taşır. Yol,
+    // doğrulanmış listedeki sırayı gösterir: katı kipte model sırasıyla aynıdır; işaretleme kipinde düşen kayıtlar atlanır.
+    const warningPath = `$.iddialar[${claims.length}]`;
     const verbatimFound = targetText.includes(alinti);
     const normalizedFound = !verbatimFound && normalizeForQuote(targetText).includes(normalizeForQuote(alinti));
     if (!verbatimFound) {
@@ -418,7 +584,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       alinti_bulundu: verbatimFound,
       alinti_normal_eslesti: normalizedFound
     });
-  });
+  }
+  if (collectClaimIssues) flaggedClaims.push(...issues);
 
   return bindReportDraft(Object.freeze({
     sozlesme: REPORT_WRITING_CONTRACT,

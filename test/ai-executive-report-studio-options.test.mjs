@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
 
-const { loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
+const { generateStudioDraft, loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
+const { resetStudioAssetsForTests } = await import('../src/server/ai/report/reportStudioAssets.js');
 const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
 const { loadAuthorizationContext } = await import('../src/server/authorization/loadAuthorizationContext.js');
 const { AI_TOOL_REPORT_SCOPE_ROSTER_SQL } = await import('../src/server/ai/tools/rota/rotaToolQueries.js');
@@ -11,6 +15,69 @@ const { readReportScopeRoster } = await import('../src/server/ai/tools/rota/rota
 const { createToolTurnContext } = await import('../src/server/ai/tools/toolContext.js');
 
 const { ADMIN, CAN, MERT, YONETICI } = REPORT_BENCH_USERS;
+
+test('Word şablonu kullanılamadığında kapsam seçenekleri ve kurumsal başlıklar yüklenir', async () => {
+  await withStudioStack({}, async ({ deps, gateway }) => {
+    const root = process.cwd();
+    const directory = await mkdtemp(join(tmpdir(), 'bilgin-varliklari-'));
+    const style = join('config', 'ai', 'bilgin_rapor_stili.yaml');
+    try {
+      await mkdir(join(directory, 'config', 'ai'), { recursive: true });
+      await copyFile(join(root, style), join(directory, style));
+      process.chdir(directory);
+      resetStudioAssetsForTests();
+      const options = await loadStudioOptions({ deps });
+      assert.equal(options.durum, 'acik');
+      assert.ok(options.yapiBasliklari.personActivityHeading);
+      assert.ok(options.kapsam.ekip.some(({ deger }) => deger === 'tum_ekip'));
+      await assert.rejects(generateStudioDraft({
+        deps,
+        body: { yapilandirma: {
+          sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } }
+        } }
+      }), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+      assert.equal(gateway.calls.length, 0);
+      await assert.rejects(generateStudioDraft({
+        deps,
+        body: { yapilandirma: {
+          sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'bilinmeyen', kimlikler: ['tum_ekip'] } },
+          yapi: { yaklasim: 'karma' }
+        } }
+      }), { code: 'STUDIO_INVALID_CONFIG' });
+      await rm(style);
+      resetStudioAssetsForTests();
+      const withoutStyle = await loadStudioOptions({ deps });
+      assert.equal(withoutStyle.yapiBasliklari, null);
+      assert.deepEqual(withoutStyle.modeller, options.modeller);
+      assert.deepEqual(withoutStyle.kapsam, options.kapsam);
+    } finally {
+      process.chdir(root);
+      resetStudioAssetsForTests();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+test('Stil okuması süreyi aşarsa yetkili kapsam ve model seçenekleri döner', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const expected = await loadStudioOptions({ deps });
+    const deadline = new AbortController();
+    let seen = 0;
+    t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+    const toolContext = {
+      async loadAuthorization(executor, options) {
+        const result = await loadAuthorizationContext(executor, options);
+        if (++seen === 2) setImmediate(() => deadline.abort(new DOMException('Süre doldu.', 'TimeoutError')));
+        return result;
+      }
+    };
+    const actual = await loadStudioOptions({ deps: { ...deps, toolContext, loadStyle: () => new Promise(() => {}) } });
+    assert.equal(seen, 2);
+    assert.equal(actual.yapiBasliklari, null);
+    assert.deepEqual(actual.kapsam, expected.kapsam);
+    assert.deepEqual(actual.modeller, expected.modeller);
+  });
+});
 
 function selectScope(tur, kimlik, now) {
   return buildExecutiveReportEvidence({

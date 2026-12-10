@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createEventStreamParser } from '../src/domain/ai/eventStreamParser.js';
-import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
+import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 
 const ORIGIN = 'https://rota.example.internal';
 const DRAFT_ID = 'AbCdEfGhIjKlMnOpQrStUvWx';
@@ -53,6 +53,12 @@ test('HTTP sınırı: bütün Stüdyo uçları (GET dahil) başka kaynaktan gele
     }
     assert.equal(stack.db.statements.length, before, 'reddedilen istek veritabanına ulaşmaz');
   });
+});
+
+test('Seçenekler ucu yalnızca okuma işleyicisini tanımlar', async () => {
+  const options = await import('../src/app/api/mergen-rota/ai/reports/executive/options/route.js');
+  const methods = ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE'];
+  assert.deepEqual(methods.filter((method) => typeof options[method] === 'function'), ['GET']);
 });
 
 test('HTTP sınırı: özellik bayrağı kapalıyken seçenekler kapalı durum bildirir ve üretim model çağırmadan reddedilir', async (t) => {
@@ -159,6 +165,49 @@ test('olay akışı: geçersiz yapılandırma sonlandırıcı hata olayına dön
     assert.equal(terminal.data.kod, 'STUDIO_INVALID_CONFIG');
     for (const frame of events) assert.doesNotMatch(JSON.stringify(frame), /SIR-123/u);
     assert.equal(gateway.calls.length, 0);
+  });
+});
+
+test('olay akışı: yazar beklerken ilerleme sonlandırıcı olaydan önce okunabilir', { timeout: 10000 }, async () => {
+  const release = Promise.withResolvers();
+  const gateway = studioGateway(async ({ messages }) => {
+    await release.promise;
+    return { text: writerResponseFor(messages) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
+    const stop = new AbortController();
+    const response = studioGenerationResponse({
+      deps, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(5000)]), body: { yapilandirma: {
+        sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] }, ayrinti: 'kisa' }
+      } }
+    });
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const parser = createEventStreamParser({ maxEventChars: 4 * 1024 * 1024, tooLarge: () => new Error('Olay çok büyük.') });
+    const before = [];
+    try {
+      while (!before.some(({ event, data }) => event === 'asama' && data.asama === 'yazim' && data.durum === 'basladi')) {
+        const chunk = await reader.read();
+        assert.equal(chunk.done, false, 'Yazar beklerken yazım aşaması teslim edilmeli.');
+        before.push(...parser.push(decoder.decode(chunk.value, { stream: true })).map(({ event, data }) => ({ event, data: JSON.parse(data) })));
+      }
+      assert.equal(before.some(({ event }) => event === 'taslak' || event === 'hata'), false);
+      release.resolve();
+      const after = [];
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        after.push(...parser.push(decoder.decode(chunk.value, { stream: true })));
+      }
+      assert.equal(parser.end(), null);
+      assert.deepEqual(after.filter(({ event }) => event === 'taslak' || event === 'hata').map(({ event }) => event), ['taslak']);
+      assert.equal(JSON.parse(after.at(-1).data).taslak.kimlik, before[0].data.taslakKimligi);
+    } finally {
+      release.resolve();
+      stop.abort();
+      await reader.cancel();
+    }
   });
 });
 

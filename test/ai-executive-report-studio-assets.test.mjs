@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -10,7 +12,46 @@ registerServerOnlyShim();
 const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
 const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
 const { load: loadYaml } = await import('js-yaml');
-const { loadStudioAssets, resetStudioAssetsForTests, StudioAssetError } = await import('../src/server/ai/report/reportStudioAssets.js');
+const { loadStudioAssets, loadStudioStyle, resetStudioAssetsForTests, StudioAssetError } = await import('../src/server/ai/report/reportStudioAssets.js');
+
+test('Word yüklenirken okunan başlıklar şablon hatasından sonra yeniden okunur', async (t) => {
+  const folder = path.join('config', 'ai');
+  const name = 'bilgin_rapor_stili.yaml';
+  const original = await readFile(path.join(folder, name), 'utf8');
+  const root = await mkdtemp(path.join(tmpdir(), 'bilgin-stil-yenileme-'));
+  const stylePath = path.join(root, folder, name);
+  const readStarted = Promise.withResolvers();
+  const finishRead = Promise.withResolvers();
+  const open = fs.open;
+  const mocked = t.mock.method(fs, 'open', async (file, ...args) => {
+    if (String(file).endsWith('.docx')) {
+      readStarted.resolve();
+      await finishRead.promise;
+    }
+    return open(file, ...args);
+  });
+  syncBuiltinESMExports();
+  t.mock.method(process, 'cwd', () => root);
+  t.after(async () => {
+    finishRead.resolve();
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+    resetStudioAssetsForTests();
+    await rm(root, { recursive: true, force: true });
+  });
+  await mkdir(path.join(root, folder), { recursive: true });
+  await writeFile(stylePath, original);
+  const failedPair = assert.rejects(loadStudioAssets(), { reason: 'sablon' });
+  await readStarted.promise;
+  const stale = await loadStudioStyle();
+  const repaired = original.replace('Yetkin', 'Kurumsal');
+  assert.notEqual(repaired, original);
+  await writeFile(stylePath, repaired);
+  finishRead.resolve();
+  await failedPair;
+  assert.notDeepEqual(await loadStudioStyle(), stale);
+  assert.match(JSON.stringify(await loadStudioStyle()), /Kurumsal/u);
+});
 
 test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başarısız yükleme yeniden denenebilir', async (t) => {
   const folder = 'config/ai';
@@ -28,8 +69,18 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   const stylePath = path.join(root, folder, styleName);
   const templatePath = path.join(root, folder, templateName);
   await mkdir(templatePath, { recursive: true });
+  await writeFile(stylePath, 'gecersiz: true\n');
+  const invalid = loadStudioStyle();
+  assert.equal(loadStudioStyle(), invalid);
+  await assert.rejects(invalid, { reason: 'stil' });
   await writeFile(stylePath, style);
+  const pending = loadStudioStyle();
+  assert.equal(loadStudioStyle(), pending);
+  const [first, second] = await Promise.all([pending, loadStudioStyle()]);
+  assert.equal(first, second);
+  assert.equal(await loadStudioStyle(), first);
   await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
+  assert.notEqual(await loadStudioStyle(), first);
 
   await rm(templatePath, { recursive: true });
   await writeFile(templatePath, template);
@@ -48,11 +99,11 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   await writeFile(stylePath, style);
   const styleModel = loadYaml(style);
   const repacked = writeOoxmlPackage([...readZipEntries(template)]);
-  assert.deepEqual(validateExecutiveReportTemplate(repacked, styleModel), { supportsHeaderLogo: true });
+  assert.equal(validateExecutiveReportTemplate(repacked, styleModel).supportsHeaderLogo, true);
   const signed = readZipEntries(template);
   const numbering = signed.get('word/numbering.xml').toString('utf8');
   signed.set('word/numbering.xml', Buffer.from(numbering.replace(/w:numId="3"/u, 'w:numId="+3"')));
-  assert.deepEqual(validateExecutiveReportTemplate(writeOoxmlPackage([...signed]), styleModel), { supportsHeaderLogo: true });
+  assert.equal(validateExecutiveReportTemplate(writeOoxmlPackage([...signed]), styleModel).supportsHeaderLogo, true);
   const broken = readZipEntries(template);
   broken.set('[Content_Types].xml', Buffer.from('<Other/>'));
   await writeFile(templatePath, writeOoxmlPackage([...broken]));
@@ -110,6 +161,36 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
 
   await writeFile(stylePath, style);
   const assets = await loadStudioAssets();
+  assert.equal(await loadStudioStyle(), assets.style);
   assert.deepEqual(assets.template, template);
   assert.ok(Object.isFrozen(assets.style));
+});
+
+test('Stil dosyasının kapatma hatasında kapsam ve model seçenekleri kalır', async (t) => {
+  const { withStudioStack } = await import('./helpers/executiveStudioHarness.mjs');
+  const { loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
+  const open = fs.open;
+  const mocked = t.mock.method(fs, 'open', async (...args) => {
+    const file = await open(...args);
+    if (String(args[0]).endsWith('bilgin_rapor_stili.yaml')) {
+      const close = file.close;
+      file.close = async () => {
+        await close.call(file);
+        throw new Error('Sentetik kapatma hatası.');
+      };
+    }
+    return file;
+  });
+  syncBuiltinESMExports();
+  try {
+    await withStudioStack({}, async ({ deps }) => {
+      const view = await loadStudioOptions({ deps });
+      assert.equal(view.yapiBasliklari, null);
+      assert.ok(view.kapsam.ekip.length > 0);
+      assert.ok(view.modeller.length > 0);
+    });
+  } finally {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
 });

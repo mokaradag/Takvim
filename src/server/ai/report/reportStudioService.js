@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
 import { buildReportComposition } from '../../../domain/ai/report/reportComposition.js';
+import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
 import { canonicalJson } from '../../../domain/ai/report/reportProvenance.js';
 import {
   buildRefinementMessages,
@@ -26,7 +27,8 @@ import {
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
 import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
-import { REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceRefs, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceRefs, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_CANONICAL_NARRATIVE_SECTIONS, reportHeadingKey } from '../../../domain/ai/report/reportStructure.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
   STUDIO_DRAFT_VIEW_SCHEMA,
@@ -43,6 +45,7 @@ import { canonicalActualId } from '../../../domain/identity/actualId.js';
 import { loadReportLogoAssets } from '../../branding/reportLogoAssets.js';
 import { ServerPersistenceError } from '../../errors.js';
 import { getTrustedCurrentSicil } from '../../identity/currentUserProvider.js';
+import { raceWithSignal } from '../../observability/boundedExecution.js';
 import { parseAiBooleanFlag, readAiConfig } from '../aiConfig.js';
 import { AiError } from '../aiErrors.js';
 import { getAiGateway } from '../aiRuntime.js';
@@ -50,11 +53,12 @@ import { loadAiModelRegistry } from '../modelRegistryLoader.js';
 import { createToolTurnContext } from '../tools/toolContext.js';
 import { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } from '../tools/toolErrors.js';
 import { readReportNamedTeamOptions, readReportOrganizationOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
-import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx } from './reportDocx.js';
+import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES, reportIncludesAppendix, validateStructuredReportTemplateLayout } from './reportDocx.js';
 import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPersonScopeOrdinals } from './reportEvidence.js';
 import { ReportSourceError } from './reportSourceErrors.js';
-import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
-import { loadStudioAssets, StudioAssetError } from './reportStudioAssets.js';
+import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcePlacementFailure, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
+import { loadStudioAssets, loadStudioStyle, StudioAssetError } from './reportStudioAssets.js';
+import { reportWriterHeadings } from '../../../domain/ai/report/reportSectionPlan.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, requireStudioNarrative, validateStudioDocument, validateStudioRefinement } from './reportStudioDraft.js';
 import {
   acquireStudioGeneration,
@@ -111,6 +115,7 @@ const STUDIO_ERROR_STATUS = Object.freeze({
   STUDIO_DRAFT_INVALIDATED: 409,
   STUDIO_VERSION_CONFLICT: 409,
   STUDIO_REVIEW_INCOMPLETE: 409,
+  STUDIO_CLAIMS_UNRESOLVED: 409,
   STUDIO_NOT_APPROVED: 409,
   STUDIO_REFINEMENT_BUSY: 409,
   STUDIO_REFINEMENT_LIMIT: 429,
@@ -118,7 +123,8 @@ const STUDIO_ERROR_STATUS = Object.freeze({
   STUDIO_EVIDENCE_EMPTY: 422,
   STUDIO_ASSETS_UNAVAILABLE: 503,
   STUDIO_SOURCES_TOO_LARGE: 422,
-  STUDIO_SOURCES_INVALID: 422
+  STUDIO_SOURCES_INVALID: 422,
+  STUDIO_STRUCTURE_INVALID: 422
 });
 
 /** Stüdyo iş kuralı hatası: kararlı kod, sade Türkçe ileti ve yalnızca içeriksiz ayrıntı taşır. */
@@ -138,6 +144,7 @@ const DEFAULT_DEPS = Object.freeze({
   buildEvidence: buildExecutiveReportEvidence,
   writeDraft: writeExecutiveReportDraft,
   loadAssets: loadStudioAssets,
+  loadStyle: loadStudioStyle,
   loadLogos: () => loadReportLogoAssets(),
   currentSicil: () => getTrustedCurrentSicil(),
   now: () => new Date(),
@@ -277,6 +284,18 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
   if (state.durum !== 'acik') return base;
   const models = await modelChoices(state.config, deps);
   const bounded = boundedSignal(signal);
+  const [headings, scopes] = await Promise.all([
+    raceWithSignal(async () => reportWriterHeadings(await deps.loadStyle()), bounded).catch((error) => {
+      if (error === bounded.reason || error instanceof StudioAssetError) return null;
+      throw error;
+    }),
+    loadStudioScopes(sicil, deps, bounded)
+  ]);
+  signal?.throwIfAborted();
+  return { ...base, modeller: models, yapiBasliklari: headings, ...scopes, kisayollar: studioPeriodShortcuts(today) };
+}
+
+async function loadStudioScopes(sicil, deps, bounded) {
   const turn = createToolTurnContext({ sicil, now: deps.now(), ...deps.toolContext });
   turn.beginRound();
   const { auth, scope } = await turn.authorization(bounded);
@@ -333,8 +352,6 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     throw new ServerPersistenceError('AUTHORIZATION_CHANGED', 'Kapsam seçenekleri hazırlanırken yetki kapsamı değişti.', { status: 409 });
   }
   return {
-    ...base,
-    modeller: models,
     kapsam: {
       kisi: people,
       proje: projects,
@@ -347,8 +364,7 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     kapsamUyarilari: {
       projeListesiKisaltildi: projectResult.truncated,
       kadroListesiKisaltildi: managedRosterOverLimit || catalog.truncated
-    },
-    kisayollar: studioPeriodShortcuts(today)
+    }
   };
 }
 
@@ -644,19 +660,90 @@ function sectionReviewed(entry, section) {
  * Onay geçerliliği. Kompozisyon verildiğinde (önizleme, onay ve indirme) onaylanan kompozisyon özetiyle de
  * karşılaştırılır: indirilen belge onaylanan bölüm/blok yapısının aynısı olmalıdır.
  */
-function approvalValid(entry, composition = undefined) {
+function approvalValid(entry, composition = undefined, issues = undefined) {
   return Boolean(entry.onay && entry.onay.surum === entry.surum && entry.onay.kanitOzeti === entry.kanitOzeti
     && (composition === undefined || entry.onay.kompozisyonOzeti === compositionDigest(composition))
-    && entry.belge.bolumler.filter((section) => section.bloklar.length).every((section) => sectionReviewed(entry, section)));
+    && entry.belge.bolumler.filter((section) => section.bloklar.length).every((section) => sectionReviewed(entry, section))
+    && !(issues ?? claimIssueStates(entry)).some(({ durum }) => durum === 'acik'));
+}
+
+// ------------------------------------------------------------------ işaretli iddia kayıtları
+
+/**
+ * İddia İnceleme ve Karar Sözleşmesi: işaret yalnızca yöneticinin açık kararıyla kapanır. Karar, verildiği belge
+ * içerik sürümüne (`entry.surum`) bağlıdır; içerik değişince karar geçersizleşir ve işaret yeniden açılır. Sunucu
+ * metin düzenlemesinin iddiayı düzeltip düzeltmediğini yorumlamaz, işaretin güncel konumunu da çıkarmaz.
+ */
+function claimDecision(entry, issueId) {
+  const decision = entry.sorunKararlari?.get(issueId);
+  return decision?.surum === entry.surum ? decision : null;
+}
+
+function claimIssueStates(entry) {
+  return (entry.sorunlar ?? []).map((issue) => {
+    const decision = claimDecision(entry, issue.kimlik);
+    return { kimlik: issue.kimlik, durum: decision ? 'korundu' : 'acik', ...(decision ? { korunmaAni: decision.an } : {}) };
+  });
+}
+
+function openClaimIssues(entry) {
+  return claimIssueStates(entry).filter((issue) => issue.durum === 'acik');
+}
+
+/** Yöneticiye gösterilen işaret listesi: Türkçe açıklama, model alıntısı, işaretli paragrafın özgün metni ve durum. */
+function claimIssueView(entry, states) {
+  const originalById = new Map(entry.ozgunBelge.bolumler.map((section) => [section.kimlik, section]));
+  return entry.sorunlar.map((issue, index) => {
+    const block = Number.isSafeInteger(issue.paragraf) ? originalById.get(issue.bolum)?.bloklar[issue.paragraf - 1] : null;
+    return {
+      ...states[index],
+      bolum: issue.bolum,
+      paragraf: issue.paragraf,
+      metin: reportClaimIssueText(issue),
+      alinti: issue.alinti,
+      ...(block ? { paragrafMetni: richTextBlockText(block) } : {}),
+      ...(issue.kanitAdaylari?.length ? { kanitAdaylari: issue.kanitAdaylari } : {})
+    };
+  });
+}
+
+/** Yazarın işaretli iddia kayıtlarını taslağa kararlı kimliklerle (S1, S2, …) bağlar; içerik günlüğe yazılmaz. */
+function storedClaimIssues(issues) {
+  return Object.freeze((issues ?? []).map((issue, index) => Object.freeze({
+    kimlik: `S${index + 1}`,
+    sira: issue.sira,
+    kod: issue.kod,
+    neden: issue.neden,
+    alan: issue.alan,
+    bolum: issue.bolum,
+    paragraf: issue.paragraf,
+    alinti: issue.alinti,
+    kanitAdaylari: issue.kanitAdaylari
+  })));
 }
 
 function compositionDigest(composition) {
   return composition ? createHash('sha256').update(canonicalJson(composition)).digest('hex') : null;
 }
 
-/** Sunum tercihlerinin özeti (kapak, görseller, kapalı bölümler ve künye). */
+/**
+ * Sunum tercihlerinin özeti (kapak, görseller, kapalı bölümler ve künye). 4I-E2: yönetici rapor yapısı seçtiyse
+ * yaklaşım, bölüm düzeni, başlıklar, amaçlar ve kaynak yerleşimi de özete girer; yapı seçilmediyse özet E1 ile aynıdır.
+ */
 function preferenceDigest(entry) {
-  return createHash('sha256').update(canonicalJson({ sunum: entry.sunum, kapali: docxOptions(entry).kapaliBolumler, kunye: entry.kunye })).digest('hex');
+  return createHash('sha256').update(canonicalJson({
+    sunum: entry.sunum, kapali: docxOptions(entry).kapaliBolumler, kunye: entry.kunye, ...(entry.yapi ? { yapi: entry.yapi } : {})
+  })).digest('hex');
+}
+
+/** Doğrulanmış yapının, istemcinin yeniden gönderebileceği kanonik yapılandırma biçimi. */
+function structureEcho(structure) {
+  return {
+    kip: structure.kip,
+    yaklasim: structure.yaklasim,
+    ...(structure.bolumler ? { bolumler: structure.bolumler.map((section) => ({ ...section })) } : {}),
+    kaynak_esleme: structure.kaynak_esleme.map((entry) => ({ ...entry, ...(entry.bolumler ? { bolumler: [...entry.bolumler] } : {}) }))
+  };
 }
 
 /**
@@ -698,9 +785,27 @@ function studioComposition(entry, style, presentation) {
 
 function entryPresentation(entry, style, extra = {}) {
   return buildExecutiveReportPresentation({
+    activeSections: entry.belge.bolumler.filter((section) => section.bloklar.length).map((section) => section.kimlik),
     style, evidencePackage: entry.evidencePackage, plan: entry.plan, projectLabels: entry.projectLabels, personScopeOrdinal: entry.personScopeOrdinal,
     secenekler: { ...docxOptions(entry), ...extra }, sourcePackage: entry.kaynak?.paket ?? null
   });
+}
+
+function requireStructuredStudioTemplate(assets, presentation) {
+  try {
+    validateStructuredReportTemplateLayout(assets.templateLayout, presentation);
+  } catch (error) {
+    if (error.code !== REPORT_DOCX_ERROR_CODES.TEMPLATE) throw error;
+    const messages = {
+      ekler: 'Kurumsal Word şablonunda Ekler bölümü bulunmuyor. Ekleri kapatın ya da uygun bir şablon kullanın.',
+      kaynak_ve_yontem: 'Kurumsal Word şablonunda zorunlu Kaynak ve Yöntem Notu bulunmuyor. Sistem yöneticinize başvurun.',
+      bolum_ayarlari: 'Kurumsal Word şablonunun son bölüm ayarları eksik. Sistem yöneticinize başvurun.',
+      kapanis_bicimi: 'Kurumsal Word şablonunda Genel Sonuç paragrafının Word ad alanı belge kökünde veya paragrafın kendi içinde tanımlanmalıdır.',
+      proje_satiri_yer_isareti: 'Kurumsal Word şablonunda yinelenen proje satırında yer işareti ucu bulunamaz.',
+      numarali_madde: 'Kurumsal Word şablonunun numaralı liste kapasitesi bu bölüm düzeni için yetersiz.'
+    };
+    throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', messages[error.reason]);
+  }
 }
 
 function sectionEvidenceMetadata(sectionId, planSection, original, composition) {
@@ -734,7 +839,8 @@ function configEcho(entry) {
       ...(editorial ? { hedef_kitle: editorial.hedef_kitle, uslup: editorial.uslup, ...(editorial.yonetici_istegi ? { yonetici_istegi: editorial.yonetici_istegi } : {}) } : {})
     },
     sunum: { ...entry.sunum },
-    kunye: { ...(entry.kunye.baslik ? { baslik: entry.kunye.baslik } : {}), ...(entry.kunye.alt_baslik ? { alt_baslik: entry.kunye.alt_baslik } : {}) }
+    kunye: { ...(entry.kunye.baslik ? { baslik: entry.kunye.baslik } : {}), ...(entry.kunye.alt_baslik ? { alt_baslik: entry.kunye.alt_baslik } : {}) },
+    ...(entry.yapi ? { yapi: structureEcho(entry.yapi) } : {})
   };
 }
 
@@ -763,9 +869,13 @@ function studioClaimLocation(section, claim) {
   return { baslangic: (highlight ? prefix.trimStart() : prefix).length, metin };
 }
 
-function draftView(entry, style, now) {
-  const composition = studioComposition(entry, style, entryPresentation(entry, style));
-  const approved = approvalValid(entry, composition);
+function draftView(entry, assets, now, deps) {
+  const { style } = assets;
+  const preview = entryPresentation(entry, style);
+  if (entry.plan.yapi) requireStructuredStudioTemplate(assets, preview);
+  const composition = studioComposition(entry, style, preview);
+  const issues = claimIssueStates(entry);
+  const approved = approvalValid(entry, composition, issues);
   const originalById = new Map(entry.draft.bolumler.map((section) => [section.kimlik, section]));
   const originalClaims = entry.draft.iddialar.map((claim) => ({
     bolum: claim.bolum, paragraf: claim.paragraf, alinti: claim.alinti, sinif: claim.sinif, kanitlar: [...claim.kanitlar], bulundu: claim.alinti_bulundu,
@@ -804,6 +914,8 @@ function draftView(entry, style, now) {
       return {
         kimlik: section.kimlik,
         baslik: planSection?.baslik ?? section.kimlik,
+        // 4I-E2: yapı seçildiyse semantik rol, özel bölüm işareti ve bölüm amacı (başlık ve amaç yönetici metnidir).
+        ...(planSection?.rol ? { rol: planSection.rol, ozel: Boolean(planSection.ozel), amac: planSection.amac ?? null } : {}),
         zorunlu: Boolean(planSection?.zorunlu),
         duzenlendi: edited.has(section.kimlik),
         incelendi: sectionReviewed(entry, section),
@@ -811,7 +923,9 @@ function draftView(entry, style, now) {
         sozcukAraligi: planSection?.sozcuk_araligi ?? null,
         aciklamalar: disclosures.map((entryItem) => ({
           kimlik: entryItem.kimlik,
-          etiket: entryItem.kimlik.startsWith('celiski_') ? 'Kanıtlar arasında çelişki' : (DISCLOSURE_LABELS[entryItem.kimlik] ?? entryItem.kimlik),
+          etiket: entryItem.kimlik === 'risk_odagi_risk_yok' && entry.yapi && entry.kaynak?.paket
+            ? 'Risk odağı: Rota kayıtlarında görünür risk yok'
+            : entryItem.kimlik.startsWith('celiski_') ? 'Kanıtlar arasında çelişki' : (DISCLOSURE_LABELS[entryItem.kimlik] ?? entryItem.kimlik),
           ...(entryItem.kimlik.startsWith('celiski_') ? { yonerge: entryItem.yonerge } : {}),
           kanitlar: [...entryItem.kanitlar]
         })),
@@ -820,9 +934,14 @@ function draftView(entry, style, now) {
     }),
     kanitlar: evidenceView(entry.evidencePackage, entry.kaynak?.paket ?? null),
     kaynaklar: sourceSummaryView(entry.kaynak),
+    ...(entry.yerlesimOturumu && !reportSourcePlacementFailure({
+      sessionId: entry.yerlesimOturumu, sicil: entry.sicil, now, deps: sourceDeps(deps)
+    }) ? { yerlesimOturumu: entry.yerlesimOturumu } : {}),
+    ...(entry.plan.yapi ? { yapi: structureView(entry) } : {}),
     kompozisyon: composition,
     iddialar: originalClaims.filter((claim) => !edited.has(claim.bolum)),
     ozgunIddialar: originalClaims,
+    ...(issues.length ? { sorunluIddialar: claimIssueView(entry, issues) } : {}),
     model: {
       profil: STUDIO_LABELS.model[entry.yazim.model],
       bildirilenModel: entry.meta.bildirilenModel,
@@ -836,9 +955,28 @@ function draftView(entry, style, now) {
   };
 }
 
-function statusView(entry, now = Date.now(), composition) {
+/**
+ * 4I-E2 rapor yapısı özeti: yaklaşım, kip, her bölümde kullanılabilen kaynaklar ve rapora dahil edilmeyen kaynaklar.
+ * Kaynak adları zaten yöneticinin kendi yüklediği belgelerdir; içerik yansıtılmaz.
+ */
+function structureView(entry) {
+  const structure = entry.plan.yapi;
+  return {
+    surum: structure.surum,
+    kip: structure.kip,
+    yaklasim: structure.yaklasim,
+    kaynakYerlesimi: structure.kisitli ? 'atamali' : 'otomatik',
+    haricKaynaklar: [...structure.haric_kaynaklar],
+    bolumler: entry.plan.bolumler.map((section) => ({
+      kimlik: section.kimlik, rol: section.rol, ozel: Boolean(section.ozel), ...(Array.isArray(section.ek_kaynaklar) ? { kaynaklar: [...section.ek_kaynaklar] } : {})
+    }))
+  };
+}
+
+function statusView(entry, now = Date.now(), composition, structureOrderNote) {
   const edited = new Set(editedSectionIds(entry.ozgunBelge, entry.belge));
-  const approved = approvalValid(entry);
+  const issues = claimIssueStates(entry);
+  const approved = approvalValid(entry, undefined, issues);
   return {
     kimlik: entry.id,
     surum: entry.surum,
@@ -854,7 +992,10 @@ function statusView(entry, now = Date.now(), composition) {
       ) : {})
     })),
     ...(composition !== undefined ? { kompozisyon: composition } : {}),
+    ...(structureOrderNote !== undefined ? { yapiDuzeniNotu: structureOrderNote } : {}),
     onay: approved ? { surum: entry.onay.surum, an: entry.onay.an } : null,
+    // Durum yanıtı, güncel kapsam yetkisiyle yeniden doğrulanan taslak içeriğini taşımaz.
+    ...(issues.length ? { sorunluIddialar: issues } : {}),
     revizyonlar: entry.revizyonlar.map((revision) => ({ surum: revision.surum, an: revision.an, neden: revision.neden, bolumler: [...revision.bolumler] })),
     // Düzeltme çağrısı sayacı her durum yanıtında güncel tutulur (kabul edilen öneriden sonra indirme özetinde de doğru görünür).
     cagrilar: { duzeltmeCagrisi: entry.duzeltmeSayisi, kalanDuzeltme: Math.max(0, STUDIO_DRAFT_LIMITS.maxRefinementsPerDraft - entry.duzeltmeSayisi) },
@@ -921,6 +1062,10 @@ function mapGenerationError(error) {
   if (error instanceof AiError && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID && error.details?.reason === 'REPORT_WRITER_SOURCES_PLAN_TOO_LARGE') {
     return new StudioError('STUDIO_SOURCES_TOO_LARGE', 'Bölüm planı ek kaynak bilgileriyle birlikte ileti boyutu sınırını aşıyor. Rapor kapsamını azaltın.');
   }
+  if (error instanceof AiError && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID
+    && ['REPORT_WRITER_STRUCTURE_INVALID', 'REPORT_WRITER_STRUCTURE_SOURCES_INVALID'].includes(error.details?.reason)) {
+    return new StudioError('STUDIO_STRUCTURE_INVALID', 'Rapor yapısı ya da kaynak yerleşimi bu üretimle uyuşmuyor. Yapıyı ve kaynak yerleşimini denetleyip raporu yeniden oluşturun.');
+  }
   if (error instanceof AiError && error.code === AI_ERROR_CODES.AI_REQUEST_INVALID && error.details?.reason === 'REPORT_WRITER_SOURCES_INVALID') {
     return new StudioError('STUDIO_SOURCES_INVALID', 'Ek kaynaklar rapora hazırlanamadı. Kaynakları kaldırıp yeniden yükleyin.');
   }
@@ -940,23 +1085,49 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   const stage = (asama, durum) => notifyReportProgress(emit, { asama, durum });
   const cutoff = deps.now();
   stage('yapilandirma', 'basladi');
+  const input = isPlainObject(body) ? body.yapilandirma : null;
+  const hasStructure = input?.yapi != null;
   let studio;
   try {
-    studio = validateStudioConfig(isPlainObject(body) ? body.yapilandirma : null, { now: cutoff });
+    studio = validateStudioConfig(hasStructure ? { ...input, yapi: null } : input, { now: cutoff });
   } catch (error) {
     throw mapGenerationError(error);
+  }
+  const structureAssets = hasStructure ? await requireStudioAssets(deps) : null;
+  if (structureAssets) {
+    try {
+      studio = validateStudioConfig(input, { now: cutoff, structureHeadings: reportWriterHeadings(structureAssets.style) });
+    } catch (error) {
+      throw mapGenerationError(error);
+    }
   }
   const choices = await modelChoices(config, deps);
   if (!choices.some((choice) => choice.kimlik === studio.yazim.model)) {
     throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil.', { model: studio.yazim.model });
   }
-  const assets = await requireStudioAssets(deps);
+  const assets = structureAssets ?? await requireStudioAssets(deps);
+  if (studio.yapi) requireStructuredStudioTemplate(assets, {
+    narrativeSections: (studio.yapi.bolumler?.length ?? REPORT_CANONICAL_NARRATIVE_SECTIONS.length) - studio.yazim.kapali_bolumler.length
+  });
   if (assets.supportsHeaderLogo === false && (await deps.loadLogos()).acikZemin) {
     throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal rapor şablonu üst bilgi logosunu desteklemiyor. Sistem yöneticinize başvurun.');
   }
   // 4I-E1: isteğe bağlı ek kaynaklar (ek bilgi ve/veya kaynak oturumu) bu anda dondurulur. Verilmezse `null`
   // döner ve üretim bugünkü davranışla birebir aynıdır.
-  const sources = resolveGenerationSources({ raw: isPlainObject(body) ? body.kaynaklar : undefined, sicil, now: deps.now().getTime(), deps: sourceDeps(deps) });
+  // 4I-E2: kaynak yerleşimindeki her kaynak bu üretimde bulunmalıdır; hariç tutulan kaynak pakete hiç girmez.
+  const placement = body.yapilandirma.yapi?.kaynak_esleme ?? [];
+  const sources = resolveGenerationSources({
+    raw: body.kaynaklar, sicil, now: deps.now().getTime(), deps: sourceDeps(deps),
+    ...(placement.length ? { yerlesim: { kaynaklar: placement.map((entry) => entry.kaynak), haric: placement.filter((entry) => entry.karar === 'haric').map((entry) => entry.kaynak) } } : {})
+  });
+  const placedDocuments = (studio.yapi?.kaynak_esleme ?? []).map(({ kaynak }) => kaynak).filter((id) => id !== REPORT_SOURCE_NOTE_ID);
+  const placementSession = placedDocuments.length ? body.kaynaklar.oturum : null;
+  const validatePlacement = (now) => {
+    const failure = placementSession && reportSourcePlacementFailure({
+      sessionId: placementSession, sourceIds: placedDocuments, sicil, now, deps: sourceDeps(deps)
+    });
+    if (failure) throw new ReportSourceError(failure);
+  };
   stage('yapilandirma', 'tamamlandi');
   const token = acquireStudioGeneration(sicil);
   if (!token) throw new StudioError('STUDIO_GENERATION_IN_PROGRESS', 'Zaten süren bir rapor üretiminiz var. Tamamlanmasını bekleyin ya da iptal edin.');
@@ -967,6 +1138,14 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     const entryBase = { sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits };
     stage('kanit', 'basladi');
     const { evidencePackage, serverContext } = await evidenceRequest(entryBase, deps, signal);
+    if (studio.yapi && reportIncludesAppendix(evidencePackage, studio.sunum.gorseller, studio.sunum.ekler)) {
+      requireStructuredStudioTemplate(assets, { ekler: true });
+      const headings = assets.style.yapi.bolumler.filter(({ kimlik, baslik }) =>
+        (kimlik === 'kaynak_ve_yontem' || kimlik === 'ekler') && baslik).map(({ baslik }) => reportHeadingKey(baslik));
+      if (new Set(headings).size !== headings.length) {
+        throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal rapor stilinde Kaynak ve Yöntem Notu ile Ekler için ayrı başlıklar tanımlayın.');
+      }
+    }
     const evidenceContext = {
       ...entryBase, kanitOzeti: evidenceDigest(evidencePackage, serverContext), yetkiDonemi: serverContext?.authorizationEpoch ?? null,
       kaynak: sources ? Object.freeze({
@@ -982,7 +1161,10 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
         evidenceFailure = new ServerPersistenceError('AUTHORIZATION_CHANGED');
         throw evidenceFailure;
       }
-      return status === 'ok';
+      if (status !== 'ok') return false;
+      (revalidationSignal ?? signal)?.throwIfAborted();
+      validatePlacement(deps.now().getTime());
+      return true;
     };
     const written = await deps.writeDraft({
       evidencePackage,
@@ -994,6 +1176,9 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       kapaliBolumler: [...studio.yazim.kapali_bolumler],
       editoryal: studio.yazim.editoryal,
       ...(sources ? { sourcePackage: sources.paket } : {}),
+      ...(studio.yapi ? { yapi: studio.yapi } : {}),
+      // İddia ekindeki tek tek kayıt hataları taslağı düşürmez; işaretlenir ve onaydan önce yönetici kararı gerektirir.
+      flagClaimIssues: true,
       signal,
       onStage: (name) => {
         if (name === 'plan_hazir') stage('plan', 'tamamlandi');
@@ -1024,6 +1209,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       yazim: studio.yazim,
       sunum: studio.sunum,
       kunye: studio.kunye,
+      yapi: studio.yapi,
+      yerlesimOturumu: placementSession,
       hazirlayan: preparer.ad,
       birim: preparer.birim,
       evidencePackage,
@@ -1037,13 +1224,16 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       surum: 1,
       incelemeSurumu: 1,
       inceleme: new Map(),
+      sorunlar: storedClaimIssues(written.sorunluIddialar),
+      sorunKararlari: new Map(),
       onay: null,
       duzeltmeSayisi: 0,
       revizyonlar: [{ surum: 1, an: new Date(nowMs).toISOString(), neden: 'olusturma', bolumler: [], belge: originalDocument }]
     };
-    const view = draftView(entry, assets.style, nowMs);
+    const view = draftView(entry, assets, nowMs, deps);
     const storedAt = deps.now().getTime();
     signal?.throwIfAborted();
+    validatePlacement(storedAt);
     if ((entry.kaynak && !sourceBindingLive(entry.kaynak, sicil, deps, storedAt)) || !putStudioDraft(entry, storedAt)) {
       if (entry.kaynak) throw generationSourceChanged(deps);
       throw new StudioError('STUDIO_DRAFT_EXPIRED', 'Taslağın geçici süresi doldu. Raporu yeniden oluşturun.');
@@ -1088,7 +1278,7 @@ export async function readStudioDraft({ draftId, signal = null, deps: overrides 
   const assets = await requireStudioAssets(deps);
   const entry = lookup(draftId, sicil, deps);
   const live = requireValid(entry, await revalidateEntry(entry, deps, signal), deps, signal);
-  return draftView(live, assets.style, deps.now().getTime());
+  return draftView(live, assets, deps.now().getTime(), deps);
 }
 
 function addRevision(entry, reason, sections, nowMs) {
@@ -1111,7 +1301,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
   const sicil = await trustedSicil(deps);
   requireStudio(deps);
   const entry = lookup(draftId, sicil, deps);
-  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'incelemeSurumu', 'belge', 'inceleme', 'geriYukle'].includes(key))) throw invalidRequest('govde');
+  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'incelemeSurumu', 'belge', 'inceleme', 'geriYukle', 'sorunKararlari'].includes(key))) throw invalidRequest('govde');
   requireVersion(entry, body);
   let nextDocument = null;
   let reason = 'elle';
@@ -1144,15 +1334,35 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       reviews.push({ section, reviewed: item.incelendi });
     }
   }
+  // İşaretli iddia kararı: yönetici kaydı inceleyip kararını verir (`korundu: true`) ya da geri alır. Karar yalnızca
+  // istemcinin gördüğü mevcut içerik sürümüne verilir; aynı istekte içerik değişikliğiyle birleştirilemez.
+  const issueDecisions = [];
+  if (body.sorunKararlari !== undefined) {
+    if (body.belge !== undefined || body.geriYukle !== undefined) throw invalidRequest('sorun_karari');
+    const issues = new Map((entry.sorunlar ?? []).map((issue) => [issue.kimlik, issue]));
+    if (!Array.isArray(body.sorunKararlari) || body.sorunKararlari.length > Math.max(issues.size, 1)) throw invalidRequest('sorun_karari');
+    if (body.sorunKararlari.length) requireReviewVersion(entry, body);
+    const seenIssues = new Set();
+    for (const item of body.sorunKararlari) {
+      if (!isPlainObject(item) || Object.keys(item).some((key) => !['kimlik', 'korundu'].includes(key))
+        || typeof item.korundu !== 'boolean' || !issues.has(item.kimlik) || seenIssues.has(item.kimlik)) throw invalidRequest('sorun_karari');
+      seenIssues.add(item.kimlik);
+      issueDecisions.push({ id: item.kimlik, keep: item.korundu });
+    }
+  }
   const changed = nextDocument ? changedAgainst(entry.belge, nextDocument) : [];
   let composition;
+  let structureOrderNote;
   if (changed.length) {
     const assets = await requireStudioAssets(deps);
     const current = lookup(draftId, sicil, deps);
     requireVersion(current, body);
-    if (reviews.length) requireReviewVersion(current, body);
+    if (reviews.length || issueDecisions.length) requireReviewVersion(current, body);
     const preview = { ...current, belge: nextDocument };
-    composition = studioComposition(preview, assets.style, entryPresentation(preview, assets.style));
+    const presentation = entryPresentation(preview, assets.style);
+    if (preview.plan.yapi) requireStructuredStudioTemplate(assets, presentation);
+    composition = studioComposition(preview, assets.style, presentation);
+    structureOrderNote = presentation.yapiDuzeniNotu;
   }
   const committedAt = deps.now().getTime();
   lookup(draftId, sicil, deps, committedAt);
@@ -1179,8 +1389,21 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       if (section.bloklar.length) entry.onay = null;
     }
   }
+  for (const { id, keep } of issueDecisions) {
+    const current = claimDecision(entry, id);
+    if (keep && !current) {
+      const decisions = entry.sorunKararlari ??= new Map();
+      decisions.set(id, { an: formatIstanbulTimestamp(new Date(committedAt)), surum: entry.surum });
+      reviewChanged = true;
+    } else if (!keep && current) {
+      entry.sorunKararlari.delete(id);
+      // Geri alınan karar işareti yeniden açar: onay geçerliliğini yitirir.
+      entry.onay = null;
+      reviewChanged = true;
+    }
+  }
   if (reviewChanged) entry.incelemeSurumu += 1;
-  return statusView(entry, committedAt, composition);
+  return statusView(entry, committedAt, composition, structureOrderNote);
 }
 
 /**
@@ -1366,7 +1589,7 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   requireVersion(candidate, body);
   requireReviewVersion(candidate, body);
   // Stil varlıkları son doğrulamadan önce yüklenir: doğrulama ile onay arasında başka iş çalışmaz.
-  const assets = await requireStudioAssets(deps);
+  const [assets, logos] = await Promise.all([requireStudioAssets(deps), candidate.plan.yapi ? deps.loadLogos() : null]);
   const current = lookup(draftId, sicil, deps);
   requireVersion(current, body);
   requireReviewVersion(current, body);
@@ -1379,19 +1602,78 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
     if (!(error instanceof StudioEditError)) throw error;
     throw new StudioError('STUDIO_EDIT_INVALID', 'Zorunlu bölümde anlatı metni bulunmalıdır.', { kod: error.code, yol: error.path });
   }
+  const openIssues = openClaimIssues(entry);
+  if (openIssues.length) {
+    throw new StudioError('STUDIO_CLAIMS_UNRESOLVED', 'Onaydan önce her işaretli ifade için açık inceleme kararı verilmelidir.', { sorunlar: openIssues.map((issue) => issue.kimlik) });
+  }
   const pending = entry.belge.bolumler.filter((section) => section.bloklar.length && !sectionReviewed(entry, section)).map((section) => section.kimlik);
   if (pending.length) throw new StudioError('STUDIO_REVIEW_INCOMPLETE', 'Onaydan önce bütün bölümler incelenmelidir.', { bolumler: pending });
   // Onay, sürüm ve kanıt özetine ek olarak yöneticinin gördüğü kompozisyonun özetine bağlanır.
-  const composition = studioComposition(entry, assets.style, entryPresentation(entry, assets.style));
-  if (!approvalValid(entry, composition)) {
-    entry.onay = { surum: entry.surum, kanitOzeti: entry.kanitOzeti, kompozisyonOzeti: compositionDigest(composition), an: formatIstanbulTimestamp(deps.now()) };
+  const presentation = entryPresentation(entry, assets.style);
+  const composition = studioComposition(entry, assets.style, presentation);
+  const alreadyApproved = approvalValid(entry, composition);
+  const approvalTime = alreadyApproved ? entry.onay.an : formatIstanbulTimestamp(deps.now());
+  if (entry.plan.yapi) renderStudioWordDocument(entry, assets, approvalTime, logos);
+  const committedAt = deps.now().getTime();
+  signal?.throwIfAborted();
+  lookup(draftId, sicil, deps, committedAt);
+  if (entry.kaynak && !sourceBindingLive(entry.kaynak, sicil, deps, committedAt)) throw invalidated(entry, 'kaynak');
+  if (!alreadyApproved) {
+    entry.onay = { surum: entry.surum, kanitOzeti: entry.kanitOzeti, kompozisyonOzeti: compositionDigest(composition), an: approvalTime };
   }
-  return statusView(entry, deps.now().getTime());
+  return statusView(entry, committedAt);
 }
 
 function safeFileName(entry) {
   const period = `${entry.istek.donem.baslangic}_${entry.istek.donem.bitis}`;
   return `Yonetici_Raporu_${period}.docx`;
+}
+
+function studioWordInput(entry, assets, approvalTime, logos) {
+  const { draft, editedSections } = applyStudioDocument({
+    originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage,
+    sourcePackage: entry.kaynak?.paket ?? null
+  });
+  return {
+    template: assets.template,
+    style: assets.style,
+    logolar: logos,
+    evidencePackage: entry.evidencePackage,
+    sourcePackage: entry.kaynak?.paket ?? null,
+    projectLabels: entry.projectLabels,
+    personScopeOrdinal: entry.personScopeOrdinal,
+    headerLogoEnabled: assets.supportsHeaderLogo !== false,
+    plan: entry.plan,
+    draft,
+    kunye: {
+      ...(entry.kunye.baslik ? { baslik: entry.kunye.baslik } : {}),
+      ...(entry.kunye.alt_baslik ? { altBaslik: entry.kunye.alt_baslik } : {}),
+      hazirlayan: entry.hazirlayan,
+      ...(entry.birim ? { birim: entry.birim } : {}),
+      kapakNotu: APPROVED_COVER_NOTE,
+      ...(entry.meta.bildirilenModel ? { yazarModeli: entry.meta.bildirilenModel } : {}),
+      hazirlanmaAni: approvalTime
+    },
+    secenekler: {
+      ...docxOptions(entry),
+      onay: 'onaylandi',
+      onayAni: approvalTime,
+      taslakSurumu: entry.surum,
+      duzenlenenBolumler: editedSections
+    }
+  };
+}
+
+function renderStudioWordDocument(entry, assets, approvalTime, logos) {
+  try {
+    return renderExecutiveReportDocx(studioWordInput(entry, assets, approvalTime, logos));
+  } catch (error) {
+    if (error.code === REPORT_DOCX_ERROR_CODES.TOO_LARGE) {
+      throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Word belgesi güvenli çıktı sınırlarını aşıyor. Rapor kapsamını veya sunum seçeneklerini gözden geçirin.');
+    }
+    if (error.code !== REPORT_DOCX_ERROR_CODES.TEMPLATE) throw error;
+    throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal Word şablonu bu raporla geçerli bir belge oluşturmuyor. Şablonu ve sunum seçeneklerini denetleyin.');
+  }
 }
 
 /**
@@ -1416,38 +1698,7 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
   if (!approvalValid(entry, studioComposition(entry, assets.style, entryPresentation(entry, assets.style)))) {
     throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   }
-  const { draft, editedSections } = applyStudioDocument({
-    originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage,
-    sourcePackage: entry.kaynak?.paket ?? null
-  });
-  const { buffer, ozet } = renderExecutiveReportDocx({
-    template: assets.template,
-    style: assets.style,
-    evidencePackage: entry.evidencePackage,
-    sourcePackage: entry.kaynak?.paket ?? null,
-    projectLabels: entry.projectLabels,
-    personScopeOrdinal: entry.personScopeOrdinal,
-    headerLogoEnabled: assets.supportsHeaderLogo !== false,
-    plan: entry.plan,
-    draft,
-    kunye: {
-      ...(entry.kunye.baslik ? { baslik: entry.kunye.baslik } : {}),
-      ...(entry.kunye.alt_baslik ? { altBaslik: entry.kunye.alt_baslik } : {}),
-      hazirlayan: entry.hazirlayan,
-      ...(entry.birim ? { birim: entry.birim } : {}),
-      kapakNotu: APPROVED_COVER_NOTE,
-      ...(entry.meta.bildirilenModel ? { yazarModeli: entry.meta.bildirilenModel } : {}),
-      hazirlanmaAni: entry.onay.an
-    },
-    secenekler: {
-      ...docxOptions(entry),
-      onay: 'onaylandi',
-      onayAni: entry.onay.an,
-      taslakSurumu: entry.surum,
-      duzenlenenBolumler: editedSections
-    },
-    logolar: { koyuZemin: logos.koyuZemin, acikZemin: logos.acikZemin }
-  });
+  const { buffer, ozet } = renderStudioWordDocument(entry, assets, entry.onay.an, logos);
   return { buffer, dosyaAdi: safeFileName(entry), ozet };
 }
 

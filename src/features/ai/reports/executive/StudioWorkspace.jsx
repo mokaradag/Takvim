@@ -28,10 +28,11 @@ import {
   selectionInBlock,
   setBlockCommand,
   setFindQuery,
+  setFlaggedBlocks,
   toggleListCommand,
   toggleMarkCommand
 } from './richTextEditor.js';
-import { AppendixTable, ClaimSummary, DiffView, ReviewDisclosure, EvidenceItem, HeptagonMotion, KpiCards, OpenTaskChart, ProjectTable, SourceNote } from './StudioVisuals.jsx';
+import { AppendixTable, claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, DiffView, ReviewDisclosure, EvidenceItem, HeptagonMotion, KpiCards, OpenTaskChart, ProjectTable, SourceNote } from './StudioVisuals.jsx';
 
 /**
  * Düzenle aşaması: belge tuvali, anahat, biçim araç çubuğu, bağlamsal kanıt/geçmiş paneli, bul-değiştir ve yöneticinin
@@ -41,6 +42,7 @@ import { AppendixTable, ClaimSummary, DiffView, ReviewDisclosure, EvidenceItem, 
  */
 
 const NO_MATCHES = Object.freeze([]);
+const NO_ISSUES = Object.freeze([]);
 const EMPTY_TOOLBAR = Object.freeze({ kalin: false, italik: false, alti_cizili: false, blok: 'paragraf', undo: 0, redo: 0 });
 
 function collectStudioMatches(doc, views, find) {
@@ -79,7 +81,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   scroller.scrollBy({ top: offset / scale, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
-export default function StudioWorkspace({ visible = true, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, announce, onEditorChromeChange }) {
+export default function StudioWorkspace({ visible = true, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, announce, onEditorChromeChange, onKeepIssue = null }) {
   const views = useRef(new Map());
   const [viewRevision, setViewRevision] = useState(0);
   const updateSearchViews = useCallback(() => setViewRevision((revision) => revision + 1), []);
@@ -181,11 +183,24 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   useLayoutEffect(() => { docRef.current = doc; }, [doc]);
 
   const sectionMeta = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
+  const savedSections = useMemo(() => new Map(draft.belge?.bolumler.map((section) => [section.kimlik, section])), [draft.belge]);
   const pendingSections = useMemo(() => studioPendingSections(doc, draft.belge), [doc, draft.belge]);
   const isReviewed = (section) => sectionMeta.get(section.kimlik)?.incelendi
     && draft.belge?.bolumler.some(({ kimlik }) => kimlik === section.kimlik) && !pendingSections.has(section.kimlik);
   const isEdited = (id) => sectionMeta.get(id)?.duzenlendi || pendingSections.has(id);
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
+  // Doğrulanamayan iddia kayıtları: bölüme bağlı olanlar bölümün üstünde, bağlanamayanlar belge başında listelenir.
+  const issues = draft.sorunluIddialar ?? NO_ISSUES;
+  const paperRef = useRef(null);
+  const issueCardRef = useRef(null);
+  const issuesBySection = useMemo(() => {
+    const grouped = new Map();
+    for (const issue of issues) {
+      const key = claimIssueSection(issue) ?? '';
+      grouped.set(key, [...(grouped.get(key) ?? []), issue]);
+    }
+    return grouped;
+  }, [issues]);
 
   const refreshToolbar = useCallback((view) => {
     if (toolbarFrame.current) cancelAnimationFrame(toolbarFrame.current);
@@ -545,6 +560,23 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const editedCount = draft.bolumler.filter(({ kimlik }) => isEdited(kimlik)).length;
   const savedApproval = draft.durum === 'onaylandi' && documentSaved;
 
+  // İşaretin canlı düzenleyicideki hedefi kullanılır. Hedef yoksa odak ve görünüm yerinde kalır; liste durumu bildirir.
+  const showIssue = (issue, trigger) => {
+    if (!claimIssueSection(issue) || !issueCardRef.current?.reveal(issue.kimlik, { trigger })) return false;
+    selectSection(claimIssueSection(issue));
+    return true;
+  };
+  // Karttaki “Bölüm kanıtları”: bölümü etkinleştirir ve bağlamsal paneli kanıt sekmesinde açar.
+  const showIssueEvidence = (issue) => {
+    if (!claimIssueSection(issue)) return;
+    selectSection(claimIssueSection(issue));
+    setFocusMode(false);
+    setPanelTab('kanit');
+    restorePanelFocus.current = true;
+    setPanelOpen(true);
+    if (!narrow) requestAnimationFrame(() => panelRef.current?.querySelector('#ers-ptab-kanit')?.focus({ preventScroll: true }));
+  };
+
   const findClaim = (claim) => {
     if (modalPanel) closePanel();
     const focusOutsidePanel = (focus) => {
@@ -603,6 +635,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
                   {pendingSections.has(section.kimlik) ? 'düzenlendi, kaydedilmedi' : 'düzenlendi'}
                 </span></span>}
                 {isReviewed(section) && <span className="ers-flag is-reviewed" title="İncelendi"><Icons.Check size={11} aria-hidden="true" /><span className="ers-visually-hidden">incelendi</span></span>}
+                {(issuesBySection.get(section.kimlik) ?? NO_ISSUES).some((issue) => issue.durum === 'acik') && <span className="ers-flag is-issue" title="Doğrulanamayan ifade var">
+                  <Icons.Alert size={11} aria-hidden="true" /><span className="ers-visually-hidden">doğrulanamayan ifade var</span></span>}
               </span>
             </button>
           </li>;
@@ -685,7 +719,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       </div>
 
       {editorNotice && <p className="ers-hint" role="status">{editorNotice}</p>}
-      <article className="ers-paper" aria-label="Rapor belgesi">
+      <article className="ers-paper" aria-label="Rapor belgesi" ref={paperRef}>
         <header className="ers-paper-head">
           <span className="ers-paper-kicker">{draft.rapor.raporTuru}</span>
           <h3 className="ers-paper-title">{draft.rapor.baslik || 'Yönetici Değerlendirmesi ve Dönem Özeti'}</h3>
@@ -693,6 +727,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           {restoring ? <p className="ers-paper-readonly" role="status">Sürüm geri yükleniyor…</p>
             : readOnly && <p className="ers-paper-readonly"><Icons.Shield size={12} aria-hidden="true" /> Salt okunur: taslak artık düzenlenemiyor.</p>}
           {!readOnly && savedApproval && <p className="ers-paper-readonly is-approved"><Icons.Check size={12} aria-hidden="true" /> Bu taslak onaylı. Metni değiştirirseniz onay düşer ve değişen bölümler yeniden incelenmelidir.</p>}
+          <ClaimIssueList issues={issuesBySection.get('') ?? NO_ISSUES} label="Belgenin geneli" readOnly={readOnly || !onKeepIssue} saved={documentSaved}
+            onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} />
         </header>
         {doc.bolumler.map((section) => {
           const meta = sectionMeta.get(section.kimlik);
@@ -707,7 +743,10 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
                 {isReviewed(section) && <span className="ers-badge is-reviewed">İncelendi</span>}
               </span>
             </div>
+            <ClaimIssueList issues={issuesBySection.get(section.kimlik) ?? NO_ISSUES} label={meta?.baslik ?? 'Bölüm'} readOnly={readOnly || !onKeepIssue} saved={documentSaved}
+              onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} onShow={showIssue} />
             <SectionEditor section={section} documentEpoch={documentEpoch} label={`${meta?.baslik ?? 'Bölüm'} metni`} editable={!readOnly}
+              flags={claimIssueFlags(issuesBySection.get(section.kimlik))}
               onBlocks={(blocks) => emitSection(section.kimlik, { bloklar: blocks })}
               onView={(view) => {
                 if (view) { views.current.set(section.kimlik, view); updateSearchViews(); }
@@ -723,6 +762,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
             {section.bloklar.length === 0 && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz; kaydetmeden önce metin ekleyin.' : 'Boş isteğe bağlı bölüm belgeden başlığıyla birlikte kaldırılır.'}</p>}
             {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
             {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly}
+              flags={(issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => claimIssueHighlight(issue, section.one_cikan_tespit))}
               match={currentMatch?.highlight && currentMatch.sectionId === section.kimlik ? currentMatch : null}
               onUndo={!readOnly && highlightReplacement?.sectionId === section.kimlik && highlightReplacement.epoch === documentEpoch
                 && highlightReplacement.next === (section.one_cikan_tespit || null) ? undoHighlightReplacement : null}
@@ -763,6 +803,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       </div>
       {panelTab === 'kanit' && <div role="tabpanel" id="ers-ppanel-kanit" aria-labelledby="ers-ptab-kanit" className="ers-panel-body">
         <EvidencePanel title={activeTitle} meta={sectionMeta.get(active)} evidenceById={evidenceById}
+          issues={issuesBySection.get(active) ?? NO_ISSUES}
+          allowedSources={draft.yapi?.bolumler?.find(({ kimlik }) => kimlik === active)?.kaynaklar}
           pending={pendingSections.has(active)}
           words={richTextWordCount(doc.bolumler.find((section) => section.kimlik === active))}
           claims={draft.iddialar.filter((claim) => claim.bolum === active)}
@@ -773,6 +815,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       </div>}
     </aside>
 
+    {visible && !refine && !modalPanel && issues.length > 0 && <ClaimIssueHover scopeRef={paperRef} issues={issues} readOnly={readOnly || !onKeepIssue} saved={documentSaved}
+      onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} onEvidence={showIssueEvidence} controlRef={issueCardRef} idPrefix="ers-issue-card-duzenle" />}
     {visible && refine && !readOnly && <RefineDialog refine={refine} setRefine={setRefine} draft={draft} doc={doc} stale={refineStale}
       onRequest={requestRefine} onAccept={acceptRefine} onClose={closeRefine} />}
   </div>;
@@ -794,7 +838,7 @@ function NumberGlyph() {
 }
 
 /** Tek bölüm düzenleyicisi: sunucudan yüklenen sürüm kendi geri alma geçmişiyle başlar. */
-function SectionEditor({ section, documentEpoch, label, editable, onBlocks, onView, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection }) {
+function SectionEditor({ section, documentEpoch, label, editable, flags = NO_ISSUES, onBlocks, onView, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection }) {
   const mountRef = useRef(null);
   const viewRef = useRef(null);
   const lastKey = useRef(richTextSectionKey(section));
@@ -840,12 +884,15 @@ function SectionEditor({ section, documentEpoch, label, editable, onBlocks, onVi
   }, [section, documentEpoch]);
 
   useEffect(() => { viewRef.current?.setProps({ editable: () => editable }); }, [editable]);
+  useLayoutEffect(() => { if (viewRef.current) setFlaggedBlocks(viewRef.current, flags); }, [flags, section, documentEpoch]);
 
   return <div className="ers-editor" ref={mountRef} />;
 }
 
 /** Öne çıkan tespit: kısa, tek satırlık düz metin (kurumsal vurgu notu biçimi). */
-function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo }) {
+function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo, flags }) {
+  const primaryFlag = flags.find((flag) => flag.durum === 'acik') ?? flags[0];
+  const flagState = primaryFlag?.durum;
   const ref = useRef(null);
   useLayoutEffect(() => {
     const node = ref.current;
@@ -863,26 +910,29 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo }) 
     observer.observe(node);
     return () => observer.disconnect();
   }, [value]);
-  return <div className="ers-highlight">
-    <label className="ers-highlight-label" htmlFor="ers-highlight-input">Öne Çıkan Tespit</label>
-    <div className="ers-highlight-field">
+  return <div className={`ers-highlight${flagState ? ` has-claim-flag is-${flagState}` : ''}`}>
+    <label className="ers-highlight-label" htmlFor="ers-highlight-input">Öne Çıkan Tespit{flagState === 'acik' ? ' · doğrulanamayan ifade' : ''}</label>
+    <div className="ers-highlight-field" data-ers-sorun={flags.length ? flags.map((flag) => flag.kimlik).join(' ') : undefined}
+      data-ers-sorun-hedef={primaryFlag?.kimlik}>
       {match?.highlight === value && value && <div className="ers-highlight-match" aria-hidden="true">
         {value.slice(0, match.from)}<mark>{value.slice(match.from, match.to)}</mark>{value.slice(match.to)}
       </div>}
       <textarea id="ers-highlight-input" ref={ref} className="ers-highlight-input" rows={1} readOnly={readOnly}
-        value={value ?? ''} placeholder="Tek cümlelik en önemli tespit (isteğe bağlı)"
+        value={value ?? ''} placeholder="Tek cümlelik en önemli tespit (isteğe bağlı)" aria-describedby={flagState ? 'ers-highlight-flag' : undefined}
         onChange={(event) => onChange(Array.from(sanitizeRichTextInput(event.target.value)).slice(0, RICH_TEXT_LIMITS.maxHighlightChars).join('') || null)}
         onFocus={onFocus}
         onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} />
     </div>
+    {flagState && <span id="ers-highlight-flag" className="ers-visually-hidden">{flags.map((flag) => flag.metin).join(' ')}</span>}
     {onUndo && <button type="button" className="btn sm" onClick={onUndo}>Tespit değişikliğini geri al</button>}
   </div>;
 }
 
 
-function EvidencePanel({ title, meta, evidenceById, claims, onFindQuote, pending, words }) {
+function EvidencePanel({ title, meta, evidenceById, claims, issues, allowedSources, onFindQuote, pending, words }) {
   if (!meta) return <p className="ers-hint">Bir bölüme tıklayın; o bölümün kanıtları burada görünür.</p>;
   const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && (!pending || item.tur !== 'kaynak'));
+  const candidates = claimEvidenceCandidates(issues, items.map(({ kimlik }) => kimlik), evidenceById, allowedSources);
   const [min, max] = meta.sozcukAraligi ?? [0, 0];
   return <div className="ers-evidence">
     <div className="ers-evidence-head">
@@ -908,6 +958,10 @@ function EvidencePanel({ title, meta, evidenceById, claims, onFindQuote, pending
       {!items.length && <p className="ers-hint">Bu bölüm için ayrılmış kanıt yok.</p>}
       <ul className="ers-evidence-list">{items.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
     </section>
+    {candidates.length > 0 && <section className="ers-evidence-block">
+      <h5>İşaretli ifadeler için kanıt adayları <span className="ers-count">{candidates.length}</span></h5>
+      <ul className="ers-evidence-list">{candidates.map((item) => <li key={item.kimlik}><EvidenceItem item={item} evidenceById={evidenceById} /></li>)}</ul>
+    </section>}
     {pending && <p className="ers-hint"><Icons.Edit size={12} aria-hidden="true" /> Bu bölümde kaydedilmemiş yönetici düzenlemeleri var.</p>}
     {!pending && meta.duzenlendi && <p className="ers-hint"><Icons.Edit size={12} aria-hidden="true" /> Bu bölüm düzenlendi: yazarın bu bölüm için beyanları ve önceki inceleme düzenlenen metne taşınmaz.</p>}
   </div>;

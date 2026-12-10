@@ -34,6 +34,7 @@ import {
   replaceEditorBlocks,
   replaceMatch,
   selectionInBlock,
+  setFlaggedBlocks,
   clearFormattingCommand,
   setBlockCommand,
   setFindQuery,
@@ -69,6 +70,48 @@ async function withSectionEditor(blocks, run, callbacks = {}) {
     delete globalThis.document;
   }
 }
+
+test('Boş canlı blok paragraf sırasını değiştirmez ve değişmeyen işaretli metin tek kez dizinlenir', async (t) => {
+  const alintilar = ['ışıklandırma', 'İzmir', 'güvenlik', 'süreç', 'öncelik'];
+  const metin = `${'Döneme ait sentetik çalışma açıklaması. '.repeat(67)}${alintilar.join(', ')}.`;
+  const blok = { tur: 'paragraf', parcalar: [{ metin }] };
+  const segment = Intl.Segmenter.prototype.segment;
+  let tarama = 0;
+  t.mock.method(Intl.Segmenter.prototype, 'segment', function (value) {
+    if (value === metin) tarama += 1;
+    return segment.call(this, value);
+  });
+  await withSectionEditor([{ tur: 'paragraf', parcalar: [{ metin: 'Giriş.' }] }, blok, { tur: 'paragraf', parcalar: [{ metin: 'Son bölüm.' }] }], (editor, window) => {
+    setFlaggedBlocks(editor, alintilar.map((alinti, index) => ({ kimlik: `S${index + 1}`, metin, alinti, durum: 'acik' })));
+    assert.equal(tarama, 1, 'beş alıntı aynı dizini kullanır');
+    editor.dispatch(editor.state.tr.insert(0, reportSchema.nodes.paragraph.create()));
+    editor.dispatch(editor.state.tr.insertText('Yeni ', editor.state.doc.content.size - 3));
+    const paragraflar = [...window.document.querySelectorAll('#editor p')];
+    assert.equal(paragraflar.length, 4);
+    assert.equal(paragraflar[1].dataset.ersSorun, undefined);
+    assert.deepEqual([...paragraflar[2].querySelectorAll('[data-ers-sorun-hedef]')].map((item) => item.textContent), alintilar);
+    assert.equal(tarama, 1, 'başka bloklar düzenlenirken aynı paragraf yeniden dizinlenmez');
+  });
+});
+
+test('Özdeş liste öğeleri tahminle işaretlenmez; geri alma ve yineleme süslemeyi güncel metinden yeniden hesaplar', async () => {
+  const metin = 'Bakım tamamlandı.';
+  const numara = { tur: 'numara', parcalar: [{ metin }] };
+  const bloklar = [numara, { tur: 'paragraf', parcalar: [] }, numara, { tur: 'paragraf', parcalar: [{ metin: 'Ek açıklama.' }] }];
+  await withSectionEditor(bloklar, (editor) => {
+    setFlaggedBlocks(editor, [{ kimlik: 'S2', metin, durum: 'acik' }]);
+    const isaretler = () => [...editor.dom.querySelectorAll('p')].map((node) => node.dataset.ersSorunHedef ?? null);
+    assert.deepEqual(isaretler(), [null, null, null, null], 'iki özdeş öğeden hiçbiri seçilmez');
+    assert.deepEqual(blocksFromDoc(editor.state.doc), bloklar);
+    const ikinciListe = editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize;
+    editor.dispatch(editor.state.tr.insertText('Y', ikinciListe + 3, ikinciListe + 4));
+    assert.deepEqual(isaretler(), ['S2', null, null, null], 'özgün metin artık tek blokta');
+    assert.equal(editorCommands.undo(editor.state, editor.dispatch), true);
+    assert.deepEqual(isaretler(), [null, null, null, null]);
+    assert.equal(editorCommands.redo(editor.state, editor.dispatch), true);
+    assert.deepEqual(isaretler(), ['S2', null, null, null]);
+  });
+});
 
 test('zengin metin: geçerli belge kanonik biçime çevrilir; boş parçalar düşer, aynı biçimli parçalar birleşir', () => {
   const result = validateRichTextDocument(doc([
@@ -781,4 +824,23 @@ test('tekli ve toplu değiştirmeyi izleyen bitişik yazım ayrı bir geri alma 
       assert.equal(editor.state.doc.textContent, 'görev');
     });
   }
+});
+
+test('İddia alıntısı yalnız birebir ve tek konumda bulunur; sayısal, birim ve boşluk eşdeğerliği yorumlanmaz', async () => {
+  const { claimPhraseRange, findTextMatches } = await import('../src/features/ai/reports/executive/studioTextSearch.js');
+  assert.equal(claimPhraseRange('ababa', 'aba'), null, 'örtüşen tekrar belirsizdir');
+  assert.deepEqual(claimPhraseRange('Önce: bütçe onaylandı.', 'BÜTÇE ONAYLANDI'), { from: 6, to: 21 });
+  assert.deepEqual(claimPhraseRange('Sonuç: ΑΣΒ.', 'ασβ'), { from: 7, to: 10 });
+  assert.deepEqual(claimPhraseRange('Toplam 200 kayıt.', '200 kayıt'), { from: 7, to: 16 });
+  for (const [metin, alinti] of [
+    ['Önce: bütçe   onaylandı.', 'bütçe onaylandı'],
+    ['Tutar 2,50 TL olarak kaydedildi.', '2,5 TL'],
+    ['Bütçe 1.200,00 ₺ oldu.', '1.200,00 TL'],
+    ['Alan 100 m^2 oldu.', '100 m²'],
+    ['Bakım için ½ saat ayrıldı.', '1/2 saat'],
+    ['Tarih 8.1.2026 oldu.', '08.01.2026']
+  ]) {
+    assert.equal(claimPhraseRange(metin, alinti), null, `${alinti} → ${metin}`);
+  }
+  assert.deepEqual(findTextMatches('Tutar 2,50 TL olarak kaydedildi.', '2,5 TL'), []);
 });

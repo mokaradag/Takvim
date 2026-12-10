@@ -86,6 +86,8 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     const deadline = view ? Math.max(previous ?? 0, (view.measuredAt ?? measuredNow) + view.kalanMs) : null;
     update({
       oturum: view?.oturum ?? null, belgeSayisi: view?.belgeler.length ?? 0, belgeKimlikleri: view?.belgeler.map(({ kimlik }) => kimlik) ?? [],
+      // 4I-E2: kaynak yerleşimi için belge kimliği, adı ve türü (yalnızca bellekte; sunucuya kimlik dışında gönderilmez).
+      belgeOzetleri: view?.belgeler.map(({ kimlik, ad, dosyaTuru }) => ({ kimlik, ad, dosyaTuru })) ?? [],
       dogrulandi: !view || (!view.isleniyor && deadline > measuredNow), sureSonu: deadline
     }, { unavailable, edited, synced: Boolean(view) });
   }, [update]);
@@ -391,7 +393,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       <textarea className="ers-textarea" rows={4} value={noteText}
         aria-invalid={noteError ? true : undefined} aria-describedby={noteError ? `${id}-not-hata` : `${id}-not-ipucu`}
         placeholder="Örn. Bu dönem tedarik gecikmesi nedeniyle iki proje yeniden planlandı."
-        onChange={(event) => update({ ekBilgi: event.target.value }, { edited: true })} />
+        onChange={(event) => update({ ekBilgi: event.target.value }, { edited: true, noteEdited: true })} />
       {noteError ? <small className="ers-field-error" id={`${id}-not-hata`} role="status">{noteError}</small>
         : <small className="ers-hint" id={`${id}-not-ipucu`}>Talimat değil, bilgi olarak kullanılır; kapsamı, sayıları ve zorunlu açıklamaları değiştiremez.</small>}
     </label>
