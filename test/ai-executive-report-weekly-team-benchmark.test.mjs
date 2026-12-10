@@ -13,7 +13,12 @@
  * Model yanıtları burada belirlenimcidir; canlı Haiku koşusu `scripts/haftalik-ekip-raporu-kiyasi.mjs` ile yapılır.
  */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { readZipEntries } from './helpers/docxPackage.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import {
@@ -237,12 +242,40 @@ test('haftalık kıyas ölçücüsü: kapsama yalnızca yapısal atıflardan hes
     assert.deepEqual(covered, ['B1', 'B2', 'B3', 'B4', 'C1', 'K1', 'K2', 'R1', 'R2']);
     assert.deepEqual(metrics.negatif_iz_iletide, []);
     assert.deepEqual(metrics.negatif_iz_taslakta, []);
+    // Word belgesi verilmezse (onay engeli) ölçüm yoktur; boş liste yalnızca incelenmiş temiz belgeyi anlatır.
+    assert.equal(metrics.negatif_iz_wordde, null);
+    assert.deepEqual(evaluateWeeklyTeamDraft(entry, { messages: [], docxText: 'İncelenmiş belge metni.' }).negatif_iz_wordde, []);
+    assert.deepEqual(evaluateWeeklyTeamDraft(entry, { messages: [], docxText: 'Ek: NEGATIF_IZ_EKIP_DISI' }).negatif_iz_wordde, ['NEGATIF_IZ_EKIP_DISI']);
     // Ölçücünün negatif iz denetimi gerçekten çalışır: izi taşıyan sahte taslak yakalanır.
     const poisoned = { ...entry, draft: { ...entry.draft, bolumler: [{ kimlik: 'x', paragraflar: [{ metin: 'NEGATIF_IZ_EKIP_DISI', kanitlar: [] }] }] } };
     const poisonedMetrics = evaluateWeeklyTeamDraft(poisoned, { messages: [] });
     assert.deepEqual(poisonedMetrics.negatif_iz_taslakta, ['NEGATIF_IZ_EKIP_DISI']);
     assert.equal(poisonedMetrics.atifsiz_paragraf, 1);
   });
+});
+
+test('haftalık kıyas betiği: belge üretimi aynı kayıt dizininde yinelenmez; önceki ham yanıt ve kayıt korunur, köprü çağrılmaz', () => {
+  const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'haftalik-ekip-raporu-kiyasi.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haftalik-kiyas-kaydi-'));
+  try {
+    const raw = path.join(dir, 'belge-ham-yanit.txt');
+    const record = path.join(dir, 'belge-uretimi.json');
+    fs.writeFileSync(raw, 'önceki ham yanıt');
+    fs.writeFileSync(record, '{"kip":"belgeler"}\n');
+    // Koruma bozulsa bile canlı çağrı yapılamaz: alt süreç kimlik bilgisi taşımaz ve model komutunu bulamayacağı boş
+    // bir PATH ile çalışır (Node mutlak yoldan başlatılır).
+    const emptyBin = fs.mkdtempSync(path.join(os.tmpdir(), 'haftalik-kiyas-bos-path-'));
+    const env = { PATH: emptyBin, ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}) };
+    const run = spawnSync(process.execPath, [script, 'belgeler', '--kayit', dir], { encoding: 'utf8', env, timeout: 60_000 });
+    fs.rmSync(emptyBin, { recursive: true, force: true });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /belge üretimi zaten var \(belge-ham-yanit\.txt, belge-uretimi\.json\)/u);
+    assert.equal(fs.readFileSync(raw, 'utf8'), 'önceki ham yanıt');
+    assert.equal(fs.readFileSync(record, 'utf8'), '{"kip":"belgeler"}\n');
+    assert.equal(fs.existsSync(path.join(dir, 'belge-koprusu-defteri.jsonl')), false, 'köprü defteri oluşmaz: model çağrılmaz');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('haftalık kıyas uçtan uca: inceleme, onay ve Word; belgede negatif iz, hariç belge ve iddia işareti yoktur', async () => {

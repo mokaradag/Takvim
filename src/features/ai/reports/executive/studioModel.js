@@ -306,7 +306,8 @@ export function studioPresentationComponents(config) {
   const states = {
     gosterge_kartlari: on ? { durum: 'kosullu', aciklama: 'Değeri olan ölçüler için; değeri olmayan kart oluşturulmaz.' } : { durum: 'yok', aciklama: VISUALS_OFF },
     sekil_1: on ? { durum: 'kosullu', aciklama: 'Açık görevlerin termin dağılımı en az iki grupta veri taşırsa.' } : { durum: 'yok', aciklama: VISUALS_OFF },
-    tablo_1: on ? { durum: 'kosullu', aciklama: 'En az iki projede dönemde tamamlanan görev varsa.' } : { durum: 'yok', aciklama: VISUALS_OFF },
+    // Sunucu kapsamdaki her proje için tamamlanma ölçüsü üretir; dönemde görev tamamlanmayan proje 0 ile satır alır.
+    tablo_1: on ? { durum: 'kosullu', aciklama: 'Kapsamda en az iki proje için dönem ölçüsü varsa; görev tamamlanmayan proje 0 ile yer alır.' } : { durum: 'yok', aciklama: VISUALS_OFF },
     ek_a: appendix,
     kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; veri anı, kapsam ve kaynakları açıklar.' }
   };

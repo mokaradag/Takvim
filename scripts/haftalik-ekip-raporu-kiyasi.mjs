@@ -2,7 +2,8 @@
 /**
  * Bilgin 4I-E3A — 50 görevli haftalık ekip raporu boylamsal kıyas betiği (geliştirme aracı).
  *
- * Uygulama başlangıcı, `npm test` ve CI bu betiği çalıştırmaz. Bütün veri sentetiktir; gerçeklik cetveli
+ * Uygulama başlangıcı ve CI bu betikle model çağırmaz; `npm test` yalnızca kayıt dizini yineleme korumasını model çağrısı
+ * yapmadan sınar. Bütün veri sentetiktir; gerçeklik cetveli
  * (`test/fixtures/weekly-team-report/haftalik-ekip-cetveli.json`) model koşusundan önce hazırlanır ve hiçbir istemde yer almaz.
  *
  * Kipler:
@@ -160,9 +161,13 @@ async function documentPrompt(ledger) {
 
 async function generateDocuments(options) {
   const dir = recordDir(options.kayit);
+  const ledgerFile = path.join(dir, 'belge-koprusu-defteri.jsonl');
+  // Canlı belge üretimi bir kayıt dizininde yalnızca bir kez yapılır (`kosu` gibi): yineleme, köprünün bütçe reddiyle
+  // önceki ham yanıtın ve başarılı üretim kaydının üzerine başarısız denemeyi yazardı.
+  const previous = [ledgerFile, path.join(dir, 'belge-ham-yanit.txt'), path.join(dir, 'belge-uretimi.json')].filter((file) => existsSync(file));
+  if (previous.length) throw new Error(`Bu kayıt dizininde belge üretimi zaten var (${previous.map((file) => path.basename(file)).join(', ')}); canlı belge üretimi yinelenmez.`);
   const { WEEKLY_TEAM_LEDGER: ledger, documentTextProblems } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
   const messages = await documentPrompt(ledger);
-  const ledgerFile = path.join(dir, 'belge-koprusu-defteri.jsonl');
   const budget = KIYAS_BUTCELERI.belgeler;
   const result = await runAdapter({ messages, tools: [], toolChoice: 'none', maxOutputTokens: budget.cikti_dusunme_dahil }, { ledger: ledgerFile, budget });
   const usage = usageSummary(ledgerRows(ledgerFile));
@@ -291,7 +296,8 @@ async function reportRun(options, mode) {
     const entry = findStudioDraft(view.kimlik, scenario.WEEKLY_TEAM_LEADER, deps.now().getTime()).entry;
     const flags = (entry.sorunlar ?? []).map((issue) => issue.kimlik);
     const approval = { ilk_deneme: null, yonetici_karari: null, sonuc: null };
-    let docxText = '';
+    // Word belgesi yalnızca onaydan sonra dışa aktarılır; onay engelinde metin yoktur ve Word ölçümü `null` kalır.
+    let docxText = null;
     let current = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, incelemeSurumu: view.incelemeSurumu,
       inceleme: view.belge.bolumler.filter((section) => section.bloklar.length).map((section) => ({ bolum: section.kimlik, incelendi: true })) } });
     const approve = () => svc.approveStudioDraft({ draftId: current.kimlik, deps, body: { surum: current.surum, incelemeSurumu: current.incelemeSurumu, beyan: true } });

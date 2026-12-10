@@ -533,8 +533,10 @@ değiştirmez. E3B sözleşmeyi üretime bağlar, E3C Word'ü aynı kompozisyond
   ve üç sahip E1'in kapalı kümeleridir (`REPORT_BLOCK_TYPES`, `REPORT_BLOCK_OWNERS`); yeniden tanımlanmaz.
 - **Kimlik.** Sabit içerik bugünkü `<bolum>:<icerik>` kimliğini korur (ör. `faaliyetler:tablo_1`); serbest bileşen
   (`icerik: 'bilesen'`) `<bolum>:<tur>.<n>` kalıbındadır. Numara kimliktir, konum değildir (konum `sira`); silinen
-  bileşenin numarası yeniden verilmez. Tür dönüştürme ve bölümler arası taşıma kimliği koruyamaz; bunlar E4'ün açık
-  kullanıcı eylemleridir.
+  bileşenin numarası yeniden verilmez. Güncel liste bunu tek başına sağlayamadığından (en büyük numaralı bileşen
+  silinince numara boşa çıkar) `nextReportComponentId` bölümde verilmiş bütün kimliklerin geçmişini (silinenler dâhil)
+  zorunlu olarak alır; bu geçmişi E4'te bileşen düzenleyicisi tutar. Tür dönüştürme ve bölümler arası taşıma kimliği
+  koruyamaz; bunlar E4'ün açık kullanıcı eylemleridir.
 - **Sahiplik ve köken.** Listeyi gönderen (`koken`: model, kullanıcı, sunucu) sahipliği belirler; model ve kullanıcı
   sunucu sahipliği atayamaz, sabit sunucu içeriği gönderemez. Sabit içerik yalnızca kurumsal bölümünde, öne çıkan tespit
   yalnızca açılış bölümünde; kaynak notu ve ekler bölümleri yalnızca bugünkü sunucu içeriğini taşır.
@@ -555,7 +557,11 @@ değiştirmez. E3B sözleşmeyi üretime bağlar, E3C Word'ü aynı kompozisyond
 - **Bölüm kuralları.** Anlatı bölümünde en az bir model ya da kullanıcı paragrafı kalır (rol tercihle kaldırılamaz);
   sunucu bölümüne serbest bileşen girmez; alt başlık sarkmaz; sıra 1'den kesintisizdir.
 - **İzdüşüm ve kanonik biçim.** `projectReportCompositionComponents` doğrulanmış v1/v2 kompozisyonunu bileşen
-  listelerine kayıpsız izdüşer (`veri: null`); kompozisyonu değiştirmez ve onay özetine girmez. `canonicalReportComponentsJson`
+  listelerine kayıpsız izdüşer (`veri: null`); kompozisyonu değiştirmez ve onay özetine girmez. İzdüşen liste,
+  kompozisyonun sürümü `izdusum` seçeneğiyle bildirilerek doğrulanır: v2 kuralları yeni bileşen kurallarıyla aynıdır;
+  v1 izdüşümü v1 doğrulayıcısının kurallarıyla denetlenir (bölüm kurumsal kimliğe değil role bağlıdır, öne çıkan
+  tespitin bölümü sınırlanmaz) ve serbest bileşen taşıyamaz. Seçenek verilmezse yeni bileşen kuralları uygulanır; v1
+  kuralı yeni bileşenlere uygulanmaz. `canonicalReportComponentsJson`
   gidiş-dönüşte aynı metni verir; NFD girdi ve alan sırası özeti değiştirmez.
 - **Hata dili.** Her ret açık kodla ve Türkçe iletiyle döner (`REPORT_COMPONENT_ERROR_MESSAGES`); ileti kullanıcı
   metnini yansıtmaz; sessiz düzeltme yoktur.
@@ -757,7 +763,7 @@ varken ilerlenmez.
 | --- | --- | --- | --- | --- | --- |
 | 4I-E1 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`) | **Tamam**: 4 yeni sınama dosyası (sözleşme, çıkarım, yaşam döngüsü, Stüdyo bütünleşmesi), tam paket, lint, derleme | **Yalnızca vekil gözlemi** (aşağıda); kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ile (aşağıda) | **Yapılmadı** |
 | 4I-E2 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #138) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; iddia kaydı işaretleme [6d596102](https://github.com/mokaradag/Takvim/commit/6d596102) koşusunda 21 sınama ve Stüdyo kartı DOM sınamaları; tam paket 8.407/8.407, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; işaretleme sonrası aynı ham yanıtların yeniden oynatılmasında 8/8 kullanılabilir taslak (5'i yönetici kararıyla); yeni model çağrısı yok; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
-| 4I-E3A — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: sözleşme 21, bütünleşme 30, sunum ve plan 11, 50 görevli kıyas 10 sınama; 48 senaryoluk E1 bayt eşitliği; tam paket, lint, derleme (aşağıda) | **Yalnızca vekil gözlemi** (aşağıda): 2 sağlayıcı isteği (belge metinleri; 50 görevli rapor), ikisi de ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
+| 4I-E3A — **SÜRÜYOR** | **Tamam** (PR incelemede) | **Tamam**: sözleşme 22, bütünleşme 30, sunum ve plan 11, 50 görevli kıyas 11 sınama; 48 senaryoluk E1 bayt eşitliği; tam paket, lint, derleme (aşağıda) | **Yalnızca vekil gözlemi** (aşağıda): 2 sağlayıcı isteği (belge metinleri; 50 görevli rapor), ikisi de ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
 | 4I-E3B — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 | 4I-E3C — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 | 4I-E4 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
@@ -907,8 +913,9 @@ eşleştirme kaldırıldıktan ve inceleme bulguları düzeltildikten sonra kaps
 
 **4I-E3A belirlenimci doğrulama (2026-12-10):** kayıt `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/`.
 
-- **Sözleşme (21):** `test/ai-executive-report-component-contract.test.mjs`. Sekiz tür, kimlik, köken ve sahiplik, tipli
-  değer, tablo/kart/grafik, metin, gönderge, bölüm kuralları, v1/v2 izdüşümü, sunum tercihi biçimleri ve retleri; üretim
+- **Sözleşme (22):** `test/ai-executive-report-component-contract.test.mjs`. Sekiz tür, kimlik (verilme geçmişiyle), köken ve
+  sahiplik, tipli değer, tablo/kart/grafik, metin, gönderge, bölüm kuralları, v1/v2 izdüşümü (v1 kurallarıyla v1 doğrulaması),
+  sunum tercihi biçimleri ve retleri; üretim
   yapılandırmasının yeni alanları reddetmesi ve üretim kodunun saf modülleri içe aktarmaması.
 - **Bütünleşme (30):** `test/ai-executive-report-component-integration.test.mjs`. Gerçek Stüdyo hizmeti, kanıt, plan,
   yazar, ayrıştırıcı, kaynak oturumu, kompozisyon, onay ve Word; yalnızca model yanıtı belirlenimci. Yedi kapsam türü,
@@ -916,7 +923,8 @@ eşleştirme kaldırıldıktan ve inceleme bulguları düzeltildikten sonra kaps
   başka kullanıcı, eski taslak, iptal, geçersiz yanıt, iddia kararları ve onay özeti.
 - **Sunum ve plan (11):** `test/ai-executive-report-presentation-plan.test.mjs`. Bileşen durumları, plan, gerçek v1/v2
   kompozisyonuyla uyum ve Yapılandır DOM durumları.
-- **50 görevli kıyas (10):** `test/ai-executive-report-weekly-team-benchmark.test.mjs`.
+- **50 görevli kıyas (11):** `test/ai-executive-report-weekly-team-benchmark.test.mjs`; ölçülmemiş Word belgesi `null`
+  olarak ayrılır, kıyas betiği aynı kayıt dizininde canlı belge üretimini yinelemez.
 - **Regresyon:** tam paket 8.581/8.581 (belge durum sınaması güncellendikten sonra); `npm run lint` temiz; `next build`
   başarılı; `git diff --check` temiz; `LEGACY_WRITER_DIGEST` değişmedi.
 

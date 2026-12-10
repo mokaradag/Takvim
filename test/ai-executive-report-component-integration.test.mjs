@@ -137,7 +137,7 @@ function assertProjection(view, { messages = [], deps = null } = {}) {
   const checked = projected.map((list, index) => {
     const section = view.kompozisyon.bolumler[index];
     const result = components.validateReportSectionComponents(JSON.parse(JSON.stringify(list)), {
-      bolum: { kimlik: section.kimlik, rol: section.rol, kaynak_izni: section.kaynak_izni ?? null }, chunkSources
+      bolum: { kimlik: section.kimlik, rol: section.rol, kaynak_izni: section.kaynak_izni ?? null }, chunkSources, izdusum: view.kompozisyon.sema
     });
     assert.deepEqual(result.bilesenler.map(({ veri: _veri, ...block }) => block), JSON.parse(JSON.stringify(section.bloklar)), section.kimlik);
     return result;

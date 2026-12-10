@@ -320,7 +320,8 @@ function DetailField({ config, onChange }) {
         </label>;
       })}
     </div>
-    <small className="ers-hint">Gösterge kartları, tablolar ve toplamlar bu sınırdan bağımsız olarak bütün yetkili kapsamı yansıtır.</small>
+    {/* Ek A kanıt paketindeki görevlerden kurulur; paket bu sınırla kesildiği için toplu görsellerle aynı söylenmez. */}
+    <small className="ers-hint">Gösterge kartları, Tablo 1, Şekil 1 ve toplamlar bu sınırdan bağımsız olarak bütün yetkili kapsamı yansıtır. Ek A ise yalnızca bu sınır içinde kanıta alınan görevleri listeler.</small>
   </Field>;
 }
 

@@ -684,13 +684,16 @@ dinamik DOCX (E3C) olarak bölündü.
 - **Bileşen sözleşmesi `rapor-bileseni-1`** (`src/domain/ai/report/reportComponents.js`, saf):
   - E1 blok alanlarına (`kimlik, tur, sira, sahip, icerik, kaynaklar`) tür bazlı, kapalı ve sınırlı `veri` yükü ekler;
     sekiz tür ve üç sahip E1'in kapalı kümeleridir.
-  - Sabit içerik bugünkü kimliğini korur; serbest bileşen `<bolum>:<tur>.<n>` kimliğini alır, numara yeniden verilmez.
+  - Sabit içerik bugünkü kimliğini korur; serbest bileşen `<bolum>:<tur>.<n>` kimliğini alır, numara yeniden verilmez
+    (yeni numara, silinenler dâhil verilmiş kimliklerin zorunlu geçmişinden hesaplanır).
   - Sahipliği gönderen (`koken`) belirler; model ve kullanıcı sunucu sahipliği atayamaz.
   - Tipli sayısal değer yalnızca sunucu bileşenindedir (birim, dönem, kapsam, köken); model ve kullanıcı sayıyı yalnızca
     kanıt göndergesiyle anar. Eksik değer sıfır değildir. Hesaplama motoru yoktur.
   - Metin güvenilmez düz metindir; işaretleme alanı yoktur. Göndergeler bölümün kaynak iznine bağlıdır.
-  - v1/v2 kompozisyonu kayıpsız izdüşer; izdüşüm kompozisyonu ve onay özetini değiştirmez. Kanonik JSON gidiş-dönüşte
-    aynıdır.
+  - v1/v2 kompozisyonu kayıpsız izdüşer; izdüşüm kompozisyonu ve onay özetini değiştirmez. İzdüşen liste kaynak
+    sürümü (`izdusum`) bildirilerek doğrulanır: v1 izdüşümü v1 kurallarıyla (role bağlı bölüm, öne çıkan tespitin
+    bölümü serbest, serbest bileşen yok), v2 ve yeni bileşenler aynı katı kurallarla denetlenir. Kanonik JSON
+    gidiş-dönüşte aynıdır.
 - **Bölüm sunum tercihi `bolum-sunumu-1`** (`src/domain/ai/report/reportSectionPresentation.js`, saf): bölüm başına
   izinli biçimler ve tekrar sınırı (varsayılan, tekli, çoklu, tümü). Yalnızca özelleştirilmiş kipte; kararlı bölüm
   kimliğine bağlı; kapalı, kaldırılmış ve sunucu bölümüne tercih yok; rol zorunluluğu ve `Anlatı odaklı` genel sunumla

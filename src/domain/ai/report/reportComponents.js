@@ -3,6 +3,8 @@ import {
   REPORT_BLOCK_CONTENT_RULES,
   REPORT_BLOCK_OWNERS,
   REPORT_BLOCK_TYPES,
+  REPORT_COMPOSITION_SCHEMA,
+  REPORT_COMPOSITION_SCHEMAS,
   REPORT_SECTION_ROLE_BY_ID,
   REPORT_SECTION_ROLES,
   REPORT_SERVER_BLOCKS_BY_ROLE
@@ -27,8 +29,13 @@ import { REPORT_CUSTOM_SECTION_ID, REPORT_CUSTOM_SECTION_ROLES } from './reportS
  *
  * Kimlik: sabit içerikler bugünkü `<bolum>:<icerik>` kimliğini korur (ör. `faaliyetler:tablo_1`); serbest bileşenler
  * (`icerik: 'bilesen'`) `<bolum>:<tur>.<n>` kalıbındadır (ör. `faaliyetler:tablo.2`). Numara kimliktir, konum değildir:
- * konum `sira` alanındadır; yeni bileşen kullanılmayan en büyük numaranın bir fazlasını alır. Tür ya da bölüm kimliğin
- * parçası olduğundan tür dönüştürme ve bölümler arası taşıma kimliği koruyamaz (E4'e kalan açık kullanıcı eylemleridir).
+ * konum `sira` alanındadır; yeni bileşen, bölümde bugüne kadar verilmiş (silinenler dâhil) en büyük numaranın bir
+ * fazlasını alır ve bu verilme geçmişini çağıran tutar. Tür ya da bölüm kimliğin parçası olduğundan tür dönüştürme ve
+ * bölümler arası taşıma kimliği koruyamaz (E4'e kalan açık kullanıcı eylemleridir).
+ *
+ * İzdüşüm: `izdusum` seçeneği listenin hangi kompozisyon sürümünden izdüşürüldüğünü bildirir. v2 kuralları yeni bileşen
+ * kurallarıyla aynıdır; v1 izdüşümü v1 doğrulayıcısının kurallarıyla denetlenir (bölüm kurumsal kimliğe değil role
+ * bağlıdır, öne çıkan tespitin bölümü sınırlanmaz) ve yalnızca bugünkü sabit içerikleri taşıyabilir.
  *
  * Sahiplik ve köken: listeyi gönderen taraf (`koken`) model ise her bileşen `model`, kullanıcı ise `kullanici`
  * sahiplidir; model ya da kullanıcı sunucu sahipliği atayamaz. Tipli sayısal değer (`{ tur: 'deger' }`) yalnızca sunucu
@@ -409,8 +416,21 @@ function payloadRefs(type, data) {
   return [];
 }
 
-function sectionRole(section) {
+/** İzdüşüm kaynağı: yok (yeni bileşen) ya da kompozisyon sürümü; yalnızca v1 ayrı kuralla denetlenir. */
+function isV1Projection(options) {
+  const source = options?.izdusum;
+  if (source === undefined || source === null) return false;
+  if (!REPORT_COMPOSITION_SCHEMAS.includes(source)) fail('SEMA', '$');
+  return source === REPORT_COMPOSITION_SCHEMA;
+}
+
+function sectionRole(section, v1 = false) {
   if (!isPlainObject(section) || typeof section.kimlik !== 'string' || !SECTION_ID.test(section.kimlik)) fail('BOLUM', '$.bolum');
+  // v1 bölümü kurumsal kimliğe değil rolüne bağlıdır; v1 doğrulayıcısı gibi rol v1 rol kümesinden olmalıdır.
+  if (v1) {
+    if (!REPORT_SECTION_ROLES.includes(section.rol)) fail('BOLUM', '$.bolum');
+    return section.rol;
+  }
   const custom = REPORT_CUSTOM_SECTION_ID.test(section.kimlik);
   const role = custom ? section.rol : (Object.hasOwn(REPORT_SECTION_ROLE_BY_ID, section.kimlik) ? REPORT_SECTION_ROLE_BY_ID[section.kimlik] : null);
   if (!role || !(custom ? REPORT_CUSTOM_SECTION_ROLES.includes(role) : REPORT_SECTION_ROLES.includes(role)) || (section.rol !== undefined && section.rol !== role)) {
@@ -435,13 +455,15 @@ function contextOf(options, section) {
  *
  * @param {object} raw - Aday bileşen.
  * @param {{ bolum: { kimlik: string, rol?: string, kaynak_izni?: string[]|null }, koken?: 'model'|'kullanici'|'sunucu',
- *           knownRefs?: Set<string>, chunkSources?: Map<string, string>, path?: string }} options - Bölüm ve köken bağlamı.
+ *           knownRefs?: Set<string>, chunkSources?: Map<string, string>, path?: string,
+ *           izdusum?: '4i-kompozisyon-1'|'4i-kompozisyon-2' }} options - Bölüm ve köken bağlamı; izdüşümde kaynak sürüm.
  * @returns {object} Kanonik bileşen.
  */
 export function validateReportComponent(raw, options) {
   const section = options?.bolum;
-  const role = sectionRole(section);
-  return componentIn(raw, options?.path ?? '$', { ...contextOf(options ?? {}, section), bolum: section.kimlik, rol: role });
+  const v1 = isV1Projection(options);
+  const role = sectionRole(section, v1);
+  return componentIn(raw, options?.path ?? '$', { ...contextOf(options ?? {}, section), bolum: section.kimlik, rol: role, v1 });
 }
 
 function componentIn(raw, path, context) {
@@ -456,16 +478,20 @@ function componentIn(raw, path, context) {
   const free = raw.icerik === REPORT_COMPONENT_FREE_CONTENT;
   const serverSection = SERVER_SECTION_ROLES.has(context.rol);
   if (free) {
+    // v1 kompozisyonunda serbest bileşen yoktur: v1 izdüşümü yalnızca bugünkü sabit içerikleri taşır.
+    if (context.v1) fail('ICERIK', `${path}.icerik`);
     const match = typeof raw.kimlik === 'string' ? /^([a-z][a-z0-9_]{1,40}):([a-z_]+)\.([1-9]\d?)$/u.exec(raw.kimlik) : null;
     if (!match || match[1] !== context.bolum || match[2] !== raw.tur) fail('KIMLIK', `${path}.kimlik`);
     // Kaynak notu ve ekler bölümleri yalnızca bugünkü sunucu içeriğini taşır.
     if (serverSection) fail('YAPI', `${path}.icerik`);
   } else {
     if (raw.kimlik !== `${context.bolum}:${raw.icerik}`) fail('KIMLIK', `${path}.kimlik`);
-    // Sabit sunucu içerikleri yalnızca kurumsal bölüm kimliklerine, öne çıkan tespit yalnızca açılış bölümüne bağlıdır.
-    const canonicalRole = Object.hasOwn(REPORT_SECTION_ROLE_BY_ID, context.bolum) ? REPORT_SECTION_ROLE_BY_ID[context.bolum] : null;
-    if (raw.sahip === 'sunucu' ? !REPORT_SERVER_BLOCKS_BY_ROLE[canonicalRole]?.includes(raw.icerik) : serverSection) fail('ICERIK', `${path}.icerik`);
-    if (raw.icerik === 'one_cikan_tespit' && context.bolum !== 'yonetici_degerlendirmesi') fail('ICERIK', `${path}.icerik`);
+    // Sabit sunucu içerikleri kurumsal bölüm kimliğine, öne çıkan tespit yalnızca açılış bölümüne bağlıdır. v1
+    // izdüşümünde v1 kuralı geçerlidir: sunucu içeriği bölüm rolüne bağlıdır ve öne çıkan tespitin bölümü sınırlanmaz.
+    const serverRole = context.v1 ? context.rol
+      : (Object.hasOwn(REPORT_SECTION_ROLE_BY_ID, context.bolum) ? REPORT_SECTION_ROLE_BY_ID[context.bolum] : null);
+    if (raw.sahip === 'sunucu' ? !REPORT_SERVER_BLOCKS_BY_ROLE[serverRole]?.includes(raw.icerik) : serverSection) fail('ICERIK', `${path}.icerik`);
+    if (!context.v1 && raw.icerik === 'one_cikan_tespit' && context.bolum !== 'yonetici_degerlendirmesi') fail('ICERIK', `${path}.icerik`);
   }
   if (!Number.isSafeInteger(raw.sira) || raw.sira < 1 || raw.sira > REPORT_COMPONENT_LIMITS.maxComponentsPerSection) fail('SIRA', `${path}.sira`);
   const componentContext = { ...context, sahip: raw.sahip };
@@ -501,16 +527,18 @@ function componentIn(raw, path, context) {
  *
  * @param {object} raw - `{ sema, bolum, bilesenler }`.
  * @param {{ bolum: { kimlik: string, rol?: string, kaynak_izni?: string[]|null }, koken?: string, knownRefs?: Set<string>,
- *           chunkSources?: Map<string, string> }} options - Bölüm bağlamı (çözümlenmiş yapıdan) ve gönderen.
+ *           chunkSources?: Map<string, string>, izdusum?: '4i-kompozisyon-1'|'4i-kompozisyon-2' }} options - Bölüm
+ *           bağlamı (çözümlenmiş yapıdan ya da izdüşürülen kompozisyondan) ve gönderen.
  * @returns {object} Kanonik ve dondurulmuş liste.
  */
 export function validateReportSectionComponents(raw, options) {
   closed(raw, ['sema', 'bolum', 'bilesenler'], '$');
   if (raw.sema !== REPORT_COMPONENT_SCHEMA) fail('SEMA', '$.sema');
   const section = options?.bolum;
-  const role = sectionRole(section);
+  const v1 = isV1Projection(options);
+  const role = sectionRole(section, v1);
   if (raw.bolum !== section.kimlik) fail('BOLUM', '$.bolum');
-  const context = { ...contextOf(options ?? {}, section), bolum: section.kimlik, rol: role };
+  const context = { ...contextOf(options ?? {}, section), bolum: section.kimlik, rol: role, v1 };
   const list = dense(raw.bilesenler, 1, REPORT_COMPONENT_LIMITS.maxComponentsPerSection, '$.bilesenler');
   const ids = new Set();
   const counts = new Map();
@@ -546,13 +574,23 @@ export function reportComponentId(sectionId, type, ordinal) {
 }
 
 /**
- * Yeni serbest bileşenin kimliği: aynı bölüm ve türde kullanılmış en büyük numaranın bir fazlası. Silinen bileşenin
- * numarası yeniden verilmez (kimlik kararlıdır); sınır doluysa `null`.
+ * Yeni serbest bileşenin kimliği: aynı bölüm ve türde bugüne kadar verilmiş en büyük numaranın bir fazlası; sınır
+ * doluysa `null`. Kimlik kararlıdır ve silinen bileşenin numarası yeniden verilmez. Güncel liste bunu tek başına
+ * sağlayamaz (en büyük numaralı bileşen silinince numara boşa çıkar); bu yüzden çağıran, bölümde verilmiş bütün
+ * kimliklerin geçmişini (`verilenler`, silinenler dâhil) zorunlu olarak verir.
+ *
+ * @param {string} sectionId - Bölüm kimliği.
+ * @param {string} type - Bileşen türü.
+ * @param {object[]} components - Bölümün güncel bileşenleri.
+ * @param {string[]} verilenler - Bu bölümde bugüne kadar verilmiş kimlikler (silinenler dâhil).
+ * @returns {string|null} Yeni kimlik ya da `null`.
  */
-export function nextReportComponentId(sectionId, type, components = []) {
+export function nextReportComponentId(sectionId, type, components, verilenler) {
+  if (!Array.isArray(components) || !Array.isArray(verilenler)) fail('KIMLIK', '$.kimlik');
   const prefix = `${sectionId}:${type}.`;
-  const used = components.map((component) => component?.kimlik).filter((id) => typeof id === 'string' && id.startsWith(prefix))
-    .map((id) => Number(id.slice(prefix.length))).filter((value) => Number.isSafeInteger(value));
+  const used = [...components.map((component) => component?.kimlik), ...verilenler]
+    .filter((id) => typeof id === 'string' && id.startsWith(prefix) && /^[1-9]\d?$/u.test(id.slice(prefix.length)))
+    .map((id) => Number(id.slice(prefix.length)));
   const next = (used.length ? Math.max(...used) : 0) + 1;
   return next > REPORT_COMPONENT_LIMITS.maxOrdinal ? null : reportComponentId(sectionId, type, next);
 }

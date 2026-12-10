@@ -243,9 +243,11 @@ export function ledgerTaskIndex(ledger = WEEKLY_TEAM_LEDGER) {
  * negatif kontrol izlerinin bayt düzeyinde yokluğu. Türkçe anlam yorumlanmaz.
  *
  * @param {object} entry Stüdyo taslak kaydı (`findStudioDraft(...).entry`): `draft` ve `evidencePackage` okunur.
- * @param {object} options `{ messages, docxText }`: yazara giden iletiler ve Word belgesinin düz metni.
+ * @param {object} options `{ messages, docxText }`: yazara giden iletiler ve Word belgesinin düz metni. Belge dışa
+ *   aktarılmadıysa (onay engeli, taban çizgisi) `docxText` verilmez ve `negatif_iz_wordde` `null` olur: boş liste
+ *   incelenmiş temiz belge, `null` ölçülmemiş belge demektir.
  */
-export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, messages = [], docxText = '' } = {}) {
+export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, messages = [], docxText = null } = {}) {
   const tasks = ledgerTaskIndex(ledger);
   const evidence = entry?.evidencePackage ?? null;
   const draft = entry?.draft ?? null;
@@ -297,7 +299,7 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     olgular: facts,
     negatif_iz_iletide: negativeTraces.filter((trace) => writerText.includes(trace)),
     negatif_iz_taslakta: negativeTraces.filter((trace) => draftText.includes(trace)),
-    negatif_iz_wordde: negativeTraces.filter((trace) => docxText.includes(trace)),
+    negatif_iz_wordde: typeof docxText === 'string' ? negativeTraces.filter((trace) => docxText.includes(trace)) : null,
     negatif_baslik_iletide: negativeTitles.filter((title) => writerText.includes(title)),
     kelimesi_kelimesine_baslik: ledger.gorevler.filter((task) => draftText.includes(task.baslik)).map((task) => task.kod)
   };

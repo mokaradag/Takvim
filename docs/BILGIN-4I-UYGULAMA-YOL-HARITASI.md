@@ -683,7 +683,7 @@ Taban: `main` @ `404af06` (4I-E2, PR #138 birleştirilmiş). Ayrıntılı kayıt
   değer yalnızca sunucuda, gönderge, kanonik biçim, v1/v2 izdüşümü) ve `bolum-sunumu-1` (bölüm bazlı izinli sunum
   biçimleri); Yapılandır adımında "Sunum ve kapak" kartı, ayrıntı sınırları ve gerçek durumdan "Rapor planı"; 50 görevli
   haftalık ekip raporu kıyası ve yeniden kullanılabilir kıyas betiği. Yeni uç, bayrak, bağımlılık ya da üretim sürümü yok.
-- **Doğrulama:** sözleşme 21, bütünleşme 30, sunum ve plan 11, kıyas 10 sınama; tam paket, lint, üretim derlemesi ve 48
+- **Doğrulama:** sözleşme 22, bütünleşme 30, sunum ve plan 11, kıyas 11 sınama; tam paket, lint, üretim derlemesi ve 48
   senaryoluk bayt eşitliği PR açıklamasındadır; kapsayıcıda 15 tarayıcı senaryosu ve 7 Word belgesi (26 sayfa).
 - **Canlı model:** yalnızca vekil gözlemi (Haiku 5.5, en düşük efor, 2 sağlayıcı isteği); 50 görevli rapor geçerli
   taslak verdi, onaylandı ve indirildi. Kurum içi nitelendirme değil.

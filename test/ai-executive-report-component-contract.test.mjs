@@ -229,10 +229,20 @@ test('kimlik: serbest bileşen bölüm/tür/numara kalıbındadır; tür veya b�
   rejects(() => validateReportSectionComponents(withComponent(raw, 0, { kimlik: 'faaliyetler:paragraf' }), options), 'KIMLIK', '$.bilesenler[0].kimlik');
   assert.equal(reportComponentId('faaliyetler', 'tablo', 3), 'faaliyetler:tablo.3');
   assert.throws(() => reportComponentId('faaliyetler', 'harita', 1), { code: 'KIMLIK' });
-  assert.equal(nextReportComponentId('faaliyetler', 'tablo', raw.bilesenler), 'faaliyetler:tablo.3');
+  const allocated = raw.bilesenler.map((entry) => entry.kimlik);
+  assert.equal(nextReportComponentId('faaliyetler', 'tablo', raw.bilesenler, allocated), 'faaliyetler:tablo.3');
   // Silinen 1 numaralı tablo yeniden kullanılmaz: en büyük numaranın bir fazlası verilir.
-  assert.equal(nextReportComponentId('faaliyetler', 'tablo', [{ kimlik: 'faaliyetler:tablo.2' }]), 'faaliyetler:tablo.3');
-  assert.equal(nextReportComponentId('faaliyetler', 'tablo', [{ kimlik: 'faaliyetler:tablo.99' }]), null);
+  assert.equal(nextReportComponentId('faaliyetler', 'tablo', [{ kimlik: 'faaliyetler:tablo.2' }], ['faaliyetler:tablo.1', 'faaliyetler:tablo.2']), 'faaliyetler:tablo.3');
+  // En büyük numaralı tablo silinse de numarası geçmişte kalır ve yeniden verilmez.
+  assert.equal(nextReportComponentId('faaliyetler', 'tablo', [{ kimlik: 'faaliyetler:tablo.1' }], ['faaliyetler:tablo.1', 'faaliyetler:tablo.2']), 'faaliyetler:tablo.3');
+  // Bütün tablolar silindiğinde numaralandırma baştan başlamaz.
+  assert.equal(nextReportComponentId('faaliyetler', 'tablo', [], ['faaliyetler:tablo.1', 'faaliyetler:tablo.2']), 'faaliyetler:tablo.3');
+  // Geçmişteki başka bölüm, başka tür ve kalıp dışı numaralar sayılmaz.
+  assert.equal(nextReportComponentId('faaliyetler', 'tablo', [], ['oncelikler:tablo.7', 'faaliyetler:grafik.5', 'faaliyetler:tablo.1e2', 'faaliyetler:tablo.07']), 'faaliyetler:tablo.1');
+  assert.equal(nextReportComponentId('faaliyetler', 'tablo', [], ['faaliyetler:tablo.99']), null);
+  // Verilme geçmişi zorunludur: yalnızca güncel listeye bakılarak numara verilmez.
+  assert.throws(() => nextReportComponentId('faaliyetler', 'tablo', [{ kimlik: 'faaliyetler:tablo.1' }]), { code: 'KIMLIK' });
+  assert.throws(() => nextReportComponentId('faaliyetler', 'tablo', undefined, []), { code: 'KIMLIK' });
 });
 
 test('sıra kesintisiz, kimlik tekil, tür tekrarı ve bileşen sayısı sınırlıdır; seyrek dizi reddedilir', () => {
@@ -439,12 +449,43 @@ test('v1 ve v2 kompozisyon blokları bileşen sözleşmesine kayıpsız izdüşe
     assert.equal(JSON.stringify(validated), before, name);
     assert.equal(projected.length, validated.bolumler.length);
     for (const [index, sectionEntry] of validated.bolumler.entries()) {
-      const context = { bolum: { kimlik: sectionEntry.kimlik, rol: sectionEntry.rol, kaynak_izni: sectionEntry.kaynak_izni ?? null } };
+      const context = { bolum: { kimlik: sectionEntry.kimlik, rol: sectionEntry.rol, kaynak_izni: sectionEntry.kaynak_izni ?? null }, izdusum: validated.sema };
       const checked = validateReportSectionComponents(projected[index], context);
       assert.deepEqual(checked.bilesenler.map(({ veri: _veri, ...block }) => block), JSON.parse(JSON.stringify(sectionEntry.bloklar)), `${name}:${sectionEntry.kimlik}`);
       assert.ok(checked.bilesenler.every((entry) => entry.veri === null));
     }
   }
+});
+
+test('v1 izdüşümü v1 kurallarıyla doğrulanır: role bağlı bölüm ve açılış dışındaki öne çıkan tespit korunur; yeni bileşen kuralları gevşemez', () => {
+  const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/fixtures/executive-report-component-composition-v1.json'), 'utf8'));
+  const activities = raw.bolumler.find((entry) => entry.kimlik === 'faaliyetler');
+  // v1 doğrulayıcısı bölümü rolüne bağlar (kurumsal olmayan kimlik geçer) ve öne çıkan tespitin bölümünü sınırlamaz.
+  activities.kimlik = 'calismalar';
+  activities.bloklar.push({ kimlik: '', tur: 'vurgu_kutusu', sira: activities.bloklar.length + 1, sahip: 'model', icerik: 'one_cikan_tespit', kaynaklar: [] });
+  activities.bloklar.forEach((block) => { block.kimlik = `calismalar:${block.icerik}`; });
+  const validated = composition.validateReportComposition(raw);
+  const projected = projectReportCompositionComponents(validated);
+  for (const [index, sectionEntry] of validated.bolumler.entries()) {
+    const checked = validateReportSectionComponents(projected[index], { bolum: { kimlik: sectionEntry.kimlik, rol: sectionEntry.rol }, izdusum: '4i-kompozisyon-1' });
+    assert.deepEqual(checked.bilesenler.map(({ veri: _veri, ...block }) => block), JSON.parse(JSON.stringify(sectionEntry.bloklar)), sectionEntry.kimlik);
+  }
+  const index = validated.bolumler.findIndex((entry) => entry.kimlik === 'calismalar');
+  assert.deepEqual(projected[index].bilesenler.map((entry) => entry.icerik), ['anlati', 'tablo_1', 'one_cikan_tespit']);
+  // İzdüşüm kaynağı bildirilmezse ya da v2 bildirilirse yeni bileşen kuralları uygulanır.
+  rejects(() => validateReportSectionComponents(projected[index], { bolum: { kimlik: 'calismalar', rol: 'faaliyet_ilerleme' } }), 'BOLUM', '$.bolum');
+  const highlighted = { ...projected[index], bolum: 'faaliyetler', bilesenler: projected[index].bilesenler.map((entry) => ({ ...entry, kimlik: `faaliyetler:${entry.icerik}` })) };
+  const canonical = { bolum: { kimlik: 'faaliyetler', rol: 'faaliyet_ilerleme' } };
+  assert.equal(validateReportSectionComponents(highlighted, { ...canonical, izdusum: '4i-kompozisyon-1' }).bilesenler.length, 3);
+  rejects(() => validateReportSectionComponents(highlighted, canonical), 'ICERIK', '$.bilesenler[2].icerik');
+  rejects(() => validateReportSectionComponents(highlighted, { ...canonical, izdusum: '4i-kompozisyon-2' }), 'ICERIK', '$.bilesenler[2].icerik');
+  // v1 izdüşümü serbest bileşen taşımaz; v1 rol kümesi dışındaki rol ve bilinmeyen kaynak sürüm reddedilir.
+  const withFree = list('faaliyetler', [narrative('faaliyetler'), free('faaliyetler', 'vurgu_kutusu', 1, 2, 'sunucu', { nitelik: 'bilgi', metin: 'Not.', kanitlar: [] })]);
+  assert.equal(validateReportSectionComponents(withFree, canonical).bilesenler.length, 2);
+  rejects(() => validateReportSectionComponents(withFree, { ...canonical, izdusum: '4i-kompozisyon-1' }), 'ICERIK', '$.bilesenler[1].icerik');
+  rejects(() => validateReportSectionComponents(highlighted, { bolum: { kimlik: 'faaliyetler', rol: 'ozel' }, izdusum: '4i-kompozisyon-1' }), 'BOLUM', '$.bolum');
+  rejects(() => validateReportSectionComponents(highlighted, { ...canonical, izdusum: '4i-kompozisyon-3' }), 'SEMA', '$');
+  rejects(() => validateReportComponent(highlighted.bilesenler[0], { ...canonical, izdusum: 'constructor' }), 'SEMA', '$');
 });
 
 // ---------------------------------------------------------------- bölüm sunum tercihleri
