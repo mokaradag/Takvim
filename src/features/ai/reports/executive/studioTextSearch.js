@@ -65,8 +65,11 @@ function memoizedIndexer() {
   };
 }
 
-function claimPhraseRanges(text, quote, indexOf) {
-  const needle = typeof quote === 'string' ? foldText(quote.trim()) : '';
+function claimNeedle(quote) {
+  return typeof quote === 'string' ? foldText(quote.trim()) : '';
+}
+
+function claimPhraseRanges(text, needle, indexOf) {
   return needle ? indexedTextRanges(indexOf(String(text ?? '')), needle, 2, false, true) : [];
 }
 
@@ -75,16 +78,20 @@ function claimPhraseRanges(text, quote, indexOf) {
  * geçiyorsa `null` döner; konum tahmin edilmez.
  */
 export function claimPhraseRange(text, quote, indexOf = memoizedIndexer()) {
-  const matches = claimPhraseRanges(text, quote, indexOf);
+  const matches = claimPhraseRanges(text, claimNeedle(quote), indexOf);
   return matches.length === 1 ? matches[0] : null;
 }
 
-function claimFlagBlock(texts, flag, indexOf) {
-  const quoteBlocks = texts.flatMap((text, index) => (text === null ? [] : claimPhraseRanges(text, flag.alinti, indexOf).map(() => index)));
-  if (quoteBlocks.length === 1) return { index: quoteBlocks[0], exact: true };
-  const original = typeof flag.metin === 'string' ? flag.metin.normalize('NFC') : '';
-  const sameText = original ? texts.flatMap((text, index) => (text === original ? [index] : [])) : [];
-  return { index: sameText.length === 1 ? sameText[0] : -1, exact: false };
+function uniqueQuoteBlock(texts, needle, indexOf) {
+  if (!needle) return -1;
+  let found = -1;
+  for (const [index, text] of texts.entries()) {
+    if (text === null) continue;
+    const count = claimPhraseRanges(text, needle, indexOf).length;
+    if (count > 1 || (count && found >= 0)) return -1;
+    if (count) found = index;
+  }
+  return found;
 }
 
 /**
@@ -99,11 +106,17 @@ function claimFlagBlock(texts, flag, indexOf) {
  */
 export function claimFlagsByBlock(texts, flags, indexOf = memoizedIndexer()) {
   const byBlock = new Map();
+  const quoteBlocks = new Map();
   for (const flag of flags ?? []) {
-    const { index, exact } = claimFlagBlock(texts, flag, indexOf);
+    const needle = claimNeedle(flag.alinti);
+    if (!quoteBlocks.has(needle)) quoteBlocks.set(needle, uniqueQuoteBlock(texts, needle, indexOf));
+    const quoteBlock = quoteBlocks.get(needle);
+    const original = typeof flag.metin === 'string' ? flag.metin.normalize('NFC') : '';
+    const index = quoteBlock >= 0 ? quoteBlock : original ? texts.indexOf(original) : -1;
     if (index < 0) continue;
+    if (quoteBlock < 0 && texts.indexOf(original, index + 1) >= 0) continue;
     if (!byBlock.has(index)) byBlock.set(index, []);
-    byBlock.get(index).push(exact ? flag : { ...flag, alinti: null });
+    byBlock.get(index).push(quoteBlock >= 0 ? flag : { ...flag, alinti: null });
   }
   return byBlock;
 }
@@ -113,11 +126,17 @@ export function claimFlagsByBlock(texts, flags, indexOf = memoizedIndexer()) {
  */
 export function claimFlagLayout(text, flags, indexOf = memoizedIndexer()) {
   const ranges = [];
+  const quotes = new Map();
   let whole = null;
   for (const flag of flags) {
-    const range = claimPhraseRange(text, flag.alinti, indexOf);
+    const needle = claimNeedle(flag.alinti);
+    if (!quotes.has(needle)) {
+      const matches = claimPhraseRanges(text, needle, indexOf);
+      quotes.set(needle, matches.length === 1 ? matches[0] : null);
+    }
+    const range = quotes.get(needle);
     if (range) ranges.push({ flag, ...range });
-    else if (!whole) whole = flag;
+    else if (!whole || (whole.durum !== 'acik' && flag.durum === 'acik')) whole = flag;
   }
   ranges.sort((a, b) => a.from - b.from);
   // Başlangıç sırasındaki her aralık yalnızca önceki en uzak uçla ve sonraki başlangıçla karşılaştırılır.
@@ -127,5 +146,5 @@ export function claimFlagLayout(text, flags, indexOf = memoizedIndexer()) {
     furthestEnd = Math.max(furthestEnd, to);
     return !overlaps;
   });
-  return { durum: whole?.durum ?? (flags.some((flag) => flag.durum === 'acik') ? 'acik' : flags[0].durum), whole, ranges: separate };
+  return { durum: flags.some((flag) => flag.durum === 'acik') ? 'acik' : flags[0].durum, whole, ranges: separate };
 }

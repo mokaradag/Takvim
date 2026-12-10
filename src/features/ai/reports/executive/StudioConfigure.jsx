@@ -23,7 +23,7 @@ import {
 import { formatDayRange, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError } from './studioModel.js';
 import { StudioSources } from './StudioSources.jsx';
 import { StudioStructure } from './StudioStructure.jsx';
-import { structurePlacementSummary, structureRows, structureSectionAssignments, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
+import { dropSourceMappings, structurePlacementSummary, structureRows, structureSectionAssignments, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
 import { useStudioTextEdit } from './studioTextEdit.js';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
@@ -117,6 +117,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
       {structureHeadings === null
         ? <section className="ers-card"><h3>Rapor yapısı ve kaynak yerleşimi</h3>
           <p role="status">Kurumsal rapor stili yüklenemediği için bölüm düzeni şu anda değiştirilemiyor.</p>
+          {staleIds.length > 0 && <button type="button" className="btn sm" onClick={() => onChange(dropSourceMappings(config, staleIds))}>Yerleşimden kaldır</button>}
           {onReloadStructure && <button type="button" className="btn sm" onClick={onReloadStructure}>Rapor yapısını yeniden yükle</button>}</section>
         : <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} sourceItems={sourceItems} staleIds={staleIds}
           error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft}

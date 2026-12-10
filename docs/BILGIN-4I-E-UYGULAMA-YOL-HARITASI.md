@@ -342,6 +342,12 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - Düzeltme çağrısına bölüm başlığı ve amacı güvenilmez veri olarak gider.
 - Word belgesinde başlık ve sıra kompozisyondan gelir. Kaynak notuna yaklaşım, yönetici tarafından eklenen bölüm sayısı,
   atamalı yerleşim ve hariç tutulan kaynak sayısı cümleleri eklenir.
+- Şablonun zorunlu yapısı, Kaynak ve Yöntem Notu ve seçilen sunumun gerektirdiği Ekler bölümü model çağrısından
+  önce doğrulanır. Yapılı raporda onay ve indirme aynı Word üreticisini kullanır. Yer işaretleri, dinamik yerleşim
+  ve çıktı sınırları üretilen belge üzerinden denetlenir. Onayda üretilen belge bellekte doğrulanır ve saklanmaz.
+- Etkin şablon, stil, logo ve diğer girdiler aynı kaldığında onay ve indirme tutarlıdır. Yönetimsel varlık
+  değişikliklerinde kesintisiz indirme garanti edilmez. Geçersiz güncel varlıklar indirmeyi engeller ve mevcut hata
+  ve yeniden deneme akışları kullanılır.
 - İçeriksiz `BilginRaporYapisi` özelliği kip, yaklaşım, özel bölüm sayısı, yerleşim ve hariç sayısını taşır. Başlık
   metni ve dosya adı özelliklere yazılmaz.
 
@@ -350,9 +356,10 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - `StudioStructure.jsx` (saf model `studioStructureModel.js`, metin düzenleme yardımcısı `studioTextEdit.js`); Yapılandır
   adımında `StudioConfigure.jsx` ve `StudioSources.jsx` ile bütünleşir.
 - Kip değişiminde kaybolacak tercihler önceden bildirilir.
-- Kayıtlı taslak okunurken yaklaşım ya da başlık değiştirilirse, yöneticinin açıkça karar vermediği kaynakların kayıtlı
-  yerleşim kararları (rapor dışı bırakma, bölüme atama) ve yerleşim oturumu yine geri yüklenir. Dışlanan belge sessizce
-  otomatik yerleşime düşmez. Güncel yapıya uymayan atama doğrulamada açıkça bildirilir ve üretimi engeller.
+- Kaynak yerleşimi, kullanıcı, kapsam, belge oturumu ve hedef güvenilir biçimde belirlenebiliyorsa geri yüklenir.
+  Y0 belge oturumundan bağımsızdır. Yerinde düzenlenen özel bölümün ataması korunur. Silinip yeniden oluşturulan
+  bölüm ya da doğrulanamayan taslak için yönetici yeniden karar verir. Hariç tutma veya sınırlı atama sessizce
+  Otomatik yerleşime dönüştürülmez.
 - Kapatılan bölümün varsayılan (kurumsal ya da yaklaşım) başlığı başlık çakışmasına sayılmaz. Bu kural varsayılan ve açık
   bölüm listesinde aynıdır. Yöneticinin kapalı bölüme yazdığı başlık ise geçerli olmalıdır.
 - Kaynak atanmış bölüm kaldırılmadan ya da kapatılmadan önce yönetici kaynakların ne olacağını seçer.
@@ -404,8 +411,8 @@ kararı olmadan onay verilemez.
   - Kart yakınlaştırmaya duyarlı yerleşir; Esc ile kapanır; `role="dialog"` ve `aria-description` taşır. Düzenleyici
     yeniden çizildiğinde kartın hedefi yeniden doğrulanır.
   - Bölüm başında numaralı işaret listesi bulunur. İncele adımı ve son onay listesi açık işaretleri sayar.
-- **Word ve gizlilik:** alıntı ve paragraf içeriği yalnızca güncel yetkiyle doğrulanan taslak görünümünde döner.
-  Durum yanıtı işaret kimliği, durum, konum ve karar zamanını taşır. İşaretler Word belgesine ve özelliklerine
+- **Word ve gizlilik:** işaretin konumu, alıntısı ve paragraf içeriği güncel yetkiyle doğrulanan tam taslak
+  görünümünde döner. Durum yanıtı işaret kimliğini, durumunu ve varsa karar zamanını taşır. İşaretler Word belgesine ve özelliklerine
   yazılmaz. Günlükte yalnızca işaret sayısı (`sorunluIddiaSayisi`) bulunur.
 - **Yeni yüzey yok:** yeni uç, bağımlılık, geçiş ya da bayrak eklenmedi.
 
@@ -413,7 +420,9 @@ kararı olmadan onay verilemez.
 
 Anlamsal zekâ modelin, yapısal güvence sunucunun, nihai karar yöneticinin sorumluluğundadır.
 
-Çakışan, belirsiz veya güvenilir biçimde konumlandırılamayan ifadeler için ayrı satır içi hedef oluşturulması zorunlu değildir. İşaret listesi bütün kayıtlar için yetkili inceleme ve karar arayüzüdür. Görsel süslemenin bulunmaması inceleme zorunluluğunu ve onay kapısını etkilemez.
+İşaret listesi bütün kayıtlar için yetkili inceleme ve karar arayüzüdür. Satır içi süsleme isteğe bağlıdır.
+Belirsiz, çakışan veya bulunması yüksek hesaplama maliyeti gerektiren ifadeler için ayrı satır içi hedef
+oluşturulması zorunlu değildir. Görsel süslemenin bulunmaması inceleme zorunluluğunu ve onay kapısını etkilemez.
 
 - İşaretlenen iddiaların kapatılması yalnızca yetkili yöneticinin açık inceleme kararıyla mümkündür.
 - Metnin düzenlenmesi, silinmesi, taşınması, bölünmesi, birleştirilmesi veya yeniden biçimlendirilmesi işareti

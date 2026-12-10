@@ -211,7 +211,9 @@ function localSourcePlacement(config, decisions, source, session, draftId) {
   const decision = decisions.get(placementDecisionKey(config.istek.kapsam, source, source === REPORT_SOURCE_NOTE_ID ? null : session));
   if (!decision?.mapping) return [];
   const targets = placementCustomTargets(config, [decision.mapping]);
-  const stale = decision.targets.length > 0 && (decision.draftId !== draftId || JSON.stringify(decision.targets) !== JSON.stringify(targets));
+  const available = new Set(structureSections(config).map(({ kimlik }) => kimlik));
+  const stale = decision.mapping.bolumler?.some((id) => !available.has(id) || config.yazim.kapali_bolumler.includes(id))
+    || (targets.length > 0 && (decision.draftId !== draftId || JSON.stringify(decision.targets) !== JSON.stringify(targets)));
   return [stale ? { ...decision.mapping, bolumler: [] } : decision.mapping];
 }
 
@@ -229,8 +231,7 @@ function savedSourcePlacements(config, draft, session, decisions, edits) {
   const documents = Boolean(session) && session === draftPlacementSession(draft);
   const current = new Set(structureSections(config).map(({ kimlik }) => kimlik));
   const closed = new Set(config.yazim.kapali_bolumler);
-  return (structureInput(draft.yapilandirma).kaynak_esleme ?? []).filter(({ kaynak, karar }) => (kaynak === REPORT_SOURCE_NOTE_ID || documents)
-    && (!edits.smartReset || karar !== 'ata')
+  return (structureInput(draft.yapilandirma).kaynak_esleme ?? []).filter(({ kaynak }) => (kaynak === REPORT_SOURCE_NOTE_ID || documents)
     && !decisions.has(placementDecisionKey(config.istek.kapsam, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : session)))
     .map((entry) => entry.bolumler?.some((id) => closed.has(id) || !current.has(id) || edits.newCustom?.has(id))
       ? { ...entry, bolumler: [] } : entry);
@@ -486,9 +487,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     loadStudioOptions({ signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       if (!result.ok) {
+        const clearOptions = ['SESSION_REQUIRED', 'UNAUTHORIZED', 'FORBIDDEN', 'AUTHORIZATION_CHANGED', 'STUDIO_DISABLED', 'AI_DISABLED'].includes(result.code);
+        if (clearOptions) structureHeadingsRef.current = null;
         setOptions((current) => ({
           loading: false,
-          data: ['SESSION_REQUIRED', 'UNAUTHORIZED', 'STUDIO_DISABLED', 'AI_DISABLED'].includes(result.code) ? null : current.data,
+          data: clearOptions ? null : current.data,
           error: result
         }));
         return;
@@ -661,15 +664,15 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const savedSession = draftPlacementSession(incoming);
     const sameScope = samePlacementScope(saved.istek.kapsam, base.istek.kapsam);
     const differentDraft = purpose === 'resume' && Boolean(priorDraftId && priorDraftId !== incoming.kimlik);
-    const canRestoreDocuments = savedSession && (!editedSession || savedSession === editedSession);
+    // Doğrulanamayan eski yerleşim, oturumu boş bırakılarak kaldırılmayı bekleyen karar olarak gösterilir.
+    const canKeepDocumentMappings = !editedSession || savedSession === editedSession;
     const localMappings = configEdited.current ? (structureInput(edited).kaynak_esleme ?? []).filter(({ kaynak }) =>
       placementDecided.current.has(placementDecisionKey(edited.istek.kapsam, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : editedSession)))
       .map((entry) => differentDraft
         && entry.bolumler?.some((id) => REPORT_CUSTOM_SECTION_ID.test(id)) ? { ...entry, bolumler: [] } : entry) : [];
-    const restoredMapping = savedMappings.filter(({ kaynak, karar }) => !localMappings.some((entry) => entry.kaynak === kaynak)
-      && (kaynak === REPORT_SOURCE_NOTE_ID || canRestoreDocuments)
-      && !placementDecided.current.has(placementDecisionKey(base.istek.kapsam, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : savedSession))
-      && (!edits.smartReset || karar !== 'ata'));
+    const restoredMapping = savedMappings.filter(({ kaynak }) => !localMappings.some((entry) => entry.kaynak === kaynak)
+      && (kaynak === REPORT_SOURCE_NOTE_ID || canKeepDocumentMappings)
+      && !placementDecided.current.has(placementDecisionKey(base.istek.kapsam, kaynak, kaynak === REPORT_SOURCE_NOTE_ID ? null : savedSession)));
     const ignored = savedMappings.filter((entry) => !restoredMapping.includes(entry)).map(({ kaynak }) => kaynak);
     const savedStructure = ignored.length ? dropSourceMappings(saved, ignored) : saved;
     base = { ...base, yapi: savedStructure.yapi };
@@ -767,6 +770,11 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (record?.owner === owner) await record.promise;
       if (signal.aborted) return;
       let unavailable = null;
+      const requirePlacementConfirmation = () => {
+        if (unavailable?.kind !== 'source') return;
+        resumeFailed.current = true;
+        setResumeFailure(unavailable);
+      };
       const tryOpen = async (id) => {
         const sourceCheck = { source: null, unavailable: new Set(), invalidated: false, sourcesDisabled: false };
         resumeSourceCheck.current = sourceCheck;
@@ -777,6 +785,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
           if (resumeSourceCheck.current === sourceCheck) resumeSourceCheck.current = null;
         }
         if (result?.ok && unavailable && !signal.aborted) {
+          requirePlacementConfirmation();
           setNotice((previous) => ({ ton: 'uyari', baslik: 'Önceki taslak yerine başka bir taslak açıldı',
             metin: [unavailable.message, `Açılan taslak: ${result.taslak.rapor.baslik || 'Yönetici Raporu'}.`,
               previous?.discardedLayout && previous.metin].filter(Boolean).join(' ') }));
@@ -803,7 +812,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         if (signal.aborted) return;
         if (item.kimlik !== stored && await tryOpen(item.kimlik)) return;
       }
-      if (!signal.aborted && unavailable) markInvalid(unavailable);
+      if (!signal.aborted && unavailable) {
+        markInvalid(unavailable);
+        requirePlacementConfirmation();
+      }
     }
     resumePendingRef.current = true;
     setResumePending(true);
@@ -1598,21 +1610,31 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const decisions = (value) => new Map((structureInput(value).kaynak_esleme ?? []).map((entry) => [entry.kaynak, placementMappingKey(entry)]));
     const [before, after] = [decisions(config), decisions(next)];
     const decided = new Map(placementDecided.current);
+    const hadDocumentPlacement = staleSourceMappings(config, [REPORT_SOURCE_NOTE_ID]).length > 0;
+    const hasDocumentPlacement = staleSourceMappings(next, [REPORT_SOURCE_NOTE_ID]).length > 0;
+    const documentSession = hadDocumentPlacement ? placementSession : selectedSession;
     // Silinen özel bölüme bağlı kararlar aynı kimlikle yeniden oluşturulan bölüme aktarılmaz; hedef yeniden seçilir.
     const nextSectionIds = new Set(structureSections(next).map(({ kimlik }) => kimlik));
     const removedCustom = new Set(structureSections(config).map(({ kimlik }) => kimlik)
       .filter((id) => REPORT_CUSTOM_SECTION_ID.test(id) && !nextSectionIds.has(id)));
     const revertedToSmart = beforeStructure.kip !== 'akilli' && afterStructure.kip === 'akilli';
     for (const [key, decision] of decided) {
-      if (revertedToSmart && decision.mapping?.karar === 'ata') {
+      const mapping = decision.mapping;
+      if (mapping?.karar !== 'ata') continue;
+      const note = mapping.kaynak === REPORT_SOURCE_NOTE_ID;
+      const inContext = !scopeChanged && (note || (documentSession && documentSession === selectedSession))
+        && key === placementDecisionKey(targetScope, mapping.kaynak, note ? null : documentSession);
+      if (revertedToSmart && inContext) {
         decided.set(key, { ...decision, mapping: null, targets: [] });
-      } else if (decision.mapping?.bolumler?.some((id) => removedCustom.has(id))) {
-        decided.set(key, { ...decision, mapping: { ...decision.mapping, bolumler: [] }, targets: [] });
+      } else if (decision.draftId === targetDraft && decision.targets.length
+        && JSON.stringify(decision.targets) === JSON.stringify(placementCustomTargets(config, [mapping]))) {
+        if (mapping.bolumler?.some((id) => removedCustom.has(id))) {
+          decided.set(key, { ...decision, mapping: { ...mapping, bolumler: [] }, targets: [] });
+        } else {
+          decided.set(key, { ...decision, targets: placementCustomTargets(next, [mapping]) });
+        }
       }
     }
-    const hadDocumentPlacement = staleSourceMappings(config, [REPORT_SOURCE_NOTE_ID]).length > 0;
-    const hasDocumentPlacement = staleSourceMappings(next, [REPORT_SOURCE_NOTE_ID]).length > 0;
-    const documentSession = hadDocumentPlacement ? placementSession : sourcesRef.current.oturum;
     for (const id of new Set([...before.keys(), ...after.keys()])) {
       if (before.get(id) !== after.get(id) || (scopeChanged && after.has(id))) {
         const scope = after.has(id) ? next.istek.kapsam : config.istek.kapsam;
@@ -1768,8 +1790,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       action={{ label: 'Güncel sürümü yükle', onClick: async () => { if (await reloadDraft()) setNotice(null); } }}>
       İncelemeye devam etmek için sunucudaki güncel taslağı yükleyin.
     </Banner>}
-    {resumeFailure && !draft && <Banner tone="uyari" title="Mevcut taslak açılamadı"
-      action={{ label: 'Taslağı açmayı yeniden dene', onClick: () => setResumeAttempt((attempt) => attempt + 1) }}>
+    {resumeFailure && (!draft || unverifiedSourcePlacement) && <Banner tone="uyari" title="Mevcut taslak açılamadı"
+      action={resumeFailure.kind === 'source' ? null : { label: 'Taslağı açmayı yeniden dene', onClick: () => setResumeAttempt((attempt) => attempt + 1) }}>
       {resumeFailure.message}{' '}
       {unverifiedSourcePlacement && <button type="button" className="btn sm" disabled={resumePending} onClick={() => {
         if (resumePendingRef.current || !resumeFailed.current

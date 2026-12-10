@@ -950,6 +950,7 @@ test('seyrek kısa raporda altı özel bölüm toplam sözcük bütçesini deği
   const result = plan.buildReportSectionPlan(pkg, style, { kapaliBolumler, yapi });
   assert.deepEqual(result.sozcuk_araligi, legacy.sozcuk_araligi);
   assert.ok(result.bolumler.reduce((sum, section) => sum + section.sozcuk_araligi[0], 0) <= legacy.sozcuk_araligi[1]);
+  assert.ok(result.bolumler.reduce((sum, section) => sum + section.sozcuk_araligi[1], 0) >= legacy.sozcuk_araligi[0]);
 });
 
 test('yalnız ek kaynakla açılan risk bölümü gecikme belirsizliği açıklamasını kaldırmaz', () => {
@@ -1144,7 +1145,7 @@ test('özel bölüme yeni atama mevcut hedefleri ve çoklu atama anlatım yerini
   assert.deepEqual(structureModel.sourceDecision(created.config, 'Y0').bolumler,
     ['faaliyetler', 'genel_sonuc', created.kimlik]);
   for (const targets of [['faaliyetler'], ['genel_sonuc'], ['faaliyetler', 'genel_sonuc']]) {
-    const { writerPlan } = structuredPlan({
+    const { pkg, writerPlan } = structuredPlan({
       kip: 'ozel', bolumler: withCustom({ kimlik: 'ozel_1', baslik: 'Saha testleri', rol: 'faaliyet_ilerleme' }),
       kaynak_esleme: [{ kaynak: 'Y0', karar: 'ata', bolumler: targets }]
     }, { sources: ['Y0'] });
@@ -1152,6 +1153,12 @@ test('özel bölüme yeni atama mevcut hedefleri ve çoklu atama anlatım yerini
     assert.deepEqual(byId.ozel_1.ek_kaynaklar, []);
     if (targets.includes('faaliyetler')) assert.match(byId.faaliyetler.yonerge, /aynı kaynağın kullanımına izin verilmiyorsa burada işle/u);
     if (targets.length === 1 && targets[0] === 'genel_sonuc') assert.match(byId.genel_sonuc.yonerge, /kapanışa atanmış/u);
-    if (targets.length === 2) assert.doesNotMatch(byId.genel_sonuc.yonerge, /kapanışa atanmış/u);
+    const [system] = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: sourcePackage() });
+    if (targets.length === 2) {
+      assert.doesNotMatch(byId.genel_sonuc.yonerge, /kapanışa atanmış/u);
+      assert.match(system.content, /Genel Sonuç bölümü yeni olgu eklemez/u);
+    } else if (targets[0] === 'genel_sonuc') {
+      assert.match(system.content, /yeni bilgiyi yalnızca bu bölüme özel atanmış ek kaynaktan/u);
+    }
   }
 });

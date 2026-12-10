@@ -296,28 +296,27 @@ function claimIssueLocation(claim, sections, foldedBlocks) {
   const section = typeof claim.bolum === 'string' ? sections.get(claim.bolum) : null;
   const quote = displayableQuote(claim);
   const needle = quote ? foldReportClaimText(quote).trim() : '';
-  const matchesIn = (block, limit) => {
-    if (!block || !needle) return 0;
+  const matchesIn = (block) => {
+    if (!block || !needle) return false;
     if (!foldedBlocks.has(block)) foldedBlocks.set(block, foldReportClaimText(block.metin));
     const text = foldedBlocks.get(block);
-    let count = 0;
     for (let from = text.indexOf(needle); from >= 0; from = text.indexOf(needle, from + 1)) {
-      if (reportClaimQuoteBoundaries(text, from, from + needle.length) && ++count === limit) break;
+      if (reportClaimQuoteBoundaries(text, from, from + needle.length)) return true;
     }
-    return count;
+    return false;
   };
   if (section) {
     const target = claimTarget(section, claim.paragraf);
-    return { bolum: section.kimlik, paragraf: matchesIn(target, 1) ? claim.paragraf : null };
+    return { bolum: section.kimlik, paragraf: matchesIn(target) ? claim.paragraf : null };
   }
   let location = null;
   for (const candidate of sections.values()) {
     const blocks = [...candidate.paragraflar.map((paragraph, index) => [paragraph, index + 1]),
       [candidate.one_cikan_tespit, HIGHLIGHT_CLAIM_LOCATION]];
     for (const [block, paragraf] of blocks) {
-      const matches = matchesIn(block, 2);
-      if (matches > 1 || (matches && location)) return { bolum: null, paragraf: null };
-      if (matches) location = { bolum: candidate.kimlik, paragraf };
+      if (!matchesIn(block)) continue;
+      if (location) return { bolum: null, paragraf: null };
+      location = { bolum: candidate.kimlik, paragraf };
     }
   }
   return location ?? { bolum: null, paragraf: null };

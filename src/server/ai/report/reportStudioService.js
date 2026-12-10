@@ -27,7 +27,7 @@ import {
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
 import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
-import { REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceRefs, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceRefs, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import { reportHeadingKey } from '../../../domain/ai/report/reportStructure.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
@@ -52,10 +52,10 @@ import { loadAiModelRegistry } from '../modelRegistryLoader.js';
 import { createToolTurnContext } from '../tools/toolContext.js';
 import { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } from '../tools/toolErrors.js';
 import { readReportNamedTeamOptions, readReportOrganizationOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
-import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES, reportIncludesAppendix, validateExecutiveReportDocxBody, validateStructuredReportLayout } from './reportDocx.js';
+import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES, reportIncludesAppendix, validateStructuredReportTemplateLayout } from './reportDocx.js';
 import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPersonScopeOrdinals } from './reportEvidence.js';
 import { ReportSourceError } from './reportSourceErrors.js';
-import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
+import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcePlacementFailure, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
 import { loadStudioAssets, loadStudioStyle, StudioAssetError } from './reportStudioAssets.js';
 import { reportWriterHeadings } from '../../../domain/ai/report/reportSectionPlan.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, requireStudioNarrative, validateStudioDocument, validateStudioRefinement } from './reportStudioDraft.js';
@@ -788,16 +788,14 @@ function entryPresentation(entry, style, extra = {}) {
   });
 }
 
-function requireStructuredStudioLayout(entry, assets, presentation) {
-  if (!entry.plan.yapi) return;
-  const ids = entry.belge.bolumler.filter(({ bloklar }) => bloklar.length).map(({ kimlik }) => kimlik);
+function requireStructuredStudioTemplate(assets, presentation) {
   try {
-    validateStructuredReportLayout(assets.templateLayout, ids, presentation);
+    validateStructuredReportTemplateLayout(assets.templateLayout, presentation);
   } catch (error) {
     if (error.code !== REPORT_DOCX_ERROR_CODES.TEMPLATE) throw error;
     throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', error.reason === 'ekler'
       ? 'Kurumsal Word şablonunda Ekler bölümü bulunmuyor. Ekleri kapatın ya da uygun bir şablon kullanın.'
-      : 'Raporun bölüm sırası kurumsal Word şablonuyla uyuşmuyor. Bölüm sırasını ya da şablonu denetleyin.');
+      : 'Kurumsal Word şablonunda zorunlu Kaynak ve Yöntem Notu bulunmuyor. Sistem yöneticinize başvurun.');
   }
 }
 
@@ -862,10 +860,10 @@ function studioClaimLocation(section, claim) {
   return { baslangic: (highlight ? prefix.trimStart() : prefix).length, metin };
 }
 
-function draftView(entry, assets, now) {
+function draftView(entry, assets, now, deps) {
   const { style } = assets;
   const preview = entryPresentation(entry, style);
-  requireStructuredStudioLayout(entry, assets, preview);
+  if (entry.plan.yapi) requireStructuredStudioTemplate(assets, preview);
   const composition = studioComposition(entry, style, preview);
   const issues = claimIssueStates(entry);
   const approved = approvalValid(entry, composition, issues);
@@ -927,7 +925,9 @@ function draftView(entry, assets, now) {
     }),
     kanitlar: evidenceView(entry.evidencePackage, entry.kaynak?.paket ?? null),
     kaynaklar: sourceSummaryView(entry.kaynak),
-    ...(entry.yerlesimOturumu ? { yerlesimOturumu: entry.yerlesimOturumu } : {}),
+    ...(entry.yerlesimOturumu && !reportSourcePlacementFailure({
+      sessionId: entry.yerlesimOturumu, sicil: entry.sicil, now, deps: sourceDeps(deps)
+    }) ? { yerlesimOturumu: entry.yerlesimOturumu } : {}),
     ...(entry.plan.yapi ? { yapi: structureView(entry) } : {}),
     kompozisyon: composition,
     iddialar: originalClaims.filter((claim) => !edited.has(claim.bolum)),
@@ -1089,6 +1089,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil.', { model: studio.yazim.model });
   }
   const assets = structureAssets ?? await requireStudioAssets(deps);
+  if (studio.yapi) requireStructuredStudioTemplate(assets);
   if (assets.supportsHeaderLogo === false && (await deps.loadLogos()).acikZemin) {
     throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal rapor şablonu üst bilgi logosunu desteklemiyor. Sistem yöneticinize başvurun.');
   }
@@ -1100,7 +1101,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     raw: body.kaynaklar, sicil, now: deps.now().getTime(), deps: sourceDeps(deps),
     ...(placement.length ? { yerlesim: { kaynaklar: placement.map((entry) => entry.kaynak), haric: placement.filter((entry) => entry.karar === 'haric').map((entry) => entry.kaynak) } } : {})
   });
-  const placementSession = studio.yapi?.kaynak_esleme.some(({ kaynak }) => kaynak !== 'Y0') ? body.kaynaklar.oturum : null;
+  const placedDocuments = (studio.yapi?.kaynak_esleme ?? []).map(({ kaynak }) => kaynak).filter((id) => id !== REPORT_SOURCE_NOTE_ID);
+  const placementSession = placedDocuments.length ? body.kaynaklar.oturum : null;
   stage('yapilandirma', 'tamamlandi');
   const token = acquireStudioGeneration(sicil);
   if (!token) throw new StudioError('STUDIO_GENERATION_IN_PROGRESS', 'Zaten süren bir rapor üretiminiz var. Tamamlanmasını bekleyin ya da iptal edin.');
@@ -1112,9 +1114,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     stage('kanit', 'basladi');
     const { evidencePackage, serverContext } = await evidenceRequest(entryBase, deps, signal);
     if (studio.yapi && reportIncludesAppendix(evidencePackage, studio.sunum.gorseller, studio.sunum.ekler)) {
-      if (assets.templateLayout && !assets.templateLayout.sections.includes('ekler')) {
-        throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal Word şablonunda Ekler bölümü bulunmuyor. Ekleri kapatın ya da uygun bir şablon kullanın.');
-      }
+      requireStructuredStudioTemplate(assets, { ekler: true });
       const headings = assets.style.yapi.bolumler.filter(({ kimlik, baslik }) =>
         (kimlik === 'kaynak_ve_yontem' || kimlik === 'ekler') && baslik).map(({ baslik }) => reportHeadingKey(baslik));
       if (new Set(headings).size !== headings.length) {
@@ -1202,9 +1202,13 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       duzeltmeSayisi: 0,
       revizyonlar: [{ surum: 1, an: new Date(nowMs).toISOString(), neden: 'olusturma', bolumler: [], belge: originalDocument }]
     };
-    const view = draftView(entry, assets, nowMs);
+    const view = draftView(entry, assets, nowMs, deps);
     const storedAt = deps.now().getTime();
     signal?.throwIfAborted();
+    const placementFailure = placementSession && reportSourcePlacementFailure({
+      sessionId: placementSession, sourceIds: placedDocuments, sicil, now: storedAt, deps: sourceDeps(deps)
+    });
+    if (placementFailure) throw new ReportSourceError(placementFailure);
     if ((entry.kaynak && !sourceBindingLive(entry.kaynak, sicil, deps, storedAt)) || !putStudioDraft(entry, storedAt)) {
       if (entry.kaynak) throw generationSourceChanged(deps);
       throw new StudioError('STUDIO_DRAFT_EXPIRED', 'Taslağın geçici süresi doldu. Raporu yeniden oluşturun.');
@@ -1249,7 +1253,7 @@ export async function readStudioDraft({ draftId, signal = null, deps: overrides 
   const assets = await requireStudioAssets(deps);
   const entry = lookup(draftId, sicil, deps);
   const live = requireValid(entry, await revalidateEntry(entry, deps, signal), deps, signal);
-  return draftView(live, assets, deps.now().getTime());
+  return draftView(live, assets, deps.now().getTime(), deps);
 }
 
 function addRevision(entry, reason, sections, nowMs) {
@@ -1331,7 +1335,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     if (reviews.length || issueDecisions.length) requireReviewVersion(current, body);
     const preview = { ...current, belge: nextDocument };
     const presentation = entryPresentation(preview, assets.style);
-    requireStructuredStudioLayout(preview, assets, presentation);
+    if (preview.plan.yapi) requireStructuredStudioTemplate(assets, presentation);
     composition = studioComposition(preview, assets.style, presentation);
     structureOrderNote = presentation.yapiDuzeniNotu;
   }
@@ -1579,22 +1583,18 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   if (pending.length) throw new StudioError('STUDIO_REVIEW_INCOMPLETE', 'Onaydan önce bütün bölümler incelenmelidir.', { bolumler: pending });
   // Onay, sürüm ve kanıt özetine ek olarak yöneticinin gördüğü kompozisyonun özetine bağlanır.
   const presentation = entryPresentation(entry, assets.style);
-  requireStructuredStudioLayout(entry, assets, presentation);
   const composition = studioComposition(entry, assets.style, presentation);
   const alreadyApproved = approvalValid(entry, composition);
   const approvalTime = alreadyApproved ? entry.onay.an : formatIstanbulTimestamp(deps.now());
-  if (entry.plan.yapi) {
-    try {
-      validateExecutiveReportDocxBody(studioWordInput(entry, assets, approvalTime, logos));
-    } catch (error) {
-      if (error.code !== REPORT_DOCX_ERROR_CODES.TEMPLATE) throw error;
-      throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal Word şablonu bu raporla geçerli bir belge oluşturmuyor. Şablonu ve sunum seçeneklerini denetleyin.');
-    }
-  }
+  if (entry.plan.yapi) renderStudioWordDocument(entry, assets, approvalTime, logos);
+  const committedAt = deps.now().getTime();
+  signal?.throwIfAborted();
+  lookup(draftId, sicil, deps, committedAt);
+  if (entry.kaynak && !sourceBindingLive(entry.kaynak, sicil, deps, committedAt)) throw invalidated(entry, 'kaynak');
   if (!alreadyApproved) {
     entry.onay = { surum: entry.surum, kanitOzeti: entry.kanitOzeti, kompozisyonOzeti: compositionDigest(composition), an: approvalTime };
   }
-  return statusView(entry, deps.now().getTime());
+  return statusView(entry, committedAt);
 }
 
 function safeFileName(entry) {
@@ -1637,6 +1637,18 @@ function studioWordInput(entry, assets, approvalTime, logos) {
   };
 }
 
+function renderStudioWordDocument(entry, assets, approvalTime, logos) {
+  try {
+    return renderExecutiveReportDocx(studioWordInput(entry, assets, approvalTime, logos));
+  } catch (error) {
+    if (error.code === REPORT_DOCX_ERROR_CODES.TOO_LARGE) {
+      throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Word belgesi güvenli çıktı sınırlarını aşıyor. Rapor kapsamını veya sunum seçeneklerini gözden geçirin.');
+    }
+    if (error.code !== REPORT_DOCX_ERROR_CODES.TEMPLATE) throw error;
+    throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal Word şablonu bu raporla geçerli bir belge oluşturmuyor. Şablonu ve sunum seçeneklerini denetleyin.');
+  }
+}
+
 /**
  * Onaylanmış taslağın kurumsal Word belgesi. Her indirmede onayın güncel sürüme ve kanıt özetine bağlı olduğu,
  * yetkinin ve kanıtın güncel olduğu yeniden doğrulanır; belge 4I-C üreticisiyle dondurulmuş kanıt kesitinden üretilir.
@@ -1659,7 +1671,7 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
   if (!approvalValid(entry, studioComposition(entry, assets.style, entryPresentation(entry, assets.style)))) {
     throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   }
-  const { buffer, ozet } = renderExecutiveReportDocx(studioWordInput(entry, assets, entry.onay.an, logos));
+  const { buffer, ozet } = renderStudioWordDocument(entry, assets, entry.onay.an, logos);
   return { buffer, dosyaAdi: safeFileName(entry), ozet };
 }
 

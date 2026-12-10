@@ -1332,7 +1332,7 @@ test('İncelemede açık ve incelenmiş kayıtlar listede kalır, yalnız güven
     assert.equal(paragraphs[1].className, '');
     assert.equal(target('S1'), null, 'belirsiz kayıt yalnızca listede kalır');
     assert.equal(paragraphs[2].dataset.ersSorun, 'S2 S3 S4', 'aynı paragraftaki bütün kayıtlar korunur');
-    assert.equal(paragraphs[2].className, 'ers-subheading ers-claim-flag is-korundu is-whole');
+    assert.equal(paragraphs[2].className, 'ers-subheading ers-claim-flag is-acik is-whole');
     assert.equal(target('S4'), paragraphs[2], 'alıntısız kayıt alt başlığın kendisini hedefler');
     assert.equal(target('S2').textContent, 'iki ayrı');
     assert.equal(target('S3').textContent, 'kayıt taşır');

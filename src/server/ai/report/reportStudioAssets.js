@@ -53,8 +53,8 @@ async function readBounded(file, maxBytes, reason) {
 }
 
 async function loadStyle() {
-  const styleBytes = await readBounded(STYLE_FILE, MAX_STYLE_BYTES, 'stil');
   try {
+    const styleBytes = await readBounded(STYLE_FILE, MAX_STYLE_BYTES, 'stil');
     const style = load(new TextDecoder('utf-8', { fatal: true }).decode(styleBytes), { schema: CORE_SCHEMA });
     freezeStyleTree(style);
     // Yazar alt kümesi burada doğrulanır; belge üreticisi kendi stil denetimini ayrıca yapar.

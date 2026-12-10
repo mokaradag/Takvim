@@ -1861,6 +1861,7 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
         if (yol.endsWith('/drafts') && yontem === 'GET') return await route.fulfill({ json: { ok: true, ...(await studyo.listStudioDrafts({ deps })) } });
         if (yol.endsWith('/drafts') && yontem === 'POST') {
           const yanit = studioGenerationResponse({ body: govde(istek), deps });
+          // Tarayıcı son olayları toplu alır. Üretim sürerken ilerlemenin teslimi HTTP akış sınamasında denetlenir.
           return await route.fulfill({ status: yanit.status, headers: Object.fromEntries(yanit.headers), body: await yanit.text() });
         }
         const eslesme = /\/drafts\/([^/]+)(\/approval|\/document)?$/u.exec(yol);
@@ -2675,6 +2676,11 @@ export async function raporYapisiKlavye(page, { url, senaryo }) {
     const aktif = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
     assert.equal(aktif, 'Önümüzdeki Dönem Öncelikleri bölümünü aşağı taşı', 'Kenara gelince odak aşağı taşı düğmesine geçmeli.');
     const odak = kart.locator(':focus-visible');
+    assert.ok(await odak.isVisible(), 'Odaktaki taşıma düğmesi görünür olmalı.');
+    assert.ok(await odak.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
+    }), 'Odaktaki taşıma düğmesi görünüm alanına sığmalı.');
     assert.notEqual(await odak.evaluate((el) => getComputedStyle(el).outlineStyle), 'none', 'Odak görünür olmalı.');
     assert.equal(await kart.getByRole('button', { name: 'Yönetici Değerlendirmesi bölümünü yukarı taşı' }).count(), 0, 'Açılış bölümü taşınamaz.');
     await yapiKartiSigiyor(page, senaryo.ad);

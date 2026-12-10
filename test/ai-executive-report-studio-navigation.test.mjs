@@ -673,8 +673,9 @@ for (const [kind, edit] of [
       await setImmediate();
       const { config, sources } = studio.get('onGenerate');
       if (kind === 'akıllı kip') {
-        assert.equal(config.yapi.kip, 'akilli');
-        assert.equal(sourceDecision(config, 'Y1').karar, 'otomatik');
+        assert.equal(config.yapi.kip, 'ozel');
+        assert.deepEqual(sourceDecision(config, 'Y1'), { karar: 'ata', bolumler: ['faaliyetler'] },
+          'Kip değişirken henüz bilinmeyen belge oturumundaki karar silinmez.');
         assert.equal(sourceDecision(config, 'Y0').karar, 'haric');
       } else {
         assert.equal(config.yapi.bolumler.find(({ kimlik }) => kimlik === custom.kimlik).baslik, 'Bütçe');
@@ -2217,8 +2218,10 @@ for (const [title, externalReview] of [
       const workspace = studio.get('onKeepIssue');
       const decision = workspace.onKeepIssue(issue.kimlik, true, initial.surum);
       let obsolete;
+      const clock = new AbortController();
+      const deadline = wait(5000, null, { signal: clock.signal }).then(() => assert.fail('Karar okuması beklerken kayıt zamanında tamamlanmadı.'));
       try {
-        await Promise.race([reading.promise, decision.then(() => assert.fail('Belirsiz karar sunucudan okunmadı.'))]);
+        await Promise.race([reading.promise, deadline, decision.then(() => assert.fail('Belirsiz karar sunucudan okunmadı.'))]);
         if (externalReview) {
           const section = initial.belge.bolumler.find(({ kimlik }) => kimlik !== issue.bolum);
           await saveStudioDraft({ draftId, deps, body: { surum: initial.surum, incelemeSurumu: initial.incelemeSurumu,
@@ -2229,13 +2232,14 @@ for (const [title, externalReview] of [
           const section = belge.bolumler.find(({ kimlik }) => kimlik === issue.bolum);
           section.bloklar[0].parcalar = [{ metin: 'Yönetici bu ifadeyi doğrulanabilir biçimde güncelledi.' }];
           workspace.onDocChange(belge);
-          const saved = await workspace.flushSave();
+          const saved = await Promise.race([workspace.flushSave(), deadline]);
           assert.equal(saved.surum, initial.surum + 1);
           // Eski sürüme verilen karar yeni içeriğe aktarılmaz; düzenleme de işareti kapatmaz.
           assert.equal(saved.sorunluIddialar[0].durum, 'acik');
           assert.equal(saved.sorunluIddialar[0].alinti, issue.alinti);
         }
       } finally {
+        clock.abort();
         readback.resolve(Response.json({ taslak: obsolete ?? await readStudioDraft({ draftId, deps }) }));
       }
       assert.equal(await decision, false);
@@ -2924,7 +2928,7 @@ test('Hazır ayardan önce kurumsal başlığa döndürülen başlık, geciken t
   });
 });
 
-test('Kaldırılıp aynı kimlikle yeniden eklenen özel bölüme eski kapsamın ataması taşınmaz; yeni karar gerekir', async (t) => {
+test('Yerinde yeniden adlandırma atamayı korur, aynı kimlikle yeniden oluşturma yönetici kararı ister', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
     const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
     const kuzey = { tur: 'proje', kimlikler: ['PRJ-KUZEY'] };
@@ -2957,6 +2961,10 @@ test('Kaldırılıp aynı kimlikle yeniden eklenen özel bölüme eski kapsamın
     await form.onChange(setSourceDecision(form.config, 'Y1', 'ata', [custom]));
     form = await select(kuzey);
     assert.equal(sourceDecision(form.config, 'Y1').karar, 'otomatik');
+    await form.onChange(renameStructureSection(form.config, custom, 'Yıllık Bütçe'));
+    form = await select(meltem);
+    assert.deepEqual(sourceDecision(form.config, 'Y1'), { karar: 'ata', bolumler: [custom] }, 'Yerinde düzenlenen bölümün hedefi korunur.');
+    form = await select(kuzey);
     await form.onChange(removeCustomStructureSection(form.config, custom));
     form = studio.get('onGenerate');
     await form.onChange(addCustomStructureSection(form.config).config);
@@ -2966,6 +2974,123 @@ test('Kaldırılıp aynı kimlikle yeniden eklenen özel bölüme eski kapsamın
     const decision = sourceDecision(form.config, 'Y1');
     assert.equal(decision.karar, 'ata');
     assert.deepEqual(decision.bolumler, [], 'yeniden oluşturulan bölüm eski atamanın hedefi sayılmaz');
+  });
+});
+
+test('Akıllı kip yalnız seçili kapsamın belge ve ek bilgi atamalarını kaldırır', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const studio = studioClient(t, 'akilli-kip-kapsami', async (url) => Response.json(url.endsWith('/options') ? options : { taslaklar: [] }));
+    await setImmediate();
+    const switchScope = async (project) => {
+      const form = studio.get('onGenerate');
+      await form.onChange({ ...form.config, istek: { ...form.config.istek, kapsam: { tur: 'proje', kimlikler: [project] } } });
+      return studio.get('onGenerate');
+    };
+    let form = await switchScope('PRJ-KUZEY');
+    selectSourceSession(form, ['Y1', 'Y2']);
+    form = studio.get('onGenerate');
+    form.onSourcesChange({ ...form.sources, ekBilgi: 'Yerleşimi ayrı izlenen not.' }, { edited: true, noteEdited: true });
+    form = studio.get('onGenerate');
+    await form.onChange(setSourceDecision(setSourceDecision(setSourceDecision(form.config,
+      'Y1', 'ata', ['faaliyetler']), 'Y0', 'ata', ['riskler']), 'Y2', 'haric'));
+    form = await switchScope('PRJ-MELTEM');
+    await form.onChange(setStructureMode(form.config, 'akilli'));
+    form = studio.get('onGenerate');
+    assert.equal(sourceDecision(form.config, 'Y1').karar, 'otomatik');
+    assert.equal(sourceDecision(form.config, 'Y0').karar, 'otomatik');
+    assert.equal(sourceDecision(form.config, 'Y2').karar, 'haric');
+    form = await switchScope('PRJ-KUZEY');
+    assert.deepEqual(sourceDecision(form.config, 'Y1'), { karar: 'ata', bolumler: ['faaliyetler'] });
+    assert.deepEqual(sourceDecision(form.config, 'Y0'), { karar: 'ata', bolumler: ['riskler'] });
+    assert.equal(sourceDecision(form.config, 'Y2').karar, 'haric');
+    form = await switchScope('PRJ-MELTEM');
+    assert.equal(sourceDecision(form.config, 'Y1').karar, 'otomatik');
+    assert.equal(sourceDecision(form.config, 'Y0').karar, 'otomatik');
+  });
+});
+
+test('Kaynak yüzünden açılamayan kayıtlı taslak, açık yönetici onayına kadar yeni üretimi engeller', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    let unavailable = false;
+    let starts = 0;
+    const studio = studioClient(t, 'gecersiz-yerlesim-taslagi', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.includes('/sources/')) return sourceSessionResponse();
+      if (url.endsWith('/drafts') && init.method === 'POST') {
+        starts += 1;
+        return failureResponse('STUDIO_MODEL_UNAVAILABLE', 503);
+      }
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: unavailable ? [] : [{ kimlik: initial.kimlik }] });
+      return unavailable ? failureResponse('STUDIO_DRAFT_INVALIDATED', 409, { neden: 'kaynak' }) : Response.json({ taslak: initial });
+    });
+    await setImmediate();
+    studio.select('yapilandir');
+    selectSourceSession(studio.get('onGenerate'), ['Y1']);
+    unavailable = true;
+    studio.remount();
+    await setImmediate();
+    const form = studio.get('onGenerate');
+    assert.equal(form.placementScopePending, true);
+    await form.onGenerate();
+    assert.equal(starts, 0);
+    const confirm = studio.find((node) => node.type === 'button' && node.props.children === 'Kayıtlı kararlar olmadan yeni rapor');
+    assert.ok(confirm);
+    confirm.props.onClick();
+    selectSourceSession(studio.get('onGenerate'), ['Y1']);
+    await studio.get('onGenerate').onGenerate();
+    assert.equal(starts, 1);
+  });
+});
+
+test('Yetki değişikliği önbellekteki seçenekleri kaldırır, geçici hata formu korur', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    let failure;
+    const studio = studioClient(t, 'kapsam-secenek-yetkisi', async (url) => {
+      if (url.endsWith('/options')) return failure ? failureResponse(failure, failure === 'AUTHORIZATION_CHANGED' ? 409 : 503) : Response.json(options);
+      return Response.json({ taslaklar: [] });
+    });
+    await setImmediate();
+    failure = 'DATABASE_UNAVAILABLE';
+    studio.get('onReloadStructure').onReloadStructure();
+    studio.stage();
+    await setImmediate();
+    assert.deepEqual(studio.get('onGenerate').options.kapsam, options.kapsam);
+    failure = 'AUTHORIZATION_CHANGED';
+    studio.get('onReloadStructure').onReloadStructure();
+    studio.stage();
+    await setImmediate();
+    assert.equal(studio.find((node) => node.type === StudioConfigure), null);
+  });
+});
+
+test('Oturumu doğrulanamayan eski dışlama görünür kalır ve stil başlıkları olmadan kaldırılabilir', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = { ...await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } }), yapiBasliklari: null };
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const taslak = { ...initial, yapilandirma: setSourceDecision(initial.yapilandirma, 'Y1', 'haric') };
+    const studio = studioClient(t, 'dogrulanamayan-esleme', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      return Response.json({ taslak });
+    });
+    await setImmediate();
+    studio.select('yapilandir');
+    const form = studio.get('onGenerate');
+    assert.equal(form.placementSession, null);
+    assert.equal(sourceDecision(form.config, 'Y1').karar, 'haric');
+    const component = mountComponent(StudioConfigure, form);
+    try {
+      const button = findElement(component.output, (node) => node.type === 'button' && node.props.children === 'Yerleşimden kaldır');
+      assert.ok(button);
+      await button.props.onClick();
+      assert.equal(sourceDecision(studio.get('onGenerate').config, 'Y1').karar, 'otomatik');
+    } finally {
+      component.unmount();
+    }
   });
 });
 

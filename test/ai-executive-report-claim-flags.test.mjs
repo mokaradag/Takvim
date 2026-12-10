@@ -229,6 +229,24 @@ test('Geçersiz kanıt listesi ile pakette bulunmayan kanıt farklı açıklanı
   assert.match(reportClaimIssueText(flagged[2]), /kanıt paketinde olmayan/u);
 });
 
+test('Tek blokta tekrarlanan alıntıda bölüm izni uygulanır ve geç ret işaret dizisini boş bırakır', async () => {
+  const { validateReportStructure } = await import('../src/domain/ai/report/reportStructure.js');
+  const { pkg } = setup();
+  const yapi = validateReportStructure({ kip: 'ozel', kaynak_esleme: [{ kaynak: 'Y0', karar: 'ata', bolumler: ['faaliyetler'] }] });
+  const writerPlan = planModule.buildReportSectionPlan(pkg, style, { yapi, kaynakKimlikleri: ['Y0'] });
+  const sourcePackage = sourcesContract.buildReportSourcePackage({ note: 'Saha izni henüz verilmedi.' });
+  const draft = draftObject(writerPlan);
+  const paragraph = draft.bolumler.find(({ kimlik }) => kimlik === 'riskler').paragraflar[0];
+  paragraph.metin = 'Saha izni bekleniyor. Saha izni sonraki toplantıda ele alınacak.';
+  draft.iddialar.push({ ...draft.iddialar[0], sinif: 'gecersiz' });
+  const context = { plan: writerPlan, evidencePackage: pkg, sourcePackage };
+  assert.equal(parseFlagged(JSON.stringify(draft), context).flagged.length, 1);
+  draft.iddialar.push({ bolum: 'olmayan_bolum', paragraf: 1, alinti: 'Saha izni', sinif: 'desteklenen_yorum', kanitlar: ['B1'] });
+  const flaggedClaims = [];
+  assert.throws(() => parseReportDraft(JSON.stringify(draft), { ...context, flaggedClaims }), { reason: 'source_not_permitted_in_section' });
+  assert.deepEqual(flaggedClaims, []);
+});
+
 test('Bölüm kaynak izni kesin uygulanır, izinli gönderge yalnız aday olarak kalabilir', async () => {
   let includeReference = false;
   let recoverSection = false;
@@ -841,11 +859,12 @@ test('işaret-B12 süsleme kuralı: yalnız tek ve kesin konum işaretlenir; bel
     assert.equal(paragraphs[1].className, '', 'özdeş paragraflardan hiçbiri tahminle işaretlenmez');
     assert.equal(paragraphs[2].className, '');
     assert.equal(paragraphs[0].dataset.ersSorun, 'S2 S3 S4');
+    assert.ok(paragraphs[0].classList.contains('is-acik'), 'Açık işareti olan blok incelenmiş görünmez.');
     const targets = (id) => [...window.document.querySelectorAll(`[data-ers-sorun-hedef="${id}"]`)];
     assert.deepEqual(targets('S1'), [], 'belirsiz işaret metinde hedef almaz');
     assert.equal(targets('S2').map((node) => node.textContent).join(''), 'Birinci');
-    assert.deepEqual(targets('S3'), [paragraphs[0]], 'alıntısız ilk kayıt paragrafın kendisini hedefler');
-    assert.deepEqual(targets('S4'), [], 'aynı blokta ikinci alıntısız kayıt ayrı hedef almaz');
+    assert.deepEqual(targets('S3'), [], 'aynı blokta kararı verilmiş kayıt ayrı blok hedefi almaz');
+    assert.deepEqual(targets('S4'), [paragraphs[0]], 'açık kayıt paragrafın kendisini hedefler');
   });
 });
 

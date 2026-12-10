@@ -404,6 +404,15 @@ export function reportSourceBindingValid(binding, sicil, now) {
   return binding.belgeler.every((used) => found.session.belgeler.some((document) => document.kimlik === used.kimlik && document.ozet === used.ozet));
 }
 
+/** Yerleşim oturumu ve karar verilen belgeler, raporun içerik bağından ayrı doğrulanır. */
+export function reportSourcePlacementFailure({ sessionId, sourceIds = [], sicil, now, deps }) {
+  if (reportSourcesAvailability(deps) !== 'acik') return 'SOURCES_DISABLED';
+  const { session, missing } = findSourceSession(sessionId, sicil, now);
+  if (!session) return sessionMissing(missing).code;
+  if (sourceIds.some((id) => !session.belgeler.some(({ kimlik }) => id === kimlik))) return 'SOURCE_MAPPING_UNKNOWN';
+  return null;
+}
+
 // Oturum ya da belge kaldırıldığında ona bağlı taslaklar hemen geçersizleşir (yeniden doğrulama da aynı bağı denetler).
 setSourceRemovalHook((session, reason, documentIds) => {
   invalidateStudioSourceDrafts({ sicil: session.sicil, sessionId: session.id, documentIds: reason === 'belge_silindi' ? documentIds : null });

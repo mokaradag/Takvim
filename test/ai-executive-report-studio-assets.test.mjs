@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -112,4 +114,33 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   const assets = await loadStudioAssets();
   assert.deepEqual(assets.template, template);
   assert.ok(Object.isFrozen(assets.style));
+});
+
+test('Stil dosyasının kapatma hatasında kapsam ve model seçenekleri kalır', async (t) => {
+  const { withStudioStack } = await import('./helpers/executiveStudioHarness.mjs');
+  const { loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
+  const open = fs.open;
+  const mocked = t.mock.method(fs, 'open', async (...args) => {
+    const file = await open(...args);
+    if (String(args[0]).endsWith('bilgin_rapor_stili.yaml')) {
+      const close = file.close;
+      file.close = async () => {
+        await close.call(file);
+        throw new Error('Sentetik kapatma hatası.');
+      };
+    }
+    return file;
+  });
+  syncBuiltinESMExports();
+  try {
+    await withStudioStack({}, async ({ deps }) => {
+      const view = await loadStudioOptions({ deps });
+      assert.equal(view.yapiBasliklari, null);
+      assert.ok(view.kapsam.ekip.length > 0);
+      assert.ok(view.modeller.length > 0);
+    });
+  } finally {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
