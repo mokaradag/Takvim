@@ -234,11 +234,18 @@ async function openSources({ scenario, sources, sourceDeps }) {
   return { oturum: view.oturum, ekBilgi, belgeler: view.belgeler.map((item) => ({ kimlik: item.kimlik, ad: item.ad })) };
 }
 
+/**
+ * Word gövdesinin düz metni: belge XML ayrıştırıcıyla okunur ve her paragrafın `w:t` metinleri birleştirilir. Etiket
+ * ayıklamak için düzenli ifade kullanılmaz; metin yalnızca negatif iz ve başlık aramasında kullanılır, çizilmez.
+ */
 async function docxPlainText(buffer) {
   const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
-  const entries = readZipEntries(buffer);
-  const xml = entries.get('word/document.xml')?.toString('utf8') ?? '';
-  return xml.replace(/<w:p[ >][^]*?<\/w:p>/gu, (paragraph) => `${paragraph.replace(/<[^>]+>/gu, '')}\n`).replace(/<[^>]+>/gu, '');
+  const { all, parseDocxXml } = await import('../test/helpers/docxXml.mjs');
+  const xml = readZipEntries(buffer).get('word/document.xml')?.toString('utf8');
+  if (!xml) return '';
+  return all(parseDocxXml(xml, 'word/document.xml'), 'w:p')
+    .map((paragraph) => all(paragraph, 'w:t').map((run) => run.textContent).join(''))
+    .join('\n');
 }
 
 async function reportRun(options, mode) {

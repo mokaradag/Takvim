@@ -3245,9 +3245,12 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
       if (ayar.kapakBasligi) assert.equal(yapilandirma?.kunye?.baslik, ayar.kapakBasligi, 'Üretim isteği uzun kapak başlığını aynen taşımalı.');
       const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, tuval, { kanitGorseli: gorsel !== 'duzyazi_agirlikli' });
       if (ayar.kapakBasligi) {
+        // Belge XML ayrıştırıcıyla okunur; başlık tek bir paragrafın `w:t` metinlerinde bütün olarak aranır.
         const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
-        const xml = readZipEntries(readFileSync(hedef)).get('word/document.xml').toString('utf8');
-        assert.ok(xml.replace(/<[^>]+>/gu, '').includes(ayar.kapakBasligi), 'Uzun kapak başlığı Word kapağında bölünmeden yer almalı.');
+        const { all, parseDocxXml } = await import('../test/helpers/docxXml.mjs');
+        const belge = parseDocxXml(readZipEntries(readFileSync(hedef)).get('word/document.xml').toString('utf8'), 'word/document.xml');
+        const paragrafMetinleri = all(belge, 'w:p').map((paragraf) => all(paragraf, 'w:t').map((parca) => parca.textContent).join(''));
+        assert.ok(paragrafMetinleri.some((metin) => metin.includes(ayar.kapakBasligi)), 'Uzun kapak başlığı Word kapağında bölünmeden yer almalı.');
       }
     }
   }, { kaynaklar: Boolean(ayar.kaynak), kurumsalBasliklar: ayar.stilYok ? null : undefined });
