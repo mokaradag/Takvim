@@ -279,15 +279,18 @@ async function reportRun(options, mode) {
   const budget = KIYAS_BUTCELERI.kosu;
   const started = performance.now();
   let live = null;
+  let responseText = null;
   const respond = async (request) => {
     if (mode === 'oynat') {
       const stored = JSON.parse(readFileSync(rawPath, 'utf8'));
-      return { text: stored.text, finishReason: stored.finishReason, usage: { promptTokens: 0, completionTokens: 0 } };
+      responseText = stored.text;
+      return { text: responseText, finishReason: stored.finishReason, usage: { promptTokens: 0, completionTokens: 0 } };
     }
     const result = await runAdapter({ messages: request.messages, tools: [], toolChoice: 'none', maxOutputTokens: request.maxOutputTokens }, { ledger: ledgerFile, budget });
     live = { ...result, istenen_cikti_siniri: request.maxOutputTokens };
     const text = result.parsed?.text ?? '';
     writeFileSync(rawPath, `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null }, null, 2)}\n`);
+    responseText = text;
     if (!result.parsed || result.parsed.error) {
       const { AiError } = await import('../src/server/ai/aiErrors.js');
       const { AI_ERROR_CODES } = await import('../src/domain/ai/aiErrorCatalog.js');
@@ -350,7 +353,7 @@ async function reportRun(options, mode) {
     ayrinti: options.ayrinti ?? 'kapsamli', sure_ms: Math.round(performance.now() - started),
     istenen_cikti_siniri: live?.istenen_cikti_siniri ?? null, kopru_sure_ms: live?.sure_ms ?? null,
     bitis_nedeni: live?.parsed?.finishReason ?? null, istem_ozeti: outcome.promptDigest,
-    yanit_ozeti: existsSync(rawPath) ? sha256(JSON.parse(readFileSync(rawPath, 'utf8')).text ?? '') : null,
+    yanit_ozeti: typeof responseText === 'string' ? sha256(responseText) : null,
     ...(usage ?? {}), sonuc: outcome.failure ? 'reddedildi' : 'gecerli_taslak', neden: outcome.failure, onay: outcome.approval ?? null,
     isaretli_iddia: outcome.flags ?? null, olcum: outcome.metrics
   };

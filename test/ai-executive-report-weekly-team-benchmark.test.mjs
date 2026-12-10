@@ -143,6 +143,16 @@ test('haftalık kıyas yönetici notu üretim kurallarına ve 900 karakter sın�
   assert.deepEqual(documentTextProblems(documents, L), ['Y0: uzunluk']);
 });
 
+test('sentetik Word ve Excel metinleri XML 1.0 ile uyumlu olmalıdır', () => {
+  const documents = structuredClone(WEEKLY_TEAM_DOCUMENT_TEXTS.belgeler);
+  documents.Y1.baslik += ' \t😀';
+  assert.deepEqual(documentTextProblems(documents, L), []);
+  documents.Y1.paragraflar[0] += '\u000C';
+  documents.Y3.aciklamalar.SAHA += '\u0000';
+  documents.Y4.baslik += '\uD800';
+  assert.deepEqual(documentTextProblems(documents, L), ['Y1: XML karakteri', 'Y3: XML karakteri', 'Y4: XML karakteri']);
+});
+
 test('sentetik PDF iki sayfada Türkçe ve ek düzlem karakterlerini eksiksiz çıkarır', async () => {
   const title = 'Durum 😀 özeti';
   const last = 'İkinci sayfa 𠀀 güvenlik özeti';
@@ -365,7 +375,10 @@ test('iki canlı kipte de ilk köprü çağrısı sürerken ikinci süreç aynı
         assert.equal(run.status, 0, run.stderr);
         const measured = read(recordDir, output);
         for (const [key, value] of Object.entries(identity)) assert.equal(measured[key], value);
-        if (otherMode === 'oynat') assert.deepEqual(measured.olcum, live.olcum);
+        if (otherMode === 'oynat') {
+          assert.deepEqual(measured.olcum, live.olcum);
+          assert.equal(measured.yanit_ozeti, live.yanit_ozeti);
+        }
       }
       for (const [key, value] of Object.entries(identity)) assert.equal(live[key], value);
       assert.equal(live.olcum.iddia_siniflari.nesnel_olgu, 1);
@@ -373,17 +386,28 @@ test('iki canlı kipte de ilk köprü çağrısı sürerken ikinci süreç aynı
   }
 });
 
-test('yeniden oynatma geçersiz yanıtın ölçüm kaydını yazdıktan sonra hata koduyla çıkar', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haftalik-kiyas-oynatma-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, 'ham-yanit.json'), JSON.stringify({ text: 'geçersiz', finishReason: 'stop' }));
-  const run = spawnSync(process.execPath, [KIYAS_BETIGI, 'oynat', '--kayit', dir], { encoding: 'utf8', timeout: 60_000 });
-  const record = JSON.parse(fs.readFileSync(path.join(dir, 'oynat-olcumu.json'), 'utf8'));
-  assert.equal(record.sonuc, 'reddedildi');
-  assert.ok(record.neden.kod);
-  assert.equal(JSON.parse(run.stdout).neden.kod, record.neden.kod);
-  assert.equal(run.status, 1);
-});
+for (const [name, content, digest] of [
+  ['geçersiz yanıt metni', JSON.stringify({ text: 'geçersiz', finishReason: 'stop' }), createHash('sha256').update('geçersiz').digest('hex')],
+  ['yarım kalmış yanıt dosyası', '{"text":', null]
+]) {
+  test(`yeniden oynatma: ${name} reddi kaydedilir ve betik hata koduyla çıkar`, (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haftalik-kiyas-oynatma-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const raw = path.join(dir, 'ham-yanit.json');
+    fs.writeFileSync(raw, content);
+    const run = spawnSync(process.execPath, [KIYAS_BETIGI, 'oynat', '--kayit', dir], { encoding: 'utf8', timeout: 60_000 });
+    const record = JSON.parse(fs.readFileSync(path.join(dir, 'oynat-olcumu.json'), 'utf8'));
+    const log = JSON.parse(fs.readFileSync(path.join(dir, 'kosular.jsonl'), 'utf8'));
+    assert.equal(record.sonuc, 'reddedildi');
+    assert.equal(record.yanit_ozeti, digest);
+    assert.equal(log.sonuc, record.sonuc);
+    assert.ok(record.neden.ileti);
+    if (digest !== null) assert.ok(record.neden.kod);
+    assert.deepEqual(JSON.parse(run.stdout).neden, record.neden);
+    assert.equal(run.status, 1);
+    assert.equal(fs.readFileSync(raw, 'utf8'), content);
+  });
+}
 
 test('haftalık kıyas ölçücüsü iddiaları yapılandırılmış sınıflarına göre sayar', () => {
   const iddialar = ['desteklenen_yorum', 'nesnel_olgu', 'editoryal_dil', 'nesnel_olgu'].map((sinif) => ({ sinif }));

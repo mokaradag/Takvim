@@ -213,6 +213,9 @@ export const BELGE_ZORUNLU_OLGULAR = Object.freeze({
   Y4: Object.freeze(['NEGATIF_IZ_HARIC_BELGE', 'Bölge 6'])
 });
 
+// XML 1.0 dışındaki kod birimleri. Unicode kipinde vekil aralığı yalnızca eşlenmemiş birimleri eşler.
+const OFFICE_XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
+
 /** Üretilen metinleri cetvele göre denetler; sorun listesi döndürür (boş = geçerli). */
 export function documentTextProblems(documents, ledger) {
   const problems = [];
@@ -220,18 +223,20 @@ export function documentTextProblems(documents, ledger) {
   const textOf = (id) => {
     const doc = documents?.[id];
     if (!doc) return null;
-    if (id === 'Y0') return typeof doc.metin === 'string' ? doc.metin : null;
+    if (id === 'Y0') {
+      if (typeof doc.metin !== 'string') return null;
+      const note = normalizeReportSourceNote(doc.metin);
+      if (!note.ok) problems.push(`${id}: ${note.reason}`);
+      else if (Array.from(doc.metin).length > 900) problems.push(`${id}: uzunluk`);
+      return doc.metin;
+    }
     if (id === 'Y3') return doc.aciklamalar && typeof doc.toplam_aciklama === 'string' ? [...ledger.is_akislari.map((stream) => doc.aciklamalar[stream.kod]), doc.toplam_aciklama].join('\n') : null;
     return typeof doc.baslik === 'string' && Array.isArray(doc.paragraflar) && doc.paragraflar.every((item) => typeof item === 'string') ? [doc.baslik, ...doc.paragraflar].join('\n') : null;
   };
   for (const [id, required] of Object.entries(BELGE_ZORUNLU_OLGULAR)) {
     const text = textOf(id);
     if (text == null) { problems.push(`${id}: biçim`); continue; }
-    if (id === 'Y0') {
-      const note = normalizeReportSourceNote(text);
-      if (!note.ok) problems.push(`${id}: ${note.reason}`);
-      else if (Array.from(text).length > 900) problems.push(`${id}: uzunluk`);
-    }
+    if (['Y1', 'Y3', 'Y4'].includes(id) && OFFICE_XML_ILLEGAL.test(text)) problems.push(`${id}: XML karakteri`);
     for (const fact of required) if (!text.includes(fact)) problems.push(`${id}: eksik "${fact}"`);
     if (id !== 'Y4') for (const trace of traces) if (text.includes(trace)) problems.push(`${id}: negatif iz "${trace}"`);
   }
