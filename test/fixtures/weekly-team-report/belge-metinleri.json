@@ -1,0 +1,62 @@
+{
+  "veri": "sentetik",
+  "aciklama": "Destek belgelerinin Türkçe metni; tek Haiku çağrısıyla üretildi, belirlenimci yardımcılarla DOCX/PDF/XLSX olarak basılır. XLSX sayıları cetvelden gelir.",
+  "uretim": {
+    "model": "claude-haiku-5-5",
+    "efor": "low",
+    "tarih": "2026-12-10",
+    "saglayici_api_istegi": 1,
+    "kullanim": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 3594,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 5033,
+      "thinking_tokens": 3696
+    },
+    "sure_ms": 18977,
+    "istem_ozeti": "c8833eaa38dcf74c026a74dcec438a31eb89e68cd3b3ca42149f6286debbecf2",
+    "yanit_ozeti": "39dc01b4df6bebe2c026900610e60dfba209b23b354ef1e6967e8b6fd49c2605"
+  },
+  "belgeler": {
+    "Y0": {
+      "metin": "Yedek donanım tedariki gecikmiştir ve bu nedenle yedek donanım için ek bütçe talebi hazırlanmış olup üst yönetime iletilecektir. Canlı geçişin 30 Kasım’a kaydırılması tartışılmaktadır ve bu konudaki karar 13 Kasım’da verilecektir."
+    },
+    "Y1": {
+      "baslik": "6 Kasım 2026 Haftalık Ekip Toplantı Notu",
+      "paragraflar": [
+        "Toplantı, 6 Kasım 2026 tarihinde Dijital Dönüşüm Ekibi’nin haftalık olağan oturumu olarak gerçekleştirilmiştir. Ekip 11 kişiden oluşmakta olup gündemde kurulum ve geçiş çalışmalarının güncel durumu ele alınmıştır.",
+        "Bölge 1 kurulum kabul testleri 48 cihaz üzerinde başarıyla tamamlanmıştır.",
+        "Yedek donanım tedarikçisi teslimatı iki hafta ertelemiştir; Bölge 3 kurulumu bu teslimata bağlıdır.",
+        "Karar: canlı geçiş penceresi 23 Kasım 22.00–06.00 olarak belirlenmiştir.",
+        "Eylem: Bölge 2 kurulum kabul testleri 14 Kasım hedefiyle yürütülecektir.",
+        "Eylem: kullanıcı erişim matrisinin aktarımı 10 Kasım’a kadar tamamlanacaktır."
+      ]
+    },
+    "Y2": {
+      "baslik": "Güvenlik Uyum Durum Özeti",
+      "paragraflar": [
+        "Sızma testinde bulunan 12 kritik bulgunun tamamı kapatılmıştır.",
+        "Uç nokta güvenliği lisansı yenilenmemiştir. Satın alma onayı beklenmekte olup mevcut lisans 15 Kasım’da sona ermektedir.",
+        "Çok faktörlü kimlik doğrulama kapsamı yüzde 62’ye ulaşmıştır.",
+        "Uç nokta güvenliği lisansına ilişkin satın alma onay süreci, lisansın sona ermesinden önce tamamlanacak şekilde takip edilmelidir."
+      ]
+    },
+    "Y3": {
+      "aciklamalar": {
+        "SAHA": "Bölge 1 kabulü tamamlandı; Bölge 3 kurulumu yedek donanım teslimatına bağlı ilerliyor.",
+        "VERI": "Müşteri verisi göç provası 1,2 milyon kayıtla hatasız tamamlandı.",
+        "GUVEN": "Sızma testinde bulunan kritik bulguların tamamı kapatıldı.",
+        "DESTEK": "Açık bilet sayısı 180’den 95’e indi."
+      },
+      "toplam_aciklama": "Tüm iş akışlarında ilerleme kaydedildi; veri göç provası ile destek bilet sayısındaki iyileşme öne çıktı."
+    },
+    "Y4": {
+      "baslik": "Eski Taslak (Kullanılmayacak)",
+      "paragraflar": [
+        "Bu taslak artık kullanılmayacaktır ve güncel durumu yansıtmamaktadır. Taslakta Bölge 6 kurulumunun tamamlandığı yazmaktadır, ancak bu bilgi güncel değildir. Belge kimliği olarak NEGATIF_IZ_HARIC_BELGE",
+        "Taslakta canlı geçişin 2 Kasım’da yapıldığı yazmaktadır; bu bilgi de güncel değildir ve dikkate alınmamalıdır.",
+        "Güncel durum için ilgili haftalık toplantı notları ve ölçüm çizelgesi esas alınmalıdır."
+      ]
+    }
+  }
+}

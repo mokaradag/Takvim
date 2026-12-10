@@ -1072,3 +1072,92 @@ li > .ers-claim-flag::before { left: -30px; }
   .ers-root *, .ers-modal, .ers-modal * { animation: none !important; transition: none !important; }
 }
 body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motion .ers-modal *, body.reduce-motion .ers-issue-card { animation: none !important; transition: none !important; }
+
+/* ── 4I-E3A sunum kartı ve rapor planı ─────────────────────
+   Bileşen durumları yalnızca renge dayanmaz: her satırda metin etiketi (Dahil, Veriye bağlı, Bu sunumda yok) bulunur;
+   şematik sayfa çizimi süstür ve ekran okuyucudan gizlidir. */
+.ers-presentation, .ers-plan { container-type: inline-size; }
+.ers-plan { padding-bottom: 18px; }
+.ers-option-meta {
+  margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--ers-line);
+  font-size: 11.5px; font-weight: 650; color: var(--ers-accent-ink); font-variant-numeric: tabular-nums;
+}
+.ers-option-cards + .ers-hint { margin: 0; }
+.ers-anatomy { display: flex; gap: 5px; margin-bottom: 8px; }
+.ers-anatomy-page {
+  display: flex; flex-direction: column; gap: 3px; width: 40px; height: 52px; padding: 5px;
+  border: 1px solid var(--ers-paper-line); border-radius: 4px; background: var(--ers-paper); box-shadow: var(--shadow-sm);
+}
+.ers-anatomy i { display: block; flex: none; height: 3px; border-radius: 2px; background: var(--ers-paper-line); }
+.ers-anatomy i.is-heading { width: 62%; background: var(--ers-heading); }
+.ers-anatomy i.is-short { width: 68%; }
+.ers-anatomy-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.ers-anatomy-cards i { height: 6px; border-radius: 1.5px; background: var(--ers-accent-line); }
+.ers-anatomy-chart { display: flex; align-items: flex-end; gap: 2px; height: 9px; }
+.ers-anatomy-chart i { width: 5px; border-radius: 1px; background: var(--ers-teal-ink); }
+.ers-anatomy-chart i:nth-child(1) { height: 9px; }
+.ers-anatomy-chart i:nth-child(2) { height: 5px; }
+.ers-anatomy-chart i:nth-child(3) { height: 7px; background: var(--ers-orange-ink); }
+.ers-anatomy-table { display: grid; gap: 1.5px; padding: 1.5px; border: 1px solid var(--ers-paper-line); border-radius: 1.5px; }
+.ers-anatomy-table i { height: 2px; }
+.ers-anatomy-page.is-appendix { border-style: dashed; }
+.ers-components { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ers-component {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 3px 10px; align-items: start;
+  padding: 10px 12px; border: 1px solid var(--ers-line); border-radius: var(--ers-radius-sm); background: var(--ers-surface);
+}
+.ers-component-mark {
+  grid-row: span 2; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--ers-accent-soft); color: var(--ers-accent-ink);
+}
+.ers-component.is-dahil .ers-component-mark { background: color-mix(in oklab, var(--ers-success) 14%, transparent); color: var(--ers-success); }
+.ers-component.is-yok { background: var(--ers-surface-2); border-style: dashed; }
+.ers-component.is-yok .ers-component-mark { background: transparent; color: var(--ers-dim); box-shadow: inset 0 0 0 1px var(--ers-line); }
+.ers-component-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; min-width: 0; }
+.ers-component-head strong { font-size: 12.8px; overflow-wrap: anywhere; }
+.ers-component-state { font-size: 11px; font-weight: 700; color: var(--ers-accent-ink); }
+.ers-component.is-dahil .ers-component-state { color: var(--ers-success); }
+.ers-component.is-yok .ers-component-state, .ers-component.is-yok strong { color: var(--ers-muted); }
+.ers-component small { grid-column: 2; font-size: 12px; line-height: 1.45; color: var(--ers-muted); overflow-wrap: anywhere; }
+.ers-presentation .ers-components + .ers-toggle, .ers-presentation .ers-field + .ers-toggle { margin-bottom: 18px; }
+.ers-plan-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ers-plan-item {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: start;
+  padding: 9px 12px; border: 1px solid var(--ers-line); border-radius: var(--ers-radius-sm); background: var(--ers-surface);
+}
+.ers-plan-item.is-custom { border-color: var(--ers-accent-line); box-shadow: inset 3px 0 0 var(--ers-accent-ink); }
+.ers-plan-item.is-server { background: var(--ers-surface-2); }
+.ers-plan-item.is-kapali { background: var(--ers-surface-2); border-style: dashed; }
+.ers-plan-item.is-kapali .ers-plan-title { color: var(--ers-muted); font-weight: 600; }
+.ers-plan-index { padding-top: 1px; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ers-accent-ink); }
+.ers-plan-item.is-kapali .ers-plan-index { color: var(--ers-dim); }
+.ers-plan-body { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-width: 0; }
+.ers-plan-title { flex: 1 1 220px; min-width: 0; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.ers-plan-tags { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.ers-plan-tag {
+  display: inline-flex; align-items: center; max-width: 100%; padding: 2px 8px; border: 1px solid transparent; border-radius: 999px;
+  background: var(--ers-surface-2); color: var(--ers-muted); font-size: 11px; font-weight: 650; overflow-wrap: anywhere;
+}
+.ers-plan-tag.is-anlati { background: var(--ers-accent-soft); color: var(--ers-accent-ink); }
+.ers-plan-tag.is-dahil { background: color-mix(in oklab, var(--ers-success) 11%, transparent); color: var(--ers-success); }
+.ers-plan-tag.is-kosullu { border: 1px dashed var(--ers-accent-line); background: transparent; color: var(--ers-accent-ink); }
+.ers-plan-tag.is-kaynak { background: color-mix(in oklab, var(--ers-teal) 11%, transparent); color: var(--ers-teal-ink); }
+.ers-plan-tag.is-durum { background: color-mix(in oklab, var(--ers-warning) 11%, transparent); color: var(--ers-warning); }
+.ers-plan-item.is-server .ers-plan-tag:not(.is-dahil, .is-kosullu, .is-durum) { background: var(--ers-surface); }
+.ers-plan > .ers-hint, .ers-plan > .ers-field-error { margin: 0 0 10px; }
+@container (max-width: 420px) {
+  .ers-plan-item { grid-template-columns: 22px minmax(0, 1fr); gap: 8px; padding: 8px 10px; }
+  .ers-plan-title { flex-basis: 100%; }
+}
+@media (forced-colors: active) {
+  .ers-anatomy i, .ers-anatomy-chart i { forced-color-adjust: none; background: CanvasText; }
+  .ers-anatomy-page { forced-color-adjust: none; background: Canvas; border-color: CanvasText; }
+  .ers-component, .ers-plan-item, .ers-plan-tag { border-color: CanvasText; }
+  .ers-presentation .ers-option-card.is-active { border-color: Highlight; outline: 1px solid Highlight; }
+  .ers-presentation .ers-option-card:has(input:focus-visible) { outline: 2px solid Highlight; outline-offset: 3px; }
+}
+/* Dar kartta (ör. 320 piksel) alan başlığı ile ipucu alt alta dizilir; uzun Türkçe etiket üç satıra bölünmez. */
+@container (max-width: 420px) {
+  .ers-presentation .ers-field-head { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .ers-presentation .ers-field-hint { text-align: left; }
+}

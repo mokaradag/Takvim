@@ -1809,7 +1809,9 @@ export async function darRaporStudyosuYapilandirmasi(page, { url }) {
     await page.getByText('Özel dönem', { exact: true }).first().click();
     await page.getByLabel('Raporlama dönemi bitişi').focus();
     const gelismis = page.getByRole('button', { name: /^Gelişmiş seçenekler/ });
-    for (let adim = 0; adim < 12 && !(await gelismis.evaluate((el) => el === document.activeElement)); adim++) {
+    // 4I-E3A: "Sunum ve kapak" kartı (görsel sunum, ekler, kapak, başlık ve alt başlık) gelişmiş panelden ana
+    // sütuna taşındığı için düğmeye giden Tab yolu bilinçli olarak uzadı; döngü sınırı yalnız bu denetimleri kapsar.
+    for (let adim = 0; adim < 24 && !(await gelismis.evaluate((el) => el === document.activeElement)); adim++) {
       await page.keyboard.press('Tab');
     }
     assert.ok(await gelismis.evaluate((el) => el === document.activeElement), 'Gelişmiş seçeneklere Tab ile ulaşılabilmeli.');
@@ -2019,7 +2021,7 @@ async function olusturVeBekle(page, sema) {
 }
 
 /** Her bölümü inceler, beyanı işaretler, onaylar ve Word belgesini depo dışındaki kanıt dizinine indirir. */
-async function inceleOnaylaIndir(page, cikti, ad, basliklar) {
+async function inceleOnaylaIndir(page, cikti, ad, basliklar, { kanitGorseli = true } = {}) {
   await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
   const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
   await ilerleme.waitFor();
@@ -2045,7 +2047,10 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar) {
   const wordBasliklari = paragraflar.filter((p) => attr(child(child(p, 'w:pPr'), 'w:pStyle')) === 'Heading1').map(metin);
   assert.deepEqual(wordBasliklari, basliklar, 'Word anlatı başlıkları tuvaldeki başlık ve sırayı korumalı.');
   const kanitTablosu = all(belge, 'w:tbl').some((tablo) => attr(child(child(tablo, 'w:tblPr'), 'w:tblStyle')) === 'BilginTablo');
-  assert.ok((all(belge, 'c:chart').length > 0 && paket.has('word/charts/chart1.xml')) || kanitTablosu, 'Word sunucuya ait kanıt grafiğini veya tablosunu korumalı.');
+  const kanitGorseliVar = (all(belge, 'c:chart').length > 0 && paket.has('word/charts/chart1.xml')) || kanitTablosu;
+  // 4I-E3A: anlatı odaklı sunumda sunucu görseli hiç oluşturulmaz; diğer sunumlarda en az biri korunur.
+  if (kanitGorseli) assert.ok(kanitGorseliVar, 'Word sunucuya ait kanıt grafiğini veya tablosunu korumalı.');
+  else assert.equal(kanitGorseliVar, false, 'Anlatı odaklı sunumda Word belgesinde kanıt grafiği ya da tablosu olmamalı.');
   return hedef;
 }
 
@@ -3074,4 +3079,176 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     }
     assert.match(xml, /yeni teslim tarihinin henüz kesinleşmediğini/u, 'Yöneticinin düzeltmesi belgede yer almalı.');
   }, { agGecidi: await isaretliIddiaAgGecidi(), ilkKorumaYanitsiz });
+}
+
+
+// ── 4I-E3A sunum kartı ve rapor planı: gerçek Stüdyo hizmetiyle uçtan uca ───────────────────────────────────
+
+const sunumKarti = (page) => page.getByRole('region', { name: 'Sunum ve kapak' });
+const raporPlani = (page) => page.getByRole('region', { name: 'Rapor planı' });
+const SUNUM_ETIKETLERI = Object.freeze({ duzyazi_agirlikli: 'Anlatı odaklı', temel: 'Dengeli', ayrintili: 'Veri zengin' });
+const AYRINTI_ETIKETLERI = Object.freeze({ kisa: 'Yönetici Özeti', standart: 'Standart', kapsamli: 'Kapsamlı' });
+
+/** Seçili sunum ve ayrıntıda bileşen durumlarının beklenen metni (uygulamadan bağımsız, sözleşmeden yazılmış). */
+function beklenenBilesenDurumlari(gorsel, ayrinti, ekler = true) {
+  if (gorsel === 'duzyazi_agirlikli') return ['Bu sunumda yok', 'Bu sunumda yok', 'Bu sunumda yok', 'Bu sunumda yok', 'Dahil'];
+  const ek = ekler && (gorsel === 'ayrintili' || ayrinti === 'kapsamli') ? 'Veriye bağlı' : 'Bu sunumda yok';
+  return ['Veriye bağlı', 'Veriye bağlı', 'Veriye bağlı', ek, 'Dahil'];
+}
+
+/** Bir bölgenin tamamının görüntüsü (çalışma alanı kendi içinde kaydığı için görünüm geçici olarak uzatılır). */
+async function bolgeGoruntusu(page, bolge, cikti, ad) {
+  if (!cikti) return;
+  const onceki = page.viewportSize();
+  const yukseklik = await bolge.evaluate((el) => Math.ceil(el.getBoundingClientRect().height));
+  await page.setViewportSize({ width: onceki.width, height: Math.min(8000, Math.max(onceki.height, yukseklik + 240)) });
+  try {
+    await bolge.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await kareyiBekle(page);
+    const kutu = await bolge.boundingBox();
+    assert.ok(kutu, `${ad}: bölge görüntü için görünür olmalı.`);
+    await page.screenshot({ path: `${cikti}/${ad}.png`, clip: { x: Math.max(0, kutu.x - 8), y: Math.max(0, kutu.y - 8), width: Math.min(onceki.width, kutu.width + 16), height: kutu.height + 16 } });
+  } finally {
+    await page.setViewportSize(onceki);
+  }
+}
+
+/** Bölge ve çalışma alanı yatay taşmaz; bölgedeki görünür öğeler bölge sınırını aşmaz. */
+async function bolgeSigiyor(page, bolge, ad) {
+  assert.equal(await calismaAlaniTasmasi(page), 0, `${ad}: çalışma alanı yatay kaymamalı.`);
+  const tasanlar = await bolge.evaluate((kart) => {
+    const sinir = kart.getBoundingClientRect();
+    return [...kart.querySelectorAll('input:not([type="radio"]), button, label, li, strong, small, span, div')]
+      .filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > sinir.right + 1)
+      .map((el) => `${el.localName}.${[...el.classList].join('.')} (${Math.round(el.getBoundingClientRect().right - sinir.right)} px)`);
+  });
+  assert.deepEqual(tasanlar, [], `${ad}: bölgedeki öğeler sınırı aşmamalı.`);
+  assert.ok(await bolge.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${ad}: bölge kendi içinde taşmamalı.`);
+}
+
+/** Seçeneği klavyeyle (Tab ile gruba girip ok tuşlarıyla) ya da işaretçiyle seçer; odak halkasını doğrular. */
+async function radyoSec(page, grup, etiket, { klavye = false, dokunmatik = false } = {}) {
+  const ad = new RegExp(`^${etiket}`, 'u');
+  const hedef = grup.getByRole('radio', { name: ad });
+  if (!klavye) {
+    // `has` konumlayıcısı etikete göreli çözülür; bu yüzden sayfa kökünden başlayan kısa konumlayıcı verilir.
+    const kart = grup.locator('label').filter({ has: page.getByRole('radio', { name: ad }) });
+    await (dokunmatik ? kart.tap() : kart.click());
+  } else {
+    await tabIleOdaklan(page, grup.locator('input[type="radio"]:checked'));
+    for (let adim = 0; adim < 4 && !(await hedef.isChecked()); adim++) await page.keyboard.press('ArrowRight');
+    assert.ok(await hedef.evaluate((el) => document.activeElement === el && el.matches(':focus-visible')), `${etiket}: ok tuşu sonrası odak seçili seçenekte olmalı.`);
+    const halka = await hedef.evaluate((el) => getComputedStyle(el.closest('label')).outlineStyle);
+    assert.notEqual(halka, 'none', `${etiket}: klavye odağı görünür halkayla gösterilmeli.`);
+  }
+  assert.ok(await hedef.isChecked(), `${etiket} seçilmeli.`);
+}
+
+/**
+ * S-E3A · Sunum kartı ve rapor planı. Senaryonun `sunumAyari` alanı sunum, ayrıntı, özel yapı, kaynak, klavye, zorunlu
+ * renk ve belge indirme adımlarını belirler. Bileşen durumları metinle (renk değil) ve gerçek yapılandırmadan
+ * doğrulanır; isteğe bağlı olarak rapor oluşturulur, onaylanır ve Word belgesi depo dışındaki kanıt dizinine yazılır.
+ */
+export async function raporSunumPlani(page, { url, cikti, senaryo }) {
+  const ayar = senaryo.sunumAyari ?? {};
+  const gorsel = ayar.gorsel ?? 'temel';
+  const ayrinti = ayar.ayrinti ?? 'standart';
+  const giris = { klavye: Boolean(ayar.klavye), dokunmatik: Boolean(senaryo.dokunmatik) };
+  if (ayar.zorunluRenk) await page.emulateMedia({ forcedColors: 'active' });
+  await raporStudyosuTamAkis(page, url, async () => {
+    const sunum = sunumKarti(page);
+    await sunum.waitFor();
+    if (ayar.stilYok) {
+      assert.equal(await raporPlani(page).count(), 0, 'Kurumsal stil yüklenemezse plan gösterilmemeli.');
+      await page.getByText(/Kurumsal rapor stili yüklenemediği için/u).waitFor();
+      await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI[gorsel], giris);
+      await bolgeSigiyor(page, sunum, senaryo.ad);
+      await bolgeGoruntusu(page, sunum, cikti, `${senaryo.ad}-sunum`);
+      return;
+    }
+    const plan = raporPlani(page);
+    await plan.waitFor();
+    if (ayrinti !== 'standart') {
+      await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), AYRINTI_ETIKETLERI[ayrinti], giris);
+    }
+    const sinir = { kisa: '24', standart: '45', kapsamli: '60' }[ayrinti];
+    await page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }).locator('label.is-active .ers-option-meta')
+      .filter({ hasText: `Anlatı için en çok ${sinir} görev` }).waitFor();
+    if (gorsel !== 'temel') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI[gorsel], giris);
+    if (ayar.kapak === 'acik') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }), 'Beyaz kapak', giris);
+    // Uzun kapak başlığı: kartta kırpılmadan sığmalı ve Word belgesine aynen taşınmalı.
+    if (ayar.kapakBasligi) await sunum.getByRole('textbox', { name: 'Kapak başlığı' }).fill(ayar.kapakBasligi);
+    const durumlar = sunum.locator('.ers-component-state');
+    assert.deepEqual(await durumlar.allTextContents(), beklenenBilesenDurumlari(gorsel, ayrinti), `${senaryo.ad}: bileşen durumları`);
+    assert.ok(await sunum.locator('.ers-anatomy').evaluateAll((items) => items.every((el) => el.getAttribute('aria-hidden') === 'true')),
+      'Şematik sayfa çizimi ekran okuyucudan gizlenmeli.');
+    const ozet = page.locator('dt').filter({ hasText: /^Sunum$/u }).locator('xpath=following-sibling::dd[1]');
+    await ozet.filter({ hasText: SUNUM_ETIKETLERI[gorsel] }).waitFor();
+
+    if (ayar.ozelYapi) {
+      const kart = yapiKarti(page);
+      await kipSec(page, 'Özelleştirilmiş');
+      await kart.getByRole('button', { name: 'Özel bölüm ekle' }).click();
+      await kart.getByRole('textbox', { name: /^Özel bölüm başlığı/u }).fill(ayar.ozelBaslik);
+      await kart.getByRole('textbox', { name: /Bölümün amacı/u }).fill('Dönem içindeki tedarik kararlarını ve bekleyen onayları özetle.');
+      if (ayar.kaynak) {
+        await page.getByRole('region', { name: /^Ek kaynaklar/u }).locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-chromium.pdf'));
+        await kart.getByRole('combobox', { name: /^sentetik-rapor-chromium\.pdf.* yerleşimi$/u }).selectOption('ata');
+        await kart.getByRole('group', { name: /^sentetik-rapor-chromium\.pdf.* için bölümler$/u }).getByRole('button', { name: ayar.ozelBaslik }).click();
+      }
+      const ozelSatir = plan.locator('.ers-plan-item.is-custom');
+      await ozelSatir.locator('.ers-plan-title').filter({ hasText: ayar.ozelBaslik }).waitFor();
+      await ozelSatir.getByText('Özel bölüm', { exact: true }).waitFor();
+      if (ayar.kaynak) await ozelSatir.getByText('1 kaynak atandı', { exact: true }).waitFor();
+    }
+    if (ayar.riskleriKapat) {
+      await page.getByRole('button', { name: /^Gelişmiş seçenekler/u }).click();
+      await page.locator('#ers-advanced-panel').getByRole('switch', { name: /^Riskler/u }).click();
+      const kapali = plan.locator('.ers-plan-item.is-kapali').filter({ hasText: /^–Riskler/u });
+      await kapali.getByText('Kapalı', { exact: true }).waitFor();
+      await page.getByRole('button', { name: /^Gelişmiş seçenekler/u }).click();
+    }
+
+    const satirlar = plan.locator('.ers-plan-item');
+    const basliklar = await satirlar.locator('.ers-plan-title').allTextContents();
+    assert.deepEqual(basliklar.slice(-2), ['Kaynak ve Yöntem Notu', 'Ekler'], 'Sunucu bölümleri planın sonunda yer almalı.');
+    const ilk = await satirlar.first().textContent();
+    if (gorsel === 'duzyazi_agirlikli') assert.doesNotMatch(ilk, /Kartlar/u, 'Anlatı odaklı sunumda kart planlanmamalı.');
+    else assert.match(ilk, /Kartlar \(veriye bağlı\)/u, 'Veriye bağlı kart ekran okuyucuya metinle bildirilmeli.');
+    const ekSatiri = await satirlar.last().textContent();
+    const ekBeklenen = beklenenBilesenDurumlari(gorsel, ayrinti)[3];
+    assert.match(ekSatiri, ekBeklenen === 'Bu sunumda yok' ? /Bu sunumda yok/u : /Ek A \(veriye bağlı\)/u, `${senaryo.ad}: Ekler satırı`);
+
+    if (ayar.klavye) {
+      const ekler = sunum.getByRole('switch', { name: 'Ekler' });
+      if (!(await ekler.isDisabled())) {
+        await tabIleOdaklan(page, ekler);
+        await page.keyboard.press('Space');
+        assert.equal(await ekler.getAttribute('aria-checked'), 'false');
+        await satirlar.last().getByText('Bu sunumda yok', { exact: true }).waitFor();
+        await page.keyboard.press('Space');
+        assert.equal(await ekler.getAttribute('aria-checked'), 'true');
+      }
+    }
+    await bolgeSigiyor(page, sunum, `${senaryo.ad} sunum`);
+    await bolgeSigiyor(page, plan, `${senaryo.ad} plan`);
+    await bolgeGoruntusu(page, sunum, cikti, `${senaryo.ad}-sunum`);
+    await bolgeGoruntusu(page, plan, cikti, `${senaryo.ad}-plan`);
+    if (ayar.belge) {
+      const [istek, tuval] = await Promise.all([page.waitForRequest(uretimIstegiMi), olusturVeBekle(page)]);
+      const yapilandirma = istek.postDataJSON()?.yapilandirma;
+      assert.equal(yapilandirma?.sunum?.gorseller, gorsel, 'Üretim isteği seçili sunumu taşımalı.');
+      assert.equal(yapilandirma?.istek?.ayrinti, ayrinti, 'Üretim isteği seçili ayrıntıyı taşımalı.');
+      assert.deepEqual(Object.keys(yapilandirma).sort(), ['istek', 'kunye', 'sema', 'sunum', 'yapi', 'yazim'].filter((alan) => alan in yapilandirma).sort(),
+        'Üretim isteği E3A için yeni yapılandırma alanı taşımamalı.');
+      assert.equal('bolum_sunumu' in yapilandirma || 'bilesenler' in yapilandirma, false, 'Bölüm sunum tercihleri üretime etkinleştirilmemeli.');
+      if (ayar.kapakBasligi) assert.equal(yapilandirma?.kunye?.baslik, ayar.kapakBasligi, 'Üretim isteği uzun kapak başlığını aynen taşımalı.');
+      const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, tuval, { kanitGorseli: gorsel !== 'duzyazi_agirlikli' });
+      if (ayar.kapakBasligi) {
+        const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
+        const xml = readZipEntries(readFileSync(hedef)).get('word/document.xml').toString('utf8');
+        assert.ok(xml.replace(/<[^>]+>/gu, '').includes(ayar.kapakBasligi), 'Uzun kapak başlığı Word kapağında bölünmeden yer almalı.');
+      }
+    }
+  }, { kaynaklar: Boolean(ayar.kaynak), kurumsalBasliklar: ayar.stilYok ? null : undefined });
 }

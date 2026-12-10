@@ -51,7 +51,8 @@ export const REPORT_BLOCK_OWNERS = Object.freeze(['model', 'sunucu', 'kullanici'
 
 /**
  * İçerik kaynağı → izinli blok türü ve sahipleri. 4I-E1'de anlatı bölüm başına tek zengin metin bloğudur (alt başlık
- * ve listeler bu bloğun kapalı zengin metin yapısındadır); kalan bileşenlerin ayrı blok olarak üretimi 4I-E3'tedir.
+ * ve listeler bu bloğun kapalı zengin metin yapısındadır). Bu tablo v1/v2 kapalı şemasının parçasıdır ve değişmez;
+ * 4I-E3A'nın serbest bileşen içeriği (`bilesen`) yalnızca `reportComponents.js` kural tablosundadır, üretimi 4I-E3B'dedir.
  */
 export const REPORT_BLOCK_CONTENT_RULES = Object.freeze({
   anlati: Object.freeze({ turler: Object.freeze(['paragraf']), sahipler: Object.freeze(['model', 'kullanici']) }),
@@ -75,14 +76,18 @@ export const REPORT_SECTION_ROLE_BY_ID = Object.freeze({
   ekler: 'ekler'
 });
 
-/** Bölüme bağlı sunucu bloklarının bugünkü şablondaki yeri (stil yer tutucularıyla aynı sıra). */
-const SERVER_BLOCKS_BY_ROLE = Object.freeze({
-  yonetici_degerlendirmesi: ['gosterge_kartlari'],
-  one_cikan_gelismeler: ['sekil_1'],
-  faaliyet_ilerleme: ['tablo_1'],
-  kaynak_yontem: ['kaynak_notu'],
-  ekler: ['ek_a']
+/**
+ * Bölüme bağlı sunucu bloklarının bugünkü şablondaki yeri (stil yer tutucularıyla aynı sıra). 4I-E3A bileşen
+ * sözleşmesi (`reportComponents.js`) aynı tabloyu okur; ikinci bir yerleşim kaynağı yoktur.
+ */
+export const REPORT_SERVER_BLOCKS_BY_ROLE = Object.freeze({
+  yonetici_degerlendirmesi: Object.freeze(['gosterge_kartlari']),
+  one_cikan_gelismeler: Object.freeze(['sekil_1']),
+  faaliyet_ilerleme: Object.freeze(['tablo_1']),
+  kaynak_yontem: Object.freeze(['kaynak_notu']),
+  ekler: Object.freeze(['ek_a'])
 });
+const SERVER_BLOCKS_BY_ROLE = REPORT_SERVER_BLOCKS_BY_ROLE;
 const SERVER_BLOCK_FLAG = Object.freeze({ gosterge_kartlari: 'kartlar', sekil_1: 'sekil1', tablo_1: 'tablo1', ek_a: 'ekler', kaynak_notu: null });
 /** v2: birden çok bölümde bulunabilen roller ve en çok bölüm sayısı (12 anlatı + kaynak notu + ekler). */
 const REPEATABLE_ROLES_V2 = new Set(REPORT_CUSTOM_SECTION_ROLES);

@@ -1,0 +1,273 @@
+{
+  "sema": "4i-kompozisyon-2",
+  "rapor": {
+    "taslak": "bF0WRbuONqM0kAHsZUl_0fp2",
+    "donem": {
+      "baslangic": "2026-11-02",
+      "bitis": "2026-11-08"
+    },
+    "veri_ani": "2026-11-09T08:30:00+03:00",
+    "kanit_ozeti": "92adcdab5a881e9a7e894d7334600d22018d663617e20accb4438f2eb3c939db",
+    "kaynak_ozeti": "cd81ee438ab9dcb183575748bf57a6aa28f3f35df570a990f18eb7a8f5924155",
+    "tercih_ozeti": "63a4c352bcf09ddd9dd0bb861b5c511fab1891e842ce8b9695ab39502197dc68",
+    "stil_surumu": "1.2.0",
+    "yazim_sozlesmesi": "4i-yazim-1",
+    "yapi": {
+      "surum": "rapor-yapisi-1",
+      "kip": "ozel",
+      "yaklasim": "proje",
+      "haric_kaynaklar": []
+    }
+  },
+  "bolumler": [
+    {
+      "kimlik": "yonetici_degerlendirmesi",
+      "rol": "yonetici_degerlendirmesi",
+      "baslik": "Yönetici Değerlendirmesi",
+      "sira": 1,
+      "zorunlu": true,
+      "sahip": "model",
+      "kaynaklar": [
+        "E1"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "yonetici_degerlendirmesi:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E1"
+          ]
+        },
+        {
+          "kimlik": "yonetici_degerlendirmesi:gosterge_kartlari",
+          "tur": "gosterge_karti",
+          "sira": 2,
+          "sahip": "sunucu",
+          "icerik": "gosterge_kartlari",
+          "kaynaklar": []
+        },
+        {
+          "kimlik": "yonetici_degerlendirmesi:one_cikan_tespit",
+          "tur": "vurgu_kutusu",
+          "sira": 3,
+          "sahip": "model",
+          "icerik": "one_cikan_tespit",
+          "kaynaklar": [
+            "E1"
+          ]
+        }
+      ],
+      "amac": null,
+      "kaynak_izni": [
+        "Y0"
+      ]
+    },
+    {
+      "kimlik": "one_cikan_gelismeler",
+      "rol": "one_cikan_gelismeler",
+      "baslik": "Dönemin Öne Çıkan Gelişmeleri",
+      "sira": 2,
+      "zorunlu": true,
+      "sahip": "model",
+      "kaynaklar": [
+        "E12"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "one_cikan_gelismeler:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E12"
+          ]
+        }
+      ],
+      "amac": null,
+      "kaynak_izni": [
+        "Y0"
+      ]
+    },
+    {
+      "kimlik": "faaliyetler",
+      "rol": "faaliyet_ilerleme",
+      "baslik": "Proje Faaliyetleri ve İlerleme",
+      "sira": 3,
+      "zorunlu": true,
+      "sahip": "model",
+      "kaynaklar": [
+        "E1"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "faaliyetler:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E1"
+          ]
+        },
+        {
+          "kimlik": "faaliyetler:tablo_1",
+          "tur": "tablo",
+          "sira": 2,
+          "sahip": "sunucu",
+          "icerik": "tablo_1",
+          "kaynaklar": []
+        }
+      ],
+      "amac": null,
+      "kaynak_izni": [
+        "Y0"
+      ]
+    },
+    {
+      "kimlik": "oncelikler",
+      "rol": "oncelikler",
+      "baslik": "Önümüzdeki Dönem Öncelikleri",
+      "sira": 4,
+      "zorunlu": false,
+      "sahip": "model",
+      "kaynaklar": [
+        "E5"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "oncelikler:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E5"
+          ]
+        }
+      ],
+      "amac": null,
+      "kaynak_izni": [
+        "Y0"
+      ]
+    },
+    {
+      "kimlik": "ozel_1",
+      "rol": "ozel",
+      "baslik": "Tedarik ve Lisanslar",
+      "sira": 5,
+      "zorunlu": true,
+      "sahip": "model",
+      "kaynaklar": [
+        "E1"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "ozel_1:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E1"
+          ]
+        }
+      ],
+      "amac": "Bekleyen kararlar",
+      "kaynak_izni": [
+        "Y0",
+        "Y1"
+      ]
+    },
+    {
+      "kimlik": "genel_sonuc",
+      "rol": "genel_sonuc",
+      "baslik": "Genel Sonuç ve Değerlendirme",
+      "sira": 6,
+      "zorunlu": true,
+      "sahip": "model",
+      "kaynaklar": [
+        "E1"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "genel_sonuc:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E1"
+          ]
+        }
+      ],
+      "amac": null,
+      "kaynak_izni": [
+        "Y0"
+      ]
+    },
+    {
+      "kimlik": "kaynak_ve_yontem",
+      "rol": "kaynak_yontem",
+      "baslik": null,
+      "sira": 7,
+      "zorunlu": true,
+      "sahip": "sunucu",
+      "kaynaklar": [],
+      "bloklar": [
+        {
+          "kimlik": "kaynak_ve_yontem:kaynak_notu",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "sunucu",
+          "icerik": "kaynak_notu",
+          "kaynaklar": []
+        }
+      ],
+      "amac": null,
+      "kaynak_izni": null
+    },
+    {
+      "kimlik": "ekler",
+      "rol": "ekler",
+      "baslik": "Ekler",
+      "sira": 8,
+      "zorunlu": false,
+      "sahip": "sunucu",
+      "kaynaklar": [],
+      "bloklar": [
+        {
+          "kimlik": "ekler:ek_a",
+          "tur": "tablo",
+          "sira": 1,
+          "sahip": "sunucu",
+          "icerik": "ek_a",
+          "kaynaklar": []
+        }
+      ],
+      "amac": null,
+      "kaynak_izni": null
+    }
+  ],
+  "ek_kaynaklar": {
+    "sema": "4i-ek-kaynak-1",
+    "kaynaklar": [
+      {
+        "kimlik": "Y0",
+        "tur": "yonetici_notu",
+        "dosya_turu": null,
+        "ad": "Yönetici ek bilgisi"
+      },
+      {
+        "kimlik": "Y1",
+        "tur": "belge",
+        "dosya_turu": "docx",
+        "ad": "sentetik-rapor-libreoffice.docx"
+      }
+    ],
+    "parca_sayisi": 5
+  }
+}

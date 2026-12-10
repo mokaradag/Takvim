@@ -280,6 +280,39 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
   ];
 }
 
+/**
+ * 4I-E3A: sunucunun belgeye koyduğu bileşenler ve seçili sunumda rapora girip girmeyecekleri. Durumlar yalnızca
+ * yapılandırmadan türetilir: `dahil` her raporda, `kosullu` verinin varlığına bağlı (sunucu veri yoksa bileşeni
+ * hiç oluşturmaz, sıfır göstermez), `yok` bu sunumda yer almaz. Sayı ya da içerik önizlemesi üretilmez.
+ */
+export const STUDIO_PRESENTATION_COMPONENTS = Object.freeze([
+  Object.freeze({ kimlik: 'gosterge_kartlari', etiket: 'Gösterge kartları', kisa: 'Kartlar' }),
+  Object.freeze({ kimlik: 'sekil_1', etiket: 'Şekil 1 · Termin grafiği', kisa: 'Şekil 1' }),
+  Object.freeze({ kimlik: 'tablo_1', etiket: 'Tablo 1 · Proje tablosu', kisa: 'Tablo 1' }),
+  Object.freeze({ kimlik: 'ek_a', etiket: 'Ek A · Görev tablosu', kisa: 'Ek A' }),
+  Object.freeze({ kimlik: 'kaynak_notu', etiket: 'Kaynak ve yöntem notu', kisa: 'Kaynak notu' })
+]);
+
+const VISUALS_OFF = 'Anlatı odaklı sunumda yer almaz.';
+
+export function studioPresentationComponents(config) {
+  const visuals = config?.sunum?.gorseller ?? 'temel';
+  const ayrinti = config?.istek?.ayrinti ?? 'standart';
+  const on = visuals !== 'duzyazi_agirlikli';
+  const appendix = !reportAppendixAvailable(visuals, ayrinti)
+    ? { durum: 'yok', aciklama: on ? 'Veri zengin sunum ya da Kapsamlı ayrıntı gerekir.' : VISUALS_OFF }
+    : config?.sunum?.ekler === false ? { durum: 'yok', aciklama: 'Ekler kapatıldı.' }
+      : { durum: 'kosullu', aciklama: 'Kanıt paketinde ek tabloya uygun görev varsa.' };
+  const states = {
+    gosterge_kartlari: on ? { durum: 'kosullu', aciklama: 'Değeri olan ölçüler için; değeri olmayan kart oluşturulmaz.' } : { durum: 'yok', aciklama: VISUALS_OFF },
+    sekil_1: on ? { durum: 'kosullu', aciklama: 'Açık görevlerin termin dağılımı en az iki grupta veri taşırsa.' } : { durum: 'yok', aciklama: VISUALS_OFF },
+    tablo_1: on ? { durum: 'kosullu', aciklama: 'En az iki projede dönemde tamamlanan görev varsa.' } : { durum: 'yok', aciklama: VISUALS_OFF },
+    ek_a: appendix,
+    kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; veri anı, kapsam ve kaynakları açıklar.' }
+  };
+  return STUDIO_PRESENTATION_COMPONENTS.map((component) => Object.freeze({ ...component, ...states[component.kimlik] }));
+}
+
 /** Kalan süreyi "42 dk" ya da "1 dk 05 sn" biçiminde verir. */
 export function formatRemaining(ms) {
   if (!Number.isFinite(ms) || ms <= 0) return 'süre doldu';

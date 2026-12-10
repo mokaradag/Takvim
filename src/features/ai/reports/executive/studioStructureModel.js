@@ -15,8 +15,9 @@ import {
   resolveSectionMappingConflict,
   sectionMappingConflicts
 } from '../../../../domain/ai/report/reportStructure.js';
+import { REPORT_SECTION_ROLE_BY_ID, REPORT_SERVER_BLOCKS_BY_ROLE } from '../../../../domain/ai/report/reportComposition.js';
 import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
-import { studioSourceRequest, studioSourcesPending } from './studioModel.js';
+import { studioPresentationComponents, studioSourceRequest, studioSourcesPending } from './studioModel.js';
 
 /**
  * Bilgin Aşama 4I-E2 — Stüdyo rapor yapısı düzenleyicisinin saf durum işlevleri (istemci).
@@ -336,6 +337,42 @@ export function structureSectionAssignments(config) {
     for (const sectionId of entry.bolumler) assignments.set(sectionId, [...(assignments.get(sectionId) ?? []), entry.kaynak]);
   }
   return assignments;
+}
+
+/**
+ * 4I-E3A — Yapılandır ekranındaki "Rapor planı": bölümlerin sırası, başlığı, durumu, atanmış kaynak sayısı ve
+ * içerebilecekleri sunucu bileşenleri. Sıra ve başlık `structureRows`, atamalar `structureSectionAssignments`,
+ * bileşenin hangi bölümde durduğu belge üreticisinin okuduğu `REPORT_SERVER_BLOCKS_BY_ROLE` tablosu ve görünürlük
+ * `studioPresentationComponents` ile belirlenir; ikinci bir yerleşim kuralı yoktur. Plan bir söz değildir: isteğe
+ * bağlı bölüm kanıt ya da atanmış kaynak yoksa yazılmaz (`kanit_varsa`), veriye bağlı bileşen veri yoksa oluşmaz.
+ *
+ * @returns {object[]} Anlatı bölümleri ve ardından sunucunun Kaynak ve Yöntem Notu ile Ekler bölümleri.
+ */
+export function structureReportPlan(config, scopeType, structureHeadings) {
+  const components = new Map(studioPresentationComponents(config).map((item) => [item.kimlik, item]));
+  const assignments = structureSectionAssignments(config);
+  const narrative = structureRows(config, scopeType, structureHeadings).map((row) => {
+    const sources = row.kapali ? [] : (assignments.get(row.kimlik) ?? []);
+    const blocks = row.kapali ? [] : (REPORT_SERVER_BLOCKS_BY_ROLE[REPORT_SECTION_ROLE_BY_ID[row.kimlik]] ?? [])
+      .map((content) => components.get(content)).filter((item) => item && item.durum !== 'yok');
+    return Object.freeze({
+      kimlik: row.kimlik,
+      baslik: row.gorunenBaslik,
+      ozel: row.ozel,
+      sunucu: false,
+      durum: row.kapali ? 'kapali' : row.istegeBagli && !sources.length ? 'kanit_varsa' : 'acik',
+      kaynakSayisi: sources.length,
+      bilesenler: Object.freeze(blocks)
+    });
+  });
+  const appendix = components.get('ek_a');
+  return Object.freeze([
+    ...narrative,
+    Object.freeze({ kimlik: 'kaynak_ve_yontem', baslik: 'Kaynak ve Yöntem Notu', ozel: false, sunucu: true, durum: 'acik', kaynakSayisi: 0,
+      bilesenler: Object.freeze([components.get('kaynak_notu')]) }),
+    Object.freeze({ kimlik: 'ekler', baslik: 'Ekler', ozel: false, sunucu: true, durum: appendix.durum === 'yok' ? 'kapali' : 'kanit_varsa', kaynakSayisi: 0,
+      bilesenler: Object.freeze(appendix.durum === 'yok' ? [] : [appendix]) })
+  ]);
 }
 
 /**

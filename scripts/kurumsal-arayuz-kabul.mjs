@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, sunum, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -23,7 +23,7 @@ import {
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
-  raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 
@@ -254,6 +254,31 @@ const KUMELER = {
       ['isaretli-iddia-koyu', [1366, 768], 'dark', raporYapisiIsaretliIddia, { tweaks: { reduceMotion: true }, ilkKorumaYanitsiz: true }]
     ]) {
       liste.push(senaryo(`rapor-yapisi-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula, ...ek }));
+    }
+  },
+  // 4I-E3A sunum kartı ve rapor planı: görünümler, temalar, vurgular, yazı ölçeği, yakınlaştırma, klavye, zorunlu renkler,
+  // dokunmatik giriş ve altı Word belgesi çeşidi. Belgeler ve görüntüler yalnızca depo dışındaki kanıt dizinine yazılır.
+  sunum(liste) {
+    const uzunBaslik = 'Bölgesel Tedarik, Lisans Yenileme ve Sözleşme Onaylarının Dönem İçi Koordinasyon Değerlendirmesi';
+    const uzunKapak = 'Dijital Dönüşüm Programı Saha Kurulumu, Veri Platformu Geçişi ve Siber Güvenlik Uyumu Haftalık Yönetici Durum Raporu';
+    for (const [ad, gorunum, tema, sunumAyari, ek] of [
+      ['veri-zengin-belge', [1920, 1080], 'light', { gorsel: 'ayrintili', belge: true }],
+      ['dengeli-belge', [1366, 768], 'dark', { gorsel: 'temel', belge: true }],
+      ['anlati-odakli-belge', [1024, 768], 'light', { gorsel: 'duzyazi_agirlikli', belge: true }],
+      ['kapsamli-ekler-belge', [768, 1024], 'dark', { gorsel: 'temel', ayrinti: 'kapsamli', belge: true }],
+      ['ozel-yapi-belge', [1440, 900], 'light', { gorsel: 'ayrintili', ozelYapi: true, ozelBaslik: 'Tedarik ve Lisanslar', kaynak: true, riskleriKapat: true, belge: true }],
+      ['beyaz-kapak-belge', [1920, 1080], 'dark', { gorsel: 'ayrintili', kapak: 'acik', ayrinti: 'kapsamli', kapakBasligi: uzunKapak, belge: true }, { vurgu: 'mor' }],
+      ['mobil-390', [390, 844], 'light', { gorsel: 'ayrintili' }],
+      ['mobil-360', [360, 640], 'dark', { gorsel: 'duzyazi_agirlikli' }, { vurgu: 'petrol' }],
+      ['mobil-320-uzun-baslik', [320, 640], 'light', { gorsel: 'temel', ozelYapi: true, ozelBaslik: uzunBaslik }],
+      ['buyuk-yazi', [1440, 900], 'light', { gorsel: 'ayrintili', ozelYapi: true, ozelBaslik: uzunBaslik }, { tweaks: { fontScale: 1.25 } }],
+      ['yakinlastirma-200', [960, 540], 'dark', { gorsel: 'ayrintili', ayrinti: 'kapsamli' }, { deviceScaleFactor: 2 }],
+      ['klavye', [1366, 768], 'light', { gorsel: 'ayrintili', ayrinti: 'kapsamli', klavye: true }, { tweaks: { reduceMotion: true } }],
+      ['zorunlu-renk', [1366, 768], 'dark', { gorsel: 'ayrintili', zorunluRenk: true }],
+      ['stil-yuklenemedi', [1366, 768], 'light', { gorsel: 'duzyazi_agirlikli', stilYok: true }, { vurgu: 'kehribar' }],
+      ['dokunmatik-tablet', [768, 1024], 'light', { gorsel: 'duzyazi_agirlikli', riskleriKapat: true }, { dokunmatik: true, vurgu: 'gul' }]
+    ]) {
+      liste.push(senaryo(`rapor-sunumu-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula: raporSunumPlani, sunumAyari, ...ek }));
     }
   }
 };
