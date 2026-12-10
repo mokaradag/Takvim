@@ -1182,6 +1182,8 @@ test('özel bölüme yeni atama mevcut hedefleri ve çoklu atama anlatım yerini
     }, { sources: ['Y0'] });
     const byId = Object.fromEntries(writerPlan.bolumler.map((section) => [section.kimlik, section]));
     assert.deepEqual(byId.ozel_1.ek_kaynaklar, []);
+    assert.deepEqual(byId.faaliyetler.ek_kaynaklar, targets.includes('faaliyetler') ? ['Y0'] : []);
+    assert.deepEqual(byId.genel_sonuc.ek_kaynaklar, targets.includes('genel_sonuc') ? ['Y0'] : []);
     if (targets.includes('faaliyetler')) assert.match(byId.faaliyetler.yonerge, /aynı kaynağın kullanımına izin verilmiyorsa burada işle/u);
     if (targets.length === 1 && targets[0] === 'genel_sonuc') assert.match(byId.genel_sonuc.yonerge, /kapanışa atanmış/u);
     const [system] = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: sourcePackage() });

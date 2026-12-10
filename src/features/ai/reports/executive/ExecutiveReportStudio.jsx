@@ -1639,7 +1639,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (before.get(id) !== after.get(id) || (scopeChanged && after.has(id))) {
         const scope = after.has(id) ? next.istek.kapsam : config.istek.kapsam;
         const session = id === REPORT_SOURCE_NOTE_ID ? null : documentSession;
-        if (!session || after.has(id) || session === sourcesRef.current.oturum) {
+        if (!session || after.has(id) || session === sourcesRef.current.oturum || revertedToSmart) {
           if (!scopeChanged || after.has(id)) {
             const mapping = nextMappings.find(({ kaynak }) => kaynak === id) ?? null;
             decided.set(placementDecisionKey(scope, id, session), {

@@ -215,6 +215,20 @@ test('Çelişkili paragraf numarası ve alıntı bölüm düzeyinde kalır', () 
   assert.equal(flagged[0].paragraf, null);
 });
 
+test('Ondalık sayının iki ucu korunur ve cümle sonundaki nokta alıntıyı engellemez', () => {
+  const ctx = setup();
+  for (const separator of [',', '.']) {
+    const draft = draftObject(ctx.writerPlan);
+    draft.bolumler[0].paragraflar[1].metin = `1${separator}5 iş tamamlandı. Sıradaki sayı 7. Sonra değerlendirme yapıldı.`;
+    const claim = { ...draft.iddialar[0], bolum: 'olmayan_bolum' };
+    draft.iddialar = [draft.iddialar[0], ...['1', '5 iş', `1${separator}5 iş`, 'sayı 7'].map((alinti) => ({ ...claim, alinti }))];
+    const { flagged } = parseFlagged(JSON.stringify(draft), { plan: ctx.writerPlan, evidencePackage: ctx.pkg });
+    assert.deepEqual(flagged.map(({ bolum, paragraf }) => [bolum, paragraf]), [
+      [null, null], [null, null], [ctx.first, 2], [ctx.first, 2]
+    ]);
+  }
+});
+
 test('Geçersiz kanıt listesi ile pakette bulunmayan kanıt farklı açıklanır', () => {
   const ctx = setup();
   const draft = draftObject(ctx.writerPlan);
@@ -257,6 +271,7 @@ test('Bölüm kaynak izni kesin uygulanır, izinli gönderge yalnız aday olarak
     const draft = JSON.parse(writerResponseFor(messages));
     const lead = draft.bolumler[0];
     if (quote === '10 iş') lead.one_cikan_tespit.metin += ' 110 iş tamamlandı.';
+    if (quote === '5 iş') lead.one_cikan_tespit.metin += ' 1,5 iş tamamlandı.';
     if (includeReference) lead.one_cikan_tespit.kanitlar.push('B1');
     draft.iddialar.push({
       bolum: recoverSection ? 'olmayan_bolum' : lead.kimlik,
@@ -286,10 +301,12 @@ test('Bölüm kaynak izni kesin uygulanır, izinli gönderge yalnız aday olarak
     await rejects(generateWithAssignment('faaliyetler'), 'AI_PROVIDER_RESPONSE_INVALID', (error) => {
       assert.equal(error.details.draftReason, 'source_not_permitted_in_section');
     });
-    quote = '10 iş';
-    const unlocated = await generateWithAssignment('faaliyetler');
-    assert.equal(unlocated.sorunluIddialar[0].bolum, null);
-    assert.equal(unlocated.sorunluIddialar[0].kanitAdaylari, undefined, 'bölüm belli değilken ek kaynak görünmez');
+    for (const partialQuote of ['10 iş', '5 iş']) {
+      quote = partialQuote;
+      const unlocated = await generateWithAssignment('faaliyetler');
+      assert.equal(unlocated.sorunluIddialar[0].bolum, null, partialQuote);
+      assert.equal(unlocated.sorunluIddialar[0].kanitAdaylari, undefined, 'bölüm belli değilken ek kaynak görünmez');
+    }
     quote = 'en önemli tespiti';
     recoverSection = false;
     badClass = true;

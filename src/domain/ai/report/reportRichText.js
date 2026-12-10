@@ -213,11 +213,11 @@ export function foldReportClaimText(text) {
 
 /** Alıntı, bitişik harf, işaret veya sayı dizisinin ortasında başlayıp bitmez. */
 export function reportClaimQuoteBoundaries(text, from, to) {
-  const word = /[\p{L}\p{M}\p{N}_]/u;
-  const left = [...text.slice(Math.max(0, from - 2), from)].at(-1) ?? '';
-  const last = [...text.slice(Math.max(from, to - 2), to)].at(-1) ?? '';
-  return !(word.test(left) && word.test(String.fromCodePoint(text.codePointAt(from))))
-    && !(word.test(last) && to < text.length && word.test(String.fromCodePoint(text.codePointAt(to))));
+  const interior = /(?<=[\p{L}\p{M}\p{N}_])(?=[\p{L}\p{M}\p{N}_])|(?<=\p{Nd}[.,])(?=\p{Nd})|(?<=\p{Nd})(?=[.,]\p{Nd})/uy;
+  interior.lastIndex = from;
+  if (interior.test(text)) return false;
+  interior.lastIndex = to;
+  return !interior.test(text);
 }
 
 /** Blok metnini (biçimsiz) döndürür. */

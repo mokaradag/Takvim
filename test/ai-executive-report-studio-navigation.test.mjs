@@ -3010,6 +3010,25 @@ test('Akıllı kip yalnız seçili kapsamın belge ve ek bilgi atamalarını kal
   });
 });
 
+test('Akıllı kipe geçiş seçili olmayan oturumdan kaldırdığı atamayı yeniden yüklemez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const studio = studioClient(t, 'akilli-kip-oturum-karari', async (url) =>
+      Response.json(url.endsWith('/options') ? options : { taslaklar: [] }));
+    await setImmediate();
+    const form = () => studio.get('onGenerate');
+    selectSourceSession(form(), ['Y1', 'Y2']);
+    await form().onChange(setSourceDecision(setSourceDecision(form().config, 'Y1', 'ata', ['faaliyetler']), 'Y2', 'haric'));
+    selectSourceSession(form(), [], null);
+    assert.equal(form().placementSession, TEST_SOURCE_SESSION);
+    assert.equal(sourceDecision(form().config, 'Y1').karar, 'ata');
+    await form().onChange(setStructureMode(form().config, 'akilli'));
+    selectSourceSession(form(), ['Y1', 'Y2']);
+    assert.equal(sourceDecision(form().config, 'Y1').karar, 'otomatik');
+    assert.equal(sourceDecision(form().config, 'Y2').karar, 'haric');
+  });
+});
+
 test('Kaynak yüzünden açılamayan kayıtlı taslak, açık yönetici onayına kadar yeni üretimi engeller', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
     const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });

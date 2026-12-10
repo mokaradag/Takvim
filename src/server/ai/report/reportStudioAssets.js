@@ -68,6 +68,7 @@ async function loadStyle() {
 async function loadAssets() {
   const previous = globalThis[STYLE_CACHE_KEY];
   const stylePromise = loadStyle();
+  globalThis[STYLE_CACHE_KEY] ??= stylePromise;
   try {
     const [style, template] = await Promise.all([stylePromise, readBounded(TEMPLATE_FILE, MAX_TEMPLATE_BYTES, 'sablon')]);
     const assets = Object.freeze({ style, template, ...validateExecutiveReportTemplate(template, style) });
@@ -75,7 +76,7 @@ async function loadAssets() {
     return assets;
   } catch (error) {
     // Başarısız şablon/stil çifti, varlıklar düzeltildiğinde iki dosyayı da yeniden okur.
-    if (globalThis[STYLE_CACHE_KEY] === previous) globalThis[STYLE_CACHE_KEY] = undefined;
+    if (globalThis[STYLE_CACHE_KEY] === (previous ?? stylePromise)) globalThis[STYLE_CACHE_KEY] = undefined;
     if (error instanceof StudioAssetError) throw error;
     throw new StudioAssetError(error?.code === REPORT_DOCX_ERROR_CODES.STYLE ? 'stil' : 'sablon');
   }

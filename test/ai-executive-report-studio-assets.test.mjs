@@ -14,6 +14,45 @@ const { validateExecutiveReportTemplate } = await import('../src/server/ai/repor
 const { load: loadYaml } = await import('js-yaml');
 const { loadStudioAssets, loadStudioStyle, resetStudioAssetsForTests, StudioAssetError } = await import('../src/server/ai/report/reportStudioAssets.js');
 
+test('Word yüklenirken okunan başlıklar şablon hatasından sonra yeniden okunur', async (t) => {
+  const folder = path.join('config', 'ai');
+  const name = 'bilgin_rapor_stili.yaml';
+  const original = await readFile(path.join(folder, name), 'utf8');
+  const root = await mkdtemp(path.join(tmpdir(), 'bilgin-stil-yenileme-'));
+  const stylePath = path.join(root, folder, name);
+  const readStarted = Promise.withResolvers();
+  const finishRead = Promise.withResolvers();
+  const open = fs.open;
+  const mocked = t.mock.method(fs, 'open', async (file, ...args) => {
+    if (String(file).endsWith('.docx')) {
+      readStarted.resolve();
+      await finishRead.promise;
+    }
+    return open(file, ...args);
+  });
+  syncBuiltinESMExports();
+  t.mock.method(process, 'cwd', () => root);
+  t.after(async () => {
+    finishRead.resolve();
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+    resetStudioAssetsForTests();
+    await rm(root, { recursive: true, force: true });
+  });
+  await mkdir(path.join(root, folder), { recursive: true });
+  await writeFile(stylePath, original);
+  const failedPair = assert.rejects(loadStudioAssets(), { reason: 'sablon' });
+  await readStarted.promise;
+  const stale = await loadStudioStyle();
+  const repaired = original.replace('Yetkin', 'Kurumsal');
+  assert.notEqual(repaired, original);
+  await writeFile(stylePath, repaired);
+  finishRead.resolve();
+  await failedPair;
+  assert.notDeepEqual(await loadStudioStyle(), stale);
+  assert.match(JSON.stringify(await loadStudioStyle()), /Kurumsal/u);
+});
+
 test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başarısız yükleme yeniden denenebilir', async (t) => {
   const folder = 'config/ai';
   const styleName = 'bilgin_rapor_stili.yaml';

@@ -45,6 +45,7 @@ import { canonicalActualId } from '../../../domain/identity/actualId.js';
 import { loadReportLogoAssets } from '../../branding/reportLogoAssets.js';
 import { ServerPersistenceError } from '../../errors.js';
 import { getTrustedCurrentSicil } from '../../identity/currentUserProvider.js';
+import { raceWithSignal } from '../../observability/boundedExecution.js';
 import { parseAiBooleanFlag, readAiConfig } from '../aiConfig.js';
 import { AiError } from '../aiErrors.js';
 import { getAiGateway } from '../aiRuntime.js';
@@ -282,13 +283,19 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
   };
   if (state.durum !== 'acik') return base;
   const models = await modelChoices(state.config, deps);
-  let headings = null;
-  try {
-    headings = reportWriterHeadings(await deps.loadStyle());
-  } catch (error) {
-    if (!(error instanceof StudioAssetError)) throw error;
-  }
   const bounded = boundedSignal(signal);
+  const [headings, scopes] = await Promise.all([
+    raceWithSignal(async () => reportWriterHeadings(await deps.loadStyle()), bounded).catch((error) => {
+      if (error === bounded.reason || error instanceof StudioAssetError) return null;
+      throw error;
+    }),
+    loadStudioScopes(sicil, deps, bounded)
+  ]);
+  signal?.throwIfAborted();
+  return { ...base, modeller: models, yapiBasliklari: headings, ...scopes, kisayollar: studioPeriodShortcuts(today) };
+}
+
+async function loadStudioScopes(sicil, deps, bounded) {
   const turn = createToolTurnContext({ sicil, now: deps.now(), ...deps.toolContext });
   turn.beginRound();
   const { auth, scope } = await turn.authorization(bounded);
@@ -345,9 +352,6 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     throw new ServerPersistenceError('AUTHORIZATION_CHANGED', 'Kapsam seçenekleri hazırlanırken yetki kapsamı değişti.', { status: 409 });
   }
   return {
-    ...base,
-    modeller: models,
-    yapiBasliklari: headings,
     kapsam: {
       kisi: people,
       proje: projects,
@@ -360,8 +364,7 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
     kapsamUyarilari: {
       projeListesiKisaltildi: projectResult.truncated,
       kadroListesiKisaltildi: managedRosterOverLimit || catalog.truncated
-    },
-    kisayollar: studioPeriodShortcuts(today)
+    }
   };
 }
 
@@ -1083,12 +1086,20 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   const cutoff = deps.now();
   stage('yapilandirma', 'basladi');
   const input = isPlainObject(body) ? body.yapilandirma : null;
-  const structureAssets = input?.yapi != null ? await requireStudioAssets(deps) : null;
+  const hasStructure = input?.yapi != null;
   let studio;
   try {
-    studio = validateStudioConfig(input, { now: cutoff, structureHeadings: structureAssets ? reportWriterHeadings(structureAssets.style) : undefined });
+    studio = validateStudioConfig(hasStructure ? { ...input, yapi: null } : input, { now: cutoff });
   } catch (error) {
     throw mapGenerationError(error);
+  }
+  const structureAssets = hasStructure ? await requireStudioAssets(deps) : null;
+  if (structureAssets) {
+    try {
+      studio = validateStudioConfig(input, { now: cutoff, structureHeadings: reportWriterHeadings(structureAssets.style) });
+    } catch (error) {
+      throw mapGenerationError(error);
+    }
   }
   const choices = await modelChoices(config, deps);
   if (!choices.some((choice) => choice.kimlik === studio.yazim.model)) {

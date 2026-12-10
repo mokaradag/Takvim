@@ -1790,13 +1790,13 @@ test('Yapılı Word belgesinde kapanış biçiminin kapsayıcıya bağımlılı�
   const part = 'word/document.xml';
   const config = configWith({ kip: 'ozel', bolumler: layout({ kimlik: 'ozel_1', baslik: 'Sentetik bütçe' }) }, { kapsam: SCOPES.projeler });
   await withSourceStack({}, async ({ deps, gateway }) => {
-    for (const kind of ['ad alanı', 'satır içi yer işareti', 'satır dışına uzanan yer işareti']) {
+    for (const kind of ['ad alanı', 'satır içi yer işareti', 'satır dışına uzanan yer işareti', 'kullanılmayan önek']) {
       const entries = readZipEntries(assets.template);
       const doc = parseDocxXml(entries.get(part).toString('utf8'), part);
       const word = doc.documentElement.namespaceURI;
       const slot = (token) => all(doc, 'w:p').find((node) => all(node, 'w:t').some(({ textContent }) => textContent.includes(token)));
       let message;
-      if (kind === 'ad alanı') {
+      if (kind === 'ad alanı' || kind === 'kullanılmayan önek') {
         const paragraph = slot('{{GENEL_SONUC}}');
         const wrapper = doc.createElementNS(word, 'w:sdt');
         const content = doc.createElementNS(word, 'w:sdtContent');
@@ -1804,12 +1804,14 @@ test('Yapılı Word belgesinde kapanış biçiminin kapsayıcıya bağımlılı�
         paragraph.before(wrapper);
         wrapper.append(content);
         content.append(paragraph);
-        const properties = doc.createElementNS(word, 'fmt:pPr');
-        const alignment = doc.createElementNS(word, 'fmt:jc');
-        alignment.setAttributeNS(word, 'fmt:val', 'center');
-        properties.append(alignment);
-        child(paragraph, 'w:pPr').replaceWith(properties);
-        message = /Word ad alanı/u;
+        if (kind === 'ad alanı') {
+          const properties = doc.createElementNS(word, 'fmt:pPr');
+          const alignment = doc.createElementNS(word, 'fmt:jc');
+          alignment.setAttributeNS(word, 'fmt:val', 'center');
+          properties.append(alignment);
+          child(paragraph, 'w:pPr').replaceWith(properties);
+          message = /Word ad alanı/u;
+        }
       } else {
         const start = doc.createElementNS(word, 'w:bookmarkStart');
         start.setAttributeNS(word, 'w:name', 'ProjeSatiri');
@@ -1823,8 +1825,15 @@ test('Yapılı Word belgesinde kapanış biçiminin kapsayıcıya bağımlılı�
       entries.set(part, Buffer.from(serializeDocxXml(doc)));
       const template = writeOoxmlPackage([...entries]);
       const adjusted = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
-      await assert.rejects(generate({ ...deps, loadAssets: async () => adjusted }, config), { code: 'STUDIO_ASSETS_UNAVAILABLE', message });
-      assert.equal(gateway.calls.length, 0, kind);
+      const context = { ...deps, loadAssets: async () => adjusted };
+      if (kind === 'kullanılmayan önek') {
+        const document = await exportDocument(context, await generate(context, config));
+        assert.match(document.xml, /Sentetik bütçe/u);
+        assert.doesNotMatch(document.xml, /xmlns:fmt/u);
+      } else {
+        await assert.rejects(generate(context, config), { code: 'STUDIO_ASSETS_UNAVAILABLE', message });
+        assert.equal(gateway.calls.length, 0, kind);
+      }
     }
     const document = await exportDocument(deps, await generate(deps, config));
     const xml = parseDocxXml(document.xml, part);

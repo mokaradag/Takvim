@@ -2025,27 +2025,41 @@ function structuredTemplateLayout(xml, layout, dataRow) {
   const { bodyStart, grouped, documentNamespaces, projectTable } = layout;
   const closing = grouped.find(({ id }) => id === 'genel_sonuc');
   const closingBody = closing.blocks.find((block) => placeholdersOf(block)[0] === 'GENEL_SONUC');
-  const closingStarts = new Set([closing.heading, closingBody].map((block) => xml.indexOf(block, bodyStart)));
+  const closingStarts = new Map([[xml.indexOf(closing.heading, bodyStart), false], [xml.indexOf(closingBody, bodyStart), true]]);
   const rowStart = xml.indexOf(projectTable, bodyStart) + projectTable.indexOf(dataRow);
   const rowEnd = rowStart + dataRow.length;
   const { parser } = templateParser('kapanis_bicimi');
-  const scopedWordPrefixes = [];
+  const retainedNamespaces = [];
+  let depth = 0;
+  let paragraph = null;
   let closingNeedsWrapper = false;
   let projectRowBookmarks = false;
-  // Taşınan paragraf ve çoğaltılan satırın sınırları özgün XML kapsamındayken denetlenir.
-  parser.on('opentag', ({ ns, uri, local }) => {
-    if (scopedWordPrefixes.at(-1) && closingStarts.has(xml.lastIndexOf('<', parser.position - 1))) closingNeedsWrapper = true;
+  const needsWrapper = ({ prefix, uri }) => prefix !== 'xml'
+    && uri !== (documentNamespaces.get(prefix ? `xmlns:${prefix}` : 'xmlns') ?? '')
+    && !retainedNamespaces.some(({ ns }) => Object.hasOwn(ns, prefix));
+  parser.on('opentag', (tag) => {
+    const { ns, uri, local, attributes } = tag;
+    const start = xml.lastIndexOf('<', parser.position - 1);
+    if (closingStarts.has(start)) paragraph = { depth, body: closingStarts.get(start) };
+    // Anlatı paragrafından yalnız biçim özellikleri alınır. Başlık ise öznitelikleriyle taşınır.
+    if (paragraph && (!paragraph.body || depth === paragraph.depth || retainedNamespaces.length > 1
+      || (depth === paragraph.depth + 1 && uri === WORD_NS && local === 'pPr'))) {
+      retainedNamespaces.push({ depth, ns });
+      if (needsWrapper(tag) || ((!paragraph.body || depth > paragraph.depth)
+        && Object.values(attributes).some((attribute) => attribute.prefix && attribute.prefix !== 'xmlns' && needsWrapper(attribute)))) {
+        closingNeedsWrapper = true;
+      }
+    }
     if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) {
-      const start = xml.lastIndexOf('<', parser.position - 1);
       if (start >= rowStart && start < rowEnd) projectRowBookmarks = true;
     }
-    const changesWordPrefix = scopedWordPrefixes.length > 0 && Object.entries(ns).some(([prefix, uri]) => {
-      const rootUri = documentNamespaces.get(prefix ? `xmlns:${prefix}` : 'xmlns');
-      return rootUri !== uri && (rootUri === WORD_NS || uri === WORD_NS);
-    });
-    scopedWordPrefixes.push(Boolean(scopedWordPrefixes.at(-1) || changesWordPrefix));
+    depth += 1;
   });
-  parser.on('closetag', () => scopedWordPrefixes.pop());
+  parser.on('closetag', () => {
+    depth -= 1;
+    if (retainedNamespaces.at(-1)?.depth === depth) retainedNamespaces.pop();
+    if (paragraph?.depth === depth) paragraph = null;
+  });
   parser.write(xml).close();
   return { sections: grouped.map(({ id }) => id), closingNeedsWrapper, projectRowBookmarks };
 }

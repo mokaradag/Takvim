@@ -37,6 +37,13 @@ test('Word şablonu kullanılamadığında kapsam seçenekleri ve kurumsal başl
         } }
       }), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
       assert.equal(gateway.calls.length, 0);
+      await assert.rejects(generateStudioDraft({
+        deps,
+        body: { yapilandirma: {
+          sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'bilinmeyen', kimlikler: ['tum_ekip'] } },
+          yapi: { yaklasim: 'karma' }
+        } }
+      }), { code: 'STUDIO_INVALID_CONFIG' });
       await rm(style);
       resetStudioAssetsForTests();
       const withoutStyle = await loadStudioOptions({ deps });
@@ -48,6 +55,27 @@ test('Word şablonu kullanılamadığında kapsam seçenekleri ve kurumsal başl
       resetStudioAssetsForTests();
       await rm(directory, { recursive: true, force: true });
     }
+  });
+});
+
+test('Stil okuması süreyi aşarsa yetkili kapsam ve model seçenekleri döner', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const expected = await loadStudioOptions({ deps });
+    const deadline = new AbortController();
+    let seen = 0;
+    t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+    const toolContext = {
+      async loadAuthorization(executor, options) {
+        const result = await loadAuthorizationContext(executor, options);
+        if (++seen === 2) setImmediate(() => deadline.abort(new DOMException('Süre doldu.', 'TimeoutError')));
+        return result;
+      }
+    };
+    const actual = await loadStudioOptions({ deps: { ...deps, toolContext, loadStyle: () => new Promise(() => {}) } });
+    assert.equal(seen, 2);
+    assert.equal(actual.yapiBasliklari, null);
+    assert.deepEqual(actual.kapsam, expected.kapsam);
+    assert.deepEqual(actual.modeller, expected.modeller);
   });
 });
 

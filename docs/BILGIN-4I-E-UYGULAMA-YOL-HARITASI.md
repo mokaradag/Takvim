@@ -352,8 +352,9 @@ değişir; örneğin "Müdürlük Faaliyetleri ve Performans". Kurumsal stilin Y
 - Şablonun zorunlu yapısı, Kaynak ve Yöntem Notu ve seçilen sunumun gerektirdiği Ekler bölümü model çağrısından
   önce doğrulanır. Yapılı raporda onay ve indirme aynı Word üreticisini kullanır. Yer işaretleri, dinamik yerleşim
   ve çıktı sınırları üretilen belge üzerinden denetlenir. Onayda üretilen belge bellekte doğrulanır ve saklanmaz.
-- Yapılı Word şablonunda Genel Sonuç başlığının ve anlatı paragrafının WordprocessingML önekleri belge kökünde
-  veya paragrafın kendi XML'i içinde çözülebilmelidir. Yinelenen proje satırına yer işareti ucu konulamaz.
+- Yapılı Word şablonunda Genel Sonuç başlığı ve anlatı paragrafından taşınan biçim, kullandığı XML öneklerini belge
+  kökünde veya taşınan XML içinde çözebilmelidir. Kapsayıcıdaki kullanılmayan önekler kabul edilir. Yinelenen proje
+  satırına yer işareti ucu konulamaz.
   Son bölüm ayarları zorunludur. Son bölüm ayarları yerine yer tutucusuz bir yöntem paragrafıyla biten eski
   şablon, E1 Word yazıcısının kabul ettiği biçimdir. Yapılı raporda açık bölüm sayısına göre numaralı liste
   kapasitesi model çağrısından önce denetlenir. E1 için altı bölümlük eşik korunur. Desteklenmeyen şablon
