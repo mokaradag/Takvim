@@ -443,6 +443,31 @@ test('gönderge: biçim, bilinen küme, bölüm kaynak izni, yinelenme ve zarf b
   rejects(() => validateReportComponent(fixed, section('faaliyetler')), 'GONDERGE', '$.kaynaklar');
 });
 
+test('bölüm kaynak izni, sabit ve serbest bileşenlerde doğrulanmış belge eşlemesi gerektirir', () => {
+  const id = 'faaliyetler';
+  const refs = ['E1', 'B1'];
+  const entries = [
+    [narrative(id, 'model', refs), '$.kaynaklar[1]'],
+    [free(id, 'paragraf', 1, 1, 'model', { metin: 'Rapor notu.', kanitlar: refs }), '$.veri.kanitlar[1]']
+  ];
+  const chunkSources = new Map([['B1', 'Y1']]);
+  const knownRefs = new Set(refs);
+  const restricted = { ...section(id, { kaynak_izni: ['Y1'] }), knownRefs };
+
+  for (const [entry, refPath] of entries) {
+    assert.deepEqual(validateReportComponent(entry, section(id)).kaynaklar, refs);
+    assert.deepEqual(validateReportComponent(entry, { ...restricted, chunkSources }).kaynaklar, refs);
+    for (const missingOrInvalid of [undefined, new Map(), new Map([['B1', 'Y2']]), new Map([['B1', null]])]) {
+      rejects(() => validateReportComponent(entry, { ...restricted, chunkSources: missingOrInvalid }), 'GONDERGE', refPath);
+    }
+    rejects(() => validateReportComponent(entry, { ...restricted, chunkSources, knownRefs: new Set(['E1']) }), 'GONDERGE', refPath);
+    rejects(() => validateReportComponent(entry, { ...section(id, { kaynak_izni: [] }), chunkSources }), 'GONDERGE', refPath);
+    rejects(() => validateReportComponent(entry, section(id, { kaynak_izni: Array(1) })), 'BOLUM', '$.bolum');
+    rejects(() => validateReportComponent(entry, { ...restricted, chunkSources: {} }), 'GONDERGE', '$.chunkSources');
+    rejects(() => validateReportComponent(entry, { ...restricted, chunkSources, knownRefs: false }), 'GONDERGE', '$.knownRefs');
+  }
+});
+
 test('bölüm kuralları: anlatı rolü korunur, sunucu bölümüne serbest bileşen girmez, alt başlık sarkmaz, sabit içerik yerinde kalır', () => {
   const tableOnly = list('faaliyetler', [free('faaliyetler', 'tablo', 1, 1, 'sunucu', allTypesServerList().bilesenler[5].veri)]);
   rejects(() => validateReportSectionComponents(tableOnly, section('faaliyetler')), 'YAPI', '$.bilesenler');

@@ -12,9 +12,12 @@
 | Tarayıcı | Playwright 1.63.0, kapsayıcıya önceden kurulu Chromium |
 | Belge çizimi | LibreOffice 24.2.7.2 (DOCX → PDF → sayfa görüntüleri), her sayfa görsel incelendi |
 | Canlı vekil | `claude-haiku-5-5`, `low` efor, deponun Claude CLI köprüsü (`scripts/planner-model-adapter.mjs`), `scripts/haftalik-ekip-raporu-kiyasi.mjs` üzerinden; yalnızca yalıtılmış geliştirme kabulü. Üretim model kaydı ve nitelendirme politikası değişmedi |
-| Commit | Bu kaydı taşıyan commit |
 
 ## Katman özeti
+
+Bu tablo ilk kabulün ve ilk inceleme düzeltmelerinin tarihsel sonuçlarını gösterir. Sözleşme ve kıyas satırları
+`5b7e49a3` revizyonuna, 8.583 sınamalık tam paket `4758b603` kaydına aittir. Sonraki revizyonlarda eklenen
+senaryolar bu sonuçlara eklenmedi.
 
 | Katman | Kapsam | Sonuç | Kanıt |
 | --- | --- | --- | --- |
@@ -117,12 +120,17 @@ Yöntem Notu, 4 sayfalık Ek A'da 50 görev). Engelli görevler Word'de "Devam e
 normalleştirmesi (`blocked` → `in_progress`) ürün davranışıdır, E3A değişikliği değildir.
 
 **Yeniden kullanım:** `node scripts/haftalik-ekip-raporu-kiyasi.mjs <kip> --kayit <depo-dışı-dizin>`; kipler
-`belgeler`, `taban`, `kosu`, `oynat`. `kosu` önceden ham yanıt varsa çalışmaz, tek istek bütçesini önceden koyar,
-yeniden deneme ya da model yükseltme yapmaz; geçersiz yanıtı olduğu gibi saklar ve raporlar. İşaret kararı yalnızca
-açık `--yonetici-karari korundu` seçeneğiyle uygulanır. Bütçe durumu ölçülen kullanım üzerinden kaydedilir. `oynat`
-özgün ayrıntı düzeyini kullanır, kayıtlı istem özeti varsa eşitliğini denetler ve yalnızca güncel koşuda indirilen
-Word belgesine işaret eder. Boylamsal karşılaştırma için cetvel sürümü (`surum: 1`), istem
-ve yanıt özetleri ile `kosular.jsonl` satırları kullanılır. CI bu betiği çalıştırmaz.
+`belgeler`, `taban`, `kosu`, `oynat`. `kosu` kayıt dizininde bir canlı çağrı için yer ayırır, yeniden deneme veya
+model yükseltme yapmaz ve geçersiz yanıtı olduğu gibi saklar. Köprü önceki harcamayı denetler, istenen çıktı
+sınırını ve süre aşımını çağrı öncesinde ayarlar. Gerçek istek sayısı, önbelleksiz girdi (önbelleğe yazılanlar
+dahil) ve çıktı kullanımı çağrı sonrasında defterden ölçülür. İlk isteğin önbelleksiz girdisi gönderimden önce bilinmez.
+
+İşaret kararı açık `--yonetici-karari korundu` seçeneğiyle uygulanır. Onay bekleyen taslak, beklenmeyen onay hatası,
+onay sonrası indirme hatası ve başarılı indirme ayrı kaydedilir. `oynat` model çağrısı yapmaz. Kabul için tamamlanmış
+özgün koşu ölçümü, doğrulanmış bütçe ve eşleşen kıyas, cetvel, ayrıntı, istem ve yanıt gerekir. Özgün kullanım
+doğrulanamazsa veya bütçe aşılmışsa oynatma kabul edilmez. `taban` her ayrıntının ölçümünü ayrı
+`taban-<ayrinti>-olcumu.json` dosyasına yazar. Yeni ölçümlerde görev sayısı yanında seçilen görev kimlikleri de saklanır.
+Yukarıdaki canlı ölçüm ve yeniden oynatma, kayıtlı tarihsel sonuçlardır. CI belirlenimci sınamaları çalıştırır.
 
 ## Katman D — Word görsel kabulü
 

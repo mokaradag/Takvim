@@ -289,11 +289,12 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
       const style = await deps.loadStyle();
       const headings = reportWriterHeadings(style);
       const appendix = style.yapi?.bolumler.find((section) => section?.kimlik === 'ekler' && section.sahip === 'sunucu');
+      const indicatorCards = style.gorseller?.gosterge_kartlari;
       return {
         ...headings,
         appendixHeading: headings.serverHeadings.includes(appendix?.baslik) ? appendix.baslik : null,
         sectionOrder: style.yapi.bolumler.map(({ kimlik }) => kimlik),
-        hasIndicatorCards: style.gorseller?.gosterge_kartlari?.length !== 0
+        hasIndicatorCards: Array.isArray(indicatorCards) && indicatorCards.length > 0
       };
     }, bounded).catch((error) => {
       if (error === bounded.reason || error instanceof StudioAssetError) return null;

@@ -1052,7 +1052,7 @@ test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayı
   const original = 'Ç'.repeat(194) + ' SONUÇ';
   config.kunye = { alt_baslik: original };
   const title = 'Çok uzun ortak proje adı';
-  const options = { modeller: [{ kimlik: 'otomatik' }], kapsam: { projeler: [
+  const options = { yapiBasliklari: { appendixHeading: 'Ek A' }, modeller: [{ kimlik: 'otomatik' }], kapsam: { projeler: [
     { deger: 'A', etiket: title, ust: 'P01', erisim: 'okuma' },
     { deger: 'B', etiket: title, ust: 'P02', erisim: 'kismi' }
   ] } };
@@ -1081,13 +1081,19 @@ test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayı
     assert.equal(risk.getAttribute('aria-checked'), 'false');
     const appendix = switches.find((control) => label(control) === 'Ekler');
     assert.equal(appendix.disabled, true);
-    assert.equal(appendix.getAttribute('aria-checked'), 'false');
+    assert.equal(appendix.getAttribute('aria-checked'), 'true');
     assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler uygulanmaz/u);
+    click(appendix);
+    assert.equal(appendix.getAttribute('aria-checked'), 'true');
     click(view.host.querySelector('input[value="ayrintili"]'));
     assert.equal(appendix.disabled, false);
     assert.equal(appendix.getAttribute('aria-checked'), 'true');
     assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler, uygun görev varsa/u);
     click(appendix);
+    assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler kapalı/u);
+    click(view.host.querySelector('input[value="duzyazi_agirlikli"]'));
+    click(view.host.querySelector('input[value="ayrintili"]'));
+    assert.equal(appendix.getAttribute('aria-checked'), 'false');
     assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler kapalı/u);
 
     const subtitle = view.host.querySelector('input[placeholder^="Varsayılan:"]');

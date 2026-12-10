@@ -250,7 +250,8 @@ export function documentTextProblems(documents, ledger) {
     if (['Y1', 'Y3', 'Y4'].includes(id) && OFFICE_XML_ILLEGAL.test(text)) problems.push(`${id}: XML karakteri`);
     if (id === 'Y3') {
       for (const [stream, facts] of Object.entries(Y3_WORKSTREAM_FACTS)) {
-        for (const fact of facts) if (!documents.Y3.aciklamalar[stream]?.includes(fact)) problems.push(`Y3: ${stream} satırında eksik "${fact}"`);
+        const values = documents.Y3.aciklamalar[stream]?.match(/\d+(?:[.,]\d+)*(?: milyon)?/gu) ?? [];
+        for (const fact of facts) if (!values.includes(fact)) problems.push(`Y3: ${stream} satırında eksik "${fact}"`);
       }
     } else {
       for (const fact of required) if (!text.includes(fact)) problems.push(`${id}: eksik "${fact}"`);
@@ -266,9 +267,9 @@ export function ledgerTaskIndex(ledger = WEEKLY_TEAM_LEDGER) {
 }
 
 /**
- * Taslağı cetvelle ölçer. Yalnızca yapısal göndergeler kullanılır: ayrıştırılmış taslağın paragraf, öne çıkan tespit
- * ve iddia kanıtları (E#/B#), kanıt paketindeki kayıtların görev kimlikleri, ek kaynak parçalarının kökenleri ve
- * negatif kontrol izlerinin bayt düzeyinde yokluğu. Türkçe anlam yorumlanmaz.
+ * Taslağı cetvelle ölçer. Paragraf ve öne çıkan tespitlerde doğrulanmış E#/B# göndergeleri kullanılır.
+ * Geçerli iddia göndergeleri bağlı oldukları metnin göndergeleri arasında bulunur; işaretli kanıt adayları
+ * kapsama sayılmaz. Görev kimlikleri ve ek kaynak kökenleri kanıt paketlerinden alınır. Türkçe anlam yorumlanmaz.
  *
  * @param {object} entry Stüdyo taslak kaydı (`findStudioDraft(...).entry`): `draft` ve `evidencePackage` okunur.
  * @param {object} options `{ messages, docxText }`: yazara giden iletiler ve Word belgesinin düz metni. Belge dışa
@@ -317,6 +318,7 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     modele_giden_gorev: evidence?.tamlik?.gorevler?.dahil ?? null,
     disarida_kalan_gorev: evidence?.tamlik?.gorevler?.disarida_kalan ?? null,
     paket_gorev_kimligi: packageTaskIds.size,
+    paket_gorev_kimlikleri: [...packageTaskIds].sort(),
     atif_yapilan_gorev: citedTasks.size,
     atif_yapilan_belge: [...citedDocuments].sort(),
     paragraf: paragraphs.length,

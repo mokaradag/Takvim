@@ -557,8 +557,10 @@ değiştirmez. E3B sözleşmeyi üretime bağlar, E3C Word'ü aynı kompozisyond
 - **Metin.** Her metin güvenilmez düz metindir: NFC ve baş/son boşluk kırpma dışında değiştirilmez, yorumlanmaz, biçim
   komutu sayılmaz. HTML/XML/CSS/betik/Word işaretlemesi için alan yoktur; bilinmeyen alan, görünmez ve denetim karakteri
   reddedilir.
-- **Gönderge.** E#/B# biçimi, bilinen küme, bölümün kaynak izni (E2 `kaynak_izni`), yinelenme ve bileşen zarfının
-  (`kaynaklar`) yük göndergelerinin birleşimi olması denetlenir.
+- **Gönderge.** E/F/B biçimi, yinelenme ve serbest bileşen zarfının (`kaynaklar`) yük göndergelerinin birleşimi olması
+  yapısal olarak denetlenir. Kanıt paketine üyelik denetimi için paketten türetilmiş `knownRefs` verilir. Bölümün E2
+  `kaynak_izni` listesi sağlandığında her B göndergesi `chunkSources` eşlemesinde izinli bir belgeye bağlanmalıdır.
+  Boş izin listesi hiçbir B göndergesine izin vermez. İlgili bağlam verilmediğinde üyelik veya bölüm izni doğrulanmış sayılmaz.
 - **Bölüm kuralları.** Anlatı bölümünde en az bir model ya da kullanıcı paragrafı kalır (rol tercihle kaldırılamaz);
   sunucu bölümüne serbest bileşen girmez; alt başlık sarkmaz; sıra 1'den kesintisizdir.
 - **İzdüşüm ve kanonik biçim.** `projectReportCompositionComponents` doğrulanmış v1/v2 kompozisyonunu bileşen
@@ -761,7 +763,7 @@ varken ilerlenmez.
 | 2026-12-10 | Tipli sayısal değer yalnızca sunucu bileşeninde; model ve kullanıcı sayıyı yalnızca kanıt göndergesiyle anar; eksik değer sıfır değildir | Sayısal doğruluk (§13); değer çözümü E3B'de sunucuda |
 | 2026-12-10 | Bölüm sunum tercihi izin kümesidir, yalnızca özelleştirilmiş kipte geçerlidir, kararlı bölüm kimliğine bağlıdır ve sessizce devredilmez ya da daraltılmaz | E2 açık atama ve yönetici kararı ilkeleriyle aynı |
 | 2026-12-10 | Yapılandır adımında sunum kartı ve rapor planı yalnızca gerçek yapılandırmadan ve belge üreticisinin rol tablosundan türetilir; sayı ya da içerik önizlemesi yok; sekiz tür için işlevsiz denetim yok | Sahte önizleme ve etkin olmayan seçenek yasağı |
-| 2026-12-10 | 50 görevli kıyasın cetveli model koşusundan önce hazırlandı ve isteme konmaz; canlı koşu tek istek ve önceden konmuş bütçeyle; ikinci canlı durum koşulmadı | Belirteç tasarrufu; Standart seçimi belirlenimci ölçüldü |
+| 2026-12-10 | 50 görevli kıyasın cetveli model koşusundan önce hazırlandı ve isteme konmaz. Canlı koşu tek istek hedefiyle yapıldı, belirteç bütçesi çağrı sonrası ölçüldü ve ikinci canlı durum koşulmadı | Belirteç tasarrufu; Standart seçimi belirlenimci ölçüldü |
 
 ## 23. Uygulama durumu
 
@@ -917,7 +919,8 @@ eşleştirme kaldırıldıktan ve inceleme bulguları düzeltildikten sonra kaps
   belirtilen sayfalama notuyla aynıdır.
 - **Kanıt:** ekran görüntüleri, derlem ve belgeler depo dışında tutuldu.
 
-**4I-E3A belirlenimci doğrulama (2026-12-10):** kayıt `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/`.
+**4I-E3A tarihsel belirlenimci doğrulama (2026-12-10, `4758b603`):** kayıt
+`docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/`. Sonraki düzeltmelerde eklenen sınamalar bu sayılara dahil değildir.
 
 - **Sözleşme (22):** `test/ai-executive-report-component-contract.test.mjs`. Sekiz tür, kimlik (verilme geçmişiyle), köken ve
   sahiplik, tipli değer, tablo/kart/grafik, metin, gönderge, bölüm kuralları, v1/v2 izdüşümü (v1 kurallarıyla v1 doğrulaması),
@@ -946,7 +949,7 @@ eşleştirme kaldırıldıktan ve inceleme bulguları düzeltildikten sonra kaps
 - **Sonuç:** geçerli taslak; işaretli iddia 0; ilk denemede onaylandı ve indirildi. 50 yetkili / 50 modele giden görev;
   40 görev ve 4 belge (Y0–Y3) atıfla anıldı; 18 paragrafın hepsi atıflı; 50 iddia (39 `nesnel_olgu`, 11
   `desteklenen_yorum`); 12/12 kritik olgu atıfla izlenebilir; negatif iz ileti, taslak ve Word'de 0; hariç belge hiç
-  görünmedi. Aynı ham yanıtın yeniden oynatılması aynı özetleri ve ölçümü verdi.
+  görünmedi. İlk kabulde aynı ham yanıtın yeniden oynatılması aynı özetleri ve o tarihteki ölçümü verdi.
 - **İnsan incelemesi (tek okuyucu):** sayılar, gecikme günleri ve %22,6 oranı doğru. C1 cetvelinde Rota ve Y1
   toplantı notu 23 Kasım’da uyuşur. 30 Kasım’a kaydırma olasılığı ve 13 Kasım karar tarihi Y0 yönetici notundadır.
   Kaydedilen atıflar çelişkinin raporda nasıl ifade edildiğini tek başına göstermez. Diğer gözlemler kaynakta
@@ -1033,7 +1036,8 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
    E3A'daki "üretim E3A alanlarını reddeder" ve "üretim saf modülleri içe aktarmaz" sınamaları bilinçli olarak
    güncellenmelidir; sessizce silinmez.
 2. **Yazar sözleşmesi.** Model bileşen önerisini mevcut tek yazım çağrısında döndürür (ayrı öneri çağrısı yok);
-   `validateReportSectionComponents` `koken: 'model'` ile, bölümün `kaynak_izni` ve bilinen göndergelerle doğrular.
+   `validateReportSectionComponents` `koken: 'model'` ile doğrular. Kanıt üyeliği için `knownRefs`, bölümün
+   `kaynak_izni` varsa B göndergelerinin belge kökeni için `chunkSources` verilir.
    Geçersiz bileşen taslağı sessizce onarmaz; E2'deki işaretleme ilkesine benzer bir yönetici kararı gerekiyorsa
    İddia İnceleme ve Karar Sözleşmesi (§12.1.1) genişletilmeden ayrı tasarlanır.
 3. **Sayısal çözüm.** `{ tur: 'gonderge', gonderge: 'E1' }` biçimindeki Rota E/F ölçü göndergeleri sunucuda kanıt paketinden tipli değere (`birim`, `donem`,

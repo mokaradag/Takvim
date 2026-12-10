@@ -374,14 +374,19 @@ geçmez; onu büyük kapsamla tamamlar.
   45/50 seçimi, ölçü toplamları, hariç belgenin ve negatif izlerin yokluğu, Rota/kaynaklı taban eşitliği, uçtan uca onay
   ve Word.
 - Geliştirme betiği `scripts/haftalik-ekip-raporu-kiyasi.mjs` (CI dışında): `belgeler`, `taban`, `kosu`, `oynat`.
-  Canlı koşu tek istek ve önceden konmuş bütçeyle yapılır; yeniden deneme ya da model yükseltme yoktur; geçersiz yanıt
-  olduğu gibi saklanır ve raporlanır; ham yanıt yalnızca depo dışındaki kabul dizinine yazılır.
+  Canlı koşu tek köprü çağrısı için yer ayırır ve çağrıdan önce istenen çıktı sınırı ile süre aşımını ayarlar.
+  Gerçek sağlayıcı isteği sayısı ve belirteç kullanımı çağrıdan sonra defterden ölçülür. Önceki harcamayı
+  denetleyen köprü, ilk isteğin önbelleksiz girdi miktarını gönderimden önce kestirmez. Yeniden deneme veya
+  model yükseltme yapılmaz. Geçersiz yanıt olduğu gibi saklanır ve raporlanır. Ham yanıt yalnızca depo dışındaki
+  kabul dizinine yazılır.
 
-**Ölçüler:** yetkili / kapsamda uygun / modele giden / dışarıda kalan görev; paketteki görev kimlikleri; atıf yapılan
-görev ve belge; atıfsız paragraf; iddia sınıfları; atıfla izlenebilen kritik olgu; ileti, taslak ve Word'de negatif iz;
-kelimesi kelimesine aktarılan görev başlığı; istem karakteri ve belirteç kullanımı. Ölçüm yalnızca yapısal
-göndergelere dayanır; anlamsal doğruluk insan incelemesiyle (§4) değerlendirilir. Türkçe anlam için düzenli ifade ya da
-anahtar sözcük kullanılmaz.
+**Ölçüler:** yetkili / kapsamda uygun / modele giden / dışarıda kalan görev sayıları ve ayrıca sıralı paket görev
+kimlikleri (`paket_gorev_kimlikleri`), atıf yapılan görev ve belge, atıfsız paragraf, iddia sınıfları, atıfla
+izlenebilen kritik olgu, ileti/taslak/Word'de negatif iz, anlatıda kelimesi kelimesine aktarılan görev başlığı,
+istem karakteri ve belirteç kullanımı. Atıf ölçümü doğrulanmış paragraf ve öne çıkan tespit göndergelerini kullanır.
+Doğrulanmış iddia kanıtı bağlı olduğu paragrafın veya tespitin göndergeleri arasında bulunur. Açık inceleme
+işaretlerindeki kanıt adayları atfa sayılmaz. Kritik olgu ölçümü yapısal izlenebilirliği gösterir. Anlamsal doğruluk
+insan incelemesiyle (§4) değerlendirilir. Türkçe anlam için düzenli ifade ya da anahtar sözcük kullanılmaz.
 
 **İlk kayıt (10.12.2026):** `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/` (Haiku 5.5 vekil koşusu; kurum içi
 nitelendirme değildir).

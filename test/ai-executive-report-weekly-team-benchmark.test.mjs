@@ -170,6 +170,17 @@ test('Y3 açıklamaları dolu ve her zorunlu olgu kendi iş akışı hücresinde
   assert.deepEqual(documentTextProblems(texts.belgeler, L), ['Y3: biçim']);
 });
 
+test('Y3 zorunlu sayıları bağımsız sayısal değerlerle eşleştirir', () => {
+  const documents = structuredClone(WEEKLY_TEAM_DOCUMENT_TEXTS.belgeler);
+  documents.Y3.aciklamalar.DESTEK = 'Açık bilet sayısı 180’den 95’e indi.';
+  assert.deepEqual(documentTextProblems(documents, L), []);
+  documents.Y3.aciklamalar.DESTEK = 'Açık bilet sayısı 1800’den 195’e indi.';
+  documents.Y3.aciklamalar.VERI = 'Göç provası 11,2 milyon kayıtla tamamlandı.';
+  assert.deepEqual(documentTextProblems(documents, L), [
+    'Y3: VERI satırında eksik "1,2 milyon"', 'Y3: DESTEK satırında eksik "180"', 'Y3: DESTEK satırında eksik "95"'
+  ]);
+});
+
 test('sentetik PDF iki sayfada Türkçe ve ek düzlem karakterlerini eksiksiz çıkarır', async () => {
   const title = `Durum 😀 özeti ${'uzun başlık '.repeat(9)}12 kritik bulgu`;
   const last = 'İkinci sayfa 𠀀 güvenlik özeti';
@@ -260,22 +271,50 @@ test('haftalık kıyas kaynakları: toplantı notu, metin PDF, çizelge ve yöne
   });
 });
 
-test('haftalık kıyas taban çizgisi: yalnızca Rota koşusu ile kaynaklı koşunun Rota kanıt iletileri bayt düzeyinde aynıdır', async () => {
-  const baseline = studioGateway();
-  const withSources = studioGateway();
-  let rotaOnly;
-  await withWeeklyStack(baseline, async ({ deps }) => {
-    const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: weeklyTeamReportConfig({ haricBelgeler: [] }) } });
-    rotaOnly = entryOf(view, deps).evidencePackage.tamlik;
+for (const [ayrinti, excluded] of [['kapsamli', []], ['standart', ['G09', 'G24', 'G37', 'G47', 'G48']]]) {
+  test(`haftalık kıyas taban çizgisi: ${ayrinti} ayrıntıda beklenen görevler kaynaklı ve kaynaksız yazar iletisine girer`, async () => {
+    const baseline = studioGateway();
+    const withSources = studioGateway();
+    const expected = L.gorevler.filter((task) => !excluded.includes(task.kod));
+    const expectedTitles = new Set(expected.map((task) => task.baslik));
+    const expectedIds = new Set(expected.map((task) => task.kimlik));
+    let rotaOnly;
+    await withWeeklyStack(baseline, async ({ deps }) => {
+      const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: weeklyTeamReportConfig({ ayrinti, haricBelgeler: [] }) } });
+      const entry = entryOf(view, deps);
+      rotaOnly = entry.evidencePackage.tamlik;
+      assert.deepEqual(new Set(packageTaskIds(entry)), expectedIds);
+    });
+    await withWeeklyStack(withSources, async ({ deps, sourceDeps }) => {
+      const session = await openWeeklySources(sourceDeps);
+      const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: weeklyTeamReportConfig({ ayrinti }), kaynaklar: { oturum: session.oturum, ekBilgi: session.ekBilgi } } });
+      const entry = entryOf(view, deps);
+      assert.deepEqual(entry.evidencePackage.tamlik, rotaOnly, 'ek kaynak Rota kanıt paketini değiştirmez');
+      assert.deepEqual(new Set(packageTaskIds(entry)), expectedIds);
+    });
+    const baselineMessages = baseline.calls[0].messages;
+    const sourcedMessages = withSources.calls[0].messages;
+    assert.deepEqual(new Set(writerTaskRefs(baselineMessages).keys()), expectedTitles);
+    assert.deepEqual(new Set(writerTaskRefs(sourcedMessages).keys()), expectedTitles);
+    assert.deepEqual(evidenceMessages(sourcedMessages), evidenceMessages(baselineMessages));
+    assert.equal(sourceBodies(baselineMessages).length, 0);
+    assert.ok(sourceBodies(sourcedMessages).length > 0);
   });
-  await withWeeklyStack(withSources, async ({ deps, sourceDeps }) => {
-    const session = await openWeeklySources(sourceDeps);
-    const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: weeklyTeamReportConfig(), kaynaklar: { oturum: session.oturum, ekBilgi: session.ekBilgi } } });
-    assert.deepEqual(entryOf(view, deps).evidencePackage.tamlik, rotaOnly, 'ek kaynak Rota kanıt paketini değiştirmez');
+}
+
+test('eşit sayıda farklı görev seçimi ölçümde ayrı ve sıralı kimliklerle görünür', () => {
+  const first = L.gorevler.slice(0, 2).map(({ kimlik }) => kimlik);
+  const second = L.gorevler.slice(1, 3).map(({ kimlik }) => kimlik);
+  const measure = (ids) => evaluateWeeklyTeamDraft({
+    evidencePackage: { kanitlar: ids.map((gorev) => ({ tur: 'gorev', gorev })) }
   });
-  assert.deepEqual(evidenceMessages(withSources.calls[0].messages), evidenceMessages(baseline.calls[0].messages));
-  assert.equal(sourceBodies(baseline.calls[0].messages).length, 0);
-  assert.ok(sourceBodies(withSources.calls[0].messages).length > 0);
+  const firstMeasurement = measure(first.toReversed());
+  const secondMeasurement = measure(second);
+  assert.equal(firstMeasurement.paket_gorev_kimligi, 2);
+  assert.equal(secondMeasurement.paket_gorev_kimligi, 2);
+  assert.deepEqual(firstMeasurement.paket_gorev_kimlikleri, first.toSorted());
+  assert.deepEqual(secondMeasurement.paket_gorev_kimlikleri, second.toSorted());
+  assert.deepEqual(measure([]).paket_gorev_kimlikleri, []);
 });
 
 test('haftalık kıyas ölçücüsü: kapsama yalnızca yapısal atıflardan hesaplanır; negatif iz ve kelimesi kelimesine başlık ayrıca sayılır', async () => {
@@ -379,8 +418,17 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
       return hizmet.saveStudioDraft(request);
     }
     export function approveStudioDraft(request) {
+      if (process.env.KIYAS_ONAY_SINAMA_HATASI === 'ilk-onay') {
+        throw Object.assign(new Error('Sentetik varlık hatası.'), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+      }
       if (process.env.KIYAS_ONAY_SINAMA_HATASI === 'onay' && ++onaySayisi === 2) throw hata();
       return hizmet.approveStudioDraft(request);
+    }
+    export function exportStudioDraft(request) {
+      if (process.env.KIYAS_ONAY_SINAMA_HATASI === 'disa-aktarim') {
+        throw Object.assign(new Error('Sentetik dışa aktarım hatası.'), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+      }
+      return hizmet.exportStudioDraft(request);
     }
   `;
   const approvalModule = `data:text/javascript;base64,${Buffer.from(approvalError).toString('base64')}`;
@@ -394,8 +442,13 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1, output_tokens_details: { thinking_tokens: 0 } };
     if (durum === 'asildi') usage.cache_creation_input_tokens = Number(process.env.PLANNER_CLAUDE_MAX_UNCACHED) + 1;
     if (durum === 'olculemedi') usage.input_tokens = null;
-    appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ apiCalls: 1, usage }) + '\\n');
+    appendFileSync(process.env.PLANNER_CLAUDE_LOG, durum === 'yarim-defter' ? '{"usage":' : JSON.stringify({ apiCalls: 1, usage }) + '\\n');
     let text = process.argv[1] === 'kosu' ? writerResponseFor(JSON.parse(input).messages) : durum ? ${JSON.stringify(documents)} : 'geçersiz';
+    if (durum === 'belge-sinirini-asan-pdf') {
+      const documents = JSON.parse(text);
+      documents.Y2.paragraflar.push(...Array(4_401).fill('Ek.'));
+      text = JSON.stringify(documents);
+    }
     if (durum === 'isaretli') {
       const draft = JSON.parse(text);
       draft.iddialar[0].kanitlar = ['E9999'];
@@ -408,19 +461,47 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     const child = require('node:child_process');
     const fs = require('node:fs');
     const path = require('node:path');
+    const { EventEmitter } = require('node:events');
+    const { PassThrough } = require('node:stream');
     const spawn = child.spawn;
     const write = fs.writeFileSync;
     fs.writeFileSync = (file, ...args) => {
-      if (file === ${JSON.stringify(textsPath)}) throw new Error('Ölçüm sınaması belge fikstürüne yazmamalı.');
+      if (file === ${JSON.stringify(textsPath)}) return write(path.join(process.argv[4], 'aday-belge-metinleri.json'), ...args);
+      const hata = process.env.KIYAS_ONAY_SINAMA_HATASI;
+      if ((hata === 'word-yazimi' && String(file).endsWith('.docx'))
+        || (hata === 'olcum-yazimi' && String(file).endsWith('oynat-olcumu.json'))) {
+        throw Object.assign(new Error('Sentetik yazma hatası.'), { code: 'EACCES' });
+      }
       return write(file, ...args);
     };
     child.spawn = (command, args, options) => {
       if (args[0] !== ${JSON.stringify(adapter)}) return spawn(command, args, options);
       const [, betik, kip, kayit, dizin] = process.argv;
       fs.appendFileSync(path.join(dizin, 'kopru-cagrilari.txt'), 'çağrı\\n');
-      if (!process.argv.includes('--ikinci') && !process.env.KIYAS_SENTETIK_DURUM) {
-        const { status, stderr } = child.spawnSync(command, ['--require', __filename, betik, kip, kayit, dizin, '--ikinci', '1'],
-          { encoding: 'utf8', timeout: 20_000 });
+      const durum = process.env.KIYAS_SENTETIK_DURUM;
+      if (durum === 'surec-baslamadi') return spawn(path.join(dizin, 'bulunmayan-kopru'), [], options);
+      if (durum === 'utf8' || durum === 'erken-kapanis') {
+        const processDouble = new EventEmitter();
+        processDouble.stdin = new PassThrough();
+        processDouble.stdout = new PassThrough();
+        processDouble.stderr = new PassThrough();
+        processDouble.stdin.on('finish', () => {
+          if (durum === 'erken-kapanis') {
+            processDouble.stdin.emit('error', Object.assign(new Error('Sentetik bağlantı kesintisi.'), { code: 'EPIPE' }));
+            processDouble.emit('close', 1);
+            return;
+          }
+          const reply = Buffer.from(JSON.stringify({ text: 'İ', finishReason: 'stop' }) + '\\n');
+          const boundary = reply.indexOf(Buffer.from('İ')) + 1;
+          processDouble.stdout.write(reply.subarray(0, boundary));
+          processDouble.stdout.end(reply.subarray(boundary));
+          processDouble.emit('close', 0);
+        });
+        return processDouble;
+      }
+      if (!process.env.KIYAS_IKINCI_SUREC && !durum) {
+        const { status, stderr } = child.spawnSync(command, ['--require', __filename, betik, kip, kayit, dizin],
+          { env: { ...process.env, KIYAS_IKINCI_SUREC: '1' }, encoding: 'utf8', timeout: 20_000 });
         fs.writeFileSync(path.join(dizin, 'ikinci-sonuc.json'), JSON.stringify({ status, stderr }));
       }
       return spawn(command, ['--input-type=module', '-e', ${JSON.stringify(reply)}, kip], options);
@@ -467,7 +548,7 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
         assert.equal(live.kullanim.input_tokens, 0);
         assert.ok(readZipEntries(fs.readFileSync(path.join(recordDir, 'haftalik-ekip-raporu-kosu.docx'))).has('word/document.xml'));
         assert.match(read(recordDir, 'ham-yanit.json').text, /4i-yazim-1/u);
-        for (const [otherMode, output] of [['oynat', 'oynat-olcumu.json'], ['taban', 'taban-olcumu.json']]) {
+        for (const [otherMode, output] of [['oynat', 'oynat-olcumu.json'], ['taban', 'taban-kapsamli-olcumu.json']]) {
           const run = spawnSync(process.execPath, [KIYAS_BETIGI, otherMode, '--kayit', recordDir], { encoding: 'utf8', env, timeout: 60_000 });
           assert.equal(run.status, 0, run.stderr);
           const measured = read(recordDir, output);
@@ -479,6 +560,8 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
             assert.equal(measured.ozgun_istem_dogrulandi, true);
           }
         }
+        assert.equal(live.olcum.paket_gorev_kimligi, 45);
+        assert.equal(live.olcum.paket_gorev_kimlikleri.length, 45);
         for (const [key, value] of Object.entries(identity)) assert.equal(live[key], value);
         assert.equal(live.olcum.iddia_siniflari.nesnel_olgu, 1);
       }
@@ -509,6 +592,179 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
         assert.notEqual(record.sorunlar.length, 0);
       }
     }
+  });
+
+  await t.test('eksik veya geçersiz seçenekler kayıt ayırmadan reddedilir', () => {
+    const invalid = path.join(dir, 'gecersiz-secenekler');
+    for (const options of [
+      ['--ayrinti'],
+      ['--ayrinti', 'yogun'],
+      ['--ayrinti', 'standart', '--ayrinti', 'kisa'],
+      ['--bilinmeyen', 'deger'],
+      ['--yonetici-karari', 'onayla']
+    ]) {
+      const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'kosu', '--kayit', invalid, ...options],
+        { encoding: 'utf8', env, timeout: 20_000 });
+      assert.equal(run.status, 2, run.stderr);
+      assert.equal(fs.existsSync(invalid), false);
+    }
+    const missingPath = spawnSync(process.execPath, [KIYAS_BETIGI, 'kosu', '--kayit', '--ayrinti', 'standart'],
+      { encoding: 'utf8', env, timeout: 20_000 });
+    assert.equal(missingPath.status, 2, missingPath.stderr);
+  });
+
+  await t.test('taban ölçümleri ayrıntı düzeylerini ve önceki ölçüm dosyasını ayrı saklar', () => {
+    const baselineDir = path.join(dir, 'taban-duzeyleri');
+    fs.mkdirSync(baselineDir);
+    const legacy = path.join(baselineDir, 'taban-olcumu.json');
+    fs.writeFileSync(legacy, 'eski ölçüm');
+    for (const [detail, count] of [['kapsamli', 50], ['standart', 45]]) {
+      const options = detail === 'standart' ? ['--ayrinti', detail] : [];
+      const run = spawnSync(process.execPath, [KIYAS_BETIGI, 'taban', '--kayit', baselineDir, ...options],
+        { encoding: 'utf8', env, timeout: 60_000 });
+      assert.equal(run.status, 0, run.stderr);
+      const measurement = read(baselineDir, `taban-${detail}-olcumu.json`);
+      assert.equal(measurement.ayrinti, detail);
+      for (const key of ['yalniz_rota', 'kaynakli']) {
+        const metrics = measurement[key].olcum;
+        assert.equal(metrics.paket_gorev_kimligi, count);
+        assert.equal(new Set(metrics.paket_gorev_kimlikleri).size, count);
+      }
+      assert.deepEqual(measurement.yalniz_rota.olcum.paket_gorev_kimlikleri, measurement.kaynakli.olcum.paket_gorev_kimlikleri);
+    }
+    assert.equal(read(baselineDir, 'taban-kapsamli-olcumu.json').yalniz_rota.olcum.modele_giden_gorev, 50);
+    assert.equal(fs.readFileSync(legacy, 'utf8'), 'eski ölçüm');
+  });
+
+  await t.test('köprü Türkçe karakterleri parçalar arasında korur ve süreç hatalarını kaydeder', () => {
+    for (const [durum, mode, code] of [
+      ['utf8', 'belgeler', null],
+      ['surec-baslamadi', 'belgeler', 'ENOENT'],
+      ['erken-kapanis', 'kosu', 'EPIPE']
+    ]) {
+      const recordDir = path.join(dir, durum);
+      const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, mode, '--kayit', recordDir],
+        { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: durum }, timeout: 60_000 });
+      assert.equal(run.status, 1, run.stderr);
+      assert.equal(run.signal, null);
+      assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\n');
+      if (mode === 'kosu') {
+        const record = read(recordDir, 'kosu-olcumu.json');
+        assert.equal(record.neden.kod, 'KIYAS_KOPRU_HATASI');
+        assert.equal(record.neden.ayrinti.kod, code);
+        assert.equal(read(recordDir, 'kosular.jsonl').sonuc, 'reddedildi');
+      } else {
+        const record = read(recordDir, 'belge-uretimi.json');
+        assert.equal(record.kopru_hatasi?.kod ?? null, code);
+        const raw = fs.readFileSync(path.join(recordDir, 'belge-ham-yanit.txt'), 'utf8');
+        assert.equal(raw, durum === 'utf8' ? 'İ' : '');
+      }
+    }
+  });
+
+  await t.test('oynatma eksik özgün kaydı reddeder ve defterdeki aşımı korur', () => {
+    const liveDir = path.join(dir, 'kosu');
+    const budgetLedger = 'kosu-koprusu-defteri.jsonl';
+    for (const [caseName, originalDir, files, rejection] of [
+      ['yalniz-ham', liveDir, [], 'KIYAS_BUTCE_OLCULEMEDI'],
+      ['eksik-olcum', liveDir, [budgetLedger], 'KIYAS_BUTCE_OLCULEMEDI'],
+      ['eksik-olcum-asim', path.join(dir, 'kosu-asildi'), [budgetLedger], 'KIYAS_BUTCE_ASIMI'],
+      ['uyumsuz-kimlik', liveDir, ['kosu-olcumu.json'], 'KIYAS_KIMLIK_UYUSMAZ'],
+      ['uyumsuz-yanit', liveDir, ['kosu-olcumu.json'], 'KIYAS_YANIT_UYUSMAZ'],
+      ['eksik-sonuc', liveDir, ['kosu-olcumu.json'], 'KIYAS_OZGUN_KOSU_EKSIK']
+    ]) {
+      const replayDir = path.join(dir, caseName);
+      fs.mkdirSync(replayDir);
+      for (const file of ['ham-yanit.json', ...files]) fs.copyFileSync(path.join(originalDir, file), path.join(replayDir, file));
+      if (caseName === 'uyumsuz-yanit') {
+        const raw = read(replayDir, 'ham-yanit.json');
+        fs.writeFileSync(path.join(replayDir, 'ham-yanit.json'), JSON.stringify({ ...raw, text: raw.text + ' ' }));
+      } else if (caseName === 'uyumsuz-kimlik' || caseName === 'eksik-sonuc') {
+        const original = read(replayDir, 'kosu-olcumu.json');
+        if (caseName === 'uyumsuz-kimlik') original.cetvel_surumu += 1;
+        else delete original.onay;
+        fs.writeFileSync(path.join(replayDir, 'kosu-olcumu.json'), JSON.stringify(original));
+      }
+      const run = spawnSync(process.execPath, [KIYAS_BETIGI, 'oynat', '--kayit', replayDir], { encoding: 'utf8', env, timeout: 60_000 });
+      assert.equal(run.status, 1, run.stderr);
+      const record = read(replayDir, 'oynat-olcumu.json');
+      assert.equal(record.neden.kod, rejection);
+      assert.equal(record.onay, null);
+      assert.equal(record.olcum, null);
+      assert.ok(fs.readdirSync(replayDir).every((file) => !file.startsWith('oynatma-belgesi-')));
+    }
+  });
+
+  await t.test('yarım kalan köprü defteri canlı kiplerde ham yanıtı ve bütçe reddini korur', () => {
+    for (const mode of ['kosu', 'belgeler']) {
+      const recordDir = path.join(dir, `${mode}-yarim-defter`);
+      const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, mode, '--kayit', recordDir],
+        { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'yarim-defter' }, timeout: 60_000 });
+      assert.equal(run.status, 1, run.stderr);
+      const record = read(recordDir, mode === 'kosu' ? 'kosu-olcumu.json' : 'belge-uretimi.json');
+      assert.equal(record.butce_durumu, 'olculemedi');
+      assert.ok(record.yanit_ozeti);
+      if (mode === 'kosu') {
+        assert.equal(record.neden.kod, 'KIYAS_BUTCE_OLCULEMEDI');
+        assert.match(read(recordDir, 'ham-yanit.json').text, /4i-yazim-1/u);
+      } else {
+        assert.ok(record.sorunlar.includes('Köprü defteri okunamadı.'));
+        assert.deepEqual(read(recordDir, 'belge-ham-yanit.txt'), WEEKLY_TEAM_DOCUMENT_TEXTS.belgeler);
+      }
+    }
+  });
+
+  await t.test('ilk onay, dışa aktarım ve kayıt hataları ayrı sonuçlar üretir', () => {
+    const recordDir = path.join(dir, 'kosu');
+    const recordPath = path.join(recordDir, 'oynat-olcumu.json');
+    for (const [step, status, code] of [
+      ['ilk-onay', 'onay_hatasi', 'STUDIO_ASSETS_UNAVAILABLE'],
+      ['disa-aktarim', 'onaylandi_indirilemedi', 'STUDIO_ASSETS_UNAVAILABLE'],
+      ['word-yazimi', 'onaylandi_indirilemedi', 'EACCES'],
+      ['olcum-yazimi', null, 'EACCES']
+    ]) {
+      fs.rmSync(recordPath, { force: true });
+      const attempt = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'oynat', '--kayit', recordDir],
+        { encoding: 'utf8', env: { ...env, KIYAS_ONAY_SINAMA_HATASI: step }, timeout: 60_000 });
+      assert.equal(attempt.status, 1, attempt.stderr);
+      const lines = fs.readFileSync(path.join(recordDir, 'kosular.jsonl'), 'utf8').trim().split('\n');
+      const last = JSON.parse(lines.at(-1));
+      assert.equal(last.sonuc, 'reddedildi');
+      if (status === null) {
+        assert.equal(fs.existsSync(recordPath), false);
+        assert.match(attempt.stderr, /Ölçüm kaydı yazılamadı/u);
+        assert.equal(attempt.stdout.trim(), '');
+        assert.equal(last.kayit_hatasi.kod, code);
+        continue;
+      }
+      const record = read(recordDir, 'oynat-olcumu.json');
+      assert.equal(record.neden.kod, code);
+      assert.equal(record.onay.ilk_deneme, step === 'ilk-onay' ? code : 'onaylandi');
+      assert.deepEqual(record.onay.sonuc, { durum: status, dosya: null });
+      assert.equal(record.olcum.negatif_iz_wordde, null);
+    }
+  });
+
+  await t.test('belge fikstürü ancak aday dosyaların tamamı mevcut kaynak sınırlarıyla yüklenebildiğinde yazılır', () => {
+    const original = fs.readFileSync(textsPath);
+    for (const durum of ['gecerli-belgeler', 'belge-sinirini-asan-pdf']) {
+      const recordDir = path.join(dir, durum);
+      const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'belgeler', '--kayit', recordDir],
+        { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: durum }, timeout: 60_000 });
+      const record = read(recordDir, 'belge-uretimi.json');
+      assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\n');
+      assert.equal(record.butce_durumu, 'uygun');
+      if (durum === 'gecerli-belgeler') {
+        assert.equal(run.status, 0, run.stderr);
+        assert.deepEqual(record.sorunlar, []);
+        assert.deepEqual(read(recordDir, 'aday-belge-metinleri.json').belgeler, WEEKLY_TEAM_DOCUMENT_TEXTS.belgeler);
+      } else {
+        assert.equal(run.status, 1, run.stderr);
+        assert.deepEqual(record.sorunlar, ['Belge yükleme doğrulaması: SOURCE_PAGE_LIMIT']);
+        assert.equal(fs.existsSync(path.join(recordDir, 'aday-belge-metinleri.json')), false);
+      }
+    }
+    assert.deepEqual(fs.readFileSync(textsPath), original);
   });
 
   await t.test('özgün istem, açık yönetici kararı ve her oynatmanın Word çıktısı doğrulanır', () => {
@@ -614,8 +870,9 @@ test('haftalık kıyas uçtan uca: inceleme, onay ve Word; belgede negatif iz, h
 test('haftalık kıyas sunum kartı: Yapılandır ekranının bileşen durumları bu yapılandırmanın gerçek kompozisyonuyla tutarlıdır', async () => {
   await withWeeklyStack(studioGateway(), async ({ deps }) => {
     const config = weeklyTeamReportConfig({ haricBelgeler: [] });
+    const { yapiBasliklari } = await svc.loadStudioOptions({ deps });
     const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config } });
-    const states = Object.fromEntries(studioPresentationComponents({ sunum: config.sunum, istek: config.istek }).map((item) => [item.kimlik, item.durum]));
+    const states = Object.fromEntries(studioPresentationComponents(config, yapiBasliklari).map((item) => [item.kimlik, item.durum]));
     // Blok kimliği `bölüm:bileşen:tür` biçimindedir; bileşen kimliği ikinci parçadır.
     const blocks = new Set(view.kompozisyon.bolumler.flatMap((section) => (section.bloklar ?? []).map((block) => block.kimlik.split(':')[1])));
     for (const [id, state] of Object.entries(states)) {

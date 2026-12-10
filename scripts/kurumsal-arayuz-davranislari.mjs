@@ -1833,7 +1833,7 @@ export async function darRaporStudyosuYapilandirmasi(page, { url }) {
  * onay ve Word belgesi. Yazar belirlenimci sahte ağ geçididir; kanıt kurucusu, plan, sözleşme doğrulaması, kompozisyon
  * ve belge üreticisi gerçektir. Kaynak uçları istenirse gerçek çıkarıcıyla yanıtlanır.
  */
-async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agGecidi = null, ilkKorumaYanitsiz = false, kurumsalBasliklar } = {}) {
+async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agGecidi = null, ilkKorumaYanitsiz = false, kurumsalBasliklar, eksizSablon = false } = {}) {
   const { withStudioStack } = await import('../test/helpers/executiveStudioHarness.mjs');
   const studyo = await import('../src/server/ai/report/reportStudioService.js');
   const { studioDocumentResponse, studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
@@ -1859,6 +1859,7 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
           const secenekler = await studyo.loadStudioOptions({ deps });
           if (kurumsalBasliklar === null) secenekler.yapiBasliklari = null;
           else if (kurumsalBasliklar) Object.assign(secenekler.yapiBasliklari.headings, kurumsalBasliklar);
+          if (eksizSablon) secenekler.yapiBasliklari.appendixHeading = null;
           return await route.fulfill({ json: secenekler });
         }
         if (yol.endsWith('/drafts') && yontem === 'GET') return await route.fulfill({ json: { ok: true, ...(await studyo.listStudioDrafts({ deps })) } });
@@ -3189,6 +3190,8 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
       assert.equal(await raporPlani(page).count(), 0, 'Kurumsal stil yüklenemezse plan gösterilmemeli.');
       await page.getByText(/Kurumsal rapor stili yüklenemediği için/u).waitFor();
       await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI[gorsel], giris);
+      assert.equal(await sunum.getByRole('switch', { name: 'Ekler' }).isDisabled(), true);
+      assert.equal(await sunum.locator('.ers-anatomy .is-appendix').count(), 0);
       await bolgeSigiyor(page, sunum, senaryo.ad);
       await bolgeGoruntusu(page, sunum, cikti, `${senaryo.ad}-sunum`);
       return;
@@ -3206,7 +3209,9 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
     // Uzun kapak başlığı: kartta kırpılmadan sığmalı ve Word belgesine aynen taşınmalı.
     if (ayar.kapakBasligi) await sunum.getByRole('textbox', { name: 'Kapak başlığı' }).fill(ayar.kapakBasligi);
     const durumlar = sunum.locator('.ers-component-state');
-    assert.deepEqual(await durumlar.allTextContents(), beklenenBilesenDurumlari(gorsel, ayrinti), `${senaryo.ad}: bileşen durumları`);
+    const beklenenDurumlar = beklenenBilesenDurumlari(gorsel, ayrinti);
+    if (ayar.eksizSablon) beklenenDurumlar[3] = 'Bu sunumda yok';
+    assert.deepEqual(await durumlar.allTextContents(), beklenenDurumlar, `${senaryo.ad}: bileşen durumları`);
     assert.ok(await sunum.locator('.ers-anatomy').evaluateAll((items) => items.every((el) => el.getAttribute('aria-hidden') === 'true')),
       'Şematik sayfa çizimi ekran okuyucudan gizlenmeli.');
     const ozet = page.locator('dt').filter({ hasText: /^Sunum$/u }).locator('xpath=following-sibling::dd[1]');
@@ -3243,11 +3248,17 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
     if (gorsel === 'duzyazi_agirlikli') assert.doesNotMatch(ilk, /Kartlar/u, 'Anlatı odaklı sunumda kart planlanmamalı.');
     else assert.match(ilk, /Kartlar \(veriye bağlı\)/u, 'Veriye bağlı kart ekran okuyucuya metinle bildirilmeli.');
     const ekSatiri = await satirlar.last().textContent();
-    const ekBeklenen = beklenenBilesenDurumlari(gorsel, ayrinti)[3];
+    const ekBeklenen = beklenenDurumlar[3];
     const ekler = sunum.getByRole('switch', { name: 'Ekler' });
-    assert.equal(await ekler.isDisabled(), ekBeklenen === 'Bu sunumda yok', 'Ekler anahtarı seçili sunuma uygun olmalı.');
+    assert.equal(await ekler.getAttribute('aria-checked'), 'true', 'Anahtar kayıtlı ek tercihini göstermeli.');
+    assert.equal(await ekler.isDisabled(), ekBeklenen === 'Bu sunumda yok' && !ayar.eksizSablon, 'Ekler anahtarı şablona ve seçili sunuma uygun olmalı.');
     assert.match(ekSatiri, ekBeklenen === 'Bu sunumda yok' ? /Bu sunumda yok/u : /Ek A \(veriye bağlı\)/u, `${senaryo.ad}: Ekler satırı`);
 
+    if (ayar.eksizSablon) {
+      await ekler.click();
+      assert.equal(await ekler.getAttribute('aria-checked'), 'false');
+      assert.equal(await ekler.isDisabled(), true);
+    }
     if (ayar.klavye) {
       assert.equal(await ekler.isEnabled(), true, 'Klavye senaryosunda Ekler anahtarı etkin olmalı.');
       await tabIleOdaklan(page, ekler);
@@ -3272,6 +3283,7 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
       const yapilandirma = istek.postDataJSON()?.yapilandirma;
       assert.equal(yapilandirma?.sunum?.gorseller, gorsel, 'Üretim isteği seçili sunumu taşımalı.');
       assert.equal(yapilandirma?.istek?.ayrinti, ayrinti, 'Üretim isteği seçili ayrıntıyı taşımalı.');
+      assert.equal(yapilandirma?.sunum?.ekler, !ayar.eksizSablon, 'Üretim isteği yöneticinin ek tercihini taşımalı.');
       assert.deepEqual(Object.keys(yapilandirma).sort(), ['istek', 'kunye', 'sema', 'sunum', 'yapi', 'yazim'].filter((alan) => alan in yapilandirma).sort(),
         'Üretim isteği E3A için yeni yapılandırma alanı taşımamalı.');
       assert.equal('bolum_sunumu' in yapilandirma || 'bilesenler' in yapilandirma, false, 'Bölüm sunum tercihleri üretime etkinleştirilmemeli.');
@@ -3281,5 +3293,5 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
         kanitGorseli: gorsel !== 'duzyazi_agirlikli', kapak: ayar.kapak, ekGorevi: ayar.ekGorevi, kapakBasligi: ayar.kapakBasligi
       });
     }
-  }, { kaynaklar: Boolean(ayar.kaynak), kurumsalBasliklar: ayar.stilYok ? null : undefined });
+  }, { kaynaklar: Boolean(ayar.kaynak), kurumsalBasliklar: ayar.stilYok ? null : undefined, eksizSablon: ayar.eksizSablon });
 }

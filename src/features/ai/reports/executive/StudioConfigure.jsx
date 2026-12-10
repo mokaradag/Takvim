@@ -459,12 +459,12 @@ function PresentationCard({ config, onChange, structureHeadings }) {
   const invalidSubtitle = !normalizeUntrustedShortText(subtitle, STUDIO_SUBTITLE_MAX_CHARS).ok;
   const editTitle = useStudioTextEdit(title, STUDIO_TITLE_MAX_CHARS, (value) => onChange(update(config, ['kunye', 'baslik'], value)));
   const editSubtitle = useStudioTextEdit(subtitle, STUDIO_SUBTITLE_MAX_CHARS, (value) => onChange(update(config, ['kunye', 'alt_baslik'], value)));
-  const hasAppendix = structureHeadings?.appendixHeading !== null;
+  const hasAppendix = Boolean(structureHeadings?.appendixHeading);
+  const appendixEnabled = sunum.ekler !== false;
   const appendixAvailable = hasAppendix && reportAppendixAvailable(sunum.gorseller, config.istek.ayrinti);
-  const appendixDescription = !hasAppendix ? 'Kurumsal şablon ekleri desteklemiyor.'
-    : sunum.gorseller === 'duzyazi_agirlikli' ? 'Anlatı odaklı sunumda ekler yer almaz.'
-    : 'Veri zengin sunumda veya kapsamlı ayrıntıda uygun görev varsa ek görev tablosu eklenir.';
+  const canDisableUnsupportedAppendix = structureHeadings?.appendixHeading === null && appendixEnabled;
   const components = studioPresentationComponents(config, structureHeadings);
+  const appendixDescription = components.find(({ kimlik }) => kimlik === 'ek_a').aciklama;
   return <section className="ers-card ers-presentation" aria-labelledby={`${id}-baslik`}>
     <div className="ers-section-head">
       <h3 id={`${id}-baslik`}>Sunum ve kapak</h3>
@@ -474,7 +474,7 @@ function PresentationCard({ config, onChange, structureHeadings }) {
       <div className="ers-option-cards" role="radiogroup" aria-labelledby={id}>
         {STUDIO_OPTIONS.gorseller.map((value) => <label key={value} className={`ers-option-card ers-visual-option${sunum.gorseller === value ? ' is-active' : ''}`}>
           <input type="radio" name={`${id}-g`} value={value} checked={sunum.gorseller === value} onChange={() => onChange(update(config, ['sunum', 'gorseller'], value))} />
-          <PresentationAnatomy visuals={value} appendix={hasAppendix && reportAppendixAvailable(value, config.istek.ayrinti) && sunum.ekler !== false} />
+          <PresentationAnatomy visuals={value} appendix={appendixEnabled && hasAppendix && reportAppendixAvailable(value, config.istek.ayrinti)} />
           <strong>{STUDIO_LABELS.gorseller[value]}</strong>
           <small>{STUDIO_LABELS.gorsellerAciklama[value]}</small>
         </label>)}
@@ -497,7 +497,7 @@ function PresentationCard({ config, onChange, structureHeadings }) {
         })}
       </ul>
     </div>
-    <ToggleField label="Ekler" description={appendixDescription} checked={appendixAvailable && sunum.ekler !== false} disabled={!appendixAvailable}
+    <ToggleField label="Ekler" description={appendixDescription} checked={appendixEnabled} disabled={!appendixAvailable && !canDisableUnsupportedAppendix}
       onChange={(value) => onChange(update(config, ['sunum', 'ekler'], value))} />
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>

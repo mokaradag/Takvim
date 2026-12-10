@@ -22,6 +22,7 @@ test('rapor planı varsayılan ve özelleştirilmiş kurumsal ek başlığını 
     const config = { istek: { kapsam: { tur: 'ekip' } }, sunum: { gorseller: 'ayrintili' } };
     const defaultOptions = await loadStudioOptions({ deps });
     assert.equal(defaultOptions.yapiBasliklari.appendixHeading, 'Ekler');
+    assert.equal(defaultOptions.yapiBasliklari.hasIndicatorCards, true);
     assert.equal(structureReportPlan(config, 'ekip', defaultOptions.yapiBasliklari).at(-1).baslik, 'Ekler');
 
     const style = structuredClone(await loadStudioStyle());
@@ -52,6 +53,19 @@ test('şablon sırası yapısız plana yansır, yapılandırılmış plan kendi 
     assert.deepEqual(plan({ kip: 'ozel' }).map(({ kimlik }) => kimlik), ['kaynak_ve_yontem', 'genel_sonuc', 'ekler']);
     assert.deepEqual(plan({ kip: 'akilli', yaklasim: 'faaliyet' }).map(({ kimlik }) => kimlik), ['genel_sonuc', 'kaynak_ve_yontem', 'ekler']);
     assert.equal(plan(null).at(-1).durum, 'kapali');
+  });
+});
+
+test('yazar stili yüklenir ancak gösterge kartları tanımlı değilse plan kartları göstermez', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const current = await loadStudioStyle();
+    for (const gorseller of [undefined, { kapak_varyantlari: current.gorseller.kapak_varyantlari }]) {
+      const { yapiBasliklari } = await loadStudioOptions({ deps: { ...deps, loadStyle: async () => ({ ...current, gorseller }) } });
+      assert.ok(yapiBasliklari.personActivityHeading);
+      assert.equal(yapiBasliklari.hasIndicatorCards, false);
+      const plan = structureReportPlan({ sunum: { gorseller: 'temel' } }, 'ekip', yapiBasliklari);
+      assert.equal(plan[0].bilesenler.some(({ kimlik }) => kimlik === 'gosterge_kartlari'), false);
+    }
   });
 });
 

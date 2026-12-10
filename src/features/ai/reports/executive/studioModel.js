@@ -264,8 +264,7 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
   if (selection?.oncelik && selection.oncelik !== 'tum') selectionParts.push(STUDIO_LABELS.oncelik[selection.oncelik]);
   if (selection?.odaklar?.length) selectionParts.push(selection.odaklar.map((lens) => STUDIO_LABELS.odaklar[lens]).join(', '));
   const partialProject = choices.some((choice) => choice.erisim === 'kismi' && request.kapsam.kimlikler.includes(choice.deger));
-  const appendix = !reportAppendixAvailable(config?.sunum?.gorseller, request.ayrinti)
-    ? 'Ekler uygulanmaz' : config?.sunum?.ekler === false ? 'Ekler kapalı' : 'Ekler, uygun görev varsa';
+  const appendix = appendixPresentation(config, options?.yapiBasliklari).ozet;
   return [
     { kimlik: 'tur', etiket: 'Rapor', deger: `${STUDIO_LABELS.raporTuru[request.rapor_turu] ?? '—'}${period ? ` · ${formatDayRange(period.baslangic, period.bitis)}` : ''}` },
     { kimlik: 'kapsam', etiket: 'Kapsam', deger: scopeType ? `${STUDIO_LABELS.kapsam[scopeType]}${scopeLabels.length ? `: ${scopeLabels.slice(0, 3).join(', ')}${scopeLabels.length > 3 ? ` +${scopeLabels.length - 3}` : ''}` : ''}${partialProject ? ' · Kısmi projelerde yalnızca görünür görevler' : ''}` : 'Seçilmedi' },
@@ -295,17 +294,31 @@ export const STUDIO_PRESENTATION_COMPONENTS = Object.freeze([
 
 const VISUALS_OFF = 'Anlatı odaklı sunumda yer almaz.';
 
+function appendixPresentation(config, structureHeadings) {
+  if (config?.sunum?.ekler === false) {
+    return { durum: 'yok', aciklama: 'Ekler kapatıldı.', ozet: 'Ekler kapalı' };
+  }
+  const heading = structureHeadings?.appendixHeading;
+  if (heading === null) {
+    return { durum: 'yok', aciklama: 'Kurumsal şablon ekleri desteklemiyor.', ozet: 'Şablonda ek desteği yok' };
+  }
+  if (!heading) {
+    return { durum: 'yok', aciklama: 'Kurumsal şablonun ek desteği doğrulanamadı.', ozet: 'Ek desteği doğrulanamadı' };
+  }
+  const visuals = config?.sunum?.gorseller ?? 'temel';
+  if (!reportAppendixAvailable(visuals, config?.istek?.ayrinti ?? 'standart')) {
+    const aciklama = visuals === 'duzyazi_agirlikli' ? VISUALS_OFF : 'Veri zengin sunum ya da Kapsamlı ayrıntı gerekir.';
+    return { durum: 'yok', aciklama, ozet: 'Ekler uygulanmaz' };
+  }
+  return { durum: 'kosullu', aciklama: 'Kanıt paketinde ek tabloya uygun görev varsa.', ozet: 'Ekler, uygun görev varsa' };
+}
+
 export function studioPresentationComponents(config, structureHeadings) {
   const visuals = config?.sunum?.gorseller ?? 'temel';
-  const ayrinti = config?.istek?.ayrinti ?? 'standart';
   const on = visuals !== 'duzyazi_agirlikli';
   const scope = config?.istek?.kapsam;
   const singleProject = scope?.tur === 'proje' || (scope?.tur === 'projeler' && scope.kimlikler?.length === 1);
-  const appendix = !reportAppendixAvailable(visuals, ayrinti)
-    ? { durum: 'yok', aciklama: on ? 'Veri zengin sunum ya da Kapsamlı ayrıntı gerekir.' : VISUALS_OFF }
-    : structureHeadings?.appendixHeading === null ? { durum: 'yok', aciklama: 'Kurumsal şablon ekleri desteklemiyor.' }
-      : config?.sunum?.ekler === false ? { durum: 'yok', aciklama: 'Ekler kapatıldı.' }
-        : { durum: 'kosullu', aciklama: 'Kanıt paketinde ek tabloya uygun görev varsa.' };
+  const { durum, aciklama } = appendixPresentation(config, structureHeadings);
   const states = {
     gosterge_kartlari: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
       : structureHeadings?.hasIndicatorCards === false ? { durum: 'yok', aciklama: 'Kurumsal stilde gösterge kartı tanımlı değil.' }
@@ -315,7 +328,7 @@ export function studioPresentationComponents(config, structureHeadings) {
     tablo_1: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
       : singleProject ? { durum: 'yok', aciklama: 'Proje tablosu için kapsamda en az iki proje gerekir.' }
         : { durum: 'kosullu', aciklama: 'Kapsamda en az iki proje için dönem ölçüsü varsa; görev tamamlanmayan proje 0 ile yer alır.' },
-    ek_a: appendix,
+    ek_a: { durum, aciklama },
     kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; veri anı, kapsam ve kaynakları açıklar.' }
   };
   return STUDIO_PRESENTATION_COMPONENTS.map((component) => Object.freeze({ ...component, ...states[component.kimlik] }));

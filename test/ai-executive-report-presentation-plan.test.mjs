@@ -12,12 +12,14 @@ import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
 
 const { defaultStudioConfig, STUDIO_DETAIL_EVIDENCE_LIMITS } = await import('../src/domain/ai/report/reportStudioConfig.js');
 const { REPORT_SERVER_BLOCKS_BY_ROLE } = await import('../src/domain/ai/report/reportComposition.js');
+const { REPORT_SOURCE_LIMITS } = await import('../src/domain/ai/report/reportSources.js');
 const { STUDIO_PRESENTATION_COMPONENTS, studioPresentationComponents } = await import('../src/features/ai/reports/executive/studioModel.js');
 const { structureReportPlan, structureSourceAvailability } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 const { StudioConfigure } = await import('../src/features/ai/reports/executive/StudioConfigure.jsx');
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
 const CANONICAL = ['yonetici_degerlendirmesi', 'one_cikan_gelismeler', 'faaliyetler', 'riskler', 'oncelikler', 'genel_sonuc'];
+const HEADINGS = { appendixHeading: 'Ekler', hasIndicatorCards: true };
 
 function config(overrides = {}) {
   const base = defaultStudioConfig();
@@ -30,8 +32,8 @@ function config(overrides = {}) {
   };
 }
 
-const states = (value) => Object.fromEntries(studioPresentationComponents(value).map((item) => [item.kimlik, item.durum]));
-const planOf = (value, headings, options) => structureReportPlan(value, value.istek.kapsam?.tur ?? null, headings, options);
+const states = (value) => Object.fromEntries(studioPresentationComponents(value, HEADINGS).map((item) => [item.kimlik, item.durum]));
+const planOf = (value, headings = HEADINGS, options) => structureReportPlan(value, value.istek.kapsam?.tur ?? null, headings, options);
 
 test('sunum bileşenleri: anlatı odaklı sunumda yalnızca kaynak notu kalır, ekler hiçbir ayrıntıda açılmaz', () => {
   for (const ayrinti of ['kisa', 'standart', 'kapsamli']) {
@@ -45,11 +47,11 @@ test('sunum bileşenleri: dengeli ve veri zengin sunumda veriye bağlı bileşen
   assert.deepEqual(states(config()), { gosterge_kartlari: 'kosullu', sekil_1: 'kosullu', tablo_1: 'kosullu', ek_a: 'yok', kaynak_notu: 'dahil' });
   assert.equal(states(config({ istek: { ayrinti: 'kapsamli' } })).ek_a, 'kosullu', 'Kapsamlı ayrıntı dengeli sunumda ekleri açar.');
   assert.equal(states(config({ sunum: { gorseller: 'ayrintili' } })).ek_a, 'kosullu');
-  const closed = studioPresentationComponents(config({ sunum: { gorseller: 'ayrintili', ekler: false } })).find((item) => item.kimlik === 'ek_a');
+  const closed = studioPresentationComponents(config({ sunum: { gorseller: 'ayrintili', ekler: false } }), HEADINGS).find((item) => item.kimlik === 'ek_a');
   assert.deepEqual([closed.durum, closed.aciklama], ['yok', 'Ekler kapatıldı.']);
-  const unavailable = studioPresentationComponents(config()).find((item) => item.kimlik === 'ek_a');
+  const unavailable = studioPresentationComponents(config(), HEADINGS).find((item) => item.kimlik === 'ek_a');
   assert.match(unavailable.aciklama, /Veri zengin sunum ya da Kapsamlı ayrıntı/u);
-  for (const item of studioPresentationComponents(config({ sunum: { gorseller: 'ayrintili' } }))) {
+  for (const item of studioPresentationComponents(config({ sunum: { gorseller: 'ayrintili' } }), HEADINGS)) {
     assert.doesNotMatch(item.aciklama, /\d{2,}/u, 'Açıklamalar sayı önizlemesi içermez.');
     assert.ok(Object.isFrozen(item));
   }
@@ -85,7 +87,8 @@ test('rapor planı: özel kipte başlık, sıra, özel bölüm, kaynak ataması 
     { kimlik: 'riskler' }, { kimlik: 'oncelikler' }, { kimlik: 'ozel_1', rol: 'ozel', baslik: 'Tedarik ve Lisanslar' },
     { kimlik: 'ozel_2', rol: 'faaliyet_ilerleme', baslik: '' }, { kimlik: 'genel_sonuc' }
   ], kaynak_esleme: [{ kaynak: 'Y1', karar: 'ata', bolumler: ['ozel_1', 'riskler'] }, { kaynak: 'Y2', karar: 'ata', bolumler: ['ozel_1'] }, { kaynak: 'Y3', karar: 'haric' }] };
-  const plan = planOf(value);
+  const sources = { oturum: 'guncel', belgeKimlikleri: ['Y1', 'Y2', 'Y3'], belgeSayisi: 3, dogrulandi: true, sureSonu: 1000 };
+  const plan = planOf(value, HEADINGS, { availability: structureSourceAvailability(value, sources, true, 'guncel', 0) });
   assert.deepEqual(plan.map(({ kimlik }) => kimlik), ['yonetici_degerlendirmesi', 'faaliyetler', 'one_cikan_gelismeler', 'riskler', 'oncelikler', 'ozel_1', 'ozel_2', 'genel_sonuc', 'kaynak_ve_yontem', 'ekler']);
   const byId = Object.fromEntries(plan.map((section) => [section.kimlik, section]));
   assert.equal(byId.yonetici_degerlendirmesi.baslik, 'Kurul İçin Özet');
@@ -121,7 +124,7 @@ test('rapor planı: gerçek Stüdyo akışından alınan v1 ve v2 kompozisyonlar
 });
 
 function mountConfigure(initial, extra = {}) {
-  const options = { modeller: [{ kimlik: 'otomatik', etiket: 'Otomatik' }], kapsam: { ekip: [{ deger: 'tum_ekip', etiket: 'Tüm ekip' }] }, ...extra.options };
+  const options = { yapiBasliklari: HEADINGS, modeller: [{ kimlik: 'otomatik', etiket: 'Otomatik' }], kapsam: { ekip: [{ deger: 'tum_ekip', etiket: 'Tüm ekip' }] }, ...extra.options };
   function Fixture() {
     const [value, onChange] = React.useState(initial);
     return React.createElement(StudioConfigure, { config: value, options, onChange, now: Date.parse('2026-12-02'), loadingDraft: extra.loadingDraft ?? false });
@@ -143,7 +146,14 @@ test('sunum kartı ve plan şablonda bulunmayan ekleri, tanımsız kartları ve 
         assert.equal(componentState(view.host, label), 'Bu sunumda yok');
       }
       assert.match(view.host.querySelector('.ers-presentation').textContent, /Kurumsal şablon ekleri desteklemiyor/u);
-      assert.equal(view.host.querySelector('.ers-presentation [role="switch"]').disabled, true);
+      assert.match(view.host.querySelector('.ers-summary').textContent, /Şablonda ek desteği yok/u);
+      const appendix = view.host.querySelector('.ers-presentation [role="switch"]');
+      assert.equal(appendix.getAttribute('aria-checked'), 'true');
+      assert.equal(appendix.disabled, false);
+      click(appendix);
+      assert.equal(appendix.getAttribute('aria-checked'), 'false');
+      assert.equal(appendix.disabled, true);
+      assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler kapalı/u);
       assert.equal(view.host.querySelector('.ers-plan-item:last-child').textContent.includes('Bu sunumda yok'), true);
       assert.doesNotMatch(view.host.querySelector('.ers-plan').textContent, /Kartlar|Tablo 1|Ek A/u);
     } finally { view.unmount(); }
@@ -160,9 +170,23 @@ test('rapor planı doğrulanmamış ya da önceki oturumda kalmış atamayı ge�
   assert.deepEqual(availability.staleIds, ['Y1']);
   const risk = (status) => planOf(value, undefined, { availability: status }).find(({ kimlik }) => kimlik === 'riskler');
   assert.deepEqual([risk(availability).durum, risk(availability).kaynakSayisi], ['kanit_varsa', 0]);
-  assert.equal(risk({ staleIds: [], verifying: true }).kaynakSayisi, 0);
-  assert.equal(risk({ staleIds: [], verifying: false }).kaynakSayisi, 1);
+  assert.equal(risk(structureSourceAvailability(value, { ...sources, dogrulandi: false }, true, 'guncel', 0)).kaynakSayisi, 0);
+  assert.equal(risk(structureSourceAvailability(value, sources, true, 'guncel', 0)).kaynakSayisi, 1);
+  assert.equal(risk(undefined).kaynakSayisi, 0);
   assert.equal(value.yapi.kaynak_esleme.length, 1);
+});
+
+test('rapor planı geçersiz ek bilgiyi saymaz ve yönetici atamasını korur', () => {
+  const value = config({ yapi: { kip: 'ozel', yaklasim: 'faaliyet', kaynak_esleme: [{ kaynak: 'Y0', karar: 'ata', bolumler: ['riskler'] }] } });
+  const decision = structuredClone(value.yapi.kaynak_esleme);
+  for (const [ekBilgi, expected] of [['İncelenecek risk.', ['acik', 1]], ['x'.repeat(REPORT_SOURCE_LIMITS.maxNoteChars + 1), ['kanit_varsa', 0]],
+    ['Düzeltilen risk.', ['acik', 1]]]) {
+    const availability = structureSourceAvailability(value, { ekBilgi }, true, null, 0);
+    const risk = planOf(value, HEADINGS, { availability }).find(({ kimlik }) => kimlik === 'riskler');
+    assert.deepEqual([risk.durum, risk.kaynakSayisi], expected);
+    assert.deepEqual(availability.staleIds, []);
+    assert.deepEqual(value.yapi.kaynak_esleme, decision);
+  }
 });
 
 test('Yapılandır: sunum kartı gelişmiş panel açılmadan görünür ve seçim bileşen durumlarını anında günceller', () => {
@@ -175,11 +199,16 @@ test('Yapılandır: sunum kartı gelişmiş panel açılmadan görünür ve seç
     assert.equal(componentState(view.host, 'Gösterge kartları'), 'Veriye bağlı');
     assert.equal(componentState(view.host, 'Ek A · Görev tablosu'), 'Bu sunumda yok');
     assert.equal(componentState(view.host, 'Kaynak ve yöntem notu'), 'Dahil');
+    const appendix = card.querySelector('[role="switch"]');
+    assert.equal(appendix.disabled, true);
+    assert.equal(appendix.getAttribute('aria-checked'), 'true');
     click(optionByValue(view.host, 'duzyazi_agirlikli'));
     assert.deepEqual([...view.host.querySelectorAll('.ers-component-state')].map((item) => item.textContent),
       ['Bu sunumda yok', 'Bu sunumda yok', 'Bu sunumda yok', 'Bu sunumda yok', 'Dahil']);
     click(optionByValue(view.host, 'ayrintili'));
     assert.equal(componentState(view.host, 'Ek A · Görev tablosu'), 'Veriye bağlı');
+    assert.equal(appendix.disabled, false);
+    assert.equal(appendix.getAttribute('aria-checked'), 'true');
     assert.ok([...card.querySelectorAll('.ers-anatomy')].every((item) => item.getAttribute('aria-hidden') === 'true'), 'Şematik çizim ekran okuyucudan gizlidir.');
     assert.equal(view.host.querySelector('.ers-advanced-toggle .ers-count'), null, 'Sunum tercihi artık gelişmiş sayaçta sayılmaz.');
     assert.doesNotMatch(view.host.querySelector('.ers-advanced-copy small').textContent, /sunum|kapak/u);
@@ -228,11 +257,18 @@ test('Yapılandır: rapor planı bölümleri, kanıta bağlı ve kapalı bölüm
 });
 
 test('Yapılandır: stil başlıkları yüklenemezse plan gösterilmez; taslak okunurken plan meşgul durumunu bildirir', () => {
-  const withoutStyle = mountConfigure(config(), { options: { yapiBasliklari: null } });
+  const withoutStyle = mountConfigure(config({ sunum: { gorseller: 'ayrintili' } }), { options: { yapiBasliklari: null } });
   try {
     assert.equal(withoutStyle.host.querySelector('.ers-plan'), null);
     assert.match(withoutStyle.host.textContent, /Kurumsal rapor stili yüklenemediği için/u);
     assert.ok(withoutStyle.host.querySelector('.ers-presentation'), 'Sunum tercihi stil yüklenmese de seçilebilir.');
+    assert.equal(componentState(withoutStyle.host, 'Ek A · Görev tablosu'), 'Bu sunumda yok');
+    const appendix = withoutStyle.host.querySelector('.ers-presentation [role="switch"]');
+    assert.equal(appendix.disabled, true);
+    assert.equal(appendix.getAttribute('aria-checked'), 'true');
+    assert.match(appendix.textContent, /Kurumsal şablonun ek desteği doğrulanamadı/u);
+    assert.match(withoutStyle.host.querySelector('.ers-summary').textContent, /Ek desteği doğrulanamadı/u);
+    assert.equal(withoutStyle.host.querySelector('.ers-presentation .ers-anatomy .is-appendix'), null);
   } finally { withoutStyle.unmount(); }
   const loading = mountConfigure(config(), { loadingDraft: true });
   try {

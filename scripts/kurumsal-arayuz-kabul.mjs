@@ -257,7 +257,7 @@ const KUMELER = {
     }
   },
   // 4I-E3A sunum kartı ve rapor planı: görünümler, temalar, vurgular, yazı ölçeği, yakınlaştırma, klavye, zorunlu renkler,
-  // dokunmatik giriş ve altı Word belgesi çeşidi. Belgeler ve görüntüler yalnızca depo dışındaki kanıt dizinine yazılır.
+  // dokunmatik giriş ve Word belgesi çeşitleri. Belgeler ve görüntüler yalnızca depo dışındaki kanıt dizinine yazılır.
   sunum(liste) {
     const uzunBaslik = 'Bölgesel Tedarik, Lisans Yenileme ve Sözleşme Onaylarının Dönem İçi Koordinasyon Değerlendirmesi';
     const uzunKapak = 'Dijital Dönüşüm Programı Saha Kurulumu, Veri Platformu Geçişi ve Siber Güvenlik Uyumu Haftalık Yönetici Durum Raporu';
@@ -266,6 +266,7 @@ const KUMELER = {
       ['dengeli-belge', [1366, 768], 'dark', { gorsel: 'temel', riskleriKapat: true, belge: true }],
       ['anlati-odakli-belge', [1024, 768], 'light', { gorsel: 'duzyazi_agirlikli', belge: true }],
       ['kapsamli-ekler-belge', [768, 1024], 'dark', { gorsel: 'temel', ayrinti: 'kapsamli', belge: true, ekGorevi: 'Saha testi hazırlık ve çalıştırma' }],
+      ['ek-destegi-olmayan-sablon', [1366, 768], 'light', { gorsel: 'ayrintili', ayrinti: 'kapsamli', eksizSablon: true, ozelYapi: true, ozelBaslik: 'Tedarik ve Lisanslar', belge: true }],
       ['ozel-yapi-belge', [1440, 900], 'light', { gorsel: 'ayrintili', ozelYapi: true, ozelBaslik: 'Tedarik ve Lisanslar', kaynak: true, riskleriKapat: true, belge: true }],
       ['beyaz-kapak-belge', [1920, 1080], 'dark', { gorsel: 'ayrintili', kapak: 'acik', ayrinti: 'kapsamli', kapakBasligi: uzunKapak, belge: true }, { vurgu: 'mor' }],
       ['mobil-390', [390, 844], 'light', { gorsel: 'ayrintili' }],
@@ -275,7 +276,7 @@ const KUMELER = {
       ['yakinlastirma-200', [960, 540], 'dark', { gorsel: 'ayrintili', ayrinti: 'kapsamli' }, { deviceScaleFactor: 2 }],
       ['klavye', [1366, 768], 'light', { gorsel: 'ayrintili', ayrinti: 'kapsamli', klavye: true }, { tweaks: { reduceMotion: true } }],
       ['zorunlu-renk', [1366, 768], 'dark', { gorsel: 'ayrintili', zorunluRenk: true }],
-      ['stil-yuklenemedi', [1366, 768], 'light', { gorsel: 'duzyazi_agirlikli', stilYok: true }, { vurgu: 'kehribar' }],
+      ['stil-yuklenemedi', [1366, 768], 'light', { gorsel: 'ayrintili', stilYok: true }, { vurgu: 'kehribar' }],
       ['dokunmatik-tablet', [768, 1024], 'light', { gorsel: 'duzyazi_agirlikli', riskleriKapat: true }, { dokunmatik: true, vurgu: 'gul' }]
     ]) {
       liste.push(senaryo(`rapor-sunumu-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula: raporSunumPlani, sunumAyari, ...ek }));

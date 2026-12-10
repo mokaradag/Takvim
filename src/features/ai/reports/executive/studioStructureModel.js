@@ -358,8 +358,9 @@ export function structureSectionAssignments(config, availability) {
 export function structureReportPlan(config, scopeType, structureHeadings, { availability, structured } = {}) {
   const components = new Map(studioPresentationComponents(config, structureHeadings).map((item) => [item.kimlik, item]));
   const assignments = structureSectionAssignments(config, availability);
+  const usableSources = new Set(availability?.sourceItems?.map(({ kimlik }) => kimlik));
   const narrative = structureRows(config, scopeType, structureHeadings).map((row) => {
-    const sources = row.kapali ? [] : (assignments.get(row.kimlik) ?? []);
+    const sources = row.kapali ? [] : (assignments.get(row.kimlik) ?? []).filter((id) => usableSources.has(id));
     const blocks = row.kapali ? [] : (REPORT_SERVER_BLOCKS_BY_ROLE[REPORT_SECTION_ROLE_BY_ID[row.kimlik]] ?? [])
       .map((content) => components.get(content)).filter((item) => item && item.durum !== 'yok');
     return Object.freeze({

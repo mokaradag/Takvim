@@ -187,10 +187,15 @@ function isDay(value) {
   return date.toISOString().slice(0, 10) === value;
 }
 
-/**
- * Göndergeler: Rota (`E…`, sunucu türetimi `F…`) ve ek kaynak parçası (`B…`). Bilinen gönderge kümesi verilirse onunla,
- * bölüm kaynak izni verilirse parçanın belgesi bu izinle sınırlanır. Yinelenen gönderge sessizce tekilleştirilmez.
- */
+function validateRefContext(ref, path, context, chunk) {
+  if (context.knownRefs && !context.knownRefs.has(ref)) fail('GONDERGE', path);
+  if (chunk && context.allowedSources) {
+    const source = context.chunkSources?.get(ref);
+    if (typeof source !== 'string' || !context.allowedSources.has(source)) fail('GONDERGE', path);
+  }
+}
+
+/** Göndergeler: Rota (`E…`, sunucu türetimi `F…`) ve ek kaynak parçası (`B…`); yinelenen gönderge reddedilir. */
 function refs(value, path, context, { min = 0, kind = null } = {}) {
   dense(value, 0, REPORT_COMPONENT_LIMITS.maxRefsPerList, path);
   if (value.length < min) fail('GONDERGE', path);
@@ -201,8 +206,7 @@ function refs(value, path, context, { min = 0, kind = null } = {}) {
     const chunk = typeof ref === 'string' && REPORT_SOURCE_REF_PATTERN.test(ref);
     if ((!rota && !chunk) || (kind === 'rota' && !rota) || (kind === 'ek_kaynak' && !chunk)) fail('GONDERGE', at);
     if (seen.has(ref)) fail('YINELENEN', at);
-    if (context.knownRefs && !context.knownRefs.has(ref)) fail('GONDERGE', at);
-    if (chunk && context.allowedSources && !context.allowedSources.has(context.chunkSources?.get(ref))) fail('GONDERGE', at);
+    validateRefContext(ref, at, context, chunk);
     seen.add(ref);
   });
   return Object.freeze([...value]);
@@ -443,16 +447,22 @@ function sectionRole(section, v1 = false) {
 function contextOf(options, section) {
   const koken = options.koken ?? null;
   if (koken !== null && !REPORT_COMPONENT_ORIGINS.includes(koken)) fail('SAHIP', '$');
+  const { knownRefs = null, chunkSources = null } = options;
+  if (knownRefs !== null && !(knownRefs instanceof Set)) fail('GONDERGE', '$.knownRefs');
+  if (chunkSources !== null && !(chunkSources instanceof Map)) fail('GONDERGE', '$.chunkSources');
   let allowedSources = null;
   if (section?.kaynak_izni !== undefined && section.kaynak_izni !== null) {
-    if (!Array.isArray(section.kaynak_izni) || section.kaynak_izni.some((id) => typeof id !== 'string' || !SOURCE_ID.test(id))) fail('BOLUM', '$.bolum');
-    allowedSources = new Set(section.kaynak_izni);
+    const ids = Array.isArray(section.kaynak_izni) ? Array.from(section.kaynak_izni) : null;
+    if (!ids || ids.some((id) => typeof id !== 'string' || !SOURCE_ID.test(id))) fail('BOLUM', '$.bolum');
+    allowedSources = new Set(ids);
   }
-  return { koken, knownRefs: options.knownRefs ?? null, chunkSources: options.chunkSources ?? null, allowedSources };
+  return { koken, knownRefs, chunkSources, allowedSources };
 }
 
 /**
  * Tek bileşeni kapalı sözleşmeyle doğrular ve kanonik, dondurulmuş biçimini döndürür.
+ * Kanıt paketine üyelik `knownRefs` ile denetlenir. Bölüm izin listesi varsa her B göndergesi `chunkSources`
+ * eşlemesinde izinli bir belgeye bağlanmalıdır. Bu bağlamlar olmadan doğrulama yalnızca yapısaldır.
  *
  * @param {object} raw - Aday bileşen.
  * @param {{ bolum: { kimlik: string, rol?: string, kaynak_izni?: string[]|null }, koken?: 'model'|'kullanici'|'sunucu',
@@ -514,8 +524,7 @@ function componentIn(raw, path, context) {
       const at = `${path}.kaynaklar[${index}]`;
       if (typeof ref !== 'string' || (!ROTA_REF.test(ref) && !REPORT_SOURCE_REF_PATTERN.test(ref))) fail('GONDERGE', at);
       if (seen.has(ref)) fail('YINELENEN', at);
-      if (context.knownRefs && !context.knownRefs.has(ref)) fail('GONDERGE', at);
-      if (REPORT_SOURCE_REF_PATTERN.test(ref) && context.allowedSources && !context.allowedSources.has(context.chunkSources?.get(ref))) fail('GONDERGE', at);
+      validateRefContext(ref, at, context, REPORT_SOURCE_REF_PATTERN.test(ref));
       seen.add(ref);
     });
     envelopeRefs = Object.freeze([...raw.kaynaklar]);
@@ -526,6 +535,7 @@ function componentIn(raw, path, context) {
 /**
  * Bir bölümün bileşen listesini doğrular: sürüm, bölüm bağı, kesintisiz sıra, tekil kimlik, tür başına tekrar sınırı,
  * anlatı rolünün korunması (anlatı bölümünde en az bir model ya da kullanıcı paragrafı) ve alt başlık hiyerarşisi.
+ * Gönderge bağlamı `validateReportComponent` ile aynı kuralları izler.
  *
  * @param {object} raw - `{ sema, bolum, bilesenler }`.
  * @param {{ bolum: { kimlik: string, rol?: string, kaynak_izni?: string[]|null }, koken?: string, knownRefs?: Set<string>,

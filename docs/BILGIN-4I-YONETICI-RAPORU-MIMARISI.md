@@ -689,7 +689,9 @@ dinamik DOCX (E3C) olarak bölündü.
   - Sahipliği gönderen (`koken`) belirler; model ve kullanıcı sunucu sahipliği atayamaz.
   - Tipli sayısal değer yalnızca sunucu bileşenindedir (birim, dönem, kapsam, köken); model ve kullanıcı sayıyı yalnızca
     kanıt göndergesiyle anar. Eksik değer sıfır değildir. Hesaplama motoru yoktur.
-  - Metin güvenilmez düz metindir; işaretleme alanı yoktur. Göndergeler bölümün kaynak iznine bağlıdır.
+  - Metin güvenilmez düz metindir ve işaretleme alanı yoktur. Gönderge biçimi yapısal olarak denetlenir.
+    Kanıt üyeliği `knownRefs` ile denetlenir. Bölüme `kaynak_izni` verildiğinde B göndergelerinin
+    `chunkSources` eşlemesinde izinli bir belgeye bağlanması gerekir.
   - v1/v2 kompozisyonu kayıpsız izdüşer; izdüşüm kompozisyonu ve onay özetini değiştirmez. İzdüşen liste kaynak
     sürümü (`izdusum`) bildirilerek doğrulanır: v1 izdüşümü v1 kurallarıyla (role bağlı bölüm, öne çıkan tespitin
     bölümü serbest, serbest bileşen yok), v2 ve yeni bileşenler aynı katı kurallarla denetlenir. Kanonik JSON
