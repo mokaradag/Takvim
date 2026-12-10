@@ -20,6 +20,11 @@ import {
   documentTextProblems, evaluateWeeklyTeamDraft, WEEKLY_TEAM_DOCUMENT_TEXTS, WEEKLY_TEAM_LEADER, WEEKLY_TEAM_LEDGER,
   WEEKLY_TEAM_NOW, weeklyTeamReportConfig, weeklyTeamReportSeed, weeklyTeamReportSources
 } from './helpers/weeklyTeamReportScenario.mjs';
+import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
+
+// `server-only` korumalı sunucu modülleri dinamik içe aktarılmadan önce çözümleme kancası açıkça kaydedilir; yardımcı
+// düzeneğin yan etkisine güvenilmez.
+registerServerOnlyShim();
 
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 const sources = await import('../src/server/ai/report/reportSourceService.js');

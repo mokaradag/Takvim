@@ -18,6 +18,11 @@ import { readZipEntries } from './helpers/docxPackage.mjs';
 import { minimalDocx, minimalXlsx } from './helpers/reportSourceFixtures.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
+import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
+
+// `server-only` korumalı sunucu modülleri dinamik içe aktarılmadan önce çözümleme kancası açıkça kaydedilir; yardımcı
+// düzeneğin yan etkisine güvenilmez.
+registerServerOnlyShim();
 
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 const sources = await import('../src/server/ai/report/reportSourceService.js');
