@@ -365,7 +365,8 @@ async function baseline(options) {
 
 const options = args(process.argv.slice(2));
 const modes = { belgeler: generateDocuments, kosu: (opts) => reportRun(opts, 'kosu'), oynat: (opts) => reportRun(opts, 'oynat'), taban: baseline };
-if (!modes[options.mode]) {
+// Kip yalnızca bu tablonun kendi anahtarlarından seçilir; kalıtılmış nesne özellikleri kip sayılmaz.
+if (!Object.hasOwn(modes, options.mode ?? '')) {
   process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban --kayit <depo dışı dizin> [--ayrinti kapsamli|standart]\n');
   process.exit(2);
 }

@@ -364,7 +364,7 @@ test('metin: biçim komutu alanı yoktur; işaretleme düz metin kalır; görün
   for (const extra of [{ html: '<p>x</p>' }, { stil: 'kalin' }, { css: 'color:red' }, { islem: 'sil' }, { word: '<w:p/>' }]) {
     rejects(() => validateReportComponent(paragraph({ metin: 'x', kanitlar: [], ...extra }), section(id)), 'ALAN', '$.veri');
   }
-  for (const metin of ['Ters‮metin', 'Sıfır​genişlik', 'Satır\nsonu', '   ', '⠀', 'Eşlenmemiş\uD800', 42]) {
+  for (const metin of ['Ters\u202Emetin', 'Sıfır\u200Bgenişlik', 'Satır\nsonu', '   ', '\u2800', 'Eşlenmemiş\uD800', 42]) {
     rejects(() => validateReportComponent(paragraph({ metin, kanitlar: [] }), section(id)), 'METIN', '$.veri.metin');
   }
   rejects(() => validateReportComponent(paragraph({ metin: 'ğ'.repeat(4001), kanitlar: [] }), section(id)), 'SINIR', '$.veri.metin');
@@ -417,6 +417,10 @@ test('bölüm kuralları: anlatı rolü korunur, sunucu bölümüne serbest bile
   rejects(() => validateReportSectionComponents(list('ozel_1', [narrative('ozel_1')]), section('ozel_1')), 'BOLUM', '$.bolum');
   rejects(() => validateReportSectionComponents(list('faaliyetler', [narrative('faaliyetler')]), section('faaliyetler', { rol: 'riskler' })), 'BOLUM', '$.bolum');
   rejects(() => validateReportSectionComponents(list('riskler', [narrative('faaliyetler')]), section('faaliyetler')), 'BOLUM', '$.bolum');
+  // Kurumsal rol tablosunda kendi anahtarı olmayan, nesne kalıtımından gelen adlar bölüm kimliği sayılmaz.
+  for (const kimlik of ['constructor', 'tostring', 'hasownproperty']) {
+    rejects(() => validateReportSectionComponents(list(kimlik, [narrative(kimlik)]), section(kimlik)), 'BOLUM', '$.bolum');
+  }
   rejects(() => validateReportSectionComponents({ ...list('faaliyetler', [narrative('faaliyetler')]), sema: '4i-kompozisyon-2' }, section('faaliyetler')), 'SEMA', '$.sema');
   rejects(() => validateReportSectionComponents({ ...list('faaliyetler', [narrative('faaliyetler')]), surum: 2 }, section('faaliyetler')), 'ALAN', '$');
   rejects(() => validateReportSectionComponents(withComponent(list('faaliyetler', [narrative('faaliyetler')]), 0, { tur: 'harita' }), section('faaliyetler')), 'TUR', '$.bilesenler[0].tur');

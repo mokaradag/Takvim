@@ -412,7 +412,7 @@ function payloadRefs(type, data) {
 function sectionRole(section) {
   if (!isPlainObject(section) || typeof section.kimlik !== 'string' || !SECTION_ID.test(section.kimlik)) fail('BOLUM', '$.bolum');
   const custom = REPORT_CUSTOM_SECTION_ID.test(section.kimlik);
-  const role = custom ? section.rol : REPORT_SECTION_ROLE_BY_ID[section.kimlik];
+  const role = custom ? section.rol : (Object.hasOwn(REPORT_SECTION_ROLE_BY_ID, section.kimlik) ? REPORT_SECTION_ROLE_BY_ID[section.kimlik] : null);
   if (!role || !(custom ? REPORT_CUSTOM_SECTION_ROLES.includes(role) : REPORT_SECTION_ROLES.includes(role)) || (section.rol !== undefined && section.rol !== role)) {
     fail('BOLUM', '$.bolum');
   }
@@ -463,7 +463,7 @@ function componentIn(raw, path, context) {
   } else {
     if (raw.kimlik !== `${context.bolum}:${raw.icerik}`) fail('KIMLIK', `${path}.kimlik`);
     // Sabit sunucu içerikleri yalnızca kurumsal bölüm kimliklerine, öne çıkan tespit yalnızca açılış bölümüne bağlıdır.
-    const canonicalRole = REPORT_SECTION_ROLE_BY_ID[context.bolum];
+    const canonicalRole = Object.hasOwn(REPORT_SECTION_ROLE_BY_ID, context.bolum) ? REPORT_SECTION_ROLE_BY_ID[context.bolum] : null;
     if (raw.sahip === 'sunucu' ? !REPORT_SERVER_BLOCKS_BY_ROLE[canonicalRole]?.includes(raw.icerik) : serverSection) fail('ICERIK', `${path}.icerik`);
     if (raw.icerik === 'one_cikan_tespit' && context.bolum !== 'yonetici_degerlendirmesi') fail('ICERIK', `${path}.icerik`);
   }
