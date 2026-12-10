@@ -410,7 +410,7 @@ test('metin: biçim komutu alanı yoktur; işaretleme düz metin kalır; görün
   for (const extra of [{ html: '<p>x</p>' }, { stil: 'kalin' }, { css: 'color:red' }, { islem: 'sil' }, { word: '<w:p/>' }]) {
     rejects(() => validateReportComponent(paragraph({ metin: 'x', kanitlar: [], ...extra }), section(id)), 'ALAN', '$.veri');
   }
-  for (const metin of ['Ters\u202Emetin', 'Sıfır\u200Bgenişlik', 'Satır\nsonu', '   ', '\u2800', 'Eşlenmemiş\uD800', 42]) {
+  for (const metin of ['Ters\u202Emetin', 'Sıfır\u200Bgenişlik', 'Risk \u26A0\uFE0F var', 'Satır\nsonu', '   ', '\u2800', 'Eşlenmemiş\uD800', 42]) {
     rejects(() => validateReportComponent(paragraph({ metin, kanitlar: [] }), section(id)), 'METIN', '$.veri.metin');
   }
   rejects(() => validateReportComponent(paragraph({ metin: 'ğ'.repeat(4001), kanitlar: [] }), section(id)), 'SINIR', '$.veri.metin');
@@ -619,7 +619,11 @@ test('sunum tercihi: anlatı odaklı sunumda veri bileşeni reddedilir; tümü y
   const structure = customStructure();
   const ctx = { structure, gorseller: 'duzyazi_agirlikli' };
   for (const tur of ['tablo', 'gosterge_karti', 'grafik']) {
-    rejectsPreference(() => validateSectionPresentation([{ bolum: 'faaliyetler', bicimler: [{ tur: 'paragraf', en_cok: 3 }, { tur, en_cok: 1 }] }], ctx), 'GORSEL', '$[0].bicimler[1].tur');
+    const explicit = [{ bolum: 'faaliyetler', bicimler: [{ tur: 'paragraf', en_cok: 3 }, { tur, en_cok: 1 }] }];
+    rejectsPreference(() => validateSectionPresentation(explicit, ctx), 'GORSEL', '$[0].bicimler[1].tur');
+    const stored = validateSectionPresentation(explicit, { structure, gorseller: 'ayrintili' });
+    rejectsPreference(() => resolveSectionPresentation(stored, ctx), 'GORSEL', '$[0].bicimler[1].tur');
+    assert.deepEqual(stored, explicit, 'Yöneticinin açık tercihi korunur.');
   }
   const all = validateSectionPresentation([{ bolum: 'faaliyetler', bicimler: 'tumu' }], ctx);
   const resolved = resolveSectionPresentation(all, ctx).find((entry) => entry.bolum === 'faaliyetler');

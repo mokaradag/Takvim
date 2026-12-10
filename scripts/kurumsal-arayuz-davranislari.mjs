@@ -3250,12 +3250,15 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
     const ekSatiri = await satirlar.last().textContent();
     const ekBeklenen = beklenenDurumlar[3];
     const ekler = sunum.getByRole('switch', { name: 'Ekler' });
-    assert.equal(await ekler.getAttribute('aria-checked'), 'true', 'Anahtar kayıtlı ek tercihini göstermeli.');
-    assert.equal(await ekler.isDisabled(), ekBeklenen === 'Bu sunumda yok' && !ayar.eksizSablon, 'Ekler anahtarı şablona ve seçili sunuma uygun olmalı.');
-    assert.match(ekSatiri, ekBeklenen === 'Bu sunumda yok' ? /Bu sunumda yok/u : /Ek A \(veriye bağlı\)/u, `${senaryo.ad}: Ekler satırı`);
+    const ekUygulanabilir = ekBeklenen !== 'Bu sunumda yok';
+    assert.equal(await ekler.getAttribute('aria-checked'), String(ekUygulanabilir), 'Anahtar eklerin uygulanabilirliğini göstermeli.');
+    assert.equal(await ekler.isDisabled(), !ekUygulanabilir, 'Ekler anahtarı şablona ve seçili sunuma uygun olmalı.');
+    assert.match(ekSatiri, ekUygulanabilir ? /Ek A \(veriye bağlı\)/u : /Bu sunumda yok/u, `${senaryo.ad}: Ekler satırı`);
 
     if (ayar.eksizSablon) {
-      await ekler.click();
+      const tercihiKapat = sunum.getByRole('button', { name: 'Ek tercihini kapat' });
+      await tercihiKapat.click();
+      await tercihiKapat.waitFor({ state: 'hidden' });
       assert.equal(await ekler.getAttribute('aria-checked'), 'false');
       assert.equal(await ekler.isDisabled(), true);
     }

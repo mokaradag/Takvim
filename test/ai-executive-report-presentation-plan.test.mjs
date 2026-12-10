@@ -13,7 +13,7 @@ import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
 const { defaultStudioConfig, STUDIO_DETAIL_EVIDENCE_LIMITS } = await import('../src/domain/ai/report/reportStudioConfig.js');
 const { REPORT_SERVER_BLOCKS_BY_ROLE } = await import('../src/domain/ai/report/reportComposition.js');
 const { REPORT_SOURCE_LIMITS } = await import('../src/domain/ai/report/reportSources.js');
-const { STUDIO_PRESENTATION_COMPONENTS, studioPresentationComponents } = await import('../src/features/ai/reports/executive/studioModel.js');
+const { STUDIO_PRESENTATION_COMPONENTS, studioPresentationComponents, summarizeStudioConfig } = await import('../src/features/ai/reports/executive/studioModel.js');
 const { structureReportPlan, structureSourceAvailability } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 const { StudioConfigure } = await import('../src/features/ai/reports/executive/StudioConfigure.jsx');
 
@@ -127,7 +127,9 @@ function mountConfigure(initial, extra = {}) {
   const options = { yapiBasliklari: HEADINGS, modeller: [{ kimlik: 'otomatik', etiket: 'Otomatik' }], kapsam: { ekip: [{ deger: 'tum_ekip', etiket: 'Tüm ekip' }] }, ...extra.options };
   function Fixture() {
     const [value, onChange] = React.useState(initial);
-    return React.createElement(StudioConfigure, { config: value, options, onChange, now: Date.parse('2026-12-02'), loadingDraft: extra.loadingDraft ?? false });
+    return React.createElement(StudioConfigure, { config: value, options, onChange, now: Date.parse('2026-12-02'),
+      loadingDraft: extra.loadingDraft ?? false, sources: extra.sources, placementSession: extra.placementSession,
+      onSourcesChange: extra.sources ? () => {} : null });
   }
   return mountDom(Fixture);
 }
@@ -148,9 +150,11 @@ test('sunum kartı ve plan şablonda bulunmayan ekleri, tanımsız kartları ve 
       assert.match(view.host.querySelector('.ers-presentation').textContent, /Kurumsal şablon ekleri desteklemiyor/u);
       assert.match(view.host.querySelector('.ers-summary').textContent, /Şablonda ek desteği yok/u);
       const appendix = view.host.querySelector('.ers-presentation [role="switch"]');
-      assert.equal(appendix.getAttribute('aria-checked'), 'true');
-      assert.equal(appendix.disabled, false);
-      click(appendix);
+      assert.equal(appendix.getAttribute('aria-checked'), 'false');
+      assert.equal(appendix.disabled, true);
+      const disable = button('Ek tercihini kapat', view.host);
+      click(disable);
+      assert.equal(view.host.contains(disable), false);
       assert.equal(appendix.getAttribute('aria-checked'), 'false');
       assert.equal(appendix.disabled, true);
       assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler kapalı/u);
@@ -161,6 +165,18 @@ test('sunum kartı ve plan şablonda bulunmayan ekleri, tanımsız kartları ve 
   const multi = config({ istek: { kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM'] } } });
   assert.equal(states(multi).tablo_1, 'kosullu');
   assert.equal(states(config()).tablo_1, 'kosullu');
+});
+
+test('ek özeti yükleme durumunu ayırır ve doğrulanmış ayrıntı düzeyini kullanır', () => {
+  const raw = config();
+  const normalized = config({ istek: { ayrinti: 'kapsamli' } });
+  const summary = (options, value = normalized) => summarizeStudioConfig(raw, { options, normalized: value }).at(-1).deger;
+  assert.match(summary(null), /Ekler, uygun görev varsa · Şablon seçenekleri bekleniyor/u);
+  assert.match(summary({ yapiBasliklari: null }), /Ek desteği doğrulanamadı/u);
+  assert.match(summary({ yapiBasliklari: { appendixHeading: null } }), /Şablonda ek desteği yok/u);
+  assert.match(summary({ yapiBasliklari: HEADINGS }), /Ekler, uygun görev varsa$/u);
+  assert.match(summary(null, raw), /Ekler uygulanmaz/u);
+  assert.match(summary(null, config({ sunum: { ekler: false } })), /Ekler kapalı/u);
 });
 
 test('rapor planı doğrulanmamış ya da önceki oturumda kalmış atamayı geçerli saymaz', () => {
@@ -174,6 +190,31 @@ test('rapor planı doğrulanmamış ya da önceki oturumda kalmış atamayı ge�
   assert.equal(risk(structureSourceAvailability(value, sources, true, 'guncel', 0)).kaynakSayisi, 1);
   assert.equal(risk(undefined).kaynakSayisi, 0);
   assert.equal(value.yapi.kaynak_esleme.length, 1);
+});
+
+test('kaynak kullanılabilirliği planı, yerleşim özetini ve zorunluluk göstergelerini birlikte günceller', () => {
+  const value = config({ yapi: { kip: 'ozel', yaklasim: 'faaliyet', kaynak_esleme: [{ kaynak: 'Y1', karar: 'ata', bolumler: ['riskler'] }] } });
+  const current = { oturum: 'guncel', belgeKimlikleri: ['Y1'], belgeSayisi: 1, ekBilgi: '', dogrulandi: true, sureSonu: Infinity };
+  for (const [sources, placementSession, available] of [
+    [current, 'guncel', true],
+    [current, 'eski', false],
+    [{ ...current, belgeKimlikleri: [], belgeSayisi: 0 }, 'guncel', false],
+    [{ ...current, sureSonu: 0 }, 'guncel', false],
+    [{ ...current, dogrulandi: false }, 'guncel', false]
+  ]) {
+    const view = mountConfigure(value, { sources, placementSession, options: { kaynaklar: { durum: 'acik' } } });
+    try {
+      click(view.host.querySelector('.ers-advanced-toggle'));
+      const plan = [...view.host.querySelectorAll('.ers-plan-item')].find((item) => item.textContent.includes('Riskler'));
+      assert.equal(plan.textContent.includes('Kanıt varsa'), !available);
+      assert.equal(view.host.querySelector('.ers-summary').textContent.includes('1 kaynak bölüme atandı'), available);
+      assert.equal(view.host.querySelector('[aria-label="Zorunlu bölümler"]').textContent.includes('Riskler'), available);
+      assert.equal(view.host.querySelector('input[data-ers-focus="riskler:baslik"]').closest('li').textContent.includes('Atanan kaynak:'), available);
+      const optional = [...view.host.querySelectorAll('#ers-advanced-panel [role="switch"]')]
+        .find((control) => document.getElementById(control.getAttribute('aria-labelledby')).textContent.startsWith('Riskler'));
+      assert.equal(optional.disabled, true, 'Kayıtlı yerleşim kararı açıkça çözülmeli.');
+    } finally { view.unmount(); }
+  }
 });
 
 test('rapor planı geçersiz ek bilgiyi saymaz ve yönetici atamasını korur', () => {
@@ -201,8 +242,9 @@ test('Yapılandır: sunum kartı gelişmiş panel açılmadan görünür ve seç
     assert.equal(componentState(view.host, 'Kaynak ve yöntem notu'), 'Dahil');
     const appendix = card.querySelector('[role="switch"]');
     assert.equal(appendix.disabled, true);
-    assert.equal(appendix.getAttribute('aria-checked'), 'true');
+    assert.equal(appendix.getAttribute('aria-checked'), 'false');
     click(optionByValue(view.host, 'duzyazi_agirlikli'));
+    assert.equal(appendix.getAttribute('aria-checked'), 'false');
     assert.deepEqual([...view.host.querySelectorAll('.ers-component-state')].map((item) => item.textContent),
       ['Bu sunumda yok', 'Bu sunumda yok', 'Bu sunumda yok', 'Bu sunumda yok', 'Dahil']);
     click(optionByValue(view.host, 'ayrintili'));
@@ -265,7 +307,7 @@ test('Yapılandır: stil başlıkları yüklenemezse plan gösterilmez; taslak o
     assert.equal(componentState(withoutStyle.host, 'Ek A · Görev tablosu'), 'Bu sunumda yok');
     const appendix = withoutStyle.host.querySelector('.ers-presentation [role="switch"]');
     assert.equal(appendix.disabled, true);
-    assert.equal(appendix.getAttribute('aria-checked'), 'true');
+    assert.equal(appendix.getAttribute('aria-checked'), 'false');
     assert.match(appendix.textContent, /Kurumsal şablonun ek desteği doğrulanamadı/u);
     assert.match(withoutStyle.host.querySelector('.ers-summary').textContent, /Ek desteği doğrulanamadı/u);
     assert.equal(withoutStyle.host.querySelector('.ers-presentation .ers-anatomy .is-appendix'), null);

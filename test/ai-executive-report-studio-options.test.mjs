@@ -56,6 +56,26 @@ test('şablon sırası yapısız plana yansır, yapılandırılmış plan kendi 
   });
 });
 
+test('stil bölümlerinin izdüşümü boş liste öğesini atlar, bozuk yapıda kapsam ve modeller korunur', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const valid = await loadStudioStyle();
+    const loadOptions = (style) => loadStudioOptions({ deps: { ...deps, loadStyle: async () => style } });
+    const expected = await loadOptions(valid);
+    const { bolumler } = valid.yapi;
+    const withEmptyItem = await loadOptions({ ...valid, yapi: { ...valid.yapi, bolumler: [null, ...bolumler] } });
+    assert.deepEqual(withEmptyItem.yapiBasliklari, expected.yapiBasliklari);
+    for (const yapi of [undefined, { ...valid.yapi, bolumler: {} }]) {
+      const options = await loadOptions({ ...valid, yapi });
+      assert.equal(options.yapiBasliklari, null);
+      assert.deepEqual(options.kapsam, expected.kapsam);
+      assert.deepEqual(options.modeller, expected.modeller);
+    }
+    const failure = new Error('Beklenmeyen stil yükleme hatası.');
+    await assert.rejects(loadStudioOptions({ deps: { ...deps, loadStyle: async () => { throw failure; } } }),
+      (error) => error === failure);
+  });
+});
+
 test('yazar stili yüklenir ancak gösterge kartları tanımlı değilse plan kartları göstermez', async () => {
   await withStudioStack({}, async ({ deps }) => {
     const current = await loadStudioStyle();

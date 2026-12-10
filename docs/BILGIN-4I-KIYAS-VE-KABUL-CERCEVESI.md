@@ -377,8 +377,8 @@ geçmez; onu büyük kapsamla tamamlar.
   Canlı koşu tek köprü çağrısı için yer ayırır ve çağrıdan önce istenen çıktı sınırı ile süre aşımını ayarlar.
   Gerçek sağlayıcı isteği sayısı ve belirteç kullanımı çağrıdan sonra defterden ölçülür. Önceki harcamayı
   denetleyen köprü, ilk isteğin önbelleksiz girdi miktarını gönderimden önce kestirmez. Yeniden deneme veya
-  model yükseltme yapılmaz. Geçersiz yanıt olduğu gibi saklanır ve raporlanır. Ham yanıt yalnızca depo dışındaki
-  kabul dizinine yazılır.
+  model yükseltme yapılmaz. Köprünün döndürdüğü yanıt metni kabul dizinine yazılır ve ret nedeni kaydedilir.
+  Sağlayıcı zaman aşımında veya köprü hatasında kısmi metin dönmeyebilir. Kabul dizini depo dışındadır.
 
 **Ölçüler:** yetkili / kapsamda uygun / modele giden / dışarıda kalan görev sayıları ve ayrıca sıralı paket görev
 kimlikleri (`paket_gorev_kimlikleri`), atıf yapılan görev ve belge, atıfsız paragraf, iddia sınıfları, atıfla

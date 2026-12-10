@@ -12,7 +12,6 @@ import {
   REPORT_PROSE_STYLES
 } from '../../../../domain/ai/report/reportEditorial.js';
 import {
-  reportAppendixAvailable,
   STUDIO_DETAIL_EVIDENCE_LIMITS,
   STUDIO_LABELS,
   STUDIO_OPTIONS,
@@ -21,10 +20,10 @@ import {
   STUDIO_TITLE_MAX_CHARS,
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { formatDayRange, preflightStudioConfig, sectionNumber, studioPresentationComponents, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError } from './studioModel.js';
+import { appendixPresentation, formatDayRange, preflightStudioConfig, sectionNumber, studioPresentationComponents, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError } from './studioModel.js';
 import { StudioSources } from './StudioSources.jsx';
 import { StudioStructure } from './StudioStructure.jsx';
-import { dropSourceMappings, structurePlacementSummary, structureReportPlan, structureRows, structureSectionAssignments, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
+import { dropSourceMappings, structurePlacementSummary, structureReportPlan, structureRows, structureSectionAssignments, structureSectionConflicts, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
 import { useStudioTextEdit } from './studioTextEdit.js';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
@@ -87,7 +86,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
   // 4I-E1: ek kaynak yüklenirken ya da ek bilgi geçersizken rapor oluşturulmaz (metin sessizce kırpılmaz).
   const sourcesOpen = Boolean(sources && onSourcesChange && options.kaynaklar?.durum === 'acik');
   const availability = structureSourceAvailability(config, sources, sourcesOpen, placementSession, performance.now());
-  const { sourceItems, staleIds, verifying } = availability;
+  const { staleIds, verifying } = availability;
   const sourcesBlocked = placementScopePending || verifying || (sourcesOpen && Boolean(studioSourceNoteError(sources.ekBilgi)));
   const sourceSummary = sourcesOpen ? [
     sources.belgeSayisi > 0 ? `${sources.belgeSayisi} belge` : null,
@@ -134,7 +133,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
           <p role="status">Kurumsal rapor stili yüklenemediği için bölüm düzeni şu anda değiştirilemiyor.</p>
           {staleIds.length > 0 && <button type="button" className="btn sm" onClick={() => onChange(dropSourceMappings(config, staleIds))}>Yerleşimden kaldır</button>}
           {onReloadStructure && <button type="button" className="btn sm" onClick={onReloadStructure}>Rapor yapısını yeniden yükle</button>}</section>
-        : <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} sourceItems={sourceItems} staleIds={staleIds}
+        : <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} availability={availability}
           error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft}
           configurationDraftId={configurationDraftId} invalidNote={sourcesOpen && Boolean(sources?.ekBilgi?.trim() && studioSourceNoteError(sources.ekBilgi))} />}
 
@@ -156,7 +155,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         {advanced && <div id="ers-advanced-panel" className="ers-advanced-panel">
           <TaskSelectionField config={config} onChange={onChange} />
           <NarrativeField config={config} onChange={onChange} />
-          <SectionsField config={config} onChange={onChange} structureHeadings={structureHeadings} error={!check.ok && check.field === 'karsilastirma' ? check.message : null} />
+          <SectionsField config={config} availability={availability} onChange={onChange} structureHeadings={structureHeadings} error={!check.ok && check.field === 'karsilastirma' ? check.message : null} />
           <NotesField config={config} onChange={onChange} />
           <ModelField choices={modelChoices} config={config} onChange={onChange} />
         </div>}
@@ -399,13 +398,13 @@ function NarrativeField({ config, onChange }) {
   </fieldset>;
 }
 
-function SectionsField({ config, onChange, error, structureHeadings }) {
+function SectionsField({ config, availability, onChange, error, structureHeadings }) {
   const id = useId();
   const closed = new Set(config.yazim.kapali_bolumler ?? []);
   const request = config.istek;
   // 4I-E2: zorunlu bölümler seçili yaklaşım ve yöneticinin başlıklarıyla görünür; kaynak atanmış bölüm buradan kapatılmaz.
   const rows = structureRows(config, request.kapsam?.tur ?? null, structureHeadings);
-  const assignments = structureSectionAssignments(config);
+  const assignments = structureSectionAssignments(config, availability);
   const assigned = (sectionId) => !closed.has(sectionId) && assignments.has(sectionId);
   const mandatory = [...rows.filter((row) => !row.istegeBagli || assigned(row.kimlik)).map((row) => row.gorunenBaslik), SOURCE_NOTE_SECTION];
   const toggleSection = (sectionId) => onChange(toggleOptionalSection(config, sectionId, closed.has(sectionId)));
@@ -421,10 +420,16 @@ function SectionsField({ config, onChange, error, structureHeadings }) {
       {mandatory.map((title, index) => <span key={`${index}-${title}`} className="ers-locked"><Icons.Shield size={11} aria-hidden="true" />{title}</span>)}
     </div>
     <div className="ers-two">
-      {STUDIO_OPTIONS.bolumler.map((sectionId) => <ToggleField key={sectionId} label={rows.find((row) => row.kimlik === sectionId).gorunenBaslik}
-        description={assigned(sectionId) ? 'Bu bölüme kaynak atanmış. Kapatmak için Rapor yapısı kartında kaynakların yerleşimine karar verin.'
-          : closed.has(sectionId) ? 'Kapalı: zorunlu bütünlük açıklamaları zorunlu bölümlere taşınır.' : 'Kanıt varsa yazılır; veri yoksa başlığıyla kaldırılır.'}
-        checked={!closed.has(sectionId)} disabled={assigned(sectionId)} onChange={() => toggleSection(sectionId)} />)}
+      {STUDIO_OPTIONS.bolumler.map((sectionId) => {
+        const open = !closed.has(sectionId);
+        const { yalniz, paylasimli } = structureSectionConflicts(config, sectionId);
+        const needsDecision = open && (yalniz.length > 0 || paylasimli.length > 0);
+        const description = assigned(sectionId) ? 'Bu bölüme kaynak atanmış. Kapatmak için Rapor yapısı kartında kaynakların yerleşimine karar verin.'
+          : needsDecision ? 'Kanıt varsa yazılır. Kapatmak için Rapor yapısı kartında kayıtlı yerleşim kararını çözün.'
+            : open ? 'Kanıt varsa yazılır; veri yoksa başlığıyla kaldırılır.' : 'Kapalı: zorunlu bütünlük açıklamaları zorunlu bölümlere taşınır.';
+        return <ToggleField key={sectionId} label={rows.find((row) => row.kimlik === sectionId).gorunenBaslik}
+          description={description} checked={open} disabled={needsDecision} onChange={() => toggleSection(sectionId)} />;
+      })}
     </div>
     <Field label="Dönem karşılaştırması" id={id} error={error} hint={request.karsilastirma === 'ozel_donem' ? 'Yalnızca tamamlanmış ve eşit uzunlukta dönemler' : undefined}>
       <Segmented labelledBy={id} name={`${id}-k`} value={request.karsilastirma ?? 'yok'}
@@ -459,12 +464,9 @@ function PresentationCard({ config, onChange, structureHeadings }) {
   const invalidSubtitle = !normalizeUntrustedShortText(subtitle, STUDIO_SUBTITLE_MAX_CHARS).ok;
   const editTitle = useStudioTextEdit(title, STUDIO_TITLE_MAX_CHARS, (value) => onChange(update(config, ['kunye', 'baslik'], value)));
   const editSubtitle = useStudioTextEdit(subtitle, STUDIO_SUBTITLE_MAX_CHARS, (value) => onChange(update(config, ['kunye', 'alt_baslik'], value)));
-  const hasAppendix = Boolean(structureHeadings?.appendixHeading);
-  const appendixEnabled = sunum.ekler !== false;
-  const appendixAvailable = hasAppendix && reportAppendixAvailable(sunum.gorseller, config.istek.ayrinti);
-  const canDisableUnsupportedAppendix = structureHeadings?.appendixHeading === null && appendixEnabled;
+  const appendix = appendixPresentation(config, structureHeadings);
   const components = studioPresentationComponents(config, structureHeadings);
-  const appendixDescription = components.find(({ kimlik }) => kimlik === 'ek_a').aciklama;
+  const setAppendix = (value) => onChange(update(config, ['sunum', 'ekler'], value));
   return <section className="ers-card ers-presentation" aria-labelledby={`${id}-baslik`}>
     <div className="ers-section-head">
       <h3 id={`${id}-baslik`}>Sunum ve kapak</h3>
@@ -474,7 +476,7 @@ function PresentationCard({ config, onChange, structureHeadings }) {
       <div className="ers-option-cards" role="radiogroup" aria-labelledby={id}>
         {STUDIO_OPTIONS.gorseller.map((value) => <label key={value} className={`ers-option-card ers-visual-option${sunum.gorseller === value ? ' is-active' : ''}`}>
           <input type="radio" name={`${id}-g`} value={value} checked={sunum.gorseller === value} onChange={() => onChange(update(config, ['sunum', 'gorseller'], value))} />
-          <PresentationAnatomy visuals={value} appendix={appendixEnabled && hasAppendix && reportAppendixAvailable(value, config.istek.ayrinti)} />
+          <PresentationAnatomy visuals={value} appendix={appendixPresentation(config, structureHeadings, value).durum === 'kosullu'} />
           <strong>{STUDIO_LABELS.gorseller[value]}</strong>
           <small>{STUDIO_LABELS.gorsellerAciklama[value]}</small>
         </label>)}
@@ -497,8 +499,9 @@ function PresentationCard({ config, onChange, structureHeadings }) {
         })}
       </ul>
     </div>
-    <ToggleField label="Ekler" description={appendixDescription} checked={appendixEnabled} disabled={!appendixAvailable && !canDisableUnsupportedAppendix}
-      onChange={(value) => onChange(update(config, ['sunum', 'ekler'], value))} />
+    <ToggleField label="Ekler" description={appendix.aciklama} checked={appendix.durum === 'kosullu'}
+      disabled={!appendix.uygulanabilir} onChange={setAppendix} />
+    {appendix.desteksizTercih && <button type="button" className="btn sm" onClick={() => setAppendix(false)}>Ek tercihini kapat</button>}
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
         {STUDIO_OPTIONS.kapaklar.map((variant) => <label key={variant} className={`ers-cover-option${sunum.kapak === variant ? ' is-active' : ''}`}>

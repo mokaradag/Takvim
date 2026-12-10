@@ -287,13 +287,15 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
   const [headings, scopes] = await Promise.all([
     raceWithSignal(async () => {
       const style = await deps.loadStyle();
+      const sections = style?.yapi?.bolumler;
+      if (!Array.isArray(sections)) throw new StudioAssetError('stil');
       const headings = reportWriterHeadings(style);
-      const appendix = style.yapi?.bolumler.find((section) => section?.kimlik === 'ekler' && section.sahip === 'sunucu');
+      const appendix = sections.find((section) => section?.kimlik === 'ekler' && section.sahip === 'sunucu');
       const indicatorCards = style.gorseller?.gosterge_kartlari;
       return {
         ...headings,
         appendixHeading: headings.serverHeadings.includes(appendix?.baslik) ? appendix.baslik : null,
-        sectionOrder: style.yapi.bolumler.map(({ kimlik }) => kimlik),
+        sectionOrder: sections.map((section) => section?.kimlik).filter((id) => typeof id === 'string'),
         hasIndicatorCards: Array.isArray(indicatorCards) && indicatorCards.length > 0
       };
     }, bounded).catch((error) => {

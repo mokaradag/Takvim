@@ -66,6 +66,9 @@ geciken; 8 yaklaşan; 6 kilometre taşı; 12 notlu görev; 4 bağımlılık), 4 
 1 Rota-belge çelişkisi, 3 kaynak örtüşmesi, 12 kritik olgu ve iş akışı/sorumlu dağılımları. **Negatif kontroller:**
 ekip dışı sorumlu, kapalı proje, silinmiş görev, kesit sonrası görev, atanmamış görev ve rapor dışı bırakılan belge;
 bayt düzeyinde aranır. Silinmiş görev benzersiz başlığıyla, diğer kontroller kendi izleriyle ölçülür.
+Cetvelde G19’un gerçekleşen başlangıcı 2 Kasım 2026, bitişten başlangıca bağlı olduğu G15’in gerçekleşen
+bitişi 5 Kasım 2026’dır. Bu tarih farkı planlanan bağımlılık ile gerçekleşme arasındaki tutarsızlığı gösterir.
+Tarihsel cetvel ve ölçüm karşılaştırılabilirliği için iki tarih ve bağımlılık kaydı korunur.
 
 **Belgeler:** yönetici notu (Y0), DOCX toplantı notu (Y1), metin tabanlı PDF (Y2), XLSX gösterge çizelgesi (Y3; sayılar
 cetvelden, açıklama sütunu modelden) ve hariç tutulan DOCX (Y4). Metinler Haiku 5.5 ile tek istekle üretildi ve
@@ -120,16 +123,21 @@ Yöntem Notu, 4 sayfalık Ek A'da 50 görev). Engelli görevler Word'de "Devam e
 normalleştirmesi (`blocked` → `in_progress`) ürün davranışıdır, E3A değişikliği değildir.
 
 **Yeniden kullanım:** `node scripts/haftalik-ekip-raporu-kiyasi.mjs <kip> --kayit <depo-dışı-dizin>`; kipler
-`belgeler`, `taban`, `kosu`, `oynat`. `kosu` kayıt dizininde bir canlı çağrı için yer ayırır, yeniden deneme veya
-model yükseltme yapmaz ve geçersiz yanıtı olduğu gibi saklar. Köprü önceki harcamayı denetler, istenen çıktı
+`belgeler`, `taban`, `kosu`, `oynat`. `--ayrinti` yalnızca `taban`, `kosu` ve `oynat` kiplerinde kullanılır.
+`kosu` ve `belgeler` ön denetimden sonra bir canlı çağrı için yer ayırır. Yeniden deneme ve model yükseltme
+yapılmaz. Kayıt dizinine köprünün döndürdüğü yanıt metni yazılır. Sağlayıcı zaman aşımında veya köprü
+hatasında kısmi metin dönmeyebilir. Köprü önceki harcamayı denetler, istenen çıktı
 sınırını ve süre aşımını çağrı öncesinde ayarlar. Gerçek istek sayısı, önbelleksiz girdi (önbelleğe yazılanlar
 dahil) ve çıktı kullanımı çağrı sonrasında defterden ölçülür. İlk isteğin önbelleksiz girdisi gönderimden önce bilinmez.
 
 İşaret kararı açık `--yonetici-karari korundu` seçeneğiyle uygulanır. Onay bekleyen taslak, beklenmeyen onay hatası,
 onay sonrası indirme hatası ve başarılı indirme ayrı kaydedilir. `oynat` model çağrısı yapmaz. Kabul için tamamlanmış
 özgün koşu ölçümü, doğrulanmış bütçe ve eşleşen kıyas, cetvel, ayrıntı, istem ve yanıt gerekir. Özgün kullanım
-doğrulanamazsa veya bütçe aşılmışsa oynatma kabul edilmez. `taban` her ayrıntının ölçümünü ayrı
-`taban-<ayrinti>-olcumu.json` dosyasına yazar. Yeni ölçümlerde görev sayısı yanında seçilen görev kimlikleri de saklanır.
+doğrulanamazsa veya bütçe aşılmışsa oynatma kabul edilmez. `oynat-olcumu.json` son oynatmanın sonucunu
+tutar. Özgün koşu kayıtları korunur. `kosular.jsonl` yardımcı özettir. Yazma hatası uyarı üretir. Bütçe
+doğrulamasında sağlayıcı kullanım defteri ve özgün koşu ölçümü kullanılır. `taban` her ayrıntının ölçümünü ayrı
+`taban-<ayrinti>-olcumu.json` dosyasına yazar. Yeni ölçümlerde görev sayısı yanında seçilen görev kimlikleri ve
+yakalanan yazar iletilerinin karakter sayısı da saklanır.
 Yukarıdaki canlı ölçüm ve yeniden oynatma, kayıtlı tarihsel sonuçlardır. CI belirlenimci sınamaları çalıştırır.
 
 ## Katman D — Word görsel kabulü

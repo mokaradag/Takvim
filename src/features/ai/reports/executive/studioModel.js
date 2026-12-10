@@ -264,7 +264,7 @@ export function summarizeStudioConfig(config, { options = null, normalized = nul
   if (selection?.oncelik && selection.oncelik !== 'tum') selectionParts.push(STUDIO_LABELS.oncelik[selection.oncelik]);
   if (selection?.odaklar?.length) selectionParts.push(selection.odaklar.map((lens) => STUDIO_LABELS.odaklar[lens]).join(', '));
   const partialProject = choices.some((choice) => choice.erisim === 'kismi' && request.kapsam.kimlikler.includes(choice.deger));
-  const appendix = appendixPresentation(config, options?.yapiBasliklari).ozet;
+  const appendix = appendixPresentation(normalized ?? config, options?.yapiBasliklari).ozet;
   return [
     { kimlik: 'tur', etiket: 'Rapor', deger: `${STUDIO_LABELS.raporTuru[request.rapor_turu] ?? '—'}${period ? ` · ${formatDayRange(period.baslangic, period.bitis)}` : ''}` },
     { kimlik: 'kapsam', etiket: 'Kapsam', deger: scopeType ? `${STUDIO_LABELS.kapsam[scopeType]}${scopeLabels.length ? `: ${scopeLabels.slice(0, 3).join(', ')}${scopeLabels.length > 3 ? ` +${scopeLabels.length - 3}` : ''}` : ''}${partialProject ? ' · Kısmi projelerde yalnızca görünür görevler' : ''}` : 'Seçilmedi' },
@@ -294,23 +294,28 @@ export const STUDIO_PRESENTATION_COMPONENTS = Object.freeze([
 
 const VISUALS_OFF = 'Anlatı odaklı sunumda yer almaz.';
 
-function appendixPresentation(config, structureHeadings) {
-  if (config?.sunum?.ekler === false) {
-    return { durum: 'yok', aciklama: 'Ekler kapatıldı.', ozet: 'Ekler kapalı' };
-  }
+export function appendixPresentation(config, structureHeadings, visuals = config?.sunum?.gorseller ?? 'temel') {
+  const enabled = config?.sunum?.ekler !== false;
   const heading = structureHeadings?.appendixHeading;
+  const fitsSelection = reportAppendixAvailable(visuals, config?.istek?.ayrinti ?? 'standart');
+  const control = { uygulanabilir: fitsSelection && Boolean(heading), desteksizTercih: enabled && heading === null };
+  if (!enabled) {
+    return { ...control, durum: 'yok', aciklama: 'Ekler kapatıldı.', ozet: 'Ekler kapalı' };
+  }
+  if (!fitsSelection) {
+    const aciklama = visuals === 'duzyazi_agirlikli' ? VISUALS_OFF : 'Veri zengin sunum ya da Kapsamlı ayrıntı gerekir.';
+    return { ...control, durum: 'yok', aciklama, ozet: 'Ekler uygulanmaz' };
+  }
   if (heading === null) {
-    return { durum: 'yok', aciklama: 'Kurumsal şablon ekleri desteklemiyor.', ozet: 'Şablonda ek desteği yok' };
+    return { ...control, durum: 'yok', aciklama: 'Kurumsal şablon ekleri desteklemiyor.', ozet: 'Şablonda ek desteği yok' };
+  }
+  if (structureHeadings === undefined) {
+    return { ...control, durum: 'yok', aciklama: 'Kurumsal şablon seçenekleri bekleniyor.', ozet: 'Ekler, uygun görev varsa · Şablon seçenekleri bekleniyor' };
   }
   if (!heading) {
-    return { durum: 'yok', aciklama: 'Kurumsal şablonun ek desteği doğrulanamadı.', ozet: 'Ek desteği doğrulanamadı' };
+    return { ...control, durum: 'yok', aciklama: 'Kurumsal şablonun ek desteği doğrulanamadı.', ozet: 'Ek desteği doğrulanamadı' };
   }
-  const visuals = config?.sunum?.gorseller ?? 'temel';
-  if (!reportAppendixAvailable(visuals, config?.istek?.ayrinti ?? 'standart')) {
-    const aciklama = visuals === 'duzyazi_agirlikli' ? VISUALS_OFF : 'Veri zengin sunum ya da Kapsamlı ayrıntı gerekir.';
-    return { durum: 'yok', aciklama, ozet: 'Ekler uygulanmaz' };
-  }
-  return { durum: 'kosullu', aciklama: 'Kanıt paketinde ek tabloya uygun görev varsa.', ozet: 'Ekler, uygun görev varsa' };
+  return { ...control, durum: 'kosullu', aciklama: 'Kanıt paketinde ek tabloya uygun görev varsa.', ozet: 'Ekler, uygun görev varsa' };
 }
 
 export function studioPresentationComponents(config, structureHeadings) {

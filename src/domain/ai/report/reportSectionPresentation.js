@@ -146,6 +146,8 @@ export function resolveSectionPresentation(preferences, { structure, gorseller }
     let allowed;
     if (!preference || preference.bicimler === REPORT_SECTION_PRESENTATION_ALL) allowed = allOf(eligible);
     else {
+      const incompatible = preference.bicimler.findIndex(({ tur }) => !eligible.includes(tur));
+      if (incompatible !== -1) fail('GORSEL', `$[${preferences.indexOf(preference)}].bicimler[${incompatible}].tur`);
       const chosen = new Map(preference.bicimler.map((choice) => [choice.tur, choice.en_cok]));
       for (const required of REPORT_SECTION_REQUIRED_COMPONENTS) if (!chosen.has(required)) chosen.set(required, REPORT_COMPONENT_MAX_PER_SECTION[required]);
       allowed = Object.freeze(REPORT_COMPONENT_TYPES.filter((type) => chosen.has(type)).map((tur) => Object.freeze({ tur, en_cok: chosen.get(tur) })));

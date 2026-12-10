@@ -1081,10 +1081,10 @@ test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayı
     assert.equal(risk.getAttribute('aria-checked'), 'false');
     const appendix = switches.find((control) => label(control) === 'Ekler');
     assert.equal(appendix.disabled, true);
-    assert.equal(appendix.getAttribute('aria-checked'), 'true');
+    assert.equal(appendix.getAttribute('aria-checked'), 'false');
     assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler uygulanmaz/u);
     click(appendix);
-    assert.equal(appendix.getAttribute('aria-checked'), 'true');
+    assert.equal(appendix.getAttribute('aria-checked'), 'false');
     click(view.host.querySelector('input[value="ayrintili"]'));
     assert.equal(appendix.disabled, false);
     assert.equal(appendix.getAttribute('aria-checked'), 'true');
@@ -1390,7 +1390,7 @@ test('Açık yerleşim kararı başka taslağın aynı kısa kimliğine taşınm
   const { addCustomStructureSection, setSourceDecision } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
   const config = (baslik) => setSourceDecision(addCustomStructureSection(defaultStudioConfig(), { baslik }).config, 'Y0', 'ata', ['riskler']);
   const props = { config: config('Bütçe'), configurationDraftId: 'butce', loadingDraft: true, onChange: () => assert.fail('Geçersiz karar uygulanamaz.') };
-  const view = mountDom(StudioStructure, { ...props, sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }] });
+  const view = mountDom(StudioStructure, { ...props, availability: { sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }] } });
   try {
     assert.ok([...view.host.querySelectorAll('button[data-ers-focus$=":asagi"]')].every((node) => node.disabled));
     click(view.host.querySelector('button[data-ers-focus="riskler:dahil"]'));
@@ -1425,7 +1425,7 @@ test('Özel bölüm kaldırma paneli aynı kısa kimliği kullanan başka tasla�
   const { addCustomStructureSection, setSourceDecision } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
   const config = (baslik) => setSourceDecision(addCustomStructureSection(defaultStudioConfig(), { baslik }).config, 'Y0', 'ata', ['ozel_1']);
   const props = { config: config('Bütçe'), configurationDraftId: 'butce', loadingDraft: true,
-    sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }], onChange: () => assert.fail('Bekleyen kaldırma uygulanamaz.') };
+    availability: { sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }] }, onChange: () => assert.fail('Bekleyen kaldırma uygulanamaz.') };
   const view = mountDom(StudioStructure, props);
   try {
     click(view.host.querySelector('button[data-ers-focus="ozel_1:kaldir"]'));

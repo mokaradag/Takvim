@@ -23,10 +23,10 @@ const FIXTURE_DIR = new URL('../fixtures/weekly-team-report/', import.meta.url);
 export const WEEKLY_TEAM_LEDGER = deepFreeze(JSON.parse(fs.readFileSync(new URL('haftalik-ekip-cetveli.json', FIXTURE_DIR), 'utf8')));
 
 /** Haiku ile üretilen belge metinleri ve üretim kaydı (dondurulmuş kopya); dosya yoksa `null`. */
-export const WEEKLY_TEAM_DOCUMENT_TEXTS = (() => {
+export function loadWeeklyTeamDocumentTexts() {
   const url = new URL('belge-metinleri.json', FIXTURE_DIR);
   return fs.existsSync(url) ? deepFreeze(JSON.parse(fs.readFileSync(url, 'utf8'))) : null;
-})();
+}
 
 export const WEEKLY_TEAM_NOW = new Date(WEEKLY_TEAM_LEDGER.donem.veri_ani);
 export const WEEKLY_TEAM_LEADER = WEEKLY_TEAM_LEDGER.ekip.lider.sicil;
@@ -184,7 +184,7 @@ export function textPdf(title, paragraphs) {
  * Belge metinlerinden yüklenecek dosyalar (Y1…Y4 sırasıyla) ve yönetici notu. XLSX sayıları her zaman cetvelden gelir;
  * model yalnızca açıklama sütununu yazar.
  */
-export function weeklyTeamReportSources({ ledger = WEEKLY_TEAM_LEDGER, texts = WEEKLY_TEAM_DOCUMENT_TEXTS } = {}) {
+export function weeklyTeamReportSources({ ledger = WEEKLY_TEAM_LEDGER, texts = loadWeeklyTeamDocumentTexts() } = {}) {
   if (!texts) throw new Error('Belge metinleri yok: önce belge üretimi çalıştırılmalı.');
   const { belgeler } = texts;
   const descriptions = y3Descriptions(belgeler?.Y3, ledger);
@@ -207,6 +207,10 @@ export function weeklyTeamReportSources({ ledger = WEEKLY_TEAM_LEDGER, texts = W
 }
 
 const Y3_WORKSTREAM_FACTS = Object.freeze({ VERI: ['1,2 milyon'], DESTEK: ['180', '95'] });
+const DOCUMENT_PARAGRAPH_LIMITS = Object.freeze({ Y1: [5, 7], Y2: [4, 6], Y4: [2, 3] });
+
+// Fikstürdeki sabit olgular için sayısal parçaları işareti ve ayırıcılarıyla birlikte sınırla.
+const delimitFixtureNumbers = (text) => text.replace(/[+\u2212-]?\d+(?:[.,]\d+)*/gu, '\u0000$&\u0000');
 
 function y3Descriptions(doc, ledger) {
   if (!doc || Object.getPrototypeOf(doc) !== Object.prototype
@@ -238,11 +242,24 @@ export function documentTextProblems(documents, ledger) {
       if (typeof doc.metin !== 'string') return null;
       const note = normalizeReportSourceNote(doc.metin);
       if (!note.ok) problems.push(`${id}: ${note.reason}`);
-      else if (Array.from(doc.metin).length > 900) problems.push(`${id}: uzunluk`);
+      else if (Array.from(doc.metin).length > 600) problems.push(`${id}: uzunluk`);
+      else if (/\n[^\S\n]*\n/u.test(note.value ?? '')) problems.push(`${id}: paragraf`);
       return doc.metin;
     }
-    if (id === 'Y3') return y3Descriptions(doc, ledger)?.join('\n') ?? null;
-    return typeof doc.baslik === 'string' && Array.isArray(doc.paragraflar) && doc.paragraflar.every((item) => typeof item === 'string') ? [doc.baslik, ...doc.paragraflar].join('\n') : null;
+    if (id === 'Y3') {
+      const descriptions = y3Descriptions(doc, ledger);
+      if (!descriptions) return null;
+      for (const [index, { kod }] of ledger.is_akislari.entries()) {
+        if (Array.from(descriptions[index]).length > 140) problems.push(`Y3: ${kod} açıklaması 140 karakteri aşıyor`);
+      }
+      return descriptions.join('\n');
+    }
+    if (typeof doc.baslik !== 'string' || !Array.isArray(doc.paragraflar)
+      || !doc.paragraflar.every((item) => typeof item === 'string')) return null;
+    const [min, max] = DOCUMENT_PARAGRAPH_LIMITS[id];
+    if (doc.paragraflar.length < min || doc.paragraflar.length > max
+      || doc.paragraflar.some((item) => !item.trim())) problems.push(`${id}: paragraf`);
+    return [doc.baslik, ...doc.paragraflar].join('\n');
   };
   for (const [id, required] of Object.entries(BELGE_ZORUNLU_OLGULAR)) {
     const text = textOf(id);
@@ -250,11 +267,12 @@ export function documentTextProblems(documents, ledger) {
     if (['Y1', 'Y3', 'Y4'].includes(id) && OFFICE_XML_ILLEGAL.test(text)) problems.push(`${id}: XML karakteri`);
     if (id === 'Y3') {
       for (const [stream, facts] of Object.entries(Y3_WORKSTREAM_FACTS)) {
-        const values = documents.Y3.aciklamalar[stream]?.match(/\d+(?:[.,]\d+)*(?: milyon)?/gu) ?? [];
-        for (const fact of facts) if (!values.includes(fact)) problems.push(`Y3: ${stream} satırında eksik "${fact}"`);
+        const row = delimitFixtureNumbers(documents.Y3.aciklamalar[stream]);
+        for (const fact of facts) if (!row.includes(delimitFixtureNumbers(fact))) problems.push(`Y3: ${stream} satırında eksik "${fact}"`);
       }
     } else {
-      for (const fact of required) if (!text.includes(fact)) problems.push(`${id}: eksik "${fact}"`);
+      const boundedText = delimitFixtureNumbers(text);
+      for (const fact of required) if (!boundedText.includes(delimitFixtureNumbers(fact))) problems.push(`${id}: eksik "${fact}"`);
     }
     if (id !== 'Y4') for (const trace of traces) if (text.includes(trace)) problems.push(`${id}: negatif iz "${trace}"`);
   }

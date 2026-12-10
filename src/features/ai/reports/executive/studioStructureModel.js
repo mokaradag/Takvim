@@ -331,9 +331,10 @@ export function structurePlacementSummary(config, availability) {
   return [assigned ? `${assigned} kaynak bölüme atandı` : null, excluded ? `${excluded} kaynak rapor dışı` : null].filter(Boolean).join(' · ');
 }
 
-function availableSourceMappings(config, { staleIds = [], verifying = false } = {}) {
+function availableSourceMappings(config, { sourceItems = [], staleIds = [], verifying = false } = {}) {
+  const usableSources = new Set(sourceItems.map(({ kimlik }) => kimlik));
   return (structureInput(config).kaynak_esleme ?? []).filter(({ kaynak }) =>
-    !staleIds.includes(kaynak) && (!verifying || kaynak === REPORT_SOURCE_NOTE_ID));
+    usableSources.has(kaynak) && !staleIds.includes(kaynak) && (!verifying || kaynak === REPORT_SOURCE_NOTE_ID));
 }
 
 /** Bölüm kimliğine göre ona atanmış kaynak kimlikleri. */
@@ -358,9 +359,8 @@ export function structureSectionAssignments(config, availability) {
 export function structureReportPlan(config, scopeType, structureHeadings, { availability, structured } = {}) {
   const components = new Map(studioPresentationComponents(config, structureHeadings).map((item) => [item.kimlik, item]));
   const assignments = structureSectionAssignments(config, availability);
-  const usableSources = new Set(availability?.sourceItems?.map(({ kimlik }) => kimlik));
   const narrative = structureRows(config, scopeType, structureHeadings).map((row) => {
-    const sources = row.kapali ? [] : (assignments.get(row.kimlik) ?? []).filter((id) => usableSources.has(id));
+    const sources = row.kapali ? [] : assignments.get(row.kimlik) ?? [];
     const blocks = row.kapali ? [] : (REPORT_SERVER_BLOCKS_BY_ROLE[REPORT_SECTION_ROLE_BY_ID[row.kimlik]] ?? [])
       .map((content) => components.get(content)).filter((item) => item && item.durum !== 'yok');
     return Object.freeze({
