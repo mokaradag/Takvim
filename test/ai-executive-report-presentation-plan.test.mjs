@@ -13,7 +13,7 @@ import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
 const { defaultStudioConfig, STUDIO_DETAIL_EVIDENCE_LIMITS } = await import('../src/domain/ai/report/reportStudioConfig.js');
 const { REPORT_SERVER_BLOCKS_BY_ROLE } = await import('../src/domain/ai/report/reportComposition.js');
 const { STUDIO_PRESENTATION_COMPONENTS, studioPresentationComponents } = await import('../src/features/ai/reports/executive/studioModel.js');
-const { structureReportPlan } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
+const { structureReportPlan, structureSourceAvailability } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 const { StudioConfigure } = await import('../src/features/ai/reports/executive/StudioConfigure.jsx');
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
@@ -31,7 +31,7 @@ function config(overrides = {}) {
 }
 
 const states = (value) => Object.fromEntries(studioPresentationComponents(value).map((item) => [item.kimlik, item.durum]));
-const planOf = (value, headings) => structureReportPlan(value, value.istek.kapsam?.tur ?? null, headings);
+const planOf = (value, headings, options) => structureReportPlan(value, value.istek.kapsam?.tur ?? null, headings, options);
 
 test('sunum bileşenleri: anlatı odaklı sunumda yalnızca kaynak notu kalır, ekler hiçbir ayrıntıda açılmaz', () => {
   for (const ayrinti of ['kisa', 'standart', 'kapsamli']) {
@@ -133,6 +133,38 @@ const optionByValue = (host, value) => host.querySelector(`input[type="radio"][v
 const componentState = (host, label) => [...host.querySelectorAll('.ers-component')].find((item) => item.querySelector('strong').textContent === label)
   ?.querySelector('.ers-component-state').textContent;
 
+test('sunum kartı ve plan şablonda bulunmayan ekleri, tanımsız kartları ve tek proje tablosunu göstermez', () => {
+  for (const tur of ['proje', 'projeler']) {
+    const value = config({ istek: { kapsam: { tur, kimlikler: ['PRJ-KUZEY'] }, ayrinti: 'kapsamli' } });
+    const headings = { appendixHeading: null, hasIndicatorCards: false };
+    const view = mountConfigure(value, { options: { yapiBasliklari: headings } });
+    try {
+      for (const label of ['Gösterge kartları', 'Tablo 1 · Proje tablosu', 'Ek A · Görev tablosu']) {
+        assert.equal(componentState(view.host, label), 'Bu sunumda yok');
+      }
+      assert.match(view.host.querySelector('.ers-presentation').textContent, /Kurumsal şablon ekleri desteklemiyor/u);
+      assert.equal(view.host.querySelector('.ers-presentation [role="switch"]').disabled, true);
+      assert.equal(view.host.querySelector('.ers-plan-item:last-child').textContent.includes('Bu sunumda yok'), true);
+      assert.doesNotMatch(view.host.querySelector('.ers-plan').textContent, /Kartlar|Tablo 1|Ek A/u);
+    } finally { view.unmount(); }
+  }
+  const multi = config({ istek: { kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM'] } } });
+  assert.equal(states(multi).tablo_1, 'kosullu');
+  assert.equal(states(config()).tablo_1, 'kosullu');
+});
+
+test('rapor planı doğrulanmamış ya da önceki oturumda kalmış atamayı geçerli saymaz', () => {
+  const value = config({ yapi: { kip: 'ozel', yaklasim: 'faaliyet', kaynak_esleme: [{ kaynak: 'Y1', karar: 'ata', bolumler: ['riskler'] }] } });
+  const sources = { oturum: 'guncel', belgeKimlikleri: ['Y1'], belgeSayisi: 1, ekBilgi: '', dogrulandi: true, sureSonu: 1000 };
+  const availability = structureSourceAvailability(value, sources, true, 'eski', 0);
+  assert.deepEqual(availability.staleIds, ['Y1']);
+  const risk = (status) => planOf(value, undefined, { availability: status }).find(({ kimlik }) => kimlik === 'riskler');
+  assert.deepEqual([risk(availability).durum, risk(availability).kaynakSayisi], ['kanit_varsa', 0]);
+  assert.equal(risk({ staleIds: [], verifying: true }).kaynakSayisi, 0);
+  assert.equal(risk({ staleIds: [], verifying: false }).kaynakSayisi, 1);
+  assert.equal(value.yapi.kaynak_esleme.length, 1);
+});
+
 test('Yapılandır: sunum kartı gelişmiş panel açılmadan görünür ve seçim bileşen durumlarını anında günceller', () => {
   const view = mountConfigure(config());
   try {
@@ -205,8 +237,10 @@ test('Yapılandır: stil başlıkları yüklenemezse plan gösterilmez; taslak o
   const loading = mountConfigure(config(), { loadingDraft: true });
   try {
     const plan = loading.host.querySelector('.ers-plan');
-    assert.equal(plan.getAttribute('aria-busy'), 'true');
-    assert.match(plan.querySelector('[role="status"]').textContent, /okunuyor/u);
+    assert.equal(plan.querySelector('.ers-plan-list').getAttribute('aria-busy'), 'true');
+    const status = plan.querySelector('[role="status"]');
+    assert.match(status.textContent, /okunuyor/u);
+    assert.equal(status.closest('[aria-busy="true"]'), null);
   } finally { loading.unmount(); }
   const noScope = config();
   noScope.istek.kapsam = null;

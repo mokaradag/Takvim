@@ -35,6 +35,26 @@ test('rapor planı varsayılan ve özelleştirilmiş kurumsal ek başlığını 
   });
 });
 
+test('şablon sırası yapısız plana yansır, yapılandırılmış plan kendi sırasını korur', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const style = structuredClone(await loadStudioStyle());
+    const sections = style.yapi.bolumler;
+    const [note] = sections.splice(sections.findIndex(({ kimlik }) => kimlik === 'kaynak_ve_yontem'), 1);
+    sections.splice(sections.findIndex(({ kimlik }) => kimlik === 'genel_sonuc'), 0, note);
+    sections.splice(sections.findIndex(({ kimlik }) => kimlik === 'ekler'), 1);
+    style.gorseller.gosterge_kartlari = [];
+    const { yapiBasliklari } = await loadStudioOptions({ deps: { ...deps, loadStyle: async () => style } });
+    assert.equal(yapiBasliklari.appendixHeading, null);
+    assert.equal(yapiBasliklari.hasIndicatorCards, false);
+    const config = { istek: { kapsam: { tur: 'ekip' } }, sunum: { gorseller: 'ayrintili' } };
+    const plan = (yapi) => structureReportPlan({ ...config, yapi }, 'ekip', yapiBasliklari).slice(-3);
+    assert.deepEqual(plan(null).map(({ kimlik }) => kimlik), ['kaynak_ve_yontem', 'genel_sonuc', 'ekler']);
+    assert.deepEqual(plan({ kip: 'ozel' }).map(({ kimlik }) => kimlik), ['kaynak_ve_yontem', 'genel_sonuc', 'ekler']);
+    assert.deepEqual(plan({ kip: 'akilli', yaklasim: 'faaliyet' }).map(({ kimlik }) => kimlik), ['genel_sonuc', 'kaynak_ve_yontem', 'ekler']);
+    assert.equal(plan(null).at(-1).durum, 'kapali');
+  });
+});
+
 test('Word şablonu kullanılamadığında kapsam seçenekleri ve kurumsal başlıklar yüklenir', async () => {
   await withStudioStack({}, async ({ deps, gateway }) => {
     const root = process.cwd();

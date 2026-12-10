@@ -295,19 +295,26 @@ export const STUDIO_PRESENTATION_COMPONENTS = Object.freeze([
 
 const VISUALS_OFF = 'Anlatı odaklı sunumda yer almaz.';
 
-export function studioPresentationComponents(config) {
+export function studioPresentationComponents(config, structureHeadings) {
   const visuals = config?.sunum?.gorseller ?? 'temel';
   const ayrinti = config?.istek?.ayrinti ?? 'standart';
   const on = visuals !== 'duzyazi_agirlikli';
+  const scope = config?.istek?.kapsam;
+  const singleProject = scope?.tur === 'proje' || (scope?.tur === 'projeler' && scope.kimlikler?.length === 1);
   const appendix = !reportAppendixAvailable(visuals, ayrinti)
     ? { durum: 'yok', aciklama: on ? 'Veri zengin sunum ya da Kapsamlı ayrıntı gerekir.' : VISUALS_OFF }
-    : config?.sunum?.ekler === false ? { durum: 'yok', aciklama: 'Ekler kapatıldı.' }
-      : { durum: 'kosullu', aciklama: 'Kanıt paketinde ek tabloya uygun görev varsa.' };
+    : structureHeadings?.appendixHeading === null ? { durum: 'yok', aciklama: 'Kurumsal şablon ekleri desteklemiyor.' }
+      : config?.sunum?.ekler === false ? { durum: 'yok', aciklama: 'Ekler kapatıldı.' }
+        : { durum: 'kosullu', aciklama: 'Kanıt paketinde ek tabloya uygun görev varsa.' };
   const states = {
-    gosterge_kartlari: on ? { durum: 'kosullu', aciklama: 'Değeri olan ölçüler için; değeri olmayan kart oluşturulmaz.' } : { durum: 'yok', aciklama: VISUALS_OFF },
+    gosterge_kartlari: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
+      : structureHeadings?.hasIndicatorCards === false ? { durum: 'yok', aciklama: 'Kurumsal stilde gösterge kartı tanımlı değil.' }
+        : { durum: 'kosullu', aciklama: 'Değeri olan ölçüler için; değeri olmayan kart oluşturulmaz.' },
     sekil_1: on ? { durum: 'kosullu', aciklama: 'Açık görevlerin termin dağılımı en az iki grupta veri taşırsa.' } : { durum: 'yok', aciklama: VISUALS_OFF },
     // Sunucu kapsamdaki her proje için tamamlanma ölçüsü üretir; dönemde görev tamamlanmayan proje 0 ile satır alır.
-    tablo_1: on ? { durum: 'kosullu', aciklama: 'Kapsamda en az iki proje için dönem ölçüsü varsa; görev tamamlanmayan proje 0 ile yer alır.' } : { durum: 'yok', aciklama: VISUALS_OFF },
+    tablo_1: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
+      : singleProject ? { durum: 'yok', aciklama: 'Proje tablosu için kapsamda en az iki proje gerekir.' }
+        : { durum: 'kosullu', aciklama: 'Kapsamda en az iki proje için dönem ölçüsü varsa; görev tamamlanmayan proje 0 ile yer alır.' },
     ek_a: appendix,
     kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; veri anı, kapsam ve kaynakları açıklar.' }
   };

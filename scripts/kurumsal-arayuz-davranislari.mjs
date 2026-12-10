@@ -2021,7 +2021,7 @@ async function olusturVeBekle(page, sema) {
 }
 
 /** Her bölümü inceler, beyanı işaretler, onaylar ve Word belgesini depo dışındaki kanıt dizinine indirir. */
-async function inceleOnaylaIndir(page, cikti, ad, basliklar, { kanitGorseli = true } = {}) {
+async function inceleOnaylaIndir(page, cikti, ad, basliklar, { kanitGorseli = true, kapak, ekGorevi, kapakBasligi } = {}) {
   await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
   const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
   await ilerleme.waitFor();
@@ -2039,12 +2039,13 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar, { kanitGorseli = tr
   const hedef = `${cikti}/${ad}.docx`;
   await dosya.saveAs(hedef);
   const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
-  const { all, attr, child, parseDocxXml } = await import('../test/helpers/docxXml.mjs');
+  const { all, attr, child, children, parseDocxXml, readDocxStringProperties } = await import('../test/helpers/docxXml.mjs');
   const paket = readZipEntries(readFileSync(hedef));
   const belge = parseDocxXml(paket.get('word/document.xml').toString('utf8'), 'word/document.xml');
   const paragraflar = all(belge, 'w:p');
   const metin = (paragraf) => all(paragraf, 'w:t').map((parca) => parca.textContent).join('');
-  const wordBasliklari = paragraflar.filter((p) => attr(child(child(p, 'w:pPr'), 'w:pStyle')) === 'Heading1').map(metin);
+  const stil = (p) => attr(child(child(p, 'w:pPr'), 'w:pStyle'));
+  const wordBasliklari = paragraflar.filter((p) => stil(p) === 'Heading1').map(metin);
   assert.deepEqual(wordBasliklari, basliklar, 'Word anlatı başlıkları tuvaldeki başlık ve sırayı korumalı.');
   const kanitTablosu = all(belge, 'w:tbl').some((tablo) => attr(child(child(tablo, 'w:tblPr'), 'w:tblStyle')) === 'BilginTablo');
   const grafikSayisi = all(belge, 'c:chart').length;
@@ -2054,6 +2055,28 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar, { kanitGorseli = tr
   } else {
     assert.equal(grafikSayisi, 0, 'Anlatı odaklı sunumda Word belgesinde grafik işaretlemesi olmamalı.');
     assert.equal(kanitTablosu, false, 'Anlatı odaklı sunumda Word belgesinde kanıt tablosu olmamalı.');
+    assert.ok(paragraflar.every((p) => stil(p) !== 'BilginGostergeDegeri'), 'Anlatı odaklı Word belgesinde gösterge kartı olmamalı.');
+  }
+  if (kapak) {
+    const ozellikler = readDocxStringProperties(paket.get('docProps/custom.xml').toString('utf8'));
+    assert.equal(ozellikler.get('BilginKapakVaryanti'), kapak, 'Word belgesinde seçilen kapak varyantı bulunmalı.');
+    assert.equal(paket.has('word/media/kapak-yedigen-acik.png'), kapak === 'acik', 'Açık kapak görselinin varlığı varyantla uyuşmalı.');
+    assert.equal(paket.has('word/media/kapak-yedigen.png'), kapak === 'koyu', 'Koyu kapak görselinin varlığı varyantla uyuşmalı.');
+  }
+  if (kapakBasligi) {
+    assert.ok(paragraflar.some((p) => stil(p) === 'BilginKapakBasligi' && metin(p) === kapakBasligi),
+      'Uzun kapak başlığı Word kapağında aynen yer almalı.');
+  }
+  if (ekGorevi) {
+    const baslik = paragraflar.find((p) => stil(p) === 'Heading2' && metin(p) === 'Ek A. Kanıt paketindeki görevler');
+    assert.ok(baslik, 'Word belgesinde Ek A başlığı yer almalı.');
+    const govde = [...baslik.parentElement.children];
+    const tablo = govde.slice(govde.indexOf(baslik) + 1).find((node) => node.localName === 'tbl');
+    const [sutunlar, ...satirlar] = children(tablo, 'w:tr');
+    assert.deepEqual(children(sutunlar, 'w:tc').map(metin), ['Görev', 'Proje', 'Durum', 'Gecikme', 'Hedef Bitiş', 'Gerçekleşen Bitiş'],
+      'Ek A başlığından sonraki tablo görev sütunlarını içermeli.');
+    assert.ok(satirlar.some((satir) => metin(child(satir, 'w:tc')) === ekGorevi),
+      'Ek A tablosunda beklenen sentetik görev satırı bulunmalı.');
   }
   return hedef;
 }
@@ -3221,17 +3244,23 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
     else assert.match(ilk, /Kartlar \(veriye bağlı\)/u, 'Veriye bağlı kart ekran okuyucuya metinle bildirilmeli.');
     const ekSatiri = await satirlar.last().textContent();
     const ekBeklenen = beklenenBilesenDurumlari(gorsel, ayrinti)[3];
+    const ekler = sunum.getByRole('switch', { name: 'Ekler' });
+    assert.equal(await ekler.isDisabled(), ekBeklenen === 'Bu sunumda yok', 'Ekler anahtarı seçili sunuma uygun olmalı.');
     assert.match(ekSatiri, ekBeklenen === 'Bu sunumda yok' ? /Bu sunumda yok/u : /Ek A \(veriye bağlı\)/u, `${senaryo.ad}: Ekler satırı`);
 
     if (ayar.klavye) {
-      const ekler = sunum.getByRole('switch', { name: 'Ekler' });
-      if (!(await ekler.isDisabled())) {
-        await tabIleOdaklan(page, ekler);
-        await page.keyboard.press('Space');
-        assert.equal(await ekler.getAttribute('aria-checked'), 'false');
-        await satirlar.last().getByText('Bu sunumda yok', { exact: true }).waitFor();
-        await page.keyboard.press('Space');
-        assert.equal(await ekler.getAttribute('aria-checked'), 'true');
+      assert.equal(await ekler.isEnabled(), true, 'Klavye senaryosunda Ekler anahtarı etkin olmalı.');
+      await tabIleOdaklan(page, ekler);
+      await page.keyboard.press('Space');
+      assert.equal(await ekler.getAttribute('aria-checked'), 'false');
+      await satirlar.last().getByText('Bu sunumda yok', { exact: true }).waitFor();
+      await page.keyboard.press('Space');
+      assert.equal(await ekler.getAttribute('aria-checked'), 'true');
+    }
+    if (!ayar.zorunluRenk) {
+      await karsitligiDogrula(plan.locator('.ers-plan-item.is-server .ers-plan-tag.is-dahil'), 'Kaynak notu rozeti okunmalı', 4.5, { kural: 'metin' });
+      if (ayar.riskleriKapat) {
+        await karsitligiDogrula(plan.getByText('Kapalı', { exact: true }), 'Kapalı bölüm rozeti okunmalı', 4.5, { kural: 'metin' });
       }
     }
     await bolgeSigiyor(page, sunum, `${senaryo.ad} sunum`);
@@ -3246,16 +3275,11 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
       assert.deepEqual(Object.keys(yapilandirma).sort(), ['istek', 'kunye', 'sema', 'sunum', 'yapi', 'yazim'].filter((alan) => alan in yapilandirma).sort(),
         'Üretim isteği E3A için yeni yapılandırma alanı taşımamalı.');
       assert.equal('bolum_sunumu' in yapilandirma || 'bilesenler' in yapilandirma, false, 'Bölüm sunum tercihleri üretime etkinleştirilmemeli.');
+      if (ayar.kapak) assert.equal(yapilandirma?.sunum?.kapak, ayar.kapak, 'Üretim isteği seçilen kapak varyantını taşımalı.');
       if (ayar.kapakBasligi) assert.equal(yapilandirma?.kunye?.baslik, ayar.kapakBasligi, 'Üretim isteği uzun kapak başlığını aynen taşımalı.');
-      const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, tuval, { kanitGorseli: gorsel !== 'duzyazi_agirlikli' });
-      if (ayar.kapakBasligi) {
-        // Belge XML ayrıştırıcıyla okunur; başlık tek bir paragrafın `w:t` metinlerinde bütün olarak aranır.
-        const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
-        const { all, parseDocxXml } = await import('../test/helpers/docxXml.mjs');
-        const belge = parseDocxXml(readZipEntries(readFileSync(hedef)).get('word/document.xml').toString('utf8'), 'word/document.xml');
-        const paragrafMetinleri = all(belge, 'w:p').map((paragraf) => all(paragraf, 'w:t').map((parca) => parca.textContent).join(''));
-        assert.ok(paragrafMetinleri.some((metin) => metin.includes(ayar.kapakBasligi)), 'Uzun kapak başlığı Word kapağında bölünmeden yer almalı.');
-      }
+      await inceleOnaylaIndir(page, cikti, senaryo.ad, tuval, {
+        kanitGorseli: gorsel !== 'duzyazi_agirlikli', kapak: ayar.kapak, ekGorevi: ayar.ekGorevi, kapakBasligi: ayar.kapakBasligi
+      });
     }
   }, { kaynaklar: Boolean(ayar.kaynak), kurumsalBasliklar: ayar.stilYok ? null : undefined });
 }

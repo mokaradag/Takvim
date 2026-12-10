@@ -37,8 +37,8 @@ import { REPORT_CUSTOM_SECTION_ID, REPORT_CUSTOM_SECTION_ROLES } from './reportS
  * kurallarıyla aynıdır; v1 izdüşümü v1 doğrulayıcısının kurallarıyla denetlenir (bölüm kurumsal kimliğe değil role
  * bağlıdır, öne çıkan tespitin bölümü sınırlanmaz) ve yalnızca bugünkü sabit içerikleri taşıyabilir.
  *
- * Sahiplik ve köken: listeyi gönderen taraf (`koken`) model ise her bileşen `model`, kullanıcı ise `kullanici`
- * sahiplidir; model ya da kullanıcı sunucu sahipliği atayamaz. Tipli sayısal değer (`{ tur: 'deger' }`) yalnızca sunucu
+ * Sahiplik ve köken: model ve kullanıcı yalnızca kendi sahipliğinde bileşen gönderir. Açık sunucu kökeni serbest
+ * bileşenlerde sunucu sahipliği gerektirir. Köken verilmezse derlenmiş liste farklı sahipleri içerebilir. Tipli sayısal değer (`{ tur: 'deger' }`) yalnızca sunucu
  * bileşeninde bulunur ve kaynak, birim, dönem ve kapsam taşır; model ve kullanıcı sayıyı yalnızca kanıt göndergesiyle
  * (`{ tur: 'gonderge' }`) anabilir, değeri sunucu çözer (E3B). Eksik değer `{ tur: 'bos' }`tur, sıfır sayılmaz.
  * Hesaplama motoru, birim dönüştürme ya da sayısal eşdeğerlik yoktur.
@@ -441,8 +441,8 @@ function sectionRole(section, v1 = false) {
 }
 
 function contextOf(options, section) {
-  const koken = options.koken ?? 'sunucu';
-  if (!REPORT_COMPONENT_ORIGINS.includes(koken)) fail('SAHIP', '$');
+  const koken = options.koken ?? null;
+  if (koken !== null && !REPORT_COMPONENT_ORIGINS.includes(koken)) fail('SAHIP', '$');
   let allowedSources = null;
   if (section?.kaynak_izni !== undefined && section.kaynak_izni !== null) {
     if (!Array.isArray(section.kaynak_izni) || section.kaynak_izni.some((id) => typeof id !== 'string' || !SOURCE_ID.test(id))) fail('BOLUM', '$.bolum');
@@ -471,13 +471,13 @@ function componentIn(raw, path, context) {
   closed(raw, ['kimlik', 'tur', 'sira', 'sahip', 'icerik', 'kaynaklar', 'veri'], path);
   if (!REPORT_COMPONENT_TYPES.includes(raw.tur)) fail('TUR', `${path}.tur`);
   if (!REPORT_COMPONENT_OWNERS.includes(raw.sahip)) fail('SAHIP', `${path}.sahip`);
-  // Sahiplik gönderenin beyanı değildir: model ve kullanıcı yalnızca kendi sahipliğinde bileşen gönderebilir.
-  if (context.koken !== 'sunucu' && raw.sahip !== context.koken) fail('SAHIP', `${path}.sahip`);
+  // Açık köken, serbest bileşenin ve model ya da kullanıcı gönderiminin sahibini belirler.
+  const free = raw.icerik === REPORT_COMPONENT_FREE_CONTENT;
+  if (context.koken && (context.koken !== 'sunucu' || free) && raw.sahip !== context.koken) fail('SAHIP', `${path}.sahip`);
   const rule = typeof raw.icerik === 'string'
     ? Object.getOwnPropertyDescriptor(REPORT_COMPONENT_CONTENT_RULES, raw.icerik)?.value : null;
   if (!rule || !rule.turler.includes(raw.tur)) fail('ICERIK', `${path}.icerik`);
   if (!rule.sahipler.includes(raw.sahip)) fail('SAHIP', `${path}.sahip`);
-  const free = raw.icerik === REPORT_COMPONENT_FREE_CONTENT;
   const serverSection = SERVER_SECTION_ROLES.has(context.rol);
   if (free) {
     // v1 kompozisyonunda serbest bileşen yoktur: v1 izdüşümü yalnızca bugünkü sabit içerikleri taşır.
@@ -589,7 +589,7 @@ export function reportComponentId(sectionId, type, ordinal) {
  */
 export function nextReportComponentId(sectionId, type, components, verilenler) {
   if (!Array.isArray(components) || !Array.isArray(verilenler)) fail('KIMLIK', '$.kimlik');
-  const prefix = `${sectionId}:${type}.`;
+  const prefix = reportComponentId(sectionId, type, 1).slice(0, -1);
   const used = [...components.map((component) => component?.kimlik), ...verilenler]
     .filter((id) => typeof id === 'string' && id.startsWith(prefix) && /^[1-9]\d?$/u.test(id.slice(prefix.length)))
     .map((id) => Number(id.slice(prefix.length)));

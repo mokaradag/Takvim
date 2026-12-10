@@ -164,7 +164,7 @@ function wrap(text, width = PDF_LINE) {
 
 /** Metin PDF: her Unicode karakteri içerikte ve ToUnicode eşlemesinde aynı iki baytlık kimliği taşır. */
 export function textPdf(title, paragraphs) {
-  const lines = [title, '', ...paragraphs.flatMap((paragraph) => [...wrap(paragraph), ''])];
+  const lines = [...wrap(title), '', ...paragraphs.flatMap((paragraph) => [...wrap(paragraph), ''])];
   const chars = new Set(lines.join(''));
   if (chars.size > 0xffff) throw new Error('Sentetik PDF yazı tipinin karakter sınırı aşıldı.');
   const codes = new Map([...chars].map((char, index) => [char, (index + 1).toString(16).toUpperCase().padStart(4, '0')]));
@@ -187,6 +187,8 @@ export function textPdf(title, paragraphs) {
 export function weeklyTeamReportSources({ ledger = WEEKLY_TEAM_LEDGER, texts = WEEKLY_TEAM_DOCUMENT_TEXTS } = {}) {
   if (!texts) throw new Error('Belge metinleri yok: önce belge üretimi çalıştırılmalı.');
   const { belgeler } = texts;
+  const descriptions = y3Descriptions(belgeler?.Y3, ledger);
+  if (!descriptions) throw new Error('Y3: İş akışı ve toplam açıklamaları gerekli.');
   const files = [];
   const meeting = belgeler.Y1;
   files.push({ kimlik: 'Y1', ad: ledger.belgeler.find((item) => item.kimlik === 'Y1').ad, icerik: minimalDocx([{ metin: meeting.baslik, baslik: 1 }, ...meeting.paragraflar.map((metin) => ({ metin }))]) });
@@ -194,14 +196,23 @@ export function weeklyTeamReportSources({ ledger = WEEKLY_TEAM_LEDGER, texts = W
   files.push({ kimlik: 'Y2', ad: ledger.belgeler.find((item) => item.kimlik === 'Y2').ad, icerik: textPdf(security.baslik, security.paragraflar) });
   const totals = ledger.beklenen_toplamlar;
   const rows = [['İş akışı', 'Toplam görev', 'Dönemde tamamlanan', 'Geciken', 'Açıklama']];
-  for (const stream of ledger.is_akislari) {
-    rows.push([stream.ad, totals.is_akisi_gorev[stream.kod], totals.is_akisi_donemde_tamamlanan[stream.kod], totals.is_akisi_geciken[stream.kod], belgeler.Y3.aciklamalar[stream.kod]]);
+  for (const [index, stream] of ledger.is_akislari.entries()) {
+    rows.push([stream.ad, totals.is_akisi_gorev[stream.kod], totals.is_akisi_donemde_tamamlanan[stream.kod], totals.is_akisi_geciken[stream.kod], descriptions[index]]);
   }
-  rows.push(['Toplam', totals.yetkili_gorev, totals.donemde_tamamlanan, totals.geciken, belgeler.Y3.toplam_aciklama]);
+  rows.push(['Toplam', totals.yetkili_gorev, totals.donemde_tamamlanan, totals.geciken, descriptions.at(-1)]);
   files.push({ kimlik: 'Y3', ad: ledger.belgeler.find((item) => item.kimlik === 'Y3').ad, icerik: minimalXlsx([{ ad: 'Haftalık ölçümler', satirlar: rows }]) });
   const stale = belgeler.Y4;
   files.push({ kimlik: 'Y4', ad: ledger.belgeler.find((item) => item.kimlik === 'Y4').ad, icerik: minimalDocx([{ metin: stale.baslik, baslik: 1 }, ...stale.paragraflar.map((metin) => ({ metin }))]) });
   return { files, ekBilgi: belgeler.Y0.metin };
+}
+
+const Y3_WORKSTREAM_FACTS = Object.freeze({ VERI: ['1,2 milyon'], DESTEK: ['180', '95'] });
+
+function y3Descriptions(doc, ledger) {
+  if (!doc || Object.getPrototypeOf(doc) !== Object.prototype
+    || !doc.aciklamalar || Object.getPrototypeOf(doc.aciklamalar) !== Object.prototype) return null;
+  const descriptions = [...ledger.is_akislari.map(({ kod }) => doc.aciklamalar[kod]), doc.toplam_aciklama];
+  return descriptions.every((text) => typeof text === 'string' && text.trim()) ? descriptions : null;
 }
 
 /** Her belgenin içermesi gereken (bayt düzeyinde) olgu parçaları ve içermemesi gerekenler. */
@@ -209,7 +220,7 @@ export const BELGE_ZORUNLU_OLGULAR = Object.freeze({
   Y0: Object.freeze(['ek bütçe', 'yedek donanım', '30 Kasım', '13 Kasım']),
   Y1: Object.freeze(['6 Kasım 2026', '48 cihaz', '23 Kasım', '22.00–06.00', 'iki hafta', '14 Kasım', '10 Kasım']),
   Y2: Object.freeze(['12 kritik bulgu', '15 Kasım', 'yüzde 62']),
-  Y3: Object.freeze(['1,2 milyon', '180', '95']),
+  Y3: Object.freeze(Object.values(Y3_WORKSTREAM_FACTS).flat()),
   Y4: Object.freeze(['NEGATIF_IZ_HARIC_BELGE', 'Bölge 6'])
 });
 
@@ -230,17 +241,22 @@ export function documentTextProblems(documents, ledger) {
       else if (Array.from(doc.metin).length > 900) problems.push(`${id}: uzunluk`);
       return doc.metin;
     }
-    if (id === 'Y3') return doc.aciklamalar && typeof doc.toplam_aciklama === 'string' ? [...ledger.is_akislari.map((stream) => doc.aciklamalar[stream.kod]), doc.toplam_aciklama].join('\n') : null;
+    if (id === 'Y3') return y3Descriptions(doc, ledger)?.join('\n') ?? null;
     return typeof doc.baslik === 'string' && Array.isArray(doc.paragraflar) && doc.paragraflar.every((item) => typeof item === 'string') ? [doc.baslik, ...doc.paragraflar].join('\n') : null;
   };
   for (const [id, required] of Object.entries(BELGE_ZORUNLU_OLGULAR)) {
     const text = textOf(id);
     if (text == null) { problems.push(`${id}: biçim`); continue; }
     if (['Y1', 'Y3', 'Y4'].includes(id) && OFFICE_XML_ILLEGAL.test(text)) problems.push(`${id}: XML karakteri`);
-    for (const fact of required) if (!text.includes(fact)) problems.push(`${id}: eksik "${fact}"`);
+    if (id === 'Y3') {
+      for (const [stream, facts] of Object.entries(Y3_WORKSTREAM_FACTS)) {
+        for (const fact of facts) if (!documents.Y3.aciklamalar[stream]?.includes(fact)) problems.push(`Y3: ${stream} satırında eksik "${fact}"`);
+      }
+    } else {
+      for (const fact of required) if (!text.includes(fact)) problems.push(`${id}: eksik "${fact}"`);
+    }
     if (id !== 'Y4') for (const trace of traces) if (text.includes(trace)) problems.push(`${id}: negatif iz "${trace}"`);
   }
-  if (documents?.Y3?.aciklamalar) for (const stream of ledger.is_akislari) if (typeof documents.Y3.aciklamalar[stream.kod] !== 'string') problems.push(`Y3: ${stream.kod} açıklaması yok`);
   return problems;
 }
 
@@ -290,7 +306,7 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     const coveredByDocument = fact.belgeler.some((id) => citedDocuments.has(id));
     return { kod: fact.kod, tur: fact.tur, ref: fact.ref, kapsandi: coveredByTask || coveredByDocument, gorev_atfi: coveredByTask, belge_atfi: coveredByDocument };
   });
-  const negativeTraces = ledger.negatif_kontroller.filter((item) => item.iz).map((item) => item.iz);
+  const negativeTraces = ledger.negatif_kontroller.map(({ iz, baslik }) => iz ?? baslik);
   const negativeTitles = ledger.negatif_kontroller.filter((item) => item.tur !== 'haric_belge').map((item) => item.baslik);
   const draftText = JSON.stringify(draft ?? {});
   const writerText = messages.map((message) => message.content).join('\n');
@@ -314,6 +330,6 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     negatif_iz_taslakta: negativeTraces.filter((trace) => draftText.includes(trace)),
     negatif_iz_wordde: typeof docxText === 'string' ? negativeTraces.filter((trace) => docxText.includes(trace)) : null,
     negatif_baslik_iletide: negativeTitles.filter((title) => writerText.includes(title)),
-    kelimesi_kelimesine_baslik: ledger.gorevler.filter((task) => draftText.includes(task.baslik)).map((task) => task.kod)
+    kelimesi_kelimesine_baslik: ledger.gorevler.filter((task) => paragraphs.some(({ metin }) => metin.includes(task.baslik))).map((task) => task.kod)
   };
 }

@@ -1147,12 +1147,13 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
   background: var(--ers-surface-2); color: var(--ers-muted); font-size: 11px; font-weight: 650; overflow-wrap: anywhere;
 }
 .ers-plan-tag.is-anlati { background: var(--ers-accent-soft); color: var(--ers-accent-ink); }
-.ers-plan-tag.is-dahil { background: color-mix(in oklab, var(--ers-success) 11%, transparent); color: var(--ers-success); }
+.ers-plan-tag.is-dahil { background: var(--ers-surface); color: var(--ers-success); }
 .ers-plan-tag.is-kosullu { border: 1px dashed var(--ers-accent-line); background: transparent; color: var(--ers-accent-ink); }
 .ers-plan-tag.is-kaynak { background: color-mix(in oklab, var(--ers-teal) 11%, transparent); color: var(--ers-teal-ink); }
-.ers-plan-tag.is-durum { background: color-mix(in oklab, var(--ers-warning) 11%, transparent); color: var(--ers-warning); }
+.ers-plan-tag.is-durum { background: var(--ers-surface); color: var(--ers-warning); }
 .ers-plan-item.is-server .ers-plan-tag:not(.is-dahil, .is-kosullu, .is-durum) { background: var(--ers-surface); }
 .ers-plan > .ers-hint, .ers-plan > .ers-field-error { margin: 0 0 10px; }
+.ers-plan > .ers-hint:empty { margin: 0; }
 @container (max-width: 420px) {
   .ers-plan-item { grid-template-columns: 22px minmax(0, 1fr); gap: 8px; padding: 8px 10px; }
   .ers-plan-title { flex-basis: 100%; }

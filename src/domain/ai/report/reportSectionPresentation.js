@@ -61,11 +61,11 @@ const SERVER_SECTIONS = new Set(['kaynak_ve_yontem', 'ekler']);
 const fail = (code, path) => { throw new ReportSectionPresentationError(code, path); };
 
 function isPlainObject(value) {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 }
 
 function exactKeys(value, keys, path) {
-  if (!isPlainObject(value) || Object.keys(value).sort().join(',') !== [...keys].sort().join(',')) fail('ALAN', path);
+  if (!isPlainObject(value) || Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key))) fail('ALAN', path);
 }
 
 /** Genel sunum ve bölüme göre uygun türler (sözleşme sırası). */
@@ -159,12 +159,13 @@ export function resolveSectionPresentation(preferences, { structure, gorseller }
  * Sessiz devir ya da daraltma yapılmaz; çağıran yöneticiden açık karar ister.
  *
  * @param {ReturnType<typeof validateSectionPresentation>} preferences - Kanonik tercihler.
- * @param {{ bolum?: string, gorseller?: string }} change - Kaldırılan/kapatılan bölüm ya da yeni genel sunum.
+ * @param {{ bolum?: string, gorseller?: string, oncekiGorseller?: string }} change - Etkilenen bölüm ya da genel sunum geçişi.
  * @returns {ReadonlyArray<string>} Etkilenen bölüm kimlikleri.
  */
-export function sectionPresentationConflicts(preferences, { bolum = null, gorseller = null } = {}) {
-  return Object.freeze((preferences ?? []).filter((entry) => entry.bolum === bolum || (gorseller === 'duzyazi_agirlikli'
-    && Array.isArray(entry.bicimler) && entry.bicimler.some((choice) => REPORT_DATA_COMPONENT_TYPES.includes(choice.tur)))).map((entry) => entry.bolum));
+export function sectionPresentationConflicts(preferences, { bolum = null, gorseller = null, oncekiGorseller = null } = {}) {
+  const narrows = eligibleTypes(gorseller).length < eligibleTypes(oncekiGorseller).length;
+  return Object.freeze((preferences ?? []).filter((entry) => entry.bolum === bolum || (narrows
+    && (entry.bicimler === REPORT_SECTION_PRESENTATION_ALL || entry.bicimler.some((choice) => REPORT_DATA_COMPONENT_TYPES.includes(choice.tur))))).map((entry) => entry.bolum));
 }
 
 /** Yöneticinin açık kararıyla bir bölümün tercihini kaldırır; liste boşalırsa varsayılana (`null`) döner. */

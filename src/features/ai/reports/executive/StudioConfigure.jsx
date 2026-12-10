@@ -86,7 +86,8 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
   const noModel = modelChoices.length === 0;
   // 4I-E1: ek kaynak yüklenirken ya da ek bilgi geçersizken rapor oluşturulmaz (metin sessizce kırpılmaz).
   const sourcesOpen = Boolean(sources && onSourcesChange && options.kaynaklar?.durum === 'acik');
-  const { sourceItems, staleIds, verifying } = structureSourceAvailability(config, sources, sourcesOpen, placementSession, performance.now());
+  const availability = structureSourceAvailability(config, sources, sourcesOpen, placementSession, performance.now());
+  const { sourceItems, staleIds, verifying } = availability;
   const sourcesBlocked = placementScopePending || verifying || (sourcesOpen && Boolean(studioSourceNoteError(sources.ekBilgi)));
   const sourceSummary = sourcesOpen ? [
     sources.belgeSayisi > 0 ? `${sources.belgeSayisi} belge` : null,
@@ -94,10 +95,11 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
   ].filter(Boolean).join(' · ') : '';
   const selectedModelAvailable = modelChoices.some((choice) => choice.kimlik === config.yazim.model);
   // 4I-E2: yerleşimde anılan kaynak artık yoksa (silinmiş, süresi dolmuş, boşaltılmış) karar yöneticiden beklenir.
-  const placementSummary = structurePlacementSummary(config);
+  const placementSummary = structurePlacementSummary(config, availability);
   // 4I-E3A: plan yalnızca kurumsal stil başlıkları yüklendiğinde gösterilir; aksi hâlde yapı kartı durumu açıklar.
-  const plan = useMemo(() => (structureHeadings === null ? null : structureReportPlan(config, request.kapsam?.tur ?? null, structureHeadings)),
-    [config, request.kapsam?.tur, structureHeadings]);
+  const plan = structureHeadings === null ? null : structureReportPlan(config, request.kapsam?.tur ?? null, structureHeadings, {
+    availability, structured: check.ok ? Boolean(check.normalized.yapi) : undefined
+  });
 
   return <div className="ers-configure">
     <fieldset className="ers-configure-main" disabled={busy} aria-label="Rapor yapılandırması">
@@ -136,7 +138,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
           error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft}
           configurationDraftId={configurationDraftId} invalidNote={sourcesOpen && Boolean(sources?.ekBilgi?.trim() && studioSourceNoteError(sources.ekBilgi))} />}
 
-      <PresentationCard config={config} onChange={onChange} />
+      <PresentationCard config={config} onChange={onChange} structureHeadings={structureHeadings} />
 
       {plan && <ReportPlanCard plan={plan} loading={loadingDraft} scopeMissing={!request.kapsam?.kimlikler?.length}
         structureError={!check.ok && check.field === 'yapi'} />}
@@ -448,7 +450,7 @@ function NotesField({ config, onChange }) {
   </fieldset>;
 }
 
-function PresentationCard({ config, onChange }) {
+function PresentationCard({ config, onChange, structureHeadings }) {
   const id = useId();
   const sunum = config.sunum;
   const title = config.kunye?.baslik ?? '';
@@ -457,10 +459,12 @@ function PresentationCard({ config, onChange }) {
   const invalidSubtitle = !normalizeUntrustedShortText(subtitle, STUDIO_SUBTITLE_MAX_CHARS).ok;
   const editTitle = useStudioTextEdit(title, STUDIO_TITLE_MAX_CHARS, (value) => onChange(update(config, ['kunye', 'baslik'], value)));
   const editSubtitle = useStudioTextEdit(subtitle, STUDIO_SUBTITLE_MAX_CHARS, (value) => onChange(update(config, ['kunye', 'alt_baslik'], value)));
-  const appendixAvailable = reportAppendixAvailable(sunum.gorseller, config.istek.ayrinti);
-  const appendixDescription = sunum.gorseller === 'duzyazi_agirlikli' ? 'Anlatı odaklı sunumda ekler yer almaz.'
+  const hasAppendix = structureHeadings?.appendixHeading !== null;
+  const appendixAvailable = hasAppendix && reportAppendixAvailable(sunum.gorseller, config.istek.ayrinti);
+  const appendixDescription = !hasAppendix ? 'Kurumsal şablon ekleri desteklemiyor.'
+    : sunum.gorseller === 'duzyazi_agirlikli' ? 'Anlatı odaklı sunumda ekler yer almaz.'
     : 'Veri zengin sunumda veya kapsamlı ayrıntıda uygun görev varsa ek görev tablosu eklenir.';
-  const components = studioPresentationComponents(config);
+  const components = studioPresentationComponents(config, structureHeadings);
   return <section className="ers-card ers-presentation" aria-labelledby={`${id}-baslik`}>
     <div className="ers-section-head">
       <h3 id={`${id}-baslik`}>Sunum ve kapak</h3>
@@ -470,7 +474,7 @@ function PresentationCard({ config, onChange }) {
       <div className="ers-option-cards" role="radiogroup" aria-labelledby={id}>
         {STUDIO_OPTIONS.gorseller.map((value) => <label key={value} className={`ers-option-card ers-visual-option${sunum.gorseller === value ? ' is-active' : ''}`}>
           <input type="radio" name={`${id}-g`} value={value} checked={sunum.gorseller === value} onChange={() => onChange(update(config, ['sunum', 'gorseller'], value))} />
-          <PresentationAnatomy visuals={value} appendix={reportAppendixAvailable(value, config.istek.ayrinti) && sunum.ekler !== false} />
+          <PresentationAnatomy visuals={value} appendix={hasAppendix && reportAppendixAvailable(value, config.istek.ayrinti) && sunum.ekler !== false} />
           <strong>{STUDIO_LABELS.gorseller[value]}</strong>
           <small>{STUDIO_LABELS.gorsellerAciklama[value]}</small>
         </label>)}
@@ -549,15 +553,15 @@ const PLAN_STATES = Object.freeze({ kanit_varsa: 'Kanıt varsa', kapali: 'Kapal�
 function ReportPlanCard({ plan, loading, scopeMissing, structureError }) {
   const id = useId();
   let position = 0;
-  return <section className="ers-card ers-plan" aria-labelledby={`${id}-baslik`} aria-busy={loading || undefined}>
+  return <section className="ers-card ers-plan" aria-labelledby={`${id}-baslik`}>
     <div className="ers-section-head">
       <h3 id={`${id}-baslik`}>Rapor planı</h3>
       <p>Bölümler belgedeki sırasıyla. Kesikli çerçeveli bileşenler veriye bağlıdır; isteğe bağlı bölüm ilgili kanıt ya da atanmış kaynak yoksa yazılmaz.</p>
     </div>
-    {loading && <p className="ers-hint" role="status">Kayıtlı taslağın yapılandırması okunuyor; plan okuma tamamlandığında güncellenir.</p>}
+    <p className="ers-hint" role="status">{loading && 'Kayıtlı taslağın yapılandırması okunuyor; plan okuma tamamlandığında güncellenir.'}</p>
     {structureError && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> Rapor yapısı kartındaki hata düzeltilene kadar bu plan oluşturulamaz.</p>}
     {scopeMissing && <p className="ers-hint">Kapsam seçilmedi; bölüm başlıkları seçilen kapsama göre adlandırılır.</p>}
-    <ol className="ers-plan-list">
+    <ol className="ers-plan-list" aria-busy={loading || undefined}>
       {plan.map((section) => {
         const closed = section.durum === 'kapali';
         if (!closed) position += 1;

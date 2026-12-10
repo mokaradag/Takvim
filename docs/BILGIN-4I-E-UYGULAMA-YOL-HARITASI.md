@@ -538,14 +538,16 @@ değiştirmez. E3B sözleşmeyi üretime bağlar, E3C Word'ü aynı kompozisyond
   zorunlu olarak alır; bu geçmişi E4'te bileşen düzenleyicisi tutar. Tür dönüştürme ve bölümler arası taşıma kimliği
   koruyamaz; bunlar E4'ün açık kullanıcı eylemleridir.
 - **Sahiplik ve köken.** Listeyi gönderen (`koken`: model, kullanıcı, sunucu) sahipliği belirler; model ve kullanıcı
-  sunucu sahipliği atayamaz, sabit sunucu içeriği gönderemez. Sabit içerik yalnızca kurumsal bölümünde, öne çıkan tespit
+  sunucu sahipliği atayamaz, sabit sunucu içeriği gönderemez. Açık sunucu kökeninde serbest bileşen sunucuya aittir.
+  Köken verilmeden doğrulanan derlenmiş liste farklı sahipleri korur. Sabit içerik yalnızca kurumsal bölümünde, öne çıkan tespit
   yalnızca açılış bölümünde; kaynak notu ve ekler bölümleri yalnızca bugünkü sunucu içeriğini taşır.
 - **Sayısal doğruluk.** Tipli değer yalnızca sunucu bileşeninde bulunur. Kapalı biçime uygun örnek
   `{ tur: 'deger', deger: 12, birim: 'adet', donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, kapsam: { tur: 'rapor' }, kaynak: 'rota', kanitlar: ['E1'] }`.
   Dönem iki geçerli takvim günüyle belirtilir. Proje kapsamı `{ tur: 'proje', kimlik }` biçimindedir.
   Birim kapalı listededir (`adet`, `yuzde`, `gun`, `is_gunu`, `saat`). En az bir kaynakla uyumlu kanıt göndergesi gerekir
   (`rota` için E/F, `ek_kaynak` için B).
-  Model ve kullanıcı sayıyı yalnızca kanıt göndergesiyle (`{ tur: 'gonderge' }`) anar; değeri E3B'de sunucu çözer.
+  Model ve kullanıcı sayıyı yalnızca kanıt göndergesiyle (`{ tur: 'gonderge', gonderge: 'E1' }`) anar. Bu ölçü göndergesi Rota E/F
+  göndergelerini alır; B göndergelerini almaz. Değeri E3B'de sunucu çözer.
   Eksik değer `{ tur: 'bos' }`tur, sıfır sayılmaz. Hesaplama motoru, birim dönüştürme ya da sayısal eşdeğerlik yoktur.
 - **Tür yükleri ve sınırlar.** Tablo (≤ 8 sütun, ≤ 40 satır, sütun türü ve birim uyumu), gösterge kartı (≤ 6 kart),
   grafik (`cubuk`, `yatay_cubuk`, `cizgi`; ≤ 4 seri, ≤ 12 nokta, eksen birimi ve kategori hizası), madde ve numaralı
@@ -578,7 +580,8 @@ değiştirmez. E3B sözleşmeyi üretime bağlar, E3C Word'ü aynı kompozisyond
   kalır. Kanonik sıra `REPORT_COMPONENT_TYPES` sırasıdır.
 - **Ret:** boş `bicimler`, bilinmeyen/yinelenen tür ya da bölüm, bilinmeyen alan; yapıda olmayan, kapalı ya da sunucu
   bölümüne bağlı tercih; akıllı kipte bölüm tercihi (E2 açık atama kuralıyla aynı); `Anlatı odaklı` genel sunumda tablo,
-  gösterge kartı ya da grafik. Çelişen tercih sessizce daraltılmaz.
+  gösterge kartı ya da grafik. Anlatı odaklı sunumda doğrudan seçilen `tumu` uygun türlere çözülür.
+  Görsel sunumdan Anlatı odaklı sunuma geçişte mevcut `tumu` izni daralırsa çatışma bildirilir.
 - **Bölüm yaşam döngüsü:** tercih kararlı bölüm kimliğine bağlıdır; bölüm kaldırılınca ya da kapatılınca başka bölüme
   devredilmez, `sectionPresentationConflicts` etkilenen tercihi gösterir, karar yöneticinindir. Özel bölümün yeniden
   adlandırılması tercihi düşürmez.
@@ -719,7 +722,7 @@ varken ilerlenmez.
 | Kabul aracı: Claude CLI köprüsünde çağrı başına çıktı sınırı toplamı garanti etmiyor; sınıra ulaşınca CLI iç devamla birden çok API isteği yapabiliyor (ölçüldü: 1.024 sınırla 5 istek, 4.096 çıktı) | Yalnızca geliştirme kabul aracı; köprü bu çağrıyı reddeder. Canlı koşuda kayıt temelli bütçe ve iç devam görülünce durdurma kuralı uygulandı. Üretim sağlayıcısını etkilemez |
 | E3A sözleşmeleri üretime bağlı değildir; E3B bağlarken yapılandırma, istem ve kompozisyon sürümü birlikte açılmalıdır | E3A kararı (§13.1). Tek başına sözleşme kullanıcıya yeni rapor içeriği vermez; arayüz yalnızca bugünkü seçimlerin sonucunu gösterir |
 | Bileşen kimliği tür ve bölüm içerir; tür dönüştürme ve bölümler arası taşıma kimliği koruyamaz | Bilinçli; E4'te açık kullanıcı eylemi olarak ele alınacak |
-| 50 görevli canlı koşuda küçük model 20 görev başlığını kelimesi kelimesine aktardı, ana tespiti bölümler arasında yineledi, bir yerde kaynakta olmayan bağlantı kurdu ve bir tarihin kökenini yanlış adlandırdı (§23) | İstem netliği ve kurum içi nitelendirmede ele alınacak; sunucuya mekanik Türkçe kuralı eklenmez. Kritik olgu ölçüsü yapısal izlenebilirliktir, anlamsal doğruluk değildir |
+| 50 görevli canlı koşunun özgün ölçümü 20 görev başlığını taslak genelinde buldu. Model ana tespiti bölümler arasında yineledi, bir yerde kaynakta olmayan bağlantı kurdu ve bir tarihin kökenini yanlış adlandırdı (§23) | İstem netliği ve kurum içi nitelendirmede ele alınacak; sunucuya mekanik Türkçe kuralı eklenmez. Kritik olgu ölçüsü yapısal izlenebilirliktir, anlamsal doğruluk değildir |
 | Standart ayrıntıda 50 görevin 5'i anlatı paketine girmez (sınır 45) | Kabul edildi: seçim engelli, geciken ve kritik görevleri korur; göstergeler bütün kapsamı yansıtır; Yapılandır kartı sınırı gösterir. Sınırlar yükseltilmedi |
 | Rota kalıcı durumu `blocked` değerini `in_progress` olarak normalleştirir; engelli görev Word ekinde "Devam ediyor" görünür | E3A dışı ürün davranışı; E3B tablo bileşeninde durumun nasıl gösterileceği kararlaştırılırken değerlendirilecek |
 | 4I-B kurum içi model nitelendirmesi | Bekliyor; üretim ön koşulu |
@@ -944,9 +947,11 @@ eşleştirme kaldırıldıktan ve inceleme bulguları düzeltildikten sonra kaps
   40 görev ve 4 belge (Y0–Y3) atıfla anıldı; 18 paragrafın hepsi atıflı; 50 iddia (39 `nesnel_olgu`, 11
   `desteklenen_yorum`); 12/12 kritik olgu atıfla izlenebilir; negatif iz ileti, taslak ve Word'de 0; hariç belge hiç
   görünmedi. Aynı ham yanıtın yeniden oynatılması aynı özetleri ve ölçümü verdi.
-- **İnsan incelemesi (tek okuyucu):** sayılar, gecikme günleri ve %22,6 oranı doğru; çelişki açıkça yazıldı ve Rota esas
-  alındı. Kusurlar: kaynakta olmayan bir lisans bağlantısı; yönetici notundaki bir tarihin "görev notlarına" atfı;
-  ana tespitin bölümler arasında yinelenmesi; 20 görev başlığının kelimesi kelimesine aktarımı.
+- **İnsan incelemesi (tek okuyucu):** sayılar, gecikme günleri ve %22,6 oranı doğru. C1 cetvelinde Rota ve Y1
+  toplantı notu 23 Kasım’da uyuşur. 30 Kasım’a kaydırma olasılığı ve 13 Kasım karar tarihi Y0 yönetici notundadır.
+  Kaydedilen atıflar çelişkinin raporda nasıl ifade edildiğini tek başına göstermez. Diğer gözlemler kaynakta
+  olmayan bir lisans bağlantısı, yönetici notundaki tarihin görev notlarına atfı ve ana tespitin yinelenmesidir.
+  Özgün sayım 20 görev başlığını taslak genelinde buldu; yalnız anlatıdaki başlık sayısı yeniden ölçülmedi.
 - **Bilinçli eksik:** ikinci (seyrek/çelişkili) canlı durum koşulmadı.
 
 **4I-E3A görsel kabul:** üretim derlemesi kapsayıcıda sentetik verilerle ve gerçek Stüdyo hizmetiyle çalıştırıldı.
@@ -1031,7 +1036,7 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
    `validateReportSectionComponents` `koken: 'model'` ile, bölümün `kaynak_izni` ve bilinen göndergelerle doğrular.
    Geçersiz bileşen taslağı sessizce onarmaz; E2'deki işaretleme ilkesine benzer bir yönetici kararı gerekiyorsa
    İddia İnceleme ve Karar Sözleşmesi (§12.1.1) genişletilmeden ayrı tasarlanır.
-3. **Sayısal çözüm.** `{ tur: 'gonderge' }` değerleri sunucuda kanıt paketinden tipli değere (`birim`, `donem`,
+3. **Sayısal çözüm.** `{ tur: 'gonderge', gonderge: 'E1' }` biçimindeki Rota E/F ölçü göndergeleri sunucuda kanıt paketinden tipli değere (`birim`, `donem`,
    `kapsam`, `kaynak`) çözülür; eksik değer `bos` kalır; hesaplama motoru ve birim dönüştürme yoktur. Uygun veri yoksa
    bileşen üretilmez, gerekçe gösterilir.
 4. **Stüdyo.** Rapor planı ve sunum kartı E3B'de bileşen listesinden beslenir; önizleme gerçek kompozisyondan yapılır.
@@ -1040,7 +1045,7 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
    yazara ulaşmaması, iddia kararlarının sürüme bağlılığı ve `STUDIO_CLAIMS_UNRESOLVED`, 50 görevli kıyasın
    belirlenimci sınaması.
 6. **Kıyası boylamsal kullan.** Aynı cetvelle (`surum: 1`) `taban` ve gerekirse tek `kosu` çalıştırılarak E3A ölçümüyle
-   (40/50 görev atfı, 12/12 izlenebilir kritik olgu, 0 negatif iz, 20 kelimesi kelimesine başlık) karşılaştırılır.
+   (40/50 görev atfı, 12/12 izlenebilir kritik olgu, 0 negatif iz; özgün başlık sayımı anlatı ölçümüyle doğrudan karşılaştırılamaz) karşılaştırılır.
    Cetvel değişirse sürüm artırılır. Gözlenen içerik kusurları istemde ele alınır; sunucuya mekanik Türkçe kuralı
    eklenmez.
 7. **İddia kaydı işaretleme korunur:** nitelendirme yolu katıdır; işaretleme yalnızca Stüdyodadır; işaretler Word'e

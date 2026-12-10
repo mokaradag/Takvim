@@ -62,7 +62,7 @@ hazırlandı ve isteme hiçbir zaman konmaz. İçeriği: 50 yetkili görev (19 t
 geciken; 8 yaklaşan; 6 kilometre taşı; 12 notlu görev; 4 bağımlılık), 4 başarı, 3 risk, 3 kilometre taşı, 2 karar,
 1 Rota-belge çelişkisi, 3 kaynak örtüşmesi, 12 kritik olgu ve iş akışı/sorumlu dağılımları. **Negatif kontroller:**
 ekip dışı sorumlu, kapalı proje, silinmiş görev, kesit sonrası görev, atanmamış görev ve rapor dışı bırakılan belge;
-her birinin metninde bayt düzeyinde aranan benzersiz bir iz vardır.
+bayt düzeyinde aranır. Silinmiş görev benzersiz başlığıyla, diğer kontroller kendi izleriyle ölçülür.
 
 **Belgeler:** yönetici notu (Y0), DOCX toplantı notu (Y1), metin tabanlı PDF (Y2), XLSX gösterge çizelgesi (Y3; sayılar
 cetvelden, açıklama sütunu modelden) ve hariç tutulan DOCX (Y4). Metinler Haiku 5.5 ile tek istekle üretildi ve
@@ -94,7 +94,7 @@ işaretli iddia 0.
 | İddia kaydı | 50 (39 `nesnel_olgu`, 11 `desteklenen_yorum`) |
 | Atıfla izlenen kritik olgu | 12 / 12 (B1–B4, R1–R3, M2, M3 görev atfıyla; K1, K2, C1 belge atfıyla) |
 | Negatif iz: ileti / taslak / Word | 0 / 0 / 0 |
-| Kelimesi kelimesine aktarılan görev başlığı | 20 |
+| Özgün ölçümde taslak genelinde bulunan görev başlığı | 20 |
 
 **Ölçümün sınırı:** kritik olgu ölçüsü yapısal izlenebilirliktir (olguyla ilgili görevin ya da belgenin atıfla
 anılması); cümlenin olguyu doğru söylediğini kanıtlamaz. Türkçe anlam için düzenli ifade ya da anahtar sözcük
@@ -103,11 +103,13 @@ kullanılmadı. Anlamsal doğruluk aşağıdaki insan incelemesiyle değerlendir
 **İnsan incelemesi (tek okuyucu, kör değil):**
 
 - Dönem sayıları, gecikme gün sayıları ve gecikme oranı (%22,6) cetvelle uyumlu.
-- Rota ile DOCX toplantı notu arasındaki çelişki açıkça yazıldı ve Rota yetkili kayıt olarak esas alındı.
+- C1 cetvelinde Rota kaydı ile Y1 toplantı notu 23 Kasım tarihinde uyuşur. Y0 yönetici notunda 30 Kasım’a
+  kaydırma olasılığı ve 13 Kasım karar tarihi yer alır. Saklanan ölçüm C1 için kaynak atfını gösterir.
 - Rapor dışı belge hiçbir biçimde kullanılmadı; negatif kontrol görevleri anılmadı.
 - **Kusurlar:** (1) uç nokta lisansı ile uzak masaüstü lisansı arasında kaynakta olmayan bir bağlantı kuruldu; (2) yönetici
   notundaki 13 Kasım tarihi "görev notlarına" atfedildi (atıf göndergesi doğruydu); (3) ana tespit bölümler arasında
-  tekrarlandı; (4) 20 görev başlığı kelimesi kelimesine aktarıldı (üst yönetim okuru için yoğun).
+  tekrarlandı. Özgün ölçümdeki 20 başlık taslak alanlarının tamamında aranmıştı. Yalnız anlatıyı tarayan güncel
+  ölçümle bu tarihsel sayı yeniden hesaplanmadı.
 - Bunlar istem ve kurum içi nitelendirmede ele alınacak içerik gözlemleridir; sunucuya mekanik Türkçe kuralı eklenmedi.
 
 **Word:** 9 sayfa (kapak, anlatı, gösterge kartları, Şekil 1, Tablo 1, riskler, öncelikler, genel sonuç, Kaynak ve
@@ -117,7 +119,9 @@ normalleştirmesi (`blocked` → `in_progress`) ürün davranışıdır, E3A de�
 **Yeniden kullanım:** `node scripts/haftalik-ekip-raporu-kiyasi.mjs <kip> --kayit <depo-dışı-dizin>`; kipler
 `belgeler`, `taban`, `kosu`, `oynat`. `kosu` önceden ham yanıt varsa çalışmaz, tek istek bütçesini önceden koyar,
 yeniden deneme ya da model yükseltme yapmaz; geçersiz yanıtı olduğu gibi saklar ve raporlar. İşaret kararı yalnızca
-açık `--yonetici-karari korundu` seçeneğiyle uygulanır. Boylamsal karşılaştırma için cetvel sürümü (`surum: 1`), istem
+açık `--yonetici-karari korundu` seçeneğiyle uygulanır. Bütçe durumu ölçülen kullanım üzerinden kaydedilir. `oynat`
+özgün ayrıntı düzeyini kullanır, kayıtlı istem özeti varsa eşitliğini denetler ve yalnızca güncel koşuda indirilen
+Word belgesine işaret eder. Boylamsal karşılaştırma için cetvel sürümü (`surum: 1`), istem
 ve yanıt özetleri ile `kosular.jsonl` satırları kullanılır. CI bu betiği çalıştırmaz.
 
 ## Katman D — Word görsel kabulü

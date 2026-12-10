@@ -240,6 +240,8 @@ test('kimlik: serbest bileşen bölüm/tür/numara kalıbındadır; tür veya b�
   // Geçmişteki başka bölüm, başka tür ve kalıp dışı numaralar sayılmaz.
   assert.equal(nextReportComponentId('faaliyetler', 'tablo', [], ['oncelikler:tablo.7', 'faaliyetler:grafik.5', 'faaliyetler:tablo.1e2', 'faaliyetler:tablo.07']), 'faaliyetler:tablo.1');
   assert.equal(nextReportComponentId('faaliyetler', 'tablo', [], ['faaliyetler:tablo.99']), null);
+  assert.throws(() => nextReportComponentId('Faaliyetler', 'tablo', [], ['Faaliyetler:tablo.99']), { code: 'KIMLIK' });
+  assert.throws(() => nextReportComponentId('faaliyetler', 'harita', [], ['faaliyetler:harita.99']), { code: 'KIMLIK' });
   // Verilme geçmişi zorunludur: yalnızca güncel listeye bakılarak numara verilmez.
   assert.throws(() => nextReportComponentId('faaliyetler', 'tablo', [{ kimlik: 'faaliyetler:tablo.1' }]), { code: 'KIMLIK' });
   assert.throws(() => nextReportComponentId('faaliyetler', 'tablo', undefined, []), { code: 'KIMLIK' });
@@ -279,6 +281,19 @@ test('köken: model ve kullanıcı sunucu sahipliği atayamaz, başkasının sah
   // Kullanıcı kendi paragrafını göndergesiz yazabilir; model paragrafı en az bir gönderge taşır.
   assert.ok(validateReportSectionComponents(list(id, [narrative(id, 'kullanici', []), free(id, 'paragraf', 1, 2, 'kullanici', { metin: 'Yönetici notu.', kanitlar: [] })]), { ...section(id), koken: 'kullanici' }));
   rejects(() => validateReportSectionComponents(list(id, [narrative(id), free(id, 'paragraf', 1, 2, 'model', { metin: 'Kaynaksız.', kanitlar: [] })]), { ...section(id), koken: 'model' }), 'GONDERGE', '$.bilesenler[1].veri.kanitlar');
+});
+
+test('açık sunucu kökeni serbest bileşenin sahibini doğrular, derlenmiş liste farklı sahipleri korur', () => {
+  const id = 'faaliyetler';
+  const paragraph = (ordinal, sira, sahip) => free(id, 'paragraf', ordinal, sira, sahip, { metin: 'Metin.', kanitlar: ['E1'] });
+  const owner = { ...section(id), koken: 'sunucu' };
+  for (const sahip of ['model', 'kullanici']) {
+    rejects(() => validateReportComponent(paragraph(1, 1, sahip), owner), 'SAHIP', '$.sahip');
+  }
+  assert.equal(validateReportComponent(paragraph(1, 1, 'sunucu'), owner).sahip, 'sunucu');
+  const raw = list(id, [narrative(id), paragraph(1, 2, 'kullanici'), paragraph(2, 3, 'sunucu')]);
+  assert.deepEqual(validateReportSectionComponents(raw, section(id)).bilesenler.map(({ sahip }) => sahip), ['model', 'kullanici', 'sunucu']);
+  rejects(() => validateReportSectionComponents(raw, owner), 'SAHIP', '$.bilesenler[1].sahip');
 });
 
 test('içerik ayırıcısı yalnızca ilkel dizge kabul eder', () => {
@@ -565,6 +580,16 @@ test('sunum tercihi: boş, bilinmeyen, yinelenen, sunucu, kapalı, kaldırılmı
   reject([{ bolum: 'faaliyetler', bicimler: 'tumu' }], 'KIP', '$', { structure: structureModule.resolveReportStructure(null), gorseller: 'temel' });
 });
 
+test('sunum tercihi yalnızca düz nesneler ve tam alan adları kabul eder', () => {
+  const ctx = { structure: customStructure(), gorseller: 'temel' };
+  const choice = { tur: 'paragraf', en_cok: 1 };
+  const entry = { bolum: 'faaliyetler', bicimler: [choice] };
+  rejectsPreference(() => validateSectionPresentation([Object.assign(Object.create(null), entry)], ctx), 'ALAN', '$[0]');
+  rejectsPreference(() => validateSectionPresentation([{ ...entry, bicimler: [Object.assign(new Date(), choice)] }], ctx), 'ALAN', '$[0].bicimler[0]');
+  rejectsPreference(() => validateSectionPresentation([{ 'bicimler,bolum': 'tumu' }], ctx), 'ALAN', '$[0]');
+  assert.ok(validateSectionPresentation([entry], ctx));
+});
+
 test('sunum tercihi: anlatı odaklı sunumda veri bileşeni reddedilir; tümü yalnız uygun türlere çözülür, sessiz daraltma yoktur', () => {
   const structure = customStructure();
   const ctx = { structure, gorseller: 'duzyazi_agirlikli' };
@@ -574,9 +599,14 @@ test('sunum tercihi: anlatı odaklı sunumda veri bileşeni reddedilir; tümü y
   const all = validateSectionPresentation([{ bolum: 'faaliyetler', bicimler: 'tumu' }], ctx);
   const resolved = resolveSectionPresentation(all, ctx).find((entry) => entry.bolum === 'faaliyetler');
   assert.deepEqual(resolved.izinli.map((entry) => entry.tur), ['paragraf', 'alt_baslik', 'madde_listesi', 'numarali_liste', 'vurgu_kutusu']);
-  const visual = validateSectionPresentation([{ bolum: 'ozel_1', bicimler: [{ tur: 'tablo', en_cok: 1 }] }], { structure, gorseller: 'temel' });
-  assert.deepEqual(sectionPresentationConflicts(visual, { gorseller: 'duzyazi_agirlikli' }), ['ozel_1']);
-  rejectsPreference(() => validateSectionPresentation(JSON.parse(JSON.stringify(visual)), ctx), 'GORSEL', '$[0].bicimler[0].tur');
+  const visual = validateSectionPresentation([
+    { bolum: 'faaliyetler', bicimler: 'tumu' },
+    { bolum: 'ozel_1', bicimler: [{ tur: 'tablo', en_cok: 1 }] }
+  ], { structure, gorseller: 'temel' });
+  assert.deepEqual(sectionPresentationConflicts(visual, { gorseller: 'duzyazi_agirlikli', oncekiGorseller: 'temel' }), ['faaliyetler', 'ozel_1']);
+  assert.deepEqual(sectionPresentationConflicts(all, { gorseller: 'duzyazi_agirlikli', oncekiGorseller: 'duzyazi_agirlikli' }), []);
+  assert.deepEqual(sectionPresentationConflicts(visual, { gorseller: 'ayrintili', oncekiGorseller: 'temel' }), []);
+  rejectsPreference(() => validateSectionPresentation(JSON.parse(JSON.stringify(visual)), ctx), 'GORSEL', '$[1].bicimler[0].tur');
 });
 
 test('sunum tercihi: rol zorunluluğu tercihle kaldırılamaz; tercih edilmeyen tür eklenmez; bileşenler izinle denetlenir', () => {

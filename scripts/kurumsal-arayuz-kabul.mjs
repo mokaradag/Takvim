@@ -263,9 +263,9 @@ const KUMELER = {
     const uzunKapak = 'Dijital Dönüşüm Programı Saha Kurulumu, Veri Platformu Geçişi ve Siber Güvenlik Uyumu Haftalık Yönetici Durum Raporu';
     for (const [ad, gorunum, tema, sunumAyari, ek] of [
       ['veri-zengin-belge', [1920, 1080], 'light', { gorsel: 'ayrintili', belge: true }],
-      ['dengeli-belge', [1366, 768], 'dark', { gorsel: 'temel', belge: true }],
+      ['dengeli-belge', [1366, 768], 'dark', { gorsel: 'temel', riskleriKapat: true, belge: true }],
       ['anlati-odakli-belge', [1024, 768], 'light', { gorsel: 'duzyazi_agirlikli', belge: true }],
-      ['kapsamli-ekler-belge', [768, 1024], 'dark', { gorsel: 'temel', ayrinti: 'kapsamli', belge: true }],
+      ['kapsamli-ekler-belge', [768, 1024], 'dark', { gorsel: 'temel', ayrinti: 'kapsamli', belge: true, ekGorevi: 'Saha testi hazırlık ve çalıştırma' }],
       ['ozel-yapi-belge', [1440, 900], 'light', { gorsel: 'ayrintili', ozelYapi: true, ozelBaslik: 'Tedarik ve Lisanslar', kaynak: true, riskleriKapat: true, belge: true }],
       ['beyaz-kapak-belge', [1920, 1080], 'dark', { gorsel: 'ayrintili', kapak: 'acik', ayrinti: 'kapsamli', kapakBasligi: uzunKapak, belge: true }, { vurgu: 'mor' }],
       ['mobil-390', [390, 844], 'light', { gorsel: 'ayrintili' }],
