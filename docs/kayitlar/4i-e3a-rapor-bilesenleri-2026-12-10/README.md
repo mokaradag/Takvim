@@ -27,7 +27,7 @@
 | D — Word | 6 kabul belgesi ve 50 görevli canlı belge: 7 belge, 26 sayfa | Taşma, kesik tablo, bozuk başlık ya da işaret izi yok | Depo dışı |
 | E — canlı vekil | 2 sağlayıcı isteği: belge metinleri ve 50 görevli rapor | İkisi de ilk istekte geçerli; rapor onaylandı ve indirildi | `canli-model-kullanimi.json` |
 | E′ — yeniden oynatma | Aynı ham yanıt, model çağrısı yok | Aynı istem ve yanıt özeti, aynı ölçüm | `canli-model-kullanimi.json` (`yeniden_oynatma`) |
-| Regresyon | Tam paket, lint, derleme, `git diff --check`, 48 senaryoluk E1 bayt eşitliği | 8.581/8.581; temiz; başarılı; temiz; özet değişmedi | CI |
+| Regresyon | Tam paket, lint, derleme, `git diff --check`, 48 senaryoluk E1 bayt eşitliği | 8.583/8.583 (inceleme düzeltmelerinden sonra); temiz; başarılı; temiz; özet değişmedi | CI |
 
 48 senaryoluk E1 yazar iletisi özeti (`LEGACY_WRITER_DIGEST`) değişmedi:
 `17e7d45df9613fda056181aa01019f2cd14b43926f1061bdcac637d209243992`. Kompozisyon v1/v2 sınamaları, Word sınamaları ve

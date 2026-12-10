@@ -925,7 +925,7 @@ eşleştirme kaldırıldıktan ve inceleme bulguları düzeltildikten sonra kaps
   kompozisyonuyla uyum ve Yapılandır DOM durumları.
 - **50 görevli kıyas (11):** `test/ai-executive-report-weekly-team-benchmark.test.mjs`; ölçülmemiş Word belgesi `null`
   olarak ayrılır, kıyas betiği aynı kayıt dizininde canlı belge üretimini yinelemez.
-- **Regresyon:** tam paket 8.581/8.581 (belge durum sınaması güncellendikten sonra); `npm run lint` temiz; `next build`
+- **Regresyon:** tam paket 8.583/8.583 (belge durum sınaması ve inceleme düzeltmelerinden sonra); `npm run lint` temiz; `next build`
   başarılı; `git diff --check` temiz; `LEGACY_WRITER_DIGEST` değişmedi.
 
 **4I-E3A 50 görevli haftalık ekip raporu (kurum içi nitelendirme değildir):**
