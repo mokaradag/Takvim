@@ -370,7 +370,7 @@ export function structureReportPlan(config, scopeType, structureHeadings) {
     ...narrative,
     Object.freeze({ kimlik: 'kaynak_ve_yontem', baslik: 'Kaynak ve Yöntem Notu', ozel: false, sunucu: true, durum: 'acik', kaynakSayisi: 0,
       bilesenler: Object.freeze([components.get('kaynak_notu')]) }),
-    Object.freeze({ kimlik: 'ekler', baslik: 'Ekler', ozel: false, sunucu: true, durum: appendix.durum === 'yok' ? 'kapali' : 'kanit_varsa', kaynakSayisi: 0,
+    Object.freeze({ kimlik: 'ekler', baslik: structureHeadings?.appendixHeading ?? 'Ekler', ozel: false, sunucu: true, durum: appendix.durum === 'yok' ? 'kapali' : 'kanit_varsa', kaynakSayisi: 0,
       bilesenler: Object.freeze(appendix.durum === 'yok' ? [] : [appendix]) })
   ]);
 }

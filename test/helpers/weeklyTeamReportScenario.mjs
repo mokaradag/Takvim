@@ -13,6 +13,8 @@
  * ya da anahtar sözcük eşlemesi yapılmaz.
  */
 import fs from 'node:fs';
+import { REPORT_DRAFT_CLAIM_CLASSES } from '../../src/domain/ai/report/reportDraft.js';
+import { normalizeReportSourceNote } from '../../src/domain/ai/report/reportSources.js';
 import { minimalDocx, minimalPdf, minimalXlsx, toUnicodeFont } from './reportSourceFixtures.mjs';
 
 const FIXTURE_DIR = new URL('../fixtures/weekly-team-report/', import.meta.url);
@@ -160,17 +162,18 @@ function wrap(text, width = PDF_LINE) {
   return lines;
 }
 
-/** Metin PDF: her karakter kendi Unicode kod noktasıyla ToUnicode eşlemesi taşır (Identity-H). */
+/** Metin PDF: her Unicode karakteri içerikte ve ToUnicode eşlemesinde aynı iki baytlık kimliği taşır. */
 export function textPdf(title, paragraphs) {
   const lines = [title, '', ...paragraphs.flatMap((paragraph) => [...wrap(paragraph), ''])];
-  const chars = new Set(lines.join('').split(''));
-  const code = (char) => char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
-  const font = toUnicodeFont(Object.fromEntries([...chars].map((char) => [code(char), char])));
+  const chars = new Set(lines.join(''));
+  if (chars.size > 0xffff) throw new Error('Sentetik PDF yazı tipinin karakter sınırı aşıldı.');
+  const codes = new Map([...chars].map((char, index) => [char, (index + 1).toString(16).toUpperCase().padStart(4, '0')]));
+  const font = toUnicodeFont(Object.fromEntries([...codes].map(([char, code]) => [code, char])));
   const perPage = 44;
   const pages = [];
   for (let start = 0; start < lines.length; start += perPage) {
     const body = lines.slice(start, start + perPage).map((line, index) => (line
-      ? `BT /F2 10 Tf 56 ${760 - index * 16} Td <${Array.from(line).map(code).join('')}> Tj ET`
+      ? `BT /F2 10 Tf 56 ${760 - index * 16} Td <${Array.from(line, (char) => codes.get(char)).join('')}> Tj ET`
       : '')).filter(Boolean).join(' ');
     pages.push({ akis: body || 'BT ET' });
   }
@@ -224,11 +227,15 @@ export function documentTextProblems(documents, ledger) {
   for (const [id, required] of Object.entries(BELGE_ZORUNLU_OLGULAR)) {
     const text = textOf(id);
     if (text == null) { problems.push(`${id}: biçim`); continue; }
+    if (id === 'Y0') {
+      const note = normalizeReportSourceNote(text);
+      if (!note.ok) problems.push(`${id}: ${note.reason}`);
+      else if (Array.from(text).length > 900) problems.push(`${id}: uzunluk`);
+    }
     for (const fact of required) if (!text.includes(fact)) problems.push(`${id}: eksik "${fact}"`);
     if (id !== 'Y4') for (const trace of traces) if (text.includes(trace)) problems.push(`${id}: negatif iz "${trace}"`);
   }
   if (documents?.Y3?.aciklamalar) for (const stream of ledger.is_akislari) if (typeof documents.Y3.aciklamalar[stream.kod] !== 'string') problems.push(`Y3: ${stream.kod} açıklaması yok`);
-  if (typeof documents?.Y0?.metin === 'string' && Array.from(documents.Y0.metin).length > 900) problems.push('Y0: uzunluk');
   return problems;
 }
 
@@ -294,6 +301,7 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     paragraf: paragraphs.length,
     atifsiz_paragraf: paragraphs.filter((paragraph) => paragraph.kanitlar.length === 0).length,
     iddia: claims.length,
+    iddia_siniflari: Object.fromEntries(REPORT_DRAFT_CLAIM_CLASSES.map((sinif) => [sinif, claims.filter((claim) => claim.sinif === sinif).length])),
     kritik_olgu: facts.length,
     kapsanan_kritik_olgu: facts.filter((fact) => fact.kapsandi).length,
     olgular: facts,

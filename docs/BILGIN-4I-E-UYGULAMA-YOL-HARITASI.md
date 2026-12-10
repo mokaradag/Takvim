@@ -540,8 +540,11 @@ değiştirmez. E3B sözleşmeyi üretime bağlar, E3C Word'ü aynı kompozisyond
 - **Sahiplik ve köken.** Listeyi gönderen (`koken`: model, kullanıcı, sunucu) sahipliği belirler; model ve kullanıcı
   sunucu sahipliği atayamaz, sabit sunucu içeriği gönderemez. Sabit içerik yalnızca kurumsal bölümünde, öne çıkan tespit
   yalnızca açılış bölümünde; kaynak notu ve ekler bölümleri yalnızca bugünkü sunucu içeriğini taşır.
-- **Sayısal doğruluk.** Tipli değer (`{ tur: 'deger', sayi, birim, kaynak, donem, kapsam }`) yalnızca sunucu bileşeninde
-  bulunur; birim kapalı listededir (`adet`, `yuzde`, `gun`, `is_gunu`, `saat`), köken `rota` ya da `ek_kaynak`'tır.
+- **Sayısal doğruluk.** Tipli değer yalnızca sunucu bileşeninde bulunur. Kapalı biçime uygun örnek
+  `{ tur: 'deger', deger: 12, birim: 'adet', donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, kapsam: { tur: 'rapor' }, kaynak: 'rota', kanitlar: ['E1'] }`.
+  Dönem iki geçerli takvim günüyle belirtilir. Proje kapsamı `{ tur: 'proje', kimlik }` biçimindedir.
+  Birim kapalı listededir (`adet`, `yuzde`, `gun`, `is_gunu`, `saat`). En az bir kaynakla uyumlu kanıt göndergesi gerekir
+  (`rota` için E/F, `ek_kaynak` için B).
   Model ve kullanıcı sayıyı yalnızca kanıt göndergesiyle (`{ tur: 'gonderge' }`) anar; değeri E3B'de sunucu çözer.
   Eksik değer `{ tur: 'bos' }`tur, sıfır sayılmaz. Hesaplama motoru, birim dönüştürme ya da sayısal eşdeğerlik yoktur.
 - **Tür yükleri ve sınırlar.** Tablo (≤ 8 sütun, ≤ 40 satır, sütun türü ve birim uyumu), gösterge kartı (≤ 6 kart),
@@ -579,8 +582,8 @@ değiştirmez. E3B sözleşmeyi üretime bağlar, E3C Word'ü aynı kompozisyond
 - **Bölüm yaşam döngüsü:** tercih kararlı bölüm kimliğine bağlıdır; bölüm kaldırılınca ya da kapatılınca başka bölüme
   devredilmez, `sectionPresentationConflicts` etkilenen tercihi gösterir, karar yöneticinindir. Özel bölümün yeniden
   adlandırılması tercihi düşürmez.
-- **Uyum:** `checkComponentsWithinPresentation` bir bölümün bileşenlerini çözülmüş izin kümesine karşı denetler;
-  tercih edilmeyen tür eklenmez, rol zorunluluğu tercihle kaldırılamaz.
+- **Uyum.** `checkComponentsWithinPresentation` yalnızca bölümün serbest bileşenlerinin tür ve tekrar sınırlarını
+  çözülmüş izin kümesine göre denetler. Sabit içerikler genel sunum kurallarına bağlı kalır ve rolün zorunlu paragrafı korunur.
 
 **Sürüm kararı.** Yeni üretim sürümü **açılmadı**. `4i-studyo-1`, `rapor-yapisi-1`, `4i-kompozisyon-1/2`, kompozisyon
 özetleri, yazar istemi ve Word üreticisi değişmedi; 48 senaryoluk E1 bayt eşitliği korunur. İki yeni şema kimliği
@@ -1012,8 +1015,10 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
   `…-presentation-plan.test.mjs`, `…-weekly-team-benchmark.test.mjs`; fikstürler
   `test/fixtures/executive-report-component-composition-v{1,2}.json` ve `test/fixtures/weekly-team-report/`; yardımcı
   `test/helpers/weeklyTeamReportScenario.mjs`.
-- Kıyas betiği `scripts/haftalik-ekip-raporu-kiyasi.mjs` (kipler `belgeler`, `taban`, `kosu`, `oynat`; çıktı yalnızca
-  depo dışı `--kayit` dizinine). Tarayıcı kabulü: kabul betiğinin `sunum` kümesi ve `raporSunumPlani` senaryosu.
+- Kıyas betiği `scripts/haftalik-ekip-raporu-kiyasi.mjs` (`belgeler`, `taban`, `kosu`, `oynat`) kayıtları, ham yanıtları
+  ve üretilen Word belgelerini depo dışı `--kayit` dizinine yazar. Başarılı `belgeler` üretimi ayrıca depoda izlenen sentetik
+  `test/fixtures/weekly-team-report/belge-metinleri.json` fikstürünü günceller. Tarayıcı kabulü, kabul betiğinin `sunum`
+  kümesi ve `raporSunumPlani` senaryosuyla yapılır.
 
 **Sonraki giriş noktası — 4I-E3B bileşen üretimi ve sayısal çözüm (hazırlık durumu: başlanabilir):**
 

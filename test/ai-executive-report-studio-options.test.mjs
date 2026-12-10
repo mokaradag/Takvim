@@ -7,7 +7,8 @@ import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
 
 const { generateStudioDraft, loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
-const { resetStudioAssetsForTests } = await import('../src/server/ai/report/reportStudioAssets.js');
+const { loadStudioStyle, resetStudioAssetsForTests } = await import('../src/server/ai/report/reportStudioAssets.js');
+const { structureReportPlan } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
 const { loadAuthorizationContext } = await import('../src/server/authorization/loadAuthorizationContext.js');
 const { AI_TOOL_REPORT_SCOPE_ROSTER_SQL } = await import('../src/server/ai/tools/rota/rotaToolQueries.js');
@@ -15,6 +16,24 @@ const { readReportScopeRoster } = await import('../src/server/ai/tools/rota/rota
 const { createToolTurnContext } = await import('../src/server/ai/tools/toolContext.js');
 
 const { ADMIN, CAN, MERT, YONETICI } = REPORT_BENCH_USERS;
+
+test('rapor planı varsayılan ve özelleştirilmiş kurumsal ek başlığını seçeneklerden okur', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const config = { istek: { kapsam: { tur: 'ekip' } }, sunum: { gorseller: 'ayrintili' } };
+    const defaultOptions = await loadStudioOptions({ deps });
+    assert.equal(defaultOptions.yapiBasliklari.appendixHeading, 'Ekler');
+    assert.equal(structureReportPlan(config, 'ekip', defaultOptions.yapiBasliklari).at(-1).baslik, 'Ekler');
+
+    const style = structuredClone(await loadStudioStyle());
+    style.yapi.bolumler.find(({ kimlik }) => kimlik === 'ekler').baslik = 'Görev Eki';
+    const { yapiBasliklari } = await loadStudioOptions({ deps: { ...deps, loadStyle: async () => style } });
+    assert.ok(yapiBasliklari.serverHeadings.includes('Görev Eki'));
+    const plan = structureReportPlan(config, 'ekip', yapiBasliklari);
+    assert.deepEqual(plan.slice(-2).map(({ kimlik, baslik, durum }) => [kimlik, baslik, durum]),
+      [['kaynak_ve_yontem', 'Kaynak ve Yöntem Notu', 'acik'], ['ekler', 'Görev Eki', 'kanit_varsa']]);
+    assert.equal(structureReportPlan(config, 'ekip', { serverHeadings: yapiBasliklari.serverHeadings }).at(-1).baslik, 'Ekler');
+  });
+});
 
 test('Word şablonu kullanılamadığında kapsam seçenekleri ve kurumsal başlıklar yüklenir', async () => {
   await withStudioStack({}, async ({ deps, gateway }) => {

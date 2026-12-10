@@ -182,7 +182,8 @@ function text(value, limit, path) {
 function isDay(value) {
   const match = typeof value === 'string' ? DAY.exec(value) : null;
   if (!match) return false;
-  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  const date = new Date(0);
+  date.setUTCFullYear(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   return date.toISOString().slice(0, 10) === value;
 }
 
@@ -472,7 +473,8 @@ function componentIn(raw, path, context) {
   if (!REPORT_COMPONENT_OWNERS.includes(raw.sahip)) fail('SAHIP', `${path}.sahip`);
   // Sahiplik gönderenin beyanı değildir: model ve kullanıcı yalnızca kendi sahipliğinde bileşen gönderebilir.
   if (context.koken !== 'sunucu' && raw.sahip !== context.koken) fail('SAHIP', `${path}.sahip`);
-  const rule = Object.hasOwn(REPORT_COMPONENT_CONTENT_RULES, raw.icerik) ? REPORT_COMPONENT_CONTENT_RULES[raw.icerik] : null;
+  const rule = typeof raw.icerik === 'string'
+    ? Object.getOwnPropertyDescriptor(REPORT_COMPONENT_CONTENT_RULES, raw.icerik)?.value : null;
   if (!rule || !rule.turler.includes(raw.tur)) fail('ICERIK', `${path}.icerik`);
   if (!rule.sahipler.includes(raw.sahip)) fail('SAHIP', `${path}.sahip`);
   const free = raw.icerik === REPORT_COMPONENT_FREE_CONTENT;

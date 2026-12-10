@@ -281,6 +281,27 @@ test('köken: model ve kullanıcı sunucu sahipliği atayamaz, başkasının sah
   rejects(() => validateReportSectionComponents(list(id, [narrative(id), free(id, 'paragraf', 1, 2, 'model', { metin: 'Kaynaksız.', kanitlar: [] })]), { ...section(id), koken: 'model' }), 'GONDERGE', '$.bilesenler[1].veri.kanitlar');
 });
 
+test('içerik ayırıcısı yalnızca ilkel dizge kabul eder', () => {
+  const id = 'faaliyetler';
+  for (const icerik of [['bilesen'], Object('bilesen'), 0, null, { toString: () => 'bilesen' }]) {
+    const raw = { kimlik: `${id}:bilesen`, tur: 'tablo', sira: 1, sahip: 'model', icerik, kaynaklar: [], veri: null };
+    assert.throws(() => validateReportComponent(raw, { ...section(id), koken: 'model' }), { code: 'ICERIK', path: '$.icerik' });
+  }
+});
+
+test('tipli değer dönemi dört basamaklı gerçek takvim günlerini kabul eder', () => {
+  const id = 'faaliyetler';
+  const cardOn = (date) => free(id, 'gosterge_karti', 1, 1, 'sunucu', {
+    kartlar: [{ etiket: 'Ölçü', olcu: value(1, 'adet', { donem: { baslangic: date, bitis: date } }) }]
+  });
+  for (const date of ['0000-02-29', '0001-01-01', '0096-02-29', '0099-12-31', '0100-01-01', '2000-02-29', '2026-12-10', '9999-12-31']) {
+    assert.equal(validateReportComponent(cardOn(date), section(id)).veri.kartlar[0].olcu.donem.baslangic, date);
+  }
+  for (const date of ['0000-02-30', '0099-02-29', '0100-02-29', '1900-02-29', '2026-04-31', '2026-00-01', '2026-13-01', '2026-12-1', '10000-01-01']) {
+    assert.throws(() => validateReportComponent(cardOn(date), section(id)), { code: 'DEGER', path: '$.veri.kartlar[0].olcu.donem.baslangic' });
+  }
+});
+
 test('tipli değer: yalnız sunucu bileşeninde; birim, sayı, dönem, kapsam ve kaynak türüne uygun gönderge zorunludur', () => {
   const id = 'faaliyetler';
   const card = (olcu, sahip = 'sunucu') => free(id, 'gosterge_karti', 1, 2, sahip, { kartlar: [{ etiket: 'Ölçü', olcu }] });

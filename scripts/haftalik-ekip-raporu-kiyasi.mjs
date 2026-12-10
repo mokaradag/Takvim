@@ -2,8 +2,8 @@
 /**
  * Bilgin 4I-E3A — 50 görevli haftalık ekip raporu boylamsal kıyas betiği (geliştirme aracı).
  *
- * Uygulama başlangıcı ve CI bu betikle model çağırmaz; `npm test` yalnızca kayıt dizini yineleme korumasını model çağrısı
- * yapmadan sınar. Bütün veri sentetiktir; gerçeklik cetveli
+ * Uygulama başlangıcı ve CI bu betikle model çağırmaz; `npm test` çalıştırma kiplerini sentetik yanıtlarla sınar.
+ * Bütün veri sentetiktir; gerçeklik cetveli
  * (`test/fixtures/weekly-team-report/haftalik-ekip-cetveli.json`) model koşusundan önce hazırlanır ve hiçbir istemde yer almaz.
  *
  * Kipler:
@@ -28,6 +28,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writ
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { canonicalJson } from '../src/domain/ai/report/reportProvenance.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADAPTER = path.join(ROOT, 'scripts', 'planner-model-adapter.mjs');
@@ -56,7 +57,25 @@ function recordDir(raw) {
   return real;
 }
 
+function reserveLiveRecord(dir, mode, files) {
+  const label = mode === 'belgeler' ? 'belge üretimi' : 'koşu';
+  const previous = files.filter((file) => existsSync(file));
+  if (previous.length) throw new Error(`Bu kayıt dizininde ${label} zaten var (${previous.map((file) => path.basename(file)).join(', ')}); canlı ${label} yinelenmez.`);
+  // Ayırma süreç sonlandıktan sonra da kalır ve ilk çıktı yazılmadan kesilen denemeleri kapsar.
+  try {
+    mkdirSync(path.join(dir, `${mode}-kayit-ayirmasi`));
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(`Bu kayıt dizininde ${label} için yer ayrılmış; canlı ${label} yinelenmez.`);
+  }
+}
+
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+
+async function ledgerIdentity() {
+  const { WEEKLY_TEAM_LEDGER: ledger } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
+  return { kiyas: ledger.kiyas, cetvel_surumu: ledger.surum, cetvel_ozeti: sha256(canonicalJson(ledger)) };
+}
 
 /** Vekil köprüyü tek çağrı için çalıştırır; köprü kendi defterinde bütçeyi uygular. */
 function runAdapter(payload, { ledger, budget }) {
@@ -162,10 +181,7 @@ async function documentPrompt(ledger) {
 async function generateDocuments(options) {
   const dir = recordDir(options.kayit);
   const ledgerFile = path.join(dir, 'belge-koprusu-defteri.jsonl');
-  // Canlı belge üretimi bir kayıt dizininde yalnızca bir kez yapılır (`kosu` gibi): yineleme, köprünün bütçe reddiyle
-  // önceki ham yanıtın ve başarılı üretim kaydının üzerine başarısız denemeyi yazardı.
-  const previous = [ledgerFile, path.join(dir, 'belge-ham-yanit.txt'), path.join(dir, 'belge-uretimi.json')].filter((file) => existsSync(file));
-  if (previous.length) throw new Error(`Bu kayıt dizininde belge üretimi zaten var (${previous.map((file) => path.basename(file)).join(', ')}); canlı belge üretimi yinelenmez.`);
+  reserveLiveRecord(dir, 'belgeler', [ledgerFile, path.join(dir, 'belge-ham-yanit.txt'), path.join(dir, 'belge-uretimi.json')]);
   const { WEEKLY_TEAM_LEDGER: ledger, documentTextProblems } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
   const messages = await documentPrompt(ledger);
   const budget = KIYAS_BUTCELERI.belgeler;
@@ -257,7 +273,8 @@ async function reportRun(options, mode) {
   const dir = recordDir(options.kayit);
   const rawPath = path.join(dir, 'ham-yanit.json');
   const ledgerFile = path.join(dir, 'kosu-koprusu-defteri.jsonl');
-  if (mode === 'kosu' && existsSync(rawPath)) throw new Error('Bu kayıt dizininde ham yanıt zaten var; canlı koşu yinelenmez.');
+  const recordPath = path.join(dir, `${mode}-olcumu.json`);
+  if (mode === 'kosu') reserveLiveRecord(dir, mode, [rawPath, ledgerFile, recordPath, path.join(dir, 'haftalik-ekip-raporu-kosu.docx')]);
   if (mode === 'oynat' && !existsSync(rawPath)) throw new Error('Yeniden oynatılacak ham yanıt yok.');
   const budget = KIYAS_BUTCELERI.kosu;
   const started = performance.now();
@@ -328,6 +345,7 @@ async function reportRun(options, mode) {
   });
   const usage = mode === 'kosu' ? usageSummary(ledgerRows(ledgerFile)) : null;
   const record = {
+    ...await ledgerIdentity(),
     kip: mode, model: mode === 'kosu' ? MODEL : null, efor: mode === 'kosu' ? EFFORT : null, butce: mode === 'kosu' ? budget : null,
     ayrinti: options.ayrinti ?? 'kapsamli', sure_ms: Math.round(performance.now() - started),
     istenen_cikti_siniri: live?.istenen_cikti_siniri ?? null, kopru_sure_ms: live?.sure_ms ?? null,
@@ -336,14 +354,15 @@ async function reportRun(options, mode) {
     ...(usage ?? {}), sonuc: outcome.failure ? 'reddedildi' : 'gecerli_taslak', neden: outcome.failure, onay: outcome.approval ?? null,
     isaretli_iddia: outcome.flags ?? null, olcum: outcome.metrics
   };
-  writeFileSync(path.join(dir, `${mode}-olcumu.json`), `${JSON.stringify(record, null, 2)}\n`);
+  writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
   appendFileSync(path.join(dir, 'kosular.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), kip: mode, sonuc: record.sonuc })}\n`);
   process.stdout.write(`${JSON.stringify(record, null, 2)}\n`);
+  if (outcome.failure) process.exitCode = 1;
 }
 
 async function baseline(options) {
   const dir = recordDir(options.kayit);
-  const results = {};
+  const results = await ledgerIdentity();
   for (const [label, withSources] of [['yalniz_rota', false], ['kaynakli', true]]) {
     const respond = async (request) => {
       const { writerResponseFor } = await import('../test/helpers/executiveStudioHarness.mjs');

@@ -2047,10 +2047,14 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar, { kanitGorseli = tr
   const wordBasliklari = paragraflar.filter((p) => attr(child(child(p, 'w:pPr'), 'w:pStyle')) === 'Heading1').map(metin);
   assert.deepEqual(wordBasliklari, basliklar, 'Word anlatı başlıkları tuvaldeki başlık ve sırayı korumalı.');
   const kanitTablosu = all(belge, 'w:tbl').some((tablo) => attr(child(child(tablo, 'w:tblPr'), 'w:tblStyle')) === 'BilginTablo');
-  const kanitGorseliVar = (all(belge, 'c:chart').length > 0 && paket.has('word/charts/chart1.xml')) || kanitTablosu;
+  const grafikSayisi = all(belge, 'c:chart').length;
   // 4I-E3A: anlatı odaklı sunumda sunucu görseli hiç oluşturulmaz; diğer sunumlarda en az biri korunur.
-  if (kanitGorseli) assert.ok(kanitGorseliVar, 'Word sunucuya ait kanıt grafiğini veya tablosunu korumalı.');
-  else assert.equal(kanitGorseliVar, false, 'Anlatı odaklı sunumda Word belgesinde kanıt grafiği ya da tablosu olmamalı.');
+  if (kanitGorseli) {
+    assert.ok((grafikSayisi > 0 && paket.has('word/charts/chart1.xml')) || kanitTablosu, 'Word sunucuya ait kanıt grafiğini veya tablosunu korumalı.');
+  } else {
+    assert.equal(grafikSayisi, 0, 'Anlatı odaklı sunumda Word belgesinde grafik işaretlemesi olmamalı.');
+    assert.equal(kanitTablosu, false, 'Anlatı odaklı sunumda Word belgesinde kanıt tablosu olmamalı.');
+  }
   return hedef;
 }
 
