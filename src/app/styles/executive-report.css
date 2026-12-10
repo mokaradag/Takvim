@@ -65,6 +65,12 @@
   --ers-paper-line: oklch(29% 0.01 270);
   --ers-heading: #b8ccff;
   --ers-teal-ink: #5fd3d8;
+  /* 4I-E3A sunum seçeneklerinin şematik sayfası: sayfa kartın zemininden açık, kenar karta karşı ve çizgiler ile
+     kart şekilleri sayfaya karşı en az 3:1 karşıtlıkta (koyu temada belge tuvalinin kâğıt rengi çizimde kaybolur). */
+  --ers-anatomy-paper: oklch(33% 0.014 268);
+  --ers-anatomy-edge: oklch(56% 0.02 268);
+  --ers-anatomy-line: oklch(66% 0.014 268);
+  --ers-anatomy-card: rgb(140 170 255 / 0.7);
   --ers-success-on-fill: #101e17;
   --ers-danger: #ff8a80;
   --ers-shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 18px 40px -22px rgb(0 0 0 / 0.75);
@@ -1084,21 +1090,23 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 }
 .ers-option-cards + .ers-hint { margin: 0; }
 .ers-anatomy { display: flex; gap: 5px; margin-bottom: 8px; }
+/* Şematik sayfa A4 oranındadır (40 × 57); veri seçeneğinin altı satırı da kenarın içinde kalır. */
 .ers-anatomy-page {
-  display: flex; flex-direction: column; gap: 3px; width: 40px; height: 52px; padding: 5px;
-  border: 1px solid var(--ers-paper-line); border-radius: 4px; background: var(--ers-paper); box-shadow: var(--shadow-sm);
+  display: flex; flex-direction: column; gap: 2px; width: 40px; height: 57px; padding: 5px; overflow: hidden;
+  border: 1px solid var(--ers-anatomy-edge, var(--ers-paper-line)); border-radius: 4px;
+  background: var(--ers-anatomy-paper, var(--ers-paper)); box-shadow: var(--shadow-sm);
 }
-.ers-anatomy i { display: block; flex: none; height: 3px; border-radius: 2px; background: var(--ers-paper-line); }
+.ers-anatomy i { display: block; flex: none; height: 3px; border-radius: 2px; background: var(--ers-anatomy-line, var(--ers-paper-line)); }
 .ers-anatomy i.is-heading { width: 62%; background: var(--ers-heading); }
 .ers-anatomy i.is-short { width: 68%; }
 .ers-anatomy-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
-.ers-anatomy-cards i { height: 6px; border-radius: 1.5px; background: var(--ers-accent-line); }
+.ers-anatomy-cards i { height: 6px; border-radius: 1.5px; background: var(--ers-anatomy-card, var(--ers-accent-line)); }
 .ers-anatomy-chart { display: flex; align-items: flex-end; gap: 2px; height: 9px; }
 .ers-anatomy-chart i { width: 5px; border-radius: 1px; background: var(--ers-teal-ink); }
 .ers-anatomy-chart i:nth-child(1) { height: 9px; }
 .ers-anatomy-chart i:nth-child(2) { height: 5px; }
 .ers-anatomy-chart i:nth-child(3) { height: 7px; background: var(--ers-orange-ink); }
-.ers-anatomy-table { display: grid; gap: 1.5px; padding: 1.5px; border: 1px solid var(--ers-paper-line); border-radius: 1.5px; }
+.ers-anatomy-table { display: grid; gap: 1.5px; padding: 1.5px; border: 1px solid var(--ers-anatomy-line, var(--ers-paper-line)); border-radius: 1.5px; }
 .ers-anatomy-table i { height: 2px; }
 .ers-anatomy-page.is-appendix { border-style: dashed; }
 .ers-components { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
