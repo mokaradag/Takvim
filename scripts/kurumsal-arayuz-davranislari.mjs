@@ -3302,3 +3302,107 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
     }
   }, { kaynaklar: Boolean(ayar.kaynak), kurumsalBasliklar: ayar.stilYok ? null : undefined, eksizSablon: ayar.eksizSablon });
 }
+
+
+// ── 4I-E3B/C akıllı rapor bileşenleri: gerçek Stüdyo hizmetiyle uçtan uca ───────────────────────────────────
+
+/** Stüdyo ve Word başlıklarından "Tablo n" / "Şekil n" numaraları (kompozisyon sırasıyla). */
+function baslikNumaralari(metinler) {
+  const sonuc = { Tablo: [], Şekil: [] };
+  for (const metin of metinler) {
+    const eslesme = /^(Tablo|Şekil) (\d+)[:.]/u.exec(metin.trim());
+    if (eslesme) sonuc[eslesme[1]].push(Number(eslesme[2]));
+  }
+  return sonuc;
+}
+
+/**
+ * Akıllı bileşen akışı: Yapılandır'da öneri açık başlar; tek üretim `4i-kompozisyon-3` taslağı verir; bileşenler
+ * anlatıdan sonra, sunucu bloklarından önce görünür; tablo ve şekil numaraları kesintisizdir; geçersiz öneriler bileşen
+ * kaydı olarak listelenir ve klavyeyle "Bileşensiz devam et" kararı verilir; onaydan sonra indirilen Word belgesi aynı
+ * numaraları ve bileşen sayısını taşır.
+ */
+export async function raporBilesenleri(page, { url, cikti, senaryo }) {
+  const ayar = senaryo.bilesenAyari ?? {};
+  const giris = { klavye: Boolean(ayar.klavye), dokunmatik: Boolean(senaryo.dokunmatik) };
+  const { componentGateway } = await import('../test/helpers/reportComponentScenario.mjs');
+  await raporStudyosuTamAkis(page, url, async () => {
+    const sunum = sunumKarti(page);
+    await sunum.waitFor();
+    const anahtar = sunum.getByRole('switch', { name: 'Akıllı rapor bileşenleri' });
+    assert.equal(await anahtar.getAttribute('aria-checked'), 'true', 'Yeni raporda akıllı bileşen önerisi açık başlamalı.');
+    if (ayar.gorsel && ayar.gorsel !== 'temel') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI[ayar.gorsel], giris);
+    if (ayar.kapak === 'acik') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }), 'Beyaz kapak', giris);
+    if (ayar.kapakBasligi) await sunum.getByRole('textbox', { name: 'Kapak başlığı' }).fill(ayar.kapakBasligi);
+    await bolgeGoruntusu(page, sunum, cikti, `${senaryo.ad}-sunum`);
+    const basliklar = await olusturVeBekle(page, '4i-kompozisyon-3');
+    const kagit = page.locator('.ers-paper');
+    await kagit.locator('.ers-rc-group').first().waitFor();
+    assert.equal(await calismaAlaniTasmasi(page), 0, `${senaryo.ad}: çalışma alanı yatay kaymamalı.`);
+    const tasanlar = await kagit.evaluate((alan) => {
+      const sinir = alan.getBoundingClientRect();
+      return [...alan.querySelectorAll('.ers-rc, .ers-callout, .ers-rc-subheading')]
+        .filter((el) => el.getBoundingClientRect().right > sinir.right + 1).map((el) => el.dataset.ersBilesen ?? el.className);
+    });
+    assert.deepEqual(tasanlar, [], `${senaryo.ad}: bileşenler belge sınırını aşmamalı.`);
+    const studyoBasliklari = baslikNumaralari(await kagit.locator('.ers-rc-caption, .ers-protected .ers-caption').allTextContents());
+    for (const [etiket, numaralar] of Object.entries(studyoBasliklari)) {
+      assert.deepEqual(numaralar, numaralar.map((_, sira) => sira + 1), `${senaryo.ad}: ${etiket} numaraları kesintisiz olmalı.`);
+    }
+    if (ayar.gorsel !== 'duzyazi_agirlikli') assert.ok(studyoBasliklari.Şekil.length >= 2, 'Bileşen grafikleri numaralanmalı.');
+    // Erişilebilirlik: veri bileşenleri ad taşır; grafik metin açıklamasıyla okunur.
+    assert.ok(await kagit.locator('.ers-rc-chart[role="img"]').evaluateAll((items) => items.every((el) => /^Şekil \d+\. /u.test(el.getAttribute('aria-label') ?? ''))));
+    const studyoBilesenSayisi = await kagit.locator('[data-ers-bilesen]').count();
+    if (ayar.gorsel === 'duzyazi_agirlikli') assert.equal(await kagit.locator('.ers-rc.is-data').count(), 0, 'Anlatı odaklı sunumda veri bileşeni olmamalı.');
+    if (cikti) {
+      await page.screenshot({ path: `${cikti}/${senaryo.ad}-calisma.png` });
+      const veri = kagit.locator('.ers-rc.is-data').first();
+      if (await veri.count()) {
+        await veri.scrollIntoViewIfNeeded();
+        await veri.screenshot({ path: `${cikti}/${senaryo.ad}-veri-bileseni.png` });
+      }
+      const grafik = kagit.locator('.ers-rc.is-grafik').first();
+      if (await grafik.count()) {
+        await grafik.scrollIntoViewIfNeeded();
+        await grafik.screenshot({ path: `${cikti}/${senaryo.ad}-grafik.png` });
+      }
+      // Bütün bileşenlerin tek tek görüntüsü (görsel inceleme için; tablo, yatay çubuk, çizgi, listeler, vurgu).
+      if (ayar.tumBilesenler) {
+        const hepsi = kagit.locator('[data-ers-bilesen]');
+        for (let sira = 0, adet = await hepsi.count(); sira < adet; sira++) {
+          const oge = hepsi.nth(sira);
+          await oge.scrollIntoViewIfNeeded();
+          await oge.screenshot({ path: `${cikti}/${senaryo.ad}-bilesen-${String(sira + 1).padStart(2, '0')}.png` });
+        }
+      }
+    }
+    // Yerel sorunlar: her geçersiz öneri bir bileşen kaydıdır; karar klavyeyle verilir, odak belgede kalır.
+    const kayitlar = kagit.locator('.ers-claim-issue.is-component');
+    const toplam = await kayitlar.count();
+    assert.ok(toplam > 0, 'Geçersiz öneriler bileşen kaydı olarak listelenmeli.');
+    assert.equal(await kagit.locator('.ers-claim-issue.is-component').getByRole('button', { name: /^Metinde göster/u }).count(), 0, 'Bileşen kaydında metinde göster yok.');
+    const ilk = kayitlar.first();
+    await ilk.scrollIntoViewIfNeeded();
+    if (cikti) await ilk.locator('xpath=ancestor::*[contains(@class,"ers-claim-issues")]').screenshot({ path: `${cikti}/${senaryo.ad}-bilesen-kaydi.png` });
+    for (let kalan = toplam; kalan > 0; kalan -= 1) {
+      const dugme = kagit.getByRole('button', { name: /^Bileşensiz devam et — İşaret /u }).first();
+      await dugme.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((beklenen) => document.querySelectorAll('.ers-paper .ers-claim-issue.is-component.is-acik').length === beklenen, kalan - 1, { timeout: 15000 });
+    }
+    await kagit.locator('.ers-claim-issue.is-component .ers-claim-issue-state').filter({ hasText: 'Rapor dışında bırakılması onaylandı' }).first().waitFor();
+    const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar, { kanitGorseli: ayar.gorsel !== 'duzyazi_agirlikli', kapak: ayar.kapak, kapakBasligi: ayar.kapakBasligi });
+    const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
+    const { readDocxStringProperties } = await import('../test/helpers/docxXml.mjs');
+    const paket = readZipEntries(readFileSync(hedef));
+    const xml = paket.get('word/document.xml').toString('utf8');
+    const wordBasliklari = [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/gu)].map((p) => p[0])
+      .filter((p) => p.includes('<w:pStyle w:val="Caption"/>'))
+      .map((p) => [...p.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/gu)].map((parca) => parca[1]).join(''));
+    assert.deepEqual(baslikNumaralari(wordBasliklari), studyoBasliklari, `${senaryo.ad}: Word ve Stüdyo tablo/şekil numaraları aynı olmalı.`);
+    const ozellikler = readDocxStringProperties(paket.get('docProps/custom.xml').toString('utf8'));
+    assert.equal(ozellikler.get('BilginKompozisyonSurumu'), '4i-kompozisyon-3');
+    assert.equal(Number(ozellikler.get('BilginBilesenSayisi')), studyoBilesenSayisi, 'Word bileşen sayısı Stüdyo ile aynı olmalı.');
+    for (const iz of ['GİZLİ-', 'Bileşensiz devam et', 'rapora eklenmedi', 'Karar bekliyor']) assert.equal(xml.includes(iz), false, `Word belgesi iz taşımamalı: ${iz}`);
+  }, { agGecidi: componentGateway({ faulty: ayar.sorunlu !== false }) });
+}

@@ -2393,7 +2393,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           tableNumber += 1;
           const columns = componentTableColumns(data.sutunlar);
           const rows = data.satirlar.map((row) => row.hucreler.map((cell) => (cell.tur === 'metin' ? cell.metin : formatReportMeasure(cell))));
-          const table = genericTable(columns, rows, tablePr.replace(/w:lastRow="1"/u, 'w:lastRow="0"'));
+          // Bileşen tablosunda toplam satırı yoktur: son satır vurgusu (tblLook lastRow) iki biçimde de kapatılır.
+          const table = genericTable(columns, rows, tablePr.replace(/w:lastRow="1"/u, 'w:lastRow="0"').replace(/w:val="0060"/u, 'w:val="0020"'));
           return caption(tableNumber, data.baslik, true) + table + componentNote(component);
         }
         case 'gosterge_karti': {

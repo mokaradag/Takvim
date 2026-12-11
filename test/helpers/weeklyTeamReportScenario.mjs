@@ -138,12 +138,13 @@ export function weeklyTeamReportSeed({ ledger = WEEKLY_TEAM_LEDGER, negatifler =
 }
 
 /** Stüdyo yapılandırması: haftalık, bütün ekip, Kapsamlı (anlatı sınırı 60), notlar dahil. */
-export function weeklyTeamReportConfig({ ledger = WEEKLY_TEAM_LEDGER, ayrinti = ledger.rapor.ayrinti, notlar = ledger.rapor.notlar, gorseller = 'ayrintili', haricBelgeler = ['Y4'] } = {}) {
+export function weeklyTeamReportConfig({ ledger = WEEKLY_TEAM_LEDGER, ayrinti = ledger.rapor.ayrinti, notlar = ledger.rapor.notlar, gorseller = 'ayrintili', haricBelgeler = ['Y4'], bilesenler = null } = {}) {
   return {
     sema: '4i-studyo-1',
     istek: { rapor_turu: ledger.rapor.rapor_turu, kapsam: { ...ledger.rapor.kapsam, kimlikler: [...ledger.rapor.kapsam.kimlikler] }, ayrinti, notlar },
     yazim: { hedef_kitle: ledger.rapor.hedef_kitle, uslup: 'analitik' },
-    sunum: { gorseller, kapak: 'koyu' },
+    // 4I-E3B/C: bileşen tercihi yalnızca açıkça verildiğinde eklenir; varsayılan yapılandırma bugünküyle aynıdır.
+    sunum: { gorseller, kapak: 'koyu', ...(bilesenler ? { bilesenler } : {}) },
     ...(haricBelgeler.length ? { yapi: { kip: 'akilli', yaklasim: null, kaynak_esleme: haricBelgeler.map((kaynak) => ({ kaynak, karar: 'haric' })) } } : {})
   };
 }

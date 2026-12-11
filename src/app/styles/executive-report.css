@@ -617,6 +617,8 @@
 .ers-chart-group { display: grid; gap: 4px; }
 .ers-chart-group .ers-chart-label { font: 600 12.5px/1.35 var(--font-sans); color: var(--ers-ink); overflow-wrap: anywhere; }
 .ers-rc-hbars .ers-chart-row { grid-template-columns: minmax(0, 1fr) minmax(64px, auto); }
+.ers-rc-hbars .ers-chart-track { background: var(--ers-paper); box-shadow: inset 0 0 0 1px var(--ers-paper-line); }
+.ers-rc-hbars .ers-chart-bar { min-width: 3px; }
 .ers-chart-gap { display: block; height: 100%; border: 1px dashed var(--ers-line); border-radius: 4px; }
 .ers-vchart { display: grid; gap: 6px; }
 .ers-vchart-plot, .ers-vchart-labels { display: grid; grid-template-columns: repeat(var(--ers-vchart-cols), minmax(0, 1fr)); gap: 8px; }

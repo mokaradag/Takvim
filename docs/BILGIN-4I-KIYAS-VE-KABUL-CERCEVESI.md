@@ -231,7 +231,7 @@ maddi iddia ve `%100` yayımlanan nesnel olgu doğruluğu) yönetici incelemesi 
 | 4I-C | C eşikleri: Word'de onarımsız açılış, bütün sayfaların görsel incelemesi (LibreOffice ve Microsoft Word ayrı kaydedilir), stil sözleşmesi, Türkçe karakter, sunucu görselleri; anlatı aynen; ek model çağrısı 0; etkin içerik ve dış ilişki yok; markalı kabul resmî logo varlıklarıyla dağıtım ortamında |
 | 4I-D | Yönetici geliştirici yardımı olmadan oluşturur, inceler, düzeltir, önizler, sonlandırır ve indirir. Yayımlama A kapıları yönetici incelemesiyle sağlanır. Her içerik çıkışında yetki yeniden denetlenir. |
 | 4I-E | Ek bilgi raporu iyileştirir; yüklenen içerik izin verilen süreden sonra kalmaz; güvenlik sınamaları |
-| 4I-E3B/C | Bileşen üretimi, Stüdyo önizlemesi ve dinamik DOCX tek işlevsel PR'da ortak mühendislik kabulünden geçer (§12–§13). |
+| 4I-E3B/C | Bileşen üretimi, Stüdyo önizlemesi ve dinamik DOCX tek işlevsel PR'da ortak mühendislik kabulünden geçer (§12–§13). Mühendislik kabulü 11.12.2026'da kapsayıcıda tamamlandı (§13.1); kurum içi nitelendirme ve Microsoft Word kabulü bekliyor. |
 
 Eski 4I-C kapısı (önce/sonra raporları, yerel onarım, otomatik yayımlama kapıları) artımla birlikte iptal edildi
 (2026-11-29).
@@ -416,6 +416,16 @@ tamamında ölçülen özgün başlık sayısının, bileşenli anlatının baş
 Sınırlı canlı vekil ölçümü işlevsel aşamada, önceden belirlenen çağrı, girdi, çıktı, düşünme ve süre bütçesiyle
 planlanır. v2.3 dokümantasyon güncellemesi tarihsel modeli yeniden çalıştırmaz.
 
+**E3B/C boylamsal sonucu (11.12.2026).** Taban Kapsamlı 50/50 ve Standart 45/50 görev pakette; `surum: 1` cetveli
+değişmedi. Tek canlı vekil koşusu (Haiku 5.5, `low`, Kapsamlı, kaynaklı, bileşenler açık) ilk istekte geçerli taslak
+verdi: 158,9 sn, 2 önbelleksiz ve 33.020 önbellek yazma girdisi, 40.280 çıktı (30.151 düşünme); 35 görev ve 3 belge
+atıflı, 20 paragrafın hepsi atıflı, 54 iddia, 12/12 kritik olgu, negatif iz 0, gövde 4 A4 sayfa, 14 aynen aktarılan
+başlık, 1 bileşen. E3A'ya göre süre (174,4 sn) ve çıktı (47.470) azaldı; özgün başlık sayısı doğrudan
+karşılaştırılamaz. Uygulayıcının tek okuması E1–E9 için 4/5, mekanik döküm yok; akıllı kompozisyon gözlemi 3/5 (az
+bileşen, sunucu tablosunu yineleyen tablo). Bu okuma kör ve bağımsız değildir; §4 yöntemiyle insan puanlaması kurum
+içi nitelendirmede yapılır. Kayıt:
+[`docs/kayitlar/4i-e3bc-akilli-kompozisyon-2026-12-11`](kayitlar/4i-e3bc-akilli-kompozisyon-2026-12-11/README.md).
+
 İnsan değerlendirmesi §4'teki 1–5 ölçeğini, bağımsız puanlama yöntemini ve rapor düzeyindeki mekanik döküm
 ölçütünü kullanır. Puanlar ve gerekçeleri koşu kaydına yazılır. Mekanik döküm veya maddi editoryal gerileme ortak
 kabulü engeller. §5'teki 48 senaryolu aday eşikleri 4I-B kurum içi nitelendirmesinde uygulanır.
@@ -450,3 +460,17 @@ dış ön koşullardır.
 
 Açık P0/P1, maddi regresyon, yetki veya kanıt kaybı, onay bütünlüğü ihlali, veri sızıntısı, Stüdyo–DOCX eşliği
 bozukluğu ya da ciddi görsel kusur ortak kabulü engeller.
+
+### 13.1 Uygulama sonucu (11.12.2026)
+
+| Alan | Sonuç |
+| --- | --- |
+| Yapılandırma ve sürüm | `sunum.bilesenler` yoksa eski yol ve 48 senaryoluk bayt eşitliği aynı; varsa `4i-kompozisyon-3`. Akıllı kipte bölüm tercihi reddedilir; Özelleştirilmiş kipte tercih izin kümesidir. |
+| Bileşen ve bölüm tercihi | Sekiz tür Stüdyo'da ve Word'de; izin, kapasite, gönderge, payda ve veri yok sorunları yalnızca ilgili bileşeni etkiler ve açık yönetici kararıyla dışlanır. |
+| Sayısal çözüm | Değerler sunucuda birim, dönem, kapsam ve kanıtla çözülür; eksik değer boş, kısmi görünürlük notlu. |
+| Onay ve içerik eşliği | Açık bileşen sorunu onayı ve indirmeyi engeller; karar sürüme bağlıdır. Stüdyo ve Word numaraları, bileşen sayısı ve değerleri eşit; çizilemeyen bileşen onayı durdurur. |
+| Belge ve görsel kabul | Chromium `bilesen` kümesi 11/11; 6 Word varyantı ve canlı belge LibreOffice ile sayfa sayfa incelendi; iki kapak, uzun başlık, yoğun ve seyrek veri, yinelenen tablo başlığı, dinamik numaralar. |
+| Regresyon | Tam paket 8.651/8.651, lint, derleme, diff denetimi. |
+
+Microsoft Word, gerçek ekran okuyucu, gerçek SQL Server, resmî logolu kabul, kurum içi model nitelendirmesi ve
+pilot kabulü yapılmadı.

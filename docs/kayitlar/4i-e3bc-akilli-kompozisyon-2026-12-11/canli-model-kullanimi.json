@@ -1,0 +1,97 @@
+{
+  "kayit": "4i-e3bc-akilli-kompozisyon-2026-12-11",
+  "veri": "sentetik",
+  "kurum_ici_nitelendirme": false,
+  "tasiyici": "scripts/planner-model-adapter.mjs (Claude CLI köprüsü), scripts/haftalik-ekip-raporu-kiyasi.mjs kosu --bilesenler acik üzerinden",
+  "model": "claude-haiku-5-5",
+  "efor": "low",
+  "dusunme_politikasi": "düşük eforun kendi davranışı (uyarlamalı düşünme izinli, araç yok)",
+  "yeniden_deneme": 0,
+  "model_yukseltme": 0,
+  "cagrilar": [
+    {
+      "sira": 1,
+      "amac": "50 görevli haftalık ekip raporu; Akıllı rapor bileşenleri açık; gerçek yazar istemi, sağlayıcı köprüsü, ayrıştırıcı, sunucuda ölçü çözümü, Stüdyo onayı ve Word",
+      "kip": "kosu",
+      "ayrinti": "kapsamli",
+      "kaynakli": true,
+      "kompozisyon": "4i-kompozisyon-3",
+      "butce": {
+        "saglayici_istegi": 1,
+        "onbelleksiz_girdi": 120000,
+        "cikti_dusunme_dahil": 64000,
+        "cagri_suresi_ms": 600000
+      },
+      "butce_durumu": "uygun",
+      "sonuc": "gecerli_taslak_onay_indirme",
+      "neden": null,
+      "saglayici_api_istegi": 1,
+      "kopru_cagrisi": 1,
+      "bitis_nedeni": "end_turn",
+      "sure_ms": 158901,
+      "kopru_sure_ms": 157795,
+      "istenen_cikti_siniri": 61660,
+      "istem_karakteri": 55884,
+      "gozlenen_modeller": ["claude-haiku-5-5"],
+      "efor_gozlenen": "low",
+      "dusunme": "on",
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 33020,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 40280,
+        "thinking_tokens": 30151
+      },
+      "istem_ozeti": "9813f51945627d2e9e3a014558c0b45220b90add8f64f41f887392eb4ec5737f",
+      "yanit_ozeti": "0964f8f2af0ac8e4eb717482919a56520a826a1b607e4ec8454bf6e2c4c89b84",
+      "isaretli_iddia": 0,
+      "bilesen": {
+        "sayi": 1,
+        "bilesenler": ["faaliyetler:tablo.1"],
+        "sorunlar": []
+      },
+      "onay": "ilk denemede onaylandı; yönetici kararı gerekmedi",
+      "word_bayt": 81490,
+      "word_sayfa": { "toplam": 9, "kapak": 1, "govde": 4, "ek": 4, "cizim": "LibreOffice 24.2.7.2" },
+      "ham_yanit": "yalnızca depo dışındaki sentetik kabul dizininde"
+    }
+  ],
+  "kopru_dogrulama": "Köprü defteri tek ayırma satırı ve tek sonuç satırı içerir; sonuç satırında apiCalls 1, numTurns 1, stopReason end_turn, models [claude-haiku-5-5], effort low. İç devam görülmedi.",
+  "yeniden_oynatma": {
+    "kip": "oynat",
+    "model_cagrisi": 0,
+    "istem_ozeti_ayni": true,
+    "yanit_ozeti_ayni": true,
+    "ozgun_istem_dogrulandi": true,
+    "bilesen_ayni": true,
+    "kritik_olgu": "12/12",
+    "sonuc": "gecerli_taslak_onay_indirme",
+    "word_bayt": 81490
+  },
+  "olcum_50_gorev": {
+    "cetvel": "test/fixtures/weekly-team-report/haftalik-ekip-cetveli.json (surum 1; değişmedi; isteme konmaz)",
+    "yetkili_gorev": 50,
+    "kapsamda_uygun": 50,
+    "modele_giden_gorev": 50,
+    "disarida_kalan_gorev": 0,
+    "atif_yapilan_gorev": 35,
+    "atif_yapilan_belge": ["Y0", "Y1", "Y2"],
+    "paragraf": 20,
+    "atifsiz_paragraf": 0,
+    "iddia": 54,
+    "iddia_sinifi": { "nesnel_olgu": 41, "desteklenen_yorum": 13, "editoryal_dil": 0, "desteksiz_maddi_iddia": 0 },
+    "kritik_olgu": 12,
+    "atifla_izlenen_kritik_olgu": 12,
+    "negatif_iz_iletide": 0,
+    "negatif_iz_taslakta": 0,
+    "negatif_iz_wordde": 0,
+    "negatif_baslik_iletide": 0,
+    "kelimesi_kelimesine_gorev_basligi": 14,
+    "not": "Kritik olgu ölçümü yapısal izlenebilirliktir; anlamsal doğruluk ve editoryal puanlar README'deki tek okumaya dayanır ve bağımsız insan puanı değildir."
+  },
+  "taban_cizgisi": {
+    "model_cagrisi": 0,
+    "kapsamli": { "gorev_dahil": 50, "disarida_kalan": 0 },
+    "standart": { "istem_karakteri": 43449, "gorev_dahil": 45, "disarida_kalan": 5 }
+  }
+}

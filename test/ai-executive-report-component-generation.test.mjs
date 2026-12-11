@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readDocxStringProperties } from './helpers/docxXml.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
-import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
+import { studioGateway, withStudioStack } from './helpers/executiveStudioHarness.mjs';
+import { componentGateway, evidenceOf, planOf } from './helpers/reportComponentScenario.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
@@ -111,88 +112,6 @@ function config({ bilesenler = { bolumler: [] }, gorseller = 'temel', yapi, kapa
     sunum: { gorseller, kapak, ...(bilesenler ? { bilesenler } : {}) },
     ...(yapi ? { yapi } : {})
   };
-}
-
-const planOf = (messages) => JSON.parse(messages[1].content.slice(messages[1].content.indexOf('\n{') + 1));
-const evidenceOf = (messages) => JSON.parse(messages[2].content.slice(messages[2].content.indexOf('\n{') + 1));
-const ref = (gonderge) => ({ tur: 'gonderge', gonderge });
-
-/** Kanıt paketinden proje bazlı tamamlanma ölçüleri (tek kapsam kodlu, dönemli sayımlar). */
-function projectCompletions(evidence) {
-  return evidence.kanitlar.filter((item) => item.tur === 'olcu' && item.olcu === 'tamamlanan' && item.kapsam?.length === 1 && item.donem);
-}
-function snapshot(evidence, name) {
-  return evidence.kanitlar.find((item) => item.tur === 'olcu' && item.olcu === name && item.kapsam?.length > 1).id;
-}
-
-/** Sekiz türün tamamını ve yerel sorunları üreten belirlenimci bileşen önerileri. */
-function proposalsFor(sectionId, evidence, { faulty = true } = {}) {
-  const projects = projectCompletions(evidence);
-  const open = snapshot(evidence, 'acik');
-  const overdue = snapshot(evidence, 'geciken');
-  const soon = snapshot(evidence, 'yaklasan_7_gun');
-  if (sectionId === 'yonetici_degerlendirmesi') {
-    return [
-      { tur: 'vurgu_kutusu', veri: { nitelik: 'karar_ihtiyaci', metin: 'Yaklaşan terminler için kaynak önceliği netleştirilmelidir.', kanitlar: [soon] } },
-      // Açılış bölümünde sunucu kartları yer aldığından gösterge kartı izinli değildir (IZIN).
-      ...(faulty ? [{ tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Açık görev', olcu: ref(open) }] } }] : [])
-    ];
-  }
-  if (sectionId === 'one_cikan_gelismeler') {
-    return [
-      { tur: 'gosterge_karti', veri: { kartlar: [
-        { etiket: 'Açık görev', olcu: ref(open) },
-        { etiket: 'Açık ve gecikmeyen', olcu: { tur: 'fark', eksilen: open, cikan: overdue } },
-        { etiket: 'Yedi gün içinde terminli', olcu: ref(soon) }
-      ] } },
-      { tur: 'grafik', veri: { baslik: 'Açık görevlerin termin durumu', cizim: 'cubuk', birim: 'adet', seriler: [{ ad: 'Görev', noktalar: [
-        { etiket: 'Açık', olcu: ref(open) }, { etiket: 'Geciken', olcu: ref(overdue) }, { etiket: 'Yedi gün içinde', olcu: ref(soon) }
-      ] }] } },
-      ...(faulty ? [
-        // Sunucu Şekil 1 payını ayırdığından bu bölümde ikinci grafik tekrar sınırını aşar (IZIN).
-        { tur: 'grafik', veri: { baslik: 'GİZLİ-BAŞLIK-GRAFİK', cizim: 'cizgi', birim: 'adet', seriler: [{ ad: 'Seri', noktalar: [{ etiket: 'A', olcu: ref(open) }, { etiket: 'B', olcu: ref(soon) }] }] } },
-        { tur: 'vurgu_kutusu', veri: { nitelik: 'risk', metin: 'GİZLİ-METİN-VURGU', kanitlar: ['E9999'] } }
-      ] : [])
-    ];
-  }
-  if (sectionId === 'faaliyetler') {
-    return [
-      { tur: 'alt_baslik', veri: { metin: 'Proje bazında tamamlanan işler' } },
-      { tur: 'tablo', veri: {
-        baslik: 'Proje bazında dönemde tamamlanan görevler',
-        sutunlar: [{ kimlik: 'proje', baslik: 'Proje', tur: 'metin' }, { kimlik: 'tamamlanan', baslik: 'Tamamlanan', tur: 'olcu', birim: 'adet' }],
-        satirlar: projects.map((item) => ({ hucreler: [{ tur: 'metin', metin: `Proje ${item.kapsam[0]}` }, ref(item.id)], kanitlar: [item.id] }))
-      } },
-      { tur: 'grafik', veri: { baslik: 'Projelere göre tamamlanan görevler', cizim: 'yatay_cubuk', birim: 'adet', seriler: [{ ad: 'Tamamlanan',
-        noktalar: projects.map((item) => ({ etiket: item.kapsam[0], olcu: ref(item.id) })) }] } },
-      { tur: 'madde_listesi', veri: { ogeler: projects.slice(0, 2).map((item) => ({ metin: `${item.kapsam[0]} projesinde dönem çalışmaları izlendi.`, kanitlar: [item.id] })) } },
-      ...(faulty ? [{ tur: 'tablo', veri: { baslik: 'GİZLİ-BAŞLIK-TABLO', sutunlar: [{ kimlik: 'olcu', baslik: 'Ölçü', tur: 'olcu', birim: 'adet' }],
-        satirlar: [{ hucreler: [{ tur: 'oran', pay: open, payda: overdue }], kanitlar: [open] }] } }] : [])
-    ];
-  }
-  if (sectionId === 'oncelikler') {
-    return [
-      { tur: 'numarali_liste', veri: { ogeler: [{ metin: 'Yaklaşan terminli işler haftalık izlenecek.', kanitlar: [soon] }, { metin: 'Geciken iş kalmaması korunacak.', kanitlar: [overdue] }] } },
-      { tur: 'grafik', veri: { baslik: 'Termin görünümü', cizim: 'cizgi', birim: 'adet', seriler: [
-        { ad: 'Açık', noktalar: [{ etiket: 'Bugün', olcu: ref(open) }, { etiket: 'Yedi gün', olcu: ref(soon) }] }
-      ] } },
-      // Bütün noktaları eksik grafik uydurulmaz (VERI_YOK).
-      ...(faulty ? [{ tur: 'grafik', veri: { baslik: 'GİZLİ-BAŞLIK-BOS', cizim: 'cubuk', birim: 'adet', seriler: [{ ad: 'Seri', noktalar: [{ etiket: 'A', olcu: { tur: 'bos' } }, { etiket: 'B', olcu: { tur: 'bos' } }] }] } }] : [])
-    ];
-  }
-  return null;
-}
-
-function componentGateway(options = {}) {
-  return studioGateway((request) => {
-    const draft = JSON.parse(writerResponseFor(request.messages));
-    const evidence = evidenceOf(request.messages);
-    for (const section of draft.bolumler) {
-      const proposals = proposalsFor(section.kimlik, evidence, options);
-      if (proposals) section.bilesenler = proposals;
-    }
-    return { text: JSON.stringify(draft) };
-  });
 }
 
 const generate = (deps, body) => svc.generateStudioDraft({ deps, body: { yapilandirma: body } });
@@ -323,6 +242,9 @@ test('Word: onaylanan bileşenler dinamik tablo ve şekil numarası, yinelenen b
     assert.ok(texts.some((text) => text.startsWith('Tablo') && text.includes('Proje bazında dönemde tamamlanan görevler')));
     assert.ok(texts.some((text) => /yalnızca yetkili görünür görevleri yansıtır/u.test(text)), 'kısmi görünürlük notu');
     assert.ok((document.xml.match(/<w:tblHeader\/>/gu) ?? []).length >= 2, 'bileşen tablosu başlık satırını yineler');
+    const componentTable = [...document.xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].map((match) => match[0]).find((table) => table.includes('>Tamamlanan<'));
+    assert.ok(componentTable, 'bileşen tablosu bulundu');
+    assert.equal(/w:lastRow="1"|w:val="0060"/u.test(componentTable), false, 'bileşen tablosunda toplam satırı vurgusu yok');
     assert.equal(document.props.get('BilginKompozisyonSurumu'), composition.REPORT_COMPOSITION_SCHEMA_V3);
     assert.equal(Number(document.props.get('BilginBilesenSayisi')), freeBlocks(view).length);
     const charts = [...document.entries.keys()].filter((name) => /^word\/charts\/chart-bilesen\d+\.xml$/u.test(name));

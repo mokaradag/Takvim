@@ -709,7 +709,11 @@ Sözleşme ve tarihsel kabul ayrıntıları [4I-E yol haritası](BILGIN-4I-E-UYG
 - **Kıyas:** 50 görevli haftalık ekip raporu cetveli, sentetik belgeler, belirlenimci sınama ve geliştirme betiği
   `scripts/haftalik-ekip-raporu-kiyasi.mjs`; kayıt `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/`.
 
-### 12.4 Birleşik E3B/C üretim ve DOCX mimarisi (planlandı)
+### 12.4 Birleşik E3B/C üretim ve DOCX mimarisi (uygulandı, 11.12.2026)
+
+> Uygulanan yapı 4I-E yol haritası §13.2'de özetlenir: isteğe bağlı `sunum.bilesenler`, `4i-kompozisyon-3`,
+> `reportComponentComposition.js`, sunucuda ölçü çözümü, tek yazım çağrısında bileşen önerisi, E2 sorun kaydıyla
+> yerel bileşen sorunları ve aynı onaylı kompozisyondan dinamik Word. Aşağıdaki metin v2.3 planıdır.
 
 v2.3, E3A sözleşmelerini taban alır. B iş paketleri (yapılandırma ve kompozisyon, sayısal çözüm, üretim ve Stüdyo)
 ile C iş paketi (dinamik kurumsal DOCX) aynı işlevsel PR'da ve ortak kabulde tamamlanır. Stüdyo ile Word'ün

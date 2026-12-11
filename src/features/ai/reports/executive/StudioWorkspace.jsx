@@ -651,8 +651,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
         <span className="ers-outline-subhead"><Icons.Shield size={11} aria-hidden="true" /> Korumalı bileşenler</span>
         <ul>
           {draft.sunum.kartlar.length > 0 && <li>Gösterge kartları</li>}
-          {draft.sunum.sekil1 && <li>Şekil 1</li>}
-          {draft.sunum.tablo1 && <li>Tablo 1</li>}
+          {draft.sunum.sekil1 && <li>Şekil {captionNumberFor(draft.kompozisyon, captions, 'sekil_1', 1)}</li>}
+          {draft.sunum.tablo1 && <li>Tablo {captionNumberFor(draft.kompozisyon, captions, 'tablo_1', 1)}</li>}
           <li>Kaynak ve Yöntem Notu</li>
           {draft.sunum.ekler && <li>Ekler</li>}
         </ul>

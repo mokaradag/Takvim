@@ -21,6 +21,9 @@
  *       Yalnızca Rota ve ek kaynaklı yapılandırmaların kanıt paketlerini model çağrısı olmadan ölçer.
  *       Ek kaynaklı ölçüm için belge-metinleri.json fikstürü gerekir.
  *
+ * 4I-E3B/C: koşu ve oynatmada `--bilesenler acik` akıllı bileşen önerisini (`sunum.bilesenler`) açar; kayıt bileşen
+ * özetini (tür, sayı, sorun kodları) taşır. Seçenek verilmezse koşu bugünküyle aynıdır.
+ *
  * Rapor kiplerinde `--ayrinti kisa|standart|kapsamli` kullanılabilir. Oynatma özgün koşunun ayrıntısını kullanır;
  * koşu ve taban için varsayılan cetveldeki Kapsamlıdır. Kayıt dizini depo dışında olmalıdır.
  */
@@ -50,7 +53,7 @@ function args(argv) {
   for (let index = 0; index < rest.length; index += 2) {
     const [option, value] = [rest[index], rest[index + 1]];
     const key = option.slice(2);
-    if (!option.startsWith('--') || !['kayit', 'ayrinti', 'yonetici-karari'].includes(key)) {
+    if (!option.startsWith('--') || !['kayit', 'ayrinti', 'yonetici-karari', 'bilesenler'].includes(key)) {
       throw new Error(`Bilinmeyen seçenek: ${option}`);
     }
     if (Object.hasOwn(options, key) || !value?.trim() || value.startsWith('--')) {
@@ -63,6 +66,9 @@ function args(argv) {
   }
   if (options.ayrinti !== undefined && !REPORT_DETAIL_LEVELS.includes(options.ayrinti)) {
     throw new Error(`Geçersiz ayrıntı düzeyi: ${options.ayrinti}`);
+  }
+  if (options.bilesenler !== undefined && (options.bilesenler !== 'acik' || !['kosu', 'oynat'].includes(mode))) {
+    throw new Error('--bilesenler acik yalnızca koşu ve oynatmada kullanılabilir.');
   }
   if (options['yonetici-karari'] !== undefined
     && (options['yonetici-karari'] !== 'korundu' || !['kosu', 'oynat'].includes(mode))) {
@@ -561,7 +567,7 @@ async function reportRun(options, mode) {
     let failure = null;
     try {
       const session = await openSources({ scenario, sources, sourceDeps });
-      const config = scenario.weeklyTeamReportConfig({ ayrinti: detail });
+      const config = scenario.weeklyTeamReportConfig({ ayrinti: detail, ...(options.bilesenler === 'acik' ? { bilesenler: { bolumler: [] } } : {}) });
       view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config, kaynaklar: { oturum: session.oturum, ekBilgi: session.ekBilgi } } });
     } catch (error) {
       if (mode === 'kosu' && !reserved) throw error;
@@ -617,7 +623,13 @@ async function reportRun(options, mode) {
       }
     } else approval.sonuc = { durum: failure ? 'onay_hatasi' : 'onay_engeli', dosya: null };
     const metrics = scenario.evaluateWeeklyTeamDraft(entry, { messages, docxText });
-    return { failure, promptDigest, promptChars, metrics, approval, flags: flags.length, kimlik: view.kimlik };
+    // 4I-E3B/C bileşen özeti: yalnızca tür, kimlik ve kapalı sorun kodları; içerik ve ham model yükü kayda girmez.
+    const components = view.kompozisyon?.sema === '4i-kompozisyon-3' ? {
+      sayi: view.kompozisyon.bolumler.flatMap((section) => section.bloklar).filter((block) => block.icerik === 'bilesen').length,
+      bilesenler: view.kompozisyon.bolumler.flatMap((section) => section.bloklar.filter((block) => block.icerik === 'bilesen').map((block) => block.kimlik)),
+      sorunlar: (entry.sorunlar ?? []).filter((issue) => issue.tur === 'bilesen').map((issue) => ({ bolum: issue.bolum, tur: issue.bilesenTuru, kod: issue.kod }))
+    } : null;
+    return { failure, promptDigest, promptChars, metrics, approval, flags: flags.length, kimlik: view.kimlik, components };
   });
   const record = {
     ...identity,
@@ -629,7 +641,7 @@ async function reportRun(options, mode) {
       ozgun_istem_dogrulandi: promptVerified }),
     yanit_ozeti: typeof responseText === 'string' ? sha256(responseText) : null,
     ...(usage ?? {}), sonuc: outcome.failure ? 'reddedildi' : 'gecerli_taslak', neden: outcome.failure, onay: outcome.approval ?? null,
-    isaretli_iddia: outcome.flags ?? null, olcum: outcome.metrics
+    isaretli_iddia: outcome.flags ?? null, ...(options.bilesenler === 'acik' ? { bilesen: outcome.components ?? null } : {}), olcum: outcome.metrics
   };
   let writeFailure = null;
   try {
