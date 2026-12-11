@@ -822,8 +822,9 @@ test('istemci modeli: kaynak kararı, bölüm kaldırma ve kapatma açık karar 
   assert.deepEqual(structureModel.sourceDecision(config, 'Y1'), { karar: 'ata', bolumler: [created.kimlik] });
   assert.deepEqual(structureModel.sourceDecision(config, 'Y2'), { karar: 'otomatik', bolumler: [] });
   config = structureModel.setSourceDecision(config, 'Y0', 'ata', ['riskler', created.kimlik]);
-  assert.equal(structureModel.structurePlacementSummary(config), '2 kaynak bölüme atandı');
-  assert.deepEqual([...structureModel.structureSectionAssignments(config)], [[created.kimlik, ['Y1', 'Y0']], ['riskler', ['Y0']]]);
+  const availability = { sourceItems: [{ kimlik: 'Y1' }, { kimlik: 'Y0' }] };
+  assert.equal(structureModel.structurePlacementSummary(config, availability), '2 kaynak bölüme atandı');
+  assert.deepEqual([...structureModel.structureSectionAssignments(config, availability)], [[created.kimlik, ['Y1', 'Y0']], ['riskler', ['Y0']]]);
   // Kararsız kaldırma ve kapatma yapılandırmayı değiştirmez.
   assert.equal(structureModel.removeCustomStructureSection(config, created.kimlik), config);
   const closedNoDecision = structureModel.toggleOptionalSection(config, 'riskler', false);

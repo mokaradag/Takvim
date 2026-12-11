@@ -2741,11 +2741,14 @@ test('belgeler: yol haritası 4I-0…4I-E artımlarını on altı başlıkla, du
       assert.match(section, /\*\*Durum: SÜRÜYOR\.\*\*/, '4I-D uygulandı, dış kabuller bekliyor');
       assert.match(section, /canlı model sınaması \*\*ENGELLİ\*\*/u, '4I-D canlı model durumu açıkça kaydedilir');
     }
-    // 4I-E dört alt artıma ayrıldı: 4I-E1 birleştirildi, 4I-E2 uygulandı (dış kabuller bekliyor), 4I-E3–E4 henüz uygulanmadı.
+    // 4I-E dört alt artıma ayrıldı: 4I-E1 ve 4I-E2 birleştirildi (dış kabuller bekliyor); 4I-E3 E3A/E3B/E3C olarak
+    // bölündü: 4I-E3A uygulandı (dış kabuller bekliyor), 4I-E3B, 4I-E3C ve 4I-E4 henüz uygulanmadı.
     if (index === 5) {
       assert.match(section, /\*\*Durum: SÜRÜYOR\.\*\*/, '4I-E bütünü sürüyor');
-      assert.match(section, /\| 4I-E2 \|[^\n]*\| SÜRÜYOR: uygulandı[^\n]*kurum içi nitelendirme ve üretim kabulü yok \|/u, '4I-E2 uygulandı; dış kabuller açıkça bekliyor');
-      for (const sub of ['4I-E3', '4I-E4']) assert.match(section, new RegExp(`\\| ${sub} \\|[^\\n]*\\| PLANLANDI \\|`, 'u'), `${sub} henüz uygulanmadı`);
+      assert.match(section, /\| 4I-E2 \|[^\n]*\| BİRLEŞTİRİLDİ \(PR #138\):[^\n]*kurum içi nitelendirme ve üretim kabulü yok \|/u, '4I-E2 birleştirildi; dış kabuller açıkça bekliyor');
+      assert.match(section, /\| 4I-E3A \|[^\n]*\| SÜRÜYOR: uygulandı[^\n]*kurum içi nitelendirme ve üretim kabulü yok \|/u, '4I-E3A uygulandı; dış kabuller açıkça bekliyor');
+      assert.equal(/\| 4I-E3 \|/u.test(section), false, '4I-E3 bölünmüş satırlarla izlenir; bölünmemiş satır kalmaz');
+      for (const sub of ['4I-E3B', '4I-E3C', '4I-E4']) assert.match(section, new RegExp(`\\| ${sub} \\|[^\\n]*\\| PLANLANDI \\|`, 'u'), `${sub} henüz uygulanmadı`);
       assert.ok(section.includes('docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md'), '4I-E ayrıntılı yol haritasına bağlanır');
     }
   }

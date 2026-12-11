@@ -352,3 +352,44 @@ bilgisinde sağda; oran korunuyor. Son durum: taşma, kırpılma, çakışma, ye
 boş sayfa yok; başlık satırı ek tablosunda her sayfada yineleniyor; Türkçe karakterler (Ç, Ğ, İ, ı, Ö, Ş, Ü) bütün
 başlık, tablo ve grafiklerde doğru. **Microsoft Word kabulü bekliyor**; resmî logo ve Nexa yazı tipiyle markalı kabul
 dağıtım ortamında yapılacaktır.
+
+---
+
+## 12. 50 görevli haftalık ekip raporu boylamsal kıyası (4I-E3A)
+
+**Amaç:** gerçekçi büyüklükte bir haftalık ekip raporunda yetkili kapsamın, kanıt seçiminin, atıf izlenebilirliğinin
+ve negatif kontrollerin aynı ölçütle sürümden sürüme karşılaştırılması. 48 senaryoluk kıyas kümesinin (§2) yerine
+geçmez; onu büyük kapsamla tamamlar.
+
+**Bileşenler (yalnızca sentetik veri):**
+
+- Gerçeklik cetveli `test/fixtures/weekly-team-report/haftalik-ekip-cetveli.json` (`kiyas: haftalik-ekip-raporu-50`,
+  `surum: 1`): üst yöneticiye bağlı ekip lideri, 10 üye, 4 iş akışı, tam 50 yetkili görev, beklenen toplamlar, 12 kritik
+  olgu, örtüşmeler, bir Rota-belge çelişkisi ve benzersiz izli negatif kontroller (ekip dışı sorumlu, kapalı proje,
+  silinmiş, kesit sonrası, atanmamış görev, rapor dışı belge). Cetvel model koşusundan önce hazırlanır ve isteme
+  konmaz; değişirse `surum` artırılır.
+- Belge metinleri `belge-metinleri.json` (yönetici notu, DOCX, metin PDF, XLSX açıklamaları, hariç DOCX); baytlar
+  `test/helpers/weeklyTeamReportScenario.mjs` ile belirlenimci üretilir.
+- Belirlenimci sınama `test/ai-executive-report-weekly-team-benchmark.test.mjs` (CI'da): Kapsamlı 50/50, Standart
+  45/50 seçimi, ölçü toplamları, hariç belgenin ve negatif izlerin yokluğu, Rota/kaynaklı taban eşitliği, uçtan uca onay
+  ve Word.
+- Geliştirme betiği `scripts/haftalik-ekip-raporu-kiyasi.mjs` (CI dışında): `belgeler`, `taban`, `kosu`, `oynat`.
+  Canlı koşu tek köprü çağrısı için yer ayırır ve çağrıdan önce istenen çıktı sınırı ile süre aşımını ayarlar.
+  İstek sayacı köprünün gördüğü ayrı asistan ileti kimliklerinden türetilir. Ağ düzeyindeki istek sayısı bu sayaçtan
+  doğrulanamaz. Belirteç kullanımı çağrıdan sonra defterden ölçülür. Önceki harcamayı denetleyen köprü, ilk isteğin
+  önbelleksiz girdi miktarını gönderimden önce kestirmez. Yeniden deneme veya
+  model yükseltme yapılmaz. Köprünün döndürdüğü yanıt metni kabul dizinine yazılır ve ret nedeni kaydedilir.
+  Sağlayıcı zaman aşımında veya köprü hatasında kısmi metin dönmeyebilir. Kabul dizini depo dışında ve operatörün
+  denetimindedir. `taban` ve `oynat` sağlayıcı kimlik bilgisi gerektirmez. `taban` yalnızca Rota ve ek kaynaklı
+  varyantları birlikte ölçer ve belge fikstürünü gerektirir.
+
+**Ölçüler:** yetkili / kapsamda uygun / modele giden / dışarıda kalan görev sayıları ve ayrıca sıralı paket görev
+kimlikleri (`paket_gorev_kimlikleri`), atıf yapılan görev ve belge, atıfsız paragraf, iddia sınıfları, atıfla
+izlenebilen kritik olgu, ileti/taslak/Word'de negatif iz, anlatıda kelimesi kelimesine aktarılan görev başlığı,
+istem karakteri ve belirteç kullanımı. Atıf ölçümü doğrulanmış paragraf ve öne çıkan tespit göndergelerini kullanır.
+Doğrulanmış iddia kanıtı bağlı olduğu paragrafın veya tespitin göndergeleri arasında bulunur. Açık inceleme
+işaretlerindeki kanıt adayları atfa sayılmaz. Kritik olgu ölçümü yapısal izlenebilirliği gösterir. Anlamsal doğruluk
+insan incelemesiyle (§4) değerlendirilir. Türkçe anlam için düzenli ifade ya da anahtar sözcük kullanılmaz.
+
+**İlk kayıt (10.12.2026):** `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/` (Haiku 5.5 vekil koşusu; kurum içi
+nitelendirme değildir).

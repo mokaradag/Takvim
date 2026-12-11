@@ -7,7 +7,8 @@ import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
 
 const { generateStudioDraft, loadStudioOptions } = await import('../src/server/ai/report/reportStudioService.js');
-const { resetStudioAssetsForTests } = await import('../src/server/ai/report/reportStudioAssets.js');
+const { loadStudioStyle, resetStudioAssetsForTests } = await import('../src/server/ai/report/reportStudioAssets.js');
+const { structureReportPlan } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 const { buildExecutiveReportEvidence } = await import('../src/server/ai/report/reportEvidence.js');
 const { loadAuthorizationContext } = await import('../src/server/authorization/loadAuthorizationContext.js');
 const { AI_TOOL_REPORT_SCOPE_ROSTER_SQL } = await import('../src/server/ai/tools/rota/rotaToolQueries.js');
@@ -15,6 +16,78 @@ const { readReportScopeRoster } = await import('../src/server/ai/tools/rota/rota
 const { createToolTurnContext } = await import('../src/server/ai/tools/toolContext.js');
 
 const { ADMIN, CAN, MERT, YONETICI } = REPORT_BENCH_USERS;
+
+test('rapor planı varsayılan ve özelleştirilmiş kurumsal ek başlığını seçeneklerden okur', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const config = { istek: { kapsam: { tur: 'ekip' } }, sunum: { gorseller: 'ayrintili' } };
+    const defaultOptions = await loadStudioOptions({ deps });
+    assert.equal(defaultOptions.yapiBasliklari.appendixHeading, 'Ekler');
+    assert.equal(defaultOptions.yapiBasliklari.hasIndicatorCards, true);
+    assert.equal(structureReportPlan(config, 'ekip', defaultOptions.yapiBasliklari).at(-1).baslik, 'Ekler');
+
+    const style = structuredClone(await loadStudioStyle());
+    style.yapi.bolumler.find(({ kimlik }) => kimlik === 'ekler').baslik = 'Görev Eki';
+    const { yapiBasliklari } = await loadStudioOptions({ deps: { ...deps, loadStyle: async () => style } });
+    assert.ok(yapiBasliklari.serverHeadings.includes('Görev Eki'));
+    const plan = structureReportPlan(config, 'ekip', yapiBasliklari);
+    assert.deepEqual(plan.slice(-2).map(({ kimlik, baslik, durum }) => [kimlik, baslik, durum]),
+      [['kaynak_ve_yontem', 'Kaynak ve Yöntem Notu', 'acik'], ['ekler', 'Görev Eki', 'kanit_varsa']]);
+    assert.equal(structureReportPlan(config, 'ekip', { serverHeadings: yapiBasliklari.serverHeadings }).at(-1).baslik, 'Ekler');
+  });
+});
+
+test('şablon sırası yapısız plana yansır, yapılandırılmış plan kendi sırasını korur', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const style = structuredClone(await loadStudioStyle());
+    const sections = style.yapi.bolumler;
+    const [note] = sections.splice(sections.findIndex(({ kimlik }) => kimlik === 'kaynak_ve_yontem'), 1);
+    sections.splice(sections.findIndex(({ kimlik }) => kimlik === 'genel_sonuc'), 0, note);
+    sections.splice(sections.findIndex(({ kimlik }) => kimlik === 'ekler'), 1);
+    style.gorseller.gosterge_kartlari = [];
+    const { yapiBasliklari } = await loadStudioOptions({ deps: { ...deps, loadStyle: async () => style } });
+    assert.equal(yapiBasliklari.appendixHeading, null);
+    assert.equal(yapiBasliklari.hasIndicatorCards, false);
+    const config = { istek: { kapsam: { tur: 'ekip' } }, sunum: { gorseller: 'ayrintili' } };
+    const plan = (yapi) => structureReportPlan({ ...config, yapi }, 'ekip', yapiBasliklari).slice(-3);
+    assert.deepEqual(plan(null).map(({ kimlik }) => kimlik), ['kaynak_ve_yontem', 'genel_sonuc', 'ekler']);
+    assert.deepEqual(plan({ kip: 'ozel' }).map(({ kimlik }) => kimlik), ['kaynak_ve_yontem', 'genel_sonuc', 'ekler']);
+    assert.deepEqual(plan({ kip: 'akilli', yaklasim: 'faaliyet' }).map(({ kimlik }) => kimlik), ['genel_sonuc', 'kaynak_ve_yontem', 'ekler']);
+    assert.equal(plan(null).at(-1).durum, 'kapali');
+  });
+});
+
+test('stil bölümlerinin izdüşümü boş liste öğesini atlar, bozuk yapıda kapsam ve modeller korunur', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const valid = await loadStudioStyle();
+    const loadOptions = (style) => loadStudioOptions({ deps: { ...deps, loadStyle: async () => style } });
+    const expected = await loadOptions(valid);
+    const { bolumler } = valid.yapi;
+    const withEmptyItem = await loadOptions({ ...valid, yapi: { ...valid.yapi, bolumler: [null, ...bolumler] } });
+    assert.deepEqual(withEmptyItem.yapiBasliklari, expected.yapiBasliklari);
+    for (const yapi of [undefined, { ...valid.yapi, bolumler: {} }]) {
+      const options = await loadOptions({ ...valid, yapi });
+      assert.equal(options.yapiBasliklari, null);
+      assert.deepEqual(options.kapsam, expected.kapsam);
+      assert.deepEqual(options.modeller, expected.modeller);
+    }
+    const failure = new Error('Beklenmeyen stil yükleme hatası.');
+    await assert.rejects(loadStudioOptions({ deps: { ...deps, loadStyle: async () => { throw failure; } } }),
+      (error) => error === failure);
+  });
+});
+
+test('yazar stili yüklenir ancak gösterge kartları tanımlı değilse plan kartları göstermez', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const current = await loadStudioStyle();
+    for (const gorseller of [undefined, { kapak_varyantlari: current.gorseller.kapak_varyantlari }]) {
+      const { yapiBasliklari } = await loadStudioOptions({ deps: { ...deps, loadStyle: async () => ({ ...current, gorseller }) } });
+      assert.ok(yapiBasliklari.personActivityHeading);
+      assert.equal(yapiBasliklari.hasIndicatorCards, false);
+      const plan = structureReportPlan({ sunum: { gorseller: 'temel' } }, 'ekip', yapiBasliklari);
+      assert.equal(plan[0].bilesenler.some(({ kimlik }) => kimlik === 'gosterge_kartlari'), false);
+    }
+  });
+});
 
 test('Word şablonu kullanılamadığında kapsam seçenekleri ve kurumsal başlıklar yüklenir', async () => {
   await withStudioStack({}, async ({ deps, gateway }) => {

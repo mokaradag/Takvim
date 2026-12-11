@@ -676,6 +676,38 @@ Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
   - İşaret Word belgesine ve günlüğe yazılmaz; günlükte yalnızca sayı bulunur.
   - Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
 
+### 12.3 Rapor bileşenleri sözleşmesi ve sunum tercihleri (4I-E3A, 10.12.2026)
+
+Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §13.1. E3 sözleşme (E3A), üretim ve sayısal çözüm (E3B) ve
+dinamik DOCX (E3C) olarak bölündü.
+
+- **Bileşen sözleşmesi `rapor-bileseni-1`** (`src/domain/ai/report/reportComponents.js`, saf):
+  - E1 blok alanlarına (`kimlik, tur, sira, sahip, icerik, kaynaklar`) tür bazlı, kapalı ve sınırlı `veri` yükü ekler;
+    sekiz tür ve üç sahip E1'in kapalı kümeleridir.
+  - Sabit içerik bugünkü kimliğini korur; serbest bileşen `<bolum>:<tur>.<n>` kimliğini alır, numara yeniden verilmez
+    (yeni numara, silinenler dâhil verilmiş kimliklerin zorunlu geçmişinden hesaplanır).
+  - Sahipliği gönderen (`koken`) belirler; model ve kullanıcı sunucu sahipliği atayamaz.
+  - Tipli sayısal değer yalnızca sunucu bileşenindedir (birim, dönem, kapsam, köken); model ve kullanıcı sayıyı yalnızca
+    kanıt göndergesiyle anar. Eksik değer sıfır değildir. Hesaplama motoru yoktur.
+  - Metin güvenilmez düz metindir ve işaretleme alanı yoktur. Gönderge biçimi yapısal olarak denetlenir.
+    Kanıt üyeliği `knownRefs` ile denetlenir. Bölüme `kaynak_izni` verildiğinde B göndergelerinin
+    `chunkSources` eşlemesinde izinli bir belgeye bağlanması gerekir.
+  - v1/v2 kompozisyonu kayıpsız izdüşer; izdüşüm kompozisyonu ve onay özetini değiştirmez. İzdüşen liste kaynak
+    sürümü (`izdusum`) bildirilerek doğrulanır: v1 izdüşümü v1 kurallarıyla (role bağlı bölüm, öne çıkan tespitin
+    bölümü serbest, serbest bileşen yok), v2 ve yeni bileşenler aynı katı kurallarla denetlenir. Kanonik JSON
+    gidiş-dönüşte aynıdır.
+- **Bölüm sunum tercihi `bolum-sunumu-1`** (`src/domain/ai/report/reportSectionPresentation.js`, saf): bölüm başına
+  izinli biçimler ve tekrar sınırı (varsayılan, tekli, çoklu, tümü). Yalnızca özelleştirilmiş kipte; kararlı bölüm
+  kimliğine bağlı; kapalı, kaldırılmış ve sunucu bölümüne tercih yok; rol zorunluluğu ve `Anlatı odaklı` genel sunumla
+  çelişen tercih reddedilir; sessiz devretme ya da daraltma yoktur.
+- **Üretime bağlı değildir.** `4i-studyo-1`, `rapor-yapisi-1`, `4i-kompozisyon-1/2`, yazar istemi ve Word üreticisi
+  değişmedi; üretim yapılandırması yeni alanları reddeder ve sunucu, Stüdyo arayüzü ve uçlar yeni modülleri içe aktarmaz
+  (sınamayla korunur). 48 senaryoluk bayt eşitliği korunur. `4i-kompozisyon-3` E3B'dedir.
+- **Arayüz:** Yapılandır adımında "Sunum ve kapak" kartı, ayrıntı kartlarında sunucunun kanıt sınırları ve gerçek
+  yapılandırmadan "Rapor planı" (§13.7).
+- **Kıyas:** 50 görevli haftalık ekip raporu cetveli, sentetik belgeler, belirlenimci sınama ve geliştirme betiği
+  `scripts/haftalik-ekip-raporu-kiyasi.mjs`; kayıt `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/`.
+
 ---
 
 ## 13. Yönetici Rapor Stüdyosu — uygulanan mimari, etkileşim ve görsel belirtim (4I-D)
@@ -790,6 +822,14 @@ seçili pasaj düzeltilebilir.
   korunan içerik ya da kimlik göstermez.
 - **Erişilebilirlik:** WCAG 2.2 AA hedefi; klavyeyle bütün akış, görünür odak, adım göstergesi ve araç çubuğu için ARIA,
   durum duyuruları seyrek `aria-live`, `prefers-reduced-motion` ve uygulamanın "Hareketi azalt" tercihi.
+- **Sunum ve plan (4I-E3A):** Yapılandır adımında "Sunum ve kapak" kartı gelişmiş panelden ana sütuna taşındı. Üç
+  görsel sunum seçeneği şematik sayfa çizimiyle gösterilir; çizim süstür, ekran okuyucudan gizlidir ve içerik
+  önizlemesi değildir. Sunucu bileşenleri (gösterge kartları, Şekil 1, Tablo 1, kaynak notu, Ek A) Dahil / Veriye bağlı
+  / Bu sunumda yok olarak, belge üreticisinin rol tablosundan (`REPORT_SERVER_BLOCKS_BY_ROLE`) türetilir. Ayrıntı
+  kartları sunucunun kanıt sınırını (`STUDIO_DETAIL_EVIDENCE_LIMITS`) gösterir. "Rapor planı" bölüm sırasını, isteğe bağlı
+  ve kapalı bölümleri, kaynak atamalarını ve bileşen yerlerini gösterir; yükleme, kapsam yok ve yapı hatası durumları
+  vardır; stil başlıkları yüklenemezse plan gösterilmez. Sayı ya da içerik uydurulmaz. Dar sütunda kapsayıcı sorgularıyla
+  alan başlıkları alt alta dizilir.
 - **Biçim sorumluluğu:** `src/app/styles/executive-report.css` (Stüdyo ile tembel yüklenir).
 
 ### 13.8 Katman yerleşimi, doğrulama kanıtı ve açık sınırlar
@@ -863,3 +903,4 @@ belgeye gömülmez. Stüdyo taslağı sunucunun süreç belleğinde en çok 60 d
 | Rapor model profilleri | 4I-B (kısmen) | Profil tanımları eklendi; model eşlemesi kurum içi nitelendirme geçilince (bekliyor) |
 | Ek kaynak ayrıştırıcıları | 4I-E1 | **Karar (05.12.2026):** depoda, harici kitaplıksız sınırlı DOCX/PDF/XLSX çıkarıcıları; süreç içi, süre/iptal denetimli (§12.1); işçi iş parçacığı gerekirse gerçek donanım ölçümüyle sonraki artımda |
 | Ek kaynakların modele iletimi | 4I-E1 | **Karar (05.12.2026):** tek yazım çağrısında ayrı güvenilmez iletiler; belge başına çağrı, özetleyici ya da denetçi yok |
+| Bileşen sözleşmesinin sürümü | 4I-E3A | **Karar (10.12.2026):** saf `rapor-bileseni-1` ve `bolum-sunumu-1`; üretim sürümü açılmadı; `4i-kompozisyon-3` ve yapılandırma bağlantısı E3B'de (§12.3) |

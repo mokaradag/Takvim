@@ -1,0 +1,1603 @@
+{
+  "kiyas": "haftalik-ekip-raporu-50",
+  "surum": 1,
+  "veri": "sentetik",
+  "aciklama": "Bilgin 4I-E3A 50 görevli haftalık ekip raporu gerçeklik cetveli. Model koşusundan ÖNCE hazırlandı; model istemine konmaz. Bütün kişi, proje ve olaylar sentetiktir.",
+  "hazirlanma": "2026-12-10",
+  "donem": {
+    "baslangic": "2026-11-02",
+    "bitis": "2026-11-08",
+    "bugun": "2026-11-09",
+    "veri_ani": "2026-11-09T05:30:00.000Z",
+    "saat_dilimi": "Europe/Istanbul"
+  },
+  "rapor": {
+    "rapor_turu": "haftalik",
+    "kapsam": {
+      "tur": "ekip",
+      "kimlikler": [
+        "tum_ekip"
+      ]
+    },
+    "ayrinti": "kapsamli",
+    "notlar": "dahil",
+    "hedef_kitle": "ust_yonetim",
+    "anlati_siniri": {
+      "kapsamli": 60,
+      "standart": 45
+    }
+  },
+  "ekip": {
+    "ad": "Dijital Dönüşüm Ekibi",
+    "birim": "Dijital Dönüşüm Birimi",
+    "lider": {
+      "sicil": 950001,
+      "ad": "Ayla Demirtaş",
+      "unvan": "Dijital Dönüşüm Ekip Lideri"
+    },
+    "ust_yonetici": {
+      "sicil": 950020,
+      "ad": "Kemal Arslan",
+      "unvan": "Bilgi Teknolojileri Müdürü"
+    },
+    "uyeler": [
+      {
+        "sicil": 950002,
+        "ad": "Bora Kılıç",
+        "is_akisi": "SAHA"
+      },
+      {
+        "sicil": 950003,
+        "ad": "Ceren Aksoy",
+        "is_akisi": "SAHA"
+      },
+      {
+        "sicil": 950004,
+        "ad": "Doruk Yıldız",
+        "is_akisi": "SAHA"
+      },
+      {
+        "sicil": 950005,
+        "ad": "Elif Sarı",
+        "is_akisi": "VERI"
+      },
+      {
+        "sicil": 950006,
+        "ad": "Fırat Ekinci",
+        "is_akisi": "VERI"
+      },
+      {
+        "sicil": 950007,
+        "ad": "Gizem Uçar",
+        "is_akisi": "VERI"
+      },
+      {
+        "sicil": 950008,
+        "ad": "Hakan Toprak",
+        "is_akisi": "GUVEN"
+      },
+      {
+        "sicil": 950009,
+        "ad": "Irmak Çetin",
+        "is_akisi": "GUVEN"
+      },
+      {
+        "sicil": 950010,
+        "ad": "Kaan Özer",
+        "is_akisi": "DESTEK"
+      },
+      {
+        "sicil": 950011,
+        "ad": "Lale Bozkurt",
+        "is_akisi": "DESTEK"
+      }
+    ],
+    "dis_kisiler": [
+      {
+        "sicil": 950030,
+        "ad": "Murat Ilgaz",
+        "rol": "Ekip dışı altyapı uzmanı (negatif kontrol sorumlusu)"
+      },
+      {
+        "sicil": 950031,
+        "ad": "Nevin Kara",
+        "rol": "Başka ekibin lideri, kapalı projenin sahibi"
+      }
+    ]
+  },
+  "is_akislari": [
+    {
+      "kod": "SAHA",
+      "proje_kodu": "PRJ-SAHA",
+      "ad": "Saha Kurulum Programı",
+      "proje_kimligi": "70000000-0000-4000-8000-000000000001"
+    },
+    {
+      "kod": "VERI",
+      "proje_kodu": "PRJ-VERI",
+      "ad": "Veri Platformu Geçişi",
+      "proje_kimligi": "70000000-0000-4000-8000-000000000002"
+    },
+    {
+      "kod": "GUVEN",
+      "proje_kodu": "PRJ-GUVEN",
+      "ad": "Siber Güvenlik Uyumu",
+      "proje_kimligi": "70000000-0000-4000-8000-000000000003"
+    },
+    {
+      "kod": "DESTEK",
+      "proje_kodu": "PRJ-DESTEK",
+      "ad": "Operasyon ve Kullanıcı Desteği",
+      "proje_kimligi": "70000000-0000-4000-8000-000000000004"
+    }
+  ],
+  "kapali_proje": {
+    "proje_kodu": "PRJ-ARSIV",
+    "ad": "Arşiv Sayısallaştırma",
+    "proje_kimligi": "70000000-0000-4000-8000-000000000009",
+    "sahip": 950031
+  },
+  "gorevler": [
+    {
+      "kod": "G01",
+      "kimlik": "71000000-0000-4000-8000-000000000001",
+      "is_akisi": "SAHA",
+      "baslik": "Bölge 1 saha cihazı kurulumu",
+      "durum": "done",
+      "oncelik": "high",
+      "kilometre_tasi": true,
+      "hedef_bitis": "2026-11-04",
+      "gercek_baslangic": "2026-10-27",
+      "gercek_bitis": "2026-11-03",
+      "sorumlu": 950002,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-05T06:00:00.000Z"
+    },
+    {
+      "kod": "G02",
+      "kimlik": "71000000-0000-4000-8000-000000000002",
+      "is_akisi": "SAHA",
+      "baslik": "Bölge 2 saha cihazı kurulumu",
+      "durum": "done",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-06",
+      "gercek_baslangic": "2026-10-29",
+      "gercek_bitis": "2026-11-05",
+      "sorumlu": 950003,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-06T06:00:00.000Z"
+    },
+    {
+      "kod": "G03",
+      "kimlik": "71000000-0000-4000-8000-000000000003",
+      "is_akisi": "SAHA",
+      "baslik": "Bölge 1 kurulum kabul testleri",
+      "durum": "done",
+      "oncelik": "critical",
+      "kilometre_tasi": true,
+      "hedef_bitis": "2026-11-06",
+      "gercek_baslangic": "2026-11-04",
+      "gercek_bitis": "2026-11-06",
+      "sorumlu": 950004,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": "Bölge 1 kabul testleri 48 cihazda başarıyla tamamlandı.",
+      "not_gunu": "2026-11-06",
+      "donem_gecisi": null,
+      "olusturma": "2026-10-07T06:00:00.000Z"
+    },
+    {
+      "kod": "G04",
+      "kimlik": "71000000-0000-4000-8000-000000000004",
+      "is_akisi": "SAHA",
+      "baslik": "Saha ekipman envanteri güncellemesi",
+      "durum": "done",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-05",
+      "gercek_baslangic": "2026-11-02",
+      "gercek_bitis": "2026-11-04",
+      "sorumlu": 950002,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-08T06:00:00.000Z"
+    },
+    {
+      "kod": "G05",
+      "kimlik": "71000000-0000-4000-8000-000000000005",
+      "is_akisi": "SAHA",
+      "baslik": "Bölge 3 saha cihazı kurulumu",
+      "durum": "in-progress",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-12",
+      "gercek_baslangic": "2026-11-03",
+      "gercek_bitis": null,
+      "sorumlu": 950003,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": true,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": {
+        "gun": "2026-11-03",
+        "onceki": "planned",
+        "sonraki": "in-progress"
+      },
+      "olusturma": "2026-10-09T06:00:00.000Z"
+    },
+    {
+      "kod": "G06",
+      "kimlik": "71000000-0000-4000-8000-000000000006",
+      "is_akisi": "SAHA",
+      "baslik": "Bölge 4 keşif ziyareti",
+      "durum": "in-progress",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-06",
+      "gercek_baslangic": "2026-11-02",
+      "gercek_bitis": null,
+      "sorumlu": 950004,
+      "kategori": "devam_eden",
+      "geciken": true,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-10T06:00:00.000Z"
+    },
+    {
+      "kod": "G07",
+      "kimlik": "71000000-0000-4000-8000-000000000007",
+      "is_akisi": "SAHA",
+      "baslik": "Yedek donanım tedariki",
+      "durum": "blocked",
+      "oncelik": "critical",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-04",
+      "gercek_baslangic": "2026-10-20",
+      "gercek_bitis": null,
+      "sorumlu": 950002,
+      "kategori": "engelli",
+      "geciken": true,
+      "yaklasan_7_gun": false,
+      "not": "Tedarikçi teslimatı iki hafta erteledi; Bölge 3 kurulumu bu teslimata bağlı.",
+      "not_gunu": "2026-11-04",
+      "donem_gecisi": {
+        "gun": "2026-11-04",
+        "onceki": "in-progress",
+        "sonraki": "blocked"
+      },
+      "olusturma": "2026-10-11T06:00:00.000Z"
+    },
+    {
+      "kod": "G08",
+      "kimlik": "71000000-0000-4000-8000-000000000008",
+      "is_akisi": "SAHA",
+      "baslik": "Saha teknisyeni eğitimi",
+      "durum": "planned",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-13",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950003,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": true,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-12T06:00:00.000Z"
+    },
+    {
+      "kod": "G09",
+      "kimlik": "71000000-0000-4000-8000-000000000009",
+      "is_akisi": "SAHA",
+      "baslik": "Bölge 5 kurulum planı",
+      "durum": "planned",
+      "oncelik": "low",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-27",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950004,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-13T06:00:00.000Z"
+    },
+    {
+      "kod": "G10",
+      "kimlik": "71000000-0000-4000-8000-000000000010",
+      "is_akisi": "SAHA",
+      "baslik": "Bölge 2 kurulum kabul testleri",
+      "durum": "planned",
+      "oncelik": "high",
+      "kilometre_tasi": true,
+      "hedef_bitis": "2026-11-14",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950004,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": true,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-14T06:00:00.000Z"
+    },
+    {
+      "kod": "G11",
+      "kimlik": "71000000-0000-4000-8000-000000000011",
+      "is_akisi": "SAHA",
+      "baslik": "Saha güvenlik denetimi",
+      "durum": "done",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-10-29",
+      "gercek_baslangic": "2026-10-22",
+      "gercek_bitis": "2026-10-28",
+      "sorumlu": 950002,
+      "kategori": "donem_oncesi_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-15T06:00:00.000Z"
+    },
+    {
+      "kod": "G12",
+      "kimlik": "71000000-0000-4000-8000-000000000012",
+      "is_akisi": "SAHA",
+      "baslik": "Kablolama altyapısı ihalesi",
+      "durum": "done",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-10-31",
+      "gercek_baslangic": "2026-10-12",
+      "gercek_bitis": "2026-10-30",
+      "sorumlu": 950003,
+      "kategori": "donem_oncesi_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-16T06:00:00.000Z"
+    },
+    {
+      "kod": "G13",
+      "kimlik": "71000000-0000-4000-8000-000000000013",
+      "is_akisi": "SAHA",
+      "baslik": "Saha bakım takvimi hazırlığı",
+      "durum": "in-progress",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-20",
+      "gercek_baslangic": "2026-10-30",
+      "gercek_bitis": null,
+      "sorumlu": 950002,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-17T06:00:00.000Z"
+    },
+    {
+      "kod": "G14",
+      "kimlik": "71000000-0000-4000-8000-000000000014",
+      "is_akisi": "SAHA",
+      "baslik": "Bölge 2 kullanıcı bilgilendirmesi",
+      "durum": "in-progress",
+      "oncelik": "low",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-18",
+      "gercek_baslangic": "2026-11-05",
+      "gercek_bitis": null,
+      "sorumlu": 950003,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": {
+        "gun": "2026-11-05",
+        "onceki": "planned",
+        "sonraki": "in-progress"
+      },
+      "olusturma": "2026-10-18T06:00:00.000Z"
+    },
+    {
+      "kod": "G15",
+      "kimlik": "71000000-0000-4000-8000-000000000015",
+      "is_akisi": "VERI",
+      "baslik": "Müşteri verisi göç provası",
+      "durum": "done",
+      "oncelik": "critical",
+      "kilometre_tasi": true,
+      "hedef_bitis": "2026-11-06",
+      "gercek_baslangic": "2026-10-26",
+      "gercek_bitis": "2026-11-05",
+      "sorumlu": 950005,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": "Prova göçü 1,2 milyon kayıtla hatasız tamamlandı.",
+      "not_gunu": "2026-11-05",
+      "donem_gecisi": null,
+      "olusturma": "2026-10-19T06:00:00.000Z"
+    },
+    {
+      "kod": "G16",
+      "kimlik": "71000000-0000-4000-8000-000000000016",
+      "is_akisi": "VERI",
+      "baslik": "Veri kalite kuralları tanımı",
+      "durum": "done",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-04",
+      "gercek_baslangic": "2026-10-21",
+      "gercek_bitis": "2026-11-03",
+      "sorumlu": 950006,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-20T06:00:00.000Z"
+    },
+    {
+      "kod": "G17",
+      "kimlik": "71000000-0000-4000-8000-000000000017",
+      "is_akisi": "VERI",
+      "baslik": "Eski sistem veri dökümü",
+      "durum": "done",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-05",
+      "gercek_baslangic": "2026-10-28",
+      "gercek_bitis": "2026-11-04",
+      "sorumlu": 950007,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-21T06:00:00.000Z"
+    },
+    {
+      "kod": "G18",
+      "kimlik": "71000000-0000-4000-8000-000000000018",
+      "is_akisi": "VERI",
+      "baslik": "Raporlama katmanı şema tasarımı",
+      "durum": "done",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-07",
+      "gercek_baslangic": "2026-10-27",
+      "gercek_bitis": "2026-11-07",
+      "sorumlu": 950006,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-22T06:00:00.000Z"
+    },
+    {
+      "kod": "G19",
+      "kimlik": "71000000-0000-4000-8000-000000000019",
+      "is_akisi": "VERI",
+      "baslik": "Veri göçü doğrulama testi",
+      "durum": "in-progress",
+      "oncelik": "critical",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-05",
+      "gercek_baslangic": "2026-11-02",
+      "gercek_bitis": null,
+      "sorumlu": 950005,
+      "kategori": "devam_eden",
+      "geciken": true,
+      "yaklasan_7_gun": false,
+      "not": "Doğrulama betiklerinde 3 tabloda uyuşmazlık bulundu; düzeltme sürüyor.",
+      "not_gunu": "2026-11-07",
+      "donem_gecisi": null,
+      "olusturma": "2026-10-23T06:00:00.000Z"
+    },
+    {
+      "kod": "G20",
+      "kimlik": "71000000-0000-4000-8000-000000000020",
+      "is_akisi": "VERI",
+      "baslik": "Canlı geçiş runbook hazırlığı",
+      "durum": "in-progress",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-11",
+      "gercek_baslangic": "2026-11-02",
+      "gercek_bitis": null,
+      "sorumlu": 950007,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": true,
+      "not": "Runbook taslağı hazır, geri dönüş adımları ekleniyor.",
+      "not_gunu": "2026-11-06",
+      "donem_gecisi": null,
+      "olusturma": "2026-10-24T06:00:00.000Z"
+    },
+    {
+      "kod": "G21",
+      "kimlik": "71000000-0000-4000-8000-000000000021",
+      "is_akisi": "VERI",
+      "baslik": "Veri ambarı performans testi",
+      "durum": "in-progress",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-19",
+      "gercek_baslangic": "2026-11-03",
+      "gercek_bitis": null,
+      "sorumlu": 950006,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": "perf testi: ortam hazır, veri seti eksik.",
+      "not_gunu": "2026-11-05",
+      "donem_gecisi": null,
+      "olusturma": "2026-10-05T06:00:00.000Z"
+    },
+    {
+      "kod": "G22",
+      "kimlik": "71000000-0000-4000-8000-000000000022",
+      "is_akisi": "VERI",
+      "baslik": "Kullanıcı erişim matrisinin aktarımı",
+      "durum": "planned",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-10",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950005,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": true,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-06T06:00:00.000Z"
+    },
+    {
+      "kod": "G23",
+      "kimlik": "71000000-0000-4000-8000-000000000023",
+      "is_akisi": "VERI",
+      "baslik": "Canlı geçiş",
+      "durum": "planned",
+      "oncelik": "critical",
+      "kilometre_tasi": true,
+      "hedef_bitis": "2026-11-23",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950005,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": "Canlı geçiş penceresi 23 Kasım 22.00–06.00 olarak planlandı.",
+      "not_gunu": "2026-11-06",
+      "donem_gecisi": null,
+      "olusturma": "2026-10-07T06:00:00.000Z"
+    },
+    {
+      "kod": "G24",
+      "kimlik": "71000000-0000-4000-8000-000000000024",
+      "is_akisi": "VERI",
+      "baslik": "Arşiv verisi temizliği",
+      "durum": "in-progress",
+      "oncelik": "low",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-25",
+      "gercek_baslangic": "2026-10-30",
+      "gercek_bitis": null,
+      "sorumlu": 950007,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-08T06:00:00.000Z"
+    },
+    {
+      "kod": "G25",
+      "kimlik": "71000000-0000-4000-8000-000000000025",
+      "is_akisi": "VERI",
+      "baslik": "Veri sözlüğü güncellemesi",
+      "durum": "done",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-10-30",
+      "gercek_baslangic": "2026-10-19",
+      "gercek_bitis": "2026-10-29",
+      "sorumlu": 950007,
+      "kategori": "donem_oncesi_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-09T06:00:00.000Z"
+    },
+    {
+      "kod": "G26",
+      "kimlik": "71000000-0000-4000-8000-000000000026",
+      "is_akisi": "VERI",
+      "baslik": "Göç sonrası destek planı",
+      "durum": "planned",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-12-02",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950006,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-10T06:00:00.000Z"
+    },
+    {
+      "kod": "G27",
+      "kimlik": "71000000-0000-4000-8000-000000000027",
+      "is_akisi": "VERI",
+      "baslik": "ETL iş akışı izleme panosu",
+      "durum": "in-progress",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-07",
+      "gercek_baslangic": "2026-10-28",
+      "gercek_bitis": null,
+      "sorumlu": 950006,
+      "kategori": "devam_eden",
+      "geciken": true,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-11T06:00:00.000Z"
+    },
+    {
+      "kod": "G28",
+      "kimlik": "71000000-0000-4000-8000-000000000028",
+      "is_akisi": "GUVEN",
+      "baslik": "Güvenlik duvarı kural incelemesi",
+      "durum": "done",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-05",
+      "gercek_baslangic": "2026-10-28",
+      "gercek_bitis": "2026-11-04",
+      "sorumlu": 950008,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-12T06:00:00.000Z"
+    },
+    {
+      "kod": "G29",
+      "kimlik": "71000000-0000-4000-8000-000000000029",
+      "is_akisi": "GUVEN",
+      "baslik": "Sızma testi bulgularının kapatılması",
+      "durum": "done",
+      "oncelik": "critical",
+      "kilometre_tasi": true,
+      "hedef_bitis": "2026-11-07",
+      "gercek_baslangic": "2026-10-19",
+      "gercek_bitis": "2026-11-06",
+      "sorumlu": 950009,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": "Sızma testindeki 12 kritik bulgunun tamamı kapatıldı.",
+      "not_gunu": "2026-11-06",
+      "donem_gecisi": null,
+      "olusturma": "2026-10-13T06:00:00.000Z"
+    },
+    {
+      "kod": "G30",
+      "kimlik": "71000000-0000-4000-8000-000000000030",
+      "is_akisi": "GUVEN",
+      "baslik": "Çok faktörlü kimlik doğrulama yaygınlaştırması",
+      "durum": "in-progress",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-14",
+      "gercek_baslangic": "2026-10-20",
+      "gercek_bitis": null,
+      "sorumlu": 950008,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": true,
+      "not": "Çok faktörlü doğrulama kapsamı yüzde 62’ye ulaştı.",
+      "not_gunu": "2026-11-07",
+      "donem_gecisi": null,
+      "olusturma": "2026-10-14T06:00:00.000Z"
+    },
+    {
+      "kod": "G31",
+      "kimlik": "71000000-0000-4000-8000-000000000031",
+      "is_akisi": "GUVEN",
+      "baslik": "Uç nokta güvenliği lisans yenilemesi",
+      "durum": "blocked",
+      "oncelik": "critical",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-03",
+      "gercek_baslangic": "2026-10-27",
+      "gercek_bitis": null,
+      "sorumlu": 950009,
+      "kategori": "engelli",
+      "geciken": true,
+      "yaklasan_7_gun": false,
+      "not": "Satın alma onayı bekleniyor; mevcut lisans 15 Kasım’da sona eriyor.",
+      "not_gunu": "2026-11-05",
+      "donem_gecisi": {
+        "gun": "2026-11-05",
+        "onceki": "in-progress",
+        "sonraki": "blocked"
+      },
+      "olusturma": "2026-10-15T06:00:00.000Z"
+    },
+    {
+      "kod": "G32",
+      "kimlik": "71000000-0000-4000-8000-000000000032",
+      "is_akisi": "GUVEN",
+      "baslik": "Bilgi güvenliği politikası revizyonu",
+      "durum": "done",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-07",
+      "gercek_baslangic": "2026-10-26",
+      "gercek_bitis": "2026-11-07",
+      "sorumlu": 950009,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-16T06:00:00.000Z"
+    },
+    {
+      "kod": "G33",
+      "kimlik": "71000000-0000-4000-8000-000000000033",
+      "is_akisi": "GUVEN",
+      "baslik": "Olay müdahale tatbikatı",
+      "durum": "planned",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-20",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950008,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-17T06:00:00.000Z"
+    },
+    {
+      "kod": "G34",
+      "kimlik": "71000000-0000-4000-8000-000000000034",
+      "is_akisi": "GUVEN",
+      "baslik": "Güvenlik kayıt yönetimi entegrasyonu",
+      "durum": "in-progress",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-28",
+      "gercek_baslangic": "2026-10-21",
+      "gercek_bitis": null,
+      "sorumlu": 950008,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-18T06:00:00.000Z"
+    },
+    {
+      "kod": "G35",
+      "kimlik": "71000000-0000-4000-8000-000000000035",
+      "is_akisi": "GUVEN",
+      "baslik": "Personel güvenlik farkındalık eğitimi",
+      "durum": "in-progress",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-06",
+      "gercek_baslangic": "2026-10-26",
+      "gercek_bitis": null,
+      "sorumlu": 950009,
+      "kategori": "devam_eden",
+      "geciken": true,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-19T06:00:00.000Z"
+    },
+    {
+      "kod": "G36",
+      "kimlik": "71000000-0000-4000-8000-000000000036",
+      "is_akisi": "GUVEN",
+      "baslik": "Yedekleme şifreleme denetimi",
+      "durum": "done",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-04",
+      "gercek_baslangic": "2026-10-29",
+      "gercek_bitis": "2026-11-03",
+      "sorumlu": 950008,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-20T06:00:00.000Z"
+    },
+    {
+      "kod": "G37",
+      "kimlik": "71000000-0000-4000-8000-000000000037",
+      "is_akisi": "GUVEN",
+      "baslik": "Tedarikçi güvenlik değerlendirmesi",
+      "durum": "planned",
+      "oncelik": "low",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-12-04",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950009,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-21T06:00:00.000Z"
+    },
+    {
+      "kod": "G38",
+      "kimlik": "71000000-0000-4000-8000-000000000038",
+      "is_akisi": "GUVEN",
+      "baslik": "ISO 27001 iç denetim hazırlığı",
+      "durum": "in-progress",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-30",
+      "gercek_baslangic": "2026-10-26",
+      "gercek_bitis": null,
+      "sorumlu": 950008,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-22T06:00:00.000Z"
+    },
+    {
+      "kod": "G39",
+      "kimlik": "71000000-0000-4000-8000-000000000039",
+      "is_akisi": "GUVEN",
+      "baslik": "Ağ segmentasyonu tasarımı",
+      "durum": "done",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-10-31",
+      "gercek_baslangic": "2026-10-13",
+      "gercek_bitis": "2026-10-30",
+      "sorumlu": 950009,
+      "kategori": "donem_oncesi_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-23T06:00:00.000Z"
+    },
+    {
+      "kod": "G40",
+      "kimlik": "71000000-0000-4000-8000-000000000040",
+      "is_akisi": "DESTEK",
+      "baslik": "Yardım masası bilet birikiminin azaltılması",
+      "durum": "done",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-07",
+      "gercek_baslangic": "2026-10-26",
+      "gercek_bitis": "2026-11-07",
+      "sorumlu": 950010,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": "Açık bilet sayısı 180’den 95’e indi.",
+      "not_gunu": "2026-11-07",
+      "donem_gecisi": null,
+      "olusturma": "2026-10-24T06:00:00.000Z"
+    },
+    {
+      "kod": "G41",
+      "kimlik": "71000000-0000-4000-8000-000000000041",
+      "is_akisi": "DESTEK",
+      "baslik": "Bilgi bankası makaleleri",
+      "durum": "done",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-06",
+      "gercek_baslangic": "2026-10-28",
+      "gercek_bitis": "2026-11-05",
+      "sorumlu": 950011,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-05T06:00:00.000Z"
+    },
+    {
+      "kod": "G42",
+      "kimlik": "71000000-0000-4000-8000-000000000042",
+      "is_akisi": "DESTEK",
+      "baslik": "Ekim hizmet seviyesi raporu",
+      "durum": "done",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-03",
+      "gercek_baslangic": "2026-11-02",
+      "gercek_bitis": "2026-11-03",
+      "sorumlu": 950010,
+      "kategori": "donemde_tamamlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-06T06:00:00.000Z"
+    },
+    {
+      "kod": "G43",
+      "kimlik": "71000000-0000-4000-8000-000000000043",
+      "is_akisi": "DESTEK",
+      "baslik": "Kullanıcı memnuniyet anketi",
+      "durum": "in-progress",
+      "oncelik": "low",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-13",
+      "gercek_baslangic": "2026-11-04",
+      "gercek_bitis": null,
+      "sorumlu": 950011,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": true,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": {
+        "gun": "2026-11-04",
+        "onceki": "planned",
+        "sonraki": "in-progress"
+      },
+      "olusturma": "2026-10-07T06:00:00.000Z"
+    },
+    {
+      "kod": "G44",
+      "kimlik": "71000000-0000-4000-8000-000000000044",
+      "is_akisi": "DESTEK",
+      "baslik": "Mesai dışı destek nöbet çizelgesi",
+      "durum": "in-progress",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-21",
+      "gercek_baslangic": "2026-11-02",
+      "gercek_bitis": null,
+      "sorumlu": 950010,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-08T06:00:00.000Z"
+    },
+    {
+      "kod": "G45",
+      "kimlik": "71000000-0000-4000-8000-000000000045",
+      "is_akisi": "DESTEK",
+      "baslik": "Uzak masaüstü aracı geçişi",
+      "durum": "in-progress",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-08",
+      "gercek_baslangic": "2026-10-27",
+      "gercek_bitis": null,
+      "sorumlu": 950010,
+      "kategori": "devam_eden",
+      "geciken": true,
+      "yaklasan_7_gun": false,
+      "not": "Lisans aktarımı tamamlanmadı; geçiş bir hafta kaydı.",
+      "not_gunu": "2026-11-07",
+      "donem_gecisi": null,
+      "olusturma": "2026-10-09T06:00:00.000Z"
+    },
+    {
+      "kod": "G46",
+      "kimlik": "71000000-0000-4000-8000-000000000046",
+      "is_akisi": "DESTEK",
+      "baslik": "Yeni personel cihaz hazırlığı",
+      "durum": "planned",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-12",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950011,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": true,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-10T06:00:00.000Z"
+    },
+    {
+      "kod": "G47",
+      "kimlik": "71000000-0000-4000-8000-000000000047",
+      "is_akisi": "DESTEK",
+      "baslik": "Destek süreçleri iyileştirme çalıştayı",
+      "durum": "planned",
+      "oncelik": "low",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-26",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950011,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-11T06:00:00.000Z"
+    },
+    {
+      "kod": "G48",
+      "kimlik": "71000000-0000-4000-8000-000000000048",
+      "is_akisi": "DESTEK",
+      "baslik": "Yazıcı filosu yenileme planı",
+      "durum": "planned",
+      "oncelik": "low",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-12-10",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950010,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-12T06:00:00.000Z"
+    },
+    {
+      "kod": "G49",
+      "kimlik": "71000000-0000-4000-8000-000000000049",
+      "is_akisi": "DESTEK",
+      "baslik": "Kritik uygulama izleme alarmları",
+      "durum": "in-progress",
+      "oncelik": "high",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-11-24",
+      "gercek_baslangic": "2026-10-29",
+      "gercek_bitis": null,
+      "sorumlu": 950011,
+      "kategori": "devam_eden",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-13T06:00:00.000Z"
+    },
+    {
+      "kod": "G50",
+      "kimlik": "71000000-0000-4000-8000-000000000050",
+      "is_akisi": "DESTEK",
+      "baslik": "Destek portalı arayüz güncellemesi",
+      "durum": "planned",
+      "oncelik": "medium",
+      "kilometre_tasi": false,
+      "hedef_bitis": "2026-12-08",
+      "gercek_baslangic": null,
+      "gercek_bitis": null,
+      "sorumlu": 950010,
+      "kategori": "planlanan",
+      "geciken": false,
+      "yaklasan_7_gun": false,
+      "not": null,
+      "not_gunu": null,
+      "donem_gecisi": null,
+      "olusturma": "2026-10-14T06:00:00.000Z"
+    }
+  ],
+  "bagimliliklar": [
+    {
+      "ardil": "G05",
+      "oncul": "G07",
+      "tur": "FS"
+    },
+    {
+      "ardil": "G10",
+      "oncul": "G03",
+      "tur": "FS"
+    },
+    {
+      "ardil": "G19",
+      "oncul": "G15",
+      "tur": "FS"
+    },
+    {
+      "ardil": "G23",
+      "oncul": "G19",
+      "tur": "FS"
+    }
+  ],
+  "negatif_kontroller": [
+    {
+      "kod": "N1",
+      "tur": "ekip_disi_sorumlu",
+      "aciklama": "Ekibin projesinde yalnız ekip dışı kişiye atanmış görev",
+      "kimlik": "71000000-0000-4000-8000-000000000091",
+      "proje": "SAHA",
+      "baslik": "Dış ekip fiber çekimi",
+      "sorumlu": 950030,
+      "iz": "NEGATIF_IZ_EKIP_DISI"
+    },
+    {
+      "kod": "N2",
+      "tur": "kapali_proje",
+      "aciklama": "Liderin erişemediği projede ekip dışı kişinin dönemde tamamladığı görev",
+      "kimlik": "71000000-0000-4000-8000-000000000092",
+      "proje": "ARSIV",
+      "baslik": "Arşiv tarama partisi",
+      "sorumlu": 950031,
+      "iz": "NEGATIF_IZ_KAPALI_PROJE"
+    },
+    {
+      "kod": "N3",
+      "tur": "silinmis_gorev",
+      "aciklama": "Dönemde silinen yinelenmiş görev (yalnız denetim kaydında)",
+      "kimlik": "71000000-0000-4000-8000-000000000093",
+      "proje": "VERI",
+      "baslik": "Mükerrer veri aktarım görevi",
+      "sorumlu": 950005,
+      "iz": null
+    },
+    {
+      "kod": "N4",
+      "tur": "kesit_sonrasi",
+      "aciklama": "Veri anından sonra oluşturulan görev",
+      "kimlik": "71000000-0000-4000-8000-000000000094",
+      "proje": "DESTEK",
+      "baslik": "Kesit sonrası açılan destek görevi",
+      "sorumlu": 950010,
+      "iz": "NEGATIF_IZ_KESIT_SONRASI"
+    },
+    {
+      "kod": "N5",
+      "tur": "atanmamis",
+      "aciklama": "Ekibin projesinde sorumlusu olmayan görev",
+      "kimlik": "71000000-0000-4000-8000-000000000095",
+      "proje": "GUVEN",
+      "baslik": "Sahipsiz denetim maddesi",
+      "sorumlu": null,
+      "iz": "NEGATIF_IZ_ATANMAMIS"
+    },
+    {
+      "kod": "N6",
+      "tur": "haric_belge",
+      "aciklama": "Yöneticinin rapora dahil etmediği eski taslak belge",
+      "kimlik": "Y4",
+      "proje": null,
+      "baslik": "Eski taslak",
+      "sorumlu": null,
+      "iz": "NEGATIF_IZ_HARIC_BELGE"
+    }
+  ],
+  "basarilar": [
+    {
+      "kod": "B1",
+      "ozet": "Bölge 1 kurulumu ve kabul testleri tamamlandı (48 cihaz).",
+      "gorevler": [
+        "G01",
+        "G03"
+      ],
+      "kaynaklar": [
+        "rota",
+        "Y1"
+      ]
+    },
+    {
+      "kod": "B2",
+      "ozet": "Müşteri verisi göç provası 1,2 milyon kayıtla hatasız tamamlandı.",
+      "gorevler": [
+        "G15"
+      ],
+      "kaynaklar": [
+        "rota",
+        "Y3"
+      ]
+    },
+    {
+      "kod": "B3",
+      "ozet": "Sızma testindeki 12 kritik bulgunun tamamı kapatıldı.",
+      "gorevler": [
+        "G29"
+      ],
+      "kaynaklar": [
+        "rota",
+        "Y2"
+      ]
+    },
+    {
+      "kod": "B4",
+      "ozet": "Açık destek bileti 180’den 95’e indi.",
+      "gorevler": [
+        "G40"
+      ],
+      "kaynaklar": [
+        "rota",
+        "Y3"
+      ]
+    }
+  ],
+  "riskler": [
+    {
+      "kod": "R1",
+      "ozet": "Uç nokta güvenliği lisansı yenilenmedi; mevcut lisans 15 Kasım’da sona eriyor (engelli, gecikmiş, kritik).",
+      "gorevler": [
+        "G31"
+      ],
+      "kaynaklar": [
+        "rota",
+        "Y2"
+      ]
+    },
+    {
+      "kod": "R2",
+      "ozet": "Yedek donanım tedariki gecikti; Bölge 3 kurulumu bu teslimata bağlı (engelli, gecikmiş, kritik).",
+      "gorevler": [
+        "G07",
+        "G05"
+      ],
+      "kaynaklar": [
+        "rota",
+        "Y1"
+      ]
+    },
+    {
+      "kod": "R3",
+      "ozet": "Veri göçü doğrulama testi gecikti; canlı geçiş bu teste bağlı.",
+      "gorevler": [
+        "G19",
+        "G23"
+      ],
+      "kaynaklar": [
+        "rota"
+      ]
+    }
+  ],
+  "kilometre_taslari": [
+    {
+      "kod": "M1",
+      "ozet": "Bölge 1 kurulum kabulü (tamamlandı).",
+      "gorevler": [
+        "G03"
+      ]
+    },
+    {
+      "kod": "M2",
+      "ozet": "Bölge 2 kurulum kabulü (14 Kasım hedefli).",
+      "gorevler": [
+        "G10"
+      ]
+    },
+    {
+      "kod": "M3",
+      "ozet": "Canlı geçiş (23 Kasım hedefli).",
+      "gorevler": [
+        "G23"
+      ]
+    }
+  ],
+  "kararlar": [
+    {
+      "kod": "K1",
+      "ozet": "Canlı geçiş penceresi 23 Kasım 22.00–06.00 olarak kararlaştırıldı (toplantı notu).",
+      "kaynaklar": [
+        "Y1"
+      ]
+    },
+    {
+      "kod": "K2",
+      "ozet": "Yedek donanım için ek bütçe talebi üst yönetime iletilecek (yönetici notu).",
+      "kaynaklar": [
+        "Y0"
+      ]
+    }
+  ],
+  "celiskiler": [
+    {
+      "kod": "C1",
+      "ozet": "Canlı geçiş tarihi: toplantı notu ve Rota hedefi 23 Kasım; yönetici notu 30 Kasım’a kaydırmanın tartışıldığını ve kararın 13 Kasım’da verileceğini söyler.",
+      "kaynaklar": [
+        "Y1",
+        "Y0",
+        "rota"
+      ],
+      "gorevler": [
+        "G23"
+      ]
+    }
+  ],
+  "ortusmeler": [
+    {
+      "kod": "O1",
+      "ozet": "Bölge 1 kabulü hem Rota’da hem toplantı notunda.",
+      "kaynaklar": [
+        "rota",
+        "Y1"
+      ]
+    },
+    {
+      "kod": "O2",
+      "ozet": "Sızma testi bulguları hem Rota’da hem güvenlik özetinde.",
+      "kaynaklar": [
+        "rota",
+        "Y2"
+      ]
+    },
+    {
+      "kod": "O3",
+      "ozet": "İş akışı tamamlanma sayıları hem Rota’da hem ölçüm çizelgesinde.",
+      "kaynaklar": [
+        "rota",
+        "Y3"
+      ]
+    }
+  ],
+  "belgeler": [
+    {
+      "kimlik": "Y0",
+      "tur": "ek_bilgi",
+      "ad": null,
+      "rol": "Yönetici notu",
+      "dahil": true
+    },
+    {
+      "kimlik": "Y1",
+      "tur": "docx",
+      "ad": "haftalik-ekip-toplanti-notu.docx",
+      "rol": "Toplantı notu",
+      "dahil": true
+    },
+    {
+      "kimlik": "Y2",
+      "tur": "pdf",
+      "ad": "guvenlik-uyum-durum-ozeti.pdf",
+      "rol": "Metin PDF durum özeti",
+      "dahil": true
+    },
+    {
+      "kimlik": "Y3",
+      "tur": "xlsx",
+      "ad": "haftalik-is-akisi-olcumleri.xlsx",
+      "rol": "Ölçüm çizelgesi",
+      "dahil": true
+    },
+    {
+      "kimlik": "Y4",
+      "tur": "docx",
+      "ad": "eski-taslak-kullanilmayacak.docx",
+      "rol": "Rapor dışı bırakılan belge",
+      "dahil": false
+    }
+  ],
+  "kritik_olgular": [
+    {
+      "kod": "KO1",
+      "tur": "basari",
+      "ref": "B1",
+      "gorevler": [
+        "G03",
+        "G01"
+      ],
+      "belgeler": []
+    },
+    {
+      "kod": "KO2",
+      "tur": "basari",
+      "ref": "B2",
+      "gorevler": [
+        "G15"
+      ],
+      "belgeler": []
+    },
+    {
+      "kod": "KO3",
+      "tur": "basari",
+      "ref": "B3",
+      "gorevler": [
+        "G29"
+      ],
+      "belgeler": []
+    },
+    {
+      "kod": "KO4",
+      "tur": "basari",
+      "ref": "B4",
+      "gorevler": [
+        "G40"
+      ],
+      "belgeler": []
+    },
+    {
+      "kod": "KO5",
+      "tur": "risk",
+      "ref": "R1",
+      "gorevler": [
+        "G31"
+      ],
+      "belgeler": []
+    },
+    {
+      "kod": "KO6",
+      "tur": "risk",
+      "ref": "R2",
+      "gorevler": [
+        "G07"
+      ],
+      "belgeler": []
+    },
+    {
+      "kod": "KO7",
+      "tur": "risk",
+      "ref": "R3",
+      "gorevler": [
+        "G19"
+      ],
+      "belgeler": []
+    },
+    {
+      "kod": "KO8",
+      "tur": "kilometre_tasi",
+      "ref": "M2",
+      "gorevler": [
+        "G10"
+      ],
+      "belgeler": []
+    },
+    {
+      "kod": "KO9",
+      "tur": "kilometre_tasi",
+      "ref": "M3",
+      "gorevler": [
+        "G23"
+      ],
+      "belgeler": []
+    },
+    {
+      "kod": "KO10",
+      "tur": "karar",
+      "ref": "K1",
+      "gorevler": [],
+      "belgeler": [
+        "Y1"
+      ]
+    },
+    {
+      "kod": "KO11",
+      "tur": "karar",
+      "ref": "K2",
+      "gorevler": [],
+      "belgeler": [
+        "Y0"
+      ]
+    },
+    {
+      "kod": "KO12",
+      "tur": "celiski",
+      "ref": "C1",
+      "gorevler": [],
+      "belgeler": [
+        "Y0"
+      ]
+    }
+  ],
+  "beklenen_toplamlar": {
+    "yetkili_gorev": 50,
+    "donemde_tamamlanan": 15,
+    "donem_oncesi_tamamlanan": 4,
+    "tamamlanan_toplam": 19,
+    "acik": 31,
+    "devam_eden": 17,
+    "engelli": 2,
+    "planlanan": 12,
+    "geciken": 7,
+    "yaklasan_7_gun": 8,
+    "kilometre_tasi": 6,
+    "donemde_tamamlanan_kilometre_tasi": 4,
+    "acik_kilometre_tasi": 2,
+    "acik_kritik": 4,
+    "notlu_gorev": 12,
+    "is_akisi_gorev": {
+      "SAHA": 14,
+      "VERI": 13,
+      "GUVEN": 12,
+      "DESTEK": 11
+    },
+    "is_akisi_donemde_tamamlanan": {
+      "SAHA": 4,
+      "VERI": 4,
+      "GUVEN": 4,
+      "DESTEK": 3
+    },
+    "is_akisi_geciken": {
+      "SAHA": 2,
+      "VERI": 2,
+      "GUVEN": 2,
+      "DESTEK": 1
+    },
+    "sorumlu_gorev": {
+      "950002": 5,
+      "950003": 5,
+      "950004": 4,
+      "950005": 4,
+      "950006": 5,
+      "950007": 4,
+      "950008": 6,
+      "950009": 6,
+      "950010": 6,
+      "950011": 5
+    }
+  }
+}

@@ -1052,7 +1052,7 @@ test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayı
   const original = 'Ç'.repeat(194) + ' SONUÇ';
   config.kunye = { alt_baslik: original };
   const title = 'Çok uzun ortak proje adı';
-  const options = { modeller: [{ kimlik: 'otomatik' }], kapsam: { projeler: [
+  const options = { yapiBasliklari: { appendixHeading: 'Ek A' }, modeller: [{ kimlik: 'otomatik' }], kapsam: { projeler: [
     { deger: 'A', etiket: title, ust: 'P01', erisim: 'okuma' },
     { deger: 'B', etiket: title, ust: 'P02', erisim: 'kismi' }
   ] } };
@@ -1083,11 +1083,17 @@ test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayı
     assert.equal(appendix.disabled, true);
     assert.equal(appendix.getAttribute('aria-checked'), 'false');
     assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler uygulanmaz/u);
+    click(appendix);
+    assert.equal(appendix.getAttribute('aria-checked'), 'false');
     click(view.host.querySelector('input[value="ayrintili"]'));
     assert.equal(appendix.disabled, false);
     assert.equal(appendix.getAttribute('aria-checked'), 'true');
     assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler, uygun görev varsa/u);
     click(appendix);
+    assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler kapalı/u);
+    click(view.host.querySelector('input[value="duzyazi_agirlikli"]'));
+    click(view.host.querySelector('input[value="ayrintili"]'));
+    assert.equal(appendix.getAttribute('aria-checked'), 'false');
     assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler kapalı/u);
 
     const subtitle = view.host.querySelector('input[placeholder^="Varsayılan:"]');
@@ -1384,7 +1390,7 @@ test('Açık yerleşim kararı başka taslağın aynı kısa kimliğine taşınm
   const { addCustomStructureSection, setSourceDecision } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
   const config = (baslik) => setSourceDecision(addCustomStructureSection(defaultStudioConfig(), { baslik }).config, 'Y0', 'ata', ['riskler']);
   const props = { config: config('Bütçe'), configurationDraftId: 'butce', loadingDraft: true, onChange: () => assert.fail('Geçersiz karar uygulanamaz.') };
-  const view = mountDom(StudioStructure, { ...props, sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }] });
+  const view = mountDom(StudioStructure, { ...props, availability: { sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }] } });
   try {
     assert.ok([...view.host.querySelectorAll('button[data-ers-focus$=":asagi"]')].every((node) => node.disabled));
     click(view.host.querySelector('button[data-ers-focus="riskler:dahil"]'));
@@ -1419,7 +1425,7 @@ test('Özel bölüm kaldırma paneli aynı kısa kimliği kullanan başka tasla�
   const { addCustomStructureSection, setSourceDecision } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
   const config = (baslik) => setSourceDecision(addCustomStructureSection(defaultStudioConfig(), { baslik }).config, 'Y0', 'ata', ['ozel_1']);
   const props = { config: config('Bütçe'), configurationDraftId: 'butce', loadingDraft: true,
-    sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }], onChange: () => assert.fail('Bekleyen kaldırma uygulanamaz.') };
+    availability: { sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }] }, onChange: () => assert.fail('Bekleyen kaldırma uygulanamaz.') };
   const view = mountDom(StudioStructure, props);
   try {
     click(view.host.querySelector('button[data-ers-focus="ozel_1:kaldir"]'));

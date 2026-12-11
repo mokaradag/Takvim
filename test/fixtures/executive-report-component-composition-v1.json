@@ -1,0 +1,198 @@
+{
+  "sema": "4i-kompozisyon-1",
+  "rapor": {
+    "taslak": "kZiPdfsRaRM0ALGxmImi1wLx",
+    "donem": {
+      "baslangic": "2026-11-02",
+      "bitis": "2026-11-08"
+    },
+    "veri_ani": "2026-11-09T08:30:00+03:00",
+    "kanit_ozeti": "92adcdab5a881e9a7e894d7334600d22018d663617e20accb4438f2eb3c939db",
+    "kaynak_ozeti": null,
+    "tercih_ozeti": "bcd65abb13e452bc1efc5fc9bf2fe43e13153f535cf83dd971e0109131ef810f",
+    "stil_surumu": "1.2.0",
+    "yazim_sozlesmesi": "4i-yazim-1"
+  },
+  "bolumler": [
+    {
+      "kimlik": "yonetici_degerlendirmesi",
+      "rol": "yonetici_degerlendirmesi",
+      "baslik": "Yönetici Değerlendirmesi",
+      "sira": 1,
+      "zorunlu": true,
+      "sahip": "model",
+      "kaynaklar": [
+        "E1"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "yonetici_degerlendirmesi:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E1"
+          ]
+        },
+        {
+          "kimlik": "yonetici_degerlendirmesi:gosterge_kartlari",
+          "tur": "gosterge_karti",
+          "sira": 2,
+          "sahip": "sunucu",
+          "icerik": "gosterge_kartlari",
+          "kaynaklar": []
+        },
+        {
+          "kimlik": "yonetici_degerlendirmesi:one_cikan_tespit",
+          "tur": "vurgu_kutusu",
+          "sira": 3,
+          "sahip": "model",
+          "icerik": "one_cikan_tespit",
+          "kaynaklar": [
+            "E1"
+          ]
+        }
+      ]
+    },
+    {
+      "kimlik": "one_cikan_gelismeler",
+      "rol": "one_cikan_gelismeler",
+      "baslik": "Dönemin Öne Çıkan Gelişmeleri",
+      "sira": 2,
+      "zorunlu": true,
+      "sahip": "model",
+      "kaynaklar": [
+        "E12"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "one_cikan_gelismeler:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E12"
+          ]
+        }
+      ]
+    },
+    {
+      "kimlik": "faaliyetler",
+      "rol": "faaliyet_ilerleme",
+      "baslik": "Proje Faaliyetleri ve İlerleme",
+      "sira": 3,
+      "zorunlu": true,
+      "sahip": "model",
+      "kaynaklar": [
+        "E1"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "faaliyetler:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E1"
+          ]
+        },
+        {
+          "kimlik": "faaliyetler:tablo_1",
+          "tur": "tablo",
+          "sira": 2,
+          "sahip": "sunucu",
+          "icerik": "tablo_1",
+          "kaynaklar": []
+        }
+      ]
+    },
+    {
+      "kimlik": "oncelikler",
+      "rol": "oncelikler",
+      "baslik": "Önümüzdeki Dönem Öncelikleri",
+      "sira": 4,
+      "zorunlu": false,
+      "sahip": "model",
+      "kaynaklar": [
+        "E5"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "oncelikler:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E5"
+          ]
+        }
+      ]
+    },
+    {
+      "kimlik": "genel_sonuc",
+      "rol": "genel_sonuc",
+      "baslik": "Genel Sonuç ve Değerlendirme",
+      "sira": 5,
+      "zorunlu": true,
+      "sahip": "model",
+      "kaynaklar": [
+        "E1"
+      ],
+      "bloklar": [
+        {
+          "kimlik": "genel_sonuc:anlati",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "model",
+          "icerik": "anlati",
+          "kaynaklar": [
+            "E1"
+          ]
+        }
+      ]
+    },
+    {
+      "kimlik": "kaynak_ve_yontem",
+      "rol": "kaynak_yontem",
+      "baslik": null,
+      "sira": 6,
+      "zorunlu": true,
+      "sahip": "sunucu",
+      "kaynaklar": [],
+      "bloklar": [
+        {
+          "kimlik": "kaynak_ve_yontem:kaynak_notu",
+          "tur": "paragraf",
+          "sira": 1,
+          "sahip": "sunucu",
+          "icerik": "kaynak_notu",
+          "kaynaklar": []
+        }
+      ]
+    },
+    {
+      "kimlik": "ekler",
+      "rol": "ekler",
+      "baslik": "Ekler",
+      "sira": 7,
+      "zorunlu": false,
+      "sahip": "sunucu",
+      "kaynaklar": [],
+      "bloklar": [
+        {
+          "kimlik": "ekler:ek_a",
+          "tur": "tablo",
+          "sira": 1,
+          "sahip": "sunucu",
+          "icerik": "ek_a",
+          "kaynaklar": []
+        }
+      ]
+    }
+  ],
+  "ek_kaynaklar": null
+}

@@ -8,15 +8,18 @@ import {
   REPORT_CUSTOM_SECTION_ID,
   reportHeadingKey,
   reportReservedHeadingKeys,
+  ReportStructureError,
   REPORT_STRUCTURE_CLOSING,
   REPORT_STRUCTURE_LIMITS,
   REPORT_STRUCTURE_OPENING,
   REPORT_STRUCTURE_OPTIONAL,
   resolveSectionMappingConflict,
-  sectionMappingConflicts
+  sectionMappingConflicts,
+  validateReportStructure
 } from '../../../../domain/ai/report/reportStructure.js';
+import { REPORT_SECTION_ROLE_BY_ID, REPORT_SERVER_BLOCKS_BY_ROLE } from '../../../../domain/ai/report/reportComposition.js';
 import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
-import { studioSourceRequest, studioSourcesPending } from './studioModel.js';
+import { studioPresentationComponents, studioSourceRequest, studioSourcesPending } from './studioModel.js';
 
 /**
  * Bilgin Aşama 4I-E2 — Stüdyo rapor yapısı düzenleyicisinin saf durum işlevleri (istemci).
@@ -321,21 +324,82 @@ export function structureSourceAvailability(config, sources, enabled, placementS
 }
 
 /** Yan özet için kaynak yerleşimi satırı; yerleşim kararı yoksa boş metin. */
-export function structurePlacementSummary(config) {
-  const mapping = structureInput(config).kaynak_esleme ?? [];
+export function structurePlacementSummary(config, availability) {
+  const mapping = availableSourceMappings(config, availability);
   const assigned = mapping.filter((entry) => entry.karar === 'ata' && entry.bolumler?.length).length;
   const excluded = mapping.filter((entry) => entry.karar === 'haric').length;
   return [assigned ? `${assigned} kaynak bölüme atandı` : null, excluded ? `${excluded} kaynak rapor dışı` : null].filter(Boolean).join(' · ');
 }
 
+function availableSourceMappings(config, { sourceItems = [], staleIds = [], verifying = false } = {}) {
+  const usableSources = new Set(sourceItems.map(({ kimlik }) => kimlik));
+  return (structureInput(config).kaynak_esleme ?? []).filter(({ kaynak }) =>
+    usableSources.has(kaynak) && !staleIds.includes(kaynak) && (!verifying || kaynak === REPORT_SOURCE_NOTE_ID));
+}
+
 /** Bölüm kimliğine göre ona atanmış kaynak kimlikleri. */
-export function structureSectionAssignments(config) {
+export function structureSectionAssignments(config, availability) {
   const assignments = new Map();
-  for (const entry of structureInput(config).kaynak_esleme ?? []) {
+  for (const entry of availableSourceMappings(config, availability)) {
     if (entry?.karar !== 'ata' || !Array.isArray(entry.bolumler)) continue;
     for (const sectionId of entry.bolumler) assignments.set(sectionId, [...(assignments.get(sectionId) ?? []), entry.kaynak]);
   }
   return assignments;
+}
+
+/**
+ * 4I-E3A — Yapılandır ekranındaki "Rapor planı": bölümlerin sırası, başlığı, durumu, atanmış kaynak sayısı ve
+ * içerebilecekleri sunucu bileşenleri. Sıra ve başlık `structureRows`, atamalar `structureSectionAssignments`,
+ * bileşenin hangi bölümde durduğu belge üreticisinin okuduğu `REPORT_SERVER_BLOCKS_BY_ROLE` tablosu ve görünürlük
+ * `studioPresentationComponents` ile belirlenir; ikinci bir yerleşim kuralı yoktur. Plan bir söz değildir: isteğe
+ * bağlı bölüm kanıt ya da atanmış kaynak yoksa yazılmaz (`kanit_varsa`), veriye bağlı bileşen veri yoksa oluşmaz.
+ *
+ * @returns {object[]} Belgenin sırasıyla anlatı ve sunucu bölümleri.
+ */
+export function structureReportPlan(config, scopeType, structureHeadings, { availability, structured } = {}) {
+  const components = new Map(studioPresentationComponents(config, structureHeadings).map((item) => [item.kimlik, item]));
+  const assignments = structureSectionAssignments(config, availability);
+  const narrative = structureRows(config, scopeType, structureHeadings).map((row) => {
+    const sources = row.kapali ? [] : assignments.get(row.kimlik) ?? [];
+    const blocks = row.kapali ? [] : (REPORT_SERVER_BLOCKS_BY_ROLE[REPORT_SECTION_ROLE_BY_ID[row.kimlik]] ?? [])
+      .map((content) => components.get(content)).filter((item) => item && item.durum !== 'yok');
+    return Object.freeze({
+      kimlik: row.kimlik,
+      baslik: row.gorunenBaslik,
+      ozel: row.ozel,
+      sunucu: false,
+      durum: row.kapali ? 'kapali' : row.istegeBagli && !sources.length ? 'kanit_varsa' : 'acik',
+      kaynakSayisi: sources.length,
+      bilesenler: Object.freeze(blocks)
+    });
+  });
+  const appendix = components.get('ek_a');
+  const sections = [
+    ...narrative,
+    Object.freeze({ kimlik: 'kaynak_ve_yontem', baslik: 'Kaynak ve Yöntem Notu', ozel: false, sunucu: true, durum: 'acik', kaynakSayisi: 0,
+      bilesenler: Object.freeze([components.get('kaynak_notu')]) }),
+    Object.freeze({ kimlik: 'ekler', baslik: structureHeadings?.appendixHeading ?? 'Ekler', ozel: false, sunucu: true, durum: appendix.durum === 'yok' ? 'kapali' : 'kanit_varsa', kaynakSayisi: 0,
+      bilesenler: Object.freeze(appendix.durum === 'yok' ? [] : [appendix]) })
+  ];
+  const order = structureHeadings?.sectionOrder;
+  if (order) {
+    if (structured === undefined) {
+      try {
+        structured = Boolean(validateReportStructure(config?.yapi, {
+          scopeType, closedSections: config?.yazim?.kapali_bolumler, ...structureHeadings
+        }));
+      } catch (error) {
+        if (!(error instanceof ReportStructureError)) throw error;
+        structured = true;
+      }
+    }
+    if (!structured) {
+      const positions = new Map(order.map((id, index) => [id, index]));
+      const position = (section) => positions.get(section.kimlik) ?? order.length;
+      sections.sort((left, right) => position(left) - position(right));
+    }
+  }
+  return Object.freeze(sections);
 }
 
 /**

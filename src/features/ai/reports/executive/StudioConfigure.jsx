@@ -1,5 +1,5 @@
 'use client';
-import React, { useId, useMemo, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import { ReportRequestError, resolveReportPeriod } from '../../../../domain/ai/report/reportRequest.js';
 import { businessDate } from '../../../../domain/calendar/businessDate.js';
 import { Icons } from '../../../../components/icons';
@@ -12,7 +12,7 @@ import {
   REPORT_PROSE_STYLES
 } from '../../../../domain/ai/report/reportEditorial.js';
 import {
-  reportAppendixAvailable,
+  STUDIO_DETAIL_EVIDENCE_LIMITS,
   STUDIO_LABELS,
   STUDIO_OPTIONS,
   STUDIO_PRESETS,
@@ -20,10 +20,10 @@ import {
   STUDIO_TITLE_MAX_CHARS,
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { formatDayRange, preflightStudioConfig, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError } from './studioModel.js';
+import { appendixPresentation, formatDayRange, preflightStudioConfig, sectionNumber, studioPresentationComponents, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError } from './studioModel.js';
 import { StudioSources } from './StudioSources.jsx';
 import { StudioStructure } from './StudioStructure.jsx';
-import { dropSourceMappings, structurePlacementSummary, structureRows, structureSectionAssignments, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
+import { dropSourceMappings, structurePlacementSummary, structureReportPlan, structureRows, structureSectionAssignments, structureSectionConflicts, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
 import { useStudioTextEdit } from './studioTextEdit.js';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
@@ -31,12 +31,23 @@ import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
  * Yapılandır aşaması. Varsayılan görünüm yalnızca temel seçimleri gösterir; gelişmiş seçenekler açık başlıklı
  * bölümlerde, her birinin gerçek etkisi kısa metinle anlatılarak sunulur. Yetkili kapsam seçenekleri yalnızca
  * sunucudan gelir; burada yetki kararı verilmez.
+ *
+ * 4I-E3A: sunum ve kapak tercihleri gelişmiş panelden çıkarılıp görünür karta taşındı; kart, seçili sunumda hangi
+ * sunucu bileşeninin rapora girdiğini (dahil, veriye bağlı, yok) yapılandırmadan türetir. "Rapor planı" kartı bölüm
+ * sırasını, kaynak atamalarını ve bileşenlerin yerini aynı kaynaklardan gösterir; sayı ya da içerik önizlemesi
+ * uydurulmaz ve sekiz bileşen türü için işlevsiz denetim eklenmez.
  */
 
 const PRESET_ICONS = Object.freeze({ ust_yonetim_ozeti: 'Briefcase', aylik_faaliyet: 'Calendar', risk_oncelik: 'Alert', kapsamli_direktorluk: 'Layers' });
 const SCOPE_ORDER = ['ekip', 'proje', 'projeler', 'kisi', 'birim', 'mudurluk', 'direktorluk'];
 const SOURCE_NOTE_SECTION = 'Kaynak ve Yöntem Notu';
 const SHORT_TEXT_ERROR = 'Görünmez veya desteklenmeyen karakterleri kaldırın.';
+const COMPONENT_STATES = Object.freeze({
+  dahil: Object.freeze({ etiket: 'Dahil', simge: 'Check' }),
+  kosullu: Object.freeze({ etiket: 'Veriye bağlı', simge: 'Database' }),
+  yok: Object.freeze({ etiket: 'Bu sunumda yok', simge: 'Close' })
+});
+const NUMBER = new Intl.NumberFormat('tr-TR');
 
 function update(config, path, value) {
   const [layer, key] = path;
@@ -69,14 +80,13 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
     config.yazim.yonetici_istegi ? 1 : 0,
     config.yazim.model !== 'otomatik' ? 1 : 0,
     config.yazim.hedef_kitle && config.yazim.hedef_kitle !== REPORT_EDITORIAL_DEFAULTS.hedef_kitle ? 1 : 0,
-    config.yazim.uslup && config.yazim.uslup !== REPORT_EDITORIAL_DEFAULTS.uslup ? 1 : 0,
-    config.sunum.gorseller !== 'temel' || config.sunum.kapak !== 'koyu' || !config.sunum.ekler ? 1 : 0,
-    config.kunye?.baslik || config.kunye?.alt_baslik ? 1 : 0
+    config.yazim.uslup && config.yazim.uslup !== REPORT_EDITORIAL_DEFAULTS.uslup ? 1 : 0
   ].reduce((sum, value) => sum + value, 0);
   const noModel = modelChoices.length === 0;
   // 4I-E1: ek kaynak yüklenirken ya da ek bilgi geçersizken rapor oluşturulmaz (metin sessizce kırpılmaz).
   const sourcesOpen = Boolean(sources && onSourcesChange && options.kaynaklar?.durum === 'acik');
-  const { sourceItems, staleIds, verifying } = structureSourceAvailability(config, sources, sourcesOpen, placementSession, performance.now());
+  const availability = structureSourceAvailability(config, sources, sourcesOpen, placementSession, performance.now());
+  const { staleIds, verifying } = availability;
   const sourcesBlocked = placementScopePending || verifying || (sourcesOpen && Boolean(studioSourceNoteError(sources.ekBilgi)));
   const sourceSummary = sourcesOpen ? [
     sources.belgeSayisi > 0 ? `${sources.belgeSayisi} belge` : null,
@@ -84,7 +94,11 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
   ].filter(Boolean).join(' · ') : '';
   const selectedModelAvailable = modelChoices.some((choice) => choice.kimlik === config.yazim.model);
   // 4I-E2: yerleşimde anılan kaynak artık yoksa (silinmiş, süresi dolmuş, boşaltılmış) karar yöneticiden beklenir.
-  const placementSummary = structurePlacementSummary(config);
+  const placementSummary = structurePlacementSummary(config, availability);
+  // 4I-E3A: plan yalnızca kurumsal stil başlıkları yüklendiğinde gösterilir; aksi hâlde yapı kartı durumu açıklar.
+  const plan = structureHeadings === null ? null : structureReportPlan(config, request.kapsam?.tur ?? null, structureHeadings, {
+    availability, structured: check.ok ? Boolean(check.normalized.yapi) : undefined
+  });
 
   return <div className="ers-configure">
     <fieldset className="ers-configure-main" disabled={busy} aria-label="Rapor yapılandırması">
@@ -119,16 +133,21 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
           <p role="status">Kurumsal rapor stili yüklenemediği için bölüm düzeni şu anda değiştirilemiyor.</p>
           {staleIds.length > 0 && <button type="button" className="btn sm" onClick={() => onChange(dropSourceMappings(config, staleIds))}>Yerleşimden kaldır</button>}
           {onReloadStructure && <button type="button" className="btn sm" onClick={onReloadStructure}>Rapor yapısını yeniden yükle</button>}</section>
-        : <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} sourceItems={sourceItems} staleIds={staleIds}
+        : <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} availability={availability}
           error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft}
           configurationDraftId={configurationDraftId} invalidNote={sourcesOpen && Boolean(sources?.ekBilgi?.trim() && studioSourceNoteError(sources.ekBilgi))} />}
+
+      <PresentationCard config={config} onChange={onChange} structureHeadings={structureHeadings} />
+
+      {plan && <ReportPlanCard plan={plan} loading={loadingDraft} scopeMissing={!request.kapsam?.kimlikler?.length}
+        structureError={!check.ok && check.field === 'yapi'} />}
 
       <section className={`ers-advanced${advanced ? ' is-open' : ''}`}>
         <button type="button" className="ers-advanced-toggle" aria-expanded={advanced} aria-controls="ers-advanced-panel" onClick={() => setAdvanced((value) => !value)}>
           <span className="ers-advanced-icon" aria-hidden="true"><Icons.Settings size={15} /></span>
           <span className="ers-advanced-copy">
             <strong>Gelişmiş seçenekler</strong>
-            <small>Görev seçimi, anlatı odağı, bölümler, karşılaştırma, görev notları, sunum, kapak ve model</small>
+            <small>Görev seçimi, anlatı odağı, bölümler, karşılaştırma, görev notları ve model</small>
           </span>
           {advancedCount > 0 && <span className="ers-count" aria-label={`${advancedCount} özelleştirme`}>{advancedCount}</span>}
           <Icons.ChevronDown size={16} className="ers-advanced-chevron" aria-hidden="true" />
@@ -136,9 +155,8 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         {advanced && <div id="ers-advanced-panel" className="ers-advanced-panel">
           <TaskSelectionField config={config} onChange={onChange} />
           <NarrativeField config={config} onChange={onChange} />
-          <SectionsField config={config} onChange={onChange} structureHeadings={structureHeadings} error={!check.ok && check.field === 'karsilastirma' ? check.message : null} />
+          <SectionsField config={config} availability={availability} onChange={onChange} structureHeadings={structureHeadings} error={!check.ok && check.field === 'karsilastirma' ? check.message : null} />
           <NotesField config={config} onChange={onChange} />
-          <PresentationField config={config} onChange={onChange} />
           <ModelField choices={modelChoices} config={config} onChange={onChange} />
         </div>}
       </section>
@@ -289,14 +307,22 @@ function ScopeField({ options, config, onChange, disabled }) {
 function DetailField({ config, onChange }) {
   const id = useId();
   const value = config.istek.ayrinti ?? 'standart';
+  const notes = config.istek.notlar === 'dahil';
+  // 4I-E3A: kartlardaki sınırlar sunucunun kanıt seçimiyle aynı sabitten okunur (`STUDIO_DETAIL_EVIDENCE_LIMITS`).
   return <Field label="Ayrıntı düzeyi" id={id} hint="Uzunluğu, kanıt önceliğini ve ekleri belirler">
     <div className="ers-option-cards" role="radiogroup" aria-labelledby={id}>
-      {STUDIO_OPTIONS.ayrintilar.map((level) => <label key={level} className={`ers-option-card${value === level ? ' is-active' : ''}`}>
-        <input type="radio" name={`${id}-ayrinti`} value={level} checked={value === level} onChange={() => onChange(update(config, ['istek', 'ayrinti'], level))} />
-        <strong>{STUDIO_LABELS.ayrinti[level]}</strong>
-        <small>{STUDIO_LABELS.ayrintiAciklama[level]}</small>
-      </label>)}
+      {STUDIO_OPTIONS.ayrintilar.map((level) => {
+        const limits = STUDIO_DETAIL_EVIDENCE_LIMITS[level];
+        return <label key={level} className={`ers-option-card${value === level ? ' is-active' : ''}`}>
+          <input type="radio" name={`${id}-ayrinti`} value={level} checked={value === level} onChange={() => onChange(update(config, ['istek', 'ayrinti'], level))} />
+          <strong>{STUDIO_LABELS.ayrinti[level]}</strong>
+          <small>{STUDIO_LABELS.ayrintiAciklama[level]}</small>
+          <span className="ers-option-meta">Anlatı için en çok {NUMBER.format(limits.maxSelectedTasks)} görev{notes ? ` · ${NUMBER.format(limits.maxSelectedNotes)} not` : ''}</span>
+        </label>;
+      })}
     </div>
+    {/* Ek A kanıt paketindeki görevlerden kurulur; paket bu sınırla kesildiği için toplu görsellerle aynı söylenmez. */}
+    <small className="ers-hint">Gösterge kartları, Tablo 1, Şekil 1 ve toplamlar bu sınırdan bağımsız olarak bütün yetkili kapsamı yansıtır. Ek A ise yalnızca bu sınır içinde kanıta alınan görevleri listeler.</small>
   </Field>;
 }
 
@@ -372,13 +398,13 @@ function NarrativeField({ config, onChange }) {
   </fieldset>;
 }
 
-function SectionsField({ config, onChange, error, structureHeadings }) {
+function SectionsField({ config, availability, onChange, error, structureHeadings }) {
   const id = useId();
   const closed = new Set(config.yazim.kapali_bolumler ?? []);
   const request = config.istek;
   // 4I-E2: zorunlu bölümler seçili yaklaşım ve yöneticinin başlıklarıyla görünür; kaynak atanmış bölüm buradan kapatılmaz.
   const rows = structureRows(config, request.kapsam?.tur ?? null, structureHeadings);
-  const assignments = structureSectionAssignments(config);
+  const assignments = structureSectionAssignments(config, availability);
   const assigned = (sectionId) => !closed.has(sectionId) && assignments.has(sectionId);
   const mandatory = [...rows.filter((row) => !row.istegeBagli || assigned(row.kimlik)).map((row) => row.gorunenBaslik), SOURCE_NOTE_SECTION];
   const toggleSection = (sectionId) => onChange(toggleOptionalSection(config, sectionId, closed.has(sectionId)));
@@ -394,10 +420,16 @@ function SectionsField({ config, onChange, error, structureHeadings }) {
       {mandatory.map((title, index) => <span key={`${index}-${title}`} className="ers-locked"><Icons.Shield size={11} aria-hidden="true" />{title}</span>)}
     </div>
     <div className="ers-two">
-      {STUDIO_OPTIONS.bolumler.map((sectionId) => <ToggleField key={sectionId} label={rows.find((row) => row.kimlik === sectionId).gorunenBaslik}
-        description={assigned(sectionId) ? 'Bu bölüme kaynak atanmış. Kapatmak için Rapor yapısı kartında kaynakların yerleşimine karar verin.'
-          : closed.has(sectionId) ? 'Kapalı: zorunlu bütünlük açıklamaları zorunlu bölümlere taşınır.' : 'Kanıt varsa yazılır; veri yoksa başlığıyla kaldırılır.'}
-        checked={!closed.has(sectionId)} disabled={assigned(sectionId)} onChange={() => toggleSection(sectionId)} />)}
+      {STUDIO_OPTIONS.bolumler.map((sectionId) => {
+        const open = !closed.has(sectionId);
+        const { yalniz, paylasimli } = structureSectionConflicts(config, sectionId);
+        const needsDecision = open && (yalniz.length > 0 || paylasimli.length > 0);
+        const description = assigned(sectionId) ? 'Bu bölüme kaynak atanmış. Kapatmak için Rapor yapısı kartında kaynakların yerleşimine karar verin.'
+          : needsDecision ? 'Kanıt varsa yazılır. Kapatmak için Rapor yapısı kartında kayıtlı yerleşim kararını çözün.'
+            : open ? 'Kanıt varsa yazılır; veri yoksa başlığıyla kaldırılır.' : 'Kapalı: zorunlu bütünlük açıklamaları zorunlu bölümlere taşınır.';
+        return <ToggleField key={sectionId} label={rows.find((row) => row.kimlik === sectionId).gorunenBaslik}
+          description={description} checked={open} disabled={needsDecision} onChange={() => toggleSection(sectionId)} />;
+      })}
     </div>
     <Field label="Dönem karşılaştırması" id={id} error={error} hint={request.karsilastirma === 'ozel_donem' ? 'Yalnızca tamamlanmış ve eşit uzunlukta dönemler' : undefined}>
       <Segmented labelledBy={id} name={`${id}-k`} value={request.karsilastirma ?? 'yok'}
@@ -423,35 +455,61 @@ function NotesField({ config, onChange }) {
   </fieldset>;
 }
 
-function PresentationField({ config, onChange }) {
+function PresentationCard({ config, onChange, structureHeadings }) {
   const id = useId();
   const sunum = config.sunum;
+  const selectedCover = useRef(null);
   const title = config.kunye?.baslik ?? '';
   const subtitle = config.kunye?.alt_baslik ?? '';
   const invalidTitle = !normalizeUntrustedShortText(title, STUDIO_TITLE_MAX_CHARS).ok;
   const invalidSubtitle = !normalizeUntrustedShortText(subtitle, STUDIO_SUBTITLE_MAX_CHARS).ok;
   const editTitle = useStudioTextEdit(title, STUDIO_TITLE_MAX_CHARS, (value) => onChange(update(config, ['kunye', 'baslik'], value)));
   const editSubtitle = useStudioTextEdit(subtitle, STUDIO_SUBTITLE_MAX_CHARS, (value) => onChange(update(config, ['kunye', 'alt_baslik'], value)));
-  const appendixAvailable = reportAppendixAvailable(sunum.gorseller, config.istek.ayrinti);
-  const appendixDescription = sunum.gorseller === 'duzyazi_agirlikli' ? 'Anlatı odaklı sunumda ekler yer almaz.'
-    : 'Veri zengin sunumda veya kapsamlı ayrıntıda uygun görev varsa ek görev tablosu eklenir.';
-  return <fieldset className="ers-group">
-    <legend>Sunum ve kapak</legend>
+  const appendix = appendixPresentation(config, structureHeadings);
+  const components = studioPresentationComponents(config, structureHeadings);
+  const setAppendix = (value) => onChange(update(config, ['sunum', 'ekler'], value));
+  return <section className="ers-card ers-presentation" aria-labelledby={`${id}-baslik`}>
+    <div className="ers-section-head">
+      <h3 id={`${id}-baslik`}>Sunum ve kapak</h3>
+      <p>Görsel sunum, sunucunun hazırladığı kart, tablo, grafik ve eklerin rapora girip girmeyeceğini belirler. Sayılar her zaman yetkili kayıtlardan sunucuda hesaplanır; veri yoksa bileşen oluşturulmaz.</p>
+    </div>
     <Field label="Görsel sunum" id={id}>
       <div className="ers-option-cards" role="radiogroup" aria-labelledby={id}>
-        {STUDIO_OPTIONS.gorseller.map((value) => <label key={value} className={`ers-option-card${sunum.gorseller === value ? ' is-active' : ''}`}>
+        {STUDIO_OPTIONS.gorseller.map((value) => <label key={value} className={`ers-option-card ers-visual-option${sunum.gorseller === value ? ' is-active' : ''}`}>
           <input type="radio" name={`${id}-g`} value={value} checked={sunum.gorseller === value} onChange={() => onChange(update(config, ['sunum', 'gorseller'], value))} />
+          <PresentationAnatomy visuals={value} appendix={appendixPresentation(config, structureHeadings, value).durum === 'kosullu'} />
           <strong>{STUDIO_LABELS.gorseller[value]}</strong>
           <small>{STUDIO_LABELS.gorsellerAciklama[value]}</small>
         </label>)}
       </div>
     </Field>
-    <ToggleField label="Ekler" description={appendixDescription} checked={appendixAvailable && sunum.ekler !== false} disabled={!appendixAvailable}
-      onChange={(value) => onChange(update(config, ['sunum', 'ekler'], value))} />
+    <div className="ers-field">
+      <div className="ers-field-head">
+        <span className="ers-field-label" id={`${id}-bilesenler`}>Rapora girecek sunucu bileşenleri</span>
+        <span className="ers-field-hint">Anlatıyı her bölümde Bilgin yazar</span>
+      </div>
+      <ul className="ers-components" aria-labelledby={`${id}-bilesenler`}>
+        {components.map((component) => {
+          const state = COMPONENT_STATES[component.durum];
+          const Icon = Icons[state.simge];
+          return <li key={component.kimlik} className={`ers-component is-${component.durum}`}>
+            <span className="ers-component-mark" aria-hidden="true"><Icon size={12} /></span>
+            <span className="ers-component-head"><strong>{component.etiket}</strong><span className="ers-component-state">{state.etiket}</span></span>
+            <small>{component.aciklama}</small>
+          </li>;
+        })}
+      </ul>
+    </div>
+    <ToggleField label="Ekler" description={appendix.aciklama} checked={appendix.durum === 'kosullu'}
+      disabled={!appendix.uygulanabilir} onChange={setAppendix} />
+    {appendix.desteksizTercih && <button type="button" className="btn sm" onClick={() => {
+      selectedCover.current?.focus();
+      setAppendix(false);
+    }}>Ek tercihini kapat</button>}
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
         {STUDIO_OPTIONS.kapaklar.map((variant) => <label key={variant} className={`ers-cover-option${sunum.kapak === variant ? ' is-active' : ''}`}>
-          <input type="radio" name={`${id}-kapak`} value={variant} checked={sunum.kapak === variant} onChange={() => onChange(update(config, ['sunum', 'kapak'], variant))} />
+          <input ref={sunum.kapak === variant ? selectedCover : null} type="radio" name={`${id}-kapak`} value={variant} checked={sunum.kapak === variant} onChange={() => onChange(update(config, ['sunum', 'kapak'], variant))} />
           <CoverPreview variant={variant} reportType={config.istek.rapor_turu} title={config.kunye?.baslik || DEFAULT_REPORT_TITLE} subtitle={config.kunye?.alt_baslik} size="xs" decorative />
           <span>{STUDIO_LABELS.kapak[variant]}</span>
         </label>)}
@@ -473,7 +531,66 @@ function PresentationField({ config, onChange }) {
           {invalidSubtitle ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}
       </label>
     </div>
-  </fieldset>;
+  </section>;
+}
+
+/**
+ * Sunum seçeneğinin şematik sayfa çizimi (yalnızca süs; ekran okuyucudan gizlidir). İçerik önizlemesi değildir:
+ * hangi bileşen sınıfının yer alabileceğini soyut şekillerle gösterir; aynı bilgi kartın metninde de vardır.
+ */
+function PresentationAnatomy({ visuals, appendix }) {
+  const data = visuals !== 'duzyazi_agirlikli';
+  return <span className="ers-anatomy" aria-hidden="true">
+    <span className="ers-anatomy-page">
+      <i className="is-heading" />
+      {data && <span className="ers-anatomy-cards"><i /><i /><i /></span>}
+      <i /><i className="is-short" />
+      {data ? <span className="ers-anatomy-chart"><i /><i /><i /></span> : <><i /><i /><i className="is-short" /></>}
+      {data && <span className="ers-anatomy-table"><i /><i /></span>}
+    </span>
+    {appendix && <span className="ers-anatomy-page is-appendix">
+      <i className="is-heading" />
+      <span className="ers-anatomy-table"><i /><i /><i /><i /></span>
+    </span>}
+  </span>;
+}
+
+const PLAN_STATES = Object.freeze({ kanit_varsa: 'Kanıt varsa', kapali: 'Kapalı' });
+
+function ReportPlanCard({ plan, loading, scopeMissing, structureError }) {
+  const id = useId();
+  let position = 0;
+  return <section className="ers-card ers-plan" aria-labelledby={`${id}-baslik`}>
+    <div className="ers-section-head">
+      <h3 id={`${id}-baslik`}>Rapor planı</h3>
+      <p>Bölümler belgedeki sırasıyla. Kesikli çerçeveli bileşenler veriye bağlıdır; isteğe bağlı bölüm ilgili kanıt ya da atanmış kaynak yoksa yazılmaz.</p>
+    </div>
+    <p className="ers-hint" role="status">{loading && 'Kayıtlı taslağın yapılandırması okunuyor; plan okuma tamamlandığında güncellenir.'}</p>
+    {structureError && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> Rapor yapısı kartındaki hata düzeltilene kadar bu plan oluşturulamaz.</p>}
+    {scopeMissing && <p className="ers-hint">Kapsam seçilmedi; bölüm başlıkları seçilen kapsama göre adlandırılır.</p>}
+    <ol className="ers-plan-list" aria-busy={loading || undefined}>
+      {plan.map((section) => {
+        const closed = section.durum === 'kapali';
+        if (!closed) position += 1;
+        const state = section.sunucu && closed ? 'Bu sunumda yok' : PLAN_STATES[section.durum];
+        return <li key={section.kimlik} className={`ers-plan-item is-${section.durum}${section.sunucu ? ' is-server' : ''}${section.ozel ? ' is-custom' : ''}`}>
+          <span className="ers-plan-index" aria-hidden="true">{closed ? '–' : sectionNumber(position - 1)}</span>
+          <span className="ers-plan-body">
+            <strong className="ers-plan-title">{section.baslik || 'Adsız özel bölüm'}</strong>
+            <span className="ers-plan-tags">
+              {!section.sunucu && !closed && <span className="ers-plan-tag is-anlati">Anlatı</span>}
+              {section.bilesenler.map((component) => <span key={component.kimlik} className={`ers-plan-tag is-${component.durum}`}>
+                {component.kisa}{component.durum === 'kosullu' && <span className="ers-visually-hidden"> (veriye bağlı)</span>}
+              </span>)}
+              {section.kaynakSayisi > 0 && <span className="ers-plan-tag is-kaynak">{NUMBER.format(section.kaynakSayisi)} kaynak atandı</span>}
+              {section.ozel && <span className="ers-plan-tag">Özel bölüm</span>}
+              {state && <span className="ers-plan-tag is-durum">{state}</span>}
+            </span>
+          </span>
+        </li>;
+      })}
+    </ol>
+  </section>;
 }
 
 function ModelField({ choices, config, onChange }) {

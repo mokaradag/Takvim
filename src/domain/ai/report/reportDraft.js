@@ -44,7 +44,7 @@ export const REPORT_DRAFT_ERROR_CODES = Object.freeze({
   TEXT: 'REPORT_DRAFT_TEXT_INVALID'
 });
 
-const CLAIM_CLASSES = new Set(['nesnel_olgu', 'desteklenen_yorum', 'editoryal_dil', 'desteksiz_maddi_iddia']);
+export const REPORT_DRAFT_CLAIM_CLASSES = Object.freeze(['nesnel_olgu', 'desteklenen_yorum', 'editoryal_dil', 'desteksiz_maddi_iddia']);
 const ROOT_KEYS = new Set(['sozlesme', 'bolumler', 'iddialar']);
 const SECTION_KEYS = new Set(['kimlik', 'paragraflar', 'one_cikan_tespit']);
 const PARAGRAPH_KEYS = new Set(['metin', 'kanitlar']);
@@ -540,7 +540,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     if (!section) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.bolum`);
     const targetBlock = claimTarget(section, claim.paragraf);
     if (!targetBlock) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.paragraf`);
-    if (typeof claim.sinif !== 'string' || !CLAIM_CLASSES.has(claim.sinif)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.sinif`);
+    if (!REPORT_DRAFT_CLAIM_CLASSES.includes(claim.sinif)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.CLAIM, `${path}.sinif`);
     const alinti = requireText(claim.alinti, REPORT_DRAFT_LIMITS.maxQuoteChars, `${path}.alinti`);
     if (collectClaimIssues && (!Array.isArray(claim.kanitlar) || claim.kanitlar.length > REPORT_DRAFT_LIMITS.maxRefsPerParagraph)) {
       throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.REFERENCE, `${path}.kanitlar`, 'claim_refs_invalid');

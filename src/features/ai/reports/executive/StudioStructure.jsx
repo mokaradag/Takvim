@@ -68,7 +68,7 @@ function twoDigits(value) {
   return String(value).padStart(2, '0');
 }
 
-export function StudioStructure({ config, onChange, scopeType = null, structureHeadings, sourceItems = [], staleIds = [], error = null, locked = false, loadingDraft = false, configurationDraftId = null, invalidNote = false }) {
+export function StudioStructure({ config, onChange, scopeType = null, structureHeadings, availability = {}, error = null, locked = false, loadingDraft = false, configurationDraftId = null, invalidNote = false }) {
   const id = useId();
   const rootRef = useRef(null);
   const focusRef = useRef(null);
@@ -87,7 +87,8 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   const rows = structureRows(config, scopeType, structureHeadings);
   const recommended = structureRecommendation(scopeType);
   const target = structureErrorTarget(error?.path, config);
-  const assignments = structureSectionAssignments(config);
+  const { sourceItems = [], staleIds = [] } = availability;
+  const assignments = structureSectionAssignments(config, availability);
   const conflicts = pending ? structureSectionConflicts(config, pending.kimlik) : null;
   const conflictKey = conflicts ? JSON.stringify([[...conflicts.yalniz].sort(), [...conflicts.paylasimli].sort()]) : null;
   const names = new Map(sourceItems.map((item) => [item.kimlik, sourceLabel(item)]));
@@ -356,7 +357,9 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
       </label>
       <span className="ers-structure-meta" id={`${id}-bilgi`}>
         {row.sabit || (!row.istegeBagli && !row.ozel) ? <span className="ers-locked"><Icons.Shield size={11} aria-hidden="true" />Zorunlu</span> : null}
-        {row.istegeBagli && <span className="ers-locked">İsteğe bağlı{row.kapali ? ' · kapalı' : ''}</span>}
+        {row.istegeBagli && <span className="ers-locked">
+          {row.kapali ? 'İsteğe bağlı · kapalı' : assigned.length ? 'Kaynak atamasıyla zorunlu' : 'İsteğe bağlı'}
+        </span>}
         {row.ozel && <span className="ers-badge is-edited">Özel bölüm</span>}
         {!row.ozel && <span>Varsayılan: {row.varsayilanBaslik}</span>}
         {assigned.length > 0 && <span>Atanan kaynak: {assigned.join(', ')}</span>}

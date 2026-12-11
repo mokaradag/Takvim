@@ -1485,6 +1485,12 @@ test('Ekleri olmayan kurumsal şablon düz yazıyı ve özel bölümün tek dul 
       code: 'STUDIO_ASSETS_UNAVAILABLE', message: /Ekler bölümü bulunmuyor/u
     });
     assert.equal(gateway.calls.length, 1, 'Ekler için uygun olmayan şablon yazım çağrısından önce reddedilir');
+    const withoutAppendix = await generate(context, configWith(structure, { sunum: { gorseller: 'ayrintili', ekler: false } }));
+    assert.equal(withoutAppendix.yapilandirma.sunum.ekler, false);
+    const withoutAppendixDocument = await exportDocument(context, withoutAppendix);
+    assert.ok(withoutAppendixDocument.paragraphs.includes('Bütçe'));
+    assert.ok(!withoutAppendixDocument.paragraphs.some((paragraph) => paragraph.startsWith('Ek A.')));
+    assert.equal(gateway.calls.length, 2);
   });
 });
 
