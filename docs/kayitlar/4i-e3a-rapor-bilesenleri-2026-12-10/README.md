@@ -124,11 +124,26 @@ normalleştirmesi (`blocked` → `in_progress`) ürün davranışıdır, E3A de�
 
 **Yeniden kullanım:** `node scripts/haftalik-ekip-raporu-kiyasi.mjs <kip> --kayit <depo-dışı-dizin>`; kipler
 `belgeler`, `taban`, `kosu`, `oynat`. `--ayrinti` yalnızca `taban`, `kosu` ve `oynat` kiplerinde kullanılır.
+`taban` ve `oynat` çevrimdışıdır ve sağlayıcı kimlik bilgisi gerektirmez. `taban` hem yalnızca Rota hem ek kaynaklı
+varyantı ölçer ve `belge-metinleri.json` fikstürünü gerektirir. Kayıt dizini operatörün denetiminde olmalı ve
+yardımcı günlük için olağan dosya kullanmalıdır.
+
+`kosu` ve `belgeler` için Claude CLI ve köprünün yalıtılmış evinde geçerli kimlik doğrulaması gerekir.
+Köprü `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` ve `CLAUDE_CODE_OAUTH_TOKEN` değişkenlerini devreder.
+Olağan CLI oturumu yalıtılmış eve taşınmaz. Kimlik doğrulamasını canlı denemeye yer ayırmadan önce hazırlayın.
 `kosu` ve `belgeler` ön denetimden sonra bir canlı çağrı için yer ayırır. Yeniden deneme ve model yükseltme
 yapılmaz. Kayıt dizinine köprünün döndürdüğü yanıt metni yazılır. Sağlayıcı zaman aşımında veya köprü
 hatasında kısmi metin dönmeyebilir. Köprü önceki harcamayı denetler, istenen çıktı
-sınırını ve süre aşımını çağrı öncesinde ayarlar. Gerçek istek sayısı, önbelleksiz girdi (önbelleğe yazılanlar
-dahil) ve çıktı kullanımı çağrı sonrasında defterden ölçülür. İlk isteğin önbelleksiz girdisi gönderimden önce bilinmez.
+sınırını ve süre aşımını çağrı öncesinde ayarlar. İstek sayacı köprüde gözlenen ayrı asistan ileti kimliklerinden
+türetilir. Ağ düzeyindeki istek sayısı bu sayaçtan doğrulanamaz. Önbelleksiz girdi (önbelleğe yazılanlar dahil) ve
+çıktı kullanımı çağrı sonrasında defterden ölçülür. İlk isteğin önbelleksiz girdisi gönderimden önce bilinmez.
+
+`belgeler` üretim kaydını yazdıktan sonra doğrulanmış fikstürü etkinleştirir. İki dosya ayrı ayrı yayımlanır.
+Süreç iki dosyanın yayımı arasında kesilirse önceki fikstür etkin kalır. Üretim kaydıyla etkin fikstürün
+eşleşmesi için yanıt özetlerini karşılaştırın.
+
+Y3 açıklamalarının uzunluğu ve zorunlu sentetik olgu parçaları otomatik doğrulanır. Tek cümle yönergesi editoryal
+bir ölçüttür. Tarihsel Y1 toplantı notunda katılımcı listesi yer almaz. Kayıt özgün model metnini korur.
 
 İşaret kararı açık `--yonetici-karari korundu` seçeneğiyle uygulanır. Onay bekleyen taslak, beklenmeyen onay hatası,
 onay sonrası indirme hatası ve başarılı indirme ayrı kaydedilir. `oynat` model çağrısı yapmaz. Kabul için tamamlanmış

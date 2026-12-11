@@ -375,10 +375,13 @@ geçmez; onu büyük kapsamla tamamlar.
   ve Word.
 - Geliştirme betiği `scripts/haftalik-ekip-raporu-kiyasi.mjs` (CI dışında): `belgeler`, `taban`, `kosu`, `oynat`.
   Canlı koşu tek köprü çağrısı için yer ayırır ve çağrıdan önce istenen çıktı sınırı ile süre aşımını ayarlar.
-  Gerçek sağlayıcı isteği sayısı ve belirteç kullanımı çağrıdan sonra defterden ölçülür. Önceki harcamayı
-  denetleyen köprü, ilk isteğin önbelleksiz girdi miktarını gönderimden önce kestirmez. Yeniden deneme veya
+  İstek sayacı köprünün gördüğü ayrı asistan ileti kimliklerinden türetilir. Ağ düzeyindeki istek sayısı bu sayaçtan
+  doğrulanamaz. Belirteç kullanımı çağrıdan sonra defterden ölçülür. Önceki harcamayı denetleyen köprü, ilk isteğin
+  önbelleksiz girdi miktarını gönderimden önce kestirmez. Yeniden deneme veya
   model yükseltme yapılmaz. Köprünün döndürdüğü yanıt metni kabul dizinine yazılır ve ret nedeni kaydedilir.
-  Sağlayıcı zaman aşımında veya köprü hatasında kısmi metin dönmeyebilir. Kabul dizini depo dışındadır.
+  Sağlayıcı zaman aşımında veya köprü hatasında kısmi metin dönmeyebilir. Kabul dizini depo dışında ve operatörün
+  denetimindedir. `taban` ve `oynat` sağlayıcı kimlik bilgisi gerektirmez. `taban` yalnızca Rota ve ek kaynaklı
+  varyantları birlikte ölçer ve belge fikstürünü gerektirir.
 
 **Ölçüler:** yetkili / kapsamda uygun / modele giden / dışarıda kalan görev sayıları ve ayrıca sıralı paket görev
 kimlikleri (`paket_gorev_kimlikleri`), atıf yapılan görev ve belge, atıfsız paragraf, iddia sınıfları, atıfla

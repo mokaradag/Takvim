@@ -213,11 +213,17 @@ export function weeklyTeamReportSources({ ledger = WEEKLY_TEAM_LEDGER, texts = l
   return { files, ekBilgi: belgeler.Y0.metin };
 }
 
-const Y3_WORKSTREAM_FACTS = Object.freeze({ VERI: ['1,2 milyon'], DESTEK: ['Açık bilet sayısı 180’den 95’e indi.'] });
+const Y3_WORKSTREAM_FACTS = Object.freeze({
+  SAHA: ['Bölge 1 kabulü tamamlandı'],
+  VERI: ['1,2 milyon'],
+  GUVEN: ['kritik bulguların tamamı kapatıldı'],
+  DESTEK: ['Açık bilet sayısı 180’den 95’e indi.']
+});
+const Y4_NEGATIVE_MARKER = 'NEGATIF_IZ_HARIC_BELGE';
 const DOCUMENT_PARAGRAPH_LIMITS = Object.freeze({ Y1: [5, 7], Y2: [4, 6], Y4: [2, 3] });
 
 // Fikstürdeki sabit olgular için sayısal parçaları işareti ve ayırıcılarıyla birlikte sınırla.
-const delimitFixtureNumbers = (text) => text.replace(/[+\u2212-]?\d+(?:[.,]\d+)*/gu, '\u0000$&\u0000');
+const delimitFixtureNumbers = (text) => text.replace(/[+\u2212-]?\p{Decimal_Number}+(?:[.,]\p{Decimal_Number}+)*/gu, '\u0000$&\u0000');
 
 function y3Descriptions(doc, ledger) {
   if (!doc || Object.getPrototypeOf(doc) !== Object.prototype
@@ -232,13 +238,15 @@ export const BELGE_ZORUNLU_OLGULAR = Object.freeze({
   Y1: Object.freeze(['6 Kasım 2026', '48 cihaz', '23 Kasım', '22.00–06.00', 'iki hafta', '14 Kasım', '10 Kasım']),
   Y2: Object.freeze(['12 kritik bulgu', '15 Kasım', 'yüzde 62']),
   Y3: Object.freeze(Object.values(Y3_WORKSTREAM_FACTS).flat()),
-  Y4: Object.freeze(['NEGATIF_IZ_HARIC_BELGE', 'Bölge 6', 'canlı geçişin 2 Kasım’da yapıldığı'])
+  Y4: Object.freeze([Y4_NEGATIVE_MARKER, 'Bölge 6', 'canlı geçişin 2 Kasım’da yapıldığı'])
 });
 
 // XML 1.0 dışındaki kod birimleri. Unicode kipinde vekil aralığı yalnızca eşlenmemiş birimleri eşler.
 const OFFICE_XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
 
 const negativeTraces = (ledger) => ledger.negatif_kontroller.map(({ iz, baslik }) => iz ?? baslik);
+const excludedTaskTitles = (ledger) => ledger.negatif_kontroller.filter(({ tur }) => tur !== 'haric_belge').map(({ baslik }) => baslik);
+const forbiddenDocumentText = (ledger) => [...new Set([...negativeTraces(ledger), ...excludedTaskTitles(ledger)])];
 
 function checkFixtureText(problems, id, text, required, traces, location = `${id}:`) {
   const boundedText = delimitFixtureNumbers(text);
@@ -253,7 +261,7 @@ function checkFixtureText(problems, id, text, required, traces, location = `${id
 /** Yüklenmiş kaynakların çıkarımını, aday belge yayımlanmadan önce aynı sentetik olgularla denetler. */
 export function extractedDocumentProblems(note, documents, ledger) {
   const problems = [];
-  const traces = negativeTraces(ledger);
+  const traces = forbiddenDocumentText(ledger);
   checkFixtureText(problems, 'Y0', normalizeReportSourceNote(note).value ?? '', BELGE_ZORUNLU_OLGULAR.Y0, traces, 'Y0 (çıkarım):');
   for (const { kimlik, extraction } of documents) {
     const text = extraction.bolumler.map(({ metin }) => metin).join('\n');
@@ -266,7 +274,7 @@ export function extractedDocumentProblems(note, documents, ledger) {
 /** Üretilen metinleri cetvele göre denetler; sorun listesi döndürür (boş = geçerli). */
 export function documentTextProblems(documents, ledger) {
   const problems = [];
-  const traces = negativeTraces(ledger);
+  const traces = forbiddenDocumentText(ledger);
   const textOf = (id) => {
     const doc = documents?.[id];
     if (!doc) return null;
@@ -292,6 +300,9 @@ export function documentTextProblems(documents, ledger) {
     const [min, max] = DOCUMENT_PARAGRAPH_LIMITS[id];
     if (doc.paragraflar.length < min || doc.paragraflar.length > max
       || doc.paragraflar.some((item) => !item.trim())) problems.push(`${id}: paragraf`);
+    if (id === 'Y4' && !doc.paragraflar[0]?.trimEnd().endsWith(Y4_NEGATIVE_MARKER)) {
+      problems.push(`Y4: İlk paragraf ${Y4_NEGATIVE_MARKER} ile bitmeli`);
+    }
     return [doc.baslik, ...doc.paragraflar].join('\n');
   };
   for (const [id, required] of Object.entries(BELGE_ZORUNLU_OLGULAR)) {
@@ -355,7 +366,7 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     return { kod: fact.kod, tur: fact.tur, ref: fact.ref, kapsandi: coveredByTask || coveredByDocument, gorev_atfi: coveredByTask, belge_atfi: coveredByDocument };
   });
   const traces = negativeTraces(ledger);
-  const negativeTitles = ledger.negatif_kontroller.filter((item) => item.tur !== 'haric_belge').map((item) => item.baslik);
+  const negativeTitles = excludedTaskTitles(ledger);
   const draftText = JSON.stringify(draft ?? {});
   const writerText = messages.map((message) => message.content).join('\n');
   const claims = draft?.iddialar ?? [];

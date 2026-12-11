@@ -14,18 +14,19 @@
  *   kosu --kayit <dizin>
  *       Gerçek Stüdyo hizmeti (kanıt kurucu, bölüm planı, yazar istemi, ayrıştırıcı, kompozisyon, onay ve Word) sentetik
  *       SQL ikiziyle süreç içinde çalışır; yalnızca model çağrısı vekil köprüye (`scripts/planner-model-adapter.mjs`) gider.
- *       Tek sağlayıcı isteği, yeniden deneme ve model yükseltme yok. Ham yanıt yalnızca kayıt dizinine yazılır.
+ *       Tek köprü çağrısı için yer ayrılır. Yeniden deneme ve model yükseltme yapılmaz. Ham yanıt kayıt dizinine yazılır.
  *   oynat --kayit <dizin>
  *       Aynı ham yanıtı model çağrısı yapmadan aynı hatta yeniden oynatır ve ölçer.
  *   taban --kayit <dizin>
- *       Ek kaynaksız (yalnızca Rota) aynı yapılandırmanın kanıt paketini model çağrısı olmadan ölçer.
+ *       Yalnızca Rota ve ek kaynaklı yapılandırmaların kanıt paketlerini model çağrısı olmadan ölçer.
+ *       Ek kaynaklı ölçüm için belge-metinleri.json fikstürü gerekir.
  *
  * Rapor kiplerinde `--ayrinti kisa|standart|kapsamli` kullanılabilir. Oynatma özgün koşunun ayrıntısını kullanır;
  * koşu ve taban için varsayılan cetveldeki Kapsamlıdır. Kayıt dizini depo dışında olmalıdır.
  */
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
@@ -159,39 +160,61 @@ function runAdapter(payload, { ledger, budget }) {
 
 function ledgerRows(file) {
   if (!existsSync(file)) return [];
-  return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => {
+    try {
+      const row = JSON.parse(line);
+      return row && Object.getPrototypeOf(row) === Object.prototype ? row : null;
+    } catch {
+      return null;
+    }
+  });
 }
 
 /** Köprü defterinden kullanım özeti: yer ayırma satırları sayılmaz; düşünme belirteçleri çıktı ayrıntısından okunur. */
-function usageSummary(allRows) {
-  const rows = allRows.filter((row) => !row.reserved);
+function usageSummary(allRows, budget) {
+  const incomplete = allRows.includes(null);
+  const rows = allRows.filter((row) => row && !row.reserved);
   const sum = (read) => {
     const values = rows.map(read);
-    return values.length && values.every((value) => Number.isSafeInteger(value) && value >= 0)
-      ? values.reduce((total, value) => total + value, 0) : null;
+    const measured = values.filter((value) => Number.isSafeInteger(value) && value >= 0);
+    const known = measured.reduce((total, value) => total + value, 0);
+    return { known, total: !incomplete && measured.length && measured.length === values.length ? known : null };
   };
-  return {
-    saglayici_api_istegi: sum((row) => row.apiCalls),
-    kopru_cagrisi: rows.length,
+  const calls = sum((row) => row.apiCalls);
+  const tokens = {
+    input_tokens: sum((row) => row.usage?.input_tokens),
+    cache_creation_input_tokens: sum((row) => row.usage?.cache_creation_input_tokens),
+    cache_read_input_tokens: sum((row) => row.usage?.cache_read_input_tokens),
+    output_tokens: sum((row) => row.usage?.output_tokens),
+    thinking_tokens: sum((row) => row.usage?.output_tokens_details?.thinking_tokens)
+  };
+  const usage = {
+    saglayici_api_istegi: calls.total,
+    kopru_cagrisi: incomplete ? null : rows.length,
     gozlenen_modeller: [...new Set(rows.flatMap((row) => row.models ?? []))],
     dusunme: [...new Set(rows.map((row) => row.thinking).filter(Boolean))],
-    kullanim: {
-      input_tokens: sum((row) => row.usage?.input_tokens),
-      cache_creation_input_tokens: sum((row) => row.usage?.cache_creation_input_tokens),
-      cache_read_input_tokens: sum((row) => row.usage?.cache_read_input_tokens),
-      output_tokens: sum((row) => row.usage?.output_tokens),
-      thinking_tokens: sum((row) => row.usage?.output_tokens_details?.thinking_tokens)
-    },
+    kullanim: Object.fromEntries(Object.entries(tokens).map(([key, { total }]) => [key, total])),
     hatalar: rows.filter((row) => row.error).map((row) => row.error)
   };
+  // Bilinen alt toplam aşımı kanıtlayabilir. Eksik ölçümün toplamı kayıtta boş kalır.
+  const exceeded = exceedsBudget(calls.known, tokens.input_tokens.known + tokens.cache_creation_input_tokens.known,
+    tokens.output_tokens.known, budget);
+  return { usage, budgetResult: exceeded ? 'asildi' : budgetStatus(usage, budget) };
 }
 
-function readLedgerUsage(file) {
+function readLedgerUsage(file, budget) {
   try {
-    return usageSummary(ledgerRows(file));
+    const rows = ledgerRows(file);
+    const summary = usageSummary(rows, budget);
+    if (rows.includes(null) && summary.budgetResult !== 'asildi') throw new Error('Köprü defteri eksik satır içeriyor.');
+    return summary;
   } catch (cause) {
     throw Object.assign(new Error('Köprü defteri okunamadı.', { cause }), { code: 'KIYAS_BUTCE_OLCULEMEDI' });
   }
+}
+
+function exceedsBudget(calls, uncached, output, budget) {
+  return calls > budget.saglayici_istegi || uncached > budget.onbelleksiz_girdi || output > budget.cikti_dusunme_dahil;
 }
 
 /** Çağrı sonrasında ölçümü sınırlarla karşılaştırır; harcanmış belirteçleri geri almaz. */
@@ -201,9 +224,7 @@ function budgetStatus(usage, budget) {
   const uncachedParts = [input_tokens, cache_creation_input_tokens];
   const measured = (value) => Number.isSafeInteger(value) && value >= 0;
   const uncached = uncachedParts.reduce((total, value) => total + (measured(value) ? value : 0), 0);
-  if ((measured(calls) && calls > budget.saglayici_istegi)
-    || uncached > budget.onbelleksiz_girdi
-    || (measured(output_tokens) && output_tokens > budget.cikti_dusunme_dahil)) return 'asildi';
+  if (exceedsBudget(measured(calls) ? calls : 0, uncached, measured(output_tokens) ? output_tokens : 0, budget)) return 'asildi';
   return [calls, ...uncachedParts, output_tokens].every(measured) ? 'uygun' : 'olculemedi';
 }
 
@@ -211,12 +232,12 @@ function originalBudgetStatus(original, ledgerFile, budget) {
   const measuredStatus = budgetStatus(original, budget);
   if (original?.butce_durumu === 'asildi' || measuredStatus === 'asildi') return 'asildi';
   let ledgerUsage;
+  let ledgerStatus;
   try {
-    ledgerUsage = readLedgerUsage(ledgerFile);
+    ({ usage: ledgerUsage, budgetResult: ledgerStatus } = readLedgerUsage(ledgerFile, budget));
   } catch {
     return 'olculemedi';
   }
-  const ledgerStatus = budgetStatus(ledgerUsage, budget);
   if (ledgerStatus === 'asildi') return 'asildi';
   if (original?.butce_durumu !== 'uygun' || measuredStatus !== 'uygun' || ledgerStatus !== 'uygun'
     || original.saglayici_api_istegi !== budget.saglayici_istegi
@@ -288,23 +309,24 @@ async function documentPrompt(ledger) {
 async function generateDocuments(options) {
   const dir = recordDir(options.kayit);
   const ledgerFile = path.join(dir, 'belge-koprusu-defteri.jsonl');
+  const recordPath = path.join(dir, 'belge-uretimi.json');
   const { WEEKLY_TEAM_LEDGER: ledger, documentTextProblems, extractedDocumentProblems } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
   const { registerServerOnlyShim } = await import('../test/helpers/serverOnlyShim.mjs');
   registerServerOnlyShim();
   const { throwIfAbnormalFinishReason } = await import('../src/server/ai/report/reportWriter.js');
   const messages = await documentPrompt(ledger);
   const budget = KIYAS_BUTCELERI.belgeler;
-  reserveLiveRecord(dir, 'belgeler', [ledgerFile, path.join(dir, 'belge-ham-yanit.txt'), path.join(dir, 'belge-uretimi.json')]);
+  reserveLiveRecord(dir, 'belgeler', [ledgerFile, path.join(dir, 'belge-ham-yanit.txt'), recordPath]);
   const result = await runAdapter({ messages, tools: [], toolChoice: 'none', maxOutputTokens: budget.cikti_dusunme_dahil }, { ledger: ledgerFile, budget });
   const raw = typeof result.parsed?.text === 'string' ? result.parsed.text : '';
   let usage = null;
+  let budgetResult = 'olculemedi';
   const problems = [];
   try {
-    usage = readLedgerUsage(ledgerFile);
+    ({ usage, budgetResult } = readLedgerUsage(ledgerFile, budget));
   } catch (error) {
     problems.push(error.message);
   }
-  const budgetResult = budgetStatus(usage, budget);
   if (budgetResult !== 'uygun') problems.push(BUDGET_ERRORS[budgetResult]);
   try {
     publishFile(path.join(dir, 'belge-ham-yanit.txt'), raw);
@@ -314,7 +336,10 @@ async function generateDocuments(options) {
   let documents = null;
   try { documents = JSON.parse(raw); } catch { documents = null; }
   problems.push(...(documents ? documentTextProblems(documents, ledger) : ['JSON ayrıştırılamadı']));
-  if (result.failure || result.code !== 0 || !result.parsed || result.parsed.error) problems.push('Sağlayıcı belge çağrısı başarısız oldu.');
+  if (result.failure || result.code !== 0 || !result.parsed || result.parsed.error) {
+    const cause = result.failure?.kod ?? result.parsed?.error;
+    problems.push(cause ? `Sağlayıcı belge çağrısı başarısız oldu (${cause}).` : 'Sağlayıcı belge çağrısı başarısız oldu.');
+  }
   try {
     throwIfAbnormalFinishReason(result.parsed?.finishReason);
   } catch (error) {
@@ -339,7 +364,7 @@ async function generateDocuments(options) {
     ...(result.failure ? { kopru_hatasi: result.failure } : {}),
     bitis_nedeni: result.parsed?.finishReason ?? null, istem_ozeti: sha256(JSON.stringify(messages)), yanit_ozeti: sha256(raw), ...usage, sorunlar: problems
   };
-  record.fikstur_yayimlandi = false;
+  const publishRecord = () => publishFile(recordPath, `${JSON.stringify(record, null, 2)}\n`);
   if (!problems.length) {
     const fixture = {
       veri: 'sentetik',
@@ -347,16 +372,19 @@ async function generateDocuments(options) {
       uretim: { model: MODEL, efor: EFFORT, tarih: new Date().toISOString().slice(0, 10), saglayici_api_istegi: usage.saglayici_api_istegi, kullanim: usage.kullanim, sure_ms: result.sure_ms, istem_ozeti: record.istem_ozeti, yanit_ozeti: record.yanit_ozeti },
       belgeler: documents
     };
+    // Yeni fikstür ancak bu çağrının üretim kaydı yazıldıktan sonra etkinleşir.
+    record.fikstur_yayimlandi = true;
+    publishRecord();
     try {
       publishFile(TEXTS_PATH, `${JSON.stringify(fixture, null, 2)}\n`);
-      record.fikstur_yayimlandi = true;
     } catch (error) {
       problems.push(`Belge fikstürü yayımlanamadı: ${failureOf(error).ileti}`);
     }
   }
-  publishFile(path.join(dir, 'belge-uretimi.json'), `${JSON.stringify(record, null, 2)}\n`);
   if (problems.length) {
+    record.fikstur_yayimlandi = false;
     process.stderr.write(`Belge üretimi reddedildi (yeniden denenmez): ${problems.join('; ')}\n`);
+    publishRecord();
     process.exitCode = 1;
     return;
   }
@@ -428,30 +456,32 @@ async function reportRun(options, mode) {
   let reserved = false;
   const budget = KIYAS_BUTCELERI.kosu;
   const started = performance.now();
-  const identity = await ledgerIdentity();
+  let identity = null;
   let live = null;
   let usage = null;
   let budgetResult = null;
   let responseText = null;
-  const { WEEKLY_TEAM_LEDGER } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
-  let detail = options.ayrinti ?? WEEKLY_TEAM_LEDGER.rapor.ayrinti;
+  let detail = null;
   let replay = null;
   let replayFailure = null;
   let originalBudget = null;
   let originalPrompt = null;
   let promptVerified = null;
-  if (mode === 'oynat') {
-    detail = null;
-    originalBudget = 'olculemedi';
+  if (mode === 'kosu') {
+    identity = await ledgerIdentity();
+    const { WEEKLY_TEAM_LEDGER } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
+    detail = options.ayrinti ?? WEEKLY_TEAM_LEDGER.rapor.ayrinti;
+  } else {
+    let original = null;
     try {
+      original = JSON.parse(readFileSync(path.join(dir, 'kosu-olcumu.json'), 'utf8'));
+    } catch { /* Eksik kayıt doğrulanamaz, ancak defter bilinen bir aşımı gösterebilir. */ }
+    originalBudget = originalBudgetStatus(original, ledgerFile, budget);
+    try {
+      identity = await ledgerIdentity();
       if (!existsSync(rawPath)) throw new Error('Yeniden oynatılacak ham yanıt yok.');
       replay = JSON.parse(readFileSync(rawPath, 'utf8'));
       responseText = replay.text;
-      let original = null;
-      try {
-        original = JSON.parse(readFileSync(path.join(dir, 'kosu-olcumu.json'), 'utf8'));
-      } catch { /* Eksik kayıt doğrulanamaz, ancak defter bilinen bir aşımı gösterebilir. */ }
-      originalBudget = originalBudgetStatus(original, ledgerFile, budget);
       if (originalBudget === 'asildi') requireBudget(originalBudget);
       detail = replay.ayrinti ?? original?.ayrinti ?? null;
       if (!REPORT_DETAIL_LEVELS.includes(detail)) {
@@ -496,23 +526,34 @@ async function reportRun(options, mode) {
     const text = typeof result.parsed?.text === 'string' ? result.parsed.text : '';
     responseText = text;
     budgetResult = 'olculemedi';
+    let evidenceFailure = null;
     try {
-      usage = readLedgerUsage(ledgerFile);
-      budgetResult = budgetStatus(usage, budget);
-    } finally {
+      ({ usage, budgetResult } = readLedgerUsage(ledgerFile, budget));
+    } catch (error) {
+      evidenceFailure = error;
+    }
+    try {
       publishFile(rawPath, `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null, ayrinti: detail, istem_ozeti: promptDigest }, null, 2)}\n`);
+    } catch (error) {
+      evidenceFailure = error;
     }
     if (result.failure) {
       throw Object.assign(new Error('Sağlayıcı köprüsü çalıştırılamadı.'), { code: 'KIYAS_KOPRU_HATASI', details: result.failure });
     }
-    requireBudget(budgetResult);
-    if (result.code !== 0 || !result.parsed || result.parsed.error) {
+    if (result.parsed?.error) {
+      throw Object.assign(new Error('Sağlayıcı köprüsü başarısız oldu.'), { code: result.parsed.error });
+    }
+    if (result.code !== 0 || !result.parsed) {
       const { AiError } = await import('../src/server/ai/aiErrors.js');
       const { AI_ERROR_CODES } = await import('../src/domain/ai/aiErrorCatalog.js');
       throw new AiError(AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE);
     }
+    if (evidenceFailure) throw evidenceFailure;
+    requireBudget(budgetResult);
     return { text, finishReason: result.parsed.finishReason === 'stop' || result.parsed.finishReason === 'end_turn' ? 'stop' : result.parsed.finishReason, usage: { promptTokens: result.parsed.usage?.input_tokens ?? 0, completionTokens: result.parsed.usage?.output_tokens ?? 0 }, models: result.parsed.models ?? [] };
   };
+  let replayOutputDir = null;
+  const outputName = `haftalik-ekip-raporu-${mode}.docx`;
   const outcome = replayFailure ? { failure: replayFailure, promptDigest: null, metrics: null } : await withScenario(respond, async ({ deps, sourceDeps, scenario, sources, gateway }) => {
     const svc = await import('../src/server/ai/report/reportStudioService.js');
     const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
@@ -561,19 +602,17 @@ async function reportRun(options, mode) {
       }
     }
     if (approved) {
-      let replayOutputDir = null;
       try {
         const exported = await svc.exportStudioDraft({ draftId: current.kimlik, deps, body: { surum: approved.surum, incelemeSurumu: approved.incelemeSurumu } });
         const buffer = Buffer.from(exported.buffer ?? []);
         const text = await docxPlainText(buffer);
         if (mode === 'oynat') replayOutputDir = mkdtempSync(path.join(dir, 'oynatma-belgesi-'));
-        const output = path.join(replayOutputDir ?? dir, `haftalik-ekip-raporu-${mode}.docx`);
+        const output = path.join(replayOutputDir ?? dir, outputName);
         publishFile(output, buffer);
         docxText = text;
         approval.sonuc = { durum: 'onaylandi_indirildi', bayt: buffer.length, dosya: path.relative(dir, output) };
       } catch (error) {
         failure = failureOf(error);
-        if (replayOutputDir) rmSync(replayOutputDir, { recursive: true, force: true });
         approval.sonuc = { durum: 'onaylandi_indirilemedi', dosya: null };
       }
     } else approval.sonuc = { durum: failure ? 'onay_hatasi' : 'onay_engeli', dosya: null };
@@ -598,6 +637,14 @@ async function reportRun(options, mode) {
   } catch (error) {
     writeFailure = failureOf(error);
     process.stderr.write(`Ölçüm kaydı yazılamadı: ${writeFailure.ileti}\n`);
+  }
+  if (replayOutputDir && (writeFailure || outcome.failure)) {
+    try {
+      rmSync(path.join(replayOutputDir, outputName), { force: true });
+      rmdirSync(replayOutputDir);
+    } catch (error) {
+      process.stderr.write(`Uyarı: Bu oynatmanın Word çıktısı temizlenemedi: ${failureOf(error).ileti}\n`);
+    }
   }
   try {
     appendFileSync(path.join(dir, 'kosular.jsonl'), `${JSON.stringify({
@@ -649,7 +696,7 @@ async function baseline(options) {
       };
     });
   }
-  writeFileSync(path.join(dir, `taban-${detail}-olcumu.json`), `${JSON.stringify(results, null, 2)}\n`);
+  publishFile(path.join(dir, `taban-${detail}-olcumu.json`), `${JSON.stringify(results, null, 2)}\n`);
   process.stdout.write(`${JSON.stringify(results, null, 2)}\n`);
 }
 
