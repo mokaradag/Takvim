@@ -508,8 +508,9 @@ okunur (yanıt kapsamı adlandırır). Haiku 4.5 yalnızca vekildir; gerçek Qwe
 
 ## 8. AŞAMA I — Profesyonel yönetim raporu üretimi
 
-**Durum: SÜRÜYOR** (4I-0 ve 4I-A DOĞRULANDI; 4I-B uygulaması birleştirildi, kurum içi nitelendirme bekliyor; 4I-C DOCX
-üretimi SÜRÜYOR; 4I-D ve 4I-E PLANLANDI). Güncel ve ayrıntılı plan, artım başına kapsam,
+**Durum: SÜRÜYOR** (4I-0 ve 4I-A DOĞRULANDI; 4I-B, 4I-C ve 4I-D birleştirildi, dış kabuller bekliyor).
+4I-E kapsamında E1, E2 ve E3A birleştirildi. E3A'nın [PR #139](https://github.com/mokaradag/Takvim/pull/139)
+ile tesliminden sonra v2.3, E3B/C'yi tek işlevsel PR ve ortak mühendislik kabulü olarak planladı. Güncel plan, artım kapsamı,
 kabul kapıları, 4J sınırı ve ilerleme kaydı **[4I Uygulama Yol Haritası](BILGIN-4I-UYGULAMA-YOL-HARITASI.md)**'ndadır;
 mimari ve sözleşmeler [4I Mimarisi](BILGIN-4I-YONETICI-RAPORU-MIMARISI.md), değerlendirme
 [4I Kıyas ve Kabul Çerçevesi](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md)'ndedir. Artımlar: 4I-0 mimari ve kabul temeli ·
