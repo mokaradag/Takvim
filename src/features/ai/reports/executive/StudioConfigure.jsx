@@ -20,7 +20,8 @@ import {
   STUDIO_TITLE_MAX_CHARS,
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { appendixPresentation, formatDayRange, preflightStudioConfig, sectionNumber, studioPresentationComponents, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError } from './studioModel.js';
+import { appendixPresentation, formatDayRange, preflightStudioConfig, sectionNumber, setStudioComponents, studioComponentChoices, studioComponentSections, studioComponentsEnabled, studioPresentationComponents, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError, toggleStudioComponent } from './studioModel.js';
+import { REPORT_COMPONENT_TYPE_LABELS } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { StudioSources } from './StudioSources.jsx';
 import { StudioStructure } from './StudioStructure.jsx';
 import { dropSourceMappings, structurePlacementSummary, structureReportPlan, structureRows, structureSectionAssignments, structureSectionConflicts, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
@@ -506,6 +507,7 @@ function PresentationCard({ config, onChange, structureHeadings }) {
       selectedCover.current?.focus();
       setAppendix(false);
     }}>Ek tercihini kapat</button>}
+    <SmartComponentsField config={config} onChange={onChange} />
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
         {STUDIO_OPTIONS.kapaklar.map((variant) => <label key={variant} className={`ers-cover-option${sunum.kapak === variant ? ' is-active' : ''}`}>
@@ -611,6 +613,42 @@ function ModelField({ choices, config, onChange }) {
       </label>)}
     </div>
   </fieldset>;
+}
+
+/**
+ * 4I-E3B/C akıllı bileşen önerisi: açıkken Bilgin tek yazım çağrısında bölüm başına alt başlık, liste, tablo, gösterge
+ * kartı, grafik ve vurgu kutusu önerir; sayısal değerleri sunucu yetkili kayıtlardan çözer. Özelleştirilmiş yapıda
+ * yönetici her bölüm için izinli biçimleri daraltabilir; anlatı her bölümde kalır.
+ */
+function SmartComponentsField({ config, onChange }) {
+  const enabled = studioComponentsEnabled(config);
+  const sections = enabled ? studioComponentSections(config) : [];
+  const choices = studioComponentChoices(config);
+  const custom = config.yapi?.kip === 'ozel';
+  return <div className="ers-smart-components">
+    <ToggleField label="Akıllı rapor bileşenleri" checked={enabled} onChange={(value) => onChange(setStudioComponents(config, value))}
+      description={enabled
+        ? 'Bilgin bölümlere uygun alt başlık, liste, tablo, gösterge kartı, grafik ve vurgu kutusu önerir. Sayılar yalnızca yetkili kayıtlardan sunucuda çözülür; uygun olmayan öneri rapora girmez ve incelemede gösterilir.'
+        : 'Kapalı: rapor bugünkü anlatı ve sunucu bileşenleriyle üretilir.'} />
+    {enabled && !custom && <p className="ers-hint ers-smart-hint">Bölüm bazında biçim seçimi özelleştirilmiş rapor yapısında kullanılabilir; akıllı yapıda Bilgin bütün uygun biçimleri değerlendirir.</p>}
+    {enabled && custom && sections.length > 0 && <div className="ers-smart-sections" role="group" aria-label="Bölüm bazında izinli biçimler">
+      {sections.map((section) => <div key={section.kimlik} className="ers-smart-section">
+        <div className="ers-smart-section-head">
+          <strong>{section.baslik}</strong>
+          <span>{section.varsayilan ? 'Bütün uygun biçimler' : `${section.secili.length} biçim seçili · anlatı her zaman`}</span>
+        </div>
+        <div className="ers-smart-chips">
+          {choices.map((type) => {
+            const on = section.secili.includes(type);
+            return <button key={type} type="button" className={`ers-smart-chip${on ? ' is-on' : ''}`} aria-pressed={on}
+              aria-label={`${section.baslik}: ${REPORT_COMPONENT_TYPE_LABELS[type]}`} onClick={() => onChange(toggleStudioComponent(config, section.kimlik, type))}>
+              {on ? <Icons.Check size={11} aria-hidden="true" /> : <Icons.Plus size={11} aria-hidden="true" />}{REPORT_COMPONENT_TYPE_LABELS[type]}
+            </button>;
+          })}
+        </div>
+      </div>)}
+    </div>}
+  </div>;
 }
 
 function ToggleField({ label, description, checked, onChange, disabled = false }) {

@@ -7,6 +7,8 @@ import { REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_
 import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
 import { RICH_TEXT_LIMITS, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { reportCompositionCaptions } from '../../../../domain/ai/report/reportComponentComposition.js';
+import { captionNumberFor, ReportComponents, sectionFreeComponents, studioPartialRefs } from './StudioComponents.jsx';
 import { refineStudioDraft } from './studioClient.js';
 import { findStudioScrollContainer, formatApprovalTime, limitStudioText, PROTECTED_BLOCK_AFTER, revealStudioElement, sectionNumber, studioErrorTitle, studioPendingSections } from './studioModel.js';
 import {
@@ -193,6 +195,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const issues = draft.sorunluIddialar ?? NO_ISSUES;
   const paperRef = useRef(null);
   const issueCardRef = useRef(null);
+  // 4I-E3B/C: tablo ve şekil numaraları Word belgesiyle aynı kompozisyon sırasından türetilir.
+  const captions = useMemo(() => reportCompositionCaptions(draft.kompozisyon), [draft.kompozisyon]);
+  const partialRefs = useMemo(() => studioPartialRefs(draft.kanitlar), [draft.kanitlar]);
   const issuesBySection = useMemo(() => {
     const grouped = new Map();
     for (const issue of issues) {
@@ -760,6 +765,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
               onActivate={() => selectSection(section.kimlik)}
               onSelection={(view) => { if (activeRef.current === section.kimlik) refreshToolbar(view); }} />
             {section.bloklar.length === 0 && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz; kaydetmeden önce metin ekleyin.' : 'Boş isteğe bağlı bölüm belgeden başlığıyla birlikte kaldırılır.'}</p>}
+            <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} />
             {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
             {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly}
               flags={(issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => claimIssueHighlight(issue, section.one_cikan_tespit))}
@@ -773,12 +779,12 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
                   setEditorNotice('');
                 } else setEditorNotice('Metin sınırı aşıldığından değişiklik uygulanmadı.');
               }} />}
-            {after === 'sekil1' && <OpenTaskChart chart={draft.sunum.sekil1} />}
-            {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} />}
+            {after === 'sekil1' && <OpenTaskChart chart={draft.sunum.sekil1} number={captionNumberFor(draft.kompozisyon, captions, 'sekil_1', 1)} />}
+            {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} number={captionNumberFor(draft.kompozisyon, captions, 'tablo_1', 1)} />}
           </section>;
         })}
         <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false))} />
-        <AppendixTable appendix={draft.sunum.ekler} />
+        <AppendixTable appendix={draft.sunum.ekler} number={captionNumberFor(draft.kompozisyon, captions, 'ek_a', draft.sunum.ekler?.sira)} />
         <p className="ers-paper-foot">Tarayıcı önizlemesidir; Word sayfalamasını birebir göstermez. Son belge onaydan sonra kurumsal şablonla üretilir.</p>
       </article>
       <div className="ers-next">

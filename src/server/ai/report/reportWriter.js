@@ -1,7 +1,9 @@
 import 'server-only';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES } from '../../../domain/ai/aiModelRegistry.js';
+import { buildReportComponentPlan, REPORT_COMPOSITION_SCHEMA_V3 } from '../../../domain/ai/report/reportComponentComposition.js';
 import { parseReportDraft, ReportDraftError } from '../../../domain/ai/report/reportDraft.js';
+import { bindReportPlan } from '../../../domain/ai/report/reportProvenance.js';
 import { validateEvidencePackageContract } from '../../../domain/ai/report/reportRequest.js';
 import { buildReportSectionPlan, REPORT_WRITING_CONTRACT, ReportPlanError, requireWriterStyle } from '../../../domain/ai/report/reportSectionPlan.js';
 import { REPORT_STRUCTURE_VERSION } from '../../../domain/ai/report/reportStructure.js';
@@ -45,6 +47,8 @@ const FIXED_OUTPUT_TOKENS = 1500;
 // Vekil koşusunda düşük eforlu akıl yürüten model bile rapor başına 20–42 bin düşünme belirteci harcadı; pay buna göre seçildi.
 const REASONING_HEADROOM_TOKENS = 40960;
 const MAX_REQUESTED_OUTPUT_TOKENS = 65536;
+/** 4I-E3B/C: bileşen önerileri için ek çıktı payı (yalnızca bileşen uzantılı planda). */
+const COMPONENT_OUTPUT_TOKENS = 6000;
 
 const NORMAL_FINISH_REASONS = new Set(['stop', 'end_turn', 'stop_sequence', 'eos', 'eos_token']);
 const TRUNCATED_FINISH_REASONS = new Set(['length', 'max_tokens', 'max_output_tokens']);
@@ -123,7 +127,7 @@ async function assertStillAuthorized(revalidate, signal, timeoutMs = null) {
  *   `yapi` 4I-E2 rapor yapısıdır; verilmezse istem E1 istemiyle bayt düzeyinde aynıdır.
  * @returns {{ plan: object, messages: object[], profile: string, maxOutputTokens: number, sampling: object, promptVersion: string }} İstek.
  */
-export function prepareReportWriterRequest({ evidencePackage, style, quality = REPORT_WRITER_QUALITY.AUTOMATIC, kapaliBolumler = [], editoryal = null, sourcePackage = null, yapi = null }) {
+export function prepareReportWriterRequest({ evidencePackage, style, quality = REPORT_WRITER_QUALITY.AUTOMATIC, kapaliBolumler = [], editoryal = null, sourcePackage = null, yapi = null, bilesenler = null }) {
   const profile = typeof quality === 'string' && Object.hasOwn(PROFILE_BY_QUALITY, quality) ? PROFILE_BY_QUALITY[quality] : null;
   if (!profile) throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_QUALITY_INVALID');
   const contract = validateEvidencePackageContract(evidencePackage);
@@ -141,13 +145,16 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = R
   }
   try {
     const writerStyle = requireWriterStyle(style);
-    const plan = buildReportSectionPlan(evidencePackage, writerStyle, {
+    let plan = buildReportSectionPlan(evidencePackage, writerStyle, {
       kapaliBolumler,
       editoryal,
       ...(yapi != null ? { yapi, kaynakKimlikleri: (sourcePackage?.kaynaklar ?? []).map((source) => source.kimlik) } : {})
     });
+    // 4I-E3B/C: bileşen tercihi verildiyse plan bölüm başına izinli türleri taşır; verilmezse plan ve istem aynıdır.
+    if (bilesenler) plan = bindReportPlan(Object.freeze({ ...plan, bilesenler: buildReportComponentPlan(plan, bilesenler) }), evidencePackage);
     const messages = buildReportWriterMessages({ evidencePackage, plan, style: writerStyle, sourcePackage });
-    const maxOutputTokens = Math.min(MAX_REQUESTED_OUTPUT_TOKENS, plan.sozcuk_araligi[1] * TOKENS_PER_WORD + FIXED_OUTPUT_TOKENS + REASONING_HEADROOM_TOKENS);
+    const maxOutputTokens = Math.min(MAX_REQUESTED_OUTPUT_TOKENS, plan.sozcuk_araligi[1] * TOKENS_PER_WORD + FIXED_OUTPUT_TOKENS + REASONING_HEADROOM_TOKENS
+      + (bilesenler ? COMPONENT_OUTPUT_TOKENS : 0));
     return Object.freeze({
       plan,
       messages,
@@ -194,10 +201,10 @@ export function throwIfAbnormalFinishReason(finishReason) {
   }
 }
 
-export function finalizeReportWriterResponse({ text, finishReason = null, plan, evidencePackage, sourcePackage = null, flaggedClaims = null }) {
+export function finalizeReportWriterResponse({ text, finishReason = null, plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null }) {
   throwIfAbnormalFinishReason(finishReason);
   try {
-    return parseReportDraft(text, { plan, evidencePackage, sourcePackage, ...(flaggedClaims ? { flaggedClaims } : {}) });
+    return parseReportDraft(text, { plan, evidencePackage, sourcePackage, ...(flaggedClaims ? { flaggedClaims } : {}), ...(componentIssues ? { componentIssues } : {}) });
   } catch (error) {
     if (error instanceof ReportDraftError) {
       throw writerFailure(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, 'REPORT_DRAFT_INVALID', {
@@ -249,6 +256,7 @@ export async function writeExecutiveReportDraft({
   editoryal = null,
   sourcePackage = null,
   yapi = null,
+  bilesenler = null,
   flagClaimIssues = false,
   signal = null,
   revalidationTimeoutMs = REPORT_WRITER_REVALIDATION_TIMEOUT_MS,
@@ -274,7 +282,7 @@ export async function writeExecutiveReportDraft({
   } catch {
     throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, sourcePackage && evidenceSnapshot ? 'REPORT_WRITER_SOURCES_INVALID' : 'REPORT_EVIDENCE_INVALID', { problemCount: 1 });
   }
-  const request = prepareReportWriterRequest({ evidencePackage: evidenceSnapshot, style, quality, kapaliBolumler, editoryal, sourcePackage: sourceSnapshot, yapi });
+  const request = prepareReportWriterRequest({ evidencePackage: evidenceSnapshot, style, quality, kapaliBolumler, editoryal, sourcePackage: sourceSnapshot, yapi, bilesenler });
   stage('plan_hazir');
   const startedAt = now();
   let result;
@@ -309,13 +317,16 @@ export async function writeExecutiveReportDraft({
   const identity = assessReportWriterModelIdentity(result);
   // Stüdyo yolu: iddia ekindeki tek tek kayıt hataları taslağı düşürmez, işaretlenir (yönetici kararı gerekir).
   const flaggedClaims = flagClaimIssues ? [] : null;
+  // 4I-E3B/C: geçersiz bileşen önerileri yalnızca kendi yerinde ayıklanır; sorun kayıtları yönetici kararını bekler.
+  const componentIssues = request.plan.bilesenler ? [] : null;
   const draft = finalizeReportWriterResponse({
-    text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot, flaggedClaims
+    text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot, flaggedClaims, componentIssues
   });
   return Object.freeze({
     draft,
     plan: request.plan,
     ...(flaggedClaims ? { sorunluIddialar: Object.freeze(flaggedClaims) } : {}),
+    ...(componentIssues ? { bilesenSorunlari: Object.freeze(componentIssues) } : {}),
     meta: Object.freeze({
       sozlesme: REPORT_WRITING_CONTRACT,
       istemSurumu: request.promptVersion,
@@ -325,6 +336,8 @@ export async function writeExecutiveReportDraft({
       ekKaynakSurumu: sourceSnapshot ? REPORT_SOURCE_PROMPT_EXTENSION : null,
       // 4I-E2: rapor yapısı plan alanı kullanıldıysa sürümü (yapısız istem değişmez).
       yapiSurumu: request.plan.yapi ? REPORT_STRUCTURE_VERSION : null,
+      // 4I-E3B/C: bileşen uzantısı kullanıldıysa kompozisyon sürümü (bileşensiz meta alanı değişmez).
+      ...(request.plan.bilesenler ? { bilesenSurumu: REPORT_COMPOSITION_SCHEMA_V3, bilesenSorunuSayisi: componentIssues.length } : {}),
       profil: request.profile,
       yapilandirilanModel: identity.configured,
       bildirilenModel: identity.reported,

@@ -1,6 +1,7 @@
 import 'server-only';
 import { posix as posixPath } from 'node:path';
 import { SaxesParser } from 'saxes';
+import { formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS, reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs } from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
   parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
@@ -48,7 +49,8 @@ export const REPORT_DOCX_ERROR_CODES = Object.freeze({
   EVIDENCE: 'REPORT_DOCX_EVIDENCE_INVALID',
   DRAFT: 'REPORT_DOCX_DRAFT_MISMATCH',
   TEXT: 'REPORT_DOCX_TEXT_INVALID',
-  TOO_LARGE: 'REPORT_DOCX_TOO_LARGE'
+  TOO_LARGE: 'REPORT_DOCX_TOO_LARGE',
+  COMPONENT: 'REPORT_DOCX_COMPONENT_INVALID'
 });
 
 /** Belge üretim hatası: kararlı kod ve sabit neden taşır; anlatı, kanıt ya da dosya yolu yansıtmaz. */
@@ -2170,7 +2172,129 @@ export function validateExecutiveReportTemplate(template, style) {
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header), templateLayout: { ...structuredTemplateLayout(xml, layout, dataRow), numberingCapacity } };
 }
 
-export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true, sourcePackage = null }) {
+// ------------------------------------------------------------------ 4I-E3B/C bileşenleri
+
+const COMPONENT_SERIES_COLOURS = Object.freeze(['ana_lacivert', 'camgobegi', 'vurgu_turuncu', 'acik_turuncu']);
+const HIGHLIGHT_COLOURS = Object.freeze({ tespit: 'ana_lacivert', risk: 'vurgu_turuncu', karar_ihtiyaci: 'acik_turuncu', bilgi: 'camgobegi' });
+
+/**
+ * Onaylı v3 kompozisyonundan bölüm başına serbest bileşenler. Kompozisyon yoksa boş eşlem döner (bugünkü belge).
+ * Bileşenli bölüm anlatısıyla birlikte yazılmıyorsa belge eksik olacağından üretim açıkça reddedilir.
+ */
+function requireComponentComposition(composition, written) {
+  if (composition === undefined || composition === null) return new Map();
+  if (!isPlainObject(composition) || composition.sema !== REPORT_COMPOSITION_SCHEMA_V3 || !Array.isArray(composition.bolumler)) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'kompozisyon');
+  const bySection = new Map();
+  for (const section of composition.bolumler) {
+    const free = (section.bloklar ?? []).filter((block) => block.icerik === 'bilesen');
+    if (!free.length) continue;
+    if (!written.has(section.kimlik)) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'bilesen_bolumu');
+    bySection.set(section.kimlik, free);
+  }
+  return bySection;
+}
+
+function componentTableColumns(columns) {
+  const measureWidth = 1500;
+  const measures = columns.filter((column) => column.tur === 'olcu').length;
+  const texts = columns.length - measures;
+  const textWidth = texts ? Math.floor((9026 - measures * measureWidth) / texts) : 0;
+  const widths = columns.map((column) => (column.tur === 'olcu' ? (texts ? measureWidth : Math.floor(9026 / columns.length)) : textWidth));
+  widths[widths.length - 1] += 9026 - widths.reduce((sum, width) => sum + width, 0);
+  return columns.map((column, index) => ({ baslik: column.baslik, genislik: widths[index], hiza: column.tur === 'olcu' ? 'orta' : null }));
+}
+
+function componentCardsXml(templateTable, cards, style) {
+  const { cardCells, spacer, tblPr } = cardTemplateLayout(templateTable);
+  const colours = ['ana_lacivert', 'camgobegi', 'vurgu_turuncu', 'ana_lacivert', 'camgobegi', 'vurgu_turuncu'];
+  const cells = cards.map((card, index) => {
+    const colour = paletteHex(style, colours[index]);
+    const coloured = replaceRun(cardCells[0], 'G1_DEGER', (run) => withRunColour(run, colour));
+    return fillTokens(coloured, {
+      G1_DEGER: formatReportMeasure(card.olcu),
+      G1_ETIKET: card.etiket,
+      G1_ACIKLAMA: reportMeasureNote(card.olcu)
+    }).replace(/(<w:top w:val="single" w:sz="18" w:space="0" w:color=")[0-9A-F]{6}("\/>)/u, `$1${colour}$2`);
+  });
+  const gap = 120;
+  const width = Math.floor((9026 - gap * (cells.length - 1)) / cells.length);
+  const last = 9026 - gap * (cells.length - 1) - width * (cells.length - 1);
+  const resized = cells.map((cell, index) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u, `<w:tcW w:w="${index === cells.length - 1 ? last : width}" w:type="dxa"/>`));
+  const grid = resized.map((_cell, index) => `<w:gridCol w:w="${index === cells.length - 1 ? last : width}"/>`).join(`<w:gridCol w:w="${gap}"/>`);
+  const trPr = /<w:trPr>[\s\S]*?<\/w:trPr>/u.exec(templateTable)?.[0] ?? '<w:trPr><w:cantSplit/></w:trPr>';
+  return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid><w:tr>${trPr}${resized.join(spacer)}</w:tr></w:tbl>`;
+}
+
+function componentChartXml(chart, style) {
+  const text = (size, colour, bold = false) => `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="${bold ? 1 : 0}">`
+    + `<a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:latin typeface="+mn-lt"/><a:cs typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="tr-TR"/></a:p></c:txPr>`;
+  const neutral = paletteHex(style, 'metin');
+  const rule = paletteHex(style, 'lacivert_20');
+  const labels = chart.seriler[0].noktalar.map((point) => point.etiket);
+  const count = labels.length;
+  const format = chart.birim === 'yuzde' ? '"%"0.##' : '#,##0';
+  const line = chart.cizim === 'cizgi';
+  const cats = labels.map((label, index) => `<c:pt idx="${index}"><c:v>${xmlText(label)}</c:v></c:pt>`).join('');
+  const series = chart.seriler.map((entry, seriesIndex) => {
+    const column = String.fromCharCode(66 + seriesIndex);
+    const colour = paletteHex(style, COMPONENT_SERIES_COLOURS[seriesIndex]);
+    const vals = entry.noktalar.map((point, index) => (point.olcu.tur === 'deger' ? `<c:pt idx="${index}"><c:v>${point.olcu.deger}</c:v></c:pt>` : '')).join('');
+    const shape = line
+      ? `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill></c:spPr></c:marker>`
+      : `<c:spPr><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>`;
+    return `<c:ser><c:idx val="${seriesIndex}"/><c:order val="${seriesIndex}"/>`
+      + `<c:tx><c:strRef><c:f>Veri!$${column}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlText(entry.ad)}</c:v></c:pt></c:strCache></c:strRef></c:tx>${shape}`
+      + `<c:dLbls><c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text(850, neutral, true)}<c:dLblPos val="${line ? 't' : 'outEnd'}"/>`
+      + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>'
+      + `<c:cat><c:strRef><c:f>Veri!$A$2:$A$${count + 1}</c:f><c:strCache><c:ptCount val="${count}"/>${cats}</c:strCache></c:strRef></c:cat>`
+      + `<c:val><c:numRef><c:f>Veri!$${column}$2:$${column}$${count + 1}</c:f><c:numCache><c:formatCode>${xmlText(format)}</c:formatCode><c:ptCount val="${count}"/>${vals}</c:numCache></c:numRef></c:val>`
+      + (line ? '<c:smooth val="0"/>' : '') + '</c:ser>';
+  }).join('');
+  const plot = line
+    ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/><c:axId val="2001"/><c:axId val="2002"/></c:lineChart>`
+    : `<c:barChart><c:barDir val="${chart.cizim === 'yatay_cubuk' ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${series}<c:gapWidth val="70"/><c:axId val="2001"/><c:axId val="2002"/></c:barChart>`;
+  const horizontal = chart.cizim === 'yatay_cubuk';
+  const legend = chart.seriler.length > 1 ? `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${text(850, neutral)}</c:legend>` : '';
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    + '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    + '<c:date1904 val="0"/><c:lang val="tr-TR"/><c:roundedCorners val="0"/>'
+    + `<c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>${plot}`
+    + `<c:catAx><c:axId val="2001"/><c:scaling><c:orientation val="${horizontal ? 'maxMin' : 'minMax'}"/></c:scaling><c:delete val="0"/><c:axPos val="${horizontal ? 'l' : 'b'}"/>`
+    + '<c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+    + `<c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="${rule}"/></a:solidFill></a:ln></c:spPr>${text(850, neutral)}`
+    + '<c:crossAx val="2002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
+    + `<c:valAx><c:axId val="2002"/><c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling><c:delete val="1"/><c:axPos val="${horizontal ? 't' : 'l'}"/>`
+    + `<c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>`
+    + '<c:crossAx val="2001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>'
+    + `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>`
+    + '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+    + `${text(850, neutral)}<c:externalData r:id="rIdVeri"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+}
+
+function componentChartWorkbook(chart) {
+  const cell = (ref, value) => (typeof value === 'number'
+    ? `<c r="${ref}"><v>${value}</v></c>`
+    : value === null ? '' : `<c r="${ref}" t="inlineStr"><is><t>${xmlText(value)}</t></is></c>`);
+  const columns = chart.seriler.map((_entry, index) => String.fromCharCode(66 + index));
+  const header = [['A', ''], ...chart.seriler.map((entry, index) => [columns[index], entry.ad])];
+  const body = chart.seriler[0].noktalar.map((point, row) => [['A', point.etiket],
+    ...chart.seriler.map((entry, index) => [columns[index], entry.noktalar[row].olcu.tur === 'deger' ? entry.noktalar[row].olcu.deger : null])]);
+  const rows = [header, ...body].map((row, index) => `<row r="${index + 1}">${row.map(([column, value]) => cell(`${column}${index + 1}`, value)).join('')}</row>`).join('');
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  return writeOoxmlPackage([
+    ['[Content_Types].xml', Buffer.from(`${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
+      + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+      + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')],
+    ['_rels/.rels', Buffer.from(relationshipsXml([{ id: 'rId1', type: `${NS_R}/officeDocument`, target: 'xl/workbook.xml' }]))],
+    ['xl/workbook.xml', Buffer.from(`${head}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${NS_R}">`
+      + '<sheets><sheet name="Veri" sheetId="1" r:id="rId1"/></sheets></workbook>')],
+    ['xl/_rels/workbook.xml.rels', Buffer.from(relationshipsXml([{ id: 'rId1', type: `${NS_R}/worksheet`, target: 'worksheets/sheet1.xml' }]))],
+    ['xl/worksheets/sheet1.xml', Buffer.from(`${head}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`)]
+  ]);
+}
+
+export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true, sourcePackage = null, kompozisyon = null }) {
   requireStyle(style);
   if (!Buffer.isBuffer(template)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon');
   const contract = validateEvidencePackageContract(evidencePackage);
@@ -2180,6 +2304,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const verifiedSources = requireSourcePackage(sourcePackage);
   if (!reportDraftMatchesSources(draft, verifiedSources)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kaynak_bagi');
   const options = requireOptions(secenekler, style, plan, verifiedSources, written.keys());
+  // 4I-E3B/C: onaylı v3 kompozisyonunun serbest bileşenleri; yoksa belge bugünkü üretimle aynıdır.
+  const componentSections = requireComponentComposition(kompozisyon, written);
   if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
   const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
   const facts = buildFacts(pkg, projectLabels);
@@ -2239,6 +2365,78 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   let coverApplied = false;
   const renderedSections = [];
   const out = [];
+  const blockNamed = (name) => grouped.flatMap((group) => group.blocks).find((block) => placeholdersOf(block)[0] === name);
+  const withoutBookmarks = (xml) => {
+    let result = xml;
+    for (const { start, end } of templateBookmarkPositions(xml, documentNamespaces).reverse()) result = result.slice(0, start) + result.slice(end);
+    return result;
+  };
+  let renderedComponents = 0;
+  const partialRefs = reportPartialMeasureRefs(pkg.kanitlar);
+  const componentNote = (component) => `<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(reportComponentSourceNote(component, partialRefs))}</w:p>`;
+  const componentXml = (component) => {
+    const data = component.veri;
+    renderedComponents += 1;
+    try {
+      switch (component.tur) {
+        case 'alt_baslik':
+          return `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.alt_baslik}"/><w:keepNext/><w:widowControl/></w:pPr>${textRun(data.metin)}</w:p>`;
+        case 'madde_listesi':
+          return data.ogeler.map((item) => `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.madde}"/><w:widowControl/></w:pPr>${textRun(item.metin)}</w:p>`).join('');
+        case 'numarali_liste': {
+          const numId = numbering.allocate();
+          return data.ogeler.map((item) => `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.numara}"/><w:widowControl/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>${textRun(item.metin)}</w:p>`).join('');
+        }
+        case 'vurgu_kutusu':
+          return `<w:p><w:pPr><w:pStyle w:val="BilginVurguNotu"/><w:keepLines/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="${paletteHex(style, HIGHLIGHT_COLOURS[data.nitelik])}"/></w:rPr><w:t xml:space="preserve">${xmlText(REPORT_HIGHLIGHT_LABELS[data.nitelik])}:</w:t></w:r>${textRun(' ' + data.metin)}</w:p>`;
+        case 'tablo': {
+          tableNumber += 1;
+          const columns = componentTableColumns(data.sutunlar);
+          const rows = data.satirlar.map((row) => row.hucreler.map((cell) => (cell.tur === 'metin' ? cell.metin : formatReportMeasure(cell))));
+          const table = genericTable(columns, rows, tablePr.replace(/w:lastRow="1"/u, 'w:lastRow="0"'));
+          return caption(tableNumber, data.baslik, true) + table + componentNote(component);
+        }
+        case 'gosterge_karti': {
+          const template = blockNamed('G1_DEGER');
+          if (!template) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
+          return componentCardsXml(template, data.kartlar, style) + componentNote(component);
+        }
+        case 'grafik': {
+          figureNumber += 1;
+          const captionBlock = blockNamed('SEKIL_1_BASLIGI');
+          if (!captionBlock) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sekil_basligi');
+          const [chart, chartRels, workbook] = reservePartNames(partNames, (index) => [
+            `word/charts/chart-bilesen${index}.xml`, `word/charts/_rels/chart-bilesen${index}.xml.rels`, `word/embeddings/bilesen-verisi${index}.xlsx`
+          ]);
+          const relId = addRelationship(outputRels, 'rIdBilesenGrafik', REL_CHART, chart.slice('word/'.length));
+          extraParts.push([chart, Buffer.from(componentChartXml(data, style))],
+            [chartRels, Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: workbook.replace('word/', '../') }]))],
+            [workbook, componentChartWorkbook(data)]);
+          ensureContentType(types.overrides, `/${chart}`, CHART_CONTENT_TYPE);
+          ensureContentType(types.overrides, `/${workbook}`, WORKBOOK_CONTENT_TYPE);
+          const points = data.seriler[0].noktalar.length;
+          const height = data.cizim === 'yatay_cubuk'
+            ? Math.min(4320000, Math.max(CHART_HEIGHT_EMU, 600000 + points * Math.max(1, data.seriler.length) * 230000))
+            : 2520000;
+          const run = '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
+            + `<wp:extent cx="${TEXT_WIDTH_EMU}" cy="${height}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
+            + `<wp:docPr id="${drawingId(100)}" name="Şekil ${figureNumber}" descr="${xmlText(reportChartDescription(data))}"/><wp:cNvGraphicFramePr/>`
+            + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+            + `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${relId}"/>`
+            + '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+          return `<w:p><w:pPr><w:pStyle w:val="BilginSekilAlani"/><w:keepNext/></w:pPr>${run}</w:p>`
+            + fill(numberCaption(withoutBookmarks(captionBlock), 'Şekil', figureNumber), 'SEKIL_1_BASLIGI', data.baslik) + componentNote(component);
+        }
+        default:
+          return fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'bilesen_turu');
+      }
+    } catch (error) {
+      if (error?.code === REPORT_DOCX_ERROR_CODES.TEMPLATE || error?.code === REPORT_DOCX_ERROR_CODES.STYLE) throw error;
+      // Onaylı bileşen belgeye yazılamıyorsa eksik belge üretilmez.
+      if (error?.code === REPORT_DOCX_ERROR_CODES.COMPONENT) throw error;
+      return fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'bilesen');
+    }
+  };
   const caption = (number, text, copy = false) => {
     let prototype = tableCaption;
     if (copy) {
@@ -2315,12 +2513,14 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         // Yöneticinin düzenlediği bölüm (4I-D) kendi kapalı blok biçimiyle; düzenlenmemiş bölüm 4I-C davranışıyla yazılır.
         if (section.paragraflar.some((paragraph) => paragraph.bicim)) {
           out.push(richNarrativeParagraphs(section.paragraflar, () => numbering.allocate()));
-          continue;
+        } else {
+          const texts = section.paragraflar.map((paragraph) => paragraph.metin);
+          // Öncelikler tek paragraf olduğunda madde imi kullanılmaz; birden çok paragraf şablondaki liste biçimini alır.
+          const pPr = name === 'ONCELIKLER' && texts.length < 2 ? '<w:pPr><w:pStyle w:val="BilginGovde"/></w:pPr>' : null;
+          out.push(narrativeParagraphs(block, texts, pPr, plan.yapi ? documentNamespaces : null));
         }
-        const texts = section.paragraflar.map((paragraph) => paragraph.metin);
-        // Öncelikler tek paragraf olduğunda madde imi kullanılmaz; birden çok paragraf şablondaki liste biçimini alır.
-        const pPr = name === 'ONCELIKLER' && texts.length < 2 ? '<w:pPr><w:pStyle w:val="BilginGovde"/></w:pPr>' : null;
-        out.push(narrativeParagraphs(block, texts, pPr, plan.yapi ? documentNamespaces : null));
+        // 4I-E3B/C: kompozisyon sırası anlatı, serbest bileşenler, sunucu blokları ve öne çıkan tespittir.
+        for (const component of componentSections.get(sectionId) ?? []) out.push(componentXml(component));
         continue;
       }
       switch (name) {
@@ -2437,6 +2637,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     }
   }
   if (!coverApplied) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
+  // Onaylı kompozisyonun her serbest bileşeni belgeye bir kez yazılmış olmalıdır; eksik belge indirilmez.
+  if (renderedComponents !== [...componentSections.values()].reduce((sum, list) => sum + list.length, 0)) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'eksik_bilesen');
   let finalDocument = documentXml.slice(0, bodyStart) + out.join('') + documentXml.slice(bodyEnd);
   if (plan.yapi) validateBookmarkOrder(templateBookmarkPositions(finalDocument).map(({ value }) => value));
   if (plan.yapi) finalDocument = markContentsForRefresh(finalDocument);
@@ -2485,6 +2687,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       ['BilginEkKaynakBelgeleri', `docx=${options.ekKaynaklar.docx};pdf=${options.ekKaynaklar.pdf};xlsx=${options.ekKaynaklar.xlsx}`],
       ['BilginEkKaynakEkBilgi', options.ekKaynaklar.ekBilgi ? 'var' : 'yok']
     ] : []),
+    // 4I-E3B/C: bileşenli kompozisyon sürümü ve bileşen sayısı yalnızca v3 belgede yazılır (içeriksiz).
+    ...(kompozisyon ? [['BilginKompozisyonSurumu', REPORT_COMPOSITION_SCHEMA_V3], ['BilginBilesenSayisi', String(renderedComponents)]] : []),
     // 4I-E2: rapor yapısı özelliği yalnızca yapı seçildiğinde yazılır (içeriksiz; başlık metni ve kaynak adı yok).
     ...(options.yapi ? [[
       'BilginRaporYapisi',

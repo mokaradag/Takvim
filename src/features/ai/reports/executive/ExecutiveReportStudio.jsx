@@ -25,7 +25,9 @@ import {
   findStudioScrollContainer,
   formatRemaining,
   preflightStudioConfig,
+  reconcileStudioComponents,
   sameStudioConfig,
+  setStudioComponents,
   stageAvailability,
   STUDIO_STAGES,
   studioErrorTitle,
@@ -285,7 +287,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const [resumePending, setResumePending] = useState(true);
   const resumePendingRef = useRef(true);
   const [{ config, session: placementSession }, setConfiguration] = useState(() => {
-    const defaults = defaultStudioConfig();
+    // 4I-E3B/C: yeni raporlarda akıllı bileşen önerisi açık başlar; yönetici Sunum kartından kapatabilir.
+    const defaults = setStudioComponents(defaultStudioConfig(), true);
     const pending = rememberedPlacement?.owner === owner ? rememberedPlacement : null;
     const restored = pending ? applyConfigChanges(defaults, pending.changes) : defaults;
     return { session: pending?.session ?? null, config: pending
@@ -1345,7 +1348,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       }
       if (!hasIssueDecision(draftRef.current, issueId, keep)) return false;
       setNotice((previous) => previous?.operation === 'review' ? null : previous);
-      announce(keep ? 'İşaretli ifade incelendi ve korundu.' : 'İfadenin koruma kararı geri alındı.');
+      const component = draftRef.current?.sorunluIddialar?.find((issue) => issue.kimlik === issueId)?.tur === 'bilesen';
+      announce(component
+        ? (keep ? 'Bileşenin rapor dışında bırakılması onaylandı.' : 'Bileşen kararı geri alındı.')
+        : (keep ? 'İşaretli ifade incelendi ve korundu.' : 'İfadenin koruma kararı geri alındı.'));
       return true;
     }).finally(() => pending.delete(key));
   }, [announce, flushSave, handleFailure, installDraft, isCurrent, queueReview]);
@@ -1495,8 +1501,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     else if (invalidFromFailure(result)) handleFailure(result);
   }, [handleFailure, isCurrent, updateRefinementQuota]);
 
-  const changeConfig = useCallback(async (next, presetId = null, requestedFields = []) => {
+  const changeConfig = useCallback(async (requested, presetId = null, requestedFields = []) => {
     if (discardRef.current || consentWithdrawals.has(owner)) return;
+    // 4I-E3B/C: kaldırılan/kapatılan bölümün ya da artık uygun olmayan türün bileşen tercihi düşer (devredilmez).
+    let next = reconcileStudioComponents(requested);
     const scopeChanged = !samePlacementScope(config.istek.kapsam, next.istek.kapsam);
     const current = draftRef.current;
     const selectedSession = sourcesRef.current.oturum;

@@ -22,7 +22,8 @@ import {
   REPORT_PROSE_STYLES,
   validateReportEditorial
 } from './reportEditorial.js';
-import { ReportStructureError, validateReportStructure } from './reportStructure.js';
+import { ReportSectionPresentationError, validateSectionPresentation } from './reportSectionPresentation.js';
+import { ReportStructureError, resolveReportStructure, validateReportStructure } from './reportStructure.js';
 
 /**
  * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu yapılandırma sözleşmesi (`4i-studyo-1`, saf).
@@ -179,7 +180,7 @@ export function validateStudioConfig(input, { now = undefined, today = null, str
 
   const sunumRaw = input.sunum ?? {};
   if (!isPlainObject(sunumRaw)) throw new StudioConfigError('STUDIO_INVALID', 'Sunum tercihleri bir nesne olmalıdır.', ['$.sunum:object_required']);
-  rejectUnknown(sunumRaw, ['gorseller', 'ekler', 'kapak'], '$.sunum');
+  rejectUnknown(sunumRaw, ['gorseller', 'ekler', 'kapak', 'bilesenler'], '$.sunum');
   const gorseller = enumValue(sunumRaw.gorseller, STUDIO_VISUAL_PREFERENCES, 'temel', '$.sunum.gorseller');
   const kapak = enumValue(sunumRaw.kapak, STUDIO_COVER_VARIANTS, 'koyu', '$.sunum.kapak');
   if (sunumRaw.ekler !== undefined && typeof sunumRaw.ekler !== 'boolean') {
@@ -202,12 +203,30 @@ export function validateStudioConfig(input, { now = undefined, today = null, str
     throw new StudioConfigError(`STUDIO_${error.code}`, error.message, [`${error.path}:invalid`]);
   }
 
+  // 4I-E3B/C: `sunum.bilesenler` yalnızca verildiğinde bileşenli kompozisyonu (`4i-kompozisyon-3`) açar; yokluğu
+  // bugünkü üretimi bayt düzeyinde korur. `bolumler` bölüm sunum tercihleridir (`bolum-sunumu-1`; boş = varsayılan).
+  let components = null;
+  if (sunumRaw.bilesenler !== undefined) {
+    const raw = sunumRaw.bilesenler;
+    if (!isPlainObject(raw)) throw new StudioConfigError('STUDIO_INVALID', 'Bileşen tercihleri bir nesne olmalıdır.', ['$.sunum.bilesenler:object_required']);
+    rejectUnknown(raw, ['bolumler'], '$.sunum.bilesenler');
+    let preferences;
+    try {
+      const resolved = resolveReportStructure(yapi, { scopeType: istek.kapsam?.tur ?? null, closedSections: closed });
+      preferences = validateSectionPresentation(raw.bolumler ?? [], { structure: { kip: yapi?.kip ?? 'akilli', bolumler: resolved.bolumler }, gorseller });
+    } catch (error) {
+      if (!(error instanceof ReportSectionPresentationError)) throw error;
+      throw new StudioConfigError('STUDIO_PRESENTATION_INVALID', error.message, [`$.sunum.bilesenler.bolumler${String(error.path ?? '$').slice(1)}:invalid`]);
+    }
+    components = Object.freeze({ bolumler: preferences ?? Object.freeze([]) });
+  }
+
   return Object.freeze({
     sema: STUDIO_CONFIG_SCHEMA,
     istekGirdisi: Object.freeze(istekGirdisi),
     istek,
     yazim: Object.freeze({ kapali_bolumler: Object.freeze([...closed]), editoryal: editorial.value, model }),
-    sunum: Object.freeze({ gorseller, kapak, ekler: sunumRaw.ekler !== false }),
+    sunum: Object.freeze({ gorseller, kapak, ekler: sunumRaw.ekler !== false, ...(components ? { bilesenler: components } : {}) }),
     kunye: Object.freeze({ ...(title.value ? { baslik: title.value } : {}), ...(subtitle.value ? { alt_baslik: subtitle.value } : {}) }),
     yapi
   });

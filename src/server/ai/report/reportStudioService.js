@@ -2,6 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
+import { buildReportCompositionV3, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText, reportComponentPresentation } from '../../../domain/ai/report/reportComponentComposition.js';
 import { buildReportComposition } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
 import { canonicalJson } from '../../../domain/ai/report/reportProvenance.js';
@@ -707,6 +708,10 @@ function openClaimIssues(entry) {
 function claimIssueView(entry, states) {
   const originalById = new Map(entry.ozgunBelge.bolumler.map((section) => [section.kimlik, section]));
   return entry.sorunlar.map((issue, index) => {
+    // 4I-E3B/C: bileşen sorunu aynı karar sözleşmesini kullanır; kayıt ham model yükü, metin ya da gönderge taşımaz.
+    if (issue.tur === 'bilesen') {
+      return { ...states[index], tur: 'bilesen', bolum: issue.bolum, bilesen: issue.bilesen, bilesenTuru: issue.bilesenTuru, kod: issue.kod, metin: reportComponentIssueText(issue) };
+    }
     const block = Number.isSafeInteger(issue.paragraf) ? originalById.get(issue.bolum)?.bloklar[issue.paragraf - 1] : null;
     return {
       ...states[index],
@@ -721,8 +726,13 @@ function claimIssueView(entry, states) {
 }
 
 /** Yazarın işaretli iddia kayıtlarını taslağa kararlı kimliklerle (S1, S2, …) bağlar; içerik günlüğe yazılmaz. */
-function storedClaimIssues(issues) {
-  return Object.freeze((issues ?? []).map((issue, index) => Object.freeze({
+function storedClaimIssues(issues, componentIssues = []) {
+  const claims = issues ?? [];
+  // Bileşen sorunları iddia kayıtlarından sonra aynı kimlik dizisini (S…) sürdürür.
+  const components = (componentIssues ?? []).map((issue, index) => Object.freeze({
+    kimlik: `S${claims.length + index + 1}`, tur: 'bilesen', bolum: issue.bolum, bilesen: issue.bilesen, bilesenTuru: issue.bilesenTuru, kod: issue.kod
+  }));
+  return Object.freeze([...claims.map((issue, index) => Object.freeze({
     kimlik: `S${index + 1}`,
     sira: issue.sira,
     kod: issue.kod,
@@ -732,7 +742,7 @@ function storedClaimIssues(issues) {
     paragraf: issue.paragraf,
     alinti: issue.alinti,
     kanitAdaylari: issue.kanitAdaylari
-  })));
+  })), ...components]);
 }
 
 function compositionDigest(composition) {
@@ -775,7 +785,7 @@ function studioComposition(entry, style, presentation) {
     if (error instanceof StudioEditError && error.code === 'STUDIO_EDIT_SOURCE_BINDING') throw draftInvalidationError('kaynak');
     throw error;
   }
-  return buildReportComposition({
+  const base = buildReportComposition({
     draftId: entry.id,
     style,
     plan: entry.plan,
@@ -793,6 +803,13 @@ function studioComposition(entry, style, presentation) {
       ...entry.evidencePackage.turetilmis.map(({ id }) => id),
       ...reportSourceRefs(sourcePackage)
     ])
+  });
+  if (!entry.plan.bilesenler) return base;
+  // 4I-E3B/C: modelin geçerli bileşenleri (taslakta ayıklanmış, sunucu değerleriyle) anlatıdan sonra yerleşir.
+  const components = new Map(entry.draft.bolumler.map((section) => [section.kimlik, section.bilesenler ?? []]));
+  return buildReportCompositionV3(base, components, {
+    knownRefs: new Set([...entry.evidencePackage.kanitlar.map(({ id }) => id), ...entry.evidencePackage.turetilmis.map(({ id }) => id), ...reportSourceRefs(sourcePackage)]),
+    sourcePackage, style, presentation: reportComponentPresentation(entry.plan.bilesenler)
   });
 }
 
@@ -1102,7 +1119,8 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   const hasStructure = input?.yapi != null;
   let studio;
   try {
-    studio = validateStudioConfig(hasStructure ? { ...input, yapi: null } : input, { now: cutoff });
+    // Yapılı yapılandırmanın ilk denetiminde bölüm sunum tercihleri yapı çözülene kadar ertelenir.
+    studio = validateStudioConfig(hasStructure ? { ...input, yapi: null, ...(isPlainObject(input.sunum?.bilesenler) ? { sunum: { ...input.sunum, bilesenler: {} } } : {}) } : input, { now: cutoff });
   } catch (error) {
     throw mapGenerationError(error);
   }
@@ -1190,6 +1208,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       editoryal: studio.yazim.editoryal,
       ...(sources ? { sourcePackage: sources.paket } : {}),
       ...(studio.yapi ? { yapi: studio.yapi } : {}),
+      ...(studio.sunum.bilesenler ? { bilesenler: { gorseller: studio.sunum.gorseller, bolumler: studio.sunum.bilesenler.bolumler } } : {}),
       // İddia ekindeki tek tek kayıt hataları taslağı düşürmez; işaretlenir ve onaydan önce yönetici kararı gerektirir.
       flagClaimIssues: true,
       signal,
@@ -1237,7 +1256,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       surum: 1,
       incelemeSurumu: 1,
       inceleme: new Map(),
-      sorunlar: storedClaimIssues(written.sorunluIddialar),
+      sorunlar: storedClaimIssues(written.sorunluIddialar, written.bilesenSorunlari),
       sorunKararlari: new Map(),
       onay: null,
       duzeltmeSayisi: 0,
@@ -1602,7 +1621,7 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   requireVersion(candidate, body);
   requireReviewVersion(candidate, body);
   // Stil varlıkları son doğrulamadan önce yüklenir: doğrulama ile onay arasında başka iş çalışmaz.
-  const [assets, logos] = await Promise.all([requireStudioAssets(deps), candidate.plan.yapi ? deps.loadLogos() : null]);
+  const [assets, logos] = await Promise.all([requireStudioAssets(deps), candidate.plan.yapi || candidate.plan.bilesenler ? deps.loadLogos() : null]);
   const current = lookup(draftId, sicil, deps);
   requireVersion(current, body);
   requireReviewVersion(current, body);
@@ -1626,7 +1645,8 @@ export async function approveStudioDraft({ draftId, body, signal = null, deps: o
   const composition = studioComposition(entry, assets.style, presentation);
   const alreadyApproved = approvalValid(entry, composition);
   const approvalTime = alreadyApproved ? entry.onay.an : formatIstanbulTimestamp(deps.now());
-  if (entry.plan.yapi) renderStudioWordDocument(entry, assets, approvalTime, logos);
+  // Yapılı ve bileşenli raporda Word belgesi onaydan önce kurulur: onaylanan içerik belgeye eksiksiz yazılamıyorsa onay verilmez.
+  if (entry.plan.yapi || entry.plan.bilesenler) renderStudioWordDocument(entry, assets, approvalTime, logos, composition);
   const committedAt = deps.now().getTime();
   signal?.throwIfAborted();
   lookup(draftId, sicil, deps, committedAt);
@@ -1642,7 +1662,7 @@ function safeFileName(entry) {
   return `Yonetici_Raporu_${period}.docx`;
 }
 
-function studioWordInput(entry, assets, approvalTime, logos) {
+function studioWordInput(entry, assets, approvalTime, logos, composition = null) {
   const { draft, editedSections } = applyStudioDocument({
     originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage,
     sourcePackage: entry.kaynak?.paket ?? null
@@ -1658,6 +1678,7 @@ function studioWordInput(entry, assets, approvalTime, logos) {
     headerLogoEnabled: assets.supportsHeaderLogo !== false,
     plan: entry.plan,
     draft,
+    ...(composition?.sema === REPORT_COMPOSITION_SCHEMA_V3 ? { kompozisyon: composition } : {}),
     kunye: {
       ...(entry.kunye.baslik ? { baslik: entry.kunye.baslik } : {}),
       ...(entry.kunye.alt_baslik ? { altBaslik: entry.kunye.alt_baslik } : {}),
@@ -1677,10 +1698,13 @@ function studioWordInput(entry, assets, approvalTime, logos) {
   };
 }
 
-function renderStudioWordDocument(entry, assets, approvalTime, logos) {
+function renderStudioWordDocument(entry, assets, approvalTime, logos, composition = null) {
   try {
-    return renderExecutiveReportDocx(studioWordInput(entry, assets, approvalTime, logos));
+    return renderExecutiveReportDocx(studioWordInput(entry, assets, approvalTime, logos, composition));
   } catch (error) {
+    if (error.code === REPORT_DOCX_ERROR_CODES.COMPONENT) {
+      throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Onaylanan rapor bileşenlerinden biri Word belgesine yazılamadı. Taslak korunuyor; sistem yöneticinize başvurun.');
+    }
     if (error.code === REPORT_DOCX_ERROR_CODES.TOO_LARGE) {
       throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Word belgesi güvenli çıktı sınırlarını aşıyor. Rapor kapsamını veya sunum seçeneklerini gözden geçirin.');
     }
@@ -1708,10 +1732,11 @@ export async function exportStudioDraft({ draftId, body, signal = null, deps: ov
   const entry = requireValid(current, await revalidateEntry(current, deps, signal), deps, signal);
   requireVersion(entry, body);
   requireReviewVersion(entry, review);
-  if (!approvalValid(entry, studioComposition(entry, assets.style, entryPresentation(entry, assets.style)))) {
+  const composition = studioComposition(entry, assets.style, entryPresentation(entry, assets.style));
+  if (!approvalValid(entry, composition)) {
     throw new StudioError('STUDIO_NOT_APPROVED', 'Belge yalnızca güncel sürüm onaylandıktan sonra indirilebilir.');
   }
-  const { buffer, ozet } = renderStudioWordDocument(entry, assets, entry.onay.an, logos);
+  const { buffer, ozet } = renderStudioWordDocument(entry, assets, entry.onay.an, logos, composition);
   return { buffer, dosyaAdi: safeFileName(entry), ozet };
 }
 
