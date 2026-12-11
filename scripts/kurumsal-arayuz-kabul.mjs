@@ -288,6 +288,7 @@ const KUMELER = {
     const uzunKapak = 'Dijital Dönüşüm Programı Saha Kurulumu, Veri Platformu Geçişi ve Siber Güvenlik Uyumu Haftalık Yönetici Durum Raporu';
     for (const [ad, gorunum, tema, bilesenAyari, ek] of [
       ['masaustu-1920', [1920, 1080], 'light', { gorsel: 'ayrintili', tumBilesenler: true }],
+      ['haftalik-ekip-ozellestirilmis', [1366, 900], 'light', { gorsel: 'ayrintili', haftalik: true }, { saat: '2026-11-09T05:30:00Z' }],
       ['dizustu-1366-koyu', [1366, 768], 'dark', { gorsel: 'temel', kapak: 'acik', kapakBasligi: uzunKapak }, { vurgu: 'mor' }],
       ['tablet-1024', [1024, 768], 'light', { gorsel: 'temel' }, { vurgu: 'petrol' }],
       ['tablet-768-koyu', [768, 1024], 'dark', { gorsel: 'ayrintili' }],
@@ -295,6 +296,7 @@ const KUMELER = {
       ['mobil-360-koyu', [360, 640], 'dark', { gorsel: 'temel' }, { vurgu: 'kehribar' }],
       ['mobil-320', [320, 640], 'light', { gorsel: 'ayrintili' }],
       ['anlati-odakli', [1366, 768], 'light', { gorsel: 'duzyazi_agirlikli' }],
+      ['bilesenler-kapali', [1366, 768], 'light', { eski: true }],
       ['buyuk-yazi', [1440, 900], 'light', { gorsel: 'ayrintili' }, { tweaks: { fontScale: 1.25 } }],
       ['yakinlastirma-200', [960, 540], 'dark', { gorsel: 'ayrintili' }, { deviceScaleFactor: 2 }],
       ['klavye-hareket-azaltma', [1366, 768], 'light', { gorsel: 'ayrintili', klavye: true }, { tweaks: { reduceMotion: true }, vurgu: 'gul' }]

@@ -55,8 +55,8 @@
 
 Her senaryo gerçek üretim sunucusunda sentetik veriyle Akıllı rapor bileşenlerini açar, taslak üretir, taşma ve
 kesilme denetler, Stüdyo şekil ve tablo numaralarının ardışıklığını, grafiklerin `role="img"` ve açıklama
-etiketlerini doğrular, bileşen sorunlarını klavyeyle "Bileşensiz devam et" kararıyla kapatır, inceler, onaylar ve
-Word indirir. Word'deki numaralar Stüdyo'dakilerle, `BilginBilesenSayisi` Stüdyo'daki bileşen sayısıyla eşittir;
+etiketlerini doğrular, bileşen karar düğmesine programla odaklanır ve Enter ile "Bileşensiz devam et" kararını
+verir. Üretim, bölüm incelemesi, onay ve Word indirme adımlarında tıklama kullanılır. Word'deki numaralar Stüdyo'dakilerle, `BilginBilesenSayisi` Stüdyo'daki bileşen sayısıyla eşittir;
 belgede işaret izi yoktur.
 
 | Senaryo | Görünüm |
@@ -68,7 +68,7 @@ belgede işaret izi yoktur.
 | anlatı-odaklı | Anlatı ağırlıklı sunum; veri bileşeni yok |
 | büyük-yazı | %125 metin |
 | yakınlaştırma-200 | %200 yakınlaştırma (aygıt ölçeği 2) |
-| klavye-hareket-azaltma | Yalnız klavye, hareket azaltma, gül vurgu |
+| klavye-hareket-azaltma | Bileşen kararında Enter, hareket azaltma, gül vurgu |
 
 İncelenen ekran görüntüleri: 1920 çalışma alanı, veri kartları, sütun ve yatay çubuk grafikleri, tablo, 320 px mobil,
 koyu tema sorun kartı ve bileşen paftası. İnceleme sırasında bulunan iki görsel kusur (yatay çubuk izinin açık

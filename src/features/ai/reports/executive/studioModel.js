@@ -451,16 +451,20 @@ export function studioComponentSections(config) {
   });
 }
 
-/** Bölümde bir türü açar/kapatır. Bütün uygun türler seçiliyse tercih kaldırılır; anlatı (paragraf) her zaman izinlidir. */
+/** Bölümde bir türü açar/kapatır. Diğer türlerin açık tercihleri ve tekrar sınırları korunur. */
 export function toggleStudioComponent(config, sectionId, type) {
   const choices = studioComponentChoices(config);
   const section = studioComponentSections(config).find((entry) => entry.kimlik === sectionId);
   if (!section || !choices.includes(type) || !studioComponentsEnabled(config)) return config;
   const selected = new Set(section.secili);
   if (selected.has(type)) selected.delete(type); else selected.add(type);
-  const others = config.sunum.bilesenler.bolumler.filter((entry) => entry.bolum !== sectionId);
-  const full = choices.every((choice) => selected.has(choice));
-  const entry = full ? [] : [{ bolum: sectionId, bicimler: ['paragraf', ...choices.filter((choice) => selected.has(choice))].map((tur) => ({ tur, en_cok: REPORT_COMPONENT_MAX_PER_SECTION[tur] })) }];
+  const preferences = config.sunum.bilesenler.bolumler;
+  const previous = preferences.find((entry) => entry.bolum === sectionId)?.bicimler;
+  const limits = new Map(Array.isArray(previous) ? previous.map(({ tur, en_cok }) => [tur, en_cok]) : []);
+  const others = preferences.filter((entry) => entry.bolum !== sectionId);
+  const bicimler = ['paragraf', ...choices.filter((choice) => selected.has(choice))]
+    .map((tur) => ({ tur, en_cok: limits.get(tur) ?? REPORT_COMPONENT_MAX_PER_SECTION[tur] }));
+  const entry = [{ bolum: sectionId, bicimler }];
   const order = studioComponentSections(config).map((item) => item.kimlik);
   const bolumler = [...others, ...entry].sort((left, right) => order.indexOf(left.bolum) - order.indexOf(right.bolum));
   return { ...config, sunum: { ...config.sunum, bilesenler: { bolumler } } };
@@ -478,8 +482,11 @@ export function reconcileStudioComponents(config) {
   if (sections === null) return config;
   const open = new Set(sections.map((section) => section.kimlik));
   const choices = new Set(['paragraf', ...studioComponentChoices(config)]);
-  const next = preferences.filter((entry) => open.has(entry.bolum)).map((entry) => (entry.bicimler === 'tumu' ? entry
-    : { ...entry, bicimler: entry.bicimler.filter((choice) => choices.has(choice.tur)) }));
+  const next = preferences.filter((entry) => open.has(entry.bolum)).map((entry) => {
+    if (entry.bicimler === 'tumu') return entry;
+    const bicimler = entry.bicimler.filter((choice) => choices.has(choice.tur));
+    return { ...entry, bicimler: bicimler.length ? bicimler : [{ tur: 'paragraf', en_cok: REPORT_COMPONENT_MAX_PER_SECTION.paragraf }] };
+  });
   if (JSON.stringify(next) === JSON.stringify(preferences)) return config;
   return { ...config, sunum: { ...config.sunum, bilesenler: { bolumler: next } } };
 }

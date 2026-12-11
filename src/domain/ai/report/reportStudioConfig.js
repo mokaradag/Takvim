@@ -197,7 +197,7 @@ export function validateStudioConfig(input, { now = undefined, today = null, str
 
   let yapi;
   try {
-    yapi = validateReportStructure(input.yapi, { scopeType: istek.kapsam?.tur ?? null, closedSections: closed, ...structureHeadings });
+    yapi = validateReportStructure(input.yapi, { scopeType: istek.kapsam?.tur ?? null, closedSections: closed, ...structureHeadings, preserveCustomMode: sunumRaw.bilesenler !== undefined });
   } catch (error) {
     if (!(error instanceof ReportStructureError)) throw error;
     throw new StudioConfigError(`STUDIO_${error.code}`, error.message, [`${error.path}:invalid`]);

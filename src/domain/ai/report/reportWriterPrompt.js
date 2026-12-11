@@ -30,15 +30,16 @@ export { REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES } 
 export function buildReportWriterClosingMessage(plan, { sources = false } = {}) {
   if (!isPlainObject(plan) || !Array.isArray(plan.bolumler) || !plan.bolumler.length) throw new ReportPromptError('PLAN_INVALID');
   const paragraph = '{"metin":"…","kanitlar":["E…"]}';
-  // 4I-E3B/C: bileşen alanı yalnızca plan bileşen uzantısı taşıdığında iskelete girer; bileşensiz istem değişmez.
-  const components = isPlainObject(plan.bilesenler) ? ',"bilesenler":[{"tur":"…","veri":{}}]' : '';
-  const sections = plan.bolumler.map((section) => (section.one_cikan_tespit
-    ? `{"kimlik":"${section.kimlik}","paragraflar":[${paragraph}]${components},"one_cikan_tespit":{"metin":"…","kanitlar":["E…"]}}`
-    : `{"kimlik":"${section.kimlik}","paragraflar":[${paragraph}]${components}}`));
+  const componentSections = new Set(plan.bilesenler?.bolumler.filter((entry) => entry.izinli.length > 0).map((entry) => entry.bolum));
+  const sections = plan.bolumler.map((section) => {
+    const components = componentSections.has(section.kimlik) ? ',"bilesenler":[{"tur":"…","veri":{}}]' : '';
+    const highlight = section.one_cikan_tespit ? ',"one_cikan_tespit":{"metin":"…","kanitlar":["E…"]}' : '';
+    return `{"kimlik":"${section.kimlik}","paragraflar":[${paragraph}]${components}${highlight}}`;
+  });
   return [
     'Bütün kanıt iletileri verildi. Şimdi bölüm planındaki bölümleri yaz ve yanıt olarak yalnızca aşağıdaki iskelete uyan tek JSON nesnesini döndür.',
     `Bölümler tam olarak şu kimliklerle ve bu sırayla yazılır: ${plan.bolumler.map((section) => section.kimlik).join(', ')}. Her bölümde "paragraflar" dizisine plandaki paragraf aralığı kadar paragraf yazılır; bölüm ve paragraf nesnelerine başka alan eklenmez.`,
-    ...(components ? REPORT_COMPONENT_WRITER_RULES : []),
+    ...(componentSections.size ? REPORT_COMPONENT_WRITER_RULES : []),
     '"one_cikan_tespit" isteğe bağlıdır; yeterli kanıt yoksa bu alanı yazma.',
     '"iddialar" dizisi zorunludur ve boş bırakılmaz; her öğenin "paragraf" değeri o bölümde yazdığın paragraflardan birinin 1\'den başlayan sırası veya (o bölümde yazıldıysa) "one_cikan_tespit"tir.',
     `İSKELET: {"sozlesme":"4i-yazim-1","bolumler":[${sections.join(',')}],"iddialar":[{"bolum":"…","paragraf":1,"alinti":"…","sinif":"nesnel_olgu","kanitlar":["E…"]}]}`,
@@ -57,7 +58,7 @@ export function buildReportWriterClosingMessage(plan, { sources = false } = {}) 
 export const REPORT_COMPONENT_WRITER_RULES = Object.freeze([
   'Sunum bileşenleri ("bilesenler") isteğe bağlıdır ve bölümün anlatısından sonra verdiğin sırayla yer alır. Yalnızca bölüm planında o bölümün "bilesenler.izinli" listesindeki türleri ve en çok sayılarını kullan. İzin zorunluluk değildir: bileşeni yalnızca üst yöneticinin dönemi daha hızlı kavramasını sağlıyorsa ekle; aynı bilgiyi anlatıda, tabloda, kartta ve grafikte gereksiz yere yineleme; görev kayıtlarını tek tek kopyalama, iş akışı ya da proje düzeyinde özetle. Uygun kanıt yoksa bileşen ekleme ve "bilesenler" alanını yazma.',
   'Bileşen biçimleri ({"tur":…,"veri":{…}}): alt_baslik {"metin"} kendinden sonraki bileşeni tanıtır ve tek başına kalmaz; madde_listesi ve numarali_liste {"ogeler":[{"metin","kanitlar":["E…"]}]} (en çok 12 öğe); vurgu_kutusu {"nitelik":"tespit"|"risk"|"karar_ihtiyaci"|"bilgi","metin","kanitlar":["E…"]}; tablo {"baslik","sutunlar":[{"kimlik":"ad","baslik":"…","tur":"metin"} ya da {"kimlik":"sayi","baslik":"…","tur":"olcu","birim":"adet"|"yuzde"}],"satirlar":[{"hucreler":[…],"kanitlar":["E…"]}]} (en çok 8 sütun ve 40 satır; her satır kanıt gösterir; sütun kimliği küçük harf ve alt çizgidir); gosterge_karti {"kartlar":[{"etiket","olcu":ÖLÇÜ}]} (en çok 6 kart); grafik {"baslik","cizim":"cubuk"|"yatay_cubuk"|"cizgi","birim":"adet"|"yuzde","seriler":[{"ad","noktalar":[{"etiket","olcu":ÖLÇÜ}]}]} (en çok 4 seri ve 12 nokta; bütün seriler aynı etiketleri aynı sırayla taşır).',
-  'Sayıyı, toplamı ya da yüzdeyi bileşen metnine yazma; değeri sunucu yetkili kayıttan hesaplar. ÖLÇÜ yalnızca şu biçimlerdir: {"tur":"gonderge","gonderge":"E…"} ("tur" değeri "olcu" olan Rota kanıtı ya da gecikme payı türetimi F…), {"tur":"oran","pay":"E…","payda":"E…"}, {"tur":"fark","eksilen":"E…","cikan":"E…"} ve bilinmeyen değer için {"tur":"bos"}. Oran ve fark yalnızca aynı dönem ve kapsamdaki iki sayım için kurulur. Tablonun metin sütunundaki hücre {"tur":"metin","metin":"…"}, ölçü sütunundaki hücre ÖLÇÜ biçimindedir. Ölçü göndergesi ek kaynak (B…) olamaz; ek kaynak bilgisini yalnızca liste, vurgu ve tablo satırı kanıtında gösterebilirsin.',
+  'Sayıyı, toplamı ya da yüzdeyi bileşen metnine yazma; değeri sunucu yetkili kayıttan hesaplar. ÖLÇÜ yalnızca şu biçimlerdir: {"tur":"gonderge","gonderge":"E…"} ("tur" değeri "olcu" olan Rota kanıtı ya da "gecikme_payi" türündeki sunucu türetimi F…), {"tur":"fark","eksilen":"E…","cikan":"E…"} ve bilinmeyen değer için {"tur":"bos"}. Yüzde için yalnızca paketteki gecikme payı türetimini gönderge olarak kullan. Fark yalnızca aynı dönem ve kapsamdaki iki sayım için kurulur. Tablonun metin sütunundaki hücre {"tur":"metin","metin":"…"}, ölçü sütunundaki hücre ÖLÇÜ biçimindedir. Ölçü göndergesi ek kaynak (B…) olamaz; ek kaynak bilgisini yalnızca liste, vurgu ve tablo satırı kanıtında gösterebilirsin.',
   'Bileşen metinleri düz metindir; işaretleme, bağlantı ya da biçim komutu kullanma. Sözleşmeye uymayan bileşen yalnızca kendi yerinde rapordan çıkarılır ve yöneticiye bildirilir; anlatı korunur.'
 ]);
 

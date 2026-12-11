@@ -206,6 +206,7 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
         ].filter(Boolean).join(' ')
         : issues.some(isComponentIssue) ? 'İşaretli kayıtların tümü için inceleme kararı verildi.' : 'İşaretli ifadelerin tümü için inceleme kararı verildi.'}
     </p>
+    {issues.some(isComponentIssue) && <p className="ers-hint">Belge içeriği değiştiğinde bileşen kararları yeniden alınır.</p>}
     <ul className="ers-claim-issue-list">
       {issues.map((issue) => <li key={issue.kimlik} className={`ers-claim-issue is-${issue.durum}${isComponentIssue(issue) ? ' is-component' : ''}`}>
         <span className="ers-claim-issue-no" aria-label={`İşaret ${issueNumber(issue)}`}>{issueNumber(issue)}</span>

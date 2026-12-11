@@ -10,15 +10,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readDocxStringProperties } from './helpers/docxXml.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
-import { studioGateway, withStudioStack } from './helpers/executiveStudioHarness.mjs';
+import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { componentGateway, evidenceOf, planOf } from './helpers/reportComponentScenario.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
 
+const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
+const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 const composition = await import('../src/domain/ai/report/reportComponentComposition.js');
 const studioConfig = await import('../src/domain/ai/report/reportStudioConfig.js');
+const { reconcileStudioComponents, studioComponentChoices, toggleStudioComponent } = await import('../src/features/ai/reports/executive/studioModel.js');
+const { buildReportWriterClosingMessage } = await import('../src/domain/ai/report/reportWriterPrompt.js');
 
 // ---------------------------------------------------------------- Katman A: ölçü çözümü
 
@@ -34,7 +39,7 @@ const PKG = Object.freeze({
     { id: 'E6', tur: 'olcu', olcu: 'tamamlanan', deger: null, kapsam: ['P-A', 'P-B'], donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, tamlik: 'complete' },
     { id: 'E7', tur: 'gorev', kapsam: ['P-A'] }
   ],
-  turetilmis: [{ id: 'F1', tur: 'gecikme_payi', girdiler: ['E2', 'E3'], deger: { oran_yuzde: 25 } }]
+  turetilmis: [{ id: 'F1', tur: 'gecikme_payi', girdiler: ['E3', 'E2'], deger: { oran_yuzde: 25 } }]
 });
 const INDEX = composition.reportMeasureIndex(PKG);
 const resolve = (cell) => composition.resolveReportMeasure(cell, INDEX, PKG);
@@ -60,16 +65,16 @@ test('ölçü çözümü: oran ve fark yalnızca aynı dönem ve kapsamdaki öl�
   const share = resolve({ tur: 'oran', pay: 'E3', payda: 'E2' }).olcu;
   assert.equal(share.deger, 25);
   assert.equal(share.birim, 'yuzde');
-  assert.deepEqual(share.kanitlar, ['E3', 'E2']);
+  assert.deepEqual(share.kanitlar, ['F1', 'E3', 'E2']);
   assert.equal(composition.formatReportMeasure(share), '%25');
   assert.equal(resolve({ tur: 'fark', eksilen: 'E2', cikan: 'E3' }).olcu.deger, 6);
-  assert.deepEqual(resolve({ tur: 'oran', pay: 'E3', payda: 'E4' }), { kod: 'PAYDA' });
+  assert.deepEqual(resolve({ tur: 'oran', pay: 'E3', payda: 'E4' }), { kod: 'OLCU' });
   assert.deepEqual(resolve({ tur: 'oran', pay: 'E2', payda: 'E3' }), { kod: 'OLCU' }, 'yüzde 100 üstü oran reddedilir');
   assert.deepEqual(resolve({ tur: 'fark', eksilen: 'E3', cikan: 'E2' }), { kod: 'OLCU' }, 'negatif fark reddedilir');
   assert.deepEqual(resolve({ tur: 'oran', pay: 'E1', payda: 'E2' }), { kod: 'OLCU' }, 'farklı dönem karşılaştırılmaz');
   assert.deepEqual(resolve({ tur: 'fark', eksilen: 'E1', cikan: 'E5' }), { kod: 'OLCU' }, 'farklı kapsam karşılaştırılmaz');
   assert.deepEqual(resolve({ tur: 'oran', pay: 'E2', payda: 'E2' }), { kod: 'OLCU' });
-  assert.deepEqual(resolve({ tur: 'oran', pay: 'E6', payda: 'E1' }).olcu, { tur: 'bos' }, 'eksik girdi eksik sonuç verir');
+  assert.deepEqual(resolve({ tur: 'fark', eksilen: 'E1', cikan: 'E6' }).olcu, { tur: 'bos' }, 'eksik girdi eksik sonuç verir');
 });
 
 test('ölçü çözümü: bilinmeyen, ölçü olmayan ve biçimsiz göndergeler değer üretmez', () => {
@@ -85,7 +90,35 @@ test('ölçü çözümü: gecikme payı türetimi yüzde olarak çözülür ve g
   const cell = resolve({ tur: 'gonderge', gonderge: 'F1' }).olcu;
   assert.equal(cell.deger, 25);
   assert.equal(cell.birim, 'yuzde');
-  assert.deepEqual(cell.kanitlar, ['F1', 'E2']);
+  assert.deepEqual(cell.kanitlar, ['F1', 'E3', 'E2']);
+});
+
+test('ölçü çözümü: açık ve geciken girdileri tam, aynı kesitten ve yetkili türetime bağlı olmalıdır', () => {
+  const oran = { tur: 'oran', pay: 'E3', payda: 'E2' };
+  const gonderge = { tur: 'gonderge', gonderge: 'F1' };
+  const resolveWith = (evidence, cell) => composition.resolveReportMeasure(cell, composition.reportMeasureIndex(evidence), evidence);
+  assert.deepEqual(resolveWith({ ...PKG, turetilmis: [] }, oran), { kod: 'PAYDA' });
+  for (const [id, change, expected] of [
+    ['E2', { deger: 0 }, { kod: 'PAYDA' }],
+    ['E2', { tamlik: 'partial' }, { kod: 'PAYDA' }],
+    ['E3', { tamlik: 'unknown' }, { olcu: { tur: 'bos' } }],
+    ['E3', { veri_ani: '2026-11-09T07:30:00+03:00' }, { kod: 'OLCU' }],
+    ['E3', { kapsam: ['P-A', 'P-C'] }, { kod: 'OLCU' }]
+  ]) {
+    const evidence = { ...PKG, kanitlar: PKG.kanitlar.map((item) => item.id === id ? { ...item, ...change } : item) };
+    assert.deepEqual(resolveWith(evidence, gonderge), expected);
+    assert.deepEqual(resolveWith(evidence, oran), expected);
+  }
+});
+
+test('ölçü çözümü: farklı proje kapsamları birleştirilmez, temsil edilemeyen proje kapsamı rapora genişlemez', () => {
+  const base = PKG.kanitlar[4];
+  for (const [left, right] of [['P-A', 'P-B'], ['P A', 'ÇALIŞMA'], ['PRJ #1', 'PRJ #2']]) {
+    const evidence = { ...PKG, kanitlar: [{ ...base, id: 'E1', kapsam: [left] }, { ...base, id: 'E2', kapsam: [right] }] };
+    const index = composition.reportMeasureIndex(evidence);
+    assert.deepEqual(composition.resolveReportMeasure({ tur: 'fark', eksilen: 'E1', cikan: 'E2' }, index, evidence), { kod: 'OLCU' });
+    if (left !== 'P-A') assert.deepEqual(composition.resolveReportMeasure({ tur: 'gonderge', gonderge: 'E1' }, index, evidence), { kod: 'OLCU' });
+  }
 });
 
 test('paylaşılan notlar: kısmi görünürlükteki ölçü notta açıkça belirtilir; kart notu dönem ve proje kapsamını taşır', () => {
@@ -182,7 +215,7 @@ test('yerel sorunlar: geçersiz bileşenler ayrı ayrı işaretlenir, bölümün
       ['yonetici_degerlendirmesi', 'gosterge_karti', 'IZIN'],
       ['one_cikan_gelismeler', 'grafik', 'IZIN'],
       ['one_cikan_gelismeler', 'vurgu_kutusu', 'GONDERGE'],
-      ['faaliyetler', 'tablo', 'PAYDA'],
+      ['faaliyetler', 'tablo', 'OLCU'],
       ['oncelikler', 'grafik', 'VERI_YOK']
     ]);
     for (const issue of issues) {
@@ -234,7 +267,8 @@ test('Word: onaylanan bileşenler dinamik tablo ve şekil numarası, yinelenen b
     const captions = composition.reportCompositionCaptions(view.kompozisyon);
     const expected = (label) => [...captions.values()].filter((caption) => caption.etiket === label).map((caption) => caption.numara);
     const texts = paragraphs(document.xml).filter((paragraph) => paragraph.style === 'Caption').map((paragraph) => paragraph.text);
-    const numbers = (label) => texts.map((text) => text.match(new RegExp(`^${label} (\\d+)`, 'u'))?.[1]).filter(Boolean).map(Number);
+    const numbers = (label) => texts.map((text) => /^(Tablo|Şekil) (\d+)/u.exec(text))
+      .filter((match) => match?.[1] === label).map((match) => Number(match[2]));
     assert.deepEqual(numbers('Tablo'), expected('Tablo'), 'tablo numaraları Stüdyo ile aynı');
     assert.deepEqual(numbers('Şekil'), expected('Şekil'), 'şekil numaraları Stüdyo ile aynı');
     assert.ok(expected('Şekil').length >= 3, 'bileşen şekilleri numaralanır');
@@ -290,9 +324,12 @@ test('yapılandırma: Anlatı odaklı sunumda veri bileşenleri plana girmez; ö
   });
   const custom = componentGateway({ faulty: false });
   await withStudioStack({ gateway: custom }, async ({ deps }) => {
-    const yapi = { kip: 'ozel', yaklasim: 'faaliyet', bolumler: ['yonetici_degerlendirmesi', 'one_cikan_gelismeler', 'faaliyetler', 'riskler', 'oncelikler', 'genel_sonuc'].map((kimlik) => ({ kimlik })) };
+    const yapi = { kip: 'ozel' };
     const body = config({ yapi, bilesenler: { bolumler: [{ bolum: 'faaliyetler', bicimler: [{ tur: 'paragraf', en_cok: 6 }, { tur: 'tablo', en_cok: 1 }] }] } });
     const view = await generate(deps, body);
+    assert.equal(view.yapilandirma.yapi.kip, 'ozel');
+    const restored = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.deepEqual(restored.yapilandirma, view.yapilandirma);
     const faaliyet = planOf(custom.calls[0].messages).bolumler.find((section) => section.kimlik === 'faaliyetler');
     assert.deepEqual(faaliyet.bilesenler.izinli, [{ tur: 'tablo', en_cok: 1 }]);
     assert.deepEqual(freeBlocks(view).filter((block) => block.kimlik.startsWith('faaliyetler:')).map((block) => block.tur), ['tablo']);
@@ -300,4 +337,116 @@ test('yapılandırma: Anlatı odaklı sunumda veri bileşenleri plana girmez; ö
   });
   assert.throws(() => studioConfig.validateStudioConfig(config({ bilesenler: { bolumler: [{ bolum: 'faaliyetler', bicimler: 'tumu' }] } }), { now: new Date('2026-11-10T09:00:00+03:00') }),
     (error) => error.code === 'STUDIO_PRESENTATION_INVALID', 'akıllı yapıda bölüm tercihi reddedilir');
+});
+
+
+test('isteğe bağlı bileşen biçimleri: bozuk tablo yerel sorun verir, null öneri sayılmaz, geçerli metin ve ölçüler korunur', async () => {
+  const gateway = studioGateway((request) => {
+    const response = JSON.parse(writerResponseFor(request.messages));
+    const evidence = evidenceOf(request.messages);
+    const chapter = response.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
+    const scope = evidence.kanitlar.find(({ olcu }) => olcu === 'acik').id;
+    chapter.bilesenler = [
+      { tur: 'tablo', veri: { baslik: 'Bozuk sütun', sutunlar: {}, satirlar: [{ hucreler: [{ tur: 'bos' }], kanitlar: [scope] }] } },
+      { tur: 'tablo', veri: { baslik: 'Durum notları', sutunlar: [{ kimlik: 'not', baslik: 'Not', tur: 'metin' }],
+        satirlar: [{ hucreler: [{ tur: 'metin', metin: 'Planlanan işler' }], kanitlar: [scope] }] } },
+      { tur: 'tablo', veri: { baslik: 'Görev durumu', sutunlar: [{ kimlik: 'not', baslik: 'Not', tur: 'metin' }, { kimlik: 'olcu', baslik: 'Sayı', tur: 'olcu', birim: 'adet' }],
+        satirlar: [{ hucreler: [{ tur: 'metin', metin: 'Açık görevler' }, { tur: 'gonderge', gonderge: scope }], kanitlar: [scope] }] } }
+    ];
+    response.bolumler[0].bilesenler = null;
+    return { text: JSON.stringify(response) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    assert.deepEqual(componentIssues(view).map(({ kod }) => kod), ['YAPI']);
+    const [metin, karma] = freeBlocks(view);
+    assert.equal(metin.sahip, 'model');
+    assert.equal(karma.sahip, 'sunucu');
+    assert.doesNotMatch(composition.reportComponentSourceNote(metin), /sunucu tarafından/u);
+    assert.match(composition.reportComponentSourceNote(karma), /Tablo metni Bilgin önerisidir.*Tipli ölçüler/u);
+    const section = view.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
+    assert.ok(section.kanitlar.includes(karma.veri.satirlar[0].hucreler[1].kanitlar[0]));
+    assert.ok(view.belge.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bloklar.length);
+  });
+});
+
+test('yazım iskeleti yalnızca bileşen kapasitesi olan bölümlerde öneri alanı gösterir', () => {
+  const plan = {
+    bolumler: [{ kimlik: 'faaliyetler' }, { kimlik: 'oncelikler' }],
+    bilesenler: { bolumler: [{ bolum: 'faaliyetler', izinli: [] }, { bolum: 'oncelikler', izinli: [{ tur: 'madde_listesi', en_cok: 1 }] }] }
+  };
+  const closing = buildReportWriterClosingMessage(plan);
+  const skeleton = JSON.parse(closing.split('\n').find((line) => line.startsWith('İSKELET: ')).slice('İSKELET: '.length));
+  assert.deepEqual(skeleton.bolumler.map((section) => Object.hasOwn(section, 'bilesenler')), [false, true]);
+});
+
+test('bölüm tercihi: tür değişiminde tekrar sınırları, genel sunum daraltıldığında anlatı korunur', () => {
+  const body = config({ yapi: { kip: 'ozel' }, bilesenler: { bolumler: [{
+    bolum: 'faaliyetler', bicimler: [{ tur: 'tablo', en_cok: 1 }]
+  }] } });
+  let edited = body;
+  for (const type of studioComponentChoices(body).filter((type) => type !== 'tablo')) edited = toggleStudioComponent(edited, 'faaliyetler', type);
+  const [explicit] = edited.sunum.bilesenler.bolumler;
+  assert.equal(explicit.bicimler.find(({ tur }) => tur === 'tablo').en_cok, 1);
+  const prose = reconcileStudioComponents({ ...body, sunum: { ...body.sunum, gorseller: 'duzyazi_agirlikli' } });
+  assert.deepEqual(prose.sunum.bilesenler.bolumler[0].bicimler.map(({ tur }) => tur), ['paragraf']);
+  assert.equal(studioConfig.validateStudioConfig(prose, { now: new Date('2026-11-10T09:00:00+03:00') }).yapi.kip, 'ozel');
+  assert.equal(studioConfig.validateStudioConfig(config({ yapi: { kip: 'ozel' }, bilesenler: null }), { now: new Date('2026-11-10T09:00:00+03:00') }).yapi, null);
+});
+
+test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer işaretini çoğaltmaz ve çizgi boşluklarını açıklar', async () => {
+  const gateway = studioGateway((request) => {
+    const response = JSON.parse(writerResponseFor(request.messages));
+    const evidence = evidenceOf(request.messages);
+    const open = evidence.kanitlar.find(({ olcu }) => olcu === 'acik');
+    const overdue = evidence.kanitlar.find(({ olcu }) => olcu === 'geciken');
+    const gonderge = (item) => ({ tur: 'gonderge', gonderge: item.id });
+    const chapter = response.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
+    chapter.bilesenler = [
+      { tur: 'tablo', veri: { baslik: 'Sekiz sütunlu tablo', sutunlar: [
+        { kimlik: 'not', baslik: 'Görev', tur: 'metin' },
+        ...Array.from({ length: 7 }, (_, index) => ({ kimlik: `olcu_${index}`, baslik: `Durum ${index}`, tur: 'olcu', birim: 'adet' }))
+      ], satirlar: [{ hucreler: [{ tur: 'metin', metin: 'Dönem görevleri' }, ...Array(7).fill(gonderge(open))], kanitlar: [open.id] }] } },
+      { tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Açık görev', olcu: gonderge(open) }, { etiket: 'Geciken görev', olcu: gonderge(overdue) }] } },
+      { tur: 'grafik', veri: { baslik: 'Görev çizgisi', birim: 'adet', cizim: 'cizgi', seriler: [{ ad: 'Görev',
+        noktalar: [{ etiket: 'Açık', olcu: gonderge(open) }, { etiket: 'Eksik zaman', olcu: { tur: 'bos' } },
+          { etiket: 'Gerçek sıfır', olcu: gonderge(overdue) }] }] } }
+    ];
+    assert.equal(overdue.deger, 0, 'sentetik gecikme sayısı sıfır');
+    return { text: JSON.stringify(response) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const assets = await loadStudioAssets();
+    const parts = readZipEntries(assets.template);
+    const source = parts.get('word/document.xml').toString('utf8');
+    const marked = source.replace(/(<w:p[ >][^<]*(?:(?!<w:p[ >])[\s\S])*?\{\{G1_DEGER\}\}[\s\S]*?<\/w:p>)/u,
+      (paragraph) => paragraph.replace('</w:p>', '<w:bookmarkStart w:id="701" w:name="SentetikKart"/><w:bookmarkEnd w:id="701"/></w:p>'));
+    assert.notEqual(marked, source);
+    parts.set('word/document.xml', Buffer.from(marked));
+    const template = writeOoxmlPackage([...parts]);
+    validateExecutiveReportTemplate(template, assets.style);
+    const context = { ...deps, loadAssets: async () => ({ ...assets, template }) };
+    const view = await generate(context, config({ gorseller: 'ayrintili' }));
+    assert.deepEqual(componentIssues(view), []);
+    const reviewed = await review(context, view);
+    const document = await exportDocx(context, await approve(context, reviewed));
+    const table = [...document.xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].map(([xml]) => xml).find((xml) => xml.includes('>Durum 6<'));
+    const widths = [...table.matchAll(/<w:gridCol w:w="(-?\d+)"\/>/gu)].map(([, width]) => Number(width));
+    assert.equal(widths.length, 8);
+    assert.ok(widths.every((width) => width > 0));
+    assert.equal(widths.reduce((sum, width) => sum + width), 9026);
+    assert.equal([...document.xml.matchAll(/<w:bookmarkStart w:id="701"/gu)].length, 1);
+    assert.equal([...document.xml.matchAll(/<w:bookmarkEnd w:id="701"/gu)].length, 1);
+    assert.ok(paragraphs(document.xml).some(({ text }) => text.includes('Eksik zaman: Yetkili kayıtlarda değer yok') && text.includes('Gerçek sıfır: 0')));
+    const chart = document.entries.get('word/charts/chart-bilesen1.xml').toString('utf8');
+    assert.match(chart, /<c:pt idx="2"><c:v>0<\/c:v><\/c:pt>/u);
+    assert.doesNotMatch(chart.slice(chart.indexOf('<c:numCache>')), /<c:pt idx="1">/u);
+    assert.doesNotMatch(chart, /<c:dLbls>/u);
+    parts.set('word/styles.xml', Buffer.from(parts.get('word/styles.xml').toString('utf8')
+      .replace(/<w:style\b[^>]*w:styleId="BilginSekilAlani"[^>]*>[\s\S]*?<\/w:style>/u, '')));
+    const legacyTemplate = writeOoxmlPackage([...parts]);
+    validateExecutiveReportTemplate(legacyTemplate, assets.style);
+    await assert.rejects(approve({ ...context, loadAssets: async () => ({ ...assets, template: legacyTemplate }) }, reviewed),
+      (error) => error.code === 'STUDIO_ASSETS_UNAVAILABLE');
+  });
 });

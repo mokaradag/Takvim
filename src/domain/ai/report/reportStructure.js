@@ -333,7 +333,7 @@ function validateMapping(raw, { kip, sections, closedSections }) {
  * @param {{ scopeType?: string|null, closedSections?: string[] }} [context] - Doğrulanmış kapsam türü ve kapatılan bölümler.
  * @returns {object|null} Dondurulmuş yapı; yapı yoksa ya da bugünkü yapıyla eşdeğerse `null`.
  */
-export function validateReportStructure(raw, { scopeType = null, closedSections = [], headings, personHeadings, personActivityHeading, serverHeadings } = {}) {
+export function validateReportStructure(raw, { scopeType = null, closedSections = [], headings, personHeadings, personActivityHeading, serverHeadings, preserveCustomMode = false } = {}) {
   if (raw === undefined || raw === null) return null;
   if (!isPlainObject(raw)) throw new ReportStructureError('STRUCTURE_INVALID', '$.yapi');
   rejectUnknown(raw, ['kip', 'yaklasim', 'bolumler', 'kaynak_esleme'], '$.yapi');
@@ -352,7 +352,7 @@ export function validateReportStructure(raw, { scopeType = null, closedSections 
   }
   const mapping = validateMapping(raw.kaynak_esleme, { kip, sections, closedSections });
   const legacyOrder = isLegacyReportSectionOrder(sections);
-  if (yaklasim === null && !mapping.length && legacyOrder) return null;
+  if (yaklasim === null && !mapping.length && legacyOrder && !(preserveCustomMode && kip === 'ozel')) return null;
   validateUniqueSectionHeadings(sections, context, closedSections);
   return Object.freeze({
     surum: REPORT_STRUCTURE_VERSION,

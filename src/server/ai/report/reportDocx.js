@@ -2175,6 +2175,7 @@ export function validateExecutiveReportTemplate(template, style) {
 // ------------------------------------------------------------------ 4I-E3B/C bileşenleri
 
 const COMPONENT_SERIES_COLOURS = Object.freeze(['ana_lacivert', 'camgobegi', 'vurgu_turuncu', 'acik_turuncu']);
+const COMPONENT_PARAGRAPH_STYLES = Object.freeze({ vurgu_kutusu: 'BilginVurguNotu', grafik: 'BilginSekilAlani' });
 const HIGHLIGHT_COLOURS = Object.freeze({ tespit: 'ana_lacivert', risk: 'vurgu_turuncu', karar_ihtiyaci: 'acik_turuncu', bilgi: 'camgobegi' });
 
 /**
@@ -2195,11 +2196,12 @@ function requireComponentComposition(composition, written) {
 }
 
 function componentTableColumns(columns) {
-  const measureWidth = 1500;
+  const equalWidth = Math.floor(9026 / columns.length);
   const measures = columns.filter((column) => column.tur === 'olcu').length;
   const texts = columns.length - measures;
+  const measureWidth = texts ? Math.min(1500, equalWidth) : equalWidth;
   const textWidth = texts ? Math.floor((9026 - measures * measureWidth) / texts) : 0;
-  const widths = columns.map((column) => (column.tur === 'olcu' ? (texts ? measureWidth : Math.floor(9026 / columns.length)) : textWidth));
+  const widths = columns.map((column) => (column.tur === 'olcu' ? measureWidth : textWidth));
   widths[widths.length - 1] += 9026 - widths.reduce((sum, width) => sum + width, 0);
   return columns.map((column, index) => ({ baslik: column.baslik, genislik: widths[index], hiza: column.tur === 'olcu' ? 'orta' : null }));
 }
@@ -2244,8 +2246,8 @@ function componentChartXml(chart, style) {
       : `<c:spPr><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>`;
     return `<c:ser><c:idx val="${seriesIndex}"/><c:order val="${seriesIndex}"/>`
       + `<c:tx><c:strRef><c:f>Veri!$${column}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlText(entry.ad)}</c:v></c:pt></c:strCache></c:strRef></c:tx>${shape}`
-      + `<c:dLbls><c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text(850, neutral, true)}<c:dLblPos val="${line ? 't' : 'outEnd'}"/>`
-      + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>'
+      + (line ? '' : `<c:dLbls><c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text(850, neutral, true)}<c:dLblPos val="outEnd"/>`
+        + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>')
       + `<c:cat><c:strRef><c:f>Veri!$A$2:$A$${count + 1}</c:f><c:strCache><c:ptCount val="${count}"/>${cats}</c:strCache></c:strRef></c:cat>`
       + `<c:val><c:numRef><c:f>Veri!$${column}$2:$${column}$${count + 1}</c:f><c:numCache><c:formatCode>${xmlText(format)}</c:formatCode><c:ptCount val="${count}"/>${vals}</c:numCache></c:numRef></c:val>`
       + (line ? '<c:smooth val="0"/>' : '') + '</c:ser>';
@@ -2321,6 +2323,14 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   if (!Number.isInteger(year) || year < 1 || year > 9999) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'hazirlanma_ani');
 
   const { entries, textPart, relationshipParts, documentRels, coverMedia, types } = readReportTemplate(template, style);
+  const componentStyles = new Set([...componentSections.values()].flatMap((blocks) =>
+    blocks.map(({ tur }) => COMPONENT_PARAGRAPH_STYLES[tur]).filter(Boolean)));
+  if (componentStyles.size) {
+    for (const { name, attributes } of wordChildren(textPart('word/styles.xml'))) {
+      if (name === 'w:style' && attributes['w:type'] === 'paragraph') componentStyles.delete(attributes['w:styleId']);
+    }
+    if (componentStyles.size) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bilesen_stilleri');
+  }
 
   const period = pkg.istek.donem;
   const periodLabel = formatRange(period.baslangic, period.bitis);
@@ -2373,7 +2383,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   };
   let renderedComponents = 0;
   const partialRefs = reportPartialMeasureRefs(pkg.kanitlar);
-  const componentNote = (component) => `<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(reportComponentSourceNote(component, partialRefs))}</w:p>`;
+  const noteParagraph = (text) => `<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(text)}</w:p>`;
+  const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs));
   const componentXml = (component) => {
     const data = component.veri;
     renderedComponents += 1;
@@ -2388,7 +2399,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           return data.ogeler.map((item) => `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.numara}"/><w:widowControl/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>${textRun(item.metin)}</w:p>`).join('');
         }
         case 'vurgu_kutusu':
-          return `<w:p><w:pPr><w:pStyle w:val="BilginVurguNotu"/><w:keepLines/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="${paletteHex(style, HIGHLIGHT_COLOURS[data.nitelik])}"/></w:rPr><w:t xml:space="preserve">${xmlText(REPORT_HIGHLIGHT_LABELS[data.nitelik])}:</w:t></w:r>${textRun(' ' + data.metin)}</w:p>`;
+          return `<w:p><w:pPr><w:pStyle w:val="${COMPONENT_PARAGRAPH_STYLES.vurgu_kutusu}"/><w:keepLines/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="${paletteHex(style, HIGHLIGHT_COLOURS[data.nitelik])}"/></w:rPr><w:t xml:space="preserve">${xmlText(REPORT_HIGHLIGHT_LABELS[data.nitelik])}:</w:t></w:r>${textRun(' ' + data.metin)}</w:p>`;
         case 'tablo': {
           tableNumber += 1;
           const columns = componentTableColumns(data.sutunlar);
@@ -2400,7 +2411,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         case 'gosterge_karti': {
           const template = blockNamed('G1_DEGER');
           if (!template) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
-          return componentCardsXml(template, data.kartlar, style) + componentNote(component);
+          return componentCardsXml(withoutBookmarks(template), data.kartlar, style) + componentNote(component);
         }
         case 'grafik': {
           figureNumber += 1;
@@ -2425,8 +2436,14 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
             + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
             + `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${relId}"/>`
             + '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
-          return `<w:p><w:pPr><w:pStyle w:val="BilginSekilAlani"/><w:keepNext/></w:pPr>${run}</w:p>`
-            + fill(numberCaption(withoutBookmarks(captionBlock), 'Şekil', figureNumber), 'SEKIL_1_BASLIGI', data.baslik) + componentNote(component);
+          const values = data.seriler.map((series) => {
+            const points = data.cizim === 'cizgi' ? series.noktalar : series.noktalar.filter((point) => point.olcu.tur === 'bos');
+            if (!points.length) return '';
+            const summary = points.map((point) => `${point.etiket}: ${point.olcu.tur === 'bos' ? 'Yetkili kayıtlarda değer yok' : formatReportMeasure(point.olcu)}`).join(' · ');
+            return noteParagraph(`${series.ad} — ${summary}`);
+          }).join('');
+          return `<w:p><w:pPr><w:pStyle w:val="${COMPONENT_PARAGRAPH_STYLES.grafik}"/><w:keepNext/></w:pPr>${run}</w:p>`
+            + fill(numberCaption(withoutBookmarks(captionBlock), 'Şekil', figureNumber), 'SEKIL_1_BASLIGI', data.baslik) + values + componentNote(component);
         }
         default:
           return fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'bilesen_turu');

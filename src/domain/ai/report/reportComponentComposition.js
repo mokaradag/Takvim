@@ -1,3 +1,4 @@
+import { isIsoDay } from '../isoDay.js';
 import {
   REPORT_BLOCK_CONTENT_RULES,
   REPORT_COMPOSITION_SCHEMA,
@@ -9,11 +10,10 @@ import {
 } from './reportComposition.js';
 import {
   REPORT_COMPONENT_FREE_CONTENT,
-  REPORT_COMPONENT_LIMITS,
   REPORT_COMPONENT_MAX_PER_SECTION,
   REPORT_COMPONENT_SCHEMA,
   ReportComponentError,
-  reportComponentPayloadRefs,
+  isReportComponentScopeId,
   validateReportComponent,
   validateReportSectionComponents
 } from './reportComponents.js';
@@ -32,7 +32,7 @@ import { REPORT_SOURCE_REF_PATTERN, reportSourceRefs } from './reportSources.js'
  * Sorumluluk ayrımı:
  *   - Model bileşen türünü, sırasını, başlığını ve metnini önerir; sayıyı YALNIZCA ölçü göndergesiyle anar.
  *   - Sunucu ölçüyü yetkili Rota kanıtından çözer (değer, birim, dönem, kapsam, köken, kanıt bağı). Yalnızca iki hesap
- *     vardır: aynı birim, dönem ve kapsamdaki iki sayımın yüzde oranı ve farkı. Payda sıfır ya da yoksa oran üretilmez.
+ *     vardır: kanıt paketindeki gecikme payı ve aynı birim, dönem ve kapsamdaki iki sayımın farkı.
  *   - Geçersiz isteğe bağlı bileşen yalnızca kendi yerinde düşer; geçerli rapor korunur ve sınırlı, içeriksiz bir
  *     sorun kaydı yöneticinin açık kararını bekler. Otomatik onarım, yeniden deneme ve gizli model çağrısı yoktur.
  *   - Türkçe anlam çıkarımı yapılmaz: hiçbir karar düzenli ifade, sözcük listesi ya da metin benzerliğiyle verilmez.
@@ -41,10 +41,10 @@ import { REPORT_SOURCE_REF_PATTERN, reportSourceRefs } from './reportSources.js'
 export const REPORT_COMPOSITION_SCHEMA_V3 = '4i-kompozisyon-3';
 /** Stüdyo arayüzü bileşen sözleşmelerine yalnızca bu modül üzerinden erişir (tek giriş noktası). */
 export { REPORT_COMPONENT_MAX_PER_SECTION };
-export { REPORT_DATA_COMPONENT_TYPES } from './reportSectionPresentation.js';
+export { REPORT_DATA_COMPONENT_TYPES, sectionPresentationConflicts } from './reportSectionPresentation.js';
 /** Modelin önerebileceği serbest bileşenler. Anlatı paragrafları `paragraflar` alanındadır; serbest paragraf önerilmez. */
 export const REPORT_MODEL_COMPONENT_TYPES = Object.freeze(['alt_baslik', 'madde_listesi', 'numarali_liste', 'tablo', 'gosterge_karti', 'grafik', 'vurgu_kutusu']);
-/** Sayısal ölçü taşıyan bileşenler: değerleri sunucu çözer, bileşen sunucu sahipliğinde saklanır. */
+/** Tipli ölçü taşıyabilen bileşenler. Çözülmüş ölçü varsa bileşen sunucu sahipliğinde saklanır. */
 export const REPORT_DATA_COMPONENTS = Object.freeze(['tablo', 'gosterge_karti', 'grafik']);
 export const REPORT_GENERATED_COMPONENT_LIMITS = Object.freeze({ perSection: 12 });
 
@@ -53,7 +53,7 @@ export const REPORT_COMPONENT_ISSUE_CODES = Object.freeze(['YAPI', 'GONDERGE', '
 export const REPORT_COMPONENT_ISSUE_TEXT = Object.freeze({
   YAPI: 'Önerilen bileşen sözleşmeye uygun kurulamadı; rapora eklenmedi.',
   GONDERGE: 'Bileşen, bu bölümde kullanılamayan ya da kanıt paketinde bulunmayan bir kaynağa dayanıyordu; rapora eklenmedi.',
-  OLCU: 'Bileşendeki ölçüler aynı birim, dönem ve kapsamda olmadığından karşılaştırılamadı; rapora eklenmedi.',
+  OLCU: 'Bileşendeki ölçüler geçersiz ya da karşılaştırılamaz; rapora eklenmedi.',
   PAYDA: 'Oran için geçerli bir payda bulunmadığından değer hesaplanamadı; rapora eklenmedi.',
   VERI_YOK: 'Bu görselleştirme için yetkili kayıtlarda uygun veri yok; değer uydurulmadı ve bileşen rapora eklenmedi.',
   IZIN: 'Bileşen türü bu bölüm için seçilen sunum biçimlerinde yok ya da tekrar sınırını aşıyor; rapora eklenmedi.',
@@ -74,9 +74,7 @@ const UNIT_SUFFIX = Object.freeze({ adet: '', yuzde: '', gun: ' gün', is_gunu: 
 
 const SECTION_KEYS = ['kimlik', 'rol', 'baslik', 'sira', 'zorunlu', 'sahip', 'kaynaklar', 'bloklar', 'amac', 'kaynak_izni'];
 const BLOCK_KEYS = ['kimlik', 'tur', 'sira', 'sahip', 'icerik', 'kaynaklar', 'veri'];
-const SCOPE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/u;
 const ROTA_REF = /^[EF][1-9]\d{0,14}$/u;
-const DAY = /^\d{4}-\d{2}-\d{2}/u;
 const INTEGER = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
 const DECIMAL = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
 
@@ -130,85 +128,77 @@ export function reportMeasureIndex(evidencePackage) {
   return new Map(items.filter((item) => typeof item?.id === 'string' && ROTA_REF.test(item.id)).map((item) => [item.id, item]));
 }
 
-function snapshotPeriod(item, evidencePackage) {
-  const instant = typeof item.veri_ani === 'string' ? item.veri_ani : evidencePackage?.veri_ani;
-  const day = typeof instant === 'string' && DAY.test(instant) ? instant.slice(0, 10) : null;
-  return day ? { baslangic: day, bitis: day } : null;
-}
-
-function measureScope(item, evidencePackage) {
-  const codes = Array.isArray(item.kapsam) ? item.kapsam : [];
-  if (evidencePackage?.istek?.kapsam?.tur !== 'proje' && codes.length === 1 && typeof codes[0] === 'string'
-    && SCOPE_ID.test(codes[0]) && codes[0].length <= REPORT_COMPONENT_LIMITS.scopeIdChars) {
-    return { tur: 'proje', kimlik: codes[0] };
-  }
-  return { tur: 'rapor' };
-}
-
 /**
- * Rota sayım ölçüsü. Kısmi görünürlükteki ölçü (`tamlik: 'partial'`) bugünkü sunucu kartları gibi yöneticinin yetkili
- * olduğu görünür görevlerin değeridir; bileşen notu bunu açıkça söyler (`reportComponentSourceNote`). Değer yoksa ya da
- * tamlık bilinmiyorsa eksik değerdir; sıfır sayılmaz.
+ * Kısmi değer, yöneticinin yetkili olduğu görünür görevleri yansıtır. Bilinmeyen değer eksik kalır.
  */
 function countMeasure(ref, index, evidencePackage) {
   const item = index.get(ref);
   if (!item) return { kod: 'GONDERGE' };
   if (item.tur !== 'olcu') return { kod: 'OLCU' };
-  const period = isPlainObject(item.donem) && typeof item.donem.baslangic === 'string' && typeof item.donem.bitis === 'string'
-    ? { baslangic: item.donem.baslangic, bitis: item.donem.bitis } : snapshotPeriod(item, evidencePackage);
-  if (!period) return { kod: 'OLCU' };
-  const scope = measureScope(item, evidencePackage);
+  const instant = item.veri_ani ?? evidencePackage?.veri_ani;
+  const day = typeof instant === 'string' ? instant.slice(0, 10) : null;
+  const { baslangic, bitis } = item.donem ?? { baslangic: day, bitis: day };
+  if (!isIsoDay(baslangic) || !isIsoDay(bitis) || baslangic > bitis) return { kod: 'OLCU' };
+  if (item.kapsam != null && (!Array.isArray(item.kapsam) || item.kapsam.some((code) => typeof code !== 'string' || !code))) return { kod: 'OLCU' };
+  const codes = [...(item.kapsam ?? [])].sort();
+  const [project] = codes;
+  if (codes.length === 1 && !isReportComponentScopeId(project)) return { kod: 'OLCU' };
+  const donem = { baslangic, bitis };
+  const kapsam = codes.length === 1 ? { tur: 'proje', kimlik: project } : { tur: 'rapor' };
   const known = Number.isSafeInteger(item.deger) && item.deger >= 0 && (item.tamlik === 'complete' || item.tamlik === 'partial');
-  return { olcu: known ? { tur: 'deger', deger: item.deger, birim: 'adet', donem: period, kapsam: scope, kaynak: 'rota', kanitlar: [ref] } : { tur: 'bos' }, donem: period, kapsam: scope };
+  const olcu = known ? { tur: 'deger', deger: item.deger, birim: 'adet', donem, kapsam, kaynak: 'rota', kanitlar: [ref] } : { tur: 'bos' };
+  return { olcu, donem, codes, item };
 }
 
-const sameJson = (left, right) => JSON.stringify(left) === JSON.stringify(right);
-const round2 = (value) => Math.round(value * 100) / 100;
+function comparable(left, right) {
+  return left.donem.baslangic === right.donem.baslangic && left.donem.bitis === right.donem.bitis
+    && left.codes.length === right.codes.length && left.codes.every((code, index) => code === right.codes[index]);
+}
 
-/**
- * Model ölçü önerisini sunucu değerine çevirir. Desteklenen biçimler: `{ tur:'gonderge', gonderge }` (Rota sayımı ya da
- * gecikme payı türetimi), `{ tur:'oran', pay, payda }` ve `{ tur:'fark', eksilen, cikan }`. Hesaplar aynı birim, dönem ve
- * kapsam ister; eksik değer eksik kalır. Başarısızlık kapalı kodla döner, değer uydurulmaz.
- *
- * @param {object} cell - Model ölçü hücresi.
- * @param {Map<string, object>} index - `reportMeasureIndex` çıktısı.
- * @param {object} evidencePackage - Kanıt paketi (veri anı ve kapsam türü için).
- * @returns {{ olcu: object }|{ kod: string }} Çözüm ya da sorun kodu.
- */
+function delayShare(finding, index, evidencePackage) {
+  const inputs = finding.girdiler;
+  if (!Array.isArray(inputs) || inputs.length !== 2) return { kod: 'OLCU' };
+  const [overdue, open] = inputs.map((ref) => countMeasure(ref, index, evidencePackage));
+  if (overdue.kod || open.kod) return { kod: overdue.kod ?? open.kod };
+  if (overdue.item.olcu !== 'geciken' || open.item.olcu !== 'acik' || !comparable(overdue, open)
+    || overdue.item.veri_ani !== open.item.veri_ani) return { kod: 'OLCU' };
+  if (overdue.olcu.tur === 'bos' || open.olcu.tur === 'bos') return { olcu: { tur: 'bos' } };
+  if (open.olcu.deger === 0 || overdue.item.tamlik !== 'complete' || open.item.tamlik !== 'complete') return { kod: 'PAYDA' };
+  const share = finding.deger?.oran_yuzde;
+  if (share == null) return { olcu: { tur: 'bos' } };
+  if (!Number.isFinite(share) || share < 0 || share > 100 || overdue.olcu.deger > open.olcu.deger) return { kod: 'OLCU' };
+  return { olcu: { ...open.olcu, deger: Math.round(share * 100) / 100, birim: 'yuzde', kanitlar: [finding.id, ...inputs] } };
+}
+
+/** Model ölçü önerisini yetkili sayım, gecikme payı, karşılaştırılabilir iki sayımın farkı ya da boş değere çevirir. */
 export function resolveReportMeasure(cell, index, evidencePackage) {
   if (!isPlainObject(cell)) return { kod: 'YAPI' };
-  if (cell.tur === 'bos') return { olcu: { tur: 'bos' } };
+  if (cell.tur === 'bos') return Object.keys(cell).length === 1 ? { olcu: { tur: 'bos' } } : { kod: 'YAPI' };
   if (cell.tur === 'gonderge') {
     if (Object.keys(cell).length !== 2 || typeof cell.gonderge !== 'string' || !ROTA_REF.test(cell.gonderge)) return { kod: 'GONDERGE' };
     const item = index.get(cell.gonderge);
-    if (item?.tur === 'gecikme_payi') {
-      const share = item.deger?.oran_yuzde;
-      const open = (item.girdiler ?? []).map((id) => countMeasure(id, index, evidencePackage)).find((entry) => entry.olcu);
-      if (!open) return { kod: 'OLCU' };
-      return { olcu: Number.isFinite(share) && share >= 0 && share <= 100
-        ? { tur: 'deger', deger: round2(share), birim: 'yuzde', donem: open.donem, kapsam: open.kapsam, kaynak: 'rota', kanitlar: [cell.gonderge, ...open.olcu.kanitlar] }
-        : { tur: 'bos' } };
-    }
+    if (item?.tur === 'gecikme_payi') return delayShare(item, index, evidencePackage);
     const resolved = countMeasure(cell.gonderge, index, evidencePackage);
-    return resolved.kod ? resolved : { olcu: resolved.olcu };
+    return resolved.kod ? { kod: resolved.kod } : { olcu: resolved.olcu };
   }
   const pair = cell.tur === 'oran' ? ['pay', 'payda'] : cell.tur === 'fark' ? ['eksilen', 'cikan'] : null;
   if (!pair || Object.keys(cell).length !== 3 || pair.some((key) => typeof cell[key] !== 'string' || !ROTA_REF.test(cell[key]))) return { kod: 'YAPI' };
-  if (cell[pair[0]] === cell[pair[1]]) return { kod: 'OLCU' };
-  const [left, right] = pair.map((key) => countMeasure(cell[key], index, evidencePackage));
+  const [first, second] = pair.map((key) => cell[key]);
+  if (first === second) return { kod: 'OLCU' };
+  const left = countMeasure(first, index, evidencePackage);
+  const right = countMeasure(second, index, evidencePackage);
   if (left.kod || right.kod) return { kod: left.kod ?? right.kod };
-  if (!sameJson(left.donem, right.donem) || !sameJson(left.kapsam, right.kapsam)) return { kod: 'OLCU' };
-  if (left.olcu.tur === 'bos' || right.olcu.tur === 'bos') return { olcu: { tur: 'bos' } };
-  const base = { donem: left.donem, kapsam: left.kapsam, kaynak: 'rota', kanitlar: [cell[pair[0]], cell[pair[1]]] };
+  if (!comparable(left, right)) return { kod: 'OLCU' };
   if (cell.tur === 'oran') {
-    if (right.olcu.deger <= 0) return { kod: 'PAYDA' };
-    const share = round2((left.olcu.deger / right.olcu.deger) * 100);
-    if (share > 100) return { kod: 'OLCU' };
-    return { olcu: { tur: 'deger', deger: share, birim: 'yuzde', ...base } };
+    if (left.item.olcu !== 'geciken' || right.item.olcu !== 'acik') return { kod: 'OLCU' };
+    const finding = evidencePackage?.turetilmis?.find((item) => item.tur === 'gecikme_payi'
+      && item.girdiler?.length === 2 && item.girdiler[0] === first && item.girdiler[1] === second);
+    return finding ? delayShare(finding, index, evidencePackage) : { kod: 'PAYDA' };
   }
+  if (left.olcu.tur === 'bos' || right.olcu.tur === 'bos') return { olcu: { tur: 'bos' } };
   const difference = left.olcu.deger - right.olcu.deger;
   if (difference < 0) return { kod: 'OLCU' };
-  return { olcu: { tur: 'deger', deger: difference, birim: 'adet', ...base } };
+  return { olcu: { ...left.olcu, deger: difference, kanitlar: [first, second] } };
 }
 
 /** Ölçünün Türkçe gösterimi (Stüdyo ve Word aynı işlevi kullanır). Eksik değer "Veri yok"tur, sıfır yazılmaz. */
@@ -272,12 +262,22 @@ export function reportPartialMeasureRefs(items) {
  * kısmi görünürlükteyse not, değerlerin yalnızca yetkili görünür görevleri yansıttığını açıkça söyler.
  */
 export function reportComponentSourceNote(component, partialRefs = new Set()) {
-  const base = componentUsesManagerSources(component)
-    ? 'Kaynak: Rota kayıtları ve yöneticinin sağladığı ek kaynaklar. Sayısal değerler yalnızca yetkili Rota kayıtlarından sunucu tarafından hesaplanmıştır.'
-    : 'Kaynak: Rota kayıtları. Sayısal değerler yetkili kayıtlardan sunucu tarafından hesaplanmıştır.';
-  return componentMeasureRefs(component).some((ref) => partialRefs.has(ref))
-    ? `${base} Değerler yalnızca yetkili görünür görevleri yansıtır; proje bütünü değildir.`
-    : base;
+  const refs = componentMeasureRefs(component);
+  const sources = [
+    ...(component.kaynaklar.some((ref) => ROTA_REF.test(ref)) ? ['Rota kayıtları'] : []),
+    ...(componentUsesManagerSources(component) ? ['yöneticinin sağladığı ek kaynaklar'] : [])
+  ];
+  const notes = sources.length ? [`Dayanak: ${sources.join(' ve ')}.`] : [];
+  if (component.tur === 'tablo' && component.veri.sutunlar.some((column) => column.tur === 'metin')) {
+    notes.push('Tablo metni Bilgin önerisidir.');
+  }
+  if (refs.length) notes.push('Tipli ölçüler yetkili Rota kayıtlarından sunucu tarafından çözülmüştür.');
+  if (refs.some((ref) => partialRefs.has(ref))) notes.push('Değerler yalnızca yetkili görünür görevleri yansıtır.');
+  return notes.join(' ');
+}
+
+export function reportComponentHasMeasures(component) {
+  return componentMeasureRefs(component).length > 0;
 }
 
 // ------------------------------------------------------------------ B3: model önerisinin bileşene dönüştürülmesi
@@ -332,7 +332,7 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
   const sectionId = bolum.kimlik;
   const issues = [];
   const issue = (kod, component = null) => issues.push(Object.freeze({ tur: 'bilesen', bolum: sectionId, bilesen: component?.kimlik ?? null, bilesenTuru: component?.tur ?? null, kod }));
-  if (proposals === undefined) return { bilesenler: [], sorunlar: [] };
+  if (proposals == null) return { bilesenler: [], sorunlar: [] };
   if (!Array.isArray(proposals)) {
     issue('YAPI');
     return { bilesenler: [], sorunlar: issues };
@@ -361,46 +361,32 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
       issue('YAPI', identity);
       continue;
     }
-    let data;
-    try {
-      data = structuredClone(raw.veri);
-    } catch {
-      issue('YAPI', identity);
-      continue;
-    }
-    const dataComponent = REPORT_DATA_COMPONENTS.includes(type);
+    const data = structuredClone(raw.veri);
     let failure = null;
-    if (dataComponent) {
-      let measures = 0;
-      let missing = 0;
-      for (const [holder, key, cell] of measurePositions(type, data)) {
-        if (!isPlainObject(cell) || cell.tur === 'metin') continue;
-        const resolved = resolveReportMeasure(cell, index, evidencePackage);
-        if (resolved.kod) { failure = resolved.kod; break; }
-        holder[key] = resolved.olcu;
-        measures += 1;
-        if (resolved.olcu.tur === 'bos') missing += 1;
+    let hasMeasures = false;
+    for (const [holder, key, cell] of measurePositions(type, data)) {
+      if (!isPlainObject(cell) || cell.tur === 'metin') continue;
+      const resolved = resolveReportMeasure(cell, index, evidencePackage);
+      if (resolved.kod) {
+        failure = resolved.kod;
+        break;
       }
-      // Model satırı kendi kanıtını göstermelidir (sunucu sahipliğinde de satır kanıtı korunur).
-      if (!failure && type === 'tablo' && Array.isArray(data.satirlar)
-        && data.satirlar.some((row) => !isPlainObject(row) || !Array.isArray(row.kanitlar) || !row.kanitlar.length)) failure = 'GONDERGE';
-      if (!failure && type !== 'tablo' && (!measures || missing === measures)) failure = 'VERI_YOK';
-      if (!failure && type === 'tablo' && measures && missing === measures && !(data.sutunlar ?? []).some((column) => column?.tur === 'metin')) failure = 'VERI_YOK';
+      holder[key] = resolved.olcu;
+      hasMeasures ||= resolved.olcu.tur === 'deger';
     }
     if (failure) {
       issue(failure, identity);
       continue;
     }
     try {
-      const owner = dataComponent ? 'sunucu' : 'model';
+      const owner = hasMeasures ? 'sunucu' : 'model';
       const candidate = { kimlik: identity.kimlik, tur: type, sira: 1, sahip: owner, icerik: REPORT_COMPONENT_FREE_CONTENT, kaynaklar: [], veri: data };
-      // Zarf, yükteki göndergelerden kurulur; yük bozuksa doğrulayıcı aynı kapalı hatayı verir.
-      try {
-        candidate.kaynaklar = reportComponentPayloadRefs(type, data);
-      } catch {
-        candidate.kaynaklar = [];
+      const component = validateReportComponent(candidate, { bolum, koken: owner, knownRefs, chunkSources, deriveRefs: true });
+      if (!hasMeasures && REPORT_DATA_COMPONENTS.includes(type)
+        && (type !== 'tablo' || !component.veri.sutunlar.some((column) => column.tur === 'metin'))) {
+        issue('VERI_YOK', identity);
+        continue;
       }
-      const component = validateReportComponent(candidate, { bolum, koken: owner, knownRefs, chunkSources });
       kept.push(component);
       accepted.set(type, (accepted.get(type) ?? 0) + 1);
     } catch (error) {

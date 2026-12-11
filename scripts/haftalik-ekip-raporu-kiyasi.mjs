@@ -67,8 +67,8 @@ function args(argv) {
   if (options.ayrinti !== undefined && !REPORT_DETAIL_LEVELS.includes(options.ayrinti)) {
     throw new Error(`Geçersiz ayrıntı düzeyi: ${options.ayrinti}`);
   }
-  if (options.bilesenler !== undefined && (options.bilesenler !== 'acik' || !['kosu', 'oynat'].includes(mode))) {
-    throw new Error('--bilesenler acik yalnızca koşu ve oynatmada kullanılabilir.');
+  if (options.bilesenler !== undefined && (!['acik', 'kapali'].includes(options.bilesenler) || !['kosu', 'oynat'].includes(mode))) {
+    throw new Error('--bilesenler acik|kapali yalnızca koşu ve oynatmada kullanılabilir.');
   }
   if (options['yonetici-karari'] !== undefined
     && (options['yonetici-karari'] !== 'korundu' || !['kosu', 'oynat'].includes(mode))) {
@@ -468,6 +468,7 @@ async function reportRun(options, mode) {
   let budgetResult = null;
   let responseText = null;
   let detail = null;
+  let componentsEnabled = options.bilesenler === 'acik';
   let replay = null;
   let replayFailure = null;
   let originalBudget = null;
@@ -497,6 +498,12 @@ async function reportRun(options, mode) {
         || (options.ayrinti !== undefined && options.ayrinti !== detail)) {
         throw Object.assign(new Error('Seçilen ayrıntı düzeyi özgün koşuyla uyuşmuyor.'), { code: 'KIYAS_AYRINTI_UYUSMAZ' });
       }
+      const recordedComponents = Object.hasOwn(original ?? {}, 'bilesen');
+      if ((replay.bilesenler !== undefined && replay.bilesenler !== recordedComponents)
+        || (options.bilesenler !== undefined && componentsEnabled !== recordedComponents)) {
+        throw Object.assign(new Error('Bileşen kipi özgün koşuyla uyuşmuyor.'), { code: 'KIYAS_BILESEN_UYUSMAZ' });
+      }
+      componentsEnabled = recordedComponents;
       requireBudget(originalBudget);
       if (original.kip !== 'kosu' || Object.keys(identity).some((key) => original[key] !== identity[key])) {
         throw Object.assign(new Error('Özgün koşunun kıyas veya cetvel kimliği uyuşmuyor.'), { code: 'KIYAS_KIMLIK_UYUSMAZ' });
@@ -539,7 +546,7 @@ async function reportRun(options, mode) {
       evidenceFailure = error;
     }
     try {
-      publishFile(rawPath, `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null, ayrinti: detail, istem_ozeti: promptDigest }, null, 2)}\n`);
+      publishFile(rawPath, `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null, ayrinti: detail, bilesenler: componentsEnabled, istem_ozeti: promptDigest }, null, 2)}\n`);
     } catch (error) {
       evidenceFailure = error;
     }
@@ -567,7 +574,7 @@ async function reportRun(options, mode) {
     let failure = null;
     try {
       const session = await openSources({ scenario, sources, sourceDeps });
-      const config = scenario.weeklyTeamReportConfig({ ayrinti: detail, ...(options.bilesenler === 'acik' ? { bilesenler: { bolumler: [] } } : {}) });
+      const config = scenario.weeklyTeamReportConfig({ ayrinti: detail, ...(componentsEnabled ? { bilesenler: { bolumler: [] } } : {}) });
       view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config, kaynaklar: { oturum: session.oturum, ekBilgi: session.ekBilgi } } });
     } catch (error) {
       if (mode === 'kosu' && !reserved) throw error;
@@ -629,7 +636,7 @@ async function reportRun(options, mode) {
       bilesenler: view.kompozisyon.bolumler.flatMap((section) => section.bloklar.filter((block) => block.icerik === 'bilesen').map((block) => block.kimlik)),
       sorunlar: (entry.sorunlar ?? []).filter((issue) => issue.tur === 'bilesen').map((issue) => ({ bolum: issue.bolum, tur: issue.bilesenTuru, kod: issue.kod }))
     } : null;
-    return { failure, promptDigest, promptChars, metrics, approval, flags: flags.length, kimlik: view.kimlik, components };
+    return { failure, promptDigest, promptChars, metrics, approval, flags: (entry.sorunlar ?? []).filter((issue) => issue.tur !== 'bilesen').length, kimlik: view.kimlik, components };
   });
   const record = {
     ...identity,
@@ -641,7 +648,7 @@ async function reportRun(options, mode) {
       ozgun_istem_dogrulandi: promptVerified }),
     yanit_ozeti: typeof responseText === 'string' ? sha256(responseText) : null,
     ...(usage ?? {}), sonuc: outcome.failure ? 'reddedildi' : 'gecerli_taslak', neden: outcome.failure, onay: outcome.approval ?? null,
-    isaretli_iddia: outcome.flags ?? null, ...(options.bilesenler === 'acik' ? { bilesen: outcome.components ?? null } : {}), olcum: outcome.metrics
+    isaretli_iddia: outcome.flags ?? null, ...(componentsEnabled ? { bilesen: outcome.components ?? null } : {}), olcum: outcome.metrics
   };
   let writeFailure = null;
   try {
@@ -722,7 +729,7 @@ try {
 const modes = { belgeler: generateDocuments, kosu: (opts) => reportRun(opts, 'kosu'), oynat: (opts) => reportRun(opts, 'oynat'), taban: baseline };
 // Kip yalnızca bu tablonun kendi anahtarlarından seçilir; kalıtılmış nesne özellikleri kip sayılmaz.
 if (!Object.hasOwn(modes, options.mode ?? '')) {
-  process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban --kayit <depo dışı dizin> [--ayrinti kisa|standart|kapsamli] [--yonetici-karari korundu]\n--ayrinti yalnızca kosu, oynat ve taban kiplerinde kullanılabilir.\n');
+  process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban --kayit <depo dışı dizin> [--ayrinti kisa|standart|kapsamli] [--yonetici-karari korundu] [--bilesenler acik|kapali]\n--ayrinti yalnızca kosu, oynat ve taban kiplerinde kullanılabilir.\n');
   process.exit(2);
 }
 await modes[options.mode](options);

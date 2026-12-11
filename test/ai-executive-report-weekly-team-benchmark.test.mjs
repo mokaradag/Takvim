@@ -596,6 +596,11 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
       text = JSON.stringify(documents);
     }
     if (durum === 'gecersiz-yazar-yaniti') text = 'geçersiz';
+    if (durum === 'bilesen-sorunu') {
+      const draft = JSON.parse(text);
+      draft.bolumler[0].bilesenler = [null];
+      text = JSON.stringify(draft);
+    }
     if (durum === 'isaretli') {
       const draft = JSON.parse(text);
       draft.iddialar[0].kanitlar = ['E9999'];
@@ -761,6 +766,34 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
         assert.equal(live.olcum.iddia_siniflari.nesnel_olgu, 1);
       }
     }
+  });
+
+  await t.test('bileşen kipi otomatik oynatılır, bileşen sorunu iddia sayısına katılmaz ve onayı engeller', () => {
+    const recordDir = path.join(dir, 'bilesen-sorunu');
+    const args = [KIYAS_BETIGI, 'kosu', '--kayit', recordDir, '--bilesenler', 'acik'];
+    const result = spawnSync(process.execPath, ['--require', preload, ...args],
+      { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'bilesen-sorunu' }, timeout: 60_000 });
+    assert.equal(result.status, 0, result.stderr);
+    const live = read(recordDir, 'kosu-olcumu.json');
+    assert.equal(live.isaretli_iddia, 0);
+    assert.equal(live.onay.ilk_deneme, 'STUDIO_CLAIMS_UNRESOLVED');
+    assert.equal(live.bilesen.sorunlar.length, 1);
+    const rawPath = path.join(recordDir, 'ham-yanit.json');
+    const raw = read(recordDir, 'ham-yanit.json');
+    assert.equal(raw.bilesenler, true);
+    delete raw.bilesenler;
+    fs.writeFileSync(rawPath, JSON.stringify(raw));
+    const replayArgs = [KIYAS_BETIGI, 'oynat', '--kayit', recordDir];
+    const replayed = spawnSync(process.execPath, replayArgs, { encoding: 'utf8', env, timeout: 60_000 });
+    assert.equal(replayed.status, 0, replayed.stderr);
+    const measurement = read(recordDir, 'oynat-olcumu.json');
+    assert.equal(measurement.ozgun_istem_dogrulandi, true);
+    assert.equal(measurement.isaretli_iddia, 0);
+    assert.deepEqual(measurement.bilesen, live.bilesen);
+    const conflict = spawnSync(process.execPath, [...replayArgs, '--bilesenler', 'kapali'], { encoding: 'utf8', env, timeout: 60_000 });
+    assert.equal(conflict.status, 1);
+    assert.match(conflict.stdout, /KIYAS_BILESEN_UYUSMAZ/u);
+    assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\n');
   });
 
   await t.test('bütçe aşımı, eksik kullanım ve kesilen belge yanıtı ölçümde ayrılır', () => {

@@ -847,8 +847,9 @@ function sectionEvidenceMetadata(sectionId, planSection, original, composition) 
     ...disclosures.flatMap((item) => item.kanitlar)
   ]);
   const originalSources = [...refs].filter((ref) => REPORT_SOURCE_REF_PATTERN.test(ref));
-  const currentSources = composition?.bolumler.find((item) => item.kimlik === sectionId)?.kaynaklar
-    .filter((ref) => REPORT_SOURCE_REF_PATTERN.test(ref)) ?? [];
+  const currentRefs = composition?.bolumler.find((item) => item.kimlik === sectionId)?.kaynaklar ?? [];
+  const currentSources = currentRefs.filter((ref) => REPORT_SOURCE_REF_PATTERN.test(ref));
+  if (composition?.sema === REPORT_COMPOSITION_SCHEMA_V3) currentRefs.forEach((ref) => refs.add(ref));
   return {
     kanitlar: [...refs].filter((ref) => !REPORT_SOURCE_REF_PATTERN.test(ref)).concat(currentSources),
     ...(originalSources.length ? { ekKaynakAtfi: true, ozgunEkKaynakAtiflari: originalSources } : {})

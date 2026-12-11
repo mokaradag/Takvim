@@ -3,6 +3,7 @@ import '../../../../app/styles/executive-report.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { applyStudioPreset, defaultStudioConfig, reportApprovalNote, STUDIO_PRESETS, studioPresetKeepsClosedSections } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { sectionPresentationConflicts } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_CUSTOM_SECTION_ID } from '../../../../domain/ai/report/reportStructure.js';
 import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { RichTextError, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
@@ -636,6 +637,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const sourceDeselected = rememberedSource?.owner === owner && rememberedSource.oturum === null;
     const pendingPlacement = purpose === 'resume' && rememberedPlacement?.owner === owner ? rememberedPlacement : null;
     const priorDraftId = pendingPlacement?.draftId ?? rememberedDraft?.id;
+    const differentDraft = purpose === 'resume' && Boolean(priorDraftId && priorDraftId !== incoming.kimlik);
     if (!adoptDraft(incoming, result.measuredAt, { preserveDocument, restoreSources: !sourceSelectionEdited.current && !sourceDeselected })) return null;
     if (purpose === 'reload') return result;
     const recovered = purpose === 'generation';
@@ -653,7 +655,16 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const savedMappings = structureInput(saved).kaynak_esleme ?? [];
     const { config: edited, session: previousSession } = configurationRef.current;
     const edits = structureEdits.current;
+    if (differentDraft) configChanges.current.get('sunum')?.delete('bilesenler');
     let base = configEdited.current ? applyConfigChanges(saved, configChanges.current) : saved;
+    if (sectionPresentationConflicts(base.sunum.bilesenler?.bolumler, {
+      gorseller: base.sunum.gorseller, oncekiGorseller: saved.sunum.gorseller
+    }).length) {
+      base = { ...base, sunum: { ...base.sunum, gorseller: saved.sunum.gorseller } };
+      configChanges.current.get('sunum')?.delete('gorseller');
+      setNotice({ ton: 'uyari', baslik: 'Kayıtlı sunum korundu',
+        metin: 'Genel sunumu değiştirmek için kayıtlı bölüm tercihlerini gözden geçirin.' });
+    }
     if (edits.resetComparison && base.istek.karsilastirma === 'ozel_donem') {
       const istek = { ...base.istek, karsilastirma: 'yok' };
       delete istek.karsilastirma_donemi;
@@ -666,7 +677,6 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const editedSession = configEdited.current ? previousSession : null;
     const savedSession = draftPlacementSession(incoming);
     const sameScope = samePlacementScope(saved.istek.kapsam, base.istek.kapsam);
-    const differentDraft = purpose === 'resume' && Boolean(priorDraftId && priorDraftId !== incoming.kimlik);
     // Doğrulanamayan eski yerleşim, oturumu boş bırakılarak kaldırılmayı bekleyen karar olarak gösterilir.
     const canKeepDocumentMappings = !editedSession || savedSession === editedSession;
     const localMappings = configEdited.current ? (structureInput(edited).kaynak_esleme ?? []).filter(({ kaynak }) =>
@@ -720,8 +730,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       ? { ...entry, bolumler: [] } : entry);
     base = { ...base, yazim: { ...base.yazim, kapali_bolumler: [...closed] } };
     const existingMappings = (structureInput(base).kaynak_esleme ?? []).map(({ kaynak }) => kaynak);
-    const next = existingMappings.length || localMappings.length || safeMapping.length
-      ? withSourceMapping(dropSourceMappings(base, existingMappings), [...localMappings, ...safeMapping]) : base;
+    const next = reconcileStudioComponents(existingMappings.length || localMappings.length || safeMapping.length
+      ? withSourceMapping(dropSourceMappings(base, existingMappings), [...localMappings, ...safeMapping]) : base);
     const session = staleSourceMappings(next, [REPORT_SOURCE_NOTE_ID]).length ? (editedSession ?? savedSession) : null;
     const confirmed = pendingPlacement?.confirmed === placementConfirmationKey(next, session, incoming.kimlik);
     const scopePending = !confirmed && (placementScopePendingRef.current || Boolean(!sameScope && restoredMapping.length));
@@ -1503,7 +1513,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
 
   const changeConfig = useCallback(async (requested, presetId = null, requestedFields = []) => {
     if (discardRef.current || consentWithdrawals.has(owner)) return;
-    // 4I-E3B/C: kaldırılan/kapatılan bölümün ya da artık uygun olmayan türün bileşen tercihi düşer (devredilmez).
+    const conflicts = sectionPresentationConflicts(requested.sunum.bilesenler?.bolumler, {
+      gorseller: requested.sunum.gorseller, oncekiGorseller: config.sunum.gorseller
+    });
+    if (conflicts.length && !window.confirm(`Genel sunum değişirse ${conflicts.length} bölümün görsel bileşen tercihleri daralacak. Devam edilsin mi?`)) return;
     let next = reconcileStudioComponents(requested);
     const scopeChanged = !samePlacementScope(config.istek.kapsam, next.istek.kapsam);
     const current = draftRef.current;

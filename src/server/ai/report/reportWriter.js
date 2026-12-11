@@ -148,7 +148,7 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = R
     let plan = buildReportSectionPlan(evidencePackage, writerStyle, {
       kapaliBolumler,
       editoryal,
-      ...(yapi != null ? { yapi, kaynakKimlikleri: (sourcePackage?.kaynaklar ?? []).map((source) => source.kimlik) } : {})
+      ...(yapi != null ? { yapi, preserveCustomMode: Boolean(bilesenler), kaynakKimlikleri: (sourcePackage?.kaynaklar ?? []).map((source) => source.kimlik) } : {})
     });
     // 4I-E3B/C: bileşen tercihi verildiyse plan bölüm başına izinli türleri taşır; verilmezse plan ve istem aynıdır.
     if (bilesenler) plan = bindReportPlan(Object.freeze({ ...plan, bilesenler: buildReportComponentPlan(plan, bilesenler) }), evidencePackage);

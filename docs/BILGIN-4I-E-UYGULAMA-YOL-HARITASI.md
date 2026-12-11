@@ -658,14 +658,18 @@ Bu alt bölüm v2.4 ile eklendi; §13.1'deki E3A kaydı tarihseldir ve değişti
 - **Kompozisyon modülü.** `src/domain/ai/report/reportComponentComposition.js` bileşen planını, bölüm kapasitesini
   (sunucu bloklarına ayrılan yer düşülerek), ölçü dizinini, değer çözümünü, v3 doğrulamasını, başlık numaralarını ve
   kaynak notlarını tek yerde toplar. Stüdyo ve Word aynı yardımcıları kullanır.
-- **Sayısal çözüm (B2).** Model hücreleri `gonderge`, `oran`, `fark` ya da `bos` biçimindedir; sunucu bunları
+- **Sayısal çözüm (B2).** Model hücreleri `gonderge`, `fark` ya da `bos` biçimindedir; sunucu bunları
   `{ tur: 'deger', deger, birim, donem, kapsam, kaynak, kanitlar }` ya da `{ tur: 'bos' }` hücresine çevirir. Oran
   yalnızca geçerli paydalı `gecikme_payi` türetilmiş ölçüsünden, fark yalnızca aynı birim ve dönemdeki ölçülerden
-  üretilir; negatif fark reddedilir. Kısmi görünürlükteki ölçü değeri sunucu kartlarıyla aynı kuralla gösterilir ve
+  üretilir; negatif fark reddedilir. Önceki `oran` önerisi de yalnızca aynı sunucu türetimine bağlanır.
+  Proje kimliği sözleşmeye sığmayan ölçü, yerel bileşen sorunu verir. Kısmi görünürlükteki ölçü değeri sunucu kartlarıyla aynı kuralla gösterilir ve
   kaynak notu proje bütünü olmadığını söyler. Eksik değer boş kalır.
 - **Tek çağrıda öneri (B3).** Yazım isteminin bölüm planına bileşen izinleri ve kapasite eklenir; çıktı sınırı bileşen
   açıkken sabit 6.000 belirteç artar. Ayrıştırıcı bileşen kipinde geçersiz bir öneriyi yalnızca o bileşenden düşürür
   ve E2 sorun listesine `tur: 'bilesen'` kaydı (`IZIN`, `GONDERGE`, `PAYDA`, `VERI_YOK` ve yapı kodları) ekler.
+  Yerel ayıklama biçimce geçerli JSON belgelerine uygulanır. Yinelenen alan, aşırı iç içelik ve yanıt boyutu
+  için belge düzeyindeki katı sınırlar korunur. Bileşen metninde kaynak üyeliği ve bölüm izni yapısal olarak
+  doğrulanır. Metnin anlamsal doğrulanması yöneticinin incelemesine, tipli ölçü çözümü sunucuya aittir.
   Kayıtta ham model içeriği bulunmaz. Otomatik onarım, yeniden deneme ve gizli çağrı yoktur.
 - **Stüdyo (B4).** `StudioComponents.jsx` doğrulanmış bileşenleri salt okunur gösterir (`ers-rc-*` sınıfları, PR #136
   belirteçleri, açık/koyu tema, hareket azaltma). Tablo ve şekil numaraları `reportCompositionCaptions` ile Word'le

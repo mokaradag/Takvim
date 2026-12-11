@@ -7,6 +7,7 @@ import {
   REPORT_DATA_COMPONENTS,
   REPORT_HIGHLIGHT_LABELS,
   reportChartDescription,
+  reportComponentHasMeasures,
   reportComponentSourceNote,
   reportMeasureNote,
   reportPartialMeasureRefs
@@ -48,7 +49,7 @@ function ComponentFrame({ component, label, data = false, children }) {
     <figcaption className="ers-rc-head">
       <span className="ers-rc-type">{data ? <Icons.Database size={12} aria-hidden="true" /> : <Icons.Sparkles size={12} aria-hidden="true" />}{label}</span>
       <span className="ers-rc-origin" title={FROZEN_REASON}>
-        {data ? 'Değerler Rota kayıtlarından · sunucu hesapladı' : 'Model önerisi · kanıta bağlı'}
+        {data ? 'Tipli ölçüler Rota kayıtlarından' : 'Model önerisi · kanıta bağlı'}
       </span>
       {refs.length > 0 && <span className="ers-rc-refs" title={`Dayanak: ${refs.join(', ')}`}>{refs.length} kanıt</span>}
     </figcaption>
@@ -60,7 +61,7 @@ function ComponentFrame({ component, label, data = false, children }) {
 function ComponentTable({ component, number, partialRefs }) {
   const data = component.veri;
   const caption = `Tablo ${number}: ${data.baslik}`;
-  return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS.tablo} data>
+  return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS.tablo} data={reportComponentHasMeasures(component)}>
     <p className="ers-caption ers-rc-caption">{caption}</p>
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={caption}>
       <table className="ers-table ers-rc-table" aria-label={caption}>
@@ -113,7 +114,7 @@ function HorizontalBars({ chart, max }) {
         const cell = series.noktalar[pointIndex].olcu;
         return <div key={series.ad} className="ers-chart-row">
           <span className="ers-chart-track">{cell.tur === 'deger'
-            ? <span className="ers-chart-bar" style={{ width: `${(cell.deger / max) * 100}%`, background: SERIES_COLOURS[seriesIndex] }} />
+            ? <span className={`ers-chart-bar${cell.deger > 0 ? ' is-positive' : ''}`} style={{ width: `${(cell.deger / max) * 100}%`, background: SERIES_COLOURS[seriesIndex] }} />
             : <span className="ers-chart-gap" />}</span>
           <span className="ers-chart-value"><Measure cell={cell} /></span>
         </div>;
@@ -132,7 +133,7 @@ function VerticalBars({ chart, max }) {
           return <div key={series.ad} className="ers-vchart-slot">
             <span className="ers-vchart-value"><Measure cell={cell} /></span>
             {cell.tur === 'deger'
-              ? <span className="ers-vchart-bar" style={{ height: `${Math.max(1.5, (cell.deger / max) * 100)}%`, background: SERIES_COLOURS[seriesIndex] }} />
+              ? <span className="ers-vchart-bar" style={{ height: `${cell.deger === 0 ? 0 : Math.max(1.5, (cell.deger / max) * 100)}%`, background: SERIES_COLOURS[seriesIndex] }} />
               : <span className="ers-vchart-bar is-missing" />}
           </div>;
         })}
@@ -162,13 +163,18 @@ function LineChart({ chart, max }) {
             stroke={SERIES_COLOURS[seriesIndex]} strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />);
         })}
       </svg>
-      {chart.seriler.map((series, seriesIndex) => series.noktalar.map((point, index) => (point.olcu.tur === 'deger'
-        ? <span key={`${series.ad}-${index}`} className="ers-line-point" style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%`, '--ers-series': SERIES_COLOURS[seriesIndex] }}>
-          <span className="ers-line-label">{formatReportMeasure(point.olcu)}</span>
-        </span>
-        : <span key={`${series.ad}-${index}`} className="ers-line-missing" style={{ left: `${x(index)}%` }}>Veri yok</span>)))}
+      {chart.seriler.map((series, seriesIndex) => series.noktalar.map((point, index) => point.olcu.tur === 'deger' && (
+        <span key={JSON.stringify([series.ad, index])} className="ers-line-point"
+          style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%`, '--ers-series': SERIES_COLOURS[seriesIndex] }} />
+      )))}
     </div></div>
     <div className="ers-vchart-labels">{labels.map((label) => <span key={label}>{label}</span>)}</div>
+    <ul className="ers-line-values">
+      {chart.seriler.map((series, index) => <li key={series.ad}>
+        <strong style={{ '--ers-series': SERIES_COLOURS[index] }}>{series.ad}</strong>
+        <span>{series.noktalar.map((point) => `${point.etiket}: ${formatReportMeasure(point.olcu)}`).join(' · ')}</span>
+      </li>)}
+    </ul>
   </div>;
 }
 

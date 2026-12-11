@@ -217,6 +217,10 @@ function day(value, path) {
   return value;
 }
 
+export function isReportComponentScopeId(value) {
+  return typeof value === 'string' && SCOPE_ID.test(value) && value.length <= REPORT_COMPONENT_LIMITS.scopeIdChars;
+}
+
 function scope(value, path) {
   if (!isPlainObject(value)) fail('ALAN', path);
   if (value.tur === 'rapor') {
@@ -225,8 +229,10 @@ function scope(value, path) {
   }
   if (value.tur !== 'proje') fail('DEGER', `${path}.tur`);
   closed(value, ['tur', 'kimlik'], path);
-  if (typeof value.kimlik !== 'string' || !SCOPE_ID.test(value.kimlik)) fail('DEGER', `${path}.kimlik`);
-  if (value.kimlik.length > REPORT_COMPONENT_LIMITS.scopeIdChars) fail('SINIR', `${path}.kimlik`);
+  if (!isReportComponentScopeId(value.kimlik)) {
+    if (typeof value.kimlik === 'string' && SCOPE_ID.test(value.kimlik)) fail('SINIR', `${path}.kimlik`);
+    fail('DEGER', `${path}.kimlik`);
+  }
   return Object.freeze({ tur: 'proje', kimlik: value.kimlik });
 }
 
@@ -321,7 +327,7 @@ function tablePayload(value, path, context) {
     });
     return Object.freeze({
       hucreler: Object.freeze(cells),
-      kanitlar: refs(row.kanitlar, `${at}.kanitlar`, context, { min: context.sahip === 'model' ? 1 : 0 })
+      kanitlar: refs(row.kanitlar, `${at}.kanitlar`, context, { min: context.sahip === 'model' || context.deriveRefs ? 1 : 0 })
     });
   });
   return Object.freeze({ baslik: text(value.baslik, REPORT_COMPONENT_LIMITS.captionChars, `${path}.baslik`), sutunlar: Object.freeze(columns), satirlar: Object.freeze(rows) });
@@ -466,7 +472,7 @@ function contextOf(options, section) {
  *
  * @param {object} raw - Aday bileşen.
  * @param {{ bolum: { kimlik: string, rol?: string, kaynak_izni?: string[]|null }, koken?: 'model'|'kullanici'|'sunucu',
- *           knownRefs?: Set<string>, chunkSources?: Map<string, string>, path?: string,
+ *           knownRefs?: Set<string>, chunkSources?: Map<string, string>, path?: string, deriveRefs?: boolean,
  *           izdusum?: '4i-kompozisyon-1'|'4i-kompozisyon-2' }} options - Bölüm ve köken bağlamı; izdüşümde kaynak sürüm.
  * @returns {object} Kanonik bileşen.
  */
@@ -474,7 +480,7 @@ export function validateReportComponent(raw, options) {
   const section = options?.bolum;
   const v1 = isV1Projection(options);
   const role = sectionRole(section, v1);
-  return componentIn(raw, options?.path ?? '$', { ...contextOf(options ?? {}, section), bolum: section.kimlik, rol: role, v1 });
+  return componentIn(raw, options?.path ?? '$', { ...contextOf(options ?? {}, section), bolum: section.kimlik, rol: role, v1, deriveRefs: options?.deriveRefs === true });
 }
 
 function componentIn(raw, path, context) {
@@ -514,7 +520,8 @@ function componentIn(raw, path, context) {
   let envelopeRefs;
   if (free) {
     const expected = reportComponentPayloadRefs(raw.tur, data);
-    if (raw.kaynaklar.length !== expected.length || raw.kaynaklar.some((ref, index) => ref !== expected[index])) fail('GONDERGE', `${path}.kaynaklar`);
+    if (expected.length > REPORT_COMPONENT_LIMITS.maxRefsPerComponent) fail('SINIR', `${path}.kaynaklar`);
+    if (!context.deriveRefs && (raw.kaynaklar.length !== expected.length || raw.kaynaklar.some((ref, index) => ref !== expected[index]))) fail('GONDERGE', `${path}.kaynaklar`);
     envelopeRefs = Object.freeze(expected);
   } else {
     // Bugünkü sabit içerikte: sunucu bloğu değerini kanıt paketinden kendisi hesaplar, gönderge taşımaz (v1/v2 kuralı).

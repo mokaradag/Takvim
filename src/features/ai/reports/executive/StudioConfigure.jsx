@@ -21,7 +21,7 @@ import {
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { appendixPresentation, formatDayRange, preflightStudioConfig, sectionNumber, setStudioComponents, studioComponentChoices, studioComponentSections, studioComponentsEnabled, studioPresentationComponents, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError, toggleStudioComponent } from './studioModel.js';
-import { REPORT_COMPONENT_TYPE_LABELS } from '../../../../domain/ai/report/reportComponentComposition.js';
+import { REPORT_COMPONENT_TYPE_LABELS, sectionPresentationConflicts } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { StudioSources } from './StudioSources.jsx';
 import { StudioStructure } from './StudioStructure.jsx';
 import { dropSourceMappings, structurePlacementSummary, structureReportPlan, structureRows, structureSectionAssignments, structureSectionConflicts, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
@@ -187,7 +187,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         {hasDraft && <button type="button" className="btn ers-resume" onClick={onResume} disabled={busy || !canResume}>
           <Icons.Edit size={14} aria-hidden="true" /> {dirtyConfig ? 'Mevcut taslağa dön (önceki yapılandırma)' : 'Taslağa dön'}
         </button>}
-        <p className="ers-hint">Rapor yetkili kayıtlarınızdan sunucuda hazırlanır. Sayılar, tablolar ve grafikler sunucunundur; anlatıyı Bilgin yazar, siz inceleyip onaylarsınız.</p>
+        <p className="ers-hint">Rapor yetkili kayıtlarınızdan sunucuda hazırlanır. Tipli ölçüler sunucuda çözülür. Bilgin anlatıyı yazar ve sunum bileşenleri önerir. Raporu siz inceleyip onaylarsınız.</p>
       </div>
     </aside>
   </div>;
@@ -424,8 +424,10 @@ function SectionsField({ config, availability, onChange, error, structureHeading
       {STUDIO_OPTIONS.bolumler.map((sectionId) => {
         const open = !closed.has(sectionId);
         const { yalniz, paylasimli } = structureSectionConflicts(config, sectionId);
-        const needsDecision = open && (yalniz.length > 0 || paylasimli.length > 0);
+        const presentationConflict = sectionPresentationConflicts(config.sunum.bilesenler?.bolumler, { bolum: sectionId }).length > 0;
+        const needsDecision = open && (yalniz.length > 0 || paylasimli.length > 0 || presentationConflict);
         const description = assigned(sectionId) ? 'Bu bölüme kaynak atanmış. Kapatmak için Rapor yapısı kartında kaynakların yerleşimine karar verin.'
+          : open && presentationConflict ? 'Kapatmak için Rapor yapısı kartında bölümün biçim tercihine karar verin.'
           : needsDecision ? 'Kanıt varsa yazılır. Kapatmak için Rapor yapısı kartında kayıtlı yerleşim kararını çözün.'
             : open ? 'Kanıt varsa yazılır; veri yoksa başlığıyla kaldırılır.' : 'Kapalı: zorunlu bütünlük açıklamaları zorunlu bölümlere taşınır.';
         return <ToggleField key={sectionId} label={rows.find((row) => row.kimlik === sectionId).gorunenBaslik}
