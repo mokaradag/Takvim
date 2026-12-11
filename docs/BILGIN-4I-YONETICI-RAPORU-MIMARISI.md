@@ -678,8 +678,8 @@ Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §12.1.
 
 ### 12.3 Rapor bileşenleri sözleşmesi ve sunum tercihleri (4I-E3A, 10.12.2026)
 
-Ayrıntı: `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §13.1. E3 sözleşme (E3A), üretim ve sayısal çözüm (E3B) ve
-dinamik DOCX (E3C) olarak bölündü.
+E3A, [PR #139](https://github.com/mokaradag/Takvim/pull/139) ile 11 Aralık 2026'da `main` dalına birleştirildi.
+Sözleşme ve tarihsel kabul ayrıntıları [4I-E yol haritası](BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md) §13.1 ve §23'tedir.
 
 - **Bileşen sözleşmesi `rapor-bileseni-1`** (`src/domain/ai/report/reportComponents.js`, saf):
   - E1 blok alanlarına (`kimlik, tur, sira, sahip, icerik, kaynaklar`) tür bazlı, kapalı ve sınırlı `veri` yükü ekler;
@@ -702,11 +702,36 @@ dinamik DOCX (E3C) olarak bölündü.
   çelişen tercih reddedilir; sessiz devretme ya da daraltma yoktur.
 - **Üretime bağlı değildir.** `4i-studyo-1`, `rapor-yapisi-1`, `4i-kompozisyon-1/2`, yazar istemi ve Word üreticisi
   değişmedi; üretim yapılandırması yeni alanları reddeder ve sunucu, Stüdyo arayüzü ve uçlar yeni modülleri içe aktarmaz
-  (sınamayla korunur). 48 senaryoluk bayt eşitliği korunur. `4i-kompozisyon-3` E3B'dedir.
+  (sınamayla korunur). 48 senaryoluk bayt eşitliği korunur. `4i-kompozisyon-3` ve yeni bileşenlerin üretimi
+  birleşik E3B/C tesliminde planlanıyor.
 - **Arayüz:** Yapılandır adımında "Sunum ve kapak" kartı, ayrıntı kartlarında sunucunun kanıt sınırları ve gerçek
   yapılandırmadan "Rapor planı" (§13.7).
 - **Kıyas:** 50 görevli haftalık ekip raporu cetveli, sentetik belgeler, belirlenimci sınama ve geliştirme betiği
   `scripts/haftalik-ekip-raporu-kiyasi.mjs`; kayıt `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/`.
+
+### 12.4 Birleşik E3B/C üretim ve DOCX mimarisi (planlandı)
+
+v2.3, E3A sözleşmelerini taban alır. B iş paketleri (yapılandırma ve kompozisyon, sayısal çözüm, üretim ve Stüdyo)
+ile C iş paketi (dinamik kurumsal DOCX) aynı işlevsel PR'da ve ortak kabulde tamamlanır. Stüdyo ile Word'ün
+birlikte teslimi, onaylanan belgede bileşen kaybını ve geçici onay, indirme ve uyumluluk davranışlarını önler.
+
+- **Yapılandırma ve kompozisyon.** `bolum-sunumu-1` için mevcut yapılandırmaya geriye uyumlu isteğe bağlı uzantı
+  tercih edilir. `4i-kompozisyon-3` doğrulanmış bileşenleri kanonik biçimde taşır. v1/v2 şemaları, özetleri,
+  eski taslakların okunması, onaylanması ve indirilmesi ile 48 senaryoluk eski yazar bayt eşitliği korunur.
+- **Yazım ve sayısal çözüm.** Model mevcut tek yazım çağrısında bileşen ve yerleşim önerir. Sunucu kapalı şemayı,
+  kökeni, kanıt üyeliğini, bölüm kaynak ve sunum iznini, tür ve tekrar sınırlarını doğrular. Sayısal değerler
+  yetkili Rota E/F göndergelerinden birim, dönem, kapsam, köken ve kanıtıyla çözülür. Eksik değer boş kalır.
+  Oran için geçerli payda, karşılaştırma için uyumlu ölçüler gerekir. Geçersiz yapılar açıkça reddedilir.
+- **Önizleme ve dışa aktarım.** Stüdyo, PR #136 kurumsal arayüzüyle gerçek bileşenleri ve kullanılabilir
+  bölüm tercihlerini gösterir. DOCX aynı kanonik kompozisyonun onay özetini doğrulayarak sekiz türü aynı
+  içerik, sıra, değer ve kanıt bağlantılarıyla mevcut kurumsal şablon ve kapaklarla üretir. Bir bileşen
+  üretilemediğinde dışa aktarım açıkça durur.
+
+Anlamsal zekâ modelin, yapısal güvence sunucunun, nihai karar yöneticinin sorumluluğundadır. E1 kaynak yaşam
+döngüsü ve yalıtımı, E2 bölüm yapısı ve eşleme, hariç kaynaklar, yetkiler, bütçeler ve İddia İnceleme ve Karar
+Sözleşmesi korunur. İşaretler yalnız açık yönetici kararıyla kapanır. Anlamsal eşdeğerlik, sayısal eşleştirme,
+bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kapsam dışıdır. Ortak kabul
+[Kıyas ve Kabul Çerçevesi](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md) §13'te tanımlanır.
 
 ---
 
@@ -904,3 +929,4 @@ belgeye gömülmez. Stüdyo taslağı sunucunun süreç belleğinde en çok 60 d
 | Ek kaynak ayrıştırıcıları | 4I-E1 | **Karar (05.12.2026):** depoda, harici kitaplıksız sınırlı DOCX/PDF/XLSX çıkarıcıları; süreç içi, süre/iptal denetimli (§12.1); işçi iş parçacığı gerekirse gerçek donanım ölçümüyle sonraki artımda |
 | Ek kaynakların modele iletimi | 4I-E1 | **Karar (05.12.2026):** tek yazım çağrısında ayrı güvenilmez iletiler; belge başına çağrı, özetleyici ya da denetçi yok |
 | Bileşen sözleşmesinin sürümü | 4I-E3A | **Karar (10.12.2026):** saf `rapor-bileseni-1` ve `bolum-sunumu-1`; üretim sürümü açılmadı; `4i-kompozisyon-3` ve yapılandırma bağlantısı E3B'de (§12.3) |
+| Bileşen üretimi ve dinamik DOCX teslimi | 4I-E3B/C | **11.12.2026 v2.3 kararı.** B ve C tek işlevsel PR ve ortak kabulde tamamlanır. Stüdyo ve Word aynı onaylı kompozisyonu tüketir (§12.4) |

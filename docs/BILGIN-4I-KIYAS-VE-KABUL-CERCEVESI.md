@@ -231,6 +231,7 @@ maddi iddia ve `%100` yayımlanan nesnel olgu doğruluğu) yönetici incelemesi 
 | 4I-C | C eşikleri: Word'de onarımsız açılış, bütün sayfaların görsel incelemesi (LibreOffice ve Microsoft Word ayrı kaydedilir), stil sözleşmesi, Türkçe karakter, sunucu görselleri; anlatı aynen; ek model çağrısı 0; etkin içerik ve dış ilişki yok; markalı kabul resmî logo varlıklarıyla dağıtım ortamında |
 | 4I-D | Yönetici geliştirici yardımı olmadan oluşturur, inceler, düzeltir, önizler, sonlandırır ve indirir. Yayımlama A kapıları yönetici incelemesiyle sağlanır. Her içerik çıkışında yetki yeniden denetlenir. |
 | 4I-E | Ek bilgi raporu iyileştirir; yüklenen içerik izin verilen süreden sonra kalmaz; güvenlik sınamaları |
+| 4I-E3B/C | Bileşen üretimi, Stüdyo önizlemesi ve dinamik DOCX tek işlevsel PR'da ortak mühendislik kabulünden geçer (§12–§13). |
 
 Eski 4I-C kapısı (önce/sonra raporları, yerel onarım, otomatik yayımlama kapıları) artımla birlikte iptal edildi
 (2026-11-29).
@@ -355,7 +356,7 @@ dağıtım ortamında yapılacaktır.
 
 ---
 
-## 12. 50 görevli haftalık ekip raporu boylamsal kıyası (4I-E3A)
+## 12. 50 görevli haftalık ekip raporu boylamsal kıyası
 
 **Amaç:** gerçekçi büyüklükte bir haftalık ekip raporunda yetkili kapsamın, kanıt seçiminin, atıf izlenebilirliğinin
 ve negatif kontrollerin aynı ölçütle sürümden sürüme karşılaştırılması. 48 senaryoluk kıyas kümesinin (§2) yerine
@@ -391,5 +392,61 @@ Doğrulanmış iddia kanıtı bağlı olduğu paragrafın veya tespitin gönderg
 işaretlerindeki kanıt adayları atfa sayılmaz. Kritik olgu ölçümü yapısal izlenebilirliği gösterir. Anlamsal doğruluk
 insan incelemesiyle (§4) değerlendirilir. Türkçe anlam için düzenli ifade ya da anahtar sözcük kullanılmaz.
 
-**İlk kayıt (10.12.2026):** `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/` (Haiku 5.5 vekil koşusu; kurum içi
-nitelendirme değildir).
+**Tarihsel E3A tabanı (10.12.2026).** Haiku 5.5 vekil koşusu ve belirlenimci sonuçlar
+[E3A kabul kaydında](kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/README.md) yer alır. Bunlar kurum içi
+nitelendirmeden ve üretim kabulünden ayrı tarihsel ölçümlerdir.
+
+| Ölçüt | Tarihsel sonuç |
+| --- | --- |
+| Yetkili görev seçimi | Kapsamlı kanıtta 50/50, Standart kanıtta 45/50. Göstergeler tüm yetkili kapsamı yansıttı. |
+| Atıf ve izlenebilirlik | 40/50 görev atıflı, 12/12 kritik olgu yapısal olarak izlenebilir. Anlamsal doğruluk insan incelemesiyle ölçülür. |
+| Negatif kontrol ve iddia | İstem, taslak ve Word'de sıfır negatif kontrol izi. Ana canlı raporda sıfır işaretli iddia. |
+| Anlatım ve süre | Taslak genelinde 20 görev başlığı kelimesi kelimesine aktarıldı. Rapor üretimi yaklaşık 174,4 saniye sürdü. |
+
+İnsan incelemesinde desteklenmeyen bir ilişki, yönetici notundaki tarihin yanlış kaynağa atfı, bölümler arasında
+yinelenen tespit ve gereğinden fazla doğrudan görev başlığı görüldü. E3B/C bunları model yönergeleri ve insan
+kalite değerlendirmesiyle ele alır. Yapısal doğrulama ve kanıt izinleri korunur. Mekanik Türkçe anlam denetimi
+kapsam dışıdır.
+
+**E3B/C boylamsal ölçümü.** Aynı `surum: 1` cetvelini ve sentetik belgeleri kullan. Belirlenimci tabanı çalıştır
+ve uyumlu ham yanıt erişilebiliyorsa çevrimdışı yeniden oynat. Yeni birleşik uçtan uca koşuyu ayrı kaydet. 50 görevli
+Kapsamlı raporda, kapak ve ekler hariç yaklaşık 3–5 sayfada yönetim düzeyinde sonuç ve iş akışı sentezi hedeflenir.
+Maddi olgu kapsamı, kaynak kökeni, sayısal doğruluk, süre ve belirteç maliyeti karşılaştırılır. E3A'da taslağın
+tamamında ölçülen özgün başlık sayısının, bileşenli anlatının başlık sayısıyla doğrudan eşleştirilemeyeceği kaydedilir.
+Sınırlı canlı vekil ölçümü işlevsel aşamada, önceden belirlenen çağrı, girdi, çıktı, düşünme ve süre bütçesiyle
+planlanır. v2.3 dokümantasyon güncellemesi tarihsel modeli yeniden çalıştırmaz.
+
+İnsan değerlendirmesi §4'teki 1–5 ölçeğini, bağımsız puanlama yöntemini ve rapor düzeyindeki mekanik döküm
+ölçütünü kullanır. Puanlar ve gerekçeleri koşu kaydına yazılır. Mekanik döküm veya maddi editoryal gerileme ortak
+kabulü engeller. §5'teki 48 senaryolu aday eşikleri 4I-B kurum içi nitelendirmesinde uygulanır.
+
+## 13. Birleşik 4I-E3B/C mühendislik kabulü
+
+B1–B4 ve C tek işlevsel PR'ın iç iş paketleridir. Tüm iş paketleri
+[4I-E yol haritasının](BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md) §20 matrisinde tek ortak kapıdan geçer.
+Mevcut senaryolar, 48 senaryoluk eski yazar bayt eşitliği ve eski taslakların okuma, onay ve indirme güvenceleri
+korunur. Eksenler risk odaklı ikili kapsam ve yüksek riskli birleşimlerle sınanır.
+
+| Alan | Zorunlu kapsam |
+| --- | --- |
+| Yapılandırma ve sürüm | Dört yaklaşım ve yedi kapsam türü, Akıllı ve Özelleştirilmiş kipler, 0/1/6 özel bölüm, uzun başlık, sıra, kapalı bölüm ve hazır ayar. Tercih yokluğunda eski yol, v1/v2/v3 ayrımı ve kanonik gidiş-dönüş. |
+| Bileşen ve bölüm tercihi | Paragraf, alt başlık, madde işaretli liste, numaralı liste, tablo, gösterge kartı, grafik ve vurgu kutusu. Tekli, çoklu ve tümü izinleri, desteklenen tekrarlar, sınır ihlali ile yanlış sahip, atıf veya yapının açık reddi. |
+| Sayısal çözüm | Yetkili E/F göndergeleriyle doğru birim, dönem, kapsam, köken ve kanıt. Eksik, yanlış veya çözülemeyen gönderge, uyumsuz ölçü, geçersiz payda ve seyrek veri. Eksik değer boş kalır, desteklenebilir alternatifin gerekçesi gösterilir. |
+| Kaynak, yetki ve durum | 0/1/2–4/5 ek dosya ve altıncı dosyanın reddi. DOCX, metin PDF, XLSX ve yönetici notu; çelişen, boş, hariç, silinen ve süresi dolan kaynaklar. Bölüm izinleri, mevcut bayraklar, kullanıcı ve oturum yalıtımı, kapsam, eşzamanlılık, yenileme ve iptal. |
+| Onay ve içerik eşliği | Açık iddia işareti, sürüme bağlı yönetici kararı, içerik değişince onayın düşmesi. Stüdyo ile onaylı DOCX'te bütün bileşenlerin içerik, sıra, değer ve kanıt ilişkileri eşit. Eksik bileşenli çıktı engellenir. Başarısız üretim eski taslak üzerinden başarılı sayılmaz. |
+| Belge ve görsel kabul | İki kurumsal kapak, uzun başlık, yoğun ve seyrek veri, kaynaklı ve kaynaksız rapor. Dinamik tablo ve şekil numaraları, çok sayfalı tabloda yinelenen başlık satırı, başlık ve içerik birlikteliği, kart grubu sayfalaması, taşma ve boş sayfa denetimi. |
+| Regresyon ve anlatım | Tam sınama paketi, lint, üretim derlemesi, diff denetimi ve uygulanabilir CI. 50 görevli kıyas, uzun metin, seyrek kanıt, olumsuzluk ve farklı ifadeler. Anlamsal kaliteyi insan değerlendirir. |
+
+Gerçek Chromium kabulü, mevcut kapsayıcı altyapısında üretim derlemesi ve sentetik veriyle yükleme, yapılandırma,
+yeni taslak, kanıt, inceleme ve karar, onay ve Word indirme akışını kapsar. PR #136 kurumsal kimliğine uyum,
+masaüstü (1920/1366), tablet (1024/768), mobil (390/360/320), açık ve koyu tema, %125 metin, %200 yakınlaştırma,
+klavye, odak, kontrast, hareket azaltma ve taşma ekran görüntüleriyle görsel olarak incelenir.
+
+En az altı gerçek DOCX varyantı sınanır. Sekiz tür, iki kapak, 50 görev ve çok sayfalı tablolar için gerekiyorsa ek
+varyant hazırlanır. Word XML'i içerik, sıra, sayısal değer, numaralandırma ve biçim açısından doğrulanır. Zorunlu
+DOCX varyantlarının tamamı LibreOffice ile çizilir ve her sayfa görsel olarak incelenir. Microsoft Word, gerçek ekran
+okuyucu, gerçek SQL Server, resmî logolu kabul, kurum içi model nitelendirmesi ve endüstriyel/pilot kabulü ayrı
+dış ön koşullardır.
+
+Açık P0/P1, maddi regresyon, yetki veya kanıt kaybı, onay bütünlüğü ihlali, veri sızıntısı, Stüdyo–DOCX eşliği
+bozukluğu ya da ciddi görsel kusur ortak kabulü engeller.

@@ -89,8 +89,9 @@ gösterilmez. Kurumsal kimlik içeren görüntüler depoya konmaz (sürüm denet
 4I-E  Çoklu belge, dinamik kompozisyon ve esnek kurumsal sunum (eski numarası 4I-F; dört alt artım)
   │     4I-E1 çoklu belge işleme ve ortak kompozisyon sözleşmesi   (birleştirildi)
   │     4I-E2 dinamik rapor yapısı ve kaynak yerleşimi              (birleştirildi, PR #138)
-  │     4I-E3A bileşen sözleşmesi ve sunum tercihleri              ← bu artım (uygulandı, PR incelemede)
-  │     4I-E3B bileşen üretimi · 4I-E3C dinamik DOCX · 4I-E4 Stüdyo ve endüstriyel kabul (planlandı)
+  │     4I-E3A bileşen sözleşmesi ve sunum tercihleri              (birleştirildi, PR #139)
+  │     4I-E3B/C bileşen üretimi, Stüdyo ve dinamik DOCX           (tek işlevsel PR ve ortak kabul)
+  │     4I-E4 gelişmiş Stüdyo ve endüstriyel kabul                  (planlandı)
   ┆
 4J    Kalıcı arka plan raporlama ve teslim (bu yol haritasının dışında)
 ```
@@ -402,17 +403,20 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
 
 ## 4I-E — İsteğe bağlı geçici belge zenginleştirme, dinamik kompozisyon ve esnek kurumsal sunum
 
-**Durum: SÜRÜYOR.** 4I-E1 ve 4I-E2 (PR #138) birleştirildi; 4I-E3, 10.12.2026'da E3A/E3B/E3C olarak bölündü; 4I-E3A bu
-dalda uygulandı ve PR incelemededir; 4I-E3B, 4I-E3C ve 4I-E4 **PLANLANDI**. Eski numarası 4I-F'dir. 5 Aralık 2026 tarihli kavramsal tasarım (sürüm 2.0) ile dört alt artıma ayrıldı; bağlayıcı ayrıntı, kabul
-matrisi, karar günlüğü ve oturum devri **`docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md`** belgesindedir.
+**Durum: SÜRÜYOR.** 4I-E1, 4I-E2 (PR #138) ve 4I-E3A (PR #139) birleştirildi. E3A'nın kurum içi
+nitelendirmesi ve üretim kabulü bekliyor. 11 Aralık 2026 tarihli v2.3 kararı, sıradaki teslimi **4I-E3B/C —
+Akıllı Rapor Kompozisyonu, Kanıta Dayalı Bileşen Üretimi ve Dinamik Kurumsal Word Raporları** adıyla tek işlevsel
+PR ve tek mühendislik kabulü olarak planlar. B ve C, aynı teslimin izlenebilir iç iş paketleridir. 4I-E4 ayrıca
+planlandı. Aşamanın eski numarası 4I-F'dir. Bağlayıcı kapsam, kabul matrisi, karar günlüğü ve oturum devri
+[`docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md`](BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md) belgesindedir.
 
 | Alt artım | Kapsam | Durum |
 | --- | --- | --- |
 | 4I-E1 | Yönetici ek bilgisi; DOCX, metin tabanlı PDF ve sınırlı XLSX metin/tablo çıkarımı; 60 dakikalık geçici kaynak oturumu; Rota/yönetici/model kaynak ayrımı; çelişkinin modelce açıklanması; `4i-ek-kaynak-1` ve `4i-kompozisyon-1` sözleşmeleri; en küçük Stüdyo kartı | BİRLEŞTİRİLDİ: belirlenimci doğrulama ve kapsayıcı görsel kabul yapıldı; kurum içi nitelendirme ve üretim kabulü yok |
 | 4I-E2 | Faaliyet/proje/program-portföy/karma yaklaşım, semantik roller, dinamik ve özel başlıklar, belge-bölüm eşlemesi, akıllı ve özelleştirilmiş kip; `rapor-yapisi-1` ve `4i-kompozisyon-2` | BİRLEŞTİRİLDİ (PR #138): belirlenimci doğrulama, kapsayıcı görsel kabul ve sınırlı canlı vekil gözlemi yapıldı; kurum içi nitelendirme ve üretim kabulü yok |
-| 4I-E3A | Sekiz temel bileşenin tipli sözleşmesi (`rapor-bileseni-1`) ve bölüm bazlı sunum tercihleri (`bolum-sunumu-1`), üretime bağlanmadan; Yapılandır adımında sunum kartı ve gerçek durumdan rapor planı; 50 görevli haftalık kıyas | SÜRÜYOR: uygulandı (PR incelemede); belirlenimci doğrulama, kapsayıcı görsel kabul ve tek canlı vekil koşusu yapıldı; kurum içi nitelendirme ve üretim kabulü yok |
-| 4I-E3B | Bileşenlerin üretime bağlanması (yapılandırma, yazar, `4i-kompozisyon-3`), göndergeli değerlerin sunucuda çözümü, otomatik kompozisyon, Stüdyo önizlemesi | PLANLANDI |
-| 4I-E3C | Aynı onaylı kompozisyondan dinamik DOCX: numaralandırma, çok sayfalı tablo, başlık-içerik birlikteliği, sayfalama | PLANLANDI |
+| 4I-E3A | Sekiz temel bileşenin tipli sözleşmesi (`rapor-bileseni-1`) ve bölüm bazlı sunum tercihleri (`bolum-sunumu-1`), üretime bağlanmadan; Yapılandır adımında sunum ve kapak kartı, kanıt ayrıntı sınırları ve yapılandırmadan türeyen rapor planı; 50 görevli haftalık kıyas | SÜRÜYOR: uygulandı ve PR #139 ile birleştirildi, belirlenimci doğrulama, kapsayıcı görsel kabul ve tarihsel canlı vekil kıyası kaydedildi, kurum içi nitelendirme ve üretim kabulü yok |
+| 4I-E3B | Tek E3B/C işlevsel PR'ının B1–B4 iç iş paketleri. Yapılandırma ve `4i-kompozisyon-3`, sunucuda göndergeli değerlerin çözümü, otomatik kompozisyon ve Stüdyo önizlemesi | PLANLANDI |
+| 4I-E3C | Aynı E3B/C işlevsel PR'ının C iç iş paketi. Onaylı kompozisyondan dinamik DOCX, numaralandırma, çok sayfalı tablo, başlık-içerik birlikteliği ve sayfalama | PLANLANDI |
 | 4I-E4 | Gelişmiş Stüdyo, üretim sonrası kompozisyon değişikliği, erişilebilirlik, Word ve ekran okuyucu kabulü, kurum içi nitelendirme, pilot | PLANLANDI |
 
 1. **Amaç ve kullanıcı değeri** — Yöneticinin kayıtlarda olmayan bilgiyi yalnızca o rapor için atıflı ve ayrı kökenle
@@ -433,7 +437,8 @@ matrisi, karar günlüğü ve oturum devri **`docs/BILGIN-4I-E-UYGULAMA-YOL-HARI
    kanıtlar; kaynak notu; süre dolunca içeriğin kalmadığı ve bağlı taslağın geçersizleştiği.
 7. **Gerekli referans görüntüleri ve varlıklar** — Gerekmez; sınamalar sentetik belgelerle yapılır.
 8. **İşlevsel ve işlevsel olmayan kabul ölçütleri** — Belge kanıtı kökenle anılır; çelişki açıkça işlenir; yönetici
-   beyanı doğrulanmış kayıt gibi sunulmaz; sınır aşımları kırpılmadan Türkçe hatayla reddedilir (ayrıntılı belge §20).
+   beyanı doğrulanmış kayıt gibi sunulmaz; sınır aşımları kırpılmadan Türkçe hatayla reddedilir. E3B/C'nin ortak
+   kapısı, aynı onaylı kompozisyondan Stüdyo–DOCX eşliğini ve geriye uyumu doğrular (ayrıntılı belge §20).
 9. **Güvenlik ve yetki sınamaları** — Sıkıştırma bombası, sahte uzantı, makro, şifreli ve eski biçim, DOCTYPE/varlık,
    yol aşımı, gizli yönerge (K19/S47); kullanıcı ve oturum yalıtımı; bayrak kapatma; eşzamanlılık ve temizlik.
 10. **Doğal dil kalite gereksinimleri** — Belge bilgisi anlatıya doğal katılır ve kaynağı belirtilir; anlamsal karar
@@ -441,21 +446,22 @@ matrisi, karar günlüğü ve oturum devri **`docs/BILGIN-4I-E-UYGULAMA-YOL-HARI
 11. **Regresyon gereksinimleri** — Belgesiz raporlar değişmez; kaynaksız yazar istemi bayt düzeyinde aynıdır.
 12. **Başarım ve kaynak** — Birikimli dosya, sayfa, hücre ve metin bütçeleri; 20 saniyelik ayrıştırma süresi;
     eşzamanlı ayrıştırma sınırı; gerçek donanım ölçümü bekliyor.
-13. **Bağımlılıklar** — 4I-D Stüdyo ve PR #136 kurumsal arayüz standardı (birleştirildi); E2 → E3 → E4 sırası.
+13. **Bağımlılıklar** — 4I-D Stüdyo ve PR #136 kurumsal arayüz standardı birleştirildi. Sıra E2 → E3A → birleşik
+    E3B/C → E4'tür.
 14. **Riskler ve geri alma** — Ayrıştırıcı güvenliği (sınırlar, imza denetimi, bağımlılıksız çıkarıcılar); özellik
     bayrağıyla kapatma (`MERGEN_ROTA_EXECUTIVE_REPORT_SOURCES_ENABLED`, varsayılan kapalı).
 15. **Kapsam dışı** — Kalıcı belge arşivi, kurum geneli arama, OCR, görsel anlama, serbest tuval ve tipografi; zamanlı
     rapor ve teslim (4J).
-16. **Durum ve doğrulama kanıtı** — **4I-E1:** mühendislik uygulaması, belirlenimci sınamalar, tam paket, lint, derleme
-    ve kapsayıcı görsel kabul bu dalda; canlı model yalnızca vekil gözlemi (kurum içi nitelendirme değil); üretim
-    kabulü yok. **4I-E2:** uygulandı, incelemede. Stüdyoda iddia ekindeki tek tek kayıt hataları taslağı reddetmez,
+16. **Durum ve doğrulama kanıtı** — **4I-E1** birleştirildi. Tarihsel kayıt belirlenimci sınamalar, tam paket, lint,
+    derleme, kapsayıcı görsel kabul ve canlı vekil gözlemini içerir. Üretim kabulü bekliyor. **4I-E2** PR #138 ile
+    birleştirildi. Stüdyoda iddia ekindeki tek tek kayıt hataları taslağı reddetmez,
     işaretlenir ve onaydan önce yöneticinin açık kararını gerektirir; işaret metin düzenlemesiyle kendiliğinden
     kapanmaz, kararlar belge içerik sürümüne bağlıdır (İddia İnceleme ve Karar Sözleşmesi, 4I-E yol haritası §12.1.1).
-    Nitelendirme yolu katıdır. PR #138 ile birleştirildi; kurum içi model nitelendirmesi ve üretim kabulü bekliyor.
-    **4I-E3A:** uygulandı, incelemede. Saf sözleşmeler üretime bağlanmadı; yeni yapılandırma ya da kompozisyon sürümü
-    yok; 48 senaryoluk E1 bayt eşitliği korunur. 50 görevli haftalık kıyasta Haiku 5.5 vekil koşusu geçerli taslak verdi
-    (kayıt `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/`). Kurum içi nitelendirme ve üretim kabulü bekliyor.
-    **4I-E3B, 4I-E3C, 4I-E4:** planlandı, henüz uygulanmadı.
+    Nitelendirme yolu katıdır. **4I-E3A** PR #139 ile birleştirildi. Saf sözleşmeler üretime bağlanmadı,
+    `4i-kompozisyon-3` etkinleştirilmedi ve 48 senaryoluk E1 bayt eşitliği korundu. Tarihsel kayıt 8.583 geçen
+    sınamayı, Chromium ve LibreOffice incelemesini ve Haiku 5.5 vekil kıyasını içerir
+    ([E3A kabul kaydı](kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/README.md)). Kurum içi nitelendirme ve
+    üretim kabulü bekliyor. **4I-E3B/C** tek işlevsel teslim olarak **4I-E4** öncesinde planlandı.
 
 ---
 
@@ -518,6 +524,7 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-12-05 | 4I-E1: onay ortak kompozisyon özetine (`4i-kompozisyon-1`) de bağlandı | Onaylanan ve indirilen yapı aynı olmalı |
 | 2026-12-09 | 4I-E2: işaretli iddialar yalnızca yöneticinin açık kararıyla kapanır; otomatik kapatma ve anlamsal/sayısal/birim/tekrar eşleştirmesi kaldırıldı; kararlar belge içerik sürümüne bağlı | Eşleştirme her turda yeni yanlış kapanma bulguları üretiyordu; doğal dil eşdeğerliği sunucunun kapsamı değildir (4I-E yol haritası §12.1.1) |
 | 2026-12-10 | 4I-E3 üç alt artıma ayrıldı (E3A sözleşme ve sunum tercihleri, E3B üretim ve sayısal çözüm, E3C dinamik DOCX); E3A yeni üretim sürümü açmaz, `4i-kompozisyon-3` E3B'dedir | Tek değişiklikte yakınsama ve onay eşliği riski; v1/v2 ve 48 senaryo eşitliği sessizce değişmez (4I-E yol haritası §13.1, §22) |
+| 2026-12-11 | PR #139 birleştirildi. v2.3 ile B ve C aynı E3B/C işlevsel PR'ının iç iş paketleri olarak planlandı | E3A sözleşmeleri ortak tabandır. Stüdyo ve Word birlikte teslim edilerek eksik çıktı, geçici onay kuralları ve ek inceleme turları önlenir (4I-E yol haritası §4 ve §22) |
 
 ---
 
@@ -676,8 +683,9 @@ noktası (4I-E2): `docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §23–§24.
 
 ### 2026-12-10 — Aşama 4I-E3A rapor bileşenleri sözleşmesi ve sunum tercihleri
 
-Taban: `main` @ `404af06` (4I-E2, PR #138 birleştirilmiş). Ayrıntılı kayıt ve sonraki giriş noktası (4I-E3B):
-`docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md` §13.1, §23–§24 ve `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/`.
+E3A çalışması `main` @ `404af06` (4I-E2, PR #138) tabanında başladı. [PR #139](https://github.com/mokaradag/Takvim/pull/139)
+11 Aralık 2026 saat 16:53:51'de Türkiye saatiyle `main` dalına birleştirildi. Birleştirme ve kabul ayrıntıları
+[4I-E yol haritası](BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md) §13.1 ve §23–§24'tedir.
 
 - **Uygulandı:** saf `rapor-bileseni-1` (sekiz türün tipli, kapalı ve sınırlı veri sözleşmesi; kimlik, sahiplik, tipli
   değer yalnızca sunucuda, gönderge, kanonik biçim, v1/v2 izdüşümü) ve `bolum-sunumu-1` (bölüm bazlı izinli sunum
@@ -689,4 +697,5 @@ Taban: `main` @ `404af06` (4I-E2, PR #138 birleştirilmiş). Ayrıntılı kayıt
   taslak verdi, onaylandı ve indirildi. Kurum içi nitelendirme değil.
 - **Bekleyen dış ön koşullar:** 4I-B kurum içi nitelendirmesi, Microsoft Word görsel kabulü, ekran okuyucu, gerçek SQL
   Server, resmî logo.
-- **Sonraki giriş noktası:** 4I-E3B bileşen üretimi ve sayısal çözüm.
+- **Sonraki işlevsel teslim.** 4I-E3B/C, güncel `main` üzerinden tek PR içinde ilerler. B1–B4 ve C ortak
+  mühendislik kabulünden birlikte geçer. Üretim sonrası bileşen düzenleme ve endüstriyel kabul E4 kapsamındadır.
