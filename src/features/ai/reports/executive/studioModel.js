@@ -464,7 +464,9 @@ export function toggleStudioComponent(config, sectionId, type) {
   const others = preferences.filter((entry) => entry.bolum !== sectionId);
   const bicimler = ['paragraf', ...choices.filter((choice) => selected.has(choice))]
     .map((tur) => ({ tur, en_cok: limits.get(tur) ?? REPORT_COMPONENT_MAX_PER_SECTION[tur] }));
-  const entry = [{ bolum: sectionId, bicimler }];
+  const atDefaults = bicimler.length === choices.length + 1
+    && bicimler.every(({ tur, en_cok }) => en_cok === REPORT_COMPONENT_MAX_PER_SECTION[tur]);
+  const entry = atDefaults ? [] : [{ bolum: sectionId, bicimler }];
   const order = studioComponentSections(config).map((item) => item.kimlik);
   const bolumler = [...others, ...entry].sort((left, right) => order.indexOf(left.bolum) - order.indexOf(right.bolum));
   return { ...config, sunum: { ...config.sunum, bilesenler: { bolumler } } };

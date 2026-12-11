@@ -3349,6 +3349,10 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
       await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), 'Kapsamlı', giris);
       await kipSec(page, 'Özelleştirilmiş');
       const tablo = sunum.getByRole('button', { name: /Faaliyet.*: Tablo$/iu });
+      const faaliyet = sunum.locator('.ers-smart-section').filter({ has: page.getByRole('button', { name: /Faaliyet.*: Tablo$/iu }) });
+      await tablo.click();
+      await tablo.click();
+      await faaliyet.getByText('Bütün uygun biçimler', { exact: true }).waitFor();
       await sunum.getByRole('button', { name: /Faaliyet.*: Alt başlık$/iu }).click();
       const gorseller = sunum.getByRole('radiogroup', { name: 'Görsel sunum' });
       page.once('dialog', (dialog) => dialog.dismiss());

@@ -22,7 +22,7 @@ const { validateExecutiveReportTemplate } = await import('../src/server/ai/repor
 const svc = await import('../src/server/ai/report/reportStudioService.js');
 const composition = await import('../src/domain/ai/report/reportComponentComposition.js');
 const studioConfig = await import('../src/domain/ai/report/reportStudioConfig.js');
-const { reconcileStudioComponents, studioComponentChoices, toggleStudioComponent } = await import('../src/features/ai/reports/executive/studioModel.js');
+const { reconcileStudioComponents, studioComponentChoices, studioComponentSections, toggleStudioComponent } = await import('../src/features/ai/reports/executive/studioModel.js');
 const { buildReportWriterClosingMessage } = await import('../src/domain/ai/report/reportWriterPrompt.js');
 
 // ---------------------------------------------------------------- Katman A: ölçü çözümü
@@ -392,6 +392,19 @@ test('bölüm tercihi: tür değişiminde tekrar sınırları, genel sunum daral
   assert.deepEqual(prose.sunum.bilesenler.bolumler[0].bicimler.map(({ tur }) => tur), ['paragraf']);
   assert.equal(studioConfig.validateStudioConfig(prose, { now: new Date('2026-11-10T09:00:00+03:00') }).yapi.kip, 'ozel');
   assert.equal(studioConfig.validateStudioConfig(config({ yapi: { kip: 'ozel' }, bilesenler: null }), { now: new Date('2026-11-10T09:00:00+03:00') }).yapi, null);
+});
+
+test('bölüm tercihi: bütün uygun biçimler varsayılan sınırla seçilince genel sunumun varsayılanlarına dönülür', () => {
+  for (const gorseller of ['temel', 'duzyazi_agirlikli']) {
+    const body = config({ yapi: { kip: 'ozel' }, gorseller });
+    const narrowed = toggleStudioComponent(body, 'faaliyetler', 'madde_listesi');
+    const restored = toggleStudioComponent(narrowed, 'faaliyetler', 'madde_listesi');
+    assert.deepEqual(restored.sunum.bilesenler.bolumler, []);
+    const detailed = { ...restored, sunum: { ...restored.sunum, gorseller: 'ayrintili' } };
+    const section = studioComponentSections(detailed).find(({ kimlik }) => kimlik === 'faaliyetler');
+    assert.equal(section.varsayilan, true);
+    assert.ok(section.secili.includes('tablo') && section.secili.includes('gosterge_karti') && section.secili.includes('grafik'));
+  }
 });
 
 test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer işaretini çoğaltmaz ve çizgi boşluklarını açıklar', async () => {
