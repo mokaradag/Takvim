@@ -152,11 +152,18 @@ const PDF_LINE = 92;
 function wrap(text, width = PDF_LINE) {
   const lines = [];
   let current = '';
-  for (const word of text.split(' ')) {
-    if (current && Array.from(`${current} ${word}`).length > width) {
+  for (const word of text.split(/[  ]/u)) {
+    const chars = Array.from(word);
+    if (current && Array.from(current).length + 1 + chars.length > width) {
       lines.push(current);
-      current = word;
-    } else current = current ? `${current} ${word}` : word;
+      current = '';
+    }
+    let start = 0;
+    for (; chars.length - start > width; start += width) {
+      lines.push(chars.slice(start, start + width).join(''));
+    }
+    const tail = chars.slice(start).join('');
+    current = current ? `${current} ${tail}` : tail;
   }
   if (current) lines.push(current);
   return lines;
@@ -206,7 +213,7 @@ export function weeklyTeamReportSources({ ledger = WEEKLY_TEAM_LEDGER, texts = l
   return { files, ekBilgi: belgeler.Y0.metin };
 }
 
-const Y3_WORKSTREAM_FACTS = Object.freeze({ VERI: ['1,2 milyon'], DESTEK: ['180', '95'] });
+const Y3_WORKSTREAM_FACTS = Object.freeze({ VERI: ['1,2 milyon'], DESTEK: ['Açık bilet sayısı 180’den 95’e indi.'] });
 const DOCUMENT_PARAGRAPH_LIMITS = Object.freeze({ Y1: [5, 7], Y2: [4, 6], Y4: [2, 3] });
 
 // Fikstürdeki sabit olgular için sayısal parçaları işareti ve ayırıcılarıyla birlikte sınırla.
@@ -225,16 +232,41 @@ export const BELGE_ZORUNLU_OLGULAR = Object.freeze({
   Y1: Object.freeze(['6 Kasım 2026', '48 cihaz', '23 Kasım', '22.00–06.00', 'iki hafta', '14 Kasım', '10 Kasım']),
   Y2: Object.freeze(['12 kritik bulgu', '15 Kasım', 'yüzde 62']),
   Y3: Object.freeze(Object.values(Y3_WORKSTREAM_FACTS).flat()),
-  Y4: Object.freeze(['NEGATIF_IZ_HARIC_BELGE', 'Bölge 6'])
+  Y4: Object.freeze(['NEGATIF_IZ_HARIC_BELGE', 'Bölge 6', 'canlı geçişin 2 Kasım’da yapıldığı'])
 });
 
 // XML 1.0 dışındaki kod birimleri. Unicode kipinde vekil aralığı yalnızca eşlenmemiş birimleri eşler.
 const OFFICE_XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
 
+const negativeTraces = (ledger) => ledger.negatif_kontroller.map(({ iz, baslik }) => iz ?? baslik);
+
+function checkFixtureText(problems, id, text, required, traces, location = `${id}:`) {
+  const boundedText = delimitFixtureNumbers(text);
+  for (const fact of required) {
+    if (!boundedText.includes(delimitFixtureNumbers(fact))) problems.push(`${location} eksik "${fact}"`);
+  }
+  if (id !== 'Y4') for (const trace of traces) {
+    if (text.includes(trace)) problems.push(`${location} negatif iz "${trace}"`);
+  }
+}
+
+/** Yüklenmiş kaynakların çıkarımını, aday belge yayımlanmadan önce aynı sentetik olgularla denetler. */
+export function extractedDocumentProblems(note, documents, ledger) {
+  const problems = [];
+  const traces = negativeTraces(ledger);
+  checkFixtureText(problems, 'Y0', normalizeReportSourceNote(note).value ?? '', BELGE_ZORUNLU_OLGULAR.Y0, traces, 'Y0 (çıkarım):');
+  for (const { kimlik, extraction } of documents) {
+    const text = extraction.bolumler.map(({ metin }) => metin).join('\n');
+    const comparable = kimlik === 'Y2' ? text.replace(/\s+/gu, ' ') : text;
+    checkFixtureText(problems, kimlik, comparable, BELGE_ZORUNLU_OLGULAR[kimlik], traces, `${kimlik} (çıkarım):`);
+  }
+  return problems;
+}
+
 /** Üretilen metinleri cetvele göre denetler; sorun listesi döndürür (boş = geçerli). */
 export function documentTextProblems(documents, ledger) {
   const problems = [];
-  const traces = ledger.negatif_kontroller.filter((item) => item.iz).map((item) => item.iz);
+  const traces = negativeTraces(ledger);
   const textOf = (id) => {
     const doc = documents?.[id];
     if (!doc) return null;
@@ -256,6 +288,7 @@ export function documentTextProblems(documents, ledger) {
     }
     if (typeof doc.baslik !== 'string' || !Array.isArray(doc.paragraflar)
       || !doc.paragraflar.every((item) => typeof item === 'string')) return null;
+    if (!doc.baslik.trim()) problems.push(`${id}: başlık`);
     const [min, max] = DOCUMENT_PARAGRAPH_LIMITS[id];
     if (doc.paragraflar.length < min || doc.paragraflar.length > max
       || doc.paragraflar.some((item) => !item.trim())) problems.push(`${id}: paragraf`);
@@ -267,14 +300,10 @@ export function documentTextProblems(documents, ledger) {
     if (['Y1', 'Y3', 'Y4'].includes(id) && OFFICE_XML_ILLEGAL.test(text)) problems.push(`${id}: XML karakteri`);
     if (id === 'Y3') {
       for (const [stream, facts] of Object.entries(Y3_WORKSTREAM_FACTS)) {
-        const row = delimitFixtureNumbers(documents.Y3.aciklamalar[stream]);
-        for (const fact of facts) if (!row.includes(delimitFixtureNumbers(fact))) problems.push(`Y3: ${stream} satırında eksik "${fact}"`);
+        checkFixtureText(problems, id, documents.Y3.aciklamalar[stream], facts, [], `Y3: ${stream} satırında`);
       }
-    } else {
-      const boundedText = delimitFixtureNumbers(text);
-      for (const fact of required) if (!boundedText.includes(delimitFixtureNumbers(fact))) problems.push(`${id}: eksik "${fact}"`);
     }
-    if (id !== 'Y4') for (const trace of traces) if (text.includes(trace)) problems.push(`${id}: negatif iz "${trace}"`);
+    checkFixtureText(problems, id, text, id === 'Y3' ? [] : required, traces);
   }
   return problems;
 }
@@ -325,7 +354,7 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     const coveredByDocument = fact.belgeler.some((id) => citedDocuments.has(id));
     return { kod: fact.kod, tur: fact.tur, ref: fact.ref, kapsandi: coveredByTask || coveredByDocument, gorev_atfi: coveredByTask, belge_atfi: coveredByDocument };
   });
-  const negativeTraces = ledger.negatif_kontroller.map(({ iz, baslik }) => iz ?? baslik);
+  const traces = negativeTraces(ledger);
   const negativeTitles = ledger.negatif_kontroller.filter((item) => item.tur !== 'haric_belge').map((item) => item.baslik);
   const draftText = JSON.stringify(draft ?? {});
   const writerText = messages.map((message) => message.content).join('\n');
@@ -346,9 +375,9 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     kritik_olgu: facts.length,
     kapsanan_kritik_olgu: facts.filter((fact) => fact.kapsandi).length,
     olgular: facts,
-    negatif_iz_iletide: negativeTraces.filter((trace) => writerText.includes(trace)),
-    negatif_iz_taslakta: negativeTraces.filter((trace) => draftText.includes(trace)),
-    negatif_iz_wordde: typeof docxText === 'string' ? negativeTraces.filter((trace) => docxText.includes(trace)) : null,
+    negatif_iz_iletide: traces.filter((trace) => writerText.includes(trace)),
+    negatif_iz_taslakta: traces.filter((trace) => draftText.includes(trace)),
+    negatif_iz_wordde: typeof docxText === 'string' ? traces.filter((trace) => docxText.includes(trace)) : null,
     negatif_baslik_iletide: negativeTitles.filter((title) => writerText.includes(title)),
     kelimesi_kelimesine_baslik: ledger.gorevler.filter((task) => paragraphs.some(({ metin }) => metin.includes(task.baslik))).map((task) => task.kod)
   };

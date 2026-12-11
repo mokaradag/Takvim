@@ -3257,8 +3257,12 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
 
     if (ayar.eksizSablon) {
       const tercihiKapat = sunum.getByRole('button', { name: 'Ek tercihini kapat' });
-      await tercihiKapat.click();
+      await tabIleOdaklan(page, tercihiKapat);
+      await page.keyboard.press('Enter');
       await tercihiKapat.waitFor({ state: 'hidden' });
+      const seciliKapak = sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }).getByRole('radio', { checked: true });
+      assert.equal(await seciliKapak.evaluate((input) => input.ownerDocument.activeElement === input),
+        true, 'Ek tercihi kapatılınca odak seçili kapakta kalmalı.');
       assert.equal(await ekler.getAttribute('aria-checked'), 'false');
       assert.equal(await ekler.isDisabled(), true);
     }

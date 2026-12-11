@@ -1,5 +1,5 @@
 'use client';
-import React, { useId, useMemo, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import { ReportRequestError, resolveReportPeriod } from '../../../../domain/ai/report/reportRequest.js';
 import { businessDate } from '../../../../domain/calendar/businessDate.js';
 import { Icons } from '../../../../components/icons';
@@ -458,6 +458,7 @@ function NotesField({ config, onChange }) {
 function PresentationCard({ config, onChange, structureHeadings }) {
   const id = useId();
   const sunum = config.sunum;
+  const selectedCover = useRef(null);
   const title = config.kunye?.baslik ?? '';
   const subtitle = config.kunye?.alt_baslik ?? '';
   const invalidTitle = !normalizeUntrustedShortText(title, STUDIO_TITLE_MAX_CHARS).ok;
@@ -501,11 +502,14 @@ function PresentationCard({ config, onChange, structureHeadings }) {
     </div>
     <ToggleField label="Ekler" description={appendix.aciklama} checked={appendix.durum === 'kosullu'}
       disabled={!appendix.uygulanabilir} onChange={setAppendix} />
-    {appendix.desteksizTercih && <button type="button" className="btn sm" onClick={() => setAppendix(false)}>Ek tercihini kapat</button>}
+    {appendix.desteksizTercih && <button type="button" className="btn sm" onClick={() => {
+      selectedCover.current?.focus();
+      setAppendix(false);
+    }}>Ek tercihini kapat</button>}
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
         {STUDIO_OPTIONS.kapaklar.map((variant) => <label key={variant} className={`ers-cover-option${sunum.kapak === variant ? ' is-active' : ''}`}>
-          <input type="radio" name={`${id}-kapak`} value={variant} checked={sunum.kapak === variant} onChange={() => onChange(update(config, ['sunum', 'kapak'], variant))} />
+          <input ref={sunum.kapak === variant ? selectedCover : null} type="radio" name={`${id}-kapak`} value={variant} checked={sunum.kapak === variant} onChange={() => onChange(update(config, ['sunum', 'kapak'], variant))} />
           <CoverPreview variant={variant} reportType={config.istek.rapor_turu} title={config.kunye?.baslik || DEFAULT_REPORT_TITLE} subtitle={config.kunye?.alt_baslik} size="xs" decorative />
           <span>{STUDIO_LABELS.kapak[variant]}</span>
         </label>)}

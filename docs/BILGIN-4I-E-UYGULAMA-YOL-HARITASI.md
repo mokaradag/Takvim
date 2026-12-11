@@ -942,16 +942,19 @@ eşleştirme kaldırıldıktan ve inceleme bulguları düzeltildikten sonra kaps
 - **Taban çizgisi (model çağrısı yok):** Kapsamlı (sınır 60) yalnız Rota ve kaynaklı: 50/50 görev pakette, 12 not; yazar
   istemi 44.553 ve 51.920 karakter. Standart (sınır 45): 45/50, dışarıda kalan 5 görev engelli, geciken ya da kritik
   değil. Kaynak eklemek Rota kanıt iletilerini değiştirmez. Negatif kontrol izi ve başlığı hiçbir iletide yok.
-- **Canlı vekil:** `claude-haiku-5-5`, `low` efor, düşünme açık, Claude CLI köprüsü, tek istek, yeniden deneme ve model
-  yükseltme yok. Belge metinleri: 1 istek, 18,98 sn, 3.594 önbellek yazma girdisi, 5.033 çıktı (3.696 düşünme). Rapor
-  (Kapsamlı, kaynaklı): 1 istek, 174,4 sn, istenen çıktı sınırı 55.660, `end_turn`; 30.672 önbellek yazma girdisi,
-  47.470 çıktı (37.978 düşünme). Önbellek okuma 0, önbelleksiz girdi 2+2.
+- **Tarihsel canlı vekil ölçümü:** `claude-haiku-5-5`, `low` efor, düşünme açık, Claude CLI köprüsü, tek istek, yeniden deneme ve model
+  yükseltme yok. Belge metinleri: 1 istek, 18,98 sn, 2 sağlayıcı girdi belirteci (`input_tokens`), 3.594 önbellek
+  yazma girdisi ve 5.033 çıktı (3.696 düşünme). Rapor (Kapsamlı, kaynaklı): 1 istek, 174,4 sn, istenen çıktı sınırı
+  55.660, `end_turn`, 2 sağlayıcı girdi belirteci (`input_tokens`), 30.672 önbellek yazma girdisi ve 47.470 çıktı
+  (37.978 düşünme). Her iki çağrıda önbellek okuma 0. Bütçeye giren önbelleksiz girdi belge için 3.596, rapor için
+  30.674, toplam 34.270 belirteçtir. Bu değerler ilk kabul kaydına aittir.
 - **Sonuç:** geçerli taslak; işaretli iddia 0; ilk denemede onaylandı ve indirildi. 50 yetkili / 50 modele giden görev;
   40 görev ve 4 belge (Y0–Y3) atıfla anıldı; 18 paragrafın hepsi atıflı; 50 iddia (39 `nesnel_olgu`, 11
   `desteklenen_yorum`); 12/12 kritik olgu atıfla izlenebilir; negatif iz ileti, taslak ve Word'de 0; hariç belge hiç
   görünmedi. İlk kabulde aynı ham yanıtın yeniden oynatılması aynı özetleri ve o tarihteki ölçümü verdi.
 - **İnsan incelemesi (tek okuyucu):** sayılar, gecikme günleri ve %22,6 oranı doğru. C1 cetvelinde Rota ve Y1
   toplantı notu 23 Kasım’da uyuşur. 30 Kasım’a kaydırma olasılığı ve 13 Kasım karar tarihi Y0 yönetici notundadır.
+  Tarihsel Y1 toplantı notu ekip büyüklüğünü verir. Katılımcı adları kaydedilmemiştir.
   Kaydedilen atıflar çelişkinin raporda nasıl ifade edildiğini tek başına göstermez. Diğer gözlemler kaynakta
   olmayan bir lisans bağlantısı, yönetici notundaki tarihin görev notlarına atfı ve ana tespitin yinelenmesidir.
   Özgün sayım 20 görev başlığını taslak genelinde buldu; yalnız anlatıdaki başlık sayısı yeniden ölçülmedi.

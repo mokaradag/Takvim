@@ -24,7 +24,7 @@
  * koşu ve taban için varsayılan cetveldeki Kapsamlıdır. Kayıt dizini depo dışında olmalıdır.
  */
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -86,6 +86,19 @@ function recordDir(raw) {
   }
   mkdirSync(target, { recursive: true });
   return target;
+}
+
+function publishFile(file, content) {
+  const candidate = path.join(path.dirname(file), `.yayim-${randomUUID()}-${path.basename(file)}`);
+  let staged = false;
+  try {
+    writeFileSync(candidate, content, { flag: 'wx' });
+    staged = true;
+    renameSync(candidate, file);
+  } catch (error) {
+    if (staged || error.code !== 'EEXIST') rmSync(candidate, { force: true });
+    throw error;
+  }
 }
 
 function reserveLiveRecord(dir, mode, files) {
@@ -197,12 +210,18 @@ function budgetStatus(usage, budget) {
 function originalBudgetStatus(original, ledgerFile, budget) {
   const measuredStatus = budgetStatus(original, budget);
   if (original?.butce_durumu === 'asildi' || measuredStatus === 'asildi') return 'asildi';
-  const ledgerUsage = existsSync(ledgerFile) ? readLedgerUsage(ledgerFile) : null;
-  if (ledgerUsage && budgetStatus(ledgerUsage, budget) === 'asildi') return 'asildi';
-  if (original?.butce_durumu !== 'uygun' || measuredStatus !== 'uygun'
-    || original.saglayici_api_istegi !== budget.saglayici_istegi) return 'olculemedi';
-  if (ledgerUsage && (ledgerUsage.saglayici_api_istegi !== original.saglayici_api_istegi
-    || ['input_tokens', 'cache_creation_input_tokens', 'output_tokens'].some((key) => ledgerUsage.kullanim[key] !== original.kullanim[key]))) {
+  let ledgerUsage;
+  try {
+    ledgerUsage = readLedgerUsage(ledgerFile);
+  } catch {
+    return 'olculemedi';
+  }
+  const ledgerStatus = budgetStatus(ledgerUsage, budget);
+  if (ledgerStatus === 'asildi') return 'asildi';
+  if (original?.butce_durumu !== 'uygun' || measuredStatus !== 'uygun' || ledgerStatus !== 'uygun'
+    || original.saglayici_api_istegi !== budget.saglayici_istegi
+    || ledgerUsage.saglayici_api_istegi !== original.saglayici_api_istegi
+    || ['input_tokens', 'cache_creation_input_tokens', 'output_tokens'].some((key) => ledgerUsage.kullanim[key] !== original.kullanim[key])) {
     return 'olculemedi';
   }
   return 'uygun';
@@ -269,7 +288,7 @@ async function documentPrompt(ledger) {
 async function generateDocuments(options) {
   const dir = recordDir(options.kayit);
   const ledgerFile = path.join(dir, 'belge-koprusu-defteri.jsonl');
-  const { WEEKLY_TEAM_LEDGER: ledger, documentTextProblems } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
+  const { WEEKLY_TEAM_LEDGER: ledger, documentTextProblems, extractedDocumentProblems } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
   const { registerServerOnlyShim } = await import('../test/helpers/serverOnlyShim.mjs');
   registerServerOnlyShim();
   const { throwIfAbnormalFinishReason } = await import('../src/server/ai/report/reportWriter.js');
@@ -278,17 +297,8 @@ async function generateDocuments(options) {
   reserveLiveRecord(dir, 'belgeler', [ledgerFile, path.join(dir, 'belge-ham-yanit.txt'), path.join(dir, 'belge-uretimi.json')]);
   const result = await runAdapter({ messages, tools: [], toolChoice: 'none', maxOutputTokens: budget.cikti_dusunme_dahil }, { ledger: ledgerFile, budget });
   const raw = typeof result.parsed?.text === 'string' ? result.parsed.text : '';
-  writeFileSync(path.join(dir, 'belge-ham-yanit.txt'), raw);
-  let documents = null;
-  try { documents = JSON.parse(raw); } catch { documents = null; }
-  const problems = documents ? documentTextProblems(documents, ledger) : ['JSON ayrıştırılamadı'];
-  if (result.failure || result.code !== 0 || !result.parsed || result.parsed.error) problems.push('Sağlayıcı belge çağrısı başarısız oldu.');
-  try {
-    throwIfAbnormalFinishReason(result.parsed?.finishReason);
-  } catch (error) {
-    problems.push(error.details.reason);
-  }
   let usage = null;
+  const problems = [];
   try {
     usage = readLedgerUsage(ledgerFile);
   } catch (error) {
@@ -296,10 +306,30 @@ async function generateDocuments(options) {
   }
   const budgetResult = budgetStatus(usage, budget);
   if (budgetResult !== 'uygun') problems.push(BUDGET_ERRORS[budgetResult]);
+  try {
+    publishFile(path.join(dir, 'belge-ham-yanit.txt'), raw);
+  } catch (error) {
+    problems.push(`Ham belge yanıtı yazılamadı: ${failureOf(error).ileti}`);
+  }
+  let documents = null;
+  try { documents = JSON.parse(raw); } catch { documents = null; }
+  problems.push(...(documents ? documentTextProblems(documents, ledger) : ['JSON ayrıştırılamadı']));
+  if (result.failure || result.code !== 0 || !result.parsed || result.parsed.error) problems.push('Sağlayıcı belge çağrısı başarısız oldu.');
+  try {
+    throwIfAbnormalFinishReason(result.parsed?.finishReason);
+  } catch (error) {
+    problems.push(error.details.reason);
+  }
   if (!problems.length) {
     try {
-      await withScenario(() => { throw new Error('Belge doğrulamasında model çağrısı beklenmiyor.'); },
-        (context) => openSources(context, { belgeler: documents }));
+      const extracted = await withScenario(() => { throw new Error('Belge doğrulamasında model çağrısı beklenmiyor.'); },
+        async (context) => {
+          const { findSourceSession } = await import('../src/server/ai/report/reportSourceStore.js');
+          const { oturum, ekBilgi } = await openSources(context, { belgeler: documents });
+          const { session } = findSourceSession(oturum, context.scenario.WEEKLY_TEAM_LEADER, context.deps.now().getTime());
+          return extractedDocumentProblems(ekBilgi, session.belgeler, ledger);
+        });
+      problems.push(...extracted);
     } catch (error) {
       problems.push(`Belge yükleme doğrulaması: ${error.code ?? error.message}`);
     }
@@ -309,25 +339,26 @@ async function generateDocuments(options) {
     ...(result.failure ? { kopru_hatasi: result.failure } : {}),
     bitis_nedeni: result.parsed?.finishReason ?? null, istem_ozeti: sha256(JSON.stringify(messages)), yanit_ozeti: sha256(raw), ...usage, sorunlar: problems
   };
-  writeFileSync(path.join(dir, 'belge-uretimi.json'), `${JSON.stringify(record, null, 2)}\n`);
+  record.fikstur_yayimlandi = false;
+  if (!problems.length) {
+    const fixture = {
+      veri: 'sentetik',
+      aciklama: 'Destek belgelerinin Türkçe metni; tek Haiku çağrısıyla üretildi, belirlenimci yardımcılarla DOCX/PDF/XLSX olarak basılır. XLSX sayıları cetvelden gelir.',
+      uretim: { model: MODEL, efor: EFFORT, tarih: new Date().toISOString().slice(0, 10), saglayici_api_istegi: usage.saglayici_api_istegi, kullanim: usage.kullanim, sure_ms: result.sure_ms, istem_ozeti: record.istem_ozeti, yanit_ozeti: record.yanit_ozeti },
+      belgeler: documents
+    };
+    try {
+      publishFile(TEXTS_PATH, `${JSON.stringify(fixture, null, 2)}\n`);
+      record.fikstur_yayimlandi = true;
+    } catch (error) {
+      problems.push(`Belge fikstürü yayımlanamadı: ${failureOf(error).ileti}`);
+    }
+  }
+  publishFile(path.join(dir, 'belge-uretimi.json'), `${JSON.stringify(record, null, 2)}\n`);
   if (problems.length) {
-    process.stderr.write(`Belge metni geçersiz (yeniden denenmez): ${problems.join('; ')}\n`);
+    process.stderr.write(`Belge üretimi reddedildi (yeniden denenmez): ${problems.join('; ')}\n`);
     process.exitCode = 1;
     return;
-  }
-  const fixture = {
-    veri: 'sentetik',
-    aciklama: 'Destek belgelerinin Türkçe metni; tek Haiku çağrısıyla üretildi, belirlenimci yardımcılarla DOCX/PDF/XLSX olarak basılır. XLSX sayıları cetvelden gelir.',
-    uretim: { model: MODEL, efor: EFFORT, tarih: new Date().toISOString().slice(0, 10), saglayici_api_istegi: usage.saglayici_api_istegi, kullanim: usage.kullanim, sure_ms: result.sure_ms, istem_ozeti: record.istem_ozeti, yanit_ozeti: record.yanit_ozeti },
-    belgeler: documents
-  };
-  const staging = mkdtempSync(path.join(path.dirname(TEXTS_PATH), '.belge-yayini-'));
-  try {
-    const candidate = path.join(staging, path.basename(TEXTS_PATH));
-    writeFileSync(candidate, `${JSON.stringify(fixture, null, 2)}\n`, { flag: 'wx' });
-    renameSync(candidate, TEXTS_PATH);
-  } finally {
-    rmSync(staging, { recursive: true, force: true });
   }
   process.stdout.write(`${JSON.stringify(record, null, 2)}\n`);
 }
@@ -416,8 +447,12 @@ async function reportRun(options, mode) {
       if (!existsSync(rawPath)) throw new Error('Yeniden oynatılacak ham yanıt yok.');
       replay = JSON.parse(readFileSync(rawPath, 'utf8'));
       responseText = replay.text;
-      const originalPath = path.join(dir, 'kosu-olcumu.json');
-      const original = existsSync(originalPath) ? JSON.parse(readFileSync(originalPath, 'utf8')) : null;
+      let original = null;
+      try {
+        original = JSON.parse(readFileSync(path.join(dir, 'kosu-olcumu.json'), 'utf8'));
+      } catch { /* Eksik kayıt doğrulanamaz, ancak defter bilinen bir aşımı gösterebilir. */ }
+      originalBudget = originalBudgetStatus(original, ledgerFile, budget);
+      if (originalBudget === 'asildi') requireBudget(originalBudget);
       detail = replay.ayrinti ?? original?.ayrinti ?? null;
       if (!REPORT_DETAIL_LEVELS.includes(detail)) {
         throw Object.assign(new Error('Özgün koşunun ayrıntı düzeyi kayıtlı değil; eşdeğer oynatma doğrulanamaz.'), { code: 'KIYAS_AYRINTI_BILINMIYOR' });
@@ -426,7 +461,6 @@ async function reportRun(options, mode) {
         || (options.ayrinti !== undefined && options.ayrinti !== detail)) {
         throw Object.assign(new Error('Seçilen ayrıntı düzeyi özgün koşuyla uyuşmuyor.'), { code: 'KIYAS_AYRINTI_UYUSMAZ' });
       }
-      originalBudget = originalBudgetStatus(original, ledgerFile, budget);
       requireBudget(originalBudget);
       if (original.kip !== 'kosu' || Object.keys(identity).some((key) => original[key] !== identity[key])) {
         throw Object.assign(new Error('Özgün koşunun kıyas veya cetvel kimliği uyuşmuyor.'), { code: 'KIYAS_KIMLIK_UYUSMAZ' });
@@ -460,11 +494,14 @@ async function reportRun(options, mode) {
     const result = await runAdapter({ messages: request.messages, tools: [], toolChoice: 'none', maxOutputTokens: request.maxOutputTokens }, { ledger: ledgerFile, budget });
     live = { ...result, istenen_cikti_siniri: request.maxOutputTokens };
     const text = typeof result.parsed?.text === 'string' ? result.parsed.text : '';
-    writeFileSync(rawPath, `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null, ayrinti: detail, istem_ozeti: promptDigest }, null, 2)}\n`);
     responseText = text;
     budgetResult = 'olculemedi';
-    usage = readLedgerUsage(ledgerFile);
-    budgetResult = budgetStatus(usage, budget);
+    try {
+      usage = readLedgerUsage(ledgerFile);
+      budgetResult = budgetStatus(usage, budget);
+    } finally {
+      publishFile(rawPath, `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null, ayrinti: detail, istem_ozeti: promptDigest }, null, 2)}\n`);
+    }
     if (result.failure) {
       throw Object.assign(new Error('Sağlayıcı köprüsü çalıştırılamadı.'), { code: 'KIYAS_KOPRU_HATASI', details: result.failure });
     }
@@ -479,11 +516,11 @@ async function reportRun(options, mode) {
   const outcome = replayFailure ? { failure: replayFailure, promptDigest: null, metrics: null } : await withScenario(respond, async ({ deps, sourceDeps, scenario, sources, gateway }) => {
     const svc = await import('../src/server/ai/report/reportStudioService.js');
     const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
-    const session = await openSources({ scenario, sources, sourceDeps });
-    const config = scenario.weeklyTeamReportConfig({ ayrinti: detail });
     let view = null;
     let failure = null;
     try {
+      const session = await openSources({ scenario, sources, sourceDeps });
+      const config = scenario.weeklyTeamReportConfig({ ayrinti: detail });
       view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config, kaynaklar: { oturum: session.oturum, ekBilgi: session.ekBilgi } } });
     } catch (error) {
       if (mode === 'kosu' && !reserved) throw error;
@@ -524,17 +561,19 @@ async function reportRun(options, mode) {
       }
     }
     if (approved) {
+      let replayOutputDir = null;
       try {
         const exported = await svc.exportStudioDraft({ draftId: current.kimlik, deps, body: { surum: approved.surum, incelemeSurumu: approved.incelemeSurumu } });
         const buffer = Buffer.from(exported.buffer ?? []);
         const text = await docxPlainText(buffer);
-        const outputDir = mode === 'oynat' ? mkdtempSync(path.join(dir, 'oynatma-belgesi-')) : dir;
-        const output = path.join(outputDir, `haftalik-ekip-raporu-${mode}.docx`);
-        writeFileSync(output, buffer);
+        if (mode === 'oynat') replayOutputDir = mkdtempSync(path.join(dir, 'oynatma-belgesi-'));
+        const output = path.join(replayOutputDir ?? dir, `haftalik-ekip-raporu-${mode}.docx`);
+        publishFile(output, buffer);
         docxText = text;
         approval.sonuc = { durum: 'onaylandi_indirildi', bayt: buffer.length, dosya: path.relative(dir, output) };
       } catch (error) {
         failure = failureOf(error);
+        if (replayOutputDir) rmSync(replayOutputDir, { recursive: true, force: true });
         approval.sonuc = { durum: 'onaylandi_indirilemedi', dosya: null };
       }
     } else approval.sonuc = { durum: failure ? 'onay_hatasi' : 'onay_engeli', dosya: null };
@@ -555,7 +594,7 @@ async function reportRun(options, mode) {
   };
   let writeFailure = null;
   try {
-    writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+    publishFile(recordPath, `${JSON.stringify(record, null, 2)}\n`);
   } catch (error) {
     writeFailure = failureOf(error);
     process.stderr.write(`Ölçüm kaydı yazılamadı: ${writeFailure.ileti}\n`);
