@@ -655,7 +655,12 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const savedMappings = structureInput(saved).kaynak_esleme ?? [];
     const { config: edited, session: previousSession } = configurationRef.current;
     const edits = structureEdits.current;
-    if (differentDraft) configChanges.current.get('sunum')?.delete('bilesenler');
+    if (differentDraft) {
+      configChanges.current.get('sunum')?.delete('bilesenler');
+      delete edits.smartReset;
+      delete edits.mode;
+      if (edits.resetVisibility) edits.resetVisibility.smartReset = false;
+    }
     let base = configEdited.current ? applyConfigChanges(saved, configChanges.current) : saved;
     const confirmedPresentation = priorDraftId === incoming.kimlik && configChanges.current.get('sunum')?.has('bilesenler');
     if (!confirmedPresentation && sectionPresentationConflicts(base.sunum.bilesenler?.bolumler, {
@@ -1613,6 +1618,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       edits.mode = afterStructure.kip;
       if (edits.mode === 'akilli') edits.smartReset = true;
     }
+    // Son atama kaldırılmış olsa da açık biçim tercihi özelleştirilmiş yapıya bağlıdır.
+    if (next.sunum.bilesenler?.bolumler.length && next.sunum.bilesenler !== config.sunum.bilesenler) edits.mode = 'ozel';
     if (beforeStructure.bolumler !== afterStructure.bolumler && afterStructure.bolumler) {
       const before = structureSections(config);
       const after = afterStructure.bolumler;

@@ -34,7 +34,7 @@ import {
   toggleListCommand,
   toggleMarkCommand
 } from './richTextEditor.js';
-import { AppendixTable, claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, DiffView, ReviewDisclosure, EvidenceItem, HeptagonMotion, KpiCards, OpenTaskChart, ProjectTable, SourceNote } from './StudioVisuals.jsx';
+import { AppendixTable, issueGroupLabel, claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, DiffView, ReviewDisclosure, EvidenceItem, HeptagonMotion, KpiCards, OpenTaskChart, ProjectTable, SourceNote } from './StudioVisuals.jsx';
 
 /**
  * Düzenle aşaması: belge tuvali, anahat, biçim araç çubuğu, bağlamsal kanıt/geçmiş paneli, bul-değiştir ve yöneticinin
@@ -92,7 +92,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const [active, setActive] = useState(doc.bolumler[0]?.kimlik ?? null);
   const activeRef = useRef(active);
   const [toolbar, setToolbar] = useState(EMPTY_TOOLBAR);
-  const [editingHighlight, setEditingHighlight] = useState(false);
+  const [activeTarget, setActiveTarget] = useState('anlati');
+  const outsideNarrative = activeTarget !== 'anlati';
   const [focusMode, setFocusMode] = useState(false);
   const [panelTab, setPanelTab] = useState('kanit');
   const [panelOpen, setPanelOpen] = useState(false);
@@ -234,14 +235,14 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const selectSection = (sectionId, target = 'anlati') => {
     activeRef.current = sectionId;
     setActive(sectionId);
-    setEditingHighlight(target === 'tespit');
+    setActiveTarget(target);
     const view = views.current.get(sectionId);
     if (view) refreshToolbar(view);
   };
   const activeView = () => views.current.get(activeRef.current) ?? null;
   const run = (command) => {
     const view = activeView();
-    if (!view || readOnly || editingHighlight) return;
+    if (!view || readOnly || outsideNarrative) return;
     command(view.state, view.dispatch, view);
     view.focus();
   };
@@ -436,7 +437,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
 
   // ---- yapay zekâ düzeltmesi
   const openRefine = (sectionId) => {
-    if (editingHighlight) return;
+    if (outsideNarrative) return;
     const view = views.current.get(sectionId);
     const selection = view ? selectionInBlock(view) : null;
     if (view && !view.state.selection.empty && !selection) {
@@ -631,6 +632,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       <ol className="ers-outline-list">
         {doc.bolumler.map((section) => {
           const meta = sectionMeta.get(section.kimlik);
+          const issues = (issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => issue.durum === 'acik');
+          const flag = issues.length ? issueGroupLabel(issues) : null;
           return <li key={section.kimlik}>
             <button type="button" className={`ers-outline-item${active === section.kimlik ? ' is-active' : ''}`} onClick={() => scrollToSection(section.kimlik)}
               aria-current={active === section.kimlik ? 'location' : undefined}>
@@ -641,8 +644,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
                   {pendingSections.has(section.kimlik) ? 'düzenlendi, kaydedilmedi' : 'düzenlendi'}
                 </span></span>}
                 {isReviewed(section) && <span className="ers-flag is-reviewed" title="İncelendi"><Icons.Check size={11} aria-hidden="true" /><span className="ers-visually-hidden">incelendi</span></span>}
-                {(issuesBySection.get(section.kimlik) ?? NO_ISSUES).some((issue) => issue.durum === 'acik') && <span className="ers-flag is-issue" title="Doğrulanamayan ifade var">
-                  <Icons.Alert size={11} aria-hidden="true" /><span className="ers-visually-hidden">doğrulanamayan ifade var</span></span>}
+                {flag && <span className="ers-flag is-issue" title={flag}>
+                  <Icons.Alert size={11} aria-hidden="true" /><span className="ers-visually-hidden">{flag}</span></span>}
               </span>
             </button>
           </li>;
@@ -671,27 +674,28 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           <Icons.Menu size={15} aria-hidden="true" />
         </button>
         <div className="ers-tool-group" role="group" aria-label="Blok biçimi">
-          <ToolButton label="Paragraf" shortcut="Ctrl+Alt+0" active={toolbar.blok === 'paragraf'} disabled={readOnly || editingHighlight} onRun={() => run(setBlockCommand('paragraf'))}><span className="ers-tool-text">Paragraf</span></ToolButton>
-          <ToolButton label="Alt başlık" shortcut="Ctrl+Alt+2" active={toolbar.blok === 'alt_baslik'} disabled={readOnly || editingHighlight} onRun={() => run(setBlockCommand('alt_baslik'))}><span className="ers-tool-text">Alt başlık</span></ToolButton>
+          <ToolButton label="Paragraf" shortcut="Ctrl+Alt+0" active={toolbar.blok === 'paragraf'} disabled={readOnly || outsideNarrative} onRun={() => run(setBlockCommand('paragraf'))}><span className="ers-tool-text">Paragraf</span></ToolButton>
+          <ToolButton label="Alt başlık" shortcut="Ctrl+Alt+2" active={toolbar.blok === 'alt_baslik'} disabled={readOnly || outsideNarrative} onRun={() => run(setBlockCommand('alt_baslik'))}><span className="ers-tool-text">Alt başlık</span></ToolButton>
         </div>
         <div className="ers-tool-group" role="group" aria-label="Metin biçimi">
-          <ToolButton label="Kalın" shortcut="Ctrl+B" active={toolbar.kalin} disabled={readOnly || editingHighlight} onRun={() => run(toggleMarkCommand('kalin'))}><strong className="ers-tool-glyph">K</strong></ToolButton>
-          <ToolButton label="İtalik" shortcut="Ctrl+I" active={toolbar.italik} disabled={readOnly || editingHighlight} onRun={() => run(toggleMarkCommand('italik'))}><em className="ers-tool-glyph">İ</em></ToolButton>
-          <ToolButton label="Altı çizili" shortcut="Ctrl+U" active={toolbar.alti_cizili} disabled={readOnly || editingHighlight} onRun={() => run(toggleMarkCommand('alti_cizili'))}><u className="ers-tool-glyph">A</u></ToolButton>
+          <ToolButton label="Kalın" shortcut="Ctrl+B" active={toolbar.kalin} disabled={readOnly || outsideNarrative} onRun={() => run(toggleMarkCommand('kalin'))}><strong className="ers-tool-glyph">K</strong></ToolButton>
+          <ToolButton label="İtalik" shortcut="Ctrl+I" active={toolbar.italik} disabled={readOnly || outsideNarrative} onRun={() => run(toggleMarkCommand('italik'))}><em className="ers-tool-glyph">İ</em></ToolButton>
+          <ToolButton label="Altı çizili" shortcut="Ctrl+U" active={toolbar.alti_cizili} disabled={readOnly || outsideNarrative} onRun={() => run(toggleMarkCommand('alti_cizili'))}><u className="ers-tool-glyph">A</u></ToolButton>
         </div>
         <div className="ers-tool-group" role="group" aria-label="Listeler">
-          <ToolButton label="Madde imli liste" shortcut="Ctrl+Shift+8" active={toolbar.blok === 'madde'} disabled={readOnly || editingHighlight} onRun={() => run(toggleListCommand('madde'))}><BulletGlyph /></ToolButton>
-          <ToolButton label="Numaralı liste" shortcut="Ctrl+Shift+7" active={toolbar.blok === 'numara'} disabled={readOnly || editingHighlight} onRun={() => run(toggleListCommand('numara'))}><NumberGlyph /></ToolButton>
-          <ToolButton label="Biçimi temizle" shortcut="Ctrl+\" disabled={readOnly || editingHighlight} onRun={() => run(clearFormattingCommand)}><Icons.Close size={14} aria-hidden="true" /></ToolButton>
+          <ToolButton label="Madde imli liste" shortcut="Ctrl+Shift+8" active={toolbar.blok === 'madde'} disabled={readOnly || outsideNarrative} onRun={() => run(toggleListCommand('madde'))}><BulletGlyph /></ToolButton>
+          <ToolButton label="Numaralı liste" shortcut="Ctrl+Shift+7" active={toolbar.blok === 'numara'} disabled={readOnly || outsideNarrative} onRun={() => run(toggleListCommand('numara'))}><NumberGlyph /></ToolButton>
+          <ToolButton label="Biçimi temizle" shortcut="Ctrl+\" disabled={readOnly || outsideNarrative} onRun={() => run(clearFormattingCommand)}><Icons.Close size={14} aria-hidden="true" /></ToolButton>
         </div>
         <div className="ers-tool-group" role="group" aria-label="Geçmiş">
-          <ToolButton label="Geri al" shortcut="Ctrl+Z" disabled={readOnly || editingHighlight || !toolbar.undo} onRun={() => run(editorCommands.undo)}><Icons.ArrowLeft size={14} aria-hidden="true" /></ToolButton>
-          <ToolButton label="Yinele" shortcut="Ctrl+Y" disabled={readOnly || editingHighlight || !toolbar.redo} onRun={() => run(editorCommands.redo)}><Icons.ArrowRight size={14} aria-hidden="true" /></ToolButton>
+          <ToolButton label="Geri al" shortcut="Ctrl+Z" disabled={readOnly || outsideNarrative || !toolbar.undo} onRun={() => run(editorCommands.undo)}><Icons.ArrowLeft size={14} aria-hidden="true" /></ToolButton>
+          <ToolButton label="Yinele" shortcut="Ctrl+Y" disabled={readOnly || outsideNarrative || !toolbar.redo} onRun={() => run(editorCommands.redo)}><Icons.ArrowRight size={14} aria-hidden="true" /></ToolButton>
         </div>
         <span className="ers-tool-spacer" />
         <ToolButton label="Bul ve değiştir" shortcut="Ctrl+F" active={find.open} onRun={() => (find.open ? closeFind() : openFind())}><Icons.Search size={14} aria-hidden="true" /></ToolButton>
-        <button type="button" className="ers-tool ers-tool-ai" disabled={readOnly || editingHighlight || !doc.bolumler.some((section) => section.kimlik === active && section.bloklar.length > 0)} onMouseDown={(event) => event.preventDefault()} onClick={() => openRefine(active)}
-          title={editingHighlight ? 'Öne Çıkan Tespit için Bilgin ile düzeltme kullanılamaz.'
+        <button type="button" className="ers-tool ers-tool-ai" disabled={readOnly || outsideNarrative || !doc.bolumler.some((section) => section.kimlik === active && section.bloklar.length > 0)} onMouseDown={(event) => event.preventDefault()} onClick={() => openRefine(active)}
+          title={activeTarget === 'bilesen' ? 'Salt okunur bileşen için Bilgin ile düzeltme kullanılamaz.'
+            : activeTarget === 'tespit' ? 'Öne Çıkan Tespit için Bilgin ile düzeltme kullanılamaz.'
             : "Etkin bölüm ya da seçili metin için Bilgin'den düzeltme önerisi iste"}>
           <Icons.Wand size={14} aria-hidden="true" /><span className="ers-tool-text">Bilgin ile düzelt</span>
         </button>
@@ -740,8 +744,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           const meta = sectionMeta.get(section.kimlik);
           const after = PROTECTED_BLOCK_AFTER[section.kimlik];
           return <section key={section.kimlik} id={`ers-sec-${section.kimlik}`} className={`ers-doc-section${active === section.kimlik ? ' is-active' : ''}`}
-            onFocusCapture={(event) => { if (event.target.closest('[data-ers-bilesen]')) selectSection(section.kimlik); }}
-            onPointerDownCapture={(event) => { if (event.target.closest('[data-ers-bilesen]')) selectSection(section.kimlik); }}
+            onFocusCapture={(event) => { if (event.target.closest('[data-ers-bilesen]')) selectSection(section.kimlik, 'bilesen'); }}
+            onPointerDownCapture={(event) => { if (event.target.closest('[data-ers-bilesen]')) selectSection(section.kimlik, 'bilesen'); }}
             aria-labelledby={`ers-h-${section.kimlik}`}>
             <div className="ers-doc-heading-row">
               <h4 className="ers-doc-heading" id={`ers-h-${section.kimlik}`} tabIndex={-1}><span className="ers-doc-num">{sectionNumbers.get(section.kimlik) ?? '—'}</span>{meta?.baslik}</h4>
@@ -767,8 +771,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
               onPasteLimit={() => setEditorNotice('İçerik boyut sınırını aştığı için eklenmedi.')}
               onActivate={() => selectSection(section.kimlik)}
               onSelection={(view) => { if (activeRef.current === section.kimlik) refreshToolbar(view); }} />
-            {section.bloklar.length === 0 && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz; kaydetmeden önce metin ekleyin.' : 'Boş isteğe bağlı bölüm belgeden başlığıyla birlikte kaldırılır.'}</p>}
-            <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} />
+            {section.bloklar.length === 0 && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz; kaydetmeden önce metin ekleyin.' : 'Boş isteğe bağlı bölüm, başlığı ve varsa üretilen bileşenleriyle birlikte belgeden kaldırılır.'}</p>}
+            <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} />
             {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
             {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly}
               flags={(issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => claimIssueHighlight(issue, section.one_cikan_tespit))}

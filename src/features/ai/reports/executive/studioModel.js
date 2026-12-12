@@ -491,7 +491,8 @@ export function reconcileStudioComponents(config) {
   const open = new Set(sections.map((section) => section.kimlik));
   const next = preferences.filter((entry) => open.has(entry.bolum)).map((entry) => {
     if (entry.bicimler === 'tumu') return entry;
-    const choices = studioComponentChoices(config, entry.bolum);
+    // Sabit blokların kapasitesi üretim planına aittir, kayıtlı tercihi değiştirmez.
+    const choices = studioComponentChoices(config);
     const bicimler = entry.bicimler.filter(({ tur }) => tur === 'paragraf' || (choices.includes(tur)
       && (tur !== 'alt_baslik' || entry.bicimler.some((item) => item.tur !== 'alt_baslik' && choices.includes(item.tur)))));
     return { ...entry, bicimler: bicimler.length ? bicimler : [{ tur: 'paragraf', en_cok: REPORT_COMPONENT_MAX_PER_SECTION.paragraf }] };

@@ -386,6 +386,7 @@ export function reportClaimIssueText(issue) {
  */
 export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null }) {
   const collectClaimIssues = Array.isArray(flaggedClaims);
+  const pendingComponents = [];
   if (typeof rawText !== 'string' || !rawText.trim()) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.EMPTY);
   if (rawText.length > REPORT_DRAFT_LIMITS.maxRawChars) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.TOO_LARGE);
   if (plan?.sozlesme !== REPORT_WRITING_CONTRACT || !Array.isArray(plan.bolumler)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SCHEMA, 'plan');
@@ -486,7 +487,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
         izinli: componentPlan.get(section.kimlik) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource
       });
       components = Object.freeze(assembled.bilesenler);
-      if (Array.isArray(componentIssues)) componentIssues.push(...assembled.sorunlar);
+      pendingComponents.push(...assembled.sorunlar);
     }
     sections.push({ planIndex, value: Object.freeze({
       kimlik: section.kimlik, baslik: planSection.baslik, paragraflar: Object.freeze(paragraphs), one_cikan_tespit: highlight, ...(components ? { bilesenler: components } : {})
@@ -601,15 +602,16 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       alinti_normal_eslesti: normalizedFound
     });
   }
-  if (collectClaimIssues) flaggedClaims.push(...issues);
-
-  return bindReportDraft(Object.freeze({
+  const draft = bindReportDraft(Object.freeze({
     sozlesme: REPORT_WRITING_CONTRACT,
     bolumler: Object.freeze(ordered),
     // Yazar beyanı: doğrulanmış olgu listesi değildir.
     iddialar: Object.freeze(claims),
     uyarilar: Object.freeze(warnings.map((entry) => Object.freeze(entry)))
   }), plan, evidencePackage, validatedSources);
+  if (collectClaimIssues) flaggedClaims.push(...issues);
+  if (Array.isArray(componentIssues)) componentIssues.push(...pendingComponents);
+  return draft;
 }
 
 /** Taslağı okunur düz metne çevirir (geliştirici önizlemesi); model paragraflarının sonundaki boşluklar dâhil metin aynen korunur. */

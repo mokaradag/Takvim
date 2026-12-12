@@ -2166,7 +2166,7 @@ export function validateExecutiveReportTemplate(template, style) {
 
 const COMPONENT_SERIES_COLOURS = Object.freeze(['ana_lacivert', 'camgobegi', 'vurgu_turuncu', 'acik_turuncu']);
 const COMPONENT_PARAGRAPH_STYLES = Object.freeze({ vurgu_kutusu: 'BilginVurguNotu', grafik: 'BilginSekilAlani' });
-const HIGHLIGHT_COLOURS = Object.freeze({ tespit: 'ana_lacivert', risk: 'vurgu_turuncu', karar_ihtiyaci: 'acik_turuncu', bilgi: 'camgobegi' });
+const HIGHLIGHT_COLOURS = Object.freeze({ tespit: 'ana_lacivert', risk: 'metin', karar_ihtiyaci: 'metin', bilgi: 'camgobegi' });
 
 /**
  * Onaylı v3 kompozisyonundan bölüm başına serbest bileşenler. Kompozisyon yoksa boş eşlem döner (bugünkü belge).
@@ -2199,7 +2199,8 @@ function componentTableColumns(columns) {
   const equalWidth = Math.floor(9026 / columns.length);
   const measures = columns.filter((column) => column.tur === 'olcu').length;
   const texts = columns.length - measures;
-  const measureWidth = texts ? Math.min(1500, equalWidth) : equalWidth;
+  // Karma tabloda metne üç pay ayır, sayısal sütunları 900–1500 dxa aralığında tut.
+  const measureWidth = texts ? Math.min(1500, Math.max(900, Math.floor(9026 / (measures + 3 * texts)))) : equalWidth;
   const textWidth = texts ? Math.floor((9026 - measures * measureWidth) / texts) : 0;
   const widths = columns.map((column) => (column.tur === 'olcu' ? measureWidth : textWidth));
   widths[widths.length - 1] += 9026 - widths.reduce((sum, width) => sum + width, 0);
@@ -2208,9 +2209,8 @@ function componentTableColumns(columns) {
 
 function componentCardsXml(templateTable, cards, style) {
   const { cardCells, spacer, tblPr } = cardTemplateLayout(templateTable);
-  const colours = ['ana_lacivert', 'camgobegi', 'vurgu_turuncu', 'ana_lacivert', 'camgobegi', 'vurgu_turuncu'];
-  const cells = cards.map((card, index) => {
-    const colour = paletteHex(style, colours[index]);
+  const colour = paletteHex(style, 'ana_lacivert');
+  const cells = cards.map((card) => {
     const coloured = replaceRun(cardCells[0], 'G1_DEGER', (run) => withRunColour(run, colour));
     return fillTokens(coloured, {
       G1_DEGER: formatReportMeasure(card.olcu),
@@ -2234,7 +2234,7 @@ function componentChartXml(chart, style) {
   const rule = paletteHex(style, 'lacivert_20');
   const labels = chart.seriler[0].noktalar.map((point) => point.etiket);
   const count = labels.length;
-  const format = chart.birim === 'yuzde' ? '"%"0.##' : '#,##0';
+  const format = chart.birim === 'yuzde' ? '"%"General' : '#,##0';
   const line = chart.cizim === 'cizgi';
   const cats = labels.map((label, index) => `<c:pt idx="${index}"><c:v>${xmlText(label)}</c:v></c:pt>`).join('');
   const series = chart.seriler.map((entry, seriesIndex) => {
@@ -2386,7 +2386,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   let renderedComponents = 0;
   const partialRefs = reportPartialMeasureRefs(pkg.kanitlar);
   const noteParagraph = (text) => `<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(text)}</w:p>`;
-  const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs));
+  const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem));
   const sourceRun = (item) => textRun(` (Dayanak: ${reportSourceLabel(item.kanitlar)})`);
   const componentXml = (component) => {
     const data = component.veri;

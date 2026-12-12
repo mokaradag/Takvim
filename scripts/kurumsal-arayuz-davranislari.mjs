@@ -3383,6 +3383,18 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
         .filter((el) => el.getBoundingClientRect().right > sinir.right + 1).map((el) => el.dataset.ersBilesen ?? el.className);
     });
     assert.deepEqual(tasanlar, [], `${senaryo.ad}: bileşenler belge sınırını aşmamalı.`);
+    const metinTasmasi = await kagit.locator('.ers-rc-caption, .ers-rc-note').evaluateAll((items) =>
+      items.filter((el) => {
+        const tasiyor = () => el.scrollWidth > el.clientWidth + 1;
+        if (tasiyor()) return true;
+        if (window.innerWidth > 320) return false;
+        const kod = document.createTextNode(' PROJE_KOORDİNASYON_RAPORU_UYGULAMA_ÇALIŞMALARI_2026_V3');
+        el.append(kod);
+        const sonuc = tasiyor();
+        kod.remove();
+        return sonuc;
+      }).map((el) => el.className));
+    assert.deepEqual(metinTasmasi, [], 'Bileşen başlıkları ve kaynak notları kesilmemeli.');
     const studyoBasliklari = baslikNumaralari(await kagit.locator('.ers-rc-caption, .ers-protected .ers-caption').allTextContents());
     for (const [etiket, numaralar] of Object.entries(studyoBasliklari)) {
       assert.deepEqual(numaralar, numaralar.map((_, sira) => sira + 1), `${senaryo.ad}: ${etiket} numaraları kesintisiz olmalı.`);

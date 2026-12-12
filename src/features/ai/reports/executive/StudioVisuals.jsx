@@ -148,6 +148,10 @@ const ISSUE_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'İn
 // 4I-E3B/C: bileşen sorunu aynı karar sözleşmesini kullanır; karar, bileşenin rapor dışında kaldığını kabul etmektir.
 const COMPONENT_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'Rapor dışında bırakılması onaylandı' });
 const isComponentIssue = (issue) => issue.tur === 'bilesen';
+export function issueGroupLabel(issues) {
+  return issues.every(isComponentIssue) ? 'bileşen sorunları'
+    : issues.some(isComponentIssue) ? 'doğrulanamayan ifadeler ve bileşen sorunları' : 'doğrulanamayan ifadeler';
+}
 const issueStateLabel = (issue) => (isComponentIssue(issue) ? COMPONENT_STATE_LABELS : ISSUE_STATE_LABELS)[issue.durum];
 const ISSUE_TARGET = '[data-ers-sorun-hedef]';
 const ISSUE_ID = /^S[1-9]\d{0,3}$/u;
@@ -188,8 +192,7 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
   const open = issues.filter((issue) => issue.durum === 'acik').length;
   const openComponents = issues.filter((issue) => issue.durum === 'acik' && isComponentIssue(issue)).length;
   const openClaims = open - openComponents;
-  const group = issues.every(isComponentIssue) ? 'bileşen sorunları'
-    : issues.some(isComponentIssue) ? 'doğrulanamayan ifadeler ve bileşen sorunları' : 'doğrulanamayan ifadeler';
+  const group = issueGroupLabel(issues);
   const show = (issue, trigger) => {
     const found = onShow(issue, trigger) !== false;
     setUnlocated((previous) => {

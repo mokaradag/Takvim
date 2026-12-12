@@ -57,9 +57,9 @@ export function buildReportWriterClosingMessage(plan, { sources = false } = {}) 
  * yerinde rapordan çıkarılır.
  */
 export const REPORT_COMPONENT_WRITER_RULES = Object.freeze([
-  'Sunum bileşenleri ("bilesenler") isteğe bağlıdır ve bölümün anlatısından sonra verdiğin sırayla yer alır. Yalnızca bölüm planında o bölümün "bilesenler.izinli" listesindeki türleri ve en çok sayılarını kullan. İzin zorunluluk değildir: bileşeni yalnızca üst yöneticinin dönemi daha hızlı kavramasını sağlıyorsa ekle; aynı bilgiyi anlatıda, tabloda, kartta ve grafikte gereksiz yere yineleme; görev kayıtlarını tek tek kopyalama, iş akışı ya da proje düzeyinde özetle. Uygun kanıt yoksa bileşen ekleme ve "bilesenler" alanını yazma.',
+  'Sunum bileşenleri ("bilesenler") isteğe bağlıdır ve bölümün anlatısından sonra verdiğin sırayla yer alır. Yalnızca bölüm planında o bölümün "bilesenler.izinli" listesindeki türleri ve en çok sayılarını kullan. Liste yerine küme kodu verilmişse "bilesen_izinleri" içindeki karşılığını kullan. İzin zorunluluk değildir: bileşeni yalnızca üst yöneticinin dönemi daha hızlı kavramasını sağlıyorsa ekle; aynı bilgiyi anlatıda, tabloda, kartta ve grafikte gereksiz yere yineleme; görev kayıtlarını tek tek kopyalama, iş akışı ya da proje düzeyinde özetle. Sunucunun eklediği açılış kartlarını, açık görev grafiğini ve proje tablosunu yineleme. Önerileri kısa tut, anlatı ve iddialar için yer bırak. Uygun kanıt yoksa bileşen ekleme ve "bilesenler" alanını yazma.',
   `Bileşen biçimleri ({"tur":…,"veri":{…}}): alt_baslik {"metin"} kendinden sonraki bileşeni tanıtır ve tek başına kalmaz; madde_listesi ve numarali_liste {"ogeler":[{"metin","kanitlar":["E…"]}]} (en çok ${limits.listItems} öğe); vurgu_kutusu {"nitelik":"tespit"|"risk"|"karar_ihtiyaci"|"bilgi","metin","kanitlar":["E…"]}; tablo {"baslik","sutunlar":[{"kimlik":"ad","baslik":"…","tur":"metin"} ya da {"kimlik":"sayi","baslik":"…","tur":"olcu","birim":"adet"|"yuzde"}],"satirlar":[{"hucreler":[…],"kanitlar":["E…"]}]} (en çok ${limits.tableColumns} sütun ve ${limits.tableRows} satır; her satır kanıt gösterir; benzersiz sütun kimliği ${COLUMN_ID.source} kalıbına uyar); gosterge_karti {"kartlar":[{"etiket","olcu":ÖLÇÜ}]} (en çok ${limits.cards} kart); grafik {"baslik","cizim":"cubuk"|"yatay_cubuk"|"cizgi","birim":"adet"|"yuzde","seriler":[{"ad","noktalar":[{"etiket","olcu":ÖLÇÜ}]}]} (en çok ${limits.chartSeries} seri ve seri başına ${limits.chartPoints} nokta; bütün seriler aynı etiketleri aynı sırayla taşır).`,
-  `Bir bölümde toplam en çok ${REPORT_GENERATED_COMPONENT_LIMITS.perSection} bileşen öner. Her tür için plandaki en_cok sınırına uy. Karakter sınırları: alt başlık ${limits.headingChars}, liste öğesi ${limits.listItemChars}, vurgu ${limits.highlightChars}, tablo ve grafik başlığı ${limits.captionChars}, sütun başlığı ${limits.columnHeadingChars}, hücre ${limits.cellChars}, kart etiketi ${limits.cardLabelChars}, seri adı ve nokta etiketi ${limits.chartLabelChars}. Her liste öğesi, vurgu ve tablo satırı için yalnızca bu bölümde izinli, paketteki 1–${limits.maxRefsPerList} farklı kanıtı göster. Çizgi serisinde aynı ölçüyü izle. Ölçü içeren her bileşen en az bir geçerli değer taşımalıdır.`,
+  `Bir bölümde toplam en çok ${REPORT_GENERATED_COMPONENT_LIMITS.perSection} bileşen öner. Her tür için plandaki en_cok sınırına uy. Karakter sınırları: alt başlık ${limits.headingChars}, liste öğesi ${limits.listItemChars}, vurgu ${limits.highlightChars}, tablo ve grafik başlığı ${limits.captionChars}, sütun başlığı ${limits.columnHeadingChars}, hücre ${limits.cellChars}, kart etiketi ${limits.cardLabelChars}, seri adı ve nokta etiketi ${limits.chartLabelChars}. Her liste öğesi, vurgu ve tablo satırı için yalnızca bu bölümde izinli, paketteki 1–${limits.maxRefsPerList} farklı kanıtı göster. Çizgi serisinde aynı ölçüyü izle. Eğilimler için çizgiyi, proje gibi kategoriler için çubukları tercih et. Ölçü içeren her bileşen en az bir geçerli değer taşımalıdır.`,
   'Sayıyı, toplamı ya da yüzdeyi bileşen metnine yazma; değeri sunucu yetkili kayıttan hesaplar. ÖLÇÜ yalnızca şu biçimlerdir: {"tur":"gonderge","gonderge":"E…"} ("tur" değeri "olcu" olan Rota kanıtı ya da "gecikme_payi" türündeki sunucu türetimi F…), {"tur":"fark","eksilen":"E…","cikan":"E…"} ve bilinmeyen değer için {"tur":"bos"}. Yüzde için yalnızca paketteki gecikme payı türetimini gönderge olarak kullan. Fark yalnızca aynı dönem, kapsam ve tamlıktaki aynı ölçüden veya açık görevlerden geciken ya da yaklaşan görevleri çıkararak kurulur. Negatif fark kullanma. Tablonun metin sütunundaki hücre {"tur":"metin","metin":"…"}, ölçü sütunundaki hücre ÖLÇÜ biçimindedir. Ölçü göndergesi ek kaynak (B…) olamaz; ek kaynak bilgisini yalnızca liste, vurgu ve tablo satırı kanıtında gösterebilirsin.',
   'Bileşen metinleri düz metindir; işaretleme, bağlantı ya da biçim komutu kullanma. Sözleşmeye uymayan bileşen yalnızca kendi yerinde rapordan çıkarılır ve yöneticiye bildirilir; anlatı korunur.'
 ]);
@@ -214,7 +214,9 @@ export function buildReportWriterSystemPrompt(style, { sources = false, closingS
     'BİÇİM',
     numbered([
       'Sayılar ve tarihler Türkçe yazılır: "18 görev", "5 Kasım 2026", "2–8 Kasım 2026". ISO tarih biçimi (2026-11-05) ve saat yazılmaz.',
-      'Görevleri başlıklarıyla, projeleri adlarıyla ("proje_adi" varsa onunla, yoksa proje koduyla) anarsın; birden çok proje aynı "proje_adi" değerini paylaşıyorsa karışıklığı önlemek için tekil "proje" etiketini de eklersin; kanıt kimliklerini yalnızca JSON\'daki "kanitlar" dizilerinde kullanırsın.',
+      'Görevleri başlıklarıyla, projeleri adlarıyla ("proje_adi" varsa onunla, yoksa proje koduyla) anarsın; birden çok proje aynı "proje_adi" değerini paylaşıyorsa karışıklığı önlemek için tekil "proje" etiketini de eklersin; '
+        + (components ? 'kanıt kimliklerini yalnızca "kanitlar" dizilerinde ve tipli ölçülerde kullanırsın. "gonderge" E veya F, "eksilen" ve "cikan" yalnızca E kimliği alır. Düzyazıda kimlik kullanma.'
+          : 'kanıt kimliklerini yalnızca JSON\'daki "kanitlar" dizilerinde kullanırsın.'),
       `Bölüm planındaki sözcük aralığının üst sınırını aşmazsın; alt sınır, kanıt yeterliyse beklenen ölçüdür. Ayrıntı düzeyi kısa ise ana fikirler korunarak kısaltılır; kapsamlı ise derinlik artar ama tekrar artmaz.`
     ]),
     '',
@@ -520,6 +522,23 @@ export function buildReportWriterPlanMessage(plan, evidencePackage, evidenceMess
   const serialize = () => `${preamble}\n${JSON.stringify(body)}`;
   const full = serialize();
   if (byteLength(full) <= REPORT_WRITER_MAX_MESSAGE_BYTES) return full;
+  if (componentPlan) {
+    // Yalnızca büyük yazım iletilerinde ortak izin kümelerini bir kez taşı.
+    const sets = new Map();
+    body.bilesen_izinleri = {};
+    for (const section of body.bolumler) {
+      const { izinli } = section.bilesenler;
+      const key = JSON.stringify(izinli);
+      if (!sets.has(key)) {
+        const id = 'K' + (sets.size + 1);
+        sets.set(key, id);
+        body.bilesen_izinleri[id] = izinli;
+      }
+      section.bilesenler.izinli = sets.get(key);
+    }
+    const compact = serialize();
+    if (byteLength(compact) <= REPORT_WRITER_MAX_MESSAGE_BYTES) return compact;
+  }
   // Geniş çelişkilerin bütün göndergeleri kanıt iletilerinde durur; plan açıklama yönergelerini korur.
   for (const section of body.bolumler) {
     for (const entry of section.zorunlu_aciklamalar) {

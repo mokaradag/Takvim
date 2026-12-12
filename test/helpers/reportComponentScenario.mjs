@@ -6,7 +6,11 @@
 import { studioGateway, writerResponseFor } from './executiveStudioHarness.mjs';
 
 export const planOf = (messages) => JSON.parse(messages[1].content.slice(messages[1].content.indexOf('\n{') + 1));
-export const evidenceOf = (messages) => JSON.parse(messages[2].content.slice(messages[2].content.indexOf('\n{') + 1));
+export function evidenceOf(messages) {
+  const chunks = messages.filter(({ role, content }) => role === 'user' && content.startsWith('KANIT İLETİSİ '))
+    .map(({ content }) => JSON.parse(content.slice(content.indexOf('\n{') + 1)));
+  return { ...chunks[0], kanitlar: chunks.flatMap((part) => part.kanitlar ?? []), turetilmis: chunks.flatMap((part) => part.turetilmis ?? []) };
+}
 const ref = (gonderge) => ({ tur: 'gonderge', gonderge });
 
 /** Kanıt paketinden proje bazlı tamamlanma ölçüleri (tek kapsam kodlu, dönemli sayımlar). */
@@ -14,7 +18,9 @@ function projectCompletions(evidence) {
   return evidence.kanitlar.filter((item) => item.tur === 'olcu' && item.olcu === 'tamamlanan' && item.kapsam?.length === 1 && item.donem);
 }
 function snapshot(evidence, name) {
-  return evidence.kanitlar.find((item) => item.tur === 'olcu' && item.olcu === name && item.kapsam?.length > 1).id;
+  const measure = evidence.kanitlar.find((item) => item.tur === 'olcu' && item.olcu === name && item.veri_ani);
+  if (!measure) throw new Error('Anlık ölçü bulunamadı: ' + name);
+  return measure.id;
 }
 
 /** Sekiz türün tamamını ve yerel sorunları üreten belirlenimci bileşen önerileri. */

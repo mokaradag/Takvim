@@ -12,7 +12,7 @@ import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { readDocxStringProperties } from './helpers/docxXml.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
-import { componentGateway, evidenceOf, planOf } from './helpers/reportComponentScenario.mjs';
+import { componentGateway, evidenceOf, planOf, proposalsFor } from './helpers/reportComponentScenario.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
@@ -134,6 +134,7 @@ test('paylaşılan notlar: kısmi görünürlükteki ölçü notta açıkça bel
   assert.deepEqual([...partial], ['E5']);
   const card = (ref) => ({ tur: 'gosterge_karti', kaynaklar: [ref], veri: { kartlar: [{ etiket: 'Ölçü', olcu: resolve({ tur: 'gonderge', gonderge: ref }).olcu }] } });
   assert.match(composition.reportComponentSourceNote(card('E5'), partial), /yalnızca yetkili görünür görevleri yansıtır/u);
+  assert.match(composition.reportComponentSourceNote(card('E5'), partial), /P-A \(2–8 Kasım 2026\)/u);
   assert.doesNotMatch(composition.reportComponentSourceNote(card('E1'), partial), /görünür görev/u);
   assert.equal(composition.reportMeasureNote(resolve({ tur: 'gonderge', gonderge: 'E5' }).olcu), '2–8 Kasım 2026 · P-A');
   assert.equal(composition.reportMeasureNote({ tur: 'bos' }), 'Yetkili kayıtlarda değer yok');
@@ -195,6 +196,10 @@ test('bileşenli üretim: tek yazım çağrısı, v3 kompozisyonu, sekiz türün
     assert.equal(view.kompozisyon.sema, composition.REPORT_COMPOSITION_SCHEMA_V3);
     const messages = gateway.calls[0].messages;
     assert.match(messages[0].content, /"bilesenler"/u);
+    for (const field of ['gonderge', 'eksilen', 'cikan']) {
+      assert.ok(messages[0].content.includes(field) && messages.at(-1).content.includes(field));
+    }
+    assert.match(messages.at(-1).content, /proje tablosunu yineleme/u);
     assert.match(messages.at(-1).content, /toplam en çok 12 bileşen/u);
     assert.ok(messages.at(-1).content.includes('[a-z][a-z0-9_]{0,23}'));
     const blocks = freeBlocks(view);
@@ -460,6 +465,7 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
     const table = [...document.xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].map(([xml]) => xml).find((xml) => xml.includes('>Durum 6<'));
     const widths = [...table.matchAll(/<w:gridCol w:w="(-?\d+)"\/>/gu)].map(([, width]) => Number(width));
     assert.equal(widths.length, 8);
+    assert.ok(widths[0] >= 2700 && widths.slice(1).every((width) => width >= 900));
     assert.ok(widths.every((width) => width > 0));
     assert.equal(widths.reduce((sum, width) => sum + width), 9026);
     assert.equal([...document.xml.matchAll(/<w:bookmarkStart w:id="701"/gu)].length, 1);
@@ -505,6 +511,7 @@ test('ölçü karşılaştırması nüfusu, tamlığı, kesit anını ve sayım 
   for (const change of [{ tamlik: 'partial' }, { kayit_kapsami: 'partial' }, { veri_ani: '2026-11-09T06:30:00Z' },
     { olcu: 'history.undatedDone' }, { olcu: 'hareket' }]) {
     assert.deepEqual(check((pkg) => Object.assign(pkg.kanitlar[2], change), fark), { kod: 'OLCU' });
+    assert.deepEqual(check((pkg) => Object.assign(pkg.kanitlar[2], change, { deger: null }), fark), { kod: 'OLCU' });
   }
   for (const cell of [{ tur: 'oran', pay: 'E3', payda: 'E2' }, { tur: 'gonderge', gonderge: 'F1' }]) {
     for (const field of ['ekip', 'sorumlu', 'birim', 'mudurluk', 'direktorluk', 'genel_mudurluk']) {
@@ -540,7 +547,39 @@ test('yerel eleme alt başlığı başka içeriğe taşımaz, geçerli kardeşle
   assert.equal(run([grafik(['E1', 'E9'])]).sorunlar[0].kod, 'OLCU');
   assert.equal(run([grafik(['E1', 'E10'])]).bilesenler.length, 1);
   assert.equal(run([grafik(['E5', 'E8'])]).bilesenler.length, 1);
+  pkg.kanitlar.find(({ id }) => id === 'E9').deger = null;
+  assert.equal(run([grafik(['E1', 'E9'])]).sorunlar[0].kod, 'OLCU');
+  assert.equal(run([grafik(['E1', 'E6'])]).bilesenler.length, 1);
+  for (const cizim of ['cizgi', 'yatay_cubuk']) {
+    const chart = grafik(['E5', 'E8']);
+    chart.veri.cizim = cizim;
+    const [a, b] = chart.veri.seriler[0].noktalar;
+    a.etiket = 'P-B';
+    b.etiket = 'P-A';
+    assert.equal(run([chart]).sorunlar[0].kod, 'OLCU');
+    a.etiket = 'P-A';
+    b.etiket = 'P-B';
+    assert.equal(run([chart]).bilesenler.length, 1);
+  }
+  const karisik = grafik(['F1', 'E6']);
+  karisik.veri.cizim = 'cubuk';
+  karisik.veri.birim = 'yuzde';
+  assert.equal(run([karisik]).sorunlar[0].kod, 'OLCU');
+  karisik.veri.seriler[0].noktalar[1].olcu = { tur: 'bos' };
+  assert.equal(run([karisik]).bilesenler.length, 1);
   const row = tablo.veri.satirlar[0];
+  for (const [ref, other] of [['E5', 'E1'], ['E1', 'E10'], ['E2', 'E3'], ['E3', 'E2']]) {
+    row.kanitlar = [ref];
+    row.hucreler[1] = { tur: 'gonderge', gonderge: other };
+    assert.equal(run([tablo]).sorunlar[0].kod, 'OLCU');
+    row.kanitlar.push(other);
+    assert.equal(run([tablo]).bilesenler.length, 1);
+    row.kanitlar = [ref];
+    row.hucreler[1].gonderge = ref;
+    assert.equal(run([tablo]).bilesenler.length, 1);
+  }
+  row.hucreler[1] = { tur: 'fark', eksilen: 'E2', cikan: 'E3' };
+  assert.equal(run([tablo]).bilesenler.length, 1);
   row.hucreler[1] = { tur: 'gonderge', gonderge: 'E8' };
   row.kanitlar = ['E5'];
   assert.equal(run([tablo]).sorunlar[0].kod, 'OLCU');
@@ -647,6 +686,8 @@ test('vurgu ve liste öğesinin kaynakları düzenleme ve Word aktarımında ken
     const response = JSON.parse(writerResponseFor(request.messages));
     const section = response.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
     section.bilesenler = [
+      { tur: 'tablo', veri: { baslik: 'Dayanaklar', sutunlar: [{ kimlik: 'not', baslik: 'Not', tur: 'metin' }],
+        satirlar: ['E3', 'B1'].map((ref) => ({ hucreler: [{ tur: 'metin', metin: 'Durum' }], kanitlar: [ref] })) } },
       { tur: 'vurgu_kutusu', veri: { nitelik: 'bilgi', metin: 'Ek değerlendirme', kanitlar: ['B1'] } },
       { tur: 'madde_listesi', veri: { ogeler: [{ metin: 'Görev durumu', kanitlar: ['E3'] },
         { metin: 'Birleşik sonuç', kanitlar: ['B1', 'E3'] }] } }
@@ -666,9 +707,85 @@ test('vurgu ve liste öğesinin kaynakları düzenleme ve Word aktarımında ken
     const current = await svc.readStudioDraft({ draftId: view.kimlik, deps });
     const document = await exportDocx(deps, await approve(deps, await review(deps, current)));
     const text = paragraphs(document.xml).map((item) => item.text).join(' ');
+    const table = freeBlocks(view).find(({ tur }) => tur === 'tablo');
+    const note = composition.reportComponentSourceNote(table, new Set(), view.kompozisyon.rapor.donem);
+    assert.ok(text.includes(note));
+    assert.match(note, /Rapor dönemi: .*Satır 1: Rota kayıtları. Satır 2: yöneticinin sağladığı ek kaynaklar/u);
+    const reversed = structuredClone(table);
+    reversed.veri.satirlar.reverse();
+    assert.match(composition.reportComponentSourceNote(reversed), /Satır 2: Rota kayıtları/u);
     assert.ok(text.includes('Ek değerlendirme (Dayanak: yöneticinin sağladığı ek kaynaklar)'));
     assert.ok(text.includes('Görev durumu (Dayanak: Rota kayıtları)'));
     assert.ok(text.includes('Birleşik sonuç (Dayanak: Rota kayıtları ve yöneticinin sağladığı ek kaynaklar)'));
     assert.equal(gateway.calls.length, 1);
+  });
+});
+
+test('boş metin tablosu tek tablo hakkını tüketmez', () => {
+  const table = (cell) => ({ tur: 'tablo', veri: { baslik: 'İşler', sutunlar: [{ kimlik: 'is', baslik: 'İş', tur: 'metin' }],
+    satirlar: [{ hucreler: [cell], kanitlar: ['E7'] }] } });
+  const result = composition.assembleSectionComponents([table({ tur: 'bos' }), table({ tur: 'metin', metin: 'Hazır' })], {
+    bolum: { kimlik: 'faaliyetler', rol: 'faaliyet_ilerleme' }, izinli: [{ tur: 'tablo', en_cok: 1 }],
+    evidencePackage: PKG, knownRefs: new Set(INDEX.keys())
+  });
+  assert.deepEqual(result.sorunlar.map(({ kod }) => kod), ['VERI_YOK']);
+  assert.deepEqual(result.bilesenler.map(({ kimlik }) => kimlik), ['faaliyetler:tablo.2']);
+});
+
+test('anlık ölçüler kişi ve tek proje için de bulunur, tüm kanıt iletileri sırayla okunur', () => {
+  for (const scope of [{ kapsam: ['P-A'] }, { sorumlu: 'Uzman' }]) {
+    const messages = ['acik', 'geciken', 'yaklasan_7_gun'].map((olcu, i) => ({
+      role: 'user', content: 'KANIT İLETİSİ ' + (i + 1) + '/3\n' + JSON.stringify({ kanitlar: [
+        { id: 'E' + (i + 1), olcu, tur: 'olcu', veri_ani: PKG.veri_ani, ...scope }
+      ] })
+    }));
+    const evidence = evidenceOf([...messages, { role: 'user', content: 'EK KAYNAK İLETİSİ\n{"kanitlar":[{}]}' }]);
+    assert.equal(evidence.kanitlar.length, 3);
+    assert.deepEqual(proposalsFor('yonetici_degerlendirmesi', evidence)[0].veri.kanitlar, ['E3']);
+  }
+});
+
+test('v3 son doğrulaması yetkili ölçüyü yeniden çözer ve görev göndergesini sayım olarak kabul etmez', async () => {
+  await withStudioStack({ gateway: componentGateway({ faulty: false }) }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    const { entry } = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime());
+    const { evidencePackage } = entry;
+    const knownRefs = composition.reportCompositionKnownRefs(evidencePackage);
+    const { style } = await loadStudioAssets();
+    const check = (doc) => composition.validateReportCompositionV3(doc, { style, evidencePackage, knownRefs });
+    check(view.kompozisyon);
+    const doc = structuredClone(view.kompozisyon);
+    const section = doc.bolumler.find(({ kimlik }) => kimlik === 'one_cikan_gelismeler');
+    const card = section.bloklar.find(({ tur }) => tur === 'gosterge_karti');
+    const cell = card.veri.kartlar[0].olcu;
+    cell.deger += 1;
+    assert.throws(() => check(doc), (error) => error.code === 'BLOK');
+    cell.deger -= 1;
+    cell.kanitlar = [evidencePackage.kanitlar.find(({ tur }) => tur === 'gorev').id];
+    card.kaynaklar = [...new Set(card.veri.kartlar.flatMap(({ olcu }) => olcu.kanitlar))];
+    section.kaynaklar = [...new Set(section.bloklar.flatMap((block) => block.kaynaklar))];
+    assert.throws(() => check(doc), (error) => error.code === 'BLOK');
+  });
+});
+
+test('Word yüzde grafiği ölçeği değiştirmeden tam sayıda kesir ayırıcı bırakmayan biçimi kullanır', async () => {
+  const gateway = studioGateway(({ messages }) => {
+    const draft = JSON.parse(writerResponseFor(messages));
+    const share = evidenceOf(messages).turetilmis.find(({ tur }) => tur === 'gecikme_payi');
+    const points = ['A', 'B'].map((etiket) => ({ etiket, olcu: { tur: 'gonderge', gonderge: share.id } }));
+    draft.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bilesenler = [
+      { tur: 'grafik', veri: { baslik: 'Gecikme payı', cizim: 'cubuk', birim: 'yuzde', seriler: [{ ad: 'Pay', noktalar: points }] } }
+    ];
+    return { text: JSON.stringify(draft) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const body = config();
+    body.istek.kapsam = { tur: 'projeler', kimlikler: ['PRJ-PUSULA'] };
+    const view = await generate(deps, body);
+    assert.deepEqual(componentIssues(view), []);
+    const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
+    const chart = doc.entries.get('word/charts/chart-bilesen1.xml').toString('utf8');
+    assert.equal(chart.split('&quot;%&quot;General').length - 1, 3);
+    assert.match(chart, /<c:v>50<\/c:v>/u);
   });
 });

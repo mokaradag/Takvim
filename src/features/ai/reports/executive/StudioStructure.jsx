@@ -392,11 +392,11 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
         <button type="button" className="ers-icon-btn is-down" data-ers-focus={`${row.kimlik}:asagi`} disabled={loadingDraft || !row.asagi}
           aria-label={`${label} bölümünü aşağı taşı`} title="Aşağı taşı" onKeyDown={preventRepeatedMove} onClick={() => onMove(1)}><Icons.ArrowUp size={14} aria-hidden="true" /></button>
       </>}
-      {row.istegeBagli && <button type="button" role="switch" aria-checked={!row.kapali} data-ers-focus={`${row.kimlik}:dahil`}
+      {row.istegeBagli && <button type="button" role="switch" aria-checked={!row.kapali} disabled={loadingDraft && !row.kapali} data-ers-focus={`${row.kimlik}:dahil`}
         className={`ers-chip${row.kapali ? '' : ' is-active'}`} aria-label={`${label} bölümü raporda`} onClick={() => onToggle(row.kapali)}>
         {row.kapali ? 'Kapalı' : 'Raporda'}
       </button>}
-      {row.ozel && <button type="button" className="ers-icon-btn is-danger" data-ers-focus={`${row.kimlik}:kaldir`}
+      {row.ozel && <button type="button" className="ers-icon-btn is-danger" disabled={loadingDraft} data-ers-focus={`${row.kimlik}:kaldir`}
         aria-label={`${label} bölümünü kaldır`} title="Bölümü kaldır" onClick={onRemove}><Icons.Close size={14} aria-hidden="true" /></button>}
     </div>
   </li>;

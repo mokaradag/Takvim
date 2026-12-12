@@ -22,7 +22,6 @@ import {
  */
 
 const SERIES_COLOURS = Object.freeze(['#003087', '#077780', '#FF5620', '#FF8022']);
-const FROZEN_REASON = 'Bileşen, modelin önerisi ve sunucunun yetkili kayıtlardan çözdüğü değerlerle oluşturuldu; bu sürümde metin düzenleyiciyle değiştirilemez.';
 
 /** Bölümün serbest bileşenleri (anlatıdan sonra, sabit sunucu bloklarından önce). */
 export function sectionFreeComponents(composition, sectionId) {
@@ -46,20 +45,21 @@ function Measure({ cell }) {
 
 function ComponentFrame({ component, label, data = false, children }) {
   const refs = component.kaynaklar;
+  const description = (data ? 'Tipli ölçüleri sunucu yetkili Rota kayıtlarından çözdü.' : 'Metni Bilgin kanıtlara dayanarak önerdi.') + ' Bu bileşen salt okunurdur.';
   return <figure className={`ers-rc is-${component.tur}${data ? ' is-data' : ''}`} data-ers-bilesen={component.kimlik}>
     <figcaption className="ers-rc-head">
       <span className="ers-rc-type">{data ? <Icons.Database size={12} aria-hidden="true" /> : <Icons.Sparkles size={12} aria-hidden="true" />}{label}</span>
-      <span className="ers-rc-origin" title={FROZEN_REASON}>
+      <span className="ers-rc-origin" title={description}>
         {data ? 'Tipli ölçüler Rota kayıtlarından' : 'Model önerisi · kanıta bağlı'}
       </span>
       {refs.length > 0 && <span className="ers-rc-refs" title={reportSourceLabel(refs)}>{refs.length} kanıt</span>}
     </figcaption>
     <div className="ers-rc-body">{children}</div>
-    <p className="ers-visually-hidden">{FROZEN_REASON}</p>
+    <p className="ers-visually-hidden">{description}</p>
   </figure>;
 }
 
-function ComponentTable({ component, number, partialRefs }) {
+function ComponentTable({ component, number, partialRefs, period }) {
   const data = component.veri;
   const caption = `Tablo ${number}: ${data.baslik}`;
   return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS.tablo} data={reportComponentHasMeasures(component)}>
@@ -76,7 +76,7 @@ function ComponentTable({ component, number, partialRefs }) {
         })}</tr>)}</tbody>
       </table>
     </div>
-    <p className="ers-caption ers-rc-note">{reportComponentSourceNote(component, partialRefs)}</p>
+    <p className="ers-caption ers-rc-note">{reportComponentSourceNote(component, partialRefs, period)}</p>
   </ComponentFrame>;
 }
 
@@ -84,7 +84,7 @@ function ComponentCards({ component, partialRefs }) {
   return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS.gosterge_karti} data>
     <div className="ers-kpis">
       {component.veri.kartlar.map((card, index) => <div key={index} className={`ers-kpi${card.olcu.tur === 'deger' ? '' : ' is-missing'}`}
-        style={{ '--ers-kpi-accent': SERIES_COLOURS[index % 3] }}>
+        style={{ '--ers-kpi-accent': SERIES_COLOURS[0] }}>
         <span className="ers-kpi-value"><Measure cell={card.olcu} /></span>
         <span className="ers-kpi-label">{card.etiket}</span>
         <span className="ers-kpi-desc">{reportMeasureNote(card.olcu)}</span>
@@ -193,7 +193,7 @@ function ComponentChart({ component, number, partialRefs }) {
 }
 
 /** Tek bileşen. Metin bileşenleri belge akışında, veri bileşenleri korumalı çerçevede görünür. */
-export function ReportComponent({ component, captions, partialRefs = new Set() }) {
+export function ReportComponent({ component, captions, partialRefs = new Set(), period }) {
   const data = component.veri;
   const number = captions.get(component.kimlik)?.numara ?? null;
   switch (component.tur) {
@@ -214,7 +214,7 @@ export function ReportComponent({ component, captions, partialRefs = new Set() }
         <p>{data.metin} <small>(Dayanak: {reportSourceLabel(data.kanitlar)})</small></p>
       </aside>;
     case 'tablo':
-      return <ComponentTable component={component} number={number} partialRefs={partialRefs} />;
+      return <ComponentTable period={period} component={component} number={number} partialRefs={partialRefs} />;
     case 'gosterge_karti':
       return <ComponentCards component={component} partialRefs={partialRefs} />;
     case 'grafik':
@@ -230,10 +230,10 @@ export function studioPartialRefs(evidence) {
 }
 
 /** Bölümün serbest bileşenleri; bileşen yoksa hiçbir şey çizilmez (v1/v2 görünümü değişmez). */
-export function ReportComponents({ components, captions, partialRefs }) {
+export function ReportComponents({ components, captions, partialRefs, period }) {
   if (!components?.length) return null;
   const dataCount = components.filter((component) => REPORT_DATA_COMPONENTS.includes(component.tur)).length;
   return <div className="ers-rc-group" role="group" aria-label={`Rapor bileşenleri: ${components.length} bileşen${dataCount ? `, ${dataCount} veri bileşeni` : ''}`}>
-    {components.map((component) => <ReportComponent key={component.kimlik} component={component} captions={captions} partialRefs={partialRefs} />)}
+    {components.map((component) => <ReportComponent period={period} key={component.kimlik} component={component} captions={captions} partialRefs={partialRefs} />)}
   </div>;
 }
