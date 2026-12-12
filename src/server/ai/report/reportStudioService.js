@@ -1392,7 +1392,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
   }
   if (nextDocument || body.belge !== undefined) {
     try {
-      nextDocument ??= validateStudioDocument(body.belge, entry.draft, entry.plan);
+      nextDocument ??= validateStudioDocument(body.belge, entry.draft, reportMovableSections(entry.plan));
       // Zorunlu bölüm boşaltma gibi yapısal ihlaller kayıt anında reddedilir (belge üretiminde değil).
       applyStudioDocument({
         originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
@@ -1632,7 +1632,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
       proposal = parseRefinementResponse(result.text, { scope: body.kapsam, selectionText: selection ?? '' });
       validateStudioRefinement(entry, section, proposal, selection ? {
         blockIndex: selectionBlockIndex, from: selectionOffset, to: selectionOffset + selection.length
-      } : null);
+      } : null, reportMovableSections(entry.plan));
     } catch (error) {
       if (error instanceof StudioEditError) {
         throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {

@@ -2,7 +2,6 @@ import 'server-only';
 import { bindReportDraft, reportDraftMatchesSources } from '../../../domain/ai/report/reportProvenance.js';
 import { reportCompositionKnownRefs, ReportComponentError, validateReportComponent } from '../../../domain/ai/report/reportComponentComposition.js';
 import { materializeLayoutEntry, normalizeLayoutPosition, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
-import { reportMovableSections } from '../../../domain/ai/report/reportSectionPlan.js';
 import {
   canonicalRichTextRuns,
   draftToRichTextDocument,
@@ -39,15 +38,16 @@ export class StudioEditError extends Error {
  *
  * @param {unknown} document - İstemciden gelen belge.
  * @param {object} originalDraft - Yazarın doğrulanmış özgün taslağı.
- * @param {object|null} plan - Bölüm planı; verilirse taşınabilir bölümler belirlenir.
+ * @param {readonly string[]|null} movableSectionIds - Yer değiştirebilen bölümler. Stüdyo hizmeti bunları plandan
+ *   hesaplar (`reportMovableSections`); bu modül yazar modüllerini içe aktarmaz.
  * @returns {object} Kanonik belge.
  */
-export function validateStudioDocument(document, originalDraft, plan = null) {
+export function validateStudioDocument(document, originalDraft, movableSectionIds = null) {
   try {
     return validateRichTextDocument(document, {
       sectionIds: originalDraft.bolumler.map((section) => section.kimlik),
       // 4I-E4A: özel yapıda açılış ile kapanış arasındaki bölümler yer değiştirebilir (sabit bölümler yerinde kalır).
-      movableSectionIds: plan ? reportMovableSections(plan) : null
+      movableSectionIds
     });
   } catch (error) {
     if (error instanceof RichTextError) throw new StudioEditError(error.code, error.path);
@@ -62,8 +62,11 @@ export function editedSectionIds(original, current) {
   return current.bolumler.filter((section) => originalKeys.get(section.kimlik) !== richTextNarrativeKey(section)).map((section) => section.kimlik);
 }
 
-/** Önerinin, kaydedilmiş belgenin üzerinde uygulandığında metin sınırlarına uyduğunu doğrular. */
-export function validateStudioRefinement(entry, section, proposal, selection) {
+/**
+ * Önerinin, kaydedilmiş belgenin üzerinde uygulandığında metin sınırlarına uyduğunu doğrular. `movableSectionIds`,
+ * kaydedilmiş belgenin bölüm sırasını doğrulamak için Stüdyo hizmetinden gelir.
+ */
+export function validateStudioRefinement(entry, section, proposal, selection, movableSectionIds = null) {
   let blocks;
   if (selection) {
     const { blockIndex, from, to } = selection;
@@ -91,7 +94,7 @@ export function validateStudioRefinement(entry, section, proposal, selection) {
       ...item, bloklar: blocks,
       ...(item.bilesenler ? { bilesenler: item.bilesenler.map((placed) => ({ ...placed, konum: normalizeLayoutPosition(blocks, placed.konum) })) } : {})
     } : item)
-  }, entry.draft, entry.plan);
+  }, entry.draft, movableSectionIds);
   requireStudioNarrative(document, entry.plan);
 }
 
