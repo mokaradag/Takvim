@@ -6,8 +6,8 @@
 // Kurulum: npm install --no-save --package-lock=false playwright@1.56.1
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
-// Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, sunum, bilesen, tumu.
+// Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme] [senaryo-süzgeci]
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, sunum, bilesen, kompozisyon, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -23,7 +23,7 @@ import {
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
-  raporBilesenleri, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  raporBilesenleri, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 
@@ -306,6 +306,28 @@ const KUMELER = {
   }
 };
 
+KUMELER.kompozisyon = function kompozisyon(liste) {
+  // 4I-E4A etkileşimli kompozisyon: yönetici düzenleme yolculuğu; görünümler, temalar, vurgular, yakınlaştırma, klavye,
+  // hareket azaltma, özel yapıda bölüm sırası ve 50 görevli haftalık ekip fikstürü. Belgeler depo dışındaki kanıt
+  // dizinine yazılır.
+  for (const [ad, gorunum, tema, kompozisyonAyari, ek] of [
+    ['amiral-haftalik-1920', [1920, 1080], 'light', { haftalik: true }, { saat: '2026-11-09T05:30:00Z' }],
+    ['masaustu-1920-koyu', [1920, 1080], 'dark', { ozelYapi: true }, { vurgu: 'mor' }],
+    ['dizustu-1366', [1366, 768], 'light', { kapak: 'acik', ozelYapi: true }, { vurgu: 'petrol' }],
+    ['tablet-1024-koyu', [1024, 768], 'dark', {}, { vurgu: 'kehribar' }],
+    ['tablet-768', [768, 1024], 'light', {}, { vurgu: 'gul' }],
+    ['mobil-390', [390, 844], 'light', {}],
+    ['mobil-320-koyu', [320, 640], 'dark', { dugmeyleTasi: true }],
+    ['yakinlastirma-125', [1536, 864], 'light', {}, { deviceScaleFactor: 1.25 }],
+    ['yakinlastirma-200', [960, 540], 'dark', {}, { deviceScaleFactor: 2 }],
+    ['klavye-hareket-azaltma', [1366, 768], 'light', { klavye: true, ozelYapi: true }, { tweaks: { reduceMotion: true }, vurgu: 'mavi' }],
+    ['buyuk-yazi', [1440, 900], 'light', {}, { tweaks: { fontScale: 1.25 } }],
+    ['zorunlu-renkler', [1366, 768], 'light', {}, { forcedColors: true }]
+  ]) {
+    liste.push(senaryo(`rapor-kompozisyonu-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula: raporKompozisyonDuzenleme, kompozisyonAyari, ...ek }));
+  }
+};
+
 export function kume(adi) {
   assert.ok(adi === 'tumu' || Object.hasOwn(KUMELER, adi),
     `Bilinmeyen kabul kümesi: ${adi}. Beklenen: ${Object.keys(KUMELER).join(', ')}, tumu.`);
@@ -559,7 +581,8 @@ async function calistir(outDir, suite, senaryolar) {
       try {
         context = await browser.newContext({
           viewport: { width, height }, timezoneId: 'Europe/Istanbul', locale: 'tr-TR', serviceWorkers: 'block',
-          hasTouch: s.dokunmatik ?? width <= 640, deviceScaleFactor: s.deviceScaleFactor ?? 1
+          hasTouch: s.dokunmatik ?? width <= 640, deviceScaleFactor: s.deviceScaleFactor ?? 1,
+          ...(s.forcedColors ? { forcedColors: 'active' } : {})
         });
         context.setDefaultTimeout(8000);
         const page = await hazirla(context, s, url, kayit.sayfaHatalari);
@@ -643,7 +666,10 @@ function dogrudanCalisiyor() {
 
 if (dogrudanCalisiyor()) {
   const suite = process.argv[3] ?? 'temel';
-  const senaryolar = kume(suite);
+  // İsteğe bağlı üçüncü bağımsız değişken, kümedeki senaryoları adında geçen metinle süzer (tek senaryo yinelemesi için).
+  const suzgec = process.argv[4] ?? null;
+  const senaryolar = kume(suite).filter((s) => !suzgec || s.ad.includes(suzgec));
+  assert.ok(senaryolar.length, `Süzgeçle eşleşen senaryo yok: ${suzgec}`);
   const hedef = disDizin(process.argv[2]);
   mkdirSync(hedef, { recursive: true });
   const outDir = mkdtempSync(path.join(hedef, suite + '-'));

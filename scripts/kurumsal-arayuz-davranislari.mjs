@@ -3392,7 +3392,8 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
       assert.equal(kanit.kanitlar.filter(({ tur }) => tur === 'gorev').length, 50, 'Haftalık ekibin 50 görevi pakette olmalı.');
     }
     const kagit = page.locator('.ers-paper');
-    await kagit.locator('.ers-rc-group').first().waitFor();
+    // 4I-E4A: düzenleme tuvalinde bileşenler ayrı bir grupta değil, anlatının içinde çizilir.
+    await kagit.locator('[data-ers-bilesen]').first().waitFor();
     assert.equal(await calismaAlaniTasmasi(page), 0, `${senaryo.ad}: çalışma alanı yatay kaymamalı.`);
     const tasanlar = await kagit.evaluate((alan) => {
       const sinir = alan.getBoundingClientRect();
@@ -3508,4 +3509,290 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
     assert.equal(Number(ozellikler.get('BilginBilesenSayisi')), studyoBilesenSayisi, 'Word bileşen sayısı Stüdyo ile aynı olmalı.');
     for (const iz of ['GİZLİ-', 'Bileşensiz devam et', 'rapora eklenmedi', 'Karar bekliyor']) assert.equal(xml.includes(iz), false, `Word belgesi iz taşımamalı: ${iz}`);
   }, { agGecidi: ayar.eski ? null : agGecidi, studyoAyarlari });
+}
+
+
+// ── 4I-E4A etkileşimli kompozisyon: yönetici düzenleme yolculuğu (gerçek Stüdyo hizmeti, model çağrısı yok) ──────────
+
+/** Bölümdeki anlatı paragrafları ve bileşen kartlarının belge sırası (editör kökünün doğrudan çocukları). */
+async function bolumAkisi(page, bolum) {
+  return page.locator(`#ers-editor-${bolum}`).evaluate((kok) => [...kok.children].map((el) => (el.classList.contains('ers-slot')
+    ? `B:${el.querySelector('[data-ers-yer]')?.dataset.ersYer ?? '?'}` : `P:${el.textContent.trim().slice(0, 24)}`)));
+}
+
+/** İmleci paragrafın metin sonuna koyar (End tuşu satır kaydıran paragrafta yalnızca görsel satırın sonuna gider). */
+async function imleciParagrafSonunaKoy(paragraf) {
+  await paragraf.click();
+  await paragraf.evaluate((p) => {
+    const aralik = document.createRange();
+    aralik.selectNodeContents(p);
+    aralik.collapse(false);
+    const secim = window.getSelection();
+    secim.removeAllRanges();
+    secim.addRange(aralik);
+  });
+  await paragraf.page().waitForTimeout(50);
+}
+
+/** HTML5 sürükle-bırak: tutamaktan hedef paragrafın alt kenarına (Chromium'da gerçek DataTransfer olaylarıyla). */
+async function bileseniSurukle(page, kimlik, hedef) {
+  const tutamak = page.locator(`[data-ers-yer="${kimlik}"] .ers-lc-grip`);
+  await tutamak.scrollIntoViewIfNeeded();
+  const kutu = await hedef.boundingBox();
+  await tutamak.dragTo(hedef, { targetPosition: { x: Math.max(8, kutu.width / 2), y: Math.max(2, kutu.height - 2) } });
+}
+
+/**
+ * Yönetici yolculuğu: (1) Kapsamlı ayrıntı ve ayrıntılı sunumla tek üretim, (2) bileşenler anlatının içinde, (3) seçim ve
+ * Bileşen paneli, (4) klavyeyle taşıma, (5) sürükleyerek paragraflar arasına yerleştirme, (6) tablo↔grafik dönüşümü ve
+ * yeni kimlik, (7) şekil yazısını yeniden adlandırma, (8) yönetici vurgusu ekleme, (9) yetkili ölçülerden grafik ekleme,
+ * (10) kaldırma ve geri ekleme menüsü, (11) kaydetme, (12) sekme değiştirip yeniden açma, (13) sorun kararları, inceleme
+ * ve onay, (14) Word indirme ve Stüdyo–Word numara, sıra ve sayı eşliği. (15) LibreOffice çizimi betik dışındadır.
+ */
+export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
+  const ayar = senaryo.kompozisyonAyari ?? {};
+  const giris = { klavye: Boolean(ayar.klavye), dokunmatik: Boolean(senaryo.dokunmatik) };
+  const { componentGateway } = await import('../test/helpers/reportComponentScenario.mjs');
+  const agGecidi = componentGateway({ faulty: true, fourSeries: senaryo.gorunum[0] <= 360 });
+  const haftalik = ayar.haftalik ? await import('../test/helpers/weeklyTeamReportScenario.mjs') : null;
+  const studyoAyarlari = haftalik && { sicil: haftalik.WEEKLY_TEAM_LEADER, seed: haftalik.weeklyTeamReportSeed(), now: haftalik.WEEKLY_TEAM_NOW };
+  const goruntu = async (ad) => { if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${ad}.png` }); };
+  await raporStudyosuTamAkis(page, url, async () => {
+    const sunum = sunumKarti(page);
+    await sunum.waitFor();
+    await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI.ayrintili, giris);
+    if (haftalik) await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), 'Kapsamlı', giris);
+    if (ayar.kapak === 'acik') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }), 'Beyaz kapak', giris);
+    if (ayar.ozelYapi) await kipSec(page, 'Özelleştirilmiş');
+    const basliklar = await olusturVeBekle(page, '4i-kompozisyon-3');
+    const kagit = page.locator('.ers-paper');
+    // (2) Bileşenler editörün içinde, paragraf sınırında çizilir; denetimler erişilebilir adlar taşır.
+    await kagit.locator('.ers-prose .ers-slot .ers-lc').first().waitFor();
+    assert.equal(await kagit.locator('.ers-rc-group').count(), 0, 'Bileşenler artık anlatıdan ayrı bir grupta değil, anlatının içinde çizilmeli.');
+    assert.equal(await calismaAlaniTasmasi(page), 0, `${senaryo.ad}: çalışma alanı yatay kaymamalı.`);
+    const kartlar = kagit.locator('.ers-lc');
+    const ilkSayi = await kartlar.count();
+    assert.ok(ilkSayi >= 4, 'Üretilen bileşenler düzenlenebilir kart olarak görünmeli.');
+    await goruntu('01-calisma');
+    const faaliyet = 'faaliyetler';
+    const akis = await bolumAkisi(page, faaliyet);
+    const faaliyetKartlari = akis.filter((oge) => oge.startsWith('B:')).map((oge) => oge.slice(2));
+    assert.ok(faaliyetKartlari.length >= 2, `Faaliyet bölümünde en az iki bileşen olmalı: ${akis.join(' | ')}`);
+    assert.ok(akis.indexOf(`B:${faaliyetKartlari[0]}`) > akis.findLastIndex((oge) => oge.startsWith('P:')), 'Varsayılan düzen: bileşenler anlatıdan sonra.');
+
+    // (3) Seçim ve Bileşen paneli.
+    const grafikKimligi = faaliyetKartlari.find((kimlik) => kimlik.includes(':grafik.')) ?? faaliyetKartlari[0];
+    const kart = (kimlik) => page.locator(`[data-ers-yer="${kimlik}"]`);
+    await kart(grafikKimligi).getByRole('button', { name: /bileşenini düzenle$/u }).click();
+    const panel = page.locator('#ers-ppanel-bilesen');
+    await panel.waitFor();
+    assert.equal(await page.getByRole('tab', { name: 'Bileşen' }).getAttribute('aria-selected'), 'true');
+    await panel.locator('.ers-cp-title').waitFor();
+    await goruntu('02-panel');
+    const panelKapat = async () => {
+      if (await page.locator('.ers-panel[role="dialog"]').count()) await page.getByRole('button', { name: 'Paneli kapat' }).click();
+    };
+
+    // (4) Klavye: Alt+↑ ile bir adım yukarı (son paragraftan önceye ya da komşu bileşenin üstüne).
+    await panelKapat();
+    await kart(grafikKimligi).focus();
+    const onceKlavye = await bolumAkisi(page, faaliyet);
+    await page.keyboard.press('Alt+ArrowUp');
+    await page.waitForFunction(([bolum, onceki]) => {
+      const kok = document.getElementById(`ers-editor-${bolum}`);
+      return [...kok.children].map((el) => el.querySelector('[data-ers-yer]')?.dataset.ersYer ?? 'P').join('|') !== onceki;
+    }, [faaliyet, onceKlavye.map((oge) => (oge.startsWith('B:') ? oge.slice(2) : 'P')).join('|')]);
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-ers-yer]')?.dataset.ersYer), grafikKimligi, 'Klavyeyle taşınan kart odağı korumalı.');
+    await page.locator('#ers-live, [aria-live="polite"]').filter({ hasText: /taşındı/u }).first().waitFor({ state: 'attached' }).catch(() => {});
+
+    // (5) Yönetici ilk paragrafın ardına yeni bir paragraf yazar; bileşenler anlatının sonunda kalır. Ardından grafik
+    // sürüklenerek iki paragrafın arasına bırakılır.
+    const ilkParagraf = page.locator(`#ers-editor-${faaliyet} > p`).first();
+    const ilkMetin = (await ilkParagraf.textContent()).trim();
+    await imleciParagrafSonunaKoy(ilkParagraf);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Yönetici notu: saha kurulumunda kalan işler önümüzdeki hafta tamamlanacak.');
+    await page.waitForFunction((bolum) => document.querySelectorAll(`#ers-editor-${bolum} > p`).length >= 2, faaliyet);
+    assert.ok((await bolumAkisi(page, faaliyet)).at(-1).startsWith('B:'), 'Yeni paragraf bileşenleri yerinden oynatmamalı (anlatı sonunda kalırlar).');
+    assert.equal((await ilkParagraf.textContent()).trim(), ilkMetin, 'İlk paragraf bölünmeden korunmalı.');
+    if (ayar.dugmeyleTasi) {
+      // Dar dokunmatik görünüm: HTML5 sürükle-bırak dokunmayla çalışmaz; kartın ↑ düğmesi aynı taşıma işlemini çağırır.
+      for (let adim = 0; adim < 12; adim++) {
+        const akisSimdi = await bolumAkisi(page, faaliyet);
+        if (akisSimdi.indexOf(`B:${grafikKimligi}`) <= 1) break;
+        await kart(grafikKimligi).getByRole('button', { name: /bileşenini yukarı taşı$/u }).click();
+        await page.waitForFunction(([bolum, onceki]) => [...document.getElementById(`ers-editor-${bolum}`).children]
+          .map((el) => el.querySelector('[data-ers-yer]')?.dataset.ersYer ?? 'P').join('|') !== onceki,
+        [faaliyet, akisSimdi.map((oge) => (oge.startsWith('B:') ? oge.slice(2) : 'P')).join('|')]);
+      }
+    } else {
+      await bileseniSurukle(page, grafikKimligi, ilkParagraf);
+    }
+    await page.waitForFunction(([bolum, kimlik]) => {
+      const kok = document.getElementById(`ers-editor-${bolum}`);
+      const cocuklar = [...kok.children];
+      const yer = cocuklar.findIndex((el) => el.querySelector(`[data-ers-yer="${kimlik}"]`));
+      return yer === 1;
+    }, [faaliyet, grafikKimligi], { timeout: 5000 });
+    await kart(grafikKimligi).scrollIntoViewIfNeeded();
+    await goruntu('03-surukle-birak');
+
+    // (6) Dönüşüm: grafik → tablo; yeni kimlik, değerler aynı, numaralar kesintisiz.
+    await kart(grafikKimligi).getByRole('button', { name: /bileşenini düzenle$/u }).click();
+    await panel.waitFor();
+    const tabloDugmesi = panel.getByRole('button', { name: 'Tablo', exact: true });
+    let donusenKimlik = grafikKimligi;
+    if (await tabloDugmesi.isEnabled()) {
+      await tabloDugmesi.click();
+      await page.waitForFunction((eski) => !document.querySelector(`[data-ers-yer="${eski}"]`), grafikKimligi);
+      donusenKimlik = await page.locator('.ers-lc.is-selected').getAttribute('data-ers-yer');
+      assert.match(donusenKimlik, /^faaliyetler:tablo\.\d+$/u, 'Dönüşen bileşen yeni tablo kimliği almalı.');
+      assert.notEqual(donusenKimlik, grafikKimligi);
+      // Geri dönüş özgün kimliği kullanır (aynı türetim).
+      await panel.getByRole('button', { name: 'Sütun grafik', exact: true }).or(panel.getByRole('button', { name: 'Yatay çubuk grafik', exact: true })).first().click();
+      await page.waitForFunction((eski) => !document.querySelector(`[data-ers-yer="${eski}"]`), donusenKimlik);
+      donusenKimlik = await page.locator('.ers-lc.is-selected').getAttribute('data-ers-yer');
+    }
+    // (7) Şekil yazısı.
+    const yazi = panel.getByRole('textbox', { name: /Şekil yazısı|Tablo başlığı/u });
+    if (await yazi.count()) {
+      await yazi.fill('Yönetici düzeni: iş akışına göre görünüm');
+      await yazi.press('Enter');
+      await kart(donusenKimlik).locator('.ers-rc-caption').filter({ hasText: 'Yönetici düzeni: iş akışına göre görünüm' }).waitFor();
+    }
+    await goruntu('04-donusum-yeniden-adlandirma');
+    await panelKapat();
+
+    // (8) Yönetici vurgusu: imleç ilk paragrafın sonunda; araç çubuğundan ekle.
+    await imleciParagrafSonunaKoy(ilkParagraf);
+    await page.getByRole('button', { name: /^Bileşen ekle/u }).click();
+    const menu = page.getByRole('menu', { name: /bölümüne bileşen ekle$/u });
+    await menu.waitFor();
+    await goruntu('05-ekleme-menusu');
+    await menu.getByRole('menuitem', { name: /^Yönetici vurgusu/u }).click();
+    await panel.getByRole('textbox', { name: /^Metin/u }).fill('Saha kurulumu için ek ekip kararı bu hafta verilmelidir.');
+    await panel.getByRole('button', { name: 'Ekle', exact: true }).click();
+    const vurgu = page.locator('.ers-lc .ers-callout').filter({ hasText: 'Saha kurulumu için ek ekip kararı' });
+    await vurgu.waitFor();
+    assert.match(await vurgu.textContent(), /\(Yönetici notu\)/u);
+    await panelKapat();
+
+    // (9) Yetkili ölçülerden grafik (aynı birimli iki ölçü).
+    await page.getByRole('button', { name: /^Bileşen ekle/u }).click();
+    const grafikSecenegi = menu.getByRole('menuitem', { name: /^Grafik/u });
+    if (await grafikSecenegi.isEnabled()) {
+      await grafikSecenegi.click();
+      const olculer = panel.locator('.ers-cp-measures input[type="checkbox"]:not(:disabled)');
+      await olculer.nth(0).check();
+      await olculer.nth(1).check();
+      await panel.getByRole('textbox', { name: /Şekil yazısı/u }).fill('Seçilen Rota göstergeleri');
+      await panel.getByRole('button', { name: 'Ekle', exact: true }).click();
+      await page.locator('.ers-lc .ers-rc-caption').filter({ hasText: 'Seçilen Rota göstergeleri' }).waitFor();
+    } else {
+      await page.keyboard.press('Escape');
+    }
+    await panelKapat();
+
+    // (10) Kaldırma ve geri ekleme menüsü.
+    const kaldirilacak = (await bolumAkisi(page, faaliyet)).filter((oge) => oge.startsWith('B:')).map((oge) => oge.slice(2))
+      .find((kimlik) => kimlik.includes('madde_listesi')) ?? null;
+    if (kaldirilacak) {
+      await kart(kaldirilacak).getByRole('button', { name: /bileşenini düzenle$/u }).click();
+      await panel.getByRole('button', { name: /Rapordan kaldır/u }).click();
+      await page.waitForFunction((kimlik) => !document.querySelector(`[data-ers-yer="${kimlik}"]`), kaldirilacak);
+      await panelKapat();
+      await page.getByRole('button', { name: /^Bileşen ekle/u }).click();
+      await menu.getByRole('menuitem', { name: /^Geri ekle: Madde işaretli liste/u }).waitFor();
+      await page.keyboard.press('Escape');
+    }
+
+    // (10b) Özel yapıda bölüm sırası: anahattaki düğme ve Alt+↑/↓ aynı işlemi çağırır; açılış ve kapanış sabittir,
+    // tuval ve numaralar yeni sırayı izler. Akıllı yapıda sıralama denetimi görünmez.
+    const anahatSirasi = () => page.locator('.ers-outline-list > li').evaluateAll((ogeler) => ogeler.map((oge) => oge.dataset.ersBolum));
+    const tuvalSirasi = () => page.locator('.ers-paper [id^="ers-sec-"]').evaluateAll((ogeler) => ogeler.map((oge) => oge.id.slice('ers-sec-'.length)));
+    let bolumSirasi = null;
+    if (ayar.ozelYapi) {
+      const anahat = page.locator('.ers-outline');
+      if (!(await anahat.isVisible())) await page.getByRole('button', { name: 'Anahattı göster' }).click();
+      await anahat.locator('.ers-outline-list').waitFor();
+      const once = await anahatSirasi();
+      const tasinabilir = anahat.locator('.ers-outline-list > li.is-movable');
+      assert.ok(await tasinabilir.count() >= 2, 'Özel yapıda en az iki bölüm taşınabilmeli.');
+      assert.equal(await anahat.locator('.ers-outline-list > li').first().locator('.ers-outline-move').count(), 0, 'Açılış bölümü taşınamaz.');
+      assert.equal(await anahat.locator('.ers-outline-list > li').last().locator('.ers-outline-move').count(), 0, 'Kapanış bölümü taşınamaz.');
+      const kimlik = await tasinabilir.first().getAttribute('data-ers-bolum');
+      const yerinde = (sira) => page.waitForFunction(([id, beklenen]) => [...document.querySelectorAll('.ers-outline-list > li')].map((oge) => oge.dataset.ersBolum).indexOf(id) === beklenen, [kimlik, sira]);
+      const ilkYer = once.indexOf(kimlik);
+      await tasinabilir.first().getByRole('button', { name: /bölümünü aşağı taşı$/u }).click();
+      await yerinde(ilkYer + 1);
+      const oge = anahat.locator(`.ers-outline-list > li[data-ers-bolum="${kimlik}"] .ers-outline-item`);
+      await oge.focus();
+      await page.keyboard.press('Alt+ArrowUp');
+      await yerinde(ilkYer);
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('li')?.dataset.ersBolum), kimlik, 'Klavyeyle taşınan bölümde odak korunmalı.');
+      await page.keyboard.press('Alt+ArrowDown');
+      await yerinde(ilkYer + 1);
+      bolumSirasi = await anahatSirasi();
+      assert.deepEqual(await tuvalSirasi(), bolumSirasi, 'Tuval anahattaki sırayı izlemeli.');
+      const numaralar = await anahat.locator('.ers-outline-num').allTextContents();
+      assert.deepEqual(numaralar.filter((n) => n !== '—'), numaralar.filter((n) => n !== '—').map((_, sira) => String(sira + 1).padStart(2, '0')), 'Bölüm numaraları yeni sırayla kesintisiz olmalı.');
+      await goruntu('07-bolum-sirasi');
+      if (await page.locator('.ers-outline.is-open').count() && senaryo.gorunum[0] <= 1500) await page.keyboard.press('Escape');
+    } else {
+      assert.equal(await page.locator('.ers-outline-move').count(), 0, 'Akıllı yapıda bölüm sırası değiştirilemez.');
+    }
+
+    // (11) Kayıt; (12) yeniden açma (İncele sekmesine geçip geri dönme).
+    await page.getByText('Kaydedildi', { exact: true }).first().waitFor({ timeout: 20000 });
+    const sonAkis = await bolumAkisi(page, faaliyet);
+    await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
+    await page.getByRole('button', { name: /^3\. Düzenle/u }).click();
+    await kagit.locator('.ers-lc').first().waitFor();
+    assert.deepEqual(await bolumAkisi(page, faaliyet), sonAkis, 'Yeniden açılan Stüdyo aynı yerleşimi göstermeli.');
+    if (bolumSirasi) assert.deepEqual(await tuvalSirasi(), bolumSirasi, 'Yeniden açılan Stüdyo aynı bölüm sırasını göstermeli.');
+    await page.locator(`#ers-sec-${faaliyet}`).scrollIntoViewIfNeeded();
+    await goruntu('06-son-yerlesim');
+    const studyoBasliklari = baslikNumaralari(await kagit.locator('.ers-rc-caption, .ers-protected .ers-caption').allTextContents());
+    for (const [etiket, numaralar] of Object.entries(studyoBasliklari)) {
+      assert.deepEqual(numaralar, numaralar.map((_, sira) => sira + 1), `${senaryo.ad}: ${etiket} numaraları kesintisiz olmalı.`);
+    }
+    const studyoBilesenSayisi = await kagit.locator('.ers-lc').count();
+
+    // (13) Sorun kararları, inceleme ve onay; (14) Word.
+    for (let kalan = await kagit.locator('.ers-claim-issue.is-component.is-acik').count(); kalan > 0; kalan -= 1) {
+      const dugme = kagit.getByRole('button', { name: /^Bileşensiz devam et — İşaret /u }).first();
+      await dugme.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((beklenen) => document.querySelectorAll('.ers-paper .ers-claim-issue.is-component.is-acik').length === beklenen, kalan - 1, { timeout: 15000 });
+    }
+    // Word anlatı başlıkları tuvaldeki (özel yapıda yöneticinin seçtiği) sırayla denetlenir.
+    const guncelBasliklar = await kagit.locator('.ers-doc-heading').evaluateAll((ogeler) => ogeler.map((baslik) => {
+      const kopya = baslik.cloneNode(true);
+      kopya.querySelector('.ers-doc-num')?.remove();
+      return kopya.textContent.trim();
+    }));
+    assert.equal(guncelBasliklar.length, basliklar.length);
+    if (!bolumSirasi) assert.deepEqual(guncelBasliklar, basliklar);
+    else assert.notDeepEqual(guncelBasliklar, basliklar, 'Özel yapıda bölüm sırası değişmiş olmalı.');
+    const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, guncelBasliklar, { kanitGorseli: true, kapak: ayar.kapak });
+    const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
+    const { readDocxStringProperties } = await import('../test/helpers/docxXml.mjs');
+    const paket = readZipEntries(readFileSync(hedef));
+    const xml = paket.get('word/document.xml').toString('utf8');
+    const paragraflar = [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/gu)].map((p) => p[0]);
+    const metin = (p) => [...p.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/gu)].map((parca) => parca[1]).join('');
+    const wordBasliklari = paragraflar.filter((p) => p.includes('<w:pStyle w:val="Caption"/>')).map(metin);
+    assert.deepEqual(baslikNumaralari(wordBasliklari), studyoBasliklari, `${senaryo.ad}: Word ve Stüdyo tablo/şekil numaraları aynı olmalı.`);
+    const ozellikler = readDocxStringProperties(paket.get('docProps/custom.xml').toString('utf8'));
+    assert.equal(Number(ozellikler.get('BilginBilesenSayisi')), studyoBilesenSayisi, 'Word bileşen sayısı Stüdyo ile aynı olmalı.');
+    const vurguSirasi = paragraflar.findIndex((p) => metin(p).includes('Saha kurulumu için ek ekip kararı'));
+    assert.ok(vurguSirasi > 0 && metin(paragraflar[vurguSirasi]).endsWith('(Yönetici notu)'), 'Yönetici vurgusu Word belgesinde "Yönetici notu" olarak yazılmalı.');
+    // Stüdyo–Word sıra eşliği: taşınan şekil ve yönetici vurgusu, yöneticinin yazdığı paragraftan önce gelir.
+    const yeniParagraf = paragraflar.findIndex((p) => metin(p).includes('Yönetici notu: saha kurulumunda kalan işler'));
+    const tasinanSekil = paragraflar.findIndex((p) => metin(p).includes('Yönetici düzeni: iş akışına göre görünüm'));
+    assert.ok(yeniParagraf > 0, 'Yöneticinin yazdığı paragraf Word belgesinde olmalı.');
+    assert.ok(tasinanSekil === -1 || tasinanSekil < yeniParagraf, 'Taşınan şekil Word belgesinde de iki paragrafın arasında olmalı.');
+    assert.ok(vurguSirasi < yeniParagraf, 'Yönetici vurgusu Word belgesinde Stüdyodaki yerinde olmalı.');
+    for (const iz of ['GİZLİ-', 'Bileşensiz devam et', 'data-ers', 'bileşenini düzenle', 'Geri ekle:']) assert.equal(xml.includes(iz), false, `Word belgesi iz taşımamalı: ${iz}`);
+  }, { agGecidi, studyoAyarlari });
 }

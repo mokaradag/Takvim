@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
 import { composeReportDraft, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
+import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
 import { canonicalJson } from '../../../domain/ai/report/reportProvenance.js';
 import {
@@ -58,7 +60,7 @@ import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPerso
 import { ReportSourceError } from './reportSourceErrors.js';
 import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcePlacementFailure, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
 import { loadStudioAssets, loadStudioStyle, StudioAssetError } from './reportStudioAssets.js';
-import { reportWriterHeadings } from '../../../domain/ai/report/reportSectionPlan.js';
+import { reorderReportSectionPlan, ReportPlanError, reportMovableSections, reportWriterHeadings } from '../../../domain/ai/report/reportSectionPlan.js';
 import { applyStudioDocument, draftToRichTextDocument, editedSectionIds, StudioEditError, requireStudioNarrative, validateStudioDocument, validateStudioRefinement } from './reportStudioDraft.js';
 import {
   acquireStudioGeneration,
@@ -775,9 +777,10 @@ function structureEcho(structure) {
 function studioComposition(entry, style, presentation) {
   let applied;
   const sourcePackage = entry.kaynak?.paket ?? null;
+  const plan = studioPlan(entry);
   try {
     applied = applyStudioDocument({
-      originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage, sourcePackage
+      originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan, evidencePackage: entry.evidencePackage, sourcePackage
     }).draft;
   } catch (error) {
     if (error instanceof StudioEditError && error.code === 'STUDIO_EDIT_REQUIRED_SECTION_EMPTY') return null;
@@ -785,15 +788,29 @@ function studioComposition(entry, style, presentation) {
     throw error;
   }
   return composeReportDraft({
-    draftId: entry.id, style, plan: entry.plan, draft: applied, evidencePackage: entry.evidencePackage, sourcePackage, presentation,
+    draftId: entry.id, style, plan, draft: applied, evidencePackage: entry.evidencePackage, sourcePackage, presentation,
     digests: { kanit: entry.kanitOzeti, kaynak: entry.kaynak?.ozet ?? null, tercih: preferenceDigest(entry) }
   });
+}
+
+/**
+ * 4I-E4A: belgedeki bölüm sırasıyla plan. Özel yapıda yönetici açılış ile kapanış arasındaki bölümleri yeniden
+ * sıralayabilir; sıralı plan sunucuda doğrulanır ve aynı kanıt paketine bağlanır. Sıra değişmemişse özgün plandır.
+ * Yazılmamış isteğe bağlı bölümler plandaki yerlerinde kalır.
+ */
+function studioPlan(entry, document = entry.belge) {
+  const ids = document.bolumler.map((section) => section.kimlik);
+  const present = new Set(ids);
+  let cursor = 0;
+  const order = entry.plan.bolumler.map((section) => (present.has(section.kimlik) ? ids[cursor++] : section.kimlik));
+  if (order.every((id, index) => entry.plan.bolumler[index].kimlik === id)) return entry.plan;
+  return reorderReportSectionPlan(entry.plan, order, entry.evidencePackage);
 }
 
 function entryPresentation(entry, style, extra = {}) {
   return buildExecutiveReportPresentation({
     activeSections: entry.belge.bolumler.filter((section) => section.bloklar.length).map((section) => section.kimlik),
-    style, evidencePackage: entry.evidencePackage, plan: entry.plan, projectLabels: entry.projectLabels, personScopeOrdinal: entry.personScopeOrdinal,
+    style, evidencePackage: entry.evidencePackage, plan: studioPlan(entry), projectLabels: entry.projectLabels, personScopeOrdinal: entry.personScopeOrdinal,
     secenekler: { ...docxOptions(entry), ...extra }, sourcePackage: entry.kaynak?.paket ?? null
   });
 }
@@ -947,6 +964,9 @@ function draftView(entry, assets, now, deps) {
     }) ? { yerlesimOturumu: entry.yerlesimOturumu } : {}),
     ...(entry.plan.yapi ? { yapi: structureView(entry) } : {}),
     kompozisyon: composition,
+    ...(entry.plan.bilesenler ? { duzen: layoutView(entry) } : {}),
+    // 4I-E4A: özel yapıda Stüdyo anahattından yeniden sıralanabilen bölümler (sunucu sırayı kayıtta yeniden doğrular).
+    ...(reportMovableSections(entry.plan).length ? { tasinabilirBolumler: [...reportMovableSections(entry.plan)] } : {}),
     iddialar: originalClaims.filter((claim) => !edited.has(claim.bolum)),
     ozgunIddialar: originalClaims,
     ...(issues.length ? { sorunluIddialar: claimIssueView(entry, issues) } : {}),
@@ -960,6 +980,53 @@ function draftView(entry, assets, now, deps) {
     },
     onay: approved ? { surum: entry.onay.surum, an: entry.onay.an } : null,
     revizyonlar: entry.revizyonlar.map((revision) => ({ surum: revision.surum, an: revision.an, neden: revision.neden, bolumler: [...revision.bolumler] }))
+  };
+}
+
+/**
+ * 4I-E4A kimlik geçmişi: verilmiş her bileşen kimliği ve türetim anahtarı (tür + kaynak). Taslak bileşenleri kendi
+ * kaynaklarıyla, düşürülen önerilerin kimlikleri ayrılmış (türetimsiz) olarak başlar. Silinen kimlik yeniden
+ * kullanılmaz; aynı türetimle geri gelen kimlik (geri alma, revizyon geri yükleme) kabul edilir.
+ */
+function layoutHistory(entry) {
+  if (!entry.duzenKimlikleri) {
+    const history = new Map();
+    for (const section of entry.draft.bolumler) {
+      for (const component of section.bilesenler ?? []) history.set(component.kimlik, layoutDerivationKey({ kimlik: component.kimlik, kaynak: { tur: 'taslak', bilesen: component.kimlik } }));
+    }
+    for (const issue of entry.sorunlar ?? []) {
+      if (issue.tur === 'bilesen' && issue.bilesen && !history.has(issue.bilesen)) history.set(issue.bilesen, null);
+    }
+    entry.duzenKimlikleri = history;
+  }
+  return entry.duzenKimlikleri;
+}
+
+function requireLayoutIdentities(entry, document) {
+  const history = layoutHistory(entry);
+  const additions = new Map();
+  for (const section of document.bolumler) {
+    for (const item of section.bilesenler ?? []) {
+      const key = layoutDerivationKey(item);
+      const known = history.has(item.kimlik) ? history.get(item.kimlik) : additions.get(item.kimlik);
+      if (known !== undefined && known !== key) {
+        throw new StudioError('STUDIO_EDIT_INVALID', 'Düzenlenen metin kabul edilmedi.', { kod: 'STUDIO_EDIT_LAYOUT_ID', yol: item.kimlik });
+      }
+      additions.set(item.kimlik, key);
+    }
+  }
+  return additions;
+}
+
+/** Stüdyonun bileşen düzenleme bağlamı: özgün taslak bileşenleri ve dönüşüm seçenekleri, ölçü kataloğu, kimlikler, izinler. */
+function layoutView(entry) {
+  return {
+    taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => ({
+      bolum: section.kimlik, bilesen: component, donusumler: componentConversionOptions(component)
+    }))),
+    olcuKatalogu: reportMeasureCatalog(entry.evidencePackage),
+    kimlikler: [...layoutHistory(entry).keys()],
+    izinler: entry.plan.bilesenler.bolumler.map((item) => ({ bolum: item.bolum, izinli: item.izinli.map((choice) => ({ tur: choice.tur, en_cok: choice.en_cok })) }))
   };
 }
 
@@ -1299,7 +1366,9 @@ function addRevision(entry, reason, sections, nowMs) {
 
 function changedAgainst(previous, next) {
   const keys = new Map(previous.bolumler.map((section) => [section.kimlik, richTextSectionKey(section)]));
-  return next.bolumler.filter((section) => keys.get(section.kimlik) !== richTextSectionKey(section)).map((section) => section.kimlik);
+  // 4I-E4A: yeri değişen bölüm de içerik değişikliğidir (sürüm artar, incelemesi ve onay düşer).
+  return next.bolumler.filter((section, index) => keys.get(section.kimlik) !== richTextSectionKey(section)
+    || previous.bolumler[index]?.kimlik !== section.kimlik).map((section) => section.kimlik);
 }
 
 /**
@@ -1323,14 +1392,15 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
   }
   if (nextDocument || body.belge !== undefined) {
     try {
-      nextDocument ??= validateStudioDocument(body.belge, entry.draft);
+      nextDocument ??= validateStudioDocument(body.belge, entry.draft, entry.plan);
       // Zorunlu bölüm boşaltma gibi yapısal ihlaller kayıt anında reddedilir (belge üretiminde değil).
       applyStudioDocument({
-        originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: nextDocument, plan: entry.plan, evidencePackage: entry.evidencePackage,
+        originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
         sourcePackage: entry.kaynak?.paket ?? null
       });
     } catch (error) {
       if (error instanceof StudioEditError) throw new StudioError('STUDIO_EDIT_INVALID', 'Düzenlenen metin kabul edilmedi.', { kod: error.code, yol: error.path });
+      if (error instanceof ReportPlanError) throw new StudioError('STUDIO_EDIT_INVALID', 'Düzenlenen metin kabul edilmedi.', { kod: 'STUDIO_EDIT_SECTION_ORDER', yol: null });
       throw error;
     }
   }
@@ -1361,6 +1431,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     }
   }
   const changed = nextDocument ? changedAgainst(entry.belge, nextDocument) : [];
+  const layoutIds = changed.length ? requireLayoutIdentities(entry, nextDocument) : null;
   let composition;
   let structureOrderNote;
   if (changed.length) {
@@ -1373,7 +1444,15 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     const preview = { ...current, belge: nextDocument };
     const presentation = entryPresentation(preview, assets.style);
     if (preview.plan.yapi) requireStructuredStudioTemplate(assets, presentation);
-    composition = studioComposition(preview, assets.style, presentation);
+    try {
+      composition = studioComposition(preview, assets.style, presentation);
+    } catch (error) {
+      // Yönetici düzeni bölüm izinlerini, kapasiteyi ya da ölçü bağını aşarsa kayıt reddedilir; taslak değişmez.
+      if (error instanceof ReportCompositionError && nextDocument.bolumler.some((section) => Array.isArray(section.bilesenler))) {
+        throw new StudioError('STUDIO_EDIT_INVALID', 'Düzenlenen metin kabul edilmedi.', { kod: 'STUDIO_EDIT_LAYOUT', yol: error.path ?? null });
+      }
+      throw error;
+    }
     structureOrderNote = presentation.yapiDuzeniNotu;
   }
   const committedAt = deps.now().getTime();
@@ -1382,6 +1461,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
   let reviewChanged = false;
   if (changed.length) {
     entry.belge = nextDocument;
+    for (const [id, key] of layoutIds) layoutHistory(entry).set(id, key);
     entry.surum += 1;
     // İçeriği değişen bölümün incelemesi ve taslağın onayı geçerliliğini yitirir.
     for (const id of changed) entry.inceleme.delete(id);
@@ -1643,8 +1723,9 @@ function safeFileName(entry) {
 }
 
 function studioWordInput(entry, assets, approvalTime, logos, composition = null) {
+  const plan = studioPlan(entry);
   const { draft, editedSections } = applyStudioDocument({
-    originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan: entry.plan, evidencePackage: entry.evidencePackage,
+    originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan, evidencePackage: entry.evidencePackage,
     sourcePackage: entry.kaynak?.paket ?? null
   });
   return {
@@ -1656,7 +1737,7 @@ function studioWordInput(entry, assets, approvalTime, logos, composition = null)
     projectLabels: entry.projectLabels,
     personScopeOrdinal: entry.personScopeOrdinal,
     headerLogoEnabled: assets.supportsHeaderLogo !== false,
-    plan: entry.plan,
+    plan,
     draft,
     ...(composition?.sema === REPORT_COMPOSITION_SCHEMA_V3 ? { kompozisyon: composition } : {}),
     kunye: {

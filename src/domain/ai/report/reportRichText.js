@@ -31,7 +31,20 @@ export const RICH_TEXT_LIMITS = Object.freeze({
 });
 
 const ROOT_KEYS = ['sema', 'bolumler'];
-const SECTION_KEYS = ['kimlik', 'bloklar', 'one_cikan_tespit'];
+const SECTION_KEYS = ['kimlik', 'bloklar', 'one_cikan_tespit', 'bilesenler'];
+
+/**
+ * 4I-E4A bileşen düzeni: bölümün serbest bileşenlerinin yönetici tarafından belirlenen sırası ve yeri. Alan yoksa
+ * varsayılan düzen geçerlidir (taslak bileşenleri anlatıdan sonra). Girdi kapalı ve sınırlıdır; değer taşımaz. Sunucu
+ * bileşen yükünü her zaman yetkili taslak bileşeninden ya da yetkili ölçülerden kendisi kurar.
+ */
+export const RICH_TEXT_LAYOUT_TYPES = Object.freeze(['alt_baslik', 'madde_listesi', 'numarali_liste', 'tablo', 'gosterge_karti', 'grafik', 'vurgu_kutusu']);
+export const RICH_TEXT_LAYOUT_SOURCES = Object.freeze(['taslak', 'olcu', 'yonetici']);
+export const RICH_TEXT_LAYOUT_LIMITS = Object.freeze({ perSection: 12, measures: 12, titleChars: 160, calloutChars: 600, ordinal: 99 });
+const LAYOUT_ENTRY_KEYS = ['kimlik', 'konum', 'kaynak', 'baslik', 'cizim'];
+const LAYOUT_CHART_KINDS = Object.freeze(['cubuk', 'yatay_cubuk', 'cizgi']);
+const LAYOUT_CALLOUT_KINDS = Object.freeze(['tespit', 'risk', 'karar_ihtiyaci', 'bilgi']);
+const LAYOUT_LIST_BLOCKS = new Set(['madde', 'numara']);
 const BLOCK_KEYS = ['tur', 'parcalar'];
 const RUN_KEYS = ['metin', ...RICH_TEXT_MARKS];
 // 4I-E2: özel bölüm kimlikleri (`ozel_1` … `ozel_6`) rakam içerir; kalıp eski kimliklerin üst kümesidir.
@@ -144,21 +157,28 @@ export function canonicalRichTextRuns(runs, { allowMarks = true } = {}) {
  * birleşir, metni olmayan bloklar düşer. Kanonik biçim idempotenttir; aynı içerik her zaman aynı JSON'u üretir.
  *
  * @param {unknown} document - Ham belge.
- * @param {{ sectionIds: string[] }} context - Belgede bulunması gereken bölüm kimlikleri (taslak sırasıyla).
+ * @param {{ sectionIds: string[], movableSectionIds?: string[]|null }} context - Belgede bulunması gereken bölüm
+ *   kimlikleri (taslak sırasıyla) ve birbirleriyle yer değiştirebilen bölümler.
  * @returns {object} Dondurulmuş kanonik belge.
  */
-export function validateRichTextDocument(document, { sectionIds }) {
+export function validateRichTextDocument(document, { sectionIds, movableSectionIds = null }) {
   closed(document, ROOT_KEYS, '$');
   if (document.sema !== RICH_TEXT_SCHEMA) throw new RichTextError('RICH_TEXT_VERSION', '$.sema');
   const sections = denseArray(document.bolumler, RICH_TEXT_LIMITS.maxSections, '$.bolumler');
   if (!Array.isArray(sectionIds) || sections.length !== sectionIds.length) throw new RichTextError('RICH_TEXT_SECTIONS', '$.bolumler');
   let totalChars = 0;
+  // 4I-E4A: taşınabilir bölümler (özel yapıda açılış ile kapanış arası) yalnızca birbirleriyle yer değiştirir.
+  const movable = new Set(Array.isArray(movableSectionIds) ? movableSectionIds.filter((id) => sectionIds.includes(id)) : []);
+  const seenSections = new Set();
   const out = sections.map((section, sectionIndex) => {
     const path = `$.bolumler[${sectionIndex}]`;
     closed(section, SECTION_KEYS, path);
-    if (typeof section.kimlik !== 'string' || !SECTION_ID.test(section.kimlik) || section.kimlik !== sectionIds[sectionIndex]) {
+    const expected = sectionIds[sectionIndex];
+    if (typeof section.kimlik !== 'string' || !SECTION_ID.test(section.kimlik) || seenSections.has(section.kimlik)
+      || (section.kimlik !== expected && !(movable.has(section.kimlik) && movable.has(expected)))) {
       throw new RichTextError('RICH_TEXT_SECTIONS', `${path}.kimlik`);
     }
+    seenSections.add(section.kimlik);
     const blocks = denseArray(section.bloklar, RICH_TEXT_LIMITS.maxBlocksPerSection, `${path}.bloklar`).map((block, blockIndex) => {
       const blockPath = `${path}.bloklar[${blockIndex}]`;
       closed(block, BLOCK_KEYS, blockPath);
@@ -192,10 +212,103 @@ export function validateRichTextDocument(document, { sectionIds }) {
       highlight = hasRenderableReportText(normalized) ? normalized : null;
       if (highlight) totalChars += codePoints(highlight);
     }
-    return { kimlik: section.kimlik, bloklar: compactRichTextBlocks(blocks), one_cikan_tespit: highlight };
+    const bloklar = compactRichTextBlocks(blocks);
+    if (!Object.hasOwn(section, 'bilesenler') || section.bilesenler === undefined) return { kimlik: section.kimlik, bloklar, one_cikan_tespit: highlight };
+    const bilesenler = validateRichTextLayout(section.bilesenler, section.kimlik, bloklar, `${path}.bilesenler`);
+    for (const entry of bilesenler) {
+      if (entry.kaynak.tur === 'yonetici') totalChars += codePoints(entry.kaynak.metin);
+    }
+    return { kimlik: section.kimlik, bloklar, one_cikan_tespit: highlight, bilesenler };
   });
+  const ids = new Set();
+  const drafts = new Set();
+  for (const [index, section] of out.entries()) {
+    for (const entry of section.bilesenler ?? []) {
+      // Kimlik belgede tektir; bir taslak bileşeni en çok bir kez yerleşir (içerik çoğaltılmaz).
+      if (ids.has(entry.kimlik)) throw new RichTextError('RICH_TEXT_LAYOUT', `$.bolumler[${index}].bilesenler`);
+      ids.add(entry.kimlik);
+      if (entry.kaynak.tur !== 'taslak') continue;
+      if (drafts.has(entry.kaynak.bilesen)) throw new RichTextError('RICH_TEXT_LAYOUT', `$.bolumler[${index}].bilesenler`);
+      drafts.add(entry.kaynak.bilesen);
+    }
+  }
   if (totalChars > RICH_TEXT_LIMITS.maxDocumentChars) throw new RichTextError('RICH_TEXT_LIMIT', '$');
   return deepFreeze({ sema: RICH_TEXT_SCHEMA, bolumler: out });
+}
+
+/** `<bolum>:<tur>.<n>` kimliğini dize işlemleriyle ayrıştırır; biçim dışı kimlik `null` döner. */
+export function parseRichTextLayoutId(id) {
+  if (typeof id !== 'string' || id.length > 80) return null;
+  const colon = id.indexOf(':');
+  const dot = id.lastIndexOf('.');
+  if (colon < 1 || dot < colon + 2 || id.indexOf(':', colon + 1) !== -1) return null;
+  const bolum = id.slice(0, colon);
+  const tur = id.slice(colon + 1, dot);
+  const digits = id.slice(dot + 1);
+  const numara = Number(digits);
+  if (!SECTION_ID.test(bolum) || !RICH_TEXT_LAYOUT_TYPES.includes(tur) || !Number.isSafeInteger(numara)
+    || numara < 1 || numara > RICH_TEXT_LAYOUT_LIMITS.ordinal || String(numara) !== digits) return null;
+  return { bolum, tur, numara };
+}
+
+function layoutText(value, limit, path) {
+  if (typeof value !== 'string' || !isWellFormedReportText(value) || FORBIDDEN_RUN_CHARS.test(value)) throw new RichTextError('RICH_TEXT_TEXT', path);
+  const normalized = value.normalize('NFC').trim();
+  if (!hasRenderableReportText(normalized) || codePoints(normalized) > limit) throw new RichTextError('RICH_TEXT_LIMIT', path);
+  return normalized;
+}
+
+function layoutSource(raw, path) {
+  if (!isPlainObject(raw) || !RICH_TEXT_LAYOUT_SOURCES.includes(raw.tur)) throw new RichTextError('RICH_TEXT_LAYOUT', path);
+  if (raw.tur === 'taslak') {
+    closed(raw, ['tur', 'bilesen'], path);
+    if (!parseRichTextLayoutId(raw.bilesen)) throw new RichTextError('RICH_TEXT_LAYOUT', `${path}.bilesen`);
+    return { tur: 'taslak', bilesen: raw.bilesen };
+  }
+  if (raw.tur === 'olcu') {
+    closed(raw, ['tur', 'olculer'], path);
+    const refs = denseArray(raw.olculer, RICH_TEXT_LAYOUT_LIMITS.measures, `${path}.olculer`);
+    if (!refs.length || refs.some((ref) => typeof ref !== 'string' || ref.length > 16 || !(ref[0] === 'E' || ref[0] === 'F')
+      || !(ref.length > 1 && ref[1] !== '0' && [...ref.slice(1)].every((char) => char >= '0' && char <= '9')))
+      || new Set(refs).size !== refs.length) throw new RichTextError('RICH_TEXT_LAYOUT', `${path}.olculer`);
+    return { tur: 'olcu', olculer: [...refs] };
+  }
+  closed(raw, ['tur', 'nitelik', 'metin'], path);
+  if (!LAYOUT_CALLOUT_KINDS.includes(raw.nitelik)) throw new RichTextError('RICH_TEXT_LAYOUT', `${path}.nitelik`);
+  return { tur: 'yonetici', nitelik: raw.nitelik, metin: layoutText(raw.metin, RICH_TEXT_LAYOUT_LIMITS.calloutChars, `${path}.metin`) };
+}
+
+/** Konum, iki madde ya da iki numaralı satır arasına düşerek listeyi bölemez. */
+export function richTextLayoutPositionValid(blocks, position) {
+  if (!Number.isSafeInteger(position) || position < 0 || position > blocks.length) return false;
+  if (position === 0 || position === blocks.length) return true;
+  const before = blocks[position - 1].tur;
+  return !(LAYOUT_LIST_BLOCKS.has(before) && before === blocks[position].tur);
+}
+
+/**
+ * Bölüm düzenini kapalı şemayla doğrular: kimlik bölüme aittir ve türü kimlikte taşınır, konum kanonik anlatı
+ * bloklarından kaç tanesinden sonra gelindiğidir (artmayan sıra yok, liste bölünmez), kaynak türü kapalı kümedir.
+ */
+export function validateRichTextLayout(raw, sectionId, blocks, path = '$.bilesenler') {
+  const entries = denseArray(raw, RICH_TEXT_LAYOUT_LIMITS.perSection, path);
+  let previous = 0;
+  return entries.map((entry, index) => {
+    const at = `${path}[${index}]`;
+    closed(entry, LAYOUT_ENTRY_KEYS, at);
+    const id = parseRichTextLayoutId(entry.kimlik);
+    if (!id || id.bolum !== sectionId) throw new RichTextError('RICH_TEXT_LAYOUT', `${at}.kimlik`);
+    if (!richTextLayoutPositionValid(blocks, entry.konum) || entry.konum < previous) throw new RichTextError('RICH_TEXT_LAYOUT', `${at}.konum`);
+    previous = entry.konum;
+    const kaynak = layoutSource(entry.kaynak, `${at}.kaynak`);
+    if (kaynak.tur === 'yonetici' && id.tur !== 'vurgu_kutusu') throw new RichTextError('RICH_TEXT_LAYOUT', `${at}.kaynak`);
+    if (kaynak.tur === 'olcu' && !['tablo', 'gosterge_karti', 'grafik'].includes(id.tur)) throw new RichTextError('RICH_TEXT_LAYOUT', `${at}.kaynak`);
+    const baslik = entry.baslik == null ? null : layoutText(entry.baslik, RICH_TEXT_LAYOUT_LIMITS.titleChars, `${at}.baslik`);
+    if (baslik !== null && !['tablo', 'grafik'].includes(id.tur)) throw new RichTextError('RICH_TEXT_LAYOUT', `${at}.baslik`);
+    const cizim = entry.cizim ?? null;
+    if (cizim !== null && (id.tur !== 'grafik' || !LAYOUT_CHART_KINDS.includes(cizim))) throw new RichTextError('RICH_TEXT_LAYOUT', `${at}.cizim`);
+    return { kimlik: entry.kimlik, konum: entry.konum, kaynak, baslik, cizim };
+  });
 }
 
 function deepFreeze(value) {
@@ -250,16 +363,34 @@ export function richTextWordCount(section) {
   return words.length;
 }
 
-/** Bölümün kanonik JSON gösterimi (eşitlik denetimi ve inceleme bağı için; anahtar sırası sabittir). */
-export function richTextSectionKey(section) {
-  return JSON.stringify({
+function narrativeProjection(section) {
+  return {
     kimlik: section?.kimlik ?? null,
     bloklar: (section?.bloklar ?? []).map((block) => ({
       tur: block.tur,
       parcalar: block.parcalar.map((run) => ({ metin: run.metin, ...Object.fromEntries(RICH_TEXT_MARKS.filter((mark) => run[mark]).map((mark) => [mark, true])) }))
     })),
     one_cikan_tespit: section?.one_cikan_tespit ?? null
+  };
+}
+
+/**
+ * Bölümün kanonik JSON gösterimi (eşitlik denetimi ve inceleme bağı için; anahtar sırası sabittir). Açık bileşen
+ * düzeni varsa anahtara girer: yerleşim değişikliği de incelemeyi ve onayı düşürür. Düzensiz bölümün anahtarı
+ * 4I-E4A öncesiyle bayt düzeyinde aynıdır.
+ */
+export function richTextSectionKey(section) {
+  const projection = narrativeProjection(section);
+  if (!Array.isArray(section?.bilesenler)) return JSON.stringify(projection);
+  return JSON.stringify({
+    ...projection,
+    bilesenler: section.bilesenler.map((entry) => ({ kimlik: entry.kimlik, konum: entry.konum, kaynak: entry.kaynak, baslik: entry.baslik ?? null, cizim: entry.cizim ?? null }))
   });
+}
+
+/** Yalnızca anlatının (bloklar ve öne çıkan tespit) anahtarı; yerleşim değişikliği yazar beyanlarını düşürmez. */
+export function richTextNarrativeKey(section) {
+  return JSON.stringify(narrativeProjection(section));
 }
 
 /**

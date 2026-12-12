@@ -1,4 +1,4 @@
-import { bindReportPlan } from './reportProvenance.js';
+import { bindReportPlan, reportPlanMatchesEvidence } from './reportProvenance.js';
 import { validateReportEditorial } from './reportEditorial.js';
 import { isIsoDay } from '../isoDay.js';
 import { canonicalTaskRef, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, REPORT_NARRATIVE_LIMITS, snapshotBusinessDay } from './reportRequest.js';
@@ -1042,4 +1042,45 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
       })
     } : {})
   }), evidencePackage);
+}
+
+/**
+ * 4I-E4A: Stüdyoda sırası değiştirilebilen anlatı bölümleri. Yalnızca özel yapıda (kip `ozel`) açılış ile kapanış
+ * arasındaki bölümler yer değiştirir; akıllı yapıda ve yapısız planda sıra kurumsal sıradır.
+ */
+export function reportMovableSections(plan) {
+  if (plan?.yapi?.kip !== 'ozel' || !Array.isArray(plan.bolumler) || plan.bolumler.length < 4) return Object.freeze([]);
+  return Object.freeze(plan.bolumler.slice(1, -1).map((section) => section.kimlik));
+}
+
+/** Sıra yalnızca taşınabilir bölümlerin yerini değiştirebilir; sabit bölümler özgün yerinde kalır. */
+export function reportSectionOrderValid(plan, order) {
+  if (!Array.isArray(order) || !Array.isArray(plan?.bolumler) || order.length !== plan.bolumler.length) return false;
+  const movable = new Set(reportMovableSections(plan));
+  const ids = plan.bolumler.map((section) => section.kimlik);
+  if (new Set(order).size !== order.length || order.some((id) => !ids.includes(id))) return false;
+  return ids.every((id, index) => movable.has(id) || order[index] === id) && order.every((id, index) => movable.has(id) || ids[index] === id);
+}
+
+const REORDERED_PLANS = new WeakMap();
+
+/**
+ * Yöneticinin seçtiği bölüm sırasıyla aynı plan. Bölümlerin içeriği, sözcük sınırları ve kanıt bağları değişmez; yalnızca
+ * dizilişleri değişir. Kaynak plan aynı kanıt paketine köken bağı taşımalıdır; sıralı plan da aynı pakete bağlanır.
+ * Aynı sıra için aynı nesne döner (taslak ve belge aynı plan kimliğini paylaşır).
+ */
+export function reorderReportSectionPlan(plan, order, evidencePackage) {
+  if (!reportPlanMatchesEvidence(plan, evidencePackage)) throw new ReportPlanError('PLAN_BINDING');
+  if (!reportSectionOrderValid(plan, order)) throw new ReportPlanError('SECTION_ORDER_INVALID');
+  if (order.every((id, index) => plan.bolumler[index].kimlik === id)) return plan;
+  const key = order.join('|');
+  let cache = REORDERED_PLANS.get(plan);
+  if (!cache) REORDERED_PLANS.set(plan, cache = new Map());
+  if (cache.size >= 16) cache.clear();
+  const cached = cache.get(key);
+  if (cached && reportPlanMatchesEvidence(cached, evidencePackage)) return cached;
+  const byId = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
+  const reordered = bindReportPlan(Object.freeze({ ...plan, bolumler: Object.freeze(order.map((id) => byId.get(id))) }), evidencePackage);
+  cache.set(key, reordered);
+  return reordered;
 }

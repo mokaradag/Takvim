@@ -205,10 +205,12 @@ export function limitStudioText(text, max, fallback) {
 export function studioPendingSections(doc, savedDoc) {
   if (doc === savedDoc) return new Set();
   const savedSections = new Map((savedDoc?.bolumler ?? []).map((section) => [section.kimlik, section]));
-  return new Set(doc.bolumler.filter((section) => {
+  // 4I-E4A: yeri değişen bölüm de kaydedilmemiş değişikliktir.
+  return new Set(doc.bolumler.filter((section, index) => {
     const saved = savedSections.get(section.kimlik);
     const highlight = section.one_cikan_tespit?.normalize('NFC').trim() || null;
-    return saved && richTextSectionKey(saved) !== richTextSectionKey({ ...section, one_cikan_tespit: highlight });
+    return saved && (richTextSectionKey(saved) !== richTextSectionKey({ ...section, one_cikan_tespit: highlight })
+      || savedDoc.bolumler[index]?.kimlik !== section.kimlik);
   }).map(({ kimlik }) => kimlik));
 }
 

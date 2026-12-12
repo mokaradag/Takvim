@@ -231,7 +231,7 @@ export function ReportComponent({ component, captions, partialRefs = new Set(), 
     case 'vurgu_kutusu':
       return <aside className={`ers-callout is-${data.nitelik}`} data-ers-bilesen={component.kimlik} aria-label={`${REPORT_HIGHLIGHT_LABELS[data.nitelik]} vurgusu`}>
         <span className="ers-callout-label">{REPORT_HIGHLIGHT_LABELS[data.nitelik]}</span>
-        <p>{data.metin} <small>(Dayanak: {reportSourceLabel(data.kanitlar)})</small></p>
+        <p>{data.metin} <small>{data.kanitlar.length ? `(Dayanak: ${reportSourceLabel(data.kanitlar)})` : '(Yönetici notu)'}</small></p>
       </aside>;
     case 'tablo':
       return <ComponentTable component={component} number={number} note={note} />;

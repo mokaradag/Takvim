@@ -706,6 +706,149 @@ function transformPasted(slice) {
   return new Slice(sanitizeFragment(slice.content), slice.openStart, slice.openEnd);
 }
 
+// ------------------------------------------------------------------ 4I-E4A bileşen yerleri
+
+/** Sürükle-bırakta yalnızca bu tür taşınır; düz metin taşınmaz (başka alanlara metin bırakılmaz). */
+export const COMPONENT_DRAG_TYPE = 'application/x-mergen-rapor-bileseni';
+/** İşlem üst verisi: bölüm anlatısı bütünüyle değişti; bileşenler sırasını koruyarak sona geçer. */
+export const COMPONENT_SLOTS_TO_END = 'ersBilesenleriSonaTasi';
+const slotKey = new PluginKey('ersBilesenYerleri');
+
+/** Üst düzey sınırlar ve her sınırdan önceki kanonik blok sayısı (liste tek düğümdür; liste içine sınır düşmez). */
+export function editorBoundaries(doc) {
+  const out = [{ pos: 0, count: 0 }];
+  let pos = 0;
+  for (let index = 0; index < doc.childCount; index += 1) {
+    pos += doc.child(index).nodeSize;
+    out.push({ pos, count: blocksFromDoc(doc.cut(0, pos)).length });
+  }
+  return out;
+}
+
+/** Kanonik konumun belgedeki üst düzey sınırı: tam eşleşme yoksa öncesindeki son sınır. */
+export function editorPositionForCount(doc, count) {
+  const boundaries = editorBoundaries(doc);
+  return (boundaries.find((item) => item.count === count) ?? [...boundaries].reverse().find((item) => item.count < count) ?? boundaries.at(-1)).pos;
+}
+
+function countAtBoundary(doc, pos) {
+  return editorBoundaries(doc).find((item) => item.pos === pos)?.count ?? blocksFromDoc(doc).length;
+}
+
+/** Eşlenen konum bir düğümün içine düşerse, bulunduğu üst düzey düğümün sonuna taşınır. */
+function topLevelBoundary(doc, pos, nearest = false) {
+  const bounded = Math.max(0, Math.min(doc.content.size, pos));
+  const resolved = doc.resolve(bounded);
+  if (resolved.depth === 0) return bounded;
+  const before = resolved.before(1);
+  const after = resolved.after(1);
+  return nearest && bounded - before < after - bounded ? before : after;
+}
+
+function anchorsFor(doc, layout) {
+  return (layout ?? []).map((entry) => ({ kimlik: entry.kimlik, pos: editorPositionForCount(doc, entry.konum) }));
+}
+
+function dropIndicator() {
+  const line = document.createElement('div');
+  line.className = 'ers-slot-drop';
+  line.setAttribute('aria-hidden', 'true');
+  return line;
+}
+
+/**
+ * Bileşen yerleri eklentisi: her bileşen, anlatının üst düzey sınırına yerleşmiş bir widget olarak çizilir (içeriği
+ * React portalıyla gelir). Belge değiştiğinde yerler `tr.mapping` ile eşlenir ve üst düzey sınıra normalleştirilir.
+ * Sürükleme sırasında en yakın sınırda bir bırakma çizgisi gösterilir; bırakma, düğme ve klavye ile aynı işlemi çağırır.
+ */
+function componentSlotsPlugin({ initial, host, onDrop }) {
+  // Bırakma sınırı üst düzey bloğun dikey yarısından seçilir: işaretçi bloğun üst yarısındaysa öncesi, alt yarısındaysa
+  // sonrası (uzun, satır kaydıran paragrafta karakter uzaklığı yanıltıcıdır). Liste tek bloktur; içine bırakılmaz.
+  const dropAt = (view, event) => {
+    const found = view.posAtCoords({ left: event.clientX, top: event.clientY });
+    if (!found) return view.state.doc.content.size;
+    const { doc } = view.state;
+    const resolved = doc.resolve(Math.max(0, Math.min(doc.content.size, found.inside >= 0 ? found.inside : found.pos)));
+    const start = resolved.depth === 0 ? (found.inside >= 0 ? found.inside : null) : resolved.before(1);
+    const node = start === null ? null : doc.nodeAt(start);
+    const dom = node ? view.nodeDOM(start) : null;
+    if (node && dom instanceof Element) {
+      const rect = dom.getBoundingClientRect();
+      return event.clientY < rect.top + rect.height / 2 ? start : start + node.nodeSize;
+    }
+    return topLevelBoundary(doc, found.pos, true);
+  };
+  const accepts = (event) => Array.from(event.dataTransfer?.types ?? []).includes(COMPONENT_DRAG_TYPE);
+  const setDrop = (view, pos) => {
+    if (slotKey.getState(view.state).drop !== pos) view.dispatch(view.state.tr.setMeta(slotKey, { drop: pos }));
+  };
+  return new Plugin({
+    key: slotKey,
+    state: {
+      init: (_config, state) => ({ anchors: anchorsFor(state.doc, initial()), drop: null }),
+      apply(tr, value, _old, state) {
+        const meta = tr.getMeta(slotKey);
+        let anchors = value.anchors;
+        if (meta?.layout) anchors = anchorsFor(state.doc, meta.layout);
+        else if (tr.getMeta(COMPONENT_SLOTS_TO_END)) anchors = anchors.map((anchor) => ({ kimlik: anchor.kimlik, pos: state.doc.content.size }));
+        else if (tr.docChanged) anchors = anchors.map((anchor) => ({ kimlik: anchor.kimlik, pos: topLevelBoundary(state.doc, tr.mapping.map(anchor.pos, -1)) }));
+        return { anchors, drop: meta && Object.hasOwn(meta, 'drop') ? meta.drop : (tr.docChanged ? null : value.drop) };
+      }
+    },
+    props: {
+      decorations(state) {
+        const { anchors, drop } = slotKey.getState(state);
+        const decorations = anchors.map((anchor, index) => Decoration.widget(anchor.pos, () => host(anchor.kimlik), {
+          key: `bilesen:${anchor.kimlik}`, side: index - 1000, ignoreSelection: true, stopEvent: () => true
+        }));
+        if (drop !== null) decorations.push(Decoration.widget(drop, dropIndicator, { key: `birak:${drop}`, side: 1000, ignoreSelection: true }));
+        return DecorationSet.create(state.doc, decorations);
+      },
+      handleDOMEvents: {
+        dragover(view, event) {
+          if (!accepts(event) || !view.editable) return false;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'move';
+          setDrop(view, dropAt(view, event));
+          return true;
+        },
+        dragleave(view, event) {
+          if (!accepts(event) || view.dom.contains(event.relatedTarget)) return false;
+          setDrop(view, null);
+          return false;
+        },
+        drop(view, event) {
+          if (!accepts(event)) return false;
+          event.preventDefault();
+          const pos = dropAt(view, event);
+          setDrop(view, null);
+          if (view.editable) onDrop?.(event.dataTransfer.getData(COMPONENT_DRAG_TYPE), countAtBoundary(view.state.doc, pos));
+          return true;
+        }
+      }
+    }
+  });
+}
+
+/** Düzen dışarıdan (düğme, klavye, panel) değiştiğinde yerleri yeniden kurar. */
+export function setComponentSlots(view, layout) {
+  view.dispatch(view.state.tr.setMeta(slotKey, { layout }));
+}
+
+/** Eklenti yerlerinin kanonik konumları (belge sırasıyla). */
+export function componentSlotPlacements(view) {
+  const state = slotKey.getState(view.state);
+  if (!state) return [];
+  return state.anchors.map((anchor) => ({ kimlik: anchor.kimlik, konum: countAtBoundary(view.state.doc, anchor.pos) }));
+}
+
+/** İmlecin bulunduğu üst düzey sınırın kanonik konumu (ekleme menüsü yeni bileşeni buraya koyar). */
+export function cursorPlacement(view) {
+  const { $from } = view.state.selection;
+  const pos = $from.depth === 0 ? $from.pos : $from.after(1);
+  return countAtBoundary(view.state.doc, pos);
+}
+
 // ------------------------------------------------------------------ görünüm
 
 function withinLiveBlockLimit(doc) {
@@ -737,7 +880,7 @@ function withinLiveBlockLimit(doc) {
  */
 export function createSectionEditor(mount, {
   blocks, label, editable, onDocChange, onSelection, onFocus, onBlur,
-  canPaste = validEditorDocument, onPasteLimit, canChange = validEditorDocument, onChangeLimit
+  canPaste = validEditorDocument, onPasteLimit, canChange = validEditorDocument, onChangeLimit, componentSlots = null
 }) {
   const state = EditorState.create({
     doc: docFromBlocks(blocks),
@@ -761,7 +904,8 @@ export function createSectionEditor(mount, {
       }),
       keymap(baseKeymap),
       findPlugin(),
-      flagPlugin()
+      flagPlugin(),
+      ...(componentSlots ? [componentSlotsPlugin(componentSlots)] : [])
     ]
   });
   const view = new EditorView(mount, {

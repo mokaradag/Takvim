@@ -951,7 +951,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
           return null;
         }
         uncertainSave.current = null;
-        const canonical = validateRichTextDocument(body, { sectionIds: current.belge.bolumler.map((section) => section.kimlik) });
+        // Sunucu kabul ettiği belgenin bölüm sırasını (özel yapıda yöneticinin sırası) korur.
+        const canonical = validateRichTextDocument(body, { sectionIds: body.bolumler.map((section) => section.kimlik) });
         installDraft({ ...mergeStatus(draftRef.current, result.durum), belge: canonical });
         savedDocRef.current = body;
         if (discardRef.current && body === docRef.current) setSaveState(EMPTY_SAVE_STATE);
