@@ -1,0 +1,157 @@
+# Bilgin 4I-E4A — Etkileşimli rapor kompozisyonu ve gelişmiş Stüdyo deneyimi kabul kaydı (12.12.2026)
+
+> Bütün veri **sentetiktir**. Gerçek kurum, kişi, proje, belge, logo ya da kimlik bilgisi kullanılmadı. Ham model
+> yanıtı, ekran görüntüleri, indirilen Word belgeleri, PDF çizimleri, köprü defteri ve geçici günlükler depoya
+> konmadı; depo dışındaki sentetik kabul dizininde tutuldu. Bu kayıt mühendislik kabulüdür; kurum içi model
+> nitelendirmesi, Microsoft Word kabulü, ekran okuyucu kabulü ya da üretim kabulü **DEĞİLDİR**.
+
+| Alan | Değer |
+| --- | --- |
+| Taban | `origin/main` @ `05e4f2e` (PR #141, 4I-E3B/C birleştirmesi) |
+| Ortam | Linux kapsayıcı, Node.js 22.23.5, Next.js 14.2.35 üretim derlemesi (`next start`) |
+| Veri katmanı | Deponun bellek içi SQL Server ikizi; gerçek SQL Server kullanılmadı |
+| Tarayıcı | Playwright 1.63.0, kapsayıcıya önceden kurulu Chromium |
+| Belge çizimi | LibreOffice 24.2.7.2 (DOCX → PDF → sayfa görüntüleri); her sayfa görsel incelendi |
+| Canlı vekil | `claude-haiku-5-5`, `low` efor, deponun Claude CLI köprüsü; tek koşu (aşağıda) |
+
+**Durumlar ayrı tutulur.** Uygulandı: evet. Sınandı: aşağıdaki katmanlarda. Birleştirildi: hayır (PR açık).
+Dış nitelendirme: yapılmadı. Üretim kabulü: yapılmadı.
+
+## Uygulanan davranış (özet)
+
+İlke: **Bilgin anlar, sunucu doğrular, yönetici karar verir, belge üreticisi sunar.** Ayrıntı yol haritası §13.3'tedir.
+
+- **Tek yetkili gösterim.** Yönetici düzeni, Stüdyo'nun kaydettiği zengin metin belgesinde (`4i-zengin-metin-1`)
+  bölüm başına isteğe bağlı `bilesenler` dizisidir: `{ kimlik, konum, kaynak, baslik, cizim }`. `konum` bileşenden
+  önceki kanonik blok sayısıdır, liste koşusunu bölemez. Alan yoksa E3B/C varsayılan düzeni geçerlidir. Yeni
+  yapılandırma, kompozisyon ya da zengin metin sürümü açılmadı.
+- **Kaynaklar.** `taslak` (doğrulanmış taslak bileşeni), `olcu` (yetkili ölçü kataloğundaki E/F göndergeleri; değer
+  sunucuda çözülür), `yonetici` (yalnızca vurgu kutusu; kanıt göstermez, Word'de "(Yönetici notu)"). İstemci sayı
+  göndermez; sunucu her kayıtta bileşeni yeniden kurar ve E3 sözleşmesi, bölüm izni ve kapasiteyle doğrular. Eksik
+  değer eksik kalır, sıfır gösterilmez.
+- **Kimlik.** `<bolum>:<tur>.<n>`; görünür metne, normalleştirilmiş dizgeye ya da dizi sırasına dayanmaz. Kullanılmış
+  her kimlik türetim anahtarıyla saklanır; silinen kimlik başka bileşene verilmez. Tür dönüşümü ve bölümler arası
+  taşıma yeni kimlik alır.
+- **İşlemler.** Seçme, ekleme (yönetici vurgusu; ölçülerden kart, tablo, grafik; kaldırılan taslak bileşenini geri
+  ekleme), kaldırma, sürükle-bırak, kart düğmeleri ve Alt+↑/↓ ile adım adım taşıma, bölümler arası taşıma,
+  tablo↔grafik ve çizim türü dönüşümü, tablo ve şekil başlığı. Özelleştirilmiş yapıda açılış ile kapanış arasındaki
+  bölümler anahattan yeniden sıralanır.
+- **Yaşam döngüsü.** Düzen ve bölüm sırası maddi değişikliktir: sürüm artar, ilgili bölüm incelemesi ve onay düşer,
+  revizyon kaydı oluşur. Anlatı değişmediği için yazar beyanları korunur. Sorun kayıtları kendiliğinden kapanmaz.
+- **Word.** Anlatı `konum` değerlerinden bölünür, bileşenler araya yazılır; bölüm sırası plan sırasını izler.
+  Dışa aktarımda ve düzenlemede model çağrısı yoktur.
+
+**Karmaşıklık bütçesi:** yeni model çağrısı 0, bileşen türü 0, üretim bağımlılığı 0, uç 0, veri tabanı geçişi 0,
+dış hizmet 0, arka plan işi 0, özellik bayrağı 0, onay mekanizması 0, anlamsal düzenli ifade 0, yeni kompozisyon
+sürümü 0.
+
+## Taban (değişiklikten önce, `05e4f2e`)
+
+- `npm run build` başarılı (46 sn).
+- `bilesen` kümesi 13/13 (1 dk 15 sn), model çağrısı yok.
+- Haftalık ekip özelleştirilmiş belgesi LibreOffice'te 8 sayfa (kapak, 3 gövde, 4 ek). Bileşenler her bölümde
+  anlatının sonundaydı; araya yerleştirme yoktu.
+- Stüdyo bileşenleri salt okunurdu: seçme, taşıma, dönüştürme ve ekleme denetimi yoktu. 1366 genişlikte anahat ve
+  panel menü düğmesinin arkasındaydı.
+
+## Katman özeti
+
+| Katman | Kapsam | Sonuç | Kanıt |
+| --- | --- | --- | --- |
+| A — alan | Düzen sözleşmesi, liste kuralı, belge düzeyinde tek kimlik, adım adım taşıma, dönüşümde değer ve eksik değer korunumu, ölçüden bileşen, kimlik üretimi, bölüm sırası ve köken bağı | 6/6 | `test/ai-executive-report-composition-editing.test.mjs` |
+| B — bütünleşme | Gerçek Stüdyo hizmeti: araya yerleştirme, dönüştürme, yeni kimlik, yönetici vurgusu, kayıt, yeniden açma, silinen kimliğin yeniden kullanılamaması, inceleme, onay, Word sırası ve sayıları; bölümler arası taşıma; özel yapıda bölüm sırası ve onay düşmesi; akıllı yapıda sıranın reddi; model çağrısı 1 (yalnızca üretim) | 3/3 | aynı dosya |
+| Regresyon | Tam paket, `npm run lint`, `npm run build`, `git diff --check` | aşağıda (son kapı) | yerel koşu |
+| C — tarayıcı | `kompozisyon` 12/12; regresyon: `bilesen` 13/13, `yapi` 19/19, `sunum` 16/16, `davranislar` 83/84 (aşağıda) | geçti | `node scripts/kurumsal-arayuz-kabul.mjs <dış-dizin> <küme>` |
+| C — Word | 8 belge, 49 sayfa LibreOffice ile çizildi ve incelendi | geçti; bir sayfalama gözlemi | depo dışı |
+| D — canlı | Tek Haiku 5.5 (`low`) koşusu | aşağıda | `canli-model-kullanimi.json` |
+
+## Yönetici yolculuğu (15 adım, `raporKompozisyonDuzenleme`)
+
+1. Kapsamlı ayrıntı ve ayrıntılı sunumla tek üretim (50 görevli haftalık ekip fikstürü amiral senaryoda).
+2. Bileşenler anlatının içinde çizilir; ayrı bileşen grubu yoktur.
+3. Kart seçimi ve bağlamsal "Bileşen" paneli.
+4. Klavyeyle taşıma (kart odağında Alt+↑/↓; dar ekranda kart düğmeleri).
+5. Sürükleyerek iki paragraf arasına yerleştirme (Chromium'da gerçek `DataTransfer` olaylarıyla).
+6. Tablo→grafik dönüşümü; değerler aynı, kimlik yeni.
+7. Şekil yazısını yeniden adlandırma.
+8. Yönetici vurgusu ekleme ("Karar ihtiyacı").
+9. Yetkili ölçülerden grafik ekleme (yalnızca katalogdaki dolu, aynı birimli değerler).
+10. Kaldırma ve "Geri ekle" menüsünün doğrulanması (liste kaldırılmış bırakılır; Word bunu yansıtır).
+11. Özelleştirilmiş yapıda bölüm sırası: anahat düğmesi ve Alt+↑/↓; odak korunur, numaralar ardışık; açılış ve
+    kapanışta denetim yok; akıllı yapıda denetim hiç görünmez.
+12. Kaydetme (sürüm artar, ilgili inceleme düşer).
+13. Sekme değiştirip yeniden açma: düzen ve bölüm sırası korunur.
+14. Sorun kararları, bölüm incelemesi, onay ve Word indirme. Word'de başlık sırası, tablo ve şekil numaraları ve
+    `BilginBilesenSayisi` Stüdyo ile aynı. Taşınan şekil ve vurgu yazılan paragraftan önce gelir. İz yok: `GİZLİ-`,
+    `Bileşensiz devam et`, `data-ers`, `bileşenini düzenle`, `Geri ekle:`.
+15. LibreOffice çizimi ve sayfa incelemesi (betik dışında; aşağıda).
+
+## Tarayıcı kabulü (`kompozisyon` kümesi, 12/12, 1 dk 58 sn)
+
+| Senaryo | Görünüm | Tema / vurgu | Ek |
+| --- | --- | --- | --- |
+| amiral-haftalik-1920 | 1920×1080 | Açık / turuncu | 50 görev, Kapsamlı |
+| masaustu-1920-koyu | 1920×1080 | Koyu / mor | Özel yapı, bölüm sırası |
+| dizustu-1366 | 1366×768 | Açık / petrol | Beyaz kapak, özel yapı, bölüm sırası |
+| tablet-1024-koyu | 1024×768 | Koyu / kehribar | — |
+| tablet-768 | 768×1024 | Açık / gül | — |
+| mobil-390 | 390×844 | Açık / turuncu | Dokunmatik |
+| mobil-320-koyu | 320×640 | Koyu / turuncu | Taşıma kart düğmeleriyle |
+| yakinlastirma-125 | 1536×864, ölçek 1,25 | Açık | — |
+| yakinlastirma-200 | 960×540, ölçek 2 | Koyu | — |
+| klavye-hareket-azaltma | 1366×768 | Açık / mavi | Yalnız klavye, hareket azaltma, özel yapı |
+| buyuk-yazi | 1440×900 | Açık | %125 yazı |
+| zorunlu-renkler | 1366×768 | Açık | `forced-colors: active` |
+
+Bütün senaryolarda belge yatay taşması 0'dır; Stüdyo içinde çalışma alanı taşması denetimi geçti. Rapor sayfasının
+ilk açılışında (Performans sekmesi, Stüdyo açılmadan) dar görünümlerde ölçülen 111–359 px içerik taşması tabanla
+birebir aynıdır ve E4A'dan bağımsızdır. İncelenen ekran görüntüleri: amiral sürükle-bırak ve bitmiş kompozisyon,
+1920 koyu ve 1366 anahat bölüm sırası, zorla renk, 320 px.
+
+**Kabul sırasında bulunan ve düzeltilen kusurlar.**
+
+1. *Ürün:* bırakma konumu karakter uzaklığıyla seçiliyordu. Satır kaydıran paragraflarda (1024, 390, 960@2x)
+   bileşen bölüm başına düşüyordu. Bırakma sınırı artık üst düzey bloğun dikey yarısından seçilir.
+2. *Ürün:* 320 px'te kart etiketi sözcük ortasından bölünüyordu ("Alt başlı k"). Etiket artık bütün sözcükle sarar.
+3. *Betik:* Word başlık sırası, bölüm sırası değiştikten sonra üretim anındaki başlıklarla karşılaştırılıyordu.
+   Artık güncel başlıklar kullanılıyor.
+4. *Betik:* E3B/C `bilesen` yolculuğu, düzenleme tuvalinde artık çizilmeyen `.ers-rc-group` öğesini bekliyordu.
+   Grup E4A'da bilinçli olarak kaldırıldı ve yalnız salt okunur görünümde kaldı. Yolculuk artık `[data-ers-bilesen]`
+   öğesini bekler. Düzeltmeden önceki koşu 1/13, sonraki koşu 13/13 geçti.
+
+**Regresyon kümeleri.** `bilesen` 13/13 (1 dk 12 sn), `yapi` 19/19 (1 dk 45 sn), `sunum` 16/16 (1 dk 7 sn),
+`davranislar` 83/84 (2 dk 38 sn). `davranislar` kümesinde düşen tek senaryo `takvim-gunu-419` oldu ("Yapışkan hafta
+başlığı en az bir gün satırının görünür bölümünü bırakmalı"). Senaryo tek başına iki ayrı koşuda geçti. E4A takvim
+koduna dokunmaz. Bu, tam küme yükü altında görülen aralıklı bir zamanlama hatası olarak kaydedildi; düzeltilmedi.
+
+## Word varyantları (LibreOffice çizimi, Microsoft Word değil)
+
+| Varyant | Kapak | Sayfa | İçerik |
+| --- | --- | --- | --- |
+| A. Amiral önce (taban `05e4f2e`, haftalık ekip özelleştirilmiş) | Koyu | 8 | Bileşenler bölüm sonunda |
+| B. Amiral sonra, varsayılan düzen (aynı senaryo, E4A kodu) | Koyu | 8 | A ile **bayt bayt aynı** DOCX; düzen alanı yokken çıktı değişmez |
+| C. Amiral sonra, yönetici düzeni (50 görev, Kapsamlı) | Koyu | 9 | Tablodan dönüşen sütun grafiği ilk paragraftan sonra; "Karar ihtiyacı (Yönetici notu)"; ölçülerden yatay çubuk grafik (15 ve 29); yazılan paragraf bileşenlerden sonra; kaldırılan liste yok; Tablo 1–3 ve Şekil 1–5 ardışık |
+| D. Görsel ağırlıklı, bölüm sırası (1920 koyu) | Koyu | 6 | Faaliyetler 02'ye taşındı; numaralar 01–05; kaynak notu "Bölüm düzeni yönetici tarafından belirlenmiştir" |
+| E. Beyaz kapak, özel yapı (1366) | Beyaz | 6 | D ile aynı düzen, beyaz kapak |
+| F. Uzun başlık, beyaz kapak (`bilesen` dizüstü-1366-koyu) | Beyaz | 4 | 116 karakterlik başlık üç satırda; varsayılan düzen |
+| G. Anlatı odaklı | Koyu | 2 | Yalnızca metin bileşenleri |
+| H. Seyrek kanıt (tek proje, PRJ-KUZEY) | Koyu | 6 | Gerçek Stüdyo hizmeti, sahte ağ geçidi; yönetici "Bilgi" vurgusu; ölçülerden üç değerli yatay çubuk grafik; 5 yerel sorun açık kararla dışlandı; gerçek sıfır değerler (Geciken 0) yetkili kayıttan |
+
+Sayfalarda taşma, kesik tablo, bozuk başlık, boş sayfa ya da işaret izi görülmedi. **Gözlem:** şeklin altındaki
+"Dayanak" notu sayfa sonunda şekilden ayrılıp sonraki sayfaya geçebiliyor (C'de Şekil 4, D/E'de Şekil 2). Bu,
+E3C'nin tutma kuralından gelen bir davranıştır ve E4A'da değiştirilmedi. Varsayılan düzenin bayt eşitliğini korumak
+için son kabul kapısına bırakıldı. H'deki tek noktalı çizgi grafik, E3B/C bileşen önerisinden gelir.
+
+## Bilinen sınırlar
+
+- Bölüm sırası yalnızca özelleştirilmiş yapıda ve açılış ile kapanış arasında değişir; akıllı yapıda kurumsal sıra
+  geçerlidir.
+- Ölçülerden kurulan bileşen yalnızca dolu ve aynı birimli değerleri kullanır; karışık birim dönüşümü kapalıdır.
+- Çizgi grafik yalnızca özgün çizgi grafikten seçilebilir.
+- Dokunmatik ekranda HTML5 sürükle-bırak kullanılamaz; aynı işlem kart düğmeleri ve panelle yapılır.
+- Kaynak inceleme, PDF sayfa ve Excel hücre aralıkları ile yapay zekâ destekli dönüşümler E4B kapsamındadır.
+
+## Dış ön koşullar (yapılmadı)
+
+Microsoft Word görsel kabulü, gerçek ekran okuyucu (WCAG 2.2 AA), gerçek SQL Server, resmî logolu kabul, 4I-B kurum
+içi model nitelendirmesi, gerçek donanımda başarım, bağımsız editoryal değerlendirme, pilot ve üretim kabulü.
