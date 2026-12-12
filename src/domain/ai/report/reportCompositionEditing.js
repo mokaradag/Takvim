@@ -159,15 +159,18 @@ function chartToCards(chart) {
   return { kartlar: points.map((point) => ({ etiket: point.etiket, olcu: point.olcu })) };
 }
 
-/** Veri bileşenleri arasındaki yapısal dönüşümler (`kaynak>hedef`); aynı tür kopyalanır. */
-const DATA_CONVERSIONS = Object.freeze({
-  'tablo>grafik': (data, drawing) => tableToChart(data, drawing),
-  'grafik>tablo': (data) => chartToTable(data),
-  'gosterge_karti>grafik': (data, drawing, title) => cardsToChart(data.kartlar, drawing, title),
-  'gosterge_karti>tablo': (data, drawing, title) => cardsToTable(data.kartlar, title),
-  'tablo>gosterge_karti': (data) => tableToCards(data),
-  'grafik>gosterge_karti': (data) => chartToCards(data)
-});
+/**
+ * Veri bileşenleri arasındaki yapısal dönüşümler: kaynak türü → hedef türü → dönüştürücü; aynı tür kopyalanır.
+ * Prototip zinciri olmayan `Map` kullanılır; anahtar yalnızca kapalı tür kümesinden gelir.
+ */
+const DATA_CONVERSIONS = new Map([
+  ['tablo', new Map([['grafik', (data, drawing) => tableToChart(data, drawing)], ['gosterge_karti', (data) => tableToCards(data)]])],
+  ['grafik', new Map([['tablo', (data) => chartToTable(data)], ['gosterge_karti', (data) => chartToCards(data)]])],
+  ['gosterge_karti', new Map([
+    ['grafik', (data, drawing, title) => cardsToChart(data.kartlar, drawing, title)],
+    ['tablo', (data, drawing, title) => cardsToTable(data.kartlar, title)]
+  ])]
+]);
 
 /** Dönüşümün çizim türü; çizgi yalnızca özgün çizgi grafiğe dönüşte seçilebilir. */
 function conversionDrawing(source, targetType, data, cizim) {
@@ -192,7 +195,7 @@ export function convertComponentData(component, targetType, { cizim = null, basl
     throw new ReportLayoutError('Metin bileşenleri dönüştürülmez; taşınabilir ya da kaldırılabilir.');
   }
   const drawing = conversionDrawing(source, targetType, data, cizim);
-  const out = source === targetType ? structuredClone(data) : DATA_CONVERSIONS[`${source}>${targetType}`](data, drawing, title);
+  const out = source === targetType ? structuredClone(data) : DATA_CONVERSIONS.get(source).get(targetType)(data, drawing, title);
   if (targetType === 'grafik') out.cizim = drawing;
   if (targetType !== 'gosterge_karti' && baslik) out.baslik = baslik;
   return out;
