@@ -2,6 +2,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
+import { reportCompositionCaptions } from '../../../../domain/ai/report/reportComponentComposition.js';
+import { ReportComponents, sectionFreeComponents, studioPartialRefs } from './StudioComponents.jsx';
 import { formatApprovalTime, revealStudioElement, sectionNumber, studioPendingSections } from './studioModel.js';
 import { claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, ClaimTextBlock, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
@@ -16,6 +18,10 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const metaById = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const originalById = useMemo(() => new Map(draft.ozgun.bolumler.map((section) => [section.kimlik, section])), [draft.ozgun]);
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
+  const captions = useMemo(() => reportCompositionCaptions(draft.kompozisyon), [draft.kompozisyon]);
+  const partialRefs = useMemo(() => studioPartialRefs(draft.kanitlar), [draft.kanitlar]);
+  // Bileşen kaydı varsa genel ad "kayıt"tır; yalnızca ifade işaretlerinde bugünkü metin korunur.
+  const issueNoun = (draft.sorunluIddialar ?? []).some((issue) => issue.tur === 'bilesen') ? 'kayıt' : 'ifade';
   const pendingSections = useMemo(() => studioPendingSections(doc, draft.belge), [doc, draft.belge]);
   const isReviewed = (id) => !pendingSections.has(id) && Boolean(metaById.get(id)?.incelendi);
   const reviewable = sections.filter((section) => section.bloklar.length || (pendingSections.has(section.kimlik) && metaById.get(section.kimlik)?.zorunlu));
@@ -115,7 +121,9 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
     <div className="ers-review-head">
       <div>
         <h3>İnsan incelemesi</h3>
-        <p>Her bölümü yetkili kanıtla karşılaştırarak okuyun. Sayılar, tablolar ve grafik sunucunundur; anlatıdaki maddi ifadelerin doğruluğu sizin incelemenizle güvenceye alınır.</p>
+        <p>{draft.yapilandirma?.sunum.bilesenler
+          ? 'Sunucu, sabit görselleri ve tipli ölçüleri yetkili kayıtlardan üretir. Anlatıyı, bileşen metinlerini ve etiketleri kaynaklarıyla karşılaştırın.'
+          : 'Her bölümü yetkili kanıtla karşılaştırarak okuyun. Sayılar, tablolar ve grafik sunucunundur; anlatıdaki maddi ifadelerin doğruluğu sizin incelemenizle güvenceye alınır.'}</p>
       </div>
       <div className="ers-progress" role="progressbar" aria-valuemin={0} aria-valuemax={reviewable.length} aria-valuenow={reviewedCount}
         aria-label={`İncelenen bölüm ${reviewedCount} / ${reviewable.length}`}>
@@ -138,7 +146,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
                 <span className="ers-review-title">{itemMeta?.baslik}</span>
                 <span className="ers-review-tag">{pendingSections.has(item.kimlik) ? 'Kaydedilmedi'
                   : empty ? 'Kaldırılacak' : itemReviewed ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>
-                {sectionIssues(item.kimlik).some((issue) => issue.durum === 'acik') && <span className="ers-review-tag is-issue">İşaretli ifade</span>}
+                {sectionIssues(item.kimlik).some((issue) => issue.durum === 'acik') && <span className="ers-review-tag is-issue">{sectionIssues(item.kimlik).some((issue) => issue.tur === 'bilesen') ? 'İşaretli kayıt' : 'İşaretli ifade'}</span>}
               </button>
             </li>;
           })}
@@ -172,6 +180,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             </div>
           </details>}
           {comparing && !blocksChanged && before === after && <RichBlocks blocks={section.bloklar} />}
+          <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />
           {comparing && original.one_cikan_tespit !== section.one_cikan_tespit
             ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
               <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />
@@ -238,7 +247,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             <li className={allReviewed ? 'is-ok' : ''}>{allReviewed ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Circle size={13} aria-hidden="true" />} Bütün bölümler incelendi</li>
             {issues.length > 0 && <li className={issuesResolved ? 'is-ok' : 'is-blocking'}>
               {issuesResolved ? <Icons.Check size={13} aria-hidden="true" /> : <Icons.Alert size={13} aria-hidden="true" />}
-              {issuesResolved ? ' İşaretli ifadelerin tümü için inceleme kararı verildi' : ` ${openIssues.length} işaretli ifade için karar bekleniyor (açık inceleme kararı gerekir)`}
+              {issuesResolved ? ` İşaretli ${issueNoun}${issueNoun === 'kayıt' ? 'ların' : 'lerin'} tümü için inceleme kararı verildi` : ` ${openIssues.length} işaretli ${issueNoun} için karar bekleniyor (açık inceleme kararı gerekir)`}
             </li>}
             <li className="is-ok"><Icons.Check size={13} aria-hidden="true" /> Kaynak ve Yöntem Notu belgede kalır</li>
             <li>Bölümlerdeki zorunlu bütünlük açıklamalarını incelemede doğrulayın</li>

@@ -20,7 +20,8 @@ import {
   STUDIO_TITLE_MAX_CHARS,
   studioPeriodShortcuts
 } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { appendixPresentation, formatDayRange, preflightStudioConfig, sectionNumber, studioPresentationComponents, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError } from './studioModel.js';
+import { appendixPresentation, formatDayRange, preflightStudioConfig, sectionNumber, setStudioComponents, studioComponentChoices, studioComponentSections, studioComponentsEnabled, studioPresentationComponents, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError, toggleStudioComponent } from './studioModel.js';
+import { REPORT_COMPONENT_TYPE_LABELS, sectionPresentationConflicts } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { StudioSources } from './StudioSources.jsx';
 import { StudioStructure } from './StudioStructure.jsx';
 import { dropSourceMappings, structurePlacementSummary, structureReportPlan, structureRows, structureSectionAssignments, structureSectionConflicts, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
@@ -137,7 +138,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
           error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft}
           configurationDraftId={configurationDraftId} invalidNote={sourcesOpen && Boolean(sources?.ekBilgi?.trim() && studioSourceNoteError(sources.ekBilgi))} />}
 
-      <PresentationCard config={config} onChange={onChange} structureHeadings={structureHeadings} />
+      <PresentationCard loadingDraft={loadingDraft} config={config} onChange={onChange} structureHeadings={structureHeadings} />
 
       {plan && <ReportPlanCard plan={plan} loading={loadingDraft} scopeMissing={!request.kapsam?.kimlikler?.length}
         structureError={!check.ok && check.field === 'yapi'} />}
@@ -155,7 +156,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         {advanced && <div id="ers-advanced-panel" className="ers-advanced-panel">
           <TaskSelectionField config={config} onChange={onChange} />
           <NarrativeField config={config} onChange={onChange} />
-          <SectionsField config={config} availability={availability} onChange={onChange} structureHeadings={structureHeadings} error={!check.ok && check.field === 'karsilastirma' ? check.message : null} />
+          <SectionsField loadingDraft={loadingDraft} config={config} availability={availability} onChange={onChange} structureHeadings={structureHeadings} error={!check.ok && check.field === 'karsilastirma' ? check.message : null} />
           <NotesField config={config} onChange={onChange} />
           <ModelField choices={modelChoices} config={config} onChange={onChange} />
         </div>}
@@ -186,7 +187,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         {hasDraft && <button type="button" className="btn ers-resume" onClick={onResume} disabled={busy || !canResume}>
           <Icons.Edit size={14} aria-hidden="true" /> {dirtyConfig ? 'Mevcut taslağa dön (önceki yapılandırma)' : 'Taslağa dön'}
         </button>}
-        <p className="ers-hint">Rapor yetkili kayıtlarınızdan sunucuda hazırlanır. Sayılar, tablolar ve grafikler sunucunundur; anlatıyı Bilgin yazar, siz inceleyip onaylarsınız.</p>
+        <p className="ers-hint">Rapor yetkili kayıtlarınızdan sunucuda hazırlanır. Tipli ölçüler sunucuda çözülür. Bilgin anlatıyı yazar ve sunum bileşenleri önerir. Raporu siz inceleyip onaylarsınız.</p>
       </div>
     </aside>
   </div>;
@@ -322,7 +323,7 @@ function DetailField({ config, onChange }) {
       })}
     </div>
     {/* Ek A kanıt paketindeki görevlerden kurulur; paket bu sınırla kesildiği için toplu görsellerle aynı söylenmez. */}
-    <small className="ers-hint">Gösterge kartları, Tablo 1, Şekil 1 ve toplamlar bu sınırdan bağımsız olarak bütün yetkili kapsamı yansıtır. Ek A ise yalnızca bu sınır içinde kanıta alınan görevleri listeler.</small>
+    <small className="ers-hint">Gösterge kartları, proje tablosu, termin grafiği ve toplamlar bu sınırdan bağımsız olarak bütün yetkili kapsamı yansıtır. Ek A ise yalnızca bu sınır içinde kanıta alınan görevleri listeler.</small>
   </Field>;
 }
 
@@ -398,7 +399,7 @@ function NarrativeField({ config, onChange }) {
   </fieldset>;
 }
 
-function SectionsField({ config, availability, onChange, error, structureHeadings }) {
+function SectionsField({ loadingDraft, config, availability, onChange, error, structureHeadings }) {
   const id = useId();
   const closed = new Set(config.yazim.kapali_bolumler ?? []);
   const request = config.istek;
@@ -423,12 +424,14 @@ function SectionsField({ config, availability, onChange, error, structureHeading
       {STUDIO_OPTIONS.bolumler.map((sectionId) => {
         const open = !closed.has(sectionId);
         const { yalniz, paylasimli } = structureSectionConflicts(config, sectionId);
-        const needsDecision = open && (yalniz.length > 0 || paylasimli.length > 0);
+        const presentationConflict = sectionPresentationConflicts(config.sunum.bilesenler?.bolumler, { bolum: sectionId }).length > 0;
+        const needsDecision = open && (yalniz.length > 0 || paylasimli.length > 0 || presentationConflict);
         const description = assigned(sectionId) ? 'Bu bölüme kaynak atanmış. Kapatmak için Rapor yapısı kartında kaynakların yerleşimine karar verin.'
+          : open && presentationConflict ? 'Kapatmak için Rapor yapısı kartında bölümün biçim tercihine karar verin.'
           : needsDecision ? 'Kanıt varsa yazılır. Kapatmak için Rapor yapısı kartında kayıtlı yerleşim kararını çözün.'
             : open ? 'Kanıt varsa yazılır; veri yoksa başlığıyla kaldırılır.' : 'Kapalı: zorunlu bütünlük açıklamaları zorunlu bölümlere taşınır.';
         return <ToggleField key={sectionId} label={rows.find((row) => row.kimlik === sectionId).gorunenBaslik}
-          description={description} checked={open} disabled={needsDecision} onChange={() => toggleSection(sectionId)} />;
+          description={description} checked={open} disabled={needsDecision || (loadingDraft && open)} onChange={() => toggleSection(sectionId)} />;
       })}
     </div>
     <Field label="Dönem karşılaştırması" id={id} error={error} hint={request.karsilastirma === 'ozel_donem' ? 'Yalnızca tamamlanmış ve eşit uzunlukta dönemler' : undefined}>
@@ -455,7 +458,7 @@ function NotesField({ config, onChange }) {
   </fieldset>;
 }
 
-function PresentationCard({ config, onChange, structureHeadings }) {
+function PresentationCard({ config, onChange, structureHeadings, loadingDraft }) {
   const id = useId();
   const sunum = config.sunum;
   const selectedCover = useRef(null);
@@ -506,6 +509,7 @@ function PresentationCard({ config, onChange, structureHeadings }) {
       selectedCover.current?.focus();
       setAppendix(false);
     }}>Ek tercihini kapat</button>}
+    <SmartComponentsField config={config} onChange={onChange} structureHeadings={structureHeadings} loadingDraft={loadingDraft} />
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
         {STUDIO_OPTIONS.kapaklar.map((variant) => <label key={variant} className={`ers-cover-option${sunum.kapak === variant ? ' is-active' : ''}`}>
@@ -611,6 +615,42 @@ function ModelField({ choices, config, onChange }) {
       </label>)}
     </div>
   </fieldset>;
+}
+
+/**
+ * 4I-E3B/C akıllı bileşen önerisi: açıkken Bilgin tek yazım çağrısında bölüm başına alt başlık, liste, tablo, gösterge
+ * kartı, grafik ve vurgu kutusu önerir; sayısal değerleri sunucu yetkili kayıtlardan çözer. Özelleştirilmiş yapıda
+ * yönetici her bölüm için izinli biçimleri daraltabilir; anlatı her bölümde kalır.
+ */
+function SmartComponentsField({ config, onChange, structureHeadings, loadingDraft }) {
+  const enabled = studioComponentsEnabled(config);
+  const sections = enabled ? studioComponentSections(config, structureHeadings) : [];
+  const custom = config.yapi?.kip === 'ozel';
+  return <div className="ers-smart-components">
+    <ToggleField label="Akıllı rapor bileşenleri" disabled={loadingDraft} checked={enabled} onChange={(value) => onChange(setStudioComponents(config, value))}
+      description={enabled
+        ? 'Bilgin bölümlere uygun alt başlık, liste, tablo, gösterge kartı, grafik ve vurgu kutusu önerir. Sunucu ölçüleri yetkili kayıtlardan hesaplar. Önerilen metinleri ve etiketleri kanıtlarla karşılaştırın. Uygun olmayan öneriler incelemede gösterilir.'
+        : 'Kapalı: rapor bugünkü anlatı ve sunucu bileşenleriyle üretilir.'} />
+    {enabled && !custom && <p className="ers-hint ers-smart-hint">Bölüm bazında biçim seçimi özelleştirilmiş rapor yapısında kullanılabilir; akıllı yapıda Bilgin bütün uygun biçimleri değerlendirir.</p>}
+    {enabled && custom && sections.length > 0 && <div className="ers-smart-sections" role="group" aria-label="Bölüm bazında izinli biçimler">
+      {sections.map((section) => <div key={section.kimlik} className="ers-smart-section">
+        <div className="ers-smart-section-head">
+          <strong>{section.baslik}</strong>
+          <span>{section.varsayilan ? 'Bütün uygun biçimler' : `${section.secili.length} biçim seçili · anlatı her zaman`}</span>
+        </div>
+        <div className="ers-smart-chips">
+          {studioComponentChoices(config, section.kimlik).map((type) => {
+            const on = section.secili.includes(type);
+            return <button key={type} type="button" className={`ers-smart-chip${on ? ' is-on' : ''}`} aria-pressed={on}
+              disabled={loadingDraft || (type === 'alt_baslik' && !section.secili.some((item) => item !== type))}
+              aria-label={`${section.baslik}: ${REPORT_COMPONENT_TYPE_LABELS[type]}`} onClick={() => onChange(toggleStudioComponent(config, section.kimlik, type))}>
+              {on ? <Icons.Check size={11} aria-hidden="true" /> : <Icons.Plus size={11} aria-hidden="true" />}{REPORT_COMPONENT_TYPE_LABELS[type]}
+            </button>;
+          })}
+        </div>
+      </div>)}
+    </div>}
+  </div>;
 }
 
 function ToggleField({ label, description, checked, onChange, disabled = false }) {

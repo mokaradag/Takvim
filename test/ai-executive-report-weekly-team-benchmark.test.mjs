@@ -26,7 +26,7 @@ import { readZipEntries } from './helpers/docxPackage.mjs';
 import { all, parseDocxXml } from './helpers/docxXml.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import {
-  documentTextProblems, evaluateWeeklyTeamDraft, loadWeeklyTeamDocumentTexts, textPdf, WEEKLY_TEAM_LEADER, WEEKLY_TEAM_LEDGER,
+  documentTextProblems, evaluateWeeklyTeamDraft, weeklyWordText, loadWeeklyTeamDocumentTexts, textPdf, WEEKLY_TEAM_LEADER, WEEKLY_TEAM_LEDGER,
   WEEKLY_TEAM_NOW, weeklyTeamReportConfig, weeklyTeamReportSeed, weeklyTeamReportSources
 } from './helpers/weeklyTeamReportScenario.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
@@ -472,6 +472,29 @@ test('haftalık kıyas ölçücüsü: kapsama yalnızca yapısal atıflardan hes
   });
 });
 
+test('bileşen atıfları ve görev başlıkları tarihsel anlatı ölçümünden ayrı sayılır', () => {
+  const task = L.gorevler[0];
+  const draft = { bolumler: [{ bilesenler: [{ tur: 'madde_listesi', kaynaklar: ['E1', 'B1'],
+    veri: { ogeler: [{ metin: task.baslik, kanitlar: ['E1', 'B1'] }] } }] }] };
+  const metrics = evaluateWeeklyTeamDraft({ draft, evidencePackage: { kanitlar: [{ id: 'E1', tur: 'gorev', gorev: task.kimlik }] } },
+    { messages: [{ content: 'EK KAYNAK İLETİSİ\n{"parcalar":[{"kimlik":"B1","kaynak":"Y1"}]}' }] });
+  assert.equal(metrics.atif_yapilan_gorev, 0);
+  assert.deepEqual(metrics.kelimesi_kelimesine_baslik, []);
+  assert.equal(metrics.bilesenler_dahil.atif_yapilan_gorev, 1);
+  assert.deepEqual(metrics.bilesenler_dahil.atif_yapilan_belge, ['Y1']);
+  assert.deepEqual(metrics.bilesenler_dahil.kelimesi_kelimesine_baslik, [task.kod]);
+});
+
+test('Word negatif kontrolü çizim açıklamasını, seri ve kategori yazılarını okur', async () => {
+  const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
+  const buffer = writeOoxmlPackage([
+    ['word/document.xml', Buffer.from('<wp:docPr xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" descr="NEGATIF_IZ_ACIKLAMA"/>')],
+    ['word/charts/chart-bilesen1.xml', Buffer.from('<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:v>NEGATIF_IZ_SERI</c:v><c:v>NEGATIF_IZ_ETIKET</c:v></c:chart>')]
+  ]);
+  const text = await weeklyWordText(buffer);
+  for (const label of ['ACIKLAMA', 'SERI', 'ETIKET']) assert.ok(text.includes('NEGATIF_IZ_' + label));
+});
+
 test('altı negatif iz bütün aşamalarda, görev başlığı yalnızca anlatıda ölçülür', () => {
   const [titleInClaim, titleInParagraph] = L.gorevler;
   const traces = L.negatif_kontroller.map(({ iz, baslik }) => iz ?? baslik);
@@ -596,6 +619,11 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
       text = JSON.stringify(documents);
     }
     if (durum === 'gecersiz-yazar-yaniti') text = 'geçersiz';
+    if (durum === 'bilesen-sorunu') {
+      const draft = JSON.parse(text);
+      draft.bolumler[0].bilesenler = [null];
+      text = JSON.stringify(draft);
+    }
     if (durum === 'isaretli') {
       const draft = JSON.parse(text);
       draft.iddialar[0].kanitlar = ['E9999'];
@@ -761,6 +789,34 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
         assert.equal(live.olcum.iddia_siniflari.nesnel_olgu, 1);
       }
     }
+  });
+
+  await t.test('bileşen kipi otomatik oynatılır, bileşen sorunu iddia sayısına katılmaz ve onayı engeller', () => {
+    const recordDir = path.join(dir, 'bilesen-sorunu');
+    const args = [KIYAS_BETIGI, 'kosu', '--kayit', recordDir, '--bilesenler', 'acik'];
+    const result = spawnSync(process.execPath, ['--require', preload, ...args],
+      { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'bilesen-sorunu' }, timeout: 60_000 });
+    assert.equal(result.status, 0, result.stderr);
+    const live = read(recordDir, 'kosu-olcumu.json');
+    assert.equal(live.isaretli_iddia, 0);
+    assert.equal(live.onay.ilk_deneme, 'STUDIO_CLAIMS_UNRESOLVED');
+    assert.equal(live.bilesen.sorunlar.length, 1);
+    const rawPath = path.join(recordDir, 'ham-yanit.json');
+    const raw = read(recordDir, 'ham-yanit.json');
+    assert.equal(raw.bilesenler, true);
+    delete raw.bilesenler;
+    fs.writeFileSync(rawPath, JSON.stringify(raw));
+    const replayArgs = [KIYAS_BETIGI, 'oynat', '--kayit', recordDir];
+    const replayed = spawnSync(process.execPath, replayArgs, { encoding: 'utf8', env, timeout: 60_000 });
+    assert.equal(replayed.status, 0, replayed.stderr);
+    const measurement = read(recordDir, 'oynat-olcumu.json');
+    assert.equal(measurement.ozgun_istem_dogrulandi, true);
+    assert.equal(measurement.isaretli_iddia, 0);
+    assert.deepEqual(measurement.bilesen, live.bilesen);
+    const conflict = spawnSync(process.execPath, [...replayArgs, '--bilesenler', 'kapali'], { encoding: 'utf8', env, timeout: 60_000 });
+    assert.equal(conflict.status, 1);
+    assert.match(conflict.stdout, /KIYAS_BILESEN_UYUSMAZ/u);
+    assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\n');
   });
 
   await t.test('bütçe aşımı, eksik kullanım ve kesilen belge yanıtı ölçümde ayrılır', () => {
@@ -1350,4 +1406,18 @@ test('haftalık kıyas sunum kartı: Yapılandır ekranının bileşen durumlar�
     for (const id of ['gosterge_kartlari', 'sekil_1', 'tablo_1', 'ek_a']) assert.equal(states[id], 'kosullu');
     for (const id of ['gosterge_kartlari', 'sekil_1', 'tablo_1', 'ek_a', 'kaynak_notu']) assert.ok(blocks.has(id), `${id} kompozisyonda`);
   });
+});
+
+test('işareti olmadan yalnız grafik etiketine sızan hariç görev başlığı taslakta ve Word içinde yakalanır', async () => {
+  const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
+  const etiket = L.negatif_kontroller.find(({ kod }) => kod === 'N1').baslik;
+  const draft = { bolumler: [{ bilesenler: [{ tur: 'grafik', veri: { seriler: [{ noktalar: [{ etiket }] }] } }] }] };
+  const buffer = writeOoxmlPackage([
+    ['word/document.xml', Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>')],
+    ['word/charts/chart-bilesen1.xml', Buffer.from('<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:v>' + etiket + '</c:v></c:chart>')]
+  ]);
+  const metrics = evaluateWeeklyTeamDraft({ draft }, { docxText: await weeklyWordText(buffer) });
+  assert.deepEqual(metrics.negatif_baslik_taslakta, [etiket]);
+  assert.deepEqual(metrics.negatif_baslik_wordde, [etiket]);
+  assert.equal(evaluateWeeklyTeamDraft({ draft }).negatif_baslik_wordde, null);
 });

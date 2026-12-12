@@ -678,7 +678,7 @@ test('sunum tercihi: bölüm kaldırma, kapatma ve özel bölüm yeniden adland�
 
 // ---------------------------------------------------------------- üretim girişleri
 
-test('üretim yapılandırması E3A alanlarını kabul etmez: bölüm sunumu ve bileşen alanları bilinmeyen alan olarak reddedilir', () => {
+test('üretim yapılandırması bileşen tercihini yalnızca sunum.bilesenler alanında kabul eder; diğer yerler bilinmeyen alan olarak reddedilir', () => {
   const base = () => ({
     sema: '4i-studyo-1',
     istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } },
@@ -691,8 +691,16 @@ test('üretim yapılandırması E3A alanlarını kabul etmez: bölüm sunumu ve 
     [(config) => { config.yapi.bolum_sunumlari = [{ bolum: 'faaliyetler', bicimler: 'tumu' }]; }, 'STUDIO_STRUCTURE_INVALID', '$.yapi:invalid'],
     [(config) => { config.yapi.bolumler[2].bicimler = 'tumu'; }, 'STUDIO_STRUCTURE_INVALID', '$.yapi.bolumler[2]:invalid'],
     [(config) => { config.bilesenler = []; }, 'STUDIO_UNKNOWN_FIELD', '$:unsupported'],
-    [(config) => { config.sunum.bilesenler = ['tablo']; }, 'STUDIO_UNKNOWN_FIELD', '$.sunum:unsupported']
+    [(config) => { config.sunum.bilesenler = ['tablo']; }, 'STUDIO_INVALID', '$.sunum.bilesenler:object_required'],
+    [(config) => { config.sunum.bilesenler = { bicimler: 'tumu' }; }, 'STUDIO_UNKNOWN_FIELD', '$.sunum.bilesenler:unsupported'],
+    [(config) => { config.sunum.bilesenler = { bolumler: [{ bolum: 'kaynak_ve_yontem', bicimler: 'tumu' }] }; }, 'STUDIO_PRESENTATION_INVALID', '$.sunum.bilesenler.bolumler[0].bolum:invalid']
   ];
+  // 4I-E3B/C: geçerli bölüm tercihi kanonik biçimde yapılandırmaya girer; alanın yokluğu bugünkü yapılandırmayı korur.
+  const accepted = base();
+  accepted.sunum.bilesenler = { bolumler: [{ bolum: 'faaliyetler', bicimler: [{ tur: 'tablo', en_cok: 2 }, { tur: 'paragraf', en_cok: 3 }] }] };
+  assert.deepEqual(JSON.parse(JSON.stringify(studioConfig.validateStudioConfig(accepted, { now: NOW }).sunum.bilesenler)),
+    { bolumler: [{ bolum: 'faaliyetler', bicimler: [{ tur: 'paragraf', en_cok: 3 }, { tur: 'tablo', en_cok: 2 }] }] });
+  assert.equal(Object.hasOwn(studioConfig.validateStudioConfig(base(), { now: NOW }).sunum, 'bilesenler'), false);
   for (const [mutate, code, field] of variants) {
     const config = base();
     mutate(config);
@@ -705,7 +713,7 @@ test('üretim yapılandırması E3A alanlarını kabul etmez: bölüm sunumu ve 
   }
 });
 
-test('üretim kodu E3A saf sözleşmelerine bağlanmaz: sunucu, Stüdyo arayüzü ve uçlar yeni modülleri içe aktarmaz', () => {
+test('bileşen ve sunum sözleşmelerine üretimde tek giriş noktası vardır: sunucu, Stüdyo arayüzü ve uçlar bileşen kompozisyonu modülünü kullanır', () => {
   const offenders = [];
   const walk = (directory) => fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(directory, entry.name);
@@ -713,7 +721,9 @@ test('üretim kodu E3A saf sözleşmelerine bağlanmaz: sunucu, Stüdyo arayüz�
   });
   for (const file of walk(path.join(ROOT, 'src')).filter((candidate) => /\.(m?js|jsx)$/u.test(candidate))) {
     const relative = path.relative(ROOT, file).split(path.sep).join('/');
-    if (relative === 'src/domain/ai/report/reportComponents.js' || relative === 'src/domain/ai/report/reportSectionPresentation.js') continue;
+    // 4I-E3B/C: saf sözleşmeler yalnızca kanonik kompozisyon modülünden ve yapılandırma doğrulayıcısından kullanılır.
+    if (['reportComponents.js', 'reportSectionPresentation.js', 'reportComponentComposition.js', 'reportStudioConfig.js']
+      .some((name) => relative === `src/domain/ai/report/${name}`)) continue;
     // Yorumlardaki anma sayılmaz; yalnızca içe aktarma belirteçleri denetlenir.
     if (/(?:from|import)\s*\(?\s*['"][^'"]*(?:reportComponents|reportSectionPresentation)\.js['"]/u.test(fs.readFileSync(file, 'utf8'))) offenders.push(relative);
   }

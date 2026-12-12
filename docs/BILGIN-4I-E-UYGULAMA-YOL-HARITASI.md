@@ -1,17 +1,19 @@
 # Bilgin Aşama 4I-E Uygulama Yol Haritası — Çoklu Belge, Dinamik Kompozisyon ve Esnek Kurumsal Sunum
 
-Bu belge 4I-E'nin bağlayıcı uygulama yol haritasıdır. 11 Aralık 2026 tarihli uygulama eki v2.3, 10 Aralık tarihli
-v2.2 teslim planının yerini alır ve 5 Aralık tarihli Kavramsal Tasarım 2.0'ı tamamlar. Genel 4I sıralaması
+Bu belge 4I-E'nin bağlayıcı uygulama yol haritasıdır. 11 Aralık 2026 tarihli v2.4 revizyonu, aynı günkü v2.3
+teslim planını E3B/C uygulama kaydıyla günceller; v2.3 kararları değişmeden geçerlidir ve 5 Aralık tarihli
+Kavramsal Tasarım 2.0'ı tamamlar. Genel 4I sıralaması
 `docs/BILGIN-4I-UYGULAMA-YOL-HARITASI.md`, uygulanan mimari
 `docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md` §12–§13, platform ve dağıtım kuralları `docs/YAPAY-ZEKA-PLATFORMU.md` ve
 `docs/NGINX-ROTA-ON-EKI.md` belgelerindedir.
 
 4I-E1, 4I-E2 ve 4I-E3A `main` dalına birleştirildi. E3A, [PR #139](https://github.com/mokaradag/Takvim/pull/139)
 ile kapalı bileşen sözleşmelerini, bölüm bazlı sunum tercihlerini, yapılandırma deneyimini ve sentetik kıyas
-altyapısını teslim etti (§13.1 ve §23). Sıradaki teslim, tek işlevsel PR olarak planlanan **4I-E3B/C — Akıllı Rapor
-Kompozisyonu, Kanıta Dayalı Bileşen Üretimi ve Dinamik Kurumsal Word Raporları** aşamasıdır (§4 ve §24). E3B/C ve
-E4 uygulama bekliyor. Mühendislik uygulaması, belirlenimci doğrulama, görsel kabul, kurum içi model
-nitelendirmesi ve üretim kabulü ayrı aşamalardır. E3A'nın kurum içi nitelendirmesi ve üretim kabulü bekliyor.
+altyapısını teslim etti (§13.1 ve §23). **4I-E3B/C — Akıllı Rapor Kompozisyonu, Kanıta Dayalı Bileşen Üretimi ve
+Dinamik Kurumsal Word Raporları** tek işlevsel PR olarak **uygulandı** ve ortak mühendislik kabulünden kapsayıcıda
+geçti (§13.2 ve §23). PR birleştirme kararı bekliyor. E4 planlıdır. Mühendislik uygulaması, belirlenimci doğrulama,
+görsel kabul, kurum içi model nitelendirmesi ve üretim kabulü ayrı aşamalardır. E3A ve E3B/C'nin kurum içi
+nitelendirmesi, Microsoft Word kabulü ve üretim kabulü bekliyor.
 
 ---
 
@@ -150,8 +152,10 @@ Yeni bileşenler, kurum içi model nitelendirmesi ve üretim kabulü de tamamlan
   ve Haiku 5.5 canlı vekil koşusu.
 - Üretim yazım yolu, `4i-studyo-1`, kompozisyon sürümleri ve Word üreticisi değişmez.
 
-**4I-E3B/C planlandı.** Aşağıdaki iş paketleri aynı işlevsel PR içinde sırasıyla ele alınır ve §20'deki ortak
-mühendislik kabulünden birlikte geçer.
+**4I-E3B/C uygulandı (v2.4).** Aşağıdaki iş paketleri aynı işlevsel PR içinde ele alındı ve §20'deki ortak
+mühendislik kabulünden birlikte geçti. Uygulanan yapı §13.2'de, kabul sonuçları §23'te ve
+[E3B/C kabul kaydında](kayitlar/4i-e3bc-akilli-kompozisyon-2026-12-11/README.md) yer alır. Tablo planlanan kapsamı
+tarihsel olarak korur.
 
 | İç iş paketi | Teslim |
 | --- | --- |
@@ -642,6 +646,41 @@ proje, silinmiş, kesit sonrası, atanmamış görev ve hariç belge), DOCX/PDF/
 içerir. Belirlenimci sınama (`test/ai-executive-report-weekly-team-benchmark.test.mjs`) Kapsamlı'da 50/50, Standart'ta
 45/50 seçimi, ölçü toplamlarını, hariç belgenin ve negatif izlerin yokluğunu, Rota/kaynaklı tabanın eşitliğini ve
 uçtan uca onay ve Word'ü doğrular. Yeniden kullanılabilir betik: `scripts/haftalik-ekip-raporu-kiyasi.mjs` (CI dışında).
+
+### 13.2 Uygulanan bileşen üretimi ve dinamik Word (4I-E3B/C, 11.12.2026)
+
+Bu alt bölüm v2.4 ile eklendi; §13.1'deki E3A kaydı tarihseldir ve değiştirilmedi.
+
+- **Yapılandırma (B1).** `4i-studyo-1` içinde isteğe bağlı `sunum.bilesenler = { bolumler: [bolum-sunumu-1 tercihleri] }`.
+  Alan yoksa üretim yolu, v1/v2 kompozisyonları, onay özetleri ve 48 senaryoluk yazar bayt eşitliği aynıdır. Alan
+  varsa taslak `4i-kompozisyon-3` ile kurulur. Bölüm tercihi yalnızca Özelleştirilmiş kipte geçerlidir; Akıllı kipte
+  `STUDIO_PRESENTATION_INVALID`. Yeni yapılandırma sürümü, uç, bayrak ya da veri tabanı geçişi açılmadı.
+- **Kompozisyon modülü.** `src/domain/ai/report/reportComponentComposition.js` bileşen planını, bölüm kapasitesini
+  (sunucu bloklarına ayrılan yer düşülerek), ölçü dizinini, değer çözümünü, v3 doğrulamasını, başlık numaralarını ve
+  kaynak notlarını tek yerde toplar. Stüdyo ve Word aynı yardımcıları kullanır.
+- **Sayısal çözüm (B2).** Model hücreleri `gonderge`, `fark` ya da `bos` biçimindedir; sunucu bunları
+  `{ tur: 'deger', deger, birim, donem, kapsam, kaynak, kanitlar }` ya da `{ tur: 'bos' }` hücresine çevirir. Oran
+  yalnızca geçerli paydalı `gecikme_payi` türetilmiş ölçüsünden, fark yalnızca aynı birim ve dönemdeki ölçülerden
+  üretilir; negatif fark reddedilir. Önceki `oran` önerisi de yalnızca aynı sunucu türetimine bağlanır.
+  Proje kimliği sözleşmeye sığmayan ölçü, yerel bileşen sorunu verir. Kısmi görünürlükteki ölçü değeri sunucu kartlarıyla aynı kuralla gösterilir ve
+  kaynak notu proje bütünü olmadığını söyler. Eksik değer boş kalır.
+- **Tek çağrıda öneri (B3).** Yazım isteminin bölüm planına bileşen izinleri ve kapasite eklenir; çıktı sınırı bileşen
+  açıkken sabit 6.000 belirteç artar. Ayrıştırıcı bileşen kipinde geçersiz bir öneriyi yalnızca o bileşenden düşürür
+  ve E2 sorun listesine `tur: 'bilesen'` kaydı (`IZIN`, `GONDERGE`, `PAYDA`, `VERI_YOK` ve yapı kodları) ekler.
+  Yerel ayıklama biçimce geçerli JSON belgelerine uygulanır. Yinelenen alan, aşırı iç içelik ve yanıt boyutu
+  için belge düzeyindeki katı sınırlar korunur. Bileşen metninde kaynak üyeliği ve bölüm izni yapısal olarak
+  doğrulanır. Metnin anlamsal doğrulanması yöneticinin incelemesine, tipli ölçü çözümü sunucuya aittir.
+  Kayıtta ham model içeriği bulunmaz. Otomatik onarım, yeniden deneme ve gizli çağrı yoktur.
+- **Stüdyo (B4).** `StudioComponents.jsx` doğrulanmış bileşenleri salt okunur gösterir (`ers-rc-*` sınıfları, PR #136
+  belirteçleri, açık/koyu tema, hareket azaltma). Tablo ve şekil numaraları `reportCompositionCaptions` ile Word'le
+  aynı sırada hesaplanır. Yapılandır kartında "Akıllı rapor bileşenleri" anahtarı ve Özelleştirilmiş kipte bölüm başına
+  biçim seçimi vardır. Bileşen sorunu E2 kartında "Bileşensiz devam et" eylemiyle kapanır; ayrı yaşam döngüsü ya da
+  onay akışı açılmadı.
+- **Word (C).** `reportDocx.js` sekiz türü onaylı kompozisyondan yazar: tablo başlık satırı yinelenir ve son satır
+  toplam gibi vurgulanmaz; grafikler yerel Word grafiğidir (sütun, yatay çubuk, çizgi); kartlar ve başlıklar sonraki
+  içerikle birlikte tutulur; tablo ve şekiller sunucu bloklarıyla tek sayaçla numaralanır. Belge özellikleri
+  `BilginKompozisyonSurumu` ve `BilginBilesenSayisi` yalnızca v3 belgede bulunur. Onay Word çizimini önceden dener;
+  çizilemeyen bileşen `STUDIO_ASSETS_UNAVAILABLE` ile onayı ve indirmeyi durdurur. Dışa aktarımda model çağrısı yoktur.
 Canlı Haiku 5.5 koşusu ve ölçümler: §23 ve `docs/kayitlar/4i-e3a-rapor-bilesenleri-2026-12-10/`.
 
 ## 14. E4 için planlanan gelişmiş Stüdyo deneyimi
@@ -741,9 +780,12 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | Kabul aracı: Claude CLI köprüsünde çağrı başına çıktı sınırı toplamı garanti etmiyor; sınıra ulaşınca CLI iç devamla birden çok API isteği yapabiliyor (ölçüldü: 1.024 sınırla 5 istek, 4.096 çıktı) | Yalnızca geliştirme kabul aracı; köprü bu çağrıyı reddeder. Canlı koşuda kayıt temelli bütçe ve iç devam görülünce durdurma kuralı uygulandı. Üretim sağlayıcısını etkilemez |
 | E3A sözleşmeleri üretime bağlı değildir | E3A kararı (§13.1). Birleşik teslimde yapılandırma, istem, kompozisyon sürümü, Stüdyo ve DOCX aynı onay ve indirme yoluna bağlanır |
 | Bileşen kimliği tür ve bölüm içerir; tür dönüştürme ve bölümler arası taşıma kimliği koruyamaz | Bilinçli; E4'te açık kullanıcı eylemi olarak ele alınacak |
-| 50 görevli canlı koşunun özgün ölçümü 20 görev başlığını taslak genelinde buldu. Model ana tespiti bölümler arasında yineledi, bir yerde kaynakta olmayan bağlantı kurdu ve bir tarihin kökenini yanlış adlandırdı (§23) | E3B/C'de model yönergesi ve insan kalite değerlendirmesiyle ele alınacak. Sunucuya mekanik Türkçe kuralı eklenmez. Yapısal izlenebilirlik ve anlamsal doğruluk ayrı ölçülür |
+| 50 görevli canlı koşunun özgün ölçümü 20 görev başlığını taslak genelinde buldu. Model ana tespiti bölümler arasında yineledi, bir yerde kaynakta olmayan bağlantı kurdu ve bir tarihin kökenini yanlış adlandırdı (§23) | E3B/C canlı koşusunda 14 başlık aynen aktarıldı (doğrudan karşılaştırılamaz); Rota ile yönetici notu tarih ayrımı korundu. Model yönergesi ve kurum içi nitelendirmede izlenmeye devam eder. Sunucuya mekanik Türkçe kuralı eklenmez |
+| E3B/C canlı koşusunda küçük model yalnızca bir bileşen önerdi ve bu tablo sunucunun proje tablosuyla aynı veriyi yineledi | Kabul edildi: sunucu yinelemeyi anlamsal kuralla ayıklamaz. Model yönergesi ve kurum içi nitelendirmede ele alınacak |
+| Bileşenler bölüm anlatısından sonra yer alır; paragraflar arasına yerleştirme, bileşen düzenleme ve tür dönüştürme yoktur | E3B/C sınırı; E4 |
+| Ölçü olarak yalnızca `gecikme_payi` türetilmiş ölçüsü ve aynı dönem/birim farkı desteklenir; negatif fark reddedilir | Bilinçli; genel hesaplama motoru kapsam dışı |
 | Standart ayrıntıda 50 görevin 5'i anlatı paketine girmez (sınır 45) | Kabul edildi: seçim engelli, geciken ve kritik görevleri korur; göstergeler bütün kapsamı yansıtır; Yapılandır kartı sınırı gösterir. Sınırlar yükseltilmedi |
-| Rota kalıcı durumu `blocked` değerini `in_progress` olarak normalleştirir; engelli görev Word ekinde "Devam ediyor" görünür | E3A dışı ürün davranışı; E3B tablo bileşeninde durumun nasıl gösterileceği kararlaştırılırken değerlendirilecek |
+| Rota kalıcı durumu `blocked` değerini `in_progress` olarak normalleştirir; engelli görev Word ekinde "Devam ediyor" görünür | E3B/C tablo bileşeni görev durumu sütunu taşımaz, yalnızca ölçü değerleri gösterir; ek tablodaki davranış değişmedi ve Rota ürün kararı olarak bekliyor |
 | 4I-B kurum içi model nitelendirmesi | Bekliyor; üretim ön koşulu |
 | Microsoft Word görsel kabulü, ekran okuyucu, gerçek SQL Server, resmî logo | Bekliyor; dış ön koşul |
 | Çok örnekli dağıtım | Desteklenmez (süreç içi depo; §18.14 tek süreç kuralı) |
@@ -782,6 +824,10 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | 2026-12-10 | Yapılandır adımında sunum kartı ve rapor planı yalnızca gerçek yapılandırmadan ve belge üreticisinin rol tablosundan türetilir; sayı ya da içerik önizlemesi yok; sekiz tür için işlevsiz denetim yok | Sahte önizleme ve etkin olmayan seçenek yasağı |
 | 2026-12-10 | 50 görevli kıyasın cetveli model koşusundan önce hazırlandı ve isteme konmaz. Canlı koşu tek istek hedefiyle yapıldı, belirteç bütçesi çağrı sonrası ölçüldü ve ikinci canlı durum koşulmadı | Belirteç tasarrufu; Standart seçimi belirlenimci ölçüldü |
 | 2026-12-11 | v2.3 ile 4I-E3B ve 4I-E3C tek işlevsel E3B/C PR'ının iç iş paketleri olarak planlandı. Ortak kabul bir kez ve uçtan uca yapılır | E3A sözleşmeleri birleştirildi. Stüdyo ve Word'ü birlikte teslim etmek, geçici onay ve uyumluluk davranışını, eksik çıktı ihtimalini ve ek inceleme turlarını önler (§4) |
+| 2026-12-11 | v2.4: E3B/C, `4i-studyo-1` içindeki isteğe bağlı `sunum.bilesenler` alanı ve `4i-kompozisyon-3` ile uygulandı; alan yoksa eski yol bayt düzeyinde aynıdır | Yeni yapılandırma sürümü gerekmedi; geriye uyum korunur (§13.2) |
+| 2026-12-11 | Geçersiz bileşen önerisi taslağı reddetmez; yalnızca o bileşen düşer ve E2 sorun kaydına eklenir. Kapanış yalnızca yöneticinin "Bileşensiz devam et" kararıyla, sürüme bağlıdır; ham geçersiz içerik saklanmaz | Yerel sorun yönetimi; E2 sözleşmesinin yeniden kullanımı, ayrı yaşam döngüsü yok |
+| 2026-12-11 | Kısmi görünürlükteki ölçüler bileşende sunucu kartlarıyla aynı kuralla gösterilir ve kaynak notu proje bütünü olmadığını belirtir | Sentetik kıyasta bütün ölçüler kısmiydi; değerleri gizlemek bileşenleri işlevsiz bırakıyordu, sıfır göstermek yanlış olurdu |
+| 2026-12-11 | Tek canlı Haiku 5.5 koşusu ve model çağrısız yeniden oynatma ile amiral kıyas kaydedildi; ikinci canlı koşu yapılmadı | Belirteç bütçesi; yerel sorun ve dışlama akışları belirlenimci yanıtlarla sınandı |
 
 ## 23. Uygulama durumu
 
@@ -790,8 +836,8 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | 4I-E1 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`) | **Tamam**: 4 yeni sınama dosyası (sözleşme, çıkarım, yaşam döngüsü, Stüdyo bütünleşmesi), tam paket, lint, derleme | **Yalnızca vekil gözlemi** (aşağıda); kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ile (aşağıda) | **Yapılmadı** |
 | 4I-E2 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #138) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; iddia kaydı işaretleme [6d596102](https://github.com/mokaradag/Takvim/commit/6d596102) koşusunda 21 sınama ve Stüdyo kartı DOM sınamaları; tam paket 8.407/8.407, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; işaretleme sonrası aynı ham yanıtların yeniden oynatılmasında 8/8 kullanılabilir taslak (5'i yönetici kararıyla); yeni model çağrısı yok; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
 | 4I-E3A — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #139) | **Tarihsel kayıt**: sözleşme 22, bütünleşme 30, sunum ve plan 11, 50 görevli kıyas 11 sınama; 48 senaryoluk E1 bayt eşitliği; 8.583/8.583 tam paket, lint, derleme (aşağıda) | **Yalnızca vekil gözlemi** (aşağıda): 2 sağlayıcı isteği (belge metinleri ve 50 görevli rapor), ikisi de ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
-| 4I-E3B — **PLANLANDI** | Tek E3B/C PR'ının B1–B4 iş paketleri | Ortak kabul bekliyor (§20) | — | — | — |
-| 4I-E3C — **PLANLANDI** | Aynı E3B/C PR'ının C iş paketi | Ortak kabul bekliyor (§20) | — | — | — |
+| 4I-E3B — **UYGULANDI** (PR açık) | **Tamam**: B1–B4, tek E3B/C PR'ında | **Tamam**: üretim sınaması 12, tam paket 8.651/8.651, lint, derleme; 48 senaryoluk E1 bayt eşitliği (aşağıda) | **Yalnızca vekil gözlemi**: 1 sağlayıcı isteği, ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Chromium (11 Aralık 11/11, 12 Aralık 13/13) | **Yapılmadı** |
+| 4I-E3C — **UYGULANDI** (PR açık) | **Tamam**: C, aynı PR'da | **Tamam**: Word XML ve numaralandırma sınamaları (aynı dosya) | Dışa aktarımda model çağrısı yok | LibreOffice ile 6 varyant ve canlı belge; Microsoft Word yapılmadı | **Yapılmadı** |
 | 4I-E4 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 
 **4I-E3A birleştirme kaydı.** [PR #139](https://github.com/mokaradag/Takvim/pull/139), 11 Aralık 2026 saat
@@ -1004,6 +1050,28 @@ sayılara dahil değildir.
 
 Gerçek ekran okuyucu, Microsoft Word, gerçek SQL Server, resmî logo ve kurum içi nitelendirme kabulleri yapılmadı.
 
+**4I-E3B/C ortak mühendislik kabulü (2026-12-11).** Ayrıntılar
+[E3B/C kabul kaydında](kayitlar/4i-e3bc-akilli-kompozisyon-2026-12-11/README.md) ve
+[canlı kullanım kaydında](kayitlar/4i-e3bc-akilli-kompozisyon-2026-12-11/canli-model-kullanimi.json) yer alır.
+
+- **Belirlenimci:** `test/ai-executive-report-component-generation.test.mjs` 12 sınama (ölçü çözümü, sekiz tür, yerel
+  sorunlar, karar yaşam döngüsü, Word eşliği, eski yol, yapılandırma kipleri). E3A sözleşme sınamalarının üretim
+  bağlantısını dışlayan iki denetimi bağlantı kapsamına göre güncellendi. Tam paket 8.651/8.651, `npm run lint` temiz,
+  `next build` başarılı, `git diff --check` temiz, `LEGACY_WRITER_DIGEST` değişmedi.
+- **11 Aralık tarayıcı koşusu.** Üretim derlemesinde `bilesen` kümesi 11/11 (1920, 1366 koyu, 1024, 768 koyu, 390, 360 koyu, 320,
+  anlatı odaklı, %125 yazı, %200 yakınlaştırma, klavye ve hareket azaltma). Stüdyo ve Word numaraları ile bileşen
+  sayısı eşit; sorunlar klavyeyle açık kararla kapatıldı.
+- **12 Aralık tekrar koşusu.** Haftalık ekip raporu ve bileşenleri kapatma senaryolarıyla `bilesen` 13/13,
+  `yapi` 19/19 geçti. Yeni Stüdyo oturumunda akıllı bileşenler açıktır. Eski istek yolunu sınayan senaryo
+  seçeneği kapatıp `sunum.bilesenler` alanı olmadan `4i-kompozisyon-1` üretildiğini doğrular.
+- **Word:** amiral canlı rapor (9 sayfa), görsel ağırlıklı (5), beyaz kapak uzun başlık (4), anlatı odaklı (2),
+  özelleştirilmiş karma (4) ve seyrek kanıt (3); LibreOffice ile çizildi ve her sayfa incelendi. İnceleme sırasında
+  bulunan bileşen tablosu son satır vurgusu düzeltildi ve yeniden çizimle doğrulandı.
+- **Amiral kıyas:** taban Kapsamlı 50/50, Standart 45/50. Tek canlı Haiku 5.5 (`low`) koşusu: 158,9 sn, 33.022 girdi
+  (2 önbelleksiz, 33.020 önbellek yazma), 40.280 çıktı (30.151 düşünme), geçerli taslak, işaretli iddia 0, 12/12
+  kritik olgu, gövde 4 sayfa, 1 bileşen. Yeniden oynatma aynı özetleri verdi. Uygulayıcının tek okumasıyla editoryal
+  ölçütler 4/5; akıllı kompozisyon 3/5 (az bileşen ve yinelenen tablo). Bu puanlar bağımsız insan puanı değildir.
+
 ## 24. Oturum devri
 
 **Taban.** İşlevsel çalışma, 4I-E1, E2 ve E3A'yı içeren güncel `main` dalından başlar. E3A birleştirme kaydı §23'tedir.
@@ -1059,7 +1127,18 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
   `test/fixtures/weekly-team-report/belge-metinleri.json` fikstürünü günceller. Tarayıcı kabulü, kabul betiğinin `sunum`
   kümesi ve `raporSunumPlani` senaryosuyla yapılır.
 
-**Sonraki işlevsel teslim 4I-E3B/C.** §6'daki B1–B4 ve C iş paketleri aynı PR içinde tamamlanır.
+**4I-E3B/C'de eklenenler (kısa):**
+
+- Etki alanı: `reportComponentComposition.js` (yeni); `reportStudioConfig.js` (`sunum.bilesenler`),
+  `reportWriterPrompt.js`, `reportDraft.js` (bileşen kipi ve sorun kayıtları).
+- Hizmet: `reportWriter.js`, `reportStudioService.js` (v3 kompozisyon, bileşen sorunları, onay öncesi Word denemesi),
+  `reportDocx.js` (sekiz tür, yerel grafikler, dinamik numaralar).
+- Arayüz: `StudioComponents.jsx` (yeni), `StudioConfigure.jsx`, `StudioWorkspace.jsx`, `StudioReview.jsx`,
+  `StudioVisuals.jsx`, `ExecutiveReportStudio.jsx`, `studioModel.js`, `executive-report.css` (E3B/C bloğu).
+- Sınamalar: `test/ai-executive-report-component-generation.test.mjs`, yardımcı `test/helpers/reportComponentScenario.mjs`.
+- Betikler: kıyas betiğinde `--bilesenler acik`; kabul betiğinde `bilesen` kümesi ve `raporBilesenleri` senaryosu.
+
+**Aşağıdaki numaralı liste v2.3'te E3B/C için verilen devir talimatıdır; tarihsel olarak korunur.**
 
 1. Eski yol için `4i-studyo-1`, v1/v2, onay özetleri ve 48 senaryoluk yazar bayt eşitliği korunur. Mevcut
    yapısız taslak yolu v1 kalır. Yeni yapılandırma sürümü ancak isteğe bağlı geriye uyumlu alan yetersizse
@@ -1080,7 +1159,8 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
    Belirlenimci tabanı ve uyumlu kayıt varsa çevrimdışı yeniden oynatımı kullan. İşlevsel aşamadaki sınırlı canlı
    koşu için süre, belirteç ve çağrı bütçesini önceden belirle. Yeni koşuyu E3A kaydından ayrı raporla.
 
-E4, gelişmiş üretim sonrası bileşen düzenleme ve endüstriyel kabulü kapsar. Kalıcı rapor saklama, zamanlama ve
+**Sonraki işlevsel teslim 4I-E4.** E3B/C PR'ı birleştirildikten sonra başlar. E4, gelişmiş üretim sonrası bileşen
+düzenleme, paragraflar arası yerleştirme ve endüstriyel kabulü kapsar. Kalıcı rapor saklama, zamanlama ve
 otomatik teslim 4J kapsamındadır.
 
 **Bekleyen dış ön koşullar:** 4I-B kurum içi model nitelendirmesi; Microsoft Word görsel kabulü; ekran okuyucu

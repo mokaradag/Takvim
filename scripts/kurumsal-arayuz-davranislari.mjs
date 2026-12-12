@@ -1833,11 +1833,11 @@ export async function darRaporStudyosuYapilandirmasi(page, { url }) {
  * onay ve Word belgesi. Yazar belirlenimci sahte ağ geçididir; kanıt kurucusu, plan, sözleşme doğrulaması, kompozisyon
  * ve belge üreticisi gerçektir. Kaynak uçları istenirse gerçek çıkarıcıyla yanıtlanır.
  */
-async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agGecidi = null, ilkKorumaYanitsiz = false, kurumsalBasliklar, eksizSablon = false } = {}) {
+async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agGecidi = null, ilkKorumaYanitsiz = false, kurumsalBasliklar, eksizSablon = false, studyoAyarlari } = {}) {
   const { withStudioStack } = await import('../test/helpers/executiveStudioHarness.mjs');
   const studyo = await import('../src/server/ai/report/reportStudioService.js');
   const { studioDocumentResponse, studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
-  return withStudioStack(agGecidi ? { gateway: agGecidi } : {}, async ({ deps: temel }) => {
+  return withStudioStack({ ...studyoAyarlari, ...(agGecidi ? { gateway: agGecidi } : {}) }, async ({ deps: temel }) => {
     const deps = kaynaklar ? { ...temel, sourcesFlag: () => true } : temel;
     const kaynakUclari = kaynaklar ? await ekKaynakUclari(deps) : null;
     let korumaYanitiKesildi = false;
@@ -2699,15 +2699,14 @@ export async function raporYapisiOncekiTaslak(page, { url, cikti, senaryo }) {
         page.waitForRequest((request) => request.method() === 'GET' && eski.test(request.url())),
         page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click()
       ]);
-      await anahtar.click();
-      await panel.getByRole('radio', { name: 'Rapora dahil etme' }).check();
-      assert.equal(await uygula.isEnabled(), true);
+      assert.equal(await anahtar.isDisabled(), true);
     } finally {
       okuma.resolve();
     }
 
     const vazgec = page.getByRole('button', { name: 'Kayıtlı kararlar olmadan yeni rapor' });
     await vazgec.waitFor();
+    assert.equal(await anahtar.isDisabled(), true, 'Kaynak kararları doğrulanmadan bölüm kapatılamaz.');
     await panel.waitFor({ state: 'detached' });
     assert.equal(await anahtar.getAttribute('aria-checked'), 'true');
     assert.equal(await pdf.inputValue(), 'ata');
@@ -2720,6 +2719,16 @@ export async function raporYapisiOncekiTaslak(page, { url, cikti, senaryo }) {
     await pdf.waitFor();
     assert.equal(await word.inputValue(), 'otomatik', 'Vazgeçilen dışlama yeniden yüklenmemeli.');
     assert.equal(await pdf.inputValue(), 'otomatik', 'Vazgeçilen bölüm ataması yeniden yüklenmemeli.');
+    await pdf.selectOption('ata');
+    await kart.getByRole('group', { name: /chromium\.pdf.* için bölümler/u })
+      .getByRole('button', { name: 'Riskler, Engeller ve Bağımlılıklar' }).click();
+    await anahtar.click();
+    await panel.getByRole('radio', { name: 'Rapora dahil etme' }).check();
+    assert.equal(await uygula.isEnabled(), true);
+    await uygula.click();
+    await panel.waitFor({ state: 'detached' });
+    assert.equal(await anahtar.getAttribute('aria-checked'), 'false');
+    assert.equal(await pdf.inputValue(), 'haric');
     await kartGoruntusu(page, cikti, `${senaryo.ad}-yenilenen-kararlar`);
   }, { kaynaklar: true });
 }
@@ -2813,6 +2822,9 @@ export async function raporYapisiGeriyeUyum(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
     const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
     await ozet.filter({ hasText: 'Mevcut kurumsal yapı' }).waitFor();
+    const anahtar = sunumKarti(page).getByRole('switch', { name: 'Akıllı rapor bileşenleri' });
+    await anahtar.click();
+    assert.equal(await anahtar.getAttribute('aria-checked'), 'false');
     const basliklar = await olusturVeBekle(page, '4i-kompozisyon-1');
     assert.ok(basliklar.some((metin) => metin.includes('Proje Faaliyetleri ve İlerleme')), `Bugünkü başlık korunmalı: ${basliklar.join(' | ')}`);
     await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar);
@@ -3301,4 +3313,199 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
       });
     }
   }, { kaynaklar: Boolean(ayar.kaynak), kurumsalBasliklar: ayar.stilYok ? null : undefined, eksizSablon: ayar.eksizSablon });
+}
+
+
+// ── 4I-E3B/C akıllı rapor bileşenleri: gerçek Stüdyo hizmetiyle uçtan uca ───────────────────────────────────
+
+/** Stüdyo ve Word başlıklarından "Tablo n" / "Şekil n" numaraları (kompozisyon sırasıyla). */
+function baslikNumaralari(metinler) {
+  const sonuc = { Tablo: [], Şekil: [] };
+  for (const metin of metinler) {
+    const eslesme = /^(Tablo|Şekil) (\d+)[:.]/u.exec(metin.trim());
+    if (eslesme) sonuc[eslesme[1]].push(Number(eslesme[2]));
+  }
+  return sonuc;
+}
+
+/**
+ * Akıllı bileşen akışı: Yapılandır'da öneri açık başlar; tek üretim `4i-kompozisyon-3` taslağı verir; bileşenler
+ * anlatıdan sonra, sunucu bloklarından önce görünür; tablo ve şekil numaraları kesintisizdir; geçersiz öneriler bileşen
+ * kaydı olarak listelenir ve klavyeyle "Bileşensiz devam et" kararı verilir; onaydan sonra indirilen Word belgesi aynı
+ * numaraları ve bileşen sayısını taşır.
+ */
+export async function raporBilesenleri(page, { url, cikti, senaryo }) {
+  const ayar = senaryo.bilesenAyari ?? {};
+  const giris = { klavye: Boolean(ayar.klavye), dokunmatik: Boolean(senaryo.dokunmatik) };
+  const { componentGateway, evidenceOf } = await import('../test/helpers/reportComponentScenario.mjs');
+  const dortSeri = senaryo.gorunum[0] <= 360;
+  const agGecidi = componentGateway({ faulty: ayar.sorunlu !== false, fourSeries: dortSeri });
+  const haftalik = ayar.haftalik ? await import('../test/helpers/weeklyTeamReportScenario.mjs') : null;
+  const studyoAyarlari = haftalik && { sicil: haftalik.WEEKLY_TEAM_LEADER, seed: haftalik.weeklyTeamReportSeed(), now: haftalik.WEEKLY_TEAM_NOW };
+  await raporStudyosuTamAkis(page, url, async () => {
+    const sunum = sunumKarti(page);
+    await sunum.waitFor();
+    const anahtar = sunum.getByRole('switch', { name: 'Akıllı rapor bileşenleri' });
+    assert.equal(await anahtar.getAttribute('aria-checked'), 'true', 'Yeni raporda akıllı bileşen önerisi açık başlamalı.');
+    if (ayar.eski) {
+      await anahtar.click();
+      const basliklar = await olusturVeBekle(page, '4i-kompozisyon-1');
+      assert.equal(await page.locator('[data-ers-bilesen]').count(), 0, 'Eski yol serbest bileşen göstermemeli.');
+      const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar, { kanitGorseli: true });
+      const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
+      const ozellikler = readZipEntries(readFileSync(hedef)).get('docProps/custom.xml').toString('utf8');
+      assert.doesNotMatch(ozellikler, /BilginKompozisyonSurumu|BilginBilesenSayisi/u);
+      return;
+    }
+    if (ayar.gorsel && ayar.gorsel !== 'temel') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI[ayar.gorsel], giris);
+    if (haftalik) {
+      await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), 'Kapsamlı', giris);
+      await kipSec(page, 'Özelleştirilmiş');
+      const tablo = sunum.getByRole('button', { name: /Faaliyet.*: Tablo$/iu });
+      const faaliyet = sunum.locator('.ers-smart-section').filter({ has: page.getByRole('button', { name: /Faaliyet.*: Tablo$/iu }) });
+      await tablo.click();
+      await tablo.click();
+      await faaliyet.getByText('Bütün uygun biçimler', { exact: true }).waitFor();
+      const altBaslik = sunum.getByRole('button', { name: /Faaliyet.*: Alt başlık$/iu });
+      const diger = faaliyet.locator('.ers-smart-chip').filter({ hasNotText: 'Alt başlık' });
+      for (const secim of await diger.all()) await secim.click();
+      assert.equal(await altBaslik.isDisabled(), true);
+      assert.equal(await altBaslik.getAttribute('aria-pressed'), 'false');
+      for (const secim of await diger.all()) await secim.click();
+      assert.equal(await altBaslik.getAttribute('aria-pressed'), 'true');
+      await altBaslik.click();
+      const gorseller = sunum.getByRole('radiogroup', { name: 'Görsel sunum' });
+      page.once('dialog', (dialog) => dialog.dismiss());
+      await gorseller.getByText('Anlatı odaklı', { exact: true }).click();
+      assert.equal(await tablo.getAttribute('aria-pressed'), 'true', 'İptal tablo tercihini korumalı.');
+      page.once('dialog', (dialog) => dialog.accept());
+      await radyoSec(page, gorseller, 'Anlatı odaklı', giris);
+      await radyoSec(page, gorseller, SUNUM_ETIKETLERI[ayar.gorsel], giris);
+      assert.equal(await tablo.getAttribute('aria-pressed'), 'false', 'Onay, tablo tercihini daraltmalı.');
+    }
+    if (ayar.kapak === 'acik') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }), 'Beyaz kapak', giris);
+    if (ayar.kapakBasligi) await sunum.getByRole('textbox', { name: 'Kapak başlığı' }).fill(ayar.kapakBasligi);
+    await bolgeGoruntusu(page, sunum, cikti, `${senaryo.ad}-sunum`);
+    const basliklar = await olusturVeBekle(page, '4i-kompozisyon-3');
+    if (haftalik) {
+      const kanit = evidenceOf(agGecidi.calls[0].messages);
+      assert.equal(kanit.kanitlar.filter(({ tur }) => tur === 'gorev').length, 50, 'Haftalık ekibin 50 görevi pakette olmalı.');
+    }
+    const kagit = page.locator('.ers-paper');
+    await kagit.locator('.ers-rc-group').first().waitFor();
+    assert.equal(await calismaAlaniTasmasi(page), 0, `${senaryo.ad}: çalışma alanı yatay kaymamalı.`);
+    const tasanlar = await kagit.evaluate((alan) => {
+      const sinir = alan.getBoundingClientRect();
+      return [...alan.querySelectorAll('.ers-rc, .ers-callout, .ers-rc-subheading')]
+        .filter((el) => el.getBoundingClientRect().right > sinir.right + 1).map((el) => el.dataset.ersBilesen ?? el.className);
+    });
+    assert.deepEqual(tasanlar, [], `${senaryo.ad}: bileşenler belge sınırını aşmamalı.`);
+    const metinTasmasi = await kagit.locator('.ers-rc-caption, .ers-rc-note').evaluateAll((items) =>
+      items.filter((el) => {
+        const tasiyor = () => el.scrollWidth > el.clientWidth + 1;
+        if (tasiyor()) return true;
+        if (window.innerWidth > 320) return false;
+        const kod = document.createTextNode(' PROJE_KOORDİNASYON_RAPORU_UYGULAMA_ÇALIŞMALARI_2026_V3');
+        el.append(kod);
+        const sonuc = tasiyor();
+        kod.remove();
+        return sonuc;
+      }).map((el) => el.className));
+    assert.deepEqual(metinTasmasi, [], 'Bileşen başlıkları ve kaynak notları kesilmemeli.');
+    const studyoBasliklari = baslikNumaralari(await kagit.locator('.ers-rc-caption, .ers-protected .ers-caption').allTextContents());
+    for (const [etiket, numaralar] of Object.entries(studyoBasliklari)) {
+      assert.deepEqual(numaralar, numaralar.map((_, sira) => sira + 1), `${senaryo.ad}: ${etiket} numaraları kesintisiz olmalı.`);
+    }
+    if (ayar.gorsel !== 'duzyazi_agirlikli') assert.ok(studyoBasliklari.Şekil.length >= 2, 'Bileşen grafikleri numaralanmalı.');
+    // Erişilebilirlik: veri bileşenleri ad taşır; grafik metin açıklamasıyla okunur.
+    const grafikler = kagit.locator('.ers-rc-chart');
+    if (ayar.gorsel !== 'duzyazi_agirlikli') assert.ok(await grafikler.count(), 'Bileşen grafiği görünmeli.');
+    assert.ok(await grafikler.evaluateAll((items) => items.every((el) => el.getAttribute('role') === 'img'
+      && /^Şekil \d+\. /u.test(el.getAttribute('aria-label') ?? ''))));
+    if (dortSeri) {
+      const kaydirma = kagit.locator('.ers-column-scroll');
+      await kaydirma.scrollIntoViewIfNeeded();
+      assert.equal(await kaydirma.getAttribute('role'), 'region');
+      await tabIleOdaklan(page, kaydirma);
+      for (let i = 0; i < 16; i++) await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => {
+        const alan = document.querySelector('.ers-paper .ers-column-scroll');
+        return alan.scrollLeft > 0 && alan.scrollLeft + alan.clientWidth >= alan.scrollWidth - 1;
+      }, null, { timeout: 3000 });
+      for (const secici of ['.ers-rc-hbars .ers-chart-bar', '.ers-vchart-bar']) {
+        const cubuklar = kagit.locator(secici);
+        assert.equal(await cubuklar.count(), 4);
+        for (const cubuk of await cubuklar.all()) await karsitligiDogrula(cubuk, 'Seri zeminden ayrılmalı', 3);
+      }
+      await page.emulateMedia({ forcedColors: 'active' });
+      try {
+        for (const secici of ['.ers-rc-hbars', '.ers-vchart:not(.is-line)']) {
+          const grafik = kagit.locator('.ers-rc-body').filter({ has: page.locator(secici) });
+          const dolu = grafik.locator('.is-positive');
+          assert.ok(await dolu.count() > 0);
+          assert.ok(await dolu.evaluateAll((items) => items.every((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0)));
+          const satirlar = grafik.locator('.ers-bar-values li:visible');
+          assert.equal(await satirlar.count(), 4);
+          const aciklama = await grafik.locator('[role="img"]').getAttribute('aria-label');
+          for (const satir of await satirlar.all()) {
+            const ad = await satir.locator('strong').textContent();
+            const deger = await satir.locator('span').textContent();
+            assert.ok(aciklama.includes(ad + ' — ' + deger.replace(': ', ' ')));
+          }
+        }
+      } finally { await page.emulateMedia({ forcedColors: 'none' }); }
+    }
+    const studyoBilesenSayisi = await kagit.locator('[data-ers-bilesen]').count();
+    if (ayar.gorsel === 'duzyazi_agirlikli') assert.equal(await kagit.locator('.ers-rc.is-data, .ers-rc.is-tablo').count(), 0, 'Anlatı odaklı sunumda veri bileşeni olmamalı.');
+    if (cikti) {
+      await page.screenshot({ path: `${cikti}/${senaryo.ad}-calisma.png` });
+      const veri = kagit.locator('.ers-rc.is-data').first();
+      if (await veri.count()) {
+        await veri.scrollIntoViewIfNeeded();
+        await veri.screenshot({ path: `${cikti}/${senaryo.ad}-veri-bileseni.png` });
+      }
+      const grafik = kagit.locator('.ers-rc.is-grafik').first();
+      if (await grafik.count()) {
+        await grafik.scrollIntoViewIfNeeded();
+        await grafik.screenshot({ path: `${cikti}/${senaryo.ad}-grafik.png` });
+      }
+      // Bütün bileşenlerin tek tek görüntüsü (görsel inceleme için; tablo, yatay çubuk, çizgi, listeler, vurgu).
+      if (ayar.tumBilesenler) {
+        const hepsi = kagit.locator('[data-ers-bilesen]');
+        for (let sira = 0, adet = await hepsi.count(); sira < adet; sira++) {
+          const oge = hepsi.nth(sira);
+          await oge.scrollIntoViewIfNeeded();
+          await oge.screenshot({ path: `${cikti}/${senaryo.ad}-bilesen-${String(sira + 1).padStart(2, '0')}.png` });
+        }
+      }
+    }
+    // Yerel sorunlar: her geçersiz öneri bir bileşen kaydıdır; karar klavyeyle verilir, odak belgede kalır.
+    const kayitlar = kagit.locator('.ers-claim-issue.is-component');
+    const toplam = await kayitlar.count();
+    assert.ok(toplam > 0, 'Geçersiz öneriler bileşen kaydı olarak listelenmeli.');
+    assert.equal(await kagit.locator('.ers-claim-issue.is-component').getByRole('button', { name: /^Metinde göster/u }).count(), 0, 'Bileşen kaydında metinde göster yok.');
+    const ilk = kayitlar.first();
+    await ilk.scrollIntoViewIfNeeded();
+    if (cikti) await ilk.locator('xpath=ancestor::*[contains(@class,"ers-claim-issues")]').screenshot({ path: `${cikti}/${senaryo.ad}-bilesen-kaydi.png` });
+    for (let kalan = toplam; kalan > 0; kalan -= 1) {
+      const dugme = kagit.getByRole('button', { name: /^Bileşensiz devam et — İşaret /u }).first();
+      await dugme.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((beklenen) => document.querySelectorAll('.ers-paper .ers-claim-issue.is-component.is-acik').length === beklenen, kalan - 1, { timeout: 15000 });
+    }
+    await kagit.locator('.ers-claim-issue.is-component .ers-claim-issue-state').filter({ hasText: 'Rapor dışında bırakılması onaylandı' }).first().waitFor();
+    const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar, { kanitGorseli: ayar.gorsel !== 'duzyazi_agirlikli', kapak: ayar.kapak, kapakBasligi: ayar.kapakBasligi });
+    const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
+    const { readDocxStringProperties } = await import('../test/helpers/docxXml.mjs');
+    const paket = readZipEntries(readFileSync(hedef));
+    const xml = paket.get('word/document.xml').toString('utf8');
+    const wordBasliklari = [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/gu)].map((p) => p[0])
+      .filter((p) => p.includes('<w:pStyle w:val="Caption"/>'))
+      .map((p) => [...p.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/gu)].map((parca) => parca[1]).join(''));
+    assert.deepEqual(baslikNumaralari(wordBasliklari), studyoBasliklari, `${senaryo.ad}: Word ve Stüdyo tablo/şekil numaraları aynı olmalı.`);
+    const ozellikler = readDocxStringProperties(paket.get('docProps/custom.xml').toString('utf8'));
+    assert.equal(ozellikler.get('BilginKompozisyonSurumu'), '4i-kompozisyon-3');
+    assert.equal(Number(ozellikler.get('BilginBilesenSayisi')), studyoBilesenSayisi, 'Word bileşen sayısı Stüdyo ile aynı olmalı.');
+    for (const iz of ['GİZLİ-', 'Bileşensiz devam et', 'rapora eklenmedi', 'Karar bekliyor']) assert.equal(xml.includes(iz), false, `Word belgesi iz taşımamalı: ${iz}`);
+  }, { agGecidi: ayar.eski ? null : agGecidi, studyoAyarlari });
 }

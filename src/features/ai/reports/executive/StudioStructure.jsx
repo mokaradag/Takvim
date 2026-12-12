@@ -1,6 +1,7 @@
 'use client';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
+import { sectionPresentationConflicts } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import {
   normalizeReportSectionHeading,
@@ -89,6 +90,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   const target = structureErrorTarget(error?.path, config);
   const { sourceItems = [], staleIds = [] } = availability;
   const assignments = structureSectionAssignments(config, availability);
+  const preferences = config.sunum?.bilesenler?.bolumler ?? [];
   const conflicts = pending ? structureSectionConflicts(config, pending.kimlik) : null;
   const conflictKey = conflicts ? JSON.stringify([[...conflicts.yalniz].sort(), [...conflicts.paylasimli].sort()]) : null;
   const names = new Map(sourceItems.map((item) => [item.kimlik, sourceLabel(item)]));
@@ -144,7 +146,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
 
   const requestRemove = (row) => {
     const conflicts = structureSectionConflicts(config, row.kimlik);
-    if (conflicts.yalniz.length || conflicts.paylasimli.length) {
+    if (conflicts.yalniz.length || conflicts.paylasimli.length || sectionPresentationConflicts(preferences, { bolum: row.kimlik }).length) {
       focusRef.current = `${row.kimlik}:karar`;
       setPending({ action: 'remove', kimlik: row.kimlik, draftId: configurationDraftId });
     } else {
@@ -159,7 +161,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
       return;
     }
     const conflicts = structureSectionConflicts(config, row.kimlik);
-    if (conflicts.yalniz.length || conflicts.paylasimli.length) {
+    if (conflicts.yalniz.length || conflicts.paylasimli.length || sectionPresentationConflicts(preferences, { bolum: row.kimlik }).length) {
       focusRef.current = `${row.kimlik}:karar`;
       setPending({ action: 'close', kimlik: row.kimlik, draftId: configurationDraftId });
     } else {
@@ -176,7 +178,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
   };
   const setMode = (kip) => {
     if (kip === raw.kip) return;
-    if (kip === 'akilli' && modeChangeLoses(config)) {
+    if (kip === 'akilli' && (modeChangeLoses(config) || preferences.length)) {
       focusRef.current = 'kip:vazgec';
       setConfirmSmart(true);
       return;
@@ -248,7 +250,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
       <small className="ers-hint">{loadingDraft && editable ? 'Akıllı oluşturma, kayıtlı yerleşim kararları okunduktan sonra seçilebilir.' : MODE_HINTS[raw.kip] ?? MODE_HINTS.akilli}</small>
       {confirmSmart && <dialog ref={confirmationRef} className="ers-structure-confirm" role="alertdialog" aria-modal="true"
         aria-labelledby={`${id}-onay`} onCancel={(event) => { event.preventDefault(); cancelSmart(); }}>
-        <p id={`${id}-onay`}><Icons.Alert size={14} aria-hidden="true" /> Akıllı rapor oluşturmaya dönülürse özel bölümler, başlık ve sıra değişiklikleri ile bölüme atamalar kaldırılır. Rapor dışı bırakılan kaynaklar korunur.</p>
+        <p id={`${id}-onay`}><Icons.Alert size={14} aria-hidden="true" /> Akıllı rapor oluşturmaya dönülürse özel bölümler, başlık ve sıra değişiklikleri ile bölüme atamalar kaldırılır. Rapor dışı bırakılan kaynaklar korunur.{preferences.length > 0 && ' Bölüm biçim tercihleri de kaldırılır.'}</p>
         <div className="ers-structure-confirm-actions">
           <button type="button" className="btn sm primary" onClick={applySmart}>Akıllı oluşturmaya geç</button>
           <button type="button" className="btn sm" data-ers-focus="kip:vazgec" onClick={cancelSmart}>Vazgeç</button>
@@ -280,6 +282,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
           onToggle={(open) => requestToggle(row, open)}
           resolution={pending?.kimlik === row.kimlik ? <ResolutionPanel key={conflictKey} action={pending.action} row={row}
             sources={conflicts.yalniz.map(sourceName)} shared={conflicts.paylasimli.length}
+            removesPreference={sectionPresentationConflicts(preferences, { bolum: row.kimlik }).length > 0}
             targets={openRows.filter((item) => item.kimlik !== row.kimlik)} configurationDraftId={configurationDraftId}
             onFocus={() => { focusedResolution.current = conflictKey; }}
             onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedResolution.current = null; }}
@@ -389,17 +392,17 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
         <button type="button" className="ers-icon-btn is-down" data-ers-focus={`${row.kimlik}:asagi`} disabled={loadingDraft || !row.asagi}
           aria-label={`${label} bölümünü aşağı taşı`} title="Aşağı taşı" onKeyDown={preventRepeatedMove} onClick={() => onMove(1)}><Icons.ArrowUp size={14} aria-hidden="true" /></button>
       </>}
-      {row.istegeBagli && <button type="button" role="switch" aria-checked={!row.kapali} data-ers-focus={`${row.kimlik}:dahil`}
+      {row.istegeBagli && <button type="button" role="switch" aria-checked={!row.kapali} disabled={loadingDraft && !row.kapali} data-ers-focus={`${row.kimlik}:dahil`}
         className={`ers-chip${row.kapali ? '' : ' is-active'}`} aria-label={`${label} bölümü raporda`} onClick={() => onToggle(row.kapali)}>
         {row.kapali ? 'Kapalı' : 'Raporda'}
       </button>}
-      {row.ozel && <button type="button" className="ers-icon-btn is-danger" data-ers-focus={`${row.kimlik}:kaldir`}
+      {row.ozel && <button type="button" className="ers-icon-btn is-danger" disabled={loadingDraft} data-ers-focus={`${row.kimlik}:kaldir`}
         aria-label={`${label} bölümünü kaldır`} title="Bölümü kaldır" onClick={onRemove}><Icons.Close size={14} aria-hidden="true" /></button>}
     </div>
   </li>;
 }
 
-function ResolutionPanel({ action, row, sources, shared, targets, onApply, onCancel, onFocus, onBlur, configurationDraftId }) {
+function ResolutionPanel({ action, row, sources, shared, removesPreference, targets, onApply, onCancel, onFocus, onBlur, configurationDraftId }) {
   const id = useId();
   const [choice, setChoice] = useState(null);
   const [targetKey, setTargetKey] = useState('');
@@ -410,7 +413,8 @@ function ResolutionPanel({ action, row, sources, shared, targets, onApply, onCan
   return <div className="ers-structure-resolve" role="group" aria-labelledby={`${id}-baslik`} onFocus={onFocus} onBlur={onBlur} onKeyDown={(event) => {
     if (event.key === 'Escape') { event.stopPropagation(); onCancel(); }
   }}>
-    <p id={`${id}-baslik`}><Icons.Alert size={14} aria-hidden="true" /> “{label}” bölümünün kaynak atamaları değişecek.
+    <p id={`${id}-baslik`}><Icons.Alert size={14} aria-hidden="true" /> “{label}” bölümünün {sources.length || shared ? 'kaynak atamaları değişecek.' : 'biçim tercihi kaldırılacak.'}
+      {removesPreference && (sources.length > 0 || shared > 0) && ' Bölümün biçim tercihi de kaldırılacak.'}
       {sources.length > 0 && ` Yalnızca bu bölüme atanmış kaynaklar: ${sources.join(', ')}. Nasıl kullanılacaklarını seçin.`}
       {shared > 0 && ` ${shared} kaynağın bu bölümdeki ataması kaldırılır; diğer bölümlerdeki atamaları korunur.`}</p>
     {sources.length > 0 && <div className="ers-structure-resolve-options" role="radiogroup" aria-labelledby={`${id}-baslik`}>

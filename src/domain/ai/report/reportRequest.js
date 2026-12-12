@@ -233,6 +233,11 @@ export function normalizeReportNow(value = new Date()) {
   return date;
 }
 
+export function roundPercent(numerator, denominator) {
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) return null;
+  return Math.round((numerator / denominator) * 1000) / 10;
+}
+
 /** Veri anı ISO zaman damgasının Europe/Istanbul takvim gününü (YYYY-AA-GG) döndürür; geçersizse null. */
 export function snapshotBusinessDay(value) {
   const nanos = parseIsoTimestampNanos(value);

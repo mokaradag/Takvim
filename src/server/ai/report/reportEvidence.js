@@ -1,6 +1,8 @@
 import 'server-only';
+import { hasRenderableReportText, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
 import {
   formatIstanbulTimestamp,
+  roundPercent,
   isReportTaskRiskFloor,
   matchesReportTaskSelection,
   normalizeReportNow,
@@ -95,11 +97,6 @@ function compareAscii(left, right) {
   return a < b ? -1 : (a > b ? 1 : 0);
 }
 
-function roundPercent(numerator, denominator) {
-  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) return null;
-  return Math.round((numerator / denominator) * 1000) / 10;
-}
-
 /** UTF-16 kod birimi sınırını aşmadan ve vekil çifti (surrogate pair) bölmeden metni kırpar. */
 function sliceWithinUtf16Limit(text, maxUnits) {
   let out = '';
@@ -117,6 +114,11 @@ function sliceWithinUtf16Limit(text, maxUnits) {
  * paket içi kararlı sonekle (`#1`, `#2`) ayrıştırılmış tekil etiketler üretir.
  */
 function buildModelSafeProjectLabels(projectIds, projects) {
+  const projectLabel = (value) => {
+    const visible = sanitizeRichTextInput(value).replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+    const label = clampModelSafeLabel(visible.normalize('NFC'));
+    return hasRenderableReportText(label) ? label : '';
+  };
   const uniqueIds = [...new Set(projectIds.filter((id) => typeof id === 'string' && id.length > 0))].sort(compareAscii);
   const rawById = new Map();
   const groups = new Map();
@@ -124,11 +126,7 @@ function buildModelSafeProjectLabels(projectIds, projects) {
     const project = projects.get(id);
     // Boşluktan oluşan kod proje adını gölgelememelidir; kanonik eşdeğer Unicode yazımlar (NFC/NFD)
     // gruplama ve çakışma denetiminden önce NFC biçimine indirgenir, UTF-16 sınırları korunur.
-    const rawCode = typeof project?.code === 'string' ? project.code.normalize('NFC') : project?.code;
-    const rawName = typeof project?.name === 'string' ? project.name.normalize('NFC') : project?.name;
-    const normalizedCode = clampModelSafeLabel(rawCode, REPORT_REQUEST_LIMITS.maxIdentifierLength);
-    const normalizedName = clampModelSafeLabel(rawName, REPORT_REQUEST_LIMITS.maxIdentifierLength);
-    const base = sliceWithinUtf16Limit((normalizedCode || normalizedName || 'PRJ-ADSIZ').normalize('NFC'), REPORT_REQUEST_LIMITS.maxIdentifierLength) || 'PRJ-ADSIZ';
+    const base = sliceWithinUtf16Limit(projectLabel(project?.code) || projectLabel(project?.name) || 'PRJ-ADSIZ', REPORT_REQUEST_LIMITS.maxIdentifierLength);
     rawById.set(id, base);
     const key = base.toLocaleLowerCase('tr-TR');
     if (!groups.has(key)) groups.set(key, []);

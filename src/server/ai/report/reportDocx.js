@@ -1,6 +1,8 @@
 import 'server-only';
+import { isDeepStrictEqual } from 'node:util';
 import { posix as posixPath } from 'node:path';
 import { SaxesParser } from 'saxes';
+import { composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, periodCompletions, sameScope, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS, reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs } from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
   parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
@@ -48,7 +50,8 @@ export const REPORT_DOCX_ERROR_CODES = Object.freeze({
   EVIDENCE: 'REPORT_DOCX_EVIDENCE_INVALID',
   DRAFT: 'REPORT_DOCX_DRAFT_MISMATCH',
   TEXT: 'REPORT_DOCX_TEXT_INVALID',
-  TOO_LARGE: 'REPORT_DOCX_TOO_LARGE'
+  TOO_LARGE: 'REPORT_DOCX_TOO_LARGE',
+  COMPONENT: 'REPORT_DOCX_COMPONENT_INVALID'
 });
 
 /** Belge üretim hatası: kararlı kod ve sabit neden taşır; anlatı, kanıt ya da dosya yolu yansıtmaz. */
@@ -114,7 +117,6 @@ const CARD_LABELS = Object.freeze({
 const CARD_COLOURS = Object.freeze({
   tamamlanan: 'ana_lacivert', acik: 'camgobegi', geciken: 'vurgu_turuncu', yaklasan_7_gun: 'ana_lacivert'
 });
-const SCOPE_FIELDS = ['sorumlu', 'ekip', 'birim', 'mudurluk', 'direktorluk', 'genel_mudurluk'];
 const XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/u;
 const XML_ILLEGAL_CHARS = new RegExp(XML_ILLEGAL, 'gu');
 const PREPARATION_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/u;
@@ -274,7 +276,7 @@ function reportScope(pkg, names, completions, personScopeOrdinal) {
   if (tur === 'proje') {
     const name = names.get(kimlikler[0]);
     const codeSuffix = ` (${codes[0]})`;
-    const label = `${name === codes[0] || name.includes(codeSuffix) ? name : name + codeSuffix} Projesi`;
+    const label = `${name.replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFC') === codes[0] || name.includes(codeSuffix) ? name : name + codeSuffix} Projesi`;
     return { label: label.length <= 200 ? label : `${codes[0]} Projesi` };
   }
   if (tur === 'projeler') {
@@ -302,52 +304,6 @@ function snapshotMeasure(pkg, name) {
   const items = pkg.kanitlar.filter((item) => item?.tur === 'olcu' && item.olcu === name
     && parseIsoTimestampNanos(item.veri_ani) === cutoff);
   return items.length === 1 && isCount(items[0].deger) ? items[0] : null;
-}
-
-function sameCodes(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b)) return a == null && b == null;
-  const codes = new Set(a);
-  return a.length === b.length && codes.size === a.length && new Set(b).size === b.length && b.every((code) => codes.has(code));
-}
-
-function sameScope(a, b) {
-  return sameCodes(a.kapsam, b.kapsam) && SCOPE_FIELDS.every((field) => a[field] === b[field]);
-}
-
-/** Dönem toplamı ve proje kırılımı, ölçü sırasından bağımsız olarak kapsam niteleyicilerinden ayrılır. */
-function periodCompletions(pkg) {
-  const { donem, kapsam: { tur, kimlikler } } = pkg.istek;
-  const atPeriod = (item) => item?.tur === 'olcu' && item.donem?.baslangic === donem.baslangic
-    && item.donem?.bitis === donem.bitis;
-  const items = pkg.kanitlar.filter((item) => atPeriod(item) && item.olcu === 'tamamlanan');
-  const scopeField = tur === 'kisi' ? 'sorumlu' : tur;
-  const explicitProjects = ['proje', 'projeler'].includes(tur);
-  const exclusivelyScoped = (item) => SCOPE_FIELDS.every((field) => (
-    (field === scopeField && !explicitProjects) || item[field] == null
-  ));
-  const activities = pkg.kanitlar.filter((item) => atPeriod(item) && item.olcu === 'hareket'
-    && item.kaynak === 'rota_activity_search' && exclusivelyScoped(item)
-    && (explicitProjects ? sameCodes(item.kapsam, kimlikler) : (typeof item[scopeField] === 'string' && Boolean(item[scopeField].trim()))));
-  const aggregateScope = activities.length === 1 ? activities[0] : null;
-  const scopeName = aggregateScope?.[scopeField] ?? items.find((item) => exclusivelyScoped(item)
-    && item[scopeField] === kimlikler[0])?.[scopeField] ?? null;
-  const scoped = items.filter((item) => exclusivelyScoped(item)
-    && (explicitProjects || (scopeName !== null && item[scopeField] === scopeName)));
-  const totals = scoped.filter((item) => {
-    if (explicitProjects) return sameCodes(item.kapsam, kimlikler);
-    if (tur === 'kisi') return item.kapsam == null;
-    return item.kapsam?.length !== 1 || (aggregateScope ? sameScope(item, aggregateScope) : scoped.length === 1);
-  });
-  // Toplam ile aynı kapsama sahip tek proje satırı bulunabilir. Kurucu, dönem toplamı ve hareket
-  // ölçüsüne ardışık kimlikler verir; paket yeniden sıralansa da çekirdek çift ayırt edilebilir.
-  const aggregateId = aggregateScope && `E${Number(aggregateScope.id.slice(1)) - 1}`;
-  const total = totals.length === 1 ? totals[0] : totals.find((item) => item.id === aggregateId && sameScope(item, aggregateScope)) ?? null;
-  const rows = scoped.filter((item) => total ? item !== total : !totals.includes(item))
-    .filter((item) => Array.isArray(item.kapsam) && item.kapsam.length === 1 && typeof item.kapsam[0] === 'string'
-      && (!explicitProjects || kimlikler.includes(item.kapsam[0])));
-  const codes = rows.map((item) => item.kapsam[0]);
-  const projects = new Set(codes).size === codes.length ? rows.filter((item) => isCount(item.deger)) : [];
-  return { total: isCount(total?.deger) ? total : null, projects, scopeName };
 }
 
 function derived(pkg, type) {
@@ -514,7 +470,7 @@ function requireOptions(options, style, plan, sourcePackage, activeSections) {
   const defaultCover = Object.keys(variants).find((key) => variants[key]?.varsayilan === true);
   const kapak = raw.kapak ?? defaultCover;
   if (typeof kapak !== 'string' || !Object.hasOwn(variants, kapak)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kapak');
-  const gorseller = raw.gorseller ?? style.ozellestirme.varsayilanlar?.gorseller;
+  const gorseller = raw.gorseller ?? plan.bilesenler?.gorseller ?? style.ozellestirme.varsayilanlar?.gorseller;
   if (!style.ozellestirme.serbest.gorseller.includes(gorseller)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'gorseller');
   const closed = raw.kapaliBolumler ?? plan.kapali_bolumler ?? [];
   if (!Array.isArray(closed) || closed.some((id) => !style.ozellestirme.serbest.bolumler.includes(id))) {
@@ -552,7 +508,7 @@ function requireOptions(options, style, plan, sourcePackage, activeSections) {
     haric: plan.yapi.haric_kaynaklar.length,
     duzenNotu: reportStructureOrderNote(plan, written)
   } : null;
-  return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
+  return { kapak, gorseller, bilesenli: Boolean(plan.bilesenler), ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
 }
 
 function requireSourcePackage(value) {
@@ -1206,10 +1162,10 @@ function pictureRun({ id, name, pngRel, svgRel, extent, descr }) {
     + '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
 }
 
-function chartRun(id, relId, descr) {
+function chartRun(id, relId, descr, number) {
   return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
     + `<wp:extent cx="${TEXT_WIDTH_EMU}" cy="${CHART_HEIGHT_EMU}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
-    + `<wp:docPr id="${id}" name="Şekil 1" descr="${xmlText(descr)}"/><wp:cNvGraphicFramePr/>`
+    + `<wp:docPr id="${id}" name="Şekil ${number}" descr="${xmlText(descr)}"/><wp:cNvGraphicFramePr/>`
     + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
     + `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${relId}"/>`
     + '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
@@ -1565,7 +1521,7 @@ function sourceNote(pkg, facts, projectCodes, options = {}) {
   if (hasNotes) sources.push('rapor için açık rızayla okunan görev notları');
   sentences.push(`Bu rapor, ${formatInstant(pkg.veri_ani)} veri anı itibarıyla ${LIST.format(sources)} kullanılarak hazırlanmıştır.`);
   if (!hasNotes) sentences.push('Görev notları bu rapora dahil edilmemiştir.');
-  sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length));
+  sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli));
   const selectionSentence = taskSelectionSentence(pkg);
   if (selectionSentence) sentences.push(selectionSentence);
   const tamlik = isPlainObject(pkg.tamlik) ? pkg.tamlik : {};
@@ -1803,7 +1759,7 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
         satirlar: appendix.rows
       }
       : null,
-    onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length),
+    onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli),
     kaynakNotu: sourceNote(pkg, facts, projectCodes, options),
     ...(options.yapi ? { yapiDuzeniNotu: options.yapi.duzenNotu } : {})
   });
@@ -2170,7 +2126,172 @@ export function validateExecutiveReportTemplate(template, style) {
   return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header), templateLayout: { ...structuredTemplateLayout(xml, layout, dataRow), numberingCapacity } };
 }
 
-export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true, sourcePackage = null }) {
+// ------------------------------------------------------------------ 4I-E3B/C bileşenleri
+
+const COMPONENT_SERIES_COLOURS = Object.freeze(['ana_lacivert', 'camgobegi', 'vurgu_turuncu', 'acik_turuncu']);
+const COMPONENT_PARAGRAPH_STYLES = Object.freeze({ vurgu_kutusu: 'BilginVurguNotu', grafik: 'BilginSekilAlani' });
+const HIGHLIGHT_COLOURS = Object.freeze({ tespit: 'ana_lacivert', risk: 'metin', karar_ihtiyaci: 'metin', bilgi: 'camgobegi' });
+
+/**
+ * Onaylı v3 kompozisyonundan bölüm başına serbest bileşenler. Kompozisyon yoksa boş eşlem döner (bugünkü belge).
+ * Bileşenli bölüm anlatısıyla birlikte yazılmıyorsa belge eksik olacağından üretim açıkça reddedilir.
+ */
+function requireComponentComposition(composition, input, options) {
+  if (!input.plan.bilesenler && composition == null) return new Map();
+  if (composition?.sema !== REPORT_COMPOSITION_SCHEMA_V3 || !composition.rapor
+    || input.plan.bilesenler?.gorseller !== options.gorseller) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'kompozisyon');
+  const report = composition.rapor;
+  const presentation = buildExecutiveReportPresentation({ ...input, activeSections: input.draft.bolumler.map(({ kimlik }) => kimlik) });
+  let expected;
+  try {
+    expected = composeReportDraft({ ...input, draftId: report.taslak, presentation,
+      digests: { kanit: report.kanit_ozeti, kaynak: report.kaynak_ozeti, tercih: report.tercih_ozeti } });
+  } catch {
+    fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'taslak_bagi');
+  }
+  if (!isDeepStrictEqual(composition, expected)) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'taslak_bagi');
+  const bySection = new Map();
+  for (const section of composition.bolumler) {
+    const free = (section.bloklar ?? []).filter((block) => block.icerik === 'bilesen');
+    if (!free.length) continue;
+    bySection.set(section.kimlik, free);
+  }
+  return bySection;
+}
+
+function componentTableColumns(columns, rows) {
+  const equalWidth = Math.floor(9026 / columns.length);
+  const measures = columns.filter((column) => column.tur === 'olcu').length;
+  const texts = columns.length - measures;
+  // Geniş tabloda kısa etiketler için üç pay ayırıp ölçü başlıklarını sıkıştırma.
+  const compact = measures >= 6 && columns.every((column, i) => column.tur === 'olcu'
+    || (column.baslik.length <= 10 && rows.every((row) => row[i].length <= 10)));
+  const measureWidth = texts && !compact ? Math.min(1500, Math.max(900, Math.floor(9026 / (measures + 3 * texts)))) : equalWidth;
+  const textWidth = texts ? Math.floor((9026 - measures * measureWidth) / texts) : 0;
+  const widths = columns.map((column) => (column.tur === 'olcu' ? measureWidth : textWidth));
+  widths[widths.length - 1] += 9026 - widths.reduce((sum, width) => sum + width, 0);
+  return columns.map((column, index) => ({ baslik: column.baslik, genislik: widths[index], hiza: column.tur === 'olcu' ? 'orta' : null }));
+}
+
+// Kart ve ara hücrelerin paragraflarında keepNext yalnız pStyle'dan sonra gelir. Son satır serbest kalır.
+function paginateCardCell(cell, keep) {
+  for (const paragraph of wordChildren(cell).reverse()) {
+    if (paragraph.name !== 'w:p') continue;
+    const xml = elementXml(cell, paragraph).replace(/\/>$/u, '></w:p>');
+    const [first] = wordChildren(xml);
+    const properties = first?.name === 'w:pPr' ? first : null;
+    const pPr = (properties ? elementXml(xml, properties) : '<w:pPr/>').replace(/\/>$/u, '></w:pPr>');
+    const children = wordChildren(pPr);
+    const current = children.find(({ name }) => name === 'w:keepNext');
+    if (!keep && !current) continue;
+    const flag = keep ? '<w:keepNext/>' : '';
+    const offset = children.find(({ name }) => name !== 'w:pStyle')?.start ?? pPr.lastIndexOf('</');
+    const updated = current ? replaceElement(pPr, current, flag) : pPr.slice(0, offset) + flag + pPr.slice(offset);
+    const start = first?.start ?? xml.lastIndexOf('</');
+    cell = replaceElement(cell, paragraph, replaceElement(xml, properties ?? { start, end: start }, updated));
+  }
+  return cell;
+}
+
+function componentCardsXml(templateTable, cards, style) {
+  const { cardCells, spacer, tblPr } = cardTemplateLayout(templateTable);
+  const colour = paletteHex(style, 'ana_lacivert');
+  const cells = cards.map((card) => {
+    const coloured = replaceRun(cardCells[0], 'G1_DEGER', (run) => withRunColour(run, colour));
+    return fillTokens(coloured, {
+      G1_DEGER: formatReportMeasure(card.olcu),
+      G1_ETIKET: card.etiket,
+      G1_ACIKLAMA: reportMeasureNote(card.olcu)
+    }).replace(/(<w:top w:val="single" w:sz="18" w:space="0" w:color=")[0-9A-F]{6}("\/>)/u, `$1${colour}$2`);
+  });
+  const gap = 120;
+  const columns = cells.length === 4 ? 2 : Math.min(3, cells.length);
+  const width = Math.floor((9026 - gap * (columns - 1)) / columns);
+  const widths = Array.from({ length: columns }, (_, i) => i === columns - 1 ? 9026 - (width + gap) * i : width);
+  const grid = widths.map((size) => `<w:gridCol w:w="${size}"/>`).join(`<w:gridCol w:w="${gap}"/>`);
+  const trPr = /<w:trPr>[\s\S]*?<\/w:trPr>/u.exec(templateTable)?.[0] ?? '<w:trPr><w:cantSplit/></w:trPr>';
+  const rows = [];
+  for (let i = 0; i < cells.length; i += columns) {
+    const row = cells.slice(i, i + columns).map((cell, j) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u,
+      `<w:tcW w:w="${widths[j]}" w:type="dxa"/>`));
+    const props = row.length === columns ? trPr : trPr.replace('<w:trPr>', '<w:trPr><w:gridAfter w:val="2"/>');
+    const keep = i + columns < cells.length;
+    const content = row.map((cell) => paginateCardCell(cell, keep)).join(paginateCardCell(spacer, keep));
+    rows.push(`<w:tr>${props}${content}</w:tr>`);
+  }
+  return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid>${rows.join('')}</w:tbl>`;
+}
+
+function componentChartXml(chart, style) {
+  const text = (size, colour, bold = false) => `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="${bold ? 1 : 0}">`
+    + `<a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:latin typeface="+mn-lt"/><a:cs typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="tr-TR"/></a:p></c:txPr>`;
+  const neutral = paletteHex(style, 'metin');
+  const rule = paletteHex(style, 'lacivert_20');
+  const labels = chart.seriler[0].noktalar.map((point) => point.etiket);
+  const count = labels.length;
+  const format = chart.birim === 'yuzde' ? '"%"General' : '#,##0';
+  const line = chart.cizim === 'cizgi';
+  const cats = labels.map((label, index) => `<c:pt idx="${index}"><c:v>${xmlText(label)}</c:v></c:pt>`).join('');
+  const series = chart.seriler.map((entry, seriesIndex) => {
+    const column = String.fromCharCode(66 + seriesIndex);
+    const colour = paletteHex(style, COMPONENT_SERIES_COLOURS[seriesIndex]);
+    const vals = entry.noktalar.map((point, index) => (point.olcu.tur === 'deger' ? `<c:pt idx="${index}"><c:v>${point.olcu.deger}</c:v></c:pt>` : '')).join('');
+    const shape = line
+      ? `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill></c:spPr></c:marker>`
+      : `<c:spPr><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>`;
+    return `<c:ser><c:idx val="${seriesIndex}"/><c:order val="${seriesIndex}"/>`
+      + `<c:tx><c:strRef><c:f>Veri!$${column}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlText(entry.ad)}</c:v></c:pt></c:strCache></c:strRef></c:tx>${shape}`
+      + (line ? '' : `<c:dLbls><c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text(850, neutral, true)}<c:dLblPos val="outEnd"/>`
+        + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>')
+      + `<c:cat><c:strRef><c:f>Veri!$A$2:$A$${count + 1}</c:f><c:strCache><c:ptCount val="${count}"/>${cats}</c:strCache></c:strRef></c:cat>`
+      + `<c:val><c:numRef><c:f>Veri!$${column}$2:$${column}$${count + 1}</c:f><c:numCache><c:formatCode>${xmlText(format)}</c:formatCode><c:ptCount val="${count}"/>${vals}</c:numCache></c:numRef></c:val>`
+      + (line ? '<c:smooth val="0"/>' : '') + '</c:ser>';
+  }).join('');
+  const plot = line
+    ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/><c:axId val="2001"/><c:axId val="2002"/></c:lineChart>`
+    : `<c:barChart><c:barDir val="${chart.cizim === 'yatay_cubuk' ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${series}<c:gapWidth val="70"/><c:axId val="2001"/><c:axId val="2002"/></c:barChart>`;
+  const horizontal = chart.cizim === 'yatay_cubuk';
+  const legend = `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${text(850, neutral)}</c:legend>`;
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    + '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    + '<c:date1904 val="0"/><c:lang val="tr-TR"/><c:roundedCorners val="0"/>'
+    + `<c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>${plot}`
+    + `<c:catAx><c:axId val="2001"/><c:scaling><c:orientation val="${horizontal ? 'maxMin' : 'minMax'}"/></c:scaling><c:delete val="0"/><c:axPos val="${horizontal ? 'l' : 'b'}"/>`
+    + '<c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+    + `<c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="${rule}"/></a:solidFill></a:ln></c:spPr>${text(850, neutral)}`
+    + '<c:crossAx val="2002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
+    + `<c:valAx><c:axId val="2002"/><c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling><c:delete val="1"/><c:axPos val="${horizontal ? 't' : 'l'}"/>`
+    + `<c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>`
+    + '<c:crossAx val="2001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>'
+    + `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>`
+    + '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+    + `${text(850, neutral)}<c:externalData r:id="rIdVeri"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+}
+
+function componentChartWorkbook(chart) {
+  const cell = (ref, value) => (typeof value === 'number'
+    ? `<c r="${ref}"><v>${value}</v></c>`
+    : value === null ? '' : `<c r="${ref}" t="inlineStr"><is><t>${xmlText(value.replace(/_(?=x[0-9a-f]{4}_)/giu, '_x005F_'))}</t></is></c>`);
+  const columns = chart.seriler.map((_entry, index) => String.fromCharCode(66 + index));
+  const header = [['A', ''], ...chart.seriler.map((entry, index) => [columns[index], entry.ad])];
+  const body = chart.seriler[0].noktalar.map((point, row) => [['A', point.etiket],
+    ...chart.seriler.map((entry, index) => [columns[index], entry.noktalar[row].olcu.tur === 'deger' ? entry.noktalar[row].olcu.deger : null])]);
+  const rows = [header, ...body].map((row, index) => `<row r="${index + 1}">${row.map(([column, value]) => cell(`${column}${index + 1}`, value)).join('')}</row>`).join('');
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  return writeOoxmlPackage([
+    ['[Content_Types].xml', Buffer.from(`${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
+      + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+      + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')],
+    ['_rels/.rels', Buffer.from(relationshipsXml([{ id: 'rId1', type: `${NS_R}/officeDocument`, target: 'xl/workbook.xml' }]))],
+    ['xl/workbook.xml', Buffer.from(`${head}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${NS_R}">`
+      + '<sheets><sheet name="Veri" sheetId="1" r:id="rId1"/></sheets></workbook>')],
+    ['xl/_rels/workbook.xml.rels', Buffer.from(relationshipsXml([{ id: 'rId1', type: `${NS_R}/worksheet`, target: 'worksheets/sheet1.xml' }]))],
+    ['xl/worksheets/sheet1.xml', Buffer.from(`${head}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`)]
+  ]);
+}
+
+export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true, sourcePackage = null, kompozisyon = null }) {
   requireStyle(style);
   if (!Buffer.isBuffer(template)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon');
   const contract = validateEvidencePackageContract(evidencePackage);
@@ -2180,6 +2301,10 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const verifiedSources = requireSourcePackage(sourcePackage);
   if (!reportDraftMatchesSources(draft, verifiedSources)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kaynak_bagi');
   const options = requireOptions(secenekler, style, plan, verifiedSources, written.keys());
+  // 4I-E3B/C: onaylı v3 kompozisyonunun serbest bileşenleri; yoksa belge bugünkü üretimle aynıdır.
+  const componentSections = requireComponentComposition(kompozisyon, {
+    style, evidencePackage, plan, draft, secenekler, projectLabels, personScopeOrdinal, sourcePackage: verifiedSources
+  }, options);
   if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
   const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
   const facts = buildFacts(pkg, projectLabels);
@@ -2195,6 +2320,17 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   if (!Number.isInteger(year) || year < 1 || year > 9999) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'hazirlanma_ani');
 
   const { entries, textPart, relationshipParts, documentRels, coverMedia, types } = readReportTemplate(template, style);
+  const componentStyles = new Set([...componentSections.values()].flatMap((blocks) =>
+    blocks.flatMap(({ tur }) => tur === 'tablo' ? ['BilginTabloBasligi', 'BilginTabloMetni'] : [COMPONENT_PARAGRAPH_STYLES[tur]]).filter(Boolean)));
+  for (const blocks of componentSections.values()) {
+    if (blocks.some(({ tur }) => REPORT_DATA_COMPONENTS.includes(tur))) componentStyles.add('Caption');
+  }
+  if (componentStyles.size) {
+    for (const { name, attributes } of wordChildren(textPart('word/styles.xml'))) {
+      if (name === 'w:style' && attributes['w:type'] === 'paragraph') componentStyles.delete(attributes['w:styleId']);
+    }
+    if (componentStyles.size) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bilesen_stilleri');
+  }
 
   const period = pkg.istek.donem;
   const periodLabel = formatRange(period.baslangic, period.bitis);
@@ -2239,6 +2375,88 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   let coverApplied = false;
   const renderedSections = [];
   const out = [];
+  const blockNamed = (name) => grouped.flatMap((group) => group.blocks).find((block) => placeholdersOf(block)[0] === name);
+  const withoutBookmarks = (xml) => {
+    let result = xml;
+    for (const { start, end } of templateBookmarkPositions(xml, documentNamespaces).reverse()) result = result.slice(0, start) + result.slice(end);
+    return result;
+  };
+  let renderedComponents = 0;
+  const partialRefs = reportPartialMeasureRefs(pkg.kanitlar);
+  const noteParagraph = (text) => `<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(text)}</w:p>`;
+  const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem, scope));
+  const sourceRun = (item) => textRun(` (Dayanak: ${reportSourceLabel(item.kanitlar)})`);
+  const componentXml = (component) => {
+    const data = component.veri;
+    renderedComponents += 1;
+    try {
+      switch (component.tur) {
+        case 'alt_baslik':
+          return `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.alt_baslik}"/><w:keepNext/><w:widowControl/></w:pPr>${textRun(data.metin)}</w:p>`;
+        case 'madde_listesi':
+          return data.ogeler.map((item) => `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.madde}"/><w:widowControl/></w:pPr>${textRun(item.metin)}${sourceRun(item)}</w:p>`).join('');
+        case 'numarali_liste': {
+          const numId = numbering.allocate();
+          return data.ogeler.map((item) => `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.numara}"/><w:widowControl/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>${textRun(item.metin)}${sourceRun(item)}</w:p>`).join('');
+        }
+        case 'vurgu_kutusu':
+          return `<w:p><w:pPr><w:pStyle w:val="${COMPONENT_PARAGRAPH_STYLES.vurgu_kutusu}"/><w:keepLines/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="${paletteHex(style, HIGHLIGHT_COLOURS[data.nitelik])}"/></w:rPr><w:t xml:space="preserve">${xmlText(REPORT_HIGHLIGHT_LABELS[data.nitelik])}:</w:t></w:r>${textRun(' ' + data.metin)}${sourceRun(data)}</w:p>`;
+        case 'tablo': {
+          tableNumber += 1;
+          const rows = data.satirlar.map((row) => row.hucreler.map((cell) => (cell.tur === 'metin' ? cell.metin : formatReportMeasure(cell))));
+          const columns = componentTableColumns(data.sutunlar, rows);
+          // Bileşen tablosunda toplam satırı yoktur: son satır vurgusu (tblLook lastRow) iki biçimde de kapatılır.
+          const table = genericTable(columns, rows, tablePr.replace(/w:lastRow="1"/u, 'w:lastRow="0"').replace(/w:val="0060"/u, 'w:val="0020"'));
+          return caption(tableNumber, data.baslik, true) + table + componentNote(component);
+        }
+        case 'gosterge_karti': {
+          const template = blockNamed('G1_DEGER');
+          if (!template) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
+          cardCount += data.kartlar.length;
+          return componentCardsXml(withoutBookmarks(template), data.kartlar, style) + componentNote(component);
+        }
+        case 'grafik': {
+          figureNumber += 1;
+          const captionBlock = blockNamed('SEKIL_1_BASLIGI');
+          if (!captionBlock) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sekil_basligi');
+          const [chart, chartRels, workbook] = reservePartNames(partNames, (index) => [
+            `word/charts/chart-bilesen${index}.xml`, `word/charts/_rels/chart-bilesen${index}.xml.rels`, `word/embeddings/bilesen-verisi${index}.xlsx`
+          ]);
+          const relId = addRelationship(outputRels, 'rIdBilesenGrafik', REL_CHART, chart.slice('word/'.length));
+          extraParts.push([chart, Buffer.from(componentChartXml(data, style))],
+            [chartRels, Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: workbook.replace('word/', '../') }]))],
+            [workbook, componentChartWorkbook(data)]);
+          ensureContentType(types.overrides, `/${chart}`, CHART_CONTENT_TYPE);
+          ensureContentType(types.overrides, `/${workbook}`, WORKBOOK_CONTENT_TYPE);
+          const points = data.seriler[0].noktalar.length;
+          const height = data.cizim === 'yatay_cubuk'
+            ? Math.min(4320000, Math.max(CHART_HEIGHT_EMU, 600000 + points * Math.max(1, data.seriler.length) * 230000))
+            : 2520000;
+          const run = '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
+            + `<wp:extent cx="${TEXT_WIDTH_EMU}" cy="${height}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
+            + `<wp:docPr id="${drawingId(100)}" name="Şekil ${figureNumber}" descr="${xmlText(reportChartDescription(data))}"/><wp:cNvGraphicFramePr/>`
+            + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
+            + `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${relId}"/>`
+            + '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+          const values = data.seriler.map((series) => {
+            const points = data.cizim === 'cizgi' ? series.noktalar : series.noktalar.filter((point) => point.olcu.tur === 'bos');
+            if (!points.length) return '';
+            const summary = points.map((point) => `${point.etiket}: ${point.olcu.tur === 'bos' ? 'Yetkili kayıtlarda değer yok' : formatReportMeasure(point.olcu)}`).join(' · ');
+            return noteParagraph(`${series.ad} — ${summary}`);
+          }).join('');
+          return `<w:p><w:pPr><w:pStyle w:val="${COMPONENT_PARAGRAPH_STYLES.grafik}"/><w:keepNext/></w:pPr>${run}</w:p>`
+            + fill(numberCaption(withoutBookmarks(captionBlock), 'Şekil', figureNumber), 'SEKIL_1_BASLIGI', data.baslik) + values + componentNote(component);
+        }
+        default:
+          return fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'bilesen_turu');
+      }
+    } catch (error) {
+      if (error?.code === REPORT_DOCX_ERROR_CODES.TEMPLATE || error?.code === REPORT_DOCX_ERROR_CODES.STYLE) throw error;
+      // Onaylı bileşen belgeye yazılamıyorsa eksik belge üretilmez.
+      if (error?.code === REPORT_DOCX_ERROR_CODES.COMPONENT) throw error;
+      return fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'bilesen');
+    }
+  };
   const caption = (number, text, copy = false) => {
     let prototype = tableCaption;
     if (copy) {
@@ -2315,12 +2533,14 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         // Yöneticinin düzenlediği bölüm (4I-D) kendi kapalı blok biçimiyle; düzenlenmemiş bölüm 4I-C davranışıyla yazılır.
         if (section.paragraflar.some((paragraph) => paragraph.bicim)) {
           out.push(richNarrativeParagraphs(section.paragraflar, () => numbering.allocate()));
-          continue;
+        } else {
+          const texts = section.paragraflar.map((paragraph) => paragraph.metin);
+          // Öncelikler tek paragraf olduğunda madde imi kullanılmaz; birden çok paragraf şablondaki liste biçimini alır.
+          const pPr = name === 'ONCELIKLER' && texts.length < 2 ? '<w:pPr><w:pStyle w:val="BilginGovde"/></w:pPr>' : null;
+          out.push(narrativeParagraphs(block, texts, pPr, plan.yapi ? documentNamespaces : null));
         }
-        const texts = section.paragraflar.map((paragraph) => paragraph.metin);
-        // Öncelikler tek paragraf olduğunda madde imi kullanılmaz; birden çok paragraf şablondaki liste biçimini alır.
-        const pPr = name === 'ONCELIKLER' && texts.length < 2 ? '<w:pPr><w:pStyle w:val="BilginGovde"/></w:pPr>' : null;
-        out.push(narrativeParagraphs(block, texts, pPr, plan.yapi ? documentNamespaces : null));
+        // 4I-E3B/C: kompozisyon sırası anlatı, serbest bileşenler, sunucu blokları ve öne çıkan tespittir.
+        for (const component of componentSections.get(sectionId) ?? []) out.push(componentXml(component));
         continue;
       }
       switch (name) {
@@ -2363,7 +2583,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         }
         case 'G1_DEGER': {
           const cards = visualsEnabled ? cardsXml(block, facts, pkg.istek, style) : '';
-          cardCount = (cards.match(/BilginGostergeDegeri/gu) || []).length;
+          cardCount += (cards.match(/BilginGostergeDegeri/gu) || []).length;
           out.push(cards);
           break;
         }
@@ -2382,7 +2602,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
             `word/embeddings/sekil-1-verisi${index === 1 ? '' : `-${index}`}.xlsx`
           ]);
           const relId = addRelationship(outputRels, 'rIdSekil1', REL_CHART, chart.slice('word/'.length));
-          out.push(replaceRun(block, name, chartRun(drawingId(3), relId, descr)));
+          out.push(replaceRun(block, name, chartRun(drawingId(3), relId, descr, figureNumber)));
           extraParts.push([chart, Buffer.from(chartXml(data, style))],
             [chartRels, Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: workbook.replace('word/', '../') }]))],
             [workbook, chartWorkbook(data)]);
@@ -2437,6 +2657,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     }
   }
   if (!coverApplied) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'kapak_medyasi');
+  // Onaylı kompozisyonun her serbest bileşeni belgeye bir kez yazılmış olmalıdır; eksik belge indirilmez.
+  if (renderedComponents !== [...componentSections.values()].reduce((sum, list) => sum + list.length, 0)) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'eksik_bilesen');
   let finalDocument = documentXml.slice(0, bodyStart) + out.join('') + documentXml.slice(bodyEnd);
   if (plan.yapi) validateBookmarkOrder(templateBookmarkPositions(finalDocument).map(({ value }) => value));
   if (plan.yapi) finalDocument = markContentsForRefresh(finalDocument);
@@ -2466,7 +2688,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const stylesXml = applyCoverStyleColours(textPart('word/styles.xml'), variant, style);
   const logoStatus = { kapak: coverLogo ? 'var' : 'yok', ustBilgi: headerLogo ? 'var' : 'yok' };
   const properties = [
-    ...Object.entries(style.sablon.belge_ozellikleri).filter(([name]) => !options.yapi || name.toLowerCase() !== 'bilginraporyapisi'),
+    ...Object.entries(style.sablon.belge_ozellikleri).filter(([name]) => (!options.yapi || name.toLowerCase() !== 'bilginraporyapisi')
+      && (!kompozisyon || !['bilginkompozisyonsurumu', 'bilginbilesensayisi'].includes(name.toLowerCase()))),
     ['BilginYazimSozlesmesiSurumu', REPORT_WRITING_CONTRACT],
     ['BilginKanitPaketiSemaSurumu', pkg.sema],
     ['BilginYazarModeli', writerModel ?? 'bildirilmedi'],
@@ -2485,6 +2708,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       ['BilginEkKaynakBelgeleri', `docx=${options.ekKaynaklar.docx};pdf=${options.ekKaynaklar.pdf};xlsx=${options.ekKaynaklar.xlsx}`],
       ['BilginEkKaynakEkBilgi', options.ekKaynaklar.ekBilgi ? 'var' : 'yok']
     ] : []),
+    // 4I-E3B/C: bileşenli kompozisyon sürümü ve bileşen sayısı yalnızca v3 belgede yazılır (içeriksiz).
+    ...(kompozisyon ? [['BilginKompozisyonSurumu', REPORT_COMPOSITION_SCHEMA_V3], ['BilginBilesenSayisi', String(renderedComponents)]] : []),
     // 4I-E2: rapor yapısı özelliği yalnızca yapı seçildiğinde yazılır (içeriksiz; başlık metni ve kaynak adı yok).
     ...(options.yapi ? [[
       'BilginRaporYapisi',

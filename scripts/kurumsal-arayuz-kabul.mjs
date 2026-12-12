@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, sunum, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, sunum, bilesen, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -23,7 +23,7 @@ import {
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
-  raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  raporBilesenleri, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 
@@ -280,6 +280,28 @@ const KUMELER = {
       ['dokunmatik-tablet', [768, 1024], 'light', { gorsel: 'duzyazi_agirlikli', riskleriKapat: true }, { dokunmatik: true, vurgu: 'gul' }]
     ]) {
       liste.push(senaryo(`rapor-sunumu-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula: raporSunumPlani, sunumAyari, ...ek }));
+    }
+  },
+  // 4I-E3B/C akıllı rapor bileşenleri: sekiz tür, yerel sorun kararları, Stüdyo–Word numara eşliği; görünümler, temalar,
+  // vurgular, yazı ölçeği, yakınlaştırma, klavye ve hareket azaltma. Belgeler depo dışındaki kanıt dizinine yazılır.
+  bilesen(liste) {
+    const uzunKapak = 'Dijital Dönüşüm Programı Saha Kurulumu, Veri Platformu Geçişi ve Siber Güvenlik Uyumu Haftalık Yönetici Durum Raporu';
+    for (const [ad, gorunum, tema, bilesenAyari, ek] of [
+      ['masaustu-1920', [1920, 1080], 'light', { gorsel: 'ayrintili', tumBilesenler: true }],
+      ['haftalik-ekip-ozellestirilmis', [1366, 900], 'light', { gorsel: 'ayrintili', haftalik: true }, { saat: '2026-11-09T05:30:00Z' }],
+      ['dizustu-1366-koyu', [1366, 768], 'dark', { gorsel: 'temel', kapak: 'acik', kapakBasligi: uzunKapak }, { vurgu: 'mor' }],
+      ['tablet-1024', [1024, 768], 'light', { gorsel: 'temel' }, { vurgu: 'petrol' }],
+      ['tablet-768-koyu', [768, 1024], 'dark', { gorsel: 'ayrintili' }],
+      ['mobil-390', [390, 844], 'light', { gorsel: 'ayrintili', tumBilesenler: true }],
+      ['mobil-360-koyu', [360, 640], 'dark', { gorsel: 'temel' }, { vurgu: 'kehribar' }],
+      ['mobil-320', [320, 640], 'light', { gorsel: 'ayrintili' }],
+      ['anlati-odakli', [1366, 768], 'light', { gorsel: 'duzyazi_agirlikli' }],
+      ['bilesenler-kapali', [1366, 768], 'light', { eski: true }],
+      ['buyuk-yazi', [1440, 900], 'light', { gorsel: 'ayrintili' }, { tweaks: { fontScale: 1.25 } }],
+      ['yakinlastirma-200', [960, 540], 'dark', { gorsel: 'ayrintili' }, { deviceScaleFactor: 2 }],
+      ['klavye-hareket-azaltma', [1366, 768], 'light', { gorsel: 'ayrintili', klavye: true }, { tweaks: { reduceMotion: true }, vurgu: 'gul' }]
+    ]) {
+      liste.push(senaryo(`rapor-bilesenleri-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula: raporBilesenleri, bilesenAyari, ...ek }));
     }
   }
 };

@@ -1,3 +1,4 @@
+import { assembleSectionComponents } from './reportComponentComposition.js';
 import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
 import { foldReportClaimText, reportClaimQuoteBoundaries } from './reportRichText.js';
@@ -47,6 +48,8 @@ export const REPORT_DRAFT_ERROR_CODES = Object.freeze({
 export const REPORT_DRAFT_CLAIM_CLASSES = Object.freeze(['nesnel_olgu', 'desteklenen_yorum', 'editoryal_dil', 'desteksiz_maddi_iddia']);
 const ROOT_KEYS = new Set(['sozlesme', 'bolumler', 'iddialar']);
 const SECTION_KEYS = new Set(['kimlik', 'paragraflar', 'one_cikan_tespit']);
+// 4I-E3B/C: bileşen alanı yalnızca plan bileşen uzantısı taşıdığında kabul edilir.
+const COMPONENT_SECTION_KEYS = new Set([...SECTION_KEYS, 'bilesenler']);
 const PARAGRAPH_KEYS = new Set(['metin', 'kanitlar']);
 const CLAIM_KEYS = new Set(['bolum', 'paragraf', 'alinti', 'sinif', 'kanitlar']);
 const KNOWN_SCHEMA_KEYS = new Set([...ROOT_KEYS, ...SECTION_KEYS, ...PARAGRAPH_KEYS, ...CLAIM_KEYS]);
@@ -381,8 +384,9 @@ export function reportClaimIssueText(issue) {
  *   Bölüm planı, aynı kanıt paketi, isteğe bağlı ek kaynak paketi ve işaretleme dizisi.
  * @returns {{ sozlesme: string, bolumler: object[], iddialar: object[], uyarilar: object[] }} Doğrulanmış taslak.
  */
-export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null }) {
+export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null }) {
   const collectClaimIssues = Array.isArray(flaggedClaims);
+  const pendingComponents = [];
   if (typeof rawText !== 'string' || !rawText.trim()) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.EMPTY);
   if (rawText.length > REPORT_DRAFT_LIMITS.maxRawChars) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.TOO_LARGE);
   if (plan?.sozlesme !== REPORT_WRITING_CONTRACT || !Array.isArray(plan.bolumler)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SCHEMA, 'plan');
@@ -426,6 +430,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   };
 
   const planned = new Map(plan.bolumler.map((section, index) => [section.kimlik, { section, index }]));
+  const componentPlan = isPlainObject(plan.bilesenler) ? new Map(plan.bilesenler.bolumler.map((entry) => [entry.bolum, entry.izinli])) : null;
   if (!Array.isArray(parsed.bolumler) || parsed.bolumler.length === 0 || parsed.bolumler.length > REPORT_DRAFT_LIMITS.maxSections) {
     throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SECTION, '$.bolumler');
   }
@@ -434,7 +439,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   const sections = [];
   parsed.bolumler.forEach((section, sectionIndex) => {
     const path = `$.bolumler[${sectionIndex}]`;
-    closedObject(section, SECTION_KEYS, path);
+    closedObject(section, componentPlan ? COMPONENT_SECTION_KEYS : SECTION_KEYS, path);
     if (typeof section.kimlik !== 'string' || !planned.has(section.kimlik)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SECTION, `${path}.kimlik`);
     if (seen.has(section.kimlik)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SECTION, `${path}.kimlik`);
     seen.add(section.kimlik);
@@ -474,7 +479,19 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
         });
       }
     }
-    sections.push({ planIndex, value: Object.freeze({ kimlik: section.kimlik, baslik: planSection.baslik, paragraflar: Object.freeze(paragraphs), one_cikan_tespit: highlight }) });
+    // Bileşen önerileri taslağı düşürmez: geçersiz öneri yalnızca kendi yerinde ayıklanır ve sorun kaydı olur.
+    let components = null;
+    if (componentPlan) {
+      const assembled = assembleSectionComponents(section.bilesenler, {
+        bolum: { kimlik: section.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null },
+        izinli: componentPlan.get(section.kimlik) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource
+      });
+      components = Object.freeze(assembled.bilesenler);
+      pendingComponents.push(...assembled.sorunlar);
+    }
+    sections.push({ planIndex, value: Object.freeze({
+      kimlik: section.kimlik, baslik: planSection.baslik, paragraflar: Object.freeze(paragraphs), one_cikan_tespit: highlight, ...(components ? { bilesenler: components } : {})
+    }) });
   });
   for (const section of plan.bolumler) {
     if (section.zorunlu && !seen.has(section.kimlik)) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SECTION, `eksik:${section.kimlik}`);
@@ -585,15 +602,16 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
       alinti_normal_eslesti: normalizedFound
     });
   }
-  if (collectClaimIssues) flaggedClaims.push(...issues);
-
-  return bindReportDraft(Object.freeze({
+  const draft = bindReportDraft(Object.freeze({
     sozlesme: REPORT_WRITING_CONTRACT,
     bolumler: Object.freeze(ordered),
     // Yazar beyanı: doğrulanmış olgu listesi değildir.
     iddialar: Object.freeze(claims),
     uyarilar: Object.freeze(warnings.map((entry) => Object.freeze(entry)))
   }), plan, evidencePackage, validatedSources);
+  if (collectClaimIssues) flaggedClaims.push(...issues);
+  if (Array.isArray(componentIssues)) componentIssues.push(...pendingComponents);
+  return draft;
 }
 
 /** Taslağı okunur düz metne çevirir (geliştirici önizlemesi); model paragraflarının sonundaki boşluklar dâhil metin aynen korunur. */

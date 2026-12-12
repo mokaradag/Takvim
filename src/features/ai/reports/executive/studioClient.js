@@ -125,7 +125,8 @@ async function writeDraftStatus(path, method, body, signal, timeoutMs) {
 }
 
 export function saveStudioDraft(draftId, body, { signal } = {}) {
-  return writeDraftStatus(draftPath(draftId), 'PATCH', body, signal, 30000);
+  const changesDocument = body?.belge !== undefined || body?.geriYukle !== undefined;
+  return writeDraftStatus(draftPath(draftId), 'PATCH', body, signal, changesDocument ? DRAFT_TIMEOUT_MS : 30000);
 }
 
 export function discardStudioDraft(draftId, { reason = null, signal } = {}) {

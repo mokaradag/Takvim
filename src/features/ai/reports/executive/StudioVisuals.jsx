@@ -145,6 +145,14 @@ export function claimEvidenceCandidates(issues, included, evidenceById, allowedS
 }
 
 const ISSUE_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'İncelendi, karar verildi' });
+// 4I-E3B/C: bileşen sorunu aynı karar sözleşmesini kullanır; karar, bileşenin rapor dışında kaldığını kabul etmektir.
+const COMPONENT_STATE_LABELS = Object.freeze({ acik: 'Karar bekliyor', korundu: 'Rapor dışında bırakılması onaylandı' });
+const isComponentIssue = (issue) => issue.tur === 'bilesen';
+export function issueGroupLabel(issues) {
+  return issues.every(isComponentIssue) ? 'bileşen sorunları'
+    : issues.some(isComponentIssue) ? 'doğrulanamayan ifadeler ve bileşen sorunları' : 'doğrulanamayan ifadeler';
+}
+const issueStateLabel = (issue) => (isComponentIssue(issue) ? COMPONENT_STATE_LABELS : ISSUE_STATE_LABELS)[issue.durum];
 const ISSUE_TARGET = '[data-ers-sorun-hedef]';
 const ISSUE_ID = /^S[1-9]\d{0,3}$/u;
 const issueNumber = (issue) => issue.kimlik.slice(1);
@@ -159,7 +167,7 @@ function IssueDecisionButton({ issue, readOnly, saved, onKeep, primary = false }
   if (readOnly) return null;
   const kept = issue.durum === 'korundu';
   const disabled = !saved || waiting;
-  const label = kept ? 'Kararı geri al' : 'İnceledim, kararımı verdim';
+  const label = kept ? 'Kararı geri al' : isComponentIssue(issue) ? 'Bileşensiz devam et' : 'İnceledim, kararımı verdim';
   const decide = async () => {
     if (disabled) return;
     setWaiting(true);
@@ -182,6 +190,9 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
   const [unlocated, setUnlocated] = useState(() => new Set());
   if (!issues.length) return null;
   const open = issues.filter((issue) => issue.durum === 'acik').length;
+  const openComponents = issues.filter((issue) => issue.durum === 'acik' && isComponentIssue(issue)).length;
+  const openClaims = open - openComponents;
+  const group = issueGroupLabel(issues);
   const show = (issue, trigger) => {
     const found = onShow(issue, trigger) !== false;
     setUnlocated((previous) => {
@@ -191,22 +202,27 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
       return next;
     });
   };
-  return <div className={`ers-claim-issues${open ? ' has-open' : ''}`} role="group" aria-label={`${label}: doğrulanamayan ifadeler`}>
+  return <div className={`ers-claim-issues${open ? ' has-open' : ''}`} role="group" aria-label={`${label}: ${group}`}>
     <p className="ers-claim-issues-head"><Icons.Alert size={13} aria-hidden="true" />
       {open
-        ? `${open} ifadenin dayanağı doğrulanamadı. İfadeyi düzeltebilir, niteleyebilir, kaldırabilir ya da kanıtla karşılaştırıp koruyabilirsiniz; her durumda kararınızı açıkça onaylayın.`
-        : 'İşaretli ifadelerin tümü için inceleme kararı verildi.'}
+        ? [
+          openClaims ? `${openClaims} ifadenin dayanağı doğrulanamadı. İfadeyi düzeltebilir, niteleyebilir, kaldırabilir ya da kanıtla karşılaştırıp koruyabilirsiniz; her durumda kararınızı açıkça onaylayın.` : '',
+          openComponents ? `${openComponents} bileşen kaydı karar bekliyor. Bileşensiz devam etmek için her kaydı ayrı ayrı onaylayın.` : ''
+        ].filter(Boolean).join(' ')
+        : issues.some(isComponentIssue) ? 'İşaretli kayıtların tümü için inceleme kararı verildi.' : 'İşaretli ifadelerin tümü için inceleme kararı verildi.'}
     </p>
+    {issues.some(isComponentIssue) && <p className="ers-hint">Belge içeriği değiştiğinde bileşen kararları yeniden alınır.</p>}
     <ul className="ers-claim-issue-list">
-      {issues.map((issue) => <li key={issue.kimlik} className={`ers-claim-issue is-${issue.durum}`}>
+      {issues.map((issue) => <li key={issue.kimlik} className={`ers-claim-issue is-${issue.durum}${isComponentIssue(issue) ? ' is-component' : ''}`}>
         <span className="ers-claim-issue-no" aria-label={`İşaret ${issueNumber(issue)}`}>{issueNumber(issue)}</span>
         <div className="ers-claim-issue-body">
+          {isComponentIssue(issue) && <span className="ers-claim-issue-kind"><Icons.Layers size={11} aria-hidden="true" /> Bileşen kaydı</span>}
           <p className="ers-claim-issue-text">{issue.metin}</p>
           {issue.alinti && <p className="ers-claim-issue-quote"><span>Modelin işaret ettiği özgün ifade:</span> “{issue.alinti}”</p>}
           {unlocated.has(issue.kimlik) && <p className="ers-claim-issue-quote" role="status">Son gösterme denemesinde ifade için güvenilir bir konum bulunamadı.{issue.durum === 'acik' && ' Kararınızı buradan verebilirsiniz.'}</p>}
           <div className="ers-claim-issue-actions">
-            <span className="ers-claim-issue-state">{ISSUE_STATE_LABELS[issue.durum]}{keptAt(issue)}</span>
-            {onShow && canShow(issue) && claimIssueSection(issue) && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => show(issue, event.currentTarget)}>Metinde göster</button>}
+            <span className="ers-claim-issue-state">{issueStateLabel(issue)}{keptAt(issue)}</span>
+            {onShow && !isComponentIssue(issue) && canShow(issue) && claimIssueSection(issue) && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => show(issue, event.currentTarget)}>Metinde göster</button>}
             <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} />
           </div>
         </div>
@@ -609,10 +625,10 @@ export function KpiCards({ cards = [] }) {
   </ProtectedFrame>;
 }
 
-export function OpenTaskChart({ chart }) {
+export function OpenTaskChart({ chart, number = 1 }) {
   if (!chart) return null;
   const max = Math.max(1, ...chart.noktalar.map((point) => point.deger));
-  return <ProtectedFrame title="Şekil 1">
+  return <ProtectedFrame title={`Şekil ${number}`}>
     <div className="ers-chart" role="img" aria-label={`${chart.baslik}: ${chart.noktalar.map((point) => `${point.etiket} ${point.deger}`).join(', ')}`}>
       {chart.noktalar.map((point) => <div key={point.etiket} className="ers-chart-row">
         <span className="ers-chart-label">{point.etiket}</span>
@@ -620,16 +636,16 @@ export function OpenTaskChart({ chart }) {
         <span className="ers-chart-value">{point.deger}</span>
       </div>)}
     </div>
-    <p className="ers-caption">Şekil 1: {chart.baslik}</p>
+    <p className="ers-caption">Şekil {number}: {chart.baslik}</p>
   </ProtectedFrame>;
 }
 
-export function ProjectTable({ table }) {
+export function ProjectTable({ table, number = 1 }) {
   if (!table) return null;
-  return <ProtectedFrame title="Tablo 1">
-    <p className="ers-caption">Tablo 1: {table.baslik}</p>
-    <div className="ers-table-scroll" tabIndex={0} role="region" aria-label="Tablo 1">
-      <table className="ers-table" aria-label={`Tablo 1: ${table.baslik}`}>
+  return <ProtectedFrame title={`Tablo ${number}`}>
+    <p className="ers-caption">Tablo {number}: {table.baslik}</p>
+    <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={`Tablo ${number}`}>
+      <table className="ers-table" aria-label={`Tablo ${number}: ${table.baslik}`}>
         <thead><tr><th scope="col">Proje</th><th scope="col">Dönemde Tamamlanan</th><th scope="col">Veri Kapsamı</th></tr></thead>
         <tbody>
           {table.satirlar.map((row, index) => <tr key={index}><th scope="row">{row.proje}</th><td>{row.degerMetni}</td><td>{row.kapsam}</td></tr>)}
@@ -648,14 +664,14 @@ export function SourceNote({ text }) {
   </ProtectedFrame>;
 }
 
-export function AppendixTable({ appendix }) {
+export function AppendixTable({ appendix, number = appendix?.sira }) {
   if (!appendix) return null;
   return <ProtectedFrame title="Ekler">
     <h4 className="ers-appendix-title">{appendix.baslik}</h4>
     <p className="ers-caption">{appendix.giris}</p>
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={appendix.baslik}>
       <table className="ers-table ers-table-dense" aria-label={appendix.baslik}>
-        <caption className="ers-caption">Tablo {appendix.sira}. {appendix.aciklama}</caption>
+        <caption className="ers-caption">Tablo {number}. {appendix.aciklama}</caption>
         <thead><tr>{appendix.sutunlar.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
         <tbody>{appendix.satirlar.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => cellIndex === 0
           ? <th key={cellIndex} scope="row">{cell}</th> : <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>

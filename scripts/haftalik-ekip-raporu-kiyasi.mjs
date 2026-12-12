@@ -21,6 +21,9 @@
  *       Yalnızca Rota ve ek kaynaklı yapılandırmaların kanıt paketlerini model çağrısı olmadan ölçer.
  *       Ek kaynaklı ölçüm için belge-metinleri.json fikstürü gerekir.
  *
+ * 4I-E3B/C: koşu ve oynatmada `--bilesenler acik` akıllı bileşen önerisini (`sunum.bilesenler`) açar; kayıt bileşen
+ * özetini (tür, sayı, sorun kodları) taşır. Seçenek verilmezse koşu bugünküyle aynıdır.
+ *
  * Rapor kiplerinde `--ayrinti kisa|standart|kapsamli` kullanılabilir. Oynatma özgün koşunun ayrıntısını kullanır;
  * koşu ve taban için varsayılan cetveldeki Kapsamlıdır. Kayıt dizini depo dışında olmalıdır.
  */
@@ -50,7 +53,7 @@ function args(argv) {
   for (let index = 0; index < rest.length; index += 2) {
     const [option, value] = [rest[index], rest[index + 1]];
     const key = option.slice(2);
-    if (!option.startsWith('--') || !['kayit', 'ayrinti', 'yonetici-karari'].includes(key)) {
+    if (!option.startsWith('--') || !['kayit', 'ayrinti', 'yonetici-karari', 'bilesenler'].includes(key)) {
       throw new Error(`Bilinmeyen seçenek: ${option}`);
     }
     if (Object.hasOwn(options, key) || !value?.trim() || value.startsWith('--')) {
@@ -63,6 +66,9 @@ function args(argv) {
   }
   if (options.ayrinti !== undefined && !REPORT_DETAIL_LEVELS.includes(options.ayrinti)) {
     throw new Error(`Geçersiz ayrıntı düzeyi: ${options.ayrinti}`);
+  }
+  if (options.bilesenler !== undefined && (!['acik', 'kapali'].includes(options.bilesenler) || !['kosu', 'oynat'].includes(mode))) {
+    throw new Error('--bilesenler acik|kapali yalnızca koşu ve oynatmada kullanılabilir.');
   }
   if (options['yonetici-karari'] !== undefined
     && (options['yonetici-karari'] !== 'korundu' || !['kosu', 'oynat'].includes(mode))) {
@@ -434,20 +440,6 @@ async function openSources({ scenario, sources, sourceDeps }, texts) {
   return { oturum: view.oturum, ekBilgi, belgeler: view.belgeler.map((item) => ({ kimlik: item.kimlik, ad: item.ad })) };
 }
 
-/**
- * Word gövdesinin düz metni: belge XML ayrıştırıcıyla okunur ve her paragrafın `w:t` metinleri birleştirilir. Etiket
- * ayıklamak için düzenli ifade kullanılmaz; metin yalnızca negatif iz ve başlık aramasında kullanılır, çizilmez.
- */
-async function docxPlainText(buffer) {
-  const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
-  const { all, parseDocxXml } = await import('../test/helpers/docxXml.mjs');
-  const xml = readZipEntries(buffer).get('word/document.xml')?.toString('utf8');
-  if (!xml) return '';
-  return all(parseDocxXml(xml, 'word/document.xml'), 'w:p')
-    .map((paragraph) => all(paragraph, 'w:t').map((run) => run.textContent).join(''))
-    .join('\n');
-}
-
 async function reportRun(options, mode) {
   const dir = recordDir(options.kayit);
   const rawPath = path.join(dir, 'ham-yanit.json');
@@ -462,6 +454,7 @@ async function reportRun(options, mode) {
   let budgetResult = null;
   let responseText = null;
   let detail = null;
+  let componentsEnabled = options.bilesenler === 'acik';
   let replay = null;
   let replayFailure = null;
   let originalBudget = null;
@@ -491,6 +484,12 @@ async function reportRun(options, mode) {
         || (options.ayrinti !== undefined && options.ayrinti !== detail)) {
         throw Object.assign(new Error('Seçilen ayrıntı düzeyi özgün koşuyla uyuşmuyor.'), { code: 'KIYAS_AYRINTI_UYUSMAZ' });
       }
+      const recordedComponents = Object.hasOwn(original ?? {}, 'bilesen');
+      if ((replay.bilesenler !== undefined && replay.bilesenler !== recordedComponents)
+        || (options.bilesenler !== undefined && componentsEnabled !== recordedComponents)) {
+        throw Object.assign(new Error('Bileşen kipi özgün koşuyla uyuşmuyor.'), { code: 'KIYAS_BILESEN_UYUSMAZ' });
+      }
+      componentsEnabled = recordedComponents;
       requireBudget(originalBudget);
       if (original.kip !== 'kosu' || Object.keys(identity).some((key) => original[key] !== identity[key])) {
         throw Object.assign(new Error('Özgün koşunun kıyas veya cetvel kimliği uyuşmuyor.'), { code: 'KIYAS_KIMLIK_UYUSMAZ' });
@@ -533,7 +532,7 @@ async function reportRun(options, mode) {
       evidenceFailure = error;
     }
     try {
-      publishFile(rawPath, `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null, ayrinti: detail, istem_ozeti: promptDigest }, null, 2)}\n`);
+      publishFile(rawPath, `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null, ayrinti: detail, bilesenler: componentsEnabled, istem_ozeti: promptDigest }, null, 2)}\n`);
     } catch (error) {
       evidenceFailure = error;
     }
@@ -561,7 +560,7 @@ async function reportRun(options, mode) {
     let failure = null;
     try {
       const session = await openSources({ scenario, sources, sourceDeps });
-      const config = scenario.weeklyTeamReportConfig({ ayrinti: detail });
+      const config = scenario.weeklyTeamReportConfig({ ayrinti: detail, ...(componentsEnabled ? { bilesenler: { bolumler: [] } } : {}) });
       view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config, kaynaklar: { oturum: session.oturum, ekBilgi: session.ekBilgi } } });
     } catch (error) {
       if (mode === 'kosu' && !reserved) throw error;
@@ -605,7 +604,7 @@ async function reportRun(options, mode) {
       try {
         const exported = await svc.exportStudioDraft({ draftId: current.kimlik, deps, body: { surum: approved.surum, incelemeSurumu: approved.incelemeSurumu } });
         const buffer = Buffer.from(exported.buffer ?? []);
-        const text = await docxPlainText(buffer);
+        const text = await scenario.weeklyWordText(buffer);
         if (mode === 'oynat') replayOutputDir = mkdtempSync(path.join(dir, 'oynatma-belgesi-'));
         const output = path.join(replayOutputDir ?? dir, outputName);
         publishFile(output, buffer);
@@ -617,7 +616,13 @@ async function reportRun(options, mode) {
       }
     } else approval.sonuc = { durum: failure ? 'onay_hatasi' : 'onay_engeli', dosya: null };
     const metrics = scenario.evaluateWeeklyTeamDraft(entry, { messages, docxText });
-    return { failure, promptDigest, promptChars, metrics, approval, flags: flags.length, kimlik: view.kimlik };
+    // 4I-E3B/C bileşen özeti: yalnızca tür, kimlik ve kapalı sorun kodları; içerik ve ham model yükü kayda girmez.
+    const components = view.kompozisyon?.sema === '4i-kompozisyon-3' ? {
+      sayi: view.kompozisyon.bolumler.flatMap((section) => section.bloklar).filter((block) => block.icerik === 'bilesen').length,
+      bilesenler: view.kompozisyon.bolumler.flatMap((section) => section.bloklar.filter((block) => block.icerik === 'bilesen').map((block) => block.kimlik)),
+      sorunlar: (entry.sorunlar ?? []).filter((issue) => issue.tur === 'bilesen').map((issue) => ({ bolum: issue.bolum, tur: issue.bilesenTuru, kod: issue.kod }))
+    } : null;
+    return { failure, promptDigest, promptChars, metrics, approval, flags: (entry.sorunlar ?? []).filter((issue) => issue.tur !== 'bilesen').length, kimlik: view.kimlik, components };
   });
   const record = {
     ...identity,
@@ -629,7 +634,7 @@ async function reportRun(options, mode) {
       ozgun_istem_dogrulandi: promptVerified }),
     yanit_ozeti: typeof responseText === 'string' ? sha256(responseText) : null,
     ...(usage ?? {}), sonuc: outcome.failure ? 'reddedildi' : 'gecerli_taslak', neden: outcome.failure, onay: outcome.approval ?? null,
-    isaretli_iddia: outcome.flags ?? null, olcum: outcome.metrics
+    isaretli_iddia: outcome.flags ?? null, ...(componentsEnabled ? { bilesen: outcome.components ?? null } : {}), olcum: outcome.metrics
   };
   let writeFailure = null;
   try {
@@ -710,7 +715,7 @@ try {
 const modes = { belgeler: generateDocuments, kosu: (opts) => reportRun(opts, 'kosu'), oynat: (opts) => reportRun(opts, 'oynat'), taban: baseline };
 // Kip yalnızca bu tablonun kendi anahtarlarından seçilir; kalıtılmış nesne özellikleri kip sayılmaz.
 if (!Object.hasOwn(modes, options.mode ?? '')) {
-  process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban --kayit <depo dışı dizin> [--ayrinti kisa|standart|kapsamli] [--yonetici-karari korundu]\n--ayrinti yalnızca kosu, oynat ve taban kiplerinde kullanılabilir.\n');
+  process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban --kayit <depo dışı dizin> [--ayrinti kisa|standart|kapsamli] [--yonetici-karari korundu] [--bilesenler acik|kapali]\n--ayrinti yalnızca kosu, oynat ve taban kiplerinde kullanılabilir.\n');
   process.exit(2);
 }
 await modes[options.mode](options);

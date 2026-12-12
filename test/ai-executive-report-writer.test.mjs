@@ -4205,3 +4205,39 @@ test('yakınsama: bağımlılık kesiti, yedek çelişki zamanı, açıklama sı
   assert.match(noteLine(noNotes, plan.buildReportSectionPlan(noNotes, style)), /sınırları nedeniyle/u);
   void donem;
 });
+
+test('başarısız ayrıştırma aynı bağlamdaki sonraki taslağa işaret ve bileşen sorunu bırakmaz', () => {
+  const evidencePackage = pkgOf('S04');
+  const { plan } = writer.prepareReportWriterRequest({ evidencePackage, style, bilesenler: { gorseller: 'temel' } });
+  const context = { plan, evidencePackage, flaggedClaims: [], componentIssues: [] };
+  const valid = validDraftText(plan);
+  const broken = JSON.parse(valid);
+  broken.bolumler[0].bilesenler = [{ tur: 'gosterge_karti', veri: {} }];
+  broken.iddialar = [];
+  assert.throws(() => draftModule.parseReportDraft(JSON.stringify(broken), context), (error) => error.code === 'REPORT_DRAFT_CLAIM_INVALID');
+  draftModule.parseReportDraft(valid, context);
+  assert.deepEqual(context.flaggedClaims, []);
+  assert.deepEqual(context.componentIssues, []);
+});
+
+test('çok baytlı geniş planda aynı bileşen izinleri yalnızca bir kez iletilir', () => {
+  const pkg = pkgOf('S07');
+  pkg.istek.ayrinti = 'kapsamli';
+  pkg.istek.kapsam.kimlikler = Array.from({ length: 25 }, (_, i) => '測'.repeat(150) + i);
+  const ids = ['yonetici_degerlendirmesi', 'one_cikan_gelismeler', 'faaliyetler', 'riskler', 'oncelikler',
+    ...Array.from({ length: 6 }, (_, i) => 'ozel_' + (i + 1)), 'genel_sonuc'];
+  const bolumler = ids.map((kimlik, i) => ({ kimlik, baslik: 'Ş'.repeat(96) + i,
+    ...(kimlik.startsWith('ozel_') ? { rol: 'ozel', amac: 'İ'.repeat(240) } : {}) }));
+  delete pkg.tamlik.karakter_sayisi;
+  const { messages, plan: { bilesenler } } = writer.prepareReportWriterRequest({
+    evidencePackage: pkg, style, yapi: { kip: 'ozel', bolumler }, bilesenler: { gorseller: 'temel' },
+    editoryal: { hedef_kitle: 'ust_yonetim', uslup: 'analitik', yonetici_istegi: 'Ş'.repeat(600) }
+  });
+  const message = messages[1].content;
+  const body = JSON.parse(message.slice(message.indexOf('\n{') + 1));
+  assert.ok(Buffer.byteLength(message) <= 32768);
+  assert.ok(body.bilesen_izinleri);
+  for (const section of body.bolumler) {
+    assert.deepEqual(body.bilesen_izinleri[section.bilesenler.izinli], bilesenler.bolumler.find(({ bolum }) => bolum === section.kimlik).izinli);
+  }
+});

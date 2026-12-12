@@ -754,7 +754,7 @@ function roundTo(value, step) {
  *   verilmezse plan E1 planıyla birebir aynıdır.
  * @returns {object} Dondurulmuş bölüm planı.
  */
-export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler = [], editoryal = null, yapi = null, kaynakKimlikleri = [] } = {}) {
+export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler = [], editoryal = null, yapi = null, kaynakKimlikleri = [], preserveCustomMode = false } = {}) {
   const writerStyle = resolveWriterStyle(style);
   const editorial = normalizeReportEditorial(editoryal);
   if (!isPlainObject(evidencePackage) || evidencePackage.sema !== REPORT_EVIDENCE_SCHEMA
@@ -785,7 +785,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     if (!isPlainObject(yapi) || (yapi.surum !== undefined && yapi.surum !== REPORT_STRUCTURE_VERSION)) throw new ReportPlanError('STRUCTURE_INVALID');
     try {
       const { surum, ...structureInput } = yapi;
-      validatedStructure = validateReportStructure(structureInput, structureContext);
+      validatedStructure = validateReportStructure(structureInput, { ...structureContext, preserveCustomMode });
     } catch (error) {
       if (error instanceof ReportStructureError) throw new ReportPlanError('STRUCTURE_INVALID', error.path);
       throw error;

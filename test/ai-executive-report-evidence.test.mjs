@@ -5049,7 +5049,8 @@ test('SQL ve sentetik ikiz eşliği: aynı satırdan yeniden açılma/AuditId, s
 test('proje etiketleri kesmeden önce normalleşir ve seçici sırası değişince aynı kalır', async () => {
   const base = executiveReportBenchmarkSeed();
   const prefix = 'a'.repeat(158);
-  const projectNames = [prefix + 'éx', prefix + 'e\u0301x', prefix + 'zx', prefix + 'zx'];
+  const projectNames = [prefix + 'éx', prefix + 'e\u0301x', prefix + 'zx', prefix + 'zx',
+    'Güvenlik ⚠️', 'Güvenlik ⚠', 'Aile 👨‍👩‍👧', 'Öl\u00ADç\u200Büm\u202E\u0081', 'İzmir'];
   const rows = projectNames.map((ProjectName, index) => ({
     ProjectId: '11111111-1111-4111-8111-11111111120' + (index + 1),
     TaskId: '22222222-2222-4222-8222-22222222120' + (index + 1),
@@ -5081,7 +5082,10 @@ test('proje etiketleri kesmeden önce normalleşir ve seçici sırası değişin
     };
     const ids = rows.map((row) => row.ProjectId);
     const labels = await labelsFor(ids);
-    assert.deepEqual(labels, rows.map((_, index) => prefix.slice(0, 157) + ' #' + (index + 1)));
+    assert.deepEqual(labels, [...rows.slice(0, 4).map((_, index) => prefix.slice(0, 157) + ' #' + (index + 1)),
+      'Güvenlik ⚠ #1', 'Güvenlik ⚠ #2', 'Aile 👨👩👧', 'Ölçüm', 'İzmir']);
+    const { isReportProjectLabel } = await import('../src/domain/ai/report/reportComponents.js');
+    assert.ok(labels.every(isReportProjectLabel));
     assert.deepEqual(await labelsFor([...ids].reverse()), labels);
   });
 });

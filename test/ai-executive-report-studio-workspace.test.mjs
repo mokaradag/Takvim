@@ -72,6 +72,10 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
   const initialDoc = { sema: RICH_TEXT_SCHEMA, bolumler: [section('faaliyetler', 'Alfa'), section('riskler', 'Beta Beta')] };
   const draft = {
     rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [],
+    kompozisyon: { rapor: { donem: { baslangic: '2026-11-02', bitis: '2026-11-08' } },
+      bolumler: [{ kimlik: 'riskler', bloklar: [{ kimlik: 'riskler:tablo.1', tur: 'tablo', icerik: 'bilesen', kaynaklar: ['B1'],
+        veri: { baslik: 'Durum', sutunlar: [{ tur: 'metin', kimlik: 'not', baslik: 'Not' }],
+          satirlar: [{ hucreler: [{ tur: 'metin', metin: 'Beklemede' }], kanitlar: ['B1'] }] } }] }] },
     bolumler: initialDoc.bolumler.map(({ kimlik }) => ({ kimlik, baslik: kimlik, kanitlar: [], aciklamalar: [] }))
   };
   function Fixture({ documentEpoch }) {
@@ -110,6 +114,19 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
     assert.equal(view.host.querySelector('[role="toolbar"]').getAttribute('aria-controls'), 'ers-editor-riskler');
     await frame();
     assert.equal(control('Geri al').disabled, false);
+    const table = view.host.querySelector('.ers-rc-table');
+    assert.match(view.host.querySelector('.ers-rc-note').textContent, /Rapor dönemi: 2–8 Kasım 2026/u);
+    assert.doesNotMatch(view.host.querySelector('.ers-rc-origin').title, /sunucu/u);
+    act(() => table.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+    assert.equal(control('Kalın').disabled, true);
+    assert.equal(control('Geri al').disabled, true);
+    click(control('Kalın'));
+    act(() => table.closest('.ers-table-scroll').focus());
+    assert.equal(control('Kalın').disabled, true);
+    assert.equal(editor('riskler').querySelector('strong'), null);
+    assert.equal(editor('riskler').textContent, 'Betamax Beta');
+    act(() => editor('riskler').focus());
+    assert.equal(control('Kalın').disabled, false);
     click(control('Geri al'));
     assert.equal(editor('riskler').textContent, 'Beta Beta');
     assert.equal(editor('faaliyetler').textContent, 'Gamma');
@@ -337,9 +354,12 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı g
   const belge = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
   const draft = { belge, rapor: {}, sunum: { kartlar: [], kaynakNotu: '' },
     iddialar: [{ bolum: 'riskler', paragraf: 1, alinti: 'Model saptaması', bulundu: true, kanitlar: ['E1'] }],
+    kompozisyon: { bolumler: [{ kimlik: 'riskler', bloklar: [{ kimlik: 'riskler:vurgu_kutusu.1', tur: 'vurgu_kutusu',
+      icerik: 'bilesen', kaynaklar: ['B2'], veri: { nitelik: 'bilgi', metin: 'İzleme notu', kanitlar: ['B2'] } }] }] },
     kanitlar: [{ kimlik: 'E1', tur: 'olcu', etiket: 'Açık görev', deger: 2 },
+      { kimlik: 'B2', tur: 'kaynak', kaynakAdi: 'İzleme', metin: 'Sabit bileşen dayanağı' },
       { kimlik: 'B1', tur: 'kaynak', kaynakAdi: 'Bütçe.xlsx', metin: 'Önceki tutar: 250 TL.' }],
-    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1', 'B1'], aciklamalar: [],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1', 'B1', 'B2'], aciklamalar: [],
       duzenlendi: false, incelendi: true, sozcuk: 2, sozcukAraligi: [1, 3] }] };
   function Fixture() {
     const [doc, onDocChange] = React.useState(belge);
@@ -353,6 +373,8 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı g
     const evidence = () => view.host.querySelector('.ers-evidence-list').textContent;
     assert.ok(claim());
     assert.match(evidence(), /Önceki tutar: 250 TL/u);
+    assert.equal(key('f', view.host.querySelector('.ers-callout'), { ctrlKey: true }).defaultPrevented, false);
+    assert.equal(view.host.querySelector('input[type="search"]'), null);
     assert.match(badge().textContent, /Model taslağı.*İncelendi/u);
     click(button('Bul ve değiştir', view.host));
     enter(view.host.querySelector('input[type="search"]'), 'Model saptaması');
@@ -365,6 +387,8 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı g
     assert.equal(claim(), null);
     assert.match(evidence(), /Açık görev: 2/u);
     assert.doesNotMatch(evidence(), /Önceki tutar/u);
+    assert.match(evidence(), /Sabit bileşen dayanağı/u);
+    assert.match(view.host.querySelector('.ers-callout').textContent, /yöneticinin sağladığı ek kaynaklar/u);
 
     await act(async () => { await new Promise(requestAnimationFrame); });
     click(button('Geri al', view.host));
@@ -1393,6 +1417,9 @@ test('Açık yerleşim kararı başka taslağın aynı kısa kimliğine taşınm
   const view = mountDom(StudioStructure, { ...props, availability: { sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }] } });
   try {
     assert.ok([...view.host.querySelectorAll('button[data-ers-focus$=":asagi"]')].every((node) => node.disabled));
+    assert.equal(view.host.querySelector('button[data-ers-focus="riskler:dahil"]').disabled, true);
+    props.loadingDraft = false;
+    view.render({ ...props, availability: { sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }] } });
     click(view.host.querySelector('button[data-ers-focus="riskler:dahil"]'));
     const panel = view.host.querySelector('.ers-structure-resolve');
     assert.ok(panel);
@@ -1428,6 +1455,8 @@ test('Özel bölüm kaldırma paneli aynı kısa kimliği kullanan başka tasla�
     availability: { sourceItems: [{ kimlik: 'Y0', ad: 'Ek bilgi' }] }, onChange: () => assert.fail('Bekleyen kaldırma uygulanamaz.') };
   const view = mountDom(StudioStructure, props);
   try {
+    assert.equal(view.host.querySelector('button[data-ers-focus="ozel_1:kaldir"]').disabled, true);
+    view.render({ ...props, loadingDraft: false });
     click(view.host.querySelector('button[data-ers-focus="ozel_1:kaldir"]'));
     const panel = view.host.querySelector('.ers-structure-resolve');
     assert.ok(panel);
@@ -1657,4 +1686,20 @@ test('IME kullanılmadan sınırı aşan değişiklik reddedilince özgün seçi
   assert.deepEqual([input.selectionStart, input.selectionEnd, input.selectionDirection], [1, 3, 'backward']);
   apply('Köe', 2);
   assert.equal(input.value, 'Köe');
+});
+
+test('sınırı aşan üç öneri tek karar kaydı olarak özetlenir', async () => {
+  const { ClaimIssueList } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+  const { assembleSectionComponents } = await import('../src/domain/ai/report/reportComponentComposition.js');
+  const proposals = Array.from({ length: 15 }, (_, i) => i % 2 === 0 ? { tur: 'alt_baslik', veri: { metin: 'Kayıtlar' } }
+    : { tur: i < 6 ? 'madde_listesi' : 'numarali_liste', veri: { ogeler: [{ metin: 'İş', kanitlar: ['E1'] }] } });
+  const { bilesenler, sorunlar } = assembleSectionComponents(proposals, { bolum: { kimlik: 'faaliyetler', rol: 'faaliyet_ilerleme' },
+    izinli: ['alt_baslik', 'madde_listesi', 'numarali_liste'].map((tur) => ({ tur, en_cok: 8 })), knownRefs: new Set(['E1']), evidencePackage: { kanitlar: [{ id: 'E1', tur: 'gorev' }] } });
+  assert.equal(bilesenler.length, 12);
+  assert.deepEqual(sorunlar.map(({ kod }) => kod), ['SINIR']);
+  const issues = sorunlar.map((issue) => ({ ...issue, durum: 'acik', kimlik: 'S1' }));
+  const view = mountDom(() => React.createElement(ClaimIssueList, { issues, label: 'Faaliyetler', saved: true }), {});
+  try {
+    assert.match(view.host.querySelector('.ers-claim-issues-head').textContent, /1 bileşen kaydı karar bekliyor/u);
+  } finally { view.unmount(); }
 });
