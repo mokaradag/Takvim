@@ -3305,3 +3305,39 @@ test('aynı taslakta son atama kaldırılınca biçim korunur, akıllı kip kara
     assert.equal(form().dirtyConfig, false);
   });
 });
+
+test('bölüm kapatma aynı taslakta korunur, geçersiz taslaktan diğerine taşınmaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const make = (bolumler) => generateStudioDraft({ deps, body: { yapilandirma: { ...REPORT_CONFIG,
+      yapi: { kip: 'ozel' }, sunum: { gorseller: 'temel', bilesenler: { bolumler } } } } });
+    const a = await make([]);
+    const b = await make([{ bolum: 'riskler', bicimler: [{ tur: 'tablo', en_cok: 1 }] },
+      { bolum: 'faaliyetler', bicimler: [{ tur: 'alt_baslik', en_cok: 1 }] }]);
+    let available = a;
+    const studio = studioClient(t, 'taslak-gorunurlugu', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: available.kimlik }] });
+      return url.endsWith(available.kimlik) ? Response.json({ taslak: available })
+        : failureResponse('STUDIO_DRAFT_INVALIDATED', 409, { neden: 'kaynak' });
+    });
+    const open = async () => {
+      await setImmediate();
+      studio.select('yapilandir');
+      const form = studio.get('onGenerate');
+      assert.equal(form.configurationDraftId, available.kimlik);
+      return form;
+    };
+    const first = await open();
+    await first.onChange(toggleOptionalSection(first.config, 'riskler', false));
+    studio.remount();
+    assert.ok((await open()).config.yazim.kapali_bolumler.includes('riskler'));
+    for (available of [b, b, a]) {
+      studio.remount();
+      const form = await open();
+      assert.deepEqual(form.config.yazim.kapali_bolumler, available.yapilandirma.yazim.kapali_bolumler);
+      assert.deepEqual(form.config.sunum, available.yapilandirma.sunum);
+      assert.equal(form.dirtyConfig, false);
+    }
+  });
+});

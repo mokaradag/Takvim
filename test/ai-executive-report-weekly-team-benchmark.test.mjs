@@ -1407,3 +1407,17 @@ test('haftalık kıyas sunum kartı: Yapılandır ekranının bileşen durumlar�
     for (const id of ['gosterge_kartlari', 'sekil_1', 'tablo_1', 'ek_a', 'kaynak_notu']) assert.ok(blocks.has(id), `${id} kompozisyonda`);
   });
 });
+
+test('işareti olmadan yalnız grafik etiketine sızan hariç görev başlığı taslakta ve Word içinde yakalanır', async () => {
+  const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
+  const etiket = L.negatif_kontroller.find(({ kod }) => kod === 'N1').baslik;
+  const draft = { bolumler: [{ bilesenler: [{ tur: 'grafik', veri: { seriler: [{ noktalar: [{ etiket }] }] } }] }] };
+  const buffer = writeOoxmlPackage([
+    ['word/document.xml', Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>')],
+    ['word/charts/chart-bilesen1.xml', Buffer.from('<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:v>' + etiket + '</c:v></c:chart>')]
+  ]);
+  const metrics = evaluateWeeklyTeamDraft({ draft }, { docxText: await weeklyWordText(buffer) });
+  assert.deepEqual(metrics.negatif_baslik_taslakta, [etiket]);
+  assert.deepEqual(metrics.negatif_baslik_wordde, [etiket]);
+  assert.equal(evaluateWeeklyTeamDraft({ draft }).negatif_baslik_wordde, null);
+});

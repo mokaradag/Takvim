@@ -2699,15 +2699,14 @@ export async function raporYapisiOncekiTaslak(page, { url, cikti, senaryo }) {
         page.waitForRequest((request) => request.method() === 'GET' && eski.test(request.url())),
         page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click()
       ]);
-      await anahtar.click();
-      await panel.getByRole('radio', { name: 'Rapora dahil etme' }).check();
-      assert.equal(await uygula.isEnabled(), true);
+      assert.equal(await anahtar.isDisabled(), true);
     } finally {
       okuma.resolve();
     }
 
     const vazgec = page.getByRole('button', { name: 'Kayıtlı kararlar olmadan yeni rapor' });
     await vazgec.waitFor();
+    assert.equal(await anahtar.isDisabled(), true, 'Kaynak kararları doğrulanmadan bölüm kapatılamaz.');
     await panel.waitFor({ state: 'detached' });
     assert.equal(await anahtar.getAttribute('aria-checked'), 'true');
     assert.equal(await pdf.inputValue(), 'ata');
@@ -2720,6 +2719,16 @@ export async function raporYapisiOncekiTaslak(page, { url, cikti, senaryo }) {
     await pdf.waitFor();
     assert.equal(await word.inputValue(), 'otomatik', 'Vazgeçilen dışlama yeniden yüklenmemeli.');
     assert.equal(await pdf.inputValue(), 'otomatik', 'Vazgeçilen bölüm ataması yeniden yüklenmemeli.');
+    await pdf.selectOption('ata');
+    await kart.getByRole('group', { name: /chromium\.pdf.* için bölümler/u })
+      .getByRole('button', { name: 'Riskler, Engeller ve Bağımlılıklar' }).click();
+    await anahtar.click();
+    await panel.getByRole('radio', { name: 'Rapora dahil etme' }).check();
+    assert.equal(await uygula.isEnabled(), true);
+    await uygula.click();
+    await panel.waitFor({ state: 'detached' });
+    assert.equal(await anahtar.getAttribute('aria-checked'), 'false');
+    assert.equal(await pdf.inputValue(), 'haric');
     await kartGoruntusu(page, cikti, `${senaryo.ad}-yenilenen-kararlar`);
   }, { kaynaklar: true });
 }

@@ -115,6 +115,11 @@ test('ölçü çözümü: açık ve geciken girdileri tam, aynı kesitten ve yet
 
 test('ölçü çözümü: farklı proje kapsamları birleştirilmez, temsil edilemeyen proje kapsamı rapora genişlemez', () => {
   const base = PKG.kanitlar[4];
+  for (const kapsam of [[], ['P-A', 'P-A'], ['P-A', ' '], ['P-A', null], ['P-A', 'P-C']]) {
+    const evidence = { istek: { kapsam: { tur: 'projeler', kimlikler: ['P-A', 'P-B'] } }, kanitlar: [{ ...base, kapsam }] };
+    const ref = { tur: 'gonderge', gonderge: base.id };
+    assert.equal(composition.resolveReportMeasure(ref, composition.reportMeasureIndex(evidence), evidence).kod, 'OLCU');
+  }
   for (const label of ['Şube Açılışı #1', 'Çalışma…', ' ', 'A\u0001', 'X'.repeat(161)]) {
     const evidence = { kanitlar: [{ ...base, kapsam: [label] }] };
     const result = composition.resolveReportMeasure({ tur: 'gonderge', gonderge: base.id }, composition.reportMeasureIndex(evidence), evidence);
@@ -628,6 +633,10 @@ test('özel sunumda hazır ayar kapalı bölümü korur, başlık ve kapasite pl
     gorseller: 'temel', bolumler: [{ bolum, bicimler: [{ tur: 'alt_baslik', en_cok: 1 }] }]
   });
   assert.deepEqual(plan.bolumler[0].izinli, []);
+  const saved = config({ yapi: { kip: 'ozel' }, bilesenler: { bolumler: [{ bolum, bicimler: [{ tur: 'alt_baslik', en_cok: 1 }] }] } });
+  assert.equal(reconcileStudioComponents(saved), saved);
+  const edited = toggleStudioComponent(saved, bolum, 'madde_listesi');
+  assert.equal(edited.sunum.bilesenler.bolumler[0].bicimler.find(({ tur }) => tur === 'alt_baslik').en_cok, 1);
   const explicit = config({ yapi: { kip: 'ozel' }, bilesenler: { bolumler: [{ bolum, bicimler: 'tumu' }] } });
   assert.ok(studioComponentSections(explicit).find((entry) => entry.kimlik === bolum).varsayilan);
 });
@@ -662,11 +671,15 @@ test('Word yalnızca taslağın bileşenlerini ve planın görsel sunumunu kabul
     assert.equal(names.has('bilginbilesensayisi'), false);
     assert.equal(names.get('BilginBilesenSayisi'), String(freeBlocks(view).length));
     const styles = parts.get('word/styles.xml').toString('utf8');
-    for (const name of ['BilginTabloBasligi', 'BilginTabloMetni']) {
+    const reviewed = await review(deps, view);
+    for (const name of ['BilginTabloBasligi', 'BilginTabloMetni', 'Caption']) {
       parts.set('word/styles.xml', Buffer.from(styles.replaceAll(name, 'OzelStil')));
       const modified = writeOoxmlPackage([...parts]);
       validateExecutiveReportTemplate(modified, custom);
-      assert.throws(() => render({ template: modified, style: custom }), (error) => error.code === 'REPORT_DOCX_TEMPLATE_INVALID');
+      assert.throws(() => render({ template: modified, style: custom }),
+        (error) => error.code === 'REPORT_DOCX_TEMPLATE_INVALID' && error.reason === 'bilesen_stilleri');
+      await assert.rejects(approve({ ...deps, loadAssets: async () => ({ style: custom, template: modified }) }, reviewed),
+        (error) => error.code === 'STUDIO_ASSETS_UNAVAILABLE');
     }
   });
 });
@@ -787,5 +800,177 @@ test('Word yüzde grafiği ölçeği değiştirmeden tam sayıda kesir ayırıc�
     const chart = doc.entries.get('word/charts/chart-bilesen1.xml').toString('utf8');
     assert.equal(chart.split('&quot;%&quot;General').length - 1, 3);
     assert.match(chart, /<c:v>50<\/c:v>/u);
+  });
+});
+
+test('proje kodu ve tekil adı tablo ve grafikte aynı yetkili ölçüyü gerektirir', () => {
+  const pkg = structuredClone(PKG);
+  pkg.kanitlar.push({ id: 'E8', tur: 'gorev', proje: 'P-A', proje_adi: 'Kuzey' },
+    { id: 'E9', tur: 'gorev', proje: 'P-B', proje_adi: 'Ufuk' });
+  const run = (etiket, gonderge) => {
+    const olcu = { tur: 'gonderge', gonderge };
+    const result = composition.assembleSectionComponents([
+      { tur: 'tablo', veri: { baslik: 'Sonuç', sutunlar: [{ tur: 'metin', kimlik: 'ad', baslik: 'Ad' },
+        { tur: 'olcu', kimlik: 'adet', baslik: 'Adet', birim: 'adet' }],
+        satirlar: [{ hucreler: [{ tur: 'metin', metin: etiket }, olcu], kanitlar: [gonderge] }] } },
+      { tur: 'grafik', veri: { baslik: 'Sonuç', cizim: 'cubuk', birim: 'adet', seriler: [{ ad: 'Adet', noktalar: [{ etiket, olcu }] }] } }
+    ], { bolum: { kimlik: 'faaliyetler', rol: 'faaliyet_ilerleme' }, izinli: ['tablo', 'grafik'].map((tur) => ({ tur, en_cok: 1 })),
+      evidencePackage: pkg, knownRefs: composition.reportCompositionKnownRefs(pkg) });
+    return result.sorunlar.map(({ kod }) => kod);
+  };
+  for (const label of ['P-A', 'Kuzey']) {
+    assert.deepEqual(run(label, 'E5'), []);
+    assert.deepEqual(run(label, 'E1'), ['OLCU', 'OLCU']);
+  }
+  for (const label of ['P-B', 'Ufuk']) assert.deepEqual(run(label, 'E5'), ['OLCU', 'OLCU']);
+  assert.deepEqual(run('Toplam', 'E1'), []);
+  assert.deepEqual(run('Kuzey ve çevresi', 'E1'), []);
+  pkg.kanitlar.at(-1).proje_adi = 'Kuzey';
+  assert.deepEqual(run('Kuzey', 'E1'), []);
+  assert.deepEqual(run('P-A', 'E1'), ['OLCU', 'OLCU']);
+});
+
+test('çok sütunlu tabloda dönem, eksik sayımın birimi ve proje kapsamı korunur', () => {
+  const pkg = structuredClone(PKG);
+  pkg.kanitlar.push({ ...pkg.kanitlar[0], id: 'E8', olcu: 'hareket' },
+    { ...pkg.kanitlar[0], id: 'E9', deger: 4, donem: { baslangic: '2026-10-26', bitis: '2026-11-01' } },
+    { ...pkg.kanitlar[4], id: 'E10', deger: null });
+  const run = (ref, birim, kanitlar = ['E1', 'E8'], metin = 'Hafta') => composition.assembleSectionComponents([
+    { tur: 'tablo', veri: { baslik: 'Ölçüler', sutunlar: [{ tur: 'metin', kimlik: 'ad', baslik: 'Ad' },
+      { tur: 'olcu', kimlik: 'sonuc', baslik: 'Sonuç', birim }, { tur: 'olcu', kimlik: 'diger', baslik: 'Diğer', birim: 'adet' }],
+    satirlar: [{ hucreler: [{ tur: 'metin', metin }, ref ? { tur: 'gonderge', gonderge: ref } : { tur: 'bos' },
+      { tur: 'gonderge', gonderge: 'E8' }], kanitlar }] } }
+  ], { bolum: { kimlik: 'faaliyetler', rol: 'faaliyet_ilerleme' }, izinli: [{ tur: 'tablo', en_cok: 1 }],
+    evidencePackage: pkg, knownRefs: composition.reportCompositionKnownRefs(pkg) }).sorunlar.map(({ kod }) => kod);
+  assert.deepEqual(run('E1', 'adet'), []);
+  assert.deepEqual(run('E9', 'adet', ['E1', 'E8', 'E9']), []);
+  assert.deepEqual(run('E9', 'adet'), ['OLCU']);
+  assert.deepEqual(run('E6', 'yuzde'), ['OLCU']);
+  assert.deepEqual(run('E6', 'adet', ['E6', 'E8']), []);
+  assert.deepEqual(run(null, 'yuzde'), []);
+  assert.deepEqual(run('E10', 'adet', ['E10', 'E8'], 'P-B'), ['OLCU']);
+});
+
+test('v3 doğrulaması paket dışı metin atfını ve başka projeye taşınan etiketi reddeder', async () => {
+  await withStudioStack({ gateway: componentGateway({ faulty: false }) }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    const { entry } = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime());
+    const { style } = await loadStudioAssets();
+    const check = (doc) => composition.validateReportCompositionV3(doc, { style, evidencePackage: entry.evidencePackage });
+    check(view.kompozisyon);
+    for (const type of ['vurgu_kutusu', 'grafik', 'tablo']) {
+      const doc = structuredClone(view.kompozisyon);
+      const section = doc.bolumler.find(({ kimlik }) => kimlik === (type === 'vurgu_kutusu' ? 'yonetici_degerlendirmesi' : 'faaliyetler'));
+      const block = section.bloklar.find((item) => item.tur === type && item.icerik === 'bilesen');
+      if (type === 'vurgu_kutusu') {
+        block.veri.kanitlar = block.kaynaklar = ['E9999'];
+        section.kaynaklar = [...new Set(section.bloklar.flatMap((item) => item.kaynaklar))];
+      } else if (type === 'tablo') {
+        block.veri.satirlar[0].hucreler[0].metin = block.veri.satirlar[1].hucreler[1].kapsam.kimlik;
+      } else {
+        const [a, b] = block.veri.seriler[0].noktalar;
+        [a.etiket, b.etiket] = [b.etiket, a.etiket];
+      }
+      assert.throws(() => check(doc), (error) => error.code === 'BLOK', type);
+    }
+  });
+});
+
+test('önceki dönem tek projenin ikinci satırına dönüşmez', async () => {
+  await withStudioStack({ gateway: componentGateway({ faulty: false }) }, async ({ deps }) => {
+    const body = config();
+    body.istek.kapsam = { tur: 'proje', kimlikler: ['PRJ-KUZEY'] };
+    body.istek.karsilastirma = 'onceki_donem';
+    const view = await generate(deps, body);
+    assert.deepEqual(componentIssues(view), []);
+    const rows = freeBlocks(view).find(({ tur }) => tur === 'tablo').veri.satirlar;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].hucreler[1].donem.baslangic, view.kompozisyon.rapor.donem.baslangic);
+  });
+});
+
+test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda ölçü başlıklarına yer ayırır', async () => {
+  for (const count of [1, 4, 5, 6]) {
+    const gateway = studioGateway(({ messages }) => {
+      const response = JSON.parse(writerResponseFor(messages));
+      const { id } = evidenceOf(messages).kanitlar.find(({ olcu }) => olcu === 'acik');
+      const olcu = { tur: 'gonderge', gonderge: id };
+      const headings = ['Tamamlanan', 'Açık', 'Geciken', 'Yaklaşan', 'Tamamlanan (önceki)', 'Engellenen', 'Gecikmedeki'];
+      response.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bilesenler = [
+        { tur: 'gosterge_karti', veri: { kartlar: Array.from({ length: count }, (_, i) => ({
+          etiket: 'İnceleme bekleyen faaliyetlerin dönem göstergesi ' + (i + 1), olcu
+        })) } },
+        { tur: 'tablo', veri: { baslik: 'Dönem göstergeleri', sutunlar: [{ kimlik: 'ad', baslik: 'Proje', tur: 'metin' },
+          ...headings.map((baslik, i) => ({ kimlik: 'durum_' + i, baslik, tur: 'olcu', birim: 'adet' }))],
+        satirlar: [{ kanitlar: [id], hucreler: [{ tur: 'metin', metin: 'Proje 1' }, ...headings.map(() => olcu)] }] } }
+      ];
+      return { text: JSON.stringify(response) };
+    });
+    await withStudioStack({ gateway }, async ({ deps }) => {
+      const view = await generate(deps, config());
+      assert.deepEqual(componentIssues(view), []);
+      const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
+      const tables = [...doc.xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].map(([xml]) => xml);
+      const cards = tables.find((xml) => xml.includes('İnceleme bekleyen faaliyetlerin'));
+      const rows = [...cards.matchAll(/<w:tr>[\s\S]*?<\/w:tr>/gu)].map(([xml]) => xml);
+      assert.equal(rows.length, Math.ceil(count / 3));
+      assert.equal((cards.match(/İnceleme bekleyen faaliyetlerin/gu) ?? []).length, count);
+      assert.ok(rows.every((row) => (row.match(/<w:tc>/gu) ?? []).length <= 5 && row.includes('<w:cantSplit')));
+      const table = tables.find((xml) => xml.includes('Gecikmedeki'));
+      const widths = [...table.matchAll(/<w:gridCol w:w="(\d+)"\/>/gu)].map(([, width]) => Number(width));
+      assert.equal(widths.reduce((sum, width) => sum + width), 9026);
+      assert.ok(widths[0] > 0 && widths.slice(1).every((width) => width >= 1100));
+    });
+  }
+});
+
+test('sayısal hücre ve satır dayanakları Stüdyo ile Word notuna birlikte girer', async () => {
+  const gateway = studioGateway(({ messages }) => {
+    const response = JSON.parse(writerResponseFor(messages));
+    response.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bilesenler = [
+      { tur: 'tablo', veri: { baslik: 'Dayanaklar', sutunlar: [{ kimlik: 'adet', baslik: 'Adet', tur: 'olcu', birim: 'adet' }],
+        satirlar: ['E3', 'E4'].map((gonderge, i) => ({ hucreler: [{ tur: 'gonderge', gonderge }], kanitlar: [i ? gonderge : 'B1'] })) } }
+    ];
+    return { text: JSON.stringify(response) };
+  });
+  await withStudioStack({ gateway }, async (stack) => {
+    const deps = { ...stack.deps, sourcesFlag: () => true };
+    const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config(), kaynaklar: { ekBilgi: 'Yönetici notu' } } });
+    const note = composition.reportComponentSourceNote(freeBlocks(view).find(({ tur }) => tur === 'tablo'));
+    const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
+    assert.match(note, /Satır 1: Rota kayıtları ve yöneticinin sağladığı ek kaynaklar\. Satır 2: Rota kayıtları\./u);
+    assert.ok(paragraphs(doc.xml).some(({ text }) => text.includes(note)));
+  });
+});
+
+test('önceki hafta sayımı ancak karşılaştırma atfıyla çok sütunlu v3 tabloda kalır', async () => {
+  const gateway = studioGateway(({ messages }) => {
+    const response = JSON.parse(writerResponseFor(messages));
+    const evidence = evidenceOf(messages);
+    const [current, previous] = evidence.kanitlar.filter((item) => item.olcu === 'tamamlanan' && item.kapsam.length > 1);
+    const activity = evidence.kanitlar.find(({ olcu }) => olcu === 'hareket');
+    const row = { hucreler: [previous, activity].map(({ id }) => ({ tur: 'gonderge', gonderge: id })), kanitlar: [current.id, activity.id] };
+    const table = { tur: 'tablo', veri: { baslik: 'Haftalık sonuçlar',
+      sutunlar: ['tamamlanan', 'hareket'].map((kimlik) => ({ kimlik, baslik: kimlik, tur: 'olcu', birim: 'adet' })), satirlar: [row] } };
+    const comparison = structuredClone(table);
+    comparison.veri.satirlar[0].kanitlar.push(previous.id);
+    response.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bilesenler = [table, comparison];
+    return { text: JSON.stringify(response) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const body = config();
+    body.istek.karsilastirma = 'onceki_donem';
+    const view = await generate(deps, body);
+    assert.deepEqual(componentIssues(view).map(({ kod }) => kod), ['OLCU']);
+    const { entry } = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime());
+    const { style } = await loadStudioAssets();
+    const doc = structuredClone(view.kompozisyon);
+    const check = () => composition.validateReportCompositionV3(doc, { style, evidencePackage: entry.evidencePackage });
+    check();
+    const section = doc.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
+    const table = section.bloklar.find(({ tur, icerik }) => tur === 'tablo' && icerik === 'bilesen');
+    const row = table.veri.satirlar[0];
+    assert.equal(row.kanitlar.pop(), row.hucreler[0].kanitlar[0]);
+    assert.throws(check, (error) => error.code === 'BLOK');
   });
 });

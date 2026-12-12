@@ -418,6 +418,8 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     negatif_iz_taslakta: traces.filter((trace) => draftText.includes(trace)),
     negatif_iz_wordde: typeof docxText === 'string' ? traces.filter((trace) => docxText.includes(trace)) : null,
     negatif_baslik_iletide: negativeTitles.filter((title) => writerText.includes(title)),
+    negatif_baslik_taslakta: negativeTitles.filter((title) => draftText.includes(title)),
+    negatif_baslik_wordde: typeof docxText === 'string' ? negativeTitles.filter((title) => docxText.includes(title)) : null,
     kelimesi_kelimesine_baslik: titles.map((task) => task.kod),
     ...(components.length ? { bilesenler_dahil: {
       atif_yapilan_gorev: allTasks.size,

@@ -2,7 +2,7 @@ import 'server-only';
 import { isDeepStrictEqual } from 'node:util';
 import { posix as posixPath } from 'node:path';
 import { SaxesParser } from 'saxes';
-import { composeReportDraft, reportSourceLabel, SCOPE_FIELDS, sameCodes, sameScope, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS, reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs } from '../../../domain/ai/report/reportComponentComposition.js';
+import { composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, SCOPE_FIELDS, sameCodes, sameScope, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS, reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs } from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
   parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
@@ -2195,12 +2195,14 @@ function requireComponentComposition(composition, input, options) {
   return bySection;
 }
 
-function componentTableColumns(columns) {
+function componentTableColumns(columns, rows) {
   const equalWidth = Math.floor(9026 / columns.length);
   const measures = columns.filter((column) => column.tur === 'olcu').length;
   const texts = columns.length - measures;
-  // Karma tabloda metne üç pay ayır, sayısal sütunları 900–1500 dxa aralığında tut.
-  const measureWidth = texts ? Math.min(1500, Math.max(900, Math.floor(9026 / (measures + 3 * texts)))) : equalWidth;
+  // Geniş tabloda kısa etiketler için üç pay ayırıp ölçü başlıklarını sıkıştırma.
+  const compact = measures >= 6 && columns.every((column, i) => column.tur === 'olcu'
+    || (column.baslik.length <= 10 && rows.every((row) => row[i].length <= 10)));
+  const measureWidth = texts && !compact ? Math.min(1500, Math.max(900, Math.floor(9026 / (measures + 3 * texts)))) : equalWidth;
   const textWidth = texts ? Math.floor((9026 - measures * measureWidth) / texts) : 0;
   const widths = columns.map((column) => (column.tur === 'olcu' ? measureWidth : textWidth));
   widths[widths.length - 1] += 9026 - widths.reduce((sum, width) => sum + width, 0);
@@ -2219,12 +2221,19 @@ function componentCardsXml(templateTable, cards, style) {
     }).replace(/(<w:top w:val="single" w:sz="18" w:space="0" w:color=")[0-9A-F]{6}("\/>)/u, `$1${colour}$2`);
   });
   const gap = 120;
-  const width = Math.floor((9026 - gap * (cells.length - 1)) / cells.length);
-  const last = 9026 - gap * (cells.length - 1) - width * (cells.length - 1);
-  const resized = cells.map((cell, index) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u, `<w:tcW w:w="${index === cells.length - 1 ? last : width}" w:type="dxa"/>`));
-  const grid = resized.map((_cell, index) => `<w:gridCol w:w="${index === cells.length - 1 ? last : width}"/>`).join(`<w:gridCol w:w="${gap}"/>`);
+  const columns = cells.length === 4 ? 2 : Math.min(3, cells.length);
+  const width = Math.floor((9026 - gap * (columns - 1)) / columns);
+  const widths = Array.from({ length: columns }, (_, i) => i === columns - 1 ? 9026 - (width + gap) * i : width);
+  const grid = widths.map((size) => `<w:gridCol w:w="${size}"/>`).join(`<w:gridCol w:w="${gap}"/>`);
   const trPr = /<w:trPr>[\s\S]*?<\/w:trPr>/u.exec(templateTable)?.[0] ?? '<w:trPr><w:cantSplit/></w:trPr>';
-  return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid><w:tr>${trPr}${resized.join(spacer)}</w:tr></w:tbl>`;
+  const rows = [];
+  for (let i = 0; i < cells.length; i += columns) {
+    const row = cells.slice(i, i + columns).map((cell, j) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u,
+      `<w:tcW w:w="${widths[j]}" w:type="dxa"/>`));
+    const props = row.length === columns ? trPr : trPr.replace('<w:trPr>', '<w:trPr><w:gridAfter w:val="2"/>');
+    rows.push(`<w:tr>${props}${row.join(spacer)}</w:tr>`);
+  }
+  return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid>${rows.join('')}</w:tbl>`;
 }
 
 function componentChartXml(chart, style) {
@@ -2327,6 +2336,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const { entries, textPart, relationshipParts, documentRels, coverMedia, types } = readReportTemplate(template, style);
   const componentStyles = new Set([...componentSections.values()].flatMap((blocks) =>
     blocks.flatMap(({ tur }) => tur === 'tablo' ? ['BilginTabloBasligi', 'BilginTabloMetni'] : [COMPONENT_PARAGRAPH_STYLES[tur]]).filter(Boolean)));
+  for (const blocks of componentSections.values()) {
+    if (blocks.some(({ tur }) => REPORT_DATA_COMPONENTS.includes(tur))) componentStyles.add('Caption');
+  }
   if (componentStyles.size) {
     for (const { name, attributes } of wordChildren(textPart('word/styles.xml'))) {
       if (name === 'w:style' && attributes['w:type'] === 'paragraph') componentStyles.delete(attributes['w:styleId']);
@@ -2405,8 +2417,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           return `<w:p><w:pPr><w:pStyle w:val="${COMPONENT_PARAGRAPH_STYLES.vurgu_kutusu}"/><w:keepLines/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="${paletteHex(style, HIGHLIGHT_COLOURS[data.nitelik])}"/></w:rPr><w:t xml:space="preserve">${xmlText(REPORT_HIGHLIGHT_LABELS[data.nitelik])}:</w:t></w:r>${textRun(' ' + data.metin)}${sourceRun(data)}</w:p>`;
         case 'tablo': {
           tableNumber += 1;
-          const columns = componentTableColumns(data.sutunlar);
           const rows = data.satirlar.map((row) => row.hucreler.map((cell) => (cell.tur === 'metin' ? cell.metin : formatReportMeasure(cell))));
+          const columns = componentTableColumns(data.sutunlar, rows);
           // Bileşen tablosunda toplam satırı yoktur: son satır vurgusu (tblLook lastRow) iki biçimde de kapatılır.
           const table = genericTable(columns, rows, tablePr.replace(/w:lastRow="1"/u, 'w:lastRow="0"').replace(/w:val="0060"/u, 'w:val="0020"'));
           return caption(tableNumber, data.baslik, true) + table + componentNote(component);

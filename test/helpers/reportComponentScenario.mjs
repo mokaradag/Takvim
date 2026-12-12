@@ -15,7 +15,9 @@ const ref = (gonderge) => ({ tur: 'gonderge', gonderge });
 
 /** Kanıt paketinden proje bazlı tamamlanma ölçüleri (tek kapsam kodlu, dönemli sayımlar). */
 function projectCompletions(evidence) {
-  return evidence.kanitlar.filter((item) => item.tur === 'olcu' && item.olcu === 'tamamlanan' && item.kapsam?.length === 1 && item.donem);
+  const period = evidence.paket?.istek?.donem;
+  return evidence.kanitlar.filter((item) => item.tur === 'olcu' && item.olcu === 'tamamlanan' && item.kapsam?.length === 1
+    && item.donem && item.donem.baslangic === period?.baslangic && item.donem.bitis === period?.bitis);
 }
 function snapshot(evidence, name) {
   const measure = evidence.kanitlar.find((item) => item.tur === 'olcu' && item.olcu === name && item.veri_ani);
@@ -92,4 +94,3 @@ export function componentGateway(options = {}) {
     return { text: JSON.stringify(draft) };
   });
 }
-

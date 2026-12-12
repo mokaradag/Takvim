@@ -493,8 +493,7 @@ export function reconcileStudioComponents(config) {
     if (entry.bicimler === 'tumu') return entry;
     // Sabit blokların kapasitesi üretim planına aittir, kayıtlı tercihi değiştirmez.
     const choices = studioComponentChoices(config);
-    const bicimler = entry.bicimler.filter(({ tur }) => tur === 'paragraf' || (choices.includes(tur)
-      && (tur !== 'alt_baslik' || entry.bicimler.some((item) => item.tur !== 'alt_baslik' && choices.includes(item.tur)))));
+    const bicimler = entry.bicimler.filter(({ tur }) => tur === 'paragraf' || choices.includes(tur));
     return { ...entry, bicimler: bicimler.length ? bicimler : [{ tur: 'paragraf', en_cok: REPORT_COMPONENT_MAX_PER_SECTION.paragraf }] };
   });
   if (JSON.stringify(next) === JSON.stringify(preferences)) return config;

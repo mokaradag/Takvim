@@ -654,13 +654,13 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const saved = incoming.yapilandirma;
     const savedMappings = structureInput(saved).kaynak_esleme ?? [];
     const { config: edited, session: previousSession } = configurationRef.current;
-    const edits = structureEdits.current;
+    const discardedStructure = differentDraft && (structureEdits.current.layout || structureEdits.current.titles?.size);
     if (differentDraft) {
-      configChanges.current.get('sunum')?.delete('bilesenler');
-      delete edits.smartReset;
-      delete edits.mode;
-      if (edits.resetVisibility) edits.resetVisibility.smartReset = false;
+      // Kaynak kararları aşağıda oturum ve kapsam bağlarıyla denetlenir. Diğer düzenlemeler taslağa aittir.
+      configChanges.current = new Map();
+      structureEdits.current = {};
     }
+    const edits = structureEdits.current;
     let base = configEdited.current ? applyConfigChanges(saved, configChanges.current) : saved;
     const confirmedPresentation = priorDraftId === incoming.kimlik && configChanges.current.get('sunum')?.has('bilesenler');
     if (!confirmedPresentation && sectionPresentationConflicts(base.sunum.bilesenler?.bolumler, {
@@ -696,21 +696,16 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const savedStructure = ignored.length ? dropSourceMappings(saved, ignored) : saved;
     base = { ...base, yapi: savedStructure.yapi };
     if (edits.smartReset) base = setStructureMode(base, 'akilli');
-    if (edits.layout && !differentDraft) {
+    if (edits.layout) {
       // Yerel özel bölümü kayıtlı bölümle aynı kısa kimlikten tanıyamayız.
       base = { ...base, yapi: { ...edited.yapi, yaklasim: structureInput(base).yaklasim } };
     } else if (edits.mode) base = setStructureMode(base, edits.mode);
     for (const [id, title] of edits.titles ?? []) {
-      if (!differentDraft || !REPORT_CUSTOM_SECTION_ID.test(id)) base = renameStructureSection(base, id, title);
+      base = renameStructureSection(base, id, title);
     }
-    const discardedLayout = differentDraft && (edits.layout || [...(edits.titles?.keys() ?? [])].some((id) => REPORT_CUSTOM_SECTION_ID.test(id))
-      || localMappings.some(({ bolumler }) => bolumler?.length === 0));
-    if (discardedLayout) {
-      edits.layout = false;
-      edits.titles = new Map([...(edits.titles ?? [])].filter(([id]) => !REPORT_CUSTOM_SECTION_ID.test(id)));
-      edits.newCustom = new Set();
+    if (discardedStructure || (differentDraft && localMappings.some(({ bolumler }) => bolumler?.length === 0))) {
       setNotice({ ton: 'uyari', baslik: 'Farklı rapor taslağı açıldı',
-        metin: 'Özel bölüm değişiklikleri yeni taslağa taşınmadı. Özel bölüm düzenini ve kaynak hedeflerini gözden geçirin.', discardedLayout: true });
+        metin: 'Bölüm değişiklikleri yeni taslağa taşınmadı. Bölüm düzenini ve kaynak hedeflerini gözden geçirin.', discardedLayout: true });
     }
     if (edits.approach) base = setStructureApproach(base, structureInput(edited).yaklasim);
     const localTargets = new Set(localMappings.flatMap(({ bolumler }) => bolumler ?? []));
@@ -718,7 +713,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (edits.resetVisibility?.approach !== undefined) presetBase = setStructureApproach(presetBase, edits.resetVisibility.approach);
     if (structureInput(presetBase).kip === 'ozel') {
       for (const [id, title] of edits.resetVisibility?.titles ?? []) {
-        if (!differentDraft || !REPORT_CUSTOM_SECTION_ID.test(id)) presetBase = renameStructureSection(presetBase, id, title);
+        presetBase = renameStructureSection(presetBase, id, title);
       }
     }
     const headings = structureHeadingsRef.current;
