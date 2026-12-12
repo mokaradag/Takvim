@@ -1184,7 +1184,10 @@ Durumlar: uygulandı ve sınandı; birleştirilmedi (PR açık); dış nitelendi
 - **Taban (`05e4f2e`):** derleme başarılı; `bilesen` 13/13; haftalık ekip belgesi 8 sayfa; Stüdyo bileşenleri salt
   okunur ve bölüm sonunda.
 - **Belirlenimci:** `test/ai-executive-report-composition-editing.test.mjs` 9 sınama (Katman A 6, Katman B 3).
-  Tam paket sonucu bekleniyor; `npm run lint` temiz, `npm run build` başarılı, `git diff --check` temiz.
+  Tam paket 8.702/8.702; `npm run lint` temiz, `npm run build` başarılı, `git diff --check` temiz. İlk tam koşuda
+  E4A'nın bozduğu 2 sınama bulunup düzeltildi. Yazar mimarisi sınırında Stüdyo taslak modülü yazar planını artık
+  içe aktarmıyor; taşınabilir bölümler hizmetten parametre olarak geliyor. Kabul kümesi listesine `kompozisyon`
+  eklendi. Bu düzeltmeden sonra `kompozisyon` kümesi son kodla yeniden 12/12 geçti.
 - **Tarayıcı:** `kompozisyon` 12/12 (1920–320, açık/koyu, altı vurgu, %125 ve %200, klavye, hareket azaltma, zorla
   renk, özel yapıda bölüm sırası, 50 görevli amiral). Regresyonda `bilesen` 13/13, `yapi` 19/19, `sunum` 16/16 ve
   `davranislar` 83/84 geçti. Düşen `takvim-gunu-419` tek başına iki koşuda geçti; E4A takvime dokunmaz. Kabulde iki
@@ -1275,7 +1278,9 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
   `richTextEditor.js` (yuva süslemeleri, dikey yarı bırakma sınırı); `StudioWorkspace.jsx` (anahat bölüm sırası,
   Alt+↑/↓, odak geri yükleme); `StudioComponents.jsx`, `studioModel.js`, `ExecutiveReportStudio.jsx`,
   `executive-report.css` (E4A bloğu).
-- Sınamalar: `test/ai-executive-report-composition-editing.test.mjs` (Katman A 6, Katman B 3).
+- Sınamalar: `test/ai-executive-report-composition-editing.test.mjs` (Katman A 6, Katman B 3);
+  `test/kurumsal-arayuz-kabul.test.mjs` küme listesine `kompozisyon` eklendi. `reportStudioDraft.js` yazar
+  modüllerini içe aktarmaz; taşınabilir bölümler hizmetten parametreyle gelir (yazar mimarisi sınaması).
 - Betikler: kabul betiğinde `kompozisyon` kümesi, senaryo süzgeci (`<dizin> <küme> <süzgeç>`) ve zorla renk seçeneği;
   davranış betiğinde `raporKompozisyonDuzenleme` yolculuğu; `raporBilesenleri` bekleme seçicisi güncellendi.
 - Kabul kaydı: `docs/kayitlar/4i-e4a-etkilesimli-kompozisyon-2026-12-12/`.

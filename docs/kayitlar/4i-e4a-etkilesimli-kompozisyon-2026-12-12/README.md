@@ -60,7 +60,7 @@ sürümü 0.
 | --- | --- | --- | --- |
 | A — alan | Düzen sözleşmesi, liste kuralı, belge düzeyinde tek kimlik, adım adım taşıma, dönüşümde değer ve eksik değer korunumu, ölçüden bileşen, kimlik üretimi, bölüm sırası ve köken bağı | 6/6 | `test/ai-executive-report-composition-editing.test.mjs` |
 | B — bütünleşme | Gerçek Stüdyo hizmeti: araya yerleştirme, dönüştürme, yeni kimlik, yönetici vurgusu, kayıt, yeniden açma, silinen kimliğin yeniden kullanılamaması, inceleme, onay, Word sırası ve sayıları; bölümler arası taşıma; özel yapıda bölüm sırası ve onay düşmesi; akıllı yapıda sıranın reddi; model çağrısı 1 (yalnızca üretim) | 3/3 | aynı dosya |
-| Regresyon | Tam paket, `npm run lint`, `npm run build`, `git diff --check` | aşağıda (son kapı) | yerel koşu |
+| Regresyon | Tam paket, `npm run lint`, `npm run build`, `git diff --check` | 8.702/8.702 (3 dk 47 sn); lint temiz; derleme başarılı; diff temiz | yerel koşu (son kapı, aşağıda) |
 | C — tarayıcı | `kompozisyon` 12/12; regresyon: `bilesen` 13/13, `yapi` 19/19, `sunum` 16/16, `davranislar` 83/84 (aşağıda) | geçti | `node scripts/kurumsal-arayuz-kabul.mjs <dış-dizin> <küme>` |
 | C — Word | 8 belge, 49 sayfa LibreOffice ile çizildi ve incelendi | geçti; bir sayfalama gözlemi | depo dışı |
 | D — canlı | Tek Haiku 5.5 (`low`) koşusu | **reddedildi** (`PLANNER_CALL_COUNT_UNEXPECTED`; 2 sağlayıcı isteği); yeniden denenmedi | `canli-model-kullanimi.json` |
@@ -123,6 +123,18 @@ birebir aynıdır ve E4A'dan bağımsızdır. İncelenen ekran görüntüleri: a
 `davranislar` 83/84 (2 dk 38 sn). `davranislar` kümesinde düşen tek senaryo `takvim-gunu-419` oldu ("Yapışkan hafta
 başlığı en az bir gün satırının görünür bölümünü bırakmalı"). Senaryo tek başına iki ayrı koşuda geçti. E4A takvim
 koduna dokunmaz. Bu, tam küme yükü altında görülen aralıklı bir zamanlama hatası olarak kaydedildi; düzeltilmedi.
+
+## Son kapı
+
+| Denetim | Sonuç |
+| --- | --- |
+| `npm test` (ilk tam koşu) | 8.700/8.702. E4A'nın bozduğu 2 sınama: (1) yazar mimarisi, çünkü `reportStudioDraft.js` yazar planı modülünü içe aktarıyordu; (2) kabul kümesi listesi, çünkü `kompozisyon` eksikti |
+| Düzeltme | Taşınabilir bölüm kimlikleri artık `reportStudioService.js` içinde hesaplanır ve parametreyle geçer; mimari sınır gevşetilmedi. Sınama listesine `kompozisyon` eklendi |
+| `npm test` (son) | **8.702/8.702**, 0 başarısız, 0 atlanan (3 dk 47 sn) |
+| `npm run lint` | Uyarı ya da hata yok |
+| `npm run build` | Başarılı |
+| `git diff --check` | Temiz |
+| `kompozisyon` (son kodla yeniden) | 12/12 (1 dk 55 sn) |
 
 ## Word varyantları (LibreOffice çizimi, Microsoft Word değil)
 
