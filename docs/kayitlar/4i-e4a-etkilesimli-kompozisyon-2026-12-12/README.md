@@ -12,7 +12,7 @@
 | Veri katmanı | Deponun bellek içi SQL Server ikizi; gerçek SQL Server kullanılmadı |
 | Tarayıcı | Playwright 1.63.0, kapsayıcıya önceden kurulu Chromium |
 | Belge çizimi | LibreOffice 24.2.7.2 (DOCX → PDF → sayfa görüntüleri); her sayfa görsel incelendi |
-| Canlı vekil | `claude-haiku-5-5`, `low` efor, deponun Claude CLI köprüsü; tek koşu (aşağıda) |
+| Canlı vekil | `claude-haiku-5-5`, `low` efor, deponun Claude CLI köprüsü; tek koşu, köprü tarafından reddedildi (aşağıda) |
 
 **Durumlar ayrı tutulur.** Uygulandı: evet. Sınandı: aşağıdaki katmanlarda. Birleştirildi: hayır (PR açık).
 Dış nitelendirme: yapılmadı. Üretim kabulü: yapılmadı.
@@ -63,7 +63,7 @@ sürümü 0.
 | Regresyon | Tam paket, `npm run lint`, `npm run build`, `git diff --check` | aşağıda (son kapı) | yerel koşu |
 | C — tarayıcı | `kompozisyon` 12/12; regresyon: `bilesen` 13/13, `yapi` 19/19, `sunum` 16/16, `davranislar` 83/84 (aşağıda) | geçti | `node scripts/kurumsal-arayuz-kabul.mjs <dış-dizin> <küme>` |
 | C — Word | 8 belge, 49 sayfa LibreOffice ile çizildi ve incelendi | geçti; bir sayfalama gözlemi | depo dışı |
-| D — canlı | Tek Haiku 5.5 (`low`) koşusu | aşağıda | `canli-model-kullanimi.json` |
+| D — canlı | Tek Haiku 5.5 (`low`) koşusu | **reddedildi** (`PLANNER_CALL_COUNT_UNEXPECTED`; 2 sağlayıcı isteği); yeniden denenmedi | `canli-model-kullanimi.json` |
 
 ## Yönetici yolculuğu (15 adım, `raporKompozisyonDuzenleme`)
 
@@ -141,6 +141,37 @@ Sayfalarda taşma, kesik tablo, bozuk başlık, boş sayfa ya da işaret izi gö
 "Dayanak" notu sayfa sonunda şekilden ayrılıp sonraki sayfaya geçebiliyor (C'de Şekil 4, D/E'de Şekil 2). Bu,
 E3C'nin tutma kuralından gelen bir davranıştır ve E4A'da değiştirilmedi. Varsayılan düzenin bayt eşitliğini korumak
 için son kabul kapısına bırakıldı. H'deki tek noktalı çizgi grafik, E3B/C bileşen önerisinden gelir.
+
+## Tek canlı vekil koşusu (başarısız; yeniden denenmedi)
+
+Komut: `node scripts/haftalik-ekip-raporu-kiyasi.mjs kosu --kayit <depo-dışı-dizin> --ayrinti kapsamli --bilesenler acik`.
+Uyumluluk koşudan önce denetlendi: kipler, seçenekler, depo dışı kayıt dizini ve bütçe (1 istek, 120.000
+önbelleksiz girdi, 64.000 çıktı, 600 sn). Ayrıntı: `canli-model-kullanimi.json`.
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Sonuç | **Reddedildi**: `PLANNER_CALL_COUNT_UNEXPECTED`; taslak, onay ve Word yok |
+| Sağlayıcı isteği | 2 (köprü çağrısı 1, köprü turu 2, düşünme bloğu 2); bütçe yalnızca bu nedenle aşıldı |
+| Süre | 236,4 sn (köprü 235,8 sn) |
+| Belirteç | 6 önbelleksiz girdi; **95.357 önbellek yazma** (ücretsizdir sayılmaz); 33.616 önbellek okuma; 62.502 çıktı (51.445 düşünme) |
+| Durdurma nedeni | Koşu kaydında yok (`null`); köprü defterinin son turu `end_turn` |
+| İstem | 57.038 karakter, özet `10bcad60…`; model çağrısız üretimle HEAD ve `main` @ `05e4f2e` için birebir aynı |
+| Yanıt | Köprü yanıt metni döndürmedi; boş metin Stüdyo'ya verilmedi |
+
+**Yorum (çıkarım).** Toplam çıktı istenen sınırı (61.660) aşıyor ve ikinci istek birincinin istemini önbellekten
+okuyor. Bu, ilk isteğin çıktı sınırına ulaşıp CLI'nın kendiliğinden bir devam turu açtığıyla tutarlıdır. Köprünün
+gizli devam koruması bunu yakaladı; sonuç kullanılmadı. Köprü istek başına bitiş nedenini kaydetmediği için bu kesin
+değildir.
+
+**E3B/C ile karşılaştırma (N = 1).** E3B/C koşusu 1 istekte 158,9 sn, 33.020 önbellek yazma ve 40.280 çıktıyla
+(30.151 düşünme) geçerli taslak üretmişti. E4A yazar istemini ve üretim yolunu değiştirmez; düşünme uzunluğu
+modelin kendi değişkenliğidir ve bu örneklemle genellenemez. Canlı taslak üretilemediği için canlı içerik üzerinde
+E4A düzenlemesi ve Word kıyası yapılmadı. Amiral önce/sonra kıyası yukarıdaki belirlenimci koşudadır. Talimat gereği
+ikinci koşu, model yükseltmesi ya da gizli devam yoktur.
+
+**Sonraki adım için bulgu.** Kapsamlı ayrıntıda düşük çaba bile çıktı sınırına yaklaşabiliyor. Bu, istenen çıktı
+sınırı ile düşünme bütçesinin ayarının 4I-B kurum içi nitelendirmesinde ele alınması gereken bir bulgudur. Bu PR'da
+bütçe ya da sınır değiştirilmedi.
 
 ## Bilinen sınırlar
 

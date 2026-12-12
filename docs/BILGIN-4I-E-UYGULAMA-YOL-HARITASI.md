@@ -13,7 +13,8 @@ ile akıllı rapor kompozisyonunu, kanıta dayalı bileşen üretimini ve dinami
 
 - **4I-E4A — Etkileşimli Rapor Kompozisyonu ve Gelişmiş Stüdyo Deneyimi:** üretim sonrası bileşen düzenleme,
   paragraflar arası yerleşim, görsel düzenleme, erişilebilir sıralama ve Word eşliği. Tek işlevsel PR olarak
-  **uygulandı** ve kapsayıcıda mühendislik kabulünden geçti (§13.3 ve §23). PR birleştirme kararı bekliyor.
+  **uygulandı**. Kapsayıcıda belirlenimci, tarayıcı ve LibreOffice belge kabulünden geçti. Tek canlı vekil koşusu
+  köprü tarafından reddedildi ve yeniden denenmedi (§13.3 ve §23). PR birleştirme kararı bekliyor.
 - **4I-E4B — Gelişmiş kaynak inceleme ve yapay zekâ destekli dönüşümler (planlandı):** çıkarılan metnin güvenli
   önizlemesi, PDF sayfa aralığı, Excel sayfa ve hücre aralığı daraltma ve model gerektiren açık kullanıcı
   dönüşümleri (§14).
@@ -859,7 +860,8 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | E1 kuralı: yalnızca ek kaynağa dayanan iddia `nesnel_olgu` olamaz. Belge ağırlıklı faaliyet raporunda küçük model bu sınıflandırmayı tutarlı uygulayamayabilir (§23 canlı gözlem) | Kural gevşetilmedi. Stüdyoda taslak artık reddedilmez: hatalı kayıt doğrulanmış iddia sayılmaz, işaretlenir ve yönetici kararı gerektirir (§12.1). 4I-B nitelendirmesinde ret sürer. İstem netliği ya da yönetici kaynağı olgularının sınıfı E3/E4'te ve kurum içi nitelendirmede değerlendirilecek |
 | "İnceledim, kararımı verdim" bir insan kararıdır, doğrulama değildir. Yönetici işaretli ifadeyi kanıtla karşılaştırmadan karar verebilir; çok sayıda işaret inceleme yorgunluğu yaratabilir | Kabul edildi: her işaret ayrı karar ister, toplu karar yoktur, karar anı kaydedilir ve son onay "bağımsız doğrulama değildir" beyanını ister. İşaret sayısı kurum içi nitelendirmede ölçülecek |
 | Kararlar bütün belge sürümüne bağlıdır; ilgisiz bir paragraftaki gerçek düzenleme de bütün kararları düşürür (yeniden onay yükü) | Bilinçli ödünleşim (§12.1.1): ifade düzeyinde karar, kapsam dışı bırakılan bağlamsal iddia izlemesini gerektirir. Kanonik kayıt ve yalnız karar isteği kararları korur |
-| Kabul aracı: Claude CLI köprüsünde çağrı başına çıktı sınırı toplamı garanti etmiyor; sınıra ulaşınca CLI iç devamla birden çok API isteği yapabiliyor (ölçüldü: 1.024 sınırla 5 istek, 4.096 çıktı) | Yalnızca geliştirme kabul aracı; köprü bu çağrıyı reddeder. Canlı koşuda kayıt temelli bütçe ve iç devam görülünce durdurma kuralı uygulandı. Üretim sağlayıcısını etkilemez |
+| Kabul aracı: Claude CLI köprüsünde çağrı başına çıktı sınırı toplamı garanti etmiyor; sınıra ulaşınca CLI iç devamla birden çok API isteği yapabiliyor (ölçüldü: 1.024 sınırla 5 istek, 4.096 çıktı) | Yalnızca geliştirme kabul aracı; köprü bu çağrıyı reddeder. Canlı koşuda kayıt temelli bütçe ve iç devam görülünce durdurma kuralı uygulandı. Üretim sağlayıcısını etkilemez. E4A'nın tek canlı koşusu (Kapsamlı, bileşenler açık) bu nedenle reddedildi: 2 istek, 62.502 çıktı (51.445 düşünme), 61.660 sınır; yeniden denenmedi. Kapsamlı ayrıntıda çıktı sınırı ve düşünme bütçesi 4I-B nitelendirmesinde ele alınacak |
+| Word'de şeklin "Dayanak" notu sayfa sonunda şekilden ayrılıp sonraki sayfaya geçebiliyor (E4A LibreOffice çizimi) | E3C tutma kuralından gelir; E4A'da değiştirilmedi, çünkü varsayılan düzenin bayt eşitliği korunur. Microsoft Word kabulüyle birlikte son kapıda değerlendirilecek |
 | E3A sözleşmeleri üretime bağlı değildir | E3A kararı (§13.1). Birleşik teslimde yapılandırma, istem, kompozisyon sürümü, Stüdyo ve DOCX aynı onay ve indirme yoluna bağlanır |
 | Bileşen kimliği tür ve bölüm içerir; tür dönüştürme ve bölümler arası taşıma kimliği koruyamaz | E4A'da çözüldü: açık kullanıcı eylemi yeni kimlik alır; kimlik geçmişi türetim anahtarıyla saklanır ve silinen kimlik başka bileşene verilmez (§13.3) |
 | 50 görevli canlı koşunun özgün ölçümü 20 görev başlığını taslak genelinde buldu. Model ana tespiti bölümler arasında yineledi, bir yerde kaynakta olmayan bağlantı kurdu ve bir tarihin kökenini yanlış adlandırdı (§23) | E3B/C canlı koşusunda 14 başlık aynen aktarıldı (doğrudan karşılaştırılamaz); Rota ile yönetici notu tarih ayrımı korundu. Model yönergesi ve kurum içi nitelendirmede izlenmeye devam eder. Sunucuya mekanik Türkçe kuralı eklenmez |
@@ -930,7 +932,7 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | 4I-E3A — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #139) | **Tarihsel kayıt**: sözleşme 22, bütünleşme 30, sunum ve plan 11, 50 görevli kıyas 11 sınama; 48 senaryoluk E1 bayt eşitliği; 8.583/8.583 tam paket, lint, derleme (aşağıda) | **Yalnızca vekil gözlemi** (aşağıda): 2 sağlayıcı isteği (belge metinleri ve 50 görevli rapor), ikisi de ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
 | 4I-E3B — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #141): B1–B4 | **Tamam**: üretim sınaması 12, tam paket 8.651/8.651, lint, derleme; 48 senaryoluk E1 bayt eşitliği (aşağıda) | **Yalnızca vekil gözlemi**: 1 sağlayıcı isteği, ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Chromium (11 Aralık 11/11, 12 Aralık 13/13) | **Yapılmadı** |
 | 4I-E3C — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #141) | **Tamam**: Word XML ve numaralandırma sınamaları (aynı dosya) | Dışa aktarımda model çağrısı yok | LibreOffice ile 6 varyant ve canlı belge; Microsoft Word yapılmadı | **Yapılmadı** |
-| 4I-E4A — **UYGULANDI** (PR açık) | **Tamam**: etkileşimli kompozisyon, bölüm sırası (aşağıda) | **Tamam**: Katman A/B 9 sınama; tam paket, lint, derleme (aşağıda) | **Yalnızca vekil gözlemi**: tek koşu (aşağıda); dışa aktarımda ve düzenlemede model çağrısı yok | Chromium `kompozisyon` 12/12 ve regresyon kümeleri; LibreOffice ile 6 varyant; Microsoft Word yapılmadı | **Yapılmadı** |
+| 4I-E4A — **UYGULANDI** (PR açık) | **Tamam**: etkileşimli kompozisyon, bölüm sırası (aşağıda) | **Tamam**: Katman A/B 9 sınama; tam paket, lint, derleme (aşağıda) | **Tek koşu reddedildi** (köprü 2 sağlayıcı isteği gözledi; yeniden denenmedi); E4A düzenleme ve dışa aktarım yolu model çağırmaz; kurum içi nitelendirme yapılmadı | Chromium `kompozisyon` 12/12 ve regresyon kümeleri; LibreOffice ile 8 belge; Microsoft Word yapılmadı | **Yapılmadı** |
 | 4I-E4B — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 | Son endüstriyel kabul kapısı | Bir artım değildir | — | 4I-B nitelendirmesine bağlı | Microsoft Word, ekran okuyucu, gerçek SQL Server bekliyor | **Yapılmadı** |
 
@@ -1173,6 +1175,26 @@ Gerçek ekran okuyucu, Microsoft Word, gerçek SQL Server, resmî logo ve kurum 
   (2 önbelleksiz, 33.020 önbellek yazma), 40.280 çıktı (30.151 düşünme), geçerli taslak, işaretli iddia 0, 12/12
   kritik olgu, gövde 4 sayfa, 1 bileşen. Yeniden oynatma aynı özetleri verdi. Uygulayıcının tek okumasıyla editoryal
   ölçütler 4/5; akıllı kompozisyon 3/5 (az bileşen ve yinelenen tablo). Bu puanlar bağımsız insan puanı değildir.
+
+**4I-E4A mühendislik kabulü (2026-12-12).** Ayrıntılar
+[E4A kabul kaydında](kayitlar/4i-e4a-etkilesimli-kompozisyon-2026-12-12/README.md) ve
+[canlı kullanım kaydında](kayitlar/4i-e4a-etkilesimli-kompozisyon-2026-12-12/canli-model-kullanimi.json) yer alır.
+Durumlar: uygulandı ve sınandı; birleştirilmedi (PR açık); dış nitelendirme ve üretim kabulü yapılmadı.
+
+- **Taban (`05e4f2e`):** derleme başarılı; `bilesen` 13/13; haftalık ekip belgesi 8 sayfa; Stüdyo bileşenleri salt
+  okunur ve bölüm sonunda.
+- **Belirlenimci:** `test/ai-executive-report-composition-editing.test.mjs` 9 sınama (Katman A 6, Katman B 3).
+  Tam paket sonucu bekleniyor; `npm run lint` temiz, `npm run build` başarılı, `git diff --check` temiz.
+- **Tarayıcı:** `kompozisyon` 12/12 (1920–320, açık/koyu, altı vurgu, %125 ve %200, klavye, hareket azaltma, zorla
+  renk, özel yapıda bölüm sırası, 50 görevli amiral). Regresyonda `bilesen` 13/13, `yapi` 19/19, `sunum` 16/16 ve
+  `davranislar` 83/84 geçti. Düşen `takvim-gunu-419` tek başına iki koşuda geçti; E4A takvime dokunmaz. Kabulde iki
+  ürün kusuru bulunup düzeltildi: satır kaydıran paragrafta bırakma konumu ve 320 px kart etiketi.
+- **Word:** 8 belge, 49 sayfa LibreOffice ile çizildi ve incelendi. Taban ile E4A varsayılan düzen belgesi bayt bayt
+  aynıdır. Yönetici düzeni ve bölüm sırası Word'e aynen yansır. Bir sayfalama gözlemi §21'dedir.
+- **Canlı vekil:** tek Haiku 5.5 (`low`) koşusu köprü tarafından reddedildi (`PLANNER_CALL_COUNT_UNEXPECTED`).
+  Koşuda 2 sağlayıcı isteği, 236,4 sn, 6 önbelleksiz girdi, 95.357 önbellek yazma, 33.616 önbellek okuma ve
+  62.502 çıktı (51.445 düşünme) ölçüldü. Yeniden denenmedi. İstem, model çağrısız üretimde `main` ile birebir aynıdır;
+  E4A istemi değiştirmez.
 
 ## 24. Oturum devri
 
