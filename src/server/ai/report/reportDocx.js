@@ -2173,6 +2173,26 @@ function componentTableColumns(columns, rows) {
   return columns.map((column, index) => ({ baslik: column.baslik, genislik: widths[index], hiza: column.tur === 'olcu' ? 'orta' : null }));
 }
 
+// Kart ve ara hücrelerin paragraflarında keepNext yalnız pStyle'dan sonra gelir. Son satır serbest kalır.
+function paginateCardCell(cell, keep) {
+  for (const paragraph of wordChildren(cell).reverse()) {
+    if (paragraph.name !== 'w:p') continue;
+    const xml = elementXml(cell, paragraph).replace(/\/>$/u, '></w:p>');
+    const [first] = wordChildren(xml);
+    const properties = first?.name === 'w:pPr' ? first : null;
+    const pPr = (properties ? elementXml(xml, properties) : '<w:pPr/>').replace(/\/>$/u, '></w:pPr>');
+    const children = wordChildren(pPr);
+    const current = children.find(({ name }) => name === 'w:keepNext');
+    if (!keep && !current) continue;
+    const flag = keep ? '<w:keepNext/>' : '';
+    const offset = children.find(({ name }) => name !== 'w:pStyle')?.start ?? pPr.lastIndexOf('</');
+    const updated = current ? replaceElement(pPr, current, flag) : pPr.slice(0, offset) + flag + pPr.slice(offset);
+    const start = first?.start ?? xml.lastIndexOf('</');
+    cell = replaceElement(cell, paragraph, replaceElement(xml, properties ?? { start, end: start }, updated));
+  }
+  return cell;
+}
+
 function componentCardsXml(templateTable, cards, style) {
   const { cardCells, spacer, tblPr } = cardTemplateLayout(templateTable);
   const colour = paletteHex(style, 'ana_lacivert');
@@ -2195,11 +2215,8 @@ function componentCardsXml(templateTable, cards, style) {
     const row = cells.slice(i, i + columns).map((cell, j) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u,
       `<w:tcW w:w="${widths[j]}" w:type="dxa"/>`));
     const props = row.length === columns ? trPr : trPr.replace('<w:trPr>', '<w:trPr><w:gridAfter w:val="2"/>');
-    let content = row.join(spacer);
-    if (i + columns < cells.length) {
-      content = content.replaceAll('</w:pPr>', '<w:keepNext/></w:pPr>')
-        .replaceAll('<w:p></w:p>', '<w:p><w:pPr><w:keepNext/></w:pPr></w:p>');
-    }
+    const keep = i + columns < cells.length;
+    const content = row.map((cell) => paginateCardCell(cell, keep)).join(paginateCardCell(spacer, keep));
     rows.push(`<w:tr>${props}${content}</w:tr>`);
   }
   return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid>${rows.join('')}</w:tbl>`;

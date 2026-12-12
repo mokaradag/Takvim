@@ -497,12 +497,15 @@ function generatedIssue(component, index, chunkSources, evidencePackage, context
       const cited = row.kanitlar.map((ref) => index.get(ref)).filter((item) => item?.tur === 'olcu' || item?.tur === 'gecikme_payi');
       const columns = row.hucreler.map((cell, j) => identity(cell, proposal?.satirlar[i].hucreler[j]));
       const values = columns.filter(Boolean);
-      const projects = row.hucreler.filter((cell) => cell.tur === 'metin')
-        .map((cell) => context.projectOf(cell.metin, values)).filter((code) => code !== undefined);
+      const labels = row.hucreler.filter((cell) => cell.tur === 'metin').map((cell) => cell.metin);
+      const projects = labels.map((label) => context.projectOf(label, values)).filter((code) => code !== undefined);
+      // Karşılaştırma satırı birden çok dönem içerebilir. Her açık dönem en az bir ölçüye karşılık gelmeli.
+      if (values.length && labels.some((label) => context.periods.has(label) && !values.some((value) => value.period === label))) return 'OLCU';
       const single = cited.length === 1 && row.hucreler.filter((cell) => cell.tur === 'deger').length === 1;
       for (const [j, value] of columns.entries()) {
         if (!value) continue;
         const column = veri.sutunlar[j];
+        if (context.periods.has(column.baslik) && column.baslik !== value.period) return 'OLCU';
         const project = context.projectOf(column.baslik, values, projects.length > 0 && values.length === 1);
         if (column.birim !== value.unit || (project !== undefined && project !== value.project)) return 'OLCU';
         const total = !value.project && value.refs.some((ref) => row.kanitlar.includes(ref))
@@ -613,6 +616,7 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
     const data = structuredClone(raw.veri);
     let failure = null;
     let hasMeasures = false;
+    let lostReference = false;
     for (const [holder, key, cell] of measurePositions(type, data)) {
       if (!isPlainObject(cell) || cell.tur === 'metin') continue;
       const resolved = resolveReportMeasure(cell, index, evidencePackage);
@@ -622,6 +626,7 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
       }
       holder[key] = resolved.olcu;
       hasMeasures ||= resolved.olcu.tur === 'deger';
+      lostReference ||= resolved.olcu.tur === 'bos' && cell.tur !== 'bos';
     }
     if (failure) {
       issue(failure, identity);
@@ -631,7 +636,9 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
       const owner = hasMeasures ? 'sunucu' : 'model';
       const candidate = { kimlik: identity.kimlik, tur: type, sira: 1, sahip: owner, icerik: REPORT_COMPONENT_FREE_CONTENT, kaynaklar: [], veri: data };
       const component = validateReportComponent(candidate, { bolum, koken: owner, knownRefs, chunkSources, deriveRefs: true, generated: true });
-      const problem = generatedIssue(component, index, chunkSources, evidencePackage, context, raw.veri);
+      // Eksik ölçüde gönderge saklanmaz. Kalan değerlerin bağını da taslağa girmeden önce sınayalım.
+      const problem = generatedIssue(component, index, chunkSources, evidencePackage, context, raw.veri)
+        ?? (lostReference ? generatedIssue(component, index, chunkSources, evidencePackage, context) : null);
       if (problem) {
         issue(problem, identity);
         continue;

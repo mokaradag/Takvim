@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
-import { readDocxStringProperties } from './helpers/docxXml.mjs';
+import { checkOoxmlElementOrder, parseDocxXml, readDocxStringProperties } from './helpers/docxXml.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import { componentGateway, evidenceOf, planOf, proposalsFor } from './helpers/reportComponentScenario.mjs';
@@ -919,12 +919,26 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
       ];
       return { text: JSON.stringify(response) };
     });
-    await withStudioStack({ gateway }, async ({ deps }) => {
+    await withStudioStack({ gateway }, async (stack) => {
+      const assets = await loadStudioAssets();
+      const parts = readZipEntries(assets.template);
+      const name = 'word/document.xml';
+      const source = parts.get(name).toString('utf8');
+      const keep = count === 5 ? '<w:keepNext/>' : count === 6 ? '<w:keepNext w:val="0"/>' : '';
+      const spacing = '<w:spacing w:after="47"/>';
+      const custom = source.replace('<w:pStyle w:val="BilginGostergeDegeri"/>', '$&' + keep + spacing);
+      assert.notEqual(custom, source);
+      parts.set(name, Buffer.from(custom));
+      const template = writeOoxmlPackage([...parts]);
+      validateExecutiveReportTemplate(template, assets.style);
+      const deps = { ...stack.deps, loadAssets: async () => ({ ...assets, template }) };
       const view = await generate(deps, config());
       assert.deepEqual(componentIssues(view), []);
       const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
       const tables = [...doc.xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].map(([xml]) => xml);
       const cards = tables.find((xml) => xml.includes('İnceleme bekleyen faaliyetlerin'));
+      checkOoxmlElementOrder(parseDocxXml(doc.xml, name), name);
+      assert.equal(cards.split(spacing).length - 1, count);
       const rows = [...cards.matchAll(/<w:tr>[\s\S]*?<\/w:tr>/gu)].map(([xml]) => xml);
       assert.equal(rows.length, Math.ceil(count / 3));
       assert.equal((cards.match(/İnceleme bekleyen faaliyetlerin/gu) ?? []).length, count);
@@ -1043,6 +1057,15 @@ test('üretim ve son kompozisyon aynı proje, hesap ve dönem bağlarını doğr
     }
     check(cards('Kuzey', 'E1'), false);
     check(cards('Toplam', 'E1'), true);
+    const gap = (name) => chart(['Sonuç', 'Eksik'], ['E5', 'E6'], name);
+    check(gap('Kuzey'), true);
+    check(gap('Ufuk'), false);
+    const siblings = composition.assembleSectionComponents([gap('Ufuk'), gap('Kuzey')], {
+      bolum, izinli: [{ tur: 'grafik', en_cok: 1 }], evidencePackage: pkg, knownRefs
+    });
+    assert.deepEqual(siblings.sorunlar.map(({ kod }) => kod), ['OLCU']);
+    assert.deepEqual(siblings.bilesenler.map(({ veri }) => veri.seriler[0].ad), ['Kuzey']);
+    assert.equal(siblings.bilesenler[0].veri.seriler[0].noktalar[1].olcu.tur, 'bos');
     check(table(['Adet'], ['E1'], ['E1'], 'P-A'), false);
     other.proje_adi = 'Kuzey';
     check(chart(['Kuzey'], ['E5']), false);
@@ -1059,6 +1082,11 @@ test('üretim ve son kompozisyon aynı proje, hesap ve dönem bağlarını doğr
     check(chart(['Açık', 'Geciken', 'Eksik'], [open.id, zero.id, { tur: 'bos' }]), true);
     check(chart(['Açık', 'Kuzey'], ['E5', 'E8']), false);
     const dates = [previous, total].map(({ donem }) => composition.formatReportMeasurePeriod({ tur: 'deger', donem }));
+    check(table(['Adet'], ['E9'], ['E9'], dates[0]), true);
+    check(table(['Adet'], ['E9'], ['E9'], dates[1]), false);
+    check(table(dates, ['E9', 'E1'], ['E9', 'E1']), true);
+    check(table(dates, ['E9', 'E1'], ['E9', 'E1'], dates[1]), true);
+    check(table(dates, ['E1', 'E9'], ['E9', 'E1']), false);
     check(chart(['Tamamlanan', 'Açık'], ['E1', 'E2']), true);
     for (const kind of ['cizgi', 'cubuk']) {
       check(chart(dates, ['E9', 'E1'], 'Sonuç', kind), true);
