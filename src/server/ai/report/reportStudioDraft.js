@@ -158,7 +158,8 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
       kimlik: section.kimlik,
       baslik: planSection.baslik,
       paragraflar: Object.freeze(paragraphs),
-      one_cikan_tespit: highlight
+      one_cikan_tespit: highlight,
+      ...(original.bilesenler ? { bilesenler: original.bilesenler } : {})
     }));
   }
   const editedSet = new Set(edited);

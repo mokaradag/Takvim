@@ -720,12 +720,15 @@ ile C iş paketi (dinamik kurumsal DOCX) aynı işlevsel PR'da ve ortak kabulde 
 birlikte teslimi, onaylanan belgede bileşen kaybını ve geçici onay, indirme ve uyumluluk davranışlarını önler.
 
 - **Yapılandırma ve kompozisyon.** `bolum-sunumu-1` için mevcut yapılandırmaya geriye uyumlu isteğe bağlı uzantı
-  tercih edilir. `4i-kompozisyon-3` doğrulanmış bileşenleri kanonik biçimde taşır. v1/v2 şemaları, özetleri,
+  kullanılır. Yeni Stüdyo oturumlarında akıllı bileşenler açıktır. Yönetici bu seçeneği kapattığında
+  `sunum.bilesenler` istekten çıkar. Alanı göndermeyen eski istemciler de aynı yolu izler.
+  `4i-kompozisyon-3` doğrulanmış bileşenleri kanonik biçimde taşır. v1/v2 şemaları, özetleri,
   eski taslakların okunması, onaylanması ve indirilmesi ile 48 senaryoluk eski yazar bayt eşitliği korunur.
 - **Yazım ve sayısal çözüm.** Model mevcut tek yazım çağrısında bileşen ve yerleşim önerir. Sunucu kapalı şemayı,
   kökeni, kanıt üyeliğini, bölüm kaynak ve sunum iznini, tür ve tekrar sınırlarını doğrular. Sayısal değerler
   yetkili Rota E/F göndergelerinden birim, dönem, kapsam, köken ve kanıtıyla çözülür. Eksik değer boş kalır.
-  Oran için geçerli payda, karşılaştırma için uyumlu ölçüler gerekir. Geçersiz yapılar açıkça reddedilir.
+  Bileşen metinlerini ve etiketlerini yönetici kanıtlarıyla karşılaştırır. İddia kaydı anlatı ve öne çıkan
+  tespitle sınırlıdır. Oran için geçerli payda, karşılaştırma için uyumlu ölçüler gerekir. Geçersiz yapılar açıkça reddedilir.
 - **Önizleme ve dışa aktarım.** Stüdyo, PR #136 kurumsal arayüzüyle gerçek bileşenleri ve kullanılabilir
   bölüm tercihlerini gösterir. DOCX aynı kanonik kompozisyonun onay özetini doğrulayarak sekiz türü aynı
   içerik, sıra, değer ve kanıt bağlantılarıyla mevcut kurumsal şablon ve kapaklarla üretir. Bir bileşen

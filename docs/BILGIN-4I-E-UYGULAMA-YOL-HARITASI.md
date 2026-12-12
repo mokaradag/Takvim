@@ -836,7 +836,7 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | 4I-E1 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`) | **Tamam**: 4 yeni sınama dosyası (sözleşme, çıkarım, yaşam döngüsü, Stüdyo bütünleşmesi), tam paket, lint, derleme | **Yalnızca vekil gözlemi** (aşağıda); kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ile (aşağıda) | **Yapılmadı** |
 | 4I-E2 — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #138) | **Tamam**: Katman A 27, Katman B 30 senaryo; 48 senaryoluk E1 bayt eşitliği; iddia kaydı işaretleme [6d596102](https://github.com/mokaradag/Takvim/commit/6d596102) koşusunda 21 sınama ve Stüdyo kartı DOM sınamaları; tam paket 8.407/8.407, lint, derleme | **Yalnızca sınırlı vekil gözlemi** (aşağıda): 8 senaryoda 3 geçerli taslak; işaretleme sonrası aynı ham yanıtların yeniden oynatılmasında 8/8 kullanılabilir taslak (5'i yönetici kararıyla); yeni model çağrısı yok; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
 | 4I-E3A — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #139) | **Tarihsel kayıt**: sözleşme 22, bütünleşme 30, sunum ve plan 11, 50 görevli kıyas 11 sınama; 48 senaryoluk E1 bayt eşitliği; 8.583/8.583 tam paket, lint, derleme (aşağıda) | **Yalnızca vekil gözlemi** (aşağıda): 2 sağlayıcı isteği (belge metinleri ve 50 görevli rapor), ikisi de ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
-| 4I-E3B — **UYGULANDI** (PR açık) | **Tamam**: B1–B4, tek E3B/C PR'ında | **Tamam**: üretim sınaması 12, tam paket 8.651/8.651, lint, derleme; 48 senaryoluk E1 bayt eşitliği (aşağıda) | **Yalnızca vekil gözlemi**: 1 sağlayıcı isteği, ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium (11/11) | **Yapılmadı** |
+| 4I-E3B — **UYGULANDI** (PR açık) | **Tamam**: B1–B4, tek E3B/C PR'ında | **Tamam**: üretim sınaması 12, tam paket 8.651/8.651, lint, derleme; 48 senaryoluk E1 bayt eşitliği (aşağıda) | **Yalnızca vekil gözlemi**: 1 sağlayıcı isteği, ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Chromium (11 Aralık 11/11, 12 Aralık 13/13) | **Yapılmadı** |
 | 4I-E3C — **UYGULANDI** (PR açık) | **Tamam**: C, aynı PR'da | **Tamam**: Word XML ve numaralandırma sınamaları (aynı dosya) | Dışa aktarımda model çağrısı yok | LibreOffice ile 6 varyant ve canlı belge; Microsoft Word yapılmadı | **Yapılmadı** |
 | 4I-E4 — **PLANLANDI** | Uygulanmadı | — | — | — | — |
 
@@ -1058,9 +1058,12 @@ Gerçek ekran okuyucu, Microsoft Word, gerçek SQL Server, resmî logo ve kurum 
   sorunlar, karar yaşam döngüsü, Word eşliği, eski yol, yapılandırma kipleri). E3A sözleşme sınamalarının üretim
   bağlantısını dışlayan iki denetimi bağlantı kapsamına göre güncellendi. Tam paket 8.651/8.651, `npm run lint` temiz,
   `next build` başarılı, `git diff --check` temiz, `LEGACY_WRITER_DIGEST` değişmedi.
-- **Tarayıcı:** üretim derlemesinde `bilesen` kümesi 11/11 (1920, 1366 koyu, 1024, 768 koyu, 390, 360 koyu, 320,
+- **11 Aralık tarayıcı koşusu.** Üretim derlemesinde `bilesen` kümesi 11/11 (1920, 1366 koyu, 1024, 768 koyu, 390, 360 koyu, 320,
   anlatı odaklı, %125 yazı, %200 yakınlaştırma, klavye ve hareket azaltma). Stüdyo ve Word numaraları ile bileşen
   sayısı eşit; sorunlar klavyeyle açık kararla kapatıldı.
+- **12 Aralık tekrar koşusu.** Haftalık ekip raporu ve bileşenleri kapatma senaryolarıyla `bilesen` 13/13,
+  `yapi` 19/19 geçti. Yeni Stüdyo oturumunda akıllı bileşenler açıktır. Eski istek yolunu sınayan senaryo
+  seçeneği kapatıp `sunum.bilesenler` alanı olmadan `4i-kompozisyon-1` üretildiğini doğrular.
 - **Word:** amiral canlı rapor (9 sayfa), görsel ağırlıklı (5), beyaz kapak uzun başlık (4), anlatı odaklı (2),
   özelleştirilmiş karma (4) ve seyrek kanıt (3); LibreOffice ile çizildi ve her sayfa incelendi. İnceleme sırasında
   bulunan bileşen tablosu son satır vurgusu düzeltildi ve yeniden çizimle doğrulandı.

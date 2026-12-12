@@ -1,7 +1,8 @@
 import 'server-only';
+import { isDeepStrictEqual } from 'node:util';
 import { posix as posixPath } from 'node:path';
 import { SaxesParser } from 'saxes';
-import { formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS, reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs } from '../../../domain/ai/report/reportComponentComposition.js';
+import { composeReportDraft, reportSourceLabel, SCOPE_FIELDS, sameCodes, sameScope, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS, reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs } from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
   parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
@@ -116,7 +117,6 @@ const CARD_LABELS = Object.freeze({
 const CARD_COLOURS = Object.freeze({
   tamamlanan: 'ana_lacivert', acik: 'camgobegi', geciken: 'vurgu_turuncu', yaklasan_7_gun: 'ana_lacivert'
 });
-const SCOPE_FIELDS = ['sorumlu', 'ekip', 'birim', 'mudurluk', 'direktorluk', 'genel_mudurluk'];
 const XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/u;
 const XML_ILLEGAL_CHARS = new RegExp(XML_ILLEGAL, 'gu');
 const PREPARATION_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/u;
@@ -304,16 +304,6 @@ function snapshotMeasure(pkg, name) {
   const items = pkg.kanitlar.filter((item) => item?.tur === 'olcu' && item.olcu === name
     && parseIsoTimestampNanos(item.veri_ani) === cutoff);
   return items.length === 1 && isCount(items[0].deger) ? items[0] : null;
-}
-
-function sameCodes(a, b) {
-  if (!Array.isArray(a) || !Array.isArray(b)) return a == null && b == null;
-  const codes = new Set(a);
-  return a.length === b.length && codes.size === a.length && new Set(b).size === b.length && b.every((code) => codes.has(code));
-}
-
-function sameScope(a, b) {
-  return sameCodes(a.kapsam, b.kapsam) && SCOPE_FIELDS.every((field) => a[field] === b[field]);
 }
 
 /** Dönem toplamı ve proje kırılımı, ölçü sırasından bağımsız olarak kapsam niteleyicilerinden ayrılır. */
@@ -516,7 +506,7 @@ function requireOptions(options, style, plan, sourcePackage, activeSections) {
   const defaultCover = Object.keys(variants).find((key) => variants[key]?.varsayilan === true);
   const kapak = raw.kapak ?? defaultCover;
   if (typeof kapak !== 'string' || !Object.hasOwn(variants, kapak)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kapak');
-  const gorseller = raw.gorseller ?? style.ozellestirme.varsayilanlar?.gorseller;
+  const gorseller = raw.gorseller ?? plan.bilesenler?.gorseller ?? style.ozellestirme.varsayilanlar?.gorseller;
   if (!style.ozellestirme.serbest.gorseller.includes(gorseller)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'gorseller');
   const closed = raw.kapaliBolumler ?? plan.kapali_bolumler ?? [];
   if (!Array.isArray(closed) || closed.some((id) => !style.ozellestirme.serbest.bolumler.includes(id))) {
@@ -554,7 +544,7 @@ function requireOptions(options, style, plan, sourcePackage, activeSections) {
     haric: plan.yapi.haric_kaynaklar.length,
     duzenNotu: reportStructureOrderNote(plan, written)
   } : null;
-  return { kapak, gorseller, ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
+  return { kapak, gorseller, bilesenli: Boolean(plan.bilesenler), ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
 }
 
 function requireSourcePackage(value) {
@@ -1208,10 +1198,10 @@ function pictureRun({ id, name, pngRel, svgRel, extent, descr }) {
     + '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
 }
 
-function chartRun(id, relId, descr) {
+function chartRun(id, relId, descr, number) {
   return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
     + `<wp:extent cx="${TEXT_WIDTH_EMU}" cy="${CHART_HEIGHT_EMU}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
-    + `<wp:docPr id="${id}" name="Şekil 1" descr="${xmlText(descr)}"/><wp:cNvGraphicFramePr/>`
+    + `<wp:docPr id="${id}" name="Şekil ${number}" descr="${xmlText(descr)}"/><wp:cNvGraphicFramePr/>`
     + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
     + `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${relId}"/>`
     + '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
@@ -1567,7 +1557,7 @@ function sourceNote(pkg, facts, projectCodes, options = {}) {
   if (hasNotes) sources.push('rapor için açık rızayla okunan görev notları');
   sentences.push(`Bu rapor, ${formatInstant(pkg.veri_ani)} veri anı itibarıyla ${LIST.format(sources)} kullanılarak hazırlanmıştır.`);
   if (!hasNotes) sentences.push('Görev notları bu rapora dahil edilmemiştir.');
-  sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length));
+  sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli));
   const selectionSentence = taskSelectionSentence(pkg);
   if (selectionSentence) sentences.push(selectionSentence);
   const tamlik = isPlainObject(pkg.tamlik) ? pkg.tamlik : {};
@@ -1805,7 +1795,7 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
         satirlar: appendix.rows
       }
       : null,
-    onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length),
+    onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli),
     kaynakNotu: sourceNote(pkg, facts, projectCodes, options),
     ...(options.yapi ? { yapiDuzeniNotu: options.yapi.duzenNotu } : {})
   });
@@ -2182,14 +2172,24 @@ const HIGHLIGHT_COLOURS = Object.freeze({ tespit: 'ana_lacivert', risk: 'vurgu_t
  * Onaylı v3 kompozisyonundan bölüm başına serbest bileşenler. Kompozisyon yoksa boş eşlem döner (bugünkü belge).
  * Bileşenli bölüm anlatısıyla birlikte yazılmıyorsa belge eksik olacağından üretim açıkça reddedilir.
  */
-function requireComponentComposition(composition, written) {
-  if (composition === undefined || composition === null) return new Map();
-  if (!isPlainObject(composition) || composition.sema !== REPORT_COMPOSITION_SCHEMA_V3 || !Array.isArray(composition.bolumler)) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'kompozisyon');
+function requireComponentComposition(composition, input, options) {
+  if (!input.plan.bilesenler && composition == null) return new Map();
+  if (composition?.sema !== REPORT_COMPOSITION_SCHEMA_V3 || !composition.rapor
+    || input.plan.bilesenler?.gorseller !== options.gorseller) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'kompozisyon');
+  const report = composition.rapor;
+  const presentation = buildExecutiveReportPresentation({ ...input, activeSections: input.draft.bolumler.map(({ kimlik }) => kimlik) });
+  let expected;
+  try {
+    expected = composeReportDraft({ ...input, draftId: report.taslak, presentation,
+      digests: { kanit: report.kanit_ozeti, kaynak: report.kaynak_ozeti, tercih: report.tercih_ozeti } });
+  } catch {
+    fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'taslak_bagi');
+  }
+  if (!isDeepStrictEqual(composition, expected)) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'taslak_bagi');
   const bySection = new Map();
   for (const section of composition.bolumler) {
     const free = (section.bloklar ?? []).filter((block) => block.icerik === 'bilesen');
     if (!free.length) continue;
-    if (!written.has(section.kimlik)) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'bilesen_bolumu');
     bySection.set(section.kimlik, free);
   }
   return bySection;
@@ -2256,7 +2256,7 @@ function componentChartXml(chart, style) {
     ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/><c:axId val="2001"/><c:axId val="2002"/></c:lineChart>`
     : `<c:barChart><c:barDir val="${chart.cizim === 'yatay_cubuk' ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${series}<c:gapWidth val="70"/><c:axId val="2001"/><c:axId val="2002"/></c:barChart>`;
   const horizontal = chart.cizim === 'yatay_cubuk';
-  const legend = chart.seriler.length > 1 ? `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${text(850, neutral)}</c:legend>` : '';
+  const legend = `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${text(850, neutral)}</c:legend>`;
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
     + '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
     + '<c:date1904 val="0"/><c:lang val="tr-TR"/><c:roundedCorners val="0"/>'
@@ -2276,7 +2276,7 @@ function componentChartXml(chart, style) {
 function componentChartWorkbook(chart) {
   const cell = (ref, value) => (typeof value === 'number'
     ? `<c r="${ref}"><v>${value}</v></c>`
-    : value === null ? '' : `<c r="${ref}" t="inlineStr"><is><t>${xmlText(value)}</t></is></c>`);
+    : value === null ? '' : `<c r="${ref}" t="inlineStr"><is><t>${xmlText(value.replace(/_(?=x[0-9a-f]{4}_)/giu, '_x005F_'))}</t></is></c>`);
   const columns = chart.seriler.map((_entry, index) => String.fromCharCode(66 + index));
   const header = [['A', ''], ...chart.seriler.map((entry, index) => [columns[index], entry.ad])];
   const body = chart.seriler[0].noktalar.map((point, row) => [['A', point.etiket],
@@ -2307,7 +2307,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   if (!reportDraftMatchesSources(draft, verifiedSources)) fail(REPORT_DOCX_ERROR_CODES.DRAFT, 'kaynak_bagi');
   const options = requireOptions(secenekler, style, plan, verifiedSources, written.keys());
   // 4I-E3B/C: onaylı v3 kompozisyonunun serbest bileşenleri; yoksa belge bugünkü üretimle aynıdır.
-  const componentSections = requireComponentComposition(kompozisyon, written);
+  const componentSections = requireComponentComposition(kompozisyon, {
+    style, evidencePackage, plan, draft, secenekler, projectLabels, personScopeOrdinal, sourcePackage: verifiedSources
+  }, options);
   if (!isPlainObject(kunye)) fail(REPORT_DOCX_ERROR_CODES.INPUT, 'kunye');
   const title = requireInputText(kunye.baslik ?? DEFAULT_TITLE, 160);
   const facts = buildFacts(pkg, projectLabels);
@@ -2324,7 +2326,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
 
   const { entries, textPart, relationshipParts, documentRels, coverMedia, types } = readReportTemplate(template, style);
   const componentStyles = new Set([...componentSections.values()].flatMap((blocks) =>
-    blocks.map(({ tur }) => COMPONENT_PARAGRAPH_STYLES[tur]).filter(Boolean)));
+    blocks.flatMap(({ tur }) => tur === 'tablo' ? ['BilginTabloBasligi', 'BilginTabloMetni'] : [COMPONENT_PARAGRAPH_STYLES[tur]]).filter(Boolean)));
   if (componentStyles.size) {
     for (const { name, attributes } of wordChildren(textPart('word/styles.xml'))) {
       if (name === 'w:style' && attributes['w:type'] === 'paragraph') componentStyles.delete(attributes['w:styleId']);
@@ -2385,6 +2387,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const partialRefs = reportPartialMeasureRefs(pkg.kanitlar);
   const noteParagraph = (text) => `<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(text)}</w:p>`;
   const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs));
+  const sourceRun = (item) => textRun(` (Dayanak: ${reportSourceLabel(item.kanitlar)})`);
   const componentXml = (component) => {
     const data = component.veri;
     renderedComponents += 1;
@@ -2393,13 +2396,13 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         case 'alt_baslik':
           return `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.alt_baslik}"/><w:keepNext/><w:widowControl/></w:pPr>${textRun(data.metin)}</w:p>`;
         case 'madde_listesi':
-          return data.ogeler.map((item) => `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.madde}"/><w:widowControl/></w:pPr>${textRun(item.metin)}</w:p>`).join('');
+          return data.ogeler.map((item) => `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.madde}"/><w:widowControl/></w:pPr>${textRun(item.metin)}${sourceRun(item)}</w:p>`).join('');
         case 'numarali_liste': {
           const numId = numbering.allocate();
-          return data.ogeler.map((item) => `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.numara}"/><w:widowControl/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>${textRun(item.metin)}</w:p>`).join('');
+          return data.ogeler.map((item) => `<w:p><w:pPr><w:pStyle w:val="${RICH_BLOCK_STYLES.numara}"/><w:widowControl/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>${textRun(item.metin)}${sourceRun(item)}</w:p>`).join('');
         }
         case 'vurgu_kutusu':
-          return `<w:p><w:pPr><w:pStyle w:val="${COMPONENT_PARAGRAPH_STYLES.vurgu_kutusu}"/><w:keepLines/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="${paletteHex(style, HIGHLIGHT_COLOURS[data.nitelik])}"/></w:rPr><w:t xml:space="preserve">${xmlText(REPORT_HIGHLIGHT_LABELS[data.nitelik])}:</w:t></w:r>${textRun(' ' + data.metin)}</w:p>`;
+          return `<w:p><w:pPr><w:pStyle w:val="${COMPONENT_PARAGRAPH_STYLES.vurgu_kutusu}"/><w:keepLines/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="${paletteHex(style, HIGHLIGHT_COLOURS[data.nitelik])}"/></w:rPr><w:t xml:space="preserve">${xmlText(REPORT_HIGHLIGHT_LABELS[data.nitelik])}:</w:t></w:r>${textRun(' ' + data.metin)}${sourceRun(data)}</w:p>`;
         case 'tablo': {
           tableNumber += 1;
           const columns = componentTableColumns(data.sutunlar);
@@ -2411,6 +2414,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         case 'gosterge_karti': {
           const template = blockNamed('G1_DEGER');
           if (!template) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
+          cardCount += data.kartlar.length;
           return componentCardsXml(withoutBookmarks(template), data.kartlar, style) + componentNote(component);
         }
         case 'grafik': {
@@ -2581,7 +2585,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         }
         case 'G1_DEGER': {
           const cards = visualsEnabled ? cardsXml(block, facts, pkg.istek, style) : '';
-          cardCount = (cards.match(/BilginGostergeDegeri/gu) || []).length;
+          cardCount += (cards.match(/BilginGostergeDegeri/gu) || []).length;
           out.push(cards);
           break;
         }
@@ -2600,7 +2604,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
             `word/embeddings/sekil-1-verisi${index === 1 ? '' : `-${index}`}.xlsx`
           ]);
           const relId = addRelationship(outputRels, 'rIdSekil1', REL_CHART, chart.slice('word/'.length));
-          out.push(replaceRun(block, name, chartRun(drawingId(3), relId, descr)));
+          out.push(replaceRun(block, name, chartRun(drawingId(3), relId, descr, figureNumber)));
           extraParts.push([chart, Buffer.from(chartXml(data, style))],
             [chartRels, Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: workbook.replace('word/', '../') }]))],
             [workbook, chartWorkbook(data)]);
@@ -2686,7 +2690,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const stylesXml = applyCoverStyleColours(textPart('word/styles.xml'), variant, style);
   const logoStatus = { kapak: coverLogo ? 'var' : 'yok', ustBilgi: headerLogo ? 'var' : 'yok' };
   const properties = [
-    ...Object.entries(style.sablon.belge_ozellikleri).filter(([name]) => !options.yapi || name.toLowerCase() !== 'bilginraporyapisi'),
+    ...Object.entries(style.sablon.belge_ozellikleri).filter(([name]) => (!options.yapi || name.toLowerCase() !== 'bilginraporyapisi')
+      && (!kompozisyon || !['bilginkompozisyonsurumu', 'bilginbilesensayisi'].includes(name.toLowerCase()))),
     ['BilginYazimSozlesmesiSurumu', REPORT_WRITING_CONTRACT],
     ['BilginKanitPaketiSemaSurumu', pkg.sema],
     ['BilginYazarModeli', writerModel ?? 'bildirilmedi'],

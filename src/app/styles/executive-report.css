@@ -600,7 +600,7 @@
 .ers-measure.is-missing { color: var(--ers-muted); font-style: italic; font-weight: 500; }
 .ers-kpi.is-missing .ers-kpi-value { font-size: 17px; }
 .ers-rc-subheading { margin: 18px 0 4px; font: 700 15px/1.35 var(--ers-paper-font); color: var(--ers-heading); overflow-wrap: anywhere; }
-.ers-rc-list { margin: 0; padding-left: 22px; font: 14px/1.6 var(--ers-paper-font); color: var(--ers-ink); }
+.ers-rc-list { overflow-wrap: anywhere; margin: 0; padding-left: 22px; font: 14px/1.6 var(--ers-paper-font); color: var(--ers-ink); }
 .ers-rc-list li + li { margin-top: 4px; }
 .ers-rc-list li::marker { color: var(--ers-teal-ink); font-weight: 700; }
 .ers-callout { --ers-callout: var(--ers-teal); margin: 2px 0; padding: 11px 14px; border-left: 4px solid var(--ers-callout); border-radius: 4px 10px 10px 4px; background: color-mix(in oklab, var(--ers-callout) 9%, var(--ers-paper)); }
@@ -608,10 +608,10 @@
 .ers-callout.is-karar_ihtiyaci { --ers-callout: var(--ers-navy); }
 .theme-dark .ers-callout.is-karar_ihtiyaci { --ers-callout: color-mix(in oklab, var(--ers-navy) 45%, #ffffff); }
 .ers-callout.is-bilgi { --ers-callout: var(--ers-muted); }
-.ers-callout-label { display: block; margin-bottom: 3px; font: 700 11.5px/1.3 var(--font-sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ers-callout); }
+.ers-callout-label { display: block; margin-bottom: 3px; font: 700 11.5px/1.3 var(--font-sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ers-ink); }
 .ers-callout p { margin: 0; font: 14px/1.6 var(--ers-paper-font); color: var(--ers-ink); overflow-wrap: anywhere; }
 .ers-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 10px; padding: 0; list-style: none; font: 12px/1.3 var(--font-sans); color: var(--ers-muted); }
-.ers-chart-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.ers-chart-legend li { min-width: 0; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 6px; }
 .ers-chart-legend span { width: 10px; height: 10px; border-radius: 3px; }
 .ers-rc-hbars { gap: 12px; }
 .ers-chart-group { display: grid; gap: 4px; }
@@ -620,13 +620,14 @@
 .ers-rc-hbars .ers-chart-track { background: var(--ers-paper); box-shadow: inset 0 0 0 1px var(--ers-paper-line); }
 .ers-rc-hbars .ers-chart-bar.is-positive { min-width: 3px; }
 .ers-chart-gap { display: block; height: 100%; border: 1px dashed var(--ers-line); border-radius: 4px; }
-.ers-vchart { display: grid; gap: 6px; }
+.ers-vchart { display: grid; gap: 6px; overflow-x: auto; }
+.ers-vchart:not(.is-line) { grid-template-columns: minmax(calc(var(--ers-vchart-cols) * (var(--ers-vchart-series) * 10ch + 8px)), 1fr); }
 .ers-vchart-plot, .ers-vchart-labels { display: grid; grid-template-columns: repeat(var(--ers-vchart-cols), minmax(0, 1fr)); gap: 8px; }
-.ers-vchart-plot { position: relative; height: 190px; padding-top: 18px; border-bottom: 1px solid var(--ers-paper-line); background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), color-mix(in oklab, var(--ers-paper-line) 70%, transparent) calc(25% - 1px) 25%); }
+.ers-vchart-plot { position: relative; height: 190px; padding-top: 2em; grid-template-rows: minmax(0, 1fr); border-bottom: 1px solid var(--ers-paper-line); background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), color-mix(in oklab, var(--ers-paper-line) 70%, transparent) calc(25% - 1px) 25%); }
 .ers-vchart-col { display: flex; align-items: flex-end; justify-content: center; gap: 3px; min-width: 0; }
-.ers-vchart-slot { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; flex: 0 1 34px; min-width: 6px; height: 100%; }
+.ers-vchart-slot { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; flex: 0 1 10ch; min-width: 0; height: 100%; }
 .ers-vchart-value { margin-bottom: 3px; font: 700 11px/1.2 var(--font-sans); color: var(--ers-heading); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ers-vchart-bar { display: block; width: 100%; border-radius: 4px 4px 0 0; transition: height 0.6s cubic-bezier(.2,.8,.2,1); }
+.ers-vchart-bar { flex-shrink: 0; display: block; width: 100%; border-radius: 4px 4px 0 0; transition: height 0.6s cubic-bezier(.2,.8,.2,1); }
 .ers-vchart-bar.is-missing { height: 22%; border: 1px dashed var(--ers-line); border-bottom: 0; background: transparent; }
 .ers-vchart-labels span { min-width: 0; font: 12px/1.35 var(--font-sans); color: var(--ers-muted); text-align: center; overflow-wrap: anywhere; hyphens: auto; }
 .ers-vchart.is-line .ers-vchart-plot { display: block; }

@@ -65,8 +65,8 @@ export function proposalsFor(sectionId, evidence, { faulty = true } = {}) {
   if (sectionId === 'oncelikler') {
     return [
       { tur: 'numarali_liste', veri: { ogeler: [{ metin: 'Yaklaşan terminli işler haftalık izlenecek.', kanitlar: [soon] }, { metin: 'Geciken iş kalmaması korunacak.', kanitlar: [overdue] }] } },
-      { tur: 'grafik', veri: { baslik: 'Termin görünümü', cizim: 'cizgi', birim: 'adet', seriler: [
-        { ad: 'Açık', noktalar: [{ etiket: 'Bugün', olcu: ref(open) }, { etiket: 'Yedi gün', olcu: ref(soon) }] }
+      { tur: 'grafik', veri: { baslik: 'Projelerde tamamlanma görünümü', cizim: 'cizgi', birim: 'adet', seriler: [
+        { ad: 'Tamamlanan', noktalar: projects.slice(0, 2).map((item) => ({ etiket: item.kapsam[0], olcu: ref(item.id) })) }
       ] } },
       // Bütün noktaları eksik grafik uydurulmaz (VERI_YOK).
       ...(faulty ? [{ tur: 'grafik', veri: { baslik: 'GİZLİ-BAŞLIK-BOS', cizim: 'cubuk', birim: 'adet', seriler: [{ ad: 'Seri', noktalar: [{ etiket: 'A', olcu: { tur: 'bos' } }, { etiket: 'B', olcu: { tur: 'bos' } }] }] } }] : [])

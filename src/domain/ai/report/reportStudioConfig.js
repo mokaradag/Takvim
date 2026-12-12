@@ -49,8 +49,10 @@ export const STUDIO_VISUAL_PREFERENCES = Object.freeze(['duzyazi_agirlikli', 'te
 export const STUDIO_COVER_VARIANTS = Object.freeze(['koyu', 'acik']);
 export const STUDIO_MODEL_CHOICES = Object.freeze(['otomatik', 'yuksek_kalite']);
 /** Kaynak ve Yöntem Notu'nun inceleme ve onay durumuna bağlı cümleleri. */
-export function reportApprovalNote(approved, editedCount = 0) {
-  const source = 'Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanmıştır; anlatı metni yapay zekâ desteğiyle yazılmış';
+export function reportApprovalNote(approved, editedCount = 0, components = false) {
+  const source = components
+    ? 'Sunucu, sabit görselleri ve tipli ölçüleri yetkili Rota kayıtlarından üretir. Bileşen metinleri, etiketleri ve düzeni Bilgin önerisidir. Anlatı metni yapay zekâ desteğiyle yazılmış'
+    : 'Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanmıştır; anlatı metni yapay zekâ desteğiyle yazılmış';
   if (!approved) return source + ' bir taslaktır ve yetkili yönetici incelemesi ve onayı olmadan kesinleşmiş değerlendirme sayılmaz.';
   const edited = editedCount ? ' ve ' + editedCount.toLocaleString('tr-TR') + ' bölümü yönetici tarafından düzenlenmiştir' : '';
   return source + 'tır' + edited + '. Rapor, hazırlayan yetkili yönetici tarafından incelenerek onaylanmıştır; onay, anlatıdaki her ifadenin bağımsız olarak doğrulandığı anlamına gelmez.';
@@ -212,7 +214,7 @@ export function validateStudioConfig(input, { now = undefined, today = null, str
     rejectUnknown(raw, ['bolumler'], '$.sunum.bilesenler');
     let preferences;
     try {
-      const resolved = resolveReportStructure(yapi, { scopeType: istek.kapsam?.tur ?? null, closedSections: closed });
+      const resolved = resolveReportStructure(yapi, { scopeType: istek.kapsam?.tur ?? null, closedSections: closed, ...structureHeadings });
       preferences = validateSectionPresentation(raw.bolumler ?? [], { structure: { kip: yapi?.kip ?? 'akilli', bolumler: resolved.bolumler }, gorseller });
     } catch (error) {
       if (!(error instanceof ReportSectionPresentationError)) throw error;
@@ -336,7 +338,7 @@ export function studioPresetKeepsClosedSections(config, structureHeadings) {
     return Boolean(validateReportStructure(config.yapi, {
       scopeType: config.istek?.kapsam?.tur ?? null,
       closedSections: config.yazim?.kapali_bolumler,
-      ...structureHeadings
+      ...structureHeadings, preserveCustomMode: Boolean(config.sunum?.bilesenler && config.yazim?.kapali_bolumler?.length)
     }));
   } catch (error) {
     if (!(error instanceof ReportStructureError)) throw error;

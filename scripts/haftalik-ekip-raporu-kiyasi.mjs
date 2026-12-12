@@ -440,20 +440,6 @@ async function openSources({ scenario, sources, sourceDeps }, texts) {
   return { oturum: view.oturum, ekBilgi, belgeler: view.belgeler.map((item) => ({ kimlik: item.kimlik, ad: item.ad })) };
 }
 
-/**
- * Word gövdesinin düz metni: belge XML ayrıştırıcıyla okunur ve her paragrafın `w:t` metinleri birleştirilir. Etiket
- * ayıklamak için düzenli ifade kullanılmaz; metin yalnızca negatif iz ve başlık aramasında kullanılır, çizilmez.
- */
-async function docxPlainText(buffer) {
-  const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
-  const { all, parseDocxXml } = await import('../test/helpers/docxXml.mjs');
-  const xml = readZipEntries(buffer).get('word/document.xml')?.toString('utf8');
-  if (!xml) return '';
-  return all(parseDocxXml(xml, 'word/document.xml'), 'w:p')
-    .map((paragraph) => all(paragraph, 'w:t').map((run) => run.textContent).join(''))
-    .join('\n');
-}
-
 async function reportRun(options, mode) {
   const dir = recordDir(options.kayit);
   const rawPath = path.join(dir, 'ham-yanit.json');
@@ -618,7 +604,7 @@ async function reportRun(options, mode) {
       try {
         const exported = await svc.exportStudioDraft({ draftId: current.kimlik, deps, body: { surum: approved.surum, incelemeSurumu: approved.incelemeSurumu } });
         const buffer = Buffer.from(exported.buffer ?? []);
-        const text = await docxPlainText(buffer);
+        const text = await scenario.weeklyWordText(buffer);
         if (mode === 'oynat') replayOutputDir = mkdtempSync(path.join(dir, 'oynatma-belgesi-'));
         const output = path.join(replayOutputDir ?? dir, outputName);
         publishFile(output, buffer);

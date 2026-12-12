@@ -7,6 +7,7 @@ import {
   REPORT_DATA_COMPONENTS,
   REPORT_HIGHLIGHT_LABELS,
   reportChartDescription,
+  reportSourceLabel,
   reportComponentHasMeasures,
   reportComponentSourceNote,
   reportMeasureNote,
@@ -51,7 +52,7 @@ function ComponentFrame({ component, label, data = false, children }) {
       <span className="ers-rc-origin" title={FROZEN_REASON}>
         {data ? 'Tipli ölçüler Rota kayıtlarından' : 'Model önerisi · kanıta bağlı'}
       </span>
-      {refs.length > 0 && <span className="ers-rc-refs" title={`Dayanak: ${refs.join(', ')}`}>{refs.length} kanıt</span>}
+      {refs.length > 0 && <span className="ers-rc-refs" title={reportSourceLabel(refs)}>{refs.length} kanıt</span>}
     </figcaption>
     <div className="ers-rc-body">{children}</div>
     <p className="ers-visually-hidden">{FROZEN_REASON}</p>
@@ -99,7 +100,6 @@ function chartMaximum(chart) {
 }
 
 function ChartLegend({ chart }) {
-  if (chart.seriler.length < 2) return null;
   return <ul className="ers-chart-legend" aria-hidden="true">
     {chart.seriler.map((series, index) => <li key={series.ad}><span style={{ background: SERIES_COLOURS[index] }} />{series.ad}</li>)}
   </ul>;
@@ -125,7 +125,7 @@ function HorizontalBars({ chart, max }) {
 
 function VerticalBars({ chart, max }) {
   const labels = chart.seriler[0].noktalar.map((point) => point.etiket);
-  return <div className="ers-vchart" style={{ '--ers-vchart-cols': labels.length }}>
+  return <div className="ers-vchart" style={{ '--ers-vchart-cols': labels.length, '--ers-vchart-series': chart.seriler.length }}>
     <div className="ers-vchart-plot">
       {labels.map((label, pointIndex) => <div key={label} className="ers-vchart-col">
         {chart.seriler.map((series, seriesIndex) => {
@@ -133,7 +133,7 @@ function VerticalBars({ chart, max }) {
           return <div key={series.ad} className="ers-vchart-slot">
             <span className="ers-vchart-value"><Measure cell={cell} /></span>
             {cell.tur === 'deger'
-              ? <span className="ers-vchart-bar" style={{ height: `${cell.deger === 0 ? 0 : Math.max(1.5, (cell.deger / max) * 100)}%`, background: SERIES_COLOURS[seriesIndex] }} />
+              ? <span className="ers-vchart-bar" style={{ height: `${cell.deger === 0 ? 0 : (cell.deger / max) * 100}%`, background: SERIES_COLOURS[seriesIndex] }} />
               : <span className="ers-vchart-bar is-missing" />}
           </div>;
         })}
@@ -205,13 +205,13 @@ export function ReportComponent({ component, captions, partialRefs = new Set() }
     case 'numarali_liste': {
       const List = component.tur === 'madde_listesi' ? 'ul' : 'ol';
       return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS[component.tur]}>
-        <List className="ers-rc-list">{data.ogeler.map((item, index) => <li key={index}>{item.metin}</li>)}</List>
+        <List className="ers-rc-list">{data.ogeler.map((item, index) => <li key={index}>{item.metin} <small>(Dayanak: {reportSourceLabel(item.kanitlar)})</small></li>)}</List>
       </ComponentFrame>;
     }
     case 'vurgu_kutusu':
       return <aside className={`ers-callout is-${data.nitelik}`} data-ers-bilesen={component.kimlik} aria-label={`${REPORT_HIGHLIGHT_LABELS[data.nitelik]} vurgusu`}>
         <span className="ers-callout-label">{REPORT_HIGHLIGHT_LABELS[data.nitelik]}</span>
-        <p>{data.metin}</p>
+        <p>{data.metin} <small>(Dayanak: {reportSourceLabel(data.kanitlar)})</small></p>
       </aside>;
     case 'tablo':
       return <ComponentTable component={component} number={number} partialRefs={partialRefs} />;

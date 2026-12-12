@@ -1,3 +1,4 @@
+import { COLUMN_ID, REPORT_COMPONENT_LIMITS as limits, REPORT_GENERATED_COMPONENT_LIMITS } from './reportComponentComposition.js';
 import { isIsoDay } from '../isoDay.js';
 import { canonicalTaskRef, REPORT_EVIDENCE_SCHEMA, REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES, reportEvidenceMessagePreamble } from './reportRequest.js';
 import { distinctConflictEvidence, isKnownOpenTaskStatus, parseStrictEvidenceDay, REPORT_WRITING_CONTRACT, resolveWriterStyle } from './reportSectionPlan.js';
@@ -57,8 +58,9 @@ export function buildReportWriterClosingMessage(plan, { sources = false } = {}) 
  */
 export const REPORT_COMPONENT_WRITER_RULES = Object.freeze([
   'Sunum bileşenleri ("bilesenler") isteğe bağlıdır ve bölümün anlatısından sonra verdiğin sırayla yer alır. Yalnızca bölüm planında o bölümün "bilesenler.izinli" listesindeki türleri ve en çok sayılarını kullan. İzin zorunluluk değildir: bileşeni yalnızca üst yöneticinin dönemi daha hızlı kavramasını sağlıyorsa ekle; aynı bilgiyi anlatıda, tabloda, kartta ve grafikte gereksiz yere yineleme; görev kayıtlarını tek tek kopyalama, iş akışı ya da proje düzeyinde özetle. Uygun kanıt yoksa bileşen ekleme ve "bilesenler" alanını yazma.',
-  'Bileşen biçimleri ({"tur":…,"veri":{…}}): alt_baslik {"metin"} kendinden sonraki bileşeni tanıtır ve tek başına kalmaz; madde_listesi ve numarali_liste {"ogeler":[{"metin","kanitlar":["E…"]}]} (en çok 12 öğe); vurgu_kutusu {"nitelik":"tespit"|"risk"|"karar_ihtiyaci"|"bilgi","metin","kanitlar":["E…"]}; tablo {"baslik","sutunlar":[{"kimlik":"ad","baslik":"…","tur":"metin"} ya da {"kimlik":"sayi","baslik":"…","tur":"olcu","birim":"adet"|"yuzde"}],"satirlar":[{"hucreler":[…],"kanitlar":["E…"]}]} (en çok 8 sütun ve 40 satır; her satır kanıt gösterir; sütun kimliği küçük harf ve alt çizgidir); gosterge_karti {"kartlar":[{"etiket","olcu":ÖLÇÜ}]} (en çok 6 kart); grafik {"baslik","cizim":"cubuk"|"yatay_cubuk"|"cizgi","birim":"adet"|"yuzde","seriler":[{"ad","noktalar":[{"etiket","olcu":ÖLÇÜ}]}]} (en çok 4 seri ve 12 nokta; bütün seriler aynı etiketleri aynı sırayla taşır).',
-  'Sayıyı, toplamı ya da yüzdeyi bileşen metnine yazma; değeri sunucu yetkili kayıttan hesaplar. ÖLÇÜ yalnızca şu biçimlerdir: {"tur":"gonderge","gonderge":"E…"} ("tur" değeri "olcu" olan Rota kanıtı ya da "gecikme_payi" türündeki sunucu türetimi F…), {"tur":"fark","eksilen":"E…","cikan":"E…"} ve bilinmeyen değer için {"tur":"bos"}. Yüzde için yalnızca paketteki gecikme payı türetimini gönderge olarak kullan. Fark yalnızca aynı dönem ve kapsamdaki iki sayım için kurulur. Tablonun metin sütunundaki hücre {"tur":"metin","metin":"…"}, ölçü sütunundaki hücre ÖLÇÜ biçimindedir. Ölçü göndergesi ek kaynak (B…) olamaz; ek kaynak bilgisini yalnızca liste, vurgu ve tablo satırı kanıtında gösterebilirsin.',
+  `Bileşen biçimleri ({"tur":…,"veri":{…}}): alt_baslik {"metin"} kendinden sonraki bileşeni tanıtır ve tek başına kalmaz; madde_listesi ve numarali_liste {"ogeler":[{"metin","kanitlar":["E…"]}]} (en çok ${limits.listItems} öğe); vurgu_kutusu {"nitelik":"tespit"|"risk"|"karar_ihtiyaci"|"bilgi","metin","kanitlar":["E…"]}; tablo {"baslik","sutunlar":[{"kimlik":"ad","baslik":"…","tur":"metin"} ya da {"kimlik":"sayi","baslik":"…","tur":"olcu","birim":"adet"|"yuzde"}],"satirlar":[{"hucreler":[…],"kanitlar":["E…"]}]} (en çok ${limits.tableColumns} sütun ve ${limits.tableRows} satır; her satır kanıt gösterir; benzersiz sütun kimliği ${COLUMN_ID.source} kalıbına uyar); gosterge_karti {"kartlar":[{"etiket","olcu":ÖLÇÜ}]} (en çok ${limits.cards} kart); grafik {"baslik","cizim":"cubuk"|"yatay_cubuk"|"cizgi","birim":"adet"|"yuzde","seriler":[{"ad","noktalar":[{"etiket","olcu":ÖLÇÜ}]}]} (en çok ${limits.chartSeries} seri ve seri başına ${limits.chartPoints} nokta; bütün seriler aynı etiketleri aynı sırayla taşır).`,
+  `Bir bölümde toplam en çok ${REPORT_GENERATED_COMPONENT_LIMITS.perSection} bileşen öner. Her tür için plandaki en_cok sınırına uy. Karakter sınırları: alt başlık ${limits.headingChars}, liste öğesi ${limits.listItemChars}, vurgu ${limits.highlightChars}, tablo ve grafik başlığı ${limits.captionChars}, sütun başlığı ${limits.columnHeadingChars}, hücre ${limits.cellChars}, kart etiketi ${limits.cardLabelChars}, seri adı ve nokta etiketi ${limits.chartLabelChars}. Her liste öğesi, vurgu ve tablo satırı için yalnızca bu bölümde izinli, paketteki 1–${limits.maxRefsPerList} farklı kanıtı göster. Çizgi serisinde aynı ölçüyü izle. Ölçü içeren her bileşen en az bir geçerli değer taşımalıdır.`,
+  'Sayıyı, toplamı ya da yüzdeyi bileşen metnine yazma; değeri sunucu yetkili kayıttan hesaplar. ÖLÇÜ yalnızca şu biçimlerdir: {"tur":"gonderge","gonderge":"E…"} ("tur" değeri "olcu" olan Rota kanıtı ya da "gecikme_payi" türündeki sunucu türetimi F…), {"tur":"fark","eksilen":"E…","cikan":"E…"} ve bilinmeyen değer için {"tur":"bos"}. Yüzde için yalnızca paketteki gecikme payı türetimini gönderge olarak kullan. Fark yalnızca aynı dönem, kapsam ve tamlıktaki aynı ölçüden veya açık görevlerden geciken ya da yaklaşan görevleri çıkararak kurulur. Negatif fark kullanma. Tablonun metin sütunundaki hücre {"tur":"metin","metin":"…"}, ölçü sütunundaki hücre ÖLÇÜ biçimindedir. Ölçü göndergesi ek kaynak (B…) olamaz; ek kaynak bilgisini yalnızca liste, vurgu ve tablo satırı kanıtında gösterebilirsin.',
   'Bileşen metinleri düz metindir; işaretleme, bağlantı ya da biçim komutu kullanma. Sözleşmeye uymayan bileşen yalnızca kendi yerinde rapordan çıkarılır ve yöneticiye bildirilir; anlatı korunur.'
 ]);
 
@@ -123,7 +125,7 @@ function numbered(list) {
  * @param {object} style - Ham ya da doğrulanmış stil belgesi.
  * @returns {string} Sistem yönergesi.
  */
-export function buildReportWriterSystemPrompt(style, { sources = false, closingSource = false } = {}) {
+export function buildReportWriterSystemPrompt(style, { sources = false, closingSource = false, components = false } = {}) {
   const s = resolveWriterStyle(style);
   const [sentMin, sentMax] = s.cumleAraligi;
   const [wordMin, wordMax] = s.paragrafSozcukAraligi;
@@ -166,7 +168,7 @@ export function buildReportWriterSystemPrompt(style, { sources = false, closingS
       'Kanıttaki görev kayıtlarını sayarak yeni toplam üretmek: toplamlar yalnızca ölçü kanıtlarından ("olcu") ve sunucu türetimlerinden alınır; paket kesilmiş olabileceğinden görünen görev sayısı bir toplam değildir',
       'Kişiye sorumluluk, kusur ya da başarısızlık atfetmek; notlardaki kişisel ya da suçlayıcı dili yönetim yargısına çevirmek',
       'Zaman yakınlığından neden-sonuç ilişkisi çıkarmak',
-      'Markdown, başlık, madde işareti, tablo ya da şekil/tablo göndermesi kullanmak; düzyazı içine kanıt kimliği (E#, F#) ya da sistem tanımlayıcısı yazmak'
+      (components ? 'Anlatı metninde ' : '') + 'Markdown, başlık, madde işareti, tablo ya da şekil/tablo göndermesi kullanmak; düzyazı içine kanıt kimliği (E#, F#) ya da sistem tanımlayıcısı yazmak'
     ]),
     '',
     'KANITIN OTORİTESİ VE SINIRLARI',
@@ -220,8 +222,9 @@ export function buildReportWriterSystemPrompt(style, { sources = false, closingS
     'Yanıtın YALNIZCA aşağıdaki biçimde tek bir JSON nesnesidir; öncesinde ya da sonrasında açıklama, kod çiti ya da başka metin bulunmaz:',
     '{"sozlesme":"4i-yazim-1","bolumler":[{"kimlik":"<plandaki bölüm kimliği>","paragraflar":[{"metin":"<paragraf düzyazısı>","kanitlar":["E1","F1"]}],"one_cikan_tespit":{"metin":"<tek cümlelik en önemli tespit>","kanitlar":["E3"]}}],"iddialar":[{"bolum":"<bölüm kimliği>","paragraf":1,"alinti":"<paragraftan birebir kısa alıntı>","sinif":"nesnel_olgu","kanitlar":["E1"]}]}',
     numbered([
-      'Plandaki bütün bölümleri plan sırasıyla ve plandaki kimlikle yazarsın; plan dışı bölüm eklemezsin. Başlıkları sunucu yazar; sen yazmazsın.',
-      'Bölüm nesnesinde YALNIZCA "kimlik", "paragraflar" ve (yalnızca yonetici_degerlendirmesi için) "one_cikan_tespit" alanları bulunur; paragraf nesnesinde yalnızca "metin" ve "kanitlar". Plan iletisindeki alanlar (baslik, sozcuk_araligi, paragraf_araligi, odak_kanitlar, yonerge, zorunlu_aciklamalar) çıktıya yazılmaz; not ya da açıklama alanı eklenmez.',
+      (components ? 'Bileşen önerileri için kapanıştaki biçimleri kullan. ' : '') + 'Plandaki bütün bölümleri plan sırasıyla ve plandaki kimlikle yazarsın; plan dışı bölüm eklemezsin. Başlıkları sunucu yazar; sen yazmazsın.',
+      components ? 'Bölümde yalnızca "kimlik", "paragraflar", izinli bölümde isteğe bağlı "bilesenler" ve yalnızca yonetici_degerlendirmesi için "one_cikan_tespit" bulunur. Paragraf yalnızca "metin" ve "kanitlar" taşır. Anlatıdaki liste, tablo ve başlık yasağı ayrı bileşen önerileri için geçerli değildir.'
+        : 'Bölüm nesnesinde YALNIZCA "kimlik", "paragraflar" ve (yalnızca yonetici_degerlendirmesi için) "one_cikan_tespit" alanları bulunur; paragraf nesnesinde yalnızca "metin" ve "kanitlar". Plan iletisindeki alanlar (baslik, sozcuk_araligi, paragraf_araligi, odak_kanitlar, yonerge, zorunlu_aciklamalar) çıktıya yazılmaz; not ya da açıklama alanı eklenmez.',
       '"one_cikan_tespit" yalnızca yonetici_degerlendirmesi bölümünde ve en çok bir kez bulunur; tek cümlelik, kanıta dayalı en önemli tespittir.',
       sources
         ? 'Her paragrafın "kanitlar" dizisi o paragrafın dayandığı iletilerdeki E#, F# ve varsa B# kimliklerini listeler.'
@@ -464,7 +467,7 @@ export function buildReportWriterPlanMessage(plan, evidencePackage, evidenceMess
       zorunlu_aciklamalar: section.zorunlu_aciklamalar.map((entry) => ({ kimlik: entry.kimlik, yonerge: entry.yonerge, kanitlar: entry.kanitlar })),
       ...(section.one_cikan_tespit ? { one_cikan_tespit: 'zorunlu değil, önerilir' } : {}),
       // 4I-E3B/C: bölümde önerilebilecek bileşen türleri (izin kümesi; yalnızca bileşen uzantılı planda).
-      ...(componentPlan ? { bilesenler: { izinli: componentPlan.get(section.kimlik) ?? [] } } : {}),
+      ...(componentPlan ? { bilesenler: { toplam_en_cok: REPORT_GENERATED_COMPONENT_LIMITS.perSection, izinli: componentPlan.get(section.kimlik) ?? [] } } : {}),
       // 4I-E2 bölüm alanları yalnızca plan rapor yapısı taşıdığında eklenir.
       ...(structure ? {
         rol: section.ozel ? REPORT_CUSTOM_ROLE_LABELS[section.rol]?.toLocaleLowerCase('tr-TR') ?? section.rol : section.rol,
@@ -695,7 +698,7 @@ export function buildReportWriterMessages({ evidencePackage, plan, style, source
   }
   const closingSource = plan.yapi?.tanim?.kaynak_esleme.some((entry) => entry.bolumler?.length === 1 && entry.bolumler[0] === 'genel_sonuc');
   const messages = [
-    { role: 'system', content: buildReportWriterSystemPrompt(style, { sources: Boolean(sourceExtension), closingSource }) },
+    { role: 'system', content: buildReportWriterSystemPrompt(style, { sources: Boolean(sourceExtension), closingSource, components: Boolean(plan.bilesenler) }) },
     { role: 'user', content: planMessage },
     ...evidence.map((content) => ({ role: 'user', content })),
     ...sources.map((content) => ({ role: 'user', content })),

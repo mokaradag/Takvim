@@ -26,7 +26,7 @@ import { readZipEntries } from './helpers/docxPackage.mjs';
 import { all, parseDocxXml } from './helpers/docxXml.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
 import {
-  documentTextProblems, evaluateWeeklyTeamDraft, loadWeeklyTeamDocumentTexts, textPdf, WEEKLY_TEAM_LEADER, WEEKLY_TEAM_LEDGER,
+  documentTextProblems, evaluateWeeklyTeamDraft, weeklyWordText, loadWeeklyTeamDocumentTexts, textPdf, WEEKLY_TEAM_LEADER, WEEKLY_TEAM_LEDGER,
   WEEKLY_TEAM_NOW, weeklyTeamReportConfig, weeklyTeamReportSeed, weeklyTeamReportSources
 } from './helpers/weeklyTeamReportScenario.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
@@ -470,6 +470,29 @@ test('haftalık kıyas ölçücüsü: kapsama yalnızca yapısal atıflardan hes
     assert.deepEqual(poisonedMetrics.negatif_iz_taslakta, ['NEGATIF_IZ_EKIP_DISI']);
     assert.equal(poisonedMetrics.atifsiz_paragraf, 1);
   });
+});
+
+test('bileşen atıfları ve görev başlıkları tarihsel anlatı ölçümünden ayrı sayılır', () => {
+  const task = L.gorevler[0];
+  const draft = { bolumler: [{ bilesenler: [{ tur: 'madde_listesi', kaynaklar: ['E1', 'B1'],
+    veri: { ogeler: [{ metin: task.baslik, kanitlar: ['E1', 'B1'] }] } }] }] };
+  const metrics = evaluateWeeklyTeamDraft({ draft, evidencePackage: { kanitlar: [{ id: 'E1', tur: 'gorev', gorev: task.kimlik }] } },
+    { messages: [{ content: 'EK KAYNAK İLETİSİ\n{"parcalar":[{"kimlik":"B1","kaynak":"Y1"}]}' }] });
+  assert.equal(metrics.atif_yapilan_gorev, 0);
+  assert.deepEqual(metrics.kelimesi_kelimesine_baslik, []);
+  assert.equal(metrics.bilesenler_dahil.atif_yapilan_gorev, 1);
+  assert.deepEqual(metrics.bilesenler_dahil.atif_yapilan_belge, ['Y1']);
+  assert.deepEqual(metrics.bilesenler_dahil.kelimesi_kelimesine_baslik, [task.kod]);
+});
+
+test('Word negatif kontrolü çizim açıklamasını, seri ve kategori yazılarını okur', async () => {
+  const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
+  const buffer = writeOoxmlPackage([
+    ['word/document.xml', Buffer.from('<wp:docPr xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" descr="NEGATIF_IZ_ACIKLAMA"/>')],
+    ['word/charts/chart-bilesen1.xml', Buffer.from('<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:v>NEGATIF_IZ_SERI</c:v><c:v>NEGATIF_IZ_ETIKET</c:v></c:chart>')]
+  ]);
+  const text = await weeklyWordText(buffer);
+  for (const label of ['ACIKLAMA', 'SERI', 'ETIKET']) assert.ok(text.includes('NEGATIF_IZ_' + label));
 });
 
 test('altı negatif iz bütün aşamalarda, görev başlığı yalnızca anlatıda ölçülür', () => {

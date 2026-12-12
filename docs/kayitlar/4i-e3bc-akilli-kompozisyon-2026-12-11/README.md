@@ -20,12 +20,11 @@
   48 senaryoluk yazar bayt eşitliği değişmez; v1/v2 kompozisyonları ve onay özetleri aynı kalır. Alan varsa taslak
   `4i-kompozisyon-3` ile kurulur. Özelleştirilmiş kipte bölüm bazlı `bolum-sunumu-1` tercihleri izin kümesidir;
   Akıllı kipte bölüm tercihi `STUDIO_PRESENTATION_INVALID` ile reddedilir. Yeni yapılandırma sürümü açılmadı.
-- **B2 — Sunucuda sayısal çözüm.** Model sayı yazmaz; yalnızca yetkili E/F göndergesi, oran ya da fark biçimi ve
+- **B2 — Sunucuda sayısal çözüm.** Model tipli ölçü alanına sayı yazamaz, yalnızca yetkili E/F göndergesi, oran ya da fark biçimi ve
   açık boş değer önerir. Sunucu değeri birim, dönem, kapsam, köken ve kanıt bağıyla çözer. Oran yalnızca geçerli
   paydalı türetilmiş ölçüden (`gecikme_payi`), fark yalnızca aynı birim ve dönemdeki uyumlu ölçülerden üretilir. Eksik
   değer boş kalır ve "Yetkili kayıtlarda değer yok" olarak gösterilir; sıfır sayılmaz. Kısmi görünürlükteki değerler
-  sunucu kartlarıyla aynı kuralla gösterilir ve kaynak notu "yalnızca yetkili görünür görevler; proje bütünü değil"
-  uyarısını taşır.
+  kaynak notunda proje etiketi veya rapor kapsamıyla belirtilir. Metin ve etiketleri yönetici inceler.
 - **B3 — Tek çağrıda bileşen önerisi.** Mevcut tek yazım çağrısı bölüm başına bileşen ve sıra önerir. Sekiz tür,
   bölüm izinleri, sunucu bloklarına ayrılan kapasite ve tür bazlı tekrar sınırları uygulanır. Geçersiz bir öneri
   yalnızca o bileşeni etkiler: bölüm metni ve diğer bileşenler korunur, sorun E2 iddia inceleme listesine
@@ -40,7 +39,7 @@
   grubu kendi içinde birlikte tutulur; grafikler yerel Word grafiği olarak (sütun, yatay çubuk, çizgi) gömülür. Dışa
   aktarımda model çağrısı yapılmaz. Onaylı bir bileşen çizilemezse indirme açık hatayla durur.
 
-## Katman özeti
+## 11 Aralık 2026 tarihli ilk koşunun katman özeti
 
 | Katman | Kapsam | Sonuç | Kanıt |
 | --- | --- | --- | --- |
@@ -48,13 +47,20 @@
 | B — üretim ve yaşam döngüsü | Gerçek Stüdyo hizmeti ile sekiz tür ve değerleri; yerel sorunlar (izin, kapasite, gönderge, payda, veri yok); engelleme, karar, geri alma, düzenlemede düşme; Word'de Stüdyo ile aynı numaralar, kısmi not, yinelenen başlık, belge özellikleri ve yerel grafik parçaları; eski yol (v1, özellik yok); yapılandırma kipleri | 6/6 | aynı dosya |
 | E3A güvenceleri | E3A sözleşme sınamalarının üretim bağlantısını dışlayan iki denetimi bağlantı kapsamına göre güncellendi; geriye uyum denetimleri korundu | geçti | `test/ai-executive-report-component-contract.test.mjs` |
 | Regresyon | Tam paket (bileşen kabul kümesi tümü listesine eklendikten sonra), `npm run lint`, `next build`, `git diff --check`; `LEGACY_WRITER_DIGEST` değişmedi | 8.651/8.651; lint temiz; derleme başarılı | yerel koşu |
-| C — tarayıcı | Üretim derlemesi; `bilesen` kümesi 11 senaryo | 11/11 (son derlemede yeniden koşuldu) | `node scripts/kurumsal-arayuz-kabul.mjs <dış-dizin> bilesen` |
+| C — tarayıcı | Üretim derlemesi; `bilesen` kümesi 11 senaryo | 11/11 (ilk kabul) | `node scripts/kurumsal-arayuz-kabul.mjs <dış-dizin> bilesen` |
 | D — Word | 6 zorunlu varyant ve son derleme yeniden çizimi | 27 sayfa incelendi; aşağıda | depo dışı |
 
 ## Tarayıcı kabulü (`bilesen` kümesi)
 
-Her senaryo gerçek üretim sunucusunda sentetik veriyle Akıllı rapor bileşenlerini açar, taslak üretir, taşma ve
-kesilme denetler, Stüdyo şekil ve tablo numaralarının ardışıklığını, grafiklerin `role="img"` ve açıklama
+**12 Aralık 2026 doğrulaması.** `f0191dac` üzerine uygulanan düzeltmelerle Linux kapsayıcıda Node.js 24.24.0,
+Next.js üretim derlemesi ve Chromium kullanıldı. `bilesen` 13/13, `yapi` 19/19 geçti. Yeni oturumda akıllı
+rapor bileşenleri açıktır. Yönetici kapatınca istekten `sunum.bilesenler` çıkar. Geriye uyum senaryosu
+bu seçimi açıkça yapar ve v1 bekler. Canlı model çağrısı yapılmadı. LibreOfficeDev 26.8 ile haftalık ekip
+ve masaüstü belgeleri PDF olarak çizildi. Önceki Aspose gözleminde yüzde etiketleri doğru görünüyordu.
+Kesirli ve tam yüzdelerin ayırıcı davranışı Microsoft Word kabulünde doğrulanacak.
+
+Bileşenli senaryolar sentetik veriyle taslak üretir, taşma ve
+kesilmeyi denetler, Stüdyo şekil ve tablo numaralarının ardışıklığını, grafiklerin `role="img"` ve açıklama
 etiketlerini doğrular, bileşen karar düğmesine programla odaklanır ve Enter ile "Bileşensiz devam et" kararını
 verir. Üretim, bölüm incelemesi, onay ve Word indirme adımlarında tıklama kullanılır. Word'deki numaralar Stüdyo'dakilerle, `BilginBilesenSayisi` Stüdyo'daki bileşen sayısıyla eşittir;
 belgede işaret izi yoktur.
@@ -62,6 +68,8 @@ belgede işaret izi yoktur.
 | Senaryo | Görünüm |
 | --- | --- |
 | masaüstü-1920 | Açık tema, ayrıntılı görseller, sekiz türün hepsi; bileşen başına ekran görüntüsü |
+| haftalık-ekip-özelleştirilmiş | 50 görev, bölüm tercihleri ve çoklu proje kapsamı |
+| bileşenler-kapalı | Bileşen seçeneği kapalıyken rapor üretimi ve indirme |
 | dizüstü-1366-koyu | Koyu tema, beyaz kapak, uzun başlık, mor vurgu |
 | tablet-1024 / tablet-768-koyu | Petrol vurgu; koyu tema |
 | mobil-390 / mobil-360-koyu / mobil-320 | Sekiz tür (390); kehribar vurgu (360); en dar genişlik (320) |

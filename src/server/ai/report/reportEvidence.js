@@ -1,6 +1,7 @@
 import 'server-only';
 import {
   formatIstanbulTimestamp,
+  roundPercent,
   isReportTaskRiskFloor,
   matchesReportTaskSelection,
   normalizeReportNow,
@@ -93,11 +94,6 @@ function compareAscii(left, right) {
   const a = String(left ?? '');
   const b = String(right ?? '');
   return a < b ? -1 : (a > b ? 1 : 0);
-}
-
-function roundPercent(numerator, denominator) {
-  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) return null;
-  return Math.round((numerator / denominator) * 1000) / 10;
 }
 
 /** UTF-16 kod birimi sınırını aşmadan ve vekil çifti (surrogate pair) bölmeden metni kırpar. */

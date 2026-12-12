@@ -22,7 +22,7 @@ const { createReportSourceSession, uploadReportSource } = await import('../src/s
 const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
 const { defaultStudioConfig, validateStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
 const { REPORT_CANONICAL_NARRATIVE_SECTIONS } = await import('../src/domain/ai/report/reportStructure.js');
-const { sameStudioConfig } = await import('../src/features/ai/reports/executive/studioModel.js');
+const { sameStudioConfig, setStudioComponents } = await import('../src/features/ai/reports/executive/studioModel.js');
 const { addCustomStructureSection, removeCustomStructureSection, renameStructureSection, setSourceDecision, setStructureApproach, setStructureMode, sourceDecision, structureSections, toggleOptionalSection } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 
 const REPORT_CONFIG = { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
@@ -3222,5 +3222,45 @@ test('Kaynak kararı olmadan düzenlenen rapor yapısı uygulama içi gezinmede 
     assert.equal(config.yapi.yaklasim, 'faaliyet');
     assert.equal(config.yapi.bolumler.find(({ kimlik }) => kimlik === 'ozel_1').baslik, 'Bütçe İzleme');
     assert.deepEqual(config.yapi.kaynak_esleme ?? [], []);
+  });
+});
+
+test('geciken taslakta bölüm biçimleri korunur ve onaylı daraltma aynı taslağa dönünce kaybolmaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const bolumler = [{ bolum: 'faaliyetler', bicimler: 'tumu' }, { bolum: 'oncelikler', bicimler: [{ tur: 'madde_listesi', en_cok: 1 }] }];
+    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: { ...REPORT_CONFIG,
+      yapi: { kip: 'ozel' }, sunum: { gorseller: 'temel', bilesenler: { bolumler } } } } });
+    const reading = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    const studio = studioClient(t, 'bolum-bicimleri', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      if (reading.done) return Response.json({ taslak });
+      reading.done = true;
+      reading.resolve();
+      return delayed.promise;
+    });
+    await waitForDraftRead(reading.promise);
+    const pending = studio.get('onGenerate');
+    assert.equal(pending.loadingDraft, true);
+    await pending.onChange({ ...pending.config, kunye: { baslik: 'Yeni başlık' } });
+    delayed.resolve(Response.json({ taslak }));
+    await setImmediate();
+    const form = studio.get('onGenerate');
+    assert.deepEqual(form.config.sunum.bilesenler.bolumler, bolumler);
+    window.confirm = () => false;
+    await form.onChange(setStudioComponents(form.config, false));
+    assert.deepEqual(studio.get('onGenerate').config.sunum.bilesenler.bolumler, bolumler);
+    window.confirm = () => true;
+    await form.onChange({ ...form.config, sunum: { ...form.config.sunum, gorseller: 'duzyazi_agirlikli' } });
+    studio.remount();
+    await setImmediate();
+    studio.select('yapilandir');
+    const restored = studio.get('onGenerate');
+    assert.equal(restored.config.sunum.gorseller, 'duzyazi_agirlikli');
+    assert.deepEqual(restored.config.sunum.bilesenler.bolumler, bolumler);
+    await restored.onChange(setStudioComponents(restored.config, false));
+    assert.ok(!studio.get('onGenerate').config.sunum.bilesenler);
   });
 });

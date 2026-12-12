@@ -112,7 +112,7 @@ function mergeStatus(draft, status) {
   if (!draft || !status || status.surum < draft.surum
     || (status.surum === draft.surum && status.incelemeSurumu < draft.incelemeSurumu)) return draft;
   const byId = new Map(status.bolumler.map((section) => [section.kimlik, section]));
-  const onayNotu = reportApprovalNote(status.durum === 'onaylandi', status.bolumler.filter((section) => section.duzenlendi).length);
+  const onayNotu = reportApprovalNote(status.durum === 'onaylandi', status.bolumler.filter((section) => section.duzenlendi).length, Boolean(draft.yapilandirma?.sunum.bilesenler));
   const previousOrderNote = draft.sunum.yapiDuzeniNotu;
   const orderNote = status.yapiDuzeniNotu ?? status.sunum?.yapiDuzeniNotu ?? previousOrderNote;
   let kaynakNotu = status.sunum?.kaynakNotu ?? draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, onayNotu);
@@ -657,7 +657,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const edits = structureEdits.current;
     if (differentDraft) configChanges.current.get('sunum')?.delete('bilesenler');
     let base = configEdited.current ? applyConfigChanges(saved, configChanges.current) : saved;
-    if (sectionPresentationConflicts(base.sunum.bilesenler?.bolumler, {
+    const confirmedPresentation = priorDraftId === incoming.kimlik && configChanges.current.get('sunum')?.has('bilesenler');
+    if (!confirmedPresentation && sectionPresentationConflicts(base.sunum.bilesenler?.bolumler, {
       gorseller: base.sunum.gorseller, oncekiGorseller: saved.sunum.gorseller
     }).length) {
       base = { ...base, sunum: { ...base.sunum, gorseller: saved.sunum.gorseller } };
@@ -1513,6 +1514,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
 
   const changeConfig = useCallback(async (requested, presetId = null, requestedFields = []) => {
     if (discardRef.current || consentWithdrawals.has(owner)) return;
+    if (config.sunum.bilesenler?.bolumler.length && !requested.sunum.bilesenler
+      && !window.confirm('Akıllı bileşenler kapatılırsa bölüm biçimi tercihleri silinecek. Devam edilsin mi?')) return;
     const conflicts = sectionPresentationConflicts(requested.sunum.bilesenler?.bolumler, {
       gorseller: requested.sunum.gorseller, oncekiGorseller: config.sunum.gorseller
     });
@@ -1579,6 +1582,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         for (const field of requestedFields) fields.set(field, next.istek[field]);
         if (monthly) fields.set('donem', undefined);
       }
+      // Açık "tümü" tercihi daraltma sonrasında aynı kalır. Onaylanan sunumu aynı taslakla birlikte geri yükle.
+      if (key === 'sunum' && conflicts.length && current) fields.set('bilesenler', next.sunum.bilesenler);
       configChanges.current.set(key, fields);
     }
     const beforeStructure = structureInput(config);
@@ -1686,7 +1691,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     else if (scopeChanged || !(structureInput(nextConfig).kaynak_esleme ?? []).length) updatePlacementScopePending(false);
     installConfig(nextConfig, nextSession);
     const pendingLayout = edits.mode || edits.layout || edits.approach || edits.titles?.size || edits.visibility?.size || edits.resetVisibility;
-    if (owner !== null && (pendingLayout || nextMappings.length || restored.length || decided.size || placementScopePendingRef.current)) {
+    if (owner !== null && (pendingLayout || configChanges.current.get('sunum')?.has('bilesenler') || nextMappings.length || restored.length || decided.size || placementScopePendingRef.current)) {
       rememberPlacement(owner, nextConfig, nextSession, decided, edits, configChanges.current, placementScopePendingRef.current,
         current?.kimlik ?? rememberedPlacement?.draftId);
     } else if (rememberedPlacement?.owner === owner) rememberedPlacement = null;

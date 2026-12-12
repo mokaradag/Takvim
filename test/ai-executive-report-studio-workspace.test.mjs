@@ -337,9 +337,12 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı g
   const belge = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
   const draft = { belge, rapor: {}, sunum: { kartlar: [], kaynakNotu: '' },
     iddialar: [{ bolum: 'riskler', paragraf: 1, alinti: 'Model saptaması', bulundu: true, kanitlar: ['E1'] }],
+    kompozisyon: { bolumler: [{ kimlik: 'riskler', bloklar: [{ kimlik: 'riskler:vurgu_kutusu.1', tur: 'vurgu_kutusu',
+      icerik: 'bilesen', kaynaklar: ['B2'], veri: { nitelik: 'bilgi', metin: 'İzleme notu', kanitlar: ['B2'] } }] }] },
     kanitlar: [{ kimlik: 'E1', tur: 'olcu', etiket: 'Açık görev', deger: 2 },
+      { kimlik: 'B2', tur: 'kaynak', kaynakAdi: 'İzleme', metin: 'Sabit bileşen dayanağı' },
       { kimlik: 'B1', tur: 'kaynak', kaynakAdi: 'Bütçe.xlsx', metin: 'Önceki tutar: 250 TL.' }],
-    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1', 'B1'], aciklamalar: [],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: ['E1', 'B1', 'B2'], aciklamalar: [],
       duzenlendi: false, incelendi: true, sozcuk: 2, sozcukAraligi: [1, 3] }] };
   function Fixture() {
     const [doc, onDocChange] = React.useState(belge);
@@ -353,6 +356,8 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı g
     const evidence = () => view.host.querySelector('.ers-evidence-list').textContent;
     assert.ok(claim());
     assert.match(evidence(), /Önceki tutar: 250 TL/u);
+    assert.equal(key('f', view.host.querySelector('.ers-callout'), { ctrlKey: true }).defaultPrevented, false);
+    assert.equal(view.host.querySelector('input[type="search"]'), null);
     assert.match(badge().textContent, /Model taslağı.*İncelendi/u);
     click(button('Bul ve değiştir', view.host));
     enter(view.host.querySelector('input[type="search"]'), 'Model saptaması');
@@ -365,6 +370,8 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı g
     assert.equal(claim(), null);
     assert.match(evidence(), /Açık görev: 2/u);
     assert.doesNotMatch(evidence(), /Önceki tutar/u);
+    assert.match(evidence(), /Sabit bileşen dayanağı/u);
+    assert.match(view.host.querySelector('.ers-callout').textContent, /yöneticinin sağladığı ek kaynaklar/u);
 
     await act(async () => { await new Promise(requestAnimationFrame); });
     click(button('Geri al', view.host));

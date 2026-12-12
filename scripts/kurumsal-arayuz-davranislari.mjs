@@ -2813,6 +2813,9 @@ export async function raporYapisiGeriyeUyum(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
     const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
     await ozet.filter({ hasText: 'Mevcut kurumsal yapı' }).waitFor();
+    const anahtar = sunumKarti(page).getByRole('switch', { name: 'Akıllı rapor bileşenleri' });
+    await anahtar.click();
+    assert.equal(await anahtar.getAttribute('aria-checked'), 'false');
     const basliklar = await olusturVeBekle(page, '4i-kompozisyon-1');
     assert.ok(basliklar.some((metin) => metin.includes('Proje Faaliyetleri ve İlerleme')), `Bugünkü başlık korunmalı: ${basliklar.join(' | ')}`);
     await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar);
@@ -3391,7 +3394,7 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
     assert.ok(await grafikler.evaluateAll((items) => items.every((el) => el.getAttribute('role') === 'img'
       && /^Şekil \d+\. /u.test(el.getAttribute('aria-label') ?? ''))));
     const studyoBilesenSayisi = await kagit.locator('[data-ers-bilesen]').count();
-    if (ayar.gorsel === 'duzyazi_agirlikli') assert.equal(await kagit.locator('.ers-rc.is-data').count(), 0, 'Anlatı odaklı sunumda veri bileşeni olmamalı.');
+    if (ayar.gorsel === 'duzyazi_agirlikli') assert.equal(await kagit.locator('.ers-rc.is-data, .ers-rc.is-tablo').count(), 0, 'Anlatı odaklı sunumda veri bileşeni olmamalı.');
     if (cikti) {
       await page.screenshot({ path: `${cikti}/${senaryo.ad}-calisma.png` });
       const veri = kagit.locator('.ers-rc.is-data').first();

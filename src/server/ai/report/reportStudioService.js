@@ -2,8 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { buildReportCompositionV3, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText, reportComponentPresentation } from '../../../domain/ai/report/reportComponentComposition.js';
-import { buildReportComposition } from '../../../domain/ai/report/reportComposition.js';
+import { composeReportDraft, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
 import { canonicalJson } from '../../../domain/ai/report/reportProvenance.js';
 import {
@@ -28,7 +27,7 @@ import {
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
 import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
-import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceRefs, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import { REPORT_CANONICAL_NARRATIVE_SECTIONS, reportHeadingKey } from '../../../domain/ai/report/reportStructure.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
@@ -785,31 +784,9 @@ function studioComposition(entry, style, presentation) {
     if (error instanceof StudioEditError && error.code === 'STUDIO_EDIT_SOURCE_BINDING') throw draftInvalidationError('kaynak');
     throw error;
   }
-  const base = buildReportComposition({
-    draftId: entry.id,
-    style,
-    plan: entry.plan,
-    draft: applied,
-    activeSections: applied.bolumler.map((section) => section.kimlik),
-    serverBlocks: {
-      kartlar: presentation.kartlar.length > 0, sekil1: Boolean(presentation.sekil1), tablo1: Boolean(presentation.tablo1), ekler: Boolean(presentation.ekler)
-    },
-    period: entry.istek.donem,
-    dataInstant: entry.evidencePackage.veri_ani,
-    digests: { kanit: entry.kanitOzeti, kaynak: entry.kaynak?.ozet ?? null, tercih: preferenceDigest(entry) },
-    sourcePackage,
-    knownRefs: new Set([
-      ...entry.evidencePackage.kanitlar.map(({ id }) => id),
-      ...entry.evidencePackage.turetilmis.map(({ id }) => id),
-      ...reportSourceRefs(sourcePackage)
-    ])
-  });
-  if (!entry.plan.bilesenler) return base;
-  // 4I-E3B/C: modelin geçerli bileşenleri (taslakta ayıklanmış, sunucu değerleriyle) anlatıdan sonra yerleşir.
-  const components = new Map(entry.draft.bolumler.map((section) => [section.kimlik, section.bilesenler ?? []]));
-  return buildReportCompositionV3(base, components, {
-    knownRefs: new Set([...entry.evidencePackage.kanitlar.map(({ id }) => id), ...entry.evidencePackage.turetilmis.map(({ id }) => id), ...reportSourceRefs(sourcePackage)]),
-    sourcePackage, style, presentation: reportComponentPresentation(entry.plan.bilesenler)
+  return composeReportDraft({
+    draftId: entry.id, style, plan: entry.plan, draft: applied, evidencePackage: entry.evidencePackage, sourcePackage, presentation,
+    digests: { kanit: entry.kanitOzeti, kaynak: entry.kaynak?.ozet ?? null, tercih: preferenceDigest(entry) }
   });
 }
 
@@ -1388,7 +1365,9 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
   let structureOrderNote;
   if (changed.length) {
     const assets = await requireStudioAssets(deps);
-    const current = lookup(draftId, sicil, deps);
+    const current = entry.plan.bilesenler
+      ? requireValid(entry, await revalidateEntry(entry, deps), deps)
+      : lookup(draftId, sicil, deps);
     requireVersion(current, body);
     if (reviews.length || issueDecisions.length) requireReviewVersion(current, body);
     const preview = { ...current, belge: nextDocument };

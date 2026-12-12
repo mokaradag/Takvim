@@ -121,7 +121,9 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
     <div className="ers-review-head">
       <div>
         <h3>İnsan incelemesi</h3>
-        <p>Her bölümü yetkili kanıtla karşılaştırarak okuyun. Sayılar, tablolar ve grafik sunucunundur; anlatıdaki maddi ifadelerin doğruluğu sizin incelemenizle güvenceye alınır.</p>
+        <p>{draft.yapilandirma?.sunum.bilesenler
+          ? 'Sunucu, sabit görselleri ve tipli ölçüleri yetkili kayıtlardan üretir. Anlatıyı, bileşen metinlerini ve etiketleri kaynaklarıyla karşılaştırın.'
+          : 'Her bölümü yetkili kanıtla karşılaştırarak okuyun. Sayılar, tablolar ve grafik sunucunundur; anlatıdaki maddi ifadelerin doğruluğu sizin incelemenizle güvenceye alınır.'}</p>
       </div>
       <div className="ers-progress" role="progressbar" aria-valuemin={0} aria-valuemax={reviewable.length} aria-valuenow={reviewedCount}
         aria-label={`İncelenen bölüm ${reviewedCount} / ${reviewable.length}`}>

@@ -9,7 +9,7 @@ import {
   REPORT_SECTION_ROLES,
   REPORT_SERVER_BLOCKS_BY_ROLE
 } from './reportComposition.js';
-import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
+import { REPORT_NARRATIVE_LIMITS, REPORT_REQUEST_LIMITS } from './reportRequest.js';
 import { hasRenderableReportText, isWellFormedReportText, RICH_TEXT_LIMITS } from './reportRichText.js';
 import { REPORT_SOURCE_REF_PATTERN } from './reportSources.js';
 import { REPORT_CUSTOM_SECTION_ID, REPORT_CUSTOM_SECTION_ROLES } from './reportStructure.js';
@@ -136,7 +136,7 @@ const SECTION_ID = /^[a-z][a-z0-9_]{1,40}$/u;
 const ROTA_REF = /^[EF][1-9]\d{0,14}$/u;
 const SOURCE_ID = /^Y(?:0|[1-9]\d{0,2})$/u;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/u;
-const COLUMN_ID = /^[a-z][a-z0-9_]{0,23}$/u;
+export const COLUMN_ID = /^[a-z][a-z0-9_]{0,23}$/u;
 const SCOPE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/u;
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
 const SERVER_SECTION_ROLES = new Set(['kaynak_yontem', 'ekler']);
@@ -221,7 +221,18 @@ export function isReportComponentScopeId(value) {
   return typeof value === 'string' && SCOPE_ID.test(value) && value.length <= REPORT_COMPONENT_LIMITS.scopeIdChars;
 }
 
-function scope(value, path) {
+export function isReportProjectLabel(value) {
+  // Proje kapsamı sunucunun ürettiği görünen etikettir. Kimliği kırpma ya da yeniden yazma.
+  if (typeof value !== 'string' || value.length > REPORT_REQUEST_LIMITS.maxIdentifierLength) return false;
+  try {
+    return text(value, REPORT_REQUEST_LIMITS.maxIdentifierLength, '$.kapsam.kimlik') === value;
+  } catch (error) {
+    if (error instanceof ReportComponentError) return false;
+    throw error;
+  }
+}
+
+function scope(value, path, generated) {
   if (!isPlainObject(value)) fail('ALAN', path);
   if (value.tur === 'rapor') {
     closed(value, ['tur'], path);
@@ -229,7 +240,7 @@ function scope(value, path) {
   }
   if (value.tur !== 'proje') fail('DEGER', `${path}.tur`);
   closed(value, ['tur', 'kimlik'], path);
-  if (!isReportComponentScopeId(value.kimlik)) {
+  if (!(generated ? isReportProjectLabel : isReportComponentScopeId)(value.kimlik)) {
     if (typeof value.kimlik === 'string' && SCOPE_ID.test(value.kimlik)) fail('SINIR', `${path}.kimlik`);
     fail('DEGER', `${path}.kimlik`);
   }
@@ -258,7 +269,7 @@ function typedValue(value, path, context, expectedUnit) {
     deger: Object.is(number, -0) ? 0 : number,
     birim: value.birim,
     donem: Object.freeze({ baslangic: start, bitis: end }),
-    kapsam: scope(value.kapsam, `${path}.kapsam`),
+    kapsam: scope(value.kapsam, `${path}.kapsam`, context.generated),
     kaynak: value.kaynak,
     kanitlar: refs(value.kanitlar, `${path}.kanitlar`, context, { min: 1, kind: value.kaynak })
   });
@@ -462,7 +473,7 @@ function contextOf(options, section) {
     if (!ids || ids.some((id) => typeof id !== 'string' || !SOURCE_ID.test(id))) fail('BOLUM', '$.bolum');
     allowedSources = new Set(ids);
   }
-  return { koken, knownRefs, chunkSources, allowedSources };
+  return { koken, knownRefs, chunkSources, allowedSources, generated: options.generated === true };
 }
 
 /**

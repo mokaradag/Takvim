@@ -2,7 +2,7 @@ import { describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, vali
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
 import { normalizeReportSourceNote, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
-import { REPORT_COMPONENT_MAX_PER_SECTION, REPORT_DATA_COMPONENT_TYPES, REPORT_MODEL_COMPONENT_TYPES } from '../../../../domain/ai/report/reportComponentComposition.js';
+import { reportComponentCapacity, REPORT_COMPONENT_MAX_PER_SECTION, REPORT_DATA_COMPONENT_TYPES, REPORT_MODEL_COMPONENT_TYPES } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { appZoom } from '../../../../lib/zoom.js';
 
 export const EMPTY_STUDIO_SOURCES = Object.freeze({ oturum: null, ekBilgi: '', belgeSayisi: 0, yukleniyor: false });
@@ -337,7 +337,11 @@ export function studioPresentationComponents(config, structureHeadings) {
     ek_a: { durum, aciklama },
     kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; veri anı, kapsam ve kaynakları açıklar.' }
   };
-  return STUDIO_PRESENTATION_COMPONENTS.map((component) => Object.freeze({ ...component, ...states[component.kimlik] }));
+  return STUDIO_PRESENTATION_COMPONENTS.map((component) => {
+    const label = studioComponentsEnabled(config) && (component.kimlik === 'sekil_1' || component.kimlik === 'tablo_1')
+      ? component.etiket.split(' · ')[1] : null;
+    return Object.freeze({ ...component, ...(label ? { etiket: label, kisa: label } : {}), ...states[component.kimlik] });
+  });
 }
 
 /** Kalan süreyi "42 dk" ya da "1 dk 05 sn" biçiminde verir. */
@@ -420,15 +424,16 @@ export function setStudioComponents(config, enabled) {
 }
 
 /** Genel görsel sunuma göre bölümde seçilebilen model bileşen türleri (sözleşme sırası). */
-export function studioComponentChoices(config) {
+export function studioComponentChoices(config, sectionId) {
   const prose = config?.sunum?.gorseller === 'duzyazi_agirlikli';
-  return REPORT_MODEL_COMPONENT_TYPES.filter((type) => !prose || !REPORT_DATA_COMPONENT_TYPES.includes(type));
+  return REPORT_MODEL_COMPONENT_TYPES.filter((type) => (!prose || !REPORT_DATA_COMPONENT_TYPES.includes(type))
+    && reportComponentCapacity(sectionId, type, REPORT_COMPONENT_MAX_PER_SECTION[type]) > 0);
 }
 
-function openPresentationSections(config) {
+function openPresentationSections(config, structureHeadings) {
   if (config?.yapi?.kip !== 'ozel') return [];
   try {
-    return resolveReportStructure(config.yapi, { scopeType: config.istek?.kapsam?.tur ?? null, closedSections: config.yazim?.kapali_bolumler ?? [] })
+    return resolveReportStructure(config.yapi, { scopeType: config.istek?.kapsam?.tur ?? null, closedSections: config.yazim?.kapali_bolumler ?? [], ...structureHeadings })
       .bolumler.filter((section) => !section.kapali && !PRESENTATION_SERVER_SECTIONS.has(section.kimlik));
   } catch {
     return null;
@@ -439,25 +444,26 @@ function openPresentationSections(config) {
  * Özelleştirilmiş yapıda bölüm bazlı biçim seçimi: açık her anlatı bölümü için seçili türler. Tercih yoksa bütün
  * uygun türler seçilidir (varsayılan). Akıllı yapıda bölüm bazlı tercih yoktur (boş liste).
  */
-export function studioComponentSections(config) {
-  const sections = openPresentationSections(config) ?? [];
-  const choices = studioComponentChoices(config);
+export function studioComponentSections(config, structureHeadings) {
+  const sections = openPresentationSections(config, structureHeadings) ?? [];
   const preferences = new Map((config?.sunum?.bilesenler?.bolumler ?? []).map((entry) => [entry.bolum, entry.bicimler]));
-  const headings = new Map((config?.yapi?.bolumler ?? []).map((section) => [section.kimlik, section.baslik]));
   return sections.map((section) => {
+    const choices = studioComponentChoices(config, section.kimlik);
     const preference = preferences.get(section.kimlik);
     const selected = !preference || preference === 'tumu' ? choices : choices.filter((type) => preference.some((choice) => choice.tur === type));
-    return { kimlik: section.kimlik, baslik: headings.get(section.kimlik) || section.baslik || section.kimlik, secili: selected, varsayilan: !preference };
+    return { kimlik: section.kimlik, baslik: section.baslik || section.kimlik, secili: selected,
+      varsayilan: !preference || preference === 'tumu' };
   });
 }
 
 /** Bölümde bir türü açar/kapatır. Diğer türlerin açık tercihleri ve tekrar sınırları korunur. */
 export function toggleStudioComponent(config, sectionId, type) {
-  const choices = studioComponentChoices(config);
+  const choices = studioComponentChoices(config, sectionId);
   const section = studioComponentSections(config).find((entry) => entry.kimlik === sectionId);
   if (!section || !choices.includes(type) || !studioComponentsEnabled(config)) return config;
   const selected = new Set(section.secili);
   if (selected.has(type)) selected.delete(type); else selected.add(type);
+  if (selected.size === 1 && selected.has('alt_baslik')) selected.clear();
   const preferences = config.sunum.bilesenler.bolumler;
   const previous = preferences.find((entry) => entry.bolum === sectionId)?.bicimler;
   const limits = new Map(Array.isArray(previous) ? previous.map(({ tur, en_cok }) => [tur, en_cok]) : []);
@@ -483,10 +489,11 @@ export function reconcileStudioComponents(config) {
   const sections = openPresentationSections(config);
   if (sections === null) return config;
   const open = new Set(sections.map((section) => section.kimlik));
-  const choices = new Set(['paragraf', ...studioComponentChoices(config)]);
   const next = preferences.filter((entry) => open.has(entry.bolum)).map((entry) => {
     if (entry.bicimler === 'tumu') return entry;
-    const bicimler = entry.bicimler.filter((choice) => choices.has(choice.tur));
+    const choices = studioComponentChoices(config, entry.bolum);
+    const bicimler = entry.bicimler.filter(({ tur }) => tur === 'paragraf' || (choices.includes(tur)
+      && (tur !== 'alt_baslik' || entry.bicimler.some((item) => item.tur !== 'alt_baslik' && choices.includes(item.tur)))));
     return { ...entry, bicimler: bicimler.length ? bicimler : [{ tur: 'paragraf', en_cok: REPORT_COMPONENT_MAX_PER_SECTION.paragraf }] };
   });
   if (JSON.stringify(next) === JSON.stringify(preferences)) return config;

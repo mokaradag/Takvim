@@ -300,6 +300,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     const onKey = (event) => {
       if (!visible || modalPanel || refine) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase('tr-TR') === 'f' && event.target.closest?.('.ers-workspace')) {
+        if (event.target.closest('[data-ers-bilesen]')) return;
         event.preventDefault();
         openFind();
       }
@@ -739,6 +740,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           const meta = sectionMeta.get(section.kimlik);
           const after = PROTECTED_BLOCK_AFTER[section.kimlik];
           return <section key={section.kimlik} id={`ers-sec-${section.kimlik}`} className={`ers-doc-section${active === section.kimlik ? ' is-active' : ''}`}
+            onFocusCapture={(event) => { if (event.target.closest('[data-ers-bilesen]')) selectSection(section.kimlik); }}
+            onPointerDownCapture={(event) => { if (event.target.closest('[data-ers-bilesen]')) selectSection(section.kimlik); }}
             aria-labelledby={`ers-h-${section.kimlik}`}>
             <div className="ers-doc-heading-row">
               <h4 className="ers-doc-heading" id={`ers-h-${section.kimlik}`} tabIndex={-1}><span className="ers-doc-num">{sectionNumbers.get(section.kimlik) ?? '—'}</span>{meta?.baslik}</h4>
@@ -783,7 +786,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
             {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} number={captionNumberFor(draft.kompozisyon, captions, 'tablo_1', 1)} />}
           </section>;
         })}
-        <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false))} />
+        <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false, 0, Boolean(draft.yapilandirma?.sunum.bilesenler)))} />
         <AppendixTable appendix={draft.sunum.ekler} number={captionNumberFor(draft.kompozisyon, captions, 'ek_a', draft.sunum.ekler?.sira)} />
         <p className="ers-paper-foot">Tarayıcı önizlemesidir; Word sayfalamasını birebir göstermez. Son belge onaydan sonra kurumsal şablonla üretilir.</p>
       </article>
@@ -811,7 +814,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
         <EvidencePanel title={activeTitle} meta={sectionMeta.get(active)} evidenceById={evidenceById}
           issues={issuesBySection.get(active) ?? NO_ISSUES}
           allowedSources={draft.yapi?.bolumler?.find(({ kimlik }) => kimlik === active)?.kaynaklar}
-          pending={pendingSections.has(active)}
+          pending={pendingSections.has(active)} components={sectionFreeComponents(draft.kompozisyon, active)}
           words={richTextWordCount(doc.bolumler.find((section) => section.kimlik === active))}
           claims={draft.iddialar.filter((claim) => claim.bolum === active)}
           onFindQuote={findClaim} />
@@ -935,9 +938,10 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo, fl
 }
 
 
-function EvidencePanel({ title, meta, evidenceById, claims, issues, allowedSources, onFindQuote, pending, words }) {
+function EvidencePanel({ title, meta, evidenceById, claims, issues, allowedSources, onFindQuote, pending, components, words }) {
   if (!meta) return <p className="ers-hint">Bir bölüme tıklayın; o bölümün kanıtları burada görünür.</p>;
-  const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && (!pending || item.tur !== 'kaynak'));
+  const retained = new Set(components.flatMap((block) => block.kaynaklar));
+  const items = meta.kanitlar.map((id) => evidenceById.get(id)).filter((item) => item && (!pending || item.tur !== 'kaynak' || retained.has(item.kimlik)));
   const candidates = claimEvidenceCandidates(issues, items.map(({ kimlik }) => kimlik), evidenceById, allowedSources);
   const [min, max] = meta.sozcukAraligi ?? [0, 0];
   return <div className="ers-evidence">

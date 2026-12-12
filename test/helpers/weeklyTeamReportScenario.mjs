@@ -245,6 +245,22 @@ export const BELGE_ZORUNLU_OLGULAR = Object.freeze({
 // XML 1.0 dışındaki kod birimleri. Unicode kipinde vekil aralığı yalnızca eşlenmemiş birimleri eşler.
 const OFFICE_XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
 
+// Word negatif kontrolü gövdeyle birlikte çizim açıklamalarını ve yerel grafiklerin etiketlerini de kapsar.
+export async function weeklyWordText(buffer) {
+  const { readZipEntries } = await import('./docxPackage.mjs');
+  const { all, parseDocxXml } = await import('./docxXml.mjs');
+  const parts = readZipEntries(buffer);
+  const doc = parseDocxXml(parts.get('word/document.xml').toString('utf8'), 'word/document.xml');
+  const lines = all(doc, 'w:p').map((p) => all(p, 'w:t').map((run) => run.textContent).join(''));
+  for (const drawing of all(doc, 'wp:docPr')) lines.push(drawing.getAttribute('descr'), drawing.getAttribute('title'));
+  for (const [name, bytes] of parts) {
+    if (!name.startsWith('word/charts/') || !name.endsWith('.xml')) continue;
+    const chart = parseDocxXml(bytes.toString('utf8'), name);
+    lines.push(...all(chart, 'c:v').map((node) => node.textContent), ...all(chart, 'a:t').map((node) => node.textContent));
+  }
+  return lines.join('\n');
+}
+
 const negativeTraces = (ledger) => ledger.negatif_kontroller.map(({ iz, baslik }) => iz ?? baslik);
 const excludedTaskTitles = (ledger) => ledger.negatif_kontroller.filter(({ tur }) => tur !== 'haric_belge').map(({ baslik }) => baslik);
 const forbiddenDocumentText = (ledger) => [...new Set([...negativeTraces(ledger), ...excludedTaskTitles(ledger)])];
@@ -360,12 +376,23 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     } catch { /* biçimi değişen ileti ölçümde yok sayılır */ }
   }
   const citedDocuments = new Set([...cited].map((ref) => chunkSource.get(ref)).filter(Boolean));
-  const facts = ledger.kritik_olgular.map((fact) => {
+  const components = (draft?.bolumler ?? []).flatMap((section) => section.bilesenler ?? []);
+  const refs = components.flatMap((block) => block.kaynaklar);
+  const allTasks = new Set([...citedTasks, ...refs.map(evidenceTask).filter(Boolean)]);
+  const allDocuments = new Set([...citedDocuments, ...refs.map((ref) => chunkSource.get(ref)).filter(Boolean)]);
+  const titles = ledger.gorevler.filter((task) => paragraphs.some(({ metin }) => metin.includes(task.baslik)));
+  const componentText = components.flatMap(({ veri }) => [
+    veri.baslik, veri.metin, ...[...(veri.ogeler ?? []), ...(veri.kartlar ?? [])].map((item) => item.metin ?? item.etiket),
+    ...(veri.sutunlar ?? []).map((column) => column.baslik), ...(veri.satirlar ?? []).flatMap((row) => row.hucreler.map((cell) => cell.metin)),
+    ...(veri.seriler ?? []).flatMap((series) => [series.ad, ...series.noktalar.map((point) => point.etiket)])
+  ]).filter(Boolean);
+  const factsFor = (tasks, documents) => ledger.kritik_olgular.map((fact) => {
     const taskIds = fact.gorevler.map((code) => ledger.gorevler.find((task) => task.kod === code).kimlik);
-    const coveredByTask = taskIds.some((id) => citedTasks.has(id));
-    const coveredByDocument = fact.belgeler.some((id) => citedDocuments.has(id));
+    const coveredByTask = taskIds.some((id) => tasks.has(id));
+    const coveredByDocument = fact.belgeler.some((id) => documents.has(id));
     return { kod: fact.kod, tur: fact.tur, ref: fact.ref, kapsandi: coveredByTask || coveredByDocument, gorev_atfi: coveredByTask, belge_atfi: coveredByDocument };
   });
+  const facts = factsFor(citedTasks, citedDocuments);
   const traces = negativeTraces(ledger);
   const negativeTitles = excludedTaskTitles(ledger);
   const draftText = JSON.stringify(draft ?? {});
@@ -391,6 +418,13 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
     negatif_iz_taslakta: traces.filter((trace) => draftText.includes(trace)),
     negatif_iz_wordde: typeof docxText === 'string' ? traces.filter((trace) => docxText.includes(trace)) : null,
     negatif_baslik_iletide: negativeTitles.filter((title) => writerText.includes(title)),
-    kelimesi_kelimesine_baslik: ledger.gorevler.filter((task) => paragraphs.some(({ metin }) => metin.includes(task.baslik))).map((task) => task.kod)
+    kelimesi_kelimesine_baslik: titles.map((task) => task.kod),
+    ...(components.length ? { bilesenler_dahil: {
+      atif_yapilan_gorev: allTasks.size,
+      atif_yapilan_belge: [...allDocuments].sort(),
+      kapsanan_kritik_olgu: factsFor(allTasks, allDocuments).filter((fact) => fact.kapsandi).length,
+      kelimesi_kelimesine_baslik: ledger.gorevler.filter((task) => titles.includes(task)
+        || componentText.some((text) => text.includes(task.baslik))).map((task) => task.kod)
+    } } : {})
   };
 }

@@ -188,6 +188,8 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
   const open = issues.filter((issue) => issue.durum === 'acik').length;
   const openComponents = issues.filter((issue) => issue.durum === 'acik' && isComponentIssue(issue)).length;
   const openClaims = open - openComponents;
+  const group = issues.every(isComponentIssue) ? 'bileşen sorunları'
+    : issues.some(isComponentIssue) ? 'doğrulanamayan ifadeler ve bileşen sorunları' : 'doğrulanamayan ifadeler';
   const show = (issue, trigger) => {
     const found = onShow(issue, trigger) !== false;
     setUnlocated((previous) => {
@@ -197,7 +199,7 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
       return next;
     });
   };
-  return <div className={`ers-claim-issues${open ? ' has-open' : ''}`} role="group" aria-label={`${label}: doğrulanamayan ifadeler`}>
+  return <div className={`ers-claim-issues${open ? ' has-open' : ''}`} role="group" aria-label={`${label}: ${group}`}>
     <p className="ers-claim-issues-head"><Icons.Alert size={13} aria-hidden="true" />
       {open
         ? [

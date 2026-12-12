@@ -138,7 +138,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
           error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft}
           configurationDraftId={configurationDraftId} invalidNote={sourcesOpen && Boolean(sources?.ekBilgi?.trim() && studioSourceNoteError(sources.ekBilgi))} />}
 
-      <PresentationCard config={config} onChange={onChange} structureHeadings={structureHeadings} />
+      <PresentationCard loadingDraft={loadingDraft} config={config} onChange={onChange} structureHeadings={structureHeadings} />
 
       {plan && <ReportPlanCard plan={plan} loading={loadingDraft} scopeMissing={!request.kapsam?.kimlikler?.length}
         structureError={!check.ok && check.field === 'yapi'} />}
@@ -323,7 +323,7 @@ function DetailField({ config, onChange }) {
       })}
     </div>
     {/* Ek A kanıt paketindeki görevlerden kurulur; paket bu sınırla kesildiği için toplu görsellerle aynı söylenmez. */}
-    <small className="ers-hint">Gösterge kartları, Tablo 1, Şekil 1 ve toplamlar bu sınırdan bağımsız olarak bütün yetkili kapsamı yansıtır. Ek A ise yalnızca bu sınır içinde kanıta alınan görevleri listeler.</small>
+    <small className="ers-hint">Gösterge kartları, proje tablosu, termin grafiği ve toplamlar bu sınırdan bağımsız olarak bütün yetkili kapsamı yansıtır. Ek A ise yalnızca bu sınır içinde kanıta alınan görevleri listeler.</small>
   </Field>;
 }
 
@@ -458,7 +458,7 @@ function NotesField({ config, onChange }) {
   </fieldset>;
 }
 
-function PresentationCard({ config, onChange, structureHeadings }) {
+function PresentationCard({ config, onChange, structureHeadings, loadingDraft }) {
   const id = useId();
   const sunum = config.sunum;
   const selectedCover = useRef(null);
@@ -509,7 +509,7 @@ function PresentationCard({ config, onChange, structureHeadings }) {
       selectedCover.current?.focus();
       setAppendix(false);
     }}>Ek tercihini kapat</button>}
-    <SmartComponentsField config={config} onChange={onChange} />
+    <SmartComponentsField config={config} onChange={onChange} structureHeadings={structureHeadings} loadingDraft={loadingDraft} />
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
         {STUDIO_OPTIONS.kapaklar.map((variant) => <label key={variant} className={`ers-cover-option${sunum.kapak === variant ? ' is-active' : ''}`}>
@@ -622,15 +622,14 @@ function ModelField({ choices, config, onChange }) {
  * kartı, grafik ve vurgu kutusu önerir; sayısal değerleri sunucu yetkili kayıtlardan çözer. Özelleştirilmiş yapıda
  * yönetici her bölüm için izinli biçimleri daraltabilir; anlatı her bölümde kalır.
  */
-function SmartComponentsField({ config, onChange }) {
+function SmartComponentsField({ config, onChange, structureHeadings, loadingDraft }) {
   const enabled = studioComponentsEnabled(config);
-  const sections = enabled ? studioComponentSections(config) : [];
-  const choices = studioComponentChoices(config);
+  const sections = enabled ? studioComponentSections(config, structureHeadings) : [];
   const custom = config.yapi?.kip === 'ozel';
   return <div className="ers-smart-components">
-    <ToggleField label="Akıllı rapor bileşenleri" checked={enabled} onChange={(value) => onChange(setStudioComponents(config, value))}
+    <ToggleField label="Akıllı rapor bileşenleri" disabled={loadingDraft} checked={enabled} onChange={(value) => onChange(setStudioComponents(config, value))}
       description={enabled
-        ? 'Bilgin bölümlere uygun alt başlık, liste, tablo, gösterge kartı, grafik ve vurgu kutusu önerir. Sayılar yalnızca yetkili kayıtlardan sunucuda çözülür; uygun olmayan öneri rapora girmez ve incelemede gösterilir.'
+        ? 'Bilgin bölümlere uygun alt başlık, liste, tablo, gösterge kartı, grafik ve vurgu kutusu önerir. Sunucu ölçüleri yetkili kayıtlardan hesaplar. Önerilen metinleri ve etiketleri kanıtlarla karşılaştırın. Uygun olmayan öneriler incelemede gösterilir.'
         : 'Kapalı: rapor bugünkü anlatı ve sunucu bileşenleriyle üretilir.'} />
     {enabled && !custom && <p className="ers-hint ers-smart-hint">Bölüm bazında biçim seçimi özelleştirilmiş rapor yapısında kullanılabilir; akıllı yapıda Bilgin bütün uygun biçimleri değerlendirir.</p>}
     {enabled && custom && sections.length > 0 && <div className="ers-smart-sections" role="group" aria-label="Bölüm bazında izinli biçimler">
@@ -640,9 +639,10 @@ function SmartComponentsField({ config, onChange }) {
           <span>{section.varsayilan ? 'Bütün uygun biçimler' : `${section.secili.length} biçim seçili · anlatı her zaman`}</span>
         </div>
         <div className="ers-smart-chips">
-          {choices.map((type) => {
+          {studioComponentChoices(config, section.kimlik).map((type) => {
             const on = section.secili.includes(type);
             return <button key={type} type="button" className={`ers-smart-chip${on ? ' is-on' : ''}`} aria-pressed={on}
+              disabled={loadingDraft || (type === 'alt_baslik' && !section.secili.some((item) => item !== type))}
               aria-label={`${section.baslik}: ${REPORT_COMPONENT_TYPE_LABELS[type]}`} onClick={() => onChange(toggleStudioComponent(config, section.kimlik, type))}>
               {on ? <Icons.Check size={11} aria-hidden="true" /> : <Icons.Plus size={11} aria-hidden="true" />}{REPORT_COMPONENT_TYPE_LABELS[type]}
             </button>;
