@@ -3341,3 +3341,30 @@ test('bölüm kapatma aynı taslakta korunur, geçersiz taslaktan diğerine taş
     }
   });
 });
+
+test('taslak yokken kapatılan bileşenler sonradan açılan taslağın tercihini değiştirmez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const bolumler = [{ bolum: 'faaliyetler', bicimler: [{ tur: 'tablo', en_cok: 1 }] }];
+    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: { ...REPORT_CONFIG,
+      yapi: { kip: 'ozel' }, sunum: { gorseller: 'temel', bilesenler: { bolumler } } } } });
+    const taslaklar = [];
+    const studio = studioClient(t, 'yeni-taslak-bicimleri', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar });
+      return Response.json({ taslak });
+    });
+    await setImmediate();
+    const form = studio.get('onGenerate');
+    await form.onChange(setStudioComponents(form.config, false));
+    assert.ok(!studio.get('onGenerate').config.sunum.bilesenler);
+    taslaklar.push({ kimlik: taslak.kimlik });
+    studio.remount();
+    await setImmediate();
+    studio.select('yapilandir');
+    const opened = studio.get('onGenerate');
+    assert.equal(opened.configurationDraftId, taslak.kimlik);
+    assert.deepEqual(opened.config.sunum.bilesenler.bolumler, bolumler);
+    assert.equal(opened.dirtyConfig, false);
+  });
+});

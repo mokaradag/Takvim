@@ -1650,3 +1650,20 @@ test('belge: gösterge kartlarından önce taşınan öne çıkan tespit şablon
   assert.throws(() => render('S07', { reportTemplate }),
     (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'yer_tutucular');
 });
+
+test('belge: kod yerine geçen proje adı görünmez seçici yüzünden kapakta yinelenmez', () => {
+  for (const [code, suffix] of [['Güvenlik ⚠', ''], ['P-A', ' (P-A)']]) {
+    const pkg = pkgOf('S10');
+    const [old] = pkg.istek.kapsam.kimlikler;
+    pkg.istek.kapsam = { tur: 'proje', kimlikler: [code] };
+    for (const item of pkg.kanitlar) {
+      if (item.kapsam) item.kapsam = [code];
+      if (item.proje === old) {
+        item.proje = code;
+        item.proje_adi = 'Güvenlik ⚠️';
+      }
+    }
+    const { parts } = render('S10', { pkg: reseal(pkg) });
+    assert.ok(text(parts, 'word/document.xml').includes('Güvenlik ⚠️' + suffix + ' Projesi'));
+  }
+});

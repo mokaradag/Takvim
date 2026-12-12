@@ -180,7 +180,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             </div>
           </details>}
           {comparing && !blocksChanged && before === after && <RichBlocks blocks={section.bloklar} />}
-          <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} />
+          <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />
           {comparing && original.one_cikan_tespit !== section.one_cikan_tespit
             ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
               <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />

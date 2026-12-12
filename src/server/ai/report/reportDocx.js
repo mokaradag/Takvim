@@ -2,7 +2,7 @@ import 'server-only';
 import { isDeepStrictEqual } from 'node:util';
 import { posix as posixPath } from 'node:path';
 import { SaxesParser } from 'saxes';
-import { composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, SCOPE_FIELDS, sameCodes, sameScope, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS, reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs } from '../../../domain/ai/report/reportComponentComposition.js';
+import { composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, periodCompletions, sameScope, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS, reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs } from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
   parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
@@ -276,7 +276,7 @@ function reportScope(pkg, names, completions, personScopeOrdinal) {
   if (tur === 'proje') {
     const name = names.get(kimlikler[0]);
     const codeSuffix = ` (${codes[0]})`;
-    const label = `${name === codes[0] || name.includes(codeSuffix) ? name : name + codeSuffix} Projesi`;
+    const label = `${name.replace(/\p{Default_Ignorable_Code_Point}/gu, '').normalize('NFC') === codes[0] || name.includes(codeSuffix) ? name : name + codeSuffix} Projesi`;
     return { label: label.length <= 200 ? label : `${codes[0]} Projesi` };
   }
   if (tur === 'projeler') {
@@ -304,42 +304,6 @@ function snapshotMeasure(pkg, name) {
   const items = pkg.kanitlar.filter((item) => item?.tur === 'olcu' && item.olcu === name
     && parseIsoTimestampNanos(item.veri_ani) === cutoff);
   return items.length === 1 && isCount(items[0].deger) ? items[0] : null;
-}
-
-/** Dönem toplamı ve proje kırılımı, ölçü sırasından bağımsız olarak kapsam niteleyicilerinden ayrılır. */
-function periodCompletions(pkg) {
-  const { donem, kapsam: { tur, kimlikler } } = pkg.istek;
-  const atPeriod = (item) => item?.tur === 'olcu' && item.donem?.baslangic === donem.baslangic
-    && item.donem?.bitis === donem.bitis;
-  const items = pkg.kanitlar.filter((item) => atPeriod(item) && item.olcu === 'tamamlanan');
-  const scopeField = tur === 'kisi' ? 'sorumlu' : tur;
-  const explicitProjects = ['proje', 'projeler'].includes(tur);
-  const exclusivelyScoped = (item) => SCOPE_FIELDS.every((field) => (
-    (field === scopeField && !explicitProjects) || item[field] == null
-  ));
-  const activities = pkg.kanitlar.filter((item) => atPeriod(item) && item.olcu === 'hareket'
-    && item.kaynak === 'rota_activity_search' && exclusivelyScoped(item)
-    && (explicitProjects ? sameCodes(item.kapsam, kimlikler) : (typeof item[scopeField] === 'string' && Boolean(item[scopeField].trim()))));
-  const aggregateScope = activities.length === 1 ? activities[0] : null;
-  const scopeName = aggregateScope?.[scopeField] ?? items.find((item) => exclusivelyScoped(item)
-    && item[scopeField] === kimlikler[0])?.[scopeField] ?? null;
-  const scoped = items.filter((item) => exclusivelyScoped(item)
-    && (explicitProjects || (scopeName !== null && item[scopeField] === scopeName)));
-  const totals = scoped.filter((item) => {
-    if (explicitProjects) return sameCodes(item.kapsam, kimlikler);
-    if (tur === 'kisi') return item.kapsam == null;
-    return item.kapsam?.length !== 1 || (aggregateScope ? sameScope(item, aggregateScope) : scoped.length === 1);
-  });
-  // Toplam ile aynı kapsama sahip tek proje satırı bulunabilir. Kurucu, dönem toplamı ve hareket
-  // ölçüsüne ardışık kimlikler verir; paket yeniden sıralansa da çekirdek çift ayırt edilebilir.
-  const aggregateId = aggregateScope && `E${Number(aggregateScope.id.slice(1)) - 1}`;
-  const total = totals.length === 1 ? totals[0] : totals.find((item) => item.id === aggregateId && sameScope(item, aggregateScope)) ?? null;
-  const rows = scoped.filter((item) => total ? item !== total : !totals.includes(item))
-    .filter((item) => Array.isArray(item.kapsam) && item.kapsam.length === 1 && typeof item.kapsam[0] === 'string'
-      && (!explicitProjects || kimlikler.includes(item.kapsam[0])));
-  const codes = rows.map((item) => item.kapsam[0]);
-  const projects = new Set(codes).size === codes.length ? rows.filter((item) => isCount(item.deger)) : [];
-  return { total: isCount(total?.deger) ? total : null, projects, scopeName };
 }
 
 function derived(pkg, type) {
@@ -2231,7 +2195,12 @@ function componentCardsXml(templateTable, cards, style) {
     const row = cells.slice(i, i + columns).map((cell, j) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u,
       `<w:tcW w:w="${widths[j]}" w:type="dxa"/>`));
     const props = row.length === columns ? trPr : trPr.replace('<w:trPr>', '<w:trPr><w:gridAfter w:val="2"/>');
-    rows.push(`<w:tr>${props}${row.join(spacer)}</w:tr>`);
+    let content = row.join(spacer);
+    if (i + columns < cells.length) {
+      content = content.replaceAll('</w:pPr>', '<w:keepNext/></w:pPr>')
+        .replaceAll('<w:p></w:p>', '<w:p><w:pPr><w:keepNext/></w:pPr></w:p>');
+    }
+    rows.push(`<w:tr>${props}${content}</w:tr>`);
   }
   return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid>${rows.join('')}</w:tbl>`;
 }
@@ -2398,7 +2367,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   let renderedComponents = 0;
   const partialRefs = reportPartialMeasureRefs(pkg.kanitlar);
   const noteParagraph = (text) => `<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(text)}</w:p>`;
-  const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem));
+  const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem, scope));
   const sourceRun = (item) => textRun(` (Dayanak: ${reportSourceLabel(item.kanitlar)})`);
   const componentXml = (component) => {
     const data = component.veri;

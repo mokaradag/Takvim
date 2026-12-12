@@ -1687,3 +1687,19 @@ test('IME kullanılmadan sınırı aşan değişiklik reddedilince özgün seçi
   apply('Köe', 2);
   assert.equal(input.value, 'Köe');
 });
+
+test('sınırı aşan üç öneri tek karar kaydı olarak özetlenir', async () => {
+  const { ClaimIssueList } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+  const { assembleSectionComponents } = await import('../src/domain/ai/report/reportComponentComposition.js');
+  const proposals = Array.from({ length: 15 }, (_, i) => i % 2 === 0 ? { tur: 'alt_baslik', veri: { metin: 'Kayıtlar' } }
+    : { tur: i < 6 ? 'madde_listesi' : 'numarali_liste', veri: { ogeler: [{ metin: 'İş', kanitlar: ['E1'] }] } });
+  const { bilesenler, sorunlar } = assembleSectionComponents(proposals, { bolum: { kimlik: 'faaliyetler', rol: 'faaliyet_ilerleme' },
+    izinli: ['alt_baslik', 'madde_listesi', 'numarali_liste'].map((tur) => ({ tur, en_cok: 8 })), knownRefs: new Set(['E1']), evidencePackage: { kanitlar: [{ id: 'E1', tur: 'gorev' }] } });
+  assert.equal(bilesenler.length, 12);
+  assert.deepEqual(sorunlar.map(({ kod }) => kod), ['SINIR']);
+  const issues = sorunlar.map((issue) => ({ ...issue, durum: 'acik', kimlik: 'S1' }));
+  const view = mountDom(() => React.createElement(ClaimIssueList, { issues, label: 'Faaliyetler', saved: true }), {});
+  try {
+    assert.match(view.host.querySelector('.ers-claim-issues-head').textContent, /1 bileşen kaydı karar bekliyor/u);
+  } finally { view.unmount(); }
+});

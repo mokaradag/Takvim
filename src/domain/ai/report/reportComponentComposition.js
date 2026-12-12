@@ -154,10 +154,13 @@ function countMeasure(ref, index, evidencePackage) {
     && (!Array.isArray(scope.kimlikler) || !(codes.length === 1 ? scope.kimlikler.includes(codes[0]) : sameCodes(codes, scope.kimlikler)))) return { kod: 'OLCU' };
   const [project] = codes;
   const donem = { baslangic, bitis };
-  const kapsam = codes.length === 1 ? { tur: 'proje', kimlik: project } : { tur: 'rapor' };
+  // Tek görünür proje ekip toplamını proje geneline genişletmez. Kırılımı sabit Word tablosuyla aynı kayıttan seç.
+  const projectRow = !fields.length || (codes.length === 1 && item.olcu === 'tamamlanan' && evidencePackage?.istek?.donem
+    && scope?.kimlikler && periodCompletions(evidencePackage).projects.includes(item));
+  const kapsam = codes.length === 1 && projectRow ? { tur: 'proje', kimlik: project } : { tur: 'rapor' };
   const known = Number.isSafeInteger(item.deger) && item.deger >= 0 && (item.tamlik === 'complete' || item.tamlik === 'partial');
   const olcu = known ? { tur: 'deger', deger: item.deger, birim: 'adet', donem, kapsam, kaynak: 'rota', kanitlar: [ref] } : { tur: 'bos' };
-  return { olcu, donem, item, instant: item.donem ? null : parseIsoTimestampNanos(instant) };
+  return { olcu, donem, kapsam, item, instant: item.donem ? null : parseIsoTimestampNanos(instant) };
 }
 
 export const SCOPE_FIELDS = Object.freeze(['sorumlu', 'ekip', 'birim', 'mudurluk', 'direktorluk', 'genel_mudurluk']);
@@ -172,9 +175,46 @@ export function sameScope(a, b) {
   return sameCodes(a.kapsam, b.kapsam) && SCOPE_FIELDS.every((field) => a[field] === b[field]);
 }
 
+/** Dönem toplamı ve proje kırılımı, ölçü sırasından bağımsız olarak kapsam niteleyicilerinden ayrılır. */
+export function periodCompletions(pkg) {
+  const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+  const { donem, kapsam: { tur, kimlikler } } = pkg.istek;
+  const atPeriod = (item) => item?.tur === 'olcu' && item.donem?.baslangic === donem.baslangic
+    && item.donem?.bitis === donem.bitis;
+  const items = pkg.kanitlar.filter((item) => atPeriod(item) && item.olcu === 'tamamlanan');
+  const scopeField = tur === 'kisi' ? 'sorumlu' : tur;
+  const explicitProjects = ['proje', 'projeler'].includes(tur);
+  const exclusivelyScoped = (item) => SCOPE_FIELDS.every((field) => (
+    (field === scopeField && !explicitProjects) || item[field] == null
+  ));
+  const activities = pkg.kanitlar.filter((item) => atPeriod(item) && item.olcu === 'hareket'
+    && item.kaynak === 'rota_activity_search' && exclusivelyScoped(item)
+    && (explicitProjects ? sameCodes(item.kapsam, kimlikler) : (typeof item[scopeField] === 'string' && Boolean(item[scopeField].trim()))));
+  const aggregateScope = activities.length === 1 ? activities[0] : null;
+  const scopeName = aggregateScope?.[scopeField] ?? items.find((item) => exclusivelyScoped(item)
+    && item[scopeField] === kimlikler[0])?.[scopeField] ?? null;
+  const scoped = items.filter((item) => exclusivelyScoped(item)
+    && (explicitProjects || (scopeName !== null && item[scopeField] === scopeName)));
+  const totals = scoped.filter((item) => {
+    if (explicitProjects) return sameCodes(item.kapsam, kimlikler);
+    if (tur === 'kisi') return item.kapsam == null;
+    return item.kapsam?.length !== 1 || (aggregateScope ? sameScope(item, aggregateScope) : scoped.length === 1);
+  });
+  // Toplam ile aynı kapsama sahip tek proje satırı bulunabilir. Kurucu, dönem toplamı ve hareket
+  // ölçüsüne ardışık kimlikler verir; paket yeniden sıralansa da çekirdek çift ayırt edilebilir.
+  const aggregateId = aggregateScope && `E${Number(aggregateScope.id.slice(1)) - 1}`;
+  const total = totals.length === 1 ? totals[0] : totals.find((item) => item.id === aggregateId && sameScope(item, aggregateScope)) ?? null;
+  const rows = scoped.filter((item) => total ? item !== total : !totals.includes(item))
+    .filter((item) => Array.isArray(item.kapsam) && item.kapsam.length === 1 && typeof item.kapsam[0] === 'string'
+      && (!explicitProjects || kimlikler.includes(item.kapsam[0])));
+  const codes = rows.map((item) => item.kapsam[0]);
+  const projects = new Set(codes).size === codes.length ? rows.filter((item) => isCount(item.deger)) : [];
+  return { total: isCount(total?.deger) ? total : null, projects, scopeName };
+}
+
 function comparable(left, right) {
   return left.donem.baslangic === right.donem.baslangic && left.donem.bitis === right.donem.bitis
-    && left.instant === right.instant && sameScope(left.item, right.item);
+    && left.instant === right.instant && left.kapsam.tur === right.kapsam.tur && sameScope(left.item, right.item);
 }
 
 function delayShare(finding, index, evidencePackage) {
@@ -295,7 +335,7 @@ export function reportPartialMeasureRefs(items) {
  * Veri bileşeninin kaynak notu (tablo, gösterge kartı, grafik). Stüdyo ve Word aynı metni gösterir. Ölçülerden biri
  * kısmi görünürlükteyse not, değerlerin yalnızca yetkili görünür görevleri yansıttığını açıkça söyler.
  */
-export function reportComponentSourceNote(component, partialRefs = new Set(), period = null) {
+export function reportComponentSourceNote(component, partialRefs = new Set(), period = null, scope = null) {
   const cells = componentValues(component);
   const source = reportSourceLabel(component.kaynaklar);
   const notes = source ? [`Dayanak: ${source}.`] : [];
@@ -320,9 +360,13 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), pe
   }
   const partial = cells.filter((cell) => cell.kanitlar.some((ref) => partialRefs.has(ref)));
   if (partial.length) {
-    const labels = [...new Set(partial.map((cell) => (cell.kapsam.kimlik ?? 'Rapor kapsamı') + ' (' + formatReportMeasurePeriod(cell) + ')'))];
+    const describe = (cell) => (cell.kapsam.kimlik ?? 'Rapor kapsamı') + ' (' + formatReportMeasurePeriod(cell) + ')';
+    const labels = component.tur === 'gosterge_karti'
+      ? component.veri.kartlar.flatMap(({ olcu }, i) => partial.includes(olcu) ? [(i + 1) + '. kart · ' + describe(olcu)] : [])
+      : [...new Set(partial.map(describe))];
     notes.push(`${labels.join(', ')} için değerler yalnızca yetkili görünür görevleri yansıtır.`);
   }
+  if (cells.length && scope) notes.push('Rapor kapsamı: ' + scope + '.');
   return notes.join(' ');
 }
 
@@ -370,39 +414,74 @@ function matchesResolvedMeasure(cell, index, evidencePackage) {
     && olcu.kanitlar.length === cell.kanitlar.length && olcu.kanitlar.every((ref, i) => ref === cell.kanitlar[i]);
 }
 
-// Yalnızca paketteki tam kodlar ve görevlerde tek bir koda bağlı proje adları proje belirtir.
-function projectLabels(index) {
-  const codes = new Set();
-  const names = new Map();
+// Kodlar ve sunucunun ad (kod) gösterimi açık kimliktir. Yalın ad ancak ölçü için proje kırılımı varsa bağlayıcıdır.
+function measureContext(index, pkg) {
+  const labels = new Map();
+  const explicit = new Set();
+  const breakdowns = new Set();
+  const periods = new Set();
+  const counts = new Map();
+  const add = (label, code, exact) => {
+    if (exact) explicit.add(label);
+    labels.set(label, labels.has(label) && labels.get(label) !== code ? null : code);
+  };
   for (const item of index.values()) {
-    if (item.tur === 'olcu' && Array.isArray(item.kapsam)) {
-      for (const code of item.kapsam) codes.add(code);
+    if (item.tur === 'olcu') {
+      const count = countMeasure(item.id, index, pkg);
+      if (count.kod) continue;
+      counts.set(item.id, count);
+      for (const code of item.kapsam ?? []) add(code, code, true);
+      if (count.kapsam.tur === 'proje') breakdowns.add(item.olcu);
+      periods.add(formatPeriod(count.donem));
     }
     if (item.tur !== 'gorev' || item.kesit_sonrasi_degisti || !item.proje) continue;
-    codes.add(item.proje);
-    const name = item.proje_adi;
-    if (name) names.set(name, names.has(name) && names.get(name) !== item.proje ? null : item.proje);
+    add(item.proje, item.proje, true);
+    const name = typeof item.proje_adi === 'string' && item.proje_adi.trim();
+    if (name) {
+      add(name, item.proje, false);
+      add(name + ' (' + item.proje + ')', item.proje, true);
+    }
   }
-  return (label) => codes.has(label) ? label : names.get(label);
+  function projectOf(label, values, otherAxis = false) {
+    if (explicit.has(label)) return labels.get(label);
+    const code = labels.get(label);
+    if (otherAxis || code === undefined || !values.length) return undefined;
+    const first = values[0];
+    if (!values.some((value) => value.project) && (!code || !breakdowns.has(first.item.olcu))) return undefined;
+    // Aynı kapsamda farklı büyüklükleri gösteren etiketler proje ekseni oluşturmaz.
+    if (values.every((value) => value.project === first.project) && values.some((value) => value.quantity !== first.quantity)) return undefined;
+    return code;
+  }
+  return { projectOf, periods, counts, comparison: pkg.istek?.karsilastirma_donemi };
 }
 
-// Eksik değerde gönderge saklanmaz. Üretimde özgün önerinin, v3'te doğrulanmış hücrenin dayanağını kullan.
-function measureIdentity(cell, index) {
+// Dolu hücrenin sunucu göndergelerini, boş hücrede yalnız üretim sırasında bilinen öneriyi kullan.
+function measureIdentity(cell, index, counts) {
   if (cell.tur === 'bos' || cell.tur === 'metin') return null;
   const refs = cell.kanitlar ?? (cell.tur === 'fark' ? [cell.eksilen, cell.cikan]
     : cell.tur === 'oran' ? [cell.pay, cell.payda] : [cell.gonderge]);
   const first = index.get(refs[0]);
   const share = cell.tur === 'oran' || first.tur === 'gecikme_payi';
-  const item = first.tur === 'gecikme_payi' ? index.get(first.girdiler[0]) : first;
-  const quantity = share ? 'gecikme_payi' : refs.map((ref) => {
-    const measure = index.get(ref);
-    return [measure.olcu, Boolean(measure.donem)].join(':');
-  }).join('/');
-  return { quantity, unit: share ? 'yuzde' : 'adet', project: item.kapsam?.length === 1 ? item.kapsam[0] : null,
-    count: !share && refs.length === 1 ? item : null };
+  const count = counts.get(first.tur === 'gecikme_payi' ? first.girdiler[0] : first.id);
+  const quantity = share ? 'gecikme_payi' : refs.map((ref) => index.get(ref).olcu).join('/');
+  return { ...count, refs, quantity, unit: share ? 'yuzde' : 'adet', project: count.kapsam.kimlik,
+    period: cell.tur === 'deger' ? formatReportMeasurePeriod(cell) : formatPeriod(count.donem) };
 }
 
-function generatedIssue(component, index, chunkSources, evidencePackage, projectOf, proposal = null) {
+// Bağlam atfı hücrenin kanıtlarını yinelemek zorunda değildir. Karşılaştırma ve hesap, satırdaki sayımla çelişemez.
+function rowSupports(value, cited, single, { counts, comparison }) {
+  if (!cited.length || cited.some((item) => value.refs.includes(item.id))) return true;
+  const previous = comparison && value.period === formatPeriod(comparison);
+  const matches = cited.filter((item) => item.tur === 'olcu' && value.refs.some((ref) => item.olcu === counts.get(ref)?.item.olcu));
+  if (!matches.length) return !single && !previous && value.refs.length === 1;
+  return matches.some((item) => {
+    const expected = counts.get(item.id);
+    return expected && comparable(expected, value)
+      && (!single || value.refs.length > 1 || expected.olcu.deger === value.olcu.deger);
+  });
+}
+
+function generatedIssue(component, index, chunkSources, evidencePackage, context, proposal = null) {
   const { tur, veri, sahip, kaynaklar } = component;
   if (!REPORT_MODEL_COMPONENT_TYPES.includes(tur)) return 'YAPI';
   if (kaynaklar.some((ref) => REPORT_SOURCE_REF_PATTERN.test(ref) && !chunkSources?.has(ref))) return 'GONDERGE';
@@ -410,44 +489,61 @@ function generatedIssue(component, index, chunkSources, evidencePackage, project
   if (cells.some((cell) => cell.tur !== 'deger' || cell.kaynak !== 'rota')) return 'OLCU';
   if (!proposal && index && cells.some((cell) => !matchesResolvedMeasure(cell, index, evidencePackage))) return 'OLCU';
   if (sahip !== (cells.length ? 'sunucu' : 'model')) return 'YAPI';
+  const identity = (cell, raw) => measureIdentity(cell.tur === 'bos' && raw ? raw : cell, index, context.counts);
   if (tur === 'tablo') {
     for (const [i, row] of veri.satirlar.entries()) {
       if (!row.kanitlar.length) return 'GONDERGE';
       if (!index) continue;
-      const cited = row.kanitlar.map((ref) => index.get(ref)).filter((item) => item?.tur === 'olcu');
-      const projects = row.hucreler.filter((cell) => cell.tur === 'metin').map((cell) => projectOf(cell.metin)).filter(Boolean);
-      const values = (proposal?.satirlar[i].hucreler ?? row.hucreler).map((cell) => measureIdentity(cell, index));
+      const cited = row.kanitlar.map((ref) => index.get(ref)).filter((item) => item?.tur === 'olcu' || item?.tur === 'gecikme_payi');
+      const columns = row.hucreler.map((cell, j) => identity(cell, proposal?.satirlar[i].hucreler[j]));
+      const values = columns.filter(Boolean);
+      const projects = row.hucreler.filter((cell) => cell.tur === 'metin')
+        .map((cell) => context.projectOf(cell.metin, values)).filter((code) => code !== undefined);
       const single = cited.length === 1 && row.hucreler.filter((cell) => cell.tur === 'deger').length === 1;
-      for (const [j, value] of values.entries()) {
+      for (const [j, value] of columns.entries()) {
         if (!value) continue;
-        if (veri.sutunlar[j].birim !== value.unit || projects.some((code) => code !== value.project)) return 'OLCU';
-        const measure = value.count;
-        if (!measure || row.kanitlar.includes(measure.id)) continue;
-        // Dönemi baştan eleme: aynı sayım için atıf varsa kapsam ve dönem birlikte eşleşmeli.
-        const matches = cited.filter((item) => item.olcu === measure.olcu);
-        const soleValue = single && row.hucreler[j].tur === 'deger';
-        if (!matches.length && !soleValue) continue;
-        const actual = countMeasure(measure.id, index, evidencePackage);
-        if (!matches.some((item) => {
-          const expected = countMeasure(item.id, index, evidencePackage);
-          return !expected.kod && comparable(expected, actual) && (!soleValue || expected.olcu.deger === actual.olcu.deger);
-        })) return 'OLCU';
+        const column = veri.sutunlar[j];
+        const project = context.projectOf(column.baslik, values, projects.length > 0 && values.length === 1);
+        if (column.birim !== value.unit || (project !== undefined && project !== value.project)) return 'OLCU';
+        const total = !value.project && value.refs.some((ref) => row.kanitlar.includes(ref))
+          && values.some((other) => other.project && other.olcu.tur === 'deger');
+        if (projects.some((code) => code !== value.project && !total)) return 'OLCU';
+        if (!rowSupports(value, cited, single && row.hucreler[j].tur === 'deger', context)) return 'OLCU';
       }
     }
     if (!cells.length && (veri.sutunlar.some((column) => column.tur === 'olcu')
       || !veri.satirlar.some((row) => row.hucreler.some((cell) => cell.tur === 'metin')))) return 'VERI_YOK';
   }
   if (index && tur === 'grafik') {
+    const matrix = veri.seriler.map((series, i) => series.noktalar.map(({ olcu }, j) =>
+      identity(olcu, proposal?.seriler[i].noktalar[j].olcu)));
     for (const [i, series] of veri.seriler.entries()) {
-      const quantities = new Set();
-      for (const [j, { etiket, olcu }] of series.noktalar.entries()) {
-        const value = measureIdentity(proposal?.seriler[i].noktalar[j].olcu ?? olcu, index);
+      const values = matrix[i].filter(Boolean);
+      const first = values[0];
+      const acrossProjects = values.some((value) => value.project !== first.project);
+      const temporal = values.some((value) => value.period !== first.period)
+        && (veri.cizim === 'cizgi' || series.noktalar.some(({ etiket }) => context.periods.has(etiket))
+          || values.every((value) => value.quantity === first.quantity));
+      for (const [j, { etiket }] of series.noktalar.entries()) {
+        const value = matrix[i][j];
         if (!value) continue;
-        const project = projectOf(etiket);
-        if (veri.birim !== value.unit || (project && project !== value.project)) return 'OLCU';
-        quantities.add(value.quantity);
+        const column = matrix.map((points) => points[j]).filter(Boolean);
+        const category = context.projectOf(etiket, values, column.some((point) => point.project !== value.project));
+        const name = context.projectOf(series.ad, column, acrossProjects);
+        if (veri.birim !== value.unit || [category, name].some((code) => code !== undefined && code !== value.project)) return 'OLCU';
+        if ([etiket, series.ad].some((label) => context.periods.has(label) && label !== value.period)) return 'OLCU';
+        if ((temporal || veri.cizim === 'cizgi') && (value.quantity !== first.quantity
+          || Boolean(value.item.donem) !== Boolean(first.item.donem))) return 'OLCU';
+        if (temporal && (value.project !== first.project || !sameScope(value.item, first.item))) return 'OLCU';
       }
-      if (veri.cizim === 'cizgi' && quantities.size > 1) return 'OLCU';
+    }
+  }
+  if (index && tur === 'gosterge_karti') {
+    const cards = veri.kartlar.map(({ olcu }, i) => identity(olcu, proposal?.kartlar[i].olcu));
+    const values = cards.filter(Boolean);
+    for (const [i, card] of veri.kartlar.entries()) {
+      const project = context.projectOf(card.etiket, values);
+      if (cards[i] && project !== undefined && project !== cards[i].project) return 'OLCU';
     }
   }
   if (!cells.length && (tur === 'grafik' || tur === 'gosterge_karti')) return 'VERI_YOK';
@@ -490,7 +586,7 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
   const ordinals = new Map();
   const accepted = new Map();
   const index = reportMeasureIndex(evidencePackage);
-  const projectOf = projectLabels(index);
+  const context = measureContext(index, evidencePackage);
   const kept = [];
   let heading = null;
   for (const [position, raw] of proposals.slice(0, limit).entries()) {
@@ -535,7 +631,7 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
       const owner = hasMeasures ? 'sunucu' : 'model';
       const candidate = { kimlik: identity.kimlik, tur: type, sira: 1, sahip: owner, icerik: REPORT_COMPONENT_FREE_CONTENT, kaynaklar: [], veri: data };
       const component = validateReportComponent(candidate, { bolum, koken: owner, knownRefs, chunkSources, deriveRefs: true, generated: true });
-      const problem = generatedIssue(component, index, chunkSources, evidencePackage, projectOf, raw.veri);
+      const problem = generatedIssue(component, index, chunkSources, evidencePackage, context, raw.veri);
       if (problem) {
         issue(problem, identity);
         continue;
@@ -609,7 +705,7 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
   const core = validateReportComposition(coreProjection(composition), { knownRefs, sourcePackage, style });
   const chunkSources = sourcePackage ? new Map(sourcePackage.parcalar.map((chunk) => [chunk.kimlik, chunk.kaynak])) : null;
   const measures = evidencePackage ? reportMeasureIndex(evidencePackage) : null;
-  const projectOf = measures ? projectLabels(measures) : null;
+  const context = measures ? measureContext(measures, evidencePackage) : null;
   const permissions = presentation ? new Map(presentation.map((entry) => [entry.bolum, entry])) : null;
   const sections = composition.bolumler.map((section, index) => {
     const path = `$.bolumler[${index}]`;
@@ -628,7 +724,7 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
     if (generated.at(-1)?.tur === 'alt_baslik' || generated.length > REPORT_GENERATED_COMPONENT_LIMITS.perSection) throw new ReportCompositionError('BLOK', path);
     for (const block of generated) {
       const count = (counts.get(block.tur) ?? 0) + 1;
-      if (generatedIssue(block, measures, chunkSources, evidencePackage, projectOf)
+      if (generatedIssue(block, measures, chunkSources, evidencePackage, context)
         || count > reportComponentCapacity(section.kimlik, block.tur, REPORT_COMPONENT_MAX_PER_SECTION[block.tur])) {
         throw new ReportCompositionError('BLOK', path);
       }

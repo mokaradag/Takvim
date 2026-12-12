@@ -3338,7 +3338,8 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
   const ayar = senaryo.bilesenAyari ?? {};
   const giris = { klavye: Boolean(ayar.klavye), dokunmatik: Boolean(senaryo.dokunmatik) };
   const { componentGateway, evidenceOf } = await import('../test/helpers/reportComponentScenario.mjs');
-  const agGecidi = componentGateway({ faulty: ayar.sorunlu !== false });
+  const dortSeri = senaryo.gorunum[0] <= 360;
+  const agGecidi = componentGateway({ faulty: ayar.sorunlu !== false, fourSeries: dortSeri });
   const haftalik = ayar.haftalik ? await import('../test/helpers/weeklyTeamReportScenario.mjs') : null;
   const studyoAyarlari = haftalik && { sicil: haftalik.WEEKLY_TEAM_LEADER, seed: haftalik.weeklyTeamReportSeed(), now: haftalik.WEEKLY_TEAM_NOW };
   await raporStudyosuTamAkis(page, url, async () => {
@@ -3365,7 +3366,14 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
       await tablo.click();
       await tablo.click();
       await faaliyet.getByText('Bütün uygun biçimler', { exact: true }).waitFor();
-      await sunum.getByRole('button', { name: /Faaliyet.*: Alt başlık$/iu }).click();
+      const altBaslik = sunum.getByRole('button', { name: /Faaliyet.*: Alt başlık$/iu });
+      const diger = faaliyet.locator('.ers-smart-chip').filter({ hasNotText: 'Alt başlık' });
+      for (const secim of await diger.all()) await secim.click();
+      assert.equal(await altBaslik.isDisabled(), true);
+      assert.equal(await altBaslik.getAttribute('aria-pressed'), 'false');
+      for (const secim of await diger.all()) await secim.click();
+      assert.equal(await altBaslik.getAttribute('aria-pressed'), 'true');
+      await altBaslik.click();
       const gorseller = sunum.getByRole('radiogroup', { name: 'Görsel sunum' });
       page.once('dialog', (dialog) => dialog.dismiss());
       await gorseller.getByText('Anlatı odaklı', { exact: true }).click();
@@ -3414,6 +3422,39 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
     if (ayar.gorsel !== 'duzyazi_agirlikli') assert.ok(await grafikler.count(), 'Bileşen grafiği görünmeli.');
     assert.ok(await grafikler.evaluateAll((items) => items.every((el) => el.getAttribute('role') === 'img'
       && /^Şekil \d+\. /u.test(el.getAttribute('aria-label') ?? ''))));
+    if (dortSeri) {
+      const kaydirma = kagit.locator('.ers-column-scroll');
+      await kaydirma.scrollIntoViewIfNeeded();
+      assert.equal(await kaydirma.getAttribute('role'), 'region');
+      await tabIleOdaklan(page, kaydirma);
+      for (let i = 0; i < 16; i++) await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => {
+        const alan = document.querySelector('.ers-paper .ers-column-scroll');
+        return alan.scrollLeft > 0 && alan.scrollLeft + alan.clientWidth >= alan.scrollWidth - 1;
+      }, null, { timeout: 3000 });
+      for (const secici of ['.ers-rc-hbars .ers-chart-bar', '.ers-vchart-bar']) {
+        const cubuklar = kagit.locator(secici);
+        assert.equal(await cubuklar.count(), 4);
+        for (const cubuk of await cubuklar.all()) await karsitligiDogrula(cubuk, 'Seri zeminden ayrılmalı', 3);
+      }
+      await page.emulateMedia({ forcedColors: 'active' });
+      try {
+        for (const secici of ['.ers-rc-hbars', '.ers-vchart:not(.is-line)']) {
+          const grafik = kagit.locator('.ers-rc-body').filter({ has: page.locator(secici) });
+          const dolu = grafik.locator('.is-positive');
+          assert.ok(await dolu.count() > 0);
+          assert.ok(await dolu.evaluateAll((items) => items.every((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0)));
+          const satirlar = grafik.locator('.ers-bar-values li:visible');
+          assert.equal(await satirlar.count(), 4);
+          const aciklama = await grafik.locator('[role="img"]').getAttribute('aria-label');
+          for (const satir of await satirlar.all()) {
+            const ad = await satir.locator('strong').textContent();
+            const deger = await satir.locator('span').textContent();
+            assert.ok(aciklama.includes(ad + ' — ' + deger.replace(': ', ' ')));
+          }
+        }
+      } finally { await page.emulateMedia({ forcedColors: 'none' }); }
+    }
     const studyoBilesenSayisi = await kagit.locator('[data-ers-bilesen]').count();
     if (ayar.gorsel === 'duzyazi_agirlikli') assert.equal(await kagit.locator('.ers-rc.is-data, .ers-rc.is-tablo').count(), 0, 'Anlatı odaklı sunumda veri bileşeni olmamalı.');
     if (cikti) {

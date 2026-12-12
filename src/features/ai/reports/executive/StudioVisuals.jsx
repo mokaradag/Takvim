@@ -207,7 +207,7 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
       {open
         ? [
           openClaims ? `${openClaims} ifadenin dayanağı doğrulanamadı. İfadeyi düzeltebilir, niteleyebilir, kaldırabilir ya da kanıtla karşılaştırıp koruyabilirsiniz; her durumda kararınızı açıkça onaylayın.` : '',
-          openComponents ? `${openComponents} önerilen bileşen rapora eklenemedi. Bölümün geri kalanı korunur; bileşensiz devam etmeyi açıkça onaylayın.` : ''
+          openComponents ? `${openComponents} bileşen kaydı karar bekliyor. Bileşensiz devam etmek için her kaydı ayrı ayrı onaylayın.` : ''
         ].filter(Boolean).join(' ')
         : issues.some(isComponentIssue) ? 'İşaretli kayıtların tümü için inceleme kararı verildi.' : 'İşaretli ifadelerin tümü için inceleme kararı verildi.'}
     </p>

@@ -451,7 +451,7 @@ export function studioComponentSections(config, structureHeadings) {
     const choices = studioComponentChoices(config, section.kimlik);
     const preference = preferences.get(section.kimlik);
     const selected = !preference || preference === 'tumu' ? choices : choices.filter((type) => preference.some((choice) => choice.tur === type));
-    return { kimlik: section.kimlik, baslik: section.baslik || section.kimlik, secili: selected,
+    return { kimlik: section.kimlik, baslik: section.baslik || section.kimlik, secili: selected.some((type) => type !== 'alt_baslik') ? selected : [],
       varsayilan: !preference || preference === 'tumu' };
   });
 }
@@ -461,12 +461,11 @@ export function toggleStudioComponent(config, sectionId, type) {
   const choices = studioComponentChoices(config, sectionId);
   const section = studioComponentSections(config).find((entry) => entry.kimlik === sectionId);
   if (!section || !choices.includes(type) || !studioComponentsEnabled(config)) return config;
-  const selected = new Set(section.secili);
-  if (selected.has(type)) selected.delete(type); else selected.add(type);
-  if (selected.size === 1 && selected.has('alt_baslik')) selected.clear();
   const preferences = config.sunum.bilesenler.bolumler;
   const previous = preferences.find((entry) => entry.bolum === sectionId)?.bicimler;
   const limits = new Map(Array.isArray(previous) ? previous.map(({ tur, en_cok }) => [tur, en_cok]) : []);
+  const selected = new Set(section.varsayilan ? choices : limits.keys());
+  if (selected.has(type)) selected.delete(type); else selected.add(type);
   const others = preferences.filter((entry) => entry.bolum !== sectionId);
   const bicimler = ['paragraf', ...choices.filter((choice) => selected.has(choice))]
     .map((tur) => ({ tur, en_cok: limits.get(tur) ?? REPORT_COMPONENT_MAX_PER_SECTION[tur] }));

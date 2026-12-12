@@ -636,8 +636,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       && matchesSavedDocument(docRef.current, incoming.belge);
     const sourceDeselected = rememberedSource?.owner === owner && rememberedSource.oturum === null;
     const pendingPlacement = purpose === 'resume' && rememberedPlacement?.owner === owner ? rememberedPlacement : null;
-    const priorDraftId = pendingPlacement?.draftId ?? rememberedDraft?.id;
-    const differentDraft = purpose === 'resume' && Boolean(priorDraftId && priorDraftId !== incoming.kimlik);
+    const priorDraftId = pendingPlacement ? pendingPlacement.draftId : rememberedDraft?.id;
+    const pendingPresentation = configChanges.current.get('sunum')?.has('bilesenler');
+    const differentDraft = purpose === 'resume' && (priorDraftId || pendingPresentation) && priorDraftId !== incoming.kimlik;
     if (!adoptDraft(incoming, result.measuredAt, { preserveDocument, restoreSources: !sourceSelectionEdited.current && !sourceDeselected })) return null;
     if (purpose === 'reload') return result;
     const recovered = purpose === 'generation';
@@ -662,7 +663,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     }
     const edits = structureEdits.current;
     let base = configEdited.current ? applyConfigChanges(saved, configChanges.current) : saved;
-    const confirmedPresentation = priorDraftId === incoming.kimlik && configChanges.current.get('sunum')?.has('bilesenler');
+    const confirmedPresentation = priorDraftId === incoming.kimlik && pendingPresentation;
     if (!confirmedPresentation && sectionPresentationConflicts(base.sunum.bilesenler?.bolumler, {
       gorseller: base.sunum.gorseller, oncekiGorseller: saved.sunum.gorseller
     }).length) {

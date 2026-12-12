@@ -21,7 +21,7 @@ import {
  * eşlik içerik, sıra, numara ve not düzeyindedir, sayfa düzeni düzeyinde değil.
  */
 
-const SERIES_COLOURS = Object.freeze(['#003087', '#077780', '#FF5620', '#FF8022']);
+const SERIES_COLOURS = Object.freeze(['var(--ers-heading)', 'var(--ers-teal-ink)', 'var(--ers-orange-ink)', 'var(--ers-warning)']);
 
 /** Bölümün serbest bileşenleri (anlatıdan sonra, sabit sunucu bloklarından önce). */
 export function sectionFreeComponents(composition, sectionId) {
@@ -59,7 +59,7 @@ function ComponentFrame({ component, label, data = false, children }) {
   </figure>;
 }
 
-function ComponentTable({ component, number, partialRefs, period }) {
+function ComponentTable({ component, number, note }) {
   const data = component.veri;
   const caption = `Tablo ${number}: ${data.baslik}`;
   return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS.tablo} data={reportComponentHasMeasures(component)}>
@@ -76,11 +76,11 @@ function ComponentTable({ component, number, partialRefs, period }) {
         })}</tr>)}</tbody>
       </table>
     </div>
-    <p className="ers-caption ers-rc-note">{reportComponentSourceNote(component, partialRefs, period)}</p>
+    <p className="ers-caption ers-rc-note">{note}</p>
   </ComponentFrame>;
 }
 
-function ComponentCards({ component, partialRefs }) {
+function ComponentCards({ component, note }) {
   return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS.gosterge_karti} data>
     <div className="ers-kpis">
       {component.veri.kartlar.map((card, index) => <div key={index} className={`ers-kpi${card.olcu.tur === 'deger' ? '' : ' is-missing'}`}
@@ -90,7 +90,7 @@ function ComponentCards({ component, partialRefs }) {
         <span className="ers-kpi-desc">{reportMeasureNote(card.olcu)}</span>
       </div>)}
     </div>
-    <p className="ers-caption ers-rc-note">{reportComponentSourceNote(component, partialRefs)}</p>
+    <p className="ers-caption ers-rc-note">{note}</p>
   </ComponentFrame>;
 }
 
@@ -133,7 +133,7 @@ function VerticalBars({ chart, max }) {
           return <div key={series.ad} className="ers-vchart-slot">
             <span className="ers-vchart-value"><Measure cell={cell} /></span>
             {cell.tur === 'deger'
-              ? <span className="ers-vchart-bar" style={{ height: `${cell.deger === 0 ? 0 : (cell.deger / max) * 100}%`, background: SERIES_COLOURS[seriesIndex] }} />
+              ? <span className={cell.deger > 0 ? 'ers-vchart-bar is-positive' : 'ers-vchart-bar'} style={{ height: `${cell.deger === 0 ? 0 : (cell.deger / max) * 100}%`, background: SERIES_COLOURS[seriesIndex] }} />
               : <span className="ers-vchart-bar is-missing" />}
           </div>;
         })}
@@ -169,33 +169,53 @@ function LineChart({ chart, max }) {
       )))}
     </div></div>
     <div className="ers-vchart-labels">{labels.map((label) => <span key={label}>{label}</span>)}</div>
-    <ul className="ers-line-values">
-      {chart.seriler.map((series, index) => <li key={series.ad}>
-        <strong style={{ '--ers-series': SERIES_COLOURS[index] }}>{series.ad}</strong>
-        <span>{series.noktalar.map((point) => `${point.etiket}: ${formatReportMeasure(point.olcu)}`).join(' · ')}</span>
-      </li>)}
-    </ul>
   </div>;
 }
 
-function ComponentChart({ component, number, partialRefs }) {
+function ChartValues({ chart }) {
+  return <ul aria-hidden="true" className={chart.cizim === 'cizgi' ? 'ers-line-values' : 'ers-line-values ers-bar-values'}>
+    {chart.seriler.map((series, index) => <li key={series.ad}>
+      <strong style={{ '--ers-series': SERIES_COLOURS[index] }}>{series.ad}</strong>
+      <span>{series.noktalar.map((point) => `${point.etiket}: ${formatReportMeasure(point.olcu)}`).join(' · ')}</span>
+    </li>)}
+  </ul>;
+}
+
+function ColumnScroll({ chart, children }) {
+  const region = React.useRef(null);
+  const [overflow, setOverflow] = React.useState(false);
+  React.useEffect(() => {
+    const node = region.current;
+    const observer = new ResizeObserver(() => setOverflow(node.scrollWidth > node.clientWidth));
+    observer.observe(node);
+    observer.observe(node.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={region} className="ers-column-scroll" role={overflow ? 'region' : undefined}
+    tabIndex={overflow ? 0 : undefined} aria-label={overflow ? chart.baslik : undefined}>{children}</div>;
+}
+
+function ComponentChart({ component, number, note }) {
   const chart = component.veri;
   const max = chartMaximum(chart);
   const Body = chart.cizim === 'yatay_cubuk' ? HorizontalBars : chart.cizim === 'cizgi' ? LineChart : VerticalBars;
+  const image = <div className="ers-rc-chart" role="img" aria-label={`Şekil ${number}. ${reportChartDescription(chart)}`}>
+    <Body chart={chart} max={max} />
+  </div>;
   return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS.grafik} data>
-    <div className="ers-rc-chart" role="img" aria-label={`Şekil ${number}. ${reportChartDescription(chart)}`}>
-      <ChartLegend chart={chart} />
-      <Body chart={chart} max={max} />
-    </div>
+    <ChartLegend chart={chart} />
+    {chart.cizim === 'cubuk' ? <ColumnScroll chart={chart}>{image}</ColumnScroll> : image}
+    <ChartValues chart={chart} />
     <p className="ers-caption ers-rc-caption">Şekil {number}: {chart.baslik}</p>
-    <p className="ers-caption ers-rc-note">{reportComponentSourceNote(component, partialRefs)}</p>
+    <p className="ers-caption ers-rc-note">{note}</p>
   </ComponentFrame>;
 }
 
 /** Tek bileşen. Metin bileşenleri belge akışında, veri bileşenleri korumalı çerçevede görünür. */
-export function ReportComponent({ component, captions, partialRefs = new Set(), period }) {
+export function ReportComponent({ component, captions, partialRefs = new Set(), period, scope }) {
   const data = component.veri;
   const number = captions.get(component.kimlik)?.numara ?? null;
+  const note = REPORT_DATA_COMPONENTS.includes(component.tur) ? reportComponentSourceNote(component, partialRefs, period, scope) : null;
   switch (component.tur) {
     case 'alt_baslik':
       return <h5 className="ers-rc-subheading" data-ers-bilesen={component.kimlik}>
@@ -214,11 +234,11 @@ export function ReportComponent({ component, captions, partialRefs = new Set(), 
         <p>{data.metin} <small>(Dayanak: {reportSourceLabel(data.kanitlar)})</small></p>
       </aside>;
     case 'tablo':
-      return <ComponentTable period={period} component={component} number={number} partialRefs={partialRefs} />;
+      return <ComponentTable component={component} number={number} note={note} />;
     case 'gosterge_karti':
-      return <ComponentCards component={component} partialRefs={partialRefs} />;
+      return <ComponentCards component={component} note={note} />;
     case 'grafik':
-      return <ComponentChart component={component} number={number} partialRefs={partialRefs} />;
+      return <ComponentChart component={component} number={number} note={note} />;
     default:
       return null;
   }
@@ -230,10 +250,10 @@ export function studioPartialRefs(evidence) {
 }
 
 /** Bölümün serbest bileşenleri; bileşen yoksa hiçbir şey çizilmez (v1/v2 görünümü değişmez). */
-export function ReportComponents({ components, captions, partialRefs, period }) {
+export function ReportComponents({ components, captions, partialRefs, period, scope }) {
   if (!components?.length) return null;
   const dataCount = components.filter((component) => REPORT_DATA_COMPONENTS.includes(component.tur)).length;
   return <div className="ers-rc-group" role="group" aria-label={`Rapor bileşenleri: ${components.length} bileşen${dataCount ? `, ${dataCount} veri bileşeni` : ''}`}>
-    {components.map((component) => <ReportComponent period={period} key={component.kimlik} component={component} captions={captions} partialRefs={partialRefs} />)}
+    {components.map((component) => <ReportComponent period={period} key={component.kimlik} component={component} captions={captions} partialRefs={partialRefs} scope={scope} />)}
   </div>;
 }

@@ -222,3 +222,23 @@ test('vekil sunucunun HTML hatası üretimin sonucunu kesinleştirmez', async (t
   fetch.mock.mockImplementation(async () => Response.json({ error: { code: 'AI_BUSY' } }, { status: 503 }));
   assert.equal((await streamStudioGeneration({})).uncertain, undefined);
 });
+
+test('istemci: belge kaydı ve geri yükleme kanıt doğrulamasını bekler, inceleme süresi değişmez', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let delay = 35_000;
+  t.mock.method(globalThis, 'fetch', (_url, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    setTimeout(() => resolve(Response.json({ durum: { surum: 2, incelemeSurumu: 2, durum: 'taslak', bolumler: [] } })), delay);
+  }));
+  for (const body of [{ belge: {} }, { geriYukle: 1 }]) {
+    const saved = saveStudioDraft('taslak', body);
+    t.mock.timers.tick(delay);
+    assert.equal((await saved).ok, true);
+  }
+  delay = 130_000;
+  for (const [body, timeout] of [[{ belge: {} }, 120_000], [{ geriYukle: 1 }, 120_000], [{ inceleme: [] }, 30_000]]) {
+    const pending = saveStudioDraft('taslak', body);
+    t.mock.timers.tick(timeout);
+    assert.equal((await pending).code, 'REQUEST_TIMEOUT');
+  }
+});

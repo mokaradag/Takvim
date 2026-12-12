@@ -297,6 +297,11 @@ test('Word: onaylanan bileşenler dinamik tablo ve şekil numarası, yinelenen b
     assert.deepEqual(expected('Şekil'), expected('Şekil').map((_, index) => index + 1), 'numaralar kesintisiz');
     assert.ok(texts.some((text) => text.startsWith('Tablo') && text.includes('Proje bazında dönemde tamamlanan görevler')));
     assert.ok(texts.some((text) => /yalnızca yetkili görünür görevleri yansıtır/u.test(text)), 'kısmi görünürlük notu');
+    const partialRefs = composition.reportPartialMeasureRefs(view.kanitlar);
+    for (const block of freeBlocks(view).filter(composition.reportComponentHasMeasures)) {
+      const note = composition.reportComponentSourceNote(block, partialRefs, view.kompozisyon.rapor.donem, view.rapor.kapsam);
+      assert.ok(texts.includes(note), note);
+    }
     assert.ok((document.xml.match(/<w:tblHeader\/>/gu) ?? []).length >= 2, 'bileşen tablosu başlık satırını yineler');
     const componentTable = [...document.xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].map((match) => match[0]).find((table) => table.includes('>Tamamlanan<'));
     assert.ok(componentTable, 'bileşen tablosu bulundu');
@@ -635,7 +640,15 @@ test('özel sunumda hazır ayar kapalı bölümü korur, başlık ve kapasite pl
   assert.deepEqual(plan.bolumler[0].izinli, []);
   const saved = config({ yapi: { kip: 'ozel' }, bilesenler: { bolumler: [{ bolum, bicimler: [{ tur: 'alt_baslik', en_cok: 1 }] }] } });
   assert.equal(reconcileStudioComponents(saved), saved);
+  const active = (state) => studioComponentSections(state).find((entry) => entry.kimlik === bolum).secili;
+  assert.deepEqual(active(saved), []);
   const edited = toggleStudioComponent(saved, bolum, 'madde_listesi');
+  assert.deepEqual(active(edited), ['alt_baslik', 'madde_listesi']);
+  const hidden = toggleStudioComponent(edited, bolum, 'madde_listesi');
+  assert.deepEqual(active(hidden), []);
+  assert.deepEqual(toggleStudioComponent(hidden, bolum, 'madde_listesi'), edited);
+  const disabled = toggleStudioComponent(edited, bolum, 'alt_baslik');
+  assert.deepEqual(active(toggleStudioComponent(toggleStudioComponent(disabled, bolum, 'madde_listesi'), bolum, 'madde_listesi')), ['madde_listesi']);
   assert.equal(edited.sunum.bilesenler.bolumler[0].bicimler.find(({ tur }) => tur === 'alt_baslik').en_cok, 1);
   const explicit = config({ yapi: { kip: 'ozel' }, bilesenler: { bolumler: [{ bolum, bicimler: 'tumu' }] } });
   assert.ok(studioComponentSections(explicit).find((entry) => entry.kimlik === bolum).varsayilan);
@@ -916,6 +929,11 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
       assert.equal(rows.length, Math.ceil(count / 3));
       assert.equal((cards.match(/İnceleme bekleyen faaliyetlerin/gu) ?? []).length, count);
       assert.ok(rows.every((row) => (row.match(/<w:tc>/gu) ?? []).length <= 5 && row.includes('<w:cantSplit')));
+      rows.forEach((row, i) => {
+        const paragraphs = [...row.matchAll(/<w:p>[\s\S]*?<\/w:p>/gu)];
+        assert.ok(paragraphs.length);
+        for (const [xml] of paragraphs) assert.equal(xml.includes('<w:keepNext/>'), i < rows.length - 1, xml);
+      });
       const table = tables.find((xml) => xml.includes('Gecikmedeki'));
       const widths = [...table.matchAll(/<w:gridCol w:w="(\d+)"\/>/gu)].map(([, width]) => Number(width));
       assert.equal(widths.reduce((sum, width) => sum + width), 9026);
@@ -973,4 +991,109 @@ test('önceki hafta sayımı ancak karşılaştırma atfıyla çok sütunlu v3 t
     assert.equal(row.kanitlar.pop(), row.hucreler[0].kanitlar[0]);
     assert.throws(check, (error) => error.code === 'BLOK');
   });
+});
+
+test('üretim ve son kompozisyon aynı proje, hesap ve dönem bağlarını doğrular', async () => {
+  const { validateReportComponent } = await import('../src/domain/ai/report/reportComponents.js');
+  await withStudioStack({}, async ({ deps }) => {
+    const view = await generate(deps, config({ bilesenler: null }));
+    const { style } = await loadStudioAssets();
+    const pkg = structuredClone(PKG);
+    const [total, open, overdue, zero, north] = pkg.kanitlar;
+    const previous = { ...total, id: 'E9', donem: { baslangic: '2026-10-26', bitis: '2026-11-01' }, deger: 0 };
+    pkg.istek.donem = total.donem;
+    pkg.istek.karsilastirma_donemi = previous.donem;
+    const other = { id: 'E11', tur: 'gorev', proje: 'P-B', proje_adi: 'Ufuk' };
+    pkg.kanitlar.push({ ...north, id: 'E8', kapsam: ['P-B'], deger: 9 }, previous,
+      { id: 'E10', tur: 'gorev', proje: 'P-A', proje_adi: 'Kuzey' }, other, { ...total, id: 'E12', olcu: 'hareket' });
+    const bolum = view.kompozisyon.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
+    const index = composition.reportMeasureIndex(pkg);
+    const knownRefs = new Set([...index.keys(), ...view.kompozisyon.bolumler.flatMap((s) => s.kaynaklar)]);
+    const ref = (id) => typeof id === 'string' ? { tur: 'gonderge', gonderge: id } : id;
+    const chart = (labels, ids, ad = 'Adet', cizim = 'cubuk') => ({ tur: 'grafik', veri: { baslik: 'Sonuç', cizim, birim: 'adet',
+      seriler: [{ ad, noktalar: ids.map((id, i) => ({ etiket: labels[i], olcu: ref(id) })) }] } });
+    const cards = (etiket, id) => ({ tur: 'gosterge_karti', veri: { kartlar: [{ etiket, olcu: ref(id) }] } });
+    const table = (labels, ids, kanitlar, metin = 'Sonuç') => ({ tur: 'tablo', veri: { baslik: 'Sonuç',
+      sutunlar: [{ tur: 'metin', kimlik: 'ad', baslik: 'Ad' }, ...labels.map((baslik, i) => ({
+        tur: 'olcu', kimlik: 'adet_' + i, baslik, birim: ids[i] === 'F1' ? 'yuzde' : 'adet' }))],
+      satirlar: [{ hucreler: [{ tur: 'metin', metin }, ...ids.map(ref)], kanitlar }] } });
+    const check = (proposal, valid) => {
+      const { tur } = proposal;
+      const result = composition.assembleSectionComponents([proposal], { bolum, izinli: [{ tur, en_cok: 1 }], evidencePackage: pkg, knownRefs });
+      assert.deepEqual(result.sorunlar.map(({ kod }) => kod), valid ? [] : ['OLCU'], JSON.stringify(proposal));
+      // Son doğrulayıcıya olumsuz örnek de ulaşsın. Hücreleri çöz, bileşeni üretim süzgecinden geçirme.
+      const veri = JSON.parse(JSON.stringify(proposal.veri, (_, cell) => ['gonderge', 'fark'].includes(cell?.tur)
+        ? composition.resolveReportMeasure(cell, index, pkg).olcu : cell));
+      const block = validateReportComponent({ tur, veri, kimlik: 'faaliyetler:' + tur + '.1', sira: 1, kaynaklar: [],
+        sahip: 'sunucu', icerik: 'bilesen' }, { bolum, koken: 'sunucu', knownRefs, deriveRefs: true, generated: true });
+      const validate = () => composition.buildReportCompositionV3(view.kompozisyon, new Map([[bolum.kimlik, [block]]]),
+        { style, knownRefs, evidencePackage: pkg });
+      if (valid) validate();
+      else assert.throws(validate, (error) => error.code === 'BLOK');
+    };
+    for (const [ids, valid] of [[['E5', 'E8'], true], [['E8', 'E5'], false]]) {
+      const labels = ['P-A', 'P-B'];
+      check(chart(labels, ids), valid);
+      const series = chart(['Tamamlanan'], [ids[0]], labels[0]);
+      series.veri.seriler.push(chart(['Tamamlanan'], [ids[1]], labels[1]).veri.seriler[0]);
+      check(series, valid);
+      check(table(labels, ids, ids), valid);
+      check(cards('P-A', ids[0]), valid);
+      check(table(['Projede tamamlanan', 'Rapor toplamı'], [ids[0], 'E1'], [ids[0], 'E1'], 'P-A'), valid);
+    }
+    check(cards('Kuzey', 'E1'), false);
+    check(cards('Toplam', 'E1'), true);
+    check(table(['Adet'], ['E1'], ['E1'], 'P-A'), false);
+    other.proje_adi = 'Kuzey';
+    check(chart(['Kuzey'], ['E5']), false);
+    check(chart(['Kuzey (P-A)', 'Kuzey (P-B)'], ['E5', 'E8']), true);
+    check(table(['Adet'], ['E8'], ['E8'], 'Kuzey (P-A)'), false);
+    other.proje_adi = 'P-A';
+    for (const id of ['E5', 'E8']) {
+      check(chart(['P-A'], [id]), false);
+      check(chart(['P-A (P-B)'], [id]), id === 'E8');
+    }
+    other.proje_adi = 'Tamamlanan';
+    check(chart(['Kuzey', 'P-B'], ['E5', 'E8'], 'Tamamlanan'), true);
+    other.proje_adi = 'Açık';
+    check(chart(['Açık', 'Geciken', 'Eksik'], [open.id, zero.id, { tur: 'bos' }]), true);
+    check(chart(['Açık', 'Kuzey'], ['E5', 'E8']), false);
+    const dates = [previous, total].map(({ donem }) => composition.formatReportMeasurePeriod({ tur: 'deger', donem }));
+    check(chart(['Tamamlanan', 'Açık'], ['E1', 'E2']), true);
+    for (const kind of ['cizgi', 'cubuk']) {
+      check(chart(dates, ['E9', 'E1'], 'Sonuç', kind), true);
+      check(chart(dates, ['E1', 'E9'], 'Sonuç', kind), false);
+      check(chart(dates, ['E9', 'E5'], 'Sonuç', kind), false);
+    }
+    for (const calculation of [{ tur: 'fark', eksilen: open.id, cikan: overdue.id }, 'F1']) {
+      check(table(['Hesap'], [calculation], [open.id, overdue.id]), true);
+      check(table(['Hesap'], [calculation], [total.id]), false);
+    }
+    for (const refs of [['E9', 'E12'], ['E1', 'E12'], ['E12']]) {
+      check(table(['Hafta', 'Hareket'], ['E9', 'E12'], refs), refs.includes('E9'));
+    }
+    check(table(['Hafta', 'Hareket'], ['E1', 'E12'], ['E12']), true);
+  });
+});
+
+test('tek projeli ekip toplamı proje kırılımından ayrılır, kısmi kart aynı dönemli tam karttan ayrılır', () => {
+  const pkg = structuredClone(PKG);
+  pkg.istek = { kapsam: TEAM, donem: pkg.kanitlar[0].donem };
+  const [total, activity, open, , project] = pkg.kanitlar;
+  Object.assign(total, { ekip: 'Ekip A', kapsam: ['P-A'], tamlik: 'partial' });
+  Object.assign(activity, total, { id: 'E2', olcu: 'hareket', kaynak: 'rota_activity_search', tamlik: 'complete', deger: 52 });
+  Object.assign(open, { ekip: 'Ekip A', kapsam: ['P-A'] });
+  project.ekip = 'Ekip A';
+  pkg.kanitlar.reverse();
+  const index = composition.reportMeasureIndex(pkg);
+  const get = ({ id }) => composition.resolveReportMeasure({ tur: 'gonderge', gonderge: id }, index, pkg).olcu;
+  for (const item of [total, activity, open]) assert.deepEqual(get(item).kapsam, { tur: 'rapor' });
+  assert.deepEqual(get(project).kapsam, { tur: 'proje', kimlik: 'P-A' });
+  project.tamlik = total.tamlik;
+  assert.equal(composition.resolveReportMeasure({ tur: 'fark', eksilen: total.id, cikan: project.id }, index, pkg).kod, 'OLCU');
+  const kartlar = [{ etiket: 'Tamamlanan', olcu: get(total) }, { etiket: 'Hareket', olcu: get(activity) }];
+  const note = composition.reportComponentSourceNote({ tur: 'gosterge_karti', veri: { kartlar }, kaynaklar: ['E1', 'E2'] },
+    composition.reportPartialMeasureRefs(pkg.kanitlar), pkg.istek.donem, 'Ekip A');
+  assert.ok(note.includes('1. kart') && note.includes('Ekip A'));
+  assert.doesNotMatch(note, /Hareket|2\. kart/u);
 });

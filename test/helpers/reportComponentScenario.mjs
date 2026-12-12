@@ -91,6 +91,17 @@ export function componentGateway(options = {}) {
       const proposals = proposalsFor(section.kimlik, evidence, options);
       if (proposals) section.bilesenler = proposals;
     }
+    if (options.fourSeries) {
+      const open = snapshot(evidence, 'acik');
+      const overdue = snapshot(evidence, 'geciken');
+      const measures = [['Açık', ref(open)], ['Geciken', ref(overdue)], ['Yaklaşan', ref(snapshot(evidence, 'yaklasan_7_gun'))],
+        ['Gecikmeyen', { tur: 'fark', eksilen: open, cikan: overdue }]];
+      for (const id of ['one_cikan_gelismeler', 'faaliyetler']) {
+        const chart = draft.bolumler.find((section) => section.kimlik === id).bilesenler.find(({ tur }) => tur === 'grafik');
+        chart.veri.baslik = 'Kesit anındaki açık görevler';
+        chart.veri.seriler = measures.map(([ad, olcu]) => ({ ad, noktalar: [{ etiket: 'Görev', olcu }] }));
+      }
+    }
     return { text: JSON.stringify(draft) };
   });
 }
