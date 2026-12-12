@@ -159,6 +159,25 @@ function chartToCards(chart) {
   return { kartlar: points.map((point) => ({ etiket: point.etiket, olcu: point.olcu })) };
 }
 
+/** Veri bileşenleri arasındaki yapısal dönüşümler (`kaynak>hedef`); aynı tür kopyalanır. */
+const DATA_CONVERSIONS = Object.freeze({
+  'tablo>grafik': (data, drawing) => tableToChart(data, drawing),
+  'grafik>tablo': (data) => chartToTable(data),
+  'gosterge_karti>grafik': (data, drawing, title) => cardsToChart(data.kartlar, drawing, title),
+  'gosterge_karti>tablo': (data, drawing, title) => cardsToTable(data.kartlar, title),
+  'tablo>gosterge_karti': (data) => tableToCards(data),
+  'grafik>gosterge_karti': (data) => chartToCards(data)
+});
+
+/** Dönüşümün çizim türü; çizgi yalnızca özgün çizgi grafiğe dönüşte seçilebilir. */
+function conversionDrawing(source, targetType, data, cizim) {
+  const drawing = cizim ?? (source === 'grafik' ? data.cizim : 'yatay_cubuk');
+  if (targetType === 'grafik' && drawing === 'cizgi' && !(source === 'grafik' && data.cizim === 'cizgi')) {
+    throw new ReportLayoutError('Çizgi grafik zaman sırası ister; yalnızca özgün çizgi grafiğe dönüşte seçilebilir.');
+  }
+  return drawing;
+}
+
 /**
  * Taslak bileşenini hedef türe yapısal olarak dönüştürür; değer değişmez, eksik değer eksik kalır. Uygun değilse
  * `ReportLayoutError` Türkçe nedenle fırlatılır. Çizgi grafik zaman sırası gerektirdiğinden yalnızca özgün bileşen
@@ -172,18 +191,8 @@ export function convertComponentData(component, targetType, { cizim = null, basl
     if (source === targetType) return structuredClone(data);
     throw new ReportLayoutError('Metin bileşenleri dönüştürülmez; taşınabilir ya da kaldırılabilir.');
   }
-  const drawing = cizim ?? (source === 'grafik' ? data.cizim : 'yatay_cubuk');
-  if (targetType === 'grafik' && drawing === 'cizgi' && !(source === 'grafik' && data.cizim === 'cizgi')) {
-    throw new ReportLayoutError('Çizgi grafik zaman sırası ister; yalnızca özgün çizgi grafiğe dönüşte seçilebilir.');
-  }
-  let out;
-  if (source === targetType) out = structuredClone(data);
-  else if (source === 'tablo' && targetType === 'grafik') out = tableToChart(data, drawing);
-  else if (source === 'grafik' && targetType === 'tablo') out = chartToTable(data);
-  else if (source === 'gosterge_karti' && targetType === 'grafik') out = cardsToChart(data.kartlar, drawing, title);
-  else if (source === 'gosterge_karti' && targetType === 'tablo') out = cardsToTable(data.kartlar, title);
-  else if (source === 'tablo' && targetType === 'gosterge_karti') out = tableToCards(data);
-  else out = chartToCards(data);
+  const drawing = conversionDrawing(source, targetType, data, cizim);
+  const out = source === targetType ? structuredClone(data) : DATA_CONVERSIONS[`${source}>${targetType}`](data, drawing, title);
   if (targetType === 'grafik') out.cizim = drawing;
   if (targetType !== 'gosterge_karti' && baslik) out.baslik = baslik;
   return out;
@@ -234,6 +243,20 @@ const MEASURE_CATALOG_LABELS = Object.freeze({
 });
 const MEASURE_CATALOG_LIMIT = 60;
 
+/** Katalog etiketi yalnızca tipli alanlardan: ölçü türü, proje kodu ve dönem dışı ise "önceki dönem". */
+function measureCatalogLabel(item, olcu, period) {
+  const base = item.tur === 'gecikme_payi' ? 'Gecikme payı' : (MEASURE_CATALOG_LABELS[item.olcu] ?? 'Ölçü');
+  const scope = olcu.tur === 'deger' && olcu.kapsam?.tur === 'proje' ? olcu.kapsam.kimlik : (item.kapsam?.length === 1 ? item.kapsam[0] : null);
+  const previous = olcu.tur === 'deger' && period && (olcu.donem.baslangic !== period.baslangic || olcu.donem.bitis !== period.bitis) && item.donem;
+  return [base, scope, previous ? 'önceki dönem' : null].filter(Boolean).join(' · ');
+}
+
+/** Çakışan etiket göndergeyle ayrılır; sınırı aşan etiket kısaltılır ve gönderge korunur. */
+function distinctCatalogLabel(entry, counts) {
+  const label = counts.get(entry.etiket) > 1 ? `${entry.etiket} · ${entry.kimlik}` : entry.etiket;
+  return Array.from(label).length > REPORT_COMPONENT_LIMITS.chartLabelChars ? `${Array.from(label).slice(0, 30).join('')}… ${entry.kimlik}` : label;
+}
+
 /**
  * Yetkili ölçü kataloğu: kanıt paketindeki tipli ölçüler ve gecikme payı, sunucunun ortak çözücüsüyle çözülür.
  * Etiket yalnızca tipli alanlardan (ölçü türü, proje kodu, dönem) kurulur; çakışan etiket göndergeyle ayrılır.
@@ -248,17 +271,11 @@ export function reportMeasureCatalog(evidencePackage) {
     if (item.tur !== 'olcu' && item.tur !== 'gecikme_payi') continue;
     const { olcu } = resolveReportMeasure({ tur: 'gonderge', gonderge: item.id }, index, evidencePackage);
     if (!olcu) continue;
-    const base = item.tur === 'gecikme_payi' ? 'Gecikme payı' : (MEASURE_CATALOG_LABELS[item.olcu] ?? 'Ölçü');
-    const scope = olcu.tur === 'deger' && olcu.kapsam?.tur === 'proje' ? olcu.kapsam.kimlik : (item.kapsam?.length === 1 ? item.kapsam[0] : null);
-    const previous = olcu.tur === 'deger' && period && (olcu.donem.baslangic !== period.baslangic || olcu.donem.bitis !== period.bitis) && item.donem;
-    out.push({ kimlik: item.id, etiket: [base, scope, previous ? 'önceki dönem' : null].filter(Boolean).join(' · '), olcu, kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial' });
+    out.push({ kimlik: item.id, etiket: measureCatalogLabel(item, olcu, period), olcu, kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial' });
   }
   const counts = new Map();
   for (const entry of out) counts.set(entry.etiket, (counts.get(entry.etiket) ?? 0) + 1);
-  return out.map((entry) => {
-    const label = counts.get(entry.etiket) > 1 ? `${entry.etiket} · ${entry.kimlik}` : entry.etiket;
-    return Object.freeze({ ...entry, etiket: Array.from(label).length > REPORT_COMPONENT_LIMITS.chartLabelChars ? `${Array.from(label).slice(0, 30).join('')}… ${entry.kimlik}` : label });
-  });
+  return out.map((entry) => Object.freeze({ ...entry, etiket: distinctCatalogLabel(entry, counts) }));
 }
 
 // ------------------------------------------------------------------ Düzenden bileşene
