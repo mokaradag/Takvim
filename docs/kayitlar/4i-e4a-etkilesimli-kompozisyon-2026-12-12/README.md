@@ -135,6 +135,9 @@ koduna dokunmaz. Bu, tam küme yükü altında görülen aralıklı bir zamanlam
 | `npm run build` | Başarılı |
 | `git diff --check` | Temiz |
 | `kompozisyon` (son kodla yeniden) | 12/12 (1 dk 55 sn) |
+| Codacy (PR #142, `620b613`) | 18 not. İki döngüsel karmaşıklık notu düzeltildi (`231280d`): `convertComponentData` 26'dan 10'a, `reportMeasureCatalog` 20'den 10'a (ESLint ölçüsü). Bu düzenlemenin doğurduğu "hesaplanmış anahtarla işlev çağırma" notu, prototipsiz iç içe `Map` ile giderildi (`f0aa2b1`). İki ReDoS notu `main`'deki çapalı ve sınırlı yapısal desenlere ait; 12 "gereksiz blok" notu `return { … }` nesne değişmezlerini blok sanıyor; sınırı bir aşan iki karmaşıklık notu (16) bırakıldı |
+| Yeniden düzenlemenin eşdeğerliği | 5.204 dönüşüm birleşimi, 130 seçenek listesi, ölçüden 96 bileşen ve dört dönem varyantında katalog çıktısı önce/sonra bayt bayt aynı (depo dışı karakterizasyon betiği) |
+| Son baş `f0aa2b1` | `npm test` **8.702/8.702** (3 dk 50 sn); lint temiz; derleme başarılı; diff temiz; `kompozisyon` 12/12 (1 dk 56 sn). Kümenin indirdiği 12 Word belgesinin 12'si de yeniden düzenleme öncesi koşuyla bayt bayt aynı |
 
 ## Word varyantları (LibreOffice çizimi, Microsoft Word değil)
 

@@ -1187,7 +1187,10 @@ Durumlar: uygulandı ve sınandı; birleştirilmedi (PR açık); dış nitelendi
   Tam paket 8.702/8.702; `npm run lint` temiz, `npm run build` başarılı, `git diff --check` temiz. İlk tam koşuda
   E4A'nın bozduğu 2 sınama bulunup düzeltildi. Yazar mimarisi sınırında Stüdyo taslak modülü yazar planını artık
   içe aktarmıyor; taşınabilir bölümler hizmetten parametre olarak geliyor. Kabul kümesi listesine `kompozisyon`
-  eklendi. Bu düzeltmeden sonra `kompozisyon` kümesi son kodla yeniden 12/12 geçti.
+  eklendi. Bu düzeltmeden sonra `kompozisyon` kümesi son kodla yeniden 12/12 geçti. Codacy notları üzerine
+  dönüşüm ve ölçü kataloğu işlevlerinin karmaşıklığı azaltıldı (26→10, 20→10), dönüşüm seçimi prototipsiz
+  `Map`'e taşındı. Davranış eşdeğerliği karakterizasyonla doğrulandı. Son baş `f0aa2b1`'de tam paket yeniden
+  8.702/8.702, `kompozisyon` 12/12 geçti; 12 Word belgesi bayt bayt aynı kaldı.
 - **Tarayıcı:** `kompozisyon` 12/12 (1920–320, açık/koyu, altı vurgu, %125 ve %200, klavye, hareket azaltma, zorla
   renk, özel yapıda bölüm sırası, 50 görevli amiral). Regresyonda `bilesen` 13/13, `yapi` 19/19, `sunum` 16/16 ve
   `davranislar` 83/84 geçti. Düşen `takvim-gunu-419` tek başına iki koşuda geçti; E4A takvime dokunmaz. Kabulde iki
