@@ -340,12 +340,14 @@ export function reportPartialMeasureRefs(items) {
  * Veri bileşeninin kaynak notu (tablo, gösterge kartı, grafik). Stüdyo ve Word aynı metni gösterir. Ölçülerden biri
  * kısmi görünürlükteyse not, değerlerin yalnızca yetkili görünür görevleri yansıttığını açıkça söyler.
  */
-export function reportComponentSourceNote(component, partialRefs = new Set(), period = null, scope = null) {
+export function reportComponentSourceNote(component, partialRefs = new Set(), period = null, scope = null, entry = null) {
   const cells = componentValues(component);
   const source = reportSourceLabel(component.kaynaklar);
   const notes = source ? [`Dayanak: ${source}.`] : [];
+  if (entry?.baslik) notes.push('Başlık yönetici tarafından belirlenmiştir.');
+  if (entry?.kaynak.tur === 'olcu') notes.push('Yönetici, ölçüleri yetkili katalogdan seçmiştir.');
   if (component.tur === 'tablo') {
-    if (component.veri.sutunlar.some((column) => column.tur === 'metin')) notes.push('Tablo metni Bilgin önerisidir.');
+    if (entry?.kaynak.tur !== 'olcu' && component.veri.sutunlar.some((column) => column.tur === 'metin')) notes.push('Tablo metni Bilgin önerisidir.');
     if (!cells.length && period) notes.push(`Rapor dönemi: ${formatPeriod(period)}.`);
     const groups = new Map();
     component.veri.satirlar.forEach((row, i) => {
@@ -486,6 +488,23 @@ function rowSupports(value, cited, single, { counts, comparison }) {
   });
 }
 
+// Dönem ekseninde aynı büyüklük ve kapsam gerekir. Katalog, kapsam eşitliğini sunucuda gruplar.
+export function chartSeriesCompatible(values, drawing, periodLabel, same = sameScope) {
+  const first = values[0];
+  const temporal = values.some((value) => value.period !== first.period)
+    && (drawing === 'cizgi' || periodLabel || values.every((value) => value.quantity === first.quantity));
+  return values.every((value) =>
+    (!(temporal || drawing === 'cizgi') || (value.quantity === first.quantity && Boolean(value.item.donem) === Boolean(first.item.donem)))
+    && (!temporal || (value.project === first.project && same(value.item, first.item))));
+}
+
+/** Dönüşüm seçenekleri, kayıtla aynı kanıt ve etiket kurallarından geçer. */
+export function conversionEvidenceCheck(pkg) {
+  const index = reportMeasureIndex(pkg);
+  const context = measureContext(index, pkg);
+  return (component, tur, veri) => generatedIssue({ ...component, tur, veri }, index, null, pkg, context);
+}
+
 function generatedIssue(component, index, chunkSources, evidencePackage, context, proposal = null) {
   const { tur, veri, sahip, kaynaklar } = component;
   if (!REPORT_MODEL_COMPONENT_TYPES.includes(tur)) return 'YAPI';
@@ -530,9 +549,7 @@ function generatedIssue(component, index, chunkSources, evidencePackage, context
       const values = matrix[i].filter(Boolean);
       const first = values[0];
       const acrossProjects = values.some((value) => value.project !== first.project);
-      const temporal = values.some((value) => value.period !== first.period)
-        && (veri.cizim === 'cizgi' || series.noktalar.some(({ etiket }) => context.periods.has(etiket))
-          || values.every((value) => value.quantity === first.quantity));
+      if (!chartSeriesCompatible(values, veri.cizim, series.noktalar.some(({ etiket }) => context.periods.has(etiket)))) return 'OLCU';
       for (const [j, { etiket }] of series.noktalar.entries()) {
         const value = matrix[i][j];
         if (!value) continue;
@@ -541,9 +558,6 @@ function generatedIssue(component, index, chunkSources, evidencePackage, context
         const name = context.projectOf(series.ad, column, acrossProjects);
         if (veri.birim !== value.unit || [category, name].some((code) => code !== undefined && code !== value.project)) return 'OLCU';
         if ([etiket, series.ad].some((label) => context.periods.has(label) && label !== value.period)) return 'OLCU';
-        if ((temporal || veri.cizim === 'cizgi') && (value.quantity !== first.quantity
-          || Boolean(value.item.donem) !== Boolean(first.item.donem))) return 'OLCU';
-        if (temporal && (value.project !== first.project || !sameScope(value.item, first.item))) return 'OLCU';
       }
     }
   }
@@ -719,7 +733,7 @@ function coreProjection(composition) {
  * @param {{ knownRefs?: Set<string>, sourcePackage?: object|null, style?: object, presentation?: ReadonlyArray<object>|null }} [options] - Bağlam.
  * @returns {object} Dondurulmuş kanonik kompozisyon.
  */
-export function validateReportCompositionV3(composition, { knownRefs = null, sourcePackage = null, style, presentation = null, evidencePackage = null } = {}) {
+export function validateReportCompositionV3(composition, { knownRefs = null, sourcePackage = null, style, presentation = null, evidencePackage = null, blockCounts = null } = {}) {
   exactKeys(composition, ['sema', 'rapor', 'bolumler', 'ek_kaynaklar'], '$');
   if (composition.sema !== REPORT_COMPOSITION_SCHEMA_V3) throw new ReportCompositionError('SEMA', '$.sema');
   if (!isPlainObject(composition.rapor) || !Object.hasOwn(composition.rapor, 'yapi')) throw new ReportCompositionError('ALAN', '$.rapor');
@@ -741,9 +755,10 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
     const path = `$.bolumler[${index}]`;
     let list;
     const placement = componentPlacement(section.bloklar, path);
+    const blockCount = blockCounts?.get(section.kimlik) ?? 0;
     try {
       list = validateReportSectionComponents({ sema: REPORT_COMPONENT_SCHEMA, bolum: section.kimlik, bilesenler: section.bloklar.map(({ konum, ...block }) => block) }, {
-        bolum: { kimlik: section.kimlik, rol: section.rol, kaynak_izni: section.kaynak_izni }, knownRefs, chunkSources, generated: true
+        bolum: { kimlik: section.kimlik, rol: section.rol, kaynak_izni: section.kaynak_izni }, knownRefs, chunkSources, generated: true, placement, blockCount
       });
     } catch (error) {
       if (error instanceof ReportComponentError) throw new ReportCompositionError('BLOK', `${path}.bloklar`);
@@ -752,7 +767,8 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
     const free = list.bilesenler.map((block) => block.icerik === REPORT_COMPONENT_FREE_CONTENT);
     const generated = list.bilesenler.filter((_, position) => free[position]);
     const counts = new Map();
-    if (generated.at(-1)?.tur === 'alt_baslik' || generated.length > REPORT_GENERATED_COMPONENT_LIMITS.perSection) throw new ReportCompositionError('BLOK', path);
+    const last = generated.at(-1);
+    if ((last?.tur === 'alt_baslik' && !(placement?.[last.sira - 1] < blockCount)) || generated.length > REPORT_GENERATED_COMPONENT_LIMITS.perSection) throw new ReportCompositionError('BLOK', path);
     for (const block of generated) {
       const count = (counts.get(block.tur) ?? 0) + 1;
       // 4I-E4A: yönetici bileşeni yalnızca yönetici düzeninde, kanıtsız vurgu kutusu olarak bulunur.
@@ -843,7 +859,8 @@ export function composeReportDraft({ draftId, style, plan, draft, evidencePackag
   }
   const components = new Map(draft.bolumler.map((section) => [section.kimlik, section.bilesenler ?? []]));
   return buildReportCompositionV3(base, components, {
-    knownRefs, sourcePackage, style, evidencePackage, presentation: reportComponentPresentation(plan.bilesenler)
+    knownRefs, sourcePackage, style, evidencePackage, presentation: reportComponentPresentation(plan.bilesenler),
+    blockCounts: new Map(draft.bolumler.map((section) => [section.kimlik, section.paragraflar.length]))
   });
 }
 

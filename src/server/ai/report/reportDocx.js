@@ -508,7 +508,7 @@ function requireOptions(options, style, plan, sourcePackage, activeSections) {
     haric: plan.yapi.haric_kaynaklar.length,
     duzenNotu: reportStructureOrderNote(plan, written)
   } : null;
-  return { kapak, gorseller, bilesenli: Boolean(plan.bilesenler), ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
+  return { kapak, gorseller, yerlesim: raw.yerlesim, bilesenli: Boolean(plan.bilesenler), ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
 }
 
 function requireSourcePackage(value) {
@@ -1521,7 +1521,7 @@ function sourceNote(pkg, facts, projectCodes, options = {}) {
   if (hasNotes) sources.push('rapor için açık rızayla okunan görev notları');
   sentences.push(`Bu rapor, ${formatInstant(pkg.veri_ani)} veri anı itibarıyla ${LIST.format(sources)} kullanılarak hazırlanmıştır.`);
   if (!hasNotes) sentences.push('Görev notları bu rapora dahil edilmemiştir.');
-  sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli));
+  sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli, Boolean(options.yerlesim)));
   const selectionSentence = taskSelectionSentence(pkg);
   if (selectionSentence) sentences.push(selectionSentence);
   const tamlik = isPlainObject(pkg.tamlik) ? pkg.tamlik : {};
@@ -1759,7 +1759,7 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
         satirlar: appendix.rows
       }
       : null,
-    onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli),
+    onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli, Boolean(options.yerlesim)),
     kaynakNotu: sourceNote(pkg, facts, projectCodes, options),
     ...(options.yapi ? { yapiDuzeniNotu: options.yapi.duzenNotu } : {})
   });
@@ -2384,7 +2384,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   let renderedComponents = 0;
   const partialRefs = reportPartialMeasureRefs(pkg.kanitlar);
   const noteParagraph = (text) => `<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(text)}</w:p>`;
-  const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem, scope));
+  const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem, scope, options.yerlesim?.get(component.kimlik)));
   // 4I-E4A: yönetici vurgusu kanıt göstermez; kaynağı "Yönetici notu" olarak açıkça yazılır.
   const sourceRun = (item) => textRun(item.kanitlar.length ? ` (Dayanak: ${reportSourceLabel(item.kanitlar)})` : ' (Yönetici notu)');
   const componentXml = (component) => {

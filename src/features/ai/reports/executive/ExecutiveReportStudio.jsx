@@ -112,7 +112,9 @@ function mergeStatus(draft, status) {
   if (!draft || !status || status.surum < draft.surum
     || (status.surum === draft.surum && status.incelemeSurumu < draft.incelemeSurumu)) return draft;
   const byId = new Map(status.bolumler.map((section) => [section.kimlik, section]));
-  const onayNotu = reportApprovalNote(status.durum === 'onaylandi', status.bolumler.filter((section) => section.duzenlendi).length, Boolean(draft.yapilandirma?.sunum.bilesenler));
+  const duzen = status.duzen ?? (draft.duzen && status.kimlikler
+    ? { ...draft.duzen, kimlikler: status.kimlikler, duzenlendi: status.yerlesimDegisti } : draft.duzen);
+  const onayNotu = reportApprovalNote(status.durum === 'onaylandi', status.bolumler.filter((section) => section.duzenlendi).length, Boolean(draft.yapilandirma?.sunum.bilesenler), duzen?.duzenlendi);
   const previousOrderNote = draft.sunum.yapiDuzeniNotu;
   const orderNote = status.yapiDuzeniNotu ?? status.sunum?.yapiDuzeniNotu ?? previousOrderNote;
   let kaynakNotu = status.sunum?.kaynakNotu ?? draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, onayNotu);
@@ -130,6 +132,7 @@ function mergeStatus(draft, status) {
   });
   return {
     ...draft,
+    ...(duzen ? { duzen } : {}),
     surum: status.surum,
     incelemeSurumu: status.incelemeSurumu ?? draft.incelemeSurumu,
     durum: status.durum,
@@ -1085,7 +1088,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       return;
     }
     if (draftRef.current) {
-      const touched = docRef.current !== savedDocRef.current || draftRef.current.bolumler.some((section) => section.duzenlendi) || draftRef.current.durum === 'onaylandi';
+      const touched = docRef.current !== savedDocRef.current || draftRef.current.duzen?.duzenlendi || draftRef.current.bolumler.some((section) => section.duzenlendi) || draftRef.current.durum === 'onaylandi';
       if (touched && !window.confirm('Yeni rapor önceki taslağın düzenlemelerini ve onayını devralmaz. Devam edilsin mi?')) return;
       if (!invalidRef.current && docRef.current !== savedDocRef.current
         && saveStateRef.current.conflictVersion === null && saveStateRef.current.error?.code !== 'STUDIO_EDIT_INVALID') {

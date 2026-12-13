@@ -117,17 +117,21 @@ export function hasRenderableReportText(text) {
 }
 
 /** Boş paragraflar yalnızca iki numaralı listeyi ayırdığında belge yapısının parçasıdır. */
-export function compactRichTextBlocks(blocks) {
+export function compactRichTextBlocks(blocks, onKeep) {
   const kept = [];
-  let separator = false;
+  let separator = null;
   for (const block of blocks) {
     if (!hasRenderableReportText(richTextBlockText(block))) {
-      separator ||= block.tur === 'paragraf';
+      if (block.tur === 'paragraf') separator ??= block;
       continue;
     }
-    if (separator && kept.at(-1)?.tur === 'numara' && block.tur === 'numara') kept.push({ tur: 'paragraf', parcalar: [] });
+    if (separator && kept.at(-1)?.tur === 'numara' && block.tur === 'numara') {
+      onKeep?.(separator);
+      kept.push({ tur: 'paragraf', parcalar: [] });
+    }
+    onKeep?.(block);
     kept.push(block);
-    separator = false;
+    separator = null;
   }
   return kept;
 }
@@ -161,7 +165,7 @@ export function canonicalRichTextRuns(runs, { allowMarks = true } = {}) {
  *   kimlikleri (taslak sırasıyla) ve birbirleriyle yer değiştirebilen bölümler.
  * @returns {object} Dondurulmuş kanonik belge.
  */
-export function validateRichTextDocument(document, { sectionIds, movableSectionIds = null }) {
+export function validateRichTextDocument(document, { sectionIds, movableSectionIds = null, originals = null }) {
   closed(document, ROOT_KEYS, '$');
   if (document.sema !== RICH_TEXT_SCHEMA) throw new RichTextError('RICH_TEXT_VERSION', '$.sema');
   const sections = denseArray(document.bolumler, RICH_TEXT_LIMITS.maxSections, '$.bolumler');
@@ -215,7 +219,12 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
     const bloklar = compactRichTextBlocks(blocks);
     if (!Object.hasOwn(section, 'bilesenler') || section.bilesenler === undefined) return { kimlik: section.kimlik, bloklar, one_cikan_tespit: highlight };
     const bilesenler = validateRichTextLayout(section.bilesenler, section.kimlik, bloklar, `${path}.bilesenler`);
-    for (const entry of bilesenler) {
+    if (bilesenler.length && !bloklar.length) throw new RichTextError('RICH_TEXT_LAYOUT', path);
+    for (const [i, entry] of bilesenler.entries()) {
+      const next = bilesenler[i + 1];
+      if (parseRichTextLayoutId(entry.kimlik).tur === 'alt_baslik' && (next
+        ? next.konum === entry.konum && parseRichTextLayoutId(next.kimlik).tur === 'alt_baslik'
+        : entry.konum === bloklar.length)) throw new RichTextError('RICH_TEXT_LAYOUT', path);
       if (entry.kaynak.tur === 'yonetici') totalChars += codePoints(entry.kaynak.metin);
     }
     return { kimlik: section.kimlik, bloklar, one_cikan_tespit: highlight, bilesenler };
@@ -223,7 +232,14 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
   const ids = new Set();
   const drafts = new Set();
   for (const [index, section] of out.entries()) {
-    for (const entry of section.bilesenler ?? []) {
+    if (!section.bilesenler) {
+      for (const component of originals?.get(section.kimlik) ?? []) {
+        if (drafts.has(component.kimlik)) throw new RichTextError('RICH_TEXT_LAYOUT', `$.bolumler[${index}].bilesenler`);
+        drafts.add(component.kimlik);
+      }
+      continue;
+    }
+    for (const entry of section.bilesenler) {
       // Kimlik belgede tektir; bir taslak bileşeni en çok bir kez yerleşir (içerik çoğaltılmaz).
       if (ids.has(entry.kimlik)) throw new RichTextError('RICH_TEXT_LAYOUT', `$.bolumler[${index}].bilesenler`);
       ids.add(entry.kimlik);
@@ -251,10 +267,17 @@ export function parseRichTextLayoutId(id) {
   return { bolum, tur, numara };
 }
 
+const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
+
+export function validComponentText(value) {
+  return typeof value === 'string' && isWellFormedReportText(value) && !FORBIDDEN_RUN_CHARS.test(value)
+    && !IGNORABLE.test(value) && hasRenderableReportText(value.trim());
+}
+
 function layoutText(value, limit, path) {
-  if (typeof value !== 'string' || !isWellFormedReportText(value) || FORBIDDEN_RUN_CHARS.test(value)) throw new RichTextError('RICH_TEXT_TEXT', path);
+  if (!validComponentText(value)) throw new RichTextError('RICH_TEXT_TEXT', path);
   const normalized = value.normalize('NFC').trim();
-  if (!hasRenderableReportText(normalized) || codePoints(normalized) > limit) throw new RichTextError('RICH_TEXT_LIMIT', path);
+  if (codePoints(normalized) > limit) throw new RichTextError('RICH_TEXT_LIMIT', path);
   return normalized;
 }
 

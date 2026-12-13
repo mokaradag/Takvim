@@ -1067,7 +1067,7 @@ const REORDERED_PLANS = new WeakMap();
 /**
  * Yöneticinin seçtiği bölüm sırasıyla aynı plan. Bölümlerin içeriği, sözcük sınırları ve kanıt bağları değişmez; yalnızca
  * dizilişleri değişir. Kaynak plan aynı kanıt paketine köken bağı taşımalıdır; sıralı plan da aynı pakete bağlanır.
- * Aynı sıra için aynı nesne döner (taslak ve belge aynı plan kimliğini paylaşır).
+ * Sıra sınırlı önbellekte kaldığı sürece aynı nesne döner (taslak ve belge aynı plan kimliğini paylaşır).
  */
 export function reorderReportSectionPlan(plan, order, evidencePackage) {
   if (!reportPlanMatchesEvidence(plan, evidencePackage)) throw new ReportPlanError('PLAN_BINDING');
@@ -1076,9 +1076,9 @@ export function reorderReportSectionPlan(plan, order, evidencePackage) {
   const key = order.join('|');
   let cache = REORDERED_PLANS.get(plan);
   if (!cache) REORDERED_PLANS.set(plan, cache = new Map());
-  if (cache.size >= 16) cache.clear();
   const cached = cache.get(key);
   if (cached && reportPlanMatchesEvidence(cached, evidencePackage)) return cached;
+  if (cache.size >= 16) cache.clear();
   const byId = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
   const reordered = bindReportPlan(Object.freeze({ ...plan, bolumler: Object.freeze(order.map((id) => byId.get(id))) }), evidencePackage);
   cache.set(key, reordered);

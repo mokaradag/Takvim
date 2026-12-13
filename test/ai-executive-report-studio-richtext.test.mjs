@@ -22,6 +22,9 @@ import {
 } from '../src/domain/ai/report/reportRichText.js';
 import {
   blocksFromDoc,
+  COMPONENT_SLOTS_TO_END,
+  componentSlotPlacements, setComponentSlots,
+  editorBoundaries,
   createSectionEditor,
   docFromBlocks,
   editorCommands,
@@ -843,4 +846,32 @@ test('İddia alıntısı yalnız birebir ve tek konumda bulunur; sayısal, birim
     assert.equal(claimPhraseRange(metin, alinti), null, `${alinti} → ${metin}`);
   }
   assert.deepEqual(findTextMatches('Tutar 2,50 TL olarak kaydedildi.', '2,5 TL'), []);
+});
+
+
+test('numaralı listeleri ayıran paragraf sınırları tek kanonik geçişte hesaplanır', () => {
+  const item = (metin) => ({ tur: 'numara', parcalar: [{ metin }] });
+  const doc = docFromBlocks([item('A'), { tur: 'paragraf', parcalar: [] }, item('B')]);
+  assert.deepEqual(editorBoundaries(doc).map(({ count }) => count), [0, 1, 2, 3]);
+  assert.equal(editorBoundaries(doc), editorBoundaries(doc));
+});
+
+test('silme ve bölüm önerisi geri alındığında ayrı bileşen konumları da geri gelir', async () => {
+  const paragraph = (metin) => ({ tur: 'paragraf', parcalar: [{ metin }] });
+  const slots = { initial: () => [{ kimlik: 'a', konum: 1 }, { kimlik: 'b', konum: 2 }], host: () => document.createElement('div') };
+  for (const whole of [false, true]) await withSectionEditor(['A', 'B', 'C'].map(paragraph), (editor) => {
+    const positions = () => componentSlotPlacements(editor).map((item) => item.konum);
+    const tr = editor.state.tr;
+    if (whole) tr.replaceWith(0, tr.doc.content.size, docFromBlocks(['D', 'E'].map(paragraph)).content).setMeta(COMPONENT_SLOTS_TO_END, true);
+    else tr.delete(2, 7);
+    editor.dispatch(tr);
+    assert.deepEqual(positions(), whole ? [2, 2] : [1, 1]);
+    assert.ok(editorCommands.undo(editor.state, editor.dispatch));
+    assert.deepEqual(positions(), [1, 2]);
+    assert.ok(editorCommands.redo(editor.state, editor.dispatch));
+    assert.deepEqual(positions(), whole ? [2, 2] : [1, 1]);
+    setComponentSlots(editor, [{ kimlik: 'a', konum: 0 }, { kimlik: 'b', konum: whole ? 2 : 1 }]);
+    assert.ok(editorCommands.undo(editor.state, editor.dispatch));
+    assert.deepEqual(positions(), [0, 2]);
+  }, { componentSlots: slots });
 });

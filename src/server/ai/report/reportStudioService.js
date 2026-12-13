@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { composeReportDraft, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { composeReportDraft, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
 import { componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
@@ -869,8 +869,15 @@ function configEcho(entry) {
   };
 }
 
+function arranged(entry) {
+  return entry.belge.bolumler.some((section, i) => section.bilesenler || section.kimlik !== entry.ozgunBelge.bolumler[i]?.kimlik);
+}
+
 function docxOptions(entry) {
   return {
+    ...(entry.plan.bilesenler && arranged(entry) ? {
+      yerlesim: new Map(entry.belge.bolumler.flatMap((section) => (section.bilesenler ?? []).map((item) => [item.kimlik, item])))
+    } : {}),
     kapak: entry.sunum.kapak,
     gorseller: entry.sunum.gorseller,
     kapaliBolumler: [...entry.plan.kapali_bolumler, ...(entry.sunum.ekler ? [] : ['ekler'])]
@@ -1002,14 +1009,17 @@ function layoutHistory(entry) {
   return entry.duzenKimlikleri;
 }
 
-function requireLayoutIdentities(entry, document) {
+function requireLayoutIdentities(entry, document, restoring) {
+  const active = new Set(entry.belge.bolumler.flatMap((section) => (section.bilesenler ?? []).map((item) => item.kimlik)));
   const history = layoutHistory(entry);
   const additions = new Map();
   for (const section of document.bolumler) {
     for (const item of section.bilesenler ?? []) {
       const key = layoutDerivationKey(item);
       const known = history.has(item.kimlik) ? history.get(item.kimlik) : additions.get(item.kimlik);
-      if (known !== undefined && known !== key) {
+      // Yönetici notunda metin ve nitelik değişebilir. Emekli notu yalnızca kayıtlı revizyon geri getirir.
+      const retiredNote = item.kaynak.tur === 'yonetici' && !active.has(item.kimlik) && !restoring;
+      if (known !== undefined && (known !== key || retiredNote)) {
         throw new StudioError('STUDIO_EDIT_INVALID', 'Düzenlenen metin kabul edilmedi.', { kod: 'STUDIO_EDIT_LAYOUT_ID', yol: item.kimlik });
       }
       additions.set(item.kimlik, key);
@@ -1020,12 +1030,14 @@ function requireLayoutIdentities(entry, document) {
 
 /** Stüdyonun bileşen düzenleme bağlamı: özgün taslak bileşenleri ve dönüşüm seçenekleri, ölçü kataloğu, kimlikler, izinler. */
 function layoutView(entry) {
+  const check = conversionEvidenceCheck(entry.evidencePackage);
   return {
     taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => ({
-      bolum: section.kimlik, bilesen: component, donusumler: componentConversionOptions(component)
+      bolum: section.kimlik, bilesen: component, donusumler: componentConversionOptions(component, check)
     }))),
     olcuKatalogu: reportMeasureCatalog(entry.evidencePackage),
     kimlikler: [...layoutHistory(entry).keys()],
+    duzenlendi: arranged(entry),
     izinler: entry.plan.bilesenler.bolumler.map((item) => ({ bolum: item.bolum, izinli: item.izinli.map((choice) => ({ tur: choice.tur, en_cok: choice.en_cok })) }))
   };
 }
@@ -1067,6 +1079,7 @@ function statusView(entry, now = Date.now(), composition, structureOrderNote) {
       ) : {})
     })),
     ...(composition !== undefined ? { kompozisyon: composition } : {}),
+    ...(entry.plan.bilesenler ? { kimlikler: [...layoutHistory(entry).keys()], yerlesimDegisti: arranged(entry) } : {}),
     ...(structureOrderNote !== undefined ? { yapiDuzeniNotu: structureOrderNote } : {}),
     onay: approved ? { surum: entry.onay.surum, an: entry.onay.an } : null,
     // Durum yanıtı, güncel kapsam yetkisiyle yeniden doğrulanan taslak içeriğini taşımaz.
@@ -1431,7 +1444,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     }
   }
   const changed = nextDocument ? changedAgainst(entry.belge, nextDocument) : [];
-  const layoutIds = changed.length ? requireLayoutIdentities(entry, nextDocument) : null;
+  const layoutIds = changed.length ? requireLayoutIdentities(entry, nextDocument, body.geriYukle !== undefined) : null;
   let composition;
   let structureOrderNote;
   if (changed.length) {

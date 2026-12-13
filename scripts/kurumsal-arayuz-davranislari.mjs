@@ -3552,9 +3552,9 @@ async function bileseniSurukle(page, kimlik, hedef) {
 export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
   const ayar = senaryo.kompozisyonAyari ?? {};
   const giris = { klavye: Boolean(ayar.klavye), dokunmatik: Boolean(senaryo.dokunmatik) };
-  const { componentGateway } = await import('../test/helpers/reportComponentScenario.mjs');
-  const agGecidi = componentGateway({ faulty: true, fourSeries: senaryo.gorunum[0] <= 360 });
+  const { componentGateway, evidenceOf } = await import('../test/helpers/reportComponentScenario.mjs');
   const haftalik = ayar.haftalik ? await import('../test/helpers/weeklyTeamReportScenario.mjs') : null;
+  const agGecidi = componentGateway({ faulty: true, fourSeries: senaryo.gorunum[0] <= 360, haftalik });
   const studyoAyarlari = haftalik && { sicil: haftalik.WEEKLY_TEAM_LEADER, seed: haftalik.weeklyTeamReportSeed(), now: haftalik.WEEKLY_TEAM_NOW };
   const goruntu = async (ad) => { if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${ad}.png` }); };
   await raporStudyosuTamAkis(page, url, async () => {
@@ -3564,7 +3564,16 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     if (haftalik) await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), 'Kapsamlı', giris);
     if (ayar.kapak === 'acik') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }), 'Beyaz kapak', giris);
     if (ayar.ozelYapi) await kipSec(page, 'Özelleştirilmiş');
+    if (haftalik) {
+      const { files, ekBilgi } = haftalik.weeklyTeamReportSources();
+      const kaynak = page.getByRole('region', { name: /^Ek kaynaklar/u });
+      await kaynak.getByRole('textbox', { name: /Ek bilgi/u }).fill(ekBilgi);
+      await kaynak.locator('input[type="file"]').setInputFiles([{ name: files[0].ad, buffer: files[0].icerik,
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }]);
+      await yapiKarti(page).getByRole('combobox', { name: new RegExp(files[0].ad, 'u') }).waitFor();
+    }
     const basliklar = await olusturVeBekle(page, '4i-kompozisyon-3');
+    if (haftalik) assert.equal(evidenceOf(agGecidi.calls[0].messages).kanitlar.filter(({ tur }) => tur === 'gorev').length, 50);
     const kagit = page.locator('.ers-paper');
     // (2) Bileşenler editörün içinde, paragraf sınırında çizilir; denetimler erişilebilir adlar taşır.
     await kagit.locator('.ers-prose .ers-slot .ers-lc').first().waitFor();
@@ -3576,13 +3585,16 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     await goruntu('01-calisma');
     const faaliyet = 'faaliyetler';
     const akis = await bolumAkisi(page, faaliyet);
+    const ekle = page.getByRole('button', { name: /^Bileşen ekle/u });
     const faaliyetKartlari = akis.filter((oge) => oge.startsWith('B:')).map((oge) => oge.slice(2));
     assert.ok(faaliyetKartlari.length >= 2, `Faaliyet bölümünde en az iki bileşen olmalı: ${akis.join(' | ')}`);
     assert.ok(akis.indexOf(`B:${faaliyetKartlari[0]}`) > akis.findLastIndex((oge) => oge.startsWith('P:')), 'Varsayılan düzen: bileşenler anlatıdan sonra.');
 
     // (3) Seçim ve Bileşen paneli.
-    const grafikKimligi = faaliyetKartlari.find((kimlik) => kimlik.includes(':grafik.')) ?? faaliyetKartlari[0];
+    const grafikKimligi = faaliyetKartlari.find((kimlik) => kimlik.includes(':grafik.'));
+    assert.ok(grafikKimligi, 'Uyumlu grafik bulunmalı.');
     const kart = (kimlik) => page.locator(`[data-ers-yer="${kimlik}"]`);
+    if (haftalik) await page.getByRole('button', { name: 'Odak kipi', exact: true }).click();
     await kart(grafikKimligi).getByRole('button', { name: /bileşenini düzenle$/u }).click();
     const panel = page.locator('#ers-ppanel-bilesen');
     await panel.waitFor();
@@ -3603,7 +3615,7 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
       return [...kok.children].map((el) => el.querySelector('[data-ers-yer]')?.dataset.ersYer ?? 'P').join('|') !== onceki;
     }, [faaliyet, onceKlavye.map((oge) => (oge.startsWith('B:') ? oge.slice(2) : 'P')).join('|')]);
     assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-ers-yer]')?.dataset.ersYer), grafikKimligi, 'Klavyeyle taşınan kart odağı korumalı.');
-    await page.locator('#ers-live, [aria-live="polite"]').filter({ hasText: /taşındı/u }).first().waitFor({ state: 'attached' }).catch(() => {});
+    await page.locator('.ers-visually-hidden[aria-live="polite"]').filter({ hasText: /taşındı/u }).first().waitFor({ state: 'attached' });
 
     // (5) Yönetici ilk paragrafın ardına yeni bir paragraf yazar; bileşenler anlatının sonunda kalır. Ardından grafik
     // sürüklenerek iki paragrafın arasına bırakılır.
@@ -3641,25 +3653,24 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     await kart(grafikKimligi).getByRole('button', { name: /bileşenini düzenle$/u }).click();
     await panel.waitFor();
     const tabloDugmesi = panel.getByRole('button', { name: 'Tablo', exact: true });
-    let donusenKimlik = grafikKimligi;
-    if (await tabloDugmesi.isEnabled()) {
-      await tabloDugmesi.click();
-      await page.waitForFunction((eski) => !document.querySelector(`[data-ers-yer="${eski}"]`), grafikKimligi);
-      donusenKimlik = await page.locator('.ers-lc.is-selected').getAttribute('data-ers-yer');
-      assert.match(donusenKimlik, /^faaliyetler:tablo\.\d+$/u, 'Dönüşen bileşen yeni tablo kimliği almalı.');
-      assert.notEqual(donusenKimlik, grafikKimligi);
-      // Geri dönüş özgün kimliği kullanır (aynı türetim).
-      await panel.getByRole('button', { name: 'Sütun grafik', exact: true }).or(panel.getByRole('button', { name: 'Yatay çubuk grafik', exact: true })).first().click();
-      await page.waitForFunction((eski) => !document.querySelector(`[data-ers-yer="${eski}"]`), donusenKimlik);
-      donusenKimlik = await page.locator('.ers-lc.is-selected').getAttribute('data-ers-yer');
-    }
+    assert.ok(await tabloDugmesi.isEnabled(), 'Grafik tabloya dönüşebilmeli.');
+    await tabloDugmesi.click();
+    await page.waitForFunction((eski) => !document.querySelector(`[data-ers-yer="${eski}"]`), grafikKimligi);
+    let donusenKimlik = await page.locator('.ers-lc.is-selected').getAttribute('data-ers-yer');
+    assert.match(donusenKimlik, /^faaliyetler:tablo\.\d+$/u, 'Dönüşen bileşen yeni tablo kimliği almalı.');
+    assert.notEqual(donusenKimlik, grafikKimligi);
+    // Ters dönüşüm de yeni kimlik alır.
+    await panel.getByRole('button', { name: 'Sütun grafik', exact: true }).or(panel.getByRole('button', { name: 'Yatay çubuk grafik', exact: true })).first().click();
+    await page.waitForFunction((eski) => !document.querySelector(`[data-ers-yer="${eski}"]`), donusenKimlik);
+    donusenKimlik = await page.locator('.ers-lc.is-selected').getAttribute('data-ers-yer');
+    assert.match(donusenKimlik, /^faaliyetler:grafik\.\d+$/u);
+    assert.notEqual(donusenKimlik, grafikKimligi);
     // (7) Şekil yazısı.
     const yazi = panel.getByRole('textbox', { name: /Şekil yazısı|Tablo başlığı/u });
-    if (await yazi.count()) {
-      await yazi.fill('Yönetici düzeni: iş akışına göre görünüm');
-      await yazi.press('Enter');
-      await kart(donusenKimlik).locator('.ers-rc-caption').filter({ hasText: 'Yönetici düzeni: iş akışına göre görünüm' }).waitFor();
-    }
+    await yazi.waitFor();
+    await yazi.fill('Yönetici düzeni: iş akışına göre görünüm');
+    await yazi.press('Enter');
+    await kart(donusenKimlik).locator('.ers-rc-caption').filter({ hasText: 'Yönetici düzeni: iş akışına göre görünüm' }).waitFor();
     await goruntu('04-donusum-yeniden-adlandirma');
     await panelKapat();
 
@@ -3668,9 +3679,20 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     await page.getByRole('button', { name: /^Bileşen ekle/u }).click();
     const menu = page.getByRole('menu', { name: /bölümüne bileşen ekle$/u });
     await menu.waitFor();
+    if (senaryo.forcedColors) {
+      await page.keyboard.press('ArrowDown');
+      assert.notEqual(await menu.locator('button:focus').evaluate((node) => getComputedStyle(node).outlineStyle), 'none');
+    }
+    await ekle.click();
+    await menu.waitFor({ state: 'hidden' });
+    await ekle.click();
+    await menu.waitFor();
     await goruntu('05-ekleme-menusu');
     await menu.getByRole('menuitem', { name: /^Yönetici vurgusu/u }).click();
-    await panel.getByRole('textbox', { name: /^Metin/u }).fill('Saha kurulumu için ek ekip kararı bu hafta verilmelidir.');
+    const metinAlani = panel.getByRole('textbox', { name: /^Metin/u });
+    await metinAlani.fill('İlk satır\nİkinci satır');
+    assert.ok(await panel.getByRole('button', { name: 'Ekle', exact: true }).isDisabled());
+    await metinAlani.fill('Saha kurulumu için ek ekip kararı bu hafta verilmelidir.');
     await panel.getByRole('button', { name: 'Ekle', exact: true }).click();
     const vurgu = page.locator('.ers-lc .ers-callout').filter({ hasText: 'Saha kurulumu için ek ekip kararı' });
     await vurgu.waitFor();
@@ -3680,30 +3702,44 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     // (9) Yetkili ölçülerden grafik (aynı birimli iki ölçü).
     await page.getByRole('button', { name: /^Bileşen ekle/u }).click();
     const grafikSecenegi = menu.getByRole('menuitem', { name: /^Grafik/u });
-    if (await grafikSecenegi.isEnabled()) {
-      await grafikSecenegi.click();
-      const olculer = panel.locator('.ers-cp-measures input[type="checkbox"]:not(:disabled)');
-      await olculer.nth(0).check();
-      await olculer.nth(1).check();
-      await panel.getByRole('textbox', { name: /Şekil yazısı/u }).fill('Seçilen Rota göstergeleri');
-      await panel.getByRole('button', { name: 'Ekle', exact: true }).click();
-      await page.locator('.ers-lc .ers-rc-caption').filter({ hasText: 'Seçilen Rota göstergeleri' }).waitFor();
-    } else {
-      await page.keyboard.press('Escape');
-    }
+    assert.ok(await grafikSecenegi.isEnabled(), 'Yetkili ölçülerden grafik eklenebilmeli.');
+    await grafikSecenegi.click();
+    const olculer = panel.locator('.ers-cp-measures input[type="checkbox"]:not(:disabled)');
+    await olculer.nth(0).check();
+    await olculer.nth(1).check();
+    await panel.getByRole('textbox', { name: /Şekil yazısı/u }).fill('Seçilen Rota göstergeleri');
+    await panel.getByRole('button', { name: 'Ekle', exact: true }).click();
+    await page.locator('.ers-lc .ers-rc-caption').filter({ hasText: 'Seçilen Rota göstergeleri' }).waitFor();
     await panelKapat();
 
     // (10) Kaldırma ve geri ekleme menüsü.
     const kaldirilacak = (await bolumAkisi(page, faaliyet)).filter((oge) => oge.startsWith('B:')).map((oge) => oge.slice(2))
       .find((kimlik) => kimlik.includes('madde_listesi')) ?? null;
-    if (kaldirilacak) {
-      await kart(kaldirilacak).getByRole('button', { name: /bileşenini düzenle$/u }).click();
-      await panel.getByRole('button', { name: /Rapordan kaldır/u }).click();
-      await page.waitForFunction((kimlik) => !document.querySelector(`[data-ers-yer="${kimlik}"]`), kaldirilacak);
-      await panelKapat();
-      await page.getByRole('button', { name: /^Bileşen ekle/u }).click();
-      await menu.getByRole('menuitem', { name: /^Geri ekle: Madde işaretli liste/u }).waitFor();
-      await page.keyboard.press('Escape');
+    assert.ok(kaldirilacak, 'Kaldırılacak madde listesi bulunmalı.');
+    await kart(kaldirilacak).getByRole('button', { name: /bileşenini düzenle$/u }).click();
+    await panel.getByRole('button', { name: /Rapordan kaldır/u }).click();
+    await page.waitForFunction((kimlik) => !document.querySelector(`[data-ers-yer="${kimlik}"]`), kaldirilacak);
+    await panelKapat();
+    await page.getByRole('button', { name: /^Bileşen ekle/u }).click();
+    await menu.getByRole('menuitem', { name: /^Geri ekle: Madde işaretli liste/u }).waitFor();
+    await menu.getByRole('menuitem', { name: /^Geri ekle: Madde işaretli liste/u }).click();
+    await kart(kaldirilacak).waitFor();
+    if (haftalik) {
+      // İki bölüm aynı ekrana sığmadığı için aynı DataTransfer ile kart üzerindeki olay yolunu sınarız.
+      const hedef = page.locator('#ers-editor-oncelikler .ers-lc').first();
+      await hedef.scrollIntoViewIfNeeded();
+      await hedef.evaluate((kart, id) => {
+        const tutamak = document.querySelector(`[data-ers-yer="${id}"] .ers-lc-grip`);
+        const dataTransfer = new DataTransfer();
+        const { x, y, width, height } = kart.getBoundingClientRect();
+        const olay = (tur) => new DragEvent(tur, { dataTransfer, bubbles: true, cancelable: true, clientX: x + width / 2, clientY: y + height / 2 });
+        tutamak.dispatchEvent(olay('dragstart'));
+        kart.dispatchEvent(olay('dragover'));
+        kart.dispatchEvent(olay('drop'));
+      }, kaldirilacak);
+      await page.locator('[data-ers-yer^="oncelikler:madde_listesi."]').waitFor({ timeout: 5000 });
+      assert.equal(await kart(kaldirilacak).count(), 0);
+      assert.equal(await page.locator('html.ers-dragging-component').count(), 0);
     }
 
     // (10b) Özel yapıda bölüm sırası: anahattaki düğme ve Alt+↑/↓ aynı işlemi çağırır; açılış ve kapanış sabittir,
@@ -3742,10 +3778,65 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
       assert.equal(await page.locator('.ers-outline-move').count(), 0, 'Akıllı yapıda bölüm sırası değiştirilemez.');
     }
 
-    // (11) Kayıt; (12) yeniden açma (İncele sekmesine geçip geri dönme).
+    // (11) Kayıt ve inceleme. (12) Bellekteki belgeyi bırakıp sunucudan yeniden oku.
     await page.getByText('Kaydedildi', { exact: true }).first().waitFor({ timeout: 20000 });
-    const sonAkis = await bolumAkisi(page, faaliyet);
+    let sonAkis = await bolumAkisi(page, faaliyet);
+    if (haftalik) {
+      await imleciParagrafSonunaKoy(ilkParagraf);
+      await page.keyboard.type(' İzleme sürüyor.');
+      await page.keyboard.press('Control+z');
+      await page.waitForFunction((text) => document.querySelector('#ers-editor-faaliyetler > p').textContent.trim() === text, ilkMetin);
+      await page.keyboard.press('Control+y');
+      await page.waitForFunction(() => document.querySelector('#ers-editor-faaliyetler > p').textContent.endsWith('İzleme sürüyor.'));
+      await page.keyboard.press('Control+z');
+      assert.deepEqual(await bolumAkisi(page, faaliyet), sonAkis);
+    }
     await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
+    await page.locator('.ers-review-item').filter({ hasText: /Faaliyet/u }).first().click();
+    const inceleme = await page.locator('.ers-review-text').innerText();
+    const sirali = (metin) => {
+      const ilk = metin.indexOf(ilkMetin);
+      const ikinci = metin.indexOf('Yönetici notu: saha kurulumunda kalan işler');
+      for (const aranan of ['Yönetici düzeni: iş akışına göre görünüm', 'Saha kurulumu için ek ekip kararı']) {
+        const yer = metin.indexOf(aranan);
+        assert.ok(ilk >= 0 && ilk < yer && yer < ikinci, aranan + ' iki paragraf arasında olmalı.');
+      }
+    };
+    sirali(inceleme);
+    await page.getByRole('button', { name: /^3\. Düzenle/u }).click();
+    await kart(donusenKimlik).waitFor();
+    assert.deepEqual(await bolumAkisi(page, faaliyet), sonAkis);
+    if (haftalik) {
+      const eski = await vurgu.getAttribute('data-ers-bilesen');
+      await kart(eski).getByRole('button', { name: /bileşenini düzenle$/u }).click();
+      await metinAlani.fill('Saha kurulumu için ek ekip kararı cuma günü verilmelidir.');
+      await metinAlani.press('Tab');
+      await vurgu.filter({ hasText: 'cuma günü' }).waitFor();
+      await imleciParagrafSonunaKoy(ilkParagraf);
+      await ekle.click();
+      await menu.getByRole('menuitem', { name: /^Yönetici vurgusu/u }).click();
+      await metinAlani.fill('Ekip lideri teslim tarihini satın alma ile teyit edecek.');
+      await panel.getByRole('button', { name: 'Ekle', exact: true }).click();
+      const yeni = page.locator('.ers-callout').filter({ hasText: 'satın alma ile teyit' });
+      await yeni.waitFor();
+      assert.notEqual(await yeni.getAttribute('data-ers-bilesen'), eski);
+      await page.getByText('Kaydedildi', { exact: true }).first().waitFor({ timeout: 20000 });
+      sonAkis = await bolumAkisi(page, faaliyet);
+    }
+    await page.reload();
+    await sayfayiAc(page, 'rapor', 'Raporlar');
+    const okuma = page.waitForResponse((response) => response.request().method() === 'GET'
+      && new URL(response.url()).pathname.endsWith('/executive/drafts/' + sonTaslakKimligi.get(page)));
+    await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+    const { taslak } = await (await okuma).json();
+    const kayit = taslak.belge.bolumler.find((section) => section.kimlik === faaliyet);
+    if (haftalik) {
+      assert.equal(kayit.bilesenler.filter((item) => item.kaynak.tur === 'yonetici').length, 2);
+      assert.ok(taslak.belge.bolumler.find((item) => item.kimlik === 'oncelikler').bilesenler.some((item) => item.kaynak.bilesen === kaldirilacak));
+    }
+    assert.equal(kayit.bilesenler.find((item) => item.kimlik === donusenKimlik).konum, 1);
+    assert.equal(kayit.bilesenler.find((item) => item.kimlik === donusenKimlik).kaynak.bilesen, grafikKimligi);
+    assert.ok(kayit.bilesenler.some((item) => item.kaynak.tur === 'olcu' && item.kaynak.olculer.length === 2));
     await page.getByRole('button', { name: /^3\. Düzenle/u }).click();
     await kagit.locator('.ers-lc').first().waitFor();
     assert.deepEqual(await bolumAkisi(page, faaliyet), sonAkis, 'Yeniden açılan Stüdyo aynı yerleşimi göstermeli.');
@@ -3791,8 +3882,21 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     const yeniParagraf = paragraflar.findIndex((p) => metin(p).includes('Yönetici notu: saha kurulumunda kalan işler'));
     const tasinanSekil = paragraflar.findIndex((p) => metin(p).includes('Yönetici düzeni: iş akışına göre görünüm'));
     assert.ok(yeniParagraf > 0, 'Yöneticinin yazdığı paragraf Word belgesinde olmalı.');
-    assert.ok(tasinanSekil === -1 || tasinanSekil < yeniParagraf, 'Taşınan şekil Word belgesinde de iki paragrafın arasında olmalı.');
-    assert.ok(vurguSirasi < yeniParagraf, 'Yönetici vurgusu Word belgesinde Stüdyodaki yerinde olmalı.');
+    const ilkSira = paragraflar.findIndex((p) => metin(p) === ilkMetin);
+    assert.ok(ilkSira >= 0 && ilkSira < tasinanSekil && tasinanSekil < yeniParagraf, 'Taşınan şekil Word belgesinde de iki paragrafın arasında olmalı.');
+    assert.ok(ilkSira < vurguSirasi && vurguSirasi < yeniParagraf, 'Yönetici vurgusu Word belgesinde Stüdyodaki yerinde olmalı.');
     for (const iz of ['GİZLİ-', 'Bileşensiz devam et', 'data-ers', 'bileşenini düzenle', 'Geri ekle:']) assert.equal(xml.includes(iz), false, `Word belgesi iz taşımamalı: ${iz}`);
-  }, { agGecidi, studyoAyarlari });
+    if (haftalik) {
+      const cetvel = haftalik.WEEKLY_TEAM_LEDGER;
+      const olgular = [...cetvel.basarilar, ...cetvel.riskler, ...cetvel.kilometre_taslari, ...cetvel.kararlar, ...cetvel.celiskiler];
+      const icerik = paragraflar.map(metin);
+      for (const { ref } of cetvel.kritik_olgular) {
+        const olgu = olgular.find((item) => item.kod === ref);
+        assert.ok(icerik.includes(olgu.ozet), ref + ' kritik olgusu korunmalı.');
+      }
+    }
+    assert.ok(xml.includes('Seçilen Rota göstergeleri'));
+    assert.ok(xml.includes('Yönetici rapor düzenini belirlemiştir.'));
+    assert.equal(agGecidi.calls.length, 1);
+  }, { agGecidi, studyoAyarlari, kaynaklar: Boolean(haftalik) });
 }

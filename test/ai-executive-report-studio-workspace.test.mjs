@@ -1703,3 +1703,102 @@ test('sınırı aşan üç öneri tek karar kaydı olarak özetlenir', async () 
     assert.match(view.host.querySelector('.ers-claim-issues-head').textContent, /1 bileşen kaydı karar bekliyor/u);
   } finally { view.unmount(); }
 });
+
+const { useCompositionEditing, ComponentPanel, InsertMenu } = await import('../src/features/ai/reports/executive/StudioComposition.jsx');
+
+test('Bölümler arası taşıma ve geri ekleme, belge iznini ve kullanılan kimlikleri tek işlemde korur', () => {
+  const tur = 'madde_listesi';
+  const kimlik = 'faaliyetler:madde_listesi.1';
+  const bilesen = { kimlik, tur, sahip: 'model', icerik: 'bilesen', kaynaklar: ['B1'],
+    veri: { ogeler: [{ metin: 'Teslimat', kanitlar: ['B1'] }] } };
+  const sectionIds = ['faaliyetler', 'riskler'];
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: sectionIds.map((id) => ({ kimlik: id,
+    bloklar: ['Bir', 'İki'].map((metin) => ({ tur: 'madde', parcalar: [{ metin }] })) })) };
+  const draft = { kimlik: 'taslak', kompozisyon: { bolumler: [] }, kanitlar: [{ tur: 'kaynak', kimlik: 'B1', kaynak: 'Y1' }],
+    duzen: { taslakBilesenleri: [{ bolum: 'faaliyetler', bilesen }], kimlikler: [kimlik, 'riskler:vurgu_kutusu.99'],
+      izinler: sectionIds.map((bolum) => ({ bolum, izinli: [{ tur, en_cok: 4 }, { tur: 'vurgu_kutusu', en_cok: 2 }] })) },
+    yapi: { bolumler: [{ kimlik: 'faaliyetler', kaynaklar: ['Y1'] }, { kimlik: 'riskler', kaynaklar: [] }] } };
+  const docRef = { current: doc };
+  const changes = [];
+  const notices = [];
+  const props = { draft, doc, docRef, readOnly: false, announce: (text) => notices.push(text),
+    emitDocument(next) { changes.push(next); docRef.current = next; } };
+  const view = mountComponent(useCompositionEditing, props);
+  const spec = { tur, kaynak: { tur: 'taslak', bilesen: kimlik } };
+  assert.equal(view.output.moveToSection(kimlik, 'riskler'), null);
+  assert.match(notices.at(-1), /dayanak/u);
+  assert.equal(view.output.insert('riskler', { tur: 'vurgu_kutusu', kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'Not' } }, 0), null);
+  assert.match(notices.at(-1), /kimliği kalmadı/u);
+  assert.equal(changes.length, 0);
+  assert.equal(docRef.current, doc);
+  view.output.remove(kimlik);
+  assert.equal(view.output.insert('riskler', spec, 1), null);
+  assert.equal(changes.length, 1);
+  assert.equal(view.output.insert('faaliyetler', spec, 1), kimlik);
+  assert.equal(view.output.layoutOf(docRef.current.bolumler[0])[0].konum, 2);
+  const yapi = { bolumler: sectionIds.map((id) => ({ kimlik: id, kaynaklar: ['Y1'] })) };
+  view.render({ ...props, doc: docRef.current, draft: { ...draft, yapi } });
+  const moved = view.output.moveToSection(kimlik, 'riskler', 1);
+  assert.equal(moved, 'riskler:madde_listesi.1');
+  assert.equal(changes.length, 3);
+  assert.deepEqual(docRef.current.bolumler[0].bilesenler, []);
+  assert.equal(docRef.current.bolumler[1].bilesenler[0].konum, 2);
+  assert.equal(view.output.moveToSection(moved, 'faaliyetler'), 'faaliyetler:madde_listesi.2');
+  assert.equal(changes.length, 4);
+  view.unmount();
+});
+
+test('Ekleme reddedildiğinde ve sürüm çakışmasında not korunur, menü odağı kayıtla sıfırlanmaz', () => {
+  let attempts = 0;
+  const editing = { readOnly: false, capacityProblem: () => null, removedDrafts: [], insert() { attempts += 1; return null; } };
+  const props = { editing, sections: [], adding: { sectionId: 'riskler', konum: 0, tur: 'vurgu_kutusu' },
+    onAddingDone: () => assert.fail('Başarısız işlem formu kapatmamalı') };
+  const panel = mountDom(ComponentPanel, props);
+  try {
+    const field = panel.host.querySelector('textarea');
+    act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(field, 'Öncelikli karar');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    click(button('Ekle', panel.host));
+    assert.equal(attempts, 1);
+    panel.render({ ...props, editing: { ...editing, readOnly: true } });
+    assert.equal(field.value, 'Öncelikli karar');
+    assert.ok(field.disabled && button('Ekle', panel.host).disabled);
+  } finally { panel.unmount(); }
+  const menu = mountDom(InsertMenu, { editing, onClose() {} });
+  try {
+    const second = menu.host.querySelectorAll('button')[1];
+    second.focus();
+    menu.render({ editing, onClose() {} });
+    assert.equal(document.activeElement, second);
+  } finally { menu.unmount(); }
+});
+
+test('On iki bileşenli bölümde yeni ekleme reddedilir, tablo aynı yerde grafiğe dönüşür', async () => {
+  const { reportMeasureCatalog } = await import('../src/domain/ai/report/reportCompositionEditing.js');
+  const bolum = 'faaliyetler';
+  const taslakBilesenleri = ['madde_listesi', 'numarali_liste'].flatMap((tur) =>
+    Array.from({ length: 4 }, (_, i) => ({ bolum, bilesen: { kimlik: bolum + ':' + tur + '.' + (i + 1), tur,
+      sahip: 'model', veri: { ogeler: [{ metin: 'Görev', kanitlar: ['E1'] }] } } })));
+  const olcuKatalogu = reportMeasureCatalog({ kanitlar: [1, 2].map((i) => ({
+    id: 'E' + i, tur: 'olcu', olcu: 'tamamlanan', kapsam: ['P' + i], tamlik: 'complete', deger: i,
+    donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }
+  })) });
+  const bilesenler = taslakBilesenleri.map(({ bilesen }) => ({ kimlik: bilesen.kimlik, konum: 0, kaynak: { tur: 'taslak', bilesen: bilesen.kimlik } }));
+  for (const i of [1, 2]) {
+    bilesenler.push({ kimlik: bolum + ':vurgu_kutusu.' + i, konum: 0, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'Not ' + i } });
+    bilesenler.push({ kimlik: bolum + ':tablo.' + i, konum: 1, kaynak: { tur: 'olcu', olculer: ['E' + i] } });
+  }
+  bilesenler.sort((a, b) => a.konum - b.konum);
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [{ kimlik: bolum, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Hafta' }] }], bilesenler }] };
+  const izinler = [{ bolum, izinli: [{ tur: 'grafik', en_cok: 2 }] }];
+  const draft = { kimlik: 'rapor', duzen: { taslakBilesenleri, olcuKatalogu, izinler }, kompozisyon: { bolumler: [] } };
+  let result;
+  const view = mountComponent(useCompositionEditing, { draft, doc, docRef: { current: doc }, emitDocument(next) { result = next; } });
+  assert.match(view.output.capacityProblem(bolum, 'grafik'), /12/u);
+  assert.equal(view.output.convert('faaliyetler:tablo.1', 'grafik', 'cubuk'), 'faaliyetler:grafik.1');
+  assert.equal(result.bolumler[0].bilesenler.length, 12);
+  assert.deepEqual(result.bolumler[0].bilesenler[10].kaynak, bilesenler[10].kaynak);
+  view.unmount();
+});

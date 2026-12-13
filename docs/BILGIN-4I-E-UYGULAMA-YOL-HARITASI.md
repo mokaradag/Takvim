@@ -734,7 +734,8 @@ verir, belge üreticisi sunar.**
 - **Kimlik.** Kimlik `<bolum>:<tur>.<n>` biçimindedir. Görünür metne, normalleştirilmiş dizgeye ya da dizi sırasına
   dayanmaz. Taslakta kullanılmış her kimlik türetim anahtarıyla (tür ve kaynak) saklanır. Aynı kimlik ancak aynı
   türetimle geri gelebilir (`STUDIO_EDIT_LAYOUT_ID`); silinen kimlik başka bileşene verilmez. Tür dönüşümü ve
-  bölümler arası taşıma yeni kimlik alır. Özgün türe geri dönüş özgün kimliği yeniden kullanır.
+  bölümler arası taşıma yeni kimlik alır. Geri taşıma ve ters dönüşüm de yeni
+  kimlik alır. Kaldırılan özgün bileşeni kendi bölümüne geri eklemek veya bir revizyonu geri yüklemek kimliği korur.
 - **İşlemler.** Seçme; ekleme (yönetici vurgusu, ölçülerden kart, tablo ve grafik, kaldırılan taslak bileşenini geri
   ekleme); kaldırma; paragrafların önüne, arasına ve sonuna sürükle-bırak; kart düğmeleri, Alt+↑/↓ ve panel ile adım
   adım taşıma; bölümler arası taşıma; tablo↔grafik, kart→tablo/grafik ve çizim türü dönüşümü; tablo ve şekil başlığı.

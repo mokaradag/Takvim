@@ -1,10 +1,10 @@
 import { baseKeymap, chainCommands, setBlockType, toggleMark } from 'prosemirror-commands';
-import { closeHistory, history, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
+import { closeHistory, history, isHistoryTransaction, redo, undo, undoDepth, redoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Schema, Slice } from 'prosemirror-model';
 import { splitListItem } from 'prosemirror-schema-list';
 import { AllSelection, EditorState, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
-import { canJoin } from 'prosemirror-transform';
+import { canJoin, Step, StepResult } from 'prosemirror-transform';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { claimFlagLayout, claimFlagsByBlock, claimTextIndex, findTextRanges, foldText } from './studioTextSearch.js';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
@@ -103,7 +103,7 @@ function runsOf(node, { allowMarks }) {
 }
 
 /** ProseMirror belgesini kanonik bloklara çevirir (sunucuya giden tek biçim). */
-export function blocksFromDoc(doc, onBlock) {
+export function blocksFromDoc(doc, onBlock, onKeep) {
   const blocks = [];
   const append = (node, tur, offset) => {
     const block = { tur, parcalar: runsOf(node, { allowMarks: tur !== 'alt_baslik' }) };
@@ -119,7 +119,7 @@ export function blocksFromDoc(doc, onBlock) {
       });
     }
   });
-  return compactRichTextBlocks(blocks);
+  return compactRichTextBlocks(blocks, onKeep);
 }
 
 function inlineNodes(runs, { allowMarks = true } = {}) {
@@ -714,14 +714,23 @@ export const COMPONENT_DRAG_TYPE = 'application/x-mergen-rapor-bileseni';
 export const COMPONENT_SLOTS_TO_END = 'ersBilesenleriSonaTasi';
 const slotKey = new PluginKey('ersBilesenYerleri');
 
-/** Üst düzey sınırlar ve her sınırdan önceki kanonik blok sayısı (liste tek düğümdür; liste içine sınır düşmez). */
+// Belge düğümleri değişmez. Ayırıcı paragrafın sayılıp sayılmadığı ancak bütün liste akışından anlaşılır.
+const boundariesByDoc = new WeakMap();
+
 export function editorBoundaries(doc) {
+  const cached = boundariesByDoc.get(doc);
+  if (cached) return cached;
+  const offsets = new Map();
+  const kept = [];
+  blocksFromDoc(doc, (_, block, offset) => offsets.set(block, offset), (block) => kept.push(offsets.get(block)));
   const out = [{ pos: 0, count: 0 }];
-  let pos = 0;
-  for (let index = 0; index < doc.childCount; index += 1) {
-    pos += doc.child(index).nodeSize;
-    out.push({ pos, count: blocksFromDoc(doc.cut(0, pos)).length });
-  }
+  let count = 0;
+  doc.forEach((node, offset) => {
+    const pos = offset + node.nodeSize;
+    while (count < kept.length && kept[count] < pos) count += 1;
+    out.push({ pos, count });
+  });
+  boundariesByDoc.set(doc, out);
   return out;
 }
 
@@ -732,7 +741,8 @@ export function editorPositionForCount(doc, count) {
 }
 
 function countAtBoundary(doc, pos) {
-  return editorBoundaries(doc).find((item) => item.pos === pos)?.count ?? blocksFromDoc(doc).length;
+  const boundaries = editorBoundaries(doc);
+  return boundaries.find((item) => item.pos === pos)?.count ?? boundaries.at(-1).count;
 }
 
 /** Eşlenen konum bir düğümün içine düşerse, bulunduğu üst düzey düğümün sonuna taşınır. */
@@ -747,6 +757,54 @@ function topLevelBoundary(doc, pos, nearest = false) {
 
 function anchorsFor(doc, layout) {
   return (layout ?? []).map((entry) => ({ kimlik: entry.kimlik, pos: editorPositionForCount(doc, entry.konum) }));
+}
+
+// Yalnızca ters eşlemede kaybolan sınırları aynı ProseMirror geçmiş olayına ekle.
+// Bu adım metni değiştirmez. Geri alırken ters metin adımlarının sonundaki konumu kullanır.
+class SlotStep extends Step {
+  constructor(before, after, skip) {
+    super();
+    this.before = before;
+    this.after = after;
+    this.skip = skip;
+  }
+  apply(doc) { return StepResult.ok(doc); }
+  invert() { return new SlotStep(this.after, this.before, -this.skip); }
+  map() { return this; }
+}
+
+function rememberSlots(tr, state) {
+  const anchors = slotKey.getState(state)?.anchors;
+  if (!anchors?.length || isHistoryTransaction(tr) || tr.getMeta('addToHistory') === false) return;
+  const inverse = tr.mapping.invert();
+  const before = new Map();
+  const after = new Map();
+  for (const { kimlik, pos } of anchors) {
+    const end = tr.getMeta(COMPONENT_SLOTS_TO_END);
+    const next = end ? tr.doc.content.size : topLevelBoundary(tr.doc, tr.mapping.map(pos, -1));
+    if (end || topLevelBoundary(state.doc, inverse.map(next, -1)) !== pos) {
+      before.set(kimlik, pos);
+      after.set(kimlik, next);
+    }
+  }
+  if (before.size) tr.step(new SlotStep(before, after, -tr.steps.length));
+}
+
+function mappedSlots(tr, anchors) {
+  const changes = tr.steps.flatMap((step, i) => step instanceof SlotStep ? [{
+    step, start: i + Math.min(0, step.skip), end: i + 1 + Math.max(0, step.skip)
+  }] : []);
+  return anchors.map(({ kimlik, pos }) => {
+    let from = 0;
+    // Sonradan elle taşınmış bileşene eski sınırı dayatma.
+    for (const { step, start, end } of changes) {
+      if (step.before.has(kimlik) && tr.mapping.slice(from, start).map(pos, -1) === step.before.get(kimlik)) {
+        pos = step.after.get(kimlik);
+        from = end;
+      }
+    }
+    return { kimlik, pos: topLevelBoundary(tr.doc, tr.mapping.slice(from).map(pos, -1)) };
+  });
 }
 
 function dropIndicator() {
@@ -791,7 +849,7 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
         let anchors = value.anchors;
         if (meta?.layout) anchors = anchorsFor(state.doc, meta.layout);
         else if (tr.getMeta(COMPONENT_SLOTS_TO_END)) anchors = anchors.map((anchor) => ({ kimlik: anchor.kimlik, pos: state.doc.content.size }));
-        else if (tr.docChanged) anchors = anchors.map((anchor) => ({ kimlik: anchor.kimlik, pos: topLevelBoundary(state.doc, tr.mapping.map(anchor.pos, -1)) }));
+        else if (tr.docChanged) anchors = mappedSlots(tr, anchors);
         return { anchors, drop: meta && Object.hasOwn(meta, 'drop') ? meta.drop : (tr.docChanged ? null : value.drop) };
       }
     },
@@ -799,7 +857,8 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
       decorations(state) {
         const { anchors, drop } = slotKey.getState(state);
         const decorations = anchors.map((anchor, index) => Decoration.widget(anchor.pos, () => host(anchor.kimlik), {
-          key: `bilesen:${anchor.kimlik}`, side: index - 1000, ignoreSelection: true, stopEvent: () => true
+          key: `bilesen:${anchor.kimlik}`, side: index - 1000, ignoreSelection: true,
+          stopEvent: (event) => !(['dragover', 'dragleave', 'drop'].includes(event.type) && accepts(event))
         }));
         if (drop !== null) decorations.push(Decoration.widget(drop, dropIndicator, { key: `birak:${drop}`, side: 1000, ignoreSelection: true }));
         return DecorationSet.create(state.doc, decorations);
@@ -820,6 +879,7 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
         drop(view, event) {
           if (!accepts(event)) return false;
           event.preventDefault();
+          document.documentElement.classList.remove('ers-dragging-component');
           const pos = dropAt(view, event);
           setDrop(view, null);
           if (view.editable) onDrop?.(event.dataTransfer.getData(COMPONENT_DRAG_TYPE), countAtBoundary(view.state.doc, pos));
@@ -942,7 +1002,7 @@ export function createSectionEditor(mount, {
       const fromServer = tr.getMeta('studioServerDocument') === true;
       if (tr.docChanged && !fromServer) {
         if (!editable()) return;
-        if (!withinLiveBlockLimit(tr.doc) || !canChange(tr.doc)) {
+        if (!withinLiveBlockLimit(tr.doc)) {
           onChangeLimit?.();
           return;
         }
@@ -955,7 +1015,12 @@ export function createSectionEditor(mount, {
         if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1, literal }));
         if (flags?.length) next = next.apply(next.tr.setMeta(flagKey, flags));
       } else {
+        if (tr.docChanged && componentSlots) rememberSlots(tr, view.state);
         next = view.state.apply(tr);
+        if (tr.docChanged && !canChange(next.doc, componentSlotPlacements({ state: next }))) {
+          onChangeLimit?.();
+          return;
+        }
       }
       view.updateState(next);
       if (tr.docChanged && !fromServer) onDocChange?.(view);

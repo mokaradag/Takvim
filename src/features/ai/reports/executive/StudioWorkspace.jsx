@@ -227,12 +227,17 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   }, []);
   useEffect(() => () => { if (toolbarFrame.current) cancelAnimationFrame(toolbarFrame.current); }, []);
 
+  const emitDocument = useCallback((next) => {
+    docRef.current = next;
+    setEditorNotice('');
+    onDocChange(next);
+  }, [onDocChange]);
+
   const emitSection = useCallback((sectionId, patch) => {
     const current = docRef.current;
     const next = { ...current, bolumler: current.bolumler.map((section) => (section.kimlik === sectionId ? { ...section, ...patch } : section)) };
-    docRef.current = next;
-    onDocChange(next);
-  }, [onDocChange]);
+    emitDocument(next);
+  }, [emitDocument]);
 
   // 4I-E4A: özel yapıda açılış ile kapanış arasındaki bölümler anahattan yeniden sıralanır (düğmeler ve Alt+↑/↓ aynı
   // işlemi çağırır). Sunucu sırayı kayıtta yeniden doğrular; Word aynı sırayla yazılır.
@@ -250,11 +255,11 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     const bolumler = [...current.bolumler];
     [bolumler[index], bolumler[target]] = [bolumler[target], bolumler[index]];
     const next = { ...current, bolumler };
-    docRef.current = next;
-    onDocChange(next);
-    announce(`${sectionMeta.get(sectionId)?.baslik ?? 'Bölüm'} ${delta < 0 ? 'yukarı' : 'aşağı'} taşındı; raporda ${target + 1}. sırada.`);
+    emitDocument(next);
+    const number = numbersFor(bolumler, sectionMeta).get(sectionId);
+    announce(`${sectionMeta.get(sectionId)?.baslik ?? 'Bölüm'} ${delta < 0 ? 'yukarı' : 'aşağı'} taşındı. ${number ? `Rapor numarası ${number}.` : 'Boş bölüm rapora dahil değil.'}`);
     return true;
-  }, [announce, onDocChange, sectionMeta, sectionMoveTarget]);
+  }, [announce, emitDocument, sectionMeta, sectionMoveTarget]);
   const outlineFocus = useRef(null);
   useLayoutEffect(() => {
     if (!outlineFocus.current) return;
@@ -267,11 +272,12 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
 
   // 4I-E4A: bileşen düzeni; tablo ve şekil numaraları düzen önizlemesinden (Word ile aynı kural) gelir.
   const openComponentPanel = useCallback(() => {
+    setFocusMode(false);
     setPanelTab('bilesen');
     setAdding(null);
     setPanelOpen(true);
   }, []);
-  const editing = useCompositionEditing({ draft, doc, docRef, emitSection, readOnly, announce, onEdit: openComponentPanel });
+  const editing = useCompositionEditing({ draft, doc, docRef, emitDocument, readOnly, announce, onNotice: setEditorNotice, onEdit: openComponentPanel });
   const captions = editing.captions;
   const panelTabs = editing.enabled ? [['kanit', 'Kanıt'], ['bilesen', 'Bileşen'], ['gecmis', 'Geçmiş']] : [['kanit', 'Kanıt'], ['gecmis', 'Geçmiş']];
   const [inserting, setInserting] = useState(null);
@@ -290,6 +296,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     if (!target) return;
     if (choice.kaynak) { editing.insert(target.sectionId, choice, target.konum); return; }
     setAdding({ ...target, tur: choice.tur });
+    setFocusMode(false);
     setPanelTab('bilesen');
     setPanelOpen(true);
   };
@@ -373,7 +380,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     const onKey = (event) => {
       if (!visible || modalPanel || refine) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase('tr-TR') === 'f' && event.target.closest?.('.ers-workspace')) {
-        if (event.target.closest('[data-ers-bilesen]')) return;
+        if (event.target.closest('[data-ers-bilesen], [data-ers-yer]')) return;
         event.preventDefault();
         openFind();
       }
@@ -421,11 +428,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       throw error;
     }
   };
-  const validCandidate = (sectionId, editorDoc, allowEmptyRequired) => {
+  const validCandidate = (sectionId, editorDoc, allowEmptyRequired, placements = []) => {
     const blocks = blocksFromDoc(editorDoc);
-    const current = docRef.current.bolumler.find((item) => item.kimlik === sectionId);
-    // Yerleşim, kayıtta olduğu gibi yeni anlatıya taşınmış hâliyle sınanır (konum liste içine düşmez, sınırı aşmaz).
-    const layout = Array.isArray(current?.bilesenler) ? { bilesenler: current.bilesenler.map((entry) => ({ ...entry, konum: normalizeLayoutPosition(blocks, entry.konum) })) } : {};
+    const layout = layoutPatch(sectionId, blocks, placements);
     return validSectionChange(sectionId, { bloklar: blocks, ...layout }, allowEmptyRequired);
   };
   const replaceHighlight = (sectionId, matches) => {
@@ -641,8 +646,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     scrollStudioSection(sectionId, reducedMotion);
   };
 
-  const sectionNumbers = new Map(doc.bolumler.filter((section) => section.bloklar.length || sectionMeta.get(section.kimlik)?.zorunlu)
-    .map((section, index) => [section.kimlik, sectionNumber(index)]));
+  const sectionNumbers = numbersFor(doc.bolumler, sectionMeta);
   const activeTitle = sectionMeta.get(active)?.baslik ?? '';
   const editedCount = draft.bolumler.filter(({ kimlik }) => isEdited(kimlik)).length;
   const savedApproval = draft.durum === 'onaylandi' && documentSaved;
@@ -851,8 +855,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           const meta = sectionMeta.get(section.kimlik);
           const after = PROTECTED_BLOCK_AFTER[section.kimlik];
           return <section key={section.kimlik} id={`ers-sec-${section.kimlik}`} className={`ers-doc-section${active === section.kimlik ? ' is-active' : ''}`}
-            onFocusCapture={(event) => { if (event.target.closest('[data-ers-bilesen]')) selectSection(section.kimlik, 'bilesen'); }}
-            onPointerDownCapture={(event) => { if (event.target.closest('[data-ers-bilesen]')) selectSection(section.kimlik, 'bilesen'); }}
+            onFocusCapture={(event) => { if (event.target.closest('[data-ers-bilesen], [data-ers-yer]')) selectSection(section.kimlik, 'bilesen'); }}
+            onPointerDownCapture={(event) => { if (event.target.closest('[data-ers-bilesen], [data-ers-yer]')) selectSection(section.kimlik, 'bilesen'); }}
             aria-labelledby={`ers-h-${section.kimlik}`}>
             <div className="ers-doc-heading-row">
               <h4 className="ers-doc-heading" id={`ers-h-${section.kimlik}`} tabIndex={-1}><span className="ers-doc-num">{sectionNumbers.get(section.kimlik) ?? '—'}</span>{meta?.baslik}</h4>
@@ -873,8 +877,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
                 else views.current.delete(section.kimlik);
               }}
               onExternalChange={updateSearchViews}
-              canChange={(next) => validCandidate(section.kimlik, next, true)}
-              onChangeLimit={() => setEditorNotice('Metin sınırı aşıldığından değişiklik uygulanmadı.')}
+              canChange={(next, placements) => validCandidate(section.kimlik, next, true, placements)}
+              onChangeLimit={() => setEditorNotice('Metin sınırını veya bileşenlerin yerleşimini ihlal eden değişiklik uygulanmadı.')}
               canPaste={(next) => validCandidate(section.kimlik, next)}
               onPasteLimit={() => setEditorNotice('İçerik boyut sınırını aştığı için eklenmedi.')}
               onActivate={() => selectSection(section.kimlik)}
@@ -892,13 +896,13 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
                 if (validSectionChange(section.kimlik, patch, true)) {
                   emitSection(section.kimlik, patch);
                   setEditorNotice('');
-                } else setEditorNotice('Metin sınırı aşıldığından değişiklik uygulanmadı.');
+                } else setEditorNotice('Metin sınırını veya bileşenlerin yerleşimini ihlal eden değişiklik uygulanmadı.');
               }} />}
             {after === 'sekil1' && <OpenTaskChart chart={draft.sunum.sekil1} number={captionNumberFor(draft.kompozisyon, captions, 'sekil_1', 1)} />}
             {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} number={captionNumberFor(draft.kompozisyon, captions, 'tablo_1', 1)} />}
           </section>;
         })}
-        <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false, 0, Boolean(draft.yapilandirma?.sunum.bilesenler)))} />
+        <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false, 0, Boolean(draft.yapilandirma?.sunum.bilesenler), draft.duzen?.duzenlendi))} />
         <AppendixTable appendix={draft.sunum.ekler} number={captionNumberFor(draft.kompozisyon, captions, 'ek_a', draft.sunum.ekler?.sira)} />
         <p className="ers-paper-foot">Tarayıcı önizlemesidir; Word sayfalamasını birebir göstermez. Son belge onaydan sonra kurumsal şablonla üretilir.</p>
       </article>
@@ -959,6 +963,11 @@ function BulletGlyph() {
     <path d="M6 4h8M6 8h8M6 12h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
 
+function numbersFor(sections, meta) {
+  return new Map(sections.filter((section) => section.bloklar.length || meta.get(section.kimlik)?.zorunlu)
+    .map((section, index) => [section.kimlik, sectionNumber(index)]));
+}
+
 function NumberGlyph() {
   return <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><text x="0.5" y="5.5" fontSize="5" fill="currentColor" fontWeight="700">1</text><text x="0.5" y="9.5" fontSize="5" fill="currentColor" fontWeight="700">2</text>
     <text x="0.5" y="13.5" fontSize="5" fill="currentColor" fontWeight="700">3</text><path d="M6 4h8M6 8h8M6 12h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
@@ -1007,7 +1016,7 @@ function SectionEditor({ section, documentEpoch, label, editable, flags = NO_ISS
       } : null,
       onSelection: (current) => callbacks.current.onSelection(current),
       onFocus: (current) => callbacks.current.onActivate(current),
-      canChange: (current) => callbacks.current.canChange(current),
+      canChange: (current, placements) => callbacks.current.canChange(current, placements),
       onChangeLimit: () => callbacks.current.onChangeLimit(),
       canPaste: (current) => callbacks.current.canPaste(current),
       onPasteLimit: () => callbacks.current.onPasteLimit()

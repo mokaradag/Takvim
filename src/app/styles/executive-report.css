@@ -1361,3 +1361,7 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
   .ers-outline-move button:disabled { color: GrayText; border-color: GrayText; }
 }
 @media print { .ers-outline-move { display: none; } }
+
+@media (forced-colors: active) {
+  .ers-root .ers-insert-menu button:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+}

@@ -83,10 +83,38 @@ export function proposalsFor(sectionId, evidence, { faulty = true } = {}) {
   return null;
 }
 
+// Haftalık kabulde cetveldeki olguları yalnızca sentetik yazar yanıtına yerleştirir. İstem değişmez.
+function haftalikAnlati(draft, messages, evidence, ledger) {
+  const chunks = messages.filter(({ content }) => content.startsWith('EK KAYNAK İLETİSİ'))
+    .flatMap(({ content }) => JSON.parse(content.slice(content.indexOf('\n') + 1)).parcalar);
+  const source = (id) => chunks.find((chunk) => chunk.kaynak === id).kimlik;
+  const tasks = new Map(evidence.kanitlar.filter((item) => item.tur === 'gorev').map((item) => [item.baslik, item.id]));
+  const refs = new Map(ledger.gorevler.map((task) => [task.kod, tasks.get(task.baslik)]));
+  const section = (id) => draft.bolumler.find((item) => item.kimlik === id);
+  const paragraph = (metin, ...kanitlar) => ({ metin, kanitlar });
+  const facts = (items) => items.map(({ ozet, gorevler }) => paragraph(ozet, ...gorevler.map((code) => refs.get(code))));
+  const opening = section('yonetici_degerlendirmesi').paragraflar[0];
+  opening.metin = 'Dört iş akışında dönemin çalışmaları 15 görevin tamamlanmasıyla sonuçlandı. Açık 31 işin yedisi gecikmiş durumda. Öncelik, saha tedariki ve lisans yenilemesi için karar alınmasıdır.';
+  opening.kanitlar = [...new Set([...opening.kanitlar, snapshot(evidence, 'acik'), snapshot(evidence, 'geciken')])];
+  section('one_cikan_gelismeler').paragraflar = facts(ledger.basarilar);
+  section('faaliyetler').paragraflar = [paragraph('Saha, veri göçü ve güvenlik ekipleri dörder, destek ekibi üç işi tamamladı. Ekip, saha kabulünü takiben ikinci bölgenin hazırlıklarına geçti.',
+    ...projectCompletions(evidence).map((item) => item.id))];
+  section('riskler').paragraflar = facts(ledger.riskler);
+  section('oncelikler').paragraflar = [...facts(ledger.kilometre_taslari.slice(1)),
+    paragraph(ledger.kararlar[0].ozet, source('Y1')), paragraph(ledger.kararlar[1].ozet, source('Y0'))];
+  section('genel_sonuc').paragraflar = [paragraph(ledger.celiskiler[0].ozet, source('Y1'), source('Y0'), refs.get('G23')),
+    paragraph('Geçiş tarihi kesinleşene kadar ekip doğrulama testini ve donanım teslimini günlük izlemeli. Yönetim bütçe kararını saha planı güncellenmeden iletmeli.', refs.get('G19'), refs.get('G07'))];
+}
+
 export function componentGateway(options = {}) {
   return studioGateway((request) => {
     const draft = JSON.parse(writerResponseFor(request.messages));
     const evidence = evidenceOf(request.messages);
+    if (options.haftalik) haftalikAnlati(draft, request.messages, evidence, options.haftalik.WEEKLY_TEAM_LEDGER);
+    if (options.ikiParagraf) {
+      const section = draft.bolumler.find((item) => item.kimlik === 'faaliyetler');
+      section.paragraflar.push({ metin: 'Ekibin sonraki adımı saha kabulüdür.', kanitlar: section.paragraflar[0].kanitlar });
+    }
     for (const section of draft.bolumler) {
       const proposals = proposalsFor(section.kimlik, evidence, options);
       if (proposals) section.bilesenler = proposals;

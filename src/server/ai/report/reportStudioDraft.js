@@ -47,7 +47,8 @@ export function validateStudioDocument(document, originalDraft, movableSectionId
     return validateRichTextDocument(document, {
       sectionIds: originalDraft.bolumler.map((section) => section.kimlik),
       // 4I-E4A: özel yapıda açılış ile kapanış arasındaki bölümler yer değiştirebilir (sabit bölümler yerinde kalır).
-      movableSectionIds
+      movableSectionIds,
+      originals: new Map(originalDraft.bolumler.map((section) => [section.kimlik, section.bilesenler]))
     });
   } catch (error) {
     if (error instanceof RichTextError) throw new StudioEditError(error.code, error.path);
