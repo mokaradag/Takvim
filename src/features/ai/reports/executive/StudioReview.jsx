@@ -65,7 +65,9 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
 
   const section = reviewable.find((item) => item.kimlik === selected) ?? reviewable[0];
   const components = section ? sectionFreeComponents(draft.kompozisyon, section.kimlik) : [];
-  const renderComponents = (position) => <ReportComponents key={`yer-${position}`} layout={section.bilesenler}
+  const savedSection = draft.belge?.bolumler.find((item) => item.kimlik === section?.kimlik);
+  const separate = components.length > 0 && pendingSections.has(section?.kimlik);
+  const renderComponents = (position) => separate ? null : <ReportComponents key={`yer-${position}`} layout={section.bilesenler}
     components={components.filter((block) => (block.konum ?? section.bloklar.length) === position)}
     captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />;
   const meta = section ? metaById.get(section.kimlik) : null;
@@ -176,7 +178,12 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
         <div className="ers-review-text" ref={reviewTextRef}>
           {!comparing && <RichBlocks blocks={section.bloklar} atBoundary={renderComponents} flags={claimIssueFlags(sectionIssues(section.kimlik))} />}
           {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
-          {blocksChanged && <details open={before === after || undefined}>
+          {separate && <section>
+            <strong>Son kayıttaki bileşenler (kaydedilmemiş metinden ayrı)</strong>
+            <ReportComponents components={components} layout={savedSection?.bilesenler} captions={captions}
+              partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />
+          </section>}
+          {blocksChanged && <details open={before === after || components.length > 0 || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>
             <div className="ers-diff">
               <section><strong>Model taslağı</strong><RichBlocks blocks={original.bloklar} /></section>

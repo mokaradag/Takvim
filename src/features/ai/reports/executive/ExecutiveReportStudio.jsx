@@ -142,7 +142,7 @@ function mergeStatus(draft, status) {
     kompozisyon: status.kompozisyon ?? draft.kompozisyon,
     ...(issues ? { sorunluIddialar: issues } : {}),
     ...(status.kalanMs == null ? {} : { kalanMs: status.kalanMs, kalanOlcumAni: performance.now() }),
-    bolumler: draft.bolumler.map((section) => ({ ...section, ...(byId.get(section.kimlik) ?? {}) })),
+    bolumler: status.bolumler.map((section) => ({ ...draft.bolumler.find((item) => item.kimlik === section.kimlik), ...section })),
     // Düzenlenen bölümün yazar beyanları düzenlenen metne taşınmaz (sunucu görünümüyle aynı kural).
     iddialar: draft.ozgunIddialar.filter((claim) => !byId.get(claim.bolum)?.duzenlendi),
     model: status.cagrilar && status.cagrilar.kalanDuzeltme < draft.model.kalanDuzeltme
@@ -1088,7 +1088,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       return;
     }
     if (draftRef.current) {
-      const touched = docRef.current !== savedDocRef.current || draftRef.current.duzen?.duzenlendi || draftRef.current.bolumler.some((section) => section.duzenlendi) || draftRef.current.durum === 'onaylandi';
+      const touched = docRef.current !== savedDocRef.current || draftRef.current.duzen?.duzenlendi
+        || draftRef.current.bolumler.some((section, index) => section.duzenlendi || section.kimlik !== draftRef.current.ozgun.bolumler[index]?.kimlik) || draftRef.current.durum === 'onaylandi';
       if (touched && !window.confirm('Yeni rapor önceki taslağın düzenlemelerini ve onayını devralmaz. Devam edilsin mi?')) return;
       if (!invalidRef.current && docRef.current !== savedDocRef.current
         && saveStateRef.current.conflictVersion === null && saveStateRef.current.error?.code !== 'STUDIO_EDIT_INVALID') {

@@ -28,7 +28,7 @@ import {
   REPORT_REQUEST_ERROR_CODES,
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
-import { richTextBlockText, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
+import { richTextBlockText, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
 import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import { REPORT_CANONICAL_NARRATIVE_SECTIONS, reportHeadingKey } from '../../../domain/ai/report/reportStructure.js';
 import {
@@ -1649,7 +1649,9 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     } catch (error) {
       if (error instanceof StudioEditError) {
         throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
-          message: 'Öneri raporun düzenleme sınırlarına uymuyor. Daha kısa bir öneri isteyin.',
+          message: error.code === 'RICH_TEXT_LAYOUT'
+            ? 'Öneride alt başlıklardan sonra yeterli anlatı yok. Önce başlıkların yerleşimini düzenleyin.'
+            : 'Öneri raporun düzenleme sınırlarına uymuyor. Daha kısa bir öneri isteyin.',
           details: { reason: 'REPORT_REFINEMENT_INVALID', refinementReason: 'belge_siniri' }
         });
       }
@@ -1667,7 +1669,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
       kapsam: body.kapsam,
       eylem: body.eylem,
       taslakSurumu: body.surum,
-      bolumAnahtari: richTextSectionKey(section),
+      bolumAnahtari: richTextNarrativeKey(section),
       ...(selection ? { secim: selection } : {}),
       oneri: proposal,
       model: {

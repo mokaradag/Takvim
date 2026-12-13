@@ -875,3 +875,51 @@ test('silme ve bölüm önerisi geri alındığında ayrı bileşen konumları d
     assert.deepEqual(positions(), [0, 2]);
   }, { componentSlots: slots });
 });
+
+test('biçim temizleme, dönüşüm ve geri alma aynı anlatı sınırlarını korur', async () => {
+  const blocks = ['A', 'B', 'C'].map((metin, i) => ({ tur: i ? 'paragraf' : 'alt_baslik', parcalar: [{ metin }] }));
+  const initial = () => [{ kimlik: 'a', konum: 1 }, { kimlik: 'b', konum: 2 }];
+  await withSectionEditor(blocks, (view) => {
+    const positions = () => componentSlotPlacements(view).map(({ konum }) => konum);
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+    clearFormattingCommand(view.state, view.dispatch);
+    assert.deepEqual(positions(), [1, 2]);
+    view.dispatch(view.state.tr.delete(2, 7));
+    assert.deepEqual(positions(), [1, 1]);
+    setComponentSlots(view, [{ kimlik: 'c', konum: 1 }, initial()[0]], { from: 'b', to: 'c' });
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(positions(), [2, 1]);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.deepEqual(positions(), [1, 1]);
+  }, { componentSlots: { initial, host: () => document.createElement('div') } });
+});
+
+test('liste birleşmesini geri alma ve yineleme iki bağımsız sınırı korur', async () => {
+  const blocks = ['A', '', 'B'].map((metin) => ({ tur: metin ? 'numara' : 'paragraf', parcalar: metin ? [{ metin }] : [] }));
+  const initial = () => [{ kimlik: 'a', konum: 1 }, { kimlik: 'b', konum: 2 }];
+  await withSectionEditor(blocks, (view) => {
+    const positions = () => componentSlotPlacements(view).map(({ konum }) => konum);
+    const start = view.state.doc.firstChild.nodeSize;
+    view.dispatch(view.state.tr.delete(start, start + 2));
+    assert.deepEqual(positions(), [2, 2]);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(positions(), [1, 2]);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.deepEqual(positions(), [2, 2]);
+  }, { componentSlots: { initial, host: () => document.createElement('div') } });
+});
+
+test('değiştirme, tümünü değiştirme ve tam yapıştırma ön denetimleri eşlenmiş başlığı görür', async () => {
+  const blocks = ['A', 'B', 'C'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] }));
+  const initial = () => [{ kimlik: 'riskler:alt_baslik.1', konum: 2 }];
+  const check = (doc, positions) => positions[0].konum < blocksFromDoc(doc).length;
+  await withSectionEditor(blocks, (view) => {
+    assert.ok(replaceMatch(view, findMatches(view.state.doc, 'B')[0], '', check));
+    editorCommands.undo(view.state, view.dispatch);
+    assert.equal(replaceAll(view, 'B', '', check), 1);
+    editorCommands.undo(view.state, view.dispatch);
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+    const slice = docFromBlocks(blocks.slice(0, 1)).slice(0);
+    assert.equal(view.props.handlePaste(view, {}, slice), false);
+  }, { canPaste: check, componentSlots: { initial, host: () => document.createElement('div') } });
+});

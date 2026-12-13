@@ -1,7 +1,7 @@
 import 'server-only';
 import { bindReportDraft, reportDraftMatchesSources } from '../../../domain/ai/report/reportProvenance.js';
 import { reportCompositionKnownRefs, ReportComponentError, validateReportComponent } from '../../../domain/ai/report/reportComponentComposition.js';
-import { materializeLayoutEntry, normalizeLayoutPosition, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
+import { materializeLayoutEntry, layoutAfterNarrativeReplace, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
 import {
   canonicalRichTextRuns,
   draftToRichTextDocument,
@@ -93,7 +93,7 @@ export function validateStudioRefinement(entry, section, proposal, selection, mo
     // Bileşen yerleşimi yeni anlatıya taşınır: konum yeni blok sayısını aşamaz ve listeyi bölemez.
     bolumler: entry.belge.bolumler.map((item) => item.kimlik === section.kimlik ? {
       ...item, bloklar: blocks,
-      ...(item.bilesenler ? { bilesenler: item.bilesenler.map((placed) => ({ ...placed, konum: normalizeLayoutPosition(blocks, placed.konum) })) } : {})
+      ...(!selection && item.bilesenler ? { bilesenler: layoutAfterNarrativeReplace(item.bilesenler, blocks.length) } : {})
     } : item)
   }, entry.draft, movableSectionIds);
   requireStudioNarrative(document, entry.plan);

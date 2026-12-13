@@ -220,11 +220,8 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
     if (!Object.hasOwn(section, 'bilesenler') || section.bilesenler === undefined) return { kimlik: section.kimlik, bloklar, one_cikan_tespit: highlight };
     const bilesenler = validateRichTextLayout(section.bilesenler, section.kimlik, bloklar, `${path}.bilesenler`);
     if (bilesenler.length && !bloklar.length) throw new RichTextError('RICH_TEXT_LAYOUT', path);
-    for (const [i, entry] of bilesenler.entries()) {
-      const next = bilesenler[i + 1];
-      if (parseRichTextLayoutId(entry.kimlik).tur === 'alt_baslik' && (next
-        ? next.konum === entry.konum && parseRichTextLayoutId(next.kimlik).tur === 'alt_baslik'
-        : entry.konum === bloklar.length)) throw new RichTextError('RICH_TEXT_LAYOUT', path);
+    if (!layoutHeadingsValid(bilesenler, bloklar.length)) throw new RichTextError('RICH_TEXT_LAYOUT', path);
+    for (const entry of bilesenler) {
       if (entry.kaynak.tur === 'yonetici') totalChars += codePoints(entry.kaynak.metin);
     }
     return { kimlik: section.kimlik, bloklar, one_cikan_tespit: highlight, bilesenler };
@@ -233,6 +230,7 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
   const drafts = new Set();
   for (const [index, section] of out.entries()) {
     if (!section.bilesenler) {
+      if (!section.bloklar.length) continue;
       for (const component of originals?.get(section.kimlik) ?? []) {
         if (drafts.has(component.kimlik)) throw new RichTextError('RICH_TEXT_LAYOUT', `$.bolumler[${index}].bilesenler`);
         drafts.add(component.kimlik);
@@ -265,6 +263,14 @@ export function parseRichTextLayoutId(id) {
   if (!SECTION_ID.test(bolum) || !RICH_TEXT_LAYOUT_TYPES.includes(tur) || !Number.isSafeInteger(numara)
     || numara < 1 || numara > RICH_TEXT_LAYOUT_LIMITS.ordinal || String(numara) !== digits) return null;
   return { bolum, tur, numara };
+}
+
+export function layoutHeadingsValid(entries, count) {
+  return entries.every((entry, i) => {
+    if (parseRichTextLayoutId(entry.kimlik)?.tur !== 'alt_baslik') return true;
+    const next = entries[i + 1];
+    return next ? next.konum !== entry.konum || parseRichTextLayoutId(next.kimlik)?.tur !== 'alt_baslik' : entry.konum < count;
+  });
 }
 
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;

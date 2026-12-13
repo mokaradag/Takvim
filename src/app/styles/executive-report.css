@@ -1286,6 +1286,12 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 @keyframes ers-drop-pulse { 50% { opacity: .55; } }
 .ers-dragging-component .ers-prose { outline: 2px dashed var(--ers-accent-line); outline-offset: 6px; border-radius: 6px; }
 .ers-insert-anchor { position: relative; }
+@media (max-width: 1100px) {
+  .ers-toolbar { position: relative; }
+  .ers-toolbar .ers-insert-anchor { position: static; }
+  .ers-toolbar .ers-insert-menu { width: min(340px, 100%); max-height: 38dvh; overflow: auto; overflow-wrap: anywhere; }
+  .ers-toolbar .ers-insert-menu ul { max-height: none; overflow: visible; }
+}
 .ers-tool-insert { border-color: var(--ers-accent-line); color: var(--ers-accent-ink); }
 .ers-insert-menu { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: min(340px, 86vw); padding: 8px; border: 1px solid var(--ers-line); border-radius: 14px; background: var(--ers-surface); box-shadow: var(--ers-shadow); }
 .ers-insert-where { margin: 2px 6px 8px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--ers-muted); text-transform: uppercase; }

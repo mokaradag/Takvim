@@ -3669,6 +3669,11 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     const yazi = panel.getByRole('textbox', { name: /Şekil yazısı|Tablo başlığı/u });
     await yazi.waitFor();
     await yazi.fill('Yönetici düzeni: iş akışına göre görünüm');
+    if (haftalik) {
+      await page.getByText('Kaydedildi', { exact: true }).first().waitFor({ timeout: 20000 });
+      assert.ok(await yazi.evaluate((field) => field === document.activeElement), 'Başlık odak kaybetmeden kaydedilmeli.');
+      assert.ok(await panel.getByRole('button', { name: 'Gösterge kartı', exact: true }).isDisabled());
+    }
     await yazi.press('Enter');
     await kart(donusenKimlik).locator('.ers-rc-caption').filter({ hasText: 'Yönetici düzeni: iş akışına göre görünüm' }).waitFor();
     await goruntu('04-donusum-yeniden-adlandirma');
@@ -3687,11 +3692,22 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     await menu.waitFor({ state: 'hidden' });
     await ekle.click();
     await menu.waitFor();
+    const menuKutusu = await menu.boundingBox();
+    assert.ok(menuKutusu.x >= 0 && menuKutusu.x + menuKutusu.width <= page.viewportSize().width, 'Ekleme menüsü ekran içinde kalmalı.');
     await goruntu('05-ekleme-menusu');
     await menu.getByRole('menuitem', { name: /^Yönetici vurgusu/u }).click();
     const metinAlani = panel.getByRole('textbox', { name: /^Metin/u });
     await metinAlani.fill('İlk satır\nİkinci satır');
     assert.ok(await panel.getByRole('button', { name: 'Ekle', exact: true }).isDisabled());
+    if (haftalik) {
+      await metinAlani.fill('Bekleyen karar');
+      await page.getByRole('tab', { name: 'Kanıt', exact: true }).click();
+      await page.getByRole('tab', { name: 'Bileşen', exact: true }).click();
+      assert.equal(await metinAlani.inputValue(), 'Bekleyen karar');
+      await ekle.click();
+      await menu.getByRole('menuitem', { name: /^Yönetici vurgusu/u }).click();
+      assert.equal(await metinAlani.inputValue(), '', 'Yeni işlem önceki notu taşımamalı.');
+    }
     await metinAlani.fill('Saha kurulumu için ek ekip kararı bu hafta verilmelidir.');
     await panel.getByRole('button', { name: 'Ekle', exact: true }).click();
     const vurgu = page.locator('.ers-lc .ers-callout').filter({ hasText: 'Saha kurulumu için ek ekip kararı' });
@@ -3722,9 +3738,29 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     await panelKapat();
     await page.getByRole('button', { name: /^Bileşen ekle/u }).click();
     await menu.getByRole('menuitem', { name: /^Geri ekle: Madde işaretli liste/u }).waitFor();
+    if (page.viewportSize().width <= 390) {
+      const kutu = await menu.boundingBox();
+      assert.ok(kutu.y + kutu.height <= page.viewportSize().height, 'Geri ekleme seçenekleri menü içinde kaydırılabilmeli.');
+    }
     await menu.getByRole('menuitem', { name: /^Geri ekle: Madde işaretli liste/u }).click();
     await kart(kaldirilacak).waitFor();
+    assert.ok(await ekle.evaluate((el) => document.activeElement === el), 'Geri ekleme odağı menü düğmesine dönmeli.');
     if (haftalik) {
+      const once = await bolumAkisi(page, faaliyet);
+      await kart(kaldirilacak).evaluate((kart) => {
+        const tutamak = kart.querySelector('.ers-lc-grip');
+        const dataTransfer = new DataTransfer();
+        const olay = (tur) => new DragEvent(tur, { dataTransfer, bubbles: true, cancelable: true });
+        tutamak.dispatchEvent(olay('dragstart'));
+        kart.dispatchEvent(olay('dragover'));
+        tutamak.dispatchEvent(olay('dragend'));
+        if (document.querySelector('.ers-slot-drop')) throw new Error('İptal edilen sürükleme çizgisi kaldı.');
+        tutamak.dispatchEvent(olay('dragstart'));
+        kart.dispatchEvent(olay('drop'));
+        const alan = kart.closest('.ers-prose');
+        alan.dispatchEvent(olay('drop'));
+      });
+      assert.deepEqual(await bolumAkisi(page, faaliyet), once, 'Kendi üzerine veya başka oturumdan bırakma düzeni değiştirmemeli.');
       // İki bölüm aynı ekrana sığmadığı için aynı DataTransfer ile kart üzerindeki olay yolunu sınarız.
       const hedef = page.locator('#ers-editor-oncelikler .ers-lc').first();
       await hedef.scrollIntoViewIfNeeded();
@@ -3810,6 +3846,8 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
       const eski = await vurgu.getAttribute('data-ers-bilesen');
       await kart(eski).getByRole('button', { name: /bileşenini düzenle$/u }).click();
       await metinAlani.fill('Saha kurulumu için ek ekip kararı cuma günü verilmelidir.');
+      await page.getByText('Kaydedildi', { exact: true }).first().waitFor({ timeout: 20000 });
+      assert.ok(await metinAlani.evaluate((field) => field === document.activeElement), 'Not odak kaybetmeden kaydedilmeli.');
       await metinAlani.press('Tab');
       await vurgu.filter({ hasText: 'cuma günü' }).waitFor();
       await imleciParagrafSonunaKoy(ilkParagraf);

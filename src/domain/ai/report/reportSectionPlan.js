@@ -1058,7 +1058,7 @@ export function reportSectionOrderValid(plan, order) {
   if (!Array.isArray(order) || !Array.isArray(plan?.bolumler) || order.length !== plan.bolumler.length) return false;
   const movable = new Set(reportMovableSections(plan));
   const ids = plan.bolumler.map((section) => section.kimlik);
-  if (new Set(order).size !== order.length || order.some((id) => !ids.includes(id))) return false;
+  if (new Set(order).size !== order.length || ids.some((id) => !order.includes(id))) return false;
   return ids.every((id, index) => movable.has(id) || order[index] === id) && order.every((id, index) => movable.has(id) || ids[index] === id);
 }
 

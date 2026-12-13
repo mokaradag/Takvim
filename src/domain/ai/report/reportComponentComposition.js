@@ -756,6 +756,9 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
     let list;
     const placement = componentPlacement(section.bloklar, path);
     const blockCount = blockCounts?.get(section.kimlik) ?? 0;
+    if (blockCounts?.has(section.kimlik) && placement?.some((position) => position > blockCount)) {
+      throw new ReportCompositionError('SIRA', `${path}.bloklar`);
+    }
     try {
       list = validateReportSectionComponents({ sema: REPORT_COMPONENT_SCHEMA, bolum: section.kimlik, bilesenler: section.bloklar.map(({ konum, ...block }) => block) }, {
         bolum: { kimlik: section.kimlik, rol: section.rol, kaynak_izni: section.kaynak_izni }, knownRefs, chunkSources, generated: true, placement, blockCount

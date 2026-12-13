@@ -72,15 +72,17 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
   const initialDoc = { sema: RICH_TEXT_SCHEMA, bolumler: [section('faaliyetler', 'Alfa'), section('riskler', 'Beta Beta')] };
   const draft = {
     rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [],
+    tasinabilirBolumler: ['faaliyetler', 'riskler'],
     kompozisyon: { rapor: { donem: { baslangic: '2026-11-02', bitis: '2026-11-08' } },
       bolumler: [{ kimlik: 'riskler', bloklar: [{ kimlik: 'riskler:tablo.1', tur: 'tablo', icerik: 'bilesen', kaynaklar: ['B1'],
         veri: { baslik: 'Durum', sutunlar: [{ tur: 'metin', kimlik: 'not', baslik: 'Not' }],
           satirlar: [{ hucreler: [{ tur: 'metin', metin: 'Beklemede' }], kanitlar: ['B1'] }] } }] }] },
     bolumler: initialDoc.bolumler.map(({ kimlik }) => ({ kimlik, baslik: kimlik, kanitlar: [], aciklamalar: [] }))
   };
+  const announcements = [];
   function Fixture({ documentEpoch }) {
     const [doc, onDocChange] = React.useState(initialDoc);
-    return React.createElement(StudioWorkspace, { draft, doc, documentEpoch, onDocChange });
+    return React.createElement(StudioWorkspace, { draft, doc, documentEpoch, onDocChange, announce: (text) => announcements.push(text) });
   }
   let view;
   const control = (label) => button(label, view.host);
@@ -101,6 +103,12 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
     click(control('Bul ve değiştir'));
     const query = view.host.querySelector('input[type="search"]');
     const replacement = view.host.querySelector('.ers-find input[type="text"]');
+    enter(query, 'a');
+    assert.equal(control('Değiştir').disabled, false);
+    key('ArrowDown', outlineItems[0], { altKey: true });
+    assert.match(announcements.at(-1), /aşağı taşındı/u);
+    assert.equal(control('Değiştir').disabled, true, 'Sıra değişince eski eşleşme kullanılmamalı.');
+    key('ArrowUp', outlineItems[0], { altKey: true });
     enter(query, 'Alfa');
     enter(replacement, 'Gamma');
     click(control('Değiştir'));
@@ -523,6 +531,15 @@ test('inceleme biçim farkını gösterir ve eski onayı geçersiz taslakta etki
     assert.equal(versions.length, 2);
     assert.equal(versions[0].querySelector('strong'), null);
     assert.equal(versions[1].querySelector('strong').textContent, 'Risk özeti');
+    const saved = { ...section, bloklar: [...section.bloklar, { tur: 'paragraf', parcalar: [{ metin: 'Sonraki adım' }] }] };
+    const block = { kimlik: 'riskler:alt_baslik.1', konum: 1, icerik: 'bilesen', tur: 'alt_baslik', veri: { metin: 'Risk detayı' } };
+    const belge = { bolumler: [saved] };
+    const current = { ...draft, belge, kompozisyon: { bolumler: [{ kimlik: 'riskler', bloklar: [block] }] } };
+    view.render({ ...props, doc: belge, draft: current });
+    assert.ok(view.host.querySelector('details[open] .ers-rc-subheading'));
+    view.render({ ...props, draft: current });
+    assert.match(view.host.textContent, /Son kayıttaki bileşenler/u);
+    assert.equal(view.host.querySelectorAll('.ers-rc-subheading').length, 1);
     view.render({ ...props, doc: { bolumler: [original] }, draft: { ...draft, bolumler: [{ ...draft.bolumler[0], duzenlendi: false }] } });
     assert.equal(view.host.querySelector('.ers-diff'), null);
     assert.equal(view.host.querySelector('.ers-review-text .ers-prose').textContent, 'Risk özeti');
@@ -1801,4 +1818,68 @@ test('On iki bileşenli bölümde yeni ekleme reddedilir, tablo aynı yerde graf
   assert.equal(result.bolumler[0].bilesenler.length, 12);
   assert.deepEqual(result.bolumler[0].bilesenler[10].kaynak, bilesenler[10].kaynak);
   view.unmount();
+});
+
+test('ekleme hedefi eskidiğinde kayıt durur, not kanonikleşir ve kaydedilmeden silinemez', (t) => {
+  const kimlik = 'riskler';
+  const section = { kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Yeni' }] }] };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const docRef = { current: doc };
+  const draft = { kimlik: 'rapor', belge: doc, bolumler: [{ kimlik, baslik: 'Riskler' }], kompozisyon: { bolumler: [] },
+    duzen: { izinler: [{ bolum: kimlik, izinli: [{ tur: 'vurgu_kutusu', en_cok: 2 }] }] } };
+  const notices = [];
+  const view = mountComponent(useCompositionEditing, { doc, draft, docRef,
+    onNotice: (notice) => notices.push(notice), emitDocument(next) { docRef.current = next; } });
+  const note = { tur: 'vurgu_kutusu', kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'I\u0307ş' } };
+  try {
+    assert.equal(view.output.insert(kimlik, note, 1, 'eski'), null);
+    assert.match(notices.at(-1), /yeniden seçin/u);
+    const id = view.output.insert(kimlik, note, 1);
+    assert.equal(docRef.current.bolumler[0].bilesenler[0].kaynak.metin, 'İş');
+    t.mock.method(window, 'confirm', () => false);
+    view.output.remove(id);
+    assert.equal(docRef.current.bolumler[0].bilesenler.length, 1);
+    assert.equal(window.confirm.mock.callCount(), 1);
+  } finally { view.unmount(); }
+});
+
+test('tümü devre dışı ekleme menüsünde Escape çalışır ve tüm dayanaklar erişilebilir', () => {
+  let closed = false;
+  const editing = { removedDrafts: [], capacityProblem: () => 'Anlatı yok' };
+  const menu = mountDom(InsertMenu, { editing, onClose(restore) { closed = restore; } });
+  try {
+    assert.equal(document.activeElement, menu.host.querySelector('[role="menu"]'));
+    key('Escape');
+    assert.ok(closed);
+  } finally { menu.unmount(); }
+  const id = 'riskler:madde_listesi.1';
+  const entry = { kimlik: id, kaynak: { tur: 'taslak', bilesen: id } };
+  const component = { kaynaklar: Array.from({ length: 13 }, (_, i) => 'E' + (i + 1)) };
+  const panel = mountDom(ComponentPanel, { sections: [], evidenceById: new Map(),
+    editing: { ...editing, selected: id, previews: new Map([[id, { entry, component }]]), describe: () => 'Liste', conversionOptions: () => [] } });
+  try { assert.equal(panel.host.querySelectorAll('.ers-cp-evidence li').length, 13); } finally { panel.unmount(); }
+});
+
+test('özgün başlık ve çizim geri döner, özel başlık kart dönüşümünde sessizce silinmez', () => {
+  const kimlik = 'riskler:grafik.1';
+  const olcu = { tur: 'deger', birim: 'adet', kapsam: { tur: 'rapor' }, donem: { baslangic: '2026-11-02', bitis: '2026-11-08' },
+    deger: 1, kanitlar: ['E1'], kaynak: 'rota' };
+  const bilesen = { kimlik, tur: 'grafik', sahip: 'sunucu', veri: { baslik: 'İlk başlık', birim: 'adet', cizim: 'cubuk',
+    seriler: [{ ad: 'Gecikme', noktalar: [{ etiket: 'Saha', olcu }] }] } };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [{ kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'İş' }] }] }] };
+  const docRef = { current: doc };
+  const draft = { kimlik: 'rapor', duzen: { taslakBilesenleri: [{ bolum: 'riskler', bilesen }], kimlikler: [kimlik] },
+    kompozisyon: { bolumler: [{ kimlik: 'riskler', bloklar: [{ ...bilesen, icerik: 'bilesen', veri: { ...bilesen.veri, baslik: 'Eski' } }] }] } };
+  const props = { doc, docRef, draft, emitDocument(next) { docRef.current = next; } };
+  const view = mountComponent(useCompositionEditing, props);
+  try {
+    assert.equal(view.output.previews.get(kimlik).component.veri.baslik, 'İlk başlık');
+    assert.equal(view.output.convert(kimlik, 'grafik', 'yatay_cubuk'), kimlik);
+    assert.equal(docRef.current.bolumler[0].bilesenler[0].cizim, 'yatay_cubuk');
+    assert.equal(view.output.convert(kimlik, 'grafik', 'cubuk'), kimlik);
+    assert.equal(docRef.current.bolumler[0].bilesenler, undefined);
+    view.output.update(kimlik, { baslik: 'Yönetici' });
+    assert.equal(view.output.convert(kimlik, 'gosterge_karti'), null);
+    assert.equal(docRef.current.bolumler[0].bilesenler[0].baslik, 'Yönetici');
+  } finally { view.unmount(); }
 });
