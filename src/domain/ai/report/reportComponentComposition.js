@@ -730,7 +730,7 @@ function coreProjection(composition) {
  * göndergelerinin sıralı birleşimidir. `presentation` verildiğinde serbest bileşenler bölümün izin kümesine uymalıdır.
  *
  * @param {object} composition - Aday v3 kompozisyonu.
- * @param {{ knownRefs?: Set<string>, sourcePackage?: object|null, style?: object, presentation?: ReadonlyArray<object>|null }} [options] - Bağlam.
+ * @param {{ knownRefs?: Set<string>, sourcePackage?: object|null, style?: object, presentation?: ReadonlyArray<object>|null, blockCounts?: Map<string, number> }} [options] - Son serbest bileşen yerleştirilmiş alt başlıksa bölümün blok sayısı zorunludur.
  * @returns {object} Dondurulmuş kanonik kompozisyon.
  */
 export function validateReportCompositionV3(composition, { knownRefs = null, sourcePackage = null, style, presentation = null, evidencePackage = null, blockCounts = null } = {}) {
@@ -755,7 +755,9 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
     const path = `$.bolumler[${index}]`;
     let list;
     const placement = componentPlacement(section.bloklar, path);
-    const blockCount = blockCounts?.get(section.kimlik) ?? 0;
+    const blockCount = blockCounts?.get(section.kimlik);
+    if (placement && section.bloklar.findLast((block) => block.icerik === REPORT_COMPONENT_FREE_CONTENT)?.tur === 'alt_baslik'
+      && !Number.isSafeInteger(blockCount)) throw new ReportCompositionError('SIRA', `${path}.bloklar.konum`);
     if (blockCounts?.has(section.kimlik) && placement?.some((position) => position > blockCount)) {
       throw new ReportCompositionError('SIRA', `${path}.bloklar`);
     }

@@ -101,7 +101,7 @@ export function completedStages({ draft = null, stage, invalid = null }) {
   if (draft) {
     done.add('yapilandir');
     done.add('olustur');
-    if (draft.bolumler?.some((section) => section.duzenlendi) || stage === 'incele' || stage === 'indir') done.add('duzenle');
+    if (draft.duzen?.duzenlendi || draft.bolumler?.some((section) => section.duzenlendi) || stage === 'incele' || stage === 'indir') done.add('duzenle');
     if (draft.durum === 'onaylandi') {
       done.add('duzenle');
       if (!invalid) done.add('incele');
@@ -123,7 +123,7 @@ export function draftStatus({ draft, doc, savedDoc = draft?.belge, invalid = nul
   const reviewable = new Set((doc ?? draft.belge)?.bolumler.filter((section) => section.bloklar.length).map((section) => section.kimlik));
   const reviewed = draft.bolumler.filter((section) => reviewable.has(section.kimlik) && section.incelendi).length;
   if (reviewed > 0) return { etiket: `İncelemede (${reviewed}/${reviewable.size})`, ton: 'bilgi' };
-  if (draft.bolumler.some((section) => section.duzenlendi)) return { etiket: 'Düzenlendi', ton: 'bilgi' };
+  if (draft.duzen?.duzenlendi || draft.bolumler.some((section) => section.duzenlendi)) return { etiket: 'Düzenlendi', ton: 'bilgi' };
   return { etiket: 'Taslak', ton: 'notr' };
 }
 

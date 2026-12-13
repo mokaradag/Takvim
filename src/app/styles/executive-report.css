@@ -1259,17 +1259,17 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 }
 
 /* ── 4I-E4A etkileşimli kompozisyon: anlatı içi bileşen yerleri, kart denetimleri, ekleme menüsü, Bileşen paneli ── */
-.ers-slot { display: block; margin: 14px 0; white-space: normal; user-select: none; }
+.ers-slot { display: block; margin: 14px 0; white-space: normal; user-select: text; }
 .ers-slot:first-child { margin-top: 0; }
 .ers-lc { position: relative; border-radius: 14px; outline: none; transition: box-shadow .16s ease, transform .16s ease; }
 .ers-lc::before { content: ""; position: absolute; inset: -6px; border-radius: 16px; border: 1px dashed transparent; pointer-events: none; transition: border-color .16s ease, background-color .16s ease; }
 .ers-lc:hover::before { border-color: var(--ers-accent-line); }
-.ers-lc:focus-visible::before { border: 2px solid var(--ers-accent); }
+.ers-lc:focus-visible { outline: 2px solid var(--ers-ink); outline-offset: 1px; }
 .ers-lc.is-selected::before { border: 2px solid var(--ers-accent); background: color-mix(in srgb, var(--ers-accent-soft) 45%, transparent); }
 .ers-lc.is-dragging { opacity: .45; transform: scale(.985); }
 .ers-lc.is-error { border: 1px dashed var(--ers-danger); padding: 10px 12px; }
 .ers-lc-error { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--ers-danger); font-size: 13px; }
-.ers-lc-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 6px; min-height: 28px; font-family: var(--font-sans, inherit); }
+.ers-lc-bar { user-select: none; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 6px; min-height: 28px; font-family: var(--font-sans, inherit); }
 .ers-lc-grip { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--ers-line); border-radius: 8px; background: var(--ers-surface); color: var(--ers-muted); cursor: grab; }
 .ers-lc-grip:active { cursor: grabbing; }
 .ers-lc-grip:hover, .ers-lc-grip:focus-visible { color: var(--ers-accent-ink); border-color: var(--ers-accent-line); }
@@ -1298,7 +1298,8 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-insert-menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 60vh; overflow: auto; }
 .ers-insert-menu button { display: grid; width: 100%; gap: 2px; text-align: left; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ers-ink); cursor: pointer; }
 .ers-insert-menu button small { color: var(--ers-muted); font-size: 12px; }
-.ers-insert-menu button:hover:not(:disabled), .ers-insert-menu button:focus-visible { background: var(--ers-accent-soft); outline: none; }
+.ers-insert-menu button:hover:not(:disabled), .ers-insert-menu button:focus-visible { background: var(--ers-accent-soft); }
+.ers-root .ers-insert-menu button:focus-visible { outline: 2px solid var(--ers-ink); outline-offset: -2px; }
 .ers-insert-menu button:disabled { opacity: .55; cursor: not-allowed; }
 .ers-cp { display: grid; gap: 14px; }
 .ers-cp.is-empty { justify-items: start; color: var(--ers-muted); }
@@ -1325,6 +1326,7 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-cp-measures { margin: 0; padding: 0; border: 0; display: grid; gap: 4px; max-height: 280px; overflow: auto; }
 .ers-cp-measures legend { font-size: 12px; color: var(--ers-muted); margin-bottom: 4px; }
 .ers-cp-measures label { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; font-size: 13px; color: var(--ers-ink); }
+.ers-cp-measures label span { overflow-wrap: anywhere; }
 .ers-cp-measures label:hover { background: var(--ers-accent-soft); }
 .ers-cp-measures label.is-missing { color: var(--ers-muted); }
 .ers-cp-evidence summary { cursor: pointer; font-size: 12px; color: var(--ers-muted); }
@@ -1340,7 +1342,8 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
   .ers-slot-drop { animation: none; }
 }
 @media (forced-colors: active) {
-  .ers-lc.is-selected::before, .ers-lc:focus-visible::before { border-color: Highlight; background: transparent; }
+  .ers-lc:focus-visible { outline-color: Highlight; }
+  .ers-lc.is-selected::before { border-color: Highlight; background: transparent; }
   .ers-slot-drop, .ers-slot-drop::before, .ers-slot-drop::after { border-color: Highlight; background: Highlight; forced-color-adjust: none; }
   .ers-cp-option.is-active, .ers-lc-btn.is-edit[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
 }
@@ -1359,6 +1362,7 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-outline-move button:focus-visible { outline: 2px solid var(--ers-accent); outline-offset: 1px; }
 .ers-outline-move button:disabled { opacity: 0.35; cursor: default; }
 @media (pointer: coarse) {
+  .ers-lc-btn, .ers-lc-grip { min-width: 32px; min-height: 32px; }
   .ers-outline-move { opacity: 1; flex-direction: row; }
   .ers-outline-move button { width: 32px; height: 32px; }
 }

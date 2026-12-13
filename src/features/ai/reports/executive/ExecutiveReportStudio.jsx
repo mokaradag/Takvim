@@ -971,7 +971,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     installDoc(nextDoc);
     setSaveState((state) => ({ ...state, pending: true, error: null }));
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
+    // Anlatısı geçici olarak boşaltılan yerleşimi yeniden yazılana kadar yerelde tut.
+    if (!nextDoc.bolumler.some((section) => !section.bloklar.length && section.bilesenler?.length)) {
+      saveTimer.current = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
+    }
   }, [flushSave, installDoc, setSaveState]);
 
   useEffect(() => () => {

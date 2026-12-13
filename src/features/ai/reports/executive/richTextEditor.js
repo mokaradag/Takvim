@@ -9,7 +9,7 @@ import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { layoutAfterNarrativeReplace } from '../../../../domain/ai/report/reportCompositionEditing.js';
 import { claimFlagLayout, claimFlagsByBlock, claimTextIndex, findTextRanges, foldText } from './studioTextSearch.js';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
-import { compactRichTextBlocks, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { compactRichTextBlocks, richTextLayoutPositionValid, parseRichTextLayoutId, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 
 export { claimPhraseRange, claimFlagsByBlock, findTextMatches } from './studioTextSearch.js';
 
@@ -309,7 +309,7 @@ export function setFindQuery(view, query, active = -1, literal = false) {
 export function dispatchReplacement(view, transaction) {
   const before = view.state;
   view.dispatch(closeHistory(transaction));
-  if (view.state === before) return false;
+  if (view.state === before) return transaction.getMeta('ersIptal') ? null : false;
   view.dispatch(closeHistory(view.state.tr));
   return true;
 }
@@ -361,7 +361,8 @@ export function replaceAll(view, query, replacement, isValid = validEditorDocume
     tr.replaceWith(start, start + block.content.size, Fragment.fromArray(nodes));
   }
   if (!validTransaction(state, tr, isValid)) return -1;
-  return dispatchReplacement(view, tr) ? matches.length : -1;
+  const applied = dispatchReplacement(view, tr);
+  return applied === null ? 0 : applied ? matches.length : -1;
 }
 
 function validTransaction(state, tr, check) {
@@ -458,7 +459,7 @@ const contiguousLists = new Plugin({
     });
     const tr = state.tr;
     for (const { position, type } of boundaries.reverse()) joinSameList(tr, position, type);
-    if (tr.docChanged && !transactions.some(isHistoryTransaction)) rememberSlots(tr, state);
+    if (tr.docChanged && !transactions.some(isHistoryTransaction)) rememberSlots(tr, state, null, true);
     return tr.docChanged ? tr : null;
   }
 });
@@ -731,13 +732,15 @@ export function editorBoundaries(doc) {
   if (cached) return cached;
   const offsets = new Map();
   const kept = [];
-  blocksFromDoc(doc, (_, block, offset) => offsets.set(block, offset), (block) => kept.push(offsets.get(block)));
-  const out = [{ pos: 0, count: 0 }];
+  const blocks = blocksFromDoc(doc, (_, block, offset) => offsets.set(block, offset), (block) => kept.push(offsets.get(block)));
+  const out = [{ pos: 0, count: 0, live: 0, valid: true }];
   let count = 0;
+  let live = 0;
   doc.forEach((node, offset) => {
     const pos = offset + node.nodeSize;
     while (count < kept.length && kept[count] < pos) count += 1;
-    out.push({ pos, count });
+    live += node.isTextblock ? 1 : node.childCount;
+    out.push({ pos, count, live, valid: richTextLayoutPositionValid(blocks, count) });
   });
   boundariesByDoc.set(doc, out);
   return out;
@@ -746,7 +749,7 @@ export function editorBoundaries(doc) {
 /** Kanonik konumun belgedeki üst düzey sınırı: tam eşleşme yoksa öncesindeki son sınır. */
 export function editorPositionForCount(doc, count) {
   const boundaries = editorBoundaries(doc);
-  return (boundaries.find((item) => item.count === count) ?? [...boundaries].reverse().find((item) => item.count < count) ?? boundaries.at(-1)).pos;
+  return (boundaries.find((item) => item.valid && item.count === count) ?? [...boundaries].reverse().find((item) => item.valid && item.count < count) ?? boundaries.at(-1)).pos;
 }
 
 function countAtBoundary(doc, pos) {
@@ -764,47 +767,82 @@ function topLevelBoundary(doc, pos, nearest = false) {
   return nearest && bounded - before < after - bounded ? before : after;
 }
 
-function anchorsFor(doc, layout, previous = [], conversion = null) {
+// Boş ayırıcının iki yanında tek kanonik liste kalabilir. Canlı çapayı kaybetmeden
+// tuval ve kayıt için aynı geçerli sınırı kullan. Alt başlık listenin önünde kalır.
+function visibleSlots(doc, anchors) {
+  const boundaries = editorBoundaries(doc);
+  return anchors.map((anchor) => {
+    let i = boundaries.findIndex(({ pos }) => pos === anchor.pos);
+    if (!boundaries[i].valid) {
+      const direction = parseRichTextLayoutId(anchor.kimlik)?.tur === 'alt_baslik' ? -1 : 1;
+      while (!boundaries[i].valid) i += direction;
+    }
+    return { ...anchor, pos: boundaries[i].pos, konum: boundaries[i].count };
+  }).sort((a, b) => a.pos - b.pos);
+}
+
+// Kimlik belgeye, geçmiş anahtarı tek bir yerleşime aittir. Dönüşüm anahtarı korur.
+// Aynı kanonik sınırda canlı boşluklar ancak belge sırasını bozmadıklarında korunur.
+function anchorsFor(doc, layout, previous = [], change = null) {
+  const visible = visibleSlots(doc, previous);
+  let last = 0;
   return (layout ?? []).map(({ kimlik, konum }) => {
-    const old = previous.find((anchor) => anchor.kimlik === (conversion?.to === kimlik ? conversion.from : kimlik));
-    const pos = old && countAtBoundary(doc, old.pos) === konum ? old.pos : editorPositionForCount(doc, konum);
-    return { kimlik, pos, key: old?.key ?? kimlik };
+    const id = change?.to === kimlik ? change.from : kimlik;
+    const old = previous.find((anchor) => anchor.kimlik === id);
+    const retained = old && visible.find((item) => item.key === old.key).konum === konum;
+    const cursor = change?.insert === kimlik && change.cursor?.doc === doc ? change.cursor.pos : null;
+    const target = cursor != null && countAtBoundary(doc, cursor) === konum ? cursor : editorPositionForCount(doc, konum);
+    const pos = Math.max(last, retained ? old.pos : target);
+    last = pos;
+    return { kimlik, pos, key: retained && change?.moved !== kimlik && pos === old.pos ? old.key : Symbol() };
   });
 }
 
 // Yalnızca ters eşlemede kaybolan sınırları aynı ProseMirror geçmiş olayına ekle.
 // Bu adım metni değiştirmez. Geri alırken ters metin adımlarının sonundaki konumu kullanır.
 class SlotStep extends Step {
-  constructor(before, after, skip) {
+  constructor(before, after, skip, cleared = null) {
     super();
     this.before = before;
     this.after = after;
     this.skip = skip;
+    this.cleared = cleared;
   }
   apply(doc) { return StepResult.ok(doc); }
-  invert() { return new SlotStep(this.after, this.before, -this.skip); }
+  invert() { return new SlotStep(this.after, this.before, -this.skip, this.cleared); }
   map() { return this; }
 }
 
-function rememberSlots(tr, state) {
+function rememberSlots(tr, state, explicit = null, appended = false) {
   const anchors = slotKey.getState(state)?.anchors;
   if (!anchors?.length || isHistoryTransaction(tr) || tr.getMeta('addToHistory') === false) return;
   const inverse = tr.mapping.invert();
   const before = new Map();
   const after = new Map();
   const replace = tr.getMeta(COMPONENT_SLOTS_TO_END);
-  const target = replace ? layoutAfterNarrativeReplace(anchors, tr.doc.childCount) : null;
+  const boundaries = editorBoundaries(tr.doc);
+  const lift = tr.getMeta('ersBicimTemizle');
+  const count = boundaries.at(-1).count;
+  const target = replace ? layoutAfterNarrativeReplace(anchors, count) : null;
+  const cleared = !count && explicit?.length ? { anchors, entries: explicit } : null;
   for (const [i, { key, pos }] of anchors.entries()) {
-    const preserve = tr.getMeta('ersBicimTemizle');
-    const next = replace ? editorPositionForCount(tr.doc, target[i].konum)
-      : preserve ? editorPositionForCount(tr.doc, countAtBoundary(state.doc, pos))
-        : topLevelBoundary(tr.doc, tr.mapping.map(pos, -1));
-    if (replace || preserve || topLevelBoundary(state.doc, inverse.map(next, -1)) !== pos) {
+    // Listeyi kaldırmak canlı metin bloklarının sayısını korur, kanonik ayırıcı sayısını korumaz.
+    let next = topLevelBoundary(tr.doc, tr.mapping.map(pos, -1));
+    if (replace) next = editorPositionForCount(tr.doc, target[i].konum);
+    if (lift) {
+      const { live } = editorBoundaries(state.doc).find((item) => item.pos === pos);
+      next = boundaries.find((item) => item.live === live).pos;
+    }
+    if (cleared || replace || lift || topLevelBoundary(state.doc, inverse.map(next, -1)) !== pos) {
       before.set(key, pos);
       after.set(key, next);
     }
   }
-  if (before.size) tr.step(new SlotStep(before, after, -tr.steps.length));
+  if (!before.size) return;
+  // Önceki metin adımıyla birleşme, ters eşlemenin adım sayısını bozar.
+  // Eklentinin liste birleştirmesi ise asıl işlemin geçmiş olayına aittir.
+  if (!appended) closeHistory(tr);
+  tr.step(new SlotStep(before, after, -tr.steps.length, cleared));
 }
 
 function mappedSlots(tr, anchors) {
@@ -869,15 +907,16 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
       apply(tr, value, _old, state) {
         const meta = tr.getMeta(slotKey);
         let anchors = value.anchors;
-        if (meta?.layout) anchors = anchorsFor(state.doc, meta.layout, anchors, meta.conversion);
-        else if (tr.docChanged) anchors = mappedSlots(tr, anchors);
-        return { anchors, drop: meta && Object.hasOwn(meta, 'drop') ? meta.drop : (tr.docChanged ? null : value.drop) };
+        if (meta?.layout) anchors = anchorsFor(state.doc, meta.layout, anchors, meta.change);
+        const restored = tr.steps.find((step) => step instanceof SlotStep && step.skip > 0 && step.cleared)?.cleared;
+        if (tr.docChanged) anchors = restored?.anchors ?? mappedSlots(tr, anchors);
+        return { anchors, restored: restored?.entries, drop: meta && Object.hasOwn(meta, 'drop') ? meta.drop : (tr.docChanged ? null : value.drop) };
       }
     },
     props: {
       decorations(state) {
         const { anchors, drop } = slotKey.getState(state);
-        const decorations = anchors.map((anchor, index) => Decoration.widget(anchor.pos, () => host(anchor.kimlik), {
+        const decorations = visibleSlots(state.doc, anchors).map((anchor, index) => Decoration.widget(anchor.pos, () => host(anchor.kimlik), {
           key: `bilesen:${anchor.kimlik}`, side: index - 1000, ignoreSelection: true,
           stopEvent: (event) => !(['dragover', 'dragleave', 'drop'].includes(event.type) && accepts(event))
         }));
@@ -916,22 +955,24 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
 }
 
 /** Düzen dışarıdan (düğme, klavye, panel) değiştiğinde yerleri yeniden kurar. */
-export function setComponentSlots(view, layout, conversion = null) {
-  view.dispatch(view.state.tr.setMeta(slotKey, { layout, conversion }));
+export function setComponentSlots(view, layout, change = null) {
+  view.dispatch(view.state.tr.setMeta(slotKey, { layout, change }));
 }
 
 /** Eklenti yerlerinin kanonik konumları (belge sırasıyla). */
 export function componentSlotPlacements(view) {
   const state = slotKey.getState(view.state);
   if (!state) return [];
-  return state.anchors.map((anchor) => ({ kimlik: anchor.kimlik, konum: countAtBoundary(view.state.doc, anchor.pos) }));
+  return visibleSlots(view.state.doc, state.anchors).map(({ kimlik, konum }) => ({
+    ...state.restored?.find((item) => item.kimlik === kimlik), kimlik, konum
+  }));
 }
 
 /** İmlecin bulunduğu üst düzey sınırın kanonik konumu (ekleme menüsü yeni bileşeni buraya koyar). */
 export function cursorPlacement(view) {
   const { $from } = view.state.selection;
   const pos = $from.depth === 0 ? $from.pos : $from.after(1);
-  return countAtBoundary(view.state.doc, pos);
+  return { konum: countAtBoundary(view.state.doc, pos), cursor: { doc: view.state.doc, pos } };
 }
 
 // ------------------------------------------------------------------ görünüm
@@ -1040,11 +1081,12 @@ export function createSectionEditor(mount, {
         if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1, literal }));
         if (flags?.length) next = next.apply(next.tr.setMeta(flagKey, flags));
       } else {
-        if (tr.docChanged && componentSlots) rememberSlots(tr, view.state);
+        if (tr.docChanged && componentSlots) rememberSlots(tr, view.state, componentSlots.explicit?.());
         next = view.state.apply(tr);
-        if (tr.docChanged && !canChange(next.doc, componentSlotPlacements({ state: next }))) {
-          onChangeLimit?.();
-          return;
+        if (tr.docChanged) {
+          const accepted = canChange(next.doc, componentSlotPlacements({ state: next }));
+          if (accepted === null) { tr.setMeta('ersIptal', true); return; }
+          if (!accepted) { onChangeLimit?.(); return; }
         }
       }
       view.updateState(next);

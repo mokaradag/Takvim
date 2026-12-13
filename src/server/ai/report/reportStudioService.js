@@ -1031,11 +1031,12 @@ function requireLayoutIdentities(entry, document, restoring) {
 /** Stüdyonun bileşen düzenleme bağlamı: özgün taslak bileşenleri ve dönüşüm seçenekleri, ölçü kataloğu, kimlikler, izinler. */
 function layoutView(entry) {
   const check = conversionEvidenceCheck(entry.evidencePackage);
+  const olcuKatalogu = reportMeasureCatalog(entry.evidencePackage);
   return {
     taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => ({
-      bolum: section.kimlik, bilesen: component, donusumler: componentConversionOptions(component, check)
+      bolum: section.kimlik, bilesen: component, donusumler: componentConversionOptions(component, check, olcuKatalogu[0]?.eksen)
     }))),
-    olcuKatalogu: reportMeasureCatalog(entry.evidencePackage),
+    olcuKatalogu,
     kimlikler: [...layoutHistory(entry).keys()],
     duzenlendi: arranged(entry),
     izinler: entry.plan.bilesenler.bolumler.map((item) => ({ bolum: item.bolum, izinli: item.izinli.map((choice) => ({ tur: choice.tur, en_cok: choice.en_cok })) }))

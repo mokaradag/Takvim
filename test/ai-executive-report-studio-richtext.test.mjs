@@ -23,7 +23,7 @@ import {
 import {
   blocksFromDoc,
   COMPONENT_SLOTS_TO_END,
-  componentSlotPlacements, setComponentSlots,
+  componentSlotPlacements, cursorPlacement, setComponentSlots,
   editorBoundaries,
   createSectionEditor,
   docFromBlocks,
@@ -888,9 +888,9 @@ test('biçim temizleme, dönüşüm ve geri alma aynı anlatı sınırlarını k
     assert.deepEqual(positions(), [1, 1]);
     setComponentSlots(view, [{ kimlik: 'c', konum: 1 }, initial()[0]], { from: 'b', to: 'c' });
     editorCommands.undo(view.state, view.dispatch);
-    assert.deepEqual(positions(), [2, 1]);
+    assert.deepEqual(componentSlotPlacements(view), [{ kimlik: 'a', konum: 1 }, { kimlik: 'c', konum: 2 }]);
     editorCommands.redo(view.state, view.dispatch);
-    assert.deepEqual(positions(), [1, 1]);
+    assert.deepEqual(componentSlotPlacements(view), [{ kimlik: 'c', konum: 1 }, { kimlik: 'a', konum: 1 }]);
   }, { componentSlots: { initial, host: () => document.createElement('div') } });
 });
 
@@ -915,11 +915,104 @@ test('değiştirme, tümünü değiştirme ve tam yapıştırma ön denetimleri 
   const check = (doc, positions) => positions[0].konum < blocksFromDoc(doc).length;
   await withSectionEditor(blocks, (view) => {
     assert.ok(replaceMatch(view, findMatches(view.state.doc, 'B')[0], '', check));
+    const headingAt = (konum) => assert.deepEqual(componentSlotPlacements(view), [{ kimlik: 'riskler:alt_baslik.1', konum }]);
+    headingAt(1);
     editorCommands.undo(view.state, view.dispatch);
     assert.equal(replaceAll(view, 'B', '', check), 1);
+    headingAt(1);
     editorCommands.undo(view.state, view.dispatch);
     view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
-    const slice = docFromBlocks(blocks.slice(0, 1)).slice(0);
-    assert.equal(view.props.handlePaste(view, {}, slice), false);
+    view.pasteHTML('<p>Yapıştırılan metin</p>', new window.Event('paste'));
+    assert.equal(view.state.doc.textContent, 'Yapıştırılan metin');
+    headingAt(0);
   }, { canPaste: check, componentSlots: { initial, host: () => document.createElement('div') } });
+});
+
+const narrativeBlocks = (...texts) => texts.map((metin) => ({ tur: 'paragraf', parcalar: metin ? [{ metin }] : [] }));
+const slot = (konum, kimlik = 'a') => ({ kimlik, konum });
+const withSlots = (...entries) => ({ componentSlots: {
+  initial: () => entries, host: (id) => Object.assign(document.createElement('div'), { id })
+} });
+
+test('aynı konuma dönen elle taşıma ve silip geri ekleme eski geçmiş anahtarını kullanmaz', async () => {
+  for (const action of ['taşı', 'geri ekle', 'koru']) await withSectionEditor(narrativeBlocks('A', 'B', 'C'), (view) => {
+    view.dispatch(view.state.tr.delete(3, 6));
+    assert.deepEqual(componentSlotPlacements(view), [slot(1)]);
+    if (action !== 'koru') {
+      setComponentSlots(view, action === 'taşı' ? [slot(2)] : []);
+      setComponentSlots(view, [slot(1)]);
+    }
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(action === 'koru' ? 2 : 1)]);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(1)]);
+  }, withSlots(slot(2)));
+});
+
+test('boş paragrafın canlı sınırı ilk eklemede ve ortak yuvada belge sırasını korur', async () => {
+  await withSectionEditor(narrativeBlocks('A', '', 'B'), (view) => {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 4)));
+    const { konum, cursor } = cursorPlacement(view);
+    setComponentSlots(view, [slot(konum)], { insert: 'a', cursor });
+    view.dispatch(view.state.tr.insertText('X'));
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+    setComponentSlots(view, [slot(1, 'b'), slot(2)]);
+    view.dispatch(view.state.tr.delete(4, 5));
+    setComponentSlots(view, [slot(1), slot(1, 'b')], { moved: 'a' });
+    assert.deepEqual([...view.dom.querySelectorAll('div')].map((node) => node.id), ['a', 'b']);
+  }, withSlots());
+});
+
+test('liste ayırıcısı silinip doldurulduğunda canlı çapa ve kanonik konum korunur', async () => {
+  for (const tur of ['madde', 'numara']) for (const separator of ['paragraf', 'alt_baslik']) {
+    const blocks = narrativeBlocks('A', 'X', 'B', 'C');
+    blocks[0].tur = blocks[2].tur = tur;
+    blocks[1].tur = separator;
+    await withSectionEditor(blocks, (view) => {
+      const start = view.state.doc.firstChild.nodeSize + 1;
+      view.dispatch(view.state.tr.delete(start, start + 1));
+      const kept = tur === 'numara' && separator === 'paragraf';
+      assert.deepEqual(componentSlotPlacements(view), [slot(kept ? 1 : 2), slot(kept ? 3 : 2, 'b')]);
+      view.dispatch(view.state.tr.insertText('Y', start));
+      assert.deepEqual(componentSlotPlacements(view), [slot(1), slot(3, 'b')]);
+      view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+      clearFormattingCommand(view.state, view.dispatch);
+      assert.deepEqual(componentSlotPlacements(view), [slot(1), slot(3, 'b')]);
+    }, withSlots(slot(1), slot(3, 'b')));
+  }
+});
+
+test('numaralı listeyi kaldırmak ayırıcıdan sonraki metni geçmez, bölüm yenileme kanonik sonu kullanır', async () => {
+  const blocks = narrativeBlocks('A', '', 'B', 'C');
+  blocks[0].tur = blocks[2].tur = 'numara';
+  for (const all of [true, false]) await withSectionEditor(blocks, (view) => {
+    const doc = view.state.doc;
+    view.dispatch(view.state.tr.setSelection(all ? new AllSelection(doc) : TextSelection.create(doc, 3)));
+    clearFormattingCommand(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(3)]);
+    const next = narrativeBlocks('X', 'Y', 'Z', '');
+    next[0].tur = next[1].tur = 'madde';
+    view.dispatch(view.state.tr.replaceWith(0, doc.content.size, docFromBlocks(next.slice(0, 3)).content).setMeta(COMPONENT_SLOTS_TO_END, true));
+    assert.deepEqual(componentSlotPlacements(view), [slot(3)]);
+  }, withSlots(slot(3)));
+});
+
+test('bitişik liste dönüşümleri birbirinin geçmiş adımını yutmaz, normal yazı birlikte geri alınır', async () => {
+  await withSectionEditor(narrativeBlocks('Bir', 'İki', 'Üç'), (view) => {
+    toggleListCommand('numara')(view.state, view.dispatch);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10, 17)));
+    toggleListCommand('madde')(view.state, view.dispatch);
+    assert.equal(view.state.doc.childCount, 2);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.equal(view.state.doc.childCount, 3);
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+    view.dispatch(view.state.tr.insertText('x', 1));
+    view.dispatch(view.state.tr.insertText('y', 2));
+    editorCommands.undo(view.state, view.dispatch);
+    assert.equal(view.state.doc.textContent, 'BirİkiÜç');
+  }, withSlots(slot(2)));
 });

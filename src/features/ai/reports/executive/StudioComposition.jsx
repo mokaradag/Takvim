@@ -12,6 +12,7 @@ import {
   MEASURE_CATALOG_LIMIT,
   REPORT_LAYOUT_DEFAULT_TITLE,
   nextLayoutId,
+  normalizeLayoutPosition,
   placeLayoutEntry,
   REPORT_LAYOUT_CHART_LABELS,
   REPORT_LAYOUT_DATA_TYPES,
@@ -62,7 +63,7 @@ function sameEntry(left, right) {
 }
 
 /** Düzen işlemleri ve önizleme durumu. `enabled` yalnızca bileşenli taslakta doğrudur. */
-export function useCompositionEditing({ draft, doc, docRef, emitDocument, readOnly, announce, onNotice = announce, onEdit = null, onMove, onConvert, onDragEnd }) {
+export function useCompositionEditing({ draft, doc, docRef, emitDocument, readOnly, announce, onNotice = announce, onEdit = null, onMove, onPlacement, onRemove, onDragEnd }) {
   const layoutData = draft.duzen ?? null;
   const enabled = Boolean(layoutData) && Boolean(draft.kompozisyon);
   const draftComponents = useMemo(() => new Map((layoutData?.taslakBilesenleri ?? []).map((item) => [item.bilesen.kimlik, item.bilesen])), [layoutData]);
@@ -112,7 +113,6 @@ export function useCompositionEditing({ draft, doc, docRef, emitDocument, readOn
       bolumler: order.map((id) => {
         const current = currentById.get(id);
         const section = saved.get(id) ?? { bloklar: [] };
-        if (current && !current.bloklar.length) return { bloklar: [] };
         const fixed = section.bloklar.filter((block) => block.icerik !== 'bilesen');
         const free = current ? layoutOf(current).map((entry) => previews.get(entry.kimlik)?.component).filter(Boolean) : [];
         return { bloklar: [...fixed.slice(0, 1), ...free, ...fixed.slice(1)] };
@@ -164,6 +164,18 @@ export function useCompositionEditing({ draft, doc, docRef, emitDocument, readOn
     }
   }, [onNotice]);
 
+  // İsteğe bağlı bölümün boş hali kayda geçmiş olabilir. Emekli bir notun
+  // kimliğini canlandırmadan metnini ve konumunu geri getir.
+  const restoreEntries = (sectionId, placements) => {
+    const ids = new Set(given.current.ids);
+    return placements.filter((item) => item.kaynak).map((item) => {
+      if (item.kaynak.tur !== 'yonetici') return item;
+      const kimlik = nextLayoutId(sectionId, 'vurgu_kutusu', ids);
+      ids.add(kimlik);
+      return { ...item, kimlik };
+    });
+  };
+
   const capacityProblem = useCallback((sectionId, type, ignore = null) => {
     const allowed = permissions.get(sectionId)?.get(type) ?? 0;
     const section = docRef.current.bolumler.find((item) => item.kimlik === sectionId);
@@ -193,8 +205,10 @@ export function useCompositionEditing({ draft, doc, docRef, emitDocument, readOn
       return false;
     }
     const placed = next.find((entry) => entry.kimlik === kimlik);
-    return commit(section.kimlik, next, `${describe(kimlik)} taşındı: ${placed.konum === 0 ? 'bölüm başı' : `${placed.konum}. paragraftan sonra`}.`);
-  }, [onNotice, commit, describe, layoutOf, readOnly, sectionOf]);
+    const accepted = commit(section.kimlik, next, `${describe(kimlik)} taşındı: ${placed.konum === 0 ? 'bölüm başı' : `${placed.konum}. paragraftan sonra`}.`);
+    if (accepted) onPlacement?.(section.kimlik, next, { moved: kimlik });
+    return accepted;
+  }, [onNotice, commit, describe, layoutOf, readOnly, sectionOf, onPlacement]);
 
   const moveToSection = useCallback((kimlik, targetId, konum = null) => {
     const source = sectionOf(kimlik);
@@ -221,8 +235,12 @@ export function useCompositionEditing({ draft, doc, docRef, emitDocument, readOn
     const source = sectionOf(kimlik);
     if (!source || readOnly) return;
     if (source.kimlik !== sectionId) { moveToSection(kimlik, sectionId, konum); return; }
-    commit(sectionId, placeLayoutEntry(layoutOf(source), kimlik, konum), `${describe(kimlik)} ${konum === 0 ? 'bölüm başına' : `${konum}. paragraftan sonraya`} yerleştirildi.`);
-  }, [commit, describe, layoutOf, moveToSection, readOnly, sectionOf]);
+    konum = normalizeLayoutPosition(source.bloklar, konum);
+    const next = placeLayoutEntry(layoutOf(source), kimlik, konum);
+    if (commit(sectionId, next, `${describe(kimlik)} ${konum === 0 ? 'bölüm başına' : `${konum}. paragraftan sonraya`} yerleştirildi.`)) {
+      onPlacement?.(sectionId, next, { moved: kimlik });
+    }
+  }, [commit, describe, layoutOf, moveToSection, readOnly, sectionOf, onPlacement]);
 
   const update = useCallback((kimlik, change, message) => {
     const section = sectionOf(kimlik);
@@ -235,12 +253,13 @@ export function useCompositionEditing({ draft, doc, docRef, emitDocument, readOn
     if (!section || readOnly) return;
     const entry = layoutOf(section).find((item) => item.kimlik === kimlik);
     const saved = draft.belge?.bolumler.find((item) => item.kimlik === section.kimlik)?.bilesenler?.find((item) => item.kimlik === kimlik);
-    if (entry.kaynak.tur === 'yonetici' && (!saved || !sameEntry(entry, saved))
+    if (entry.kaynak.tur === 'yonetici' && saved?.kaynak.metin !== entry.kaynak.metin
       && !window.confirm('Notun son hali kaydedilmedi. Kaldırırsanız bu metni geri getiremezsiniz. Devam edilsin mi?')) return;
     const label = describe(kimlik);
     if (!commit(section.kimlik, layoutOf(section).filter((entry) => entry.kimlik !== kimlik), `${label} rapordan kaldırıldı.`)) return;
+    onRemove?.();
     setSelected(null);
-  }, [commit, describe, draft.belge, layoutOf, readOnly, sectionOf]);
+  }, [commit, describe, draft.belge, layoutOf, readOnly, sectionOf, onRemove]);
 
   /** Dönüşüm seçenekleri: taslak bileşeninde sunucunun hesapladığı, ölçü bileşeninde aynı saf kurucuyla denetlenen. */
   const conversionOptions = useCallback((entry) => {
@@ -280,12 +299,12 @@ export function useCompositionEditing({ draft, doc, docRef, emitDocument, readOn
       ...item, kimlik: id, cizim: tur === 'grafik' ? cizim : null, baslik: tur === 'gosterge_karti' ? null : item.baslik
     } : item));
     if (!commit(section.kimlik, layout, `${TYPE_LABEL(current)} ${TYPE_LABEL(tur).toLocaleLowerCase('tr-TR')} olarak gösteriliyor; değerler değişmedi.`)) return null;
-    onConvert?.(section.kimlik, layout, { from: kimlik, to: id });
+    onPlacement?.(section.kimlik, layout, { from: kimlik, to: id });
     setSelected(id);
     return id;
-  }, [allocate, onNotice, capacityProblem, commit, describe, layoutOf, readOnly, sectionOf, update, draftComponents, onConvert]);
+  }, [allocate, onNotice, capacityProblem, commit, describe, layoutOf, readOnly, sectionOf, update, draftComponents, onPlacement]);
 
-  const insert = useCallback((sectionId, spec, konum, narrative) => {
+  const insert = useCallback((sectionId, spec, konum, narrative, cursor) => {
     const section = docRef.current.bolumler.find((item) => item.kimlik === sectionId);
     if (!section || readOnly) return null;
     if (narrative && narrative !== richTextNarrativeKey(section)) {
@@ -298,11 +317,12 @@ export function useCompositionEditing({ draft, doc, docRef, emitDocument, readOn
     const id = reuse ?? allocate(sectionId, spec.tur);
     if (!id || sectionOf(id)) { if (id) onNotice?.('Bu bileşen zaten raporda.'); return null; }
     const entry = { kimlik: id, kaynak: spec.kaynak, baslik: spec.baslik ?? null, cizim: spec.cizim ?? null };
-    if (!commit(sectionId, insertLayoutEntry(layoutOf(section), entry, section.bloklar, konum),
-      `${TYPE_LABEL(spec.tur)} eklendi.`)) return null;
+    const layout = insertLayoutEntry(layoutOf(section), entry, section.bloklar, konum);
+    if (!commit(sectionId, layout, `${TYPE_LABEL(spec.tur)} eklendi.`)) return null;
+    onPlacement?.(sectionId, layout, { insert: id, cursor });
     setSelected(id);
     return id;
-  }, [allocate, onNotice, capacityProblem, commit, docRef, layoutOf, readOnly, sectionOf]);
+  }, [allocate, onNotice, capacityProblem, commit, docRef, layoutOf, readOnly, sectionOf, onPlacement]);
 
   /** Rapordan kaldırılmış taslak bileşenleri (yeniden eklenebilir). */
   const removedDrafts = useMemo(() => {
@@ -316,7 +336,7 @@ export function useCompositionEditing({ draft, doc, docRef, emitDocument, readOn
   const edit = useCallback((kimlik) => { setSelected(kimlik); onEdit?.(kimlik); }, [onEdit]);
 
   return {
-    enabled, layoutOf, previews, captions, selected, setSelected, edit, move, moveToSection, place, update, remove, convert, insert,
+    enabled, originals: bySection, restoreEntries, layoutOf, previews, captions, selected, setSelected, edit, move, moveToSection, place, update, remove, convert, insert,
     conversionOptions, capacityProblem, removedDrafts, draftComponents, onDragEnd, measures: layoutData?.olcuKatalogu ?? NO_LIST, describe, readOnly
   };
 }
@@ -410,26 +430,30 @@ function ConversionButtons({ editing, entry }) {
   </ul>;
 }
 
+const textLength = (value) => Array.from(value.normalize('NFC').trim()).length;
+const validTitle = (value) => validComponentText(value) && textLength(value) <= RICH_TEXT_LAYOUT_LIMITS.titleChars;
+const validNote = (value) => validComponentText(value) && textLength(value) <= RICH_TEXT_LAYOUT_LIMITS.calloutChars;
+
 function TitleField({ editing, entry }) {
   const original = editing.draftComponents.get(entry.kaynak.bilesen)?.veri?.baslik ?? REPORT_LAYOUT_DEFAULT_TITLE;
   const [input, setInput] = useState(null);
   const value = input ?? entry.baslik ?? original;
   const change = (next) => {
     setInput(next);
-    if (!validComponentText(next)) return;
+    if (!validTitle(next)) return;
     const title = next.trim().normalize('NFC');
     const baslik = title === original ? null : title;
     if (baslik !== entry.baslik) editing.update(entry.kimlik, { baslik }, 'Başlık güncellendi.');
   };
   return <div className="ers-cp-field"><label><span>{parseRichTextLayoutId(entry.kimlik).tur === 'grafik' ? 'Şekil yazısı' : 'Tablo başlığı'}</span>
-    <input type="text" value={value} maxLength={RICH_TEXT_LAYOUT_LIMITS.titleChars} disabled={editing.readOnly}
+    <input type="text" value={value} disabled={editing.readOnly}
       onChange={(event) => change(event.target.value)} onBlur={() => setInput(null)}
       onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); setInput(null); } }} />
-    {!validComponentText(value) && <small role="alert">Görünür karakterlerle tek satırlık bir başlık yazın.</small>}
+    {!validTitle(value) && <small role="alert">Görünür karakterlerle en çok {RICH_TEXT_LAYOUT_LIMITS.titleChars} karakterlik tek satırlık bir başlık yazın.</small>}
     </label>
     {entry.baslik && <button type="button" className="btn" disabled={editing.readOnly}
       onClick={() => { setInput(null); editing.update(entry.kimlik, { baslik: null }, 'Özgün başlık geri getirildi.'); }}>Başlığı sıfırla</button>}
-    <small>{Array.from(value).length}/{RICH_TEXT_LAYOUT_LIMITS.titleChars} · Değerler ve kaynak notu değişmez.</small>
+    <small>{textLength(value)}/{RICH_TEXT_LAYOUT_LIMITS.titleChars} · Değerler ve kaynak notu değişmez.</small>
   </div>;
 }
 
@@ -444,23 +468,24 @@ function CalloutFields({ editing, entry }) {
       </select>
     </label>
     <label className="ers-cp-field"><span>Metin</span>
-      <textarea rows={4} value={text} maxLength={RICH_TEXT_LAYOUT_LIMITS.calloutChars} disabled={editing.readOnly} onChange={(event) => {
+      <textarea rows={4} value={text} disabled={editing.readOnly} onChange={(event) => {
           const next = event.target.value;
           setInput(next);
-          if (validComponentText(next) && next.trim() !== entry.kaynak.metin) save({ metin: next.trim() });
+          if (validNote(next) && next.trim() !== entry.kaynak.metin) save({ metin: next.trim() });
         }} onBlur={() => setInput(null)} />
-      {!validComponentText(text) && <small role="alert">Not tek satır olmalı ve görünmez karakter içermemeli.</small>}
-      <small>{Array.from(text).length}/{RICH_TEXT_LAYOUT_LIMITS.calloutChars} · Yönetici notu olarak yazılır; kanıt göstermez.</small>
+      {!validNote(text) && <small role="alert">Not tek satır olmalı, en çok {RICH_TEXT_LAYOUT_LIMITS.calloutChars} karakter içermeli ve görünmez karakter içermemeli.</small>}
+      <small>{textLength(text)}/{RICH_TEXT_LAYOUT_LIMITS.calloutChars} · Yönetici notu olarak yazılır; kanıt göstermez.</small>
     </label>
   </>;
 }
 
-function MeasurePicker({ editing, sectionId, konum, narrative, type, onDone }) {
+function MeasurePicker({ editing, adding, onDone }) {
+  const { sectionId, konum, narrative, cursor, tur: type } = adding;
   const [picked, setPicked] = useState([]);
   const [title, setTitle] = useState('');
   const values = picked.map((ref) => editing.measures.find((entry) => entry.kimlik === ref)).filter(Boolean);
   const limit = type === 'gosterge_karti' ? REPORT_COMPONENT_LIMITS.cards : RICH_TEXT_LAYOUT_LIMITS.measures;
-  let problem = title && !validComponentText(title) ? 'Görünür karakterlerle tek satırlık bir başlık yazın.' : null;
+  let problem = title && !validTitle(title) ? `Görünür karakterlerle en çok ${RICH_TEXT_LAYOUT_LIMITS.titleChars} karakterlik tek satırlık bir başlık yazın.` : null;
   if (values.length) {
     try { buildMeasureComponentData(type, values, { baslik: title.trim() || null }); } catch (error) {
       if (!(error instanceof ReportLayoutError)) throw error;
@@ -471,7 +496,7 @@ function MeasurePicker({ editing, sectionId, konum, narrative, type, onDone }) {
   return <div className="ers-cp-picker">
     <p className="ers-hint">Değerler sunucunun yetkili Rota kayıtlarından çözdüğü ölçülerdir; eksik değer seçilemez ve sıfır yazılmaz.</p>
     {type !== 'gosterge_karti' && <label className="ers-cp-field"><span>{type === 'grafik' ? 'Şekil yazısı' : 'Tablo başlığı'}</span>
-      <input type="text" autoFocus value={title} disabled={editing.readOnly} maxLength={RICH_TEXT_LAYOUT_LIMITS.titleChars} placeholder="Seçilen göstergeler" onChange={(event) => setTitle(event.target.value)} /></label>}
+      <input type="text" autoFocus value={title} disabled={editing.readOnly} placeholder="Seçilen göstergeler" onChange={(event) => setTitle(event.target.value)} /></label>}
     {editing.measures.length === MEASURE_CATALOG_LIMIT && <p className="ers-hint">Katalog en fazla {MEASURE_CATALOG_LIMIT} yetkili ölçü gösterir.</p>}
     <fieldset disabled={editing.readOnly} className="ers-cp-measures"><legend>Ölçüler ({picked.length}/{limit})</legend>
       {editing.measures.map((measure) => {
@@ -479,7 +504,8 @@ function MeasurePicker({ editing, sectionId, konum, narrative, type, onDone }) {
         return <label key={measure.kimlik} className={missing ? 'is-missing' : ''}>
           <input type="checkbox" autoFocus={type === 'gosterge_karti' && measure === editing.measures.find((item) => item.olcu.tur === 'deger')} disabled={missing || (picked.length >= limit && !picked.includes(measure.kimlik))} checked={picked.includes(measure.kimlik)}
             onChange={(event) => setPicked((list) => (event.target.checked ? [...list, measure.kimlik] : list.filter((ref) => ref !== measure.kimlik)))} />
-          <span>{measure.etiket}{measure.kismi ? ' · Kısmi (yalnızca görünür görevler)' : ''}</span><strong>{formatReportMeasure(measure.olcu)}</strong>
+          <span>{measure.etiket}
+            {measure.olcu.kapsam?.tur === 'proje' && !measure.etiket.endsWith(measure.olcu.kapsam.kimlik) && <> · {measure.olcu.kapsam.kimlik}</>}{measure.kismi ? ' · Kısmi (yalnızca görünür görevler)' : ''}</span><strong>{formatReportMeasure(measure.olcu)}</strong>
         </label>;
       })}
     </fieldset>
@@ -487,7 +513,7 @@ function MeasurePicker({ editing, sectionId, konum, narrative, type, onDone }) {
     <div className="ers-cp-row">
       <button type="button" className="btn" onClick={onDone}>Vazgeç</button>
       <button type="button" className="btn primary" disabled={editing.readOnly || !values.length || Boolean(problem) || Boolean(capacity)}
-        onClick={() => { if (editing.insert(sectionId, { tur: type, kaynak: { tur: 'olcu', olculer: picked }, baslik: title.trim() || null }, konum, narrative)) onDone(); }}>Ekle</button>
+        onClick={() => { if (editing.insert(sectionId, { tur: type, kaynak: { tur: 'olcu', olculer: picked }, baslik: title.trim() || null }, konum, narrative, cursor)) onDone(); }}>Ekle</button>
     </div>
   </div>;
 }
@@ -501,7 +527,11 @@ export function InsertMenu({ editing, sectionId, sectionTitle, konum, onPick, on
   useEffect(() => {
     const close = (event) => { if (!ref.current?.parentElement?.contains(event.target)) onClose(); };
     document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
+    document.addEventListener('focusin', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('focusin', close);
+    };
   }, [onClose]);
   const item = (key, label, hint, type, action) => {
     const problem = editing.capacityProblem(sectionId, type);
@@ -538,7 +568,7 @@ export function ComponentPanel({ editing, sections, adding, onAddingDone, eviden
     if (adding.tur === 'vurgu_kutusu') return <NewCallout editing={editing} adding={adding} sectionTitle={sectionTitle} onDone={onAddingDone} />;
     return <div className="ers-cp">
       <h3 className="ers-cp-title">{TYPE_LABEL(adding.tur)} ekle <small>{sectionTitle}</small></h3>
-      <MeasurePicker editing={editing} sectionId={adding.sectionId} konum={adding.konum} narrative={adding.narrative} type={adding.tur} onDone={onAddingDone} />
+      <MeasurePicker editing={editing} adding={adding} onDone={onAddingDone} />
     </div>;
   }
   const preview = editing.selected ? editing.previews.get(editing.selected) : null;
@@ -597,14 +627,14 @@ function NewCallout({ editing, adding, sectionTitle, onDone }) {
     <label className="ers-cp-field"><span>Nitelik</span>
       <select value={kind} disabled={editing.readOnly} onChange={(event) => setKind(event.target.value)}>{HIGHLIGHT_KINDS.map((item) => <option key={item} value={item}>{REPORT_HIGHLIGHT_LABELS[item]}</option>)}</select></label>
     <label className="ers-cp-field"><span>Metin</span>
-      <textarea rows={4} value={text} maxLength={RICH_TEXT_LAYOUT_LIMITS.calloutChars} disabled={editing.readOnly} onChange={(event) => setText(event.target.value)} autoFocus />
-      {text && !validComponentText(text) && <small role="alert">Not tek satır olmalı ve görünmez karakter içermemeli.</small>}
-      <small>{Array.from(text).length}/{RICH_TEXT_LAYOUT_LIMITS.calloutChars} · Word belgesinde “Yönetici notu” olarak yazılır.</small></label>
+      <textarea rows={4} value={text} disabled={editing.readOnly} onChange={(event) => setText(event.target.value)} autoFocus />
+      {text && !validNote(text) && <small role="alert">Not tek satır olmalı, en çok {RICH_TEXT_LAYOUT_LIMITS.calloutChars} karakter içermeli ve görünmez karakter içermemeli.</small>}
+      <small>{textLength(text)}/{RICH_TEXT_LAYOUT_LIMITS.calloutChars} · Word belgesinde “Yönetici notu” olarak yazılır.</small></label>
     {capacity && <p className="ers-cp-reason" role="status">{capacity}</p>}
     <div className="ers-cp-row">
       <button type="button" className="btn" onClick={onDone}>Vazgeç</button>
-      <button type="button" className="btn primary" disabled={editing.readOnly || !validComponentText(text) || Boolean(capacity)}
-        onClick={() => { if (editing.insert(adding.sectionId, { tur: 'vurgu_kutusu', kaynak: { tur: 'yonetici', nitelik: kind, metin: text.trim() } }, adding.konum, adding.narrative)) onDone(); }}>Ekle</button>
+      <button type="button" className="btn primary" disabled={editing.readOnly || !validNote(text) || Boolean(capacity)}
+        onClick={() => { if (editing.insert(adding.sectionId, { tur: 'vurgu_kutusu', kaynak: { tur: 'yonetici', nitelik: kind, metin: text.trim() } }, adding.konum, adding.narrative, adding.cursor)) onDone(); }}>Ekle</button>
     </div>
   </div>;
 }

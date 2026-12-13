@@ -220,7 +220,7 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
     if (!Object.hasOwn(section, 'bilesenler') || section.bilesenler === undefined) return { kimlik: section.kimlik, bloklar, one_cikan_tespit: highlight };
     const bilesenler = validateRichTextLayout(section.bilesenler, section.kimlik, bloklar, `${path}.bilesenler`);
     if (bilesenler.length && !bloklar.length) throw new RichTextError('RICH_TEXT_LAYOUT', path);
-    if (!layoutHeadingsValid(bilesenler, bloklar.length)) throw new RichTextError('RICH_TEXT_LAYOUT', path);
+    if (!layoutHeadingsValid(bilesenler, bloklar)) throw new RichTextError('RICH_TEXT_LAYOUT', path);
     for (const entry of bilesenler) {
       if (entry.kaynak.tur === 'yonetici') totalChars += codePoints(entry.kaynak.metin);
     }
@@ -265,11 +265,14 @@ export function parseRichTextLayoutId(id) {
   return { bolum, tur, numara };
 }
 
-export function layoutHeadingsValid(entries, count) {
+export function layoutHeadingsValid(entries, blocks) {
+  const heading = (entry) => parseRichTextLayoutId(entry.kimlik)?.tur === 'alt_baslik';
   return entries.every((entry, i) => {
-    if (parseRichTextLayoutId(entry.kimlik)?.tur !== 'alt_baslik') return true;
+    if (!heading(entry)) return true;
+    if (entries[i - 1]?.konum !== entry.konum && blocks[entry.konum - 1]?.tur === 'alt_baslik') return false;
     const next = entries[i + 1];
-    return next ? next.konum !== entry.konum || parseRichTextLayoutId(next.kimlik)?.tur !== 'alt_baslik' : entry.konum < count;
+    if (next?.konum === entry.konum) return !heading(next);
+    return entry.konum < blocks.length && blocks[entry.konum].tur !== 'alt_baslik';
   });
 }
 

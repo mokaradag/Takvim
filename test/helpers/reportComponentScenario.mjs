@@ -111,6 +111,10 @@ export function componentGateway(options = {}) {
     const draft = JSON.parse(writerResponseFor(request.messages));
     const evidence = evidenceOf(request.messages);
     if (options.haftalik) haftalikAnlati(draft, request.messages, evidence, options.haftalik.WEEKLY_TEAM_LEDGER);
+    if (options.faaliyetBeyani) {
+      const section = draft.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
+      draft.iddialar.push({ ...draft.iddialar[0], bolum: section.kimlik, kanitlar: section.paragraflar[0].kanitlar });
+    }
     if (options.ikiParagraf) {
       const section = draft.bolumler.find((item) => item.kimlik === 'faaliyetler');
       section.paragraflar.push({ metin: 'Ekibin sonraki adımı saha kabulüdür.', kanitlar: section.paragraflar[0].kanitlar });

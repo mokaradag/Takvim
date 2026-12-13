@@ -536,7 +536,8 @@ test('inceleme biçim farkını gösterir ve eski onayı geçersiz taslakta etki
     const belge = { bolumler: [saved] };
     const current = { ...draft, belge, kompozisyon: { bolumler: [{ kimlik: 'riskler', bloklar: [block] }] } };
     view.render({ ...props, doc: belge, draft: current });
-    assert.ok(view.host.querySelector('details[open] .ers-rc-subheading'));
+    const pane = view.host.querySelectorAll('details[open] .ers-diff .ers-prose')[1];
+    assert.deepEqual([...pane.querySelectorAll('p, .ers-rc-subheading')].map((node) => node.textContent), ['Risk özeti', 'Bileşen, alt başlık: Risk detayı', 'Sonraki adım']);
     view.render({ ...props, draft: current });
     assert.match(view.host.textContent, /Son kayıttaki bileşenler/u);
     assert.equal(view.host.querySelectorAll('.ers-rc-subheading').length, 1);
@@ -1816,7 +1817,9 @@ test('On iki bileşenli bölümde yeni ekleme reddedilir, tablo aynı yerde graf
   assert.match(view.output.capacityProblem(bolum, 'grafik'), /12/u);
   assert.equal(view.output.convert('faaliyetler:tablo.1', 'grafik', 'cubuk'), 'faaliyetler:grafik.1');
   assert.equal(result.bolumler[0].bilesenler.length, 12);
-  assert.deepEqual(result.bolumler[0].bilesenler[10].kaynak, bilesenler[10].kaynak);
+  const converted = result.bolumler[0].bilesenler.find(({ kimlik }) => kimlik === 'faaliyetler:grafik.1');
+  assert.equal(converted.konum, 1);
+  assert.deepEqual(converted.kaynak, bilesenler[10].kaynak);
   view.unmount();
 });
 
@@ -1868,7 +1871,8 @@ test('özgün başlık ve çizim geri döner, özel başlık kart dönüşümün
     seriler: [{ ad: 'Gecikme', noktalar: [{ etiket: 'Saha', olcu }] }] } };
   const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [{ kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'İş' }] }] }] };
   const docRef = { current: doc };
-  const draft = { kimlik: 'rapor', duzen: { taslakBilesenleri: [{ bolum: 'riskler', bilesen }], kimlikler: [kimlik] },
+  const draft = { kimlik: 'rapor', duzen: { taslakBilesenleri: [{ bolum: 'riskler', bilesen }], kimlikler: [kimlik],
+    izinler: [{ bolum: 'riskler', izinli: [{ tur: 'gosterge_karti', en_cok: 1 }] }] },
     kompozisyon: { bolumler: [{ kimlik: 'riskler', bloklar: [{ ...bilesen, icerik: 'bilesen', veri: { ...bilesen.veri, baslik: 'Eski' } }] }] } };
   const props = { doc, docRef, draft, emitDocument(next) { docRef.current = next; } };
   const view = mountComponent(useCompositionEditing, props);
@@ -1881,5 +1885,106 @@ test('özgün başlık ve çizim geri döner, özel başlık kart dönüşümün
     view.output.update(kimlik, { baslik: 'Yönetici' });
     assert.equal(view.output.convert(kimlik, 'gosterge_karti'), null);
     assert.equal(docRef.current.bolumler[0].bilesenler[0].baslik, 'Yönetici');
+    view.output.update(kimlik, { baslik: null });
+    assert.equal(view.output.convert(kimlik, 'gosterge_karti'), 'riskler:gosterge_karti.1');
+  } finally { view.unmount(); }
+});
+
+test('boşaltma iptali, notun geri alınması, kayıtlı düzen ve revizyon aynı çalışma alanında korunur', async (t) => {
+  const oldMedia = window.matchMedia;
+  const oldRects = window.Range.prototype.getClientRects;
+  const oldBox = window.Range.prototype.getBoundingClientRect;
+  window.Range.prototype.getClientRects = () => [];
+  window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const confirm = t.mock.method(window, 'confirm', () => false);
+  const note = { kimlik: 'riskler:vurgu_kutusu.1', konum: 1, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'Yönetici kararı' } };
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Deneme' }] }], bilesenler: [note] };
+  const belge = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const draft = { kimlik: 'rapor', rapor: {}, sunum: { kartlar: [], kaynakNotu: 'Kaynak', onayNotu: 'Kaynak' }, iddialar: [], kanitlar: [],
+    belge, ozgun: belge, tasinabilirBolumler: ['riskler', 'faaliyetler'], kompozisyon: { bolumler: [] },
+    duzen: { duzenlendi: true, izinler: [{ bolum: 'riskler', izinli: [{ tur: 'vurgu_kutusu', en_cok: 2 }] }] },
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }] };
+  let current = belge;
+  function Fixture({ documentEpoch }) {
+    const [doc, update] = React.useState(belge);
+    return React.createElement(StudioWorkspace, { draft, doc, documentEpoch, onDocChange(next) { current = next; update(next); } });
+  }
+  let view;
+  try {
+    view = mountDom(Fixture, { documentEpoch: 1 });
+    const control = (label) => button(label, view.host);
+    assert.ok(view.host.querySelector('.ers-badge.is-edited'));
+    assert.equal(view.host.querySelector('.ers-outline-move'), null);
+    assert.match(view.host.textContent, /Yönetici rapor düzenini belirlemiştir/u);
+    click(control('Bul ve değiştir'));
+    const query = view.host.querySelector('input[type="search"]');
+    enter(query, 'Deneme');
+    click(control('Değiştir'));
+    click(control('Tümünü değiştir'));
+    assert.equal(confirm.mock.callCount(), 2);
+    assert.doesNotMatch(view.host.textContent, /Metin sınırı/u);
+    assert.equal(current, belge);
+    confirm.mock.mockImplementation(() => true);
+    click(control('Tümünü değiştir'));
+    assert.deepEqual(current.bolumler[0].bilesenler, []);
+    const editor = view.host.querySelector('.ProseMirror');
+    act(() => editor.focus());
+    await act(async () => { await new Promise(requestAnimationFrame); });
+    click(control('Geri al'));
+    const restored = current.bolumler[0].bilesenler[0];
+    assert.equal(restored.konum, 1);
+    assert.deepEqual(restored.kaynak, note.kaynak);
+    assert.notEqual(restored.kimlik, note.kimlik);
+    assert.match(editor.textContent, /Yönetici kararı/u);
+    click(control('Bileşen ekle'));
+    click(view.host.querySelector('[role="menuitem"]'));
+    assert.ok(view.host.querySelector('.ers-cp textarea'));
+    view.render({ documentEpoch: 2 });
+    assert.equal(view.host.querySelector('.ers-cp textarea'), null);
+
+    view.unmount();
+    draft.bolumler[0].zorunlu = true;
+    view = mountDom(Fixture, { documentEpoch: 3 });
+    const required = view.host.querySelector('.ProseMirror');
+    await act(async () => {
+      required.focus();
+      required.querySelector('p').textContent = '';
+      await new Promise(requestAnimationFrame);
+    });
+    assert.deepEqual(current.bolumler[0].bloklar, []);
+    assert.deepEqual(current.bolumler[0].bilesenler, [{ ...note, konum: 0 }]);
+    assert.equal(confirm.mock.callCount(), 3);
+    click(control('Geri al'));
+    assert.deepEqual(current.bolumler[0].bilesenler, [note]);
+    assert.match(required.textContent, /Deneme/u);
+  } finally {
+    view?.unmount();
+    window.matchMedia = oldMedia;
+    window.Range.prototype.getClientRects = oldRects;
+    window.Range.prototype.getBoundingClientRect = oldBox;
+  }
+});
+
+test('uzun proje kodları seçicide ve not sınırı normalleştirilmiş karakterlerle ayırt edilir', () => {
+  const codes = ['A', 'B'].map((suffix) => 'Uzun'.repeat(10) + suffix);
+  const editing = { capacityProblem: () => null, measures: codes.map((kimlik, i) => ({
+    kimlik: 'E' + i, etiket: 'Görev · Uzun…', olcu: { tur: 'deger', deger: 3, birim: 'adet', kapsam: { tur: 'proje', kimlik } }
+  })) };
+  const props = { sections: [], editing, adding: { sectionId: 'riskler', tur: 'tablo' } };
+  const view = mountDom(ComponentPanel, props);
+  try {
+    for (const code of codes) assert.ok(view.host.textContent.includes(code));
+    view.render({ ...props, adding: { sectionId: 'riskler', tur: 'vurgu_kutusu' } });
+    const field = view.host.querySelector('textarea');
+    const fill = (value) => act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(field.hasAttribute('maxlength'), false);
+    fill('📌'.repeat(599) + 'I\u0307');
+    assert.ok(!button('Ekle', view.host).disabled);
+    fill('📌'.repeat(601));
+    assert.ok(button('Ekle', view.host).disabled);
   } finally { view.unmount(); }
 });
