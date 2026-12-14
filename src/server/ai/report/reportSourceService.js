@@ -368,7 +368,7 @@ function sheetBounds(sheet) {
   for (const [row, cells] of sheet.satirlar) {
     for (const cell of cells) {
       include(cell.column, row);
-      const merge = sheet.birlesimler.get(`${formatReportSourceCellRange({ ilkSutun: cell.column, ilkSatir: row, sonSutun: cell.column, sonSatir: row })}`);
+      const merge = sheet.birlesimler.get(formatReportSourceCellRange({ ilkSutun: cell.column, ilkSatir: row, sonSutun: cell.column, sonSatir: row }));
       if (merge) include(merge.column, merge.row);
     }
   }

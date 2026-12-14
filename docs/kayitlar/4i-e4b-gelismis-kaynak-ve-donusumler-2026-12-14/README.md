@@ -322,6 +322,20 @@ Toplam: 3 sağlayıcı isteği, 202 saniye, 51.674 çıktı belirteci (41.037 d�
 - `git diff --check` temiz.
 - Tarayıcı kümeleri yukarıdaki katman özetindeki sonuçlarla geçti. Son iki düzeltme yalnızca sınama ve belge
   dosyalarını değiştirdi; uygulama koduna dokunmadı.
+- **PR sonrası Codacy değerlendirmesi.** Codacy zorunlu bir denetim değildir; PR #142 de `action_required` ile
+  birleştirildi. 41 notun her biri okundu:
+  - En büyük not yeni inceleme penceresinin karmaşıklığıydı (87). Pencere davranış değiştirmeden sunum parçalarına
+    bölündü: olgular, PDF bölmesi, çalışma sayfası bölmesi, Word bölmesi ve alt çubuk. Durum ve sunucu çağrıları ana
+    bileşende kaldı; DOM çıktısı aynıdır.
+  - Kaynak hizmetindeki gereksiz şablon dizgesi kaldırıldı.
+  - Diğer notlar değiştirilmedi. Bunlar sınırlı düzenli ifade (`\d{1,4}`) için ReDoS uyarısı, nesne dönüşünün
+    "gereksiz blok" sayılması, gerçek şablon dizgeleri, yalnızca iç nesneler üzerinde `Object.assign` kullanan
+    kıyas betiği ve bayt eşliği sınamalarla sabitlenen istem kurucularının karmaşıklık notlarıdır. İstem
+    kurucularına dokunmak ölçülen istemi değiştirme riski taşır.
+
+  Bölmeden sonra odaklı sınamalar 118/118, `kaynakDonusum` 24/24 (yeni üretim derlemesiyle, 4 dk 43 sn) ve tam paket
+  8.788/8.788 geçti; `lint` ve `git diff --check` temiz. Yeni ekran görüntüleri açılıp incelendi (1920 açık, 320
+  koyu).
 
 ## Bilinen sınırlar
 

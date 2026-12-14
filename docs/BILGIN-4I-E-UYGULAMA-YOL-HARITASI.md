@@ -1328,6 +1328,8 @@ kabulü yapılmadı.
   **8.788/8.788**; `npm run lint` temiz, `npm run build` başarılı, `git diff --check` temiz. İlk tam koşuda E4B'nin
   bozduğu 2 mevcut sınama bulundu ve gevşetilmeden gerçek duruma göre güncellendi: odak tuzağı katman tablosuna
   inceleme penceresi eklendi; genel yol haritası durum sınaması birleştirilmiş E3B/C ve E4A satırlarını denetler.
+  PR'daki Codacy notları üzerine inceleme penceresi davranış değiştirmeden sunum parçalarına bölündü (karmaşıklık 87).
+  Ardından `kaynakDonusum` 24/24 ve tam paket 8.788/8.788 yeniden geçti.
 - **Tarayıcı:** `kaynakDonusum` 24/24 (1920–320, açık/koyu, altı vurgu, %125 ve %200, klavye, hareket azaltma, zorla
   renk, büyük yazı, dokunma, 50 görevli amiral). Regresyonda `kompozisyon` 12/12, `bilesen` 13/13, `yapi` 19/19,
   `sunum` 16/16 ve `rapor-studyosu` 8/8 geçti. Görsel incelemede üç ürün kusuru bulunup düzeltildi.

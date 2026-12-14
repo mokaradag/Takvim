@@ -162,124 +162,19 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
           <div><p>{state.problem}</p><button type="button" className="btn ghost" onClick={() => setAttempt((value) => value + 1)}>Yeniden dene</button></div>
         </div>}
         {preview && <>
-          <dl className="ers-inspector-facts">
-            <div><dt>Tür</dt><dd>{facts.tur}<small>{facts.olcu}</small></dd></div>
-            <div><dt>Çıkarım</dt><dd className={facts.kismi ? 'is-warning' : undefined}>{facts.durum}</dd></div>
-            <div><dt>Kullanılan kapsam</dt><dd>{facts.kapsam}<small>{facts.karakter}</small></dd></div>
-            {placement && <div><dt>Rapordaki yeri</dt><dd>{placement}</dd></div>}
-            {remainingMinutes !== null && <div><dt>Saklama</dt><dd>{remainingMinutes > 0 ? `${NUMBER.format(remainingMinutes)} dakika sonra silinir` : 'Süre doğrulanmalı'}</dd></div>}
-          </dl>
+          <InspectorFacts facts={facts} placement={placement} remainingMinutes={remainingMinutes} />
           {preview.uyarilar.length > 0 && <ul className="ers-source-warnings ers-inspector-warnings" aria-label="Çıkarım uyarıları">
             {preview.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}
           </ul>}
           <p ref={statusRef} tabIndex={-1} className="ers-inspector-status" role="status">{message}</p>
 
-          {preview.dosyaTuru === 'pdf' && pdf && <section className="ers-inspector-pane" aria-labelledby={`${id}-pdf`}>
-            <h4 id={`${id}-pdf`}>Kullanılacak sayfalar</h4>
-            {editable ? <fieldset className="ers-inspector-scope" disabled={saving}>
-              <legend className="ers-visually-hidden">Sayfa kapsamı</legend>
-              <div className="ers-segmented ers-segmented-sm">
-                <label className={`ers-segment${pdf.kip === 'tum' ? ' is-active' : ''}`}><input type="radio" name={`${id}-pdf-kip`} checked={pdf.kip === 'tum'}
-                  onChange={() => changeSelection(() => setPdf({ kip: 'tum', ilk: '1', son: String(preview.sayfalar.length) }))} /><span>Tüm belge</span></label>
-                <label className={`ers-segment${pdf.kip === 'aralik' ? ' is-active' : ''}`}><input type="radio" name={`${id}-pdf-kip`} checked={pdf.kip === 'aralik'}
-                  onChange={() => changeSelection(() => setPdf((current) => ({ ...current, kip: 'aralik' })))} /><span>Sayfa aralığı</span></label>
-              </div>
-              {pdf.kip === 'aralik' && <div className="ers-inspector-range">
-                <label className="ers-field"><span className="ers-field-label">İlk sayfa</span>
-                  <input className="ers-input" inputMode="numeric" autoComplete="off" value={pdf.ilk} aria-invalid={!check.ok || undefined} aria-describedby={`${id}-pdf-ipucu`}
-                    onChange={(event) => { const value = event.target.value.slice(0, 4); changeSelection(() => setPdf((current) => ({ ...current, ilk: value }))); }} /></label>
-                <span aria-hidden="true" className="ers-inspector-dash">–</span>
-                <label className="ers-field"><span className="ers-field-label">Son sayfa</span>
-                  <input className="ers-input" inputMode="numeric" autoComplete="off" value={pdf.son} aria-invalid={!check.ok || undefined} aria-describedby={`${id}-pdf-ipucu`}
-                    onChange={(event) => { const value = event.target.value.slice(0, 4); changeSelection(() => setPdf((current) => ({ ...current, son: value }))); }} /></label>
-                <span className="ers-inspector-total">/ {NUMBER.format(preview.sayfalar.length)} sayfa</span>
-              </div>}
-              {!check.ok ? <small className="ers-field-error" id={`${id}-pdf-ipucu`}>{check.mesaj}</small>
-                : <small className="ers-hint" id={`${id}-pdf-ipucu`}>
-                  {pdfSummary && `${NUMBER.format(pdfSummary.sayfa)} sayfa seçili · ${NUMBER.format(pdfSummary.okundu)} okundu${pdfSummary.kismi ? ` · ${NUMBER.format(pdfSummary.kismi)} kısmen` : ''}${pdfSummary.metinsiz ? ` · ${NUMBER.format(pdfSummary.metinsiz)} metinsiz` : ''}. `}
-                  Sayfaya tıklayıp önizleyin; Shift ile tıklayarak aralığı o sayfaya uzatın.
-                </small>}
-              {unreadableRange && <small className="ers-field-error" role="alert">Seçilen sayfalarda okunabilir metin yok; bu aralık kapsam olamaz.</small>}
-            </fieldset> : <p className="ers-hint">Kapsamı değiştirmek bu taslağı geçersiz kılar; değişiklik Yapılandır aşamasındaki Ek kaynaklar kartından yapılır.</p>}
-            <ol className="ers-inspector-pages" aria-label="Sayfalar">
-              {preview.sayfalar.map((page) => <li key={page.sayfa}>
-                <button type="button" className={`ers-inspector-page is-${page.durum}${inRange(page.sayfa) ? ' is-in' : ' is-out'}${focusedPage?.sayfa === page.sayfa ? ' is-current' : ''}`}
-                  aria-pressed={focusedPage?.sayfa === page.sayfa} aria-label={`Sayfa ${page.sayfa}, ${PAGE_STATE_LABELS[page.durum]}, ${inRange(page.sayfa) ? 'kapsamda' : 'kapsam dışında'}`}
-                  onClick={(event) => pagePick(page.sayfa, event.shiftKey)}>
-                  <span className="ers-inspector-page-number">{page.sayfa}</span>
-                  <span className="ers-inspector-page-state" aria-hidden="true">{page.durum === 'okundu' ? '' : page.durum === 'kismi' ? 'Kısmi' : 'Metin yok'}</span>
-                </button>
-              </li>)}
-            </ol>
-            {focusedPage && <article className="ers-inspector-preview" aria-labelledby={`${id}-sayfa`}>
-              <header><h5 id={`${id}-sayfa`}>Sayfa {focusedPage.sayfa}</h5>
-                <span className={`ers-inspector-tag is-${focusedPage.durum}`}>{PAGE_STATE_LABELS[focusedPage.durum]}</span>
-                <span className={`ers-inspector-tag${inRange(focusedPage.sayfa) ? ' is-in' : ' is-out'}`}>{inRange(focusedPage.sayfa) ? 'Kapsamda' : 'Kapsam dışında'}</span></header>
-              {focusedPage.metin ? <div className="ers-inspector-text">{focusedPage.metin}</div>
-                : <p className="ers-hint">Bu sayfada okunabilir metin bulunamadı (taranmış görüntü ya da desteklenmeyen yazı tipi olabilir). Sayfa rapora katkı vermez.</p>}
-              {focusedPage.durum === 'kismi' && focusedPage.metin && <p className="ers-hint">Bu sayfanın metni yalnızca kısmen okunabildi; görseldeki ya da okunamayan bölümler rapora yansımaz.</p>}
-            </article>}
-          </section>}
+          {preview.dosyaTuru === 'pdf' && pdf && <PdfPane id={id} preview={preview} pdf={pdf} setPdf={setPdf} check={check} summary={pdfSummary} unreadable={unreadableRange}
+            editable={editable} saving={saving} focusedPage={focusedPage} inRange={inRange} onPick={pagePick} changeSelection={changeSelection} />}
 
-          {preview.dosyaTuru === 'xlsx' && xlsx && <section className="ers-inspector-pane" aria-labelledby={`${id}-xlsx`}>
-            <h4 id={`${id}-xlsx`}>Çalışma sayfası ve hücre aralığı</h4>
-            <div className="ers-chips" role="group" aria-label="Çalışma sayfaları">
-              {preview.calismaSayfalari.map((item) => <button key={item.ad} type="button" className={`ers-chip${item.ad === xlsx.sayfa ? ' is-active' : ''}`} aria-pressed={item.ad === xlsx.sayfa}
-                disabled={saving} onClick={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, sayfa: item.ad, aralik: current.kip === 'aralik' ? (item.aralik ?? '') : current.aralik })); })}>
-                {item.ad}<span className="ers-chip-meta">{item.aralik ?? 'boş'}{preview.kapsam && !item.kapsamda ? ' · kapsam dışında' : ''}</span>
-              </button>)}
-            </div>
-            {editable ? <fieldset className="ers-inspector-scope" disabled={saving}>
-              <legend className="ers-visually-hidden">Hücre kapsamı</legend>
-              <div className="ers-segmented ers-segmented-sm">
-                <label className={`ers-segment${xlsx.kip === 'tum' ? ' is-active' : ''}`}><input type="radio" name={`${id}-xlsx-kip`} checked={xlsx.kip === 'tum'}
-                  onChange={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, kip: 'tum' })); })} /><span>Tüm çalışma kitabı</span></label>
-                <label className={`ers-segment${xlsx.kip === 'aralik' ? ' is-active' : ''}`}><input type="radio" name={`${id}-xlsx-kip`} checked={xlsx.kip === 'aralik'}
-                  onChange={() => changeSelection(() => setXlsx((current) => ({ ...current, kip: 'aralik', aralik: current.aralik || sheet?.aralik || '' })))} /><span>Bu sayfada aralık</span></label>
-              </div>
-              {xlsx.kip === 'aralik' && <div className="ers-inspector-range">
-                <label className="ers-field"><span className="ers-field-label">Hücre aralığı</span>
-                  <input className="ers-input ers-inspector-cells" autoComplete="off" spellCheck={false} value={xlsx.aralik} maxLength={32} placeholder="A2:H51"
-                    aria-invalid={!check.ok || undefined} aria-describedby={`${id}-xlsx-ipucu`}
-                    onChange={(event) => { const value = event.target.value; changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, aralik: value })); }); }} /></label>
-                {sheet?.aralik && <button type="button" className="btn ghost sm" onClick={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, aralik: sheet.aralik })); })}>Dolu alanın tamamı ({sheet.aralik})</button>}
-              </div>}
-              {!check.ok ? <small className="ers-field-error" id={`${id}-xlsx-ipucu`}>{check.mesaj}</small>
-                : <small className="ers-hint" id={`${id}-xlsx-ipucu`}>
-                  {xlsx.kip === 'aralik' && check.hucre ? `${NUMBER.format(check.hucre)} dolu hücre seçili. ` : ''}
-                  {anchor ? 'Aralığın son hücresine tıklayın.' : 'İlk hücreye, sonra son hücreye tıklayın ya da aralığı yazın.'} Formüller çalıştırılmaz; boş hücre sıfır sayılmaz.
-                </small>}
-            </fieldset> : <p className="ers-hint">Kapsamı değiştirmek bu taslağı geçersiz kılar; değişiklik Yapılandır aşamasındaki Ek kaynaklar kartından yapılır.</p>}
-            {grid.satirlar.length ? <div className="ers-inspector-grid-wrap" tabIndex={0} role="region" aria-label={`${xlsx.sayfa} çalışma sayfası önizlemesi`}>
-              <table className="ers-inspector-grid">
-                <thead><tr><th scope="col"><span className="ers-visually-hidden">Satır</span></th>{grid.sutunlar.map((column) => <th key={column.sutun} scope="col">{column.harf}</th>)}</tr></thead>
-                <tbody>
-                  {grid.satirlar.map((row) => <tr key={row.satir}>
-                    <th scope="row">{row.satir}</th>
-                    {row.hucreler.map((cell) => {
-                      const selected = selectedBounds && row.satir >= selectedBounds.ilkSatir && row.satir <= selectedBounds.sonSatir
-                        && cell.sutun >= selectedBounds.ilkSutun && cell.sutun <= selectedBounds.sonSutun;
-                      const isAnchor = anchor && anchor.satir === row.satir && anchor.sutun === cell.sutun;
-                      return <td key={cell.sutun} className={`${cell.deger === null ? 'is-empty' : ''}${selected ? ' is-selected' : ''}${isAnchor ? ' is-anchor' : ''}`}
-                        onClick={editable ? (event) => cellPick({ satir: row.satir, sutun: cell.sutun }, event.shiftKey) : undefined}>{cell.deger}</td>;
-                    })}
-                  </tr>)}
-                </tbody>
-              </table>
-            </div> : <p className="ers-hint">Bu çalışma sayfasında işlenmiş hücre yok.</p>}
-            {grid.kesildi && <p className="ers-hint">Önizleme ilk {NUMBER.format(grid.satirlar.length)} satırı ve {NUMBER.format(grid.sutunlar.length)} sütunu gösteriyor. Daha geniş bir aralığı yazarak seçebilirsiniz.</p>}
-          </section>}
+          {preview.dosyaTuru === 'xlsx' && xlsx && <SheetPane id={id} preview={preview} xlsx={xlsx} setXlsx={setXlsx} sheet={sheet} grid={grid} check={check}
+            selectedBounds={selectedBounds} anchor={anchor} setAnchor={setAnchor} editable={editable} saving={saving} onPick={cellPick} changeSelection={changeSelection} />}
 
-          {preview.dosyaTuru === 'docx' && <section className="ers-inspector-pane" aria-labelledby={`${id}-docx`}>
-            <h4 id={`${id}-docx`}>Çıkarılan içerik</h4>
-            <p className="ers-hint">Word belgelerinde kapsam seçilmez; işlenen metnin tamamı kullanılır.</p>
-            <ol className="ers-inspector-sections">
-              {preview.bolumler.map((section, index) => <li key={index}>
-                <span className="ers-inspector-tag">{section.etiket}{section.icerik === 'tablo' ? ' · tablo' : ''}</span>
-                <div className="ers-inspector-text">{section.metin}</div>
-              </li>)}
-            </ol>
-          </section>}
+          {preview.dosyaTuru === 'docx' && <DocxPane id={id} preview={preview} />}
 
           {consequence && <section className="ers-inspector-consequence" aria-labelledby={`${id}-sonuc`}>
             <h4 id={`${id}-sonuc`}><Icons.Info size={14} aria-hidden="true" /> {consequence.baslik}</h4>
@@ -287,18 +182,155 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
           </section>}
         </>}
       </div>
-      <footer className="ers-modal-foot">
-        <span className="ers-modal-note">İnceleme model çağırmaz ve taslağı değiştirmez.</span>
-        {confirming ? <>
-          <span ref={confirmRef} tabIndex={-1} className="ers-inspector-confirm">Kapsam değiştirilsin mi?</span>
-          <button type="button" className="btn ghost" disabled={saving} onClick={() => { setConfirming(false); applyRef.current?.focus(); }}>Geri dön</button>
-          <button type="button" className="btn primary" disabled={saving} onClick={apply}>{saving ? 'Uygulanıyor…' : 'Evet, kapsamı değiştir'}</button>
-        </> : <>
-          <button type="button" className="btn ghost" onClick={onClose} disabled={saving}>Kapat</button>
-          {editable && preview?.kapsanabilir && <button ref={applyRef} type="button" className="btn primary" aria-disabled={requested === undefined || undefined}
-            onClick={() => { if (requested !== undefined) setConfirming(true); }}>Kapsamı uygula…</button>}
-        </>}
-      </footer>
+      <InspectorFooter confirming={confirming} confirmRef={confirmRef} applyRef={applyRef} saving={saving} canApply={Boolean(editable && preview?.kapsanabilir)}
+        requested={requested} onBack={() => { setConfirming(false); applyRef.current?.focus(); }} onApply={apply} onAsk={() => setConfirming(true)} onClose={onClose} />
     </div>
   </div>;
+}
+
+function ScopeLockedHint() {
+  return <p className="ers-hint">Kapsamı değiştirmek bu taslağı geçersiz kılar; değişiklik Yapılandır aşamasındaki Ek kaynaklar kartından yapılır.</p>;
+}
+
+/** Belgenin türü, çıkarım durumu, kullanılan kapsamı, rapordaki yeri ve kalan saklama süresi. */
+function InspectorFacts({ facts, placement, remainingMinutes }) {
+  return <dl className="ers-inspector-facts">
+    <div><dt>Tür</dt><dd>{facts.tur}<small>{facts.olcu}</small></dd></div>
+    <div><dt>Çıkarım</dt><dd className={facts.kismi ? 'is-warning' : undefined}>{facts.durum}</dd></div>
+    <div><dt>Kullanılan kapsam</dt><dd>{facts.kapsam}<small>{facts.karakter}</small></dd></div>
+    {placement && <div><dt>Rapordaki yeri</dt><dd>{placement}</dd></div>}
+    {remainingMinutes !== null && <div><dt>Saklama</dt><dd>{remainingMinutes > 0 ? `${NUMBER.format(remainingMinutes)} dakika sonra silinir` : 'Süre doğrulanmalı'}</dd></div>}
+  </dl>;
+}
+
+/** PDF sayfa durumları, sayfa aralığı kapsamı ve seçili sayfanın salt metin önizlemesi. */
+function PdfPane({ id, preview, pdf, setPdf, check, summary, unreadable, editable, saving, focusedPage, inRange, onPick, changeSelection }) {
+  return <section className="ers-inspector-pane" aria-labelledby={`${id}-pdf`}>
+    <h4 id={`${id}-pdf`}>Kullanılacak sayfalar</h4>
+    {editable ? <fieldset className="ers-inspector-scope" disabled={saving}>
+      <legend className="ers-visually-hidden">Sayfa kapsamı</legend>
+      <div className="ers-segmented ers-segmented-sm">
+        <label className={`ers-segment${pdf.kip === 'tum' ? ' is-active' : ''}`}><input type="radio" name={`${id}-pdf-kip`} checked={pdf.kip === 'tum'}
+          onChange={() => changeSelection(() => setPdf({ kip: 'tum', ilk: '1', son: String(preview.sayfalar.length) }))} /><span>Tüm belge</span></label>
+        <label className={`ers-segment${pdf.kip === 'aralik' ? ' is-active' : ''}`}><input type="radio" name={`${id}-pdf-kip`} checked={pdf.kip === 'aralik'}
+          onChange={() => changeSelection(() => setPdf((current) => ({ ...current, kip: 'aralik' })))} /><span>Sayfa aralığı</span></label>
+      </div>
+      {pdf.kip === 'aralik' && <div className="ers-inspector-range">
+        <label className="ers-field"><span className="ers-field-label">İlk sayfa</span>
+          <input className="ers-input" inputMode="numeric" autoComplete="off" value={pdf.ilk} aria-invalid={!check.ok || undefined} aria-describedby={`${id}-pdf-ipucu`}
+            onChange={(event) => { const value = event.target.value.slice(0, 4); changeSelection(() => setPdf((current) => ({ ...current, ilk: value }))); }} /></label>
+        <span aria-hidden="true" className="ers-inspector-dash">–</span>
+        <label className="ers-field"><span className="ers-field-label">Son sayfa</span>
+          <input className="ers-input" inputMode="numeric" autoComplete="off" value={pdf.son} aria-invalid={!check.ok || undefined} aria-describedby={`${id}-pdf-ipucu`}
+            onChange={(event) => { const value = event.target.value.slice(0, 4); changeSelection(() => setPdf((current) => ({ ...current, son: value }))); }} /></label>
+        <span className="ers-inspector-total">/ {NUMBER.format(preview.sayfalar.length)} sayfa</span>
+      </div>}
+      {!check.ok ? <small className="ers-field-error" id={`${id}-pdf-ipucu`}>{check.mesaj}</small>
+        : <small className="ers-hint" id={`${id}-pdf-ipucu`}>
+          {summary && `${NUMBER.format(summary.sayfa)} sayfa seçili · ${NUMBER.format(summary.okundu)} okundu${summary.kismi ? ` · ${NUMBER.format(summary.kismi)} kısmen` : ''}${summary.metinsiz ? ` · ${NUMBER.format(summary.metinsiz)} metinsiz` : ''}. `}
+          Sayfaya tıklayıp önizleyin; Shift ile tıklayarak aralığı o sayfaya uzatın.
+        </small>}
+      {unreadable && <small className="ers-field-error" role="alert">Seçilen sayfalarda okunabilir metin yok; bu aralık kapsam olamaz.</small>}
+    </fieldset> : <ScopeLockedHint />}
+    <ol className="ers-inspector-pages" aria-label="Sayfalar">
+      {preview.sayfalar.map((page) => <li key={page.sayfa}>
+        <button type="button" className={`ers-inspector-page is-${page.durum}${inRange(page.sayfa) ? ' is-in' : ' is-out'}${focusedPage?.sayfa === page.sayfa ? ' is-current' : ''}`}
+          aria-pressed={focusedPage?.sayfa === page.sayfa} aria-label={`Sayfa ${page.sayfa}, ${PAGE_STATE_LABELS[page.durum]}, ${inRange(page.sayfa) ? 'kapsamda' : 'kapsam dışında'}`}
+          onClick={(event) => onPick(page.sayfa, event.shiftKey)}>
+          <span className="ers-inspector-page-number">{page.sayfa}</span>
+          <span className="ers-inspector-page-state" aria-hidden="true">{page.durum === 'okundu' ? '' : page.durum === 'kismi' ? 'Kısmi' : 'Metin yok'}</span>
+        </button>
+      </li>)}
+    </ol>
+    {focusedPage && <article className="ers-inspector-preview" aria-labelledby={`${id}-sayfa`}>
+      <header><h5 id={`${id}-sayfa`}>Sayfa {focusedPage.sayfa}</h5>
+        <span className={`ers-inspector-tag is-${focusedPage.durum}`}>{PAGE_STATE_LABELS[focusedPage.durum]}</span>
+        <span className={`ers-inspector-tag${inRange(focusedPage.sayfa) ? ' is-in' : ' is-out'}`}>{inRange(focusedPage.sayfa) ? 'Kapsamda' : 'Kapsam dışında'}</span></header>
+      {focusedPage.metin ? <div className="ers-inspector-text">{focusedPage.metin}</div>
+        : <p className="ers-hint">Bu sayfada okunabilir metin bulunamadı (taranmış görüntü ya da desteklenmeyen yazı tipi olabilir). Sayfa rapora katkı vermez.</p>}
+      {focusedPage.durum === 'kismi' && focusedPage.metin && <p className="ers-hint">Bu sayfanın metni yalnızca kısmen okunabildi; görseldeki ya da okunamayan bölümler rapora yansımaz.</p>}
+    </article>}
+  </section>;
+}
+
+/** Excel çalışma sayfası seçimi, hücre aralığı kapsamı ve dolu hücrelerin tablo önizlemesi. */
+function SheetPane({ id, preview, xlsx, setXlsx, sheet, grid, check, selectedBounds, anchor, setAnchor, editable, saving, onPick, changeSelection }) {
+  return <section className="ers-inspector-pane" aria-labelledby={`${id}-xlsx`}>
+    <h4 id={`${id}-xlsx`}>Çalışma sayfası ve hücre aralığı</h4>
+    <div className="ers-chips" role="group" aria-label="Çalışma sayfaları">
+      {preview.calismaSayfalari.map((item) => <button key={item.ad} type="button" className={`ers-chip${item.ad === xlsx.sayfa ? ' is-active' : ''}`} aria-pressed={item.ad === xlsx.sayfa}
+        disabled={saving} onClick={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, sayfa: item.ad, aralik: current.kip === 'aralik' ? (item.aralik ?? '') : current.aralik })); })}>
+        {item.ad}<span className="ers-chip-meta">{item.aralik ?? 'boş'}{preview.kapsam && !item.kapsamda ? ' · kapsam dışında' : ''}</span>
+      </button>)}
+    </div>
+    {editable ? <fieldset className="ers-inspector-scope" disabled={saving}>
+      <legend className="ers-visually-hidden">Hücre kapsamı</legend>
+      <div className="ers-segmented ers-segmented-sm">
+        <label className={`ers-segment${xlsx.kip === 'tum' ? ' is-active' : ''}`}><input type="radio" name={`${id}-xlsx-kip`} checked={xlsx.kip === 'tum'}
+          onChange={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, kip: 'tum' })); })} /><span>Tüm çalışma kitabı</span></label>
+        <label className={`ers-segment${xlsx.kip === 'aralik' ? ' is-active' : ''}`}><input type="radio" name={`${id}-xlsx-kip`} checked={xlsx.kip === 'aralik'}
+          onChange={() => changeSelection(() => setXlsx((current) => ({ ...current, kip: 'aralik', aralik: current.aralik || sheet?.aralik || '' })))} /><span>Bu sayfada aralık</span></label>
+      </div>
+      {xlsx.kip === 'aralik' && <div className="ers-inspector-range">
+        <label className="ers-field"><span className="ers-field-label">Hücre aralığı</span>
+          <input className="ers-input ers-inspector-cells" autoComplete="off" spellCheck={false} value={xlsx.aralik} maxLength={32} placeholder="A2:H51"
+            aria-invalid={!check.ok || undefined} aria-describedby={`${id}-xlsx-ipucu`}
+            onChange={(event) => { const value = event.target.value; changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, aralik: value })); }); }} /></label>
+        {sheet?.aralik && <button type="button" className="btn ghost sm" onClick={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, aralik: sheet.aralik })); })}>Dolu alanın tamamı ({sheet.aralik})</button>}
+      </div>}
+      {!check.ok ? <small className="ers-field-error" id={`${id}-xlsx-ipucu`}>{check.mesaj}</small>
+        : <small className="ers-hint" id={`${id}-xlsx-ipucu`}>
+          {xlsx.kip === 'aralik' && check.hucre ? `${NUMBER.format(check.hucre)} dolu hücre seçili. ` : ''}
+          {anchor ? 'Aralığın son hücresine tıklayın.' : 'İlk hücreye, sonra son hücreye tıklayın ya da aralığı yazın.'} Formüller çalıştırılmaz; boş hücre sıfır sayılmaz.
+        </small>}
+    </fieldset> : <ScopeLockedHint />}
+    {grid.satirlar.length ? <div className="ers-inspector-grid-wrap" tabIndex={0} role="region" aria-label={`${xlsx.sayfa} çalışma sayfası önizlemesi`}>
+      <table className="ers-inspector-grid">
+        <thead><tr><th scope="col"><span className="ers-visually-hidden">Satır</span></th>{grid.sutunlar.map((column) => <th key={column.sutun} scope="col">{column.harf}</th>)}</tr></thead>
+        <tbody>
+          {grid.satirlar.map((row) => <tr key={row.satir}>
+            <th scope="row">{row.satir}</th>
+            {row.hucreler.map((cell) => {
+              const selected = selectedBounds && row.satir >= selectedBounds.ilkSatir && row.satir <= selectedBounds.sonSatir
+                && cell.sutun >= selectedBounds.ilkSutun && cell.sutun <= selectedBounds.sonSutun;
+              const isAnchor = anchor && anchor.satir === row.satir && anchor.sutun === cell.sutun;
+              return <td key={cell.sutun} className={`${cell.deger === null ? 'is-empty' : ''}${selected ? ' is-selected' : ''}${isAnchor ? ' is-anchor' : ''}`}
+                onClick={editable ? (event) => onPick({ satir: row.satir, sutun: cell.sutun }, event.shiftKey) : undefined}>{cell.deger}</td>;
+            })}
+          </tr>)}
+        </tbody>
+      </table>
+    </div> : <p className="ers-hint">Bu çalışma sayfasında işlenmiş hücre yok.</p>}
+    {grid.kesildi && <p className="ers-hint">Önizleme ilk {NUMBER.format(grid.satirlar.length)} satırı ve {NUMBER.format(grid.sutunlar.length)} sütunu gösteriyor. Daha geniş bir aralığı yazarak seçebilirsiniz.</p>}
+  </section>;
+}
+
+/** Word ve not belgelerinin çıkarılan bölümleri; bu türlerde kapsam seçilmez. */
+function DocxPane({ id, preview }) {
+  return <section className="ers-inspector-pane" aria-labelledby={`${id}-docx`}>
+    <h4 id={`${id}-docx`}>Çıkarılan içerik</h4>
+    <p className="ers-hint">Word belgelerinde kapsam seçilmez; işlenen metnin tamamı kullanılır.</p>
+    <ol className="ers-inspector-sections">
+      {preview.bolumler.map((section, index) => <li key={index}>
+        <span className="ers-inspector-tag">{section.etiket}{section.icerik === 'tablo' ? ' · tablo' : ''}</span>
+        <div className="ers-inspector-text">{section.metin}</div>
+      </li>)}
+    </ol>
+  </section>;
+}
+
+/** Kapat, kapsamı uygula ve açık onay adımı. */
+function InspectorFooter({ confirming, confirmRef, applyRef, saving, canApply, requested, onBack, onApply, onAsk, onClose }) {
+  return <footer className="ers-modal-foot">
+    <span className="ers-modal-note">İnceleme model çağırmaz ve taslağı değiştirmez.</span>
+    {confirming ? <>
+      <span ref={confirmRef} tabIndex={-1} className="ers-inspector-confirm">Kapsam değiştirilsin mi?</span>
+      <button type="button" className="btn ghost" disabled={saving} onClick={onBack}>Geri dön</button>
+      <button type="button" className="btn primary" disabled={saving} onClick={onApply}>{saving ? 'Uygulanıyor…' : 'Evet, kapsamı değiştir'}</button>
+    </> : <>
+      <button type="button" className="btn ghost" onClick={onClose} disabled={saving}>Kapat</button>
+      {canApply && <button ref={applyRef} type="button" className="btn primary" aria-disabled={requested === undefined || undefined}
+        onClick={() => { if (requested !== undefined) onAsk(); }}>Kapsamı uygula…</button>}
+    </>}
+  </footer>;
 }
