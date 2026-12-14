@@ -526,6 +526,7 @@ const TRAP_LAYERS = {
   'src/components/shell/ProjectCreateDialog.jsx': [['--z-modal', null]],
   'src/components/shell/WelcomeScreen.jsx': [['--z-modal', 'welcome-backdrop']],
   'src/features/ai/assistant/RotaAssistant.jsx': [['--z-drawer', 'rota-assistant']],
+  'src/features/ai/reports/executive/StudioSourceInspector.jsx': [['--z-modal', 'ers-modal-backdrop']],
   'src/features/ai/reports/executive/StudioStructure.jsx': [[null, 'ers-structure-confirm']],
   'src/features/ai/reports/executive/StudioWorkspace.jsx': [['--z-drawer', 'ers-panel'], ['--z-modal', 'ers-modal-backdrop']],
   'src/features/assignment-coordination/AssignmentCoordinationDialog.jsx': [['--z-modal', 'schedule-modal-layer']],

@@ -1657,6 +1657,8 @@ async function ekKaynakUclari(deps) {
       else if (oturum && istek.method() === 'GET') sonuc = await kaynak.readReportSourceSession({ sessionId: oturum, deps: kaynakDeps });
       else if (oturum && istek.method() === 'POST') sonuc = await kaynak.uploadReportSource({ sessionId: oturum, deps: kaynakDeps, readBody: async () => istek.postDataJSON() });
       else if (oturum && istek.method() === 'DELETE') sonuc = await kaynak.deleteReportSource({ sessionId: oturum, body: istek.postDataJSON(), deps: kaynakDeps });
+      // 4I-E4B: belge önizlemesi ve kapsam kararı aynı kaynak adresinde PATCH ile yapılır.
+      else if (oturum && istek.method() === 'PATCH') sonuc = await kaynak.inspectReportSource({ sessionId: oturum, body: istek.postDataJSON(), deps: kaynakDeps });
       else return route.fulfill({ status: 405, json: { error: { code: 'METHOD', message: 'Desteklenmeyen istek.', details: null } } });
       return route.fulfill({ json: { ok: true, ...sonuc } });
     } catch (error) {
@@ -1837,7 +1839,7 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
   const { withStudioStack } = await import('../test/helpers/executiveStudioHarness.mjs');
   const studyo = await import('../src/server/ai/report/reportStudioService.js');
   const { studioDocumentResponse, studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
-  return withStudioStack({ ...studyoAyarlari, ...(agGecidi ? { gateway: agGecidi } : {}) }, async ({ deps: temel }) => {
+  return withStudioStack({ ...studyoAyarlari, ...(agGecidi ? { gateway: agGecidi } : {}) }, async ({ deps: temel, advance }) => {
     const deps = kaynaklar ? { ...temel, sourcesFlag: () => true } : temel;
     const kaynakUclari = kaynaklar ? await ekKaynakUclari(deps) : null;
     let korumaYanitiKesildi = false;
@@ -1868,7 +1870,7 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
           // Tarayıcı son olayları toplu alır. Üretim sürerken ilerlemenin teslimi HTTP akış sınamasında denetlenir.
           return await route.fulfill({ status: yanit.status, headers: Object.fromEntries(yanit.headers), body: await yanit.text() });
         }
-        const eslesme = /\/drafts\/([^/]+)(\/approval|\/document)?$/u.exec(yol);
+        const eslesme = /\/drafts\/([^/]+)(\/approval|\/document|\/refinements)?$/u.exec(yol);
         if (eslesme) {
           const draftId = decodeURIComponent(eslesme[1]);
           if (!eslesme[2] && yontem === 'GET') return await route.fulfill({ json: { ok: true, taslak: await studyo.readStudioDraft({ draftId, deps }) } });
@@ -1884,6 +1886,8 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
           if (!eslesme[2] && yontem === 'DELETE') return await route.fulfill({ json: { ok: true, ...(await studyo.discardStudioDraft({ draftId, body: govde(istek), deps })) } });
           if (eslesme[2] && yontem !== 'POST') return await route.fulfill({ status: 405, headers: { Allow: 'POST' } });
           if (eslesme[2] === '/approval') return await route.fulfill({ json: { ok: true, durum: await studyo.approveStudioDraft({ draftId, body: govde(istek), deps }) } });
+          // 4I-E4B: yöneticinin istediği tek düzeltme ya da dönüşüm çağrısı (yeniden deneme yok).
+          if (eslesme[2] === '/refinements') return await route.fulfill({ json: { ok: true, oneri: await studyo.refineStudioDraft({ draftId, body: govde(istek), deps }) } });
           if (eslesme[2] === '/document') {
             const { buffer, dosyaAdi } = await studyo.exportStudioDraft({ draftId, body: govde(istek), deps });
             const yanit = studioDocumentResponse({ buffer, dosyaAdi });
@@ -1892,14 +1896,15 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
         }
         return await route.fallback();
       } catch (error) {
-        return route.fulfill({ status: error.status ?? 500, json: { error: { code: error.code ?? 'HATA', message: error.message, details: error.details ?? null } } });
+        // İstemcinin iptal ettiği istek (ör. düzeltme önerisini iptal) artık yanıtlanamaz; bu beklenen durumdur.
+        return route.fulfill({ status: error.status ?? 500, json: { error: { code: error.code ?? 'HATA', message: error.message, details: error.details ?? null } } }).catch(() => {});
       }
     });
     await page.reload();
     await sayfayiAc(page, 'rapor', 'Raporlar');
     await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
     await page.getByRole('heading', { name: 'Rapor yapısı ve kaynak yerleşimi' }).waitFor();
-    await denetle();
+    await denetle({ advance, deps });
   });
 }
 
@@ -4047,4 +4052,508 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     assert.ok(xml.includes('Yönetici rapor düzenini belirlemiştir.'));
     assert.equal(agGecidi.calls.length, 1);
   }, { agGecidi, studyoAyarlari, kaynaklar: Boolean(haftalik) });
+}
+
+// ── 4I-E4B kaynak inceleme, Bilgin ile düzenle ve Bölüm sekmesi ─────────────────────────────────────────────────
+
+// Kapsam dışında kalması gereken sentetik işaretler: yazar ve dönüşüm iletilerine, Word belgesine ve önizleme dışı
+// hiçbir yere sızmamalıdır.
+const E4B_DIS_SAYFA = 'KAPSAMDISISAYFAISARETI';
+const E4B_DIS_TABLO = 'KAPSAMDISITABLOISARETI';
+const E4B_KAPSAM_CUMLESI = 'belgenin yalnızca yöneticinin seçtiği sayfa ya da hücre aralığı kullanılmıştır';
+
+/** Türkçe karakterli, sayfası denetlenen sentetik PDF: her dizi bir sayfadır; boş dizi yalnız görüntü çizer. */
+async function e4bSayfaliPdf(sayfalar) {
+  const { minimalPdf, toUnicodeFont } = await import('../test/helpers/reportSourceFixtures.mjs');
+  const karakterler = [...new Set(sayfalar.flat().join(''))];
+  const kodlar = new Map(karakterler.map((karakter, sira) => [karakter, (sira + 1).toString(16).toUpperCase().padStart(4, '0')]));
+  const yaziTipi = toUnicodeFont(Object.fromEntries([...kodlar].map(([karakter, kod]) => [kod, karakter])));
+  const ciz = (satirlar) => satirlar.map((satir, sira) => `BT /F2 11 Tf 56 ${760 - sira * 18} Td <${Array.from(satir, (karakter) => kodlar.get(karakter)).join('')}> Tj ET`).join(' ');
+  return minimalPdf(sayfalar.map((satirlar) => (satirlar.length ? { akis: ciz(satirlar) } : { gorsel: true })),
+    { fonts: { F2: (ekle) => yaziTipi(ekle).replace('/DW 500', '/DW 560') } });
+}
+
+/** E4B kaynakları: dört sayfalı PDF (2. sayfa taranmış, 4. sayfa kapsam dışı) ve iki çalışma sayfalı Excel kitabı. */
+async function e4bKaynakDosyalari() {
+  const { minimalXlsx } = await import('../test/helpers/reportSourceFixtures.mjs');
+  const pdf = await e4bSayfaliPdf([
+    ['Saha tedarik takvimi özeti', 'Kuzey hattı donanım teslimi tedarikçi onayına bağlı.', 'Yeni teslim tarihi bölge müdürlüğüyle teyit edilecek.'],
+    [],
+    ['Lisans yenileme notu', 'Lisans yenilemesi bütçe kararını bekliyor.'],
+    ['Eski taslak sürümü', `Bu sayfa ${E4B_DIS_SAYFA} içerir ve rapora girmemelidir.`]
+  ]);
+  const xlsx = minimalXlsx([
+    { ad: 'Ölçümler', satirlar: [['Ölçüt', 'Değer'], ['Teslim edilen paket', 12], ['Bekleyen paket'], ['İptal edilen paket', 3]] },
+    { ad: 'Arşiv', satirlar: [[E4B_DIS_TABLO, 99]] }
+  ]);
+  return [
+    { name: 'saha-tedarik-ozeti.pdf', buffer: pdf, mimeType: 'application/pdf' },
+    { name: 'paket-olcumleri.xlsx', buffer: xlsx, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
+  ];
+}
+
+/**
+ * Kabul ağ geçidi: yazar çağrıları bileşen senaryosunun belirlenimci yazarına, dönüşümler ortak belirlenimci dönüşüm
+ * yanıtına gider. `hata` verilirse ilk dönüşüm çağrısı sözleşme dışı metin döndürür (yeniden deneme yoktur; yönetici
+ * yeniden ister). `gecikme` ilk dönüşüm yanıtını geciktirir (iptal senaryosu).
+ */
+function e4bAgGecidi(yazar, { hata = false, gecikme = 0 } = {}) {
+  const { studioGateway, TRANSFORM_PROMPT_MARKER, transformRequestOf, transformResponseFor } = yazar.yardimci;
+  let donusumSayisi = 0;
+  const kayit = { donusumler: [] };
+  const gecit = studioGateway(async (options) => {
+    if (!options.messages[0].content.includes(TRANSFORM_PROMPT_MARKER)) {
+      return yazar.gecit.completeChat({ ...options, beforeDispatch: undefined, onProviderAttempt: undefined });
+    }
+    donusumSayisi += 1;
+    kayit.donusumler.push({ eylem: transformRequestOf(options.messages).eylem, iletiler: options.messages.map(({ content }) => content) });
+    if (gecikme && donusumSayisi === 1) await new Promise((bitti) => setTimeout(bitti, gecikme));
+    if (hata && donusumSayisi === 1) return { text: 'Elbette! Bölümü madde listesine dönüştürdüm.' };
+    return { text: transformResponseFor(options.messages) };
+  });
+  return Object.assign(gecit, kayit);
+}
+
+const e4bIncele = (page) => page.getByRole('dialog', { name: 'Kaynağı incele' });
+const e4bDuzenle = (page) => page.getByRole('dialog', { name: 'Bilgin ile düzenle' });
+
+async function e4bTikla(konum, giris) {
+  if (giris.klavye) {
+    // Klavye kullanıcısı seçim düğmesine gelip Boşluk'la seçer; düğmeleri ve bağlantıları Enter'la etkinleştirir.
+    const etiket = await konum.evaluate((el) => el.tagName === 'LABEL');
+    const hedef = etiket ? konum.locator('input') : konum;
+    await hedef.focus();
+    await hedef.press(etiket ? 'Space' : 'Enter');
+  } else if (giris.dokunmatik) await konum.tap();
+  else await konum.click();
+}
+
+/** Pencerenin görünüm içinde kaldığını, yatay taşmadığını ve odağın içinde olduğunu doğrular. */
+async function e4bPencereSigiyor(page, pencere, ad) {
+  const kutu = await pencere.boundingBox();
+  const { width, height } = page.viewportSize();
+  assert.ok(kutu && kutu.x >= -1 && kutu.x + kutu.width <= width + 1, `${ad}: pencere yatayda görünüm içinde kalmalı.`);
+  assert.ok(kutu.y >= -1 && kutu.y + kutu.height <= height + 1, `${ad}: pencere dikeyde görünüm içinde kalmalı.`);
+  assert.ok(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${ad}: pencere içeriği yatay taşmamalı.`);
+  assert.ok(await pencere.evaluate((el) => el.contains(document.activeElement)), `${ad}: odak pencere içinde olmalı.`);
+}
+
+/** PDF kapsamını sayfa aralığına daraltır; sonuç açıklanır, "Geri dön" istek göndermez, onay iki adımlıdır. */
+async function e4bPdfKapsami(page, kart, ad, giris, { goruntu, gecersiz = false, taslakVar = false }) {
+  const incele = kart.getByRole('button', { name: new RegExp(`^${ad}, belge \\d+, incele ve kapsam seç$`, 'u') });
+  await e4bTikla(incele, giris);
+  const pencere = e4bIncele(page);
+  await pencere.getByText(/^4 sayfa · 3 sayfası okundu$/u).waitFor();
+  await e4bPencereSigiyor(page, pencere, 'PDF incelemesi');
+  const sayfalar = pencere.locator('.ers-inspector-page');
+  assert.deepEqual(await sayfalar.evaluateAll((ogeler) => ogeler.map((oge) => oge.getAttribute('aria-label'))),
+    ['Sayfa 1, Okundu, kapsamda', 'Sayfa 2, Metin yok, kapsamda', 'Sayfa 3, Okundu, kapsamda', 'Sayfa 4, Okundu, kapsamda']);
+  await e4bTikla(sayfalar.nth(1), giris);
+  await pencere.getByText(/^Bu sayfada okunabilir metin bulunamadı/u).waitFor();
+  await e4bTikla(sayfalar.nth(0), giris);
+  await pencere.locator('.ers-inspector-text').filter({ hasText: 'Kuzey hattı donanım teslimi' }).waitFor();
+  const uygula = pencere.getByRole('button', { name: 'Kapsamı uygula…' });
+  assert.equal(await uygula.getAttribute('aria-disabled'), 'true', 'Değişiklik yokken kapsam uygulanamaz.');
+  const aralik = pencere.locator('label.ers-segment').filter({ hasText: 'Sayfa aralığı' });
+  if (giris.klavye) {
+    await pencere.getByRole('radio', { name: 'Tüm belge' }).focus();
+    await page.keyboard.press('ArrowRight');
+  } else await e4bTikla(aralik, giris);
+  const ilk = pencere.getByRole('textbox', { name: 'İlk sayfa' });
+  const son = pencere.getByRole('textbox', { name: 'Son sayfa' });
+  if (gecersiz) {
+    await ilk.fill('3');
+    await son.fill('2');
+    await pencere.getByText('Başlangıç sayfası bitiş sayfasından sonra olamaz.').waitFor();
+    await ilk.fill('2');
+    await son.fill('2');
+    await pencere.getByText(/Seçilen sayfalarda okunabilir metin yok/u).waitFor();
+    assert.equal(await uygula.getAttribute('aria-disabled'), 'true', 'Okunamayan aralık uygulanamaz.');
+    await son.fill('9');
+    await pencere.getByText('Sayfalar 1 ile 4 arasında olmalı.').waitFor();
+  }
+  await ilk.fill('1');
+  await son.fill('3');
+  const sonuc = pencere.locator('.ers-inspector-consequence');
+  await sonuc.filter({ hasText: 'yalnızca 1–3. sayfaları' }).waitFor();
+  assert.match(await sonuc.textContent(), /yeniden üretmeniz gerekir/u);
+  assert.match(await sonuc.textContent(), /model çağırmaz/u);
+  assert.equal(await sayfalar.nth(3).getAttribute('aria-label'), 'Sayfa 4, Okundu, kapsam dışında');
+  await goruntu('01-pdf-inceleme');
+  await e4bTikla(uygula, giris);
+  await pencere.getByText('Kapsam değiştirilsin mi?').waitFor();
+  const istekler = [];
+  const izle = (istek) => { if (istek.method() === 'PATCH' && istek.url().includes('/executive/sources/')) istekler.push(istek.postDataJSON()); };
+  page.on('request', izle);
+  await e4bTikla(pencere.getByRole('button', { name: 'Geri dön' }), giris);
+  assert.ok(await uygula.evaluate((el) => el === document.activeElement), '"Geri dön" odağı uygulama düğmesine geri vermeli.');
+  await e4bTikla(uygula, giris);
+  await e4bTikla(pencere.getByRole('button', { name: 'Evet, kapsamı değiştir' }), giris);
+  await pencere.locator('.ers-inspector-status').filter({ hasText: /^Kapsam güncellendi: Sayfa 1–3\./u }).waitFor();
+  page.off('request', izle);
+  assert.deepEqual(istekler, [{ belge: istekler[0]?.belge, kapsam: { tur: 'sayfa', sayfa: [1, 3] } }], '"Geri dön" istek göndermez; onay tek kapsam isteği gönderir.');
+  if (taslakVar) assert.match(await pencere.locator('.ers-inspector-status').textContent(), /1 rapor taslağı geçersiz kılındı/u);
+  await page.keyboard.press('Escape');
+  await pencere.waitFor({ state: 'hidden' });
+  // Odak tuzağı odağı pencere kaldırıldıktan sonraki karede geri verir.
+  if (!taslakVar) await incele.evaluate((el) => new Promise((tamam, hata) => {
+    const bitis = performance.now() + 2000;
+    const bak = () => (el === document.activeElement ? tamam() : performance.now() > bitis ? hata(new Error('Pencere kapanınca odak İncele düğmesine dönmeli.')) : requestAnimationFrame(bak));
+    bak();
+  }));
+  await kart.getByText('Kapsam: Sayfa 1–3').waitFor();
+}
+
+/** Excel kapsamı: çalışma sayfası ve hücre aralığı; boş hücre boş kalır, sayı uydurulmaz. */
+async function e4bExcelKapsami(page, kart, ad, giris, { goruntu, gecersiz = false }) {
+  await e4bTikla(kart.getByRole('button', { name: new RegExp(`^${ad}, belge \\d+, incele ve kapsam seç$`, 'u') }), giris);
+  const pencere = e4bIncele(page);
+  // Gizli olmayan iki çalışma sayfası: Ölçümler (7 dolu hücre, B3 eksik) ve Arşiv (2 dolu hücre, kapsam dışı kalacak).
+  await pencere.getByText('2 çalışma sayfası · 9 dolu hücre').waitFor();
+  const hucreler = pencere.locator('.ers-inspector-grid tbody td');
+  assert.deepEqual(await hucreler.allTextContents(), ['Ölçüt', 'Değer', 'Teslim edilen paket', '12', 'Bekleyen paket', '', 'İptal edilen paket', '3']);
+  assert.ok(await hucreler.nth(5).evaluate((el) => el.classList.contains('is-empty')), 'Eksik hücre boş gösterilmeli, sıfır değil.');
+  await pencere.getByText(/Formüller çalıştırılmaz; boş hücre sıfır sayılmaz/u).waitFor();
+  const aralikKipi = pencere.locator('label.ers-segment').filter({ hasText: 'Bu sayfada aralık' });
+  await e4bTikla(aralikKipi, giris);
+  const yazi = pencere.getByRole('textbox', { name: 'Hücre aralığı' });
+  if (gecersiz) {
+    await yazi.fill('A0');
+    await pencere.getByText('Hücre aralığını A2:H51 biçiminde yazın.').waitFor();
+    await yazi.fill('A1:D20');
+    await pencere.getByText('Aralık dolu alanın (A1:B4) içinde kalmalı.').waitFor();
+    await yazi.fill('B3');
+    await pencere.getByText('Seçilen aralıkta dolu hücre yok.').waitFor();
+    assert.equal(await pencere.getByRole('button', { name: 'Kapsamı uygula…' }).getAttribute('aria-disabled'), 'true');
+  }
+  if (giris.klavye || giris.dokunmatik) await yazi.fill('a2:b4');
+  else {
+    await hucreler.nth(2).click();
+    await hucreler.nth(7).click();
+    assert.equal(await yazi.inputValue(), 'A2:B4');
+  }
+  await pencere.locator('.ers-inspector-consequence').filter({ hasText: '“Ölçümler” çalışma sayfasındaki A2:B4 aralığını' }).waitFor();
+  await goruntu('02-excel-inceleme');
+  await e4bTikla(pencere.getByRole('button', { name: 'Kapsamı uygula…' }), giris);
+  await e4bTikla(pencere.getByRole('button', { name: 'Evet, kapsamı değiştir' }), giris);
+  await pencere.locator('.ers-inspector-status').filter({ hasText: 'Kapsam güncellendi: “Ölçümler” çalışma sayfası · A2:B4.' }).waitFor();
+  await page.keyboard.press('Escape');
+  await pencere.waitFor({ state: 'hidden' });
+  await kart.getByText('Kapsam: “Ölçümler” çalışma sayfası · A2:B4').waitFor();
+}
+
+/** Bölümde en az iki dolu paragrafı olan ilk düzenleyici (seçim için). */
+async function e4bIkiParagrafliBolum(page) {
+  const kimlik = await page.evaluate(() => [...document.querySelectorAll('.ers-paper .ProseMirror[id^="ers-editor-"]')]
+    .find((kok) => [...kok.children].filter((el) => el.tagName === 'P' && el.textContent.trim()).length >= 2)?.id.slice('ers-editor-'.length) ?? null);
+  assert.ok(kimlik, 'En az iki paragraflı bir bölüm bulunmalı.');
+  return kimlik;
+}
+
+/** İki komşu paragrafı seçer: klavyede Shift+↓, diğerlerinde DOM seçimi (ProseMirror seçimi okur). */
+async function e4bParagraflariSec(page, bolum, giris) {
+  const paragraflar = page.locator(`#ers-editor-${bolum} > p`);
+  await paragraflar.first().scrollIntoViewIfNeeded();
+  await paragraflar.first().click();
+  await paragraflar.first().evaluate((p) => {
+    const ilk = p;
+    const ikinci = [...p.parentElement.children].slice([...p.parentElement.children].indexOf(p) + 1).find((el) => el.tagName === 'P');
+    const secim = window.getSelection();
+    if (!ikinci) throw new Error('İkinci paragraf yok.');
+    const son = ikinci.lastChild ?? ikinci;
+    secim.setBaseAndExtent(ilk.firstChild ?? ilk, 0, son, son.nodeType === Node.TEXT_NODE ? son.length : son.childNodes.length);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await page.waitForTimeout(80);
+  if (giris.klavye) {
+    // Klavye kullanıcısı seçimden sonra araç çubuğuna geçer; ProseMirror seçimi odak gidince korunur.
+    await page.locator('.ers-tool-ai').focus();
+  }
+}
+
+/** Dönüşüm: seçili paragraflar madde listesine; öneri karşılaştırılır, seçeneklere dönülür ve uygulanır. */
+async function e4bMaddeleDonusumu(page, bolum, giris, agGecidi, { goruntu, hata = false, iptal = false }) {
+  const ac = async () => {
+    await e4bParagraflariSec(page, bolum, giris);
+    const dugme = page.locator('.ers-tool-ai');
+    if (giris.klavye) await dugme.press('Enter');
+    else await e4bTikla(dugme, giris);
+    const pencere = e4bDuzenle(page);
+    await pencere.waitFor();
+    return pencere;
+  };
+  const onceMetin = await page.locator(`#ers-editor-${bolum}`).innerText();
+  let pencere = await ac();
+  assert.equal(await pencere.getByRole('radio', { name: 'Seçili 2 paragraf' }).isChecked(), true, 'İki paragraf seçimi blok kapsamı olmalı.');
+  assert.equal(await pencere.getByRole('radio', { name: 'Madde işaretli listeye dönüştür' }).isChecked(), true);
+  assert.equal(await pencere.getByRole('radio', { name: 'Daha açık ifade et' }).isDisabled(), true, 'Blok kapsamında ifade eylemleri seçilemez.');
+  for (const grup of ['Biçimi dönüştür', 'İfadeyi iyileştir', 'Vurguyu değiştir', 'İçeriği zenginleştir', 'Serbest istek']) await pencere.getByRole('group', { name: grup }).waitFor();
+  await e4bPencereSigiyor(page, pencere, 'Bilgin ile düzenle');
+  await goruntu('04-donusum-secenekleri');
+  const cagri = agGecidi.calls.length;
+  if (iptal) {
+    await e4bTikla(pencere.getByRole('button', { name: 'Öneri iste' }), giris);
+    await pencere.getByText('Bilgin öneri hazırlıyor…').waitFor();
+    await e4bTikla(pencere.getByRole('button', { name: 'İptal et' }), giris);
+    await pencere.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator(`#ers-editor-${bolum}`).innerText(), onceMetin, 'İptal edilen öneri taslağı değiştirmez.');
+    await page.waitForTimeout(1800);
+    assert.equal(await page.locator(`#ers-editor-${bolum}`).innerText(), onceMetin, 'Geç gelen yanıt uygulanmaz.');
+    pencere = await ac();
+  }
+  await e4bTikla(pencere.getByRole('button', { name: 'Öneri iste' }), giris);
+  if (hata) {
+    await pencere.getByRole('alert').waitFor({ timeout: 20000 });
+    assert.equal(agGecidi.calls.length, cagri + 1, 'Geçersiz yanıt kendiliğinden yeniden denenmez.');
+    assert.equal(await page.locator(`#ers-editor-${bolum}`).innerText(), onceMetin, 'Başarısız öneri taslağı değiştirmez.');
+    await goruntu('05-yz-hatasi');
+    await e4bTikla(pencere.getByRole('button', { name: 'Öneri iste' }), giris);
+  }
+  await pencere.getByRole('heading', { name: 'Öneriyi karşılaştır' }).waitFor({ timeout: 20000 });
+  await pencere.getByText(/Kabul ederseniz yalnızca seçili bloklar/u).waitFor();
+  await goruntu('05-donusum-onerisi');
+  const istek = agGecidi.donusumler.at(-1);
+  assert.equal(istek.eylem, 'maddele');
+  for (const ileti of istek.iletiler) {
+    assert.equal(ileti.includes(E4B_DIS_SAYFA) || ileti.includes(E4B_DIS_TABLO), false, 'Dönüşüm iletisi kapsam dışı içerik taşımaz.');
+    assert.equal(ileti.startsWith('EK KAYNAK İLETİSİ'), false, 'Biçim dönüşümü ek kaynak iletisi almaz.');
+  }
+  await e4bTikla(pencere.getByRole('button', { name: 'Seçeneklere dön' }), giris);
+  await pencere.getByRole('button', { name: 'Öneri iste' }).waitFor();
+  assert.ok(await pencere.getByRole('button', { name: 'Öneri iste' }).evaluate((el) => el === document.activeElement), 'Seçeneklere dönüşte odak öneri isteme düğmesinde olmalı.');
+  assert.equal(await page.locator(`#ers-editor-${bolum}`).innerText(), onceMetin, 'Seçeneklere dönüş taslağı değiştirmez.');
+  const oncekiCagri = agGecidi.calls.length;
+  await e4bTikla(pencere.getByRole('button', { name: 'Öneri iste' }), giris);
+  await pencere.getByRole('heading', { name: 'Öneriyi karşılaştır' }).waitFor({ timeout: 20000 });
+  assert.equal(agGecidi.calls.length, oncekiCagri + 1, 'Yönetici yeniden istediğinde tek çağrı yapılır.');
+  await e4bTikla(pencere.getByRole('button', { name: 'Öneriyi uygula' }), giris);
+  await pencere.waitFor({ state: 'hidden' });
+  const liste = page.locator(`#ers-editor-${bolum} > ul > li`);
+  await liste.first().waitFor();
+  assert.ok(await liste.count() >= 2, 'Seçili paragraflar madde listesine dönüşmeli.');
+  return { maddeler: await liste.allTextContents() };
+}
+
+/** Bağlamsal panelde Bölüm sekmesini açar (dar görünümde çekmece önce açılır). */
+async function e4bBolumSekmesi(page, giris) {
+  if (await page.locator('.ers-panel-trigger').isVisible()) {
+    if ((await page.locator('.ers-panel-trigger').getAttribute('aria-expanded')) !== 'true') await e4bTikla(page.locator('.ers-panel-trigger'), giris);
+  }
+  const sekme = page.getByRole('tab', { name: 'Bölüm', exact: true });
+  await e4bTikla(sekme, giris);
+  const panel = page.locator('#ers-ppanel-bolum');
+  await panel.waitFor();
+  return panel;
+}
+
+async function e4bPaneliKapat(page) {
+  if (await page.locator('.ers-panel[role="dialog"]').count()) await page.getByRole('button', { name: 'Paneli kapat' }).click();
+}
+
+/**
+ * 4I-E4B yönetici yolculuğu. Kaynaklı senaryolarda: (1) sentetik PDF ve Excel yükleme, (2) PDF önizlemesi ve sayfa
+ * durumları, (3) sayfa aralığı ve sonucun onaydan önce açıklanması, (4) iki adımlı onay ve "Geri dön", (5) Excel
+ * önizlemesi ve boş hücre, (6) hücre aralığı, (7) kapsamlı üretim ve kapsam dışının yazara sızmaması, (8) iki
+ * paragrafın seçilmesi, (9) "Bilgin ile düzenle" seçenekleri, (10) öneri ve karşılaştırma, (11) seçeneklere dönüş,
+ * (12) kabul ve madde listesi, (13) Bölüm sekmesi ve kaynak kapsamı, (14) salt okunur kaynak incelemesi, (15) yeniden
+ * sentez önerisi ve yalnız izinli kaynaklar, (16) reddetme ya da kabul, (17) kayıt, (18) yeniden açma, (19) inceleme,
+ * (20) onay, (21) Word indirme, (22) Word'de liste ve kapsam notu, (23) kapsam dışının Word'e sızmaması, (24) model
+ * çağrısı sayısı. Çeşitler: geçersiz girdi, iptal, yapay zekâ hatası, bayat öneri, süresi dolan kaynak, kaynaksız
+ * rapor, üretimden sonra kapsam değişikliği.
+ */
+export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
+  const ayar = senaryo.donusumAyari ?? {};
+  const giris = { klavye: Boolean(ayar.klavye), dokunmatik: await page.evaluate(() => navigator.maxTouchPoints > 0) };
+  const { componentGateway } = await import('../test/helpers/reportComponentScenario.mjs');
+  const yardimci = await import('../test/helpers/executiveStudioHarness.mjs');
+  const haftalik = ayar.haftalik ? await import('../test/helpers/weeklyTeamReportScenario.mjs') : null;
+  const agGecidi = e4bAgGecidi({ yardimci, gecit: componentGateway({ ikiParagraf: !haftalik, haftalik }) }, { hata: Boolean(ayar.yzHatasi), gecikme: ayar.iptal ? 1500 : 0 });
+  const studyoAyarlari = haftalik && { sicil: haftalik.WEEKLY_TEAM_LEADER, seed: haftalik.weeklyTeamReportSeed(), now: haftalik.WEEKLY_TEAM_NOW };
+  const kaynakli = !ayar.kaynaksiz;
+  const goruntu = async (ad) => { if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${ad}.png` }); };
+  if (senaryo.forcedColors) await page.emulateMedia({ forcedColors: 'active' });
+  await raporStudyosuTamAkis(page, url, async ({ advance, deps }) => {
+    const studyo = await import('../src/server/ai/report/reportStudioService.js');
+    const sunum = sunumKarti(page);
+    await sunum.waitFor();
+    if (ayar.gorsel) await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI[ayar.gorsel], giris);
+    if (ayar.ayrinti || haftalik) await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), AYRINTI_ETIKETLERI[ayar.ayrinti ?? 'kapsamli'], giris);
+    if (ayar.kapak === 'acik') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }), 'Beyaz kapak', giris);
+    if (ayar.ozelYapi) await kipSec(page, 'Özelleştirilmiş');
+    const kart = page.getByRole('region', { name: /^Ek kaynaklar/u });
+    let e4bDosyalar = [];
+    if (kaynakli) {
+      e4bDosyalar = await e4bKaynakDosyalari();
+      const yuklenecek = [];
+      if (haftalik) {
+        const { files, ekBilgi } = haftalik.weeklyTeamReportSources();
+        await kart.getByRole('textbox', { name: /Ek bilgi/u }).fill(ekBilgi);
+        const turu = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+        yuklenecek.push(...files.slice(0, 3).map((dosya) => ({ name: dosya.ad, buffer: dosya.icerik, mimeType: turu[dosya.ad.split('.').at(-1)] })));
+      }
+      yuklenecek.push(...e4bDosyalar);
+      await kart.locator('input[type="file"]').setInputFiles(yuklenecek);
+      const liste = kart.getByRole('list', { name: 'Yüklenen belgeler' });
+      await liste.locator(':scope > li').nth(yuklenecek.length - 1).waitFor({ timeout: 30000 });
+      await kart.locator('.ers-source-inspect:not([disabled])').nth(yuklenecek.length - 1).waitFor({ timeout: 30000 });
+      await e4bPdfKapsami(page, kart, e4bDosyalar[0].name, giris, { goruntu, gecersiz: Boolean(ayar.gecersiz) });
+      await e4bExcelKapsami(page, kart, e4bDosyalar[1].name, giris, { goruntu, gecersiz: Boolean(ayar.gecersiz) });
+      assert.equal(await calismaAlaniTasmasi(page), 0, `${senaryo.ad}: kaynak kartı çalışma alanını yatay kaydırmamalı.`);
+      await goruntu('03-kaynak-karti');
+    }
+
+    // (7) Kapsamlı üretim: yazar yalnızca seçilen kapsamı görür.
+    let taslak;
+    const basliklar = await olusturVeBekle(page, null, (deger) => { taslak = deger; });
+    assert.equal(agGecidi.calls.length, 1, 'Üretim tek model çağrısıdır.');
+    const yazarIletileri = agGecidi.calls[0].messages.map(({ content }) => content).join('\n');
+    assert.equal(yazarIletileri.includes(E4B_DIS_SAYFA) || yazarIletileri.includes(E4B_DIS_TABLO), false, 'Yazar kapsam dışı içeriği görmez.');
+    if (kaynakli) {
+      assert.match(yazarIletileri, /"secilen_kapsam":"Sayfa 1–3"/u);
+      assert.match(yazarIletileri, /Kuzey hattı donanım teslimi/u);
+    }
+    if (haftalik) {
+      const { evidenceOf } = await import('../test/helpers/reportComponentScenario.mjs');
+      assert.equal(evidenceOf(agGecidi.calls[0].messages).kanitlar.filter(({ tur }) => tur === 'gorev').length, 50);
+    }
+    await page.locator('.ers-paper .ProseMirror').first().waitFor();
+    assert.equal(await calismaAlaniTasmasi(page), 0, `${senaryo.ad}: çalışma alanı yatay kaymamalı.`);
+
+    if (ayar.gecersizlesme) {
+      // Üretimden sonra kapsam değişikliği taslağı mevcut yaşam döngüsüyle kapatır; sonuç onaydan önce açıklanır.
+      await page.getByRole('button', { name: /^1\. Yapılandır/u }).click();
+      await kart.waitFor();
+      await e4bTikla(kart.getByRole('button', { name: new RegExp(`^${e4bDosyalar[0].name}, belge \\d+, incele ve kapsam seç$`, 'u') }), giris);
+      const pencere = e4bIncele(page);
+      await pencere.locator('.ers-inspector-page').first().waitFor();
+      await e4bTikla(pencere.locator('label.ers-segment').filter({ hasText: 'Tüm belge' }), giris);
+      await pencere.locator('.ers-inspector-consequence').filter({ hasText: 'Belgenin tamamı kullanılacak' }).waitFor();
+      assert.match(await pencere.locator('.ers-inspector-consequence').textContent(), /rapor taslakları kullanılamaz olur/u);
+      await e4bTikla(pencere.getByRole('button', { name: 'Kapsamı uygula…' }), giris);
+      await e4bTikla(pencere.getByRole('button', { name: 'Evet, kapsamı değiştir' }), giris);
+      await pencere.locator('.ers-inspector-status').filter({ hasText: /1 rapor taslağı geçersiz kılındı/u }).waitFor();
+      await goruntu('06-gecersizlesme');
+      await page.keyboard.press('Escape');
+      await assert.rejects(studyo.readStudioDraft({ draftId: taslak.kimlik, deps }), (error) => error.code === 'STUDIO_DRAFT_INVALIDATED');
+      assert.equal(agGecidi.calls.length, 1, 'Kapsam değişikliği model çağırmaz.');
+      return;
+    }
+
+    // (8–12) Dönüşüm.
+    const bolum = await e4bIkiParagrafliBolum(page);
+    const { maddeler } = await e4bMaddeleDonusumu(page, bolum, giris, agGecidi, { goruntu, hata: Boolean(ayar.yzHatasi), iptal: Boolean(ayar.iptal) });
+    await page.getByText('Kaydedildi', { exact: true }).first().waitFor({ timeout: 20000 });
+    await goruntu('06-donusum-uygulandi');
+
+    // (13–14) Bölüm sekmesi: başlık, amaç, kaynaklar ve kapsam tek yerde; inceleme salt okunurdur.
+    const panel = await e4bBolumSekmesi(page, giris);
+    await panel.locator('.ers-sp-head h4').waitFor();
+    if (kaynakli) {
+      await panel.getByText('Kapsam: Sayfa 1–3').waitFor();
+      await panel.getByText('Kapsam: “Ölçümler” çalışma sayfası · A2:B4').waitFor();
+    } else await panel.getByText('Bu rapor ek kaynak kullanmadan hazırlandı.').waitFor();
+    await goruntu('07-bolum-sekmesi');
+    if (ayar.suresiDolmus) {
+      advance(61 * 60 * 1000);
+      await e4bTikla(panel.getByRole('button', { name: `${e4bDosyalar[0].name} kaynağını incele` }), giris);
+      await e4bIncele(page).getByText(/Kaynak oturumunun süresi doldu/u).waitFor({ timeout: 15000 });
+      await goruntu('08-suresi-dolmus');
+      // Kaynak oturumu ve taslak aynı 60 dakikalık geçici süreye sahiptir; hangisi önce süpürülürse taslak kapanır.
+      await assert.rejects(studyo.readStudioDraft({ draftId: taslak.kimlik, deps }), (error) => ['STUDIO_DRAFT_INVALIDATED', 'STUDIO_DRAFT_EXPIRED'].includes(error.code), 'Kaynağı süresi dolan taslak kapanmalı.');
+      assert.equal(agGecidi.calls.length, 3, 'Süresi dolan kaynak model çağrısı başlatmaz.');
+      return;
+    }
+    if (kaynakli) {
+      await e4bTikla(panel.getByRole('button', { name: `${e4bDosyalar[0].name} kaynağını incele` }), giris);
+      const pencere = e4bIncele(page);
+      await pencere.getByText(/Yapılandır aşamasındaki Ek kaynaklar kartından/u).first().waitFor();
+      assert.equal(await pencere.getByRole('button', { name: 'Kapsamı uygula…' }).count(), 0, 'Düzenle aşamasında kapsam değiştirilemez.');
+      await page.keyboard.press('Escape');
+      await pencere.waitFor({ state: 'hidden' });
+    }
+
+    // (15–16) Yeniden sentez: yalnızca izinli ve kapsamlı kaynaklarla; reddedilen öneri taslağı değiştirmez.
+    const sentezBolumu = await page.evaluate(() => document.querySelector('#ers-ppanel-bolum .ers-sp-head h4')?.textContent);
+    assert.ok(sentezBolumu);
+    const onceSentez = await page.locator('.ers-paper').innerText();
+    await e4bTikla(panel.getByRole('button', { name: 'Bölümü yeniden sentezle…' }), giris);
+    const sentez = e4bDuzenle(page);
+    await sentez.waitFor();
+    assert.equal(await sentez.getByRole('radio', { name: 'Bölümü yeniden sentezle' }).isChecked(), true);
+    await sentez.getByText(/bu bölüme izin verilen ek kaynaklarla baştan yazılır/u).waitFor();
+    await e4bTikla(sentez.getByRole('button', { name: 'Öneri iste' }), giris);
+    await sentez.getByRole('heading', { name: 'Öneriyi karşılaştır' }).waitFor({ timeout: 20000 });
+    const sentezIstegi = agGecidi.donusumler.at(-1);
+    assert.equal(sentezIstegi.eylem, 'yeniden_sentezle');
+    const sentezIletileri = sentezIstegi.iletiler.join('\n');
+    assert.equal(sentezIletileri.includes(E4B_DIS_SAYFA) || sentezIletileri.includes(E4B_DIS_TABLO), false, 'Yeniden sentez kapsam dışını görmez.');
+    if (kaynakli) assert.ok(sentezIstegi.iletiler.some((ileti) => ileti.startsWith('EK KAYNAK İLETİSİ')), 'Yeniden sentez izinli ek kaynakları görür.');
+    await goruntu('08-sentez-onerisi');
+    if (ayar.bayatOneri) {
+      // Öneri beklerken taslak başka pencerede değişir: bayat öneri yeni düzenlemenin üzerine yazılamaz.
+      const guncel = await studyo.readStudioDraft({ draftId: taslak.kimlik, deps });
+      const belge = JSON.parse(JSON.stringify(guncel.belge));
+      const hedef = belge.bolumler.find((item) => item.bloklar.some((blok) => blok.tur === 'paragraf' && blok.parcalar?.length));
+      hedef.bloklar.find((blok) => blok.tur === 'paragraf').parcalar = [{ metin: 'Başka pencerede yapılan yeni düzenleme.' }];
+      await studyo.saveStudioDraft({ draftId: taslak.kimlik, deps, body: { surum: guncel.surum, belge } });
+      await e4bTikla(sentez.getByRole('button', { name: 'Öneriyi uygula' }), giris);
+      await page.getByText('Taslak başka bir pencerede değişti').waitFor({ timeout: 20000 });
+      const sunucu = await studyo.readStudioDraft({ draftId: taslak.kimlik, deps });
+      assert.match(JSON.stringify(sunucu.belge), /Başka pencerede yapılan yeni düzenleme\./u, 'Yeni düzenleme korunmalı.');
+      assert.doesNotMatch(JSON.stringify(sunucu.belge), /yöneticinin seçtiği kaynak kapsamı ve yetkili Rota kayıtlarıyla yeniden düzenlendi/u, 'Bayat öneri kaydedilmemeli.');
+      await goruntu('09-bayat-oneri');
+      return;
+    }
+    // Kabul edilen yeniden sentez aynı bölümü baştan yazar: önceki dönüşümün madde listesi yerine sentez paragrafları gelir.
+    const SENTEZ_CUMLESI = 'yetkili Rota kayıtlarıyla yeniden düzenlendi';
+    let beklenenMaddeler = maddeler;
+    if (ayar.sentezKabul) {
+      await e4bTikla(sentez.getByRole('button', { name: 'Öneriyi uygula' }), giris);
+      await sentez.waitFor({ state: 'hidden' });
+      await page.locator(`#ers-editor-${bolum}`).getByText(SENTEZ_CUMLESI, { exact: false }).first().waitFor();
+      assert.equal(await page.locator(`#ers-editor-${bolum} > ul > li`).count(), 0, 'Yeniden sentez bölümü baştan yazar.');
+      beklenenMaddeler = [];
+    } else {
+      await e4bTikla(sentez.getByRole('button', { name: 'Reddet' }), giris);
+      await sentez.waitFor({ state: 'hidden' });
+      assert.equal(await page.locator('.ers-paper').innerText(), onceSentez, 'Reddedilen öneri taslağı değiştirmez.');
+    }
+    await e4bPaneliKapat(page);
+
+    // (17–18) Kayıt ve yeniden açma.
+    await page.getByText('Kaydedildi', { exact: true }).first().waitFor({ timeout: 20000 });
+    await page.reload();
+    await sayfayiAc(page, 'rapor', 'Raporlar');
+    await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+    await page.getByRole('button', { name: /^3\. Düzenle/u }).click();
+    const editor = page.locator(`#ers-editor-${bolum}`);
+    await editor.waitFor({ timeout: 20000 });
+    if (beklenenMaddeler.length) await editor.locator(':scope > ul > li').first().waitFor({ timeout: 20000 });
+    else await editor.getByText(SENTEZ_CUMLESI, { exact: false }).first().waitFor({ timeout: 20000 });
+    assert.deepEqual(await editor.locator(':scope > ul > li').allTextContents(), beklenenMaddeler, 'Yeniden açılan Stüdyo kabul edilen öneriyi korumalı.');
+
+    // (19–23) İnceleme, onay ve Word.
+    for (let kalan = await page.locator('.ers-paper .ers-claim-issue.is-component.is-acik').count(); kalan > 0; kalan -= 1) {
+      await page.locator('.ers-paper').getByRole('button', { name: /^Bileşensiz devam et — İşaret /u }).first().click();
+      await page.waitForFunction((beklenen) => document.querySelectorAll('.ers-paper .ers-claim-issue.is-component.is-acik').length === beklenen, kalan - 1, { timeout: 15000 });
+    }
+    const guncelBasliklar = await page.locator('.ers-paper .ers-doc-heading').evaluateAll((ogeler) => ogeler.map((baslik) => {
+      const kopya = baslik.cloneNode(true);
+      kopya.querySelector('.ers-doc-num')?.remove();
+      return kopya.textContent.trim();
+    }));
+    if (!ayar.ozelYapi) assert.deepEqual(guncelBasliklar, basliklar);
+    const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, guncelBasliklar, { kanitGorseli: ayar.gorsel !== 'duzyazi_agirlikli', kapak: ayar.kapak });
+    const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
+    const xml = readZipEntries(readFileSync(hedef)).get('word/document.xml').toString('utf8');
+    for (const madde of beklenenMaddeler) assert.ok(xml.includes(madde.replace(/&/gu, '&amp;')), `Word belgesi madde listesini taşımalı: ${madde}`);
+    if (beklenenMaddeler.length) assert.ok(xml.includes('<w:numPr>'), 'Word belgesinde liste numaralandırması olmalı.');
+    else assert.ok(xml.includes(SENTEZ_CUMLESI), 'Word belgesi kabul edilen yeniden sentezi taşımalı.');
+    assert.equal(xml.includes(E4B_DIS_SAYFA) || xml.includes(E4B_DIS_TABLO), false, 'Word belgesi kapsam dışı içerik taşımaz.');
+    assert.equal(xml.includes(E4B_KAPSAM_CUMLESI), kaynakli, 'Kapsam notu yalnızca kapsamlı kaynakta yazılır.');
+    for (const iz of ['Seçeneklere dön', 'Öneriyi uygula', 'data-ers', 'Bilgin ile düzenle']) assert.equal(xml.includes(iz), false, `Word belgesi arayüz izi taşımamalı: ${iz}`);
+    // (24) Model çağrıları: üretim, iki dönüşüm isteği (seçeneklere dönüşten sonra yönetici yeniden ister) ve yeniden
+    // sentez; iptal ya da hata varyantında yöneticinin istediği bir ek çağrı. Olağan düzenleme model çağırmaz.
+    assert.equal(agGecidi.calls.length, 4 + (ayar.yzHatasi ? 1 : 0) + (ayar.iptal ? 1 : 0), 'Olağan düzenleme model çağırmaz; gizli yeniden deneme yoktur.');
+  }, { agGecidi, studyoAyarlari, kaynaklar: kaynakli });
 }

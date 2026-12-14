@@ -1,0 +1,206 @@
+{
+  "kayit": "4i-e4b-gelismis-kaynak-ve-donusumler-2026-12-14",
+  "veri": "sentetik",
+  "kurum_ici_nitelendirme": false,
+  "tasiyici": "scripts/planner-model-adapter.mjs (Claude CLI köprüsü, değiştirilmedi), scripts/haftalik-ekip-raporu-kiyasi.mjs donusum üzerinden",
+  "model": "claude-haiku-5-5",
+  "efor": "low",
+  "yeniden_deneme": 0,
+  "model_yukseltme": 0,
+  "kopru_gevsetmesi": 0,
+  "onceden_belirlenen_sinirlar": {
+    "kayit_ani": "2026-12-14T16:40:45Z",
+    "senaryo": "50 görevli haftalık ekip; Kapsamlı; bileşensiz; ek kaynaklı",
+    "secim_gerekcesi": "E4A koşusu Kapsamlı ve bileşenli istemle 61.660 çıktı sınırını aştı; CLI ikinci bir istek açtı (PLANNER_CALL_COUNT_UNEXPECTED). Bileşensiz Kapsamlı istem daha kısadır (51.920 karakter) ve istenen çıktı sınırı 55.660'tır. Uygulamanın çıktı sınırları değiştirilmedi.",
+    "butce": {
+      "uretim": { "saglayici_istegi": 1, "onbelleksiz_girdi": 120000, "cikti_dusunme_dahil": 64000, "cagri_suresi_ms": 600000 },
+      "maddele": { "saglayici_istegi": 1, "onbelleksiz_girdi": 60000, "cikti_dusunme_dahil": 24576, "cagri_suresi_ms": 300000 },
+      "sentez": { "saglayici_istegi": 1, "onbelleksiz_girdi": 60000, "cikti_dusunme_dahil": 24576, "cagri_suresi_ms": 300000 },
+      "toplam_saglayici_istegi": 3
+    },
+    "kurallar": [
+      "yeniden deneme yok",
+      "model yükseltme yok",
+      "köprü gevşetmesi yok",
+      "her adımdan önce toplam istek denetlenir",
+      "üretim reddedilirse yinelenmez; dönüşümler etiketli belirlenimci yedek taslakta yapılır",
+      "ham yanıt depoya girmez"
+    ]
+  },
+  "sonuc": "üç adım da ilk istekte geçerli; toplam 3 sağlayıcı isteği; betik çıkış kodu 0",
+  "toplam": {
+    "saglayici_api_istegi": 3,
+    "kopru_cagrisi": 3,
+    "sure_ms": 202026,
+    "kullanim": {
+      "input_tokens": 6,
+      "cache_creation_input_tokens": 59142,
+      "cache_read_input_tokens": 1835,
+      "output_tokens": 51674,
+      "thinking_tokens": 41037
+    },
+    "kullanim_notu": "Toplamlar üç köprü defterinin sonuç satırlarının toplamıdır. Önbellek yazma ücretsiz değildir ve önbelleksiz girdi bütçesine sayılır. Ücret hesaplanmadı; köprü maliyet bildirmez."
+  },
+  "adimlar": [
+    {
+      "sira": 1,
+      "adim": "uretim",
+      "amac": "50 görevli haftalık ekip raporu; Kapsamlı; bileşensiz; ek kaynaklı; gerçek yazar istemi, sağlayıcı köprüsü, ayrıştırıcı ve Stüdyo",
+      "sonuc": "gecerli_taslak",
+      "butce_durumu": "uygun",
+      "saglayici_api_istegi": 1,
+      "kopru_turu": 1,
+      "dusunme_blogu": 1,
+      "bitis_nedeni": "end_turn",
+      "istenen_cikti_siniri": 55660,
+      "istem_karakteri": 51920,
+      "kopru_sure_ms": 150202,
+      "gozlenen_modeller": ["claude-haiku-5-5"],
+      "efor_gozlenen": "low",
+      "dusunme": "on",
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 30678,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 39607,
+        "thinking_tokens": 31580
+      },
+      "istem_ozeti": "96cbce5002d8bf8b09857d2c1b78cb5baa60c7e5f3f3ecf324649c029e28d71f",
+      "yanit_ozeti": "3ba7c9f204be9f5648aee9e82da4b74873d33a16b45b8a54c80066882e20e38f",
+      "taslak": { "bolum_sayisi": 6, "sozcuk": 979, "isaretli_iddia": 0 },
+      "cetvel_olcumu": {
+        "yontem": "Model çağrısı olmadan yeniden oynatma: aynı yığın ve yapılandırmayla istem yeniden kuruldu, SHA-256 özeti kayıtlı istem özetiyle eşleşti ve kayıtlı yanıt (yanıt özeti eşleşti) değişmemiş 50 görevli cetvelle (surum 1) ölçüldü. Word ölçüleri bu kipte yoktur (dönüşüm kipi dışa aktarmaz).",
+        "modele_giden_gorev": 50,
+        "disarida_kalan_gorev": 0,
+        "atif_yapilan_gorev": 36,
+        "atif_yapilan_belge": ["Y0", "Y1", "Y2", "Y3"],
+        "paragraf": 20,
+        "atifsiz_paragraf": 0,
+        "iddia": 36,
+        "iddia_siniflari": { "nesnel_olgu": 31, "desteklenen_yorum": 5, "editoryal_dil": 0, "desteksiz_maddi_iddia": 0 },
+        "kapsanan_kritik_olgu": "12/12",
+        "negatif_iz_iletide": 0,
+        "negatif_iz_taslakta": 0,
+        "negatif_baslik_taslakta": 0,
+        "kelimesi_kelimesine_gorev_basligi": 14,
+        "word": {
+          "yontem": "Aynı model çağrısız yeniden oynatmada bölüm incelemesi, beyanlı onay ve dışa aktarım (kıyas betiğinin kosu kipindeki yol); LibreOffice 24.2.7.2 ile çizildi ve her sayfa incelendi",
+          "sayfa": 9,
+          "kapak": 1,
+          "govde": "sayfa 2–5: üç dolu sayfa ve 5. sayfada kaynak notunun iki satırlık taşması",
+          "ek": 4,
+          "negatif_iz_wordde": 0,
+          "negatif_baslik_wordde": 0
+        }
+      },
+      "editoryal_degerlendirme": {
+        "niteligi": "Uygulayıcının tek okuması; bağımsız insan puanı değildir. Cetvel ve kritik olgular değiştirilmedi.",
+        "basarilar": "Dört kilometre taşı tarihleriyle, 12 kritik bulgunun kapatılması, çok faktörlü doğrulama kapsamı, bilet sayısındaki düşüş ve proje başına tamamlanan işler aktarıldı.",
+        "risk_ve_bagimlilik": "Doğrulama testi → canlı geçiş, yedek donanım → Bölge 3 kurulumu ve lisans sona erme tarihi zincir olarak açıklandı; küçük gecikmeler ayrı paragrafta.",
+        "kararlar": "Canlı geçiş tarihi kararı (13 Kasım), yedek donanım ek bütçe talebi ve lisans satın alma onayı.",
+        "oncelikler": "Önümüzdeki Dönem Öncelikleri bölümünde tarihli olarak.",
+        "kaynak_atfi": "Ek kaynak bilgisi doğal dille belirtildi (notta, ek bilgide, güvenlik özetinde); canlı geçiş tarih çelişkisinde Rota kaydının yetkili olduğu yazıldı.",
+        "tekrar": "Orta: üç ana risk Yönetici Değerlendirmesi, Riskler ve Genel Sonuç bölümlerinde yineleniyor; lisansın 15 Kasım'da sona ermesi üç kez geçiyor.",
+        "tutarlilik_ve_dil": "Akıcı, doğal Türkçe; birkaç genel kapanış cümlesi dışında dolgu yok.",
+        "uzunluk": "979 sözcük; gövde 4–6 sayfa hedefinin altında (üç dolu sayfa). Kritik olgular ve yönetim bağlamı korunduğu için kısa ama yeterli değerlendirildi; belirlenimci amiral belge 4 gövde sayfasıdır.",
+        "genel_yararlilik": "Yönetim için kullanılabilir bir haftalık rapor; veri dökümü ya da aşırı özet değil."
+      }
+    },
+    {
+      "sira": 2,
+      "adim": "maddele",
+      "amac": "Madde işaretli listeye dönüştür; seçili blok kapsamı (Yönetici Değerlendirmesi bölümünde bitişik iki paragraf)",
+      "sonuc": "gecerli_oneri",
+      "istem_surumu": "duzeltme-istemi-2",
+      "butce_durumu": "uygun",
+      "saglayici_api_istegi": 1,
+      "kopru_turu": 1,
+      "dusunme_blogu": 1,
+      "bitis_nedeni": "end_turn",
+      "istenen_cikti_siniri": 12134,
+      "istem_karakteri": 23787,
+      "kopru_sure_ms": 11752,
+      "gozlenen_modeller": ["claude-haiku-5-5"],
+      "efor_gozlenen": "low",
+      "dusunme": "on",
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 14893,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 2707,
+        "thinking_tokens": 2064
+      },
+      "istem_ozeti": "703472d7b7ba9202671faa620179ed6b009026943209966a6c6f69abce896911",
+      "yanit_ozeti": "c24753b8a5736b46573fca977f1bdfc323f0ca2825c6352b6f56535efe99efd5",
+      "olcum": {
+        "blok_once": 2,
+        "blok_sonra": 10,
+        "blok_turleri": { "madde": 10 },
+        "sozcuk_once": 119,
+        "sozcuk_sonra": 114,
+        "sayi": 13,
+        "istemde_olmayan_sayi": 0,
+        "ek_kaynak_iletisi": 0,
+        "isaretli_iddia_once": 0,
+        "isaretli_iddia_sonra": 0
+      },
+      "insan_incelemesi": "Maddeler iki paragrafın olgularını sırasıyla taşır; sayılar, tarihler ve gün sayıları paragraflardakiyle aynıdır. Giriş paragrafı yok; biçim kuralı buna izin verir."
+    },
+    {
+      "sira": 3,
+      "adim": "sentez",
+      "amac": "Bölümü yeniden sentezle; bölüm kapsamı (Dönemin Öne Çıkan Gelişmeleri); yalnızca bölüme izin verilen kanıt ve ek kaynak",
+      "sonuc": "gecerli_oneri",
+      "istem_surumu": "duzeltme-istemi-2",
+      "butce_durumu": "uygun",
+      "saglayici_api_istegi": 1,
+      "kopru_turu": 1,
+      "dusunme_blogu": 1,
+      "bitis_nedeni": "end_turn",
+      "istenen_cikti_siniri": 10988,
+      "istem_karakteri": 24523,
+      "kopru_sure_ms": 39215,
+      "gozlenen_modeller": ["claude-haiku-5-5"],
+      "efor_gozlenen": "low",
+      "dusunme": "on",
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 13571,
+        "cache_read_input_tokens": 1835,
+        "output_tokens": 9360,
+        "thinking_tokens": 7393
+      },
+      "istem_ozeti": "24ca55220ff4c32798fc4de1e1a1704186d9d10a8a4274f5420ca8dbd3312ad8",
+      "yanit_ozeti": "9225758fa07113941df73b1a29bdeabfe090a4891690cb760ae1ede46a914dd2",
+      "olcum": {
+        "blok_once": 3,
+        "blok_sonra": 11,
+        "blok_turleri": { "paragraf": 7, "madde": 4 },
+        "sozcuk_once": 135,
+        "sozcuk_sonra": 432,
+        "sayi": 22,
+        "istemde_olmayan_sayi": 0,
+        "ek_kaynak_iletisi": 1,
+        "isaretli_iddia_once": 0,
+        "isaretli_iddia_sonra": 0
+      },
+      "insan_incelemesi": {
+        "dogru": "Dönemde tamamlanan 15 görev, dört kilometre taşı ve tarihleri, iki açık kilometre taşı, üç kritik öncelikli geciken görev, Destek iş akışında üç tamamlanan görev, canlı geçiş penceresi çelişkisi (23 Kasım Rota ve toplantı notu; 30 Kasım yönetici notu, karar 13 Kasım) cetvelle uyumlu; ek kaynak bilgisi kaynağı belirtilerek aktarıldı.",
+        "hatali": [
+          "\"Ölçüm tablosunda geciken görev toplamı 7, Rota kaydında 4\" diye bir çelişki yazıldı. Cetvele göre Rota'da 7 geciken görev vardır; çelişki yoktur.",
+          "Kullanıcı erişim matrisinin aktarımı için \"Rota kaydında ayrıca görünmüyor\" yazıldı. Görev Rota kaydında vardır."
+        ],
+        "kok_neden_degerlendirmesi": "Dönüşüm istemi yalnızca bölüme ayrılmış kanıt alt kümesini taşır. Model bu alt kümeyi bütün Rota kaydı gibi okuyarak sayım ve yokluk çıkarımı yaptı. Bu bir çıkarımdır; istem kuralları sayı toplamayı ve kanıtta olmayan olguyu yasaklar, ancak alt kümenin bütün kayıt olmadığını açıkça söylemez.",
+        "sunucu_denetimi": "istemde_olmayan_sayi 0: her iki sayı da istemde geçtiği için sayısal köken denetimi bu hatayı yakalamaz. Sunucu anlamsal eşleştirme yapmaz (bilinçli kural).",
+        "uzunluk": "Bölüm 135 sözcükten 432 sözcüğe çıktı. Dönüşüm isteminde sözcük hedefi yoktur; yalnızca en çok blok sınırı uygulanır."
+      },
+      "uygulama_notu": "Kıyas betiği öneriyi Stüdyo'daki \"Öneriyi uygula\" yoluyla aynı biçimde uygular; bu bir yönetici kararı değildir. Arayüzde öneri önce/sonra karşılaştırmasıyla gösterilir ve yöneticinin kabulünü bekler; yukarıdaki iki hatalı ifade bu incelemede düzeltilmesi ya da önerinin reddedilmesi gereken içeriktir."
+    }
+  ],
+  "e4a_karsilastirmasi": {
+    "e4a": { "ayrinti": "kapsamli", "bilesenler": true, "istenen_cikti_siniri": 61660, "saglayici_api_istegi": 2, "output_tokens": 62502, "thinking_tokens": 51445, "sonuc": "reddedildi (PLANNER_CALL_COUNT_UNEXPECTED)" },
+    "e4b_uretim": { "ayrinti": "kapsamli", "bilesenler": false, "istenen_cikti_siniri": 55660, "saglayici_api_istegi": 1, "output_tokens": 39607, "thinking_tokens": 31580, "sonuc": "gecerli_taslak" },
+    "not": "N = 1 ve iki koşunun istemi farklıdır (bileşen yönergesi). Düşünme uzunluğu koşudan koşuya değişir; bu karşılaştırma bileşensiz istemin her zaman tek istekte kalacağını kanıtlamaz."
+  },
+  "ham_yanit": "Üç ham yanıt ve üç köprü defteri yalnızca depo dışındaki sentetik kabul dizinindedir; depoya konmadı."
+}

@@ -45,15 +45,20 @@ export function studioSourcesDiffer(sources, bound, submittedNote, excluded = []
       if (selected?.ekBilgi !== submittedNote) return true;
     } else if (bound?.ekBilgi || selected?.ekBilgi) return true;
   }
+  // 4I-E4B: belgenin kapsamı taslaktakinden farklıysa (sayfa ya da hücre aralığı) rapor yeniden üretilmelidir.
+  const scopeChanged = () => (bound?.belgeler ?? []).some(({ kimlik, kapsam }) => {
+    const current = (sources?.belgeOzetleri ?? []).find((item) => item.kimlik === kimlik);
+    return Boolean(current) && (current.kapsam ?? null) !== (kapsam ?? null);
+  });
   if (!skip.size) {
     if ((selected?.oturum ?? null) !== (bound?.oturum ?? null)) return true;
     return (bound?.belgeler ?? []).length !== (sources?.belgeSayisi ?? 0)
-      || (bound?.belgeler ?? []).some(({ kimlik }) => !sources.belgeKimlikleri?.includes(kimlik));
+      || (bound?.belgeler ?? []).some(({ kimlik }) => !sources.belgeKimlikleri?.includes(kimlik)) || scopeChanged();
   }
   const included = (selected?.belgeKimlikleri ?? []).filter((id) => !skip.has(id));
   if ((included.length ? selected.oturum : null) !== (bound?.oturum ?? null)) return true;
   return (bound?.belgeler ?? []).length !== included.length
-    || (bound?.belgeler ?? []).some(({ kimlik }) => !included.includes(kimlik));
+    || (bound?.belgeler ?? []).some(({ kimlik }) => !included.includes(kimlik)) || scopeChanged();
 }
 
 /**

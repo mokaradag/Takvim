@@ -148,12 +148,15 @@ export function removeStudioDraft(id, sicil, reason = 'silindi', now = null) {
 
 /** Silinen kaynaklara veya kapatılan kaynak özelliğine bağlı taslakları içerikleriyle kaldırır. */
 export function invalidateStudioSourceDrafts({ sicil, sessionId, documentIds } = {}) {
+  let count = 0;
   for (const [id, entry] of state().drafts) {
     const binding = entry.kaynak;
     if (!binding || (sicil !== undefined && entry.sicil !== sicil) || (sessionId !== undefined && binding.oturum !== sessionId)) continue;
     if (documentIds && !binding.belgeler.some(({ kimlik }) => documentIds.includes(kimlik))) continue;
     evict(id, entry, 'gecersiz_kaynak');
+    count += 1;
   }
+  return count;
 }
 
 /**

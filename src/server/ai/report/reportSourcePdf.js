@@ -2289,6 +2289,8 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
   if (!pages.length) throw corrupt();
   const state = { images: 0, vectorGraphics: false, fontCache: new Map(), checkpoint, layerVisibility: visibleLayers(doc, catalog) };
   const sections = [];
+  // 4I-E4B inceleme dizini: her sayfanın çıkarım durumu (kapsam seçimi ve önizleme; modele gönderilmez).
+  const pageStates = [];
   let readablePages = 0;
   let partialPages = 0;
   let uncertainLayers = false;
@@ -2360,11 +2362,14 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
     if (reader.inlineUnsupported) incomplete.add('SOURCE_PDF_UNSUPPORTED_INLINE_IMAGE');
     const { visible, bad } = textQuality(text);
     if (!visible || !hasRenderableReportText(text) || bad / visible > LIMITS.unreadableRatio) {
+      pageStates.push('metinsiz');
       await yieldToEventLoop();
       continue;
     }
     readablePages += 1;
-    if (bad || reader.partial || (state.images > imagesBefore && /^\p{Nd}+$/u.test(text))) partialPages += 1;
+    const partial = Boolean(bad || reader.partial || (state.images > imagesBefore && /^\p{Nd}+$/u.test(text)));
+    if (partial) partialPages += 1;
+    pageStates.push(partial ? 'kismi' : 'okundu');
     const pageNumber = index + 1;
     const lines = text.split('\n').filter(hasRenderableReportText).map((lineText) => ({ text: lineText }));
     for (const group of splitLines(lines, REPORT_SOURCE_LIMITS.maxChunkChars)) {
@@ -2389,6 +2394,7 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
     dosya_turu: 'pdf',
     bolumler: sections,
     ozet: { sayfa: pages.length, okunan_sayfa: readablePages },
-    uyarilar: warnings
+    uyarilar: warnings,
+    dizin: Object.freeze({ sayfalar: Object.freeze(pageStates) })
   };
 }

@@ -585,10 +585,25 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
   const ledgerUrl = new URL('./fixtures/weekly-team-report/haftalik-ekip-cetveli.json', import.meta.url).href;
   const reply = `
     import { appendFileSync } from 'node:fs';
-    import { writerResponseFor } from ${JSON.stringify(harness)};
+    import { TRANSFORM_PROMPT_MARKER, transformResponseFor, writerResponseFor } from ${JSON.stringify(harness)};
     let input = '';
     for await (const chunk of process.stdin) input += chunk;
     const durum = process.env.KIYAS_SENTETIK_DURUM;
+    // 4I-E4B dönüşüm koşusu: yazar ve dönüşüm istemleri ayrı yanıtlanır; "iki istek" durumu CLI'nin iç devamını taklit eder.
+    if (process.argv[1] === 'donusum') {
+      const messages = JSON.parse(input).messages;
+      const transform = messages[0].content.includes(TRANSFORM_PROMPT_MARKER);
+      const usage = { input_tokens: 10, cache_creation_input_tokens: 20, cache_read_input_tokens: 0, output_tokens: 30, output_tokens_details: { thinking_tokens: 5 } };
+      if (durum === 'donusum-uretim-iki-istek' && !transform) {
+        appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ apiCalls: 2, usage, error: 'PLANNER_CALL_COUNT_UNEXPECTED' }) + '\\n');
+        process.stdout.write(JSON.stringify({ text: '', toolCalls: [], error: 'PLANNER_CALL_COUNT_UNEXPECTED' }) + '\\n');
+        process.exit(0);
+      }
+      appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ apiCalls: 1, usage, models: ['claude-haiku-5-5'], thinking: 'on' }) + '\\n');
+      const text = transform ? transformResponseFor(messages) : writerResponseFor(messages);
+      process.stdout.write(JSON.stringify({ text, usage, finishReason: 'stop', models: ['claude-haiku-5-5'] }) + '\\n');
+      process.exit(0);
+    }
     const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1, output_tokens_details: { thinking_tokens: 0 } };
     const timeout = durum === 'zaman-asimi' || durum === 'zaman-asimi-ve-asim';
     if (['asildi', 'eksik-satir-ve-asim', 'yarim-defter-ve-asim', 'zaman-asimi-ve-asim'].includes(durum)) {
@@ -817,6 +832,58 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     assert.equal(conflict.status, 1);
     assert.match(conflict.stdout, /KIYAS_BILESEN_UYUSMAZ/u);
     assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\n');
+  });
+
+  await t.test('4I-E4B dönüşüm koşusu: üretim, madde dönüşümü ve yeniden sentez ayrı defter ve bütçeyle, en çok üç istekle çalışır', () => {
+    const recordDir = path.join(dir, 'donusum');
+    const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'donusum', '--kayit', recordDir],
+      { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'donusum' }, timeout: 60_000 });
+    assert.equal(run.status, 0, run.stderr + run.stdout);
+    const record = read(recordDir, 'donusum-olcumu.json');
+    assert.equal(record.taslak_kaynagi, 'canli');
+    assert.equal(record.toplam_saglayici_istegi, 3);
+    assert.equal(record.bilesenler, false);
+    assert.deepEqual(record.butce.donusum, { saglayici_istegi: 1, onbelleksiz_girdi: 60000, cikti_dusunme_dahil: 24576, cagri_suresi_ms: 300000 });
+    assert.equal(record.adimlar.uretim.sonuc, 'gecerli_taslak');
+    assert.equal(record.adimlar.uretim.saglayici_api_istegi, 1);
+    const { maddele, sentez } = record.adimlar;
+    assert.equal(maddele.sonuc, 'gecerli_oneri');
+    assert.equal(maddele.istem_surumu, 'duzeltme-istemi-2');
+    assert.deepEqual(maddele.olcum.blok_turleri, { paragraf: 1, madde: 2 });
+    assert.equal(maddele.olcum.istemde_olmayan_sayi, 0, 'belirlenimci dönüşüm yeni sayı eklemez');
+    assert.equal(maddele.uygulandi, true);
+    assert.equal(sentez.sonuc, 'gecerli_oneri');
+    assert.notEqual(sentez.bolum, maddele.bolum, 'yeniden sentez başka bölümde yapılır');
+    assert.ok(sentez.ek_kaynak_iletisi > 0, 'yeniden sentez izinli ek kaynakları görür');
+    assert.equal(sentez.uygulandi, true);
+    for (const step of ['uretim', 'maddele', 'sentez']) {
+      assert.equal(record.adimlar[step].butce_durumu, 'uygun');
+      assert.equal(read(recordDir, `donusum-${step}-ham-yanit.json`).istem_ozeti, record.adimlar[step].istem_ozeti);
+    }
+    assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\nçağrı\nçağrı\n');
+    const again = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'donusum', '--kayit', recordDir],
+      { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'donusum' }, timeout: 60_000 });
+    assert.equal(again.status, 1);
+    assert.match(again.stdout + again.stderr, /yinelenmez|yer ayrılmış/u, 'canlı dönüşüm koşusu aynı kayıtta yinelenmez');
+    assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\nçağrı\nçağrı\n');
+  });
+
+  await t.test('4I-E4B dönüşüm koşusu: iki istek harcayan üretim yinelenmez, yedek taslakla tek dönüşüm yapılır ve üç istek sınırı aşılmaz', () => {
+    const recordDir = path.join(dir, 'donusum-iki-istek');
+    const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'donusum', '--kayit', recordDir],
+      { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'donusum-uretim-iki-istek' }, timeout: 60_000 });
+    assert.equal(run.status, 1, run.stderr);
+    const record = read(recordDir, 'donusum-olcumu.json');
+    assert.equal(record.adimlar.uretim.sonuc, 'reddedildi');
+    assert.equal(record.adimlar.uretim.neden.kod, 'PLANNER_CALL_COUNT_UNEXPECTED');
+    assert.equal(record.adimlar.uretim.saglayici_api_istegi, 2);
+    assert.equal(record.taslak_kaynagi, 'belirlenimci_yedek');
+    assert.equal(record.adimlar.maddele.sonuc, 'gecerli_oneri');
+    assert.equal(record.adimlar.sentez.sonuc, 'calismadi');
+    assert.equal(record.adimlar.sentez.neden.kod, 'KIYAS_TOPLAM_ISTEK_SINIRI');
+    assert.equal(record.toplam_saglayici_istegi, 3);
+    assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\nçağrı\n', 'üretim yinelenmez; yeniden sentez köprüye gitmez');
+    assert.equal(fs.existsSync(path.join(recordDir, 'donusum-sentez-defteri.jsonl')), false);
   });
 
   await t.test('bütçe aşımı, eksik kullanım ve kesilen belge yanıtı ölçümde ayrılır', () => {

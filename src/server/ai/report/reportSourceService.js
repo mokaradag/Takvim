@@ -3,18 +3,25 @@ import { createHash } from 'node:crypto';
 import { reportSourcePackageDigest } from '../../../domain/ai/report/reportProvenance.js';
 import {
   buildReportSourcePackage,
+  formatReportSourceCellRange,
   normalizeReportSourceName,
   normalizeReportSourceNote,
+  parseReportSourceCellRange,
   REPORT_SOURCE_LIMITS,
   REPORT_SOURCE_NOTE_ID,
+  REPORT_SOURCE_SCOPE_FILE_TYPES,
   ReportSourceContractError,
   reportSourceDeclaredType,
-  reportSourceWarningText
+  reportSourceLocationLabel,
+  reportSourceScopeKey,
+  reportSourceWarningText,
+  validateReportSourceExtraction
 } from '../../../domain/ai/report/reportSources.js';
 import { ServerPersistenceError } from '../../errors.js';
 import { getTrustedCurrentSicil } from '../../identity/currentUserProvider.js';
 import { parseAiBooleanFlag, readAiConfig } from '../aiConfig.js';
 import { extractReportSource } from './reportSourceExtract.js';
+import { xlsxScopeSections } from './reportSourceXlsx.js';
 import { ReportSourceError } from './reportSourceErrors.js';
 import {
   acquireSourceBodyRead,
@@ -145,7 +152,8 @@ function sessionView(session, now) {
       karakter: document.usage.chars,
       ozet: { ...document.extraction.ozet },
       uyarilar: document.extraction.uyarilar.map((warning) => ({ ...warning, metin: reportSourceWarningText(warning) })),
-      eklenme: new Date(document.eklenme).toISOString()
+      eklenme: new Date(document.eklenme).toISOString(),
+      ...(document.kapsam ? { kapsam: scopeView(document) } : {})
     })),
     butce: {
       belge: { kullanilan: session.belgeler.length, sinir: REPORT_SOURCE_LIMITS.maxDocuments },
@@ -262,7 +270,7 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
       session.yukleme -= 1;
       throw new ReportSourceError('SOURCE_CAPACITY');
     }
-    const { extraction, usage } = await deps.extract({
+    const { extraction, usage, dizin = null } = await deps.extract({
       buffer,
       declaredType,
       signal: combined,
@@ -289,7 +297,10 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
       ozet: digest,
       eklenme: now,
       extraction,
-      usage
+      dizin,
+      usage,
+      kapsam: null,
+      etkin: null
     });
     session.sonrakiBelge += 1;
     savedAt = now;
@@ -326,6 +337,223 @@ export async function deleteReportSource({ sessionId, body = null, readBody = nu
   if (session.isleniyor) throw new ReportSourceError('SOURCE_BUSY');
   if (!removeSourceDocument(session, input.belge, now)) throw new ReportSourceError('SOURCE_DOCUMENT_NOT_FOUND');
   return { silindi: true, kaynakOturumu: sessionView(session, now) };
+}
+
+// ------------------------------------------------------------------ 4I-E4B kaynak inceleme ve kapsam
+
+const DOCUMENT_ID = /^Y[1-9]\d{0,2}$/u;
+const PAGE_STATES = new Set(['okundu', 'kismi', 'metinsiz']);
+const SCOPED_WARNINGS = Object.freeze({ pdf: ['okunamayan_sayfa', 'pdf_kismi_metin'], xlsx: ['bos_calisma_sayfasi', 'gizli_calisma_sayfasi'] });
+
+function scopeView(document) {
+  return { ...document.kapsam, etiket: reportSourceLocationLabel(document.kapsam), karakter: document.kapsamKarakter };
+}
+
+/** PDF sayfalarının çıkarım durumu; dizin yoksa bölümlerden türetilir (metinsiz sayfa ile kısmi sayfa ayrılamaz). */
+function pdfPageStates(document) {
+  const states = document.dizin?.sayfalar;
+  if (Array.isArray(states) && states.length === document.extraction.ozet.sayfa && states.every((state) => PAGE_STATES.has(state))) return states;
+  const read = new Set(document.extraction.bolumler.map(({ konum }) => konum.sayfa[0]));
+  return Array.from({ length: document.extraction.ozet.sayfa }, (_, index) => (read.has(index + 1) ? 'okundu' : 'metinsiz'));
+}
+
+/** Çalışma sayfasının dolu alanı: dolu hücrelerin ve birleşim alanlarının en küçük kapsayan dikdörtgeni. */
+function sheetBounds(sheet) {
+  let bounds = null;
+  const include = (column, row) => {
+    bounds = bounds
+      ? { ilkSutun: Math.min(bounds.ilkSutun, column), ilkSatir: Math.min(bounds.ilkSatir, row), sonSutun: Math.max(bounds.sonSutun, column), sonSatir: Math.max(bounds.sonSatir, row) }
+      : { ilkSutun: column, ilkSatir: row, sonSutun: column, sonSatir: row };
+  };
+  for (const [row, cells] of sheet.satirlar) {
+    for (const cell of cells) {
+      include(cell.column, row);
+      const merge = sheet.birlesimler.get(`${formatReportSourceCellRange({ ilkSutun: cell.column, ilkSatir: row, sonSutun: cell.column, sonSatir: row })}`);
+      if (merge) include(merge.column, merge.row);
+    }
+  }
+  return bounds;
+}
+
+function sheetsOf(document) {
+  return Array.isArray(document.dizin?.sayfalar) ? document.dizin.sayfalar : [];
+}
+
+/** Kapsam isteğinin kapalı biçimi: `null` (tüm belge), PDF sayfa aralığı ya da Excel çalışma sayfası ve aralığı. */
+function requestedScope(value, document) {
+  if (value === null) return null;
+  if (!REPORT_SOURCE_SCOPE_FILE_TYPES.includes(document.dosyaTuru)) throw new ReportSourceError('SOURCE_SCOPE_UNSUPPORTED');
+  if (!isPlainObject(value)) throw new ReportSourceError('SOURCE_INVALID_REQUEST');
+  const keys = Object.keys(value).sort().join(',');
+  if (document.dosyaTuru === 'pdf') {
+    const pages = document.extraction.ozet.sayfa;
+    if (keys !== 'sayfa,tur' || value.tur !== 'sayfa' || !Array.isArray(value.sayfa) || value.sayfa.length !== 2) throw new ReportSourceError('SOURCE_INVALID_REQUEST');
+    const [first, last] = value.sayfa;
+    if (![first, last].every((page) => Number.isSafeInteger(page) && page >= 1 && page <= pages) || first > last) {
+      throw new ReportSourceError('SOURCE_SCOPE_INVALID', { neden: 'sayfa', sayfa: pages });
+    }
+    return { tur: 'sayfa', sayfa: [first, last] };
+  }
+  if (keys !== 'aralik,sayfa,tur' || value.tur !== 'hucre' || typeof value.sayfa !== 'string' || typeof value.aralik !== 'string' || value.aralik.length > 32) {
+    throw new ReportSourceError('SOURCE_INVALID_REQUEST');
+  }
+  const sheet = sheetsOf(document).find(({ ad }) => ad === value.sayfa);
+  if (!sheet) throw new ReportSourceError('SOURCE_SCOPE_INVALID', { neden: 'calisma_sayfasi' });
+  const bounds = parseReportSourceCellRange(value.aralik);
+  if (!bounds) throw new ReportSourceError('SOURCE_SCOPE_INVALID', { neden: 'aralik' });
+  const used = sheetBounds(sheet);
+  if (!used) throw new ReportSourceError('SOURCE_SCOPE_EMPTY');
+  if (bounds.ilkSutun < used.ilkSutun || bounds.ilkSatir < used.ilkSatir || bounds.sonSutun > used.sonSutun || bounds.sonSatir > used.sonSatir) {
+    throw new ReportSourceError('SOURCE_SCOPE_INVALID', { neden: 'sinir', aralik: formatReportSourceCellRange(used) });
+  }
+  return { tur: 'hucre', sayfa: sheet.ad, aralik: formatReportSourceCellRange(bounds), bounds, sheet };
+}
+
+function scopedWarnings(document, counts) {
+  const replaced = SCOPED_WARNINGS[document.dosyaTuru];
+  const kept = document.extraction.uyarilar.filter(({ kod }) => !replaced.includes(kod));
+  const added = Object.entries(counts).filter(([, sayi]) => sayi > 0).map(([kod, sayi]) => ({ kod, sayi }));
+  return [...kept, ...added];
+}
+
+/**
+ * Seçilen kapsamın çıkarımı. Yeni metin üretmez ve yeniden ayrıştırmaz: yalnızca yükleme anında sınırlı çıkarıcının
+ * ürettiği bölümlerden (PDF) ya da hücre dizininden (Excel) kapsam içindekileri aynı kurallarla seçer. Sonuç kapalı
+ * çıkarım sözleşmesiyle yeniden doğrulanır; okunabilir içerik yoksa kapsam reddedilir.
+ */
+function scopedExtraction(document, scope) {
+  let sections;
+  let ozet;
+  let warnings;
+  if (scope.tur === 'sayfa') {
+    const [first, last] = scope.sayfa;
+    sections = document.extraction.bolumler.filter(({ konum }) => konum.sayfa[0] >= first && konum.sayfa[1] <= last);
+    const states = pdfPageStates(document).slice(first - 1, last);
+    ozet = { sayfa: states.length, okunan_sayfa: states.filter((state) => state !== 'metinsiz').length };
+    warnings = scopedWarnings(document, {
+      okunamayan_sayfa: states.filter((state) => state === 'metinsiz').length,
+      pdf_kismi_metin: states.filter((state) => state === 'kismi').length
+    });
+  } else {
+    const { sections: cellSections, cells } = xlsxScopeSections(scope.sheet, scope.bounds);
+    sections = cellSections;
+    ozet = { calisma_sayfasi: 1, hucre: cells };
+    warnings = scopedWarnings(document, {});
+  }
+  if (!sections.length) throw new ReportSourceError('SOURCE_SCOPE_EMPTY');
+  let validated;
+  try {
+    validated = validateReportSourceExtraction({ dosya_turu: document.dosyaTuru, bolumler: sections, ozet, uyarilar: warnings });
+  } catch (error) {
+    if (!(error instanceof ReportSourceContractError)) throw error;
+    throw new ReportSourceError('SOURCE_SCOPE_EMPTY');
+  }
+  const { karakter, ...extraction } = validated;
+  return { extraction, karakter };
+}
+
+function sameSections(left, right) {
+  return left.length === right.length && left.every((section, index) => section.metin === right[index].metin
+    && section.icerik === right[index].icerik && JSON.stringify(section.konum) === JSON.stringify(right[index].konum));
+}
+
+/**
+ * Belgenin incelenebilir, sınırlı içerik görünümü: yalnızca sunucunun çıkardığı ve modele verilebilen metin ile
+ * hücre değerleri. Ham dosya, görsel, gömülü nesne ya da etkin içerik yoktur.
+ */
+function documentPreview(document) {
+  const extraction = document.extraction;
+  const scope = document.kapsam;
+  const base = {
+    kimlik: document.kimlik,
+    ad: document.ad,
+    dosyaTuru: document.dosyaTuru,
+    karakter: document.usage.chars,
+    ozet: { ...extraction.ozet },
+    uyarilar: extraction.uyarilar.map((warning) => ({ ...warning, metin: reportSourceWarningText(warning) })),
+    kapsam: scope ? scopeView(document) : null,
+    kapsanabilir: REPORT_SOURCE_SCOPE_FILE_TYPES.includes(document.dosyaTuru)
+  };
+  if (document.dosyaTuru === 'pdf') {
+    const texts = new Map();
+    for (const section of extraction.bolumler) {
+      const page = section.konum.sayfa[0];
+      texts.set(page, texts.has(page) ? `${texts.get(page)}\n${section.metin}` : section.metin);
+    }
+    return {
+      ...base,
+      sayfalar: pdfPageStates(document).map((durum, index) => ({
+        sayfa: index + 1, durum, metin: texts.get(index + 1) ?? '',
+        kapsamda: !scope || (index + 1 >= scope.sayfa[0] && index + 1 <= scope.sayfa[1])
+      }))
+    };
+  }
+  if (document.dosyaTuru === 'xlsx') {
+    const selected = scope ? parseReportSourceCellRange(scope.aralik) : null;
+    return {
+      ...base,
+      calismaSayfalari: sheetsOf(document).map((sheet) => {
+        const bounds = sheetBounds(sheet);
+        return {
+          ad: sheet.ad,
+          aralik: bounds ? formatReportSourceCellRange(bounds) : null,
+          kapsamda: !scope || scope.sayfa === sheet.ad,
+          ...(selected && scope.sayfa === sheet.ad ? { secim: scope.aralik } : {}),
+          satirlar: [...sheet.satirlar.entries()].sort((a, b) => a[0] - b[0]).map(([satir, cells]) => ({
+            satir, hucreler: [...cells].sort((a, b) => a.column - b.column).map((cell) => ({ sutun: cell.column, deger: cell.content }))
+          }))
+        };
+      })
+    };
+  }
+  return {
+    ...base,
+    bolumler: extraction.bolumler.map((section) => ({ etiket: reportSourceLocationLabel(section.konum), icerik: section.icerik, metin: section.metin }))
+  };
+}
+
+/**
+ * Tek belgenin incelenmesi ve isteğe bağlı kapsam kararı (`{ belge }` ya da `{ belge, kapsam }`). İnceleme hiçbir
+ * şeyi değiştirmez ve model çağırmaz. Kapsam değişikliği belgeyi kullanan taslakları mevcut kaynak yaşam döngüsüyle
+ * hemen geçersiz kılar; aynı kapsam yeniden gönderilirse hiçbir şey değişmez. Tüm belgeyle aynı içeriği veren
+ * kapsam, kapsam yok sayılır.
+ */
+export async function inspectReportSource({ sessionId, body = null, readBody = null, deps: overrides = null }) {
+  const deps = withDeps(overrides);
+  const sicil = await trustedSicil(deps);
+  requireSources(deps);
+  lookupSession(sessionId, sicil, deps.now().getTime());
+  const input = readBody ? await readBody() : body;
+  requireSources(deps);
+  const now = deps.now().getTime();
+  const session = lookupSession(sessionId, sicil, now);
+  const keys = isPlainObject(input) ? Object.keys(input).sort().join(',') : '';
+  if ((keys !== 'belge' && keys !== 'belge,kapsam') || typeof input.belge !== 'string' || !DOCUMENT_ID.test(input.belge)) {
+    throw new ReportSourceError('SOURCE_INVALID_REQUEST');
+  }
+  const document = session.belgeler.find(({ kimlik }) => kimlik === input.belge);
+  if (!document) throw new ReportSourceError('SOURCE_DOCUMENT_NOT_FOUND');
+  let invalidated = 0;
+  let changed = false;
+  if (keys === 'belge,kapsam') {
+    if (session.isleniyor) throw new ReportSourceError('SOURCE_BUSY');
+    const requested = requestedScope(input.kapsam, document);
+    let next = null;
+    if (requested) {
+      const scoped = scopedExtraction(document, requested);
+      const full = sameSections(scoped.extraction.bolumler, document.extraction.bolumler);
+      next = full ? null : { kapsam: requested.tur === 'sayfa' ? requested : { tur: 'hucre', sayfa: requested.sayfa, aralik: requested.aralik }, ...scoped };
+    }
+    changed = reportSourceScopeKey(next?.kapsam ?? null) !== reportSourceScopeKey(document.kapsam);
+    if (changed) {
+      document.kapsam = next ? Object.freeze(next.kapsam.tur === 'sayfa' ? { tur: 'sayfa', sayfa: Object.freeze([...next.kapsam.sayfa]) } : next.kapsam) : null;
+      document.etkin = next?.extraction ?? null;
+      document.kapsamKarakter = next?.karakter ?? null;
+      // Belgenin önceki kapsamıyla üretilen taslaklar artık kanıtıyla eşleşmez; yeniden doğrulama da aynı bağı denetler.
+      invalidated = invalidateStudioSourceDrafts({ sicil, sessionId: session.id, documentIds: [document.kimlik] });
+    }
+  }
+  return { belge: documentPreview(document), kaynakOturumu: sessionView(session, now), degisti: changed, gecersizTaslak: invalidated };
 }
 
 // ------------------------------------------------------------------ rapor üretimiyle bağ
@@ -376,7 +604,10 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
   }
   const includedNote = note.value && !excluded.has(REPORT_SOURCE_NOTE_ID) ? note.value : null;
   const includedDocuments = (session?.belgeler ?? []).filter(({ kimlik }) => !excluded.has(kimlik));
-  const documents = includedDocuments.map((document) => ({ kimlik: document.kimlik, ad: document.ad, extraction: document.extraction }));
+  // 4I-E4B: seçilen kapsam varsa yalnızca kapsam içindeki bölümler pakete girer; kapsam dışı içerik yazara ulaşmaz.
+  const documents = includedDocuments.map((document) => ({
+    kimlik: document.kimlik, ad: document.ad, extraction: document.etkin ?? document.extraction, ...(document.kapsam ? { kapsam: document.kapsam } : {})
+  }));
   if (!includedNote && !documents.length) return null;
   let pkg;
   try {
@@ -390,7 +621,7 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
     ozet: reportSourcePackageDigest(pkg),
     oturum: documents.length ? session.id : null,
     // Kaynak bağı yalnızca pakete giren belgeleri kapsar; hariç tutulan belgenin silinmesi taslağı geçersizleştirmez.
-    belgeler: Object.freeze(includedDocuments.map(({ kimlik, ozet }) => Object.freeze({ kimlik, ozet }))),
+    belgeler: Object.freeze(includedDocuments.map(({ kimlik, ozet, kapsam }) => Object.freeze({ kimlik, ozet, ...(kapsam ? { kapsam: reportSourceScopeKey(kapsam) } : {}) }))),
     sonaErme: documents.length ? session.sonaErme : null,
     ekBilgi: includedNote
   };
@@ -401,7 +632,8 @@ export function reportSourceBindingValid(binding, sicil, now) {
   if (!binding?.oturum) return true;
   const found = findSourceSession(binding.oturum, sicil, now);
   if (!found.session) return false;
-  return binding.belgeler.every((used) => found.session.belgeler.some((document) => document.kimlik === used.kimlik && document.ozet === used.ozet));
+  return binding.belgeler.every((used) => found.session.belgeler.some((document) => document.kimlik === used.kimlik && document.ozet === used.ozet
+    && reportSourceScopeKey(document.kapsam) === (used.kapsam ?? null)));
 }
 
 /** Yerleşim oturumu ve karar verilen belgeler, raporun içerik bağından ayrı doğrulanır. */

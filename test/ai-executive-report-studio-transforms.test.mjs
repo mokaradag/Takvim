@@ -1,0 +1,304 @@
+/**
+ * Bilgin Aşama 4I-E4B — "Bilgin ile düzenle" dönüşümleri: madde listesine ve düzyazıya dönüştürme, kanıta dayalı
+ * ayrıntılandırma ve bölümün yeniden sentezi. Dönüşüm yalnızca yöneticinin başlattığı tek sınırlı model çağrısıdır;
+ * öneri taslağa kendiliğinden uygulanmaz, geçersiz kapsam model çağırmadan reddedilir, biçim kuralına uymayan yanıt
+ * öneri üretmez, kaynaklı eylemler yalnızca bölüme izin verilen kaynak parçalarını görür ve önceki düzeltme
+ * eylemlerinin istem baytları değişmez. Gerçek hizmet bellek içi SQL ikiziyle çalışır; model yanıtları
+ * belirlenimcidir. Bütün veri sentetiktir.
+ */
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+import { minimalDocx } from './helpers/reportSourceFixtures.mjs';
+import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
+import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
+
+const svc = await import('../src/server/ai/report/reportStudioService.js');
+const sources = await import('../src/server/ai/report/reportSourceService.js');
+const { findStudioDraft, STUDIO_DRAFT_LIMITS } = await import('../src/server/ai/report/reportStudioStore.js');
+const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
+const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+const refinement = await import('../src/domain/ai/report/reportRefinement.js');
+const { REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_BLOCK_ACTIONS } = await import('../src/domain/ai/report/reportRefinementActions.js');
+const { layoutAfterBlockRangeReplace } = await import('../src/domain/ai/report/reportCompositionEditing.js');
+const { richTextNarrativeKey } = await import('../src/domain/ai/report/reportRichText.js');
+const { buildReportSourcePackage } = await import('../src/domain/ai/report/reportSources.js');
+
+const CONFIG = Object.freeze({
+  sema: '4i-studyo-1',
+  istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] }, ayrinti: 'standart' },
+  yazim: { hedef_kitle: 'ust_yonetim', uslup: 'analitik' },
+  sunum: { gorseller: 'temel', kapak: 'koyu' }
+});
+const sha256 = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const block = (tur, metin) => ({ tur, parcalar: [{ metin }] });
+
+async function rejects(promise, code, check = null) {
+  await assert.rejects(promise, (error) => {
+    assert.equal(error.code, code, `${error.code} ≠ ${code}: ${error.message}`);
+    check?.(error);
+    return true;
+  });
+}
+
+/** İlk çağrı taslağı üretir; sonraki çağrılar sırayla verilen dönüşüm yanıtlarını döndürür. */
+function transformGateway(responses) {
+  return studioGateway((options, count) => (count === 1 ? { text: writerResponseFor(options.messages) }
+    : { text: typeof responses === 'function' ? responses(options, count) : responses[count - 2] }));
+}
+
+/** Taslak üretir ve ilk bölümü verilen bloklarla kaydeder (sürüm 2). */
+async function draftWithBlocks(deps, blocks, kaynaklar = undefined) {
+  const view = await svc.generateStudioDraft({ deps, body: kaynaklar === undefined ? { yapilandirma: CONFIG } : { yapilandirma: CONFIG, kaynaklar } });
+  const belge = JSON.parse(JSON.stringify(view.belge));
+  belge.bolumler[0].bloklar = blocks;
+  delete belge.bolumler[0].bilesenler;
+  await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+  const saved = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+  return { view: saved, sectionId: saved.belge.bolumler[0].kimlik };
+}
+
+const THREE_PARAGRAPHS = [
+  block('paragraf', 'Bu hafta Kuzey hattında 12 görev tamamlandı.'),
+  block('paragraf', 'Tedarik gecikmesi iki işi etkiledi; yeni takvim hazırlanıyor.'),
+  block('paragraf', 'Ekip, önümüzdeki hafta sınama ortamını devreye almayı planlıyor.')
+];
+
+test('dönüşüm: eylem kataloğu önceki eylemleri korur; yeni eylemler blok çıktılı ve doğru kapsamlarla sınırlıdır', () => {
+  assert.deepEqual(REPORT_REFINEMENT_BLOCK_ACTIONS, ['maddele', 'duzyaziya', 'ayrintilandir', 'yeniden_sentezle']);
+  assert.equal(REPORT_REFINEMENT_ACTIONS.kisalt.etiket, 'Daha özlü ifade et');
+  assert.equal(REPORT_REFINEMENT_ACTIONS.profesyonel.etiket, 'Yönetici diline uygunlaştır');
+  // Yalnızca etiketler değişti; modele giden yönergeler önceki baytlarla aynıdır.
+  assert.equal(REPORT_REFINEMENT_ACTIONS.kisalt.yonerge, 'Metni anlamını ve olgularını koruyarak belirgin biçimde kısalt (yaklaşık üçte bir oranında); yinelenen ve ikincil ifadeleri çıkar.');
+  assert.equal(REPORT_REFINEMENT_ACTIONS.profesyonel.yonerge, 'Metni kurumsal yönetici raporu diline yükselt: ölçülü, kesin ve kişisiz ifadeler kullan; gündelik dili ve abartıyı çıkar.');
+  const allowed = (action, scope) => refinement.reportRefinementScopeAllowed(action, scope);
+  assert.ok(allowed('kisalt', 'secim') && allowed('kisalt', 'bolum') && !allowed('kisalt', 'blok'));
+  assert.ok(allowed('maddele', 'blok') && allowed('maddele', 'bolum') && !allowed('maddele', 'secim'));
+  assert.ok(allowed('yeniden_sentezle', 'bolum') && !allowed('yeniden_sentezle', 'blok') && !allowed('yeniden_sentezle', 'secim'));
+  assert.ok(!allowed('uydur', 'bolum') && !allowed('kisalt', 'tum'));
+});
+
+test('dönüşüm: seçili paragraflar madde listesine dönüşür; öneri kendiliğinden uygulanmaz ve hak düşülür', async () => {
+  const response = JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [
+    { tur: 'paragraf', metin: 'Haftanın öne çıkan konuları:' },
+    { tur: 'madde', metin: 'Tedarik gecikmesi iki işi etkiledi.' },
+    { tur: 'madde', metin: 'Sınama ortamı önümüzdeki hafta devreye alınacak.' }
+  ] });
+  const gateway = transformGateway([response]);
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, sectionId } = await draftWithBlocks(deps, THREE_PARAGRAPHS);
+    const before = gateway.calls.length;
+    const result = await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, bolum: sectionId, kapsam: 'blok', eylem: 'maddele', bloklar: { ilk: 1, son: 2 } } });
+    assert.equal(gateway.calls.length, before + 1, 'tek model çağrısı');
+    const call = gateway.calls.at(-1);
+    assert.equal(call.allowRetry, false, 'gizli yeniden deneme yoktur');
+    assert.equal(result.istemSurumu, 'duzeltme-istemi-2');
+    assert.deepEqual(result.bloklar, { ilk: 1, son: 2 });
+    assert.deepEqual(result.oneri.bloklar.map(({ tur }) => tur), ['paragraf', 'madde', 'madde']);
+    assert.equal(result.bolumAnahtari, richTextNarrativeKey(view.belge.bolumler[0]));
+    assert.equal(result.model.kalanDuzeltme, STUDIO_DRAFT_LIMITS.maxRefinementsPerDraft - 1);
+    const text = call.messages.at(-1).content;
+    assert.ok(text.startsWith('SEÇİLEN BLOKLAR'), 'yalnızca seçilen bloklar yeniden yazılır');
+    assert.ok(text.includes('Tedarik gecikmesi iki işi etkiledi') && text.includes('sınama ortamını'));
+    const [selected, context] = text.split('BAĞLAM');
+    assert.ok(!selected.includes('12 görev tamamlandı'), 'seçim dışı paragraf seçime girmez');
+    assert.ok(context.includes('12 görev tamamlandı'), 'seçim dışı paragraf yalnızca bağlamdır');
+    assert.ok(call.messages[0].content.includes('ÇIKTI SÖZLEŞMESİ (4i-duzeltme-1, dönüşüm)'));
+    assert.ok(!call.messages.some(({ content }) => content.startsWith('EK KAYNAK İLETİSİ')), 'kaynaksız taslakta kaynak iletisi yoktur');
+    const after = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(after.surum, view.surum, 'öneri taslağa kendiliğinden uygulanmaz');
+    assert.deepEqual(after.belge, view.belge);
+  });
+});
+
+test('dönüşüm: kabul edilen öneri olağan düzenleme olarak kaydedilir; inceleme yenilenir, iddia kararı kendiliğinden verilmez', async () => {
+  const response = JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur: 'paragraf', metin: 'Bu hafta Kuzey hattında 12 görev tamamlandı ve tedarik gecikmesi iki işi etkiledi.' }] });
+  const gateway = transformGateway([response]);
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, sectionId } = await draftWithBlocks(deps, [block('madde', 'Kuzey hattında 12 görev tamamlandı.'), block('madde', 'Tedarik gecikmesi iki işi etkiledi.')]);
+    const reviewed = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, incelemeSurumu: view.incelemeSurumu, inceleme: [{ bolum: sectionId, incelendi: true }] } });
+    const result = await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: reviewed.surum, bolum: sectionId, kapsam: 'blok', eylem: 'duzyaziya', bloklar: { ilk: 0, son: 1 } } });
+    const belge = JSON.parse(JSON.stringify(view.belge));
+    belge.bolumler[0].bloklar = result.oneri.bloklar.map(({ tur, metin }) => block(tur, metin));
+    const saved = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: reviewed.surum, belge } });
+    assert.equal(saved.surum, reviewed.surum + 1);
+    const after = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(after.bolumler.find(({ kimlik }) => kimlik === sectionId).incelendi, false, 'değişen bölümün incelemesi yenilenmelidir');
+    assert.deepEqual(after.sorunluIddialar ?? [], view.sorunluIddialar ?? [], 'iddia kararları kendiliğinden değişmez');
+  });
+});
+
+test('dönüşüm: uyumsuz kapsam, bölünmüş liste, alt başlık ve serbest istek model çağırmadan reddedilir', async () => {
+  const gateway = transformGateway(() => assert.fail('geçersiz istek model çağırmamalı'));
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, sectionId } = await draftWithBlocks(deps, [
+      block('paragraf', 'Giriş paragrafı.'),
+      block('madde', 'Birinci madde.'),
+      block('madde', 'İkinci madde.'),
+      block('alt_baslik', 'Ara başlık'),
+      block('paragraf', 'Başlık sonrası paragraf.')
+    ]);
+    const calls = gateway.calls.length;
+    const refine = (body) => svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, bolum: sectionId, ...body } });
+    await rejects(refine({ kapsam: 'secim', eylem: 'maddele', secim: 'Giriş' }), 'STUDIO_INVALID_REQUEST');
+    await rejects(refine({ kapsam: 'blok', eylem: 'netlestir', bloklar: { ilk: 0, son: 0 } }), 'STUDIO_INVALID_REQUEST');
+    await rejects(refine({ kapsam: 'blok', eylem: 'yeniden_sentezle', bloklar: { ilk: 0, son: 0 } }), 'STUDIO_INVALID_REQUEST');
+    await rejects(refine({ kapsam: 'blok', eylem: 'duzyaziya', bloklar: { ilk: 1, son: 1 } }), 'STUDIO_INVALID_REQUEST', (error) => {
+      assert.equal(error.details?.reason ?? error.reason ?? 'bloklar', 'bloklar', 'listenin yarısı dönüştürülemez');
+    });
+    await rejects(refine({ kapsam: 'blok', eylem: 'maddele', bloklar: { ilk: 0, son: 4 } }), 'STUDIO_INVALID_REQUEST');
+    await rejects(refine({ kapsam: 'bolum', eylem: 'yeniden_sentezle' }), 'STUDIO_INVALID_REQUEST');
+    await rejects(refine({ kapsam: 'bolum', eylem: 'maddele', bloklar: { ilk: 0, son: 0 } }), 'STUDIO_INVALID_REQUEST');
+    await rejects(refine({ kapsam: 'blok', eylem: 'maddele', bloklar: { ilk: 0, son: 9 } }), 'STUDIO_INVALID_REQUEST');
+    await rejects(refine({ kapsam: 'blok', eylem: 'maddele', bloklar: { ilk: 0, son: 0, fazla: 1 } }), 'STUDIO_INVALID_REQUEST');
+    await rejects(refine({ kapsam: 'blok', eylem: 'maddele', bloklar: { ilk: 0, son: 0 }, istek: 'Rakam ekle' }), 'STUDIO_INVALID_REQUEST');
+    await rejects(refine({ kapsam: 'bolum', eylem: 'netlestir', bloklar: { ilk: 0, son: 0 } }), 'STUDIO_INVALID_REQUEST');
+    assert.equal(gateway.calls.length, calls, 'hiçbir geçersiz istek model çağırmaz');
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).model.duzeltmeCagrisi, 0, 'hak düşülmez');
+  });
+});
+
+test('dönüşüm: alt başlıklı bölümde başlık dışındaki numaralı liste seçilebilir; başlık yalnızca bağlamdır ve yerinde kalır', async () => {
+  const response = JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur: 'paragraf', metin: 'Önce tedarik takvimi kesinleşecek, ardından sınama ortamı devreye alınacak.' }] });
+  const gateway = transformGateway([response]);
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, sectionId } = await draftWithBlocks(deps, [
+      block('paragraf', 'Giriş paragrafı.'),
+      block('alt_baslik', 'Sonraki adımlar'),
+      block('numara', 'Tedarik takvimi kesinleşecek.'),
+      block('numara', 'Sınama ortamı devreye alınacak.')
+    ]);
+    const result = await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, bolum: sectionId, kapsam: 'blok', eylem: 'duzyaziya', bloklar: { ilk: 2, son: 3 } } });
+    assert.deepEqual(result.bloklar, { ilk: 2, son: 3 });
+    const text = gateway.calls.at(-1).messages.at(-1).content;
+    const [selected, context] = text.split('BAĞLAM');
+    assert.ok(selected.includes('"tur":"numara"'), 'numaralı öğe türüyle iletilir');
+    assert.ok(!selected.includes('Sonraki adımlar'), 'alt başlık yeniden yazılacak bloklara girmez');
+    assert.ok(context.includes('[Alt başlık] Sonraki adımlar'), 'alt başlık bağlamda işaretli görünür');
+    assert.ok(gateway.calls.at(-1).messages[0].content.includes('"numara" (numaralı liste öğesi)'));
+    const belge = JSON.parse(JSON.stringify(view.belge));
+    belge.bolumler[0].bloklar.splice(2, 2, ...result.oneri.bloklar.map(({ tur, metin }) => block(tur, metin)));
+    await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, belge } });
+    const after = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.deepEqual(after.belge.bolumler[0].bloklar.map(({ tur }) => tur), ['paragraf', 'alt_baslik', 'paragraf'], 'başlık yerinde kalır');
+  });
+});
+
+test('dönüşüm: biçim kuralına uymayan yanıt öneri üretmez, taslağı değiştirmez ve kendiliğinden yeniden denenmez', async () => {
+  const invalid = [
+    JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur: 'paragraf', metin: 'Yalnızca düzyazı.' }] }),
+    JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur: 'madde', metin: '• İşaretli madde.' }, { tur: 'madde', metin: 'İkinci.' }] }),
+    JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur: 'madde', metin: 'Bir.' }, { tur: 'paragraf', metin: 'Araya giren paragraf.' }, { tur: 'madde', metin: 'İki.' }] }),
+    JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur: 'alt_baslik', metin: 'Başlık' }] }),
+    JSON.stringify({ sozlesme: '4i-duzeltme-1', paragraflar: [{ metin: 'Eski biçim.' }] }),
+    'Elbette! İşte liste.'
+  ];
+  const reasons = ['bicim', 'madde_isareti', 'bicim', 'blok', 'alan', 'json'];
+  const gateway = transformGateway(invalid);
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, sectionId } = await draftWithBlocks(deps, THREE_PARAGRAPHS);
+    for (const reason of reasons) {
+      const calls = gateway.calls.length;
+      await rejects(svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, bolum: sectionId, kapsam: 'blok', eylem: 'maddele', bloklar: { ilk: 0, son: 2 } } }),
+        'AI_PROVIDER_RESPONSE_INVALID', (error) => assert.equal(error.details?.refinementReason, reason));
+      assert.equal(gateway.calls.length, calls + 1, 'geçersiz yanıt kendiliğinden yeniden denenmez');
+    }
+    const after = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.deepEqual(after.belge, view.belge, 'başarısız dönüşüm taslağı değiştirmez');
+    assert.equal(after.model.duzeltmeCagrisi, reasons.length);
+  });
+});
+
+test('dönüşüm: düzyazıya dönüştürmede madde içeren yanıt reddedilir; eski sürümle istenen dönüşüm çatışır', async () => {
+  const gateway = transformGateway([JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur: 'madde', metin: 'Madde.' }] })]);
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, sectionId } = await draftWithBlocks(deps, [block('madde', 'Bir.'), block('madde', 'İki.')]);
+    await rejects(svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, bolum: sectionId, kapsam: 'bolum', eylem: 'duzyaziya' } }),
+      'AI_PROVIDER_RESPONSE_INVALID', (error) => assert.equal(error.details?.refinementReason, 'bicim'));
+    await rejects(svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum - 1, bolum: sectionId, kapsam: 'bolum', eylem: 'duzyaziya' } }), 'STUDIO_VERSION_CONFLICT');
+  });
+});
+
+test('dönüşüm: yeniden sentez ve ayrıntılandırma yalnızca kaynaklı eylemlerde ek kaynak parçalarını görür', async () => {
+  resetSourceStoreForTests();
+  // Yanıt, istenen eylemin çıktı biçimine göre seçilir (görev iletisindeki eylem kimliği).
+  const gateway = transformGateway((options) => {
+    const content = options.messages[1].content;
+    if (content.startsWith('DÜZELTME İSTEĞİ')) return JSON.stringify({ sozlesme: '4i-duzeltme-1', paragraflar: [{ metin: 'Kısaltılmış metin.' }] });
+    const action = JSON.parse(content.slice(content.indexOf('\n') + 1)).eylem.kimlik;
+    return JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: action === 'maddele'
+      ? [{ tur: 'madde', metin: 'Birinci madde.' }, { tur: 'madde', metin: 'İkinci madde.' }]
+      : [{ tur: 'paragraf', metin: 'Yöneticinin sağladığı belgeye göre bakım penceresi Cuma günüdür.' }] });
+  });
+  try {
+    await withStudioStack({ gateway }, async ({ deps: base }) => {
+      const deps = { ...base, sourcesFlag: () => true };
+      const sourceDeps = { readConfig: deps.readConfig, studioFlag: deps.studioFlag, sourcesFlag: () => true, now: deps.now };
+      let session = (await sources.createReportSourceSession({ deps: sourceDeps })).kaynakOturumu;
+      session = (await sources.uploadReportSource({ sessionId: session.oturum, deps: sourceDeps,
+        readBody: async () => ({ ad: 'bakim-notu.docx', icerik: minimalDocx([{ metin: 'Bakım penceresi Cuma günü 22.00 ile 23.00 arasıdır.' }]).toString('base64') }) })).kaynakOturumu;
+      const { view, sectionId } = await draftWithBlocks(deps, THREE_PARAGRAPHS, { oturum: session.oturum });
+      const sourceMessages = (call) => call.messages.filter(({ content }) => content.startsWith('EK KAYNAK İLETİSİ'));
+      for (const [eylem, kapsam, expected] of [['maddele', 'bolum', 0], ['ayrintilandir', 'bolum', 1], ['yeniden_sentezle', 'bolum', 1], ['kisalt', 'bolum', 0]]) {
+        // Önceki eylemlerin (kisalt) istemine ek kaynak eklenmez; E1 sınırı korunur.
+        await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, bolum: sectionId, kapsam, eylem } });
+        const call = gateway.calls.at(-1);
+        assert.equal(sourceMessages(call).length, expected, `${eylem}: ek kaynak iletisi sayısı`);
+        if (expected) {
+          assert.ok(sourceMessages(call)[0].content.includes('Bakım penceresi Cuma günü'), 'izin verilen kaynak parçası iletilir');
+          const task = JSON.parse(call.messages[1].content.slice(call.messages[1].content.indexOf('\n') + 1));
+          assert.deepEqual(task.ek_kaynak, { ileti_sayisi: 1, sigmayan_parca: 0 });
+          assert.equal(task.eylem.kimlik, eylem);
+        }
+      }
+    });
+  } finally {
+    resetSourceStoreForTests();
+  }
+});
+
+test('dönüşüm: kısıtlı yapıda yalnızca bölüme izin verilen kaynakların parçaları iletilir; kaynaksız eylem kaynak görmez', async () => {
+  const { style } = await loadStudioAssets();
+  const docx = (metin) => ({ dosya_turu: 'docx', bolumler: [{ icerik: 'metin', konum: { tur: 'bolum', baslik: null, paragraf: [1, 1] }, metin }], ozet: { paragraf: 1, baslik: 0, tablo: 0 }, uyarilar: [] });
+  const pkg = buildReportSourcePackage({ note: null, documents: [
+    { kimlik: 'Y1', ad: 'izinli.docx', extraction: docx('İZİNLİ_KAYNAK_METNİ') },
+    { kimlik: 'Y2', ad: 'izinsiz.docx', extraction: docx('İZİNSİZ_KAYNAK_METNİ') }
+  ] });
+  await withStudioStack({}, async ({ deps }) => {
+    const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: CONFIG } });
+    const entry = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+    const planSection = { ...entry.plan.bolumler[0], ek_kaynaklar: ['Y1'] };
+    const build = (actionId, sourceIds) => refinement.buildRefinementMessages({
+      style, plan: entry.plan, planSection, originalSection: entry.draft.bolumler[0], evidencePackage: entry.evidencePackage,
+      scope: 'bolum', actionId, transform: { sectionBlocks: [{ tur: 'paragraf', metin: 'Mevcut metin.' }], sourcePackage: pkg, sourceIds, maxBlocks: 40 }
+    });
+    const joined = build('yeniden_sentezle', planSection.ek_kaynaklar).map(({ content }) => content).join('\n');
+    assert.ok(joined.includes('İZİNLİ_KAYNAK_METNİ'));
+    assert.ok(!joined.includes('İZİNSİZ_KAYNAK_METNİ'), 'bölüme izin verilmeyen kaynak modele ulaşmaz');
+    assert.ok(!joined.includes('izinsiz.docx'), 'izinsiz kaynağın adı da iletilmez');
+    assert.ok(!build('maddele', ['Y1', 'Y2']).some(({ content }) => content.includes('KAYNAK_METNİ')), 'kaynaksız dönüşüm eylemi ek kaynak görmez');
+  });
+});
+
+test('dönüşüm: önceki düzeltme eylemlerinin model iletileri dönüşüm eklenmeden önceki baytlarla aynıdır', async () => {
+  const gateway = transformGateway(() => JSON.stringify({ sozlesme: '4i-duzeltme-1', paragraflar: [{ metin: 'Öneri.' }] }));
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: CONFIG } });
+    const sectionId = view.belge.bolumler[0].kimlik;
+    await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, bolum: sectionId, kapsam: 'bolum', eylem: 'kisalt' } });
+    await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, bolum: sectionId, kapsam: 'bolum', eylem: 'profesyonel' } });
+    // Özetler 4I-E4A birleştirme işlemesinde (196370b) aynı sentetik girdiyle ölçülmüştür.
+    assert.deepEqual(gateway.calls.slice(1).map((call) => sha256(call.messages)), PRIOR_REFINEMENT_DIGESTS);
+  });
+});
+
+test('dönüşüm: blok aralığı değişince bileşen konumları aralıktan sonra kayar, aralığın içi aralığın başına gelir', () => {
+  const entries = [{ kimlik: 'a', konum: 0 }, { kimlik: 'b', konum: 2 }, { kimlik: 'c', konum: 3 }, { kimlik: 'd', konum: 5 }, { kimlik: 'e' }];
+  assert.deepEqual(layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 3 }, 1).map(({ konum }) => konum), [0, 1, 1, 3, undefined]);
+  assert.deepEqual(layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 2 }, 4).map(({ konum }) => konum), [0, 1, 5, 7, undefined]);
+});
+
+const PRIOR_REFINEMENT_DIGESTS = Object.freeze([
+  'a5a7b198c0200749ef2bbf5a077e80c3b14bc689c97dfd9811025d81fb06e458',
+  '902a091051ea174a324f0b3509aa30bae951137d21260009567dd737c7ffc61c'
+]);

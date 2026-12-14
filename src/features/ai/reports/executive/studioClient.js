@@ -379,6 +379,26 @@ export function uploadReportSource(sessionId, { ad, icerik }, { signal } = {}) {
   return sourceSession(sourcePath(sessionId), { method: 'POST', body: JSON.stringify({ ad, icerik }) }, { signal, timeoutMs: SOURCE_UPLOAD_TIMEOUT_MS });
 }
 
+const isSourcePreview = (value) => isObject(value) && /^Y[1-9]\d{0,2}$/u.test(value.kimlik) && ['docx', 'pdf', 'xlsx'].includes(value.dosyaTuru)
+  && isObject(value.ozet) && Array.isArray(value.uyarilar) && (value.kapsam === null || isObject(value.kapsam)) && typeof value.kapsanabilir === 'boolean'
+  && (value.dosyaTuru === 'pdf' ? Array.isArray(value.sayfalar) : value.dosyaTuru === 'xlsx' ? Array.isArray(value.calismaSayfalari) : Array.isArray(value.bolumler));
+
+/**
+ * 4I-E4B: belgenin sınırlı içerik önizlemesini okur (`kapsam` verilmezse) ya da kapsamını değiştirir (`null` tüm
+ * belge). Ölçümler ve geçerlilik sunucuda kalır; dönen değer yalnızca gösterim içindir. Model çağrısı yapılmaz.
+ */
+export async function inspectReportSource(sessionId, documentId, { kapsam } = {}, { signal } = {}) {
+  const measuredAt = performance.now();
+  const body = kapsam === undefined ? { belge: documentId } : { belge: documentId, kapsam };
+  const result = await json(sourcePath(sessionId), { method: 'PATCH', body: JSON.stringify(body) }, { signal, timeoutMs: 15000 }, 'belge');
+  if (!result.ok) return result;
+  if (!isSourcePreview(result.belge) || result.belge.kimlik !== documentId || !isSourceSession(result.kaynakOturumu)
+    || typeof result.degisti !== 'boolean' || !Number.isSafeInteger(result.gecersizTaslak) || result.gecersizTaslak < 0) {
+    return invalidResponse();
+  }
+  return { ...result, kaynakOturumu: { ...result.kaynakOturumu, measuredAt } };
+}
+
 /** `documentId` verilirse tek belgeyi, verilmezse bütün oturumu siler. */
 export function deleteReportSource(sessionId, documentId = null, { signal } = {}) {
   const init = { method: 'DELETE', body: JSON.stringify(documentId ? { belge: documentId } : {}) };

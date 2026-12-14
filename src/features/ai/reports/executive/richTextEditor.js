@@ -1205,3 +1205,39 @@ export function selectionInBlock(view) {
   if (!canonicalText.trim() || Array.from(canonicalText).length > REPORT_REFINEMENT_SELECTION_MAX_CHARS) return null;
   return { from, to, text, canonicalText, position: { blok, baslangic } };
 }
+
+/**
+ * 4I-E4B: imlecin ya da seçimin kapsadığı üst düzey paragraf ve listelerin kanonik blok aralığı. Liste her zaman bütün
+ * olarak alınır (sunucu listenin yarısını dönüştürmez). Alt başlık içeren seçimde `{ altBaslik: true }`, metin yoksa
+ * `null` döner. `from`/`to` ProseMirror konumlarıdır; öneri yalnızca aynı belge üzerinde uygulanır.
+ */
+export function blockRangeInEditor(view) {
+  const { doc, selection } = view.state;
+  const starts = [];
+  doc.forEach((_node, offset) => starts.push(offset));
+  if (!starts.length) return null;
+  const first = doc.resolve(selection.from).index(0);
+  let last = Math.min(doc.resolve(selection.to).index(0), starts.length - 1);
+  // Seçim sonraki bloğun metninden önce bitiyorsa o blok seçime girmez.
+  if (!selection.empty && last > first && !doc.textBetween(starts[last], selection.to, '')) last -= 1;
+  for (let index = first; index <= last; index += 1) {
+    if (doc.child(index).type === heading) return { altBaslik: true };
+  }
+  const offsets = new Map();
+  const origins = [];
+  const canonical = blocksFromDoc(doc, (_node, block, offset) => offsets.set(block, offset), (block) => origins.push(block));
+  const nodeOf = (offset) => {
+    let index = 0;
+    while (index + 1 < starts.length && starts[index + 1] <= offset) index += 1;
+    return index;
+  };
+  const indexes = canonical.flatMap((_block, index) => {
+    const node = nodeOf(offsets.get(origins[index]) ?? -1);
+    return node >= first && node <= last ? [index] : [];
+  });
+  if (!indexes.length) return null;
+  return {
+    ilk: indexes[0], son: indexes.at(-1), from: starts[first], to: starts[last] + doc.child(last).nodeSize,
+    bloklar: canonical.slice(indexes[0], indexes.at(-1) + 1), sourceDoc: doc
+  };
+}

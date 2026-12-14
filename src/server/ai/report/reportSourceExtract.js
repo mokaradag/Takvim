@@ -105,9 +105,11 @@ export async function extractReportSource({ buffer, declaredType, remaining, sig
   else if (actual === 'xlsx') raw = await extractXlsxSource(buffer, { mainPart, checkpoint, budget, sheetsLeft: remaining.sheets, cellsLeft: remaining.cells });
   else raw = await extractPdfSource(buffer, { checkpoint, budget, pagesLeft: remaining.pages });
   checkpoint();
+  // 4I-E4B: inceleme dizini kapalı çıkarım sözleşmesinin dışında taşınır; modele ve kaynak paketine girmez.
+  const { dizin = null, ...contract } = raw;
   let extraction;
   try {
-    extraction = validateReportSourceExtraction(raw);
+    extraction = validateReportSourceExtraction(contract);
   } catch (error) {
     if (!(error instanceof ReportSourceContractError)) throw error;
     if (error.code === 'SINIR') throw new ReportSourceError('SOURCE_TEXT_LIMIT', { karakter: budget.used, kalan: remaining.chars });
@@ -127,6 +129,7 @@ export async function extractReportSource({ buffer, declaredType, remaining, sig
   const { karakter, ...result } = extraction;
   return {
     extraction: result,
+    dizin,
     usage: {
       chars: karakter,
       pages: actual === 'pdf' ? extraction.ozet.sayfa : 0,

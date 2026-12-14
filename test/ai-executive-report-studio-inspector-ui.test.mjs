@@ -1,0 +1,217 @@
+/**
+ * Bilgin Aşama 4I-E4B — kaynak inceleme penceresi ve bağlamsal "Bölüm" sekmesi (JSDOM). İnceleme yalnızca belge
+ * kimliğini gönderir; kapsam isteği sonucu açıklanıp iki adımlı onaydan sonra gider, "Geri dön" hiçbir istek
+ * göndermez. Salt okunur kipte kapsam denetimi yoktur. Excel ızgarasında boş hücre boş kalır. Bölüm sekmesi başlık,
+ * amaç, kaynaklar ve eylemleri taslak görünümünden okur. Sunucu yanıtları sentetiktir.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React, { act } from 'react';
+import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
+
+const { StudioSourceInspector } = await import('../src/features/ai/reports/executive/StudioSourceInspector.jsx');
+const { StudioSectionPanel } = await import('../src/features/ai/reports/executive/StudioSectionPanel.jsx');
+const { RICH_TEXT_SCHEMA } = await import('../src/domain/ai/report/reportRichText.js');
+
+const SESSION = 'AbCdEfGhIjKlMnOpQrStUvWx';
+const pair = (kullanilan, sinir) => ({ kullanilan, sinir });
+const session = (kapsam = null) => ({
+  oturum: SESSION, kalanMs: 1_800_000, isleniyor: false,
+  belgeler: [{ kimlik: 'Y1', ad: 'durum.pdf', dosyaTuru: 'pdf', boyut: 2048, karakter: 120, uyarilar: [], ...(kapsam ? { kapsam } : {}) }],
+  butce: { belge: pair(1, 5), boyut: pair(2048, 31457280), karakter: pair(120, 100000), pdfSayfa: pair(3, 100), calismaSayfasi: pair(0, 10), hucre: pair(0, 10000) }
+});
+const pdfPreview = (kapsam = null) => ({
+  kimlik: 'Y1', ad: 'durum.pdf', dosyaTuru: 'pdf', karakter: 120, ozet: { sayfa: 3, okunan_sayfa: 2 },
+  uyarilar: [{ kod: 'okunamayan_sayfa', sayi: 1, metin: '1 sayfada okunabilir metin bulunamadı.' }], kapsam, kapsanabilir: true,
+  sayfalar: [
+    { sayfa: 1, durum: 'okundu', metin: 'Birinci sayfa özeti', kapsamda: true },
+    { sayfa: 2, durum: 'metinsiz', metin: '', kapsamda: !kapsam },
+    { sayfa: 3, durum: 'okundu', metin: 'Üçüncü sayfa notu', kapsamda: !kapsam }
+  ]
+});
+const xlsxPreview = () => ({
+  kimlik: 'Y1', ad: 'tablo.xlsx', dosyaTuru: 'xlsx', karakter: 60, ozet: { calisma_sayfasi: 2, hucre: 4 }, uyarilar: [], kapsam: null, kapsanabilir: true,
+  calismaSayfalari: [
+    { ad: 'Bütçe', aralik: 'A1:B2', kapsamda: true, satirlar: [{ satir: 1, hucreler: [{ sutun: 1, deger: 'Kalem' }, { sutun: 2, deger: 'Tutar' }] }, { satir: 2, hucreler: [{ sutun: 1, deger: 'Donanım' }] }] },
+    { ad: 'Notlar', aralik: 'A1', kapsamda: true, satirlar: [{ satir: 1, hucreler: [{ sutun: 1, deger: 'Not' }] }] }
+  ]
+});
+
+/**
+ * PATCH isteklerini kaydeder; kapsamlı istekte verilen önizleme ve değişiklik bilgisini döndürür. React StrictMode
+ * geliştirme kipinde etkiyi iki kez bağladığı için ilk önizleme isteği iptal edilir; dizi yalnızca iptal edilmeyen
+ * istekleri verir.
+ */
+function inspectorServer(t, { preview, scoped = null }) {
+  const all = [];
+  const requests = new Proxy(all, { get: (target, property) => Reflect.get(target.filter(({ signal }) => !signal?.aborted), property) });
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body);
+    all.push({ url, method: init.method, body, signal: init.signal });
+    const changed = 'kapsam' in body;
+    return Response.json({ belge: changed && scoped ? scoped : preview, kaynakOturumu: session(changed && scoped ? scoped.kapsam : null), degisti: changed, gecersizTaslak: changed ? 1 : 0 });
+  });
+  return requests;
+}
+
+async function settle() {
+  for (let turn = 0; turn < 5; turn += 1) await act(async () => { await new Promise(setImmediate); });
+}
+
+test('inceleme penceresi: ilk istek yalnızca belge kimliğidir; PDF kapsamı sonucu açıklanıp iki adımlı onayla gönderilir', async (t) => {
+  const scoped = pdfPreview({ tur: 'sayfa', sayfa: [1, 1], etiket: 'Sayfa 1', karakter: 40 });
+  const requests = inspectorServer(t, { preview: pdfPreview(), scoped });
+  const adopted = [];
+  let closed = 0;
+  const view = mountDom(StudioSourceInspector, {
+    sessionId: SESSION, documentId: 'Y1', documentName: 'durum.pdf', editable: true, placement: 'Bilgin uygun bölümlere yerleştirir', remainingMinutes: 30,
+    onSession: (value, meta) => adopted.push(meta), onFailure: () => assert.fail('hata beklenmez'), onClose: () => { closed += 1; }
+  });
+  try {
+    await settle();
+    assert.deepEqual(requests.map(({ method, body }) => [method, body]), [['PATCH', { belge: 'Y1' }]], 'açılış yalnızca inceleme ister');
+    assert.ok(requests[0].url.endsWith(`/sources/${SESSION}`));
+    const dialog = view.host.querySelector('[role="dialog"]');
+    assert.equal(dialog.getAttribute('aria-modal'), 'true');
+    assert.equal(document.activeElement.getAttribute('aria-label'), 'Kapat', 'odak kapatma düğmesindedir');
+    assert.match(dialog.textContent, /3 sayfa · 2 sayfası okundu/u);
+    assert.match(dialog.textContent, /30 dakika sonra silinir/u);
+    assert.match(dialog.textContent, /İnceleme model çağırmaz ve taslağı değiştirmez/u);
+    const pages = [...dialog.querySelectorAll('.ers-inspector-page')];
+    assert.deepEqual(pages.map((page) => page.getAttribute('aria-label')), ['Sayfa 1, Okundu, kapsamda', 'Sayfa 2, Metin yok, kapsamda', 'Sayfa 3, Okundu, kapsamda']);
+    click(pages[1]);
+    assert.match(dialog.querySelector('.ers-inspector-preview').textContent, /okunabilir metin bulunamadı/u, 'metinsiz sayfa için metin uydurulmaz');
+    assert.equal(dialog.querySelector('.ers-inspector-consequence'), null, 'değişiklik yokken sonuç kutusu yoktur');
+    const apply = button('Kapsamı uygula…', dialog);
+    assert.equal(apply.getAttribute('aria-disabled'), 'true');
+
+    click(dialog.querySelectorAll('input[type="radio"]')[1]);
+    const [first, last] = dialog.querySelectorAll('.ers-inspector-range input');
+    enter(last, '2');
+    enter(first, '2');
+    assert.match(dialog.textContent, /Seçilen sayfalarda okunabilir metin yok/u, 'okunamaz aralık uygulanamaz');
+    assert.equal(button('Kapsamı uygula…', dialog).getAttribute('aria-disabled'), 'true');
+    enter(first, '1');
+    enter(last, '1');
+    assert.equal(pages[2].getAttribute('aria-label'), 'Sayfa 3, Okundu, kapsam dışında');
+    const consequence = dialog.querySelector('.ers-inspector-consequence');
+    assert.match(consequence.textContent, /Kapsam daraltılacak/u);
+    assert.match(consequence.textContent, /yalnızca 1\. sayfayı/u);
+    assert.match(consequence.textContent, /yeniden üretmeniz gerekir/u);
+
+    click(button('Kapsamı uygula…', dialog));
+    assert.match(dialog.textContent, /Kapsam değiştirilsin mi\?/u);
+    assert.ok(document.activeElement.classList.contains('ers-inspector-confirm'), 'onay sorusu odağa alınır');
+    click(button('Geri dön', dialog));
+    assert.equal(requests.length, 1, '"Geri dön" istek göndermez');
+    click(button('Kapsamı uygula…', dialog));
+    click(button('Evet, kapsamı değiştir', dialog));
+    await settle();
+    assert.deepEqual(requests.at(-1).body, { belge: 'Y1', kapsam: { tur: 'sayfa', sayfa: [1, 1] } });
+    assert.deepEqual(adopted.at(-1), { changed: true, invalidated: 1 });
+    assert.equal(dialog.querySelector('.ers-inspector-status').textContent, 'Kapsam güncellendi: Sayfa 1. 1 rapor taslağı geçersiz kılındı.');
+    assert.equal(document.activeElement, dialog.querySelector('.ers-inspector-status'), 'sonuç ekran okuyucuya duyurulur');
+    key('Escape', dialog);
+    assert.equal(closed, 1, 'Escape pencereyi kapatır');
+  } finally { view.unmount(); }
+});
+
+test('inceleme penceresi: salt okunur kipte kapsam denetimi yoktur ve kapsamlı istek gönderilemez', async (t) => {
+  const requests = inspectorServer(t, { preview: pdfPreview({ tur: 'sayfa', sayfa: [1, 1], etiket: 'Sayfa 1', karakter: 40 }) });
+  const view = mountDom(StudioSourceInspector, { sessionId: SESSION, documentId: 'Y1', documentName: 'durum.pdf', editable: false, onClose() {} });
+  try {
+    await settle();
+    const dialog = view.host.querySelector('[role="dialog"]');
+    assert.equal(dialog.querySelector('input[type="radio"]'), null);
+    assert.equal([...dialog.querySelectorAll('button')].some((node) => node.textContent === 'Kapsamı uygula…'), false);
+    assert.match(dialog.textContent, /Yapılandır aşamasındaki Ek kaynaklar kartından/u);
+    assert.match(dialog.textContent, /Kullanılan kapsamSayfa 1/u);
+    assert.match(dialog.textContent, /40 \/ 120 karakter kullanılıyor/u);
+    click(dialog.querySelectorAll('.ers-inspector-page')[2], { shiftKey: true });
+    assert.deepEqual(requests.map(({ body }) => body), [{ belge: 'Y1' }]);
+  } finally { view.unmount(); }
+});
+
+test('inceleme penceresi: Excel ızgarası boş hücreyi boş gösterir, hücre tıklaması ve yazılan aralık denetlenir', async (t) => {
+  const requests = inspectorServer(t, { preview: xlsxPreview() });
+  const view = mountDom(StudioSourceInspector, { sessionId: SESSION, documentId: 'Y1', documentName: 'tablo.xlsx', editable: true, onClose() {} });
+  try {
+    await settle();
+    const dialog = view.host.querySelector('[role="dialog"]');
+    const cells = () => [...dialog.querySelectorAll('.ers-inspector-grid tbody td')];
+    assert.deepEqual(cells().map((cell) => cell.textContent), ['Kalem', 'Tutar', 'Donanım', '']);
+    assert.ok(cells()[3].classList.contains('is-empty'), 'eksik hücre sıfır değil, boştur');
+    assert.match(dialog.textContent, /Formüller çalıştırılmaz; boş hücre sıfır sayılmaz/u);
+    click(cells()[0]);
+    assert.equal(dialog.querySelector('.ers-inspector-cells').value, 'A1');
+    assert.ok(cells()[0].classList.contains('is-anchor'));
+    click(cells()[2]);
+    assert.equal(dialog.querySelector('.ers-inspector-cells').value, 'A1:A2');
+    assert.deepEqual(cells().map((cell) => cell.classList.contains('is-selected')), [true, false, true, false]);
+    enter(dialog.querySelector('.ers-inspector-cells'), 'A1:C9');
+    assert.match(dialog.querySelector('.ers-field-error').textContent, /dolu alanın \(A1:B2\) içinde/u);
+    assert.equal(button('Kapsamı uygula…', dialog).getAttribute('aria-disabled'), 'true');
+    enter(dialog.querySelector('.ers-inspector-cells'), 'b1:b2');
+    assert.match(dialog.querySelector('.ers-inspector-consequence').textContent, /“Bütçe” çalışma sayfasındaki B1:B2 aralığını/u);
+    click([...dialog.querySelectorAll('.ers-chip')].find((chip) => chip.textContent.startsWith('Notlar')));
+    assert.equal(dialog.querySelector('.ers-inspector-cells').value, 'A1', 'sayfa değişince aralık o sayfanın dolu alanına geçer');
+    assert.deepEqual(requests.map(({ body }) => body), [{ belge: 'Y1' }], 'seçim değişiklikleri istek göndermez');
+  } finally { view.unmount(); }
+});
+
+// ------------------------------------------------------------------ Bölüm sekmesi
+
+const block = (tur, metin) => ({ tur, parcalar: [{ metin }] });
+const sectionDraft = ({ restricted = false, heading = false } = {}) => ({
+  bolumler: [{ kimlik: 'ozel_1', baslik: 'Tedarik Durumu', rol: 'genel', ozel: true, amac: 'Tedarik gecikmelerini özetler.', zorunlu: false, duzenlendi: false, incelendi: true, sozcuk: 4, sozcukAraligi: [80, 140] }],
+  kompozisyon: { duzen: [] },
+  kaynaklar: { oturum: SESSION, ekBilgi: true, belgeler: [
+    { kimlik: 'Y1', ad: 'durum.pdf', dosyaTuru: 'pdf', kapsam: 'Sayfa 1–3' },
+    { kimlik: 'Y2', ad: 'tablo.xlsx', dosyaTuru: 'xlsx' }
+  ] },
+  yapi: { kaynakYerlesimi: restricted ? 'atamali' : 'otomatik', bolumler: [{ kimlik: 'ozel_1', rol: 'genel', ozel: true, ...(restricted ? { kaynaklar: ['Y1'] } : {}) }] },
+  _doc: { sema: RICH_TEXT_SCHEMA, bolumler: [{ kimlik: 'ozel_1', bloklar: heading ? [block('alt_baslik', 'Ara'), block('paragraf', 'Bir iki üç dört.')] : [block('paragraf', 'Bir iki üç dört.')] }] }
+});
+
+function mountPanel(options = {}, handlers = {}) {
+  const draft = sectionDraft(options);
+  return mountDom(StudioSectionPanel, { draft, doc: draft._doc, sectionId: 'ozel_1', number: '3', edited: Boolean(options.edited), readOnly: false,
+    onResynthesize() {}, onConfigure() {}, onComponents() {}, onInspectSource() {}, ...handlers });
+}
+
+test('bölüm sekmesi: başlık, rol, amaç, uzunluk ve kaynak kapsamı tek yerde; eylemler yalnızca yöneticinin tıklamasıyla çalışır', () => {
+  const calls = [];
+  const view = mountPanel({ edited: true }, {
+    onResynthesize: () => calls.push('sentez'), onConfigure: () => calls.push('yapilandir'), onComponents: () => calls.push('bilesen'), onInspectSource: (item) => calls.push(`incele:${item.kimlik}`)
+  });
+  try {
+    const text = view.host.textContent;
+    assert.match(text, /Tedarik Durumu/u);
+    assert.match(text, /Düzenlendi/u);
+    assert.match(text, /İncelendi/u);
+    assert.match(text, /Tedarik gecikmelerini özetler\./u);
+    assert.match(text, /4 sözcük · önerilen 80–140/u);
+    assert.match(text, /Bu bölümde bileşen yok/u);
+    assert.match(text, /Bilgin, rapordaki ek kaynakları uygun bölümlere kendisi yerleştirdi/u);
+    assert.deepEqual([...view.host.querySelectorAll('.ers-sp-sources strong')].map((node) => node.textContent), ['Yöneticinin ek bilgisi', 'durum.pdf', 'tablo.xlsx']);
+    assert.match(text, /Kapsam: Sayfa 1–3/u);
+    assert.match(text, /Tüm belge kullanıldı/u);
+    assert.equal(calls.length, 0, 'sekme açılışı hiçbir eylem başlatmaz');
+    click(button('durum.pdf kaynağını incele', view.host));
+    click(button('Bölümü yeniden sentezle…', view.host));
+    click(button('Bileşenleri düzenle', view.host));
+    click(button('Başlık, amaç ve kaynakları yapılandır', view.host));
+    assert.deepEqual(calls, ['incele:Y1', 'sentez', 'bilesen', 'yapilandir']);
+    assert.match(text, /Kaynak kapsamı ya da kaynağın kaldırılması/u);
+  } finally { view.unmount(); }
+});
+
+test('bölüm sekmesi: atamalı yapıda yalnızca atanan kaynak görünür; alt başlıklı bölüm bütün olarak yeniden sentezlenemez', () => {
+  const view = mountPanel({ restricted: true, heading: true });
+  try {
+    assert.deepEqual([...view.host.querySelectorAll('.ers-sp-sources strong')].map((node) => node.textContent), ['durum.pdf']);
+    assert.match(view.host.textContent, /yalnızca kendisine atanan kaynakları kullanabilir/u);
+    assert.equal(button('Bölümü yeniden sentezle…', view.host).disabled, true);
+    assert.match(view.host.textContent, /Alt başlıklı bölüm bütün olarak yeniden sentezlenemez/u);
+  } finally { view.unmount(); }
+});

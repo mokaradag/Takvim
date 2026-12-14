@@ -332,14 +332,16 @@ test('HTTP sınırı: kaynak uçları başka kaynağı reddeder; özellik kapal�
   const ID = 'AbCdEfGhIjKlMnOpQrStUvWx';
   const routes = [
     ['sources/route.js', 'GET', {}], ['sources/route.js', 'POST', {}],
-    ['sources/[sessionId]/route.js', 'GET', { sessionId: ID }], ['sources/[sessionId]/route.js', 'POST', { sessionId: ID }], ['sources/[sessionId]/route.js', 'DELETE', { sessionId: ID }]
+    ['sources/[sessionId]/route.js', 'GET', { sessionId: ID }], ['sources/[sessionId]/route.js', 'POST', { sessionId: ID }], ['sources/[sessionId]/route.js', 'DELETE', { sessionId: ID }],
+    // 4I-E4B: inceleme ve kapsam kararı aynı kaynak adresinde PATCH ile yapılır; aynı köken ve özellik denetimine tabidir.
+    ['sources/[sessionId]/route.js', 'PATCH', { sessionId: ID }]
   ];
   for (const [file, method, params] of routes) {
     const route = await import(`../src/app/api/mergen-rota/ai/reports/executive/${file}`);
     const send = async (headers) => {
       const request = new Request(`${ORIGIN}/api/mergen-rota/ai/reports/executive/${file}`, {
         method, headers: { 'content-type': 'application/json', ...headers },
-        ...(method === 'GET' ? {} : { body: JSON.stringify(method === 'DELETE' ? { belge: 'Y1' } : { ad: 'GIZLI-AD.docx', icerik: 'R0laTEk=' }) })
+        ...(method === 'GET' ? {} : { body: JSON.stringify(method === 'DELETE' || method === 'PATCH' ? { belge: 'Y1', ...(method === 'PATCH' ? { kapsam: { tur: 'sayfa', sayfa: [1, 1] }, ad: 'GIZLI-AD' } : {}) } : { ad: 'GIZLI-AD.docx', icerik: 'R0laTEk=' }) })
       });
       const response = await route[method](request, { params });
       assert.equal(request.bodyUsed, false, `${method} ${file}: reddedilen isteğin gövdesi okunmaz`);

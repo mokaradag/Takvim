@@ -487,3 +487,16 @@ export function layoutAfterNarrativeReplace(entries, blockCount) {
     return { ...entry, konum: position };
   }).reverse();
 }
+
+/**
+ * 4I-E4B: bölümdeki `[ilk, son]` blok aralığı `count` yeni blokla değiştiğinde bileşen konumları. Aralıktan sonraki
+ * konumlar blok farkı kadar kayar; aralığın içine düşen konum aralığın başına gelir (düzenleyicideki eşlemeyle aynı).
+ * Konumsuz girdi olduğu gibi kalır.
+ */
+export function layoutAfterBlockRangeReplace(entries, { ilk, son }, count) {
+  const delta = count - (son - ilk + 1);
+  return entries.map((entry) => {
+    if (!Number.isSafeInteger(entry.konum) || entry.konum <= ilk) return entry;
+    return { ...entry, konum: entry.konum > son ? entry.konum + delta : ilk };
+  });
+}

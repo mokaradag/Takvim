@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme] [senaryo-süzgeci]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, sunum, bilesen, kompozisyon, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -23,7 +23,7 @@ import {
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
-  raporBilesenleri, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  raporBilesenleri, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 
@@ -325,6 +325,41 @@ KUMELER.kompozisyon = function kompozisyon(liste) {
     ['zorunlu-renkler', [1366, 768], 'light', {}, { forcedColors: true }]
   ]) {
     liste.push(senaryo(`rapor-kompozisyonu-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula: raporKompozisyonDuzenleme, kompozisyonAyari, ...ek }));
+  }
+};
+
+KUMELER.kaynakDonusum = function kaynakDonusum(liste) {
+  // 4I-E4B kaynak inceleme ve kapsam, Bilgin ile düzenle dönüşümleri ve Bölüm sekmesi: altı genişlik, açık ve koyu tema,
+  // altı vurgu, yakınlaştırma, büyük yazı, klavye, dokunmatik, hareket azaltma, zorla renk, 50 görevli haftalık
+  // ekip fikstürü, kaynaksız rapor, geçersiz girdi, iptal, yapay zekâ hatası, bayat öneri, süresi dolan kaynak ve
+  // üretimden sonra kapsam değişikliği. Ekran görüntüleri ve Word belgeleri depo dışındaki kanıt dizinine yazılır.
+  for (const [ad, gorunum, tema, donusumAyari, ek] of [
+    ['amiral-haftalik-1920', [1920, 1080], 'light', { haftalik: true, gorsel: 'ayrintili' }, { saat: '2026-11-09T05:30:00Z' }],
+    ['masaustu-1920-koyu', [1920, 1080], 'dark', { gorsel: 'ayrintili', sentezKabul: true }, { vurgu: 'mor' }],
+    ['yapay-zeka-hatasi-1920', [1920, 1080], 'light', { yzHatasi: true }, { vurgu: 'mavi' }],
+    ['dizustu-1366', [1366, 768], 'light', { kapak: 'acik', ozelYapi: true }, { vurgu: 'petrol' }],
+    ['dizustu-1366-koyu-gecersizlesme', [1366, 768], 'dark', { gecersizlesme: true }, { vurgu: 'kehribar' }],
+    ['kaynaksiz-1366', [1366, 768], 'light', { kaynaksiz: true, gorsel: 'duzyazi_agirlikli' }, { vurgu: 'gul' }],
+    ['suresi-dolmus-kaynak-1366', [1366, 768], 'dark', { suresiDolmus: true }],
+    ['bayat-oneri-1440', [1440, 900], 'light', { bayatOneri: true }, { vurgu: 'turuncu' }],
+    ['tablet-1024', [1024, 768], 'light', { gorsel: 'temel', sentezKabul: true }, { vurgu: 'gul' }],
+    ['tablet-1024-koyu-gecersiz-girdi', [1024, 768], 'dark', { gecersiz: true }, { vurgu: 'mavi' }],
+    ['tablet-768-dokunmatik', [768, 1024], 'light', {}, { dokunmatik: true, vurgu: 'petrol' }],
+    ['tablet-768-koyu-iptal', [768, 1024], 'dark', { iptal: true }, { vurgu: 'kehribar' }],
+    ['mobil-390-dokunmatik', [390, 844], 'light', { kapak: 'acik' }, { dokunmatik: true }],
+    ['mobil-390-koyu', [390, 844], 'dark', { ayrinti: 'kapsamli' }, { vurgu: 'mor' }],
+    ['mobil-320-dokunmatik', [320, 640], 'light', { gorsel: 'temel' }, { dokunmatik: true, vurgu: 'kehribar' }],
+    ['mobil-320-koyu', [320, 640], 'dark', {}, { vurgu: 'gul' }],
+    ['yakinlastirma-125', [1536, 864], 'light', { gorsel: 'ayrintili' }, { deviceScaleFactor: 1.25 }],
+    ['yakinlastirma-200-koyu', [960, 540], 'dark', {}, { deviceScaleFactor: 2 }],
+    ['klavye-hareket-azaltma', [1366, 768], 'light', { klavye: true }, { tweaks: { reduceMotion: true }, vurgu: 'mavi' }],
+    ['klavye-koyu', [1920, 1080], 'dark', { klavye: true, kapak: 'acik' }, { tweaks: { reduceMotion: true }, vurgu: 'petrol' }],
+    ['buyuk-yazi', [1440, 900], 'light', { ayrinti: 'kapsamli' }, { tweaks: { fontScale: 1.25 } }],
+    ['zorunlu-renkler', [1366, 768], 'light', {}, { forcedColors: true }],
+    ['zorunlu-renkler-koyu', [1366, 768], 'dark', { gorsel: 'ayrintili' }, { forcedColors: true }],
+    ['haftalik-ekip-768', [768, 1024], 'dark', { haftalik: true, gorsel: 'temel' }, { saat: '2026-11-09T05:30:00Z', vurgu: 'gul' }]
+  ]) {
+    liste.push(senaryo(`rapor-kaynak-donusum-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula: raporKaynakDonusumu, donusumAyari, ...ek }));
   }
 };
 
