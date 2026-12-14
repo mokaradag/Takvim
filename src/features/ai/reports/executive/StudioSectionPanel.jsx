@@ -3,6 +3,7 @@ import React from 'react';
 import { Icons } from '../../../../components/icons';
 import { REPORT_CUSTOM_ROLE_LABELS } from '../../../../domain/ai/report/reportStructure.js';
 import { REPORT_COMPONENT_TYPE_LABELS } from '../../../../domain/ai/report/reportComponentComposition.js';
+import { reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { richTextWordCount } from '../../../../domain/ai/report/reportRichText.js';
 import { sectionFreeComponents } from './StudioComponents.jsx';
 
@@ -41,7 +42,7 @@ export function StudioSectionPanel({ draft, doc, sectionId, number, edited = fal
   const sources = sectionSources(draft, sectionId);
   const role = meta.rol ? (REPORT_CUSTOM_ROLE_LABELS[meta.rol] ?? 'Kurumsal bölüm') : 'Kurumsal bölüm';
   const range = meta.sozcukAraligi;
-  const hasHeading = section.bloklar.some((block) => block.tur === 'alt_baslik');
+  const synthesisProblem = reportTransformTarget(section.bloklar).problem('yeniden_sentezle');
   const sessionOpen = Boolean(draft.kaynaklar?.oturum);
   return <div className="ers-section-panel">
     <header className="ers-sp-head">
@@ -69,7 +70,7 @@ export function StudioSectionPanel({ draft, doc, sectionId, number, edited = fal
     <section className="ers-sp-block" aria-labelledby="ers-sp-kaynak">
       <h5 id="ers-sp-kaynak">Ek kaynaklar</h5>
       {sources.mode === 'yok' ? <p className="ers-hint">Bu rapor ek kaynak kullanmadan hazırlandı.</p> : <>
-        <p className="ers-hint">{sources.mode === 'atamali' ? 'Bu bölüm yalnızca kendisine atanan kaynakları kullanabilir.' : 'Bilgin, rapordaki ek kaynakları uygun bölümlere kendisi yerleştirdi.'}</p>
+        <p className="ers-hint">{sources.mode === 'atamali' ? 'Bu bölümün kullanmasına izin verilen kaynaklar aşağıda listelenmiştir.' : 'Bilgin, rapordaki ek kaynakları uygun bölümlere kendisi yerleştirdi.'}</p>
         {sources.items.length ? <ul className="ers-sp-sources">
           {sources.items.map((item) => <li key={item.kimlik}>
             <span className="ers-source-type" aria-hidden="true">{item.tur}</span>
@@ -80,14 +81,14 @@ export function StudioSectionPanel({ draft, doc, sectionId, number, edited = fal
             {item.belge && sessionOpen && <button type="button" className="btn ghost sm" onClick={() => onInspectSource(item)}
               aria-label={`${item.ad} kaynağını incele`}><Icons.Search size={13} aria-hidden="true" /> İncele</button>}
           </li>)}
-        </ul> : <p className="ers-hint">Bu bölüme kaynak atanmadı.</p>}
+        </ul> : <p className="ers-hint">Bu bölüm için izin verilen ek kaynak yok.</p>}
       </>}
     </section>
 
     <section className="ers-sp-block" aria-labelledby="ers-sp-eylem">
       <h5 id="ers-sp-eylem">Bölüm eylemleri</h5>
       <div className="ers-sp-actions">
-        <button type="button" className="btn sm" disabled={readOnly || hasHeading || !section.bloklar.length} onClick={onResynthesize}>
+        <button type="button" className="btn sm" disabled={readOnly || Boolean(synthesisProblem)} onClick={onResynthesize}>
           <Icons.Sparkles size={13} aria-hidden="true" /> Bölümü yeniden sentezle…
         </button>
         {componentsAvailable && <button type="button" className="btn ghost sm" onClick={onComponents} disabled={readOnly}>
@@ -97,7 +98,7 @@ export function StudioSectionPanel({ draft, doc, sectionId, number, edited = fal
           <Icons.Settings size={13} aria-hidden="true" /> Başlık, amaç ve kaynakları yapılandır
         </button>
       </div>
-      {hasHeading && <p className="ers-hint">Alt başlıklı bölüm bütün olarak yeniden sentezlenemez; paragrafları seçerek Bilgin ile düzenleyin.</p>}
+      {synthesisProblem && <p className="ers-hint">{synthesisProblem}</p>}
     </section>
 
     <section className="ers-sp-block ers-sp-impact" aria-labelledby="ers-sp-etki">

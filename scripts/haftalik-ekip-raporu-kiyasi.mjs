@@ -42,6 +42,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realp
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { reportTransformTarget } from '../src/domain/ai/report/reportRefinementActions.js';
 import { REPORT_DETAIL_LEVELS } from '../src/domain/ai/report/reportRequest.js';
 import { canonicalJson } from '../src/domain/ai/report/reportProvenance.js';
 
@@ -194,15 +195,19 @@ function ledgerRows(file) {
 
 /** Köprü defterinden kullanım özeti: yer ayırma satırları sayılmaz; düşünme belirteçleri çıktı ayrıntısından okunur. */
 function usageSummary(allRows, budget) {
-  const incomplete = allRows.includes(null);
   const rows = allRows.filter((row) => row && !row.reserved);
+  const reservations = allRows.filter((row) => row?.reserved);
+  const incomplete = allRows.includes(null)
+    || reservations.some((row) => row.callId && !rows.some((item) => item.callId === row.callId))
+    || reservations.filter((row) => !row.callId).length > rows.filter((row) => !row.callId).length;
   const sum = (read) => {
     const values = rows.map(read);
     const measured = values.filter((value) => Number.isSafeInteger(value) && value >= 0);
     const known = measured.reduce((total, value) => total + value, 0);
     return { known, total: !incomplete && measured.length && measured.length === values.length ? known : null };
   };
-  const calls = sum((row) => row.apiCalls);
+  // Köprü yalnızca başlatılamayan süreçte sıfır girdiyi doğrular. Süre aşımındaki boş yanıt ölçüm değildir.
+  const calls = sum((row) => row.apiCalls === 0 && row.usage?.input_tokens !== 0 ? null : row.apiCalls);
   const tokens = {
     input_tokens: sum((row) => row.usage?.input_tokens),
     cache_creation_input_tokens: sum((row) => row.usage?.cache_creation_input_tokens),
@@ -736,19 +741,14 @@ const blockPlain = (block) => block.metin ?? (block.parcalar ?? []).map(({ metin
  * ayırma (ör. köprü ayırmadan sonra sonlandırıldı) varsa `null` (sınır doldu sayılır). Yer ayırma ile tamamlama
  * `callId` üzerinden eşlenir; yalnızca tamamlama satırları sayılır, böylece bir çağrı iki kez sayılmaz.
  */
-function transformRequestsUsed(dir) {
+function transformRequestsUsed(dir, steps) {
   let total = 0;
   for (const step of TRANSFORM_STEPS) {
     const rows = ledgerRows(stepLedger(dir, step));
-    if (rows.includes(null)) return null;
-    const reservations = rows.filter((item) => item.reserved);
-    const completions = rows.filter((item) => !item.reserved);
-    if (reservations.some((row) => row.callId && !completions.some((item) => item.callId === row.callId))
-      || reservations.filter((row) => !row.callId).length > completions.filter((row) => !row.callId).length) return null;
-    for (const row of completions) {
-      if (!Number.isSafeInteger(row.apiCalls) || row.apiCalls < 0) return null;
-      total += row.apiCalls;
-    }
+    if (!rows.length && !steps[step].istem_ozeti) continue;
+    const { usage } = usageSummary(rows, steps[step].butce ?? KIYAS_BUTCELERI.donusum);
+    if (usage.saglayici_api_istegi === null) return null;
+    total += usage.saglayici_api_istegi;
   }
   return total;
 }
@@ -760,8 +760,11 @@ function transformRequestsUsed(dir) {
 function paragraphTarget(document) {
   const paragraphs = document.bolumler.flatMap((section) => section.bloklar.map((block, index) => ({ section, block, index })))
     .filter(({ block }) => block.tur === 'paragraf' && blockPlain(block).trim());
-  const pair = paragraphs.find((item, position) => paragraphs[position + 1]?.section === item.section && paragraphs[position + 1].index === item.index + 1);
-  const single = paragraphs.find(({ block }) => blockPlain(block).split(/(?<=[.!?])\s+/u).filter(Boolean).length > 1) ?? paragraphs[0];
+  const fits = ({ section, index }, count) => !reportTransformTarget(section.bloklar, { ilk: index, son: index + count - 1 }).problem('maddele');
+  const pair = paragraphs.find((item, position) => paragraphs[position + 1]?.section === item.section
+    && paragraphs[position + 1].index === item.index + 1 && fits(item, 2));
+  const single = pair ? null : paragraphs.find((item) => blockPlain(item.block).split(/(?<=[.!?])\s+/u).filter(Boolean).length > 1 && fits(item, 1))
+    ?? paragraphs.find((item) => fits(item, 1));
   const chosen = pair ?? single;
   return chosen ? { bolum: chosen.section.kimlik, ilk: chosen.index, son: pair ? chosen.index + 1 : chosen.index } : null;
 }
@@ -819,7 +822,7 @@ async function transformRun(options) {
     const { writerResponseFor } = await import('../test/helpers/executiveStudioHarness.mjs');
     // Yedek taslak model çağırmaz; yalnızca canlı üretim reddedildiğinde dönüşümlere zemin olur.
     if (step === 'yedek') return { text: writerResponseFor(request.messages), finishReason: 'stop', usage: { promptTokens: 0, completionTokens: 0 } };
-    const used = transformRequestsUsed(dir);
+    const used = transformRequestsUsed(dir, steps);
     if (used === null || used + 1 > total) {
       throw Object.assign(new Error('Toplam sağlayıcı isteği sınırı doldu; adım başlatılmadı.'), { code: 'KIYAS_TOPLAM_ISTEK_SINIRI', details: { kullanilan: used, sinir: total } });
     }
@@ -866,8 +869,6 @@ async function transformRun(options) {
   await withScenario(respond, async ({ deps, sourceDeps, scenario, sources, gateway }) => {
     const svc = await import('../src/server/ai/report/reportStudioService.js');
     const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
-    const { reportRefinementSectionFits } = await import('../src/domain/ai/report/reportRefinementActions.js');
-    const { richTextSectionText } = await import('../src/domain/ai/report/reportRichText.js');
     const session = await openSources({ scenario, sources, sourceDeps });
     const body = { yapilandirma: scenario.weeklyTeamReportConfig({ ayrinti: detail }), kaynaklar: { oturum: session.oturum, ekBilgi: session.ekBilgi } };
     const flagCount = (draftId) => (findStudioDraft(draftId, scenario.WEEKLY_TEAM_LEADER, deps.now().getTime()).entry?.sorunlar ?? []).length;
@@ -901,13 +902,13 @@ async function transformRun(options) {
         // Madde dönüşümünden farklı, alt başlıksız ve düzeltme boyutuna sığan ilk bölüm (model çağrısı olmadan seçilir).
         const used = steps.maddele.bolum;
         const target = latest.belge.bolumler.find((section) => section.kimlik !== used && section.bloklar.length
-          && section.bloklar.every((block) => ['paragraf', 'madde', 'numara'].includes(block.tur)) && reportRefinementSectionFits(richTextSectionText(section)));
+          && !reportTransformTarget(section.bloklar).problem('yeniden_sentezle'));
         if (!target) { Object.assign(record, { sonuc: 'calismadi', neden: { kod: 'KIYAS_SENTEZ_BOLUMU_YOK', ileti: 'Uygun bölüm yok.', ayrinti: null } }); continue; }
         request = { surum: latest.surum, bolum: target.kimlik, kapsam: 'bolum', eylem: 'yeniden_sentezle' };
         beforeBlocks = target.bloklar;
       }
       record.bolum = request.bolum;
-      const used = transformRequestsUsed(dir);
+      const used = transformRequestsUsed(dir, steps);
       if (used === null || used + 1 > total) {
         Object.assign(record, { sonuc: 'calismadi', neden: { kod: 'KIYAS_TOPLAM_ISTEK_SINIRI', ileti: 'Toplam sağlayıcı isteği sınırı doldu; adım başlatılmadı.', ayrinti: { kullanilan: used, sinir: total } } });
         continue;
@@ -933,7 +934,7 @@ async function transformRun(options) {
       }
     }
   }).catch((error) => { fatal = failureOf(error); });
-  const used = transformRequestsUsed(dir);
+  const used = transformRequestsUsed(dir, steps);
   const record = {
     ...identity, kip: 'donusum', model: MODEL, efor: EFFORT, ayrinti: detail, bilesenler: false,
     butce: { uretim: KIYAS_BUTCELERI.kosu, donusum: KIYAS_BUTCELERI.donusum, toplam_saglayici_istegi: total },

@@ -3,9 +3,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Icons } from '../../../../components/icons';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion';
 import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
-import { isReportTransformAction, REPORT_REFINEMENT_ACTION_GROUPS, REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementScopeAllowed, reportRefinementSectionFits } from '../../../../domain/ai/report/reportRefinementActions.js';
+import { isReportTransformAction, REPORT_REFINEMENT_ACTION_GROUPS, REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementScopeAllowed, reportRefinementSectionFits, reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
-import { hasRichTextBody, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { hasRichTextBody, RICH_TEXT_MARKS, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { captionNumberFor, ReportComponents, sectionFreeComponents, studioPartialRefs } from './StudioComponents.jsx';
 import { ComponentPanel, InsertMenu, LayoutPortals, insertionKey, useCompositionEditing } from './StudioComposition.jsx';
@@ -17,6 +17,7 @@ import { StudioSourceInspector } from './StudioSourceInspector.jsx';
 import { findStudioScrollContainer, formatApprovalTime, limitStudioText, PROTECTED_BLOCK_AFTER, revealStudioElement, sectionNumber, studioErrorTitle, studioPendingSections } from './studioModel.js';
 import {
   blockRangeInEditor,
+  withinLiveBlockLimit,
   blockTypeAt,
   blocksFromDoc,
   clearFormattingCommand,
@@ -173,7 +174,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     };
   }, []);
   const closePanel = useCallback(() => setPanelOpen(false), []);
-  const modalPanel = visible && narrow && panelOpen && !focusMode && !refine;
+  const modalPanel = visible && narrow && panelOpen && !focusMode && !refine && !inspectingSource;
   useLayoutEffect(() => {
     if (!modalPanel) {
       const focus = focusAfterPanel.current;
@@ -456,7 +457,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
 
   useEffect(() => {
     const onKey = (event) => {
-      if (!visible || modalPanel || refine) return;
+      if (!visible || modalPanel || refine || inspectingSource) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase('tr-TR') === 'f' && event.target.closest?.('.ers-workspace')) {
         if (event.target.closest('[data-ers-bilesen], [data-ers-yer]')) return;
         event.preventDefault();
@@ -465,7 +466,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [modalPanel, openFind, refine, visible]);
+  }, [inspectingSource, modalPanel, openFind, refine, visible]);
 
   useLayoutEffect(() => {
     if (findOpen) return;
@@ -649,19 +650,28 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     const selection = view ? selectionInBlock(view) : null;
     // Seçim, araç çubuğuna Tab ile geçen klavye kullanıcısı için de korunur (ProseMirror seçimi odak gidince kalır).
     const range = view ? blockRangeInEditor(view) : null;
-    const blocks = range && !range.altBaslik ? { ...range, secili: !view.state.selection.empty } : null;
+    const blocks = range && !range.altBaslik && !range.eksikListe ? { ...range, secili: !view.state.selection.empty } : null;
     if (view && !view.state.selection.empty && !selection && !blocks) {
-      setEditorNotice(range?.altBaslik
-        ? 'Seçim bir alt başlık içeriyor. Bilgin ile düzenlemek için paragrafları ya da listeyi seçin.'
-        : `Düzeltme için tek paragraftan en çok ${REPORT_REFINEMENT_SELECTION_MAX_CHARS} karakterlik bir metin seçin.`);
+      setEditorNotice(range?.eksikListe ? 'Aradaki boş satırlar listeyi bölmez. Birlikte kaydedilen listenin tamamını seçin.'
+        : range?.altBaslik
+          ? 'Seçim bir alt başlık içeriyor. Bilgin ile düzenlemek için paragrafları ya da listeyi seçin.'
+          : `Düzeltme için tek paragraftan en çok ${REPORT_REFINEMENT_SELECTION_MAX_CHARS} karakterlik bir metin seçin.`);
       return;
     }
     setEditorNotice('');
     const scope = selection ? 'secim' : blocks && !view.state.selection.empty ? 'blok' : 'bolum';
+    let initialAction = action ?? 'netlestir';
+    if (scope === 'blok') {
+      const section = docRef.current.bolumler.find((item) => item.kimlik === sectionId);
+      const target = reportTransformTarget(section.bloklar, blocks);
+      const problem = target.problem('duzyaziya');
+      if (problem) { setEditorNotice(problem); return; }
+      initialAction = target.problem('maddele') ? 'duzyaziya' : 'maddele';
+    }
     setRefine({ sectionId, scope,
       selection: selection ? { ...selection, sourceDoc: view.state.doc } : null,
       blocks,
-      action: action ?? (scope === 'blok' ? 'maddele' : 'netlestir'), request: '', status: 'idle', proposal: null, error: null });
+      action: initialAction, request: '', status: 'idle', proposal: null, error: null });
   };
 
   const requestRefine = async () => {
@@ -748,10 +758,15 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     }
     const section = docRef.current.bolumler.find(({ kimlik }) => kimlik === refine.sectionId);
     const blocks = blocksFromDoc(transaction.doc);
-    // Blok kapsamında bileşenler düzenleyicinin konum eşlemesiyle (aralık içi başa, sonrası kayar, liste bölünmez) doğrulanır.
-    const layout = !section?.bilesenler ? {}
-      : refine.scope === 'bolum' ? { bilesenler: layoutAfterNarrativeReplace(section.bilesenler, blocks.length) }
-        : refine.scope === 'blok' ? { bilesenler: layoutAfterBlockRangeReplace(section.bilesenler, refine.blocks, proposedBlocks.length, blocks) } : {};
+    const layout = {};
+    if (section.bilesenler && refine.scope === 'bolum') {
+      layout.bilesenler = layoutAfterNarrativeReplace(section.bilesenler, blocks.length);
+    } else if (section.bilesenler && refine.scope === 'blok') {
+      const { ilk, son } = refine.blocks;
+      const raw = [...section.bloklar.slice(0, ilk), ...proposedBlocks, ...section.bloklar.slice(son + 1)];
+      layout.bilesenler = layoutAfterBlockRangeReplace(section.bilesenler, refine.blocks, proposedBlocks.length, raw);
+      transaction.setMeta('ersBlokYerlesimi', layout.bilesenler);
+    }
     if (!validSectionChange(refine.sectionId, { bloklar: blocks, ...layout })) {
       setRefine((state) => ({ ...state, applyError: 'Öneri metin sınırlarına veya bileşen yerleşimine uymuyor. Bölümdeki alt başlıkları ve metin uzunluğunu denetleyin.' }));
       return;
@@ -763,7 +778,14 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       view.focus();
       return;
     }
-    if (!dispatchReplacement(view, transaction)) return;
+    if (!withinLiveBlockLimit(transaction.doc)) {
+      setRefine((state) => ({ ...state, applyError: 'Düzenleyicinin blok sınırı aşılıyor. Öneriyi kapatın, gereksiz boş satırları silin ve yeniden deneyin.' }));
+      return;
+    }
+    if (!dispatchReplacement(view, transaction)) {
+      setRefine((state) => ({ ...state, applyError: 'Öneri uygulanamadı. Pencereyi kapatıp bölümün güncel içeriğini ve bileşen konumlarını denetleyin.' }));
+      return;
+    }
     announce('Öneri uygulandı. Bölümün incelemesi yenilenmelidir.');
     setRefine(null);
     view.focus();
@@ -1415,7 +1437,9 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
   const meta = draft.bolumler.find((item) => item.kimlik === refine.sectionId);
   const sectionText = richTextSectionText(section);
   const sectionFits = reportRefinementSectionFits(sectionText);
-  const hasHeading = section.bloklar.some((block) => block.tur === 'alt_baslik');
+  const whole = useMemo(() => reportTransformTarget(section.bloklar), [section.bloklar]);
+  const range = useMemo(() => refine.blocks && reportTransformTarget(section.bloklar, refine.blocks), [section.bloklar, refine.blocks]);
+  const targetBlocks = refine.scope === 'blok' ? refine.blocks.bloklar : section.bloklar;
   const transform = isReportTransformAction(refine.action);
   const proposalBlocks = refine.proposal?.oneri.bloklar ?? null;
   const before = refine.scope === 'secim' ? refine.selection?.text ?? ''
@@ -1426,16 +1450,20 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
   const remaining = refine.proposal?.model?.kalanDuzeltme ?? draft.model.kalanDuzeltme;
   const loading = refine.status === 'loading';
   const request = normalizeUntrustedShortText(refine.request, REPORT_REFINEMENT_REQUEST_MAX_CHARS);
-  // Bölüm kapsamındaki dönüşüm alt başlıklı bölümde kullanılamaz (sunucu da reddeder); blok seçimi önerilir.
-  const blockedByHeading = transform && refine.scope === 'bolum' && hasHeading;
-  const actionAllowed = (id) => reportRefinementScopeAllowed(id, refine.scope) && !(isReportTransformAction(id) && refine.scope === 'bolum' && hasHeading);
-  const canRequest = !loading && actionAllowed(refine.action) && (refine.scope !== 'bolum' || sectionFits)
+  const actionAllowed = (id, scope = refine.scope) => {
+    if (!reportRefinementScopeAllowed(id, scope)) return false;
+    if (!isReportTransformAction(id)) return scope !== 'bolum' || sectionFits;
+    const target = scope === 'blok' ? range : whole;
+    return Boolean(target && !target.problem(id));
+  };
+  const target = refine.scope === 'blok' ? range : whole;
+  const problem = refine.scope === 'secim' ? null : target.problem('maddele') ?? target.problem('ayrintilandir');
+  const canRequest = !loading && actionAllowed(refine.action)
     && (refine.action !== 'ozel' || (request.ok && request.value)) && remaining > 0;
   const chooseScope = (scope) => setRefine((state) => {
-    const keep = reportRefinementScopeAllowed(state.action, scope);
-    const fallback = REPORT_REFINEMENT_ACTION_GROUPS.flatMap((group) => group.eylemler).find((id) => reportRefinementScopeAllowed(id, scope)
-      && !(isReportTransformAction(id) && scope === 'bolum' && hasHeading));
-    return { ...state, scope, action: keep ? state.action : fallback };
+    const action = actionAllowed(state.action, scope) ? state.action
+      : REPORT_REFINEMENT_ACTION_GROUPS.flatMap((group) => group.eylemler).find((id) => actionAllowed(id, scope));
+    return { ...state, scope, action };
   });
   useLayoutEffect(() => {
     if (refine.proposal && document.activeElement === cancelRef.current) comparisonRef.current?.focus({ preventScroll: true });
@@ -1461,8 +1489,8 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
         <fieldset className="ers-group">
           <legend>Kapsam</legend>
           <div className="ers-segmented">
-            <label className={`ers-segment${refine.scope === 'bolum' ? ' is-active' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => chooseScope('bolum')} disabled={loading || !sectionFits} /><span>Bölümün tamamı</span></label>
-            <label className={`ers-segment${refine.scope === 'blok' ? ' is-active' : ''}${!refine.blocks ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'blok'} disabled={!refine.blocks || loading} onChange={() => chooseScope('blok')} /><span>{blockScopeLabel(refine.blocks)}</span></label>
+            <label className={`ers-segment${refine.scope === 'bolum' ? ' is-active' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => chooseScope('bolum')} disabled={loading || (!sectionFits && !actionAllowed('duzyaziya', 'bolum'))} /><span>Bölümün tamamı</span></label>
+            <label className={`ers-segment${refine.scope === 'blok' ? ' is-active' : ''}${!refine.blocks ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'blok'} disabled={!actionAllowed('duzyaziya', 'blok') || loading} onChange={() => chooseScope('blok')} /><span>{blockScopeLabel(refine.blocks)}</span></label>
             <label className={`ers-segment${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => chooseScope('secim')} /><span>Seçili metin</span></label>
           </div>
           {!sectionFits && <p className="ers-hint">Bölüm metni düzeltme boyutu sınırını (32 KiB ileti) aşıyor. Tek paragraftan bir pasaj seçin.</p>}
@@ -1483,7 +1511,8 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
           </div>
         </fieldset>)}
         {refine.scope === 'secim' && <p className="ers-hint">Dönüşümler ve içerik zenginleştirme paragraf ya da bölüm düzeyinde çalışır; seçili pasaj için ifade ve vurgu eylemlerini kullanın.</p>}
-        {blockedByHeading && <p className="ers-hint" role="status">Alt başlıklı bölümün tamamı dönüştürülemez. Dönüştürmek istediğiniz paragrafları ya da listeyi seçin.</p>}
+        {problem && <p className="ers-hint" role="status">{problem}</p>}
+        {refine.scope !== 'blok' && range?.problem('duzyaziya') && <p className="ers-hint">{range.problem('duzyaziya')}</p>}
         {refine.action === 'yeniden_sentezle' && <p className="ers-hint">Bölüm; rehberi, amacı, yetkili kanıtı ve bu bölüme izin verilen ek kaynaklarla baştan yazılır. Diğer bölümler değişmez.</p>}
         {refine.action === 'ayrintilandir' && <p className="ers-hint">Yalnızca bu bölümün kanıtında ve izin verilen ek kaynaklarında bulunan ayrıntılar eklenebilir; yeni sayı uydurulmaz.</p>}
         {refine.action === 'ozel' && <label className="ers-field">
@@ -1503,6 +1532,10 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
           ? <BlockComparison before={refine.scope === 'blok' ? refine.blocks?.bloklar ?? [] : section.bloklar} after={proposalBlocks} />
           : <DiffView before={before} after={after} labelBefore="Mevcut metin" labelAfter="Bilgin önerisi" />}
         <p className="ers-hint">Öneri yalnızca bu bölümün yetkili kanıtıyla{proposalBlocks && ['ayrintilandir', 'yeniden_sentezle'].includes(refine.proposal.eylem) ? ' ve bölüme izin verilen ek kaynaklarla' : ''} hazırlandı ve bağımsız olgu doğrulaması değildir. {refine.scope === 'blok' ? 'Kabul ederseniz yalnızca seçili bloklar önerideki paragraf ve maddelerle değişir.' : refine.scope === 'bolum' ? (proposalBlocks ? 'Kabul ederseniz bölüm metni önerideki paragraf ve maddelerle değişir.' : 'Kabul ederseniz bölümdeki biçimler düz paragraflara dönüşür.') : ''} Kabul edilen metin yönetici düzenlemesi sayılır ve bölüm yeniden incelenmelidir.</p>
+        {proposalBlocks && targetBlocks.some((block) => block.parcalar.some((run) => RICH_TEXT_MARKS.some((mark) => run[mark]))) &&
+          <p className="ers-hint">Kabul ederseniz değiştirilen metindeki kalın, italik ve altı çizili biçimler kaldırılır.</p>}
+        {refine.scope !== 'secim' && targetBlocks.some((block) => block.tur === 'numara') &&
+          <p className="ers-hint">Kabul ederseniz değiştirilen metindeki liste numaraları kaldırılır.</p>}
         {refine.applyError && <p className="ers-field-error" role="alert">{refine.applyError}</p>}
         {stale && <p className="ers-field-error" role="alert"><Icons.Alert size={13} aria-hidden="true" /> Bölüm öneri istendikten sonra değişti; yeni düzenlemeniz korunsun diye öneri uygulanamaz.</p>}
       </div>}

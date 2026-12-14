@@ -18,12 +18,26 @@ export function studioSourceNoteError(text) {
   return result.ok ? null : (NOTE_ERRORS[result.reason] ?? NOTE_ERRORS.bicim);
 }
 
+export function studioSourceSummaries(documents) {
+  return documents.map(({ kimlik, ad, dosyaTuru, kapsam }) => ({ kimlik, ad, dosyaTuru, ...(kapsam ? { kapsam: kapsam.etiket } : {}) }));
+}
+
 export function studioSourceRequest(sources) {
   const note = normalizeReportSourceNote(sources?.ekBilgi || null);
   const ekBilgi = note.ok ? note.value : null;
   const oturum = sources?.oturum && sources.belgeSayisi > 0 ? sources.oturum : null;
   if (!ekBilgi && !oturum) return null;
-  return { ...(oturum ? { oturum, belgeKimlikleri: sources.belgeKimlikleri ?? [] } : {}), ...(ekBilgi ? { ekBilgi } : {}) };
+  const belgeKimlikleri = sources?.belgeKimlikleri ?? [];
+  const kapsamlar = sources?.belgeOzetleri && belgeKimlikleri.map((id) => sources.belgeOzetleri.find((item) => item.kimlik === id)?.kapsam ?? null);
+  return { ...(oturum ? { oturum, belgeKimlikleri, ...(kapsamlar ? { kapsamlar } : {}) } : {}), ...(ekBilgi ? { ekBilgi } : {}) };
+}
+
+/** Yalnızca taslağa bağlanan belgelerin sunucudan gelen kapsamlarını karşılaştırır. */
+export function studioBoundScopeChanged(bound, summaries) {
+  return (bound ?? []).some(({ kimlik, kapsam }) => {
+    const current = summaries?.find((item) => item.kimlik === kimlik);
+    return Boolean(current) && (current.kapsam ?? null) !== (kapsam ?? null);
+  });
 }
 
 export function studioSourcesPending(sources, now) {
@@ -46,19 +60,16 @@ export function studioSourcesDiffer(sources, bound, submittedNote, excluded = []
     } else if (bound?.ekBilgi || selected?.ekBilgi) return true;
   }
   // 4I-E4B: belgenin kapsamı taslaktakinden farklıysa (sayfa ya da hücre aralığı) rapor yeniden üretilmelidir.
-  const scopeChanged = () => (bound?.belgeler ?? []).some(({ kimlik, kapsam }) => {
-    const current = (sources?.belgeOzetleri ?? []).find((item) => item.kimlik === kimlik);
-    return Boolean(current) && (current.kapsam ?? null) !== (kapsam ?? null);
-  });
+  if (studioBoundScopeChanged(bound?.belgeler, sources?.belgeOzetleri)) return true;
   if (!skip.size) {
     if ((selected?.oturum ?? null) !== (bound?.oturum ?? null)) return true;
     return (bound?.belgeler ?? []).length !== (sources?.belgeSayisi ?? 0)
-      || (bound?.belgeler ?? []).some(({ kimlik }) => !sources.belgeKimlikleri?.includes(kimlik)) || scopeChanged();
+      || (bound?.belgeler ?? []).some(({ kimlik }) => !sources.belgeKimlikleri?.includes(kimlik));
   }
   const included = (selected?.belgeKimlikleri ?? []).filter((id) => !skip.has(id));
   if ((included.length ? selected.oturum : null) !== (bound?.oturum ?? null)) return true;
   return (bound?.belgeler ?? []).length !== included.length
-    || (bound?.belgeler ?? []).some(({ kimlik }) => !included.includes(kimlik)) || scopeChanged();
+    || (bound?.belgeler ?? []).some(({ kimlik }) => !included.includes(kimlik));
 }
 
 /**

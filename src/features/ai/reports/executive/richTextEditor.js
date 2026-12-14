@@ -850,17 +850,17 @@ function rememberSlots(tr, state, explicit = null, appended = false) {
   const after = new Map();
   const replace = tr.getMeta(COMPONENT_SLOTS_TO_END);
   const formatting = tr.getMeta('ersListeBicimi');
-  const target = replace ? layoutAfterNarrativeReplace(visibleSlots(state.doc, anchors), count) : null;
+  const target = replace ? layoutAfterNarrativeReplace(visibleSlots(state.doc, anchors), count) : tr.getMeta('ersBlokYerlesimi');
   for (const { key, pos, kimlik } of anchors) {
     // Liste biçimi canlı blok sayısını korur. Liste içinde kalan sınır başlık için sola, diğerleri için sağa gider.
     let next = topLevelBoundary(tr.doc, tr.mapping.map(pos, -1), false, isHeading(kimlik));
-    if (replace) next = editorPositionForCount(tr.doc, target.find((item) => item.key === key).konum);
+    if (target) next = editorPositionForCount(tr.doc, target.find((item) => item.kimlik === kimlik).konum);
     if (formatting) {
       const { live } = editorBoundaries(state.doc).find((item) => item.pos === pos);
       const right = boundaries.findIndex((item) => item.live >= live);
       next = boundaries[right].live > live && isHeading(kimlik) ? boundaries[right - 1].pos : boundaries[right].pos;
     }
-    if (cleared || replace || formatting || topLevelBoundary(state.doc, inverse.map(next, -1), false, isHeading(kimlik)) !== pos) {
+    if (cleared || target || formatting || topLevelBoundary(state.doc, inverse.map(next, -1), false, isHeading(kimlik)) !== pos) {
       before.set(key, pos);
       after.set(key, next);
     }
@@ -1031,7 +1031,7 @@ export function livePlacement(view, cursor) {
 
 // ------------------------------------------------------------------ görünüm
 
-function withinLiveBlockLimit(doc) {
+export function withinLiveBlockLimit(doc) {
   // Her kanonik blok için bir düzenleme boşluğuna izin ver, geçici yapıyı da sınırlı tut.
   const limit = MAX_PASTED_BLOCKS;
   let count = doc.childCount;
@@ -1220,31 +1220,25 @@ export function selectionInBlock(view) {
  */
 export function blockRangeInEditor(view) {
   const { doc, selection } = view.state;
-  const starts = [];
-  doc.forEach((_node, offset) => starts.push(offset));
-  if (!starts.length) return null;
-  const first = doc.resolve(selection.from).index(0);
-  let last = Math.min(doc.resolve(selection.to).index(0), starts.length - 1);
-  // Seçim sonraki bloğun metninden önce bitiyorsa o blok seçime girmez.
-  if (!selection.empty && last > first && !doc.textBetween(starts[last], selection.to, '')) last -= 1;
-  for (let index = first; index <= last; index += 1) {
+  const boundaries = editorBoundaries(doc);
+  let first = selection.$from.index(0);
+  let end = Math.min(selection.$to.index(0) + 1, doc.childCount);
+  // Metnine dokunulmayan komşu bloğu iki uçta da dışarıda bırak.
+  if (!selection.empty && end > first + 1) {
+    if (!doc.textBetween(selection.from, boundaries[first + 1].pos, '')) first += 1;
+    if (!doc.textBetween(boundaries[end - 1].pos, selection.to, '')) end -= 1;
+  }
+  if (first >= end) return null;
+  for (let index = first; index < end; index += 1) {
     if (doc.child(index).type === heading) return { altBaslik: true };
   }
-  const offsets = new Map();
-  const origins = [];
-  const canonical = blocksFromDoc(doc, (_node, block, offset) => offsets.set(block, offset), (block) => origins.push(block));
-  const nodeOf = (offset) => {
-    let index = 0;
-    while (index + 1 < starts.length && starts[index + 1] <= offset) index += 1;
-    return index;
-  };
-  const indexes = canonical.flatMap((_block, index) => {
-    const node = nodeOf(offsets.get(origins[index]) ?? -1);
-    return node >= first && node <= last ? [index] : [];
-  });
-  if (!indexes.length) return null;
+  const start = boundaries[first];
+  const finish = boundaries[end];
+  if (start.count === finish.count) return null;
+  // Boş paragrafların ayrık gösterdiği tek kanonik listeyi sessizce genişletme.
+  if (!start.valid || !finish.valid) return { eksikListe: true };
   return {
-    ilk: indexes[0], son: indexes.at(-1), from: starts[first], to: starts[last] + doc.child(last).nodeSize,
-    bloklar: canonical.slice(indexes[0], indexes.at(-1) + 1), sourceDoc: doc
+    ilk: start.count, son: finish.count - 1, from: start.pos, to: finish.pos,
+    bloklar: blocksFromDoc(doc).slice(start.count, finish.count), sourceDoc: doc
   };
 }

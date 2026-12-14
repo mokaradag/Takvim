@@ -21,6 +21,7 @@ import {
   wordDiff
 } from '../src/domain/ai/report/reportRichText.js';
 import {
+  blockRangeInEditor,
   blocksFromDoc,
   COMPONENT_DRAG_TYPE, COMPONENT_SLOTS_TO_END,
   componentSlotPlacements, cursorPlacement, livePlacement, setComponentSlots,
@@ -1237,4 +1238,33 @@ test('bırakma çizgisi başlık için tablonun önünü, not için boş satır�
       assert.deepEqual(componentSlotPlacements(view), [slot(heading ? 1 : 2, id), ...entries.slice(1)]);
     }, options);
   }
+});
+
+test('blok seçiminde metnine dokunulmayan komşu ve kanonik listenin yarısı dönüştürülmez', () => {
+  const make = (tur, metin) => ({ tur, parcalar: [{ metin }] });
+  const range = (doc, from, to) => blockRangeInEditor({ state: { doc, selection: TextSelection.create(doc, from, to) } });
+  const doc = docFromBlocks(['Bir', 'İki', 'Üç'].map((text) => make('paragraf', text)));
+  const selected = range(doc, 4, 11);
+  assert.deepEqual([selected.ilk, selected.son, selected.from, selected.to], [1, 1, 5, 10]);
+  assert.equal(range(doc, 4, 6), null);
+  const split = docFromBlocks([make('madde', 'A'), make('paragraf', ''), make('madde', 'B')]);
+  assert.equal(range(split, 3, 4).eksikListe, true);
+  assert.equal(range(split, 3, split.content.size - 3).bloklar.length, 2);
+});
+
+test('listeye dönüşen paragrafın alt başlığı ve bileşenleri geri almada kimlik ve sıralarını korur', async () => {
+  const { layoutAfterBlockRangeReplace } = await import('../src/domain/ai/report/reportCompositionEditing.js');
+  const item = (metin) => ({ tur: 'madde', parcalar: [{ metin }] });
+  const blocks = [...narrativeBlocks('A', 'B'), item('C')];
+  const entries = [slot(2, 'riskler:alt_baslik.1'), slot(2, 'riskler:tablo.1')];
+  await withSectionEditor(blocks, (view) => {
+    const replacement = [item('B1'), item('B2')];
+    const layout = layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 1 }, replacement.length, [blocks[0], ...replacement, blocks[2]]);
+    view.dispatch(view.state.tr.replaceWith(3, 6, docFromBlocks(replacement).content).setMeta('ersBlokYerlesimi', layout));
+    assert.deepEqual(componentSlotPlacements(view), [slot(1, entries[0].kimlik), slot(4, entries[1].kimlik)]);
+    assert.ok(editorCommands.undo(view.state, view.dispatch));
+    assert.deepEqual(componentSlotPlacements(view), entries);
+    assert.ok(editorCommands.redo(view.state, view.dispatch));
+    assert.deepEqual(componentSlotPlacements(view), layout);
+  }, withSlots(...entries));
 });

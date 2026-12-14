@@ -29,7 +29,8 @@ import {
   REPORT_REQUEST_ERROR_CODES,
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
-import { RICH_TEXT_LIMITS, richTextBlockText, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
+import { reportTransformCapacity } from '../../../domain/ai/report/reportRefinementActions.js';
+import { richTextBlockText, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
 import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import { REPORT_CANONICAL_NARRATIVE_SECTIONS, reportHeadingKey } from '../../../domain/ai/report/reportStructure.js';
 import {
@@ -1547,7 +1548,7 @@ function transformRange(section, body) {
   if (body.kapsam !== 'blok') {
     if (body.bloklar !== undefined) throw invalidRequest('bloklar');
     if (blocks.some((block) => !TRANSFORM_INPUT_TYPES.has(block.tur))) {
-      throw new StudioError('STUDIO_INVALID_REQUEST', 'Alt başlık içeren bölümün tamamı dönüştürülemez. Dönüştürmek istediğiniz paragrafları ya da listeyi seçin.', { reason: 'alt_baslik' });
+      throw new StudioError('STUDIO_INVALID_REQUEST', 'Alt başlık içeren bölümün tamamı dönüştürülemez.', { reason: 'alt_baslik' });
     }
     return null;
   }
@@ -1651,12 +1652,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     const planSection = entry.plan.bolumler.find((candidate) => candidate.kimlik === section.kimlik);
     const originalSection = entry.draft.bolumler.find((candidate) => candidate.kimlik === section.kimlik);
     let messages;
-    const maxBlocks = RICH_TEXT_LIMITS.maxBlocksPerSection - section.bloklar.length + (range ? range.son - range.ilk + 1 : section.bloklar.length);
-    // Madde listesi en az iki blok ister; bölüm blok sınırındayken tek blok seçilirse hiçbir yanıt geçerli olamaz.
-    // İstek model çağrısından ve düzeltme hakkı harcanmadan önce reddedilir.
-    if (body.eylem === 'maddele' && maxBlocks < 2) {
-      throw new StudioError('STUDIO_INVALID_REQUEST', 'Bölüm blok sınırında olduğu için tek blok listeye dönüştürülemez. En az iki blok seçin.', { reason: 'duzeltme_boyutu' });
-    }
+    const maxBlocks = reportTransformCapacity(section.bloklar, range);
     try {
       messages = buildRefinementMessages({
         style: assets.style, plan: entry.plan, planSection, originalSection, evidencePackage: entry.evidencePackage,
@@ -1668,9 +1664,12 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
       });
     } catch (error) {
       if (error instanceof ReportRefinementError) {
+        if (error.code === 'REFINEMENT_TARGET_INVALID') {
+          throw new StudioError('STUDIO_INVALID_REQUEST', error.reason, { reason: 'duzeltme_boyutu' });
+        }
         if (error.code === 'REFINEMENT_TOO_LARGE') {
           throw new StudioError('STUDIO_INVALID_REQUEST', transform
-            ? 'Seçilen metin dönüşüm boyutu sınırını aşıyor. Daha az blok seçin.'
+            ? (body.eylem === 'yeniden_sentezle' ? 'Bölüm yeniden sentezleme sınırını aşıyor. Önce bölümü kısaltın.' : 'Seçilen metin dönüşüm boyutu sınırını aşıyor. Daha az blok seçin.')
             : 'Bölüm metni düzeltme boyutu sınırını aşıyor. Tek paragraftan bir pasaj seçin.', { reason: 'duzeltme_boyutu' });
         }
         throw invalidRequest(error.reason === 'secim' ? 'secim' : 'duzeltme');

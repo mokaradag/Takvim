@@ -361,6 +361,7 @@ test('Bilgin ile düzenle: iki paragraf blok olarak dönüşür; seçeneklere d�
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   const paragraph = (metin) => ({ tur: 'paragraf', parcalar: [{ metin }] });
   const section = { kimlik: 'riskler', bloklar: [paragraph('Giriş kalır.'), paragraph('Tedarik gecikti.'), paragraph('Sınama ertelendi.')] };
+  section.bloklar[1].parcalar[0].kalin = true;
   const initialDoc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
   const draft = {
     kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 3 }, sunum: { kartlar: [], kaynakNotu: '' },
@@ -397,6 +398,7 @@ test('Bilgin ile düzenle: iki paragraf blok olarak dönüşür; seçeneklere d�
     await act(async () => click(button('Öneri iste', view.host)));
     assert.deepEqual(requests.at(-1), { surum: 1, bolum: 'riskler', kapsam: 'blok', eylem: 'maddele', bloklar: { ilk: 1, son: 2 } });
     assert.match(dialog().textContent, /Kabul ederseniz yalnızca seçili bloklar/u);
+    assert.match(dialog().textContent, /kalın, italik ve altı çizili biçimler kaldırılır/u);
     // Yapısal karşılaştırma: mevcut paragraflar ve önerilen madde listesi gerçek liste olarak yan yana gösterilir.
     const panes = [...dialog().querySelectorAll('.ers-block-pane')];
     assert.deepEqual(panes.map((pane) => pane.getAttribute('aria-label')), ['Mevcut metin', 'Bilgin önerisi']);
@@ -1369,6 +1371,10 @@ test('kaynak seçimi: yeniden açılan taslakta ek bilgi veya belge değişikli�
   assert.equal(studioSourcesDiffer({ ...selected, ekBilgi: '  Aynı karar  ' }, bound, 'Aynı karar'), false);
   assert.equal(studioSourcesDiffer({ ...selected, belgeKimlikleri: ['Y2'] }, bound, null), true);
   assert.deepEqual(studioSourceRequest(selected), { oturum: selected.oturum, belgeKimlikleri: ['Y1'] });
+  const scoped = { ...selected, belgeOzetleri: [{ kimlik: 'Y1', kapsam: 'Sayfa 3' }] };
+  assert.deepEqual(studioSourceRequest(scoped).kapsamlar, ['Sayfa 3']);
+  assert.deepEqual(studioSourceRequest({ ...selected, belgeOzetleri: [{ kimlik: 'Y1' }] }).kapsamlar, [null]);
+  assert.equal(studioSourcesDiffer(scoped, bound, null), true);
 });
 
 test('geç gelen oturum listesi açık seçimi gösterir ve seçim kaldırılınca belge silinmez', async (t) => {
@@ -2411,4 +2417,54 @@ test('başlığı tek paragrafa geri ekleme ve taşıma tespitin canlı metnini 
     assert.equal(docRef.current.bolumler[0], first);
     assert.equal(first.one_cikan_tespit, 'Risk ');
   } finally { view.unmount(); }
+});
+
+test('alt başlıklı bölüme geçince etkin eylem seçilir, canlı blok sınırı aşılınca öneri özgün metni korur', async (t) => {
+  const original = window.matchMedia;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const section = { kimlik: 'riskler', bloklar: Array.from({ length: 39 }, (_, index) => ({
+    tur: index === 0 ? 'alt_baslik' : 'paragraf', parcalar: [{ metin: `Satır ${index}` }]
+  })) };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const draft = {
+    kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 3 }, sunum: { kartlar: [], kaynakNotu: '' },
+    iddialar: [], kanitlar: [], bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }]
+  };
+  const changes = [];
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ oneri: {
+    eylem: 'maddele', istemSurumu: 'duzeltme-istemi-2', bloklar: { ilk: 1, son: 1 }, bolumAnahtari: richTextSectionKey(section),
+    oneri: { bloklar: [{ tur: 'madde', metin: 'Yeni madde.' }, { tur: 'madde', metin: 'Diğer madde.' }] }, model: { kalanDuzeltme: 2 }
+  } }));
+  const view = mountDom(StudioWorkspace, { draft, doc, documentEpoch: 1, flushSave: async () => draft,
+    onDocChange: (next) => changes.push(next), onRefinementQuota() {}, announce() {} });
+  try {
+    const editor = view.host.querySelector('#ers-editor-riskler');
+    await act(async () => {
+      for (let i = 0; i < 42; i += 1) editor.append(document.createElement('p'));
+      await new Promise(setImmediate);
+    });
+    assert.equal(editor.children.length, 81);
+    act(() => {
+      editor.focus();
+      document.getSelection().setBaseAndExtent(editor.children[1].firstChild, 1, editor.children[1].firstChild, 1);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    click(button('Bilgin ile düzenle', view.host));
+    const dialog = view.host.querySelector('[role="dialog"]');
+    const scopes = dialog.querySelectorAll('input[name="ers-refine-scope"]');
+    click(scopes[1]);
+    assert.equal(dialog.querySelector('input[name="ers-refine-action"]:checked').nextElementSibling.textContent, 'Madde işaretli listeye dönüştür');
+    click(scopes[0]);
+    assert.equal(dialog.querySelector('input[name="ers-refine-action"]:checked').disabled, false);
+    click(scopes[1]);
+    const count = changes.length;
+    await act(async () => click(button('Öneri iste', dialog)));
+    click(button('Öneriyi uygula', dialog));
+    assert.match(dialog.querySelector('[role="alert"]').textContent, /boş satırları silin/u);
+    assert.equal(changes.length, count);
+    assert.equal(editor.children[1].textContent, 'Satır 1');
+  } finally {
+    view.unmount();
+    window.matchMedia = original;
+  }
 });

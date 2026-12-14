@@ -54,12 +54,18 @@ function remember(id, sicil, reason) {
   while (tombstones.size > REPORT_SOURCE_SESSION_LIMITS.maxTombstones) tombstones.delete(tombstones.keys().next().value);
 }
 
+function clearDocument(document) {
+  document.extraction = null;
+  document.dizin = null;
+  document.etkin = null;
+}
+
 function evict(session, reason, now = Date.now()) {
   state().sessions.delete(session.id);
   clearTimeout(session.timer);
   remember(session.id, session.sicil, reason);
   const ids = session.belgeler.map((document) => document.kimlik);
-  for (const document of session.belgeler) document.extraction = null;
+  for (const document of session.belgeler) clearDocument(document);
   session.belgeler = [];
   session.silindi = true;
   session.controller?.abort();
@@ -137,7 +143,7 @@ export function removeSourceDocument(session, documentId, now = Date.now()) {
   const index = session.belgeler.findIndex((document) => document.kimlik === documentId);
   if (index < 0) return false;
   const [document] = session.belgeler.splice(index, 1);
-  document.extraction = null;
+  clearDocument(document);
   notifyRemoval(session, 'belge_silindi', [documentId], now);
   return true;
 }

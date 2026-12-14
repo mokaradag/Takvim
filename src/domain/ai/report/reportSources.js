@@ -247,7 +247,7 @@ function cellOf(ref) {
  */
 export function parseReportSourceCellRange(text) {
   if (typeof text !== 'string') return null;
-  const parts = text.trim().toUpperCase().split(':');
+  const parts = text.trim().replaceAll('İ', 'I').toUpperCase().split(':');
   if (parts.length > 2) return null;
   const cells = parts.map(cellOf);
   const first = cells[0];
@@ -356,7 +356,7 @@ function requireWarnings(warnings, path) {
  * 4I-E4B: kapsam seçildiğinde sayısı seçilen sayfa ya da hücre aralığı için yeniden ölçülmeyen, belgenin tamamına ait
  * uyarılar. Kapsamlı kaynakta metinleri bu sayının bütün belgeye ait olduğunu açıkça yazar.
  */
-const DOCUMENT_WIDE_COUNTS = new Set(['gorsel_islenmedi', 'pdf_form_islenmedi', 'formul_onbellek', 'formul_degeri_yok']);
+export const REPORT_SOURCE_PAGE_WARNINGS = Object.freeze(['okunamayan_sayfa', 'pdf_kismi_metin']);
 
 /**
  * Uyarının kullanıcıya gösterilen Türkçe metni. `kapsamli` yalnızca seçili kapsamla kullanılan kaynakta verilir;
@@ -365,8 +365,10 @@ const DOCUMENT_WIDE_COUNTS = new Set(['gorsel_islenmedi', 'pdf_form_islenmedi', 
 export function reportSourceWarningText(warning, { kapsamli = false } = {}) {
   if (!WARNING_CODES.has(warning?.kod)) return '';
   const text = REPORT_SOURCE_WARNINGS[warning.kod](NUMBER.format(warning.sayi ?? 0));
-  return kapsamli && DOCUMENT_WIDE_COUNTS.has(warning.kod)
-    ? `${text} Bu sayı belgenin tamamına aittir; seçilen kapsam için ayrıca ölçülmedi.` : text;
+  if (!kapsamli || REPORT_SOURCE_PAGE_WARNINGS.includes(warning.kod)) return text;
+  return COUNTED_WARNINGS.has(warning.kod)
+    ? `${text} Bu sayı belgenin tamamına aittir; seçilen kapsam için ayrıca ölçülmedi.`
+    : `${text} Bu uyarı belgenin tamamına aittir. Seçilen kapsam ayrıca denetlenmedi.`;
 }
 
 /**

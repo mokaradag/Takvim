@@ -71,7 +71,7 @@
   sentez yalnızca bölümün tamamında çalışır.
 - Yeniden sentez yalnızca şu girdileri alır: bölümün yetkili kanıt alt kümesi, bölüm amacı ve rehberi, bölüme izin
   verilen ek kaynaklar (seçilen kapsamla). "Otomatik yerleştir" kipinde rapordaki bütün ek kaynaklar bölüme izinlidir;
-  atamalı yapıda yalnızca bölüme atananlar izinlidir. Yalnızca başka bölümlere atanmış ya da rapordan çıkarılmış
+  atamalı yapıda bölüme atanan ve otomatik yerleşime bırakılan kaynaklara izin verilir. Yalnızca başka bölümlere atanmış ya da rapordan çıkarılmış
   kaynak iletiye girmez. Alt başlıklı bölüm bütün olarak yeniden sentezlenemez.
 - **İnceleme.** Öneri önce/sonra yapısal karşılaştırmayla gösterilir: "Yapı: 2 paragraf yerine 2 madde" satırı,
   "Mevcut metin" ve "Bilgin önerisi" bölmeleri, isteğe bağlı sözcük düzeyi farkı. Yönetici "Öneriyi uygula",
@@ -403,6 +403,33 @@ Toplam: 3 sağlayıcı isteği, 202 saniye, 51.674 çıktı belirteci (41.037 d�
   - Regresyon: `kompozisyon` 12/12, `bilesen` 13/13, `yapi` 19/19, `sunum` 16/16, `rapor-studyosu` 8/8 (456 sn).
   - Yeni ekran görüntüleri açılıp incelendi: 1920 koyu Excel incelemesi (aralık dışındaki `A1` işareti seçimin
     dışında), 320 dokunmatik Excel incelemesi, klavye yolculuğunda üçüncü bölümde "Seçili 2 paragraf".
+
+### Kaynak ve dönüşüm regresyonları (14.12.2026)
+
+- Stüdyo, üretim isteğinde `kaynaklar.belgeKimlikleri` ile aynı sırada isteğe bağlı `kapsamlar` dizisini gönderir.
+  Değer, sunucudan alınan kapsam etiketi veya tüm belge için `null` olur. Sunucu, rapora giren belgelerde
+  uyuşmazlığı model çağrısından önce `SOURCE_SELECTION_CHANGED` ile reddeder. Eski istek biçimi geçerlidir.
+  Kapsam değişikliği ve hata sonrası okuma, taslağın kendi kaynak bağını denetler.
+- Blok dönüşümünde seçimin ve bileşenlerin konumları, gereksiz liste ayırıcıları çıkarıldıktan sonra aynı
+  sınırlara eşlenir. Stüdyo, hizmet ve kıyas, dönüşüm iletisini aynı işlevle oluşturup ölçer. Numaralı liste
+  veya 24 bloktan uzun seçim için biçimi koruyan detaylandırma sunulmaz. Kısalabilen dönüşümler aynı çıktı
+  sınırında kalır. Öneri, kaybolacak satır içi biçimleri ve numaraları kabulden önce açıklar.
+- Süre aşımında ölçülemeyen sağlayıcı isteği bilinmiyor olarak kaydedilir. Toplam doğrulanamazsa sonraki
+  canlı kıyas adımları başlamaz. Kıyas sınamaları 60/60 geçti.
+- `npm test` 8.810/8.810 geçti. İlk koşuda geçici dosya sisteminde POSIX ACL desteklenmediği için iki
+  denetim başarısız oldu. Aynı durum `196370b` tabanında doğrulandı. `TMPDIR`, `TEMP` ve `TMP` ext4
+  üzerindeki özel dizine alındığında iki denetim her iki dalda da geçti. Tüm sınamalar bu ortamda yeniden
+  çalıştırıldı. `npm run lint`, `npm run build` ve `git diff --check` başarılı.
+- Üretim derlemesinde Chromium ile `kaynakDonusum` 24/24, `kompozisyon` 12/12, `bilesen` 13/13,
+  `yapi` 19/19, `sunum` 16/16 ve `rapor-studyosu` 8/8 geçti. Kapsam onayı, geri dönüş, Ctrl+F,
+  genişlik değişimi ve geçersiz taslağın düzenleme ve onay adımları tarayıcıda denetlendi.
+- `kaynakDonusum` çıktısı 21 DOCX belgesinin XML içeriği denetlendi ve LibreOffice ile çizilen 97 sayfa
+  görsel olarak incelendi. 1920 ve 768 pikseldeki haftalık raporların her birinde 12 kritik olgunun her biri
+  bir kez yer aldı. Her raporda kapak, dört gövde sayfası ve 50 görevli dört ek sayfası vardı.
+  Seçim dışındaki sayfa, çalışma sayfası ve hücre işaretleri çıktıda yoktu.
+- Bu tur sentetik yanıtlar ve kıyasın kayıt oynatma sınamalarını kullandı. Yukarıdaki canlı koşu tekrarlanmadı.
+  Sentetik bileşendeki “Geciken iş kalmaması korunacak.” cümlesi yedi gecikmiş işle tutarsızdır.
+  Veri seti ve değerlendirme ölçütleri korunmuştur. Bu sonuç bağımsız editoryal kabul sağlamaz.
 
 ## Bilinen sınırlar
 

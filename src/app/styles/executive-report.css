@@ -1415,8 +1415,9 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-inspector-page-state { min-height: 1em; font-size: 9.5px; font-weight: 650; color: var(--ers-warning); }
 .ers-inspector-page.is-metinsiz { border-style: dashed; color: var(--ers-dim); }
 .ers-inspector-page.is-in { border-color: var(--ers-accent-line); background: var(--ers-accent-soft); }
-.ers-inspector-page.is-out { opacity: 0.55; }
-.ers-inspector-page.is-current { box-shadow: inset 0 0 0 2px var(--ers-accent-ink); opacity: 1; }
+.ers-inspector-page.is-out { border: 1px dashed var(--ers-ink); color: var(--ers-ink); }
+.ers-inspector-page.is-out .ers-inspector-page-state { color: inherit; }
+.ers-inspector-page.is-current { box-shadow: inset 0 0 0 2px var(--ers-accent-ink); }
 .ers-inspector-preview { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--ers-line); border-radius: var(--ers-radius-sm); background: var(--ers-surface-2); }
 .ers-inspector-preview header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ers-inspector-preview h5 { margin: 0 6px 0 0; font-size: 13.5px; }

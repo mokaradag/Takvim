@@ -155,7 +155,8 @@ export function inspectionScopeRequest(preview, check) {
   if (requested?.tur === 'sayfa' && preview.sayfalar.every(({ sayfa, durum }) => durum === 'metinsiz'
     || (sayfa >= requested.sayfa[0] && sayfa <= requested.sayfa[1]))) requested = null;
   const filled = preview.dosyaTuru === 'xlsx' ? preview.calismaSayfalari.filter((sheet) => sheet.aralik) : [];
-  if (requested?.tur === 'hucre' && filled.length === 1 && filled[0].ad === requested.sayfa && filled[0].aralik === requested.aralik) requested = null;
+  if (requested?.tur === 'hucre' && filled.length === 1 && filled[0].ad === requested.sayfa && (filled[0].aralik === requested.aralik
+    || (Number.isSafeInteger(check.hucre) && check.hucre === preview.ozet?.hucre))) requested = null;
   const current = preview.kapsam ? (preview.kapsam.tur === 'sayfa'
     ? { tur: 'sayfa', sayfa: preview.kapsam.sayfa } : { tur: 'hucre', sayfa: preview.kapsam.sayfa, aralik: preview.kapsam.aralik }) : null;
   return JSON.stringify(requested) === JSON.stringify(current) ? undefined : requested;

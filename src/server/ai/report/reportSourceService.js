@@ -13,6 +13,7 @@ import {
   ReportSourceContractError,
   reportSourceDeclaredType,
   reportSourceLocationLabel,
+  REPORT_SOURCE_PAGE_WARNINGS,
   reportSourceScopeKey,
   reportSourceWarningText,
   validateReportSourceExtraction
@@ -343,7 +344,7 @@ export async function deleteReportSource({ sessionId, body = null, readBody = nu
 
 const DOCUMENT_ID = /^Y[1-9]\d{0,2}$/u;
 const PAGE_STATES = new Set(['okundu', 'kismi', 'metinsiz']);
-const SCOPED_WARNINGS = Object.freeze({ pdf: ['okunamayan_sayfa', 'pdf_kismi_metin'], xlsx: ['bos_calisma_sayfasi', 'gizli_calisma_sayfasi'] });
+const SCOPED_WARNINGS = Object.freeze({ pdf: REPORT_SOURCE_PAGE_WARNINGS, xlsx: ['bos_calisma_sayfasi', 'gizli_calisma_sayfasi'] });
 
 function scopeView(document) {
   return { ...document.kapsam, etiket: reportSourceLocationLabel(document.kapsam), karakter: document.kapsamKarakter };
@@ -577,13 +578,18 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
     return null;
   }
   const deps = withDeps(overrides);
-  if (!isPlainObject(raw) || Object.keys(raw).some((key) => !['oturum', 'ekBilgi', 'belgeKimlikleri'].includes(key))) throw new ReportSourceError('SOURCE_INVALID_REQUEST');
+  if (!isPlainObject(raw) || Object.keys(raw).some((key) => !['oturum', 'ekBilgi', 'belgeKimlikleri', 'kapsamlar'].includes(key))) throw new ReportSourceError('SOURCE_INVALID_REQUEST');
   const note = normalizeReportSourceNote(raw.ekBilgi);
   if (!note.ok) throw new ReportSourceError('SOURCE_NOTE_INVALID', { neden: note.reason });
   const hasSession = raw.oturum !== undefined && raw.oturum !== null;
   const expected = raw.belgeKimlikleri;
   if (expected !== undefined && (!hasSession || !Array.isArray(expected) || expected.length > REPORT_SOURCE_LIMITS.maxDocuments
     || expected.some((id) => typeof id !== 'string' || !/^Y[1-9]\d{0,2}$/u.test(id)) || new Set(expected).size !== expected.length)) {
+    throw new ReportSourceError('SOURCE_INVALID_REQUEST');
+  }
+  const scopes = raw.kapsamlar;
+  if (scopes !== undefined && (!expected || !Array.isArray(scopes) || scopes.length !== expected.length
+    || scopes.some((label) => label !== null && (typeof label !== 'string' || !label.length || label.length > 192)))) {
     throw new ReportSourceError('SOURCE_INVALID_REQUEST');
   }
   if (!note.value && !hasSession) {
@@ -600,6 +606,11 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
   const available = new Set([...(note.value ? [REPORT_SOURCE_NOTE_ID] : []), ...(session?.belgeler ?? []).map(({ kimlik }) => kimlik)]);
   if (mapped.some((id) => !available.has(id))) throw new ReportSourceError('SOURCE_MAPPING_UNKNOWN');
   if (session && expected && (expected.length !== session.belgeler.length || session.belgeler.some(({ kimlik }) => !expected.includes(kimlik)))) {
+    throw new ReportSourceError('SOURCE_SELECTION_CHANGED');
+  }
+  // İstemcinin gördüğü etiket yalnızca tutarlılık denetimidir. İçerik her zaman oturumdan alınır.
+  if (scopes && session.belgeler.some(({ kimlik, kapsam }) => !excluded.has(kimlik)
+    && scopes[expected.indexOf(kimlik)] !== (kapsam ? reportSourceLocationLabel(kapsam) : null))) {
     throw new ReportSourceError('SOURCE_SELECTION_CHANGED');
   }
   const includedNote = note.value && !excluded.has(REPORT_SOURCE_NOTE_ID) ? note.value : null;

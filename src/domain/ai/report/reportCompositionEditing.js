@@ -10,7 +10,7 @@
  * yapısaldır (sütun türü, birim, satır ve nokta sayısı, kanıt kapsamı); değer üretmez, eksik değeri sıfıra çevirmez.
  */
 import { chartSeriesCompatible, countMeasure, reportMeasureNote, sameScope, REPORT_COMPONENT_FREE_CONTENT, REPORT_COMPONENT_LIMITS, reportMeasureIndex, resolveReportMeasure } from './reportComponentComposition.js';
-import { layoutHeadingsValid, parseRichTextLayoutId, RICH_TEXT_LAYOUT_LIMITS, richTextLayoutPositionValid } from './reportRichText.js';
+import { compactRichTextBlocks, layoutHeadingsValid, parseRichTextLayoutId, RICH_TEXT_LAYOUT_LIMITS, richTextLayoutPositionValid } from './reportRichText.js';
 
 export const REPORT_LAYOUT_DATA_TYPES = Object.freeze(['tablo', 'gosterge_karti', 'grafik']);
 export const REPORT_LAYOUT_CHART_LABELS = Object.freeze({ cubuk: 'Sütun grafik', yatay_cubuk: 'Yatay çubuk grafik', cizgi: 'Çizgi grafik' });
@@ -489,17 +489,23 @@ export function layoutAfterNarrativeReplace(entries, blockCount) {
 }
 
 /**
- * 4I-E4B: bölümdeki `[ilk, son]` blok aralığı `count` yeni blokla değiştiğinde bileşen konumları. Aralıktan sonraki
- * konumlar blok farkı kadar kayar; aralığın içine düşen konum aralığın başına gelir. Ardından her konum, düzenleyicinin
- * eşlemesindeki gibi sonuç bloklarında listeyi bölmeyen ilk geçerli sınıra taşınır: paragraf listeye dönüştüğünde
- * bileşen listenin ortasında kalmaz. Konumsuz girdi olduğu gibi kalır.
+ * Değişimden sonraki ham sınırları, artık gerekmeyen numaralı liste ayırıcıları
+ * çıkarıldıktan sonra kanonik konumlara eşler. Birleşen listenin başlığı
+ * solda, sıradan bileşenler sağda kalır. Girdi sırasını doğrulayıcı denetler.
  */
 export function layoutAfterBlockRangeReplace(entries, { ilk, son }, count, blocks) {
+  const kept = new Set();
+  const canonical = compactRichTextBlocks(blocks, (block) => kept.add(block));
+  const positions = [0];
+  for (const block of blocks) positions.push(positions.at(-1) + Number(kept.has(block)));
   const delta = count - (son - ilk + 1);
   return entries.map((entry) => {
     if (!Number.isSafeInteger(entry.konum)) return entry;
     const shifted = entry.konum <= ilk ? entry.konum : entry.konum > son ? entry.konum + delta : ilk;
-    const konum = normalizeLayoutPosition(blocks, shifted);
+    let konum = positions[shifted];
+    if (parseRichTextLayoutId(entry.kimlik)?.tur === 'alt_baslik') {
+      while (konum > 0 && !richTextLayoutPositionValid(canonical, konum)) konum -= 1;
+    } else konum = normalizeLayoutPosition(canonical, konum);
     return konum === entry.konum ? entry : { ...entry, konum };
   });
 }

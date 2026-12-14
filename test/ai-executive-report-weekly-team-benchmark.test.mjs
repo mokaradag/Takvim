@@ -599,6 +599,13 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
         appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ reserved: true, callId: 'kesilen-cagri' }) + '\\n');
         process.exit(143);
       }
+      if (durum === 'donusum-zaman-asimi' && !transform) {
+        const callId = 'geciken-cagri';
+        appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ reserved: true, callId }) + '\\n');
+        appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ callId, apiCalls: 0, usage: { input_tokens: null, output_tokens: null }, error: 'MODEL_COMMAND_TIMEOUT' }) + '\\n');
+        process.stdout.write(JSON.stringify({ error: 'MODEL_COMMAND_TIMEOUT' }) + '\\n');
+        process.exit(0);
+      }
       if (durum === 'donusum-uretim-iki-istek' && !transform) {
         appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ apiCalls: 2, usage, error: 'PLANNER_CALL_COUNT_UNEXPECTED' }) + '\\n');
         process.stdout.write(JSON.stringify({ text: '', toolCalls: [], error: 'PLANNER_CALL_COUNT_UNEXPECTED' }) + '\\n');
@@ -905,6 +912,17 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     const maddele = read(recordDir, 'donusum-olcumu.json').adimlar.maddele;
     assert.equal(maddele.sonuc, 'gecerli_oneri');
     assert.equal(maddele.olcum.istemde_olmayan_sayi, 1, '202, istemdeki 2026 içinde geçse de yeni sayıdır');
+  });
+
+  await t.test('süre aşımındaki ölçülmemiş çağrı sıfır sayılmaz ve sonraki dönüşümleri durdurur', () => {
+    const recordDir = path.join(dir, 'donusum-zaman-asimi');
+    const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'donusum', '--kayit', recordDir],
+      { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'donusum-zaman-asimi' }, timeout: 60_000 });
+    assert.equal(run.status, 1, run.stderr);
+    const record = read(recordDir, 'donusum-olcumu.json');
+    assert.equal(record.adimlar.uretim.saglayici_api_istegi, null);
+    assert.equal(record.toplam_saglayici_istegi, null);
+    for (const step of ['maddele', 'sentez']) assert.equal(record.adimlar[step].neden.kod, 'KIYAS_TOPLAM_ISTEK_SINIRI');
   });
 
   await t.test('4I-E4B dönüşüm koşusu: tamamlama satırı olmayan yer ayırma ölçülmemiş sayılır; sonraki canlı adımlar başlatılmaz', () => {

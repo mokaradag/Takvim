@@ -478,10 +478,6 @@ function isSheetElement(node, local) {
 const HEADER_FOOTER_FIELD = /&(?:&|"[^"]*"|K(?:[\da-f]{6}|\d{2}[.+-]\d{3})|\d+|[LCRPNDTFAZGBIESUXYO])/giu;
 
 /**
- * @param {Buffer} buffer - XLSX baytları.
- * @param {{ mainPart: string, checkpoint: Function, budget: { add: Function }, sheetsLeft: number, cellsLeft: number }} context - Bağlam.
- */
-/**
  * Çalışma sayfasının dolu hücrelerini satır satırlarına ve sınırlı parçalara çevirir. Tam çıkarım ve 4I-E4B kapsam
  * seçimi aynı kuralı kullanır; böylece seçilen aralığın konumu gerçek hücre adreslerini taşır.
  */
@@ -563,6 +559,10 @@ export function xlsxScopeSections(sheet, bounds) {
   return { sections: rows.size ? sheetSections(sheet.ad, rows, sheet.birlesimler, NO_BUDGET) : [], cells };
 }
 
+/**
+ * @param {Buffer} buffer - XLSX baytları.
+ * @param {{ mainPart: string, checkpoint: Function, budget: { add: Function }, sheetsLeft: number, cellsLeft: number }} context - Bağlam.
+ */
 export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, sheetsLeft, cellsLeft }) {
   const lowerMain = mainPart.toLowerCase();
   const baseDir = lowerMain.includes('/') ? mainPart.slice(0, mainPart.lastIndexOf('/')) : '';
@@ -575,6 +575,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   checkpoint();
   const relations = await readRelationships(head.parts.get(relationsPart), checkpoint);
   const sheets = [];
+  const sheetNames = new Set();
   let date1904 = false;
   let externalReferences = false;
   let workbookGroup = null;
@@ -585,9 +586,11 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
       if (!S.has(node.uri)) return;
       if (depth === 3 && workbookGroup === 'sheets' && node.local === 'sheet') {
         const name = decodeSpreadsheetString(attribute(node, 'name', NO_NAMESPACE) ?? '');
-        if (!name.trim() || /[\n\t]/u.test(name) || cleanExtractedText(name, false, true) !== name.normalize('NFC')) {
+        const identity = name.normalize('NFC').toUpperCase();
+        if (!name.trim() || /[\n\t:\\/?*[\]]/u.test(name) || sheetNames.has(identity) || cleanExtractedText(name, false, true) !== name.normalize('NFC')) {
           throw new ReportSourceError('SOURCE_CORRUPT');
         }
+        sheetNames.add(identity);
         sheets.push({ name, state: attribute(node, 'state', NO_NAMESPACE) ?? 'visible', rid: attribute(node, 'id', R) });
       } else if (depth === 2 && node.local === 'workbookPr') {
         const value = attribute(node, 'date1904', NO_NAMESPACE)?.trim();

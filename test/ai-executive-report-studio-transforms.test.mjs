@@ -19,7 +19,7 @@ const { findStudioDraft, STUDIO_DRAFT_LIMITS } = await import('../src/server/ai/
 const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
 const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
 const refinement = await import('../src/domain/ai/report/reportRefinement.js');
-const { REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_BLOCK_ACTIONS } = await import('../src/domain/ai/report/reportRefinementActions.js');
+const { REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_BLOCK_ACTIONS, reportTransformTarget } = await import('../src/domain/ai/report/reportRefinementActions.js');
 const { layoutAfterBlockRangeReplace } = await import('../src/domain/ai/report/reportCompositionEditing.js');
 const { richTextNarrativeKey } = await import('../src/domain/ai/report/reportRichText.js');
 const { buildReportSourcePackage } = await import('../src/domain/ai/report/reportSources.js');
@@ -332,3 +332,47 @@ const PRIOR_REFINEMENT_DIGESTS = Object.freeze([
   'a5a7b198c0200749ef2bbf5a077e80c3b14bc689c97dfd9811025d81fb06e458',
   '902a091051ea174a324f0b3509aa30bae951137d21260009567dd737c7ffc61c'
 ]);
+
+test('dönüşümde alt başlık birleşen listenin önünde, sonraki bileşen sıkıştırılan ayırıcının doğru tarafında kalır', () => {
+  const heading = { kimlik: 'riskler:alt_baslik.1', konum: 2 };
+  const chart = { kimlik: 'riskler:grafik.1', konum: 6 };
+  const result = [block('paragraf', 'A'), ...['B1', 'B2', 'C'].map((text) => block('madde', text))];
+  assert.deepEqual(layoutAfterBlockRangeReplace([heading], { ilk: 1, son: 1 }, 2, result), [{ ...heading, konum: 1 }]);
+  const withSeparator = [block('paragraf', 'AB'), block('paragraf', ''), block('numara', 'C'), block('numara', 'D'), block('paragraf', 'E')];
+  assert.deepEqual(layoutAfterBlockRangeReplace([chart], { ilk: 0, son: 1 }, 1, withSeparator), [{ ...chart, konum: 4 }]);
+});
+
+test('dönüşüm boyutunda JSON kaçışları ve komşu metin hesaba katılır, sığmayan istek hak tüketmez', async () => {
+  const blocks = Array.from({ length: 9 }, () => block('paragraf', 'a'.repeat(3620)));
+  const target = reportTransformTarget(blocks);
+  assert.ok(Buffer.byteLength(target.textMessage) > 32768);
+  assert.match(target.problem('yeniden_sentezle'), /Önce bölümü kısaltın/u);
+  const quoted = Array.from({ length: 5 }, () => block('paragraf', '"'.repeat(3100)));
+  assert.equal(reportTransformTarget(quoted).problem('duzyaziya'), null);
+  assert.ok(reportTransformTarget([...quoted, block('paragraf', 'ş'.repeat(2000))], { ilk: 0, son: 4 }).problem('duzyaziya'));
+  const gateway = transformGateway(() => assert.fail('sığmayan istek sağlayıcıya ulaşmamalı'));
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, sectionId } = await draftWithBlocks(deps, blocks);
+    await rejects(svc.refineStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: view.surum, bolum: sectionId, kapsam: 'bolum', eylem: 'yeniden_sentezle'
+    } }), 'STUDIO_INVALID_REQUEST', (error) => assert.match(error.message, /Önce bölümü kısaltın/u));
+    assert.equal(gateway.calls.length, 1);
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).model.duzeltmeCagrisi, 0);
+  });
+});
+
+test('biçimi korunamayan numaralı veya uzun seçimde detaylandırma reddedilir, düzyazı kısalabilir', async () => {
+  const response = JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur: 'paragraf', metin: '* Tutarlar bin TL olarak gösterildi.' }] });
+  for (const blocks of [[block('numara', 'İlk adım')], Array.from({ length: 25 }, () => block('madde', 'Bir görev.'))]) {
+    const gateway = transformGateway([response]);
+    await withStudioStack({ gateway }, async ({ deps }) => {
+      const { view, sectionId } = await draftWithBlocks(deps, blocks);
+      const ask = (eylem) => svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, bolum: sectionId, kapsam: 'bolum', eylem } });
+      await rejects(ask('ayrintilandir'), 'STUDIO_INVALID_REQUEST');
+      assert.equal(gateway.calls.length, 1);
+      const proposal = await ask('duzyaziya');
+      assert.equal(proposal.oneri.bloklar[0].metin, '* Tutarlar bin TL olarak gösterildi.');
+      assert.equal(gateway.calls.at(-1).messages.at(-1).content, reportTransformTarget(blocks).textMessage);
+    });
+  }
+});

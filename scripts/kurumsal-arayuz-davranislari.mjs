@@ -4215,6 +4215,7 @@ async function e4bPdfKapsami(page, kart, ad, giris, { goruntu, gecersiz = false,
   await e4bTikla(uygula, giris);
   await e4bTikla(pencere.getByRole('button', { name: 'Evet, kapsamı değiştir' }), giris);
   await pencere.locator('.ers-inspector-status').filter({ hasText: /^Kapsam güncellendi: Sayfa 1–3\./u }).waitFor();
+  assert.ok(await pencere.locator('.ers-inspector-status').evaluate((el) => el === document.activeElement), 'Kapsam sonucu görünürken odak sonuçta olmalı.');
   page.off('request', izle);
   assert.deepEqual(istekler, [{ belge: istekler[0]?.belge, kapsam: { tur: 'sayfa', sayfa: [1, 3] } }], '"Geri dön" istek göndermez; onay tek kapsam isteği gönderir.');
   if (taslakVar) assert.match(await pencere.locator('.ers-inspector-status').textContent(), /1 rapor taslağı geçersiz kılındı/u);
@@ -4523,6 +4524,8 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
       await e4bTikla(pencere.getByRole('button', { name: 'Kapsamı uygula…' }), giris);
       await e4bTikla(pencere.getByRole('button', { name: 'Evet, kapsamı değiştir' }), giris);
       await pencere.locator('.ers-inspector-status').filter({ hasText: /1 rapor taslağı geçersiz kılındı/u }).waitFor();
+      assert.ok(await page.getByRole('button', { name: /^3\. Düzenle/u }).isDisabled(), 'Geçersizleşen taslak düzenlenemez.');
+      assert.ok(await page.getByRole('button', { name: /^4\. İncele/u }).isDisabled(), 'Geçersizleşen taslak onaylanamaz.');
       await goruntu('06-gecersizlesme');
       await page.keyboard.press('Escape');
       await assert.rejects(studyo.readStudioDraft({ draftId: taslak.kimlik, deps }), (error) => error.code === 'STUDIO_DRAFT_INVALIDATED');
@@ -4558,6 +4561,16 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
       await e4bTikla(panel.getByRole('button', { name: `${e4bDosyalar[0].name} kaynağını incele` }), giris);
       const pencere = e4bIncele(page);
       await pencere.getByText(/Yapılandır aşamasındaki Ek kaynaklar kartından/u).first().waitFor();
+      if (giris.klavye) {
+        const eski = page.viewportSize();
+        await page.setViewportSize({ width: 1600, height: 900 });
+        await page.locator('.ers-panel[role="dialog"]').waitFor({ state: 'hidden' });
+        await page.keyboard.press('Control+f');
+        await page.setViewportSize(eski);
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        assert.ok(await pencere.evaluate((el) => el.contains(document.activeElement) && !el.closest('[inert]')),
+          'Genişlik değişimi ve Ctrl+F inceleme penceresinin odağını bozmamalı.');
+      }
       assert.equal(await pencere.getByRole('button', { name: 'Kapsamı uygula…' }).count(), 0, 'Düzenle aşamasında kapsam değiştirilemez.');
       await page.keyboard.press('Escape');
       await pencere.waitFor({ state: 'hidden' });

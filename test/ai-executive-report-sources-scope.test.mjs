@@ -446,9 +446,60 @@ test('kapsam: inceleme dizini yalnızca dolu hücreden başlayan birleşimleri s
   const empty = `<worksheet xmlns="${ns}"><sheetData/><mergeCells>${unused}</mergeCells></worksheet>`;
   const buffer = minimalXlsx([{ ad: 'Dolu', xml: filled }, { ad: 'Bos', xml: empty }]);
   const report = await extractReportSource({ buffer, declaredType: 'xlsx', remaining: { chars: 100000, pages: 100, sheets: 10, cells: 10000 } });
+  const { deps } = harness();
+  const { oturum } = await openWith(deps, [['birleşim.xlsx', buffer]]);
+  const { belge } = await inspect(deps, oturum, { belge: 'Y1' });
+  const check = xlsxRangeCheck({ kip: 'aralik', aralik: 'A1:A2' }, belge.calismaSayfalari[0]);
+  assert.equal(inspectionScopeRequest(belge, check), undefined, 'birleşimin boş uzantısı kapsamı değiştirmez');
+  assert.equal((await inspect(deps, oturum, { belge: 'Y1', kapsam: check.kapsam })).degisti, false);
   const [dolu, bos] = report.dizin.sayfalar;
   assert.deepEqual([...dolu.birlesimler.keys()], ['A1'], 'yalnızca dolu A1 hücresinden başlayan birleşim kalır');
   assert.equal(dolu.birlesimler.get('A1').range, 'A1:B1');
   assert.equal(bos.birlesimler.size, 0, 'boş sayfada birleşim saklanmaz');
   assert.match(report.extraction.bolumler.map(({ metin }) => metin).join('\n'), /birleşik: A1:B1/u, 'kullanılan birleşim çıkarımda korunur');
+});
+
+test('üretim öncesinde görülen kapsam değişmişse model çağrılmaz, eski istekler geçerlidir', async () => {
+  const gateway = studioGateway();
+  await withSourceStack({ gateway }, async ({ deps, sourceDeps }) => {
+    const { oturum } = await openWith(sourceDeps, [['rapor.pdf', pdf()]]);
+    const { belge } = await inspect(sourceDeps, oturum, { belge: 'Y1', kapsam: { tur: 'sayfa', sayfa: [1, 3] } });
+    const generate = (kapsamlar) => svc.generateStudioDraft({ deps, body: { yapilandirma: CONFIG, kaynaklar: { oturum, belgeKimlikleri: ['Y1'], kapsamlar } } });
+    await rejects(generate([null]), 'SOURCE_SELECTION_CHANGED');
+    await rejects(generate([]), 'SOURCE_INVALID_REQUEST');
+    await rejects(generate([{}]), 'SOURCE_INVALID_REQUEST');
+    assert.equal(gateway.calls.length, 0);
+    assert.equal((await generate([belge.kapsam.etiket])).kaynaklar.belgeler[0].kapsam, belge.kapsam.etiket);
+  });
+});
+
+test('hücre adresi Türkçe I biçimlerini kabul eder, belirsiz çalışma sayfası adları reddedilir', async () => {
+  for (const letter of ['i', 'I', 'İ', 'ı']) assert.equal(formatReportSourceCellRange(parseReportSourceCellRange(`A1:${letter}10`)), 'A1:I10');
+  for (const ad of ['Özet', 'özet', 'B2:X', 'X/Y']) {
+    const buffer = minimalXlsx([{ ad: 'Özet', satirlar: [[1]] }, { ad, satirlar: [[2]] }]);
+    await rejects(extractReportSource({ buffer, declaredType: 'xlsx', remaining: { chars: 100000, pages: 100, sheets: 10, cells: 10000 } }), 'SOURCE_CORRUPT');
+  }
+});
+
+test('belge kaldırıldığında ve oturum sona erdiğinde dizin ile etkin içerik de temizlenir', async () => {
+  const { findSourceSession, removeSourceDocument, sweepSourceSessions } = await import('../src/server/ai/report/reportSourceStore.js');
+  const { deps } = harness();
+  const { oturum } = await openWith(deps, [['rapor.pdf', pdf()], ['tablo.xlsx', workbook()]]);
+  const { session } = findSourceSession(oturum, SICIL, START);
+  const [first, second] = session.belgeler;
+  await inspect(deps, oturum, { belge: 'Y1', kapsam: { tur: 'sayfa', sayfa: [1, 1] } });
+  await inspect(deps, oturum, { belge: 'Y2', kapsam: { tur: 'hucre', sayfa: 'Ölçümler', aralik: 'A1' } });
+  removeSourceDocument(session, 'Y1', START);
+  assert.ok(second.dizin && second.etkin);
+  sweepSourceSessions(session.sonaErme + 1);
+  for (const document of [first, second]) assert.deepEqual([document.extraction, document.dizin, document.etkin], [null, null, null]);
+});
+
+test('kapsamdaki sayfa sayıları ile belgenin tümüne ait uyarılar ayırt edilir', async () => {
+  const { reportSourceWarningText } = await import('../src/domain/ai/report/reportSources.js');
+  for (const kod of ['pdf_katman_islenmedi', 'xlsx_gizli_satirlar_islandi', 'xlsx_tarih_bicimlenemedi']) {
+    assert.match(reportSourceWarningText({ kod }, { kapsamli: true }), /belgenin tamamına/u);
+    assert.doesNotMatch(reportSourceWarningText({ kod }), /belgenin tamamına/u);
+  }
+  assert.doesNotMatch(reportSourceWarningText({ kod: 'okunamayan_sayfa', sayi: 1 }, { kapsamli: true }), /belgenin tamamına/u);
 });

@@ -43,6 +43,8 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const controllerRef = useRef(null);
+  const preserveSelection = useRef(false);
+  const returning = useRef(false);
   // Çağıranın her çizimde yeni işlev vermesi önizlemeyi yeniden istemesin diye geri çağrılar ref üzerinden okunur.
   const callbacks = useRef({ onSession, onFailure, onClose });
   callbacks.current = { onSession, onFailure, onClose };
@@ -65,7 +67,10 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
     inspectReportSource(sessionId, documentId, {}, { signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       if (result.ok) {
-        adoptPreview(result.belge);
+        // Meşgul oturumda yazma yapılmadı. Sunucu özetini yenilerken girilen aralığı koru.
+        if (preserveSelection.current) setState({ status: 'ready', preview: result.belge, problem: null });
+        else adoptPreview(result.belge);
+        preserveSelection.current = false;
         callbacks.current.onSession?.(result.kaynakOturumu, { changed: false });
       } else if (ACCESS_LOST.has(result.code)) {
         callbacks.current.onFailure?.(result);
@@ -76,7 +81,13 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   }, [sessionId, documentId, attempt, adoptPreview]);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
-  useEffect(() => { if (confirming) confirmRef.current?.focus(); }, [confirming]);
+  useEffect(() => {
+    if (confirming) confirmRef.current?.focus();
+    else if (returning.current) {
+      returning.current = false;
+      applyRef.current?.focus();
+    } else if (message) statusRef.current?.focus();
+  }, [confirming, message]);
 
   const preview = state.preview;
   const facts = preview ? inspectionFacts(preview) : null;
@@ -88,7 +99,7 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   const unreadableRange = Boolean(pdfSummary && !pdfSummary.okunabilir);
   const requested = editable && preview && preview.kapsanabilir && !unreadableRange ? inspectionScopeRequest(preview, check) : undefined;
   const consequence = preview ? inspectionConsequence(preview, requested) : null;
-  const selectedBounds = preview?.dosyaTuru === 'xlsx' && check.ok && check.bounds && xlsx?.kip === 'aralik' ? check.bounds : null;
+  const selectedBounds = preview?.dosyaTuru === 'xlsx' && (editable || sheet?.kapsamda) && check.ok && check.bounds && xlsx?.kip === 'aralik' ? check.bounds : null;
 
   const changeSelection = (update) => {
     setConfirming(false);
@@ -111,14 +122,13 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
       adoptPreview(result.belge);
       onSession?.(result.kaynakOturumu, { changed: result.degisti, invalidated: result.gecersizTaslak });
       setMessage(inspectionResultMessage(result));
-      statusRef.current?.focus();
     } else if (ACCESS_LOST.has(result.code)) {
       onFailure?.(result);
       onClose();
     } else {
       setMessage(problemText(result));
-      statusRef.current?.focus();
-      if (result.code === 'SOURCE_BUSY' || result.code === 'REQUEST_TIMEOUT' || result.code === 'NETWORK' || result.code === 'INVALID_RESPONSE') setAttempt((value) => value + 1);
+      preserveSelection.current = result.code === 'SOURCE_BUSY';
+      if (preserveSelection.current || ['REQUEST_TIMEOUT', 'NETWORK', 'INVALID_RESPONSE', 'REQUEST_FAILED', 'REQUEST_CANCELLED'].includes(result.code)) setAttempt((value) => value + 1);
     }
   };
 
@@ -184,7 +194,7 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
         </>}
       </div>
       <InspectorFooter confirming={confirming} confirmRef={confirmRef} applyRef={applyRef} saving={saving} busy={busy} canApply={Boolean(editable && preview?.kapsanabilir)}
-        requested={requested} onBack={() => { setConfirming(false); applyRef.current?.focus(); }} onApply={apply} onAsk={() => setConfirming(true)} onClose={onClose} />
+        requested={requested} onBack={() => { returning.current = true; setConfirming(false); }} onApply={apply} onAsk={() => setConfirming(true)} onClose={onClose} />
     </div>
   </div>;
 }
@@ -239,6 +249,7 @@ function PdfPane({ id, preview, pdf, setPdf, check, summary, unreadable, editabl
           aria-pressed={focusedPage?.sayfa === page.sayfa} aria-label={`Sayfa ${page.sayfa}, ${PAGE_STATE_LABELS[page.durum]}, ${inRange(page.sayfa) ? 'kapsamda' : 'kapsam dışında'}`}
           onClick={(event) => onPick(page.sayfa, event.shiftKey)}>
           <span className="ers-inspector-page-number">{page.sayfa}</span>
+          {!inRange(page.sayfa) && <span className="ers-inspector-page-state" aria-hidden="true">Dışarıda</span>}
           <span className="ers-inspector-page-state" aria-hidden="true">{page.durum === 'okundu' ? '' : page.durum === 'kismi' ? 'Kısmi' : 'Metin yok'}</span>
         </button>
       </li>)}
@@ -260,7 +271,7 @@ function SheetPane({ id, preview, xlsx, setXlsx, sheet, grid, check, selectedBou
     <h4 id={`${id}-xlsx`}>Çalışma sayfası ve hücre aralığı</h4>
     <div className="ers-chips" role="group" aria-label="Çalışma sayfaları">
       {preview.calismaSayfalari.map((item) => <button key={item.ad} type="button" className={`ers-chip${item.ad === xlsx.sayfa ? ' is-active' : ''}`} aria-pressed={item.ad === xlsx.sayfa}
-        disabled={saving} onClick={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, sayfa: item.ad, aralik: current.kip === 'aralik' ? (item.aralik ?? '') : current.aralik })); })}>
+        disabled={saving} onClick={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, sayfa: item.ad, aralik: !editable || current.sayfa === item.ad ? current.aralik : (item.aralik ?? '') })); })}>
         {item.ad}<span className="ers-chip-meta">{item.aralik ?? 'boş'}{preview.kapsam && !item.kapsamda ? ' · kapsam dışında' : ''}</span>
       </button>)}
     </div>

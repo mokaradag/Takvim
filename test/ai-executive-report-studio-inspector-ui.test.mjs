@@ -103,6 +103,7 @@ test('inceleme penceresi: ilk istek yalnızca belge kimliğidir; PDF kapsamı so
     assert.match(dialog.textContent, /Kapsam değiştirilsin mi\?/u);
     assert.ok(document.activeElement.classList.contains('ers-inspector-confirm'), 'onay sorusu odağa alınır');
     click(button('Geri dön', dialog));
+    assert.equal(document.activeElement, button('Kapsamı uygula…', dialog));
     assert.equal(requests.length, 1, '"Geri dön" istek göndermez');
     click(button('Kapsamı uygula…', dialog));
     click(button('Evet, kapsamı değiştir', dialog));
@@ -178,6 +179,12 @@ test('inceleme penceresi: Excel ızgarası boş hücreyi boş gösterir, hücre 
     assert.deepEqual(cells().map((cell) => cell.textContent), ['Kalem', 'Tutar', 'Donanım', '']);
     assert.ok(cells()[3].classList.contains('is-empty'), 'eksik hücre sıfır değil, boştur');
     assert.match(dialog.textContent, /Formüller çalıştırılmaz; boş hücre sıfır sayılmaz/u);
+    const sheets = dialog.querySelectorAll('.ers-chip');
+    click(sheets[1]);
+    click(dialog.querySelectorAll('input[type="radio"]')[1]);
+    assert.equal(dialog.querySelector('.ers-inspector-cells').value, 'A1');
+    click(sheets[0]);
+    assert.equal(dialog.querySelector('.ers-inspector-cells').value, 'A1:B2');
     click(cells()[0]);
     assert.equal(dialog.querySelector('.ers-inspector-cells').value, 'A1');
     assert.ok(cells()[0].classList.contains('is-anchor'));
@@ -257,12 +264,57 @@ test('bölüm sekmesi: kaydedilmemiş düzenlemesi olan bölüm incelenmiş gör
   } finally { view.unmount(); }
 });
 
-test('bölüm sekmesi: atamalı yapıda yalnızca atanan kaynak görünür; alt başlıklı bölüm bütün olarak yeniden sentezlenemez', () => {
+test('bölüm sekmesi: atamalı yapıda yalnızca izin verilen kaynak görünür; alt başlıklı bölüm bütün olarak yeniden sentezlenemez', () => {
   const view = mountPanel({ restricted: true, heading: true });
   try {
     assert.deepEqual([...view.host.querySelectorAll('.ers-sp-sources strong')].map((node) => node.textContent), ['durum.pdf']);
-    assert.match(view.host.textContent, /yalnızca kendisine atanan kaynakları kullanabilir/u);
+    assert.match(view.host.textContent, /Bu bölümün kullanmasına izin verilen kaynaklar/u);
     assert.equal(button('Bölümü yeniden sentezle…', view.host).disabled, true);
     assert.match(view.host.textContent, /Alt başlıklı bölüm bütün olarak yeniden sentezlenemez/u);
+  } finally { view.unmount(); }
+});
+
+test('meşgul oturumda giriş korunur, sonucu belirsiz yazmada sunucudaki kapsam geri gelir', async (t) => {
+  let busy = true;
+  let writes = 0;
+  const updated = { tur: 'sayfa', sayfa: [3, 3], etiket: 'Sayfa 3', karakter: 40 };
+  const views = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    if ('kapsam' in JSON.parse(init.body)) {
+      writes += 1;
+      if (busy) return Response.json({ error: { code: 'SOURCE_BUSY', message: 'Oturum meşgul.' } }, { status: 409 });
+      throw new TypeError('Bağlantı kesildi');
+    }
+    const scope = busy ? null : updated;
+    return Response.json({ belge: pdfPreview(scope), kaynakOturumu: session(scope), degisti: false, gecersizTaslak: 0 });
+  });
+  const view = mountDom(StudioSourceInspector, { sessionId: SESSION, documentId: 'Y1', documentName: 'durum.pdf', editable: true,
+    onSession: (value) => views.push(value), onClose() {} });
+  try {
+    await settle();
+    const dialog = view.host.querySelector('[role="dialog"]');
+    click(dialog.querySelectorAll('input[type="radio"]')[1]);
+    const range = () => [...dialog.querySelectorAll('.ers-inspector-range input')].map((input) => input.value);
+    enter(dialog.querySelectorAll('.ers-inspector-range input')[1], '1');
+    for (const expected of [['1', '1'], ['3', '3']]) {
+      click(button('Kapsamı uygula…', dialog));
+      click(button('Evet, kapsamı değiştir', dialog));
+      await settle();
+      assert.deepEqual(range(), expected);
+      busy = false;
+    }
+    assert.equal(writes, 2, 'yalnızca yöneticinin iki onayı yazma isteği gönderir');
+    assert.deepEqual(views.at(-1).belgeler[0].kapsam, updated);
+  } finally { view.unmount(); }
+});
+
+test('bölüm sekmesi dönüştürme iletisine sığmayan bölüm için yeniden sentez önermez', () => {
+  const doc = sectionDraft()._doc;
+  doc.bolumler[0].bloklar = Array.from({ length: 9 }, () => block('paragraf', 'a'.repeat(3620)));
+  const view = mountPanel({}, { doc });
+  try {
+    assert.equal(button('Bölümü yeniden sentezle…', view.host).disabled, true);
+    assert.match(view.host.textContent, /Önce bölümü kısaltın/u);
+    assert.doesNotMatch(view.host.textContent, /Daha az blok seçin/u);
   } finally { view.unmount(); }
 });

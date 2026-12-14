@@ -33,6 +33,8 @@ import {
   STUDIO_STAGES,
   studioErrorTitle,
   studioSourceNoteError,
+  studioBoundScopeChanged,
+  studioSourceSummaries,
   studioSourceRequest,
   studioSourcesDiffer
 } from './studioModel.js';
@@ -64,7 +66,7 @@ const HELD = Symbol('Yerel anlatı eksik');
 const SAVE_DEBOUNCE_MS = 1200;
 const TICK_MS = 15000;
 const EXPIRY_WARNING_MS = 10 * 60 * 1000;
-const SOURCE_DRAFT_UNAVAILABLE = 'Rapora eklenen kaynakların süresi doldu ya da kaynaklar kaldırıldı. Raporu yeniden oluşturun.';
+const SOURCE_DRAFT_UNAVAILABLE = 'Rapora eklenen kaynaklar değişti, kaldırıldı ya da süreleri doldu. Raporu yeniden oluşturun.';
 
 // Açık taslağın kimliği yalnızca sekme belleğinde tutulur (uygulama içi gezinmede kaybolmaz); tarayıcı deposuna
 // yazılmaz. Sayfa yenilendiğinde kullanıcının kendi etkin taslağı sunucudan, içeriksiz üstveriyle bulunur.
@@ -186,9 +188,10 @@ function generationSourceFailure(result) {
   return null;
 }
 
-function missingBoundDocument(bound, selected) {
+function boundSourceChanged(bound, selected) {
   return bound?.oturum && selected.oturum === bound.oturum
-    && bound.belgeler.some(({ kimlik }) => !selected.belgeKimlikleri?.includes(kimlik));
+    && (bound.belgeler.some(({ kimlik }) => !selected.belgeKimlikleri?.includes(kimlik))
+      || studioBoundScopeChanged(bound.belgeler, selected.belgeOzetleri));
 }
 
 function placementScopeKey(scope) {
@@ -435,7 +438,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const previousDocuments = previous.belgeKimlikleri ?? [];
     const nextDocuments = next.belgeKimlikleri ?? [];
     if (unavailable || previous.oturum !== next.oturum || previousDocuments.length !== nextDocuments.length
-      || previousDocuments.some((id) => !nextDocuments.includes(id)) || previous.ekBilgi !== next.ekBilgi) sourceSelectionEpoch.current += 1;
+      || previousDocuments.some((id) => !nextDocuments.includes(id)) || studioBoundScopeChanged(previous.belgeOzetleri, next.belgeOzetleri)
+      || previous.ekBilgi !== next.ekBilgi) sourceSelectionEpoch.current += 1;
     sourcesRef.current = next;
     setSources(next);
     const sessionChanged = edited && !noteEdited && next.oturum !== previous.oturum;
@@ -463,7 +467,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       rememberedSource = { owner, oturum: next.oturum };
     }
     const invalidated = (bound) => bound?.oturum
-      && (unavailable === bound.oturum || (synced && missingBoundDocument(bound, next)));
+      && (unavailable === bound.oturum || (synced && boundSourceChanged(bound, next)));
     const checking = resumeSourceCheck.current;
     if (checking) {
       if (unavailable) checking.unavailable.add(unavailable);
@@ -535,7 +539,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const source = incoming.kaynaklar;
     const sourceSession = draftPlacementSession(incoming);
     const selected = sourcesRef.current;
-    if (selected.dogrulandi && missingBoundDocument(source, selected)) {
+    if (selected.dogrulandi && boundSourceChanged(source, selected)) {
       if (!draftRef.current || draftRef.current.kimlik === incoming.kimlik) {
         markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
       }
@@ -629,8 +633,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         const session = verified.kaynakOturumu;
         const selected = sourcesRef.current;
         if (confirmedLoss() || ['SOURCE_SESSION_NOT_FOUND', 'SOURCE_SESSION_EXPIRED', 'SOURCES_DISABLED'].includes(verified.code)
-          || (session && source.belgeler.some(({ kimlik }) => !session.belgeler.some((document) => document.kimlik === kimlik)))
-          || (selected.dogrulandi && missingBoundDocument(source, selected))) failure = sourceInvalid();
+          || (session && boundSourceChanged(source, { oturum: session.oturum, belgeKimlikleri: session.belgeler.map(({ kimlik }) => kimlik),
+            belgeOzetleri: studioSourceSummaries(session.belgeler) }))
+          || (selected.dogrulandi && boundSourceChanged(source, selected))) failure = sourceInvalid();
         else if (!verified.ok) failure = verified;
         else if (session.oturum !== source.oturum || session.kalanMs <= performance.now() - session.measuredAt) {
           failure = { ok: false, code: 'INVALID_RESPONSE', message: 'Kaynak oturumu doğrulanamadı. Yeniden deneyin.' };
