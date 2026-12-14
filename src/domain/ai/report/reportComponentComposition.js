@@ -1,3 +1,4 @@
+import { layoutHeadingsValid } from './reportRichText.js';
 import { parseIsoTimestampNanos, REPORT_SCOPE_TYPES, roundPercent, snapshotBusinessDay } from './reportRequest.js';
 import { isIsoDay } from '../isoDay.js';
 import {
@@ -336,6 +337,21 @@ export function reportPartialMeasureRefs(items) {
     && (item.kismi === true || item.tamlik === 'partial' || item.kayit_kapsami === 'partial')).map((item) => item.id ?? item.kimlik));
 }
 
+function partialMeasureLabels(component, cells, partialRefs, catalog) {
+  const partial = cells.filter((cell) => cell.kanitlar.some((ref) => partialRefs.has(ref)));
+  const describe = (cell) => (cell.kapsam.kimlik ?? 'Rapor kapsamı') + ' (' + formatReportMeasurePeriod(cell) + ')';
+  if (component.tur === 'gosterge_karti') {
+    return component.veri.kartlar.flatMap(({ olcu }, i) => partial.includes(olcu) ? [(i + 1) + '. kart · ' + describe(olcu)] : []);
+  }
+  if (!catalog || partial.length === cells.length) return [...new Set(partial.map(describe))];
+  // Katalog tablosu tek ölçü sütunu, grafiği tek seri taşır. Her değer kendi etiketiyle gösterilir.
+  return cells.flatMap((cell, i) => {
+    if (!partial.includes(cell)) return [];
+    const label = component.tur === 'tablo' ? component.veri.satirlar[i].hucreler[0].metin : component.veri.seriler[0].noktalar[i].etiket;
+    return [`${label} · ${describe(cell)}`];
+  });
+}
+
 /**
  * Veri bileşeninin kaynak notu (tablo, gösterge kartı, grafik). Stüdyo ve Word aynı metni gösterir. Ölçülerden biri
  * kısmi görünürlükteyse not, değerlerin yalnızca yetkili görünür görevleri yansıttığını açıkça söyler.
@@ -345,7 +361,13 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), pe
   const source = reportSourceLabel(component.kaynaklar);
   const notes = source ? [`Dayanak: ${source}.`] : [];
   if (entry?.baslik) notes.push('Başlık yönetici tarafından belirlenmiştir.');
-  if (entry?.kaynak.tur === 'olcu') notes.push('Yönetici, ölçüleri yetkili katalogdan seçmiştir.');
+  const catalog = entry?.kaynak.tur === 'olcu';
+  if (catalog) notes.push('Yönetici, ölçüleri yetkili katalogdan seçmiştir.');
+  if (catalog && component.tur === 'grafik') {
+    for (const { etiket, olcu } of component.veri.seriler[0].noktalar) {
+      if (olcu.kapsam?.tur === 'proje' && !etiket.endsWith(olcu.kapsam.kimlik)) notes.push(`${etiket} → ${olcu.kapsam.kimlik}.`);
+    }
+  }
   if (component.tur === 'tablo') {
     if (entry?.kaynak.tur !== 'olcu' && component.veri.sutunlar.some((column) => column.tur === 'metin')) notes.push('Tablo metni Bilgin önerisidir.');
     if (!cells.length && period) notes.push(`Rapor dönemi: ${formatPeriod(period)}.`);
@@ -365,14 +387,8 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), pe
     const periods = [...new Set(cells.map(formatReportMeasurePeriod))];
     notes.push(`Ölçüm dönemi: ${periods.join(', ')}.`);
   }
-  const partial = cells.filter((cell) => cell.kanitlar.some((ref) => partialRefs.has(ref)));
-  if (partial.length) {
-    const describe = (cell) => (cell.kapsam.kimlik ?? 'Rapor kapsamı') + ' (' + formatReportMeasurePeriod(cell) + ')';
-    const labels = component.tur === 'gosterge_karti'
-      ? component.veri.kartlar.flatMap(({ olcu }, i) => partial.includes(olcu) ? [(i + 1) + '. kart · ' + describe(olcu)] : [])
-      : [...new Set(partial.map(describe))];
-    notes.push(`${labels.join(', ')} için değerler yalnızca yetkili görünür görevleri yansıtır.`);
-  }
+  const partial = partialMeasureLabels(component, cells, partialRefs, catalog);
+  if (partial.length) notes.push(`${partial.join(', ')} için değerler yalnızca yetkili görünür görevleri yansıtır.`);
   if (cells.length && scope) notes.push('Rapor kapsamı: ' + scope + '.');
   return notes.join(' ');
 }
@@ -758,7 +774,8 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
     const blockCount = blockCounts?.get(section.kimlik);
     if (placement && section.bloklar.findLast((block) => block.icerik === REPORT_COMPONENT_FREE_CONTENT)?.tur === 'alt_baslik'
       && !Number.isSafeInteger(blockCount)) throw new ReportCompositionError('SIRA', `${path}.bloklar.konum`);
-    if (blockCounts?.has(section.kimlik) && placement?.some((position) => position > blockCount)) {
+    if (placement && blockCounts?.has(section.kimlik)
+      && (!Number.isSafeInteger(blockCount) || blockCount < 0 || placement.some((position) => position > blockCount))) {
       throw new ReportCompositionError('SIRA', `${path}.bloklar`);
     }
     try {
@@ -857,8 +874,11 @@ export function composeReportDraft({ draftId, style, plan, draft, evidencePackag
   });
   if (!plan.bilesenler) return base;
   for (const section of draft.bolumler) {
-    // Yerleşim anlatının paragraf sayısını aşamaz (Word aynı paragraflardan yazılır).
-    if ((section.bilesenler ?? []).some((component) => Object.hasOwn(component, 'konum') && component.konum > section.paragraflar.length)) {
+    // Doğrudan çağrıda da yerleştirilen başlıklar Word'e yazılacak anlatı ile birlikte denetlenir.
+    const placed = (section.bilesenler ?? []).filter((component) => Object.hasOwn(component, 'konum'));
+    if (placed.length && !layoutHeadingsValid(placed, section.paragraflar.map(({ bicim, metin }) => ({
+      tur: bicim?.blok ?? 'paragraf', parcalar: metin?.trim() ? bicim?.parcalar : []
+    })))) {
       throw new ReportCompositionError('SIRA', `$.bolumler.${section.kimlik}`);
     }
   }

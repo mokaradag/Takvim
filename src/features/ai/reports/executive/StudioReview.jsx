@@ -15,6 +15,7 @@ import { claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIss
 
 export function StudioReview({ active = true, draft, doc, readOnly, invalid = null, onReviewed, onApprove, onKeepIssue = null, onEdit }) {
   const sections = doc.bolumler;
+  const edited = useMemo(() => studioPendingSections(doc, draft.ozgun), [doc, draft.ozgun]);
   const metaById = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const originalById = useMemo(() => new Map(draft.ozgun.bolumler.map((section) => [section.kimlik, section])), [draft.ozgun]);
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
@@ -151,7 +152,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
                 <span className="ers-review-check" aria-hidden="true">{itemReviewed ? <Icons.Check size={12} /> : (sectionNumbers.get(item.kimlik) ?? '—')}</span>
                 <span className="ers-review-title">{itemMeta?.baslik}</span>
                 <span className="ers-review-tag">{pendingSections.has(item.kimlik) ? 'Kaydedilmedi'
-                  : empty ? 'Kaldırılacak' : itemReviewed ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>
+                  : empty ? 'Kaldırılacak' : itemReviewed ? 'İncelendi' : itemMeta?.duzenlendi || edited.has(item.kimlik) ? 'Düzenlendi' : 'Model taslağı'}</span>
                 {sectionIssues(item.kimlik).some((issue) => issue.durum === 'acik') && <span className="ers-review-tag is-issue">{sectionIssues(item.kimlik).some((issue) => issue.tur === 'bilesen') ? 'İşaretli kayıt' : 'İşaretli ifade'}</span>}
               </button>
             </li>;

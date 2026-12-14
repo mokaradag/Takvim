@@ -6,7 +6,7 @@ import { applyStudioPreset, defaultStudioConfig, reportApprovalNote, STUDIO_PRES
 import { sectionPresentationConflicts } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_CUSTOM_SECTION_ID } from '../../../../domain/ai/report/reportStructure.js';
 import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
-import { RichTextError, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { RichTextError, richTextBlockText, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { useAppState } from '../../../../state/AppStateProvider';
 import {
   approveStudioDraft,
@@ -54,6 +54,11 @@ const loadStudioWorkspace = () => import('./StudioWorkspace.jsx');
  * yalnızca bellekte tutulur; taslak kimliği de tarayıcı deposuna yazılmaz. Yenilemede taslak sunucuda güncel
  * yetkiyle yeniden doğrulanarak açılır. Onay, yetki ve indirme kararları her zaman sunucudadır.
  */
+
+function saveHeld(document, draft) {
+  return document.bolumler.some((section) => (draft?.duzen || section.bilesenler?.length) && draft?.bolumler.some((item) => item.kimlik === section.kimlik && item.zorunlu)
+    && !section.bloklar.some((block) => block.tur !== 'alt_baslik' && richTextBlockText(block).trim()));
+}
 
 const SAVE_DEBOUNCE_MS = 1200;
 const TICK_MS = 15000;
@@ -930,6 +935,10 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
           setSaveState(EMPTY_SAVE_STATE);
           return current;
         }
+        if (saveHeld(body, current)) {
+          setSaveState((state) => ({ ...state, saving: false, pending: true }));
+          return null;
+        }
         setSaveState((state) => ({ ...state, saving: true, error: null }));
         const result = await saveStudioDraft(draftId, { surum: current.surum, belge: body });
         if (!sameDraft()) return null;
@@ -972,7 +981,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     setSaveState((state) => ({ ...state, pending: true, error: null }));
     clearTimeout(saveTimer.current);
     // Anlatısı geçici olarak boşaltılan yerleşimi yeniden yazılana kadar yerelde tut.
-    if (!nextDoc.bolumler.some((section) => !section.bloklar.length && section.bilesenler?.length)) {
+    if (!saveHeld(nextDoc, draftRef.current)) {
       saveTimer.current = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
     }
   }, [flushSave, installDoc, setSaveState]);

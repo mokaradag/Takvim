@@ -231,7 +231,10 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
   for (const [index, section] of out.entries()) {
     if (!section.bilesenler) {
       if (!section.bloklar.length) continue;
-      for (const component of originals?.get(section.kimlik) ?? []) {
+      const original = originals?.get(section.kimlik) ?? [];
+      const implicit = original.map(({ kimlik }) => ({ kimlik, konum: section.bloklar.length }));
+      if (!layoutHeadingsValid(implicit, section.bloklar)) throw new RichTextError('RICH_TEXT_LAYOUT', `$.bolumler[${index}].bilesenler`);
+      for (const component of original) {
         if (drafts.has(component.kimlik)) throw new RichTextError('RICH_TEXT_LAYOUT', `$.bolumler[${index}].bilesenler`);
         drafts.add(component.kimlik);
       }
@@ -266,14 +269,21 @@ export function parseRichTextLayoutId(id) {
 }
 
 export function layoutHeadingsValid(entries, blocks) {
-  const heading = (entry) => parseRichTextLayoutId(entry.kimlik)?.tur === 'alt_baslik';
-  return entries.every((entry, i) => {
-    if (!heading(entry)) return true;
-    if (entries[i - 1]?.konum !== entry.konum && blocks[entry.konum - 1]?.tur === 'alt_baslik') return false;
-    const next = entries[i + 1];
-    if (next?.konum === entry.konum) return !heading(next);
-    return entry.konum < blocks.length && blocks[entry.konum].tur !== 'alt_baslik';
-  });
+  // Numaralandırmayı yeniden başlatan boş paragraf, başlık gövdesi değildir.
+  let previous = null;
+  let index = 0;
+  for (let position = 0; position <= blocks.length; position += 1) {
+    while (index < entries.length && entries[index].konum === position) {
+      const heading = parseRichTextLayoutId(entries[index++].kimlik)?.tur === 'alt_baslik';
+      if (heading && previous) return false;
+      previous = heading ? 'bilesen' : null;
+    }
+    const block = blocks[position];
+    if (!block || block.parcalar?.length === 0) continue;
+    if (block.tur === 'alt_baslik' && previous === 'bilesen') return false;
+    previous = block.tur === 'alt_baslik' ? 'anlati' : null;
+  }
+  return index === entries.length && previous !== 'bilesen';
 }
 
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;

@@ -7,7 +7,7 @@
   "efor": "low",
   "yeniden_deneme": 0,
   "model_yukseltme": 0,
-  "gizli_devam_kullanimi": "yok; köprü ikinci sağlayıcı isteğini reddetti, yanıt metni Stüdyo'ya verilmedi",
+  "gizli_devam_kullanimi": "İki sağlayıcı isteği gerçekleşti. CLI tamamlandığında köprü istek sayısını denetledi ve tamamlanmış sonucu Stüdyo'ya iletmedi.",
   "cagrilar": [
     {
       "sira": 1,

@@ -95,13 +95,18 @@ export function stageAvailability({ draft = null, generating = false, blocked = 
   };
 }
 
+function hasStudioEdits(draft) {
+  return draft.duzen?.duzenlendi || draft.bolumler?.some((section) => section.duzenlendi)
+    || (draft.belge && draft.ozgun && studioPendingSections(draft.belge, draft.ozgun).size > 0);
+}
+
 /** Aşama göstergesinde tamamlanmış sayılan aşamalar. */
 export function completedStages({ draft = null, stage, invalid = null }) {
   const done = new Set();
   if (draft) {
     done.add('yapilandir');
     done.add('olustur');
-    if (draft.duzen?.duzenlendi || draft.bolumler?.some((section) => section.duzenlendi) || stage === 'incele' || stage === 'indir') done.add('duzenle');
+    if (hasStudioEdits(draft) || stage === 'incele' || stage === 'indir') done.add('duzenle');
     if (draft.durum === 'onaylandi') {
       done.add('duzenle');
       if (!invalid) done.add('incele');
@@ -123,7 +128,7 @@ export function draftStatus({ draft, doc, savedDoc = draft?.belge, invalid = nul
   const reviewable = new Set((doc ?? draft.belge)?.bolumler.filter((section) => section.bloklar.length).map((section) => section.kimlik));
   const reviewed = draft.bolumler.filter((section) => reviewable.has(section.kimlik) && section.incelendi).length;
   if (reviewed > 0) return { etiket: `İncelemede (${reviewed}/${reviewable.size})`, ton: 'bilgi' };
-  if (draft.duzen?.duzenlendi || draft.bolumler.some((section) => section.duzenlendi)) return { etiket: 'Düzenlendi', ton: 'bilgi' };
+  if (hasStudioEdits(draft)) return { etiket: 'Düzenlendi', ton: 'bilgi' };
   return { etiket: 'Taslak', ton: 'notr' };
 }
 

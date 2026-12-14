@@ -2,8 +2,8 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { composeReportDraft, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
-import { componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
+import { composeReportDraft, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { cardConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
 import { canonicalJson } from '../../../domain/ai/report/reportProvenance.js';
@@ -1032,9 +1032,11 @@ function requireLayoutIdentities(entry, document, restoring) {
 function layoutView(entry) {
   const check = conversionEvidenceCheck(entry.evidencePackage);
   const olcuKatalogu = reportMeasureCatalog(entry.evidencePackage);
+  const labels = cardConversionLabels(entry.draft.bolumler.flatMap((section) => section.bilesenler ?? []), entry.evidencePackage);
   return {
     taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => ({
-      bolum: section.kimlik, bilesen: component, donusumler: componentConversionOptions(component, check, olcuKatalogu[0]?.eksen)
+      bolum: section.kimlik, bilesen: component, donusumEtiketleri: labels.get(component.kimlik),
+      donusumler: componentConversionOptions(component, check, olcuKatalogu[0]?.eksen, labels.get(component.kimlik))
     }))),
     olcuKatalogu,
     kimlikler: [...layoutHistory(entry).keys()],
@@ -1460,6 +1462,17 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     if (preview.plan.yapi) requireStructuredStudioTemplate(assets, presentation);
     try {
       composition = studioComposition(preview, assets.style, presentation);
+      if (current.inceleme.size && current.plan.bilesenler) {
+        const previous = studioComposition(current, assets.style, entryPresentation(current, assets.style));
+        const before = reportCompositionCaptions(previous);
+        const after = reportCompositionCaptions(composition);
+        for (const section of composition.bolumler) {
+          if (current.inceleme.has(section.kimlik) && !changed.includes(section.kimlik)
+            && section.bloklar.some(({ kimlik }) => before.get(kimlik)?.numara !== after.get(kimlik)?.numara)) {
+            changed.push(section.kimlik);
+          }
+        }
+      }
     } catch (error) {
       // Yönetici düzeni bölüm izinlerini, kapasiteyi ya da ölçü bağını aşarsa kayıt reddedilir; taslak değişmez.
       if (error instanceof ReportCompositionError && nextDocument.bolumler.some((section) => Array.isArray(section.bilesenler))) {

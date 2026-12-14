@@ -920,9 +920,10 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | 2026-12-12 | v2.5: E4, E4A (etkileşimli kompozisyon) ve E4B (gelişmiş kaynak inceleme ve dönüşümler) olarak iki işlevsel teslime ayrıldı. Son endüstriyel kabul artım değil, kabul kapısıdır | Çağrısız kompozisyon düzenlemesi kaynak inceleme ve model dönüşümlerinden bağımsız teslim edilebilir; dış ön koşullar mühendislik artımlarını bekletmez |
 | 2026-12-12 | E4A düzeni zengin metin belgesinde bölüm başına isteğe bağlı `bilesenler` alanıdır; yeni yapılandırma, kompozisyon ya da zengin metin sürümü açılmadı. v3 serbest bloğu isteğe bağlı `konum` taşır | Tek yetkili gösterim; alan yoksa E3B/C çıktısı aynıdır |
 | 2026-12-12 | Bileşen değerini istemci göndermez; sunucu taslak bileşeninden yapısal dönüşümle ya da yetkili ölçüden kurar. Yönetici vurgusu kanıtsızdır ve "Yönetici notu" olarak etiketlenir | Sayısal doğruluk (§13) ve köken ayrımı |
-| 2026-12-12 | Kimlik geçmişi türetim anahtarıyla tutulur; tür dönüşümü ve bölümler arası taşıma yeni kimlik alır, özgün türe dönüş özgün kimliği kullanır | Kararlı kimlik; silinen kimliğin yeniden kullanılmaması |
+| 2026-12-12 | Kimlik geçmişi türetim anahtarıyla tutulur; tür dönüşümü, ters dönüşüm ve bölümler arası taşıma yeni kimlik alır. Kaldırılan özgün bileşen kendi bölümüne yeniden eklenirse özgün kimliği kullanılır | Kararlı kimlik; silinen kimliğin yeniden kullanılmaması |
 | 2026-12-12 | Bölüm sırası yalnızca Özelleştirilmiş kipte, açılış ile kapanış arasında; sunucu köken bağlı planı aynı kanıt paketine yeniden bağlar | E2 yapı kuralları ve plan köken bağı korunur |
 | 2026-12-12 | Düzen ve sıra değişikliği maddi değişikliktir (sürüm, inceleme ve onay düşer); yazar beyanları yalnızca anlatı değişince düşer | Mevcut onay yaşam döngüsü; ayrı onay mekanizması yok |
+| 2026-12-14 | E4A kararlılık çalışması. Eksik zorunlu bölüm yerelde düzenlenebilir, kayıt tamamlanmasını bekler. Yerleşim, geçmiş ve başlık numaraları aynı belge sırasını izler | [Kabul kaydı](kayitlar/4i-e4a-etkilesimli-kompozisyon-2026-12-12/README.md) ve dış ön koşullar |
 
 ## 23. Uygulama durumu
 

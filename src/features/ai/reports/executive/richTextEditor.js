@@ -752,49 +752,50 @@ export function editorPositionForCount(doc, count) {
   return (boundaries.find((item) => item.valid && item.count === count) ?? [...boundaries].reverse().find((item) => item.valid && item.count < count) ?? boundaries.at(-1)).pos;
 }
 
-function countAtBoundary(doc, pos) {
+function legalBoundary(doc, pos, heading = false) {
   const boundaries = editorBoundaries(doc);
-  return boundaries.find((item) => item.pos === pos)?.count ?? boundaries.at(-1).count;
+  let i = boundaries.findIndex((item) => item.pos === pos);
+  while (!boundaries[i].valid) i += heading ? -1 : 1;
+  return boundaries[i];
 }
 
+const isHeading = (kimlik) => parseRichTextLayoutId(kimlik)?.tur === 'alt_baslik';
+
 /** Eşlenen konum bir düğümün içine düşerse, bulunduğu üst düzey düğümün sonuna taşınır. */
-function topLevelBoundary(doc, pos, nearest = false) {
+function topLevelBoundary(doc, pos, nearest = false, heading = false) {
   const bounded = Math.max(0, Math.min(doc.content.size, pos));
   const resolved = doc.resolve(bounded);
   if (resolved.depth === 0) return bounded;
   const before = resolved.before(1);
   const after = resolved.after(1);
+  if (heading && !resolved.node(1).isTextblock) return before;
   return nearest && bounded - before < after - bounded ? before : after;
 }
 
 // Boş ayırıcının iki yanında tek kanonik liste kalabilir. Canlı çapayı kaybetmeden
 // tuval ve kayıt için aynı geçerli sınırı kullan. Alt başlık listenin önünde kalır.
 function visibleSlots(doc, anchors) {
-  const boundaries = editorBoundaries(doc);
   return anchors.map((anchor) => {
-    let i = boundaries.findIndex(({ pos }) => pos === anchor.pos);
-    if (!boundaries[i].valid) {
-      const direction = parseRichTextLayoutId(anchor.kimlik)?.tur === 'alt_baslik' ? -1 : 1;
-      while (!boundaries[i].valid) i += direction;
-    }
-    return { ...anchor, pos: boundaries[i].pos, konum: boundaries[i].count };
+    const { pos, count } = legalBoundary(doc, anchor.pos, isHeading(anchor.kimlik));
+    return { ...anchor, pos, konum: count };
   }).sort((a, b) => a.pos - b.pos);
 }
 
-// Kimlik belgeye, geçmiş anahtarı tek bir yerleşime aittir. Dönüşüm anahtarı korur.
-// Aynı kanonik sınırda canlı boşluklar ancak belge sırasını bozmadıklarında korunur.
+// Sıra görünür sınıra göre korunur. Geçersiz ham çapa yalnızca ayırıcı yeniden yazılırsa işe yarar.
 function anchorsFor(doc, layout, previous = [], change = null) {
   const visible = visibleSlots(doc, previous);
   let last = 0;
   return (layout ?? []).map(({ kimlik, konum }) => {
-    const id = change?.to === kimlik ? change.from : kimlik;
+    const id = change?.to === kimlik ? change.from : change?.renamed?.get(kimlik) ?? kimlik;
     const old = previous.find((anchor) => anchor.kimlik === id);
-    const retained = old && visible.find((item) => item.key === old.key).konum === konum;
-    const cursor = change?.insert === kimlik && change.cursor?.doc === doc ? change.cursor.pos : null;
-    const target = cursor != null && countAtBoundary(doc, cursor) === konum ? cursor : editorPositionForCount(doc, konum);
-    const pos = Math.max(last, retained ? old.pos : target);
-    last = pos;
-    return { kimlik, pos, key: retained && change?.moved !== kimlik && pos === old.pos ? old.key : Symbol() };
+    const shown = visible.find((item) => item.kimlik === id);
+    const moved = change?.moved === kimlik;
+    const cursor = (moved || change?.insert === kimlik) && change.cursor?.doc.eq(doc) ? change.cursor : null;
+    const retained = shown?.konum === konum && shown.pos >= last && !cursor;
+    const target = cursor?.pos ?? editorPositionForCount(doc, konum);
+    const pos = retained ? old.pos : Math.max(last, target);
+    last = retained ? shown.pos : pos;
+    return { kimlik, pos, key: retained && !moved ? old.key : Symbol() };
   });
 }
 
@@ -813,32 +814,39 @@ class SlotStep extends Step {
   map() { return this; }
 }
 
+function clearSlot(tr) {
+  return tr.steps.find((step) => step instanceof SlotStep && step.cleared)?.cleared;
+}
+
 function rememberSlots(tr, state, explicit = null, appended = false) {
   const anchors = slotKey.getState(state)?.anchors;
-  if (!anchors?.length || isHistoryTransaction(tr) || tr.getMeta('addToHistory') === false) return;
+  if (!anchors || isHistoryTransaction(tr) || tr.getMeta('addToHistory') === false) return;
+  // İlk metnin geri alınması da sonradan eklenen notu kaldırabilir. Ters adım aynı yuvayı paylaşır.
+  const boundaries = editorBoundaries(tr.doc);
+  const count = boundaries.at(-1).count;
+  const crossed = Boolean(count) !== Boolean(editorBoundaries(state.doc).at(-1).count);
+  const cleared = explicit != null && crossed ? { snapshot: null } : null;
+  if (!anchors.length && !cleared) return;
   const inverse = tr.mapping.invert();
   const before = new Map();
   const after = new Map();
   const replace = tr.getMeta(COMPONENT_SLOTS_TO_END);
-  const boundaries = editorBoundaries(tr.doc);
   const lift = tr.getMeta('ersBicimTemizle');
-  const count = boundaries.at(-1).count;
-  const target = replace ? layoutAfterNarrativeReplace(anchors, count) : null;
-  const cleared = !count && explicit?.length ? { anchors, entries: explicit } : null;
-  for (const [i, { key, pos }] of anchors.entries()) {
+  const target = replace ? layoutAfterNarrativeReplace(visibleSlots(state.doc, anchors), count) : null;
+  for (const { key, pos, kimlik } of anchors) {
     // Listeyi kaldırmak canlı metin bloklarının sayısını korur, kanonik ayırıcı sayısını korumaz.
-    let next = topLevelBoundary(tr.doc, tr.mapping.map(pos, -1));
-    if (replace) next = editorPositionForCount(tr.doc, target[i].konum);
+    let next = topLevelBoundary(tr.doc, tr.mapping.map(pos, -1), false, isHeading(kimlik));
+    if (replace) next = editorPositionForCount(tr.doc, target.find((item) => item.key === key).konum);
     if (lift) {
       const { live } = editorBoundaries(state.doc).find((item) => item.pos === pos);
       next = boundaries.find((item) => item.live === live).pos;
     }
-    if (cleared || replace || lift || topLevelBoundary(state.doc, inverse.map(next, -1)) !== pos) {
+    if (cleared || replace || lift || topLevelBoundary(state.doc, inverse.map(next, -1), false, isHeading(kimlik)) !== pos) {
       before.set(key, pos);
       after.set(key, next);
     }
   }
-  if (!before.size) return;
+  if (!before.size && !cleared) return;
   // Önceki metin adımıyla birleşme, ters eşlemenin adım sayısını bozar.
   // Eklentinin liste birleştirmesi ise asıl işlemin geçmiş olayına aittir.
   if (!appended) closeHistory(tr);
@@ -858,7 +866,7 @@ function mappedSlots(tr, anchors) {
         from = end;
       }
     }
-    return { kimlik, key, pos: topLevelBoundary(tr.doc, tr.mapping.slice(from).map(pos, -1)) };
+    return { kimlik, key, pos: topLevelBoundary(tr.doc, tr.mapping.slice(from).map(pos, -1), false, isHeading(kimlik)) };
   });
 }
 
@@ -908,8 +916,14 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
         const meta = tr.getMeta(slotKey);
         let anchors = value.anchors;
         if (meta?.layout) anchors = anchorsFor(state.doc, meta.layout, anchors, meta.change);
-        const restored = tr.steps.find((step) => step instanceof SlotStep && step.skip > 0 && step.cleared)?.cleared;
-        if (tr.docChanged) anchors = restored?.anchors ?? mappedSlots(tr, anchors);
+        const cleared = clearSlot(tr);
+        const restored = cleared && editorBoundaries(tr.doc).at(-1).count ? cleared.snapshot : null;
+        if (tr.docChanged) {
+          if (tr.getMeta(COMPONENT_SLOTS_TO_END)) {
+            anchors = visibleSlots(_old.doc, anchors).map(({ key }) => value.anchors.find((item) => item.key === key));
+          }
+          anchors = restored?.anchors ?? mappedSlots(tr, anchors);
+        }
         return { anchors, restored: restored?.entries, drop: meta && Object.hasOwn(meta, 'drop') ? meta.drop : (tr.docChanged ? null : value.drop) };
       }
     },
@@ -929,7 +943,7 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
           event.preventDefault();
           if (!source(view)) return true;
           event.dataTransfer.dropEffect = 'move';
-          setDrop(view, dropAt(view, event));
+          setDrop(view, legalBoundary(view.state.doc, dropAt(view, event), isHeading(source(view).dataset.ersYer)).pos);
           return true;
         },
         dragleave(view, event) {
@@ -942,11 +956,16 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
           event.preventDefault();
           const card = source(view);
           const id = event.dataTransfer.getData(COMPONENT_DRAG_TYPE);
+          const shown = slotKey.getState(view.state).drop;
           setDrop(view, null);
           if (!card || card.dataset.ersYer !== id) return true;
           card.classList.remove('is-dragging');
           document.documentElement.classList.remove('ers-dragging-component');
-          if (view.editable && !card.contains(event.target)) onDrop?.(id, countAtBoundary(view.state.doc, dropAt(view, event)));
+          if (view.editable && !card.contains(event.target)) {
+            const doc = view.state.doc;
+            const { pos, count } = legalBoundary(doc, shown ?? dropAt(view, event), isHeading(id));
+            onDrop?.(id, count, livePlacement(view, { doc, pos }));
+          }
           return true;
         }
       }
@@ -972,7 +991,15 @@ export function componentSlotPlacements(view) {
 export function cursorPlacement(view) {
   const { $from } = view.state.selection;
   const pos = $from.depth === 0 ? $from.pos : $from.after(1);
-  return { konum: countAtBoundary(view.state.doc, pos), cursor: { doc: view.state.doc, pos } };
+  const boundary = legalBoundary(view.state.doc, pos);
+  return { konum: boundary.count, cursor: { doc: view.state.doc, pos: boundary.pos } };
+}
+
+// Aynı kanonik konumdaki boş satırların iki yanı ayrı ekleme hedefleridir.
+export function livePlacement(view, cursor) {
+  if (!view || !cursor.doc.eq(view.state.doc)) return null;
+  const visible = visibleSlots(view.state.doc, slotKey.getState(view.state).anchors);
+  return { ...cursor, positions: new Map(visible.map((item) => [item.kimlik, item.pos])) };
 }
 
 // ------------------------------------------------------------------ görünüm
@@ -1081,12 +1108,19 @@ export function createSectionEditor(mount, {
         if (query) next = next.apply(next.tr.setMeta(findKey, { query, active: -1, literal }));
         if (flags?.length) next = next.apply(next.tr.setMeta(flagKey, flags));
       } else {
-        if (tr.docChanged && componentSlots) rememberSlots(tr, view.state, componentSlots.explicit?.());
+        const explicit = tr.docChanged && componentSlots?.explicit?.();
+        if (tr.docChanged && componentSlots) rememberSlots(tr, view.state, explicit);
         next = view.state.apply(tr);
         if (tr.docChanged) {
           const accepted = canChange(next.doc, componentSlotPlacements({ state: next }));
           if (accepted === null) { tr.setMeta('ersIptal', true); return; }
           if (!accepted) { onChangeLimit?.(); return; }
+          const cleared = clearSlot(tr);
+          if (cleared && !editorBoundaries(next.doc).at(-1).count) {
+            // Yalnızca kabul edilen silmenin o anki içeriğini ters adım için sakla.
+            cleared.snapshot = explicit?.length ? { anchors: slotKey.getState(view.state).anchors, entries: explicit } : null;
+            next = next.apply(closeHistory(next.tr));
+          }
         }
       }
       view.updateState(next);

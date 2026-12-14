@@ -1,7 +1,7 @@
 import 'server-only';
 import { bindReportDraft, reportDraftMatchesSources } from '../../../domain/ai/report/reportProvenance.js';
 import { reportCompositionKnownRefs, ReportComponentError, validateReportComponent } from '../../../domain/ai/report/reportComponentComposition.js';
-import { materializeLayoutEntry, layoutAfterNarrativeReplace, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
+import { cardConversionLabels, materializeLayoutEntry, layoutAfterNarrativeReplace, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
 import {
   canonicalRichTextRuns,
   draftToRichTextDocument,
@@ -116,8 +116,11 @@ export function requireStudioNarrative(document, plan) {
 function studioLayout(originalDraft, plan, evidencePackage, sourcePackage) {
   let context = null;
   const prepare = () => {
-    context ??= {
-      draftComponents: new Map(originalDraft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => [component.kimlik, component]))),
+    if (context) return context;
+    const originals = originalDraft.bolumler.flatMap((section) => section.bilesenler ?? []);
+    context = {
+      draftComponents: new Map(originals.map((component) => [component.kimlik, component])),
+      conversionLabels: cardConversionLabels(originals, evidencePackage),
       measures: new Map(reportMeasureCatalog(evidencePackage).map((entry) => [entry.kimlik, entry])),
       knownRefs: reportCompositionKnownRefs(evidencePackage, sourcePackage),
       chunkSources: sourcePackage ? new Map(sourcePackage.parcalar.map((chunk) => [chunk.kimlik, chunk.kaynak])) : null
@@ -129,11 +132,11 @@ function studioLayout(originalDraft, plan, evidencePackage, sourcePackage) {
       if (!Array.isArray(section.bilesenler)) return original.bilesenler ?? null;
       // Düzen yalnızca bileşenli (`4i-kompozisyon-3`) taslakta anlamlıdır.
       if (!plan.bilesenler) throw new StudioEditError('STUDIO_EDIT_LAYOUT', section.kimlik);
-      const { draftComponents, measures, knownRefs, chunkSources } = prepare();
+      const { draftComponents, measures, knownRefs, chunkSources, conversionLabels } = prepare();
       const bolum = { kimlik: section.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null };
       return Object.freeze(section.bilesenler.map((entry, index) => {
         try {
-          const candidate = materializeLayoutEntry(entry, { draftComponents, measures });
+          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels });
           const component = validateReportComponent({ ...candidate, sira: index + 1 }, { bolum, koken: candidate.sahip, knownRefs, chunkSources, deriveRefs: true, generated: true });
           return Object.freeze({ ...component, konum: entry.konum });
         } catch (error) {

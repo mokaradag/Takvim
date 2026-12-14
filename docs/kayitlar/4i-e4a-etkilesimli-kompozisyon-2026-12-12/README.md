@@ -17,6 +17,37 @@
 **Durumlar ayrı tutulur.** Uygulandı: evet. Sınandı: aşağıdaki katmanlarda. Birleştirildi: hayır (PR açık).
 Dış nitelendirme: yapılmadı. Üretim kabulü: yapılmadı.
 
+## 14.12.2026 — Kararlılık doğrulaması
+
+Aşağıdaki sonuçlar `5b009b87` üzerine uygulanan düzeltmeye aittir. Diğer bölümlerdeki süreler, araç
+sürümleri ve canlı koşu 12 Aralık kaydıdır. Bu doğrulamada yeni canlı model çağrısı yapılmadı.
+
+- Dört hedef dosyada 265/265, mimari ve kabul sözleşmelerinde 83/83 sınama geçti. İlk tam koşuda
+  iki ACL sınaması `/tmp` üzerinde desteklenmeyen dosya sistemi işlemi nedeniyle kaldı. İkisi de
+  `05e4f2e` üzerinde yeniden üretildi. `TMPDIR`, `TMP` ve `TEMP` ext4 dizinine yönlendirilince
+  `npm test -- --test-concurrency=4 --test-reporter=spec` ile **8.749/8.749** geçti.
+  `npm run lint`, `npm run build` ve `git diff --check` başarılıydı.
+- Zorunlu bölüm geçici olarak boşken kayıt bekler. Notlar, karakter bütçesi ve kaynak sahipliği korunur.
+  İki başlığı bitişik bırakacak silme ve notun geri alınmasına kimlik kalmayan boşaltma önceden durdurulur.
+- Örtük düzen özgün bileşenleri kullanır. Açık boş dizi, özgün bileşenlerin gösterilmemesi gerektiğinde korunur.
+  Ters dönüşüm yeni kimlik alır. Kaldırılan özgün bileşen kendi bölümüne yeniden eklenirse özgün kimliğiyle döner.
+- Linux kapsayıcıda Node.js 24.24.0, üretim derlemesi, bellek içi veri ikizi, Playwright 1.62.1 ve harici
+  Chromium 158 ile `kompozisyon` 12/12, `bilesen` 13/13, `yapi` 19/19, `sunum` 16/16 ve
+  `davranislar` içindeki `rapor-studyosu` seçimi 8/8 geçti. Geniş açık tema ve 320 piksel koyu tema
+  görüntüleri incelendi. Yolculuk klavye ve işaretçi kullanıyor. 1366 pikselde çekmece Escape ile
+  kapatılınca odak ve bir sonraki eklemenin hedef bölümü doğrulandı. Son iki kompozisyon koşusunda
+  12 belgenin 10'u bayt düzeyinde aynıydı. İkisinde yalnızca `docProps/custom.xml` içindeki
+  `BilginTaslakSurumu` değişti. Belge gövdeleri ve grafikler 12 örnekte de aynı kaldı.
+- 50 görevli haftalık senaryoda bölümün tamamını silip geri alma adımı eklenerek amiral koşusu tekrarlandı.
+  İki koşunun DOCX çıktısı aynıydı. Kayıt ve yeniden açılışta ölçü kimlikleri, etiketler, değerler ve
+  düzenlenen yönetici notu sınandı. Word paketinde grafik etiketleri ve değerleri (15, 29), notun son metni,
+  sıralama ve listenin yalnız Öncelikler bölümünde bulunması doğrulandı. Kısmi kapsam uyarısı diğer 11
+  kompozisyon belgesinin kaynak notlarında görüldü. Tam kapsamlı haftalık belgede bu uyarı beklenmiyor.
+- Haftalık DOCX LibreOfficeDev 26.8 ile dokuz sayfa olarak çizildi. Sayfa görüntüleri ve metin çıktısında
+  beş şekil, üç tablo ve 50 görevlik ek incelendi. Ayrıca aynı sentetik varsayılan düzen örneği
+  `05e4f2e` ve düzeltilmiş kodla ayrı ayrı üretildi. İki DOCX'in SHA-256 özeti
+  `3ededf9c20258ce75673936263fcccfcf40f95649ebed541bd87f13440a31296` oldu.
+
 ## Uygulanan davranış (özet)
 
 İlke: **Bilgin anlar, sunucu doğrular, yönetici karar verir, belge üreticisi sunar.** Ayrıntı yol haritası §13.3'tedir.
@@ -99,7 +130,7 @@ sürümü 0.
 | mobil-320-koyu | 320×640 | Koyu / turuncu | Taşıma kart düğmeleriyle |
 | yakinlastirma-125 | 1536×864, ölçek 1,25 | Açık | — |
 | yakinlastirma-200 | 960×540, ölçek 2 | Koyu | — |
-| klavye-hareket-azaltma | 1366×768 | Açık / mavi | Yalnız klavye, hareket azaltma, özel yapı |
+| klavye-hareket-azaltma | 1366×768 | Açık / mavi | Klavye ve fare, hareket azaltma, özel yapı |
 | buyuk-yazi | 1440×900 | Açık | %125 yazı |
 | zorunlu-renkler | 1366×768 | Açık | `forced-colors: active` |
 
@@ -174,8 +205,8 @@ Uyumluluk koşudan önce denetlendi: kipler, seçenekler, depo dışı kayıt di
 | Yanıt | Köprü yanıt metni döndürmedi; boş metin Stüdyo'ya verilmedi |
 
 **Yorum (çıkarım).** Toplam çıktı istenen sınırı (61.660) aşıyor ve ikinci istek birincinin istemini önbellekten
-okuyor. Bu, ilk isteğin çıktı sınırına ulaşıp CLI'nın kendiliğinden bir devam turu açtığıyla tutarlıdır. Köprünün
-gizli devam koruması bunu yakaladı; sonuç kullanılmadı. Köprü istek başına bitiş nedenini kaydetmediği için bu kesin
+okuyor. Bu, ilk isteğin çıktı sınırına ulaşıp CLI'nın kendiliğinden bir devam turu açtığıyla tutarlıdır. CLI tamamlandığında köprü
+iki sağlayıcı isteğini saydı ve tamamlanmış sonucu Stüdyo’ya iletmedi. Köprü istek başına bitiş nedenini kaydetmediği için bu kesin
 değildir.
 
 **E3B/C ile karşılaştırma (N = 1).** E3B/C koşusu 1 istekte 158,9 sn, 33.020 önbellek yazma ve 40.280 çıktıyla

@@ -3368,3 +3368,41 @@ test('taslak yokken kapatılan bileşenler sonradan açılan taslağın tercihin
     assert.equal(opened.dirtyConfig, false);
   });
 });
+
+test('süren otomatik kayıt boş zorunlu bölümü göndermez, metin geri gelince kayıt devam eder', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const first = Promise.withResolvers();
+    const writes = [];
+    const studio = studioClient(t, 'zorunlu-bolum', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      if (init.method !== 'PATCH') return Response.json({ taslak });
+      writes.push(JSON.parse(init.body));
+      if (writes.length === 1) await first.promise;
+      return Response.json({ durum: { ...taslak, surum: taslak.surum + writes.length } });
+    });
+    await setImmediate();
+    const edit = studio.get('onDocChange').onDocChange;
+    const body = structuredClone(taslak.belge);
+    const section = body.bolumler[0];
+    assert.ok(taslak.bolumler[0].zorunlu);
+    section.bilesenler = [{ kimlik: section.kimlik + ':vurgu_kutusu.1', konum: 0, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'İzle' } }];
+    edit(body);
+    await wait(1300);
+    assert.equal(writes.length, 1);
+    const empty = structuredClone(body);
+    empty.bolumler[0].bloklar = [];
+    edit(empty);
+    first.resolve();
+    await setImmediate();
+    assert.equal(writes.length, 1);
+    const valid = structuredClone(body);
+    valid.bolumler[0].bloklar[0].parcalar[0].metin = 'Yeni anlatı';
+    edit(valid);
+    await wait(1300);
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[1].belge, valid);
+  });
+});
