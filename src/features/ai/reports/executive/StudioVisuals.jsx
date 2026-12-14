@@ -545,13 +545,14 @@ export function ClaimTextBlock({ as: Tag = 'p', runs, flags = [], className = ''
 }
 
 /** Zengin metin bloklarının salt okunur gösterimi (inceleme, karşılaştırma, salt okunur taslak). */
-export function RichBlocks({ blocks = [], className = '', flags = null }) {
+export function RichBlocks({ blocks = [], className = '', flags = null, atBoundary }) {
   const out = [];
   let index = 0;
   const flagged = flags?.length
     ? claimFlagsByBlock(blocks.map((block) => richTextBlockText(block).normalize('NFC')), flags)
     : null;
   while (index < blocks.length) {
+    if (atBoundary) out.push(atBoundary(index));
     const block = blocks[index];
     if (block.tur === 'madde' || block.tur === 'numara') {
       const items = [];
@@ -568,6 +569,7 @@ export function RichBlocks({ blocks = [], className = '', flags = null }) {
       runs={block.parcalar} flags={flagged?.get(index)} />);
     index += 1;
   }
+  if (atBoundary) out.push(atBoundary(index));
   return <div className={`ers-prose ${className}`}>{out}</div>;
 }
 

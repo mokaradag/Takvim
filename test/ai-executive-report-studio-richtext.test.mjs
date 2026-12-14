@@ -22,13 +22,16 @@ import {
 } from '../src/domain/ai/report/reportRichText.js';
 import {
   blocksFromDoc,
+  COMPONENT_DRAG_TYPE, COMPONENT_SLOTS_TO_END,
+  componentSlotPlacements, cursorPlacement, livePlacement, setComponentSlots,
+  editorBoundaries,
   createSectionEditor,
   docFromBlocks,
   editorCommands,
   findMatchInParagraph,
   findMatches,
   findTextMatches,
-  historyDepth,
+  historyDepth, pendingNoteCount,
   reportSchema,
   replaceAll,
   replaceEditorBlocks,
@@ -843,4 +846,395 @@ test('İddia alıntısı yalnız birebir ve tek konumda bulunur; sayısal, birim
     assert.equal(claimPhraseRange(metin, alinti), null, `${alinti} → ${metin}`);
   }
   assert.deepEqual(findTextMatches('Tutar 2,50 TL olarak kaydedildi.', '2,5 TL'), []);
+});
+
+
+test('numaralı listeleri ayıran paragraf sınırları tek kanonik geçişte hesaplanır', () => {
+  const item = (metin) => ({ tur: 'numara', parcalar: [{ metin }] });
+  const doc = docFromBlocks([item('A'), { tur: 'paragraf', parcalar: [] }, item('B')]);
+  assert.deepEqual(editorBoundaries(doc).map(({ count }) => count), [0, 1, 2, 3]);
+  assert.equal(editorBoundaries(doc), editorBoundaries(doc));
+});
+
+test('silme ve bölüm önerisi geri alındığında ayrı bileşen konumları da geri gelir', async () => {
+  const paragraph = (metin) => ({ tur: 'paragraf', parcalar: [{ metin }] });
+  const slots = { initial: () => [{ kimlik: 'a', konum: 1 }, { kimlik: 'b', konum: 2 }], host: () => document.createElement('div') };
+  for (const whole of [false, true]) await withSectionEditor(['A', 'B', 'C'].map(paragraph), (editor) => {
+    const positions = () => componentSlotPlacements(editor).map((item) => item.konum);
+    const tr = editor.state.tr;
+    if (whole) tr.replaceWith(0, tr.doc.content.size, docFromBlocks(['D', 'E'].map(paragraph)).content).setMeta(COMPONENT_SLOTS_TO_END, true);
+    else tr.delete(2, 7);
+    editor.dispatch(tr);
+    assert.deepEqual(positions(), whole ? [2, 2] : [1, 1]);
+    assert.ok(editorCommands.undo(editor.state, editor.dispatch));
+    assert.deepEqual(positions(), [1, 2]);
+    assert.ok(editorCommands.redo(editor.state, editor.dispatch));
+    assert.deepEqual(positions(), whole ? [2, 2] : [1, 1]);
+    setComponentSlots(editor, [{ kimlik: 'a', konum: 0 }, { kimlik: 'b', konum: whole ? 2 : 1 }]);
+    assert.ok(editorCommands.undo(editor.state, editor.dispatch));
+    assert.deepEqual(positions(), [0, 2]);
+  }, { componentSlots: slots });
+});
+
+test('biçim temizleme, dönüşüm ve geri alma aynı anlatı sınırlarını korur', async () => {
+  const blocks = ['A', 'B', 'C'].map((metin, i) => ({ tur: i ? 'paragraf' : 'alt_baslik', parcalar: [{ metin }] }));
+  const initial = () => [{ kimlik: 'a', konum: 1 }, { kimlik: 'b', konum: 2 }];
+  await withSectionEditor(blocks, (view) => {
+    const positions = () => componentSlotPlacements(view).map(({ konum }) => konum);
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+    clearFormattingCommand(view.state, view.dispatch);
+    assert.deepEqual(positions(), [1, 2]);
+    view.dispatch(view.state.tr.delete(2, 7));
+    assert.deepEqual(positions(), [1, 1]);
+    setComponentSlots(view, [{ kimlik: 'c', konum: 1 }, initial()[0]], { from: 'b', to: 'c' });
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [{ kimlik: 'a', konum: 1 }, { kimlik: 'c', konum: 2 }]);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [{ kimlik: 'c', konum: 1 }, { kimlik: 'a', konum: 1 }]);
+  }, { componentSlots: { initial, host: () => document.createElement('div') } });
+});
+
+test('liste birleşmesini geri alma ve yineleme iki bağımsız sınırı korur', async () => {
+  const blocks = ['A', '', 'B'].map((metin) => ({ tur: metin ? 'numara' : 'paragraf', parcalar: metin ? [{ metin }] : [] }));
+  const initial = () => [{ kimlik: 'a', konum: 1 }, { kimlik: 'b', konum: 2 }];
+  await withSectionEditor(blocks, (view) => {
+    const positions = () => componentSlotPlacements(view).map(({ konum }) => konum);
+    const start = view.state.doc.firstChild.nodeSize;
+    view.dispatch(view.state.tr.delete(start, start + 2));
+    assert.deepEqual(positions(), [2, 2]);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(positions(), [1, 2]);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.deepEqual(positions(), [2, 2]);
+  }, { componentSlots: { initial, host: () => document.createElement('div') } });
+});
+
+test('değiştirme, tümünü değiştirme ve tam yapıştırma ön denetimleri eşlenmiş başlığı görür', async () => {
+  const blocks = ['A', 'B', 'C'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] }));
+  const initial = () => [{ kimlik: 'riskler:alt_baslik.1', konum: 2 }];
+  const check = (doc, positions) => positions[0].konum < blocksFromDoc(doc).length;
+  await withSectionEditor(blocks, (view) => {
+    assert.ok(replaceMatch(view, findMatches(view.state.doc, 'B')[0], '', check));
+    const headingAt = (konum) => assert.deepEqual(componentSlotPlacements(view), [{ kimlik: 'riskler:alt_baslik.1', konum }]);
+    headingAt(1);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.equal(replaceAll(view, 'B', '', check), 1);
+    headingAt(1);
+    editorCommands.undo(view.state, view.dispatch);
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+    view.pasteHTML('<p>Yapıştırılan metin</p>', new window.Event('paste'));
+    assert.equal(view.state.doc.textContent, 'Yapıştırılan metin');
+    headingAt(0);
+  }, { canPaste: check, componentSlots: { initial, host: () => document.createElement('div') } });
+});
+
+const narrativeBlocks = (...texts) => texts.map((metin) => ({ tur: 'paragraf', parcalar: metin ? [{ metin }] : [] }));
+const slot = (konum, kimlik = 'a') => ({ kimlik, konum });
+const withSlots = (...entries) => ({ componentSlots: {
+  initial: () => entries, host: (id) => Object.assign(document.createElement('div'), { id })
+} });
+
+test('aynı konuma dönen elle taşıma ve silip geri ekleme eski geçmiş anahtarını kullanmaz', async () => {
+  for (const action of ['taşı', 'geri ekle', 'koru']) await withSectionEditor(narrativeBlocks('A', 'B', 'C'), (view) => {
+    view.dispatch(view.state.tr.delete(3, 6));
+    assert.deepEqual(componentSlotPlacements(view), [slot(1)]);
+    if (action !== 'koru') {
+      setComponentSlots(view, action === 'taşı' ? [slot(2)] : []);
+      setComponentSlots(view, [slot(1)]);
+    }
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(action === 'koru' ? 2 : 1)]);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(1)]);
+  }, withSlots(slot(2)));
+});
+
+test('boş paragrafın canlı sınırı ilk eklemede ve ortak yuvada belge sırasını korur', async () => {
+  await withSectionEditor(narrativeBlocks('A', '', 'B'), (view) => {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 4)));
+    const { konum, cursor } = cursorPlacement(view);
+    setComponentSlots(view, [slot(konum)], { insert: 'a', cursor });
+    view.dispatch(view.state.tr.insertText('X'));
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+    setComponentSlots(view, [slot(1, 'b'), slot(2)]);
+    view.dispatch(view.state.tr.delete(4, 5));
+    setComponentSlots(view, [slot(1), slot(1, 'b')], { moved: 'a' });
+    assert.deepEqual([...view.dom.querySelectorAll('div')].map((node) => node.id), ['a', 'b']);
+  }, withSlots());
+});
+
+test('liste ayırıcısı silinip doldurulduğunda canlı çapa ve kanonik konum korunur', async () => {
+  for (const tur of ['madde', 'numara']) for (const separator of ['paragraf', 'alt_baslik']) {
+    const blocks = narrativeBlocks('A', 'X', 'B', 'C');
+    blocks[0].tur = blocks[2].tur = tur;
+    blocks[1].tur = separator;
+    await withSectionEditor(blocks, (view) => {
+      const start = view.state.doc.firstChild.nodeSize + 1;
+      view.dispatch(view.state.tr.delete(start, start + 1));
+      const kept = tur === 'numara' && separator === 'paragraf';
+      assert.deepEqual(componentSlotPlacements(view), [slot(kept ? 1 : 2), slot(kept ? 3 : 2, 'b')]);
+      view.dispatch(view.state.tr.insertText('Y', start));
+      assert.deepEqual(componentSlotPlacements(view), [slot(1), slot(3, 'b')]);
+      view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+      clearFormattingCommand(view.state, view.dispatch);
+      assert.deepEqual(componentSlotPlacements(view), [slot(1), slot(3, 'b')]);
+    }, withSlots(slot(1), slot(3, 'b')));
+  }
+});
+
+test('numaralı listeyi kaldırmak ayırıcıdan sonraki metni geçmez, bölüm yenileme kanonik sonu kullanır', async () => {
+  const blocks = narrativeBlocks('A', '', 'B', 'C');
+  blocks[0].tur = blocks[2].tur = 'numara';
+  for (const all of [true, false]) await withSectionEditor(blocks, (view) => {
+    const doc = view.state.doc;
+    view.dispatch(view.state.tr.setSelection(all ? new AllSelection(doc) : TextSelection.create(doc, 3)));
+    clearFormattingCommand(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(3)]);
+    const next = narrativeBlocks('X', 'Y', 'Z', '');
+    next[0].tur = next[1].tur = 'madde';
+    view.dispatch(view.state.tr.replaceWith(0, doc.content.size, docFromBlocks(next).content).setMeta(COMPONENT_SLOTS_TO_END, true));
+    assert.deepEqual(componentSlotPlacements(view), [slot(3)]);
+    const id = 'riskler:alt_baslik.1';
+    setComponentSlots(view, [slot(0, id)]);
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, docFromBlocks(next).content).setMeta(COMPONENT_SLOTS_TO_END, true));
+    assert.deepEqual(componentSlotPlacements(view), [slot(2, id)]);
+  }, withSlots(slot(3)));
+});
+
+test('bitişik liste dönüşümleri birbirinin geçmiş adımını yutmaz, normal yazı birlikte geri alınır', async () => {
+  await withSectionEditor(narrativeBlocks('Bir', 'İki', 'Üç'), (view) => {
+    toggleListCommand('numara')(view.state, view.dispatch);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10, 17)));
+    toggleListCommand('madde')(view.state, view.dispatch);
+    assert.equal(view.state.doc.childCount, 2);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.equal(view.state.doc.childCount, 3);
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+    view.dispatch(view.state.tr.insertText('x', 1));
+    view.dispatch(view.state.tr.insertText('y', 2));
+    editorCommands.undo(view.state, view.dispatch);
+    assert.equal(view.state.doc.textContent, 'BirİkiÜç');
+  }, withSlots(slot(2)));
+});
+
+test('birleşen listede imleç ve korunan başlık yeni bileşeni liste içine zorlamaz', async () => {
+  const blocks = narrativeBlocks('A', 'X', 'B');
+  blocks[0].tur = blocks[2].tur = 'madde';
+  const heading = slot(1, 'riskler:alt_baslik.1');
+  await withSectionEditor(blocks, (view) => {
+    const at = view.state.doc.firstChild.nodeSize + 1;
+    view.dispatch(view.state.tr.delete(at, at + 1));
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+    assert.equal(cursorPlacement(view).konum, 2);
+    const layout = [{ ...heading, konum: 0 }, slot(0)];
+    setComponentSlots(view, layout, { insert: 'a' });
+    assert.deepEqual(componentSlotPlacements(view), layout);
+  }, withSlots(heading));
+});
+
+test('geçici yazı silindiğinde imleçte boş paragrafın doğru tarafı korunur', async () => {
+  await withSectionEditor(narrativeBlocks('A', '', 'B'), (view) => {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 4)));
+    const { cursor } = cursorPlacement(view);
+    view.dispatch(view.state.tr.insertText('X'));
+    view.dispatch(view.state.tr.delete(4, 5));
+    setComponentSlots(view, [slot(1)], { insert: 'a', cursor });
+    view.dispatch(view.state.tr.insertText('Y', 4));
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+  }, withSlots());
+});
+
+test('paragraflar tek tek listeye çevrilince başlık birleşen listenin önünde kalır', async () => {
+  const id = 'riskler:alt_baslik.1';
+  await withSectionEditor(narrativeBlocks('A', 'B'), (view) => {
+    for (const pos of [1, 8]) {
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
+      toggleListCommand('madde')(view.state, view.dispatch);
+    }
+    assert.deepEqual(componentSlotPlacements(view), [slot(0, id)]);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(1, id)]);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(0, id)]);
+  }, withSlots(slot(1, id)));
+});
+
+test('ilk yazıyı geri almak notu ters adıma bağlar, boşaltmadan hemen sonraki yazım ayrı kalır', async () => {
+  let entries = [];
+  const options = withSlots();
+  options.componentSlots.explicit = () => entries;
+  await withSectionEditor(narrativeBlocks(''), (view) => {
+    view.dispatch(view.state.tr.insertText('X', 1));
+    entries = [{ ...slot(1, 'riskler:vurgu_kutusu.1'), kaynak: { tur: 'yonetici', metin: 'Karar' } }];
+    setComponentSlots(view, entries);
+    const note = entries[0];
+    const clear = () => { entries = []; setComponentSlots(view, entries); };
+    editorCommands.undo(view.state, view.dispatch);
+    assert.equal(view.state.doc.textContent, '');
+    clear();
+    assert.equal(pendingNoteCount(view), 1);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.equal(pendingNoteCount(view), 0);
+    assert.deepEqual(componentSlotPlacements(view), [note]);
+    entries = [note];
+    view.dispatch(view.state.tr.delete(1, 2));
+    clear();
+    view.dispatch(view.state.tr.insertText('Y', 1));
+    editorCommands.undo(view.state, view.dispatch);
+    assert.equal(view.state.doc.textContent, '');
+    assert.deepEqual(componentSlotPlacements(view), []);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.equal(view.state.doc.textContent, 'X');
+    assert.equal(pendingNoteCount(view), 0);
+    assert.deepEqual(componentSlotPlacements(view), [note]);
+  }, options);
+});
+
+test('geri gelen yönetici notu yeni rapor kimliğiyle önceki metin geçmişini izler', async () => {
+  const old = 'riskler:vurgu_kutusu.1';
+  const fresh = 'riskler:vurgu_kutusu.2';
+  const options = withSlots(slot(2, old));
+  let entries = [{ ...slot(2, old), kaynak: { tur: 'yonetici', metin: 'Karar' } }];
+  options.componentSlots.explicit = () => entries;
+  await withSectionEditor(narrativeBlocks('A', 'B', 'C'), (view) => {
+    view.dispatch(view.state.tr.delete(3, 6));
+    entries = [{ ...entries[0], konum: 1 }];
+    view.dispatch(view.state.tr.delete(0, view.state.doc.content.size));
+    entries = [];
+    setComponentSlots(view, []);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.equal(componentSlotPlacements(view)[0].kaynak.metin, 'Karar');
+    setComponentSlots(view, [slot(1, fresh)], { renamed: new Map([[fresh, old]]) });
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(2, fresh)]);
+  }, options);
+});
+
+test('bölüm önerisi birleşen listede görünür sırayı korur, başlık ve not sona birlikte geçer', async () => {
+  const heading = 'riskler:alt_baslik.1';
+  const blocks = narrativeBlocks('A', 'X', 'B');
+  blocks[0].tur = blocks[2].tur = 'madde';
+  await withSectionEditor(blocks, (view) => {
+    const start = view.state.doc.firstChild.nodeSize + 1;
+    view.dispatch(view.state.tr.delete(start, start + 1));
+    assert.deepEqual(componentSlotPlacements(view), [slot(0, heading), slot(2)]);
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, docFromBlocks(narrativeBlocks('Yeni')).content).setMeta(COMPONENT_SLOTS_TO_END, true));
+    assert.deepEqual(componentSlotPlacements(view), [slot(1, heading), slot(1)]);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(0, heading), slot(2)]);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), [slot(1, heading), slot(1)]);
+  }, withSlots(slot(1), slot(2, heading)));
+});
+
+test('boş paragrafın iki yanındaki notlar yazım sonrasında imleç sırasını izler', async () => {
+  const { insertLayoutEntry } = await import('../src/domain/ai/report/reportCompositionEditing.js');
+  await withSectionEditor(narrativeBlocks('A', '', 'B'), (view) => {
+    const at = (pos) => {
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
+      return livePlacement(view, cursorPlacement(view).cursor);
+    };
+    setComponentSlots(view, [slot(1)], { insert: 'a', cursor: at(4) });
+    const cursor = at(2);
+    const layout = insertLayoutEntry([slot(1)], slot(1, 'b'), blocksFromDoc(view.state.doc), 1, cursor);
+    assert.deepEqual(layout, [slot(1, 'b'), slot(1)]);
+    setComponentSlots(view, layout, { insert: 'b', cursor });
+    view.dispatch(view.state.tr.insertText('X', 4));
+    assert.deepEqual(componentSlotPlacements(view), [slot(1, 'b'), slot(2)]);
+    assert.equal(livePlacement(view, cursor), null);
+  }, withSlots());
+});
+
+test('tam ve kısmi liste biçimi seçilmeyen metni ve aradaki bileşenin sırasını korur', async () => {
+  for (const partial of [false, true]) {
+    const blocks = narrativeBlocks('A', 'B', 'C', 'D');
+    if (partial) blocks[0].tur = blocks[1].tur = 'madde';
+    const before = partial ? 2 : 1;
+    await withSectionEditor(blocks, (view) => {
+      const positions = () => componentSlotPlacements(view).map((item) => item.konum);
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, partial ? 8 : 1, partial ? 14 : 5)));
+      toggleListCommand('numara')(view.state, view.dispatch);
+      assert.equal(view.state.doc.textContent, 'ABCD');
+      assert.deepEqual(positions(), [0, before + 1]);
+      editorCommands.undo(view.state, view.dispatch);
+      assert.deepEqual(positions(), [0, before]);
+      editorCommands.redo(view.state, view.dispatch);
+      assert.deepEqual(positions(), [0, before + 1]);
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, partial ? 10 : 3)));
+      toggleListCommand('numara')(view.state, view.dispatch);
+      assert.deepEqual(positions(), [0, before + 1]);
+    }, withSlots(slot(0, 'ilk'), slot(before, 'tablo')));
+  }
+});
+
+test('boş paragrafı aşan kart diğer komşuların canlı sınırını değiştirmez', async () => {
+  for (const moved of ['a', 'b']) await withSectionEditor(narrativeBlocks('A', 'X', 'B'), (view) => {
+    view.dispatch(view.state.tr.delete(4, 5));
+    setComponentSlots(view, [slot(1, 'ilk'), slot(1, 'b'), slot(1, 'a'), slot(1, 'son')], { moved });
+    view.dispatch(view.state.tr.insertText('Y', 4));
+    const at = moved === 'a' ? 2 : 1;
+    assert.deepEqual(componentSlotPlacements(view), [slot(1, 'ilk'), slot(at, 'b'), slot(at, 'a'), slot(2, 'son')]);
+  }, withSlots(slot(1, 'ilk'), slot(1, 'a'), slot(2, 'b'), slot(2, 'son')));
+});
+
+test('reddedilen değiştirme ve yapıştırma aday metni ve başlığı denetler, düzeni korur', async () => {
+  const heading = slot(2, 'riskler:alt_baslik.1');
+  const seen = [];
+  const reject = (doc, placements) => { seen.push([doc.textContent, placements[0].konum]); return false; };
+  await withSectionEditor(narrativeBlocks('A', 'B', 'C'), (view) => {
+    const initial = view.state.doc;
+    const unchanged = () => {
+      assert.equal(view.state.doc, initial);
+      assert.deepEqual(componentSlotPlacements(view), [heading]);
+    };
+    assert.equal(replaceMatch(view, findMatches(initial, 'B')[0], '', reject), false);
+    unchanged();
+    assert.equal(replaceAll(view, 'B', '', reject), -1);
+    unchanged();
+    view.dispatch(view.state.tr.setSelection(new AllSelection(initial)));
+    view.pasteHTML('<p>Yeni</p>', new window.Event('paste'));
+    unchanged();
+    assert.deepEqual(seen, [['AC', 1], ['AC', 1], ['Yeni', 0]]);
+  }, { ...withSlots(heading), canPaste: reject });
+});
+
+test('bırakma çizgisi başlık için tablonun önünü, not için boş satırın altını gösterir', async () => {
+  for (const heading of [true, false]) {
+    const id = heading ? 'riskler:alt_baslik.1' : 'riskler:vurgu_kutusu.1';
+    const entries = heading ? [slot(0, id), slot(1, 'tablo')] : [slot(0, id)];
+    const options = withSlots(...entries);
+    let dropped;
+    options.componentSlots.onDrop = (kimlik, konum, cursor) => { dropped = { kimlik, konum, cursor }; };
+    await withSectionEditor(heading ? narrativeBlocks('A') : narrativeBlocks('A', '', 'B'), (view, win) => {
+      const workspace = view.dom.parentElement;
+      workspace.className = 'ers-workspace';
+      const card = document.getElementById(id);
+      card.className = 'ers-lc is-dragging';
+      card.dataset.ersYer = id;
+      const start = heading ? 0 : 3;
+      view.posAtCoords = () => ({ inside: start, pos: start + 1 });
+      const paragraph = view.nodeDOM(start);
+      paragraph.getBoundingClientRect = () => ({ top: 0, height: 20 });
+      const fire = (type) => paragraph.dispatchEvent(Object.assign(new win.MouseEvent(type, { clientY: 16, bubbles: true, cancelable: true }),
+        { dataTransfer: { types: [COMPONENT_DRAG_TYPE], getData: () => id } }));
+      globalThis.Element = win.Element;
+      try {
+        fire('dragover');
+        const line = view.dom.querySelector('.ers-slot-drop');
+        assert.equal(line.previousElementSibling, paragraph);
+        if (heading) assert.equal(line.nextElementSibling.id, 'tablo');
+        fire('drop');
+      } finally { delete globalThis.Element; }
+      assert.equal(dropped.kimlik, id);
+      assert.equal(dropped.konum, 1);
+      assert.equal(dropped.cursor.pos, heading ? 3 : 5);
+      setComponentSlots(view, [slot(1, id), ...entries.slice(1)], { moved: id, cursor: dropped.cursor });
+      if (!heading) view.dispatch(view.state.tr.insertText('Y', 4));
+      assert.deepEqual(componentSlotPlacements(view), [slot(heading ? 1 : 2, id), ...entries.slice(1)]);
+    }, options);
+  }
 });

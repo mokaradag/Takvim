@@ -5,10 +5,12 @@ import { useReducedMotion } from '../../../../hooks/useReducedMotion';
 import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
 import { REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementSectionFits } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
-import { RICH_TEXT_LIMITS, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { hasRichTextBody, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { reportCompositionCaptions } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { captionNumberFor, ReportComponents, sectionFreeComponents, studioPartialRefs } from './StudioComponents.jsx';
+import { ComponentPanel, InsertMenu, LayoutPortals, insertionKey, useCompositionEditing } from './StudioComposition.jsx';
+import { clearComponentDrop, COMPONENT_SLOTS_TO_END, componentSlotPlacements, cursorPlacement, setComponentSlots } from './richTextEditor.js';
+import { defaultLayoutEntries, layoutAfterNarrativeReplace, normalizeLayoutPosition, ReportLayoutError } from '../../../../domain/ai/report/reportCompositionEditing.js';
 import { refineStudioDraft } from './studioClient.js';
 import { findStudioScrollContainer, formatApprovalTime, limitStudioText, PROTECTED_BLOCK_AFTER, revealStudioElement, sectionNumber, studioErrorTitle, studioPendingSections } from './studioModel.js';
 import {
@@ -83,7 +85,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   scroller.scrollBy({ top: offset / scale, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
-export default function StudioWorkspace({ visible = true, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, announce, onEditorChromeChange, onKeepIssue = null }) {
+export default function StudioWorkspace({ visible = true, dismissForm, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, announce, onEditorChromeChange, onKeepIssue = null }) {
   const views = useRef(new Map());
   const [viewRevision, setViewRevision] = useState(0);
   const updateSearchViews = useCallback(() => setViewRevision((revision) => revision + 1), []);
@@ -190,14 +192,16 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   const pendingSections = useMemo(() => studioPendingSections(doc, draft.belge), [doc, draft.belge]);
   const isReviewed = (section) => sectionMeta.get(section.kimlik)?.incelendi
     && draft.belge?.bolumler.some(({ kimlik }) => kimlik === section.kimlik) && !pendingSections.has(section.kimlik);
-  const isEdited = (id) => sectionMeta.get(id)?.duzenlendi || pendingSections.has(id);
+  const arranged = new Set(doc.bolumler.filter((section, index) => section.bilesenler
+    || (draft.ozgun && draft.ozgun.bolumler[index]?.kimlik !== section.kimlik)).map(({ kimlik }) => kimlik));
+  const isEdited = (id) => sectionMeta.get(id)?.duzenlendi || pendingSections.has(id) || arranged.has(id);
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
   // Doğrulanamayan iddia kayıtları: bölüme bağlı olanlar bölümün üstünde, bağlanamayanlar belge başında listelenir.
   const issues = draft.sorunluIddialar ?? NO_ISSUES;
   const paperRef = useRef(null);
   const issueCardRef = useRef(null);
   // 4I-E3B/C: tablo ve şekil numaraları Word belgesiyle aynı kompozisyon sırasından türetilir.
-  const captions = useMemo(() => reportCompositionCaptions(draft.kompozisyon), [draft.kompozisyon]);
+
   const partialRefs = useMemo(() => studioPartialRefs(draft.kanitlar), [draft.kanitlar]);
   const issuesBySection = useMemo(() => {
     const grouped = new Map();
@@ -225,12 +229,150 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   }, []);
   useEffect(() => () => { if (toolbarFrame.current) cancelAnimationFrame(toolbarFrame.current); }, []);
 
+  const emitDocument = useCallback((next) => {
+    docRef.current = next;
+    setEditorNotice('');
+    onDocChange(next);
+  }, [onDocChange]);
+
   const emitSection = useCallback((sectionId, patch) => {
     const current = docRef.current;
     const next = { ...current, bolumler: current.bolumler.map((section) => (section.kimlik === sectionId ? { ...section, ...patch } : section)) };
-    docRef.current = next;
-    onDocChange(next);
-  }, [onDocChange]);
+    emitDocument(next);
+  }, [emitDocument]);
+
+  // 4I-E4A: özel yapıda açılış ile kapanış arasındaki bölümler anahattan yeniden sıralanır (düğmeler ve Alt+↑/↓ aynı
+  // işlemi çağırır). Sunucu sırayı kayıtta yeniden doğrular; Word aynı sırayla yazılır.
+  const movableSections = useMemo(() => {
+    const ids = doc.bolumler.map(({ kimlik }) => kimlik).filter((id) => draft.tasinabilirBolumler?.includes(id));
+    return new Set(ids.length > 1 ? ids : []);
+  }, [doc.bolumler, draft.tasinabilirBolumler]);
+  const sectionMoveTarget = useCallback((sectionId, delta) => {
+    const ids = docRef.current.bolumler.map((section) => section.kimlik);
+    const index = ids.indexOf(sectionId);
+    return !readOnly && index >= 0 && movableSections.has(sectionId) && movableSections.has(ids[index + delta]) ? index + delta : -1;
+  }, [movableSections, readOnly]);
+  const moveSection = useCallback((sectionId, delta) => {
+    const target = sectionMoveTarget(sectionId, delta);
+    if (target < 0) return false;
+    const current = docRef.current;
+    const index = current.bolumler.findIndex((section) => section.kimlik === sectionId);
+    const bolumler = [...current.bolumler];
+    [bolumler[index], bolumler[target]] = [bolumler[target], bolumler[index]];
+    const next = { ...current, bolumler };
+    setFind((state) => ({ ...state, index: -1 }));
+    emitDocument(next);
+    const number = numbersFor(bolumler, sectionMeta).get(sectionId);
+    announce(`${sectionMeta.get(sectionId)?.baslik ?? 'Bölüm'} ${delta < 0 ? 'yukarı' : 'aşağı'} taşındı. ${number ? `Rapor numarası ${number}.` : 'Boş bölüm rapora dahil değil.'}`);
+    return true;
+  }, [announce, emitDocument, sectionMeta, sectionMoveTarget]);
+  const outlineFocus = useRef(null);
+  useLayoutEffect(() => {
+    if (!outlineFocus.current) return;
+    const { id, part } = outlineFocus.current;
+    outlineFocus.current = null;
+    const item = outlineRef.current?.querySelector(`[data-ers-bolum="${id}"]`);
+    const target = part === 'item' ? item?.querySelector('.ers-outline-item') : item?.querySelector(`[data-ers-tasi="${part}"]:not(:disabled)`) ?? item?.querySelector('.ers-outline-item');
+    target?.focus({ preventScroll: true });
+  }, [doc]);
+
+  // 4I-E4A: bileşen düzeni; tablo ve şekil numaraları düzen önizlemesinden (Word ile aynı kural) gelir.
+  const [adding, setAdding] = useState(null);
+  const canDismissForm = useCallback(() => {
+    if (!adding) return true;
+    const panel = panelRef.current;
+    const dirty = panel?.querySelector('.ers-cp textarea, .ers-cp-picker input[type="text"]')?.value
+      || panel?.querySelector('.ers-cp-measures input:checked');
+    return !dirty || window.confirm('Eklenmemiş içerik silinecek. Vazgeçmek istiyor musunuz?');
+  }, [adding]);
+  useLayoutEffect(() => {
+    if (!dismissForm) return;
+    dismissForm.current = canDismissForm;
+    return () => { dismissForm.current = null; };
+  }, [dismissForm, canDismissForm]);
+  const openComponentPanel = useCallback(() => {
+    if (!canDismissForm()) return false;
+    setFocusMode(false);
+    setPanelTab('bilesen');
+    setAdding(null);
+    setPanelOpen(true);
+    if (!narrow) requestAnimationFrame(() => selectedTabRef.current?.focus());
+  }, [narrow, canDismissForm]);
+  const editing = useCompositionEditing({
+    getView: (id) => views.current.get(id), draft, doc, docRef, emitDocument, readOnly, announce, onNotice: setEditorNotice, onEdit: openComponentPanel,
+    onMove: (id) => selectSection(id, 'bilesen'),
+    onRemove: () => { if (panelRef.current?.contains(document.activeElement)) selectedTabRef.current?.focus(); },
+    onPlacement: (id, layout, change) => {
+      const view = views.current.get(id);
+      if (view) setComponentSlots(view, layout, change);
+    },
+    onDragEnd: () => views.current.forEach(clearComponentDrop)
+  });
+  const captions = editing.captions;
+  const panelNotice = !focusMode && (!narrow || panelOpen) && panelTab === 'bilesen';
+  const panelTabs = editing.enabled ? [['kanit', 'Kanıt'], ['bilesen', 'Bileşen'], ['gecmis', 'Geçmiş']] : [['kanit', 'Kanıt'], ['gecmis', 'Geçmiş']];
+  const [inserting, setInserting] = useState(null);
+  const insertTriggerRef = useRef(null);
+  const operation = useRef(0);
+  useLayoutEffect(() => {
+    setAdding(null);
+    setInserting(null);
+  }, [documentEpoch]);
+  const closeInsert = (restore) => {
+    setInserting(null);
+    if (restore) insertTriggerRef.current?.focus();
+  };
+  const finishInsert = () => {
+    setAdding(null);
+    (modalPanel ? selectedTabRef : insertTriggerRef).current?.focus();
+  };
+  const openInsert = () => {
+    const sectionId = active ?? doc.bolumler[0]?.kimlik;
+    const section = doc.bolumler.find((item) => item.kimlik === sectionId);
+    if (!section) return;
+    const view = views.current.get(sectionId);
+    setInserting({ sectionId, narrative: insertionKey(section), ...(view && activeTarget === 'anlati' ? cursorPlacement(view) : { konum: section.bloklar.length }) });
+  };
+  const pickInsert = (choice) => {
+    const target = inserting;
+    const reselect = !choice.kaynak && adding?.tur === choice.tur && editing.insertionTarget(adding).stale;
+    if (!target || (!reselect && !canDismissForm())) return;
+    setInserting(null);
+    if (choice.kaynak) {
+      if (editing.insert(target.sectionId, choice, target.konum, target.narrative, target.cursor)) finishInsert();
+      else insertTriggerRef.current?.focus();
+      return;
+    }
+    if (narrow) insertTriggerRef.current?.focus();
+    setAdding({ ...target, drawer: narrow, tur: choice.tur, operation: reselect ? adding.operation : ++operation.current });
+    if (reselect) {
+      setEditorNotice('');
+      if (!narrow) requestAnimationFrame(() => panelRef.current?.querySelector('.ers-cp textarea, .ers-cp-picker input:not(:disabled)')?.focus());
+    }
+    setFocusMode(false);
+    setPanelTab('bilesen');
+    setPanelOpen(true);
+  };
+  const layoutPatch = (sectionId, blocks, placements, renamed) => {
+    const current = docRef.current.bolumler.find((item) => item.kimlik === sectionId);
+    const originals = editing.originals.get(sectionId);
+    if (!blocks.length && !editing.required.has(sectionId)) {
+      return { bilesenler: originals?.length && current.bilesenler ? [] : undefined };
+    }
+    if (!current.bloklar.length && placements.some((item) => item.kaynak)) {
+      const restored = editing.restoreEntries(sectionId, placements, renamed, blocks);
+      return { bilesenler: restored.length || originals?.length ? restored : undefined };
+    }
+    if (!current.bilesenler) {
+      if (current.bloklar.length || !originals?.length) return {};
+      const entries = editing.availableEntries(sectionId, defaultLayoutEntries(originals, blocks.length), blocks);
+      return entries.length === originals.length ? {} : { bilesenler: entries };
+    }
+    const mapped = new Map(placements.map((item, i) => [item.kimlik, { konum: item.konum, order: i }]));
+    return { bilesenler: current.bilesenler.map((entry) => ({
+      ...entry, konum: normalizeLayoutPosition(blocks, mapped.get(entry.kimlik)?.konum ?? entry.konum)
+    })).sort((a, b) => a.konum - b.konum || (mapped.get(a.kimlik)?.order ?? 0) - (mapped.get(b.kimlik)?.order ?? 0)) };
+  };
 
   const selectSection = (sectionId, target = 'anlati') => {
     activeRef.current = sectionId;
@@ -301,7 +443,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     const onKey = (event) => {
       if (!visible || modalPanel || refine) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase('tr-TR') === 'f' && event.target.closest?.('.ers-workspace')) {
-        if (event.target.closest('[data-ers-bilesen]')) return;
+        if (event.target.closest('[data-ers-bilesen], [data-ers-yer]')) return;
         event.preventDefault();
         openFind();
       }
@@ -338,19 +480,49 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
   };
   const validSectionChange = (sectionId, patch, allowEmptyRequired = false) => {
     const current = docRef.current;
-    const candidate = { ...current, bolumler: current.bolumler.map((section) => section.kimlik === sectionId
-      ? { ...section, ...patch } : section) };
+    const bolumler = current.bolumler.map((section) => section.kimlik === sectionId ? { ...section, ...patch } : section);
     try {
-      const canonical = validateRichTextDocument(candidate, { sectionIds: candidate.bolumler.map((section) => section.kimlik) });
+      const canonical = editing.validateLocal({ ...current, bolumler });
       const updated = canonical.bolumler.find((section) => section.kimlik === sectionId);
-      return allowEmptyRequired || !sectionMeta.get(sectionId)?.zorunlu || Boolean(updated?.bloklar.some((block) => block.tur !== 'alt_baslik'));
+      return allowEmptyRequired || !sectionMeta.get(sectionId)?.zorunlu || hasRichTextBody(updated);
     } catch (error) {
       if (error instanceof RichTextError) return false;
       throw error;
     }
   };
-  const validCandidate = (sectionId, editorDoc, allowEmptyRequired) =>
-    validSectionChange(sectionId, { bloklar: blocksFromDoc(editorDoc) }, allowEmptyRequired);
+  const validCandidate = (sectionId, editorDoc, allowEmptyRequired, placements = []) => {
+    const blocks = blocksFromDoc(editorDoc);
+    try {
+      const layout = layoutPatch(sectionId, blocks, placements);
+      return validSectionChange(sectionId, { bloklar: blocks, ...layout }, allowEmptyRequired);
+    } catch (error) {
+      if (error instanceof ReportLayoutError) return false;
+      throw error;
+    }
+  };
+  const clearProblem = (section) => {
+    try {
+      editing.restoreEntries(section.kimlik, section.bilesenler ?? []);
+      return null;
+    } catch (error) {
+      if (!(error instanceof ReportLayoutError)) throw error;
+      return 'Notları geri almak için yeterli yeni kimlik kalmadı. Bölümü boşaltmadan önce notları taşıyın veya kaldırın.';
+    }
+  };
+  const allowNarrativeChange = (section, next, placements) => {
+    if (!validCandidate(section.kimlik, next, true, placements)) {
+      if (!blocksFromDoc(next).length && editing.required.has(section.kimlik)) {
+        setEditorNotice('Bölüm boşaltılamadı. Alt başlıklar bitişik kalır. Önce aralarındaki metni değiştirin veya başlıklardan birini taşıyın.');
+        return null;
+      }
+      return false;
+    }
+    if (blocksFromDoc(next).length || sectionMeta.get(section.kimlik)?.zorunlu) return true;
+    const problem = clearProblem(section);
+    if (problem) { setEditorNotice(problem); return null; }
+    if (section.bilesenler?.length && !window.confirm('Bölümü boşaltmak yerleştirilen bileşenleri ve varsa yönetici notlarını da kaldırır. Devam edilsin mi?')) return null;
+    return true;
+  };
   const replaceHighlight = (sectionId, matches) => {
     const text = docRef.current.bolumler.find((section) => section.kimlik === sectionId)?.one_cikan_tespit;
     if (!text || matches.some((match) => match.highlight !== text)) return false;
@@ -388,8 +560,9 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     const view = views.current.get(current.sectionId);
     if (!current.highlight && view?.state.doc !== current.editorDoc) return;
     const replaced = current.highlight ? replaceHighlight(current.sectionId, [current])
-      : replaceMatch(view, current, find.replace, (next) => validCandidate(current.sectionId, next));
-    setEditorNotice(replaced ? '' : 'Metin sınırı aşıldığından eşleşme değiştirilmedi.');
+      : replaceMatch(view, current, find.replace, (next, placements) => validCandidate(current.sectionId, next, false, placements));
+    if (replaced === null) return;
+    setEditorNotice(replaced ? '' : 'Metin sınırı veya bileşen yerleşimi nedeniyle eşleşme değiştirilmedi.');
     if (!replaced) return;
     selectSection(current.sectionId, current.highlight ? 'tespit' : 'anlati');
     const updated = docRef.current;
@@ -408,6 +581,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     if (readOnly || !find.query) return;
     let count = 0;
     let limitExceeded = false;
+    let refusal = '';
     const changedSections = [];
     const highlighted = allMatches.filter((match) => match.highlight);
     let changedHighlight = null;
@@ -418,9 +592,18 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       }
       else limitExceeded = true;
     }
-    for (const [id, view] of views.current) {
+    for (const section of docRef.current.bolumler) {
+      const id = section.kimlik;
+      const view = views.current.get(id);
+      if (!view) continue;
       if (find.sectionId && find.sectionId !== id) continue;
-      const replaced = replaceAll(view, find.query, find.replace, (next) => validCandidate(id, next), Boolean(find.sectionId));
+      const replaced = replaceAll(view, find.query, find.replace, (next, placements) => {
+        if (!blocksFromDoc(next).length && !editing.required.has(id)) {
+          const problem = clearProblem(section);
+          if (problem) { refusal = problem; return false; }
+        }
+        return validCandidate(id, next, false, placements);
+      }, Boolean(find.sectionId));
       if (replaced < 0) limitExceeded = true;
       else if (replaced > 0) {
         count += replaced;
@@ -431,7 +614,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     else if (changedHighlight) selectSection(changedHighlight, 'tespit');
     setEditorNotice(count + ' eşleşme değiştirildi.'
       + (changedSections.length > 1 ? ' Anlatı değişiklikleri her bölümde ayrı geri alınır.' : '')
-      + (limitExceeded ? ' Metin sınırını aşan bölümlerde değişiklik uygulanmadı.' : ''));
+      + (refusal ? ' ' + refusal : limitExceeded ? ' Metin sınırı veya bileşen yerleşimi nedeniyle bazı bölümlerde değişiklik uygulanmadı.' : ''));
     setFind((state) => ({ ...state, index: -1 }));
   };
 
@@ -491,7 +674,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     const section = doc.bolumler.find((item) => item.kimlik === refine.sectionId);
     try {
       const canonical = validateRichTextDocument(doc, { sectionIds: doc.bolumler.map((item) => item.kimlik) });
-      return richTextSectionKey(canonical.bolumler.find((item) => item.kimlik === section.kimlik)) !== refine.key;
+      return richTextNarrativeKey(canonical.bolumler.find((item) => item.kimlik === section.kimlik)) !== refine.key;
     } catch (error) {
       if (error instanceof RichTextError) return true;
       throw error;
@@ -505,7 +688,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     let transaction;
     if (refine.scope === 'bolum') {
       const replacement = docFromBlocks(refine.proposal.oneri.paragraflar.map((text) => ({ tur: 'paragraf', parcalar: [{ metin: text }] })));
-      transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, replacement.content);
+      // 4I-E4A: bölümün tamamı değiştiğinde bileşenler sırasını koruyarak anlatının sonuna geçer.
+      transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, replacement.content).setMeta(COMPONENT_SLOTS_TO_END, true);
     } else {
       const { from, to, sourceDoc } = refine.selection;
       const editorDoc = view.state.doc;
@@ -524,8 +708,10 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     }
     const section = docRef.current.bolumler.find(({ kimlik }) => kimlik === refine.sectionId);
     const blocks = blocksFromDoc(transaction.doc);
-    if (!validSectionChange(refine.sectionId, { bloklar: blocks })) {
-      setRefine((state) => ({ ...state, applyError: 'Öneri, raporun metin sınırlarını aşıyor. Daha kısa bir öneri isteyin.' }));
+    const layout = refine.scope === 'bolum' && section?.bilesenler
+      ? { bilesenler: layoutAfterNarrativeReplace(section.bilesenler, blocks.length) } : {};
+    if (!validSectionChange(refine.sectionId, { bloklar: blocks, ...layout })) {
+      setRefine((state) => ({ ...state, applyError: 'Öneri metin sınırlarına veya bileşen yerleşimine uymuyor. Bölümdeki alt başlıkları ve metin uzunluğunu denetleyin.' }));
       return;
     }
     if (richTextSectionKey({ ...section, bloklar: blocks }) === richTextSectionKey({ ...section, bloklar: blocksFromDoc(view.state.doc) })) {
@@ -561,8 +747,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     scrollStudioSection(sectionId, reducedMotion);
   };
 
-  const sectionNumbers = new Map(doc.bolumler.filter((section) => section.bloklar.length || sectionMeta.get(section.kimlik)?.zorunlu)
-    .map((section, index) => [section.kimlik, sectionNumber(index)]));
+  const sectionNumbers = numbersFor(doc.bolumler, sectionMeta);
   const activeTitle = sectionMeta.get(active)?.baslik ?? '';
   const editedCount = draft.bolumler.filter(({ kimlik }) => isEdited(kimlik)).length;
   const savedApproval = draft.durum === 'onaylandi' && documentSaved;
@@ -634,9 +819,20 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           const meta = sectionMeta.get(section.kimlik);
           const issues = (issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => issue.durum === 'acik');
           const flag = issues.length ? issueGroupLabel(issues) : null;
-          return <li key={section.kimlik}>
+          const movable = movableSections.has(section.kimlik);
+          const moveBy = (delta, part) => {
+            outlineFocus.current = { id: section.kimlik, part };
+            if (!moveSection(section.kimlik, delta)) outlineFocus.current = null;
+          };
+          return <li key={section.kimlik} data-ers-bolum={section.kimlik} className={movable ? 'is-movable' : undefined}>
             <button type="button" className={`ers-outline-item${active === section.kimlik ? ' is-active' : ''}`} onClick={() => scrollToSection(section.kimlik)}
-              aria-current={active === section.kimlik ? 'location' : undefined}>
+              aria-current={active === section.kimlik ? 'location' : undefined}
+              aria-keyshortcuts={movable && !readOnly ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+              onKeyDown={movable ? (event) => {
+                if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+                event.preventDefault();
+                moveBy(event.key === 'ArrowUp' ? -1 : 1, 'item');
+              } : undefined}>
               <span className="ers-outline-num">{sectionNumbers.get(section.kimlik) ?? '—'}</span>
               <span className="ers-outline-title">{meta?.baslik}</span>
               <span className="ers-outline-flags">
@@ -648,6 +844,12 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
                   <Icons.Alert size={11} aria-hidden="true" /><span className="ers-visually-hidden">{flag}</span></span>}
               </span>
             </button>
+            {movable && !readOnly && <span className="ers-outline-move">
+              <button type="button" data-ers-tasi="yukari" disabled={sectionMoveTarget(section.kimlik, -1) < 0} onClick={() => moveBy(-1, 'yukari')}
+                aria-label={`${meta?.baslik ?? 'Bölüm'} bölümünü yukarı taşı`} title="Bölümü yukarı taşı (Alt+↑)"><Icons.ArrowUp size={12} aria-hidden="true" /></button>
+              <button type="button" data-ers-tasi="asagi" disabled={sectionMoveTarget(section.kimlik, 1) < 0} onClick={() => moveBy(1, 'asagi')}
+                aria-label={`${meta?.baslik ?? 'Bölüm'} bölümünü aşağı taşı`} title="Bölümü aşağı taşı (Alt+↓)"><Icons.ArrowDown size={12} aria-hidden="true" /></button>
+            </span>}
           </li>;
         })}
       </ol>
@@ -691,6 +893,16 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           <ToolButton label="Geri al" shortcut="Ctrl+Z" disabled={readOnly || outsideNarrative || !toolbar.undo} onRun={() => run(editorCommands.undo)}><Icons.ArrowLeft size={14} aria-hidden="true" /></ToolButton>
           <ToolButton label="Yinele" shortcut="Ctrl+Y" disabled={readOnly || outsideNarrative || !toolbar.redo} onRun={() => run(editorCommands.redo)}><Icons.ArrowRight size={14} aria-hidden="true" /></ToolButton>
         </div>
+        {editing.enabled && <div className="ers-tool-group ers-insert-anchor" role="group" aria-label="Bileşen">
+          <button ref={insertTriggerRef} type="button" className="ers-tool ers-tool-insert" disabled={readOnly} aria-haspopup="menu" aria-expanded={Boolean(inserting)}
+            onMouseDown={(event) => event.preventDefault()} onClick={() => (inserting ? closeInsert(true) : openInsert())}
+            title="Etkin bölümde imlecin bulunduğu yere tablo, grafik, kart ya da yönetici vurgusu ekle">
+            <Icons.Plus size={14} aria-hidden="true" /><span className="ers-tool-text">Bileşen ekle</span>
+          </button>
+          {inserting && <InsertMenu editing={editing} sectionId={inserting.sectionId} konum={inserting.konum}
+            sectionTitle={sectionMeta.get(inserting.sectionId)?.baslik ?? 'Bölüm'} onPick={pickInsert}
+            onClose={closeInsert} />}
+        </div>}
         <span className="ers-tool-spacer" />
         <ToolButton label="Bul ve değiştir" shortcut="Ctrl+F" active={find.open} onRun={() => (find.open ? closeFind() : openFind())}><Icons.Search size={14} aria-hidden="true" /></ToolButton>
         <button type="button" className="ers-tool ers-tool-ai" disabled={readOnly || outsideNarrative || !doc.bolumler.some((section) => section.kimlik === active && section.bloklar.length > 0)} onMouseDown={(event) => event.preventDefault()} onClick={() => openRefine(active)}
@@ -728,7 +940,7 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
       </div>}
       </div>
 
-      {editorNotice && <p className="ers-hint" role="status">{editorNotice}</p>}
+      {editorNotice && !panelNotice && <p className="ers-hint" role="status">{editorNotice}</p>}
       <article className="ers-paper" aria-label="Rapor belgesi" ref={paperRef}>
         <header className="ers-paper-head">
           <span className="ers-paper-kicker">{draft.rapor.raporTuru}</span>
@@ -744,8 +956,8 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           const meta = sectionMeta.get(section.kimlik);
           const after = PROTECTED_BLOCK_AFTER[section.kimlik];
           return <section key={section.kimlik} id={`ers-sec-${section.kimlik}`} className={`ers-doc-section${active === section.kimlik ? ' is-active' : ''}`}
-            onFocusCapture={(event) => { if (event.target.closest('[data-ers-bilesen]')) selectSection(section.kimlik, 'bilesen'); }}
-            onPointerDownCapture={(event) => { if (event.target.closest('[data-ers-bilesen]')) selectSection(section.kimlik, 'bilesen'); }}
+            onFocusCapture={(event) => { if (event.target.closest('[data-ers-bilesen], [data-ers-yer]')) selectSection(section.kimlik, 'bilesen'); }}
+            onPointerDownCapture={(event) => { if (event.target.closest('[data-ers-bilesen], [data-ers-yer]')) selectSection(section.kimlik, 'bilesen'); }}
             aria-labelledby={`ers-h-${section.kimlik}`}>
             <div className="ers-doc-heading-row">
               <h4 className="ers-doc-heading" id={`ers-h-${section.kimlik}`} tabIndex={-1}><span className="ers-doc-num">{sectionNumbers.get(section.kimlik) ?? '—'}</span>{meta?.baslik}</h4>
@@ -759,20 +971,30 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
               onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} onShow={showIssue} />
             <SectionEditor section={section} documentEpoch={documentEpoch} label={`${meta?.baslik ?? 'Bölüm'} metni`} editable={!readOnly}
               flags={claimIssueFlags(issuesBySection.get(section.kimlik))}
-              onBlocks={(blocks) => emitSection(section.kimlik, { bloklar: blocks })}
+              onBlocks={(blocks, placements) => {
+                const renamed = new Map();
+                const patch = layoutPatch(section.kimlik, blocks, placements, renamed);
+                if (renamed.size) setComponentSlots(views.current.get(section.kimlik), patch.bilesenler, { renamed });
+                emitSection(section.kimlik, { bloklar: blocks, ...patch });
+                if (!section.bloklar.length && blocks.length && patch.bilesenler
+                  && patch.bilesenler.length < (placements.length || (!section.bilesenler && editing.originals.get(section.kimlik)?.length))) {
+                  setEditorNotice('Başka bölüme taşınmış bileşenler yerinde kaldı. İçeriksiz kalan alt başlıkları Bileşen ekle menüsünden geri ekleyebilirsiniz.');
+                }
+              }}
+              editing={editing} layout={editing.layoutOf(section)} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam}
               onView={(view) => {
                 if (view) { views.current.set(section.kimlik, view); updateSearchViews(); }
                 else views.current.delete(section.kimlik);
               }}
               onExternalChange={updateSearchViews}
-              canChange={(next) => validCandidate(section.kimlik, next, true)}
-              onChangeLimit={() => setEditorNotice('Metin sınırı aşıldığından değişiklik uygulanmadı.')}
-              canPaste={(next) => validCandidate(section.kimlik, next)}
-              onPasteLimit={() => setEditorNotice('İçerik boyut sınırını aştığı için eklenmedi.')}
+              canChange={(next, placements) => allowNarrativeChange(section, next, placements)}
+              onChangeLimit={() => setEditorNotice('Metin sınırını veya bileşenlerin yerleşimini ihlal eden değişiklik uygulanmadı. Alt başlıklar bitişik veya içeriksiz kalamaz.')}
+              canPaste={(next, placements) => validCandidate(section.kimlik, next, false, placements)}
+              onPasteLimit={() => setEditorNotice('Boyut sınırı veya bileşen yerleşimi nedeniyle içerik eklenmedi.')}
               onActivate={() => selectSection(section.kimlik)}
               onSelection={(view) => { if (activeRef.current === section.kimlik) refreshToolbar(view); }} />
-            {section.bloklar.length === 0 && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz; kaydetmeden önce metin ekleyin.' : 'Boş isteğe bağlı bölüm, başlığı ve varsa üretilen bileşenleriyle birlikte belgeden kaldırılır.'}</p>}
-            <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />
+            {(meta?.zorunlu ? !hasRichTextBody(section) : !section.bloklar.length) && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz. Kaydetmeden önce başlık dışında gövde metni ekleyin.' : 'Boş isteğe bağlı bölüm, başlığı ve varsa üretilen bileşenleriyle birlikte belgeden kaldırılır.'}</p>}
+            {!editing.enabled && <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />}
             {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
             {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly}
               flags={(issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => claimIssueHighlight(issue, section.one_cikan_tespit))}
@@ -784,13 +1006,13 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
                 if (validSectionChange(section.kimlik, patch, true)) {
                   emitSection(section.kimlik, patch);
                   setEditorNotice('');
-                } else setEditorNotice('Metin sınırı aşıldığından değişiklik uygulanmadı.');
+                } else setEditorNotice('Metin sınırını veya bileşenlerin yerleşimini ihlal eden değişiklik uygulanmadı.');
               }} />}
             {after === 'sekil1' && <OpenTaskChart chart={draft.sunum.sekil1} number={captionNumberFor(draft.kompozisyon, captions, 'sekil_1', 1)} />}
             {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} number={captionNumberFor(draft.kompozisyon, captions, 'tablo_1', 1)} />}
           </section>;
         })}
-        <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false, 0, Boolean(draft.yapilandirma?.sunum.bilesenler)))} />
+        <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false, 0, Boolean(draft.yapilandirma?.sunum.bilesenler), Boolean(draft.duzen && arranged.size)))} />
         <AppendixTable appendix={draft.sunum.ekler} number={captionNumberFor(draft.kompozisyon, captions, 'ek_a', draft.sunum.ekler?.sira)} />
         <p className="ers-paper-foot">Tarayıcı önizlemesidir; Word sayfalamasını birebir göstermez. Son belge onaydan sonra kurumsal şablonla üretilir.</p>
       </article>
@@ -802,11 +1024,13 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
     <aside ref={panelRef} id="ers-context-panel" className="ers-panel" aria-label="Bağlamsal panel"
       role={modalPanel ? 'dialog' : undefined} aria-modal={modalPanel || undefined} tabIndex={modalPanel ? -1 : undefined}>
       <div className="ers-panel-tabs" role="tablist" aria-label="Panel">
-        {[['kanit', 'Kanıt'], ['gecmis', 'Geçmiş']].map(([id, label]) => <button key={id} type="button" role="tab" ref={panelTab === id ? selectedTabRef : null} id={`ers-ptab-${id}`}
+        {panelTabs.map(([id, label]) => <button key={id} type="button" role="tab" ref={panelTab === id ? selectedTabRef : null} id={`ers-ptab-${id}`}
           aria-selected={panelTab === id} aria-controls={`ers-ppanel-${id}`} tabIndex={panelTab === id ? 0 : -1} className={panelTab === id ? 'is-active' : ''}
           onClick={() => setPanelTab(id)} onKeyDown={(event) => {
-            const next = event.key === 'Home' ? 'kanit' : event.key === 'End' ? 'gecmis'
-              : ['ArrowRight', 'ArrowLeft'].includes(event.key) ? (id === 'kanit' ? 'gecmis' : 'kanit') : null;
+            const ids = panelTabs.map(([tab]) => tab);
+            const at = ids.indexOf(id);
+            const next = event.key === 'Home' ? ids[0] : event.key === 'End' ? ids.at(-1)
+              : event.key === 'ArrowRight' ? ids[(at + 1) % ids.length] : event.key === 'ArrowLeft' ? ids[(at - 1 + ids.length) % ids.length] : null;
             if (!next) return;
             event.preventDefault();
             setPanelTab(next);
@@ -822,6 +1046,11 @@ export default function StudioWorkspace({ visible = true, draft, doc, documentSa
           words={richTextWordCount(doc.bolumler.find((section) => section.kimlik === active))}
           claims={draft.iddialar.filter((claim) => claim.bolum === active)}
           onFindQuote={findClaim} />
+      </div>}
+      {editing.enabled && (adding || panelTab === 'bilesen') && <div hidden={panelTab !== 'bilesen'} role="tabpanel" id="ers-ppanel-bilesen" aria-labelledby="ers-ptab-bilesen" className="ers-panel-body">
+        {editorNotice && panelNotice && <p className="ers-cp-reason" role="status">{editorNotice}</p>}
+        <ComponentPanel key={adding?.operation ?? 'secim'} editing={editing} sections={doc.bolumler.map((section) => ({ kimlik: section.kimlik, baslik: sectionMeta.get(section.kimlik)?.baslik ?? section.kimlik }))}
+          adding={adding} onAddingDone={finishInsert} evidenceById={evidenceById} />
       </div>}
       {panelTab === 'gecmis' && <div role="tabpanel" id="ers-ppanel-gecmis" aria-labelledby="ers-ptab-gecmis" className="ers-panel-body">
         <HistoryPanel draft={draft} readOnly={readOnly} restoring={restoring} pending={historyPending} saveError={historySaveError} onRestore={onRestore} />
@@ -845,20 +1074,40 @@ function BulletGlyph() {
     <path d="M6 4h8M6 8h8M6 12h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
 
+function numbersFor(sections, meta) {
+  return new Map(sections.filter((section) => section.bloklar.length || meta.get(section.kimlik)?.zorunlu)
+    .map((section, index) => [section.kimlik, sectionNumber(index)]));
+}
+
 function NumberGlyph() {
   return <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><text x="0.5" y="5.5" fontSize="5" fill="currentColor" fontWeight="700">1</text><text x="0.5" y="9.5" fontSize="5" fill="currentColor" fontWeight="700">2</text>
     <text x="0.5" y="13.5" fontSize="5" fill="currentColor" fontWeight="700">3</text><path d="M6 4h8M6 8h8M6 12h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
 
 /** Tek bölüm düzenleyicisi: sunucudan yüklenen sürüm kendi geri alma geçmişiyle başlar. */
-function SectionEditor({ section, documentEpoch, label, editable, flags = NO_ISSUES, onBlocks, onView, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection }) {
+function SectionEditor({ section, documentEpoch, label, editable, flags = NO_ISSUES, onBlocks, onView, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection,
+  editing = null, layout = NO_ISSUES, partialRefs, period, scope }) {
   const mountRef = useRef(null);
   const viewRef = useRef(null);
   const lastKey = useRef(richTextSectionKey(section));
   const lastEpoch = useRef(documentEpoch);
   const callbacks = useRef(null);
-  callbacks.current = { section, onView, onBlocks, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection, editable };
+  callbacks.current = { section, onView, onBlocks, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection, editable, layout, editing };
   const sectionId = section.kimlik;
+  // 4I-E4A: her bileşenin editör içindeki kalıcı kökü (widget DOM'u yeniden kullanılır; içerik React portalıyla gelir).
+  const hosts = useRef(new Map());
+  const hostFor = (kimlik) => {
+    let host = hosts.current.get(kimlik);
+    if (!host) {
+      host = document.createElement('div');
+      host.className = 'ers-slot';
+      host.contentEditable = 'false';
+      hosts.current.set(kimlik, host);
+    }
+    return host;
+  };
+  if (typeof document !== 'undefined') for (const entry of layout) hostFor(entry.kimlik);
+  const slotsEnabled = Boolean(editing?.enabled);
 
   useLayoutEffect(() => {
     const editorMount = callbacks.current;
@@ -869,20 +1118,35 @@ function SectionEditor({ section, documentEpoch, label, editable, flags = NO_ISS
       onDocChange: (current) => {
         const blocks = blocksFromDoc(current.state.doc);
         lastKey.current = richTextSectionKey({ ...callbacks.current.section, bloklar: blocks });
-        callbacks.current.onBlocks(blocks);
+        callbacks.current.onBlocks(blocks, componentSlotPlacements(current));
       },
+      componentSlots: slotsEnabled ? {
+        initial: () => callbacks.current.layout,
+        explicit: () => callbacks.current.editing.required.has(sectionId) ? null : callbacks.current.section.bilesenler ?? [],
+        host: hostFor,
+        onDrop: (kimlik, konum, cursor) => callbacks.current.editing?.place(kimlik, sectionId, konum, cursor)
+      } : null,
       onSelection: (current) => callbacks.current.onSelection(current),
       onFocus: (current) => callbacks.current.onActivate(current),
-      canChange: (current) => callbacks.current.canChange(current),
+      canChange: (current, placements) => callbacks.current.canChange(current, placements),
       onChangeLimit: () => callbacks.current.onChangeLimit(),
-      canPaste: (current) => callbacks.current.canPaste(current),
+      canPaste: (current, placements) => callbacks.current.canPaste(current, placements),
       onPasteLimit: () => callbacks.current.onPasteLimit()
     });
     view.dom.id = `ers-editor-${sectionId}`;
     viewRef.current = view;
     editorMount.onView(view);
     return () => { editorMount.onView(null); view.destroy(); viewRef.current = null; };
-  }, [sectionId, label]);
+  }, [sectionId, label, slotsEnabled]);
+
+  // Düzen dışarıdan değiştiğinde (düğme, klavye, panel, sürükleme) editördeki yerler yeniden kurulur.
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view || !slotsEnabled) return;
+    const current = componentSlotPlacements(view);
+    const same = current.length === layout.length && current.every((item, index) => item.kimlik === layout[index].kimlik && item.konum === layout[index].konum);
+    if (!same) setComponentSlots(view, layout);
+  }, [layout, slotsEnabled, section.bloklar]);
 
   useLayoutEffect(() => {
     const view = viewRef.current;
@@ -899,7 +1163,10 @@ function SectionEditor({ section, documentEpoch, label, editable, flags = NO_ISS
   useEffect(() => { viewRef.current?.setProps({ editable: () => editable }); }, [editable]);
   useLayoutEffect(() => { if (viewRef.current) setFlaggedBlocks(viewRef.current, flags); }, [flags, section, documentEpoch]);
 
-  return <div className="ers-editor" ref={mountRef} />;
+  return <>
+    <div className="ers-editor" ref={mountRef} />
+    {slotsEnabled && <LayoutPortals layout={layout} hosts={hosts.current} editing={editing} captions={editing.captions} partialRefs={partialRefs} period={period} scope={scope} />}
+  </>;
 }
 
 /** Öne çıkan tespit: kısa, tek satırlık düz metin (kurumsal vurgu notu biçimi). */

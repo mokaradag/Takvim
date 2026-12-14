@@ -212,10 +212,10 @@ function ComponentChart({ component, number, note }) {
 }
 
 /** Tek bileşen. Metin bileşenleri belge akışında, veri bileşenleri korumalı çerçevede görünür. */
-export function ReportComponent({ component, captions, partialRefs = new Set(), period, scope }) {
+export function ReportComponent({ component, entry, captions, partialRefs = new Set(), period, scope }) {
   const data = component.veri;
   const number = captions.get(component.kimlik)?.numara ?? null;
-  const note = REPORT_DATA_COMPONENTS.includes(component.tur) ? reportComponentSourceNote(component, partialRefs, period, scope) : null;
+  const note = REPORT_DATA_COMPONENTS.includes(component.tur) ? reportComponentSourceNote(component, partialRefs, period, scope, entry) : null;
   switch (component.tur) {
     case 'alt_baslik':
       return <h5 className="ers-rc-subheading" data-ers-bilesen={component.kimlik}>
@@ -231,7 +231,7 @@ export function ReportComponent({ component, captions, partialRefs = new Set(), 
     case 'vurgu_kutusu':
       return <aside className={`ers-callout is-${data.nitelik}`} data-ers-bilesen={component.kimlik} aria-label={`${REPORT_HIGHLIGHT_LABELS[data.nitelik]} vurgusu`}>
         <span className="ers-callout-label">{REPORT_HIGHLIGHT_LABELS[data.nitelik]}</span>
-        <p>{data.metin} <small>(Dayanak: {reportSourceLabel(data.kanitlar)})</small></p>
+        <p>{data.metin} <small>{data.kanitlar.length ? `(Dayanak: ${reportSourceLabel(data.kanitlar)})` : '(Yönetici notu)'}</small></p>
       </aside>;
     case 'tablo':
       return <ComponentTable component={component} number={number} note={note} />;
@@ -250,10 +250,10 @@ export function studioPartialRefs(evidence) {
 }
 
 /** Bölümün serbest bileşenleri; bileşen yoksa hiçbir şey çizilmez (v1/v2 görünümü değişmez). */
-export function ReportComponents({ components, captions, partialRefs, period, scope }) {
+export function ReportComponents({ components, layout, captions, partialRefs, period, scope }) {
   if (!components?.length) return null;
   const dataCount = components.filter((component) => REPORT_DATA_COMPONENTS.includes(component.tur)).length;
   return <div className="ers-rc-group" role="group" aria-label={`Rapor bileşenleri: ${components.length} bileşen${dataCount ? `, ${dataCount} veri bileşeni` : ''}`}>
-    {components.map((component) => <ReportComponent period={period} key={component.kimlik} component={component} captions={captions} partialRefs={partialRefs} scope={scope} />)}
+    {components.map((component) => <ReportComponent period={period} key={component.kimlik} component={component} entry={layout?.find((item) => item.kimlik === component.kimlik)} captions={captions} partialRefs={partialRefs} scope={scope} />)}
   </div>;
 }

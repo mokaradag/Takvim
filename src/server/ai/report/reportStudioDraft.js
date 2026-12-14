@@ -1,12 +1,15 @@
 import 'server-only';
 import { bindReportDraft, reportDraftMatchesSources } from '../../../domain/ai/report/reportProvenance.js';
+import { reportCompositionKnownRefs, ReportComponentError, validateReportComponent } from '../../../domain/ai/report/reportComponentComposition.js';
+import { cardConversionLabels, materializeLayoutEntry, layoutAfterNarrativeReplace, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
 import {
   canonicalRichTextRuns,
   draftToRichTextDocument,
   RichTextError,
   richTextBlocksToDraftParagraphs,
+  hasRichTextBody,
   richTextBlockText,
-  richTextSectionKey,
+  richTextNarrativeKey,
   sanitizeRichTextInput,
   validateRichTextDocument
 } from '../../../domain/ai/report/reportRichText.js';
@@ -15,7 +18,7 @@ import {
  * Bilgin Aşama 4I-D — yöneticinin düzenlediği zengin metnin doğrulanmış taslağa uygulanması (sunucu).
  *
  * Güven sınırı: istemci yalnızca anlatı bölümlerinin zengin metnini gönderebilir. Sunucuya ait gösterge kartları,
- * tablolar, grafik, kaynak notu, köken ve bölüm yapısı bu gösterimde yoktur; plan dışı ya da sırası değişmiş bölüm,
+ * tablolar, grafik, kaynak notu, köken ve bölüm yapısı bu gösterimde yoktur; plan dışı ya da sırası izinsiz değişmiş bölüm,
  * boşaltılmış zorunlu bölüm ve sınır dışı içerik reddedilir. Düzenlenmeyen bölüm özgün yazar çıktısıyla (iddia eki
  * dahil) aynen kalır; düzenlenen bölümün önceki doğrulaması ve yazar iddiaları ona taşınmaz. Sonuç, aynı plan ve
  * kanıt paketine süreç içi köken bağıyla bağlanır; belge üreticisi bağsız taslağı reddeder.
@@ -36,11 +39,18 @@ export class StudioEditError extends Error {
  *
  * @param {unknown} document - İstemciden gelen belge.
  * @param {object} originalDraft - Yazarın doğrulanmış özgün taslağı.
+ * @param {readonly string[]|null} movableSectionIds - Yer değiştirebilen bölümler. Stüdyo hizmeti bunları plandan
+ *   hesaplar (`reportMovableSections`); bu modül yazar modüllerini içe aktarmaz.
  * @returns {object} Kanonik belge.
  */
-export function validateStudioDocument(document, originalDraft) {
+export function validateStudioDocument(document, originalDraft, movableSectionIds = null) {
   try {
-    return validateRichTextDocument(document, { sectionIds: originalDraft.bolumler.map((section) => section.kimlik) });
+    return validateRichTextDocument(document, {
+      sectionIds: originalDraft.bolumler.map((section) => section.kimlik),
+      // 4I-E4A: özel yapıda açılış ile kapanış arasındaki bölümler yer değiştirebilir (sabit bölümler yerinde kalır).
+      movableSectionIds,
+      originals: new Map(originalDraft.bolumler.map((section) => [section.kimlik, section.bilesenler]))
+    });
   } catch (error) {
     if (error instanceof RichTextError) throw new StudioEditError(error.code, error.path);
     throw error;
@@ -49,12 +59,16 @@ export function validateStudioDocument(document, originalDraft) {
 
 /** Özgün taslağa göre içeriği değişen bölüm kimlikleri (kanonik gösterim karşılaştırması). */
 export function editedSectionIds(original, current) {
-  const originalKeys = new Map(original.bolumler.map((section) => [section.kimlik, richTextSectionKey(section)]));
-  return current.bolumler.filter((section) => originalKeys.get(section.kimlik) !== richTextSectionKey(section)).map((section) => section.kimlik);
+  // Yalnızca anlatı değişikliği bölümü "düzenlenmiş" yapar; bileşen yerleşimi yazar beyanlarını düşürmez.
+  const originalKeys = new Map(original.bolumler.map((section) => [section.kimlik, richTextNarrativeKey(section)]));
+  return current.bolumler.filter((section) => originalKeys.get(section.kimlik) !== richTextNarrativeKey(section)).map((section) => section.kimlik);
 }
 
-/** Önerinin, kaydedilmiş belgenin üzerinde uygulandığında metin sınırlarına uyduğunu doğrular. */
-export function validateStudioRefinement(entry, section, proposal, selection) {
+/**
+ * Önerinin, kaydedilmiş belgenin üzerinde uygulandığında metin sınırlarına uyduğunu doğrular. `movableSectionIds`,
+ * kaydedilmiş belgenin bölüm sırasını doğrulamak için Stüdyo hizmetinden gelir.
+ */
+export function validateStudioRefinement(entry, section, proposal, selection, movableSectionIds = null) {
   let blocks;
   if (selection) {
     const { blockIndex, from, to } = selection;
@@ -77,18 +91,62 @@ export function validateStudioRefinement(entry, section, proposal, selection) {
   }
   const document = validateStudioDocument({
     ...entry.belge,
-    bolumler: entry.belge.bolumler.map((item) => item.kimlik === section.kimlik ? { ...item, bloklar: blocks } : item)
-  }, entry.draft);
+    // Bileşen yerleşimi yeni anlatıya taşınır: konum yeni blok sayısını aşamaz ve listeyi bölemez.
+    bolumler: entry.belge.bolumler.map((item) => item.kimlik === section.kimlik ? {
+      ...item, bloklar: blocks,
+      ...(!selection && item.bilesenler ? { bilesenler: layoutAfterNarrativeReplace(item.bilesenler, blocks.length) } : {})
+    } : item)
+  }, entry.draft, movableSectionIds);
   requireStudioNarrative(document, entry.plan);
 }
 
 export function requireStudioNarrative(document, plan) {
   const required = new Set(plan.bolumler.filter((section) => section.zorunlu).map((section) => section.kimlik));
   for (const section of document.bolumler) {
-    if (required.has(section.kimlik) && !section.bloklar.some((block) => block.tur !== 'alt_baslik' && richTextBlockText(block).trim())) {
+    if (required.has(section.kimlik) && !hasRichTextBody(section)) {
       throw new StudioEditError('STUDIO_EDIT_REQUIRED_SECTION_EMPTY', section.kimlik);
     }
   }
+}
+
+/**
+ * 4I-E4A yönetici düzeni: açık düzeni olan bölümün serbest bileşenlerini sunucu, özgün taslak bileşenlerinden ya da
+ * yetkili ölçülerden kurar ve bileşen sözleşmesiyle doğrular. İstemci değer göndermez; düzen yalnızca kimlik, konum,
+ * kaynak ve sunum özelliği taşır. Düzeni olmayan bölüm taslak bileşenlerini aynen (konumsuz) taşır.
+ */
+function studioLayout(originalDraft, plan, evidencePackage, sourcePackage) {
+  let context = null;
+  const prepare = () => {
+    if (context) return context;
+    const originals = originalDraft.bolumler.flatMap((section) => section.bilesenler ?? []);
+    context = {
+      draftComponents: new Map(originals.map((component) => [component.kimlik, component])),
+      conversionLabels: cardConversionLabels(originals, evidencePackage),
+      measures: new Map(reportMeasureCatalog(evidencePackage).map((entry) => [entry.kimlik, entry])),
+      knownRefs: reportCompositionKnownRefs(evidencePackage, sourcePackage),
+      chunkSources: sourcePackage ? new Map(sourcePackage.parcalar.map((chunk) => [chunk.kimlik, chunk.kaynak])) : null
+    };
+    return context;
+  };
+  return {
+    sectionComponents(section, original, planSection) {
+      if (!Array.isArray(section.bilesenler)) return original.bilesenler ?? null;
+      // Düzen yalnızca bileşenli (`4i-kompozisyon-3`) taslakta anlamlıdır.
+      if (!plan.bilesenler) throw new StudioEditError('STUDIO_EDIT_LAYOUT', section.kimlik);
+      const { draftComponents, measures, knownRefs, chunkSources, conversionLabels } = prepare();
+      const bolum = { kimlik: section.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null };
+      return Object.freeze(section.bilesenler.map((entry, index) => {
+        try {
+          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels });
+          const component = validateReportComponent({ ...candidate, sira: index + 1 }, { bolum, koken: candidate.sahip, knownRefs, chunkSources, deriveRefs: true, generated: true });
+          return Object.freeze({ ...component, konum: entry.konum });
+        } catch (error) {
+          if (error instanceof ReportLayoutError || error instanceof ReportComponentError) throw new StudioEditError('STUDIO_EDIT_LAYOUT', entry.kimlik);
+          throw error;
+        }
+      }));
+    }
+  };
 }
 
 /**
@@ -103,6 +161,7 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
   const planSections = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
   const originalSections = new Map(originalDraft.bolumler.map((section) => [section.kimlik, section]));
   const originalRichSections = new Map(originalDocument.bolumler.map((section) => [section.kimlik, section]));
+  const layout = studioLayout(originalDraft, plan, evidencePackage, sourcePackage);
   const edited = [];
   const sections = [];
   for (const section of document.bolumler) {
@@ -110,9 +169,11 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
     const original = originalSections.get(section.kimlik);
     const originalRich = originalRichSections.get(section.kimlik);
     if (!planSection || !original) throw new StudioEditError('STUDIO_EDIT_SECTION', section.kimlik);
-    if (originalRich && richTextSectionKey(originalRich) === richTextSectionKey(section)) {
+    const components = layout.sectionComponents(section, original, planSection);
+    if (originalRich && richTextNarrativeKey(originalRich) === richTextNarrativeKey(section)) {
       sections.push(Object.freeze({
         ...original,
+        ...(components ? { bilesenler: components } : {}),
         paragraflar: Object.freeze(original.paragraflar.map((paragraph) => Object.freeze({
           ...paragraph, metin: sanitizeRichTextInput(paragraph.metin)
         }))),
@@ -159,7 +220,7 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
       baslik: planSection.baslik,
       paragraflar: Object.freeze(paragraphs),
       one_cikan_tespit: highlight,
-      ...(original.bilesenler ? { bilesenler: original.bilesenler } : {})
+      ...(components ? { bilesenler: components } : {})
     }));
   }
   const editedSet = new Set(edited);

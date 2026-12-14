@@ -1,3 +1,4 @@
+import { hasRenderableReportText, layoutHeadingsValid, parseRichTextLayoutId, richTextLayoutPositionValid } from './reportRichText.js';
 import { parseIsoTimestampNanos, REPORT_SCOPE_TYPES, roundPercent, snapshotBusinessDay } from './reportRequest.js';
 import { isIsoDay } from '../isoDay.js';
 import {
@@ -43,6 +44,8 @@ import { REPORT_SOURCE_REF_PATTERN, reportSourceRefs } from './reportSources.js'
 export const REPORT_COMPOSITION_SCHEMA_V3 = '4i-kompozisyon-3';
 /** Stüdyo arayüzü bileşen sözleşmelerine yalnızca bu modül üzerinden erişir (tek giriş noktası). */
 export { REPORT_COMPONENT_MAX_PER_SECTION };
+// 4I-E4A düzen modülü bileşen sözleşmesine bu tek giriş noktasından erişir.
+export { REPORT_COMPONENT_FREE_CONTENT, ReportComponentError, validateReportComponent } from './reportComponents.js';
 export { COLUMN_ID, REPORT_COMPONENT_LIMITS } from './reportComponents.js';
 export { REPORT_DATA_COMPONENT_TYPES, sectionPresentationConflicts } from './reportSectionPresentation.js';
 /** Modelin önerebileceği serbest bileşenler. Anlatı paragrafları `paragraflar` alanındadır; serbest paragraf önerilmez. */
@@ -77,6 +80,9 @@ const UNIT_SUFFIX = Object.freeze({ adet: '', yuzde: '', gun: ' gün', is_gunu: 
 
 const SECTION_KEYS = ['kimlik', 'rol', 'baslik', 'sira', 'zorunlu', 'sahip', 'kaynaklar', 'bloklar', 'amac', 'kaynak_izni'];
 const BLOCK_KEYS = ['kimlik', 'tur', 'sira', 'sahip', 'icerik', 'kaynaklar', 'veri'];
+// 4I-E4A: yönetici düzeni olan bölümde serbest bileşen, anlatının kaç paragrafından sonra geldiğini taşır.
+const PLACED_BLOCK_KEYS = [...BLOCK_KEYS, 'konum'];
+const MAX_PLACEMENT = 40;
 const ROTA_REF = /^[EF][1-9]\d{0,14}$/u;
 const INTEGER = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
 const DECIMAL = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
@@ -134,7 +140,7 @@ export function reportMeasureIndex(evidencePackage) {
 /**
  * Kısmi değer, yöneticinin yetkili olduğu görünür görevleri yansıtır. Bilinmeyen değer eksik kalır.
  */
-function countMeasure(ref, index, evidencePackage) {
+export function countMeasure(ref, index, evidencePackage) {
   const item = index.get(ref);
   if (!item) return { kod: 'GONDERGE' };
   if (item.tur !== 'olcu') return { kod: 'OLCU' };
@@ -331,16 +337,38 @@ export function reportPartialMeasureRefs(items) {
     && (item.kismi === true || item.tamlik === 'partial' || item.kayit_kapsami === 'partial')).map((item) => item.id ?? item.kimlik));
 }
 
+function partialMeasureLabels(component, cells, partialRefs, labeled) {
+  const partial = cells.filter((cell) => cell.kanitlar.some((ref) => partialRefs.has(ref)));
+  const describe = (cell) => (cell.kapsam.kimlik ?? 'Rapor kapsamı') + ' (' + formatReportMeasurePeriod(cell) + ')';
+  if (component.tur === 'gosterge_karti') {
+    return component.veri.kartlar.flatMap(({ olcu }, i) => partial.includes(olcu) ? [(i + 1) + '. kart · ' + describe(olcu)] : []);
+  }
+  if (!labeled || partial.length === cells.length) return [...new Set(partial.map(describe))];
+  // Boş ölçüler değer dizisinde yer almaz. Etiketi doğrudan kendi satırından veya noktasından al.
+  const label = (name, cell) => partial.includes(cell) ? [`${name} · ${describe(cell)}`] : [];
+  return component.tur === 'tablo'
+    ? component.veri.satirlar.flatMap(({ hucreler }) => label(hucreler[0].metin, hucreler[1]))
+    : component.veri.seriler[0].noktalar.flatMap(({ etiket, olcu }) => label(etiket, olcu));
+}
+
 /**
  * Veri bileşeninin kaynak notu (tablo, gösterge kartı, grafik). Stüdyo ve Word aynı metni gösterir. Ölçülerden biri
  * kısmi görünürlükteyse not, değerlerin yalnızca yetkili görünür görevleri yansıttığını açıkça söyler.
  */
-export function reportComponentSourceNote(component, partialRefs = new Set(), period = null, scope = null) {
+export function reportComponentSourceNote(component, partialRefs = new Set(), period = null, scope = null, entry = null) {
   const cells = componentValues(component);
   const source = reportSourceLabel(component.kaynaklar);
   const notes = source ? [`Dayanak: ${source}.`] : [];
+  if (entry?.baslik) notes.push('Başlık yönetici tarafından belirlenmiştir.');
+  const catalog = entry?.kaynak.tur === 'olcu';
+  if (catalog) notes.push('Yönetici, ölçüleri yetkili katalogdan seçmiştir.');
+  if (catalog && component.tur === 'grafik') {
+    for (const { etiket, olcu } of component.veri.seriler[0].noktalar) {
+      if (olcu.kapsam?.tur === 'proje' && !etiket.endsWith(olcu.kapsam.kimlik)) notes.push(`${etiket} → ${olcu.kapsam.kimlik}.`);
+    }
+  }
   if (component.tur === 'tablo') {
-    if (component.veri.sutunlar.some((column) => column.tur === 'metin')) notes.push('Tablo metni Bilgin önerisidir.');
+    if (entry?.kaynak.tur !== 'olcu' && component.veri.sutunlar.some((column) => column.tur === 'metin')) notes.push('Tablo metni Bilgin önerisidir.');
     if (!cells.length && period) notes.push(`Rapor dönemi: ${formatPeriod(period)}.`);
     const groups = new Map();
     component.veri.satirlar.forEach((row, i) => {
@@ -358,14 +386,9 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), pe
     const periods = [...new Set(cells.map(formatReportMeasurePeriod))];
     notes.push(`Ölçüm dönemi: ${periods.join(', ')}.`);
   }
-  const partial = cells.filter((cell) => cell.kanitlar.some((ref) => partialRefs.has(ref)));
-  if (partial.length) {
-    const describe = (cell) => (cell.kapsam.kimlik ?? 'Rapor kapsamı') + ' (' + formatReportMeasurePeriod(cell) + ')';
-    const labels = component.tur === 'gosterge_karti'
-      ? component.veri.kartlar.flatMap(({ olcu }, i) => partial.includes(olcu) ? [(i + 1) + '. kart · ' + describe(olcu)] : [])
-      : [...new Set(partial.map(describe))];
-    notes.push(`${labels.join(', ')} için değerler yalnızca yetkili görünür görevleri yansıtır.`);
-  }
+  const fromCards = entry?.kaynak.tur === 'taslak' && parseRichTextLayoutId(entry.kaynak.bilesen)?.tur === 'gosterge_karti';
+  const partial = partialMeasureLabels(component, cells, partialRefs, catalog || fromCards);
+  if (partial.length) notes.push(`${partial.join(', ')} için değerler yalnızca yetkili görünür görevleri yansıtır.`);
   if (cells.length && scope) notes.push('Rapor kapsamı: ' + scope + '.');
   return notes.join(' ');
 }
@@ -481,6 +504,23 @@ function rowSupports(value, cited, single, { counts, comparison }) {
   });
 }
 
+// Dönem ekseninde aynı büyüklük ve kapsam gerekir. Katalog, kapsam eşitliğini sunucuda gruplar.
+export function chartSeriesCompatible(values, drawing, periodLabel, same = sameScope) {
+  const first = values[0];
+  const temporal = values.some((value) => value.period !== first.period)
+    && (drawing === 'cizgi' || periodLabel || values.every((value) => value.quantity === first.quantity));
+  return values.every((value) =>
+    (!(temporal || drawing === 'cizgi') || (value.quantity === first.quantity && Boolean(value.item.donem) === Boolean(first.item.donem)))
+    && (!temporal || (value.project === first.project && same(value.item, first.item))));
+}
+
+/** Dönüşüm seçenekleri, kayıtla aynı kanıt ve etiket kurallarından geçer. */
+export function conversionEvidenceCheck(pkg) {
+  const index = reportMeasureIndex(pkg);
+  const context = measureContext(index, pkg);
+  return (component, tur, veri) => generatedIssue({ ...component, tur, veri }, index, null, pkg, context);
+}
+
 function generatedIssue(component, index, chunkSources, evidencePackage, context, proposal = null) {
   const { tur, veri, sahip, kaynaklar } = component;
   if (!REPORT_MODEL_COMPONENT_TYPES.includes(tur)) return 'YAPI';
@@ -488,7 +528,8 @@ function generatedIssue(component, index, chunkSources, evidencePackage, context
   const cells = measurePositions(tur, veri).map(([, , cell]) => cell).filter((cell) => cell.tur !== 'metin' && cell.tur !== 'bos');
   if (cells.some((cell) => cell.tur !== 'deger' || cell.kaynak !== 'rota')) return 'OLCU';
   if (!proposal && index && cells.some((cell) => !matchesResolvedMeasure(cell, index, evidencePackage))) return 'OLCU';
-  if (sahip !== (cells.length ? 'sunucu' : 'model')) return 'YAPI';
+  // Tipli değer yalnızca sunucu bileşeninde; metin bileşeni model önerisi ya da 4I-E4A yönetici bileşeni olabilir.
+  if (cells.length ? sahip !== 'sunucu' : !['model', 'kullanici'].includes(sahip)) return 'YAPI';
   const identity = (cell, raw) => measureIdentity(cell.tur === 'bos' && raw ? raw : cell, index, context.counts);
   if (tur === 'tablo') {
     for (const [i, row] of veri.satirlar.entries()) {
@@ -524,9 +565,7 @@ function generatedIssue(component, index, chunkSources, evidencePackage, context
       const values = matrix[i].filter(Boolean);
       const first = values[0];
       const acrossProjects = values.some((value) => value.project !== first.project);
-      const temporal = values.some((value) => value.period !== first.period)
-        && (veri.cizim === 'cizgi' || series.noktalar.some(({ etiket }) => context.periods.has(etiket))
-          || values.every((value) => value.quantity === first.quantity));
+      if (!chartSeriesCompatible(values, veri.cizim, series.noktalar.some(({ etiket }) => context.periods.has(etiket)))) return 'OLCU';
       for (const [j, { etiket }] of series.noktalar.entries()) {
         const value = matrix[i][j];
         if (!value) continue;
@@ -535,9 +574,6 @@ function generatedIssue(component, index, chunkSources, evidencePackage, context
         const name = context.projectOf(series.ad, column, acrossProjects);
         if (veri.birim !== value.unit || [category, name].some((code) => code !== undefined && code !== value.project)) return 'OLCU';
         if ([etiket, series.ad].some((label) => context.periods.has(label) && label !== value.period)) return 'OLCU';
-        if ((temporal || veri.cizim === 'cizgi') && (value.quantity !== first.quantity
-          || Boolean(value.item.donem) !== Boolean(first.item.donem))) return 'OLCU';
-        if (temporal && (value.project !== first.project || !sameScope(value.item, first.item))) return 'OLCU';
       }
     }
   }
@@ -665,6 +701,23 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
 
 // ------------------------------------------------------------------ B1: kanonik v3 kompozisyon
 
+/**
+ * Serbest bileşen yerleşimi: `konum` ya bölümün bütün serbest bileşenlerinde vardır ya hiçbirinde. Tamsayıdır,
+ * 0..40 aralığındadır ve azalmaz. Sabit bloklar konum taşımaz. Yerleşim yoksa `null` (4I-E3B/C kompozisyonu aynen).
+ */
+function componentPlacement(blocks, path) {
+  const free = blocks.filter((block) => block.icerik === REPORT_COMPONENT_FREE_CONTENT);
+  const placed = blocks.filter((block) => Object.hasOwn(block, 'konum'));
+  if (!placed.length) return null;
+  if (placed.length !== free.length || placed.some((block) => block.icerik !== REPORT_COMPONENT_FREE_CONTENT)) throw new ReportCompositionError('SIRA', `${path}.bloklar`);
+  let previous = 0;
+  for (const block of free) {
+    if (!Number.isSafeInteger(block.konum) || block.konum < previous || block.konum > MAX_PLACEMENT) throw new ReportCompositionError('SIRA', `${path}.bloklar`);
+    previous = block.konum;
+  }
+  return blocks.map((block) => (block.icerik === REPORT_COMPONENT_FREE_CONTENT ? block.konum : null));
+}
+
 function coreProjection(composition) {
   const v2 = composition.rapor.yapi !== null;
   const { yapi, ...report } = composition.rapor;
@@ -693,10 +746,10 @@ function coreProjection(composition) {
  * göndergelerinin sıralı birleşimidir. `presentation` verildiğinde serbest bileşenler bölümün izin kümesine uymalıdır.
  *
  * @param {object} composition - Aday v3 kompozisyonu.
- * @param {{ knownRefs?: Set<string>, sourcePackage?: object|null, style?: object, presentation?: ReadonlyArray<object>|null }} [options] - Bağlam.
+ * @param {{ knownRefs?: Set<string>, sourcePackage?: object|null, style?: object, presentation?: ReadonlyArray<object>|null, blockCounts?: Map<string, number> }} [options] - Son serbest bileşen yerleştirilmiş alt başlıksa bölümün blok sayısı zorunludur.
  * @returns {object} Dondurulmuş kanonik kompozisyon.
  */
-export function validateReportCompositionV3(composition, { knownRefs = null, sourcePackage = null, style, presentation = null, evidencePackage = null } = {}) {
+export function validateReportCompositionV3(composition, { knownRefs = null, sourcePackage = null, style, presentation = null, evidencePackage = null, blockCounts = null } = {}) {
   exactKeys(composition, ['sema', 'rapor', 'bolumler', 'ek_kaynaklar'], '$');
   if (composition.sema !== REPORT_COMPOSITION_SCHEMA_V3) throw new ReportCompositionError('SEMA', '$.sema');
   if (!isPlainObject(composition.rapor) || !Object.hasOwn(composition.rapor, 'yapi')) throw new ReportCompositionError('ALAN', '$.rapor');
@@ -706,7 +759,7 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
     exactKeys(section, SECTION_KEYS, `$.bolumler[${index}]`);
     if (!structured && (section.amac !== null || section.kaynak_izni !== null)) throw new ReportCompositionError('ALAN', `$.bolumler[${index}]`);
     if (!Array.isArray(section.bloklar)) throw new ReportCompositionError('BLOK', `$.bolumler[${index}].bloklar`);
-    section.bloklar.forEach((block, blockIndex) => exactKeys(block, BLOCK_KEYS, `$.bolumler[${index}].bloklar[${blockIndex}]`));
+    section.bloklar.forEach((block, blockIndex) => exactKeys(block, isPlainObject(block) && Object.hasOwn(block, 'konum') ? PLACED_BLOCK_KEYS : BLOCK_KEYS, `$.bolumler[${index}].bloklar[${blockIndex}]`));
   });
   if (evidencePackage && knownRefs == null) knownRefs = reportCompositionKnownRefs(evidencePackage, sourcePackage);
   const core = validateReportComposition(coreProjection(composition), { knownRefs, sourcePackage, style });
@@ -717,9 +770,17 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
   const sections = composition.bolumler.map((section, index) => {
     const path = `$.bolumler[${index}]`;
     let list;
+    const placement = componentPlacement(section.bloklar, path);
+    const blockCount = blockCounts?.get(section.kimlik);
+    if (placement && section.bloklar.findLast((block) => block.icerik === REPORT_COMPONENT_FREE_CONTENT)?.tur === 'alt_baslik'
+      && !Number.isSafeInteger(blockCount)) throw new ReportCompositionError('SIRA', `${path}.bloklar.konum`);
+    if (placement && blockCounts?.has(section.kimlik)
+      && (!Number.isSafeInteger(blockCount) || blockCount < 0 || placement.some((position) => position > blockCount))) {
+      throw new ReportCompositionError('SIRA', `${path}.bloklar`);
+    }
     try {
-      list = validateReportSectionComponents({ sema: REPORT_COMPONENT_SCHEMA, bolum: section.kimlik, bilesenler: section.bloklar }, {
-        bolum: { kimlik: section.kimlik, rol: section.rol, kaynak_izni: section.kaynak_izni }, knownRefs, chunkSources, generated: true
+      list = validateReportSectionComponents({ sema: REPORT_COMPONENT_SCHEMA, bolum: section.kimlik, bilesenler: section.bloklar.map(({ konum, ...block }) => block) }, {
+        bolum: { kimlik: section.kimlik, rol: section.rol, kaynak_izni: section.kaynak_izni }, knownRefs, chunkSources, generated: true, placement, blockCount
       });
     } catch (error) {
       if (error instanceof ReportComponentError) throw new ReportCompositionError('BLOK', `${path}.bloklar`);
@@ -728,9 +789,12 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
     const free = list.bilesenler.map((block) => block.icerik === REPORT_COMPONENT_FREE_CONTENT);
     const generated = list.bilesenler.filter((_, position) => free[position]);
     const counts = new Map();
-    if (generated.at(-1)?.tur === 'alt_baslik' || generated.length > REPORT_GENERATED_COMPONENT_LIMITS.perSection) throw new ReportCompositionError('BLOK', path);
+    const last = generated.at(-1);
+    if ((last?.tur === 'alt_baslik' && !(placement?.[last.sira - 1] < blockCount)) || generated.length > REPORT_GENERATED_COMPONENT_LIMITS.perSection) throw new ReportCompositionError('BLOK', path);
     for (const block of generated) {
       const count = (counts.get(block.tur) ?? 0) + 1;
+      // 4I-E4A: yönetici bileşeni yalnızca yönetici düzeninde, kanıtsız vurgu kutusu olarak bulunur.
+      if (block.sahip === 'kullanici' && (!placement || block.tur !== 'vurgu_kutusu' || block.veri.kanitlar.length)) throw new ReportCompositionError('BLOK', path);
       if (generatedIssue(block, measures, chunkSources, evidencePackage, context)
         || count > reportComponentCapacity(section.kimlik, block.tur, REPORT_COMPONENT_MAX_PER_SECTION[block.tur])) {
         throw new ReportCompositionError('BLOK', path);
@@ -756,7 +820,8 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
     const coreSection = core.bolumler[index];
     return Object.freeze({
       kimlik: coreSection.kimlik, rol: coreSection.rol, baslik: coreSection.baslik, sira: coreSection.sira, zorunlu: coreSection.zorunlu,
-      sahip: coreSection.sahip, kaynaklar: Object.freeze(refs), bloklar: list.bilesenler,
+      sahip: coreSection.sahip, kaynaklar: Object.freeze(refs),
+      bloklar: placement ? Object.freeze(list.bilesenler.map((block, position) => (placement[position] === null ? block : Object.freeze({ ...block, konum: placement[position] })))) : list.bilesenler,
       amac: structured ? coreSection.amac : null, kaynak_izni: structured ? coreSection.kaynak_izni : null
     });
   });
@@ -808,9 +873,21 @@ export function composeReportDraft({ draftId, style, plan, draft, evidencePackag
     period: evidencePackage.istek.donem, dataInstant: evidencePackage.veri_ani, digests, sourcePackage, knownRefs
   });
   if (!plan.bilesenler) return base;
+  for (const section of draft.bolumler) {
+    // Doğrudan çağrıda da yerleştirilen başlıklar Word'e yazılacak anlatı ile birlikte denetlenir.
+    const placed = (section.bilesenler ?? []).filter((component) => Object.hasOwn(component, 'konum'));
+    if (!placed.length) continue;
+    const blocks = section.paragraflar.map(({ bicim, metin }) => ({
+      tur: bicim?.blok ?? 'paragraf', parcalar: hasRenderableReportText(metin ?? '') ? bicim?.parcalar : []
+    }));
+    if (placed.some(({ konum }) => !richTextLayoutPositionValid(blocks, konum)) || !layoutHeadingsValid(placed, blocks)) {
+      throw new ReportCompositionError('SIRA', `$.bolumler.${section.kimlik}`);
+    }
+  }
   const components = new Map(draft.bolumler.map((section) => [section.kimlik, section.bilesenler ?? []]));
   return buildReportCompositionV3(base, components, {
-    knownRefs, sourcePackage, style, evidencePackage, presentation: reportComponentPresentation(plan.bilesenler)
+    knownRefs, sourcePackage, style, evidencePackage, presentation: reportComponentPresentation(plan.bilesenler),
+    blockCounts: new Map(draft.bolumler.map((section) => [section.kimlik, section.paragraflar.length]))
   });
 }
 

@@ -508,7 +508,7 @@ function requireOptions(options, style, plan, sourcePackage, activeSections) {
     haric: plan.yapi.haric_kaynaklar.length,
     duzenNotu: reportStructureOrderNote(plan, written)
   } : null;
-  return { kapak, gorseller, bilesenli: Boolean(plan.bilesenler), ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
+  return { kapak, gorseller, yerlesim: raw.yerlesim, bilesenli: Boolean(plan.bilesenler), ekleriKapat: closed.includes('ekler'), onay, onayAni, taslakSurumu, duzenlenenBolumler: [...edited], ekKaynaklar, yapi };
 }
 
 function requireSourcePackage(value) {
@@ -1521,7 +1521,7 @@ function sourceNote(pkg, facts, projectCodes, options = {}) {
   if (hasNotes) sources.push('rapor için açık rızayla okunan görev notları');
   sentences.push(`Bu rapor, ${formatInstant(pkg.veri_ani)} veri anı itibarıyla ${LIST.format(sources)} kullanılarak hazırlanmıştır.`);
   if (!hasNotes) sentences.push('Görev notları bu rapora dahil edilmemiştir.');
-  sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli));
+  sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli, Boolean(options.yerlesim)));
   const selectionSentence = taskSelectionSentence(pkg);
   if (selectionSentence) sentences.push(selectionSentence);
   const tamlik = isPlainObject(pkg.tamlik) ? pkg.tamlik : {};
@@ -1759,7 +1759,7 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
         satirlar: appendix.rows
       }
       : null,
-    onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli),
+    onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli, Boolean(options.yerlesim)),
     kaynakNotu: sourceNote(pkg, facts, projectCodes, options),
     ...(options.yapi ? { yapiDuzeniNotu: options.yapi.duzenNotu } : {})
   });
@@ -1977,6 +1977,22 @@ function isProjectTableSpacer(block) {
   return block.startsWith('<w:p') && !placeholdersOf(block).length && styleOf(block) === null && !/<w:r(?=[\s>/])/u.test(block);
 }
 
+// Başlıklar bir bütün olarak taşınır. Yalnız farklı başlıkları birbirine bağlayan
+// yer işaretleri bölüm sırasını kısıtlar. Çıktıdaki bütün uçlar ayrıca denetlenir.
+function headingBookmarkPairs(grouped, namespaces) {
+  const starts = new Map();
+  const pairs = [];
+  for (const { id, heading } of grouped) {
+    if (!heading?.includes('bookmark')) continue;
+    for (const { value: [kind, key] } of templateBookmarkPositions(heading, namespaces)) {
+      if (key === undefined) continue;
+      if (kind === 'bookmarkStart') starts.set(key, id);
+      else if (starts.has(key) && starts.get(key) !== id) pairs.push([starts.get(key), id]);
+    }
+  }
+  return pairs;
+}
+
 function structuredTemplateLayout(xml, layout, dataRow) {
   const { bodyStart, grouped, documentNamespaces, projectTable } = layout;
   const closing = grouped.find(({ id }) => id === 'genel_sonuc');
@@ -2017,7 +2033,8 @@ function structuredTemplateLayout(xml, layout, dataRow) {
     if (paragraph?.depth === depth) paragraph = null;
   });
   parser.write(xml).close();
-  return { sections: grouped.map(({ id }) => id), closingNeedsWrapper, projectRowBookmarks };
+  return { sections: grouped.map(({ id }) => id), closingNeedsWrapper, projectRowBookmarks,
+    headingPairs: headingBookmarkPairs(grouped, documentNamespaces) };
 }
 
 /** Yapılı belge için şablonun zorunlu gruplarını ve yineleme sınırlarını denetler. */
@@ -2384,8 +2401,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   let renderedComponents = 0;
   const partialRefs = reportPartialMeasureRefs(pkg.kanitlar);
   const noteParagraph = (text) => `<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(text)}</w:p>`;
-  const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem, scope));
-  const sourceRun = (item) => textRun(` (Dayanak: ${reportSourceLabel(item.kanitlar)})`);
+  const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem, scope, options.yerlesim?.get(component.kimlik)));
+  // 4I-E4A: yönetici vurgusu kanıt göstermez; kaynağı "Yönetici notu" olarak açıkça yazılır.
+  const sourceRun = (item) => textRun(item.kanitlar.length ? ` (Dayanak: ${reportSourceLabel(item.kanitlar)})` : ' (Yönetici notu)');
   const componentXml = (component) => {
     const data = component.veri;
     renderedComponents += 1;
@@ -2531,16 +2549,26 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         const section = written.get(sectionId);
         if ((!group.ozel && group.id !== sectionId) || !section) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'bolum_basligi');
         // Yöneticinin düzenlediği bölüm (4I-D) kendi kapalı blok biçimiyle; düzenlenmemiş bölüm 4I-C davranışıyla yazılır.
-        if (section.paragraflar.some((paragraph) => paragraph.bicim)) {
-          out.push(richNarrativeParagraphs(section.paragraflar, () => numbering.allocate()));
-        } else {
-          const texts = section.paragraflar.map((paragraph) => paragraph.metin);
-          // Öncelikler tek paragraf olduğunda madde imi kullanılmaz; birden çok paragraf şablondaki liste biçimini alır.
-          const pPr = name === 'ONCELIKLER' && texts.length < 2 ? '<w:pPr><w:pStyle w:val="BilginGovde"/></w:pPr>' : null;
-          out.push(narrativeParagraphs(block, texts, pPr, plan.yapi ? documentNamespaces : null));
+        const rich = section.paragraflar.some((paragraph) => paragraph.bicim);
+        const texts = section.paragraflar.map((paragraph) => paragraph.metin);
+        // Öncelikler tek paragraf olduğunda madde imi kullanılmaz; birden çok paragraf şablondaki liste biçimini alır.
+        const pPr = name === 'ONCELIKLER' && texts.length < 2 ? '<w:pPr><w:pStyle w:val="BilginGovde"/></w:pPr>' : null;
+        const writeNarrative = (from, to) => {
+          if (to <= from) return;
+          out.push(rich
+            ? richNarrativeParagraphs(section.paragraflar.slice(from, to), () => numbering.allocate())
+            : narrativeParagraphs(block, texts.slice(from, to), pPr, plan.yapi ? documentNamespaces : null));
+        };
+        // 4I-E3B/C: kompozisyon sırası anlatı, serbest bileşenler, sunucu blokları ve öne çıkan tespittir. 4I-E4A: yönetici
+        // düzeninde her serbest bileşen `konum` paragrafından sonra yazılır; liste bölünmez (sunucu kayıtta doğrular).
+        let cursor = 0;
+        for (const component of componentSections.get(sectionId) ?? []) {
+          const at = Object.hasOwn(component, 'konum') ? Math.min(component.konum, texts.length) : texts.length;
+          writeNarrative(cursor, at);
+          cursor = Math.max(cursor, at);
+          out.push(componentXml(component));
         }
-        // 4I-E3B/C: kompozisyon sırası anlatı, serbest bileşenler, sunucu blokları ve öne çıkan tespittir.
-        for (const component of componentSections.get(sectionId) ?? []) out.push(componentXml(component));
+        writeNarrative(cursor, texts.length);
         continue;
       }
       switch (name) {

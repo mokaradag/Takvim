@@ -1,4 +1,3 @@
-import { EDITORIAL_FORBIDDEN_CHARS } from './reportEditorial.js';
 import {
   REPORT_BLOCK_CONTENT_RULES,
   REPORT_BLOCK_OWNERS,
@@ -10,7 +9,7 @@ import {
   REPORT_SERVER_BLOCKS_BY_ROLE
 } from './reportComposition.js';
 import { REPORT_NARRATIVE_LIMITS, REPORT_REQUEST_LIMITS } from './reportRequest.js';
-import { hasRenderableReportText, isWellFormedReportText, RICH_TEXT_LIMITS } from './reportRichText.js';
+import { validComponentText, RICH_TEXT_LIMITS } from './reportRichText.js';
 import { REPORT_SOURCE_REF_PATTERN } from './reportSources.js';
 import { REPORT_CUSTOM_SECTION_ID, REPORT_CUSTOM_SECTION_ROLES } from './reportStructure.js';
 
@@ -138,7 +137,6 @@ const SOURCE_ID = /^Y(?:0|[1-9]\d{0,2})$/u;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/u;
 export const COLUMN_ID = /^[a-z][a-z0-9_]{0,23}$/u;
 const SCOPE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/u;
-const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
 const SERVER_SECTION_ROLES = new Set(['kaynak_yontem', 'ekler']);
 const NARRATIVE_CONTENT = new Set(['anlati', REPORT_COMPONENT_FREE_CONTENT]);
 /** Birime göre yapısal değer sınırları; birimler arasında dönüştürme yapılmaz. */
@@ -172,9 +170,8 @@ function dense(value, min, max, path) {
 
 /** Güvenilmez düz metin: NFC ve kırpma dışında değiştirilmez; görünmez, denetim ve yön karakterleri reddedilir. */
 function text(value, limit, path) {
-  if (typeof value !== 'string' || !isWellFormedReportText(value) || EDITORIAL_FORBIDDEN_CHARS.test(value) || IGNORABLE.test(value)) fail('METIN', path);
+  if (!validComponentText(value)) fail('METIN', path);
   const normalized = value.normalize('NFC').trim();
-  if (!normalized || !hasRenderableReportText(normalized)) fail('METIN', path);
   if (Array.from(normalized).length > limit) fail('SINIR', path);
   return normalized;
 }
@@ -589,6 +586,7 @@ export function validateReportSectionComponents(raw, options) {
   components.forEach((component, index) => {
     if (component.tur !== 'alt_baslik') return;
     const next = components[index + 1];
+    if (options.placement && options.placement[index] !== null && (options.placement[index + 1] ?? options.blockCount) > options.placement[index]) return;
     if (!next || next.tur === 'alt_baslik') fail('YAPI', `$.bilesenler[${index}]`);
   });
   return Object.freeze({ sema: REPORT_COMPONENT_SCHEMA, bolum: section.kimlik, bilesenler: Object.freeze(components) });

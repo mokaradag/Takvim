@@ -15,6 +15,7 @@ import { claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIss
 
 export function StudioReview({ active = true, draft, doc, readOnly, invalid = null, onReviewed, onApprove, onKeepIssue = null, onEdit }) {
   const sections = doc.bolumler;
+  const edited = useMemo(() => studioPendingSections(doc, draft.ozgun), [doc, draft.ozgun]);
   const metaById = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
   const originalById = useMemo(() => new Map(draft.ozgun.bolumler.map((section) => [section.kimlik, section])), [draft.ozgun]);
   const evidenceById = useMemo(() => new Map(draft.kanitlar.map((item) => [item.kimlik, item])), [draft.kanitlar]);
@@ -64,6 +65,12 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   }, [selected]);
 
   const section = reviewable.find((item) => item.kimlik === selected) ?? reviewable[0];
+  const components = section ? sectionFreeComponents(draft.kompozisyon, section.kimlik) : [];
+  const savedSection = draft.belge?.bolumler.find((item) => item.kimlik === section?.kimlik);
+  const separate = components.length > 0 && pendingSections.has(section?.kimlik);
+  const renderComponents = (position) => separate ? null : <ReportComponents key={`yer-${position}`} layout={section.bilesenler}
+    components={components.filter((block) => (block.konum ?? section.bloklar.length) === position)}
+    captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />;
   const meta = section ? metaById.get(section.kimlik) : null;
   const unsaved = pendingSections.has(section?.kimlik);
   const reviewed = isReviewed(section?.kimlik);
@@ -145,7 +152,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
                 <span className="ers-review-check" aria-hidden="true">{itemReviewed ? <Icons.Check size={12} /> : (sectionNumbers.get(item.kimlik) ?? '—')}</span>
                 <span className="ers-review-title">{itemMeta?.baslik}</span>
                 <span className="ers-review-tag">{pendingSections.has(item.kimlik) ? 'Kaydedilmedi'
-                  : empty ? 'Kaldırılacak' : itemReviewed ? 'İncelendi' : itemMeta?.duzenlendi ? 'Düzenlendi' : 'Model taslağı'}</span>
+                  : empty ? 'Kaldırılacak' : itemReviewed ? 'İncelendi' : itemMeta?.duzenlendi || edited.has(item.kimlik) ? 'Düzenlendi' : 'Model taslağı'}</span>
                 {sectionIssues(item.kimlik).some((issue) => issue.durum === 'acik') && <span className="ers-review-tag is-issue">{sectionIssues(item.kimlik).some((issue) => issue.tur === 'bilesen') ? 'İşaretli kayıt' : 'İşaretli ifade'}</span>}
               </button>
             </li>;
@@ -170,17 +177,21 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
           canShow={(issue) => !comparing || (sameHighlight && claimIssueHighlight(issue, section.one_cikan_tespit))}
           onShow={(issue, trigger) => Boolean(issueCardRef.current?.reveal(issue.kimlik, { trigger }))} />
         <div className="ers-review-text" ref={reviewTextRef}>
-          {!comparing && <RichBlocks blocks={section.bloklar} flags={claimIssueFlags(sectionIssues(section.kimlik))} />}
+          {!comparing && <RichBlocks blocks={section.bloklar} atBoundary={renderComponents} flags={claimIssueFlags(sectionIssues(section.kimlik))} />}
           {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
-          {blocksChanged && <details open={before === after || undefined}>
+          {separate && <section>
+            <strong>Son kayıttaki bileşenler (kaydedilmemiş metinden ayrı)</strong>
+            <ReportComponents components={components} layout={savedSection?.bilesenler} captions={captions}
+              partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />
+          </section>}
+          {blocksChanged && <details open={before === after || components.length > 0 || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>
             <div className="ers-diff">
               <section><strong>Model taslağı</strong><RichBlocks blocks={original.bloklar} /></section>
-              <section><strong>Güncel metin</strong><RichBlocks blocks={section.bloklar} /></section>
+              <section><strong>Güncel metin</strong><RichBlocks blocks={section.bloklar} atBoundary={renderComponents} /></section>
             </div>
           </details>}
-          {comparing && !blocksChanged && before === after && <RichBlocks blocks={section.bloklar} />}
-          <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />
+          {comparing && !blocksChanged && before === after && <RichBlocks blocks={section.bloklar} atBoundary={renderComponents} />}
           {comparing && original.one_cikan_tespit !== section.one_cikan_tespit
             ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
               <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />

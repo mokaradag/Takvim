@@ -1,0 +1,748 @@
+/**
+ * Bilgin Aşama 4I-E4A — etkileşimli rapor kompozisyonu.
+ *
+ * Katman A (saf alan): düzen sözleşmesi, konum ve liste kuralı, adım adım taşıma, yapısal dönüşümler, ölçüden bileşen,
+ * kimlik üretimi. Katman B (bütünleşme): gerçek Stüdyo hizmeti, kayıt, kimlik geçmişi, onay yaşam döngüsü ve Word
+ * belgesi bellek içi ikizle çalışır; model yanıtı belirlenimcidir ve yeni model çağrısı yapılmaz. Veriler sentetiktir.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readDocxStringProperties } from './helpers/docxXml.mjs';
+import { readZipEntries } from './helpers/docxPackage.mjs';
+import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
+import { componentGateway } from './helpers/reportComponentScenario.mjs';
+import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
+
+registerServerOnlyShim();
+
+const svc = await import('../src/server/ai/report/reportStudioService.js');
+const richText = await import('../src/domain/ai/report/reportRichText.js');
+const editing = await import('../src/domain/ai/report/reportCompositionEditing.js');
+const composition = await import('../src/domain/ai/report/reportComponentComposition.js');
+const sectionPlan = await import('../src/domain/ai/report/reportSectionPlan.js');
+const { REPORT_CANONICAL_NARRATIVE_SECTIONS: CANONICAL } = await import('../src/domain/ai/report/reportStructure.js');
+
+const paragraph = (metin) => ({ tur: 'paragraf', parcalar: [{ metin }] });
+const item = (tur, metin) => ({ tur, parcalar: [{ metin }] });
+const entry = (kimlik, konum, kaynak = { tur: 'taslak', bilesen: kimlik }) => ({ kimlik, konum, kaynak });
+
+// ---------------------------------------------------------------- Katman A: saf alan
+
+test('düzen sözleşmesi kapalıdır: kimlik bölüme ait, konum aralıkta, liste bölünmez, alanlar sınırlıdır', () => {
+  const blocks = [paragraph('Birinci.'), item('madde', 'Bir'), item('madde', 'İki'), paragraph('Son.')];
+  const valid = richText.validateRichTextLayout([entry('faaliyetler:grafik.1', 1), entry('faaliyetler:tablo.1', 3)], 'faaliyetler', blocks);
+  assert.deepEqual(valid.map((value) => [value.kimlik, value.konum, value.baslik, value.cizim]), [['faaliyetler:grafik.1', 1, null, null], ['faaliyetler:tablo.1', 3, null, null]]);
+  const rejects = (raw) => assert.throws(() => richText.validateRichTextLayout(raw, 'faaliyetler', blocks), richText.RichTextError);
+  rejects([entry('faaliyetler:grafik.1', 2)]);
+  rejects([entry('riskler:grafik.1', 0)]);
+  rejects([entry('faaliyetler:grafik.1', 5)]);
+  rejects([entry('faaliyetler:grafik.1', 3), entry('faaliyetler:tablo.1', 1)]);
+  rejects([entry('faaliyetler:paragraf.1', 0)]);
+  rejects([entry('faaliyetler:grafik.01', 0)]);
+  rejects([{ ...entry('faaliyetler:grafik.1', 0), veri: {} }]);
+  rejects([{ ...entry('faaliyetler:grafik.1', 0), cizim: 'pasta' }]);
+  rejects([{ ...entry('faaliyetler:vurgu_kutusu.1', 0, { tur: 'yonetici', nitelik: 'bilgi', metin: 'x'.repeat(601) }) }]);
+  rejects([entry('faaliyetler:alt_baslik.1', 0, { tur: 'olcu', olculer: ['E1'] })]);
+  rejects([entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: ['E1', 'E1'] })]);
+  rejects([{ ...entry('faaliyetler:madde_listesi.1', 0), baslik: 'Başlık' }]);
+});
+
+test('belge düzeyinde kimlik tektir ve bir taslak bileşeni en çok bir kez yerleşir; düzensiz bölümün anahtarı değişmez', () => {
+  const section = (kimlik, bilesenler) => ({ kimlik, bloklar: [paragraph('Metin.')], ...(bilesenler ? { bilesenler } : {}) });
+  const doc = (a, b) => ({ sema: richText.RICH_TEXT_SCHEMA, bolumler: [section('faaliyetler', a), section('riskler', b)] });
+  const ids = ['faaliyetler', 'riskler'];
+  assert.throws(() => richText.validateRichTextDocument(doc([entry('faaliyetler:grafik.1', 0)], [entry('riskler:grafik.1', 1, { tur: 'taslak', bilesen: 'faaliyetler:grafik.1' })]), { sectionIds: ids }), (error) => error.code === 'RICH_TEXT_LAYOUT');
+  assert.throws(() => richText.validateRichTextDocument(doc([
+    entry('faaliyetler:grafik.1', 0), entry('faaliyetler:grafik.1', 1, { tur: 'olcu', olculer: ['E1'] })
+  ]), { sectionIds: ids }), (error) => error.code === 'RICH_TEXT_LAYOUT');
+  const plain = richText.validateRichTextDocument(doc(), { sectionIds: ids });
+  assert.equal(Object.hasOwn(plain.bolumler[0], 'bilesenler'), false);
+  assert.equal(richText.richTextSectionKey(plain.bolumler[0]), '{"kimlik":"faaliyetler","bloklar":[{"tur":"paragraf","parcalar":[{"metin":"Metin."}]}],"one_cikan_tespit":null}');
+  assert.equal(richText.richTextSectionKey(plain.bolumler[0]), richText.richTextNarrativeKey(plain.bolumler[0]));
+  const placed = richText.validateRichTextDocument(doc([entry('faaliyetler:grafik.1', 0)]), { sectionIds: ids });
+  assert.notEqual(richText.richTextSectionKey(placed.bolumler[0]), richText.richTextSectionKey(plain.bolumler[0]));
+  assert.equal(richText.richTextNarrativeKey(placed.bolumler[0]), richText.richTextNarrativeKey(plain.bolumler[0]));
+});
+
+test('adım adım taşıma önce komşu bileşenle yer değiştirir, sonra anlatı sınırı atlar; liste içine düşmez', () => {
+  const blocks = [paragraph('A'), item('numara', '1'), item('numara', '2'), paragraph('B')];
+  assert.deepEqual(editing.validLayoutPositions(blocks), [0, 1, 3, 4]);
+  let entries = [entry('faaliyetler:tablo.1', 4), entry('faaliyetler:grafik.1', 4)];
+  entries = editing.stepLayoutEntry(entries, 'faaliyetler:grafik.1', -1, blocks);
+  assert.deepEqual(entries.map((value) => [value.kimlik, value.konum]), [['faaliyetler:grafik.1', 4], ['faaliyetler:tablo.1', 4]]);
+  entries = editing.stepLayoutEntry(entries, 'faaliyetler:grafik.1', -1, blocks);
+  assert.deepEqual(entries.map((value) => [value.kimlik, value.konum]), [['faaliyetler:grafik.1', 3], ['faaliyetler:tablo.1', 4]]);
+  entries = editing.stepLayoutEntry(entries, 'faaliyetler:grafik.1', -1, blocks);
+  assert.equal(entries[0].konum, 1, 'numaralı liste atlanır');
+  entries = editing.stepLayoutEntry(entries, 'faaliyetler:grafik.1', -1, blocks);
+  entries = editing.stepLayoutEntry(entries, 'faaliyetler:grafik.1', -1, blocks);
+  assert.equal(entries, null, 'bölüm başında adım yok');
+  assert.equal(editing.normalizeLayoutPosition(blocks, 2), 3);
+  assert.deepEqual(editing.layoutAfterNarrativeReplace([entry('faaliyetler:tablo.1', 1)], 2).map((value) => value.konum), [2]);
+});
+
+const cell = (deger, kanit, birim = 'adet') => ({ tur: 'deger', deger, birim, donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, kapsam: { tur: 'rapor' }, kaynak: 'rota', kanitlar: [kanit] });
+
+test('tablo↔grafik dönüşümü değeri ve eksik değeri korur; kanıt kaybı ya da karışık birim dönüşümü kapatır', () => {
+  const table = {
+    kimlik: 'faaliyetler:tablo.1', tur: 'tablo', sahip: 'sunucu', veri: {
+      baslik: 'Projeye göre tamamlanan', sutunlar: [{ kimlik: 'proje', baslik: 'Proje', tur: 'metin' }, { kimlik: 'tamam', baslik: 'Tamamlanan', tur: 'olcu', birim: 'adet' }],
+      satirlar: [{ hucreler: [{ tur: 'metin', metin: 'PRJ-A' }, cell(3, 'E1')], kanitlar: ['E1'] }, { hucreler: [{ tur: 'metin', metin: 'PRJ-B' }, { tur: 'bos' }], kanitlar: ['E2'] }]
+    }
+  };
+  assert.throws(() => editing.convertComponentData(table, 'grafik'), (error) => error instanceof editing.ReportLayoutError && /dayanak/u.test(error.reason));
+  table.veri.sutunlar.push({ kimlik: 'acik', baslik: 'Açık', tur: 'olcu', birim: 'adet' });
+  table.veri.satirlar[0].hucreler.push({ tur: 'bos' });
+  table.veri.satirlar[1].hucreler.push(cell(2, 'E2'));
+  composition.validateReportComponent({ ...table, sira: 1, icerik: 'bilesen', kaynaklar: ['E1', 'E2'] },
+    { bolum: { kimlik: 'faaliyetler' }, koken: 'sunucu', generated: true, deriveRefs: true });
+  const chart = editing.convertComponentData(table, 'grafik', { cizim: 'cubuk' });
+  assert.equal(chart.cizim, 'cubuk');
+  assert.deepEqual(chart.seriler[0].noktalar.map((point) => point.olcu.tur === 'deger' ? point.olcu.deger : null), [3, null], 'eksik değer sıfıra dönmez');
+  assert.deepEqual(editing.convertComponentData({ tur: 'grafik', veri: chart }, 'tablo').satirlar[1].kanitlar, ['E2']);
+  assert.throws(() => editing.convertComponentData({ tur: 'grafik', veri: { ...chart, seriler: chart.seriler.slice(0, 1) } }, 'tablo'), editing.ReportLayoutError, 'değersiz kategori tabloda dayanaksız kalır');
+  assert.throws(() => editing.convertComponentData(table, 'grafik', { cizim: 'cizgi' }), editing.ReportLayoutError);
+  const mixed = structuredClone(table);
+  mixed.veri.sutunlar.push({ kimlik: 'oran', baslik: 'Oran', tur: 'olcu', birim: 'yuzde' });
+  for (const row of mixed.veri.satirlar) row.hucreler.push({ tur: 'bos' });
+  assert.throws(() => editing.convertComponentData(mixed, 'grafik'), /aynı birimde/u);
+  const options = editing.componentConversionOptions({ tur: 'madde_listesi', veri: { ogeler: [] } });
+  assert.ok(options.every((option) => !option.uygun && option.neden));
+});
+
+test('ölçülerden kurulan bileşen yalnızca dolu ve aynı birimli değerleri kullanır; kimlik yeniden verilmez', () => {
+  const measures = [{ kimlik: 'E1', etiket: 'Açık görev', olcu: cell(4, 'E1') }, { kimlik: 'E2', etiket: 'Geciken görev', olcu: cell(1, 'E2') }];
+  const chart = editing.buildMeasureComponentData('grafik', measures, { baslik: 'Açık iş görünümü' });
+  assert.deepEqual(chart.seriler[0].noktalar.map((point) => point.olcu.deger), [4, 1]);
+  assert.equal(editing.buildMeasureComponentData('gosterge_karti', measures).kartlar.length, 2);
+  assert.throws(() => editing.buildMeasureComponentData('gosterge_karti', [...measures, { etiket: 'Pay', olcu: cell(25, 'E3', 'yuzde') }]), /aynı birimde/u);
+  assert.throws(() => editing.buildMeasureComponentData('grafik', [...measures, { kimlik: 'E3', etiket: 'Pay', olcu: cell(25, 'E3', 'yuzde') }]), editing.ReportLayoutError);
+  assert.throws(() => editing.materializeLayoutEntry(entry('faaliyetler:tablo.3', 0, { tur: 'olcu', olculer: ['E9'] }), { draftComponents: new Map(), measures: new Map() }), editing.ReportLayoutError);
+  assert.equal(editing.nextLayoutId('faaliyetler', 'grafik', ['faaliyetler:grafik.1', 'faaliyetler:grafik.3', 'riskler:grafik.7']), 'faaliyetler:grafik.4');
+  const callout = editing.materializeLayoutEntry(entry('riskler:vurgu_kutusu.2', 0, { tur: 'yonetici', nitelik: 'karar_ihtiyaci', metin: 'Bütçe onayı gerekiyor.' }), { draftComponents: new Map(), measures: new Map() });
+  assert.deepEqual([callout.sahip, callout.veri.kanitlar], ['kullanici', []]);
+});
+
+test('bölüm sırası: yalnızca özel yapıda açılış ile kapanış arası yer değiştirir; belge bu kuralla doğrulanır', () => {
+  const plan = (kip) => ({ yapi: { kip }, bolumler: ['yonetici_degerlendirmesi', 'faaliyetler', 'riskler', 'oncelikler', 'genel_sonuc'].map((kimlik) => ({ kimlik })) });
+  assert.deepEqual(sectionPlan.reportMovableSections(plan('ozel')), ['faaliyetler', 'riskler', 'oncelikler']);
+  assert.deepEqual(sectionPlan.reportMovableSections(plan('akilli')), [], 'akıllı yapıda sıra kurumsal sıradır');
+  assert.deepEqual(sectionPlan.reportMovableSections({ bolumler: plan('ozel').bolumler }), [], 'yapısız planda taşıma yok');
+  const ok = ['yonetici_degerlendirmesi', 'oncelikler', 'faaliyetler', 'riskler', 'genel_sonuc'];
+  assert.equal(sectionPlan.reportSectionOrderValid(plan('ozel'), ok), true);
+  const sparse = [...ok];
+  delete sparse[2];
+  assert.equal(sectionPlan.reportSectionOrderValid(plan('ozel'), sparse), false);
+  assert.equal(sectionPlan.reportSectionOrderValid(plan('akilli'), ok), false);
+  assert.equal(sectionPlan.reportSectionOrderValid(plan('ozel'), ['faaliyetler', 'yonetici_degerlendirmesi', 'riskler', 'oncelikler', 'genel_sonuc']), false, 'açılış yerinde kalır');
+  assert.equal(sectionPlan.reportSectionOrderValid(plan('ozel'), ['yonetici_degerlendirmesi', 'faaliyetler', 'faaliyetler', 'oncelikler', 'genel_sonuc']), false, 'yinelenen bölüm');
+  assert.throws(() => sectionPlan.reorderReportSectionPlan(plan('ozel'), ok, {}), (error) => error.code === 'PLAN_BINDING', 'köken bağı olmayan plan sıralanmaz');
+  const sections = ['yonetici_degerlendirmesi', 'faaliyetler', 'riskler', 'genel_sonuc'];
+  const document = (ids) => ({ sema: richText.RICH_TEXT_SCHEMA, bolumler: ids.map((kimlik) => ({ kimlik, bloklar: [paragraph(kimlik)] })) });
+  const swapped = ['yonetici_degerlendirmesi', 'riskler', 'faaliyetler', 'genel_sonuc'];
+  assert.throws(() => richText.validateRichTextDocument(document(swapped), { sectionIds: sections }), (error) => error.code === 'RICH_TEXT_SECTIONS');
+  assert.deepEqual(richText.validateRichTextDocument(document(swapped), { sectionIds: sections, movableSectionIds: ['faaliyetler', 'riskler'] }).bolumler.map((value) => value.kimlik), swapped);
+  assert.throws(() => richText.validateRichTextDocument(document(['faaliyetler', 'yonetici_degerlendirmesi', 'riskler', 'genel_sonuc']), { sectionIds: sections, movableSectionIds: ['faaliyetler', 'riskler'] }));
+  assert.throws(() => richText.validateRichTextDocument(document(['yonetici_degerlendirmesi', 'riskler', 'riskler', 'genel_sonuc']), { sectionIds: sections, movableSectionIds: ['faaliyetler', 'riskler'] }));
+});
+
+// ---------------------------------------------------------------- Katman B: gerçek Stüdyo hattı
+
+const TEAM = Object.freeze({ tur: 'ekip', kimlikler: ['tum_ekip'] });
+const config = (gorseller = 'ayrintili') => ({
+  sema: '4i-studyo-1',
+  istek: { rapor_turu: 'haftalik', kapsam: TEAM, ayrinti: 'standart' },
+  yazim: { hedef_kitle: 'ust_yonetim', uslup: 'analitik' },
+  sunum: { gorseller, kapak: 'koyu', bilesenler: { bolumler: [] } }
+});
+const generate = (deps, body) => svc.generateStudioDraft({ deps, body: { yapilandirma: body } });
+const save = (deps, state, belge) => svc.saveStudioDraft({ draftId: state.kimlik, deps, body: { surum: state.surum, incelemeSurumu: state.incelemeSurumu, belge } });
+const withLayout = (view, sectionId, layout) => ({
+  ...structuredClone(view.belge),
+  bolumler: view.belge.bolumler.map((section) => (section.kimlik === sectionId ? { ...structuredClone(section), bilesenler: layout } : structuredClone(section)))
+});
+const freeOf = (state, sectionId) => state.kompozisyon.bolumler.find((section) => section.kimlik === sectionId).bloklar.filter((block) => block.icerik === 'bilesen');
+async function rejectsCode(promise, kod = null) {
+  await assert.rejects(promise, (error) => error.code === 'STUDIO_EDIT_INVALID' && (!kod || error.details?.kod === kod));
+}
+function wordParagraphs(buffer) {
+  const xml = readZipEntries(buffer).get('word/document.xml').toString('utf8');
+  return [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/gu)].map((match) => [...match[0].matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/gu)].map((part) => part[1]).join(''));
+}
+
+test('yönetici düzeni: araya yerleştirme, dönüştürme, yeni kimlik, yönetici vurgusu; kayıt, inceleme, onay ve Word aynı kompozisyonu taşır', async () => {
+  const gateway = componentGateway({ ikiParagraf: true, faaliyetBeyani: true });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    assert.equal(gateway.calls.length, 1);
+    const section = view.belge.bolumler.find((value) => value.kimlik === 'faaliyetler');
+    const original = freeOf(view, 'faaliyetler');
+    assert.ok(original.every((block) => !Object.hasOwn(block, 'konum')), 'varsayılan düzende konum yok');
+    const table = original.find((block) => block.tur === 'tablo');
+    const chartId = editing.nextLayoutId('faaliyetler', 'grafik', view.duzen.kimlikler);
+    const calloutId = editing.nextLayoutId('faaliyetler', 'vurgu_kutusu', view.duzen.kimlikler);
+    const layout = [
+      { kimlik: chartId, konum: 0, kaynak: { tur: 'taslak', bilesen: table.kimlik }, baslik: 'İş akışına göre tamamlanan', cizim: 'yatay_cubuk' },
+      { kimlik: calloutId, konum: 1, kaynak: { tur: 'yonetici', nitelik: 'karar_ihtiyaci', metin: 'Saha ekibine ek kaynak kararı bu hafta verilmeli.' }, baslik: null, cizim: null },
+      ...original.filter((block) => block.kimlik !== table.kimlik).map((block) => ({ kimlik: block.kimlik, konum: section.bloklar.length, kaynak: { tur: 'taslak', bilesen: block.kimlik }, baslik: null, cizim: null }))
+    ];
+    const claimsBefore = view.iddialar.length;
+    const activity = view.iddialar.find((claim) => claim.bolum === 'faaliyetler');
+    assert.ok(activity);
+    const saved = await save(deps, view, withLayout(view, 'faaliyetler', layout));
+    assert.equal(saved.surum, view.surum + 1, 'yerleşim maddi değişikliktir');
+    const placed = freeOf(saved, 'faaliyetler');
+    const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+    const { style } = await loadStudioAssets();
+    const checkCount = (count) => composition.validateReportCompositionV3(saved.kompozisyon, { style, blockCounts: new Map([['faaliyetler', count]]) });
+    checkCount(section.bloklar.length);
+    for (const count of [NaN, -1, 2.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => checkCount(count), (error) => error.code === 'SIRA');
+    assert.throws(() => checkCount(0), (error) => error.code === 'SIRA');
+    assert.deepEqual(placed.map((block) => [block.kimlik, block.konum]), layout.map((value) => [value.kimlik, value.konum]));
+    const chart = placed[0];
+    assert.equal(chart.tur, 'grafik');
+    assert.equal(chart.veri.baslik, 'İş akışına göre tamamlanan');
+    assert.deepEqual(chart.veri.seriler.flatMap((series) => series.noktalar.map((point) => point.olcu)),
+      table.veri.sutunlar.flatMap((column, index) => column.tur === 'olcu' ? table.veri.satirlar.map((row) => row.hucreler[index]) : []), 'değerler aynen taşınır');
+    assert.equal(placed[1].sahip, 'kullanici');
+    const reopened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.deepEqual(reopened.iddialar.find((claim) => claim.bolum === 'faaliyetler'), activity);
+    assert.equal(reopened.iddialar.length, claimsBefore, 'yalnızca yerleşim değişikliği yazar beyanlarını düşürmez');
+    assert.deepEqual(reopened.belge.bolumler.find((value) => value.kimlik === 'faaliyetler').bilesenler.map((value) => value.kimlik), layout.map((value) => value.kimlik));
+    assert.ok(reopened.duzen.kimlikler.includes(chartId));
+    assert.ok(saved.kimlikler.includes(calloutId));
+    assert.equal(saved.yerlesimDegisti, true);
+    assert.equal(reopened.duzen.duzenlendi, true);
+
+    // Silinen kimlik başka türetimle yeniden kullanılamaz; özgün tablonun kimliği yeni bir yerleşim için verilmez.
+    const retired = await save(deps, reopened, withLayout(reopened, 'faaliyetler', layout.slice(1)));
+    assert.ok(!freeOf(retired, 'faaliyetler').some((item) => item.kimlik === chartId));
+    assert.ok(retired.kimlikler.includes(chartId));
+    const reuse = layout.map((value) => (value.kimlik === chartId ? { ...value, kaynak: { tur: 'olcu', olculer: [view.duzen.olcuKatalogu.find((measure) => measure.olcu.tur === 'deger').kimlik] } } : value));
+    await rejectsCode(save(deps, retired, withLayout(reopened, 'faaliyetler', reuse)), 'STUDIO_EDIT_LAYOUT_ID');
+    const restored = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: retired.surum, geriYukle: saved.surum } });
+    // Liste içine konum ve izin dışı tür reddedilir; taslak değişmez.
+    const listed = { ...structuredClone(reopened.belge.bolumler.find((value) => value.kimlik === 'faaliyetler')) };
+    listed.bloklar = [paragraph('Giriş.'), item('madde', 'Bir'), item('madde', 'İki')];
+    listed.bilesenler = [{ ...layout[1], konum: 2 }];
+    await rejectsCode(save(deps, restored, { ...reopened.belge, bolumler: reopened.belge.bolumler.map((value) => (value.kimlik === 'faaliyetler' ? listed : value)) }), 'RICH_TEXT_LAYOUT');
+    const unchanged = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(unchanged.surum, restored.surum);
+
+    // İnceleme, onay ve Word: Word anlatıyı konumdan böler, numaralar ve bileşen sayısı kompozisyonla aynıdır.
+    const reviewed = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: unchanged.surum, incelemeSurumu: unchanged.incelemeSurumu,
+      inceleme: unchanged.belge.bolumler.filter((value) => value.bloklar.length).map((value) => ({ bolum: value.kimlik, incelendi: true }))
+    } });
+    const issues = (unchanged.sorunluIddialar ?? []).filter((issue) => issue.durum !== 'korundu');
+    const decided = issues.length
+      ? await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: reviewed.surum, incelemeSurumu: reviewed.incelemeSurumu, sorunKararlari: issues.map((issue) => ({ kimlik: issue.kimlik, korundu: true })) } })
+      : reviewed;
+    const approved = await svc.approveStudioDraft({ draftId: view.kimlik, deps, body: { surum: decided.surum, incelemeSurumu: decided.incelemeSurumu, beyan: true } });
+    assert.equal(approved.durum, 'onaylandi');
+    const exported = await svc.exportStudioDraft({ draftId: view.kimlik, deps, body: { surum: approved.surum, incelemeSurumu: approved.incelemeSurumu } });
+    const texts = wordParagraphs(exported.buffer);
+    const narrative = section.bloklar.map(richText.richTextBlockText);
+    const first = texts.indexOf(narrative[0]);
+    const number = composition.reportCompositionCaptions(unchanged.kompozisyon).get(chartId).numara;
+    const caption = texts.indexOf(`Şekil ${number}: İş akışına göre tamamlanan`);
+    const callout = texts.findIndex((text) => text.includes('Saha ekibine ek kaynak kararı') && text.endsWith('(Yönetici notu)'));
+    assert.ok(caption >= 0 && first >= 0 && caption < first, 'konum 0: grafik ilk paragraftan önce');
+    assert.equal(narrative.length, 2);
+    assert.ok(callout > first && callout < texts.indexOf(narrative[1]), 'konum 1: vurgu birinci paragraftan sonra');
+    const props = readDocxStringProperties(readZipEntries(exported.buffer).get('docProps/custom.xml').toString('utf8'));
+    assert.equal(Number(props.get('BilginBilesenSayisi')), approved.kompozisyon?.bolumler
+      ? approved.kompozisyon.bolumler.flatMap((value) => value.bloklar).filter((block) => block.icerik === 'bilesen').length
+      : (await svc.readStudioDraft({ draftId: view.kimlik, deps })).kompozisyon.bolumler.flatMap((value) => value.bloklar).filter((block) => block.icerik === 'bilesen').length);
+    assert.equal(gateway.calls.length, 1, 'düzenleme ve dışa aktarma model çağırmaz');
+  });
+});
+
+test('bölümler arası taşıma yeni kimlik alır; düzen ancak bileşenli taslakta kabul edilir', async () => {
+  const gateway = componentGateway();
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    const source = freeOf(view, 'oncelikler').find((block) => block.tur === 'grafik');
+    const target = view.belge.bolumler.find((value) => value.kimlik === 'faaliyetler');
+    const movedId = editing.nextLayoutId('faaliyetler', 'grafik', view.duzen.kimlikler);
+    const belge = structuredClone(view.belge);
+    for (const value of belge.bolumler) {
+      if (value.kimlik === 'oncelikler') value.bilesenler = freeOf(view, 'oncelikler').filter((block) => block.kimlik !== source.kimlik)
+        .map((block) => ({ kimlik: block.kimlik, konum: value.bloklar.length, kaynak: { tur: 'taslak', bilesen: block.kimlik } }));
+      if (value.kimlik === 'faaliyetler') value.bilesenler = [
+        ...freeOf(view, 'faaliyetler').map((block) => ({ kimlik: block.kimlik, konum: target.bloklar.length, kaynak: { tur: 'taslak', bilesen: block.kimlik } })),
+        { kimlik: movedId, konum: target.bloklar.length, kaynak: { tur: 'taslak', bilesen: source.kimlik } }
+      ];
+    }
+    const duplicate = structuredClone(belge);
+    delete duplicate.bolumler.find((item) => item.kimlik === 'oncelikler').bilesenler;
+    await rejectsCode(save(deps, view, duplicate), 'RICH_TEXT_LAYOUT');
+    const saved = await save(deps, view, belge);
+    assert.ok(freeOf(saved, 'faaliyetler').some((block) => block.kimlik === movedId));
+    assert.ok(!freeOf(saved, 'oncelikler').some((block) => block.kimlik === source.kimlik));
+    // Aynı kimlikle taşımak (bölüm değişse de kimliği korumak) reddedilir: kimlik bölüme aittir.
+    const sameId = structuredClone(belge);
+    sameId.bolumler.find((value) => value.kimlik === 'faaliyetler').bilesenler.at(-1).kimlik = source.kimlik;
+    await assert.rejects(save(deps, saved, sameId));
+  });
+  await withStudioStack({}, async ({ deps }) => {
+    const legacy = await generate(deps, { ...config(), sunum: { gorseller: 'ayrintili', kapak: 'koyu' } });
+    assert.equal(legacy.duzen, undefined);
+    const belge = structuredClone(legacy.belge);
+    belge.bolumler[0].bilesenler = [];
+    await rejectsCode(save(deps, legacy, belge));
+  });
+});
+
+test('özel yapıda bölüm sırası: kayıt maddi değişikliktir; kompozisyon, onay ve Word aynı sırayı taşır; sabit bölümler taşınamaz', async () => {
+  const gateway = componentGateway({ faaliyetBeyani: true });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps, { ...config(), yapi: { kip: 'ozel', yaklasim: 'faaliyet', bolumler: CANONICAL.map((kimlik) => ({ kimlik })) } });
+    const ids = view.belge.bolumler.map((value) => value.kimlik);
+    assert.ok(view.tasinabilirBolumler.length >= 2 && view.tasinabilirBolumler.every((id) => CANONICAL.slice(1, -1).includes(id)), 'açılış ve kapanış dışındaki bölümler taşınabilir');
+    assert.deepEqual([ids[0], ids.at(-1)], [CANONICAL[0], CANONICAL.at(-1)]);
+    assert.ok(view.tasinabilirBolumler.includes(ids[1]) && view.tasinabilirBolumler.includes(ids[2]));
+    const [a, b] = [ids[1], ids[2]];
+    const reordered = structuredClone(view.belge);
+    [reordered.bolumler[1], reordered.bolumler[2]] = [reordered.bolumler[2], reordered.bolumler[1]];
+    const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+    const { validateExecutiveReportTemplate } = await import('../src/server/ai/report/reportDocx.js');
+    const { writeOoxmlPackage } = await import('../src/server/ai/report/ooxmlPackage.js');
+    const assets = await loadStudioAssets();
+    const parts = readZipEntries(assets.template);
+    let xml = parts.get('word/document.xml').toString('utf8');
+    for (const id of [a, b]) {
+      const title = assets.style.yapi.bolumler.find((item) => item.kimlik === id).baslik;
+      const at = xml.indexOf('</w:p>', xml.indexOf(title));
+      assert.ok(xml.includes(title) && at > 0);
+      xml = xml.slice(0, at) + (id === a ? '<w:bookmarkStart w:id="030" w:name="Bolumler"/>' : '<w:bookmarkEnd w:id="30"/>') + xml.slice(at);
+    }
+    parts.set('word/document.xml', Buffer.from(xml));
+    const template = writeOoxmlPackage([...parts]);
+    const marked = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+    assert.deepEqual(marked.templateLayout.headingPairs, [[a, b]]);
+    const bound = { ...deps, loadAssets: async () => marked };
+    await rejectsCode(save(bound, view, reordered), 'STUDIO_EDIT_SECTION_ORDER');
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps: bound })).surum, view.surum);
+    const saved = await save(deps, view, reordered);
+    assert.equal(saved.surum, view.surum + 1, 'bölüm sırası maddi değişikliktir');
+    assert.match(saved.yapiDuzeniNotu ?? '', /Bölüm düzeni yönetici tarafından belirlenmiştir/u);
+    const reopened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.deepEqual(reopened.belge.bolumler.map((value) => value.kimlik).slice(0, 3), [ids[0], b, a]);
+    const order = reopened.kompozisyon.bolumler.map((value) => value.kimlik);
+    assert.deepEqual(order.filter((id) => ids.includes(id)), reordered.bolumler.map(({ kimlik }) => kimlik), 'kompozisyon yönetici sırasını izler');
+    const moved = view.iddialar.find((claim) => [a, b].includes(claim.bolum));
+    assert.ok(moved);
+    assert.deepEqual(reopened.iddialar.find((claim) => claim.bolum === moved.bolum), moved);
+    assert.equal(reopened.iddialar.length, view.iddialar.length, 'yalnızca sıra değişikliği yazar beyanlarını düşürmez');
+    // Açılış ve kapanış yerinde kalır.
+    const opening = structuredClone(reopened.belge);
+    [opening.bolumler[0], opening.bolumler[1]] = [opening.bolumler[1], opening.bolumler[0]];
+    await rejectsCode(save(deps, reopened, opening), 'RICH_TEXT_SECTIONS');
+    const closing = structuredClone(reopened.belge);
+    const last = closing.bolumler.length - 1;
+    [closing.bolumler[last - 1], closing.bolumler[last]] = [closing.bolumler[last], closing.bolumler[last - 1]];
+    await rejectsCode(save(deps, reopened, closing), 'RICH_TEXT_SECTIONS');
+
+    const reviewed = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: reopened.surum, incelemeSurumu: reopened.incelemeSurumu,
+      inceleme: reopened.belge.bolumler.filter((value) => value.bloklar.length).map((value) => ({ bolum: value.kimlik, incelendi: true }))
+    } });
+    const issues = (reopened.sorunluIddialar ?? []).filter((issue) => issue.durum !== 'korundu');
+    const decided = issues.length
+      ? await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: reviewed.surum, incelemeSurumu: reviewed.incelemeSurumu, sorunKararlari: issues.map((issue) => ({ kimlik: issue.kimlik, korundu: true })) } })
+      : reviewed;
+    const approved = await svc.approveStudioDraft({ draftId: view.kimlik, deps, body: { surum: decided.surum, incelemeSurumu: decided.incelemeSurumu, beyan: true } });
+    assert.equal(approved.durum, 'onaylandi');
+    const exported = await svc.exportStudioDraft({ draftId: view.kimlik, deps, body: { surum: approved.surum, incelemeSurumu: approved.incelemeSurumu } });
+    const texts = wordParagraphs(exported.buffer);
+    const heading = (id) => texts.findIndex((text) => text === view.bolumler.find((value) => value.kimlik === id).baslik);
+    assert.ok(heading(b) > 0 && heading(a) > heading(b), 'Word başlıkları yönetici sırasıyla yazılır');
+    // Sıra değişince onay düşer.
+    const back = structuredClone((await svc.readStudioDraft({ draftId: view.kimlik, deps })).belge);
+    [back.bolumler[1], back.bolumler[2]] = [back.bolumler[2], back.bolumler[1]];
+    const current = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const restored = await save(deps, current, back);
+    assert.equal(restored.onay, null, 'sıra değişikliği onayı düşürür');
+    const reviews = (state) => [a, b, ids[0]].map((id) => state.bolumler.find(({ kimlik }) => kimlik === id).incelendi);
+    assert.deepEqual(reviews(current), [true, true, true]);
+    assert.deepEqual(reviews(restored), [false, false, true]);
+    assert.equal(gateway.calls.length, 1, 'sıralama ve dışa aktarma model çağırmaz');
+  });
+  await withStudioStack({ gateway: componentGateway() }, async ({ deps }) => {
+    const smart = await generate(deps, { ...config(), yapi: { kip: 'akilli', yaklasim: 'faaliyet' } });
+    assert.equal(smart.yapi.kip, 'akilli');
+    assert.equal(smart.tasinabilirBolumler, undefined, 'akıllı yapıda taşınabilir bölüm yok');
+    const reordered = structuredClone(smart.belge);
+    [reordered.bolumler[1], reordered.bolumler[2]] = [reordered.bolumler[2], reordered.bolumler[1]];
+    await rejectsCode(save(deps, smart, reordered), 'RICH_TEXT_SECTIONS');
+  });
+});
+
+
+test('yönetici notu kayıt ve yeniden açma sonrası düzenlenir, emekli kimlik yalnızca revizyonla döner', async () => {
+  await withStudioStack({ gateway: componentGateway() }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    const id = 'faaliyetler:vurgu_kutusu.1';
+    const note = entry(id, 0, { tur: 'yonetici', nitelik: 'bilgi', metin: 'İlk not.' });
+    const first = await save(deps, view, withLayout(view, 'faaliyetler', [note]));
+    const read = () => svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const opened = await read();
+    note.kaynak = { tur: 'yonetici', nitelik: 'risk', metin: 'İkinci değerlendirme.' };
+    const second = entry(editing.nextLayoutId('faaliyetler', 'vurgu_kutusu', first.kimlikler), 1, { ...note.kaynak, metin: 'Ek not.' });
+    const edited = await save(deps, opened, withLayout(opened, 'faaliyetler', [note, second]));
+    assert.deepEqual(freeOf(await read(), 'faaliyetler').map(({ veri }) => veri.metin), ['İkinci değerlendirme.', 'Ek not.']);
+    const retired = await save(deps, edited, withLayout(opened, 'faaliyetler', [second]));
+    assert.equal(editing.nextLayoutId('faaliyetler', 'vurgu_kutusu', retired.kimlikler), 'faaliyetler:vurgu_kutusu.3');
+    await rejectsCode(save(deps, retired, withLayout(opened, 'faaliyetler', [note])), 'STUDIO_EDIT_LAYOUT_ID');
+    await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: retired.surum, geriYukle: first.surum } });
+    assert.equal(freeOf(await read(), 'faaliyetler')[0].veri.metin, 'İlk not.');
+  });
+});
+
+test('boş bölüm, gerçek son başlık, görünmez karakter ve toplam yazı sınırı kayıttan önce reddedilir', () => {
+  const validate = (bloklar, bilesenler) => richText.validateRichTextDocument({
+    sema: richText.RICH_TEXT_SCHEMA, bolumler: [{ kimlik: 'riskler', bloklar, bilesenler }]
+  }, { sectionIds: ['riskler'] });
+  const heading = (i, pos) => entry('riskler:alt_baslik.' + i, pos);
+  const note = (metin) => entry('riskler:vurgu_kutusu.1', 0, { tur: 'yonetici', nitelik: 'bilgi', metin });
+  const blocks = [paragraph('A'), paragraph('B')];
+  validate(blocks, [heading(1, 0), heading(2, 1)]);
+  const titled = [item('alt_baslik', 'İzleme'), paragraph('A')];
+  assert.throws(() => validate(titled, [heading(1, 0), note('Not')].map((value, i) => ({ ...value, konum: i }))), richText.RichTextError);
+  assert.throws(() => validate(titled, [heading(1, 1)]), richText.RichTextError);
+  validate(titled, [heading(1, 0), note('Not')]);
+  validate(blocks, [heading(1, 2), entry('riskler:tablo.1', 2)]);
+  for (const layout of [[heading(1, 2)], [heading(1, 0), heading(2, 0)], [note('Bir\nİki')], [note('Plan ☀️')],
+    [{ ...entry('riskler:tablo.1', 0), baslik: 'Plan ☀️' }]]) assert.throws(() => validate(blocks, layout), richText.RichTextError);
+  assert.throws(() => validate([], [note('İş')]), richText.RichTextError);
+  const full = Array.from({ length: 15 }, () => paragraph('ş'.repeat(4000)));
+  validate(full, []);
+  assert.throws(() => validate(full, [note('İş')]), (error) => error.code === 'RICH_TEXT_LIMIT');
+  assert.throws(() => editing.nextLayoutId('riskler', 'tablo', ['riskler:tablo.99']), editing.ReportLayoutError);
+  assert.throws(() => editing.placeLayoutEntry([note('A'), note('B')], note('A').kimlik, 0), editing.ReportLayoutError);
+});
+
+test('katalog sınırı, on iki ölçü, karma dönem ve kapsam, eksik kart ve boş etiket korunur', () => {
+  const kanitlar = Array.from({ length: 61 }, (_, i) => ({
+    id: 'E' + (i + 1), tur: 'olcu', olcu: 'tamamlanan', kapsam: ['P' + i], tamlik: 'complete', deger: i,
+    donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }
+  }));
+  kanitlar[1].donem = { baslangic: '2026-10-26', bitis: '2026-11-01' };
+  const pkg = { kanitlar, istek: { donem: kanitlar[0].donem } };
+  const catalog = editing.reportMeasureCatalog(pkg);
+  assert.equal(catalog.length, 60);
+  assert.equal(editing.reportMeasureCatalog({ ...pkg, kanitlar: kanitlar.slice(1) }).at(-1).kimlik, 'E61');
+  assert.equal(editing.buildMeasureComponentData('tablo', catalog.slice(0, 12)).satirlar.length, 12);
+  assert.throws(() => editing.buildMeasureComponentData('tablo', catalog.slice(0, 13)), editing.ReportLayoutError);
+  assert.throws(() => editing.buildMeasureComponentData('grafik', catalog.slice(0, 2)), editing.ReportLayoutError);
+  const table = { kimlik: 'faaliyetler:tablo.1', tur: 'tablo', sahip: 'sunucu', kaynaklar: ['E1', 'E2'],
+    veri: editing.buildMeasureComponentData('tablo', catalog.slice(0, 2)) };
+  const options = () => editing.componentConversionOptions(table, composition.conversionEvidenceCheck(pkg));
+  assert.ok(options().filter(({ tur }) => tur === 'grafik').every(({ uygun }) => !uygun));
+  table.veri.satirlar[0].hucreler[0] = { tur: 'bos' };
+  composition.validateReportComponent({ ...table, icerik: 'bilesen', sira: 1 }, { bolum: { kimlik: 'faaliyetler' }, generated: true, deriveRefs: true });
+  assert.match(options().find(({ tur }) => tur === 'grafik').neden, /etiket gerekli/u);
+  assert.equal(options().find(({ tur }) => tur === 'gosterge_karti').uygun, false);
+  assert.equal(options().find(({ tur }) => tur === 'tablo').uygun, true);
+  const cards = { tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'A', olcu: { tur: 'bos' } }, { etiket: 'B', olcu: cell(0, 'E1') }] } };
+  const converted = editing.convertComponentData(cards, 'grafik');
+  assert.deepEqual(converted.seriler[0].noktalar.map((p) => p.olcu), [{ tur: 'bos' }, cell(0, 'E1')]);
+  assert.throws(() => editing.convertComponentData(cards, 'tablo'), editing.ReportLayoutError);
+  const note = composition.reportComponentSourceNote(table, new Set(), null, null, { baslik: 'Not', kaynak: { tur: 'olcu' } });
+  assert.doesNotMatch(note, /Bilgin/u);
+  assert.match(note, /Başlık yönetici/u);
+});
+
+test('sıra önbelleği doluyken isabet aynı planı döndürür', async () => {
+  const { bindReportPlan } = await import('../src/domain/ai/report/reportProvenance.js');
+  const pkg = {};
+  const plan = bindReportPlan({ yapi: { kip: 'ozel' }, bolumler: CANONICAL.map((kimlik) => ({ kimlik })) }, pkg);
+  const orders = (ids) => ids.length ? ids.flatMap((id) => orders(ids.filter((key) => key !== id)).map((rest) => [id, ...rest])) : [[]];
+  const keys = orders(CANONICAL.slice(1, -1)).slice(1, 17).map((ids) => [CANONICAL[0], ...ids, CANONICAL.at(-1)]);
+  const plans = keys.map((ids) => sectionPlan.reorderReportSectionPlan(plan, ids, pkg));
+  assert.equal(sectionPlan.reorderReportSectionPlan(plan, keys[15], pkg), plans[15]);
+});
+
+test('Tek serbest alt başlık anlatıdan önce ve iki paragraf arasında kaydedilir, en sonda reddedilir', async () => {
+  await withStudioStack({ gateway: componentGateway({ ikiParagraf: true }) }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    const heading = freeOf(view, 'faaliyetler').find(({ tur }) => tur === 'alt_baslik');
+    const place = (konum) => withLayout(view, 'faaliyetler', [entry(heading.kimlik, konum)]);
+    const first = await save(deps, view, place(0));
+    const between = await save(deps, first, place(1));
+    const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
+    const { style } = await loadStudioAssets();
+    const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+    const { REPORT_BENCH_USERS } = await import('./helpers/executiveReportBenchmarkSeed.mjs');
+    const { entry: stored } = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime());
+    const direct = (blocks, konum) => composition.composeReportDraft({
+      draftId: view.kimlik, style, plan: stored.plan, evidencePackage: stored.evidencePackage, presentation: view.sunum,
+      digests: { kanit: stored.kanitOzeti, tercih: view.kompozisyon.rapor.tercih_ozeti },
+      draft: { ...stored.draft, bolumler: stored.draft.bolumler.map((section) => section.kimlik !== 'faaliyetler' ? section
+        : { ...section, paragraflar: richText.richTextBlocksToDraftParagraphs(blocks), bilesenler: [{ ...heading, konum }] }) }
+    });
+    const list = [item('numara', 'A'), item('numara', 'B')];
+    direct(list, 0);
+    assert.throws(() => direct(list, 1), { code: 'SIRA' });
+    const tail = [item('alt_baslik', 'Başlık'), paragraph('Gövde')];
+    direct([paragraph('Giriş'), ...tail], 0);
+    assert.throws(() => direct([paragraph('\u200b'), ...tail], 0), { code: 'SIRA' });
+    const validate = (count) => composition.validateReportCompositionV3(between.kompozisyon, {
+      style, blockCounts: count === undefined ? null : new Map([['faaliyetler', count]])
+    });
+    validate(2);
+    assert.throws(() => validate(), (error) => error.code === 'SIRA' && error.path.endsWith('.konum'));
+    assert.throws(() => validate(0), (error) => error.code === 'SIRA');
+    assert.throws(() => validate(1), (error) => error.code === 'BLOK');
+    await rejectsCode(save(deps, between, place(2)), 'RICH_TEXT_LAYOUT');
+    const opened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(opened.surum, between.surum);
+    assert.equal(freeOf(opened, 'faaliyetler')[0].konum, 1);
+  });
+});
+
+test('boş bölümde örtük veya açık bileşen görünmez, özgün kaynak başka bölümde kullanılabilir', () => {
+  const original = { kimlik: 'riskler:tablo.1' };
+  const empty = { kimlik: 'riskler', bloklar: [] };
+  assert.deepEqual(editing.effectiveLayout(empty, [original]), []);
+  assert.deepEqual(editing.effectiveLayout({ ...empty, bilesenler: [] }, [original]), []);
+  const restored = { ...empty, bloklar: [paragraph('Riskler')] };
+  assert.equal(editing.effectiveLayout(restored, [original])[0].kimlik, original.kimlik);
+  assert.deepEqual(editing.effectiveLayout({ ...restored, bilesenler: [] }, [original]), []);
+  const other = { kimlik: 'faaliyetler', bloklar: [paragraph('Saha')], bilesenler: [
+    entry('faaliyetler:tablo.1', 1, { tur: 'taslak', bilesen: original.kimlik })
+  ] };
+  const check = (section) => richText.validateRichTextDocument({ sema: richText.RICH_TEXT_SCHEMA, bolumler: [section, other] },
+    { sectionIds: ['riskler', 'faaliyetler'], originals: new Map([['riskler', [original]]]) });
+  check(empty);
+  assert.throws(() => check(restored), richText.RichTextError);
+});
+
+test('başlık geri eklenirken ve taşınırken boşta kalan veya bitişik başlık adımı atlanır', () => {
+  const a = entry('riskler:alt_baslik.1', 0);
+  const b = entry('riskler:alt_baslik.2', 1);
+  const blocks = ['A', 'B', 'C'].map(paragraph);
+  const placed = editing.insertLayoutEntry([], a, blocks, null);
+  assert.equal(placed[0].konum, 2);
+  assert.deepEqual(editing.stepLayoutEntry([a, b], a.kimlik, 1, blocks).map((item) => item.konum), [1, 2]);
+  assert.deepEqual(editing.layoutAfterNarrativeReplace([a, b], 2).map((item) => item.konum), [0, 1]);
+  assert.ok(!richText.layoutHeadingsValid(editing.layoutAfterNarrativeReplace([a, b], 1), [paragraph('A')]));
+});
+
+test('kart dönüşümünde ölçü adı, dönem, proje ve dayanak korunur, sığmayan grafik reddedilir', () => {
+  const points = ['P01', 'P02'].map((etiket, i) => ({ etiket, olcu: { ...cell(i, 'E' + (i + 1)), kapsam: { tur: 'proje', kimlik: etiket } } }));
+  const chart = { tur: 'grafik', veri: { seriler: [{ ad: 'Geciken', noktalar: points }], cizim: 'cubuk', birim: 'adet' } };
+  const table = { tur: 'tablo', veri: editing.convertComponentData(chart, 'tablo') };
+  const titled = { ...table, veri: { ...table.veri, baslik: 'Görevler' } };
+  assert.deepEqual(editing.convertComponentData(titled, 'gosterge_karti').kartlar.map((c) => c.etiket),
+    ['Görevler · Geciken · P01', 'Görevler · Geciken · P02']);
+  for (const component of [chart, table]) {
+    const cards = editing.convertComponentData(component, 'gosterge_karti');
+    assert.deepEqual(cards.kartlar.map((c) => c.etiket), ['Geciken · P01', 'Geciken · P02']);
+    for (const card of cards.kartlar) card.etiket = 'Geciken';
+    const source = { tur: 'gosterge_karti', veri: cards };
+    const rows = editing.convertComponentData(source, 'tablo').satirlar;
+    const data = editing.convertComponentData(source, 'grafik').seriler[0].noktalar;
+    points.forEach(({ olcu }, i) => {
+      assert.ok(rows[i].hucreler[0].metin.includes(composition.reportMeasureNote(olcu)));
+      assert.equal(data[i].etiket, rows[i].hucreler[0].metin);
+      assert.deepEqual(data[i].olcu, olcu);
+    });
+    cards.kartlar[0].etiket = 'A'.repeat(40);
+    assert.throws(() => editing.convertComponentData(source, 'grafik'), editing.ReportLayoutError);
+  }
+});
+
+test('katalog tek projeli ekip toplamını, kısmi sayımı, önceki dönemi ve çakışan proje adını ayırır', () => {
+  const donem = { baslangic: '2026-11-02', bitis: '2026-11-08' };
+  const item = { tur: 'olcu', olcu: 'tamamlanan', kapsam: ['P01'], tamlik: 'partial', deger: 3, donem };
+  const catalog = editing.reportMeasureCatalog({ istek: { donem, karsilastirma: 'onceki_donem' }, kanitlar: [
+    { ...item, id: 'E1', ekip: 'Saha' },
+    { ...item, id: 'E2', kapsam: ['Proje'.repeat(12)], donem: { baslangic: '2026-10-26', bitis: '2026-11-01' } },
+    { tur: 'gorev', id: 'E3', proje: 'P01', proje_adi: 'Değer' },
+    { ...item, id: 'E4', deger: null, tamlik: 'unavailable', donem: { baslangic: '2026-10-26', bitis: '2026-11-01' } }
+  ] });
+  assert.equal(catalog[0].olcu.kapsam.tur, 'rapor');
+  assert.ok(catalog[0].kismi);
+  assert.doesNotMatch(catalog[0].etiket, /P01/u);
+  assert.match(catalog[1].etiket, /önceki dönem/u);
+  assert.deepEqual(catalog[2].olcu, { tur: 'bos' });
+  assert.match(catalog[2].etiket, /önceki dönem · P01/u);
+  assert.notEqual(editing.buildMeasureComponentData('tablo', catalog.slice(0, 2)).sutunlar[1].baslik, 'Değer');
+  assert.notEqual(editing.buildMeasureComponentData('grafik', catalog.slice(0, 1)).seriler[0].ad, 'Değer');
+});
+
+test('isteğe bağlı bölümün kaldırılması ve özgün bileşenlerin geri eklenmesi kayıtta korunur', async () => {
+  const gateway = componentGateway();
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    const id = 'oncelikler';
+    const originals = freeOf(view, id);
+    assert.ok(originals.length > 0);
+    const empty = withLayout(view, id, undefined);
+    empty.bolumler.find((section) => section.kimlik === id).bloklar = [];
+    const cleared = await save(deps, view, empty);
+    assert.ok(!cleared.kompozisyon.bolumler.some((item) => item.kimlik === id));
+    const read = () => svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const omitted = await read();
+    assert.ok(omitted.duzen.taslakBilesenleri.some((item) => item.bolum === id));
+    const restored = await save(deps, omitted, withLayout(view, id, [entry(originals[0].kimlik, 0)]));
+    assert.equal(freeOf(restored, id).length, 1);
+    empty.bolumler.find((section) => section.kimlik === id).bilesenler = [];
+    const removed = await save(deps, restored, empty);
+    assert.ok(!removed.kompozisyon.bolumler.some((item) => item.kimlik === id));
+    const narrative = await save(deps, removed, withLayout(view, id, []));
+    assert.deepEqual(freeOf(narrative, id), []);
+    assert.equal(gateway.calls.length, 1);
+  });
+});
+
+test('katalog dönem ve kapsamı birlikte doğrular, özel aralık ve proje ekseni dönüşümde korunur', () => {
+  const donem = { baslangic: '2026-11-02', bitis: '2026-11-08' };
+  const prior = { baslangic: '2025-11-03', bitis: '2025-11-09' };
+  const item = { tur: 'olcu', olcu: 'tamamlanan', kapsam: ['P1'], tamlik: 'complete', deger: 3, donem };
+  const pkg = { istek: { donem, karsilastirma: 'ozel_donem', karsilastirma_donemi: prior }, kanitlar: [
+    { ...item, id: 'E1' }, { ...item, id: 'E2', donem: prior }, { ...item, id: 'E3', kapsam: ['P2'] },
+    { ...item, id: 'E4', olcu: 'acik', ekip: 'Saha', kapsam: ['P1', 'P2'] },
+    { tur: 'gorev', id: 'E5', proje: 'P1', proje_adi: 'Değer' }
+  ] };
+  const catalog = editing.reportMeasureCatalog(pkg);
+  const [current, previous, other, open] = catalog;
+  const chart = (...entries) => editing.buildMeasureComponentData('grafik', entries);
+  assert.match(previous.etiket, /özel dönem/u);
+  assert.equal(chart(current, previous).seriler[0].noktalar[1].etiket, previous.etiket);
+  assert.equal(editing.buildMeasureComponentData('tablo', [previous]).satirlar[0].hucreler[0].metin, previous.etiket);
+  assert.equal(chart(current, other).seriler[0].noktalar.length, 2);
+  assert.throws(() => chart(open, previous), /dönem ve kapsam/u);
+  const measures = new Map(catalog.map((value) => [value.kimlik, value]));
+  assert.throws(() => editing.materializeLayoutEntry(entry('riskler:grafik.1', 1, { tur: 'olcu', olculer: ['E4', 'E2'] }), { measures }), /dönem ve kapsam/u);
+  const cards = { kimlik: 'riskler:gosterge_karti.1', tur: 'gosterge_karti', sahip: 'sunucu', kaynaklar: ['E4'],
+    veri: { kartlar: [{ etiket: 'Açık', olcu: open.olcu }] } };
+  const check = composition.conversionEvidenceCheck(pkg);
+  const options = editing.componentConversionOptions(cards, check, current.eksen);
+  for (const tur of ['tablo', 'grafik']) {
+    const { veri } = editing.materializeLayoutEntry(entry('riskler:' + tur + '.1', 0, { tur: 'taslak', bilesen: cards.kimlik }),
+      { measures, draftComponents: new Map([[cards.kimlik, cards]]) });
+    assert.ok(options.find((choice) => choice.tur === tur).uygun);
+    assert.ok(!check(cards, tur, veri));
+    assert.notEqual(tur === 'grafik' ? veri.seriler[0].ad : veri.sutunlar[1].baslik, 'Değer');
+  }
+});
+
+test('boş numara ayırıcısı içerik sayılmaz, yalnız açık düzende bitişik alt başlık reddedilir', () => {
+  const blocks = [item('numara', 'A'), { tur: 'paragraf', parcalar: [] }, item('numara', 'B')];
+  const a = entry('riskler:alt_baslik.1', 1);
+  const b = entry('riskler:alt_baslik.2', 2);
+  assert.equal(richText.layoutHeadingsValid([a, b], blocks), false);
+  assert.equal(richText.layoutHeadingsValid([a, entry('riskler:tablo.1', 2), b], blocks), true);
+  const originals = new Map([['riskler', [a, entry('riskler:tablo.1', 1)]]]);
+  const validate = (bilesenler) => richText.validateRichTextDocument({ sema: richText.RICH_TEXT_SCHEMA,
+    bolumler: [{ kimlik: 'riskler', bloklar: [paragraph('A'), item('alt_baslik', 'Risk')], bilesenler }] },
+  { sectionIds: ['riskler'], originals });
+  assert.equal(validate().bolumler[0].bilesenler, undefined);
+  assert.deepEqual(validate([]).bolumler[0].bilesenler, []);
+  assert.throws(() => validate(originals.get('riskler').map((value) => ({ ...value, konum: 2 }))), richText.RichTextError);
+});
+
+test('açık bırakma sınırında başlık yer bulamazsa başka paragrafa taşınmaz', () => {
+  const blocks = [paragraph('A'), item('alt_baslik', 'Risk'), paragraph('B')];
+  const heading = entry('riskler:alt_baslik.1', 0);
+  assert.equal(editing.insertLayoutEntry([], heading, blocks, 3), null);
+  assert.deepEqual(editing.insertLayoutEntry([], heading, blocks), [heading]);
+  const table = entry('riskler:tablo.1', 3);
+  assert.deepEqual(editing.insertLayoutEntry([table], heading, blocks, 3), [{ ...heading, konum: 3 }, table]);
+});
+
+test('uzun proje kodu, kısmi satır ve özgün başlık dönüşümde kaybolmaz', () => {
+  const donem = { baslangic: '2026-11-02', bitis: '2026-11-08' };
+  const codes = ['A', 'B'].map((end) => 'PROJE-'.repeat(8) + end);
+  const catalog = editing.reportMeasureCatalog({ istek: { donem }, kanitlar: codes.map((code, i) => ({
+    tur: 'olcu', id: 'E' + (i + 1), olcu: 'tamamlanan', kapsam: [code], donem, deger: i, tamlik: i ? 'complete' : 'partial'
+  })) });
+  const kaynak = { tur: 'olcu', olculer: ['E1', 'E2'] };
+  for (const tur of ['tablo', 'grafik']) {
+    const veri = editing.buildMeasureComponentData(tur, catalog);
+    const note = composition.reportComponentSourceNote({ tur, veri, kaynaklar: kaynak.olculer }, new Set(['E1']), null, null, { kaynak });
+    const labels = tur === 'tablo' ? veri.satirlar.map((row) => row.hucreler[0].metin) : veri.seriler[0].noktalar.map((point) => point.etiket);
+    codes.forEach((code, i) => assert.ok(tur === 'tablo' ? labels[i].includes(code) : note.includes(labels[i] + ' → ' + code)));
+    assert.ok(note.includes(labels[0] + ' · ' + codes[0]));
+    assert.ok(!note.includes(labels[1] + ' · ' + codes[1]));
+    assert.throws(() => editing.convertComponentData({ tur, veri: { ...veri, baslik: 'A'.repeat(60) } }, 'gosterge_karti'), /sığmıyor/u);
+  }
+  const chart = { tur: 'grafik', veri: { baslik: 'Tamamlanan görevler', seriler: [{ ad: 'Sayı', noktalar: [{ etiket: 'P1', olcu: cell(0, 'E1') }] }] } };
+  assert.deepEqual(editing.convertComponentData(chart, 'gosterge_karti').kartlar, [{ etiket: 'Tamamlanan görevler · Sayı · P1', olcu: cell(0, 'E1') }]);
+});
+
+test('kartın üretilen dönem etiketi başka projeyle çakışınca dayanakla ayrılır', () => {
+  const donem = { baslangic: '2026-11-02', bitis: '2026-11-08' };
+  const pkg = { istek: { donem }, kanitlar: [{ id: 'E1', tur: 'olcu', olcu: 'tamamlanan', kapsam: ['P1'], tamlik: 'complete', deger: 3, donem }] };
+  const olcu = editing.reportMeasureCatalog(pkg)[0].olcu;
+  const cards = { kimlik: 'riskler:gosterge_karti.1', tur: 'gosterge_karti', sahip: 'sunucu', kaynaklar: ['E1'], veri: { kartlar: [{ etiket: 'Sayı', olcu }] } };
+  const collision = 'Sayı · ' + composition.reportMeasureNote(olcu);
+  pkg.kanitlar.push({ tur: 'gorev', id: 'E2', proje: 'P2', proje_adi: collision });
+  const check = composition.conversionEvidenceCheck(pkg);
+  const conversionLabels = editing.cardConversionLabels([cards], pkg);
+  for (const tur of ['tablo', 'grafik']) {
+    assert.equal(check(cards, tur, editing.convertComponentData(cards, tur)), 'OLCU');
+    const { veri } = editing.materializeLayoutEntry(entry('riskler:' + tur + '.1', 0, { tur: 'taslak', bilesen: cards.kimlik }),
+      { draftComponents: new Map([[cards.kimlik, cards]]), conversionLabels });
+    assert.ok(!check(cards, tur, veri));
+    assert.equal(tur === 'grafik' ? veri.seriler[0].noktalar[0].etiket : veri.satirlar[0].hucreler[0].metin, collision + ' · E1');
+  }
+});
+
+test('önceki grafik kalkınca numarası değişen bölümün incelemesi düşer, ilgisiz inceleme kalır', async () => {
+  await withStudioStack({ gateway: componentGateway() }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    const review = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: view.surum, incelemeSurumu: view.incelemeSurumu, inceleme: ['oncelikler', 'yonetici_degerlendirmesi'].map((bolum) => ({ bolum, incelendi: true }))
+    } });
+    const original = freeOf(view, 'faaliyetler');
+    const layout = editing.defaultLayoutEntries(original, view.belge.bolumler.find((s) => s.kimlik === 'faaliyetler').bloklar.length);
+    const id = original.find((item) => item.tur === 'grafik').kimlik;
+    const renamed = layout.map((entry) => entry.kimlik === id ? { ...entry, baslik: 'İşler' } : entry);
+    const titled = await save(deps, review, withLayout(view, 'faaliyetler', renamed));
+    const reviewed = (status, key) => status.bolumler.find((s) => s.kimlik === key).incelendi;
+    assert.ok(reviewed(titled, 'oncelikler'));
+    const removed = await save(deps, titled, withLayout(view, 'faaliyetler', layout.filter((entry) => entry.kimlik !== id)));
+    assert.ok(!reviewed(removed, 'oncelikler'));
+    assert.ok(reviewed(removed, 'yonetici_degerlendirmesi'));
+  });
+});
+
+test('kart dönüşümünde kategori, başlık ve ölçü ayrı kalır, kısmi değer kendi etiketiyle belirtilir', () => {
+  const noktalar = ['Durum', 'Sayı'].map((etiket, i) => ({ etiket, olcu: cell(i, 'E' + (i + 1)) }));
+  const chart = { tur: 'grafik', veri: { baslik: 'Durum', seriler: [{ ad: 'Sayı', noktalar }], cizim: 'cubuk', birim: 'adet' } };
+  const table = { tur: 'tablo', veri: editing.convertComponentData(chart, 'tablo') };
+  for (const source of [chart, table]) {
+    const cards = editing.convertComponentData(source, 'gosterge_karti');
+    assert.deepEqual(cards.kartlar.map((card) => card.etiket), ['Durum · Sayı · Durum', 'Durum · Sayı · Sayı']);
+  }
+  const kaynak = { tur: 'taslak', bilesen: 'riskler:gosterge_karti.1' };
+  const cards = { tur: 'gosterge_karti', veri: { kartlar: noktalar } };
+  for (const tur of ['tablo', 'grafik']) {
+    const veri = editing.convertComponentData(cards, tur);
+    if (tur === 'grafik') veri.seriler[0].noktalar.unshift({ etiket: 'Yok', olcu: { tur: 'bos' } });
+    const note = composition.reportComponentSourceNote({ tur, veri, kaynaklar: ['E1', 'E2'] }, new Set(['E1']), null, null, { kaynak });
+    const labels = tur === 'tablo' ? veri.satirlar.map((row) => row.hucreler[0].metin) : veri.seriler[0].noktalar.map((point) => point.etiket);
+    assert.ok(note.includes(labels.at(-2)));
+    assert.ok(!note.includes(labels.at(-1)));
+    assert.ok(!note.includes('Yok'));
+  }
+});
+
+test('bölümün izin vermediği yönetici notu geçerli sınırda da reddedilir, sürüm değişmez', async () => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = config();
+    options.yapi = { kip: 'ozel' };
+    options.sunum.bilesenler.bolumler = [{ bolum: 'faaliyetler', bicimler: [{ tur: 'tablo', en_cok: 1 }] }];
+    const view = await generate(deps, options);
+    assert.ok(!view.duzen.izinler.find((item) => item.bolum === 'faaliyetler').izinli.some((item) => item.tur === 'vurgu_kutusu'));
+    const note = entry('faaliyetler:vurgu_kutusu.1', 0, { tur: 'yonetici', metin: 'Karar', nitelik: 'bilgi' });
+    await rejectsCode(save(deps, view, withLayout(view, 'faaliyetler', [note])), 'STUDIO_EDIT_LAYOUT');
+    const opened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(opened.surum, view.surum);
+    assert.deepEqual(opened.belge, view.belge);
+  });
+});

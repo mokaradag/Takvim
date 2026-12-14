@@ -20,7 +20,9 @@ export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit })
     requestRef.current = null;
   }, []);
   const config = draft.yapilandirma;
-  const edited = draft.bolumler.filter((section) => section.duzenlendi);
+  const edits = draft.bolumler.filter((section) => section.duzenlendi).map((section) => section.baslik);
+  if (draft.belge?.bolumler.some((item) => item.bilesenler)) edits.push('Bileşen düzeni');
+  if (draft.ozgun && draft.bolumler.some((item, i) => item.kimlik !== draft.ozgun.bolumler[i]?.kimlik)) edits.push('Bölüm sırası');
   const restoreDownloadFocus = () => {
     const button = cancelButton.current;
     if (button?.ownerDocument.activeElement === button) downloadButton.current?.focus({ preventScroll: true });
@@ -61,7 +63,7 @@ export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit })
         <div><dt>Dönem</dt><dd>{draft.rapor.donem}</dd></div>
         <div><dt>Kapsam</dt><dd>{draft.rapor.kapsam}</dd></div>
         <div><dt>Onay</dt><dd>{draft.onay ? `Sürüm ${draft.onay.surum} · ${formatApprovalTime(draft.onay.an)}` : '—'}</dd></div>
-        <div><dt>Yönetici düzenlemesi</dt><dd>{edited.length ? edited.map((section) => section.baslik).join(', ') : 'Yok'}</dd></div>
+        <div><dt>Yönetici düzenlemesi</dt><dd>{edits.join(', ') || 'Yok'}</dd></div>
         <div><dt>Kapak ve sunum</dt><dd>{STUDIO_LABELS.kapak[config.sunum.kapak]} · {STUDIO_LABELS.gorseller[config.sunum.gorseller]}</dd></div>
         <div><dt>Model</dt><dd>{draft.model.profil}{draft.model.bildirilenModel ? ` · ${draft.model.bildirilenModel}` : ''} · yazım 1, düzeltme {draft.model.duzeltmeCagrisi}</dd></div>
       </dl>

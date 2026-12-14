@@ -1,0 +1,75 @@
+{
+  "kayit": "4i-e4a-etkilesimli-kompozisyon-2026-12-12",
+  "veri": "sentetik",
+  "kurum_ici_nitelendirme": false,
+  "tasiyici": "scripts/planner-model-adapter.mjs (Claude CLI köprüsü), scripts/haftalik-ekip-raporu-kiyasi.mjs kosu --ayrinti kapsamli --bilesenler acik üzerinden",
+  "model": "claude-haiku-5-5",
+  "efor": "low",
+  "yeniden_deneme": 0,
+  "model_yukseltme": 0,
+  "gizli_devam_kullanimi": "İki sağlayıcı isteği gerçekleşti. CLI tamamlandığında köprü istek sayısını denetledi ve tamamlanmış sonucu Stüdyo'ya iletmedi.",
+  "cagrilar": [
+    {
+      "sira": 1,
+      "amac": "50 görevli haftalık ekip raporu; Kapsamlı; Akıllı rapor bileşenleri açık; ek kaynaklı; gerçek yazar istemi, sağlayıcı köprüsü, ayrıştırıcı ve Stüdyo",
+      "kip": "kosu",
+      "ayrinti": "kapsamli",
+      "kaynakli": true,
+      "butce": {
+        "saglayici_istegi": 1,
+        "onbelleksiz_girdi": 120000,
+        "cikti_dusunme_dahil": 64000,
+        "cagri_suresi_ms": 600000
+      },
+      "butce_durumu": "asildi",
+      "butce_asim_nedeni": "sağlayıcı isteği 2 > 1; önbelleksiz girdi 95.363 ≤ 120.000 ve çıktı 62.502 ≤ 64.000 sınır içinde",
+      "sonuc": "reddedildi",
+      "neden": "PLANNER_CALL_COUNT_UNEXPECTED",
+      "saglayici_api_istegi": 2,
+      "kopru_cagrisi": 1,
+      "kopru_turu": 2,
+      "dusunme_blogu": 2,
+      "bitis_nedeni_kosu_kaydi": null,
+      "bitis_nedeni_kopru_defteri": "end_turn",
+      "sure_ms": 236415,
+      "kopru_sure_ms": 235845,
+      "istenen_cikti_siniri": 61660,
+      "istem_karakteri": 57038,
+      "gozlenen_modeller": ["claude-haiku-5-5"],
+      "efor_gozlenen": "low",
+      "dusunme": "on",
+      "kullanim": {
+        "input_tokens": 6,
+        "cache_creation_input_tokens": 95357,
+        "cache_read_input_tokens": 33616,
+        "output_tokens": 62502,
+        "thinking_tokens": 51445
+      },
+      "kullanim_notu": "Önbellek yazma ücretsiz değildir ve önbelleksiz girdi bütçesine sayılır. Belirteçler iki sağlayıcı isteğinin toplamıdır; köprü istek başına dökümü vermez.",
+      "istem_ozeti": "10bcad609d2580abc4f15224af4bc0db7b14785327da2de5280de8ee69b2aaa6",
+      "yanit_ozeti": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "yanit_ozeti_notu": "boş dizgenin SHA-256 özeti; köprü yanıt metni döndürmedi",
+      "taslak": null,
+      "isaretli_iddia": null,
+      "bilesen": null,
+      "onay": null,
+      "word": null,
+      "ham_yanit": "yanıt metni yok; kayıt dosyası yalnızca depo dışındaki sentetik kabul dizininde"
+    }
+  ],
+  "kopru_dogrulama": "Köprü defteri tek ayırma satırı ve tek sonuç satırı içerir; sonuç satırında error PLANNER_CALL_COUNT_UNEXPECTED, apiCalls 2, numTurns 2, stopReason end_turn, thinkingBlocks 2, models [claude-haiku-5-5], effort low.",
+  "yorum": "Toplam çıktı (62.502) istenen çıktı sınırını (61.660) aşıyor ve ikinci istek birinci isteğin istemini önbellekten okuyor (33.616). Bu, birinci isteğin çıktı sınırına ulaşıp CLI'nın kendiliğinden bir devam turu açtığıyla tutarlıdır. Bu bir çıkarımdır; köprü istek başına bitiş nedenini kaydetmez.",
+  "istem_kimligi": {
+    "yontem": "Model çağrısı olmadan aynı yığın ve yapılandırmayla istem üretildi, ağ geçidi iletileri yakaladı ve sağlayıcıya gönderilmedi.",
+    "head_ozeti": "10bcad609d2580abc4f15224af4bc0db7b14785327da2de5280de8ee69b2aaa6",
+    "main_05e4f2e_ozeti": "10bcad609d2580abc4f15224af4bc0db7b14785327da2de5280de8ee69b2aaa6",
+    "sonuc": "E4A yazar istemini değiştirmedi; canlı koşunun istemi birleştirilmiş main ile birebir aynıdır.",
+    "e3bc_kaydiyla_fark": "E3B/C canlı koşusu 55.884 karakterlik farklı bir istemle (9813f519…) yapıldı. Fark, PR #141'in o koşudan sonra birleştirilen haliyle gelir; E4A kaynaklı değildir."
+  },
+  "e3bc_karsilastirmasi": {
+    "e3bc": { "saglayici_api_istegi": 1, "sure_ms": 158901, "cache_creation_input_tokens": 33020, "output_tokens": 40280, "thinking_tokens": 30151, "sonuc": "gecerli_taslak_onay_indirme" },
+    "e4a": { "saglayici_api_istegi": 2, "sure_ms": 236415, "cache_creation_input_tokens": 95357, "output_tokens": 62502, "thinking_tokens": 51445, "sonuc": "reddedildi" },
+    "not": "N = 1; iki koşu arasındaki fark modelin düşünme uzunluğundaki değişkenlikle tutarlıdır ve bu örneklemle genellenemez."
+  },
+  "e4a_kapsami": "E4A düzenleme ve dışa aktarım yolu model çağırmaz. Amiral önce/sonra kıyası belirlenimci tarayıcı koşusuyla yapıldı (README); canlı taslak üretilemediği için canlı içerik üzerinde E4A düzenlemesi yapılmadı."
+}
