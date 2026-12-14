@@ -134,6 +134,16 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
   }, [outlineOpen]);
 
   const selectedTabRef = useRef(null);
+  // Düzenleyici araç çubuğu klavye kalıbı: Alt+F10 odağı araç çubuğunun odak alabilen ilk etkin düğmesine taşır (geniş
+  // görünümde gizlenen anahat düğmesi atlanır). Düzenleyici seçimi ve etkin bölüm korunur; Shift+Tab ile geri dönerken
+  // araya başka bölüm düzenleyicisi girmez.
+  const toolbarRef = useRef(null);
+  const focusToolbar = useCallback(() => {
+    for (const button of toolbarRef.current?.querySelectorAll('button:not([disabled])') ?? []) {
+      button.focus();
+      if (document.activeElement === button) return;
+    }
+  }, []);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1400px)');
@@ -627,6 +637,13 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
   // 4I-E4B: pencere bağlama göre açılır. Tek paragraf içindeki seçim pasaj, paragraflar arası seçim ya da imlecin
   // bulunduğu paragraf/liste blok kapsamı olur; `action` verilirse (ör. bölüm panelinden yeniden sentez) o eylem seçilir.
   const openRefine = (sectionId, { action = null } = {}) => {
+    // Bölüm panelinden açıkça istenen yeniden sentez bölümün tamamını kapsar; düzenleyicideki hedef (bileşen, öne
+    // çıkan tespit) ya da seçim bu isteği engellemez.
+    if (action === 'yeniden_sentezle') {
+      setEditorNotice('');
+      setRefine({ sectionId, scope: 'bolum', selection: null, blocks: null, action, request: '', status: 'idle', proposal: null, error: null });
+      return;
+    }
     if (outsideNarrative) return;
     const view = views.current.get(sectionId);
     const selection = view ? selectionInBlock(view) : null;
@@ -640,7 +657,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       return;
     }
     setEditorNotice('');
-    const scope = action === 'yeniden_sentezle' ? 'bolum' : selection ? 'secim' : blocks && !view.state.selection.empty ? 'blok' : 'bolum';
+    const scope = selection ? 'secim' : blocks && !view.state.selection.empty ? 'blok' : 'bolum';
     setRefine({ sectionId, scope,
       selection: selection ? { ...selection, sourceDoc: view.state.doc } : null,
       blocks,
@@ -731,10 +748,10 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     }
     const section = docRef.current.bolumler.find(({ kimlik }) => kimlik === refine.sectionId);
     const blocks = blocksFromDoc(transaction.doc);
-    // Blok kapsamında bileşenler düzenleyicinin konum eşlemesiyle (aralık içi başa, sonrası kayar) doğrulanır.
+    // Blok kapsamında bileşenler düzenleyicinin konum eşlemesiyle (aralık içi başa, sonrası kayar, liste bölünmez) doğrulanır.
     const layout = !section?.bilesenler ? {}
       : refine.scope === 'bolum' ? { bilesenler: layoutAfterNarrativeReplace(section.bilesenler, blocks.length) }
-        : refine.scope === 'blok' ? { bilesenler: layoutAfterBlockRangeReplace(section.bilesenler, refine.blocks, proposedBlocks.length) } : {};
+        : refine.scope === 'blok' ? { bilesenler: layoutAfterBlockRangeReplace(section.bilesenler, refine.blocks, proposedBlocks.length, blocks) } : {};
     if (!validSectionChange(refine.sectionId, { bloklar: blocks, ...layout })) {
       setRefine((state) => ({ ...state, applyError: 'Öneri metin sınırlarına veya bileşen yerleşimine uymuyor. Bölümdeki alt başlıkları ve metin uzunluğunu denetleyin.' }));
       return;
@@ -893,7 +910,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     <div className="ers-canvas">
       {/* Kısa görünümde yalnızca Bul ve Değiştir denetimleri yapışkan kalır. */}
       <div className="ers-canvas-chrome" ref={canvasChromeRef}>
-      <div className="ers-toolbar" role="toolbar" aria-label="Biçim araç çubuğu" aria-controls={active ? `ers-editor-${active}` : undefined}>
+      <div ref={toolbarRef} className="ers-toolbar" role="toolbar" aria-label="Biçim araç çubuğu" aria-controls={active ? `ers-editor-${active}` : undefined}>
         <button type="button" ref={outlineTrigger} className="ers-tool ers-outline-trigger" onClick={() => {
           if (!outlineOpen && find.open) closeFind();
           setOutlineOpen(!outlineOpen);
@@ -1017,6 +1034,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
               canPaste={(next, placements) => validCandidate(section.kimlik, next, false, placements)}
               onPasteLimit={() => setEditorNotice('Boyut sınırı veya bileşen yerleşimi nedeniyle içerik eklenmedi.')}
               onActivate={() => selectSection(section.kimlik)}
+              onToolbar={focusToolbar}
               onSelection={(view) => { if (activeRef.current === section.kimlik) refreshToolbar(view); }} />
             {(meta?.zorunlu ? !hasRichTextBody(section) : !section.bloklar.length) && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz. Kaydetmeden önce başlık dışında gövde metni ekleyin.' : 'Boş isteğe bağlı bölüm, başlığı ve varsa üretilen bileşenleriyle birlikte belgeden kaldırılır.'}</p>}
             {!editing.enabled && <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />}
@@ -1065,6 +1083,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       </div>
       {panelTab === 'bolum' && <div role="tabpanel" id="ers-ppanel-bolum" aria-labelledby="ers-ptab-bolum" className="ers-panel-body">
         <StudioSectionPanel draft={draft} doc={doc} sectionId={active} number={sectionNumbers.get(active) ?? ''} edited={isEdited(active)} readOnly={readOnly}
+          reviewed={Boolean(isReviewed({ kimlik: active }))} componentsAvailable={editing.enabled}
           onResynthesize={() => openRefine(active, { action: 'yeniden_sentezle' })}
           onComponents={() => setPanelTab('bilesen')}
           onConfigure={(event) => onConfigure?.(event)}
@@ -1120,13 +1139,13 @@ function NumberGlyph() {
 
 /** Tek bölüm düzenleyicisi: sunucudan yüklenen sürüm kendi geri alma geçmişiyle başlar. */
 function SectionEditor({ section, documentEpoch, label, editable, flags = NO_ISSUES, onBlocks, onView, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection,
-  editing = null, layout = NO_ISSUES, partialRefs, period, scope }) {
+  onToolbar = null, editing = null, layout = NO_ISSUES, partialRefs, period, scope }) {
   const mountRef = useRef(null);
   const viewRef = useRef(null);
   const lastKey = useRef(richTextSectionKey(section));
   const lastEpoch = useRef(documentEpoch);
   const callbacks = useRef(null);
-  callbacks.current = { section, onView, onBlocks, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection, editable, layout, editing };
+  callbacks.current = { section, onView, onBlocks, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection, onToolbar, editable, layout, editing };
   const sectionId = section.kimlik;
   // 4I-E4A: her bileşenin editör içindeki kalıcı kökü (widget DOM'u yeniden kullanılır; içerik React portalıyla gelir).
   const hosts = useRef(new Map());
@@ -1162,6 +1181,7 @@ function SectionEditor({ section, documentEpoch, label, editable, flags = NO_ISS
       } : null,
       onSelection: (current) => callbacks.current.onSelection(current),
       onFocus: (current) => callbacks.current.onActivate(current),
+      onToolbar: () => callbacks.current.onToolbar?.(),
       canChange: (current, placements) => callbacks.current.canChange(current, placements),
       onChangeLimit: () => callbacks.current.onChangeLimit(),
       canPaste: (current, placements) => callbacks.current.canPaste(current, placements),

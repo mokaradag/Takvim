@@ -584,7 +584,7 @@ function sourceSummaryView(binding) {
     ekBilgi: paket.kaynaklar.some((source) => source.tur === 'yonetici_notu'),
     belgeler: paket.kaynaklar.filter((source) => source.tur === 'belge').map((source) => ({
       kimlik: source.kimlik, ad: source.ad, dosyaTuru: source.dosya_turu, karakter: source.karakter, ozet: { ...source.ozet },
-      uyarilar: source.uyarilar.map((warning) => ({ ...warning, metin: reportSourceWarningText(warning) })),
+      uyarilar: source.uyarilar.map((warning) => ({ ...warning, metin: reportSourceWarningText(warning, { kapsamli: Boolean(source.kapsam) }) })),
       // 4I-E4B: üretimde kullanılan seçili sayfa ya da hücre aralığı (yalnızca kapsam seçildiyse).
       ...(source.kapsam ? { kapsam: reportSourceLocationLabel(source.kapsam) } : {})
     })),
@@ -1652,6 +1652,11 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     const originalSection = entry.draft.bolumler.find((candidate) => candidate.kimlik === section.kimlik);
     let messages;
     const maxBlocks = RICH_TEXT_LIMITS.maxBlocksPerSection - section.bloklar.length + (range ? range.son - range.ilk + 1 : section.bloklar.length);
+    // Madde listesi en az iki blok ister; bölüm blok sınırındayken tek blok seçilirse hiçbir yanıt geçerli olamaz.
+    // İstek model çağrısından ve düzeltme hakkı harcanmadan önce reddedilir.
+    if (body.eylem === 'maddele' && maxBlocks < 2) {
+      throw new StudioError('STUDIO_INVALID_REQUEST', 'Bölüm blok sınırında olduğu için tek blok listeye dönüştürülemez. En az iki blok seçin.', { reason: 'duzeltme_boyutu' });
+    }
     try {
       messages = buildRefinementMessages({
         style: assets.style, plan: entry.plan, planSection, originalSection, evidencePackage: entry.evidencePackage,

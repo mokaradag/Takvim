@@ -33,7 +33,7 @@ function sectionSources(draft, sectionId) {
   return { mode: ids ? 'atamali' : 'otomatik', items };
 }
 
-export function StudioSectionPanel({ draft, doc, sectionId, number, edited = false, readOnly, onResynthesize, onConfigure, onComponents, onInspectSource }) {
+export function StudioSectionPanel({ draft, doc, sectionId, number, edited = false, reviewed = false, componentsAvailable = true, readOnly, onResynthesize, onConfigure, onComponents, onInspectSource }) {
   const meta = draft.bolumler.find(({ kimlik }) => kimlik === sectionId);
   const section = doc.bolumler.find(({ kimlik }) => kimlik === sectionId);
   if (!meta || !section) return <p className="ers-hint">Bir bölüm seçin.</p>;
@@ -52,7 +52,8 @@ export function StudioSectionPanel({ draft, doc, sectionId, number, edited = fal
           <span className="ers-badge is-model">{role}</span>
           {meta.zorunlu && <span className="ers-badge is-model">Zorunlu</span>}
           {(edited || meta.duzenlendi) && <span className="ers-badge is-edited">Düzenlendi</span>}
-          {meta.incelendi && <span className="ers-badge is-reviewed">İncelendi</span>}
+          {/* Kaydedilmemiş düzenlemesi olan bölüm incelenmiş sayılmaz; değer anahattaki kuralla aynıdır. */}
+          {reviewed && <span className="ers-badge is-reviewed">İncelendi</span>}
         </p>
       </div>
     </header>
@@ -89,9 +90,9 @@ export function StudioSectionPanel({ draft, doc, sectionId, number, edited = fal
         <button type="button" className="btn sm" disabled={readOnly || hasHeading || !section.bloklar.length} onClick={onResynthesize}>
           <Icons.Sparkles size={13} aria-hidden="true" /> Bölümü yeniden sentezle…
         </button>
-        <button type="button" className="btn ghost sm" onClick={onComponents} disabled={readOnly}>
+        {componentsAvailable && <button type="button" className="btn ghost sm" onClick={onComponents} disabled={readOnly}>
           <Icons.Layers size={13} aria-hidden="true" /> Bileşenleri düzenle
-        </button>
+        </button>}
         <button type="button" className="btn ghost sm" onClick={onConfigure}>
           <Icons.Settings size={13} aria-hidden="true" /> Başlık, amaç ve kaynakları yapılandır
         </button>
@@ -104,7 +105,8 @@ export function StudioSectionPanel({ draft, doc, sectionId, number, edited = fal
       <ul>
         <li><strong>Biçim ve yerleşim</strong> (kalın, liste, bileşen yeri): hemen uygulanır; model çağrılmaz.</li>
         <li><strong>Metin</strong> (elle ya da Bilgin ile kabul edilen öneri): kaydedilir; bölümün incelemesi yenilenir.</li>
-        <li><strong>Başlık, amaç, sıra ve kaynak ataması</strong>: Yapılandır aşamasında değişir; rapor yeniden üretilmelidir. Mevcut taslak siz yeniden üretene dek korunur.</li>
+        <li><strong>Başlık, amaç ve kaynak ataması</strong>: Yapılandır aşamasında değişir; rapor yeniden üretilmelidir. Mevcut taslak siz yeniden üretene dek korunur.</li>
+        <li><strong>Bölüm sırası</strong> (Özelleştirilmiş yapıda): anahattan değişir; yeniden üretim gerekmez, kayıt onayı düşürür.</li>
         <li><strong>Kaynak kapsamı ya da kaynağın kaldırılması</strong>: o kaynağı kullanan taslak geçersiz olur; onaydan önce sonucu açıklanır.</li>
       </ul>
     </section>

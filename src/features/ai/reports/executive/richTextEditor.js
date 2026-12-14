@@ -1055,12 +1055,13 @@ function withinLiveBlockLimit(doc) {
  * Bölüm düzenleyicisini kurar.
  *
  * @param {HTMLElement} mount - Bağlanılacak öğe.
- * @param {{ blocks: object[], label: string, editable: () => boolean, onDocChange: Function, onSelection: Function, onFocus: Function, onBlur: Function, canPaste: Function, onPasteLimit: Function, canChange: Function, onChangeLimit: Function }} options - Seçenekler.
+ * @param {{ blocks: object[], label: string, editable: () => boolean, onDocChange: Function, onSelection: Function, onFocus: Function, onBlur: Function, canPaste: Function, onPasteLimit: Function, canChange: Function, onChangeLimit: Function, onToolbar?: Function }} options - Seçenekler.
+ *   `onToolbar` verilirse Alt+F10 odağı biçim araç çubuğuna taşır (düzenleyici araç çubuğu klavye kalıbı); seçim korunur.
  * @returns {EditorView} Görünüm.
  */
 export function createSectionEditor(mount, {
   blocks, label, editable, onDocChange, onSelection, onFocus, onBlur,
-  canPaste = validEditorDocument, onPasteLimit, canChange = validEditorDocument, onChangeLimit, componentSlots = null
+  canPaste = validEditorDocument, onPasteLimit, canChange = validEditorDocument, onChangeLimit, componentSlots = null, onToolbar = null
 }) {
   const state = EditorState.create({
     doc: docFromBlocks(blocks),
@@ -1080,7 +1081,12 @@ export function createSectionEditor(mount, {
         'Shift-Mod-8': toggleListCommand('madde'),
         'Mod-\\': clearFormattingCommand,
         Enter: chainCommands(splitListItem(listItem), baseKeymap.Enter),
-        'Shift-Enter': baseKeymap.Enter
+        'Shift-Enter': baseKeymap.Enter,
+        'Alt-F10': () => {
+          if (!onToolbar) return false;
+          onToolbar();
+          return true;
+        }
       }),
       keymap(baseKeymap),
       findPlugin(),
@@ -1097,7 +1103,8 @@ export function createSectionEditor(mount, {
       'aria-label': label,
       spellcheck: 'true',
       lang: 'tr',
-      class: 'ers-prose'
+      class: 'ers-prose',
+      ...(onToolbar ? { 'aria-keyshortcuts': 'Alt+F10' } : {})
     },
     transformPastedHTML(html) {
       if (html.length <= MAX_PASTED_HTML_LENGTH) return transformPastedHTML(html, mount.ownerDocument, onPasteLimit);

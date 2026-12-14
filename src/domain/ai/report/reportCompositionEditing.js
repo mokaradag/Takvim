@@ -490,13 +490,16 @@ export function layoutAfterNarrativeReplace(entries, blockCount) {
 
 /**
  * 4I-E4B: bölümdeki `[ilk, son]` blok aralığı `count` yeni blokla değiştiğinde bileşen konumları. Aralıktan sonraki
- * konumlar blok farkı kadar kayar; aralığın içine düşen konum aralığın başına gelir (düzenleyicideki eşlemeyle aynı).
- * Konumsuz girdi olduğu gibi kalır.
+ * konumlar blok farkı kadar kayar; aralığın içine düşen konum aralığın başına gelir. Ardından her konum, düzenleyicinin
+ * eşlemesindeki gibi sonuç bloklarında listeyi bölmeyen ilk geçerli sınıra taşınır: paragraf listeye dönüştüğünde
+ * bileşen listenin ortasında kalmaz. Konumsuz girdi olduğu gibi kalır.
  */
-export function layoutAfterBlockRangeReplace(entries, { ilk, son }, count) {
+export function layoutAfterBlockRangeReplace(entries, { ilk, son }, count, blocks) {
   const delta = count - (son - ilk + 1);
   return entries.map((entry) => {
-    if (!Number.isSafeInteger(entry.konum) || entry.konum <= ilk) return entry;
-    return { ...entry, konum: entry.konum > son ? entry.konum + delta : ilk };
+    if (!Number.isSafeInteger(entry.konum)) return entry;
+    const shifted = entry.konum <= ilk ? entry.konum : entry.konum > son ? entry.konum + delta : ilk;
+    const konum = normalizeLayoutPosition(blocks, shifted);
+    return konum === entry.konum ? entry : { ...entry, konum };
   });
 }

@@ -158,6 +158,24 @@ test('dönüşüm: uyumsuz kapsam, bölünmüş liste, alt başlık ve serbest i
   });
 });
 
+test('dönüşüm: blok sınırındaki bölümde tek blok madde listesine dönüştürülmek istenirse model çağrılmadan reddedilir', async () => {
+  // Madde listesi en az iki blok ister; 40 bloklu bölümde tek blok seçilince yalnızca bir blok yeri kalır ve hiçbir
+  // yanıt geçerli olamazdı. İstek hak düşülmeden ve model çağrılmadan reddedilir; iki blok seçimi kabul edilir.
+  const gateway = transformGateway(() => JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur: 'madde', metin: 'Kısa paragraf 4.' }, { tur: 'madde', metin: 'Kısa paragraf 5.' }] }));
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const full = Array.from({ length: 40 }, (_, index) => block('paragraf', `Kısa paragraf ${index + 1}.`));
+    const { view, sectionId } = await draftWithBlocks(deps, full);
+    const calls = gateway.calls.length;
+    const refine = (bloklar) => svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, bolum: sectionId, kapsam: 'blok', eylem: 'maddele', bloklar } });
+    await rejects(refine({ ilk: 3, son: 3 }), 'STUDIO_INVALID_REQUEST', (error) => assert.match(error.message, /En az iki blok seçin/u));
+    assert.equal(gateway.calls.length, calls, 'olanaksız istek model çağırmaz');
+    assert.equal((await svc.readStudioDraft({ draftId: view.kimlik, deps })).model.duzeltmeCagrisi, 0, 'hak düşülmez');
+    const result = await refine({ ilk: 3, son: 4 });
+    assert.equal(result.oneri.bloklar.length, 2);
+    assert.equal(gateway.calls.length, calls + 1);
+  });
+});
+
 test('dönüşüm: alt başlıklı bölümde başlık dışındaki numaralı liste seçilebilir; başlık yalnızca bağlamdır ve yerinde kalır', async () => {
   const response = JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur: 'paragraf', metin: 'Önce tedarik takvimi kesinleşecek, ardından sınama ortamı devreye alınacak.' }] });
   const gateway = transformGateway([response]);
@@ -293,9 +311,21 @@ test('dönüşüm: önceki düzeltme eylemlerinin model iletileri dönüşüm ek
 });
 
 test('dönüşüm: blok aralığı değişince bileşen konumları aralıktan sonra kayar, aralığın içi aralığın başına gelir', () => {
+  const paragraphs = (count) => Array.from({ length: count }, (_, index) => ({ tur: 'paragraf', parcalar: [{ metin: `P${index}` }] }));
   const entries = [{ kimlik: 'a', konum: 0 }, { kimlik: 'b', konum: 2 }, { kimlik: 'c', konum: 3 }, { kimlik: 'd', konum: 5 }, { kimlik: 'e' }];
-  assert.deepEqual(layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 3 }, 1).map(({ konum }) => konum), [0, 1, 1, 3, undefined]);
-  assert.deepEqual(layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 2 }, 4).map(({ konum }) => konum), [0, 1, 5, 7, undefined]);
+  assert.deepEqual(layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 3 }, 1, paragraphs(4)).map(({ konum }) => konum), [0, 1, 1, 3, undefined]);
+  assert.deepEqual(layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 2 }, 4, paragraphs(8)).map(({ konum }) => konum), [0, 1, 5, 7, undefined]);
+});
+
+test('dönüşüm: paragraf listeye dönüşünce bileşen listenin ortasında kalmaz, ilk geçerli sınıra taşınır', () => {
+  // [A paragraf, B paragraf, C madde]; B iki maddeye dönüşür. Kayan konum 3 maddeler arasına düşerdi ve düzen
+  // doğrulaması öneriyi model çağrısından sonra reddederdi; konum listenin sonuna taşınır.
+  const item = (metin) => ({ tur: 'madde', parcalar: [{ metin }] });
+  const result = [{ tur: 'paragraf', parcalar: [{ metin: 'A' }] }, item('B1'), item('B2'), item('C')];
+  const entries = [{ kimlik: 'onceki', konum: 1 }, { kimlik: 'sonraki', konum: 2 }];
+  const layout = layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 1 }, 2, result);
+  assert.deepEqual(layout.map(({ konum }) => konum), [1, 4]);
+  assert.equal(layout[0], entries[0], 'geçerli konumdaki girdi aynı nesne kalır');
 });
 
 const PRIOR_REFINEMENT_DIGESTS = Object.freeze([

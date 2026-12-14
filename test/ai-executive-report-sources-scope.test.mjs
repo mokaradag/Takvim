@@ -39,6 +39,7 @@ const svc = await import('../src/server/ai/report/reportStudioService.js');
 const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
 const { ReportSourceError } = await import('../src/server/ai/report/reportSourceErrors.js');
 const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+const { extractReportSource } = await import('../src/server/ai/report/reportSourceExtract.js');
 
 const SICIL = 900001;
 const OTHER = 900002;
@@ -174,6 +175,14 @@ test('kapsam: Excel aralığı gizli sayfayı göstermez, eksik hücreyi sıfır
   assert.match(text, /Teslim/u);
   assert.match(text, /Gecikme/u);
   assert.equal(/B=0\b/u.test(text), false, 'eksik hücre sıfır olarak yazılmaz');
+  // Formül sayfasındaki önbelleksiz formül sayısı kapsam için ölçülmez; yazar iletisi bu sayının bütün belgeye ait
+  // olduğunu açıkça okur ve seçilen aralıkta formül varmış gibi gösterilmez.
+  const { buildReportSourceMessages, reportSourceWarningText } = await import('../src/domain/ai/report/reportSources.js');
+  const scopedPackage = sources.resolveGenerationSources({ raw: { oturum: session.oturum }, sicil: SICIL, now: deps.now().getTime(), deps }).paket;
+  const writerText = buildReportSourceMessages(scopedPackage, { maxBytes: 32 * 1024, maxMessages: 3 }).join('\n');
+  assert.match(writerText, /1 formül hücresinin kayıtlı değeri yok; bu hücreler boş gösterildi\. Bu sayı belgenin tamamına aittir; seçilen kapsam için ayrıca ölçülmedi\./u);
+  assert.equal(reportSourceWarningText({ kod: 'formul_degeri_yok', sayi: 1 }), '1 formül hücresinin kayıtlı değeri yok; bu hücreler boş gösterildi.', 'kapsamsız kaynağın metni değişmez');
+  assert.equal(reportSourceWarningText({ kod: 'okunamayan_sayfa', sayi: 1 }, { kapsamli: true }).includes('belgenin tamamına'), false, 'kapsam için yeniden ölçülen uyarı etiketlenmez');
 
   // Tek hücre de geçerli bir kapsamdır.
   const single = await inspect(deps, session.oturum, { belge: 'Y1', kapsam: { tur: 'hucre', sayfa: 'Ölçümler', aralik: 'a2' } });
@@ -382,6 +391,10 @@ test('inceleme modeli: PDF seçimi tüm belgeyi kapsama indirger, okunamaz aral�
   assert.deepEqual(inspectionScopeRequest(preview, { ok: true, sayfa: [1, 3] }), { tur: 'sayfa', sayfa: [1, 3] });
   assert.equal(inspectionScopeRequest(pdfPreview({ tur: 'sayfa', sayfa: [1, 3] }), { ok: true, sayfa: [1, 4] }), null, 'kapsamlı belgede tüm sayfalar kapsamı kaldırır');
   assert.equal(inspectionScopeRequest(preview, { ok: false }), undefined);
+  // Aralık dışında yalnızca metinsiz sayfa kalıyorsa kanıt değişmez; sunucunun içerik eşitliği kuralıyla aynı karar.
+  const trailingImage = { ...preview, sayfalar: ['okundu', 'kismi', 'okundu', 'metinsiz'].map((durum, index) => ({ sayfa: index + 1, durum, metin: '' })) };
+  assert.equal(inspectionScopeRequest(trailingImage, { ok: true, sayfa: [1, 3] }), undefined, 'okunabilir sayfaların tamamı tüm belgedir');
+  assert.deepEqual(inspectionScopeRequest(trailingImage, { ok: true, sayfa: [1, 2] }), { tur: 'sayfa', sayfa: [1, 2] });
   const consequence = inspectionConsequence(preview, { tur: 'sayfa', sayfa: [1, 3] });
   assert.equal(consequence.baslik, 'Kapsam daraltılacak');
   assert.match(consequence.maddeler.join(' '), /yalnızca 1–3\. sayfaları/u);
@@ -420,4 +433,22 @@ test('inceleme modeli: Excel ızgarası boş hücreyi sıfır göstermez, aralı
   assert.equal(inspectionResultMessage({ degisti: true, gecersizTaslak: 1, belge: { kapsam: { etiket: '“Bütçe” çalışma sayfası · B3:C3' } } }),
     'Kapsam güncellendi: “Bütçe” çalışma sayfası · B3:C3. 1 rapor taslağı geçersiz kılındı.');
   assert.equal(inspectionResultMessage({ degisti: true, gecersizTaslak: 0, belge: { kapsam: null } }), 'Kapsam güncellendi: Tüm belge.');
+});
+
+test('kapsam: inceleme dizini yalnızca dolu hücreden başlayan birleşimleri saklar; boş sayfada birleşim kalmaz', async () => {
+  // Dizin 60 dakikalık oturum boyunca bellekte kalır. Dolu hücreye bağlanmayan binlerce birleşim bölüm üretiminde hiç
+  // okunmaz; saklanmaları yalnızca bellek tüketir.
+  const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const unused = Array.from({ length: 500 }, (_, index) => `<mergeCell ref="C${index + 10}:D${index + 10}"/>`).join('');
+  const filled = `<worksheet xmlns="${ns}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Başlık</t></is></c></row>`
+    + `<row r="2"><c r="A2" t="inlineStr"><is><t>Değer</t></is></c></row></sheetData>`
+    + `<mergeCells><mergeCell ref="A1:B1"/>${unused}</mergeCells></worksheet>`;
+  const empty = `<worksheet xmlns="${ns}"><sheetData/><mergeCells>${unused}</mergeCells></worksheet>`;
+  const buffer = minimalXlsx([{ ad: 'Dolu', xml: filled }, { ad: 'Bos', xml: empty }]);
+  const report = await extractReportSource({ buffer, declaredType: 'xlsx', remaining: { chars: 100000, pages: 100, sheets: 10, cells: 10000 } });
+  const [dolu, bos] = report.dizin.sayfalar;
+  assert.deepEqual([...dolu.birlesimler.keys()], ['A1'], 'yalnızca dolu A1 hücresinden başlayan birleşim kalır');
+  assert.equal(dolu.birlesimler.get('A1').range, 'A1:B1');
+  assert.equal(bos.birlesimler.size, 0, 'boş sayfada birleşim saklanmaz');
+  assert.match(report.extraction.bolumler.map(({ metin }) => metin).join('\n'), /birleşik: A1:B1/u, 'kullanılan birleşim çıkarımda korunur');
 });

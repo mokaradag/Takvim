@@ -1010,7 +1010,17 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
       }
     }, checkpoint);
     // 4I-E4B inceleme dizini: dolu hücreler ve birleşimler, kapsam seçiminde aynı satır kurallarıyla yeniden bölümlenir.
-    sheetIndex.push(Object.freeze({ ad: sheet.name, satirlar: rows, birlesimler: merges }));
+    // Dizin oturum boyunca saklandığı için yalnızca dolu bir hücreden başlayan birleşimler tutulur; boş sayfada hiç
+    // birleşim kalmaz. Diğerleri bölüm üretiminde hiç okunmaz ve bellekte tutulmaları gereksizdir.
+    const usedMerges = new Map();
+    for (const [row, cells] of rows) {
+      for (const cell of cells) {
+        const address = columnLetters(cell.column) + row;
+        const merge = merges.get(address);
+        if (merge) usedMerges.set(address, merge);
+      }
+    }
+    sheetIndex.push(Object.freeze({ ad: sheet.name, satirlar: rows, birlesimler: usedMerges }));
     if (!rows.size) {
       counts.empty += 1;
       continue;

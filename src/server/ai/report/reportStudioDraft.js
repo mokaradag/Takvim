@@ -76,7 +76,7 @@ export function validateStudioRefinement(entry, section, proposal, selection, mo
     const replacement = proposal.bloklar.map(({ tur, metin }) => ({ tur, parcalar: [{ metin }] }));
     blocks = range ? [...section.bloklar.slice(0, range.ilk), ...replacement, ...section.bloklar.slice(range.son + 1)] : replacement;
     if (section.bilesenler) {
-      layout = range ? layoutAfterBlockRangeReplace(section.bilesenler, range, replacement.length) : layoutAfterNarrativeReplace(section.bilesenler, blocks.length);
+      layout = range ? layoutAfterBlockRangeReplace(section.bilesenler, range, replacement.length, blocks) : layoutAfterNarrativeReplace(section.bilesenler, blocks.length);
     }
   } else if (selection) {
     const { blockIndex, from, to } = selection;

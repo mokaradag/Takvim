@@ -1433,9 +1433,9 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-inspector-grid-wrap:focus-visible { outline: 2px solid var(--ers-accent-ink); outline-offset: 2px; }
 .ers-inspector-grid { border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .ers-inspector-grid th, .ers-inspector-grid td { max-width: 220px; min-width: 56px; padding: 4px 8px; border-right: 1px solid var(--ers-line); border-bottom: 1px solid var(--ers-line); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ers-inspector-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--ers-surface-2); color: var(--ers-muted); font-weight: 700; text-align: center; }
-.ers-inspector-grid tbody th { position: sticky; left: 0; z-index: 1; min-width: 40px; background: var(--ers-surface-2); color: var(--ers-muted); font-weight: 650; text-align: end; }
-.ers-inspector-grid thead th:first-child { left: 0; z-index: 3; }
+.ers-inspector-grid thead th { position: sticky; top: 0; z-index: calc(var(--z-sticky) + 1); background: var(--ers-surface-2); color: var(--ers-muted); font-weight: 700; text-align: center; }
+.ers-inspector-grid tbody th { position: sticky; left: 0; z-index: var(--z-sticky); min-width: 40px; background: var(--ers-surface-2); color: var(--ers-muted); font-weight: 650; text-align: end; }
+.ers-inspector-grid thead th:first-child { left: 0; z-index: calc(var(--z-sticky) + 2); }
 .ers-inspector-grid td { cursor: cell; }
 .ers-inspector-grid td.is-empty { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in oklab, var(--ers-line) 45%, transparent) 6px 7px); }
 .ers-inspector-grid td.is-selected { background: var(--ers-accent-soft); box-shadow: inset 0 0 0 1px var(--ers-accent-line); color: var(--ers-ink); }

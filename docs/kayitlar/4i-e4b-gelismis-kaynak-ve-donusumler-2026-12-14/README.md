@@ -70,8 +70,9 @@
   listesi döndüren eylemler seçili bitişik bloklarda (`blok` kapsamı) ya da bölümün tamamında çalışır. Yeniden
   sentez yalnızca bölümün tamamında çalışır.
 - Yeniden sentez yalnızca şu girdileri alır: bölümün yetkili kanıt alt kümesi, bölüm amacı ve rehberi, bölüme izin
-  verilen ek kaynaklar (seçilen kapsamla). Hariç ve atanmamış kaynak iletiye girmez. Alt başlıklı bölüm bütün olarak
-  yeniden sentezlenemez.
+  verilen ek kaynaklar (seçilen kapsamla). "Otomatik yerleştir" kipinde rapordaki bütün ek kaynaklar bölüme izinlidir;
+  atamalı yapıda yalnızca bölüme atananlar izinlidir. Yalnızca başka bölümlere atanmış ya da rapordan çıkarılmış
+  kaynak iletiye girmez. Alt başlıklı bölüm bütün olarak yeniden sentezlenemez.
 - **İnceleme.** Öneri önce/sonra yapısal karşılaştırmayla gösterilir: "Yapı: 2 paragraf yerine 2 madde" satırı,
   "Mevcut metin" ve "Bilgin önerisi" bölmeleri, isteğe bağlı sözcük düzeyi farkı. Yönetici "Öneriyi uygula",
   "Reddet" ya da "Seçeneklere dön" ile karar verir.
@@ -89,7 +90,8 @@
 - Değişikliğin etkisi türüne göre açıklanır:
   - Biçim ve yerleşim hemen uygulanır.
   - Metin bölüm incelemesini yeniler.
-  - Başlık, amaç, sıra ve kaynak ataması Yapılandır aşamasında değişir ve rapor yeniden üretilmelidir.
+  - Başlık, amaç ve kaynak ataması Yapılandır aşamasında değişir ve rapor yeniden üretilmelidir.
+  - Özelleştirilmiş yapıda bölüm sırası anahattan değişir (E4A); yeniden üretim gerekmez, kayıt onayı düşürür.
   - Kaynak kapsamı ve kaynağın kaldırılması taslağı geçersiz kılar.
 - Panel bölüm eylemlerine bağlanır: yeniden sentez, bileşenleri düzenleme, Yapılandır'a dönüş ve kaynak inceleme.
   Sonuç doğuran değişiklikler mevcut onaylarla yapılır: kapsam penceresi ve Yapılandır'daki yeniden üretme.
@@ -122,6 +124,11 @@ Aşağıdaki kalemlerin hepsi **0**'dır:
 3. Düzeltme isteğine `blok` kapsamı eklendi.
 4. Kaynak iletisine isteğe bağlı `secilen_kapsam` alanı eklendi. Kapsamsız belgede ileti aynıdır.
 5. Kıyas betiğine `donusum` kipi eklendi. Bu bir geliştirme aracıdır ve uygulama yolunda değildir.
+6. Bölüm düzenleyicisine **Alt+F10** kısayolu eklendi (düzenleyici araç çubuğu klavye kalıbı; `aria-keyshortcuts`
+   ile bildirilir). Odak, seçim ve etkin bölüm korunarak biçim araç çubuğuna geçer. Yeni düzenleyici ya da bileşen türü
+   değildir; mevcut tuş eşlemine bir satırdır. Gerekçe: klavye yolculuğu gerçek tuşlarla yapılınca, sonraki bir
+   bölümde paragraf seçen klavye kullanıcısının Shift+Tab ile araç çubuğuna dönerken önceki bölüm düzenleyicilerinden
+   geçtiği ve etkin bölümün değiştiği görüldü (aşağıda, CodeRabbit incelemesi).
 
 ## Taban (değişiklikten önce, `196370b`)
 
@@ -142,11 +149,11 @@ Aşağıdaki kalemlerin hepsi **0**'dır:
 
 | Katman | Kapsam | Sonuç | Kanıt |
 | --- | --- | --- | --- |
-| A — alan ve hizmet | Hücre aralığı ayrıştırma ve biçimleme, kapsam anahtarı, PDF ve Excel kapsamı, eksik hücre, formül önbelleği, kapsam dışı içeriğin pakete girmemesi, tek hücre kapsamı, sahiplik ve oturum yalıtımı, meşgul oturum, hatalı istek, geçersizleşme ve aynı kapsamın değiştirmemesi | 11/11 | `test/ai-executive-report-sources-scope.test.mjs` |
+| A — alan ve hizmet | Hücre aralığı ayrıştırma ve biçimleme, kapsam anahtarı, PDF ve Excel kapsamı, eksik hücre, formül önbelleği, kapsam dışı içeriğin pakete girmemesi, tek hücre kapsamı, sahiplik ve oturum yalıtımı, meşgul oturum, hatalı istek, geçersizleşme, aynı kapsamın değiştirmemesi, dizinde yalnızca kullanılan birleşimler ve kapsamlı uyarı metni | 12/12 | `test/ai-executive-report-sources-scope.test.mjs` |
 | A — yaşam döngüsü | Kapsam değişikliğinin taslağı kapatması, incelemenin hiçbir şeyi değiştirmemesi | geçti | `test/ai-executive-report-sources-lifecycle.test.mjs` |
-| B — dönüşüm | Eylem kataloğu, `blok` kapsamı, istem sürümü, biçim kuralları, yeniden sentezin yalnızca izinli kanıt ve kaynakla çalışması, kapsam dışı içeriğin iletilere girmemesi, bayat öneri, sayı denetimi, işaretlerin korunması | 11/11 | `test/ai-executive-report-studio-transforms.test.mjs` |
-| B/C — arayüz (jsdom) | İnceleme penceresi, kapsam sonucu açıklaması, odak; blok önerisinin yapısal karşılaştırması; Bölüm sekmesi | 5/5 ve 61/61 | `…-studio-inspector-ui.test.mjs`, `…-studio-workspace.test.mjs` |
-| Kıyas | `donusum` kipi: başarı, iki istekli üretimde yedek taslak ve toplam istek sınırı, yinelenen koşunun reddi | 57/57 (2 yeni) | `test/ai-executive-report-weekly-team-benchmark.test.mjs` |
+| B — dönüşüm | Eylem kataloğu, `blok` kapsamı, istem sürümü, biçim kuralları, yeniden sentezin yalnızca izinli kanıt ve kaynakla çalışması, kapsam dışı içeriğin iletilere girmemesi, bayat öneri, sayı denetimi, işaretlerin korunması, liste sonrası bileşen konumu ve blok sınırında tek blok listenin reddi | 13/13 | `test/ai-executive-report-studio-transforms.test.mjs` |
+| B/C — arayüz (jsdom) | İnceleme penceresi, kapsam sonucu açıklaması, odak, yeniden yükleme sırasında kapsamın engellenmesi; blok önerisinin yapısal karşılaştırması ve etkin eylem kümesi; Bölüm sekmesi (inceleme rozeti, bileşen eylemi, odak tespitteyken yeniden sentez); Alt+F10 | 7/7 ve 63/63 | `…-studio-inspector-ui.test.mjs`, `…-studio-workspace.test.mjs` |
+| Kıyas | `donusum` kipi: başarı, iki istekli üretimde yedek taslak ve toplam istek sınırı, yinelenen koşunun reddi, tamamlanmamış yer ayırmanın ölçülmemiş sayılması, bütün belirteçle sayı karşılaştırması | 59/59 (4 yeni) | `test/ai-executive-report-weekly-team-benchmark.test.mjs` |
 | C — tarayıcı | `kaynakDonusum` 24/24 | geçti | `node scripts/kurumsal-arayuz-kabul.mjs <dış-dizin> kaynakDonusum` |
 | C — regresyon | `kompozisyon` 12/12, `bilesen` 13/13, `yapi` 19/19, `sunum` 16/16, `davranislar` içindeki `rapor-studyosu` 8/8 (aynı üretim derlemesi, 7 dk 23 sn) | geçti | aynı betik |
 | C — Word | Yolculuktaki 21 belge (97 sayfa) ve canlı anlatının yeniden oynatılan belgesi (9 sayfa): 22 belge, 106 sayfa LibreOffice ile çizildi ve incelendi | geçti | depo dışı |
@@ -164,19 +171,28 @@ Aşağıdaki kalemlerin hepsi **0**'dır:
 5. Excel inceleme: çalışma sayfası seçimi; eksik hücre boş görünür, sıfır görünmez; "2 çalışma sayfası · 9 dolu
    hücre".
 6. Excel kapsamı `A2:B4`. Geçersiz girdi varyantında aralık biçimi ve dolu alan sınırı hatası gösterilir.
-7. Üretim: tek model çağrısı. Yazar iletileri kapsam dışı işaretleri içermez ve `secilen_kapsam` etiketini taşır.
-   Haftalık senaryoda pakette 50 görev bulunur.
+7. Üretim: tek model çağrısı. Yazar iletileri üç kapsam dışı işaretin hiçbirini içermez: kapsam dışındaki PDF
+   sayfası, seçilmeyen çalışma sayfası (`Arşiv`) ve seçilen çalışma sayfasında aralığın dışında kalan hücre
+   (`Ölçümler!A1`). Aralığın içi ("Teslim edilen paket") iletidedir ve `secilen_kapsam` etiketi taşınır. Haftalık
+   senaryoda pakette 50 görev bulunur.
 8. Kapsam değişikliğinin sonucu onaydan önce açıklanır ("rapor taslakları kullanılamaz olur"). Onaydan sonra taslak
    `STUDIO_DRAFT_INVALIDATED` olur. Kapsam değişikliği model çağırmaz.
-9. İki bitişik paragrafı seçme (işaretçi, dokunma ya da klavye).
+9. İki bitişik paragrafı seçme. Klavyede gerçek tuşlarla: düzenleyiciye gelinir, imleç Ctrl+Home ve ok tuşlarıyla
+   ilk paragrafın başına taşınır, Shift+↓ ve Shift+End ile ikinci paragrafın sonuna dek seçilir; Alt+F10 ile araç
+   çubuğuna geçilir ve Tab ile araç çubuğu içinde "Bilgin ile düzenle" düğmesine ilerlenir. Dokunmatikte imleç gerçek
+   dokunuşla (`tap`) konur. Sürükleme tutamaçlarıyla aralık seçimi otomatik tarayıcıda taklit edilemediğinden
+   dokunmatik ve işaretçi varyantlarında aralık DOM seçimiyle genişletilir.
 10. "Bilgin ile düzenle" ve "Madde işaretli listeye dönüştür".
 11. Yapısal karşılaştırma ve "Seçeneklere dön"; aynı eylem yeniden istenir.
-12. Öneriyi uygulama. Liste düzenleyicide görünür. Hata ve iptal varyantlarında taslak değişmez.
+12. Öneriyi uygulama. Liste düzenleyicide görünür. Hata ve iptal varyantlarında taslak değişmez. İptal varyantı
+    sabit gecikme kullanmaz: sınama ağ geçidi ilk dönüşümün başladığını bildirir, yanıtı pencere kapanana dek
+    bekletir, sonra bırakır; geç yanıt taslağı değiştirmez ve pencereyi yeniden açmaz.
 13. Bölüm sekmesi: başlık, amaç, kaynaklar, kapsam ve değişiklik etkileri. İnceleme penceresi Düzenle aşamasında
     salt okunurdur ve kapsam uygulanamaz.
 14. Süresi dolmuş kaynak varyantı: taslak kapanır (`STUDIO_DRAFT_INVALIDATED` ya da `STUDIO_DRAFT_EXPIRED`) ve
     model çağrısı yapılmaz.
-15. Başka bir bölümde "Bölümü yeniden sentezle". İletiler kapsam dışı içerik taşımaz ve izinli ek kaynağı taşır.
+15. Başka bir bölümde "Bölümü yeniden sentezle". İletiler üç kapsam dışı işaretin hiçbirini taşımaz; izinli ek
+    kaynağı ve seçilen aralığın içini taşır.
 16. Bayat öneri varyantı: öneri beklerken taslak başka pencerede değişir. Uygulama yeni düzenlemenin üzerine
     yazmaz. Reddedilen öneri taslağı değiştirmez. Kabul varyantında sentez bölümü baştan yazar.
 17. Kayıt.
@@ -184,8 +200,10 @@ Aşağıdaki kalemlerin hepsi **0**'dır:
 19. Bölüm incelemeleri.
 20. Onay.
 21. Word indirme.
-22. Word içeriği: madde listesi `<w:numPr>` ile ya da kabul edilen sentez paragrafıyla yazılır, kapsam cümlesi
-    yalnızca kapsamlı kaynakta bulunur ve kapsam dışı işaret yoktur.
+22. Word içeriği: her madde, `word/document.xml` ayrıştırılarak kendi paragrafında ve `BilginListeMaddesi` stilinde
+    aranır (numaralandırma doğrudan `<w:numPr>` ile değil, stilden devralınır; stilin numaralandırması `word/styles.xml`
+    içinde denetlenir) ya da kabul edilen sentez paragrafı aranır. Kapsam cümlesi yalnızca kapsamlı kaynakta bulunur ve
+    PDF sayfası, çalışma sayfası ya da hücre aralığı dışındaki üç işaretin hiçbiri yoktur.
 23. Word'de arayüz izi yok: "Seçeneklere dön", "Öneriyi uygula", `data-ers`, "Bilgin ile düzenle".
 24. Model çağrıları: üretim, iki dönüşüm isteği ve yeniden sentez. İptal ya da hata varyantında yöneticinin istediği
     bir ek çağrı vardır. Olağan düzenleme model çağırmaz ve gizli yeniden deneme yapılmaz.
@@ -207,7 +225,7 @@ Aşağıdaki kalemlerin hepsi **0**'dır:
 | `tablet-768-dokunmatik`, `tablet-768-koyu-iptal` | 768 | dokunma; yükleniyor ve iptal |
 | `mobil-390-*`, `mobil-320-*` | 390 ve 320, açık ve koyu, dokunma | dar düzen, yatay taşma yok |
 | `yakinlastirma-125`, `yakinlastirma-200-koyu` | %125 ve %200 | yakınlaştırma |
-| `klavye-hareket-azaltma`, `klavye-koyu` | klavye | yalnızca klavye; hareket azaltma |
+| `klavye-hareket-azaltma`, `klavye-koyu` | klavye | yalnızca klavye (gerçek tuşlarla seçim, Alt+F10); hareket azaltma |
 | `buyuk-yazi` | büyütülmüş yazı | metin ölçeği |
 | `zorunlu-renkler`, `zorunlu-renkler-koyu` | zorla renk | Windows yüksek karşıtlık öykünmesi |
 | `haftalik-ekip-768` | 768 | 50 görevli haftalık ekip, dar görünüm |
@@ -285,6 +303,10 @@ Toplam: 3 sağlayıcı isteği, 202 saniye, 51.674 çıktı belirteci (41.037 d�
   - Dil akıcı ve doğaldır.
   - Genel olarak yönetim için kullanılabilir bir rapordur; veri dökümü ya da aşırı özet değildir.
 - **Paragraf dönüşümü.** Maddeler iki paragrafın olgularını sırasıyla taşır. İstemde bulunmayan sayı 0.
+
+  Bu ölçü CodeRabbit incelemesinden sonra düzeltilen kıyas betiğiyle yeniden hesaplandı: sayılar artık alt dize
+  olarak değil, bütün belirteç olarak karşılaştırılır. Model çağrısız yeniden oynatmada (depo dışındaki kayıtlı
+  yanıtlar) üç istemin özeti de canlı kayıtla eşleşti. İki dönüşümde de sonuç değişmedi: 0.
 - **Yeniden sentez: insan incelemesinde iki hatalı ifade bulundu.**
   1. "Ölçüm tablosunda geciken görev 7, Rota kaydında 4" diye bir çelişki yazıldı. Cetvele göre Rota'da 7 geciken
      görev vardır; çelişki yoktur.
@@ -320,7 +342,7 @@ Toplam: 3 sağlayıcı isteği, 202 saniye, 51.674 çıktı belirteci (41.037 d�
 - `npm run lint` temiz.
 - `npm run build` başarılı (üretim derlemesi).
 - `git diff --check` temiz.
-- Tarayıcı kümeleri yukarıdaki katman özetindeki sonuçlarla geçti. Son iki düzeltme yalnızca sınama ve belge
+- Tarayıcı kümeleri yukarıdaki katman özetindeki sonuçlarla geçti. O aşamadaki iki düzeltme yalnızca sınama ve belge
   dosyalarını değiştirdi; uygulama koduna dokunmadı.
 - **PR sonrası Codacy değerlendirmesi.** Codacy zorunlu bir denetim değildir; PR #142 de `action_required` ile
   birleştirildi. 41 notun her biri okundu:
@@ -336,6 +358,51 @@ Toplam: 3 sağlayıcı isteği, 202 saniye, 51.674 çıktı belirteci (41.037 d�
   Bölmeden sonra odaklı sınamalar 118/118, `kaynakDonusum` 24/24 (yeni üretim derlemesiyle, 4 dk 43 sn) ve tam paket
   8.788/8.788 geçti; `lint` ve `git diff --check` temiz. Yeni ekran görüntüleri açılıp incelendi (1920 açık, 320
   koyu).
+- **PR sonrası CodeRabbit incelemesi (18 bulgu, `ce48d3d` üzerinde).** Her bulgu kodla karşılaştırılarak doğrulandı.
+  Geçerli olanların hepsi düzeltildi; düzeltilen davranış için, düzeltme olmadan düşen sınama eklendi.
+  - **Ürün kodu:**
+    - Blok dönüşümünden sonra bileşen konumu, sonuç bloklarında listeyi bölmeyen ilk geçerli sınıra taşınır. Önceden
+      paragraf listeye dönüşünce bileşen listenin ortasında kalabiliyordu; düzenleyici, sunucu ve kıyas betiği aynı
+      kuralı kullanır.
+    - Bölüm blok sınırındayken tek bloğu madde listesine dönüştürme isteği, model çağrılmadan ve düzeltme hakkı
+      harcanmadan reddedilir.
+    - Excel inceleme dizini yalnızca dolu hücreden başlayan birleşimleri saklar. Boş sayfada birleşim kalmaz.
+    - Kapsamlı kaynakta, sayısı seçilen kapsam için ayrıca ölçülmeyen uyarılar (görsel, form ve formül sayıları)
+      bunun belgenin tamamına ait olduğunu yazar. Kapsamsız kaynağın metni değişmedi.
+    - İstemcide, aralık dışında yalnızca metinsiz sayfa bırakan PDF seçimi sunucu gibi kapsam sayılmaz.
+    - Önizleme yeniden yüklenirken eski görünümden kapsam uygulanamaz.
+    - Bölüm sekmesindeki "İncelendi" rozeti anahattaki kuralı kullanır: kaydedilmemiş düzenlemesi olan bölüm
+      incelenmiş görünmez. "Bileşenleri düzenle" yalnızca bileşen düzenleme açıkken gösterilir. Bölüm sırasının
+      etkisi doğru yazılır: Özelleştirilmiş yapıda anahattan değişir ve yeniden üretim gerektirmez.
+    - Bölüm sekmesindeki "Bölümü yeniden sentezle…" düğmesi, düzenleyici odağı öne çıkan tespit ya da bileşendeyken
+      de pencereyi açar.
+  - **Kıyas betiği:**
+    - Tamamlama satırı olmayan yer ayırma (ör. köprü ayırmadan sonra sonlandırıldı) artık ölçülmemiş sayılır ve
+      sonraki canlı adımları durdurur. Önceden sıfır istek sayılıyordu. Yer ayırma ile tamamlama `callId` ile eşlenir.
+    - "İstemde olmayan sayı" bütün belirteç karşılaştırmasıyla ölçülür. Canlı değerler model çağrısız yeniden
+      oynatmayla yeniden hesaplandı; üç istemin özeti de eşleşti, sonuç değişmedi (0 ve 0).
+  - **Tarayıcı yolculuğu:**
+    - Seçilen çalışma sayfasında aralık dışına (`Ölçümler!A1`) ayrı bir işaret kondu. Üretim, dönüşüm, yeniden
+      sentez ve Word bu işareti taşımaz; aralığın içi iletidedir.
+    - İptal varyantı sabit gecikme yerine ağ geçidi olayına bağlandı (yukarıda, adım 12).
+    - Word denetimi XML'i ayrıştırır: her madde kendi paragrafında ve `BilginListeMaddesi` stilindedir;
+      numaralandırma stilden devralınır. Önceki kayıttaki "`<w:numPr>` ile" ifadesi düzeltildi.
+    - Etkin eylem kümesi tam olarak denetlenir (blok kapsamında yalnızca üç blok dönüşümü).
+    - Klavye varyantı gerçek tuşlarla seçer. Bu, gerçek bir erişilebilirlik açığını ortaya çıkardı: sonraki bir
+      bölümde paragraf seçen klavye kullanıcısı Shift+Tab ile araç çubuğuna dönerken önceki bölüm
+      düzenleyicilerinden geçiyor ve etkin bölüm değişiyordu. Eski betik düğmeye doğrudan `focus()` verdiği için
+      bunu görmüyordu. Düzenleyiciye Alt+F10 eklendi (karmaşıklık bütçesi, madde 6).
+    - Dokunmatik varyant imleci gerçek dokunuşla koyar. Aralık seçimi (uzun basma ve tutamaçlar) otomatik
+      tarayıcıda taklit edilemediği için DOM seçimiyle genişletilir. Bu sınır aşağıda yazılıdır.
+  - **Revix:** inceleme tablosunun yapışkan başlıkları ham `z-index` yerine `--z-sticky` ölçeğini kullanır.
+
+  CodeRabbit düzeltmelerinden sonra (yeni üretim derlemesiyle):
+  - `npm test` **8.797/8.797** (4 dk 13 sn). Bu turda 9 yeni sınama eklendi; tabana göre toplam 39 yeni sınama.
+  - `npm run lint` temiz, `npm run build` başarılı, `git diff --check` temiz.
+  - `kaynakDonusum` 24/24 (277 sn).
+  - Regresyon: `kompozisyon` 12/12, `bilesen` 13/13, `yapi` 19/19, `sunum` 16/16, `rapor-studyosu` 8/8 (456 sn).
+  - Yeni ekran görüntüleri açılıp incelendi: 1920 koyu Excel incelemesi (aralık dışındaki `A1` işareti seçimin
+    dışında), 320 dokunmatik Excel incelemesi, klavye yolculuğunda üçüncü bölümde "Seçili 2 paragraf".
 
 ## Bilinen sınırlar
 
@@ -347,6 +414,9 @@ Toplam: 3 sağlayıcı isteği, 202 saniye, 51.674 çıktı belirteci (41.037 d�
 - Kapsam değişikliği yürürlükteki taslağı geçersiz kılar ve yeniden üretim gerekir. Bu, mevcut kaynak yaşam
   döngüsüdür.
 - Canlı koşu N = 1'dir. Bileşensiz Kapsamlı istemin her zaman tek istekte kalacağını kanıtlamaz.
+- Dokunmatik aralık seçimi (uzun basma ve sürükleme tutamaçları) otomatik tarayıcıda taklit edilemez. Dokunmatik
+  varyantlar imleci gerçek dokunuşla koyar, aralığı DOM seçimiyle genişletir; gerçek cihazda dokunmatik seçim
+  sınanmadı.
 
 ## Dış ön koşullar (yapılmadı)
 

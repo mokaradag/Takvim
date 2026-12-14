@@ -594,13 +594,24 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
       const messages = JSON.parse(input).messages;
       const transform = messages[0].content.includes(TRANSFORM_PROMPT_MARKER);
       const usage = { input_tokens: 10, cache_creation_input_tokens: 20, cache_read_input_tokens: 0, output_tokens: 30, output_tokens_details: { thinking_tokens: 5 } };
+      // Köprü yer ayırdıktan sonra sonlandırılır (SIGTERM gibi): tamamlama satırı ve yanıt yoktur.
+      if (durum === 'donusum-uretim-kesildi' && !transform) {
+        appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ reserved: true, callId: 'kesilen-cagri' }) + '\\n');
+        process.exit(143);
+      }
       if (durum === 'donusum-uretim-iki-istek' && !transform) {
         appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ apiCalls: 2, usage, error: 'PLANNER_CALL_COUNT_UNEXPECTED' }) + '\\n');
         process.stdout.write(JSON.stringify({ text: '', toolCalls: [], error: 'PLANNER_CALL_COUNT_UNEXPECTED' }) + '\\n');
         process.exit(0);
       }
       appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ apiCalls: 1, usage, models: ['claude-haiku-5-5'], thinking: 'on' }) + '\\n');
-      const text = transform ? transformResponseFor(messages) : writerResponseFor(messages);
+      let text = transform ? transformResponseFor(messages) : writerResponseFor(messages);
+      // İstemde yalnızca 2026 geçerken öneriye eklenen 202 yeni sayıdır; alt dize eşleşmesi onu örtmemelidir.
+      if (durum === 'donusum-alt-sayi' && transform) {
+        const response = JSON.parse(text);
+        response.bloklar.push({ tur: 'madde', metin: 'Yeni değer 202.' });
+        text = JSON.stringify(response);
+      }
       process.stdout.write(JSON.stringify({ text, usage, finishReason: 'stop', models: ['claude-haiku-5-5'] }) + '\\n');
       process.exit(0);
     }
@@ -884,6 +895,34 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     assert.equal(record.toplam_saglayici_istegi, 3);
     assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\nçağrı\n', 'üretim yinelenmez; yeniden sentez köprüye gitmez');
     assert.equal(fs.existsSync(path.join(recordDir, 'donusum-sentez-defteri.jsonl')), false);
+  });
+
+  await t.test('4I-E4B dönüşüm koşusu: istemdeki bir sayının parçası olan yeni sayı, istemde olmayan sayı olarak ölçülür', () => {
+    const recordDir = path.join(dir, 'donusum-alt-sayi');
+    const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'donusum', '--kayit', recordDir],
+      { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'donusum-alt-sayi' }, timeout: 60_000 });
+    assert.equal(run.status, 0, run.stderr);
+    const maddele = read(recordDir, 'donusum-olcumu.json').adimlar.maddele;
+    assert.equal(maddele.sonuc, 'gecerli_oneri');
+    assert.equal(maddele.olcum.istemde_olmayan_sayi, 1, '202, istemdeki 2026 içinde geçse de yeni sayıdır');
+  });
+
+  await t.test('4I-E4B dönüşüm koşusu: tamamlama satırı olmayan yer ayırma ölçülmemiş sayılır; sonraki canlı adımlar başlatılmaz', () => {
+    const recordDir = path.join(dir, 'donusum-kesildi');
+    const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'donusum', '--kayit', recordDir],
+      { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'donusum-uretim-kesildi' }, timeout: 60_000 });
+    assert.equal(run.status, 1, run.stderr);
+    const record = read(recordDir, 'donusum-olcumu.json');
+    assert.equal(record.adimlar.uretim.sonuc, 'reddedildi');
+    assert.equal(record.taslak_kaynagi, 'belirlenimci_yedek');
+    for (const step of ['maddele', 'sentez']) {
+      assert.equal(record.adimlar[step].sonuc, 'calismadi', step);
+      assert.equal(record.adimlar[step].neden.kod, 'KIYAS_TOPLAM_ISTEK_SINIRI', step);
+      assert.equal(record.adimlar[step].neden.ayrinti.kullanilan, null, step);
+    }
+    assert.equal(record.toplam_saglayici_istegi, null, 'kesilen çağrı sıfır istek sayılmaz');
+    assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\n', 'kesintiden sonra köprü yeniden çağrılmaz');
+    assert.equal(fs.existsSync(path.join(recordDir, 'donusum-maddele-defteri.jsonl')), false);
   });
 
   await t.test('bütçe aşımı, eksik kullanım ve kesilen belge yanıtı ölçümde ayrılır', () => {

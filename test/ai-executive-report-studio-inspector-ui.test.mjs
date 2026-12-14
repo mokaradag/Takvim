@@ -116,6 +116,42 @@ test('inceleme penceresi: ilk istek yalnızca belge kimliğidir; PDF kapsamı so
   } finally { view.unmount(); }
 });
 
+test('inceleme penceresi: meşgul yanıttan sonra önizleme yeniden yüklenirken eski görünümden kapsam uygulanamaz', async (t) => {
+  // Kapsam isteği SOURCE_BUSY alınca pencere önizlemeyi yeniden ister. Yanıt gelene kadar görünüm eskidir; bu sırada
+  // "Kapsamı uygula…" ne onay adımını açar ne de istek gönderir.
+  const bodies = [];
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    const body = JSON.parse(init.body);
+    if (init.signal?.aborted) return Promise.reject(new DOMException('İptal', 'AbortError'));
+    bodies.push(body);
+    if ('kapsam' in body) return Promise.resolve(Response.json({ error: { code: 'SOURCE_BUSY', message: 'Kaynak oturumunda süren bir işlem var.' } }, { status: 409 }));
+    if (bodies.filter((item) => !('kapsam' in item)).length > 2) {
+      return new Promise((resolve, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('İptal', 'AbortError'))));
+    }
+    return Promise.resolve(Response.json({ belge: pdfPreview(), kaynakOturumu: session(), degisti: false, gecersizTaslak: 0 }));
+  });
+  const view = mountDom(StudioSourceInspector, { sessionId: SESSION, documentId: 'Y1', documentName: 'durum.pdf', editable: true, onClose() {} });
+  try {
+    await settle();
+    const dialog = view.host.querySelector('[role="dialog"]');
+    click(dialog.querySelectorAll('input[type="radio"]')[1]);
+    const [first, last] = dialog.querySelectorAll('.ers-inspector-range input');
+    enter(first, '1');
+    enter(last, '1');
+    click(button('Kapsamı uygula…', dialog));
+    click(button('Evet, kapsamı değiştir', dialog));
+    await settle();
+    assert.equal(bodies.filter((item) => 'kapsam' in item).length, 1, 'tek kapsam isteği gönderildi');
+    assert.match(dialog.querySelector('.ers-inspector-status').textContent, /süren bir işlem var/u);
+    assert.equal(dialog.getAttribute('aria-busy'), 'true', 'önizleme yeniden yükleniyor');
+    const apply = button('Kapsamı uygula…', dialog);
+    assert.equal(apply.getAttribute('aria-disabled'), 'true', 'yükleme sürerken kapsam uygulanamaz');
+    click(apply);
+    assert.equal(dialog.textContent.includes('Kapsam değiştirilsin mi?'), false, 'onay adımı açılmaz');
+    assert.equal(bodies.filter((item) => 'kapsam' in item).length, 1, 'yeni kapsam isteği gönderilmez');
+  } finally { view.unmount(); }
+});
+
 test('inceleme penceresi: salt okunur kipte kapsam denetimi yoktur ve kapsamlı istek gönderilemez', async (t) => {
   const requests = inspectorServer(t, { preview: pdfPreview({ tur: 'sayfa', sayfa: [1, 1], etiket: 'Sayfa 1', karakter: 40 }) });
   const view = mountDom(StudioSourceInspector, { sessionId: SESSION, documentId: 'Y1', documentName: 'durum.pdf', editable: false, onClose() {} });
@@ -176,6 +212,7 @@ const sectionDraft = ({ restricted = false, heading = false } = {}) => ({
 function mountPanel(options = {}, handlers = {}) {
   const draft = sectionDraft(options);
   return mountDom(StudioSectionPanel, { draft, doc: draft._doc, sectionId: 'ozel_1', number: '3', edited: Boolean(options.edited), readOnly: false,
+    reviewed: options.reviewed ?? true, componentsAvailable: options.componentsAvailable ?? true,
     onResynthesize() {}, onConfigure() {}, onComponents() {}, onInspectSource() {}, ...handlers });
 }
 
@@ -203,6 +240,20 @@ test('bölüm sekmesi: başlık, rol, amaç, uzunluk ve kaynak kapsamı tek yerd
     click(button('Başlık, amaç ve kaynakları yapılandır', view.host));
     assert.deepEqual(calls, ['incele:Y1', 'sentez', 'bilesen', 'yapilandir']);
     assert.match(text, /Kaynak kapsamı ya da kaynağın kaldırılması/u);
+    assert.match(text, /Bölüm sırası \(Özelleştirilmiş yapıda\): anahattan değişir; yeniden üretim gerekmez/u, 'sıra değişikliği yeniden üretim istemez');
+    assert.equal(/amaç, sıra/u.test(text), false);
+  } finally { view.unmount(); }
+});
+
+test('bölüm sekmesi: kaydedilmemiş düzenlemesi olan bölüm incelenmiş görünmez; bileşen düzenleme kapalıysa eylemi yoktur', () => {
+  // Anahat kaydedilmemiş düzenlemesi olan bölümü incelenmemiş sayar; sekme aynı değeri çalışma alanından alır.
+  // Bileşen düzenleme kapalı raporda "Bileşenleri düzenle" boş bir panele götürmemelidir.
+  const view = mountPanel({ edited: true, reviewed: false, componentsAvailable: false });
+  try {
+    assert.equal(view.host.querySelector('.ers-badge.is-reviewed'), null, 'İncelendi rozeti gösterilmez');
+    assert.match(view.host.textContent, /Düzenlendi/u);
+    assert.equal([...view.host.querySelectorAll('button')].some((node) => node.textContent.includes('Bileşenleri düzenle')), false);
+    assert.ok(button('Bölümü yeniden sentezle…', view.host), 'diğer eylemler kalır');
   } finally { view.unmount(); }
 });
 

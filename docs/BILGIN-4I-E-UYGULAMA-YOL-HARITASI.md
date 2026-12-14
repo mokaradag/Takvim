@@ -1338,6 +1338,15 @@ kabulü yapılmadı.
   sentez), üçü de ilk istekte geçerli. Toplam 202 sn, 6 önbelleksiz girdi, 59.142 önbellek yazma, 1.835 önbellek
   okuma, 51.674 çıktı (41.037 düşünme). Üretim cetvele göre 12/12 kritik olgu, atıfsız paragraf 0, desteksiz iddia 0.
   Yeniden sentezde insan incelemesi 2 hatalı ifade buldu (§21). Yeniden denenmedi; istem değiştirilmedi.
+- **PR incelemesi:** CodeRabbit'in 18 bulgusu doğrulandı ve geçerlilerin hepsi düzeltildi. Ürün düzeltmeleri:
+  liste dönüşümünden sonra bileşen konumu, blok sınırında tek blok listenin model çağrısız reddi, inceleme dizininde
+  yalnızca kullanılan birleşimler, kapsamlı uyarı metni, istemcide metinsiz sayfa kuralı, yeniden yüklemede kapsamın
+  engellenmesi, Bölüm sekmesinin inceleme rozeti, bileşen eylemi ve sıra açıklaması, odak tespitteyken yeniden sentez.
+  Kıyas betiğinde tamamlanmamış yer ayırma ölçülmemiş sayılır ve sayılar bütün belirteçle karşılaştırılır. Canlı
+  değerler model çağrısız yeniden oynatmayla yeniden hesaplandı ve değişmedi. Gerçek tuşlarla yapılan klavye
+  yolculuğu bir erişilebilirlik açığı buldu; düzenleyiciye Alt+F10 eklendi (karmaşıklık bütçesinde açıklandı).
+  Revix'in `z-index` notu ölçek belirteçleriyle giderildi. Sonra `npm test` **8.797/8.797**, `lint`, `build` ve
+  `git diff --check` temiz; `kaynakDonusum` 24/24 ve regresyon kümeleri yeniden geçti.
 
 ## 24. Oturum devri
 

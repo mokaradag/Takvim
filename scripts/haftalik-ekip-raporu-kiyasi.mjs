@@ -731,13 +731,21 @@ const wordCount = (text) => (text.match(/\p{L}[\p{L}\p{N}'’-]*/gu) ?? []).leng
 const numbersIn = (text) => [...new Set(text.match(/\d+(?:[.,]\d+)*/gu) ?? [])];
 const blockPlain = (block) => block.metin ?? (block.parcalar ?? []).map(({ metin }) => metin).join('');
 
-/** Bütün adım defterlerinde ölçülen sağlayıcı isteği toplamı; ölçülemeyen satır varsa `null` (sınır doldu sayılır). */
+/**
+ * Bütün adım defterlerinde ölçülen sağlayıcı isteği toplamı; ölçülemeyen satır ya da tamamlama satırı olmayan yer
+ * ayırma (ör. köprü ayırmadan sonra sonlandırıldı) varsa `null` (sınır doldu sayılır). Yer ayırma ile tamamlama
+ * `callId` üzerinden eşlenir; yalnızca tamamlama satırları sayılır, böylece bir çağrı iki kez sayılmaz.
+ */
 function transformRequestsUsed(dir) {
   let total = 0;
   for (const step of TRANSFORM_STEPS) {
     const rows = ledgerRows(stepLedger(dir, step));
     if (rows.includes(null)) return null;
-    for (const row of rows.filter((item) => !item.reserved)) {
+    const reservations = rows.filter((item) => item.reserved);
+    const completions = rows.filter((item) => !item.reserved);
+    if (reservations.some((row) => row.callId && !completions.some((item) => item.callId === row.callId))
+      || reservations.filter((row) => !row.callId).length > completions.filter((row) => !row.callId).length) return null;
+    for (const row of completions) {
       if (!Number.isSafeInteger(row.apiCalls) || row.apiCalls < 0) return null;
       total += row.apiCalls;
     }
@@ -760,11 +768,12 @@ function paragraphTarget(document) {
 
 /**
  * Önerinin içeriksiz ölçümü: blok türleri, sözcük sayısı ve istem iletilerinde (bölüm metni, kanıt ve izinli ek
- * kaynak) geçmeyen sayılar. Ölçüm kayıt içindir; öneriyi kabul ya da reddetmez.
+ * kaynak) geçmeyen sayılar. Sayılar bütün belirteç olarak karşılaştırılır: istemdeki `2026`, öneride yeni olan `202`
+ * sayısını örtmez. Ölçüm kayıt içindir; öneriyi kabul ya da reddetmez.
  */
 function proposalMeasure(proposal, beforeBlocks, messages) {
   const after = proposal.oneri.bloklar ?? [];
-  const prompt = messages.map(({ content }) => content).join('\n');
+  const promptNumbers = new Set(numbersIn(messages.map(({ content }) => content).join('\n')));
   const numbers = numbersIn(after.map(blockPlain).join('\n'));
   const types = {};
   for (const block of after) types[block.tur] = (types[block.tur] ?? 0) + 1;
@@ -773,7 +782,7 @@ function proposalMeasure(proposal, beforeBlocks, messages) {
     blok_sayisi: { once: beforeBlocks.length, sonra: after.length },
     sozcuk: { once: wordCount(beforeBlocks.map(blockPlain).join(' ')), sonra: wordCount(after.map(blockPlain).join(' ')) },
     sayi: numbers.length,
-    istemde_olmayan_sayi: numbers.filter((value) => !prompt.includes(value)).length
+    istemde_olmayan_sayi: numbers.filter((value) => !promptNumbers.has(value)).length
   };
 }
 
@@ -785,7 +794,7 @@ async function applyProposal(svc, deps, draftId, proposal) {
   const proposed = proposal.oneri.bloklar.map(({ tur, metin }) => ({ tur, parcalar: [{ metin }] }));
   const range = proposal.bloklar ?? null;
   const bloklar = range ? [...section.bloklar.slice(0, range.ilk), ...proposed, ...section.bloklar.slice(range.son + 1)] : proposed;
-  const bilesenler = section.bilesenler && (range ? layoutAfterBlockRangeReplace(section.bilesenler, range, proposed.length)
+  const bilesenler = section.bilesenler && (range ? layoutAfterBlockRangeReplace(section.bilesenler, range, proposed.length, bloklar)
     : layoutAfterNarrativeReplace(section.bilesenler, proposed.length));
   const belge = { ...current.belge, bolumler: current.belge.bolumler.map((item) => (item.kimlik === section.kimlik ? { ...item, bloklar, ...(bilesenler ? { bilesenler } : {}) } : item)) };
   await svc.saveStudioDraft({ draftId, deps, body: { surum: current.surum, belge } });

@@ -352,10 +352,21 @@ function requireWarnings(warnings, path) {
   }));
 }
 
-/** Uyarının kullanıcıya gösterilen Türkçe metni. */
-export function reportSourceWarningText(warning) {
+/**
+ * 4I-E4B: kapsam seçildiğinde sayısı seçilen sayfa ya da hücre aralığı için yeniden ölçülmeyen, belgenin tamamına ait
+ * uyarılar. Kapsamlı kaynakta metinleri bu sayının bütün belgeye ait olduğunu açıkça yazar.
+ */
+const DOCUMENT_WIDE_COUNTS = new Set(['gorsel_islenmedi', 'pdf_form_islenmedi', 'formul_onbellek', 'formul_degeri_yok']);
+
+/**
+ * Uyarının kullanıcıya gösterilen Türkçe metni. `kapsamli` yalnızca seçili kapsamla kullanılan kaynakta verilir;
+ * kapsamsız kaynağın metni değişmez.
+ */
+export function reportSourceWarningText(warning, { kapsamli = false } = {}) {
   if (!WARNING_CODES.has(warning?.kod)) return '';
-  return REPORT_SOURCE_WARNINGS[warning.kod](NUMBER.format(warning.sayi ?? 0));
+  const text = REPORT_SOURCE_WARNINGS[warning.kod](NUMBER.format(warning.sayi ?? 0));
+  return kapsamli && DOCUMENT_WIDE_COUNTS.has(warning.kod)
+    ? `${text} Bu sayı belgenin tamamına aittir; seçilen kapsam için ayrıca ölçülmedi.` : text;
 }
 
 /**
@@ -788,8 +799,8 @@ function sourceSummaryForWriter(source) {
     tur: 'yuklenen_belge',
     dosya_turu: source.dosya_turu,
     ad: source.ad,
-    islenmeyen_icerik: unprocessed.map(reportSourceWarningText),
-    ...(information.length ? { isleme_notlari: information.map(reportSourceWarningText) } : {}),
+    islenmeyen_icerik: unprocessed.map((warning) => reportSourceWarningText(warning, { kapsamli: Boolean(source.kapsam) })),
+    ...(information.length ? { isleme_notlari: information.map((warning) => reportSourceWarningText(warning, { kapsamli: Boolean(source.kapsam) })) } : {}),
     // 4I-E4B: yönetici belgenin yalnızca bu bölümünü rapora dahil etti; kalan bölümler pakette yoktur.
     ...(source.kapsam ? { secilen_kapsam: reportSourceLocationLabel(source.kapsam) } : {})
   };

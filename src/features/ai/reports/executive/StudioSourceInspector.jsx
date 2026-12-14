@@ -97,7 +97,8 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   };
 
   const apply = async () => {
-    if (requested === undefined || saving) return;
+    // Kayıt sürerken ya da önizleme yeniden yüklenirken eski görünümden türeyen kapsam gönderilmez.
+    if (requested === undefined || busy) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     setSaving(true);
@@ -182,7 +183,7 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
           </section>}
         </>}
       </div>
-      <InspectorFooter confirming={confirming} confirmRef={confirmRef} applyRef={applyRef} saving={saving} canApply={Boolean(editable && preview?.kapsanabilir)}
+      <InspectorFooter confirming={confirming} confirmRef={confirmRef} applyRef={applyRef} saving={saving} busy={busy} canApply={Boolean(editable && preview?.kapsanabilir)}
         requested={requested} onBack={() => { setConfirming(false); applyRef.current?.focus(); }} onApply={apply} onAsk={() => setConfirming(true)} onClose={onClose} />
     </div>
   </div>;
@@ -320,17 +321,17 @@ function DocxPane({ id, preview }) {
 }
 
 /** Kapat, kapsamı uygula ve açık onay adımı. */
-function InspectorFooter({ confirming, confirmRef, applyRef, saving, canApply, requested, onBack, onApply, onAsk, onClose }) {
+function InspectorFooter({ confirming, confirmRef, applyRef, saving, busy, canApply, requested, onBack, onApply, onAsk, onClose }) {
   return <footer className="ers-modal-foot">
     <span className="ers-modal-note">İnceleme model çağırmaz ve taslağı değiştirmez.</span>
     {confirming ? <>
       <span ref={confirmRef} tabIndex={-1} className="ers-inspector-confirm">Kapsam değiştirilsin mi?</span>
       <button type="button" className="btn ghost" disabled={saving} onClick={onBack}>Geri dön</button>
-      <button type="button" className="btn primary" disabled={saving} onClick={onApply}>{saving ? 'Uygulanıyor…' : 'Evet, kapsamı değiştir'}</button>
+      <button type="button" className="btn primary" disabled={busy} onClick={onApply}>{saving ? 'Uygulanıyor…' : 'Evet, kapsamı değiştir'}</button>
     </> : <>
       <button type="button" className="btn ghost" onClick={onClose} disabled={saving}>Kapat</button>
-      {canApply && <button ref={applyRef} type="button" className="btn primary" aria-disabled={requested === undefined || undefined}
-        onClick={() => { if (requested !== undefined) onAsk(); }}>Kapsamı uygula…</button>}
+      {canApply && <button ref={applyRef} type="button" className="btn primary" aria-disabled={requested === undefined || busy || undefined}
+        onClick={() => { if (requested !== undefined && !busy) onAsk(); }}>Kapsamı uygula…</button>}
     </>}
   </footer>;
 }

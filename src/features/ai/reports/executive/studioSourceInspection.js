@@ -150,8 +150,10 @@ export function xlsxGrid(sheet, limits = INSPECTOR_GRID_LIMITS) {
 export function inspectionScopeRequest(preview, check) {
   if (!check.ok) return undefined;
   let requested = preview.dosyaTuru === 'pdf' ? (check.sayfa ? { tur: 'sayfa', sayfa: check.sayfa } : null) : (check.kapsam ?? null);
-  // Belgenin tamamına eşit seçim kapsam sayılmaz (sunucu da aynı biçimde tüm belgeye indirger).
-  if (requested?.tur === 'sayfa' && requested.sayfa[0] === 1 && requested.sayfa[1] === preview.sayfalar.length) requested = null;
+  // Belgenin tamamıyla aynı içeriği veren seçim kapsam sayılmaz: aralık dışında yalnızca metinsiz sayfalar kalıyorsa
+  // kanıt değişmez. Sunucu da çıkarılan bölümleri karşılaştırıp aynı biçimde tüm belgeye indirger.
+  if (requested?.tur === 'sayfa' && preview.sayfalar.every(({ sayfa, durum }) => durum === 'metinsiz'
+    || (sayfa >= requested.sayfa[0] && sayfa <= requested.sayfa[1]))) requested = null;
   const filled = preview.dosyaTuru === 'xlsx' ? preview.calismaSayfalari.filter((sheet) => sheet.aralik) : [];
   if (requested?.tur === 'hucre' && filled.length === 1 && filled[0].ad === requested.sayfa && filled[0].aralik === requested.aralik) requested = null;
   const current = preview.kapsam ? (preview.kapsam.tur === 'sayfa'
