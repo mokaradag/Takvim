@@ -1721,7 +1721,10 @@ test('geçersiz düzenleme onaylanan yeniden üretimi durdurmaz ve çift istek g
     const confirm = t.mock.method(globalThis.window, 'confirm', () => true);
     await setImmediate();
     const document = structuredClone(draft.belge);
-    document.bolumler[0].bloklar = [];
+    // Eksik anlatı yerelde bekler. Bileşensiz taslakta açık düzen ise sunucuda reddedilir.
+    document.bolumler[0].bilesenler = [];
+    await assert.rejects(saveStudioDraft({ deps, draftId: draft.kimlik, body: { surum: draft.surum, belge: document } }),
+      (error) => error.details?.kod === 'STUDIO_EDIT_LAYOUT');
     studio.get('onDocChange').onDocChange(document);
     studio.select('yapilandir');
     const { onGenerate } = studio.get('onGenerate');
@@ -3372,7 +3375,7 @@ test('taslak yokken kapatılan bileşenler sonradan açılan taslağın tercihin
 test('süren otomatik kayıt boş zorunlu bölümü göndermez, metin geri gelince kayıt devam eder', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
     const options = await loadStudioOptions({ deps });
-    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: { ...REPORT_CONFIG, sunum: { gorseller: 'ayrintili', bilesenler: { bolumler: [] } } } } });
     const first = Promise.withResolvers();
     const writes = [];
     const studio = studioClient(t, 'zorunlu-bolum', async (url, init = {}) => {
@@ -3381,28 +3384,78 @@ test('süren otomatik kayıt boş zorunlu bölümü göndermez, metin geri gelin
       if (init.method !== 'PATCH') return Response.json({ taslak });
       writes.push(JSON.parse(init.body));
       if (writes.length === 1) await first.promise;
-      return Response.json({ durum: { ...taslak, surum: taslak.surum + writes.length } });
+      return Response.json({ durum: await saveStudioDraft({ deps, draftId: taslak.kimlik, body: writes.at(-1) }) });
     });
     await setImmediate();
     const edit = studio.get('onDocChange').onDocChange;
     const body = structuredClone(taslak.belge);
-    const section = body.bolumler[0];
-    assert.ok(taslak.bolumler[0].zorunlu);
+    const index = body.bolumler.findIndex(({ kimlik }) => taslak.bolumler.some((item) => item.kimlik === kimlik && item.zorunlu)
+      && taslak.duzen.izinler.some((item) => item.bolum === kimlik && item.izinli.some(({ tur }) => tur === 'vurgu_kutusu')));
+    assert.ok(index >= 0);
+    const section = body.bolumler[index];
     section.bilesenler = [{ kimlik: section.kimlik + ':vurgu_kutusu.1', konum: 0, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'İzle' } }];
     edit(body);
     await wait(1300);
     assert.equal(writes.length, 1);
     const empty = structuredClone(body);
-    empty.bolumler[0].bloklar = [];
+    empty.bolumler[index].bloklar = [];
     edit(empty);
     first.resolve();
     await setImmediate();
     assert.equal(writes.length, 1);
     const valid = structuredClone(body);
-    valid.bolumler[0].bloklar[0].parcalar[0].metin = 'Yeni anlatı';
+    valid.bolumler[index].bloklar[0].parcalar[0].metin = 'Yeni anlatı';
     edit(valid);
     await wait(1300);
     assert.equal(writes.length, 2);
     assert.deepEqual(writes[1].belge, valid);
+    const opened = await readStudioDraft({ deps, draftId: taslak.kimlik });
+    assert.equal(opened.surum, taslak.surum + 2);
+    assert.equal(opened.belge.bolumler[index].bloklar[0].parcalar[0].metin, 'Yeni anlatı');
+  });
+});
+
+test('ekleme iptali aşamayı korur, yalnız başlıklı zorunlu bölüm incelemeyi durdurur, onaylı yeni üretimi engellemez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const taslak = await generateStudioDraft({ deps, body: { yapilandirma: { ...REPORT_CONFIG, sunum: { gorseller: 'temel', bilesenler: { bolumler: [] } } } } });
+    let generated = 0;
+    let writes = 0;
+    const studio = studioClient(t, 'eksik-anlati', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (init.method === 'PATCH') writes++;
+      if (url.endsWith('/drafts') && init.method === 'POST') {
+        generated++;
+        const next = await generateStudioDraft({ deps, body: JSON.parse(init.body) });
+        return new Response(`event: taslak\ndata: ${JSON.stringify({ taslak: next })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      return Response.json({ taslak });
+    });
+    await setImmediate();
+    const workspace = studio.get('onDocChange');
+    workspace.dismissForm.current = () => false;
+    workspace.onNext();
+    await setImmediate();
+    assert.equal(studio.stage(), 'duzenle');
+    studio.select('yapilandir');
+    assert.equal(studio.stage(), 'duzenle');
+    workspace.dismissForm.current = null;
+    const doc = structuredClone(workspace.doc);
+    doc.bolumler[0].bloklar = [{ tur: 'alt_baslik', parcalar: [{ metin: 'Başlık' }] }];
+    workspace.onDocChange(doc);
+    studio.select('incele');
+    await setImmediate();
+    assert.equal(studio.stage(), 'duzenle');
+    const banner = studio.find((node) => node.props?.title === 'Kayıt bekliyor');
+    assert.ok(banner.props.children.includes(taslak.bolumler[0].baslik));
+    studio.select('yapilandir');
+    window.confirm = () => false;
+    await studio.get('onGenerate').onGenerate();
+    assert.equal(generated, 0);
+    window.confirm = () => true;
+    await studio.get('onGenerate').onGenerate();
+    assert.equal(generated, 1);
+    assert.equal(writes, 0);
   });
 });

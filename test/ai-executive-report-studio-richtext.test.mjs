@@ -22,7 +22,7 @@ import {
 } from '../src/domain/ai/report/reportRichText.js';
 import {
   blocksFromDoc,
-  COMPONENT_SLOTS_TO_END,
+  COMPONENT_DRAG_TYPE, COMPONENT_SLOTS_TO_END,
   componentSlotPlacements, cursorPlacement, livePlacement, setComponentSlots,
   editorBoundaries,
   createSectionEditor,
@@ -31,7 +31,7 @@ import {
   findMatchInParagraph,
   findMatches,
   findTextMatches,
-  historyDepth,
+  historyDepth, pendingNoteCount,
   reportSchema,
   replaceAll,
   replaceEditorBlocks,
@@ -1036,7 +1036,7 @@ test('birleşen listede imleç ve korunan başlık yeni bileşeni liste içine z
   }, withSlots(heading));
 });
 
-test('geçici yazı silindiğinde ve bırakmada boş paragrafın doğru tarafı korunur', async () => {
+test('geçici yazı silindiğinde imleçte boş paragrafın doğru tarafı korunur', async () => {
   await withSectionEditor(narrativeBlocks('A', '', 'B'), (view) => {
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 4)));
     const { cursor } = cursorPlacement(view);
@@ -1076,7 +1076,9 @@ test('ilk yazıyı geri almak notu ters adıma bağlar, boşaltmadan hemen sonra
     editorCommands.undo(view.state, view.dispatch);
     assert.equal(view.state.doc.textContent, '');
     clear();
+    assert.equal(pendingNoteCount(view), 1);
     editorCommands.redo(view.state, view.dispatch);
+    assert.equal(pendingNoteCount(view), 0);
     assert.deepEqual(componentSlotPlacements(view), [note]);
     entries = [note];
     view.dispatch(view.state.tr.delete(1, 2));
@@ -1087,6 +1089,7 @@ test('ilk yazıyı geri almak notu ters adıma bağlar, boşaltmadan hemen sonra
     assert.deepEqual(componentSlotPlacements(view), []);
     editorCommands.undo(view.state, view.dispatch);
     assert.equal(view.state.doc.textContent, 'X');
+    assert.equal(pendingNoteCount(view), 0);
     assert.deepEqual(componentSlotPlacements(view), [note]);
   }, options);
 });
@@ -1144,4 +1147,94 @@ test('boş paragrafın iki yanındaki notlar yazım sonrasında imleç sırasın
     assert.deepEqual(componentSlotPlacements(view), [slot(1, 'b'), slot(2)]);
     assert.equal(livePlacement(view, cursor), null);
   }, withSlots());
+});
+
+test('tam ve kısmi liste biçimi seçilmeyen metni ve aradaki bileşenin sırasını korur', async () => {
+  for (const partial of [false, true]) {
+    const blocks = narrativeBlocks('A', 'B', 'C', 'D');
+    if (partial) blocks[0].tur = blocks[1].tur = 'madde';
+    const before = partial ? 2 : 1;
+    await withSectionEditor(blocks, (view) => {
+      const positions = () => componentSlotPlacements(view).map((item) => item.konum);
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, partial ? 8 : 1, partial ? 14 : 5)));
+      toggleListCommand('numara')(view.state, view.dispatch);
+      assert.equal(view.state.doc.textContent, 'ABCD');
+      assert.deepEqual(positions(), [0, before + 1]);
+      editorCommands.undo(view.state, view.dispatch);
+      assert.deepEqual(positions(), [0, before]);
+      editorCommands.redo(view.state, view.dispatch);
+      assert.deepEqual(positions(), [0, before + 1]);
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, partial ? 10 : 3)));
+      toggleListCommand('numara')(view.state, view.dispatch);
+      assert.deepEqual(positions(), [0, before + 1]);
+    }, withSlots(slot(0, 'ilk'), slot(before, 'tablo')));
+  }
+});
+
+test('boş paragrafı aşan kart diğer komşuların canlı sınırını değiştirmez', async () => {
+  for (const moved of ['a', 'b']) await withSectionEditor(narrativeBlocks('A', 'X', 'B'), (view) => {
+    view.dispatch(view.state.tr.delete(4, 5));
+    setComponentSlots(view, [slot(1, 'ilk'), slot(1, 'b'), slot(1, 'a'), slot(1, 'son')], { moved });
+    view.dispatch(view.state.tr.insertText('Y', 4));
+    const at = moved === 'a' ? 2 : 1;
+    assert.deepEqual(componentSlotPlacements(view), [slot(1, 'ilk'), slot(at, 'b'), slot(at, 'a'), slot(2, 'son')]);
+  }, withSlots(slot(1, 'ilk'), slot(1, 'a'), slot(2, 'b'), slot(2, 'son')));
+});
+
+test('reddedilen değiştirme ve yapıştırma aday metni ve başlığı denetler, düzeni korur', async () => {
+  const heading = slot(2, 'riskler:alt_baslik.1');
+  const seen = [];
+  const reject = (doc, placements) => { seen.push([doc.textContent, placements[0].konum]); return false; };
+  await withSectionEditor(narrativeBlocks('A', 'B', 'C'), (view) => {
+    const initial = view.state.doc;
+    const unchanged = () => {
+      assert.equal(view.state.doc, initial);
+      assert.deepEqual(componentSlotPlacements(view), [heading]);
+    };
+    assert.equal(replaceMatch(view, findMatches(initial, 'B')[0], '', reject), false);
+    unchanged();
+    assert.equal(replaceAll(view, 'B', '', reject), -1);
+    unchanged();
+    view.dispatch(view.state.tr.setSelection(new AllSelection(initial)));
+    view.pasteHTML('<p>Yeni</p>', new window.Event('paste'));
+    unchanged();
+    assert.deepEqual(seen, [['AC', 1], ['AC', 1], ['Yeni', 0]]);
+  }, { ...withSlots(heading), canPaste: reject });
+});
+
+test('bırakma çizgisi başlık için tablonun önünü, not için boş satırın altını gösterir', async () => {
+  for (const heading of [true, false]) {
+    const id = heading ? 'riskler:alt_baslik.1' : 'riskler:vurgu_kutusu.1';
+    const entries = heading ? [slot(0, id), slot(1, 'tablo')] : [slot(0, id)];
+    const options = withSlots(...entries);
+    let dropped;
+    options.componentSlots.onDrop = (kimlik, konum, cursor) => { dropped = { kimlik, konum, cursor }; };
+    await withSectionEditor(heading ? narrativeBlocks('A') : narrativeBlocks('A', '', 'B'), (view, win) => {
+      const workspace = view.dom.parentElement;
+      workspace.className = 'ers-workspace';
+      const card = document.getElementById(id);
+      card.className = 'ers-lc is-dragging';
+      card.dataset.ersYer = id;
+      const start = heading ? 0 : 3;
+      view.posAtCoords = () => ({ inside: start, pos: start + 1 });
+      const paragraph = view.nodeDOM(start);
+      paragraph.getBoundingClientRect = () => ({ top: 0, height: 20 });
+      const fire = (type) => paragraph.dispatchEvent(Object.assign(new win.MouseEvent(type, { clientY: 16, bubbles: true, cancelable: true }),
+        { dataTransfer: { types: [COMPONENT_DRAG_TYPE], getData: () => id } }));
+      globalThis.Element = win.Element;
+      try {
+        fire('dragover');
+        const line = view.dom.querySelector('.ers-slot-drop');
+        assert.equal(line.previousElementSibling, paragraph);
+        if (heading) assert.equal(line.nextElementSibling.id, 'tablo');
+        fire('drop');
+      } finally { delete globalThis.Element; }
+      assert.equal(dropped.kimlik, id);
+      assert.equal(dropped.konum, 1);
+      assert.equal(dropped.cursor.pos, heading ? 3 : 5);
+      setComponentSlots(view, [slot(1, id), ...entries.slice(1)], { moved: id, cursor: dropped.cursor });
+      if (!heading) view.dispatch(view.state.tr.insertText('Y', 4));
+      assert.deepEqual(componentSlotPlacements(view), [slot(heading ? 1 : 2, id), ...entries.slice(1)]);
+    }, options);
+  }
 });

@@ -17,6 +17,25 @@
 **Durumlar ayrı tutulur.** Uygulandı: evet. Sınandı: aşağıdaki katmanlarda. Birleştirildi: hayır (PR açık).
 Dış nitelendirme: yapılmadı. Üretim kabulü: yapılmadı.
 
+## 14.12.2026 — Düzenleme ve kayıt geçişlerinin doğrulanması
+
+`31211b4e` üzerine uygulanan düzeltme Linux kapsayıcıda Node.js 24.24.0 ile sınandı.
+Üretim derlemesi, bellek içi SQL Server ikizi, Playwright 1.62.1 ve harici Chromium 158 kullanıldı.
+Canlı model çağrısı yapılmadı.
+
+- Odaklı 670 sınamanın tamamı geçti. `npm test -- --test-concurrency=4 --test-reporter=spec`
+  ile 8.758/8.758 sınama geçti. Atlanan sınama yoktu. Geçici dizin ext4 üzerindeydi.
+  `npm run lint`, `npm run build` ve `git diff --check` başarılıydı.
+- Düzenleyici sınamalarında tam ve kısmi liste dönüşümü, boş paragraf çevresinde taşıma, başlığı
+  geri ekleme, gövdesiz zorunlu bölümde kayıt bekletme ve son not kimliğiyle geri alma doğrulandı.
+  Sentetik şablonda iki bölüm başlığı arasındaki yer işaretini tersine çevirecek kayıt sürümü değiştirmedi.
+- Tarayıcıda `kompozisyon` 12/12 geçti. 50 görevli haftalık rapor, eklenmemiş nottan vazgeçmeyi
+  iptal etme, masaüstü klavyesi, 320 ve 390 pikselde dokunma, yeniden açma, inceleme, onay ve
+  dışa aktarma sınandı. İndirilen 12 DOCX paketinin bütünlük denetimi ve XML ayrıştırması geçti.
+- Açık bileşen yerleşimi olmayan dört sentetik raporun Word çıktıları `05e4f2ef` ile karşılaştırıldı.
+  V1, V2 ve iki V3 örneğinin her birinde SHA-256 özeti tabandaki eşine özdeşti.
+  Her örnekte yalnız üretim sırasında tek benzetim çağrısı yapıldı.
+
 ## 14.12.2026 — Kararlılık doğrulaması
 
 Aşağıdaki sonuçlar `5b009b87` üzerine uygulanan düzeltmeye aittir. Diğer bölümlerdeki süreler, araç

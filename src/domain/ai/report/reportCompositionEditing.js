@@ -9,7 +9,7 @@
  * çıkarmaz: bileşenler kimlikle, konumlar kanonik blok sayısıyla, ölçüler göndergeyle belirlenir. Dönüşümler yalnızca
  * yapısaldır (sütun türü, birim, satır ve nokta sayısı, kanıt kapsamı); değer üretmez, eksik değeri sıfıra çevirmez.
  */
-import { chartSeriesCompatible, reportMeasureNote, sameScope, REPORT_COMPONENT_FREE_CONTENT, REPORT_COMPONENT_LIMITS, reportMeasureIndex, resolveReportMeasure } from './reportComponentComposition.js';
+import { chartSeriesCompatible, countMeasure, reportMeasureNote, sameScope, REPORT_COMPONENT_FREE_CONTENT, REPORT_COMPONENT_LIMITS, reportMeasureIndex, resolveReportMeasure } from './reportComponentComposition.js';
 import { layoutHeadingsValid, parseRichTextLayoutId, RICH_TEXT_LAYOUT_LIMITS, richTextLayoutPositionValid } from './reportRichText.js';
 
 export const REPORT_LAYOUT_DATA_TYPES = Object.freeze(['tablo', 'gosterge_karti', 'grafik']);
@@ -49,11 +49,14 @@ export function layoutDerivationKey(entry) {
 }
 
 /** Bölüm ve tür için yeni kimlik: verilmiş hiçbir kimlik (silinmiş olanlar dahil) yeniden kullanılmaz. */
-export function nextLayoutId(sectionId, type, givenIds) {
+export function nextLayoutId(sectionId, type, givenIds, pending = 0) {
   let max = 0;
   for (const id of givenIds) {
     const parsed = parseRichTextLayoutId(id);
     if (parsed && parsed.bolum === sectionId && parsed.tur === type) max = Math.max(max, parsed.numara);
+  }
+  if (pending && max + pending >= RICH_TEXT_LAYOUT_LIMITS.ordinal) {
+    throw new ReportLayoutError('Önceki notların geri alınabilmesi için bu bölümde yeni not eklenemiyor.');
   }
   if (max >= RICH_TEXT_LAYOUT_LIMITS.ordinal) throw new ReportLayoutError('Bu bölümde bu türden yeni bileşen kimliği kalmadı.');
   return `${sectionId}:${type}.${max + 1}`;
@@ -122,7 +125,7 @@ function cardsToRows(cards) {
 }
 
 function labeledCard(title, name, label, olcu) {
-  const etiket = [...new Set([title, name, label].filter(Boolean))].join(' · ');
+  const etiket = [title, name, label].filter(Boolean).join(' · ');
   if (Array.from(etiket).length > REPORT_COMPONENT_LIMITS.cardLabelChars) {
     throw new ReportLayoutError('Başlık, ölçü adı ve kategori kart etiketine birlikte sığmıyor.');
   }
@@ -294,7 +297,7 @@ function measureCatalogLabel(item, olcu, request) {
   const period = request?.donem;
   const base = item.tur === 'gecikme_payi' ? 'Gecikme payı' : (MEASURE_CATALOG_LABELS[item.olcu] ?? 'Ölçü');
   const scope = olcu.kapsam?.tur === 'proje' ? olcu.kapsam.kimlik : null;
-  const previous = olcu.tur === 'deger' && period && (olcu.donem.baslangic !== period.baslangic || olcu.donem.bitis !== period.bitis) && item.donem;
+  const previous = period && (olcu.donem.baslangic !== period.baslangic || olcu.donem.bitis !== period.bitis) && item.donem;
   const comparison = request?.karsilastirma === 'onceki_donem' ? 'önceki dönem' : 'özel dönem';
   return [base, previous ? comparison : null, scope].filter(Boolean).join(' · ');
 }
@@ -340,9 +343,10 @@ export function reportMeasureCatalog(evidencePackage) {
     const { olcu } = resolveReportMeasure({ tur: 'gonderge', gonderge: item.id }, index, evidencePackage);
     if (!olcu) continue;
     const count = item.tur === 'gecikme_payi' ? index.get(item.girdiler[0]) : item;
+    const context = olcu.tur === 'bos' ? countMeasure(count.id, index, evidencePackage) : olcu;
     let kapsamGrubu = scopes.findIndex((scope) => sameScope(scope, count));
     if (kapsamGrubu < 0) kapsamGrubu = scopes.push(count) - 1;
-    out.push({ kimlik: item.id, kapsamGrubu, donemli: Boolean(count.donem), buyukluk: item.olcu ?? item.tur, etiket: measureCatalogLabel(item, olcu, evidencePackage?.istek), olcu, kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial' });
+    out.push({ kimlik: item.id, kapsamGrubu, donemli: Boolean(count.donem), buyukluk: item.olcu ?? item.tur, etiket: measureCatalogLabel(item, context, evidencePackage?.istek), olcu, kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial' });
   }
   const distinct = catalogLabels(index);
   const eksen = distinct('Değer', 'Rota');
@@ -463,9 +467,11 @@ export function insertLayoutEntry(entries, entry, blocks, position, cursor = nul
     const placed = placeLayoutEntry(next, entry.kimlik, at, i);
     if (layoutHeadingsValid(placed, blocks)) return placed;
   }
-  // Panelden konumsuz eklenen başlık son anlatı bloğunun önüne gelebilir.
-  if (heading && position == null && blocks.length) {
-    return insertLayoutEntry(entries, entry, blocks, validLayoutPositions(blocks).at(-2));
+  if (heading && position == null) {
+    for (const boundary of validLayoutPositions(blocks).reverse().slice(1)) {
+      const placed = insertLayoutEntry(entries, entry, blocks, boundary);
+      if (placed) return placed;
+    }
   }
   return null;
 }

@@ -1,4 +1,4 @@
-import { layoutHeadingsValid } from './reportRichText.js';
+import { hasRenderableReportText, layoutHeadingsValid, parseRichTextLayoutId, richTextLayoutPositionValid } from './reportRichText.js';
 import { parseIsoTimestampNanos, REPORT_SCOPE_TYPES, roundPercent, snapshotBusinessDay } from './reportRequest.js';
 import { isIsoDay } from '../isoDay.js';
 import {
@@ -140,7 +140,7 @@ export function reportMeasureIndex(evidencePackage) {
 /**
  * Kısmi değer, yöneticinin yetkili olduğu görünür görevleri yansıtır. Bilinmeyen değer eksik kalır.
  */
-function countMeasure(ref, index, evidencePackage) {
+export function countMeasure(ref, index, evidencePackage) {
   const item = index.get(ref);
   if (!item) return { kod: 'GONDERGE' };
   if (item.tur !== 'olcu') return { kod: 'OLCU' };
@@ -337,19 +337,18 @@ export function reportPartialMeasureRefs(items) {
     && (item.kismi === true || item.tamlik === 'partial' || item.kayit_kapsami === 'partial')).map((item) => item.id ?? item.kimlik));
 }
 
-function partialMeasureLabels(component, cells, partialRefs, catalog) {
+function partialMeasureLabels(component, cells, partialRefs, labeled) {
   const partial = cells.filter((cell) => cell.kanitlar.some((ref) => partialRefs.has(ref)));
   const describe = (cell) => (cell.kapsam.kimlik ?? 'Rapor kapsamı') + ' (' + formatReportMeasurePeriod(cell) + ')';
   if (component.tur === 'gosterge_karti') {
     return component.veri.kartlar.flatMap(({ olcu }, i) => partial.includes(olcu) ? [(i + 1) + '. kart · ' + describe(olcu)] : []);
   }
-  if (!catalog || partial.length === cells.length) return [...new Set(partial.map(describe))];
-  // Katalog tablosu tek ölçü sütunu, grafiği tek seri taşır. Her değer kendi etiketiyle gösterilir.
-  return cells.flatMap((cell, i) => {
-    if (!partial.includes(cell)) return [];
-    const label = component.tur === 'tablo' ? component.veri.satirlar[i].hucreler[0].metin : component.veri.seriler[0].noktalar[i].etiket;
-    return [`${label} · ${describe(cell)}`];
-  });
+  if (!labeled || partial.length === cells.length) return [...new Set(partial.map(describe))];
+  // Boş ölçüler değer dizisinde yer almaz. Etiketi doğrudan kendi satırından veya noktasından al.
+  const label = (name, cell) => partial.includes(cell) ? [`${name} · ${describe(cell)}`] : [];
+  return component.tur === 'tablo'
+    ? component.veri.satirlar.flatMap(({ hucreler }) => label(hucreler[0].metin, hucreler[1]))
+    : component.veri.seriler[0].noktalar.flatMap(({ etiket, olcu }) => label(etiket, olcu));
 }
 
 /**
@@ -387,7 +386,8 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), pe
     const periods = [...new Set(cells.map(formatReportMeasurePeriod))];
     notes.push(`Ölçüm dönemi: ${periods.join(', ')}.`);
   }
-  const partial = partialMeasureLabels(component, cells, partialRefs, catalog);
+  const fromCards = entry?.kaynak.tur === 'taslak' && parseRichTextLayoutId(entry.kaynak.bilesen)?.tur === 'gosterge_karti';
+  const partial = partialMeasureLabels(component, cells, partialRefs, catalog || fromCards);
   if (partial.length) notes.push(`${partial.join(', ')} için değerler yalnızca yetkili görünür görevleri yansıtır.`);
   if (cells.length && scope) notes.push('Rapor kapsamı: ' + scope + '.');
   return notes.join(' ');
@@ -876,9 +876,11 @@ export function composeReportDraft({ draftId, style, plan, draft, evidencePackag
   for (const section of draft.bolumler) {
     // Doğrudan çağrıda da yerleştirilen başlıklar Word'e yazılacak anlatı ile birlikte denetlenir.
     const placed = (section.bilesenler ?? []).filter((component) => Object.hasOwn(component, 'konum'));
-    if (placed.length && !layoutHeadingsValid(placed, section.paragraflar.map(({ bicim, metin }) => ({
-      tur: bicim?.blok ?? 'paragraf', parcalar: metin?.trim() ? bicim?.parcalar : []
-    })))) {
+    if (!placed.length) continue;
+    const blocks = section.paragraflar.map(({ bicim, metin }) => ({
+      tur: bicim?.blok ?? 'paragraf', parcalar: hasRenderableReportText(metin ?? '') ? bicim?.parcalar : []
+    }));
+    if (placed.some(({ konum }) => !richTextLayoutPositionValid(blocks, konum)) || !layoutHeadingsValid(placed, blocks)) {
       throw new ReportCompositionError('SIRA', `$.bolumler.${section.kimlik}`);
     }
   }

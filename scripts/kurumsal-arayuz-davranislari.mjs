@@ -3553,7 +3553,7 @@ async function bileseniSurukle(page, kimlik, hedef) {
  */
 export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
   const ayar = senaryo.kompozisyonAyari ?? {};
-  const giris = { klavye: Boolean(ayar.klavye), dokunmatik: Boolean(senaryo.dokunmatik) };
+  const giris = { klavye: Boolean(ayar.klavye), dokunmatik: await page.evaluate(() => navigator.maxTouchPoints > 0) };
   const { componentGateway, evidenceOf } = await import('../test/helpers/reportComponentScenario.mjs');
   const haftalik = ayar.haftalik ? await import('../test/helpers/weeklyTeamReportScenario.mjs') : null;
   const agGecidi = componentGateway({ faulty: true, fourSeries: senaryo.gorunum[0] <= 360, haftalik });
@@ -3655,7 +3655,8 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
       for (let adim = 0; adim < 12; adim++) {
         const akisSimdi = await bolumAkisi(page, faaliyet);
         if (akisSimdi.indexOf(`B:${grafikKimligi}`) <= 1) break;
-        await kart(grafikKimligi).getByRole('button', { name: /bileşenini yukarı taşı$/u }).click();
+        const yukari = kart(grafikKimligi).getByRole('button', { name: /bileşenini yukarı taşı$/u });
+        await (giris.dokunmatik ? yukari.tap() : yukari.click());
         await page.waitForFunction(([bolum, onceki]) => [...document.getElementById(`ers-editor-${bolum}`).children]
           .map((el) => el.querySelector('[data-ers-yer]')?.dataset.ersYer ?? 'P').join('|') !== onceki,
         [faaliyet, akisSimdi.map((oge) => (oge.startsWith('B:') ? oge.slice(2) : 'P')).join('|')]);
@@ -3747,6 +3748,14 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     assert.ok(await panel.getByRole('button', { name: 'Ekle', exact: true }).isDisabled());
     if (haftalik) {
       await metinAlani.fill('Bekleyen karar');
+      const iptal = page.waitForEvent('dialog').then(async (dialog) => {
+        const message = dialog.message();
+        await dialog.dismiss();
+        assert.match(message, /Eklenmemiş içerik/u);
+      });
+      await page.getByRole('button', { name: 'İncelemeye geç', exact: true }).click();
+      await iptal;
+      assert.equal(await metinAlani.inputValue(), 'Bekleyen karar');
       await page.getByRole('tab', { name: 'Kanıt', exact: true }).click();
       await page.getByRole('tab', { name: 'Bileşen', exact: true }).click();
       assert.equal(await metinAlani.inputValue(), 'Bekleyen karar');

@@ -1977,6 +1977,22 @@ function isProjectTableSpacer(block) {
   return block.startsWith('<w:p') && !placeholdersOf(block).length && styleOf(block) === null && !/<w:r(?=[\s>/])/u.test(block);
 }
 
+// Başlıklar bir bütün olarak taşınır. Yalnız farklı başlıkları birbirine bağlayan
+// yer işaretleri bölüm sırasını kısıtlar. Çıktıdaki bütün uçlar ayrıca denetlenir.
+function headingBookmarkPairs(grouped, namespaces) {
+  const starts = new Map();
+  const pairs = [];
+  for (const { id, heading } of grouped) {
+    if (!heading?.includes('bookmark')) continue;
+    for (const { value: [kind, key] } of templateBookmarkPositions(heading, namespaces)) {
+      if (key === undefined) continue;
+      if (kind === 'bookmarkStart') starts.set(key, id);
+      else if (starts.has(key) && starts.get(key) !== id) pairs.push([starts.get(key), id]);
+    }
+  }
+  return pairs;
+}
+
 function structuredTemplateLayout(xml, layout, dataRow) {
   const { bodyStart, grouped, documentNamespaces, projectTable } = layout;
   const closing = grouped.find(({ id }) => id === 'genel_sonuc');
@@ -2017,7 +2033,8 @@ function structuredTemplateLayout(xml, layout, dataRow) {
     if (paragraph?.depth === depth) paragraph = null;
   });
   parser.write(xml).close();
-  return { sections: grouped.map(({ id }) => id), closingNeedsWrapper, projectRowBookmarks };
+  return { sections: grouped.map(({ id }) => id), closingNeedsWrapper, projectRowBookmarks,
+    headingPairs: headingBookmarkPairs(grouped, documentNamespaces) };
 }
 
 /** Yapılı belge için şablonun zorunlu gruplarını ve yineleme sınırlarını denetler. */

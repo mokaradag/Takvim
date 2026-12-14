@@ -29,7 +29,7 @@ import {
   reportSourceLabel
 } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { layoutHeadingsValid, richTextNarrativeKey, parseRichTextLayoutId, RICH_TEXT_LAYOUT_LIMITS, RichTextError, validateRichTextDocument, validComponentText } from '../../../../domain/ai/report/reportRichText.js';
-import { COMPONENT_DRAG_TYPE, livePlacement } from './richTextEditor.js';
+import { COMPONENT_DRAG_TYPE, livePlacement, pendingNoteCount } from './richTextEditor.js';
 import { ReportComponent } from './StudioComponents.jsx';
 
 /**
@@ -144,7 +144,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
   const commit = useCallback((sectionId, entries, message, source = null) => {
     if (readOnly) return false;
     const current = docRef.current;
-    let candidate = { ...current, bolumler: current.bolumler.map((section) => {
+    const candidate = { ...current, bolumler: current.bolumler.map((section) => {
       const list = section.kimlik === sectionId ? entries : section.kimlik === source?.kimlik ? source.bilesenler : null;
       if (!list) return section;
       const fallback = defaultLayoutEntries(bySection.get(section.kimlik), section.bloklar.length);
@@ -152,7 +152,9 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
       return { ...section, bilesenler: isDefault ? undefined : list };
     }) };
     try {
-      candidate = validateLocal(candidate);
+      const checked = validateLocal(candidate);
+      candidate.bolumler = candidate.bolumler.map((section, i) => section === current.bolumler[i] ? section
+        : { ...section, bilesenler: checked.bolumler[i].bilesenler });
       const meta = draft.yapi?.bolumler.find((section) => section.kimlik === sectionId);
       const bolum = { kimlik: sectionId, rol: meta?.rol, kaynak_izni: meta?.kaynaklar };
       for (const entry of entries) {
@@ -174,13 +176,13 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
 
   const allocate = useCallback((sectionId, type) => {
     try {
-      return nextLayoutId(sectionId, type, given.current.ids);
+      return nextLayoutId(sectionId, type, given.current.ids, type === 'vurgu_kutusu' ? pendingNoteCount(getView(sectionId)) : 0);
     } catch (error) {
       if (!(error instanceof ReportLayoutError)) throw error;
       onNotice?.(error.reason);
       return null;
     }
-  }, [onNotice]);
+  }, [getView, onNotice]);
 
   // İsteğe bağlı bölümün boş hali kayda geçmiş olabilir. Emekli bir notun
   // kimliğini canlandırmadan metnini ve konumunu geri getir.
@@ -190,17 +192,21 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     const available = placements.filter((item) => item.kaynak && (item.kaynak.tur !== 'taslak' || !used.has(item.kaynak.bilesen)));
     if (!blocks || available.length === placements.length || layoutHeadingsValid(available, blocks)) return available;
     // Taşınan gövdenin açıkta bıraktığı taslak başlığı yeniden ekleme menüsünde kalır.
-    const restored = [];
-    for (const item of available.reverse()) {
-      if (parseRichTextLayoutId(item.kimlik)?.tur !== 'alt_baslik' || layoutHeadingsValid([item, ...restored], blocks)) restored.unshift(item);
+    const heading = (item) => parseRichTextLayoutId(item.kimlik)?.tur === 'alt_baslik';
+    const kept = new Set(available.filter((item) => !heading(item)));
+    for (const item of [...available].reverse()) {
+      if (!heading(item)) continue;
+      kept.add(item);
+      if (!layoutHeadingsValid(available.filter((entry) => kept.has(entry)), blocks)) kept.delete(item);
     }
-    return restored;
+    return available.filter((item) => kept.has(item));
   };
   const restoreEntries = (sectionId, placements, renamed = new Map(), blocks) => {
     const ids = new Set(given.current.ids);
+    const pending = blocks ? 0 : pendingNoteCount(getView(sectionId));
     return availableEntries(sectionId, placements, blocks).map((item) => {
       if (item.kaynak.tur !== 'yonetici') return item;
-      const kimlik = nextLayoutId(sectionId, 'vurgu_kutusu', ids);
+      const kimlik = nextLayoutId(sectionId, 'vurgu_kutusu', ids, pending);
       ids.add(kimlik);
       renamed.set(kimlik, item.kimlik);
       return { ...item, kimlik };
@@ -344,11 +350,16 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     return id;
   }, [allocate, onNotice, capacityProblem, commit, describe, layoutOf, readOnly, sectionOf, update, draftComponents, onPlacement]);
 
-  const insert = useCallback((sectionId, spec, konum, narrative, cursor) => {
+  const insertionTarget = useCallback(({ sectionId, narrative, cursor }) => {
     const section = docRef.current.bolumler.find((item) => item.kimlik === sectionId);
-    if (!section || readOnly) return null;
     const live = cursor && livePlacement(getView(sectionId), cursor);
-    if ((cursor && !live) || (narrative && narrative !== insertionKey(section))) {
+    return { section, live, stale: !section || (cursor && !live) || (narrative && narrative !== insertionKey(section)) };
+  }, [docRef, getView]);
+
+  const insert = useCallback((sectionId, spec, konum, narrative, cursor) => {
+    const { section, live, stale } = insertionTarget({ sectionId, narrative, cursor });
+    if (!section || readOnly) return null;
+    if (stale) {
       onNotice?.('Bölüm metni değişti. Ekleme konumunu yeniden seçin.');
       return null;
     }
@@ -359,13 +370,15 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     if (!id) return null;
     if (sectionOf(id)) { onNotice?.('Bu bileşen zaten raporda.'); return null; }
     const entry = { kimlik: id, kaynak: spec.kaynak, baslik: spec.baslik ?? null, cizim: spec.cizim ?? null };
-    const layout = insertLayoutEntry(layoutOf(section), entry, section.bloklar, konum, live);
+    // Geri eklemede önce imleci dene. Sonda gövdesiz kalan başlığa geçerli bir sınır bul.
+    const layout = insertLayoutEntry(layoutOf(section), entry, section.bloklar, konum, live)
+      ?? (spec.tur === 'alt_baslik' ? insertLayoutEntry(layoutOf(section), entry, section.bloklar) : null);
     if (!layout) { onNotice?.(INVALID_PLACEMENT); return null; }
     if (!commit(sectionId, layout, `${TYPE_LABEL(spec.tur)} eklendi.`)) return null;
-    onPlacement?.(sectionId, layout, { insert: id, cursor });
+    onPlacement?.(sectionId, layout, { insert: id, cursor: layout.find((item) => item.kimlik === id).konum === konum ? cursor : null });
     setSelected(id);
     return id;
-  }, [allocate, onNotice, capacityProblem, commit, docRef, layoutOf, readOnly, sectionOf, onPlacement, getView]);
+  }, [allocate, onNotice, capacityProblem, commit, insertionTarget, layoutOf, readOnly, sectionOf, onPlacement]);
 
   /** Rapordan kaldırılmış taslak bileşenleri (yeniden eklenebilir). */
   const removedDrafts = useMemo(() => {
@@ -379,7 +392,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
   const edit = useCallback((kimlik) => { if (onEdit?.(kimlik) !== false) setSelected(kimlik); }, [onEdit]);
 
   return {
-    enabled, originals: bySection, required, validateLocal, availableEntries, restoreEntries, layoutOf, previews, captions, selected, setSelected, edit, move, moveToSection, place, update, remove, convert, insert,
+    enabled, originals: bySection, required, validateLocal, availableEntries, restoreEntries, layoutOf, previews, captions, selected, setSelected, edit, move, moveToSection, place, update, remove, convert, insert, insertionTarget,
     conversionOptions, capacityProblem, removedDrafts, draftComponents, onDragEnd, measures: layoutData?.olcuKatalogu ?? NO_LIST, describe, readOnly
   };
 }

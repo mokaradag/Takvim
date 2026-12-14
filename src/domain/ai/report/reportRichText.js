@@ -232,10 +232,9 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
     if (!section.bilesenler) {
       if (!section.bloklar.length) continue;
       const original = originals?.get(section.kimlik) ?? [];
-      const implicit = original.map(({ kimlik }) => ({ kimlik, konum: section.bloklar.length }));
-      if (!layoutHeadingsValid(implicit, section.bloklar)) throw new RichTextError('RICH_TEXT_LAYOUT', `$.bolumler[${index}].bilesenler`);
       for (const component of original) {
-        if (drafts.has(component.kimlik)) throw new RichTextError('RICH_TEXT_LAYOUT', `$.bolumler[${index}].bilesenler`);
+        if (ids.has(component.kimlik) || drafts.has(component.kimlik)) throw new RichTextError('RICH_TEXT_LAYOUT', `$.bolumler[${index}].bilesenler`);
+        ids.add(component.kimlik);
         drafts.add(component.kimlik);
       }
       continue;
@@ -378,6 +377,10 @@ export function reportClaimQuoteBoundaries(text, from, to) {
 /** Blok metnini (biçimsiz) döndürür. */
 export function richTextBlockText(block) {
   return (block?.parcalar ?? []).map((run) => run.metin).join('');
+}
+
+export function hasRichTextBody(section) {
+  return section.bloklar.some((block) => block.tur !== 'alt_baslik' && hasRenderableReportText(richTextBlockText(block)));
 }
 
 /** Madde ve numaralı satırları okunur önekle, özgün blok sırasıyla döndürür. */

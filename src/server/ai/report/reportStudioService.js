@@ -1460,6 +1460,12 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
     const preview = { ...current, belge: nextDocument };
     const presentation = entryPresentation(preview, assets.style);
     if (preview.plan.yapi) requireStructuredStudioTemplate(assets, presentation);
+    if (assets.templateLayout?.headingPairs?.length && preview.plan.yapi) {
+      const order = nextDocument.bolumler.filter((section) => section.bloklar.length).map((section) => section.kimlik);
+      if (assets.templateLayout.headingPairs.some(([start, end]) => order.includes(end) && order.indexOf(start) > order.indexOf(end))) {
+        throw new StudioError('STUDIO_EDIT_INVALID', 'Bölüm sırası Word şablonundaki yer işaretini tersine çeviriyor. Önceki sıraya dönün.', { kod: 'STUDIO_EDIT_SECTION_ORDER' });
+      }
+    }
     try {
       composition = studioComposition(preview, assets.style, presentation);
       if (current.inceleme.size && current.plan.bilesenler) {

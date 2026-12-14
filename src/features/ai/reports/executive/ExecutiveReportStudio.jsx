@@ -6,7 +6,7 @@ import { applyStudioPreset, defaultStudioConfig, reportApprovalNote, STUDIO_PRES
 import { sectionPresentationConflicts } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_CUSTOM_SECTION_ID } from '../../../../domain/ai/report/reportStructure.js';
 import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
-import { RichTextError, richTextBlockText, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { RichTextError, hasRichTextBody, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { useAppState } from '../../../../state/AppStateProvider';
 import {
   approveStudioDraft,
@@ -55,11 +55,12 @@ const loadStudioWorkspace = () => import('./StudioWorkspace.jsx');
  * yetkiyle yeniden doğrulanarak açılır. Onay, yetki ve indirme kararları her zaman sunucudadır.
  */
 
-function saveHeld(document, draft) {
-  return document.bolumler.some((section) => (draft?.duzen || section.bilesenler?.length) && draft?.bolumler.some((item) => item.kimlik === section.kimlik && item.zorunlu)
-    && !section.bloklar.some((block) => block.tur !== 'alt_baslik' && richTextBlockText(block).trim()));
+function missingNarrative(document, draft) {
+  return draft?.bolumler.find((item) => item.zorunlu && document.bolumler.some((section) =>
+    section.kimlik === item.kimlik && !hasRichTextBody(section)));
 }
 
+const HELD = Symbol('Yerel anlatı eksik');
 const SAVE_DEBOUNCE_MS = 1200;
 const TICK_MS = 15000;
 const EXPIRY_WARNING_MS = 10 * 60 * 1000;
@@ -367,6 +368,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const stageFocusOrigin = useRef(null);
   const previousStage = useRef(null);
   const stageRequest = useRef(0);
+  const dismissForm = useRef(null);
   const mounted = useRef(true);
 
   const installConfig = useCallback((next, session) => {
@@ -889,7 +891,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   }, [markInvalid, setSaveState]);
 
   // ---- kaydetme (zincirli, sürümlü; geç kalan yanıt yeni düzenlemenin üzerine yazmaz)
-  const flushSave = useCallback(() => {
+  const flushSave = useCallback(({ replacement = null } = {}) => {
     clearTimeout(saveTimer.current);
     saveTimer.current = null;
     const draftId = draftRef.current?.kimlik;
@@ -935,9 +937,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
           setSaveState(EMPTY_SAVE_STATE);
           return current;
         }
-        if (saveHeld(body, current)) {
+        if (missingNarrative(body, current)) {
           setSaveState((state) => ({ ...state, saving: false, pending: true }));
-          return null;
+          return replacement === body ? HELD : null;
         }
         setSaveState((state) => ({ ...state, saving: true, error: null }));
         const result = await saveStudioDraft(draftId, { surum: current.surum, belge: body });
@@ -981,7 +983,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     setSaveState((state) => ({ ...state, pending: true, error: null }));
     clearTimeout(saveTimer.current);
     // Anlatısı geçici olarak boşaltılan yerleşimi yeniden yazılana kadar yerelde tut.
-    if (!saveHeld(nextDoc, draftRef.current)) {
+    if (!missingNarrative(nextDoc, draftRef.current)) {
       saveTimer.current = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
     }
   }, [flushSave, installDoc, setSaveState]);
@@ -1102,12 +1104,16 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (draftRef.current) {
       const touched = docRef.current !== savedDocRef.current || draftRef.current.duzen?.duzenlendi
         || draftRef.current.bolumler.some((section, index) => section.duzenlendi || section.kimlik !== draftRef.current.ozgun.bolumler[index]?.kimlik) || draftRef.current.durum === 'onaylandi';
-      if (touched && !window.confirm('Yeni rapor önceki taslağın düzenlemelerini ve onayını devralmaz. Devam edilsin mi?')) return;
+      const replacement = docRef.current;
+      const missing = missingNarrative(replacement, draftRef.current);
+      const warning = missing ? `“${missing.baslik}” bölümünde gövde metni eksik. Bekleyen düzenlemeler kaydedilmeden bırakılacak. ` : '';
+      if (touched && !window.confirm(warning + 'Yeni rapor önceki taslağın düzenlemelerini ve onayını devralmaz. Devam edilsin mi?')) return;
       if (!invalidRef.current && docRef.current !== savedDocRef.current
         && saveStateRef.current.conflictVersion === null && saveStateRef.current.error?.code !== 'STUDIO_EDIT_INVALID') {
         preparingGeneration.current = true;
         try {
-          const saved = await flushSave();
+          const saved = await flushSave({ replacement });
+          if (saved === HELD && replacement !== docRef.current) return;
           if (request !== stageRequest.current || restoreRef.current || discardRef.current || ownerRef.current !== owner) return;
           if (!saved && saveStateRef.current.conflictVersion === null && saveStateRef.current.error?.code !== 'STUDIO_EDIT_INVALID') return;
         } finally {
@@ -1739,6 +1745,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (!availability[next] || generationRef.current || restoreRef.current || sourcesRef.current.yukleniyor) return;
     const request = ++stageRequest.current;
     const select = (target) => {
+      if (stage === 'duzenle' && target !== stage && dismissForm.current?.() === false) return;
       stageFocusOrigin.current = origin && document.activeElement === origin ? origin : null;
       if (target === 'yapilandir' && stage !== 'yapilandir' && sourcesRef.current.oturum) {
         changeSources({ ...sourcesRef.current, dogrulandi: false });
@@ -1747,14 +1754,19 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     };
     if ((next === 'incele' && !invalidRef.current && saveStateRef.current.conflictVersion === null) || next === 'indir') {
       void flushSave().then((saved) => {
+        if (!saved && request === stageRequest.current && docRef.current && !saveStateRef.current.error) {
+          const missing = missingNarrative(docRef.current, draftRef.current);
+          if (missing) announce(`“${missing.baslik}” bölümüne başlık dışında gövde metni ekleyin.`);
+        }
         if (request !== stageRequest.current || !isCurrent(saved) || generationRef.current || sourcesRef.current.yukleniyor) return;
         select(next === 'indir' && draftRef.current.durum !== 'onaylandi' ? 'incele' : next);
       });
       return;
     }
     select(next);
-  }, [availability, changeSources, flushSave, isCurrent, stage]);
+  }, [announce, availability, changeSources, flushSave, isCurrent, stage]);
 
+  const missing = doc && saveState.pending && missingNarrative(doc, draft);
   const recheckingDraft = invalid?.kind === 'recheck';
   const headerTitle = (!recheckingDraft && draft?.rapor?.baslik) || 'Yönetici Raporu';
 
@@ -1871,6 +1883,9 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       action={{ label: 'Seçenekleri yeniden yükle', onClick: () => setOptionsAttempt((attempt) => attempt + 1) }}>
       {options.error.message}
     </Banner>}
+    {missing && !generation && !invalid && !conflict && !saveState.error && <Banner tone="uyari" title="Kayıt bekliyor">
+      “{missing.baslik}” zorunlu bölümüne Düzenle adımında başlık dışında gövde metni ekleyin. Ardından incelemeye geçebilirsiniz.
+    </Banner>}
     {saveState.error && !conflict && !recheckingDraft && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
       action={{ label: 'Yeniden kaydet', onClick: flushSave }}>{saveState.error.message}</Banner>}
     {invalid && !generation && <Banner tone={invalid.kind === 'expired' ? 'uyari' : 'hata'}
@@ -1910,7 +1925,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
         fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
           visible: active && stage === 'duzenle', draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
-          onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
+          dismissForm, onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
           refreshRefinementQuota, onRestore: restoreRevision, restoring, historyPending: saveState.pending || saveState.saving,
           historySaveError: saveState.error && !saveState.saving,
           onNext: (event) => goTo('incele', event?.currentTarget), announce, onEditorChromeChange, onKeepIssue: draft.incelemeEski ? undefined : setIssueKept

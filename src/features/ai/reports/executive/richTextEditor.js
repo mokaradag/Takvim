@@ -6,7 +6,7 @@ import { splitListItem } from 'prosemirror-schema-list';
 import { AllSelection, EditorState, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
 import { canJoin, Step, StepResult } from 'prosemirror-transform';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
-import { layoutAfterNarrativeReplace } from '../../../../domain/ai/report/reportCompositionEditing.js';
+import { insertLayoutEntry, layoutAfterNarrativeReplace } from '../../../../domain/ai/report/reportCompositionEditing.js';
 import { claimFlagLayout, claimFlagsByBlock, claimTextIndex, findTextRanges, foldText } from './studioTextSearch.js';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { compactRichTextBlocks, richTextLayoutPositionValid, parseRichTextLayoutId, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
@@ -502,7 +502,7 @@ export function toggleListCommand(kind) {
       const replacement = [before, ...(list ? [list] : selected), after].filter(Boolean);
       const replacedEnd = last.after(1);
       const tr = state.tr.replaceWith($from.before(1), replacedEnd, replacement);
-      if (lift) tr.setMeta('ersBicimTemizle', true);
+      tr.setMeta('ersListeBicimi', true);
       const firstText = startOfContent + (lift ? 1 : 3);
       const priorSize = selected.slice(0, -1).reduce((size, item) => size + item.nodeSize, 0);
       const start = firstText + $from.parentOffset;
@@ -723,6 +723,21 @@ export const COMPONENT_DRAG_TYPE = 'application/x-mergen-rapor-bileseni';
 /** İşlem üst verisi: bölüm anlatısı bütünüyle değişti; bileşenler sırasını koruyarak sona geçer. */
 export const COMPONENT_SLOTS_TO_END = 'ersBilesenleriSonaTasi';
 const slotKey = new PluginKey('ersBilesenYerleri');
+const editorHistory = history({ depth: 200, newGroupDelay: 600 });
+
+// Yalnız hâlâ geri alınabilir veya yinelenebilir silmelerin notlarını say.
+// Geçmiş budandığında veya yenilendiğinde ayrı bir sayaç eşitlemek gerekmez.
+export function pendingNoteCount(view) {
+  if (!view) return 0;
+  const { done, undone } = editorHistory.getState(view.state);
+  let count = 0;
+  for (const branch of [done, undone]) branch.items.forEach(({ step }) => {
+    if (step instanceof SlotStep && step.cleared?.snapshot) {
+      count += step.cleared.snapshot.entries.filter((item) => item.kaynak.tur === 'yonetici').length;
+    }
+  });
+  return count;
+}
 
 // Belge düğümleri değişmez. Ayırıcı paragrafın sayılıp sayılmadığı ancak bütün liste akışından anlaşılır.
 const boundariesByDoc = new WeakMap();
@@ -785,17 +800,20 @@ function visibleSlots(doc, anchors) {
 function anchorsFor(doc, layout, previous = [], change = null) {
   const visible = visibleSlots(doc, previous);
   let last = 0;
-  return (layout ?? []).map(({ kimlik, konum }) => {
+  return (layout ?? []).map(({ kimlik, konum }, index) => {
     const id = change?.to === kimlik ? change.from : change?.renamed?.get(kimlik) ?? kimlik;
     const old = previous.find((anchor) => anchor.kimlik === id);
     const shown = visible.find((item) => item.kimlik === id);
     const moved = change?.moved === kimlik;
     const cursor = (moved || change?.insert === kimlik) && change.cursor?.doc.eq(doc) ? change.cursor : null;
-    const retained = shown?.konum === konum && shown.pos >= last && !cursor;
-    const target = cursor?.pos ?? editorPositionForCount(doc, konum);
+    // Aynı kanonik sınırda yalnız taşınan kartı iki canlı komşusunun arasına sıkıştır.
+    const following = moved && visible.find((item) => item.kimlik === layout[index + 1]?.kimlik && item.konum === konum);
+    const retained = shown?.konum === konum && shown.pos >= last && !cursor && !moved;
+    const target = cursor?.pos ?? (moved && shown?.konum === konum
+      ? Math.min(shown.pos, following?.pos ?? shown.pos) : editorPositionForCount(doc, konum));
     const pos = retained ? old.pos : Math.max(last, target);
     last = retained ? shown.pos : pos;
-    return { kimlik, pos, key: retained && !moved ? old.key : Symbol() };
+    return { kimlik, pos, key: retained ? old.key : Symbol() };
   });
 }
 
@@ -831,17 +849,18 @@ function rememberSlots(tr, state, explicit = null, appended = false) {
   const before = new Map();
   const after = new Map();
   const replace = tr.getMeta(COMPONENT_SLOTS_TO_END);
-  const lift = tr.getMeta('ersBicimTemizle');
+  const formatting = tr.getMeta('ersListeBicimi');
   const target = replace ? layoutAfterNarrativeReplace(visibleSlots(state.doc, anchors), count) : null;
   for (const { key, pos, kimlik } of anchors) {
-    // Listeyi kaldırmak canlı metin bloklarının sayısını korur, kanonik ayırıcı sayısını korumaz.
+    // Liste biçimi canlı blok sayısını korur. Liste içinde kalan sınır başlık için sola, diğerleri için sağa gider.
     let next = topLevelBoundary(tr.doc, tr.mapping.map(pos, -1), false, isHeading(kimlik));
     if (replace) next = editorPositionForCount(tr.doc, target.find((item) => item.key === key).konum);
-    if (lift) {
+    if (formatting) {
       const { live } = editorBoundaries(state.doc).find((item) => item.pos === pos);
-      next = boundaries.find((item) => item.live === live).pos;
+      const right = boundaries.findIndex((item) => item.live >= live);
+      next = boundaries[right].live > live && isHeading(kimlik) ? boundaries[right - 1].pos : boundaries[right].pos;
     }
-    if (cleared || replace || lift || topLevelBoundary(state.doc, inverse.map(next, -1), false, isHeading(kimlik)) !== pos) {
+    if (cleared || replace || formatting || topLevelBoundary(state.doc, inverse.map(next, -1), false, isHeading(kimlik)) !== pos) {
       before.set(key, pos);
       after.set(key, next);
     }
@@ -905,8 +924,9 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
     return topLevelBoundary(doc, found.pos, true);
   };
   const accepts = (event) => Array.from(event.dataTransfer?.types ?? []).includes(COMPONENT_DRAG_TYPE);
-  const setDrop = (view, pos) => {
-    if (slotKey.getState(view.state).drop !== pos) view.dispatch(view.state.tr.setMeta(slotKey, { drop: pos }));
+  const setDrop = (view, drop) => {
+    const previous = slotKey.getState(view.state).drop;
+    if (previous?.pos !== drop?.pos || previous?.side !== drop?.side) view.dispatch(view.state.tr.setMeta(slotKey, { drop }));
   };
   return new Plugin({
     key: slotKey,
@@ -934,7 +954,7 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
           key: `bilesen:${anchor.kimlik}`, side: index - 1000, ignoreSelection: true,
           stopEvent: (event) => !(['dragover', 'dragleave', 'drop'].includes(event.type) && accepts(event))
         }));
-        if (drop !== null) decorations.push(Decoration.widget(drop, dropIndicator, { key: `birak:${drop}`, side: 1000, ignoreSelection: true }));
+        if (drop !== null) decorations.push(Decoration.widget(drop.pos, dropIndicator, { key: `birak:${drop.pos}:${drop.side}`, side: drop.side, ignoreSelection: true }));
         return DecorationSet.create(state.doc, decorations);
       },
       handleDOMEvents: {
@@ -943,7 +963,14 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
           event.preventDefault();
           if (!source(view)) return true;
           event.dataTransfer.dropEffect = 'move';
-          setDrop(view, legalBoundary(view.state.doc, dropAt(view, event), isHeading(source(view).dataset.ersYer)).pos);
+          const kimlik = source(view).dataset.ersYer;
+          const { doc } = view.state;
+          const { pos, count } = legalBoundary(doc, dropAt(view, event), isHeading(kimlik));
+          const slots = visibleSlots(doc, slotKey.getState(view.state).anchors);
+          const placed = insertLayoutEntry(slots.filter((item) => item.kimlik !== kimlik), { kimlik }, blocksFromDoc(doc), count, livePlacement(view, { doc, pos }));
+          const following = placed?.[placed.findIndex((item) => item.kimlik === kimlik) + 1];
+          const side = following?.pos === pos ? slots.indexOf(following) - 1000.5 : 1000;
+          setDrop(view, placed ? { pos, side } : null);
           return true;
         },
         dragleave(view, event) {
@@ -963,7 +990,7 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
           document.documentElement.classList.remove('ers-dragging-component');
           if (view.editable && !card.contains(event.target)) {
             const doc = view.state.doc;
-            const { pos, count } = legalBoundary(doc, shown ?? dropAt(view, event), isHeading(id));
+            const { pos, count } = legalBoundary(doc, shown?.pos ?? dropAt(view, event), isHeading(id));
             onDrop?.(id, count, livePlacement(view, { doc, pos }));
           }
           return true;
@@ -1038,7 +1065,7 @@ export function createSectionEditor(mount, {
   const state = EditorState.create({
     doc: docFromBlocks(blocks),
     plugins: [
-      history({ depth: 200, newGroupDelay: 600 }),
+      editorHistory,
       contiguousLists,
       keymap({
         'Mod-z': undo,
@@ -1120,7 +1147,7 @@ export function createSectionEditor(mount, {
             // Yalnızca kabul edilen silmenin o anki içeriğini ters adım için sakla.
             cleared.snapshot = explicit?.length ? { anchors: slotKey.getState(view.state).anchors, entries: explicit } : null;
             next = next.apply(closeHistory(next.tr));
-          }
+          } else if (cleared) cleared.snapshot = null;
         }
       }
       view.updateState(next);

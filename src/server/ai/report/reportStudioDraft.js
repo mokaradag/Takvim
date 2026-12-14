@@ -7,6 +7,7 @@ import {
   draftToRichTextDocument,
   RichTextError,
   richTextBlocksToDraftParagraphs,
+  hasRichTextBody,
   richTextBlockText,
   richTextNarrativeKey,
   sanitizeRichTextInput,
@@ -102,7 +103,7 @@ export function validateStudioRefinement(entry, section, proposal, selection, mo
 export function requireStudioNarrative(document, plan) {
   const required = new Set(plan.bolumler.filter((section) => section.zorunlu).map((section) => section.kimlik));
   for (const section of document.bolumler) {
-    if (required.has(section.kimlik) && !section.bloklar.some((block) => block.tur !== 'alt_baslik' && richTextBlockText(block).trim())) {
+    if (required.has(section.kimlik) && !hasRichTextBody(section)) {
       throw new StudioEditError('STUDIO_EDIT_REQUIRED_SECTION_EMPTY', section.kimlik);
     }
   }
