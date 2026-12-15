@@ -53,7 +53,7 @@ export const REPORT_SOURCE_WARNINGS = Object.freeze({
   docx_aktarilan_icerik_islenmedi: (n) => `Belgeye aktarılan ${n} içerik parçası işlenmedi.`,
   docx_simge_islenmedi: (n) => `Yazı tipine bağlı ${n} Word simgesi okunamadı.`,
   okunamayan_sayfa: (n) => `${n} PDF sayfasında okunabilir metin bulunamadı (taranmış görüntü ya da desteklenmeyen yazı tipi olabilir); bu sayfalar incelenmedi.`,
-  pdf_kismi_metin: (n) => `${n} PDF sayfası kısmen okundu. Bazı karakterler veya görüntüde kalan metinler işlenemedi.`,
+  pdf_kismi_metin: (n) => `${n} PDF sayfası kısmen okundu.`,
   pdf_katman_islenmedi: () => 'Varsayılan görünürlüğü belirlenemeyen PDF katmanları işlenmedi.',
   pdf_form_islenmedi: (n) => `${n} PDF Form içeriği okunamadı; metin kısmen işlenmiş olabilir.`,
   gizli_calisma_sayfasi: (n) => `${n} gizli çalışma sayfası işlenmedi.`,
@@ -208,7 +208,7 @@ export function reportSourceLocationLabel(location) {
 /** Kapsamı daraltılabilen belge türleri: PDF sayfa aralığı, Excel çalışma sayfası ve hücre aralığı. */
 export const REPORT_SOURCE_SCOPE_FILE_TYPES = Object.freeze(['pdf', 'xlsx']);
 const MAX_SHEET_COLUMN = 16384;
-const MAX_SHEET_ROW = 9999999;
+const MAX_SHEET_ROW = 1048576;
 const CELL_REF = /^([A-Za-zİı]{1,3})([1-9]\d{0,6})$/u;
 
 /** Excel sütun harflerinin 1 tabanlı sırası (`A` → 1, `AA` → 27); geçersizse `null`. */
@@ -326,7 +326,7 @@ function requireLocation(location, fileType, path) {
       if (fileType !== 'pdf' || keys !== 'sayfa,tur') break;
       return Object.freeze({ tur: 'sayfa', sayfa: requirePair(location.sayfa, `${path}.sayfa`, REPORT_SOURCE_LIMITS.maxPdfPages) });
     case 'hucre':
-      if (fileType !== 'xlsx' || keys !== 'aralik,sayfa,tur' || typeof location.aralik !== 'string' || !SHEET_RANGE.test(location.aralik)) break;
+      if (fileType !== 'xlsx' || keys !== 'aralik,sayfa,tur' || typeof location.aralik !== 'string' || !SHEET_RANGE.test(location.aralik) || !parseReportSourceCellRange(location.aralik)) break;
       return Object.freeze({ tur: 'hucre', sayfa: requireShortText(location.sayfa, `${path}.sayfa`, 64), aralik: location.aralik });
     default:
       break;
@@ -749,10 +749,21 @@ export function validateReportSourcePackage(pkg) {
       }
       documentChunkUsage.set(chunk.kaynak, usage);
     }
+    const location = requireLocation(chunk.konum, sourceTypes.get(chunk.kaynak), `${path}.konum`);
+    const scope = sources.find((source) => source.kimlik === chunk.kaynak)?.kapsam;
+    if (scope?.tur === 'sayfa' && (location.sayfa[0] < scope.sayfa[0] || location.sayfa[1] > scope.sayfa[1])) {
+      throw new ReportSourceContractError('KAPSAM', path);
+    }
+    if (scope?.tur === 'hucre') {
+      const bounds = parseReportSourceCellRange(scope.aralik);
+      const cells = parseReportSourceCellRange(location.aralik);
+      if (scope.sayfa !== location.sayfa || cells.ilkSatir < bounds.ilkSatir || cells.sonSatir > bounds.sonSatir
+        || cells.ilkSutun < bounds.ilkSutun || cells.sonSutun > bounds.sonSutun) throw new ReportSourceContractError('KAPSAM', path);
+    }
     covered.add(chunk.kaynak);
     return Object.freeze({
       kimlik: chunk.kimlik, kaynak: chunk.kaynak, icerik: chunk.icerik,
-      konum: requireLocation(chunk.konum, sourceTypes.get(chunk.kaynak), `${path}.konum`), metin: chunk.metin
+      konum: location, metin: chunk.metin
     });
   });
   if (covered.size !== sourceTypes.size) throw new ReportSourceContractError('PARCA', '$.parcalar');

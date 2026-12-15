@@ -13,6 +13,7 @@ import { studioGateway, withStudioStack } from './helpers/executiveStudioHarness
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 import {
+  validateReportSourcePackage,
   formatReportSourceCellRange,
   parseReportSourceCellRange,
   reportSourceColumnIndex,
@@ -33,6 +34,8 @@ import {
   xlsxRangeFromCells,
   xlsxSelectionFrom
 } from '../src/features/ai/reports/executive/studioSourceInspection.js';
+
+import { studioBoundScopeChanged, studioSourceSummaries } from '../src/features/ai/reports/executive/studioModel.js';
 
 registerServerOnlyShim();
 const sources = await import('../src/server/ai/report/reportSourceService.js');
@@ -102,7 +105,7 @@ async function openWith(deps, files) {
   return view;
 }
 
-const inspect = (deps, sessionId, body) => sources.inspectReportSource({ sessionId, deps, body });
+const inspect = (deps, sessionId, body) => sources.inspectReportSource({ sessionId, deps, body: body && 'kapsam' in body ? { kapsamSurumu: 0, ...body } : body });
 const packageText = (deps, sessionId) => JSON.stringify(sources.resolveGenerationSources({ raw: { oturum: sessionId }, sicil: SICIL, now: deps.now().getTime(), deps }).paket);
 
 test.afterEach(() => resetSourceStoreForTests());
@@ -186,7 +189,7 @@ test('kapsam: Excel aralığı gizli sayfayı göstermez, eksik hücreyi sıfır
   assert.equal(reportSourceWarningText({ kod: 'okunamayan_sayfa', sayi: 1 }, { kapsamli: true }).includes('belgenin tamamına'), false, 'kapsam için yeniden ölçülen uyarı etiketlenmez');
 
   // Tek hücre de geçerli bir kapsamdır.
-  const single = await inspect(deps, session.oturum, { belge: 'Y1', kapsam: { tur: 'hucre', sayfa: 'Ölçümler', aralik: 'a2' } });
+  const single = await inspect(deps, session.oturum, { belge: 'Y1', kapsamSurumu: 1, kapsam: { tur: 'hucre', sayfa: 'Ölçümler', aralik: 'a2' } });
   assert.equal(single.belge.kapsam.aralik, 'A2');
   const singleText = packageText(deps, session.oturum);
   assert.match(singleText, /Teslim/u);
@@ -203,7 +206,7 @@ test('kapsam: belgenin tamamına eşit seçim kapsam sayılmaz; aynı kapsam yen
   const again = await inspect(deps, session.oturum, { belge: 'Y1', kapsam: { tur: 'sayfa', sayfa: [2, 4] } });
   assert.equal(again.degisti, false);
   assert.equal(again.gecersizTaslak, 0);
-  assert.equal((await inspect(deps, session.oturum, { belge: 'Y1', kapsam: null })).belge.kapsam, null, 'kapsam kaldırılır');
+  assert.equal((await inspect(deps, session.oturum, { belge: 'Y1', kapsamSurumu: 1, kapsam: null })).belge.kapsam, null, 'kapsam kaldırılır');
   const sheet = await inspect(deps, session.oturum, { belge: 'Y2', kapsam: { tur: 'hucre', sayfa: 'Tek', aralik: 'A1:B2' } });
   assert.equal(sheet.degisti, false, 'tek dolu sayfanın tüm alanı tüm belgedir');
   assert.equal(sheet.belge.kapsam, null);
@@ -549,4 +552,76 @@ test('seyrek ızgara sınırları aşmadan dolu hücreyle açılır, atama ve ka
   const config = { yapi: { kaynak_esleme: [{ kaynak: 'Y1', karar: 'ata', bolumler: ['ozel_1'] }] } };
   assert.match(inspectionPlacement(config, 'Y1', []), /Bölüm adları şu anda gösterilemiyor/u);
   assert.equal(inspectionConsequence(pdfPreview({ tur: 'sayfa', sayfa: [2, 2] }), { tur: 'sayfa', sayfa: [1, 3] }).baslik, 'Kapsam değiştirilecek');
+});
+
+test('iki sekme arasında eski kapsam yazması yeni taslağı ezmez, ilk kapsama dönüş eski bağı canlandırmaz', async () => {
+  await withSourceStack({}, async ({ deps, sourceDeps }) => {
+    const { oturum } = await openWith(sourceDeps, [['rapor.pdf', pdf()]]);
+    const generate = () => svc.generateStudioDraft({ deps, body: { yapilandirma: CONFIG, kaynaklar: { oturum } } });
+    const first = await generate();
+    const write = (kapsam, kapsamSurumu) => inspect(sourceDeps, oturum, { belge: 'Y1', kapsam, kapsamSurumu });
+    const page = { tur: 'sayfa', sayfa: [1, 1] };
+    const saved = await write(page, 0);
+    assert.equal(saved.belge.kapsamSurumu, 1);
+    const second = await generate();
+    await rejects(write({ tur: 'sayfa', sayfa: [3, 3] }, 0), 'SOURCE_SELECTION_CHANGED', (error) => assert.match(error.message, /hücre aralığını/u));
+    assert.equal((await write(page, 0)).degisti, false);
+    assert.equal((await svc.readStudioDraft({ draftId: second.kimlik, deps })).kaynaklar.belgeler[0].kapsamSurumu, 1);
+    const restored = await write(null, 1);
+    assert.equal(restored.belge.kapsamSurumu, 2);
+    assert.ok(studioBoundScopeChanged(first.kaynaklar.belgeler, studioSourceSummaries(restored.kaynakOturumu.belgeler)));
+    await rejects(write(page, 0), 'SOURCE_SELECTION_CHANGED');
+    await rejects(svc.readStudioDraft({ draftId: first.kimlik, deps }), 'STUDIO_DRAFT_INVALIDATED', (error) => assert.match(error.message, /sayfa veya hücre/u));
+  });
+});
+
+for (const queued of [true, false]) test(`Üretim ${queued ? 'kuyrukta' : 'sağlayıcıda'} iken değişip geri alınan kapsamla taslak saklanamaz`, async () => {
+  const gateway = queued ? studioGateway(() => assert.fail('Kuyrukta kapsam değişince sağlayıcı çağrılmamalı.')) : studioGateway();
+  const send = gateway.completeChat.bind(gateway);
+  const started = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  gateway.completeChat = async (options) => {
+    const result = queued ? null : await send(options);
+    started.resolve();
+    await resume.promise;
+    return queued ? send(options) : result;
+  };
+  await withSourceStack({ gateway }, async ({ deps, sourceDeps }) => {
+    const { oturum } = await openWith(sourceDeps, [['rapor.pdf', pdf()]]);
+    const pending = rejects(svc.generateStudioDraft({ deps, body: { yapilandirma: CONFIG, kaynaklar: { oturum } } }), 'STUDIO_GENERATION_SCOPE_CHANGED',
+      (error) => {
+        assert.equal(error.details.neden, 'kaynak');
+        assert.match(error.message, /kapsamı değişti/u);
+      });
+    await started.promise;
+    await inspect(sourceDeps, oturum, { belge: 'Y1', kapsam: { tur: 'sayfa', sayfa: [1, 1] } });
+    await inspect(sourceDeps, oturum, { belge: 'Y1', kapsamSurumu: 1, kapsam: null });
+    resume.resolve();
+    await pending;
+  });
+});
+
+test('paket doğrulaması seçilen sayfa, çalışma sayfası ve hücre sınırlarını aşan parçaları reddeder', async () => {
+  const { deps } = harness();
+  const { oturum } = await openWith(deps, [['rapor.pdf', pdf()], ['özet.xlsx', workbook()]]);
+  await inspect(deps, oturum, { belge: 'Y1', kapsam: { tur: 'sayfa', sayfa: [1, 3] } });
+  await inspect(deps, oturum, { belge: 'Y2', kapsam: { tur: 'hucre', sayfa: 'Ölçümler', aralik: 'A2:B4' } });
+  for (const konum of [{ tur: 'sayfa', sayfa: [1, 4] }, ...['A1', 'B4:C4', 'B2:B5', 'A1048577'].map((aralik) =>
+    ({ tur: 'hucre', sayfa: 'Ölçümler', aralik })), { tur: 'hucre', sayfa: 'Arşiv', aralik: 'A2' }]) {
+    const pkg = JSON.parse(packageText(deps, oturum));
+    pkg.parcalar.find((chunk) => chunk.konum.tur === konum.tur).konum = konum;
+    assert.throws(() => validateReportSourcePackage(pkg), (error) => ['KAPSAM', 'KONUM'].includes(error.code));
+  }
+  assert.ok(parseReportSourceCellRange('XFD1048576'));
+  assert.equal(parseReportSourceCellRange('A1:A1048577'), null);
+});
+
+test('seyrek önizleme kayıtlı hücreyi gösterir, kayıtlı değeri olmayan formülü saymaz', () => {
+  const sheet = { aralik: 'A1:AO201', secim: 'AO201', satirlar: [
+    { satir: 1, hucreler: [{ sutun: 1, deger: 'İlk' }] }, { satir: 201, hucreler: [{ sutun: 41, deger: 'Son' }] }
+  ] };
+  const grid = xlsxGrid(sheet);
+  assert.equal(grid.satirlar[0].hucreler[0].deger, 'Son');
+  assert.ok(grid.kesildi);
+  assert.match(inspectionFacts({ dosyaTuru: 'xlsx', ozet: { hucre: 3 }, calismaSayfalari: [sheet], uyarilar: [] }).olcu, /2 dolu hücre/u);
 });

@@ -1443,6 +1443,7 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-inspector-grid td.is-anchor { box-shadow: inset 0 0 0 2px var(--ers-accent-ink); }
 .ers-inspector-consequence { padding: 12px 14px; border: 1px solid color-mix(in oklab, var(--ers-warning) 40%, var(--ers-line)); border-radius: var(--ers-radius-sm); background: color-mix(in oklab, var(--ers-warning) 7%, transparent); }
 .ers-inspector-consequence ul { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.ers-inspector-warning { flex-basis: 100%; font-size: 13px; overflow-wrap: anywhere; }
 .ers-inspector-confirm { margin-right: 4px; font-size: 13px; font-weight: 700; }
 .ers-inspector-confirm:focus-visible { outline: 2px solid var(--ers-accent-ink); outline-offset: 3px; }
 @container (max-width: 520px) {

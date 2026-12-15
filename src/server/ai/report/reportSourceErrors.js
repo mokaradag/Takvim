@@ -61,7 +61,9 @@ const MESSAGES = Object.freeze({
   SOURCE_SESSION_EXPIRED: () => 'Kaynakların 60 dakikalık geçici saklama süresi doldu; içerikleri silindi. Kaynakları yeniden ekleyin.',
   SOURCE_SESSION_LIMIT: () => 'Aynı anda en çok iki kaynak oturumu açık tutulabilir. Kullanmadığınız kaynakları temizleyin.',
   SOURCE_DOCUMENT_NOT_FOUND: () => 'Belge bu kaynak oturumunda bulunamadı.',
-  SOURCE_SELECTION_CHANGED: () => 'Kaynak oturumundaki belgeler değişti. Güncel belge listesini denetleyip raporu yeniden oluşturun.',
+  SOURCE_SELECTION_CHANGED: ({ neden }) => neden === 'kapsam'
+    ? 'Belge kapsamı değişti. Devam etmeden önce güncel sayfa veya hücre aralığını denetleyin.'
+    : 'Kaynak oturumundaki belgeler değişti. Güncel belge listesini denetleyip raporu yeniden oluşturun.',
   SOURCE_MAPPING_UNKNOWN: () => 'Kaynak yerleşiminde artık bulunmayan bir kaynak var (silinmiş, süresi dolmuş ya da hiç eklenmemiş). Kaynak yerleşimini güncelleyip raporu yeniden oluşturun.',
   SOURCE_BUSY: () => 'Bu oturumda başka bir belge işleniyor. Tamamlanmasını bekleyin.',
   SOURCE_CAPACITY: () => 'Belge işleme kapasitesi şu anda dolu. Kısa süre sonra yeniden deneyin.',

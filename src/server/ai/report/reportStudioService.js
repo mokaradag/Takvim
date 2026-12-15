@@ -446,7 +446,7 @@ async function revalidateEntry(entry, deps, signal) {
 }
 
 const INVALIDATION_TOMBSTONES = Object.freeze({ yetki: 'gecersiz_yetki', kanit: 'gecersiz_kanit', kaynak: 'gecersiz_kaynak' });
-const SOURCE_INVALIDATION_MESSAGE = 'Rapora eklenen ek kaynakların süresi dolduğu ya da kaynaklar kaldırıldığı için taslak geçersiz kılındı. Raporu yeniden oluşturun.';
+const SOURCE_INVALIDATION_MESSAGE = 'Ek kaynakların kapsamı değişti, süresi doldu veya kaynaklar kaldırıldı. Taslak geçersiz kılındı. Raporu yeniden oluşturmadan önce sayfa veya hücre aralığını denetleyin.';
 
 function invalidated(entry, reason) {
   removeStudioDraft(entry.id, entry.sicil, INVALIDATION_TOMBSTONES[reason] ?? 'gecersiz_kanit');
@@ -584,6 +584,7 @@ function sourceSummaryView(binding) {
     sonaErme: binding.sonaErme ? new Date(binding.sonaErme).toISOString() : null,
     ekBilgi: paket.kaynaklar.some((source) => source.tur === 'yonetici_notu'),
     belgeler: paket.kaynaklar.filter((source) => source.tur === 'belge').map((source) => ({
+      kapsamSurumu: binding.belgeler.find(({ kimlik }) => kimlik === source.kimlik)?.kapsamSurumu,
       kimlik: source.kimlik, ad: source.ad, dosyaTuru: source.dosya_turu, karakter: source.karakter, ozet: { ...source.ozet },
       uyarilar: source.uyarilar.map((warning) => ({ ...warning, metin: reportSourceWarningText(warning, { kapsamli: Boolean(source.kapsam) }) })),
       // 4I-E4B: üretimde kullanılan seçili sayfa ya da hücre aralığı (yalnızca kapsam seçildiyse).
@@ -1127,7 +1128,7 @@ async function requireStudioAssets(deps) {
 
 function generationScopeChanged(neden) {
   return new StudioError('STUDIO_GENERATION_SCOPE_CHANGED', neden === 'kaynak'
-    ? 'Üretim sırasında rapora eklenen ek kaynaklar kaldırıldı ya da süresi doldu. Raporu yeniden oluşturun.'
+    ? 'Üretim sırasında ek kaynakların kapsamı değişti, kaynaklar kaldırıldı veya süresi doldu. Yeniden oluşturmadan önce sayfa veya hücre aralığını denetleyin.'
     : 'Üretim sırasında seçilen kapsamın yetkisi ya da kayıtları değişti. Raporu yeniden oluşturun.', { neden });
 }
 

@@ -387,9 +387,9 @@ const isSourcePreview = (value) => isObject(value) && /^Y[1-9]\d{0,2}$/u.test(va
  * 4I-E4B: belgenin sınırlı içerik önizlemesini okur (`kapsam` verilmezse) ya da kapsamını değiştirir (`null` tüm
  * belge). Ölçümler ve geçerlilik sunucuda kalır; dönen değer yalnızca gösterim içindir. Model çağrısı yapılmaz.
  */
-export async function inspectReportSource(sessionId, documentId, { kapsam } = {}, { signal } = {}) {
+export async function inspectReportSource(sessionId, documentId, { kapsam, kapsamSurumu } = {}, { signal } = {}) {
   const measuredAt = performance.now();
-  const body = kapsam === undefined ? { belge: documentId } : { belge: documentId, kapsam };
+  const body = kapsam === undefined ? { belge: documentId } : { belge: documentId, kapsam, kapsamSurumu };
   const result = await json(sourcePath(sessionId), { method: 'PATCH', body: JSON.stringify(body) }, { signal, timeoutMs: 15000 }, 'belge');
   if (!result.ok) return result;
   if (!isSourcePreview(result.belge) || result.belge.kimlik !== documentId || !isSourceSession(result.kaynakOturumu) || result.kaynakOturumu.oturum !== sessionId

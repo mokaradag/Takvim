@@ -26,7 +26,8 @@ export function inspectionFacts(preview) {
     const read = summary.okunan_sayfa ?? 0;
     size = read === summary.sayfa ? `${NUMBER.format(summary.sayfa ?? 0)} sayfa` : `${NUMBER.format(summary.sayfa ?? 0)} sayfa · ${NUMBER.format(read)} sayfası okundu`;
   } else if (preview.dosyaTuru === 'xlsx') {
-    size = `${NUMBER.format(summary.calisma_sayfasi ?? 0)} çalışma sayfası · ${NUMBER.format(summary.hucre ?? 0)} dolu hücre`;
+    const cells = preview.calismaSayfalari.reduce((total, sheet) => total + sheet.satirlar.reduce((sum, row) => sum + row.hucreler.length, 0), 0);
+    size = `${NUMBER.format(summary.calisma_sayfasi ?? 0)} çalışma sayfası · ${NUMBER.format(cells)} dolu hücre`;
   } else {
     size = `${NUMBER.format(summary.paragraf ?? 0)} paragraf · ${NUMBER.format(summary.baslik ?? 0)} başlık · ${NUMBER.format(summary.tablo ?? 0)} tablo`;
   }
@@ -69,9 +70,9 @@ export function pdfRangeCheck(selection, total) {
   if (selection.kip === 'tum') return { ok: true, sayfa: null };
   const first = /^\d{1,4}$/u.test(selection.ilk.trim()) ? Number(selection.ilk.trim()) : NaN;
   const last = /^\d{1,4}$/u.test(selection.son.trim()) ? Number(selection.son.trim()) : NaN;
-  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) return { ok: false, mesaj: 'Başlangıç ve bitiş sayfasını sayı olarak yazın.' };
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) return { ok: false, mesaj: 'İlk ve son sayfayı sayı olarak yazın.' };
   if (first < 1 || last > total) return { ok: false, mesaj: `Sayfalar 1 ile ${NUMBER.format(total)} arasında olmalı.` };
-  if (first > last) return { ok: false, mesaj: 'Başlangıç sayfası bitiş sayfasından sonra olamaz.' };
+  if (first > last) return { ok: false, mesaj: 'İlk sayfa son sayfadan sonra olamaz.' };
   return { ok: true, sayfa: [first, last] };
 }
 
@@ -133,21 +134,26 @@ export function xlsxRangeFromCells(a, b) {
 export function xlsxGrid(sheet, limits = INSPECTOR_GRID_LIMITS) {
   const used = sheet?.aralik ? parseReportSourceCellRange(sheet.aralik) : null;
   if (!used) return { sutunlar: [], satirlar: [], kesildi: false };
-  const firstRow = sheet.satirlar.find((row) => row.hucreler.length);
+  const selected = parseReportSourceCellRange(sheet.secim);
+  const inColumn = (cell) => !selected || (cell.sutun >= selected.ilkSutun && cell.sutun <= selected.sonSutun);
+  const firstRow = sheet.satirlar.find((row) => (!selected || (row.satir >= selected.ilkSatir && row.satir <= selected.sonSatir))
+    && row.hucreler.some(inColumn));
+  const firstCell = firstRow?.hucreler.find(inColumn);
+  const startRow = firstRow && firstRow.satir >= used.ilkSatir + limits.satir ? firstRow.satir : used.ilkSatir;
   const visible = sheet.satirlar.some((row) => row.satir < used.ilkSatir + limits.satir
     && row.hucreler.some((cell) => cell.sutun < used.ilkSutun + limits.sutun));
-  const firstColumn = visible || !firstRow ? used.ilkSutun : firstRow.hucreler[0].sutun;
+  const firstColumn = firstCell && (selected ? firstCell.sutun >= used.ilkSutun + limits.sutun : !visible) ? firstCell.sutun : used.ilkSutun;
   const lastColumn = Math.min(used.sonSutun, firstColumn + limits.sutun - 1);
-  const lastRow = Math.min(used.sonSatir, used.ilkSatir + limits.satir - 1);
+  const lastRow = Math.min(used.sonSatir, startRow + limits.satir - 1);
   const columns = [];
   for (let column = firstColumn; column <= lastColumn; column += 1) columns.push({ sutun: column, harf: reportSourceColumnLetters(column) });
   const byRow = new Map(sheet.satirlar.map((row) => [row.satir, new Map(row.hucreler.map((cell) => [cell.sutun, cell.deger]))]));
   const rows = [];
-  for (let row = used.ilkSatir; row <= lastRow; row += 1) {
+  for (let row = startRow; row <= lastRow; row += 1) {
     const cells = byRow.get(row);
     rows.push({ satir: row, hucreler: columns.map(({ sutun }) => ({ sutun, deger: cells?.get(sutun) ?? null })) });
   }
-  return { sutunlar: columns, satirlar: rows, kesildi: firstColumn > used.ilkSutun || lastColumn < used.sonSutun || lastRow < used.sonSatir };
+  return { sutunlar: columns, satirlar: rows, kesildi: startRow > used.ilkSatir || firstColumn > used.ilkSutun || lastColumn < used.sonSutun || lastRow < used.sonSatir };
 }
 
 // ------------------------------------------------------------------ karar
@@ -175,7 +181,7 @@ export function inspectionConsequence(preview, requested) {
   return {
     baslik: requested === null ? 'Belgenin tamamı kullanılacak' : preview.kapsam ? 'Kapsam değiştirilecek' : 'Kapsam daraltılacak',
     maddeler: [
-      `Bilgin bu belgeden ${target} kanıt olarak kullanır${requested === null ? '.' : '; kapsam dışındaki içerik rapora girmez.'}`,
+      `Belge rapora dahil edildiğinde Bilgin bu belgeden ${target} kanıt olarak kullanır${requested === null ? '.' : '; kapsam dışındaki içerik rapora girmez.'}`,
       'Bu belgeyle hazırlanmış rapor taslakları kullanılamaz olur; raporu yeniden üretmeniz gerekir.',
       'Değişiklik model çağırmaz ve belgeyi yeniden yüklemez.'
     ]

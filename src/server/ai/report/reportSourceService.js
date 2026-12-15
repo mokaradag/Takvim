@@ -153,6 +153,7 @@ function sessionView(session, now) {
       karakter: document.usage.chars,
       ozet: { ...document.extraction.ozet },
       uyarilar: document.extraction.uyarilar.map((warning) => ({ ...warning, metin: reportSourceWarningText(warning) })),
+      kapsamSurumu: document.kapsamSurumu,
       eklenme: new Date(document.eklenme).toISOString(),
       ...(document.kapsam ? { kapsam: scopeView(document) } : {})
     })),
@@ -300,6 +301,7 @@ export async function uploadReportSource({ sessionId, readBody, signal = null, d
       extraction,
       dizin,
       usage,
+      kapsamSurumu: 0,
       kapsam: null,
       etkin: null
     });
@@ -472,6 +474,7 @@ function documentPreview(document) {
     karakter: document.usage.chars,
     ozet: { ...extraction.ozet },
     uyarilar: extraction.uyarilar.map((warning) => ({ ...warning, metin: reportSourceWarningText(warning) })),
+    kapsamSurumu: document.kapsamSurumu,
     kapsam: scope ? scopeView(document) : null,
     kapsanabilir: REPORT_SOURCE_SCOPE_FILE_TYPES.includes(document.dosyaTuru)
   };
@@ -514,7 +517,7 @@ function documentPreview(document) {
 }
 
 /**
- * Tek belgenin incelenmesi ve isteğe bağlı kapsam kararı (`{ belge }` ya da `{ belge, kapsam }`). İnceleme hiçbir
+ * Tek belgenin incelenmesi ve isteğe bağlı kapsam kararı (`{ belge }` ya da `{ belge, kapsam, kapsamSurumu }`). İnceleme hiçbir
  * şeyi değiştirmez ve model çağırmaz. Kapsam değişikliği belgeyi kullanan taslakları mevcut kaynak yaşam döngüsüyle
  * hemen geçersiz kılar; aynı kapsam yeniden gönderilirse hiçbir şey değişmez. Tüm belgeyle aynı içeriği veren
  * kapsam, kapsam yok sayılır.
@@ -529,14 +532,15 @@ export async function inspectReportSource({ sessionId, body = null, readBody = n
   const now = deps.now().getTime();
   const session = lookupSession(sessionId, sicil, now);
   const keys = isPlainObject(input) ? Object.keys(input).sort().join(',') : '';
-  if ((keys !== 'belge' && keys !== 'belge,kapsam') || typeof input.belge !== 'string' || !DOCUMENT_ID.test(input.belge)) {
+  const write = keys === 'belge,kapsam,kapsamSurumu' && Number.isSafeInteger(input.kapsamSurumu) && input.kapsamSurumu >= 0;
+  if ((keys !== 'belge' && !write) || typeof input.belge !== 'string' || !DOCUMENT_ID.test(input.belge)) {
     throw new ReportSourceError('SOURCE_INVALID_REQUEST');
   }
   const document = session.belgeler.find(({ kimlik }) => kimlik === input.belge);
   if (!document) throw new ReportSourceError('SOURCE_DOCUMENT_NOT_FOUND');
   let invalidated = 0;
   let changed = false;
-  if (keys === 'belge,kapsam') {
+  if (write) {
     if (session.isleniyor) throw new ReportSourceError('SOURCE_BUSY');
     const requested = requestedScope(input.kapsam, document);
     let next = null;
@@ -551,6 +555,8 @@ export async function inspectReportSource({ sessionId, body = null, readBody = n
     }
     changed = reportSourceScopeKey(next?.kapsam ?? null) !== reportSourceScopeKey(document.kapsam);
     if (changed) {
+      if (input.kapsamSurumu !== document.kapsamSurumu) throw new ReportSourceError('SOURCE_SELECTION_CHANGED', { neden: 'kapsam' });
+      document.kapsamSurumu += 1;
       document.kapsam = next ? Object.freeze(next.kapsam.tur === 'sayfa' ? { tur: 'sayfa', sayfa: Object.freeze([...next.kapsam.sayfa]) } : next.kapsam) : null;
       document.etkin = next?.extraction ?? null;
       document.kapsamKarakter = next?.karakter ?? null;
@@ -615,7 +621,7 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
   // İstemcinin gördüğü kapsam anahtarı yalnızca tutarlılık denetimidir. İçerik her zaman oturumdan alınır.
   if (scopes && session.belgeler.some(({ kimlik, kapsam }) => !excluded.has(kimlik)
     && scopes[expected.indexOf(kimlik)] !== reportSourceScopeKey(kapsam))) {
-    throw new ReportSourceError('SOURCE_SELECTION_CHANGED');
+    throw new ReportSourceError('SOURCE_SELECTION_CHANGED', { neden: 'kapsam' });
   }
   const includedNote = note.value && !excluded.has(REPORT_SOURCE_NOTE_ID) ? note.value : null;
   const includedDocuments = (session?.belgeler ?? []).filter(({ kimlik }) => !excluded.has(kimlik));
@@ -636,7 +642,7 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
     ozet: reportSourcePackageDigest(pkg),
     oturum: documents.length ? session.id : null,
     // Kaynak bağı yalnızca pakete giren belgeleri kapsar; hariç tutulan belgenin silinmesi taslağı geçersizleştirmez.
-    belgeler: Object.freeze(includedDocuments.map(({ kimlik, ozet, kapsam }) => Object.freeze({ kimlik, ozet, ...(kapsam ? { kapsam: reportSourceScopeKey(kapsam) } : {}) }))),
+    belgeler: Object.freeze(includedDocuments.map(({ kimlik, ozet, kapsam, kapsamSurumu }) => Object.freeze({ kimlik, ozet, kapsamSurumu, ...(kapsam ? { kapsam: reportSourceScopeKey(kapsam) } : {}) }))),
     sonaErme: documents.length ? session.sonaErme : null,
     ekBilgi: includedNote
   };
@@ -648,7 +654,7 @@ export function reportSourceBindingValid(binding, sicil, now) {
   const found = findSourceSession(binding.oturum, sicil, now);
   if (!found.session) return false;
   return binding.belgeler.every((used) => found.session.belgeler.some((document) => document.kimlik === used.kimlik && document.ozet === used.ozet
-    && reportSourceScopeKey(document.kapsam) === (used.kapsam ?? null)));
+    && document.kapsamSurumu === used.kapsamSurumu && reportSourceScopeKey(document.kapsam) === (used.kapsam ?? null)));
 }
 
 /** Yerleşim oturumu ve karar verilen belgeler, raporun içerik bağından ayrı doğrulanır. */

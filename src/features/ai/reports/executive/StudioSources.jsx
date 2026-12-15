@@ -507,7 +507,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       </li>)}
     </ul>}
 
-    {inspecting && inspecting.oturum === session?.oturum && inspecting.oturum === value.oturum && <StudioSourceInspector sessionId={session.oturum} documentId={inspecting.kimlik} documentName={inspecting.ad}
+    {inspecting && inspecting.oturum === session?.oturum && inspecting.oturum === value.oturum && <StudioSourceInspector restoreFocusRef={headingRef} sessionId={session.oturum} documentId={inspecting.kimlik} documentName={inspecting.ad}
       editable={!busy && !loadingDraft} sessionBusy={session.isleniyor} placement={describePlacement?.(inspecting.kimlik) ?? null} remainingMinutes={remainingMinutes}
       onSession={(view, { changed }) => {
         if (valueRef.current.oturum !== view.oturum) return;
@@ -521,9 +521,10 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
           adopt(null, { unavailable: inspecting.oturum });
           setProblems([EXPIRED_SESSION]);
         } else if (result.code === 'SOURCE_DOCUMENT_NOT_FOUND') {
+          setProblems(['Belge artık kaynak oturumunda değil.']);
           setInspecting(null);
           void refreshSession(inspecting.oturum);
-        } else if (UNCERTAIN_RESULT.has(result.code)) update({ dogrulandi: false });
+        } else if (result.code === 'SOURCE_SELECTION_CHANGED' || UNCERTAIN_RESULT.has(result.code)) update({ dogrulandi: false });
         else onFailure?.(result);
       }} onClose={() => setInspecting(null)} />}
 

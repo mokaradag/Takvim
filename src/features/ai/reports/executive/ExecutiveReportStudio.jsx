@@ -66,7 +66,7 @@ const HELD = Symbol('Yerel anlatı eksik');
 const SAVE_DEBOUNCE_MS = 1200;
 const TICK_MS = 15000;
 const EXPIRY_WARNING_MS = 10 * 60 * 1000;
-const SOURCE_DRAFT_UNAVAILABLE = 'Rapora eklenen kaynaklar değişti, kaldırıldı ya da süreleri doldu. Raporu yeniden oluşturun.';
+const SOURCE_DRAFT_UNAVAILABLE = 'Rapora eklenen kaynaklar değişti, kaldırıldı ya da süreleri doldu. Yeniden oluşturmadan önce sayfa veya hücre kapsamını denetleyin.';
 
 // Açık taslağın kimliği yalnızca sekme belleğinde tutulur (uygulama içi gezinmede kaybolmaz); tarayıcı deposuna
 // yazılmaz. Sayfa yenilendiğinde kullanıcının kendi etkin taslağı sunucudan, içeriksiz üstveriyle bulunur.

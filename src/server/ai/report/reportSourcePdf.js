@@ -2367,7 +2367,7 @@ async function extractPdfDocument(buffer, { checkpoint, budget, pagesLeft }) {
       continue;
     }
     readablePages += 1;
-    const partial = Boolean(bad || reader.partial || reader.skippedForms || (state.images > imagesBefore && /^\p{Nd}+$/u.test(text)));
+    const partial = Boolean(bad || reader.partial || reader.layerUncertain || reader.skippedForms || (state.images > imagesBefore && /^\p{Nd}+$/u.test(text)));
     if (partial) partialPages += 1;
     pageStates.push(partial ? 'kismi' : 'okundu');
     const pageNumber = index + 1;

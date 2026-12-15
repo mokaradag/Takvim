@@ -4217,7 +4217,7 @@ async function e4bPdfKapsami(page, kart, ad, giris, { goruntu, gecersiz = false,
   await pencere.locator('.ers-inspector-status').filter({ hasText: /^Kapsam güncellendi: Sayfa 1–3\./u }).waitFor();
   assert.ok(await pencere.locator('.ers-inspector-status').evaluate((el) => el === document.activeElement), 'Kapsam sonucu görünürken odak sonuçta olmalı.');
   page.off('request', izle);
-  assert.deepEqual(istekler, [{ belge: istekler[0]?.belge, kapsam: { tur: 'sayfa', sayfa: [1, 3] } }], '"Geri dön" istek göndermez; onay tek kapsam isteği gönderir.');
+  assert.deepEqual(istekler, [{ belge: istekler[0]?.belge, kapsamSurumu: 0, kapsam: { tur: 'sayfa', sayfa: [1, 3] } }], '"Geri dön" istek göndermez; onay tek kapsam isteği gönderir.');
   if (taslakVar) assert.match(await pencere.locator('.ers-inspector-status').textContent(), /1 rapor taslağı geçersiz kılındı/u);
   await page.keyboard.press('Escape');
   await pencere.waitFor({ state: 'hidden' });

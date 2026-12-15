@@ -19,7 +19,7 @@ export function studioSourceNoteError(text) {
 }
 
 export function studioSourceSummaries(documents) {
-  return documents.map(({ kimlik, ad, dosyaTuru, kapsam }) => ({ kimlik, ad, dosyaTuru, ...(kapsam ? { kapsamAnahtari: reportSourceScopeKey(kapsam) } : {}) }));
+  return documents.map(({ kimlik, ad, dosyaTuru, kapsam, kapsamSurumu }) => ({ kimlik, ad, dosyaTuru, ...(kapsamSurumu ? { kapsamSurumu } : {}), ...(kapsam ? { kapsamAnahtari: reportSourceScopeKey(kapsam) } : {}) }));
 }
 
 export function studioSourceRequest(sources) {
@@ -34,9 +34,9 @@ export function studioSourceRequest(sources) {
 
 /** Yalnızca taslağa bağlanan belgelerin sunucudan gelen kapsamlarını karşılaştırır. */
 export function studioBoundScopeChanged(bound, summaries) {
-  return (bound ?? []).some(({ kimlik, kapsamAnahtari }) => {
+  return (bound ?? []).some(({ kimlik, kapsamAnahtari, kapsamSurumu }) => {
     const current = summaries?.find((item) => item.kimlik === kimlik);
-    return Boolean(current) && (current.kapsamAnahtari ?? null) !== (kapsamAnahtari ?? null);
+    return Boolean(current) && ((current.kapsamAnahtari ?? null) !== (kapsamAnahtari ?? null) || (current.kapsamSurumu ?? 0) !== (kapsamSurumu ?? 0));
   });
 }
 

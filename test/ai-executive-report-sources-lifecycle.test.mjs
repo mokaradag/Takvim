@@ -300,7 +300,7 @@ test('gerçek çıkarıcı: görünüm adları, özetleri ve Türkçe uyarı met
   assert.equal(document.dosyaTuru, 'docx');
   assert.ok(document.uyarilar.every((warning) => typeof warning.metin === 'string' && warning.metin.length > 0));
   assert.equal(JSON.stringify(view).includes('metin":"'), true);
-  assert.equal(Object.keys(document).sort().join(','), 'ad,boyut,dosyaTuru,eklenme,karakter,kimlik,ozet,uyarilar');
+  assert.equal(Object.keys(document).sort().join(','), 'ad,boyut,dosyaTuru,eklenme,kapsamSurumu,karakter,kimlik,ozet,uyarilar');
 });
 
 test('hata iletileri: bütün kaynak hata kodlarının Türkçe iletisi vardır ve iç ayrıntı taşımaz', () => {

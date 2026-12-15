@@ -106,9 +106,13 @@ test('inceleme penceresi: ilk istek yalnızca belge kimliğidir; PDF kapsamı so
     assert.equal(document.activeElement, button('Kapsamı uygula…', dialog));
     assert.equal(requests.length, 1, '"Geri dön" istek göndermez');
     click(button('Kapsamı uygula…', dialog));
-    click(button('Evet, kapsamı değiştir', dialog));
+    const yes = button('Evet, kapsamı değiştir', dialog);
+    const warning = document.getElementById(yes.getAttribute('aria-describedby'));
+    assert.match(warning.textContent, /1\. sayfayı.*taslakları kullanılamaz/u);
+    assert.ok(warning.closest('footer'));
+    click(yes);
     await settle();
-    assert.deepEqual(requests.at(-1).body, { belge: 'Y1', kapsam: { tur: 'sayfa', sayfa: [1, 1] } });
+    assert.deepEqual(requests.at(-1).body, { belge: 'Y1', kapsamSurumu: 0, kapsam: { tur: 'sayfa', sayfa: [1, 1] } });
     assert.deepEqual(adopted.at(-1), { changed: true, invalidated: 1 });
     assert.equal(dialog.querySelector('.ers-inspector-status').textContent, 'Kapsam güncellendi: Sayfa 1. 1 rapor taslağı geçersiz kılındı.');
     assert.equal(document.activeElement, dialog.querySelector('.ers-inspector-status'), 'sonuç ekran okuyucuya duyurulur');
@@ -161,7 +165,7 @@ test('inceleme penceresi: salt okunur kipte kapsam denetimi yoktur ve kapsamlı 
     const dialog = view.host.querySelector('[role="dialog"]');
     assert.equal(dialog.querySelector('input[type="radio"]'), null);
     assert.equal([...dialog.querySelectorAll('button')].some((node) => node.textContent === 'Kapsamı uygula…'), false);
-    assert.match(dialog.textContent, /Yapılandır aşamasındaki Ek kaynaklar kartından/u);
+    assert.match(dialog.textContent, /Kayıtlı kapsam gösteriliyor/u);
     assert.match(dialog.textContent, /Kullanılan kapsamSayfa 1/u);
     assert.match(dialog.textContent, /40 \/ 120 karakter kullanılıyor/u);
     click(dialog.querySelectorAll('.ers-inspector-page')[2], { shiftKey: true });
@@ -301,6 +305,12 @@ test('meşgul oturumda giriş korunur, sonucu belirsiz yazmada sunucudaki kapsam
       click(button('Evet, kapsamı değiştir', dialog));
       await settle();
       assert.deepEqual(range(), expected);
+      if (busy) {
+        view.render({ sessionId: SESSION, documentId: 'Y1', documentName: 'durum.pdf', editable: false, onClose() {} });
+        assert.equal(dialog.querySelectorAll('.ers-inspector-page.is-out').length, 0, 'uygulanmamış seçim kayıtlı kapsam gibi gösterilmez');
+        view.render();
+        assert.deepEqual(range(), expected, 'düzenleme açılınca aynı sürümdeki bekleyen aralık korunur');
+      }
       busy = false;
     }
     assert.equal(writes, 2, 'yalnızca yöneticinin iki onayı yazma isteği gönderir');
@@ -336,10 +346,13 @@ test('ters PDF seçimi ilk tıklamayı korur ve kayıt sırasında yeni aralık 
     extend(3);
     extend(2);
     assert.deepEqual(range(), ['2', '5']);
+    click(pages[3]);
+    extend(6);
+    assert.deepEqual(range(), ['2', '6'], 'önizleme aralığın başını değiştirmez');
     click(button('Kapsamı uygula…', view.host));
     click(button('Evet, kapsamı değiştir', view.host));
-    extend(6);
-    assert.deepEqual(range(), ['2', '5']);
+    extend(1);
+    assert.deepEqual(range(), ['2', '6']);
     assert.equal(button('Uygulanıyor…', view.host).disabled, true);
     await act(async () => pending.resolve(Response.json({ belge: preview, kaynakOturumu: session(), degisti: false, gecersizTaslak: 0 })));
   } finally { view.unmount(); }
@@ -372,9 +385,11 @@ test('kaynak kartı taslak açılırken yazmaz, meşgul oturumu yeniden denetler
     const dialog = view.host.querySelector('.ers-inspector');
     assert.equal(current.dogrulandi, false);
     busy = false;
+    button('Kaynak oturumunu yeniden denetle', dialog).focus();
     click(button('Kaynak oturumunu yeniden denetle', dialog));
     await settle();
     assert.equal(current.dogrulandi, true);
+    assert.ok(dialog.contains(document.activeElement), 'yeniden denetleme odağı pencerede tutar');
     assert.equal(dialog.querySelector('fieldset'), null);
     view.render({ loadingDraft: false });
     click(dialog.querySelectorAll('input[type="radio"]')[1]);
@@ -389,6 +404,9 @@ test('kaynak kartı taslak açılırken yazmaz, meşgul oturumu yeniden denetler
     assert.equal(view.host.querySelector('.ers-inspector'), null);
     assert.equal(current.dogrulandi, true);
     assert.deepEqual(current.belgeKimlikleri, []);
+    assert.match(view.host.textContent, /Belge artık kaynak oturumunda değil/u);
+    await act(async () => new Promise(requestAnimationFrame));
+    assert.ok(document.activeElement === view.host.querySelector('h3'), 'belge kaldırılınca odak kart başlığına döner');
   } finally { view.unmount(); }
 });
 
@@ -434,5 +452,25 @@ test('kapsam kaydından sonra dönen eski oturum okuması yeni kapsamı ezmez', 
     assert.equal(signal.aborted, true);
     await act(async () => refresh.resolve(Response.json({ kaynakOturumu: session() })));
     assert.equal(current.belgeOzetleri[0].kapsamAnahtari, 'sayfa:1-1');
+  } finally { view.unmount(); }
+});
+
+test('salt okunur Excel gezintisi düzenleme açılınca başka sayfaya aralık taşımaz', async (t) => {
+  const preview = xlsxPreview();
+  preview.kapsam = { tur: 'hucre', sayfa: 'Bütçe', aralik: 'A1', etiket: 'Bütçe A1', karakter: 5 };
+  preview.calismaSayfalari[1].kapsamda = false;
+  inspectorServer(t, { preview });
+  const props = { sessionId: SESSION, documentId: 'Y1', documentName: 'tablo.xlsx', editable: false, onClose() {} };
+  const view = mountDom(StudioSourceInspector, props);
+  try {
+    await settle();
+    click(view.host.querySelectorAll('.ers-chip')[1]);
+    assert.equal(view.host.querySelector('td.is-selected'), null);
+    view.render({ ...props, editable: true });
+    assert.equal(button('Kapsamı uygula…', view.host).getAttribute('aria-disabled'), 'true');
+    assert.match(view.host.querySelector('.ers-chip.is-active').textContent, /Bütçe/u);
+    click(view.host.querySelectorAll('.ers-chip')[1]);
+    view.render(props);
+    assert.match(view.host.querySelector('.ers-chip.is-active').textContent, /Bütçe/u);
   } finally { view.unmount(); }
 });

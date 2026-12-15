@@ -27,7 +27,7 @@ function problemText(result) {
   return result.message || 'Önizleme alınamadı.';
 }
 
-export function StudioSourceInspector({ sessionId, documentId, documentName, editable = false, sessionBusy = false, placement = null, remainingMinutes = null, onSession, onFailure, onClose }) {
+export function StudioSourceInspector({ sessionId, documentId, documentName, editable = false, restoreFocusRef = null, sessionBusy = false, placement = null, remainingMinutes = null, onSession, onFailure, onClose }) {
   const id = useId();
   const containerRef = useRef(null);
   const closeRef = useRef(null);
@@ -37,6 +37,7 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   const [state, setState] = useState({ status: 'loading', preview: null, problem: null });
   const [attempt, setAttempt] = useState(0);
   const [pdf, setPdf] = useState(null);
+  const [viewSheet, setViewSheet] = useState(null);
   const [xlsx, setXlsx] = useState(null);
   const [focusPage, setFocusPage] = useState(1);
   const [anchor, setAnchor] = useState(null);
@@ -44,16 +45,17 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const controllerRef = useRef(null);
-  const preserveSelection = useRef(false);
+  const preserveSelection = useRef(null);
   const returning = useRef(false);
   // Çağıranın her çizimde yeni işlev vermesi önizlemeyi yeniden istemesin diye geri çağrılar ref üzerinden okunur.
   const callbacks = useRef({ onSession, onFailure, onClose });
   callbacks.current = { onSession, onFailure, onClose };
   const busy = saving || state.status === 'loading';
-  useModalFocusTrap({ containerRef, initialFocusRef: closeRef, onClose, blocked: saving, priority: 500 });
+  useModalFocusTrap({ containerRef, restoreFocusRef, initialFocusRef: closeRef, onClose, blocked: saving, priority: 500 });
 
   const adoptPreview = useCallback((preview) => {
     setState({ status: 'ready', preview, problem: null });
+    setViewSheet(null);
     if (preview.dosyaTuru === 'pdf') {
       setPdf(pdfSelectionFrom(preview));
       setFocusPage(preview.kapsam?.tur === 'sayfa' ? preview.kapsam.sayfa[0] : 1);
@@ -69,9 +71,9 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
       if (controller.signal.aborted) return;
       if (result.ok) {
         // Meşgul oturumda yazma yapılmadı. Sunucu özetini yenilerken girilen aralığı koru.
-        if (preserveSelection.current) setState({ status: 'ready', preview: result.belge, problem: null });
+        if (preserveSelection.current !== null && preserveSelection.current === (result.belge.kapsamSurumu ?? 0)) setState({ status: 'ready', preview: result.belge, problem: null });
         else adoptPreview(result.belge);
-        preserveSelection.current = preserveSelection.current && result.kaynakOturumu.isleniyor;
+        if (!result.kaynakOturumu.isleniyor) preserveSelection.current = null;
         callbacks.current.onSession?.(result.kaynakOturumu, { changed: false });
       } else if (ACCESS_LOST.has(result.code)) {
         callbacks.current.onFailure?.(result);
@@ -95,19 +97,21 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
 
   const preview = state.preview;
   const facts = preview ? inspectionFacts(preview) : null;
-  const sheet = preview?.dosyaTuru === 'xlsx' ? preview.calismaSayfalari.find((item) => item.ad === xlsx?.sayfa) ?? null : null;
+  const visibleSheet = editable ? xlsx?.sayfa : viewSheet ?? preview?.kapsam?.sayfa ?? xlsx?.sayfa;
+  const sheet = preview?.dosyaTuru === 'xlsx' ? preview.calismaSayfalari.find((item) => item.ad === visibleSheet) ?? null : null;
   const grid = useMemo(() => xlsxGrid(sheet), [sheet]);
-  const check = !preview ? { ok: false } : preview.dosyaTuru === 'pdf' && pdf ? pdfRangeCheck(pdf, preview.sayfalar.length)
-    : preview.dosyaTuru === 'xlsx' && xlsx ? xlsxRangeCheck(xlsx, sheet) : { ok: true };
+  const check = !preview ? { ok: false } : preview.dosyaTuru === 'pdf' && pdf ? pdfRangeCheck(editable ? pdf : pdfSelectionFrom(preview), preview.sayfalar.length)
+    : preview.dosyaTuru === 'xlsx' && xlsx ? xlsxRangeCheck(editable ? xlsx : xlsxSelectionFrom(preview), sheet) : { ok: true };
   const pdfSummary = preview?.dosyaTuru === 'pdf' && check.ok ? pdfRangeSummary(preview, check.sayfa) : null;
   const unreadableRange = Boolean(pdfSummary && !pdfSummary.okunabilir);
   const requested = editable && preview && preview.kapsanabilir && !unreadableRange ? inspectionScopeRequest(preview, check) : undefined;
   const consequence = preview ? inspectionConsequence(preview, requested) : null;
-  const selectedBounds = preview?.dosyaTuru === 'xlsx' && (editable || sheet?.kapsamda) && check.ok && check.bounds && xlsx?.kip === 'aralik' ? check.bounds : null;
+  const selectedBounds = preview?.dosyaTuru === 'xlsx' && (editable || sheet?.ad === preview.kapsam?.sayfa) && check.ok ? check.bounds : null;
 
   const changeSelection = (update) => {
     if (busy) return;
     if (pdf) setAnchor(null);
+    setViewSheet(null);
     setConfirming(false);
     setMessage('');
     update();
@@ -119,7 +123,7 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
     const controller = new AbortController();
     controllerRef.current = controller;
     setSaving(true);
-    const result = await inspectReportSource(sessionId, documentId, { kapsam: requested }, { signal: controller.signal });
+    const result = await inspectReportSource(sessionId, documentId, { kapsam: requested, kapsamSurumu: preview.kapsamSurumu ?? 0 }, { signal: controller.signal });
     if (controller.signal.aborted) return;
     controllerRef.current = null;
     setSaving(false);
@@ -133,11 +137,11 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
       onClose();
     } else {
       setMessage(problemText(result));
-      preserveSelection.current = result.code === 'SOURCE_BUSY';
+      preserveSelection.current = result.code === 'SOURCE_BUSY' ? preview.kapsamSurumu ?? 0 : null;
       if (missingSource(result)) {
         onFailure?.(result, true);
         setState({ status: 'error', preview: null, problem: problemText(result) });
-      } else if (preserveSelection.current || ['REQUEST_TIMEOUT', 'NETWORK', 'INVALID_RESPONSE', 'REQUEST_FAILED', 'REQUEST_CANCELLED'].includes(result.code)) {
+      } else if (preserveSelection.current !== null || ['SOURCE_SELECTION_CHANGED', 'REQUEST_TIMEOUT', 'NETWORK', 'INVALID_RESPONSE', 'REQUEST_FAILED', 'REQUEST_CANCELLED'].includes(result.code)) {
         onFailure?.(result);
         setAttempt((value) => value + 1);
       }
@@ -148,10 +152,9 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
     if (busy) return;
     setFocusPage(page);
     if (!editable || !preview.kapsanabilir) return;
-    if (!extend) { setAnchor(page); return; }
+    if (!extend) return;
     changeSelection(() => {
-      const start = anchor ?? (pdf.kip === 'aralik' && check.ok ? Number(pdf.ilk) : focusPage);
-      setAnchor(start);
+      const start = check.sayfa ? (page < check.sayfa[0] ? check.sayfa[1] : check.sayfa[0]) : focusPage;
       const [first, last] = pdfExtendRange(start, page);
       setPdf({ kip: 'aralik', ilk: String(first), son: String(last) });
     });
@@ -172,7 +175,7 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   };
 
   const focusedPage = preview?.dosyaTuru === 'pdf' ? preview.sayfalar[focusPage - 1] ?? preview.sayfalar[0] : null;
-  const inRange = (page) => (pdf?.kip === 'aralik' && check.ok && check.sayfa ? page >= check.sayfa[0] && page <= check.sayfa[1] : true);
+  const inRange = (page) => (check.ok && check.sayfa ? page >= check.sayfa[0] && page <= check.sayfa[1] : true);
 
   return <div className="ers-modal-backdrop">
     <div ref={containerRef} className="ers-modal ers-inspector" role="dialog" aria-modal="true" aria-labelledby={`${id}-baslik`} aria-describedby={`${id}-alt`} aria-busy={busy || undefined}>
@@ -188,8 +191,8 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
           <div><p>{state.problem}</p><button type="button" className="btn ghost" onClick={() => setAttempt((value) => value + 1)}>Yeniden dene</button></div>
         </div>}
         {preview && <>
-          {sessionBusy && <div role="status">Kaynak oturumu meşgul. <button type="button" className="btn ghost sm" disabled={busy}
-            onClick={() => setAttempt((value) => value + 1)}>Kaynak oturumunu yeniden denetle</button></div>}
+          {sessionBusy && <div role="status">Kaynak oturumu meşgul. <button type="button" className="btn ghost sm" aria-disabled={busy}
+            onClick={() => { if (!busy) { closeRef.current?.focus(); setAttempt((value) => value + 1); } }}>Kaynak oturumunu yeniden denetle</button></div>}
           <InspectorFacts facts={facts} placement={placement} remainingMinutes={remainingMinutes} />
           {preview.uyarilar.length > 0 && <ul className="ers-source-warnings ers-inspector-warnings" aria-label="Çıkarım uyarıları">
             {preview.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}
@@ -199,8 +202,8 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
           {preview.dosyaTuru === 'pdf' && pdf && <PdfPane id={id} preview={preview} pdf={pdf} setPdf={setPdf} check={check} summary={pdfSummary} unreadable={unreadableRange}
             editable={editable} saving={saving} focusedPage={focusedPage} inRange={inRange} onPick={pagePick} changeSelection={changeSelection} />}
 
-          {preview.dosyaTuru === 'xlsx' && xlsx && <SheetPane id={id} preview={preview} xlsx={xlsx} setXlsx={setXlsx} sheet={sheet} grid={grid} check={check}
-            selectedBounds={selectedBounds} anchor={anchor} setAnchor={setAnchor} editable={editable} saving={saving} onPick={cellPick} changeSelection={changeSelection} />}
+          {preview.dosyaTuru === 'xlsx' && xlsx && <SheetPane id={id} preview={preview} xlsx={editable ? xlsx : { ...xlsx, sayfa: visibleSheet }} setXlsx={setXlsx} setViewSheet={setViewSheet} sheet={sheet} grid={grid} check={check}
+            selectedBounds={selectedBounds} anchor={editable ? anchor : null} setAnchor={setAnchor} editable={editable} saving={saving} onPick={cellPick} changeSelection={changeSelection} />}
 
           {preview.dosyaTuru === 'docx' && <DocxPane id={id} preview={preview} />}
 
@@ -210,14 +213,14 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
           </section>}
         </>}
       </div>
-      <InspectorFooter confirming={confirming} confirmRef={confirmRef} applyRef={applyRef} saving={saving} busy={busy} canApply={Boolean(editable && preview?.kapsanabilir)}
+      <InspectorFooter consequence={consequence} confirming={confirming && Boolean(consequence)} confirmRef={confirmRef} applyRef={applyRef} saving={saving} busy={busy} canApply={Boolean(editable && preview?.kapsanabilir)}
         requested={requested} onBack={() => { returning.current = true; setConfirming(false); }} onApply={apply} onAsk={() => setConfirming(true)} onClose={onClose} />
     </div>
   </div>;
 }
 
 function ScopeLockedHint() {
-  return <p className="ers-hint">Kapsamı değiştirmek bu taslağı geçersiz kılar; değişiklik Yapılandır aşamasındaki Ek kaynaklar kartından yapılır.</p>;
+  return <p className="ers-hint">Kayıtlı kapsam gösteriliyor. Salt okunur incelemede kapsam değiştirilemez.</p>;
 }
 
 /** Belgenin türü, çıkarım durumu, kullanılan kapsamı, rapordaki yeri ve kalan saklama süresi. */
@@ -283,12 +286,12 @@ function PdfPane({ id, preview, pdf, setPdf, check, summary, unreadable, editabl
 }
 
 /** Excel çalışma sayfası seçimi, hücre aralığı kapsamı ve dolu hücrelerin tablo önizlemesi. */
-function SheetPane({ id, preview, xlsx, setXlsx, sheet, grid, check, selectedBounds, anchor, setAnchor, editable, saving, onPick, changeSelection }) {
+function SheetPane({ id, preview, xlsx, setXlsx, setViewSheet, sheet, grid, check, selectedBounds, anchor, setAnchor, editable, saving, onPick, changeSelection }) {
   return <section className="ers-inspector-pane" aria-labelledby={`${id}-xlsx`}>
     <h4 id={`${id}-xlsx`}>Çalışma sayfası ve hücre aralığı</h4>
     <div className="ers-chips" role="group" aria-label="Çalışma sayfaları">
       {preview.calismaSayfalari.map((item) => <button key={item.ad} type="button" className={`ers-chip${item.ad === xlsx.sayfa ? ' is-active' : ''}`} aria-pressed={item.ad === xlsx.sayfa}
-        disabled={saving} onClick={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, sayfa: item.ad, aralik: !editable || current.sayfa === item.ad ? current.aralik : (item.aralik ?? '') })); })}>
+        disabled={saving} onClick={() => !editable ? setViewSheet(item.ad) : changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, sayfa: item.ad, aralik: current.sayfa === item.ad ? current.aralik : (item.aralik ?? '') })); })}>
         {item.ad}<span className="ers-chip-meta">{item.aralik ?? 'boş'}{preview.kapsam && !item.kapsamda ? ' · kapsam dışında' : ''}</span>
       </button>)}
     </div>
@@ -349,13 +352,15 @@ function DocxPane({ id, preview }) {
 }
 
 /** Kapat, kapsamı uygula ve açık onay adımı. */
-function InspectorFooter({ confirming, confirmRef, applyRef, saving, busy, canApply, requested, onBack, onApply, onAsk, onClose }) {
+function InspectorFooter({ consequence, confirming, confirmRef, applyRef, saving, busy, canApply, requested, onBack, onApply, onAsk, onClose }) {
+  const warning = useId();
   return <footer className="ers-modal-foot">
-    <span className="ers-modal-note">İnceleme model çağırmaz ve taslağı değiştirmez.</span>
+    {confirming ? <strong id={warning} className="ers-inspector-warning">{consequence.maddeler.slice(0, 2).join(' ')}</strong>
+      : <span className="ers-modal-note">İnceleme model çağırmaz ve taslağı değiştirmez.</span>}
     {confirming ? <>
-      <span ref={confirmRef} tabIndex={-1} className="ers-inspector-confirm">Kapsam değiştirilsin mi?</span>
+      <span ref={confirmRef} aria-describedby={warning} tabIndex={-1} className="ers-inspector-confirm">Kapsam değiştirilsin mi?</span>
       <button type="button" className="btn ghost" disabled={saving} onClick={onBack}>Geri dön</button>
-      <button type="button" className="btn primary" disabled={busy} onClick={onApply}>{saving ? 'Uygulanıyor…' : 'Evet, kapsamı değiştir'}</button>
+      <button type="button" className="btn primary" aria-describedby={warning} disabled={busy} onClick={onApply}>{saving ? 'Uygulanıyor…' : 'Evet, kapsamı değiştir'}</button>
     </> : <>
       <button type="button" className="btn ghost" onClick={onClose} disabled={saving}>Kapat</button>
       {canApply && <button ref={applyRef} type="button" className="btn primary" aria-disabled={requested === undefined || busy || undefined}
