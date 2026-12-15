@@ -42,7 +42,8 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realp
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
-import { reportTransformTarget } from '../src/domain/ai/report/reportRefinementActions.js';
+import { richTextWordCount } from '../src/domain/ai/report/reportRichText.js';
+import { reportTransformFreeChars, reportTransformTarget } from '../src/domain/ai/report/reportRefinementActions.js';
 import { REPORT_DETAIL_LEVELS } from '../src/domain/ai/report/reportRequest.js';
 import { canonicalJson } from '../src/domain/ai/report/reportProvenance.js';
 
@@ -732,8 +733,8 @@ async function baseline(options) {
 
 const TRANSFORM_STEPS = Object.freeze(['uretim', 'maddele', 'sentez']);
 const stepLedger = (dir, step) => path.join(dir, `donusum-${step}-defteri.jsonl`);
-const wordCount = (text) => (text.match(/\p{L}[\p{L}\p{N}'’-]*/gu) ?? []).length;
-const numbersIn = (text) => [...new Set(text.match(/\d+(?:[.,]\d+)*/gu) ?? [])];
+const wordCount = (blocks) => richTextWordCount({ bloklar: blocks.map((block) => block.parcalar ? block : { parcalar: [{ metin: block.metin }] }) });
+const numbersIn = (text) => [...new Set(text.replaceAll('−', '-').match(/(?:(?<![\p{L}\p{N}])-)?\d+(?:[.,]\d+)*/gu) ?? [])];
 const blockPlain = (block) => block.metin ?? (block.parcalar ?? []).map(({ metin }) => metin).join('');
 
 /**
@@ -760,7 +761,8 @@ function transformRequestsUsed(dir, steps) {
 function paragraphTarget(document) {
   const paragraphs = document.bolumler.flatMap((section) => section.bloklar.map((block, index) => ({ section, block, index })))
     .filter(({ block }) => block.tur === 'paragraf' && blockPlain(block).trim());
-  const fits = ({ section, index }, count) => !reportTransformTarget(section.bloklar, { ilk: index, son: index + count - 1 }).problem('maddele');
+  const freeChars = reportTransformFreeChars(document);
+  const fits = ({ section, index }, count) => !reportTransformTarget(section.bloklar, { ilk: index, son: index + count - 1 }, section.bilesenler, freeChars).problem('maddele');
   const pair = paragraphs.find((item, position) => paragraphs[position + 1]?.section === item.section
     && paragraphs[position + 1].index === item.index + 1 && fits(item, 2));
   const single = pair ? null : paragraphs.find((item) => blockPlain(item.block).split(/(?<=[.!?])\s+/u).filter(Boolean).length > 1 && fits(item, 1))
@@ -783,7 +785,7 @@ function proposalMeasure(proposal, beforeBlocks, messages) {
   return {
     blok_turleri: types,
     blok_sayisi: { once: beforeBlocks.length, sonra: after.length },
-    sozcuk: { once: wordCount(beforeBlocks.map(blockPlain).join(' ')), sonra: wordCount(after.map(blockPlain).join(' ')) },
+    sozcuk: { once: wordCount(beforeBlocks), sonra: wordCount(after) },
     sayi: numbers.length,
     istemde_olmayan_sayi: numbers.filter((value) => !promptNumbers.has(value)).length
   };
@@ -879,7 +881,7 @@ async function transformRun(options) {
     step = 'uretim';
     try {
       view = await svc.generateStudioDraft({ deps, body });
-      Object.assign(steps.uretim, { sonuc: 'gecerli_taslak', bolum_sayisi: view.belge.bolumler.length, sozcuk: wordCount(view.belge.bolumler.flatMap((section) => section.bloklar).map(blockPlain).join(' ')), isaretli_iddia: flagCount(view.kimlik) });
+      Object.assign(steps.uretim, { sonuc: 'gecerli_taslak', bolum_sayisi: view.belge.bolumler.length, sozcuk: view.belge.bolumler.reduce((sum, section) => sum + richTextWordCount(section), 0), isaretli_iddia: flagCount(view.kimlik) });
       draftSource = 'canli';
     } catch (error) {
       if (!reserved) throw error;

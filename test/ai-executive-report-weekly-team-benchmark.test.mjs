@@ -614,7 +614,12 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
       }
       appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ apiCalls: 1, usage, models: ['claude-haiku-5-5'], thinking: 'on' }) + '\\n');
       let text = transform ? transformResponseFor(messages) : writerResponseFor(messages);
-      // İstemde yalnızca 2026 geçerken öneriye eklenen 202 yeni sayıdır; alt dize eşleşmesi onu örtmemelidir.
+      if (durum === 'donusum-isaret' && transform) {
+        const response = JSON.parse(text);
+        response.bloklar = [{ tur: 'madde', metin: '2026 görevde 7 gecikme' }, { tur: 'madde', metin: '−2026 -2026 2026-2026' }];
+        text = JSON.stringify(response);
+      }
+      // İstemde yalnızca 2026 geçerken öneriye eklenen 202 yeni sayıdır. Alt dize eşleşmesi onu örtmemelidir.
       if (durum === 'donusum-alt-sayi' && transform) {
         const response = JSON.parse(text);
         response.bloklar.push({ tur: 'madde', metin: 'Yeni değer 202.' });
@@ -928,6 +933,17 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     const maddele = read(recordDir, 'donusum-olcumu.json').adimlar.maddele;
     assert.equal(maddele.sonuc, 'gecerli_oneri');
     assert.equal(maddele.olcum.istemde_olmayan_sayi, 1, '202, istemdeki 2026 içinde geçse de yeni sayıdır');
+  });
+
+  await t.test('kıyasta iki eksi yazımı aynı yeni değer sayılır, aralık ve sayısal sözcükler korunur', () => {
+    const recordDir = path.join(dir, 'donusum-isaret');
+    const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'donusum', '--kayit', recordDir],
+      { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'donusum-isaret' }, timeout: 60_000 });
+    assert.equal(run.status, 0, run.stderr);
+    const { olcum } = read(recordDir, 'donusum-olcumu.json').adimlar.maddele;
+    assert.equal(olcum.istemde_olmayan_sayi, 1);
+    assert.equal(olcum.sayi, 3);
+    assert.equal(olcum.sozcuk.sonra, 7);
   });
 
   await t.test('süre aşımındaki ölçülmemiş çağrı sıfır sayılmaz ve sonraki dönüşümleri durdurur', () => {
