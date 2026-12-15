@@ -1431,9 +1431,9 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-inspector-sections li { display: grid; gap: 6px; justify-items: start; }
 .ers-inspector-sections .ers-inspector-text { justify-self: stretch; max-height: none; }
 .ers-inspector-grid-wrap { max-height: 340px; overflow: auto; border: 1px solid var(--ers-line); border-radius: var(--ers-radius-sm); background: var(--ers-paper, var(--bg-elev)); }
-.ers-inspector-grid-wrap:focus-visible { outline: 2px solid var(--ers-accent-ink); outline-offset: 2px; }
+.ers-inspector-text:focus-visible, .ers-inspector-sections:focus-visible, .ers-inspector-grid-wrap:focus-visible { outline: 2px solid var(--ers-accent-ink); outline-offset: 2px; }
 .ers-inspector-grid { border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.ers-inspector-grid th, .ers-inspector-grid td { max-width: 220px; min-width: 56px; padding: 4px 8px; border-right: 1px solid var(--ers-line); border-bottom: 1px solid var(--ers-line); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ers-inspector-grid th, .ers-inspector-grid td { max-width: 220px; min-width: 56px; padding: 4px 8px; border-right: 1px solid var(--ers-line); border-bottom: 1px solid var(--ers-line); text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ers-inspector-grid thead th { position: sticky; top: 0; z-index: calc(var(--z-sticky) + 1); background: var(--ers-surface-2); color: var(--ers-muted); font-weight: 700; text-align: center; }
 .ers-inspector-grid tbody th { position: sticky; left: 0; z-index: var(--z-sticky); min-width: 40px; background: var(--ers-surface-2); color: var(--ers-muted); font-weight: 650; text-align: end; }
 .ers-inspector-grid thead th:first-child { left: 0; z-index: calc(var(--z-sticky) + 2); }

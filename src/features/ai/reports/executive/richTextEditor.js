@@ -9,7 +9,7 @@ import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { insertLayoutEntry, layoutAfterNarrativeReplace } from '../../../../domain/ai/report/reportCompositionEditing.js';
 import { claimFlagLayout, claimFlagsByBlock, claimTextIndex, findTextRanges, foldText } from './studioTextSearch.js';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
-import { compactRichTextBlocks, richTextLayoutPositionValid, parseRichTextLayoutId, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { hasRichTextBody, compactRichTextBlocks, richTextLayoutPositionValid, parseRichTextLayoutId, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 
 export { claimPhraseRange, claimFlagsByBlock, findTextMatches } from './studioTextSearch.js';
 
@@ -850,11 +850,16 @@ function rememberSlots(tr, state, explicit = null, appended = false) {
   const after = new Map();
   const replace = tr.getMeta(COMPONENT_SLOTS_TO_END);
   const formatting = tr.getMeta('ersListeBicimi');
-  const target = replace ? layoutAfterNarrativeReplace(visibleSlots(state.doc, anchors), count) : tr.getMeta('ersBlokYerlesimi');
+  const target = replace ? layoutAfterNarrativeReplace(visibleSlots(state.doc, anchors), blocksFromDoc(tr.doc)) : tr.getMeta('ersBlokYerlesimi');
   for (const { key, pos, kimlik } of anchors) {
     // Liste biçimi canlı blok sayısını korur. Liste içinde kalan sınır başlık için sola, diğerleri için sağa gider.
     let next = topLevelBoundary(tr.doc, tr.mapping.map(pos, -1), false, isHeading(kimlik));
-    if (target) next = editorPositionForCount(tr.doc, target.find((item) => item.kimlik === kimlik).konum);
+    if (target) {
+      const expected = target.find((item) => item.kimlik === kimlik).konum;
+      if (replace || !boundaries.some((item) => item.pos === next && item.valid && item.count === expected)) {
+        next = editorPositionForCount(tr.doc, expected);
+      }
+    }
     if (formatting) {
       const { live } = editorBoundaries(state.doc).find((item) => item.pos === pos);
       const right = boundaries.findIndex((item) => item.live >= live);
@@ -1237,8 +1242,10 @@ export function blockRangeInEditor(view) {
   if (start.count === finish.count) return null;
   // Boş paragrafların ayrık gösterdiği tek kanonik listeyi sessizce genişletme.
   if (!start.valid || !finish.valid) return { eksikListe: true };
+  const bloklar = blocksFromDoc(doc).slice(start.count, finish.count);
+  if (!hasRichTextBody({ bloklar })) return null;
   return {
     ilk: start.count, son: finish.count - 1, from: start.pos, to: finish.pos,
-    bloklar: blocksFromDoc(doc).slice(start.count, finish.count), sourceDoc: doc
+    bloklar, sourceDoc: doc
   };
 }

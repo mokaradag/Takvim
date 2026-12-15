@@ -31,7 +31,7 @@ import {
 } from '../../../domain/ai/report/reportRequest.js';
 import { reportTransformCapacity } from '../../../domain/ai/report/reportRefinementActions.js';
 import { richTextBlockText, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
-import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceScopeKey, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import { REPORT_CANONICAL_NARRATIVE_SECTIONS, reportHeadingKey } from '../../../domain/ai/report/reportStructure.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
@@ -587,7 +587,7 @@ function sourceSummaryView(binding) {
       kimlik: source.kimlik, ad: source.ad, dosyaTuru: source.dosya_turu, karakter: source.karakter, ozet: { ...source.ozet },
       uyarilar: source.uyarilar.map((warning) => ({ ...warning, metin: reportSourceWarningText(warning, { kapsamli: Boolean(source.kapsam) }) })),
       // 4I-E4B: üretimde kullanılan seçili sayfa ya da hücre aralığı (yalnızca kapsam seçildiyse).
-      ...(source.kapsam ? { kapsam: reportSourceLocationLabel(source.kapsam) } : {})
+      ...(source.kapsam ? { kapsam: reportSourceLocationLabel(source.kapsam), kapsamAnahtari: reportSourceScopeKey(source.kapsam) } : {})
     })),
     parcaSayisi: paket.parcalar.length
   };
@@ -1658,7 +1658,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
         style: assets.style, plan: entry.plan, planSection, originalSection, evidencePackage: entry.evidencePackage,
         scope: body.kapsam, actionId: body.eylem, request, sectionText, selectionText: selection, selectionStart,
         ...(transform ? { transform: {
-          sectionBlocks: section.bloklar.map((block) => ({ tur: block.tur, metin: richTextBlockText(block) })), range,
+          sectionBlocks: section.bloklar.map((block) => ({ tur: block.tur, metin: richTextBlockText(block) })), range, layout: section.bilesenler,
           sourcePackage: entry.kaynak?.paket ?? null, sourceIds: sectionSourceIds(entry, planSection), maxBlocks
         } } : {})
       });
@@ -1718,7 +1718,8 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     throwIfAbnormalFinishReason(result.finishReason);
     let proposal;
     try {
-      proposal = parseRefinementResponse(result.text, { scope: body.kapsam, selectionText: selection ?? '', actionId: body.eylem, maxBlocks });
+      proposal = parseRefinementResponse(result.text, { scope: body.kapsam, selectionText: selection ?? '', actionId: body.eylem, maxBlocks,
+        targetBlocks: range ? section.bloklar.slice(range.ilk, range.son + 1) : section.bloklar });
       validateStudioRefinement(entry, section, proposal, selection ? {
         blockIndex: selectionBlockIndex, from: selectionOffset, to: selectionOffset + selection.length
       } : null, reportMovableSections(entry.plan), range);

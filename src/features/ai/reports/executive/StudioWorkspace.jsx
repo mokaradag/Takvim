@@ -89,7 +89,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   scroller.scrollBy({ top: offset / scale, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
-export default function StudioWorkspace({ visible = true, dismissForm, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, onConfigure = null, announce, onEditorChromeChange, onKeepIssue = null }) {
+export default function StudioWorkspace({ visible = true, dismissForm, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onInspectedSession, onSourceFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, onConfigure = null, announce, onEditorChromeChange, onKeepIssue = null }) {
   const views = useRef(new Map());
   const [viewRevision, setViewRevision] = useState(0);
   const updateSearchViews = useCallback(() => setViewRevision((revision) => revision + 1), []);
@@ -174,7 +174,8 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     };
   }, []);
   const closePanel = useCallback(() => setPanelOpen(false), []);
-  const modalPanel = visible && narrow && panelOpen && !focusMode && !refine && !inspectingSource;
+  const panelTrap = visible && narrow && panelOpen && !focusMode && !refine;
+  const modalPanel = panelTrap && !inspectingSource;
   useLayoutEffect(() => {
     if (!modalPanel) {
       const focus = focusAfterPanel.current;
@@ -195,7 +196,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     return () => { for (const sibling of background) sibling.removeAttribute('inert'); };
   }, [modalPanel, narrow]);
   useModalFocusTrap({ containerRef: panelRef, initialFocusRef: selectedTabRef, restoreFocusRef: panelTriggerRef, restoreFocusEnabledRef: restorePanelFocus,
-    enabled: modalPanel, onClose: closePanel, priority: 310, blocksCommandPalette: true });
+    enabled: panelTrap, onClose: closePanel, priority: 310, blocksCommandPalette: true });
   const findInputRef = useRef(null);
   const findOriginRef = useRef(null);
   const restoredFindFocus = useRef(null);
@@ -663,7 +664,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     let initialAction = action ?? 'netlestir';
     if (scope === 'blok') {
       const section = docRef.current.bolumler.find((item) => item.kimlik === sectionId);
-      const target = reportTransformTarget(section.bloklar, blocks);
+      const target = reportTransformTarget(section.bloklar, blocks, section.bilesenler);
       const problem = target.problem('duzyaziya');
       if (problem) { setEditorNotice(problem); return; }
       initialAction = target.problem('maddele') ? 'duzyaziya' : 'maddele';
@@ -760,7 +761,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     const blocks = blocksFromDoc(transaction.doc);
     const layout = {};
     if (section.bilesenler && refine.scope === 'bolum') {
-      layout.bilesenler = layoutAfterNarrativeReplace(section.bilesenler, blocks.length);
+      layout.bilesenler = layoutAfterNarrativeReplace(section.bilesenler, blocks);
     } else if (section.bilesenler && refine.scope === 'blok') {
       const { ilk, son } = refine.blocks;
       const raw = [...section.bloklar.slice(0, ilk), ...proposedBlocks, ...section.bloklar.slice(son + 1)];
@@ -1106,10 +1107,14 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       {panelTab === 'bolum' && <div role="tabpanel" id="ers-ppanel-bolum" aria-labelledby="ers-ptab-bolum" className="ers-panel-body">
         <StudioSectionPanel draft={draft} doc={doc} sectionId={active} number={sectionNumbers.get(active) ?? ''} edited={isEdited(active)} readOnly={readOnly}
           reviewed={Boolean(isReviewed({ kimlik: active }))} componentsAvailable={editing.enabled}
+          components={[...editing.previews.values()].filter((item) => item.section === active).map((item) => item.component)}
           onResynthesize={() => openRefine(active, { action: 'yeniden_sentezle' })}
-          onComponents={() => setPanelTab('bilesen')}
+          onComponents={() => {
+            setPanelTab('bilesen');
+            panelRef.current?.querySelector('#ers-ptab-bilesen')?.focus();
+          }}
           onConfigure={(event) => onConfigure?.(event)}
-          onInspectSource={(item) => setInspectingSource({ kimlik: item.kimlik, ad: item.ad })} />
+          onInspectSource={(item) => setInspectingSource({ oturum: draft.kaynaklar.oturum, kimlik: item.kimlik, ad: item.ad })} />
       </div>}
       {panelTab === 'kanit' && <div role="tabpanel" id="ers-ppanel-kanit" aria-labelledby="ers-ptab-kanit" className="ers-panel-body">
         <EvidencePanel title={activeTitle} meta={sectionMeta.get(active)} evidenceById={evidenceById}
@@ -1134,8 +1139,9 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} onEvidence={showIssueEvidence} controlRef={issueCardRef} idPrefix="ers-issue-card-duzenle" />}
     {visible && refine && !readOnly && <RefineDialog refine={refine} setRefine={setRefine} draft={draft} doc={doc} stale={refineStale}
       onRequest={requestRefine} onAccept={acceptRefine} onClose={closeRefine} />}
-    {visible && inspectingSource && draft.kaynaklar?.oturum && <StudioSourceInspector sessionId={draft.kaynaklar.oturum} documentId={inspectingSource.kimlik}
-      documentName={inspectingSource.ad} editable={false} onFailure={(result) => onFailure(result, 'source')} onClose={() => setInspectingSource(null)} />}
+    {visible && inspectingSource && inspectingSource.oturum === draft.kaynaklar?.oturum && <StudioSourceInspector sessionId={draft.kaynaklar.oturum} documentId={inspectingSource.kimlik}
+      documentName={inspectingSource.ad} editable={false} onSession={onInspectedSession}
+      onFailure={(result, missing) => missing ? onInspectedSession?.(null) : onSourceFailure?.(result)} onClose={() => setInspectingSource(null)} />}
   </div>;
 }
 
@@ -1437,8 +1443,8 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
   const meta = draft.bolumler.find((item) => item.kimlik === refine.sectionId);
   const sectionText = richTextSectionText(section);
   const sectionFits = reportRefinementSectionFits(sectionText);
-  const whole = useMemo(() => reportTransformTarget(section.bloklar), [section.bloklar]);
-  const range = useMemo(() => refine.blocks && reportTransformTarget(section.bloklar, refine.blocks), [section.bloklar, refine.blocks]);
+  const whole = useMemo(() => reportTransformTarget(section.bloklar, null, section.bilesenler), [section.bloklar, section.bilesenler]);
+  const range = useMemo(() => refine.blocks && reportTransformTarget(section.bloklar, refine.blocks, section.bilesenler), [section.bloklar, refine.blocks, section.bilesenler]);
   const targetBlocks = refine.scope === 'blok' ? refine.blocks.bloklar : section.bloklar;
   const transform = isReportTransformAction(refine.action);
   const proposalBlocks = refine.proposal?.oneri.bloklar ?? null;
@@ -1470,7 +1476,7 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
     // Seçeneklere dönüşte odak, kaldırılan düğmeyle kaybolmasın diye öneri isteme düğmesine geçer.
     if (!refine.proposal && returning.current) {
       returning.current = false;
-      requestRef.current?.focus({ preventScroll: true });
+      (requestRef.current?.disabled ? cancelRef : requestRef).current?.focus({ preventScroll: true });
     }
   }, [refine.proposal]);
   // Öneri bırakılır, kapsam ve eylem korunur; model çağrılmaz. Yeni öneri ancak yöneticinin yeniden istemesiyle gelir.

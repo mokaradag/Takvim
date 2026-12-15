@@ -209,7 +209,7 @@ export function reportSourceLocationLabel(location) {
 export const REPORT_SOURCE_SCOPE_FILE_TYPES = Object.freeze(['pdf', 'xlsx']);
 const MAX_SHEET_COLUMN = 16384;
 const MAX_SHEET_ROW = 9999999;
-const CELL_REF = /^([A-Z]{1,3})([1-9]\d{0,6})$/u;
+const CELL_REF = /^([A-Za-zİı]{1,3})([1-9]\d{0,6})$/u;
 
 /** Excel sütun harflerinin 1 tabanlı sırası (`A` → 1, `AA` → 27); geçersizse `null`. */
 export function reportSourceColumnIndex(letters) {
@@ -234,7 +234,7 @@ export function reportSourceColumnLetters(index) {
 function cellOf(ref) {
   const match = CELL_REF.exec(ref);
   if (!match) return null;
-  const column = reportSourceColumnIndex(match[1]);
+  const column = reportSourceColumnIndex(match[1].replaceAll('İ', 'I').toUpperCase());
   const row = Number(match[2]);
   return column && row <= MAX_SHEET_ROW ? { column, row } : null;
 }
@@ -247,7 +247,7 @@ function cellOf(ref) {
  */
 export function parseReportSourceCellRange(text) {
   if (typeof text !== 'string') return null;
-  const parts = text.trim().replaceAll('İ', 'I').toUpperCase().split(':');
+  const parts = text.trim().split(':');
   if (parts.length > 2) return null;
   const cells = parts.map(cellOf);
   const first = cells[0];

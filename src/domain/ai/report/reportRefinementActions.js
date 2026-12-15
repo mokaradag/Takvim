@@ -4,7 +4,7 @@
  * Eylem rehberleri sunucunundur; istemci yalnızca eylem kimliğini gönderir. Serbest istek güvenilmez kullanıcı metnidir.
  */
 
-import { RICH_TEXT_LIMITS, richTextBlockText } from './reportRichText.js';
+import { hasRenderableReportText, parseRichTextLayoutId, RICH_TEXT_LIMITS, richTextBlockText } from './reportRichText.js';
 import { ASSISTANT_TIMING } from '../assistantContract.js';
 import { REPORT_EVIDENCE_TIMEOUT_MS, REPORT_WRITER_MAX_MESSAGE_BYTES } from './reportRequest.js';
 
@@ -85,7 +85,7 @@ export function reportTransformCapacity(blocks, range) {
 }
 
 /** İstemci, kıyas ve sunucu aynı blok iletisini, kaçışları ve komşu metni ölçer. */
-export function reportTransformTarget(blocks, range = null) {
+export function reportTransformTarget(blocks, range = null, layout = []) {
   const sectionBlocks = blocks.map((block) => ({ tur: block.tur, metin: block.metin ?? richTextBlockText(block) }));
   const target = range ? sectionBlocks.slice(range.ilk, range.son + 1) : sectionBlocks;
   const textMessage = !range
@@ -94,7 +94,7 @@ export function reportTransformTarget(blocks, range = null) {
   const fits = new TextEncoder().encode(textMessage).length <= REPORT_WRITER_MAX_MESSAGE_BYTES;
   const maxBlocks = reportTransformCapacity(blocks, range);
   const problem = (actionId) => {
-    if (!target.length) return 'Dönüştürülecek metin yok.';
+    if (!target.some(({ metin }) => hasRenderableReportText(metin))) return 'Dönüştürülecek metin yok.';
     if (target.some((block) => block.tur === 'alt_baslik')) return actionId === 'yeniden_sentezle'
       ? 'Alt başlıklı bölüm bütün olarak yeniden sentezlenemez.'
       : 'Alt başlık içeren bölümün tamamı dönüştürülemez. Paragrafları veya listeyi seçin.';
@@ -102,6 +102,19 @@ export function reportTransformTarget(blocks, range = null) {
       ? 'Bölüm yeniden sentezleme için 32 KiB ileti sınırını aşıyor. Önce bölümü kısaltın.'
       : 'Seçilen metin dönüşüm boyutu sınırını aşıyor. Daha az blok seçin.';
     if (actionId === 'maddele' && maxBlocks < 2) return 'Bölüm blok sınırında olduğu için tek blok listeye dönüştürülemez. En az iki blok seçin.';
+    if (actionId === 'maddele') {
+      // Çıktı tek liste ve isteğe bağlı giriş paragrafıdır. Başlıklar listeyi bölemez.
+      let required = 0;
+      const capacity = maxBlocks === 2 ? 1 : 2;
+      for (let i = layout.length - 1; i >= 0; i -= 1) {
+        const entry = layout[i];
+        if (range && (entry.konum < range.ilk || entry.konum > range.son)) continue;
+        if (parseRichTextLayoutId(entry.kimlik)?.tur !== 'alt_baslik') {
+          if (!range) break;
+          required = 0;
+        } else if (++required > capacity) return 'Liste dönüşümü için başlıklar arasında yeterli anlatı sınırı yok.';
+      }
+    }
     if (actionId === 'ayrintilandir') {
       if (target.some((block) => block.tur === 'numara')) return 'Numaralı liste biçimi detaylandırmada korunamaz. Liste dışındaki metni seçin.';
       if (target.length > maxBlocks) return `Biçimi koruyarak detaylandırmak için en çok ${maxBlocks} blok seçin.`;

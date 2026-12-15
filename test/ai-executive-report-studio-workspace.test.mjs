@@ -1371,8 +1371,8 @@ test('kaynak seçimi: yeniden açılan taslakta ek bilgi veya belge değişikli�
   assert.equal(studioSourcesDiffer({ ...selected, ekBilgi: '  Aynı karar  ' }, bound, 'Aynı karar'), false);
   assert.equal(studioSourcesDiffer({ ...selected, belgeKimlikleri: ['Y2'] }, bound, null), true);
   assert.deepEqual(studioSourceRequest(selected), { oturum: selected.oturum, belgeKimlikleri: ['Y1'] });
-  const scoped = { ...selected, belgeOzetleri: [{ kimlik: 'Y1', kapsam: 'Sayfa 3' }] };
-  assert.deepEqual(studioSourceRequest(scoped).kapsamlar, ['Sayfa 3']);
+  const scoped = { ...selected, belgeOzetleri: [{ kimlik: 'Y1', kapsamAnahtari: 'sayfa:3-3' }] };
+  assert.deepEqual(studioSourceRequest(scoped).kapsamlar, ['sayfa:3-3']);
   assert.deepEqual(studioSourceRequest({ ...selected, belgeOzetleri: [{ kimlik: 'Y1' }] }).kapsamlar, [null]);
   assert.equal(studioSourcesDiffer(scoped, bound, null), true);
 });
@@ -2466,5 +2466,68 @@ test('alt başlıklı bölüme geçince etkin eylem seçilir, canlı blok sını
   } finally {
     view.unmount();
     window.matchMedia = original;
+  }
+});
+
+test('son öneriden seçeneklere dönünce odak etkin vazgeç düğmesine gider', async (t) => {
+  const matchMedia = window.matchMedia;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }] };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const draft = { kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 1 }, sunum: { kartlar: [], kaynakNotu: '' },
+    iddialar: [], kanitlar: [], belge: doc, bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }] };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ oneri: {
+    bolumAnahtari: richTextSectionKey(section), oneri: { paragraflar: ['Yeni özet'] }, model: { kalanDuzeltme: 0 }
+  } }));
+  let view;
+  try {
+    view = mountDom(StudioWorkspace, { draft, doc, flushSave: async () => draft,
+      onRefinementQuota: (_, remaining) => { draft.model.kalanDuzeltme = remaining; }, announce() {}, onDocChange: () => assert.fail() });
+    click(button('Bilgin ile düzenle', view.host));
+    await act(async () => click(button('Öneri iste', view.host)));
+    click(button('Seçeneklere dön', view.host));
+    assert.equal(button('Öneri iste', view.host).disabled, true);
+    assert.equal(document.activeElement, button('Vazgeç', view.host));
+  } finally {
+    view?.unmount();
+    window.matchMedia = matchMedia;
+  }
+});
+
+test('dar panelde inceleme kapanınca odak aynı adlı doğru belgeye, bileşen geçişinde hedef sekmeye döner', async (t) => {
+  const matchMedia = window.matchMedia;
+  window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }],
+    bilesenler: [{ kimlik: 'riskler:vurgu_kutusu.1', konum: 1, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'Karar' } }] };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const session = sourceSession(['Y1', 'Y2']);
+  const draft = { kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 1 }, sunum: { kartlar: [], kaynakNotu: '' },
+    iddialar: [], kanitlar: [], belge: { ...doc, bolumler: [{ ...section, bilesenler: [] }] }, kaynaklar: session,
+    duzen: { izinler: [{ bolum: 'riskler', izinli: [{ tur: 'vurgu_kutusu', en_cok: 2 }] }] }, kompozisyon: { bolumler: [] },
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }] };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return Response.json({ belge: { ...session.belgeler[1], ozet: { sayfa: 1 }, kapsam: null, kapsanabilir: true,
+      sayfalar: [{ sayfa: 1, durum: 'okundu', metin: 'İkinci belge' }] }, kaynakOturumu: session, degisti: false, gecersizTaslak: 0 });
+  });
+  let view;
+  try {
+    view = mountDom(StudioWorkspace, { draft, doc, flushSave: async () => draft, announce() {}, onDocChange() {} });
+    click(view.host.querySelector('.ers-panel-trigger'));
+    click(view.host.querySelector('#ers-ptab-bolum'));
+    assert.match(view.host.querySelector('.ers-sp-facts').textContent, /Vurgu kutusu/u, 'kaydedilmemiş bileşen görünür');
+    const opener = button('durum.pdf kaynağını incele, belge 2', view.host);
+    click(opener);
+    await act(async () => {});
+    assert.ok(requests.length && requests.every((item) => item.belge === 'Y2' && !('kapsam' in item)));
+    key('Escape');
+    await act(async () => { await new Promise(requestAnimationFrame); });
+    assert.equal(document.activeElement, opener);
+    click(button('Bileşenleri düzenle', view.host));
+    assert.equal(document.activeElement, view.host.querySelector('#ers-ptab-bilesen'));
+  } finally {
+    view?.unmount();
+    window.matchMedia = matchMedia;
   }
 });

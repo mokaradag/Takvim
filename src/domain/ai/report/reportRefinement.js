@@ -269,7 +269,7 @@ const TRANSFORM_INPUT_TYPES = Object.freeze([...REPORT_REFINEMENT_BLOCK_OUTPUT_T
  *   blok kapsamında `{ ilk, son }`, `sourcePackage` taslağın dondurulmuş ek kaynak paketi, `sourceIds` bölüme izin
  *   verilen kaynaklar, `maxBlocks` bölümde kalan blok yeri.
  */
-function buildTransformMessages({ style, plan, planSection, originalSection, evidencePackage, scope, actionId, request = null, sectionBlocks, range = null, sourcePackage = null, sourceIds = [], maxBlocks = MAX_TRANSFORM_BLOCKS }) {
+function buildTransformMessages({ style, plan, planSection, originalSection, evidencePackage, scope, actionId, request = null, sectionBlocks, range = null, layout, sourcePackage = null, sourceIds = [], maxBlocks = MAX_TRANSFORM_BLOCKS }) {
   if (!reportRefinementScopeAllowed(actionId, scope) || !Array.isArray(sectionBlocks) || !sectionBlocks.length) throw new ReportRefinementError('REFINEMENT_INVALID', 'kapsam');
   if (sectionBlocks.some((block) => !isPlainObject(block) || typeof block.metin !== 'string')) throw new ReportRefinementError('REFINEMENT_INVALID', 'bloklar');
   if (scope === 'blok' && (!isPlainObject(range) || !Number.isSafeInteger(range.ilk) || !Number.isSafeInteger(range.son)
@@ -281,7 +281,7 @@ function buildTransformMessages({ style, plan, planSection, originalSection, evi
   const target = scope === 'blok' ? sectionBlocks.slice(range.ilk, range.son + 1) : sectionBlocks;
   // Yeniden yazılan bloklar paragraf ya da (madde işaretli veya numaralı) liste öğesidir; alt başlık yalnızca bağlamda görünür.
   if (target.some((block) => !TRANSFORM_INPUT_TYPES.includes(block.tur))) throw new ReportRefinementError('REFINEMENT_INVALID', 'alt_baslik');
-  const { textMessage, problem } = reportTransformTarget(sectionBlocks, range);
+  const { textMessage, problem } = reportTransformTarget(sectionBlocks, range, layout);
   const issue = problem(actionId);
   if (issue) throw new ReportRefinementError('REFINEMENT_TARGET_INVALID', issue);
   const limit = Math.max(1, Math.min(MAX_TRANSFORM_BLOCKS, maxBlocks));
@@ -342,8 +342,8 @@ function buildTransformMessages({ style, plan, planSection, originalSection, evi
   return messages;
 }
 
-// Yalnızca liste öğesinde çift işareti önle. Paragraf başındaki yıldız dipnot olabilir.
-const LEADING_BULLET = /^\s*[-*•▪◦‣–—]\s+/u;
+// Liste öğesinde çift işareti, düzyazıda yalnızca açık madde imlerini reddet. Yıldız dipnot olabilir.
+const LEADING_BULLET = /^\s*(?:[-*–—]|([•▪◦‣]))\s+/u;
 
 /**
  * Dönüşüm yanıtını kapalı şemayla ayrıştırır: eylemin biçim kuralı, blok sayısı ve metin sınırları denetlenir. Metin
@@ -351,7 +351,7 @@ const LEADING_BULLET = /^\s*[-*•▪◦‣–—]\s+/u;
  *
  * @returns {{ bloklar: { tur: string, metin: string }[] }} Öneri.
  */
-function parseTransformBlocks(parsed, { actionId, maxBlocks }) {
+function parseTransformBlocks(parsed, { actionId, maxBlocks, targetBlocks }) {
   if (Object.keys(parsed).some((key) => !['sozlesme', 'bloklar'].includes(key))) throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'alan');
   const limit = Math.max(1, Math.min(MAX_TRANSFORM_BLOCKS, maxBlocks));
   const blocks = parsed.bloklar;
@@ -363,7 +363,10 @@ function parseTransformBlocks(parsed, { actionId, maxBlocks }) {
     }
     const text = outputText(block.metin, RICH_TEXT_LIMITS.maxBlockChars, { trim: true });
     // Madde işareti blok türüyle verilir; metnin başındaki işaret biçim sözleşmesinin ihlalidir (sessizce silinmez).
-    if (block.tur === 'madde' && LEADING_BULLET.test(text)) throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'madde_isareti');
+    const marker = LEADING_BULLET.exec(text);
+    if (marker && (block.tur === 'madde' || (actionId === 'duzyaziya' && marker[1]))) {
+      throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'madde_isareti');
+    }
     total += Array.from(text).length;
     return Object.freeze({ tur: block.tur, metin: text });
   });
@@ -373,6 +376,12 @@ function parseTransformBlocks(parsed, { actionId, maxBlocks }) {
     throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'bicim');
   }
   if (actionId === 'duzyaziya' && items > 0) throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'bicim');
+  if (actionId === 'ayrintilandir' && targetBlocks?.length) {
+    const form = targetBlocks[0].tur;
+    if (targetBlocks.every(({ tur }) => tur === form) && out.some(({ tur }) => tur !== form)) {
+      throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'bicim');
+    }
+  }
   return Object.freeze({ bloklar: Object.freeze(out) });
 }
 
@@ -403,7 +412,7 @@ function outputText(value, maxChars, { trim = false } = {}) {
  *
  * @returns {{ paragraflar: string[] } | { metin: string }} Öneri.
  */
-export function parseRefinementResponse(raw, { scope, selectionText = '', actionId = null, maxBlocks = MAX_TRANSFORM_BLOCKS }) {
+export function parseRefinementResponse(raw, { scope, selectionText = '', actionId = null, maxBlocks = MAX_TRANSFORM_BLOCKS, targetBlocks }) {
   const transform = isReportTransformAction(actionId);
   if (transform ? !reportRefinementScopeAllowed(actionId, scope) : scope === 'blok') throw new ReportRefinementError('REFINEMENT_INVALID', 'kapsam');
   if (!transform) validateScopeSelection(scope, selectionText);
@@ -419,7 +428,7 @@ export function parseRefinementResponse(raw, { scope, selectionText = '', action
     throw error;
   }
   if (!isPlainObject(parsed) || parsed.sozlesme !== REPORT_REFINEMENT_CONTRACT) throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'sozlesme');
-  if (transform) return parseTransformBlocks(parsed, { actionId, maxBlocks });
+  if (transform) return parseTransformBlocks(parsed, { actionId, maxBlocks, targetBlocks });
   if (scope === 'secim') {
     if (Object.keys(parsed).some((key) => !['sozlesme', 'metin'].includes(key))) throw new ReportRefinementError('REFINEMENT_RESPONSE_INVALID', 'alan');
     const leading = selectionText.slice(0, selectionText.length - selectionText.trimStart().length);

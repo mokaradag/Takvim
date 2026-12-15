@@ -476,36 +476,51 @@ export function insertLayoutEntry(entries, entry, blocks, position, cursor = nul
   return null;
 }
 
-/** Yeni anlatının sonunda art arda gelen başlıklara, sırayı bozmadan birer paragraf ayırır. */
-export function layoutAfterNarrativeReplace(entries, blockCount) {
-  let position = blockCount;
-  let needsContent = true;
+const layoutHeading = (entry) => parseRichTextLayoutId(entry.kimlik)?.tur === 'alt_baslik';
+
+// Sağdan sola giderken başlığın ardından içerik için bir tam blok veya liste ayır.
+// Sıradaki başlık sola kayarsa aynı sınırdaki önceki bileşen onun önünde kalır.
+function orderedReplacement(entries, blocks, start, end, positionOf) {
+  let right = end;
+  let needsContent = end === blocks.length || blocks[end]?.tur === 'alt_baslik';
   return [...entries].reverse().map((entry) => {
-    const heading = parseRichTextLayoutId(entry.kimlik)?.tur === 'alt_baslik';
-    if (heading && needsContent) position = Math.max(0, position - 1);
+    const target = positionOf(entry);
+    if (target == null || target < start || target > end) return entry;
+    const heading = layoutHeading(entry);
+    let konum = Math.min(right, target);
+    if (heading && needsContent && konum === right) konum = Math.max(start, right - 1);
+    if (heading) {
+      while (konum > start && !richTextLayoutPositionValid(blocks, konum)) konum -= 1;
+    } else konum = Math.min(right, normalizeLayoutPosition(blocks, konum));
+    right = konum;
     needsContent = heading;
-    return { ...entry, konum: position };
+    return konum === entry.konum ? entry : { ...entry, konum };
   }).reverse();
 }
 
-/**
- * Değişimden sonraki ham sınırları, artık gerekmeyen numaralı liste ayırıcıları
- * çıkarıldıktan sonra kanonik konumlara eşler. Birleşen listenin başlığı
- * solda, sıradan bileşenler sağda kalır. Girdi sırasını doğrulayıcı denetler.
- */
+/** Bölüm yenilenince bileşenler sırayla sona, son başlıklar ise geçerli anlatı sınırlarına taşınır. */
+export function layoutAfterNarrativeReplace(entries, blocks) {
+  return orderedReplacement(entries, blocks, 0, blocks.length, () => blocks.length);
+}
+
+/** Ayırıcıları sıkıştır, değişmeyen sınırları kaydır ve yalnızca değişimle kesişen yerleşimi düzenle. */
 export function layoutAfterBlockRangeReplace(entries, { ilk, son }, count, blocks) {
   const kept = new Set();
   const canonical = compactRichTextBlocks(blocks, (block) => kept.add(block));
   const positions = [0];
   for (const block of blocks) positions.push(positions.at(-1) + Number(kept.has(block)));
   const delta = count - (son - ilk + 1);
-  return entries.map((entry) => {
+  let start = positions[ilk];
+  while (start > 0 && !richTextLayoutPositionValid(canonical, start)) start -= 1;
+  const end = normalizeLayoutPosition(canonical, positions[ilk + count]);
+  let inside = ilk;
+  const shifted = entries.map((entry) => {
     if (!Number.isSafeInteger(entry.konum)) return entry;
-    const shifted = entry.konum <= ilk ? entry.konum : entry.konum > son ? entry.konum + delta : ilk;
-    let konum = positions[shifted];
-    if (parseRichTextLayoutId(entry.kimlik)?.tur === 'alt_baslik') {
-      while (konum > 0 && !richTextLayoutPositionValid(canonical, konum)) konum -= 1;
-    } else konum = normalizeLayoutPosition(canonical, konum);
+    // Aralık içindeki başlıkların ayrı sınırlarını olabildiğince koru.
+    if (entry.konum > ilk && entry.konum <= son && layoutHeading(entry)) inside = Math.min(entry.konum, ilk + count - 1);
+    const index = entry.konum <= ilk ? entry.konum : entry.konum > son ? entry.konum + delta : inside;
+    const konum = positions[index];
     return konum === entry.konum ? entry : { ...entry, konum };
   });
+  return orderedReplacement(shifted, canonical, start, end, (entry) => entry.konum);
 }

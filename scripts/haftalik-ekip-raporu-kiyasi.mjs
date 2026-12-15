@@ -798,7 +798,7 @@ async function applyProposal(svc, deps, draftId, proposal) {
   const range = proposal.bloklar ?? null;
   const bloklar = range ? [...section.bloklar.slice(0, range.ilk), ...proposed, ...section.bloklar.slice(range.son + 1)] : proposed;
   const bilesenler = section.bilesenler && (range ? layoutAfterBlockRangeReplace(section.bilesenler, range, proposed.length, bloklar)
-    : layoutAfterNarrativeReplace(section.bilesenler, proposed.length));
+    : layoutAfterNarrativeReplace(section.bilesenler, proposed));
   const belge = { ...current.belge, bolumler: current.belge.bolumler.map((item) => (item.kimlik === section.kimlik ? { ...item, bloklar, ...(bilesenler ? { bilesenler } : {}) } : item)) };
   await svc.saveStudioDraft({ draftId, deps, body: { surum: current.surum, belge } });
 }
@@ -816,6 +816,9 @@ async function transformRun(options) {
   const total = KIYAS_BUTCELERI.donusumToplam.saglayici_istegi;
   const started = performance.now();
   const steps = Object.fromEntries(TRANSFORM_STEPS.map((step) => [step, { sonuc: 'calismadi' }]));
+  // Köprü içindeki gerçek sayı çağrıdan sonra bilinir. Beklenmeyen çoklu istekten sonra canlı adım başlatma.
+  const canStart = (used) => used !== null && used < total
+    && !Object.values(steps).some((record) => record.saglayici_api_istegi > 1 || record.neden?.kod === 'PLANNER_CALL_COUNT_UNEXPECTED');
   let step = null;
   let reserved = false;
   const respond = async (request) => {
@@ -823,8 +826,8 @@ async function transformRun(options) {
     // Yedek taslak model çağırmaz; yalnızca canlı üretim reddedildiğinde dönüşümlere zemin olur.
     if (step === 'yedek') return { text: writerResponseFor(request.messages), finishReason: 'stop', usage: { promptTokens: 0, completionTokens: 0 } };
     const used = transformRequestsUsed(dir, steps);
-    if (used === null || used + 1 > total) {
-      throw Object.assign(new Error('Toplam sağlayıcı isteği sınırı doldu; adım başlatılmadı.'), { code: 'KIYAS_TOPLAM_ISTEK_SINIRI', details: { kullanilan: used, sinir: total } });
+    if (!canStart(used)) {
+      throw Object.assign(new Error('İstek bütçesi doğrulanamadı veya sınır doldu. Adım başlatılmadı.'), { code: 'KIYAS_TOPLAM_ISTEK_SINIRI', details: { kullanilan: used, sinir: total } });
     }
     if (!reserved) {
       reserveLiveRecord(dir, 'donusum', [recordPath, ...TRANSFORM_STEPS.map((item) => stepLedger(dir, item))]);
@@ -909,8 +912,8 @@ async function transformRun(options) {
       }
       record.bolum = request.bolum;
       const used = transformRequestsUsed(dir, steps);
-      if (used === null || used + 1 > total) {
-        Object.assign(record, { sonuc: 'calismadi', neden: { kod: 'KIYAS_TOPLAM_ISTEK_SINIRI', ileti: 'Toplam sağlayıcı isteği sınırı doldu; adım başlatılmadı.', ayrinti: { kullanilan: used, sinir: total } } });
+      if (!canStart(used)) {
+        Object.assign(record, { sonuc: 'calismadi', neden: { kod: 'KIYAS_TOPLAM_ISTEK_SINIRI', ileti: 'İstek bütçesi doğrulanamadı veya sınır doldu. Adım başlatılmadı.', ayrinti: { kullanilan: used, sinir: total } } });
         continue;
       }
       step = current;
@@ -943,7 +946,7 @@ async function transformRun(options) {
   };
   if (reserved) publishFile(recordPath, `${JSON.stringify(record, null, 2)}\n`);
   process.stdout.write(`${JSON.stringify(record, null, 2)}\n`);
-  if (fatal || steps.uretim.sonuc !== 'gecerli_taslak' || steps.maddele.sonuc !== 'gecerli_oneri' || steps.sentez.sonuc !== 'gecerli_oneri') process.exitCode = 1;
+  if (fatal || steps.uretim.sonuc !== 'gecerli_taslak' || [steps.maddele, steps.sentez].some((item) => item.sonuc !== 'gecerli_oneri' || item.uygulandi !== true)) process.exitCode = 1;
 }
 
 let options;

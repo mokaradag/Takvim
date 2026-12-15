@@ -76,7 +76,7 @@ export function validateStudioRefinement(entry, section, proposal, selection, mo
     const replacement = proposal.bloklar.map(({ tur, metin }) => ({ tur, parcalar: [{ metin }] }));
     blocks = range ? [...section.bloklar.slice(0, range.ilk), ...replacement, ...section.bloklar.slice(range.son + 1)] : replacement;
     if (section.bilesenler) {
-      layout = range ? layoutAfterBlockRangeReplace(section.bilesenler, range, replacement.length, blocks) : layoutAfterNarrativeReplace(section.bilesenler, blocks.length);
+      layout = range ? layoutAfterBlockRangeReplace(section.bilesenler, range, replacement.length, blocks) : layoutAfterNarrativeReplace(section.bilesenler, blocks);
     }
   } else if (selection) {
     const { blockIndex, from, to } = selection;
@@ -102,7 +102,7 @@ export function validateStudioRefinement(entry, section, proposal, selection, mo
     // Bileşen yerleşimi yeni anlatıya taşınır: konum yeni blok sayısını aşamaz ve listeyi bölemez.
     bolumler: entry.belge.bolumler.map((item) => item.kimlik === section.kimlik ? {
       ...item, bloklar: blocks,
-      ...(layout ? { bilesenler: layout } : !selection && !proposal.bloklar && item.bilesenler ? { bilesenler: layoutAfterNarrativeReplace(item.bilesenler, blocks.length) } : {})
+      ...(layout ? { bilesenler: layout } : !selection && !proposal.bloklar && item.bilesenler ? { bilesenler: layoutAfterNarrativeReplace(item.bilesenler, blocks) } : {})
     } : item)
   }, entry.draft, movableSectionIds);
   requireStudioNarrative(document, entry.plan);

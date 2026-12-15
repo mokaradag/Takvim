@@ -20,7 +20,7 @@ const { resetSourceStoreForTests } = await import('../src/server/ai/report/repor
 const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioAssets.js');
 const refinement = await import('../src/domain/ai/report/reportRefinement.js');
 const { REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_BLOCK_ACTIONS, reportTransformTarget } = await import('../src/domain/ai/report/reportRefinementActions.js');
-const { layoutAfterBlockRangeReplace } = await import('../src/domain/ai/report/reportCompositionEditing.js');
+const { layoutAfterBlockRangeReplace, layoutAfterNarrativeReplace } = await import('../src/domain/ai/report/reportCompositionEditing.js');
 const { richTextNarrativeKey } = await import('../src/domain/ai/report/reportRichText.js');
 const { buildReportSourcePackage } = await import('../src/domain/ai/report/reportSources.js');
 
@@ -375,4 +375,46 @@ test('biçimi korunamayan numaralı veya uzun seçimde detaylandırma reddedilir
       assert.equal(gateway.calls.at(-1).messages.at(-1).content, reportTransformTarget(blocks).textMessage);
     });
   }
+});
+
+test('başlıklar ayrı kalır ve liste birleşiminde bileşen sırası sunucu ile düzenleyicide korunur', () => {
+  const headings = [1, 2].map((konum) => ({ kimlik: 'riskler:alt_baslik.' + konum, konum }));
+  assert.deepEqual(layoutAfterBlockRangeReplace(headings, { ilk: 0, son: 2 }, 3, THREE_PARAGRAPHS), headings);
+  const list = [block('madde', 'Bir'), block('madde', 'İki')];
+  assert.deepEqual(layoutAfterNarrativeReplace([headings[0]], list), [{ ...headings[0], konum: 0 }]);
+  const entries = [{ kimlik: 'riskler:tablo.1', konum: 2 }, headings[1]];
+  const merged = layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 1 }, 2, [THREE_PARAGRAPHS[0], ...list, block('madde', 'Üç')]);
+  assert.deepEqual(merged, entries.map((entry) => ({ ...entry, konum: 1 })));
+  const three = [{ kimlik: 'riskler:alt_baslik.3', konum: 0 }, ...headings];
+  assert.ok(reportTransformTarget(THREE_PARAGRAPHS, null, three).problem('maddele'));
+});
+
+test('boş numaralandırma ayırıcısı korunur fakat model çağrısı ve düzeltme hakkı tüketmez', async () => {
+  const gateway = transformGateway([]);
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, sectionId } = await draftWithBlocks(deps, [block('numara', 'Bir'), block('paragraf', ''), block('numara', 'İki')]);
+    const before = gateway.calls.length;
+    await rejects(svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, bolum: sectionId,
+      kapsam: 'blok', bloklar: { ilk: 1, son: 1 }, eylem: 'duzyaziya' } }), 'STUDIO_INVALID_REQUEST');
+    const after = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.equal(gateway.calls.length, before);
+    assert.equal(after.model.kalanDuzeltme, view.model.kalanDuzeltme);
+    assert.deepEqual(after.belge, view.belge);
+  });
+});
+
+test('detaylandırma tek biçimli girdinin türünü korur, düzyazı açık madde imini reddeder ve dipnotu korur', async () => {
+  const response = (tur, metin) => JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: [{ tur, metin }] });
+  const gateway = transformGateway([response('paragraf', 'Düz metin'), response('paragraf', 'Düz metin'), response('madde', 'Tek madde')]);
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, sectionId } = await draftWithBlocks(deps, [block('madde', 'Bir'), block('madde', 'İki')]);
+    const ask = (target) => svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, bolum: sectionId, eylem: 'ayrintilandir', ...target } });
+    await rejects(ask({ kapsam: 'bolum' }), 'AI_PROVIDER_RESPONSE_INVALID');
+    await rejects(ask({ kapsam: 'blok', bloklar: { ilk: 0, son: 1 } }), 'AI_PROVIDER_RESPONSE_INVALID');
+    assert.equal((await ask({ kapsam: 'bolum' })).oneri.bloklar.length, 1);
+    assert.deepEqual((await svc.readStudioDraft({ draftId: view.kimlik, deps })).belge, view.belge);
+  });
+  const parse = (text) => refinement.parseRefinementResponse(response('paragraf', text), { actionId: 'duzyaziya', scope: 'bolum' });
+  assert.throws(() => parse('• Birinci iş.'), refinement.ReportRefinementError);
+  for (const text of ['* Dipnot.', '— Açıklama.']) assert.equal(parse(text).bloklar[0].metin, text);
 });

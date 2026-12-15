@@ -78,7 +78,7 @@ test('adım adım taşıma önce komşu bileşenle yer değiştirir, sonra anlat
   entries = editing.stepLayoutEntry(entries, 'faaliyetler:grafik.1', -1, blocks);
   assert.equal(entries, null, 'bölüm başında adım yok');
   assert.equal(editing.normalizeLayoutPosition(blocks, 2), 3);
-  assert.deepEqual(editing.layoutAfterNarrativeReplace([entry('faaliyetler:tablo.1', 1)], 2).map((value) => value.konum), [2]);
+  assert.deepEqual(editing.layoutAfterNarrativeReplace([entry('faaliyetler:tablo.1', 1)], blocks.slice(0, 2)).map((value) => value.konum), [2]);
 });
 
 const cell = (deger, kanit, birim = 'adet') => ({ tur: 'deger', deger, birim, donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, kapsam: { tur: 'rapor' }, kaynak: 'rota', kanitlar: [kanit] });
@@ -526,8 +526,8 @@ test('başlık geri eklenirken ve taşınırken boşta kalan veya bitişik başl
   const placed = editing.insertLayoutEntry([], a, blocks, null);
   assert.equal(placed[0].konum, 2);
   assert.deepEqual(editing.stepLayoutEntry([a, b], a.kimlik, 1, blocks).map((item) => item.konum), [1, 2]);
-  assert.deepEqual(editing.layoutAfterNarrativeReplace([a, b], 2).map((item) => item.konum), [0, 1]);
-  assert.ok(!richText.layoutHeadingsValid(editing.layoutAfterNarrativeReplace([a, b], 1), [paragraph('A')]));
+  assert.deepEqual(editing.layoutAfterNarrativeReplace([a, b], blocks.slice(0, 2)).map((item) => item.konum), [0, 1]);
+  assert.ok(!richText.layoutHeadingsValid(editing.layoutAfterNarrativeReplace([a, b], blocks.slice(0, 1)), [paragraph('A')]));
 });
 
 test('kart dönüşümünde ölçü adı, dönem, proje ve dayanak korunur, sığmayan grafik reddedilir', () => {

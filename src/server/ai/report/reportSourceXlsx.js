@@ -481,7 +481,7 @@ const HEADER_FOOTER_FIELD = /&(?:&|"[^"]*"|K(?:[\da-f]{6}|\d{2}[.+-]\d{3})|\d+|[
  * Çalışma sayfasının dolu hücrelerini satır satırlarına ve sınırlı parçalara çevirir. Tam çıkarım ve 4I-E4B kapsam
  * seçimi aynı kuralı kullanır; böylece seçilen aralığın konumu gerçek hücre adreslerini taşır.
  */
-function sheetSections(sheetName, rows, merges, budget) {
+function sheetSections(sheetName, rows, merges, budget, bounds = null) {
   const sections = [];
   const maxLength = REPORT_SOURCE_LIMITS.maxChunkChars;
   const lines = [...rows.entries()].sort((a, b) => a[0] - b[0]).flatMap(([row, cells]) => {
@@ -491,7 +491,8 @@ function sheetSections(sheetName, rows, merges, budget) {
     let line = null;
     for (const cell of cells) {
       const address = columnLetters(cell.column) + row;
-      const merge = merges.get(address);
+      const merged = merges.get(address);
+      const merge = bounds && merged && (merged.column > bounds.sonSutun || merged.row > bounds.sonSatir) ? null : merged;
       const suffix = merge ? ' (birleşik: ' + merge.range + ')' : '';
       budget.add(suffix);
       const entry = cell.entry + suffix;
@@ -556,7 +557,7 @@ export function xlsxScopeSections(sheet, bounds) {
     rows.set(row, [...kept]);
     cells += kept.length;
   }
-  return { sections: rows.size ? sheetSections(sheet.ad, rows, sheet.birlesimler, NO_BUDGET) : [], cells };
+  return { sections: rows.size ? sheetSections(sheet.ad, rows, sheet.birlesimler, NO_BUDGET, bounds) : [], cells };
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   reportSourceScopeKey
 } from '../src/domain/ai/report/reportSources.js';
 import {
+  inspectionPlacement,
   inspectionConsequence,
   inspectionFacts,
   inspectionResultMessage,
@@ -341,6 +342,17 @@ test('kaynak bağı: kapsamlı üretim yalnızca seçilen içeriği yazara verir
     const entry = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
     assert.deepEqual(entry.kaynak.belgeler.map(({ kapsam }) => kapsam), ['sayfa:1-3', 'hucre:A2:B4:Ölçümler']);
 
+    const { studioBoundScopeChanged, studioSourceSummaries, studioSourcesDiffer } = await import('../src/features/ai/reports/executive/studioModel.js');
+    const { kaynakOturumu } = await inspect(sourceDeps, session.oturum, { belge: 'Y1' });
+    const summaries = studioSourceSummaries(kaynakOturumu.belgeler);
+    const resumed = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    assert.deepEqual(summaries.map((item) => item.kapsamAnahtari), ['sayfa:1-3', 'hucre:A2:B4:Ölçümler']);
+    assert.equal(studioSourcesDiffer({ oturum: session.oturum, belgeSayisi: 2, belgeKimlikleri: ['Y1', 'Y2'], belgeOzetleri: summaries }, resumed.kaynaklar, null), false);
+    for (const item of summaries) {
+      assert.equal(studioBoundScopeChanged(resumed.kaynaklar.belgeler, [{ ...item, kapsamAnahtari: null }]), true);
+    }
+    assert.equal(studioBoundScopeChanged(resumed.kaynaklar.belgeler, [{ kimlik: 'Y3' }]), false);
+
     // Aynı kapsamın yeniden gönderilmesi taslağı korur.
     assert.equal((await inspect(sourceDeps, session.oturum, { belge: 'Y2', kapsam: { tur: 'hucre', sayfa: 'Ölçümler', aralik: 'a2:b4' } })).degisti, false);
     const documentXml = await approveAndExport(deps, await svc.readStudioDraft({ draftId: view.kimlik, deps }));
@@ -356,7 +368,7 @@ test('hücre aralığı: kanonik yazım, sütun harfleri ve kapsam anahtarı bel
   assert.equal(formatReportSourceCellRange(parseReportSourceCellRange('h51:a2')), 'A2:H51');
   assert.equal(formatReportSourceCellRange(parseReportSourceCellRange('C7')), 'C7');
   assert.equal(formatReportSourceCellRange(parseReportSourceCellRange('B2:B2')), 'B2');
-  for (const invalid of ['', 'A0', 'A', '1', 'A1:B2:C3', 'XFE1', 'AAAA1', 'A12345678', 'A1-B2', '=A1', null, 7]) assert.equal(parseReportSourceCellRange(invalid), null, String(invalid));
+  for (const invalid of ['', 'ß1', 'A1:ß2', 'ſ1', 'A0', 'A', '1', 'A1:B2:C3', 'XFE1', 'AAAA1', 'A12345678', 'A1-B2', '=A1', null, 7]) assert.equal(parseReportSourceCellRange(invalid), null, String(invalid));
   assert.equal(reportSourceColumnIndex('XFD'), 16384);
   assert.equal(reportSourceColumnIndex('XFE'), null);
   for (const index of [1, 26, 27, 52, 702, 703, 16384]) assert.equal(reportSourceColumnIndex(reportSourceColumnLetters(index)), index);
@@ -441,7 +453,7 @@ test('kapsam: inceleme dizini yalnızca dolu hücreden başlayan birleşimleri s
   const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const unused = Array.from({ length: 500 }, (_, index) => `<mergeCell ref="C${index + 10}:D${index + 10}"/>`).join('');
   const filled = `<worksheet xmlns="${ns}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Başlık</t></is></c></row>`
-    + `<row r="2"><c r="A2" t="inlineStr"><is><t>Değer</t></is></c></row></sheetData>`
+    + `<row r="2"><c r="A2" t="inlineStr"><is><t>Değer</t></is></c></row><row r="3"><c r="C3"><f>SUM(A1:A2)</f></c></row></sheetData>`
     + `<mergeCells><mergeCell ref="A1:B1"/>${unused}</mergeCells></worksheet>`;
   const empty = `<worksheet xmlns="${ns}"><sheetData/><mergeCells>${unused}</mergeCells></worksheet>`;
   const buffer = minimalXlsx([{ ad: 'Dolu', xml: filled }, { ad: 'Bos', xml: empty }]);
@@ -452,6 +464,8 @@ test('kapsam: inceleme dizini yalnızca dolu hücreden başlayan birleşimleri s
   const check = xlsxRangeCheck({ kip: 'aralik', aralik: 'A1:A2' }, belge.calismaSayfalari[0]);
   assert.equal(inspectionScopeRequest(belge, check), undefined, 'birleşimin boş uzantısı kapsamı değiştirmez');
   assert.equal((await inspect(deps, oturum, { belge: 'Y1', kapsam: check.kapsam })).degisti, false);
+  assert.equal(belge.ozet.hucre, 3);
+  assert.equal(check.hucre, 2);
   const [dolu, bos] = report.dizin.sayfalar;
   assert.deepEqual([...dolu.birlesimler.keys()], ['A1'], 'yalnızca dolu A1 hücresinden başlayan birleşim kalır');
   assert.equal(dolu.birlesimler.get('A1').range, 'A1:B1');
@@ -469,7 +483,8 @@ test('üretim öncesinde görülen kapsam değişmişse model çağrılmaz, eski
     await rejects(generate([]), 'SOURCE_INVALID_REQUEST');
     await rejects(generate([{}]), 'SOURCE_INVALID_REQUEST');
     assert.equal(gateway.calls.length, 0);
-    assert.equal((await generate([belge.kapsam.etiket])).kaynaklar.belgeler[0].kapsam, belge.kapsam.etiket);
+    await rejects(generate([belge.kapsam.etiket]), 'SOURCE_SELECTION_CHANGED');
+    assert.equal((await generate([reportSourceScopeKey(belge.kapsam)])).kaynaklar.belgeler[0].kapsam, belge.kapsam.etiket);
   });
 });
 
@@ -502,4 +517,36 @@ test('kapsamdaki sayfa sayıları ile belgenin tümüne ait uyarılar ayırt edi
     assert.doesNotMatch(reportSourceWarningText({ kod }), /belgenin tamamına/u);
   }
   assert.doesNotMatch(reportSourceWarningText({ kod: 'okunamayan_sayfa', sayi: 1 }, { kapsamli: true }), /belgenin tamamına/u);
+});
+
+test('kısmi birleşimde yalnızca seçilen hücrenin konumu ve değeri kanıta girer', async () => {
+  const xml = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+    + '<row r="1"><c r="A1"><v>7</v></c><c r="C1"><v>11</v></c></row></sheetData>'
+    + '<mergeCells><mergeCell ref="A1:B1"/></mergeCells></worksheet>';
+  const { deps } = harness();
+  const { oturum } = await openWith(deps, [['durum.xlsx', minimalXlsx([{ ad: 'Ölçümler', xml }])]]);
+  await inspect(deps, oturum, { belge: 'Y1', kapsam: { tur: 'hucre', sayfa: 'Ölçümler', aralik: 'A1' } });
+  const [chunk] = JSON.parse(packageText(deps, oturum)).parcalar;
+  assert.equal(chunk.konum.aralik, 'A1');
+  assert.equal(chunk.metin, 'Satır 1: A=7');
+});
+
+test('atlanmış form yalnızca ilgili PDF sayfasını kısmi yapar ve kapsam uyarısına girer', async () => {
+  const { deps } = harness();
+  const buffer = minimalPdf([{ akis: 'BT /F1 12 Tf 72 720 Td (Okunan yazi) Tj ET /Eksik Do' }, { metin: 'Tam sayfa' }]);
+  const { oturum } = await openWith(deps, [['durum.pdf', buffer]]);
+  const { belge } = await inspect(deps, oturum, { belge: 'Y1', kapsam: { tur: 'sayfa', sayfa: [1, 1] } });
+  assert.deepEqual(belge.sayfalar.map((page) => page.durum), ['kismi', 'okundu']);
+  assert.match(packageText(deps, oturum), /pdf_kismi_metin/u);
+});
+
+test('seyrek ızgara sınırları aşmadan dolu hücreyle açılır, atama ve kapsam açıklamaları gerçeği yansıtır', () => {
+  const grid = xlsxGrid({ aralik: 'A1:AO301', satirlar: [
+    { satir: 1, hucreler: [{ sutun: 41, deger: '12' }] }, { satir: 301, hucreler: [{ sutun: 1, deger: '7' }] }
+  ] });
+  assert.equal(grid.satirlar[0].hucreler[0].deger, '12');
+  assert.ok(grid.kesildi && grid.satirlar.length <= 200 && grid.sutunlar.length <= 40);
+  const config = { yapi: { kaynak_esleme: [{ kaynak: 'Y1', karar: 'ata', bolumler: ['ozel_1'] }] } };
+  assert.match(inspectionPlacement(config, 'Y1', []), /Bölüm adları şu anda gösterilemiyor/u);
+  assert.equal(inspectionConsequence(pdfPreview({ tur: 'sayfa', sayfa: [2, 2] }), { tur: 'sayfa', sayfa: [1, 3] }).baslik, 'Kapsam değiştirilecek');
 });

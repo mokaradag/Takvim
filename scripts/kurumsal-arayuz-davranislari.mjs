@@ -4550,7 +4550,8 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
     if (ayar.suresiDolmus) {
       advance(61 * 60 * 1000);
       await e4bTikla(panel.getByRole('button', { name: `${e4bDosyalar[0].name} kaynağını incele` }), giris);
-      await e4bIncele(page).getByText(/Kaynak oturumunun süresi doldu/u).waitFor({ timeout: 15000 });
+      await page.getByText(/Rapora eklenen kaynaklar değişti, kaldırıldı ya da süreleri doldu/u).first().waitFor({ timeout: 15000 });
+      assert.equal(await page.locator('.ers-workspace').count(), 0, 'Süresi dolan kaynakla düzenleyici açık kalmamalı.');
       await goruntu('08-suresi-dolmus');
       // Kaynak oturumu ve taslak aynı 60 dakikalık geçici süreye sahiptir; hangisi önce süpürülürse taslak kapanır.
       await assert.rejects(studyo.readStudioDraft({ draftId: taslak.kimlik, deps }), (error) => ['STUDIO_DRAFT_INVALIDATED', 'STUDIO_DRAFT_EXPIRED'].includes(error.code), 'Kaynağı süresi dolan taslak kapanmalı.');

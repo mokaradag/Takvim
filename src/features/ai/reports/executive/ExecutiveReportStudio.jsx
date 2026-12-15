@@ -188,6 +188,11 @@ function generationSourceFailure(result) {
   return null;
 }
 
+function sourceSelection(session) {
+  return { oturum: session.oturum, belgeKimlikleri: session.belgeler.map(({ kimlik }) => kimlik),
+    belgeOzetleri: studioSourceSummaries(session.belgeler) };
+}
+
 function boundSourceChanged(bound, selected) {
   return bound?.oturum && selected.oturum === bound.oturum
     && (bound.belgeler.some(({ kimlik }) => !selected.belgeKimlikleri?.includes(kimlik))
@@ -633,8 +638,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         const session = verified.kaynakOturumu;
         const selected = sourcesRef.current;
         if (confirmedLoss() || ['SOURCE_SESSION_NOT_FOUND', 'SOURCE_SESSION_EXPIRED', 'SOURCES_DISABLED'].includes(verified.code)
-          || (session && boundSourceChanged(source, { oturum: session.oturum, belgeKimlikleri: session.belgeler.map(({ kimlik }) => kimlik),
-            belgeOzetleri: studioSourceSummaries(session.belgeler) }))
+          || (session && boundSourceChanged(source, sourceSelection(session)))
           || (selected.dogrulandi && boundSourceChanged(source, selected))) failure = sourceInvalid();
         else if (!verified.ok) failure = verified;
         else if (session.oturum !== source.oturum || session.kalanMs <= performance.now() - session.measuredAt) {
@@ -1931,6 +1935,12 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
           visible: active && stage === 'duzenle', draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
           dismissForm, onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
+          onInspectedSession: (session) => {
+            if (draftRef.current?.kimlik === draft.kimlik && (!session || boundSourceChanged(draft.kaynaklar, sourceSelection(session)))) {
+              markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
+            }
+          },
+          onSourceFailure: handleSourceFailure,
           refreshRefinementQuota, onRestore: restoreRevision, restoring, historyPending: saveState.pending || saveState.saving,
           historySaveError: saveState.error && !saveState.saving,
           onNext: (event) => goTo('incele', event?.currentTarget), onConfigure: (event) => goTo('yapilandir', event?.currentTarget), announce, onEditorChromeChange, onKeepIssue: draft.incelemeEski ? undefined : setIssueKept

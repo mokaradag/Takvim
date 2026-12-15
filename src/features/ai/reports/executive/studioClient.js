@@ -392,7 +392,7 @@ export async function inspectReportSource(sessionId, documentId, { kapsam } = {}
   const body = kapsam === undefined ? { belge: documentId } : { belge: documentId, kapsam };
   const result = await json(sourcePath(sessionId), { method: 'PATCH', body: JSON.stringify(body) }, { signal, timeoutMs: 15000 }, 'belge');
   if (!result.ok) return result;
-  if (!isSourcePreview(result.belge) || result.belge.kimlik !== documentId || !isSourceSession(result.kaynakOturumu)
+  if (!isSourcePreview(result.belge) || result.belge.kimlik !== documentId || !isSourceSession(result.kaynakOturumu) || result.kaynakOturumu.oturum !== sessionId
     || typeof result.degisti !== 'boolean' || !Number.isSafeInteger(result.gecersizTaslak) || result.gecersizTaslak < 0) {
     return invalidResponse();
   }

@@ -563,6 +563,7 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     let onaySayisi = 0;
     const hata = () => Object.assign(new Error('Sentetik sürüm çakışması.'), { code: 'STUDIO_VERSION_CONFLICT' });
     export function saveStudioDraft(request) {
+      if (process.env.KIYAS_ONAY_SINAMA_HATASI === 'donusum-kaydi') throw hata();
       if (process.env.KIYAS_ONAY_SINAMA_HATASI === 'kayit' && request.body.sorunKararlari) throw hata();
       return hizmet.saveStudioDraft(request);
     }
@@ -606,7 +607,7 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
         process.stdout.write(JSON.stringify({ error: 'MODEL_COMMAND_TIMEOUT' }) + '\\n');
         process.exit(0);
       }
-      if (durum === 'donusum-uretim-iki-istek' && !transform) {
+      if (durum === 'donusum-uretim-iki-istek') {
         appendFileSync(process.env.PLANNER_CLAUDE_LOG, JSON.stringify({ apiCalls: 2, usage, error: 'PLANNER_CALL_COUNT_UNEXPECTED' }) + '\\n');
         process.stdout.write(JSON.stringify({ text: '', toolCalls: [], error: 'PLANNER_CALL_COUNT_UNEXPECTED' }) + '\\n');
         process.exit(0);
@@ -886,7 +887,20 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\nçağrı\nçağrı\n');
   });
 
-  await t.test('4I-E4B dönüşüm koşusu: iki istek harcayan üretim yinelenmez, yedek taslakla tek dönüşüm yapılır ve üç istek sınırı aşılmaz', () => {
+  await t.test('geçerli dönüşüm kaydedilemezse kıyas başarısız olur', () => {
+    const recordDir = path.join(dir, 'donusum-kaydi');
+    const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'donusum', '--kayit', recordDir],
+      { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'donusum', KIYAS_ONAY_SINAMA_HATASI: 'donusum-kaydi' }, timeout: 60_000 });
+    assert.equal(run.status, 1, run.stderr);
+    const record = read(recordDir, 'donusum-olcumu.json');
+    for (const step of [record.adimlar.maddele, record.adimlar.sentez]) {
+      assert.equal(step.sonuc, 'gecerli_oneri');
+      assert.equal(step.uygulandi, false);
+      assert.equal(step.uygulama_hatasi.kod, 'STUDIO_VERSION_CONFLICT');
+    }
+  });
+
+  await t.test('iki istek harcayan üretimden sonra yedek taslakla canlı dönüşüm başlatılmaz', () => {
     const recordDir = path.join(dir, 'donusum-iki-istek');
     const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'donusum', '--kayit', recordDir],
       { encoding: 'utf8', env: { ...env, KIYAS_SENTETIK_DURUM: 'donusum-uretim-iki-istek' }, timeout: 60_000 });
@@ -896,11 +910,13 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     assert.equal(record.adimlar.uretim.neden.kod, 'PLANNER_CALL_COUNT_UNEXPECTED');
     assert.equal(record.adimlar.uretim.saglayici_api_istegi, 2);
     assert.equal(record.taslak_kaynagi, 'belirlenimci_yedek');
-    assert.equal(record.adimlar.maddele.sonuc, 'gecerli_oneri');
+    assert.equal(record.adimlar.maddele.sonuc, 'calismadi');
+    assert.equal(record.adimlar.maddele.neden.kod, 'KIYAS_TOPLAM_ISTEK_SINIRI');
+    assert.equal(fs.existsSync(path.join(recordDir, 'donusum-maddele-defteri.jsonl')), false);
     assert.equal(record.adimlar.sentez.sonuc, 'calismadi');
     assert.equal(record.adimlar.sentez.neden.kod, 'KIYAS_TOPLAM_ISTEK_SINIRI');
-    assert.equal(record.toplam_saglayici_istegi, 3);
-    assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\nçağrı\n', 'üretim yinelenmez; yeniden sentez köprüye gitmez');
+    assert.equal(record.toplam_saglayici_istegi, 2);
+    assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\n', 'çoklu istekten sonra köprü tekrar çağrılmaz');
     assert.equal(fs.existsSync(path.join(recordDir, 'donusum-sentez-defteri.jsonl')), false);
   });
 

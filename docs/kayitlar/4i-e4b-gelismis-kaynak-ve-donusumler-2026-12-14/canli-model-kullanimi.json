@@ -191,7 +191,7 @@
           "Kullanıcı erişim matrisinin aktarımı için \"Rota kaydında ayrıca görünmüyor\" yazıldı. Görev Rota kaydında vardır."
         ],
         "kok_neden_degerlendirmesi": "Dönüşüm istemi yalnızca bölüme ayrılmış kanıt alt kümesini taşır. Model bu alt kümeyi bütün Rota kaydı gibi okuyarak sayım ve yokluk çıkarımı yaptı. Bu bir çıkarımdır; istem kuralları sayı toplamayı ve kanıtta olmayan olguyu yasaklar, ancak alt kümenin bütün kayıt olmadığını açıkça söylemez.",
-        "sunucu_denetimi": "istemde_olmayan_sayi 0: her iki sayı da istemde geçtiği için sayısal köken denetimi bu hatayı yakalamaz. Sunucu anlamsal eşleştirme yapmaz (bilinçli kural).",
+        "kiyas_olcumu": "Öneri kabul edildikten sonra kıyas betiği istemde_olmayan_sayi değerini 0 ölçtü. İki sayı da istemde geçiyordu. Sunucu çıktı biçimini doğrular. İfadelerin yanlışlığı insan incelemesinde belirlendi.",
         "uzunluk": "Bölüm 135 sözcükten 432 sözcüğe çıktı. Dönüşüm isteminde sözcük hedefi yoktur; yalnızca en çok blok sınırı uygulanır."
       },
       "uygulama_notu": "Kıyas betiği öneriyi Stüdyo'daki \"Öneriyi uygula\" yoluyla aynı biçimde uygular; bu bir yönetici kararı değildir. Arayüzde öneri önce/sonra karşılaştırmasıyla gösterilir ve yöneticinin kabulünü bekler; yukarıdaki iki hatalı ifade bu incelemede düzeltilmesi ya da önerinin reddedilmesi gereken içeriktir."

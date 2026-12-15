@@ -1,6 +1,7 @@
 import {
   formatReportSourceCellRange,
   parseReportSourceCellRange,
+  reportSourceScopeKey,
   reportSourceColumnLetters
 } from '../../../../domain/ai/report/reportSources.js';
 import { sourceDecision } from './studioStructureModel.js';
@@ -48,7 +49,8 @@ export function inspectionPlacement(config, sourceId, rows = []) {
   const decision = sourceDecision(config, sourceId);
   if (decision.karar === 'haric') return 'Rapor dışı bırakıldı';
   if (decision.karar !== 'ata') return 'Bilgin uygun bölümlere yerleştirir';
-  const titles = decision.bolumler.map((id) => rows.find((row) => row.kimlik === id)?.gorunenBaslik || 'Adsız bölüm');
+  const titles = decision.bolumler.map((id) => rows.find((row) => row.kimlik === id)?.gorunenBaslik);
+  if (titles.some((title) => !title)) return 'Bölüm ataması var. Bölüm adları şu anda gösterilemiyor.';
   return titles.length ? `Atandığı bölümler: ${titles.join(', ')}` : 'Bölüm seçilmedi';
 }
 
@@ -131,17 +133,21 @@ export function xlsxRangeFromCells(a, b) {
 export function xlsxGrid(sheet, limits = INSPECTOR_GRID_LIMITS) {
   const used = sheet?.aralik ? parseReportSourceCellRange(sheet.aralik) : null;
   if (!used) return { sutunlar: [], satirlar: [], kesildi: false };
-  const lastColumn = Math.min(used.sonSutun, used.ilkSutun + limits.sutun - 1);
+  const firstRow = sheet.satirlar.find((row) => row.hucreler.length);
+  const visible = sheet.satirlar.some((row) => row.satir < used.ilkSatir + limits.satir
+    && row.hucreler.some((cell) => cell.sutun < used.ilkSutun + limits.sutun));
+  const firstColumn = visible || !firstRow ? used.ilkSutun : firstRow.hucreler[0].sutun;
+  const lastColumn = Math.min(used.sonSutun, firstColumn + limits.sutun - 1);
   const lastRow = Math.min(used.sonSatir, used.ilkSatir + limits.satir - 1);
   const columns = [];
-  for (let column = used.ilkSutun; column <= lastColumn; column += 1) columns.push({ sutun: column, harf: reportSourceColumnLetters(column) });
+  for (let column = firstColumn; column <= lastColumn; column += 1) columns.push({ sutun: column, harf: reportSourceColumnLetters(column) });
   const byRow = new Map(sheet.satirlar.map((row) => [row.satir, new Map(row.hucreler.map((cell) => [cell.sutun, cell.deger]))]));
   const rows = [];
   for (let row = used.ilkSatir; row <= lastRow; row += 1) {
     const cells = byRow.get(row);
     rows.push({ satir: row, hucreler: columns.map(({ sutun }) => ({ sutun, deger: cells?.get(sutun) ?? null })) });
   }
-  return { sutunlar: columns, satirlar: rows, kesildi: lastColumn < used.sonSutun || lastRow < used.sonSatir };
+  return { sutunlar: columns, satirlar: rows, kesildi: firstColumn > used.ilkSutun || lastColumn < used.sonSutun || lastRow < used.sonSatir };
 }
 
 // ------------------------------------------------------------------ karar
@@ -156,10 +162,8 @@ export function inspectionScopeRequest(preview, check) {
     || (sayfa >= requested.sayfa[0] && sayfa <= requested.sayfa[1]))) requested = null;
   const filled = preview.dosyaTuru === 'xlsx' ? preview.calismaSayfalari.filter((sheet) => sheet.aralik) : [];
   if (requested?.tur === 'hucre' && filled.length === 1 && filled[0].ad === requested.sayfa && (filled[0].aralik === requested.aralik
-    || (Number.isSafeInteger(check.hucre) && check.hucre === preview.ozet?.hucre))) requested = null;
-  const current = preview.kapsam ? (preview.kapsam.tur === 'sayfa'
-    ? { tur: 'sayfa', sayfa: preview.kapsam.sayfa } : { tur: 'hucre', sayfa: preview.kapsam.sayfa, aralik: preview.kapsam.aralik }) : null;
-  return JSON.stringify(requested) === JSON.stringify(current) ? undefined : requested;
+    || (Number.isSafeInteger(check.hucre) && check.hucre === filled[0].satirlar.reduce((sum, row) => sum + row.hucreler.length, 0)))) requested = null;
+  return reportSourceScopeKey(requested) === reportSourceScopeKey(preview.kapsam) ? undefined : requested;
 }
 
 /** Kapsam değişikliğinin sonucu: yöneticiye onaydan önce gösterilir. */
@@ -169,7 +173,7 @@ export function inspectionConsequence(preview, requested) {
     : requested.tur === 'sayfa' ? `yalnızca ${requested.sayfa[0] === requested.sayfa[1] ? `${NUMBER.format(requested.sayfa[0])}. sayfayı` : `${NUMBER.format(requested.sayfa[0])}–${NUMBER.format(requested.sayfa[1])}. sayfaları`}`
       : `yalnızca “${requested.sayfa}” çalışma sayfasındaki ${requested.aralik} aralığını`;
   return {
-    baslik: requested === null ? 'Belgenin tamamı kullanılacak' : 'Kapsam daraltılacak',
+    baslik: requested === null ? 'Belgenin tamamı kullanılacak' : preview.kapsam ? 'Kapsam değiştirilecek' : 'Kapsam daraltılacak',
     maddeler: [
       `Bilgin bu belgeden ${target} kanıt olarak kullanır${requested === null ? '.' : '; kapsam dışındaki içerik rapora girmez.'}`,
       'Bu belgeyle hazırlanmış rapor taslakları kullanılamaz olur; raporu yeniden üretmeniz gerekir.',

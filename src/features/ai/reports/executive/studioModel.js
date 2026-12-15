@@ -1,6 +1,6 @@
 import { describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
-import { normalizeReportSourceNote, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
+import { normalizeReportSourceNote, reportSourceScopeKey, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
 import { reportComponentCapacity, REPORT_COMPONENT_MAX_PER_SECTION, REPORT_DATA_COMPONENT_TYPES, REPORT_MODEL_COMPONENT_TYPES } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { appZoom } from '../../../../lib/zoom.js';
@@ -19,7 +19,7 @@ export function studioSourceNoteError(text) {
 }
 
 export function studioSourceSummaries(documents) {
-  return documents.map(({ kimlik, ad, dosyaTuru, kapsam }) => ({ kimlik, ad, dosyaTuru, ...(kapsam ? { kapsam: kapsam.etiket } : {}) }));
+  return documents.map(({ kimlik, ad, dosyaTuru, kapsam }) => ({ kimlik, ad, dosyaTuru, ...(kapsam ? { kapsamAnahtari: reportSourceScopeKey(kapsam) } : {}) }));
 }
 
 export function studioSourceRequest(sources) {
@@ -28,15 +28,15 @@ export function studioSourceRequest(sources) {
   const oturum = sources?.oturum && sources.belgeSayisi > 0 ? sources.oturum : null;
   if (!ekBilgi && !oturum) return null;
   const belgeKimlikleri = sources?.belgeKimlikleri ?? [];
-  const kapsamlar = sources?.belgeOzetleri && belgeKimlikleri.map((id) => sources.belgeOzetleri.find((item) => item.kimlik === id)?.kapsam ?? null);
+  const kapsamlar = sources?.belgeOzetleri && belgeKimlikleri.map((id) => sources.belgeOzetleri.find((item) => item.kimlik === id)?.kapsamAnahtari ?? null);
   return { ...(oturum ? { oturum, belgeKimlikleri, ...(kapsamlar ? { kapsamlar } : {}) } : {}), ...(ekBilgi ? { ekBilgi } : {}) };
 }
 
 /** Yalnızca taslağa bağlanan belgelerin sunucudan gelen kapsamlarını karşılaştırır. */
 export function studioBoundScopeChanged(bound, summaries) {
-  return (bound ?? []).some(({ kimlik, kapsam }) => {
+  return (bound ?? []).some(({ kimlik, kapsamAnahtari }) => {
     const current = summaries?.find((item) => item.kimlik === kimlik);
-    return Boolean(current) && (current.kapsam ?? null) !== (kapsam ?? null);
+    return Boolean(current) && (current.kapsamAnahtari ?? null) !== (kapsamAnahtari ?? null);
   });
 }
 

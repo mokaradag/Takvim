@@ -542,7 +542,11 @@ export async function inspectReportSource({ sessionId, body = null, readBody = n
     let next = null;
     if (requested) {
       const scoped = scopedExtraction(document, requested);
-      const full = sameSections(scoped.extraction.bolumler, document.extraction.bolumler);
+      // Birleşimin boş uzantısı ve önbelleksiz formül, kullanılan hücre sayısını değiştirmez.
+      const full = requested.tur === 'hucre'
+        ? scoped.extraction.ozet.hucre === sheetsOf(document).reduce((sum, sheet) =>
+          sum + [...sheet.satirlar.values()].reduce((count, row) => count + row.length, 0), 0)
+        : sameSections(scoped.extraction.bolumler, document.extraction.bolumler);
       next = full ? null : { kapsam: requested.tur === 'sayfa' ? requested : { tur: 'hucre', sayfa: requested.sayfa, aralik: requested.aralik }, ...scoped };
     }
     changed = reportSourceScopeKey(next?.kapsam ?? null) !== reportSourceScopeKey(document.kapsam);
@@ -608,9 +612,9 @@ export function resolveGenerationSources({ raw, sicil, now, deps: overrides = nu
   if (session && expected && (expected.length !== session.belgeler.length || session.belgeler.some(({ kimlik }) => !expected.includes(kimlik)))) {
     throw new ReportSourceError('SOURCE_SELECTION_CHANGED');
   }
-  // İstemcinin gördüğü etiket yalnızca tutarlılık denetimidir. İçerik her zaman oturumdan alınır.
+  // İstemcinin gördüğü kapsam anahtarı yalnızca tutarlılık denetimidir. İçerik her zaman oturumdan alınır.
   if (scopes && session.belgeler.some(({ kimlik, kapsam }) => !excluded.has(kimlik)
-    && scopes[expected.indexOf(kimlik)] !== (kapsam ? reportSourceLocationLabel(kapsam) : null))) {
+    && scopes[expected.indexOf(kimlik)] !== reportSourceScopeKey(kapsam))) {
     throw new ReportSourceError('SOURCE_SELECTION_CHANGED');
   }
   const includedNote = note.value && !excluded.has(REPORT_SOURCE_NOTE_ID) ? note.value : null;

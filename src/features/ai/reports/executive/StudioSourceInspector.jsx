@@ -18,6 +18,7 @@ import {
 
 const NUMBER = new Intl.NumberFormat('tr-TR');
 const SESSION_GONE = new Set(['SOURCE_SESSION_EXPIRED', 'SOURCE_SESSION_NOT_FOUND']);
+const missingSource = ({ code }) => SESSION_GONE.has(code) || code === 'SOURCE_DOCUMENT_NOT_FOUND';
 const ACCESS_LOST = new Set(['UNAUTHORIZED', 'SESSION_REQUIRED', 'SOURCES_DISABLED']);
 
 function problemText(result) {
@@ -26,7 +27,7 @@ function problemText(result) {
   return result.message || 'Önizleme alınamadı.';
 }
 
-export function StudioSourceInspector({ sessionId, documentId, documentName, editable = false, placement = null, remainingMinutes = null, onSession, onFailure, onClose }) {
+export function StudioSourceInspector({ sessionId, documentId, documentName, editable = false, sessionBusy = false, placement = null, remainingMinutes = null, onSession, onFailure, onClose }) {
   const id = useId();
   const containerRef = useRef(null);
   const closeRef = useRef(null);
@@ -70,12 +71,15 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
         // Meşgul oturumda yazma yapılmadı. Sunucu özetini yenilerken girilen aralığı koru.
         if (preserveSelection.current) setState({ status: 'ready', preview: result.belge, problem: null });
         else adoptPreview(result.belge);
-        preserveSelection.current = false;
+        preserveSelection.current = preserveSelection.current && result.kaynakOturumu.isleniyor;
         callbacks.current.onSession?.(result.kaynakOturumu, { changed: false });
       } else if (ACCESS_LOST.has(result.code)) {
         callbacks.current.onFailure?.(result);
         callbacks.current.onClose();
-      } else setState({ status: 'error', preview: null, problem: problemText(result) });
+      } else {
+        if (missingSource(result)) callbacks.current.onFailure?.(result, true);
+        setState({ status: 'error', preview: null, problem: problemText(result) });
+      }
     });
     return () => controller.abort();
   }, [sessionId, documentId, attempt, adoptPreview]);
@@ -102,6 +106,8 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   const selectedBounds = preview?.dosyaTuru === 'xlsx' && (editable || sheet?.kapsamda) && check.ok && check.bounds && xlsx?.kip === 'aralik' ? check.bounds : null;
 
   const changeSelection = (update) => {
+    if (busy) return;
+    if (pdf) setAnchor(null);
     setConfirming(false);
     setMessage('');
     update();
@@ -128,15 +134,24 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
     } else {
       setMessage(problemText(result));
       preserveSelection.current = result.code === 'SOURCE_BUSY';
-      if (preserveSelection.current || ['REQUEST_TIMEOUT', 'NETWORK', 'INVALID_RESPONSE', 'REQUEST_FAILED', 'REQUEST_CANCELLED'].includes(result.code)) setAttempt((value) => value + 1);
+      if (missingSource(result)) {
+        onFailure?.(result, true);
+        setState({ status: 'error', preview: null, problem: problemText(result) });
+      } else if (preserveSelection.current || ['REQUEST_TIMEOUT', 'NETWORK', 'INVALID_RESPONSE', 'REQUEST_FAILED', 'REQUEST_CANCELLED'].includes(result.code)) {
+        onFailure?.(result);
+        setAttempt((value) => value + 1);
+      }
     }
   };
 
   const pagePick = (page, extend) => {
+    if (busy) return;
     setFocusPage(page);
-    if (!editable || !preview.kapsanabilir || !extend) return;
+    if (!editable || !preview.kapsanabilir) return;
+    if (!extend) { setAnchor(page); return; }
     changeSelection(() => {
-      const start = pdf.kip === 'aralik' && pdfRangeCheck(pdf, preview.sayfalar.length).ok ? Number(pdf.ilk) : focusPage;
+      const start = anchor ?? (pdf.kip === 'aralik' && check.ok ? Number(pdf.ilk) : focusPage);
+      setAnchor(start);
       const [first, last] = pdfExtendRange(start, page);
       setPdf({ kip: 'aralik', ilk: String(first), son: String(last) });
     });
@@ -173,6 +188,8 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
           <div><p>{state.problem}</p><button type="button" className="btn ghost" onClick={() => setAttempt((value) => value + 1)}>Yeniden dene</button></div>
         </div>}
         {preview && <>
+          {sessionBusy && <div role="status">Kaynak oturumu meşgul. <button type="button" className="btn ghost sm" disabled={busy}
+            onClick={() => setAttempt((value) => value + 1)}>Kaynak oturumunu yeniden denetle</button></div>}
           <InspectorFacts facts={facts} placement={placement} remainingMinutes={remainingMinutes} />
           {preview.uyarilar.length > 0 && <ul className="ers-source-warnings ers-inspector-warnings" aria-label="Çıkarım uyarıları">
             {preview.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}
@@ -258,7 +275,7 @@ function PdfPane({ id, preview, pdf, setPdf, check, summary, unreadable, editabl
       <header><h5 id={`${id}-sayfa`}>Sayfa {focusedPage.sayfa}</h5>
         <span className={`ers-inspector-tag is-${focusedPage.durum}`}>{PAGE_STATE_LABELS[focusedPage.durum]}</span>
         <span className={`ers-inspector-tag${inRange(focusedPage.sayfa) ? ' is-in' : ' is-out'}`}>{inRange(focusedPage.sayfa) ? 'Kapsamda' : 'Kapsam dışında'}</span></header>
-      {focusedPage.metin ? <div className="ers-inspector-text">{focusedPage.metin}</div>
+      {focusedPage.metin ? <div className="ers-inspector-text" tabIndex={0}>{focusedPage.metin}</div>
         : <p className="ers-hint">Bu sayfada okunabilir metin bulunamadı (taranmış görüntü ya da desteklenmeyen yazı tipi olabilir). Sayfa rapora katkı vermez.</p>}
       {focusedPage.durum === 'kismi' && focusedPage.metin && <p className="ers-hint">Bu sayfanın metni yalnızca kısmen okunabildi; görseldeki ya da okunamayan bölümler rapora yansımaz.</p>}
     </article>}
@@ -313,7 +330,7 @@ function SheetPane({ id, preview, xlsx, setXlsx, sheet, grid, check, selectedBou
         </tbody>
       </table>
     </div> : <p className="ers-hint">Bu çalışma sayfasında işlenmiş hücre yok.</p>}
-    {grid.kesildi && <p className="ers-hint">Önizleme ilk {NUMBER.format(grid.satirlar.length)} satırı ve {NUMBER.format(grid.sutunlar.length)} sütunu gösteriyor. Daha geniş bir aralığı yazarak seçebilirsiniz.</p>}
+    {grid.kesildi && <p className="ers-hint">Önizlemede {NUMBER.format(grid.satirlar.length)} satır ve {NUMBER.format(grid.sutunlar.length)} sütun gösteriliyor. Daha geniş bir aralığı yazarak seçebilirsiniz.</p>}
   </section>;
 }
 
@@ -322,7 +339,7 @@ function DocxPane({ id, preview }) {
   return <section className="ers-inspector-pane" aria-labelledby={`${id}-docx`}>
     <h4 id={`${id}-docx`}>Çıkarılan içerik</h4>
     <p className="ers-hint">Word belgelerinde kapsam seçilmez; işlenen metnin tamamı kullanılır.</p>
-    <ol className="ers-inspector-sections">
+    <ol className="ers-inspector-sections" tabIndex={0}>
       {preview.bolumler.map((section, index) => <li key={index}>
         <span className="ers-inspector-tag">{section.etiket}{section.icerik === 'tablo' ? ' · tablo' : ''}</span>
         <div className="ers-inspector-text">{section.metin}</div>

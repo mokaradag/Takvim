@@ -151,7 +151,7 @@ Aşağıdaki kalemlerin hepsi **0**'dır:
 | --- | --- | --- | --- |
 | A — alan ve hizmet | Hücre aralığı ayrıştırma ve biçimleme, kapsam anahtarı, PDF ve Excel kapsamı, eksik hücre, formül önbelleği, kapsam dışı içeriğin pakete girmemesi, tek hücre kapsamı, sahiplik ve oturum yalıtımı, meşgul oturum, hatalı istek, geçersizleşme, aynı kapsamın değiştirmemesi, dizinde yalnızca kullanılan birleşimler ve kapsamlı uyarı metni | 12/12 | `test/ai-executive-report-sources-scope.test.mjs` |
 | A — yaşam döngüsü | Kapsam değişikliğinin taslağı kapatması, incelemenin hiçbir şeyi değiştirmemesi | geçti | `test/ai-executive-report-sources-lifecycle.test.mjs` |
-| B — dönüşüm | Eylem kataloğu, `blok` kapsamı, istem sürümü, biçim kuralları, yeniden sentezin yalnızca izinli kanıt ve kaynakla çalışması, kapsam dışı içeriğin iletilere girmemesi, bayat öneri, sayı denetimi, işaretlerin korunması, liste sonrası bileşen konumu ve blok sınırında tek blok listenin reddi | 13/13 | `test/ai-executive-report-studio-transforms.test.mjs` |
+| B — dönüşüm | Eylem kataloğu, `blok` kapsamı, istem sürümü, biçim kuralları, yeniden sentezin yalnızca izinli kanıt ve kaynakla çalışması, kapsam dışı içeriğin iletilere girmemesi, bayat öneri, sayı içeren öneriler, işaretlerin korunması, liste sonrası bileşen konumu ve blok sınırında tek blok listenin reddi | 13/13 | `test/ai-executive-report-studio-transforms.test.mjs` |
 | B/C — arayüz (jsdom) | İnceleme penceresi, kapsam sonucu açıklaması, odak, yeniden yükleme sırasında kapsamın engellenmesi; blok önerisinin yapısal karşılaştırması ve etkin eylem kümesi; Bölüm sekmesi (inceleme rozeti, bileşen eylemi, odak tespitteyken yeniden sentez); Alt+F10 | 7/7 ve 63/63 | `…-studio-inspector-ui.test.mjs`, `…-studio-workspace.test.mjs` |
 | Kıyas | `donusum` kipi: başarı, iki istekli üretimde yedek taslak ve toplam istek sınırı, yinelenen koşunun reddi, tamamlanmamış yer ayırmanın ölçülmemiş sayılması, bütün belirteçle sayı karşılaştırması | 59/59 (4 yeni) | `test/ai-executive-report-weekly-team-benchmark.test.mjs` |
 | C — tarayıcı | `kaynakDonusum` 24/24 | geçti | `node scripts/kurumsal-arayuz-kabul.mjs <dış-dizin> kaynakDonusum` |
@@ -266,7 +266,9 @@ Sınırlar koşudan önce, saat 16:40:45 UTC'de depo dışı bir dosyaya yazıld
 - Her dönüşüm: 1 istek, en çok 60.000 önbelleksiz girdi, 24.576 çıktı ve 300 saniye.
 - Toplam: 3 istek.
 
-Her adımdan önce toplam istek sayısı denetlenir.
+Betik her adımdan önce tamamlanan çağrıların kayıtlarını denetler. Sayı belirsizse, beklenmeyen çoklu istek varsa veya bütçe
+dolmuşsa yeni canlı adım başlatmaz. Köprünün tek çağrıda harcadığı gerçek istek sayısı çağrıdan sonra ölçülür.
+Köprü içinde kesin bir ön sınır garanti edilemez.
 
 E4A'nın `PLANNER_CALL_COUNT_UNEXPECTED` sonucundan bu ders çıkarıldı: Kapsamlı üretim bileşensiz yapıldı. Bu
 istem daha kısadır (51.920 karakter) ve istenen çıktı sınırı 55.660'tır. Uygulamanın çıktı sınırları değiştirilmedi.
@@ -318,8 +320,9 @@ Toplam: 3 sağlayıcı isteği, 202 saniye, 51.674 çıktı belirteci (41.037 d�
   Kök neden değerlendirmesi: dönüşüm iletisi yalnızca bölüme ayrılmış kanıt alt kümesini taşır. Model bu alt
   kümeyi bütün kayıt gibi okuyarak sayım ve yokluk çıkarımı yaptı. Bu bir çıkarımdır.
 
-  Sayısal köken denetimi bu hatayı yakalamaz, çünkü her iki sayı da istemde geçer. Sunucu anlamsal eşleştirme yapmaz;
-  bu bilinçli bir kuraldır.
+  Sunucu önerinin yapısını ve belge sınırlarını doğrular. Kıyas betiği kabul edilen önerideki sayıları sonradan
+  istemle karşılaştırır. İki sayı da istemde geçtiği için bu ölçüm sıfır çıktı. İddiaların doğruluğunu yönetici
+  inceler.
 
   Arayüzde öneri yöneticinin önce/sonra incelemesini bekler. Kıyas betiği ise öneriyi "Öneriyi uygula" yoluyla
   uygular ve bu bir yönetici kararı değildir. İstem bu koşudan sonra değiştirilmedi; ölçülen istem ile depodaki istem
@@ -407,7 +410,7 @@ Toplam: 3 sağlayıcı isteği, 202 saniye, 51.674 çıktı belirteci (41.037 d�
 ### Kaynak ve dönüşüm regresyonları (14.12.2026)
 
 - Stüdyo, üretim isteğinde `kaynaklar.belgeKimlikleri` ile aynı sırada isteğe bağlı `kapsamlar` dizisini gönderir.
-  Değer, sunucudan alınan kapsam etiketi veya tüm belge için `null` olur. Sunucu, rapora giren belgelerde
+  Değer, kanonik kapsam anahtarı veya tüm belge için `null` olur. Etiket yalnızca gösterilir. Sunucu, rapora giren belgelerde
   uyuşmazlığı model çağrısından önce `SOURCE_SELECTION_CHANGED` ile reddeder. Eski istek biçimi geçerlidir.
   Kapsam değişikliği ve hata sonrası okuma, taslağın kendi kaynak bağını denetler.
 - Blok dönüşümünde seçimin ve bileşenlerin konumları, gereksiz liste ayırıcıları çıkarıldıktan sonra aynı

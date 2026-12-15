@@ -128,8 +128,8 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         <DetailField config={config} onChange={onChange} />
       </section>
 
-      {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} onFailure={onSourceFailure} locked={busy}
-        describePlacement={(sourceId) => inspectionPlacement(config, sourceId, structureHeadings === null ? [] : structureRows(config, request.kapsam?.tur ?? null, structureHeadings))} />}
+      {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} onFailure={onSourceFailure} locked={busy} loadingDraft={loadingDraft}
+        describePlacement={(sourceId) => placementSession && placementSession !== sources.oturum ? 'Kaynak yerleşimi henüz doğrulanmadı.' : inspectionPlacement(config, sourceId, structureHeadings === null ? [] : structureRows(config, request.kapsam?.tur ?? null, structureHeadings))} />}
 
       {structureHeadings === null
         ? <section className="ers-card"><h3>Rapor yapısı ve kaynak yerleşimi</h3>

@@ -3459,3 +3459,31 @@ test('ekleme iptali aşamayı korur, yalnız başlıklı zorunlu bölüm incelem
     assert.equal(writes, 0);
   });
 });
+
+test('kapsamlı taslak yeniden açılır, salt incelemede yalnızca bağlı belgenin değişmesi taslağı kapatır', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const taslak = { ...initial, kaynaklar: { oturum: TEST_SOURCE_SESSION, ekBilgi: false, belgeler: [
+      { kimlik: 'Y1', kapsam: 'Sayfa 2–3', kapsamAnahtari: 'sayfa:2-3' },
+      { kimlik: 'Y2', kapsam: '“Özet” çalışma sayfası · A1:B2', kapsamAnahtari: 'hucre:A1:B2:Özet' }
+    ] } };
+    const session = { oturum: TEST_SOURCE_SESSION, kalanMs: 60000, butce: {}, belgeler: [
+      { kimlik: 'Y1', kapsam: { tur: 'sayfa', sayfa: [2, 3], etiket: 'Sayfa 2–3' } },
+      { kimlik: 'Y2', kapsam: { tur: 'hucre', sayfa: 'Özet', aralik: 'A1:B2', etiket: 'Özet' } }
+    ] };
+    const studio = studioClient(t, 'kapsamli-belge-donusu', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      if (url.endsWith('/sources/' + TEST_SOURCE_SESSION)) return Response.json({ kaynakOturumu: session });
+      return Response.json({ taslak });
+    });
+    await setImmediate();
+    assert.equal(studio.stage(), 'duzenle');
+    studio.get('onInspectedSession').onInspectedSession({ ...session, belgeler: [...session.belgeler, { kimlik: 'Y3' }] });
+    assert.equal(studio.stage(), 'duzenle');
+    studio.get('onInspectedSession').onInspectedSession({ ...session, belgeler: [session.belgeler[0], { kimlik: 'Y2' }] });
+    assert.equal(studio.stage(), 'yapilandir');
+    assert.equal(studio.get('onGenerate').hasDraft, false);
+  });
+});

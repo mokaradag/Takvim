@@ -5,7 +5,6 @@ import { REPORT_CUSTOM_ROLE_LABELS } from '../../../../domain/ai/report/reportSt
 import { REPORT_COMPONENT_TYPE_LABELS } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { richTextWordCount } from '../../../../domain/ai/report/reportRichText.js';
-import { sectionFreeComponents } from './StudioComponents.jsx';
 
 /**
  * Bilgin Aşama 4I-E4B — bağlamsal paneldeki "Bölüm" sekmesi.
@@ -34,11 +33,10 @@ function sectionSources(draft, sectionId) {
   return { mode: ids ? 'atamali' : 'otomatik', items };
 }
 
-export function StudioSectionPanel({ draft, doc, sectionId, number, edited = false, reviewed = false, componentsAvailable = true, readOnly, onResynthesize, onConfigure, onComponents, onInspectSource }) {
+export function StudioSectionPanel({ draft, doc, sectionId, number, edited = false, reviewed = false, componentsAvailable = true, components = [], readOnly, onResynthesize, onConfigure, onComponents, onInspectSource }) {
   const meta = draft.bolumler.find(({ kimlik }) => kimlik === sectionId);
   const section = doc.bolumler.find(({ kimlik }) => kimlik === sectionId);
   if (!meta || !section) return <p className="ers-hint">Bir bölüm seçin.</p>;
-  const components = sectionFreeComponents(draft.kompozisyon, sectionId);
   const sources = sectionSources(draft, sectionId);
   const role = meta.rol ? (REPORT_CUSTOM_ROLE_LABELS[meta.rol] ?? 'Kurumsal bölüm') : 'Kurumsal bölüm';
   const range = meta.sozcukAraligi;
@@ -63,7 +61,7 @@ export function StudioSectionPanel({ draft, doc, sectionId, number, edited = fal
       <div><dt>Amaç</dt><dd>{meta.amac?.trim() || 'Kurumsal rapor planındaki bölüm rehberiyle yazıldı.'}</dd></div>
       <div><dt>Uzunluk</dt><dd>{NUMBER.format(richTextWordCount(section))} sözcük{range ? ` · önerilen ${NUMBER.format(range[0])}–${NUMBER.format(range[1])}` : ''}</dd></div>
       <div><dt>Bileşenler</dt><dd>{components.length
-        ? components.map((component) => REPORT_COMPONENT_TYPE_LABELS[component.tur] ?? component.tur).join(', ')
+        ? components.map((component) => component ? REPORT_COMPONENT_TYPE_LABELS[component.tur] ?? component.tur : 'Geçersiz bileşen').join(', ')
         : 'Bu bölümde bileşen yok'}</dd></div>
     </dl>
 
@@ -75,11 +73,11 @@ export function StudioSectionPanel({ draft, doc, sectionId, number, edited = fal
           {sources.items.map((item) => <li key={item.kimlik}>
             <span className="ers-source-type" aria-hidden="true">{item.tur}</span>
             <span className="ers-sp-source-copy">
-              <strong>{item.ad}</strong>
+              <strong>{item.ad}</strong>{item.belge && <small>Belge {item.kimlik.slice(1)}</small>}
               <small>{item.kapsam ? `Kapsam: ${item.kapsam}` : item.belge ? 'Tüm belge kullanıldı' : 'Yönetici notu'}</small>
             </span>
             {item.belge && sessionOpen && <button type="button" className="btn ghost sm" onClick={() => onInspectSource(item)}
-              aria-label={`${item.ad} kaynağını incele`}><Icons.Search size={13} aria-hidden="true" /> İncele</button>}
+              aria-label={`${item.ad} kaynağını incele, belge ${item.kimlik.slice(1)}`}><Icons.Search size={13} aria-hidden="true" /> İncele</button>}
           </li>)}
         </ul> : <p className="ers-hint">Bu bölüm için izin verilen ek kaynak yok.</p>}
       </>}

@@ -45,7 +45,7 @@ function documentSummary(document) {
   return `${NUMBER.format(summary.paragraf ?? 0)} paragraf · ${NUMBER.format(summary.baslik ?? 0)} başlık · ${NUMBER.format(summary.tablo ?? 0)} tablo`;
 }
 
-export function StudioSources({ options, value, onChange, onFailure, locked = false, describePlacement = null }) {
+export function StudioSources({ options, value, onChange, onFailure, locked = false, loadingDraft = false, describePlacement = null }) {
   const id = useId();
   const [session, setSession] = useState(null);
   const [availableSessions, setAvailableSessions] = useState([]);
@@ -82,6 +82,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     onChange(valueRef.current, context);
   }, [onChange]);
   const adopt = useCallback((view, { unavailable = null, edited = false } = {}) => {
+    if (view?.oturum !== valueRef.current.oturum) setInspecting(null);
     setSession(view);
     checkedSession.current = view?.oturum ?? null;
     const previous = view?.oturum === valueRef.current.oturum ? valueRef.current.sureSonu : null;
@@ -105,7 +106,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const result = await readReportSourceSession(sessionId, { signal: combined });
       if (combined.aborted || !mounted.current || valueRef.current.oturum !== sessionId) return null;
-      if (result.ok) {
+      if (result.ok && result.kaynakOturumu.oturum === sessionId) {
         adopt(result.kaynakOturumu);
         return result.kaynakOturumu;
       }
@@ -113,7 +114,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       else if (SESSION_GONE.has(result.code)) {
         adopt(null, { unavailable: sessionId });
         onProblem(EXPIRED_SESSION);
-      } else onProblem(result.message);
+      } else onProblem(result.message ?? 'Kaynak oturumu doğrulanamadı.');
       return null;
     } finally {
       if (refreshRef.current === controller) {
@@ -492,7 +493,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
         </span>
         <button type="button" className="btn ghost sm ers-source-inspect" disabled={!value.dogrulandi || value.yukleniyor}
           aria-label={`${document.ad}, belge ${document.kimlik.slice(1)}, incele${document.dosyaTuru === 'docx' ? '' : ' ve kapsam seç'}`}
-          onClick={() => setInspecting({ kimlik: document.kimlik, ad: document.ad })}>
+          onClick={() => setInspecting({ oturum: session.oturum, kimlik: document.kimlik, ad: document.ad })}>
           <Icons.Search size={13} aria-hidden="true" /> İncele
         </button>
         <button type="button" className="btn btn-ghost ers-source-remove" disabled={busy}
@@ -506,10 +507,25 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       </li>)}
     </ul>}
 
-    {inspecting && session && <StudioSourceInspector sessionId={session.oturum} documentId={inspecting.kimlik} documentName={inspecting.ad}
-      editable={!busy} placement={describePlacement?.(inspecting.kimlik) ?? null} remainingMinutes={remainingMinutes}
-      onSession={(view, { changed }) => { if (valueRef.current.oturum === view.oturum) adopt(view, { edited: changed }); }}
-      onFailure={onFailure} onClose={() => setInspecting(null)} />}
+    {inspecting && inspecting.oturum === session?.oturum && inspecting.oturum === value.oturum && <StudioSourceInspector sessionId={session.oturum} documentId={inspecting.kimlik} documentName={inspecting.ad}
+      editable={!busy && !loadingDraft} sessionBusy={session.isleniyor} placement={describePlacement?.(inspecting.kimlik) ?? null} remainingMinutes={remainingMinutes}
+      onSession={(view, { changed }) => {
+        if (valueRef.current.oturum !== view.oturum) return;
+        refreshRef.current?.abort();
+        adopt(view, { edited: changed });
+      }}
+      onFailure={(result) => {
+        if (valueRef.current.oturum !== inspecting.oturum) return;
+        refreshRef.current?.abort();
+        if (SESSION_GONE.has(result.code)) {
+          adopt(null, { unavailable: inspecting.oturum });
+          setProblems([EXPIRED_SESSION]);
+        } else if (result.code === 'SOURCE_DOCUMENT_NOT_FOUND') {
+          setInspecting(null);
+          void refreshSession(inspecting.oturum);
+        } else if (UNCERTAIN_RESULT.has(result.code)) update({ dogrulandi: false });
+        else onFailure?.(result);
+      }} onClose={() => setInspecting(null)} />}
 
     {session && <div className="ers-sources-foot">
       <span>

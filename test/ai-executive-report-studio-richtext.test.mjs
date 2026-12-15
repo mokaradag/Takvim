@@ -1268,3 +1268,26 @@ test('listeye dönüşen paragrafın alt başlığı ve bileşenleri geri almada
     assert.deepEqual(componentSlotPlacements(view), layout);
   }, withSlots(...entries));
 });
+
+test('boş numara ayırıcısında imleç hedef oluşturmaz ve tüm bölüm dönüşümü başlığı listenin önüne koyar', async () => {
+  const numbered = (metin) => ({ tur: 'numara', parcalar: [{ metin }] });
+  const doc = docFromBlocks([numbered('A'), ...narrativeBlocks(''), numbered('B')]);
+  assert.equal(blockRangeInEditor({ state: { doc, selection: TextSelection.create(doc, doc.firstChild.nodeSize + 1) } }), null);
+  const id = 'riskler:alt_baslik.1';
+  await withSectionEditor(narrativeBlocks('A', 'B'), (view) => {
+    const list = docFromBlocks([numbered('A'), numbered('B')]);
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, list.content).setMeta(COMPONENT_SLOTS_TO_END, true));
+    assert.deepEqual(componentSlotPlacements(view), [slot(0, id)]);
+    assert.ok(editorCommands.undo(view.state, view.dispatch));
+    assert.deepEqual(componentSlotPlacements(view), [slot(1, id)]);
+  }, withSlots(slot(1, id)));
+});
+
+test('aralık dışındaki iki boş paragraf arasındaki bileşen canlı konumunu korur', async () => {
+  await withSectionEditor(narrativeBlocks('A', '', '', 'B'), (view) => {
+    setComponentSlots(view, [slot(1)], { moved: 'a', cursor: { pos: 5, doc: view.state.doc } });
+    view.dispatch(view.state.tr.replaceWith(7, 10, docFromBlocks(narrativeBlocks('Yeni')).content).setMeta('ersBlokYerlesimi', [slot(1)]));
+    view.dispatch(view.state.tr.insertText('Y', 4));
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+  }, withSlots(slot(1)));
+});
