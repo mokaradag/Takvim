@@ -78,7 +78,7 @@ test('adım adım taşıma önce komşu bileşenle yer değiştirir, sonra anlat
   entries = editing.stepLayoutEntry(entries, 'faaliyetler:grafik.1', -1, blocks);
   assert.equal(entries, null, 'bölüm başında adım yok');
   assert.equal(editing.normalizeLayoutPosition(blocks, 2), 3);
-  assert.deepEqual(editing.layoutAfterNarrativeReplace([entry('faaliyetler:tablo.1', 1)], 2).map((value) => value.konum), [2]);
+  assert.deepEqual(editing.layoutAfterNarrativeReplace([entry('faaliyetler:tablo.1', 1)], blocks.slice(0, 2)).map((value) => value.konum), [2]);
 });
 
 const cell = (deger, kanit, birim = 'adet') => ({ tur: 'deger', deger, birim, donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, kapsam: { tur: 'rapor' }, kaynak: 'rota', kanitlar: [kanit] });
@@ -526,8 +526,8 @@ test('başlık geri eklenirken ve taşınırken boşta kalan veya bitişik başl
   const placed = editing.insertLayoutEntry([], a, blocks, null);
   assert.equal(placed[0].konum, 2);
   assert.deepEqual(editing.stepLayoutEntry([a, b], a.kimlik, 1, blocks).map((item) => item.konum), [1, 2]);
-  assert.deepEqual(editing.layoutAfterNarrativeReplace([a, b], 2).map((item) => item.konum), [0, 1]);
-  assert.ok(!richText.layoutHeadingsValid(editing.layoutAfterNarrativeReplace([a, b], 1), [paragraph('A')]));
+  assert.deepEqual(editing.layoutAfterNarrativeReplace([a, b], blocks.slice(0, 2)).map((item) => item.konum), [0, 1]);
+  assert.ok(!richText.layoutHeadingsValid(editing.layoutAfterNarrativeReplace([a, b], blocks.slice(0, 1)), [paragraph('A')]));
 });
 
 test('kart dönüşümünde ölçü adı, dönem, proje ve dayanak korunur, sığmayan grafik reddedilir', () => {
@@ -744,5 +744,34 @@ test('bölümün izin vermediği yönetici notu geçerli sınırda da reddedilir
     const opened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
     assert.equal(opened.surum, view.surum);
     assert.deepEqual(opened.belge, view.belge);
+  });
+});
+
+test('kaydedilmiş alt başlık aralıkta listenin arkasında, bölüm dönüşümünde önünde kalır', async () => {
+  const gateway = componentGateway({ ikiParagraf: true });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { studioGateway } = await import('./helpers/executiveStudioHarness.mjs');
+    const response = [{ tur: 'madde', metin: 'İlk adım' }, { tur: 'madde', metin: 'Son adım' }];
+    const transform = studioGateway(() => ({ text: JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: response }) }));
+    for (const target of [{ kapsam: 'blok', bloklar: { ilk: 0, son: 0 } }, { kapsam: 'bolum' }]) {
+      const view = await generate(deps, config());
+      const heading = freeOf(view, 'faaliyetler').find(({ tur }) => tur === 'alt_baslik');
+      const saved = await save(deps, view, withLayout(view, 'faaliyetler', [entry(heading.kimlik, 1)]));
+      const proposal = await svc.refineStudioDraft({ draftId: view.kimlik, deps: { ...deps, gateway: () => transform },
+        body: { surum: saved.surum, bolum: 'faaliyetler', eylem: 'maddele', ...target } });
+      assert.deepEqual(proposal.oneri.bloklar, response);
+      const current = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+      const belge = structuredClone(current.belge);
+      const section = belge.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
+      assert.deepEqual(section.bilesenler, [{ ...entry(heading.kimlik, 1), baslik: null, cizim: null }]);
+      const list = proposal.oneri.bloklar.map(({ tur, metin }) => ({ tur, parcalar: [{ metin }] }));
+      section.bloklar = target.bloklar ? [...list, ...section.bloklar.slice(1)] : list;
+      section.bilesenler = target.bloklar
+        ? editing.layoutAfterBlockRangeReplace(section.bilesenler, target.bloklar, list.length, section.bloklar)
+        : editing.layoutAfterNarrativeReplace(section.bilesenler, list);
+      const applied = await save(deps, current, belge);
+      assert.deepEqual(freeOf(applied, 'faaliyetler').map(({ kimlik, konum }) => [kimlik, konum]), [[heading.kimlik, target.bloklar ? 2 : 0]]);
+    }
+    assert.equal(transform.calls.length, 2);
   });
 });

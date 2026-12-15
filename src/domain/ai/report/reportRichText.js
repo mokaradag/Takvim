@@ -170,7 +170,6 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
   if (document.sema !== RICH_TEXT_SCHEMA) throw new RichTextError('RICH_TEXT_VERSION', '$.sema');
   const sections = denseArray(document.bolumler, RICH_TEXT_LIMITS.maxSections, '$.bolumler');
   if (!Array.isArray(sectionIds) || sections.length !== sectionIds.length) throw new RichTextError('RICH_TEXT_SECTIONS', '$.bolumler');
-  let totalChars = 0;
   // 4I-E4A: taşınabilir bölümler (özel yapıda açılış ile kapanış arası) yalnızca birbirleriyle yer değiştirir.
   const movable = new Set(Array.isArray(movableSectionIds) ? movableSectionIds.filter((id) => sectionIds.includes(id)) : []);
   const seenSections = new Set();
@@ -203,7 +202,6 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
       const text = parcalar.map((run) => run.metin).join('');
       const limit = block.tur === 'alt_baslik' ? RICH_TEXT_LIMITS.maxHeadingChars : RICH_TEXT_LIMITS.maxBlockChars;
       if (codePoints(text) > limit) throw new RichTextError('RICH_TEXT_LIMIT', blockPath);
-      if (hasRenderableReportText(text)) totalChars += codePoints(text);
       return { tur: block.tur, parcalar };
     });
     let highlight = null;
@@ -214,16 +212,12 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
       const normalized = raw.normalize('NFC').trim();
       if (codePoints(normalized) > RICH_TEXT_LIMITS.maxHighlightChars) throw new RichTextError('RICH_TEXT_LIMIT', `${path}.one_cikan_tespit`);
       highlight = hasRenderableReportText(normalized) ? normalized : null;
-      if (highlight) totalChars += codePoints(highlight);
     }
     const bloklar = compactRichTextBlocks(blocks);
     if (!Object.hasOwn(section, 'bilesenler') || section.bilesenler === undefined) return { kimlik: section.kimlik, bloklar, one_cikan_tespit: highlight };
     const bilesenler = validateRichTextLayout(section.bilesenler, section.kimlik, bloklar, `${path}.bilesenler`);
     if (bilesenler.length && !bloklar.length) throw new RichTextError('RICH_TEXT_LAYOUT', path);
     if (!layoutHeadingsValid(bilesenler, bloklar)) throw new RichTextError('RICH_TEXT_LAYOUT', path);
-    for (const entry of bilesenler) {
-      if (entry.kaynak.tur === 'yonetici') totalChars += codePoints(entry.kaynak.metin);
-    }
     return { kimlik: section.kimlik, bloklar, one_cikan_tespit: highlight, bilesenler };
   });
   const ids = new Set();
@@ -248,7 +242,7 @@ export function validateRichTextDocument(document, { sectionIds, movableSectionI
       drafts.add(entry.kaynak.bilesen);
     }
   }
-  if (totalChars > RICH_TEXT_LIMITS.maxDocumentChars) throw new RichTextError('RICH_TEXT_LIMIT', '$');
+  if (richTextDocumentChars(out) > RICH_TEXT_LIMITS.maxDocumentChars) throw new RichTextError('RICH_TEXT_LIMIT', '$');
   return deepFreeze({ sema: RICH_TEXT_SCHEMA, bolumler: out });
 }
 
@@ -399,6 +393,19 @@ export function richTextSectionLines(section) {
 
 export function richTextSectionText(section) {
   return richTextSectionLines(section).join('\n\n');
+}
+
+/** Kanonik belgede karakter kotasına giren metinler. */
+export function richTextDocumentChars(sections) {
+  let total = 0;
+  for (const section of sections) {
+    for (const block of section.bloklar) total += codePoints(richTextBlockText(block));
+    if (section.one_cikan_tespit) total += codePoints(section.one_cikan_tespit);
+    for (const entry of section.bilesenler ?? []) {
+      if (entry.kaynak.tur === 'yonetici') total += codePoints(entry.kaynak.metin);
+    }
+  }
+  return total;
 }
 
 /** Bölümün sözcük sayısı (Türkçe metin için boşlukla ayrılmış sözcükler). */

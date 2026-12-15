@@ -1,5 +1,6 @@
 import {
   deleteReportSource,
+  inspectReportSource,
   readReportSourceSession,
   REPORT_SOURCE_UPLOAD_BODY_BYTES,
   REPORT_SOURCE_UPLOAD_TIMEOUT_MS,
@@ -54,6 +55,22 @@ export const DELETE = withRouteObservability('ai.api.report.sources.delete', asy
     return studioJson({ ok: true, ...(await deleteReportSource({
       sessionId: context?.params?.sessionId,
       readBody: () => readOptionalStudioBody(request, { maxBytes: STUDIO_SMALL_BODY_BYTES })
+    })) });
+  } catch (error) {
+    return studioErrorResponse(error, request.signal);
+  }
+});
+
+/**
+ * 4I-E4B: tek belgenin sınırlı içerik incelemesi (`{ belge }`) ve kapsam kararı (`{ belge, kapsam }`). İnceleme
+ * hiçbir şeyi değiştirmez; kapsam değişikliği belgeyi kullanan taslakları mevcut kaynak yaşam döngüsüyle geçersiz kılar.
+ */
+export const PATCH = withRouteObservability('ai.api.report.sources.inspect', async (request, context) => {
+  try {
+    assertStudioRequest(request);
+    return studioJson({ ok: true, ...(await inspectReportSource({
+      sessionId: context?.params?.sessionId,
+      readBody: () => readStudioBody(request, { maxBytes: STUDIO_SMALL_BODY_BYTES })
     })) });
   } catch (error) {
     return studioErrorResponse(error, request.signal);

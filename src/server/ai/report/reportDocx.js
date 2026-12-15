@@ -526,7 +526,8 @@ function summarizeSources(sourcePackage) {
   return {
     docx: count('docx'), pdf: count('pdf'), xlsx: count('xlsx'),
     ekBilgi: sourcePackage.kaynaklar.some((source) => source.tur === 'yonetici_notu'),
-    islenmeyenIcerik: documents.some((document) => reportSourceHasUnprocessedContent(document.uyarilar))
+    islenmeyenIcerik: documents.some((document) => reportSourceHasUnprocessedContent(document.uyarilar)),
+    kapsamli: documents.filter((document) => document.kapsam).length
   };
 }
 
@@ -547,6 +548,8 @@ function supplementarySourceSentences(summary) {
     ? 'Bu kaynaklar doğrulanmış Rota kaydı değildir; yalnızca metin ve tablo içerikleri bu rapor için geçici olarak işlenmiş, belgelerdeki görseller, grafikler, diyagramlar ve taranmış sayfalar analiz edilmemiştir.'
     : 'Ek bilgi notu doğrulanmış Rota kaydı değildir.');
   if (summary.islenmeyenIcerik) sentences.push('Ek belgelerin işlenmeyen ya da dışarıda bırakılan bölümleri inceleme sırasında yöneticiye uyarı olarak gösterilmiştir.');
+  // 4I-E4B: kapsam seçilmediyse cümle yazılmaz; önceki belgeler bayt düzeyinde aynı kalır.
+  if (summary.kapsamli) sentences.push(`${NUMBER.format(summary.kapsamli)} belgenin yalnızca yöneticinin seçtiği sayfa ya da hücre aralığı kullanılmıştır.`);
   return sentences;
 }
 

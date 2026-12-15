@@ -23,6 +23,7 @@ import {
 import { appendixPresentation, formatDayRange, preflightStudioConfig, sectionNumber, setStudioComponents, studioComponentChoices, studioComponentSections, studioComponentsEnabled, studioPresentationComponents, summarizeStudioConfig, studioScopeLabel, studioSourceNoteError, toggleStudioComponent } from './studioModel.js';
 import { REPORT_COMPONENT_TYPE_LABELS, sectionPresentationConflicts } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { StudioSources } from './StudioSources.jsx';
+import { inspectionPlacement } from './studioSourceInspection.js';
 import { StudioStructure } from './StudioStructure.jsx';
 import { dropSourceMappings, structurePlacementSummary, structureReportPlan, structureRows, structureSectionAssignments, structureSectionConflicts, structureSourceAvailability, toggleOptionalSection } from './studioStructureModel.js';
 import { useStudioTextEdit } from './studioTextEdit.js';
@@ -127,7 +128,8 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
         <DetailField config={config} onChange={onChange} />
       </section>
 
-      {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} onFailure={onSourceFailure} locked={busy} />}
+      {sourcesOpen && <StudioSources options={options.kaynaklar} value={sources} onChange={onSourcesChange} onFailure={onSourceFailure} locked={busy} loadingDraft={loadingDraft}
+        describePlacement={(sourceId) => placementSession && placementSession !== sources.oturum ? 'Kaynak yerleşimi henüz doğrulanmadı.' : inspectionPlacement(config, sourceId, structureHeadings === null ? [] : structureRows(config, request.kapsam?.tur ?? null, structureHeadings))} />}
 
       {structureHeadings === null
         ? <section className="ers-card"><h3>Rapor yapısı ve kaynak yerleşimi</h3>

@@ -1,7 +1,7 @@
 import 'server-only';
 import { bindReportDraft, reportDraftMatchesSources } from '../../../domain/ai/report/reportProvenance.js';
 import { reportCompositionKnownRefs, ReportComponentError, validateReportComponent } from '../../../domain/ai/report/reportComponentComposition.js';
-import { cardConversionLabels, materializeLayoutEntry, layoutAfterNarrativeReplace, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
+import { cardConversionLabels, materializeLayoutEntry, layoutAfterBlockRangeReplace, layoutAfterNarrativeReplace, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
 import {
   canonicalRichTextRuns,
   draftToRichTextDocument,
@@ -68,9 +68,18 @@ export function editedSectionIds(original, current) {
  * Önerinin, kaydedilmiş belgenin üzerinde uygulandığında metin sınırlarına uyduğunu doğrular. `movableSectionIds`,
  * kaydedilmiş belgenin bölüm sırasını doğrulamak için Stüdyo hizmetinden gelir.
  */
-export function validateStudioRefinement(entry, section, proposal, selection, movableSectionIds = null) {
+export function validateStudioRefinement(entry, section, proposal, selection, movableSectionIds = null, range = null) {
   let blocks;
-  if (selection) {
+  let layout = null;
+  if (proposal.bloklar) {
+    // 4I-E4B dönüşümü: öneri blokları bölümün tamamının ya da seçili blok aralığının yerine geçer.
+    const replacement = proposal.bloklar.map(({ tur, metin }) => ({ tur, parcalar: [{ metin }] }));
+    blocks = range ? [...section.bloklar.slice(0, range.ilk), ...replacement, ...section.bloklar.slice(range.son + 1)] : replacement;
+    if (section.bilesenler) {
+      layout = range ? layoutAfterBlockRangeReplace(section.bilesenler, range, replacement.length, blocks) : layoutAfterNarrativeReplace(section.bilesenler, blocks);
+      if (!layout) throw new StudioEditError('RICH_TEXT_LAYOUT', section.kimlik);
+    }
+  } else if (selection) {
     const { blockIndex, from, to } = selection;
     const block = section.bloklar[blockIndex];
     const before = [];
@@ -94,7 +103,7 @@ export function validateStudioRefinement(entry, section, proposal, selection, mo
     // Bileşen yerleşimi yeni anlatıya taşınır: konum yeni blok sayısını aşamaz ve listeyi bölemez.
     bolumler: entry.belge.bolumler.map((item) => item.kimlik === section.kimlik ? {
       ...item, bloklar: blocks,
-      ...(!selection && item.bilesenler ? { bilesenler: layoutAfterNarrativeReplace(item.bilesenler, blocks.length) } : {})
+      ...(layout ? { bilesenler: layout } : !selection && !proposal.bloklar && item.bilesenler ? { bilesenler: layoutAfterNarrativeReplace(item.bilesenler, blocks) } : {})
     } : item)
   }, entry.draft, movableSectionIds);
   requireStudioNarrative(document, entry.plan);

@@ -143,6 +143,19 @@ test('bölüm planı: kısmi görünürlük, kısmi hareket, tarihsiz tamamlanan
   assert.ok(plan.buildReportSectionPlan(pkg, style).bolumler[0].zorunlu_aciklamalar.some((d) => d.kimlik === 'karsilastirma_kurulamadi'));
 });
 
+test('seyrek kanıtta ilk yazımın tek paragraf kuralı listeye dönüşüm istemine taşınmaz', async () => {
+  const { buildRefinementMessages } = await import('../src/domain/ai/report/reportRefinement.js');
+  const evidencePackage = pkgOf('S42');
+  const sparse = plan.buildReportSectionPlan(evidencePackage, style);
+  const planSection = sparse.bolumler[0];
+  const messages = buildRefinementMessages({ style, evidencePackage, plan: sparse, planSection, scope: 'bolum',
+    actionId: 'maddele', transform: { sectionBlocks: [{ tur: 'paragraf', metin: 'İki iş sonuçlandı.' }] } });
+  assert.match(planSection.yonerge, /tek kısa paragrafla/u);
+  assert.doesNotMatch(messages[1].content, /tek kısa paragrafla/u);
+  assert.match(messages[1].content, /Kanıt dar/u);
+  assert.match(messages[1].content, /en az iki/iu);
+});
+
 test('bölüm planı: seyrek kanıtta bütçe ve paragraf sayısı daralır; risk odaklı istekte risk yoksa bu açıkça istenir', () => {
   const sparse = plan.buildReportSectionPlan(pkgOf('S42'), style);
   const rich = plan.buildReportSectionPlan(pkgOf('S01'), style);
@@ -522,7 +535,7 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da u
   // Hiçbir uç ya da tarayıcı modülü yazarı içe aktarmaz; yalnızca iç yazar modülleri birbirini içe aktarabilir. 4I-D
   // Yönetici Rapor Stüdyosu'nun HTTP yüzeyi yazara yalnızca sunucu hizmeti üzerinden ulaşır: hizmet tek yazım çağrısını
   // başlatır, varlık yükleyicisi kanonik stili yazar doğrulayıcısıyla denetler, düzeltme sözleşmesi taslak ayrıştırıcısının
-  // yinelenen anahtar denetimini ve yazar kanıt izdüşümünü paylaşır. Uç dosyaları bu listede değildir.
+  // yinelenen anahtar denetimini, bölüm rehberini, rapor üst bilgisini ve kanıt izdüşümünü paylaşır. Uç dosyaları bu listede değildir.
   const allowedInternalImporters = new Set([
     'src/domain/ai/report/reportSectionPlan.js',
     'src/domain/ai/report/reportWriterPrompt.js',
@@ -551,8 +564,8 @@ test('mimari: yazar modülleri model adı, ortam değişkeni, SQL, araç ya da u
     [assetsFile, new Map([['../../../domain/ai/report/reportSectionPlan.js', ['requireWriterStyle']]])],
     ['src/domain/ai/report/reportRefinement.js', new Map([
       ['./reportDraft.js', ['assertNoDuplicateJsonKeys', 'ReportDraftError']],
-      ['./reportSectionPlan.js', ['MAX_PARAGRAPHS_PER_SECTION', 'resolveWriterStyle']],
-      ['./reportWriterPrompt.js', ['projectEvidencePackageForWriter']]
+      ['./reportSectionPlan.js', ['MAX_PARAGRAPHS_PER_SECTION', 'resolveWriterStyle', 'transformSectionGuidance']],
+      ['./reportWriterPrompt.js', ['projectEvidencePackageForWriter', 'reportMeta']]
     ])]
   ]);
   const extractStringNode = (node) => {

@@ -26,6 +26,15 @@
  *
  * Rapor kiplerinde `--ayrinti kisa|standart|kapsamli` kullanılabilir. Oynatma özgün koşunun ayrıntısını kullanır;
  * koşu ve taban için varsayılan cetveldeki Kapsamlıdır. Kayıt dizini depo dışında olmalıdır.
+ *
+ * 4I-E4B:
+ *   donusum --kayit <dizin>
+ *       Üç ayrı köprü çağrısı: (1) bileşensiz, ek kaynaklı rapor üretimi, (2) aynı bölümdeki iki komşu paragrafın madde
+ *       listesine dönüşümü (blok kapsamı), (3) alt başlıksız başka bir bölümün yeniden sentezi. Her adımın bütçesi ve
+ *       defteri ayrıdır; adım başlamadan önce bütün defterlerdeki sağlayıcı isteği toplamı üç sınırıyla karşılaştırılır.
+ *       Yeniden deneme, model yükseltme ya da köprü gevşetmesi yoktur. Canlı üretim reddedilirse dönüşümler açıkça
+ *       etiketlenen belirlenimci yedek taslak üzerinde (yine canlı modelle ve aynı sınırla) yapılır; üretim yinelenmez.
+ *       Öneri sunucuda doğrulanır, taslağa yönetici kabulü gibi uygulanıp kaydedilir; ham yanıtlar kayıt dizininde kalır.
  */
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -33,6 +42,8 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realp
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { richTextWordCount } from '../src/domain/ai/report/reportRichText.js';
+import { reportTransformFreeChars, reportTransformTarget } from '../src/domain/ai/report/reportRefinementActions.js';
 import { REPORT_DETAIL_LEVELS } from '../src/domain/ai/report/reportRequest.js';
 import { canonicalJson } from '../src/domain/ai/report/reportProvenance.js';
 
@@ -44,7 +55,11 @@ const EFFORT = 'low';
 /** Köprü çağrı hakkını ve istenen çıktı sınırını önceden ayarlar. Gerçek istek ve belirteç kullanımı sonradan denetlenir. */
 export const KIYAS_BUTCELERI = Object.freeze({
   belgeler: Object.freeze({ saglayici_istegi: 1, onbelleksiz_girdi: 20000, cikti_dusunme_dahil: 24000, cagri_suresi_ms: 600000 }),
-  kosu: Object.freeze({ saglayici_istegi: 1, onbelleksiz_girdi: 120000, cikti_dusunme_dahil: 64000, cagri_suresi_ms: 600000 })
+  kosu: Object.freeze({ saglayici_istegi: 1, onbelleksiz_girdi: 120000, cikti_dusunme_dahil: 64000, cagri_suresi_ms: 600000 }),
+  // 4I-E4B: dönüşüm adımının çıktı tavanı uygulamanın kendi düzeltme sınırıdır (REFINEMENT_MAX_OUTPUT_TOKENS); istenen sınır
+  // her istekte uygulamanın hesapladığı değerdir ve bu tavanı aşamaz.
+  donusum: Object.freeze({ saglayici_istegi: 1, onbelleksiz_girdi: 60000, cikti_dusunme_dahil: 24576, cagri_suresi_ms: 300000 }),
+  donusumToplam: Object.freeze({ saglayici_istegi: 3 })
 });
 
 function args(argv) {
@@ -66,6 +81,9 @@ function args(argv) {
   }
   if (options.ayrinti !== undefined && !REPORT_DETAIL_LEVELS.includes(options.ayrinti)) {
     throw new Error(`Geçersiz ayrıntı düzeyi: ${options.ayrinti}`);
+  }
+  if (mode === 'donusum' && (options.bilesenler !== undefined || options['yonetici-karari'] !== undefined)) {
+    throw new Error('Dönüşüm koşusu bileşensizdir ve onay kararı almaz.');
   }
   if (options.bilesenler !== undefined && (!['acik', 'kapali'].includes(options.bilesenler) || !['kosu', 'oynat'].includes(mode))) {
     throw new Error('--bilesenler acik|kapali yalnızca koşu ve oynatmada kullanılabilir.');
@@ -178,15 +196,19 @@ function ledgerRows(file) {
 
 /** Köprü defterinden kullanım özeti: yer ayırma satırları sayılmaz; düşünme belirteçleri çıktı ayrıntısından okunur. */
 function usageSummary(allRows, budget) {
-  const incomplete = allRows.includes(null);
   const rows = allRows.filter((row) => row && !row.reserved);
+  const reservations = allRows.filter((row) => row?.reserved);
+  const incomplete = allRows.includes(null)
+    || reservations.some((row) => row.callId && !rows.some((item) => item.callId === row.callId))
+    || reservations.filter((row) => !row.callId).length > rows.filter((row) => !row.callId).length;
   const sum = (read) => {
     const values = rows.map(read);
     const measured = values.filter((value) => Number.isSafeInteger(value) && value >= 0);
     const known = measured.reduce((total, value) => total + value, 0);
     return { known, total: !incomplete && measured.length && measured.length === values.length ? known : null };
   };
-  const calls = sum((row) => row.apiCalls);
+  // Köprü yalnızca başlatılamayan süreçte sıfır girdiyi doğrular. Süre aşımındaki boş yanıt ölçüm değildir.
+  const calls = sum((row) => row.apiCalls === 0 && row.usage?.input_tokens !== 0 ? null : row.apiCalls);
   const tokens = {
     input_tokens: sum((row) => row.usage?.input_tokens),
     cache_creation_input_tokens: sum((row) => row.usage?.cache_creation_input_tokens),
@@ -705,17 +727,273 @@ async function baseline(options) {
   process.stdout.write(`${JSON.stringify(results, null, 2)}\n`);
 }
 
-let options;
-try {
-  options = args(process.argv.slice(2));
-} catch (error) {
-  process.stderr.write(`${error.message}\n`);
-  process.exit(2);
+// ---------------------------------------------------------------------------------------------------------------------
+// 4I-E4B canlı dönüşüm nitelendirmesi
+// ---------------------------------------------------------------------------------------------------------------------
+
+const TRANSFORM_STEPS = Object.freeze(['uretim', 'maddele', 'sentez']);
+const stepLedger = (dir, step) => path.join(dir, `donusum-${step}-defteri.jsonl`);
+const stepResponse = (dir, step) => path.join(dir, `donusum-${step}-ham-yanit.json`);
+const wordCount = (blocks) => richTextWordCount({ bloklar: blocks.map((block) => block.parcalar ? block : { parcalar: [{ metin: block.metin }] }) });
+const numbersIn = (text) => [...new Set(text.replaceAll('−', '-').match(/(?:(?<![\p{L}\p{N}])-)?\p{Nd}+(?:[.,]\p{Nd}+|[ \t\u00a0\u202f]\p{Nd}{3}(?!\p{Nd}))*/gu) ?? [])];
+const blockPlain = (block) => block.metin ?? (block.parcalar ?? []).map(({ metin }) => metin).join('');
+
+/**
+ * Bütün adım defterlerinde ölçülen sağlayıcı isteği toplamı; ölçülemeyen satır ya da tamamlama satırı olmayan yer
+ * ayırma (ör. köprü ayırmadan sonra sonlandırıldı) varsa `null` (sınır doldu sayılır). Yer ayırma ile tamamlama
+ * `callId` üzerinden eşlenir; yalnızca tamamlama satırları sayılır, böylece bir çağrı iki kez sayılmaz.
+ */
+function transformRequestsUsed(dir, steps) {
+  let total = 0;
+  for (const step of TRANSFORM_STEPS) {
+    const rows = ledgerRows(stepLedger(dir, step));
+    if (!rows.length && !steps[step].istem_ozeti) continue;
+    const { usage } = usageSummary(rows, steps[step].butce ?? KIYAS_BUTCELERI.donusum);
+    if (usage.saglayici_api_istegi === null) return null;
+    total += usage.saglayici_api_istegi;
+  }
+  return total;
 }
-const modes = { belgeler: generateDocuments, kosu: (opts) => reportRun(opts, 'kosu'), oynat: (opts) => reportRun(opts, 'oynat'), taban: baseline };
-// Kip yalnızca bu tablonun kendi anahtarlarından seçilir; kalıtılmış nesne özellikleri kip sayılmaz.
-if (!Object.hasOwn(modes, options.mode ?? '')) {
-  process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban --kayit <depo dışı dizin> [--ayrinti kisa|standart|kapsamli] [--yonetici-karari korundu] [--bilesenler acik|kapali]\n--ayrinti yalnızca kosu, oynat ve taban kiplerinde kullanılabilir.\n');
-  process.exit(2);
+
+/**
+ * Madde dönüşümünün hedefi (model çağrısı olmadan, belge sırasıyla): önce aynı bölümdeki iki komşu dolu paragraf; yoksa
+ * birden çok cümleli ilk paragraf; o da yoksa ilk dolu paragraf.
+ */
+function paragraphTarget(document) {
+  const paragraphs = document.bolumler.flatMap((section) => section.bloklar.map((block, index) => ({ section, block, index })))
+    .filter(({ block }) => block.tur === 'paragraf' && blockPlain(block).trim());
+  const freeChars = reportTransformFreeChars(document);
+  const fits = ({ section, index }, count) => !reportTransformTarget(section.bloklar, { ilk: index, son: index + count - 1 }, section.bilesenler, freeChars).problem('maddele');
+  const pair = paragraphs.find((item, position) => paragraphs[position + 1]?.section === item.section
+    && paragraphs[position + 1].index === item.index + 1 && fits(item, 2));
+  const single = pair ? null : paragraphs.find((item) => blockPlain(item.block).split(/(?<=[.!?])\s+/u).filter(Boolean).length > 1 && fits(item, 1))
+    ?? paragraphs.find((item) => fits(item, 1));
+  const chosen = pair ?? single;
+  return chosen ? { bolum: chosen.section.kimlik, ilk: chosen.index, son: pair ? chosen.index + 1 : chosen.index } : null;
 }
-await modes[options.mode](options);
+
+/**
+ * Önerinin içeriksiz ölçümü: blok türleri, sözcük sayısı ve istem iletilerinde (bölüm metni, kanıt ve izinli ek
+ * kaynak) geçmeyen sayılar. Sayılar bütün belirteç olarak karşılaştırılır: istemdeki `2026`, öneride yeni olan `202`
+ * sayısını örtmez. Ölçüm kayıt içindir; öneriyi kabul ya da reddetmez.
+ */
+export function proposalMeasure(proposal, beforeBlocks, messages) {
+  const after = proposal.oneri.bloklar ?? [];
+  // Sistem ve çıktı kuralları olgu değildir. Son ileti yalnız hedef blokları ve komşu metni taşır.
+  const facts = messages.slice(2, -1).flatMap(({ content }) => {
+    const data = JSON.parse(content.slice(content.indexOf('\n{') + 1));
+    return data.kanitlar?.map(({ id, gorev_kaniti, bagimliliklar, ...record }) => {
+      if (bagimliliklar) {
+        const { oncul, ardil, ...counts } = bagimliliklar;
+        record.bagimliliklar = counts;
+      }
+      return JSON.stringify(record);
+    })
+      ?? data.parcalar.map(({ metin }) => metin);
+  });
+  const promptNumbers = new Set(numbersIn([...facts, messages.at(-1).content].join('\n')));
+  const numbers = numbersIn(after.map(blockPlain).join('\n'));
+  const types = {};
+  for (const block of after) types[block.tur] = (types[block.tur] ?? 0) + 1;
+  return {
+    blok_turleri: types,
+    blok_sayisi: { once: beforeBlocks.length, sonra: after.length },
+    sozcuk: { once: wordCount(beforeBlocks), sonra: wordCount(after) },
+    sayi: numbers.length,
+    istemde_olmayan_sayi: numbers.filter((value) => !promptNumbers.has(value)).length
+  };
+}
+
+/** Öneriyi yönetici kabulü gibi uygular: blok aralığı ya da bölüm değişir, bileşen konumları aynı kuralla kayar. */
+async function applyProposal(svc, deps, draftId, proposal) {
+  const { layoutAfterBlockRangeReplace, layoutAfterNarrativeReplace } = await import('../src/domain/ai/report/reportCompositionEditing.js');
+  const current = await svc.readStudioDraft({ draftId, deps });
+  const section = current.belge.bolumler.find((item) => item.kimlik === proposal.bolum);
+  const proposed = proposal.oneri.bloklar.map(({ tur, metin }) => ({ tur, parcalar: [{ metin }] }));
+  const range = proposal.bloklar ?? null;
+  const bloklar = range ? [...section.bloklar.slice(0, range.ilk), ...proposed, ...section.bloklar.slice(range.son + 1)] : proposed;
+  const bilesenler = section.bilesenler && (range ? layoutAfterBlockRangeReplace(section.bilesenler, range, proposed.length, bloklar)
+    : layoutAfterNarrativeReplace(section.bilesenler, proposed));
+  const belge = { ...current.belge, bolumler: current.belge.bolumler.map((item) => (item.kimlik === section.kimlik ? { ...item, bloklar, ...(bilesenler ? { bilesenler } : {}) } : item)) };
+  const saved = await svc.saveStudioDraft({ draftId, deps, body: { surum: current.surum, belge } });
+  return saved.surum > current.surum;
+}
+
+async function transformRun(options) {
+  const dir = recordDir(options.kayit);
+  const recordPath = path.join(dir, 'donusum-olcumu.json');
+  // Önceki koşunun izi varsa hiçbir köprü çağrısı yapılmadan durulur: canlı dönüşüm koşusu yinelenmez.
+  const files = [recordPath, ...TRANSFORM_STEPS.flatMap((item) => [stepLedger(dir, item), stepResponse(dir, item)])];
+  if ([...files, path.join(dir, 'donusum-kayit-ayirmasi')].some((file) => existsSync(file))) {
+    throw new Error('Bu kayıt dizininde dönüşüm koşusu için yer ayrılmış; canlı dönüşüm koşusu yinelenmez.');
+  }
+  const identity = await ledgerIdentity();
+  const { WEEKLY_TEAM_LEDGER } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
+  const detail = options.ayrinti ?? WEEKLY_TEAM_LEDGER.rapor.ayrinti;
+  const total = KIYAS_BUTCELERI.donusumToplam.saglayici_istegi;
+  const started = performance.now();
+  const steps = Object.fromEntries(TRANSFORM_STEPS.map((step) => [step, { sonuc: 'calismadi' }]));
+  // Köprü içindeki gerçek sayı çağrıdan sonra bilinir. Beklenmeyen çoklu istekten sonra canlı adım başlatma.
+  let accountingError = null;
+  const requestsUsed = () => {
+    if (accountingError) return null;
+    try {
+      return transformRequestsUsed(dir, steps);
+    } catch (error) {
+      accountingError = failureOf(error);
+      return null;
+    }
+  };
+  const canStart = (used) => used !== null && used < total
+    && !Object.values(steps).some((record) => record.saglayici_api_istegi > 1 || record.neden?.kod === 'PLANNER_CALL_COUNT_UNEXPECTED');
+  let step = null;
+  let reserved = false;
+  const respond = async (request) => {
+    const { writerResponseFor } = await import('../test/helpers/executiveStudioHarness.mjs');
+    // Yedek taslak model çağırmaz; yalnızca canlı üretim reddedildiğinde dönüşümlere zemin olur.
+    if (step === 'yedek') return { text: writerResponseFor(request.messages), finishReason: 'stop', usage: { promptTokens: 0, completionTokens: 0 } };
+    const used = requestsUsed();
+    if (!canStart(used)) {
+      throw Object.assign(new Error('İstek bütçesi doğrulanamadı veya sınır doldu. Adım başlatılmadı.'), { code: 'KIYAS_TOPLAM_ISTEK_SINIRI', details: { kullanilan: used, sinir: total } });
+    }
+    if (!reserved) {
+      reserveLiveRecord(dir, 'donusum', files);
+      reserved = true;
+    }
+    const budget = step === 'uretim' ? KIYAS_BUTCELERI.kosu : KIYAS_BUTCELERI.donusum;
+    const ledger = stepLedger(dir, step);
+    const record = steps[step];
+    record.butce = budget;
+    record.istenen_cikti_siniri = request.maxOutputTokens;
+    record.istem_ozeti = sha256(JSON.stringify(request.messages));
+    record.istem_karakteri = promptLength(request.messages);
+    const result = await runAdapter({ messages: request.messages, tools: [], toolChoice: 'none', maxOutputTokens: request.maxOutputTokens }, { ledger, budget });
+    const text = typeof result.parsed?.text === 'string' ? result.parsed.text : '';
+    Object.assign(record, { kopru_sure_ms: result.sure_ms, bitis_nedeni: result.parsed?.finishReason ?? null, yanit_ozeti: sha256(text) });
+    let evidenceFailure = null;
+    try {
+      const { usage, budgetResult } = readLedgerUsage(ledger, budget);
+      Object.assign(record, usage, { butce_durumu: budgetResult });
+    } catch (error) {
+      evidenceFailure = error;
+      accountingError = failureOf(error.cause ?? error);
+      record.butce_durumu = 'olculemedi';
+    }
+    try {
+      publishFile(stepResponse(dir, step), `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null, istem_ozeti: record.istem_ozeti }, null, 2)}\n`);
+    } catch (error) {
+      evidenceFailure ??= error;
+    }
+    if (result.failure) throw Object.assign(new Error('Sağlayıcı köprüsü çalıştırılamadı.'), { code: 'KIYAS_KOPRU_HATASI', details: result.failure });
+    if (result.parsed?.error) throw Object.assign(new Error('Sağlayıcı köprüsü başarısız oldu.'), { code: result.parsed.error });
+    if (result.code !== 0 || !result.parsed) {
+      const { AiError } = await import('../src/server/ai/aiErrors.js');
+      const { AI_ERROR_CODES } = await import('../src/domain/ai/aiErrorCatalog.js');
+      throw new AiError(AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE);
+    }
+    if (evidenceFailure) throw evidenceFailure;
+    requireBudget(record.butce_durumu);
+    return { text, finishReason: result.parsed.finishReason === 'stop' || result.parsed.finishReason === 'end_turn' ? 'stop' : result.parsed.finishReason, usage: { promptTokens: result.parsed.usage?.input_tokens ?? 0, completionTokens: result.parsed.usage?.output_tokens ?? 0 }, models: result.parsed.models ?? [] };
+  };
+  let draftSource = null;
+  let fatal = null;
+  await withScenario(respond, async ({ deps, sourceDeps, scenario, sources, gateway }) => {
+    const svc = await import('../src/server/ai/report/reportStudioService.js');
+    const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+    const session = await openSources({ scenario, sources, sourceDeps });
+    const body = { yapilandirma: scenario.weeklyTeamReportConfig({ ayrinti: detail }), kaynaklar: { oturum: session.oturum, ekBilgi: session.ekBilgi } };
+    const flagCount = (draftId) => (findStudioDraft(draftId, scenario.WEEKLY_TEAM_LEADER, deps.now().getTime()).entry?.sorunlar ?? []).length;
+    let view = null;
+    step = 'uretim';
+    try {
+      view = await svc.generateStudioDraft({ deps, body });
+      Object.assign(steps.uretim, { sonuc: 'gecerli_taslak', bolum_sayisi: view.belge.bolumler.length, sozcuk: view.belge.bolumler.reduce((sum, section) => sum + richTextWordCount(section), 0), isaretli_iddia: flagCount(view.kimlik) });
+      draftSource = 'canli';
+    } catch (error) {
+      if (!reserved) throw error;
+      Object.assign(steps.uretim, { sonuc: 'reddedildi', neden: failureOf(error) });
+    }
+    if (!view) {
+      step = 'yedek';
+      view = await svc.generateStudioDraft({ deps, body });
+      draftSource = 'belirlenimci_yedek';
+    }
+    const draftId = view.kimlik;
+    for (const current of ['maddele', 'sentez']) {
+      const record = steps[current];
+      const latest = await svc.readStudioDraft({ draftId, deps });
+      let request;
+      let beforeBlocks;
+      if (current === 'maddele') {
+        const pair = paragraphTarget(latest.belge);
+        if (!pair) { Object.assign(record, { sonuc: 'calismadi', neden: { kod: 'KIYAS_PARAGRAF_YOK', ileti: 'Dönüştürülecek paragraf yok.', ayrinti: null } }); continue; }
+        request = { surum: latest.surum, bolum: pair.bolum, kapsam: 'blok', eylem: 'maddele', bloklar: { ilk: pair.ilk, son: pair.son } };
+        beforeBlocks = latest.belge.bolumler.find((section) => section.kimlik === pair.bolum).bloklar.slice(pair.ilk, pair.son + 1);
+      } else {
+        // Madde dönüşümünden farklı, alt başlıksız ve düzeltme boyutuna sığan ilk bölüm (model çağrısı olmadan seçilir).
+        const used = steps.maddele.bolum;
+        const target = latest.belge.bolumler.find((section) => section.kimlik !== used && section.bloklar.length
+          && !reportTransformTarget(section.bloklar).problem('yeniden_sentezle'));
+        if (!target) { Object.assign(record, { sonuc: 'calismadi', neden: { kod: 'KIYAS_SENTEZ_BOLUMU_YOK', ileti: 'Uygun bölüm yok.', ayrinti: null } }); continue; }
+        request = { surum: latest.surum, bolum: target.kimlik, kapsam: 'bolum', eylem: 'yeniden_sentezle' };
+        beforeBlocks = target.bloklar;
+      }
+      record.bolum = request.bolum;
+      const used = requestsUsed();
+      if (!canStart(used)) {
+        Object.assign(record, { sonuc: 'calismadi', neden: { kod: 'KIYAS_TOPLAM_ISTEK_SINIRI', ileti: 'İstek bütçesi doğrulanamadı veya sınır doldu. Adım başlatılmadı.', ayrinti: { kullanilan: used, sinir: total } } });
+        continue;
+      }
+      step = current;
+      const callsBefore = gateway.calls.length;
+      let proposal;
+      try {
+        proposal = await svc.refineStudioDraft({ draftId, deps, body: request });
+      } catch (error) {
+        Object.assign(record, { sonuc: gateway.calls.length > callsBefore ? 'reddedildi' : 'calismadi', neden: failureOf(error) });
+        continue;
+      }
+      const messages = gateway.calls.at(-1).messages;
+      Object.assign(record, { sonuc: 'gecerli_oneri', istem_surumu: proposal.istemSurumu, olcum: proposalMeasure(proposal, beforeBlocks, messages),
+        ek_kaynak_iletisi: messages.filter(({ content }) => content.startsWith('EK KAYNAK İLETİSİ')).length });
+      const flagsBefore = flagCount(draftId);
+      try {
+        const applied = await applyProposal(svc, deps, draftId, proposal);
+        if (!applied) record.sonuc = 'degisiklik_yok';
+        Object.assign(record, { uygulandi: applied, isaretli_iddia: { once: flagsBefore, sonra: flagCount(draftId) } });
+      } catch (error) {
+        Object.assign(record, { uygulandi: false, uygulama_hatasi: failureOf(error) });
+      }
+    }
+  }).catch((error) => { fatal = failureOf(error); });
+  const used = requestsUsed();
+  fatal ??= accountingError;
+  const record = {
+    ...identity, kip: 'donusum', model: MODEL, efor: EFFORT, ayrinti: detail, bilesenler: false,
+    butce: { uretim: KIYAS_BUTCELERI.kosu, donusum: KIYAS_BUTCELERI.donusum, toplam_saglayici_istegi: total },
+    taslak_kaynagi: draftSource, toplam_saglayici_istegi: used, sure_ms: Math.round(performance.now() - started),
+    adimlar: steps, ...(fatal ? { hata: fatal } : {})
+  };
+  if (reserved) publishFile(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify(record, null, 2)}\n`);
+  if (fatal || steps.uretim.sonuc !== 'gecerli_taslak' || [steps.maddele, steps.sentez].some((item) => item.sonuc !== 'gecerli_oneri' || item.uygulandi !== true)) process.exitCode = 1;
+}
+
+async function main() {
+  let options;
+  try {
+    options = args(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exit(2);
+  }
+  const modes = { belgeler: generateDocuments, kosu: (opts) => reportRun(opts, 'kosu'), oynat: (opts) => reportRun(opts, 'oynat'), taban: baseline, donusum: transformRun };
+  // Kip yalnızca bu tablonun kendi anahtarlarından seçilir; kalıtılmış nesne özellikleri kip sayılmaz.
+  if (!Object.hasOwn(modes, options.mode ?? '')) {
+    process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban|donusum --kayit <depo dışı dizin> [--ayrinti kisa|standart|kapsamli] [--yonetici-karari korundu] [--bilesenler acik|kapali]\n--ayrinti yalnızca kosu, oynat, taban ve donusum kiplerinde kullanılabilir.\n');
+    process.exit(2);
+  }
+  await modes[options.mode](options);
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await main();

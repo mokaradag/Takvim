@@ -33,6 +33,10 @@ import {
   STUDIO_STAGES,
   studioErrorTitle,
   studioSourceNoteError,
+  studioBoundScopeChanged,
+  studioSourceSummaries,
+  studioSessionSelection,
+  olderStudioSession,
   studioSourceRequest,
   studioSourcesDiffer
 } from './studioModel.js';
@@ -64,7 +68,7 @@ const HELD = Symbol('Yerel anlatı eksik');
 const SAVE_DEBOUNCE_MS = 1200;
 const TICK_MS = 15000;
 const EXPIRY_WARNING_MS = 10 * 60 * 1000;
-const SOURCE_DRAFT_UNAVAILABLE = 'Rapora eklenen kaynakların süresi doldu ya da kaynaklar kaldırıldı. Raporu yeniden oluşturun.';
+const SOURCE_DRAFT_UNAVAILABLE = 'Rapora eklenen kaynaklar değişti, kaldırıldı ya da süreleri doldu. Yeniden oluşturmadan önce sayfa veya hücre kapsamını denetleyin.';
 
 // Açık taslağın kimliği yalnızca sekme belleğinde tutulur (uygulama içi gezinmede kaybolmaz); tarayıcı deposuna
 // yazılmaz. Sayfa yenilendiğinde kullanıcının kendi etkin taslağı sunucudan, içeriksiz üstveriyle bulunur.
@@ -186,9 +190,28 @@ function generationSourceFailure(result) {
   return null;
 }
 
-function missingBoundDocument(bound, selected) {
+function sourceSelection(session) {
+  return { oturum: session.oturum, belgeKimlikleri: session.belgeler.map(({ kimlik }) => kimlik),
+    belgeOzetleri: studioSourceSummaries(session.belgeler) };
+}
+
+// Sunucudan gelen bağ aynı belgenin daha yeni sürümünü taşıyorsa eski kart özeti onu geçersiz kılamaz.
+function currentSourceSummary(bound, selected) {
+  if (!bound?.oturum || bound.oturum !== selected.oturum || !selected.belgeOzetleri) return selected;
+  let changed = false;
+  const belgeOzetleri = selected.belgeOzetleri.map((item) => {
+    const document = bound.belgeler.find(({ kimlik }) => kimlik === item.kimlik);
+    if (!document || (document.kapsamSurumu ?? 0) <= (item.kapsamSurumu ?? 0)) return item;
+    changed = true;
+    return { ...item, kapsamSurumu: document.kapsamSurumu, kapsamAnahtari: document.kapsamAnahtari };
+  });
+  return changed ? { ...selected, belgeOzetleri } : selected;
+}
+
+function boundSourceChanged(bound, selected) {
   return bound?.oturum && selected.oturum === bound.oturum
-    && bound.belgeler.some(({ kimlik }) => !selected.belgeKimlikleri?.includes(kimlik));
+    && (bound.belgeler.some(({ kimlik }) => !selected.belgeKimlikleri?.includes(kimlik))
+      || studioBoundScopeChanged(bound.belgeler, selected.belgeOzetleri));
 }
 
 function placementScopeKey(scope) {
@@ -427,6 +450,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const changeSources = useCallback((next, { edited = false, unavailable = null, synced = false, cleanup = false, interrupted = false, noteEdited = false } = {}) => {
     if (interrupted && owner !== null) interruptedSourceUpload = owner;
     const previous = sourcesRef.current;
+    if (synced && olderStudioSession(previous, next.oturum, next.belgeOzetleri)) return;
     if (cleanup) next = { ...previous, yukleniyor: false };
     if (edited) {
       sourcesEdited.current = true;
@@ -435,7 +459,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const previousDocuments = previous.belgeKimlikleri ?? [];
     const nextDocuments = next.belgeKimlikleri ?? [];
     if (unavailable || previous.oturum !== next.oturum || previousDocuments.length !== nextDocuments.length
-      || previousDocuments.some((id) => !nextDocuments.includes(id)) || previous.ekBilgi !== next.ekBilgi) sourceSelectionEpoch.current += 1;
+      || previousDocuments.some((id) => !nextDocuments.includes(id)) || studioBoundScopeChanged(previous.belgeOzetleri, next.belgeOzetleri)
+      || previous.ekBilgi !== next.ekBilgi) sourceSelectionEpoch.current += 1;
     sourcesRef.current = next;
     setSources(next);
     const sessionChanged = edited && !noteEdited && next.oturum !== previous.oturum;
@@ -463,11 +488,12 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       rememberedSource = { owner, oturum: next.oturum };
     }
     const invalidated = (bound) => bound?.oturum
-      && (unavailable === bound.oturum || (synced && missingBoundDocument(bound, next)));
+      && (unavailable === bound.oturum || (synced && boundSourceChanged(bound, next)));
     const checking = resumeSourceCheck.current;
     if (checking) {
       if (unavailable) checking.unavailable.add(unavailable);
-      if (invalidated(checking.source)) checking.invalidated = true;
+      if (checking.source?.oturum && synced && !(next.gorunum?.measuredAt < checking.startedAt)
+        && boundSourceChanged(checking.source, currentSourceSummary(checking.source, next))) checking.invalidated = true;
     }
     if (invalidated(draftRef.current?.kaynaklar)) {
       markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
@@ -534,13 +560,14 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (!mounted.current) return false;
     const source = incoming.kaynaklar;
     const sourceSession = draftPlacementSession(incoming);
-    const selected = sourcesRef.current;
-    if (selected.dogrulandi && missingBoundDocument(source, selected)) {
+    const selected = currentSourceSummary(source, sourcesRef.current);
+    if (selected.dogrulandi && boundSourceChanged(source, selected)) {
       if (!draftRef.current || draftRef.current.kimlik === incoming.kimlik) {
         markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
       }
       return false;
     }
+    if (selected !== sourcesRef.current) changeSources({ ...selected, dogrulandi: false, gorunum: null });
     if (navigationSave?.owner === owner && navigationSave.id !== incoming.kimlik) clearNavigationSave(navigationSave);
     draftLifecycle.current += 1;
     setClock({ wall: Date.now(), elapsed: performance.now() });
@@ -623,17 +650,23 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (!failure && source.oturum) {
         const lifecycle = draftLifecycle.current;
         // Kaynak kartının sorgusu ekran değişirken iptal edilebilir. Taslağı açmadan ayrı bir doğrulama tamamlanır.
+        sourceCheck.startedAt = performance.now();
         const verified = await readReportSourceSession(source.oturum, { signal });
         if (!active() || !canAdopt() || lifecycle !== draftLifecycle.current || draftRef.current || discardRef.current
           || consentWithdrawals.has(owner)) return null;
         const session = verified.kaynakOturumu;
         const selected = sourcesRef.current;
+        // Daha önce başlayan kart okuması yeni bir belgeyi henüz içermeyebilir. Daha yeni kartı ise geri alma.
+        const useVerified = session && selected.oturum === session.oturum && !selected.yukleniyor
+          && !(selected.gorunum?.measuredAt > session.measuredAt) && !olderStudioSession(selected, session.oturum, session.belgeler);
         if (confirmedLoss() || ['SOURCE_SESSION_NOT_FOUND', 'SOURCE_SESSION_EXPIRED', 'SOURCES_DISABLED'].includes(verified.code)
-          || (session && source.belgeler.some(({ kimlik }) => !session.belgeler.some((document) => document.kimlik === kimlik)))
-          || (selected.dogrulandi && missingBoundDocument(source, selected))) failure = sourceInvalid();
+          || (session && boundSourceChanged(source, sourceSelection(session)))
+          || (!useVerified && selected.dogrulandi && boundSourceChanged(source, currentSourceSummary(source, selected)))) failure = sourceInvalid();
         else if (!verified.ok) failure = verified;
         else if (session.oturum !== source.oturum || session.kalanMs <= performance.now() - session.measuredAt) {
           failure = { ok: false, code: 'INVALID_RESPONSE', message: 'Kaynak oturumu doğrulanamadı. Yeniden deneyin.' };
+        } else if (useVerified) {
+          changeSources({ ...selected, ...studioSessionSelection(selected, session) }, { synced: true });
         }
       }
       if (failure) {
@@ -764,7 +797,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (!configEdited.current && !sourcesEdited.current && !pendingPlacement && !scopePending) setStage((current) => current === 'yapilandir' ? next : current);
     }
     return result;
-  }, [adoptDraft, handleOpenFailure, installConfig, installDoc, markInvalid, owner, ownerRef, setSaveState, updatePlacementScopePending]);
+  }, [adoptDraft, changeSources, handleOpenFailure, installConfig, installDoc, markInvalid, owner, ownerRef, setSaveState, updatePlacementScopePending]);
 
   useEffect(() => {
     if (rememberedDraft?.owner !== owner) rememberedDraft = null;
@@ -1926,9 +1959,15 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
           visible: active && stage === 'duzenle', draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
           dismissForm, onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
+          onInspectedSession: (session) => {
+            if (draftRef.current?.kimlik === draft.kimlik && (!session || boundSourceChanged(draft.kaynaklar, sourceSelection(session)))) {
+              markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
+            }
+          },
+          onSourceFailure: handleSourceFailure,
           refreshRefinementQuota, onRestore: restoreRevision, restoring, historyPending: saveState.pending || saveState.saving,
           historySaveError: saveState.error && !saveState.saving,
-          onNext: (event) => goTo('incele', event?.currentTarget), announce, onEditorChromeChange, onKeepIssue: draft.incelemeEski ? undefined : setIssueKept
+          onNext: (event) => goTo('incele', event?.currentTarget), onConfigure: (event) => goTo('yapilandir', event?.currentTarget), announce, onEditorChromeChange, onKeepIssue: draft.incelemeEski ? undefined : setIssueKept
         }} /></div>}
       {stage === 'incele' && draft && doc && <StudioReview active={active} draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
         onReviewed={setReviewed} onApprove={approve} onKeepIssue={setIssueKept} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}

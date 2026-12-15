@@ -2742,16 +2742,20 @@ test('belgeler: yol haritası 4I-0…4I-E artımlarını on altı başlıkla, du
       assert.match(section, /canlı model sınaması \*\*ENGELLİ\*\*/u, '4I-D canlı model durumu açıkça kaydedilir');
     }
     // 4I-E dört alt artıma ayrıldı: 4I-E1 ve 4I-E2 birleştirildi (dış kabuller bekliyor); 4I-E3 E3A/E3B/E3C olarak
-    // bölündü: 4I-E3A uygulandı (dış kabuller bekliyor); 4I-E3B ve 4I-E3C tek PR'da uygulandı (birleştirme ve dış
-    // kabuller bekliyor); 4I-E4 henüz uygulanmadı.
+    // bölündü: 4I-E3A uygulandı (dış kabuller bekliyor); 4I-E3B ve 4I-E3C PR #141 ile birleştirildi (dış kabuller
+    // bekliyor). 4I-E4 E4A/E4B olarak bölündü: 4I-E4A PR #142 ile birleştirildi; 4I-E4B uygulandı (birleştirme ve dış
+    // kabuller bekliyor). Son kabul kapısı bir artım değildir ve yapılmadı.
     if (index === 5) {
       assert.match(section, /\*\*Durum: SÜRÜYOR\.\*\*/, '4I-E bütünü sürüyor');
       assert.match(section, /\| 4I-E2 \|[^\n]*\| BİRLEŞTİRİLDİ \(PR #138\):[^\n]*kurum içi nitelendirme ve üretim kabulü yok \|/u, '4I-E2 birleştirildi; dış kabuller açıkça bekliyor');
       assert.match(section, /\| 4I-E3A \|[^\n]*\| SÜRÜYOR: uygulandı[^\n]*kurum içi nitelendirme ve üretim kabulü yok \|/u, '4I-E3A uygulandı; dış kabuller açıkça bekliyor');
       assert.equal(/\| 4I-E3 \|/u.test(section), false, '4I-E3 bölünmüş satırlarla izlenir; bölünmemiş satır kalmaz');
-      assert.match(section, /\| 4I-E3B \|[^\n]*\| UYGULANDI \(PR açık\):[^\n]*kurum içi nitelendirme ve üretim kabulü yok \|/u, '4I-E3B uygulandı; birleştirme ve dış kabuller açıkça bekliyor');
-      assert.match(section, /\| 4I-E3C \|[^\n]*\| UYGULANDI \(PR açık\):[^\n]*Microsoft Word kabulü yok \|/u, '4I-E3C uygulandı; Word kabulü açıkça bekliyor');
-      assert.match(section, /\| 4I-E4 \|[^\n]*\| PLANLANDI \|/u, '4I-E4 henüz uygulanmadı');
+      assert.match(section, /\| 4I-E3B \|[^\n]*\| BİRLEŞTİRİLDİ \(PR #141\):[^\n]*kurum içi nitelendirme ve üretim kabulü yok \|/u, '4I-E3B birleştirildi; dış kabuller açıkça bekliyor');
+      assert.match(section, /\| 4I-E3C \|[^\n]*\| BİRLEŞTİRİLDİ \(PR #141\):[^\n]*Microsoft Word kabulü yok \|/u, '4I-E3C birleştirildi; Word kabulü açıkça bekliyor');
+      assert.equal(/\| 4I-E4 \|/u.test(section), false, '4I-E4 bölünmüş satırlarla izlenir; bölünmemiş satır kalmaz');
+      assert.match(section, /\| 4I-E4A \|[^\n]*\| BİRLEŞTİRİLDİ \(PR #142\):[^\n]*kurum içi nitelendirme ve üretim kabulü yok \|/u, '4I-E4A birleştirildi; dış kabuller açıkça bekliyor');
+      assert.match(section, /\| 4I-E4B \|[^\n]*\| UYGULANDI \(PR açık\):[^\n]*kurum içi nitelendirme ve üretim kabulü yok \|/u, '4I-E4B uygulandı; birleştirme ve dış kabuller açıkça bekliyor');
+      assert.match(section, /\| Son kabul kapısı \|[^\n]*\| Artım değildir; YAPILMADI \|/u, 'son kabul kapısı artım sayılmaz ve yapılmadı olarak kalır');
       assert.ok(section.includes('docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md'), '4I-E ayrıntılı yol haritasına bağlanır');
     }
   }

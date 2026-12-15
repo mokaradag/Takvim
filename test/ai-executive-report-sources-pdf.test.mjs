@@ -484,7 +484,7 @@ test('PDF yalnız baskı kuralı olan katmanı okur, çözülemeyen görüntüle
       catalogExtra: `/OCProperties << /OCGs [5 0 R] /D << /BaseState /ON /AS [<< /Event /${event} /OCGs [5 0 R] /Category [/${event}] >>] >> >>`
     });
     assert.equal(textOf(result), event === 'Print' ? 'Guncel rapor\nEk satir' : 'Guncel rapor');
-    assert.deepEqual(result.uyarilar, event === 'Print' ? [] : [{ kod: 'pdf_katman_islenmedi' }]);
+    assert.deepEqual(result.uyarilar, event === 'Print' ? [] : [{ kod: 'pdf_kismi_metin', sayi: 1 }, { kod: 'pdf_katman_islenmedi' }]);
   }
 });
 

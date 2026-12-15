@@ -48,7 +48,10 @@ const STATUS = Object.freeze({
   SOURCE_PAGE_LIMIT: 422,
   SOURCE_SHEET_LIMIT: 422,
   SOURCE_CELL_LIMIT: 422,
-  SOURCE_NOTE_INVALID: 400
+  SOURCE_NOTE_INVALID: 400,
+  SOURCE_SCOPE_UNSUPPORTED: 422,
+  SOURCE_SCOPE_INVALID: 422,
+  SOURCE_SCOPE_EMPTY: 422
 });
 
 const MESSAGES = Object.freeze({
@@ -58,7 +61,9 @@ const MESSAGES = Object.freeze({
   SOURCE_SESSION_EXPIRED: () => 'Kaynakların 60 dakikalık geçici saklama süresi doldu; içerikleri silindi. Kaynakları yeniden ekleyin.',
   SOURCE_SESSION_LIMIT: () => 'Aynı anda en çok iki kaynak oturumu açık tutulabilir. Kullanmadığınız kaynakları temizleyin.',
   SOURCE_DOCUMENT_NOT_FOUND: () => 'Belge bu kaynak oturumunda bulunamadı.',
-  SOURCE_SELECTION_CHANGED: () => 'Kaynak oturumundaki belgeler değişti. Güncel belge listesini denetleyip raporu yeniden oluşturun.',
+  SOURCE_SELECTION_CHANGED: ({ neden }) => neden === 'kapsam'
+    ? 'Belge kapsamı değişti. Devam etmeden önce güncel sayfa veya hücre aralığını denetleyin.'
+    : 'Kaynak oturumundaki belgeler değişti. Güncel belge listesini denetleyip raporu yeniden oluşturun.',
   SOURCE_MAPPING_UNKNOWN: () => 'Kaynak yerleşiminde artık bulunmayan bir kaynak var (silinmiş, süresi dolmuş ya da hiç eklenmemiş). Kaynak yerleşimini güncelleyip raporu yeniden oluşturun.',
   SOURCE_BUSY: () => 'Bu oturumda başka bir belge işleniyor. Tamamlanmasını bekleyin.',
   SOURCE_CAPACITY: () => 'Belge işleme kapasitesi şu anda dolu. Kısa süre sonra yeniden deneyin.',
@@ -85,6 +90,13 @@ const MESSAGES = Object.freeze({
   SOURCE_PAGE_LIMIT: ({ sayfa, kalan }) => `PDF ${NUMBER.format(sayfa ?? 0)} sayfa; bu rapor için kalan PDF sayfa bütçesi ${NUMBER.format(kalan ?? 0)} (rapor başına en çok ${REPORT_SOURCE_LIMITS.maxPdfPages}).`,
   SOURCE_SHEET_LIMIT: ({ sayfa, kalan }) => `Çalışma kitabında işlenecek ${NUMBER.format(sayfa ?? 0)} çalışma sayfası var; kalan bütçe ${NUMBER.format(kalan ?? 0)} (rapor başına en çok ${REPORT_SOURCE_LIMITS.maxXlsxSheets}).`,
   SOURCE_CELL_LIMIT: ({ hucre, kalan, enAz }) => `Çalışma kitabında ${enAz ? 'en az ' : ''}${NUMBER.format(hucre ?? 0)} dolu hücre var; kalan bütçe ${NUMBER.format(kalan ?? 0)} (rapor başına en çok ${NUMBER.format(REPORT_SOURCE_LIMITS.maxXlsxCells)}).`,
+  SOURCE_SCOPE_UNSUPPORTED: () => 'Kapsam daraltma yalnızca PDF sayfa aralığı ve Excel çalışma sayfası ile hücre aralığı için kullanılabilir.',
+  SOURCE_SCOPE_INVALID: ({ neden, sayfa, aralik }) => (neden === 'sayfa'
+    ? `Sayfa aralığı 1 ile ${NUMBER.format(sayfa ?? 1)} arasında olmalı ve başlangıç bitişten büyük olmamalıdır.`
+    : neden === 'calisma_sayfasi' ? 'Seçilen çalışma sayfası bu belgede işlenmiş değil.'
+      : neden === 'sinir' ? `Seçilen hücre aralığı çalışma sayfasının dolu alanının (${aralik}) dışına taşıyor.`
+        : 'Hücre aralığı geçersiz. Örneğin A2:H51 biçiminde yazın.'),
+  SOURCE_SCOPE_EMPTY: () => 'Seçilen kapsamda okunabilir içerik yok. Başka bir aralık seçin ya da belgeyi rapora dahil etmeyin.',
   SOURCE_NOTE_INVALID: ({ neden }) => (neden === 'uzunluk'
     ? `Ek bilgi en çok ${NUMBER.format(REPORT_SOURCE_LIMITS.maxNoteChars)} karakter olabilir.`
     : 'Ek bilgide desteklenmeyen ya da görünmez karakterler var.')

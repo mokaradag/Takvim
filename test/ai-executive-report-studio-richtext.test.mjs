@@ -21,6 +21,7 @@ import {
   wordDiff
 } from '../src/domain/ai/report/reportRichText.js';
 import {
+  blockRangeInEditor,
   blocksFromDoc,
   COMPONENT_DRAG_TYPE, COMPONENT_SLOTS_TO_END,
   componentSlotPlacements, cursorPlacement, livePlacement, setComponentSlots,
@@ -1237,4 +1238,94 @@ test('bırakma çizgisi başlık için tablonun önünü, not için boş satır�
       assert.deepEqual(componentSlotPlacements(view), [slot(heading ? 1 : 2, id), ...entries.slice(1)]);
     }, options);
   }
+});
+
+test('blok seçiminde metnine dokunulmayan komşu ve kanonik listenin yarısı dönüştürülmez', () => {
+  const make = (tur, metin) => ({ tur, parcalar: [{ metin }] });
+  const range = (doc, from, to) => blockRangeInEditor({ state: { doc, selection: TextSelection.create(doc, from, to) } });
+  const doc = docFromBlocks(['Bir', 'İki', 'Üç'].map((text) => make('paragraf', text)));
+  const selected = range(doc, 4, 11);
+  assert.deepEqual([selected.ilk, selected.son, selected.from, selected.to], [1, 1, 5, 10]);
+  assert.equal(range(doc, 4, 6), null);
+  const spaces = docFromBlocks(narrativeBlocks('Bir ', ' İki'));
+  assert.equal(range(spaces, 4, 8), null);
+  assert.equal(range(spaces, 4, 4).ilk, 0);
+  assert.equal(range(spaces, 4, 9).ilk, 1);
+  assert.equal(range(spaces, 3, 8).son, 0);
+  const split = docFromBlocks([make('madde', 'A'), make('paragraf', ''), make('madde', 'B')]);
+  assert.equal(range(split, 3, 4).eksikListe, true);
+  assert.equal(range(split, 3, split.content.size - 3).bloklar.length, 2);
+});
+
+test('listeye dönüşen paragrafın alt başlığı ve bileşenleri geri almada kimlik ve sıralarını korur', async () => {
+  const { layoutAfterBlockRangeReplace } = await import('../src/domain/ai/report/reportCompositionEditing.js');
+  const item = (metin) => ({ tur: 'madde', parcalar: [{ metin }] });
+  const blocks = [...narrativeBlocks('A', 'B'), item('C')];
+  const entries = [slot(1, 'riskler:alt_baslik.1'), slot(2, 'riskler:tablo.1')];
+  await withSectionEditor(blocks, (view) => {
+    const replacement = [item('B1'), item('B2')];
+    const layout = layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 1 }, replacement.length, [blocks[0], ...replacement, blocks[2]]);
+    view.dispatch(view.state.tr.replaceWith(3, 6, docFromBlocks(replacement).content).setMeta('ersBlokYerlesimi', layout));
+    assert.deepEqual(componentSlotPlacements(view), [slot(1, entries[0].kimlik), slot(4, entries[1].kimlik)]);
+    assert.ok(editorCommands.undo(view.state, view.dispatch));
+    assert.deepEqual(componentSlotPlacements(view), entries);
+    assert.ok(editorCommands.redo(view.state, view.dispatch));
+    assert.deepEqual(componentSlotPlacements(view), layout);
+  }, withSlots(...entries));
+});
+
+test('boş numara ayırıcısında imleç hedef oluşturmaz ve tüm bölüm dönüşümü başlığı listenin önüne koyar', async () => {
+  const numbered = (metin) => ({ tur: 'numara', parcalar: [{ metin }] });
+  const doc = docFromBlocks([numbered('A'), ...narrativeBlocks(''), numbered('B')]);
+  assert.equal(blockRangeInEditor({ state: { doc, selection: TextSelection.create(doc, doc.firstChild.nodeSize + 1) } }), null);
+  const id = 'riskler:alt_baslik.1';
+  await withSectionEditor(narrativeBlocks('A', 'B'), (view) => {
+    const list = docFromBlocks([numbered('A'), numbered('B')]);
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, list.content).setMeta(COMPONENT_SLOTS_TO_END, true));
+    assert.deepEqual(componentSlotPlacements(view), [slot(0, id)]);
+    assert.ok(editorCommands.undo(view.state, view.dispatch));
+    assert.deepEqual(componentSlotPlacements(view), [slot(1, id)]);
+  }, withSlots(slot(1, id)));
+});
+
+test('aralık dışındaki iki boş paragraf arasındaki bileşen canlı konumunu korur', async () => {
+  await withSectionEditor(narrativeBlocks('A', '', '', 'B'), (view) => {
+    setComponentSlots(view, [slot(1)], { moved: 'a', cursor: { pos: 5, doc: view.state.doc } });
+    view.dispatch(view.state.tr.replaceWith(7, 10, docFromBlocks(narrativeBlocks('Yeni')).content).setMeta('ersBlokYerlesimi', [slot(1)]));
+    view.dispatch(view.state.tr.insertText('Y', 4));
+    assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
+  }, withSlots(slot(1)));
+});
+
+test('boş satırın iki canlı sınırında aynı konuma gelen çapa sırası geri alma ve yinelemede korunur', async () => {
+  const entries = [slot(1, 'riskler:tablo.1'), slot(2, 'riskler:vurgu_kutusu.1')];
+  const item = (metin) => ({ tur: 'madde', parcalar: [{ metin }] });
+  const target = entries.map(({ kimlik }) => slot(1, kimlik));
+  await withSectionEditor([...narrativeBlocks('A', 'B'), item('C')], (view) => {
+    view.dispatch(view.state.tr.split(2));
+    view.dispatch(view.state.tr.replaceWith(5, 8, docFromBlocks([item('Bir'), item('İki')]).content).setMeta('ersBlokYerlesimi', target));
+    assert.deepEqual(componentSlotPlacements(view), target);
+    assert.ok(editorCommands.undo(view.state, view.dispatch));
+    assert.deepEqual(componentSlotPlacements(view), entries);
+    assert.ok(editorCommands.redo(view.state, view.dispatch));
+    assert.deepEqual(componentSlotPlacements(view), target);
+  }, withSlots(...entries));
+});
+
+test('listeyi düzyazıya dönüştürürken başlık ve tablo görünür sırayla eşlenir', async () => {
+  const heading = 'riskler:alt_baslik.1';
+  const table = 'riskler:tablo.1';
+  await withSectionEditor(narrativeBlocks('A', 'B', 'C'), (view) => {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 8)));
+    toggleListCommand('madde')(view.state, view.dispatch);
+    const list = [slot(0, heading), slot(3, table)];
+    assert.deepEqual(componentSlotPlacements(view), list);
+    const target = [slot(0, heading), slot(2, table)];
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, docFromBlocks(narrativeBlocks('X', 'Y')).content).setMeta('ersBlokYerlesimi', target));
+    assert.deepEqual(componentSlotPlacements(view), target);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), list);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), target);
+  }, withSlots(slot(1, table), slot(1, heading)));
 });

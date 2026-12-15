@@ -9,13 +9,14 @@ import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
 import { canonicalJson } from '../../../domain/ai/report/reportProvenance.js';
 import {
   buildRefinementMessages,
+  isReportTransformAction,
   normalizeRefinementRequest,
   parseRefinementResponse,
-  REPORT_REFINEMENT_ACTIONS,
   REPORT_REFINEMENT_CONTRACT,
   REPORT_REFINEMENT_PROMPT_VERSION,
-  REPORT_REFINEMENT_SCOPES,
   REPORT_REFINEMENT_SELECTION_MAX_CHARS,
+  REPORT_TRANSFORM_PROMPT_VERSION,
+  reportRefinementScopeAllowed,
   ReportRefinementError
 } from '../../../domain/ai/report/reportRefinement.js';
 import {
@@ -28,8 +29,9 @@ import {
   REPORT_REQUEST_ERROR_CODES,
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
+import { reportTransformCapacity, reportTransformFreeChars } from '../../../domain/ai/report/reportRefinementActions.js';
 import { richTextBlockText, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
-import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
+import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceScopeKey, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import { REPORT_CANONICAL_NARRATIVE_SECTIONS, reportHeadingKey } from '../../../domain/ai/report/reportStructure.js';
 import {
   STUDIO_DETAIL_EVIDENCE_LIMITS,
@@ -444,7 +446,7 @@ async function revalidateEntry(entry, deps, signal) {
 }
 
 const INVALIDATION_TOMBSTONES = Object.freeze({ yetki: 'gecersiz_yetki', kanit: 'gecersiz_kanit', kaynak: 'gecersiz_kaynak' });
-const SOURCE_INVALIDATION_MESSAGE = 'Rapora eklenen ek kaynakların süresi dolduğu ya da kaynaklar kaldırıldığı için taslak geçersiz kılındı. Raporu yeniden oluşturun.';
+const SOURCE_INVALIDATION_MESSAGE = 'Ek kaynakların kapsamı değişti, süresi doldu veya kaynaklar kaldırıldı. Taslak geçersiz kılındı. Raporu yeniden oluşturmadan önce sayfa veya hücre aralığını denetleyin.';
 
 function invalidated(entry, reason) {
   removeStudioDraft(entry.id, entry.sicil, INVALIDATION_TOMBSTONES[reason] ?? 'gecersiz_kanit');
@@ -582,8 +584,11 @@ function sourceSummaryView(binding) {
     sonaErme: binding.sonaErme ? new Date(binding.sonaErme).toISOString() : null,
     ekBilgi: paket.kaynaklar.some((source) => source.tur === 'yonetici_notu'),
     belgeler: paket.kaynaklar.filter((source) => source.tur === 'belge').map((source) => ({
+      kapsamSurumu: binding.belgeler.find(({ kimlik }) => kimlik === source.kimlik)?.kapsamSurumu,
       kimlik: source.kimlik, ad: source.ad, dosyaTuru: source.dosya_turu, karakter: source.karakter, ozet: { ...source.ozet },
-      uyarilar: source.uyarilar.map((warning) => ({ ...warning, metin: reportSourceWarningText(warning) }))
+      uyarilar: source.uyarilar.map((warning) => ({ ...warning, metin: reportSourceWarningText(warning, { kapsamli: Boolean(source.kapsam) }) })),
+      // 4I-E4B: üretimde kullanılan seçili sayfa ya da hücre aralığı (yalnızca kapsam seçildiyse).
+      ...(source.kapsam ? { kapsam: reportSourceLocationLabel(source.kapsam), kapsamAnahtari: reportSourceScopeKey(source.kapsam) } : {})
     })),
     parcaSayisi: paket.parcalar.length
   };
@@ -1123,7 +1128,7 @@ async function requireStudioAssets(deps) {
 
 function generationScopeChanged(neden) {
   return new StudioError('STUDIO_GENERATION_SCOPE_CHANGED', neden === 'kaynak'
-    ? 'Üretim sırasında rapora eklenen ek kaynaklar kaldırıldı ya da süresi doldu. Raporu yeniden oluşturun.'
+    ? 'Üretim sırasında ek kaynakların kapsamı değişti, kaynaklar kaldırıldı veya süresi doldu. Yeniden oluşturmadan önce sayfa veya hücre aralığını denetleyin.'
     : 'Üretim sırasında seçilen kapsamın yetkisi ya da kayıtları değişti. Raporu yeniden oluşturun.', { neden });
 }
 
@@ -1531,6 +1536,43 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
   return statusView(entry, committedAt, composition, structureOrderNote);
 }
 
+// ------------------------------------------------------------------ 4I-E4B dönüşüm kapsamı
+
+const TRANSFORM_INPUT_TYPES = new Set(['paragraf', 'madde', 'numara']);
+
+/**
+ * Dönüşümün blok aralığı. Bölüm kapsamında `null`; blok kapsamında `{ ilk, son }` bütün paragraf ya da bütün liste
+ * sınırlarına oturmalıdır (listenin yarısı dönüştürülemez). Alt başlık içeren aralık ve bölüm dönüştürülmez.
+ */
+function transformRange(section, body) {
+  const blocks = section.bloklar;
+  if (body.kapsam !== 'blok') {
+    if (body.bloklar !== undefined) throw invalidRequest('bloklar');
+    if (blocks.some((block) => !TRANSFORM_INPUT_TYPES.has(block.tur))) {
+      throw new StudioError('STUDIO_INVALID_REQUEST', 'Alt başlık içeren bölümün tamamı dönüştürülemez.', { reason: 'alt_baslik' });
+    }
+    return null;
+  }
+  const value = body.bloklar;
+  if (!isPlainObject(value) || Object.keys(value).sort().join(',') !== 'ilk,son' || !Number.isSafeInteger(value.ilk) || !Number.isSafeInteger(value.son)
+    || value.ilk < 0 || value.son < value.ilk || value.son >= blocks.length) throw invalidRequest('bloklar');
+  const listType = (index) => (blocks[index]?.tur === 'madde' || blocks[index]?.tur === 'numara' ? blocks[index].tur : null);
+  const startsGroup = listType(value.ilk) === null || listType(value.ilk - 1) !== listType(value.ilk);
+  const endsGroup = listType(value.son) === null || listType(value.son + 1) !== listType(value.son);
+  if (!startsGroup || !endsGroup) throw invalidRequest('bloklar');
+  if (blocks.slice(value.ilk, value.son + 1).some((block) => !TRANSFORM_INPUT_TYPES.has(block.tur))) {
+    throw new StudioError('STUDIO_INVALID_REQUEST', 'Seçim bir alt başlık içeriyor. Yalnızca paragrafları ya da listeyi seçin.', { reason: 'alt_baslik' });
+  }
+  return { ilk: value.ilk, son: value.son };
+}
+
+/** Bölüme izin verilen ek kaynaklar: kısıtlı yapıda bölümün izin listesi, aksi hâlde paketteki bütün kaynaklar. */
+function sectionSourceIds(entry, planSection) {
+  if (!entry.kaynak?.paket) return [];
+  if (Array.isArray(planSection?.ek_kaynaklar)) return [...planSection.ek_kaynaklar];
+  return entry.kaynak.paket.kaynaklar.map(({ kimlik }) => kimlik);
+}
+
 /**
  * Yöneticinin açıkça istediği tek bölüm ya da seçim düzeltmesi. Öneri taslağa uygulanmaz; yönetici karşılaştırıp
  * kabul ederse normal düzenleme olarak kaydedilir. Öneri, istendiği andaki bölüm anahtarını ve taslak sürümünü taşır:
@@ -1541,11 +1583,16 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
   const sicil = await trustedSicil(deps);
   const config = requireStudio(deps);
   const entry = lookup(draftId, sicil, deps);
-  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'bolum', 'kapsam', 'eylem', 'istek', 'secim', 'secimKonumu'].includes(key))) throw invalidRequest('govde');
+  if (!isPlainObject(body) || Object.keys(body).some((key) => !['surum', 'bolum', 'kapsam', 'eylem', 'istek', 'secim', 'secimKonumu', 'bloklar'].includes(key))) throw invalidRequest('govde');
   requireVersion(entry, body);
   const section = entry.belge.bolumler.find((candidate) => candidate.kimlik === body.bolum);
   if (!section || !section.bloklar.length) throw invalidRequest('bolum');
-  if (!REPORT_REFINEMENT_SCOPES.includes(body.kapsam) || typeof body.eylem !== 'string' || !Object.hasOwn(REPORT_REFINEMENT_ACTIONS, body.eylem)) throw invalidRequest('eylem');
+  if (typeof body.eylem !== 'string' || !reportRefinementScopeAllowed(body.eylem, body.kapsam)) throw invalidRequest('eylem');
+  // 4I-E4B: dönüşüm eylemleri blok listesi döndürür; seçili blok aralığı ya da bölümün tamamı üzerinde çalışır.
+  const transform = isReportTransformAction(body.eylem);
+  const range = transform ? transformRange(section, body) : null;
+  if (!transform && body.bloklar !== undefined) throw invalidRequest('bloklar');
+  if (transform && body.istek !== undefined) throw invalidRequest('istek');
   let request = null;
   try {
     request = normalizeRefinementRequest(body.istek);
@@ -1606,15 +1653,25 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     const planSection = entry.plan.bolumler.find((candidate) => candidate.kimlik === section.kimlik);
     const originalSection = entry.draft.bolumler.find((candidate) => candidate.kimlik === section.kimlik);
     let messages;
+    const maxBlocks = reportTransformCapacity(section.bloklar, range);
     try {
       messages = buildRefinementMessages({
         style: assets.style, plan: entry.plan, planSection, originalSection, evidencePackage: entry.evidencePackage,
-        scope: body.kapsam, actionId: body.eylem, request, sectionText, selectionText: selection, selectionStart
+        scope: body.kapsam, actionId: body.eylem, request, sectionText, selectionText: selection, selectionStart,
+        ...(transform ? { transform: {
+          sectionBlocks: section.bloklar.map((block) => ({ tur: block.tur, metin: richTextBlockText(block) })), range, layout: section.bilesenler,
+          sourcePackage: entry.kaynak?.paket ?? null, sourceIds: sectionSourceIds(entry, planSection), maxBlocks, freeChars: reportTransformFreeChars(entry.belge)
+        } } : {})
       });
     } catch (error) {
       if (error instanceof ReportRefinementError) {
+        if (error.code === 'REFINEMENT_TARGET_INVALID') {
+          throw new StudioError('STUDIO_INVALID_REQUEST', error.reason, { reason: 'duzeltme_boyutu' });
+        }
         if (error.code === 'REFINEMENT_TOO_LARGE') {
-          throw new StudioError('STUDIO_INVALID_REQUEST', 'Bölüm metni düzeltme boyutu sınırını aşıyor. Tek paragraftan bir pasaj seçin.', { reason: 'duzeltme_boyutu' });
+          throw new StudioError('STUDIO_INVALID_REQUEST', transform
+            ? (body.eylem === 'yeniden_sentezle' ? 'Bölüm yeniden sentezleme sınırını aşıyor. Önce bölümü kısaltın.' : 'Seçilen metin dönüşüm boyutu sınırını aşıyor. Daha az blok seçin.')
+            : 'Bölüm metni düzeltme boyutu sınırını aşıyor. Tek paragraftan bir pasaj seçin.', { reason: 'duzeltme_boyutu' });
         }
         throw invalidRequest(error.reason === 'secim' ? 'secim' : 'duzeltme');
       }
@@ -1662,15 +1719,16 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     throwIfAbnormalFinishReason(result.finishReason);
     let proposal;
     try {
-      proposal = parseRefinementResponse(result.text, { scope: body.kapsam, selectionText: selection ?? '' });
+      proposal = parseRefinementResponse(result.text, { scope: body.kapsam, selectionText: selection ?? '', actionId: body.eylem, maxBlocks,
+        targetBlocks: range ? section.bloklar.slice(range.ilk, range.son + 1) : section.bloklar });
       validateStudioRefinement(entry, section, proposal, selection ? {
         blockIndex: selectionBlockIndex, from: selectionOffset, to: selectionOffset + selection.length
-      } : null, reportMovableSections(entry.plan));
+      } : null, reportMovableSections(entry.plan), range);
     } catch (error) {
       if (error instanceof StudioEditError) {
         throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
           message: error.code === 'RICH_TEXT_LAYOUT'
-            ? 'Öneride alt başlıklardan sonra yeterli anlatı yok. Önce başlıkların yerleşimini düzenleyin.'
+            ? 'Öneri alt başlıkların yerleşimini koruyamıyor. Seçimi veya başlıkların yerleşimini düzenleyin.'
             : 'Öneri raporun düzenleme sınırlarına uymuyor. Daha kısa bir öneri isteyin.',
           details: { reason: 'REPORT_REFINEMENT_INVALID', refinementReason: 'belge_siniri' }
         });
@@ -1684,13 +1742,14 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
     }
     return {
       sozlesme: REPORT_REFINEMENT_CONTRACT,
-      istemSurumu: REPORT_REFINEMENT_PROMPT_VERSION,
+      istemSurumu: transform ? REPORT_TRANSFORM_PROMPT_VERSION : REPORT_REFINEMENT_PROMPT_VERSION,
       bolum: section.kimlik,
       kapsam: body.kapsam,
       eylem: body.eylem,
       taslakSurumu: body.surum,
       bolumAnahtari: richTextNarrativeKey(section),
       ...(selection ? { secim: selection } : {}),
+      ...(range ? { bloklar: { ...range } } : {}),
       oneri: proposal,
       model: {
         bildirilenModel: identity.reported,

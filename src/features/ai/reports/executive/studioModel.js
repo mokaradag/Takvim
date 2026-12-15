@@ -1,6 +1,6 @@
 import { describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
-import { normalizeReportSourceNote, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
+import { normalizeReportSourceNote, reportSourceScopeKey, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
 import { reportComponentCapacity, REPORT_COMPONENT_MAX_PER_SECTION, REPORT_DATA_COMPONENT_TYPES, REPORT_MODEL_COMPONENT_TYPES } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { appZoom } from '../../../../lib/zoom.js';
@@ -18,12 +18,47 @@ export function studioSourceNoteError(text) {
   return result.ok ? null : (NOTE_ERRORS[result.reason] ?? NOTE_ERRORS.bicim);
 }
 
+export function studioSourceSummaries(documents) {
+  return documents.map(({ kimlik, ad, dosyaTuru, kapsam, kapsamSurumu }) => ({ kimlik, ad, dosyaTuru, ...(kapsamSurumu ? { kapsamSurumu } : {}), ...(kapsam ? { kapsamAnahtari: reportSourceScopeKey(kapsam) } : {}) }));
+}
+
+export function olderStudioSession(current, sessionId, documents) {
+  return current.oturum === sessionId && current.belgeOzetleri?.some((item) => {
+    const incoming = documents?.find(({ kimlik }) => kimlik === item.kimlik);
+    return incoming && (incoming.kapsamSurumu ?? 0) < (item.kapsamSurumu ?? 0);
+  });
+}
+
+// Kart ile üretim seçimi aynı doğrulanmış oturumdan çıkarılır.
+export function studioSessionSelection(current, view) {
+  const previous = view?.oturum === current.oturum ? current.sureSonu : null;
+  const measuredNow = performance.now();
+  const deadline = view ? Math.max(previous ?? 0, (view.measuredAt ?? measuredNow) + view.kalanMs) : null;
+  return {
+    gorunum: view,
+    oturum: view?.oturum ?? null, belgeSayisi: view?.belgeler.length ?? 0, belgeKimlikleri: view?.belgeler.map(({ kimlik }) => kimlik) ?? [],
+    // 4I-E2: kaynak yerleşimi için belge kimliği, adı ve türü (üretimde yalnızca kimlik ve beklenen kapsam gönderilir).
+    belgeOzetleri: studioSourceSummaries(view?.belgeler ?? []),
+    dogrulandi: !view || (!view.isleniyor && deadline > measuredNow), sureSonu: deadline
+  };
+}
+
 export function studioSourceRequest(sources) {
   const note = normalizeReportSourceNote(sources?.ekBilgi || null);
   const ekBilgi = note.ok ? note.value : null;
   const oturum = sources?.oturum && sources.belgeSayisi > 0 ? sources.oturum : null;
   if (!ekBilgi && !oturum) return null;
-  return { ...(oturum ? { oturum, belgeKimlikleri: sources.belgeKimlikleri ?? [] } : {}), ...(ekBilgi ? { ekBilgi } : {}) };
+  const belgeKimlikleri = sources?.belgeKimlikleri ?? [];
+  const kapsamlar = sources?.belgeOzetleri && belgeKimlikleri.map((id) => sources.belgeOzetleri.find((item) => item.kimlik === id)?.kapsamAnahtari ?? null);
+  return { ...(oturum ? { oturum, belgeKimlikleri, ...(kapsamlar ? { kapsamlar } : {}) } : {}), ...(ekBilgi ? { ekBilgi } : {}) };
+}
+
+/** Yalnızca taslağa bağlanan belgelerin sunucudan gelen kapsamlarını karşılaştırır. */
+export function studioBoundScopeChanged(bound, summaries) {
+  return (bound ?? []).some(({ kimlik, kapsamAnahtari, kapsamSurumu }) => {
+    const current = summaries?.find((item) => item.kimlik === kimlik);
+    return Boolean(current) && ((current.kapsamAnahtari ?? null) !== (kapsamAnahtari ?? null) || (current.kapsamSurumu ?? 0) !== (kapsamSurumu ?? 0));
+  });
 }
 
 export function studioSourcesPending(sources, now) {
@@ -45,6 +80,8 @@ export function studioSourcesDiffer(sources, bound, submittedNote, excluded = []
       if (selected?.ekBilgi !== submittedNote) return true;
     } else if (bound?.ekBilgi || selected?.ekBilgi) return true;
   }
+  // 4I-E4B: belgenin kapsamı taslaktakinden farklıysa (sayfa ya da hücre aralığı) rapor yeniden üretilmelidir.
+  if (studioBoundScopeChanged(bound?.belgeler, sources?.belgeOzetleri)) return true;
   if (!skip.size) {
     if ((selected?.oturum ?? null) !== (bound?.oturum ?? null)) return true;
     return (bound?.belgeler ?? []).length !== (sources?.belgeSayisi ?? 0)

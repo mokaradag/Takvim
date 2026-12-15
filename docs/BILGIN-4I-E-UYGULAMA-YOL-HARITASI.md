@@ -1,29 +1,44 @@
 # Bilgin Aşama 4I-E Uygulama Yol Haritası — Çoklu Belge, Dinamik Kompozisyon ve Esnek Kurumsal Sunum
 
-Bu belge 4I-E'nin bağlayıcı uygulama yol haritasıdır. 12 Aralık 2026 tarihli v2.5 revizyonu, 11 Aralık tarihli v2.4'ü
-günceller. Kalan E4'ü iki işlevsel teslime ayırır, E3B/C birleştirme kaydını işler ve 4I-E4A uygulama kaydını ekler.
-v2.3 ve v2.4 kararları değişmeden geçerlidir ve 5 Aralık tarihli Kavramsal Tasarım 2.0'ı tamamlar. Genel 4I sıralaması
+Bu belge 4I-E'nin bağlayıcı uygulama yol haritasıdır. 14 Aralık 2026 tarihli v2.6 revizyonu, 12 Aralık tarihli
+v2.5'i günceller. 4I-E4A birleştirme kaydını (PR #142) işler ve 4I-E4B uygulama kaydını ekler (§13.4 ve §23).
+v2.5, kalan E4'ü iki işlevsel teslime ayırmıştı. v2.3–v2.5 kararları değişmeden geçerlidir ve 5 Aralık tarihli
+Kavramsal Tasarım 2.0'ı tamamlar. Genel 4I sıralaması
 `docs/BILGIN-4I-UYGULAMA-YOL-HARITASI.md`, uygulanan mimari
 `docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md` §12–§13, platform ve dağıtım kuralları `docs/YAPAY-ZEKA-PLATFORMU.md` ve
 `docs/NGINX-ROTA-ON-EKI.md` belgelerindedir.
 
-4I-E1, 4I-E2, 4I-E3A ve 4I-E3B/C `main` dalına birleştirildi. E3B/C, [PR #141](https://github.com/mokaradag/Takvim/pull/141)
+4I-E1, 4I-E2, 4I-E3A, 4I-E3B/C ve 4I-E4A `main` dalına birleştirildi. E3B/C, [PR #141](https://github.com/mokaradag/Takvim/pull/141)
 ile akıllı rapor kompozisyonunu, kanıta dayalı bileşen üretimini ve dinamik kurumsal Word çıktısını teslim etti
-(§13.2 ve §23). Kalan E4 iki işlevsel teslime ayrıldı:
+(§13.2 ve §23). E4 iki işlevsel teslime ayrıldı:
 
 - **4I-E4A — Etkileşimli Rapor Kompozisyonu ve Gelişmiş Stüdyo Deneyimi:** üretim sonrası bileşen düzenleme,
-  paragraflar arası yerleşim, görsel düzenleme, erişilebilir sıralama ve Word eşliği. Tek işlevsel PR olarak
-  **uygulandı**. Kapsayıcıda belirlenimci, tarayıcı ve LibreOffice belge kabulünden geçti. Tek canlı vekil koşusu
-  köprü tarafından reddedildi ve yeniden denenmedi (§13.3 ve §23). PR birleştirme kararı bekliyor.
-- **4I-E4B — Gelişmiş kaynak inceleme ve yapay zekâ destekli dönüşümler (planlandı):** çıkarılan metnin güvenli
-  önizlemesi, PDF sayfa aralığı, Excel sayfa ve hücre aralığı daraltma ve model gerektiren açık kullanıcı
-  dönüşümleri (§14).
+  paragraflar arası yerleşim, görsel düzenleme, erişilebilir sıralama ve Word eşliği. [PR #142](https://github.com/mokaradag/Takvim/pull/142)
+  ile 14 Aralık 2026'da `main` dalına **birleştirildi** (§13.3 ve §23). E4A'nın tek canlı vekil koşusu köprü
+  tarafından reddedilmişti ve yeniden denenmedi.
+- **4I-E4B — Gelişmiş Kaynak İnceleme, Yapay Zekâ Destekli Dönüşümler ve Bütünleşik Stüdyo:**
+  - Kapsam: çıkarılan metnin güvenli ve sınırlı incelemesi, PDF sayfa aralığı, Excel çalışma sayfası ve hücre
+    aralığı, "Bilgin ile düzenle" dönüşümleri ve bağlamsal panelde Bölüm sekmesi.
+  - Durum: tek işlevsel PR olarak **uygulandı**.
+  - Kabul: kapsayıcıda belirlenimci sınamalardan, gerçek tarayıcıdan ve LibreOffice belge kabulünden geçti.
+  - Canlı vekil: 3 isteklik tek koşu, üç adım da ilk istekte geçerli (§13.4 ve §23).
+  - PR birleştirme kararı bekliyor.
 
-**Son endüstriyel kabul bir artım değil, bir kabul kapısıdır.** Kurum içi model nitelendirmesi, Microsoft Word görsel
-kabulü, gerçek SQL Server, gerçek ekran okuyucu, resmî kurumsal kimlik, gerçek donanımda başarım, bağımsız editoryal
-değerlendirme, pilot ve üretim kabulünü kapsar (§20). 4J kapsamı değişmedi. Bu belge şu durumları ayrı tutar:
-uygulandı, sınandı, birleştirildi, dış nitelendirme ve üretim kabulü. E3A, E3B/C ve E4A'nın kurum içi nitelendirmesi,
-Microsoft Word kabulü ve üretim kabulü bekliyor.
+**Son endüstriyel kabul bir artım değil, bir kabul kapısıdır.** Kapsamı:
+
+- kurum içi model nitelendirmesi;
+- Microsoft Word görsel kabulü;
+- gerçek SQL Server;
+- gerçek ekran okuyucu;
+- resmî kurumsal kimlik;
+- gerçek donanımda başarım;
+- bağımsız editoryal değerlendirme;
+- pilot ve üretim kabulü (§20).
+
+E4B ile 4I-E'nin planlanan mühendislik artımları tamamlanır; geriye bu kapı kalır. 4J kapsamı değişmedi.
+
+Bu belge şu durumları ayrı tutar: uygulandı, sınandı, doğrulandı, birleştirildi, kurum içi nitelendirildi ve üretimde
+kabul edildi. E3A, E3B/C, E4A ve E4B'nin kurum içi nitelendirmesi, Microsoft Word kabulü ve üretim kabulü bekliyor.
 
 ---
 
@@ -83,8 +98,8 @@ zamanlanmış rapor, kalıcı rapor saklama, otomatik e-posta ve kalıcı işler
 | ↳ **4I-E3B** | Bileşen üretimi ve sayısal çözüm | Birleşik E3B/C PR'ının B1–B4 iç iş paketleri. Yapılandırma, `4i-kompozisyon-3`, sunucuda sayısal çözüm, tek yazım çağrısında otomatik kompozisyon, Stüdyo önizlemesi | E3B/C ortak kapısı (§20) |
 | ↳ **4I-E3C** | Dinamik DOCX | Aynı PR'ın C iç iş paketi. Aynı onaylı kompozisyondan dinamik numaralandırma, çok sayfalı tablo, başlık-içerik birlikteliği ve kart grubu bütünlüğü | E3B/C ortak kapısı (§20) |
 | **4I-E4** | Stüdyo deneyimi | v2.5 ile iki işlevsel teslime ayrıldı | E4A ve E4B kapıları (§20) |
-| ↳ **4I-E4A** | Etkileşimli rapor kompozisyonu | Bileşen seçme, ekleme, kaldırma, paragraflar arasına yerleştirme, bölümler arası taşıma, tablo↔grafik ve çizim türü dönüşümü, başlık düzenleme, yönetici vurgusu, yetkili ölçülerden bileşen, özel yapıda bölüm sırası; Stüdyo–Word düzen ve numara eşliği; model çağrısı yok (§13.3) | F, H, I, J, M; Stüdyo–Word eşliği |
-| ↳ **4I-E4B** | Gelişmiş kaynak inceleme ve dönüşümler | Çıkarılan metnin güvenli önizlemesi, PDF sayfa aralığı, Excel sayfa ve hücre aralığı, açık kullanıcı eylemiyle model gerektiren dönüşümler (§14) | A, C, D, K, L, M |
+| ↳ **4I-E4A** | Etkileşimli rapor kompozisyonu | PR #142 ile birleştirildi. Bileşen seçme, ekleme, kaldırma, paragraflar arasına yerleştirme, bölümler arası taşıma, tablo↔grafik ve çizim türü dönüşümü, başlık düzenleme, yönetici vurgusu, yetkili ölçülerden bileşen, özel yapıda bölüm sırası; Stüdyo–Word düzen ve numara eşliği; model çağrısı yok (§13.3) | F, H, I, J, M; Stüdyo–Word eşliği |
+| ↳ **4I-E4B** | Gelişmiş kaynak inceleme ve dönüşümler | Uygulandı (PR açık). Çıkarılan metnin güvenli ve sınırlı incelemesi, PDF sayfa aralığı, Excel çalışma sayfası ve hücre aralığı, açık kullanıcı eylemiyle altı "Bilgin ile düzenle" dönüşümü, Bölüm sekmesi (§13.4) | A, C, D, K, L, M |
 | *Kabul kapısı* | Son endüstriyel kabul | Artım değildir: kurum içi nitelendirme, Microsoft Word, gerçek SQL Server, ekran okuyucu, resmî kurumsal kimlik, başarım, bağımsız editoryal değerlendirme, pilot ve üretim kabulü | A–M tamamı; sürüm kabulü |
 
 E1, E2, E3 ve E4 için tarihsel mühendislik zorluk tahminleri sırasıyla 7/10, 7/10, 9/10 ve 8/10'dur. E3A temel
@@ -198,10 +213,16 @@ geçici uç, özellik bayrağı, uyumluluk katmanı veya ara onay düzeni açıl
   belirteçleri, açık/koyu tema, altı vurgu, hareket azaltma ve zorla renk.
 - Word aynı düzeni, sırayı ve numaraları yazar. Düzenleme ve dışa aktarımda model çağrısı yoktur.
 
-**4I-E4B (planlandı):** çıkarılan metnin güvenli ve sınırlı önizlemesi; PDF sayfa aralığı; Excel sayfa ve hücre
-aralığı; açık kullanıcı eylemiyle model gerektiren dönüşümler (paragrafı listeye dönüştürme, bölüm yeniden sentezi)
-mevcut sınırlı düzeltme mekanizmasıyla. Başlık anahattı, bölüm amacı ve kaynak eşlemesinin Stüdyo'da birlikte
-yönetimi de E4B'dedir.
+**4I-E4B (uygulandı, §13.4):**
+
+- Çıkarılan metnin güvenli ve sınırlı incelemesi.
+- PDF sayfa aralığı; Excel çalışma sayfası ve hücre aralığı. Seçilen kapsam etkin kanıttır ve değişikliği mevcut
+  yaşam döngüsüyle taslağı kapatır.
+- Açık kullanıcı eylemiyle altı dönüşüm, mevcut sınırlı düzeltme mekanizmasıyla: listeye dönüştürme, düzyazıya
+  dönüştürme, özlü ifade, kanıta dayalı ayrıntılandırma, yönetici dili ve bölüm yeniden sentezi. Öneri önce/sonra
+  incelenir.
+- Bağlamsal panelin Bölüm sekmesi başlık, amaç, kaynak ve kapsam, bileşen ve değişiklik etkilerini tek yerde
+  gösterir. Başlık, amaç ve kaynak eşlemesi yeniden üretim gerektirdiği için Yapılandır'da değişir.
 
 ## 7. Gözlenebilir son kullanıcı çıktıları
 
@@ -212,7 +233,7 @@ yönetimi de E4B'dedir.
 | E3A | Yapılandır adımında gelişmiş panel açılmadan görünen "Sunum ve kapak" kartı: üç görsel sunum seçeneği şematik sayfa çizimiyle; sunucu bileşenlerinin (gösterge kartları, Şekil 1, Tablo 1, kaynak notu, Ek A) seçili sunumda Dahil / Veriye bağlı / Bu sunumda yok durumu; ekler, kapak, kapak başlığı ve alt başlık. Ayrıntı kartlarında anlatıya girecek en çok görev ve not sayısı (sunucunun sınırlarıyla aynı). "Rapor planı" kartı: bölümler belgedeki sırasıyla, isteğe bağlı ve kapalı bölümler, kaynak atamaları ve bileşenlerin yeri; yükleme, kapsam yok ve yapı hatası durumları. Sayı ya da içerik önizlemesi uydurulmaz. Üretilen rapor ve Word belgesi değişmez. |
 | E3B/C | Tek teslimde aynı doğrulanmış bileşenler Stüdyo'da ve onaylı Word'de aynı içerik, sıra, değer ve kanıt ilişkileriyle görünür. Bölüm tercihi birden çok izinli biçimi ve desteklenen tekrarları kapsar. |
 | E4A | Stüdyo'da bileşenler anlatının içinde, paragraf sınırlarında kart olarak görünür. Yönetici kartı tutamaktan sürükleyerek ya da ↑/↓ ve Alt+↑/↓ ile taşır; "Bileşen" panelinde başlığı değiştirir, tabloyu grafiğe ya da grafiği tabloya çevirir, başka bölüme taşır veya kaldırır. "Bileşen ekle" menüsü yönetici vurgusu, yetkili ölçülerden kart, tablo, grafik ve kaldırılan taslak bileşenini geri eklemeyi sunar; uygun olmayan seçenek nedeniyle birlikte kapalıdır. Özelleştirilmiş yapıda anahattan bölüm sırası değiştirilir. Numaralar anında güncellenir; Word aynı sırayı ve numaraları yazar. Değişiklik onayı düşürür. |
-| E4B | Kaynak inceleme ve aralık daraltma; açık kullanıcı eylemiyle model gerektiren dönüşümler. |
+| E4B | Kaynak kartında her belge için "İncele": PDF sayfaları okuma durumuyla, Excel çalışma sayfaları ızgarada (eksik hücre boş, formül çalıştırılmaz), Word ve not bölümleri salt metin. PDF sayfa aralığı ya da Excel hücre aralığı seçilir; taslak varsa sonucu onaydan önce açıklanır, Word kaynak notu seçilen kapsamı anar. Düzenle aşamasında seçili paragraflar ya da bölüm için "Bilgin ile düzenle": listeye ya da düzyazıya dönüştürme, özlü ifade, kanıtla ayrıntılandırma, yönetici dili, bölümü yeniden sentezleme. Öneri yapısal önce/sonra karşılaştırmasıyla gelir; uygula, reddet ya da seçeneklere dön. Bölüm sekmesi başlık, amaç, uzunluk, bileşen, kaynak ve kapsamı ve değişikliklerin etkisini birlikte gösterir. |
 
 ## 8. Mimari sorumluluk sınırları
 
@@ -761,16 +782,83 @@ verir, belge üreticisi sunar.**
   arka plan işi, özellik bayrağı, onay mekanizması ve anlamsal düzenli ifade sayısı 0'dır. Yeni kompozisyon sürümü
   de 0'dır. Kimlik ve sınır denetimleri anlam çıkarmaz.
 
-## 14. Planlanan gelişmiş Stüdyo deneyimi (E4B) ve son kabul kapısı
+### 13.4 Uygulanan gelişmiş kaynak inceleme ve dönüşümler (4I-E4B, 14.12.2026)
 
-E4A'da teslim edilenler §13.3'tedir: çağrısız kompozisyon işlemleri ve özel yapıda bölüm sırası. Kalanlar:
+Bu alt bölüm v2.6 ile eklendi. İlke aynıdır: **Bilgin anlar, sunucu doğrular, yönetici karar verir, belge üreticisi
+sunar.** Kabul ayrıntıları [E4B kaydındadır](kayitlar/4i-e4b-gelismis-kaynak-ve-donusumler-2026-12-14/README.md).
 
-- **E4B — kaynak inceleme:** çıkarılan metnin güvenli, sınırlı önizlemesi; PDF sayfa aralığı ve Excel sayfa ve hücre
-  aralığı daraltma. Kaynak değişikliği bağımlı içeriği geçersiz kılar.
-- **E4B — yapay zekâ destekli dönüşümler:** paragrafı listeye dönüştürme ve bölümü yeniden sentezleme gibi model
-  gerektiren işlemler yalnızca açık kullanıcı eylemiyle ve mevcut sınırlı düzeltme mekanizmasıyla yapılır.
-- **E4B — yapı yönetimi:** başlık anahattı, bölüm amacı, kaynak eşlemesi ve sunum türlerinin Stüdyo'da birlikte
-  yönetilmesi.
+- **İnceleme.** Mevcut kaynak yoluna (`…/executive/sources/[sessionId]`) `PATCH` yöntemi eklendi; gövde `{ belge }`
+  biçimindedir. Yöntem, yükleme anında yapılan sınırlı çıkarımı salt veri olarak döndürür:
+  - PDF sayfaları, okuma durumlarıyla (okundu, kısmi, metinsiz) birlikte;
+  - Excel'in gizli olmayan çalışma sayfaları ve dolu hücreleri;
+  - Word ve not bölümleri.
+
+  Çıkarım dizini kapalı çıkarım sözleşmesinin dışında taşınır; modele ve kaynak paketine girmez. Yeniden
+  ayrıştırma, ham bayt, görsel, gömülü nesne, HTML, bağlantı izleme ya da etkin içerik yoktur.
+
+  Formül çalıştırılmaz. Önbellekteki değer gösterilir; değer yoksa hücre boş kalır ve sıfır sayılmaz. İnceleme
+  hiçbir şeyi değiştirmez ve model çağırmaz. Sahiplik, oturum yalıtımı, süre ve küçük gövde sınırı geçerlidir.
+- **Kapsam.** Gövde `{ belge, kapsam, kapsamSurumu }` biçimindedir. İnceleme yanıtındaki güncel `belge.kapsamSurumu` kullanılır. İstek kapsamı kapalı iki biçimden birinde taşır:
+  - PDF sayfa aralığı: `{ tur: 'sayfa', sayfa: [ilk, son] }`;
+  - Excel çalışma sayfası ve hücre aralığı: `{ tur: 'hucre', sayfa, aralik }`. Aralık, çalışma sayfasının dolu
+    alanı içinde kalır.
+
+  Word ve not kapsamlanamaz. Tüm belgeyle aynı içeriği veren kapsam, kapsam yok sayılır. Hatalar kapalı Türkçe
+  iletiler alır ve belge içeriğini yansıtmaz: `SOURCE_SCOPE_INVALID`, `SOURCE_SCOPE_EMPTY` ve
+  `SOURCE_SCOPE_UNSUPPORTED`.
+- **Etkin kanıt.** Seçilen kapsam yazar paketinin, dönüşüm iletilerinin ve Word kaynak notunun tek kaynağıdır.
+  Kapsam dışı içerik hiçbir yere ulaşmaz. Kaynak iletisi isteğe bağlı `secilen_kapsam` etiketini taşır; kapsamsız
+  belgede ileti aynıdır.
+- **Yaşam döngüsü.** Kapsam değişikliği, belgeyi kullanan taslakları E1 kaynak yaşam döngüsüyle hemen geçersiz
+  kılar. Arayüz bu sonucu onaydan önce açıklar; aynı kapsamın yeniden gönderilmesi hiçbir şeyi değiştirmez. Yeni onay
+  mekanizması açılmadı.
+- **Dönüşümler.** "Bilgin ile düzenle" altı eylem sunar:
+  - Madde işaretli listeye dönüştür;
+  - Düzyazıya dönüştür;
+  - Daha özlü ifade et;
+  - Kanıtlara dayanarak detaylandır;
+  - Yönetici diline uygunlaştır;
+  - Bölümü yeniden sentezle.
+
+  Eylemler mevcut sınırlı düzeltme yoluyla (`4i-duzeltme-1`) çalışır. Blok döndüren eylemler yeni istem sürümünü
+  (`duzeltme-istemi-2`) kullanır. `maddele`, `duzyaziya` ve `ayrintilandir` seçili bitişik bloklarda (`blok`)
+  veya bölümün tamamında çalışır. `yeniden_sentezle` yalnızca bölümün tamamında (`bolum`) çalışır.
+  Önceki eylemlerin iletileri bayt düzeyinde aynıdır.
+
+  Kaynaklı eylemler (ayrıntılandırma ve yeniden sentez) yalnızca bölüme izin verilen ek kaynakları seçilen kapsamla
+  görür. Yeniden sentez bölümün yetkili kanıt alt kümesine, amacına ve rehberine dayanır.
+
+  Sayı denetimi, kota, iptal ve `allowRetry: false` korunur. Bayat öneri sürüm denetimiyle reddedilir. Reddedilen,
+  başarısız, iptal edilen ya da süresi dolan öneri taslağı değiştirmez. Uygulanan öneri bileşen konumlarını
+  `layoutAfterBlockRangeReplace` ile kaydırır. İddia işaretleri ve `STUDIO_CLAIMS_UNRESOLVED` korunur.
+- **İnceleme arayüzü.** Blok önerisi yapısal karşılaştırmayla gösterilir: "Yapı: … yerine …", "Mevcut metin" ve
+  "Bilgin önerisi" bölmeleri ve isteğe bağlı sözcük farkı. Yönetici "Öneriyi uygula", "Reddet" ya da "Seçeneklere
+  dön" ile karar verir.
+- **Bölüm sekmesi.** Bağlamsal panelde, taslağın sunucu görünümünden okunan tek bir bölüm görünümüdür:
+  - başlık, rol, amaç, uzunluk (önerilen aralıkla), bileşenler, kullanabildiği kaynaklar ve kapsamları;
+  - değişiklik etkileri: biçim, metin, yeniden üretim ve geçersizleşme.
+
+  Bölüm eylemlerine (yeniden sentez, bileşen düzenleme, Yapılandır'a dönüş ve kaynak inceleme) bağlanır. Başlık, amaç
+  ve kaynak ataması yerinde düzenlenmez; yeniden üretim gerektirdiği için Yapılandır'da kalır.
+- **Karmaşıklık bütçesi.** Aşağıdakilerin hepsi 0'dır:
+  - yeni bağımlılık, veri tabanı geçişi, dış hizmet, arka plan işi ve özellik bayrağı;
+  - onay mekanizması, bileşen türü, zengin metin düzenleyicisi, kompozisyon ya da yapılandırma sürümü;
+  - otomatik düzeltme döngüsü, olağan düzenleme için model çağrısı ve anlamsal sınıflandırıcı.
+
+  Açıklanan zorunluluklar şunlardır: mevcut yola 1 HTTP yöntemi (`PATCH`), 1 istem sürümü (`duzeltme-istemi-2`),
+  düzeltme isteğinde `blok` kapsamı, isteğe bağlı `secilen_kapsam` ileti alanı ve kıyas betiğinde `donusum` kipi.
+
+## 14. Gelişmiş Stüdyo deneyimi (E4B, uygulandı) ve son kabul kapısı
+
+E4A'da teslim edilenler §13.3'te, E4B'de teslim edilenler §13.4'tedir. E4B'nin üç iş paketi şunlardı:
+
+- **Kaynak inceleme:** güvenli ve sınırlı inceleme; PDF sayfa aralığı ile Excel çalışma sayfası ve hücre aralığı.
+  Kapsam değişikliği bağımlı içeriği geçersiz kılar.
+- **Yapay zekâ destekli dönüşümler:** yalnızca açık kullanıcı eylemiyle ve mevcut sınırlı düzeltme mekanizmasıyla.
+- **Yapı yönetimi:** Bölüm sekmesi ve Yapılandır aşamasındaki başlık, amaç, kaynak eşlemesi ve sunum.
+
+Kalan tek madde şudur:
+
 - **Son endüstriyel kabul kapısı:** WCAG 2.2 AA'nın gerçek ekran okuyucuyla doğrulanması, Microsoft Word görsel kabulü,
   kurum içi model nitelendirmesi, gerçek SQL Server, resmî kurumsal kimlik, gerçek donanımda başarım, bağımsız
   editoryal değerlendirme, pilot ve üretim kabulü.
@@ -855,13 +943,18 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | Ayrıştırma süreç içinde, işbirlikçi zaman dilimleriyle; tek bir zlib açılımı (≤ 10 MiB) olay döngüsünü kısa süre tutabilir | E1 kabul edildi; gerçek donanımda p95 ölçümü E4'e kadar; gerekirse işçi iş parçacığı E2/E3'te değerlendirilir |
 | PDF metin dizilimi: karmaşık sayfa düzeninde okuma sırası ve tablo hücreleri güvenilir olmayabilir | Model metni anlatı kaynağı olarak kullanır; PDF tabloları sayısal veri sayılmaz (E3 kuralı) |
 | Kaynak bütçesi ve model bağlam sınırı: tam bütçe kurum içi modelin bağlamını zorlayabilir | Kurum içi nitelendirmede ölçülecek; aşım sessizce kesilmez |
-| Yerel düzeltme kaynak parçalarını görmez | E1 sınırı; E4B'de değerlendirilecek |
+| Yerel düzeltme kaynak parçalarını görmez | E4B'de kısmen çözüldü: kaynaklı dönüşümler (ayrıntılandırma ve yeniden sentez) bölüme izin verilen kaynak parçalarını seçilen kapsamla görür. Diğer düzeltme eylemleri ek kaynak görmez (§13.4) |
+| Dönüşüm iletisi bölümle sınırlı kanıt alt kümesini taşır. E4B canlı yeniden sentezinde model bu alt kümeyi bütün Rota kaydı gibi okudu: var olmayan bir sayı çelişkisi yazdı ("Rota'da 4 geciken"; gerçek 7) ve var olan bir görevi "Rota kaydında görünmüyor" diye andı | Açık risk. İki sayı da istemde geçtiği için kıyas betiği bu hatayı ölçemedi. Sunucu anlamsal eşleştirme yapmaz. Öneri yöneticinin önce/sonra incelemesini bekler ve iddia işareti üretmez. Ölçülen istem değiştirilmedi. Alt kümenin bütün kayıt olmadığını açıkça söyleyen istem netleştirmesi 4I-B nitelendirmesinde değerlendirilecek |
+| Yeniden sentezde sözcük hedefi yoktur: canlı koşuda bölüm 135 sözcükten 432 sözcüğe çıktı | Kabul edildi. Yalnızca en çok blok sınırı ve çıktı belirteci sınırı uygulanır. Bölüm sekmesi uzunluğu önerilen aralıkla gösterir; yönetici öneriyi reddedebilir. Uzunluk kuralı kurum içi nitelendirmede değerlendirilecek |
+| Kapsam yalnızca PDF sayfa aralığı ve Excel hücre aralığıdır; Word ve not kapsamlanamaz. Kapsam değişikliği taslağı kapatır | Bilinçli: kapsam yalnızca konumu güvenilir biçimde bilinen içerikte uygulanır. Geçersizleşme mevcut E1 yaşam döngüsüdür; arayüz sonucu onaydan önce açıklar |
+| Bölüm sekmesi başlık, amaç ve kaynak atamasını yerinde düzenlemez | Bilinçli: bu değişiklikler yeniden üretim gerektirir ve Yapılandır aşamasında kalır. Panel değişikliğin etkisini açıklar ve Yapılandır'a götürür |
+| `main` tabanında haftalık kıyas dosyasının bir alt sınaması eşzamanlı yük altında bir kez `SOURCE_TOO_COMPLEX` aldı; yeniden koşuda geçti | E4B öncesinden var. Ayrıştırma süre bütçesine bağlı, yüke duyarlı davranış. Sınırlar yükseltilmedi; izlenecek |
 | Sayısal sınırlar (MiB, sayfa, hücre, metin) | Kapsam kararı (5 belge) dışındakiler öneridir; E1/E2 ölçümüyle kesinleşir |
 | Otomatik yerleşim ve köken anlatımı modelin anlamsal kararıdır; geçerli B atfı, cümlenin kaynağı doğru yorumladığını ya da doğru bölümde olduğunu kanıtlamaz | E2 kabul edildi: sunucu yalnızca izin ve atıf varlığını denetler; insan incelemesi zorunlu; kurum içi nitelendirmede ölçülecek |
 | E1 kuralı: yalnızca ek kaynağa dayanan iddia `nesnel_olgu` olamaz. Belge ağırlıklı faaliyet raporunda küçük model bu sınıflandırmayı tutarlı uygulayamayabilir (§23 canlı gözlem) | Kural gevşetilmedi. Stüdyoda taslak artık reddedilmez: hatalı kayıt doğrulanmış iddia sayılmaz, işaretlenir ve yönetici kararı gerektirir (§12.1). 4I-B nitelendirmesinde ret sürer. İstem netliği ya da yönetici kaynağı olgularının sınıfı E3/E4'te ve kurum içi nitelendirmede değerlendirilecek |
 | "İnceledim, kararımı verdim" bir insan kararıdır, doğrulama değildir. Yönetici işaretli ifadeyi kanıtla karşılaştırmadan karar verebilir; çok sayıda işaret inceleme yorgunluğu yaratabilir | Kabul edildi: her işaret ayrı karar ister, toplu karar yoktur, karar anı kaydedilir ve son onay "bağımsız doğrulama değildir" beyanını ister. İşaret sayısı kurum içi nitelendirmede ölçülecek |
 | Kararlar bütün belge sürümüne bağlıdır; ilgisiz bir paragraftaki gerçek düzenleme de bütün kararları düşürür (yeniden onay yükü) | Bilinçli ödünleşim (§12.1.1): ifade düzeyinde karar, kapsam dışı bırakılan bağlamsal iddia izlemesini gerektirir. Kanonik kayıt ve yalnız karar isteği kararları korur |
-| Kabul aracı: Claude CLI köprüsünde çağrı başına çıktı sınırı toplamı garanti etmiyor; sınıra ulaşınca CLI iç devamla birden çok API isteği yapabiliyor (ölçüldü: 1.024 sınırla 5 istek, 4.096 çıktı) | Yalnızca geliştirme kabul aracı; köprü bu çağrıyı reddeder. Canlı koşuda kayıt temelli bütçe ve iç devam görülünce durdurma kuralı uygulandı. Üretim sağlayıcısını etkilemez. E4A'nın tek canlı koşusu (Kapsamlı, bileşenler açık) bu nedenle reddedildi: 2 istek, 62.502 çıktı (51.445 düşünme), 61.660 sınır; yeniden denenmedi. Kapsamlı ayrıntıda çıktı sınırı ve düşünme bütçesi 4I-B nitelendirmesinde ele alınacak |
+| Kabul aracı: Claude CLI köprüsünde çağrı başına çıktı sınırı toplamı garanti etmiyor; sınıra ulaşınca CLI iç devamla birden çok API isteği yapabiliyor (ölçüldü: 1.024 sınırla 5 istek, 4.096 çıktı) | Yalnızca geliştirme kabul aracı; köprü bu çağrıyı reddeder. Canlı koşuda kayıt temelli bütçe ve iç devam görülünce durdurma kuralı uygulandı. Üretim sağlayıcısını etkilemez. E4A'nın tek canlı koşusu (Kapsamlı, bileşenler açık) bu nedenle reddedildi: 2 istek, 62.502 çıktı (51.445 düşünme), 61.660 sınır; yeniden denenmedi. E4B koşusu bileşensiz Kapsamlı istemle (55.660 sınır) tek istekte geçti: 39.607 çıktı, 31.580 düşünme. N = 1; uygulama sınırları değiştirilmedi. Kapsamlı ayrıntıda çıktı sınırı ve düşünme bütçesi 4I-B nitelendirmesinde ele alınacak |
 | Word'de şeklin "Dayanak" notu sayfa sonunda şekilden ayrılıp sonraki sayfaya geçebiliyor (E4A LibreOffice çizimi) | E3C tutma kuralından gelir; E4A'da değiştirilmedi, çünkü varsayılan düzenin bayt eşitliği korunur. Microsoft Word kabulüyle birlikte son kapıda değerlendirilecek |
 | E3A sözleşmeleri üretime bağlı değildir | E3A kararı (§13.1). Birleşik teslimde yapılandırma, istem, kompozisyon sürümü, Stüdyo ve DOCX aynı onay ve indirme yoluna bağlanır |
 | Bileşen kimliği tür ve bölüm içerir; tür dönüştürme ve bölümler arası taşıma kimliği koruyamaz | E4A'da çözüldü: açık kullanıcı eylemi yeni kimlik alır; kimlik geçmişi türetim anahtarıyla saklanır ve silinen kimlik başka bileşene verilmez (§13.3) |
@@ -924,6 +1017,12 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | 2026-12-12 | Bölüm sırası yalnızca Özelleştirilmiş kipte, açılış ile kapanış arasında; sunucu köken bağlı planı aynı kanıt paketine yeniden bağlar | E2 yapı kuralları ve plan köken bağı korunur |
 | 2026-12-12 | Düzen ve sıra değişikliği maddi değişikliktir (sürüm, inceleme ve onay düşer); yazar beyanları yalnızca anlatı değişince düşer | Mevcut onay yaşam döngüsü; ayrı onay mekanizması yok |
 | 2026-12-14 | E4A kararlılık çalışması. Eksik zorunlu bölüm yerelde düzenlenebilir, kayıt tamamlanmasını bekler. Yerleşim, geçmiş ve başlık numaraları aynı belge sırasını izler | [Kabul kaydı](kayitlar/4i-e4a-etkilesimli-kompozisyon-2026-12-12/README.md) ve dış ön koşullar |
+| 2026-12-14 | v2.6: E4A, PR #142 ile birleştirildi. E4B, `196370b` tabanından tek işlevsel PR olarak uygulandı | §23 birleştirme kaydı; E4B kabul kaydı |
+| 2026-12-14 | Kaynak inceleme ve kapsam kararı, mevcut kaynak oturumu yoluna eklenen tek `PATCH` yöntemidir. İnceleme yükleme anındaki sınırlı çıkarımı döndürür; yeniden ayrıştırma ve ham bayt yoktur | Yeni yol, depo ya da yaşam döngüsü açmadan oturum bağı, sahiplik ve süre korunur |
+| 2026-12-14 | Kapsam yalnızca PDF sayfa aralığı ve Excel çalışma sayfası ile dolu alan içindeki hücre aralığıdır. Seçilen kapsam etkin kanıttır; değişikliği E1 yaşam döngüsüyle taslağı kapatır ve sonucu onaydan önce açıklanır | Kapsam dışı içerik modele, taslağa ve Word'e ulaşmaz; ayrı onay mekanizması gerekmez |
+| 2026-12-14 | Dönüşümler mevcut düzeltme sözleşmesinde (`4i-duzeltme-1`) yeni istem sürümü `duzeltme-istemi-2` ve `blok` kapsamıyla yapılır. Önceki eylemlerin iletileri bayt düzeyinde aynıdır. Yeniden sentez yalnızca bölüm kanıtı, amacı ve izinli kaynaklarla çalışır | Mevcut kota, yapı doğrulaması, iptal ve tek istek kuralı. Sayı karşılaştırması kıyas ölçümüdür. Gizli yeniden deneme ve düzeltme döngüsü yok |
+| 2026-12-14 | Canlı dönüşüm koşusu önceden yazılmış sınırlarla yapıldı: 1 üretim, 1 paragraf dönüşümü ve 1 yeniden sentez, toplam 3 istek. Üretim bileşensiz Kapsamlı yapıldı. Koşu yinelenmez | E4A'nın iki istekli reddinden ders; köprü ve uygulama sınırları değiştirilmedi |
+| 2026-12-14 | Canlı yeniden sentezdeki alt küme kaynaklı iki hatalı ifadeden sonra istem değiştirilmedi; risk §21'e yazıldı | Ölçülen istem ile depodaki istem aynı kalır; değişiklik yeni bir ölçüm gerektirir |
 
 ## 23. Uygulama durumu
 
@@ -934,9 +1033,22 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | 4I-E3A — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #139) | **Tarihsel kayıt**: sözleşme 22, bütünleşme 30, sunum ve plan 11, 50 görevli kıyas 11 sınama; 48 senaryoluk E1 bayt eşitliği; 8.583/8.583 tam paket, lint, derleme (aşağıda) | **Yalnızca vekil gözlemi** (aşağıda): 2 sağlayıcı isteği (belge metinleri ve 50 görevli rapor), ikisi de ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Kapsayıcıda Chromium ve LibreOffice ile (aşağıda) | **Yapılmadı** |
 | 4I-E3B — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #141): B1–B4 | **Tamam**: üretim sınaması 12, tam paket 8.651/8.651, lint, derleme; 48 senaryoluk E1 bayt eşitliği (aşağıda) | **Yalnızca vekil gözlemi**: 1 sağlayıcı isteği, ilk istekte geçerli; kurum içi nitelendirme yapılmadı | Chromium (11 Aralık 11/11, 12 Aralık 13/13) | **Yapılmadı** |
 | 4I-E3C — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #141) | **Tamam**: Word XML ve numaralandırma sınamaları (aynı dosya) | Dışa aktarımda model çağrısı yok | LibreOffice ile 6 varyant ve canlı belge; Microsoft Word yapılmadı | **Yapılmadı** |
-| 4I-E4A — **UYGULANDI** (PR açık) | **Tamam**: etkileşimli kompozisyon, bölüm sırası (aşağıda) | **Tamam**: Katman A/B 9 sınama; tam paket, lint, derleme (aşağıda) | **Tek koşu reddedildi** (köprü 2 sağlayıcı isteği gözledi; yeniden denenmedi); E4A düzenleme ve dışa aktarım yolu model çağırmaz; kurum içi nitelendirme yapılmadı | Chromium `kompozisyon` 12/12 ve regresyon kümeleri; LibreOffice ile 8 belge; Microsoft Word yapılmadı | **Yapılmadı** |
-| 4I-E4B — **PLANLANDI** | Uygulanmadı | — | — | — | — |
+| 4I-E4A — **BİRLEŞTİRİLDİ** | **Tamam** (`main`, PR #142): etkileşimli kompozisyon, bölüm sırası (aşağıda) | **Tamam**: Katman A/B 9 sınama; tam paket, lint, derleme (aşağıda) | **Tek koşu reddedildi** (köprü 2 sağlayıcı isteği gözledi; yeniden denenmedi); E4A düzenleme ve dışa aktarım yolu model çağırmaz; kurum içi nitelendirme yapılmadı | Chromium `kompozisyon` 12/12 ve regresyon kümeleri; LibreOffice ile 8 belge; Microsoft Word yapılmadı | **Yapılmadı** |
+| 4I-E4B — **UYGULANDI** (PR açık) | **Tamam**: kaynak inceleme ve kapsam, altı dönüşüm, Bölüm sekmesi (§13.4) | **Tamam**: kapsam 11, dönüşüm 11, arayüz 5 yeni sınama; çalışma alanı 61/61, kıyas 57/57; tam paket, lint, derleme (aşağıda) | **Tek koşu, 3 istek, üçü ilk istekte geçerli**. Üretimde 12/12 kritik olgu; yeniden sentezde insan incelemesinde 2 hatalı ifade (§21). E4B'de olağan düzenleme model çağırmaz. Kurum içi nitelendirme yapılmadı | Chromium `kaynakDonusum` 24/24 ve regresyon kümeleri; LibreOffice ile 21 belge; Microsoft Word yapılmadı | **Yapılmadı** |
 | Son endüstriyel kabul kapısı | Bir artım değildir | — | 4I-B nitelendirmesine bağlı | Microsoft Word, ekran okuyucu, gerçek SQL Server bekliyor | **Yapılmadı** |
+
+**4I-E4A birleştirme kaydı.** [PR #142](https://github.com/mokaradag/Takvim/pull/142), 14 Aralık 2026 saat
+15:20:38 UTC'de `main` dalına birleştirildi. Son HEAD `9eb9cd238fc08ddc932487513c62ab92e191fd8f`, birleştirme
+commit'i `196370b6ba06bdfc7edd7a71ba16da6ad6219890` olup PR 13 commit, 30 dosya ve +5.582/−241 satır içeriyordu.
+Birleştirme commit'inde iki iş akışı başarılı sonuçlandı:
+
+- [Quality](https://github.com/mokaradag/Takvim/actions/runs/49320397594): test-and-build, planner-command-windows
+  ve planner-home-macos.
+- [CodeQL](https://github.com/mokaradag/Takvim/actions/runs/49320396823).
+
+[Scorecard](https://github.com/mokaradag/Takvim/actions/runs/49320397777) analiz adımında başarısız oldu. Nedeni
+kodla ilgili değildir: GitHub API'si depo bilgisini isterken `503 No server is currently available` döndürdü. Önceki
+Scorecard koşuları başarılıydı. 4I-E4B bu commit'ten başlar.
 
 **4I-E3B/C birleştirme kaydı.** [PR #141](https://github.com/mokaradag/Takvim/pull/141), 12 Aralık 2026 saat
 13:39:42 UTC'de `main` dalına birleştirildi. Son HEAD `f7d198bb5c83f742306c0f2f6d6beb4237592ffb`, birleştirme
@@ -1181,7 +1293,8 @@ Gerçek ekran okuyucu, Microsoft Word, gerçek SQL Server, resmî logo ve kurum 
 **4I-E4A mühendislik kabulü (2026-12-12).** Ayrıntılar
 [E4A kabul kaydında](kayitlar/4i-e4a-etkilesimli-kompozisyon-2026-12-12/README.md) ve
 [canlı kullanım kaydında](kayitlar/4i-e4a-etkilesimli-kompozisyon-2026-12-12/canli-model-kullanimi.json) yer alır.
-Durumlar: uygulandı ve sınandı; birleştirilmedi (PR açık); dış nitelendirme ve üretim kabulü yapılmadı.
+Durumlar: uygulandı, sınandı ve PR #142 ile 14.12.2026'da birleştirildi (yukarıdaki birleştirme kaydı). Kurum içi
+nitelendirme ve üretim kabulü yapılmadı.
 
 - **Taban (`05e4f2e`):** derleme başarılı; `bilesen` 13/13; haftalık ekip belgesi 8 sayfa; Stüdyo bileşenleri salt
   okunur ve bölüm sonunda.
@@ -1204,11 +1317,43 @@ Durumlar: uygulandı ve sınandı; birleştirilmedi (PR açık); dış nitelendi
   62.502 çıktı (51.445 düşünme) ölçüldü. Yeniden denenmedi. İstem, model çağrısız üretimde `main` ile birebir aynıdır;
   E4A istemi değiştirmez.
 
+**4I-E4B mühendislik kabulü (2026-12-14).** Ayrıntılar
+[E4B kabul kaydında](kayitlar/4i-e4b-gelismis-kaynak-ve-donusumler-2026-12-14/README.md) ve
+[canlı kullanım kaydında](kayitlar/4i-e4b-gelismis-kaynak-ve-donusumler-2026-12-14/canli-model-kullanimi.json) yer alır.
+Durumlar: uygulandı, sınandı ve kapsayıcıda doğrulandı; PR açık, birleştirilmedi. Kurum içi nitelendirme ve üretim
+kabulü yapılmadı.
+
+- **Taban (`196370b`):** `npm test` 8.758/8.758 (ilk koşuda yüke duyarlı kıyas alt sınaması düştü, yeniden koşu
+  geçti); `lint` temiz, `build` başarılı.
+- **Belirlenimci:** 30 yeni sınama (kapsam 11, dönüşüm 11, inceleme arayüzü 5, çalışma alanı 1, kıyas 2). Tam paket
+  **8.788/8.788**; `npm run lint` temiz, `npm run build` başarılı, `git diff --check` temiz. İlk tam koşuda E4B'nin
+  bozduğu 2 mevcut sınama bulundu ve gevşetilmeden gerçek duruma göre güncellendi: odak tuzağı katman tablosuna
+  inceleme penceresi eklendi; genel yol haritası durum sınaması birleştirilmiş E3B/C ve E4A satırlarını denetler.
+  PR'daki Codacy notları üzerine inceleme penceresi davranış değiştirmeden sunum parçalarına bölündü (karmaşıklık 87).
+  Ardından `kaynakDonusum` 24/24 ve tam paket 8.788/8.788 yeniden geçti.
+- **Tarayıcı:** `kaynakDonusum` 24/24 (1920–320, açık/koyu, altı vurgu, %125 ve %200, klavye, hareket azaltma, zorla
+  renk, büyük yazı, dokunma, 50 görevli amiral). Regresyonda `kompozisyon` 12/12, `bilesen` 13/13, `yapi` 19/19,
+  `sunum` 16/16 ve `rapor-studyosu` 8/8 geçti. Görsel incelemede üç ürün kusuru bulunup düzeltildi.
+- **Word:** 22 belge, 106 sayfa LibreOffice ile çizildi ve incelendi. Amiral belge kapak, 4 gövde ve 4 ek sayfasıdır.
+- **Canlı vekil:** tek Haiku 5.5 (`low`) koşusu; 3 sağlayıcı isteği (1 üretim, 1 paragraf dönüşümü, 1 yeniden
+  sentez), üçü de ilk istekte geçerli. Toplam 202 sn, 6 önbelleksiz girdi, 59.142 önbellek yazma, 1.835 önbellek
+  okuma, 51.674 çıktı (41.037 düşünme). Üretim cetvele göre 12/12 kritik olgu, atıfsız paragraf 0, desteksiz iddia 0.
+  Yeniden sentezde insan incelemesi 2 hatalı ifade buldu (§21). Yeniden denenmedi; istem değiştirilmedi.
+- **PR incelemesi:** CodeRabbit'in 18 bulgusu doğrulandı ve geçerlilerin hepsi düzeltildi. Ürün düzeltmeleri:
+  liste dönüşümünden sonra bileşen konumu, blok sınırında tek blok listenin model çağrısız reddi, inceleme dizininde
+  yalnızca kullanılan birleşimler, kapsamlı uyarı metni, istemcide metinsiz sayfa kuralı, yeniden yüklemede kapsamın
+  engellenmesi, Bölüm sekmesinin inceleme rozeti, bileşen eylemi ve sıra açıklaması, odak tespitteyken yeniden sentez.
+  Kıyas betiğinde tamamlanmamış yer ayırma ölçülmemiş sayılır ve sayılar bütün belirteçle karşılaştırılır. Canlı
+  değerler model çağrısız yeniden oynatmayla yeniden hesaplandı ve değişmedi. Gerçek tuşlarla yapılan klavye
+  yolculuğu bir erişilebilirlik açığı buldu; düzenleyiciye Alt+F10 eklendi (karmaşıklık bütçesinde açıklandı).
+  Revix'in `z-index` notu ölçek belirteçleriyle giderildi. Sonra `npm test` **8.797/8.797**, `lint`, `build` ve
+  `git diff --check` temiz; `kaynakDonusum` 24/24 ve regresyon kümeleri yeniden geçti.
+
 ## 24. Oturum devri
 
-**Taban.** Sonraki işlevsel çalışma (E4B), 4I-E1, E2, E3A, E3B/C ve E4A'yı içeren güncel `main` dalından başlar;
-E4A PR'ı birleştirilmeden başlamaz. E3A ve E3B/C birleştirme kayıtları §23'tedir. Kavramsal referans 4I-E Kavramsal
-Tasarım 2.0, güncel teslim kararı bu belgenin v2.5 sürümüdür. Sonraki işlevsel PR'ın numarası açıldığında belirlenir.
+**Taban.** E4B, 4I-E1, E2, E3A, E3B/C ve E4A'yı içeren `main` @ `196370b` dalından başladı. E3A, E3B/C ve E4A
+birleştirme kayıtları §23'tedir. Kavramsal referans 4I-E Kavramsal Tasarım 2.0, güncel teslim kararı bu belgenin
+v2.6 sürümüdür.
 
 **4I-E1'de eklenenler (kısa):** kaynak sözleşmesi `4i-ek-kaynak-1` (`src/domain/ai/report/reportSources.js`);
 kompozisyon `4i-kompozisyon-1` (`reportComposition.js`); sınırlı çıkarıcılar ve geçici depo
@@ -1290,6 +1435,43 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
   davranış betiğinde `raporKompozisyonDuzenleme` yolculuğu; `raporBilesenleri` bekleme seçicisi güncellendi.
 - Kabul kaydı: `docs/kayitlar/4i-e4a-etkilesimli-kompozisyon-2026-12-12/`.
 
+**4I-E4B'de eklenenler (kısa):**
+
+- Etki alanı:
+  - `reportSources.js`: hücre aralığı ayrıştırma ve biçimleme, kapsam anahtarı, `secilen_kapsam`,
+    `buildReportSourceSubsetMessages`.
+  - `reportRefinementActions.js`: altı eylem, `blok` kapsamı ve kaynaklı eylemler.
+  - `reportRefinement.js`: `buildTransformMessages`, `duzeltme-istemi-2` ve blok yanıtı ayrıştırma.
+  - `reportCompositionEditing.js`: `layoutAfterBlockRangeReplace`.
+- Hizmet:
+  - `reportSourceService.js`: `inspectReportSource`, inceleme görünümü ve kapsamlı çıkarım.
+  - Çıkarıcılar `reportSourcePdf.js`, `reportSourceXlsx.js` ve `reportSourceExtract.js`: çıkarım dizini, modele
+    girmez.
+  - `reportSourceErrors.js`: kapsam hataları.
+  - `reportStudioStore.js`.
+  - `reportStudioService.js`: dönüşüm yolu, blok aralığı ve bölüm kaynakları.
+  - `reportStudioDraft.js`.
+  - `reportDocx.js`: kapsam cümlesi.
+  - Yol: `…/executive/sources/[sessionId]/route.js` içinde `PATCH`.
+- Arayüz:
+  - Yeni dosyalar: `StudioSourceInspector.jsx`, `studioSourceInspection.js` ve `StudioSectionPanel.jsx`.
+  - Değişen dosyalar: `StudioSources.jsx`, `StudioConfigure.jsx`, `StudioWorkspace.jsx` (dönüşüm penceresi ve
+    `BlockComparison`), `richTextEditor.js` (`blockRangeInEditor`), `studioClient.js`, `studioModel.js`,
+    `ExecutiveReportStudio.jsx` ve `executive-report.css` (E4B bloğu ve gizli radyo özgüllük düzeltmesi).
+- Sınamalar:
+  - Yeni dosyalar: `test/ai-executive-report-sources-scope.test.mjs`,
+    `test/ai-executive-report-studio-transforms.test.mjs` ve
+    `test/ai-executive-report-studio-inspector-ui.test.mjs`.
+  - Güncellenen dosyalar: yaşam döngüsü, çalışma alanı ve kıyas sınamaları.
+  - Yardımcı `executiveStudioHarness.mjs`: dönüşüm yanıtları.
+  - Kabul sınaması: küme listesine `kaynakDonusum` eklendi.
+- Betikler:
+  - Kabul betiğinde `kaynakDonusum` kümesi (24 senaryo).
+  - Davranış betiğinde `raporKaynakDonusumu` yolculuğu.
+  - Kıyas betiğinde `donusum` kipi: adım başına defter, önceden belirlenmiş bütçe, toplam istek sınırı, yinelenmeyen
+    kayıt ve belirlenimci yedek taslak.
+- Kabul kaydı: `docs/kayitlar/4i-e4b-gelismis-kaynak-ve-donusumler-2026-12-14/`.
+
 **Aşağıdaki numaralı liste v2.3'te E3B/C için verilen devir talimatıdır; tarihsel olarak korunur.**
 
 1. Eski yol için `4i-studyo-1`, v1/v2, onay özetleri ve 48 senaryoluk yazar bayt eşitliği korunur. Mevcut
@@ -1311,11 +1493,16 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
    Belirlenimci tabanı ve uyumlu kayıt varsa çevrimdışı yeniden oynatımı kullan. İşlevsel aşamadaki sınırlı canlı
    koşu için süre, belirteç ve çağrı bütçesini önceden belirle. Yeni koşuyu E3A kaydından ayrı raporla.
 
-**Sonraki işlevsel teslim 4I-E4B.** E4A PR'ı birleştirildikten sonra başlar. E4B; kaynak inceleme ve güvenli
-önizleme, PDF sayfa aralığı ve Excel sayfa ile hücre aralığı daraltma ve açık kullanıcı eylemiyle yapay zekâ destekli
-dönüşümleri kapsar (§14). E4A'nın düzen sözleşmesi, kimlik geçmişi, onay yaşam döngüsü ve varsayılan düzenin bayt
-eşitliği korunur. Son endüstriyel kabul bir artım değil, kapıdır (§14). Kalıcı rapor saklama, zamanlama ve otomatik
-teslim 4J kapsamındadır; 4J değişmedi.
+**E4B'den sonra.** E4B, 4I-E'nin planlanan son mühendislik artımıdır. Yeni bir 4I-E artımı planlanmadı. Kalan iş,
+§14 ve §20'deki son endüstriyel kabul kapısıdır; bu bir kapıdır, artım değildir.
+
+E4B PR'ı birleştirilirse birleştirme kaydı §23'e işlenir. Yolun bir sonraki adımı ayrı bir kararla belirlenir. Bu
+karara kadar şu kurallar korunur:
+
+- E4A'nın düzen sözleşmesi, kimlik geçmişi, onay yaşam döngüsü ve varsayılan düzenin bayt eşitliği;
+- E4B'nin kapsam yaşam döngüsü ve dönüşüm istem sürümü.
+
+Kalıcı rapor saklama, zamanlama ve otomatik teslim 4J kapsamındadır; 4J değişmedi.
 
 **Bekleyen dış ön koşullar:** 4I-B kurum içi model nitelendirmesi; Microsoft Word görsel kabulü; ekran okuyucu
 sınaması; gerçek SQL Server doğrulaması; resmî logo ile markalı kabul; ek kaynak sınırlarının gerçek donanımda

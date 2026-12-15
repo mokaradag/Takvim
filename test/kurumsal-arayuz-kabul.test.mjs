@@ -8,16 +8,17 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import * as word from './helpers/docxXml.mjs';
 import { disDizin, kume, yalitilmisSunucu } from '../scripts/kurumsal-arayuz-kabul.mjs';
 
-import { csvIndirmesiniDogrula } from '../scripts/kurumsal-arayuz-davranislari.mjs';
+import { csvIndirmesiniDogrula, e4bWordBolumunuDogrula } from '../scripts/kurumsal-arayuz-davranislari.mjs';
 import { startAcceptanceDenyProxy, startPrefixRelay } from '../scripts/browser-check-server.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(root, 'scripts', 'kurumsal-arayuz-kabul.mjs');
 
 test('her kabul kümesi senaryo üretir ve tümü her senaryoyu bir kez içerir', () => {
-  const gruplar = ['temel', 'vurgular', 'gorunumler', 'yakinlastirma', 'etkilesim', 'varyantlar', 'davranislar', 'yapi', 'sunum', 'bilesen', 'kompozisyon'].map(kume);
+  const gruplar = ['temel', 'vurgular', 'gorunumler', 'yakinlastirma', 'etkilesim', 'varyantlar', 'davranislar', 'yapi', 'sunum', 'bilesen', 'kompozisyon', 'kaynakDonusum'].map(kume);
   assert.ok(gruplar.every((senaryolar) => senaryolar.length > 0));
   const tumu = kume('tumu');
   assert.deepEqual(tumu, gruplar.flat());
@@ -230,3 +231,20 @@ test('başlangıçta SIGTERM alan kabul koşucusu çocuğu ve geçici çalışma
     const [kayit] = JSON.parse(readFileSync(path.join(cikti, tur, 'olcumler-temel.json'), 'utf8'));
     assert.equal(kayit.senaryo, 'kabul-kesintisi');
   });
+
+test('Word bölümünde ek madde ve sentezden kalan eski madde reddedilir, bağımsız liste korunur', () => {
+  const p = (stil, metin) => `<w:p><w:pPr><w:pStyle w:val="${stil}"/></w:pPr><w:r><w:t>${metin}</w:t></w:r></w:p>`;
+  const madde = (metin) => p('BilginListeMaddesi', metin);
+  const maddeler = ['Bir.', 'İki.'];
+  const denetle = (icerik, beklenenMaddeler) => e4bWordBolumunuDogrula(word,
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' + p('Heading1', 'Riskler') + icerik + p('BilginGovde', 'Ayrı liste') + madde('Üç.')
+      + p('Heading1', 'Sonuç') + madde('Bir.') + '</w:document>',
+    { hedefBaslik: 'Riskler', girisMetni: 'Giriş', sentez: 'Sentez', maddeler, beklenenMaddeler, bilesenMaddeleri: ['Bağımsız.'] });
+  const liste = p('BilginGovde', 'Giriş') + maddeler.map(madde).join('');
+  const sentez = p('BilginGovde', 'Sentez');
+  denetle(liste, maddeler);
+  denetle(liste + madde('Bağımsız.'), maddeler);
+  denetle(sentez, []);
+  assert.throws(() => denetle(liste + madde('İki.'), maddeler), /aynı sırada/u);
+  assert.throws(() => denetle(sentez + madde('Bir.'), []), /kalmamalı/u);
+});

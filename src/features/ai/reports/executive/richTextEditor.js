@@ -9,7 +9,7 @@ import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { insertLayoutEntry, layoutAfterNarrativeReplace } from '../../../../domain/ai/report/reportCompositionEditing.js';
 import { claimFlagLayout, claimFlagsByBlock, claimTextIndex, findTextRanges, foldText } from './studioTextSearch.js';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
-import { compactRichTextBlocks, richTextLayoutPositionValid, parseRichTextLayoutId, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { hasRenderableReportText, hasRichTextBody, compactRichTextBlocks, richTextLayoutPositionValid, parseRichTextLayoutId, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 
 export { claimPhraseRange, claimFlagsByBlock, findTextMatches } from './studioTextSearch.js';
 
@@ -850,17 +850,27 @@ function rememberSlots(tr, state, explicit = null, appended = false) {
   const after = new Map();
   const replace = tr.getMeta(COMPONENT_SLOTS_TO_END);
   const formatting = tr.getMeta('ersListeBicimi');
-  const target = replace ? layoutAfterNarrativeReplace(visibleSlots(state.doc, anchors), count) : null;
-  for (const { key, pos, kimlik } of anchors) {
+  const target = replace ? layoutAfterNarrativeReplace(visibleSlots(state.doc, anchors), blocksFromDoc(tr.doc)) : tr.getMeta('ersBlokYerlesimi');
+  const ordered = target ? target.map((entry) => anchors.find((anchor) => anchor.kimlik === entry.kimlik)) : anchors;
+  let lastTarget = 0;
+  for (const { key, pos, kimlik } of ordered) {
     // Liste biçimi canlı blok sayısını korur. Liste içinde kalan sınır başlık için sola, diğerleri için sağa gider.
     let next = topLevelBoundary(tr.doc, tr.mapping.map(pos, -1), false, isHeading(kimlik));
-    if (replace) next = editorPositionForCount(tr.doc, target.find((item) => item.key === key).konum);
+    if (target) {
+      const expected = target.find((item) => item.kimlik === kimlik).konum;
+      if (replace || !boundaries.some((item) => item.pos === next && item.valid && item.count === expected)) {
+        next = editorPositionForCount(tr.doc, expected);
+      }
+      // Aynı kanonik sınırın iki yanındaki boş paragraflar kimlik sırasını tersine çeviremez.
+      next = Math.max(lastTarget, next);
+      lastTarget = next;
+    }
     if (formatting) {
       const { live } = editorBoundaries(state.doc).find((item) => item.pos === pos);
       const right = boundaries.findIndex((item) => item.live >= live);
       next = boundaries[right].live > live && isHeading(kimlik) ? boundaries[right - 1].pos : boundaries[right].pos;
     }
-    if (cleared || replace || formatting || topLevelBoundary(state.doc, inverse.map(next, -1), false, isHeading(kimlik)) !== pos) {
+    if (cleared || target || formatting || topLevelBoundary(state.doc, inverse.map(next, -1), false, isHeading(kimlik)) !== pos) {
       before.set(key, pos);
       after.set(key, next);
     }
@@ -939,7 +949,7 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
         const cleared = clearSlot(tr);
         const restored = cleared && editorBoundaries(tr.doc).at(-1).count ? cleared.snapshot : null;
         if (tr.docChanged) {
-          if (tr.getMeta(COMPONENT_SLOTS_TO_END)) {
+          if (tr.getMeta(COMPONENT_SLOTS_TO_END) || tr.getMeta('ersBlokYerlesimi')) {
             anchors = visibleSlots(_old.doc, anchors).map(({ key }) => value.anchors.find((item) => item.key === key));
           }
           anchors = restored?.anchors ?? mappedSlots(tr, anchors);
@@ -1031,7 +1041,7 @@ export function livePlacement(view, cursor) {
 
 // ------------------------------------------------------------------ görünüm
 
-function withinLiveBlockLimit(doc) {
+export function withinLiveBlockLimit(doc) {
   // Her kanonik blok için bir düzenleme boşluğuna izin ver, geçici yapıyı da sınırlı tut.
   const limit = MAX_PASTED_BLOCKS;
   let count = doc.childCount;
@@ -1055,12 +1065,13 @@ function withinLiveBlockLimit(doc) {
  * Bölüm düzenleyicisini kurar.
  *
  * @param {HTMLElement} mount - Bağlanılacak öğe.
- * @param {{ blocks: object[], label: string, editable: () => boolean, onDocChange: Function, onSelection: Function, onFocus: Function, onBlur: Function, canPaste: Function, onPasteLimit: Function, canChange: Function, onChangeLimit: Function }} options - Seçenekler.
+ * @param {{ blocks: object[], label: string, editable: () => boolean, onDocChange: Function, onSelection: Function, onFocus: Function, onBlur: Function, canPaste: Function, onPasteLimit: Function, canChange: Function, onChangeLimit: Function, onToolbar?: Function }} options - Seçenekler.
+ *   `onToolbar` verilirse Alt+F10 odağı biçim araç çubuğuna taşır (düzenleyici araç çubuğu klavye kalıbı); seçim korunur.
  * @returns {EditorView} Görünüm.
  */
 export function createSectionEditor(mount, {
   blocks, label, editable, onDocChange, onSelection, onFocus, onBlur,
-  canPaste = validEditorDocument, onPasteLimit, canChange = validEditorDocument, onChangeLimit, componentSlots = null
+  canPaste = validEditorDocument, onPasteLimit, canChange = validEditorDocument, onChangeLimit, componentSlots = null, onToolbar = null
 }) {
   const state = EditorState.create({
     doc: docFromBlocks(blocks),
@@ -1080,7 +1091,12 @@ export function createSectionEditor(mount, {
         'Shift-Mod-8': toggleListCommand('madde'),
         'Mod-\\': clearFormattingCommand,
         Enter: chainCommands(splitListItem(listItem), baseKeymap.Enter),
-        'Shift-Enter': baseKeymap.Enter
+        'Shift-Enter': baseKeymap.Enter,
+        'Alt-F10': () => {
+          if (!onToolbar) return false;
+          onToolbar();
+          return true;
+        }
       }),
       keymap(baseKeymap),
       findPlugin(),
@@ -1097,7 +1113,8 @@ export function createSectionEditor(mount, {
       'aria-label': label,
       spellcheck: 'true',
       lang: 'tr',
-      class: 'ers-prose'
+      class: 'ers-prose',
+      ...(onToolbar ? { 'aria-keyshortcuts': 'Alt+F10' } : {})
     },
     transformPastedHTML(html) {
       if (html.length <= MAX_PASTED_HTML_LENGTH) return transformPastedHTML(html, mount.ownerDocument, onPasteLimit);
@@ -1204,4 +1221,37 @@ export function selectionInBlock(view) {
   const canonicalText = whole.slice(baslangic, end);
   if (!canonicalText.trim() || Array.from(canonicalText).length > REPORT_REFINEMENT_SELECTION_MAX_CHARS) return null;
   return { from, to, text, canonicalText, position: { blok, baslangic } };
+}
+
+/**
+ * 4I-E4B: imlecin ya da seçimin kapsadığı üst düzey paragraf ve listelerin kanonik blok aralığı. Liste her zaman bütün
+ * olarak alınır (sunucu listenin yarısını dönüştürmez). Alt başlık içeren seçimde `{ altBaslik: true }`, metin yoksa
+ * `null` döner. `from`/`to` ProseMirror konumlarıdır; öneri yalnızca aynı belge üzerinde uygulanır.
+ */
+export function blockRangeInEditor(view) {
+  const { doc, selection } = view.state;
+  const boundaries = editorBoundaries(doc);
+  if (!selection.empty && !hasRenderableReportText(doc.textBetween(selection.from, selection.to, ''))) return null;
+  let first = selection.$from.index(0);
+  let end = Math.min(selection.$to.index(0) + 1, doc.childCount);
+  // Metnine dokunulmayan komşu bloğu iki uçta da dışarıda bırak.
+  if (!selection.empty && end > first + 1) {
+    if (!hasRenderableReportText(doc.textBetween(selection.from, boundaries[first + 1].pos, ''))) first += 1;
+    if (!hasRenderableReportText(doc.textBetween(boundaries[end - 1].pos, selection.to, ''))) end -= 1;
+  }
+  if (first >= end) return null;
+  for (let index = first; index < end; index += 1) {
+    if (doc.child(index).type === heading) return { altBaslik: true };
+  }
+  const start = boundaries[first];
+  const finish = boundaries[end];
+  if (start.count === finish.count) return null;
+  // Boş paragrafların ayrık gösterdiği tek kanonik listeyi sessizce genişletme.
+  if (!start.valid || !finish.valid) return { eksikListe: true };
+  const bloklar = blocksFromDoc(doc).slice(start.count, finish.count);
+  if (!hasRichTextBody({ bloklar })) return null;
+  return {
+    ilk: start.count, son: finish.count - 1, from: start.pos, to: finish.pos,
+    bloklar, sourceDoc: doc
+  };
 }

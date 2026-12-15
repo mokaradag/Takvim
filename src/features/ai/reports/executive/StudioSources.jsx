@@ -3,7 +3,8 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { normalizeReportSourceName, reportSourceDeclaredType, reportSourceNoteLength } from '../../../../domain/ai/report/reportSources.js';
 import { createReportSourceSession, deleteReportSource, listReportSourceSessions, readFileAsBase64, readReportSourceSession, uploadReportSource } from './studioClient.js';
-import { studioSourceNoteError, studioSourcesPending } from './studioModel.js';
+import { studioSourceNoteError, studioSourcesPending, studioSessionSelection, olderStudioSession } from './studioModel.js';
+import { StudioSourceInspector } from './StudioSourceInspector.jsx';
 
 /**
  * Bilgin Aşama 4I-E1 — Yapılandır aşamasındaki "Ek kaynaklar" kartı (asgari arayüz).
@@ -44,9 +45,9 @@ function documentSummary(document) {
   return `${NUMBER.format(summary.paragraf ?? 0)} paragraf · ${NUMBER.format(summary.baslik ?? 0)} başlık · ${NUMBER.format(summary.tablo ?? 0)} tablo`;
 }
 
-export function StudioSources({ options, value, onChange, onFailure, locked = false }) {
+export function StudioSources({ options, value, onChange, onFailure, locked = false, loadingDraft = false, describePlacement = null }) {
   const id = useId();
-  const [session, setSession] = useState(null);
+  const session = value.gorunum?.oturum === value.oturum ? value.gorunum : null;
   const [availableSessions, setAvailableSessions] = useState([]);
   const [listAttempt, setListAttempt] = useState(0);
   const [listError, setListError] = useState(null);
@@ -56,6 +57,8 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
   const [progress, setProgress] = useState(null);
   const [problems, setProblems] = useState([]);
   const [dragging, setDragging] = useState(false);
+  // 4I-E4B: incelenen belge (kimlik ve ad); pencere kapanınca odak açan düğmeye döner.
+  const [inspecting, setInspecting] = useState(null);
   const controllerRef = useRef(null);
   const uploadingRef = useRef(false);
   const refreshRef = useRef(null);
@@ -79,30 +82,24 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     onChange(valueRef.current, context);
   }, [onChange]);
   const adopt = useCallback((view, { unavailable = null, edited = false } = {}) => {
-    setSession(view);
+    if (view?.oturum !== valueRef.current.oturum) setInspecting(null);
     checkedSession.current = view?.oturum ?? null;
-    const previous = view?.oturum === valueRef.current.oturum ? valueRef.current.sureSonu : null;
-    const measuredNow = performance.now();
-    const deadline = view ? Math.max(previous ?? 0, (view.measuredAt ?? measuredNow) + view.kalanMs) : null;
-    update({
-      oturum: view?.oturum ?? null, belgeSayisi: view?.belgeler.length ?? 0, belgeKimlikleri: view?.belgeler.map(({ kimlik }) => kimlik) ?? [],
-      // 4I-E2: kaynak yerleşimi için belge kimliği, adı ve türü (yalnızca bellekte; sunucuya kimlik dışında gönderilmez).
-      belgeOzetleri: view?.belgeler.map(({ kimlik, ad, dosyaTuru }) => ({ kimlik, ad, dosyaTuru })) ?? [],
-      dogrulandi: !view || (!view.isleniyor && deadline > measuredNow), sureSonu: deadline
-    }, { unavailable, edited, synced: Boolean(view) });
+    update(studioSessionSelection(valueRef.current, view), { unavailable, edited, synced: Boolean(view) });
   }, [update]);
 
   const refreshSession = useCallback(async (sessionId, { signal, onProblem = (message) => setProblems([message]) } = {}) => {
     refreshRef.current?.abort();
     const controller = new AbortController();
     refreshRef.current = controller;
+    const previous = valueRef.current.gorunum;
     setRefreshing(true);
     update({ dogrulandi: false });
     try {
       const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const result = await readReportSourceSession(sessionId, { signal: combined });
-      if (combined.aborted || !mounted.current || valueRef.current.oturum !== sessionId) return null;
-      if (result.ok) {
+      if (combined.aborted || !mounted.current || valueRef.current.oturum !== sessionId || previous !== valueRef.current.gorunum) return null;
+      if (result.ok && result.kaynakOturumu.oturum === sessionId) {
+        if (olderStudioSession(valueRef.current, sessionId, result.kaynakOturumu.belgeler)) return null;
         adopt(result.kaynakOturumu);
         return result.kaynakOturumu;
       }
@@ -110,7 +107,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       else if (SESSION_GONE.has(result.code)) {
         adopt(null, { unavailable: sessionId });
         onProblem(EXPIRED_SESSION);
-      } else onProblem(result.message);
+      } else onProblem(result.message ?? 'Kaynak oturumu doğrulanamadı.');
       return null;
     } finally {
       if (refreshRef.current === controller) {
@@ -133,10 +130,10 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
 
   // Yenilemede yalnız bu sekmenin seçtiği kaynak oturumu yeniden okunur.
   useEffect(() => {
-    if (!open || !value.oturum || checkedSession.current === value.oturum) return;
+    if (!open || !value.oturum || (checkedSession.current === value.oturum && value.gorunum !== null)) return;
     checkedSession.current = value.oturum;
     void refreshSession(value.oturum);
-  }, [open, value.oturum, refreshSession]);
+  }, [open, value.oturum, value.gorunum, refreshSession]);
 
   useEffect(() => {
     if (!open || value.oturum) return undefined;
@@ -482,10 +479,16 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
         <span className="ers-source-copy">
           <strong className="ers-source-name">{document.ad} · Belge {document.kimlik.slice(1)}</strong>
           <small>{[FILE_TYPE_LABELS[document.dosyaTuru], formatBytes(document.boyut), documentSummary(document), `${NUMBER.format(document.karakter)} karakter`].join(' · ')}</small>
+          {document.kapsam && <span className="ers-source-scope"><Icons.Filter size={11} aria-hidden="true" /> Kapsam: {document.kapsam.etiket}</span>}
           {document.uyarilar.length > 0 && <ul className="ers-source-warnings">
             {document.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}
           </ul>}
         </span>
+        <button type="button" className="btn ghost sm ers-source-inspect" disabled={!value.dogrulandi || value.yukleniyor}
+          aria-label={`${document.ad}, belge ${document.kimlik.slice(1)}, incele${document.dosyaTuru === 'docx' ? '' : ' ve kapsam seç'}`}
+          onClick={() => setInspecting({ oturum: session.oturum, kimlik: document.kimlik, ad: document.ad })}>
+          <Icons.Search size={13} aria-hidden="true" /> İncele
+        </button>
         <button type="button" className="btn btn-ghost ers-source-remove" disabled={busy}
           aria-label={`${document.ad}, belge ${document.kimlik.slice(1)}, kaldır`} onClick={(event) => {
             if (window.confirm('Bu belge kaldırılacak. Belgeye bağlı rapor taslakları da kullanılamaz olacak. Devam edilsin mi?')) {
@@ -496,6 +499,28 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
         </button>
       </li>)}
     </ul>}
+
+    {inspecting && inspecting.oturum === session?.oturum && inspecting.oturum === value.oturum && <StudioSourceInspector restoreFocusRef={headingRef} sessionId={session.oturum} documentId={inspecting.kimlik} documentName={inspecting.ad}
+      editable={!busy && !loadingDraft} sessionBusy={session.isleniyor} placement={describePlacement?.(inspecting.kimlik) ?? null} remainingMinutes={remainingMinutes}
+      onSession={(view, { changed }) => {
+        const current = valueRef.current;
+        if (current.oturum !== view.oturum || current.gorunum !== session || olderStudioSession(current, view.oturum, view.belgeler)) return false;
+        refreshRef.current?.abort();
+        adopt(view, { edited: changed });
+      }}
+      onFailure={(result) => {
+        if (valueRef.current.oturum !== inspecting.oturum) return;
+        refreshRef.current?.abort();
+        if (SESSION_GONE.has(result.code)) {
+          adopt(null, { unavailable: inspecting.oturum });
+          setProblems([EXPIRED_SESSION]);
+        } else if (result.code === 'SOURCE_DOCUMENT_NOT_FOUND') {
+          setProblems(['Belge artık kaynak oturumunda değil.']);
+          setInspecting(null);
+          void refreshSession(inspecting.oturum);
+        } else if (result.code === 'SOURCE_SELECTION_CHANGED' || UNCERTAIN_RESULT.has(result.code)) update({ dogrulandi: false });
+        else onFailure?.(result);
+      }} onClose={() => setInspecting(null)} />}
 
     {session && <div className="ers-sources-foot">
       <span>

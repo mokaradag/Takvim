@@ -45,6 +45,33 @@ export function writerResponseFor(messages, { paragraphText = null } = {}) {
   });
 }
 
+/** 4I-E4B dönüşüm istemindeki işaret: yazar ve eski düzeltme istemlerinden ayırmak için kullanılır. */
+export const TRANSFORM_PROMPT_MARKER = 'ÇIKTI SÖZLEŞMESİ (4i-duzeltme-1, dönüşüm)';
+
+/** Dönüşüm isteğinin eylemini ve yeniden yazılacak blok metinlerini okur (yalnızca sınama yanıtları için). */
+export function transformRequestOf(messages) {
+  const task = JSON.parse(messages[1].content.slice(messages[1].content.indexOf('\n') + 1));
+  const last = messages.at(-1).content;
+  const { bloklar } = JSON.parse(last.slice(last.indexOf('\n') + 1).split('\n\nBAĞLAM')[0]);
+  return { eylem: task.eylem.kimlik, metinler: bloklar.map(({ metin }) => metin) };
+}
+
+/**
+ * Dönüşüm isteğine belirlenimci yanıt: yalnızca mevcut metni yeniden düzenler, yeni sayı ya da olgu eklemez.
+ * Madde listesinde kısa giriş paragrafı, düzyazıda tek paragraf, zenginleştirmede mevcut metin ve sabit bir cümle döner.
+ */
+export function transformResponseFor(messages) {
+  const { eylem, metinler } = transformRequestOf(messages);
+  const sentences = metinler.flatMap((metin) => metin.split(/(?<=[.!?])\s+/u)).filter(Boolean);
+  let bloklar;
+  if (eylem === 'maddele') {
+    bloklar = [{ tur: 'paragraf', metin: 'Öne çıkan noktalar:' },
+      ...(sentences.length > 1 ? sentences : [...sentences, ...sentences]).map((metin) => ({ tur: 'madde', metin }))];
+  } else if (eylem === 'duzyaziya') bloklar = [{ tur: 'paragraf', metin: metinler.join(' ') }];
+  else bloklar = [{ tur: 'paragraf', metin: metinler.join(' ') }, { tur: 'paragraf', metin: 'Bölüm, yöneticinin seçtiği kaynak kapsamı ve yetkili Rota kayıtlarıyla yeniden düzenlendi.' }];
+  return JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar });
+}
+
 /** Çağrıları kaydeden sahte ağ geçidi; `beforeDispatch` gerçek ağ geçidi gibi çağrılır. */
 export function studioGateway(respond = (options) => ({ text: writerResponseFor(options.messages) })) {
   const calls = [];

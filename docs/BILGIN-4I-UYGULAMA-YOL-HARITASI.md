@@ -90,8 +90,10 @@ gösterilmez. Kurumsal kimlik içeren görüntüler depoya konmaz (sürüm denet
   │     4I-E1 çoklu belge işleme ve ortak kompozisyon sözleşmesi   (birleştirildi)
   │     4I-E2 dinamik rapor yapısı ve kaynak yerleşimi              (birleştirildi, PR #138)
   │     4I-E3A bileşen sözleşmesi ve sunum tercihleri              (birleştirildi, PR #139)
-  │     4I-E3B/C bileşen üretimi, Stüdyo ve dinamik DOCX           (tek işlevsel PR ve ortak kabul)
-  │     4I-E4 gelişmiş Stüdyo ve endüstriyel kabul                  (planlandı)
+  │     4I-E3B/C bileşen üretimi, Stüdyo ve dinamik DOCX           (birleştirildi, PR #141)
+  │     4I-E4A etkileşimli rapor kompozisyonu                       (birleştirildi, PR #142)
+  │     4I-E4B gelişmiş kaynak inceleme ve dönüşümler               (uygulandı, PR açık)
+  │     Son endüstriyel kabul kapısı (artım değil)                  (dış ön koşullar bekliyor)
   ┆
 4J    Kalıcı arka plan raporlama ve teslim (bu yol haritasının dışında)
 ```
@@ -403,11 +405,18 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
 
 ## 4I-E — İsteğe bağlı geçici belge zenginleştirme, dinamik kompozisyon ve esnek kurumsal sunum
 
-**Durum: SÜRÜYOR.** 4I-E1, 4I-E2 (PR #138) ve 4I-E3A (PR #139) birleştirildi. E3A'nın kurum içi
-nitelendirmesi ve üretim kabulü bekliyor. 11 Aralık 2026 tarihli v2.3 kararıyla planlanan **4I-E3B/C — Akıllı
-Rapor Kompozisyonu, Kanıta Dayalı Bileşen Üretimi ve Dinamik Kurumsal Word Raporları** tek işlevsel PR olarak
-uygulandı ve ortak mühendislik kabulünden kapsayıcıda geçti (v2.4); PR birleştirme kararı bekliyor. 4I-E4 ayrıca
-planlandı. Aşamanın eski numarası 4I-F'dir. Bağlayıcı kapsam, kabul matrisi, karar günlüğü ve oturum devri
+**Durum: SÜRÜYOR.** Aşağıdaki artımlar birleştirildi:
+
+- 4I-E1;
+- 4I-E2 (PR #138);
+- 4I-E3A (PR #139);
+- 4I-E3B/C (PR #141);
+- 4I-E4A (PR #142).
+
+4I-E4B tek işlevsel PR olarak uygulandı ve kapsayıcıdaki mühendislik kabulünden geçti (v2.6); PR birleştirme kararı
+bekliyor. E4B, 4I-E'nin planlanan son mühendislik artımıdır. Geriye son endüstriyel kabul kapısı kalır: kurum içi
+nitelendirme, Microsoft Word, ekran okuyucu, gerçek SQL Server, pilot ve üretim kabulü. Bu kapının hiçbir maddesi
+yapılmadı. Aşamanın eski numarası 4I-F'dir. Bağlayıcı kapsam, kabul matrisi, karar günlüğü ve oturum devri
 [`docs/BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md`](BILGIN-4I-E-UYGULAMA-YOL-HARITASI.md) belgesindedir.
 
 | Alt artım | Kapsam | Durum |
@@ -415,9 +424,11 @@ planlandı. Aşamanın eski numarası 4I-F'dir. Bağlayıcı kapsam, kabul matri
 | 4I-E1 | Yönetici ek bilgisi; DOCX, metin tabanlı PDF ve sınırlı XLSX metin/tablo çıkarımı; 60 dakikalık geçici kaynak oturumu; Rota/yönetici/model kaynak ayrımı; çelişkinin modelce açıklanması; `4i-ek-kaynak-1` ve `4i-kompozisyon-1` sözleşmeleri; en küçük Stüdyo kartı | BİRLEŞTİRİLDİ: belirlenimci doğrulama ve kapsayıcı görsel kabul yapıldı; kurum içi nitelendirme ve üretim kabulü yok |
 | 4I-E2 | Faaliyet/proje/program-portföy/karma yaklaşım, semantik roller, dinamik ve özel başlıklar, belge-bölüm eşlemesi, akıllı ve özelleştirilmiş kip; `rapor-yapisi-1` ve `4i-kompozisyon-2` | BİRLEŞTİRİLDİ (PR #138): belirlenimci doğrulama, kapsayıcı görsel kabul ve sınırlı canlı vekil gözlemi yapıldı; kurum içi nitelendirme ve üretim kabulü yok |
 | 4I-E3A | Sekiz temel bileşenin tipli sözleşmesi (`rapor-bileseni-1`) ve bölüm bazlı sunum tercihleri (`bolum-sunumu-1`), üretime bağlanmadan; Yapılandır adımında sunum ve kapak kartı, kanıt ayrıntı sınırları ve yapılandırmadan türeyen rapor planı; 50 görevli haftalık kıyas | SÜRÜYOR: uygulandı ve PR #139 ile birleştirildi, belirlenimci doğrulama, kapsayıcı görsel kabul ve tarihsel canlı vekil kıyası kaydedildi, kurum içi nitelendirme ve üretim kabulü yok |
-| 4I-E3B | Tek E3B/C işlevsel PR'ının B1–B4 iç iş paketleri. Yapılandırma ve `4i-kompozisyon-3`, sunucuda göndergeli değerlerin çözümü, otomatik kompozisyon ve Stüdyo önizlemesi | UYGULANDI (PR açık): belirlenimci doğrulama, kapsayıcı görsel kabul ve tek canlı vekil kıyası kaydedildi ([E3B/C kabul kaydı](kayitlar/4i-e3bc-akilli-kompozisyon-2026-12-11/README.md)); kurum içi nitelendirme ve üretim kabulü yok |
-| 4I-E3C | Aynı E3B/C işlevsel PR'ının C iç iş paketi. Onaylı kompozisyondan dinamik DOCX, numaralandırma, çok sayfalı tablo, başlık-içerik birlikteliği ve sayfalama | UYGULANDI (PR açık): LibreOffice ile 6 varyant ve canlı belge incelendi; Microsoft Word kabulü yok |
-| 4I-E4 | Gelişmiş Stüdyo, üretim sonrası kompozisyon değişikliği, erişilebilirlik, Word ve ekran okuyucu kabulü, kurum içi nitelendirme, pilot | PLANLANDI |
+| 4I-E3B | Tek E3B/C işlevsel PR'ının B1–B4 iç iş paketleri. Yapılandırma ve `4i-kompozisyon-3`, sunucuda göndergeli değerlerin çözümü, otomatik kompozisyon ve Stüdyo önizlemesi | BİRLEŞTİRİLDİ (PR #141): belirlenimci doğrulama, kapsayıcı görsel kabul ve tek canlı vekil kıyası kaydedildi ([E3B/C kabul kaydı](kayitlar/4i-e3bc-akilli-kompozisyon-2026-12-11/README.md)); kurum içi nitelendirme ve üretim kabulü yok |
+| 4I-E3C | Aynı E3B/C işlevsel PR'ının C iç iş paketi. Onaylı kompozisyondan dinamik DOCX, numaralandırma, çok sayfalı tablo, başlık-içerik birlikteliği ve sayfalama | BİRLEŞTİRİLDİ (PR #141): LibreOffice ile 6 varyant ve canlı belge incelendi; Microsoft Word kabulü yok |
+| 4I-E4A | Üretim sonrası etkileşimli kompozisyon: bileşen yerleşimi, dönüşümü, ekleme ve kaldırma, özel yapıda bölüm sırası; Stüdyo–Word eşliği | BİRLEŞTİRİLDİ (PR #142): belirlenimci doğrulama ve kapsayıcı görsel kabul ([E4A kabul kaydı](kayitlar/4i-e4a-etkilesimli-kompozisyon-2026-12-12/README.md)); tek canlı koşu köprü tarafından reddedildi; kurum içi nitelendirme ve üretim kabulü yok |
+| 4I-E4B | Kaynak inceleme, PDF sayfa ve Excel hücre aralığı kapsamı, "Bilgin ile düzenle" dönüşümleri, Bölüm sekmesi | UYGULANDI (PR açık): belirlenimci doğrulama, kapsayıcı görsel kabul ve 3 isteklik tek canlı vekil koşusu ([E4B kabul kaydı](kayitlar/4i-e4b-gelismis-kaynak-ve-donusumler-2026-12-14/README.md)); kurum içi nitelendirme ve üretim kabulü yok |
+| Son kabul kapısı | Erişilebilirlik ve ekran okuyucu, Microsoft Word kabulü, kurum içi nitelendirme, gerçek SQL Server, pilot | Artım değildir; YAPILMADI |
 
 1. **Amaç ve kullanıcı değeri** — Yöneticinin kayıtlarda olmayan bilgiyi yalnızca o rapor için atıflı ve ayrı kökenle
    eklemesi; rapor yapısını ve sunumunu ihtiyacına göre biçimlendirmesi (E2–E3).

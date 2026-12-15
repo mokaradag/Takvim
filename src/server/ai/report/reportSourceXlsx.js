@@ -478,6 +478,89 @@ function isSheetElement(node, local) {
 const HEADER_FOOTER_FIELD = /&(?:&|"[^"]*"|K(?:[\da-f]{6}|\d{2}[.+-]\d{3})|\d+|[LCRPNDTFAZGBIESUXYO])/giu;
 
 /**
+ * Çalışma sayfasının dolu hücrelerini satır satırlarına ve sınırlı parçalara çevirir. Tam çıkarım ve 4I-E4B kapsam
+ * seçimi aynı kuralı kullanır; böylece seçilen aralığın konumu gerçek hücre adreslerini taşır.
+ */
+function sheetSections(sheetName, rows, merges, budget, bounds = null) {
+  const sections = [];
+  const maxLength = REPORT_SOURCE_LIMITS.maxChunkChars;
+  const lines = [...rows.entries()].sort((a, b) => a[0] - b[0]).flatMap(([row, cells]) => {
+    cells.sort((a, b) => a.column - b.column);
+    const label = `Satır ${row}: `;
+    const rowLines = [];
+    let line = null;
+    for (const cell of cells) {
+      const address = columnLetters(cell.column) + row;
+      const merged = merges.get(address);
+      const merge = bounds && merged && (merged.column > bounds.sonSutun || merged.row > bounds.sonSatir) ? null : merged;
+      const suffix = merge ? ' (birleşik: ' + merge.range + ')' : '';
+      budget.add(suffix);
+      const entry = cell.entry + suffix;
+      const length = codePointLength(entry);
+      if (length + label.length > maxLength) {
+        line = null;
+        const column = columnLetters(cell.column) + '=';
+        const limit = maxLength - label.length - column.length - codePointLength(suffix);
+        const fragments = splitFramedSourceValue(cell.content, limit, cell.quoted);
+        for (const [index, fragment] of fragments.entries()) {
+          budget.add(index === 0 ? label : label + column);
+          if (index > 0 && cell.quoted) budget.add('""');
+          rowLines.push({ row, maxRow: merge?.row ?? row, min: cell.column, max: merge?.column ?? cell.column,
+            text: label + column + fragment + (index === fragments.length - 1 ? suffix : ''), length: maxLength });
+        }
+      } else if (line && line.length + 3 + length <= maxLength) {
+        budget.add(' | ');
+        line.text += ' | ' + entry;
+        line.length += 3 + length;
+        line.max = Math.max(line.max, merge?.column ?? cell.column);
+        line.maxRow = Math.max(line.maxRow, merge?.row ?? row);
+      } else {
+        budget.add(label);
+        line = { row, maxRow: merge?.row ?? row, min: cell.column, max: merge?.column ?? cell.column,
+          text: label + entry, length: label.length + length };
+        rowLines.push(line);
+      }
+    }
+    return rowLines;
+  });
+  for (const group of splitLines(lines, REPORT_SOURCE_LIMITS.maxChunkChars)) {
+    budget.add('\n'.repeat(group.length - 1));
+    const minColumn = Math.min(...group.map((line) => line.min));
+    const maxColumn = Math.max(...group.map((line) => line.max));
+    const first = `${columnLetters(minColumn)}${group[0].row}`;
+    const last = columnLetters(maxColumn) + Math.max(...group.map((line) => line.maxRow));
+    sections.push({
+      icerik: 'tablo',
+      konum: { tur: 'hucre', sayfa: sheetName, aralik: first === last ? first : `${first}:${last}` },
+      metin: group.map((line) => line.text).join('\n')
+    });
+  }
+  return sections;
+}
+
+const NO_BUDGET = Object.freeze({ add() {} });
+
+/**
+ * 4I-E4B: tek çalışma sayfasının sınırlı hücre aralığındaki dolu hücrelerden bölüm üretir. Formül yeniden
+ * hesaplanmaz; çıkarımda saklanan görünür değerler aynı satır biçimiyle yeniden kullanılır. Aralık 1 tabanlı ve
+ * kapsayıcıdır (`{ ilkSutun, ilkSatir, sonSutun, sonSatir }`).
+ *
+ * @returns {{ sections: object[], cells: number }} Bölümler ve aralıktaki dolu hücre sayısı.
+ */
+export function xlsxScopeSections(sheet, bounds) {
+  const rows = new Map();
+  let cells = 0;
+  for (const [row, entries] of sheet.satirlar) {
+    if (row < bounds.ilkSatir || row > bounds.sonSatir) continue;
+    const kept = entries.filter(({ column }) => column >= bounds.ilkSutun && column <= bounds.sonSutun);
+    if (!kept.length) continue;
+    rows.set(row, [...kept]);
+    cells += kept.length;
+  }
+  return { sections: rows.size ? sheetSections(sheet.ad, rows, sheet.birlesimler, NO_BUDGET, bounds) : [], cells };
+}
+
+/**
  * @param {Buffer} buffer - XLSX baytları.
  * @param {{ mainPart: string, checkpoint: Function, budget: { add: Function }, sheetsLeft: number, cellsLeft: number }} context - Bağlam.
  */
@@ -493,6 +576,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   checkpoint();
   const relations = await readRelationships(head.parts.get(relationsPart), checkpoint);
   const sheets = [];
+  const sheetNames = new Set();
   let date1904 = false;
   let externalReferences = false;
   let workbookGroup = null;
@@ -503,9 +587,11 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
       if (!S.has(node.uri)) return;
       if (depth === 3 && workbookGroup === 'sheets' && node.local === 'sheet') {
         const name = decodeSpreadsheetString(attribute(node, 'name', NO_NAMESPACE) ?? '');
-        if (!name.trim() || /[\n\t]/u.test(name) || cleanExtractedText(name, false, true) !== name.normalize('NFC')) {
+        const identity = name.normalize('NFC').toUpperCase();
+        if (!name.trim() || /[\n\t:\\/?*[\]]/u.test(name) || sheetNames.has(identity) || cleanExtractedText(name, false, true) !== name.normalize('NFC')) {
           throw new ReportSourceError('SOURCE_CORRUPT');
         }
+        sheetNames.add(identity);
         sheets.push({ name, state: attribute(node, 'state', NO_NAMESPACE) ?? 'visible', rid: attribute(node, 'id', R) });
       } else if (depth === 2 && node.local === 'workbookPr') {
         const value = attribute(node, 'date1904', NO_NAMESPACE)?.trim();
@@ -594,6 +680,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
   let ignoredCompatibility = false;
   let includedHiddenRows = false;
   let includedHiddenColumns = false;
+  const sheetIndex = [];
   for (const sheet of visible) {
     checkpoint();
     if (sheet.auxiliary) continue;
@@ -926,61 +1013,23 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
         else inlineText += value;
       }
     }, checkpoint);
+    // 4I-E4B inceleme dizini: dolu hücreler ve birleşimler, kapsam seçiminde aynı satır kurallarıyla yeniden bölümlenir.
+    // Dizin oturum boyunca saklandığı için yalnızca dolu bir hücreden başlayan birleşimler tutulur; boş sayfada hiç
+    // birleşim kalmaz. Diğerleri bölüm üretiminde hiç okunmaz ve bellekte tutulmaları gereksizdir.
+    const usedMerges = new Map();
+    for (const [row, cells] of rows) {
+      for (const cell of cells) {
+        const address = columnLetters(cell.column) + row;
+        const merge = merges.get(address);
+        if (merge) usedMerges.set(address, merge);
+      }
+    }
+    sheetIndex.push(Object.freeze({ ad: sheet.name, satirlar: rows, birlesimler: usedMerges }));
     if (!rows.size) {
       counts.empty += 1;
       continue;
     }
-    const maxLength = REPORT_SOURCE_LIMITS.maxChunkChars;
-    const lines = [...rows.entries()].sort((a, b) => a[0] - b[0]).flatMap(([row, cells]) => {
-      cells.sort((a, b) => a.column - b.column);
-      const label = `Satır ${row}: `;
-      const rowLines = [];
-      let line = null;
-      for (const cell of cells) {
-        const address = columnLetters(cell.column) + row;
-        const merge = merges.get(address);
-        const suffix = merge ? ' (birleşik: ' + merge.range + ')' : '';
-        budget.add(suffix);
-        const entry = cell.entry + suffix;
-        const length = codePointLength(entry);
-        if (length + label.length > maxLength) {
-          line = null;
-          const column = columnLetters(cell.column) + '=';
-          const limit = maxLength - label.length - column.length - codePointLength(suffix);
-          const fragments = splitFramedSourceValue(cell.content, limit, cell.quoted);
-          for (const [index, fragment] of fragments.entries()) {
-            budget.add(index === 0 ? label : label + column);
-            if (index > 0 && cell.quoted) budget.add('""');
-            rowLines.push({ row, maxRow: merge?.row ?? row, min: cell.column, max: merge?.column ?? cell.column,
-              text: label + column + fragment + (index === fragments.length - 1 ? suffix : ''), length: maxLength });
-          }
-        } else if (line && line.length + 3 + length <= maxLength) {
-          budget.add(' | ');
-          line.text += ' | ' + entry;
-          line.length += 3 + length;
-          line.max = Math.max(line.max, merge?.column ?? cell.column);
-          line.maxRow = Math.max(line.maxRow, merge?.row ?? row);
-        } else {
-          budget.add(label);
-          line = { row, maxRow: merge?.row ?? row, min: cell.column, max: merge?.column ?? cell.column,
-            text: label + entry, length: label.length + length };
-          rowLines.push(line);
-        }
-      }
-      return rowLines;
-    });
-    for (const group of splitLines(lines, REPORT_SOURCE_LIMITS.maxChunkChars)) {
-      budget.add('\n'.repeat(group.length - 1));
-      const minColumn = Math.min(...group.map((line) => line.min));
-      const maxColumn = Math.max(...group.map((line) => line.max));
-      const first = `${columnLetters(minColumn)}${group[0].row}`;
-      const last = columnLetters(maxColumn) + Math.max(...group.map((line) => line.maxRow));
-      sections.push({
-        icerik: 'tablo',
-        konum: { tur: 'hucre', sayfa: sheet.name, aralik: first === last ? first : `${first}:${last}` },
-        metin: group.map((line) => line.text).join('\n')
-      });
-    }
+    sections.push(...sheetSections(sheet.name, rows, merges, budget));
   }
   if (!sections.length) throw new ReportSourceError('SOURCE_NO_TEXT');
   if (sections.length > REPORT_SOURCE_LIMITS.maxSectionsPerDocument) throw new ReportSourceError('SOURCE_TOO_COMPLEX');
@@ -1009,6 +1058,7 @@ export async function extractXlsxSource(buffer, { mainPart, checkpoint, budget, 
     dosya_turu: 'xlsx',
     bolumler: sections,
     ozet: { calisma_sayfasi: sheetCount, hucre: counts.cells },
-    uyarilar: warnings
+    uyarilar: warnings,
+    dizin: Object.freeze({ sayfalar: Object.freeze(sheetIndex) })
   };
 }
