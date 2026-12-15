@@ -21,7 +21,7 @@ const { loadStudioAssets } = await import('../src/server/ai/report/reportStudioA
 const refinement = await import('../src/domain/ai/report/reportRefinement.js');
 const { REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_BLOCK_ACTIONS, reportTransformTarget } = await import('../src/domain/ai/report/reportRefinementActions.js');
 const { layoutAfterBlockRangeReplace, layoutAfterNarrativeReplace } = await import('../src/domain/ai/report/reportCompositionEditing.js');
-const { richTextNarrativeKey } = await import('../src/domain/ai/report/reportRichText.js');
+const { richTextNarrativeKey, richTextDocumentChars, RICH_TEXT_LIMITS } = await import('../src/domain/ai/report/reportRichText.js');
 const { buildReportSourcePackage } = await import('../src/domain/ai/report/reportSources.js');
 
 const CONFIG = Object.freeze({
@@ -265,7 +265,7 @@ test('dönüşüm: yeniden sentez ve ayrıntılandırma yalnızca kaynaklı eyle
         if (expected) {
           assert.ok(sourceMessages(call)[0].content.includes('Bakım penceresi Cuma günü'), 'izin verilen kaynak parçası iletilir');
           const task = JSON.parse(call.messages[1].content.slice(call.messages[1].content.indexOf('\n') + 1));
-          assert.deepEqual(task.ek_kaynak, { ileti_sayisi: 1, sigmayan_parca: 0 });
+          assert.deepEqual(task.ek_kaynak, { ileti_sayisi: 1, sigmayan_parca: 0, yalniz_bu_bolume_atanan: [] });
           assert.equal(task.eylem.kimlik, eylem);
         }
       }
@@ -333,11 +333,11 @@ const PRIOR_REFINEMENT_DIGESTS = Object.freeze([
   '902a091051ea174a324f0b3509aa30bae951137d21260009567dd737c7ffc61c'
 ]);
 
-test('dönüşümde alt başlık birleşen listenin önünde, sonraki bileşen sıkıştırılan ayırıcının doğru tarafında kalır', () => {
+test('aralık dışı başlığı yutan birleşim reddedilir, ayırıcı sonrası bileşen doğru tarafta kalır', () => {
   const heading = { kimlik: 'riskler:alt_baslik.1', konum: 2 };
   const chart = { kimlik: 'riskler:grafik.1', konum: 6 };
   const result = [block('paragraf', 'A'), ...['B1', 'B2', 'C'].map((text) => block('madde', text))];
-  assert.deepEqual(layoutAfterBlockRangeReplace([heading], { ilk: 1, son: 1 }, 2, result), [{ ...heading, konum: 1 }]);
+  assert.deepEqual(layoutAfterBlockRangeReplace([heading], { ilk: 1, son: 1 }, 2, result), null);
   const withSeparator = [block('paragraf', 'AB'), block('paragraf', ''), block('numara', 'C'), block('numara', 'D'), block('paragraf', 'E')];
   assert.deepEqual(layoutAfterBlockRangeReplace([chart], { ilk: 0, son: 1 }, 1, withSeparator), [{ ...chart, konum: 4 }]);
 });
@@ -384,7 +384,7 @@ test('başlıklar ayrı kalır ve liste birleşiminde bileşen sırası sunucu i
   assert.deepEqual(layoutAfterNarrativeReplace([headings[0]], list), [{ ...headings[0], konum: 0 }]);
   const entries = [{ kimlik: 'riskler:tablo.1', konum: 2 }, headings[1]];
   const merged = layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 1 }, 2, [THREE_PARAGRAPHS[0], ...list, block('madde', 'Üç')]);
-  assert.deepEqual(merged, entries.map((entry) => ({ ...entry, konum: 1 })));
+  assert.equal(merged, null, 'dışarıdaki başlık önceki listenin önüne taşınmaz');
   const three = [{ kimlik: 'riskler:alt_baslik.3', konum: 0 }, ...headings];
   assert.ok(reportTransformTarget(THREE_PARAGRAPHS, null, three).problem('maddele'));
 });
@@ -417,4 +417,124 @@ test('detaylandırma tek biçimli girdinin türünü korur, düzyazı açık mad
   const parse = (text) => refinement.parseRefinementResponse(response('paragraf', text), { actionId: 'duzyaziya', scope: 'bolum' });
   assert.throws(() => parse('• Birinci iş.'), refinement.ReportRefinementError);
   for (const text of ['* Dipnot.', '— Açıklama.']) assert.equal(parse(text).bloklar[0].metin, text);
+});
+
+test('aralıkta birleşen başlıklar ilk ayrı sınıra açılır, dış başlığın sınırı korunur', () => {
+  const headings = (...positions) => positions.map((konum, i) => ({ kimlik: 'riskler:alt_baslik.' + (i + 1), konum }));
+  const items = [block('madde', 'Bir'), block('madde', 'İki')];
+  assert.deepEqual(layoutAfterBlockRangeReplace(headings(1, 3), { ilk: 1, son: 3 }, 1, THREE_PARAGRAPHS), headings(1, 2));
+  assert.deepEqual(layoutAfterBlockRangeReplace(headings(0, 1), { ilk: 0, son: 1 }, 3, [...items, ...THREE_PARAGRAPHS]), headings(0, 2));
+  const four = [...THREE_PARAGRAPHS, block('paragraf', 'Son')];
+  const layout = headings(0, 1, 2, 3);
+  const table = { kimlik: 'riskler:tablo.1', konum: 4 };
+  assert.ok(reportTransformTarget(four, null, [...layout, table]).problem('maddele'));
+  assert.ok(reportTransformTarget(four, { ilk: 0, son: 3 }, [...layout.slice(0, 2), { ...table, konum: 1 }, ...layout.slice(2)]).problem('maddele'));
+  assert.ok(reportTransformTarget([...four, ...items], { ilk: 3, son: 3 }, headings(4)).problem('maddele'));
+  const two = reportTransformTarget(four, null, headings(0, 1));
+  assert.equal(two.plainList, false);
+  assert.equal(two.introList, true);
+  assert.equal(two.problem('maddele'), null);
+});
+
+test('dönüşüm bağlamı işareti veya basamakları kesmez ve listeye en az iki karakter ayırır', () => {
+  const one = [block('paragraf', 'A')];
+  for (const range of [null, { ilk: 0, son: 0 }]) {
+    assert.match(reportTransformTarget(one, range, [], 0).problem('maddele'), /karakter/u);
+    assert.equal(reportTransformTarget(one, range, [], 1).problem('maddele'), null);
+  }
+  for (const sign of ['-', '−']) {
+    const section = [block('paragraf', 'Fark ' + sign + '125 TL ' + 'x'.repeat(1993)), ...one,
+      block('paragraf', 'x'.repeat(1997) + ' 12345 TL')];
+    const text = reportTransformTarget(section, { ilk: 1, son: 1 }).textMessage.split('BAĞLAM')[1];
+    assert.doesNotMatch(text, /125|12/u);
+    assert.match(text, /TL/u);
+  }
+});
+
+test('detaylandırma karma girdinin iki türünü korur, açık madde imi bitişik de olsa reddedilir', () => {
+  const p = { tur: 'paragraf', metin: 'Özet' };
+  const m = { tur: 'madde', metin: 'İlk iş' };
+  const parse = (bloklar, actionId, scope = 'bolum') => refinement.parseRefinementResponse(
+    JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar }), { actionId, scope, targetBlocks: [p, m, m] });
+  for (const scope of ['blok', 'bolum']) {
+    for (const only of [p, m]) assert.throws(() => parse([only], 'ayrintilandir', scope), refinement.ReportRefinementError);
+    assert.deepEqual(parse([p, m], 'ayrintilandir', scope).bloklar, [p, m]);
+  }
+  for (const mark of ['•', '▪', '◦', '‣']) for (const space of ['', ' ']) {
+    const metin = mark + space + 'İş';
+    assert.throws(() => parse([{ ...m, metin }, m], 'maddele'), refinement.ReportRefinementError);
+    assert.throws(() => parse([{ ...p, metin }], 'duzyaziya'), refinement.ReportRefinementError);
+  }
+});
+
+test('dönüşüm istemi not ve görev bağını, açıklama çiftlerini, rapor dönemlerini ve kapanış atamasını taşır', async () => {
+  const { style } = await loadStudioAssets();
+  await withStudioStack({}, async ({ deps }) => {
+    const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: CONFIG } });
+    const entry = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+    const tasks = Array.from({ length: 60 }, (_, i) => ({ id: 'E' + (i + 1), tur: 'gorev', gorev: 'g' + i, baslik: 'Görev ' + i }));
+    const notes = tasks.slice(20).map(({ gorev }, i) => ({ id: 'E' + (61 + i), tur: 'not', gorev, metin: 'Denetim tamamlandı.' }));
+    const istek = { ...entry.evidencePackage.istek, notlar: 'dahil', kapsam: { tur: 'projeler', kimlikler: ['Kuzey'] },
+      donem: { baslangic: '2026-11-01', bitis: '2026-11-30' }, karsilastirma: 'onceki_donem',
+      karsilastirma_donemi: { baslangic: '2026-10-01', bitis: '2026-10-31' } };
+    const pdf = (count) => ({ dosya_turu: 'pdf', bolumler: Array.from({ length: count }, (_, i) =>
+      ({ icerik: 'metin', konum: { tur: 'sayfa', sayfa: [i + 1, i + 1] }, metin: 'Sayfa ' + (i + 1) + ' ' + 'a'.repeat(3980) })),
+      ozet: { sayfa: count, okunan_sayfa: count }, uyarilar: [] });
+    const sourcePackage = buildReportSourcePackage({ documents: [
+      { kimlik: 'Y1', ad: 'özet.pdf', extraction: pdf(1) }, { kimlik: 'Y2', ad: 'çizelge.pdf', extraction: pdf(17) }
+    ] });
+    const build = (kaynak, pairs, actionId = 'yeniden_sentezle') => refinement.buildRefinementMessages({
+      style, plan: { ...entry.plan, yapi: { tanim: { kaynak_esleme: [{ kaynak, karar: 'ata', bolumler: ['genel_sonuc'] }] } } },
+      planSection: { ...entry.plan.bolumler[0], kimlik: 'genel_sonuc', odak_kanitlar: [...tasks, ...notes].map(({ id }) => id),
+        zorunlu_aciklamalar: pairs.map((kanitlar, i) => ({ kimlik: 'kural' + i, kanitlar, yonerge: 'Bu çifti birlikte aktar.' })) },
+      originalSection: { paragraflar: [{ kanitlar: ['E100', 'B1'] }], one_cikan_tespit: { kanitlar: ['B18'] } },
+      evidencePackage: { ...entry.evidencePackage, istek, kanitlar: [...tasks, ...notes], turetilmis: [] },
+      scope: 'bolum', actionId, transform: { sectionBlocks: [{ tur: 'paragraf', metin: 'Özet' }, { tur: 'paragraf', metin: 'Beklenti' }],
+        layout: [0, 1].map((konum) => ({ kimlik: 'genel_sonuc:alt_baslik.' + (konum + 1), konum })), sourcePackage, sourceIds: ['Y1', 'Y2'] }
+    });
+    const parse = ({ content }) => JSON.parse(content.slice(content.indexOf('\n{') + 1));
+    const messages = build('Y1', [['E1', 'E2'], ['E3', 'E4']]);
+    const task = parse(messages[1]);
+    assert.deepEqual(task.rapor.kapsam, ['Kuzey']);
+    assert.match(task.rapor.donem, /Kasım/u);
+    assert.match(task.rapor.karsilastirma_donemi, /Ekim/u);
+    assert.deepEqual(task.ek_kaynak.yalniz_bu_bolume_atanan, ['Y1']);
+    const other = parse(build('Y2', [['E1', 'E3'], ['E2', 'E4']])[1]);
+    assert.deepEqual(other.ek_kaynak.yalniz_bu_bolume_atanan, ['Y2']);
+    assert.notDeepEqual(task.bolum.zorunlu_aciklamalar, other.bolum.zorunlu_aciklamalar);
+    assert.equal(task.kanit.sigmayan_kanit, 20);
+    const evidence = messages.slice(2, -1).map(parse);
+    const records = evidence.flatMap((item) => item.kanitlar ?? []);
+    assert.equal(records.find((item) => item.id === 'E100').gorev_kaniti, 'E60');
+    assert.ok(records.some((item) => item.id === 'E60'));
+    assert.ok(evidence.flatMap((item) => item.parcalar ?? []).some((item) => item.kimlik === 'B18'));
+    assert.ok(task.ek_kaynak.sigmayan_parca > 0);
+    assert.match(parse(build('Y1', [], 'maddele')[1]).cikti.bicim, /zorunlu/u);
+  });
+});
+
+test('belge doluyken tek harften liste için hak harcanmaz, bir harflik yer açılınca öneri alınabilir', async () => {
+  const response = JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: ['A', 'B'].map((metin) => ({ tur: 'madde', metin })) });
+  const gateway = transformGateway([response]);
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const { view, sectionId } = await draftWithBlocks(deps, [block('paragraf', 'A')]);
+    const belge = structuredClone(view.belge);
+    const other = belge.bolumler[1].bloklar;
+    let room = RICH_TEXT_LIMITS.maxDocumentChars - richTextDocumentChars(belge.bolumler);
+    while (room > 0) {
+      const count = Math.min(room, RICH_TEXT_LIMITS.maxBlockChars);
+      other.push(block('paragraf', 'İ'.repeat(count)));
+      room -= count;
+    }
+    const save = async (surum) => (await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum, belge } })).surum;
+    const ask = (surum, target) => svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum, bolum: sectionId, eylem: 'maddele', ...target } });
+    const full = await save(view.surum);
+    await rejects(ask(full, { kapsam: 'bolum' }), 'STUDIO_INVALID_REQUEST');
+    await rejects(ask(full, { kapsam: 'blok', bloklar: { ilk: 0, son: 0 } }), 'STUDIO_INVALID_REQUEST');
+    assert.equal(gateway.calls.length, 1);
+    other.at(-1).parcalar[0].metin = other.at(-1).parcalar[0].metin.slice(1);
+    const result = await ask(await save(full), { kapsam: 'bolum' });
+    assert.equal(result.oneri.bloklar.length, 2);
+    assert.equal(gateway.calls.length, 2);
+  });
 });

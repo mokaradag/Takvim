@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Icons } from '../../../../components/icons';
 import { useReducedMotion } from '../../../../hooks/useReducedMotion';
 import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
-import { isReportTransformAction, REPORT_REFINEMENT_ACTION_GROUPS, REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementScopeAllowed, reportRefinementSectionFits, reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
+import { isReportTransformAction, REPORT_REFINEMENT_ACTION_GROUPS, REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementScopeAllowed, reportRefinementSectionFits, reportTransformFreeChars, reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
 import { hasRichTextBody, RICH_TEXT_MARKS, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
@@ -174,8 +174,8 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     };
   }, []);
   const closePanel = useCallback(() => setPanelOpen(false), []);
-  const panelTrap = visible && narrow && panelOpen && !focusMode && !refine;
-  const modalPanel = panelTrap && !inspectingSource;
+  const panelTrap = visible && narrow && panelOpen && !focusMode;
+  const modalPanel = panelTrap && !inspectingSource && !refine;
   useLayoutEffect(() => {
     if (!modalPanel) {
       const focus = focusAfterPanel.current;
@@ -652,7 +652,9 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     // Seçim, araç çubuğuna Tab ile geçen klavye kullanıcısı için de korunur (ProseMirror seçimi odak gidince kalır).
     const range = view ? blockRangeInEditor(view) : null;
     const blocks = range && !range.altBaslik && !range.eksikListe ? { ...range, secili: !view.state.selection.empty } : null;
-    if (view && !view.state.selection.empty && !selection && !blocks) {
+    const live = view?.state.selection;
+    const partial = live && live.$from.sameParent(live.$to) && (live.$from.parentOffset > 0 || live.$to.parentOffset < live.$to.parent.content.size);
+    if (live && !live.empty && !selection && (!blocks || partial)) {
       setEditorNotice(range?.eksikListe ? 'Aradaki boş satırlar listeyi bölmez. Birlikte kaydedilen listenin tamamını seçin.'
         : range?.altBaslik
           ? 'Seçim bir alt başlık içeriyor. Bilgin ile düzenlemek için paragrafları ya da listeyi seçin.'
@@ -660,11 +662,16 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       return;
     }
     setEditorNotice('');
-    const scope = selection ? 'secim' : blocks && !view.state.selection.empty ? 'blok' : 'bolum';
+    const section = docRef.current.bolumler.find((item) => item.kimlik === sectionId);
+    const oversized = !reportRefinementSectionFits(richTextSectionText(section));
+    const scope = selection ? 'secim' : blocks && (!live.empty || oversized) ? 'blok' : 'bolum';
+    if (scope === 'bolum' && oversized) {
+      setEditorNotice('Bölüm metni düzeltme boyutu sınırını aşıyor. Bir pasaj veya paragraf seçin.');
+      return;
+    }
     let initialAction = action ?? 'netlestir';
     if (scope === 'blok') {
-      const section = docRef.current.bolumler.find((item) => item.kimlik === sectionId);
-      const target = reportTransformTarget(section.bloklar, blocks, section.bilesenler);
+      const target = reportTransformTarget(section.bloklar, blocks, section.bilesenler, reportTransformFreeChars(docRef.current));
       const problem = target.problem('duzyaziya');
       if (problem) { setEditorNotice(problem); return; }
       initialAction = target.problem('maddele') ? 'duzyaziya' : 'maddele';
@@ -766,6 +773,10 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       const { ilk, son } = refine.blocks;
       const raw = [...section.bloklar.slice(0, ilk), ...proposedBlocks, ...section.bloklar.slice(son + 1)];
       layout.bilesenler = layoutAfterBlockRangeReplace(section.bilesenler, refine.blocks, proposedBlocks.length, raw);
+      if (!layout.bilesenler) {
+        setRefine((state) => ({ ...state, applyError: 'Öneri, seçimin dışındaki başlığı veya bileşen sırasını koruyamıyor. Seçimi değiştirin.' }));
+        return;
+      }
       transaction.setMeta('ersBlokYerlesimi', layout.bilesenler);
     }
     if (!validSectionChange(refine.sectionId, { bloklar: blocks, ...layout })) {
@@ -1110,6 +1121,10 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
           components={[...editing.previews.values()].filter((item) => item.section === active).map((item) => item.component)}
           onResynthesize={() => openRefine(active, { action: 'yeniden_sentezle' })}
           onComponents={() => {
+            if (editing.previews.get(editing.selected)?.section !== active) {
+              const ids = [...editing.previews].filter(([, item]) => item.section === active);
+              editing.setSelected(ids.length === 1 ? ids[0][0] : null);
+            }
             setPanelTab('bilesen');
             panelRef.current?.querySelector('#ers-ptab-bilesen')?.focus();
           }}
@@ -1377,7 +1392,7 @@ const BLOCK_KIND_LABELS = { paragraf: 'paragraf', madde: 'madde', numara: 'numar
 /** Blok listesinin içeriksiz yapı özeti: "2 paragraf", "1 paragraf · 3 madde". */
 function blockShape(blocks) {
   const counts = new Map();
-  for (const block of blocks) counts.set(block.tur, (counts.get(block.tur) ?? 0) + 1);
+  for (const block of blocks) if (blockText(block)) counts.set(block.tur, (counts.get(block.tur) ?? 0) + 1);
   return [...counts].map(([kind, count]) => `${count} ${BLOCK_KIND_LABELS[kind] ?? kind}`).join(' · ') || 'boş';
 }
 
@@ -1400,7 +1415,7 @@ function BlockComparison({ before, after }) {
       </section>)}
     </div>
     <details className="ers-block-words">
-      <summary>Sözcük düzeyindeki farkları göster</summary>
+      <summary tabIndex={0}>Sözcük düzeyindeki farkları göster</summary>
       <DiffView before={before.map(blockText).join('\n\n')} after={after.map(blockText).join('\n\n')} labelBefore="Mevcut metin" labelAfter="Bilgin önerisi" />
     </details>
   </div>;
@@ -1426,9 +1441,10 @@ function BlockPreview({ blocks }) {
 
 function blockScopeLabel(range) {
   if (!range) return 'Seçili bloklar';
-  const lists = range.bloklar.filter((block) => block.tur !== 'paragraf').length;
-  if (!lists) return range.bloklar.length > 1 ? `Seçili ${range.bloklar.length} paragraf` : range.secili ? 'Seçili paragraf' : 'İmlecin bulunduğu paragraf';
-  return lists === range.bloklar.length ? (range.secili ? 'Seçili liste' : 'İmlecin bulunduğu liste') : `Seçili ${range.bloklar.length} blok`;
+  const visible = range.bloklar.filter(blockText);
+  const lists = visible.filter((block) => block.tur !== 'paragraf').length;
+  if (!lists) return visible.length > 1 ? `Seçili ${visible.length} paragraf` : range.secili ? 'Seçili paragraf' : 'İmlecin bulunduğu paragraf';
+  return lists === visible.length ? (range.secili ? 'Seçili liste' : 'İmlecin bulunduğu liste') : `Seçili ${visible.length} blok`;
 }
 
 function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccept, onClose }) {
@@ -1443,8 +1459,9 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
   const meta = draft.bolumler.find((item) => item.kimlik === refine.sectionId);
   const sectionText = richTextSectionText(section);
   const sectionFits = reportRefinementSectionFits(sectionText);
-  const whole = useMemo(() => reportTransformTarget(section.bloklar, null, section.bilesenler), [section.bloklar, section.bilesenler]);
-  const range = useMemo(() => refine.blocks && reportTransformTarget(section.bloklar, refine.blocks, section.bilesenler), [section.bloklar, refine.blocks, section.bilesenler]);
+  const freeChars = useMemo(() => reportTransformFreeChars(doc), [doc]);
+  const whole = useMemo(() => reportTransformTarget(section.bloklar, null, section.bilesenler, freeChars), [section.bloklar, section.bilesenler, freeChars]);
+  const range = useMemo(() => refine.blocks && reportTransformTarget(section.bloklar, refine.blocks, section.bilesenler, freeChars), [section.bloklar, refine.blocks, section.bilesenler, freeChars]);
   const targetBlocks = refine.scope === 'blok' ? refine.blocks.bloklar : section.bloklar;
   const transform = isReportTransformAction(refine.action);
   const proposalBlocks = refine.proposal?.oneri.bloklar ?? null;
@@ -1463,7 +1480,9 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
     return Boolean(target && !target.problem(id));
   };
   const target = refine.scope === 'blok' ? range : whole;
-  const problem = refine.scope === 'secim' ? null : target.problem('maddele') ?? target.problem('ayrintilandir');
+  const problem = transform ? target.problem(refine.action) : null;
+  const wholeDisabled = loading || (!sectionFits && !actionAllowed('duzyaziya', 'bolum'));
+  const blockDisabled = loading || !actionAllowed('duzyaziya', 'blok');
   const canRequest = !loading && actionAllowed(refine.action)
     && (refine.action !== 'ozel' || (request.ok && request.value)) && remaining > 0;
   const chooseScope = (scope) => setRefine((state) => {
@@ -1495,14 +1514,14 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
         <fieldset className="ers-group">
           <legend>Kapsam</legend>
           <div className="ers-segmented">
-            <label className={`ers-segment${refine.scope === 'bolum' ? ' is-active' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => chooseScope('bolum')} disabled={loading || (!sectionFits && !actionAllowed('duzyaziya', 'bolum'))} /><span>Bölümün tamamı</span></label>
-            <label className={`ers-segment${refine.scope === 'blok' ? ' is-active' : ''}${!refine.blocks ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'blok'} disabled={!actionAllowed('duzyaziya', 'blok') || loading} onChange={() => chooseScope('blok')} /><span>{blockScopeLabel(refine.blocks)}</span></label>
-            <label className={`ers-segment${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => chooseScope('secim')} /><span>Seçili metin</span></label>
+            <label className={`ers-segment${refine.scope === 'bolum' ? ' is-active' : ''}${wholeDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => chooseScope('bolum')} disabled={wholeDisabled} /><span>Bölümün tamamı</span></label>
+            <label className={`ers-segment${refine.scope === 'blok' ? ' is-active' : ''}${blockDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'blok'} disabled={blockDisabled} onChange={() => chooseScope('blok')} /><span>{blockScopeLabel(refine.blocks)}</span></label>
+            <label className={`ers-segment${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection || loading ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => chooseScope('secim')} /><span>Seçili metin</span></label>
           </div>
           {!sectionFits && <p className="ers-hint">Bölüm metni düzeltme boyutu sınırını (32 KiB ileti) aşıyor. Tek paragraftan bir pasaj seçin.</p>}
           {!refine.selection && !refine.blocks && <p className="ers-hint">Pasajı ya da birkaç paragrafı düzenlemek için önce metinde seçim yapın; imleç bir paragraftaysa o paragraf da seçilebilir.</p>}
           {refine.scope === 'secim' && refine.selection && <blockquote className="ers-ev-note">{refine.selection.text}</blockquote>}
-          {refine.scope === 'blok' && refine.blocks && <blockquote className="ers-ev-note ers-refine-blocks">{blocksDiffText(refine.blocks.bloklar)}</blockquote>}
+          {refine.scope === 'blok' && refine.blocks && <blockquote tabIndex={0} className="ers-ev-note ers-refine-blocks">{blocksDiffText(refine.blocks.bloklar)}</blockquote>}
         </fieldset>
         {REPORT_REFINEMENT_ACTION_GROUPS.map((group) => <fieldset key={group.etiket} className="ers-group ers-refine-group">
           <legend>{group.etiket}</legend>
@@ -1519,7 +1538,7 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
         {refine.scope === 'secim' && <p className="ers-hint">Dönüşümler ve içerik zenginleştirme paragraf ya da bölüm düzeyinde çalışır; seçili pasaj için ifade ve vurgu eylemlerini kullanın.</p>}
         {problem && <p className="ers-hint" role="status">{problem}</p>}
         {refine.scope !== 'blok' && range?.problem('duzyaziya') && <p className="ers-hint">{range.problem('duzyaziya')}</p>}
-        {refine.action === 'yeniden_sentezle' && <p className="ers-hint">Bölüm; rehberi, amacı, yetkili kanıtı ve bu bölüme izin verilen ek kaynaklarla baştan yazılır. Diğer bölümler değişmez.</p>}
+        {refine.action === 'yeniden_sentezle' && <p className="ers-hint">Bölüm; rehberi, amacı, yetkili kanıtı ve varsa bu bölüme izin verilen ek kaynaklarla baştan yazılır. Diğer bölümler değişmez.</p>}
         {refine.action === 'ayrintilandir' && <p className="ers-hint">Yalnızca bu bölümün kanıtında ve izin verilen ek kaynaklarında bulunan ayrıntılar eklenebilir; yeni sayı uydurulmaz.</p>}
         {refine.action === 'ozel' && <label className="ers-field">
           <span className="ers-field-head"><span className="ers-field-label">İsteğiniz</span><span className="ers-field-hint">{Array.from(refine.request).length}/{REPORT_REFINEMENT_REQUEST_MAX_CHARS}</span></span>
@@ -1537,7 +1556,7 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
         {proposalBlocks
           ? <BlockComparison before={refine.scope === 'blok' ? refine.blocks?.bloklar ?? [] : section.bloklar} after={proposalBlocks} />
           : <DiffView before={before} after={after} labelBefore="Mevcut metin" labelAfter="Bilgin önerisi" />}
-        <p className="ers-hint">Öneri yalnızca bu bölümün yetkili kanıtıyla{proposalBlocks && ['ayrintilandir', 'yeniden_sentezle'].includes(refine.proposal.eylem) ? ' ve bölüme izin verilen ek kaynaklarla' : ''} hazırlandı ve bağımsız olgu doğrulaması değildir. {refine.scope === 'blok' ? 'Kabul ederseniz yalnızca seçili bloklar önerideki paragraf ve maddelerle değişir.' : refine.scope === 'bolum' ? (proposalBlocks ? 'Kabul ederseniz bölüm metni önerideki paragraf ve maddelerle değişir.' : 'Kabul ederseniz bölümdeki biçimler düz paragraflara dönüşür.') : ''} Kabul edilen metin yönetici düzenlemesi sayılır ve bölüm yeniden incelenmelidir.</p>
+        <p className="ers-hint">Öneri yalnızca bu bölümün yetkili kanıtıyla{proposalBlocks && ['ayrintilandir', 'yeniden_sentezle'].includes(refine.proposal.eylem) ? ' ve varsa bu bölüme gönderilen ek kaynaklarla' : ''} hazırlandı ve bağımsız olgu doğrulaması değildir. {refine.scope === 'blok' ? 'Kabul ederseniz yalnızca seçili bloklar önerideki paragraf ve maddelerle değişir.' : refine.scope === 'bolum' ? (proposalBlocks ? 'Kabul ederseniz bölüm metni önerideki paragraf ve maddelerle değişir.' : 'Kabul ederseniz bölümdeki biçimler düz paragraflara dönüşür.') : ''} Kabul edilen metin yönetici düzenlemesi sayılır ve bölüm yeniden incelenmelidir.</p>
         {proposalBlocks && targetBlocks.some((block) => block.parcalar.some((run) => RICH_TEXT_MARKS.some((mark) => run[mark]))) &&
           <p className="ers-hint">Kabul ederseniz değiştirilen metindeki kalın, italik ve altı çizili biçimler kaldırılır.</p>}
         {refine.scope !== 'secim' && targetBlocks.some((block) => block.tur === 'numara') &&

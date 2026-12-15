@@ -4189,7 +4189,7 @@ async function e4bPdfKapsami(page, kart, ad, giris, { goruntu, gecersiz = false,
   if (gecersiz) {
     await ilk.fill('3');
     await son.fill('2');
-    await pencere.getByText('Başlangıç sayfası bitiş sayfasından sonra olamaz.').waitFor();
+    await pencere.getByText('İlk sayfa son sayfadan sonra olamaz.').waitFor();
     await ilk.fill('2');
     await son.fill('2');
     await pencere.getByText(/Seçilen sayfalarda okunabilir metin yok/u).waitFor();
@@ -4207,6 +4207,11 @@ async function e4bPdfKapsami(page, kart, ad, giris, { goruntu, gecersiz = false,
   await goruntu('01-pdf-inceleme');
   await e4bTikla(uygula, giris);
   await pencere.getByText('Kapsam değiştirilsin mi?').waitFor();
+  assert.ok(await pencere.getByRole('button', { name: 'Evet, kapsamı değiştir' }).evaluate((button) => {
+    const warning = document.getElementById(button.getAttribute('aria-describedby'));
+    const bounds = warning?.getBoundingClientRect();
+    return bounds?.top >= 0 && bounds.bottom <= innerHeight && warning.textContent.includes('taslakları kullanılamaz');
+  }), 'Geçersizleşme uyarısı son onayda görünür ve düğmeyle ilişkili olmalı.');
   const istekler = [];
   const izle = (istek) => { if (istek.method() === 'PATCH' && istek.url().includes('/executive/sources/')) istekler.push(istek.postDataJSON()); };
   page.on('request', izle);
@@ -4375,6 +4380,12 @@ async function e4bMaddeleDonusumu(page, bolum, giris, agGecidi, { goruntu, hata 
     ['Madde işaretli listeye dönüştür', 'Düzyazıya dönüştür', 'Kanıtlara dayanarak detaylandır'], 'Blok kapsamında yalnızca blok dönüşümleri etkin olmalı.');
   for (const grup of ['Biçimi dönüştür', 'İfadeyi iyileştir', 'Vurguyu değiştir', 'İçeriği zenginleştir', 'Serbest istek']) await pencere.getByRole('group', { name: grup }).waitFor();
   await e4bPencereSigiyor(page, pencere, 'Bilgin ile düzenle');
+  if (giris.klavye) {
+    await pencere.locator('.ers-refine-blocks').focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await pencere.locator('input[name="ers-refine-action"]:checked').evaluate((el) => document.activeElement === el),
+      'Önizlemeden Tab ile etkin eyleme geçilmeli.');
+  }
   await goruntu('04-donusum-secenekleri');
   const cagri = agGecidi.calls.length;
   if (iptal) {
@@ -4402,6 +4413,12 @@ async function e4bMaddeleDonusumu(page, bolum, giris, agGecidi, { goruntu, hata 
   }
   await pencere.getByRole('heading', { name: 'Öneriyi karşılaştır' }).waitFor({ timeout: 20000 });
   await pencere.getByText(/Kabul ederseniz yalnızca seçili bloklar/u).waitFor();
+  if (giris.klavye) {
+    await pencere.locator('summary').focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await pencere.getByRole('button', { name: 'Reddet' }).evaluate((el) => document.activeElement === el),
+      'Karşılaştırmadan Tab ile alt düğmelere geçilmeli.');
+  }
   await goruntu('05-donusum-onerisi');
   const istek = agGecidi.donusumler.at(-1);
   assert.equal(istek.eylem, 'maddele');
@@ -4561,7 +4578,7 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
     if (kaynakli) {
       await e4bTikla(panel.getByRole('button', { name: `${e4bDosyalar[0].name} kaynağını incele` }), giris);
       const pencere = e4bIncele(page);
-      await pencere.getByText(/Yapılandır aşamasındaki Ek kaynaklar kartından/u).first().waitFor();
+      await pencere.getByText(/Kayıtlı kapsam gösteriliyor/u).first().waitFor();
       if (giris.klavye) {
         const eski = page.viewportSize();
         await page.setViewportSize({ width: 1600, height: 900 });

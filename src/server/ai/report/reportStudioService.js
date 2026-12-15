@@ -29,7 +29,7 @@ import {
   REPORT_REQUEST_ERROR_CODES,
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
-import { reportTransformCapacity } from '../../../domain/ai/report/reportRefinementActions.js';
+import { reportTransformCapacity, reportTransformFreeChars } from '../../../domain/ai/report/reportRefinementActions.js';
 import { richTextBlockText, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
 import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceScopeKey, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import { REPORT_CANONICAL_NARRATIVE_SECTIONS, reportHeadingKey } from '../../../domain/ai/report/reportStructure.js';
@@ -1660,7 +1660,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
         scope: body.kapsam, actionId: body.eylem, request, sectionText, selectionText: selection, selectionStart,
         ...(transform ? { transform: {
           sectionBlocks: section.bloklar.map((block) => ({ tur: block.tur, metin: richTextBlockText(block) })), range, layout: section.bilesenler,
-          sourcePackage: entry.kaynak?.paket ?? null, sourceIds: sectionSourceIds(entry, planSection), maxBlocks
+          sourcePackage: entry.kaynak?.paket ?? null, sourceIds: sectionSourceIds(entry, planSection), maxBlocks, freeChars: reportTransformFreeChars(entry.belge)
         } } : {})
       });
     } catch (error) {
@@ -1728,7 +1728,7 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
       if (error instanceof StudioEditError) {
         throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
           message: error.code === 'RICH_TEXT_LAYOUT'
-            ? 'Öneride alt başlıklardan sonra yeterli anlatı yok. Önce başlıkların yerleşimini düzenleyin.'
+            ? 'Öneri alt başlıkların yerleşimini koruyamıyor. Seçimi veya başlıkların yerleşimini düzenleyin.'
             : 'Öneri raporun düzenleme sınırlarına uymuyor. Daha kısa bir öneri isteyin.',
           details: { reason: 'REPORT_REFINEMENT_INVALID', refinementReason: 'belge_siniri' }
         });

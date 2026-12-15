@@ -77,6 +77,7 @@ export function validateStudioRefinement(entry, section, proposal, selection, mo
     blocks = range ? [...section.bloklar.slice(0, range.ilk), ...replacement, ...section.bloklar.slice(range.son + 1)] : replacement;
     if (section.bilesenler) {
       layout = range ? layoutAfterBlockRangeReplace(section.bilesenler, range, replacement.length, blocks) : layoutAfterNarrativeReplace(section.bilesenler, blocks);
+      if (!layout) throw new StudioEditError('RICH_TEXT_LAYOUT', section.kimlik);
     }
   } else if (selection) {
     const { blockIndex, from, to } = selection;

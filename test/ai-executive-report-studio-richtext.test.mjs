@@ -1256,7 +1256,7 @@ test('listeye dönüşen paragrafın alt başlığı ve bileşenleri geri almada
   const { layoutAfterBlockRangeReplace } = await import('../src/domain/ai/report/reportCompositionEditing.js');
   const item = (metin) => ({ tur: 'madde', parcalar: [{ metin }] });
   const blocks = [...narrativeBlocks('A', 'B'), item('C')];
-  const entries = [slot(2, 'riskler:alt_baslik.1'), slot(2, 'riskler:tablo.1')];
+  const entries = [slot(1, 'riskler:alt_baslik.1'), slot(2, 'riskler:tablo.1')];
   await withSectionEditor(blocks, (view) => {
     const replacement = [item('B1'), item('B2')];
     const layout = layoutAfterBlockRangeReplace(entries, { ilk: 1, son: 1 }, replacement.length, [blocks[0], ...replacement, blocks[2]]);
@@ -1290,4 +1290,19 @@ test('aralık dışındaki iki boş paragraf arasındaki bileşen canlı konumun
     view.dispatch(view.state.tr.insertText('Y', 4));
     assert.deepEqual(componentSlotPlacements(view), [slot(2)]);
   }, withSlots(slot(1)));
+});
+
+test('boş satırın iki canlı sınırında aynı konuma gelen çapa sırası geri alma ve yinelemede korunur', async () => {
+  const entries = [slot(1, 'riskler:tablo.1'), slot(2, 'riskler:vurgu_kutusu.1')];
+  const item = (metin) => ({ tur: 'madde', parcalar: [{ metin }] });
+  const target = entries.map(({ kimlik }) => slot(1, kimlik));
+  await withSectionEditor([...narrativeBlocks('A', 'B'), item('C')], (view) => {
+    view.dispatch(view.state.tr.split(2));
+    view.dispatch(view.state.tr.replaceWith(5, 8, docFromBlocks([item('Bir'), item('İki')]).content).setMeta('ersBlokYerlesimi', target));
+    assert.deepEqual(componentSlotPlacements(view), target);
+    assert.ok(editorCommands.undo(view.state, view.dispatch));
+    assert.deepEqual(componentSlotPlacements(view), entries);
+    assert.ok(editorCommands.redo(view.state, view.dispatch));
+    assert.deepEqual(componentSlotPlacements(view), target);
+  }, withSlots(...entries));
 });

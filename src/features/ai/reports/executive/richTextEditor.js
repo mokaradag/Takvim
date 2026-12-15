@@ -851,6 +851,7 @@ function rememberSlots(tr, state, explicit = null, appended = false) {
   const replace = tr.getMeta(COMPONENT_SLOTS_TO_END);
   const formatting = tr.getMeta('ersListeBicimi');
   const target = replace ? layoutAfterNarrativeReplace(visibleSlots(state.doc, anchors), blocksFromDoc(tr.doc)) : tr.getMeta('ersBlokYerlesimi');
+  let lastTarget = 0;
   for (const { key, pos, kimlik } of anchors) {
     // Liste biçimi canlı blok sayısını korur. Liste içinde kalan sınır başlık için sola, diğerleri için sağa gider.
     let next = topLevelBoundary(tr.doc, tr.mapping.map(pos, -1), false, isHeading(kimlik));
@@ -859,6 +860,9 @@ function rememberSlots(tr, state, explicit = null, appended = false) {
       if (replace || !boundaries.some((item) => item.pos === next && item.valid && item.count === expected)) {
         next = editorPositionForCount(tr.doc, expected);
       }
+      // Aynı kanonik sınırın iki yanındaki boş paragraflar kimlik sırasını tersine çeviremez.
+      next = Math.max(lastTarget, next);
+      lastTarget = next;
     }
     if (formatting) {
       const { live } = editorBoundaries(state.doc).find((item) => item.pos === pos);

@@ -522,5 +522,28 @@ export function layoutAfterBlockRangeReplace(entries, { ilk, son }, count, block
     const konum = positions[index];
     return konum === entry.konum ? entry : { ...entry, konum };
   });
-  return orderedReplacement(shifted, canonical, start, end, (entry) => entry.konum);
+  // Bitişik listeler birleşirse dışarıdaki başlığı yeni metnin önüne taşımak kapsamı değiştirir.
+  if (entries.some((entry, i) => (entry.konum > son || entry.konum === ilk)
+    && layoutHeading(entry) && !richTextLayoutPositionValid(canonical, shifted[i].konum))) return null;
+  const mapped = orderedReplacement(shifted, canonical, start, end, (entry) => entry.konum);
+  // Sola sığmayan ardışık başlıkları ilk ayrı sınıra aç. Aralık dışındaki başlıklar sabittir.
+  let left = start;
+  let previousHeading = false;
+  for (let i = 0; i < mapped.length; i += 1) {
+    const entry = mapped[i];
+    if (!Number.isSafeInteger(entry.konum) || entries[i].konum < ilk) continue;
+    if (entries[i].konum > son) {
+      if (layoutHeading(entry) && entry.konum !== shifted[i].konum) return null;
+      if (entry.konum < left) return null;
+      continue;
+    }
+    const heading = layoutHeading(entry);
+    const min = previousHeading && heading ? left + 1 : left;
+    if (min > end) return null;
+    left = normalizeLayoutPosition(canonical, Math.max(entry.konum, min));
+    if (left > positions[ilk + count]) return null;
+    if (left !== entry.konum) mapped[i] = { ...entry, konum: left };
+    previousHeading = heading;
+  }
+  return mapped;
 }

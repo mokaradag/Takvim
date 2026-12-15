@@ -404,7 +404,7 @@ function safePeriodLabel(raw) {
   return chars.length <= 160 ? cleaned : `${chars.slice(0, 159).join('').trimEnd()}…`;
 }
 
-function reportMeta(pkg) {
+export function reportMeta(pkg) {
   const istek = pkg.istek;
   const kapsam = isPlainObject(istek.kapsam) ? istek.kapsam : {};
   const comparison = istek.karsilastirma && istek.karsilastirma !== 'yok' && isPlainObject(istek.karsilastirma_donemi)

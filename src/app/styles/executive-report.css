@@ -1470,6 +1470,7 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-refine-group legend { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--text-dim); }
 .ers-action.is-disabled { opacity: 0.45; cursor: not-allowed; }
 .ers-refine-blocks { max-height: 160px; overflow: auto; }
+.ers-refine-blocks:focus-visible, .ers-block-words summary:focus-visible { outline: 2px solid var(--ers-accent-ink); outline-offset: 2px; }
 @media (forced-colors: active) {
   .ers-action.is-active { outline: 2px solid Highlight; }
   .ers-action.is-disabled { color: GrayText; }

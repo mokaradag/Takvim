@@ -857,14 +857,14 @@ export function buildReportSourcePlanExtension(pkg, messageCount, { restricted =
  * önce bölümün özgün metninin dayandığı parçalar olmak üzere, ileti ve bayt sınırına sığdığı kadar eklenir; sığmayan
  * parça sessizce kesilmez, yalnızca sayısı bildirilir. Paket zaten seçilen kapsamla dondurulmuştur.
  *
- * @returns {{ messages: string[], omitted: number, chunks: number }} İletiler, sığmayan ve eklenen parça sayısı.
+ * @returns {{ messages: string[], omitted: number, chunks: number, sourceIds: string[] }} İletiler, sığmayan ve eklenen parça sayısı.
  */
 export function buildReportSourceSubsetMessages(pkg, { sourceIds, preferred = [], maxBytes, maxMessages }) {
   const validated = validateReportSourcePackage(pkg);
   const allowed = new Set(sourceIds);
   const sources = validated.kaynaklar.filter(({ kimlik }) => allowed.has(kimlik));
   const candidates = validated.parcalar.filter((chunk) => allowed.has(chunk.kaynak));
-  if (!sources.length || !candidates.length) return { messages: [], omitted: 0, chunks: 0 };
+  if (!sources.length || !candidates.length) return { messages: [], omitted: 0, chunks: 0, sourceIds: [] };
   const first = new Set(preferred);
   const ordered = [...candidates.filter(({ kimlik }) => first.has(kimlik)), ...candidates.filter(({ kimlik }) => !first.has(kimlik))];
   const widest = byteLength(reportSourceMessagePreamble(99, 99)) + 1;
@@ -888,6 +888,7 @@ export function buildReportSourceSubsetMessages(pkg, { sourceIds, preferred = []
   return {
     messages: groups.map((group, index) => `${reportSourceMessagePreamble(index + 1, groups.length)}\n${JSON.stringify(group)}`),
     omitted,
+    sourceIds: [...new Set(groups.flatMap((group) => group.parcalar.map((item) => item.kaynak)))],
     chunks: added
   };
 }
